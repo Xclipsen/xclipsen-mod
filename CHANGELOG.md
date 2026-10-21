@@ -12,6 +12,7 @@
 - Profiles' Auto Close Loadout Menu now closes the menu right after the loadout click, like Shizo, instead of waiting for the equip message, and the new Prevent Reopen option suppresses a menu Hypixel reopens right after, exactly like Shizo.
 - Loadout keys pressed right after the /loadouts keybind are queued until the menu is ready instead of switching the hotbar slot.
 - A farming key held through a Profiles loadout swap keeps breaking crops after the menu closes.
+- All commands bound to one Profiles key are sent at once, with a spam guard instead of a running-sequence lock.
 - Added Custom ESP with seven target types, rule templates, Glow tracers and labels, and a new rule editor; the old Pest ESP settings migrate into a Custom ESP rule.
 - Added Skyblocker-compatible island waypoints with ordered routes, chat waypoints from other players, and import/export.
 - Added activity Profiles with command and Loadouts keybinds plus an active-profile HUD.

@@ -318,6 +318,10 @@ This draft implementation is retained as history and superseded by the Skyblocke
 - [x] Add the default-on `Prevent Reopen` sub-option and match Shizo's SwapCloseGuard exactly (user request 2026-10-21, behavior read from Shizo 0.6.0's bytecode): auto close calls `player.closeContainer()` and arms the guard for 8 client ticks counted at tick start; while armed, an incoming `ClientboundOpenScreenPacket` titled `Your Equipment and Stats` or matching `(x/y) Armor Sets|Equipment Sets|Loadouts` is dropped in `Connection.channelRead0`, `ServerboundContainerClosePacket` with its container id is sent immediately so the server agrees the menu is closed, and any open screen is cleared on the next tick; the guard stays armed for the full window and clears on world change.
 - [x] Queue loadout keys safely (user request 2026-10-21): for 3 s after a Profiles keybind sends `/loadouts`, a loadout key pressed before the menu is ready is consumed instead of reaching the hotbar and held (latest press wins); once the page-one menu passes every existing safety check with its content loaded, the click happens two ticks later through the same validated path, otherwise the key is dropped with feedback.
 
+## Simultaneous Keybind Commands
+
+- [x] Send all commands bound to one Profiles key in the same tick and in list order instead of 200 ms apart, and never block a new press with "A Profiles command sequence is still running." (user request 2026-10-21). A local mirror of the server's spam counter (20 per command, decays 1 per tick, kick above 200) skips a press that would push it above 140, with a throttled hint, so key mashing cannot cause a spam kick.
+
 ## Resume Held Farming Keys After Loadout Swaps
 
 - [x] After Profiles auto-closes the Loadouts menu, reset the client's `missTime`, which vanilla sets to 10000 every tick a screen is open; a farming key held through the swap (the user's SkyHanni garden keybind on Space) now keeps breaking crops instead of waiting for a release and re-press. Client-side input gating only; no packets (user request 2026-10-21).

@@ -35,7 +35,8 @@ object ProfilesFeature {
 		GLFW.GLFW_KEY_TAB,
 	)
 
-	private var pendingCommands: PendingCommands? = null
+	/** Mirrors the server's chat/command spam counter so simultaneous keybind commands never risk a spam kick. */
+	private var commandSpamScore = 0
 
 	// Shizo's SwapCloseGuard state; the open-screen check runs on the network thread.
 	@Volatile
@@ -114,7 +115,6 @@ object ProfilesFeature {
 	}
 
 	fun onConfigChanged(config: BridgeConfig) {
-		pendingCommands = null
 		clearLoadoutQueue()
 		lastAutoCloseState = "config-changed"
 	}
@@ -143,19 +143,16 @@ object ProfilesFeature {
 				.mapNotNull { normalizeCommand(it.command) }
 				.toList()
 			if (commands.isEmpty() || client.player?.connection == null) return false
-			if (pendingCommands != null) {
-				feedback("commands-running", "A Profiles command sequence is still running.")
+			val cost = commands.size * COMMAND_SPAM_COST
+			if (commandSpamScore + cost > COMMAND_SPAM_LIMIT) {
+				feedback("commands-throttled", "Profiles skipped this keybind so Hypixel does not kick you for command spam. Wait a moment.")
 				return true
 			}
-			pendingCommands = PendingCommands(
-				commands = commands,
-				activityProfileId = profile.id,
-				minecraftProfileId = client.user.profileId,
-				sessionGeneration = ClientSessionLifecycle.snapshot(),
-				nextCommandAtNanos = System.nanoTime(),
-			)
+			commandSpamScore += cost
 			if (commands.any(::isLoadoutsCommand)) expectLoadoutsMenu()
-			sendNextCommand(client, config)
+			// All commands of one press go out together, in list order.
+			val connection = client.player?.connection ?: return true
+			commands.forEach(connection::sendCommand)
 			return true
 		}
 
@@ -179,7 +176,7 @@ object ProfilesFeature {
 
 	fun onTick(client: Minecraft) {
 		val config = XclipsenIrcBridgeClient.instance?.config()
-		sendNextCommand(client, config)
+		if (commandSpamScore > 0) commandSpamScore--
 		if (clearScreenNextTick) {
 			clearScreenNextTick = false
 			// Shizo clears whatever screen is open one tick after dropping a reopened swap menu.
@@ -206,7 +203,6 @@ object ProfilesFeature {
 		suppressReopenUntilClientTick = -1L
 		clearScreenNextTick = false
 		clearLoadoutQueue()
-		pendingCommands = null
 		lastFeedbackKey = ""
 		lastFeedbackAt = 0L
 		lastAutoCloseState = "reset"
@@ -259,33 +255,11 @@ object ProfilesFeature {
 		return "enabled=${config.profilesModuleEnabled}, skyblock=${LocationTracker.isOnHypixelSkyBlock}, " +
 			"active=${active?.name ?: "none"}, profiles=${config.activityProfiles.size}, " +
 			"commands=${active?.commandBindings?.size ?: 0}, loadouts=${active?.loadoutBindings?.size ?: 0}, " +
-			"pendingCommands=${pendingCommands?.let { it.commands.size - it.nextIndex } ?: 0}, " +
+			"commandSpamScore=$commandSpamScore/$COMMAND_SPAM_LIMIT, " +
 			"hud=${config.profilesHudEnabled}, autoClose=${config.profilesAutoCloseLoadoutMenu}, preventReopen=${config.profilesPreventLoadoutReopen}, " +
 			"reopenGuard=${if (suppressReopenUntilClientTick >= clientTick) suppressReopenUntilClientTick - clientTick else 0}t, " +
 			"queuedLoadout=$queuedLoadoutSlot, awaitingLoadouts=${isAwaitingLoadoutsMenu()}, " +
 			"autoCloseState=$lastAutoCloseState, lastConfirmation=$lastConfirmationSource:$lastConfirmationText"
-	}
-
-	private fun sendNextCommand(client: Minecraft, config: BridgeConfig?) {
-		val pending = pendingCommands ?: return
-		val connection = client.player?.connection
-		if (
-			config == null || !config.profilesModuleEnabled || !LocationTracker.isOnHypixelSkyBlock ||
-			connection == null || client.level == null || config.activeActivityProfileId != pending.activityProfileId ||
-			client.user.profileId != pending.minecraftProfileId || !ClientSessionLifecycle.isCurrent(pending.sessionGeneration)
-		) {
-			pendingCommands = null
-			return
-		}
-		if (System.nanoTime() - pending.nextCommandAtNanos < 0L) return
-		connection.sendCommand(pending.commands[pending.nextIndex])
-		pending.nextIndex++
-		if (pending.nextIndex >= pending.commands.size) {
-			pendingCommands = null
-		} else {
-			// Start the next delay after sending; slow ticks must never cause a command burst.
-			pending.nextCommandAtNanos = System.nanoTime() + COMMAND_INTERVAL_NANOS
-		}
 	}
 
 	private sealed interface LoadoutTarget {
@@ -501,15 +475,6 @@ object ProfilesFeature {
 
 	private fun isValidUuid(value: String): Boolean = runCatching { UUID.fromString(value) }.isSuccess
 
-	private data class PendingCommands(
-		val commands: List<String>,
-		val activityProfileId: String,
-		val minecraftProfileId: UUID,
-		val sessionGeneration: Long,
-		var nextCommandAtNanos: Long,
-		var nextIndex: Int = 0,
-	)
-
 
 	private const val EQUIP_LORE = "Left-click to equip!"
 	private const val EQUIPPED_PREFIX = "You equipped "
@@ -518,7 +483,9 @@ object ProfilesFeature {
 	private const val EQUIPMENT_MENU_TITLE = "Your Equipment and Stats"
 	private const val LOADOUT_QUEUE_WINDOW_MS = 3_000L
 	private const val QUEUED_CLICK_DELAY_TICKS = 2
-	private const val COMMAND_INTERVAL_NANOS = 200_000_000L
+	/** Vanilla adds 20 per chat message or command, kicks above 200, and forgets 1 per tick; stay well below it. */
+	private const val COMMAND_SPAM_COST = 20
+	private const val COMMAND_SPAM_LIMIT = 140
 	private const val FEEDBACK_THROTTLE_MS = 1_500L
 	private const val MAX_DIAGNOSTIC_MESSAGE_LENGTH = 96
 }
