@@ -56,15 +56,15 @@ These rules apply to the entire repository.
 - Manage persistent feature states through `BridgeConfig`. For new fields, update the default value, `BridgeConfig.copy()`, normalization, working-copy transfer, ClickGUI integration, and persistence together.
 - Protect existing configuration paths and migrations. The main configuration remains at `config/Xclipsen/config.json` unless an explicit migration is requested.
 
-## Player-Scoped Configuration
+## Shared and Account-Scoped Configuration
 
-- Persist all gameplay, account-specific, feature, tracker, and HUD configuration per Minecraft profile UUID under `config/Xclipsen/players/<uuid>.json`. Never key player configuration by username or allow it to leak between profiles.
-- Keep only installation-level infrastructure settings shared in `config/Xclipsen/config.json`: backend and development URLs, development mode, IRC server URL and bearer token, IRC polling and formatting settings, and updater settings.
-- Treat new persisted fields as player-specific by default. A field may be shared only when it is explicitly installation-level and independent of the active Minecraft account.
+- Persist all settings once in `config/Xclipsen/config.json`, shared by every Minecraft account: installation settings, gameplay and feature settings, HUD layout, ESP rules, waypoints, keybind profiles, colors, and sounds.
+- Persist only progress that belongs to one specific Minecraft account per profile UUID under `config/Xclipsen/players/<uuid>.json`, such as Visitor logbook progress, spoken-to NPCs, Slayer RNG meter progress, the last Hypixel status, and the linked Discord name. Never key this data by username or let it leak between accounts.
+- Treat new persisted fields as shared settings by default. A field may be account-scoped only when it records progress or state of one specific account; add it to the account field list in `BridgeConfigManager` when introduced.
 - Store mod-feature backend credentials separately from general configuration and scope them by normalized backend origin and Minecraft profile UUID.
-- Load the active profile before initializing dependent features. When the active profile changes, save and reset the old profile's runtime state before loading and activating the new profile.
-- Do not fall back to usernames or shared gameplay state when a profile UUID is unavailable.
-- Migrate legacy flat configuration atomically, preserve a backup, copy gameplay settings only to the first active profile, and initialize later profiles with defaults.
+- Load the active account before initializing dependent features. When the active account changes, save and reset the old account's runtime state and account data before loading the new account's data.
+- Do not fall back to usernames when a profile UUID is unavailable.
+- Migrate older configuration formats atomically and keep the previous files under `config/Xclipsen/backups/`. Keep backup copies free of the IRC bearer token where the source JSON is readable.
 
 ## ClickGUI and UI
 
