@@ -60,27 +60,26 @@ object ProfilesFeature {
 			name = uniqueProfileName(name, seenNames)
 			seenNames += name.lowercase(Locale.ROOT)
 
-			val commands = hashSetOf<String>()
+			// Duplicate commands and shared keys are allowed; bindings on one key run in list order.
 			val normalizedCommands = mutableListOf<ProfileCommandBinding>()
 			for (rawBinding in (profile.commandBindings ?: mutableListOf()).take(MAX_COMMAND_BINDINGS)) {
 				val binding = rawBinding ?: continue
 				val key = normalizeKeyName(binding.key) ?: continue
 				val command = normalizeCommand(binding.command) ?: continue
-				if (!commands.add(command.lowercase(Locale.ROOT))) continue
 				normalizedCommands += ProfileCommandBinding().also {
 					it.key = key
 					it.command = command
 				}
 			}
 
-			val loadoutKeys = hashSetOf<String>()
+			// One binding per slot; a key may be shared, and the lowest slot wins at runtime because bindings are sorted by slot.
 			val loadoutSlots = hashSetOf<Int>()
 			val normalizedLoadouts = mutableListOf<ProfileLoadoutBinding>()
 			for (rawBinding in (profile.loadoutBindings ?: mutableListOf())) {
 				val binding = rawBinding ?: continue
 				val key = normalizeKeyName(binding.key) ?: continue
 				if (binding.loadoutSlot !in 1..LOADOUT_SLOT_COUNT) continue
-				if (!loadoutKeys.add(key) || !loadoutSlots.add(binding.loadoutSlot)) continue
+				if (!loadoutSlots.add(binding.loadoutSlot)) continue
 				normalizedLoadouts += ProfileLoadoutBinding().also {
 					it.loadoutSlot = binding.loadoutSlot
 					it.key = key
