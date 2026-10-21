@@ -13,6 +13,8 @@ object MousematFeature {
 	private const val GROUND_SUPPORT_TOLERANCE = 2.0 / 16.0
 	private const val GROUND_PROBE_INSET = 1.0E-4
 	private const val GROUND_PROBE_TOP_EPSILON = 1.0E-6
+	/** Three seconds at 20 client ticks per second. */
+	private const val HOTBAR_UNLOCK_GRACE_TICKS = 60
 
 	@Volatile
 	private var mouseLocked = false
@@ -23,6 +25,7 @@ object MousematFeature {
 	@Volatile
 	private var lastGroundSupported = false
 	private var lastHotbarSlot = -1
+	private var lockedTicks = 0
 
 	fun onIncomingGameMessage(message: Component, overlay: Boolean, source: String = "game") {
 		if (overlay) return
@@ -69,10 +72,12 @@ object MousematFeature {
 			reset("player-unavailable")
 			return
 		}
+		lockedTicks++
 		val hotbarSlot = player.inventory.selectedSlot
 		val hotbarChanged = lastHotbarSlot >= 0 && hotbarSlot != lastHotbarSlot
 		lastHotbarSlot = hotbarSlot
-		if (config.mousematUnlockOnHotbarChange && hotbarChanged) {
+		// Switching back to the farming tool right after the snap must keep the lock, so early slot changes are absorbed.
+		if (config.mousematUnlockOnHotbarChange && hotbarChanged && lockedTicks > HOTBAR_UNLOCK_GRACE_TICKS) {
 			unlock(UnlockReason.HOTBAR_CHANGE)
 			return
 		}
@@ -98,6 +103,7 @@ object MousematFeature {
 		val player = Minecraft.getInstance().player
 		return "module=${config?.mousematModuleEnabled == true}, autoLock=${config?.mousematAutoLockEnabled == true}, " +
 			"unlockOnHotbarChange=${config?.mousematUnlockOnHotbarChange == true}, hotbarSlot=${player?.inventory?.selectedSlot?.plus(1)}, " +
+			"hotbarGraceTicksLeft=${if (mouseLocked) (HOTBAR_UNLOCK_GRACE_TICKS - lockedTicks).coerceAtLeast(0) else 0}, " +
 			"locked=$mouseLocked, ownGarden=${LocationTracker.isOnOwnGarden}, island=${LocationTracker.currentIsland}, " +
 			"onGround=${player?.onGround() == true}, groundSupported=$lastGroundSupported, inWater=${player?.isInWater == true}, " +
 			"lastEvent=$lastEvent"
@@ -124,6 +130,7 @@ object MousematFeature {
 		}
 
 		lastHotbarSlot = player.inventory.selectedSlot
+		lockedTicks = 0
 		mouseLocked = true
 		lastEvent = "locked-by-snap:$source"
 		sendFeedback("Xclipsen Mousemat: Mouse locked.")
@@ -133,6 +140,7 @@ object MousematFeature {
 		if (!mouseLocked) return false
 		mouseLocked = false
 		lastHotbarSlot = -1
+		lockedTicks = 0
 		lastEvent = "unlocked-${reason.diagnosticName}"
 		sendFeedback("Xclipsen Mousemat: Mouse unlocked ${reason.feedbackSuffix}.")
 		return true
@@ -142,6 +150,7 @@ object MousematFeature {
 		mouseLocked = false
 		lastGroundSupported = false
 		lastHotbarSlot = -1
+		lockedTicks = 0
 		lastEvent = reason
 	}
 
