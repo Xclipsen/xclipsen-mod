@@ -566,6 +566,7 @@ class XclipsenConfigScreen(
 		candidate.guiScannerModuleEnabled = workingCopy.guiScannerModuleEnabled
 		candidate.profilesModuleEnabled = workingCopy.profilesModuleEnabled
 		candidate.profilesAutoCloseLoadoutMenu = workingCopy.profilesAutoCloseLoadoutMenu
+		candidate.profilesPreventLoadoutReopen = workingCopy.profilesPreventLoadoutReopen
 		candidate.profilesHudEnabled = workingCopy.profilesHudEnabled
 		candidate.activityProfiles = workingCopy.activityProfiles.map(ActivityProfile::copy).toMutableList()
 		candidate.activeActivityProfileId = workingCopy.activeActivityProfileId
@@ -1206,8 +1207,17 @@ class XclipsenConfigScreen(
 
 	private fun drawProfilesSettings(context: GuiGraphics, menu: Bounds, mouseX: Int, mouseY: Int) {
 		drawToggleSetting(context, settingRowBounds(menu, 0, SETTING_HEIGHT), "Auto Close Loadout Menu", workingCopy.profilesAutoCloseLoadoutMenu, mouseX, mouseY)
-		drawToggleSetting(context, settingRowBounds(menu, 1, SETTING_HEIGHT), "Active Profile HUD", workingCopy.profilesHudEnabled, mouseX, mouseY)
-		drawButtonSetting(context, settingRowBounds(menu, 2, SETTING_HEIGHT), "Manage Profiles", mouseX, mouseY)
+		drawToggleSetting(
+			context,
+			settingRowBounds(menu, 1, SETTING_HEIGHT),
+			"Prevent Reopen",
+			workingCopy.profilesPreventLoadoutReopen,
+			mouseX,
+			mouseY,
+			enabled = workingCopy.profilesAutoCloseLoadoutMenu,
+		)
+		drawToggleSetting(context, settingRowBounds(menu, 2, SETTING_HEIGHT), "Active Profile HUD", workingCopy.profilesHudEnabled, mouseX, mouseY)
+		drawButtonSetting(context, settingRowBounds(menu, 3, SETTING_HEIGHT), "Manage Profiles", mouseX, mouseY)
 	}
 
 	private fun drawCrosshairSettings(context: GuiGraphics, menu: Bounds, mouseX: Int, mouseY: Int) {
@@ -1795,7 +1805,7 @@ class XclipsenConfigScreen(
 			ConfigSection.MOB_MODEL -> mobModelPopupHeight()
 			ConfigSection.CROSSHAIR -> CROSSHAIR_POPUP_HEIGHT
 			ConfigSection.INVENTORY_PREVIEW -> INVENTORY_PREVIEW_POPUP_HEIGHT
-			ConfigSection.PROFILES -> 170
+			ConfigSection.PROFILES -> 195
 			ConfigSection.SILENT_DISCONNECT -> POPUP_HEIGHT
 			ConfigSection.CHIMERA_DROP -> if (soundDropdownOpen) CHIMERA_DROP_POPUP_WITH_DROPDOWN_HEIGHT else CHIMERA_DROP_POPUP_HEIGHT
 			ConfigSection.PEST_TIMER -> if (soundDropdownOpen) PEST_TIMER_POPUP_WITH_DROPDOWN_HEIGHT else PEST_TIMER_POPUP_HEIGHT
@@ -2528,12 +2538,20 @@ class XclipsenConfigScreen(
 		}
 
 		if (section == ConfigSection.PROFILES && settingRowBounds(menu, 1, SETTING_HEIGHT).contains(mouseX, mouseY)) {
+			if (workingCopy.profilesAutoCloseLoadoutMenu) {
+				readWorkingCopyFromFields(updateStatus = false)
+				workingCopy.profilesPreventLoadoutReopen = !workingCopy.profilesPreventLoadoutReopen
+			}
+			return true
+		}
+
+		if (section == ConfigSection.PROFILES && settingRowBounds(menu, 2, SETTING_HEIGHT).contains(mouseX, mouseY)) {
 			readWorkingCopyFromFields(updateStatus = false)
 			workingCopy.profilesHudEnabled = !workingCopy.profilesHudEnabled
 			return true
 		}
 
-		if (section == ConfigSection.PROFILES && settingRowBounds(menu, 2, SETTING_HEIGHT).contains(mouseX, mouseY)) {
+		if (section == ConfigSection.PROFILES && settingRowBounds(menu, 3, SETTING_HEIGHT).contains(mouseX, mouseY)) {
 			readWorkingCopyFromFields(updateStatus = false)
 			try {
 				mod.saveAndApplyConfig(workingCopy)

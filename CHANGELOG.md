@@ -9,7 +9,7 @@
 - Added the Pest Timer module: a ping shortly before pests can spawn in your own Garden, a custom pest cooldown (130-300 s, or 70-240 s with the Finnegan Perk toggle that subtracts Pest Eradicator's 60 s), an optional repeat until the Loadouts menu is opened, and a movable HUD with the last spawn, the cooldown, and the average spawn time.
 - Sound volumes above 1.00 now actually play louder for every configurable sound.
 - Mousemat's hotbar unlock now waits three seconds after the snap, so switching back to the farming tool keeps the lock.
-- Profiles' Auto Close Loadout Menu now closes the menu right after the loadout click, like Shizo, instead of waiting for the equip message.
+- Profiles' Auto Close Loadout Menu now closes the menu right after the loadout click, like Shizo, instead of waiting for the equip message, and the new Prevent Reopen option closes a menu Hypixel reopens right after.
 - Added Custom ESP with seven target types, rule templates, Glow tracers and labels, and a new rule editor; the old Pest ESP settings migrate into a Custom ESP rule.
 - Added Skyblocker-compatible island waypoints with ordered routes, chat waypoints from other players, and import/export.
 - Added activity Profiles with command and Loadouts keybinds plus an active-profile HUD.

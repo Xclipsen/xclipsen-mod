@@ -372,6 +372,7 @@ class BridgeConfigManager(
 		value.guiScannerModuleEnabled = normalizedBoolean(value.guiScannerModuleEnabled)
 		value.profilesModuleEnabled = normalizedBoolean(value.profilesModuleEnabled)
 		value.profilesAutoCloseLoadoutMenu = normalizedBoolean(value.profilesAutoCloseLoadoutMenu)
+		value.profilesPreventLoadoutReopen = normalizedBoolean(value.profilesPreventLoadoutReopen)
 		value.profilesHudEnabled = normalizedBoolean(value.profilesHudEnabled)
 		ProfilesFeature.normalizeConfig(value)
 		value.shizoPackCompatibilityModuleEnabled = normalizedBoolean(value.shizoPackCompatibilityModuleEnabled)

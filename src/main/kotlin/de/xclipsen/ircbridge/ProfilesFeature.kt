@@ -33,6 +33,7 @@ object ProfilesFeature {
 	)
 
 	private var pendingCommands: PendingCommands? = null
+	private var reopenGuardTicksLeft = 0
 	private var lastFeedbackKey = ""
 	private var lastFeedbackAt = 0L
 	private var lastAutoCloseState = "idle"
@@ -98,6 +99,7 @@ object ProfilesFeature {
 
 	fun onConfigChanged(config: BridgeConfig) {
 		pendingCommands = null
+		reopenGuardTicksLeft = 0
 		lastAutoCloseState = "config-changed"
 	}
 
@@ -148,10 +150,21 @@ object ProfilesFeature {
 	}
 
 	fun onTick(client: Minecraft) {
-		sendNextCommand(client, XclipsenIrcBridgeClient.instance?.config())
+		val config = XclipsenIrcBridgeClient.instance?.config()
+		sendNextCommand(client, config)
+		if (reopenGuardTicksLeft <= 0) return
+		reopenGuardTicksLeft--
+		if (config == null || !config.profilesModuleEnabled || !config.profilesAutoCloseLoadoutMenu || !config.profilesPreventLoadoutReopen) return
+		// Hypixel can reopen the menu after equipping; answer with a normal close instead of dropping the open packet,
+		// so the server never believes a container is still open while the player moves.
+		val screen = client.screen as? AbstractContainerScreen<*> ?: return
+		if (!loadoutTitlePattern.matches(normalizeVisibleText(screen.title.string))) return
+		lastAutoCloseState = "closed-reopened-menu"
+		screen.onClose()
 	}
 
 	fun resetRuntimeState() {
+		reopenGuardTicksLeft = 0
 		pendingCommands = null
 		lastFeedbackKey = ""
 		lastFeedbackAt = 0L
@@ -206,7 +219,8 @@ object ProfilesFeature {
 			"active=${active?.name ?: "none"}, profiles=${config.activityProfiles.size}, " +
 			"commands=${active?.commandBindings?.size ?: 0}, loadouts=${active?.loadoutBindings?.size ?: 0}, " +
 			"pendingCommands=${pendingCommands?.let { it.commands.size - it.nextIndex } ?: 0}, " +
-			"hud=${config.profilesHudEnabled}, autoClose=${config.profilesAutoCloseLoadoutMenu}, " +
+			"hud=${config.profilesHudEnabled}, autoClose=${config.profilesAutoCloseLoadoutMenu}, preventReopen=${config.profilesPreventLoadoutReopen}, " +
+			"reopenGuardTicks=$reopenGuardTicksLeft, " +
 			"autoCloseState=$lastAutoCloseState, lastConfirmation=$lastConfirmationSource:$lastConfirmationText"
 	}
 
@@ -291,6 +305,7 @@ object ProfilesFeature {
 			// Like Shizo: the click is already queued before the close, so the server still equips the loadout.
 			lastAutoCloseState = "closed-after-click:$loadoutSlot"
 			screen.onClose()
+			if (config.profilesPreventLoadoutReopen) reopenGuardTicksLeft = REOPEN_GUARD_TICKS
 		}
 		return true
 	}
@@ -373,6 +388,8 @@ object ProfilesFeature {
 
 	private const val EQUIP_LORE = "Left-click to equip!"
 	private const val EQUIPPED_PREFIX = "You equipped "
+	/** 1.5 s at 20 client ticks per second, long enough for Hypixel's post-equip reopen. */
+	private const val REOPEN_GUARD_TICKS = 30
 	private const val COMMAND_INTERVAL_NANOS = 200_000_000L
 	private const val FEEDBACK_THROTTLE_MS = 1_500L
 	private const val MAX_DIAGNOSTIC_MESSAGE_LENGTH = 96

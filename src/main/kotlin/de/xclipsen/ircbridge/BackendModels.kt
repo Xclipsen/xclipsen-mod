@@ -173,6 +173,7 @@ class BridgeConfig {
 	@JvmField var guiScannerModuleEnabled: Boolean = false
 	@JvmField var profilesModuleEnabled: Boolean = false
 	@JvmField var profilesAutoCloseLoadoutMenu: Boolean = false
+	@JvmField var profilesPreventLoadoutReopen: Boolean = true
 	@JvmField var profilesHudEnabled: Boolean = false
 	@JvmField var activityProfiles: MutableList<ActivityProfile> = mutableListOf()
 	@JvmField var activeActivityProfileId: String = ""
@@ -368,6 +369,7 @@ class BridgeConfig {
 		it.guiScannerModuleEnabled = guiScannerModuleEnabled
 		it.profilesModuleEnabled = profilesModuleEnabled
 		it.profilesAutoCloseLoadoutMenu = profilesAutoCloseLoadoutMenu
+		it.profilesPreventLoadoutReopen = profilesPreventLoadoutReopen
 		it.profilesHudEnabled = profilesHudEnabled
 		it.activityProfiles = activityProfiles.map(ActivityProfile::copy).toMutableList()
 		it.activeActivityProfileId = activeActivityProfileId

@@ -314,7 +314,8 @@ This draft implementation is retained as history and superseded by the Skyblocke
 
 ## Shizo-Style Loadout Auto Close
 
-- [x] `Auto Close Loadout Menu` now closes the Loadouts menu right after the loadout click, like Shizo's Loadout Keybinds `Auto Close`, instead of waiting up to three seconds for the `You equipped <name>!` confirmation; the click packet is queued before the normal close, the safe page-one menu checks stay unchanged, and the confirmation is only recorded for `/xclipsen dev profiles status` (user request 2026-10-21). Shizo's prevent-reopen and inventory-walk options were not adopted.
+- [x] `Auto Close Loadout Menu` now closes the Loadouts menu right after the loadout click, like Shizo's Loadout Keybinds `Auto Close`, instead of waiting up to three seconds for the `You equipped <name>!` confirmation; the click packet is queued before the normal close, the safe page-one menu checks stay unchanged, and the confirmation is only recorded for `/xclipsen dev profiles status` (user request 2026-10-21). Shizo's inventory-walk option was not adopted (movement with an open container risks bans).
+- [x] Add the default-on `Prevent Reopen` sub-option (user request 2026-10-21): for 1.5 s after an auto close, a Loadouts menu that Hypixel reopens is closed again with a normal close, instead of dropping the open-screen packet like Shizo, so the server never keeps a container open while the player moves.
 
 ## Pest Timer Fixes
 
