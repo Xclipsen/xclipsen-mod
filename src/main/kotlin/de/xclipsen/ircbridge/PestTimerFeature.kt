@@ -19,6 +19,9 @@ object PestTimerFeature {
 	/** Finnegan's Pest Eradicator perk removes 20% of the five minute base, i.e. always 60 s. */
 	const val FINNEGAN_REDUCTION_SECONDS = 60
 	const val COOLDOWN_STEP_SECONDS = 5
+	/** The slider keeps one fixed scale for both modes so toggling Finnegan visibly moves the knob by 60 s. */
+	const val SLIDER_MIN_SECONDS = MIN_COOLDOWN_SECONDS - FINNEGAN_REDUCTION_SECONDS
+	const val SLIDER_MAX_SECONDS = MAX_COOLDOWN_SECONDS
 	private const val TAB_SCAN_INTERVAL_TICKS = 20
 	private const val REPEAT_INTERVAL_TICKS = 20
 	private const val MAX_SERVER_MESSAGE_LENGTH = 160
@@ -65,7 +68,8 @@ object PestTimerFeature {
 		if (overlay) return
 		val config = XclipsenIrcBridgeClient.instance?.config() ?: return
 		if (!config.pestTimerModuleEnabled || !LocationTracker.isOnOwnGarden) return
-		val text = message.string.filterNot(Char::isISOControl).trim().take(MAX_SERVER_MESSAGE_LENGTH)
+		// Hypixel embeds legacy section-sign colors in the text, e.g. "§6§lYUCK! §25 §2 Pest §7have spawned in ...".
+		val text = plainText(message.string).take(MAX_SERVER_MESSAGE_LENGTH)
 		if (!spawnPattern.matches(text) && !offlineSpawnPattern.matches(text)) return
 		Minecraft.getInstance().execute {
 			val now = System.currentTimeMillis()
@@ -163,7 +167,7 @@ object PestTimerFeature {
 	private fun readTabCooldown(client: Minecraft) {
 		val entries = client.connection?.listedOnlinePlayers ?: return
 		for (entry in entries) {
-			val line = entry.tabListDisplayName?.string?.filterNot(Char::isISOControl)?.trim() ?: continue
+			val line = entry.tabListDisplayName?.string?.let(::plainText) ?: continue
 			if (!line.startsWith("Cooldown:")) continue
 			if (tabReadyPattern.matches(line)) {
 				tabReady = true
@@ -233,6 +237,8 @@ object PestTimerFeature {
 	}
 
 	data class HudValue(val text: String, val tone: HudTone)
+
+	private fun plainText(raw: String): String = ChatFormatting.stripFormatting(raw).orEmpty().filterNot(Char::isISOControl).trim()
 
 	private fun stopRepeating(reason: String) {
 		repeating = false

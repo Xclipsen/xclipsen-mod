@@ -1122,8 +1122,8 @@ class XclipsenConfigScreen(
 			pestTimerCooldownBounds(menu),
 			"Cooldown (s)",
 			workingCopy.pestTimerCustomCooldownSeconds,
-			PestTimerFeature.minCooldownSeconds(workingCopy.pestTimerFinneganEnabled),
-			PestTimerFeature.maxCooldownSeconds(workingCopy.pestTimerFinneganEnabled),
+			PestTimerFeature.SLIDER_MIN_SECONDS,
+			PestTimerFeature.SLIDER_MAX_SECONDS,
 			mouseX,
 			mouseY,
 			enabled = workingCopy.pestTimerCustomCooldownEnabled,
@@ -1943,8 +1943,8 @@ class XclipsenConfigScreen(
 			SliderDragTarget.PEST_WARN -> SliderKeyboardValue(workingCopy.pestTimerWarnSeconds.toFloat(), PestTimerFeature.MIN_WARN_SECONDS.toFloat(), PestTimerFeature.MAX_WARN_SECONDS.toFloat(), 1.0f)
 			SliderDragTarget.PEST_COOLDOWN -> SliderKeyboardValue(
 				workingCopy.pestTimerCustomCooldownSeconds.toFloat(),
-				PestTimerFeature.minCooldownSeconds(workingCopy.pestTimerFinneganEnabled).toFloat(),
-				PestTimerFeature.maxCooldownSeconds(workingCopy.pestTimerFinneganEnabled).toFloat(),
+				PestTimerFeature.SLIDER_MIN_SECONDS.toFloat(),
+				PestTimerFeature.SLIDER_MAX_SECONDS.toFloat(),
 				PestTimerFeature.COOLDOWN_STEP_SECONDS.toFloat(),
 			)
 			SliderDragTarget.PEST_VOLUME -> SliderKeyboardValue(workingCopy.pestTimerSoundVolume, 0.0f, 2.0f, 0.05f)
@@ -3150,7 +3150,7 @@ class XclipsenConfigScreen(
 			SliderDragTarget.SLAYER_ANNOUNCER_VOLUME -> 0.0f
 			SliderDragTarget.SLAYER_ANNOUNCER_PITCH -> 0.1f
 			SliderDragTarget.PEST_WARN -> PestTimerFeature.MIN_WARN_SECONDS.toFloat()
-			SliderDragTarget.PEST_COOLDOWN -> PestTimerFeature.minCooldownSeconds(workingCopy.pestTimerFinneganEnabled).toFloat()
+			SliderDragTarget.PEST_COOLDOWN -> PestTimerFeature.SLIDER_MIN_SECONDS.toFloat()
 			SliderDragTarget.PEST_VOLUME -> 0.0f
 			SliderDragTarget.PEST_PITCH -> 0.1f
 		}
@@ -3172,7 +3172,7 @@ class XclipsenConfigScreen(
 			SliderDragTarget.SLAYER_ANNOUNCER_VOLUME -> 2.0f
 			SliderDragTarget.SLAYER_ANNOUNCER_PITCH -> 2.0f
 			SliderDragTarget.PEST_WARN -> PestTimerFeature.MAX_WARN_SECONDS.toFloat()
-			SliderDragTarget.PEST_COOLDOWN -> PestTimerFeature.maxCooldownSeconds(workingCopy.pestTimerFinneganEnabled).toFloat()
+			SliderDragTarget.PEST_COOLDOWN -> PestTimerFeature.SLIDER_MAX_SECONDS.toFloat()
 			SliderDragTarget.PEST_VOLUME -> 2.0f
 			SliderDragTarget.PEST_PITCH -> 2.0f
 		}

@@ -312,6 +312,11 @@ This draft implementation is retained as history and superseded by the Skyblocke
 - [x] Add the movable plain-text `Pest Timer` HUD element (SkyHanni-style yellow labels and aqua values: last spawn, pest cooldown or Ready/Max Pests/Unknown, average spawn time from up to 20 gaps of at most 10 minutes) with a `Show HUD` toggle, as later requested by the user on 2026-10-21.
 - [x] Integrate config defaults, copy, normalization, working copy, ClickGUI section with sliders, toggles and the shared sound picker, lifecycle hooks, and `/xclipsen dev pesttimer status`.
 
+## Pest Timer Fixes
+
+- [x] Strip Hypixel's embedded section-sign color codes before matching pest spawn messages and tab list lines; the real message `§6§lYUCK! §25 §2 Pest §7have spawned in §aPlot §7- §b7§7!` never matched before, so the HUD kept showing "No pest spawned since joining." (user report 2026-10-21).
+- [x] Keep one fixed 70-300 s scale for the cooldown slider so toggling Finnegan visibly moves the knob by 60 s; the mode still clamps the value to 130-300 s or 70-240 s (user report 2026-10-21).
+
 ## Sound Volume Above 1.0
 
 - [x] Minecraft clamps every sound instance to full volume, so configured volumes between 1.0 and 2.0 had no effect for any module. `SoundCatalog.playMaster` now plays one instance at up to 1.0 and layers a second copy with the same variant for the rest; every configurable sound and the shared sound-picker preview use it (user report 2026-10-21).
