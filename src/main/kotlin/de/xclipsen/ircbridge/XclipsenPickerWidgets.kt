@@ -1,9 +1,11 @@
 package de.xclipsen.ircbridge
 
+import net.minecraft.client.Minecraft
 import net.minecraft.client.gui.GuiGraphicsExtractor
 import net.minecraft.client.gui.Font
 import net.minecraft.client.input.KeyEvent
 import org.lwjgl.glfw.GLFW
+import java.util.Locale
 
 object XclipsenColorPickerRenderer {
 	fun drawSaturationBrightness(
@@ -93,6 +95,31 @@ data class XclipsenPickerBounds(val left: Int, val top: Int, val right: Int, val
 	fun contains(x: Int, y: Int): Boolean = x in left until right && y in top until bottom
 }
 
+/** Popup frames in the shared window style: popup surface and subtle border, plus a header band with accent edge when titled. */
+private object XclipsenPopupFrame {
+	private const val TITLE_BAND_HEIGHT = XclipsenUiTokens.PANEL_HEADER_HEIGHT
+
+	fun draw(context: GuiGraphicsExtractor, bounds: XclipsenPickerBounds) {
+		context.fill(bounds.left, bounds.top, bounds.right, bounds.bottom, XclipsenUiTokens.SURFACE_POPUP)
+		drawBorder(context, bounds)
+	}
+
+	fun drawTitled(context: GuiGraphicsExtractor, font: Font, bounds: XclipsenPickerBounds, title: String) {
+		context.fill(bounds.left, bounds.top, bounds.right, bounds.bottom, XclipsenUiTokens.SURFACE_POPUP)
+		val bandBottom = (bounds.top + TITLE_BAND_HEIGHT).coerceAtMost(bounds.bottom)
+		context.fill(bounds.left, bounds.top, bounds.right, bandBottom, XclipsenUiTokens.SURFACE_PANEL_HEADER)
+		context.fill(bounds.left, bounds.top, bounds.right, bounds.top + 2, XclipsenUiTokens.ACCENT)
+		context.fill(bounds.left, bandBottom - 1, bounds.right, bandBottom, XclipsenUiTokens.BORDER_SUBTLE)
+		drawBorder(context, bounds)
+		val titleText = XclipsenControlRenderer.trimToWidth(font, title.uppercase(Locale.ROOT), bounds.right - bounds.left - 16)
+		context.text(font, titleText, bounds.left + 8, bounds.top + 8, XclipsenUiTokens.TEXT_WHITE, true)
+	}
+
+	private fun drawBorder(context: GuiGraphicsExtractor, bounds: XclipsenPickerBounds) {
+		context.outline(bounds.left, bounds.top, bounds.right - bounds.left, bounds.bottom - bounds.top, XclipsenUiTokens.BORDER_SUBTLE)
+	}
+}
+
 class XclipsenDropdownPopup<T>(
 	private val values: List<T>,
 	private val label: (T) -> String,
@@ -134,22 +161,29 @@ class XclipsenDropdownPopup<T>(
 	) {
 		if (!isOpen || values.isEmpty()) return
 		val popup = popupBounds(anchor, viewport)
-		context.fill(popup.left, popup.top, popup.right, popup.bottom, XclipsenUiTokens.BORDER_SUBTLE)
-		context.fill(popup.left + 1, popup.top + 1, popup.right - 1, popup.bottom - 1, XclipsenUiTokens.SURFACE_POPUP)
+		XclipsenPopupFrame.draw(context, popup)
+		val keyboardHighlight = Minecraft.getInstance().lastInputType.isKeyboard
+		val hasScrollbar = values.size > visibleRows()
+		val textRightInset = if (hasScrollbar) 10 else 6
+		val current = selectedValue()
 		for (slot in 0 until visibleRows()) {
 			val index = scroll + slot
 			val value = values.getOrNull(index) ?: break
 			val row = rowBounds(popup, slot)
 			val hovered = row.contains(mouseX, mouseY)
-			val selected = value == selectedValue()
-			when {
-				index == highlightedIndex || hovered -> context.fill(row.left, row.top, row.right, row.bottom, XclipsenUiTokens.SURFACE_HOVER)
-				selected -> context.fill(row.left, row.top, row.right, row.bottom, XclipsenUiTokens.SURFACE_SELECTED)
-			}
-			if (selected) context.fill(row.left, row.top, row.left + 2, row.bottom, XclipsenUiTokens.ACCENT)
-			context.text(font, label(value), row.left + 7, row.top + 6, if (selected) XclipsenUiTokens.TEXT_WHITE else XclipsenUiTokens.TEXT_PRIMARY, false)
+			val highlighted = index == highlightedIndex
+			val selected = value == current
+			XclipsenScreenChrome.drawRow(context, row.left, row.top, row.right, row.bottom, selected, hovered || highlighted)
+			if (selected && (hovered || highlighted)) context.fill(row.left, row.top, row.right, row.bottom, XclipsenUiTokens.SURFACE_HOVER)
+			if (highlighted && keyboardHighlight) context.outline(row.left, row.top, row.right - row.left, row.bottom - row.top, XclipsenUiTokens.ACCENT)
+			val color = if (selected || hovered || highlighted) XclipsenUiTokens.TEXT_WHITE else XclipsenUiTokens.TEXT_PRIMARY
+			val text = XclipsenControlRenderer.trimToWidth(font, label(value), row.right - row.left - 7 - textRightInset)
+			context.text(font, text, row.left + 7, row.top + (row.bottom - row.top - font.lineHeight) / 2 + 1, color, false)
 		}
-		if (values.size > visibleRows()) drawScrollbar(context, popup)
+		// The shared scrollbar needs a track of at least its minimum thumb height (8 px); a clamped tiny popup omits it.
+		if (hasScrollbar && popup.bottom - popup.top - 4 >= 8) {
+			XclipsenScreenChrome.drawScrollbar(context, popup.right - 4, popup.top + 2, popup.bottom - 2, scroll, maxScroll(), visibleRows(), values.size)
+		}
 	}
 
 	fun mouseClicked(mouseX: Int, mouseY: Int, anchor: XclipsenPickerBounds, viewport: XclipsenPickerBounds): Boolean {
@@ -244,17 +278,6 @@ class XclipsenDropdownPopup<T>(
 		return XclipsenPickerBounds(popup.left + 1, top, popup.right - 1, (top + ROW_HEIGHT).coerceAtMost(popup.bottom - 1))
 	}
 
-	private fun drawScrollbar(context: GuiGraphicsExtractor, popup: XclipsenPickerBounds) {
-		val trackTop = popup.top + 2
-		val trackBottom = popup.bottom - 2
-		val trackHeight = (trackBottom - trackTop).coerceAtLeast(1)
-		val thumbHeight = (trackHeight * visibleRows() / values.size).coerceAtLeast(8)
-		val travel = (trackHeight - thumbHeight).coerceAtLeast(0)
-		val thumbTop = trackTop + if (maxScroll() == 0) 0 else travel * scroll / maxScroll()
-		context.fill(popup.right - 4, trackTop, popup.right - 2, trackBottom, XclipsenUiTokens.SURFACE_SETTING)
-		context.fill(popup.right - 4, thumbTop, popup.right - 2, thumbTop + thumbHeight, XclipsenUiTokens.ACCENT)
-	}
-
 	private fun maximumVisibleRows(): Int = values.size.coerceAtMost(maxVisibleRows.coerceAtLeast(1))
 	private fun visibleRows(): Int = values.size.coerceAtMost(renderedRows.coerceAtLeast(1))
 	private fun maxScroll(): Int = (values.size - visibleRows()).coerceAtLeast(0)
@@ -291,8 +314,7 @@ class XclipsenColorPickerPopup(
 		val rgb = ClientColor.parseRgb(colorGetter()) ?: DEFAULT_PICKER_COLOR
 		val hsb = ClientColor.rgbToHsb(rgb)
 		val hue = hueMemory.hueFor(rgb)
-		context.fill(popup.left, popup.top, popup.right, popup.bottom, XclipsenUiTokens.SURFACE_POPUP)
-		context.text(font, title, popup.left + 8, popup.top + 8, XclipsenUiTokens.TEXT_WHITE, true)
+		XclipsenPopupFrame.drawTitled(context, font, popup, title)
 		val saturationBrightness = saturationBrightnessBounds(popup)
 		val hueBar = hueBounds(popup)
 		XclipsenColorPickerRenderer.drawSaturationBrightness(

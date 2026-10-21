@@ -3,7 +3,6 @@ package de.xclipsen.ircbridge
 import net.minecraft.client.input.MouseButtonEvent
 import net.minecraft.client.gui.GuiGraphicsExtractor
 import net.minecraft.client.gui.screens.Screen
-import net.minecraft.client.gui.components.Button
 import net.minecraft.network.chat.Component
 import java.io.IOException
 
@@ -13,24 +12,24 @@ class XclipsenHudEditorScreen(
 ) : Screen(Component.literal("Xclipsen HUD Editor")) {
 	override fun init() {
 		super.init()
-		addRenderableWidget(
-			Button.builder(Component.literal("Reset HUD")) {
-				val context = MinecraftDrawContextHolder.current ?: return@builder
-				XclipsenHudManager.elements.forEach { element -> element.reset(context) }
-			}.bounds(
-				width / 2 - XclipsenUiTokens.BUTTON_WIDTH / 2,
-				height - 56,
-				XclipsenUiTokens.BUTTON_WIDTH,
-				XclipsenUiTokens.CONTROL_HEIGHT,
-			).build(),
+		val resetButton = XclipsenChipButton.text("Reset HUD") {
+			val context = MinecraftDrawContextHolder.current ?: return@text
+			XclipsenHudManager.elements.forEach { element -> element.reset(context) }
+		}
+		resetButton.setRectangle(
+			XclipsenUiTokens.BUTTON_WIDTH,
+			XclipsenUiTokens.CONTROL_HEIGHT,
+			width / 2 - XclipsenUiTokens.BUTTON_WIDTH / 2,
+			height - 56,
 		)
+		addRenderableWidget(resetButton)
 	}
 
 	override fun isPauseScreen(): Boolean = false
 
 	override fun extractRenderState(context: GuiGraphicsExtractor, mouseX: Int, mouseY: Int, delta: Float) {
 		MinecraftDrawContextHolder.current = context
-		context.fill(0, 0, width, height, XclipsenUiTokens.SURFACE_EDITOR_OVERLAY)
+		XclipsenScreenChrome.drawBackdrop(context, width, height)
 
 		XclipsenHudManager.elements.forEach { element ->
 			element.drawEditor(context, mouseX, mouseY)

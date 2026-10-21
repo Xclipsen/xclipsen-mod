@@ -22,20 +22,17 @@ class XclipsenConfigScreen(
 		get() = value
 		set(value) = setValue(value)
 
-	private fun GuiGraphicsExtractor.drawTextWithShadow(font: Font, text: String, x: Int, y: Int, color: Int) {
-		text(font, text, x, y, color, true)
-	}
-
-	private fun GuiGraphicsExtractor.drawTextWithShadow(font: Font, text: Component, x: Int, y: Int, color: Int) {
-		text(font, text, x, y, color, true)
-	}
-
 	private fun GuiGraphicsExtractor.drawCenteredTextWithShadow(font: Font, text: String, x: Int, y: Int, color: Int) {
 		centeredText(font, text, x, y, color)
 	}
 
-	private fun GuiGraphicsExtractor.drawCenteredTextWithShadow(font: Font, text: Component, x: Int, y: Int, color: Int) {
-		centeredText(font, text, x, y, color)
+	/** Control text is drawn without shadow, matching the shared Xclipsen widgets. */
+	private fun GuiGraphicsExtractor.drawText(font: Font, text: String, x: Int, y: Int, color: Int) {
+		text(font, text, x, y, color, false)
+	}
+
+	private fun GuiGraphicsExtractor.drawCenteredText(font: Font, text: String, x: Int, y: Int, color: Int) {
+		text(font, text, x - font.width(text) / 2, y, color, false)
 	}
 
 	private fun GuiGraphicsExtractor.drawTooltip(font: Font, text: Component, x: Int, y: Int) {
@@ -110,7 +107,6 @@ class XclipsenConfigScreen(
 
 		fields.clear()
 		searchField = addField(0, 0, 150, "", "Search...")
-		searchField.setTextShadow(false)
 
 		ircServerBaseUrlField = registerField(ConfigField.IRC_SERVER_URL, workingCopy.ircServerBaseUrl, "http://127.0.0.1:8765")
 		backendAuthTokenField = registerField(ConfigField.AUTH_TOKEN, workingCopy.backendAuthToken, "shared secret")
@@ -156,7 +152,7 @@ class XclipsenConfigScreen(
 	override fun isPauseScreen(): Boolean = false
 
 	override fun extractRenderState(context: GuiGraphicsExtractor, mouseX: Int, mouseY: Int, delta: Float) {
-		context.fill(0, 0, width, height, XclipsenUiTokens.SURFACE_EDITOR_OVERLAY)
+		XclipsenScreenChrome.drawBackdrop(context, width, height)
 
 		drawPanels(context, mouseX, mouseY)
 		drawSearch(context)
@@ -774,6 +770,9 @@ class XclipsenConfigScreen(
 		field.value = value
 		field.setHint(Component.literal(placeholder))
 		field.setBordered(false)
+		field.setTextShadow(false)
+		field.setTextColor(TEXT_PRIMARY)
+		field.setTextColorUneditable(TEXT_DISABLED)
 		addRenderableWidget(field)
 		return field
 	}
@@ -787,8 +786,8 @@ class XclipsenConfigScreen(
 			val row = section?.let { textFieldBounds(it, field, menu) }
 			if (row != null) {
 				val inputWidth = if (field == ConfigField.SHULKER_GLOW_COLOR) COLOR_INPUT_WIDTH else TEXT_INPUT_WIDTH
-				widget.setRectangle(inputWidth, 20, row.left + 8, row.top + 15)
-				setVisible(widget, row.intersects(body))
+				val box = textInputBoxBounds(row)
+				placeInputText(widget, box, inputWidth.coerceAtMost(box.width()), body)
 			} else {
 				setVisible(widget, false)
 			}
@@ -797,8 +796,7 @@ class XclipsenConfigScreen(
 		val slayerSoundDropdownVisible = section == ConfigSection.SLAYER && slayerMiscExpanded
 		if ((section == ConfigSection.HIDEONLEAF_HELPER || section == ConfigSection.WORMHOLE_FINDER || section == ConfigSection.PICKAXE_COOLDOWN || section == ConfigSection.FIRE_FREEZE || section == ConfigSection.CHIMERA_DROP || slayerSoundDropdownVisible) && soundDropdownOpen) {
 			val search = soundSearchBounds(menu)
-			activeSoundSearchField().setRectangle(search.width(), 18, search.left, search.top)
-			setVisible(activeSoundSearchField(), search.intersects(body))
+			placeInputText(activeSoundSearchField(), search, search.width(), body)
 		} else {
 			setVisible(lostFightSoundSearchField, false)
 			setVisible(wormholeSoundSearchField, false)
@@ -810,78 +808,114 @@ class XclipsenConfigScreen(
 
 		if (section == ConfigSection.MOB_MODEL && mobModelDropdownOpen) {
 			val search = mobModelSearchBounds(menu)
-			mobModelEntityTypeField.setRectangle(search.width(), 18, search.left, search.top)
-			setVisible(mobModelEntityTypeField, search.intersects(body))
+			placeInputText(mobModelEntityTypeField, search, search.width(), body)
 		} else {
 			setVisible(mobModelEntityTypeField, false)
 		}
 
 		if (section == ConfigSection.MOB_MODEL && mobModelVariantDropdownOpen) {
 			val search = mobModelVariantSearchBounds(menu)
-			mobModelVariantField.setRectangle(search.width(), 18, search.left, search.top)
-			setVisible(mobModelVariantField, search.intersects(body))
+			placeInputText(mobModelVariantField, search, search.width(), body)
 		} else {
 			setVisible(mobModelVariantField, false)
 		}
 
-		searchField.setRectangle(SEARCH_WIDTH, 22, (width / 2) - (SEARCH_WIDTH / 2), height - 40)
+		val search = searchBoxBounds()
+		searchField.setRectangle(
+			search.width() - INPUT_TEXT_INSET_X * 2,
+			search.height() - inputTextInset(search),
+			search.left + INPUT_TEXT_INSET_X,
+			search.top + inputTextInset(search),
+		)
 	}
 
+	/**
+	 * Unbordered edit boxes draw their text at their top-left corner, so the widget is inset into its drawn input box
+	 * to center the text vertically. It is only shown while the whole box lies inside the scrollable settings body,
+	 * so input text never renders over the popup header or footer.
+	 */
+	private fun placeInputText(widget: EditBox, box: Bounds, boxWidth: Int, body: Bounds) {
+		val inset = inputTextInset(box)
+		widget.setRectangle((boxWidth - INPUT_TEXT_INSET_X * 2).coerceAtLeast(1), (box.height() - inset).coerceAtLeast(1), box.left + INPUT_TEXT_INSET_X, box.top + inset)
+		setVisible(widget, box.top >= body.top && box.bottom <= body.bottom)
+	}
+
+	private fun inputTextInset(box: Bounds): Int = ((box.height() - textRenderer.lineHeight) / 2 + 1).coerceAtLeast(0)
+
+	private fun searchBoxBounds(): Bounds {
+		val left = (width / 2) - (SEARCH_WIDTH / 2)
+		val top = height - 40
+		return Bounds(left, top, left + SEARCH_WIDTH, top + SEARCH_HEIGHT)
+	}
+
+	private fun textInputBoxBounds(row: Bounds): Bounds = Bounds(row.left + 8, row.top + 15, row.right - 8, row.top + 35)
+
 	private fun drawPanels(context: GuiGraphicsExtractor, mouseX: Int, mouseY: Int) {
+		val focusedSection = visibleModuleRows().getOrNull(focusedModuleIndex)?.section
+		// Rows behind an open settings popup are not clickable (a click closes the popup), so they get no hover state.
+		val hoveredSection = if (openedSection == null) sectionAt(mouseX, mouseY) else null
 		panelPositions().forEach { position ->
-			drawPanel(context, position.panel, position.x, position.y, mouseX, mouseY)
+			drawPanel(context, position.panel, position.x, position.y, hoveredSection, focusedSection)
 		}
 	}
 
-	private fun drawPanel(context: GuiGraphics, panel: ConfigPanel, x: Int, y: Int, mouseX: Int, mouseY: Int) {
+	private fun drawPanel(context: GuiGraphics, panel: ConfigPanel, x: Int, y: Int, hoveredSection: ConfigSection?, focusedSection: ConfigSection?) {
 		val visibleRows = filteredSections(panel.sections)
 		if (visibleRows.isEmpty() && searchField.text.isNotBlank()) {
 			return
 		}
 
-		context.fill(x, y, x + PANEL_WIDTH, y + PANEL_HEADER_HEIGHT, PANEL_HEADER)
-		context.fill(x, y, x + PANEL_WIDTH, y + 2, ACCENT)
-		context.drawCenteredTextWithShadow(textRenderer, panel.title, x + PANEL_WIDTH / 2, y + 7, TEXT_WHITE)
+		val right = x + PANEL_WIDTH
+		val headerBottom = y + PANEL_HEADER_HEIGHT
+		val bottom = headerBottom + visibleRows.size * PANEL_ROW_HEIGHT
+		context.fill(x, headerBottom, right, bottom, PANEL_BODY)
+		context.fill(x, y, right, headerBottom, PANEL_HEADER)
+		context.fill(x, y, right, y + 2, ACCENT)
+		context.fill(x, headerBottom - 1, right, headerBottom, BORDER_SUBTLE)
+		context.drawCenteredTextWithShadow(textRenderer, panel.title, x + PANEL_WIDTH / 2, y + 8, TEXT_WHITE)
 
-		var rowY = y + PANEL_HEADER_HEIGHT
+		var rowY = headerBottom
 		visibleRows.forEach { section ->
-			val hovered = mouseX in x..(x + PANEL_WIDTH) && mouseY in rowY..(rowY + PANEL_ROW_HEIGHT)
+			val rowBottom = rowY + PANEL_ROW_HEIGHT
+			val hovered = section == hoveredSection
 			val enabled = section.isEnabled(workingCopy)
-			val focused = visibleModuleRows().getOrNull(focusedModuleIndex)?.section == section
-			context.fill(x, rowY, x + PANEL_WIDTH, rowY + PANEL_ROW_HEIGHT, PANEL_BODY)
-			if (section.toggleable && enabled) {
-				context.fill(x, rowY, x + PANEL_WIDTH, rowY + PANEL_ROW_HEIGHT, SELECTED)
-				context.fill(x, rowY, x + 2, rowY + PANEL_ROW_HEIGHT, ACCENT)
-			} else if (!section.toggleable && section == selectedSection) {
-				context.fill(x, rowY, x + PANEL_WIDTH, rowY + PANEL_ROW_HEIGHT, XclipsenUiTokens.SURFACE_HOVER)
+			val active = section.toggleable && enabled
+			XclipsenScreenChrome.drawRow(context, x, rowY, right, rowBottom, selected = active, hovered = false)
+			if (!section.toggleable && section == selectedSection) {
+				context.fill(x, rowY, right, rowBottom, HOVER)
 			}
 			if (hovered) {
-				context.fill(x, rowY, x + PANEL_WIDTH, rowY + PANEL_ROW_HEIGHT, HOVER)
+				context.fill(x, rowY, right, rowBottom, HOVER)
 			}
-			if (focused) {
-				context.fill(x, rowY, x + 2, rowY + PANEL_ROW_HEIGHT, ACCENT)
+			if (section == focusedSection) {
+				context.outline(x, rowY, PANEL_WIDTH, PANEL_ROW_HEIGHT, ACCENT)
 			}
-			val textColor = if (section.toggleable && !enabled) TEXT_DISABLED else TEXT_PRIMARY
-			context.drawCenteredTextWithShadow(textRenderer, section.label, x + PANEL_WIDTH / 2, rowY + 4, textColor)
-			rowY += PANEL_ROW_HEIGHT
+			val textColor = when {
+				section.toggleable && !enabled -> TEXT_DISABLED
+				active || hovered -> TEXT_WHITE
+				else -> TEXT_PRIMARY
+			}
+			context.drawCenteredText(textRenderer, trimToWidth(section.label, PANEL_WIDTH - 8), x + PANEL_WIDTH / 2, rowY + 4, textColor)
+			rowY = rowBottom
 		}
+		context.outline(x, y, PANEL_WIDTH, bottom - y, BORDER_SUBTLE)
 	}
 
 	private fun drawSearch(context: GuiGraphics) {
-		val x = (width / 2) - (SEARCH_WIDTH / 2)
-		val y = height - 40
-		context.fill(x, y, x + SEARCH_WIDTH, y + 22, XclipsenUiTokens.SURFACE_INPUT)
-		context.fill(x, y + 20, x + SEARCH_WIDTH, y + 22, if (searchField.isFocused) ACCENT else XclipsenUiTokens.BORDER_SUBTLE)
+		val search = searchBoxBounds()
+		context.fill(search.left, search.top, search.right, search.bottom, INPUT_BACKGROUND)
+		context.fill(search.left, search.bottom - 1, search.right, search.bottom, if (searchField.isFocused) ACCENT else BORDER_SUBTLE)
 	}
 
-	private fun drawSettingsMenu(context: GuiGraphics, mouseX: Int, mouseY: Int) {
+	private fun drawSettingsMenu(context: GuiGraphics, pointerX: Int, pointerY: Int) {
 		val section = openedSection ?: return
 		val menu = settingsBounds()
-		context.fill(menu.left, menu.top, menu.right, menu.bottom, POPUP_BACKGROUND)
-		context.fill(menu.left, menu.top, menu.right, menu.top + 2, ACCENT)
-		context.drawCenteredTextWithShadow(textRenderer, section.label.uppercase(), (menu.left + menu.right) / 2, menu.top + 10, TEXT_WHITE)
-		context.fill(menu.left + 10, menu.top + 28, menu.right - 10, menu.top + 29, XclipsenUiTokens.BORDER_SUBTLE)
+		XclipsenScreenChrome.drawWindow(context, textRenderer, menu.left, menu.top, menu.right, menu.bottom, section.label, settingsSubtitle(section, menu))
 		val body = settingsBodyBounds(menu)
+		// Clicks are only accepted inside the scrollable body, so rows clipped under the header or footer show no hover.
+		val pointerInBody = body.contains(pointerX, pointerY)
+		val mouseX = if (pointerInBody) pointerX else NO_POINTER
+		val mouseY = if (pointerInBody) pointerY else NO_POINTER
 		val contentMenu = settingsContentBounds()
 		focusableSettingRows.clear()
 		focusableSettingFields.clear()
@@ -923,14 +957,40 @@ class XclipsenConfigScreen(
 		context.disableScissor()
 		focusedSettingIndex = focusedSettingIndex.coerceAtMost(focusableSettingRows.lastIndex)
 
-		if (statusMessage.string.isNotEmpty()) {
-			val color = if (statusMessage.string.startsWith("Failed") || statusMessage.string.startsWith("Poll")) TEXT_ERROR else TEXT_SUCCESS
-			context.drawCenteredTextWithShadow(textRenderer, statusMessage, (menu.left + menu.right) / 2, menu.bottom - 18, color)
+		val clipped = settingsContentHeight() > menu.height()
+		// The shared scrollbar needs a track of at least its minimum thumb height; tiny windows simply omit it.
+		if (clipped && body.height() - 4 >= MIN_SCROLLBAR_TRACK) {
+			XclipsenScreenChrome.drawScrollbar(
+				context,
+				menu.right - 5,
+				body.top + 2,
+				body.bottom - 2,
+				settingsScrollOffset,
+				maxSettingsScroll(),
+				body.height(),
+				body.height() + maxSettingsScroll(),
+			)
+		}
+		val status = statusMessage.string
+		if (clipped || status.isNotEmpty()) {
+			XclipsenScreenChrome.drawFooterDivider(context, menu.left, menu.right, body.bottom)
+		}
+		if (status.isNotEmpty()) {
+			val color = if (status.startsWith("Failed") || status.startsWith("Poll")) TEXT_ERROR else TEXT_SUCCESS
+			val statusY = body.bottom + (SETTINGS_FOOTER_HEIGHT - textRenderer.lineHeight) / 2 + 1
+			context.drawText(textRenderer, trimToWidth(status, menu.width() - 20), menu.left + 10, statusY, color)
 		}
 	}
 
+	/** The module description fits beside the title only in wide popups; otherwise the header shows just the title. */
+	private fun settingsSubtitle(section: ConfigSection, menu: Bounds): String? {
+		val title = trimToWidth(section.label.uppercase(Locale.ROOT), menu.width() - 20)
+		val available = menu.width() - textRenderer.width(title) - 28
+		return section.description.takeIf { textRenderer.width(it) <= available }
+	}
+
 	private fun drawSetupSettings(context: GuiGraphics, menu: Bounds, mouseX: Int, mouseY: Int) {
-		drawInfoSetting(context, settingRowBounds(menu, 0, TEXT_INPUT_SETTING_HEIGHT), "Mod API", BridgeConfigManager.MOD_BACKEND_BASE_URL, mouseX, mouseY)
+		drawInfoSetting(context, settingRowBounds(menu, 0, TEXT_INPUT_SETTING_HEIGHT), "Mod API", BridgeConfigManager.MOD_BACKEND_BASE_URL)
 	}
 
 	private fun drawFloorDropEspSettings(context: GuiGraphics, menu: Bounds, mouseX: Int, mouseY: Int) {
@@ -973,6 +1033,7 @@ class XclipsenConfigScreen(
 			if (awaitingHideonleafResetConfirmation) "Confirm Reset Total" else "Reset Total",
 			mouseX,
 			mouseY,
+			danger = awaitingHideonleafResetConfirmation,
 		)
 		if (colorPickerOpen) {
 			drawColorPicker(context, menu, mouseX, mouseY)
@@ -1016,7 +1077,7 @@ class XclipsenConfigScreen(
 		drawToggleSetting(context, settingRowBounds(menu, 0, SETTING_HEIGHT), "Check for Updates", workingCopy.checkForUpdatesEnabled, mouseX, mouseY)
 		drawToggleSetting(context, settingRowBounds(menu, 1, SETTING_HEIGHT), "Auto-Update", workingCopy.autoUpdateEnabled, mouseX, mouseY, workingCopy.checkForUpdatesEnabled)
 		drawButtonSetting(context, updateCheckNowBounds(menu), "Check Now", mouseX, mouseY)
-		drawInfoSetting(context, updaterInfoBounds(menu), "Updater", ModUpdateChecker.statusLine(), mouseX, mouseY)
+		drawInfoSetting(context, updaterInfoBounds(menu), "Updater", ModUpdateChecker.statusLine())
 		drawButtonSetting(context, hudEditorBounds(menu), "Open HUD Editor", mouseX, mouseY)
 	}
 
@@ -1119,7 +1180,7 @@ class XclipsenConfigScreen(
 		drawToggleSetting(context, dungeonAutoKickStatsDisplayBounds(menu), "Stats Display", workingCopy.dungeonAutoKickStatsDisplayEnabled, mouseX, mouseY)
 		drawToggleSetting(context, dungeonAutoKickKickLineBounds(menu), "Send Kick Line", workingCopy.dungeonAutoKickSendKickLineEnabled, mouseX, mouseY)
 		drawToggleSetting(context, dungeonAutoKickAutoKickBounds(menu), "Auto Kick", workingCopy.dungeonAutoKickAutoKickEnabled, mouseX, mouseY)
-		drawOptionSetting(context, dungeonAutoKickFloorBounds(menu), "Floor", "${if (workingCopy.dungeonAutoKickMasterMode) "M" else "F"}${workingCopy.dungeonAutoKickFloor}", mouseX, mouseY)
+		drawOptionSetting(context, dungeonAutoKickFloorBounds(menu), "Floor", "${if (workingCopy.dungeonAutoKickMasterMode) "M" else "F"}${workingCopy.dungeonAutoKickFloor}", mouseX, mouseY, selected = dungeonAutoKickFloorDropdownOpen)
 		if (dungeonAutoKickFloorDropdownOpen) {
 			drawDungeonAutoKickFloorDropdown(context, menu, mouseX, mouseY)
 		}
@@ -1212,15 +1273,10 @@ class XclipsenConfigScreen(
 		drawSettingBackground(context, row, hovered, enabled, interactive = true)
 		if (enabled && focusableSettingFields.isNotEmpty()) focusableSettingFields[focusableSettingFields.lastIndex] = field
 		field.setEditable(enabled)
-		context.drawTextWithShadow(textRenderer, label, row.left + 8 + if (hovered) 2 else 0, row.top + 4, if (enabled) TEXT_WHITE else TEXT_DISABLED)
-		context.fill(row.left + 8, row.top + 15, row.right - 8, row.top + 35, INPUT_BACKGROUND)
-		context.fill(
-			row.left + 8,
-			row.top + 34,
-			row.right - 8,
-			row.top + 35,
-			if (field.isFocused && enabled) ACCENT else XclipsenUiTokens.BORDER_SUBTLE,
-		)
+		context.drawText(textRenderer, trimToWidth(label, row.width() - 16), row.left + 8, row.top + 4, settingTextColor(hovered, enabled))
+		val box = textInputBoxBounds(row)
+		context.fill(box.left, box.top, box.right, box.bottom, INPUT_BACKGROUND)
+		context.fill(box.left, box.bottom - 1, box.right, box.bottom, if (field.isFocused && enabled) ACCENT else BORDER_SUBTLE)
 	}
 
 	private fun drawTextInputSetting(
@@ -1239,9 +1295,10 @@ class XclipsenConfigScreen(
 	private fun drawToggleSetting(context: GuiGraphics, row: Bounds, label: String, value: Boolean, mouseX: Int, mouseY: Int, enabled: Boolean = true) {
 		val hovered = enabled && row.contains(mouseX, mouseY)
 		drawSettingBackground(context, row, hovered, enabled, interactive = true)
-		context.drawTextWithShadow(textRenderer, label, row.left + 8 + if (hovered) 2 else 0, row.top + 6, if (enabled) TEXT_WHITE else TEXT_DISABLED)
-
 		val switchX = row.right - XclipsenControlRenderer.SWITCH_WIDTH - 10
+		val labelX = row.left + 8
+		context.drawText(textRenderer, trimToWidth(label, switchX - labelX - 2), labelX, centeredTextY(row), settingTextColor(hovered, enabled))
+
 		val switchY = row.top + (SETTING_HEIGHT / 2) - (XclipsenControlRenderer.SWITCH_HEIGHT / 2)
 		XclipsenControlRenderer.drawSwitch(context, switchX, switchY, value, enabled)
 	}
@@ -1259,8 +1316,7 @@ class XclipsenConfigScreen(
 	) {
 		val hovered = enabled && row.contains(mouseX, mouseY)
 		drawSettingBackground(context, row, hovered, enabled, interactive = true)
-		context.drawTextWithShadow(textRenderer, label, row.left + 8 + if (hovered) 2 else 0, row.top + 4, if (enabled) TEXT_WHITE else TEXT_DISABLED)
-		context.drawTextWithShadow(textRenderer, String.format(Locale.ROOT, "%.2f", value), row.right - 42, row.top + 4, TEXT_MUTED)
+		drawLabelValue(context, row, label, String.format(Locale.ROOT, "%.2f", value), row.top + 4, hovered, enabled)
 
 		val progress = ((value - min) / (max - min)).coerceIn(0.0f, 1.0f)
 		XclipsenControlRenderer.drawSliderBar(context, row.left + 8, row.right - 8, row.bottom - 7, progress, enabled)
@@ -1278,8 +1334,7 @@ class XclipsenConfigScreen(
 	) {
 		val hovered = row.contains(mouseX, mouseY)
 		drawSettingBackground(context, row, hovered, interactive = true)
-		context.drawTextWithShadow(textRenderer, label, row.left + 8 + if (hovered) 2 else 0, row.top + 4, TEXT_WHITE)
-		context.drawTextWithShadow(textRenderer, value.coerceIn(min, max).toString(), row.right - 18, row.top + 4, TEXT_MUTED)
+		drawLabelValue(context, row, label, value.coerceIn(min, max).toString(), row.top + 4, hovered, enabled = true)
 
 		val progress = ((value.coerceIn(min, max) - min).toFloat() / (max - min).coerceAtLeast(1)).coerceIn(0.0f, 1.0f)
 		XclipsenControlRenderer.drawSliderBar(context, row.left + 8, row.right - 8, row.bottom - 7, progress, enabled = true)
@@ -1287,12 +1342,9 @@ class XclipsenConfigScreen(
 
 	private fun drawSoundSetting(context: GuiGraphics, row: Bounds, label: String, soundId: String, mouseX: Int, mouseY: Int, enabled: Boolean = true) {
 		val hovered = enabled && row.contains(mouseX, mouseY)
-		drawSettingBackground(context, row, hovered || (soundDropdownOpen && enabled), enabled, interactive = true)
-		context.drawTextWithShadow(textRenderer, label, row.left + 8 + if (hovered) 2 else 0, row.top + 4, if (enabled) TEXT_WHITE else TEXT_DISABLED)
-		context.drawTextWithShadow(textRenderer, trimToWidth(SoundCatalog.displayName(soundId), 92), row.right - 100, row.top + 4, TEXT_MUTED)
-		if (soundDropdownOpen) {
-			context.fill(row.left, row.bottom - 1, row.right, row.bottom, ACCENT)
-		}
+		val open = soundDropdownOpen && enabled
+		drawSettingBackground(context, row, hovered, enabled, interactive = true, selected = open)
+		drawLabelValue(context, row, label, SoundCatalog.displayName(soundId), centeredTextY(row), hovered || open, enabled)
 	}
 
 	private fun drawSoundDropdown(context: GuiGraphics, menu: Bounds, mouseX: Int, mouseY: Int) {
@@ -1300,216 +1352,208 @@ class XclipsenConfigScreen(
 		val selectedSoundId = activeSelectedSoundId()
 		val search = soundSearchBounds(menu)
 		val list = soundListBounds(menu)
-		context.fill(search.left - 4, search.top - 4, search.right + 4, list.bottom + 4, INPUT_BACKGROUND)
-		context.fill(search.left, search.top, search.right, search.bottom, INPUT_BACKGROUND)
-		context.fill(search.left, search.bottom - 1, search.right, search.bottom, if (searchField.isFocused) ACCENT else XclipsenUiTokens.BORDER_SUBTLE)
+		drawInlineListFrame(context, search, list, searchField.isFocused)
 
 		val filtered = SoundCatalog.filtered(searchField.text)
 		val maxScroll = (filtered.size - SOUND_VISIBLE_ROWS).coerceAtLeast(0)
 		soundScrollOffset = soundScrollOffset.coerceIn(0, maxScroll)
 
+		val hoveredSlot = inlineListHoveredSlot(list, mouseX, mouseY)
 		context.enableScissor(list.left, list.top, list.right, list.bottom)
-		filtered.drop(soundScrollOffset).take(SOUND_VISIBLE_ROWS).forEachIndexed { index, sound ->
-			val row = Bounds(list.left, list.top + (index * SOUND_ROW_HEIGHT), list.right, list.top + ((index + 1) * SOUND_ROW_HEIGHT))
-			val hovered = row.contains(mouseX, mouseY)
-			val selected = sound.id == selectedSoundId
-			if (hovered) {
-				context.fill(row.left, row.top, row.right, row.bottom, HOVER)
-			}
-			val textColor = if (selected) ACCENT else if (hovered) TEXT_WHITE else TEXT_MUTED
-			context.drawTextWithShadow(textRenderer, trimToWidth(sound.name, SOUND_LIST_TEXT_WIDTH), row.left + 4, row.top + 3, textColor)
+		for (slot in 0 until SOUND_VISIBLE_ROWS) {
+			val sound = filtered.getOrNull(soundScrollOffset + slot) ?: break
+			drawInlineListRow(context, inlineListRowBounds(list, slot), sound.name, sound.id == selectedSoundId, slot == hoveredSlot)
 		}
 		context.disableScissor()
+		XclipsenScreenChrome.drawScrollbar(context, list.right + 1, list.top, list.bottom, soundScrollOffset, maxScroll, SOUND_VISIBLE_ROWS, filtered.size)
 	}
 
 	private fun drawMobModelSetting(context: GuiGraphics, row: Bounds, mouseX: Int, mouseY: Int) {
 		val hovered = row.contains(mouseX, mouseY)
-		drawSettingBackground(context, row, hovered || mobModelDropdownOpen)
-		context.drawTextWithShadow(textRenderer, "Mob Model", row.left + 8 + if (hovered) 2 else 0, row.top + 4, TEXT_WHITE)
-		context.drawTextWithShadow(
-			textRenderer,
-			trimToWidth(MobModelCatalog.displayName(workingCopy.mobModelEntityType), 84),
-			row.right - 92,
-			row.top + 4,
-			TEXT_MUTED,
+		drawSettingBackground(context, row, hovered, selected = mobModelDropdownOpen)
+		drawLabelValue(
+			context,
+			row,
+			"Mob Model",
+			MobModelCatalog.displayName(workingCopy.mobModelEntityType),
+			centeredTextY(row),
+			hovered || mobModelDropdownOpen,
+			enabled = true,
 		)
-		if (mobModelDropdownOpen) {
-			context.fill(row.left, row.bottom - 1, row.right, row.bottom, ACCENT)
-		}
 	}
 
 	private fun drawMobModelDropdown(context: GuiGraphics, menu: Bounds, mouseX: Int, mouseY: Int) {
 		val search = mobModelSearchBounds(menu)
 		val list = mobModelListBounds(menu)
-		context.fill(search.left - 4, search.top - 4, search.right + 4, list.bottom + 4, INPUT_BACKGROUND)
-		context.fill(search.left, search.top, search.right, search.bottom, INPUT_BACKGROUND)
-		context.fill(search.left, search.bottom - 1, search.right, search.bottom, if (mobModelEntityTypeField.isFocused) ACCENT else XclipsenUiTokens.BORDER_SUBTLE)
+		drawInlineListFrame(context, search, list, mobModelEntityTypeField.isFocused)
 
 		val filtered = filteredMobModelOptions(mobModelEntityTypeField.text)
 		val maxScroll = (filtered.size - MOB_MODEL_VISIBLE_ROWS).coerceAtLeast(0)
 		mobModelScrollOffset = mobModelScrollOffset.coerceIn(0, maxScroll)
 
+		val hoveredSlot = inlineListHoveredSlot(list, mouseX, mouseY)
 		context.enableScissor(list.left, list.top, list.right, list.bottom)
-		filtered.drop(mobModelScrollOffset).take(MOB_MODEL_VISIBLE_ROWS).forEachIndexed { index, entityId ->
-			val row = Bounds(list.left, list.top + (index * SOUND_ROW_HEIGHT), list.right, list.top + ((index + 1) * SOUND_ROW_HEIGHT))
-			val hovered = row.contains(mouseX, mouseY)
-			val selected = entityId == workingCopy.mobModelEntityType
-			if (hovered) {
-				context.fill(row.left, row.top, row.right, row.bottom, HOVER)
-			}
-			val textColor = if (selected) ACCENT else if (hovered) TEXT_WHITE else TEXT_MUTED
-			context.drawTextWithShadow(textRenderer, trimToWidth(MobModelCatalog.displayName(entityId), SOUND_LIST_TEXT_WIDTH + 20), row.left + 4, row.top + 3, textColor)
+		for (slot in 0 until MOB_MODEL_VISIBLE_ROWS) {
+			val entityId = filtered.getOrNull(mobModelScrollOffset + slot) ?: break
+			drawInlineListRow(context, inlineListRowBounds(list, slot), MobModelCatalog.displayName(entityId), entityId == workingCopy.mobModelEntityType, slot == hoveredSlot)
 		}
 		context.disableScissor()
+		XclipsenScreenChrome.drawScrollbar(context, list.right + 1, list.top, list.bottom, mobModelScrollOffset, maxScroll, MOB_MODEL_VISIBLE_ROWS, filtered.size)
 	}
 
 	private fun drawMobModelVariantSetting(context: GuiGraphics, row: Bounds, mouseX: Int, mouseY: Int) {
 		val hovered = row.contains(mouseX, mouseY)
-		drawSettingBackground(context, row, hovered || mobModelVariantDropdownOpen)
-		context.drawTextWithShadow(textRenderer, "Variant", row.left + 8 + if (hovered) 2 else 0, row.top + 4, TEXT_WHITE)
+		drawSettingBackground(context, row, hovered, selected = mobModelVariantDropdownOpen)
 		val selectedVariant = workingCopy.mobModelVariant.ifBlank { "Default" }
-		context.drawTextWithShadow(
-			textRenderer,
-			trimToWidth(selectedVariant, 106),
-			row.right - 114,
-			row.top + 4,
-			TEXT_MUTED,
-		)
-		if (mobModelVariantDropdownOpen) {
-			context.fill(row.left, row.bottom - 1, row.right, row.bottom, ACCENT)
-		}
+		drawLabelValue(context, row, "Variant", selectedVariant, centeredTextY(row), hovered || mobModelVariantDropdownOpen, enabled = true)
 	}
 
 	private fun drawMobModelVariantDropdown(context: GuiGraphics, menu: Bounds, mouseX: Int, mouseY: Int) {
 		val search = mobModelVariantSearchBounds(menu)
 		val list = mobModelVariantListBounds(menu)
-		context.fill(search.left - 4, search.top - 4, search.right + 4, list.bottom + 4, INPUT_BACKGROUND)
-		context.fill(search.left, search.top, search.right, search.bottom, INPUT_BACKGROUND)
-		context.fill(search.left, search.bottom - 1, search.right, search.bottom, if (mobModelVariantField.isFocused) ACCENT else XclipsenUiTokens.BORDER_SUBTLE)
+		drawInlineListFrame(context, search, list, mobModelVariantField.isFocused)
 
 		val filtered = filteredMobModelVariantOptions(mobModelVariantField.text)
 		val maxScroll = (filtered.size - MOB_MODEL_VISIBLE_ROWS).coerceAtLeast(0)
 		mobModelVariantScrollOffset = mobModelVariantScrollOffset.coerceIn(0, maxScroll)
 
+		val hoveredSlot = inlineListHoveredSlot(list, mouseX, mouseY)
 		context.enableScissor(list.left, list.top, list.right, list.bottom)
-		filtered.drop(mobModelVariantScrollOffset).take(MOB_MODEL_VISIBLE_ROWS).forEachIndexed { index, variantId ->
-			val row = Bounds(list.left, list.top + (index * SOUND_ROW_HEIGHT), list.right, list.top + ((index + 1) * SOUND_ROW_HEIGHT))
-			val hovered = row.contains(mouseX, mouseY)
+		for (slot in 0 until MOB_MODEL_VISIBLE_ROWS) {
+			val variantId = filtered.getOrNull(mobModelVariantScrollOffset + slot) ?: break
 			val selected = if (variantId == MobModelVariantCatalog.DEFAULT_OPTION) {
 				workingCopy.mobModelVariant.isBlank()
 			} else {
 				variantId == workingCopy.mobModelVariant
 			}
-			if (hovered) {
-				context.fill(row.left, row.top, row.right, row.bottom, HOVER)
-			}
-			val textColor = if (selected) ACCENT else if (hovered) TEXT_WHITE else TEXT_MUTED
 			val label = if (variantId == MobModelVariantCatalog.DEFAULT_OPTION) "Default" else variantId
-			context.drawTextWithShadow(textRenderer, trimToWidth(label, SOUND_LIST_TEXT_WIDTH + 20), row.left + 4, row.top + 3, textColor)
+			drawInlineListRow(context, inlineListRowBounds(list, slot), label, selected, slot == hoveredSlot)
 		}
 		context.disableScissor()
+		XclipsenScreenChrome.drawScrollbar(context, list.right + 1, list.top, list.bottom, mobModelVariantScrollOffset, maxScroll, MOB_MODEL_VISIBLE_ROWS, filtered.size)
 	}
 
 	private fun drawDungeonAutoKickFloorDropdown(context: GuiGraphics, menu: Bounds, mouseX: Int, mouseY: Int) {
 		val list = dungeonAutoKickFloorListBounds(menu)
-		context.fill(list.left - 4, list.top - 4, list.right + 4, list.bottom + 4, INPUT_BACKGROUND)
+		drawInlineListFrame(context, null, list, searchFocused = false)
 		val maxScroll = (DUNGEON_AUTOKICK_FLOOR_OPTIONS.size - DUNGEON_AUTOKICK_FLOOR_VISIBLE_ROWS).coerceAtLeast(0)
 		dungeonAutoKickFloorScrollOffset = dungeonAutoKickFloorScrollOffset.coerceIn(0, maxScroll)
 		val current = "${if (workingCopy.dungeonAutoKickMasterMode) "M" else "F"}${workingCopy.dungeonAutoKickFloor}"
 
+		val hoveredSlot = inlineListHoveredSlot(list, mouseX, mouseY)
 		context.enableScissor(list.left, list.top, list.right, list.bottom)
-		DUNGEON_AUTOKICK_FLOOR_OPTIONS.drop(dungeonAutoKickFloorScrollOffset).take(DUNGEON_AUTOKICK_FLOOR_VISIBLE_ROWS).forEachIndexed { index, option ->
-			val row = Bounds(list.left, list.top + (index * SOUND_ROW_HEIGHT), list.right, list.top + ((index + 1) * SOUND_ROW_HEIGHT))
-			val hovered = row.contains(mouseX, mouseY)
-			val selected = option == current
-			if (hovered) {
-				context.fill(row.left, row.top, row.right, row.bottom, HOVER)
-			}
-			if (selected) {
-				context.fill(row.left, row.top, row.left + 2, row.bottom, ACCENT)
-			}
-			val textColor = if (selected) ACCENT else if (hovered) TEXT_WHITE else TEXT_MUTED
-			context.drawTextWithShadow(textRenderer, option, row.left + 8, row.top + 3, textColor)
+		for (slot in 0 until DUNGEON_AUTOKICK_FLOOR_VISIBLE_ROWS) {
+			val option = DUNGEON_AUTOKICK_FLOOR_OPTIONS.getOrNull(dungeonAutoKickFloorScrollOffset + slot) ?: break
+			drawInlineListRow(context, inlineListRowBounds(list, slot), option, option == current, slot == hoveredSlot)
 		}
 		context.disableScissor()
+		XclipsenScreenChrome.drawScrollbar(
+			context,
+			list.right + 1,
+			list.top,
+			list.bottom,
+			dungeonAutoKickFloorScrollOffset,
+			maxScroll,
+			DUNGEON_AUTOKICK_FLOOR_VISIBLE_ROWS,
+			DUNGEON_AUTOKICK_FLOOR_OPTIONS.size,
+		)
 	}
 
-	private fun drawButtonSetting(context: GuiGraphics, row: Bounds, label: String, mouseX: Int, mouseY: Int, enabled: Boolean = true) {
+	/** Inline expanding lists (sound, mob model, floor) sit in a shared inset pane with an optional search input on top. */
+	private fun drawInlineListFrame(context: GuiGraphics, search: Bounds?, list: Bounds, searchFocused: Boolean) {
+		val top = (search?.top ?: list.top) - INLINE_LIST_PADDING
+		XclipsenScreenChrome.drawPane(context, textRenderer, list.left - INLINE_LIST_PADDING, top, list.right + INLINE_LIST_PADDING, list.bottom + INLINE_LIST_PADDING)
+		if (search != null) {
+			context.fill(search.left, search.top, search.right, search.bottom, INPUT_BACKGROUND)
+			context.fill(search.left, search.bottom - 1, search.right, search.bottom, if (searchFocused) ACCENT else BORDER_SUBTLE)
+		}
+	}
+
+	private fun inlineListRowBounds(list: Bounds, slot: Int): Bounds =
+		Bounds(list.left, list.top + slot * SOUND_ROW_HEIGHT, list.right, list.top + (slot + 1) * SOUND_ROW_HEIGHT)
+
+	/** Mirrors the click handlers, which pick the row by integer division inside the list bounds. */
+	private fun inlineListHoveredSlot(list: Bounds, mouseX: Int, mouseY: Int): Int =
+		if (list.contains(mouseX, mouseY)) (mouseY - list.top) / SOUND_ROW_HEIGHT else -1
+
+	private fun drawInlineListRow(context: GuiGraphics, row: Bounds, label: String, selected: Boolean, hovered: Boolean) {
+		XclipsenScreenChrome.drawRow(context, row.left, row.top, row.right, row.bottom, selected, hovered)
+		if (selected && hovered) {
+			context.fill(row.left, row.top, row.right, row.bottom, HOVER)
+		}
+		val color = if (selected || hovered) TEXT_WHITE else TEXT_PRIMARY
+		context.drawText(textRenderer, trimToWidth(label, row.width() - 12), row.left + 6, centeredTextY(row), color)
+	}
+
+	private fun drawButtonSetting(
+		context: GuiGraphics,
+		row: Bounds,
+		label: String,
+		mouseX: Int,
+		mouseY: Int,
+		enabled: Boolean = true,
+		danger: Boolean = false,
+	) {
 		val hovered = enabled && row.contains(mouseX, mouseY)
 		drawSettingBackground(context, row, hovered, enabled, interactive = true)
-		if (hovered) {
-			context.fill(row.left, row.top, row.right, row.bottom, ClientColor.argb(TEXT_WHITE, 10))
-		}
-		context.drawCenteredTextWithShadow(textRenderer, label, (row.left + row.right) / 2, row.top + 6, if (enabled) TEXT_WHITE else TEXT_DISABLED)
-		if (hovered) {
-			val lineWidth = textRenderer.width(label) + 10
-			val lineLeft = ((row.left + row.right) / 2) - (lineWidth / 2)
-			context.fill(lineLeft, row.top + 16, lineLeft + lineWidth, row.top + 17, ACCENT)
-		}
+		val color = if (danger && enabled) TEXT_ERROR else settingTextColor(hovered, enabled)
+		context.drawCenteredText(textRenderer, trimToWidth(label, row.width() - 16), (row.left + row.right) / 2, centeredTextY(row), color)
 	}
 
 	private fun drawDisclosureSetting(context: GuiGraphics, row: Bounds, label: String, expanded: Boolean, mouseX: Int, mouseY: Int) {
 		val hovered = row.contains(mouseX, mouseY)
 		drawSettingBackground(context, row, hovered, interactive = true)
-		context.fill(row.left, row.top, row.left + 3, row.bottom, ACCENT)
-		val marker = if (expanded) "v" else ">"
-		context.drawTextWithShadow(textRenderer, marker, row.left + 10, row.top + 6, ACCENT)
-		context.drawTextWithShadow(textRenderer, label, row.left + 24 + if (hovered) 2 else 0, row.top + 6, TEXT_WHITE)
+		val color = if (hovered) TEXT_WHITE else TEXT_MUTED
+		val textY = centeredTextY(row)
+		context.drawText(textRenderer, if (expanded) "v" else ">", row.left + 8, textY, color)
+		context.drawText(textRenderer, trimToWidth(label.uppercase(Locale.ROOT), row.width() - 30), row.left + 22, textY, color)
 	}
 
-	private fun drawInfoSetting(context: GuiGraphics, row: Bounds, label: String, value: String, mouseX: Int, mouseY: Int) {
-		val hovered = row.contains(mouseX, mouseY)
-		drawSettingBackground(context, row, hovered)
-		context.drawTextWithShadow(textRenderer, label, row.left + 8 + if (hovered) 2 else 0, row.top + 4, TEXT_WHITE)
-		context.drawTextWithShadow(textRenderer, trimToWidth(value, TEXT_INPUT_WIDTH), row.left + 8, row.top + 20, TEXT_MUTED)
+	private fun drawInfoSetting(context: GuiGraphics, row: Bounds, label: String, value: String) {
+		drawSettingBackground(context, row, hovered = false)
+		context.drawText(textRenderer, trimToWidth(label, row.width() - 16), row.left + 8, row.top + 4, TEXT_PRIMARY)
+		context.drawText(textRenderer, trimToWidth(value, row.width() - 16), row.left + 8, row.top + 20, TEXT_MUTED)
 	}
 
 	private fun drawCrosshairGridSetting(context: GuiGraphics, row: Bounds, mouseX: Int, mouseY: Int) {
 		val hovered = row.contains(mouseX, mouseY)
 		drawSettingBackground(context, row, hovered, interactive = true)
-		context.drawTextWithShadow(textRenderer, "Crosshair Grid", row.left + 8 + if (hovered) 2 else 0, row.top + 4, TEXT_WHITE)
+		context.drawText(textRenderer, "Crosshair Grid", row.left + 8, row.top + 4, settingTextColor(hovered))
 
 		val cells = CustomCrosshairFeature.decode(workingCopy.customCrosshairPattern)
 		val grid = crosshairGridEditorBounds(row)
+		// Same cell math as the click handler, so the highlighted cell is the one a click toggles.
+		val hoveredColumn = if (hovered) (mouseX - grid.left) / CROSSHAIR_GRID_CELL_SIZE else -1
+		val hoveredRow = if (hovered) (mouseY - grid.top) / CROSSHAIR_GRID_CELL_SIZE else -1
 		for (gridRow in 0 until CustomCrosshairFeature.GRID_SIZE) {
 			for (gridColumn in 0 until CustomCrosshairFeature.GRID_SIZE) {
 				val cell = crosshairCellBounds(grid, gridRow, gridColumn)
 				val active = cells[gridRow * CustomCrosshairFeature.GRID_SIZE + gridColumn]
-				val cellHovered = cell.contains(mouseX, mouseY)
-				val fillColor = when {
-					active && cellHovered -> ACCENT
-					active -> SELECTED
-					cellHovered -> HOVER
-					else -> SETTING_BACKGROUND
+				val cellHovered = gridRow == hoveredRow && gridColumn == hoveredColumn
+				context.fill(cell.left, cell.top, cell.right, cell.bottom, INPUT_BACKGROUND)
+				when {
+					active -> context.fill(cell.left, cell.top, cell.right, cell.bottom, if (cellHovered) ACCENT else XclipsenUiTokens.ACCENT_TRANSLUCENT)
+					cellHovered -> context.fill(cell.left, cell.top, cell.right, cell.bottom, HOVER)
 				}
-				context.fill(cell.left, cell.top, cell.right, cell.bottom, fillColor)
-				context.fill(cell.left, cell.top, cell.right, cell.top + 1, XclipsenUiTokens.BORDER_SUBTLE)
-				context.fill(cell.left, cell.bottom - 1, cell.right, cell.bottom, XclipsenUiTokens.BORDER_SUBTLE)
-				context.fill(cell.left, cell.top, cell.left + 1, cell.bottom, XclipsenUiTokens.BORDER_SUBTLE)
-				context.fill(cell.right - 1, cell.top, cell.right, cell.bottom, XclipsenUiTokens.BORDER_SUBTLE)
+				context.outline(cell.left, cell.top, cell.width(), cell.height(), BORDER_SUBTLE)
 			}
 		}
 	}
 
-	private fun drawOptionSetting(context: GuiGraphics, row: Bounds, label: String, value: String, mouseX: Int, mouseY: Int) {
+	private fun drawOptionSetting(context: GuiGraphics, row: Bounds, label: String, value: String, mouseX: Int, mouseY: Int, selected: Boolean = false) {
 		val hovered = row.contains(mouseX, mouseY)
-		drawSettingBackground(context, row, hovered, interactive = true)
-		context.drawTextWithShadow(textRenderer, label, row.left + 8 + if (hovered) 2 else 0, row.top + 6, TEXT_WHITE)
-		context.drawTextWithShadow(textRenderer, trimToWidth(value, 110), row.right - 118, row.top + 6, TEXT_MUTED)
-		if (hovered) {
-			context.fill(row.right - 14, row.top + 7, row.right - 9, row.top + 12, ACCENT)
-		}
+		drawSettingBackground(context, row, hovered, interactive = true, selected = selected)
+		drawLabelValue(context, row, label, value, centeredTextY(row), hovered || selected, enabled = true)
 	}
 
 	private fun drawColorSetting(context: GuiGraphics, row: Bounds, label: String, field: ConfigField, mouseX: Int, mouseY: Int) {
 		val hovered = row.contains(mouseX, mouseY)
 		val active = openColorField == field
-		drawSettingBackground(context, row, hovered || active, interactive = true)
-		context.drawTextWithShadow(textRenderer, label, row.left + 8 + if (hovered) 2 else 0, row.top + 6, TEXT_WHITE)
+		drawSettingBackground(context, row, hovered, interactive = true, selected = active)
+		val labelX = row.left + 8
+		val labelWidth = colorSwatchLeft(row) - labelX - 6
+		context.drawText(textRenderer, trimToWidth(label, labelWidth), labelX, centeredTextY(row), settingTextColor(hovered, selected = active))
 		drawColorPreview(context, row, colorFieldWidget(field).text)
-		if (active) {
-			context.fill(row.left, row.bottom - 1, row.right, row.bottom, ACCENT)
-		}
 	}
 
 	private fun colorFieldWidget(field: ConfigField): EditBox {
@@ -1523,13 +1567,11 @@ class XclipsenConfigScreen(
 		}
 	}
 
+	private fun colorSwatchLeft(row: Bounds): Int = row.right - 10 - COLOR_SWATCH_SIZE
+
 	private fun drawColorPreview(context: GuiGraphics, row: Bounds, hex: String) {
 		val color = ClientColor.parseRgb(hex) ?: return
-		val swatchRight = row.right - 10
-		val swatchLeft = swatchRight - 14
-		val swatchTop = row.top + 4
-		context.fill(swatchLeft - 1, swatchTop - 1, swatchRight + 1, swatchTop + 15, TEXT_WHITE)
-		context.fill(swatchLeft, swatchTop, swatchRight, swatchTop + 14, ClientColor.argb(color, 255))
+		XclipsenControlRenderer.drawSwatch(context, colorSwatchLeft(row), row.top + (row.height() - COLOR_SWATCH_SIZE) / 2, COLOR_SWATCH_SIZE, color)
 	}
 
 	private fun drawColorPicker(context: GuiGraphics, menu: Bounds, mouseX: Int, mouseY: Int) {
@@ -1541,7 +1583,8 @@ class XclipsenConfigScreen(
 		val saturation = hsb.saturation
 		val brightness = hsb.brightness
 
-		context.drawCenteredTextWithShadow(textRenderer, "Colors", (menu.left + menu.right) / 2, colorTitleY(menu), ACCENT)
+		val top = colorPickerTop(menu)
+		XclipsenScreenChrome.drawPane(context, textRenderer, menu.left + 10, top, menu.right - 10, top + COLOR_PICKER_BLOCK_HEIGHT - SETTING_GAP, "Colors")
 
 		val sv = colorSvBounds(menu)
 		drawSaturationBrightnessBox(context, sv, hue)
@@ -1553,7 +1596,10 @@ class XclipsenConfigScreen(
 		context.fill(hueBar.left - 2, hueY - 2, hueBar.right + 2, hueY + 3, TEXT_WHITE)
 		context.fill(hueBar.left - 1, hueY - 1, hueBar.right + 1, hueY + 2, PANEL_HEADER)
 
-		context.drawTextWithShadow(textRenderer, "Hex: ${normalizedColor(widget.text) ?: "#36C5F0"}", menu.left + 18, colorHexY(menu), TEXT_WHITE)
+		val hexY = colorHexY(menu)
+		val hexLabel = "Hex"
+		context.drawText(textRenderer, hexLabel, menu.left + 18, hexY, TEXT_MUTED)
+		context.drawText(textRenderer, normalizedColor(widget.text) ?: "#36C5F0", menu.left + 24 + textRenderer.width(hexLabel), hexY, TEXT_PRIMARY)
 	}
 
 	private fun drawSaturationBrightnessBox(context: GuiGraphics, bounds: Bounds, hue: Float) {
@@ -1568,20 +1614,58 @@ class XclipsenConfigScreen(
 		XclipsenColorPickerRenderer.drawCursor(context, centerX, centerY, radius)
 	}
 
-	private fun drawSettingBackground(context: GuiGraphics, row: Bounds, hovered: Boolean, enabled: Boolean = true, interactive: Boolean = false) {
+	/**
+	 * Setting rows follow [XclipsenControlRenderer.drawSurface]: selected rows get the selected surface and an accent
+	 * underline, hover adds the hover surface and a short accent bar, and keyboard focus adds a full accent bar and outline.
+	 */
+	private fun drawSettingBackground(
+		context: GuiGraphics,
+		row: Bounds,
+		hovered: Boolean,
+		enabled: Boolean = true,
+		interactive: Boolean = false,
+		selected: Boolean = false,
+	) {
 		context.fill(row.left, row.top, row.right, row.bottom, SETTING_BACKGROUND)
 		if (!enabled) {
 			context.fill(row.left, row.top, row.right, row.bottom, XclipsenUiTokens.SURFACE_EDITOR_OVERLAY)
+		} else if (selected) {
+			context.fill(row.left, row.top, row.right, row.bottom, SELECTED)
+			context.fill(row.left, row.bottom - 1, row.right, row.bottom, ACCENT)
 		}
+		var focused = false
 		if (interactive && enabled) {
 			focusableSettingRows += row
 			focusableSettingFields += null
-			if (focusableSettingRows.lastIndex == focusedSettingIndex) {
-				context.fill(row.left, row.top, row.left + 2, row.bottom, ACCENT)
-			}
+			focused = focusableSettingRows.lastIndex == focusedSettingIndex
 		}
-		if (hovered) {
+		if (hovered && enabled) {
+			context.fill(row.left, row.top, row.right, row.bottom, HOVER)
 			context.fill(row.left, row.top + 3, row.left + 2, row.bottom - 3, ACCENT)
+		}
+		if (focused) {
+			context.fill(row.left, row.top, row.left + 2, row.bottom, ACCENT)
+			context.outline(row.left, row.top, row.width(), row.height(), ACCENT)
+		}
+	}
+
+	private fun settingTextColor(hovered: Boolean, enabled: Boolean = true, selected: Boolean = false): Int = when {
+		!enabled -> TEXT_DISABLED
+		hovered || selected -> TEXT_WHITE
+		else -> TEXT_PRIMARY
+	}
+
+	private fun centeredTextY(row: Bounds): Int = row.top + (row.height() - textRenderer.lineHeight) / 2 + 1
+
+	/** Draws the label on the left and its value right-aligned, trimming the value first so the two never overlap. */
+	private fun drawLabelValue(context: GuiGraphics, row: Bounds, label: String, value: String, y: Int, highlighted: Boolean, enabled: Boolean) {
+		val labelX = row.left + 8
+		val valueRight = row.right - 8
+		val labelText = trimToWidth(label, valueRight - labelX)
+		val valueText = trimToWidth(value, valueRight - labelX - textRenderer.width(labelText) - 8)
+		context.drawText(textRenderer, labelText, labelX, y, settingTextColor(highlighted, enabled))
+		if (valueText.isNotEmpty()) {
+			context.drawText(textRenderer, valueText, valueRight - textRenderer.width(valueText), y, if (enabled) TEXT_MUTED else TEXT_DISABLED)
 		}
 	}
 
@@ -3000,20 +3084,16 @@ class XclipsenConfigScreen(
 		return Bounds(menu.left + 18, top + 20, menu.left + 36, top + 92)
 	}
 
-	private fun colorTitleY(menu: Bounds): Int {
-		return colorPickerTop(menu) + 4
-	}
-
 	private fun colorHexY(menu: Bounds): Int {
 		return colorPickerTop(menu) + 100
 	}
 
 	private fun shulkerGlowColorBounds(menu: Bounds): Bounds {
-		return Bounds(menu.left + 10, menu.top + 65, menu.right - 10, menu.top + 85)
+		return settingRowBounds(menu, 1, SETTING_HEIGHT)
 	}
 
 	private fun purpleTerracottaColorBounds(menu: Bounds): Bounds {
-		return Bounds(menu.left + 10, menu.top + 40, menu.right - 10, menu.top + 60)
+		return settingRowBounds(menu, 0, SETTING_HEIGHT)
 	}
 
 	private fun purpleTerracottaBlockIdBounds(menu: Bounds): Bounds {
@@ -3022,7 +3102,7 @@ class XclipsenConfigScreen(
 	}
 
 	private fun floorDropEspTracerBounds(menu: Bounds): Bounds {
-		return Bounds(menu.left + 10, menu.top + 40, menu.right - 10, menu.top + 40 + SETTING_HEIGHT)
+		return Bounds(menu.left + 10, menu.top + SETTINGS_CONTENT_TOP, menu.right - 10, menu.top + SETTINGS_CONTENT_TOP + SETTING_HEIGHT)
 	}
 
 	private fun floorDropEspDetectionBounds(menu: Bounds): Bounds {
@@ -3031,7 +3111,7 @@ class XclipsenConfigScreen(
 	}
 
 	private fun corpseEspLapisBounds(menu: Bounds): Bounds {
-		return Bounds(menu.left + 10, menu.top + 40, menu.right - 10, menu.top + 40 + SETTING_HEIGHT)
+		return Bounds(menu.left + 10, menu.top + SETTINGS_CONTENT_TOP, menu.right - 10, menu.top + SETTINGS_CONTENT_TOP + SETTING_HEIGHT)
 	}
 
 	private fun corpseEspTungstenBounds(menu: Bounds): Bounds {
@@ -3065,14 +3145,14 @@ class XclipsenConfigScreen(
 	}
 
 	private fun colorPickerTop(menu: Bounds): Int {
-		val field = openColorField ?: return menu.top + 90
+		val field = openColorField ?: return menu.top + SETTINGS_CONTENT_TOP + 50
 		return when (field) {
 			ConfigField.PURPLE_TERRACOTTA_HIGHLIGHT_COLOR -> purpleTerracottaColorBounds(menu).bottom + SETTING_GAP
 			ConfigField.FIRE_FREEZE_CIRCLE_COLOR -> fireFreezeCircleColorBounds(menu).bottom + SETTING_GAP
 			ConfigField.SHULKER_GLOW_COLOR -> shulkerGlowColorBounds(menu).bottom + SETTING_GAP
 			ConfigField.SHULKER_PROJECTILE_GLOW_COLOR -> projectileGlowColorBounds(menu).bottom + SETTING_GAP
 			ConfigField.SHULKER_TRACER_LINE_COLOR -> tracerLineColorBounds(menu).bottom + SETTING_GAP
-			else -> menu.top + 90
+			else -> menu.top + SETTINGS_CONTENT_TOP + 50
 		}
 	}
 
@@ -3147,7 +3227,7 @@ class XclipsenConfigScreen(
 	private fun wormholePreviewBounds(menu: Bounds): Bounds = slayerRowAfter(wormholePitchBounds(menu), SETTING_HEIGHT)
 
 	private fun pickaxeShowReadyBounds(menu: Bounds): Bounds {
-		return Bounds(menu.left + 10, menu.top + 40, menu.right - 10, menu.top + 40 + SETTING_HEIGHT)
+		return Bounds(menu.left + 10, menu.top + SETTINGS_CONTENT_TOP, menu.right - 10, menu.top + SETTINGS_CONTENT_TOP + SETTING_HEIGHT)
 	}
 
 	private fun pickaxeAlertDisclosureBounds(menu: Bounds): Bounds {
@@ -3258,7 +3338,7 @@ class XclipsenConfigScreen(
 	}
 
 	private fun mineshaftAutoWarpRuleBounds(menu: Bounds): Bounds {
-		return Bounds(menu.left + 10, menu.top + 40, menu.right - 10, menu.top + 40 + TEXT_INPUT_SETTING_HEIGHT)
+		return Bounds(menu.left + 10, menu.top + SETTINGS_CONTENT_TOP, menu.right - 10, menu.top + SETTINGS_CONTENT_TOP + TEXT_INPUT_SETTING_HEIGHT)
 	}
 
 	private fun mineshaftAutoWarpDelayBounds(menu: Bounds): Bounds {
@@ -3308,7 +3388,7 @@ class XclipsenConfigScreen(
 	}
 
 	private fun settingRowBounds(menu: Bounds, rowIndex: Int, rowHeight: Int): Bounds {
-		val rowTop = menu.top + 40 + (rowIndex * (rowHeight + SETTING_GAP))
+		val rowTop = menu.top + SETTINGS_CONTENT_TOP + (rowIndex * (rowHeight + SETTING_GAP))
 		val rowLeft = menu.left + 10
 		return Bounds(rowLeft, rowTop, menu.right - 10, rowTop + rowHeight)
 	}
@@ -3324,7 +3404,7 @@ class XclipsenConfigScreen(
 			TEXT_INPUT_SETTING_HEIGHT,
 			TEXT_INPUT_SETTING_HEIGHT,
 		)
-		var rowTop = menu.top + 40
+		var rowTop = menu.top + SETTINGS_CONTENT_TOP
 		for (index in 0 until rowIndex.coerceAtMost(layout.size)) {
 			rowTop += layout[index] + SETTING_GAP
 			if (index == 4) {
@@ -3336,7 +3416,7 @@ class XclipsenConfigScreen(
 	}
 
 	private fun coopRelayToggleBounds(menu: Bounds): Bounds {
-		val rowTop = menu.top + 40 + (4 * (TEXT_INPUT_SETTING_HEIGHT + SETTING_GAP))
+		val rowTop = menu.top + SETTINGS_CONTENT_TOP + (4 * (TEXT_INPUT_SETTING_HEIGHT + SETTING_GAP))
 		return Bounds(menu.left + 10, rowTop, menu.right - 10, rowTop + SETTING_HEIGHT)
 	}
 
@@ -3360,7 +3440,7 @@ class XclipsenConfigScreen(
 	}
 
 	private fun updateCheckNowBounds(menu: Bounds): Bounds {
-		val rowTop = menu.top + 40 + (2 * (SETTING_HEIGHT + SETTING_GAP))
+		val rowTop = menu.top + SETTINGS_CONTENT_TOP + (2 * (SETTING_HEIGHT + SETTING_GAP))
 		val rowLeft = menu.left + 10
 		return Bounds(rowLeft, rowTop, rowLeft + SETTING_WIDTH, rowTop + SETTING_HEIGHT)
 	}
@@ -3443,7 +3523,7 @@ class XclipsenConfigScreen(
 	}
 
 	private fun m5LividFinderBounds(menu: Bounds): Bounds {
-		return Bounds(menu.left + 10, menu.top + 40, menu.right - 10, menu.top + 40 + SETTING_HEIGHT)
+		return Bounds(menu.left + 10, menu.top + SETTINGS_CONTENT_TOP, menu.right - 10, menu.top + SETTINGS_CONTENT_TOP + SETTING_HEIGHT)
 	}
 
 	private fun m5TracerBounds(menu: Bounds): Bounds {
@@ -3472,7 +3552,7 @@ class XclipsenConfigScreen(
 	}
 
 	private fun dungeonAutoKickStatsDisplayBounds(menu: Bounds): Bounds {
-		return Bounds(menu.left + 10, menu.top + 40, menu.right - 10, menu.top + 40 + SETTING_HEIGHT)
+		return Bounds(menu.left + 10, menu.top + SETTINGS_CONTENT_TOP, menu.right - 10, menu.top + SETTINGS_CONTENT_TOP + SETTING_HEIGHT)
 	}
 
 	private fun dungeonAutoKickKickLineBounds(menu: Bounds): Bounds {
@@ -3551,15 +3631,15 @@ class XclipsenConfigScreen(
 	}
 
 	private fun timeChangerModeBounds(menu: Bounds): Bounds {
-		return Bounds(menu.left + 10, menu.top + 40, menu.right - 10, menu.top + 40 + SETTING_HEIGHT)
+		return Bounds(menu.left + 10, menu.top + SETTINGS_CONTENT_TOP, menu.right - 10, menu.top + SETTINGS_CONTENT_TOP + SETTING_HEIGHT)
 	}
 
 	private fun safariEspModeBounds(menu: Bounds): Bounds {
-		return Bounds(menu.left + 10, menu.top + 40, menu.right - 10, menu.top + 40 + SETTING_HEIGHT)
+		return Bounds(menu.left + 10, menu.top + SETTINGS_CONTENT_TOP, menu.right - 10, menu.top + SETTINGS_CONTENT_TOP + SETTING_HEIGHT)
 	}
 
 	private fun auctionHouseAutoCopyBounds(menu: Bounds): Bounds {
-		return Bounds(menu.left + 10, menu.top + 40, menu.right - 10, menu.top + 40 + SETTING_HEIGHT)
+		return Bounds(menu.left + 10, menu.top + SETTINGS_CONTENT_TOP, menu.right - 10, menu.top + SETTINGS_CONTENT_TOP + SETTING_HEIGHT)
 	}
 
 	private fun highClassDiceTrackerBounds(menu: Bounds): Bounds {
@@ -3658,17 +3738,7 @@ class XclipsenConfigScreen(
 		return experimentationRowBounds(menu, 0, SETTING_HEIGHT)
 	}
 
-	private fun trimToWidth(value: String, maxWidth: Int): String {
-		if (textRenderer.width(value) <= maxWidth) {
-			return value
-		}
-
-		var trimmed = value
-		while (trimmed.length > 3 && textRenderer.width("$trimmed...") > maxWidth) {
-			trimmed = trimmed.dropLast(1)
-		}
-		return "$trimmed..."
-	}
+	private fun trimToWidth(value: String, maxWidth: Int): String = XclipsenControlRenderer.trimToWidth(textRenderer, value, maxWidth)
 
 	private fun activeSoundSearchField(): EditBox {
 		return when (openedSection) {
@@ -3867,9 +3937,9 @@ class XclipsenConfigScreen(
 		private const val PANEL_BODY = XclipsenUiTokens.SURFACE_PANEL_BODY
 		private const val HOVER = XclipsenUiTokens.SURFACE_HOVER
 		private const val SELECTED = XclipsenUiTokens.SURFACE_SELECTED
-		private const val POPUP_BACKGROUND = XclipsenUiTokens.SURFACE_POPUP
 		private const val SETTING_BACKGROUND = XclipsenUiTokens.SURFACE_SETTING
 		private const val INPUT_BACKGROUND = XclipsenUiTokens.SURFACE_INPUT
+		private const val BORDER_SUBTLE = XclipsenUiTokens.BORDER_SUBTLE
 		private const val TEXT_WHITE = XclipsenUiTokens.TEXT_WHITE
 		private const val TEXT_PRIMARY = XclipsenUiTokens.TEXT_PRIMARY
 		private const val TEXT_DISABLED = XclipsenUiTokens.TEXT_DISABLED
@@ -3883,7 +3953,8 @@ class XclipsenConfigScreen(
 		private const val PANEL_ROW_HEIGHT = XclipsenUiTokens.PANEL_ROW_HEIGHT
 		private const val POPUP_WIDTH = 200
 		private const val POPUP_HEIGHT = 250
-		private const val SETTINGS_HEADER_HEIGHT = 32
+		private const val SETTINGS_HEADER_HEIGHT = XclipsenUiTokens.WINDOW_HEADER_HEIGHT
+		private const val SETTINGS_CONTENT_TOP = SETTINGS_HEADER_HEIGHT + XclipsenUiTokens.SPACING_MD
 		private const val SETTINGS_FOOTER_HEIGHT = 26
 		private const val SETTINGS_SCROLL_STEP = 18
 		private const val SETUP_POPUP_HEIGHT = 120
@@ -3920,12 +3991,17 @@ class XclipsenConfigScreen(
 		private const val SETTING_GAP = XclipsenUiTokens.SPACING_SM
 		private const val EXPERIMENTS_SECTION_GAP = XclipsenUiTokens.SPACING_LG
 		private const val SEARCH_WIDTH = 150
+		private const val SEARCH_HEIGHT = 22
+		private const val INPUT_TEXT_INSET_X = XclipsenUiTokens.SPACING_XS
+		private const val INLINE_LIST_PADDING = XclipsenUiTokens.SPACING_XS
+		private const val COLOR_SWATCH_SIZE = 12
+		private const val MIN_SCROLLBAR_TRACK = 8
+		private const val NO_POINTER = Int.MIN_VALUE / 2
 		private const val SOUND_VISIBLE_ROWS = 6
 		private const val MOB_MODEL_VISIBLE_ROWS = 7
 		private const val DUNGEON_AUTOKICK_FLOOR_VISIBLE_ROWS = 5
 		private const val SOUND_ROW_HEIGHT = 15
 		private val DUNGEON_AUTOKICK_FLOOR_OPTIONS = listOf("F1", "F2", "F3", "F4", "F5", "F6", "F7", "M1", "M2", "M3", "M4", "M5", "M6", "M7")
-		private const val SOUND_LIST_TEXT_WIDTH = 145
 		private const val CROSSHAIR_GRID_CELL_SIZE = 18
 		private const val CROSSHAIR_GRID_SETTING_HEIGHT = 150
 		private const val DEFAULT_GLOW_COLOR = XclipsenUiTokens.ACCENT and 0xFFFFFF
