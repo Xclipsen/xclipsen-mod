@@ -113,6 +113,7 @@ class XclipsenIrcBridgeClient : ClientModInitializer {
 			ircSendExecutor.shutdownNow()
 			waypointImportExecutor.shutdownNow()
 		}
+		ClientTickEvents.START_CLIENT_TICK.register { ProfilesFeature.onStartClientTick() }
 		ClientTickEvents.END_CLIENT_TICK.register(::handleEndTick)
 		ClientPlayConnectionEvents.JOIN.register { handler, _, client ->
 			ClientSessionLifecycle.invalidate()

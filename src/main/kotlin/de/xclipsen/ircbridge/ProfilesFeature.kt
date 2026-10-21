@@ -7,6 +7,8 @@ import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen
 import net.minecraft.client.input.KeyEvent
 import net.minecraft.core.component.DataComponents
 import net.minecraft.network.chat.Component
+import net.minecraft.network.protocol.game.ClientboundOpenScreenPacket
+import net.minecraft.network.protocol.game.ServerboundContainerClosePacket
 import net.minecraft.world.inventory.ChestMenu
 import net.minecraft.world.inventory.ContainerInput
 import org.lwjgl.glfw.GLFW
@@ -21,6 +23,7 @@ object ProfilesFeature {
 	const val LOADOUT_SLOT_COUNT = 12
 
 	private val loadoutTitlePattern = Regex("^\\((\\d{1,2})/(\\d{1,2})\\) Loadouts$")
+	private val swapMenuTitlePattern = Regex("\\((\\d+)/(\\d+)\\) (Armor Sets|Equipment Sets|Loadouts)")
 	private val keyNamePattern = Regex("^key\\.keyboard\\.[a-z0-9._-]{1,48}$")
 	private val whitespacePattern = Regex("\\s+")
 	private val loadoutMenuIndices = intArrayOf(14, 15, 16, 23, 24, 25, 32, 33, 34, 41, 42, 43)
@@ -33,9 +36,22 @@ object ProfilesFeature {
 	)
 
 	private var pendingCommands: PendingCommands? = null
-	private var reopenGuardTicksLeft = 0
+
+	// Shizo's SwapCloseGuard state; the open-screen check runs on the network thread.
+	@Volatile
+	private var clientTick = 0L
+	@Volatile
+	private var suppressReopenUntilClientTick = -1L
+	@Volatile
+	private var clearScreenNextTick = false
+
+	// Loadout keys pressed after the /loadouts keybind but before the menu is ready are held here instead of the hotbar.
+	private var loadoutsMenuExpectedUntilMs = 0L
+	private var queuedLoadoutSlot = 0
+	private var queuedLoadoutReadyTicks = 0
 	private var lastFeedbackKey = ""
 	private var lastFeedbackAt = 0L
+	@Volatile
 	private var lastAutoCloseState = "idle"
 	private var lastConfirmationSource = "none"
 	private var lastConfirmationText = "none"
@@ -99,7 +115,7 @@ object ProfilesFeature {
 
 	fun onConfigChanged(config: BridgeConfig) {
 		pendingCommands = null
-		reopenGuardTicksLeft = 0
+		clearLoadoutQueue()
 		lastAutoCloseState = "config-changed"
 	}
 
@@ -113,6 +129,13 @@ object ProfilesFeature {
 		if (normalizeKeyName(keyName) == null) return false
 
 		val screen = client.screen
+		if (screen == null && isAwaitingLoadoutsMenu()) {
+			val queued = profile.loadoutBindings.firstOrNull { it.key == keyName }
+			if (queued != null) {
+				queueLoadout(queued.loadoutSlot)
+				return true
+			}
+		}
 		if (screen == null) {
 			val commands = profile.commandBindings.asSequence()
 				.take(MAX_COMMAND_BINDINGS)
@@ -131,6 +154,7 @@ object ProfilesFeature {
 				sessionGeneration = ClientSessionLifecycle.snapshot(),
 				nextCommandAtNanos = System.nanoTime(),
 			)
+			if (commands.any(::isLoadoutsCommand)) expectLoadoutsMenu()
 			sendNextCommand(client, config)
 			return true
 		}
@@ -149,22 +173,39 @@ object ProfilesFeature {
 		lastConfirmationText = takeCodePoints(normalized, MAX_DIAGNOSTIC_MESSAGE_LENGTH)
 	}
 
+	fun onStartClientTick() {
+		clientTick++
+	}
+
 	fun onTick(client: Minecraft) {
 		val config = XclipsenIrcBridgeClient.instance?.config()
 		sendNextCommand(client, config)
-		if (reopenGuardTicksLeft <= 0) return
-		reopenGuardTicksLeft--
-		if (config == null || !config.profilesModuleEnabled || !config.profilesAutoCloseLoadoutMenu || !config.profilesPreventLoadoutReopen) return
-		// Hypixel can reopen the menu after equipping; answer with a normal close instead of dropping the open packet,
-		// so the server never believes a container is still open while the player moves.
-		val screen = client.screen as? AbstractContainerScreen<*> ?: return
-		if (!loadoutTitlePattern.matches(normalizeVisibleText(screen.title.string))) return
-		lastAutoCloseState = "closed-reopened-menu"
-		screen.onClose()
+		if (clearScreenNextTick) {
+			clearScreenNextTick = false
+			// Shizo clears whatever screen is open one tick after dropping a reopened swap menu.
+			if (client.screen != null) client.setScreen(null)
+		}
+		processQueuedLoadout(client, config)
+	}
+
+	/**
+	 * Shizo's SwapCloseGuard, called for every incoming open-screen packet on the network thread: while armed, a reopened
+	 * equipment, armor, or loadout menu is dropped and the server is told it was closed, so both sides agree nothing is open.
+	 */
+	fun shouldSuppressOpenScreen(packet: ClientboundOpenScreenPacket): Boolean {
+		if (!isReopenGuardArmed()) return false
+		val title = packet.title.string
+		if (!title.contains(EQUIPMENT_MENU_TITLE) && !swapMenuTitlePattern.containsMatchIn(title)) return false
+		Minecraft.getInstance().connection?.send(ServerboundContainerClosePacket(packet.containerId))
+		clearScreenNextTick = true
+		lastAutoCloseState = "suppressed-reopen:${packet.containerId}"
+		return true
 	}
 
 	fun resetRuntimeState() {
-		reopenGuardTicksLeft = 0
+		suppressReopenUntilClientTick = -1L
+		clearScreenNextTick = false
+		clearLoadoutQueue()
 		pendingCommands = null
 		lastFeedbackKey = ""
 		lastFeedbackAt = 0L
@@ -220,7 +261,8 @@ object ProfilesFeature {
 			"commands=${active?.commandBindings?.size ?: 0}, loadouts=${active?.loadoutBindings?.size ?: 0}, " +
 			"pendingCommands=${pendingCommands?.let { it.commands.size - it.nextIndex } ?: 0}, " +
 			"hud=${config.profilesHudEnabled}, autoClose=${config.profilesAutoCloseLoadoutMenu}, preventReopen=${config.profilesPreventLoadoutReopen}, " +
-			"reopenGuardTicks=$reopenGuardTicksLeft, " +
+			"reopenGuard=${if (suppressReopenUntilClientTick >= clientTick) suppressReopenUntilClientTick - clientTick else 0}t, " +
+			"queuedLoadout=$queuedLoadoutSlot, awaitingLoadouts=${isAwaitingLoadoutsMenu()}, " +
 			"autoCloseState=$lastAutoCloseState, lastConfirmation=$lastConfirmationSource:$lastConfirmationText"
 	}
 
@@ -246,68 +288,148 @@ object ProfilesFeature {
 		}
 	}
 
+	private sealed interface LoadoutTarget {
+		data object NotLoadoutMenu : LoadoutTarget
+		data class Ready(val menuIndex: Int) : LoadoutTarget
+		/** [retryable] failures can clear up once Hypixel has sent the menu content. */
+		data class Blocked(val key: String, val message: String, val retryable: Boolean = false) : LoadoutTarget
+	}
+
 	private fun handleLoadoutBinding(
 		client: Minecraft,
 		screen: AbstractContainerScreen<*>,
 		loadoutSlot: Int,
 		config: BridgeConfig,
 	): Boolean {
-		val titleMatch = loadoutTitlePattern.matchEntire(normalizeVisibleText(screen.title.string)) ?: return false
-		val page = titleMatch.groupValues[1].toIntOrNull() ?: return false
-		val totalPages = titleMatch.groupValues[2].toIntOrNull() ?: return false
-		if (page !in 1..totalPages || totalPages !in 1..12) return false
-		if (page != 1) {
-			feedback("page", "Profiles loadout keybinds currently work on Loadouts page 1 only.")
-			return true
+		return when (val target = resolveLoadoutTarget(client, screen, loadoutSlot)) {
+			LoadoutTarget.NotLoadoutMenu -> false
+			is LoadoutTarget.Blocked -> {
+				// A key pressed right after the menu opened waits for the content instead of failing.
+				if (target.retryable && isAwaitingLoadoutsMenu()) queueLoadout(loadoutSlot) else feedback(target.key, target.message)
+				true
+			}
+			is LoadoutTarget.Ready -> {
+				clickLoadout(client, screen, loadoutSlot, target.menuIndex, config)
+				true
+			}
 		}
+	}
 
-		val player = client.player ?: return true
+	/** Every safety check before a loadout click; used by direct key presses and by queued presses alike. */
+	private fun resolveLoadoutTarget(client: Minecraft, screen: AbstractContainerScreen<*>, loadoutSlot: Int): LoadoutTarget {
+		val titleMatch = loadoutTitlePattern.matchEntire(normalizeVisibleText(screen.title.string)) ?: return LoadoutTarget.NotLoadoutMenu
+		val page = titleMatch.groupValues[1].toIntOrNull() ?: return LoadoutTarget.NotLoadoutMenu
+		val totalPages = titleMatch.groupValues[2].toIntOrNull() ?: return LoadoutTarget.NotLoadoutMenu
+		if (page !in 1..totalPages || totalPages !in 1..12) return LoadoutTarget.NotLoadoutMenu
+		if (page != 1) return LoadoutTarget.Blocked("page", "Profiles loadout keybinds currently work on Loadouts page 1 only.")
+
+		val player = client.player ?: return LoadoutTarget.Blocked("no-player", "Loadout slot $loadoutSlot could not be clicked.")
 		val menu = screen.menu
 		if (!isSafePageOneLoadoutScreen(client, screen)) {
-			feedback("invalid-menu", "Profiles blocked this keybind because the Loadouts menu did not match the safe layout.")
-			return true
+			return LoadoutTarget.Blocked("invalid-menu", "Profiles blocked this keybind because the Loadouts menu did not match the safe layout.")
 		}
 
 		val menuIndex = loadoutMenuIndices.getOrNull(loadoutSlot - 1)
-		if (menuIndex == null) {
-			feedback("invalid-binding", "This loadout binding is invalid. Reconfigure it in Profiles.")
-			return true
-		}
+			?: return LoadoutTarget.Blocked("invalid-binding", "This loadout binding is invalid. Reconfigure it in Profiles.")
 		val slot = menu.slots.getOrNull(menuIndex)
 		val slotOffset = loadoutSlot - 1
 		val expectedX = 98 + (slotOffset % 3) * 18
 		val expectedY = 36 + (slotOffset / 3) * 18
-		if (
-			slot == null || slot.container === player.inventory || slot.containerSlot != menuIndex ||
-			slot.x != expectedX || slot.y != expectedY || slot.item.isEmpty
-		) {
-			feedback("missing-slot-$loadoutSlot", "Loadout slot $loadoutSlot is not available.")
-			return true
+		if (slot == null || slot.container === player.inventory || slot.containerSlot != menuIndex || slot.x != expectedX || slot.y != expectedY) {
+			return LoadoutTarget.Blocked("missing-slot-$loadoutSlot", "Loadout slot $loadoutSlot is not available.")
+		}
+		if (slot.item.isEmpty) {
+			return LoadoutTarget.Blocked("missing-slot-$loadoutSlot", "Loadout slot $loadoutSlot is not available.", retryable = true)
 		}
 		val lore = slot.item.get(DataComponents.LORE)?.lines().orEmpty()
 		if (lore.none { normalizeVisibleText(it.string) == EQUIP_LORE }) {
-			feedback("not-configured-$loadoutSlot", "Loadout slot $loadoutSlot is not configured or cannot be equipped.")
-			return true
+			return LoadoutTarget.Blocked("not-configured-$loadoutSlot", "Loadout slot $loadoutSlot is not configured or cannot be equipped.", retryable = true)
 		}
-		val expectedName = normalizeVisibleText(slot.item.hoverName.string)
-		if (expectedName.isBlank()) {
-			feedback("missing-name-$loadoutSlot", "Profiles blocked this keybind because the loadout name was missing.")
-			return true
+		if (normalizeVisibleText(slot.item.hoverName.string).isBlank()) {
+			return LoadoutTarget.Blocked("missing-name-$loadoutSlot", "Profiles blocked this keybind because the loadout name was missing.", retryable = true)
 		}
+		return LoadoutTarget.Ready(menuIndex)
+	}
 
+	private fun clickLoadout(client: Minecraft, screen: AbstractContainerScreen<*>, loadoutSlot: Int, menuIndex: Int, config: BridgeConfig) {
+		val player = client.player ?: return
 		val gameMode = client.gameMode
 		if (gameMode == null) {
 			feedback("no-game-mode", "Loadout slot $loadoutSlot could not be clicked.")
-			return true
+			return
 		}
-		gameMode.handleContainerInput(menu.containerId, menuIndex, 0, ContainerInput.PICKUP, player)
+		loadoutsMenuExpectedUntilMs = 0L
+		gameMode.handleContainerInput(screen.menu.containerId, menuIndex, 0, ContainerInput.PICKUP, player)
+		lastAutoCloseState = "clicked:$loadoutSlot"
 		if (config.profilesAutoCloseLoadoutMenu) {
-			// Like Shizo: the click is already queued before the close, so the server still equips the loadout.
+			// Like Shizo's Loadout Keybinds: close right after the click, then arm the reopen guard.
+			player.closeContainer()
 			lastAutoCloseState = "closed-after-click:$loadoutSlot"
-			screen.onClose()
-			if (config.profilesPreventLoadoutReopen) reopenGuardTicksLeft = REOPEN_GUARD_TICKS
+			if (config.profilesPreventLoadoutReopen) armReopenGuard()
 		}
-		return true
+	}
+
+	private fun processQueuedLoadout(client: Minecraft, config: BridgeConfig?) {
+		val loadoutSlot = queuedLoadoutSlot
+		if (loadoutSlot == 0) return
+		if (config == null || !config.profilesModuleEnabled || !LocationTracker.isOnHypixelSkyBlock) {
+			clearLoadoutQueue()
+			return
+		}
+		if (System.currentTimeMillis() > loadoutsMenuExpectedUntilMs) {
+			clearLoadoutQueue()
+			feedback("queue-expired", "The Loadouts menu did not open in time, so the queued loadout key was dropped.")
+			return
+		}
+		val screen = client.screen as? AbstractContainerScreen<*> ?: return
+		when (val target = resolveLoadoutTarget(client, screen, loadoutSlot)) {
+			LoadoutTarget.NotLoadoutMenu -> Unit
+			is LoadoutTarget.Blocked -> if (!target.retryable) {
+				clearLoadoutQueue()
+				feedback(target.key, target.message)
+			}
+			is LoadoutTarget.Ready -> {
+				// Wait a couple of ticks after the content is ready (Shizo's default delay is 2) so the click is never instant.
+				queuedLoadoutReadyTicks++
+				if (queuedLoadoutReadyTicks < QUEUED_CLICK_DELAY_TICKS) return
+				clearLoadoutQueue()
+				clickLoadout(client, screen, loadoutSlot, target.menuIndex, config)
+			}
+		}
+	}
+
+	private fun isLoadoutsCommand(command: String): Boolean =
+		command.trim().lowercase(Locale.ROOT).let { it == "loadouts" || it == "loadout" }
+
+	private fun expectLoadoutsMenu() {
+		loadoutsMenuExpectedUntilMs = System.currentTimeMillis() + LOADOUT_QUEUE_WINDOW_MS
+		queuedLoadoutSlot = 0
+		queuedLoadoutReadyTicks = 0
+	}
+
+	private fun isAwaitingLoadoutsMenu(): Boolean = System.currentTimeMillis() <= loadoutsMenuExpectedUntilMs
+
+	/** The latest press wins; the click itself still goes through [resolveLoadoutTarget] once the menu is ready. */
+	private fun queueLoadout(loadoutSlot: Int) {
+		queuedLoadoutSlot = loadoutSlot
+		queuedLoadoutReadyTicks = 0
+		lastAutoCloseState = "queued:$loadoutSlot"
+	}
+
+	private fun clearLoadoutQueue() {
+		loadoutsMenuExpectedUntilMs = 0L
+		queuedLoadoutSlot = 0
+		queuedLoadoutReadyTicks = 0
+	}
+
+	private fun armReopenGuard() {
+		suppressReopenUntilClientTick = clientTick + REOPEN_GUARD_TICKS
+	}
+
+	private fun isReopenGuardArmed(): Boolean {
+		if (clientTick <= suppressReopenUntilClientTick) return true
+		suppressReopenUntilClientTick = -1L
+		return false
 	}
 
 	/** True while any page of Hypixel's Loadouts menu is open; other features use it to notice a loadout swap. */
@@ -388,8 +510,11 @@ object ProfilesFeature {
 
 	private const val EQUIP_LORE = "Left-click to equip!"
 	private const val EQUIPPED_PREFIX = "You equipped "
-	/** 1.5 s at 20 client ticks per second, long enough for Hypixel's post-equip reopen. */
-	private const val REOPEN_GUARD_TICKS = 30
+	/** Shizo's SwapCloseGuard suppresses reopened swap menus for eight client ticks after arming. */
+	private const val REOPEN_GUARD_TICKS = 8L
+	private const val EQUIPMENT_MENU_TITLE = "Your Equipment and Stats"
+	private const val LOADOUT_QUEUE_WINDOW_MS = 3_000L
+	private const val QUEUED_CLICK_DELAY_TICKS = 2
 	private const val COMMAND_INTERVAL_NANOS = 200_000_000L
 	private const val FEEDBACK_THROTTLE_MS = 1_500L
 	private const val MAX_DIAGNOSTIC_MESSAGE_LENGTH = 96

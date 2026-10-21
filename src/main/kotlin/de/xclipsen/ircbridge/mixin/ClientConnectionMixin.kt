@@ -1,6 +1,7 @@
 package de.xclipsen.ircbridge.mixin
 
 import de.xclipsen.ircbridge.PartyFinderFeature
+import de.xclipsen.ircbridge.ProfilesFeature
 import de.xclipsen.ircbridge.ClientSessionLifecycle
 import de.xclipsen.ircbridge.SilentDisconnectFeature
 import de.xclipsen.ircbridge.ServerTickTracker
@@ -24,8 +25,14 @@ abstract class ClientConnectionMixin {
 	@Inject(
 		method = ["channelRead0(Lio/netty/channel/ChannelHandlerContext;Lnet/minecraft/network/protocol/Packet;)V"],
 		at = [At("HEAD")],
+		cancellable = true,
 	)
 	private fun onChannelRead(context: ChannelHandlerContext, packet: Packet<*>, ci: CallbackInfo) {
+		// Profiles' Prevent Reopen drops a reopened swap menu here, where Shizo's packet event fires, after closing it server-side.
+		if (packet is ClientboundOpenScreenPacket && ProfilesFeature.shouldSuppressOpenScreen(packet)) {
+			ci.cancel()
+			return
+		}
 		if (packet is ClientboundPingPacket) {
 			ServerTickTracker.onServerTick()
 		}
