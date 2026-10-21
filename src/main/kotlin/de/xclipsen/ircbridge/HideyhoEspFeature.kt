@@ -7,13 +7,32 @@ import net.minecraft.world.entity.decoration.ArmorStand
 import net.minecraft.world.entity.player.Player
 
 object HideyhoEspFeature {
+	private var targetEntityIds: Set<Int> = emptySet()
+
 	fun statusLine(): String {
 		val config = XclipsenIrcBridgeClient.instance?.config() ?: return "Unavailable"
-		val client = Minecraft.getInstance()
-		val entities = client.level?.entitiesForRendering()?.toList().orEmpty()
-		val detected = entities.filterIsInstance<Player>().count { isHideyho(it, entities, client.player) }
 		return "enabled=${config.hideyhoEspModuleEnabled}, safari=${LocationTracker.isInSafariArea}, " +
-			"mode=${SafariEspMode.displayName(config.safariEspMode)}, detected=$detected"
+			"mode=${SafariEspMode.displayName(config.safariEspMode)}, detected=${targetEntityIds.size}"
+	}
+
+	fun onTick(client: Minecraft, entities: List<Entity>) {
+		val config = XclipsenIrcBridgeClient.instance?.config()
+		if (config?.hideyhoEspModuleEnabled != true || !LocationTracker.isInSafariArea) {
+			targetEntityIds = emptySet()
+			return
+		}
+		if (client.level == null) {
+			targetEntityIds = emptySet()
+			return
+		}
+		targetEntityIds = entities.asSequence()
+			.filterIsInstance<Player>()
+			.filter { isHideyho(it, entities, client.player) }
+			.mapTo(linkedSetOf(), Entity::getId)
+	}
+
+	fun onWorldChange() {
+		targetEntityIds = emptySet()
 	}
 
 	fun shouldGlow(entity: Entity): Boolean {
@@ -26,9 +45,7 @@ object HideyhoEspFeature {
 		) {
 			return false
 		}
-		val client = Minecraft.getInstance()
-		val entities = client.level?.entitiesForRendering()?.toList() ?: return false
-		return isHideyho(entity, entities, client.player)
+		return entity.id in targetEntityIds
 	}
 
 	fun colorValue(entity: Entity): Int? = HIDEYHO_COLOR.takeIf { shouldGlow(entity) }
@@ -42,12 +59,12 @@ object HideyhoEspFeature {
 		) {
 			return
 		}
-		val client = Minecraft.getInstance()
-		val entities = client.level?.entitiesForRendering()?.toList() ?: return
-		val boxes = entities.asSequence()
-			.filterIsInstance<Player>()
-			.filter { isHideyho(it, entities, client.player) }
-			.map { it.boundingBox.inflate(BOX_EXPANSION) }
+		val world = Minecraft.getInstance().level ?: return
+		val partialTick = XclipsenWorldRenderUtils.partialTick()
+		val boxes = targetEntityIds.asSequence()
+			.mapNotNull { world.getEntity(it) as? Player }
+			.filter { it.isAlive && !it.isRemoved }
+			.map { XclipsenWorldRenderUtils.interpolatedBoundingBox(it, partialTick).inflate(BOX_EXPANSION) }
 			.toList()
 		SafariEspRenderer.renderBoxes(context, boxes, HIDEYHO_COLOR)
 	}

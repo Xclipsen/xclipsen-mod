@@ -2,6 +2,7 @@ package de.xclipsen.ircbridge.mixin
 
 import de.xclipsen.ircbridge.ExperimentationTableFeature
 import de.xclipsen.ircbridge.PartyFinderFeature
+import de.xclipsen.ircbridge.VisitorHelperFeature
 import net.minecraft.client.gui.GuiGraphicsExtractor
 import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen
 import net.minecraft.world.item.ItemStack
@@ -28,5 +29,6 @@ abstract class HandledScreenSlotRenderMixin<T : AbstractContainerMenu> {
 	@Inject(method = ["extractSlots"], at = [At("RETURN")])
 	private fun xclipsenAfterDrawSlots(context: GuiGraphicsExtractor, mouseX: Int, mouseY: Int, ci: CallbackInfo) {
 		PartyFinderFeature.afterDrawSlots(context, this as AbstractContainerScreen<*>)
+		VisitorHelperFeature.afterDrawSlots(context, this as AbstractContainerScreen<*>)
 	}
 }

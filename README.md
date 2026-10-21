@@ -13,6 +13,7 @@ Aktuelle Version: `1.0.1`
 - `Image Preview`: Discord-/Chat-Bildlinks als Hover-Preview im Chat anzeigen, inklusive Shift-Grossansicht.
 - `Hideonleaf Helper`: Shulker Glow, Projektil-Glow, Tracer-Linie, Lost-Fight-Alert und konfigurierbarer Alert-Sound.
 - `Safari ESP`: Separate Floor-Drop-, Duplico- und Hideyho-Module mit gemeinsamem Box-/Tracer- oder X-Ray-Glow-Modus.
+- `Visitor Helper`: Freigeschaltete Garden-Visitors im Logbuch abhaken und fehlende NPCs auf ihren SkyBlock-Inseln mit ESP und Tracern finden.
 - `Shard Tracker`: Hideonleaf-Shards und Drops tracken, Session/Total-HUD anzeigen, Profit pro Stunde berechnen und Bazaar-Preise vom Backend aktualisieren.
 - `HUD Editor`: HUD-Elemente verschieben, skalieren und zuruecksetzen ueber `/xclipsen hud` oder `/irc hud`.
 - `Time Changer`: clientseitige Zeit-Presets wie Day, Noon, Sunset, Night, Midnight, Sunrise und Real Time.
@@ -22,6 +23,8 @@ Aktuelle Version: `1.0.1`
 
 - `/xclipsen` - Settings oeffnen.
 - `/xclipsen hud` - HUD-Editor oeffnen.
+- `/xclipsen visitors` - Visitor-Fortschritt und Hinweise zum Logbuch-Abgleich anzeigen.
+- `/xclipsen dev visitors status` - Visitor-Erkennung diagnostizieren (Dev-Modus erforderlich).
 - `/xclipsen dev [on|off|status]` - Lokales Mod-Backend umschalten oder Status anzeigen.
 - `/irc <nachricht>` oder `/i <nachricht>` - Nachricht ans Backend senden.
 - `/irc on|off|status|reload` - Bridge lokal steuern und Status anzeigen.
@@ -44,6 +47,31 @@ Aktuelle Version: `1.0.1`
 `./gradlew build` und `./gradlew copyPrismMods` sind lokale Deployment-Befehle. Sie koennen
 vorhandene Xclipsen-Mod-JARs in externen PrismLauncher-Instanzen loeschen und ersetzen und sind
 nicht fuer die normale Validierung vorgesehen.
+
+## Visitor Helper
+
+Unter `MISC` das Modul `Visitor Helper` aktivieren und danach alle Seiten von `Visitor's Logbook`
+oeffnen. Die sichtbaren Eintraege werden automatisch gelesen; `✔` bedeutet freigeschaltet,
+`✘` bedeutet noch gesperrt und `?` bedeutet noch unbekannt. Auch freigeschaltete Visitors mit
+null bisherigen Besuchen werden abgehakt. Der Fortschritt wird pro Minecraft-Profil-UUID gespeichert.
+
+Per Rechtsklick lassen sich ESP, Tracer, nur der naechste Tracer, Logbuch-Haken und die Anzeige
+noch ungelesener Visitors getrennt einstellen. Ungelesene Eintraege werden standardmaessig
+nicht als fehlend behandelt. Bekannte feste NPC-Positionen werden auch ausserhalb der geladenen
+Sichtweite angezeigt; NPCs mit variablen Positionen in den Crystal Hollows brauchen eine geladene
+Erkennung. NPCs ohne verlaessliche Insel-/Positionsdaten lassen sich nur vor Ort erkennen.
+Ein Links- oder Rechtsklick auf einen erkannten Visitor-NPC entfernt dessen ESP und Tracer sofort.
+Angesprochene NPCs werden pro Minecraft-Profil-UUID gespeichert und bleiben nach Inselwechseln
+oder Neustarts ausgeblendet. Freigeschaltete Logbuch-Eintraege werden ebenfalls ausgeblendet.
+Weitere Freischaltanforderungen bleiben im Logbuch sichtbar; ein Klick allein zaehlt nicht als
+vollstaendige Freischaltung. Zeigt das Logbuch noch eine unerfuellte `Talk to`-Anforderung,
+wird die Markierung beim erneuten Einlesen wieder angezeigt, damit ein nicht gezaehltes Gespraech
+wiederholt werden kann.
+
+Die gebuendelten NPC-Daten stammen aus [SkyHanni-REPO](https://github.com/hannibal002/SkyHanni-REPO/blob/0c31cc286f653605bf12f423beb90424eeee31cd/constants/Garden.json).
+Die MIT-Lizenz und Herkunft sind im JAR enthalten. Zur Fehlersuche kann der `GUI Scanner` unter
+`SYSTEM` mit aktiviertem Dev-Modus das offene Logbuch ueber `Scan GUI` nach
+`config/Xclipsen/gui-scans/` exportieren.
 
 ## Backend- und IRC-Modus
 

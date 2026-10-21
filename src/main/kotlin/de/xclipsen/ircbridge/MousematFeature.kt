@@ -1,0 +1,192 @@
+package de.xclipsen.ircbridge
+
+import net.minecraft.client.Minecraft
+import net.minecraft.network.chat.Component
+import net.minecraft.world.phys.AABB
+
+object MousematFeature {
+	private const val SNAP_MESSAGE = "Snapped to squeaky mousemat!"
+	private const val WARP_MESSAGE = "Warping..."
+	private const val BARN_TELEPORT_MESSAGE = "Teleported you to The Barn!"
+	private const val PLOT_TELEPORT_PREFIX = "Teleported you to Plot - "
+	private const val MAX_SERVER_MESSAGE_LENGTH = 128
+	private const val GROUND_SUPPORT_TOLERANCE = 2.0 / 16.0
+	private const val GROUND_PROBE_INSET = 1.0E-4
+	private const val GROUND_PROBE_TOP_EPSILON = 1.0E-6
+
+	@Volatile
+	private var mouseLocked = false
+
+	@Volatile
+	private var lastEvent = "none"
+
+	@Volatile
+	private var lastGroundSupported = false
+	private var lastHotbarSlot = -1
+
+	fun onIncomingGameMessage(message: Component, overlay: Boolean, source: String = "game") {
+		if (overlay) return
+		val normalized = message.string
+			.filterNot(Char::isISOControl)
+			.trim()
+			.take(MAX_SERVER_MESSAGE_LENGTH)
+		val event = when {
+			normalized == SNAP_MESSAGE -> ServerEvent.MOUSEMAT_SNAP
+			isGardenTeleportMessage(normalized) -> ServerEvent.GARDEN_TELEPORT
+			else -> return
+		}
+
+		val client = Minecraft.getInstance()
+		client.execute {
+			when (event) {
+				ServerEvent.MOUSEMAT_SNAP -> handleMousematSnap(client, source)
+				ServerEvent.GARDEN_TELEPORT -> {
+					if (!unlock(UnlockReason.TELEPORT)) {
+						lastEvent = "teleport-while-unlocked:$source"
+					}
+				}
+			}
+		}
+	}
+
+	fun onTick(client: Minecraft) {
+		if (!mouseLocked) return
+		val config = XclipsenIrcBridgeClient.instance?.config()
+		if (config == null) {
+			reset("config-unavailable")
+			return
+		}
+		if (!config.mousematModuleEnabled || !config.mousematAutoLockEnabled) {
+			unlock(UnlockReason.DISABLED)
+			return
+		}
+		if (!LocationTracker.isOnOwnGarden) {
+			unlock(UnlockReason.LEFT_GARDEN)
+			return
+		}
+		val player = client.player
+		if (player == null) {
+			reset("player-unavailable")
+			return
+		}
+		val hotbarSlot = player.inventory.selectedSlot
+		val hotbarChanged = lastHotbarSlot >= 0 && hotbarSlot != lastHotbarSlot
+		lastHotbarSlot = hotbarSlot
+		if (config.mousematUnlockOnHotbarChange && hotbarChanged) {
+			unlock(UnlockReason.HOTBAR_CHANGE)
+			return
+		}
+		if (!hasGroundSupport(client, player)) {
+			unlock(UnlockReason.AIRBORNE)
+		}
+	}
+
+	fun shouldLockCamera(): Boolean = mouseLocked
+
+	fun onConfigChanged(config: BridgeConfig) {
+		if (mouseLocked && (!config.mousematModuleEnabled || !config.mousematAutoLockEnabled)) {
+			unlock(UnlockReason.DISABLED)
+		}
+	}
+
+	fun onWorldChange() {
+		reset("world-change")
+	}
+
+	fun statusLine(): String {
+		val config = XclipsenIrcBridgeClient.instance?.config()
+		val player = Minecraft.getInstance().player
+		return "module=${config?.mousematModuleEnabled == true}, autoLock=${config?.mousematAutoLockEnabled == true}, " +
+			"unlockOnHotbarChange=${config?.mousematUnlockOnHotbarChange == true}, hotbarSlot=${player?.inventory?.selectedSlot?.plus(1)}, " +
+			"locked=$mouseLocked, ownGarden=${LocationTracker.isOnOwnGarden}, island=${LocationTracker.currentIsland}, " +
+			"onGround=${player?.onGround() == true}, groundSupported=$lastGroundSupported, inWater=${player?.isInWater == true}, " +
+			"lastEvent=$lastEvent"
+	}
+
+	private fun handleMousematSnap(client: Minecraft, source: String) {
+		val config = XclipsenIrcBridgeClient.instance?.config()
+		if (config == null || !config.mousematModuleEnabled || !config.mousematAutoLockEnabled) {
+			lastEvent = "snap-ignored-disabled:$source"
+			return
+		}
+		if (!LocationTracker.isOnOwnGarden) {
+			lastEvent = "snap-ignored-outside-own-garden:$source"
+			return
+		}
+		val player = client.player
+		if (player == null || !hasGroundSupport(client, player)) {
+			lastEvent = "snap-ignored-airborne:$source"
+			return
+		}
+		if (mouseLocked) {
+			lastEvent = "snap-already-locked:$source"
+			return
+		}
+
+		lastHotbarSlot = player.inventory.selectedSlot
+		mouseLocked = true
+		lastEvent = "locked-by-snap:$source"
+		sendFeedback("Xclipsen Mousemat: Mouse locked.")
+	}
+
+	private fun unlock(reason: UnlockReason): Boolean {
+		if (!mouseLocked) return false
+		mouseLocked = false
+		lastHotbarSlot = -1
+		lastEvent = "unlocked-${reason.diagnosticName}"
+		sendFeedback("Xclipsen Mousemat: Mouse unlocked ${reason.feedbackSuffix}.")
+		return true
+	}
+
+	private fun reset(reason: String) {
+		mouseLocked = false
+		lastGroundSupported = false
+		lastHotbarSlot = -1
+		lastEvent = reason
+	}
+
+	private fun hasGroundSupport(client: Minecraft, player: net.minecraft.client.player.LocalPlayer): Boolean {
+		if (player.onGround()) {
+			lastGroundSupported = true
+			return true
+		}
+		val level = client.level
+		if (level == null) {
+			lastGroundSupported = false
+			return false
+		}
+		val bounds = player.boundingBox
+		val supportProbe = AABB(
+			bounds.minX + GROUND_PROBE_INSET,
+			bounds.minY - GROUND_SUPPORT_TOLERANCE,
+			bounds.minZ + GROUND_PROBE_INSET,
+			bounds.maxX - GROUND_PROBE_INSET,
+			bounds.minY + GROUND_PROBE_TOP_EPSILON,
+			bounds.maxZ - GROUND_PROBE_INSET,
+		)
+		lastGroundSupported = level.findSupportingBlock(player, supportProbe).isPresent
+		return lastGroundSupported
+	}
+
+	private fun sendFeedback(message: String) {
+		Minecraft.getInstance().player?.sendSystemMessage(Component.literal(message))
+	}
+
+	private fun isGardenTeleportMessage(message: String): Boolean =
+		message == WARP_MESSAGE ||
+			message == BARN_TELEPORT_MESSAGE ||
+			(message.startsWith(PLOT_TELEPORT_PREFIX) && message.endsWith('!'))
+
+	private enum class ServerEvent {
+		MOUSEMAT_SNAP,
+		GARDEN_TELEPORT,
+	}
+
+	private enum class UnlockReason(val diagnosticName: String, val feedbackSuffix: String) {
+		AIRBORNE("airborne", "because you left the ground"),
+		TELEPORT("teleport", "because you teleported"),
+		HOTBAR_CHANGE("hotbar-change", "because you changed the hotbar slot"),
+		LEFT_GARDEN("left-garden", "because you left the Garden"),
+		DISABLED("disabled", "because Auto Lock was disabled"),
+	}
+}

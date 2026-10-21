@@ -6,24 +6,51 @@ import com.mojang.blaze3d.vertex.VertexConsumer
 import net.minecraft.client.render.XclipsenRenderLayers
 import com.mojang.blaze3d.vertex.PoseStack
 import net.minecraft.world.entity.Display
+import net.minecraft.world.entity.Entity
 import net.minecraft.world.item.Items
 import net.minecraft.world.phys.AABB
 import net.minecraft.world.phys.Vec3
-import kotlin.math.cos
-import kotlin.math.sin
 import kotlin.math.sqrt
 
 object FloorDropEspFeature {
+	private var dropGroups: List<List<Int>> = emptyList()
+	private var candidateDisplayCount = 0
+
 	fun statusLine(): String {
 		val config = XclipsenIrcBridgeClient.instance?.config() ?: return "Unavailable"
-		val world = Minecraft.getInstance().level ?: return "enabled=${config.floorDropEspModuleEnabled}, world=unavailable"
-		val displays = world.entitiesForRendering().count { it is Display.ItemDisplay && it.isAlive && !it.isRemoved && it.itemStack.item === Items.STRING }
-		return "enabled=${config.floorDropEspModuleEnabled}, candidateDisplays=$displays"
+		return "enabled=${config.floorDropEspModuleEnabled}, island=${LocationTracker.currentIsland}, active=${isActiveIsland()}, " +
+			"candidateDisplays=$candidateDisplayCount, detected=${dropGroups.size}"
+	}
+
+	fun onTick(client: Minecraft) {
+		if (XclipsenIrcBridgeClient.instance?.config()?.floorDropEspModuleEnabled != true || !isActiveIsland()) {
+			clear()
+			return
+		}
+		val displays = client.level?.entitiesForRendering()?.asSequence()
+			?.filterIsInstance<Display.ItemDisplay>()
+			?.filter { it.isAlive && !it.isRemoved && it.itemStack.item === Items.STRING }
+			?.toList() ?: run {
+			clear()
+			return
+		}
+		candidateDisplayCount = displays.size
+		dropGroups = findFloorDropGroups(displays)
+	}
+
+	fun onWorldChange() = clear()
+
+	/** Floor drops only exist on Galatea, Torrhus Canyon, and the Safari. */
+	private fun isActiveIsland(): Boolean = LocationTracker.isOnGalatea
+
+	private fun clear() {
+		dropGroups = emptyList()
+		candidateDisplayCount = 0
 	}
 
 	fun render(context: LevelRenderContext) {
 		val config = XclipsenIrcBridgeClient.instance?.config() ?: return
-		if (!config.floorDropEspModuleEnabled) {
+		if (!config.floorDropEspModuleEnabled || !isActiveIsland()) {
 			return
 		}
 
@@ -34,12 +61,17 @@ object FloorDropEspFeature {
 			return
 		}
 
-		val drops = findFloorDrops(
-			world.entitiesForRendering().asSequence()
-				.filterIsInstance<Display.ItemDisplay>()
-				.filter { it.isAlive && !it.isRemoved && it.itemStack.item === Items.STRING }
-				.toList(),
-		)
+		val partialTick = XclipsenWorldRenderUtils.partialTick(client)
+		val drops = dropGroups.mapNotNull { group ->
+			val displays = group.mapNotNull { world.getEntity(it) as? Display.ItemDisplay }
+			if (displays.size != EXPECTED_DISPLAY_COUNT) return@mapNotNull null
+			val positions = displays.map { XclipsenWorldRenderUtils.interpolatedPosition(it, partialTick) }
+			Vec3(
+				positions.sumOf { it.x } / positions.size,
+				positions.sumOf { it.y } / positions.size,
+				positions.sumOf { it.z } / positions.size,
+			)
+		}
 		if (drops.isEmpty()) {
 			return
 		}
@@ -82,9 +114,15 @@ object FloorDropEspFeature {
 			XclipsenWorldRenderUtils.drawBox(entry, lineConsumer, box, RED, GREEN, BLUE, OUTLINE_ALPHA, OUTLINE_WIDTH.toFloat())
 		}
 		if (config.floorDropEspTracerEnabled) {
-			val playerPos = player.position()
+			val playerPos = XclipsenWorldRenderUtils.interpolatedPosition(player, partialTick)
 			val nearestDrop = drops.minBy { it.distanceToSqr(playerPos) }
-			drawLine(lineConsumer, entry, crosshairStart(cameraPos, player.yRot, player.xRot), nearestDrop, OUTLINE_WIDTH.toFloat())
+			drawLine(
+				lineConsumer,
+				entry,
+				XclipsenWorldRenderUtils.crosshairStart(context, cameraPos, TRACER_START_OFFSET),
+				nearestDrop,
+				OUTLINE_WIDTH.toFloat(),
+			)
 		}
 
 		consumers.endBatch(fillLayer)
@@ -92,9 +130,9 @@ object FloorDropEspFeature {
 		matrices.popPose()
 	}
 
-	private fun findFloorDrops(displays: List<Display.ItemDisplay>): List<Vec3> {
+	private fun findFloorDropGroups(displays: List<Display.ItemDisplay>): List<List<Int>> {
 		val remaining = displays.toMutableSet()
-		val drops = mutableListOf<Vec3>()
+		val drops = mutableListOf<List<Int>>()
 		while (remaining.isNotEmpty()) {
 			val first = remaining.first()
 			val group = remaining.filter { it.distanceToSqr(first) <= GROUP_DISTANCE_SQUARED }
@@ -103,11 +141,7 @@ object FloorDropEspFeature {
 				continue
 			}
 
-			drops += Vec3(
-				group.sumOf { it.x } / group.size,
-				group.sumOf { it.y } / group.size,
-				group.sumOf { it.z } / group.size,
-			)
+			drops += group.map(Entity::getId)
 		}
 		return drops
 	}
@@ -130,17 +164,6 @@ object FloorDropEspFeature {
 			.setColor(RED, GREEN, BLUE, LINE_ALPHA)
 			.setNormal(entry, normalX, normalY, normalZ)
 			.setLineWidth(width)
-	}
-
-	private fun crosshairStart(cameraPos: Vec3, yaw: Float, pitch: Float): Vec3 {
-		val yawRadians = Math.toRadians(yaw.toDouble())
-		val pitchRadians = Math.toRadians(pitch.toDouble())
-		val horizontalScale = cos(pitchRadians)
-		return cameraPos.add(
-			-sin(yawRadians) * horizontalScale * TRACER_START_OFFSET,
-			-sin(pitchRadians) * TRACER_START_OFFSET,
-			cos(yawRadians) * horizontalScale * TRACER_START_OFFSET,
-		)
 	}
 
 	private const val EXPECTED_DISPLAY_COUNT = 3

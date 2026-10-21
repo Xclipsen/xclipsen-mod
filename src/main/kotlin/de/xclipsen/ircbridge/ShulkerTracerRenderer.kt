@@ -7,12 +7,31 @@ import net.minecraft.client.render.XclipsenRenderLayers
 import net.minecraft.world.entity.monster.Shulker
 import net.minecraft.world.phys.Vec3
 import java.util.UUID
-import kotlin.math.cos
-import kotlin.math.sin
 
 object ShulkerTracerRenderer {
 	private val completedShulkerIds = LinkedHashSet<UUID>()
 	private var lastWorld: ClientLevel? = null
+	private var cachedShulkers: List<Shulker> = emptyList()
+	private var scanCountdown = 0
+
+	/** Finds shulkers on a bounded tick interval so the frame callback only interpolates the cached entities. */
+	fun onTick(client: Minecraft) {
+		val config = XclipsenIrcBridgeClient.instance?.config()
+		val world = client.level
+		if (config == null || world == null || !config.hideonleafHelperEnabled || config.shulkerTracerLineMode.coerceIn(0, 3) == 0) {
+			cachedShulkers = emptyList()
+			scanCountdown = 0
+			return
+		}
+		if (scanCountdown-- > 0) return
+		scanCountdown = SCAN_INTERVAL_TICKS - 1
+		cachedShulkers = world.entitiesForRendering().filterIsInstance<Shulker>()
+	}
+
+	fun onWorldChange() {
+		cachedShulkers = emptyList()
+		scanCountdown = 0
+	}
 
 	fun render(context: LevelRenderContext) {
 		val config = XclipsenIrcBridgeClient.instance?.config() ?: return
@@ -28,7 +47,8 @@ object ShulkerTracerRenderer {
 		}
 
 		val cameraPos = context.levelState().cameraRenderState.pos
-		val availableShulkers = currentAvailableShulkers(world)
+		val partialTick = XclipsenWorldRenderUtils.partialTick(client)
+		val availableShulkers = currentAvailableShulkers(world, partialTick)
 			.filterNot { completedShulkerIds.contains(it.id) }
 		val shulkerPath = buildNearestShulkerPath(cameraPos, availableShulkers, lineMode)
 		if (shulkerPath.isEmpty()) {
@@ -37,7 +57,7 @@ object ShulkerTracerRenderer {
 		val shulkerCenters = shulkerPath.map { it.center }
 
 		val color = ClientColor.parseRgb(config.shulkerTracerLineColorHex) ?: DEFAULT_LINE_COLOR
-		val start = crosshairStart(cameraPos)
+		val start = XclipsenWorldRenderUtils.crosshairStart(context, cameraPos, CROSSHAIR_OFFSET)
 		val lineWidth = config.shulkerTracerLineWidth.coerceIn(1.0f, 8.0f)
 		var previous = start
 		for (center in shulkerCenters) {
@@ -52,24 +72,23 @@ object ShulkerTracerRenderer {
 		val cameraPos = client.gameRenderer.mainCamera.position()
 		val nextTarget = buildNearestShulkerPath(
 			cameraPos,
-			currentAvailableShulkers(world).filterNot { completedShulkerIds.contains(it.id) },
+			currentAvailableShulkers(world, XclipsenWorldRenderUtils.partialTick(client)).filterNot { completedShulkerIds.contains(it.id) },
 			1,
 		).firstOrNull() ?: return
 
 		completedShulkerIds += nextTarget.id
 	}
 
-	private fun currentAvailableShulkers(world: ClientLevel): List<ShulkerTarget> {
+	private fun currentAvailableShulkers(world: ClientLevel, partialTick: Float): List<ShulkerTarget> {
 		if (world !== lastWorld) {
 			completedShulkerIds.clear()
 			lastWorld = world
 		}
 
-		val available = world.entitiesForRendering()
+		val available = cachedShulkers
 			.asSequence()
-			.filterIsInstance<Shulker>()
-			.filter { it.isAlive && !it.isRemoved }
-			.map { ShulkerTarget(it.uuid, it.boundingBox.center) }
+			.filter { it.isAlive && !it.isRemoved && it.level() === world }
+			.map { ShulkerTarget(it.uuid, XclipsenWorldRenderUtils.interpolatedBoundingBox(it, partialTick).center) }
 			.toList()
 		return available
 	}
@@ -87,24 +106,6 @@ object ShulkerTracerRenderer {
 		}
 
 		return path
-	}
-
-	private fun crosshairStart(cameraPos: Vec3): Vec3 {
-		val client = Minecraft.getInstance()
-		val viewEntity = client.cameraEntity ?: client.player ?: return cameraPos
-		val yawRadians = Math.toRadians(viewEntity.yRot.toDouble())
-		val pitchRadians = Math.toRadians(viewEntity.xRot.toDouble())
-		val horizontalScale = cos(pitchRadians)
-		val look = Vec3(
-			-sin(yawRadians) * horizontalScale,
-			-sin(pitchRadians),
-			cos(yawRadians) * horizontalScale,
-		)
-		return cameraPos.add(
-			look.x * CROSSHAIR_OFFSET,
-			look.y * CROSSHAIR_OFFSET,
-			look.z * CROSSHAIR_OFFSET,
-		)
 	}
 
 	private fun drawLine(context: LevelRenderContext, cameraPos: Vec3, start: Vec3, end: Vec3, color: Int, width: Float) {
@@ -142,6 +143,7 @@ object ShulkerTracerRenderer {
 	private fun Double.isFinite(): Boolean = !isNaN() && kotlin.math.abs(this) != Double.POSITIVE_INFINITY
 
 	private const val CROSSHAIR_OFFSET = 2.0
+	private const val SCAN_INTERVAL_TICKS = 5
 	private const val DEFAULT_LINE_COLOR = 0x36C5F0
 
 	private data class ShulkerTarget(

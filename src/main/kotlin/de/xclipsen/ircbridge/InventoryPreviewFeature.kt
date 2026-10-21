@@ -56,14 +56,8 @@ object InventoryPreviewHudElement : XclipsenHudElement(
 
 	private fun drawArmorSlots(context: GuiGraphicsExtractor, player: AbstractClientPlayer?, panelHeight: Int) {
 		val armorTop = PADDING + ((panelHeight - (PADDING * 2) - ARMOR_HEIGHT) / 2).coerceAtLeast(0)
-		val stacks = listOf(
-			player?.getItemBySlot(EquipmentSlot.HEAD) ?: ItemStack.EMPTY,
-			player?.getItemBySlot(EquipmentSlot.CHEST) ?: ItemStack.EMPTY,
-			player?.getItemBySlot(EquipmentSlot.LEGS) ?: ItemStack.EMPTY,
-			player?.getItemBySlot(EquipmentSlot.FEET) ?: ItemStack.EMPTY,
-		)
-
-		for ((index, stack) in stacks.withIndex()) {
+		for (index in ARMOR_SLOTS.indices) {
+			val stack = player?.getItemBySlot(ARMOR_SLOTS[index]) ?: ItemStack.EMPTY
 			drawSlot(context, PADDING, armorTop + index * SLOT_SIZE, stack)
 		}
 	}
@@ -96,4 +90,5 @@ object InventoryPreviewHudElement : XclipsenHudElement(
 	private const val SECTION_GAP = 8
 	private const val ARMOR_BLOCK_WIDTH = SLOT_SIZE
 	private const val ARMOR_HEIGHT = SLOT_SIZE * 4
+	private val ARMOR_SLOTS = arrayOf(EquipmentSlot.HEAD, EquipmentSlot.CHEST, EquipmentSlot.LEGS, EquipmentSlot.FEET)
 }

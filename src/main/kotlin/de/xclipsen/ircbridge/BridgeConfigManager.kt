@@ -51,11 +51,21 @@ class BridgeConfigManager(
 
 				val playerPath = playerPath(profileId)
 				if (Files.notExists(playerPath)) {
-					writePlayerConfig(profileId, BridgeConfig())
+					writePlayerConfig(profileId, normalized(BridgeConfig()))
 					logger.info("Created default player config at {}", playerPath)
 				}
 
-				normalized(mergeConfig(readJsonObject(sharedPath), readJsonObject(playerPath)))
+				val playerJson = readJsonObject(playerPath)
+				val merged = mergeConfig(readJsonObject(sharedPath), playerJson)
+				val resetDraftWaypoints = merged.waypointFormatVersion != WAYPOINT_FORMAT_VERSION
+				val migratedLegacyPestEsp = migrateLegacyPestEsp(playerJson, merged)
+				val normalized = normalized(merged)
+				if (resetDraftWaypoints || migratedLegacyPestEsp) {
+					writePlayerConfig(profileId, normalized)
+					if (resetDraftWaypoints) logger.info("Removed incompatible draft waypoint data for profile {}", profileId)
+					if (migratedLegacyPestEsp) logger.info("Migrated legacy Pest ESP configuration for profile {}", profileId)
+				}
+				normalized
 			}
 		} catch (exception: Exception) {
 			logger.error("Failed to load config for profile {}", profileId, exception)
@@ -80,6 +90,16 @@ class BridgeConfigManager(
 
 	fun activeProfileId(): UUID? = activeProfileId
 
+	/** Patch only the visitor tracker fields so a background save cannot replace newer GUI settings. */
+	@Synchronized
+	fun saveVisitorLogbook(profileId: UUID, progress: Map<String, Boolean>, spokenTo: List<String>) {
+		val path = playerPath(profileId)
+		val player = if (Files.exists(path)) readJsonObject(path) else JsonObject()
+		player.add("visitorLogbookProgress", GSON.toJsonTree(VisitorCatalog.normalizeProgress(progress)))
+		player.add("visitorSpokenTo", GSON.toJsonTree(VisitorCatalog.normalizeSpokenTo(spokenTo)))
+		writeJsonAtomically(path, player)
+	}
+
 	fun normalize(config: BridgeConfig): BridgeConfig = normalized(config)
 
 	private fun migrateLegacyConfig() {
@@ -98,10 +118,12 @@ class BridgeConfigManager(
 			Files.copy(sharedPath, backupPath, StandardCopyOption.COPY_ATTRIBUTES)
 		}
 
-		val legacyConfig = normalized(GSON.fromJson(source, BridgeConfig::class.java))
+		val legacyConfig = GSON.fromJson(source, BridgeConfig::class.java)
+		migrateLegacyPestEsp(source, legacyConfig)
+		val normalizedConfig = normalized(legacyConfig)
 		// Commit the shared schema last so an interrupted migration is retried safely.
-		writePlayerConfig(profileId, legacyConfig)
-		writeSharedConfig(legacyConfig)
+		writePlayerConfig(profileId, normalizedConfig)
+		writeSharedConfig(normalizedConfig)
 		logger.info("Migrated flat config to player profile {} and preserved backup at {}", profileId, backupPath)
 	}
 
@@ -117,6 +139,33 @@ class BridgeConfigManager(
 		}
 		return GSON.fromJson(merged, BridgeConfig::class.java)
 	}
+
+	private fun migrateLegacyPestEsp(source: JsonObject, config: BridgeConfig): Boolean {
+		val legacyFieldsPresent = LEGACY_PEST_ESP_FIELDS.any(source::has)
+		if (!legacyFieldsPresent || source.booleanOrDefault(LEGACY_PEST_ESP_ENABLED, false) != true) return legacyFieldsPresent
+		val existingRules = config.espRules.orEmpty()
+		if (existingRules.any {
+			it.kind() == EspTargetKind.HYPIXEL_MOB && EspHypixelMobGroup.fromId(it.filterValue) == EspHypixelMobGroup.PESTS
+		}) return true
+		if (existingRules.size >= EspRule.MAX_RULES) {
+			logger.warn("Could not migrate enabled legacy Pest ESP because the Custom ESP rule limit was reached")
+			return true
+		}
+
+		val pestRule = EspRuleTemplate.PESTS.create().also { rule ->
+			rule.tracerEnabled = source.booleanOrDefault(LEGACY_PEST_ESP_TRACER, true)
+			rule.colorHex = ClientColor.normalize(source.stringOrNull(LEGACY_PEST_ESP_COLOR), rule.colorHex)
+		}
+		config.espRules = existingRules.toMutableList().apply { add(pestRule) }
+		config.espModuleEnabled = true
+		return true
+	}
+
+	private fun JsonObject.booleanOrDefault(field: String, fallback: Boolean): Boolean =
+		runCatching { get(field)?.asBoolean }.getOrNull() ?: fallback
+
+	private fun JsonObject.stringOrNull(field: String): String? =
+		runCatching { get(field)?.asString }.getOrNull()
 
 	private fun writeSharedConfig(config: BridgeConfig) {
 		val source = GSON.toJsonTree(config).asJsonObject
@@ -204,11 +253,44 @@ class BridgeConfigManager(
 		value.highClassDiceTrackerEnabled = normalizedBoolean(value.highClassDiceTrackerEnabled)
 		value.autoExperimentsSerumCount = value.autoExperimentsSerumCount.coerceIn(0, 3)
 		value.dungeonDoorMode = value.dungeonDoorMode.coerceIn(0, MortDoorBarrierFeature.modeCount - 1)
-		value.pestEspColorHex = normalizedHexColor(value.pestEspColorHex, "#7CFF6B")
+		value.mousematModuleEnabled = normalizedBoolean(value.mousematModuleEnabled)
+		value.mousematAutoLockEnabled = normalizedBoolean(value.mousematAutoLockEnabled)
+		value.mousematUnlockOnHotbarChange = normalizedBoolean(value.mousematUnlockOnHotbarChange)
+		value.visitorHelperModuleEnabled = normalizedBoolean(value.visitorHelperModuleEnabled)
+		value.visitorHelperEspEnabled = normalizedBoolean(value.visitorHelperEspEnabled)
+		value.visitorHelperTracerEnabled = normalizedBoolean(value.visitorHelperTracerEnabled)
+		value.visitorHelperNearestTracerOnly = normalizedBoolean(value.visitorHelperNearestTracerOnly)
+		value.visitorHelperLogbookChecksEnabled = normalizedBoolean(value.visitorHelperLogbookChecksEnabled)
+		value.visitorHelperIncludeUnknown = normalizedBoolean(value.visitorHelperIncludeUnknown)
+		value.visitorLogbookProgress = VisitorCatalog.normalizeProgress(value.visitorLogbookProgress)
+		value.visitorSpokenTo = VisitorCatalog.normalizeSpokenTo(value.visitorSpokenTo)
+		value.waypointsModuleEnabled = normalizedBoolean(value.waypointsModuleEnabled)
+		if (value.waypointFormatVersion != WAYPOINT_FORMAT_VERSION) {
+			value.waypointGroups = mutableListOf()
+			value.waypointFormatVersion = WAYPOINT_FORMAT_VERSION
+		}
+		value.waypointGroups = WaypointFeature.normalizeGroups(value.waypointGroups)
+		value.waypointDefaultType = XclipsenWaypointType.from(value.waypointDefaultType).serializedName
+		value.waypointRenderLine = normalizedBoolean(value.waypointRenderLine)
+		value.waypointLineColorHex = normalizedHexColor(value.waypointLineColorHex, "#00FF00")
+		value.waypointLineAlpha = value.waypointLineAlpha.takeIf(Float::isFinite)?.coerceIn(0.0f, 1.0f) ?: 1.0f
+		value.waypointLineWidth = value.waypointLineWidth.takeIf(Float::isFinite)?.coerceIn(1.0f, 15.0f) ?: 5.0f
+		value.waypointAllowSkipping = normalizedBoolean(value.waypointAllowSkipping)
+		value.waypointAllowGoingBackwards = normalizedBoolean(value.waypointAllowGoingBackwards)
+		value.waypointActivationRadius = value.waypointActivationRadius.takeIf(Float::isFinite)?.coerceIn(1.0f, 10.0f) ?: 2.0f
+		value.waypointChatEnabled = normalizedBoolean(value.waypointChatEnabled)
+		value.espModuleEnabled = normalizedBoolean(value.espModuleEnabled)
+		value.espRules = EspRule.normalizeRules(value.espRules)
 		value.mobModelEntityType = normalizeEntityTypeId(value.mobModelEntityType)
 		value.mobModelVariant = normalizeMobModelVariant(value.mobModelVariant)
 		value.mobModelScale = value.mobModelScale.coerceIn(0.25f, 4.0f)
 		value.itemUpdateFixModuleEnabled = normalizedBoolean(value.itemUpdateFixModuleEnabled)
+		value.guiScannerModuleEnabled = normalizedBoolean(value.guiScannerModuleEnabled)
+		value.profilesModuleEnabled = normalizedBoolean(value.profilesModuleEnabled)
+		value.profilesAutoCloseLoadoutMenu = normalizedBoolean(value.profilesAutoCloseLoadoutMenu)
+		value.profilesHudEnabled = normalizedBoolean(value.profilesHudEnabled)
+		ProfilesFeature.normalizeConfig(value)
+		value.shizoPackCompatibilityModuleEnabled = normalizedBoolean(value.shizoPackCompatibilityModuleEnabled)
 		value.customCrosshairPattern = CustomCrosshairFeature.normalizePattern(value.customCrosshairPattern)
 		value.silentDisconnectLastStatus = normalizeSilentDisconnectStatus(value.silentDisconnectLastStatus)
 		value.dungeonAutoKickFloor = normalizeDungeonAutoKickFloor(value.dungeonAutoKickFloor)
@@ -396,7 +478,12 @@ class BridgeConfigManager(
 		const val MOD_BACKEND_BASE_URL = "https://api.xclipsen.de"
 		const val DEFAULT_DEV_BACKEND_BASE_URL = "http://127.0.0.1:8765"
 		private const val SCHEMA_VERSION_FIELD = "schemaVersion"
+		private const val LEGACY_PEST_ESP_ENABLED = "pestEspModuleEnabled"
+		private const val LEGACY_PEST_ESP_COLOR = "pestEspColorHex"
+		private const val LEGACY_PEST_ESP_TRACER = "pestEspTracerEnabled"
+		private val LEGACY_PEST_ESP_FIELDS = setOf(LEGACY_PEST_ESP_ENABLED, LEGACY_PEST_ESP_COLOR, LEGACY_PEST_ESP_TRACER)
 		private const val CONFIG_SCHEMA_VERSION = 1
+		const val WAYPOINT_FORMAT_VERSION = 1
 		private val GSON: Gson = GsonBuilder().setPrettyPrinting().create()
 		private val SHARED_CONFIG_FIELDS = setOf(
 			"backendBaseUrl",

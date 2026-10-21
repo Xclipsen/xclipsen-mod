@@ -46,6 +46,7 @@ class XclipsenConfigScreen(
 	private var selectedSection = ConfigSection.SETUP
 	private var openedSection: ConfigSection? = null
 	private var openColorField: ConfigField? = null
+	private val colorHueMemory = XclipsenHueMemory()
 	private var draggingColorPicker: ColorPickerDragTarget? = null
 	private var soundDropdownOpen = false
 	private var soundScrollOffset = 0
@@ -81,7 +82,6 @@ class XclipsenConfigScreen(
 	private lateinit var shulkerProjectileGlowColorHexField: EditBox
 	private lateinit var shulkerTracerLineColorHexField: EditBox
 	private lateinit var purpleTerracottaHighlightColorHexField: EditBox
-	private lateinit var pestEspColorHexField: EditBox
 	private lateinit var fireFreezeCircleColorHexField: EditBox
 	private lateinit var mobModelEntityTypeField: EditBox
 	private lateinit var mobModelVariantField: EditBox
@@ -123,7 +123,6 @@ class XclipsenConfigScreen(
 		shulkerProjectileGlowColorHexField = registerField(ConfigField.SHULKER_PROJECTILE_GLOW_COLOR, workingCopy.shulkerProjectileGlowColorHex, "#FF4D4D")
 		shulkerTracerLineColorHexField = registerField(ConfigField.SHULKER_TRACER_LINE_COLOR, workingCopy.shulkerTracerLineColorHex, "#36C5F0")
 		purpleTerracottaHighlightColorHexField = registerField(ConfigField.PURPLE_TERRACOTTA_HIGHLIGHT_COLOR, workingCopy.purpleTerracottaHighlightColorHex, "#B06CFF")
-		pestEspColorHexField = registerField(ConfigField.PEST_ESP_COLOR, workingCopy.pestEspColorHex, "#7CFF6B")
 		fireFreezeCircleColorHexField = registerField(ConfigField.FIRE_FREEZE_CIRCLE_COLOR, workingCopy.fireFreezeCircleColorHex, "#00F5FF")
 		mobModelEntityTypeField = registerField(ConfigField.MOB_MODEL_ENTITY_TYPE, "", "Search mobs...")
 		mobModelVariantField = registerField(ConfigField.MOB_MODEL_VARIANT, "", "Search variants...")
@@ -162,9 +161,9 @@ class XclipsenConfigScreen(
 		drawPanels(context, mouseX, mouseY)
 		drawSearch(context)
 		drawSettingsMenu(context, mouseX, mouseY)
-		drawTooltip(context, mouseX, mouseY)
 
 		super.extractRenderState(context, mouseX, mouseY, delta)
+		drawTooltip(context, mouseX, mouseY)
 	}
 
 	override fun mouseClicked(click: MouseButtonEvent, doubled: Boolean): Boolean {
@@ -198,6 +197,24 @@ class XclipsenConfigScreen(
 			readWorkingCopyFromFields(updateStatus = false)
 			selectedSection = clickedSection
 			statusMessage = Component.empty()
+			if (clickedSection == ConfigSection.CUSTOM_ESP && button == RIGHT_MOUSE_BUTTON) {
+				try {
+					mod.saveAndApplyConfig(workingCopy)
+					mod.openEspEditorScreen(this)
+				} catch (_: IOException) {
+					statusMessage = Component.literal("Failed to save module state.")
+				}
+				return true
+			}
+			if (clickedSection == ConfigSection.WAYPOINTS && button == RIGHT_MOUSE_BUTTON) {
+				try {
+					mod.saveAndApplyConfig(workingCopy)
+					mod.openWaypointEditorScreen(this)
+				} catch (_: IOException) {
+					statusMessage = Component.literal("Failed to save module state.")
+				}
+				return true
+			}
 			if (button == LEFT_MOUSE_BUTTON && clickedSection.toggleable) {
 				clickedSection.toggle(workingCopy)
 				saveModuleState()
@@ -268,7 +285,7 @@ class XclipsenConfigScreen(
 			return true
 		}
 
-		if ((openedSection == ConfigSection.HIDEONLEAF_HELPER || openedSection == ConfigSection.PURPLE_TERRACOTTA || openedSection == ConfigSection.PEST_ESP || openedSection == ConfigSection.FIRE_FREEZE) && dragTarget != null) {
+		if ((openedSection == ConfigSection.HIDEONLEAF_HELPER || openedSection == ConfigSection.PURPLE_TERRACOTTA || openedSection == ConfigSection.FIRE_FREEZE) && dragTarget != null) {
 			updateColorFromPicker(click.x().toInt(), click.y().toInt(), dragTarget)
 			return true
 		}
@@ -345,6 +362,12 @@ class XclipsenConfigScreen(
 		} catch (_: IOException) {
 			statusMessage = Component.literal("Failed to save module state.")
 		}
+	}
+
+	fun refreshAfterExternalConfigChange() {
+		workingCopy = copyOf(mod.config())
+		statusMessage = Component.empty()
+		layoutWidgets()
 	}
 
 	private fun openSection(section: ConfigSection) {
@@ -497,18 +520,41 @@ class XclipsenConfigScreen(
 		candidate.partyFinderHighlightsEnabled = workingCopy.partyFinderHighlightsEnabled
 		candidate.partyFinderMemberCountEnabled = workingCopy.partyFinderMemberCountEnabled
 		candidate.partyFinderRightClickEnabled = workingCopy.partyFinderRightClickEnabled
-		candidate.pestEspModuleEnabled = workingCopy.pestEspModuleEnabled
+		candidate.mousematModuleEnabled = workingCopy.mousematModuleEnabled
+		candidate.mousematAutoLockEnabled = workingCopy.mousematAutoLockEnabled
+		candidate.mousematUnlockOnHotbarChange = workingCopy.mousematUnlockOnHotbarChange
+		candidate.visitorHelperModuleEnabled = workingCopy.visitorHelperModuleEnabled
+		candidate.visitorHelperEspEnabled = workingCopy.visitorHelperEspEnabled
+		candidate.visitorHelperTracerEnabled = workingCopy.visitorHelperTracerEnabled
+		candidate.visitorHelperNearestTracerOnly = workingCopy.visitorHelperNearestTracerOnly
+		candidate.visitorHelperLogbookChecksEnabled = workingCopy.visitorHelperLogbookChecksEnabled
+		candidate.visitorHelperIncludeUnknown = workingCopy.visitorHelperIncludeUnknown
+		candidate.visitorLogbookProgress = mod.config().visitorLogbookProgress.toMutableMap()
+		candidate.visitorSpokenTo = mod.config().visitorSpokenTo.toMutableList()
 		candidate.floorDropEspModuleEnabled = workingCopy.floorDropEspModuleEnabled
 		candidate.floorDropEspTracerEnabled = workingCopy.floorDropEspTracerEnabled
 		candidate.duplicoEspModuleEnabled = workingCopy.duplicoEspModuleEnabled
 		candidate.hideyhoEspModuleEnabled = workingCopy.hideyhoEspModuleEnabled
 		candidate.safariEspMode = SafariEspMode.normalize(workingCopy.safariEspMode)
-		candidate.pestEspTracerEnabled = workingCopy.pestEspTracerEnabled
 		candidate.corpseEspModuleEnabled = workingCopy.corpseEspModuleEnabled
 		candidate.corpseEspLapisEnabled = workingCopy.corpseEspLapisEnabled
 		candidate.corpseEspTungstenEnabled = workingCopy.corpseEspTungstenEnabled
 		candidate.corpseEspUmberEnabled = workingCopy.corpseEspUmberEnabled
 		candidate.corpseEspVanguardEnabled = workingCopy.corpseEspVanguardEnabled
+		candidate.waypointsModuleEnabled = workingCopy.waypointsModuleEnabled
+		candidate.waypointFormatVersion = workingCopy.waypointFormatVersion
+		candidate.waypointGroups = workingCopy.waypointGroups.map(XclipsenWaypointGroup::copy).toMutableList()
+		candidate.waypointDefaultType = workingCopy.waypointDefaultType
+		candidate.waypointRenderLine = workingCopy.waypointRenderLine
+		candidate.waypointLineColorHex = workingCopy.waypointLineColorHex
+		candidate.waypointLineAlpha = workingCopy.waypointLineAlpha
+		candidate.waypointLineWidth = workingCopy.waypointLineWidth
+		candidate.waypointAllowSkipping = workingCopy.waypointAllowSkipping
+		candidate.waypointAllowGoingBackwards = workingCopy.waypointAllowGoingBackwards
+		candidate.waypointActivationRadius = workingCopy.waypointActivationRadius
+		candidate.waypointChatEnabled = workingCopy.waypointChatEnabled
+		candidate.espModuleEnabled = workingCopy.espModuleEnabled
+		candidate.espRules = workingCopy.espRules.map(EspRule::copy).toMutableList()
 		candidate.mobModelModuleEnabled = workingCopy.mobModelModuleEnabled
 		candidate.mobModelVariant = workingCopy.mobModelVariant
 		candidate.mobModelBaby = workingCopy.mobModelBaby
@@ -519,6 +565,13 @@ class XclipsenConfigScreen(
 		candidate.inventoryPreviewModuleEnabled = workingCopy.inventoryPreviewModuleEnabled
 		candidate.inventoryPreviewShowArmor = workingCopy.inventoryPreviewShowArmor
 		candidate.itemUpdateFixModuleEnabled = workingCopy.itemUpdateFixModuleEnabled
+		candidate.guiScannerModuleEnabled = workingCopy.guiScannerModuleEnabled
+		candidate.profilesModuleEnabled = workingCopy.profilesModuleEnabled
+		candidate.profilesAutoCloseLoadoutMenu = workingCopy.profilesAutoCloseLoadoutMenu
+		candidate.profilesHudEnabled = workingCopy.profilesHudEnabled
+		candidate.activityProfiles = workingCopy.activityProfiles.map(ActivityProfile::copy).toMutableList()
+		candidate.activeActivityProfileId = workingCopy.activeActivityProfileId
+		candidate.shizoPackCompatibilityModuleEnabled = workingCopy.shizoPackCompatibilityModuleEnabled
 		candidate.customCrosshairModuleEnabled = workingCopy.customCrosshairModuleEnabled
 		candidate.customCrosshairShowInFirstPerson = workingCopy.customCrosshairShowInFirstPerson
 		candidate.customCrosshairVisibleInF5 = workingCopy.customCrosshairVisibleInF5
@@ -571,10 +624,6 @@ class XclipsenConfigScreen(
 		}
 		candidate.purpleTerracottaHighlightColorHex = normalizedColor(purpleTerracottaHighlightColorHexField.text) ?: run {
 			if (updateStatus) statusMessage = Component.literal("Purple terracotta color must be #RRGGBB.")
-			return null
-		}
-		candidate.pestEspColorHex = normalizedColor(pestEspColorHexField.text) ?: run {
-			if (updateStatus) statusMessage = Component.literal("Pest ESP color must be #RRGGBB.")
 			return null
 		}
 		candidate.fireFreezeCircleColorHex = normalizedColor(fireFreezeCircleColorHexField.text) ?: run {
@@ -851,12 +900,15 @@ class XclipsenConfigScreen(
 			ConfigSection.TIME_CHANGER -> drawTimeChangerSettings(context, contentMenu, mouseX, mouseY)
 			ConfigSection.AUCTION_HOUSE -> drawAuctionHouseSettings(context, contentMenu, mouseX, mouseY)
 			ConfigSection.SLAYER -> drawSlayerSettings(context, contentMenu, mouseX, mouseY)
-			ConfigSection.PEST_ESP -> drawPestEspSettings(context, contentMenu, mouseX, mouseY)
+			ConfigSection.MOUSEMAT -> drawMousematSettings(context, contentMenu, mouseX, mouseY)
+			ConfigSection.VISITOR_HELPER -> drawVisitorHelperSettings(context, contentMenu, mouseX, mouseY)
 			ConfigSection.CORPSE_ESP -> drawCorpseEspSettings(context, contentMenu, mouseX, mouseY)
 			ConfigSection.MOB_MODEL -> drawMobModelSettings(context, contentMenu, mouseX, mouseY)
 			ConfigSection.CROSSHAIR -> drawCrosshairSettings(context, contentMenu, mouseX, mouseY)
 			ConfigSection.INVENTORY_PREVIEW -> drawInventoryPreviewSettings(context, contentMenu, mouseX, mouseY)
-			ConfigSection.SILENT_DISCONNECT, ConfigSection.ITEM_UPDATE_FIX, ConfigSection.DEPLOYBLE -> Unit
+			ConfigSection.PROFILES -> drawProfilesSettings(context, contentMenu, mouseX, mouseY)
+			ConfigSection.SILENT_DISCONNECT, ConfigSection.ITEM_UPDATE_FIX, ConfigSection.GUI_SCANNER, ConfigSection.SHIZO_PACK_COMPATIBILITY, ConfigSection.WAYPOINTS,
+			ConfigSection.DEPLOYBLE, ConfigSection.CUSTOM_ESP -> Unit
 			ConfigSection.CHIMERA_DROP -> drawChimeraDropSettings(context, contentMenu, mouseX, mouseY)
 			ConfigSection.M5 -> drawM5Settings(context, contentMenu, mouseX, mouseY)
 			ConfigSection.DUNGEON_AUTOKICK -> drawDungeonAutoKickSettings(context, contentMenu, mouseX, mouseY)
@@ -947,6 +999,19 @@ class XclipsenConfigScreen(
 		drawToggleSetting(context, settingRowBounds(menu, 0, SETTING_HEIGHT), "Disable Fully Underwater", workingCopy.autoSprintDisableWhenFullySubmerged, mouseX, mouseY)
 	}
 
+	private fun drawMousematSettings(context: GuiGraphics, menu: Bounds, mouseX: Int, mouseY: Int) {
+		drawToggleSetting(context, settingRowBounds(menu, 0, SETTING_HEIGHT), "Auto Lock", workingCopy.mousematAutoLockEnabled, mouseX, mouseY)
+		drawToggleSetting(context, settingRowBounds(menu, 1, SETTING_HEIGHT), "Unlock on Hotbar Change", workingCopy.mousematUnlockOnHotbarChange, mouseX, mouseY, workingCopy.mousematAutoLockEnabled)
+	}
+
+	private fun drawVisitorHelperSettings(context: GuiGraphics, menu: Bounds, mouseX: Int, mouseY: Int) {
+		drawToggleSetting(context, settingRowBounds(menu, 0, SETTING_HEIGHT), "ESP", workingCopy.visitorHelperEspEnabled, mouseX, mouseY)
+		drawToggleSetting(context, settingRowBounds(menu, 1, SETTING_HEIGHT), "Tracer", workingCopy.visitorHelperTracerEnabled, mouseX, mouseY)
+		drawToggleSetting(context, settingRowBounds(menu, 2, SETTING_HEIGHT), "Only Nearest Tracer", workingCopy.visitorHelperNearestTracerOnly, mouseX, mouseY, workingCopy.visitorHelperTracerEnabled)
+		drawToggleSetting(context, settingRowBounds(menu, 3, SETTING_HEIGHT), "Logbook Checkmarks", workingCopy.visitorHelperLogbookChecksEnabled, mouseX, mouseY)
+		drawToggleSetting(context, settingRowBounds(menu, 4, SETTING_HEIGHT), "Include Unread Visitors", workingCopy.visitorHelperIncludeUnknown, mouseX, mouseY)
+	}
+
 	private fun drawStatusSettings(context: GuiGraphics, menu: Bounds, mouseX: Int, mouseY: Int) {
 		drawToggleSetting(context, settingRowBounds(menu, 0, SETTING_HEIGHT), "Check for Updates", workingCopy.checkForUpdatesEnabled, mouseX, mouseY)
 		drawToggleSetting(context, settingRowBounds(menu, 1, SETTING_HEIGHT), "Auto-Update", workingCopy.autoUpdateEnabled, mouseX, mouseY, workingCopy.checkForUpdatesEnabled)
@@ -1004,14 +1069,6 @@ class XclipsenConfigScreen(
 		}
 	}
 
-	private fun drawPestEspSettings(context: GuiGraphics, menu: Bounds, mouseX: Int, mouseY: Int) {
-		drawToggleSetting(context, pestEspTracerBounds(menu), "Tracer Line", workingCopy.pestEspTracerEnabled, mouseX, mouseY)
-		drawColorSetting(context, pestEspColorBounds(menu), "Highlight Color", ConfigField.PEST_ESP_COLOR, mouseX, mouseY)
-		if (colorPickerOpen) {
-			drawColorPicker(context, menu, mouseX, mouseY)
-		}
-	}
-
 	private fun drawCorpseEspSettings(context: GuiGraphics, menu: Bounds, mouseX: Int, mouseY: Int) {
 		drawToggleSetting(context, corpseEspLapisBounds(menu), "Lapis ESP", workingCopy.corpseEspLapisEnabled, mouseX, mouseY)
 		drawToggleSetting(context, corpseEspTungstenBounds(menu), "Tungsten ESP", workingCopy.corpseEspTungstenEnabled, mouseX, mouseY)
@@ -1036,6 +1093,12 @@ class XclipsenConfigScreen(
 
 	private fun drawInventoryPreviewSettings(context: GuiGraphics, menu: Bounds, mouseX: Int, mouseY: Int) {
 		drawToggleSetting(context, inventoryPreviewShowArmorBounds(menu), "Show Armor", workingCopy.inventoryPreviewShowArmor, mouseX, mouseY)
+	}
+
+	private fun drawProfilesSettings(context: GuiGraphics, menu: Bounds, mouseX: Int, mouseY: Int) {
+		drawToggleSetting(context, settingRowBounds(menu, 0, SETTING_HEIGHT), "Auto Close Loadout Menu", workingCopy.profilesAutoCloseLoadoutMenu, mouseX, mouseY)
+		drawToggleSetting(context, settingRowBounds(menu, 1, SETTING_HEIGHT), "Active Profile HUD", workingCopy.profilesHudEnabled, mouseX, mouseY)
+		drawButtonSetting(context, settingRowBounds(menu, 2, SETTING_HEIGHT), "Manage Profiles", mouseX, mouseY)
 	}
 
 	private fun drawCrosshairSettings(context: GuiGraphics, menu: Bounds, mouseX: Int, mouseY: Int) {
@@ -1178,14 +1241,9 @@ class XclipsenConfigScreen(
 		drawSettingBackground(context, row, hovered, enabled, interactive = true)
 		context.drawTextWithShadow(textRenderer, label, row.left + 8 + if (hovered) 2 else 0, row.top + 6, if (enabled) TEXT_WHITE else TEXT_DISABLED)
 
-		val switchWidth = 18
-		val switchHeight = 6
-		val switchX = row.right - switchWidth - 10
-		val switchY = row.top + (SETTING_HEIGHT / 2) - (switchHeight / 2)
-		context.fill(switchX, switchY, switchX + switchWidth, switchY + switchHeight, if (value && enabled) ACCENT_TRANS else XclipsenUiTokens.TEXT_DISABLED)
-
-		val knobX = switchX + if (value) switchWidth - 8 else 0
-		context.fill(knobX, switchY - 1, knobX + 8, switchY + 7, if (value && enabled) ACCENT else TEXT_DISABLED)
+		val switchX = row.right - XclipsenControlRenderer.SWITCH_WIDTH - 10
+		val switchY = row.top + (SETTING_HEIGHT / 2) - (XclipsenControlRenderer.SWITCH_HEIGHT / 2)
+		XclipsenControlRenderer.drawSwitch(context, switchX, switchY, value, enabled)
 	}
 
 	private fun drawSliderSetting(
@@ -1204,14 +1262,8 @@ class XclipsenConfigScreen(
 		context.drawTextWithShadow(textRenderer, label, row.left + 8 + if (hovered) 2 else 0, row.top + 4, if (enabled) TEXT_WHITE else TEXT_DISABLED)
 		context.drawTextWithShadow(textRenderer, String.format(Locale.ROOT, "%.2f", value), row.right - 42, row.top + 4, TEXT_MUTED)
 
-		val barLeft = row.left + 8
-		val barRight = row.right - 8
-		val barY = row.bottom - 7
 		val progress = ((value - min) / (max - min)).coerceIn(0.0f, 1.0f)
-		val fillRight = barLeft + ((barRight - barLeft) * progress).toInt()
-		context.fill(barLeft, barY, barRight, barY + 3, XclipsenUiTokens.TEXT_DISABLED)
-		context.fill(barLeft, barY, fillRight, barY + 3, if (enabled) ACCENT else TEXT_DISABLED)
-		context.fill(fillRight - 2, barY - 2, fillRight + 2, barY + 5, if (enabled) TEXT_WHITE else TEXT_DISABLED)
+		XclipsenControlRenderer.drawSliderBar(context, row.left + 8, row.right - 8, row.bottom - 7, progress, enabled)
 	}
 
 	private fun drawIntSliderSetting(
@@ -1229,14 +1281,8 @@ class XclipsenConfigScreen(
 		context.drawTextWithShadow(textRenderer, label, row.left + 8 + if (hovered) 2 else 0, row.top + 4, TEXT_WHITE)
 		context.drawTextWithShadow(textRenderer, value.coerceIn(min, max).toString(), row.right - 18, row.top + 4, TEXT_MUTED)
 
-		val barLeft = row.left + 8
-		val barRight = row.right - 8
-		val barY = row.bottom - 7
 		val progress = ((value.coerceIn(min, max) - min).toFloat() / (max - min).coerceAtLeast(1)).coerceIn(0.0f, 1.0f)
-		val fillRight = barLeft + ((barRight - barLeft) * progress).toInt()
-		context.fill(barLeft, barY, barRight, barY + 3, ClientColor.argb(TEXT_DISABLED, 120))
-		context.fill(barLeft, barY, fillRight, barY + 3, ACCENT)
-		context.fill(fillRight - 2, barY - 2, fillRight + 2, barY + 5, TEXT_WHITE)
+		XclipsenControlRenderer.drawSliderBar(context, row.left + 8, row.right - 8, row.bottom - 7, progress, enabled = true)
 	}
 
 	private fun drawSoundSetting(context: GuiGraphics, row: Bounds, label: String, soundId: String, mouseX: Int, mouseY: Int, enabled: Boolean = true) {
@@ -1472,7 +1518,6 @@ class XclipsenConfigScreen(
 			ConfigField.SHULKER_PROJECTILE_GLOW_COLOR -> shulkerProjectileGlowColorHexField
 			ConfigField.SHULKER_TRACER_LINE_COLOR -> shulkerTracerLineColorHexField
 			ConfigField.PURPLE_TERRACOTTA_HIGHLIGHT_COLOR -> purpleTerracottaHighlightColorHexField
-			ConfigField.PEST_ESP_COLOR -> pestEspColorHexField
 			ConfigField.FIRE_FREEZE_CIRCLE_COLOR -> fireFreezeCircleColorHexField
 			else -> shulkerGlowColorHexField
 		}
@@ -1492,7 +1537,7 @@ class XclipsenConfigScreen(
 		val widget = colorFieldWidget(field)
 		val currentColor = ClientColor.parseRgb(widget.text) ?: DEFAULT_GLOW_COLOR
 		val hsb = ClientColor.rgbToHsb(currentColor)
-		val hue = hsb.hue
+		val hue = colorHueMemory.hueFor(currentColor)
 		val saturation = hsb.saturation
 		val brightness = hsb.brightness
 
@@ -1512,53 +1557,15 @@ class XclipsenConfigScreen(
 	}
 
 	private fun drawSaturationBrightnessBox(context: GuiGraphics, bounds: Bounds, hue: Float) {
-		val baseColor = ClientColor.hsbToRgb(hue, 1f, 1f)
-		val width = bounds.width().coerceAtLeast(1)
-		val height = bounds.height().coerceAtLeast(1)
-
-		for (xOffset in 0 until width step COLOR_PICKER_STEP) {
-			val saturation = xOffset.toFloat() / (width - 1).coerceAtLeast(1)
-			for (yOffset in 0 until height step COLOR_PICKER_STEP) {
-				val brightness = 1f - (yOffset.toFloat() / (height - 1).coerceAtLeast(1))
-				val color = ClientColor.hsbToRgb(hue, saturation, brightness)
-				context.fill(
-					bounds.left + xOffset,
-					bounds.top + yOffset,
-					(bounds.left + xOffset + COLOR_PICKER_STEP).coerceAtMost(bounds.right),
-					(bounds.top + yOffset + COLOR_PICKER_STEP).coerceAtMost(bounds.bottom),
-					ClientColor.argb(color, 255),
-				)
-			}
-		}
-
-		context.fill(bounds.left, bounds.top, bounds.right, bounds.top + 1, XclipsenUiTokens.BORDER_SUBTLE)
-		context.fill(bounds.left, bounds.bottom - 1, bounds.right, bounds.bottom, XclipsenUiTokens.SURFACE_EDITOR_OVERLAY)
-		context.fill(bounds.left, bounds.top, bounds.left + 1, bounds.bottom, XclipsenUiTokens.BORDER_SUBTLE)
-		context.fill(bounds.right - 1, bounds.top, bounds.right, bounds.bottom, XclipsenUiTokens.SURFACE_EDITOR_OVERLAY)
-		context.fill(bounds.right - 14, bounds.top + 4, bounds.right - 4, bounds.top + 14, ClientColor.argb(baseColor, 255))
+		XclipsenColorPickerRenderer.drawSaturationBrightness(context, bounds.left, bounds.top, bounds.right, bounds.bottom, hue)
 	}
 
 	private fun drawHueBar(context: GuiGraphics, bounds: Bounds) {
-		val height = bounds.height().coerceAtLeast(1)
-		for (yOffset in 0 until height step COLOR_PICKER_STEP) {
-			val hue = yOffset.toFloat() / (height - 1).coerceAtLeast(1)
-			val color = ClientColor.hsbToRgb(hue, 1f, 1f)
-			context.fill(
-				bounds.left,
-				bounds.top + yOffset,
-				bounds.right,
-				(bounds.top + yOffset + COLOR_PICKER_STEP).coerceAtMost(bounds.bottom),
-				ClientColor.argb(color, 255),
-			)
-		}
+		XclipsenColorPickerRenderer.drawHue(context, bounds.left, bounds.top, bounds.right, bounds.bottom)
 	}
 
 	private fun drawPickerCursor(context: GuiGraphics, centerX: Int, centerY: Int, radius: Int) {
-		context.fill(centerX - radius, centerY - radius, centerX + radius + 1, centerY - radius + 1, TEXT_WHITE)
-		context.fill(centerX - radius, centerY + radius, centerX + radius + 1, centerY + radius + 1, TEXT_WHITE)
-		context.fill(centerX - radius, centerY - radius, centerX - radius + 1, centerY + radius + 1, TEXT_WHITE)
-		context.fill(centerX + radius, centerY - radius, centerX + radius + 1, centerY + radius + 1, TEXT_WHITE)
-		context.fill(centerX - 1, centerY - 1, centerX + 2, centerY + 2, PANEL_HEADER)
+		XclipsenColorPickerRenderer.drawCursor(context, centerX, centerY, radius)
 	}
 
 	private fun drawSettingBackground(context: GuiGraphics, row: Bounds, hovered: Boolean, enabled: Boolean = true, interactive: Boolean = false) {
@@ -1613,11 +1620,14 @@ class XclipsenConfigScreen(
 
 	private fun filteredSections(sections: List<ConfigSection>): List<ConfigSection> {
 		val query = searchField.text.trim()
+		val availableSections = sections.filter { section ->
+			section != ConfigSection.GUI_SCANNER || workingCopy.devModeEnabled
+		}
 		if (query.isBlank()) {
-			return sections
+			return availableSections
 		}
 
-		return sections.filter {
+		return availableSections.filter {
 			it.label.contains(query, ignoreCase = true) ||
 				it.description.contains(query, ignoreCase = true)
 		}
@@ -1646,11 +1656,13 @@ class XclipsenConfigScreen(
 			ConfigSection.TIME_CHANGER -> TIME_CHANGER_POPUP_HEIGHT
 			ConfigSection.AUCTION_HOUSE -> AUCTION_HOUSE_POPUP_HEIGHT
 			ConfigSection.SLAYER -> slayerPopupHeight()
-			ConfigSection.PEST_ESP -> PEST_ESP_POPUP_HEIGHT
+			ConfigSection.MOUSEMAT -> 120
+			ConfigSection.VISITOR_HELPER -> 240
 			ConfigSection.CORPSE_ESP -> CORPSE_ESP_POPUP_HEIGHT
 			ConfigSection.MOB_MODEL -> mobModelPopupHeight()
 			ConfigSection.CROSSHAIR -> CROSSHAIR_POPUP_HEIGHT
 			ConfigSection.INVENTORY_PREVIEW -> INVENTORY_PREVIEW_POPUP_HEIGHT
+			ConfigSection.PROFILES -> 170
 			ConfigSection.SILENT_DISCONNECT -> POPUP_HEIGHT
 			ConfigSection.CHIMERA_DROP -> if (soundDropdownOpen) CHIMERA_DROP_POPUP_WITH_DROPDOWN_HEIGHT else CHIMERA_DROP_POPUP_HEIGHT
 			ConfigSection.M5 -> M5_POPUP_HEIGHT
@@ -2046,6 +2058,33 @@ class XclipsenConfigScreen(
 			}
 		}
 
+		if (section == ConfigSection.MOUSEMAT) {
+			if (settingRowBounds(menu, 0, SETTING_HEIGHT).contains(mouseX, mouseY)) {
+				readWorkingCopyFromFields(updateStatus = false)
+				workingCopy.mousematAutoLockEnabled = !workingCopy.mousematAutoLockEnabled
+				return true
+			}
+			if (workingCopy.mousematAutoLockEnabled && settingRowBounds(menu, 1, SETTING_HEIGHT).contains(mouseX, mouseY)) {
+				readWorkingCopyFromFields(updateStatus = false)
+				workingCopy.mousematUnlockOnHotbarChange = !workingCopy.mousematUnlockOnHotbarChange
+				return true
+			}
+		}
+
+		if (section == ConfigSection.VISITOR_HELPER) {
+			val row = (0..4).firstOrNull { settingRowBounds(menu, it, SETTING_HEIGHT).contains(mouseX, mouseY) } ?: return true
+			if (row == 2 && !workingCopy.visitorHelperTracerEnabled) return true
+			readWorkingCopyFromFields(updateStatus = false)
+			when (row) {
+				0 -> workingCopy.visitorHelperEspEnabled = !workingCopy.visitorHelperEspEnabled
+				1 -> workingCopy.visitorHelperTracerEnabled = !workingCopy.visitorHelperTracerEnabled
+				2 -> workingCopy.visitorHelperNearestTracerOnly = !workingCopy.visitorHelperNearestTracerOnly
+				3 -> workingCopy.visitorHelperLogbookChecksEnabled = !workingCopy.visitorHelperLogbookChecksEnabled
+				4 -> workingCopy.visitorHelperIncludeUnknown = !workingCopy.visitorHelperIncludeUnknown
+			}
+			return true
+		}
+
 		if (section == ConfigSection.IRC_BRIDGE && coopRelayToggleBounds(menu).contains(mouseX, mouseY)) {
 			readWorkingCopyFromFields(updateStatus = false)
 			workingCopy.coopChatRelayEnabled = !workingCopy.coopChatRelayEnabled
@@ -2194,37 +2233,6 @@ class XclipsenConfigScreen(
 			}
 		}
 
-		if (section == ConfigSection.PEST_ESP) {
-			if (pestEspTracerBounds(menu).contains(mouseX, mouseY)) {
-				readWorkingCopyFromFields(updateStatus = false)
-				workingCopy.pestEspTracerEnabled = !workingCopy.pestEspTracerEnabled
-				return true
-			}
-
-			if (pestEspColorBounds(menu).contains(mouseX, mouseY)) {
-				openColorField = if (openColorField == ConfigField.PEST_ESP_COLOR) null else ConfigField.PEST_ESP_COLOR
-				soundDropdownOpen = false
-				draggingColorPicker = null
-				return true
-			}
-
-			if (!colorPickerOpen) {
-				return false
-			}
-
-			val target = when {
-				colorSvBounds(menu).contains(mouseX, mouseY) -> ColorPickerDragTarget.SATURATION_BRIGHTNESS
-				colorHueBounds(menu).contains(mouseX, mouseY) -> ColorPickerDragTarget.HUE
-				else -> null
-			}
-
-			if (target != null) {
-				draggingColorPicker = target
-				updateColorFromPicker(mouseX, mouseY, target)
-				return true
-			}
-		}
-
 		if (section == ConfigSection.FLOOR_DROP_ESP && floorDropEspTracerBounds(menu).contains(mouseX, mouseY)) {
 			readWorkingCopyFromFields(updateStatus = false)
 			workingCopy.floorDropEspTracerEnabled = !workingCopy.floorDropEspTracerEnabled
@@ -2359,6 +2367,29 @@ class XclipsenConfigScreen(
 		if (section == ConfigSection.INVENTORY_PREVIEW && inventoryPreviewShowArmorBounds(menu).contains(mouseX, mouseY)) {
 			readWorkingCopyFromFields(updateStatus = false)
 			workingCopy.inventoryPreviewShowArmor = !workingCopy.inventoryPreviewShowArmor
+			return true
+		}
+
+		if (section == ConfigSection.PROFILES && settingRowBounds(menu, 0, SETTING_HEIGHT).contains(mouseX, mouseY)) {
+			readWorkingCopyFromFields(updateStatus = false)
+			workingCopy.profilesAutoCloseLoadoutMenu = !workingCopy.profilesAutoCloseLoadoutMenu
+			return true
+		}
+
+		if (section == ConfigSection.PROFILES && settingRowBounds(menu, 1, SETTING_HEIGHT).contains(mouseX, mouseY)) {
+			readWorkingCopyFromFields(updateStatus = false)
+			workingCopy.profilesHudEnabled = !workingCopy.profilesHudEnabled
+			return true
+		}
+
+		if (section == ConfigSection.PROFILES && settingRowBounds(menu, 2, SETTING_HEIGHT).contains(mouseX, mouseY)) {
+			readWorkingCopyFromFields(updateStatus = false)
+			try {
+				mod.saveAndApplyConfig(workingCopy)
+				mod.openProfilesEditorScreen(this)
+			} catch (_: IOException) {
+				statusMessage = Component.literal("Failed to save module state.")
+			}
 			return true
 		}
 
@@ -2832,26 +2863,24 @@ class XclipsenConfigScreen(
 		val menu = settingsContentBounds()
 		val widget = colorFieldWidget(openColorField ?: return)
 		val currentColor = ClientColor.parseRgb(widget.text) ?: DEFAULT_GLOW_COLOR
-		val hsb = ClientColor.rgbToHsb(currentColor)
-
-		var hue = hsb.hue
-		var saturation = hsb.saturation
-		var brightness = hsb.brightness
 
 		when (target) {
 			ColorPickerDragTarget.SATURATION_BRIGHTNESS -> {
 				val bounds = colorSvBounds(menu)
-				saturation = ((mouseX - bounds.left).toFloat() / bounds.width().coerceAtLeast(1)).coerceIn(0f, 1f)
-				brightness = (1f - ((mouseY - bounds.top).toFloat() / bounds.height().coerceAtLeast(1))).coerceIn(0f, 1f)
+				val hue = colorHueMemory.hueFor(currentColor)
+				val color = XclipsenColorPickerRenderer.saturationBrightnessColor(hue, mouseX, mouseY, bounds.left, bounds.top, bounds.right, bounds.bottom)
+				colorHueMemory.remember(hue, color)
+				widget.text = ClientColor.formatRgb(color)
 			}
 			ColorPickerDragTarget.HUE -> {
 				val bounds = colorHueBounds(menu)
-				hue = ((mouseY - bounds.top).toFloat() / bounds.height().coerceAtLeast(1)).coerceIn(0f, 1f)
+				val hue = XclipsenColorPickerRenderer.hueAt(mouseY, bounds.top, bounds.bottom)
+				val current = ClientColor.rgbToHsb(currentColor)
+				val color = ClientColor.hsbToRgb(hue, current.saturation, current.brightness)
+				colorHueMemory.remember(hue, color)
+				widget.text = ClientColor.formatRgb(color)
 			}
 		}
-
-		val rgb = ClientColor.hsbToRgb(hue, saturation, brightness)
-		widget.text = ClientColor.formatRgb(rgb)
 		readWorkingCopyFromFields(updateStatus = false)
 	}
 
@@ -2992,11 +3021,6 @@ class XclipsenConfigScreen(
 		return Bounds(menu.left + 10, top, menu.right - 10, top + TEXT_INPUT_SETTING_HEIGHT)
 	}
 
-	private fun pestEspColorBounds(menu: Bounds): Bounds {
-		val top = pestEspTracerBounds(menu).bottom + SETTING_GAP
-		return Bounds(menu.left + 10, top, menu.right - 10, top + SETTING_HEIGHT)
-	}
-
 	private fun floorDropEspTracerBounds(menu: Bounds): Bounds {
 		return Bounds(menu.left + 10, menu.top + 40, menu.right - 10, menu.top + 40 + SETTING_HEIGHT)
 	}
@@ -3004,10 +3028,6 @@ class XclipsenConfigScreen(
 	private fun floorDropEspDetectionBounds(menu: Bounds): Bounds {
 		val top = floorDropEspTracerBounds(menu).bottom + SETTING_GAP
 		return Bounds(menu.left + 10, top, menu.right - 10, top + TEXT_INPUT_SETTING_HEIGHT)
-	}
-
-	private fun pestEspTracerBounds(menu: Bounds): Bounds {
-		return Bounds(menu.left + 10, menu.top + 40, menu.right - 10, menu.top + 40 + SETTING_HEIGHT)
 	}
 
 	private fun corpseEspLapisBounds(menu: Bounds): Bounds {
@@ -3048,7 +3068,6 @@ class XclipsenConfigScreen(
 		val field = openColorField ?: return menu.top + 90
 		return when (field) {
 			ConfigField.PURPLE_TERRACOTTA_HIGHLIGHT_COLOR -> purpleTerracottaColorBounds(menu).bottom + SETTING_GAP
-			ConfigField.PEST_ESP_COLOR -> pestEspColorBounds(menu).bottom + SETTING_GAP
 			ConfigField.FIRE_FREEZE_CIRCLE_COLOR -> fireFreezeCircleColorBounds(menu).bottom + SETTING_GAP
 			ConfigField.SHULKER_GLOW_COLOR -> shulkerGlowColorBounds(menu).bottom + SETTING_GAP
 			ConfigField.SHULKER_PROJECTILE_GLOW_COLOR -> projectileGlowColorBounds(menu).bottom + SETTING_GAP
@@ -3723,7 +3742,7 @@ class XclipsenConfigScreen(
 	}
 
 	private fun previewSound(soundId: String, volume: Float, pitch: Float) {
-		minecraft.soundManager.play(SoundCatalog.masterSound(soundId, pitch.coerceIn(0.1f, 2.0f), volume.coerceIn(0.0f, 2.0f)))
+		XclipsenSoundPickerRenderer.preview(soundId, volume, pitch)
 	}
 
 	private data class ConfigPanel(val title: String, val sections: List<ConfigSection>)
@@ -3777,7 +3796,7 @@ class XclipsenConfigScreen(
 		CHAT("Chat", "Client-side chat cleanup and message hiders.", ConfigCategory.MODULES, enabledGetter = { it.chatModuleEnabled }, enabledSetter = { c, v -> c.chatModuleEnabled = v }),
 		HIDEONLEAF_HELPER("Hideonleaf Helper", "Shulker glow and Hideonleaf fight alerts.", ConfigCategory.GALATEA, enabledGetter = { it.hideonleafHelperEnabled }, enabledSetter = { c, v -> c.hideonleafHelperEnabled = v }),
 		PURPLE_TERRACOTTA("Purple Terracotta", "Highlights purple terracotta blocks through walls.", ConfigCategory.GALATEA, enabledGetter = { it.purpleTerracottaHighlightModuleEnabled }, enabledSetter = { c, v -> c.purpleTerracottaHighlightModuleEnabled = v }),
-		FLOOR_DROP_ESP("Floor Drop ESP", "Highlights Safari floor drops made from three grouped string displays.", ConfigCategory.SAFARI, enabledGetter = { it.floorDropEspModuleEnabled }, enabledSetter = { c, v -> c.floorDropEspModuleEnabled = v }),
+		FLOOR_DROP_ESP("Floor Drop ESP", "Highlights floor drops made from three grouped string displays on Galatea, Torrhus Canyon, and the Safari.", ConfigCategory.SAFARI, enabledGetter = { it.floorDropEspModuleEnabled }, enabledSetter = { c, v -> c.floorDropEspModuleEnabled = v }),
 		DUPLICO_ESP("Duplico ESP", "Highlights disguised Duplicos in Safari using the global Safari ESP mode.", ConfigCategory.SAFARI, enabledGetter = { it.duplicoEspModuleEnabled }, enabledSetter = { c, v -> c.duplicoEspModuleEnabled = v }),
 		HIDEYHO_ESP("Hideyho ESP", "Highlights named Hideyho player entities in Safari using the global Safari ESP mode.", ConfigCategory.SAFARI, enabledGetter = { it.hideyhoEspModuleEnabled }, enabledSetter = { c, v -> c.hideyhoEspModuleEnabled = v }),
 		WORMHOLE_FINDER("Wormhole Finder", "Shows a water-surface ring and tracer for the active wormhole.", ConfigCategory.MISC, enabledGetter = { it.wormholeFinderModuleEnabled }, enabledSetter = { c, v -> c.wormholeFinderModuleEnabled = v }),
@@ -3785,12 +3804,18 @@ class XclipsenConfigScreen(
 		TIME_CHANGER("Time Changer", "Client-side world time presets.", ConfigCategory.MODULES, enabledGetter = { it.timeChangerEnabled }, enabledSetter = { c, v -> c.timeChangerEnabled = v }),
 		AUCTION_HOUSE("Auction House", "Copies BIN underbids and tracks High Class Dice LBIN sell signals.", ConfigCategory.MODULES, enabledGetter = { it.auctionHouseModuleEnabled }, enabledSetter = { c, v -> c.auctionHouseModuleEnabled = v }),
 		SLAYER("Slayer", "Slayer helpers including Blaze boss phase displays and Autopet spawn announcements.", ConfigCategory.MODULES, enabledGetter = { it.slayerModuleEnabled }, enabledSetter = { c, v -> c.slayerModuleEnabled = v }),
-		PEST_ESP("Pest ESP", "Highlights named Garden pests through walls.", ConfigCategory.MISC, enabledGetter = { it.pestEspModuleEnabled }, enabledSetter = { c, v -> c.pestEspModuleEnabled = v }),
+		MOUSEMAT("Mousemat", "Locks camera rotation after a Squeaky Mousemat snap in your own Garden; unlocks on leaving the ground, teleporting, or optionally changing the hotbar slot.", ConfigCategory.MISC, enabledGetter = { it.mousematModuleEnabled }, enabledSetter = { c, v -> c.mousematModuleEnabled = v }),
+		VISITOR_HELPER("Visitor Helper", "Checks unlocked Garden visitors in the Logbook and guides to missing Visitor NPCs with ESP and tracers on every NPC island. Clicking an NPC hides its markers. Open each Logbook page to sync; unread visitors remain unknown.", ConfigCategory.MISC, enabledGetter = { it.visitorHelperModuleEnabled }, enabledSetter = { c, v -> c.visitorHelperModuleEnabled = v }),
 		CORPSE_ESP("Corpse ESP", "Highlights Glacite Mineshaft corpses by armor-stand helmet ID.", ConfigCategory.MISC, enabledGetter = { it.corpseEspModuleEnabled }, enabledSetter = { c, v -> c.corpseEspModuleEnabled = v }),
+		WAYPOINTS("Waypoints", "Manages Skyblocker-compatible island waypoints, ordered routes, imports, and chat waypoints. Right-click to configure.", ConfigCategory.MISC, enabledGetter = { it.waypointsModuleEnabled }, enabledSetter = { c, v -> c.waypointsModuleEnabled = v }),
+		CUSTOM_ESP("Custom ESP", "Highlights Hypixel mobs, names, mobs, players, dropped items, blocks, and displays with simple island-aware rules. Right-click to edit rules.", ConfigCategory.MISC, enabledGetter = { it.espModuleEnabled }, enabledSetter = { c, v -> c.espModuleEnabled = v }),
 		MOB_MODEL("Mob Model", "Replaces the player model client-side with any living mob model and syncs it through the backend.", ConfigCategory.MISC, enabledGetter = { it.mobModelModuleEnabled }, enabledSetter = { c, v -> c.mobModelModuleEnabled = v }),
 		CROSSHAIR("Crosshair", "Overrides the vanilla or texturepack crosshair with a custom editable grid.", ConfigCategory.MISC, enabledGetter = { it.customCrosshairModuleEnabled }, enabledSetter = { c, v -> c.customCrosshairModuleEnabled = v }),
 		INVENTORY_PREVIEW("Inventory Preview", "Shows your inventory as a HUD element with optional armor slot rendering.", ConfigCategory.MISC, enabledGetter = { it.inventoryPreviewModuleEnabled }, enabledSetter = { c, v -> c.inventoryPreviewModuleEnabled = v }),
+		PROFILES("Profiles", "Switches player-scoped command and safe Loadouts-menu keybind sets for SkyBlock activities.", ConfigCategory.MISC, enabledGetter = { it.profilesModuleEnabled }, enabledSetter = { c, v -> c.profilesModuleEnabled = v }),
 		ITEM_UPDATE_FIX("Item Update Fix", "Keeps bow use and drill mining stable across server inventory updates without sending packets.", ConfigCategory.MISC, hasSettings = false, enabledGetter = { it.itemUpdateFixModuleEnabled }, enabledSetter = { c, v -> c.itemUpdateFixModuleEnabled = v }),
+		GUI_SCANNER("GUI Scanner", "Exports the currently open SkyBlock container as an AI-readable JSON report.", ConfigCategory.SYSTEM, hasSettings = false, enabledGetter = { it.guiScannerModuleEnabled }, enabledSetter = { c, v -> c.guiScannerModuleEnabled = v }),
+		SHIZO_PACK_COMPATIBILITY("Shizo Pack Compatibility", "Prevents Shizo's duplicate Hypixel pack from overriding standalone PackDisabler.", ConfigCategory.SYSTEM, hasSettings = false, enabledGetter = { it.shizoPackCompatibilityModuleEnabled }, enabledSetter = { c, v -> c.shizoPackCompatibilityModuleEnabled = v }),
 		SILENT_DISCONNECT("Silent Disconnect", "Sets your Hypixel status offline on disconnect and restores it on rejoin.", ConfigCategory.MISC, hasSettings = false, enabledGetter = { it.silentDisconnectModuleEnabled }, enabledSetter = { c, v -> c.silentDisconnectModuleEnabled = v }),
 		CHIMERA_DROP("Chimera Drop", "Shows the Totem-style screen effect when a Chimera book drops.", ConfigCategory.MISC, enabledGetter = { it.chimeraBookDropEffectsModuleEnabled }, enabledSetter = { c, v -> c.chimeraBookDropEffectsModuleEnabled = v }),
 		M5("M5", "Livid finder, Ice Spray timer, and Rag Axe alert for Master Mode Floor 5.", ConfigCategory.DUNGEON, enabledGetter = { it.m5ModuleEnabled }, enabledSetter = { c, v -> c.m5ModuleEnabled = v }),
@@ -3822,7 +3847,6 @@ class XclipsenConfigScreen(
 		SHULKER_PROJECTILE_GLOW_COLOR(ConfigSection.HIDEONLEAF_HELPER),
 		SHULKER_TRACER_LINE_COLOR(ConfigSection.HIDEONLEAF_HELPER),
 		PURPLE_TERRACOTTA_HIGHLIGHT_COLOR(ConfigSection.PURPLE_TERRACOTTA),
-		PEST_ESP_COLOR(ConfigSection.PEST_ESP),
 		FIRE_FREEZE_CIRCLE_COLOR(ConfigSection.FIRE_FREEZE),
 		MOB_MODEL_ENTITY_TYPE(ConfigSection.MOB_MODEL),
 		MOB_MODEL_VARIANT(ConfigSection.MOB_MODEL),
@@ -3839,7 +3863,6 @@ class XclipsenConfigScreen(
 	companion object {
 		private val SAFARI_ESP_SECTIONS = setOf(ConfigSection.DUPLICO_ESP, ConfigSection.HIDEYHO_ESP)
 		private const val ACCENT = XclipsenUiTokens.ACCENT
-		private const val ACCENT_TRANS = XclipsenUiTokens.ACCENT_TRANSLUCENT
 		private const val PANEL_HEADER = XclipsenUiTokens.SURFACE_PANEL_HEADER
 		private const val PANEL_BODY = XclipsenUiTokens.SURFACE_PANEL_BODY
 		private const val HOVER = XclipsenUiTokens.SURFACE_HOVER
@@ -3872,7 +3895,6 @@ class XclipsenConfigScreen(
 		private const val PURPLE_TERRACOTTA_POPUP_HEIGHT = 230
 		private const val TIME_CHANGER_POPUP_HEIGHT = 100
 		private const val AUCTION_HOUSE_POPUP_HEIGHT = 150
-		private const val PEST_ESP_POPUP_HEIGHT = 230
 		private const val CORPSE_ESP_POPUP_HEIGHT = 410
 		private const val MOB_MODEL_POPUP_HEIGHT = 325
 		private const val MOB_MODEL_POPUP_WITH_DROPDOWN_HEIGHT = 455
@@ -3907,7 +3929,6 @@ class XclipsenConfigScreen(
 		private const val CROSSHAIR_GRID_CELL_SIZE = 18
 		private const val CROSSHAIR_GRID_SETTING_HEIGHT = 150
 		private const val DEFAULT_GLOW_COLOR = XclipsenUiTokens.ACCENT and 0xFFFFFF
-		private const val COLOR_PICKER_STEP = 2
 		private const val COLOR_PICKER_BLOCK_HEIGHT = 122
 		private fun copyOf(source: BridgeConfig): BridgeConfig = source.copy()
 	}

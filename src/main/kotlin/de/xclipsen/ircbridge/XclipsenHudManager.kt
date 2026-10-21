@@ -7,6 +7,7 @@ import net.minecraft.client.gui.screens.ChatScreen
 object XclipsenHudManager {
 	val elements: List<XclipsenHudElement> = listOf(
 		IrcChatTabHudElement,
+		ActiveProfileHudElement,
 		InventoryPreviewHudElement,
 		HideonleafLostFightHudElement,
 		HideonleafShardTrackerHudElement,

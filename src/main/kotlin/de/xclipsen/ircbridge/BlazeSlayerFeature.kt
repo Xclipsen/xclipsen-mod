@@ -107,13 +107,15 @@ object BlazeSlayerFeature {
 		val camera = context.gameRenderer().mainCamera
 		val cameraPos = camera.position()
 		val consumers = context.bufferSource()
+		val partialTick = XclipsenWorldRenderUtils.partialTick(client)
 
 		for (info in trackedBosses.values) {
 			val entity = info.entity
 			if (!entity.isAlive || entity.isRemoved) {
 				continue
 			}
-			val baseLocation = Vec3(entity.x - 0.5, entity.y, entity.z - 0.5)
+			val position = XclipsenWorldRenderUtils.interpolatedPosition(entity, partialTick)
+			val baseLocation = Vec3(position.x - 0.5, position.y, position.z - 0.5)
 			val lineDefinitions = mutableListOf<Tuple<List<TextSegment>, Double>>()
 			info.hellionShield?.let { shield ->
 				lineDefinitions += listOf(TextSegment(shield.labelWithNumber(), shield.color)) to SHIELD_TEXT_SCALE

@@ -15,9 +15,7 @@ import net.minecraft.world.phys.Vec3
 import java.util.Locale
 import java.util.UUID
 import kotlin.math.ceil
-import kotlin.math.cos
 import kotlin.math.max
-import kotlin.math.sin
 import kotlin.math.sqrt
 
 object M5Feature {
@@ -160,8 +158,9 @@ object M5Feature {
 		}
 
 		val cameraPos = context.levelState().cameraRenderState.pos
-		val start = crosshairStart(cameraPos)
-		val end = livid.boundingBox.center.add(0.0, livid.bbHeight * 0.2, 0.0)
+		val start = XclipsenWorldRenderUtils.crosshairStart(context, cameraPos, CROSSHAIR_OFFSET)
+		val partialTick = XclipsenWorldRenderUtils.partialTick(client)
+		val end = XclipsenWorldRenderUtils.interpolatedBoundingBox(livid, partialTick).center.add(0.0, livid.bbHeight * 0.2, 0.0)
 		drawLine(context, cameraPos, start, end, TRACER_COLOR, TRACER_WIDTH)
 	}
 
@@ -309,24 +308,6 @@ object M5Feature {
 			String.format(Locale.ROOT, "%.1fs", ceil(seconds * 10.0) / 10.0)
 		}
 		return "${ticks}t ($secondsText)"
-	}
-
-	private fun crosshairStart(cameraPos: Vec3): Vec3 {
-		val client = Minecraft.getInstance()
-		val viewEntity = client.cameraEntity ?: client.player ?: return cameraPos
-		val yawRadians = Math.toRadians(viewEntity.yRot.toDouble())
-		val pitchRadians = Math.toRadians(viewEntity.xRot.toDouble())
-		val horizontalScale = cos(pitchRadians)
-		val look = Vec3(
-			-sin(yawRadians) * horizontalScale,
-			-sin(pitchRadians),
-			cos(yawRadians) * horizontalScale,
-		)
-		return cameraPos.add(
-			look.x * CROSSHAIR_OFFSET,
-			look.y * CROSSHAIR_OFFSET,
-			look.z * CROSSHAIR_OFFSET,
-		)
 	}
 
 	private fun drawLine(context: LevelRenderContext, cameraPos: Vec3, start: Vec3, end: Vec3, color: Int, width: Float) {

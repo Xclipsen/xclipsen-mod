@@ -188,8 +188,8 @@ object WormholeFinderFeature {
 			drawWaterSurfaceRing(ringConsumer, entry, active.waterSurfaceCenter, DEFAULT_COLOR, CIRCLE_LINE_ALPHA, RING_LINE_WIDTH.toFloat())
 		}
 		if (target != null) {
-			drawTracer(shadowTracerConsumer, entry, cameraPos, target.middleBlockCenter, RING_SHADOW_COLOR, 225, TRACER_SHADOW_LINE_WIDTH.toFloat())
-			drawTracer(tracerConsumer, entry, cameraPos, target.middleBlockCenter, DEFAULT_COLOR, TRACER_LINE_ALPHA, TRACER_LINE_WIDTH.toFloat())
+			drawTracer(context, shadowTracerConsumer, entry, cameraPos, target.middleBlockCenter, RING_SHADOW_COLOR, 225, TRACER_SHADOW_LINE_WIDTH.toFloat())
+			drawTracer(context, tracerConsumer, entry, cameraPos, target.middleBlockCenter, DEFAULT_COLOR, TRACER_LINE_ALPHA, TRACER_LINE_WIDTH.toFloat())
 			if (target != active) {
 				drawWaterSurfaceRing(shadowRingConsumer, entry, target.waterSurfaceCenter, RING_SHADOW_COLOR, 190, RING_SHADOW_LINE_WIDTH.toFloat())
 				drawWaterSurfaceRing(ringConsumer, entry, target.waterSurfaceCenter, DEFAULT_COLOR, 220, RING_LINE_WIDTH.toFloat())
@@ -345,6 +345,7 @@ object WormholeFinderFeature {
 	}
 
 	private fun drawTracer(
+		context: LevelRenderContext,
 		consumer: VertexConsumer,
 		entry: com.mojang.blaze3d.vertex.PoseStack.Pose,
 		cameraPos: Vec3,
@@ -353,7 +354,7 @@ object WormholeFinderFeature {
 		alpha: Int,
 		lineWidth: Float,
 	) {
-		val start = crosshairStart(cameraPos)
+		val start = XclipsenWorldRenderUtils.crosshairStart(context, cameraPos, CROSSHAIR_OFFSET)
 		val delta = target.subtract(start)
 		val lengthSquared = delta.lengthSqr()
 		if (!delta.x.isFinite() || !delta.y.isFinite() || !delta.z.isFinite() || lengthSquared < 0.0001) {
@@ -372,24 +373,6 @@ object WormholeFinderFeature {
 			.setColor(red, green, blue, alpha)
 			.setNormal(entry, normalX, normalY, normalZ)
 			.setLineWidth(lineWidth)
-	}
-
-	private fun crosshairStart(cameraPos: Vec3): Vec3 {
-		val client = Minecraft.getInstance()
-		val viewEntity = client.cameraEntity ?: client.player ?: return cameraPos
-		val yawRadians = Math.toRadians(viewEntity.yRot.toDouble())
-		val pitchRadians = Math.toRadians(viewEntity.xRot.toDouble())
-		val horizontalScale = cos(pitchRadians)
-		val look = Vec3(
-			-sin(yawRadians) * horizontalScale,
-			-sin(pitchRadians),
-			cos(yawRadians) * horizontalScale,
-		)
-		return cameraPos.add(
-			look.x * CROSSHAIR_OFFSET,
-			look.y * CROSSHAIR_OFFSET,
-			look.z * CROSSHAIR_OFFSET,
-		)
 	}
 
 	private data class WormholeNode(val x: Double, val y: Double, val z: Double) {

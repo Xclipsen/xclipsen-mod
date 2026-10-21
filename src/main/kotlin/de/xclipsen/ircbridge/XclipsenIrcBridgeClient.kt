@@ -1,5 +1,6 @@
 package de.xclipsen.ircbridge
 
+import com.mojang.brigadier.arguments.IntegerArgumentType
 import com.mojang.brigadier.arguments.StringArgumentType
 import com.mojang.brigadier.builder.LiteralArgumentBuilder
 import com.mojang.brigadier.context.CommandContext
@@ -26,8 +27,13 @@ import org.slf4j.LoggerFactory
 import java.io.IOException
 import java.nio.file.Path
 import java.util.Locale
+import java.util.UUID
+import java.util.concurrent.ArrayBlockingQueue
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
+import java.util.concurrent.RejectedExecutionException
+import java.util.concurrent.ThreadPoolExecutor
+import java.util.concurrent.TimeUnit
 import kotlin.collections.ArrayDeque
 import kotlin.math.max
 
@@ -39,12 +45,24 @@ class XclipsenIrcBridgeClient : ClientModInitializer {
 	private val ircSendExecutor: ExecutorService = Executors.newSingleThreadExecutor { runnable ->
 		Thread(runnable, "xclipsen-irc-send").apply { isDaemon = true }
 	}
+	private val waypointImportExecutor: ExecutorService = ThreadPoolExecutor(
+		1,
+		1,
+		0L,
+		TimeUnit.MILLISECONDS,
+		ArrayBlockingQueue(1),
+		{ runnable -> Thread(runnable, "xclipsen-waypoint-import").apply { isDaemon = true } },
+		ThreadPoolExecutor.AbortPolicy(),
+	)
 
 	private var config = BridgeConfig()
 	private var incomingBridgeMessagesEnabled = true
 	@Volatile
 	private var ircLinkWarningShown = false
 	private var pendingConfigScreenOpen = false
+	private var pendingEspScreenOpen = false
+	private var pendingWaypointScreenOpen = false
+	private var pendingProfilesScreenOpen = false
 	private var pendingHudEditorOpen = false
 	private var ircChatModeExpiresAt = 0L
 	private var lastHideonleafLostFightAlertAt = 0L
@@ -53,6 +71,7 @@ class XclipsenIrcBridgeClient : ClientModInitializer {
 	override fun onInitializeClient() {
 		instance = this
 		config = configManager.load(Minecraft.getInstance().user.profileId)
+		ShizoPackCompatibilityFeature.onConfigChanged(config)
 		LocationTracker.init()
 		minigameController.initialize()
 		HideonleafShardTracker.init()
@@ -62,12 +81,21 @@ class XclipsenIrcBridgeClient : ClientModInitializer {
 		MobModelFeature.onStartup()
 		ExperimentationTableFeature.init()
 		DeploybleFeature.init()
+		VisitorHelperFeature.init()
+		GuiScannerFeature.init()
+		CustomEspFeature.onConfigChanged()
+		WaypointFeature.onConfigChanged()
+		ProfilesFeature.onConfigChanged(config)
 
 		// Register HUD click handler via Fabric ScreenEvents
 		ScreenMouseClickHandler.register()
 
 		ClientLifecycleEvents.CLIENT_STOPPING.register {
 			ClientSessionLifecycle.invalidate()
+			MousematFeature.onWorldChange()
+			VisitorHelperFeature.shutdown()
+			WorldScanAnalyzer.shutdown()
+			CustomEspFeature.onWorldChange()
 			HideonleafShardTracker.shutdown()
 			HighClassDiceTrackerFeature.shutdown()
 			MortDoorBarrierFeature.onWorldChange()
@@ -80,7 +108,10 @@ class XclipsenIrcBridgeClient : ClientModInitializer {
 			SlayerFeature.shutdown()
 			AuctionHouseUnderbidFeature.shutdown()
 			ModUpdateChecker.shutdown()
+			WaypointFeature.shutdown()
+			ProfilesFeature.resetRuntimeState()
 			ircSendExecutor.shutdownNow()
+			waypointImportExecutor.shutdownNow()
 		}
 		ClientTickEvents.END_CLIENT_TICK.register(::handleEndTick)
 		ClientPlayConnectionEvents.JOIN.register { handler, _, client ->
@@ -98,11 +129,19 @@ class XclipsenIrcBridgeClient : ClientModInitializer {
 		ClientReceiveMessageEvents.ALLOW_GAME.register { message, _ -> !shouldSuppressIncomingMessage(message) }
 		ClientReceiveMessageEvents.ALLOW_CHAT.register { message, _, _, _, _ -> !shouldSuppressIncomingMessage(message) }
 		ClientReceiveMessageEvents.GAME.register { message, overlay ->
+			MousematFeature.onIncomingGameMessage(message, overlay)
 			ChimeraBookDropEffectsFeature.onIncomingGameMessage(message, overlay)
+			ProfilesFeature.onIncomingGameMessage(message, overlay)
+			if (!overlay) WaypointFeature.onChatMessage(message)
 			handleIncomingMessage(message)
+		}
+		ClientReceiveMessageEvents.GAME_CANCELED.register { message, overlay ->
+			MousematFeature.onIncomingGameMessage(message, overlay, "game-canceled")
+			ProfilesFeature.onIncomingGameMessage(message, overlay, "game-canceled")
 		}
 		ClientReceiveMessageEvents.CHAT.register { message, _, _, _, _ ->
 			ChimeraBookDropEffectsFeature.onIncomingChatMessage(message)
+			WaypointFeature.onChatMessage(message)
 			handleIncomingMessage(message)
 		}
 		HudElementRegistry.attachElementAfter(VanillaHudElements.CHAT, Identifier.fromNamespaceAndPath("xclipsen", "hud")) { context, _ ->
@@ -117,13 +156,15 @@ class XclipsenIrcBridgeClient : ClientModInitializer {
 		LevelRenderEvents.AFTER_TRANSLUCENT_FEATURES.register { context -> FloorDropEspFeature.render(context) }
 		LevelRenderEvents.AFTER_TRANSLUCENT_FEATURES.register { context -> DuplicoEspFeature.render(context) }
 		LevelRenderEvents.AFTER_TRANSLUCENT_FEATURES.register { context -> HideyhoEspFeature.render(context) }
+		LevelRenderEvents.AFTER_TRANSLUCENT_FEATURES.register { context -> VisitorHelperFeature.render(context) }
 		LevelRenderEvents.AFTER_TRANSLUCENT_FEATURES.register { context -> WormholeFinderFeature.render(context) }
-		LevelRenderEvents.AFTER_TRANSLUCENT_FEATURES.register { context -> PestEspFeature.render(context) }
 		LevelRenderEvents.AFTER_TRANSLUCENT_FEATURES.register { context -> CorpseEspFeature.render(context) }
 		LevelRenderEvents.AFTER_TRANSLUCENT_FEATURES.register { context -> M5Feature.render(context) }
 		LevelRenderEvents.AFTER_TRANSLUCENT_FEATURES.register { context -> PickobulusHelperFeature.render(context) }
 		LevelRenderEvents.AFTER_TRANSLUCENT_FEATURES.register { context -> FireFreezeFeature.render(context) }
 		LevelRenderEvents.AFTER_TRANSLUCENT_FEATURES.register { context -> BlazeSlayerFeature.render(context) }
+		LevelRenderEvents.AFTER_TRANSLUCENT_FEATURES.register { context -> CustomEspFeature.render(context) }
+		LevelRenderEvents.AFTER_TRANSLUCENT_FEATURES.register { context -> WaypointFeature.render(context) }
 
 		ClientCommandRegistrationCallback.EVENT.register { dispatcher, _ ->
 			dispatcher.register(
@@ -152,6 +193,21 @@ class XclipsenIrcBridgeClient : ClientModInitializer {
 					.then(ClientCommandManager.literal("config").executes(::openConfigScreen))
 					.then(ClientCommandManager.literal("settings").executes(::openConfigScreen))
 					.then(ClientCommandManager.literal("hud").executes(::openHudEditor))
+					.then(ClientCommandManager.literal("esp").executes(::openEspScreen))
+					.then(ClientCommandManager.literal("profiles").executes(::openProfilesScreen))
+					.then(ClientCommandManager.literal("visitors").executes { context ->
+						context.source.sendFeedback(Component.literal(VisitorHelperFeature.statusLine()))
+						context.source.sendFeedback(Component.literal("Enable Visitor Helper in MISC, then open every Visitor's Logbook page to sync. ✔ = unlocked, ✘ = missing, ? = unread. ESP and tracers guide to missing NPCs on the current island."))
+						1
+					})
+					.then(
+						ClientCommandManager.literal("waypoints")
+							.executes(::openWaypointScreen)
+							.then(orderedWaypointCommand())
+							.then(individualWaypointCommand())
+							.then(ClientCommandManager.literal("shareposition").executes(::shareWaypointPosition))
+							.then(ClientCommandManager.literal("sharecoords").executes(::shareWaypointPosition)),
+					)
 					.then(
 						ClientCommandManager.literal("game")
 							.executes {
@@ -227,6 +283,7 @@ class XclipsenIrcBridgeClient : ClientModInitializer {
 							.then(ClientCommandManager.literal("off").executes { setDevMode(it, false) })
 							.then(ClientCommandManager.literal("status").executes(::showDevModeStatus))
 							.then(ClientCommandManager.literal("entities").executes(::logNearbyEntities))
+							.then(worldScanCommand())
 							.then(ClientCommandManager.literal("chim").executes(::runDevTest))
 							.then(ClientCommandManager.literal("test").executes(::runDevTest))
 							.then(devStatusCommand("location", ::locationStatusLine))
@@ -258,9 +315,15 @@ class XclipsenIrcBridgeClient : ClientModInitializer {
 							.then(devStatusCommand("floordrop", FloorDropEspFeature::statusLine))
 							.then(devStatusCommand("duplico", DuplicoEspFeature::statusLine))
 							.then(devStatusCommand("hideyho", HideyhoEspFeature::statusLine))
-							.then(devStatusCommand("pestesp", PestEspFeature::statusLine))
+							.then(devStatusCommand("mousemat", MousematFeature::statusLine))
+							.then(devStatusCommand("visitors", VisitorHelperFeature::statusLine))
 							.then(devStatusCommand("experimentation", ExperimentationTableFeature::statusLine))
-							.then(devStatusCommand("itemupdatefix", ItemUpdateFixFeature::statusLine)),
+							.then(devStatusCommand("itemupdatefix", ItemUpdateFixFeature::statusLine))
+							.then(devStatusCommand("guiscanner", GuiScannerFeature::statusLine))
+							.then(devStatusCommand("profiles", ProfilesFeature::statusLine))
+							.then(devStatusCommand("shizopack", ShizoPackCompatibilityFeature::statusLine))
+							.then(devStatusCommand("waypoints", WaypointFeature::statusLine))
+							.then(devStatusCommand("esp", CustomEspFeature::statusLine)),
 					)
 			)
 		}
@@ -288,6 +351,10 @@ class XclipsenIrcBridgeClient : ClientModInitializer {
 
 	fun configPath(): Path = configManager.path()
 
+	fun activePlayerProfileId(): UUID? = configManager.activeProfileId()
+
+	fun persistVisitorLogbook(profileId: UUID, progress: Map<String, Boolean>, spokenTo: List<String>) = configManager.saveVisitorLogbook(profileId, progress, spokenTo)
+
 	fun setPreviewHoverPaused(paused: Boolean) {
 		backendBridge.setPreviewHoverPaused(paused)
 	}
@@ -296,11 +363,22 @@ class XclipsenIrcBridgeClient : ClientModInitializer {
 	fun saveAndApplyConfig(config: BridgeConfig) {
 		configManager.save(config)
 		this.config = config
+		applyConfigToFeatures()
+	}
+
+	/** Re-applies the active config to every config-driven feature after a save, profile switch, or reload. */
+	private fun applyConfigToFeatures() {
 		applyBackendBridgeConfig()
 		minigameController.onConfigChanged()
 		ModUpdateChecker.onConfigChanged()
 		MobModelFeature.onConfigChanged()
 		HighClassDiceTrackerFeature.onConfigChanged()
+		CustomEspFeature.onConfigChanged()
+		WaypointFeature.onConfigChanged()
+		ProfilesFeature.onConfigChanged(config)
+		ShizoPackCompatibilityFeature.onConfigChanged(config)
+		MousematFeature.onConfigChanged(config)
+		VisitorHelperFeature.onConfigChanged()
 	}
 
 	@Throws(IOException::class)
@@ -311,6 +389,171 @@ class XclipsenIrcBridgeClient : ClientModInitializer {
 	private fun openConfigScreen(context: CommandContext<FabricClientCommandSource>): Int {
 		pendingConfigScreenOpen = true
 		return 1
+	}
+
+	private fun openEspScreen(context: CommandContext<FabricClientCommandSource>): Int {
+		pendingEspScreenOpen = true
+		return 1
+	}
+
+	private fun openWaypointScreen(context: CommandContext<FabricClientCommandSource>): Int {
+		pendingWaypointScreenOpen = true
+		return 1
+	}
+
+	private fun openProfilesScreen(context: CommandContext<FabricClientCommandSource>): Int {
+		pendingProfilesScreenOpen = true
+		return 1
+	}
+
+	private fun orderedWaypointCommand(): LiteralArgumentBuilder<FabricClientCommandSource> =
+		ClientCommandManager.literal("ordered")
+			.then(orderedWaypointActionCommand("next", WaypointFeature.OrderedAction.NEXT))
+			.then(orderedWaypointActionCommand("previous", WaypointFeature.OrderedAction.PREVIOUS))
+			.then(orderedWaypointActionCommand("first", WaypointFeature.OrderedAction.FIRST))
+			.then(orderedWaypointActionCommand("reset", WaypointFeature.OrderedAction.RESET))
+
+	private fun orderedWaypointActionCommand(
+		name: String,
+		action: WaypointFeature.OrderedAction,
+	): LiteralArgumentBuilder<FabricClientCommandSource> = ClientCommandManager.literal(name)
+		.executes { context -> runOrderedWaypointAction(context, action, null) }
+		.then(
+			ClientCommandManager.argument("group", StringArgumentType.greedyString())
+				.suggests { _, builder -> WaypointFeature.suggestOrderedGroups(builder) }
+				.executes { context -> runOrderedWaypointAction(context, action, StringArgumentType.getString(context, "group")) },
+		)
+
+	private fun runOrderedWaypointAction(
+		context: CommandContext<FabricClientCommandSource>,
+		action: WaypointFeature.OrderedAction,
+		groupName: String?,
+	): Int {
+		val result = WaypointFeature.orderedAction(action, groupName)
+		if (result.success) context.source.sendFeedback(Component.literal(result.message))
+		else context.source.sendError(Component.literal(result.message))
+		return if (result.success) 1 else 0
+	}
+
+	private fun individualWaypointCommand(): LiteralArgumentBuilder<FabricClientCommandSource> =
+		ClientCommandManager.literal("individual")
+			.then(
+				ClientCommandManager.argument("x", IntegerArgumentType.integer(WaypointFeature.MIN_COORDINATE, WaypointFeature.MAX_COORDINATE))
+					.then(
+						ClientCommandManager.argument("y", IntegerArgumentType.integer(WaypointFeature.MIN_Y, WaypointFeature.MAX_Y))
+							.then(
+								ClientCommandManager.argument("z", IntegerArgumentType.integer(WaypointFeature.MIN_COORDINATE, WaypointFeature.MAX_COORDINATE))
+									.executes { context -> setTemporaryWaypoint(context, "") }
+									.then(
+										ClientCommandManager.argument("area", StringArgumentType.greedyString())
+											.executes { context -> setTemporaryWaypoint(context, StringArgumentType.getString(context, "area")) },
+									),
+							),
+					),
+			)
+
+	private fun setTemporaryWaypoint(context: CommandContext<FabricClientCommandSource>, area: String): Int {
+		val result = WaypointFeature.setTemporaryWaypoint(
+			IntegerArgumentType.getInteger(context, "x"),
+			IntegerArgumentType.getInteger(context, "y"),
+			IntegerArgumentType.getInteger(context, "z"),
+			area,
+		)
+		if (result.success) context.source.sendFeedback(Component.literal(result.message))
+		else context.source.sendError(Component.literal(result.message))
+		return if (result.success) 1 else 0
+	}
+
+	private fun shareWaypointPosition(context: CommandContext<FabricClientCommandSource>): Int {
+		if (!config.waypointsModuleEnabled) {
+			context.source.sendError(Component.literal("Enable Waypoints first."))
+			return 0
+		}
+		if (!LocationTracker.isOnHypixelSkyBlock || LocationTracker.currentIsland in setOf(IslandType.NONE, IslandType.ANY, IslandType.UNKNOWN)) {
+			context.source.sendError(Component.literal("Position sharing requires a recognized Hypixel SkyBlock island."))
+			return 0
+		}
+		val client = Minecraft.getInstance()
+		val player = client.player
+		val connection = client.connection
+		if (player == null || connection == null) {
+			context.source.sendError(Component.literal("Position sharing requires an active server connection."))
+			return 0
+		}
+		val area = LocationTracker.currentArea
+			.filterNot(Char::isISOControl)
+			.replace(Regex("\\s+"), " ")
+			.trim()
+			.take(64)
+			.ifEmpty { WaypointFeature.islandDisplayName(LocationTracker.currentIsland) }
+		val position = player.position()
+		connection.sendChat("x: ${position.x.toInt()}, y: ${position.y.toInt()}, z: ${position.z.toInt()} | $area")
+		return 1
+	}
+
+	fun decodeWaypointsFromClipboard(
+		format: WaypointImportFormat,
+		defaultIsland: IslandType,
+		onComplete: (WaypointFeature.ImportResult) -> Unit,
+	) {
+		val client = Minecraft.getInstance()
+		val originatingScreen = client.screen
+		val clipboard = try {
+			client.keyboardHandler.clipboard
+		} catch (_: Exception) {
+			onComplete(WaypointFeature.ImportResult.Failure("The system clipboard could not be read."))
+			return
+		}
+		val generation = ClientSessionLifecycle.snapshot()
+		val profileId = client.user.profileId
+		try {
+			waypointImportExecutor.execute {
+				val result = WaypointFeature.parseClipboard(clipboard, defaultIsland, format)
+				client.execute {
+					if (client.screen !== originatingScreen) return@execute
+					if (!ClientSessionLifecycle.isCurrent(generation) || configManager.activeProfileId() != profileId) {
+						onComplete(WaypointFeature.ImportResult.Failure("The active Minecraft profile or world changed during import."))
+						return@execute
+					}
+					onComplete(result)
+				}
+			}
+		} catch (_: RejectedExecutionException) {
+			onComplete(WaypointFeature.ImportResult.Failure("A waypoint clipboard task is already in progress."))
+		}
+	}
+
+	fun copyWaypointsToClipboard(
+		groups: List<XclipsenWaypointGroup>,
+		onComplete: (Boolean, String) -> Unit,
+	) {
+		val client = Minecraft.getInstance()
+		val originatingScreen = client.screen
+		val generation = ClientSessionLifecycle.snapshot()
+		val profileId = client.user.profileId
+		val snapshot = groups.map(XclipsenWaypointGroup::copy)
+		try {
+			waypointImportExecutor.execute {
+				val encoded = runCatching { WaypointFeature.toSkyblocker(snapshot) }
+				client.execute {
+					if (client.screen !== originatingScreen) return@execute
+					if (!ClientSessionLifecycle.isCurrent(generation) || configManager.activeProfileId() != profileId) {
+						onComplete(false, "The active Minecraft profile or world changed during export.")
+						return@execute
+					}
+					encoded.fold(
+						onSuccess = { value ->
+							runCatching { client.keyboardHandler.clipboard = value }
+								.onSuccess { onComplete(true, "Exported ${snapshot.sumOf { it.waypoints.size }} waypoints to the clipboard.") }
+								.onFailure { onComplete(false, "The system clipboard could not be written.") }
+						},
+						onFailure = { onComplete(false, "Waypoint data could not be encoded safely.") },
+					)
+				}
+			}
+		} catch (_: RejectedExecutionException) {
+			onComplete(false, "A waypoint clipboard task is already in progress.")
+		}
 	}
 
 	private fun openHudEditor(context: CommandContext<FabricClientCommandSource>): Int {
@@ -415,6 +658,54 @@ class XclipsenIrcBridgeClient : ClientModInitializer {
 		return 1
 	}
 
+	private fun worldScanCommand(): LiteralArgumentBuilder<FabricClientCommandSource> =
+		ClientCommandManager.literal("scan")
+			.executes { startWorldScan(it, WorldScanAnalyzer.DEFAULT_RADIUS) }
+			.then(
+				ClientCommandManager.argument("radius", IntegerArgumentType.integer(WorldScanAnalyzer.MIN_RADIUS, WorldScanAnalyzer.MAX_RADIUS))
+					.executes { context -> startWorldScan(context, IntegerArgumentType.getInteger(context, "radius")) },
+			)
+			.then(
+				ClientCommandManager.literal("status").executes { context ->
+					if (!requireDevMode(context)) 0 else {
+						context.source.sendFeedback(Component.literal("scan: ${WorldScanAnalyzer.statusLine()}"))
+						1
+					}
+				},
+			)
+
+	private fun startWorldScan(context: CommandContext<FabricClientCommandSource>, radius: Int): Int {
+		if (!requireDevMode(context)) return 0
+		return when (WorldScanAnalyzer.start(Minecraft.getInstance(), radius, ::handleWorldScanEvent)) {
+			WorldScanAnalyzer.StartResult.STARTED -> {
+				context.source.sendFeedback(Component.literal("World scan started with radius $radius. Use /xclipsen dev scan status for progress."))
+				1
+			}
+			WorldScanAnalyzer.StartResult.NO_WORLD -> {
+				context.source.sendError(Component.literal("World scan requires an active world."))
+				0
+			}
+			WorldScanAnalyzer.StartResult.ALREADY_RUNNING -> {
+				context.source.sendError(Component.literal("A world scan is already running. Use /xclipsen dev scan status."))
+				0
+			}
+			WorldScanAnalyzer.StartResult.INVALID_RADIUS -> {
+				context.source.sendError(Component.literal("World scan radius must be between ${WorldScanAnalyzer.MIN_RADIUS} and ${WorldScanAnalyzer.MAX_RADIUS}."))
+				0
+			}
+		}
+	}
+
+	private fun handleWorldScanEvent(event: WorldScanAnalyzer.Event) {
+		when (event) {
+			is WorldScanAnalyzer.Event.Completed -> sendClientFeedback(
+				"World scan complete: ${event.entities} entities, ${event.blockSignatures} block signatures, " +
+					"${event.items} items, ${event.inventorySlots} inventory slots. Report: ${event.path.toAbsolutePath()}",
+			)
+			is WorldScanAnalyzer.Event.Failed -> sendClientError(event.message)
+		}
+	}
+
 	private fun requireDevMode(context: CommandContext<FabricClientCommandSource>): Boolean {
 		if (config.devModeEnabled) return true
 		context.source.sendError(Component.literal("Enable developer mode with /xclipsen dev on first."))
@@ -434,8 +725,8 @@ class XclipsenIrcBridgeClient : ClientModInitializer {
 		)
 
 	private fun locationStatusLine(): String =
-		"island=${LocationTracker.currentIsland}, mode=${LocationTracker.currentModeIdentifier.ifBlank { "unknown" }}, " +
-			"area=${LocationTracker.currentArea.ifBlank { "unknown" }}, hypixel=${LocationTracker.isOnHypixel}, " +
+		"island=${LocationTracker.currentIsland}, source=${LocationTracker.currentIslandSource}, mode=${LocationTracker.currentModeIdentifier.ifBlank { "unknown" }}, " +
+			"area=${LocationTracker.currentArea.ifBlank { "unknown" }}, zone=${LocationTracker.currentZone.ifBlank { "unknown" }}, hypixel=${LocationTracker.isOnHypixel}, " +
 			"skyblock=${LocationTracker.isOnHypixelSkyBlock}"
 
 	private fun shardTrackerDiagnosticLine(): String {
@@ -453,6 +744,7 @@ class XclipsenIrcBridgeClient : ClientModInitializer {
 
 		return try {
 			configManager.save(config)
+			if (!enabled) WorldScanAnalyzer.cancel()
 			backendBridge.configure(config)
 			if (previous != enabled) {
 				minigameController.onConfigChanged()
@@ -483,10 +775,26 @@ class XclipsenIrcBridgeClient : ClientModInitializer {
 
 		ChimeraBookDropEffectsFeature.onTick()
 		LocationTracker.onTick(client)
+		MousematFeature.onTick(client)
+		VisitorHelperFeature.onTick(client)
+		WaypointFeature.onTick(client)
+		WorldScanAnalyzer.onTick(client)
+		CustomEspFeature.onTick(client)
+		FloorDropEspFeature.onTick(client)
+		val safariEntities = if (
+			LocationTracker.isInSafariArea && (config.duplicoEspModuleEnabled || config.hideyhoEspModuleEnabled)
+		) {
+			client.level?.entitiesForRendering()?.toList().orEmpty()
+		} else {
+			emptyList()
+		}
+		DuplicoEspFeature.onTick(client, safariEntities)
+		HideyhoEspFeature.onTick(client, safariEntities)
 		HideonleafShardTracker.onTick()
 		AuctionHouseUnderbidFeature.onTick(client)
 		MortDoorBarrierFeature.onTick(client)
 		PurpleTerracottaHighlightFeature.onTick(client)
+		ShulkerTracerRenderer.onTick(client)
 		WormholeFinderFeature.onTick(client)
 		AutoSprintFeature.onTick(client)
 		M5Feature.onTick(client)
@@ -503,6 +811,7 @@ class XclipsenIrcBridgeClient : ClientModInitializer {
 		ModUpdateChecker.onTick(client)
 		ExperimentationTableFeature.onTick(client)
 		DeploybleFeature.onTick(client)
+		ProfilesFeature.onTick(client)
 
 		if (client.screen !is ChatScreen) {
 			ImagePreviewManager.setHoverPreviewActive(false)
@@ -517,6 +826,21 @@ class XclipsenIrcBridgeClient : ClientModInitializer {
 		if (pendingConfigScreenOpen) {
 			pendingConfigScreenOpen = false
 			openConfigScreen(client)
+		}
+
+		if (pendingEspScreenOpen) {
+			pendingEspScreenOpen = false
+			openEspScreen(client, client.screen)
+		}
+
+		if (pendingWaypointScreenOpen) {
+			pendingWaypointScreenOpen = false
+			openWaypointScreen(client, client.screen)
+		}
+
+		if (pendingProfilesScreenOpen) {
+			pendingProfilesScreenOpen = false
+			openProfilesScreen(client, client.screen)
 		}
 
 		if (pendingHudEditorOpen) {
@@ -541,11 +865,7 @@ class XclipsenIrcBridgeClient : ClientModInitializer {
 			incomingBridgeMessagesEnabled = true
 			ircChatModeExpiresAt = 0L
 			recentCoopRelays.clear()
-			applyBackendBridgeConfig()
-			minigameController.onConfigChanged()
-			ModUpdateChecker.onConfigChanged()
-			MobModelFeature.onConfigChanged()
-			HighClassDiceTrackerFeature.onConfigChanged()
+			applyConfigToFeatures()
 			LOGGER.info("Loaded player-scoped config for profile {}", profileId)
 			true
 		} catch (exception: IOException) {
@@ -555,13 +875,23 @@ class XclipsenIrcBridgeClient : ClientModInitializer {
 	}
 
 	private fun resetPlayerRuntimeState(playDisconnect: Boolean) {
+		WorldScanAnalyzer.cancel()
 		ServerTickTracker.reset()
 		LocationTracker.reset()
+		MousematFeature.onWorldChange()
+		VisitorHelperFeature.onWorldChange()
 		CorpseEspFeature.onDisconnect()
 		M5Feature.onWorldChange()
 		MobModelFeature.onDisconnect()
 		MortDoorBarrierFeature.onWorldChange()
 		PurpleTerracottaHighlightFeature.onWorldChange()
+		ShulkerTracerRenderer.onWorldChange()
+		FloorDropEspFeature.onWorldChange()
+		DuplicoEspFeature.onWorldChange()
+		HideyhoEspFeature.onWorldChange()
+		CustomEspFeature.onWorldChange()
+		WaypointFeature.onWorldChange()
+		ProfilesFeature.resetRuntimeState()
 		WormholeFinderFeature.onWorldChange()
 		PickaxeAbilityCooldownFeature.onWorldChange()
 		PickobulusHelperFeature.onWorldChange()
@@ -593,6 +923,33 @@ class XclipsenIrcBridgeClient : ClientModInitializer {
 		}
 	}
 
+	fun openEspEditorScreen(parent: Screen?) {
+		openEspScreen(Minecraft.getInstance(), parent)
+	}
+
+	private fun openEspScreen(client: Minecraft?, parent: Screen?) {
+		if (client == null) return
+		client.execute { client.setScreen(CustomEspScreen(parent, this)) }
+	}
+
+	fun openWaypointEditorScreen(parent: Screen?) {
+		openWaypointScreen(Minecraft.getInstance(), parent)
+	}
+
+	private fun openWaypointScreen(client: Minecraft?, parent: Screen?) {
+		if (client == null) return
+		client.execute { client.setScreen(WaypointScreen(parent, this)) }
+	}
+
+	fun openProfilesEditorScreen(parent: Screen?) {
+		openProfilesScreen(Minecraft.getInstance(), parent)
+	}
+
+	private fun openProfilesScreen(client: Minecraft?, parent: Screen?) {
+		if (client == null) return
+		client.execute { client.setScreen(ProfilesScreen(parent, this)) }
+	}
+
 	fun openHudEditorScreen(parent: Screen?) {
 		openHudEditor(Minecraft.getInstance(), parent)
 	}
@@ -614,8 +971,7 @@ class XclipsenIrcBridgeClient : ClientModInitializer {
 
 	private fun reloadConfig(context: CommandContext<FabricClientCommandSource>): Int {
 		config = configManager.load(Minecraft.getInstance().user.profileId)
-		applyBackendBridgeConfig()
-		HighClassDiceTrackerFeature.onConfigChanged()
+		applyConfigToFeatures()
 		context.source.sendFeedback(Component.literal("IRC bridge config reloaded: ${configManager.path()}"))
 		return 1
 	}

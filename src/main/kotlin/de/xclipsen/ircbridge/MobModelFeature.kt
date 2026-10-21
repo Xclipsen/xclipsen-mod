@@ -56,6 +56,17 @@ object MobModelFeature {
 	private const val FETCH_INTERVAL_MS = 5_000L
 	private const val UPLOAD_INTERVAL_MS = 15_000L
 
+	private data class SyncSnapshot(
+		val enabled: Boolean,
+		val entityType: String,
+		val variant: String,
+		val baby: Boolean,
+		val showArmor: Boolean,
+		val showHeldItems: Boolean,
+		val scale: Float,
+		val signature: String,
+	)
+
 	@Volatile
 	private var syncedStates: Map<String, BackendMobModelState> = emptyMap()
 
@@ -129,7 +140,7 @@ object MobModelFeature {
 		if (!uploadInFlight && (uploadDirty || now - lastUploadAt >= UPLOAD_INTERVAL_MS)) {
 			uploadInFlight = true
 			val generation = ClientSessionLifecycle.snapshot()
-			val configSnapshot = XclipsenIrcBridgeClient.instance?.config()?.copy() ?: return
+			val configSnapshot = syncSnapshot() ?: return
 			syncExecutor.execute {
 				try {
 					uploadLocalState(playerName, configSnapshot, generation)
@@ -247,17 +258,17 @@ object MobModelFeature {
 		clearRenderCache()
 	}
 
-	private fun uploadLocalState(playerName: String, config: BridgeConfig, generation: Long) {
+	private fun uploadLocalState(playerName: String, config: SyncSnapshot, generation: Long) {
 		val backend = XclipsenIrcBridgeClient.instance?.backendBridge() ?: return
 		val payload = BackendMobModelState().apply {
 			minecraftUsername = playerName
-			enabled = config.mobModelModuleEnabled
-			entityType = normalizeEntityTypeId(config.mobModelEntityType)
-			variant = MobModelVariantCatalog.normalize(config.mobModelVariant)
-			baby = config.mobModelBaby
-			showArmor = config.mobModelShowArmor
-			showHeldItems = config.mobModelShowHeldItems
-			scale = config.mobModelScale.coerceIn(0.25f, 4.0f)
+			enabled = config.enabled
+			entityType = config.entityType
+			variant = config.variant
+			baby = config.baby
+			showArmor = config.showArmor
+			showHeldItems = config.showHeldItems
+			scale = config.scale
 			updatedAt = System.currentTimeMillis()
 		}
 
@@ -267,7 +278,7 @@ object MobModelFeature {
 		if (!ClientSessionLifecycle.isCurrent(generation)) return
 
 		lastUploadAt = payload.updatedAt
-		lastUploadedSignature = localStateSignature(config)
+		lastUploadedSignature = config.signature
 		uploadDirty = false
 		syncedStates = syncedStates.toMutableMap().also {
 			it[normalizePlayerName(playerName)] = payload
@@ -502,6 +513,20 @@ object MobModelFeature {
 		).joinToString("|")
 	}
 
+	private fun syncSnapshot(): SyncSnapshot? {
+		val config = XclipsenIrcBridgeClient.instance?.config() ?: return null
+		return SyncSnapshot(
+			enabled = config.mobModelModuleEnabled,
+			entityType = normalizeEntityTypeId(config.mobModelEntityType),
+			variant = MobModelVariantCatalog.normalize(config.mobModelVariant),
+			baby = config.mobModelBaby,
+			showArmor = config.mobModelShowArmor,
+			showHeldItems = config.mobModelShowHeldItems,
+			scale = config.mobModelScale.coerceIn(0.25f, 4.0f),
+			signature = localStateSignature(config),
+		)
+	}
+
 	private fun clearRenderCache() {
 		renderEntityCache.clear()
 	}
@@ -510,7 +535,7 @@ object MobModelFeature {
 		val client = Minecraft.getInstance()
 		val playerName = currentPlayerName(client) ?: return
 		val generation = ClientSessionLifecycle.snapshot()
-		val configSnapshot = XclipsenIrcBridgeClient.instance?.config()?.copy() ?: return
+		val configSnapshot = syncSnapshot() ?: return
 		if (!uploadInFlight) {
 			uploadInFlight = true
 			syncExecutor.execute {

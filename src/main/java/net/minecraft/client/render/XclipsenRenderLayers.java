@@ -36,7 +36,7 @@ public final class XclipsenRenderLayers {
 		"xclipsen_xray_fill",
 		RenderSetup.builder(XRAY_FILL_PIPELINE)
 			.sortOnUpload()
-			.bufferSize(1536)
+			.bufferSize(8192)
 			.createRenderSetup()
 	);
 
@@ -55,8 +55,7 @@ public final class XclipsenRenderLayers {
 		return createRenderType(
 			"xclipsen_xray_line_" + width,
 			RenderSetup.builder(XRAY_LINE_PIPELINE)
-				.sortOnUpload()
-				.bufferSize(1536)
+				.bufferSize(16384)
 				.createRenderSetup()
 		);
 	}

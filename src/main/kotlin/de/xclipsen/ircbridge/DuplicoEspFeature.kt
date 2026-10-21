@@ -9,17 +9,37 @@ import net.minecraft.world.entity.monster.Silverfish
 import net.minecraft.world.phys.AABB
 
 object DuplicoEspFeature {
+	private var targetEntityIds: Map<Int, Int?> = emptyMap()
+	private var candidateBlockDisplays = 0
+	private var candidateItemDisplays = 0
+
 	fun statusLine(): String {
 		val config = XclipsenIrcBridgeClient.instance?.config() ?: return "Unavailable"
-		val entities = Minecraft.getInstance().level?.entitiesForRendering()?.toList().orEmpty()
+		return "enabled=${config.duplicoEspModuleEnabled}, safari=${LocationTracker.isInSafariArea}, " +
+			"mode=${SafariEspMode.displayName(config.safariEspMode)}, blockDisplays=$candidateBlockDisplays, " +
+			"itemDisplays=$candidateItemDisplays, detected=${targetEntityIds.size}"
+	}
+
+	fun onTick(client: Minecraft, entities: List<Entity>) {
+		val config = XclipsenIrcBridgeClient.instance?.config()
+		if (config?.duplicoEspModuleEnabled != true || !LocationTracker.isInSafariArea) {
+			clear()
+			return
+		}
+		if (client.level == null) {
+			clear()
+			return
+		}
 		val blockDisplays = entities.filterIsInstance<Display.BlockDisplay>().filter(::isUsable)
 		val itemDisplays = entities.filterIsInstance<Display.ItemDisplay>().filter(::isUsable)
-		val displays = blockDisplays + itemDisplays
-		val detected = displays.count { isDuplico(it, entities) }
-		return "enabled=${config.duplicoEspModuleEnabled}, safari=${LocationTracker.isInSafariArea}, " +
-			"mode=${SafariEspMode.displayName(config.safariEspMode)}, blockDisplays=${blockDisplays.size}, " +
-			"itemDisplays=${itemDisplays.size}, detected=$detected"
+		candidateBlockDisplays = blockDisplays.size
+		candidateItemDisplays = itemDisplays.size
+		targetEntityIds = (blockDisplays + itemDisplays).asSequence()
+			.filter { isDuplico(it, entities) }
+			.associate { display -> display.id to nearestInteractionId(display, entities) }
 	}
+
+	fun onWorldChange() = clear()
 
 	fun shouldGlow(entity: Entity): Boolean {
 		val config = XclipsenIrcBridgeClient.instance?.config() ?: return false
@@ -31,8 +51,7 @@ object DuplicoEspFeature {
 		) {
 			return false
 		}
-		val entities = Minecraft.getInstance().level?.entitiesForRendering()?.toList() ?: return false
-		return isDuplico(entity, entities)
+		return entity.id in targetEntityIds
 	}
 
 	fun colorValue(entity: Entity): Int? = DUPLICO_COLOR.takeIf { shouldGlow(entity) }
@@ -47,15 +66,14 @@ object DuplicoEspFeature {
 			return
 		}
 
-		val client = Minecraft.getInstance()
-		val entities = client.level?.entitiesForRendering()?.toList() ?: return
-
-		val boxes = entities.asSequence()
-			.filterIsInstance<Display>()
-			.filter { it is Display.BlockDisplay || it is Display.ItemDisplay }
-			.filter(::isUsable)
-			.filter { isDuplico(it, entities) }
-			.map { displayBox(it, entities) }
+		val world = Minecraft.getInstance().level ?: return
+		val partialTick = XclipsenWorldRenderUtils.partialTick()
+		val boxes = targetEntityIds.asSequence()
+			.mapNotNull { (displayId, interactionId) ->
+				val display = world.getEntity(displayId) as? Display ?: return@mapNotNull null
+				val interaction = interactionId?.let(world::getEntity) as? Interaction
+				displayBox(display, interaction, partialTick)
+			}
 			.toList()
 		SafariEspRenderer.renderBoxes(context, boxes, DUPLICO_COLOR)
 	}
@@ -101,25 +119,38 @@ object DuplicoEspFeature {
 
 	private fun isUsable(entity: Entity): Boolean = entity.isAlive && !entity.isRemoved
 
-	private fun displayBox(display: Display, entities: List<Entity>): AABB {
-		val interactionBox = entities.asSequence()
+	private fun nearestInteractionId(display: Display, entities: List<Entity>): Int? =
+		entities.asSequence()
 			.filterIsInstance<Interaction>()
 			.filter(::isUsable)
 			.filter { it.distanceToSqr(display) <= STACK_POSITION_TOLERANCE_SQUARED }
 			.minByOrNull { it.distanceToSqr(display) }
-			?.boundingBox
-		val box = interactionBox ?: display.boundingBox
+			?.id
+
+	private fun displayBox(display: Display, interaction: Interaction?, partialTick: Float): AABB {
+		val box = if (interaction != null && isUsable(interaction)) {
+			XclipsenWorldRenderUtils.interpolatedBoundingBox(interaction, partialTick)
+		} else {
+			XclipsenWorldRenderUtils.interpolatedBoundingBox(display, partialTick)
+		}
 		if (box.maxX - box.minX >= MIN_BOX_SIZE && box.maxY - box.minY >= MIN_BOX_SIZE && box.maxZ - box.minZ >= MIN_BOX_SIZE) {
 			return box.inflate(BOX_EXPANSION)
 		}
+		val position = XclipsenWorldRenderUtils.interpolatedPosition(display, partialTick)
 		return AABB(
-			display.x - FALLBACK_BOX_RADIUS,
-			display.y - FALLBACK_BOX_RADIUS,
-			display.z - FALLBACK_BOX_RADIUS,
-			display.x + FALLBACK_BOX_RADIUS,
-			display.y + FALLBACK_BOX_RADIUS,
-			display.z + FALLBACK_BOX_RADIUS,
+			position.x - FALLBACK_BOX_RADIUS,
+			position.y - FALLBACK_BOX_RADIUS,
+			position.z - FALLBACK_BOX_RADIUS,
+			position.x + FALLBACK_BOX_RADIUS,
+			position.y + FALLBACK_BOX_RADIUS,
+			position.z + FALLBACK_BOX_RADIUS,
 		).inflate(BOX_EXPANSION)
+	}
+
+	private fun clear() {
+		targetEntityIds = emptyMap()
+		candidateBlockDisplays = 0
+		candidateItemDisplays = 0
 	}
 
 	private val DUPLICO_NAME_PATTERN = Regex("(?i)(?:^|[^a-z])duplico(?:$|[^a-z])")
