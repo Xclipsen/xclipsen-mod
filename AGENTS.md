@@ -46,6 +46,7 @@ These rules apply to the entire repository.
 - Preserve the local style of the edited file and do not perform mass formatting.
 - Keep changes small and limited to the task. Introduce reusable abstractions only where multiple concrete callers exist or where a shared UI API is required below.
 - Use SLF4J with appropriate log levels for diagnostics; do not introduce new `println` or `System.out` calls.
+- Keep features frame-time efficient: do not perform full-world or repeated entity detection, expensive parsing, sorting, item copying, or other avoidable allocations in per-frame render callbacks. Cache detection results on bounded tick intervals, invalidate them through the feature lifecycle, use interpolated render positions, and prefer incremental or event-driven updates for large world scans. Features must preserve their behavior without causing disproportionate FPS loss or periodic frame-time spikes.
 
 ## Features and Configuration
 
