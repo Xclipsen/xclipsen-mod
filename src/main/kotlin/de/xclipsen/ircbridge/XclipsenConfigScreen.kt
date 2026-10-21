@@ -587,6 +587,7 @@ class XclipsenConfigScreen(
 		candidate.pestTimerCustomCooldownSeconds = workingCopy.pestTimerCustomCooldownSeconds
 		candidate.pestTimerFinneganEnabled = workingCopy.pestTimerFinneganEnabled
 		candidate.pestTimerRepeatUntilLoadout = workingCopy.pestTimerRepeatUntilLoadout
+		candidate.pestTimerHudEnabled = workingCopy.pestTimerHudEnabled
 		candidate.pestTimerSoundId = SoundCatalog.normalizeSoundId(workingCopy.pestTimerSoundId)
 		candidate.pestTimerSoundVolume = workingCopy.pestTimerSoundVolume
 		candidate.pestTimerSoundPitch = workingCopy.pestTimerSoundPitch
@@ -1128,6 +1129,7 @@ class XclipsenConfigScreen(
 			enabled = workingCopy.pestTimerCustomCooldownEnabled,
 		)
 		drawToggleSetting(context, pestTimerRepeatBounds(menu), "Repeat Until Loadouts", workingCopy.pestTimerRepeatUntilLoadout, mouseX, mouseY)
+		drawToggleSetting(context, pestTimerHudBounds(menu), "Show HUD", workingCopy.pestTimerHudEnabled, mouseX, mouseY)
 		drawSoundSetting(context, pestTimerSoundBounds(menu), "Sound", workingCopy.pestTimerSoundId, mouseX, mouseY)
 		if (soundDropdownOpen) {
 			drawSoundDropdown(context, menu, mouseX, mouseY)
@@ -2743,6 +2745,10 @@ class XclipsenConfigScreen(
 				workingCopy.pestTimerRepeatUntilLoadout = !workingCopy.pestTimerRepeatUntilLoadout
 				return true
 			}
+			if (pestTimerHudBounds(menu).contains(mouseX, mouseY)) {
+				workingCopy.pestTimerHudEnabled = !workingCopy.pestTimerHudEnabled
+				return true
+			}
 			if (pestTimerSoundBounds(menu).contains(mouseX, mouseY)) {
 				readWorkingCopyFromFields(updateStatus = false)
 				mobModelDropdownOpen = false
@@ -3460,7 +3466,9 @@ class XclipsenConfigScreen(
 
 	private fun pestTimerRepeatBounds(menu: Bounds): Bounds = settingRowBounds(menu, 4, SETTING_HEIGHT)
 
-	private fun pestTimerSoundBounds(menu: Bounds): Bounds = settingRowBounds(menu, 5, SETTING_HEIGHT)
+	private fun pestTimerHudBounds(menu: Bounds): Bounds = settingRowBounds(menu, 5, SETTING_HEIGHT)
+
+	private fun pestTimerSoundBounds(menu: Bounds): Bounds = settingRowBounds(menu, 6, SETTING_HEIGHT)
 
 	private fun pestTimerVolumeBounds(menu: Bounds): Bounds {
 		val top = if (soundDropdownOpen) soundListBounds(menu).bottom + SETTING_GAP else pestTimerSoundBounds(menu).bottom + SETTING_GAP
@@ -4066,7 +4074,7 @@ class XclipsenConfigScreen(
 		AUCTION_HOUSE("Auction House", "Copies BIN underbids and tracks High Class Dice LBIN sell signals.", ConfigCategory.MODULES, enabledGetter = { it.auctionHouseModuleEnabled }, enabledSetter = { c, v -> c.auctionHouseModuleEnabled = v }),
 		SLAYER("Slayer", "Slayer helpers including Blaze boss phase displays and Autopet spawn announcements.", ConfigCategory.MODULES, enabledGetter = { it.slayerModuleEnabled }, enabledSetter = { c, v -> c.slayerModuleEnabled = v }),
 		MOUSEMAT("Mousemat", "Locks camera rotation after a Squeaky Mousemat snap in your own Garden; unlocks on leaving the ground, teleporting, or optionally changing the hotbar slot after the first three seconds.", ConfigCategory.MISC, enabledGetter = { it.mousematModuleEnabled }, enabledSetter = { c, v -> c.mousematModuleEnabled = v }),
-		PEST_TIMER("Pest Timer", "Pings shortly before pests can spawn again in your own Garden, with a custom pest cooldown and an optional repeat until you open the Loadouts menu.", ConfigCategory.MISC, enabledGetter = { it.pestTimerModuleEnabled }, enabledSetter = { c, v -> c.pestTimerModuleEnabled = v }),
+		PEST_TIMER("Pest Timer", "Pings shortly before pests can spawn again in your own Garden and shows a pest cooldown HUD, with a custom cooldown, a Finnegan toggle, and an optional repeat until you open the Loadouts menu.", ConfigCategory.MISC, enabledGetter = { it.pestTimerModuleEnabled }, enabledSetter = { c, v -> c.pestTimerModuleEnabled = v }),
 		VISITOR_HELPER("Visitor Helper", "Checks unlocked Garden visitors in the Logbook and guides to missing Visitor NPCs with ESP and tracers on every NPC island. Clicking an NPC hides its markers. Open each Logbook page to sync; unread visitors remain unknown.", ConfigCategory.MISC, enabledGetter = { it.visitorHelperModuleEnabled }, enabledSetter = { c, v -> c.visitorHelperModuleEnabled = v }),
 		CORPSE_ESP("Corpse ESP", "Highlights Glacite Mineshaft corpses by armor-stand helmet ID.", ConfigCategory.MISC, enabledGetter = { it.corpseEspModuleEnabled }, enabledSetter = { c, v -> c.corpseEspModuleEnabled = v }),
 		WAYPOINTS("Waypoints", "Manages Skyblocker-compatible island waypoints, ordered routes, imports, and chat waypoints. Right-click to configure.", ConfigCategory.MISC, enabledGetter = { it.waypointsModuleEnabled }, enabledSetter = { c, v -> c.waypointsModuleEnabled = v }),
@@ -4165,8 +4173,8 @@ class XclipsenConfigScreen(
 		private const val INVENTORY_PREVIEW_POPUP_HEIGHT = 165
 		private const val CHIMERA_DROP_POPUP_HEIGHT = 380
 		private const val CHIMERA_DROP_POPUP_WITH_DROPDOWN_HEIGHT = 480
-		private const val PEST_TIMER_POPUP_HEIGHT = 325
-		private const val PEST_TIMER_POPUP_WITH_DROPDOWN_HEIGHT = 440
+		private const val PEST_TIMER_POPUP_HEIGHT = 350
+		private const val PEST_TIMER_POPUP_WITH_DROPDOWN_HEIGHT = 465
 		private const val M5_POPUP_HEIGHT = 190
 		private const val DUNGEON_AUTOKICK_POPUP_HEIGHT = 610
 		private const val DUNGEON_AUTOKICK_POPUP_WITH_DROPDOWN_HEIGHT = 690

@@ -21,6 +21,7 @@ object XclipsenHudManager {
 		WormholeDepartureAlertHudElement,
 		PickaxeAbilityCooldownHudElement,
 		PickaxeAbilityReadyAlertHudElement,
+		PestTimerHudElement,
 	)
 
 	fun render(context: GuiGraphicsExtractor) {

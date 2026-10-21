@@ -1,6 +1,8 @@
 package de.xclipsen.ircbridge
 
+import net.minecraft.ChatFormatting
 import net.minecraft.client.Minecraft
+import net.minecraft.client.gui.GuiGraphicsExtractor
 import net.minecraft.network.chat.Component
 
 /**
@@ -25,6 +27,9 @@ object PestTimerFeature {
 	/** A warning that was missed by more than this (lag, joining late) is skipped instead of firing late. */
 	private const val LATE_WARNING_TOLERANCE_MS = 2_000L
 	private const val SAME_CYCLE_WINDOW_MS = 30_000L
+	/** Spawn gaps longer than this are treated as AFK time and left out of the average. */
+	private const val MAX_AVERAGE_INTERVAL_MS = 10 * 60_000L
+	private const val MAX_AVERAGE_SAMPLES = 20
 
 	// Hypixel puts a pest glyph between the count and "Pest", so allow a few non-word characters there.
 	private val spawnPattern = Regex("^[A-Z]+! (?:A|\\d{1,2})\\W{0,4}Pests? (?:has appeared|have spawned) in (?:Plot - [^!]{1,24}|The Barn)!$")
@@ -35,6 +40,8 @@ object PestTimerFeature {
 	private var lastSpawnAtMs = 0L
 	private var tabCooldownEndMs = 0L
 	private var tabReady = false
+	private var tabMaxPests = false
+	private val spawnIntervalsMs = ArrayDeque<Long>()
 	private var warnedEndMs = 0L
 	private var repeating = false
 	private var ticks = 0
@@ -61,9 +68,16 @@ object PestTimerFeature {
 		val text = message.string.filterNot(Char::isISOControl).trim().take(MAX_SERVER_MESSAGE_LENGTH)
 		if (!spawnPattern.matches(text) && !offlineSpawnPattern.matches(text)) return
 		Minecraft.getInstance().execute {
-			lastSpawnAtMs = System.currentTimeMillis()
+			val now = System.currentTimeMillis()
+			val interval = now - lastSpawnAtMs
+			if (lastSpawnAtMs > 0L && interval in 1..MAX_AVERAGE_INTERVAL_MS) {
+				spawnIntervalsMs.addLast(interval)
+				while (spawnIntervalsMs.size > MAX_AVERAGE_SAMPLES) spawnIntervalsMs.removeFirst()
+			}
+			lastSpawnAtMs = now
 			tabCooldownEndMs = 0L
 			tabReady = false
+			tabMaxPests = false
 			warnedEndMs = 0L
 			if (repeating) stopRepeating("pest-spawned")
 			lastEvent = "pest-spawned"
@@ -117,6 +131,7 @@ object PestTimerFeature {
 		repeating = false
 		tabCooldownEndMs = 0L
 		tabReady = false
+		tabMaxPests = false
 		ticks = 0
 		lastEvent = "world-change"
 	}
@@ -137,6 +152,7 @@ object PestTimerFeature {
 
 	/** Custom cooldowns start at the last observed spawn; otherwise the tab widget is the only source. */
 	private fun cooldownEndMs(config: BridgeConfig): Long {
+		if (tabMaxPests) return 0L
 		if (tabReady) return 0L
 		if (config.pestTimerCustomCooldownEnabled && lastSpawnAtMs > 0L) {
 			return lastSpawnAtMs + config.pestTimerCustomCooldownSeconds * 1_000L
@@ -151,6 +167,7 @@ object PestTimerFeature {
 			if (!line.startsWith("Cooldown:")) continue
 			if (tabReadyPattern.matches(line)) {
 				tabReady = true
+				tabMaxPests = line.endsWith("MAX PESTS")
 				tabCooldownEndMs = 0L
 				return
 			}
@@ -160,6 +177,7 @@ object PestTimerFeature {
 			if (minutes == 0 && seconds == 0) continue
 			val estimate = System.currentTimeMillis() + (minutes * 60L + seconds) * 1_000L
 			tabReady = false
+			tabMaxPests = false
 			// The widget only updates every few seconds; keep the running countdown unless the estimate really moved.
 			if (tabCooldownEndMs <= 0L || kotlin.math.abs(estimate - tabCooldownEndMs) > TAB_DRIFT_TOLERANCE_MS) {
 				tabCooldownEndMs = estimate
@@ -168,18 +186,96 @@ object PestTimerFeature {
 		}
 	}
 
+	fun isHudVisible(config: BridgeConfig): Boolean =
+		config.pestTimerModuleEnabled && config.pestTimerHudEnabled && LocationTracker.isOnOwnGarden
+
+	/** SkyHanni-style lines: yellow labels with aqua values, red for missing data and green once pests can spawn. */
+	fun hudLines(config: BridgeConfig, example: Boolean): List<Pair<String, HudValue>> {
+		if (example) {
+			return listOf(
+				"Last pest spawned: " to HudValue("43s ago", HudTone.VALUE),
+				"Pest Cooldown: " to HudValue("1m 26s", HudTone.VALUE),
+				"Average time to spawn: " to HudValue("1m 58s", HudTone.VALUE),
+			)
+		}
+		val now = System.currentTimeMillis()
+		val lastSpawn = if (lastSpawnAtMs > 0L) HudValue("${formatDuration(now - lastSpawnAtMs)} ago", HudTone.VALUE) else HudValue("No pest spawned since joining.", HudTone.MISSING)
+		val endMs = cooldownEndMs(config)
+		val cooldown = when {
+			tabMaxPests -> HudValue("Max Pests!", HudTone.MISSING)
+			tabReady -> HudValue("Ready!", HudTone.READY)
+			endMs <= 0L -> HudValue("Unknown", HudTone.MISSING)
+			endMs <= now -> HudValue("Ready!", HudTone.READY)
+			else -> HudValue(formatDuration(endMs - now), HudTone.VALUE)
+		}
+		return buildList {
+			add(if (lastSpawnAtMs > 0L) "Last pest spawned: " to lastSpawn else "" to lastSpawn)
+			add("Pest Cooldown: " to cooldown)
+			if (spawnIntervalsMs.isNotEmpty()) add("Average time to spawn: " to HudValue(formatDuration(spawnIntervalsMs.average().toLong()), HudTone.VALUE))
+		}
+	}
+
+	private fun formatDuration(ms: Long): String {
+		val totalSeconds = (ms / 1_000L).coerceAtLeast(0L)
+		val minutes = totalSeconds / 60L
+		val seconds = totalSeconds % 60L
+		return when {
+			minutes == 0L -> "${seconds}s"
+			seconds == 0L -> "${minutes}m"
+			else -> "${minutes}m ${seconds}s"
+		}
+	}
+
+	enum class HudTone(val color: Int) {
+		VALUE(ChatFormatting.AQUA.color ?: 0x55FFFF),
+		READY(ChatFormatting.GREEN.color ?: 0x55FF55),
+		MISSING(ChatFormatting.RED.color ?: 0xFF5555),
+	}
+
+	data class HudValue(val text: String, val tone: HudTone)
+
 	private fun stopRepeating(reason: String) {
 		repeating = false
 		lastEvent = "repeat-stopped:$reason"
 	}
 
 	private fun playSound(config: BridgeConfig) {
-		Minecraft.getInstance().soundManager.play(
-			SoundCatalog.masterSound(
-				config.pestTimerSoundId,
-				config.pestTimerSoundPitch.coerceIn(0.1f, 2.0f),
-				config.pestTimerSoundVolume.coerceIn(0.0f, 2.0f),
-			),
+		SoundCatalog.playMaster(
+			config.pestTimerSoundId,
+			config.pestTimerSoundPitch.coerceIn(0.1f, 2.0f),
+			config.pestTimerSoundVolume.coerceIn(0.0f, 2.0f),
 		)
+	}
+}
+
+/** Movable plain-text Pest Timer readout for the own Garden. */
+object PestTimerHudElement : XclipsenHudElement(
+	id = "pest_timer",
+	displayName = "Pest Timer",
+) {
+	/** Labels use Minecraft's yellow like SkyHanni's pest timer, so the readout looks the same as the user knows it. */
+	private val LABEL_COLOR = ClientColor.argb(ChatFormatting.YELLOW.color ?: 0xFFFF55, 255)
+
+	override fun isEnabled(config: BridgeConfig): Boolean = config.pestTimerModuleEnabled && config.pestTimerHudEnabled
+
+	override fun shouldDraw(config: BridgeConfig): Boolean = PestTimerFeature.isHudVisible(config)
+
+	override fun defaultX(context: GuiGraphicsExtractor): Float = 383f
+
+	override fun defaultY(context: GuiGraphicsExtractor): Float = 93f
+
+	override fun draw(context: GuiGraphicsExtractor, example: Boolean): Tuple<Float, Float> {
+		val config = XclipsenIrcBridgeClient.instance?.config() ?: BridgeConfig()
+		val font = Minecraft.getInstance().font
+		var width = 0
+		var y = 0
+		for ((label, value) in PestTimerFeature.hudLines(config, example)) {
+			if (label.isNotEmpty()) context.text(font, label, 0, y, LABEL_COLOR, true)
+			val valueX = font.width(label)
+			context.text(font, value.text, valueX, y, ClientColor.argb(value.tone.color, 255), true)
+			width = maxOf(width, valueX + font.width(value.text))
+			y += font.lineHeight + 1
+		}
+		return width.toFloat() to (y - 1).coerceAtLeast(font.lineHeight).toFloat()
 	}
 }

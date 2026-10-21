@@ -308,8 +308,13 @@ This draft implementation is retained as history and superseded by the Skyblocke
 
 - [x] Add the default-disabled MISC module `Pest Timer` for the own Garden only (user decision 2026-10-21): it pings `Warn Before` (1-30 s, default 5) seconds before pests can spawn, using a custom cooldown started at each observed pest spawn message, or the tab list Pests widget cooldown.
 - [x] Model the custom cooldown on the Hypixel wiki rules (base 300 s, additive percentage reductions, Moth shard up to -5 s): 130-300 s without and 70-240 s with the `Finnegan Perk` toggle, which shifts the slider by Pest Eradicator's fixed -20% of the base (60 s) when toggled; saved values below 130 s turn the perk on during normalization (user request 2026-10-21).
-- [x] Optional `Repeat Until Loadouts` repeats the sound every second until any Loadouts menu page opens; it also stops on a new pest spawn, leaving the own Garden, disabling, or a world change. Sound only, no HUD element (user decision 2026-10-21).
+- [x] Optional `Repeat Until Loadouts` repeats the sound every second until any Loadouts menu page opens; it also stops on a new pest spawn, leaving the own Garden, disabling, or a world change. The first version was sound only (user decision 2026-10-21).
+- [x] Add the movable plain-text `Pest Timer` HUD element (SkyHanni-style yellow labels and aqua values: last spawn, pest cooldown or Ready/Max Pests/Unknown, average spawn time from up to 20 gaps of at most 10 minutes) with a `Show HUD` toggle, as later requested by the user on 2026-10-21.
 - [x] Integrate config defaults, copy, normalization, working copy, ClickGUI section with sliders, toggles and the shared sound picker, lifecycle hooks, and `/xclipsen dev pesttimer status`.
+
+## Sound Volume Above 1.0
+
+- [x] Minecraft clamps every sound instance to full volume, so configured volumes between 1.0 and 2.0 had no effect for any module. `SoundCatalog.playMaster` now plays one instance at up to 1.0 and layers a second copy with the same variant for the rest; every configurable sound and the shared sound-picker preview use it (user report 2026-10-21).
 
 ## Mousemat Hotbar Grace Period
 
