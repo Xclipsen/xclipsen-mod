@@ -294,7 +294,7 @@ This draft implementation is retained as history and superseded by the Skyblocke
 - [x] Migrate flat and per-account (schema 1) configs from the account active during the update, falling back to the most recently saved account file, and keep all previous files under `config/Xclipsen/backups/pre-shared-config/`.
 - [x] Keep a daily settings backup for seven days and copy unreadable config files to `config/Xclipsen/backups/unreadable-<timestamp>/` before defaults can overwrite them; strip the IRC bearer token from readable backup copies.
 - [x] Update AGENTS.md, README, and ClickGUI/profile texts for shared settings (AGENTS.md change approved by the user on 2026-10-21).
-- [-] Seed the local `26.1.2 Normal für clippy` shared settings from the previous main account `lasbdncvoiabweci` as chosen by the user, after Minecraft is closed.
+- [x] Seed the local `26.1.2 Normal für clippy` shared settings from the previous main account `lasbdncvoiabweci` as chosen by the user. The automatic wait-for-exit job matched its own command line and never fired, so the 1.1.0 migration first used DrPP's settings; after Minecraft closed, the old settings were merged by hand, keeping today's new `Farming` profile (active) and its HUD position, renaming the old one to `Farming (old)`, with a backup in `backups/before-old-settings-restore-20261021-212210`.
 
 ## Unified Black And Grey Menus
 
