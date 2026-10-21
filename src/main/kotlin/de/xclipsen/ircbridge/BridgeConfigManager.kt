@@ -329,7 +329,12 @@ class BridgeConfigManager(
 		value.pestTimerModuleEnabled = normalizedBoolean(value.pestTimerModuleEnabled)
 		value.pestTimerWarnSeconds = value.pestTimerWarnSeconds.coerceIn(PestTimerFeature.MIN_WARN_SECONDS, PestTimerFeature.MAX_WARN_SECONDS)
 		value.pestTimerCustomCooldownEnabled = normalizedBoolean(value.pestTimerCustomCooldownEnabled)
-		value.pestTimerCustomCooldownSeconds = PestTimerFeature.normalizeCooldownSeconds(value.pestTimerCustomCooldownSeconds)
+		value.pestTimerFinneganEnabled = normalizedBoolean(value.pestTimerFinneganEnabled)
+		// Cooldowns below the gear-only minimum are only reachable with Finnegan, so such saved values keep the perk on.
+		if (!value.pestTimerFinneganEnabled && value.pestTimerCustomCooldownSeconds < PestTimerFeature.MIN_COOLDOWN_SECONDS) {
+			value.pestTimerFinneganEnabled = true
+		}
+		value.pestTimerCustomCooldownSeconds = PestTimerFeature.normalizeCooldownSeconds(value.pestTimerCustomCooldownSeconds, value.pestTimerFinneganEnabled)
 		value.pestTimerRepeatUntilLoadout = normalizedBoolean(value.pestTimerRepeatUntilLoadout)
 		value.pestTimerSoundId = SoundCatalog.normalizeSoundId(value.pestTimerSoundId)
 		value.pestTimerSoundVolume = value.pestTimerSoundVolume.takeIf(Float::isFinite)?.coerceIn(0.0f, 2.0f) ?: 1.0f

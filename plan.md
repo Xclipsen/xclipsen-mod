@@ -306,7 +306,8 @@ This draft implementation is retained as history and superseded by the Skyblocke
 
 ## Pest Timer
 
-- [x] Add the default-disabled MISC module `Pest Timer` for the own Garden only (user decision 2026-10-21): it pings `Warn Before` (1-30 s, default 5) seconds before pests can spawn, using a custom cooldown (75-300 s in 5 s steps, default 135, SkyHanni's range) started at each observed pest spawn message, or the tab list Pests widget cooldown.
+- [x] Add the default-disabled MISC module `Pest Timer` for the own Garden only (user decision 2026-10-21): it pings `Warn Before` (1-30 s, default 5) seconds before pests can spawn, using a custom cooldown started at each observed pest spawn message, or the tab list Pests widget cooldown.
+- [x] Model the custom cooldown on the Hypixel wiki rules (base 300 s, additive percentage reductions, Moth shard up to -5 s): 130-300 s without and 70-240 s with the `Finnegan Perk` toggle, which shifts the slider by Pest Eradicator's fixed -20% of the base (60 s) when toggled; saved values below 130 s turn the perk on during normalization (user request 2026-10-21).
 - [x] Optional `Repeat Until Loadouts` repeats the sound every second until any Loadouts menu page opens; it also stops on a new pest spawn, leaving the own Garden, disabling, or a world change. Sound only, no HUD element (user decision 2026-10-21).
 - [x] Integrate config defaults, copy, normalization, working copy, ClickGUI section with sliders, toggles and the shared sound picker, lifecycle hooks, and `/xclipsen dev pesttimer status`.
 

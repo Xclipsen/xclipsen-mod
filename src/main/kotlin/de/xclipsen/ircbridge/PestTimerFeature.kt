@@ -10,8 +10,12 @@ import net.minecraft.network.chat.Component
 object PestTimerFeature {
 	const val MIN_WARN_SECONDS = 1
 	const val MAX_WARN_SECONDS = 30
-	const val MIN_COOLDOWN_SECONDS = 75
+	/** Hypixel's base pest cooldown is five minutes; every percentage reduction stacks additively on it. */
 	const val MAX_COOLDOWN_SECONDS = 300
+	/** Lowest reachable cooldown without Finnegan: -55% from gear plus up to -5 s from the Moth shard (2m10s). */
+	const val MIN_COOLDOWN_SECONDS = 130
+	/** Finnegan's Pest Eradicator perk removes 20% of the five minute base, i.e. always 60 s. */
+	const val FINNEGAN_REDUCTION_SECONDS = 60
 	const val COOLDOWN_STEP_SECONDS = 5
 	private const val TAB_SCAN_INTERVAL_TICKS = 20
 	private const val REPEAT_INTERVAL_TICKS = 20
@@ -36,10 +40,19 @@ object PestTimerFeature {
 	private var ticks = 0
 	private var lastEvent = "none"
 
-	fun normalizeCooldownSeconds(value: Int): Int {
-		val stepped = (value.coerceIn(MIN_COOLDOWN_SECONDS, MAX_COOLDOWN_SECONDS) / COOLDOWN_STEP_SECONDS) * COOLDOWN_STEP_SECONDS
-		return stepped.coerceAtLeast(MIN_COOLDOWN_SECONDS)
+	fun minCooldownSeconds(finnegan: Boolean): Int = if (finnegan) MIN_COOLDOWN_SECONDS - FINNEGAN_REDUCTION_SECONDS else MIN_COOLDOWN_SECONDS
+
+	fun maxCooldownSeconds(finnegan: Boolean): Int = if (finnegan) MAX_COOLDOWN_SECONDS - FINNEGAN_REDUCTION_SECONDS else MAX_COOLDOWN_SECONDS
+
+	fun normalizeCooldownSeconds(value: Int, finnegan: Boolean): Int {
+		val min = minCooldownSeconds(finnegan)
+		val stepped = (value.coerceIn(min, maxCooldownSeconds(finnegan)) / COOLDOWN_STEP_SECONDS) * COOLDOWN_STEP_SECONDS
+		return stepped.coerceAtLeast(min)
 	}
+
+	/** Toggling Finnegan shifts the cooldown by the perk's fixed 60 s so the slider keeps matching the same gear. */
+	fun cooldownAfterFinneganToggle(value: Int, finnegan: Boolean): Int =
+		normalizeCooldownSeconds(if (finnegan) value - FINNEGAN_REDUCTION_SECONDS else value + FINNEGAN_REDUCTION_SECONDS, finnegan)
 
 	fun onIncomingGameMessage(message: Component, overlay: Boolean) {
 		if (overlay) return
@@ -115,7 +128,8 @@ object PestTimerFeature {
 		val now = System.currentTimeMillis()
 		val endMs = config?.let(::cooldownEndMs) ?: 0L
 		return "enabled=${config?.pestTimerModuleEnabled == true}, ownGarden=${LocationTracker.isOnOwnGarden}, " +
-			"custom=${config?.pestTimerCustomCooldownEnabled == true}/${config?.pestTimerCustomCooldownSeconds}s, warn=${config?.pestTimerWarnSeconds}s, " +
+			"custom=${config?.pestTimerCustomCooldownEnabled == true}/${config?.pestTimerCustomCooldownSeconds}s, finnegan=${config?.pestTimerFinneganEnabled == true}, " +
+			"warn=${config?.pestTimerWarnSeconds}s, " +
 			"lastSpawn=${if (lastSpawnAtMs > 0L) "${(now - lastSpawnAtMs) / 1_000L}s ago" else "none"}, " +
 			"tab=${if (tabReady) "ready" else if (tabCooldownEndMs > 0L) "${(tabCooldownEndMs - now) / 1_000L}s" else "unknown"}, " +
 			"remaining=${if (endMs > 0L) "${(endMs - now) / 1_000L}s" else "unknown"}, repeating=$repeating, lastEvent=$lastEvent"

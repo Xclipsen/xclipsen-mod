@@ -127,6 +127,7 @@ class BridgeConfig {
 	@JvmField var pestTimerWarnSeconds: Int = 5
 	@JvmField var pestTimerCustomCooldownEnabled: Boolean = true
 	@JvmField var pestTimerCustomCooldownSeconds: Int = 135
+	@JvmField var pestTimerFinneganEnabled: Boolean = false
 	@JvmField var pestTimerRepeatUntilLoadout: Boolean = false
 	@JvmField var pestTimerSoundId: String = "minecraft:block.note_block.pling"
 	@JvmField var pestTimerSoundVolume: Float = 1.0f
@@ -320,6 +321,7 @@ class BridgeConfig {
 		it.pestTimerWarnSeconds = pestTimerWarnSeconds
 		it.pestTimerCustomCooldownEnabled = pestTimerCustomCooldownEnabled
 		it.pestTimerCustomCooldownSeconds = pestTimerCustomCooldownSeconds
+		it.pestTimerFinneganEnabled = pestTimerFinneganEnabled
 		it.pestTimerRepeatUntilLoadout = pestTimerRepeatUntilLoadout
 		it.pestTimerSoundId = pestTimerSoundId
 		it.pestTimerSoundVolume = pestTimerSoundVolume

@@ -585,6 +585,7 @@ class XclipsenConfigScreen(
 		candidate.pestTimerWarnSeconds = workingCopy.pestTimerWarnSeconds
 		candidate.pestTimerCustomCooldownEnabled = workingCopy.pestTimerCustomCooldownEnabled
 		candidate.pestTimerCustomCooldownSeconds = workingCopy.pestTimerCustomCooldownSeconds
+		candidate.pestTimerFinneganEnabled = workingCopy.pestTimerFinneganEnabled
 		candidate.pestTimerRepeatUntilLoadout = workingCopy.pestTimerRepeatUntilLoadout
 		candidate.pestTimerSoundId = SoundCatalog.normalizeSoundId(workingCopy.pestTimerSoundId)
 		candidate.pestTimerSoundVolume = workingCopy.pestTimerSoundVolume
@@ -1106,13 +1107,22 @@ class XclipsenConfigScreen(
 	private fun drawPestTimerSettings(context: GuiGraphics, menu: Bounds, mouseX: Int, mouseY: Int) {
 		drawIntSliderSetting(context, pestTimerWarnBounds(menu), "Warn Before (s)", workingCopy.pestTimerWarnSeconds, PestTimerFeature.MIN_WARN_SECONDS, PestTimerFeature.MAX_WARN_SECONDS, mouseX, mouseY)
 		drawToggleSetting(context, pestTimerCustomBounds(menu), "Custom Cooldown", workingCopy.pestTimerCustomCooldownEnabled, mouseX, mouseY)
+		drawToggleSetting(
+			context,
+			pestTimerFinneganBounds(menu),
+			"Finnegan Perk (-60s)",
+			workingCopy.pestTimerFinneganEnabled,
+			mouseX,
+			mouseY,
+			enabled = workingCopy.pestTimerCustomCooldownEnabled,
+		)
 		drawIntSliderSetting(
 			context,
 			pestTimerCooldownBounds(menu),
 			"Cooldown (s)",
 			workingCopy.pestTimerCustomCooldownSeconds,
-			PestTimerFeature.MIN_COOLDOWN_SECONDS,
-			PestTimerFeature.MAX_COOLDOWN_SECONDS,
+			PestTimerFeature.minCooldownSeconds(workingCopy.pestTimerFinneganEnabled),
+			PestTimerFeature.maxCooldownSeconds(workingCopy.pestTimerFinneganEnabled),
 			mouseX,
 			mouseY,
 			enabled = workingCopy.pestTimerCustomCooldownEnabled,
@@ -1931,8 +1941,8 @@ class XclipsenConfigScreen(
 			SliderDragTarget.PEST_WARN -> SliderKeyboardValue(workingCopy.pestTimerWarnSeconds.toFloat(), PestTimerFeature.MIN_WARN_SECONDS.toFloat(), PestTimerFeature.MAX_WARN_SECONDS.toFloat(), 1.0f)
 			SliderDragTarget.PEST_COOLDOWN -> SliderKeyboardValue(
 				workingCopy.pestTimerCustomCooldownSeconds.toFloat(),
-				PestTimerFeature.MIN_COOLDOWN_SECONDS.toFloat(),
-				PestTimerFeature.MAX_COOLDOWN_SECONDS.toFloat(),
+				PestTimerFeature.minCooldownSeconds(workingCopy.pestTimerFinneganEnabled).toFloat(),
+				PestTimerFeature.maxCooldownSeconds(workingCopy.pestTimerFinneganEnabled).toFloat(),
 				PestTimerFeature.COOLDOWN_STEP_SECONDS.toFloat(),
 			)
 			SliderDragTarget.PEST_VOLUME -> SliderKeyboardValue(workingCopy.pestTimerSoundVolume, 0.0f, 2.0f, 0.05f)
@@ -2712,6 +2722,16 @@ class XclipsenConfigScreen(
 				workingCopy.pestTimerCustomCooldownEnabled = !workingCopy.pestTimerCustomCooldownEnabled
 				return true
 			}
+			if (pestTimerFinneganBounds(menu).contains(mouseX, mouseY)) {
+				if (workingCopy.pestTimerCustomCooldownEnabled) {
+					workingCopy.pestTimerFinneganEnabled = !workingCopy.pestTimerFinneganEnabled
+					workingCopy.pestTimerCustomCooldownSeconds = PestTimerFeature.cooldownAfterFinneganToggle(
+						workingCopy.pestTimerCustomCooldownSeconds,
+						workingCopy.pestTimerFinneganEnabled,
+					)
+				}
+				return true
+			}
 			if (pestTimerCooldownBounds(menu).contains(mouseX, mouseY)) {
 				if (workingCopy.pestTimerCustomCooldownEnabled) {
 					draggingSlider = SliderDragTarget.PEST_COOLDOWN
@@ -3124,7 +3144,7 @@ class XclipsenConfigScreen(
 			SliderDragTarget.SLAYER_ANNOUNCER_VOLUME -> 0.0f
 			SliderDragTarget.SLAYER_ANNOUNCER_PITCH -> 0.1f
 			SliderDragTarget.PEST_WARN -> PestTimerFeature.MIN_WARN_SECONDS.toFloat()
-			SliderDragTarget.PEST_COOLDOWN -> PestTimerFeature.MIN_COOLDOWN_SECONDS.toFloat()
+			SliderDragTarget.PEST_COOLDOWN -> PestTimerFeature.minCooldownSeconds(workingCopy.pestTimerFinneganEnabled).toFloat()
 			SliderDragTarget.PEST_VOLUME -> 0.0f
 			SliderDragTarget.PEST_PITCH -> 0.1f
 		}
@@ -3146,7 +3166,7 @@ class XclipsenConfigScreen(
 			SliderDragTarget.SLAYER_ANNOUNCER_VOLUME -> 2.0f
 			SliderDragTarget.SLAYER_ANNOUNCER_PITCH -> 2.0f
 			SliderDragTarget.PEST_WARN -> PestTimerFeature.MAX_WARN_SECONDS.toFloat()
-			SliderDragTarget.PEST_COOLDOWN -> PestTimerFeature.MAX_COOLDOWN_SECONDS.toFloat()
+			SliderDragTarget.PEST_COOLDOWN -> PestTimerFeature.maxCooldownSeconds(workingCopy.pestTimerFinneganEnabled).toFloat()
 			SliderDragTarget.PEST_VOLUME -> 2.0f
 			SliderDragTarget.PEST_PITCH -> 2.0f
 		}
@@ -3198,7 +3218,8 @@ class XclipsenConfigScreen(
 			SliderDragTarget.SLAYER_ANNOUNCER_VOLUME -> workingCopy.slayerSpawnAnnouncerSoundVolume = value
 			SliderDragTarget.SLAYER_ANNOUNCER_PITCH -> workingCopy.slayerSpawnAnnouncerSoundPitch = value
 			SliderDragTarget.PEST_WARN -> workingCopy.pestTimerWarnSeconds = value.toInt()
-			SliderDragTarget.PEST_COOLDOWN -> workingCopy.pestTimerCustomCooldownSeconds = PestTimerFeature.normalizeCooldownSeconds(kotlin.math.round(value).toInt())
+			SliderDragTarget.PEST_COOLDOWN -> workingCopy.pestTimerCustomCooldownSeconds =
+				PestTimerFeature.normalizeCooldownSeconds(kotlin.math.round(value).toInt(), workingCopy.pestTimerFinneganEnabled)
 			SliderDragTarget.PEST_VOLUME -> workingCopy.pestTimerSoundVolume = value
 			SliderDragTarget.PEST_PITCH -> workingCopy.pestTimerSoundPitch = value
 		}
@@ -3433,11 +3454,13 @@ class XclipsenConfigScreen(
 
 	private fun pestTimerCustomBounds(menu: Bounds): Bounds = settingRowBounds(menu, 1, SETTING_HEIGHT)
 
-	private fun pestTimerCooldownBounds(menu: Bounds): Bounds = settingRowBounds(menu, 2, SETTING_HEIGHT)
+	private fun pestTimerFinneganBounds(menu: Bounds): Bounds = settingRowBounds(menu, 2, SETTING_HEIGHT)
 
-	private fun pestTimerRepeatBounds(menu: Bounds): Bounds = settingRowBounds(menu, 3, SETTING_HEIGHT)
+	private fun pestTimerCooldownBounds(menu: Bounds): Bounds = settingRowBounds(menu, 3, SETTING_HEIGHT)
 
-	private fun pestTimerSoundBounds(menu: Bounds): Bounds = settingRowBounds(menu, 4, SETTING_HEIGHT)
+	private fun pestTimerRepeatBounds(menu: Bounds): Bounds = settingRowBounds(menu, 4, SETTING_HEIGHT)
+
+	private fun pestTimerSoundBounds(menu: Bounds): Bounds = settingRowBounds(menu, 5, SETTING_HEIGHT)
 
 	private fun pestTimerVolumeBounds(menu: Bounds): Bounds {
 		val top = if (soundDropdownOpen) soundListBounds(menu).bottom + SETTING_GAP else pestTimerSoundBounds(menu).bottom + SETTING_GAP
@@ -4142,8 +4165,8 @@ class XclipsenConfigScreen(
 		private const val INVENTORY_PREVIEW_POPUP_HEIGHT = 165
 		private const val CHIMERA_DROP_POPUP_HEIGHT = 380
 		private const val CHIMERA_DROP_POPUP_WITH_DROPDOWN_HEIGHT = 480
-		private const val PEST_TIMER_POPUP_HEIGHT = 300
-		private const val PEST_TIMER_POPUP_WITH_DROPDOWN_HEIGHT = 415
+		private const val PEST_TIMER_POPUP_HEIGHT = 325
+		private const val PEST_TIMER_POPUP_WITH_DROPDOWN_HEIGHT = 440
 		private const val M5_POPUP_HEIGHT = 190
 		private const val DUNGEON_AUTOKICK_POPUP_HEIGHT = 610
 		private const val DUNGEON_AUTOKICK_POPUP_WITH_DROPDOWN_HEIGHT = 690
