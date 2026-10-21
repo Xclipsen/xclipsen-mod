@@ -312,6 +312,10 @@ This draft implementation is retained as history and superseded by the Skyblocke
 - [x] Add the movable plain-text `Pest Timer` HUD element (SkyHanni-style yellow labels and aqua values: last spawn, pest cooldown or Ready/Max Pests/Unknown, average spawn time from up to 20 gaps of at most 10 minutes) with a `Show HUD` toggle, as later requested by the user on 2026-10-21.
 - [x] Integrate config defaults, copy, normalization, working copy, ClickGUI section with sliders, toggles and the shared sound picker, lifecycle hooks, and `/xclipsen dev pesttimer status`.
 
+## Shizo-Style Loadout Auto Close
+
+- [x] `Auto Close Loadout Menu` now closes the Loadouts menu right after the loadout click, like Shizo's Loadout Keybinds `Auto Close`, instead of waiting up to three seconds for the `You equipped <name>!` confirmation; the click packet is queued before the normal close, the safe page-one menu checks stay unchanged, and the confirmation is only recorded for `/xclipsen dev profiles status` (user request 2026-10-21). Shizo's prevent-reopen and inventory-walk options were not adopted.
+
 ## Pest Timer Fixes
 
 - [x] Strip Hypixel's embedded section-sign color codes before matching pest spawn messages and tab list lines; the real message `§6§lYUCK! §25 §2 Pest §7have spawned in §aPlot §7- §b7§7!` never matched before, so the HUD kept showing "No pest spawned since joining." (user report 2026-10-21).

@@ -32,10 +32,7 @@ object ProfilesFeature {
 		GLFW.GLFW_KEY_TAB,
 	)
 
-	@Volatile
-	private var pendingClose: PendingLoadoutClose? = null
 	private var pendingCommands: PendingCommands? = null
-	private var pendingNonce = 0L
 	private var lastFeedbackKey = ""
 	private var lastFeedbackAt = 0L
 	private var lastAutoCloseState = "idle"
@@ -100,7 +97,6 @@ object ProfilesFeature {
 	}
 
 	fun onConfigChanged(config: BridgeConfig) {
-		pendingClose = null
 		pendingCommands = null
 		lastAutoCloseState = "config-changed"
 	}
@@ -126,7 +122,6 @@ object ProfilesFeature {
 				feedback("commands-running", "A Profiles command sequence is still running.")
 				return true
 			}
-			pendingClose = null
 			pendingCommands = PendingCommands(
 				commands = commands,
 				activityProfileId = profile.id,
@@ -143,90 +138,20 @@ object ProfilesFeature {
 		return handleLoadoutBinding(client, loadoutScreen, binding.loadoutSlot, config)
 	}
 
+	/** Records the last "You equipped ...!" confirmation for diagnostics; closing no longer waits for it. */
 	fun onIncomingGameMessage(message: Component, overlay: Boolean, source: String = "game") {
 		if (overlay) return
 		val normalized = normalizeVisibleText(message.string)
 		if (!normalized.startsWith(EQUIPPED_PREFIX, ignoreCase = true) || !normalized.endsWith('!')) return
 		lastConfirmationSource = source
 		lastConfirmationText = takeCodePoints(normalized, MAX_DIAGNOSTIC_MESSAGE_LENGTH)
-		val pending = pendingClose
-		if (pending == null) {
-			lastAutoCloseState = "confirmation-without-pending"
-			return
-		}
-		if (System.currentTimeMillis() > pending.expiresAtMs) {
-			pendingClose = null
-			lastAutoCloseState = "expired"
-			return
-		}
-		if (!normalized.equals("$EQUIPPED_PREFIX${pending.expectedName}!", ignoreCase = true)) {
-			pendingClose = null
-			lastAutoCloseState = "confirmation-mismatch"
-			return
-		}
-
-		val client = Minecraft.getInstance()
-		client.execute {
-			val current = pendingClose
-			val mod = XclipsenIrcBridgeClient.instance
-			val config = mod?.config()
-			if (current?.nonce != pending.nonce) return@execute
-			pendingClose = null
-			if (config == null || !config.profilesModuleEnabled || !config.profilesAutoCloseLoadoutMenu) {
-				lastAutoCloseState = "disabled-before-close"
-				return@execute
-			}
-			if (System.currentTimeMillis() > pending.expiresAtMs || !LocationTracker.isOnHypixelSkyBlock) {
-				lastAutoCloseState = "expired-before-close"
-				return@execute
-			}
-			if (!ClientSessionLifecycle.isCurrent(pending.sessionGeneration) || client.user.profileId != pending.minecraftProfileId) {
-				lastAutoCloseState = "session-changed"
-				return@execute
-			}
-			val screen = currentRecognizedLoadoutScreen(client)
-			if (screen == null) {
-				lastAutoCloseState = "screen-changed"
-				return@execute
-			}
-			lastAutoCloseState = "closed"
-			screen.onClose()
-		}
 	}
 
 	fun onTick(client: Minecraft) {
-		val config = XclipsenIrcBridgeClient.instance?.config()
-		sendNextCommand(client, config)
-		val pending = pendingClose ?: return
-		if (config == null || !config.profilesModuleEnabled || !config.profilesAutoCloseLoadoutMenu) {
-			pendingClose = null
-			lastAutoCloseState = "disabled"
-			return
-		}
-		if (System.currentTimeMillis() > pending.expiresAtMs) {
-			pendingClose = null
-			lastAutoCloseState = "expired"
-			return
-		}
-		if (client.user.profileId != pending.minecraftProfileId || !ClientSessionLifecycle.isCurrent(pending.sessionGeneration)) {
-			pendingClose = null
-			lastAutoCloseState = "session-changed"
-			return
-		}
-		val screen = currentRecognizedLoadoutScreen(client)
-		if (screen == null) {
-			pendingClose = null
-			lastAutoCloseState = "screen-changed"
-			return
-		}
-		if (screen !== pending.screen || screen.menu !== pending.menu || screen.menu.containerId != pending.containerId) {
-			pendingClose = pending.copy(screen = screen, menu = screen.menu, containerId = screen.menu.containerId)
-			lastAutoCloseState = "menu-refreshed"
-		}
+		sendNextCommand(client, XclipsenIrcBridgeClient.instance?.config())
 	}
 
 	fun resetRuntimeState() {
-		pendingClose = null
 		pendingCommands = null
 		lastFeedbackKey = ""
 		lastFeedbackAt = 0L
@@ -281,7 +206,7 @@ object ProfilesFeature {
 			"active=${active?.name ?: "none"}, profiles=${config.activityProfiles.size}, " +
 			"commands=${active?.commandBindings?.size ?: 0}, loadouts=${active?.loadoutBindings?.size ?: 0}, " +
 			"pendingCommands=${pendingCommands?.let { it.commands.size - it.nextIndex } ?: 0}, " +
-			"hud=${config.profilesHudEnabled}, autoClose=${config.profilesAutoCloseLoadoutMenu}, pendingClose=${pendingClose != null}, " +
+			"hud=${config.profilesHudEnabled}, autoClose=${config.profilesAutoCloseLoadoutMenu}, " +
 			"autoCloseState=$lastAutoCloseState, lastConfirmation=$lastConfirmationSource:$lastConfirmationText"
 	}
 
@@ -314,7 +239,6 @@ object ProfilesFeature {
 		config: BridgeConfig,
 	): Boolean {
 		val titleMatch = loadoutTitlePattern.matchEntire(normalizeVisibleText(screen.title.string)) ?: return false
-		pendingClose = null
 		val page = titleMatch.groupValues[1].toIntOrNull() ?: return false
 		val totalPages = titleMatch.groupValues[2].toIntOrNull() ?: return false
 		if (page !in 1..totalPages || totalPages !in 1..12) return false
@@ -357,25 +281,17 @@ object ProfilesFeature {
 			return true
 		}
 
-		if (config.profilesAutoCloseLoadoutMenu) {
-			pendingNonce++
-			pendingClose = PendingLoadoutClose(
-				expectedName = expectedName,
-				screen = screen,
-				menu = menu,
-				containerId = menu.containerId,
-				sessionGeneration = ClientSessionLifecycle.snapshot(),
-				minecraftProfileId = client.user.profileId,
-				expiresAtMs = System.currentTimeMillis() + AUTO_CLOSE_TIMEOUT_MS,
-				nonce = pendingNonce,
-			)
-			lastAutoCloseState = "armed"
+		val gameMode = client.gameMode
+		if (gameMode == null) {
+			feedback("no-game-mode", "Loadout slot $loadoutSlot could not be clicked.")
+			return true
 		}
-		client.gameMode?.handleContainerInput(menu.containerId, menuIndex, 0, ContainerInput.PICKUP, player)
-			?: run {
-				pendingClose = null
-				feedback("no-game-mode", "Loadout slot $loadoutSlot could not be clicked.")
-			}
+		gameMode.handleContainerInput(menu.containerId, menuIndex, 0, ContainerInput.PICKUP, player)
+		if (config.profilesAutoCloseLoadoutMenu) {
+			// Like Shizo: the click is already queued before the close, so the server still equips the loadout.
+			lastAutoCloseState = "closed-after-click:$loadoutSlot"
+			screen.onClose()
+		}
 		return true
 	}
 
@@ -454,20 +370,9 @@ object ProfilesFeature {
 		var nextIndex: Int = 0,
 	)
 
-	private data class PendingLoadoutClose(
-		val expectedName: String,
-		val screen: AbstractContainerScreen<*>,
-		val menu: net.minecraft.world.inventory.AbstractContainerMenu,
-		val containerId: Int,
-		val sessionGeneration: Long,
-		val minecraftProfileId: UUID,
-		val expiresAtMs: Long,
-		val nonce: Long,
-	)
 
 	private const val EQUIP_LORE = "Left-click to equip!"
 	private const val EQUIPPED_PREFIX = "You equipped "
-	private const val AUTO_CLOSE_TIMEOUT_MS = 3_000L
 	private const val COMMAND_INTERVAL_NANOS = 200_000_000L
 	private const val FEEDBACK_THROTTLE_MS = 1_500L
 	private const val MAX_DIAGNOSTIC_MESSAGE_LENGTH = 96
