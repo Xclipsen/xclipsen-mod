@@ -233,31 +233,27 @@ class CustomEspScreen(
 
 	override fun extractRenderState(context: GuiGraphicsExtractor, mouseX: Int, mouseY: Int, delta: Float) {
 		val b = bounds()
-		context.fill(0, 0, width, height, XclipsenUiTokens.SURFACE_EDITOR_OVERLAY)
-		context.fill(b.left, b.top, b.right, b.headerBottom, XclipsenUiTokens.SURFACE_PANEL_HEADER)
-		context.fill(b.left, b.top, b.left + 3, b.headerBottom, XclipsenUiTokens.ACCENT)
-		context.text(font, "CUSTOM ESP", b.left + 10, b.top + 8, XclipsenUiTokens.TEXT_WHITE, true)
+		XclipsenScreenChrome.drawBackdrop(context, width, height)
 		val summary = "${rules.size} rule${if (rules.size == 1) "" else "s"} · ${rules.count { it.enabled }} enabled"
-		val summaryLeft = b.left + 18 + font.width("CUSTOM ESP")
-		context.text(
+		val summaryLeft = b.frameLeft + 18 + font.width(TITLE.uppercase())
+		XclipsenScreenChrome.drawWindow(
+			context,
 			font,
+			b.frameLeft,
+			b.top,
+			b.frameRight,
+			b.frameBottom,
+			TITLE,
 			XclipsenControlRenderer.trimToWidth(font, summary, moduleToggle.x - summaryLeft - 8),
-			summaryLeft,
-			b.top + 8,
-			XclipsenUiTokens.TEXT_MUTED,
-			false,
 		)
-
-		context.fill(b.left, b.bodyTop, b.listRight, b.bodyBottom, XclipsenUiTokens.SURFACE_PANEL_BODY)
-		context.fill(b.editorLeft, b.bodyTop, b.right, b.bodyBottom, XclipsenUiTokens.SURFACE_PANEL_BODY)
-		context.fill(b.left, b.bodyTop, b.listRight, b.bodyTop + 1, XclipsenUiTokens.ACCENT)
-		context.fill(b.editorLeft, b.bodyTop, b.right, b.bodyTop + 1, XclipsenUiTokens.ACCENT)
-		context.text(font, "RULES", b.left + 8, b.bodyTop + 8, XclipsenUiTokens.TEXT_MUTED, false)
+		XclipsenScreenChrome.drawPane(context, font, b.left, b.bodyTop, b.listRight, b.bodyBottom, "Rules")
+		XclipsenScreenChrome.drawPane(context, font, b.editorLeft, b.bodyTop, b.right, b.bodyBottom)
+		XclipsenScreenChrome.drawFooterDivider(context, b.frameLeft, b.frameRight, b.footerTop)
 		if (rules.isEmpty()) {
 			context.centeredText(font, "No rules yet", (b.left + b.listRight) / 2, b.listTop + 16, XclipsenUiTokens.TEXT_PRIMARY)
 			context.centeredText(font, "Press + New", (b.left + b.listRight) / 2, b.listTop + 30, XclipsenUiTokens.TEXT_MUTED)
 		}
-		drawScrollbar(context, b.listRight - 3, b.listTop, b.listBottom, listScroll, (rules.size - visibleRuleRows(b)).coerceAtLeast(0), visibleRuleRows(b), rules.size)
+		XclipsenScreenChrome.drawScrollbar(context, b.listRight - 3, b.listTop, b.listBottom, listScroll, (rules.size - visibleRuleRows(b)).coerceAtLeast(0), visibleRuleRows(b), rules.size)
 
 		context.enableScissor(b.editorLeft, b.editorTop, b.right, b.editorBottom)
 		for (text in editorTexts) {
@@ -268,18 +264,17 @@ class CustomEspScreen(
 			context.centeredText(font, "Select a rule or create one", (b.editorLeft + b.right) / 2, (b.editorTop + b.editorBottom) / 2 - 6, XclipsenUiTokens.TEXT_MUTED)
 		}
 		val viewport = b.editorBottom - b.editorTop
-		drawScrollbar(context, b.right - 3, b.editorTop, b.editorBottom, editorScroll, (editorContentHeight - viewport).coerceAtLeast(0), viewport, editorContentHeight)
+		XclipsenScreenChrome.drawScrollbar(context, b.right - 3, b.editorTop, b.editorBottom, editorScroll, (editorContentHeight - viewport).coerceAtLeast(0), viewport, editorContentHeight)
 
-		if (status.isNotBlank()) {
-			context.text(
-				font,
-				XclipsenControlRenderer.trimToWidth(font, status, cancelButton.x - b.left - 12),
-				b.left + 4,
-				b.footerTop + 8,
-				if (statusError) XclipsenUiTokens.TEXT_ERROR else XclipsenUiTokens.TEXT_SUCCESS,
-				true,
-			)
-		}
+		XclipsenScreenChrome.drawStatus(
+			context,
+			font,
+			status,
+			b.left + 2,
+			b.footerTop + (XclipsenScreenChrome.FOOTER_HEIGHT - font.lineHeight) / 2 + 1,
+			cancelButton.x - b.left - 12,
+			statusError,
+		)
 
 		super.extractRenderState(context, mouseX, mouseY, delta)
 
@@ -417,7 +412,7 @@ class CustomEspScreen(
 	private fun layoutAll() {
 		discardArmed = false
 		val b = bounds()
-		moduleToggle.setRectangle(MODULE_TOGGLE_WIDTH, 18, b.right - MODULE_TOGGLE_WIDTH - 4, b.top + 3)
+		moduleToggle.setRectangle(MODULE_TOGGLE_WIDTH, 18, b.right - MODULE_TOGGLE_WIDTH, b.top + 4)
 		upButton.setRectangle(18, 16, b.listRight - 44, b.bodyTop + 4)
 		downButton.setRectangle(18, 16, b.listRight - 24, b.bodyTop + 4)
 
@@ -432,8 +427,7 @@ class CustomEspScreen(
 		listOf(newButton, copyButton, deleteButton).forEachIndexed { index, button ->
 			button.setRectangle(actionWidth, XclipsenUiTokens.CONTROL_HEIGHT, b.left + 4 + index * (actionWidth + GAP), b.bodyBottom - XclipsenUiTokens.CONTROL_HEIGHT - 4)
 		}
-		saveButton.setRectangle(FOOTER_BUTTON_WIDTH, XclipsenUiTokens.CONTROL_HEIGHT, b.right - FOOTER_BUTTON_WIDTH, b.footerTop + 2)
-		cancelButton.setRectangle(FOOTER_BUTTON_WIDTH, XclipsenUiTokens.CONTROL_HEIGHT, b.right - FOOTER_BUTTON_WIDTH * 2 - GAP, b.footerTop + 2)
+		XclipsenScreenChrome.layoutFooter(b.frameRight, b.frameBottom, cancelButton, saveButton)
 
 		val rule = selectedRule()
 		newButton.active = rules.size < EspRule.MAX_RULES
@@ -920,28 +914,24 @@ class CustomEspScreen(
 		return XclipsenPickerBounds(left, top, left + popupWidth, top + popupHeight)
 	}
 
-	private fun drawScrollbar(context: GuiGraphicsExtractor, x: Int, top: Int, bottom: Int, scroll: Int, maxScroll: Int, visible: Int, total: Int) {
-		if (maxScroll <= 0 || total <= 0) return
-		val trackHeight = bottom - top
-		val thumbHeight = (trackHeight * visible / total).coerceIn(8, trackHeight)
-		val thumbTop = top + (trackHeight - thumbHeight) * scroll / maxScroll
-		context.fill(x, top, x + 2, bottom, XclipsenUiTokens.SURFACE_SETTING)
-		context.fill(x, thumbTop, x + 2, thumbTop + thumbHeight, XclipsenUiTokens.ACCENT)
-	}
-
 	private fun bounds(): Layout {
 		val margin = XclipsenUiTokens.SCREEN_MARGIN
-		val left = margin
-		val right = (width - margin).coerceAtLeast(left + 300)
+		val frameLeft = margin
+		val frameRight = (width - margin).coerceAtLeast(frameLeft + 300)
 		val top = margin
-		val bottom = (height - margin).coerceAtLeast(top + 200)
-		val headerBottom = top + HEADER_HEIGHT
-		val footerTop = bottom - FOOTER_HEIGHT
+		val frameBottom = (height - margin).coerceAtLeast(top + 200)
+		val left = frameLeft + PANE_INSET
+		val right = frameRight - PANE_INSET
+		val headerBottom = top + XclipsenScreenChrome.HEADER_HEIGHT
+		val footerTop = frameBottom - XclipsenScreenChrome.FOOTER_HEIGHT
 		val totalWidth = right - left
 		val listWidth = (totalWidth * 0.3).toInt().coerceIn(140, 230).coerceAtMost(totalWidth - 160)
-		val bodyTop = headerBottom + 4
-		val bodyBottom = footerTop - 4
+		val bodyTop = headerBottom + PANE_INSET
+		val bodyBottom = footerTop - PANE_INSET
 		return Layout(
+			frameLeft = frameLeft,
+			frameRight = frameRight,
+			frameBottom = frameBottom,
 			left = left,
 			right = right,
 			top = top,
@@ -1133,7 +1123,11 @@ class CustomEspScreen(
 
 	private data class EditorText(val text: String, val x: Int, val y: Int, val color: Int, val shadow: Boolean)
 
+	/** The window spans the frame fields; [left]/[right] are the inset content edges used by the panes. */
 	private data class Layout(
+		val frameLeft: Int,
+		val frameRight: Int,
+		val frameBottom: Int,
 		val left: Int,
 		val right: Int,
 		val top: Int,
@@ -1151,9 +1145,8 @@ class CustomEspScreen(
 
 	private companion object {
 		const val DEFAULT_COLOR = 0x36C5F0
-		const val HEADER_HEIGHT = 24
-		const val FOOTER_HEIGHT = 24
-		const val FOOTER_BUTTON_WIDTH = 72
+		const val TITLE = "Custom ESP"
+		const val PANE_INSET = 6
 		const val MODULE_TOGGLE_WIDTH = 120
 		const val RULE_ROW_HEIGHT = 26
 		const val RULE_ROW_GAP = 2
