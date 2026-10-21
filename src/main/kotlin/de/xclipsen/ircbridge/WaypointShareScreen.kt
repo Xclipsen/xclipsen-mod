@@ -1,7 +1,6 @@
 package de.xclipsen.ircbridge
 
 import net.minecraft.client.gui.GuiGraphicsExtractor
-import net.minecraft.client.gui.components.Button
 import net.minecraft.client.gui.screens.Screen
 import net.minecraft.client.input.KeyEvent
 import net.minecraft.client.input.MouseButtonEvent
@@ -27,6 +26,7 @@ class WaypointShareScreen(
 	private var sortWaypoints = false
 	private var busy = false
 	private var listScroll = 0
+	private var gridInputLeft = 0
 	private var status = "Select waypoints to export, or import from the clipboard."
 	private val islandDropdown = XclipsenDropdownPopup(
 		values = islands,
@@ -35,14 +35,14 @@ class WaypointShareScreen(
 		onSelected = ::selectIsland,
 	)
 
-	private lateinit var islandButton: Button
-	private lateinit var overrideButton: Button
-	private lateinit var sortButton: Button
-	private lateinit var importSkyblockerButton: Button
-	private lateinit var exportSkyblockerButton: Button
-	private lateinit var importSkytilsButton: Button
-	private lateinit var importSnoopyButton: Button
-	private lateinit var doneButton: Button
+	private lateinit var islandButton: XclipsenChipButton
+	private lateinit var importSkyblockerButton: XclipsenChipButton
+	private lateinit var importSkytilsButton: XclipsenChipButton
+	private lateinit var importSnoopyButton: XclipsenChipButton
+	private lateinit var overrideToggle: XclipsenToggleButton
+	private lateinit var sortToggle: XclipsenToggleButton
+	private lateinit var exportSkyblockerButton: XclipsenChipButton
+	private lateinit var doneButton: XclipsenChipButton
 
 	init {
 		rebuildEntries()
@@ -50,16 +50,46 @@ class WaypointShareScreen(
 
 	override fun init() {
 		super.init()
-		islandButton = button("") {
-			islandDropdown.toggle()
-			updateButtons()
-		}
-		overrideButton = button("") { overrideIsland = !overrideIsland; updateButtons() }
-		sortButton = button("") { sortWaypoints = !sortWaypoints; updateButtons() }
-		importSkyblockerButton = button("Import Skyblocker") { importClipboard(WaypointImportFormat.SKYBLOCKER) }
-		exportSkyblockerButton = button("Export Skyblocker") { exportClipboard() }
-		importSkytilsButton = button("Import Skytils") { importClipboard(WaypointImportFormat.SKYTILS) }
-		importSnoopyButton = button("Import Snoopy") { importClipboard(WaypointImportFormat.SNOOPY) }
+		islandButton = addRenderableWidget(
+			XclipsenChipButton(
+				{ "Island: ${WaypointFeature.islandDisplayName(selectedIsland)} ${if (islandDropdown.isOpen) "▲" else "▼"}" },
+				{
+					islandDropdown.toggle()
+					updateButtons()
+				},
+				selected = { islandDropdown.isOpen },
+			),
+		)
+		importSkyblockerButton = button("Skyblocker", tooltip = "Import Skyblocker waypoints from the clipboard.") { importClipboard(WaypointImportFormat.SKYBLOCKER) }
+		importSkytilsButton = button("Skytils", tooltip = "Import Skytils waypoints from the clipboard.") { importClipboard(WaypointImportFormat.SKYTILS) }
+		importSnoopyButton = button("Snoopy", tooltip = "Import Snoopy waypoints from the clipboard.") { importClipboard(WaypointImportFormat.SNOOPY) }
+		overrideToggle = addRenderableWidget(
+			XclipsenToggleButton(
+				{ "Override location" },
+				{ overrideIsland },
+				{ value ->
+					overrideIsland = value
+					updateButtons()
+				},
+				"Assign imported groups to the selected island.",
+			),
+		)
+		sortToggle = addRenderableWidget(
+			XclipsenToggleButton(
+				{ "Sort waypoints" },
+				{ sortWaypoints },
+				{ value ->
+					sortWaypoints = value
+					updateButtons()
+				},
+				"Sort imported waypoints by name.",
+			),
+		)
+		exportSkyblockerButton = button(
+			"Skyblocker",
+			XclipsenChipButton.Style.PRIMARY,
+			"Copy the selected waypoints of this island to the clipboard in Skyblocker format.",
+		) { exportClipboard() }
 		doneButton = button("Done") { onClose() }
 		layoutWidgets()
 	}
@@ -71,26 +101,39 @@ class WaypointShareScreen(
 	}
 
 	override fun extractRenderState(context: GuiGraphicsExtractor, mouseX: Int, mouseY: Int, delta: Float) {
-		context.fill(0, 0, width, height, XclipsenUiTokens.SURFACE_EDITOR_OVERLAY)
 		val bounds = bounds()
-		context.fill(bounds.left, bounds.top, bounds.right, bounds.bottom, XclipsenUiTokens.SURFACE_PANEL_BODY)
-		context.fill(bounds.left, bounds.top, bounds.right, bounds.top + 2, XclipsenUiTokens.ACCENT)
-		context.text(font, "SHARE WAYPOINTS", bounds.left + 10, bounds.top + 10, XclipsenUiTokens.TEXT_WHITE, true)
+		XclipsenScreenChrome.drawBackdrop(context, width, height)
+		XclipsenScreenChrome.drawWindow(context, font, bounds.left, bounds.top, bounds.right, bounds.bottom, title.string)
+		XclipsenScreenChrome.drawPane(context, font, bounds.innerLeft, bounds.paneTop, bounds.innerRight, bounds.paneBottom, "Waypoints")
 		drawEntries(context, bounds, mouseX, mouseY)
-		context.text(
+		for ((index, label) in GRID_LABELS.withIndex()) {
+			context.text(
+				font,
+				XclipsenControlRenderer.trimToWidth(font, label, gridInputLeft - bounds.left - WaypointScreenUi.TEXT_INSET - XclipsenUiTokens.SPACING_XS),
+				bounds.left + WaypointScreenUi.TEXT_INSET,
+				gridRowTop(bounds, index) + GRID_LABEL_Y,
+				XclipsenUiTokens.TEXT_MUTED,
+				false,
+			)
+		}
+		XclipsenScreenChrome.drawFooterDivider(context, bounds.left, bounds.right, bounds.footerTop)
+		val statusLeft = bounds.left + WaypointScreenUi.TEXT_INSET
+		XclipsenScreenChrome.drawStatus(
+			context,
 			font,
 			status,
-			bounds.left + 10,
-			bounds.footerTop - 12,
-			if (status.startsWith("Failed") || status.startsWith("No valid")) XclipsenUiTokens.TEXT_ERROR else XclipsenUiTokens.TEXT_MUTED,
-			false,
+			statusLeft,
+			WaypointScreenUi.statusY(font, bounds.bottom),
+			doneButton.x - statusLeft - WaypointScreenUi.GAP,
+			status.startsWith("Failed") || status.startsWith("No valid"),
 		)
 		super.extractRenderState(context, mouseX, mouseY, delta)
-		islandDropdown.draw(context, font, islandButtonBounds(bounds), screenBounds(), mouseX, mouseY)
+		context.nextStratum()
+		islandDropdown.draw(context, font, islandButtonBounds(), screenBounds(), mouseX, mouseY)
 	}
 
 	override fun mouseClicked(click: MouseButtonEvent, doubled: Boolean): Boolean {
-		if (islandDropdown.mouseClicked(click.x().toInt(), click.y().toInt(), islandButtonBounds(bounds()), screenBounds())) {
+		if (islandDropdown.mouseClicked(click.x().toInt(), click.y().toInt(), islandButtonBounds(), screenBounds())) {
 			updateButtons()
 			return true
 		}
@@ -98,11 +141,12 @@ class WaypointShareScreen(
 		val bounds = bounds()
 		val mouseX = click.x().toInt()
 		val mouseY = click.y().toInt()
-		if (mouseX !in bounds.left until bounds.right || mouseY !in bounds.listTop until bounds.listBottom) return false
+		if (mouseX !in bounds.innerLeft until bounds.innerRight || mouseY !in bounds.listTop until bounds.listBottom) return false
 		val entry = entries.getOrNull(listScroll + (mouseY - bounds.listTop) / ROW_HEIGHT) ?: return false
 		when (entry) {
 			is ListEntry.Group -> {
-				if (mouseX in bounds.left + 29 until bounds.left + 29 + CHECKBOX_SIZE) {
+				val checkboxLeft = bounds.rowLeft + WaypointScreenUi.GROUP_CHECKBOX_X
+				if (mouseX in checkboxLeft until checkboxLeft + WaypointScreenUi.CHECKBOX_SIZE) {
 					val allSelected = entry.group.waypoints.isNotEmpty() && entry.group.waypoints.all(selectedWaypoints::contains)
 					if (allSelected) selectedWaypoints.removeAll(entry.group.waypoints.toSet()) else selectedWaypoints.addAll(entry.group.waypoints)
 				} else {
@@ -119,8 +163,8 @@ class WaypointShareScreen(
 
 	override fun mouseScrolled(mouseX: Double, mouseY: Double, horizontalAmount: Double, verticalAmount: Double): Boolean {
 		val bounds = bounds()
-		if (islandDropdown.mouseScrolled(mouseX.toInt(), mouseY.toInt(), verticalAmount, islandButtonBounds(bounds), screenBounds())) return true
-		if (mouseX.toInt() in bounds.left until bounds.right && mouseY.toInt() in bounds.listTop until bounds.listBottom) {
+		if (islandDropdown.mouseScrolled(mouseX.toInt(), mouseY.toInt(), verticalAmount, islandButtonBounds(), screenBounds())) return true
+		if (mouseX.toInt() in bounds.innerLeft until bounds.innerRight && mouseY.toInt() in bounds.listTop until bounds.listBottom) {
 			listScroll = (listScroll - verticalAmount.toInt()).coerceIn(0, (entries.size - visibleRows(bounds)).coerceAtLeast(0))
 			return true
 		}
@@ -136,41 +180,61 @@ class WaypointShareScreen(
 	}
 
 	private fun drawEntries(context: GuiGraphicsExtractor, bounds: Layout, mouseX: Int, mouseY: Int) {
-		context.enableScissor(bounds.left + 6, bounds.listTop, bounds.right - 6, bounds.listBottom)
-		for (slot in 0 until visibleRows(bounds) + 1) {
+		if (entries.isEmpty()) {
+			context.centeredText(
+				font,
+				"No waypoint groups on this island.",
+				(bounds.innerLeft + bounds.innerRight) / 2,
+				(bounds.listTop + bounds.listBottom - font.lineHeight) / 2,
+				XclipsenUiTokens.TEXT_MUTED,
+			)
+			return
+		}
+		val rows = visibleRows(bounds)
+		val maxScroll = (entries.size - rows).coerceAtLeast(0)
+		val mouseInList = mouseY in bounds.listTop until bounds.listBottom
+		context.enableScissor(bounds.innerLeft + 1, bounds.listTop, bounds.innerRight - 1, bounds.listBottom)
+		for (slot in 0 until rows + 1) {
 			val entry = entries.getOrNull(listScroll + slot) ?: break
 			val top = bounds.listTop + slot * ROW_HEIGHT
-			val hovered = mouseX in bounds.left + 8 until bounds.right - 8 && mouseY in top until top + ROW_HEIGHT - 2
-			context.fill(bounds.left + 8, top, bounds.right - 8, top + ROW_HEIGHT - 2, if (hovered) XclipsenUiTokens.SURFACE_HOVER else XclipsenUiTokens.SURFACE_SETTING)
+			val hovered = mouseInList && mouseX in bounds.rowLeft until bounds.rowRight && mouseY in top until top + ROW_HEIGHT
+			XclipsenScreenChrome.drawRow(context, bounds.rowLeft, top, bounds.rowRight, top + ROW_HEIGHT, false, hovered)
+			val textY = top + WaypointScreenUi.ROW_TEXT_Y
+			val checkboxTop = top + WaypointScreenUi.ROW_CHECKBOX_Y
+			val countRight = bounds.rowRight - WaypointScreenUi.ROW_END_INSET
 			when (entry) {
 				is ListEntry.Group -> {
 					val enabledCount = entry.group.waypoints.count(selectedWaypoints::contains)
 					val checked = entry.group.waypoints.isNotEmpty() && enabledCount == entry.group.waypoints.size
-					context.text(font, if (entry.group in expandedGroups) "▼" else "▶", bounds.left + 13, top + 7, XclipsenUiTokens.TEXT_MUTED, false)
-					drawCheckbox(context, bounds.left + 29, top + 5, checked, enabledCount > 0 && !checked)
-					context.text(font, entry.group.name, bounds.left + 47, top + 7, XclipsenUiTokens.TEXT_PRIMARY, false)
+					val checkboxLeft = bounds.rowLeft + WaypointScreenUi.GROUP_CHECKBOX_X
+					val checkboxHovered = hovered && mouseX in checkboxLeft until checkboxLeft + WaypointScreenUi.CHECKBOX_SIZE
+					context.text(font, if (entry.group in expandedGroups) "▼" else "▶", bounds.rowLeft + WaypointScreenUi.ARROW_X, textY, XclipsenUiTokens.TEXT_MUTED, false)
+					WaypointScreenUi.drawCheckbox(context, checkboxLeft, checkboxTop, checked, enabledCount > 0 && !checked, checkboxHovered)
 					val count = "$enabledCount/${entry.group.waypoints.size}"
-					context.text(font, count, bounds.right - 16 - font.width(count), top + 7, XclipsenUiTokens.TEXT_MUTED, false)
+					val countLeft = countRight - font.width(count)
+					val nameLeft = bounds.rowLeft + WaypointScreenUi.GROUP_TEXT_X
+					context.text(font, XclipsenControlRenderer.trimToWidth(font, entry.group.name, countLeft - nameLeft - WaypointScreenUi.GAP), nameLeft, textY, XclipsenUiTokens.TEXT_PRIMARY, false)
+					context.text(font, count, countLeft, textY, XclipsenUiTokens.TEXT_MUTED, false)
 				}
 				is ListEntry.Waypoint -> {
-					drawCheckbox(context, bounds.left + 45, top + 5, entry.waypoint in selectedWaypoints, false)
-					context.text(font, entry.waypoint.name.ifEmpty { "(unnamed)" }, bounds.left + 63, top + 7, XclipsenUiTokens.TEXT_PRIMARY, false)
+					WaypointScreenUi.drawCheckbox(context, bounds.rowLeft + WaypointScreenUi.WAYPOINT_CHECKBOX_X, checkboxTop, entry.waypoint in selectedWaypoints, false, hovered)
 					val coordinates = "${entry.waypoint.x}, ${entry.waypoint.y}, ${entry.waypoint.z}"
-					context.text(font, coordinates, bounds.right - 16 - font.width(coordinates), top + 7, XclipsenUiTokens.TEXT_MUTED, false)
+					val coordinatesLeft = countRight - font.width(coordinates)
+					val nameLeft = bounds.rowLeft + WaypointScreenUi.WAYPOINT_TEXT_X
+					context.text(
+						font,
+						XclipsenControlRenderer.trimToWidth(font, entry.waypoint.name.ifEmpty { "(unnamed)" }, coordinatesLeft - nameLeft - WaypointScreenUi.GAP),
+						nameLeft,
+						textY,
+						XclipsenUiTokens.TEXT_PRIMARY,
+						false,
+					)
+					context.text(font, coordinates, coordinatesLeft, textY, XclipsenUiTokens.TEXT_MUTED, false)
 				}
 			}
 		}
 		context.disableScissor()
-		if (entries.isEmpty()) context.text(font, "No waypoint groups on this island.", bounds.left + 12, bounds.listTop + 9, XclipsenUiTokens.TEXT_DISABLED, false)
-	}
-
-	private fun drawCheckbox(context: GuiGraphicsExtractor, left: Int, top: Int, checked: Boolean, partial: Boolean) {
-		context.fill(left, top, left + CHECKBOX_SIZE, top + CHECKBOX_SIZE, XclipsenUiTokens.BORDER_SUBTLE)
-		context.fill(left + 1, top + 1, left + CHECKBOX_SIZE - 1, top + CHECKBOX_SIZE - 1, XclipsenUiTokens.SURFACE_INPUT)
-		if (checked || partial) {
-			val inset = if (partial) 4 else 3
-			context.fill(left + inset, top + inset, left + CHECKBOX_SIZE - inset, top + CHECKBOX_SIZE - inset, XclipsenUiTokens.ACCENT)
-		}
+		WaypointScreenUi.drawScrollbar(context, bounds.innerRight - 5, bounds.listTop, bounds.listBottom, listScroll, maxScroll, rows, entries.size)
 	}
 
 	private fun importClipboard(format: WaypointImportFormat) {
@@ -229,59 +293,58 @@ class WaypointShareScreen(
 		listScroll = listScroll.coerceIn(0, (entries.size - visibleRows(bounds())).coerceAtLeast(0))
 	}
 
-	private fun button(label: String, press: () -> Unit): Button = addRenderableWidget(
-		Button.builder(Component.literal(label)) { press() }.bounds(0, 0, 120, XclipsenUiTokens.CONTROL_HEIGHT).build(),
-	)
+	private fun button(
+		label: String,
+		style: XclipsenChipButton.Style = XclipsenChipButton.Style.NORMAL,
+		tooltip: String? = null,
+		press: () -> Unit,
+	): XclipsenChipButton = addRenderableWidget(XclipsenChipButton.text(label, style, tooltip, press))
 
 	private fun layoutWidgets() {
 		val bounds = bounds()
-		islandButtonBounds(bounds).let { islandButton.setRectangle(it.right - it.left, it.bottom - it.top, it.left, it.top) }
-		val gap = 4
-		val innerWidth = (bounds.right - bounds.left - 20).coerceAtLeast(1)
-		val optionWidth = ((innerWidth - gap) / 2).coerceAtLeast(1)
-		overrideButton.setRectangle(optionWidth, XclipsenUiTokens.CONTROL_HEIGHT, bounds.left + 10, bounds.footerTop)
-		sortButton.setRectangle(optionWidth, XclipsenUiTokens.CONTROL_HEIGHT, bounds.left + 10 + optionWidth + gap, bounds.footerTop)
-		val importWidth = ((innerWidth - gap) / 2).coerceAtLeast(1)
-		val secondY = bounds.footerTop + XclipsenUiTokens.CONTROL_HEIGHT + gap
-		importSkyblockerButton.setRectangle(importWidth, XclipsenUiTokens.CONTROL_HEIGHT, bounds.left + 10, secondY)
-		exportSkyblockerButton.setRectangle(importWidth, XclipsenUiTokens.CONTROL_HEIGHT, bounds.left + 10 + importWidth + gap, secondY)
-		val thirdY = secondY + XclipsenUiTokens.CONTROL_HEIGHT + gap
-		importSkytilsButton.setRectangle(importWidth, XclipsenUiTokens.CONTROL_HEIGHT, bounds.left + 10, thirdY)
-		importSnoopyButton.setRectangle(importWidth, XclipsenUiTokens.CONTROL_HEIGHT, bounds.left + 10 + importWidth + gap, thirdY)
-		doneButton.setRectangle(100, XclipsenUiTokens.CONTROL_HEIGHT, bounds.right - 110, bounds.bottom - 26)
+		islandButton.setRectangle(bounds.innerRight - bounds.innerLeft, XclipsenUiTokens.CONTROL_HEIGHT, bounds.innerLeft, bounds.toolbarTop)
+		val labelWidth = GRID_LABELS.maxOf { font.width(it) }
+		gridInputLeft = (bounds.left + WaypointScreenUi.TEXT_INSET + labelWidth + XclipsenUiTokens.SPACING_XL).coerceAtMost(bounds.innerRight - 1)
+		WaypointScreenUi.layoutRow(
+			gridInputLeft,
+			bounds.innerRight,
+			gridRowTop(bounds, 0),
+			listOf(importSkyblockerButton to 0, importSkytilsButton to 0, importSnoopyButton to 0),
+		)
+		WaypointScreenUi.layoutRow(gridInputLeft, bounds.innerRight, gridRowTop(bounds, 1), listOf(overrideToggle to 0, sortToggle to 0))
+		exportSkyblockerButton.setRectangle(importSkyblockerButton.width, XclipsenUiTokens.CONTROL_HEIGHT, gridInputLeft, gridRowTop(bounds, 2))
+		XclipsenScreenChrome.layoutFooter(bounds.right, bounds.bottom, doneButton)
 		updateButtons()
 	}
 
 	private fun updateButtons() {
 		if (busy) islandDropdown.close()
-		islandButton.message = Component.literal("Island: ${WaypointFeature.islandDisplayName(selectedIsland)} ${if (islandDropdown.isOpen) "▲" else "▼"}")
-		overrideButton.message = Component.literal("Override location: ${if (overrideIsland) "On" else "Off"}")
-		sortButton.message = Component.literal("Sort waypoints: ${if (sortWaypoints) "On" else "Off"}")
-		listOf(islandButton, overrideButton, sortButton, importSkyblockerButton, exportSkyblockerButton, importSkytilsButton, importSnoopyButton, doneButton)
+		listOf(islandButton, importSkyblockerButton, importSkytilsButton, importSnoopyButton, overrideToggle, sortToggle, exportSkyblockerButton, doneButton)
 			.forEach { it.active = !busy }
 	}
 
 	private fun visibleRows(bounds: Layout): Int = ((bounds.listBottom - bounds.listTop) / ROW_HEIGHT).coerceAtLeast(1)
 
-	private fun islandButtonBounds(bounds: Layout) = XclipsenPickerBounds(
-		bounds.left + 10,
-		bounds.controlsTop,
-		bounds.right - 10,
-		bounds.controlsTop + XclipsenUiTokens.CONTROL_HEIGHT,
-	)
+	private fun gridRowTop(bounds: Layout, row: Int): Int = bounds.gridTop + row * (XclipsenUiTokens.CONTROL_HEIGHT + WaypointScreenUi.ROW_SPACING)
+
+	private fun islandButtonBounds() = XclipsenPickerBounds(islandButton.x, islandButton.y, islandButton.right, islandButton.bottom)
 
 	private fun screenBounds() = XclipsenPickerBounds(0, 0, width, height)
 
 	private fun bounds(): Layout {
-		val panelWidth = (width - 20).coerceAtLeast(1).coerceAtMost(680)
-		val panelHeight = (height - 20).coerceAtLeast(1).coerceAtMost(520)
+		val panelWidth = (width - XclipsenUiTokens.SCREEN_MARGIN * 2).coerceAtLeast(1).coerceAtMost(MAX_PANEL_WIDTH)
+		val panelHeight = (height - XclipsenUiTokens.SCREEN_MARGIN * 2).coerceAtLeast(1).coerceAtMost(MAX_PANEL_HEIGHT)
 		val left = (width - panelWidth) / 2
 		val top = (height - panelHeight) / 2
 		val right = left + panelWidth
 		val bottom = top + panelHeight
-		val controlsTop = top + 28
-		val footerTop = bottom - (XclipsenUiTokens.CONTROL_HEIGHT * 4 + 18)
-		return Layout(left, top, right, bottom, controlsTop, controlsTop + 36, (footerTop - 20).coerceAtLeast(controlsTop + 37), footerTop)
+		val toolbarTop = top + XclipsenScreenChrome.HEADER_HEIGHT + XclipsenUiTokens.SPACING_MD
+		val footerTop = bottom - XclipsenScreenChrome.FOOTER_HEIGHT
+		val gridHeight = GRID_LABELS.size * XclipsenUiTokens.CONTROL_HEIGHT + (GRID_LABELS.size - 1) * WaypointScreenUi.ROW_SPACING
+		val gridTop = footerTop - XclipsenUiTokens.SPACING_SM - gridHeight
+		val paneTop = toolbarTop + XclipsenUiTokens.CONTROL_HEIGHT + XclipsenUiTokens.SPACING_SM
+		val paneBottom = (gridTop - XclipsenUiTokens.SPACING_MD).coerceAtLeast(paneTop + WaypointScreenUi.PANE_CAPTION_HEIGHT + 2)
+		return Layout(left, top, right, bottom, toolbarTop, paneTop, paneBottom, gridTop, footerTop)
 	}
 
 	private data class Layout(
@@ -289,14 +352,25 @@ class WaypointShareScreen(
 		val top: Int,
 		val right: Int,
 		val bottom: Int,
-		val controlsTop: Int,
-		val listTop: Int,
-		val listBottom: Int,
+		val toolbarTop: Int,
+		val paneTop: Int,
+		val paneBottom: Int,
+		val gridTop: Int,
 		val footerTop: Int,
-	)
+	) {
+		val innerLeft: Int get() = left + WaypointScreenUi.CONTROL_INSET
+		val innerRight: Int get() = right - WaypointScreenUi.CONTROL_INSET
+		val listTop: Int get() = paneTop + WaypointScreenUi.PANE_CAPTION_HEIGHT
+		val listBottom: Int get() = paneBottom - 1
+		val rowLeft: Int get() = innerLeft + 1
+		val rowRight: Int get() = innerRight - WaypointScreenUi.SCROLLBAR_GUTTER
+	}
 
 	private companion object {
-		const val ROW_HEIGHT = 24
-		const val CHECKBOX_SIZE = 12
+		const val MAX_PANEL_WIDTH = 680
+		const val MAX_PANEL_HEIGHT = 520
+		const val ROW_HEIGHT = WaypointScreenUi.LIST_ROW_HEIGHT
+		const val GRID_LABEL_Y = 6
+		val GRID_LABELS = listOf("Import", "Import options", "Export")
 	}
 }

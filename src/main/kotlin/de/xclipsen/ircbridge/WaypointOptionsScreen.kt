@@ -2,7 +2,6 @@ package de.xclipsen.ircbridge
 
 import net.minecraft.client.gui.GuiGraphicsExtractor
 import net.minecraft.client.gui.components.AbstractWidget
-import net.minecraft.client.gui.components.Button
 import net.minecraft.client.gui.components.EditBox
 import net.minecraft.client.gui.screens.Screen
 import net.minecraft.client.input.KeyEvent
@@ -21,21 +20,21 @@ class WaypointOptionsScreen(
 	private var allowGoingBackwards = config.waypointAllowGoingBackwards
 	private var chatWaypoints = config.waypointChatEnabled
 	private var status = ""
-	private var scrollOffset = 0
+	private val form = WaypointForm(LABELS, MAX_PANEL_WIDTH, MAX_PANEL_HEIGHT)
 	private val colorPicker = XclipsenColorPickerPopup("LINE COLOR", { lineColorField.value }, { lineColorField.value = it })
 
-	private lateinit var defaultTypeButton: Button
-	private lateinit var renderLineButton: Button
+	private lateinit var defaultTypeButton: XclipsenChipButton
+	private lateinit var renderLineToggle: XclipsenToggleButton
 	private lateinit var lineColorField: EditBox
-	private lateinit var colorButton: Button
+	private lateinit var colorButton: XclipsenChipButton
 	private lateinit var lineOpacityField: EditBox
 	private lateinit var lineWidthField: EditBox
-	private lateinit var allowSkippingButton: Button
-	private lateinit var allowBackwardsButton: Button
+	private lateinit var allowSkippingToggle: XclipsenToggleButton
+	private lateinit var allowBackwardsToggle: XclipsenToggleButton
 	private lateinit var activationRadiusField: EditBox
-	private lateinit var chatWaypointsButton: Button
-	private lateinit var doneButton: Button
-	private lateinit var cancelButton: Button
+	private lateinit var chatWaypointsToggle: XclipsenToggleButton
+	private lateinit var cancelButton: XclipsenChipButton
+	private lateinit var doneButton: XclipsenChipButton
 	private val optionWidgets = ArrayList<AbstractWidget>()
 
 	private val targetConfig = config
@@ -43,28 +42,40 @@ class WaypointOptionsScreen(
 	override fun init() {
 		super.init()
 		optionWidgets.clear()
-		defaultTypeButton = button("") { defaultType = defaultType.next(); updateButtons() }
-		renderLineButton = button("") { renderLine = !renderLine; updateButtons() }
-		lineColorField = field(targetConfig.waypointLineColorHex, 7)
-		colorButton = button("Picker", colorPicker::toggle)
-		lineOpacityField = field(formatFloat(targetConfig.waypointLineAlpha), 5)
-		lineWidthField = field(formatFloat(targetConfig.waypointLineWidth), 5)
-		allowSkippingButton = button("") { allowSkipping = !allowSkipping; updateButtons() }
-		allowBackwardsButton = button("") { allowGoingBackwards = !allowGoingBackwards; updateButtons() }
-		activationRadiusField = field(formatFloat(targetConfig.waypointActivationRadius), 5)
-		chatWaypointsButton = button("") { chatWaypoints = !chatWaypoints; updateButtons() }
-		doneButton = button("Done") { save() }
-		cancelButton = button("Cancel") { onClose() }
+		defaultTypeButton = addRenderableWidget(
+			XclipsenChipButton({ defaultType.displayName }, { defaultType = defaultType.next() }, tooltip = "Click to cycle the type used for new groups."),
+		)
+		renderLineToggle = toggle({ renderLine }, { renderLine = it })
+		lineColorField = field(targetConfig.waypointLineColorHex, 7, "#RRGGBB")
+		lineColorField.setResponder(::updateColorFieldColor)
+		updateColorFieldColor(lineColorField.value)
+		colorButton = addRenderableWidget(
+			XclipsenChipButton(
+				{ "Picker" },
+				colorPicker::toggle,
+				selected = { colorPicker.isOpen },
+				swatch = { ClientColor.parseRgb(lineColorField.value) },
+				tooltip = "Open the color picker.",
+			),
+		)
+		lineOpacityField = field(formatFloat(targetConfig.waypointLineAlpha), 5, "0 - 1")
+		lineWidthField = field(formatFloat(targetConfig.waypointLineWidth), 5, "1 - 15")
+		allowSkippingToggle = toggle({ allowSkipping }, { allowSkipping = it })
+		allowBackwardsToggle = toggle({ allowGoingBackwards }, { allowGoingBackwards = it })
+		activationRadiusField = field(formatFloat(targetConfig.waypointActivationRadius), 5, "1 - 10")
+		chatWaypointsToggle = toggle({ chatWaypoints }, { chatWaypoints = it })
+		cancelButton = addRenderableWidget(XclipsenChipButton.text("Cancel") { onClose() })
+		doneButton = addRenderableWidget(XclipsenChipButton.text("Done", XclipsenChipButton.Style.PRIMARY) { save() })
 		optionWidgets += listOf(
 			defaultTypeButton,
-			renderLineButton,
+			renderLineToggle,
 			lineColorField,
 			lineOpacityField,
 			lineWidthField,
-			allowSkippingButton,
-			allowBackwardsButton,
+			allowSkippingToggle,
+			allowBackwardsToggle,
 			activationRadiusField,
-			chatWaypointsButton,
+			chatWaypointsToggle,
 		)
 		layoutWidgets()
 	}
@@ -73,7 +84,6 @@ class WaypointOptionsScreen(
 
 	// Resizing or returning from a child screen only re-lays out the existing widgets so typed values survive.
 	override fun repositionElements() {
-		scrollOffset = scrollOffset.coerceIn(0, maxScroll(bounds()))
 		layoutWidgets()
 	}
 
@@ -82,22 +92,11 @@ class WaypointOptionsScreen(
 	}
 
 	override fun extractRenderState(context: GuiGraphicsExtractor, mouseX: Int, mouseY: Int, delta: Float) {
-		context.fill(0, 0, width, height, XclipsenUiTokens.SURFACE_EDITOR_OVERLAY)
-		val bounds = bounds()
-		context.fill(bounds.left, bounds.top, bounds.right, bounds.bottom, XclipsenUiTokens.SURFACE_PANEL_BODY)
-		context.fill(bounds.left, bounds.top, bounds.right, bounds.top + 2, XclipsenUiTokens.ACCENT)
-		context.text(font, "WAYPOINT OPTIONS", bounds.left + 10, bounds.top + 10, XclipsenUiTokens.TEXT_WHITE, true)
-		context.enableScissor(bounds.left, bounds.contentTop, bounds.right, bounds.contentBottom)
-		for ((index, label) in LABELS.withIndex()) {
-			val y = bounds.contentTop + index * ROW_GAP - scrollOffset
-			if (y + XclipsenUiTokens.CONTROL_HEIGHT >= bounds.contentTop && y < bounds.contentBottom) {
-				context.text(font, label, bounds.left + 14, y + 6, XclipsenUiTokens.TEXT_MUTED, false)
-			}
-		}
-		context.disableScissor()
-		if (status.isNotBlank()) context.text(font, status, bounds.left + 14, bounds.bottom - 52, XclipsenUiTokens.TEXT_ERROR, false)
+		val frame = form.frame(font, width, height)
+		form.drawBehindWidgets(context, font, width, height, frame, title.string, null, status, cancelButton.x)
 		super.extractRenderState(context, mouseX, mouseY, delta)
-		colorPicker.draw(context, font, colorPopupBounds())
+		context.nextStratum()
+		colorPicker.draw(context, font, colorPopupBounds(frame))
 	}
 
 	override fun mouseClicked(click: MouseButtonEvent, doubled: Boolean): Boolean {
@@ -117,9 +116,7 @@ class WaypointOptionsScreen(
 
 	override fun mouseScrolled(mouseX: Double, mouseY: Double, horizontalAmount: Double, verticalAmount: Double): Boolean {
 		if (colorPicker.isOpen) return super.mouseScrolled(mouseX, mouseY, horizontalAmount, verticalAmount)
-		val bounds = bounds()
-		if (mouseX.toInt() in bounds.left until bounds.right && mouseY.toInt() in bounds.contentTop until bounds.contentBottom) {
-			scrollOffset = (scrollOffset - verticalAmount.toInt() * ROW_GAP).coerceIn(0, maxScroll(bounds))
+		if (form.mouseScrolled(form.frame(font, width, height), mouseX, mouseY, verticalAmount)) {
 			layoutWidgets()
 			return true
 		}
@@ -165,66 +162,43 @@ class WaypointOptionsScreen(
 		minecraft.setScreen(parent)
 	}
 
-	private fun field(value: String, maxLength: Int): EditBox = addRenderableWidget(
+	private fun field(value: String, maxLength: Int, hint: String): EditBox = addRenderableWidget(
 		EditBox(font, 0, 0, 160, XclipsenUiTokens.CONTROL_HEIGHT, Component.empty()).also {
 			it.setMaxLength(maxLength)
 			it.value = value
+			it.setHint(Component.literal(hint))
 			it.setBordered(true)
 		},
 	)
 
-	private fun button(label: String, press: () -> Unit): Button = addRenderableWidget(
-		Button.builder(Component.literal(label)) { press() }.bounds(0, 0, 120, XclipsenUiTokens.CONTROL_HEIGHT).build(),
+	private fun toggle(value: () -> Boolean, setter: (Boolean) -> Unit): XclipsenToggleButton = addRenderableWidget(
+		XclipsenToggleButton({ WaypointScreenUi.onOff(value()) }, value, setter),
 	)
 
+	private fun updateColorFieldColor(value: String) {
+		lineColorField.setTextColor(if (ClientColor.parseRgb(value) != null) XclipsenUiTokens.TEXT_PRIMARY else XclipsenUiTokens.TEXT_ERROR)
+	}
+
 	private fun layoutWidgets() {
-		val bounds = bounds()
-		val inputX = bounds.left + 132
-		val inputWidth = (bounds.right - inputX - 14).coerceAtLeast(1)
+		val frame = form.frame(font, width, height)
+		form.clampScroll(frame)
 		for ((index, widget) in optionWidgets.withIndex()) {
-			val y = bounds.contentTop + index * ROW_GAP - scrollOffset
-			val widgetWidth = if (widget == lineColorField) (inputWidth - 86).coerceAtLeast(1) else inputWidth
-			widget.setRectangle(widgetWidth, XclipsenUiTokens.CONTROL_HEIGHT, inputX, y)
-			widget.visible = y >= bounds.contentTop && y + XclipsenUiTokens.CONTROL_HEIGHT <= bounds.contentBottom
+			if (widget === lineColorField) form.placeWithSide(frame, index, lineColorField, colorButton) else form.place(frame, index, widget)
 		}
-		colorButton.setRectangle(80, XclipsenUiTokens.CONTROL_HEIGHT, bounds.right - 94, lineColorField.y)
-		colorButton.visible = lineColorField.visible
-		doneButton.setRectangle(82, XclipsenUiTokens.CONTROL_HEIGHT, bounds.right - 178, bounds.bottom - 28)
-		cancelButton.setRectangle(82, XclipsenUiTokens.CONTROL_HEIGHT, bounds.right - 90, bounds.bottom - 28)
-		updateButtons()
+		XclipsenScreenChrome.layoutFooter(frame.right, frame.bottom, cancelButton, doneButton)
 	}
 
-	private fun updateButtons() {
-		defaultTypeButton.message = Component.literal(defaultType.displayName)
-		renderLineButton.message = Component.literal(if (renderLine) "On" else "Off")
-		allowSkippingButton.message = Component.literal(if (allowSkipping) "On" else "Off")
-		allowBackwardsButton.message = Component.literal(if (allowGoingBackwards) "On" else "Off")
-		chatWaypointsButton.message = Component.literal(if (chatWaypoints) "On" else "Off")
-	}
-
-	private fun colorPopupBounds(): XclipsenPickerBounds {
-		val bounds = bounds()
-		val popupWidth = (bounds.right - bounds.left - 16).coerceAtLeast(1).coerceAtMost(250)
-		val popupHeight = (bounds.bottom - bounds.top - 16).coerceAtLeast(1).coerceAtMost(190)
-		return XclipsenPickerBounds(bounds.right - popupWidth - 8, bounds.top + 8, bounds.right - 8, bounds.top + 8 + popupHeight)
-	}
-
-	private fun maxScroll(bounds: Layout): Int = (LABELS.size * ROW_GAP - (bounds.contentBottom - bounds.contentTop)).coerceAtLeast(0)
-
-	private fun bounds(): Layout {
-		val panelWidth = (width - 20).coerceAtLeast(1).coerceAtMost(480)
-		val panelHeight = (height - 20).coerceAtLeast(1).coerceAtMost(360)
-		val left = (width - panelWidth) / 2
-		val top = (height - panelHeight) / 2
-		return Layout(left, top, left + panelWidth, top + panelHeight, top + 36, top + panelHeight - 58)
+	private fun colorPopupBounds(frame: WaypointForm.Frame = form.frame(font, width, height)): XclipsenPickerBounds {
+		val popupWidth = (frame.right - frame.left - 16).coerceAtLeast(1).coerceAtMost(250)
+		val popupHeight = (frame.bottom - frame.top - 16).coerceAtLeast(1).coerceAtMost(190)
+		return XclipsenPickerBounds(frame.right - popupWidth - 8, frame.top + 8, frame.right - 8, frame.top + 8 + popupHeight)
 	}
 
 	private fun formatFloat(value: Float): String = if (value % 1f == 0f) value.toInt().toString() else value.toString().trimEnd('0').trimEnd('.')
 
-	private data class Layout(val left: Int, val top: Int, val right: Int, val bottom: Int, val contentTop: Int, val contentBottom: Int)
-
 	private companion object {
-		const val ROW_GAP = 29
+		const val MAX_PANEL_WIDTH = 480
+		const val MAX_PANEL_HEIGHT = 360
 		val LABELS = listOf(
 			"Default type",
 			"Route line",

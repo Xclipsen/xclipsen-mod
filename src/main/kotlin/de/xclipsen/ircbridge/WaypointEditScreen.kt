@@ -1,7 +1,7 @@
 package de.xclipsen.ircbridge
 
 import net.minecraft.client.gui.GuiGraphicsExtractor
-import net.minecraft.client.gui.components.Button
+import net.minecraft.client.gui.components.AbstractWidget
 import net.minecraft.client.gui.components.EditBox
 import net.minecraft.client.gui.screens.Screen
 import net.minecraft.client.input.KeyEvent
@@ -16,8 +16,9 @@ class WaypointEditScreen(
 	private val onSave: (XclipsenWaypoint) -> Unit,
 ) : Screen(Component.literal(if (creating) "New Waypoint" else "Edit Waypoint")) {
 	private val working = initial.copy()
+	private val subtitle = if (creating) null else initial.name.ifEmpty { null }
 	private var status = ""
-	private var scrollOffset = 0
+	private val form = WaypointForm(LABELS, MAX_PANEL_WIDTH, MAX_PANEL_HEIGHT)
 	private val colorPicker = XclipsenColorPickerPopup("COLOR", { colorField.value }, { colorField.value = it })
 
 	private lateinit var nameField: EditBox
@@ -25,24 +26,36 @@ class WaypointEditScreen(
 	private lateinit var yField: EditBox
 	private lateinit var zField: EditBox
 	private lateinit var colorField: EditBox
+	private lateinit var colorButton: XclipsenChipButton
 	private lateinit var alphaField: EditBox
-	private lateinit var enabledButton: Button
-	private lateinit var colorButton: Button
-	private lateinit var saveButton: Button
-	private lateinit var cancelButton: Button
+	private lateinit var enabledToggle: XclipsenToggleButton
+	private lateinit var cancelButton: XclipsenChipButton
+	private lateinit var saveButton: XclipsenChipButton
 
 	override fun init() {
 		super.init()
-		nameField = field(working.name, WaypointFeature.MAX_WAYPOINT_NAME_LENGTH)
-		xField = field(working.x.toString(), 10)
-		yField = field(working.y.toString(), 6)
-		zField = field(working.z.toString(), 10)
-		colorField = field(working.colorHex, 7)
-		alphaField = field(formatFloat(working.alpha), 5)
-		enabledButton = button("") { working.enabled = !working.enabled; updateButtons() }
-		colorButton = button("Picker", colorPicker::toggle)
-		saveButton = button(if (creating) "Create" else "Apply") { save() }
-		cancelButton = button("Cancel") { onClose() }
+		nameField = field(working.name, WaypointFeature.MAX_WAYPOINT_NAME_LENGTH, "Waypoint name")
+		xField = field(working.x.toString(), 10, "X")
+		yField = field(working.y.toString(), 6, "Y")
+		zField = field(working.z.toString(), 10, "Z")
+		colorField = field(working.colorHex, 7, "#RRGGBB")
+		colorField.setResponder(::updateColorFieldColor)
+		updateColorFieldColor(colorField.value)
+		colorButton = addRenderableWidget(
+			XclipsenChipButton(
+				{ "Picker" },
+				colorPicker::toggle,
+				selected = { colorPicker.isOpen },
+				swatch = { ClientColor.parseRgb(colorField.value) },
+				tooltip = "Open the color picker.",
+			),
+		)
+		alphaField = field(formatFloat(working.alpha), 5, "0 - 1")
+		enabledToggle = addRenderableWidget(
+			XclipsenToggleButton({ WaypointScreenUi.onOff(working.enabled) }, { working.enabled }, { working.enabled = it }),
+		)
+		cancelButton = addRenderableWidget(XclipsenChipButton.text("Cancel") { onClose() })
+		saveButton = addRenderableWidget(XclipsenChipButton.text(if (creating) "Create" else "Apply", XclipsenChipButton.Style.PRIMARY) { save() })
 		layoutWidgets()
 	}
 
@@ -50,7 +63,6 @@ class WaypointEditScreen(
 
 	// Resizing or returning from a child screen only re-lays out the existing widgets so typed values survive.
 	override fun repositionElements() {
-		scrollOffset = scrollOffset.coerceIn(0, maxScroll(bounds()))
 		layoutWidgets()
 	}
 
@@ -59,22 +71,11 @@ class WaypointEditScreen(
 	}
 
 	override fun extractRenderState(context: GuiGraphicsExtractor, mouseX: Int, mouseY: Int, delta: Float) {
-		context.fill(0, 0, width, height, XclipsenUiTokens.SURFACE_EDITOR_OVERLAY)
-		val bounds = bounds()
-		context.fill(bounds.left, bounds.top, bounds.right, bounds.bottom, XclipsenUiTokens.SURFACE_PANEL_BODY)
-		context.fill(bounds.left, bounds.top, bounds.right, bounds.top + 2, XclipsenUiTokens.ACCENT)
-		context.text(font, if (creating) "NEW WAYPOINT" else "EDIT WAYPOINT", bounds.left + 10, bounds.top + 10, XclipsenUiTokens.TEXT_WHITE, true)
-		context.enableScissor(bounds.left, bounds.contentTop, bounds.right, bounds.contentBottom)
-		for ((index, label) in LABELS.withIndex()) {
-			val y = bounds.contentTop + index * ROW_GAP - scrollOffset
-			if (y + XclipsenUiTokens.CONTROL_HEIGHT >= bounds.contentTop && y < bounds.contentBottom) {
-				context.text(font, label, bounds.left + 14, y + 6, XclipsenUiTokens.TEXT_MUTED, false)
-			}
-		}
-		context.disableScissor()
-		if (status.isNotBlank()) context.text(font, status, bounds.left + 14, bounds.bottom - 52, XclipsenUiTokens.TEXT_ERROR, false)
+		val frame = form.frame(font, width, height)
+		form.drawBehindWidgets(context, font, width, height, frame, title.string, subtitle, status, cancelButton.x)
 		super.extractRenderState(context, mouseX, mouseY, delta)
-		colorPicker.draw(context, font, colorPopupBounds())
+		context.nextStratum()
+		colorPicker.draw(context, font, colorPopupBounds(frame))
 	}
 
 	override fun mouseClicked(click: MouseButtonEvent, doubled: Boolean): Boolean {
@@ -94,9 +95,7 @@ class WaypointEditScreen(
 
 	override fun mouseScrolled(mouseX: Double, mouseY: Double, horizontalAmount: Double, verticalAmount: Double): Boolean {
 		if (colorPicker.isOpen) return super.mouseScrolled(mouseX, mouseY, horizontalAmount, verticalAmount)
-		val bounds = bounds()
-		if (mouseX.toInt() in bounds.left until bounds.right && mouseY.toInt() in bounds.contentTop until bounds.contentBottom) {
-			scrollOffset = (scrollOffset - verticalAmount.toInt() * ROW_GAP).coerceIn(0, maxScroll(bounds))
+		if (form.mouseScrolled(form.frame(font, width, height), mouseX, mouseY, verticalAmount)) {
 			layoutWidgets()
 			return true
 		}
@@ -108,38 +107,27 @@ class WaypointEditScreen(
 		return super.keyPressed(input)
 	}
 
-	private fun field(value: String, maxLength: Int): EditBox = addRenderableWidget(
+	private fun field(value: String, maxLength: Int, hint: String): EditBox = addRenderableWidget(
 		EditBox(font, 0, 0, 180, XclipsenUiTokens.CONTROL_HEIGHT, Component.empty()).also {
 			it.setMaxLength(maxLength)
 			it.value = value
+			it.setHint(Component.literal(hint))
 			it.setBordered(true)
 		},
 	)
 
-	private fun button(label: String, press: () -> Unit): Button = addRenderableWidget(
-		Button.builder(Component.literal(label)) { press() }.bounds(0, 0, 80, XclipsenUiTokens.CONTROL_HEIGHT).build(),
-	)
-
-	private fun layoutWidgets() {
-		val bounds = bounds()
-		val inputX = bounds.left + 92
-		val inputWidth = (bounds.right - inputX - 14).coerceAtLeast(1)
-		val widgets = listOf(nameField, xField, yField, zField, colorField, alphaField, enabledButton)
-		for ((index, widget) in widgets.withIndex()) {
-			val y = bounds.contentTop + index * ROW_GAP - scrollOffset
-			val width = if (widget == colorField) (inputWidth - 86).coerceAtLeast(1) else inputWidth
-			widget.setRectangle(width, XclipsenUiTokens.CONTROL_HEIGHT, inputX, y)
-			widget.visible = y >= bounds.contentTop && y + XclipsenUiTokens.CONTROL_HEIGHT <= bounds.contentBottom
-		}
-		colorButton.setRectangle(80, XclipsenUiTokens.CONTROL_HEIGHT, bounds.right - 94, colorField.y)
-		colorButton.visible = colorField.visible
-		saveButton.setRectangle(82, XclipsenUiTokens.CONTROL_HEIGHT, bounds.right - 178, bounds.bottom - 28)
-		cancelButton.setRectangle(82, XclipsenUiTokens.CONTROL_HEIGHT, bounds.right - 90, bounds.bottom - 28)
-		updateButtons()
+	private fun updateColorFieldColor(value: String) {
+		colorField.setTextColor(if (ClientColor.parseRgb(value) != null) XclipsenUiTokens.TEXT_PRIMARY else XclipsenUiTokens.TEXT_ERROR)
 	}
 
-	private fun updateButtons() {
-		enabledButton.message = Component.literal(if (working.enabled) "On" else "Off")
+	private fun layoutWidgets() {
+		val frame = form.frame(font, width, height)
+		form.clampScroll(frame)
+		val rows: List<AbstractWidget> = listOf(nameField, xField, yField, zField, colorField, alphaField, enabledToggle)
+		for ((index, widget) in rows.withIndex()) {
+			if (widget === colorField) form.placeWithSide(frame, index, colorField, colorButton) else form.place(frame, index, widget)
+		}
+		XclipsenScreenChrome.layoutFooter(frame.right, frame.bottom, cancelButton, saveButton)
 	}
 
 	private fun save() {
@@ -171,29 +159,17 @@ class WaypointEditScreen(
 		minecraft.setScreen(parent)
 	}
 
-	private fun colorPopupBounds(): XclipsenPickerBounds {
-		val bounds = bounds()
-		val popupWidth = (bounds.right - bounds.left - 16).coerceAtLeast(1).coerceAtMost(250)
-		val popupHeight = (bounds.bottom - bounds.top - 16).coerceAtLeast(1).coerceAtMost(190)
-		return XclipsenPickerBounds(bounds.right - popupWidth - 8, bounds.top + 8, bounds.right - 8, bounds.top + 8 + popupHeight)
-	}
-
-	private fun maxScroll(bounds: Layout): Int = (LABELS.size * ROW_GAP - (bounds.contentBottom - bounds.contentTop)).coerceAtLeast(0)
-
-	private fun bounds(): Layout {
-		val panelWidth = (width - 20).coerceAtLeast(1).coerceAtMost(440)
-		val panelHeight = (height - 20).coerceAtLeast(1).coerceAtMost(310)
-		val left = (width - panelWidth) / 2
-		val top = (height - panelHeight) / 2
-		return Layout(left, top, left + panelWidth, top + panelHeight, top + 36, top + panelHeight - 58)
+	private fun colorPopupBounds(frame: WaypointForm.Frame = form.frame(font, width, height)): XclipsenPickerBounds {
+		val popupWidth = (frame.right - frame.left - 16).coerceAtLeast(1).coerceAtMost(250)
+		val popupHeight = (frame.bottom - frame.top - 16).coerceAtLeast(1).coerceAtMost(190)
+		return XclipsenPickerBounds(frame.right - popupWidth - 8, frame.top + 8, frame.right - 8, frame.top + 8 + popupHeight)
 	}
 
 	private fun formatFloat(value: Float): String = if (value % 1f == 0f) value.toInt().toString() else value.toString().trimEnd('0').trimEnd('.')
 
-	private data class Layout(val left: Int, val top: Int, val right: Int, val bottom: Int, val contentTop: Int, val contentBottom: Int)
-
 	private companion object {
-		const val ROW_GAP = 29
+		const val MAX_PANEL_WIDTH = 440
+		const val MAX_PANEL_HEIGHT = 310
 		val LABELS = listOf("Name", "X", "Y", "Z", "Color", "Opacity", "Enabled")
 	}
 }

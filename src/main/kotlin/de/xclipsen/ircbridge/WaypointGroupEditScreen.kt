@@ -2,7 +2,6 @@ package de.xclipsen.ircbridge
 
 import net.minecraft.client.gui.GuiGraphicsExtractor
 import net.minecraft.client.gui.components.AbstractWidget
-import net.minecraft.client.gui.components.Button
 import net.minecraft.client.gui.components.EditBox
 import net.minecraft.client.gui.screens.Screen
 import net.minecraft.network.chat.Component
@@ -13,14 +12,16 @@ class WaypointGroupEditScreen(
 	private val onSave: (XclipsenWaypointGroup) -> Unit,
 ) : Screen(Component.literal("Waypoint Group Settings")) {
 	private val working = initial.copy()
+	private val subtitle = initial.name.ifBlank { null }
 	private var status = ""
+	private val form = WaypointForm(LABELS, MAX_PANEL_WIDTH, MAX_PANEL_HEIGHT)
 
 	private lateinit var nameField: EditBox
-	private lateinit var orderedButton: Button
-	private lateinit var wallsButton: Button
-	private lateinit var typeButton: Button
-	private lateinit var applyButton: Button
-	private lateinit var cancelButton: Button
+	private lateinit var orderedButton: XclipsenChipButton
+	private lateinit var wallsToggle: XclipsenToggleButton
+	private lateinit var typeButton: XclipsenChipButton
+	private lateinit var cancelButton: XclipsenChipButton
+	private lateinit var applyButton: XclipsenChipButton
 
 	override fun init() {
 		super.init()
@@ -28,17 +29,33 @@ class WaypointGroupEditScreen(
 			EditBox(font, 0, 0, 200, XclipsenUiTokens.CONTROL_HEIGHT, Component.literal("Group name")).also {
 				it.setMaxLength(WaypointFeature.MAX_GROUP_NAME_LENGTH)
 				it.value = working.name
+				it.setHint(Component.literal("Group name"))
 				it.setBordered(true)
 			},
 		)
-		orderedButton = button("") { working.ordered = !working.ordered; updateButtons() }
-		wallsButton = button("") { working.renderThroughWalls = !working.renderThroughWalls; updateButtons() }
-		typeButton = button("") {
-			working.waypointType = XclipsenWaypointType.from(working.waypointType).next().serializedName
-			updateButtons()
-		}
-		applyButton = button("Apply") { save() }
-		cancelButton = button("Cancel") { onClose() }
+		orderedButton = addRenderableWidget(
+			XclipsenChipButton(
+				{ if (working.ordered) "Ordered" else "Normal" },
+				{ working.ordered = !working.ordered },
+				tooltip = "Click to switch between a normal and an ordered group.",
+			),
+		)
+		wallsToggle = addRenderableWidget(
+			XclipsenToggleButton(
+				{ WaypointScreenUi.onOff(working.renderThroughWalls) },
+				{ working.renderThroughWalls },
+				{ working.renderThroughWalls = it },
+			),
+		)
+		typeButton = addRenderableWidget(
+			XclipsenChipButton(
+				{ XclipsenWaypointType.from(working.waypointType).displayName },
+				{ working.waypointType = XclipsenWaypointType.from(working.waypointType).next().serializedName },
+				tooltip = "Click to cycle the waypoint type.",
+			),
+		)
+		cancelButton = addRenderableWidget(XclipsenChipButton.text("Cancel") { onClose() })
+		applyButton = addRenderableWidget(XclipsenChipButton.text("Apply", XclipsenChipButton.Style.PRIMARY) { save() })
 		layoutWidgets()
 	}
 
@@ -54,39 +71,25 @@ class WaypointGroupEditScreen(
 	}
 
 	override fun extractRenderState(context: GuiGraphicsExtractor, mouseX: Int, mouseY: Int, delta: Float) {
-		context.fill(0, 0, width, height, XclipsenUiTokens.SURFACE_EDITOR_OVERLAY)
-		val bounds = bounds()
-		context.fill(bounds.left, bounds.top, bounds.right, bounds.bottom, XclipsenUiTokens.SURFACE_PANEL_BODY)
-		context.fill(bounds.left, bounds.top, bounds.right, bounds.top + 2, XclipsenUiTokens.ACCENT)
-		context.text(font, "GROUP SETTINGS", bounds.left + 10, bounds.top + 10, XclipsenUiTokens.TEXT_WHITE, true)
-		for ((index, label) in LABELS.withIndex()) {
-			context.text(font, label, bounds.left + 14, bounds.top + 42 + index * ROW_GAP, XclipsenUiTokens.TEXT_MUTED, false)
-		}
-		if (status.isNotBlank()) context.text(font, status, bounds.left + 14, bounds.bottom - 52, XclipsenUiTokens.TEXT_ERROR, false)
+		val frame = form.frame(font, width, height)
+		form.drawBehindWidgets(context, font, width, height, frame, title.string, subtitle, status, cancelButton.x)
 		super.extractRenderState(context, mouseX, mouseY, delta)
 	}
 
-	private fun button(label: String, press: () -> Unit): Button = addRenderableWidget(
-		Button.builder(Component.literal(label)) { press() }.bounds(0, 0, 100, XclipsenUiTokens.CONTROL_HEIGHT).build(),
-	)
-
-	private fun layoutWidgets() {
-		val bounds = bounds()
-		val inputX = bounds.left + 112
-		val inputWidth = (bounds.right - inputX - 14).coerceAtLeast(1)
-		val widgets: List<AbstractWidget> = listOf(nameField, orderedButton, wallsButton, typeButton)
-		for ((index, widget) in widgets.withIndex()) {
-			widget.setRectangle(inputWidth, XclipsenUiTokens.CONTROL_HEIGHT, inputX, bounds.top + 36 + index * ROW_GAP)
+	override fun mouseScrolled(mouseX: Double, mouseY: Double, horizontalAmount: Double, verticalAmount: Double): Boolean {
+		if (form.mouseScrolled(form.frame(font, width, height), mouseX, mouseY, verticalAmount)) {
+			layoutWidgets()
+			return true
 		}
-		applyButton.setRectangle(82, XclipsenUiTokens.CONTROL_HEIGHT, bounds.right - 178, bounds.bottom - 28)
-		cancelButton.setRectangle(82, XclipsenUiTokens.CONTROL_HEIGHT, bounds.right - 90, bounds.bottom - 28)
-		updateButtons()
+		return super.mouseScrolled(mouseX, mouseY, horizontalAmount, verticalAmount)
 	}
 
-	private fun updateButtons() {
-		orderedButton.message = Component.literal(if (working.ordered) "Ordered" else "Normal")
-		wallsButton.message = Component.literal(if (working.renderThroughWalls) "On" else "Off")
-		typeButton.message = Component.literal(XclipsenWaypointType.from(working.waypointType).displayName)
+	private fun layoutWidgets() {
+		val frame = form.frame(font, width, height)
+		form.clampScroll(frame)
+		val rows: List<AbstractWidget> = listOf(nameField, orderedButton, wallsToggle, typeButton)
+		for ((index, widget) in rows.withIndex()) form.place(frame, index, widget)
+		XclipsenScreenChrome.layoutFooter(frame.right, frame.bottom, cancelButton, applyButton)
 	}
 
 	private fun save() {
@@ -101,18 +104,9 @@ class WaypointGroupEditScreen(
 		minecraft.setScreen(parent)
 	}
 
-	private fun bounds(): Rect {
-		val panelWidth = (width - 20).coerceAtLeast(1).coerceAtMost(470)
-		val panelHeight = (height - 20).coerceAtLeast(1).coerceAtMost(230)
-		val left = (width - panelWidth) / 2
-		val top = (height - panelHeight) / 2
-		return Rect(left, top, left + panelWidth, top + panelHeight)
-	}
-
-	private data class Rect(val left: Int, val top: Int, val right: Int, val bottom: Int)
-
 	private companion object {
-		const val ROW_GAP = 30
+		const val MAX_PANEL_WIDTH = 470
+		const val MAX_PANEL_HEIGHT = 230
 		val LABELS = listOf("Group name", "Group type", "Through walls", "Waypoint type")
 	}
 }
