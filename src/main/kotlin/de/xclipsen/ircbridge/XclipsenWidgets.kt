@@ -256,6 +256,7 @@ object XclipsenScreenChrome {
 	const val FOOTER_HEIGHT = XclipsenUiTokens.WINDOW_FOOTER_HEIGHT
 	const val FOOTER_BUTTON_WIDTH = 82
 	const val FOOTER_BUTTON_GAP = 6
+	private const val MIN_SCROLL_THUMB = 8
 
 	fun drawBackdrop(context: GuiGraphicsExtractor, width: Int, height: Int) {
 		context.fill(0, 0, width, height, XclipsenUiTokens.SURFACE_EDITOR_OVERLAY)
@@ -333,9 +334,9 @@ object XclipsenScreenChrome {
 	}
 
 	fun drawScrollbar(context: GuiGraphicsExtractor, x: Int, top: Int, bottom: Int, scroll: Int, maxScroll: Int, visible: Int, total: Int) {
-		if (maxScroll <= 0 || total <= 0) return
 		val trackHeight = bottom - top
-		val thumbHeight = (trackHeight * visible / total).coerceIn(8, trackHeight)
+		if (maxScroll <= 0 || total <= 0 || trackHeight <= 0) return
+		val thumbHeight = (trackHeight * visible / total).coerceIn(MIN_SCROLL_THUMB.coerceAtMost(trackHeight), trackHeight)
 		val thumbTop = top + (trackHeight - thumbHeight) * scroll.coerceIn(0, maxScroll) / maxScroll
 		context.fill(x, top, x + 2, bottom, XclipsenUiTokens.SWITCH_TRACK_OFF)
 		context.fill(x, thumbTop, x + 2, thumbTop + thumbHeight, XclipsenUiTokens.ACCENT)
