@@ -130,6 +130,7 @@ class XclipsenIrcBridgeClient : ClientModInitializer {
 		ClientReceiveMessageEvents.ALLOW_CHAT.register { message, _, _, _, _ -> !shouldSuppressIncomingMessage(message) }
 		ClientReceiveMessageEvents.GAME.register { message, overlay ->
 			MousematFeature.onIncomingGameMessage(message, overlay)
+			PestTimerFeature.onIncomingGameMessage(message, overlay)
 			ChimeraBookDropEffectsFeature.onIncomingGameMessage(message, overlay)
 			ProfilesFeature.onIncomingGameMessage(message, overlay)
 			if (!overlay) WaypointFeature.onChatMessage(message)
@@ -316,6 +317,7 @@ class XclipsenIrcBridgeClient : ClientModInitializer {
 							.then(devStatusCommand("duplico", DuplicoEspFeature::statusLine))
 							.then(devStatusCommand("hideyho", HideyhoEspFeature::statusLine))
 							.then(devStatusCommand("mousemat", MousematFeature::statusLine))
+							.then(devStatusCommand("pesttimer", PestTimerFeature::statusLine))
 							.then(devStatusCommand("visitors", VisitorHelperFeature::statusLine))
 							.then(devStatusCommand("experimentation", ExperimentationTableFeature::statusLine))
 							.then(devStatusCommand("itemupdatefix", ItemUpdateFixFeature::statusLine))
@@ -378,6 +380,7 @@ class XclipsenIrcBridgeClient : ClientModInitializer {
 		ProfilesFeature.onConfigChanged(config)
 		ShizoPackCompatibilityFeature.onConfigChanged(config)
 		MousematFeature.onConfigChanged(config)
+		PestTimerFeature.onConfigChanged(config)
 		VisitorHelperFeature.onConfigChanged()
 	}
 
@@ -776,6 +779,7 @@ class XclipsenIrcBridgeClient : ClientModInitializer {
 		ChimeraBookDropEffectsFeature.onTick()
 		LocationTracker.onTick(client)
 		MousematFeature.onTick(client)
+		PestTimerFeature.onTick(client)
 		VisitorHelperFeature.onTick(client)
 		WaypointFeature.onTick(client)
 		WorldScanAnalyzer.onTick(client)
@@ -879,6 +883,7 @@ class XclipsenIrcBridgeClient : ClientModInitializer {
 		ServerTickTracker.reset()
 		LocationTracker.reset()
 		MousematFeature.onWorldChange()
+		PestTimerFeature.onWorldChange()
 		VisitorHelperFeature.onWorldChange()
 		CorpseEspFeature.onDisconnect()
 		M5Feature.onWorldChange()

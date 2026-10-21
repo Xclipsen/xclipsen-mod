@@ -326,6 +326,14 @@ class BridgeConfigManager(
 		value.mousematModuleEnabled = normalizedBoolean(value.mousematModuleEnabled)
 		value.mousematAutoLockEnabled = normalizedBoolean(value.mousematAutoLockEnabled)
 		value.mousematUnlockOnHotbarChange = normalizedBoolean(value.mousematUnlockOnHotbarChange)
+		value.pestTimerModuleEnabled = normalizedBoolean(value.pestTimerModuleEnabled)
+		value.pestTimerWarnSeconds = value.pestTimerWarnSeconds.coerceIn(PestTimerFeature.MIN_WARN_SECONDS, PestTimerFeature.MAX_WARN_SECONDS)
+		value.pestTimerCustomCooldownEnabled = normalizedBoolean(value.pestTimerCustomCooldownEnabled)
+		value.pestTimerCustomCooldownSeconds = PestTimerFeature.normalizeCooldownSeconds(value.pestTimerCustomCooldownSeconds)
+		value.pestTimerRepeatUntilLoadout = normalizedBoolean(value.pestTimerRepeatUntilLoadout)
+		value.pestTimerSoundId = SoundCatalog.normalizeSoundId(value.pestTimerSoundId)
+		value.pestTimerSoundVolume = value.pestTimerSoundVolume.takeIf(Float::isFinite)?.coerceIn(0.0f, 2.0f) ?: 1.0f
+		value.pestTimerSoundPitch = value.pestTimerSoundPitch.takeIf(Float::isFinite)?.coerceIn(0.1f, 2.0f) ?: 1.0f
 		value.visitorHelperModuleEnabled = normalizedBoolean(value.visitorHelperModuleEnabled)
 		value.visitorHelperEspEnabled = normalizedBoolean(value.visitorHelperEspEnabled)
 		value.visitorHelperTracerEnabled = normalizedBoolean(value.visitorHelperTracerEnabled)

@@ -95,6 +95,7 @@ class XclipsenConfigScreen(
 	private lateinit var pickaxeAlertSoundSearchField: EditBox
 	private lateinit var fireFreezeAlertSoundSearchField: EditBox
 	private lateinit var chimeraDropSoundSearchField: EditBox
+	private lateinit var pestTimerSoundSearchField: EditBox
 	private lateinit var slayerAnnouncerSoundSearchField: EditBox
 
 	private val fields = mutableMapOf<ConfigField, EditBox>()
@@ -135,6 +136,7 @@ class XclipsenConfigScreen(
 		pickaxeAlertSoundSearchField = addField(0, 0, 150, "", "Search sound...")
 		fireFreezeAlertSoundSearchField = addField(0, 0, 150, "", "Search sound...")
 		chimeraDropSoundSearchField = addField(0, 0, 150, "", "Search sound...")
+		pestTimerSoundSearchField = addField(0, 0, 150, "", "Search sound...")
 		slayerAnnouncerSoundSearchField = addField(0, 0, 150, "", "Search sound...")
 		layoutWidgets()
 	}
@@ -276,7 +278,7 @@ class XclipsenConfigScreen(
 
 		val dragTarget = draggingColorPicker
 		val sliderTarget = draggingSlider
-		if ((openedSection == ConfigSection.HIDEONLEAF_HELPER || openedSection == ConfigSection.WORMHOLE_FINDER || openedSection == ConfigSection.PICKAXE_COOLDOWN || openedSection == ConfigSection.FIRE_FREEZE || openedSection == ConfigSection.MOB_MODEL || openedSection == ConfigSection.CHIMERA_DROP || openedSection == ConfigSection.SLAYER) && sliderTarget != null) {
+		if ((openedSection == ConfigSection.HIDEONLEAF_HELPER || openedSection == ConfigSection.WORMHOLE_FINDER || openedSection == ConfigSection.PICKAXE_COOLDOWN || openedSection == ConfigSection.FIRE_FREEZE || openedSection == ConfigSection.MOB_MODEL || openedSection == ConfigSection.CHIMERA_DROP || openedSection == ConfigSection.SLAYER || openedSection == ConfigSection.PEST_TIMER) && sliderTarget != null) {
 			updateSliderFromMouse(click.x().toInt(), sliderTarget)
 			return true
 		}
@@ -301,7 +303,7 @@ class XclipsenConfigScreen(
 	override fun mouseScrolled(mouseX: Double, mouseY: Double, horizontalAmount: Double, verticalAmount: Double): Boolean {
 		val contentMenu = settingsContentBounds()
 		val settingsBody = settingsBodyBounds(settingsBounds())
-		if ((openedSection == ConfigSection.HIDEONLEAF_HELPER || openedSection == ConfigSection.WORMHOLE_FINDER || openedSection == ConfigSection.PICKAXE_COOLDOWN || openedSection == ConfigSection.FIRE_FREEZE || openedSection == ConfigSection.CHIMERA_DROP || openedSection == ConfigSection.SLAYER) && soundDropdownOpen) {
+		if ((openedSection == ConfigSection.HIDEONLEAF_HELPER || openedSection == ConfigSection.WORMHOLE_FINDER || openedSection == ConfigSection.PICKAXE_COOLDOWN || openedSection == ConfigSection.FIRE_FREEZE || openedSection == ConfigSection.CHIMERA_DROP || openedSection == ConfigSection.SLAYER || openedSection == ConfigSection.PEST_TIMER) && soundDropdownOpen) {
 			val list = soundListBounds(contentMenu)
 			if (settingsBody.contains(mouseX.toInt(), mouseY.toInt()) && list.contains(mouseX.toInt(), mouseY.toInt())) {
 				val filtered = SoundCatalog.filtered(activeSoundSearchField().text)
@@ -579,6 +581,14 @@ class XclipsenConfigScreen(
 		candidate.chimeraBookDropEffectsSoundId = SoundCatalog.normalizeSoundId(workingCopy.chimeraBookDropEffectsSoundId)
 		candidate.chimeraBookDropEffectsSoundVolume = workingCopy.chimeraBookDropEffectsSoundVolume
 		candidate.chimeraBookDropEffectsSoundPitch = workingCopy.chimeraBookDropEffectsSoundPitch
+		candidate.pestTimerModuleEnabled = workingCopy.pestTimerModuleEnabled
+		candidate.pestTimerWarnSeconds = workingCopy.pestTimerWarnSeconds
+		candidate.pestTimerCustomCooldownEnabled = workingCopy.pestTimerCustomCooldownEnabled
+		candidate.pestTimerCustomCooldownSeconds = workingCopy.pestTimerCustomCooldownSeconds
+		candidate.pestTimerRepeatUntilLoadout = workingCopy.pestTimerRepeatUntilLoadout
+		candidate.pestTimerSoundId = SoundCatalog.normalizeSoundId(workingCopy.pestTimerSoundId)
+		candidate.pestTimerSoundVolume = workingCopy.pestTimerSoundVolume
+		candidate.pestTimerSoundPitch = workingCopy.pestTimerSoundPitch
 		candidate.m5ModuleEnabled = workingCopy.m5ModuleEnabled
 		candidate.m5LividFinderEnabled = workingCopy.m5LividFinderEnabled
 		candidate.m5TracerEnabled = workingCopy.m5TracerEnabled
@@ -794,7 +804,7 @@ class XclipsenConfigScreen(
 		}
 
 		val slayerSoundDropdownVisible = section == ConfigSection.SLAYER && slayerMiscExpanded
-		if ((section == ConfigSection.HIDEONLEAF_HELPER || section == ConfigSection.WORMHOLE_FINDER || section == ConfigSection.PICKAXE_COOLDOWN || section == ConfigSection.FIRE_FREEZE || section == ConfigSection.CHIMERA_DROP || slayerSoundDropdownVisible) && soundDropdownOpen) {
+		if ((section == ConfigSection.HIDEONLEAF_HELPER || section == ConfigSection.WORMHOLE_FINDER || section == ConfigSection.PICKAXE_COOLDOWN || section == ConfigSection.FIRE_FREEZE || section == ConfigSection.CHIMERA_DROP || section == ConfigSection.PEST_TIMER || slayerSoundDropdownVisible) && soundDropdownOpen) {
 			val search = soundSearchBounds(menu)
 			placeInputText(activeSoundSearchField(), search, search.width(), body)
 		} else {
@@ -803,6 +813,7 @@ class XclipsenConfigScreen(
 			setVisible(pickaxeAlertSoundSearchField, false)
 			setVisible(fireFreezeAlertSoundSearchField, false)
 			setVisible(chimeraDropSoundSearchField, false)
+			setVisible(pestTimerSoundSearchField, false)
 			setVisible(slayerAnnouncerSoundSearchField, false)
 		}
 
@@ -944,6 +955,7 @@ class XclipsenConfigScreen(
 			ConfigSection.SILENT_DISCONNECT, ConfigSection.ITEM_UPDATE_FIX, ConfigSection.GUI_SCANNER, ConfigSection.SHIZO_PACK_COMPATIBILITY, ConfigSection.WAYPOINTS,
 			ConfigSection.DEPLOYBLE, ConfigSection.CUSTOM_ESP -> Unit
 			ConfigSection.CHIMERA_DROP -> drawChimeraDropSettings(context, contentMenu, mouseX, mouseY)
+			ConfigSection.PEST_TIMER -> drawPestTimerSettings(context, contentMenu, mouseX, mouseY)
 			ConfigSection.M5 -> drawM5Settings(context, contentMenu, mouseX, mouseY)
 			ConfigSection.DUNGEON_AUTOKICK -> drawDungeonAutoKickSettings(context, contentMenu, mouseX, mouseY)
 			ConfigSection.PICKAXE_COOLDOWN -> drawPickaxeCooldownSettings(context, contentMenu, mouseX, mouseY)
@@ -1089,6 +1101,30 @@ class XclipsenConfigScreen(
 		drawSliderSetting(context, chimeraDropVolumeBounds(menu), "Volume", workingCopy.chimeraBookDropEffectsSoundVolume, 0.0f, 2.0f, mouseX, mouseY)
 		drawSliderSetting(context, chimeraDropPitchBounds(menu), "Pitch", workingCopy.chimeraBookDropEffectsSoundPitch, 0.1f, 2.0f, mouseX, mouseY)
 		drawButtonSetting(context, chimeraDropTestBounds(menu), "Test Effect", mouseX, mouseY)
+	}
+
+	private fun drawPestTimerSettings(context: GuiGraphics, menu: Bounds, mouseX: Int, mouseY: Int) {
+		drawIntSliderSetting(context, pestTimerWarnBounds(menu), "Warn Before (s)", workingCopy.pestTimerWarnSeconds, PestTimerFeature.MIN_WARN_SECONDS, PestTimerFeature.MAX_WARN_SECONDS, mouseX, mouseY)
+		drawToggleSetting(context, pestTimerCustomBounds(menu), "Custom Cooldown", workingCopy.pestTimerCustomCooldownEnabled, mouseX, mouseY)
+		drawIntSliderSetting(
+			context,
+			pestTimerCooldownBounds(menu),
+			"Cooldown (s)",
+			workingCopy.pestTimerCustomCooldownSeconds,
+			PestTimerFeature.MIN_COOLDOWN_SECONDS,
+			PestTimerFeature.MAX_COOLDOWN_SECONDS,
+			mouseX,
+			mouseY,
+			enabled = workingCopy.pestTimerCustomCooldownEnabled,
+		)
+		drawToggleSetting(context, pestTimerRepeatBounds(menu), "Repeat Until Loadouts", workingCopy.pestTimerRepeatUntilLoadout, mouseX, mouseY)
+		drawSoundSetting(context, pestTimerSoundBounds(menu), "Sound", workingCopy.pestTimerSoundId, mouseX, mouseY)
+		if (soundDropdownOpen) {
+			drawSoundDropdown(context, menu, mouseX, mouseY)
+		}
+		drawSliderSetting(context, pestTimerVolumeBounds(menu), "Volume", workingCopy.pestTimerSoundVolume, 0.0f, 2.0f, mouseX, mouseY)
+		drawSliderSetting(context, pestTimerPitchBounds(menu), "Pitch", workingCopy.pestTimerSoundPitch, 0.1f, 2.0f, mouseX, mouseY)
+		drawButtonSetting(context, pestTimerTestBounds(menu), "Test Sound", mouseX, mouseY)
 	}
 
 	private fun drawTimeChangerSettings(context: GuiGraphics, menu: Bounds, mouseX: Int, mouseY: Int) {
@@ -1331,13 +1367,14 @@ class XclipsenConfigScreen(
 		max: Int,
 		mouseX: Int,
 		mouseY: Int,
+		enabled: Boolean = true,
 	) {
-		val hovered = row.contains(mouseX, mouseY)
-		drawSettingBackground(context, row, hovered, interactive = true)
-		drawLabelValue(context, row, label, value.coerceIn(min, max).toString(), row.top + 4, hovered, enabled = true)
+		val hovered = enabled && row.contains(mouseX, mouseY)
+		drawSettingBackground(context, row, hovered, enabled, interactive = true)
+		drawLabelValue(context, row, label, value.coerceIn(min, max).toString(), row.top + 4, hovered, enabled = enabled)
 
 		val progress = ((value.coerceIn(min, max) - min).toFloat() / (max - min).coerceAtLeast(1)).coerceIn(0.0f, 1.0f)
-		XclipsenControlRenderer.drawSliderBar(context, row.left + 8, row.right - 8, row.bottom - 7, progress, enabled = true)
+		XclipsenControlRenderer.drawSliderBar(context, row.left + 8, row.right - 8, row.bottom - 7, progress, enabled = enabled)
 	}
 
 	private fun drawSoundSetting(context: GuiGraphics, row: Bounds, label: String, soundId: String, mouseX: Int, mouseY: Int, enabled: Boolean = true) {
@@ -1749,6 +1786,7 @@ class XclipsenConfigScreen(
 			ConfigSection.PROFILES -> 170
 			ConfigSection.SILENT_DISCONNECT -> POPUP_HEIGHT
 			ConfigSection.CHIMERA_DROP -> if (soundDropdownOpen) CHIMERA_DROP_POPUP_WITH_DROPDOWN_HEIGHT else CHIMERA_DROP_POPUP_HEIGHT
+			ConfigSection.PEST_TIMER -> if (soundDropdownOpen) PEST_TIMER_POPUP_WITH_DROPDOWN_HEIGHT else PEST_TIMER_POPUP_HEIGHT
 			ConfigSection.M5 -> M5_POPUP_HEIGHT
 			ConfigSection.DUNGEON_AUTOKICK -> if (dungeonAutoKickFloorDropdownOpen) DUNGEON_AUTOKICK_POPUP_WITH_DROPDOWN_HEIGHT else DUNGEON_AUTOKICK_POPUP_HEIGHT
 			ConfigSection.PICKAXE_COOLDOWN -> pickaxeCooldownPopupHeight()
@@ -1840,6 +1878,10 @@ class XclipsenConfigScreen(
 			workingCopy.pickaxeAbilityCooldownAlertEnabled && row == pickaxeAlertPitchBounds(menu) -> SliderDragTarget.PICKAXE_ALERT_PITCH
 			row == chimeraDropVolumeBounds(menu) -> SliderDragTarget.CHIMERA_DROP_VOLUME
 			row == chimeraDropPitchBounds(menu) -> SliderDragTarget.CHIMERA_DROP_PITCH
+			openedSection == ConfigSection.PEST_TIMER && row == pestTimerWarnBounds(menu) -> SliderDragTarget.PEST_WARN
+			openedSection == ConfigSection.PEST_TIMER && workingCopy.pestTimerCustomCooldownEnabled && row == pestTimerCooldownBounds(menu) -> SliderDragTarget.PEST_COOLDOWN
+			openedSection == ConfigSection.PEST_TIMER && row == pestTimerVolumeBounds(menu) -> SliderDragTarget.PEST_VOLUME
+			openedSection == ConfigSection.PEST_TIMER && row == pestTimerPitchBounds(menu) -> SliderDragTarget.PEST_PITCH
 			row == fireFreezeLineWidthBounds(menu) -> SliderDragTarget.FIRE_FREEZE_LINE_WIDTH
 			workingCopy.fireFreezeRefreezeAlertEnabled && row == fireFreezeAlertVolumeBounds(menu) -> SliderDragTarget.FIRE_FREEZE_ALERT_VOLUME
 			workingCopy.fireFreezeRefreezeAlertEnabled && row == fireFreezeAlertPitchBounds(menu) -> SliderDragTarget.FIRE_FREEZE_ALERT_PITCH
@@ -1886,6 +1928,15 @@ class XclipsenConfigScreen(
 			SliderDragTarget.FIRE_FREEZE_ALERT_PITCH -> SliderKeyboardValue(workingCopy.fireFreezeRefreezeAlertSoundPitch, 0.1f, 2.0f, 0.05f)
 			SliderDragTarget.SLAYER_ANNOUNCER_VOLUME -> SliderKeyboardValue(workingCopy.slayerSpawnAnnouncerSoundVolume, 0.0f, 2.0f, 0.05f)
 			SliderDragTarget.SLAYER_ANNOUNCER_PITCH -> SliderKeyboardValue(workingCopy.slayerSpawnAnnouncerSoundPitch, 0.1f, 2.0f, 0.05f)
+			SliderDragTarget.PEST_WARN -> SliderKeyboardValue(workingCopy.pestTimerWarnSeconds.toFloat(), PestTimerFeature.MIN_WARN_SECONDS.toFloat(), PestTimerFeature.MAX_WARN_SECONDS.toFloat(), 1.0f)
+			SliderDragTarget.PEST_COOLDOWN -> SliderKeyboardValue(
+				workingCopy.pestTimerCustomCooldownSeconds.toFloat(),
+				PestTimerFeature.MIN_COOLDOWN_SECONDS.toFloat(),
+				PestTimerFeature.MAX_COOLDOWN_SECONDS.toFloat(),
+				PestTimerFeature.COOLDOWN_STEP_SECONDS.toFloat(),
+			)
+			SliderDragTarget.PEST_VOLUME -> SliderKeyboardValue(workingCopy.pestTimerSoundVolume, 0.0f, 2.0f, 0.05f)
+			SliderDragTarget.PEST_PITCH -> SliderKeyboardValue(workingCopy.pestTimerSoundPitch, 0.1f, 2.0f, 0.05f)
 		}
 		val bounds = when (target) {
 			SliderDragTarget.LINE_MODE -> tracerLineBounds(settingsContentBounds())
@@ -1904,6 +1955,10 @@ class XclipsenConfigScreen(
 			SliderDragTarget.FIRE_FREEZE_ALERT_PITCH -> fireFreezeAlertPitchBounds(settingsContentBounds())
 			SliderDragTarget.SLAYER_ANNOUNCER_VOLUME -> slayerAnnouncerVolumeBounds(settingsContentBounds())
 			SliderDragTarget.SLAYER_ANNOUNCER_PITCH -> slayerAnnouncerPitchBounds(settingsContentBounds())
+			SliderDragTarget.PEST_WARN -> pestTimerWarnBounds(settingsContentBounds())
+			SliderDragTarget.PEST_COOLDOWN -> pestTimerCooldownBounds(settingsContentBounds())
+			SliderDragTarget.PEST_VOLUME -> pestTimerVolumeBounds(settingsContentBounds())
+			SliderDragTarget.PEST_PITCH -> pestTimerPitchBounds(settingsContentBounds())
 		}
 		val adjusted = (value + direction * step).coerceIn(min, max)
 		val progress = (adjusted - min) / (max - min)
@@ -2647,6 +2702,65 @@ class XclipsenConfigScreen(
 			}
 		}
 
+		if (section == ConfigSection.PEST_TIMER) {
+			if (pestTimerWarnBounds(menu).contains(mouseX, mouseY)) {
+				draggingSlider = SliderDragTarget.PEST_WARN
+				updateSliderFromMouse(mouseX, SliderDragTarget.PEST_WARN)
+				return true
+			}
+			if (pestTimerCustomBounds(menu).contains(mouseX, mouseY)) {
+				workingCopy.pestTimerCustomCooldownEnabled = !workingCopy.pestTimerCustomCooldownEnabled
+				return true
+			}
+			if (pestTimerCooldownBounds(menu).contains(mouseX, mouseY)) {
+				if (workingCopy.pestTimerCustomCooldownEnabled) {
+					draggingSlider = SliderDragTarget.PEST_COOLDOWN
+					updateSliderFromMouse(mouseX, SliderDragTarget.PEST_COOLDOWN)
+				}
+				return true
+			}
+			if (pestTimerRepeatBounds(menu).contains(mouseX, mouseY)) {
+				workingCopy.pestTimerRepeatUntilLoadout = !workingCopy.pestTimerRepeatUntilLoadout
+				return true
+			}
+			if (pestTimerSoundBounds(menu).contains(mouseX, mouseY)) {
+				readWorkingCopyFromFields(updateStatus = false)
+				mobModelDropdownOpen = false
+				mobModelVariantDropdownOpen = false
+				soundDropdownOpen = !soundDropdownOpen
+				soundScrollOffset = 0
+				layoutWidgets()
+				return true
+			}
+			if (soundDropdownOpen && soundListBounds(menu).contains(mouseX, mouseY)) {
+				val index = soundScrollOffset + ((mouseY - soundListBounds(menu).top) / SOUND_ROW_HEIGHT)
+				val filtered = SoundCatalog.filtered(activeSoundSearchField().text)
+				if (index in filtered.indices) {
+					readWorkingCopyFromFields(updateStatus = false)
+					selectAndPreviewSound(filtered[index].id)
+					soundDropdownOpen = false
+					layoutWidgets()
+				}
+				return true
+			}
+			if (pestTimerVolumeBounds(menu).contains(mouseX, mouseY)) {
+				draggingSlider = SliderDragTarget.PEST_VOLUME
+				updateSliderFromMouse(mouseX, SliderDragTarget.PEST_VOLUME)
+				return true
+			}
+			if (pestTimerPitchBounds(menu).contains(mouseX, mouseY)) {
+				draggingSlider = SliderDragTarget.PEST_PITCH
+				updateSliderFromMouse(mouseX, SliderDragTarget.PEST_PITCH)
+				return true
+			}
+			if (pestTimerTestBounds(menu).contains(mouseX, mouseY)) {
+				readWorkingCopyFromFields(updateStatus = false)
+				PestTimerFeature.playPreview(workingCopy)
+				statusMessage = Component.literal("Played the pest timer sound.")
+				return true
+			}
+		}
+
 		if (section == ConfigSection.CHIMERA_DROP) {
 			if (chimeraDropSoundBounds(menu).contains(mouseX, mouseY)) {
 				readWorkingCopyFromFields(updateStatus = false)
@@ -2987,6 +3101,10 @@ class XclipsenConfigScreen(
 			SliderDragTarget.FIRE_FREEZE_LINE_WIDTH -> fireFreezeLineWidthBounds(menu)
 			SliderDragTarget.SLAYER_ANNOUNCER_VOLUME -> slayerAnnouncerVolumeBounds(menu)
 			SliderDragTarget.SLAYER_ANNOUNCER_PITCH -> slayerAnnouncerPitchBounds(menu)
+			SliderDragTarget.PEST_WARN -> pestTimerWarnBounds(menu)
+			SliderDragTarget.PEST_COOLDOWN -> pestTimerCooldownBounds(menu)
+			SliderDragTarget.PEST_VOLUME -> pestTimerVolumeBounds(menu)
+			SliderDragTarget.PEST_PITCH -> pestTimerPitchBounds(menu)
 		}
 		val min = when (target) {
 			SliderDragTarget.LINE_MODE -> 0.0f
@@ -3005,6 +3123,10 @@ class XclipsenConfigScreen(
 			SliderDragTarget.FIRE_FREEZE_LINE_WIDTH -> 1.0f
 			SliderDragTarget.SLAYER_ANNOUNCER_VOLUME -> 0.0f
 			SliderDragTarget.SLAYER_ANNOUNCER_PITCH -> 0.1f
+			SliderDragTarget.PEST_WARN -> PestTimerFeature.MIN_WARN_SECONDS.toFloat()
+			SliderDragTarget.PEST_COOLDOWN -> PestTimerFeature.MIN_COOLDOWN_SECONDS.toFloat()
+			SliderDragTarget.PEST_VOLUME -> 0.0f
+			SliderDragTarget.PEST_PITCH -> 0.1f
 		}
 		val max = when (target) {
 			SliderDragTarget.LINE_MODE -> 3.0f
@@ -3023,6 +3145,10 @@ class XclipsenConfigScreen(
 			SliderDragTarget.FIRE_FREEZE_LINE_WIDTH -> 8.0f
 			SliderDragTarget.SLAYER_ANNOUNCER_VOLUME -> 2.0f
 			SliderDragTarget.SLAYER_ANNOUNCER_PITCH -> 2.0f
+			SliderDragTarget.PEST_WARN -> PestTimerFeature.MAX_WARN_SECONDS.toFloat()
+			SliderDragTarget.PEST_COOLDOWN -> PestTimerFeature.MAX_COOLDOWN_SECONDS.toFloat()
+			SliderDragTarget.PEST_VOLUME -> 2.0f
+			SliderDragTarget.PEST_PITCH -> 2.0f
 		}
 		val barLeft = bounds.left + 8
 		val barRight = bounds.right - 8
@@ -3045,6 +3171,10 @@ class XclipsenConfigScreen(
 			SliderDragTarget.FIRE_FREEZE_LINE_WIDTH -> roundToStep(rawValue, 0.1f)
 			SliderDragTarget.SLAYER_ANNOUNCER_VOLUME -> roundToStep(rawValue, 0.05f)
 			SliderDragTarget.SLAYER_ANNOUNCER_PITCH -> roundToStep(rawValue, 0.05f)
+			SliderDragTarget.PEST_WARN -> roundToStep(rawValue, 1.0f)
+			SliderDragTarget.PEST_COOLDOWN -> roundToStep(rawValue, PestTimerFeature.COOLDOWN_STEP_SECONDS.toFloat())
+			SliderDragTarget.PEST_VOLUME -> roundToStep(rawValue, 0.05f)
+			SliderDragTarget.PEST_PITCH -> roundToStep(rawValue, 0.05f)
 		}.coerceIn(min, max)
 
 		when (target) {
@@ -3067,6 +3197,10 @@ class XclipsenConfigScreen(
 			SliderDragTarget.FIRE_FREEZE_LINE_WIDTH -> workingCopy.fireFreezeCircleLineWidth = value
 			SliderDragTarget.SLAYER_ANNOUNCER_VOLUME -> workingCopy.slayerSpawnAnnouncerSoundVolume = value
 			SliderDragTarget.SLAYER_ANNOUNCER_PITCH -> workingCopy.slayerSpawnAnnouncerSoundPitch = value
+			SliderDragTarget.PEST_WARN -> workingCopy.pestTimerWarnSeconds = value.toInt()
+			SliderDragTarget.PEST_COOLDOWN -> workingCopy.pestTimerCustomCooldownSeconds = PestTimerFeature.normalizeCooldownSeconds(kotlin.math.round(value).toInt())
+			SliderDragTarget.PEST_VOLUME -> workingCopy.pestTimerSoundVolume = value
+			SliderDragTarget.PEST_PITCH -> workingCopy.pestTimerSoundPitch = value
 		}
 	}
 
@@ -3295,6 +3429,31 @@ class XclipsenConfigScreen(
 		return Bounds(menu.left + 10, top, menu.right - 10, top + SETTING_HEIGHT)
 	}
 
+	private fun pestTimerWarnBounds(menu: Bounds): Bounds = settingRowBounds(menu, 0, SETTING_HEIGHT)
+
+	private fun pestTimerCustomBounds(menu: Bounds): Bounds = settingRowBounds(menu, 1, SETTING_HEIGHT)
+
+	private fun pestTimerCooldownBounds(menu: Bounds): Bounds = settingRowBounds(menu, 2, SETTING_HEIGHT)
+
+	private fun pestTimerRepeatBounds(menu: Bounds): Bounds = settingRowBounds(menu, 3, SETTING_HEIGHT)
+
+	private fun pestTimerSoundBounds(menu: Bounds): Bounds = settingRowBounds(menu, 4, SETTING_HEIGHT)
+
+	private fun pestTimerVolumeBounds(menu: Bounds): Bounds {
+		val top = if (soundDropdownOpen) soundListBounds(menu).bottom + SETTING_GAP else pestTimerSoundBounds(menu).bottom + SETTING_GAP
+		return Bounds(menu.left + 10, top, menu.right - 10, top + SETTING_HEIGHT)
+	}
+
+	private fun pestTimerPitchBounds(menu: Bounds): Bounds {
+		val top = pestTimerVolumeBounds(menu).bottom + SETTING_GAP
+		return Bounds(menu.left + 10, top, menu.right - 10, top + SETTING_HEIGHT)
+	}
+
+	private fun pestTimerTestBounds(menu: Bounds): Bounds {
+		val top = pestTimerPitchBounds(menu).bottom + SETTING_GAP
+		return Bounds(menu.left + 10, top, menu.right - 10, top + SETTING_HEIGHT)
+	}
+
 	private fun fireFreezeMobTimerBounds(menu: Bounds): Bounds = settingRowBounds(menu, 0, SETTING_HEIGHT)
 
 	private fun fireFreezeFreezeTimerBounds(menu: Bounds): Bounds = settingRowBounds(menu, 1, SETTING_HEIGHT)
@@ -3361,6 +3520,7 @@ class XclipsenConfigScreen(
 			ConfigSection.WORMHOLE_FINDER -> wormholeSoundBounds(menu)
 			ConfigSection.PICKAXE_COOLDOWN -> pickaxeAlertSoundBounds(menu)
 			ConfigSection.CHIMERA_DROP -> chimeraDropSoundBounds(menu)
+			ConfigSection.PEST_TIMER -> pestTimerSoundBounds(menu)
 			ConfigSection.FIRE_FREEZE -> fireFreezeAlertSoundBounds(menu)
 			ConfigSection.SLAYER -> slayerAnnouncerSoundBounds(menu)
 			else -> lostFightSoundBounds(menu)
@@ -3745,6 +3905,7 @@ class XclipsenConfigScreen(
 			ConfigSection.WORMHOLE_FINDER -> wormholeSoundSearchField
 			ConfigSection.PICKAXE_COOLDOWN -> pickaxeAlertSoundSearchField
 			ConfigSection.CHIMERA_DROP -> chimeraDropSoundSearchField
+			ConfigSection.PEST_TIMER -> pestTimerSoundSearchField
 			ConfigSection.FIRE_FREEZE -> fireFreezeAlertSoundSearchField
 			ConfigSection.SLAYER -> slayerAnnouncerSoundSearchField
 			else -> lostFightSoundSearchField
@@ -3756,6 +3917,7 @@ class XclipsenConfigScreen(
 			ConfigSection.WORMHOLE_FINDER -> workingCopy.wormholeDepartureAlertSoundId
 			ConfigSection.PICKAXE_COOLDOWN -> workingCopy.pickaxeAbilityCooldownAlertSoundId
 			ConfigSection.CHIMERA_DROP -> workingCopy.chimeraBookDropEffectsSoundId
+			ConfigSection.PEST_TIMER -> workingCopy.pestTimerSoundId
 			ConfigSection.FIRE_FREEZE -> workingCopy.fireFreezeRefreezeAlertSoundId
 			ConfigSection.SLAYER -> workingCopy.slayerSpawnAnnouncerSoundId
 			else -> workingCopy.hideonleafLostFightAlertSoundId
@@ -3795,6 +3957,7 @@ class XclipsenConfigScreen(
 			ConfigSection.WORMHOLE_FINDER -> workingCopy.wormholeDepartureAlertSoundId = soundId
 			ConfigSection.PICKAXE_COOLDOWN -> workingCopy.pickaxeAbilityCooldownAlertSoundId = soundId
 			ConfigSection.CHIMERA_DROP -> workingCopy.chimeraBookDropEffectsSoundId = soundId
+			ConfigSection.PEST_TIMER -> workingCopy.pestTimerSoundId = soundId
 			ConfigSection.FIRE_FREEZE -> workingCopy.fireFreezeRefreezeAlertSoundId = soundId
 			ConfigSection.SLAYER -> workingCopy.slayerSpawnAnnouncerSoundId = soundId
 			else -> return
@@ -3804,6 +3967,7 @@ class XclipsenConfigScreen(
 			ConfigSection.WORMHOLE_FINDER -> workingCopy.wormholeDepartureAlertSoundVolume to workingCopy.wormholeDepartureAlertSoundPitch
 			ConfigSection.PICKAXE_COOLDOWN -> workingCopy.pickaxeAbilityCooldownAlertSoundVolume to workingCopy.pickaxeAbilityCooldownAlertSoundPitch
 			ConfigSection.CHIMERA_DROP -> workingCopy.chimeraBookDropEffectsSoundVolume to workingCopy.chimeraBookDropEffectsSoundPitch
+			ConfigSection.PEST_TIMER -> workingCopy.pestTimerSoundVolume to workingCopy.pestTimerSoundPitch
 			ConfigSection.FIRE_FREEZE -> workingCopy.fireFreezeRefreezeAlertSoundVolume to workingCopy.fireFreezeRefreezeAlertSoundPitch
 			ConfigSection.SLAYER -> workingCopy.slayerSpawnAnnouncerSoundVolume to workingCopy.slayerSpawnAnnouncerSoundPitch
 			else -> return
@@ -3844,6 +4008,10 @@ class XclipsenConfigScreen(
 		PICKAXE_ALERT_PITCH,
 		CHIMERA_DROP_VOLUME,
 		CHIMERA_DROP_PITCH,
+		PEST_WARN,
+		PEST_COOLDOWN,
+		PEST_VOLUME,
+		PEST_PITCH,
 		FIRE_FREEZE_LINE_WIDTH,
 		FIRE_FREEZE_ALERT_VOLUME,
 		FIRE_FREEZE_ALERT_PITCH,
@@ -3874,7 +4042,8 @@ class XclipsenConfigScreen(
 		TIME_CHANGER("Time Changer", "Client-side world time presets.", ConfigCategory.MODULES, enabledGetter = { it.timeChangerEnabled }, enabledSetter = { c, v -> c.timeChangerEnabled = v }),
 		AUCTION_HOUSE("Auction House", "Copies BIN underbids and tracks High Class Dice LBIN sell signals.", ConfigCategory.MODULES, enabledGetter = { it.auctionHouseModuleEnabled }, enabledSetter = { c, v -> c.auctionHouseModuleEnabled = v }),
 		SLAYER("Slayer", "Slayer helpers including Blaze boss phase displays and Autopet spawn announcements.", ConfigCategory.MODULES, enabledGetter = { it.slayerModuleEnabled }, enabledSetter = { c, v -> c.slayerModuleEnabled = v }),
-		MOUSEMAT("Mousemat", "Locks camera rotation after a Squeaky Mousemat snap in your own Garden; unlocks on leaving the ground, teleporting, or optionally changing the hotbar slot.", ConfigCategory.MISC, enabledGetter = { it.mousematModuleEnabled }, enabledSetter = { c, v -> c.mousematModuleEnabled = v }),
+		MOUSEMAT("Mousemat", "Locks camera rotation after a Squeaky Mousemat snap in your own Garden; unlocks on leaving the ground, teleporting, or optionally changing the hotbar slot after the first three seconds.", ConfigCategory.MISC, enabledGetter = { it.mousematModuleEnabled }, enabledSetter = { c, v -> c.mousematModuleEnabled = v }),
+		PEST_TIMER("Pest Timer", "Pings shortly before pests can spawn again in your own Garden, with a custom pest cooldown and an optional repeat until you open the Loadouts menu.", ConfigCategory.MISC, enabledGetter = { it.pestTimerModuleEnabled }, enabledSetter = { c, v -> c.pestTimerModuleEnabled = v }),
 		VISITOR_HELPER("Visitor Helper", "Checks unlocked Garden visitors in the Logbook and guides to missing Visitor NPCs with ESP and tracers on every NPC island. Clicking an NPC hides its markers. Open each Logbook page to sync; unread visitors remain unknown.", ConfigCategory.MISC, enabledGetter = { it.visitorHelperModuleEnabled }, enabledSetter = { c, v -> c.visitorHelperModuleEnabled = v }),
 		CORPSE_ESP("Corpse ESP", "Highlights Glacite Mineshaft corpses by armor-stand helmet ID.", ConfigCategory.MISC, enabledGetter = { it.corpseEspModuleEnabled }, enabledSetter = { c, v -> c.corpseEspModuleEnabled = v }),
 		WAYPOINTS("Waypoints", "Manages Skyblocker-compatible island waypoints, ordered routes, imports, and chat waypoints. Right-click to configure.", ConfigCategory.MISC, enabledGetter = { it.waypointsModuleEnabled }, enabledSetter = { c, v -> c.waypointsModuleEnabled = v }),
@@ -3973,6 +4142,8 @@ class XclipsenConfigScreen(
 		private const val INVENTORY_PREVIEW_POPUP_HEIGHT = 165
 		private const val CHIMERA_DROP_POPUP_HEIGHT = 380
 		private const val CHIMERA_DROP_POPUP_WITH_DROPDOWN_HEIGHT = 480
+		private const val PEST_TIMER_POPUP_HEIGHT = 300
+		private const val PEST_TIMER_POPUP_WITH_DROPDOWN_HEIGHT = 415
 		private const val M5_POPUP_HEIGHT = 190
 		private const val DUNGEON_AUTOKICK_POPUP_HEIGHT = 610
 		private const val DUNGEON_AUTOKICK_POPUP_WITH_DROPDOWN_HEIGHT = 690

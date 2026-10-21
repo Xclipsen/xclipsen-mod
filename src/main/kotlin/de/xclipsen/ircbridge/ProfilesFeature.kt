@@ -379,6 +379,12 @@ object ProfilesFeature {
 		return true
 	}
 
+	/** True while any page of Hypixel's Loadouts menu is open; other features use it to notice a loadout swap. */
+	fun isLoadoutsMenuOpen(client: Minecraft): Boolean {
+		val screen = client.screen as? AbstractContainerScreen<*> ?: return false
+		return loadoutTitlePattern.matches(normalizeVisibleText(screen.title.string))
+	}
+
 	private fun currentRecognizedLoadoutScreen(client: Minecraft): AbstractContainerScreen<*>? {
 		val screen = client.screen as? AbstractContainerScreen<*> ?: return null
 		return screen.takeIf { isRecognizedPageOneLoadoutScreen(client, it) }
