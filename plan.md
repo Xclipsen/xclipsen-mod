@@ -296,8 +296,27 @@ This draft implementation is retained as history and superseded by the Skyblocke
 - [x] Update AGENTS.md, README, and ClickGUI/profile texts for shared settings (AGENTS.md change approved by the user on 2026-10-21).
 - [-] Seed the local `26.1.2 Normal für clippy` shared settings from the previous main account `lasbdncvoiabweci` as chosen by the user, after Minecraft is closed.
 
+## Unified Black And Grey Menus
+
+- [x] Switch the shared UI tokens to a black/grey palette with a light grey accent and add `XclipsenScreenChrome` (window, panes, rows, footer, status, scrollbar) plus message-labelled `XclipsenChipButton`s (user request 2026-10-21).
+- [x] Move the Custom ESP editor, all waypoint screens, the ClickGUI settings popup and panels, the HUD editor, and the picker popups to the shared chrome; no vanilla `Button` remains. Waypoint, Profiles, and ClickGUI conversions were done by parallel subagents in isolated worktrees and merged.
+- [x] Replace the four Profiles screens with one `ProfilesScreen`: profile list with New/Copy/two-press Delete/reorder, inline name and Active toggle, command rows with click-to-bind key buttons and inline commands, twelve loadout rows, two-press discard guard, and Ctrl+S.
+- [x] Allow duplicate commands and duplicate keys in Profiles (user request 2026-10-21); normalization keeps one binding per loadout slot and the lowest loadout slot wins at runtime. Duplicates only show muted hints.
+- [ ] Minigame chest menus keep their vanilla look by design; revisit only if requested.
+
+## Pest Timer
+
+- [x] Add the default-disabled MISC module `Pest Timer` for the own Garden only (user decision 2026-10-21): it pings `Warn Before` (1-30 s, default 5) seconds before pests can spawn, using a custom cooldown (75-300 s in 5 s steps, default 135, SkyHanni's range) started at each observed pest spawn message, or the tab list Pests widget cooldown.
+- [x] Optional `Repeat Until Loadouts` repeats the sound every second until any Loadouts menu page opens; it also stops on a new pest spawn, leaving the own Garden, disabling, or a world change. Sound only, no HUD element (user decision 2026-10-21).
+- [x] Integrate config defaults, copy, normalization, working copy, ClickGUI section with sliders, toggles and the shared sound picker, lifecycle hooks, and `/xclipsen dev pesttimer status`.
+
+## Mousemat Hotbar Grace Period
+
+- [x] Ignore hotbar slot changes for the first three seconds after a Mousemat snap lock when `Unlock on Hotbar Change` is enabled, so switching back to the farming tool keeps the lock; later slot changes unlock as before (user request 2026-10-21; own-Garden scope unchanged). The ClickGUI description mentions the delay.
+
 ## Validation Log
 
+- 2026-10-21: Unified all menus on the black/grey shared chrome, merged the Profiles screens into one click-to-bind editor with duplicate keys and commands allowed, added the own-Garden Pest Timer module, and delayed Mousemat's hotbar unlock by three seconds. `./gradlew jar` passed with Temurin JDK 25 and `./gradlew copyPrismMods` deployed `xclipsen-mod-1.1.0.jar` to `26.1.2 Normal für clippy`. All screens, key capture, pest detection (spawn messages and tab widget), the Loadouts stop condition, and the Mousemat delay remain manual in-game checks.
 - 2026-10-21: Settings are now shared across Minecraft accounts (config schema 2) with account-bound progress per UUID, migration backups under `backups/pre-shared-config`, seven daily backups, and unreadable-file backups; the mod version is now `1.1.0` with a matching README and CHANGELOG entry. `./gradlew jar` passed with Temurin JDK 25 and `./gradlew copyPrismMods` deployed `xclipsen-mod-1.1.0.jar` to `26.1.2 Normal für clippy`, replacing `1.0.1`. Migration, account switching, backups, and the restored settings remain manual in-game checks.
 - 2026-10-21: Applied the audit decisions: Floor Drop ESP is gated to Galatea, Torrhus Canyon, and the Safari, Mousemat moved to MISC with the FARMING category removed, chat waypoint prompts only react to other players' chat lines with whole-message bare coordinates, and the waypoint/profile sub-screens re-lay out instead of rebuilding on resize or dialog return. `./gradlew jar` passed with Temurin JDK 25 and `./gradlew copyPrismMods` deployed `xclipsen-mod-1.0.1.jar` to `26.1.2 Normal für clippy`; island gating, chat prompts, and resize behavior remain manual in-game checks.
 - 2026-10-21: Simplified Custom ESP to seven target types with legacy migration, templates, Glow tracers/labels, off-screen tracers, and a new sectioned editor built from shared focusable chip, toggle, and slider widgets. Fixed the integrated-server block-update thread race, the waypoint Share island override, lost ordered-route progress on config saves, ordered-route command filtering, null waypoint JSON entries, the visitor logbook save without a player file, the optional Shizo hook crash risk, color-picker hue loss, drifted config-change notifications, Purple Terracotta queue restarts, and per-frame Shulker scans. `./gradlew jar` passed with Temurin JDK 25 and the JAR was deployed with `./gradlew copyPrismMods`; all UI, rendering, migration, and runtime behavior remain manual in-game checks.

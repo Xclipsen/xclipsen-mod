@@ -4,6 +4,10 @@
 
 - Settings are now shared by all Minecraft accounts in `config/Xclipsen/config.json`; only account progress such as the Visitor logbook and Slayer RNG meter stays per account. Existing configs migrate automatically with backups.
 - Added daily config backups for seven days and automatic copies of unreadable config files under `config/Xclipsen/backups/`.
+- Reworked every menu into one black and grey design: shared window frames, panes, footers, buttons, switches and sliders across the ClickGUI, Custom ESP, waypoint, profile, HUD editor and picker screens.
+- Merged the Profiles screens into one editor: click a key button and press a key to bind it, edit commands inline, and use duplicate keys or commands freely.
+- Added the Pest Timer module: a ping shortly before pests can spawn in your own Garden, a custom pest cooldown (75-300 s), and an optional repeat until the Loadouts menu is opened.
+- Mousemat's hotbar unlock now waits three seconds after the snap, so switching back to the farming tool keeps the lock.
 - Added Custom ESP with seven target types, rule templates, Glow tracers and labels, and a new rule editor; the old Pest ESP settings migrate into a Custom ESP rule.
 - Added Skyblocker-compatible island waypoints with ordered routes, chat waypoints from other players, and import/export.
 - Added activity Profiles with command and Loadouts keybinds plus an active-profile HUD.
