@@ -866,10 +866,10 @@ class XclipsenIrcBridgeClient : ClientModInitializer {
 			ircChatModeExpiresAt = 0L
 			recentCoopRelays.clear()
 			applyConfigToFeatures()
-			LOGGER.info("Loaded player-scoped config for profile {}", profileId)
+			LOGGER.info("Loaded account data for profile {}", profileId)
 			true
 		} catch (exception: IOException) {
-			LOGGER.error("Failed to switch player-scoped config to profile {}", profileId, exception)
+			LOGGER.error("Failed to switch account data to profile {}", profileId, exception)
 			false
 		}
 	}

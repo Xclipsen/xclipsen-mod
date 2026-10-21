@@ -13,9 +13,8 @@ Status markers: `[ ]` pending, `[-]` in progress, `[x]` completed, `[!]` blocked
 - Remove dead Experimentation configuration fields instead of implementing them.
 - Use code possession, after Discord/Hypixel verification, to issue mod credentials; do not use Mojang session proof.
 - Enforce the authenticated backend contract immediately without legacy unauthenticated routes.
-- Store gameplay configuration per Minecraft profile UUID in one file per UUID.
-- Migrate the legacy flat gameplay configuration to the first active profile; later profiles start with defaults.
-- Keep only installation infrastructure settings shared.
+- Share all settings across Minecraft accounts in `config/Xclipsen/config.json` (user decision 2026-10-21, superseding per-UUID gameplay configuration).
+- Keep only account-bound progress per Minecraft profile UUID: Visitor logbook progress, spoken-to NPCs, Slayer RNG meter progress, the last Hypixel status, and the linked Discord name.
 
 ## Phase 1: Player-Scoped Configuration
 
@@ -289,8 +288,17 @@ This draft implementation is retained as history and superseded by the Skyblocke
 - [x] Offer chat waypoints only for other players' chat lines; ignore system, NPC, outgoing DM, and own messages such as `shareposition`, and accept bare number coordinates only when they form the whole message (user decision 2026-10-21).
 - [x] Keep typed values in the waypoint edit, group, and options screens and in the profile name, manage, and edit screens on window resize or when returning from a confirm dialog, and keep an unapplied profile rename when moving profiles (user decision 2026-10-21).
 
+## Shared Settings Across Accounts
+
+- [x] Store every setting in `config/Xclipsen/config.json` (schema 2) and keep only account-bound progress in `config/Xclipsen/players/<uuid>.json`.
+- [x] Migrate flat and per-account (schema 1) configs from the account active during the update, falling back to the most recently saved account file, and keep all previous files under `config/Xclipsen/backups/pre-shared-config/`.
+- [x] Keep a daily settings backup for seven days and copy unreadable config files to `config/Xclipsen/backups/unreadable-<timestamp>/` before defaults can overwrite them; strip the IRC bearer token from readable backup copies.
+- [x] Update AGENTS.md, README, and ClickGUI/profile texts for shared settings (AGENTS.md change approved by the user on 2026-10-21).
+- [-] Seed the local `26.1.2 Normal für clippy` shared settings from the previous main account `lasbdncvoiabweci` as chosen by the user, after Minecraft is closed.
+
 ## Validation Log
 
+- 2026-10-21: Settings are now shared across Minecraft accounts (config schema 2) with account-bound progress per UUID, migration backups under `backups/pre-shared-config`, seven daily backups, and unreadable-file backups; the mod version is now `1.1.0` with a matching README and CHANGELOG entry. `./gradlew jar` passed with Temurin JDK 25 and `./gradlew copyPrismMods` deployed `xclipsen-mod-1.1.0.jar` to `26.1.2 Normal für clippy`, replacing `1.0.1`. Migration, account switching, backups, and the restored settings remain manual in-game checks.
 - 2026-10-21: Applied the audit decisions: Floor Drop ESP is gated to Galatea, Torrhus Canyon, and the Safari, Mousemat moved to MISC with the FARMING category removed, chat waypoint prompts only react to other players' chat lines with whole-message bare coordinates, and the waypoint/profile sub-screens re-lay out instead of rebuilding on resize or dialog return. `./gradlew jar` passed with Temurin JDK 25 and `./gradlew copyPrismMods` deployed `xclipsen-mod-1.0.1.jar` to `26.1.2 Normal für clippy`; island gating, chat prompts, and resize behavior remain manual in-game checks.
 - 2026-10-21: Simplified Custom ESP to seven target types with legacy migration, templates, Glow tracers/labels, off-screen tracers, and a new sectioned editor built from shared focusable chip, toggle, and slider widgets. Fixed the integrated-server block-update thread race, the waypoint Share island override, lost ordered-route progress on config saves, ordered-route command filtering, null waypoint JSON entries, the visitor logbook save without a player file, the optional Shizo hook crash risk, color-picker hue loss, drifted config-change notifications, Purple Terracotta queue restarts, and per-frame Shulker scans. `./gradlew jar` passed with Temurin JDK 25 and the JAR was deployed with `./gradlew copyPrismMods`; all UI, rendering, migration, and runtime behavior remain manual in-game checks.
 

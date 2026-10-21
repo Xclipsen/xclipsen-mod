@@ -42,7 +42,13 @@ Aktuelle Version: `1.0.1`
 2. Die erzeugte Jar aus `build/libs/` in den `mods/`-Ordner des Clients legen.
 3. Minecraft mit Fabric starten.
 4. `/xclipsen` oeffnen und die gewuenschten Module aktivieren.
-5. Optional die aktive Spielerdatei unter `config/Xclipsen/players/<uuid>.json` bearbeiten oder `/irc reload` zum Neuladen ausfuehren.
+5. Optional `config/Xclipsen/config.json` bearbeiten oder `/irc reload` zum Neuladen ausfuehren.
+
+Alle Einstellungen liegen in `config/Xclipsen/config.json` und gelten fuer jeden Minecraft-Account.
+Nur accountgebundener Fortschritt (Visitor-Logbuch, angesprochene NPCs, Slayer-RNG-Meter, letzter
+Hypixel-Status, verknuepfter Discord-Name) liegt pro Profil-UUID unter `config/Xclipsen/players/<uuid>.json`.
+Unter `config/Xclipsen/backups/` liegen taegliche Sicherungen der letzten sieben Tage, die Dateien vor der
+Umstellung auf geteilte Einstellungen (`pre-shared-config`) und unlesbare Dateien (`unreadable-*`).
 
 `./gradlew build` und `./gradlew copyPrismMods` sind lokale Deployment-Befehle. Sie koennen
 vorhandene Xclipsen-Mod-JARs in externen PrismLauncher-Instanzen loeschen und ersetzen und sind
@@ -83,10 +89,10 @@ Der Fabric-Clientmod nutzt zwei getrennte Server:
 Mod-Backend-Zugangsdaten werden getrennt unter `config/Xclipsen/credentials.json` gespeichert und
 sind an Backend-Ursprung und Minecraft-Profil-UUID gebunden. Der IRC-Bearer-Token wird dafuer nicht verwendet.
 
-1. Geteilte Infrastruktur-Config in `config/Xclipsen/config.json`:
+1. In `config/Xclipsen/config.json` setzen:
    - `ircServerBaseUrl = "https://DEIN-BOT-SERVER"` (HTTP ist nur fuer `localhost`, `127.0.0.0/8` und `::1` erlaubt)
    - `backendAuthToken = "dein-irc-shared-secret"` (wird ausschließlich für den IRC-Server verwendet)
-2. Spieler-Config in `config/Xclipsen/players/<uuid>.json`:
+2. Ebenfalls in `config/Xclipsen/config.json`:
    - `ircBridgeEnabled = true`
 3. Im Bot-Projekt `.env` setzen:
    - `IRC_BRIDGE_ENABLED=true`

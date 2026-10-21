@@ -66,7 +66,7 @@ class ProfilesManageScreen(
 		context.fill(layout.left, layout.top, layout.right, layout.bottom, XclipsenUiTokens.SURFACE_PANEL_BODY)
 		context.fill(layout.left, layout.top, layout.right, layout.top + 2, XclipsenUiTokens.ACCENT)
 		context.text(font, "MANAGE PROFILES", layout.left + 12, layout.top + 11, XclipsenUiTokens.TEXT_WHITE, true)
-		context.text(font, "Profiles are stored only for this Minecraft account.", layout.left + 12, layout.top + 30, XclipsenUiTokens.TEXT_MUTED, false)
+		context.text(font, "Profiles are shared by all your Minecraft accounts.", layout.left + 12, layout.top + 30, XclipsenUiTokens.TEXT_MUTED, false)
 
 		context.enableScissor(layout.left + 8, layout.listTop, layout.right - 8, layout.listBottom)
 		for ((index, profile) in working.withIndex()) {

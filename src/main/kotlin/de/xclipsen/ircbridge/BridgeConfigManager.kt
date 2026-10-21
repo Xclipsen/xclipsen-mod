@@ -12,6 +12,9 @@ import java.nio.file.AtomicMoveNotSupportedException
 import java.nio.file.Files
 import java.nio.file.Path
 import java.nio.file.StandardCopyOption
+import java.time.LocalDate
+import java.time.LocalDateTime
+import java.time.format.DateTimeFormatter
 import java.util.Locale
 import java.util.UUID
 import kotlin.math.max
@@ -23,6 +26,7 @@ class BridgeConfigManager(
 	private val baseDir: Path = FabricLoader.getInstance().configDir.resolve("Xclipsen")
 	private val sharedPath: Path = baseDir.resolve("config.json")
 	private val playersDir: Path = baseDir.resolve("players")
+	private val backupsDir: Path = baseDir.resolve("backups")
 	private val legacyPaths: List<Path> = listOf(
 		FabricLoader.getInstance().configDir.resolve("xclipsen-mod.json"),
 		FabricLoader.getInstance().configDir.resolve("xclipsen-irc-bridge.json"),
@@ -41,34 +45,33 @@ class BridgeConfigManager(
 				val defaults = normalized(BridgeConfig())
 				writePlayerConfig(profileId, defaults)
 				writeSharedConfig(defaults)
-				logger.info("Created shared config at {} and player config at {}", sharedPath, playerPath(profileId))
+				logger.info("Created shared config at {} and account data at {}", sharedPath, playerPath(profileId))
 				defaults
 			} else {
 				val sharedJson = readJsonObject(sharedPath)
-				if (!isSplitConfig(sharedJson)) {
-					migrateFlatConfig(profileId, sharedJson)
+				if (sharedJson.schemaVersion() != CONFIG_SCHEMA_VERSION) {
+					migrateToSharedConfig(profileId, sharedJson)
 				}
 
+				val settingsJson = readJsonObject(sharedPath)
 				val playerPath = playerPath(profileId)
-				if (Files.notExists(playerPath)) {
-					writePlayerConfig(profileId, normalized(BridgeConfig()))
-					logger.info("Created default player config at {}", playerPath)
-				}
-
-				val playerJson = readJsonObject(playerPath)
-				val merged = mergeConfig(readJsonObject(sharedPath), playerJson)
+				val accountJson = if (Files.exists(playerPath)) readJsonObject(playerPath) else JsonObject()
+				val merged = mergeConfig(settingsJson, accountJson)
 				val resetDraftWaypoints = merged.waypointFormatVersion != WAYPOINT_FORMAT_VERSION
-				val migratedLegacyPestEsp = migrateLegacyPestEsp(playerJson, merged)
+				val migratedLegacyPestEsp = migrateLegacyPestEsp(settingsJson, merged)
 				val normalized = normalized(merged)
-				if (resetDraftWaypoints || migratedLegacyPestEsp) {
+				if (resetDraftWaypoints || migratedLegacyPestEsp || Files.notExists(playerPath)) {
 					writePlayerConfig(profileId, normalized)
-					if (resetDraftWaypoints) logger.info("Removed incompatible draft waypoint data for profile {}", profileId)
-					if (migratedLegacyPestEsp) logger.info("Migrated legacy Pest ESP configuration for profile {}", profileId)
+					writeSharedConfig(normalized)
+					if (resetDraftWaypoints) logger.info("Removed incompatible draft waypoint data")
+					if (migratedLegacyPestEsp) logger.info("Migrated legacy Pest ESP configuration")
 				}
+				backupDaily()
 				normalized
 			}
 		} catch (exception: Exception) {
 			logger.error("Failed to load config for profile {}", profileId, exception)
+			backupUnreadable(profileId)
 			normalized(BridgeConfig())
 		}
 	}
@@ -76,13 +79,13 @@ class BridgeConfigManager(
 	@Throws(IOException::class)
 	@Synchronized
 	fun save(config: BridgeConfig) {
-		val profileId = activeProfileId ?: throw IOException("Cannot save player config without an active profile UUID")
+		val profileId = activeProfileId ?: throw IOException("Cannot save account data without an active profile UUID")
 		val value = normalized(config)
 		writePlayerConfig(profileId, value)
 		writeSharedConfig(value)
 	}
 
-	fun path(): Path = activeProfileId?.let(::playerPath) ?: sharedPath
+	fun path(): Path = sharedPath
 
 	fun sharedPath(): Path = sharedPath
 
@@ -112,30 +115,100 @@ class BridgeConfigManager(
 		logger.info("Migrated legacy config {} to {}", legacyPath, sharedPath)
 	}
 
-	private fun migrateFlatConfig(profileId: UUID, source: JsonObject) {
-		val backupPath = baseDir.resolve("config.json.pre-player-config.bak")
-		if (Files.notExists(backupPath)) {
-			Files.copy(sharedPath, backupPath, StandardCopyOption.COPY_ATTRIBUTES)
-		}
+	/**
+	 * Moves flat (no schema) and per-account (schema 1) configs to shared settings. The settings of the account that
+	 * is active during the update become the shared settings; every previous file is kept under `backups/`.
+	 */
+	private fun migrateToSharedConfig(profileId: UUID, sharedJson: JsonObject) {
+		val backupDir = backupsDir.resolve("pre-shared-config")
+		if (Files.notExists(backupDir)) copyConfigFiles(backupDir, includeAllPlayers = true)
 
-		val legacyConfig = GSON.fromJson(source, BridgeConfig::class.java)
-		migrateLegacyPestEsp(source, legacyConfig)
-		val normalizedConfig = normalized(legacyConfig)
+		val source = if (sharedJson.schemaVersion() == PER_ACCOUNT_SCHEMA_VERSION) {
+			// A first-time account has no settings yet, so fall back to the most recently saved account.
+			val playerPath = playerPath(profileId).takeIf(Files::exists) ?: newestPlayerFile()
+			val playerJson = playerPath?.let(::readJsonObject) ?: JsonObject()
+			playerJson.deepCopy().apply {
+				remove(SCHEMA_VERSION_FIELD)
+				for (field in INFRASTRUCTURE_FIELDS) sharedJson.get(field)?.let { add(field, it.deepCopy()) }
+			}
+		} else {
+			sharedJson
+		}
+		val migratedConfig = GSON.fromJson(source, BridgeConfig::class.java)
+		migrateLegacyPestEsp(source, migratedConfig)
+		val normalizedConfig = normalized(migratedConfig)
 		// Commit the shared schema last so an interrupted migration is retried safely.
 		writePlayerConfig(profileId, normalizedConfig)
 		writeSharedConfig(normalizedConfig)
-		logger.info("Migrated flat config to player profile {} and preserved backup at {}", profileId, backupPath)
+		logger.info("Migrated config to shared settings from profile {} and preserved backups at {}", profileId, backupDir)
 	}
 
-	private fun mergeConfig(shared: JsonObject, player: JsonObject): BridgeConfig {
-		val merged = GSON.toJsonTree(BridgeConfig()).asJsonObject
-		for (field in SHARED_CONFIG_FIELDS) {
-			shared.get(field)?.let { merged.add(field, it.deepCopy()) }
+	/** Keeps one copy of the shared settings per day so a broken or unwanted config can be restored by hand. */
+	private fun backupDaily() {
+		try {
+			val dailyDir = backupsDir.resolve("daily")
+			Files.createDirectories(dailyDir)
+			val today = dailyDir.resolve("config-${LocalDate.now()}.json")
+			if (Files.exists(today)) return
+			writeJsonAtomically(today, withoutSecrets(readJsonObject(sharedPath)))
+			Files.list(dailyDir).use { files ->
+				files.filter { it.fileName.toString().matches(DAILY_BACKUP_PATTERN) }
+					.sorted(Comparator.reverseOrder())
+					.toList()
+			}.drop(DAILY_BACKUP_LIMIT).forEach(Files::deleteIfExists)
+		} catch (exception: IOException) {
+			logger.warn("Could not write the daily config backup", exception)
 		}
-		for ((field, value) in player.entrySet()) {
-			if (field != SCHEMA_VERSION_FIELD && field !in SHARED_CONFIG_FIELDS) {
+	}
+
+	/** A failed load continues with defaults that the next save would write over the real files, so keep them first. */
+	private fun backupUnreadable(profileId: UUID) {
+		try {
+			val stamp = LocalDateTime.now().format(BACKUP_TIMESTAMP_FORMAT)
+			val backupDir = copyConfigFiles(backupsDir.resolve("unreadable-$stamp"), includeAllPlayers = false, profileId = profileId)
+			logger.warn("Preserved the unreadable config files at {}", backupDir)
+		} catch (exception: Exception) {
+			logger.error("Could not back up the unreadable config files", exception)
+		}
+	}
+
+	private fun copyConfigFiles(target: Path, includeAllPlayers: Boolean, profileId: UUID? = null): Path {
+		Files.createDirectories(target.resolve("players"))
+		if (Files.exists(sharedPath)) {
+			// Copy the raw bytes when the JSON itself is broken; otherwise strip the IRC token from the extra copy.
+			val sharedJson = runCatching { readJsonObject(sharedPath) }.getOrNull()
+			if (sharedJson != null) writeJsonAtomically(target.resolve(sharedPath.fileName), withoutSecrets(sharedJson))
+			else Files.copy(sharedPath, target.resolve(sharedPath.fileName), StandardCopyOption.REPLACE_EXISTING)
+		}
+		val players = if (includeAllPlayers) {
+			Files.list(playersDir).use { files -> files.filter { it.fileName.toString().endsWith(".json") }.toList() }
+		} else {
+			listOfNotNull(profileId?.let(::playerPath)?.takeIf(Files::exists))
+		}
+		players.forEach { Files.copy(it, target.resolve("players").resolve(it.fileName), StandardCopyOption.REPLACE_EXISTING) }
+		return target
+	}
+
+	private fun newestPlayerFile(): Path? =
+		Files.list(playersDir).use { files ->
+			files.filter { it.fileName.toString().endsWith(".json") }
+				.toList()
+				.maxByOrNull { Files.getLastModifiedTime(it) }
+		}
+
+	private fun withoutSecrets(value: JsonObject): JsonObject = value.deepCopy().apply { remove(SECRET_FIELD) }
+
+	private fun JsonObject.schemaVersion(): Int? = runCatching { get(SCHEMA_VERSION_FIELD)?.asInt }.getOrNull()
+
+	private fun mergeConfig(settings: JsonObject, account: JsonObject): BridgeConfig {
+		val merged = GSON.toJsonTree(BridgeConfig()).asJsonObject
+		for ((field, value) in settings.entrySet()) {
+			if (field != SCHEMA_VERSION_FIELD && field !in ACCOUNT_FIELDS) {
 				merged.add(field, value.deepCopy())
 			}
+		}
+		for (field in ACCOUNT_FIELDS) {
+			account.get(field)?.let { merged.add(field, it.deepCopy()) }
 		}
 		return GSON.fromJson(merged, BridgeConfig::class.java)
 	}
@@ -171,8 +244,10 @@ class BridgeConfigManager(
 		val source = GSON.toJsonTree(config).asJsonObject
 		val output = JsonObject().apply {
 			addProperty(SCHEMA_VERSION_FIELD, CONFIG_SCHEMA_VERSION)
-			for (field in SHARED_CONFIG_FIELDS) {
-				source.get(field)?.let { add(field, it.deepCopy()) }
+			for ((field, value) in source.entrySet()) {
+				if (field !in ACCOUNT_FIELDS) {
+					add(field, value.deepCopy())
+				}
 			}
 		}
 		writeJsonAtomically(sharedPath, output)
@@ -182,10 +257,8 @@ class BridgeConfigManager(
 		val source = GSON.toJsonTree(config).asJsonObject
 		val output = JsonObject().apply {
 			addProperty(SCHEMA_VERSION_FIELD, CONFIG_SCHEMA_VERSION)
-			for ((field, value) in source.entrySet()) {
-				if (field !in SHARED_CONFIG_FIELDS) {
-					add(field, value.deepCopy())
-				}
+			for (field in ACCOUNT_FIELDS) {
+				source.get(field)?.let { add(field, it.deepCopy()) }
 			}
 		}
 		writeJsonAtomically(playerPath(profileId), output)
@@ -217,9 +290,6 @@ class BridgeConfigManager(
 	}
 
 	private fun playerPath(profileId: UUID): Path = playersDir.resolve("${profileId.toString().lowercase(Locale.ROOT)}.json")
-
-	private fun isSplitConfig(value: JsonObject): Boolean =
-		value.get(SCHEMA_VERSION_FIELD)?.asInt == CONFIG_SCHEMA_VERSION
 
 	private fun normalized(config: BridgeConfig?): BridgeConfig {
 		val value = config ?: BridgeConfig()
@@ -482,10 +552,25 @@ class BridgeConfigManager(
 		private const val LEGACY_PEST_ESP_COLOR = "pestEspColorHex"
 		private const val LEGACY_PEST_ESP_TRACER = "pestEspTracerEnabled"
 		private val LEGACY_PEST_ESP_FIELDS = setOf(LEGACY_PEST_ESP_ENABLED, LEGACY_PEST_ESP_COLOR, LEGACY_PEST_ESP_TRACER)
-		private const val CONFIG_SCHEMA_VERSION = 1
+		/** Schema 1 kept every setting per account; schema 2 shares settings and keeps only [ACCOUNT_FIELDS] per account. */
+		private const val PER_ACCOUNT_SCHEMA_VERSION = 1
+		private const val CONFIG_SCHEMA_VERSION = 2
+		private const val SECRET_FIELD = "backendAuthToken"
+		private const val DAILY_BACKUP_LIMIT = 7
+		private val DAILY_BACKUP_PATTERN = Regex("config-\\d{4}-\\d{2}-\\d{2}\\.json")
+		private val BACKUP_TIMESTAMP_FORMAT: DateTimeFormatter = DateTimeFormatter.ofPattern("yyyyMMdd-HHmmss")
 		const val WAYPOINT_FORMAT_VERSION = 1
 		private val GSON: Gson = GsonBuilder().setPrettyPrinting().create()
-		private val SHARED_CONFIG_FIELDS = setOf(
+		/** Progress that belongs to one Minecraft account and stays in `players/<uuid>.json`. */
+		private val ACCOUNT_FIELDS = setOf(
+			"visitorLogbookProgress",
+			"visitorSpokenTo",
+			"slayerRngMeterState",
+			"silentDisconnectLastStatus",
+			"linkedDiscordDisplayName",
+		)
+		/** Installation settings that already lived in the shared file before settings were shared. */
+		private val INFRASTRUCTURE_FIELDS = setOf(
 			"backendBaseUrl",
 			"minigameBackendBaseUrl",
 			"devModeEnabled",
