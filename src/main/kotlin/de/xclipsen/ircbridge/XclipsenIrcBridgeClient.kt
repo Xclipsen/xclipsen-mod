@@ -1220,12 +1220,10 @@ class XclipsenIrcBridgeClient : ClientModInitializer {
 	}
 
 	fun playHideonleafLostFightSound(config: BridgeConfig = this.config) {
-		Minecraft.getInstance().soundManager.play(
-			SoundCatalog.masterSound(
-				config.hideonleafLostFightAlertSoundId,
-				config.hideonleafLostFightAlertSoundPitch.coerceIn(0.1f, 2.0f),
-				config.hideonleafLostFightAlertSoundVolume.coerceIn(0.0f, 2.0f),
-			),
+		SoundCatalog.playMaster(
+			config.hideonleafLostFightAlertSoundId,
+			config.hideonleafLostFightAlertSoundPitch.coerceIn(0.1f, 2.0f),
+			config.hideonleafLostFightAlertSoundVolume.coerceIn(0.0f, 2.0f),
 		)
 	}
 

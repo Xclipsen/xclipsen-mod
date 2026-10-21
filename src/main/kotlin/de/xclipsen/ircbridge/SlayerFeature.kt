@@ -733,12 +733,10 @@ object SlayerFeature {
 			alertVisibleUntil = System.currentTimeMillis() + ALERT_VISIBLE_MS
 		}
 
-		Minecraft.getInstance().soundManager.play(
-			SoundCatalog.masterSound(
-				config.slayerSpawnAnnouncerSoundId,
-				config.slayerSpawnAnnouncerSoundPitch.coerceIn(0.1f, 2.0f),
-				config.slayerSpawnAnnouncerSoundVolume.coerceIn(0.0f, 2.0f),
-			),
+		SoundCatalog.playMaster(
+			config.slayerSpawnAnnouncerSoundId,
+			config.slayerSpawnAnnouncerSoundPitch.coerceIn(0.1f, 2.0f),
+			config.slayerSpawnAnnouncerSoundVolume.coerceIn(0.0f, 2.0f),
 		)
 	}
 

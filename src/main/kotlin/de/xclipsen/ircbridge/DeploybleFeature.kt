@@ -344,7 +344,7 @@ object DeploybleFeature {
 
   val client = Minecraft.getInstance()
    client.player?.sendSystemMessage(Component.literal("Your $itemDisplayName expires soon."))
-  client.soundManager.play(SoundCatalog.masterSound(SoundCatalog.defaultSoundId, 1.0f, 1.0f))
+  SoundCatalog.playMaster(SoundCatalog.defaultSoundId, 1.0f, 1.0f)
  }
 
  private fun resetFlare() {

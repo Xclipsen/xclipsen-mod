@@ -702,7 +702,7 @@ object CustomEspFeature {
 			if (!isNew || !rule.soundEnabled) continue
 			val lastSound = lastSoundTickByRule[rule.id] ?: Int.MIN_VALUE / 2
 			if (tick - lastSound < SOUND_COOLDOWN_TICKS) continue
-			client.soundManager.play(SoundCatalog.masterSound(rule.soundId, rule.soundPitch, rule.soundVolume))
+			SoundCatalog.playMaster(rule.soundId, rule.soundPitch, rule.soundVolume)
 			lastSoundTickByRule[rule.id] = tick
 		}
 	}

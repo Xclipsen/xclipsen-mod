@@ -90,12 +90,10 @@ object ChimeraBookDropEffectsFeature {
 
 		client.particleEngine.createTrackingEmitter(player, ParticleTypes.SCRAPE, 30)
 		client.gameRenderer.displayItemActivation(stack)
-		client.soundManager.play(
-			SoundCatalog.masterSound(
-				config.chimeraBookDropEffectsSoundId,
-				config.chimeraBookDropEffectsSoundPitch.coerceIn(0.1f, 2.0f),
-				config.chimeraBookDropEffectsSoundVolume.coerceIn(0.0f, 2.0f),
-			),
+		SoundCatalog.playMaster(
+			config.chimeraBookDropEffectsSoundId,
+			config.chimeraBookDropEffectsSoundPitch.coerceIn(0.1f, 2.0f),
+			config.chimeraBookDropEffectsSoundVolume.coerceIn(0.0f, 2.0f),
 		)
 	}
 

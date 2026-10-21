@@ -132,12 +132,10 @@ object WormholeFinderFeature {
 		val client = Minecraft.getInstance()
 		client.execute {
 			alertVisibleUntil = System.currentTimeMillis() + ALERT_VISIBLE_MS
-			client.soundManager.play(
-				SoundCatalog.masterSound(
-					value.wormholeDepartureAlertSoundId,
-					value.wormholeDepartureAlertSoundPitch.coerceIn(0.1f, 2.0f),
-					value.wormholeDepartureAlertSoundVolume.coerceIn(0.0f, 2.0f),
-				),
+			SoundCatalog.playMaster(
+				value.wormholeDepartureAlertSoundId,
+				value.wormholeDepartureAlertSoundPitch.coerceIn(0.1f, 2.0f),
+				value.wormholeDepartureAlertSoundVolume.coerceIn(0.0f, 2.0f),
 			)
 		}
 	}

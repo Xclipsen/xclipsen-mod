@@ -359,12 +359,10 @@ object FireFreezeFeature {
 	}
 
 	private fun playAlertSound(config: BridgeConfig) {
-		Minecraft.getInstance().soundManager.play(
-			SoundCatalog.masterSound(
-				config.fireFreezeRefreezeAlertSoundId,
-				config.fireFreezeRefreezeAlertSoundPitch.coerceIn(0.1f, 2.0f),
-				config.fireFreezeRefreezeAlertSoundVolume.coerceIn(0.0f, 2.0f),
-			),
+		SoundCatalog.playMaster(
+			config.fireFreezeRefreezeAlertSoundId,
+			config.fireFreezeRefreezeAlertSoundPitch.coerceIn(0.1f, 2.0f),
+			config.fireFreezeRefreezeAlertSoundVolume.coerceIn(0.0f, 2.0f),
 		)
 	}
 

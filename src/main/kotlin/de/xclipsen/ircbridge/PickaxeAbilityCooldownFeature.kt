@@ -183,12 +183,10 @@ object PickaxeAbilityCooldownFeature {
 	}
 
 	private fun playAlertSound(config: BridgeConfig) {
-		Minecraft.getInstance().soundManager.play(
-			SoundCatalog.masterSound(
-				config.pickaxeAbilityCooldownAlertSoundId,
-				config.pickaxeAbilityCooldownAlertSoundPitch.coerceIn(0.1f, 2.0f),
-				config.pickaxeAbilityCooldownAlertSoundVolume.coerceIn(0.0f, 2.0f),
-			),
+		SoundCatalog.playMaster(
+			config.pickaxeAbilityCooldownAlertSoundId,
+			config.pickaxeAbilityCooldownAlertSoundPitch.coerceIn(0.1f, 2.0f),
+			config.pickaxeAbilityCooldownAlertSoundVolume.coerceIn(0.0f, 2.0f),
 		)
 	}
 

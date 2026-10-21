@@ -1,5 +1,6 @@
 package de.xclipsen.ircbridge
 
+import net.minecraft.client.Minecraft
 import net.minecraft.client.resources.sounds.SimpleSoundInstance
 import net.minecraft.client.resources.sounds.SoundInstance
 import net.minecraft.core.registries.BuiltInRegistries
@@ -12,6 +13,9 @@ import java.util.Locale
 
 object SoundCatalog {
 	private const val DEFAULT_SOUND_ID = "minecraft:block.note_block.pling"
+	private const val MAX_VOLUME = 2.0f
+	private const val MIN_PITCH = 0.1f
+	private const val MAX_PITCH = 2.0f
 
 	val defaultSoundId: String = DEFAULT_SOUND_ID
 
@@ -31,13 +35,26 @@ object SoundCatalog {
 		return BuiltInRegistries.SOUND_EVENT.getValue(id) ?: SoundEvents.NOTE_BLOCK_PLING.value()
 	}
 
-	fun masterSound(value: String?, pitch: Float, volume: Float): SimpleSoundInstance {
+	/**
+	 * Plays a configurable UI sound on the master channel. Minecraft caps every sound instance at full volume, so volumes
+	 * above 1.0 (up to the allowed 2.0) layer a second copy with the same variant to actually get louder.
+	 */
+	fun playMaster(value: String?, pitch: Float, volume: Float) {
+		val soundManager = Minecraft.getInstance().soundManager
+		val clampedVolume = volume.coerceIn(0.0f, MAX_VOLUME)
+		val clampedPitch = pitch.coerceIn(MIN_PITCH, MAX_PITCH)
+		val seed = RandomSource.create().nextLong()
+		soundManager.play(masterSound(value, clampedPitch, clampedVolume.coerceAtMost(1.0f), seed))
+		if (clampedVolume > 1.0f) soundManager.play(masterSound(value, clampedPitch, clampedVolume - 1.0f, seed))
+	}
+
+	private fun masterSound(value: String?, pitch: Float, volume: Float, seed: Long): SimpleSoundInstance {
 		return SimpleSoundInstance(
 			soundEvent(value).location(),
 			SoundSource.MASTER,
 			volume,
 			pitch,
-			RandomSource.create(),
+			RandomSource.create(seed),
 			false,
 			0,
 			SoundInstance.Attenuation.NONE,

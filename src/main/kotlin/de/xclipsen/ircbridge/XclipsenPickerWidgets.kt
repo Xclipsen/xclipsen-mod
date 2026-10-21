@@ -397,6 +397,6 @@ object XclipsenSoundPickerRenderer {
 
 	fun preview(soundId: String, volume: Float, pitch: Float) {
 		val client = net.minecraft.client.Minecraft.getInstance()
-		client.soundManager.play(SoundCatalog.masterSound(soundId, pitch.coerceIn(0.1f, 2.0f), volume.coerceIn(0.0f, 2.0f)))
+		SoundCatalog.playMaster(soundId, pitch.coerceIn(0.1f, 2.0f), volume.coerceIn(0.0f, 2.0f))
 	}
 }
