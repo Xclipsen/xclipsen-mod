@@ -56,8 +56,9 @@ object ExperimentationTableFeature {
 	private const val REMAINING_CLICKS_SLOT = 4
 	private const val CHRONOMATRON_MAX_XP_ROUNDS = 15
 	private const val ULTRASEQUENCER_MAX_XP_ROUNDS = 20
-	private const val CHRONOMATRON_BASE_ROUNDS = 11
-	private const val ULTRASEQUENCER_BASE_ROUNDS = 8
+	// Fallback when no stakes lore was read: the Metaphysical "Chain of 9" / "Series of 6" thresholds.
+	private const val CHRONOMATRON_BASE_ROUNDS = 9
+	private const val ULTRASEQUENCER_BASE_ROUNDS = 6
 	private const val LOWER_BUTTON_CHANCE = 0.5
 	private const val HESITATION_CHANCE = 0.05
 	private const val MIN_CLICK_GAP_MS = 50L
@@ -78,11 +79,16 @@ object ExperimentationTableFeature {
 	private val ROUNDS_NEEDED_PATTERN = Regex("""(?:Chain|Series) of (\d+):""")
 	private val REMAINING_CLICKS_PATTERN = Regex("""Remaining Clicks: (\d+)""")
 	private val CLAIMED_PATTERN = Regex("""^You claimed the (Superpairs|Chronomatron|Ultrasequencer) rewards!$""")
+	private val CHARGES_PATTERN = Regex("""Charges: (\d+)/\d+""")
+	private val NEXT_CHARGE_PATTERN = Regex("""Next charge in: (.+)""")
+	private val RENEWED_PATTERN = Regex("""You've renewed (\d+)/(\d+) charges today""")
+	private val ROUND_PATTERN = Regex("""^Round: (\d+)$""")
 	private val BONUS_CHARGE_PATTERN = Regex("""You bought a bonus charge for the Experimentation Table! \((\d)/3\)""")
 	private val TIER_PATTERN = Regex("""\b(Beginner|High|Grand|Supreme|Transcendent|Metaphysical)\b""")
 	private val SEQUENCE_NAME_PATTERN = Regex("""\d+""")
 	private val TIER_ORDER = listOf("Beginner", "High", "Grand", "Supreme", "Transcendent", "Metaphysical")
 	private val TIER_BLOCKERS = listOf("Enchanting level too low", "Not enough experience", "Practice mode")
+	private const val PLAY_MARKER = "Click to play"
 	private val HIDDEN_CARD_PREFIXES = listOf("Click any button", "Click a second button", "Next button is instantly rewarded")
 
 	private enum class Game(val displayName: String) {
@@ -180,6 +186,7 @@ object ExperimentationTableFeature {
 			session.renewClickedAt = 0L
 			session.renewAttempts = 0
 			session.doneGames.clear()
+			session.renewedAt = System.currentTimeMillis()
 			return
 		}
 		if (text.startsWith("You summoned your ") && text.contains("Guardian")) {
@@ -358,9 +365,25 @@ object ExperimentationTableFeature {
 
 		if (!menuLoaded(screen.menu)) return
 		val slots = containerSlots(screen.menu).filter { it.hasItem() }
+		if (session.renewedAt > 0L) {
+			// The menu may still show the old cooldown lore; never act on it, or a second charge could be bought.
+			val superpairsReady = slots.firstOrNull { cleanName(it.item) == Game.SUPERPAIRS.displayName }?.let { gameAvailable(loreLines(it.item)) } == true
+			if (!superpairsReady) {
+				if (now - session.renewedAt >= RESPONSE_TIMEOUT_MS) {
+					session.renewedAt = 0L
+					closeScreen(client, session, now)
+				}
+				return
+			}
+			session.renewedAt = 0L
+		}
 		for (game in Game.entries) {
 			if (game in session.doneGames) continue
-			val slot = slots.firstOrNull { cleanName(it.item).contains(game.displayName) } ?: continue
+			val slot = slots.firstOrNull { cleanName(it.item) == game.displayName } ?: continue
+			if (!gameAvailable(loreLines(slot.item))) {
+				session.doneGames += game
+				continue
+			}
 			if (clickSlot(client, screen.menu, slot.index)) {
 				session.pendingGame = game
 				session.pendingGameAt = now
@@ -370,9 +393,18 @@ object ExperimentationTableFeature {
 		}
 
 		val config = config()
-		if (config?.autoExperimentsBuyRenewals == true && !session.renewalsExhausted && session.renewalsBought < config.autoExperimentsRenewalCount) {
-			val renewal = slots.firstOrNull { it.item.`is`(Items.BLAZE_POWDER) }
-			if (renewal != null) {
+		val renewal = slots.firstOrNull { it.item.`is`(Items.BLAZE_POWDER) }
+		if (config?.autoExperimentsBuyRenewals == true && renewal != null && session.renewalsBought < config.autoExperimentsRenewalCount) {
+			val lore = loreLines(renewal.item)
+			val renewedToday = lore.firstNotNullOfOrNull { RENEWED_PATTERN.find(it) }?.groupValues
+			if (renewedToday != null && renewedToday[1].toInt() >= renewedToday[2].toInt()) {
+				session.renewalsExhausted = true
+			}
+			if (!session.renewalsExhausted) {
+				if (lore.any { it.contains("Cannot afford", ignoreCase = true) }) {
+					finishMacro(client, "cannot afford a bonus charge (XP levels or Bits)")
+					return
+				}
 				if (clickSlot(client, screen.menu, renewal.index)) {
 					session.renewClickedAt = now
 					session.scheduleNextAction(now)
@@ -381,8 +413,20 @@ object ExperimentationTableFeature {
 			}
 		}
 
+		val nextCharge = slots.firstOrNull { cleanName(it.item) == Game.SUPERPAIRS.displayName }
+			?.let { loreLines(it.item).firstNotNullOfOrNull { line -> NEXT_CHARGE_PATTERN.find(line)?.groupValues?.get(1) } }
+		finishMacro(client, if (nextCharge != null) "no charges left, next charge in $nextCharge" else "all experiments done")
+	}
+
+	private fun finishMacro(client: Minecraft, reason: String) {
 		client.player?.closeContainer()
-		stopMacro("Finished")
+		stopMacro("Finished: $reason")
+	}
+
+	private fun gameAvailable(lore: List<String>): Boolean {
+		if (lore.any { it.contains("cooldown", ignoreCase = true) }) return false
+		val charges = lore.firstNotNullOfOrNull { CHARGES_PATTERN.find(it)?.groupValues?.get(1)?.toIntOrNull() }
+		return charges == null || charges > 0
 	}
 
 	private fun handleStakes(client: Minecraft, session: MacroSession, screen: ContainerScreen, game: Game, now: Long) {
@@ -398,17 +442,16 @@ object ExperimentationTableFeature {
 			val tier = TIER_PATTERN.find(cleanName(slot.item))?.groupValues?.get(1) ?: return@mapNotNull null
 			Triple(slot, tier, loreLines(slot.item))
 		}.sortedByDescending { TIER_ORDER.indexOf(it.second) }
-		val choice = tiers.firstOrNull { (_, tier, lore) ->
-			"${game.name}:$tier" !in session.blockedTiers && lore.none { line -> TIER_BLOCKERS.any { line.contains(it, ignoreCase = true) } }
-		}
+		val choice = tiers.firstOrNull { (_, tier, lore) -> "${game.name}:$tier" !in session.blockedTiers && tierPlayable(lore) }
 		if (tiers.isEmpty()) {
 			stopMacro("Could not read the $game stakes menu")
 			return
 		}
 		if (choice == null) {
-			LOGGER.info("No playable {} tier, skipping it", game)
+			val blocker = tiers.flatMap { it.third }.firstOrNull { line -> TIER_BLOCKERS.any { line.contains(it, ignoreCase = true) } }
+			chat("skips ${game.displayName}: no playable tier${blocker?.let { " ($it)" }.orEmpty()}.")
 			session.doneGames += game
-			closeScreen(client, session, now)
+			goBackOrClose(client, session, screen, now)
 			return
 		}
 
@@ -418,6 +461,21 @@ object ExperimentationTableFeature {
 			session.pendingTier = "${game.name}:$tier"
 			session.pendingTierAt = now
 			session.scheduleNextAction(now)
+		}
+	}
+
+	private fun tierPlayable(lore: List<String>): Boolean = when {
+		lore.any { it.contains(PLAY_MARKER) } -> true
+		lore.any { line -> TIER_BLOCKERS.any { line.contains(it, ignoreCase = true) } } -> false
+		else -> true
+	}
+
+	private fun goBackOrClose(client: Minecraft, session: MacroSession, screen: ContainerScreen, now: Long) {
+		val back = containerSlots(screen.menu).firstOrNull { it.item.`is`(Items.ARROW) && cleanName(it.item) == "Go Back" }
+		if (back != null && clickSlot(client, screen.menu, back.index)) {
+			session.scheduleNextAction(now)
+		} else {
+			closeScreen(client, session, now)
 		}
 	}
 
@@ -735,7 +793,9 @@ object ExperimentationTableFeature {
 		private val order = ArrayList<Int>()
 
 		override fun currentRound(slots: List<Slot>): Int =
-			slots.firstOrNull { it.item.`is`(Items.BOOKSHELF) }?.item?.count ?: order.size
+			slots.firstNotNullOfOrNull { ROUND_PATTERN.find(cleanName(it.item))?.groupValues?.get(1)?.toIntOrNull() }
+				?: slots.firstOrNull { it.item.`is`(Items.BOOKSHELF) }?.item?.count
+				?: order.size
 
 		override fun nextClick(clock: Boolean, previousClock: Boolean, slots: List<Slot>, now: Long): Int? {
 			if (!clock) {
@@ -938,6 +998,7 @@ object ExperimentationTableFeature {
 		var renewalsExhausted = false
 		var renewClickedAt = 0L
 		var renewAttempts = 0
+		var renewedAt = 0L
 		var guardianPending = false
 		var guardianClickedAt = 0L
 		var guardianAttempts = 0
