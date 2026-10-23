@@ -135,6 +135,7 @@ class XclipsenIrcBridgeClient : ClientModInitializer {
 			ChimeraBookDropEffectsFeature.onIncomingGameMessage(message, overlay)
 			ProfilesFeature.onIncomingGameMessage(message, overlay)
 			if (!overlay) WaypointFeature.onChatMessage(message)
+			if (!overlay) ExperimentationTableFeature.onChatMessage(message)
 			handleIncomingMessage(message)
 		}
 		ClientReceiveMessageEvents.GAME_CANCELED.register { message, overlay ->
@@ -197,6 +198,15 @@ class XclipsenIrcBridgeClient : ClientModInitializer {
 					.then(ClientCommandManager.literal("hud").executes(::openHudEditor))
 					.then(ClientCommandManager.literal("esp").executes(::openEspScreen))
 					.then(ClientCommandManager.literal("profiles").executes(::openProfilesScreen))
+					.then(
+						ClientCommandManager.literal("experiments")
+							.executes(::showExperimentsMacroStatus)
+							.then(ClientCommandManager.literal("start").executes(::startExperimentsMacro))
+							.then(ClientCommandManager.literal("stop").executes(::stopExperimentsMacro))
+							.then(ClientCommandManager.literal("toggle").executes {
+								if (ExperimentationTableFeature.isMacroRunning()) stopExperimentsMacro(it) else startExperimentsMacro(it)
+							}),
+					)
 					.then(ClientCommandManager.literal("visitors").executes { context ->
 						context.source.sendFeedback(Component.literal(VisitorHelperFeature.statusLine()))
 						context.source.sendFeedback(Component.literal("Enable Visitor Helper in MISC, then open every Visitor's Logbook page to sync. ✔ = unlocked, ✘ = missing, ? = unread. ESP and tracers guide to missing NPCs on the current island."))
@@ -727,6 +737,24 @@ class XclipsenIrcBridgeClient : ClientModInitializer {
 				}
 			},
 		)
+
+	private fun showExperimentsMacroStatus(context: CommandContext<FabricClientCommandSource>): Int {
+		val state = if (ExperimentationTableFeature.isMacroRunning()) "running" else "stopped"
+		context.source.sendFeedback(Component.literal("Auto Experiments macro is $state. Use /xclipsen experiments start|stop|toggle next to your Experimentation Table."))
+		return 1
+	}
+
+	private fun startExperimentsMacro(context: CommandContext<FabricClientCommandSource>): Int {
+		val error = ExperimentationTableFeature.startMacro() ?: return 1
+		context.source.sendError(Component.literal("Auto Experiments: $error."))
+		return 0
+	}
+
+	private fun stopExperimentsMacro(context: CommandContext<FabricClientCommandSource>): Int {
+		if (ExperimentationTableFeature.stopMacro("Stopped by command")) return 1
+		context.source.sendError(Component.literal("Auto Experiments macro is not running."))
+		return 0
+	}
 
 	private fun locationStatusLine(): String =
 		"island=${LocationTracker.currentIsland}, source=${LocationTracker.currentIslandSource}, mode=${LocationTracker.currentModeIdentifier.ifBlank { "unknown" }}, " +

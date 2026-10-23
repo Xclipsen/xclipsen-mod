@@ -1,469 +1,989 @@
 package de.xclipsen.ircbridge
 
+import com.mojang.blaze3d.platform.InputConstants
 import de.xclipsen.ircbridge.mixin.HandledScreenAccessor
+import net.fabricmc.fabric.api.client.keymapping.v1.KeyMappingHelper
 import net.fabricmc.fabric.api.client.screen.v1.ScreenEvents
+import net.fabricmc.fabric.api.client.screen.v1.ScreenKeyboardEvents
 import net.fabricmc.fabric.api.client.screen.v1.ScreenMouseEvents
+import net.minecraft.ChatFormatting
+import net.minecraft.client.KeyMapping
 import net.minecraft.client.Minecraft
-import net.minecraft.client.gui.screens.inventory.ContainerScreen
 import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen
+import net.minecraft.client.gui.screens.inventory.ContainerScreen
+import net.minecraft.client.player.LocalPlayer
+import net.minecraft.core.component.DataComponents
+import net.minecraft.network.chat.Component
+import net.minecraft.util.Mth
+import net.minecraft.world.entity.EquipmentSlot
+import net.minecraft.world.entity.decoration.ArmorStand
 import net.minecraft.world.entity.player.Inventory
+import net.minecraft.world.inventory.AbstractContainerMenu
+import net.minecraft.world.inventory.ContainerInput
+import net.minecraft.world.inventory.Slot
+import net.minecraft.world.item.DyeItem
+import net.minecraft.world.item.Item
 import net.minecraft.world.item.ItemStack
 import net.minecraft.world.item.Items
-import net.minecraft.world.inventory.AbstractContainerMenu
-import net.minecraft.world.inventory.Slot
-import net.minecraft.world.inventory.ContainerInput
-import net.minecraft.network.chat.Style
-import net.minecraft.network.chat.Component
-import net.minecraft.ChatFormatting
+import net.minecraft.world.phys.BlockHitResult
+import net.minecraft.world.phys.EntityHitResult
+import net.minecraft.world.phys.HitResult
+import net.minecraft.world.phys.Vec3
 import org.slf4j.LoggerFactory
-import java.util.Optional
-import java.util.concurrent.ConcurrentHashMap
+import java.util.Base64
+import java.util.EnumMap
+import java.util.EnumSet
+import kotlin.math.abs
+import kotlin.math.roundToInt
+import kotlin.math.sqrt
+import kotlin.random.Random
 
+/**
+ * Auto experiments modelled on Taunahi's Experiments script: the add-on solvers, the Superpairs memory,
+ * the click style (left click, randomized timer, lag pause) and the table macro flow follow Taunahi 4.1.10.
+ * Taunahi's encrypted menu texts and its native XP-bottle purchase are not ported.
+ */
 object ExperimentationTableFeature {
-	private const val MODE_SLOT = 49
-	private val unknownSuperpairsClickPattern = Regex("""(?:§.)+(?:\?|(?:MouseButtonEvent a(?: seco)?n[dy]|Next) button(?: is instantly rewarded)?!?)""")
 	private val LOGGER = LoggerFactory.getLogger("xclipsen_experimentation")
 
-	private var handler: ExperimentHandler? = null
-	private var lastClick = 0L
-	private val superpairsVisibility = SuperpairsVisibility()
+	private const val TABLE_TITLE = "Experimentation Table"
+	private const val STAKES_SUFFIX = "➜ Stakes"
+	private const val TABLE_TEXTURE_HASH = "e529abc8830953f4d91edfff24695a9f62758fa4c51b29ac246c3749eaae89b3"
+	private const val TABLE_REACH = 3.5
+	private const val TABLE_SEARCH_RADIUS = 6.0
+	private const val BOARD_SLOTS_START = 10
+	private const val BOARD_SLOTS_END = 43
+	private const val REMAINING_CLICKS_SLOT = 4
+	private const val CHRONOMATRON_MAX_XP_ROUNDS = 15
+	private const val ULTRASEQUENCER_MAX_XP_ROUNDS = 20
+	private const val CHRONOMATRON_BASE_ROUNDS = 11
+	private const val ULTRASEQUENCER_BASE_ROUNDS = 8
+	private const val LOWER_BUTTON_CHANCE = 0.5
+	private const val HESITATION_CHANCE = 0.05
+	private const val MIN_CLICK_GAP_MS = 50L
+	private const val SERVER_LAG_MS = 500L
+	private const val RESPONSE_TIMEOUT_MS = 3_000L
+	private const val PETS_REQUEST_GAP_MS = 3_000L
+	private const val OPEN_RETRY_MS = 1_500L
+	private const val POST_CLOSE_GRACE_MS = 1_000L
+	private const val CARD_RESPONSE_TIMEOUT_MS = 1_500L
+	private const val MAX_ATTEMPTS = 3
+	private const val MAX_OPEN_ATTEMPTS = 4
+	private const val RE_AIM_TICKS = 10
+	private const val FINISH_CLICKS = 3
+	private const val AIM_TOLERANCE_DEGREES = 1.5f
+	private const val MAX_ROTATION_STEP_DEGREES = 35f
+
+	private val GAME_TITLE_PATTERN = Regex("""^(Chronomatron|Ultrasequencer|Superpairs) \(\w+\)$""")
+	private val ROUNDS_NEEDED_PATTERN = Regex("""(?:Chain|Series) of (\d+):""")
+	private val REMAINING_CLICKS_PATTERN = Regex("""Remaining Clicks: (\d+)""")
+	private val CLAIMED_PATTERN = Regex("""^You claimed the (Superpairs|Chronomatron|Ultrasequencer) rewards!$""")
+	private val BONUS_CHARGE_PATTERN = Regex("""You bought a bonus charge for the Experimentation Table! \((\d)/3\)""")
+	private val TIER_PATTERN = Regex("""\b(Beginner|High|Grand|Supreme|Transcendent|Metaphysical)\b""")
+	private val SEQUENCE_NAME_PATTERN = Regex("""\d+""")
+	private val TIER_ORDER = listOf("Beginner", "High", "Grand", "Supreme", "Transcendent", "Metaphysical")
+	private val TIER_BLOCKERS = listOf("Enchanting level too low", "Not enough experience", "Practice mode")
+	private val HIDDEN_CARD_PREFIXES = listOf("Click any button", "Click a second button", "Next button is instantly rewarded")
+
+	private enum class Game(val displayName: String) {
+		// Declaration order is the macro's play order: add-ons first so Superpairs gets their bonus clicks.
+		ULTRASEQUENCER("Ultrasequencer"),
+		CHRONOMATRON("Chronomatron"),
+		SUPERPAIRS("Superpairs"),
+		;
+
+		companion object {
+			fun byName(name: String): Game? = entries.firstOrNull { it.displayName == name }
+		}
+	}
+
+	private sealed interface TableScreen {
+		data object Menu : TableScreen
+		data class Stakes(val game: Game) : TableScreen
+		data class Playing(val game: Game) : TableScreen
+		data object Over : TableScreen
+		data object Pets : TableScreen
+		data object Other : TableScreen
+	}
+
+	private enum class PairState { PICK_FIRST, PICK_SECOND, PICK_INSTANT, WAIT, FINISHED, UNKNOWN }
+
+	private val targetRounds = EnumMap<Game, Int>(Game::class.java)
+	private var addonSolver: AddonSolver? = null
+	private val superpairs = SuperpairsSolver()
+	private var solverContainerId = -1
+	private var superpairsScreen: ContainerScreen? = null
+	private var lastClickAt = 0L
+	private var lastServerTickCount = -1L
+	private var lastServerTickChangeAt = 0L
+	private var closeRequestedFor = -1
+	private var macro: MacroSession? = null
 
 	fun init() {
 		ScreenEvents.AFTER_INIT.register { _, screen, _, _ ->
 			if (screen !is ContainerScreen) {
-				reset()
 				return@register
 			}
 
-			val title = screen.title.string
-			handler = when {
-				title.startsWith("Chronomatron (") -> ChronomatronHandler()
-				title.startsWith("Ultrasequencer (") -> UltrasequencerHandler()
-				else -> null
-			}
-			if (isSuperpairsRound(title)) {
-				debug { "superpairs init title='$title'" }
-				superpairsVisibility.reset()
-			}
-
 			ScreenMouseEvents.allowMouseClick(screen).register { currentScreen, _ ->
-				if (!isEnabled()) {
-					return@register true
-				}
-				currentScreen !is ContainerScreen || handler == null
+				currentScreen !is ContainerScreen || !blocksUserClicks(currentScreen)
 			}
 
 			ScreenMouseEvents.beforeMouseClick(screen).register { currentScreen, click ->
-				if (currentScreen !is ContainerScreen || !isEnabled() || !isSuperpairsRound(currentScreen.title.string)) {
-					return@register
+				if (currentScreen is ContainerScreen && isActive()) {
+					val slot = findSlotAt(currentScreen, click.x().toInt(), click.y().toInt()) ?: return@register
+					onUserSlotClick(currentScreen, slot)
 				}
+			}
 
-				val slotIndex = findSlotAt(currentScreen, click.x().toInt(), click.y().toInt()) ?: return@register
-				superpairsVisibility.onSlotClick(currentScreen, slotIndex)
+			ScreenKeyboardEvents.allowKeyPress(screen).register { _, key ->
+				if (macro != null && (key.key() == InputConstants.KEY_ESCAPE || Minecraft.getInstance().options.keyInventory.matches(key))) {
+					stopMacro("Manual GUI close")
+				}
+				true
 			}
 		}
 	}
 
 	fun onTick(client: Minecraft) {
-		if (!isEnabled()) {
-			reset()
-			return
-		}
-
-		val screen = client.screen as? ContainerScreen ?: run {
-			handler = null
-			superpairsVisibility.reset()
-			return
-		}
-
-		if (!isSuperpairsRound(screen.title.string)) {
-			superpairsVisibility.reset()
-		}
-
-		val handler = handler ?: return
 		val now = System.currentTimeMillis()
-		if (now - lastClick < delay()) {
+		trackServerTicks(now)
+
+		if (!isActive()) {
+			macro?.let { stopMacro(inactiveReason()) }
+			resetSolvers()
 			return
 		}
 
-		handler.nextClick()?.let { slotId ->
-			guiClick(screen.menu.containerId, slotId, 2, ContainerInput.CLONE)
-			lastClick = now
-		}
-
-		if (!handler.shouldClose(autoCloseEnabled())) {
-			return
-		}
-
-		client.player?.closeContainer()
-		this.handler = null
+		val screen = client.screen as? ContainerScreen
+		val kind = screen?.let { classify(cleanText(it.title.string)) }
+		tickSolvers(client, screen, kind, now)
+		macro?.let { tickMacro(client, it, screen, kind, now) }
 	}
 
-	fun onWorldChange() = reset()
+	fun onWorldChange() {
+		macro?.let { stopMacro("World changed") }
+		resetSolvers()
+		targetRounds.clear()
+	}
+
+	fun onChatMessage(message: Component) {
+		val text = cleanText(message.string).trim()
+		val session = macro ?: return
+		CLAIMED_PATTERN.matchEntire(text)?.let { match ->
+			Game.byName(match.groupValues[1])?.let { session.markDone(it) }
+			return
+		}
+		BONUS_CHARGE_PATTERN.find(text)?.let { match ->
+			session.renewalsBought++
+			session.renewalsExhausted = (match.groupValues[1].toIntOrNull() ?: 0) >= 3
+			session.renewClickedAt = 0L
+			session.renewAttempts = 0
+			session.doneGames.clear()
+			return
+		}
+		if (text.startsWith("You summoned your ") && text.contains("Guardian")) {
+			session.guardianPending = false
+			session.guardianClickedAt = 0L
+		}
+	}
+
+	fun startMacro(): String? {
+		inactiveReason().takeIf { !isActive() }?.let { return it }
+		if (macro != null) return "Auto Experiments is already running."
+		macro = MacroSession().also { it.guardianPending = config()?.autoExperimentsUseGuardianPet == true }
+		chat("started. Stand next to your Experimentation Table; Escape stops the macro.")
+		return null
+	}
+
+	fun stopMacro(reason: String): Boolean {
+		macro ?: return false
+		macro = null
+		chat("stopped ($reason).")
+		LOGGER.info("Auto Experiments stopped: {}", reason)
+		return true
+	}
+
+	fun isMacroRunning(): Boolean = macro != null
 
 	fun statusLine(): String {
-		val enabled = XclipsenIrcBridgeClient.instance?.config()?.experimentationTableModuleEnabled == true
-		val screen = Minecraft.getInstance().screen
-		return "enabled=$enabled, container=${screen is ContainerScreen}, handler=${handler?.javaClass?.simpleName ?: "none"}"
+		val config = config()
+		val screen = Minecraft.getInstance().screen as? ContainerScreen
+		val session = macro
+		val solverLine = addonSolver?.debugLine() ?: superpairs.debugLine()
+		return "enabled=${config?.experimentationTableModuleEnabled == true}, active=${isActive()}, island=${LocationTracker.currentIsland}, " +
+			"screen=${screen?.let { classify(cleanText(it.title.string)) } ?: "none"}, solver=[$solverLine], targets=$targetRounds, " +
+			"macro=${session?.debugLine() ?: "off"}, lagPause=${!serverResponsive(System.currentTimeMillis())}"
 	}
 
 	fun onSlotUpdate(screenHandler: AbstractContainerMenu) {
-		if (!isEnabled()) {
-			return
-		}
-
-		val screen = Minecraft.getInstance().screen as? ContainerScreen ?: return
-		if (screen.menu !== screenHandler) {
-			return
-		}
-
-		val title = screen.title.string
-
-		when {
-			handler != null -> handler?.onSlotUpdate(screenHandler)
-			isSuperpairsRound(title) -> superpairsVisibility.onInventoryUpdate(screen)
+		val screen = superpairsScreen?.takeIf { it.menu === screenHandler } ?: return
+		for (slot in containerSlots(screen.menu)) {
+			superpairs.observe(slot.index, slot.item)
 		}
 	}
 
 	fun onSlotStackChanged(screenHandler: AbstractContainerMenu, slotIndex: Int, stack: ItemStack) {
-		if (!isEnabled()) {
-			return
-		}
-
-		val screen = Minecraft.getInstance().screen as? ContainerScreen ?: return
-		if (screen.menu !== screenHandler || !isSuperpairsRound(screen.title.string)) {
-			return
-		}
-
-		superpairsVisibility.onSlotStackChanged(screen, slotIndex, stack)
+		if (superpairsScreen?.menu !== screenHandler) return
+		superpairs.observe(slotIndex, stack)
 	}
 
 	@JvmStatic
 	fun replaceSuperpairsItem(screen: AbstractContainerScreen<*>, slot: Slot, original: ItemStack): ItemStack {
-		val genericScreen = screen as? ContainerScreen ?: return original
-		if (slot.container is Inventory) {
+		if (screen !== superpairsScreen || slot.container is Inventory || !superpairs.hasMemory(slot.index)) {
 			return original
 		}
-		return superpairsVisibility.replacementFor(genericScreen, slot.index, original) ?: original
+		if (config()?.autoExperimentsAutoPairs != true || !isHiddenCard(original)) {
+			return original
+		}
+		return superpairs.rememberedAt(slot.index) ?: original
 	}
 
-	private fun reset() {
-		handler = null
-		lastClick = 0L
-		superpairsVisibility.reset()
-	}
+	private fun tickSolvers(client: Minecraft, screen: ContainerScreen?, kind: TableScreen?, now: Long) {
+		val game = (kind as? TableScreen.Playing)?.game
+		if (screen == null || game == null) {
+			resetSolvers()
+			return
+		}
+		if (screen.menu.containerId != solverContainerId || (addonSolver?.game ?: Game.SUPERPAIRS) != game) {
+			resetSolvers()
+			solverContainerId = screen.menu.containerId
+			addonSolver = when (game) {
+				Game.CHRONOMATRON -> ChronomatronSolver()
+				Game.ULTRASEQUENCER -> UltrasequencerSolver()
+				Game.SUPERPAIRS -> null
+			}
+		}
 
-	private fun debug(message: () -> String) {
-		if (LOGGER.isDebugEnabled) {
-			LOGGER.debug("[superpairs-debug] {}", message())
+		val slots = containerSlots(screen.menu).filter { it.hasItem() }
+		val addon = addonSolver
+		if (addon != null) {
+			tickAddon(client, screen, addon, slots, now)
+		} else {
+			superpairsScreen = screen
+			val autoClick = config()?.autoExperimentsAutoSuperpairs == true || macro != null
+			superpairs.tick(slots, now, autoClick)?.let { slot ->
+				if (clickSlot(client, screen.menu, slot)) superpairs.onClicked(slot, now)
+			}
 		}
 	}
 
-	private fun isEnabled(): Boolean {
-		return XclipsenIrcBridgeClient.instance?.config()?.experimentationTableModuleEnabled == true
+	private fun tickAddon(client: Minecraft, screen: ContainerScreen, solver: AddonSolver, slots: List<Slot>, now: Long) {
+		if (solver.finished || solver.currentRound(slots) > roundLimit(solver.game)) {
+			solver.finished = true
+			if ((macro != null || config()?.autoExperimentsAutoClose == true) && closeRequestedFor != screen.menu.containerId) {
+				closeRequestedFor = screen.menu.containerId
+				LOGGER.debug("{} reached round {}, closing", solver.game, solver.currentRound(slots))
+				client.player?.closeContainer()
+				macro?.let {
+					it.markDone(solver.game)
+					it.scheduleAfterClose(now)
+				}
+			}
+			return
+		}
+
+		val clock = slots.any { it.item.`is`(Items.CLOCK) }
+		if (!solver.lastClockShown && clock) {
+			solver.timer.reset(now)
+		}
+		val previousClock = solver.lastClockShown
+		solver.lastClockShown = clock
+		val target = solver.nextClick(clock, previousClock, slots, now) ?: return
+		if (clickSlot(client, screen.menu, target)) {
+			solver.clicks++
+		}
 	}
 
-	private fun clickDelayMs(): Int {
-		return XclipsenIrcBridgeClient.instance?.config()?.autoExperimentsClickDelayMs ?: 200
+	private fun roundLimit(game: Game): Int {
+		val config = config()
+		if (config?.autoExperimentsGetMaxXp == true) {
+			return if (game == Game.CHRONOMATRON) CHRONOMATRON_MAX_XP_ROUNDS else ULTRASEQUENCER_MAX_XP_ROUNDS
+		}
+		targetRounds[game]?.let { return it }
+		val serums = config?.autoExperimentsSerumCount ?: 0
+		return if (game == Game.CHRONOMATRON) CHRONOMATRON_BASE_ROUNDS - serums else ULTRASEQUENCER_BASE_ROUNDS - serums
 	}
 
-	private fun delayVarietyMs(): Int {
-		return XclipsenIrcBridgeClient.instance?.config()?.autoExperimentsDelayVarietyMs ?: 50
+	private fun tickMacro(client: Minecraft, session: MacroSession, screen: ContainerScreen?, kind: TableScreen?, now: Long) {
+		if (client.screen != null && screen == null) {
+			return
+		}
+		if (now < session.actionReadyAt) {
+			return
+		}
+		if (screen == null || kind == null) {
+			if (session.guardianPending) {
+				requestPetsMenu(client, session, now)
+			} else {
+				tickOpenTable(client, session, now)
+			}
+			return
+		}
+
+		session.resetOpening()
+		if (!session.settle(screen.menu.containerId, now)) {
+			return
+		}
+		when (kind) {
+			TableScreen.Menu -> handleTableMenu(client, session, screen, now)
+			is TableScreen.Stakes -> handleStakes(client, session, screen, kind.game, now)
+			is TableScreen.Playing -> handlePlaying(client, session, screen, kind.game, now)
+			TableScreen.Over -> {
+				session.currentGame?.let(session::markDone)
+				session.currentGame = null
+				closeScreen(client, session, now)
+			}
+			TableScreen.Pets -> handlePets(client, session, screen, now)
+			TableScreen.Other -> stopMacro("Unexpected menu \"${cleanText(screen.title.string).take(32)}\"")
+		}
 	}
 
-	private fun autoCloseEnabled(): Boolean {
-		return XclipsenIrcBridgeClient.instance?.config()?.autoExperimentsAutoClose == true
+	private fun handleTableMenu(client: Minecraft, session: MacroSession, screen: ContainerScreen, now: Long) {
+		session.pendingTier = null
+		if (session.renewClickedAt > 0L) {
+			if (now - session.renewClickedAt < RESPONSE_TIMEOUT_MS) return
+			session.renewClickedAt = 0L
+			if (++session.renewAttempts >= MAX_ATTEMPTS) {
+				stopMacro("Could not buy a bonus charge")
+				return
+			}
+		}
+		session.pendingGame?.let { game ->
+			if (now - session.pendingGameAt < RESPONSE_TIMEOUT_MS) return
+			LOGGER.info("{} did not open its stakes menu, skipping it", game)
+			session.doneGames += game
+			session.pendingGame = null
+		}
+
+		if (!menuLoaded(screen.menu)) return
+		val slots = containerSlots(screen.menu).filter { it.hasItem() }
+		for (game in Game.entries) {
+			if (game in session.doneGames) continue
+			val slot = slots.firstOrNull { cleanName(it.item).contains(game.displayName) } ?: continue
+			if (clickSlot(client, screen.menu, slot.index)) {
+				session.pendingGame = game
+				session.pendingGameAt = now
+				session.scheduleNextAction(now)
+			}
+			return
+		}
+
+		val config = config()
+		if (config?.autoExperimentsBuyRenewals == true && !session.renewalsExhausted && session.renewalsBought < config.autoExperimentsRenewalCount) {
+			val renewal = slots.firstOrNull { it.item.`is`(Items.BLAZE_POWDER) }
+			if (renewal != null) {
+				if (clickSlot(client, screen.menu, renewal.index)) {
+					session.renewClickedAt = now
+					session.scheduleNextAction(now)
+				}
+				return
+			}
+		}
+
+		client.player?.closeContainer()
+		stopMacro("Finished")
 	}
 
-	private fun keepItemsVisibleEnabled(): Boolean {
-		return XclipsenIrcBridgeClient.instance?.config()?.autoExperimentsAutoPairs == true
+	private fun handleStakes(client: Minecraft, session: MacroSession, screen: ContainerScreen, game: Game, now: Long) {
+		session.pendingGame = null
+		session.pendingTier?.let { tier ->
+			if (now - session.pendingTierAt < RESPONSE_TIMEOUT_MS) return
+			session.blockedTiers += tier
+			session.pendingTier = null
+		}
+
+		if (!menuLoaded(screen.menu)) return
+		val tiers = containerSlots(screen.menu).mapNotNull { slot ->
+			val tier = TIER_PATTERN.find(cleanName(slot.item))?.groupValues?.get(1) ?: return@mapNotNull null
+			Triple(slot, tier, loreLines(slot.item))
+		}.sortedByDescending { TIER_ORDER.indexOf(it.second) }
+		val choice = tiers.firstOrNull { (_, tier, lore) ->
+			"${game.name}:$tier" !in session.blockedTiers && lore.none { line -> TIER_BLOCKERS.any { line.contains(it, ignoreCase = true) } }
+		}
+		if (tiers.isEmpty()) {
+			stopMacro("Could not read the $game stakes menu")
+			return
+		}
+		if (choice == null) {
+			LOGGER.info("No playable {} tier, skipping it", game)
+			session.doneGames += game
+			closeScreen(client, session, now)
+			return
+		}
+
+		val (slot, tier, lore) = choice
+		parseRoundsNeeded(lore)?.let { targetRounds[game] = it }
+		if (clickSlot(client, screen.menu, slot.index)) {
+			session.pendingTier = "${game.name}:$tier"
+			session.pendingTierAt = now
+			session.scheduleNextAction(now)
+		}
 	}
 
-	private fun serumCount(): Int {
-		return XclipsenIrcBridgeClient.instance?.config()?.autoExperimentsSerumCount ?: 0
+	private fun handlePlaying(client: Minecraft, session: MacroSession, screen: ContainerScreen, game: Game, now: Long) {
+		session.pendingTier = null
+		session.currentGame = game
+		if (game != Game.SUPERPAIRS || !superpairs.finished) return
+		if (superpairs.finishClicks < FINISH_CLICKS) {
+			if (superpairs.finishTimer.hasPassed(now)) {
+				val revealed = containerSlots(screen.menu).filter { it.index in BOARD_SLOTS_START..BOARD_SLOTS_END && it.hasItem() }
+				revealed.randomOrNull()?.let { if (clickSlot(client, screen.menu, it.index)) superpairs.finishClicks++ }
+			}
+			return
+		}
+		session.markDone(Game.SUPERPAIRS)
+		closeScreen(client, session, now)
 	}
 
-	private fun getMaxXp(): Boolean {
-		return XclipsenIrcBridgeClient.instance?.config()?.autoExperimentsGetMaxXp == true
+	private fun handlePets(client: Minecraft, session: MacroSession, screen: ContainerScreen, now: Long) {
+		session.petsRequestedAt = 0L
+		if (!session.guardianPending) {
+			closeScreen(client, session, now)
+			return
+		}
+		if (!menuLoaded(screen.menu)) return
+		val slots = containerSlots(screen.menu)
+		if (session.guardianClickedAt > 0L) {
+			if (now - session.guardianClickedAt < RESPONSE_TIMEOUT_MS) return
+			session.guardianClickedAt = 0L
+			if (++session.guardianAttempts >= MAX_ATTEMPTS) {
+				chat("could not summon your Guardian pet, continuing without it.")
+				session.guardianPending = false
+				return
+			}
+		}
+
+		val guardian = slots.firstOrNull { it.hasItem() && cleanName(it.item).contains("Guardian") }
+		if (guardian != null) {
+			if (loreLines(guardian.item).any { it.contains("Click to despawn") }) {
+				session.guardianPending = false
+				closeScreen(client, session, now)
+			} else if (clickSlot(client, screen.menu, guardian.index)) {
+				session.guardianClickedAt = now
+				session.scheduleNextAction(now)
+			}
+			return
+		}
+
+		val nextPage = slots.firstOrNull { it.hasItem() && cleanName(it.item).startsWith("Next Page") }
+		if (nextPage != null) {
+			if (clickSlot(client, screen.menu, nextPage.index)) session.scheduleNextAction(now)
+			return
+		}
+		chat("no Guardian pet found, continuing without it.")
+		session.guardianPending = false
+		closeScreen(client, session, now)
 	}
 
-	private fun delay(): Long =
-		(clickDelayMs() + (0..delayVarietyMs()).random()).toLong()
+	private fun requestPetsMenu(client: Minecraft, session: MacroSession, now: Long) {
+		if (session.petsRequestedAt > 0L && now - session.petsRequestedAt < PETS_REQUEST_GAP_MS) return
+		if (++session.petsRequests > MAX_ATTEMPTS) {
+			chat("could not open the pets menu, continuing without the Guardian pet.")
+			session.guardianPending = false
+			return
+		}
+		client.player?.connection?.sendCommand("pets")
+		session.petsRequestedAt = now
+	}
 
-	private fun isChronomatronRound(title: String): Boolean = title.startsWith("Chronomatron (")
-
-	private fun isUltrasequencerRound(title: String): Boolean = title.startsWith("Ultrasequencer (")
-
-	private fun isSuperpairsRound(title: String): Boolean = title.startsWith("Superpairs (")
-
-	private fun guiClick(syncId: Int, slotIndex: Int, button: Int = 2, clickType: ContainerInput = ContainerInput.PICKUP) {
-		val client = Minecraft.getInstance()
+	private fun tickOpenTable(client: Minecraft, session: MacroSession, now: Long) {
 		val player = client.player ?: return
-		client.gameMode?.handleContainerInput(syncId, slotIndex, button, clickType, player)
+		val stand = session.tableStand?.takeIf { it.isAlive && it.distanceTo(player) <= TABLE_SEARCH_RADIUS } ?: findTableStand(client)
+		if (stand == null) {
+			stopMacro("No Experimentation Table nearby")
+			return
+		}
+		session.tableStand = stand
+		val target = session.openTarget ?: stand.position().add(
+			Random.nextDouble(-0.2, 0.2),
+			Random.nextDouble(0.5, 1.2),
+			Random.nextDouble(-0.2, 0.2),
+		).also { session.openTarget = it }
+		if (player.eyePosition.distanceTo(target) > TABLE_REACH) {
+			stopMacro("Too far from the Experimentation Table")
+			return
+		}
+		if (!rotateTowards(client, player, target)) {
+			session.openAimedTicks = 0
+			return
+		}
+
+		session.openAimedTicks++
+		if (now - session.lastOpenClickAt < OPEN_RETRY_MS) return
+		if (session.openAttempts >= MAX_OPEN_ATTEMPTS) {
+			stopMacro("Could not open the Experimentation Table")
+			return
+		}
+		if (!isAimingAtTable(client, player, stand)) {
+			// Never right-click blind: a held item could fire its ability instead. Re-aim at another point.
+			if (session.openAimedTicks >= RE_AIM_TICKS) {
+				session.openAttempts++
+				session.openTarget = null
+				session.openAimedTicks = 0
+			}
+			return
+		}
+		KeyMapping.click(KeyMappingHelper.getBoundKeyOf(client.options.keyUse))
+		session.openAttempts++
+		session.lastOpenClickAt = now
+		session.openTarget = null
 	}
 
-	private fun findSlotAt(screen: ContainerScreen, mouseX: Int, mouseY: Int): Int? {
+	private fun isAimingAtTable(client: Minecraft, player: LocalPlayer, stand: ArmorStand): Boolean = when (val hit = client.hitResult) {
+		is EntityHitResult -> hit.entity is ArmorStand && hit.entity.distanceTo(stand) < 1.5f
+		is BlockHitResult -> hit.type == HitResult.Type.BLOCK && player.mainHandItem.isEmpty &&
+			hit.blockPos.center.distanceTo(stand.position()) < 1.5
+		else -> false
+	}
+
+	private fun findTableStand(client: Minecraft): ArmorStand? {
+		val player = client.player ?: return null
+		val level = client.level ?: return null
+		return level.getEntitiesOfClass(ArmorStand::class.java, player.boundingBox.inflate(TABLE_SEARCH_RADIUS)) { isTableStand(it) }
+			.minByOrNull { it.distanceToSqr(player) }
+	}
+
+	private fun isTableStand(stand: ArmorStand): Boolean = runCatching {
+		val profile = stand.getItemBySlot(EquipmentSlot.HEAD).get(DataComponents.PROFILE) ?: return false
+		val value = profile.partialProfile().properties().get("textures").firstOrNull()?.value() ?: return false
+		if (value.length > 8192) return false
+		String(Base64.getDecoder().decode(value), Charsets.UTF_8).contains(TABLE_TEXTURE_HASH)
+	}.getOrDefault(false)
+
+	private fun rotateTowards(client: Minecraft, player: LocalPlayer, target: Vec3): Boolean {
+		val delta = target.subtract(player.eyePosition)
+		val yaw = (Mth.atan2(delta.z, delta.x) * Mth.RAD_TO_DEG).toFloat() - 90f
+		val pitch = (-(Mth.atan2(delta.y, sqrt(delta.x * delta.x + delta.z * delta.z)) * Mth.RAD_TO_DEG)).toFloat()
+		val yawDelta = Mth.wrapDegrees(yaw - player.yRot)
+		val pitchDelta = pitch - player.xRot
+		if (abs(yawDelta) <= AIM_TOLERANCE_DEGREES && abs(pitchDelta) <= AIM_TOLERANCE_DEGREES) {
+			return true
+		}
+
+		// Ease toward the target and snap each step to the mouse sensitivity grid, like real mouse input.
+		val sensitivity = client.options.sensitivity().get() * 0.6 + 0.2
+		val grid = (sensitivity * sensitivity * sensitivity * 8.0 * 0.15).toFloat()
+		val factor = Random.nextDouble(0.35, 0.6).toFloat()
+		player.yRot += snapToGrid(rotationStep(yawDelta, factor), grid)
+		player.xRot = (player.xRot + snapToGrid(rotationStep(pitchDelta, factor), grid)).coerceIn(-90f, 90f)
+		return false
+	}
+
+	private fun rotationStep(delta: Float, factor: Float): Float {
+		val eased = delta * factor
+		val step = if (abs(eased) < AIM_TOLERANCE_DEGREES) delta else eased
+		return step.coerceIn(-MAX_ROTATION_STEP_DEGREES, MAX_ROTATION_STEP_DEGREES)
+	}
+
+	private fun snapToGrid(step: Float, grid: Float): Float {
+		if (grid <= 0f) return step
+		val snapped = (step / grid).roundToInt() * grid
+		return if (snapped == 0f && step != 0f) Math.copySign(grid, step) else snapped
+	}
+
+	private fun closeScreen(client: Minecraft, session: MacroSession, now: Long) {
+		client.player?.closeContainer()
+		session.scheduleAfterClose(now)
+	}
+
+	private fun menuLoaded(menu: AbstractContainerMenu): Boolean = containerSlots(menu).lastOrNull()?.hasItem() == true
+
+	private fun clickSlot(client: Minecraft, menu: AbstractContainerMenu, slotId: Int): Boolean {
+		val player = client.player ?: return false
+		val gameMode = client.gameMode ?: return false
+		val now = System.currentTimeMillis()
+		if (player.containerMenu !== menu || slotId !in menu.slots.indices) return false
+		if (now - lastClickAt < MIN_CLICK_GAP_MS || !serverResponsive(now)) return false
+		// Taunahi clicks experiment slots with a plain left click (PICKUP, button 0).
+		gameMode.handleContainerInput(menu.containerId, slotId, 0, ContainerInput.PICKUP, player)
+		lastClickAt = now
+		return true
+	}
+
+	private fun trackServerTicks(now: Long) {
+		val count = ServerTickTracker.currentTickCount()
+		if (count != lastServerTickCount) {
+			lastServerTickCount = count
+			lastServerTickChangeAt = now
+		}
+	}
+
+	private fun serverResponsive(now: Long): Boolean = lastServerTickChangeAt == 0L || now - lastServerTickChangeAt <= SERVER_LAG_MS
+
+	private fun onUserSlotClick(screen: ContainerScreen, slot: Slot) {
+		val kind = classify(cleanText(screen.title.string)) as? TableScreen.Stakes ?: return
+		if (TIER_PATTERN.containsMatchIn(cleanName(slot.item))) {
+			parseRoundsNeeded(loreLines(slot.item))?.let { targetRounds[kind.game] = it }
+		}
+	}
+
+	private fun blocksUserClicks(screen: ContainerScreen): Boolean {
+		if (!isActive()) return false
+		return when (classify(cleanText(screen.title.string))) {
+			TableScreen.Playing(Game.CHRONOMATRON), TableScreen.Playing(Game.ULTRASEQUENCER) -> true
+			TableScreen.Playing(Game.SUPERPAIRS) -> config()?.autoExperimentsAutoSuperpairs == true || macro != null
+			else -> false
+		}
+	}
+
+	private fun resetSolvers() {
+		addonSolver = null
+		superpairsScreen = null
+		superpairs.reset()
+		solverContainerId = -1
+		closeRequestedFor = -1
+	}
+
+	private fun isActive(): Boolean =
+		config()?.experimentationTableModuleEnabled == true && LocationTracker.isOnHypixelSkyBlock && LocationTracker.currentIsland == IslandType.PRIVATE_ISLAND
+
+	private fun inactiveReason(): String = when {
+		config()?.experimentationTableModuleEnabled != true -> "Experimentation module is disabled"
+		!LocationTracker.isOnHypixelSkyBlock || LocationTracker.currentIsland != IslandType.PRIVATE_ISLAND -> "Not on your Private Island"
+		else -> "Unavailable"
+	}
+
+	private fun config(): BridgeConfig? = XclipsenIrcBridgeClient.instance?.config()
+
+	private fun nextClickDelayMs(): Long {
+		val config = config()
+		val base = config?.autoExperimentsClickDelayMs ?: 200
+		val variety = config?.autoExperimentsDelayVarietyMs ?: 50
+		return (base + Random.nextInt(variety + 1)).toLong()
+	}
+
+	private fun chat(message: String) {
+		Minecraft.getInstance().player?.sendSystemMessage(Component.literal("Auto Experiments $message").withStyle(ChatFormatting.GRAY))
+	}
+
+	private fun classify(title: String): TableScreen = when {
+		title == TABLE_TITLE -> TableScreen.Menu
+		title.endsWith(STAKES_SUFFIX) -> Game.byName(title.removeSuffix(STAKES_SUFFIX).trim())?.let { TableScreen.Stakes(it) } ?: TableScreen.Other
+		GAME_TITLE_PATTERN.matches(title) -> Game.byName(title.substringBefore(" ("))?.let { TableScreen.Playing(it) } ?: TableScreen.Other
+		title.equals("Experiment Over", ignoreCase = true) || title == "Superpairs Rewards" -> TableScreen.Over
+		title == "Pets" || title.startsWith("Pets (") -> TableScreen.Pets
+		else -> TableScreen.Other
+	}
+
+	private fun parseRoundsNeeded(lore: List<String>): Int? =
+		lore.asReversed().firstNotNullOfOrNull { ROUNDS_NEEDED_PATTERN.find(it)?.groupValues?.get(1)?.toIntOrNull() }
+
+	private fun containerSlots(menu: AbstractContainerMenu): List<Slot> = menu.slots.filter { it.container !is Inventory }
+
+	private fun cleanText(text: String): String = ChatFormatting.stripFormatting(text) ?: text
+
+	private fun cleanName(stack: ItemStack): String = cleanText(stack.hoverName.string).trim()
+
+	private fun loreLines(stack: ItemStack): List<String> = stack.get(DataComponents.LORE)?.lines()?.map { cleanText(it.string) }.orEmpty()
+
+	private fun isHiddenCard(stack: ItemStack): Boolean {
+		if (stack.isEmpty) return false
+		val name = cleanName(stack)
+		return name == "?" || HIDDEN_CARD_PREFIXES.any(name::startsWith)
+	}
+
+	private fun findSlotAt(screen: ContainerScreen, mouseX: Int, mouseY: Int): Slot? {
 		val handledScreen = screen as? HandledScreenAccessor ?: return null
 		val originX = handledScreen.`xclipsen$getX`()
 		val originY = handledScreen.`xclipsen$getY`()
-
-		val slotIndex = screen.menu.slots.indexOfFirst { slot ->
+		return screen.menu.slots.firstOrNull { slot ->
 			val left = originX + slot.x
 			val top = originY + slot.y
 			mouseX in left until (left + 16) && mouseY in top until (top + 16)
 		}
-		return slotIndex.takeIf { it >= 0 }
 	}
 
-	private fun slotStack(screen: ContainerScreen, slotIndex: Int): ItemStack = screen.menu.slots[slotIndex].item
+	private class HumanTimer {
+		private var startedAt = 0L
+		private var delayMs = 0L
 
-	private fun slotStack(screenHandler: AbstractContainerMenu, slotIndex: Int): ItemStack = screenHandler.slots[slotIndex].item
-
-	private fun describeStack(stack: ItemStack): String {
-		return if (stack.isEmpty) {
-			"EMPTY"
-		} else {
-			"${stack.item} x${stack.count} name='${stack.hoverName.string}' formatted='${stack.styledHoverName.formattedTextCompatLeadingWhiteLessResets()}'"
-		}
-	}
-
-	private fun String.noControlCodes(): String {
-		return replace('§', '&').replace(Regex("&."), "")
-	}
-
-	private class ChronomatronHandler : ExperimentHandler() {
-		private val order = mutableListOf<Int>()
-		private var lastAddedSlot = -1
-		private var close = false
-
-		override fun onSlotUpdate(screenHandler: AbstractContainerMenu) {
-			val slots = screenHandler.slots
-			val center = slotStack(screenHandler, MODE_SLOT)
-
-			if (
-				lastAddedSlot != -1 &&
-				center.item == Items.GLOWSTONE &&
-				!slotStack(screenHandler, lastAddedSlot).hasFoil()
-			) {
-				close = order.size > if (getMaxXp()) 15 else 11 - serumCount()
-				hasData = false
-				return
-			}
-
-			if (hasData || center.item != Items.CLOCK) {
-				return
-			}
-
-			val slot = slots.firstOrNull { it.index in 10..43 && it.item.hasFoil() } ?: return
-			order.add(slot.index)
-			lastAddedSlot = slot.index
-			hasData = true
-			clicks = 0
+		fun reset(now: Long) {
+			startedAt = now
+			delayMs = nextClickDelayMs()
 		}
 
-		override fun nextClick(): Int? = if (hasData && clicks < order.size) order[clicks++] else null
-
-		override fun shouldClose(autoClose: Boolean): Boolean {
-			if (!autoClose || !close) {
-				return false
-			}
-			if (clicks < order.size) {
-				return false
-			}
-
-			close = false
+		fun hasPassed(now: Long): Boolean {
+			if (now - startedAt < delayMs) return false
+			reset(now)
+			// Taunahi's humanized timer occasionally hesitates with a multiplied delay.
+			if (Random.nextDouble() < HESITATION_CHANCE) delayMs *= 2
 			return true
 		}
+
+		fun clear() {
+			startedAt = 0L
+			delayMs = 0L
+		}
 	}
 
-	private class UltrasequencerHandler : ExperimentHandler() {
-		private val order = ConcurrentHashMap<Int, Int>()
+	private abstract class AddonSolver(val game: Game) {
+		val timer = HumanTimer()
+		var recorded = false
+		var clicks = 0
+		var lastClockShown = false
+		var finished = false
 
-		override fun onSlotUpdate(screenHandler: AbstractContainerMenu) {
-			val slots = screenHandler.slots
-			val center = slotStack(screenHandler, MODE_SLOT)
+		abstract fun currentRound(slots: List<Slot>): Int
 
-			if (center.item == Items.CLOCK) {
-				hasData = false
-				return
+		abstract fun nextClick(clock: Boolean, previousClock: Boolean, slots: List<Slot>, now: Long): Int?
+
+		abstract fun debugLine(): String
+	}
+
+	private class ChronomatronSolver : AddonSolver(Game.CHRONOMATRON) {
+		private val order = ArrayList<Int>()
+
+		override fun currentRound(slots: List<Slot>): Int =
+			slots.firstOrNull { it.item.`is`(Items.BOOKSHELF) }?.item?.count ?: order.size
+
+		override fun nextClick(clock: Boolean, previousClock: Boolean, slots: List<Slot>, now: Long): Int? {
+			if (!clock) {
+				val lastSlot = order.lastOrNull() ?: 0
+				val shown = slots.firstOrNull { it.index == lastSlot }
+				if (shown != null && !shown.item.hasFoil()) {
+					recorded = false
+				}
 			}
-
-			if (hasData || center.item != Items.GLOWSTONE) {
-				return
-			}
-
-			order.clear()
-			for (slot in slots) {
-				val stack = slot.item
-				if (slot.index in 9..44 && stack.hoverName.string.noControlCodes().matches(Regex("\\d+"))) {
-					order[stack.count - 1] = slot.index
+			if (!recorded && clock) {
+				slots.firstOrNull { it.index in BOARD_SLOTS_START..BOARD_SLOTS_END && it.item.hasFoil() }?.let {
+					order += it.index
+					recorded = true
+					clicks = 0
 				}
 			}
 
-			hasData = true
-			clicks = 0
+			var target: Int? = null
+			if (recorded && clock && order.size > clicks && timer.hasPassed(now)) {
+				target = buttonSlot(order[clicks], slots)
+			}
+			if (clock && !previousClock && clicks != 0 && !recorded) {
+				clicks = 0
+			}
+			return target
 		}
 
-		override fun nextClick(): Int? = if (!hasData && clicks < order.size) order[clicks++] else null
-
-		override fun shouldClose(autoClose: Boolean): Boolean {
-			return autoClose && !hasData && clicks >= order.size && order.size > if (getMaxXp()) 20 else 9 - serumCount()
+		// Buttons are two slots tall; like Taunahi, sometimes press the lower half of the same button.
+		private fun buttonSlot(slotIndex: Int, slots: List<Slot>): Int {
+			if (Random.nextDouble() > LOWER_BUTTON_CHANCE) return slotIndex
+			val upper = slots.firstOrNull { it.index == slotIndex } ?: return slotIndex
+			val lower = slots.firstOrNull { it.index == slotIndex + 9 } ?: return slotIndex
+			return if (upper.item.item == lower.item.item) lower.index else slotIndex
 		}
+
+		override fun debugLine(): String = "game=$game, notes=${order.size}, clicks=$clicks, recorded=$recorded, finished=$finished"
 	}
 
-	private abstract class ExperimentHandler {
-		protected var clicks = 0
-		protected var hasData = false
+	private class UltrasequencerSolver : AddonSolver(Game.ULTRASEQUENCER) {
+		private val order = HashMap<Int, Int>()
 
-		abstract fun onSlotUpdate(screenHandler: AbstractContainerMenu)
+		override fun currentRound(slots: List<Slot>): Int = order.size - 1
 
-		abstract fun nextClick(): Int?
-
-		abstract fun shouldClose(autoClose: Boolean): Boolean
-	}
-
-	private class SuperpairsVisibility {
-		private val superpairsSlotMap = mutableMapOf<Int, ItemStack>()
-		private val superpairsSlotsToRead = mutableSetOf<Int>()
-		private val replacementLogState = mutableMapOf<Int, String>()
-
-		fun onSlotClick(screen: ContainerScreen, slotIndex: Int) {
-			if (!keepItemsVisibleEnabled()) {
-				return
-			}
-			if (slotIndex in superpairsSlotMap.keys) {
-				debug { "click slot=$slotIndex ignored already-known=${describeStack(superpairsSlotMap.getValue(slotIndex))}" }
-				return
-			}
-
-			val clickedItem = slotStack(screen, slotIndex)
-			if (clickedItem.isEmpty) {
-				return
-			}
-			val unknown = isUnknownSuperpairsClick(clickedItem)
-			debug {
-				"click slot=$slotIndex unknown=$unknown stack=${describeStack(clickedItem)} " +
-					"queuedBefore=${superpairsSlotsToRead.sorted()} rememberedBefore=${superpairsSlotMap.keys.sorted()}"
-			}
-			if (unknown) {
-				superpairsSlotsToRead.add(slotIndex)
-				debug { "queued slot=$slotIndex queuedNow=${superpairsSlotsToRead.sorted()}" }
+		override fun nextClick(clock: Boolean, previousClock: Boolean, slots: List<Slot>, now: Long): Int? {
+			if (clock) {
+				recorded = false
 			} else {
-				superpairsSlotMap[slotIndex] = clickedItem.copy()
-				debug { "stored-immediate slot=$slotIndex stored=${describeStack(clickedItem)} rememberedNow=${superpairsSlotMap.keys.sorted()}" }
-			}
-		}
-
-		fun onInventoryUpdate(screen: ContainerScreen) {
-			if (!keepItemsVisibleEnabled()) {
-				reset()
-				return
-			}
-
-			if (superpairsSlotsToRead.isEmpty()) {
-				return
-			}
-
-			screen.menu.slots
-				.map { it.index }
-				.filter { it in superpairsSlotsToRead }
-				.forEach { slotIndex ->
-					val stack = slotStack(screen, slotIndex)
-					debug {
-						"inventory-update slot=$slotIndex hidden=${isUnknownSuperpairsClick(stack)} stack=${describeStack(stack)} queued=${superpairsSlotsToRead.sorted()}"
-					}
-					if (!stack.isEmpty && !isUnknownSuperpairsClick(stack)) {
-						superpairsSlotMap[slotIndex] = stack.copy()
-						superpairsSlotsToRead.remove(slotIndex)
-						debug {
-							"stored-from-inventory slot=$slotIndex stored=${describeStack(stack)} queuedNow=${superpairsSlotsToRead.sorted()} rememberedNow=${superpairsSlotMap.keys.sorted()}"
-						}
+				if (!recorded) {
+					order.clear()
+					recorded = true
+					clicks = 0
+				}
+				// Keep collecting while the pattern is shown so a late slot update cannot drop a step.
+				for (slot in slots) {
+					if (slot.index in 9..44 && isSequenceItem(slot.item)) {
+						order[slot.item.count - 1] = slot.index
 					}
 				}
+			}
+			return if (clock && order.containsKey(clicks) && timer.hasPassed(now)) order[clicks] else null
 		}
 
-		fun onSlotStackChanged(screen: ContainerScreen, slotIndex: Int, stack: ItemStack) {
-			if (!keepItemsVisibleEnabled()) {
-				reset()
-				return
-			}
-			if (slotIndex !in superpairsSlotsToRead) {
-				return
-			}
+		private fun isSequenceItem(stack: ItemStack): Boolean =
+			stack.item is DyeItem || stack.`is`(Items.BONE_MEAL) || stack.`is`(Items.LAPIS_LAZULI) || SEQUENCE_NAME_PATTERN.matches(cleanName(stack))
 
-			debug {
-				"slot-update slot=$slotIndex hidden=${isUnknownSuperpairsClick(stack)} stack=${describeStack(stack)} queued=${superpairsSlotsToRead.sorted()}"
-			}
-			if (!stack.isEmpty && !isUnknownSuperpairsClick(stack)) {
-				superpairsSlotMap[slotIndex] = stack.copy()
-				superpairsSlotsToRead.remove(slotIndex)
-				debug {
-					"stored-from-slot-update slot=$slotIndex stored=${describeStack(stack)} queuedNow=${superpairsSlotsToRead.sorted()} rememberedNow=${superpairsSlotMap.keys.sorted()}"
-				}
-			}
-		}
+		override fun debugLine(): String = "game=$game, steps=${order.size}, clicks=$clicks, recorded=$recorded, finished=$finished"
+	}
 
-		fun replacementFor(screen: ContainerScreen, slotIndex: Int, original: ItemStack): ItemStack? {
-			if (!keepItemsVisibleEnabled() || !isSuperpairsRound(screen.title.string)) {
-				return null
-			}
-			if (superpairsSlotMap.isEmpty() || slotIndex !in superpairsSlotMap.keys) {
-				return null
-			}
-			if (!isUnknownSuperpairsClick(original)) {
-				return null
-			}
+	private data class RewardKey(val item: Item, val name: String, val detail: String)
 
-			val replacement = superpairsSlotMap[slotIndex]?.takeUnless { it.isEmpty }?.copy()
-			val signature = "${describeStack(original)} -> ${replacement?.let(::describeStack) ?: "null"}"
-			if (replacement != null && replacementLogState[slotIndex] != signature) {
-				replacementLogState[slotIndex] = signature
-				debug { "render-replace slot=$slotIndex $signature" }
-			}
-			return replacement
-		}
+	private class SuperpairsSolver {
+		val timer = HumanTimer()
+		val finishTimer = HumanTimer()
+		private val remembered = HashMap<Int, ItemStack>()
+		private val hiddenSlots = HashSet<Int>()
+		private var lastRevealedSlot = -1
+		private var pendingSlot = -1
+		private var pendingSince = 0L
+		var state = PairState.UNKNOWN
+			private set
+		var finished = false
+			private set
+		var finishClicks = 0
 
 		fun reset() {
-			if (superpairsSlotMap.isNotEmpty() || superpairsSlotsToRead.isNotEmpty()) {
-				debug {
-					"reset remembered=${superpairsSlotMap.keys.sorted()} queued=${superpairsSlotsToRead.sorted()}"
-				}
-			}
-			superpairsSlotMap.clear()
-			superpairsSlotsToRead.clear()
-			replacementLogState.clear()
+			remembered.clear()
+			hiddenSlots.clear()
+			lastRevealedSlot = -1
+			pendingSlot = -1
+			pendingSince = 0L
+			state = PairState.UNKNOWN
+			finished = false
+			finishClicks = 0
+			timer.clear()
+			finishTimer.clear()
 		}
 
-		private fun isUnknownSuperpairsClick(stack: ItemStack): Boolean {
-			return unknownSuperpairsClickPattern.matches(stack.styledHoverName.formattedTextCompatLeadingWhiteLessResets())
+		fun hasMemory(slotIndex: Int): Boolean = remembered.containsKey(slotIndex)
+
+		fun rememberedAt(slotIndex: Int): ItemStack? = remembered[slotIndex]
+
+		fun observe(slotIndex: Int, stack: ItemStack) {
+			if (slotIndex !in BOARD_SLOTS_START..BOARD_SLOTS_END) return
+			if (isHiddenCard(stack)) {
+				hiddenSlots += slotIndex
+				return
+			}
+			if (stack.isEmpty) return
+			if (slotIndex == pendingSlot) pendingSlot = -1
+			if (!hiddenSlots.remove(slotIndex)) return
+			// A card flipped from hidden to revealed: remember it for pairing and for Keep Items Visible.
+			remembered[slotIndex] = stack.copy()
+			lastRevealedSlot = slotIndex
 		}
+
+		fun onClicked(slotIndex: Int, now: Long) {
+			pendingSlot = slotIndex
+			pendingSince = now
+		}
+
+		fun tick(slots: List<Slot>, now: Long, autoClick: Boolean): Int? {
+			slots.forEach { observe(it.index, it.item) }
+			val newState = detectState(slots)
+			if (newState == PairState.FINISHED && state != PairState.FINISHED) {
+				finished = true
+				finishTimer.reset(now)
+			}
+			state = newState
+			// Wait for the server to flip the last clicked card so a slow response cannot cause a double pick.
+			if (pendingSlot != -1 && now - pendingSince < CARD_RESPONSE_TIMEOUT_MS) return null
+			pendingSlot = -1
+			if (!autoClick || finished || !timer.hasPassed(now)) return null
+
+			val hidden = slots.filter { it.index in BOARD_SLOTS_START..BOARD_SLOTS_END && isHiddenCard(it.item) }.map { it.index }
+			val unknown = hidden.filterNot(remembered::containsKey)
+			val known = hidden.filter(remembered::containsKey)
+			val avoidXp = XclipsenIrcBridgeClient.instance?.config()?.autoExperimentsAvoidXpPairs == true
+			return when (state) {
+				PairState.PICK_FIRST -> pickFirst(known, avoidXp) ?: unknown.randomOrNull() ?: hidden.randomOrNull()
+				PairState.PICK_SECOND -> pickMatch(known, avoidXp) ?: unknown.randomOrNull() ?: hidden.randomOrNull()
+				PairState.PICK_INSTANT -> pickInstant(known, avoidXp) ?: unknown.randomOrNull() ?: hidden.randomOrNull()
+				PairState.WAIT, PairState.FINISHED, PairState.UNKNOWN -> null
+			}
+		}
+
+		private fun pickFirst(known: List<Int>, avoidXp: Boolean): Int? =
+			known.groupBy { rewardKey(remembered.getValue(it)) }
+				.filter { (key, group) -> group.size >= 2 && !(avoidXp && isXpReward(key)) && !isPowerup(remembered.getValue(group.first())) }
+				.values.flatten().randomOrNull()
+
+		private fun pickMatch(known: List<Int>, avoidXp: Boolean): Int? {
+			val first = remembered[lastRevealedSlot] ?: return null
+			val key = rewardKey(first)
+			if (avoidXp && isXpReward(key)) return null
+			return known.firstOrNull { it != lastRevealedSlot && rewardKey(remembered.getValue(it)) == key }
+		}
+
+		private fun pickInstant(known: List<Int>, avoidXp: Boolean): Int? {
+			val rewards = known.filterNot { isPowerup(remembered.getValue(it)) }
+			val preferred = rewards.filterNot { isXpReward(rewardKey(remembered.getValue(it))) }
+			return preferred.randomOrNull() ?: rewards.takeUnless { avoidXp }?.randomOrNull()
+		}
+
+		private fun detectState(slots: List<Slot>): PairState {
+			val remainingClicks = slots.firstOrNull { it.index == REMAINING_CLICKS_SLOT }
+				?.let { REMAINING_CLICKS_PATTERN.find(cleanName(it.item))?.groupValues?.get(1)?.toIntOrNull() }
+			if (remainingClicks == 0) return PairState.FINISHED
+			val names = slots.map { cleanName(it.item) }
+			return when {
+				names.any { it.startsWith("Click any button") } -> PairState.PICK_FIRST
+				names.any { it.startsWith("Click a second button") } -> PairState.PICK_SECOND
+				names.any { it.startsWith("Next button is instantly rewarded") } -> PairState.PICK_INSTANT
+				names.any { it == "?" } -> PairState.WAIT
+				else -> PairState.UNKNOWN
+			}
+		}
+
+		private fun rewardKey(stack: ItemStack): RewardKey {
+			val detail = if (stack.`is`(Items.ENCHANTED_BOOK)) loreLines(stack).getOrNull(2)?.trim().orEmpty() else ""
+			return RewardKey(stack.item, cleanName(stack), detail)
+		}
+
+		private fun isXpReward(key: RewardKey): Boolean = key.name.contains("Enchanting Exp", ignoreCase = true)
+
+		private fun isPowerup(stack: ItemStack): Boolean = loreLines(stack).any { it.contains("powerup", ignoreCase = true) }
+
+		fun debugLine(): String = "game=SUPERPAIRS, state=$state, remembered=${remembered.size}, hidden=${hiddenSlots.size}, finished=$finished"
 	}
 
-	private fun Component.formattedTextCompatLeadingWhiteLessResets(): String {
-		val sb = StringBuilder(32)
-		var wasFormatted = false
-		visit({ style, text ->
-			val chatStyle = style.chatStyle()
-			if (chatStyle.isNotEmpty() && (wasFormatted || chatStyle != "§f")) {
-				sb.append(chatStyle)
-				wasFormatted = true
-			}
-			sb.append(text)
-			Optional.empty<Unit>()
-		}, Style.EMPTY)
-		return sb.toString().removeSuffix("§r").removePrefix("§r")
-	}
+	private class MacroSession {
+		val doneGames: EnumSet<Game> = EnumSet.noneOf(Game::class.java)
+		val blockedTiers = HashSet<String>()
+		var actionReadyAt = 0L
+		var currentGame: Game? = null
+		var pendingGame: Game? = null
+		var pendingGameAt = 0L
+		var pendingTier: String? = null
+		var pendingTierAt = 0L
+		var renewalsBought = 0
+		var renewalsExhausted = false
+		var renewClickedAt = 0L
+		var renewAttempts = 0
+		var guardianPending = false
+		var guardianClickedAt = 0L
+		var guardianAttempts = 0
+		var petsRequestedAt = 0L
+		var petsRequests = 0
+		var tableStand: ArmorStand? = null
+		var openTarget: Vec3? = null
+		var openAimedTicks = 0
+		var openAttempts = 0
+		var lastOpenClickAt = 0L
+		private var settledContainerId = -1
 
-	private fun Style.chatStyle(): String = buildString {
-		color?.let { textColor ->
-			ChatFormatting.entries.firstOrNull { formatting ->
-				formatting.color != null && textColor.value == formatting.color
-			}?.let { append(it.toString()) }
+		fun markDone(game: Game) {
+			if (game == Game.SUPERPAIRS) {
+				// Superpairs spends the charge; the add-ons unlock again with the next bonus charge.
+				doneGames += Game.entries
+			} else {
+				doneGames += game
+			}
 		}
-		if (isBold) append("§l")
-		if (isItalic) append("§o")
-		if (isUnderlined) append("§n")
-		if (isStrikethrough) append("§m")
-		if (isObfuscated) append("§k")
+
+		fun scheduleNextAction(now: Long) {
+			actionReadyAt = now + nextClickDelayMs()
+		}
+
+		fun scheduleAfterClose(now: Long) {
+			actionReadyAt = now + POST_CLOSE_GRACE_MS + nextClickDelayMs()
+		}
+
+		/** Gives every newly opened menu one reaction delay before the macro acts on it. */
+		fun settle(containerId: Int, now: Long): Boolean {
+			if (containerId == settledContainerId) return true
+			settledContainerId = containerId
+			scheduleNextAction(now)
+			return false
+		}
+
+		fun resetOpening() {
+			openTarget = null
+			openAimedTicks = 0
+			openAttempts = 0
+			lastOpenClickAt = 0L
+		}
+
+		fun debugLine(): String =
+			"done=$doneGames, current=$currentGame, pending=${pendingGame ?: pendingTier ?: "none"}, renewals=$renewalsBought, " +
+				"guardianPending=$guardianPending, openAttempts=$openAttempts"
 	}
 }

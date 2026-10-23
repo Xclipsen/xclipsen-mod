@@ -322,6 +322,7 @@ class BridgeConfigManager(
 		value.autoExperimentsDelayVarietyMs = value.autoExperimentsDelayVarietyMs.coerceIn(0, 5_000)
 		value.highClassDiceTrackerEnabled = normalizedBoolean(value.highClassDiceTrackerEnabled)
 		value.autoExperimentsSerumCount = value.autoExperimentsSerumCount.coerceIn(0, 3)
+		value.autoExperimentsRenewalCount = value.autoExperimentsRenewalCount.coerceIn(0, 3)
 		value.dungeonDoorMode = value.dungeonDoorMode.coerceIn(0, MortDoorBarrierFeature.modeCount - 1)
 		value.mousematModuleEnabled = normalizedBoolean(value.mousematModuleEnabled)
 		value.mousematAutoLockEnabled = normalizedBoolean(value.mousematAutoLockEnabled)

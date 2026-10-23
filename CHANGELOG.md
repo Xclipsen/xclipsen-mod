@@ -13,6 +13,7 @@
 - Loadout keys pressed right after the /loadouts keybind are queued until the menu is ready instead of switching the hotbar slot.
 - A farming key held through a Profiles loadout swap keeps breaking crops after the menu closes.
 - All commands bound to one Profiles key are sent at once, with a spam guard instead of a running-sequence lock.
+- Rebuilt Auto Experiments after Taunahi's Experiments script: Chronomatron and Ultrasequencer use its solving logic with left clicks, randomized delays and a lag pause; the new Auto Superpairs remembers revealed cards, plays known pairs first and can avoid XP pairs; `/xclipsen experiments start|stop|toggle` runs the whole Experimentation Table, optionally summoning the Guardian pet and buying bonus charges. Experiments now only run on your Private Island, and Keep Items Visible detects hidden Superpairs cards again.
 - Added Custom ESP with seven target types, rule templates, Glow tracers and labels, and a new rule editor; the old Pest ESP settings migrate into a Custom ESP rule.
 - Added Skyblocker-compatible island waypoints with ordered routes, chat waypoints from other players, and import/export.
 - Added activity Profiles with command and Loadouts keybinds plus an active-profile HUD.

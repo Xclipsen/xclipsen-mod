@@ -114,6 +114,11 @@ class BridgeConfig {
 	@JvmField var autoExperimentsAutoPairs: Boolean = true
 	@JvmField var autoExperimentsSerumCount: Int = 0
 	@JvmField var autoExperimentsGetMaxXp: Boolean = false
+	@JvmField var autoExperimentsAutoSuperpairs: Boolean = true
+	@JvmField var autoExperimentsAvoidXpPairs: Boolean = false
+	@JvmField var autoExperimentsUseGuardianPet: Boolean = false
+	@JvmField var autoExperimentsBuyRenewals: Boolean = false
+	@JvmField var autoExperimentsRenewalCount: Int = 1
 	@JvmField var dungeonDoorModuleEnabled: Boolean = false
 	@JvmField var dungeonDoorEnabled: Boolean = false
 	@JvmField var dungeonDoorDebugEnabled: Boolean = false
@@ -310,6 +315,11 @@ class BridgeConfig {
 		it.autoExperimentsAutoPairs = autoExperimentsAutoPairs
 		it.autoExperimentsSerumCount = autoExperimentsSerumCount
 		it.autoExperimentsGetMaxXp = autoExperimentsGetMaxXp
+		it.autoExperimentsAutoSuperpairs = autoExperimentsAutoSuperpairs
+		it.autoExperimentsAvoidXpPairs = autoExperimentsAvoidXpPairs
+		it.autoExperimentsUseGuardianPet = autoExperimentsUseGuardianPet
+		it.autoExperimentsBuyRenewals = autoExperimentsBuyRenewals
+		it.autoExperimentsRenewalCount = autoExperimentsRenewalCount
 		it.dungeonDoorModuleEnabled = dungeonDoorModuleEnabled
 		it.dungeonDoorEnabled = dungeonDoorEnabled
 		it.dungeonDoorDebugEnabled = dungeonDoorDebugEnabled

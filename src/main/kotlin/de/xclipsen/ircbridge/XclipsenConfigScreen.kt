@@ -75,6 +75,7 @@ class XclipsenConfigScreen(
 	private lateinit var autoExperimentsClickDelayField: EditBox
 	private lateinit var autoExperimentsDelayVarietyField: EditBox
 	private lateinit var autoExperimentsSerumCountField: EditBox
+	private lateinit var autoExperimentsRenewalCountField: EditBox
 	private lateinit var shulkerGlowColorHexField: EditBox
 	private lateinit var shulkerProjectileGlowColorHexField: EditBox
 	private lateinit var shulkerTracerLineColorHexField: EditBox
@@ -116,6 +117,7 @@ class XclipsenConfigScreen(
 		autoExperimentsClickDelayField = registerField(ConfigField.AUTO_EXPERIMENTS_CLICK_DELAY, workingCopy.autoExperimentsClickDelayMs.toString(), "200")
 		autoExperimentsDelayVarietyField = registerField(ConfigField.AUTO_EXPERIMENTS_DELAY_VARIETY, workingCopy.autoExperimentsDelayVarietyMs.toString(), "50")
 		autoExperimentsSerumCountField = registerField(ConfigField.AUTO_EXPERIMENTS_SERUM_COUNT, workingCopy.autoExperimentsSerumCount.toString(), "0")
+		autoExperimentsRenewalCountField = registerField(ConfigField.AUTO_EXPERIMENTS_RENEWAL_COUNT, workingCopy.autoExperimentsRenewalCount.toString(), "1")
 		shulkerGlowColorHexField = registerField(ConfigField.SHULKER_GLOW_COLOR, workingCopy.shulkerGlowColorHex, "#36C5F0")
 		shulkerProjectileGlowColorHexField = registerField(ConfigField.SHULKER_PROJECTILE_GLOW_COLOR, workingCopy.shulkerProjectileGlowColorHex, "#FF4D4D")
 		shulkerTracerLineColorHexField = registerField(ConfigField.SHULKER_TRACER_LINE_COLOR, workingCopy.shulkerTracerLineColorHex, "#36C5F0")
@@ -499,6 +501,10 @@ class XclipsenConfigScreen(
 		candidate.autoExperimentsAutoClose = workingCopy.autoExperimentsAutoClose
 		candidate.autoExperimentsAutoPairs = workingCopy.autoExperimentsAutoPairs
 		candidate.autoExperimentsGetMaxXp = workingCopy.autoExperimentsGetMaxXp
+		candidate.autoExperimentsAutoSuperpairs = workingCopy.autoExperimentsAutoSuperpairs
+		candidate.autoExperimentsAvoidXpPairs = workingCopy.autoExperimentsAvoidXpPairs
+		candidate.autoExperimentsUseGuardianPet = workingCopy.autoExperimentsUseGuardianPet
+		candidate.autoExperimentsBuyRenewals = workingCopy.autoExperimentsBuyRenewals
 		candidate.dungeonDoorModuleEnabled = workingCopy.dungeonDoorModuleEnabled
 		candidate.dungeonDoorEnabled = workingCopy.dungeonDoorEnabled
 		candidate.dungeonDoorDebugEnabled = workingCopy.dungeonDoorDebugEnabled
@@ -703,6 +709,17 @@ class XclipsenConfigScreen(
 		}
 		if (candidate.autoExperimentsSerumCount !in 0..3) {
 			if (updateStatus) statusMessage = Component.literal("Auto Experiments serum count must be between 0 and 3.")
+			return null
+		}
+
+		try {
+			candidate.autoExperimentsRenewalCount = autoExperimentsRenewalCountField.text.trim().toInt()
+		} catch (_: NumberFormatException) {
+			if (updateStatus) statusMessage = Component.literal("Auto Experiments renewal count must be a number.")
+			return null
+		}
+		if (candidate.autoExperimentsRenewalCount !in 0..3) {
+			if (updateStatus) statusMessage = Component.literal("Auto Experiments renewal count must be between 0 and 3.")
 			return null
 		}
 
@@ -1301,11 +1318,16 @@ class XclipsenConfigScreen(
 
 	private fun drawExperimentationSettings(context: GuiGraphics, menu: Bounds, mouseX: Int, mouseY: Int) {
 		drawToggleSetting(context, autoExperimentsAutoPairsBounds(menu), "Keep Items Visible", workingCopy.autoExperimentsAutoPairs, mouseX, mouseY)
+		drawToggleSetting(context, autoExperimentsAutoSuperpairsBounds(menu), "Auto Superpairs", workingCopy.autoExperimentsAutoSuperpairs, mouseX, mouseY)
+		drawToggleSetting(context, autoExperimentsAvoidXpPairsBounds(menu), "Avoid XP Pairs", workingCopy.autoExperimentsAvoidXpPairs, mouseX, mouseY)
 		drawToggleSetting(context, autoExperimentsAutoCloseBounds(menu), "Auto Close", workingCopy.autoExperimentsAutoClose, mouseX, mouseY)
 		drawToggleSetting(context, autoExperimentsGetMaxXpBounds(menu), "Get Max XP", workingCopy.autoExperimentsGetMaxXp, mouseX, mouseY)
+		drawToggleSetting(context, autoExperimentsUseGuardianPetBounds(menu), "Macro: Guardian Pet", workingCopy.autoExperimentsUseGuardianPet, mouseX, mouseY)
+		drawToggleSetting(context, autoExperimentsBuyRenewalsBounds(menu), "Macro: Buy Bonus Charges", workingCopy.autoExperimentsBuyRenewals, mouseX, mouseY)
 		drawTextInputSetting(context, autoExperimentsClickDelayBounds(menu), "Click Delay (ms)", autoExperimentsClickDelayField, mouseX, mouseY)
 		drawTextInputSetting(context, autoExperimentsDelayVarietyBounds(menu), "Delay Variety (ms)", autoExperimentsDelayVarietyField, mouseX, mouseY)
 		drawTextInputSetting(context, autoExperimentsSerumCountBounds(menu), "Serum Count", autoExperimentsSerumCountField, mouseX, mouseY)
+		drawTextInputSetting(context, autoExperimentsRenewalCountBounds(menu), "Bonus Charges (0-3)", autoExperimentsRenewalCountField, mouseX, mouseY, workingCopy.autoExperimentsBuyRenewals)
 	}
 
 	private fun drawDoorSettings(context: GuiGraphics, menu: Bounds, mouseX: Int, mouseY: Int) {
@@ -1815,7 +1837,7 @@ class XclipsenConfigScreen(
 			ConfigSection.FIRE_FREEZE -> if (soundDropdownOpen) FIRE_FREEZE_POPUP_WITH_DROPDOWN_HEIGHT else FIRE_FREEZE_POPUP_HEIGHT
 			ConfigSection.MINESHAFT_AUTOWARP -> MINESHAFT_AUTOWARP_POPUP_HEIGHT
 			ConfigSection.DEPLOYBLE -> POPUP_HEIGHT
-			ConfigSection.EXPERIMENTS -> 340
+			ConfigSection.EXPERIMENTS -> experimentationPopupHeight()
 			ConfigSection.DOOR -> 135
 			ConfigSection.RED_VIGNETTE -> 100
 			ConfigSection.STATUS -> STATUS_POPUP_HEIGHT
@@ -1997,6 +2019,10 @@ class XclipsenConfigScreen(
 
 	private fun mobModelPopupHeight(): Int {
 		return if (mobModelDropdownOpen || mobModelVariantDropdownOpen) MOB_MODEL_POPUP_WITH_DROPDOWN_HEIGHT else MOB_MODEL_POPUP_HEIGHT
+	}
+
+	private fun experimentationPopupHeight(): Int {
+		return autoExperimentsRenewalCountBounds(Bounds(0, 0, POPUP_WIDTH, 0)).bottom + XclipsenUiTokens.SPACING_LG
 	}
 
 	private fun slayerPopupHeight(): Int {
@@ -2928,6 +2954,30 @@ class XclipsenConfigScreen(
 			return true
 		}
 
+		if (section == ConfigSection.EXPERIMENTS && autoExperimentsAutoSuperpairsBounds(menu).contains(mouseX, mouseY)) {
+			readWorkingCopyFromFields(updateStatus = false)
+			workingCopy.autoExperimentsAutoSuperpairs = !workingCopy.autoExperimentsAutoSuperpairs
+			return true
+		}
+
+		if (section == ConfigSection.EXPERIMENTS && autoExperimentsAvoidXpPairsBounds(menu).contains(mouseX, mouseY)) {
+			readWorkingCopyFromFields(updateStatus = false)
+			workingCopy.autoExperimentsAvoidXpPairs = !workingCopy.autoExperimentsAvoidXpPairs
+			return true
+		}
+
+		if (section == ConfigSection.EXPERIMENTS && autoExperimentsUseGuardianPetBounds(menu).contains(mouseX, mouseY)) {
+			readWorkingCopyFromFields(updateStatus = false)
+			workingCopy.autoExperimentsUseGuardianPet = !workingCopy.autoExperimentsUseGuardianPet
+			return true
+		}
+
+		if (section == ConfigSection.EXPERIMENTS && autoExperimentsBuyRenewalsBounds(menu).contains(mouseX, mouseY)) {
+			readWorkingCopyFromFields(updateStatus = false)
+			workingCopy.autoExperimentsBuyRenewals = !workingCopy.autoExperimentsBuyRenewals
+			return true
+		}
+
 		if (section == ConfigSection.DOOR && settingRowBounds(menu, 0, SETTING_HEIGHT).contains(mouseX, mouseY)) {
 			readWorkingCopyFromFields(updateStatus = false)
 			workingCopy.dungeonDoorEnabled = !workingCopy.dungeonDoorEnabled
@@ -3007,6 +3057,7 @@ class XclipsenConfigScreen(
 				ConfigField.AUTO_EXPERIMENTS_CLICK_DELAY -> autoExperimentsClickDelayBounds(menu)
 				ConfigField.AUTO_EXPERIMENTS_DELAY_VARIETY -> autoExperimentsDelayVarietyBounds(menu)
 				ConfigField.AUTO_EXPERIMENTS_SERUM_COUNT -> autoExperimentsSerumCountBounds(menu)
+				ConfigField.AUTO_EXPERIMENTS_RENEWAL_COUNT -> autoExperimentsRenewalCountBounds(menu)
 				else -> null
 			}
 
@@ -3609,6 +3660,9 @@ class XclipsenConfigScreen(
 			SETTING_HEIGHT,
 			SETTING_HEIGHT,
 			SETTING_HEIGHT,
+			SETTING_HEIGHT,
+			SETTING_HEIGHT,
+			TEXT_INPUT_SETTING_HEIGHT,
 			TEXT_INPUT_SETTING_HEIGHT,
 			TEXT_INPUT_SETTING_HEIGHT,
 			TEXT_INPUT_SETTING_HEIGHT,
@@ -3616,7 +3670,7 @@ class XclipsenConfigScreen(
 		var rowTop = menu.top + SETTINGS_CONTENT_TOP
 		for (index in 0 until rowIndex.coerceAtMost(layout.size)) {
 			rowTop += layout[index] + SETTING_GAP
-			if (index == 4) {
+			if (index == EXPERIMENTS_LAST_TOGGLE_ROW) {
 				rowTop += EXPERIMENTS_SECTION_GAP
 			}
 		}
@@ -3923,28 +3977,48 @@ class XclipsenConfigScreen(
 		return Bounds(menu.left + 10, top, menu.right - 10, top + SETTING_HEIGHT)
 	}
 
-	private fun autoExperimentsClickDelayBounds(menu: Bounds): Bounds {
-		return experimentationRowBounds(menu, 3, TEXT_INPUT_SETTING_HEIGHT)
+	private fun autoExperimentsAutoPairsBounds(menu: Bounds): Bounds {
+		return experimentationRowBounds(menu, 0, SETTING_HEIGHT)
 	}
 
-	private fun autoExperimentsDelayVarietyBounds(menu: Bounds): Bounds {
-		return experimentationRowBounds(menu, 4, TEXT_INPUT_SETTING_HEIGHT)
-	}
-
-	private fun autoExperimentsAutoCloseBounds(menu: Bounds): Bounds {
+	private fun autoExperimentsAutoSuperpairsBounds(menu: Bounds): Bounds {
 		return experimentationRowBounds(menu, 1, SETTING_HEIGHT)
 	}
 
-	private fun autoExperimentsSerumCountBounds(menu: Bounds): Bounds {
-		return experimentationRowBounds(menu, 5, TEXT_INPUT_SETTING_HEIGHT)
-	}
-
-	private fun autoExperimentsGetMaxXpBounds(menu: Bounds): Bounds {
+	private fun autoExperimentsAvoidXpPairsBounds(menu: Bounds): Bounds {
 		return experimentationRowBounds(menu, 2, SETTING_HEIGHT)
 	}
 
-	private fun autoExperimentsAutoPairsBounds(menu: Bounds): Bounds {
-		return experimentationRowBounds(menu, 0, SETTING_HEIGHT)
+	private fun autoExperimentsAutoCloseBounds(menu: Bounds): Bounds {
+		return experimentationRowBounds(menu, 3, SETTING_HEIGHT)
+	}
+
+	private fun autoExperimentsGetMaxXpBounds(menu: Bounds): Bounds {
+		return experimentationRowBounds(menu, 4, SETTING_HEIGHT)
+	}
+
+	private fun autoExperimentsUseGuardianPetBounds(menu: Bounds): Bounds {
+		return experimentationRowBounds(menu, 5, SETTING_HEIGHT)
+	}
+
+	private fun autoExperimentsBuyRenewalsBounds(menu: Bounds): Bounds {
+		return experimentationRowBounds(menu, EXPERIMENTS_LAST_TOGGLE_ROW, SETTING_HEIGHT)
+	}
+
+	private fun autoExperimentsClickDelayBounds(menu: Bounds): Bounds {
+		return experimentationRowBounds(menu, 7, TEXT_INPUT_SETTING_HEIGHT)
+	}
+
+	private fun autoExperimentsDelayVarietyBounds(menu: Bounds): Bounds {
+		return experimentationRowBounds(menu, 8, TEXT_INPUT_SETTING_HEIGHT)
+	}
+
+	private fun autoExperimentsSerumCountBounds(menu: Bounds): Bounds {
+		return experimentationRowBounds(menu, 9, TEXT_INPUT_SETTING_HEIGHT)
+	}
+
+	private fun autoExperimentsRenewalCountBounds(menu: Bounds): Bounds {
+		return experimentationRowBounds(menu, 10, TEXT_INPUT_SETTING_HEIGHT)
 	}
 
 	private fun trimToWidth(value: String, maxWidth: Int): String = XclipsenControlRenderer.trimToWidth(textRenderer, value, maxWidth)
@@ -4112,7 +4186,7 @@ class XclipsenConfigScreen(
 		FIRE_FREEZE("Fire Freeze", "SkyHanni-style Fire Freeze timers, circle, mob boxes, and refreeze alert.", ConfigCategory.MISC, enabledGetter = { it.fireFreezeModuleEnabled }, enabledSetter = { c, v -> c.fireFreezeModuleEnabled = v }),
 		MINESHAFT_AUTOWARP("Mineshaft AutoWarp", "Auto-requests lead and party-warps when configured corpse counts are found.", ConfigCategory.MISC, enabledGetter = { it.mineshaftAutoWarpModuleEnabled }, enabledSetter = { c, v -> c.mineshaftAutoWarpModuleEnabled = v }),
 		DEPLOYBLE("Deployble", "Alerts when your deployable items are about to expire.", ConfigCategory.MISC, hasSettings = false, enabledGetter = { it.deploybleModuleEnabled }, enabledSetter = { c, v -> c.deploybleModuleEnabled = v }),
-		EXPERIMENTS("Experimentation", "Shizo-style auto experiments plus SkyHanni keep-items-visible for Superpairs.", ConfigCategory.DUNGEON, enabledGetter = { it.experimentationTableModuleEnabled }, enabledSetter = { c, v -> c.experimentationTableModuleEnabled = v }),
+		EXPERIMENTS("Experimentation", "Taunahi-style auto experiments: Chronomatron, Ultrasequencer and Superpairs solvers plus a table macro (/xclipsen experiments start). Private Island only.", ConfigCategory.DUNGEON, enabledGetter = { it.experimentationTableModuleEnabled }, enabledSetter = { c, v -> c.experimentationTableModuleEnabled = v }),
 		DOOR("Door", "Turns the disappearing blocks behind Mort into local barrier blocks using relative offsets.", ConfigCategory.DUNGEON, enabledGetter = { it.dungeonDoorModuleEnabled }, enabledSetter = { c, v -> c.dungeonDoorModuleEnabled = v }),
 		RED_VIGNETTE("Red Vignette", "Matches Devonian's client-side click fix for the red vignette.", ConfigCategory.DUNGEON, enabledGetter = { it.dungeonRedVignetteModuleEnabled }, enabledSetter = { c, v -> c.dungeonRedVignetteModuleEnabled = v }),
 		STATUS("Status", "Current config path and backend state.", ConfigCategory.SYSTEM),
@@ -4131,6 +4205,7 @@ class XclipsenConfigScreen(
 		AUTO_EXPERIMENTS_CLICK_DELAY(ConfigSection.EXPERIMENTS),
 		AUTO_EXPERIMENTS_DELAY_VARIETY(ConfigSection.EXPERIMENTS),
 		AUTO_EXPERIMENTS_SERUM_COUNT(ConfigSection.EXPERIMENTS),
+		AUTO_EXPERIMENTS_RENEWAL_COUNT(ConfigSection.EXPERIMENTS),
 		SHULKER_GLOW_COLOR(ConfigSection.HIDEONLEAF_HELPER),
 		SHULKER_PROJECTILE_GLOW_COLOR(ConfigSection.HIDEONLEAF_HELPER),
 		SHULKER_TRACER_LINE_COLOR(ConfigSection.HIDEONLEAF_HELPER),
@@ -4210,6 +4285,7 @@ class XclipsenConfigScreen(
 		private const val COLOR_INPUT_WIDTH = 134
 		private const val SETTING_GAP = XclipsenUiTokens.SPACING_SM
 		private const val EXPERIMENTS_SECTION_GAP = XclipsenUiTokens.SPACING_LG
+		private const val EXPERIMENTS_LAST_TOGGLE_ROW = 6
 		private const val SEARCH_WIDTH = 150
 		private const val SEARCH_HEIGHT = 22
 		private const val INPUT_TEXT_INSET_X = XclipsenUiTokens.SPACING_XS
