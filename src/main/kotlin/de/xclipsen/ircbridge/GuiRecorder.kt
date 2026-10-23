@@ -140,10 +140,10 @@ object GuiRecorder {
 		current.lastStacks.clear()
 		val menu = screen.menu
 		val slots = menu.slots.withIndex()
-			.filter { (_, slot) -> slot.container !is Inventory && slot.hasItem() }
+			.filter { (_, slot) -> slot.container !is Inventory && slot.hasRawItem() }
 			.map { (index, slot) ->
-				current.lastStacks[index] = slot.item.copy()
-				linkedMapOf("slot" to index, "item" to itemSnapshot(slot.item))
+				current.lastStacks[index] = slot.raw.copy()
+				linkedMapOf("slot" to index, "item" to itemSnapshot(slot.raw))
 			}
 		add(
 			current,

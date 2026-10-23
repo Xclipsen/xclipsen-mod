@@ -450,8 +450,11 @@ object WorldScanAnalyzer {
 						"x" to slot.x,
 						"y" to slot.y,
 						"owner" to if (slot.container === inventory) "player" else "container",
-						"item" to itemOrEmpty(slot.item, budget),
-					)
+						"item" to itemOrEmpty(slot.raw, budget),
+					).also { entry ->
+						// Another mod replaced what this slot shows (for example SkyHanni's Keep Items Visible).
+						if (!ItemStack.matches(slot.raw, slot.item)) entry["displayedItem"] = itemOrEmpty(slot.item, budget)
+					}
 				},
 			)
 		}

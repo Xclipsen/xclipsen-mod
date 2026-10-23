@@ -14,7 +14,6 @@ import net.minecraft.client.gui.screens.inventory.ContainerScreen
 import net.minecraft.client.player.LocalPlayer
 import net.minecraft.core.component.DataComponents
 import net.minecraft.network.chat.Component
-import net.minecraft.util.Mth
 import net.minecraft.world.entity.EquipmentSlot
 import net.minecraft.world.entity.decoration.ArmorStand
 import net.minecraft.world.entity.player.Inventory
@@ -28,14 +27,10 @@ import net.minecraft.world.item.Items
 import net.minecraft.world.phys.BlockHitResult
 import net.minecraft.world.phys.EntityHitResult
 import net.minecraft.world.phys.HitResult
-import net.minecraft.world.phys.Vec3
 import org.slf4j.LoggerFactory
 import java.util.Base64
 import java.util.EnumMap
 import java.util.EnumSet
-import kotlin.math.abs
-import kotlin.math.roundToInt
-import kotlin.math.sqrt
 import kotlin.random.Random
 
 /**
@@ -49,7 +44,6 @@ object ExperimentationTableFeature {
 	private const val TABLE_TITLE = "Experimentation Table"
 	private const val STAKES_SUFFIX = "➜ Stakes"
 	private const val TABLE_TEXTURE_HASH = "e529abc8830953f4d91edfff24695a9f62758fa4c51b29ac246c3749eaae89b3"
-	private const val TABLE_REACH = 3.5
 	private const val TABLE_SEARCH_RADIUS = 6.0
 	private const val BOARD_SLOTS_START = 10
 	private const val BOARD_SLOTS_END = 43
@@ -66,17 +60,15 @@ object ExperimentationTableFeature {
 	private const val RESPONSE_TIMEOUT_MS = 3_000L
 	private const val PETS_REQUEST_GAP_MS = 3_000L
 	private const val OPEN_RETRY_MS = 1_500L
+	private const val AIM_HINT_INTERVAL_MS = 2_000L
 	private const val POST_CLOSE_GRACE_MS = 1_000L
 	private const val SOLVER_GRACE_MS = 1_000L
 	private const val CLAIM_TIMEOUT_MS = 12_000L
 	private const val CARD_RESPONSE_TIMEOUT_MS = 1_500L
 	private const val MAX_ATTEMPTS = 3
 	private const val MAX_OPEN_ATTEMPTS = 4
-	private const val RE_AIM_TICKS = 10
 	private const val FINISH_CLICKS = 3
 	private const val BEGINNER_SUPERPAIRS_LEVELS = 25
-	private const val AIM_TOLERANCE_DEGREES = 1.5f
-	private const val MAX_ROTATION_STEP_DEGREES = 35f
 
 	private val GAME_TITLE_PATTERN = Regex("""^(Chronomatron|Ultrasequencer|Superpairs) \(\w+\)$""")
 	private val ROUNDS_NEEDED_PATTERN = Regex("""(?:Chain|Series) of (\d+):""")
@@ -91,6 +83,7 @@ object ExperimentationTableFeature {
 	private val ROUND_PATTERN = Regex("""^Round: (\d+)$""")
 	private val BONUS_CHARGE_PATTERN = Regex("""You bought a bonus charge for the Experimentation Table! \((\d)/3\)""")
 	private val TIER_PATTERN = Regex("""\b(Beginner|High|Grand|Supreme|Transcendent|Metaphysical)\b""")
+	private val XP_AMOUNT_PATTERN = Regex("""([\d.,]+)\s*([kKmM]?) Enchanting Exp""")
 	private val SEQUENCE_NAME_PATTERN = Regex("""\d+""")
 	private val TIER_ORDER = listOf("Beginner", "High", "Grand", "Supreme", "Transcendent", "Metaphysical")
 	private val TIER_BLOCKERS = listOf("Enchanting level too low", "Not enough experience", "Practice mode")
@@ -216,7 +209,7 @@ object ExperimentationTableFeature {
 		inactiveReason().takeIf { !isActive() }?.let { return it }
 		if (macro != null) return "Auto Experiments is already running."
 		macro = MacroSession().also { it.guardianPending = config()?.autoExperimentsUseGuardianPet == true }
-		chat("started. Stand next to your Experimentation Table; Escape stops the macro.")
+		chat("started. Look at your Experimentation Table; Escape stops the macro.")
 		return null
 	}
 
@@ -244,7 +237,7 @@ object ExperimentationTableFeature {
 	fun onSlotUpdate(screenHandler: AbstractContainerMenu) {
 		val screen = superpairsScreen?.takeIf { it.menu === screenHandler } ?: return
 		for (slot in containerSlots(screen.menu)) {
-			superpairs.observe(slot.index, slot.item)
+			superpairs.observe(slot.index, slot.raw)
 		}
 	}
 
@@ -258,7 +251,7 @@ object ExperimentationTableFeature {
 		if (screen !== superpairsScreen || slot.container is Inventory || !superpairs.hasMemory(slot.index)) {
 			return original
 		}
-		if (config()?.autoExperimentsAutoPairs != true || !isHiddenCard(original)) {
+		if (config()?.autoExperimentsAutoPairs != true || !isHiddenCard(slot.raw)) {
 			return original
 		}
 		return superpairs.rememberedAt(slot.index) ?: original
@@ -286,7 +279,7 @@ object ExperimentationTableFeature {
 		solverContainerId = screen.menu.containerId
 		solverLeftAt = 0L
 
-		val slots = containerSlots(screen.menu).filter { it.hasItem() }
+		val slots = containerSlots(screen.menu).filter { it.hasRawItem() }
 		val addon = addonSolver
 		if (addon != null) {
 			tickAddon(client, screen, addon, slots, now)
@@ -320,7 +313,7 @@ object ExperimentationTableFeature {
 			return
 		}
 
-		val clock = slots.any { it.item.`is`(Items.CLOCK) }
+		val clock = slots.any { it.raw.`is`(Items.CLOCK) }
 		if (!solver.lastClockShown && clock) {
 			solver.timer.reset(now)
 		}
@@ -404,10 +397,10 @@ object ExperimentationTableFeature {
 		}
 
 		if (!menuLoaded(screen.menu)) return
-		val slots = containerSlots(screen.menu).filter { it.hasItem() }
+		val slots = containerSlots(screen.menu).filter { it.hasRawItem() }
 		if (session.renewedAt > 0L) {
 			// The menu may still show the old cooldown lore; never act on it, or a second charge could be bought.
-			val superpairsReady = slots.firstOrNull { cleanName(it.item) == Game.SUPERPAIRS.displayName }?.let { gameAvailable(loreLines(it.item)) } == true
+			val superpairsReady = slots.firstOrNull { cleanName(it.raw) == Game.SUPERPAIRS.displayName }?.let { gameAvailable(loreLines(it.raw)) } == true
 			if (!superpairsReady) {
 				if (now - session.renewedAt >= RESPONSE_TIMEOUT_MS) {
 					session.renewedAt = 0L
@@ -419,8 +412,8 @@ object ExperimentationTableFeature {
 		}
 		for (game in Game.entries) {
 			if (game in session.doneGames) continue
-			val slot = slots.firstOrNull { cleanName(it.item) == game.displayName } ?: continue
-			if (!gameAvailable(loreLines(slot.item))) {
+			val slot = slots.firstOrNull { cleanName(it.raw) == game.displayName } ?: continue
+			if (!gameAvailable(loreLines(slot.raw))) {
 				session.doneGames += game
 				continue
 			}
@@ -433,9 +426,9 @@ object ExperimentationTableFeature {
 		}
 
 		val config = config()
-		val renewal = slots.firstOrNull { it.item.`is`(Items.BLAZE_POWDER) }
+		val renewal = slots.firstOrNull { it.raw.`is`(Items.BLAZE_POWDER) }
 		if (config?.autoExperimentsBuyRenewals == true && renewal != null && !session.renewalsExhausted) {
-			val lore = loreLines(renewal.item)
+			val lore = loreLines(renewal.raw)
 			val renewed = lore.firstNotNullOfOrNull { RENEWED_PATTERN.find(it) }?.groupValues
 			val renewedToday = renewed?.get(1)?.toIntOrNull() ?: session.renewalsBought
 			val dailyCap = renewed?.get(2)?.toIntOrNull() ?: 3
@@ -463,8 +456,8 @@ object ExperimentationTableFeature {
 			}
 		}
 
-		val nextCharge = slots.firstOrNull { cleanName(it.item) == Game.SUPERPAIRS.displayName }
-			?.let { loreLines(it.item).firstNotNullOfOrNull { line -> NEXT_CHARGE_PATTERN.find(line)?.groupValues?.get(1) } }
+		val nextCharge = slots.firstOrNull { cleanName(it.raw) == Game.SUPERPAIRS.displayName }
+			?.let { loreLines(it.raw).firstNotNullOfOrNull { line -> NEXT_CHARGE_PATTERN.find(line)?.groupValues?.get(1) } }
 		finishMacro(client, if (nextCharge != null) "no charges left, next charge in $nextCharge" else "all experiments done")
 	}
 
@@ -489,8 +482,8 @@ object ExperimentationTableFeature {
 
 		if (!menuLoaded(screen.menu)) return
 		val tiers = containerSlots(screen.menu).mapNotNull { slot ->
-			val tier = TIER_PATTERN.find(cleanName(slot.item))?.groupValues?.get(1) ?: return@mapNotNull null
-			Triple(slot, tier, loreLines(slot.item))
+			val tier = TIER_PATTERN.find(cleanName(slot.raw))?.groupValues?.get(1) ?: return@mapNotNull null
+			Triple(slot, tier, loreLines(slot.raw))
 		}.sortedByDescending { TIER_ORDER.indexOf(it.second) }
 		val choice = tiers.firstOrNull { (_, tier, lore) -> "${game.name}:$tier" !in session.blockedTiers && tierPlayable(lore) }
 		if (tiers.isEmpty()) {
@@ -527,7 +520,7 @@ object ExperimentationTableFeature {
 	}
 
 	private fun goBackOrClose(client: Minecraft, session: MacroSession, screen: ContainerScreen, now: Long) {
-		val back = containerSlots(screen.menu).firstOrNull { it.item.`is`(Items.ARROW) && cleanName(it.item) == "Go Back" }
+		val back = containerSlots(screen.menu).firstOrNull { it.raw.`is`(Items.ARROW) && cleanName(it.raw) == "Go Back" }
 		if (back != null && clickSlot(client, screen.menu, back.index)) {
 			session.scheduleNextAction(now)
 		} else {
@@ -541,7 +534,7 @@ object ExperimentationTableFeature {
 		if (game != Game.SUPERPAIRS || !superpairs.finished) return
 		if (superpairs.finishClicks < FINISH_CLICKS) {
 			if (superpairs.finishTimer.hasPassed(now)) {
-				val revealed = containerSlots(screen.menu).filter { it.index in BOARD_SLOTS_START..BOARD_SLOTS_END && it.hasItem() }
+				val revealed = containerSlots(screen.menu).filter { superpairs.isBoardCard(it.index) && it.hasRawItem() }
 				revealed.randomOrNull()?.let { if (clickSlot(client, screen.menu, it.index)) superpairs.finishClicks++ }
 			}
 			return
@@ -569,9 +562,9 @@ object ExperimentationTableFeature {
 			}
 		}
 
-		val guardian = slots.firstOrNull { it.hasItem() && cleanName(it.item).contains("Guardian") }
+		val guardian = slots.firstOrNull { it.hasRawItem() && cleanName(it.raw).contains("Guardian") }
 		if (guardian != null) {
-			if (loreLines(guardian.item).any { it.contains("Click to despawn") }) {
+			if (loreLines(guardian.raw).any { it.contains("Click to despawn") }) {
 				session.guardianPending = false
 				closeScreen(client, session, now)
 			} else if (clickSlot(client, screen.menu, guardian.index)) {
@@ -581,7 +574,7 @@ object ExperimentationTableFeature {
 			return
 		}
 
-		val nextPage = slots.firstOrNull { it.hasItem() && cleanName(it.item).startsWith("Next Page") }
+		val nextPage = slots.firstOrNull { it.hasRawItem() && cleanName(it.raw).startsWith("Next Page") }
 		if (nextPage != null) {
 			if (clickSlot(client, screen.menu, nextPage.index)) session.scheduleNextAction(now)
 			return
@@ -605,49 +598,28 @@ object ExperimentationTableFeature {
 	private fun tickOpenTable(client: Minecraft, session: MacroSession, now: Long) {
 		val player = client.player ?: return
 		val stand = session.tableStand?.takeIf { it.isAlive && it.distanceTo(player) <= TABLE_SEARCH_RADIUS } ?: findTableStand(client)
-		if (stand == null) {
-			stopMacro("No Experimentation Table nearby")
-			return
-		}
 		session.tableStand = stand
-		val target = session.openTarget ?: stand.position().add(
-			Random.nextDouble(-0.2, 0.2),
-			Random.nextDouble(0.5, 1.2),
-			Random.nextDouble(-0.2, 0.2),
-		).also { session.openTarget = it }
-		if (player.eyePosition.distanceTo(target) > TABLE_REACH) {
-			stopMacro("Too far from the Experimentation Table")
+		// The player aims at the table; the macro never turns the camera and only presses the use key on the table.
+		if (!isAimingAtTable(client, player, stand)) {
+			if (now - session.lastAimHintAt >= AIM_HINT_INTERVAL_MS) {
+				session.lastAimHintAt = now
+				client.gui.setOverlayMessage(Component.literal("Auto Experiments: look at your Experimentation Table").withStyle(ChatFormatting.GRAY), false)
+			}
 			return
 		}
-		if (!rotateTowards(client, player, target)) {
-			session.openAimedTicks = 0
-			return
-		}
-
-		session.openAimedTicks++
 		if (now - session.lastOpenClickAt < OPEN_RETRY_MS) return
 		if (session.openAttempts >= MAX_OPEN_ATTEMPTS) {
 			stopMacro("Could not open the Experimentation Table")
 			return
 		}
-		if (!isAimingAtTable(client, player, stand)) {
-			// Never right-click blind: a held item could fire its ability instead. Re-aim at another point.
-			if (session.openAimedTicks >= RE_AIM_TICKS) {
-				session.openAttempts++
-				session.openTarget = null
-				session.openAimedTicks = 0
-			}
-			return
-		}
 		KeyMapping.click(KeyMappingHelper.getBoundKeyOf(client.options.keyUse))
 		session.openAttempts++
 		session.lastOpenClickAt = now
-		session.openTarget = null
 	}
 
-	private fun isAimingAtTable(client: Minecraft, player: LocalPlayer, stand: ArmorStand): Boolean = when (val hit = client.hitResult) {
-		is EntityHitResult -> hit.entity is ArmorStand && hit.entity.distanceTo(stand) < 1.5f
-		is BlockHitResult -> hit.type == HitResult.Type.BLOCK && player.mainHandItem.isEmpty &&
+	private fun isAimingAtTable(client: Minecraft, player: LocalPlayer, stand: ArmorStand?): Boolean = when (val hit = client.hitResult) {
+		is EntityHitResult -> hit.entity is ArmorStand && (stand == null || hit.entity.distanceTo(stand) < 1.5f)
+		is BlockHitResult -> stand != null && hit.type == HitResult.Type.BLOCK && player.mainHandItem.isEmpty &&
 			hit.blockPos.center.distanceTo(stand.position()) < 1.5
 		else -> false
 	}
@@ -666,43 +638,12 @@ object ExperimentationTableFeature {
 		String(Base64.getDecoder().decode(value), Charsets.UTF_8).contains(TABLE_TEXTURE_HASH)
 	}.getOrDefault(false)
 
-	private fun rotateTowards(client: Minecraft, player: LocalPlayer, target: Vec3): Boolean {
-		val delta = target.subtract(player.eyePosition)
-		val yaw = (Mth.atan2(delta.z, delta.x) * Mth.RAD_TO_DEG).toFloat() - 90f
-		val pitch = (-(Mth.atan2(delta.y, sqrt(delta.x * delta.x + delta.z * delta.z)) * Mth.RAD_TO_DEG)).toFloat()
-		val yawDelta = Mth.wrapDegrees(yaw - player.yRot)
-		val pitchDelta = pitch - player.xRot
-		if (abs(yawDelta) <= AIM_TOLERANCE_DEGREES && abs(pitchDelta) <= AIM_TOLERANCE_DEGREES) {
-			return true
-		}
-
-		// Ease toward the target and snap each step to the mouse sensitivity grid, like real mouse input.
-		val sensitivity = client.options.sensitivity().get() * 0.6 + 0.2
-		val grid = (sensitivity * sensitivity * sensitivity * 8.0 * 0.15).toFloat()
-		val factor = Random.nextDouble(0.35, 0.6).toFloat()
-		player.yRot += snapToGrid(rotationStep(yawDelta, factor), grid)
-		player.xRot = (player.xRot + snapToGrid(rotationStep(pitchDelta, factor), grid)).coerceIn(-90f, 90f)
-		return false
-	}
-
-	private fun rotationStep(delta: Float, factor: Float): Float {
-		val eased = delta * factor
-		val step = if (abs(eased) < AIM_TOLERANCE_DEGREES) delta else eased
-		return step.coerceIn(-MAX_ROTATION_STEP_DEGREES, MAX_ROTATION_STEP_DEGREES)
-	}
-
-	private fun snapToGrid(step: Float, grid: Float): Float {
-		if (grid <= 0f) return step
-		val snapped = (step / grid).roundToInt() * grid
-		return if (snapped == 0f && step != 0f) Math.copySign(grid, step) else snapped
-	}
-
 	private fun closeScreen(client: Minecraft, session: MacroSession, now: Long) {
 		client.player?.closeContainer()
 		session.scheduleAfterClose(now)
 	}
 
-	private fun menuLoaded(menu: AbstractContainerMenu): Boolean = containerSlots(menu).lastOrNull()?.hasItem() == true
+	private fun menuLoaded(menu: AbstractContainerMenu): Boolean = containerSlots(menu).lastOrNull()?.hasRawItem() == true
 
 	private fun clickSlot(client: Minecraft, menu: AbstractContainerMenu, slotId: Int): Boolean {
 		val player = client.player ?: return false
@@ -729,8 +670,8 @@ object ExperimentationTableFeature {
 
 	private fun onUserSlotClick(screen: ContainerScreen, slot: Slot) {
 		val kind = classify(cleanText(screen.title.string)) as? TableScreen.Stakes ?: return
-		if (TIER_PATTERN.containsMatchIn(cleanName(slot.item))) {
-			parseRoundsNeeded(loreLines(slot.item))?.let { targetRounds[kind.game] = it }
+		if (TIER_PATTERN.containsMatchIn(cleanName(slot.raw))) {
+			parseRoundsNeeded(loreLines(slot.raw))?.let { targetRounds[kind.game] = it }
 		}
 	}
 
@@ -850,23 +791,29 @@ object ExperimentationTableFeature {
 
 	private class ChronomatronSolver : AddonSolver(Game.CHRONOMATRON) {
 		private val order = ArrayList<Int>()
+		private var litBefore: Set<Int> = emptySet()
+		private var lastLitSlot = -1
 
 		override fun currentRound(slots: List<Slot>): Int =
-			slots.firstNotNullOfOrNull { ROUND_PATTERN.find(cleanName(it.item))?.groupValues?.get(1)?.toIntOrNull() }
-				?: slots.firstOrNull { it.item.`is`(Items.BOOKSHELF) }?.item?.count
+			slots.firstNotNullOfOrNull { ROUND_PATTERN.find(cleanName(it.raw))?.groupValues?.get(1)?.toIntOrNull() }
+				?: slots.firstOrNull { it.raw.`is`(Items.BOOKSHELF) }?.raw?.count
 				?: order.size
 
 		override fun nextClick(clock: Boolean, previousClock: Boolean, slots: List<Slot>, now: Long): Int? {
+			val lit = slots.filter { it.index in BOARD_SLOTS_START..BOARD_SLOTS_END && it.raw.hasFoil() }.mapTo(HashSet()) { it.index }
+			// Remember the note that lit up last while the pattern played; the clock arrives with the newest note.
+			if (!clock || !previousClock) (lit - litBefore).minOrNull()?.let { lastLitSlot = it }
+			litBefore = lit
 			if (!clock) {
 				val lastSlot = order.lastOrNull() ?: 0
 				val shown = slots.firstOrNull { it.index == lastSlot }
-				if (shown != null && !shown.item.hasFoil()) {
+				if (shown != null && !shown.raw.hasFoil()) {
 					recorded = false
 				}
 			}
 			if (!recorded && clock) {
-				slots.firstOrNull { it.index in BOARD_SLOTS_START..BOARD_SLOTS_END && it.item.hasFoil() }?.let {
-					order += it.index
+				(lastLitSlot.takeIf { it in lit } ?: lit.minOrNull())?.let {
+					order += it
 					recorded = true
 					clicks = 0
 				}
@@ -887,7 +834,7 @@ object ExperimentationTableFeature {
 			if (Random.nextDouble() > LOWER_BUTTON_CHANCE) return slotIndex
 			val upper = slots.firstOrNull { it.index == slotIndex } ?: return slotIndex
 			val lower = slots.firstOrNull { it.index == slotIndex + 9 } ?: return slotIndex
-			return if (upper.item.item == lower.item.item) lower.index else slotIndex
+			return if (upper.raw.item == lower.raw.item) lower.index else slotIndex
 		}
 
 		override fun debugLine(): String = "game=$game, notes=${order.size}, clicks=$clicks, recorded=$recorded, finished=$finished"
@@ -910,8 +857,8 @@ object ExperimentationTableFeature {
 				}
 				// Keep collecting while the pattern is shown so a late slot update cannot drop a step.
 				for (slot in slots) {
-					if (slot.index in 9..44 && isSequenceItem(slot.item)) {
-						order[slot.item.count - 1] = slot.index
+					if (slot.index in 9..44 && isSequenceItem(slot.raw)) {
+						order[slot.raw.count - 1] = slot.index
 					}
 				}
 			}
@@ -936,6 +883,7 @@ object ExperimentationTableFeature {
 		private val hiddenSlots = HashSet<Int>()
 		private var lastRevealedSlot = -1
 		private var turnFirstSlot = -1
+		private var secondClickFirstSlot = -1
 		private var pendingSlot = -1
 		private var pendingSince = 0L
 		var state = PairState.UNKNOWN
@@ -952,6 +900,7 @@ object ExperimentationTableFeature {
 			hiddenSlots.clear()
 			lastRevealedSlot = -1
 			turnFirstSlot = -1
+			secondClickFirstSlot = -1
 			pendingSlot = -1
 			pendingSince = 0L
 			state = PairState.UNKNOWN
@@ -963,6 +912,8 @@ object ExperimentationTableFeature {
 		}
 
 		fun hasMemory(slotIndex: Int): Boolean = remembered.containsKey(slotIndex)
+
+		fun isBoardCard(slotIndex: Int): Boolean = slotIndex in boardSlots
 
 		fun rememberedAt(slotIndex: Int): ItemStack? = remembered[slotIndex]
 
@@ -982,7 +933,12 @@ object ExperimentationTableFeature {
 			if (previous == null || !ItemStack.matches(previous, stack)) remembered[slotIndex] = stack.copy()
 			if (hiddenSlots.remove(slotIndex)) {
 				lastRevealedSlot = slotIndex
-				if (slotIndex == turnFirstSlot && isPowerup(stack)) turnFirstSlot = -1
+				if (isPowerup(stack)) {
+					// A powerup is not part of a pair: as first card it ends the turn, as second card the turn goes on.
+					if (slotIndex == turnFirstSlot) turnFirstSlot = -1
+					else if (secondClickFirstSlot != -1) turnFirstSlot = secondClickFirstSlot
+				}
+				secondClickFirstSlot = -1
 			}
 		}
 
@@ -990,11 +946,12 @@ object ExperimentationTableFeature {
 			pendingSlot = slotIndex
 			pendingSince = now
 			// Track the turn ourselves so a stale "Click any button!" name cannot hide an open first card.
+			secondClickFirstSlot = turnFirstSlot
 			turnFirstSlot = if (turnFirstSlot == -1 && state != PairState.PICK_INSTANT) slotIndex else -1
 		}
 
 		fun tick(slots: List<Slot>, now: Long, autoClick: Boolean): Pick? {
-			slots.forEach { observe(it.index, it.item) }
+			slots.forEach { observe(it.index, it.raw) }
 			val namedState = detectState(slots)
 			val newState = if (namedState == PairState.PICK_FIRST && turnFirstSlot != -1) PairState.PICK_SECOND else namedState
 			if (newState == PairState.FINISHED && state != PairState.FINISHED) {
@@ -1007,7 +964,7 @@ object ExperimentationTableFeature {
 			pendingSlot = -1
 			if (!autoClick || finished || !timer.hasPassed(now)) return null
 
-			val hidden = slots.filter { it.index in BOARD_SLOTS_START..BOARD_SLOTS_END && isHiddenCard(it.item) }.map { it.index }
+			val hidden = slots.filter { it.index in BOARD_SLOTS_START..BOARD_SLOTS_END && isHiddenCard(it.raw) }.map { it.index }
 			val unknown = hidden.filterNot(remembered::containsKey)
 			val known = hidden.filter(remembered::containsKey)
 			val pairs = known.groupBy { rewardKey(remembered.getValue(it)) }
@@ -1028,9 +985,9 @@ object ExperimentationTableFeature {
 		}
 
 		private fun pickFirst(pairs: Map<RewardKey, List<Int>>, takeXp: Boolean): Pick? {
-			pairs.filterKeys { !isXpReward(it) }.values.flatten().randomOrNull()?.let { return Pick(it, "known pair") }
-			if (!takeXp) return null
-			return pairs.values.flatten().randomOrNull()?.let { Pick(it, "known XP pair") }
+			// Collect the most valuable known pair first, in case the clicks run out.
+			val best = pairs.filterKeys { takeXp || !isXpReward(it) }.maxByOrNull { (key, _) -> rewardValue(key) } ?: return null
+			return Pick(best.value.random(), "known pair ${best.key.name}")
 		}
 
 		private fun pickMatch(known: List<Int>, takeXp: Boolean): Pick? {
@@ -1043,17 +1000,31 @@ object ExperimentationTableFeature {
 		}
 
 		private fun pickInstant(known: List<Int>, takeXp: Boolean): Pick? {
-			val rewards = known.filterNot { isPowerup(remembered.getValue(it)) }
-			rewards.filterNot { isXpReward(rewardKey(remembered.getValue(it))) }.randomOrNull()?.let { return Pick(it, "instant reward") }
-			return rewards.takeIf { takeXp }?.randomOrNull()?.let { Pick(it, "instant XP reward") }
+			val best = known.filterNot { isPowerup(remembered.getValue(it)) }
+				.map { it to rewardKey(remembered.getValue(it)) }
+				.filter { (_, key) -> takeXp || !isXpReward(key) }
+				.maxByOrNull { (_, key) -> rewardValue(key) } ?: return null
+			return Pick(best.first, "instant reward ${best.second.name}")
+		}
+
+		/** Non-XP rewards (books, bottles, serums, pets) rank above every Enchanting Exp card, which rank by amount. */
+		private fun rewardValue(key: RewardKey): Double {
+			if (!isXpReward(key)) return Double.MAX_VALUE
+			val match = XP_AMOUNT_PATTERN.find(key.name) ?: return 0.0
+			val amount = match.groupValues[1].replace(",", "").toDoubleOrNull() ?: return 0.0
+			return amount * when (match.groupValues[2].lowercase()) {
+				"k" -> 1_000.0
+				"m" -> 1_000_000.0
+				else -> 1.0
+			}
 		}
 
 		private fun detectState(slots: List<Slot>): PairState {
 			remainingClicks = slots.firstOrNull { it.index == REMAINING_CLICKS_SLOT }?.let { slot ->
-				(listOf(cleanName(slot.item)) + loreLines(slot.item)).firstNotNullOfOrNull { REMAINING_CLICKS_PATTERN.find(it)?.groupValues?.get(1)?.toIntOrNull() }
+				(listOf(cleanName(slot.raw)) + loreLines(slot.raw)).firstNotNullOfOrNull { REMAINING_CLICKS_PATTERN.find(it)?.groupValues?.get(1)?.toIntOrNull() }
 			}
 			if (remainingClicks == 0) return PairState.FINISHED
-			val names = slots.map { cleanName(it.item) }
+			val names = slots.map { cleanName(it.raw) }
 			return when {
 				names.any { it.startsWith("Click any button") } -> PairState.PICK_FIRST
 				names.any { it.startsWith("Click a second button") } -> PairState.PICK_SECOND
@@ -1099,10 +1070,9 @@ object ExperimentationTableFeature {
 		var petsRequestedAt = 0L
 		var petsRequests = 0
 		var tableStand: ArmorStand? = null
-		var openTarget: Vec3? = null
-		var openAimedTicks = 0
 		var openAttempts = 0
 		var lastOpenClickAt = 0L
+		var lastAimHintAt = 0L
 		private var settledContainerId = -1
 
 		fun markDone(game: Game) {
@@ -1137,8 +1107,6 @@ object ExperimentationTableFeature {
 		}
 
 		fun resetOpening() {
-			openTarget = null
-			openAimedTicks = 0
 			openAttempts = 0
 			lastOpenClickAt = 0L
 		}
