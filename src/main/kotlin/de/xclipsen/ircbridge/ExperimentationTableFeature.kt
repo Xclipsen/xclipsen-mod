@@ -67,6 +67,8 @@ object ExperimentationTableFeature {
 	private const val PETS_REQUEST_GAP_MS = 3_000L
 	private const val OPEN_RETRY_MS = 1_500L
 	private const val POST_CLOSE_GRACE_MS = 1_000L
+	private const val SOLVER_GRACE_MS = 1_000L
+	private const val CLAIM_TIMEOUT_MS = 12_000L
 	private const val CARD_RESPONSE_TIMEOUT_MS = 1_500L
 	private const val MAX_ATTEMPTS = 3
 	private const val MAX_OPEN_ATTEMPTS = 4
@@ -123,6 +125,7 @@ object ExperimentationTableFeature {
 	private var addonSolver: AddonSolver? = null
 	private val superpairs = SuperpairsSolver()
 	private var solverContainerId = -1
+	private var solverLeftAt = 0L
 	private var superpairsScreen: ContainerScreen? = null
 	private var lastClickAt = 0L
 	private var lastServerTickCount = -1L
@@ -185,6 +188,13 @@ object ExperimentationTableFeature {
 		val session = macro ?: return
 		CLAIMED_PATTERN.matchEntire(text)?.let { match ->
 			Game.byName(match.groupValues[1])?.let { session.markDone(it) }
+			session.awaitingClaim = null
+			session.actionReadyAt = System.currentTimeMillis() + nextClickDelayMs()
+			return
+		}
+		if (text.startsWith("You cannot afford to reset your experiments") && session.renewClickedAt > 0L) {
+			session.renewClickedAt = 0L
+			session.renewalsExhausted = true
 			return
 		}
 		BONUS_CHARGE_PATTERN.find(text)?.let { match ->
@@ -257,18 +267,24 @@ object ExperimentationTableFeature {
 	private fun tickSolvers(client: Minecraft, screen: ContainerScreen?, kind: TableScreen?, now: Long) {
 		val game = (kind as? TableScreen.Playing)?.game
 		if (screen == null || game == null) {
-			resetSolvers()
+			// Keep the game state briefly so a menu Hypixel reopens mid-game does not wipe the solver memory.
+			superpairsScreen = null
+			if (solverContainerId != -1 && solverLeftAt == 0L) solverLeftAt = now
+			if (solverLeftAt != 0L && now - solverLeftAt > SOLVER_GRACE_MS) resetSolvers()
 			return
 		}
-		if (screen.menu.containerId != solverContainerId || (addonSolver?.game ?: Game.SUPERPAIRS) != game) {
+		val sameGame = solverContainerId != -1 && (addonSolver?.game ?: Game.SUPERPAIRS) == game &&
+			(solverLeftAt == 0L || now - solverLeftAt <= SOLVER_GRACE_MS)
+		if (!sameGame) {
 			resetSolvers()
-			solverContainerId = screen.menu.containerId
 			addonSolver = when (game) {
 				Game.CHRONOMATRON -> ChronomatronSolver()
 				Game.ULTRASEQUENCER -> UltrasequencerSolver()
 				Game.SUPERPAIRS -> null
 			}
 		}
+		solverContainerId = screen.menu.containerId
+		solverLeftAt = 0L
 
 		val slots = containerSlots(screen.menu).filter { it.hasItem() }
 		val addon = addonSolver
@@ -298,7 +314,7 @@ object ExperimentationTableFeature {
 				client.player?.closeContainer()
 				macro?.let {
 					it.markDone(solver.game)
-					it.scheduleAfterClose(now)
+					it.awaitClaim(solver.game, now)
 				}
 			}
 			return
@@ -324,9 +340,10 @@ object ExperimentationTableFeature {
 		if (config?.autoExperimentsGetMaxXp == true) {
 			return if (game == Game.CHRONOMATRON) CHRONOMATRON_MAX_XP_ROUNDS else ULTRASEQUENCER_MAX_XP_ROUNDS
 		}
-		targetRounds[game]?.let { return it }
-		val serums = config?.autoExperimentsSerumCount ?: 0
-		return if (game == Game.CHRONOMATRON) CHRONOMATRON_BASE_ROUNDS - serums else ULTRASEQUENCER_BASE_ROUNDS - serums
+		val target = targetRounds[game] ?: ((if (game == Game.CHRONOMATRON) CHRONOMATRON_BASE_ROUNDS else ULTRASEQUENCER_BASE_ROUNDS) -
+			(config?.autoExperimentsSerumCount ?: 0))
+		// Matches SkyHanni's "maximum extra Superpairs clicks" point: Ultrasequencer needs one series less than its lore.
+		return if (game == Game.ULTRASEQUENCER) target - 1 else target
 	}
 
 	private fun tickMacro(client: Minecraft, session: MacroSession, screen: ContainerScreen?, kind: TableScreen?, now: Long) {
@@ -337,6 +354,12 @@ object ExperimentationTableFeature {
 			return
 		}
 		if (screen == null || kind == null) {
+			// Hypixel ends and claims a closed experiment on its own; reopening the table first would resume it.
+			if (session.awaitingClaim != null) {
+				if (now - session.awaitingClaimSince < CLAIM_TIMEOUT_MS) return
+				GuiRecorder.note("experiments") { "no claim message for ${session.awaitingClaim}, continuing" }
+				session.awaitingClaim = null
+			}
 			if (session.guardianPending) {
 				requestPetsMenu(client, session, now)
 			} else {
@@ -525,6 +548,7 @@ object ExperimentationTableFeature {
 		}
 		session.markDone(Game.SUPERPAIRS)
 		closeScreen(client, session, now)
+		session.awaitClaim(Game.SUPERPAIRS, now)
 	}
 
 	private fun handlePets(client: Minecraft, session: MacroSession, screen: ContainerScreen, now: Long) {
@@ -724,6 +748,7 @@ object ExperimentationTableFeature {
 		superpairsScreen = null
 		superpairs.reset()
 		solverContainerId = -1
+		solverLeftAt = 0L
 		closeRequestedFor = -1
 	}
 
@@ -871,7 +896,8 @@ object ExperimentationTableFeature {
 	private class UltrasequencerSolver : AddonSolver(Game.ULTRASEQUENCER) {
 		private val order = HashMap<Int, Int>()
 
-		override fun currentRound(slots: List<Slot>): Int = order.size - 1
+		// The longest series shown so far; Hypixel grants the series reward one round early (see roundLimit).
+		override fun currentRound(slots: List<Slot>): Int = order.size
 
 		override fun nextClick(clock: Boolean, previousClock: Boolean, slots: List<Slot>, now: Long): Int? {
 			if (clock) {
@@ -906,8 +932,10 @@ object ExperimentationTableFeature {
 		val timer = HumanTimer()
 		val finishTimer = HumanTimer()
 		private val remembered = HashMap<Int, ItemStack>()
+		private val boardSlots = HashSet<Int>()
 		private val hiddenSlots = HashSet<Int>()
 		private var lastRevealedSlot = -1
+		private var turnFirstSlot = -1
 		private var pendingSlot = -1
 		private var pendingSince = 0L
 		var state = PairState.UNKNOWN
@@ -920,8 +948,10 @@ object ExperimentationTableFeature {
 
 		fun reset() {
 			remembered.clear()
+			boardSlots.clear()
 			hiddenSlots.clear()
 			lastRevealedSlot = -1
+			turnFirstSlot = -1
 			pendingSlot = -1
 			pendingSince = 0L
 			state = PairState.UNKNOWN
@@ -939,25 +969,34 @@ object ExperimentationTableFeature {
 		fun observe(slotIndex: Int, stack: ItemStack) {
 			if (slotIndex !in BOARD_SLOTS_START..BOARD_SLOTS_END) return
 			if (isHiddenCard(stack)) {
+				boardSlots += slotIndex
 				hiddenSlots += slotIndex
+				// The first card of the turn flipped back: the turn ended without a match.
+				if (slotIndex == turnFirstSlot && slotIndex != pendingSlot) turnFirstSlot = -1
 				return
 			}
-			if (stack.isEmpty) return
+			if (stack.isEmpty || slotIndex !in boardSlots) return
 			if (slotIndex == pendingSlot) pendingSlot = -1
-			if (!hiddenSlots.remove(slotIndex)) return
-			// A card flipped from hidden to revealed: remember it for pairing and for Keep Items Visible.
-			remembered[slotIndex] = stack.copy()
-			lastRevealedSlot = slotIndex
+			// Like SkyHanni, keep the latest face-up item of every card, not only the first one seen after a flip.
+			val previous = remembered[slotIndex]
+			if (previous == null || !ItemStack.matches(previous, stack)) remembered[slotIndex] = stack.copy()
+			if (hiddenSlots.remove(slotIndex)) {
+				lastRevealedSlot = slotIndex
+				if (slotIndex == turnFirstSlot && isPowerup(stack)) turnFirstSlot = -1
+			}
 		}
 
 		fun onClicked(slotIndex: Int, now: Long) {
 			pendingSlot = slotIndex
 			pendingSince = now
+			// Track the turn ourselves so a stale "Click any button!" name cannot hide an open first card.
+			turnFirstSlot = if (turnFirstSlot == -1 && state != PairState.PICK_INSTANT) slotIndex else -1
 		}
 
 		fun tick(slots: List<Slot>, now: Long, autoClick: Boolean): Pick? {
 			slots.forEach { observe(it.index, it.item) }
-			val newState = detectState(slots)
+			val namedState = detectState(slots)
+			val newState = if (namedState == PairState.PICK_FIRST && turnFirstSlot != -1) PairState.PICK_SECOND else namedState
 			if (newState == PairState.FINISHED && state != PairState.FINISHED) {
 				finished = true
 				finishTimer.reset(now)
@@ -995,11 +1034,12 @@ object ExperimentationTableFeature {
 		}
 
 		private fun pickMatch(known: List<Int>, takeXp: Boolean): Pick? {
-			val first = remembered[lastRevealedSlot] ?: return null
+			val firstSlot = turnFirstSlot.takeIf { it != -1 } ?: lastRevealedSlot
+			val first = remembered[firstSlot] ?: return null
 			val key = rewardKey(first)
 			if (isXpReward(key) && !takeXp) return null
-			return known.firstOrNull { it != lastRevealedSlot && rewardKey(remembered.getValue(it)) == key }
-				?.let { Pick(it, "match of slot $lastRevealedSlot (${key.name})") }
+			return known.firstOrNull { it != firstSlot && rewardKey(remembered.getValue(it)) == key }
+				?.let { Pick(it, "match of slot $firstSlot (${key.name})") }
 		}
 
 		private fun pickInstant(known: List<Int>, takeXp: Boolean): Pick? {
@@ -1033,7 +1073,8 @@ object ExperimentationTableFeature {
 		private fun isPowerup(stack: ItemStack): Boolean = loreLines(stack).any { it.contains("powerup", ignoreCase = true) }
 
 		fun debugLine(): String =
-			"game=SUPERPAIRS, state=$state, remembered=${remembered.size}, hidden=${hiddenSlots.size}, clicksLeft=$remainingClicks, finished=$finished"
+			"game=SUPERPAIRS, state=$state, remembered=${remembered.size}, hidden=${hiddenSlots.size}, turnFirst=$turnFirstSlot, " +
+				"clicksLeft=$remainingClicks, finished=$finished"
 	}
 
 	private class MacroSession {
@@ -1050,6 +1091,8 @@ object ExperimentationTableFeature {
 		var renewClickedAt = 0L
 		var renewAttempts = 0
 		var renewedAt = 0L
+		var awaitingClaim: Game? = null
+		var awaitingClaimSince = 0L
 		var guardianPending = false
 		var guardianClickedAt = 0L
 		var guardianAttempts = 0
@@ -1075,6 +1118,12 @@ object ExperimentationTableFeature {
 			actionReadyAt = now + nextClickDelayMs()
 		}
 
+		fun awaitClaim(game: Game, now: Long) {
+			awaitingClaim = game
+			awaitingClaimSince = now
+			scheduleAfterClose(now)
+		}
+
 		fun scheduleAfterClose(now: Long) {
 			actionReadyAt = now + POST_CLOSE_GRACE_MS + nextClickDelayMs()
 		}
@@ -1095,7 +1144,7 @@ object ExperimentationTableFeature {
 		}
 
 		fun debugLine(): String =
-			"done=$doneGames, current=$currentGame, pending=${pendingGame ?: pendingTier ?: "none"}, renewals=$renewalsBought, " +
+			"done=$doneGames, current=$currentGame, pending=${pendingGame ?: pendingTier ?: "none"}, awaitingClaim=$awaitingClaim, renewals=$renewalsBought, " +
 				"guardianPending=$guardianPending, openAttempts=$openAttempts"
 	}
 }
