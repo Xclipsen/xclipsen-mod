@@ -136,6 +136,7 @@ class XclipsenIrcBridgeClient : ClientModInitializer {
 			ProfilesFeature.onIncomingGameMessage(message, overlay)
 			if (!overlay) WaypointFeature.onChatMessage(message)
 			if (!overlay) ExperimentationTableFeature.onChatMessage(message)
+			if (!overlay) GuiRecorder.onChat(message)
 			handleIncomingMessage(message)
 		}
 		ClientReceiveMessageEvents.GAME_CANCELED.register { message, overlay ->
@@ -296,6 +297,7 @@ class XclipsenIrcBridgeClient : ClientModInitializer {
 							.then(ClientCommandManager.literal("status").executes(::showDevModeStatus))
 							.then(ClientCommandManager.literal("entities").executes(::logNearbyEntities))
 							.then(worldScanCommand())
+							.then(guiRecordCommand())
 							.then(ClientCommandManager.literal("chim").executes(::runDevTest))
 							.then(ClientCommandManager.literal("test").executes(::runDevTest))
 							.then(devStatusCommand("location", ::locationStatusLine))
@@ -688,6 +690,30 @@ class XclipsenIrcBridgeClient : ClientModInitializer {
 				},
 			)
 
+	private fun guiRecordCommand(): LiteralArgumentBuilder<FabricClientCommandSource> =
+		ClientCommandManager.literal("guirecord")
+			.then(ClientCommandManager.literal("start").executes { context ->
+				if (!requireDevMode(context)) 0 else {
+					if (GuiRecorder.isRecording()) context.source.sendError(Component.literal("A GUI recording is already running."))
+					else GuiScannerFeature.toggleRecording(Minecraft.getInstance())
+					1
+				}
+			})
+			.then(ClientCommandManager.literal("stop").executes { context ->
+				if (!requireDevMode(context)) 0
+				else if (GuiRecorder.stop(Minecraft.getInstance(), "stopped by command", GuiRecorder::announce)) 1
+				else {
+					context.source.sendError(Component.literal("No GUI recording is running."))
+					0
+				}
+			})
+			.then(ClientCommandManager.literal("status").executes { context ->
+				if (!requireDevMode(context)) 0 else {
+					context.source.sendFeedback(Component.literal("guirecord: ${GuiRecorder.statusLine()}"))
+					1
+				}
+			})
+
 	private fun startWorldScan(context: CommandContext<FabricClientCommandSource>, radius: Int): Int {
 		if (!requireDevMode(context)) return 0
 		return when (WorldScanAnalyzer.start(Minecraft.getInstance(), radius, ::handleWorldScanEvent)) {
@@ -776,7 +802,10 @@ class XclipsenIrcBridgeClient : ClientModInitializer {
 
 		return try {
 			configManager.save(config)
-			if (!enabled) WorldScanAnalyzer.cancel()
+			if (!enabled) {
+				WorldScanAnalyzer.cancel()
+				GuiRecorder.stop(Minecraft.getInstance(), "development mode disabled", GuiRecorder::announce)
+			}
 			backendBridge.configure(config)
 			if (previous != enabled) {
 				minigameController.onConfigChanged()
@@ -812,6 +841,7 @@ class XclipsenIrcBridgeClient : ClientModInitializer {
 		VisitorHelperFeature.onTick(client)
 		WaypointFeature.onTick(client)
 		WorldScanAnalyzer.onTick(client)
+		GuiRecorder.onTick(client)
 		CustomEspFeature.onTick(client)
 		FloorDropEspFeature.onTick(client)
 		val safariEntities = if (
@@ -908,6 +938,7 @@ class XclipsenIrcBridgeClient : ClientModInitializer {
 	}
 
 	private fun resetPlayerRuntimeState(playDisconnect: Boolean) {
+		GuiRecorder.stop(Minecraft.getInstance(), "disconnected", GuiRecorder::announce)
 		WorldScanAnalyzer.cancel()
 		ServerTickTracker.reset()
 		LocationTracker.reset()

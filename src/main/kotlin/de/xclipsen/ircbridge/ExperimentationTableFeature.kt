@@ -72,6 +72,7 @@ object ExperimentationTableFeature {
 	private const val MAX_OPEN_ATTEMPTS = 4
 	private const val RE_AIM_TICKS = 10
 	private const val FINISH_CLICKS = 3
+	private const val BEGINNER_SUPERPAIRS_LEVELS = 25
 	private const val AIM_TOLERANCE_DEGREES = 1.5f
 	private const val MAX_ROTATION_STEP_DEGREES = 35f
 
@@ -82,6 +83,9 @@ object ExperimentationTableFeature {
 	private val CHARGES_PATTERN = Regex("""Charges: (\d+)/\d+""")
 	private val NEXT_CHARGE_PATTERN = Regex("""Next charge in: (.+)""")
 	private val RENEWED_PATTERN = Regex("""You've renewed (\d+)/(\d+) charges today""")
+	private val LEVEL_COST_PATTERN = Regex("""(\d[\d,]*) XP Levels""")
+	private val BITS_COST_PATTERN = Regex("""(\d[\d,]*) Bits""")
+	private val STARTING_COST_PATTERN = Regex("""Starting cost: (\d[\d,]*) XP Levels""")
 	private val ROUND_PATTERN = Regex("""^Round: (\d+)$""")
 	private val BONUS_CHARGE_PATTERN = Regex("""You bought a bonus charge for the Experimentation Table! \((\d)/3\)""")
 	private val TIER_PATTERN = Regex("""\b(Beginner|High|Grand|Supreme|Transcendent|Metaphysical)\b""")
@@ -115,6 +119,7 @@ object ExperimentationTableFeature {
 	private enum class PairState { PICK_FIRST, PICK_SECOND, PICK_INSTANT, WAIT, FINISHED, UNKNOWN }
 
 	private val targetRounds = EnumMap<Game, Int>(Game::class.java)
+	private var superpairsMinLevels = BEGINNER_SUPERPAIRS_LEVELS
 	private var addonSolver: AddonSolver? = null
 	private val superpairs = SuperpairsSolver()
 	private var solverContainerId = -1
@@ -131,8 +136,10 @@ object ExperimentationTableFeature {
 				return@register
 			}
 
-			ScreenMouseEvents.allowMouseClick(screen).register { currentScreen, _ ->
-				currentScreen !is ContainerScreen || !blocksUserClicks(currentScreen)
+			ScreenMouseEvents.allowMouseClick(screen).register { currentScreen, click ->
+				// Only clicks on menu slots are blocked, so buttons such as Scan GUI stay usable while solving.
+				currentScreen !is ContainerScreen || !blocksUserClicks(currentScreen) ||
+					findSlotAt(currentScreen, click.x().toInt(), click.y().toInt())?.let { it.container is Inventory } ?: true
 			}
 
 			ScreenMouseEvents.beforeMouseClick(screen).register { currentScreen, click ->
@@ -206,6 +213,7 @@ object ExperimentationTableFeature {
 	fun stopMacro(reason: String): Boolean {
 		macro ?: return false
 		macro = null
+		GuiRecorder.note("experiments") { "macro stopped: $reason" }
 		chat("stopped ($reason).")
 		LOGGER.info("Auto Experiments stopped: {}", reason)
 		return true
@@ -269,8 +277,13 @@ object ExperimentationTableFeature {
 		} else {
 			superpairsScreen = screen
 			val autoClick = config()?.autoExperimentsAutoSuperpairs == true || macro != null
-			superpairs.tick(slots, now, autoClick)?.let { slot ->
-				if (clickSlot(client, screen.menu, slot)) superpairs.onClicked(slot, now)
+			superpairs.tick(slots, now, autoClick)?.let { pick ->
+				if (clickSlot(client, screen.menu, pick.slot)) {
+					superpairs.onClicked(pick.slot, now)
+					GuiRecorder.note("experiments") {
+						"superpairs ${superpairs.state} slot=${pick.slot} (${pick.reason}), clicksLeft=${superpairs.remainingClicks}"
+					}
+				}
 			}
 		}
 	}
@@ -281,6 +294,7 @@ object ExperimentationTableFeature {
 			if ((macro != null || config()?.autoExperimentsAutoClose == true) && closeRequestedFor != screen.menu.containerId) {
 				closeRequestedFor = screen.menu.containerId
 				LOGGER.debug("{} reached round {}, closing", solver.game, solver.currentRound(slots))
+				GuiRecorder.note("experiments") { "${solver.game} reached round ${solver.currentRound(slots)} > ${roundLimit(solver.game)}, closing" }
 				client.player?.closeContainer()
 				macro?.let {
 					it.markDone(solver.game)
@@ -299,6 +313,9 @@ object ExperimentationTableFeature {
 		val target = solver.nextClick(clock, previousClock, slots, now) ?: return
 		if (clickSlot(client, screen.menu, target)) {
 			solver.clicks++
+			GuiRecorder.note("experiments") {
+				"${solver.game} click #${solver.clicks} slot=$target, round=${solver.currentRound(slots)}/${roundLimit(solver.game)}"
+			}
 		}
 	}
 
@@ -394,18 +411,28 @@ object ExperimentationTableFeature {
 
 		val config = config()
 		val renewal = slots.firstOrNull { it.item.`is`(Items.BLAZE_POWDER) }
-		if (config?.autoExperimentsBuyRenewals == true && renewal != null && session.renewalsBought < config.autoExperimentsRenewalCount) {
+		if (config?.autoExperimentsBuyRenewals == true && renewal != null && !session.renewalsExhausted) {
 			val lore = loreLines(renewal.item)
-			val renewedToday = lore.firstNotNullOfOrNull { RENEWED_PATTERN.find(it) }?.groupValues
-			if (renewedToday != null && renewedToday[1].toInt() >= renewedToday[2].toInt()) {
-				session.renewalsExhausted = true
-			}
-			if (!session.renewalsExhausted) {
+			val renewed = lore.firstNotNullOfOrNull { RENEWED_PATTERN.find(it) }?.groupValues
+			val renewedToday = renewed?.get(1)?.toIntOrNull() ?: session.renewalsBought
+			val dailyCap = renewed?.get(2)?.toIntOrNull() ?: 3
+			// The setting is a daily limit: every renewal costs more, so manual purchases count as well.
+			if (renewedToday < minOf(config.autoExperimentsRenewalCount, dailyCap)) {
+				val levelCost = lore.firstNotNullOfOrNull { LEVEL_COST_PATTERN.find(it)?.groupValues?.get(1)?.replace(",", "")?.toIntOrNull() } ?: 0
+				val bitsCost = lore.firstNotNullOfOrNull { BITS_COST_PATTERN.find(it)?.groupValues?.get(1) }
+				val cost = listOfNotNull(levelCost.takeIf { it > 0 }?.let { "$it XP Levels" }, bitsCost?.let { "$it Bits" })
+					.joinToString(" + ").ifEmpty { "unknown cost" }
 				if (lore.any { it.contains("Cannot afford", ignoreCase = true) }) {
-					finishMacro(client, "cannot afford a bonus charge (XP levels or Bits)")
+					finishMacro(client, "cannot afford the next bonus charge ($cost)")
+					return
+				}
+				val levelsLeft = (client.player?.experienceLevel ?: 0) - levelCost
+				if (levelsLeft < superpairsMinLevels) {
+					finishMacro(client, "the next bonus charge costs $cost and would leave $levelsLeft XP levels, Superpairs needs $superpairsMinLevels")
 					return
 				}
 				if (clickSlot(client, screen.menu, renewal.index)) {
+					chat("buys bonus charge ${renewedToday + 1}/$dailyCap for $cost.")
 					session.renewClickedAt = now
 					session.scheduleNextAction(now)
 				}
@@ -455,8 +482,14 @@ object ExperimentationTableFeature {
 			return
 		}
 
+		if (game == Game.SUPERPAIRS) {
+			tiers.filter { (_, _, lore) -> lore.none { it.contains("Enchanting level too low", ignoreCase = true) } }
+				.mapNotNull { (_, _, lore) -> lore.firstNotNullOfOrNull { STARTING_COST_PATTERN.find(it)?.groupValues?.get(1)?.replace(",", "")?.toIntOrNull() } }
+				.minOrNull()?.let { superpairsMinLevels = it }
+		}
 		val (slot, tier, lore) = choice
 		parseRoundsNeeded(lore)?.let { targetRounds[game] = it }
+		GuiRecorder.note("experiments") { "$game stakes: picking $tier, target=${targetRounds[game]}" }
 		if (clickSlot(client, screen.menu, slot.index)) {
 			session.pendingTier = "${game.name}:$tier"
 			session.pendingTierAt = now
@@ -654,6 +687,7 @@ object ExperimentationTableFeature {
 		if (player.containerMenu !== menu || slotId !in menu.slots.indices) return false
 		if (now - lastClickAt < MIN_CLICK_GAP_MS || !serverResponsive(now)) return false
 		// Taunahi clicks experiment slots with a plain left click (PICKUP, button 0).
+		GuiRecorder.noteAutomatedClick()
 		gameMode.handleContainerInput(menu.containerId, slotId, 0, ContainerInput.PICKUP, player)
 		lastClickAt = now
 		return true
@@ -866,6 +900,8 @@ object ExperimentationTableFeature {
 
 	private data class RewardKey(val item: Item, val name: String, val detail: String)
 
+	private data class Pick(val slot: Int, val reason: String)
+
 	private class SuperpairsSolver {
 		val timer = HumanTimer()
 		val finishTimer = HumanTimer()
@@ -879,6 +915,8 @@ object ExperimentationTableFeature {
 		var finished = false
 			private set
 		var finishClicks = 0
+		var remainingClicks: Int? = null
+			private set
 
 		fun reset() {
 			remembered.clear()
@@ -889,6 +927,7 @@ object ExperimentationTableFeature {
 			state = PairState.UNKNOWN
 			finished = false
 			finishClicks = 0
+			remainingClicks = null
 			timer.clear()
 			finishTimer.clear()
 		}
@@ -916,7 +955,7 @@ object ExperimentationTableFeature {
 			pendingSince = now
 		}
 
-		fun tick(slots: List<Slot>, now: Long, autoClick: Boolean): Int? {
+		fun tick(slots: List<Slot>, now: Long, autoClick: Boolean): Pick? {
 			slots.forEach { observe(it.index, it.item) }
 			val newState = detectState(slots)
 			if (newState == PairState.FINISHED && state != PairState.FINISHED) {
@@ -932,36 +971,47 @@ object ExperimentationTableFeature {
 			val hidden = slots.filter { it.index in BOARD_SLOTS_START..BOARD_SLOTS_END && isHiddenCard(it.item) }.map { it.index }
 			val unknown = hidden.filterNot(remembered::containsKey)
 			val known = hidden.filter(remembered::containsKey)
+			val pairs = known.groupBy { rewardKey(remembered.getValue(it)) }
+				.filter { (_, group) -> group.size >= 2 && !isPowerup(remembered.getValue(group.first())) }
 			val avoidXp = XclipsenIrcBridgeClient.instance?.config()?.autoExperimentsAvoidXpPairs == true
+			val xpPairs = if (avoidXp) pairs.count { (key, _) -> isXpReward(key) } else 0
+			// Avoid XP Pairs only defers XP pairs: once no unknown card is left, or the remaining clicks are just
+			// enough to collect the known XP pairs, they are taken so no remembered pair is left behind.
+			val takeXp = !avoidXp || unknown.isEmpty() || remainingClicks?.let { it <= xpPairs * 2 + 1 } == true
+			val fallback = unknown.randomOrNull()?.let { Pick(it, "explore unknown card") }
+				?: hidden.randomOrNull()?.let { Pick(it, "random hidden card") }
 			return when (state) {
-				PairState.PICK_FIRST -> pickFirst(known, avoidXp) ?: unknown.randomOrNull() ?: hidden.randomOrNull()
-				PairState.PICK_SECOND -> pickMatch(known, avoidXp) ?: unknown.randomOrNull() ?: hidden.randomOrNull()
-				PairState.PICK_INSTANT -> pickInstant(known, avoidXp) ?: unknown.randomOrNull() ?: hidden.randomOrNull()
+				PairState.PICK_FIRST -> pickFirst(pairs, takeXp) ?: fallback
+				PairState.PICK_SECOND -> pickMatch(known, takeXp) ?: fallback
+				PairState.PICK_INSTANT -> pickInstant(known, takeXp) ?: fallback
 				PairState.WAIT, PairState.FINISHED, PairState.UNKNOWN -> null
 			}
 		}
 
-		private fun pickFirst(known: List<Int>, avoidXp: Boolean): Int? =
-			known.groupBy { rewardKey(remembered.getValue(it)) }
-				.filter { (key, group) -> group.size >= 2 && !(avoidXp && isXpReward(key)) && !isPowerup(remembered.getValue(group.first())) }
-				.values.flatten().randomOrNull()
-
-		private fun pickMatch(known: List<Int>, avoidXp: Boolean): Int? {
-			val first = remembered[lastRevealedSlot] ?: return null
-			val key = rewardKey(first)
-			if (avoidXp && isXpReward(key)) return null
-			return known.firstOrNull { it != lastRevealedSlot && rewardKey(remembered.getValue(it)) == key }
+		private fun pickFirst(pairs: Map<RewardKey, List<Int>>, takeXp: Boolean): Pick? {
+			pairs.filterKeys { !isXpReward(it) }.values.flatten().randomOrNull()?.let { return Pick(it, "known pair") }
+			if (!takeXp) return null
+			return pairs.values.flatten().randomOrNull()?.let { Pick(it, "known XP pair") }
 		}
 
-		private fun pickInstant(known: List<Int>, avoidXp: Boolean): Int? {
+		private fun pickMatch(known: List<Int>, takeXp: Boolean): Pick? {
+			val first = remembered[lastRevealedSlot] ?: return null
+			val key = rewardKey(first)
+			if (isXpReward(key) && !takeXp) return null
+			return known.firstOrNull { it != lastRevealedSlot && rewardKey(remembered.getValue(it)) == key }
+				?.let { Pick(it, "match of slot $lastRevealedSlot (${key.name})") }
+		}
+
+		private fun pickInstant(known: List<Int>, takeXp: Boolean): Pick? {
 			val rewards = known.filterNot { isPowerup(remembered.getValue(it)) }
-			val preferred = rewards.filterNot { isXpReward(rewardKey(remembered.getValue(it))) }
-			return preferred.randomOrNull() ?: rewards.takeUnless { avoidXp }?.randomOrNull()
+			rewards.filterNot { isXpReward(rewardKey(remembered.getValue(it))) }.randomOrNull()?.let { return Pick(it, "instant reward") }
+			return rewards.takeIf { takeXp }?.randomOrNull()?.let { Pick(it, "instant XP reward") }
 		}
 
 		private fun detectState(slots: List<Slot>): PairState {
-			val remainingClicks = slots.firstOrNull { it.index == REMAINING_CLICKS_SLOT }
-				?.let { REMAINING_CLICKS_PATTERN.find(cleanName(it.item))?.groupValues?.get(1)?.toIntOrNull() }
+			remainingClicks = slots.firstOrNull { it.index == REMAINING_CLICKS_SLOT }?.let { slot ->
+				(listOf(cleanName(slot.item)) + loreLines(slot.item)).firstNotNullOfOrNull { REMAINING_CLICKS_PATTERN.find(it)?.groupValues?.get(1)?.toIntOrNull() }
+			}
 			if (remainingClicks == 0) return PairState.FINISHED
 			val names = slots.map { cleanName(it.item) }
 			return when {
@@ -982,7 +1032,8 @@ object ExperimentationTableFeature {
 
 		private fun isPowerup(stack: ItemStack): Boolean = loreLines(stack).any { it.contains("powerup", ignoreCase = true) }
 
-		fun debugLine(): String = "game=SUPERPAIRS, state=$state, remembered=${remembered.size}, hidden=${hiddenSlots.size}, finished=$finished"
+		fun debugLine(): String =
+			"game=SUPERPAIRS, state=$state, remembered=${remembered.size}, hidden=${hiddenSlots.size}, clicksLeft=$remainingClicks, finished=$finished"
 	}
 
 	private class MacroSession {

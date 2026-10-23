@@ -10,6 +10,7 @@ import net.minecraft.network.chat.Component
 
 object GuiScannerFeature {
 	private const val BUTTON_LABEL = "Scan GUI"
+	private const val RECORD_LABEL = "Record"
 
 	fun init() {
 		ScreenEvents.AFTER_INIT.register { client, screen, scaledWidth, _ ->
@@ -28,7 +29,40 @@ object GuiScannerFeature {
 			)
 			updateButton(scanButton)
 			Screens.getWidgets(screen).add(scanButton)
-			ScreenEvents.beforeTick(screen).register { updateButton(scanButton) }
+
+			lateinit var recordButton: PlainTextButton
+			recordButton = PlainTextButton(
+				XclipsenUiTokens.SCREEN_MARGIN,
+				XclipsenUiTokens.SCREEN_MARGIN,
+				screen.font.width(RECORD_LABEL),
+				screen.font.lineHeight,
+				Component.literal(RECORD_LABEL),
+				{
+					toggleRecording(client)
+					updateRecordButton(screen, recordButton, scanButton)
+				},
+				screen.font,
+			)
+			updateRecordButton(screen, recordButton, scanButton)
+			Screens.getWidgets(screen).add(recordButton)
+			ScreenEvents.beforeTick(screen).register {
+				updateButton(scanButton)
+				updateRecordButton(screen, recordButton, scanButton)
+			}
+		}
+	}
+
+	/** Starts or stops a [GuiRecorder] timeline that follows the player across menus. */
+	fun toggleRecording(client: Minecraft) {
+		if (GuiRecorder.stop(client, "stopped by player", GuiRecorder::announce)) return
+		if (!isAvailable()) {
+			sendError(client, "GUI recording requires Development Mode, the GUI Scanner toggle, and SkyBlock.")
+			return
+		}
+		when (GuiRecorder.start(client)) {
+			GuiRecorder.StartResult.STARTED -> GuiRecorder.announce("GUI recording started. Click Stop Rec or use /xclipsen dev guirecord stop to save it.")
+			GuiRecorder.StartResult.ALREADY_RUNNING -> sendError(client, "A GUI recording is already running.")
+			GuiRecorder.StartResult.NO_WORLD -> sendError(client, "GUI recording requires an active world and player.")
 		}
 	}
 
@@ -42,7 +76,7 @@ object GuiScannerFeature {
 			?: "none"
 		return "enabled=${config?.guiScannerModuleEnabled == true}, dev=${config?.devModeEnabled == true}, " +
 			"skyblock=${LocationTracker.isOnHypixelSkyBlock}, container=${screen != null}, title=$title, " +
-			"slots=${screen?.menu?.slots?.size ?: 0}, ${WorldScanAnalyzer.guiStatusLine()}"
+			"slots=${screen?.menu?.slots?.size ?: 0}, ${WorldScanAnalyzer.guiStatusLine()}, recorder=${GuiRecorder.statusLine()}"
 	}
 
 	private fun startScan(client: Minecraft, screen: AbstractContainerScreen<*>, button: PlainTextButton) {
@@ -75,6 +109,19 @@ object GuiScannerFeature {
 			)
 			is WorldScanAnalyzer.GuiEvent.Failed -> sendError(client, event.message)
 		}
+	}
+
+	private fun updateRecordButton(screen: AbstractContainerScreen<*>, button: PlainTextButton, scanButton: PlainTextButton) {
+		val recording = GuiRecorder.isRecording()
+		val label = if (recording) "Stop Rec (${GuiRecorder.eventCount()})" else RECORD_LABEL
+		if (button.message.string != label) {
+			// Red marks a running recording, matching the chat color of recording errors.
+			button.message = if (recording) Component.literal(label).withStyle(ChatFormatting.RED) else Component.literal(label)
+		}
+		button.width = screen.font.width(label)
+		button.x = (scanButton.x - XclipsenUiTokens.SPACING_MD - button.width).coerceAtLeast(XclipsenUiTokens.SCREEN_MARGIN)
+		button.visible = recording || isAvailable()
+		button.active = button.visible
 	}
 
 	private fun updateButton(button: PlainTextButton) {

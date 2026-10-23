@@ -167,6 +167,40 @@ object WorldScanAnalyzer {
 
 	fun isGuiScanRunning(): Boolean = activeGuiScan != null
 
+	internal fun formattedComponent(component: Component): String = cleanText(formattedText(component))
+
+	internal fun contextSnapshot(client: Minecraft): Map<String, Any?> =
+		client.player?.let { captureContext(client, it.blockPosition()) }.orEmpty()
+
+	internal fun generatorSnapshot(): Map<String, String> = generatorInfo()
+
+	/** Writes a [GuiRecorder] report next to the GUI scans on the shared writer thread. */
+	internal fun writeGuiRecording(client: Minecraft, startedAt: Instant, report: Map<String, Any?>, onDone: (Path?) -> Unit) {
+		writer.execute {
+			var temporary: Path? = null
+			val written = try {
+				Files.createDirectories(guiOutputDir)
+				val target = uniqueReportPath(guiOutputDir, "gui-recording", startedAt)
+				temporary = target.resolveSibling(".${target.fileName}.tmp")
+				Files.writeString(temporary, GSON.toJson(report), StandardCharsets.UTF_8)
+				try {
+					Files.move(temporary, target, StandardCopyOption.ATOMIC_MOVE)
+				} catch (_: AtomicMoveNotSupportedException) {
+					Files.move(temporary, target)
+				}
+				temporary = null
+				LOGGER.info("GUI recording written: {}", target)
+				target
+			} catch (exception: Exception) {
+				LOGGER.error("Failed to write GUI recording", exception)
+				null
+			} finally {
+				temporary?.let { runCatching { Files.deleteIfExists(it) } }
+			}
+			client.execute { onDone(written) }
+		}
+	}
+
 	private fun scanNextPosition(scan: ActiveScan): Boolean {
 		if (scan.processedPositions >= scan.totalPositions) return false
 		val index = scan.processedPositions++

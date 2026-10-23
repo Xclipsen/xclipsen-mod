@@ -14,6 +14,8 @@
 - A farming key held through a Profiles loadout swap keeps breaking crops after the menu closes.
 - All commands bound to one Profiles key are sent at once, with a spam guard instead of a running-sequence lock.
 - Rebuilt Auto Experiments after Taunahi's Experiments script: Chronomatron and Ultrasequencer use its solving logic with left clicks, randomized delays and a lag pause; the new Auto Superpairs remembers revealed cards, plays known pairs first and can avoid XP pairs; `/xclipsen experiments start|stop|toggle` runs the whole Experimentation Table, optionally summoning the Guardian pet and buying bonus charges. Experiments now only run on your Private Island, and Keep Items Visible detects hidden Superpairs cards again.
+- Avoid XP Pairs now only defers XP pairs and collects every remembered pair once no unknown card or only enough clicks are left; bonus charges follow the daily count, announce their rising cost and stop before leaving too few XP levels for Superpairs.
+- The GUI Scanner gained a Record button and `/xclipsen dev guirecord start|stop|status`, which save a timeline of slot updates, clicks, chat and feature notes across menus; Scan GUI also works while Auto Experiments is playing.
 - Added Custom ESP with seven target types, rule templates, Glow tracers and labels, and a new rule editor; the old Pest ESP settings migrate into a Custom ESP rule.
 - Added Skyblocker-compatible island waypoints with ordered routes, chat waypoints from other players, and import/export.
 - Added activity Profiles with command and Loadouts keybinds plus an active-profile HUD.

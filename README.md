@@ -29,6 +29,7 @@ Aktuelle Version: `1.1.0`
 - `/xclipsen experiments start|stop|toggle` - Auto-Experiments-Macro am Experimentation Table starten oder stoppen (Escape stoppt ebenfalls).
 - `/xclipsen visitors` - Visitor-Fortschritt und Hinweise zum Logbuch-Abgleich anzeigen.
 - `/xclipsen dev visitors status` - Visitor-Erkennung diagnostizieren (Dev-Modus erforderlich).
+- `/xclipsen dev guirecord start|stop|status` - GUI-Aufnahme starten/stoppen: speichert jede Slot-Aenderung, jeden Klick (Spieler oder Mod), Chat und Feature-Notizen menueuebergreifend als JSON unter `config/Xclipsen/gui-scans/` (Dev-Modus und GUI Scanner erforderlich; alternativ der `Record`-Button neben `Scan GUI`).
 - `/xclipsen dev pesttimer status` - Pest-Timer-Zustand diagnostizieren (Dev-Modus erforderlich).
 - `/xclipsen dev [on|off|status]` - Lokales Mod-Backend umschalten oder Status anzeigen.
 - `/irc <nachricht>` oder `/i <nachricht>` - Nachricht ans Backend senden.

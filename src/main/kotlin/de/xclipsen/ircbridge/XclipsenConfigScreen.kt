@@ -715,11 +715,11 @@ class XclipsenConfigScreen(
 		try {
 			candidate.autoExperimentsRenewalCount = autoExperimentsRenewalCountField.text.trim().toInt()
 		} catch (_: NumberFormatException) {
-			if (updateStatus) statusMessage = Component.literal("Auto Experiments renewal count must be a number.")
+			if (updateStatus) statusMessage = Component.literal("Auto Experiments bonus charges per day must be a number.")
 			return null
 		}
 		if (candidate.autoExperimentsRenewalCount !in 0..3) {
-			if (updateStatus) statusMessage = Component.literal("Auto Experiments renewal count must be between 0 and 3.")
+			if (updateStatus) statusMessage = Component.literal("Auto Experiments bonus charges per day must be between 0 and 3.")
 			return null
 		}
 
@@ -1327,7 +1327,7 @@ class XclipsenConfigScreen(
 		drawTextInputSetting(context, autoExperimentsClickDelayBounds(menu), "Click Delay (ms)", autoExperimentsClickDelayField, mouseX, mouseY)
 		drawTextInputSetting(context, autoExperimentsDelayVarietyBounds(menu), "Delay Variety (ms)", autoExperimentsDelayVarietyField, mouseX, mouseY)
 		drawTextInputSetting(context, autoExperimentsSerumCountBounds(menu), "Serum Count", autoExperimentsSerumCountField, mouseX, mouseY)
-		drawTextInputSetting(context, autoExperimentsRenewalCountBounds(menu), "Bonus Charges (0-3)", autoExperimentsRenewalCountField, mouseX, mouseY, workingCopy.autoExperimentsBuyRenewals)
+		drawTextInputSetting(context, autoExperimentsRenewalCountBounds(menu), "Bonus Charges per Day (0-3)", autoExperimentsRenewalCountField, mouseX, mouseY, workingCopy.autoExperimentsBuyRenewals)
 	}
 
 	private fun drawDoorSettings(context: GuiGraphics, menu: Bounds, mouseX: Int, mouseY: Int) {
