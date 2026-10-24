@@ -93,6 +93,7 @@ class XclipsenIrcBridgeClient : ClientModInitializer {
 		ClientLifecycleEvents.CLIENT_STOPPING.register {
 			ClientSessionLifecycle.invalidate()
 			MousematFeature.onDisconnect()
+			AutoSetSpawnFeature.onWorldChange()
 			VisitorHelperFeature.shutdown()
 			WorldScanAnalyzer.shutdown()
 			CustomEspFeature.onWorldChange()
@@ -131,6 +132,7 @@ class XclipsenIrcBridgeClient : ClientModInitializer {
 		ClientReceiveMessageEvents.ALLOW_CHAT.register { message, _, _, _, _ -> !shouldSuppressIncomingMessage(message) }
 		ClientReceiveMessageEvents.GAME.register { message, overlay ->
 			MousematFeature.onIncomingGameMessage(message, overlay)
+			AutoSetSpawnFeature.onIncomingGameMessage(message, overlay)
 			PestTimerFeature.onIncomingGameMessage(message, overlay)
 			ChimeraBookDropEffectsFeature.onIncomingGameMessage(message, overlay)
 			ProfilesFeature.onIncomingGameMessage(message, overlay)
@@ -141,6 +143,7 @@ class XclipsenIrcBridgeClient : ClientModInitializer {
 		}
 		ClientReceiveMessageEvents.GAME_CANCELED.register { message, overlay ->
 			MousematFeature.onIncomingGameMessage(message, overlay, "game-canceled")
+			AutoSetSpawnFeature.onIncomingGameMessage(message, overlay)
 			ProfilesFeature.onIncomingGameMessage(message, overlay, "game-canceled")
 		}
 		ClientReceiveMessageEvents.CHAT.register { message, _, _, _, _ ->
@@ -331,6 +334,7 @@ class XclipsenIrcBridgeClient : ClientModInitializer {
 							.then(devStatusCommand("hideyho", HideyhoEspFeature::statusLine))
 							.then(devStatusCommand("mousemat", MousematFeature::statusLine))
 							.then(devStatusCommand("pesttimer", PestTimerFeature::statusLine))
+							.then(devStatusCommand("setspawn", AutoSetSpawnFeature::statusLine))
 							.then(devStatusCommand("visitors", VisitorHelperFeature::statusLine))
 							.then(devStatusCommand("experimentation", ExperimentationTableFeature::statusLine))
 							.then(devStatusCommand("itemupdatefix", ItemUpdateFixFeature::statusLine))
@@ -837,6 +841,7 @@ class XclipsenIrcBridgeClient : ClientModInitializer {
 		ChimeraBookDropEffectsFeature.onTick()
 		LocationTracker.onTick(client)
 		MousematFeature.onTick(client)
+		AutoSetSpawnFeature.onTick(client)
 		PestTimerFeature.onTick(client)
 		VisitorHelperFeature.onTick(client)
 		WaypointFeature.onTick(client)
@@ -943,6 +948,7 @@ class XclipsenIrcBridgeClient : ClientModInitializer {
 		ServerTickTracker.reset()
 		LocationTracker.reset()
 		if (playDisconnect) MousematFeature.onDisconnect() else MousematFeature.onWorldChange()
+		AutoSetSpawnFeature.onWorldChange()
 		PestTimerFeature.onWorldChange()
 		VisitorHelperFeature.onWorldChange()
 		CorpseEspFeature.onDisconnect()
@@ -1205,6 +1211,9 @@ class XclipsenIrcBridgeClient : ClientModInitializer {
 		ircChatModeExpiresAt > 0L && System.currentTimeMillis() <= ircChatModeExpiresAt
 
 	private fun handleOutgoingCommand(command: String): Boolean {
+		if (!AutoSetSpawnFeature.allowOutgoingCommand(command)) {
+			return false
+		}
 		SilentDisconnectFeature.onOutgoingCommand(command)
 
 		val trimmedCommand = command.trim()

@@ -15,6 +15,7 @@ Aktuelle Version: `1.1.0`
 - `Safari ESP`: Separate Floor-Drop-, Duplico- und Hideyho-Module mit gemeinsamem Box-/Tracer- oder X-Ray-Glow-Modus.
 - `Visitor Helper`: Freigeschaltete Garden-Visitors im Logbuch abhaken und fehlende NPCs auf ihren SkyBlock-Inseln mit ESP und Tracern finden.
 - `Pest Timer`: Im eigenen Garden kurz vor dem naechsten moeglichen Pest-Spawn einen Ping spielen, mit eigenem Pest-Cooldown (130-300 s, mit Finnegan-Schalter 70-240 s) oder dem Cooldown aus dem Pests-Tab-Widget optionaler Wiederholung, bis das Loadouts-Menue geoeffnet wird, und einer HUD-Anzeige fuer letzten Spawn, Cooldown und Durchschnitt.
+- `Auto Set Spawn`: Im eigenen Garden vor Befehlen wie `/warp hub`, `/hub`, `/is`, `/visit` oder `/lobby` erst `/setspawn` senden und den Befehl nach Hypixels Antwort ausfuehren; bei einer angekuendigten Server-Restart den Spawn sofort und kurz vor der Evakuierung (Sidebar-Countdown) noch einmal setzen, damit `/warp garden` dorthin zurueckfuehrt.
 - `Experimentation`: Auto Experiments nach Taunahi-Vorbild auf der eigenen Private Island: Chronomatron-, Ultrasequencer- und Superpairs-Solver sowie ein Tisch-Macro (`/xclipsen experiments start`) mit optionalem Guardian-Pet und Bonus Charges.
 - `Profiles`: Befehls- und Loadout-Keybind-Sets in einem Screen unter `/xclipsen profiles` verwalten; Tasten per Klick und Tastendruck setzen, doppelte Tasten und Befehle sind erlaubt.
 - `Shard Tracker`: Hideonleaf-Shards und Drops tracken, Session/Total-HUD anzeigen, Profit pro Stunde berechnen und Bazaar-Preise vom Backend aktualisieren.

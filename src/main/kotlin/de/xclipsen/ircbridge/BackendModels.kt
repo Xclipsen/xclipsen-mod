@@ -138,6 +138,7 @@ class BridgeConfig {
 	@JvmField var pestTimerSoundId: String = "minecraft:block.note_block.pling"
 	@JvmField var pestTimerSoundVolume: Float = 1.0f
 	@JvmField var pestTimerSoundPitch: Float = 1.0f
+	@JvmField var autoSetSpawnModuleEnabled: Boolean = false
 	@JvmField var visitorHelperModuleEnabled: Boolean = false
 	@JvmField var visitorHelperEspEnabled: Boolean = true
 	@JvmField var visitorHelperTracerEnabled: Boolean = true
@@ -339,6 +340,7 @@ class BridgeConfig {
 		it.pestTimerSoundId = pestTimerSoundId
 		it.pestTimerSoundVolume = pestTimerSoundVolume
 		it.pestTimerSoundPitch = pestTimerSoundPitch
+		it.autoSetSpawnModuleEnabled = autoSetSpawnModuleEnabled
 		it.visitorHelperModuleEnabled = visitorHelperModuleEnabled
 		it.visitorHelperEspEnabled = visitorHelperEspEnabled
 		it.visitorHelperTracerEnabled = visitorHelperTracerEnabled

@@ -598,6 +598,7 @@ class XclipsenConfigScreen(
 		candidate.pestTimerSoundId = SoundCatalog.normalizeSoundId(workingCopy.pestTimerSoundId)
 		candidate.pestTimerSoundVolume = workingCopy.pestTimerSoundVolume
 		candidate.pestTimerSoundPitch = workingCopy.pestTimerSoundPitch
+		candidate.autoSetSpawnModuleEnabled = workingCopy.autoSetSpawnModuleEnabled
 		candidate.m5ModuleEnabled = workingCopy.m5ModuleEnabled
 		candidate.m5LividFinderEnabled = workingCopy.m5LividFinderEnabled
 		candidate.m5TracerEnabled = workingCopy.m5TracerEnabled
@@ -973,7 +974,7 @@ class XclipsenConfigScreen(
 			ConfigSection.INVENTORY_PREVIEW -> drawInventoryPreviewSettings(context, contentMenu, mouseX, mouseY)
 			ConfigSection.PROFILES -> drawProfilesSettings(context, contentMenu, mouseX, mouseY)
 			ConfigSection.SILENT_DISCONNECT, ConfigSection.ITEM_UPDATE_FIX, ConfigSection.GUI_SCANNER, ConfigSection.SHIZO_PACK_COMPATIBILITY, ConfigSection.WAYPOINTS,
-			ConfigSection.DEPLOYBLE, ConfigSection.CUSTOM_ESP -> Unit
+			ConfigSection.DEPLOYBLE, ConfigSection.CUSTOM_ESP, ConfigSection.AUTO_SET_SPAWN -> Unit
 			ConfigSection.CHIMERA_DROP -> drawChimeraDropSettings(context, contentMenu, mouseX, mouseY)
 			ConfigSection.PEST_TIMER -> drawPestTimerSettings(context, contentMenu, mouseX, mouseY)
 			ConfigSection.M5 -> drawM5Settings(context, contentMenu, mouseX, mouseY)
@@ -1828,7 +1829,7 @@ class XclipsenConfigScreen(
 			ConfigSection.CROSSHAIR -> CROSSHAIR_POPUP_HEIGHT
 			ConfigSection.INVENTORY_PREVIEW -> INVENTORY_PREVIEW_POPUP_HEIGHT
 			ConfigSection.PROFILES -> 195
-			ConfigSection.SILENT_DISCONNECT -> POPUP_HEIGHT
+			ConfigSection.SILENT_DISCONNECT, ConfigSection.AUTO_SET_SPAWN -> POPUP_HEIGHT
 			ConfigSection.CHIMERA_DROP -> if (soundDropdownOpen) CHIMERA_DROP_POPUP_WITH_DROPDOWN_HEIGHT else CHIMERA_DROP_POPUP_HEIGHT
 			ConfigSection.PEST_TIMER -> if (soundDropdownOpen) PEST_TIMER_POPUP_WITH_DROPDOWN_HEIGHT else PEST_TIMER_POPUP_HEIGHT
 			ConfigSection.M5 -> M5_POPUP_HEIGHT
@@ -4167,6 +4168,7 @@ class XclipsenConfigScreen(
 		SLAYER("Slayer", "Slayer helpers including Blaze boss phase displays and Autopet spawn announcements.", ConfigCategory.MODULES, enabledGetter = { it.slayerModuleEnabled }, enabledSetter = { c, v -> c.slayerModuleEnabled = v }),
 		MOUSEMAT("Mousemat", "Locks camera rotation after a Squeaky Mousemat snap in your own Garden and again after warping back into it; unlocks on leaving the ground, Plot or Barn teleports, or optionally changing the hotbar slot after the first three seconds.", ConfigCategory.MISC, enabledGetter = { it.mousematModuleEnabled }, enabledSetter = { c, v -> c.mousematModuleEnabled = v }),
 		PEST_TIMER("Pest Timer", "Pings shortly before pests can spawn again in your own Garden and shows a pest cooldown HUD, with a custom cooldown, a Finnegan toggle, and an optional repeat until you open the Loadouts menu.", ConfigCategory.MISC, enabledGetter = { it.pestTimerModuleEnabled }, enabledSetter = { c, v -> c.pestTimerModuleEnabled = v }),
+		AUTO_SET_SPAWN("Auto Set Spawn", "Runs /setspawn in your own Garden before a command like /warp hub takes you off the island and when Hypixel announces a server restart, so /warp garden brings you back to where you left.", ConfigCategory.MISC, hasSettings = false, enabledGetter = { it.autoSetSpawnModuleEnabled }, enabledSetter = { c, v -> c.autoSetSpawnModuleEnabled = v }),
 		VISITOR_HELPER("Visitor Helper", "Checks unlocked Garden visitors in the Logbook and guides to missing Visitor NPCs with ESP and tracers on every NPC island. Clicking an NPC hides its markers. Open each Logbook page to sync; unread visitors remain unknown.", ConfigCategory.MISC, enabledGetter = { it.visitorHelperModuleEnabled }, enabledSetter = { c, v -> c.visitorHelperModuleEnabled = v }),
 		CORPSE_ESP("Corpse ESP", "Highlights Glacite Mineshaft corpses by armor-stand helmet ID.", ConfigCategory.MISC, enabledGetter = { it.corpseEspModuleEnabled }, enabledSetter = { c, v -> c.corpseEspModuleEnabled = v }),
 		WAYPOINTS("Waypoints", "Manages Skyblocker-compatible island waypoints, ordered routes, imports, and chat waypoints. Right-click to configure.", ConfigCategory.MISC, enabledGetter = { it.waypointsModuleEnabled }, enabledSetter = { c, v -> c.waypointsModuleEnabled = v }),
