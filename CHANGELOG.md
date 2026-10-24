@@ -9,6 +9,7 @@
 - Added the Pest Timer module: a ping shortly before pests can spawn in your own Garden, a custom pest cooldown (130-300 s, or 70-240 s with the Finnegan Perk toggle that subtracts Pest Eradicator's 60 s), an optional repeat until the Loadouts menu is opened, and a movable HUD with the last spawn, the cooldown, and the average spawn time.
 - Sound volumes above 1.00 now actually play louder for every configurable sound.
 - Mousemat's hotbar unlock now waits three seconds after the snap, so switching back to the farming tool keeps the lock.
+- Mousemat locks the camera again after `Warping...` lands you in your own Garden and you stand on the ground, so warping back to the start of a farm no longer needs a new snap; leaving the ground, Plot or Barn teleports and the hotbar option still unlock it.
 - Profiles' Auto Close Loadout Menu now closes the menu right after the loadout click, like Shizo, instead of waiting for the equip message, and the new Prevent Reopen option suppresses a menu Hypixel reopens right after, exactly like Shizo.
 - Loadout keys pressed right after the /loadouts keybind are queued until the menu is ready instead of switching the hotbar slot.
 - A farming key held through a Profiles loadout swap keeps breaking crops after the menu closes.

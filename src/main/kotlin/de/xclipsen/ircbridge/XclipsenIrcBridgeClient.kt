@@ -92,7 +92,7 @@ class XclipsenIrcBridgeClient : ClientModInitializer {
 
 		ClientLifecycleEvents.CLIENT_STOPPING.register {
 			ClientSessionLifecycle.invalidate()
-			MousematFeature.onWorldChange()
+			MousematFeature.onDisconnect()
 			VisitorHelperFeature.shutdown()
 			WorldScanAnalyzer.shutdown()
 			CustomEspFeature.onWorldChange()
@@ -942,7 +942,7 @@ class XclipsenIrcBridgeClient : ClientModInitializer {
 		WorldScanAnalyzer.cancel()
 		ServerTickTracker.reset()
 		LocationTracker.reset()
-		MousematFeature.onWorldChange()
+		if (playDisconnect) MousematFeature.onDisconnect() else MousematFeature.onWorldChange()
 		PestTimerFeature.onWorldChange()
 		VisitorHelperFeature.onWorldChange()
 		CorpseEspFeature.onDisconnect()

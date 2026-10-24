@@ -15,6 +15,8 @@ object MousematFeature {
 	private const val GROUND_PROBE_TOP_EPSILON = 1.0E-6
 	/** Three seconds at 20 client ticks per second. */
 	private const val HOTBAR_UNLOCK_GRACE_TICKS = 60
+	/** Fifteen seconds after "Warping..." to cover server transfers, chunk loading and the first scoreboard read. */
+	private const val WARP_RELOCK_WINDOW_TICKS = 300
 
 	@Volatile
 	private var mouseLocked = false
@@ -27,6 +29,11 @@ object MousematFeature {
 	private var lastHotbarSlot = -1
 	private var lockedTicks = 0
 
+	/** Read from the network thread to decide whether a position packet completes a pending warp. */
+	@Volatile
+	private var warpRelockTicks = 0
+	private var warpArrived = false
+
 	fun onIncomingGameMessage(message: Component, overlay: Boolean, source: String = "game") {
 		if (overlay) return
 		val normalized = message.string
@@ -35,6 +42,7 @@ object MousematFeature {
 			.take(MAX_SERVER_MESSAGE_LENGTH)
 		val event = when {
 			normalized == SNAP_MESSAGE -> ServerEvent.MOUSEMAT_SNAP
+			normalized == WARP_MESSAGE -> ServerEvent.WARP
 			isGardenTeleportMessage(normalized) -> ServerEvent.GARDEN_TELEPORT
 			else -> return
 		}
@@ -43,7 +51,9 @@ object MousematFeature {
 		client.execute {
 			when (event) {
 				ServerEvent.MOUSEMAT_SNAP -> handleMousematSnap(client, source)
+				ServerEvent.WARP -> handleWarp(source)
 				ServerEvent.GARDEN_TELEPORT -> {
+					clearWarpRelock()
 					if (!unlock(UnlockReason.TELEPORT)) {
 						lastEvent = "teleport-while-unlocked:$source"
 					}
@@ -52,7 +62,16 @@ object MousematFeature {
 		}
 	}
 
+	/** Called on the network thread for every server position packet. */
+	fun onServerTeleport() {
+		if (warpRelockTicks <= 0) return
+		Minecraft.getInstance().execute {
+			if (warpRelockTicks > 0) warpArrived = true
+		}
+	}
+
 	fun onTick(client: Minecraft) {
+		if (warpRelockTicks > 0 && tickWarpRelock(client)) return
 		if (!mouseLocked) return
 		val config = XclipsenIrcBridgeClient.instance?.config()
 		if (config == null) {
@@ -89,6 +108,7 @@ object MousematFeature {
 	fun shouldLockCamera(): Boolean = mouseLocked
 
 	fun onConfigChanged(config: BridgeConfig) {
+		if (!config.mousematModuleEnabled || !config.mousematAutoLockEnabled) clearWarpRelock()
 		if (mouseLocked && (!config.mousematModuleEnabled || !config.mousematAutoLockEnabled)) {
 			unlock(UnlockReason.DISABLED)
 		}
@@ -96,6 +116,13 @@ object MousematFeature {
 
 	fun onWorldChange() {
 		reset("world-change")
+		// A warp to another server swaps the level, which completes the teleport; the relock window stays open for the destination.
+		if (warpRelockTicks > 0) warpArrived = true
+	}
+
+	fun onDisconnect() {
+		clearWarpRelock()
+		reset("disconnect")
 	}
 
 	fun statusLine(): String {
@@ -106,7 +133,7 @@ object MousematFeature {
 			"hotbarGraceTicksLeft=${if (mouseLocked) (HOTBAR_UNLOCK_GRACE_TICKS - lockedTicks).coerceAtLeast(0) else 0}, " +
 			"locked=$mouseLocked, ownGarden=${LocationTracker.isOnOwnGarden}, island=${LocationTracker.currentIsland}, " +
 			"onGround=${player?.onGround() == true}, groundSupported=$lastGroundSupported, inWater=${player?.isInWater == true}, " +
-			"lastEvent=$lastEvent"
+			"warpRelockTicksLeft=$warpRelockTicks, warpArrived=$warpArrived, lastEvent=$lastEvent"
 	}
 
 	private fun handleMousematSnap(client: Minecraft, source: String) {
@@ -129,11 +156,68 @@ object MousematFeature {
 			return
 		}
 
+		lock(player)
+		lastEvent = "locked-by-snap:$source"
+		sendFeedback("Xclipsen Mousemat: Mouse locked.")
+	}
+
+	private fun handleWarp(source: String) {
+		val config = XclipsenIrcBridgeClient.instance?.config()
+		if (config == null || !config.mousematModuleEnabled || !config.mousematAutoLockEnabled) {
+			lastEvent = "warp-ignored-disabled:$source"
+			return
+		}
+		// An active lock is kept through the warp; whether it ends locked is decided once the warp has landed.
+		warpRelockTicks = WARP_RELOCK_WINDOW_TICKS
+		warpArrived = false
+		lastEvent = "warp-pending:$source"
+	}
+
+	/** Returns true while a landed warp is still settling, so the regular unlock checks wait for chunks and location data. */
+	private fun tickWarpRelock(client: Minecraft): Boolean {
+		if (--warpRelockTicks <= 0) {
+			clearWarpRelock()
+			lastEvent = "warp-relock-timeout"
+			return false
+		}
+		if (!warpArrived) return false
+		val config = XclipsenIrcBridgeClient.instance?.config()
+		if (config == null || !config.mousematModuleEnabled || !config.mousematAutoLockEnabled) {
+			clearWarpRelock()
+			return false
+		}
+		// Guest Gardens are only recognizable after the scoreboard title has been read on the destination.
+		val island = LocationTracker.currentIsland
+		if (LocationTracker.scoreboardTitle.isBlank() || island == IslandType.NONE || island == IslandType.UNKNOWN) return true
+		if (!LocationTracker.isOnOwnGarden) {
+			clearWarpRelock()
+			lastEvent = "warp-ignored-outside-own-garden"
+			return false
+		}
+		val player = client.player ?: return true
+		if (!hasGroundSupport(client, player)) return true
+
+		clearWarpRelock()
+		val wasLocked = mouseLocked
+		lock(player)
+		if (wasLocked) {
+			lastEvent = "kept-after-warp"
+		} else {
+			lastEvent = "locked-by-warp"
+			sendFeedback("Xclipsen Mousemat: Mouse locked after warping.")
+		}
+		return false
+	}
+
+	private fun lock(player: net.minecraft.client.player.LocalPlayer) {
 		lastHotbarSlot = player.inventory.selectedSlot
 		lockedTicks = 0
 		mouseLocked = true
-		lastEvent = "locked-by-snap:$source"
-		sendFeedback("Xclipsen Mousemat: Mouse locked.")
+	}
+
+	private fun clearWarpRelock() {
+		warpRelockTicks = 0
+		warpArrived = false
 	}
 
 	private fun unlock(reason: UnlockReason): Boolean {
@@ -182,12 +266,12 @@ object MousematFeature {
 	}
 
 	private fun isGardenTeleportMessage(message: String): Boolean =
-		message == WARP_MESSAGE ||
-			message == BARN_TELEPORT_MESSAGE ||
+		message == BARN_TELEPORT_MESSAGE ||
 			(message.startsWith(PLOT_TELEPORT_PREFIX) && message.endsWith('!'))
 
 	private enum class ServerEvent {
 		MOUSEMAT_SNAP,
+		WARP,
 		GARDEN_TELEPORT,
 	}
 

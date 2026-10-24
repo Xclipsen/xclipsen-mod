@@ -1,5 +1,6 @@
 package de.xclipsen.ircbridge.mixin
 
+import de.xclipsen.ircbridge.MousematFeature
 import de.xclipsen.ircbridge.PartyFinderFeature
 import de.xclipsen.ircbridge.ProfilesFeature
 import de.xclipsen.ircbridge.ClientSessionLifecycle
@@ -13,6 +14,7 @@ import net.minecraft.network.protocol.common.ClientboundPingPacket
 import net.minecraft.network.protocol.game.ClientboundContainerClosePacket
 import net.minecraft.network.protocol.game.ClientboundContainerSetContentPacket
 import net.minecraft.network.protocol.game.ClientboundOpenScreenPacket
+import net.minecraft.network.protocol.game.ClientboundPlayerPositionPacket
 import net.minecraft.network.protocol.game.ClientboundContainerSetSlotPacket
 import net.minecraft.client.Minecraft
 import org.spongepowered.asm.mixin.Mixin
@@ -35,6 +37,9 @@ abstract class ClientConnectionMixin {
 		}
 		if (packet is ClientboundPingPacket) {
 			ServerTickTracker.onServerTick()
+		}
+		if (packet is ClientboundPlayerPositionPacket) {
+			MousematFeature.onServerTeleport()
 		}
 		when (packet) {
 			is ClientboundOpenScreenPacket -> dispatchPartyFinderPacket {
