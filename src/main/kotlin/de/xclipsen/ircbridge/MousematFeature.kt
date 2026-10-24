@@ -29,8 +29,6 @@ object MousematFeature {
 	private var lastHotbarSlot = -1
 	private var lockedTicks = 0
 
-	/** Read from the network thread to decide whether a position packet completes a pending warp. */
-	@Volatile
 	private var warpRelockTicks = 0
 	private var warpArrived = false
 
@@ -48,7 +46,7 @@ object MousematFeature {
 		}
 
 		val client = Minecraft.getInstance()
-		client.execute {
+		val handle = {
 			when (event) {
 				ServerEvent.MOUSEMAT_SNAP -> handleMousematSnap(client, source)
 				ServerEvent.WARP -> handleWarp(source)
@@ -60,11 +58,15 @@ object MousematFeature {
 				}
 			}
 		}
+		// The teleport packet that follows "Warping..." is already queued behind this message, so the warp must be pending right away.
+		if (client.isSameThread) handle() else client.execute(handle)
 	}
 
-	/** Called on the network thread for every server position packet. */
+	/**
+	 * Called on the network thread for every server position packet. The netty thread may read the teleport before the
+	 * client thread has handled "Warping...", so the pending warp is only checked once the queued task runs after it.
+	 */
 	fun onServerTeleport() {
-		if (warpRelockTicks <= 0) return
 		Minecraft.getInstance().execute {
 			if (warpRelockTicks > 0) warpArrived = true
 		}

@@ -342,6 +342,7 @@ This draft implementation is retained as history and superseded by the Skyblocke
 ## Mousemat Relock After Warping
 
 - [x] `Warping...` no longer unlocks Mousemat; it opens a 15-second relock window. Once the warp has landed (server position packet or level change), the scoreboard is read, the player is in the own Garden (guest Gardens excluded) and has ground support, the lock is kept or re-engaged with chat feedback. Regular unlock checks pause only between landing and that point, so chunk loading at the spawn does not count as airborne; afterwards leaving the ground, Plot or Barn teleports, leaving the Garden and the hotbar option unlock as before. Warps to other islands, disabling Auto Lock, disconnects and the timeout clear the window; `/xclipsen dev mousemat status` shows it (user request 2026-10-24).
+- [x] Fix a missed relock: the netty thread read the teleport packet that follows `Warping...` before the client thread had handled the message, so the pending-warp check on the network thread dropped it (user log 2026-10-24 20:33:03). Position packets now always queue a client-thread task, and `Warping...` is handled synchronously on the client thread, so the queued teleport task runs after the pending warp is set.
 
 ## Auto Set Spawn
 
@@ -349,6 +350,7 @@ This draft implementation is retained as history and superseded by the Skyblocke
 
 ## Validation Log
 
+- 2026-10-24: Fixed the Mousemat warp relock race. `./gradlew jar` passed with Temurin JDK 25 and `./gradlew copyPrismMods` deployed `xclipsen-mod-1.1.0.jar` to `26.1.2 Normal für clippy`; repeated warps back into the Garden remain a manual in-game check.
 - 2026-10-24: Added Auto Set Spawn. `./gradlew jar` passed with Temurin JDK 25 and `./gradlew copyPrismMods` deployed `xclipsen-mod-1.1.0.jar` to `26.1.2 Normal für clippy`. Command holding, the reply/timeout release, restart chat and sidebar countdown handling, and the guest-Garden exclusion remain manual in-game checks.
 - 2026-10-24: Mousemat relocks after `Warping...` into the own Garden. `./gradlew jar` passed with Temurin JDK 25 and `./gradlew copyPrismMods` deployed `xclipsen-mod-1.1.0.jar` to `26.1.2 Normal für clippy`. Same-server and cross-server warps, the guest-Garden exclusion, chunk loading at the spawn and unlocking by jumping afterwards remain manual in-game checks.
 - 2026-10-21: Unified all menus on the black/grey shared chrome, merged the Profiles screens into one click-to-bind editor with duplicate keys and commands allowed, added the own-Garden Pest Timer module, and delayed Mousemat's hotbar unlock by three seconds. `./gradlew jar` passed with Temurin JDK 25 and `./gradlew copyPrismMods` deployed `xclipsen-mod-1.1.0.jar` to `26.1.2 Normal für clippy`. All screens, key capture, pest detection (spawn messages and tab widget), the Loadouts stop condition, and the Mousemat delay remain manual in-game checks.
