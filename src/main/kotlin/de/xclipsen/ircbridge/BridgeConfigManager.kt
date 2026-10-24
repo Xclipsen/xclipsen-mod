@@ -338,6 +338,8 @@ class BridgeConfigManager(
 		value.pestTimerCustomCooldownSeconds = PestTimerFeature.normalizeCooldownSeconds(value.pestTimerCustomCooldownSeconds, value.pestTimerFinneganEnabled)
 		value.pestTimerRepeatUntilLoadout = normalizedBoolean(value.pestTimerRepeatUntilLoadout)
 		value.pestTimerHudEnabled = normalizedBoolean(value.pestTimerHudEnabled)
+		value.pestTimerTitleEnabled = normalizedBoolean(value.pestTimerTitleEnabled)
+		value.pestTimerSpawnAlertEnabled = normalizedBoolean(value.pestTimerSpawnAlertEnabled)
 		value.autoSetSpawnModuleEnabled = normalizedBoolean(value.autoSetSpawnModuleEnabled)
 		value.pestTimerSoundId = SoundCatalog.normalizeSoundId(value.pestTimerSoundId)
 		value.pestTimerSoundVolume = value.pestTimerSoundVolume.takeIf(Float::isFinite)?.coerceIn(0.0f, 2.0f) ?: 1.0f

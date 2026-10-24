@@ -33,9 +33,18 @@ object PestTimerFeature {
 	/** Spawn gaps longer than this are treated as AFK time and left out of the average. */
 	private const val MAX_AVERAGE_INTERVAL_MS = 10 * 60_000L
 	private const val MAX_AVERAGE_SAMPLES = 20
+	/** Vanilla title timings in ticks; the countdown is refreshed every second, so it stays up without flickering. */
+	private const val TITLE_FADE_IN_TICKS = 0
+	private const val COUNTDOWN_TITLE_STAY_TICKS = 30
+	private const val SPAWN_TITLE_STAY_TICKS = 50
+	private const val TITLE_FADE_OUT_TICKS = 10
+
+	/** Red marks the swap deadline and gold the spawn itself, like Hypixel's urgent and pest messages. */
+	private val swapTitle: Component = Component.literal("PEST SWAP").withStyle(ChatFormatting.RED, ChatFormatting.BOLD)
+	private val spawnTitle: Component = Component.literal("PESTS!").withStyle(ChatFormatting.GOLD, ChatFormatting.BOLD)
 
 	// Hypixel puts a pest glyph between the count and "Pest", so allow a few non-word characters there.
-	private val spawnPattern = Regex("^[A-Z]+! (?:A|\\d{1,2})\\W{0,4}Pests? (?:has appeared|have spawned) in (?:Plot - [^!]{1,24}|The Barn)!$")
+	private val spawnPattern = Regex("^[A-Z]+! (?<count>A|\\d{1,2})\\W{0,4}Pests? (?:has appeared|have spawned) in (?<location>Plot - [^!]{1,24}|The Barn)!$")
 	private val offlineSpawnPattern = Regex("^[A-Z]+! While you were offline,\\W{0,4}Pests? spawned in Plots? [^!]{1,80}!$")
 	private val tabCooldownPattern = Regex("^Cooldown: (?:(?<minutes>\\d{1,2})m)? ?(?:(?<seconds>\\d{1,2})s)?$")
 	private val tabReadyPattern = Regex("^Cooldown: (?:READY|MAX PESTS)$")
@@ -47,6 +56,9 @@ object PestTimerFeature {
 	private val spawnIntervalsMs = ArrayDeque<Long>()
 	private var warnedEndMs = 0L
 	private var repeating = false
+	/** Cooldown end of the warning whose countdown title is on screen; 0 while no countdown runs. */
+	private var countdownEndMs = 0L
+	private var countdownShownSeconds = -1L
 	private var ticks = 0
 	private var lastEvent = "none"
 
@@ -70,7 +82,8 @@ object PestTimerFeature {
 		if (!config.pestTimerModuleEnabled || !LocationTracker.isOnOwnGarden) return
 		// Hypixel embeds legacy section-sign colors in the text, e.g. "§6§lYUCK! §25 §2 Pest §7have spawned in ...".
 		val text = plainText(message.string).take(MAX_SERVER_MESSAGE_LENGTH)
-		if (!spawnPattern.matches(text) && !offlineSpawnPattern.matches(text)) return
+		val liveSpawn = spawnPattern.matchEntire(text)
+		if (liveSpawn == null && !offlineSpawnPattern.matches(text)) return
 		Minecraft.getInstance().execute {
 			val now = System.currentTimeMillis()
 			val interval = now - lastSpawnAtMs
@@ -84,7 +97,14 @@ object PestTimerFeature {
 			tabMaxPests = false
 			warnedEndMs = 0L
 			if (repeating) stopRepeating("pest-spawned")
+			stopCountdown()
 			lastEvent = "pest-spawned"
+			if (liveSpawn != null && config.pestTimerSpawnAlertEnabled) {
+				playSound(config)
+				if (config.pestTimerTitleEnabled) {
+					showTitle(Minecraft.getInstance(), spawnTitle, spawnSubtitle(liveSpawn), SPAWN_TITLE_STAY_TICKS)
+				}
+			}
 		}
 	}
 
@@ -92,10 +112,12 @@ object PestTimerFeature {
 		val config = XclipsenIrcBridgeClient.instance?.config()
 		if (config == null || !config.pestTimerModuleEnabled || !LocationTracker.isOnOwnGarden) {
 			if (repeating) stopRepeating(if (config?.pestTimerModuleEnabled == true) "left-garden" else "disabled")
+			stopCountdown()
 			return
 		}
 		ticks++
 		if (ticks % TAB_SCAN_INTERVAL_TICKS == 0) readTabCooldown(client)
+		if (countdownEndMs > 0L) tickCountdown(client, config)
 
 		if (repeating) {
 			if (ProfilesFeature.isLoadoutsMenuOpen(client)) {
@@ -125,14 +147,21 @@ object PestTimerFeature {
 		} else {
 			lastEvent = "warned"
 		}
+		if (config.pestTimerTitleEnabled) {
+			countdownEndMs = endMs
+			countdownShownSeconds = -1L
+			tickCountdown(client, config)
+		}
 	}
 
 	fun onConfigChanged(config: BridgeConfig) {
 		if (repeating && (!config.pestTimerModuleEnabled || !config.pestTimerRepeatUntilLoadout)) stopRepeating("config-changed")
+		if (!config.pestTimerModuleEnabled || !config.pestTimerTitleEnabled) stopCountdown()
 	}
 
 	fun onWorldChange() {
 		repeating = false
+		stopCountdown()
 		tabCooldownEndMs = 0L
 		tabReady = false
 		tabMaxPests = false
@@ -151,7 +180,49 @@ object PestTimerFeature {
 			"warn=${config?.pestTimerWarnSeconds}s, " +
 			"lastSpawn=${if (lastSpawnAtMs > 0L) "${(now - lastSpawnAtMs) / 1_000L}s ago" else "none"}, " +
 			"tab=${if (tabReady) "ready" else if (tabCooldownEndMs > 0L) "${(tabCooldownEndMs - now) / 1_000L}s" else "unknown"}, " +
-			"remaining=${if (endMs > 0L) "${(endMs - now) / 1_000L}s" else "unknown"}, repeating=$repeating, lastEvent=$lastEvent"
+			"remaining=${if (endMs > 0L) "${(endMs - now) / 1_000L}s" else "unknown"}, repeating=$repeating, " +
+			"titles=${config?.pestTimerTitleEnabled == true}, spawnAlert=${config?.pestTimerSpawnAlertEnabled == true}, " +
+			"countdown=${if (countdownEndMs > 0L) "${countdownShownSeconds}s" else "off"}, lastEvent=$lastEvent"
+	}
+
+	/** Shows the PEST SWAP countdown until it ends, or while repeating, until the Loadouts menu opens or pests spawn. */
+	private fun tickCountdown(client: Minecraft, config: BridgeConfig) {
+		if (!config.pestTimerTitleEnabled || ProfilesFeature.isLoadoutsMenuOpen(client)) {
+			stopCountdown()
+			return
+		}
+		val remainingSeconds = ((countdownEndMs - System.currentTimeMillis() + 999L) / 1_000L).coerceAtLeast(0L)
+		if (remainingSeconds > 0L) {
+			if (remainingSeconds != countdownShownSeconds) {
+				countdownShownSeconds = remainingSeconds
+				showTitle(client, swapTitle, "Pests can spawn in ${remainingSeconds}s", COUNTDOWN_TITLE_STAY_TICKS)
+			}
+			return
+		}
+		if (countdownShownSeconds != 0L || (repeating && ticks % REPEAT_INTERVAL_TICKS == 0)) {
+			countdownShownSeconds = 0L
+			showTitle(client, swapTitle, "Pests can spawn now!", COUNTDOWN_TITLE_STAY_TICKS)
+		}
+		if (!repeating) stopCountdown()
+	}
+
+	private fun stopCountdown() {
+		countdownEndMs = 0L
+		countdownShownSeconds = -1L
+	}
+
+	private fun showTitle(client: Minecraft, title: Component, subtitle: String, stayTicks: Int) {
+		val gui = client.gui
+		gui.setTimes(TITLE_FADE_IN_TICKS, stayTicks, TITLE_FADE_OUT_TICKS)
+		gui.setSubtitle(Component.literal(subtitle).withStyle(ChatFormatting.YELLOW))
+		gui.setTitle(title)
+	}
+
+	private fun spawnSubtitle(match: MatchResult): String {
+		val rawCount = match.groups["count"]?.value.orEmpty()
+		val count = if (rawCount == "A") 1 else rawCount.toIntOrNull() ?: 1
+		val location = match.groups["location"]?.value.orEmpty()
+		return "$count ${if (count == 1) "Pest" else "Pests"} in $location"
 	}
 
 	/** Custom cooldowns start at the last observed spawn; otherwise the tab widget is the only source. */
