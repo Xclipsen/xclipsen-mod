@@ -1,12 +1,15 @@
 package de.xclipsen.ircbridge
 
 import com.google.gson.Gson
+import net.minecraft.client.Minecraft
 import net.minecraft.client.gui.GuiGraphicsExtractor
 import net.minecraft.client.gui.components.AbstractButton
 import net.minecraft.client.gui.components.AbstractWidget
 import net.minecraft.client.gui.components.EditBox
 import net.minecraft.client.gui.narration.NarrationElementOutput
+import net.minecraft.client.gui.components.Tooltip
 import net.minecraft.client.gui.screens.Screen
+import net.minecraft.client.input.CharacterEvent
 import net.minecraft.client.input.InputWithModifiers
 import net.minecraft.client.input.KeyEvent
 import net.minecraft.client.input.MouseButtonEvent
@@ -19,7 +22,9 @@ import net.minecraft.world.item.Items
 import net.minecraft.world.item.SpawnEggItem
 import org.lwjgl.glfw.GLFW
 import java.io.IOException
+import java.time.Duration
 import java.util.Locale
+import kotlin.math.abs
 import kotlin.math.roundToInt
 
 class CustomEspScreen(
@@ -28,7 +33,17 @@ class CustomEspScreen(
 ) : Screen(Component.literal("Custom ESP")) {
 	private var moduleEnabled = mod.config().espModuleEnabled
 	private val rules = mod.config().espRules.map(EspRule::copy).toMutableList()
+	private val categories = mod.config().espCategories.map(EspCategory::copy).toMutableList()
 	private var selectedIndex = rules.indices.firstOrNull() ?: -1
+	private var selectedCategory: EspCategory? = null
+	private var listEntries: List<ListEntry> = emptyList()
+	private var uncategorizedCollapsed = false
+	private var ruleQuery = ""
+	private var drag: DragState? = null
+	private var dragScrollTicks = 0
+	private var categoryNameError: String? = null
+	private var islandQuery = ""
+	private var pendingIsland: IslandType? = null
 	private var sheet = if (rules.isEmpty()) Sheet.TEMPLATES else Sheet.NONE
 	private var listScroll = 0
 	private var editorScroll = 0
@@ -55,10 +70,16 @@ class CustomEspScreen(
 	private lateinit var downButton: XclipsenChipButton
 	private lateinit var saveButton: XclipsenChipButton
 	private lateinit var cancelButton: XclipsenChipButton
-	private val ruleRows = ArrayList<RuleRowButton>()
+	private lateinit var searchField: EditBox
+	private val listRows = ArrayList<ListRowButton>()
 
 	private lateinit var nameField: EditBox
 	private lateinit var enabledToggle: XclipsenToggleButton
+	private lateinit var categoryButton: XclipsenChipButton
+	private lateinit var categoryNameField: EditBox
+	private lateinit var categoryEnabledToggle: XclipsenToggleButton
+	private lateinit var categoryAllOnButton: XclipsenChipButton
+	private lateinit var categoryAllOffButton: XclipsenChipButton
 	private val kindChips = ArrayList<XclipsenChipButton>()
 	private val groupChips = ArrayList<XclipsenChipButton>()
 	private lateinit var filterField: EditBox
@@ -83,10 +104,13 @@ class CustomEspScreen(
 	private val formWidgets = ArrayList<AbstractWidget>()
 	private val sheetWidgets = ArrayList<AbstractWidget>()
 	private val sheetFooter = ArrayList<AbstractWidget>()
+	private val islandChips = ArrayList<Pair<IslandType, XclipsenChipButton>>()
+	private var islandSearchField: EditBox? = null
+	private var newCategoryChip: XclipsenChipButton? = null
 
 	override fun init() {
 		super.init()
-		ruleRows.clear()
+		listRows.clear()
 		formWidgets.clear()
 		sheetWidgets.clear()
 		kindChips.clear()
@@ -95,19 +119,50 @@ class CustomEspScreen(
 		styleChips.clear()
 
 		moduleToggle = addRenderableWidget(XclipsenToggleButton({ "ESP Module" }, { moduleEnabled }, { moduleEnabled = it }, "Master switch for every Custom ESP rule."))
-		upButton = addRenderableWidget(XclipsenChipButton({ "↑" }, { moveRule(-1) }, tooltip = "Move up. When several rules match, the higher rule wins."))
-		downButton = addRenderableWidget(XclipsenChipButton({ "↓" }, { moveRule(1) }, tooltip = "Move down. When several rules match, the higher rule wins."))
-		rules.indices.forEach { ruleRows += addRenderableWidget(RuleRowButton(it)) }
+		searchField = addRenderableWidget(EditBox(font, 0, 0, 100, SEARCH_HEIGHT, Component.literal("Search rules"))).also {
+			it.setMaxLength(48)
+			it.setHint(Component.literal("Search rules (Ctrl+F)"))
+			it.value = ruleQuery
+			it.setResponder { value ->
+				ruleQuery = value
+				listScroll = 0
+				layoutAll()
+			}
+		}
+		upButton = addRenderableWidget(XclipsenChipButton({ "↑" }, { moveSelected(-1) }, tooltip = "Move up. When several rules match, the higher rule wins."))
+		downButton = addRenderableWidget(XclipsenChipButton({ "↓" }, { moveSelected(1) }, tooltip = "Move down. When several rules match, the higher rule wins."))
+		repeat(visibleRuleRows(bounds())) { listRows += addRenderableWidget(ListRowButton(it)) }
 		newButton = addRenderableWidget(
 			XclipsenChipButton({ "+ New" }, { openSheet(Sheet.TEMPLATES) }, selected = { sheet == Sheet.TEMPLATES }, style = XclipsenChipButton.Style.PRIMARY),
 		)
 		copyButton = addRenderableWidget(XclipsenChipButton({ "Copy" }, ::duplicateRule, tooltip = "Duplicate the selected rule."))
 		deleteButton = addRenderableWidget(
-			XclipsenChipButton({ if (confirmDelete) "Sure?" else "Delete" }, ::deleteRule, style = XclipsenChipButton.Style.DANGER),
+			XclipsenChipButton(
+				{ if (confirmDelete) "Sure?" else "Delete" },
+				{ if (selectedCategory != null) deleteCategory() else deleteRule() },
+				style = XclipsenChipButton.Style.DANGER,
+			),
 		)
 
 		nameField = formField(EspRule.MAX_NAME_LENGTH, "Rule name") { value -> selectedRule()?.name = EspRule.cleanText(value, EspRule.MAX_NAME_LENGTH) }
 		enabledToggle = formToggle("Enabled", { it.enabled }, { rule, value -> rule.enabled = value })
+		categoryButton = formChip(
+			label = { "Category: ${selectedRule()?.let(::categoryOf)?.name ?: "None"}" },
+			press = { openSheet(Sheet.CATEGORY) },
+			icon = { cachedIcon("category") { ItemStack(Items.CHEST) } },
+			tooltip = "Put this rule into a category. You can also drag it in the list.",
+		)
+		categoryNameField = formField(EspCategory.MAX_NAME_LENGTH, "Category name", ::renameCategory)
+		categoryEnabledToggle = formWidget(
+			XclipsenToggleButton(
+				{ "Enabled" },
+				{ selectedCategory?.enabled == true },
+				{ value -> selectedCategory?.enabled = value; layoutAll() },
+				"Off pauses every rule in this category. Their own switches stay as they are.",
+			),
+		)
+		categoryAllOnButton = formChip(label = { "All rules on" }, press = { setCategoryRules(true) })
+		categoryAllOffButton = formChip(label = { "All rules off" }, press = { setCategoryRules(false) })
 		EspTargetKind.selectable.forEach { kind ->
 			kindChips += formChip(
 				label = { kind.displayName },
@@ -215,6 +270,7 @@ class CustomEspScreen(
 
 		if (sheet != Sheet.NONE) buildSheet()
 		loadSelectedRule()
+		loadSelectedCategory()
 		layoutAll()
 	}
 
@@ -229,7 +285,8 @@ class CustomEspScreen(
 		minecraft.setScreen(parent)
 	}
 
-	private fun snapshot(): String = "$moduleEnabled|${SNAPSHOT_GSON.toJson(rules)}"
+	/** Collapsing a category is not an edit worth a discard warning, so only names and switches count. */
+	private fun snapshot(): String = "$moduleEnabled|${SNAPSHOT_GSON.toJson(rules)}|${categories.joinToString { "${it.name}:${it.enabled}" }}"
 
 	override fun extractRenderState(context: GuiGraphicsExtractor, mouseX: Int, mouseY: Int, delta: Float) {
 		val b = bounds()
@@ -246,21 +303,24 @@ class CustomEspScreen(
 			TITLE,
 			XclipsenControlRenderer.trimToWidth(font, summary, moduleToggle.x - summaryLeft - 8),
 		)
-		XclipsenScreenChrome.drawPane(context, font, b.left, b.bodyTop, b.listRight, b.bodyBottom, "Rules")
+		XclipsenScreenChrome.drawPane(context, font, b.left, b.bodyTop, b.listRight, b.bodyBottom)
 		XclipsenScreenChrome.drawPane(context, font, b.editorLeft, b.bodyTop, b.right, b.bodyBottom)
 		XclipsenScreenChrome.drawFooterDivider(context, b.frameLeft, b.frameRight, b.footerTop)
-		if (rules.isEmpty()) {
+		if (rules.isEmpty() && categories.isEmpty()) {
 			context.centeredText(font, "No rules yet", (b.left + b.listRight) / 2, b.listTop + 16, XclipsenUiTokens.TEXT_PRIMARY)
 			context.centeredText(font, "Press + New", (b.left + b.listRight) / 2, b.listTop + 30, XclipsenUiTokens.TEXT_MUTED)
+		} else if (listEntries.isEmpty()) {
+			context.centeredText(font, "No matching rules", (b.left + b.listRight) / 2, b.listTop + 16, XclipsenUiTokens.TEXT_MUTED)
 		}
-		XclipsenScreenChrome.drawScrollbar(context, b.listRight - 3, b.listTop, b.listBottom, listScroll, (rules.size - visibleRuleRows(b)).coerceAtLeast(0), visibleRuleRows(b), rules.size)
+		val visibleRows = visibleRuleRows(b)
+		XclipsenScreenChrome.drawScrollbar(context, b.listRight - 3, b.listTop, b.listBottom, listScroll, (listEntries.size - visibleRows).coerceAtLeast(0), visibleRows, listEntries.size)
 
 		context.enableScissor(b.editorLeft, b.editorTop, b.right, b.editorBottom)
 		for (text in editorTexts) {
 			context.text(font, XclipsenControlRenderer.trimToWidth(font, text.text, b.right - text.x - EDITOR_PADDING), text.x, text.y, text.color, text.shadow)
 		}
 		context.disableScissor()
-		if (selectedRule() == null && sheet == Sheet.NONE) {
+		if (selectedRule() == null && selectedCategory == null && sheet == Sheet.NONE) {
 			context.centeredText(font, "Select a rule or create one", (b.editorLeft + b.right) / 2, (b.editorTop + b.editorBottom) / 2 - 6, XclipsenUiTokens.TEXT_MUTED)
 		}
 		val viewport = b.editorBottom - b.editorTop
@@ -279,26 +339,69 @@ class CustomEspScreen(
 		super.extractRenderState(context, mouseX, mouseY, delta)
 
 		context.nextStratum()
+		drawDropIndicator(context, b)
 		drawSuggestions(context, mouseX, mouseY)
 		colorPicker.draw(context, font, colorPopupBounds())
+		drawDragGhost(context)
 	}
 
 	override fun mouseClicked(click: MouseButtonEvent, doubled: Boolean): Boolean {
 		val mouseX = click.x().toInt()
 		val mouseY = click.y().toInt()
+		drag = null
 		if (colorPicker.mouseClicked(mouseX, mouseY, colorPopupBounds())) return true
 		if (handleSuggestionClick(mouseX, mouseY)) return true
+		if (click.button() == GLFW.GLFW_MOUSE_BUTTON_LEFT) armDrag(mouseX, mouseY)
 		return super.mouseClicked(click, doubled)
 	}
 
 	override fun mouseDragged(click: MouseButtonEvent, offsetX: Double, offsetY: Double): Boolean {
 		if (colorPicker.mouseDragged(click.button(), click.x().toInt(), click.y().toInt(), colorPopupBounds())) return true
+		val current = drag
+		if (current != null && click.button() == GLFW.GLFW_MOUSE_BUTTON_LEFT) {
+			current.mouseX = click.x().toInt()
+			current.mouseY = click.y().toInt()
+			if (!current.active && abs(current.mouseX - current.startX) + abs(current.mouseY - current.startY) >= DRAG_THRESHOLD) {
+				current.active = true
+				dragScrollTicks = 0
+			}
+			if (current.active) return true
+		}
 		return super.mouseDragged(click, offsetX, offsetY)
 	}
 
 	override fun mouseReleased(click: MouseButtonEvent): Boolean {
 		colorPicker.mouseReleased()
+		val current = drag
+		drag = null
+		if (current != null && current.active) {
+			finishDrag(current)
+			return true
+		}
 		return super.mouseReleased(click)
+	}
+
+	override fun tick() {
+		super.tick()
+		val current = drag?.takeIf { it.active } ?: return
+		val b = bounds()
+		val direction = when {
+			current.mouseY < b.listTop + DRAG_SCROLL_EDGE -> -1
+			current.mouseY > b.listBottom - DRAG_SCROLL_EDGE -> 1
+			else -> 0
+		}
+		if (direction == 0 || dragScrollTicks++ % DRAG_SCROLL_INTERVAL_TICKS != 0) return
+		listScroll = (listScroll + direction).coerceIn(0, (listEntries.size - visibleRuleRows(b)).coerceAtLeast(0))
+		layoutAll()
+	}
+
+	override fun charTyped(event: CharacterEvent): Boolean {
+		val field = islandSearchField
+		if (sheet == Sheet.ISLANDS && field != null && focused !== field && !colorPicker.isOpen) {
+			setFocused(field)
+			return field.charTyped(event)
+		}
+		return super.charTyped(event)
 	}
 
 	override fun mouseScrolled(mouseX: Double, mouseY: Double, horizontalAmount: Double, verticalAmount: Double): Boolean {
@@ -313,7 +416,7 @@ class CustomEspScreen(
 			else -> 0
 		}
 		if (x in b.left until b.listRight) {
-			listScroll = (listScroll + direction).coerceIn(0, (rules.size - visibleRuleRows(b)).coerceAtLeast(0))
+			listScroll = (listScroll + direction).coerceIn(0, (listEntries.size - visibleRuleRows(b)).coerceAtLeast(0))
 		} else if (x in b.editorLeft until b.right) {
 			editorScroll += direction * SCROLL_STEP
 		}
@@ -323,15 +426,46 @@ class CustomEspScreen(
 
 	override fun keyPressed(input: KeyEvent): Boolean {
 		if (input.key() == GLFW.GLFW_KEY_ESCAPE) {
+			if (drag?.active == true) {
+				drag = null
+				return true
+			}
 			if (colorPicker.close()) return true
 			if (sheet != Sheet.NONE) {
 				closeSheet()
+				return true
+			}
+			if (ruleQuery.isNotEmpty()) {
+				searchField.value = ""
 				return true
 			}
 		}
 		if (input.key() == GLFW.GLFW_KEY_S && input.hasControlDown()) {
 			save()
 			return true
+		}
+		if (input.key() == GLFW.GLFW_KEY_F && input.hasControlDown()) {
+			setFocused(searchField)
+			searchField.moveCursorToEnd(false)
+			searchField.setHighlightPos(0)
+			return true
+		}
+		if (searchField.isFocused && (input.key() == GLFW.GLFW_KEY_ENTER || input.key() == GLFW.GLFW_KEY_KP_ENTER)) {
+			listEntries.firstNotNullOfOrNull { it as? ListEntry.RuleRow }?.let { selectRule(it.index) }
+			return true
+		}
+		val islandField = islandSearchField
+		if (sheet == Sheet.ISLANDS && islandField != null) {
+			when (input.key()) {
+				GLFW.GLFW_KEY_ENTER, GLFW.GLFW_KEY_KP_ENTER -> if (islandField.isFocused) {
+					if (commitPendingIsland()) islandField.value = ""
+					return true
+				}
+				GLFW.GLFW_KEY_BACKSPACE -> if (focused !== islandField) {
+					setFocused(islandField)
+					return islandField.keyPressed(input)
+				}
+			}
 		}
 		val suggestions = visibleSuggestions()
 		if (suggestions.isNotEmpty()) {
@@ -413,15 +547,16 @@ class CustomEspScreen(
 		discardArmed = false
 		val b = bounds()
 		moduleToggle.setRectangle(MODULE_TOGGLE_WIDTH, 18, b.right - MODULE_TOGGLE_WIDTH, b.top + 4)
+		searchField.setRectangle(b.listRight - b.left - 54, SEARCH_HEIGHT, b.left + 4, b.bodyTop + 4)
 		upButton.setRectangle(18, 16, b.listRight - 44, b.bodyTop + 4)
 		downButton.setRectangle(18, 16, b.listRight - 24, b.bodyTop + 4)
 
+		listEntries = buildListEntries()
 		val visibleRows = visibleRuleRows(b)
-		listScroll = listScroll.coerceIn(0, (rules.size - visibleRows).coerceAtLeast(0))
-		ruleRows.forEachIndexed { index, row ->
-			val slot = index - listScroll
-			row.setRectangle(b.listRight - b.left - 12, RULE_ROW_HEIGHT, b.left + 4, b.listTop + slot * (RULE_ROW_HEIGHT + RULE_ROW_GAP))
-			row.visible = slot in 0 until visibleRows
+		listScroll = listScroll.coerceIn(0, (listEntries.size - visibleRows).coerceAtLeast(0))
+		listRows.forEach { row ->
+			row.setRectangle(b.listRight - b.left - 12, RULE_ROW_HEIGHT, b.left + 4, b.listTop + row.slot * ROW_PITCH)
+			row.visible = row.slot < visibleRows && row.entry() != null
 		}
 		val actionWidth = (b.listRight - b.left - 8 - GAP * 2) / 3
 		listOf(newButton, copyButton, deleteButton).forEachIndexed { index, button ->
@@ -432,9 +567,9 @@ class CustomEspScreen(
 		val rule = selectedRule()
 		newButton.active = rules.size < EspRule.MAX_RULES
 		copyButton.active = rule != null && rules.size < EspRule.MAX_RULES
-		deleteButton.active = rule != null
-		upButton.active = selectedIndex > 0
-		downButton.active = selectedIndex in 0 until rules.lastIndex
+		deleteButton.active = rule != null || selectedCategory != null
+		upButton.active = moveTarget(-1) != null
+		downButton.active = moveTarget(1) != null
 
 		layoutEditor(b)
 		val maxScroll = (editorContentHeight - (b.editorBottom - b.editorTop)).coerceAtLeast(0)
@@ -486,6 +621,8 @@ class CustomEspScreen(
 		if (sheet == Sheet.NONE && rule != null) {
 			heading("RULE")
 			split(nameField, enabledToggle, 96)
+			flow(listOf(categoryButton), 1)
+			if (categoryOf(rule)?.enabled == false) note("This category is off, so the rule is paused.", XclipsenUiTokens.TEXT_ERROR)
 			heading("TARGET")
 			flow(kindChips, 96)
 			when (rule.kind()) {
@@ -509,6 +646,18 @@ class CustomEspScreen(
 			split(soundToggle, previewButton, 56)
 			flow(listOf(soundField), 1)
 			flow(listOf(volumeSlider, pitchSlider), 120)
+		} else if (sheet == Sheet.NONE && selectedCategory != null) {
+			val category = selectedCategory!!
+			val members = rules.filter { categoryOf(it) === category }
+			heading("CATEGORY")
+			split(categoryNameField, categoryEnabledToggle, 96)
+			categoryNameError?.let { note(it, XclipsenUiTokens.TEXT_ERROR) }
+			note("${members.size} rule${if (members.size == 1) "" else "s"} · ${members.count { it.enabled }} switched on")
+			flow(listOf(categoryAllOnButton, categoryAllOffButton), 110)
+			heading("ORGANIZE")
+			note("Drag rules onto this header to move them in.")
+			note("Drag the header to reorder categories.")
+			note("Delete keeps the rules and moves them out.")
 		} else if (sheet != Sheet.NONE) {
 			layoutSheet(::heading, ::note, ::flow)
 		}
@@ -517,6 +666,8 @@ class CustomEspScreen(
 		for (widget in formWidgets + sheetWidgets) {
 			widget.visible = widget in placed && widget.y >= b.editorTop && widget.bottom <= b.editorBottom
 		}
+		categoryAllOnButton.active = selectedCategory?.let { category -> rules.any { categoryOf(it) === category && !it.enabled } } == true
+		categoryAllOffButton.active = selectedCategory?.let { category -> rules.any { categoryOf(it) === category && it.enabled } } == true
 		if (rule != null) {
 			val boxMode = rule.mode() == EspRenderMode.BOX
 			styleChips[1].active = rule.kind() != EspTargetKind.BLOCK
@@ -528,17 +679,37 @@ class CustomEspScreen(
 	}
 
 	private fun layoutSheet(heading: (String) -> Unit, note: (String, Int) -> Unit, flow: (List<AbstractWidget>, Int, Int) -> Unit) {
-		val chips = sheetWidgets.filterNot { it in sheetFooter }
+		val chips = sheetWidgets.filterNot { it in sheetFooter || it === newCategoryChip }
 		when (sheet) {
 			Sheet.TEMPLATES -> {
 				heading("NEW RULE")
 				note("Pick a starting point. Everything can be changed afterwards.", XclipsenUiTokens.TEXT_MUTED)
+				contextCategory()?.let { note("The rule goes into ${it.name}.", XclipsenUiTokens.TEXT_MUTED) }
 				flow(chips, 140, TEMPLATE_HEIGHT)
+				newCategoryChip?.let {
+					heading("NEW CATEGORY")
+					note("Group rules and switch them on or off together.", XclipsenUiTokens.TEXT_MUTED)
+					flow(listOf(it), 140, TEMPLATE_HEIGHT)
+				}
 			}
 			Sheet.ISLANDS -> {
 				heading("ISLANDS")
 				note("Nothing selected = every island. You are on: ${islandName(LocationTracker.currentIsland)}", XclipsenUiTokens.TEXT_MUTED)
-				flow(chips, 104, XclipsenUiTokens.CONTROL_HEIGHT)
+				islandSearchField?.let { flow(listOf(it), 1, XclipsenUiTokens.CONTROL_HEIGHT) }
+				val matches = islandChips.filter { (island, _) -> islandMatches(island, islandQuery) }.map { it.second }
+				val pending = pendingIsland
+				when {
+					matches.isEmpty() -> note("No island matches \"${islandQuery.trim()}\".", XclipsenUiTokens.TEXT_ERROR)
+					pending != null && selectedRule()?.islands?.contains(pending.name) == true -> note("${islandName(pending)} is already selected.", XclipsenUiTokens.TEXT_MUTED)
+					pending != null -> note("Enter or Esc adds ${islandName(pending)}.", XclipsenUiTokens.TEXT_SUCCESS)
+					else -> note("Type to filter. One match is picked for you.", XclipsenUiTokens.TEXT_MUTED)
+				}
+				flow(matches, 104, XclipsenUiTokens.CONTROL_HEIGHT)
+			}
+			Sheet.CATEGORY -> {
+				heading("CATEGORY")
+				note("Pick where this rule lives. Dragging it in the list works too.", XclipsenUiTokens.TEXT_MUTED)
+				flow(chips, 120, XclipsenUiTokens.CONTROL_HEIGHT)
 			}
 			Sheet.CONDITIONS -> {
 				val commissionChips = chips.filterIsInstance<XclipsenChipButton>()
@@ -562,28 +733,39 @@ class CustomEspScreen(
 		colorPicker.close()
 		confirmDelete = false
 		if (sheet == Sheet.NONE) formScroll = editorScroll
+		if (sheet == Sheet.ISLANDS) commitPendingIsland()
 		sheet = target
 		editorScroll = 0
+		islandQuery = ""
 		clearFocus()
 		buildSheet()
 		layoutAll()
+		islandSearchField?.let { setFocused(it) }
 	}
 
+	/** Closing the island sheet keeps the island a search narrowed down to, so typing a name and pressing Esc adds it. */
 	private fun closeSheet() {
 		if (sheet == Sheet.NONE) return
-		sheetWidgets.forEach(::removeWidget)
-		sheetWidgets.clear()
-		sheetFooter.clear()
+		if (sheet == Sheet.ISLANDS) commitPendingIsland()
+		clearSheetWidgets()
 		sheet = Sheet.NONE
 		editorScroll = formScroll
 		clearFocus()
 		layoutAll()
 	}
 
-	private fun buildSheet() {
+	private fun clearSheetWidgets() {
 		sheetWidgets.forEach(::removeWidget)
 		sheetWidgets.clear()
 		sheetFooter.clear()
+		islandChips.clear()
+		islandSearchField = null
+		newCategoryChip = null
+		pendingIsland = null
+	}
+
+	private fun buildSheet() {
+		clearSheetWidgets()
 		when (sheet) {
 			Sheet.TEMPLATES -> {
 				EspRuleTemplate.entries.forEach { template ->
@@ -594,17 +776,60 @@ class CustomEspScreen(
 						tooltip = template.description,
 					)
 				}
-				if (rules.isNotEmpty()) sheetFooter += sheetChip(label = { "Cancel" }, press = ::closeSheet)
+				newCategoryChip = sheetChip(
+					label = { "Category" },
+					press = { createCategory(null) },
+					icon = { cachedIcon("category") { ItemStack(Items.CHEST) } },
+					tooltip = "Create an empty category, then drag rules onto its header.",
+				).also { it.active = categories.size < EspCategory.MAX_CATEGORIES }
+				if (rules.isNotEmpty() || categories.isNotEmpty()) sheetFooter += sheetChip(label = { "Cancel" }, press = ::closeSheet)
 			}
 			Sheet.ISLANDS -> {
+				val field = EditBox(font, 0, 0, 150, XclipsenUiTokens.CONTROL_HEIGHT, Component.literal("Search islands"))
+				field.setMaxLength(32)
+				field.setHint(Component.literal("Type an island name"))
+				field.value = islandQuery
+				field.setResponder { value ->
+					islandQuery = value
+					updatePendingIsland()
+					layoutAll()
+				}
+				sheetWidgets += field
+				islandSearchField = addRenderableWidget(field)
 				EspRule.selectableIslands.forEach { island ->
-					sheetChip(
+					islandChips += island to sheetChip(
 						label = { islandName(island) },
 						press = { selectedRule()?.let { if (!it.islands.remove(island.name)) it.islands += island.name } },
-						selected = { selectedRule()?.islands?.contains(island.name) == true },
+						selected = { selectedRule()?.islands?.contains(island.name) == true || pendingIsland == island },
 					)
 				}
-				sheetFooter += sheetChip(label = { "All islands" }, press = { selectedRule()?.islands?.clear() }, tooltip = "Clear the selection so the rule works everywhere.")
+				updatePendingIsland()
+				sheetFooter += sheetChip(
+					label = { "All islands" },
+					press = {
+						selectedRule()?.islands?.clear()
+						islandSearchField?.value = ""
+					},
+					tooltip = "Clear the selection so the rule works everywhere.",
+				)
+				sheetFooter += sheetChip(label = { "Done" }, press = ::closeSheet, style = XclipsenChipButton.Style.PRIMARY)
+			}
+			Sheet.CATEGORY -> {
+				sheetChip(
+					label = { "No category" },
+					press = { selectedRule()?.let { moveRuleTo(it, null, null) } },
+					selected = { selectedRule()?.let(::categoryOf) == null },
+				)
+				categories.forEach { category ->
+					sheetChip(
+						label = { category.name },
+						press = { selectedRule()?.let { moveRuleTo(it, category, null) } },
+						selected = { selectedRule()?.let(::categoryOf) === category },
+					)
+				}
+				if (categories.size < EspCategory.MAX_CATEGORIES) {
+					sheetFooter += sheetChip(label = { "+ New category" }, press = { createCategory(selectedRule()) })
+				}
 				sheetFooter += sheetChip(label = { "Done" }, press = ::closeSheet, style = XclipsenChipButton.Style.PRIMARY)
 			}
 			Sheet.CONDITIONS -> {
@@ -655,23 +880,43 @@ class CustomEspScreen(
 		listOf(nameField, filterField, colorField, soundField).forEach { it.moveCursorToStart(false) }
 	}
 
+	private fun loadSelectedCategory() {
+		val category = selectedCategory ?: return
+		loadingFields = true
+		categoryNameField.value = category.name
+		loadingFields = false
+		categoryNameError = null
+		categoryNameField.setTextColor(XclipsenUiTokens.TEXT_PRIMARY)
+		categoryNameField.moveCursorToStart(false)
+	}
+
 	private fun selectRule(index: Int) {
 		if (index !in rules.indices) return
-		if (index != selectedIndex) {
+		if (index != selectedIndex || selectedCategory != null) {
 			selectedIndex = index
+			selectedCategory = null
 			confirmDelete = false
 			editorScroll = 0
 			formScroll = 0
 			colorPicker.close()
-			if (sheet != Sheet.NONE) {
-				sheetWidgets.forEach(::removeWidget)
-				sheetWidgets.clear()
-				sheetFooter.clear()
-				sheet = Sheet.NONE
-			}
+			if (sheet != Sheet.NONE) closeSheetSilently()
 			loadSelectedRule()
 		}
 		ensureSelectedVisible()
+		layoutAll()
+	}
+
+	private fun selectCategory(category: EspCategory) {
+		if (selectedCategory !== category) {
+			selectedCategory = category
+			selectedIndex = -1
+			confirmDelete = false
+			editorScroll = 0
+			formScroll = 0
+			colorPicker.close()
+			if (sheet != Sheet.NONE) closeSheetSilently()
+			loadSelectedCategory()
+		}
 		layoutAll()
 	}
 
@@ -704,8 +949,14 @@ class CustomEspScreen(
 			setStatus("Maximum of ${EspRule.MAX_RULES} rules reached.", error = true)
 			return
 		}
+		contextCategory()?.let {
+			rule.category = it.name
+			it.collapsed = false
+		}
 		rules += rule
-		selectedIndex = rules.lastIndex
+		regroup()
+		selectedIndex = rules.indexOf(rule)
+		selectedCategory = null
 		sheet = Sheet.NONE
 		editorScroll = 0
 		formScroll = 0
@@ -745,19 +996,277 @@ class CustomEspScreen(
 		layoutAll()
 	}
 
-	private fun moveRule(offset: Int) {
-		val target = selectedIndex + offset
-		if (selectedIndex !in rules.indices || target !in rules.indices) return
-		rules.add(target, rules.removeAt(selectedIndex))
-		selectedIndex = target
+	private fun closeSheetSilently() {
+		clearSheetWidgets()
+		sheet = Sheet.NONE
+	}
+
+	private fun categoryOf(rule: EspRule): EspCategory? = EspCategory.find(categories, rule.category)
+
+	/** The category a new rule lands in: the selected category, or the one of the selected rule. */
+	private fun contextCategory(): EspCategory? = selectedCategory ?: selectedRule()?.let(::categoryOf)
+
+	/** Keeps [rules] in list order so the higher rule still wins exactly as the list shows it. */
+	private fun regroup() {
+		val selected = selectedRule()
+		val ordered = EspCategory.ordered(rules, categories)
+		rules.clear()
+		rules += ordered
+		selectedIndex = selected?.let(rules::indexOf) ?: -1
+	}
+
+	/** Moves [rule] into [category] right before [before], or to the end of that category without one. */
+	private fun moveRuleTo(rule: EspRule, category: EspCategory?, before: EspRule?) {
+		if (before === rule) return
+		val selected = selectedRule()
+		rules.remove(rule)
+		rule.category = category?.name.orEmpty()
+		rules.add(before?.let(rules::indexOf)?.takeIf { it >= 0 } ?: rules.size, rule)
+		regroup()
+		selectedIndex = selected?.let(rules::indexOf) ?: -1
+		layoutAll()
+	}
+
+	private fun moveCategoryTo(category: EspCategory, position: Int) {
+		val from = categories.indexOf(category)
+		if (from < 0) return
+		val target = (if (position > from) position - 1 else position).coerceIn(0, categories.lastIndex)
+		if (target == from) return
+		categories.add(target, categories.removeAt(from))
+		regroup()
+		layoutAll()
+	}
+
+	private fun moveSelected(offset: Int) {
+		when (val target = moveTarget(offset)) {
+			is Drop.IntoCategory -> selectedRule()?.let { moveRuleTo(it, target.category, target.before) }
+			is Drop.CategoryAt -> selectedCategory?.let { moveCategoryTo(it, target.position) }
+			null -> return
+		}
 		ensureSelectedVisible()
 		layoutAll()
 	}
 
-	private fun closeSheetSilently() {
-		sheetWidgets.clear()
-		sheetFooter.clear()
-		sheet = Sheet.NONE
+	/** Where the arrow buttons move the selection: past the neighbouring row, crossing into the next category at its edge. */
+	private fun moveTarget(offset: Int): Drop? {
+		selectedCategory?.let { category ->
+			val index = categories.indexOf(category)
+			val target = index + if (offset < 0) -1 else 2
+			return if (index >= 0 && target in 0..categories.size && (offset < 0 || index < categories.lastIndex)) Drop.CategoryAt(target, -1) else null
+		}
+		val rule = selectedRule() ?: return null
+		val position = listEntries.indexOfFirst { it is ListEntry.RuleRow && rules.getOrNull(it.index) === rule }
+		if (position < 0) return null
+		return if (offset < 0) {
+			if (position == 0 || (position == 1 && listEntries[0] is ListEntry.Header)) null else ruleDropAtGap(position - 1)
+		} else {
+			if (position >= listEntries.lastIndex) null else ruleDropAtGap(position + 2)
+		}
+	}
+
+	private fun createCategory(assign: EspRule?) {
+		if (categories.size >= EspCategory.MAX_CATEGORIES) {
+			setStatus("Maximum of ${EspCategory.MAX_CATEGORIES} categories reached.", error = true)
+			return
+		}
+		val name = generateSequence(categories.size + 1) { it + 1 }.map { "Category $it" }.first { EspCategory.find(categories, it) == null }
+		val category = EspCategory.named(name)
+		categories += category
+		assign?.let { it.category = name }
+		regroup()
+		closeSheetSilently()
+		selectedCategory = null
+		selectCategory(category)
+		ensureSelectedVisible()
+		layoutAll()
+		setFocused(categoryNameField)
+		categoryNameField.moveCursorToEnd(false)
+		categoryNameField.setHighlightPos(0)
+		setStatus(if (assign != null) "Moved ${assign.name} into $name. Name the category." else "Added $name. Name it, then drag rules onto it.", error = false)
+	}
+
+	private fun renameCategory(value: String) {
+		val category = selectedCategory ?: return
+		val name = EspRule.cleanText(value, EspCategory.MAX_NAME_LENGTH)
+		categoryNameError = when {
+			name.isBlank() -> "Category name is required."
+			categories.any { it !== category && it.name.equals(name, ignoreCase = true) } -> "Another category already uses that name."
+			else -> null
+		}
+		categoryNameField.setTextColor(if (categoryNameError == null) XclipsenUiTokens.TEXT_PRIMARY else XclipsenUiTokens.TEXT_ERROR)
+		if (categoryNameError == null) {
+			rules.filter { categoryOf(it) === category }.forEach { it.category = name }
+			category.name = name
+		}
+		layoutAll()
+	}
+
+	private fun setCategoryRules(enabled: Boolean) {
+		val category = selectedCategory ?: return
+		rules.filter { categoryOf(it) === category }.forEach { it.enabled = enabled }
+		if (enabled) category.enabled = true
+	}
+
+	private fun deleteCategory() {
+		val category = selectedCategory ?: return
+		if (!confirmDelete) {
+			confirmDelete = true
+			return
+		}
+		val members = rules.filter { categoryOf(it) === category }
+		members.forEach { it.category = "" }
+		categories.remove(category)
+		regroup()
+		selectedCategory = null
+		confirmDelete = false
+		members.firstOrNull()?.let { selectRule(rules.indexOf(it)) }
+		setStatus("Deleted ${category.name}. Its ${members.size} rule${if (members.size == 1) "" else "s"} kept.", error = false)
+		layoutAll()
+	}
+
+	private fun toggleCollapsed(category: EspCategory?) {
+		if (category == null) uncategorizedCollapsed = !uncategorizedCollapsed else category.collapsed = !category.collapsed
+		layoutAll()
+	}
+
+	private fun buildListEntries(): List<ListEntry> {
+		val query = ruleQuery.trim().lowercase(Locale.ROOT)
+		val searching = query.isNotEmpty()
+		val entries = ArrayList<ListEntry>()
+		fun section(category: EspCategory?) {
+			val members = rules.indices.filter { categoryOf(rules[it]) === category }
+			val shown = if (searching) members.filter { ruleMatches(rules[it], query) } else members
+			if (searching && shown.isEmpty()) return
+			if (category != null || categories.isNotEmpty()) entries += ListEntry.Header(category, members.size)
+			val collapsed = !searching && (category?.collapsed ?: uncategorizedCollapsed)
+			if (!collapsed) shown.forEach { entries += ListEntry.RuleRow(it) }
+		}
+		section(null)
+		categories.forEach(::section)
+		return entries
+	}
+
+	private fun ruleMatches(rule: EspRule, query: String): Boolean =
+		rule.name.lowercase(Locale.ROOT).contains(query) ||
+			ruleSubtitle(rule).lowercase(Locale.ROOT).contains(query) ||
+			rule.category.lowercase(Locale.ROOT).contains(query)
+
+	private fun armDrag(mouseX: Int, mouseY: Int) {
+		val row = listRows.firstOrNull { it.visible && it.isMouseOver(mouseX.toDouble(), mouseY.toDouble()) } ?: return
+		if (mouseX >= row.switchLeft() - 4) return
+		drag = when (val entry = row.entry()) {
+			is ListEntry.RuleRow -> rules.getOrNull(entry.index)?.let { DragState(rule = it, category = null, startX = mouseX, startY = mouseY) }
+			is ListEntry.Header -> entry.category?.takeIf { ruleQuery.isBlank() }?.let { DragState(rule = null, category = it, startX = mouseX, startY = mouseY) }
+			null -> null
+		}
+	}
+
+	private fun finishDrag(state: DragState) {
+		val target = dropTarget(state) ?: return
+		val rule = state.rule
+		val category = state.category
+		when {
+			rule != null && target is Drop.IntoCategory -> {
+				val before = categoryOf(rule)
+				moveRuleTo(rule, target.category, target.before)
+				if (before !== target.category) setStatus("Moved ${rule.name} to ${target.category?.name ?: "Uncategorized"}.", error = false)
+			}
+			category != null && target is Drop.CategoryAt -> moveCategoryTo(category, target.position)
+		}
+	}
+
+	/** The row slot under the cursor, clamped to the list so dragging past its edge still targets the first or last row. */
+	private fun dropTarget(state: DragState): Drop? {
+		val b = bounds()
+		val relativeY = (state.mouseY - b.listTop).coerceIn(0, visibleRuleRows(b) * ROW_PITCH - 1)
+		val entryIndex = listScroll + relativeY / ROW_PITCH
+		val upperHalf = relativeY % ROW_PITCH < ROW_PITCH / 2
+		val entry = listEntries.getOrNull(entryIndex)
+		if (state.category != null) {
+			val section = when (entry) {
+				is ListEntry.Header -> if (upperHalf && entry.category != null) return Drop.CategoryAt(categories.indexOf(entry.category), entryIndex) else entry.category
+				is ListEntry.RuleRow -> categoryOf(rules[entry.index])
+				null -> return Drop.CategoryAt(categories.size, listEntries.size)
+			}
+			val position = if (section == null) 0 else categories.indexOf(section) + 1
+			val line = categories.getOrNull(position)
+				?.let { next -> listEntries.indexOfFirst { it is ListEntry.Header && it.category === next } }
+				?.takeIf { it >= 0 } ?: listEntries.size
+			return Drop.CategoryAt(position, line)
+		}
+		return when (entry) {
+			is ListEntry.Header -> Drop.IntoCategory(entry.category, null, gap = -1, header = entryIndex)
+			is ListEntry.RuleRow -> ruleDropAtGap(if (upperHalf) entryIndex else entryIndex + 1)
+			null -> ruleDropAtGap(listEntries.size)
+		}
+	}
+
+	/** A drop between row `gap - 1` and row `gap` joins the group of the row above it. */
+	private fun ruleDropAtGap(gap: Int): Drop.IntoCategory {
+		val previous = listEntries.getOrNull(gap - 1)
+		val category = when (previous) {
+			is ListEntry.Header -> previous.category
+			is ListEntry.RuleRow -> categoryOf(rules[previous.index])
+			null -> null
+		}
+		if (previous is ListEntry.Header && (previous.category?.collapsed ?: uncategorizedCollapsed) && ruleQuery.isBlank()) {
+			return Drop.IntoCategory(category, null, gap = -1, header = gap - 1)
+		}
+		val before = (listEntries.getOrNull(gap) as? ListEntry.RuleRow)?.let { rules[it.index] }?.takeIf { categoryOf(it) === category }
+		return Drop.IntoCategory(category, before, gap = gap, header = -1)
+	}
+
+	private fun drawDropIndicator(context: GuiGraphicsExtractor, b: Layout) {
+		val state = drag?.takeIf { it.active } ?: return
+		val target = dropTarget(state) ?: return
+		val (gap, header) = when (target) {
+			is Drop.IntoCategory -> target.gap to target.header
+			is Drop.CategoryAt -> target.line to -1
+		}
+		context.enableScissor(b.left, b.listTop - 2, b.listRight, b.listBottom + 2)
+		if (header >= 0) {
+			val top = b.listTop + (header - listScroll) * ROW_PITCH
+			context.outline(b.left + 4, top, b.listRight - b.left - 12, RULE_ROW_HEIGHT, XclipsenUiTokens.ACCENT)
+		} else if (gap >= 0) {
+			val y = b.listTop + (gap - listScroll) * ROW_PITCH - 1
+			context.fill(b.left + 4, y - 1, b.listRight - 8, y + 1, XclipsenUiTokens.ACCENT)
+		}
+		context.disableScissor()
+	}
+
+	private fun drawDragGhost(context: GuiGraphicsExtractor) {
+		val state = drag?.takeIf { it.active } ?: return
+		val label = state.rule?.name ?: state.category?.name ?: return
+		val text = XclipsenControlRenderer.trimToWidth(font, label, 140)
+		val left = state.mouseX + 8
+		val top = state.mouseY + 4
+		context.fill(left, top, left + font.width(text) + 10, top + 14, XclipsenUiTokens.BORDER_SUBTLE)
+		context.fill(left + 1, top + 1, left + font.width(text) + 9, top + 13, XclipsenUiTokens.SURFACE_POPUP)
+		context.text(font, text, left + 5, top + 3, XclipsenUiTokens.TEXT_WHITE, false)
+	}
+
+	private fun islandMatches(island: IslandType, query: String): Boolean {
+		val needle = query.trim().lowercase(Locale.ROOT)
+		if (needle.isEmpty()) return true
+		val name = islandName(island).lowercase(Locale.ROOT)
+		val initials = name.split(' ').joinToString("") { it.take(1) }
+		return name.contains(needle) || initials.startsWith(needle.replace(" ", ""))
+	}
+
+	private fun updatePendingIsland() {
+		pendingIsland = if (islandQuery.isBlank()) null else EspRule.selectableIslands.filter { islandMatches(it, islandQuery) }.singleOrNull()
+	}
+
+	/** Adds the island a search narrowed down to; returns whether the search had exactly one match. */
+	private fun commitPendingIsland(): Boolean {
+		val island = pendingIsland ?: return false
+		val rule = selectedRule() ?: return false
+		if (island.name !in rule.islands) {
+			rule.islands += island.name
+			setStatus("Added ${islandName(island)} to ${rule.name}.", error = false)
+		}
+		pendingIsland = null
+		return true
 	}
 
 	private fun save() {
@@ -775,7 +1284,9 @@ class CustomEspScreen(
 		}
 		val candidate = mod.config().copy()
 		candidate.espModuleEnabled = moduleEnabled
-		candidate.espRules = EspRule.normalizeRules(rules)
+		val normalizedRules = EspRule.normalizeRules(rules)
+		candidate.espCategories = EspCategory.normalize(categories, normalizedRules)
+		candidate.espRules = EspCategory.ordered(normalizedRules, candidate.espCategories)
 		try {
 			mod.saveAndApplyConfig(candidate)
 			(parent as? XclipsenConfigScreen)?.refreshAfterExternalConfigChange()
@@ -795,11 +1306,23 @@ class CustomEspScreen(
 		statusError = error
 	}
 
+	/** Scrolls the list to the selected rule or category, opening a collapsed category that hides the selected rule. */
 	private fun ensureSelectedVisible() {
+		val rule = selectedRule()
+		val category = selectedCategory
+		if (rule == null && category == null) return
+		if (rule != null) {
+			categoryOf(rule)?.collapsed = false
+			if (categoryOf(rule) == null) uncategorizedCollapsed = false
+		}
+		listEntries = buildListEntries()
+		val position = listEntries.indexOfFirst {
+			(it is ListEntry.RuleRow && rule != null && rules.getOrNull(it.index) === rule) || (it is ListEntry.Header && category != null && it.category === category)
+		}
+		if (position < 0) return
 		val visible = visibleRuleRows(bounds())
-		if (selectedIndex < 0) return
-		if (selectedIndex < listScroll) listScroll = selectedIndex
-		if (selectedIndex >= listScroll + visible) listScroll = selectedIndex - visible + 1
+		if (position < listScroll) listScroll = position
+		if (position >= listScroll + visible) listScroll = position - visible + 1
 	}
 
 	private fun activeSuggestionField(): EditBox? {
@@ -948,7 +1471,7 @@ class CustomEspScreen(
 		)
 	}
 
-	private fun visibleRuleRows(b: Layout): Int = ((b.listBottom - b.listTop + RULE_ROW_GAP) / (RULE_ROW_HEIGHT + RULE_ROW_GAP)).coerceAtLeast(1)
+	private fun visibleRuleRows(b: Layout): Int = ((b.listBottom - b.listTop + RULE_ROW_GAP) / ROW_PITCH).coerceAtLeast(1)
 
 	private fun selectedRule(): EspRule? = rules.getOrNull(selectedIndex)
 
@@ -1065,29 +1588,71 @@ class CustomEspScreen(
 		EspRuleTemplate.PLAYERS -> Items.PLAYER_HEAD
 	}
 
-	/** One focusable rule entry; clicking the switch toggles the rule, anything else selects it. */
-	private inner class RuleRowButton(private val index: Int) :
-		AbstractButton(0, 0, 100, RULE_ROW_HEIGHT, Component.empty()) {
+	/**
+	 * One slot of the rule list showing whichever entry is scrolled into it. Rule rows select on click and toggle at the
+	 * switch; category headers collapse at the arrow or on double-click, select otherwise, and switch the whole category.
+	 */
+	private inner class ListRowButton(val slot: Int) : AbstractButton(0, 0, 100, RULE_ROW_HEIGHT, Component.empty()) {
+		init {
+			setTooltip(Tooltip.create(Component.literal("Drag to reorder or to move a rule into a category.")))
+			setTooltipDelay(Duration.ofMillis(ROW_TOOLTIP_DELAY_MS))
+		}
+
+		fun entry(): ListEntry? = listEntries.getOrNull(listScroll + slot)
+
+		fun switchLeft(): Int = right - XclipsenControlRenderer.SWITCH_WIDTH - 6
+
 		override fun onPress(input: InputWithModifiers) {
-			selectRule(index)
+			when (val entry = entry()) {
+				is ListEntry.RuleRow -> selectRule(entry.index)
+				is ListEntry.Header -> entry.category?.let(::selectCategory) ?: toggleCollapsed(null)
+				null -> Unit
+			}
 		}
 
 		override fun onClick(event: MouseButtonEvent, doubled: Boolean) {
-			val rule = rules.getOrNull(index) ?: return
-			if (event.x() >= switchLeft() - 4) {
-				rule.enabled = !rule.enabled
-				layoutAll()
-				return
+			val onSwitch = event.x() >= switchLeft() - 4
+			when (val entry = entry()) {
+				is ListEntry.RuleRow -> {
+					val rule = rules.getOrNull(entry.index) ?: return
+					if (onSwitch) {
+						rule.enabled = !rule.enabled
+						layoutAll()
+					} else {
+						selectRule(entry.index)
+					}
+				}
+				is ListEntry.Header -> {
+					val category = entry.category
+					when {
+						category != null && onSwitch -> {
+							category.enabled = !category.enabled
+							layoutAll()
+						}
+						category == null || doubled || event.x() < x + HEADER_ARROW_WIDTH -> toggleCollapsed(category)
+						else -> selectCategory(category)
+					}
+				}
+				null -> Unit
 			}
-			selectRule(index)
 		}
 
 		override fun extractContents(context: GuiGraphicsExtractor, mouseX: Int, mouseY: Int, delta: Float) {
-			val rule = rules.getOrNull(index) ?: return
+			when (val entry = entry()) {
+				is ListEntry.RuleRow -> rules.getOrNull(entry.index)?.let { drawRule(context, it, entry.index) }
+				is ListEntry.Header -> drawHeader(context, entry)
+				null -> Unit
+			}
+		}
+
+		private fun drawRule(context: GuiGraphicsExtractor, rule: EspRule, index: Int) {
+			val indent = if (categories.isEmpty()) 0 else RULE_INDENT
+			val categoryOn = categoryOf(rule)?.enabled ?: true
+			val left = x + indent
 			XclipsenControlRenderer.drawSurface(context, this, selected = index == selectedIndex)
-			context.fill(x, y, x + 2, bottom, ClientColor.argb(ClientColor.parseRgb(rule.colorHex) ?: DEFAULT_COLOR, 255))
-			context.item(ruleIcon(rule), x + 5, y + (height - 16) / 2)
-			val textLeft = x + 25
+			context.fill(left, y, left + 2, bottom, ClientColor.argb(ClientColor.parseRgb(rule.colorHex) ?: DEFAULT_COLOR, 255))
+			context.item(ruleIcon(rule), left + 5, y + (height - 16) / 2)
+			val textLeft = left + 25
 			val textWidth = switchLeft() - textLeft - 10
 			val invalid = rule.validationError() != null
 			context.text(
@@ -1095,7 +1660,7 @@ class CustomEspScreen(
 				XclipsenControlRenderer.trimToWidth(font, rule.name, textWidth),
 				textLeft,
 				y + 4,
-				if (rule.enabled) XclipsenUiTokens.TEXT_WHITE else XclipsenUiTokens.TEXT_DISABLED,
+				if (rule.enabled && categoryOn) XclipsenUiTokens.TEXT_WHITE else XclipsenUiTokens.TEXT_DISABLED,
 				false,
 			)
 			context.text(
@@ -1106,18 +1671,62 @@ class CustomEspScreen(
 				if (invalid) XclipsenUiTokens.TEXT_ERROR else XclipsenUiTokens.TEXT_MUTED,
 				false,
 			)
-			XclipsenControlRenderer.drawSwitch(context, switchLeft(), y + (height - XclipsenControlRenderer.SWITCH_HEIGHT) / 2, rule.enabled, enabled = true)
+			XclipsenControlRenderer.drawSwitch(context, switchLeft(), y + (height - XclipsenControlRenderer.SWITCH_HEIGHT) / 2, rule.enabled, enabled = categoryOn)
+			if (drag?.let { it.active && it.rule === rule } == true) context.fill(x, y, right, bottom, XclipsenUiTokens.SURFACE_EDITOR_OVERLAY)
+		}
+
+		private fun drawHeader(context: GuiGraphicsExtractor, entry: ListEntry.Header) {
+			val category = entry.category
+			val collapsed = ruleQuery.isBlank() && (category?.collapsed ?: uncategorizedCollapsed)
+			XclipsenScreenChrome.drawRow(context, x, y, right, bottom, selected = category != null && category === selectedCategory, hovered = isHovered())
+			context.fill(x, bottom - 1, right, bottom, XclipsenUiTokens.BORDER_SUBTLE)
+			val textY = y + (height - font.lineHeight) / 2 + 1
+			context.text(font, if (collapsed) "▸" else "▾", x + 5, textY, XclipsenUiTokens.TEXT_MUTED, false)
+			val count = " ${entry.ruleCount}"
+			val nameRight = if (category != null) switchLeft() - 8 else right - 6
+			val name = XclipsenControlRenderer.trimToWidth(font, (category?.name ?: "Uncategorized").uppercase(Locale.ROOT), nameRight - x - HEADER_ARROW_WIDTH - font.width(count))
+			val on = category?.enabled ?: true
+			context.text(font, name, x + HEADER_ARROW_WIDTH, textY, if (on) XclipsenUiTokens.ACCENT else XclipsenUiTokens.TEXT_DISABLED, false)
+			context.text(font, count, x + HEADER_ARROW_WIDTH + font.width(name), textY, XclipsenUiTokens.TEXT_MUTED, false)
+			if (category != null) {
+				XclipsenControlRenderer.drawSwitch(context, switchLeft(), y + (height - XclipsenControlRenderer.SWITCH_HEIGHT) / 2, category.enabled, enabled = true)
+			}
+			if (isFocused && Minecraft.getInstance().lastInputType.isKeyboard) context.outline(x, y, width, height, XclipsenUiTokens.ACCENT)
+			if (drag?.let { it.active && it.category != null && it.category === category } == true) {
+				context.fill(x, y, right, bottom, XclipsenUiTokens.SURFACE_EDITOR_OVERLAY)
+			}
 		}
 
 		override fun updateWidgetNarration(output: NarrationElementOutput) {
-			message = Component.literal(rules.getOrNull(index)?.name.orEmpty())
+			message = Component.literal(
+				when (val entry = entry()) {
+					is ListEntry.RuleRow -> rules.getOrNull(entry.index)?.name.orEmpty()
+					is ListEntry.Header -> "Category ${entry.category?.name ?: "Uncategorized"}, ${entry.ruleCount} rules"
+					null -> ""
+				},
+			)
 			defaultButtonNarrationText(output)
 		}
-
-		private fun switchLeft(): Int = right - XclipsenControlRenderer.SWITCH_WIDTH - 6
 	}
 
-	private enum class Sheet { NONE, TEMPLATES, ISLANDS, CONDITIONS }
+	private sealed interface ListEntry {
+		data class Header(val category: EspCategory?, val ruleCount: Int) : ListEntry
+		data class RuleRow(val index: Int) : ListEntry
+	}
+
+	/** Where a dragged row would land; [IntoCategory.gap] and [CategoryAt.line] are list positions for the drop line. */
+	private sealed interface Drop {
+		data class IntoCategory(val category: EspCategory?, val before: EspRule?, val gap: Int, val header: Int) : Drop
+		data class CategoryAt(val position: Int, val line: Int) : Drop
+	}
+
+	private class DragState(val rule: EspRule?, val category: EspCategory?, val startX: Int, val startY: Int) {
+		var mouseX = startX
+		var mouseY = startY
+		var active = false
+	}
+
+	private enum class Sheet { NONE, TEMPLATES, ISLANDS, CONDITIONS, CATEGORY }
 
 	private data class Suggestion(val value: String, val label: String, val icon: ItemStack?)
 
@@ -1150,6 +1759,14 @@ class CustomEspScreen(
 		const val MODULE_TOGGLE_WIDTH = 120
 		const val RULE_ROW_HEIGHT = 26
 		const val RULE_ROW_GAP = 2
+		const val ROW_PITCH = RULE_ROW_HEIGHT + RULE_ROW_GAP
+		const val RULE_INDENT = 6
+		const val HEADER_ARROW_WIDTH = 16
+		const val SEARCH_HEIGHT = 16
+		const val DRAG_THRESHOLD = 4
+		const val DRAG_SCROLL_EDGE = 10
+		const val DRAG_SCROLL_INTERVAL_TICKS = 3
+		const val ROW_TOOLTIP_DELAY_MS = 700L
 		const val EDITOR_PADDING = 8
 		const val GAP = 4
 		const val HEADING_HEIGHT = 14

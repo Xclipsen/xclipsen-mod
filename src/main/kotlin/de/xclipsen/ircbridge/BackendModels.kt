@@ -168,6 +168,7 @@ class BridgeConfig {
 	@JvmField var waypointChatEnabled: Boolean = true
 	@JvmField var espModuleEnabled: Boolean = false
 	@JvmField var espRules: MutableList<EspRule> = mutableListOf()
+	@JvmField var espCategories: MutableList<EspCategory> = mutableListOf()
 	@JvmField var mobModelModuleEnabled: Boolean = false
 	@JvmField var mobModelEntityType: String = "minecraft:zombie"
 	@JvmField var mobModelVariant: String = ""
@@ -372,6 +373,7 @@ class BridgeConfig {
 		it.waypointChatEnabled = waypointChatEnabled
 		it.espModuleEnabled = espModuleEnabled
 		it.espRules = espRules.map(EspRule::copy).toMutableList()
+		it.espCategories = espCategories.map(EspCategory::copy).toMutableList()
 		it.mobModelModuleEnabled = mobModelModuleEnabled
 		it.mobModelEntityType = mobModelEntityType
 		it.mobModelVariant = mobModelVariant

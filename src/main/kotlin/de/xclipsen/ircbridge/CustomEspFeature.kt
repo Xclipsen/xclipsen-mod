@@ -74,7 +74,7 @@ object CustomEspFeature {
 	fun onConfigChanged() {
 		val config = XclipsenIrcBridgeClient.instance?.config()
 		rules = if (config?.espModuleEnabled == true) {
-			EspRule.normalizeRules(config.espRules).filter { it.enabled && it.validationError() == null }
+			EspRule.normalizeRules(config.espRules).filter { it.enabled && it.validationError() == null && EspCategory.allowsRule(config.espCategories, it) }
 		} else {
 			emptyList()
 		}
@@ -102,7 +102,7 @@ object CustomEspFeature {
 			clearRuntime(keepRules = true)
 			lastWorld = world
 		}
-		if (rules.isEmpty() && config.espRules.any { it.enabled }) onConfigChanged()
+		if (rules.isEmpty() && config.espRules.any { it.enabled && EspCategory.allowsRule(config.espCategories, it) }) onConfigChanged()
 		if (commissionScanCountdown-- <= 0) {
 			commissionScanCountdown = COMMISSION_SCAN_INTERVAL_TICKS - 1
 			activeCommissions = readActiveCommissions(client)
@@ -141,6 +141,7 @@ object CustomEspFeature {
 		val eligible = rules.count(::isRuleEligible)
 		val eligibleBlocks = rules.count { it.kind() == EspTargetKind.BLOCK && isRuleEligible(it) }
 		return "enabled=${config.espModuleEnabled}, rules=${config.espRules.size}, active=$active, " +
+			"categories=${config.espCategories.size}, categoriesOff=${config.espCategories.count { !it.enabled }}, " +
 			"entityRules=${active - blocks}, blockRules=$blocks, eligibleRules=$eligible, eligibleBlockRules=$eligibleBlocks, entities=${entityTargets.size}, " +
 			"blocks=${blockTargets.size}, commissions=${activeCommissions.joinToString().ifEmpty { "none" }}, " +
 			"island=${LocationTracker.currentIsland}/${LocationTracker.currentIslandSource}, " +

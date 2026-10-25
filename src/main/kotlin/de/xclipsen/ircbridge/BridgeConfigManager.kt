@@ -369,6 +369,8 @@ class BridgeConfigManager(
 		value.waypointChatEnabled = normalizedBoolean(value.waypointChatEnabled)
 		value.espModuleEnabled = normalizedBoolean(value.espModuleEnabled)
 		value.espRules = EspRule.normalizeRules(value.espRules)
+		value.espCategories = EspCategory.normalize(value.espCategories, value.espRules)
+		value.espRules = EspCategory.ordered(value.espRules, value.espCategories)
 		value.mobModelEntityType = normalizeEntityTypeId(value.mobModelEntityType)
 		value.mobModelVariant = normalizeMobModelVariant(value.mobModelVariant)
 		value.mobModelScale = value.mobModelScale.coerceIn(0.25f, 4.0f)

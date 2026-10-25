@@ -559,6 +559,7 @@ class XclipsenConfigScreen(
 		candidate.waypointChatEnabled = workingCopy.waypointChatEnabled
 		candidate.espModuleEnabled = workingCopy.espModuleEnabled
 		candidate.espRules = workingCopy.espRules.map(EspRule::copy).toMutableList()
+		candidate.espCategories = workingCopy.espCategories.map(EspCategory::copy).toMutableList()
 		candidate.mobModelModuleEnabled = workingCopy.mobModelModuleEnabled
 		candidate.mobModelVariant = workingCopy.mobModelVariant
 		candidate.mobModelBaby = workingCopy.mobModelBaby

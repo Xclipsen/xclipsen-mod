@@ -149,10 +149,61 @@ enum class EspRuleTemplate(
 	}
 }
 
+/** A named folder of ESP rules; switching it off pauses its rules without touching their own switches. */
+class EspCategory {
+	@JvmField var name: String = ""
+	@JvmField var enabled: Boolean = true
+	@JvmField var collapsed: Boolean = false
+
+	fun copy(): EspCategory = EspCategory().also {
+		it.name = name
+		it.enabled = enabled
+		it.collapsed = collapsed
+	}
+
+	companion object {
+		const val MAX_CATEGORIES = 16
+		const val MAX_NAME_LENGTH = 32
+
+		fun named(name: String): EspCategory = EspCategory().also { it.name = name }
+
+		fun find(categories: List<EspCategory>, name: String): EspCategory? =
+			if (name.isBlank()) null else categories.firstOrNull { it.name.equals(name, ignoreCase = true) }
+
+		/** A rule outside any category, or in an unknown one, only depends on its own switch. */
+		fun allowsRule(categories: List<EspCategory>?, rule: EspRule): Boolean = find(categories.orEmpty(), rule.category)?.enabled ?: true
+
+		/**
+		 * Cleans the category list and points every rule at an existing category, adding missing ones while there is room.
+		 * Mutates the rules' category names to the canonical spelling.
+		 */
+		fun normalize(source: List<EspCategory>?, rules: List<EspRule>): MutableList<EspCategory> {
+			val categories = mutableListOf<EspCategory>()
+			source.orEmpty().forEach { raw ->
+				val name = EspRule.cleanText(raw?.name, MAX_NAME_LENGTH)
+				if (name.isBlank() || categories.size >= MAX_CATEGORIES || find(categories, name) != null) return@forEach
+				categories += raw.copy().also { it.name = name }
+			}
+			rules.forEach { rule ->
+				if (rule.category.isBlank()) return@forEach
+				val existing = find(categories, rule.category)
+					?: if (categories.size < MAX_CATEGORIES) named(rule.category).also(categories::add) else null
+				rule.category = existing?.name.orEmpty()
+			}
+			return categories
+		}
+
+		/** Rules in list order: uncategorized first, then each category in order; the order inside a group is kept. */
+		fun ordered(rules: List<EspRule>, categories: List<EspCategory>): MutableList<EspRule> =
+			rules.sortedBy { rule -> find(categories, rule.category)?.let { categories.indexOf(it) + 1 } ?: 0 }.toMutableList()
+	}
+}
+
 class EspRule {
 	@JvmField var id: String = UUID.randomUUID().toString()
 	@JvmField var name: String = "New ESP Rule"
 	@JvmField var enabled: Boolean = true
+	@JvmField var category: String = ""
 	@JvmField var targetKind: EspTargetKind? = EspTargetKind.MOB
 	@JvmField var filterValue: String = ""
 	@JvmField var nameMatchMode: EspNameMatchMode? = EspNameMatchMode.CONTAINS
@@ -188,6 +239,7 @@ class EspRule {
 		it.id = id
 		it.name = name
 		it.enabled = enabled
+		it.category = category
 		it.targetKind = kind()
 		it.filterValue = filterValue
 		it.nameMatchMode = matchMode()
@@ -273,6 +325,7 @@ class EspRule {
 				val rule = sourceRule.copy()
 				rule.id = normalizedId(rule.id.orEmpty(), seenIds)
 				rule.name = cleanText(rule.name, MAX_NAME_LENGTH).ifBlank { "Invalid ESP Rule" }
+				rule.category = cleanText(rule.category, EspCategory.MAX_NAME_LENGTH)
 				rule.targetKind = rule.kind()
 				rule.nameMatchMode = rule.matchMode()
 				rule.filterValue = normalizeFilter(rule.kind(), rule.filterValue)
