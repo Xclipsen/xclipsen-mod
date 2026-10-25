@@ -5,12 +5,15 @@ class ActivityProfile() {
 	@JvmField var name: String = ""
 	@JvmField var commandBindings: MutableList<ProfileCommandBinding> = mutableListOf()
 	@JvmField var loadoutBindings: MutableList<ProfileLoadoutBinding> = mutableListOf()
+	/** [IslandType] names; entering one of these islands makes this profile the active one. */
+	@JvmField var autoIslands: MutableList<String> = mutableListOf()
 
 	fun copy(): ActivityProfile = ActivityProfile().also {
 		it.id = id
 		it.name = name
 		it.commandBindings = commandBindings.map(ProfileCommandBinding::copy).toMutableList()
 		it.loadoutBindings = loadoutBindings.map(ProfileLoadoutBinding::copy).toMutableList()
+		it.autoIslands = autoIslands.toMutableList()
 	}
 }
 

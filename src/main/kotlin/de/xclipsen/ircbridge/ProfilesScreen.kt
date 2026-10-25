@@ -5,6 +5,7 @@ import net.minecraft.client.gui.GuiGraphicsExtractor
 import net.minecraft.client.gui.components.AbstractButton
 import net.minecraft.client.gui.components.AbstractWidget
 import net.minecraft.client.gui.components.EditBox
+import net.minecraft.client.gui.components.Tooltip
 import net.minecraft.client.gui.components.events.GuiEventListener
 import net.minecraft.client.gui.narration.NarrationElementOutput
 import net.minecraft.client.gui.screens.Screen
@@ -15,12 +16,13 @@ import net.minecraft.client.input.MouseButtonEvent
 import net.minecraft.network.chat.Component
 import org.lwjgl.glfw.GLFW
 import java.io.IOException
+import java.time.Duration
 import java.util.Locale
 import java.util.UUID
 
 /**
  * The single Profiles screen: the profile list on the left, the selected profile's name, activation, command keybinds,
- * and loadout keybinds on the right. Every edit goes straight into a working copy that is only persisted on Save.
+ * loadout keybinds, and auto-activation islands on the right. Every edit goes straight into a working copy that is only persisted on Save.
  * The screen is purely local; only the runtime [ProfilesFeature] sends commands or clicks slots during gameplay.
  */
 class ProfilesScreen(
@@ -59,6 +61,7 @@ class ProfilesScreen(
 	private val profileRows = ArrayList<ProfileRowButton>()
 	private val commandRows = ArrayList<CommandRow>()
 	private val loadoutRows = ArrayList<LoadoutRow>()
+	private val islandChips = ArrayList<XclipsenChipButton>()
 	private lateinit var newButton: XclipsenChipButton
 	private lateinit var copyButton: XclipsenChipButton
 	private lateinit var deleteButton: XclipsenChipButton
@@ -185,6 +188,11 @@ class ProfilesScreen(
 			}
 		}
 		val handled = super.mouseClicked(click, doubled)
+		// The first click of a double-click already selected the row, so the second one only has to activate it.
+		if (doubled && click.button() == GLFW.GLFW_MOUSE_BUTTON_LEFT) {
+			val row = profileRows.indexOfFirst { it.visible && it.isMouseOver(x, y) }
+			if (row >= 0 && row == selectedIndex) setSelectedActive(true)
+		}
 		applyPendingFocus()
 		return handled
 	}
@@ -260,7 +268,8 @@ class ProfilesScreen(
 			{ "Active" },
 			{ selectedProfile()?.id?.let { it == activeId } == true },
 			::setSelectedActive,
-			"Only one profile is active at a time. Its keybinds work on Hypixel SkyBlock while the Profiles module is enabled.",
+			"Only one profile is active at a time. Its keybinds work on Hypixel SkyBlock while the Profiles module is enabled. " +
+				"Double-click a profile in the list to activate it.",
 		)
 		addBindingButton = XclipsenChipButton(
 			{ "+ Add keybind" },
@@ -268,6 +277,13 @@ class ProfilesScreen(
 			tooltip = "Add a command keybind, then press the key you want to use.",
 		)
 		for (slot in 1..ProfilesFeature.LOADOUT_SLOT_COUNT) loadoutRows += LoadoutRow(slot)
+		for (island in ProfilesFeature.selectableIslands()) {
+			islandChips += XclipsenChipButton(
+				{ WaypointFeature.islandDisplayName(island) },
+				{ toggleAutoIsland(island) },
+				selected = { selectedProfile()?.autoIslands?.contains(island.name) == true },
+			)
+		}
 		cancelButton = XclipsenChipButton({ "Cancel" }, ::onClose, tooltip = "Close without saving.")
 		saveButton = XclipsenChipButton({ "Save" }, ::save, style = XclipsenChipButton.Style.PRIMARY, tooltip = "Save and apply (Ctrl+S).")
 	}
@@ -297,6 +313,7 @@ class ProfilesScreen(
 			addRenderableWidget(row.keyButton)
 			addRenderableWidget(row.clearButton)
 		}
+		islandChips.forEach { addRenderableWidget(it) }
 		addRenderableWidget(cancelButton)
 		addRenderableWidget(saveButton)
 	}
@@ -463,6 +480,19 @@ class ProfilesScreen(
 					hint?.let { note(it, XclipsenUiTokens.TEXT_MUTED) }
 				}
 			}
+
+			y += SECTION_GAP
+			caption("Auto-activate on islands", profile.autoIslands.size.takeIf { it > 0 }?.toString())
+			note("Becomes active when you arrive on a selected island. You are on: ${currentIslandName()}", XclipsenUiTokens.TEXT_MUTED)
+			islandConflictHint(profile)?.let { note(it, XclipsenUiTokens.TEXT_MUTED) }
+			val columns = ((contentWidth + GAP) / (ISLAND_CHIP_MIN_WIDTH + GAP)).coerceAtLeast(1)
+			val chipWidth = (contentWidth - GAP * (columns - 1)) / columns
+			islandChips.forEachIndexed { index, chip ->
+				val column = index % columns
+				if (column == 0 && index > 0) y += XclipsenUiTokens.CONTROL_HEIGHT + GAP
+				place(chip, left + column * (chipWidth + GAP), y, chipWidth)
+			}
+			if (islandChips.isNotEmpty()) y += XclipsenUiTokens.CONTROL_HEIGHT + ROW_SPACING
 		}
 		editorContentHeight = y + editorScroll - b.viewportTop + 2
 
@@ -484,6 +514,7 @@ class ProfilesScreen(
 			add(row.keyButton)
 			add(row.clearButton)
 		}
+		addAll(islandChips)
 	}
 
 	private fun nameIssue(profile: ActivityProfile): String? {
@@ -538,6 +569,37 @@ class ProfilesScreen(
 		return "Also bound to ${conflicts.take(2).joinToString()}$extra"
 	}
 
+	/** Names the islands of [profile] that an earlier profile already claims; the earlier one wins there. */
+	private fun islandConflictHint(profile: ActivityProfile): String? {
+		val index = profiles.indexOf(profile)
+		val conflicts = profile.autoIslands.mapNotNull { island ->
+			profiles.take(index).firstOrNull { island in it.autoIslands }?.let { owner -> islandName(island) to displayName(owner) }
+		}
+		if (conflicts.isEmpty()) return null
+		val (island, owner) = conflicts.first()
+		val extra = if (conflicts.size > 1) " +${conflicts.size - 1}" else ""
+		return "$island$extra is also on $owner, which is higher in the list and wins"
+	}
+
+	private fun toggleAutoIsland(island: IslandType) {
+		val profile = selectedProfile() ?: return
+		if (!profile.autoIslands.remove(island.name)) {
+			profile.autoIslands += island.name
+			val order = ProfilesFeature.selectableIslands().map(IslandType::name)
+			profile.autoIslands.sortBy(order::indexOf)
+		}
+		clearStatus()
+		layoutAll()
+	}
+
+	private fun currentIslandName(): String = LocationTracker.currentIsland
+		.takeUnless { it == IslandType.NONE || it == IslandType.UNKNOWN }
+		?.let(WaypointFeature::islandDisplayName)
+		?: "unknown"
+
+	private fun islandName(raw: String): String =
+		IslandType.entries.firstOrNull { it.name == raw }?.let(WaypointFeature::islandDisplayName) ?: raw
+
 	private fun onNameChanged(value: String) {
 		val profile = selectedProfile() ?: return
 		profile.name = ProfilesFeature.normalizeProfileName(value)
@@ -580,13 +642,15 @@ class ProfilesScreen(
 			setStatus("The maximum of ${ProfilesFeature.MAX_PROFILES} profiles has been reached.", error = true)
 			return
 		}
+		// Islands stay with the original; a copy claiming the same islands would never win them.
 		val copy = source.copy().also {
 			it.id = UUID.randomUUID().toString()
 			it.name = copyName(source.name)
+			it.autoIslands = mutableListOf()
 		}
 		profiles.add(selectedIndex + 1, copy)
 		applySelection(selectedIndex + 1)
-		setStatus("Copied ${displayName(source)} as ${copy.name}.", error = false)
+		setStatus("Copied ${displayName(source)} as ${copy.name}${if (source.autoIslands.isEmpty()) "" else " without its islands"}.", error = false)
 	}
 
 	private fun deleteProfile() {
@@ -796,6 +860,7 @@ class ProfilesScreen(
 			}
 			.toMutableList()
 		saved.loadoutBindings = profile.loadoutBindings.map(ProfileLoadoutBinding::copy).toMutableList()
+		saved.autoIslands = profile.autoIslands.toMutableList()
 	}
 
 	private fun snapshot(): String = buildString {
@@ -810,6 +875,8 @@ class ProfilesScreen(
 			for (binding in profile.loadoutBindings.sortedBy(ProfileLoadoutBinding::loadoutSlot)) {
 				append(binding.loadoutSlot).append('=').append(binding.key).append(SEPARATOR)
 			}
+			append('\n')
+			profile.autoIslands.forEach { append(it).append(SEPARATOR) }
 			append('\n')
 		}
 	}
@@ -938,6 +1005,11 @@ class ProfilesScreen(
 	/** One focusable profile entry in the list; selecting it switches the editor. */
 	private inner class ProfileRowButton(private val index: Int) :
 		AbstractButton(0, 0, 100, ROW_HEIGHT, Component.empty()) {
+		init {
+			setTooltip(Tooltip.create(Component.literal("Double-click to make this profile active.")))
+			setTooltipDelay(Duration.ofMillis(ROW_TOOLTIP_DELAY_MS))
+		}
+
 		override fun onPress(input: InputWithModifiers) {
 			selectProfile(index)
 		}
@@ -1074,6 +1146,8 @@ class ProfilesScreen(
 		const val REMOVE_WIDTH = XclipsenUiTokens.CONTROL_HEIGHT
 		const val ADD_BUTTON_WIDTH = 120
 		const val INLINE_HINT_MIN_WIDTH = 70
+		const val ISLAND_CHIP_MIN_WIDTH = 104
+		const val ROW_TOOLTIP_DELAY_MS = 700L
 		const val SEPARATOR = '\u0000'
 		const val ACTIVE_MARKER = "ACTIVE"
 		const val EMPTY_STATE_TEXT = "No profiles yet — press + New"

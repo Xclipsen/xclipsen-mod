@@ -12,6 +12,8 @@ import net.minecraft.network.protocol.game.ServerboundContainerClosePacket
 import net.minecraft.world.inventory.ChestMenu
 import net.minecraft.world.inventory.ContainerInput
 import org.lwjgl.glfw.GLFW
+import org.slf4j.LoggerFactory
+import java.io.IOException
 import java.util.Locale
 import java.util.UUID
 
@@ -35,6 +37,8 @@ object ProfilesFeature {
 		GLFW.GLFW_KEY_TAB,
 	)
 
+	private val logger = LoggerFactory.getLogger(ProfilesFeature::class.java)
+
 	/** Mirrors the server's chat/command spam counter so simultaneous keybind commands never risk a spam kick. */
 	private var commandSpamScore = 0
 
@@ -56,6 +60,9 @@ object ProfilesFeature {
 	private var lastAutoCloseState = "idle"
 	private var lastConfirmationSource = "none"
 	private var lastConfirmationText = "none"
+	// The island the auto-swap last reacted to; cleared on world change so every arrival on an island counts.
+	private var lastAutoSwapIsland = IslandType.NONE
+	private var lastAutoSwapState = "idle"
 
 	fun normalizeConfig(config: BridgeConfig) {
 		val seenIds = hashSetOf<String>()
@@ -101,11 +108,13 @@ object ProfilesFeature {
 				}
 			}
 
+			val autoIslands = (profile.autoIslands ?: mutableListOf()).filterNotNull().toSet()
 			normalizedProfiles += ActivityProfile().also {
 				it.id = id
 				it.name = name
 				it.commandBindings = normalizedCommands
 				it.loadoutBindings = normalizedLoadouts.sortedBy(ProfileLoadoutBinding::loadoutSlot).toMutableList()
+				it.autoIslands = selectableIslands().map(IslandType::name).filterTo(mutableListOf()) { island -> island in autoIslands }
 			}
 		}
 		config.activityProfiles = normalizedProfiles
@@ -183,6 +192,7 @@ object ProfilesFeature {
 			if (client.screen != null) client.setScreen(null)
 		}
 		processQueuedLoadout(client, config)
+		processIslandAutoSwap(client, config)
 	}
 
 	/**
@@ -208,10 +218,18 @@ object ProfilesFeature {
 		lastAutoCloseState = "reset"
 		lastConfirmationSource = "none"
 		lastConfirmationText = "none"
+		lastAutoSwapIsland = IslandType.NONE
+		lastAutoSwapState = "reset"
 	}
 
 	fun activeProfile(config: BridgeConfig = XclipsenIrcBridgeClient.instance?.config() ?: BridgeConfig()): ActivityProfile? =
 		config.activityProfiles.firstOrNull { it.id == config.activeActivityProfileId }
+
+	fun selectableIslands(): List<IslandType> = WaypointFeature.selectableIslands()
+
+	/** The profile that claims [island]; when several do, the first one in the list wins. */
+	fun autoProfileFor(config: BridgeConfig, island: IslandType): ActivityProfile? =
+		config.activityProfiles.firstOrNull { island.name in it.autoIslands }
 
 	fun normalizeProfileName(value: String?): String = takeCodePoints(
 		normalizeVisibleText(value.orEmpty()),
@@ -259,7 +277,9 @@ object ProfilesFeature {
 			"hud=${config.profilesHudEnabled}, autoClose=${config.profilesAutoCloseLoadoutMenu}, preventReopen=${config.profilesPreventLoadoutReopen}, " +
 			"reopenGuard=${if (suppressReopenUntilClientTick >= clientTick) suppressReopenUntilClientTick - clientTick else 0}t, " +
 			"queuedLoadout=$queuedLoadoutSlot, awaitingLoadouts=${isAwaitingLoadoutsMenu()}, " +
-			"autoCloseState=$lastAutoCloseState, lastConfirmation=$lastConfirmationSource:$lastConfirmationText"
+			"autoCloseState=$lastAutoCloseState, lastConfirmation=$lastConfirmationSource:$lastConfirmationText, " +
+			"island=${LocationTracker.currentIsland}, autoProfile=${autoProfileFor(config, LocationTracker.currentIsland)?.name ?: "none"}, " +
+			"autoSwapState=$lastAutoSwapState"
 	}
 
 	private sealed interface LoadoutTarget {
@@ -373,6 +393,34 @@ object ProfilesFeature {
 				clickLoadout(client, screen, loadoutSlot, target.menuIndex, config)
 			}
 		}
+	}
+
+	/** Activates the profile assigned to the island the player just arrived on and saves the choice. */
+	private fun processIslandAutoSwap(client: Minecraft, config: BridgeConfig?) {
+		if (config == null || !config.profilesModuleEnabled || !LocationTracker.isOnHypixelSkyBlock) return
+		val island = LocationTracker.currentIsland
+		if (island == IslandType.NONE || island == IslandType.UNKNOWN || island == lastAutoSwapIsland) return
+		// Both editors hold a working copy whose Save would undo the swap, so wait until they are closed.
+		if (client.screen is ProfilesScreen || client.screen is XclipsenConfigScreen) return
+		lastAutoSwapIsland = island
+		val profile = autoProfileFor(config, island)
+		if (profile == null || profile.id == config.activeActivityProfileId) {
+			lastAutoSwapState = "kept:$island"
+			return
+		}
+		config.activeActivityProfileId = profile.id
+		clearLoadoutQueue()
+		lastAutoSwapState = "swapped:$island"
+		try {
+			XclipsenIrcBridgeClient.instance?.saveCurrentConfig()
+		} catch (exception: IOException) {
+			logger.warn("Failed to save the island profile swap.", exception)
+		}
+		client.player?.sendSystemMessage(
+			Component.literal("Profiles: ").withStyle(ChatFormatting.GRAY)
+				.append(Component.literal(profile.name).withStyle(ChatFormatting.AQUA))
+				.append(Component.literal(" is now active.").withStyle(ChatFormatting.GRAY)),
+		)
 	}
 
 	private fun isLoadoutsCommand(command: String): Boolean =
