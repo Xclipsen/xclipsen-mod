@@ -1,9 +1,7 @@
 package de.xclipsen.ircbridge
 
-import com.google.gson.Gson
 import com.google.gson.JsonParser
 import net.fabricmc.fabric.api.client.rendering.v1.level.LevelRenderContext
-import net.fabricmc.loader.api.FabricLoader
 import net.minecraft.client.Minecraft
 import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen
 import net.minecraft.core.component.DataComponents
@@ -15,39 +13,25 @@ import net.minecraft.world.level.block.state.BlockState
 import net.minecraft.world.phys.AABB
 import net.minecraft.world.phys.BlockHitResult
 import net.minecraft.world.phys.HitResult
-import org.slf4j.LoggerFactory
-import java.nio.charset.StandardCharsets
-import java.nio.file.Files
 import java.nio.file.Path
-import java.nio.file.StandardCopyOption
-import java.nio.file.StandardOpenOption
 import java.time.Instant
-import java.time.LocalDate
-import java.util.concurrent.ExecutorService
-import java.util.concurrent.Executors
-import java.util.concurrent.atomic.AtomicInteger
 import kotlin.math.abs
 import kotlin.math.max
 
 /**
  * Studies Hypixel's Mining Spread on the mining islands. Hypixel does not document which neighbours a spread breaks, so
  * every block the player mines is matched with the other blocks that break around it within a few ticks. Each break is
- * written as one JSON line for offline analysis and feeds a small model of the observed rule: a spread only takes blocks
- * of the mined ore family that touch air or bedrock on a side other than the mined block, picked evenly among the 26
- * surrounding blocks and reaching further out only when too few are left. The preview applies that rule to the block
- * under the crosshair.
+ * written as one JSON line for offline analysis and feeds a small model of the rule found in the recordings: a spread
+ * only takes blocks of the mined ore family that touch air on a face (bedrock does not count), never more than one block
+ * above or below the mined block, and never below the player's feet when the mined block is at or above them. It picks
+ * evenly within the nearest ring and only moves one ring further out when the ring runs out. The preview applies that
+ * rule to the block under the crosshair.
  *
  * Purely observes block updates the server already sends; nothing is sent to the server.
  */
 object MiningSpreadFeature {
-	private val LOGGER = LoggerFactory.getLogger("XclipsenMiningSpread")
-	private val GSON = Gson()
-	private val outputDir: Path = FabricLoader.getInstance().configDir.resolve("Xclipsen").resolve("mining-spread")
+	private val outputDir: Path = MiningDataWriter.directory("mining-spread")
 	private val modelPath: Path = outputDir.resolve("model.json")
-	private val writer: ExecutorService = Executors.newSingleThreadExecutor { runnable ->
-		Thread(runnable, "xclipsen-mining-spread-writer").apply { isDaemon = true }
-	}
-	private val pendingWrites = AtomicInteger()
 
 	private class Change(val pos: BlockPos, val oldState: BlockState, val newState: BlockState, val tick: Long) {
 		var claimed = false
@@ -58,12 +42,13 @@ object MiningSpreadFeature {
 		val oldState: BlockState,
 		val newState: BlockState,
 		val tick: Long,
+		val playerY: Double,
 		val context: Map<String, Any?>,
 	)
 
 	/**
-	 * Hit counts per neighbour offset. "same" counts eligible neighbours (mined family, touching air or bedrock), "other"
-	 * counts same-family neighbours enclosed on every side, which the rule says are never taken.
+	 * Hit counts per neighbour offset. "same" counts eligible neighbours (see [isEligible], same family, a face touching
+	 * air), "other" counts the same-family neighbours the rule excludes, which should never be taken.
 	 */
 	private class OffsetStats {
 		var sameChances = 0
@@ -108,18 +93,13 @@ object MiningSpreadFeature {
 	private var lastSpreadTick = 0L
 	private val preview = ArrayList<Pair<BlockPos, Double>>()
 	private var sessionBreaks = 0
-	private var droppedWrites = 0
 	private var lastState = "idle"
 
 	fun initialize() {
-		writer.execute {
-			val loaded = runCatching { if (Files.exists(modelPath)) readModel(Files.readString(modelPath, StandardCharsets.UTF_8)) else null }
-				.onFailure { LOGGER.warn("Could not read the Mining Spread model", it) }
-				.getOrNull()
-			Minecraft.getInstance().execute {
-				if (loaded != null && model.breaks == 0) model = loaded
-				modelLoaded = true
-			}
+		MiningDataWriter.readText(modelPath) { text ->
+			val loaded = text?.let { runCatching { readModel(it) }.getOrNull() }
+			if (loaded != null && model.breaks == 0) model = loaded
+			modelLoaded = true
 		}
 	}
 
@@ -169,6 +149,7 @@ object MiningSpreadFeature {
 				oldState = oldState,
 				newState = newState,
 				tick = tick,
+				playerY = player.y,
 				context = linkedMapOf(
 					"island" to island?.name,
 					"area" to LocationTracker.currentArea,
@@ -249,7 +230,7 @@ object MiningSpreadFeature {
 			"Mining Spread: ${m.breaks} breaks · ${"%.2f".format(average)} extra blocks each (≈ ${(average * 100).toInt()} Mining Spread) · ${m.ambiguousBreaks} overlapping",
 			"Where: face ${percent(m.ringHits[1], hits)} · edge ${percent(m.ringHits[2], hits)} · corner ${percent(m.ringHits[3], hits)} · " +
 				"further ${percent(m.outsideHits, hits)} · next to another spread block only ${percent(m.chainedHits, hits)}",
-			"Rule (same family, touching air or bedrock): ${m.ruleHits} spread blocks matched, ${m.ruleMisses} did not · blocks per break $histogram",
+			"Rule (same family, touching air, height rules): ${m.ruleHits} spread blocks matched, ${m.ruleMisses} did not · blocks per break $histogram",
 			"Eligible neighbours taken: ${percent(m.offsets.values.sumOf { it.sameHits }, m.offsets.values.sumOf { it.sameChances }.coerceAtLeast(1))} · " +
 				"enclosed same-family neighbours taken: ${m.offsets.values.sumOf { it.otherHits }} of ${m.offsets.values.sumOf { it.otherChances }}",
 			"Per family: " + m.families.entries.sortedByDescending { it.value[0] }.take(6)
@@ -279,7 +260,7 @@ object MiningSpreadFeature {
 			"island=${LocationTracker.currentIsland}, resolved=$island, active=$active, target=${targetPos?.toShortString() ?: "none"}, " +
 			"pendingBreaks=${pendingBreaks.size}, recentChanges=${recentChanges.size}, sessionBreaks=$sessionBreaks, skippedBreaks=$skippedBreaks, " +
 			"modelBreaks=${model.breaks}, modelLoaded=$modelLoaded, previewBlocks=${preview.size}, " +
-			"pendingWrites=${pendingWrites.get()}, droppedWrites=$droppedWrites, state=$lastState, packets=none"
+			"pendingWrites=${MiningDataWriter.pendingWrites()}, droppedWrites=${MiningDataWriter.droppedWrites}, state=$lastState, packets=none"
 	}
 
 	private fun finishPendingBreaks(client: Minecraft) {
@@ -357,12 +338,8 @@ object MiningSpreadFeature {
 		for (dx in -MODEL_RADIUS..MODEL_RADIUS) for (dy in -MODEL_RADIUS..MODEL_RADIUS) for (dz in -MODEL_RADIUS..MODEL_RADIUS) {
 			val state = stateAt(dx, dy, dz) ?: continue
 			if ((dx == 0 && dy == 0 && dz == 0) || !isMineable(state) || family(state) != minedFamily) continue
-			val eligible = FACES.any { (fx, fy, fz) ->
-				val nx = dx + fx
-				val ny = dy + fy
-				val nz = dz + fz
-				!(nx == 0 && ny == 0 && nz == 0) && stateAt(nx, ny, nz)?.let(::isOpen) == true
-			}
+			val eligible = isEligible(dy, event.anchor.y, event.playerY) &&
+				FACES.any { (fx, fy, fz) -> stateAt(dx + fx, dy + fy, dz + fz)?.isAir == true }
 			val key = offsetKey(dx, dy, dz)
 			val hit = key in hitOffsets
 			val stats = m.offsets.getOrPut(key, ::OffsetStats)
@@ -379,10 +356,8 @@ object MiningSpreadFeature {
 			val dy = change.pos.y - event.anchor.y
 			val dz = change.pos.z - event.anchor.z
 			val state = stateAt(dx, dy, dz) ?: continue
-			val exposed = FACES.any { (fx, fy, fz) ->
-				!(dx + fx == 0 && dy + fy == 0 && dz + fz == 0) && stateAt(dx + fx, dy + fy, dz + fz)?.let(::isOpen) == true
-			}
-			if (family(state) == minedFamily && exposed) m.ruleHits++ else m.ruleMisses++
+			val exposed = FACES.any { (fx, fy, fz) -> stateAt(dx + fx, dy + fy, dz + fz)?.isAir == true }
+			if (family(state) == minedFamily && exposed && isEligible(dy, event.anchor.y, event.playerY)) m.ruleHits++ else m.ruleMisses++
 		}
 		modelDirty = true
 	}
@@ -411,30 +386,14 @@ object MiningSpreadFeature {
 		line["neighbourhoodRadius"] = MODEL_RADIUS
 		line["neighbourhood"] = neighbourhood.map(::id)
 		line["palette"] = palette
-		val json = GSON.toJson(line) + "\n"
-		if (pendingWrites.get() >= MAX_PENDING_WRITES) {
-			droppedWrites++
-			return
-		}
-		pendingWrites.incrementAndGet()
-		val file = outputDir.resolve("spread-${LocalDate.now()}.jsonl")
-		writer.execute {
-			try {
-				Files.createDirectories(outputDir)
-				Files.writeString(file, json, StandardCharsets.UTF_8, StandardOpenOption.CREATE, StandardOpenOption.APPEND)
-			} catch (exception: Exception) {
-				LOGGER.warn("Could not append a Mining Spread record", exception)
-			} finally {
-				pendingWrites.decrementAndGet()
-			}
-		}
+		MiningDataWriter.appendLine(outputDir, "spread", line)
 	}
 
 	/**
-	 * Highlights the neighbours of the looked-at block that a spread can take: blocks of its ore family touching air or
-	 * bedrock on a side other than the looked-at block. On recorded data, splitting the expected extra blocks evenly over
-	 * those neighbours predicted the real hit rates closely; weighting by offset, height or block type did not improve it.
-	 * Whatever the first ring cannot take spills over to the next one.
+	 * Highlights the neighbours of the looked-at block that a spread can take (see [isEligible]: same ore family, a face
+	 * touching air, at most one block up or down, not below the feet when mining at foot level or higher). Recorded
+	 * breaks matched an even split of the expected extra blocks over the nearest ring, moving one ring out only when it
+	 * runs out; weighting by offset, height, block type or direction did not improve on it.
 	 */
 	private fun updatePreview(client: Minecraft, config: BridgeConfig) {
 		preview.clear()
@@ -448,23 +407,16 @@ object MiningSpreadFeature {
 		if (!isMineable(mined)) return
 		val minedFamily = family(mined)
 		val expected = expectedExtraBlocks(minedFamily) ?: return
-		val feet = player.blockPosition().below()
 		var remaining = expected
-		for (ring in 1..MODEL_RADIUS) {
+		for (ring in 1..PREVIEW_RADIUS) {
 			if (remaining <= 0.0) break
 			val candidates = ArrayList<BlockPos>()
-			for (dx in -ring..ring) for (dy in -ring..ring) for (dz in -ring..ring) {
-				if (max(max(abs(dx), abs(dy)), abs(dz)) != ring) continue
+			for (dx in -ring..ring) for (dy in -MAX_SPREAD_DY..MAX_SPREAD_DY) for (dz in -ring..ring) {
+				if (max(max(abs(dx), abs(dy)), abs(dz)) != ring || !isEligible(dy, origin.y, player.y)) continue
 				val pos = origin.offset(dx, dy, dz)
-				// Hypixel never spreads into the block under the player's feet unless the player looks down.
-				if (pos == feet && player.xRot <= 0.0f) continue
 				val state = level.getBlockState(pos)
 				if (!isMineable(state) || family(state) != minedFamily) continue
-				val exposed = FACES.any { (fx, fy, fz) ->
-					val side = pos.offset(fx, fy, fz)
-					side != origin && isOpen(level.getBlockState(side))
-				}
-				if (exposed) candidates += pos.immutable()
+				if (FACES.any { (fx, fy, fz) -> level.getBlockState(pos.offset(fx, fy, fz)).isAir }) candidates += pos.immutable()
 			}
 			if (candidates.isEmpty()) continue
 			val chance = (remaining / candidates.size).coerceAtMost(1.0)
@@ -474,6 +426,13 @@ object MiningSpreadFeature {
 	}
 
 	/**
+	 * Height part of the spread rule: at most [MAX_SPREAD_DY] above or below the mined block, and nothing below the
+	 * player's feet (compared with the exact feet height, so carpets count) when the mined block is at or above them.
+	 */
+	private fun isEligible(dy: Int, minedY: Int, playerY: Double): Boolean =
+		abs(dy) <= MAX_SPREAD_DY && !(minedY >= playerY && minedY + dy < playerY)
+
+	/**
 	 * The stats menu shows the base Mining Spread; bonuses that only apply to some blocks, such as Mole on Hard Stone, only
 	 * show in what was measured. Measured averages run a little low because some breaks have too few neighbours to take,
 	 * so the larger of the two wins.
@@ -481,7 +440,12 @@ object MiningSpreadFeature {
 	private fun expectedExtraBlocks(family: String): Double? {
 		val measured = model.families[family]?.takeIf { it[0] >= MIN_FAMILY_BREAKS }?.let { it[1].toDouble() / it[0] }
 		val menu = model.menuSpread?.let { it / 100.0 }
-		return listOfNotNull(measured, menu).maxOrNull()
+		measured?.let { return max(it, menu ?: 0.0) }
+		menu?.let { return it }
+		// Rare ores such as Titanium share the player's stat with the common ones, so their pooled average stands in.
+		val pooled = model.families.filterKeys { it !in HARD_STONE_FAMILIES }.values
+		val breaks = pooled.sumOf { it[0] }
+		return if (breaks >= MIN_FAMILY_BREAKS) pooled.sumOf { it[1] }.toDouble() / breaks else null
 	}
 
 	/** Reads "Mining Spread 259" from the Mining Stats item of the SkyBlock stats menu the player opened. */
@@ -490,7 +454,7 @@ object MiningSpreadFeature {
 		for (slot in screen.menu.slots) {
 			val lore = slot.item.get(DataComponents.LORE)?.lines() ?: continue
 			for (line in lore) {
-				val match = MENU_SPREAD_PATTERN.matchEntire(line.string) ?: continue
+				val match = MENU_SPREAD_PATTERN.find(line.string) ?: continue
 				val value = match.groupValues[1].replace(",", "").toDoubleOrNull()?.takeIf { it in 0.0..MAX_MINING_SPREAD } ?: continue
 				if (value != model.menuSpread) {
 					model.menuSpread = value
@@ -504,7 +468,8 @@ object MiningSpreadFeature {
 	private fun saveModel() {
 		modelDirty = false
 		val m = model
-		val json = GSON.toJson(
+		MiningDataWriter.writeJson(
+			modelPath,
 			linkedMapOf(
 				"schemaVersion" to MODEL_SCHEMA,
 				"menuSpread" to m.menuSpread,
@@ -523,24 +488,14 @@ object MiningSpreadFeature {
 				},
 			),
 		)
-		writer.execute {
-			try {
-				Files.createDirectories(outputDir)
-				val temporary = modelPath.resolveSibling(".model.json.tmp")
-				Files.writeString(temporary, json, StandardCharsets.UTF_8)
-				Files.move(temporary, modelPath, StandardCopyOption.REPLACE_EXISTING)
-			} catch (exception: Exception) {
-				LOGGER.warn("Could not save the Mining Spread model", exception)
-			}
-		}
 	}
 
 	private fun readModel(text: String): Model {
 		val json = JsonParser.parseString(text).asJsonObject
 		// Version 1 split hits by exact block instead of family; its counts cannot be converted, the JSONL logs still can.
-		// Version 2 counted every same-family neighbour per offset; its break counts stay, its offsets are relearned.
+		// Versions 2 and 3 used older eligibility rules; their break counts stay, offsets and rule counters are relearned.
 		val schema = json.get("schemaVersion")?.asInt
-		if (schema != MODEL_SCHEMA && schema != 2) return Model()
+		if (schema != MODEL_SCHEMA && schema != 2 && schema != 3) return Model()
 		return Model().apply {
 			menuSpread = json.get("menuSpread")?.takeUnless { it.isJsonNull }?.asDouble?.takeIf { it in 0.0..MAX_MINING_SPREAD }
 			json.getAsJsonObject("families")?.entrySet()?.forEach { (name, value) ->
@@ -554,8 +509,10 @@ object MiningSpreadFeature {
 			chainedHits = json.get("chainedHits")?.asInt?.coerceAtLeast(0) ?: 0
 			json.getAsJsonArray("countHistogram")?.forEachIndexed { index, value -> if (index < HISTOGRAM_SIZE) countHistogram[index] = value.asInt.coerceAtLeast(0) }
 			json.getAsJsonArray("ringHits")?.forEachIndexed { index, value -> if (index < ringHits.size) ringHits[index] = value.asInt.coerceAtLeast(0) }
-			ruleHits = json.get("ruleHits")?.asInt?.coerceAtLeast(0) ?: 0
-			ruleMisses = json.get("ruleMisses")?.asInt?.coerceAtLeast(0) ?: 0
+			if (schema == MODEL_SCHEMA) {
+				ruleHits = json.get("ruleHits")?.asInt?.coerceAtLeast(0) ?: 0
+				ruleMisses = json.get("ruleMisses")?.asInt?.coerceAtLeast(0) ?: 0
+			}
 			if (schema == MODEL_SCHEMA) json.getAsJsonArray("offsets")?.forEach { entry ->
 				val values = entry.asJsonArray.map { it.asInt }
 				if (values.size != 5 || values.drop(1).any { it < 0 }) return@forEach
@@ -588,9 +545,6 @@ object MiningSpreadFeature {
 	private fun isMined(oldState: BlockState, newState: BlockState): Boolean =
 		isMineable(oldState) && (newState.isAir || newState.`is`(Blocks.BEDROCK))
 
-	/** Air or a mined block waiting to regenerate; a neighbour touching one is exposed. */
-	private fun isOpen(state: BlockState): Boolean = state.isAir || state.`is`(Blocks.BEDROCK)
-
 	private fun isMineable(state: BlockState): Boolean = !state.isAir && !state.`is`(Blocks.BEDROCK) && state.fluidState.isEmpty
 
 	/** Hypixel ores made of several blocks count as one family; any other block is its own family. */
@@ -616,7 +570,9 @@ object MiningSpreadFeature {
 	private fun round(value: Double): Double = Math.round(value * 100.0) / 100.0
 
 	private const val SPREAD_RADIUS = 4
-	private const val MODEL_RADIUS = 2
+	private const val MODEL_RADIUS = 3
+	private const val PREVIEW_RADIUS = 3
+	private const val MAX_SPREAD_DY = 1
 	private const val NEIGHBOURHOOD_SIZE = (MODEL_RADIUS * 2 + 1) * (MODEL_RADIUS * 2 + 1) * (MODEL_RADIUS * 2 + 1)
 	private const val OFFSET_BIAS = 8
 	private const val OFFSET_SPAN = 17
@@ -627,16 +583,17 @@ object MiningSpreadFeature {
 	private const val MAX_RECENT_ANCHORS = 16
 	private const val CHANGE_TTL_TICKS = 40L
 	private const val MAX_RECENT_CHANGES = 4096
-	private const val MAX_PENDING_WRITES = 256
 	private const val HISTOGRAM_SIZE = 21
 	private const val MIN_CHANCES = 5
 	private const val MIN_FAMILY_BREAKS = 10
-	private const val MODEL_SCHEMA = 3
+	private const val MODEL_SCHEMA = 4
 	private const val MODEL_SIDE = MODEL_RADIUS * 2 + 1
 	private val FACES = listOf(Triple(1, 0, 0), Triple(-1, 0, 0), Triple(0, 1, 0), Triple(0, -1, 0), Triple(0, 0, 1), Triple(0, 0, -1))
 	private const val MENU_SCAN_INTERVAL_TICKS = 10L
 	private const val MAX_MINING_SPREAD = 10_000.0
-	private val MENU_SPREAD_PATTERN = Regex("""\s*Mining Spread\s+([\d,]+(?:\.\d+)?)\s*""")
+	// The stat line starts with an icon glyph, e.g. "\uE016 Mining Spread 259", so the name is matched anywhere.
+	private val MENU_SPREAD_PATTERN = Regex("""(?:^|[^A-Za-z])Mining Spread:?\s+([\d,]+(?:\.\d+)?)""")
+	private val HARD_STONE_FAMILIES = setOf("stone")
 	private val FAMILIES = mapOf(
 		Blocks.GRAY_WOOL to "mithril",
 		Blocks.CYAN_TERRACOTTA to "mithril",
