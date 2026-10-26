@@ -175,6 +175,11 @@ object MiningSpreadAdvisor {
 		val tracerStart = XclipsenWorldRenderUtils.crosshairStart(context, cameraPos, TRACER_START_OFFSET)
 		val tracerChannels = ClientColor.rgbFloatChannels(BEST_COLOR)
 		XclipsenWorldRenderUtils.drawLine(matrices.last(), lines, tracerStart, Vec3.atCenterOf(first.pos), tracerChannels.red, tracerChannels.green, tracerChannels.blue, TRACER_ALPHA, LINE_WIDTH)
+		// A second leg from the next block to the follow-up shows the planned order.
+		followUp?.let {
+			val followChannels = ClientColor.rgbFloatChannels(NEXT_COLOR)
+			XclipsenWorldRenderUtils.drawLine(matrices.last(), lines, Vec3.atCenterOf(first.pos), Vec3.atCenterOf(it.pos), followChannels.red, followChannels.green, followChannels.blue, TRACER_ALPHA, LINE_WIDTH)
+		}
 		consumers.endBatch(fillLayer)
 		consumers.endBatch(lineLayer)
 		matrices.popPose()
