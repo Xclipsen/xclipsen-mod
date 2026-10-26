@@ -16,6 +16,7 @@ enum class EspTargetKind(
 	DROPPED_ITEM("Dropped Item", "Dropped items of one item ID such as minecraft:paper."),
 	BLOCK("Block", "Placed blocks of one block ID such as minecraft:polished_diorite."),
 	DISPLAY("Display", "Block or item display entities showing one block or item ID."),
+	SKIN("Skin", "NPCs, players and mobs whose skin or worn head has one texture. Pick it from the skins nearby."),
 
 	// Legacy values from older configs; normalizeRules() migrates them to MOB or DISPLAY.
 	ENTITY_TYPE("Mob", ""),
@@ -30,7 +31,7 @@ enum class EspTargetKind(
 	}
 
 	companion object {
-		val selectable: List<EspTargetKind> = listOf(HYPIXEL_MOB, NAME, MOB, PLAYER, DROPPED_ITEM, BLOCK, DISPLAY)
+		val selectable: List<EspTargetKind> = listOf(HYPIXEL_MOB, NAME, MOB, PLAYER, DROPPED_ITEM, BLOCK, DISPLAY, SKIN)
 	}
 }
 
@@ -273,6 +274,7 @@ class EspRule {
 		if (name.isBlank()) return "Rule name is required."
 		if (name.length > MAX_NAME_LENGTH) return "Rule name is too long."
 		if (requiresFilter(kind()) && filterValue.isBlank()) return if (kind() == EspTargetKind.NAME) "Enter a name to match." else "Enter an ID to match."
+		if (kind() == EspTargetKind.SKIN && filterValue.isNotBlank() && !EspSkins.isTextureId(filterValue)) return "Pick a skin nearby or paste its texture ID."
 		if (kind() != EspTargetKind.NAME && filterValue.isNotBlank() && !isValidRegistryFilter(kind(), filterValue)) {
 			return "Unknown ID: $filterValue"
 		}
@@ -391,6 +393,7 @@ class EspRule {
 
 		fun isValidRegistryFilter(kind: EspTargetKind, raw: String): Boolean {
 			if (kind == EspTargetKind.HYPIXEL_MOB) return EspHypixelMobGroup.fromId(raw) != null
+			if (kind == EspTargetKind.SKIN) return EspSkins.isTextureId(raw)
 			val id = Identifier.tryParse(normalizeRegistryText(raw)) ?: return false
 			return when (kind.canonical()) {
 				EspTargetKind.MOB -> BuiltInRegistries.ENTITY_TYPE.containsKey(id)
@@ -405,6 +408,7 @@ class EspRule {
 			EspTargetKind.NAME -> cleanText(raw, 128)
 			EspTargetKind.HYPIXEL_MOB -> EspHypixelMobGroup.fromId(cleanText(raw, 128))?.id
 				?: cleanText(raw, 128).lowercase(Locale.ROOT)
+			EspTargetKind.SKIN -> EspSkins.normalizeTexture(cleanText(raw, 128))
 			else -> normalizeRegistryText(cleanText(raw, 128))
 		}
 

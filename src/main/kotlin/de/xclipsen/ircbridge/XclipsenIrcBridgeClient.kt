@@ -810,7 +810,7 @@ class XclipsenIrcBridgeClient : ClientModInitializer {
 				if (!requireDevMode(context)) {
 					0
 				} else {
-					context.source.sendFeedback(Component.literal("$name: ${status()}"))
+					DevStatusFormatter.format(name, status()).forEach(context.source::sendFeedback)
 					1
 				}
 			},

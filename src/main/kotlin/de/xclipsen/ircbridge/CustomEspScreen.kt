@@ -84,6 +84,7 @@ class CustomEspScreen(
 	private val kindChips = ArrayList<XclipsenChipButton>()
 	private val groupChips = ArrayList<XclipsenChipButton>()
 	private lateinit var filterField: EditBox
+	private lateinit var skinPickButton: XclipsenChipButton
 	private val matchChips = ArrayList<XclipsenChipButton>()
 	private lateinit var caseToggle: XclipsenToggleButton
 	private lateinit var nametagToggle: XclipsenToggleButton
@@ -106,6 +107,7 @@ class CustomEspScreen(
 	private val sheetWidgets = ArrayList<AbstractWidget>()
 	private val sheetFooter = ArrayList<AbstractWidget>()
 	private val islandChips = ArrayList<Pair<IslandType, XclipsenChipButton>>()
+	private val skinChips = ArrayList<Pair<EspSkins.Group, XclipsenChipButton>>()
 	private var islandSearchField: EditBox? = null
 	private var newCategoryChip: XclipsenChipButton? = null
 
@@ -186,6 +188,12 @@ class CustomEspScreen(
 			selectedRule()?.let { it.filterValue = EspRule.normalizeFilter(it.kind(), value) }
 			suggestionIndex = -1
 		}
+		skinPickButton = formChip(
+			label = { "Pick a skin nearby" },
+			press = { openSheet(Sheet.SKINS) },
+			icon = { cachedIcon("kind:SKIN") { ItemStack(kindItem(EspTargetKind.SKIN)) } },
+			tooltip = "Shows the NPC and mob skins around you with a head preview.",
+		)
 		EspNameMatchMode.entries.forEach { mode ->
 			matchChips += formChip(
 				label = { matchModeLabel(mode) },
@@ -631,6 +639,10 @@ class CustomEspScreen(
 			when (rule.kind()) {
 				EspTargetKind.HYPIXEL_MOB -> flow(groupChips, 96)
 				EspTargetKind.PLAYER -> note("Every player entity nearby, including Hypixel NPCs.")
+				EspTargetKind.SKIN -> {
+					flow(listOf(skinPickButton), 1)
+					flow(listOf(filterField), 1)
+				}
 				EspTargetKind.NAME -> {
 					flow(listOf(filterField), 1)
 					flow(matchChips, 72)
@@ -709,6 +721,15 @@ class CustomEspScreen(
 				}
 				flow(matches, 104, XclipsenUiTokens.CONTROL_HEIGHT)
 			}
+			Sheet.SKINS -> {
+				heading("SKINS NEARBY")
+				note("Click a skin to use it. Heads load from Mojang, so a few can stay blank at first.", XclipsenUiTokens.TEXT_MUTED)
+				EspSkins.Group.entries.forEach { group ->
+					val groupChips = skinChips.filter { it.first == group }.map { it.second }
+					heading(group.displayName.uppercase(Locale.ROOT))
+					if (groupChips.isEmpty()) note("None in sight.", XclipsenUiTokens.TEXT_MUTED) else flow(groupChips, 120, TEMPLATE_HEIGHT)
+				}
+			}
 			Sheet.CATEGORY -> {
 				heading("CATEGORY")
 				note("Pick where this rule lives. Dragging it in the list works too.", XclipsenUiTokens.TEXT_MUTED)
@@ -762,6 +783,7 @@ class CustomEspScreen(
 		sheetWidgets.clear()
 		sheetFooter.clear()
 		islandChips.clear()
+		skinChips.clear()
 		islandSearchField = null
 		newCategoryChip = null
 		pendingIsland = null
@@ -815,6 +837,19 @@ class CustomEspScreen(
 					},
 					tooltip = "Clear the selection so the rule works everywhere.",
 				)
+				sheetFooter += sheetChip(label = { "Done" }, press = ::closeSheet, style = XclipsenChipButton.Style.PRIMARY)
+			}
+			Sheet.SKINS -> {
+				EspSkins.nearbySkins().forEach { sample ->
+					skinChips += sample.group to sheetChip(
+						label = { sample.label },
+						press = { pickSkin(sample) },
+						selected = { selectedRule()?.filterValue == sample.texture },
+						icon = { cachedIcon("skin:${sample.texture}") { EspSkins.headStack(sample.texture) } },
+						tooltip = "${sample.label} · ${"%.0f".format(sample.distance)} blocks away · texture ${sample.texture.take(16)}…",
+					)
+				}
+				sheetFooter += sheetChip(label = { "Refresh" }, press = ::buildSheet, tooltip = "Look again for skins around you.")
 				sheetFooter += sheetChip(label = { "Done" }, press = ::closeSheet, style = XclipsenChipButton.Style.PRIMARY)
 			}
 			Sheet.CATEGORY -> {
@@ -1517,11 +1552,22 @@ class CustomEspScreen(
 		}
 	}
 
+	/** Uses a nearby skin for the selected rule; a still default rule name takes the skin's label. */
+	private fun pickSkin(sample: EspSkins.Sample) {
+		val rule = selectedRule() ?: return
+		rule.filterValue = sample.texture
+		if (rule.name == "New ${EspTargetKind.SKIN.displayName} Rule" || rule.name.isBlank()) rule.name = EspRule.cleanText(sample.label, EspRule.MAX_NAME_LENGTH)
+		closeSheet()
+		loadSelectedRule()
+		setStatus("Using the skin of ${sample.label}.", error = false)
+	}
+
 	private fun ruleSubtitle(rule: EspRule): String {
 		val target = when (rule.kind()) {
 			EspTargetKind.HYPIXEL_MOB -> EspHypixelMobGroup.fromId(rule.filterValue)?.displayName ?: "?"
 			EspTargetKind.NAME -> "\"${rule.filterValue}\""
 			EspTargetKind.PLAYER -> "all"
+			EspTargetKind.SKIN -> rule.filterValue.take(SKIN_SUBTITLE_CHARS).ifBlank { "?" }
 			EspTargetKind.MOB -> rule.filterValue.removePrefix("minecraft:").ifBlank { "all" }
 			else -> rule.filterValue.removePrefix("minecraft:").ifBlank { "?" }
 		}
@@ -1540,6 +1586,7 @@ class CustomEspScreen(
 		EspTargetKind.DROPPED_ITEM -> "Item ID, e.g. paper"
 		EspTargetKind.BLOCK -> "Block ID, e.g. polished_diorite"
 		EspTargetKind.DISPLAY -> "Block or item ID, e.g. player_head"
+		EspTargetKind.SKIN -> "Texture ID or textures.minecraft.net URL"
 		else -> ""
 	}
 
@@ -1564,6 +1611,7 @@ class CustomEspScreen(
 	private fun ruleIcon(rule: EspRule): ItemStack = cachedIcon("${rule.kind().name}|${rule.filterValue}") { resolveIcon(rule.kind(), rule.filterValue) }
 
 	private fun resolveIcon(kind: EspTargetKind, filter: String): ItemStack {
+		if (kind == EspTargetKind.SKIN) return if (EspSkins.isTextureId(filter)) EspSkins.headStack(filter) else ItemStack(kindItem(kind))
 		val id = Identifier.tryParse(filter)
 		val item: Item? = when (kind) {
 			EspTargetKind.HYPIXEL_MOB -> EspHypixelMobGroup.fromId(filter)?.let(::groupItem)
@@ -1590,6 +1638,7 @@ class CustomEspScreen(
 		EspTargetKind.PLAYER -> Items.PLAYER_HEAD
 		EspTargetKind.DROPPED_ITEM -> Items.DIAMOND
 		EspTargetKind.BLOCK -> Items.GRASS_BLOCK
+		EspTargetKind.SKIN -> Items.PAINTING
 		else -> Items.ITEM_FRAME
 	}
 
@@ -1744,7 +1793,7 @@ class CustomEspScreen(
 		var active = false
 	}
 
-	private enum class Sheet { NONE, TEMPLATES, ISLANDS, CONDITIONS, CATEGORY }
+	private enum class Sheet { NONE, TEMPLATES, ISLANDS, CONDITIONS, CATEGORY, SKINS }
 
 	private data class Suggestion(val value: String, val label: String, val icon: ItemStack?)
 
@@ -1798,6 +1847,7 @@ class CustomEspScreen(
 		const val COLOR_POPUP_HEIGHT = 140
 		val SNAPSHOT_GSON = Gson()
 		val LOGGER: Logger = LoggerFactory.getLogger("XclipsenCustomEsp")
+		const val SKIN_SUBTITLE_CHARS = 10
 		val REGISTRY_KINDS = setOf(EspTargetKind.MOB, EspTargetKind.DROPPED_ITEM, EspTargetKind.BLOCK, EspTargetKind.DISPLAY)
 	}
 }

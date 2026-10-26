@@ -5,6 +5,7 @@ import com.mojang.blaze3d.vertex.VertexConsumer
 import net.fabricmc.fabric.api.client.rendering.v1.level.LevelRenderContext
 import de.xclipsen.ircbridge.mixin.BossHealthOverlayAccessor
 import it.unimi.dsi.fastutil.ints.Int2IntOpenHashMap
+import it.unimi.dsi.fastutil.ints.Int2ObjectOpenHashMap
 import net.minecraft.client.Minecraft
 import net.minecraft.client.multiplayer.ClientLevel
 import net.minecraft.client.render.XclipsenRenderLayers
@@ -73,6 +74,8 @@ object CustomEspFeature {
 	private var activeBlockTargets: Set<Block> = emptySet()
 	private var blockCandidateLimit = 0
 	private var incrementalBlockUpdates = 0
+	// Skin texture per entity for the current scan, so several Skin rules decode each profile once.
+	private val skinTextures = Int2ObjectOpenHashMap<String>()
 
 	fun onConfigChanged() {
 		val config = XclipsenIrcBridgeClient.instance?.config()
@@ -82,7 +85,7 @@ object CustomEspFeature {
 			emptyList()
 		}
 		ruleIdentifiers = rules.mapNotNull { rule ->
-			if (rule.kind() == EspTargetKind.NAME || rule.kind() == EspTargetKind.HYPIXEL_MOB) return@mapNotNull null
+			if (rule.kind() == EspTargetKind.NAME || rule.kind() == EspTargetKind.HYPIXEL_MOB || rule.kind() == EspTargetKind.SKIN) return@mapNotNull null
 			Identifier.tryParse(rule.filterValue)?.let { rule.id to it }
 		}.toMap()
 		nameFilters = rules.filter { it.kind() == EspTargetKind.NAME }.associate { it.id to normalizedNameFilter(it) }
@@ -344,6 +347,7 @@ object CustomEspFeature {
 		val displayPositionsByRule = mutableMapOf<String, MutableSet<DisplayPositionKey>>()
 		var collapsedDisplays = 0
 
+		skinTextures.clear()
 		for (entity in entities) {
 			if (entity === player) {
 				continue
@@ -386,6 +390,7 @@ object CustomEspFeature {
 			}
 			EspTargetKind.HYPIXEL_MOB -> matchesHypixelMob(rule, entity, labels, isAssociatedLabel)
 			EspTargetKind.PLAYER -> entity is Player
+			EspTargetKind.SKIN -> skinTextures.getOrPut(entity.id) { EspSkins.textureOf(entity).orEmpty() } == rule.filterValue
 			EspTargetKind.DROPPED_ITEM -> entity is ItemEntity && BuiltInRegistries.ITEM.getKey(entity.item.item) == ruleIdentifiers[rule.id]
 			EspTargetKind.DISPLAY -> when (entity) {
 				is Display.BlockDisplay -> entity.blockRenderState()?.blockState()?.block
