@@ -8,6 +8,7 @@ import net.minecraft.world.level.ClipContext
 import net.minecraft.world.level.block.Blocks
 import net.minecraft.world.level.block.state.BlockState
 import net.minecraft.world.phys.AABB
+import net.minecraft.world.phys.BlockHitResult
 import net.minecraft.world.phys.HitResult
 import net.minecraft.world.phys.Vec3
 import kotlin.math.abs
@@ -29,11 +30,20 @@ object MiningSpreadAdvisor {
 	private var best: Pick? = null
 	private var followUp: Pick? = null
 	private var lastState = "idle"
+	/** Where the player stood when the current recommendation was chosen. */
+	private var lockPlayerPos: Vec3? = null
+	/** An ore the player started mining instead of the recommendation. */
+	private var manualTarget: BlockPos? = null
 
 	// Snapshot of the cube around the player; positions outside count as solid, unminable blocks.
 	private var snapshotOrigin = BlockPos.ZERO
 	private var snapshot: Array<BlockState> = emptyArray()
 
+	/**
+	 * Keeps a recommendation steady: the marked block stays until it is mined (then the follow-up moves up), the player
+	 * mines a different ore on purpose (the advisor steps aside until that break is done), the player walks away, or the
+	 * block stops being reachable and visible. Only then is a new block chosen.
+	 */
 	fun update(client: Minecraft) {
 		val level = client.level ?: return clear("no world")
 		val player = client.player ?: return clear("no player")
@@ -59,42 +69,97 @@ object MiningSpreadAdvisor {
 		}
 		val playerY = player.y
 		val view = View()
-
-		val candidates = ArrayList<Pair<BlockPos, Double>>()
-		for (dx in -REACH_RADIUS..REACH_RADIUS) for (dy in -REACH_RADIUS..REACH_RADIUS) for (dz in -REACH_RADIUS..REACH_RADIUS) {
-			val pos = origin.offset(dx, dy, dz)
-			if (!isTarget(pos, view, eye, reach)) continue
-			candidates += pos to expectedBlocks(pos, view, playerY)
+		val candidates by lazy {
+			val found = ArrayList<Pair<BlockPos, Double>>()
+			for (dx in -REACH_RADIUS..REACH_RADIUS) for (dy in -REACH_RADIUS..REACH_RADIUS) for (dz in -REACH_RADIUS..REACH_RADIUS) {
+				val pos = origin.offset(dx, dy, dz)
+				if (isTarget(pos, view, eye, reach)) found += pos to expectedBlocks(pos, view, playerY)
+			}
+			found
 		}
+		fun valid(pick: Pick?): Boolean = pick != null && isTarget(pick.pos, view, eye, reach) && visible(pick.pos)
+		fun refreshed(pick: Pick): Pick = Pick(pick.pos, expectedBlocks(pick.pos, view, playerY))
+		/** The best visible block once [first] and its likely spread have turned into bedrock. */
+		fun followUpFor(first: BlockPos): Pick? {
+			val after = View(simulateBreak(first, view, playerY))
+			val options = candidates.asSequence()
+				.map { it.first }
+				.filter { it != first && !after.isBedrock(it) && isTarget(it, after, eye, reach) }
+				.map { it to expectedBlocks(it, after, playerY) }
+				.toList()
+			val bestNext = options.maxOfOrNull { it.second } ?: return null
+			val (near, rest) = options.partition { it.second >= bestNext - NEAR_BEST_TOLERANCE }
+			return (near.sortedByDescending { aim(it.first) } + rest.sortedByDescending { it.second })
+				.take(MAX_RAYCASTS)
+				.firstOrNull { visible(it.first) }
+				?.let { Pick(it.first, it.second) }
+		}
+
+		val hit = client.hitResult as? BlockHitResult
+		val attacked = hit?.takeIf { client.options.keyAttack.isDown && it.type == HitResult.Type.BLOCK }?.blockPos?.immutable()
+		val attackedOre = attacked?.takeIf { HypixelOres.spreadFamily(level.getBlockState(it)) != null }
+
+		// The player mining a different ore on purpose: step aside until that block is done, then start fresh.
+		manualTarget?.let { chosen ->
+			if (attackedOre == chosen) {
+				best = null
+				followUp = null
+				lastState = "following your choice"
+				return
+			}
+			manualTarget = null
+			lockPlayerPos = null
+		}
+		val current = best
+		val next = followUp
+		if (attackedOre != null && current != null && attackedOre != current.pos) {
+			if (next != null && attackedOre == next.pos) {
+				// Starting on the follow-up first just swaps the order.
+				best = refreshed(next)
+				followUp = followUpFor(next.pos)
+				lastState = "follow-up taken first"
+			} else {
+				manualTarget = attackedOre
+				best = null
+				followUp = null
+				lastState = "following your choice"
+			}
+			return
+		}
+
+		val stayedNear = lockPlayerPos?.let { player.position().distanceTo(it) <= MOVE_UNLOCK_DISTANCE } == true
+		if (stayedNear && current != null) {
+			if (valid(current)) {
+				best = refreshed(current)
+				followUp = next?.takeIf { it.pos != current.pos && valid(it) }?.let(::refreshed) ?: followUpFor(current.pos)
+				lastState = "holding ${current.pos.toShortString()}"
+				return
+			}
+			// The marked block was mined (or changed); the follow-up moves up when it is still good.
+			if (valid(next)) {
+				best = refreshed(next!!)
+				followUp = followUpFor(next.pos)
+				lastState = "follow-up moved up"
+				return
+			}
+		}
+
 		if (candidates.isEmpty()) return clear("no ore in reach")
 		val bestNow = candidates.maxOf { it.second }
-
 		// Play one break ahead for the strong candidates nearest the crosshair: their likely spread turns into bedrock first.
 		val shortlist = candidates.filter { it.second >= bestNow - NEAR_BEST_TOLERANCE }.sortedByDescending { aim(it.first) }.take(LOOKAHEAD_CANDIDATES)
 		val scored = shortlist.map { (pos, now) ->
-			val after = View(simulateBreak(pos, view, playerY))
-			val next = candidates.asSequence()
-				.map { it.first }
-				.filter { it != pos && !after.isBedrock(it) && isTarget(it, after, eye, reach) }
-				.map { it to expectedBlocks(it, after, playerY) }
-				.toList()
-				.let { options ->
-					val bestNext = options.maxOfOrNull { it.second } ?: 0.0
-					val (near, rest) = options.partition { it.second >= bestNext - NEAR_BEST_TOLERANCE }
-					(near.sortedByDescending { aim(it.first) } + rest.sortedByDescending { it.second })
-						.take(MAX_RAYCASTS)
-						.firstOrNull { visible(it.first) }
-				}
-			Triple(Pick(pos, now), next?.let { Pick(it.first, it.second) }, now + FOLLOW_UP_WEIGHT * (next?.second ?: 0.0))
+			val after = followUpFor(pos)
+			Triple(Pick(pos, now), after, now + FOLLOW_UP_WEIGHT * (after?.expectedBlocks ?: 0.0))
 		}
 		val bestTotal = scored.maxOf { it.third }
-
 		// Closest to the crosshair among the near-best, and only a block the crosshair can actually reach from here.
 		val ordered = scored.filter { it.third >= bestTotal - NEAR_BEST_TOLERANCE }.sortedByDescending { aim(it.first.pos) } +
 			scored.filter { it.third < bestTotal - NEAR_BEST_TOLERANCE }.sortedByDescending { it.third }
 		val chosen = ordered.take(MAX_RAYCASTS).firstOrNull { (pick, _, _) -> visible(pick.pos) } ?: return clear("no visible ore")
 		best = chosen.first
 		followUp = chosen.second
+		lockPlayerPos = player.position()
 		lastState = "recommending ${"%.1f".format(chosen.first.expectedBlocks)} blocks"
 	}
 
@@ -130,6 +195,8 @@ object MiningSpreadAdvisor {
 	fun clear(reason: String) {
 		best = null
 		followUp = null
+		lockPlayerPos = null
+		manualTarget = null
 		lastState = reason
 	}
 
@@ -226,6 +293,8 @@ object MiningSpreadAdvisor {
 	/** How many expected blocks a choice may give up for being nearer the crosshair. */
 	private const val NEAR_BEST_TOLERANCE = 0.5
 	private const val MAX_RAYCASTS = 8
+	/** Walking further than this from where the recommendation was made picks a new one. */
+	private const val MOVE_UNLOCK_DISTANCE = 2.0
 	/** Aims just inside each face, so the ray ends in the block itself and not in the neighbour beside it. */
 	private const val FACE_POINT_OFFSET = 0.49
 	private const val FOLLOW_UP_WEIGHT = 0.6
