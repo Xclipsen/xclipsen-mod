@@ -87,6 +87,9 @@ object MiningSpreadFeature {
 	private val recentAnchors = ArrayDeque<Pair<BlockPos, Long>>()
 	private var skippedBreaks = 0
 	private var pausedUntilTick = 0L
+	/** The ore family of the block the player mined last; the advisor keeps recommending that ore. */
+	internal var lastMinedFamily: String? = null
+		private set
 	private val recentChanges = ArrayDeque<Change>()
 	private val pendingBreaks = ArrayList<PendingBreak>()
 	private var lastSpread: Pair<BlockPos, List<BlockPos>>? = null
@@ -147,6 +150,7 @@ object MiningSpreadFeature {
 				return
 			}
 			val player = Minecraft.getInstance().player ?: return
+			lastMinedFamily = HypixelOres.spreadFamily(oldState) ?: lastMinedFamily
 			pendingBreaks += PendingBreak(
 				anchor = immutable,
 				oldState = oldState,
@@ -219,6 +223,7 @@ object MiningSpreadFeature {
 	}
 
 	fun onWorldChange() {
+		lastMinedFamily = null
 		clearRuntime("world changed")
 		if (modelDirty) saveModel()
 	}

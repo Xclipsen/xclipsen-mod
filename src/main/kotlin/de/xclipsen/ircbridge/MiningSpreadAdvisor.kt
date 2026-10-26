@@ -25,24 +25,23 @@ import kotlin.math.min
  * taken every few ticks.
  */
 object MiningSpreadAdvisor {
-	data class Pick(val pos: BlockPos, val expectedBlocks: Double)
+	/** [state] is the block when it was picked; any change there (mined, or Mithril replaced by Titanium) ends the pick. */
+	data class Pick(val pos: BlockPos, val state: BlockState, val expectedBlocks: Double)
 
 	private var best: Pick? = null
 	private var followUp: Pick? = null
 	private var lastState = "idle"
 	/** Where the player stood when the current recommendation was chosen. */
 	private var lockPlayerPos: Vec3? = null
-	/** An ore the player started mining instead of the recommendation. */
-	private var manualTarget: BlockPos? = null
 
 	// Snapshot of the cube around the player; positions outside count as solid, unminable blocks.
 	private var snapshotOrigin = BlockPos.ZERO
 	private var snapshot: Array<BlockState> = emptyArray()
 
 	/**
-	 * Keeps a recommendation steady: the marked block stays until it is mined (then the follow-up moves up), the player
-	 * mines a different ore on purpose (the advisor steps aside until that break is done), the player walks away, or the
-	 * block stops being reachable and visible. Only then is a new block chosen.
+	 * Keeps a recommendation steady: the marked block stays until it is mined or changes (then the follow-up moves up),
+	 * the player walks away, or the block stops being reachable and visible. Only then is a new block chosen. Mining
+	 * the follow-up first swaps the two; mining any other block leaves the recommendation as it is.
 	 */
 	fun update(client: Minecraft) {
 		val level = client.level ?: return clear("no world")
@@ -69,16 +68,21 @@ object MiningSpreadAdvisor {
 		}
 		val playerY = player.y
 		val view = View()
+		// Stay with the ore the player is mining: a Titanium block appearing in a Mithril vein is not a reason to switch.
+		val miningFamily = MiningSpreadFeature.lastMinedFamily
 		val candidates by lazy {
 			val found = ArrayList<Pair<BlockPos, Double>>()
 			for (dx in -REACH_RADIUS..REACH_RADIUS) for (dy in -REACH_RADIUS..REACH_RADIUS) for (dz in -REACH_RADIUS..REACH_RADIUS) {
 				val pos = origin.offset(dx, dy, dz)
 				if (isTarget(pos, view, eye, reach)) found += pos to expectedBlocks(pos, view, playerY)
 			}
-			found
+			val sameFamily = found.filter { (pos, _) -> view.state(pos)?.let(HypixelOres::spreadFamily) == miningFamily }
+			if (miningFamily != null && sameFamily.isNotEmpty()) sameFamily else found
 		}
-		fun valid(pick: Pick?): Boolean = pick != null && isTarget(pick.pos, view, eye, reach) && visible(pick.pos)
-		fun refreshed(pick: Pick): Pick = Pick(pick.pos, expectedBlocks(pick.pos, view, playerY))
+		fun valid(pick: Pick?): Boolean =
+			pick != null && view.state(pick.pos) == pick.state && isTarget(pick.pos, view, eye, reach) && visible(pick.pos)
+		fun pickAt(pos: BlockPos, expected: Double): Pick = Pick(pos, view.state(pos) ?: Blocks.AIR.defaultBlockState(), expected)
+		fun refreshed(pick: Pick): Pick = pick.copy(expectedBlocks = expectedBlocks(pick.pos, view, playerY))
 		/** The best visible block once [first] and its likely spread have turned into bedrock. */
 		fun followUpFor(first: BlockPos): Pick? {
 			val after = View(simulateBreak(first, view, playerY))
@@ -92,38 +96,20 @@ object MiningSpreadAdvisor {
 			return (near.sortedByDescending { aim(it.first) } + rest.sortedByDescending { it.second })
 				.take(MAX_RAYCASTS)
 				.firstOrNull { visible(it.first) }
-				?.let { Pick(it.first, it.second) }
+				?.let { pickAt(it.first, it.second) }
 		}
 
 		val hit = client.hitResult as? BlockHitResult
 		val attacked = hit?.takeIf { client.options.keyAttack.isDown && it.type == HitResult.Type.BLOCK }?.blockPos?.immutable()
 		val attackedOre = attacked?.takeIf { HypixelOres.spreadFamily(level.getBlockState(it)) != null }
 
-		// The player mining a different ore on purpose: step aside until that block is done, then start fresh.
-		manualTarget?.let { chosen ->
-			if (attackedOre == chosen) {
-				best = null
-				followUp = null
-				lastState = "following your choice"
-				return
-			}
-			manualTarget = null
-			lockPlayerPos = null
-		}
 		val current = best
 		val next = followUp
-		if (attackedOre != null && current != null && attackedOre != current.pos) {
-			if (next != null && attackedOre == next.pos) {
-				// Starting on the follow-up first just swaps the order.
-				best = refreshed(next)
-				followUp = followUpFor(next.pos)
-				lastState = "follow-up taken first"
-			} else {
-				manualTarget = attackedOre
-				best = null
-				followUp = null
-				lastState = "following your choice"
-			}
+		if (current != null && next != null && attackedOre == next.pos && valid(next)) {
+			// Starting on the follow-up first just swaps the order.
+			best = refreshed(next)
+			followUp = followUpFor(next.pos)
+			lastState = "follow-up taken first"
 			return
 		}
 
@@ -150,7 +136,7 @@ object MiningSpreadAdvisor {
 		val shortlist = candidates.filter { it.second >= bestNow - NEAR_BEST_TOLERANCE }.sortedByDescending { aim(it.first) }.take(LOOKAHEAD_CANDIDATES)
 		val scored = shortlist.map { (pos, now) ->
 			val after = followUpFor(pos)
-			Triple(Pick(pos, now), after, now + FOLLOW_UP_WEIGHT * (after?.expectedBlocks ?: 0.0))
+			Triple(pickAt(pos, now), after, now + FOLLOW_UP_WEIGHT * (after?.expectedBlocks ?: 0.0))
 		}
 		val bestTotal = scored.maxOf { it.third }
 		// Closest to the crosshair among the near-best, and only a block the crosshair can actually reach from here.
@@ -185,6 +171,10 @@ object MiningSpreadAdvisor {
 		}
 		followUp?.let { box(it.pos, NEXT_COLOR, NEXT_FILL_ALPHA) }
 		box(first.pos, BEST_COLOR, BEST_FILL_ALPHA)
+		// Tracer from just in front of the crosshair to the next block, so it can be found when it is off screen.
+		val tracerStart = XclipsenWorldRenderUtils.crosshairStart(context, cameraPos, TRACER_START_OFFSET)
+		val tracerChannels = ClientColor.rgbFloatChannels(BEST_COLOR)
+		XclipsenWorldRenderUtils.drawLine(matrices.last(), lines, tracerStart, Vec3.atCenterOf(first.pos), tracerChannels.red, tracerChannels.green, tracerChannels.blue, TRACER_ALPHA, LINE_WIDTH)
 		consumers.endBatch(fillLayer)
 		consumers.endBatch(lineLayer)
 		matrices.popPose()
@@ -196,11 +186,10 @@ object MiningSpreadAdvisor {
 		best = null
 		followUp = null
 		lockPlayerPos = null
-		manualTarget = null
 		lastState = reason
 	}
 
-	fun statusLine(): String = "${lastState}, best=${best?.pos?.toShortString() ?: "none"}, then=${followUp?.pos?.toShortString() ?: "none"}"
+	fun statusLine(): String = "${lastState}, family=${MiningSpreadFeature.lastMinedFamily ?: "any"}, best=${best?.pos?.toShortString() ?: "none"}, then=${followUp?.pos?.toShortString() ?: "none"}"
 
 	/** The snapshot with simulated bedrock on top. */
 	private class View(val bedrock: Set<BlockPos> = emptySet()) {
@@ -300,6 +289,8 @@ object MiningSpreadAdvisor {
 	private const val FOLLOW_UP_WEIGHT = 0.6
 	private const val SIMULATE_TAKEN_CHANCE = 0.5
 	private const val LINE_WIDTH = 2.5f
+	private const val TRACER_START_OFFSET = 2.0
+	private const val TRACER_ALPHA = 0.85f
 	private const val BOX_INFLATE = 0.004
 	private const val LABEL_HEIGHT = 0.85
 	private const val BEST_FILL_ALPHA = 0.32f
