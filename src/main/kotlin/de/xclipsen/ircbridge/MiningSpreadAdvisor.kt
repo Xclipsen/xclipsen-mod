@@ -45,6 +45,18 @@ object MiningSpreadAdvisor {
 		val reach = player.blockInteractionRange()
 		// Larger is closer to the crosshair: the cosine between the look direction and the direction to the block.
 		fun aim(pos: BlockPos): Double = Vec3.atCenterOf(pos).subtract(eye).normalize().dot(look)
+		// A block counts as visible when a ray from the eye reaches one of its open faces without hitting anything first.
+		// Mining turns blocks into bedrock, which blocks sight just like ore, so this also holds for the follow-up.
+		val visibility = HashMap<BlockPos, Boolean>()
+		fun visible(pos: BlockPos): Boolean = visibility.getOrPut(pos) {
+			FACES.any { (fx, fy, fz) ->
+				if (!level.getBlockState(pos.offset(fx, fy, fz)).isAir) return@any false
+				val target = Vec3.atCenterOf(pos).add(fx * FACE_POINT_OFFSET, fy * FACE_POINT_OFFSET, fz * FACE_POINT_OFFSET)
+				if (target.distanceToSqr(eye) > reach * reach) return@any false
+				val hit = level.clip(ClipContext(eye, target, ClipContext.Block.OUTLINE, ClipContext.Fluid.NONE, player))
+				hit.type == HitResult.Type.BLOCK && hit.blockPos == pos
+			}
+		}
 		val playerY = player.y
 		val view = View()
 
@@ -68,7 +80,10 @@ object MiningSpreadAdvisor {
 				.toList()
 				.let { options ->
 					val bestNext = options.maxOfOrNull { it.second } ?: 0.0
-					options.filter { it.second >= bestNext - NEAR_BEST_TOLERANCE }.maxByOrNull { aim(it.first) }
+					val (near, rest) = options.partition { it.second >= bestNext - NEAR_BEST_TOLERANCE }
+					(near.sortedByDescending { aim(it.first) } + rest.sortedByDescending { it.second })
+						.take(MAX_RAYCASTS)
+						.firstOrNull { visible(it.first) }
 				}
 			Triple(Pick(pos, now), next?.let { Pick(it.first, it.second) }, now + FOLLOW_UP_WEIGHT * (next?.second ?: 0.0))
 		}
@@ -77,10 +92,7 @@ object MiningSpreadAdvisor {
 		// Closest to the crosshair among the near-best, and only a block the crosshair can actually reach from here.
 		val ordered = scored.filter { it.third >= bestTotal - NEAR_BEST_TOLERANCE }.sortedByDescending { aim(it.first.pos) } +
 			scored.filter { it.third < bestTotal - NEAR_BEST_TOLERANCE }.sortedByDescending { it.third }
-		val chosen = ordered.take(MAX_RAYCASTS).firstOrNull { (pick, _, _) ->
-			val hit = level.clip(ClipContext(eye, Vec3.atCenterOf(pick.pos), ClipContext.Block.OUTLINE, ClipContext.Fluid.NONE, player))
-			hit.type == HitResult.Type.BLOCK && hit.blockPos == pick.pos
-		} ?: return clear("no visible ore")
+		val chosen = ordered.take(MAX_RAYCASTS).firstOrNull { (pick, _, _) -> visible(pick.pos) } ?: return clear("no visible ore")
 		best = chosen.first
 		followUp = chosen.second
 		lastState = "recommending ${"%.1f".format(chosen.first.expectedBlocks)} blocks"
@@ -214,6 +226,8 @@ object MiningSpreadAdvisor {
 	/** How many expected blocks a choice may give up for being nearer the crosshair. */
 	private const val NEAR_BEST_TOLERANCE = 0.5
 	private const val MAX_RAYCASTS = 8
+	/** Aims just inside each face, so the ray ends in the block itself and not in the neighbour beside it. */
+	private const val FACE_POINT_OFFSET = 0.49
 	private const val FOLLOW_UP_WEIGHT = 0.6
 	private const val SIMULATE_TAKEN_CHANCE = 0.5
 	private const val LINE_WIDTH = 2.5f
