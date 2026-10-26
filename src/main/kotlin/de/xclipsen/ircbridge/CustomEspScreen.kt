@@ -1,6 +1,7 @@
 package de.xclipsen.ircbridge
 
 import com.google.gson.Gson
+import net.minecraft.ChatFormatting
 import net.minecraft.client.Minecraft
 import net.minecraft.client.gui.GuiGraphicsExtractor
 import net.minecraft.client.gui.components.AbstractButton
@@ -21,6 +22,8 @@ import net.minecraft.world.item.ItemStack
 import net.minecraft.world.item.Items
 import net.minecraft.world.item.SpawnEggItem
 import org.lwjgl.glfw.GLFW
+import org.slf4j.Logger
+import org.slf4j.LoggerFactory
 import java.io.IOException
 import java.time.Duration
 import java.util.Locale
@@ -53,8 +56,7 @@ class CustomEspScreen(
 	private var statusError = false
 	private var confirmDelete = false
 	private var loadingFields = false
-	private var discardArmed = false
-	private val initialSnapshot = snapshot()
+	private var savedSnapshot = snapshot()
 	private var suggestionIndex = -1
 	private var suggestionKey = ""
 	private var suggestionValues: List<Suggestion> = emptyList()
@@ -68,8 +70,7 @@ class CustomEspScreen(
 	private lateinit var deleteButton: XclipsenChipButton
 	private lateinit var upButton: XclipsenChipButton
 	private lateinit var downButton: XclipsenChipButton
-	private lateinit var saveButton: XclipsenChipButton
-	private lateinit var cancelButton: XclipsenChipButton
+	private lateinit var doneButton: XclipsenChipButton
 	private lateinit var searchField: EditBox
 	private val listRows = ArrayList<ListRowButton>()
 
@@ -265,8 +266,9 @@ class CustomEspScreen(
 			XclipsenSlider("Pitch", { 0.1..2.0 }, 0.05, { selectedRule()?.soundPitch?.toDouble() ?: 1.0 }, { value -> selectedRule()?.soundPitch = value.toFloat() }),
 		)
 
-		cancelButton = addRenderableWidget(XclipsenChipButton({ "Cancel" }, ::onClose, tooltip = "Discard changes."))
-		saveButton = addRenderableWidget(XclipsenChipButton({ "Save" }, ::save, style = XclipsenChipButton.Style.PRIMARY, tooltip = "Save and apply (Ctrl+S)."))
+		doneButton = addRenderableWidget(
+			XclipsenChipButton({ "Done" }, ::onClose, style = XclipsenChipButton.Style.PRIMARY, tooltip = "Changes save automatically when you close. Ctrl+S saves right away."),
+		)
 
 		if (sheet != Sheet.NONE) buildSheet()
 		loadSelectedRule()
@@ -277,16 +279,17 @@ class CustomEspScreen(
 	override fun isPauseScreen(): Boolean = false
 
 	override fun onClose() {
-		if (!discardArmed && snapshot() != initialSnapshot) {
-			discardArmed = true
-			setStatus("Unsaved changes. Press Esc or Cancel again to discard them.", error = true)
-			return
-		}
+		if (!persist(closing = true)) return
 		minecraft.setScreen(parent)
 	}
 
-	/** Collapsing a category is not an edit worth a discard warning, so only names and switches count. */
-	private fun snapshot(): String = "$moduleEnabled|${SNAPSHOT_GSON.toJson(rules)}|${categories.joinToString { "${it.name}:${it.enabled}" }}"
+	/** Catches every other way out, such as a disconnect or another screen opening, so edits are never lost. */
+	override fun removed() {
+		persist(closing = true)
+		super.removed()
+	}
+
+	private fun snapshot(): String = "$moduleEnabled|${SNAPSHOT_GSON.toJson(rules)}|${SNAPSHOT_GSON.toJson(categories)}"
 
 	override fun extractRenderState(context: GuiGraphicsExtractor, mouseX: Int, mouseY: Int, delta: Float) {
 		val b = bounds()
@@ -332,7 +335,7 @@ class CustomEspScreen(
 			status,
 			b.left + 2,
 			b.footerTop + (XclipsenScreenChrome.FOOTER_HEIGHT - font.lineHeight) / 2 + 1,
-			cancelButton.x - b.left - 12,
+			doneButton.x - b.left - 12,
 			statusError,
 		)
 
@@ -441,7 +444,8 @@ class CustomEspScreen(
 			}
 		}
 		if (input.key() == GLFW.GLFW_KEY_S && input.hasControlDown()) {
-			save()
+			setStatus("", error = false)
+			if (persist(closing = false) && !statusError) setStatus("Saved.", error = false)
 			return true
 		}
 		if (input.key() == GLFW.GLFW_KEY_F && input.hasControlDown()) {
@@ -544,7 +548,6 @@ class CustomEspScreen(
 	}
 
 	private fun layoutAll() {
-		discardArmed = false
 		val b = bounds()
 		moduleToggle.setRectangle(MODULE_TOGGLE_WIDTH, 18, b.right - MODULE_TOGGLE_WIDTH, b.top + 4)
 		searchField.setRectangle(b.listRight - b.left - 54, SEARCH_HEIGHT, b.left + 4, b.bodyTop + 4)
@@ -562,7 +565,7 @@ class CustomEspScreen(
 		listOf(newButton, copyButton, deleteButton).forEachIndexed { index, button ->
 			button.setRectangle(actionWidth, XclipsenUiTokens.CONTROL_HEIGHT, b.left + 4 + index * (actionWidth + GAP), b.bodyBottom - XclipsenUiTokens.CONTROL_HEIGHT - 4)
 		}
-		XclipsenScreenChrome.layoutFooter(b.frameRight, b.frameBottom, cancelButton, saveButton)
+		XclipsenScreenChrome.layoutFooter(b.frameRight, b.frameBottom, doneButton)
 
 		val rule = selectedRule()
 		newButton.active = rules.size < EspRule.MAX_RULES
@@ -961,7 +964,7 @@ class CustomEspScreen(
 		editorScroll = 0
 		formScroll = 0
 		confirmDelete = false
-		setStatus("Added ${rule.name}. Remember to save.", error = false)
+		setStatus("Added ${rule.name}.", error = false)
 		rebuildWidgets()
 		ensureSelectedVisible()
 		layoutAll()
@@ -1269,18 +1272,22 @@ class CustomEspScreen(
 		return true
 	}
 
-	private fun save() {
-		rules.forEachIndexed { index, rule ->
-			if (!rule.enabled) return@forEachIndexed
-			rule.validationError()?.let {
-				selectRule(index)
-				setStatus("${rule.name.ifBlank { "Rule ${index + 1}" }}: $it", error = true)
-				return
-			}
+	/**
+	 * Saves the working copy unless it is unchanged. Enabled rules that are still incomplete, and block rules over the
+	 * limit, are switched off rather than blocking the save; the notes go to chat when closing and to the status line otherwise.
+	 */
+	private fun persist(closing: Boolean): Boolean {
+		if (snapshot() == savedSnapshot) return true
+		val notes = ArrayList<String>()
+		rules.filter { it.enabled && it.validationError() != null }.forEach { rule ->
+			notes += "${rule.name.ifBlank { "Unnamed rule" }} was switched off: ${rule.validationError()}"
+			rule.enabled = false
 		}
-		if (rules.count { it.enabled && it.kind() == EspTargetKind.BLOCK } > EspRule.MAX_ACTIVE_BLOCK_RULES) {
-			setStatus("At most ${EspRule.MAX_ACTIVE_BLOCK_RULES} block rules may be enabled.", error = true)
-			return
+		val ordered = EspCategory.ordered(rules, categories)
+		val extraBlocks = ordered.filter { it.enabled && it.kind() == EspTargetKind.BLOCK }.drop(EspRule.MAX_ACTIVE_BLOCK_RULES)
+		if (extraBlocks.isNotEmpty()) {
+			extraBlocks.forEach { it.enabled = false }
+			notes += "Only ${EspRule.MAX_ACTIVE_BLOCK_RULES} block rules may be on; switched off: ${extraBlocks.joinToString { it.name }}"
 		}
 		val candidate = mod.config().copy()
 		candidate.espModuleEnabled = moduleEnabled
@@ -1289,11 +1296,22 @@ class CustomEspScreen(
 		candidate.espRules = EspCategory.ordered(normalizedRules, candidate.espCategories)
 		try {
 			mod.saveAndApplyConfig(candidate)
-			(parent as? XclipsenConfigScreen)?.refreshAfterExternalConfigChange()
-			minecraft.setScreen(parent)
-		} catch (_: IOException) {
+		} catch (exception: IOException) {
+			LOGGER.warn("Failed to save Custom ESP rules", exception)
 			setStatus("Failed to save ESP rules.", error = true)
+			return false
 		}
+		savedSnapshot = snapshot()
+		(parent as? XclipsenConfigScreen)?.refreshAfterExternalConfigChange()
+		if (notes.isNotEmpty()) {
+			if (closing) {
+				notes.forEach { minecraft.player?.sendSystemMessage(Component.literal("Custom ESP: $it").withStyle(ChatFormatting.YELLOW)) }
+			} else {
+				setStatus(notes.joinToString(" · "), error = true)
+			}
+		}
+		layoutAll()
+		return true
 	}
 
 	private fun previewSound() {
@@ -1779,6 +1797,7 @@ class CustomEspScreen(
 		const val COLOR_POPUP_WIDTH = 180
 		const val COLOR_POPUP_HEIGHT = 140
 		val SNAPSHOT_GSON = Gson()
+		val LOGGER: Logger = LoggerFactory.getLogger("XclipsenCustomEsp")
 		val REGISTRY_KINDS = setOf(EspTargetKind.MOB, EspTargetKind.DROPPED_ITEM, EspTargetKind.BLOCK, EspTargetKind.DISPLAY)
 	}
 }

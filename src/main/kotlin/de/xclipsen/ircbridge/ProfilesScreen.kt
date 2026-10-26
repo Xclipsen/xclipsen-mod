@@ -1,5 +1,6 @@
 package de.xclipsen.ircbridge
 
+import net.minecraft.ChatFormatting
 import net.minecraft.client.Minecraft
 import net.minecraft.client.gui.GuiGraphicsExtractor
 import net.minecraft.client.gui.components.AbstractButton
@@ -15,6 +16,8 @@ import net.minecraft.client.input.KeyEvent
 import net.minecraft.client.input.MouseButtonEvent
 import net.minecraft.network.chat.Component
 import org.lwjgl.glfw.GLFW
+import org.slf4j.Logger
+import org.slf4j.LoggerFactory
 import java.io.IOException
 import java.time.Duration
 import java.util.Locale
@@ -29,10 +32,9 @@ class ProfilesScreen(
 	private val parent: Screen?,
 	private val mod: XclipsenIrcBridgeClient,
 ) : Screen(Component.literal("Profiles")) {
-	private val minecraftProfileId = Minecraft.getInstance().user.profileId
 	private val profiles = mod.config().activityProfiles.map(ActivityProfile::copy).toMutableList()
 	private var activeId = mod.config().activeActivityProfileId.takeIf { id -> profiles.any { it.id == id } }.orEmpty()
-	private val initialSnapshot = snapshot()
+	private var savedSnapshot = snapshot()
 	private var selectedIndex = profiles.indexOfFirst { it.id == activeId }.takeIf { it >= 0 } ?: if (profiles.isEmpty()) -1 else 0
 
 	private var capture: KeyTarget? = null
@@ -43,7 +45,6 @@ class ProfilesScreen(
 	private var statusError = false
 	private var statusIsPrompt = false
 	private var confirmDelete = false
-	private var discardArmed = false
 	private var loadingFields = false
 	private var pendingFocus: GuiEventListener? = null
 	private var deferredFieldFocus: EditBox? = null
@@ -70,12 +71,11 @@ class ProfilesScreen(
 	private lateinit var nameField: EditBox
 	private lateinit var activeToggle: XclipsenToggleButton
 	private lateinit var addBindingButton: XclipsenChipButton
-	private lateinit var cancelButton: XclipsenChipButton
-	private lateinit var saveButton: XclipsenChipButton
+	private lateinit var doneButton: XclipsenChipButton
 
 	override fun init() {
 		super.init()
-		if (!::saveButton.isInitialized) createStableWidgets()
+		if (!::doneButton.isInitialized) createStableWidgets()
 		attachWidgets()
 		loadSelectedFields()
 		ensureSelectedRowVisible()
@@ -94,12 +94,15 @@ class ProfilesScreen(
 			cancelCapture()
 			return
 		}
-		if (!discardArmed && snapshot() != initialSnapshot) {
-			discardArmed = true
-			setStatus("Unsaved changes — press Esc or Cancel again to discard them.", error = true, prompt = true)
-			return
-		}
+		if (!persist(closing = true)) return
 		minecraft.setScreen(parent)
+	}
+
+	/** Catches every other way out, such as a disconnect or another screen opening, so edits are never lost. */
+	override fun removed() {
+		capture = null
+		persist(closing = true)
+		super.removed()
 	}
 
 	override fun tick() {
@@ -161,14 +164,14 @@ class ProfilesScreen(
 
 		XclipsenScreenChrome.drawFooterDivider(context, b.left, b.right, b.footerTop)
 		val blocking = blockingError
-		val statusText = if (status.isNotBlank() || blocking == null) status else "Can't save yet — $blocking"
+		val statusText = if (status.isNotBlank() || blocking == null) status else "Skipped when saving: $blocking"
 		XclipsenScreenChrome.drawStatus(
 			context,
 			font,
 			statusText,
 			b.left + XclipsenUiTokens.SPACING_MD,
 			XclipsenScreenChrome.footerButtonY(b.bottom) + (XclipsenUiTokens.CONTROL_HEIGHT - font.lineHeight) / 2 + 1,
-			cancelButton.x - b.left - XclipsenUiTokens.SPACING_MD * 2,
+			doneButton.x - b.left - XclipsenUiTokens.SPACING_MD * 2,
 			if (status.isNotBlank()) statusError else true,
 		)
 
@@ -228,7 +231,8 @@ class ProfilesScreen(
 			return true
 		}
 		if (input.key() == GLFW.GLFW_KEY_S && input.hasControlDown()) {
-			save()
+			clearStatus()
+			if (persist(closing = false) && status.isBlank()) setStatus("Saved.", error = false)
 			applyPendingFocus()
 			return true
 		}
@@ -284,8 +288,12 @@ class ProfilesScreen(
 				selected = { selectedProfile()?.autoIslands?.contains(island.name) == true },
 			)
 		}
-		cancelButton = XclipsenChipButton({ "Cancel" }, ::onClose, tooltip = "Close without saving.")
-		saveButton = XclipsenChipButton({ "Save" }, ::save, style = XclipsenChipButton.Style.PRIMARY, tooltip = "Save and apply (Ctrl+S).")
+		doneButton = XclipsenChipButton(
+			{ "Done" },
+			::onClose,
+			style = XclipsenChipButton.Style.PRIMARY,
+			tooltip = "Changes save automatically when you close. Ctrl+S saves right away.",
+		)
 	}
 
 	/** Re-registers widgets in reading order; stable widgets and unchanged rows are reused so focus and typed text survive. */
@@ -314,14 +322,12 @@ class ProfilesScreen(
 			addRenderableWidget(row.clearButton)
 		}
 		islandChips.forEach { addRenderableWidget(it) }
-		addRenderableWidget(cancelButton)
-		addRenderableWidget(saveButton)
+		addRenderableWidget(doneButton)
 	}
 
 	private fun layoutAll() {
 		// Any interaction after a two-press prompt disarms it, so a later press never deletes or discards unexpectedly.
 		if (statusIsPrompt) clearStatus()
-		discardArmed = false
 		confirmDelete = false
 		val b = bounds()
 		refreshDerivedState()
@@ -332,8 +338,7 @@ class ProfilesScreen(
 			editorScroll = editorScroll.coerceIn(0, maxScroll)
 			layoutEditor(b)
 		}
-		XclipsenScreenChrome.layoutFooter(b.right, b.bottom, cancelButton, saveButton)
-		saveButton.active = blockingError == null
+		XclipsenScreenChrome.layoutFooter(b.right, b.bottom, doneButton)
 	}
 
 	private fun refreshDerivedState() {
@@ -363,7 +368,6 @@ class ProfilesScreen(
 		subtitle = buildString {
 			append(if (active != null) "Active: ${displayName(active)}" else "No active profile")
 			if (!mod.config().profilesModuleEnabled) append(" · Profiles module is off")
-			if (snapshot() != initialSnapshot) append(" · unsaved changes")
 		}
 	}
 
@@ -820,31 +824,35 @@ class ProfilesScreen(
 	private fun keyButtonTargets(): List<Pair<XclipsenChipButton, KeyTarget>> =
 		commandRows.map { it.keyButton to it.target } + loadoutRows.map { it.keyButton to it.target }
 
-	private fun save() {
-		capture = null
-		deferredFieldFocus = null
-		layoutAll()
-		if (blockingIndex >= 0) {
-			val message = blockingError.orEmpty()
-			if (blockingIndex != selectedIndex) applySelection(blockingIndex)
-			setStatus(message, error = true)
-			return
-		}
-		if (Minecraft.getInstance().user.profileId != minecraftProfileId) {
-			setStatus("Your Minecraft account changed. Reopen Profiles before saving.", error = true)
-			return
-		}
+	/**
+	 * Saves the working copy unless it is unchanged. Incomplete parts (blank or duplicate names, half-filled or invalid
+	 * command rows) do not block the save; normalization fixes or drops them, and the note goes to chat when closing.
+	 */
+	private fun persist(closing: Boolean): Boolean {
+		if (snapshot() == savedSnapshot) return true
+		refreshDerivedState()
+		val skipped = blockingError
 		val config = mod.config().copy()
 		config.activityProfiles = profiles.map(::toSavedProfile).toMutableList()
 		config.activeActivityProfileId = activeId
 		ProfilesFeature.normalizeConfig(config)
 		try {
 			mod.saveAndApplyConfig(config)
-			(parent as? XclipsenConfigScreen)?.refreshAfterExternalConfigChange()
-			minecraft.setScreen(parent)
-		} catch (_: IOException) {
+		} catch (exception: IOException) {
+			LOGGER.warn("Failed to save profiles", exception)
 			setStatus("Failed to save profiles.", error = true)
+			return false
 		}
+		savedSnapshot = snapshot()
+		(parent as? XclipsenConfigScreen)?.refreshAfterExternalConfigChange()
+		if (skipped != null) {
+			if (closing) {
+				minecraft.player?.sendSystemMessage(Component.literal("Profiles: saved, but skipped $skipped").withStyle(ChatFormatting.YELLOW))
+			} else {
+				setStatus("Saved, but skipped $skipped", error = true)
+			}
+		}
+		return true
 	}
 
 	private fun toSavedProfile(profile: ActivityProfile): ActivityProfile = ActivityProfile().also { saved ->
@@ -1120,6 +1128,7 @@ class ProfilesScreen(
 	)
 
 	private companion object {
+		val LOGGER: Logger = LoggerFactory.getLogger("XclipsenProfilesScreen")
 		const val MIN_WINDOW_WIDTH = 300
 		const val MIN_WINDOW_HEIGHT = 200
 		const val LIST_MIN_WIDTH = 136

@@ -8,6 +8,7 @@
 - Merged the Profiles screens into one editor: click a key button and press a key to bind it, edit commands inline, and use duplicate keys or commands freely.
 - Profiles can switch automatically: pick islands for a profile and it becomes active when you arrive there. Double-click a profile in the list to make it active.
 - Custom ESP rules can be sorted into categories that switch all their rules on or off, reordered and moved between categories by drag and drop, and searched (Ctrl+F). In the island picker you can type an island name; a single match is picked and Enter or Esc adds it.
+- The Custom ESP and Profiles editors save automatically whenever you close them (Done, Esc, or any other way out); Ctrl+S saves right away. Incomplete parts no longer block saving: unfinished ESP rules are switched off and invalid profile rows are skipped, with a chat note.
 - Added the Pest Timer module: a ping shortly before pests can spawn in your own Garden, a custom pest cooldown (130-300 s, or 70-240 s with the Finnegan Perk toggle that subtracts Pest Eradicator's 60 s), an optional repeat until the Loadouts menu is opened, and a movable HUD with the last spawn, the cooldown, and the average spawn time.
 - Sound volumes above 1.00 now actually play louder for every configurable sound.
 - Mousemat's hotbar unlock now waits three seconds after the snap, so switching back to the farming tool keeps the lock.
