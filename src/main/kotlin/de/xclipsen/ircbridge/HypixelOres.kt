@@ -16,10 +16,23 @@ import net.minecraft.world.level.block.state.BlockState
 object HypixelOres {
 	const val GEMSTONE_PREFIX = "gemstone:"
 
+	// The island and Glacite area only change with the scoreboard, so they are resolved once per area text.
+	private var contextArea: String? = null
+	private var contextIslandSource: IslandType? = null
+	private var contextIsland: IslandType? = null
+	private var contextGlacite = false
+
 	/** The ore family of [state] on the current island, or null when it is not a SkyBlock ore there. */
 	fun family(state: BlockState): String? {
-		val island = PickobulusHelperFeature.resolveMiningIsland() ?: return null
-		val glacite = island == IslandType.MINESHAFT || isInGlaciteTunnels()
+		val area = LocationTracker.currentArea
+		if (area !== contextArea || LocationTracker.currentIsland != contextIslandSource) {
+			contextArea = area
+			contextIslandSource = LocationTracker.currentIsland
+			contextIsland = PickobulusHelperFeature.resolveMiningIsland()
+			contextGlacite = contextIsland == IslandType.MINESHAFT || isInGlaciteTunnels()
+		}
+		val island = contextIsland ?: return null
+		val glacite = contextGlacite
 		val block = state.block
 		when (block) {
 			Blocks.GRAY_WOOL, Blocks.CYAN_TERRACOTTA -> return if (island == IslandType.DWARVEN_MINES || glacite) MITHRIL else null
@@ -49,6 +62,67 @@ object HypixelOres {
 	/** The ore family for Mining Spread predictions, or null for gemstones and non-ores. */
 	fun spreadFamily(state: BlockState): String? = family(state)?.takeIf(::isSpreadFamily)
 
+	/**
+	 * Block strength of an ore on the current island (SkyHanni repo `block_strengths`), or null for non-ores. Hypixel's
+	 * mining time follows from it and the player's Mining Speed, see [miningTicks].
+	 */
+	fun strength(state: BlockState): Int? {
+		val family = family(state) ?: return null
+		return when (state.block) {
+			Blocks.GRAY_WOOL, Blocks.CYAN_TERRACOTTA -> 500
+			Blocks.PRISMARINE, Blocks.PRISMARINE_BRICKS, Blocks.DARK_PRISMARINE -> 800
+			Blocks.LIGHT_BLUE_WOOL -> 1500
+			Blocks.POLISHED_DIORITE -> 2000
+			Blocks.PACKED_ICE -> 6000
+			Blocks.OBSIDIAN -> 500
+			else -> when {
+				family == "umber" || family == "tungsten" -> 5600
+				family.startsWith("pure_") -> 600
+				isGemstone(family) -> GEMSTONE_STRENGTH[family.removePrefix(GEMSTONE_PREFIX)] ?: 3000
+				else -> 30
+			}
+		}
+	}
+
+	/**
+	 * Ticks to break a block of [strength] at [miningSpeed], as SkyHanni computes it: one tick at 60× the strength
+	 * (ores, metals and gemstones), four ticks from the soft cap of 20/3× the strength, otherwise strength × 30 / speed.
+	 */
+	fun miningTicks(strength: Int, miningSpeed: Double): Int = when {
+		// Instant mining needs strictly more than 60× the strength; below that the rounding never goes under four ticks,
+		// which is the soft cap (checked against the wiki's tick tables, exact halves round up).
+		miningSpeed > strength * INSTANT_FACTOR -> 1
+		else -> kotlin.math.floor(strength * 30.0 / miningSpeed + 0.5).toInt().coerceAtLeast(SOFT_CAP_TICKS)
+	}
+
+	/** Breaking Power a tool needs for [state] (wiki and NEU repo), or null for non-ores. */
+	fun breakingPower(state: BlockState): Int? {
+		val family = family(state) ?: return null
+		return when {
+			family == MITHRIL || family == "obsidian" -> 4
+			family == "titanium" -> 5
+			family == "umber" || family == "tungsten" || family == "glacite" -> 9
+			isGemstone(family) -> GEMSTONE_BREAKING_POWER[family.removePrefix(GEMSTONE_PREFIX)] ?: 7
+			family == "coal" || family == "quartz" -> 1
+			family == "iron" || family == "lapis" -> 2
+			else -> 3
+		}
+	}
+
+	/** The "Breaking Power N" of a SkyBlock mining tool, or null when the item does not show one. */
+	fun toolBreakingPower(stack: ItemStack): Int? = stack.get(DataComponents.LORE)?.lines()
+		?.firstNotNullOfOrNull { BREAKING_POWER_LINE.find(it.string)?.groupValues?.get(1)?.toIntOrNull() }
+
+	/**
+	 * What one block of [state] is worth for the advisor: the Mithril Powder it drops (1 for gray, 2 for prismarine, 5 for
+	 * light blue Mithril, per the wiki); every other ore counts as one block.
+	 */
+	fun value(state: BlockState): Double = when (state.block) {
+		Blocks.PRISMARINE, Blocks.PRISMARINE_BRICKS, Blocks.DARK_PRISMARINE -> if (family(state) == MITHRIL) 2.0 else 1.0
+		Blocks.LIGHT_BLUE_WOOL -> if (family(state) == MITHRIL) 5.0 else 1.0
+		else -> 1.0
+	}
+
 	/** SkyBlock mining tools (drills, pickaxes, gauntlets) list a "Breaking Power" stat in their lore. */
 	fun isMiningTool(stack: ItemStack): Boolean =
 		stack.get(DataComponents.LORE)?.lines()?.any { it.string.contains("Breaking Power") } == true
@@ -65,6 +139,17 @@ object HypixelOres {
 	}
 
 	private const val MITHRIL = "mithril"
+	private const val INSTANT_FACTOR = 60
+	private const val SOFT_CAP_TICKS = 4
+	private val BREAKING_POWER_LINE = Regex("""Breaking Power\s+(\d+)""")
+	private val GEMSTONE_BREAKING_POWER = mapOf(
+		"red" to 6, "orange" to 7, "purple" to 7, "lime" to 7, "light_blue" to 7, "white" to 7, "yellow" to 8,
+		"magenta" to 9, "blue" to 9, "brown" to 9, "black" to 9, "green" to 9,
+	)
+	private val GEMSTONE_STRENGTH = mapOf(
+		"red" to 2300, "orange" to 3000, "purple" to 3000, "lime" to 3000, "light_blue" to 3000, "yellow" to 3800,
+		"magenta" to 4800, "white" to 3000, "blue" to 5200, "brown" to 5200, "black" to 5200, "green" to 5200,
+	)
 
 	private val VANILLA_ORES: Map<Block, String> = mapOf(
 		Blocks.COAL_ORE to "coal",

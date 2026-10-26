@@ -78,12 +78,12 @@ object PickaxeAbilityCooldownFeature {
 		val match = USED_ABILITY_PATTERN.matchEntire(stripFormatting(message.string).take(MAX_MESSAGE_LENGTH)) ?: return
 		val ability = ABILITY_NAMES.firstOrNull { it.equals(match.groupValues[1], ignoreCase = true) } ?: return
 		Minecraft.getInstance().execute {
+			MiningSpreadFeature.onAbilityUsed(ability)
 			if (XclipsenIrcBridgeClient.instance?.config()?.pickaxeAbilityCooldownModuleEnabled != true) return@execute
 			usedAbilityName = ability
 			usedAbilityUntilMs = System.currentTimeMillis() + USED_ABILITY_GRACE_MS
 			clearAlert()
 			PickobulusHelperFeature.onAbilityUsed(ability)
-			MiningSpreadFeature.onAbilityUsed()
 		}
 	}
 

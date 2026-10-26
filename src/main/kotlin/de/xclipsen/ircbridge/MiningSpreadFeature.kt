@@ -70,6 +70,8 @@ object MiningSpreadFeature {
 		val families = HashMap<String, IntArray>()
 		/** The Mining Spread last read from the SkyBlock stats menu, or null before the menu was opened. */
 		var menuSpread: Double? = null
+		/** The Mining Speed from the same menu, for the advisor's mining time per block. */
+		var menuSpeed: Double? = null
 		/** Spread blocks within two blocks that matched the eligibility rule, and those that broke it. */
 		var ruleHits = 0
 		var ruleMisses = 0
@@ -87,9 +89,13 @@ object MiningSpreadFeature {
 	private val recentAnchors = ArrayDeque<Pair<BlockPos, Long>>()
 	private var skippedBreaks = 0
 	private var pausedUntilTick = 0L
-	/** The ore family of the block the player mined last; the advisor keeps recommending that ore. */
+	/**
+	 * The ore family the player is mining: the most common one of the last few breaks, so a single Titanium block mined
+	 * in a Mithril vein does not switch the advisor over to Titanium.
+	 */
 	internal var lastMinedFamily: String? = null
 		private set
+	private val recentFamilies = ArrayDeque<String>()
 	private val recentChanges = ArrayDeque<Change>()
 	private val pendingBreaks = ArrayList<PendingBreak>()
 	private var lastSpread: Pair<BlockPos, List<BlockPos>>? = null
@@ -116,6 +122,7 @@ object MiningSpreadFeature {
 			return
 		}
 		active = true
+		MiningSpeedTracker.onTick(client)
 		val hit = client.hitResult
 		if (client.options.keyAttack.isDown && hit is BlockHitResult && hit.type == HitResult.Type.BLOCK) {
 			if (hit.blockPos != targetPos || tick - targetTick > 1) targetSinceTick = tick
@@ -127,7 +134,8 @@ object MiningSpreadFeature {
 		pruneChanges()
 		if (lastSpread != null && tick - lastSpreadTick > LAST_SPREAD_VISIBLE_TICKS) lastSpread = null
 		if (tick % PREVIEW_INTERVAL_TICKS == 0L) updatePreview(client, config!!)
-		if (tick % ADVISOR_INTERVAL_TICKS == 0L) {
+		// Every few ticks, and right away when the marked block was just mined, so the follow-up moves up without delay.
+		if (tick % ADVISOR_INTERVAL_TICKS == 0L || (config!!.miningSpreadAdvisorEnabled && MiningSpreadAdvisor.pickChanged(client))) {
 			if (config!!.miningSpreadAdvisorEnabled) MiningSpreadAdvisor.update(client) else MiningSpreadAdvisor.clear("disabled")
 		}
 		if (modelDirty && tick % MODEL_SAVE_INTERVAL_TICKS == 0L) saveModel()
@@ -150,7 +158,15 @@ object MiningSpreadFeature {
 				return
 			}
 			val player = Minecraft.getInstance().player ?: return
-			lastMinedFamily = HypixelOres.spreadFamily(oldState) ?: lastMinedFamily
+			HypixelOres.strength(oldState)?.let { strength ->
+				val ping = Minecraft.getInstance().connection?.getPlayerInfo(player.uuid)?.latency ?: 0
+				MiningSpeedTracker.onPlayerBreak(strength, HypixelOres.spreadFamily(oldState), tick - targetSinceTick, ping)
+			}
+			HypixelOres.spreadFamily(oldState)?.let { family ->
+				recentFamilies.addLast(family)
+				while (recentFamilies.size > FAMILY_MEMORY) recentFamilies.removeFirst()
+				lastMinedFamily = recentFamilies.groupingBy { it }.eachCount().maxByOrNull { it.value }?.key
+			}
 			pendingBreaks += PendingBreak(
 				anchor = immutable,
 				oldState = oldState,
@@ -214,8 +230,10 @@ object MiningSpreadFeature {
 		matrices.popPose()
 	}
 
-	/** Pickaxe abilities such as Pickobulus break many blocks at once; those breaks are not Mining Spread. */
-	fun onAbilityUsed() {
+	/** Pickobulus breaks many blocks at once; those breaks are not Mining Spread. Mining Speed Boost changes the speed. */
+	fun onAbilityUsed(ability: String) {
+		MiningSpeedTracker.onAbilityUsed(ability)
+		if (!ability.equals("Pickobulus", ignoreCase = true)) return
 		pausedUntilTick = tick + ABILITY_PAUSE_TICKS
 		pendingBreaks.clear()
 		recentChanges.clear()
@@ -224,6 +242,8 @@ object MiningSpreadFeature {
 
 	fun onWorldChange() {
 		lastMinedFamily = null
+		recentFamilies.clear()
+		MiningSpeedTracker.reset()
 		clearRuntime("world changed")
 		if (modelDirty) saveModel()
 	}
@@ -268,7 +288,8 @@ object MiningSpreadFeature {
 			"showLast=${config?.miningSpreadShowLastEnabled == true}, preview=${config?.miningSpreadPreviewEnabled == true}, " +
 			"island=${LocationTracker.currentIsland}, resolved=$island, active=$active, target=${targetPos?.toShortString() ?: "none"}, " +
 			"pendingBreaks=${pendingBreaks.size}, recentChanges=${recentChanges.size}, sessionBreaks=$sessionBreaks, skippedBreaks=$skippedBreaks, " +
-			"modelBreaks=${model.breaks}, modelLoaded=$modelLoaded, previewBlocks=${preview.size}, advisor=${MiningSpreadAdvisor.statusLine()}, " +
+			"modelBreaks=${model.breaks}, modelLoaded=$modelLoaded, previewBlocks=${preview.size}, ${MiningSpeedTracker.statusLine(model.menuSpeed)}, " +
+			"advisor=${MiningSpreadAdvisor.statusLine()}, " +
 			"pendingWrites=${MiningDataWriter.pendingWrites()}, droppedWrites=${MiningDataWriter.droppedWrites}, state=$lastState, packets=none"
 	}
 
@@ -441,6 +462,9 @@ object MiningSpreadFeature {
 	internal fun isEligible(dy: Int, minedY: Int, playerY: Double): Boolean =
 		abs(dy) <= MAX_SPREAD_DY && !(minedY >= playerY && minedY + dy < playerY)
 
+	/** The current Mining Speed for [family] (see [MiningSpeedTracker]), or null while nothing is known yet. */
+	internal fun miningSpeed(family: String?): Double? = MiningSpeedTracker.effectiveSpeed(model.menuSpeed, family)
+
 	/**
 	 * The stats menu shows the base Mining Spread; bonuses that only apply to some blocks, such as Mole on Hard Stone, only
 	 * show in what was measured. Measured averages run a little low because some breaks have too few neighbours to take,
@@ -462,15 +486,25 @@ object MiningSpreadFeature {
 		val screen = client.screen as? AbstractContainerScreen<*> ?: return
 		for (slot in screen.menu.slots) {
 			val lore = slot.item.get(DataComponents.LORE)?.lines() ?: continue
+			var found = false
 			for (line in lore) {
+				MENU_SPEED_PATTERN.find(line.string)?.groupValues?.get(1)?.replace(",", "")?.toDoubleOrNull()
+					?.takeIf { it in 1.0..MAX_MINING_SPEED }
+					?.let { speed ->
+						if (speed != model.menuSpeed) {
+							model.menuSpeed = speed
+							modelDirty = true
+						}
+					}
 				val match = MENU_SPREAD_PATTERN.find(line.string) ?: continue
 				val value = match.groupValues[1].replace(",", "").toDoubleOrNull()?.takeIf { it in 0.0..MAX_MINING_SPREAD } ?: continue
 				if (value != model.menuSpread) {
 					model.menuSpread = value
 					modelDirty = true
 				}
-				return
+				found = true
 			}
+			if (found) return
 		}
 	}
 
@@ -482,6 +516,7 @@ object MiningSpreadFeature {
 			linkedMapOf(
 				"schemaVersion" to MODEL_SCHEMA,
 				"menuSpread" to m.menuSpread,
+				"menuSpeed" to m.menuSpeed,
 				"families" to m.families.mapValues { it.value.toList() },
 				"breaks" to m.breaks,
 				"extraBlocks" to m.extraBlocks,
@@ -507,6 +542,7 @@ object MiningSpreadFeature {
 		if (schema != MODEL_SCHEMA && schema != 2 && schema != 3) return Model()
 		return Model().apply {
 			menuSpread = json.get("menuSpread")?.takeUnless { it.isJsonNull }?.asDouble?.takeIf { it in 0.0..MAX_MINING_SPREAD }
+			menuSpeed = json.get("menuSpeed")?.takeUnless { it.isJsonNull }?.asDouble?.takeIf { it in 1.0..MAX_MINING_SPEED }
 			json.getAsJsonObject("families")?.entrySet()?.forEach { (name, value) ->
 				val values = value.asJsonArray.map { it.asInt }
 				if (values.size == 2 && values.all { it >= 0 }) families[name.take(64)] = intArrayOf(values[0], values[1])
@@ -585,6 +621,7 @@ object MiningSpreadFeature {
 	internal const val MAX_SPREAD_RING = 3
 	private const val PREVIEW_RADIUS = MAX_SPREAD_RING
 	private const val ADVISOR_INTERVAL_TICKS = 5L
+	private const val FAMILY_MEMORY = 5
 	private const val MAX_SPREAD_DY = 1
 	private const val NEIGHBOURHOOD_SIZE = (MODEL_RADIUS * 2 + 1) * (MODEL_RADIUS * 2 + 1) * (MODEL_RADIUS * 2 + 1)
 	private const val OFFSET_BIAS = 8
@@ -606,6 +643,9 @@ object MiningSpreadFeature {
 	private const val MAX_MINING_SPREAD = 10_000.0
 	// The stat line starts with an icon glyph, e.g. "\uE016 Mining Spread 259", so the name is matched anywhere.
 	private val MENU_SPREAD_PATTERN = Regex("""(?:^|[^A-Za-z])Mining Spread:?\s+([\d,]+(?:\.\d+)?)""")
+	// Mining Speed from the same menu; the tool's own "Mining Speed: +785" line has a colon and a sign, so it never matches.
+	private val MENU_SPEED_PATTERN = Regex("""(?:^|[^A-Za-z])Mining Speed\s+([\d,]+(?:\.\d+)?)""")
+	private const val MAX_MINING_SPEED = 100_000.0
 	private const val MIN_PREVIEW_CHANCE = 0.05
 	private const val PREVIEW_INTERVAL_TICKS = 4L
 	private const val MODEL_SAVE_INTERVAL_TICKS = 600L

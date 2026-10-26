@@ -11,142 +11,339 @@ import net.minecraft.world.phys.AABB
 import net.minecraft.world.phys.BlockHitResult
 import net.minecraft.world.phys.HitResult
 import net.minecraft.world.phys.Vec3
+import java.util.IdentityHashMap
 import kotlin.math.abs
+import kotlin.math.acos
 import kotlin.math.ceil
 import kotlin.math.max
 import kotlin.math.min
 
 /**
- * Recommends which ore block to mine next for the most blocks per break, using the Mining Spread rule from the
- * recordings. Mined blocks turn into bedrock, and bedrock does not expose a neighbour, so every break uses up spread
- * targets around it; the advisor therefore also plays one break ahead and prefers a block that leaves a good follow-up
- * in reach. Among blocks that are about as good as the best one, the one closest to the crosshair wins, so the
- * recommendation follows where the player is already looking. Works on a snapshot of the blocks around the player
- * taken every few ticks.
+ * Recommends which ore block to mine next and the one after it, for the most value per tick.
+ *
+ * Every candidate gets a rate: value / time, where
+ * - value is what the break yields: the block's worth (Mithril Powder per tier, otherwise one) plus the expected worth of
+ *   the blocks its Mining Spread takes (the rule from the recordings: same ore, a face touching air, ring by ring);
+ * - time is the ticks to break it at the current Mining Speed, plus a fixed overhead per break and the time to turn
+ *   the crosshair onto it, both fitted on recorded breaks (≈ 4 ticks + 5.5 ticks per radian);
+ * - a visibility share scales the value: rays to five points on each open face turned towards the eye measure how much
+ *   of the block can actually be hit.
+ * The score of a next block is its rate plus [FOLLOW_UP_WEIGHT] times the best rate of a follow-up once the next block
+ * and its likely spread have turned into bedrock (bedrock does not expose neighbours), aimed from the next block.
+ *
+ * A pick stays until it is mined or changes (the follow-up then moves up), the player walks away while not mining it,
+ * or it stops being reachable and visible; a new pick only replaces a still valid one when clearly better. Mining the
+ * follow-up first swaps the two.
  */
 object MiningSpreadAdvisor {
 	/** [state] is the block when it was picked; any change there (mined, or Mithril replaced by Titanium) ends the pick. */
-	data class Pick(val pos: BlockPos, val state: BlockState, val expectedBlocks: Double)
+	data class Pick(val pos: BlockPos, val state: BlockState, val expectedBlocks: Double, val ticks: Int?, val score: Double)
+
+	private data class Outcome(val blocks: Double, val value: Double)
+
+	/** [boundValue] is the most this block could be worth after any earlier break, for exact pruning. */
+	private class Candidate(
+		val pos: BlockPos,
+		val state: BlockState,
+		val outcome: Outcome,
+		val ticks: Int,
+		val direction: Vec3,
+		val boundValue: Double,
+	)
 
 	private var best: Pick? = null
 	private var followUp: Pick? = null
+	private var bestLabel = ""
+	private var followUpLabel = ""
 	private var lastState = "idle"
-	/** Where the player stood when the current recommendation was chosen. */
+	private var lastScoreParts = "none"
+	/** Where the player stood when the current recommendation was chosen or last moved up. */
 	private var lockPlayerPos: Vec3? = null
+	private var followUpRetries = 0
 
-	// Snapshot of the cube around the player; positions outside count as solid, unminable blocks.
+	// Snapshot of the cube around the player, refilled in place; positions outside count as solid, unminable blocks.
 	private var snapshotOrigin = BlockPos.ZERO
-	private var snapshot: Array<BlockState> = emptyArray()
+	private val snapshot = arrayOfNulls<BlockState>(SNAPSHOT_SIDE * SNAPSHOT_SIDE * SNAPSHOT_SIDE)
 
-	/**
-	 * Keeps a recommendation steady: the marked block stays until it is mined or changes (then the follow-up moves up),
-	 * the player walks away, or the block stops being reachable and visible. Only then is a new block chosen. Mining
-	 * the follow-up first swaps the two; mining any other block leaves the recommendation as it is.
-	 */
+	/** True when the block of the current pick changed since the last update, so the caller can update right away. */
+	fun pickChanged(client: Minecraft): Boolean {
+		val pick = best ?: return false
+		return client.level?.getBlockState(pick.pos) != pick.state
+	}
+
 	fun update(client: Minecraft) {
 		val level = client.level ?: return clear("no world")
 		val player = client.player ?: return clear("no player")
-		if (!HypixelOres.isMiningTool(player.mainHandItem)) return clear("no mining tool in hand")
+		val tool = player.mainHandItem
+		if (!HypixelOres.isMiningTool(tool)) return clear("no mining tool in hand")
+		val toolPower = HypixelOres.toolBreakingPower(tool)
 		val origin = player.blockPosition()
-		takeSnapshot(origin) { level.getBlockState(it) }
+		takeSnapshot(origin, level::getBlockState)
 		val eye = player.eyePosition
 		val look = player.lookAngle
 		val reach = player.blockInteractionRange()
-		// Larger is closer to the crosshair: the cosine between the look direction and the direction to the block.
-		fun aim(pos: BlockPos): Double = Vec3.atCenterOf(pos).subtract(eye).normalize().dot(look)
-		// A block counts as visible when a ray from the eye reaches one of its open faces without hitting anything first.
-		// Mining turns blocks into bedrock, which blocks sight just like ore, so this also holds for the follow-up.
-		val visibility = HashMap<BlockPos, Boolean>()
-		fun visible(pos: BlockPos): Boolean = visibility.getOrPut(pos) {
-			FACES.any { (fx, fy, fz) ->
-				if (!level.getBlockState(pos.offset(fx, fy, fz)).isAir) return@any false
-				val target = Vec3.atCenterOf(pos).add(fx * FACE_POINT_OFFSET, fy * FACE_POINT_OFFSET, fz * FACE_POINT_OFFSET)
-				if (target.distanceToSqr(eye) > reach * reach) return@any false
-				val hit = level.clip(ClipContext(eye, target, ClipContext.Block.OUTLINE, ClipContext.Fluid.NONE, player))
-				hit.type == HitResult.Type.BLOCK && hit.blockPos == pos
-			}
-		}
 		val playerY = player.y
 		val view = View()
-		// Stay with the ore the player is mining: a Titanium block appearing in a Mithril vein is not a reason to switch.
-		val miningFamily = MiningSpreadFeature.lastMinedFamily
-		val candidates by lazy {
-			val found = ArrayList<Pair<BlockPos, Double>>()
-			for (dx in -REACH_RADIUS..REACH_RADIUS) for (dy in -REACH_RADIUS..REACH_RADIUS) for (dz in -REACH_RADIUS..REACH_RADIUS) {
-				val pos = origin.offset(dx, dy, dz)
-				if (isTarget(pos, view, eye, reach)) found += pos to expectedBlocks(pos, view, playerY)
+		val families = IdentityHashMap<BlockState, String>()
+		fun family(state: BlockState?): String? = state?.let { families.getOrPut(it) { HypixelOres.spreadFamily(it) ?: NO_FAMILY } }?.takeIf { it != NO_FAMILY }
+		val extraByFamily = HashMap<String, Double>()
+		// Until the spread is known (Stats menu or measured breaks), a middling spread keeps the tiers from dominating.
+		fun expectedExtra(family: String): Double =
+			extraByFamily.getOrPut(family) { MiningSpreadFeature.expectedExtraBlocks(family) ?: DEFAULT_EXTRA_BLOCKS }
+		val speedByFamily = HashMap<String, Double?>()
+		fun speed(state: BlockState?): Double? = family(state)?.let { speedByFamily.getOrPut(it) { MiningSpreadFeature.miningSpeed(it) } }
+		val speedKnown = MiningSpreadFeature.miningSpeed(MiningSpreadFeature.lastMinedFamily) != null
+
+		/** A face the player can hit: anything but a full collision block next to it (rails, torches and carpets are fine). */
+		fun openFace(neighbour: BlockPos, inView: View): Boolean =
+			inView.state(neighbour)?.let { !it.isCollisionShapeFullBlock(level, neighbour) } == true
+
+		fun isTarget(pos: BlockPos, inView: View): Boolean {
+			val state = inView.state(pos) ?: return false
+			family(state) ?: return false
+			if (toolPower != null && (HypixelOres.breakingPower(state) ?: 0) > toolPower) return false
+			// Vanilla measures block reach to the nearest point of the block, not to its centre.
+			if (AABB(pos).distanceToSqr(eye) > reach * reach) return false
+			return FACES.any { (fx, fy, fz) -> openFace(pos.offset(fx, fy, fz), inView) }
+		}
+
+		/** Eligible spread targets ring by ring (see [MiningSpreadFeature.isEligible]), until [stopAfter] are found. */
+		fun eligibleRings(center: BlockPos, inView: View, stopAfter: Int): List<List<BlockPos>> {
+			val centerFamily = family(inView.state(center)) ?: return emptyList()
+			val rings = ArrayList<List<BlockPos>>()
+			var found = 0
+			for (ring in 1..MiningSpreadFeature.MAX_SPREAD_RING) {
+				if (found >= stopAfter) break
+				val members = ArrayList<BlockPos>()
+				for (dx in -ring..ring) for (dy in -1..1) for (dz in -ring..ring) {
+					if (max(max(abs(dx), abs(dy)), abs(dz)) != ring || !MiningSpreadFeature.isEligible(dy, center.y, playerY)) continue
+					val pos = center.offset(dx, dy, dz)
+					if (family(inView.state(pos)) != centerFamily) continue
+					// The spread itself only takes blocks with a face touching air.
+					if (FACES.any { (fx, fy, fz) -> inView.isAir(pos.offset(fx, fy, fz)) }) members += pos
+				}
+				if (members.isNotEmpty()) {
+					rings += members
+					found += members.size
+				}
 			}
-			val sameFamily = found.filter { (pos, _) -> view.state(pos)?.let(HypixelOres::spreadFamily) == miningFamily }
-			if (miningFamily != null && sameFamily.isNotEmpty()) sameFamily else found
+			return rings
 		}
-		fun valid(pick: Pick?): Boolean =
-			pick != null && view.state(pick.pos) == pick.state && isTarget(pick.pos, view, eye, reach) && visible(pick.pos)
-		fun pickAt(pos: BlockPos, expected: Double): Pick = Pick(pos, view.state(pos) ?: Blocks.AIR.defaultBlockState(), expected)
-		fun refreshed(pick: Pick): Pick = pick.copy(expectedBlocks = expectedBlocks(pick.pos, view, playerY))
-		/** The best visible block once [first] and its likely spread have turned into bedrock. */
-		fun followUpFor(first: BlockPos): Pick? {
-			val after = View(simulateBreak(first, view, playerY))
-			val options = candidates.asSequence()
-				.map { it.first }
-				.filter { it != first && !after.isBedrock(it) && isTarget(it, after, eye, reach) }
-				.map { it to expectedBlocks(it, after, playerY) }
-				.toList()
-			val bestNext = options.maxOfOrNull { it.second } ?: return null
-			val (near, rest) = options.partition { it.second >= bestNext - NEAR_BEST_TOLERANCE }
-			return (near.sortedByDescending { aim(it.first) } + rest.sortedByDescending { it.second })
-				.take(MAX_RAYCASTS)
-				.firstOrNull { visible(it.first) }
-				?.let { pickAt(it.first, it.second) }
+
+		/** Expected blocks and worth of breaking [pos]: the block itself plus the share of each ring the spread takes. */
+		fun outcome(pos: BlockPos, inView: View, rings: List<List<BlockPos>>? = null): Outcome {
+			val state = inView.state(pos) ?: return Outcome(0.0, 0.0)
+			val extra = expectedExtra(family(state) ?: return Outcome(0.0, 0.0))
+			var remaining = extra
+			var blocks = 1.0
+			var value = HypixelOres.value(state)
+			for (ring in rings ?: eligibleRings(pos, inView, stopAfter = ceil(extra).toInt())) {
+				if (remaining <= 0.0) break
+				val chance = min(1.0, remaining / ring.size)
+				blocks += chance * ring.size
+				value += chance * ring.sumOf { member -> inView.state(member)?.let(HypixelOres::value) ?: 0.0 }
+				remaining -= ring.size
+			}
+			return Outcome(blocks, value)
 		}
+
+		/** The block and every neighbour the spread takes with at least even odds turn into bedrock. */
+		fun simulateBreak(pos: BlockPos, inView: View): Set<BlockPos> {
+			val state = inView.state(pos) ?: return setOf(pos)
+			var remaining = expectedExtra(family(state) ?: return setOf(pos))
+			val taken = HashSet<BlockPos>()
+			taken += pos
+			for (ring in eligibleRings(pos, inView, stopAfter = Int.MAX_VALUE)) {
+				if (remaining <= 0.0) break
+				if (remaining / ring.size >= SIMULATE_TAKEN_CHANCE) taken += ring
+				remaining -= ring.size
+			}
+			return taken
+		}
+
+		fun ticks(state: BlockState?): Int =
+			HypixelOres.miningTicks(state?.let(HypixelOres::strength) ?: DEFAULT_STRENGTH, speed(state) ?: ASSUMED_MINING_SPEED)
+
+		fun direction(pos: BlockPos): Vec3 = Vec3.atCenterOf(pos).subtract(eye).normalize()
+		fun turnTicks(from: Vec3, to: Vec3): Double = TURN_TICKS_PER_RADIAN * acos(from.dot(to).coerceIn(-1.0, 1.0))
+
+		// Share of the block that can be hit: open faces turned towards the eye, five rays each, weighted by facing.
+		// Null once the ray budget of this update is spent, so searches stop instead of treating blocks as hidden.
+		val visibilityCache = HashMap<BlockPos, Double>()
+		var visibilityChecks = 0
+		fun visibility(pos: BlockPos): Double? {
+			visibilityCache[pos]?.let { return it }
+			if (visibilityChecks >= MAX_VISIBILITY_CHECKS) return null
+			visibilityChecks++
+			val center = Vec3.atCenterOf(pos)
+			var area = 0.0
+			for ((fx, fy, fz) in FACES) {
+				val neighbourPos = pos.offset(fx, fy, fz)
+				if (level.getBlockState(neighbourPos).isCollisionShapeFullBlock(level, neighbourPos)) continue
+				val toEye = eye.subtract(center.add(fx * 0.5, fy * 0.5, fz * 0.5))
+				val facing = (fx * toEye.x + fy * toEye.y + fz * toEye.z) / toEye.length().coerceAtLeast(1.0e-6)
+				if (facing <= 0.0) continue
+				var hits = 0
+				for ((u, v) in FACE_SAMPLES) {
+					val point = when {
+						fx != 0 -> center.add(fx * FACE_POINT_OFFSET, u, v)
+						fy != 0 -> center.add(u, fy * FACE_POINT_OFFSET, v)
+						else -> center.add(u, v, fz * FACE_POINT_OFFSET)
+					}
+					if (point.distanceToSqr(eye) > reach * reach) continue
+					val hit = level.clip(ClipContext(eye, point, ClipContext.Block.OUTLINE, ClipContext.Fluid.NONE, player))
+					if (hit.type == HitResult.Type.BLOCK && hit.blockPos == pos) hits++
+				}
+				area += hits.toDouble() / FACE_SAMPLES.size * facing
+			}
+			return min(area, 1.0).also { visibilityCache[pos] = it }
+		}
+
+		fun rate(value: Double, ticks: Int, visible: Double, turn: Double): Double =
+			value * (VISIBILITY_FLOOR + (1.0 - VISIBILITY_FLOOR) * visible) / (ticks + BREAK_OVERHEAD_TICKS + turn)
 
 		val hit = client.hitResult as? BlockHitResult
 		val attacked = hit?.takeIf { client.options.keyAttack.isDown && it.type == HitResult.Type.BLOCK }?.blockPos?.immutable()
-		val attackedOre = attacked?.takeIf { HypixelOres.spreadFamily(level.getBlockState(it)) != null }
-
+		// The block the crosshair is on stays valid even if no sample ray reaches it.
+		fun valid(pick: Pick?): Boolean = pick != null && view.state(pick.pos) == pick.state &&
+			(pick.pos == attacked || (isTarget(pick.pos, view) && (visibility(pick.pos) ?: 1.0) > 0.0))
 		val current = best
 		val next = followUp
-		if (current != null && next != null && attackedOre == next.pos && valid(next)) {
-			// Starting on the follow-up first just swaps the order.
-			best = refreshed(next)
-			followUp = followUpFor(next.pos)
-			lastState = "follow-up taken first"
-			return
+		// Checked before any search, so the ray budget cannot run out on them.
+		val currentValid = valid(current)
+		val nextValid = valid(next)
+
+		// Stay with the ore the player is mining: a Titanium block appearing in a Mithril vein is not a reason to switch.
+		val miningFamily = MiningSpreadFeature.lastMinedFamily
+		val candidates by lazy {
+			val found = ArrayList<Candidate>()
+			for (dx in -REACH_RADIUS..REACH_RADIUS) for (dy in -REACH_RADIUS..REACH_RADIUS) for (dz in -REACH_RADIUS..REACH_RADIUS) {
+				val pos = origin.offset(dx, dy, dz)
+				if (!isTarget(pos, view)) continue
+				val state = view.state(pos)!!
+				val rings = eligibleRings(pos, view, stopAfter = Int.MAX_VALUE)
+				// Bedrock from an earlier break can push the spread out to better blocks further away, so the bound
+				// assumes every expected extra block is the best eligible one.
+				val bestMember = rings.maxOfOrNull { ring -> ring.maxOf { view.state(it)?.let(HypixelOres::value) ?: 0.0 } } ?: 0.0
+				val bound = HypixelOres.value(state) + expectedExtra(family(state)!!) * bestMember
+				found += Candidate(pos, state, outcome(pos, view, rings), ticks(state), direction(pos), bound)
+			}
+			val sameFamily = found.filter { family(it.state) == miningFamily }
+			if (miningFamily != null && sameFamily.isNotEmpty()) sameFamily else found
+		}
+		/** Candidates by the highest rate they could reach aimed from [from] (fully visible), best first. */
+		fun ranked(from: Vec3, value: (Candidate) -> Double): List<Pair<Candidate, Double>> = candidates
+			.map { it to value(it) / (it.ticks + BREAK_OVERHEAD_TICKS + turnTicks(from, it.direction)) }
+			.sortedByDescending { it.second }
+		val bestFollowBound by lazy { candidates.maxOfOrNull { it.boundValue / (it.ticks + BREAK_OVERHEAD_TICKS) } ?: 0.0 }
+
+		/** The best visible follow-up once [first] and its likely spread are bedrock, aimed from [first]. */
+		fun followUpFor(first: BlockPos): Pick? {
+			val after = View(simulateBreak(first, view))
+			val from = direction(first)
+			var bestPick: Pick? = null
+			for ((candidate, upper) in ranked(from) { it.boundValue }) {
+				if (upper <= (bestPick?.score ?: 0.0)) break
+				if (candidate.pos == first || after.isBedrock(candidate.pos) || !isTarget(candidate.pos, after)) continue
+				val visible = visibility(candidate.pos) ?: break
+				if (visible <= 0.0) continue
+				val result = outcome(candidate.pos, after)
+				val score = rate(result.value, candidate.ticks, visible, turnTicks(from, candidate.direction))
+				if (score > (bestPick?.score ?: 0.0)) bestPick = Pick(candidate.pos, candidate.state, result.blocks, candidate.ticks, score)
+			}
+			return bestPick
 		}
 
-		val stayedNear = lockPlayerPos?.let { player.position().distanceTo(it) <= MOVE_UNLOCK_DISTANCE } == true
+		/** [follow] stays the follow-up of [first] when the predicted spread of [first] leaves it standing; rescored from [first]. */
+		fun keptFollowUp(first: BlockPos, follow: Pick?, followValid: Boolean): Pick? {
+			if (follow == null || follow.pos == first || !followValid) return null
+			val after = View(simulateBreak(first, view))
+			if (after.isBedrock(follow.pos) || !isTarget(follow.pos, after)) return null
+			val result = outcome(follow.pos, after)
+			val ticks = ticks(follow.state)
+			val score = rate(result.value, ticks, visibility(follow.pos) ?: 1.0, turnTicks(direction(first), direction(follow.pos)))
+			return follow.copy(expectedBlocks = result.blocks, ticks = ticks, score = score)
+		}
+		fun refreshed(pick: Pick): Pick = pick.copy(expectedBlocks = outcome(pick.pos, view).blocks, ticks = ticks(pick.state))
+		fun publish(nextPick: Pick, follow: Pick?, state: String) {
+			best = nextPick
+			followUp = follow
+			// Labels are built here, not per frame.
+			bestLabel = "Next · ${label(nextPick, speedKnown)}"
+			followUpLabel = follow?.let { "Then · ${label(it, speedKnown)}" }.orEmpty()
+			lastState = state
+		}
+		/** While holding a pick without a follow-up, look for one only every few updates instead of on every one. */
+		fun followUpWhileHolding(first: BlockPos): Pick? {
+			if (followUpRetries > 0) {
+				followUpRetries--
+				return null
+			}
+			return followUpFor(first).also { if (it == null) followUpRetries = FOLLOW_UP_RETRY_UPDATES }
+		}
+
+		if (current != null && next != null && attacked == next.pos && nextValid) {
+			// Starting on the follow-up first just swaps the two.
+			followUpRetries = 0
+			publish(refreshed(next), keptFollowUp(next.pos, current, currentValid) ?: followUpFor(next.pos), "follow-up taken first")
+			lockPlayerPos = player.position()
+			return
+		}
+		val stayedNear = lockPlayerPos?.let { player.position().distanceTo(it) <= MOVE_UNLOCK_DISTANCE } == true || attacked == current?.pos
 		if (stayedNear && current != null) {
-			if (valid(current)) {
-				best = refreshed(current)
-				followUp = next?.takeIf { it.pos != current.pos && valid(it) }?.let(::refreshed) ?: followUpFor(current.pos)
-				lastState = "holding ${current.pos.toShortString()}"
+			if (currentValid) {
+				publish(refreshed(current), keptFollowUp(current.pos, next, nextValid) ?: followUpWhileHolding(current.pos), "holding ${current.pos.toShortString()}")
 				return
 			}
-			// The marked block was mined (or changed); the follow-up moves up when it is still good.
-			if (valid(next)) {
-				best = refreshed(next!!)
-				followUp = followUpFor(next.pos)
-				lastState = "follow-up moved up"
+			// The marked block was mined (or changed); the follow-up moves up when the break left it standing.
+			if (next != null && nextValid) {
+				followUpRetries = 0
+				publish(refreshed(next), followUpFor(next.pos), "follow-up moved up")
+				lockPlayerPos = player.position()
 				return
 			}
 		}
 
 		if (candidates.isEmpty()) return clear("no ore in reach")
-		val bestNow = candidates.maxOf { it.second }
-		// Play one break ahead for the strong candidates nearest the crosshair: their likely spread turns into bedrock first.
-		val shortlist = candidates.filter { it.second >= bestNow - NEAR_BEST_TOLERANCE }.sortedByDescending { aim(it.first) }.take(LOOKAHEAD_CANDIDATES)
-		val scored = shortlist.map { (pos, now) ->
-			val after = followUpFor(pos)
-			Triple(pickAt(pos, now), after, now + FOLLOW_UP_WEIGHT * (after?.expectedBlocks ?: 0.0))
+		followUpRetries = 0
+		var chosen: Triple<Candidate, Pick?, Double>? = null
+		var chosenScore = 0.0
+		var evaluated = 0
+		for ((candidate, upper) in ranked(look) { it.outcome.value }) {
+			// Exact pruning: no later candidate can beat the best score found so far.
+			if (upper + FOLLOW_UP_WEIGHT * bestFollowBound <= chosenScore || evaluated >= MAX_EVALUATED) break
+			val visible = visibility(candidate.pos) ?: break
+			if (visible <= 0.0) continue
+			evaluated++
+			val follow = followUpFor(candidate.pos)
+			val own = rate(candidate.outcome.value, candidate.ticks, visible, turnTicks(look, candidate.direction))
+			val score = own + FOLLOW_UP_WEIGHT * (follow?.score ?: 0.0)
+			if (score > chosenScore) {
+				chosen = Triple(candidate, follow, own)
+				chosenScore = score
+			}
 		}
-		val bestTotal = scored.maxOf { it.third }
-		// Closest to the crosshair among the near-best, and only a block the crosshair can actually reach from here.
-		val ordered = scored.filter { it.third >= bestTotal - NEAR_BEST_TOLERANCE }.sortedByDescending { aim(it.first.pos) } +
-			scored.filter { it.third < bestTotal - NEAR_BEST_TOLERANCE }.sortedByDescending { it.third }
-		val chosen = ordered.take(MAX_RAYCASTS).firstOrNull { (pick, _, _) -> visible(pick.pos) } ?: return clear("no visible ore")
-		best = chosen.first
-		followUp = chosen.second
+		val (winner, follow, own) = chosen ?: return clear("no visible ore")
+		// A still valid pick (the player walked a little) only gives way to a clearly better block.
+		if (current != null && currentValid && current.pos != winner.pos) {
+			val held = candidates.firstOrNull { it.pos == current.pos }
+			if (held != null) {
+				val heldFollow = keptFollowUp(current.pos, next, nextValid) ?: followUpFor(current.pos)
+				val heldScore = rate(held.outcome.value, held.ticks, visibility(held.pos) ?: 1.0, turnTicks(look, held.direction)) +
+					FOLLOW_UP_WEIGHT * (heldFollow?.score ?: 0.0)
+				if (heldScore >= chosenScore * KEEP_RATIO) {
+					publish(refreshed(current), heldFollow, "kept after moving")
+					lockPlayerPos = player.position()
+					return
+				}
+			}
+		}
+		publish(Pick(winner.pos, winner.state, winner.outcome.blocks, winner.ticks, chosenScore), follow, "recommending ${"%.1f".format(winner.outcome.blocks)} blocks")
 		lockPlayerPos = player.position()
-		lastState = "recommending ${"%.1f".format(chosen.first.expectedBlocks)} blocks"
+		lastScoreParts = "value=${"%.2f".format(winner.outcome.value)}, ticks=${winner.ticks}, vis=${"%.2f".format(visibilityCache[winner.pos] ?: 0.0)}, " +
+			"turn=${"%.1f".format(turnTicks(look, winner.direction))}t, own=${"%.3f".format(own)}, follow=${"%.3f".format(follow?.score ?: 0.0)}, " +
+			"score=${"%.3f".format(chosenScore)}, speed=${speed(winner.state)?.toInt() ?: "unknown"}, candidates=${candidates.size}, " +
+			"evaluated=$evaluated, visibilityChecks=$visibilityChecks"
 	}
 
 	fun render(context: LevelRenderContext) {
@@ -183,9 +380,13 @@ object MiningSpreadAdvisor {
 		consumers.endBatch(fillLayer)
 		consumers.endBatch(lineLayer)
 		matrices.popPose()
-		XclipsenWorldRenderUtils.drawWorldLabel(context, "Next · ${"%.1f".format(first.expectedBlocks)}", Vec3.atCenterOf(first.pos).add(0.0, LABEL_HEIGHT, 0.0), color = LABEL_COLOR)
-		followUp?.let { XclipsenWorldRenderUtils.drawWorldLabel(context, "Then", Vec3.atCenterOf(it.pos).add(0.0, LABEL_HEIGHT, 0.0), color = NEXT_LABEL_COLOR) }
+		XclipsenWorldRenderUtils.drawWorldLabel(context, bestLabel, Vec3.atCenterOf(first.pos).add(0.0, LABEL_HEIGHT, 0.0), color = LABEL_COLOR)
+		followUp?.let { XclipsenWorldRenderUtils.drawWorldLabel(context, followUpLabel, Vec3.atCenterOf(it.pos).add(0.0, LABEL_HEIGHT, 0.0), color = NEXT_LABEL_COLOR) }
 	}
+
+	/** "3.6" expected blocks, plus "· 8t" when the Mining Speed is known. */
+	private fun label(pick: Pick, showTicks: Boolean): String =
+		"%.1f".format(pick.expectedBlocks) + (pick.ticks?.takeIf { showTicks }?.let { " · ${it}t" } ?: "")
 
 	fun clear(reason: String) {
 		best = null
@@ -194,7 +395,9 @@ object MiningSpreadAdvisor {
 		lastState = reason
 	}
 
-	fun statusLine(): String = "${lastState}, family=${MiningSpreadFeature.lastMinedFamily ?: "any"}, best=${best?.pos?.toShortString() ?: "none"}, then=${followUp?.pos?.toShortString() ?: "none"}"
+	fun statusLine(): String =
+		"$lastState, score=($lastScoreParts), family=${MiningSpreadFeature.lastMinedFamily ?: "any"}, " +
+			"best=${best?.pos?.toShortString() ?: "none"}, then=${followUp?.pos?.toShortString() ?: "none"}"
 
 	/** The snapshot with simulated bedrock on top. */
 	private class View(val bedrock: Set<BlockPos> = emptySet()) {
@@ -205,68 +408,12 @@ object MiningSpreadAdvisor {
 		fun isAir(pos: BlockPos): Boolean = state(pos)?.isAir == true
 	}
 
-	private fun isTarget(pos: BlockPos, view: View, eye: Vec3, reach: Double): Boolean {
-		val state = view.state(pos) ?: return false
-		if (HypixelOres.spreadFamily(state) == null) return false
-		if (Vec3.atCenterOf(pos).distanceToSqr(eye) > reach * reach) return false
-		return FACES.any { (fx, fy, fz) -> view.isAir(pos.offset(fx, fy, fz)) }
-	}
-
-	/** The mined block plus the extra blocks the spread is expected to take: all eligible ones up to the stat. */
-	private fun expectedBlocks(pos: BlockPos, view: View, playerY: Double): Double {
-		val state = view.state(pos) ?: return 0.0
-		val expected = MiningSpreadFeature.expectedExtraBlocks(MiningSpreadFeature.family(state)) ?: 0.0
-		val needed = ceil(expected).toInt()
-		val eligible = eligibleRings(pos, view, playerY, stopAfter = needed).sumOf { it.size }
-		return 1.0 + min(expected, eligible.toDouble())
-	}
-
-	/** Bedrock for the mined block and every neighbour the spread takes with at least even odds. */
-	private fun simulateBreak(pos: BlockPos, view: View, playerY: Double): Set<BlockPos> {
-		val state = view.state(pos) ?: return setOf(pos)
-		var remaining = MiningSpreadFeature.expectedExtraBlocks(MiningSpreadFeature.family(state)) ?: 0.0
-		val taken = HashSet<BlockPos>()
-		taken += pos
-		for (ring in eligibleRings(pos, view, playerY, stopAfter = Int.MAX_VALUE)) {
-			if (remaining <= 0.0) break
-			val chance = remaining / ring.size
-			if (chance >= SIMULATE_TAKEN_CHANCE) taken += ring
-			remaining -= ring.size
-		}
-		return taken
-	}
-
-	/** Eligible neighbours ring by ring (see [MiningSpreadFeature.isEligible]); stops once [stopAfter] are found. */
-	private fun eligibleRings(origin: BlockPos, view: View, playerY: Double, stopAfter: Int): List<List<BlockPos>> {
-		val originState = view.state(origin) ?: return emptyList()
-		val family = MiningSpreadFeature.family(originState)
-		val rings = ArrayList<List<BlockPos>>()
-		var found = 0
-		for (ring in 1..MiningSpreadFeature.MAX_SPREAD_RING) {
-			if (found >= stopAfter) break
-			val members = ArrayList<BlockPos>()
-			for (dx in -ring..ring) for (dy in -1..1) for (dz in -ring..ring) {
-				if (max(max(abs(dx), abs(dy)), abs(dz)) != ring || !MiningSpreadFeature.isEligible(dy, origin.y, playerY)) continue
-				val pos = origin.offset(dx, dy, dz)
-				val state = view.state(pos) ?: continue
-				if (!MiningSpreadFeature.isMineable(state) || MiningSpreadFeature.family(state) != family) continue
-				if (FACES.any { (fx, fy, fz) -> view.isAir(pos.offset(fx, fy, fz)) }) members += pos
-			}
-			if (members.isNotEmpty()) {
-				rings += members
-				found += members.size
-			}
-		}
-		return rings
-	}
-
 	private fun takeSnapshot(origin: BlockPos, stateAt: (BlockPos) -> BlockState) {
 		snapshotOrigin = origin
-		snapshot = Array(SNAPSHOT_SIDE * SNAPSHOT_SIDE * SNAPSHOT_SIDE) { index ->
-			val dz = index % SNAPSHOT_SIDE - SNAPSHOT_RADIUS
-			val dy = index / SNAPSHOT_SIDE % SNAPSHOT_SIDE - SNAPSHOT_RADIUS
-			val dx = index / (SNAPSHOT_SIDE * SNAPSHOT_SIDE) - SNAPSHOT_RADIUS
-			stateAt(origin.offset(dx, dy, dz))
+		val cursor = BlockPos.MutableBlockPos()
+		var index = 0
+		for (dx in -SNAPSHOT_RADIUS..SNAPSHOT_RADIUS) for (dy in -SNAPSHOT_RADIUS..SNAPSHOT_RADIUS) for (dz in -SNAPSHOT_RADIUS..SNAPSHOT_RADIUS) {
+			snapshot[index++] = stateAt(cursor.set(origin.x + dx, origin.y + dy, origin.z + dz))
 		}
 	}
 
@@ -275,23 +422,37 @@ object MiningSpreadAdvisor {
 		val dy = pos.y - snapshotOrigin.y + SNAPSHOT_RADIUS
 		val dz = pos.z - snapshotOrigin.z + SNAPSHOT_RADIUS
 		if (dx !in 0 until SNAPSHOT_SIDE || dy !in 0 until SNAPSHOT_SIDE || dz !in 0 until SNAPSHOT_SIDE) return null
-		return snapshot.getOrNull((dx * SNAPSHOT_SIDE + dy) * SNAPSHOT_SIDE + dz)
+		return snapshot[(dx * SNAPSHOT_SIDE + dy) * SNAPSHOT_SIDE + dz]
 	}
 
 	private val FACES = listOf(Triple(1, 0, 0), Triple(-1, 0, 0), Triple(0, 1, 0), Triple(0, -1, 0), Triple(0, 0, 1), Triple(0, 0, -1))
+	private const val NO_FAMILY = ""
 	/** Covers the block reach plus the spread rings and their faces around a block at the edge of reach. */
 	private const val REACH_RADIUS = 6
 	private const val SNAPSHOT_RADIUS = REACH_RADIUS + MiningSpreadFeature.MAX_SPREAD_RING + 1
 	private const val SNAPSHOT_SIDE = SNAPSHOT_RADIUS * 2 + 1
-	private const val LOOKAHEAD_CANDIDATES = 12
-	/** How many expected blocks a choice may give up for being nearer the crosshair. */
-	private const val NEAR_BEST_TOLERANCE = 0.5
-	private const val MAX_RAYCASTS = 8
+	/** Fixed cost of every break and the cost of turning, fitted on 2,696 recorded break-to-break gaps. */
+	private const val BREAK_OVERHEAD_TICKS = 4.0
+	private const val TURN_TICKS_PER_RADIAN = 5.5
+	/** A barely visible block keeps a quarter of its value; a fully visible face keeps all of it. */
+	private const val VISIBILITY_FLOOR = 0.25
+	private const val FOLLOW_UP_WEIGHT = 0.6
+	/** A still valid pick is kept unless the new best scores more than this much higher. */
+	private const val KEEP_RATIO = 0.85
+	/** Mining time scale before any Mining Speed is known; only the order between blocks matters then. */
+	private const val ASSUMED_MINING_SPEED = 3000.0
+	private const val DEFAULT_STRENGTH = 500
+	/** Expected extra blocks before the spread is known. */
+	private const val DEFAULT_EXTRA_BLOCKS = 1.5
+	private const val FOLLOW_UP_RETRY_UPDATES = 4
+	private const val MAX_EVALUATED = 16
+	private const val MAX_VISIBILITY_CHECKS = 48
+	/** Ray targets per face: its centre and four points towards the corners. */
+	private val FACE_SAMPLES = listOf(0.0 to 0.0, 0.3 to 0.3, 0.3 to -0.3, -0.3 to 0.3, -0.3 to -0.3)
 	/** Walking further than this from where the recommendation was made picks a new one. */
 	private const val MOVE_UNLOCK_DISTANCE = 2.0
 	/** Aims just inside each face, so the ray ends in the block itself and not in the neighbour beside it. */
 	private const val FACE_POINT_OFFSET = 0.49
-	private const val FOLLOW_UP_WEIGHT = 0.6
 	private const val SIMULATE_TAKEN_CHANCE = 0.5
 	private const val LINE_WIDTH = 2.5f
 	private const val TRACER_START_OFFSET = 2.0
