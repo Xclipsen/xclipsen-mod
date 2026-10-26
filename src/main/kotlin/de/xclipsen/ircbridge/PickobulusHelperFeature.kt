@@ -84,6 +84,11 @@ object PickobulusHelperFeature {
 		matrices.popPose()
 	}
 
+	/** Drops the outlines the moment Pickobulus is used instead of waiting for the next update. */
+	fun onAbilityUsed(ability: String) {
+		if (ability.equals("Pickobulus", ignoreCase = true)) clear("ability used")
+	}
+
 	fun onWorldChange() {
 		tickCounter = 0
 		clear("world changed")

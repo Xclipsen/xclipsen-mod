@@ -93,6 +93,7 @@ object MiningSpreadFeature {
 	private var targetSinceTick = 0L
 	private val recentAnchors = ArrayDeque<Pair<BlockPos, Long>>()
 	private var skippedBreaks = 0
+	private var pausedUntilTick = 0L
 	private val recentChanges = ArrayDeque<Change>()
 	private val pendingBreaks = ArrayList<PendingBreak>()
 	private var lastSpread: Pair<BlockPos, List<BlockPos>>? = null
@@ -140,7 +141,7 @@ object MiningSpreadFeature {
 
 	/** Called for every client-side block change; stays cheap unless a mined block is being watched. */
 	fun onBlockStateChanged(pos: BlockPos, oldState: BlockState, newState: BlockState) {
-		if (!active) return
+		if (!active || tick < pausedUntilTick) return
 		val target = targetPos ?: return
 		if (chebyshev(pos, target) > SPREAD_RADIUS + 1 && pendingBreaks.none { chebyshev(pos, it.anchor) <= SPREAD_RADIUS }) return
 		if (!isMined(oldState, newState)) return
@@ -205,6 +206,14 @@ object MiningSpreadFeature {
 		}
 		consumers.endBatch(layer)
 		matrices.popPose()
+	}
+
+	/** Pickaxe abilities such as Pickobulus break many blocks at once; those breaks are not Mining Spread. */
+	fun onAbilityUsed() {
+		pausedUntilTick = tick + ABILITY_PAUSE_TICKS
+		pendingBreaks.clear()
+		recentChanges.clear()
+		lastState = "paused: pickaxe ability"
 	}
 
 	fun onWorldChange() {
@@ -558,6 +567,7 @@ object MiningSpreadFeature {
 	private const val WINDOW_TICKS = 3L
 	private const val TARGET_GRACE_TICKS = 10L
 	private const val MIN_TARGET_TICKS = 2L
+	private const val ABILITY_PAUSE_TICKS = 40L
 	private const val MAX_RECENT_ANCHORS = 16
 	private const val CHANGE_TTL_TICKS = 40L
 	private const val MAX_RECENT_CHANGES = 4096

@@ -3,6 +3,7 @@ package de.xclipsen.ircbridge
 import net.minecraft.client.Minecraft
 import net.minecraft.client.gui.Font
 import net.minecraft.client.gui.GuiGraphicsExtractor
+import net.minecraft.network.chat.Component
 import java.util.Locale
 import kotlin.math.ceil
 import kotlin.math.max
@@ -22,6 +23,9 @@ object PickaxeAbilityCooldownFeature {
 	private var trackedStatus: TrackedAbilityStatus? = null
 	private var tickCounter = 0
 	private var pendingReadyAlertAbility: String? = null
+	// The tab list keeps saying "Available" for a few seconds after a use; the chat message is the first sign of it.
+	private var usedAbilityName: String? = null
+	private var usedAbilityUntilMs = 0L
 
 	fun onTick(client: Minecraft) {
 		if (++tickCounter < UPDATE_INTERVAL_TICKS) {
@@ -46,13 +50,15 @@ object PickaxeAbilityCooldownFeature {
 			return
 		}
 
-		val nextStatus = updateTrackedStatus(readStatus(client), System.currentTimeMillis())
+		val now = System.currentTimeMillis()
+		val nextStatus = updateTrackedStatus(readStatus(client), now)?.let { applyRecentUse(it, now) }
 		handleReadyAlert(client, config, nextStatus)
 		currentStatus = nextStatus
 	}
 
 	fun onWorldChange() {
 		tickCounter = 0
+		usedAbilityName = null
 		trackedStatus = null
 		currentStatus = null
 		clearAlert()
@@ -60,8 +66,39 @@ object PickaxeAbilityCooldownFeature {
 	}
 
 	fun currentStatus(): AbilityStatus? {
+		val now = System.currentTimeMillis()
 		val tracked = trackedStatus
-		return if (tracked != null) tracked.toDisplayStatus(System.currentTimeMillis()) else currentStatus
+		val status = if (tracked != null) tracked.toDisplayStatus(now) else currentStatus
+		return status?.let { applyRecentUse(it, now) }
+	}
+
+	/** "You used your Pickobulus Pickaxe Ability!" (with legacy colour codes) ends the ready state right away. */
+	fun onIncomingGameMessage(message: Component, overlay: Boolean) {
+		if (overlay) return
+		val match = USED_ABILITY_PATTERN.matchEntire(stripFormatting(message.string).take(MAX_MESSAGE_LENGTH)) ?: return
+		val ability = ABILITY_NAMES.firstOrNull { it.equals(match.groupValues[1], ignoreCase = true) } ?: return
+		Minecraft.getInstance().execute {
+			if (XclipsenIrcBridgeClient.instance?.config()?.pickaxeAbilityCooldownModuleEnabled != true) return@execute
+			usedAbilityName = ability
+			usedAbilityUntilMs = System.currentTimeMillis() + USED_ABILITY_GRACE_MS
+			clearAlert()
+			PickobulusHelperFeature.onAbilityUsed(ability)
+			MiningSpreadFeature.onAbilityUsed()
+		}
+	}
+
+	/** Shows a just-used ability as on cooldown until the tab list catches up with its real timer. */
+	private fun applyRecentUse(status: AbilityStatus, now: Long): AbilityStatus {
+		val used = usedAbilityName ?: return status
+		if (now >= usedAbilityUntilMs || !status.name.equals(used, ignoreCase = true)) {
+			if (now >= usedAbilityUntilMs) usedAbilityName = null
+			return status
+		}
+		if (!status.ready) {
+			usedAbilityName = null
+			return status
+		}
+		return AbilityStatus(status.name, "Used", ready = false)
 	}
 
 	fun shouldRender(config: BridgeConfig): Boolean {
@@ -355,6 +392,9 @@ object PickaxeAbilityCooldownFeature {
 	}
 
 	private const val UPDATE_INTERVAL_TICKS = 5
+	private const val USED_ABILITY_GRACE_MS = 5_000L
+	private const val MAX_MESSAGE_LENGTH = 256
+	private val USED_ABILITY_PATTERN = Regex("(?i)You used your (.+?) Pickaxe Ability!")
 	private val AMPERSAND_PATTERN = Regex("(?i)&[0-9A-FK-OR]")
 	private val FORMATTING_CODE_PATTERN = Regex("(?i)[0-9A-FK-OR]")
 	private val WHITESPACE_PATTERN = Regex("\\s+")

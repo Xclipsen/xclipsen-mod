@@ -135,6 +135,7 @@ class XclipsenIrcBridgeClient : ClientModInitializer {
 			MousematFeature.onIncomingGameMessage(message, overlay)
 			AutoSetSpawnFeature.onIncomingGameMessage(message, overlay)
 			PestTimerFeature.onIncomingGameMessage(message, overlay)
+			PickaxeAbilityCooldownFeature.onIncomingGameMessage(message, overlay)
 			ChimeraBookDropEffectsFeature.onIncomingGameMessage(message, overlay)
 			ProfilesFeature.onIncomingGameMessage(message, overlay)
 			if (!overlay) WaypointFeature.onChatMessage(message)
