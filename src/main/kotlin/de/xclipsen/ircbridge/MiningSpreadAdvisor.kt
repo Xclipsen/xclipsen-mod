@@ -35,7 +35,7 @@ object MiningSpreadAdvisor {
 	fun update(client: Minecraft) {
 		val level = client.level ?: return clear("no world")
 		val player = client.player ?: return clear("no player")
-		val families = MiningSpreadFeature.recommendedFamilies()
+		if (!HypixelOres.isMiningTool(player.mainHandItem)) return clear("no mining tool in hand")
 		val origin = player.blockPosition()
 		takeSnapshot(origin) { level.getBlockState(it) }
 		val eye = player.eyePosition
@@ -46,7 +46,7 @@ object MiningSpreadAdvisor {
 		val candidates = ArrayList<Pair<BlockPos, Double>>()
 		for (dx in -REACH_RADIUS..REACH_RADIUS) for (dy in -REACH_RADIUS..REACH_RADIUS) for (dz in -REACH_RADIUS..REACH_RADIUS) {
 			val pos = origin.offset(dx, dy, dz)
-			if (!isTarget(pos, view, families, eye, reach)) continue
+			if (!isTarget(pos, view, eye, reach)) continue
 			candidates += pos to expectedBlocks(pos, view, playerY)
 		}
 		if (candidates.isEmpty()) return clear("no ore in reach")
@@ -57,7 +57,7 @@ object MiningSpreadAdvisor {
 			val after = View(simulateBreak(pos, view, playerY))
 			val next = candidates.asSequence()
 				.map { it.first }
-				.filter { it != pos && !after.isBedrock(it) && isTarget(it, after, families, eye, reach) }
+				.filter { it != pos && !after.isBedrock(it) && isTarget(it, after, eye, reach) }
 				.map { it to expectedBlocks(it, after, playerY) }
 				.maxByOrNull { it.second }
 			Triple(Pick(pos, now), next?.let { Pick(it.first, it.second) }, now + FOLLOW_UP_WEIGHT * (next?.second ?: 0.0))
@@ -119,9 +119,9 @@ object MiningSpreadAdvisor {
 		fun isAir(pos: BlockPos): Boolean = state(pos)?.isAir == true
 	}
 
-	private fun isTarget(pos: BlockPos, view: View, families: Set<String>, eye: Vec3, reach: Double): Boolean {
+	private fun isTarget(pos: BlockPos, view: View, eye: Vec3, reach: Double): Boolean {
 		val state = view.state(pos) ?: return false
-		if (!MiningSpreadFeature.isMineable(state) || MiningSpreadFeature.family(state) !in families) return false
+		if (HypixelOres.spreadFamily(state) == null) return false
 		if (Vec3.atCenterOf(pos).distanceToSqr(eye) > reach * reach) return false
 		return FACES.any { (fx, fy, fz) -> view.isAir(pos.offset(fx, fy, fz)) }
 	}

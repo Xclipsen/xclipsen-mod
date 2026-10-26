@@ -6,7 +6,6 @@ import net.minecraft.client.renderer.rendertype.RenderTypes
 import net.minecraft.core.BlockPos
 import net.minecraft.core.component.DataComponents
 import net.minecraft.world.level.ClipContext
-import net.minecraft.world.level.block.Block
 import net.minecraft.world.level.block.Blocks
 import net.minecraft.world.level.block.state.BlockState
 import net.minecraft.world.phys.HitResult
@@ -30,13 +29,25 @@ object PickobulusHelperFeature {
 	private var lastLook: Vec3? = null
 	private var lastCenterTick = 0L
 	private var clientTick = 0L
+	// The target at the moment the use key went down while Pickobulus was ready; the chat message arrives a few ticks
+	// later, after the crosshair may already have moved on.
+	private var useKeyWasDown = false
+	private var throwCenter: BlockPos? = null
+	private var throwEye: Vec3? = null
+	private var throwLook: Vec3? = null
+	private var throwPredicted: Set<BlockPos> = emptySet()
+	private var throwTick = 0L
 
 	fun onTick(client: Minecraft) {
 		clientTick++
 		val config = XclipsenIrcBridgeClient.instance?.config()
 		val island = resolveMiningIsland()
 		renderIsland = island != null
-		PickobulusLearning.onTick(client, config?.pickaxeAbilityCooldownModuleEnabled == true && config.pickobulusHelperModuleEnabled && island != null)
+		val enabled = config?.pickaxeAbilityCooldownModuleEnabled == true && config.pickobulusHelperModuleEnabled && island != null
+		PickobulusLearning.onTick(client, enabled)
+		val useKeyDown = client.options.keyUse.isDown
+		if (enabled && useKeyDown && !useKeyWasDown) captureThrow(client)
+		useKeyWasDown = useKeyDown
 		if (++tickCounter < UPDATE_INTERVAL_TICKS) return
 		tickCounter = 0
 
@@ -72,7 +83,7 @@ object PickobulusHelperFeature {
 		lastEye = start
 		lastLook = player.lookAngle
 		lastCenterTick = clientTick
-		calculate(world::getBlockState, hit.blockPos, island)
+		calculate(world::getBlockState, hit.blockPos, predictedBlocks)
 		applyLearning(world::getBlockState, hit.blockPos)
 		rebuildOutline()
 		lastReason = if (learnedChances.isEmpty()) "predicting" else "predicting (learned)"
@@ -115,14 +126,40 @@ object PickobulusHelperFeature {
 	/** Records the prediction for learning, then drops the outlines the moment Pickobulus is used. */
 	fun onAbilityUsed(ability: String) {
 		if (!ability.equals("Pickobulus", ignoreCase = true)) return
-		val center = lastCenter?.takeIf { clientTick - lastCenterTick <= USE_TARGET_MAX_AGE_TICKS }
-		PickobulusLearning.onPickobulusUsed(center, predictedBlocks.toSet(), lastEye, lastLook)
+		val thrown = throwCenter?.takeIf { clientTick - throwTick <= THROW_MAX_AGE_TICKS }
+		if (thrown != null) {
+			PickobulusLearning.onPickobulusUsed(thrown, throwPredicted, throwEye, throwLook)
+		} else {
+			val center = lastCenter?.takeIf { clientTick - lastCenterTick <= USE_TARGET_MAX_AGE_TICKS }
+			PickobulusLearning.onPickobulusUsed(center, predictedBlocks.toSet(), lastEye, lastLook)
+		}
+		throwCenter = null
 		clear("ability used")
+	}
+
+	/** Remembers where the crosshair pointed when the use key went down with Pickobulus ready in hand. */
+	private fun captureThrow(client: Minecraft) {
+		val world = client.level ?: return
+		val player = client.player ?: return
+		if (!hasPickobulus(player.mainHandItem) || !isPickobulusReady()) return
+		val start = player.eyePosition.add(0.0, RAYCAST_HEIGHT_OFFSET, 0.0)
+		val hit = world.clip(
+			ClipContext(start, start.add(player.lookAngle.scale(REACH)), ClipContext.Block.COLLIDER, ClipContext.Fluid.NONE, player),
+		)
+		if (hit.type != HitResult.Type.BLOCK) return
+		val predicted = linkedSetOf<BlockPos>()
+		calculate(world::getBlockState, hit.blockPos, predicted)
+		throwCenter = hit.blockPos.immutable()
+		throwEye = start
+		throwLook = player.lookAngle
+		throwPredicted = predicted
+		throwTick = clientTick
 	}
 
 	fun onWorldChange() {
 		tickCounter = 0
 		lastCenter = null
+		throwCenter = null
 		clear("world changed")
 		PickobulusLearning.onWorldChange()
 	}
@@ -137,8 +174,8 @@ object PickobulusHelperFeature {
 			"segments=${outlineColors.size}, state=$lastReason, ${PickobulusLearning.statusLine()}, packets=none"
 	}
 
-	private fun calculate(stateAt: (BlockPos) -> BlockState, origin: BlockPos, island: IslandType) {
-		predictedBlocks.clear()
+	private fun calculate(stateAt: (BlockPos) -> BlockState, origin: BlockPos, into: MutableSet<BlockPos>) {
+		into.clear()
 		val states = Array(CUBE_SIZE) { x ->
 			Array(CUBE_SIZE) { y ->
 				Array(CUBE_SIZE) { z -> stateAt(origin.offset(x - CUBE_RADIUS, y - CUBE_RADIUS, z - CUBE_RADIUS)) }
@@ -151,8 +188,8 @@ object PickobulusHelperFeature {
 					val state = states[x][y][z]
 					if (state.isAir || state.`is`(Blocks.BEDROCK) || !isExposed(states, x, y, z)) continue
 					val pos = origin.offset(x - CUBE_RADIUS, y - CUBE_RADIUS, z - CUBE_RADIUS)
-					if (isBreakable(state, island)) {
-						predictedBlocks += pos
+					if (isBreakable(state)) {
+						into += pos
 					}
 				}
 			}
@@ -169,7 +206,7 @@ object PickobulusHelperFeature {
 		for (dx in -LEARNED_RADIUS..LEARNED_RADIUS) for (dy in -LEARNED_RADIUS..LEARNED_RADIUS) for (dz in -LEARNED_RADIUS..LEARNED_RADIUS) {
 			val pos = origin.offset(dx, dy, dz)
 			val state = stateAt(pos)
-			if (state.isAir || state.`is`(Blocks.BEDROCK) || !state.fluidState.isEmpty) continue
+			if (HypixelOres.family(state) == null) continue
 			val exposed = FACE_OFFSETS.any { (fx, fy, fz) -> stateAt(pos.offset(fx, fy, fz)).let { it.isAir || it.`is`(Blocks.BEDROCK) } }
 			val chance = PickobulusLearning.chance(origin, pos, state, pos in predictedBlocks, exposed) ?: return learnedChances.clear()
 			if (chance >= LEARNED_MIN_CHANCE) learnedChances[pos.immutable()] = chance
@@ -229,18 +266,8 @@ object PickobulusHelperFeature {
 			states[x][y - 1][z].isAir || states[x][y + 1][z].isAir ||
 			states[x][y][z - 1].isAir || states[x][y][z + 1].isAir
 
-	private fun isBreakable(state: BlockState, island: IslandType): Boolean {
-		return when (island) {
-			IslandType.CRYSTAL_HOLLOWS, IslandType.MINESHAFT -> true
-			IslandType.DWARVEN_MINES -> if (isInGlaciteTunnels()) state.block in GLACITE_TUNNEL_BLOCKS else state.block in BEDROCK_CONVERSION_BLOCKS
-			IslandType.GOLD_MINES, IslandType.DEEP_CAVERNS -> state.block in BEDROCK_CONVERSION_BLOCKS
-			else -> false
-		}
-	}
-
-	private fun isInGlaciteTunnels(): Boolean =
-		LocationTracker.currentArea.contains("Glacite Tunnels", ignoreCase = true) ||
-			LocationTracker.currentArea.contains("Great Glacite Lake", ignoreCase = true)
+	/** SkyBlock ores and gemstones on this island (see [HypixelOres]); stone, Hard Stone and decoration are left out. */
+	private fun isBreakable(state: BlockState): Boolean = HypixelOres.family(state) != null
 
 	/** The mining island the player is on, also when the scoreboard only names the area; null elsewhere. */
 	fun resolveMiningIsland(): IslandType? {
@@ -282,88 +309,6 @@ object PickobulusHelperFeature {
 		lastReason = reason
 	}
 
-	private val STAINED_GLASS_BLOCKS: Set<Block> = setOf(
-		Blocks.WHITE_STAINED_GLASS,
-		Blocks.ORANGE_STAINED_GLASS,
-		Blocks.MAGENTA_STAINED_GLASS,
-		Blocks.LIGHT_BLUE_STAINED_GLASS,
-		Blocks.YELLOW_STAINED_GLASS,
-		Blocks.LIME_STAINED_GLASS,
-		Blocks.PINK_STAINED_GLASS,
-		Blocks.GRAY_STAINED_GLASS,
-		Blocks.LIGHT_GRAY_STAINED_GLASS,
-		Blocks.CYAN_STAINED_GLASS,
-		Blocks.PURPLE_STAINED_GLASS,
-		Blocks.BLUE_STAINED_GLASS,
-		Blocks.BROWN_STAINED_GLASS,
-		Blocks.GREEN_STAINED_GLASS,
-		Blocks.RED_STAINED_GLASS,
-		Blocks.BLACK_STAINED_GLASS,
-		Blocks.WHITE_STAINED_GLASS_PANE,
-		Blocks.ORANGE_STAINED_GLASS_PANE,
-		Blocks.MAGENTA_STAINED_GLASS_PANE,
-		Blocks.LIGHT_BLUE_STAINED_GLASS_PANE,
-		Blocks.YELLOW_STAINED_GLASS_PANE,
-		Blocks.LIME_STAINED_GLASS_PANE,
-		Blocks.PINK_STAINED_GLASS_PANE,
-		Blocks.GRAY_STAINED_GLASS_PANE,
-		Blocks.LIGHT_GRAY_STAINED_GLASS_PANE,
-		Blocks.CYAN_STAINED_GLASS_PANE,
-		Blocks.PURPLE_STAINED_GLASS_PANE,
-		Blocks.BLUE_STAINED_GLASS_PANE,
-		Blocks.BROWN_STAINED_GLASS_PANE,
-		Blocks.GREEN_STAINED_GLASS_PANE,
-		Blocks.RED_STAINED_GLASS_PANE,
-		Blocks.BLACK_STAINED_GLASS_PANE,
-	)
-	private val BEDROCK_CONVERSION_BLOCKS: Set<Block> = setOf(
-		Blocks.STONE,
-		Blocks.COBBLESTONE,
-		Blocks.POLISHED_DIORITE,
-		Blocks.PRISMARINE,
-		Blocks.PRISMARINE_BRICKS,
-		Blocks.DARK_PRISMARINE,
-		Blocks.CYAN_TERRACOTTA,
-		Blocks.LIGHT_BLUE_WOOL,
-		Blocks.GRAY_WOOL,
-		Blocks.LAPIS_BLOCK,
-		Blocks.GOLD_BLOCK,
-		Blocks.IRON_BLOCK,
-		Blocks.DIAMOND_BLOCK,
-		Blocks.EMERALD_BLOCK,
-		Blocks.REDSTONE_BLOCK,
-		Blocks.COAL_BLOCK,
-		Blocks.QUARTZ_BLOCK,
-		Blocks.GOLD_ORE,
-		Blocks.IRON_ORE,
-		Blocks.COAL_ORE,
-		Blocks.LAPIS_ORE,
-		Blocks.REDSTONE_ORE,
-		Blocks.DIAMOND_ORE,
-		Blocks.EMERALD_ORE,
-		Blocks.NETHER_QUARTZ_ORE,
-		Blocks.NETHERRACK,
-		Blocks.GLOWSTONE,
-		Blocks.OBSIDIAN,
-		Blocks.END_STONE,
-	) + STAINED_GLASS_BLOCKS
-	private val GLACITE_TUNNEL_BLOCKS: Set<Block> = setOf(
-		Blocks.PACKED_ICE,
-		Blocks.POLISHED_DIORITE,
-		Blocks.INFESTED_STONE,
-		Blocks.LIGHT_GRAY_CARPET,
-		Blocks.PRISMARINE,
-		Blocks.PRISMARINE_BRICKS,
-		Blocks.DARK_PRISMARINE,
-		Blocks.LIGHT_BLUE_WOOL,
-		Blocks.GRAY_WOOL,
-		Blocks.CYAN_TERRACOTTA,
-		Blocks.BROWN_TERRACOTTA,
-		Blocks.TERRACOTTA,
-		Blocks.SMOOTH_RED_SANDSTONE,
-		Blocks.INFESTED_COBBLESTONE,
-		Blocks.CLAY,
-	) + STAINED_GLASS_BLOCKS
 	private val MINING_ISLANDS = setOf(
 		IslandType.GOLD_MINES,
 		IslandType.DEEP_CAVERNS,
@@ -378,6 +323,7 @@ object PickobulusHelperFeature {
 	private const val RAYCAST_HEIGHT_OFFSET = 0.53625
 	private const val LINE_WIDTH = 2.0
 	private const val USE_TARGET_MAX_AGE_TICKS = 10L
+	private const val THROW_MAX_AGE_TICKS = 40L
 	private const val LEARNED_RADIUS = 4
 	private const val LEARNED_MIN_CHANCE = 0.3
 	private const val LEARNED_COLOR_STEPS = 4

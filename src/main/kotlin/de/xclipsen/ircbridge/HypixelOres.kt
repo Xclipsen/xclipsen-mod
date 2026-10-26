@@ -1,0 +1,88 @@
+package de.xclipsen.ircbridge
+
+import net.minecraft.core.component.DataComponents
+import net.minecraft.world.item.ItemStack
+import net.minecraft.world.level.block.Block
+import net.minecraft.world.level.block.Blocks
+import net.minecraft.world.level.block.StainedGlassBlock
+import net.minecraft.world.level.block.StainedGlassPaneBlock
+import net.minecraft.world.level.block.state.BlockState
+
+/**
+ * SkyBlock ores by mining island, after SkyHanni's OreBlock table. The same Minecraft block can mean different things
+ * per island: gray wool and cyan terracotta are Mithril in the Dwarven Mines but Hard Stone in the Crystal Hollows.
+ * Hard Stone and plain stone are not ores. A family groups the blocks of one ore (all Mithril tiers, all Tungsten).
+ */
+object HypixelOres {
+	const val GEMSTONE_PREFIX = "gemstone:"
+
+	/** The ore family of [state] on the current island, or null when it is not a SkyBlock ore there. */
+	fun family(state: BlockState): String? {
+		val island = PickobulusHelperFeature.resolveMiningIsland() ?: return null
+		val glacite = island == IslandType.MINESHAFT || isInGlaciteTunnels()
+		val block = state.block
+		when (block) {
+			Blocks.GRAY_WOOL, Blocks.CYAN_TERRACOTTA -> return if (island == IslandType.DWARVEN_MINES || glacite) MITHRIL else null
+			Blocks.PRISMARINE, Blocks.PRISMARINE_BRICKS, Blocks.DARK_PRISMARINE, Blocks.LIGHT_BLUE_WOOL ->
+				return if (island == IslandType.DWARVEN_MINES || island == IslandType.CRYSTAL_HOLLOWS || glacite) MITHRIL else null
+			Blocks.POLISHED_DIORITE -> return if (island == IslandType.DWARVEN_MINES || glacite) "titanium" else null
+		}
+		if (glacite) {
+			when (block) {
+				Blocks.TERRACOTTA, Blocks.BROWN_TERRACOTTA, Blocks.SMOOTH_RED_SANDSTONE -> return "umber"
+				Blocks.CLAY, Blocks.INFESTED_COBBLESTONE -> return "tungsten"
+				Blocks.COBBLESTONE, Blocks.COBBLESTONE_SLAB, Blocks.COBBLESTONE_STAIRS -> if (island == IslandType.MINESHAFT) return "tungsten"
+				Blocks.PACKED_ICE -> return "glacite"
+			}
+		}
+		gemstoneColor(block)?.let { return GEMSTONE_PREFIX + it }
+		VANILLA_ORES[block]?.let { return it }
+		if (block == Blocks.OBSIDIAN && (island == IslandType.CRYSTAL_HOLLOWS || island == IslandType.MINESHAFT || island == IslandType.DEEP_CAVERNS)) return "obsidian"
+		return null
+	}
+
+	fun isGemstone(family: String): Boolean = family.startsWith(GEMSTONE_PREFIX)
+
+	/** Families Mining Spread applies to: every ore family except gemstones, which use Gemstone Spread. */
+	fun isSpreadFamily(family: String): Boolean = family in SPREAD_FAMILIES
+
+	/** The ore family for Mining Spread predictions, or null for gemstones and non-ores. */
+	fun spreadFamily(state: BlockState): String? = family(state)?.takeIf(::isSpreadFamily)
+
+	/** SkyBlock mining tools (drills, pickaxes, gauntlets) list a "Breaking Power" stat in their lore. */
+	fun isMiningTool(stack: ItemStack): Boolean =
+		stack.get(DataComponents.LORE)?.lines()?.any { it.string.contains("Breaking Power") } == true
+
+	private fun isInGlaciteTunnels(): Boolean =
+		LocationTracker.currentArea.contains("Glacite Tunnels", ignoreCase = true) ||
+			LocationTracker.currentArea.contains("Great Glacite Lake", ignoreCase = true) ||
+			LocationTracker.currentArea.contains("Glacite Mineshaft", ignoreCase = true)
+
+	private fun gemstoneColor(block: Block): String? = when (block) {
+		is StainedGlassBlock -> block.color.serializedName
+		is StainedGlassPaneBlock -> block.color.serializedName
+		else -> null
+	}
+
+	private const val MITHRIL = "mithril"
+
+	private val VANILLA_ORES: Map<Block, String> = mapOf(
+		Blocks.COAL_ORE to "coal",
+		Blocks.IRON_ORE to "iron",
+		Blocks.GOLD_ORE to "gold",
+		Blocks.LAPIS_ORE to "lapis",
+		Blocks.REDSTONE_ORE to "redstone",
+		Blocks.EMERALD_ORE to "emerald",
+		Blocks.DIAMOND_ORE to "diamond",
+		Blocks.NETHER_QUARTZ_ORE to "quartz",
+		Blocks.COAL_BLOCK to "pure_coal",
+		Blocks.IRON_BLOCK to "pure_iron",
+		Blocks.GOLD_BLOCK to "pure_gold",
+		Blocks.LAPIS_BLOCK to "pure_lapis",
+		Blocks.REDSTONE_BLOCK to "pure_redstone",
+		Blocks.EMERALD_BLOCK to "pure_emerald",
+		Blocks.DIAMOND_BLOCK to "pure_diamond",
+		Blocks.QUARTZ_BLOCK to "pure_quartz",
+	)
+	private val SPREAD_FAMILIES: Set<String> = setOf(MITHRIL, "titanium", "umber", "tungsten", "glacite", "obsidian") + VANILLA_ORES.values
+}

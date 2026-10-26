@@ -78,5 +78,29 @@ object MiningDataWriter {
 		}
 	}
 
+	/** Runs [task] on the writer thread, after any queued writes, and hands the result (null on failure) to the client thread. */
+	fun <T : Any> compute(task: () -> T, onDone: (T?) -> Unit) {
+		writer.execute {
+			val result = runCatching(task).onFailure { LOGGER.warn("Background mining data task failed", it) }.getOrNull()
+			net.minecraft.client.Minecraft.getInstance().execute { onDone(result) }
+		}
+	}
+
+	/** Every line of the `<prefix>-*.jsonl` logs in [directory], oldest file first; only call on the writer thread. */
+	fun readLinesBlocking(directory: Path, prefix: String, limit: Int): List<String> {
+		if (!Files.isDirectory(directory)) return emptyList()
+		val files = Files.list(directory).use { stream ->
+			stream.filter { it.fileName.toString().startsWith("$prefix-") && it.fileName.toString().endsWith(".jsonl") }.sorted().toList()
+		}
+		val lines = ArrayList<String>()
+		for (file in files) {
+			Files.newBufferedReader(file, StandardCharsets.UTF_8).useLines { sequence ->
+				sequence.filter(String::isNotBlank).take(limit - lines.size).forEach(lines::add)
+			}
+			if (lines.size >= limit) break
+		}
+		return lines
+	}
+
 	private const val MAX_PENDING_WRITES = 256
 }

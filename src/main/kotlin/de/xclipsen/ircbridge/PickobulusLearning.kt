@@ -1,9 +1,12 @@
 package de.xclipsen.ircbridge
 
+import com.google.gson.JsonObject
 import com.google.gson.JsonParser
 import net.minecraft.client.Minecraft
 import net.minecraft.core.BlockPos
 import net.minecraft.core.registries.BuiltInRegistries
+import net.minecraft.network.chat.Component
+import net.minecraft.resources.Identifier
 import net.minecraft.world.level.block.Blocks
 import net.minecraft.world.level.block.state.BlockState
 import net.minecraft.world.phys.Vec3
@@ -12,10 +15,13 @@ import kotlin.math.abs
 import kotlin.math.max
 
 /**
- * Learns how Pickobulus really breaks blocks. When "You used your Pickobulus Pickaxe Ability!" appears, the helper's
- * last prediction is compared with the blocks that actually turn into air or bedrock around it over the next three
- * seconds. Every use is appended to `config/Xclipsen/pickobulus/` with the surroundings before the explosion, and a
- * small model of hit rates (by prediction/exposure, by offset along each axis and by block) re-weights later predictions.
+ * Learns how Pickobulus really breaks blocks. When "You used your Pickobulus Pickaxe Ability!" appears, the prediction
+ * for the block targeted when the use key went down is compared with the explosion: the burst of blocks that turn into
+ * air or bedrock in one tick a few ticks later (its size matches Hypixel's "Your Pickobulus destroyed N blocks!").
+ * Later changes are the player's own mining and are kept out of the model. Every use is appended to
+ * `config/Xclipsen/pickobulus/` with the surroundings before the explosion, and a small model of hit rates (by
+ * prediction/exposure, by offset along each axis and by block) re-weights later predictions. A model from an older
+ * schema is rebuilt from those logs.
  *
  * Purely observes block updates the server already sends; nothing is sent to the server.
  */
@@ -32,6 +38,7 @@ object PickobulusLearning {
 		val context: Map<String, Any?>,
 	) {
 		var playerMined = false
+		var reported: Int? = null
 	}
 
 	/** Chances and hits for one cell. */
@@ -68,9 +75,21 @@ object PickobulusLearning {
 	fun initialize() {
 		MiningDataWriter.readText(modelPath) { text ->
 			val loaded = text?.let { runCatching { readModel(it) }.getOrNull() }
-			if (loaded != null && model.uses == 0) model = loaded
-			modelLoaded = true
+			if (loaded != null) {
+				if (model.uses == 0) model = loaded
+				modelLoaded = true
+			} else {
+				rebuildFromLogs()
+			}
 		}
+	}
+
+	/** Hypixel's own count of the explosion, kept with the use as a check on the recorded burst. */
+	fun onIncomingGameMessage(message: Component, overlay: Boolean) {
+		if (overlay) return
+		val match = DESTROYED_PATTERN.find(message.string.take(MAX_MESSAGE_LENGTH)) ?: return
+		val count = match.groupValues[1].toIntOrNull() ?: return
+		Minecraft.getInstance().execute { pendingUse?.reported = count }
 	}
 
 	/** Runs every client tick while the Pickobulus helper may be active. */
@@ -155,7 +174,7 @@ object PickobulusLearning {
 		return listOf(
 			"Pickobulus: ${m.uses} uses · ${"%.1f".format(m.brokenTotal.toDouble() / m.uses)} blocks broken, " +
 				"${"%.1f".format(m.predictedTotal.toDouble() / m.uses)} predicted per use · learned preview ${if (isReady()) "on" else "after $MIN_USES uses"}",
-			"Old rule: ${percent(precision)} of predicted blocks broke, it caught ${percent(recall)} of broken blocks · ${m.outsideCube} broke outside 4 blocks",
+			"Fixed rule: ${percent(precision)} of predicted blocks broke, it caught ${percent(recall)} of the explosion · ${m.outsideCube} broke outside 4 blocks",
 			"Hit rate predicted+exposed ${percent(m.base[3].rate())} · predicted+enclosed ${percent(m.base[2].rate())} · " +
 				"not predicted+exposed ${percent(m.base[1].rate())} · not predicted+enclosed ${percent(m.base[0].rate())}",
 			"Reach: " + (0..2).joinToString(" · ") { axis ->
@@ -200,15 +219,21 @@ object PickobulusLearning {
 			if (max(max(abs(dx), abs(dy)), abs(dz)) > SNAPSHOT_RADIUS) null
 			else snapshot[((dx + SNAPSHOT_RADIUS) * side + (dy + SNAPSHOT_RADIUS)) * side + (dz + SNAPSHOT_RADIUS)]
 
-		val brokenOffsets = broken.map { Triple(it.pos.x - use.center.x, it.pos.y - use.center.y, it.pos.z - use.center.z) }.toSet()
+		val burstTick = burstTick(broken.map { it.tick - use.tick })
+		val brokenOffsets = broken.filter { burstTick != null && it.tick - use.tick in burstTick - 1..burstTick + BURST_TICKS }
+			.map { Triple(it.pos.x - use.center.x, it.pos.y - use.center.y, it.pos.z - use.center.z) }.toSet()
 		val predictedOffsets = use.predicted.map { Triple(it.x - use.center.x, it.y - use.center.y, it.z - use.center.z) }.toSet()
-		learn(brokenOffsets, predictedOffsets, ::stateAt)
-		record(use, broken, predictedOffsets, snapshot)
-		lastState = "recorded: ${broken.size} broken, ${predictedOffsets.size} predicted"
+		if (burstTick != null) learn(model, brokenOffsets, predictedOffsets, ::stateAt)
+		modelDirty = true
+		record(use, broken, predictedOffsets, snapshot, burstTick)
+		lastState = "recorded: ${brokenOffsets.size} in the explosion (Hypixel: ${use.reported ?: "?"}), ${predictedOffsets.size} predicted"
 	}
 
-	private fun learn(broken: Set<Triple<Int, Int, Int>>, predicted: Set<Triple<Int, Int, Int>>, stateAt: (Int, Int, Int) -> BlockState?) {
-		val m = model
+	/** The first tick (relative to the use) in which at least [MIN_BURST_BLOCKS] blocks broke: the explosion. */
+	private fun burstTick(ticks: List<Long>): Long? =
+		ticks.groupingBy { it }.eachCount().filter { it.value >= MIN_BURST_BLOCKS }.keys.minOrNull()
+
+	private fun learn(m: Model, broken: Set<Triple<Int, Int, Int>>, predicted: Set<Triple<Int, Int, Int>>, stateAt: (Int, Int, Int) -> BlockState?) {
 		m.uses++
 		m.predictedTotal += predicted.size
 		m.brokenTotal += broken.size
@@ -231,10 +256,50 @@ object PickobulusLearning {
 			count(m.axes[2][dz + CUBE_RADIUS])
 			count(m.blocks.getOrPut(blockId(state), ::Rate))
 		}
-		modelDirty = true
 	}
 
-	private fun record(use: Use, broken: List<Change>, predicted: Set<Triple<Int, Int, Int>>, snapshot: List<BlockState>) {
+	/** Replays every logged use into a fresh model on the writer thread, then saves it. */
+	private fun rebuildFromLogs() {
+		lastState = "rebuilding model from logs"
+		MiningDataWriter.compute(
+			task = {
+				val rebuilt = Model()
+				MiningDataWriter.readLinesBlocking(outputDir, "pickobulus", MAX_REPLAY_LINES).forEach { line ->
+					runCatching { replay(rebuilt, JsonParser.parseString(line).asJsonObject) }
+				}
+				rebuilt
+			},
+			onDone = { rebuilt ->
+				if (rebuilt != null && model.uses == 0) {
+					model = rebuilt
+					modelDirty = true
+					saveModel()
+				}
+				modelLoaded = true
+				lastState = "rebuilt from ${rebuilt?.uses ?: 0} logged uses"
+			},
+		)
+	}
+
+	private fun replay(into: Model, json: JsonObject) {
+		val radius = json.get("neighbourhoodRadius").asInt
+		val side = radius * 2 + 1
+		val palette = json.getAsJsonArray("palette").map { id ->
+			BuiltInRegistries.BLOCK.getValue(Identifier.withDefaultNamespace(id.asString)).defaultBlockState()
+		}
+		val cells = json.getAsJsonArray("neighbourhood").map { palette[it.asInt] }
+		if (cells.size != side * side * side) return
+		fun stateAt(dx: Int, dy: Int, dz: Int): BlockState? =
+			if (max(max(abs(dx), abs(dy)), abs(dz)) > radius) null else cells[((dx + radius) * side + (dy + radius)) * side + (dz + radius)]
+		val broken = json.getAsJsonArray("broken").map { it.asJsonArray }
+		val burst = burstTick(broken.map { it[5].asLong }) ?: return
+		val brokenOffsets = broken.filter { it[5].asLong in burst - 1..burst + BURST_TICKS }
+			.map { Triple(it[0].asInt, it[1].asInt, it[2].asInt) }.toSet()
+		val predicted = json.getAsJsonArray("predicted").map { it.asJsonArray }.map { Triple(it[0].asInt, it[1].asInt, it[2].asInt) }.toSet()
+		learn(into, brokenOffsets, predicted, ::stateAt)
+	}
+
+	private fun record(use: Use, broken: List<Change>, predicted: Set<Triple<Int, Int, Int>>, snapshot: List<BlockState>, burstTick: Long?) {
 		val palette = ArrayList<String>()
 		val paletteIndex = HashMap<String, Int>()
 		val line = linkedMapOf<String, Any?>(
@@ -242,6 +307,8 @@ object PickobulusLearning {
 			"center" to listOf(use.center.x, use.center.y, use.center.z),
 			"centerBlock" to blockId(snapshot[snapshot.size / 2]),
 			"playerMinedDuringWindow" to use.playerMined,
+			"reportedDestroyed" to use.reported,
+			"burstTick" to burstTick,
 			"predicted" to predicted.map { listOf(it.first, it.second, it.third) },
 			"broken" to broken.map {
 				listOf(it.pos.x - use.center.x, it.pos.y - use.center.y, it.pos.z - use.center.z, blockId(it.oldState), blockId(it.newState), it.tick - use.tick)
@@ -318,7 +385,13 @@ object PickobulusLearning {
 
 	private fun round(value: Double): Double = Math.round(value * 100.0) / 100.0
 
-	private const val MODEL_SCHEMA = 1
+	// Schema 1 also learned from the player's own mining after the explosion.
+	private const val MODEL_SCHEMA = 2
+	private const val MIN_BURST_BLOCKS = 3
+	private const val BURST_TICKS = 2L
+	private const val MAX_REPLAY_LINES = 20_000
+	private const val MAX_MESSAGE_LENGTH = 256
+	private val DESTROYED_PATTERN = Regex("""Your Pickobulus destroyed (\d+) blocks?!""")
 	private const val CUBE_RADIUS = 4
 	private const val AXIS_SIZE = CUBE_RADIUS * 2 + 1
 	private const val SNAPSHOT_RADIUS = 5

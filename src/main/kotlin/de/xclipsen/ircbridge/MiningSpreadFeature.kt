@@ -406,10 +406,10 @@ object MiningSpreadFeature {
 		val player = client.player ?: return
 		val hit = client.hitResult as? BlockHitResult ?: return
 		if (hit.type != HitResult.Type.BLOCK) return
+		if (!HypixelOres.isMiningTool(player.mainHandItem)) return
 		val origin = hit.blockPos
 		val mined = level.getBlockState(origin)
-		if (!isMineable(mined)) return
-		val minedFamily = family(mined)
+		val minedFamily = HypixelOres.spreadFamily(mined) ?: return
 		val expected = expectedExtraBlocks(minedFamily) ?: return
 		var remaining = expected
 		for (ring in 1..PREVIEW_RADIUS) {
@@ -441,17 +441,13 @@ object MiningSpreadFeature {
 	 * show in what was measured. Measured averages run a little low because some breaks have too few neighbours to take,
 	 * so the larger of the two wins.
 	 */
-	/** Ore families worth recommending: the known Dwarven ores plus every family mined often enough to have a measured average. */
-	internal fun recommendedFamilies(): Set<String> =
-		FAMILIES.values.toSet() + model.families.filter { (name, values) -> values[0] >= MIN_FAMILY_BREAKS && name !in HARD_STONE_FAMILIES }.keys
-
 	internal fun expectedExtraBlocks(family: String): Double? {
 		val measured = model.families[family]?.takeIf { it[0] >= MIN_FAMILY_BREAKS }?.let { it[1].toDouble() / it[0] }
 		val menu = model.menuSpread?.let { it / 100.0 }
 		measured?.let { return max(it, menu ?: 0.0) }
 		menu?.let { return it }
 		// Rare ores such as Titanium share the player's stat with the common ones, so their pooled average stands in.
-		val pooled = model.families.filterKeys { it !in HARD_STONE_FAMILIES }.values
+		val pooled = model.families.filterKeys(HypixelOres::isSpreadFamily).values
 		val breaks = pooled.sumOf { it[0] }
 		return if (breaks >= MIN_FAMILY_BREAKS) pooled.sumOf { it[1] }.toDouble() / breaks else null
 	}
@@ -556,8 +552,8 @@ object MiningSpreadFeature {
 
 	internal fun isMineable(state: BlockState): Boolean = !state.isAir && !state.`is`(Blocks.BEDROCK) && state.fluidState.isEmpty
 
-	/** Hypixel ores made of several blocks count as one family; any other block is its own family. */
-	internal fun family(state: BlockState): String = FAMILIES[state.block] ?: blockId(state)
+	/** The SkyBlock ore family on this island (see [HypixelOres]); any other block is recorded as its own family. */
+	internal fun family(state: BlockState): String = HypixelOres.family(state) ?: blockId(state)
 
 	private fun blockId(state: BlockState): String = BuiltInRegistries.BLOCK.getKey(state.block).toString().removePrefix("minecraft:")
 
@@ -605,16 +601,6 @@ object MiningSpreadFeature {
 	private const val MAX_MINING_SPREAD = 10_000.0
 	// The stat line starts with an icon glyph, e.g. "\uE016 Mining Spread 259", so the name is matched anywhere.
 	private val MENU_SPREAD_PATTERN = Regex("""(?:^|[^A-Za-z])Mining Spread:?\s+([\d,]+(?:\.\d+)?)""")
-	private val HARD_STONE_FAMILIES = setOf("stone")
-	private val FAMILIES = mapOf(
-		Blocks.GRAY_WOOL to "mithril",
-		Blocks.CYAN_TERRACOTTA to "mithril",
-		Blocks.PRISMARINE to "mithril",
-		Blocks.PRISMARINE_BRICKS to "mithril",
-		Blocks.DARK_PRISMARINE to "mithril",
-		Blocks.LIGHT_BLUE_WOOL to "mithril",
-		Blocks.POLISHED_DIORITE to "titanium",
-	)
 	private const val MIN_PREVIEW_CHANCE = 0.05
 	private const val PREVIEW_INTERVAL_TICKS = 4L
 	private const val MODEL_SAVE_INTERVAL_TICKS = 600L
