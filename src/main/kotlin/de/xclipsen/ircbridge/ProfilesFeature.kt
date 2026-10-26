@@ -121,6 +121,13 @@ object ProfilesFeature {
 		config.activeActivityProfileId = config.activeActivityProfileId
 			.takeIf { activeId -> normalizedProfiles.any { it.id == activeId } }
 			.orEmpty()
+		// A deleted profile ends the island detour: keep whatever is active instead of returning to nothing.
+		val returnId = config.activityProfileReturnId.orEmpty()
+		val autoId = config.activityProfileAutoId.orEmpty()
+		val detourValid = autoId.isNotEmpty() && normalizedProfiles.any { it.id == autoId } &&
+			(returnId.isEmpty() || normalizedProfiles.any { it.id == returnId })
+		config.activityProfileReturnId = if (detourValid) returnId else ""
+		config.activityProfileAutoId = if (detourValid) autoId else ""
 	}
 
 	fun onConfigChanged(config: BridgeConfig) {
@@ -279,7 +286,8 @@ object ProfilesFeature {
 			"queuedLoadout=$queuedLoadoutSlot, awaitingLoadouts=${isAwaitingLoadoutsMenu()}, " +
 			"autoCloseState=$lastAutoCloseState, lastConfirmation=$lastConfirmationSource:$lastConfirmationText, " +
 			"island=${LocationTracker.currentIsland}, autoProfile=${autoProfileFor(config, LocationTracker.currentIsland)?.name ?: "none"}, " +
-			"autoSwapState=$lastAutoSwapState"
+			"autoSwapState=$lastAutoSwapState, " +
+			"returnTo=${if (config.activityProfileAutoId.isEmpty()) "none" else config.activityProfiles.firstOrNull { it.id == config.activityProfileReturnId }?.name ?: "no profile"}"
 	}
 
 	private sealed interface LoadoutTarget {
@@ -395,7 +403,11 @@ object ProfilesFeature {
 		}
 	}
 
-	/** Activates the profile assigned to the island the player just arrived on and saves the choice. */
+	/**
+	 * Activates the profile assigned to the island the player just arrived on and remembers the profile picked before,
+	 * so an island no profile claims switches back to it, however many assigned islands were visited in between.
+	 * Picking a profile by hand during such a detour makes that profile the new one to return to.
+	 */
 	private fun processIslandAutoSwap(client: Minecraft, config: BridgeConfig?) {
 		if (config == null || !config.profilesModuleEnabled || !LocationTracker.isOnHypixelSkyBlock) return
 		val island = LocationTracker.currentIsland
@@ -403,24 +415,65 @@ object ProfilesFeature {
 		// Both editors hold a working copy whose Save would undo the swap, so wait until they are closed.
 		if (client.screen is ProfilesScreen || client.screen is XclipsenConfigScreen) return
 		lastAutoSwapIsland = island
-		val profile = autoProfileFor(config, island)
-		if (profile == null || profile.id == config.activeActivityProfileId) {
-			lastAutoSwapState = "kept:$island"
-			return
+		var changed = false
+		if (config.activityProfileAutoId.isNotEmpty() && config.activityProfileAutoId != config.activeActivityProfileId) {
+			endDetour(config)
+			changed = true
 		}
-		config.activeActivityProfileId = profile.id
+		val profile = autoProfileFor(config, island)
+		val message: String
+		val activated: ActivityProfile?
+		when {
+			profile != null && profile.id == config.activeActivityProfileId -> {
+				lastAutoSwapState = "kept:$island"
+				if (changed) saveSwap()
+				return
+			}
+			profile != null -> {
+				if (config.activityProfileAutoId.isEmpty()) config.activityProfileReturnId = config.activeActivityProfileId
+				if (profile.id == config.activityProfileReturnId) endDetour(config) else config.activityProfileAutoId = profile.id
+				config.activeActivityProfileId = profile.id
+				activated = profile
+				message = " is now active."
+				lastAutoSwapState = "swapped:$island"
+			}
+			config.activityProfileAutoId.isNotEmpty() -> {
+				activated = config.activityProfiles.firstOrNull { it.id == config.activityProfileReturnId }
+				config.activeActivityProfileId = activated?.id.orEmpty()
+				endDetour(config)
+				message = " is active again."
+				lastAutoSwapState = "returned:$island"
+			}
+			else -> {
+				lastAutoSwapState = "kept:$island"
+				if (changed) saveSwap()
+				return
+			}
+		}
 		clearLoadoutQueue()
-		lastAutoSwapState = "swapped:$island"
+		saveSwap()
+		client.player?.sendSystemMessage(
+			if (activated != null) {
+				Component.literal("Profiles: ").withStyle(ChatFormatting.GRAY)
+					.append(Component.literal(activated.name).withStyle(ChatFormatting.AQUA))
+					.append(Component.literal(message).withStyle(ChatFormatting.GRAY))
+			} else {
+				Component.literal("Profiles: no profile is active again.").withStyle(ChatFormatting.GRAY)
+			},
+		)
+	}
+
+	private fun endDetour(config: BridgeConfig) {
+		config.activityProfileReturnId = ""
+		config.activityProfileAutoId = ""
+	}
+
+	private fun saveSwap() {
 		try {
 			XclipsenIrcBridgeClient.instance?.saveCurrentConfig()
 		} catch (exception: IOException) {
 			logger.warn("Failed to save the island profile swap.", exception)
 		}
-		client.player?.sendSystemMessage(
-			Component.literal("Profiles: ").withStyle(ChatFormatting.GRAY)
-				.append(Component.literal(profile.name).withStyle(ChatFormatting.AQUA))
-				.append(Component.literal(" is now active.").withStyle(ChatFormatting.GRAY)),
-		)
 	}
 
 	private fun isLoadoutsCommand(command: String): Boolean =

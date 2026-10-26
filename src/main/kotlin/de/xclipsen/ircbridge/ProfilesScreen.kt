@@ -488,6 +488,7 @@ class ProfilesScreen(
 			y += SECTION_GAP
 			caption("Auto-activate on islands", profile.autoIslands.size.takeIf { it > 0 }?.toString())
 			note("Becomes active when you arrive on a selected island. You are on: ${currentIslandName()}", XclipsenUiTokens.TEXT_MUTED)
+			note("On an island without a profile, the one you had before comes back.", XclipsenUiTokens.TEXT_MUTED)
 			islandConflictHint(profile)?.let { note(it, XclipsenUiTokens.TEXT_MUTED) }
 			val columns = ((contentWidth + GAP) / (ISLAND_CHIP_MIN_WIDTH + GAP)).coerceAtLeast(1)
 			val chipWidth = (contentWidth - GAP * (columns - 1)) / columns

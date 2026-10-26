@@ -186,6 +186,10 @@ class BridgeConfig {
 	@JvmField var profilesHudEnabled: Boolean = false
 	@JvmField var activityProfiles: MutableList<ActivityProfile> = mutableListOf()
 	@JvmField var activeActivityProfileId: String = ""
+	/** The profile picked before the island auto-swap took over; restored on an island no profile claims. */
+	@JvmField var activityProfileReturnId: String = ""
+	/** The profile the island auto-swap activated last; empty while the active profile was picked by hand. */
+	@JvmField var activityProfileAutoId: String = ""
 	@JvmField var shizoPackCompatibilityModuleEnabled: Boolean = true
 	@JvmField var customCrosshairModuleEnabled: Boolean = false
 	@JvmField var customCrosshairShowInFirstPerson: Boolean = false
@@ -391,6 +395,8 @@ class BridgeConfig {
 		it.profilesHudEnabled = profilesHudEnabled
 		it.activityProfiles = activityProfiles.map(ActivityProfile::copy).toMutableList()
 		it.activeActivityProfileId = activeActivityProfileId
+		it.activityProfileReturnId = activityProfileReturnId
+		it.activityProfileAutoId = activityProfileAutoId
 		it.shizoPackCompatibilityModuleEnabled = shizoPackCompatibilityModuleEnabled
 		it.customCrosshairModuleEnabled = customCrosshairModuleEnabled
 		it.customCrosshairShowInFirstPerson = customCrosshairShowInFirstPerson
