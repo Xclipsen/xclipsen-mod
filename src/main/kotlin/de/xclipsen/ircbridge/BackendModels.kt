@@ -235,6 +235,7 @@ class BridgeConfig {
 	@JvmField var miningSpreadRecordEnabled: Boolean = true
 	@JvmField var miningSpreadShowLastEnabled: Boolean = true
 	@JvmField var miningSpreadPreviewEnabled: Boolean = true
+	@JvmField var miningSpreadAdvisorEnabled: Boolean = false
 	@JvmField var fireFreezeModuleEnabled: Boolean = false
 	@JvmField var fireFreezeMobTimerEnabled: Boolean = true
 	@JvmField var fireFreezeFreezeTimerEnabled: Boolean = true
@@ -446,6 +447,7 @@ class BridgeConfig {
 		it.miningSpreadRecordEnabled = miningSpreadRecordEnabled
 		it.miningSpreadShowLastEnabled = miningSpreadShowLastEnabled
 		it.miningSpreadPreviewEnabled = miningSpreadPreviewEnabled
+		it.miningSpreadAdvisorEnabled = miningSpreadAdvisorEnabled
 		it.fireFreezeModuleEnabled = fireFreezeModuleEnabled
 		it.fireFreezeMobTimerEnabled = fireFreezeMobTimerEnabled
 		it.fireFreezeFreezeTimerEnabled = fireFreezeFreezeTimerEnabled

@@ -619,6 +619,7 @@ class XclipsenConfigScreen(
 		candidate.miningSpreadRecordEnabled = workingCopy.miningSpreadRecordEnabled
 		candidate.miningSpreadShowLastEnabled = workingCopy.miningSpreadShowLastEnabled
 		candidate.miningSpreadPreviewEnabled = workingCopy.miningSpreadPreviewEnabled
+		candidate.miningSpreadAdvisorEnabled = workingCopy.miningSpreadAdvisorEnabled
 		candidate.fireFreezeModuleEnabled = workingCopy.fireFreezeModuleEnabled
 		candidate.fireFreezeMobTimerEnabled = workingCopy.fireFreezeMobTimerEnabled
 		candidate.fireFreezeFreezeTimerEnabled = workingCopy.fireFreezeFreezeTimerEnabled
@@ -1218,6 +1219,7 @@ class XclipsenConfigScreen(
 		drawToggleSetting(context, miningSpreadRecordBounds(menu), "Record Spreads", workingCopy.miningSpreadRecordEnabled, mouseX, mouseY)
 		drawToggleSetting(context, miningSpreadShowLastBounds(menu), "Show Last Spread", workingCopy.miningSpreadShowLastEnabled, mouseX, mouseY)
 		drawToggleSetting(context, miningSpreadPreviewBounds(menu), "Likely Blocks Preview", workingCopy.miningSpreadPreviewEnabled, mouseX, mouseY)
+		drawToggleSetting(context, miningSpreadAdvisorBounds(menu), "Next Block Advisor", workingCopy.miningSpreadAdvisorEnabled, mouseX, mouseY)
 	}
 
 	private fun drawMobModelSettings(context: GuiGraphics, menu: Bounds, mouseX: Int, mouseY: Int) {
@@ -2462,6 +2464,12 @@ class XclipsenConfigScreen(
 				workingCopy.miningSpreadPreviewEnabled = !workingCopy.miningSpreadPreviewEnabled
 				return true
 			}
+
+			if (miningSpreadAdvisorBounds(menu).contains(mouseX, mouseY)) {
+				readWorkingCopyFromFields(updateStatus = false)
+				workingCopy.miningSpreadAdvisorEnabled = !workingCopy.miningSpreadAdvisorEnabled
+				return true
+			}
 		}
 
 		if (section == ConfigSection.CORPSE_ESP) {
@@ -3395,6 +3403,11 @@ class XclipsenConfigScreen(
 		return Bounds(menu.left + 10, top, menu.right - 10, top + SETTING_HEIGHT)
 	}
 
+	private fun miningSpreadAdvisorBounds(menu: Bounds): Bounds {
+		val top = miningSpreadPreviewBounds(menu).bottom + SETTING_GAP
+		return Bounds(menu.left + 10, top, menu.right - 10, top + SETTING_HEIGHT)
+	}
+
 	private fun miningSpreadPreviewBounds(menu: Bounds): Bounds {
 		val top = miningSpreadShowLastBounds(menu).bottom + SETTING_GAP
 		return Bounds(menu.left + 10, top, menu.right - 10, top + SETTING_HEIGHT)
@@ -4233,7 +4246,7 @@ class XclipsenConfigScreen(
 		PEST_TIMER("Pest Timer", "Pings shortly before pests can spawn again in your own Garden with a PEST SWAP title countdown, alerts with sound and title when pests spawn, and shows a pest cooldown HUD, with a custom cooldown, a Finnegan toggle, and an optional repeat until you open the Loadouts menu.", ConfigCategory.MISC, enabledGetter = { it.pestTimerModuleEnabled }, enabledSetter = { c, v -> c.pestTimerModuleEnabled = v }),
 		AUTO_SET_SPAWN("Auto Set Spawn", "Runs /setspawn in your own Garden before a command like /warp hub takes you off the island and when Hypixel announces a server restart, so /warp garden brings you back to where you left.", ConfigCategory.MISC, hasSettings = false, enabledGetter = { it.autoSetSpawnModuleEnabled }, enabledSetter = { c, v -> c.autoSetSpawnModuleEnabled = v }),
 		VISITOR_HELPER("Visitor Helper", "Checks unlocked Garden visitors in the Logbook and guides to missing Visitor NPCs with ESP and tracers on every NPC island. Clicking an NPC hides its markers. Open each Logbook page to sync; unread visitors remain unknown.", ConfigCategory.MISC, enabledGetter = { it.visitorHelperModuleEnabled }, enabledSetter = { c, v -> c.visitorHelperModuleEnabled = v }),
-		MINING_SPREAD("Mining Spread", "Records which blocks Mining Spread breaks around the mined block on the mining islands, briefly marks the last spread, and highlights the neighbours most likely to break at your Mining Spread. /xclipsen miningspread stats shows the analysis.", ConfigCategory.MISC, enabledGetter = { it.miningSpreadModuleEnabled }, enabledSetter = { c, v -> c.miningSpreadModuleEnabled = v }),
+		MINING_SPREAD("Mining Spread", "Records which blocks Mining Spread breaks around the mined block on the mining islands, briefly marks the last spread, and highlights the neighbours most likely to break at your Mining Spread, and can recommend the next ore block that breaks the most blocks. /xclipsen miningspread stats shows the analysis.", ConfigCategory.MISC, enabledGetter = { it.miningSpreadModuleEnabled }, enabledSetter = { c, v -> c.miningSpreadModuleEnabled = v }),
 		CORPSE_ESP("Corpse ESP", "Highlights Glacite Mineshaft corpses by armor-stand helmet ID.", ConfigCategory.MISC, enabledGetter = { it.corpseEspModuleEnabled }, enabledSetter = { c, v -> c.corpseEspModuleEnabled = v }),
 		WAYPOINTS("Waypoints", "Manages Skyblocker-compatible island waypoints, ordered routes, imports, and chat waypoints. Right-click to configure.", ConfigCategory.MISC, enabledGetter = { it.waypointsModuleEnabled }, enabledSetter = { c, v -> c.waypointsModuleEnabled = v }),
 		CUSTOM_ESP("Custom ESP", "Highlights Hypixel mobs, names, mobs, players, dropped items, blocks, and displays with simple island-aware rules. Right-click to edit rules.", ConfigCategory.MISC, enabledGetter = { it.espModuleEnabled }, enabledSetter = { c, v -> c.espModuleEnabled = v }),
@@ -4326,7 +4339,7 @@ class XclipsenConfigScreen(
 		private const val TIME_CHANGER_POPUP_HEIGHT = 100
 		private const val AUCTION_HOUSE_POPUP_HEIGHT = 150
 		private const val CORPSE_ESP_POPUP_HEIGHT = 410
-		private const val MINING_SPREAD_POPUP_HEIGHT = 160
+		private const val MINING_SPREAD_POPUP_HEIGHT = 185
 		private const val MOB_MODEL_POPUP_HEIGHT = 325
 		private const val MOB_MODEL_POPUP_WITH_DROPDOWN_HEIGHT = 455
 		private const val CROSSHAIR_POPUP_HEIGHT = 265

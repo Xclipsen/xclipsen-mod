@@ -396,6 +396,7 @@ class BridgeConfigManager(
 		value.miningSpreadRecordEnabled = normalizedBoolean(value.miningSpreadRecordEnabled)
 		value.miningSpreadShowLastEnabled = normalizedBoolean(value.miningSpreadShowLastEnabled)
 		value.miningSpreadPreviewEnabled = normalizedBoolean(value.miningSpreadPreviewEnabled)
+		value.miningSpreadAdvisorEnabled = normalizedBoolean(value.miningSpreadAdvisorEnabled)
 		value.chimeraBookDropEffectsSoundId = SoundCatalog.normalizeSoundId(value.chimeraBookDropEffectsSoundId)
 		value.chimeraBookDropEffectsSoundVolume = value.chimeraBookDropEffectsSoundVolume.coerceIn(0.0f, 2.0f)
 		value.chimeraBookDropEffectsSoundPitch = value.chimeraBookDropEffectsSoundPitch.coerceIn(0.1f, 2.0f)

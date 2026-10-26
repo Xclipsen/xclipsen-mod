@@ -124,6 +124,9 @@ object MiningSpreadFeature {
 		pruneChanges()
 		if (lastSpread != null && tick - lastSpreadTick > LAST_SPREAD_VISIBLE_TICKS) lastSpread = null
 		if (tick % PREVIEW_INTERVAL_TICKS == 0L) updatePreview(client, config!!)
+		if (tick % ADVISOR_INTERVAL_TICKS == 0L) {
+			if (config!!.miningSpreadAdvisorEnabled) MiningSpreadAdvisor.update(client) else MiningSpreadAdvisor.clear("disabled")
+		}
 		if (modelDirty && tick % MODEL_SAVE_INTERVAL_TICKS == 0L) saveModel()
 	}
 
@@ -167,6 +170,7 @@ object MiningSpreadFeature {
 	fun render(context: LevelRenderContext) {
 		if (!active) return
 		val config = XclipsenIrcBridgeClient.instance?.config() ?: return
+		if (config.miningSpreadAdvisorEnabled) MiningSpreadAdvisor.render(context)
 		val spread = lastSpread?.takeIf { config.miningSpreadShowLastEnabled }
 		val shownPreview = preview.takeIf { config.miningSpreadPreviewEnabled }.orEmpty()
 		if (spread == null && shownPreview.isEmpty()) return
@@ -259,7 +263,7 @@ object MiningSpreadFeature {
 			"showLast=${config?.miningSpreadShowLastEnabled == true}, preview=${config?.miningSpreadPreviewEnabled == true}, " +
 			"island=${LocationTracker.currentIsland}, resolved=$island, active=$active, target=${targetPos?.toShortString() ?: "none"}, " +
 			"pendingBreaks=${pendingBreaks.size}, recentChanges=${recentChanges.size}, sessionBreaks=$sessionBreaks, skippedBreaks=$skippedBreaks, " +
-			"modelBreaks=${model.breaks}, modelLoaded=$modelLoaded, previewBlocks=${preview.size}, " +
+			"modelBreaks=${model.breaks}, modelLoaded=$modelLoaded, previewBlocks=${preview.size}, advisor=${MiningSpreadAdvisor.statusLine()}, " +
 			"pendingWrites=${MiningDataWriter.pendingWrites()}, droppedWrites=${MiningDataWriter.droppedWrites}, state=$lastState, packets=none"
 	}
 
@@ -429,7 +433,7 @@ object MiningSpreadFeature {
 	 * Height part of the spread rule: at most [MAX_SPREAD_DY] above or below the mined block, and nothing below the
 	 * player's feet (compared with the exact feet height, so carpets count) when the mined block is at or above them.
 	 */
-	private fun isEligible(dy: Int, minedY: Int, playerY: Double): Boolean =
+	internal fun isEligible(dy: Int, minedY: Int, playerY: Double): Boolean =
 		abs(dy) <= MAX_SPREAD_DY && !(minedY >= playerY && minedY + dy < playerY)
 
 	/**
@@ -437,7 +441,11 @@ object MiningSpreadFeature {
 	 * show in what was measured. Measured averages run a little low because some breaks have too few neighbours to take,
 	 * so the larger of the two wins.
 	 */
-	private fun expectedExtraBlocks(family: String): Double? {
+	/** Ore families worth recommending: the known Dwarven ores plus every family mined often enough to have a measured average. */
+	internal fun recommendedFamilies(): Set<String> =
+		FAMILIES.values.toSet() + model.families.filter { (name, values) -> values[0] >= MIN_FAMILY_BREAKS && name !in HARD_STONE_FAMILIES }.keys
+
+	internal fun expectedExtraBlocks(family: String): Double? {
 		val measured = model.families[family]?.takeIf { it[0] >= MIN_FAMILY_BREAKS }?.let { it[1].toDouble() / it[0] }
 		val menu = model.menuSpread?.let { it / 100.0 }
 		measured?.let { return max(it, menu ?: 0.0) }
@@ -527,6 +535,7 @@ object MiningSpreadFeature {
 	}
 
 	private fun clearRuntime(reason: String) {
+		MiningSpreadAdvisor.clear(reason)
 		active = false
 		targetPos = null
 		recentChanges.clear()
@@ -545,10 +554,10 @@ object MiningSpreadFeature {
 	private fun isMined(oldState: BlockState, newState: BlockState): Boolean =
 		isMineable(oldState) && (newState.isAir || newState.`is`(Blocks.BEDROCK))
 
-	private fun isMineable(state: BlockState): Boolean = !state.isAir && !state.`is`(Blocks.BEDROCK) && state.fluidState.isEmpty
+	internal fun isMineable(state: BlockState): Boolean = !state.isAir && !state.`is`(Blocks.BEDROCK) && state.fluidState.isEmpty
 
 	/** Hypixel ores made of several blocks count as one family; any other block is its own family. */
-	private fun family(state: BlockState): String = FAMILIES[state.block] ?: blockId(state)
+	internal fun family(state: BlockState): String = FAMILIES[state.block] ?: blockId(state)
 
 	private fun blockId(state: BlockState): String = BuiltInRegistries.BLOCK.getKey(state.block).toString().removePrefix("minecraft:")
 
@@ -571,7 +580,10 @@ object MiningSpreadFeature {
 
 	private const val SPREAD_RADIUS = 4
 	private const val MODEL_RADIUS = 3
-	private const val PREVIEW_RADIUS = 3
+	/** Spread never reached further than three rings in the recordings. */
+	internal const val MAX_SPREAD_RING = 3
+	private const val PREVIEW_RADIUS = MAX_SPREAD_RING
+	private const val ADVISOR_INTERVAL_TICKS = 5L
 	private const val MAX_SPREAD_DY = 1
 	private const val NEIGHBOURHOOD_SIZE = (MODEL_RADIUS * 2 + 1) * (MODEL_RADIUS * 2 + 1) * (MODEL_RADIUS * 2 + 1)
 	private const val OFFSET_BIAS = 8
