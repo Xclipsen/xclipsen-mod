@@ -75,6 +75,7 @@ class XclipsenIrcBridgeClient : ClientModInitializer {
 		LocationTracker.init()
 		minigameController.initialize()
 		HideonleafShardTracker.init()
+		MiningSpreadFeature.initialize()
 		applyBackendBridgeConfig()
 		HighClassDiceTrackerFeature.init()
 		ModUpdateChecker.onStartup()
@@ -168,6 +169,7 @@ class XclipsenIrcBridgeClient : ClientModInitializer {
 		LevelRenderEvents.AFTER_TRANSLUCENT_FEATURES.register { context -> CorpseEspFeature.render(context) }
 		LevelRenderEvents.AFTER_TRANSLUCENT_FEATURES.register { context -> M5Feature.render(context) }
 		LevelRenderEvents.AFTER_TRANSLUCENT_FEATURES.register { context -> PickobulusHelperFeature.render(context) }
+		LevelRenderEvents.AFTER_TRANSLUCENT_FEATURES.register { context -> MiningSpreadFeature.render(context) }
 		LevelRenderEvents.AFTER_TRANSLUCENT_FEATURES.register { context -> FireFreezeFeature.render(context) }
 		LevelRenderEvents.AFTER_TRANSLUCENT_FEATURES.register { context -> BlazeSlayerFeature.render(context) }
 		LevelRenderEvents.AFTER_TRANSLUCENT_FEATURES.register { context -> CustomEspFeature.render(context) }
@@ -210,6 +212,27 @@ class XclipsenIrcBridgeClient : ClientModInitializer {
 							.then(ClientCommandManager.literal("toggle").executes {
 								if (ExperimentationTableFeature.isMacroRunning()) stopExperimentsMacro(it) else startExperimentsMacro(it)
 							}),
+					)
+					.then(
+						ClientCommandManager.literal("miningspread")
+							.then(ClientCommandManager.literal("stats").executes { context ->
+								MiningSpreadFeature.statsLines().forEach { context.source.sendFeedback(Component.literal(it)) }
+								1
+							})
+							.then(
+								ClientCommandManager.literal("reset")
+									.executes { context ->
+										context.source.sendFeedback(
+											Component.literal("This deletes the learned Mining Spread model; the recorded log files stay. Run /xclipsen miningspread reset confirm to continue."),
+										)
+										1
+									}
+									.then(ClientCommandManager.literal("confirm").executes { context ->
+										MiningSpreadFeature.resetModel()
+										context.source.sendFeedback(Component.literal("Mining Spread model reset."))
+										1
+									}),
+							),
 					)
 					.then(ClientCommandManager.literal("visitors").executes { context ->
 						context.source.sendFeedback(Component.literal(VisitorHelperFeature.statusLine()))
@@ -312,6 +335,7 @@ class XclipsenIrcBridgeClient : ClientModInitializer {
 							.then(devStatusCommand("dungeonautokick", DungeonAutoKickFeature::statusLine))
 							.then(devStatusCommand("pickaxecd", PickaxeAbilityCooldownFeature::statusLine))
 							.then(devStatusCommand("pickobulus", PickobulusHelperFeature::statusLine))
+							.then(devStatusCommand("miningspread", MiningSpreadFeature::statusLine))
 							.then(devStatusCommand("mineshaftautowarp", MineshaftAutoWarpFeature::statusLine))
 							.then(devStatusCommand("deployable", DeploybleFeature::statusLine))
 							.then(devStatusCommand("mobmodel", MobModelFeature::statusLine))
@@ -868,6 +892,7 @@ class XclipsenIrcBridgeClient : ClientModInitializer {
 		M5Feature.onTick(client)
 		PickaxeAbilityCooldownFeature.onTick(client)
 		PickobulusHelperFeature.onTick(client)
+		MiningSpreadFeature.onTick(client)
 		SlayerFeature.onTick(client)
 		BlazeSlayerFeature.onTick(client)
 		FireFreezeFeature.onTick(client)
@@ -966,6 +991,7 @@ class XclipsenIrcBridgeClient : ClientModInitializer {
 		WormholeFinderFeature.onWorldChange()
 		PickaxeAbilityCooldownFeature.onWorldChange()
 		PickobulusHelperFeature.onWorldChange()
+		MiningSpreadFeature.onWorldChange()
 		FireFreezeFeature.onWorldChange()
 		MineshaftAutoWarpFeature.onDisconnect()
 		HideonleafShardTracker.onWorldChange()

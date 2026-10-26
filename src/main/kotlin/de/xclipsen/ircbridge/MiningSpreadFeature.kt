@@ -1,0 +1,522 @@
+package de.xclipsen.ircbridge
+
+import com.google.gson.Gson
+import com.google.gson.JsonParser
+import net.fabricmc.fabric.api.client.rendering.v1.level.LevelRenderContext
+import net.fabricmc.loader.api.FabricLoader
+import net.minecraft.client.Minecraft
+import net.minecraft.client.renderer.rendertype.RenderTypes
+import net.minecraft.core.BlockPos
+import net.minecraft.core.registries.BuiltInRegistries
+import net.minecraft.world.level.block.Blocks
+import net.minecraft.world.level.block.state.BlockState
+import net.minecraft.world.phys.AABB
+import net.minecraft.world.phys.BlockHitResult
+import net.minecraft.world.phys.HitResult
+import org.slf4j.LoggerFactory
+import java.nio.charset.StandardCharsets
+import java.nio.file.Files
+import java.nio.file.Path
+import java.nio.file.StandardCopyOption
+import java.nio.file.StandardOpenOption
+import java.time.Instant
+import java.time.LocalDate
+import java.util.concurrent.ExecutorService
+import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicInteger
+import kotlin.math.abs
+import kotlin.math.max
+
+/**
+ * Studies Hypixel's Mining Spread on the mining islands. Hypixel does not document which neighbours a spread breaks, so
+ * every block the player mines is matched with the other blocks that break around it within a few ticks. Each break is
+ * written as one JSON line for offline analysis and feeds a per-offset hit-rate model, which then highlights the blocks
+ * around the crosshair that most often break along with it at the player's current Mining Spread.
+ *
+ * Purely observes block updates the server already sends; nothing is sent to the server.
+ */
+object MiningSpreadFeature {
+	private val LOGGER = LoggerFactory.getLogger("XclipsenMiningSpread")
+	private val GSON = Gson()
+	private val outputDir: Path = FabricLoader.getInstance().configDir.resolve("Xclipsen").resolve("mining-spread")
+	private val modelPath: Path = outputDir.resolve("model.json")
+	private val writer: ExecutorService = Executors.newSingleThreadExecutor { runnable ->
+		Thread(runnable, "xclipsen-mining-spread-writer").apply { isDaemon = true }
+	}
+	private val pendingWrites = AtomicInteger()
+
+	private class Change(val pos: BlockPos, val oldState: BlockState, val newState: BlockState, val tick: Long) {
+		var claimed = false
+	}
+
+	private class PendingBreak(
+		val anchor: BlockPos,
+		val oldState: BlockState,
+		val newState: BlockState,
+		val tick: Long,
+		val context: Map<String, Any?>,
+	)
+
+	/** Hit counts per neighbour offset, split by whether the neighbour was the same block as the mined one. */
+	private class OffsetStats {
+		var sameChances = 0
+		var sameHits = 0
+		var otherChances = 0
+		var otherHits = 0
+	}
+
+	private class Model {
+		val offsets = HashMap<Int, OffsetStats>()
+		var breaks = 0
+		var extraBlocks = 0
+		var ambiguousBreaks = 0
+		var outsideHits = 0
+		var chainedHits = 0
+		val countHistogram = IntArray(HISTOGRAM_SIZE)
+		val ringHits = IntArray(4)
+	}
+
+	private var model = Model()
+	private var modelLoaded = false
+	private var modelDirty = false
+	private var tick = 0L
+	private var active = false
+	private var island: IslandType? = null
+	private var targetPos: BlockPos? = null
+	private var targetTick = 0L
+	private var targetSinceTick = 0L
+	private val recentAnchors = ArrayDeque<Pair<BlockPos, Long>>()
+	private var skippedBreaks = 0
+	private val recentChanges = ArrayDeque<Change>()
+	private val pendingBreaks = ArrayList<PendingBreak>()
+	private var lastSpread: Pair<BlockPos, List<BlockPos>>? = null
+	private var lastSpreadTick = 0L
+	private val preview = ArrayList<Pair<BlockPos, Double>>()
+	private var sessionBreaks = 0
+	private var droppedWrites = 0
+	private var lastState = "idle"
+
+	fun initialize() {
+		writer.execute {
+			val loaded = runCatching { if (Files.exists(modelPath)) readModel(Files.readString(modelPath, StandardCharsets.UTF_8)) else null }
+				.onFailure { LOGGER.warn("Could not read the Mining Spread model", it) }
+				.getOrNull()
+			Minecraft.getInstance().execute {
+				if (loaded != null && model.breaks == 0) model = loaded
+				modelLoaded = true
+			}
+		}
+	}
+
+	fun onTick(client: Minecraft) {
+		tick++
+		val config = XclipsenIrcBridgeClient.instance?.config()
+		island = if (config?.miningSpreadModuleEnabled == true && LocationTracker.isOnHypixelSkyBlock) PickobulusHelperFeature.resolveMiningIsland() else null
+		val player = client.player
+		if (island == null || player == null || client.level == null) {
+			if (active) clearRuntime("inactive")
+			return
+		}
+		active = true
+		val hit = client.hitResult
+		if (client.options.keyAttack.isDown && hit is BlockHitResult && hit.type == HitResult.Type.BLOCK) {
+			if (hit.blockPos != targetPos || tick - targetTick > 1) targetSinceTick = tick
+			targetPos = hit.blockPos.immutable()
+			targetTick = tick
+		}
+		finishPendingBreaks(client)
+		pruneChanges()
+		if (lastSpread != null && tick - lastSpreadTick > LAST_SPREAD_VISIBLE_TICKS) lastSpread = null
+		if (tick % PREVIEW_INTERVAL_TICKS == 0L) updatePreview(client, config!!)
+		if (modelDirty && tick % MODEL_SAVE_INTERVAL_TICKS == 0L) saveModel()
+	}
+
+	/** Called for every client-side block change; stays cheap unless a mined block is being watched. */
+	fun onBlockStateChanged(pos: BlockPos, oldState: BlockState, newState: BlockState) {
+		if (!active) return
+		val target = targetPos ?: return
+		if (chebyshev(pos, target) > SPREAD_RADIUS + 1 && pendingBreaks.none { chebyshev(pos, it.anchor) <= SPREAD_RADIUS }) return
+		if (!isMined(oldState, newState)) return
+		val immutable = pos.immutable()
+		if (recentChanges.size >= MAX_RECENT_CHANGES) recentChanges.removeFirst()
+		recentChanges.addLast(Change(immutable, oldState, newState, tick))
+		if (immutable == target && tick - targetTick <= TARGET_GRACE_TICKS) {
+			// A block the crosshair only just moved onto, next to a break still collecting its spread, most likely broke by
+			// that spread; counting it as a new break would put its neighbours into both events.
+			if (tick - targetSinceTick < MIN_TARGET_TICKS || pendingBreaks.any { chebyshev(it.anchor, immutable) <= SPREAD_RADIUS }) {
+				skippedBreaks++
+				return
+			}
+			val player = Minecraft.getInstance().player ?: return
+			pendingBreaks += PendingBreak(
+				anchor = immutable,
+				oldState = oldState,
+				newState = newState,
+				tick = tick,
+				context = linkedMapOf(
+					"island" to island?.name,
+					"area" to LocationTracker.currentArea,
+					"zone" to LocationTracker.currentZone,
+					"player" to listOf(round(player.x), round(player.y), round(player.z)),
+					"yaw" to round(player.yRot.toDouble()),
+					"pitch" to round(player.xRot.toDouble()),
+					"feet" to player.blockPosition().below().let { listOf(it.x - immutable.x, it.y - immutable.y, it.z - immutable.z) },
+					"tool" to player.mainHandItem.hoverName.string.take(64),
+				),
+			)
+		}
+	}
+
+	fun render(context: LevelRenderContext) {
+		if (!active) return
+		val config = XclipsenIrcBridgeClient.instance?.config() ?: return
+		val spread = lastSpread?.takeIf { config.miningSpreadShowLastEnabled }
+		val shownPreview = preview.takeIf { config.miningSpreadPreviewEnabled }.orEmpty()
+		if (spread == null && shownPreview.isEmpty()) return
+		val cameraPos = context.levelState().cameraRenderState.pos
+		val matrices = context.poseStack()
+		val consumers = context.bufferSource()
+		val layer = RenderTypes.lines()
+		val consumer = consumers.getBuffer(layer)
+		matrices.pushPose()
+		matrices.translate(-cameraPos.x, -cameraPos.y, -cameraPos.z)
+		for ((pos, chance) in shownPreview) {
+			val color = ClientColor.mix(PREVIEW_LOW_COLOR, PREVIEW_HIGH_COLOR, chance)
+			val channels = ClientColor.rgbFloatChannels(color)
+			XclipsenWorldRenderUtils.drawBox(
+				matrices.last(), consumer, AABB(pos).inflate(PREVIEW_INSET), channels.red, channels.green, channels.blue,
+				(0.35 + chance * 0.65).toFloat().coerceAtMost(1.0f), LINE_WIDTH,
+			)
+		}
+		spread?.let { (anchor, blocks) ->
+			val anchorChannels = ClientColor.rgbFloatChannels(LAST_ANCHOR_COLOR)
+			XclipsenWorldRenderUtils.drawBox(matrices.last(), consumer, AABB(anchor).inflate(SPREAD_INFLATE), anchorChannels.red, anchorChannels.green, anchorChannels.blue, 1.0f, LINE_WIDTH)
+			val spreadChannels = ClientColor.rgbFloatChannels(LAST_SPREAD_COLOR)
+			for (pos in blocks) {
+				XclipsenWorldRenderUtils.drawBox(matrices.last(), consumer, AABB(pos).inflate(SPREAD_INFLATE), spreadChannels.red, spreadChannels.green, spreadChannels.blue, 1.0f, LINE_WIDTH)
+			}
+		}
+		consumers.endBatch(layer)
+		matrices.popPose()
+	}
+
+	fun onWorldChange() {
+		clearRuntime("world changed")
+		if (modelDirty) saveModel()
+	}
+
+	fun statsLines(): List<String> {
+		val m = model
+		if (m.breaks == 0) return listOf("Mining Spread: no breaks recorded yet. Mine on a mining island with the module on.")
+		val hits = m.extraBlocks.coerceAtLeast(1)
+		val average = m.extraBlocks.toDouble() / m.breaks
+		val histogram = m.countHistogram.withIndex().filter { it.value > 0 }
+			.joinToString(" ") { (count, times) -> "${if (count == HISTOGRAM_SIZE - 1) "$count+" else "$count"}:$times" }
+		return listOf(
+			"Mining Spread: ${m.breaks} breaks · ${"%.2f".format(average)} extra blocks each (≈ ${(average * 100).toInt()} Mining Spread) · ${m.ambiguousBreaks} overlapping",
+			"Where: face ${percent(m.ringHits[1], hits)} · edge ${percent(m.ringHits[2], hits)} · corner ${percent(m.ringHits[3], hits)} · " +
+				"further ${percent(m.outsideHits, hits)} · next to another spread block only ${percent(m.chainedHits, hits)}",
+			"Same block as mined: ${percent(m.offsets.values.sumOf { it.sameHits }, hits)} · blocks per break $histogram",
+			"Most hit offsets: " + m.offsets.entries
+				.map { (key, stats) -> key to (stats.sameHits + stats.otherHits).toDouble() / (stats.sameChances + stats.otherChances).coerceAtLeast(1) }
+				.filter { (key, _) -> model.offsets[key]!!.let { it.sameChances + it.otherChances } >= MIN_CHANCES }
+				.sortedByDescending { it.second }
+				.take(6)
+				.joinToString(" ") { (key, rate) -> "${offsetLabel(key)}=${percent(rate)}" },
+			"Log: ${outputDir.toAbsolutePath()}",
+		)
+	}
+
+	fun resetModel() {
+		model = Model()
+		modelDirty = true
+		preview.clear()
+		saveModel()
+	}
+
+	fun statusLine(): String {
+		val config = XclipsenIrcBridgeClient.instance?.config()
+		return "enabled=${config?.miningSpreadModuleEnabled == true}, record=${config?.miningSpreadRecordEnabled == true}, " +
+			"showLast=${config?.miningSpreadShowLastEnabled == true}, preview=${config?.miningSpreadPreviewEnabled == true}, " +
+			"island=${LocationTracker.currentIsland}, resolved=$island, active=$active, target=${targetPos?.toShortString() ?: "none"}, " +
+			"pendingBreaks=${pendingBreaks.size}, recentChanges=${recentChanges.size}, sessionBreaks=$sessionBreaks, skippedBreaks=$skippedBreaks, " +
+			"modelBreaks=${model.breaks}, modelLoaded=$modelLoaded, previewBlocks=${preview.size}, " +
+			"pendingWrites=${pendingWrites.get()}, droppedWrites=$droppedWrites, state=$lastState, packets=none"
+	}
+
+	private fun finishPendingBreaks(client: Minecraft) {
+		if (pendingBreaks.isEmpty()) return
+		val due = pendingBreaks.filter { tick - it.tick >= WINDOW_TICKS }
+		if (due.isEmpty()) return
+		pendingBreaks.removeAll(due.toSet())
+		val level = client.level ?: return
+		for (event in due) {
+			val window = event.tick - 1..event.tick + WINDOW_TICKS
+			val otherAnchors = (due.filter { it !== event }.map { it.anchor to it.tick } + pendingBreaks.map { it.anchor to it.tick } + recentAnchors)
+				.filter { (_, otherTick) -> abs(otherTick - event.tick) <= WINDOW_TICKS + 1 }
+				.map { it.first }
+			// Every broken neighbour goes to the closest break; one exactly between two breaks makes this break ambiguous.
+			var ambiguous = false
+			val spread = recentChanges.filter { change ->
+				if (change.claimed || change.tick !in window || change.pos == event.anchor) return@filter false
+				val distance = chebyshev(change.pos, event.anchor)
+				if (distance > SPREAD_RADIUS) return@filter false
+				val nearestOther = otherAnchors.minOfOrNull { chebyshev(change.pos, it) } ?: Int.MAX_VALUE
+				if (nearestOther == distance) ambiguous = true
+				distance < nearestOther
+			}
+			spread.forEach { it.claimed = true }
+			recentChanges.firstOrNull { it.pos == event.anchor && it.tick == event.tick }?.claimed = true
+			recentAnchors.addLast(event.anchor to event.tick)
+			while (recentAnchors.size > MAX_RECENT_ANCHORS) recentAnchors.removeFirst()
+			// The world already shows the broken neighbours, so their earliest recorded old state restores the scene before the break.
+			val before = HashMap<BlockPos, BlockState>()
+			recentChanges.filter { it.tick >= event.tick - 1 }.forEach { before.putIfAbsent(it.pos, it.oldState) }
+			before[event.anchor] = event.oldState
+			val neighbourhood = ArrayList<BlockState>(NEIGHBOURHOOD_SIZE)
+			for (dx in -MODEL_RADIUS..MODEL_RADIUS) for (dy in -MODEL_RADIUS..MODEL_RADIUS) for (dz in -MODEL_RADIUS..MODEL_RADIUS) {
+				val pos = event.anchor.offset(dx, dy, dz)
+				neighbourhood += before[pos] ?: level.getBlockState(pos)
+			}
+			sessionBreaks++
+			lastSpread = event.anchor to spread.map(Change::pos)
+			lastSpreadTick = tick
+			lastState = "break:${spread.size}${if (ambiguous) ":ambiguous" else ""}"
+			learn(event, spread, neighbourhood, ambiguous)
+			if (XclipsenIrcBridgeClient.instance?.config()?.miningSpreadRecordEnabled == true) record(event, spread, neighbourhood, ambiguous)
+		}
+	}
+
+	private fun learn(event: PendingBreak, spread: List<Change>, neighbourhood: List<BlockState>, ambiguous: Boolean) {
+		val m = model
+		if (ambiguous) {
+			m.ambiguousBreaks++
+			modelDirty = true
+			return
+		}
+		m.breaks++
+		m.extraBlocks += spread.size
+		m.countHistogram[spread.size.coerceAtMost(HISTOGRAM_SIZE - 1)]++
+		val hitOffsets = spread.map { offsetKey(it.pos.x - event.anchor.x, it.pos.y - event.anchor.y, it.pos.z - event.anchor.z) }.toSet()
+		for (change in spread) {
+			val dx = change.pos.x - event.anchor.x
+			val dy = change.pos.y - event.anchor.y
+			val dz = change.pos.z - event.anchor.z
+			val ring = abs(dx).coerceAtMost(1) + abs(dy).coerceAtMost(1) + abs(dz).coerceAtMost(1)
+			if (max(max(abs(dx), abs(dy)), abs(dz)) > 1) m.outsideHits++ else m.ringHits[ring]++
+			val touchesAnchor = max(max(abs(dx), abs(dy)), abs(dz)) <= 1
+			val touchesSpread = spread.any { it !== change && chebyshev(it.pos, change.pos) <= 1 }
+			if (!touchesAnchor && touchesSpread) m.chainedHits++
+		}
+		var index = 0
+		for (dx in -MODEL_RADIUS..MODEL_RADIUS) for (dy in -MODEL_RADIUS..MODEL_RADIUS) for (dz in -MODEL_RADIUS..MODEL_RADIUS) {
+			val state = neighbourhood[index++]
+			if ((dx == 0 && dy == 0 && dz == 0) || !isMineable(state)) continue
+			val key = offsetKey(dx, dy, dz)
+			val stats = m.offsets.getOrPut(key, ::OffsetStats)
+			val hit = key in hitOffsets
+			if (state.block === event.oldState.block) {
+				stats.sameChances++
+				if (hit) stats.sameHits++
+			} else {
+				stats.otherChances++
+				if (hit) stats.otherHits++
+			}
+		}
+		modelDirty = true
+	}
+
+	private fun record(event: PendingBreak, spread: List<Change>, neighbourhood: List<BlockState>, ambiguous: Boolean) {
+		val palette = ArrayList<String>()
+		val paletteIndex = HashMap<String, Int>()
+		fun id(state: BlockState): Int {
+			val key = blockId(state)
+			return paletteIndex.getOrPut(key) { palette += key; palette.lastIndex }
+		}
+		val line = linkedMapOf<String, Any?>(
+			"t" to Instant.now().toString(),
+			"anchor" to listOf(event.anchor.x, event.anchor.y, event.anchor.z),
+			"mined" to blockId(event.oldState),
+			"minedTo" to blockId(event.newState),
+			"spreadCount" to spread.size,
+			"spread" to spread.map {
+				listOf(it.pos.x - event.anchor.x, it.pos.y - event.anchor.y, it.pos.z - event.anchor.z, blockId(it.oldState), blockId(it.newState), it.tick - event.tick)
+			},
+			"ambiguous" to ambiguous,
+		)
+		line.putAll(event.context)
+		line["neighbourhoodRadius"] = MODEL_RADIUS
+		line["neighbourhood"] = neighbourhood.map(::id)
+		line["palette"] = palette
+		val json = GSON.toJson(line) + "\n"
+		if (pendingWrites.get() >= MAX_PENDING_WRITES) {
+			droppedWrites++
+			return
+		}
+		pendingWrites.incrementAndGet()
+		val file = outputDir.resolve("spread-${LocalDate.now()}.jsonl")
+		writer.execute {
+			try {
+				Files.createDirectories(outputDir)
+				Files.writeString(file, json, StandardCharsets.UTF_8, StandardOpenOption.CREATE, StandardOpenOption.APPEND)
+			} catch (exception: Exception) {
+				LOGGER.warn("Could not append a Mining Spread record", exception)
+			} finally {
+				pendingWrites.decrementAndGet()
+			}
+		}
+	}
+
+	/** Highlights neighbours of the looked-at block by how often that offset broke along with a mined block of the same kind. */
+	private fun updatePreview(client: Minecraft, config: BridgeConfig) {
+		preview.clear()
+		if (!config.miningSpreadPreviewEnabled || model.breaks < MIN_PREVIEW_BREAKS) return
+		val level = client.level ?: return
+		val player = client.player ?: return
+		val hit = client.hitResult as? BlockHitResult ?: return
+		if (hit.type != HitResult.Type.BLOCK) return
+		val origin = hit.blockPos
+		val minedBlock = level.getBlockState(origin)
+		if (!isMineable(minedBlock)) return
+		val feet = player.blockPosition().below()
+		for (dx in -MODEL_RADIUS..MODEL_RADIUS) for (dy in -MODEL_RADIUS..MODEL_RADIUS) for (dz in -MODEL_RADIUS..MODEL_RADIUS) {
+			if (dx == 0 && dy == 0 && dz == 0) continue
+			val pos = origin.offset(dx, dy, dz)
+			val state = level.getBlockState(pos)
+			if (!isMineable(state)) continue
+			// Hypixel never spreads into the block under the player's feet unless the mined block was below eye level.
+			if (pos == feet && player.xRot <= 0.0f) continue
+			val chance = chanceFor(dx, dy, dz, state.block === minedBlock.block) ?: continue
+			if (chance >= MIN_PREVIEW_CHANCE) preview += pos.immutable() to chance.coerceAtMost(1.0)
+		}
+	}
+
+	private fun chanceFor(dx: Int, dy: Int, dz: Int, same: Boolean): Double? {
+		val stats = model.offsets[offsetKey(dx, dy, dz)] ?: return null
+		val chances = if (same) stats.sameChances else stats.otherChances
+		val hits = if (same) stats.sameHits else stats.otherHits
+		return if (chances >= MIN_CHANCES) hits.toDouble() / chances else null
+	}
+
+	private fun saveModel() {
+		modelDirty = false
+		val m = model
+		val json = GSON.toJson(
+			linkedMapOf(
+				"schemaVersion" to 1,
+				"breaks" to m.breaks,
+				"extraBlocks" to m.extraBlocks,
+				"ambiguousBreaks" to m.ambiguousBreaks,
+				"outsideHits" to m.outsideHits,
+				"chainedHits" to m.chainedHits,
+				"countHistogram" to m.countHistogram.toList(),
+				"ringHits" to m.ringHits.toList(),
+				"offsets" to m.offsets.map { (key, stats) ->
+					listOf(key, stats.sameChances, stats.sameHits, stats.otherChances, stats.otherHits)
+				},
+			),
+		)
+		writer.execute {
+			try {
+				Files.createDirectories(outputDir)
+				val temporary = modelPath.resolveSibling(".model.json.tmp")
+				Files.writeString(temporary, json, StandardCharsets.UTF_8)
+				Files.move(temporary, modelPath, StandardCopyOption.REPLACE_EXISTING)
+			} catch (exception: Exception) {
+				LOGGER.warn("Could not save the Mining Spread model", exception)
+			}
+		}
+	}
+
+	private fun readModel(text: String): Model {
+		val json = JsonParser.parseString(text).asJsonObject
+		return Model().apply {
+			breaks = json.get("breaks")?.asInt?.coerceAtLeast(0) ?: 0
+			extraBlocks = json.get("extraBlocks")?.asInt?.coerceAtLeast(0) ?: 0
+			ambiguousBreaks = json.get("ambiguousBreaks")?.asInt?.coerceAtLeast(0) ?: 0
+			outsideHits = json.get("outsideHits")?.asInt?.coerceAtLeast(0) ?: 0
+			chainedHits = json.get("chainedHits")?.asInt?.coerceAtLeast(0) ?: 0
+			json.getAsJsonArray("countHistogram")?.forEachIndexed { index, value -> if (index < HISTOGRAM_SIZE) countHistogram[index] = value.asInt.coerceAtLeast(0) }
+			json.getAsJsonArray("ringHits")?.forEachIndexed { index, value -> if (index < ringHits.size) ringHits[index] = value.asInt.coerceAtLeast(0) }
+			json.getAsJsonArray("offsets")?.forEach { entry ->
+				val values = entry.asJsonArray.map { it.asInt }
+				if (values.size != 5 || values.drop(1).any { it < 0 }) return@forEach
+				offsets[values[0]] = OffsetStats().also {
+					it.sameChances = values[1]
+					it.sameHits = values[2].coerceAtMost(values[1])
+					it.otherChances = values[3]
+					it.otherHits = values[4].coerceAtMost(values[3])
+				}
+			}
+		}
+	}
+
+	private fun clearRuntime(reason: String) {
+		active = false
+		targetPos = null
+		recentChanges.clear()
+		recentAnchors.clear()
+		pendingBreaks.clear()
+		preview.clear()
+		lastSpread = null
+		lastState = reason
+	}
+
+	private fun pruneChanges() {
+		while (recentChanges.isNotEmpty() && tick - recentChanges.first().tick > CHANGE_TTL_TICKS) recentChanges.removeFirst()
+	}
+
+	/** Hypixel turns mined blocks into air or bedrock until they regenerate; anything else is a regular block update. */
+	private fun isMined(oldState: BlockState, newState: BlockState): Boolean =
+		isMineable(oldState) && (newState.isAir || newState.`is`(Blocks.BEDROCK))
+
+	private fun isMineable(state: BlockState): Boolean = !state.isAir && !state.`is`(Blocks.BEDROCK) && state.fluidState.isEmpty
+
+	private fun blockId(state: BlockState): String = BuiltInRegistries.BLOCK.getKey(state.block).toString().removePrefix("minecraft:")
+
+	private fun chebyshev(a: BlockPos, b: BlockPos): Int = max(max(abs(a.x - b.x), abs(a.y - b.y)), abs(a.z - b.z))
+
+	private fun offsetKey(dx: Int, dy: Int, dz: Int): Int = ((dx + OFFSET_BIAS) * OFFSET_SPAN + (dy + OFFSET_BIAS)) * OFFSET_SPAN + (dz + OFFSET_BIAS)
+
+	private fun offsetLabel(key: Int): String {
+		val dz = key % OFFSET_SPAN - OFFSET_BIAS
+		val dy = key / OFFSET_SPAN % OFFSET_SPAN - OFFSET_BIAS
+		val dx = key / (OFFSET_SPAN * OFFSET_SPAN) - OFFSET_BIAS
+		return "($dx,$dy,$dz)"
+	}
+
+	private fun percent(part: Int, whole: Int): String = percent(part.toDouble() / whole)
+
+	private fun percent(rate: Double): String = "${(rate * 100).toInt()}%"
+
+	private fun round(value: Double): Double = Math.round(value * 100.0) / 100.0
+
+	private const val SPREAD_RADIUS = 4
+	private const val MODEL_RADIUS = 2
+	private const val NEIGHBOURHOOD_SIZE = (MODEL_RADIUS * 2 + 1) * (MODEL_RADIUS * 2 + 1) * (MODEL_RADIUS * 2 + 1)
+	private const val OFFSET_BIAS = 8
+	private const val OFFSET_SPAN = 17
+	private const val WINDOW_TICKS = 3L
+	private const val TARGET_GRACE_TICKS = 10L
+	private const val MIN_TARGET_TICKS = 2L
+	private const val MAX_RECENT_ANCHORS = 16
+	private const val CHANGE_TTL_TICKS = 40L
+	private const val MAX_RECENT_CHANGES = 4096
+	private const val MAX_PENDING_WRITES = 256
+	private const val HISTOGRAM_SIZE = 21
+	private const val MIN_CHANCES = 5
+	private const val MIN_PREVIEW_BREAKS = 20
+	private const val MIN_PREVIEW_CHANCE = 0.05
+	private const val PREVIEW_INTERVAL_TICKS = 4L
+	private const val MODEL_SAVE_INTERVAL_TICKS = 600L
+	private const val LAST_SPREAD_VISIBLE_TICKS = 60L
+	private const val LINE_WIDTH = 2.0f
+	private const val PREVIEW_INSET = -0.04
+	private const val SPREAD_INFLATE = 0.01
+
+	// Feature-local colours: a yellow-to-red heat scale for spread chances and two fixed marker colours for the last break.
+	private const val PREVIEW_LOW_COLOR = 0xFFE066
+	private const val PREVIEW_HIGH_COLOR = 0xFF3B30
+	private const val LAST_ANCHOR_COLOR = 0xFFFFFF
+	private const val LAST_SPREAD_COLOR = 0x36C5F0
+}

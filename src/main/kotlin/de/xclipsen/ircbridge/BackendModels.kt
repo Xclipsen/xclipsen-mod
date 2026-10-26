@@ -231,6 +231,10 @@ class BridgeConfig {
 	@JvmField var pickaxeAbilityCooldownAlertSoundPitch: Float = 1.0f
 	@JvmField var pickaxeAbilityCooldownAlertText: String = PickaxeAbilityCooldownFeature.DEFAULT_ALERT_TEXT
 	@JvmField var pickobulusHelperModuleEnabled: Boolean = false
+	@JvmField var miningSpreadModuleEnabled: Boolean = false
+	@JvmField var miningSpreadRecordEnabled: Boolean = true
+	@JvmField var miningSpreadShowLastEnabled: Boolean = true
+	@JvmField var miningSpreadPreviewEnabled: Boolean = true
 	@JvmField var fireFreezeModuleEnabled: Boolean = false
 	@JvmField var fireFreezeMobTimerEnabled: Boolean = true
 	@JvmField var fireFreezeFreezeTimerEnabled: Boolean = true
@@ -438,6 +442,10 @@ class BridgeConfig {
 		it.pickaxeAbilityCooldownAlertSoundPitch = pickaxeAbilityCooldownAlertSoundPitch
 		it.pickaxeAbilityCooldownAlertText = pickaxeAbilityCooldownAlertText
 		it.pickobulusHelperModuleEnabled = pickobulusHelperModuleEnabled
+		it.miningSpreadModuleEnabled = miningSpreadModuleEnabled
+		it.miningSpreadRecordEnabled = miningSpreadRecordEnabled
+		it.miningSpreadShowLastEnabled = miningSpreadShowLastEnabled
+		it.miningSpreadPreviewEnabled = miningSpreadPreviewEnabled
 		it.fireFreezeModuleEnabled = fireFreezeModuleEnabled
 		it.fireFreezeMobTimerEnabled = fireFreezeMobTimerEnabled
 		it.fireFreezeFreezeTimerEnabled = fireFreezeFreezeTimerEnabled

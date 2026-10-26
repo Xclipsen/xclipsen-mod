@@ -138,7 +138,8 @@ object PickobulusHelperFeature {
 		LocationTracker.currentArea.contains("Glacite Tunnels", ignoreCase = true) ||
 			LocationTracker.currentArea.contains("Great Glacite Lake", ignoreCase = true)
 
-	private fun resolveMiningIsland(): IslandType? {
+	/** The mining island the player is on, also when the scoreboard only names the area; null elsewhere. */
+	fun resolveMiningIsland(): IslandType? {
 		LocationTracker.currentIsland.takeIf { it in MINING_ISLANDS }?.let { return it }
 		return when (LocationTracker.currentModeIdentifier) {
 			"mining_1" -> IslandType.GOLD_MINES
