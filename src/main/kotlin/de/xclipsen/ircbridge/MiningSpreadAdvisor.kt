@@ -19,7 +19,9 @@ import kotlin.math.min
  * Recommends which ore block to mine next for the most blocks per break, using the Mining Spread rule from the
  * recordings. Mined blocks turn into bedrock, and bedrock does not expose a neighbour, so every break uses up spread
  * targets around it; the advisor therefore also plays one break ahead and prefers a block that leaves a good follow-up
- * in reach. Works on a snapshot of the blocks around the player taken every few ticks.
+ * in reach. Among blocks that are about as good as the best one, the one closest to the crosshair wins, so the
+ * recommendation follows where the player is already looking. Works on a snapshot of the blocks around the player
+ * taken every few ticks.
  */
 object MiningSpreadAdvisor {
 	data class Pick(val pos: BlockPos, val expectedBlocks: Double)
@@ -39,7 +41,10 @@ object MiningSpreadAdvisor {
 		val origin = player.blockPosition()
 		takeSnapshot(origin) { level.getBlockState(it) }
 		val eye = player.eyePosition
+		val look = player.lookAngle
 		val reach = player.blockInteractionRange()
+		// Larger is closer to the crosshair: the cosine between the look direction and the direction to the block.
+		fun aim(pos: BlockPos): Double = Vec3.atCenterOf(pos).subtract(eye).normalize().dot(look)
 		val playerY = player.y
 		val view = View()
 
@@ -50,21 +55,29 @@ object MiningSpreadAdvisor {
 			candidates += pos to expectedBlocks(pos, view, playerY)
 		}
 		if (candidates.isEmpty()) return clear("no ore in reach")
-		candidates.sortByDescending { it.second }
+		val bestNow = candidates.maxOf { it.second }
 
-		// Play one break ahead for the strongest candidates: their likely spread turns into bedrock first.
-		val scored = candidates.take(LOOKAHEAD_CANDIDATES).map { (pos, now) ->
+		// Play one break ahead for the strong candidates nearest the crosshair: their likely spread turns into bedrock first.
+		val shortlist = candidates.filter { it.second >= bestNow - NEAR_BEST_TOLERANCE }.sortedByDescending { aim(it.first) }.take(LOOKAHEAD_CANDIDATES)
+		val scored = shortlist.map { (pos, now) ->
 			val after = View(simulateBreak(pos, view, playerY))
 			val next = candidates.asSequence()
 				.map { it.first }
 				.filter { it != pos && !after.isBedrock(it) && isTarget(it, after, eye, reach) }
 				.map { it to expectedBlocks(it, after, playerY) }
-				.maxByOrNull { it.second }
+				.toList()
+				.let { options ->
+					val bestNext = options.maxOfOrNull { it.second } ?: 0.0
+					options.filter { it.second >= bestNext - NEAR_BEST_TOLERANCE }.maxByOrNull { aim(it.first) }
+				}
 			Triple(Pick(pos, now), next?.let { Pick(it.first, it.second) }, now + FOLLOW_UP_WEIGHT * (next?.second ?: 0.0))
-		}.sortedByDescending { it.third }
+		}
+		val bestTotal = scored.maxOf { it.third }
 
-		// Only recommend a block the crosshair can actually reach from here.
-		val chosen = scored.take(MAX_RAYCASTS).firstOrNull { (pick, _, _) ->
+		// Closest to the crosshair among the near-best, and only a block the crosshair can actually reach from here.
+		val ordered = scored.filter { it.third >= bestTotal - NEAR_BEST_TOLERANCE }.sortedByDescending { aim(it.first.pos) } +
+			scored.filter { it.third < bestTotal - NEAR_BEST_TOLERANCE }.sortedByDescending { it.third }
+		val chosen = ordered.take(MAX_RAYCASTS).firstOrNull { (pick, _, _) ->
 			val hit = level.clip(ClipContext(eye, Vec3.atCenterOf(pick.pos), ClipContext.Block.OUTLINE, ClipContext.Fluid.NONE, player))
 			hit.type == HitResult.Type.BLOCK && hit.blockPos == pick.pos
 		} ?: return clear("no visible ore")
@@ -197,7 +210,9 @@ object MiningSpreadAdvisor {
 	private const val REACH_RADIUS = 6
 	private const val SNAPSHOT_RADIUS = REACH_RADIUS + MiningSpreadFeature.MAX_SPREAD_RING + 1
 	private const val SNAPSHOT_SIDE = SNAPSHOT_RADIUS * 2 + 1
-	private const val LOOKAHEAD_CANDIDATES = 8
+	private const val LOOKAHEAD_CANDIDATES = 12
+	/** How many expected blocks a choice may give up for being nearer the crosshair. */
+	private const val NEAR_BEST_TOLERANCE = 0.5
 	private const val MAX_RAYCASTS = 8
 	private const val FOLLOW_UP_WEIGHT = 0.6
 	private const val SIMULATE_TAKEN_CHANCE = 0.5

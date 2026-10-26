@@ -401,6 +401,7 @@ This draft implementation is retained as history and superseded by the Skyblocke
 
 ## Validation Log
 
+- 2026-10-26: The Next Block Advisor now prefers the block closest to the crosshair among candidates within 0.5 expected blocks of the best (shortlist of the 12 nearest near-best blocks for the one-break lookahead; the follow-up uses the same rule). `./gradlew jar` passed with Temurin JDK 25 and `./gradlew copyPrismMods` deployed `xclipsen-mod-1.1.0.jar` to `26.1.2 Normal für clippy`; the in-game choice remains a manual check.
 - 2026-10-26: Pickobulus burst learning and SkyBlock ore filter. `./gradlew jar` passed with Temurin JDK 25 and `./gradlew copyPrismMods` deployed `xclipsen-mod-1.1.0.jar` to `26.1.2 Normal für clippy`. Throw-time targeting, the rebuilt model, the tool requirement and ore filtering on each mining island remain manual in-game checks.
 - 2026-10-26: Added the Mining Spread Next Block Advisor. `./gradlew jar` passed with Temurin JDK 25 and `./gradlew copyPrismMods` deployed `xclipsen-mod-1.1.0.jar` to `26.1.2 Normal für clippy`. Recommendation quality, reach/visibility checks and labels remain manual in-game checks.
 - 2026-10-26: Mining Spread rule refinement and Titanium preview. `./gradlew jar` passed with Temurin JDK 25 and `./gradlew copyPrismMods` deployed `xclipsen-mod-1.1.0.jar` to `26.1.2 Normal für clippy`. Preview behaviour on Mithril and Titanium, the floor rule and the Stats-menu read remain manual in-game checks.
