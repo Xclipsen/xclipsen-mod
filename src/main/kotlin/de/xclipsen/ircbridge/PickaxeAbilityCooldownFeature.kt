@@ -430,17 +430,24 @@ object PickaxeAbilityCooldownHudElement : XclipsenHudElement(
 		val client = Minecraft.getInstance()
 		val textRenderer = client.font
 		val config = XclipsenIrcBridgeClient.instance?.config() ?: BridgeConfig()
-		val title = status.name.uppercase(Locale.ROOT)
 		val value = status.stateText
-		val predicted = if (config.pickobulusHelperModuleEnabled && status.name.equals("Pickobulus", ignoreCase = true)) {
-			"Predicted: ${if (example) EXAMPLE_PREDICTED_BLOCKS else PickobulusHelperFeature.predictedBlockCount()}"
-		} else {
-			null
+		val hasPrediction = config.pickobulusHelperModuleEnabled && status.name.equals("Pickobulus", ignoreCase = true)
+		val predictedCount = when {
+			!hasPrediction -> 0
+			example -> EXAMPLE_PREDICTED_BLOCKS
+			else -> PickobulusHelperFeature.predictedBlockCount()
 		}
-		val contentWidth = listOfNotNull(title, value, predicted).maxOf(textRenderer::width)
-		val boxWidth = max(MIN_WIDTH, contentWidth + (PADDING_X * 2))
-		val lineCount = if (predicted == null) 2 else 3
-		val boxHeight = PADDING_Y + (lineCount * textRenderer.lineHeight) + ((lineCount - 1) * LINE_GAP) + PADDING_Y
+		if (
+			textRenderer !== cachedFont ||
+			status.name != cachedName ||
+			value != cachedValue ||
+			hasPrediction != cachedHasPrediction ||
+			predictedCount != cachedPredictedCount
+		) {
+			updateLayout(textRenderer, status.name, value, hasPrediction, predictedCount)
+		}
+		val title = cachedTitle
+		val predicted = cachedPredicted
 		val valueColor = if (status.ready) READY_TEXT else COOLDOWN_TEXT
 
 		context.text(textRenderer, title, PADDING_X, PADDING_Y, LABEL_TEXT, true)
@@ -449,8 +456,35 @@ object PickaxeAbilityCooldownHudElement : XclipsenHudElement(
 			context.text(textRenderer, predicted, PADDING_X, PADDING_Y + (2 * (textRenderer.lineHeight + LINE_GAP)), PREDICTED_TEXT, true)
 		}
 
-		return boxWidth.toFloat() to boxHeight.toFloat()
+		return cachedSize
 	}
+
+	private fun updateLayout(textRenderer: Font, name: String, value: String, hasPrediction: Boolean, predictedCount: Int) {
+		val title = name.uppercase(Locale.ROOT)
+		val predicted = if (hasPrediction) "Predicted: $predictedCount" else null
+		val contentWidth = listOfNotNull(title, value, predicted).maxOf(textRenderer::width)
+		val boxWidth = max(MIN_WIDTH, contentWidth + (PADDING_X * 2))
+		val lineCount = if (predicted == null) 2 else 3
+		val boxHeight = PADDING_Y + (lineCount * textRenderer.lineHeight) + ((lineCount - 1) * LINE_GAP) + PADDING_Y
+		cachedFont = textRenderer
+		cachedName = name
+		cachedValue = value
+		cachedHasPrediction = hasPrediction
+		cachedPredictedCount = predictedCount
+		cachedTitle = title
+		cachedPredicted = predicted
+		cachedSize = boxWidth.toFloat() to boxHeight.toFloat()
+	}
+
+	// Layout inputs and results, recomputed only when the drawn strings change.
+	private var cachedFont: Font? = null
+	private var cachedName: String? = null
+	private var cachedValue: String? = null
+	private var cachedHasPrediction = false
+	private var cachedPredictedCount = 0
+	private var cachedTitle = ""
+	private var cachedPredicted: String? = null
+	private var cachedSize: Tuple<Float, Float> = 0f to 0f
 
 	private const val PADDING_X = 6
 	private const val PADDING_Y = 5

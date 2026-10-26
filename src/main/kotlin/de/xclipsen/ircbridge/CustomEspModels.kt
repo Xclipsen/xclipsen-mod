@@ -297,6 +297,10 @@ class EspRule {
 		const val BLOCK_MAX_DISTANCE = 64
 		const val BLOCK_MAX_RESULTS = 1000
 
+		private val CONDITION_QUOTE_PATTERN = Regex("[\u2018\u2019\u02BC\u00B4`]")
+		private val WHITESPACE_PATTERN = Regex("\\s+")
+		private val FORMATTING_CODE_PATTERN = Regex("§[0-9A-FK-ORa-fk-or]")
+
 		val selectableIslands: Set<IslandType> = IslandType.entries
 			.filterTo(linkedSetOf()) { it !in setOf(IslandType.NONE, IslandType.ANY, IslandType.UNKNOWN) }
 		val selectableDwarvenZones = listOf(
@@ -315,8 +319,8 @@ class EspRule {
 			.firstOrNull { normalizeConditionText(commission).startsWith(normalizeConditionText(it), ignoreCase = true) }
 
 		fun normalizeConditionText(value: String): String = value
-			.replace(Regex("[\u2018\u2019\u02BC\u00B4`]"), "'")
-			.replace(Regex("\\s+"), " ")
+			.replace(CONDITION_QUOTE_PATTERN, "'")
+			.replace(WHITESPACE_PATTERN, " ")
 			.trim()
 
 		fun normalizeRules(source: List<EspRule>?): MutableList<EspRule> {
@@ -412,8 +416,8 @@ class EspRule {
 
 		fun cleanText(raw: String?, limit: Int): String = raw.orEmpty()
 			.filterNot(Char::isISOControl)
-			.replace(Regex("§[0-9A-FK-ORa-fk-or]"), "")
-			.replace(Regex("\\s+"), " ")
+			.replace(FORMATTING_CODE_PATTERN, "")
+			.replace(WHITESPACE_PATTERN, " ")
 			.trim()
 			.take(limit)
 

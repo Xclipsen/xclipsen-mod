@@ -2,6 +2,7 @@ package de.xclipsen.ircbridge.mixin
 
 import de.xclipsen.ircbridge.CustomEspFeature
 import de.xclipsen.ircbridge.MiningSpreadFeature
+import de.xclipsen.ircbridge.PickobulusLearning
 import de.xclipsen.ircbridge.PurpleTerracottaHighlightFeature
 import net.minecraft.core.BlockPos
 import net.minecraft.world.level.block.state.BlockState
@@ -26,5 +27,6 @@ abstract class LevelChunkMixin {
 		CustomEspFeature.onBlockStateChanged(pos, oldState, newState)
 		PurpleTerracottaHighlightFeature.onBlockStateChanged(pos, oldState, newState)
 		MiningSpreadFeature.onBlockStateChanged(pos, oldState, newState)
+		PickobulusLearning.onBlockStateChanged(pos, oldState, newState)
 	}
 }

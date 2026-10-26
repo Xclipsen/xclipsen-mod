@@ -4,6 +4,7 @@ import com.mojang.blaze3d.vertex.PoseStack
 import com.mojang.blaze3d.vertex.VertexConsumer
 import net.fabricmc.fabric.api.client.rendering.v1.level.LevelRenderContext
 import de.xclipsen.ircbridge.mixin.BossHealthOverlayAccessor
+import it.unimi.dsi.fastutil.ints.Int2IntOpenHashMap
 import net.minecraft.client.Minecraft
 import net.minecraft.client.multiplayer.ClientLevel
 import net.minecraft.client.render.XclipsenRenderLayers
@@ -38,7 +39,9 @@ object CustomEspFeature {
 	private var ruleIdentifiers: Map<String, Identifier> = emptyMap()
 	private var entityTargets: Map<Int, Target> = emptyMap()
 	private var blockTargets: List<BlockTarget> = emptyList()
-	private var glowColors: Map<Int, Int> = emptyMap()
+	private val glowColors = Int2IntOpenHashMap()
+	private var nameFilters: Map<String, String> = emptyMap()
+	private val entityNameCache = EntityNameCache()
 	private val blockCandidatesByChunk = linkedMapOf<ChunkPos, MutableMap<Long, BlockCandidate>>()
 	private val blockScanQueue = ArrayDeque<ChunkPos>()
 	private val seenTargetsByRule = mutableMapOf<String, MutableMap<String, Int>>()
@@ -82,6 +85,7 @@ object CustomEspFeature {
 			if (rule.kind() == EspTargetKind.NAME || rule.kind() == EspTargetKind.HYPIXEL_MOB) return@mapNotNull null
 			Identifier.tryParse(rule.filterValue)?.let { rule.id to it }
 		}.toMap()
+		nameFilters = rules.filter { it.kind() == EspTargetKind.NAME }.associate { it.id to normalizedNameFilter(it) }
 		clearRuntime(keepRules = true)
 	}
 
@@ -111,7 +115,7 @@ object CustomEspFeature {
 		if (active.isEmpty()) {
 			entityTargets = emptyMap()
 			blockTargets = emptyList()
-			glowColors = emptyMap()
+			glowColors.clear()
 			collapsedDisplayTargets = 0
 			activeBlockTargets = emptySet()
 			return
@@ -130,9 +134,13 @@ object CustomEspFeature {
 		lastWorld = null
 	}
 
-	fun shouldGlow(entity: Entity): Boolean = entity.id in glowColors
+	fun shouldGlow(entity: Entity): Boolean = !glowColors.isEmpty() && glowColors.containsKey(entity.id)
 
-	fun colorValue(entity: Entity): Int? = glowColors[entity.id]
+	fun colorValue(entity: Entity): Int? {
+		if (glowColors.isEmpty()) return null
+		val id = entity.id
+		return if (glowColors.containsKey(id)) glowColors.get(id) else null
+	}
 
 	fun statusLine(): String {
 		val config = XclipsenIrcBridgeClient.instance?.config() ?: return "Unavailable"
@@ -307,7 +315,7 @@ object CustomEspFeature {
 	private fun scanEntities(client: Minecraft, activeRules: List<EspRule>) {
 		if (activeRules.isEmpty()) {
 			entityTargets = emptyMap()
-			glowColors = emptyMap()
+			glowColors.clear()
 			collapsedDisplayTargets = 0
 			return
 		}
@@ -340,6 +348,7 @@ object CustomEspFeature {
 			if (entity === player) {
 				continue
 			}
+			entityNameCache.reset(entity)
 			for (rule in activeRules) {
 				if (entity.distanceToSqr(player) > rule.maxDistance.toDouble() * rule.maxDistance) continue
 				if (!matchesEntity(rule, entity, labelAssociations[entity.id].orEmpty(), entity.id in associatedLabels)) continue
@@ -359,11 +368,13 @@ object CustomEspFeature {
 				break
 			}
 		}
+		entityNameCache.reset(null)
 		collapsedDisplayTargets = collapsedDisplays
 		entityTargets = selected
-		glowColors = selected.mapNotNull { (id, target) ->
-			if (target.rule.mode() == EspRenderMode.GLOW) id to target.color else null
-		}.toMap()
+		glowColors.clear()
+		for ((id, target) in selected) {
+			if (target.rule.mode() == EspRenderMode.GLOW) glowColors.put(id, target.color)
+		}
 		handleNewTargets(client, selected.map { (id, target) -> target.rule to "e:$id" })
 	}
 
@@ -385,7 +396,7 @@ object CustomEspFeature {
 			}
 			EspTargetKind.NAME -> {
 				if (isAssociatedLabel && (entity is ArmorStand || entity is Display.TextDisplay)) return false
-				entityNames(entity).any { matchesName(rule, it) } || labels.any { matchesName(rule, it.text) }
+				entityNameCache.nameTexts().any { matchesName(rule, it) } || labels.any { matchesName(rule, it.nameText) }
 			}
 			// Legacy kinds are canonicalized by EspRule.kind(); blocks are matched by the chunk scanner.
 			EspTargetKind.BLOCK, EspTargetKind.ENTITY_TYPE, EspTargetKind.BLOCK_DISPLAY, EspTargetKind.ITEM_DISPLAY -> false
@@ -403,18 +414,19 @@ object CustomEspFeature {
 		when (group) {
 			EspHypixelMobGroup.GOBLIN -> {
 				if (LocationTracker.currentIsland !in setOf(IslandType.DWARVEN_MINES, IslandType.CRYSTAL_HOLLOWS)) return false
-				if (entity is Player && entityNames(entity).any { it.equals("Goblin", ignoreCase = true) }) return true
+				if (entity is Player && entityNameCache.names().any { it.equals("Goblin", ignoreCase = true) }) return true
 			}
 			EspHypixelMobGroup.PESTS -> {
 				if (LocationTracker.currentIsland != IslandType.GARDEN) return false
 				if (entity.isInvisible && (entity is Silverfish || entity is Bat)) return true
 			}
 		}
-		return (entityNames(entity) + labels.asSequence().map(AssociatedLabel::text)).any { matchedHypixelMobName(group, it) != null }
+		return entityNameCache.nameTexts().any { matchedHypixelMobName(group, it) != null } ||
+			labels.any { matchedHypixelMobName(group, it.nameText) != null }
 	}
 
-	private fun matchedHypixelMobName(group: EspHypixelMobGroup, raw: String): String? {
-		val clean = EspRule.cleanText(raw, 128)
+	private fun matchedHypixelMobName(group: EspHypixelMobGroup, name: NameText): String? {
+		val clean = name.value
 		return group.mobNames.firstOrNull { containsBoundedName(clean, it) }
 	}
 
@@ -659,18 +671,27 @@ object CustomEspFeature {
 
 	private fun spatialKey(x: Int, z: Int): Long = (x.toLong() shl 32) xor (z.toLong() and 0xFFFFFFFFL)
 
-	private fun entityNames(entity: Entity): Sequence<String> = sequence {
-		entity.customName?.string?.let { yield(EspRule.cleanText(it, 128)) }
-		if (entity is Display.TextDisplay) yield(EspRule.cleanText(entity.text.string, 128))
-		yield(EspRule.cleanText(entity.name.string, 128))
+	private fun entityNames(entity: Entity): List<String> {
+		val customName = entity.customName?.string?.let { EspRule.cleanText(it, 128) }
+		val displayText = if (entity is Display.TextDisplay) EspRule.cleanText(entity.text.string, 128) else null
+		val name = EspRule.cleanText(entity.name.string, 128)
+		return when {
+			customName != null && displayText != null -> listOf(customName, displayText, name)
+			customName != null -> listOf(customName, name)
+			displayText != null -> listOf(displayText, name)
+			else -> listOf(name)
+		}
 	}
 
-	private fun matchesName(rule: EspRule, raw: String): Boolean {
-		val value = EspRule.cleanText(raw, 128)
+	private fun normalizedNameFilter(rule: EspRule): String =
+		if (rule.caseSensitive) rule.filterValue else rule.filterValue.lowercase(Locale.ROOT)
+
+	private fun matchesName(rule: EspRule, name: NameText): Boolean {
+		val value = name.value
 		val filter = rule.filterValue
 		if (value.isBlank() || filter.isBlank()) return false
-		val left = if (rule.caseSensitive) value else value.lowercase(Locale.ROOT)
-		val right = if (rule.caseSensitive) filter else filter.lowercase(Locale.ROOT)
+		val left = if (rule.caseSensitive) value else name.lowerValue()
+		val right = nameFilters[rule.id] ?: normalizedNameFilter(rule)
 		return when (rule.matchMode()) {
 			EspNameMatchMode.CONTAINS -> left.contains(right)
 			EspNameMatchMode.EXACT -> left == right
@@ -682,16 +703,16 @@ object CustomEspFeature {
 		if (rule.kind() == EspTargetKind.HYPIXEL_MOB) {
 			val group = EspHypixelMobGroup.fromId(rule.filterValue)
 			if (group != null) {
-				labels.firstNotNullOfOrNull { matchedHypixelMobName(group, it.text) }?.let { return it }
-				entityNames(entity).firstNotNullOfOrNull { matchedHypixelMobName(group, it) }?.let { return it }
+				labels.firstNotNullOfOrNull { matchedHypixelMobName(group, it.nameText) }?.let { return it }
+				entityNameCache.nameTexts().firstNotNullOfOrNull { matchedHypixelMobName(group, it) }?.let { return it }
 				return group.displayName
 			}
 		}
 		if (rule.kind() == EspTargetKind.NAME) {
-			labels.firstOrNull { matchesName(rule, it.text) }?.let { return it.text }
-			entityNames(entity).firstOrNull { matchesName(rule, it) }?.let { return it }
+			labels.firstOrNull { matchesName(rule, it.nameText) }?.let { return it.text }
+			entityNameCache.nameTexts().firstOrNull { matchesName(rule, it) }?.let { return it.text }
 		}
-		val direct = entityNames(entity).firstOrNull { it.isNotBlank() }
+		val direct = entityNameCache.names().firstOrNull { it.isNotBlank() }
 		return direct ?: BuiltInRegistries.ENTITY_TYPE.getKey(entity.type).toString()
 	}
 
@@ -788,7 +809,7 @@ object CustomEspFeature {
 	private fun clearRuntime(keepRules: Boolean) {
 		entityTargets = emptyMap()
 		blockTargets = emptyList()
-		glowColors = emptyMap()
+		glowColors.clear()
 		blockCandidatesByChunk.clear()
 		blockScanQueue.clear()
 		blockCandidateCount = 0
@@ -825,7 +846,34 @@ object CustomEspFeature {
 		val greenFloat = green / 255.0f
 		val blueFloat = blue / 255.0f
 	}
-	private data class AssociatedLabel(val labelId: Int, val text: String)
+	private data class AssociatedLabel(val labelId: Int, val text: String) {
+		val nameText = NameText(text)
+	}
+
+	/** A once-cleaned entity name plus its re-cleaned match value, prepared once per entity per scan. */
+	private class NameText(val text: String) {
+		val value = EspRule.cleanText(text, 128)
+		private var lower: String? = null
+
+		fun lowerValue(): String = lower ?: value.lowercase(Locale.ROOT).also { lower = it }
+	}
+
+	/** Lazily builds the names of the entity currently evaluated by [scanEntities], shared by all rules. */
+	private class EntityNameCache {
+		private var entity: Entity? = null
+		private var names: List<String>? = null
+		private var nameTexts: List<NameText>? = null
+
+		fun reset(entity: Entity?) {
+			this.entity = entity
+			names = null
+			nameTexts = null
+		}
+
+		fun names(): List<String> = names ?: entityNames(checkNotNull(entity)).also { names = it }
+
+		fun nameTexts(): List<NameText> = nameTexts ?: names().map(::NameText).also { nameTexts = it }
+	}
 	private data class RenderTarget(val target: Target, val box: AABB, val visible: Boolean) {
 		val drawsBox = visible && target.rule.mode() == EspRenderMode.BOX
 	}

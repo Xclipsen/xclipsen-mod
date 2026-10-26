@@ -26,6 +26,13 @@ object PurpleTerracottaHighlightFeature {
 	private var lastCenter: ChunkPos? = null
 	private var lastRadius = -1
 	private var ticksUntilRefresh = 0
+	// Island check and parsed color are cached so render does no string work per frame.
+	private var onEndIsland = false
+	private var colorCached = false
+	private var cachedColorHex: String? = null
+	private var cachedRed = 0f
+	private var cachedGreen = 0f
+	private var cachedBlue = 0f
 
 	fun onTick(client: Minecraft) {
 		val config = XclipsenIrcBridgeClient.instance?.config()
@@ -38,9 +45,11 @@ object PurpleTerracottaHighlightFeature {
 			!config.purpleTerracottaHighlightModuleEnabled ||
 			!LocationTracker.isOnEndIsland
 		) {
+			onEndIsland = false
 			clear()
 			return
 		}
+		onEndIsland = true
 
 		if (world !== lastWorld) {
 			clear()
@@ -94,12 +103,23 @@ object PurpleTerracottaHighlightFeature {
 
 	fun render(context: LevelRenderContext) {
 		val config = XclipsenIrcBridgeClient.instance?.config() ?: return
-		if (!config.purpleTerracottaHighlightModuleEnabled || !LocationTracker.isOnEndIsland || highlightedBlocksByChunk.isEmpty()) {
+		if (!config.purpleTerracottaHighlightModuleEnabled || !onEndIsland || highlightedBlocksByChunk.isEmpty()) {
 			return
 		}
 
-		val color = ClientColor.parseRgb(config.purpleTerracottaHighlightColorHex) ?: DEFAULT_COLOR
-		val (redFloat, greenFloat, blueFloat) = ClientColor.rgbFloatChannels(color)
+		val colorHex = config.purpleTerracottaHighlightColorHex
+		if (!colorCached || colorHex != cachedColorHex) {
+			val color = ClientColor.parseRgb(colorHex) ?: DEFAULT_COLOR
+			val (red, green, blue) = ClientColor.rgbFloatChannels(color)
+			cachedRed = red
+			cachedGreen = green
+			cachedBlue = blue
+			cachedColorHex = colorHex
+			colorCached = true
+		}
+		val redFloat = cachedRed
+		val greenFloat = cachedGreen
+		val blueFloat = cachedBlue
 		val cameraPos = context.levelState().cameraRenderState.pos
 		val matrices = context.poseStack()
 		val consumers = context.bufferSource()

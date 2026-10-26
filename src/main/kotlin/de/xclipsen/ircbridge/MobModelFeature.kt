@@ -88,6 +88,9 @@ object MobModelFeature {
 	@Volatile
 	private var lastUploadedSignature = ""
 
+	@Volatile
+	private var cachedSignature: SignatureCache? = null
+
 	fun onStartup() {
 		uploadDirty = true
 		MobModelCatalog.logDiagnostics("startup")
@@ -501,7 +504,21 @@ object MobModelFeature {
 	}
 
 	private fun localStateSignature(config: BridgeConfig): String {
-		return listOf(
+		// The signature is a pure function of these raw config values, so reuse it until one changes.
+		val cached = cachedSignature
+		if (
+			cached != null &&
+			config.mobModelModuleEnabled == cached.enabled &&
+			config.mobModelEntityType == cached.entityType &&
+			config.mobModelVariant == cached.variant &&
+			config.mobModelBaby == cached.baby &&
+			config.mobModelShowArmor == cached.showArmor &&
+			config.mobModelShowHeldItems == cached.showHeldItems &&
+			config.mobModelScale == cached.scale
+		) {
+			return cached.signature
+		}
+		val signature = listOf(
 			config.mobModelModuleEnabled.toString(),
 			normalizeEntityTypeId(config.mobModelEntityType),
 			MobModelVariantCatalog.normalize(config.mobModelVariant),
@@ -511,7 +528,29 @@ object MobModelFeature {
 			config.mobModelScale.coerceIn(0.25f, 4.0f).toString(),
 			FabricLoader.getInstance().gameDir.toString(),
 		).joinToString("|")
+		cachedSignature = SignatureCache(
+			enabled = config.mobModelModuleEnabled,
+			entityType = config.mobModelEntityType,
+			variant = config.mobModelVariant,
+			baby = config.mobModelBaby,
+			showArmor = config.mobModelShowArmor,
+			showHeldItems = config.mobModelShowHeldItems,
+			scale = config.mobModelScale,
+			signature = signature,
+		)
+		return signature
 	}
+
+	private class SignatureCache(
+		val enabled: Boolean,
+		val entityType: String?,
+		val variant: String?,
+		val baby: Boolean,
+		val showArmor: Boolean,
+		val showHeldItems: Boolean,
+		val scale: Float,
+		val signature: String,
+	)
 
 	private fun syncSnapshot(): SyncSnapshot? {
 		val config = XclipsenIrcBridgeClient.instance?.config() ?: return null

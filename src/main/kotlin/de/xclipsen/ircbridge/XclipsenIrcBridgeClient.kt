@@ -76,6 +76,7 @@ class XclipsenIrcBridgeClient : ClientModInitializer {
 		minigameController.initialize()
 		HideonleafShardTracker.init()
 		MiningSpreadFeature.initialize()
+		PickobulusLearning.initialize()
 		applyBackendBridgeConfig()
 		HighClassDiceTrackerFeature.init()
 		ModUpdateChecker.onStartup()
@@ -213,6 +214,27 @@ class XclipsenIrcBridgeClient : ClientModInitializer {
 							.then(ClientCommandManager.literal("toggle").executes {
 								if (ExperimentationTableFeature.isMacroRunning()) stopExperimentsMacro(it) else startExperimentsMacro(it)
 							}),
+					)
+					.then(
+						ClientCommandManager.literal("pickobulus")
+							.then(ClientCommandManager.literal("stats").executes { context ->
+								PickobulusLearning.statsLines().forEach { context.source.sendFeedback(Component.literal(it)) }
+								1
+							})
+							.then(
+								ClientCommandManager.literal("reset")
+									.executes { context ->
+										context.source.sendFeedback(
+											Component.literal("This deletes the learned Pickobulus model; the recorded log files stay. Run /xclipsen pickobulus reset confirm to continue."),
+										)
+										1
+									}
+									.then(ClientCommandManager.literal("confirm").executes { context ->
+										PickobulusLearning.resetModel()
+										context.source.sendFeedback(Component.literal("Pickobulus model reset."))
+										1
+									}),
+							),
 					)
 					.then(
 						ClientCommandManager.literal("miningspread")

@@ -128,6 +128,25 @@ object XclipsenWorldRenderUtils {
 		)
 	}
 
+	/** One prebuilt line segment, for outlines cached as float arrays instead of rebuilt per frame. */
+	fun drawSegment(
+		entry: PoseStack.Pose,
+		consumer: VertexConsumer,
+		startX: Float,
+		startY: Float,
+		startZ: Float,
+		endX: Float,
+		endY: Float,
+		endZ: Float,
+		red: Float,
+		green: Float,
+		blue: Float,
+		alpha: Float,
+		lineWidth: Float,
+	) {
+		line(consumer, entry, startX, startY, startZ, endX, endY, endZ, red, green, blue, alpha, lineWidth)
+	}
+
 	private fun face(
 		consumer: VertexConsumer,
 		entry: PoseStack.Pose,
