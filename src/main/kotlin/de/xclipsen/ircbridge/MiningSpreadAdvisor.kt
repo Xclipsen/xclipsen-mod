@@ -25,13 +25,14 @@ import kotlin.math.min
 /**
  * Recommends which ore block to mine next and the one after it.
  *
- * Every candidate gets a gain: value − R · time, R being what a tick is worth elsewhere (≈ 0.30 powder per tick while
- * mining Mithril, more while commissions pay for the blocks or Titanium drops powder; for other ores the rate of an
- * average break of that ore), which maximises powder over a session better than value per tick. Fitted on 6,400 recorded breaks (time model: 4,000 break-to-break gaps, cross-validated by session):
- * - value is what the break yields: the block's worth (Mithril Powder per tier; Titanium through a commission or the
- *   "Titanium drops +N Mithril Powder" armor bonus)
- *   plus the expected worth of the blocks its Mining Spread takes (same ore, a face touching air, ring by ring), plus
- *   the commission reward share of every counted block up to the blocks the commission still needs;
+ * The goal is finishing Mithril/Titanium commissions as fast as possible while one counts here, else Mithril Powder.
+ * Every candidate gets a gain: value − R · time, R being what a tick is worth elsewhere (the same goal's average rate
+ * while mining), which maximises the goal over a session better than value per tick. Fitted on 6,400 recorded breaks
+ * (time model: 4,000 break-to-break gaps, cross-validated by session):
+ * - value is what the break yields, the block plus the expected blocks its Mining Spread takes (same ore, a face
+ *   touching air, ring by ring): with a commission the share of it they complete, up to the blocks it still needs,
+ *   with powder (Mithril per tier, Titanium only through the "Titanium drops +N Mithril Powder" armor bonus) as a tie
+ *   break; without one the powder. Mithril also gets the chance to turn into Titanium while Titanium is worth anything;
  * - time is the mining ticks at the current Mining Speed + 3 ticks per break + 1.2 ticks per block of distance + 10.8
  *   ticks per radian of turning beyond the first ~30° + up to 4.7 ticks when the block is hard to see (visibility from
  *   rays to five points on each open face turned towards the eye); mean fits, since the gain is an expectation.
@@ -73,6 +74,7 @@ object MiningSpreadAdvisor {
 	private var lastScoreParts = "none"
 	private var lastRate = 0.0
 	private var lastTitaniumPowder = 0.0
+	private var lastMode = "powder"
 	/** Where the player stood when the current recommendation was chosen or last moved up. */
 	private var lockPlayerPos: Vec3? = null
 	private var followUpRetries = 0
@@ -103,26 +105,29 @@ object MiningSpreadAdvisor {
 		val titaniumPowder = titaniumPowder(player)
 		val families = IdentityHashMap<BlockState, String>()
 		fun family(state: BlockState?): String? = state?.let { families.getOrPut(it) { HypixelOres.spreadFamily(it) ?: NO_FAMILY } }?.takeIf { it != NO_FAMILY }
-		// Active Mithril/Titanium commissions (zone ones only in their zone) add their reward per counted block: the
-		// Mithril Powder plus HOTM Exp the menu lists (500 powder until the menu was opened), so 500 + 440 gives 3.8 per
-		// block of a 250-block one and 94 per Titanium of a 10-one, but only for as many blocks as it still needs.
+		// The goal: while a Mithril/Titanium commission counts here (zone ones only in their zone), finish commissions as
+		// fast as possible. A block is then worth the share of a commission it completes (100 per commission: 0.4 per
+		// block of a 250-block one, 10 per Titanium of a 10-one, each capped at the blocks it still needs) and powder only
+		// breaks ties. Without such a commission the goal is Mithril Powder.
 		val config = XclipsenIrcBridgeClient.instance?.config()
 		val oreCommissions = if (config?.commissionsModuleEnabled == true && config.commissionsAdvisorEnabled) CommissionTracker.activeOreCommissions() else emptyList()
 		val commissionShares = HashMap<String, MutableList<Pair<Double, Int>>>()
 		for (commission in oreCommissions) {
 			val required = commission.required ?: continue
 			val left = commission.left ?: continue
-			commissionShares.getOrPut(commission.ore!!.family) { ArrayList() } += (commission.reward ?: COMMISSION_REWARD_POWDER) / required to left
+			commissionShares.getOrPut(commission.ore!!.family) { ArrayList() } += COMMISSION_UNITS / required to left
 		}
+		val commissionMode = commissionShares.isNotEmpty()
+		val powderWeight = if (commissionMode) POWDER_TIE_BREAK else 1.0
 		val titaniumFamily = CommissionTracker.Ore.TITANIUM.family
 		val titaniumLeft = oreCommissions.filter { it.ore == CommissionTracker.Ore.TITANIUM }.mapNotNull { it.left }.minOrNull()
 		val waitForTitaniumClusters = config?.commissionsTitaniumWait != false
-		/** Titanium drops no powder of its own; armor can add some, a commission pays for it on top. */
-		fun valueOf(state: BlockState): Double = if (family(state) == titaniumFamily) titaniumPowder else HypixelOres.value(state)
-		/** Commission reward for [blocks] expected blocks of [family], each commission capped at the blocks it still needs. */
+		/** The block's powder (Titanium drops none of its own, armor can add some); a commission counts on top. */
+		fun valueOf(state: BlockState): Double = powderWeight * if (family(state) == titaniumFamily) titaniumPowder else HypixelOres.value(state)
+		/** Commission share of [blocks] expected blocks of [family], each commission capped at the blocks it still needs. */
 		fun commissionValue(family: String, blocks: Double): Double =
 			commissionShares[family]?.sumOf { (perBlock, left) -> perBlock * min(blocks, left.toDouble()) } ?: 0.0
-		/** Reward per block of every commission on [family], uncapped; for the running rate. */
+		/** Share per block of every commission on [family], uncapped; for the running rate. */
 		fun commissionPerBlock(family: String): Double = commissionShares[family]?.sumOf { it.first } ?: 0.0
 		val extraByFamily = HashMap<String, Double>()
 		// Until the spread is known (Stats menu or measured breaks), a middling spread keeps the tiers from dominating.
@@ -136,17 +141,28 @@ object MiningSpreadAdvisor {
 		// Stay with the ore the player is mining: a Titanium block appearing in a Mithril vein is not a reason to switch.
 		val miningFamily = MiningSpreadFeature.lastMinedFamily
 		val mithrilFamily = CommissionTracker.Ore.MITHRIL.family
-		// What a tick is worth elsewhere. Mithril: the measured rate, scaled by how much Mithril commissions raise an
-		// average block's worth, plus the Titanium a Mithril break turns up while it is worth something. Other ores: an
-		// average break of the ore mined last (its blocks with the expected spread over its mining ticks plus the usual
-		// aiming and walking time).
+		/** What one Titanium block is worth: its armor powder plus its commission share. */
+		val titaniumBlockValue = powderWeight * titaniumPowder + commissionPerBlock(titaniumFamily)
+		// What a tick is worth elsewhere. Mithril: the measured powder rate (0.30 per tick, 0.16 blocks per tick) with the
+		// commission share those blocks complete, plus the Titanium a Mithril break turns up while it is worth something.
+		// Other ores: an average break of the ore mined last (its blocks with the expected spread over its mining ticks
+		// plus the usual aiming and walking time).
 		val runningRate = miningFamily?.takeIf { it != mithrilFamily }?.let { family ->
 			val state = MiningSpreadFeature.lastMinedStates[family] ?: return@let null
-			(1.0 + expectedExtra(family)) * valueOf(state) / (ticks(state) + NON_MINING_TICKS)
-		} ?: (BASE_RATE * (1.0 + commissionPerBlock(mithrilFamily) / AVERAGE_MITHRIL_POWDER) +
-			TITANIUM_PER_BREAK * (commissionPerBlock(titaniumFamily) + titaniumPowder) / AVERAGE_BREAK_TICKS)
+			(1.0 + expectedExtra(family)) * (valueOf(state) + commissionPerBlock(family)) / (ticks(state) + NON_MINING_TICKS)
+		} ?: (powderWeight * BASE_RATE + BASE_RATE / AVERAGE_MITHRIL_POWDER * commissionPerBlock(mithrilFamily) +
+			TITANIUM_PER_BREAK * titaniumBlockValue / AVERAGE_BREAK_TICKS)
+		// Mithril in the Dwarven Mines can turn into Titanium; while Titanium is worth something, every Mithril block
+		// mined is worth that chance times what the Titanium gives once its own break time is paid.
+		val titaniumSpawnValue = if (titaniumBlockValue > 0.0 && PickobulusHelperFeature.resolveMiningIsland() == IslandType.DWARVEN_MINES) {
+			TITANIUM_PER_BREAK / MITHRIL_BLOCKS_PER_BREAK *
+				max(0.0, titaniumBlockValue - runningRate * (ticks(Blocks.POLISHED_DIORITE.defaultBlockState()) + NON_MINING_TICKS))
+		} else 0.0
+		fun extraValue(family: String, blocks: Double): Double =
+			commissionValue(family, blocks) + if (family == mithrilFamily) titaniumSpawnValue * blocks else 0.0
 		lastRate = runningRate
 		lastTitaniumPowder = titaniumPowder
+		lastMode = if (commissionMode) "commissions" else "powder"
 		val speedKnown = MiningSpreadFeature.miningSpeed(MiningSpreadFeature.lastMinedFamily) != null
 
 		/** A face the player can hit: anything but a full collision block next to it (rails, torches and carpets are fine). */
@@ -200,7 +216,7 @@ object MiningSpreadAdvisor {
 				remaining -= ring.size
 			}
 			// The spread only takes the mined ore family, so every expected block counts for the same commissions.
-			return Outcome(blocks, value + commissionValue(family(state)!!, blocks))
+			return Outcome(blocks, value + extraValue(family(state)!!, blocks))
 		}
 
 		/** The block and every neighbour the spread takes with at least even odds turn into bedrock. */
@@ -307,7 +323,7 @@ object MiningSpreadAdvisor {
 				// assumes every expected extra block is the best eligible one.
 				val bestMember = rings.maxOfOrNull { ring -> ring.maxOf { view.state(it)?.let(::valueOf) ?: 0.0 } } ?: 0.0
 				val extra = expectedExtra(family(state)!!)
-				val bound = valueOf(state) + extra * bestMember + commissionValue(family(state)!!, 1.0 + extra)
+				val bound = valueOf(state) + extra * bestMember + extraValue(family(state)!!, 1.0 + extra)
 				found += Candidate(pos, state, outcome(pos, view, rings), ticks(state), direction(pos), Vec3.atCenterOf(pos).distanceTo(eye), bound)
 			}
 			// Titanium is only worth anything through a commission or armor powder. Then the gain decides, lone blocks
@@ -525,6 +541,7 @@ object MiningSpreadAdvisor {
 			"blocks" to Math.round(pick.expectedBlocks * 100.0) / 100.0,
 			"then" to followUp?.pos?.let { listOf(it.x, it.y, it.z) },
 			"go" to travel?.let { listOf(it.x, it.y, it.z) },
+			"mode" to lastMode,
 			"rate" to Math.round(lastRate * 1000.0) / 1000.0,
 			"titaniumPowder" to lastTitaniumPowder,
 		)
@@ -538,7 +555,7 @@ object MiningSpreadAdvisor {
 	}.coerceAtMost(MAX_TITANIUM_POWDER)
 
 	fun statusLine(): String =
-		"$lastState, score=($lastScoreParts), titaniumPowder=${"%.0f".format(lastTitaniumPowder)}, family=${MiningSpreadFeature.lastMinedFamily ?: "any"}, " +
+		"$lastState, goal=$lastMode, score=($lastScoreParts), titaniumPowder=${"%.0f".format(lastTitaniumPowder)}, family=${MiningSpreadFeature.lastMinedFamily ?: "any"}, " +
 			"best=${best?.pos?.toShortString() ?: "none"}, then=${followUp?.pos?.toShortString() ?: "none"}"
 
 	/** The snapshot with simulated bedrock on top. */
@@ -583,7 +600,7 @@ object MiningSpreadAdvisor {
 	private const val HIDDEN_TICKS = 4.7
 	/** Mithril Powder per tick while mining without commissions (0.29–0.34 measured, short walks included). */
 	private const val BASE_RATE = 0.30
-	/** Mithril Powder of an average mined Mithril block (6.6 per break over 3.5 blocks), to scale the rate by commissions. */
+	/** Mithril Powder of an average mined Mithril block (6.6 per break over 3.5 blocks), to turn the rate into blocks. */
 	private const val AVERAGE_MITHRIL_POWDER = 1.9
 	/** Titanium a Mithril break turns up (0.15–0.25 measured) and the ticks of an average break, for the rate. */
 	private const val TITANIUM_PER_BREAK = 0.15
@@ -601,8 +618,12 @@ object MiningSpreadAdvisor {
 	private val ARMOR_SLOTS = listOf(EquipmentSlot.HEAD, EquipmentSlot.CHEST, EquipmentSlot.LEGS, EquipmentSlot.FEET)
 	private val TITANIUM_POWDER_PATTERN = Regex("""Titanium drops \+(\d{1,4})\D{0,4}Mithril Powder""")
 	private const val MAX_TITANIUM_POWDER = 1000.0
-	/** Mithril Powder a commission pays out until the menu shows its reward, spread over its required blocks. */
-	private const val COMMISSION_REWARD_POWDER = 500.0
+	/** A whole commission in commission mode; a block is worth its share of it. */
+	private const val COMMISSION_UNITS = 100.0
+	/** Powder per unit of commission progress in commission mode: enough to break ties, never to beat a counted block. */
+	private const val POWDER_TIE_BREAK = 0.01
+	/** Blocks of an average Mithril break, the mined one plus its spread. */
+	private const val MITHRIL_BLOCKS_PER_BREAK = 3.5
 	/** Titanium blocks a single break should take (a pair) before the advisor sends the player there with waiting on. */
 	private const val TITANIUM_MIN_CLUSTER = 2
 	/** Expected blocks just under the target still count, e.g. 2.6 of 3 when the third is likely but not certain. */
