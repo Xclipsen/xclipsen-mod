@@ -61,6 +61,93 @@ object XclipsenColorPickerRenderer {
 
 	fun hueAt(mouseY: Int, top: Int, bottom: Int): Float = ((mouseY - top).toFloat() / (bottom - top).coerceAtLeast(1)).coerceIn(0f, 1f)
 
+	/*
+	 * Inline layout for pickers embedded in a row (ClickGUI color options): the saturation/brightness box fills the left,
+	 * the hue bar sits on the right. Draw and hit testing share these edge functions, so a click always edits what is drawn.
+	 */
+	const val INLINE_NONE = 0
+	const val INLINE_SATURATION_BRIGHTNESS = 1
+	const val INLINE_HUE = 2
+
+	fun inlineHueRight(right: Int): Int = right - INLINE_PADDING
+	fun inlineHueLeft(right: Int): Int = inlineHueRight(right) - INLINE_HUE_WIDTH
+	fun inlineBoxLeft(left: Int): Int = left + INLINE_PADDING
+	fun inlineBoxRight(right: Int): Int = inlineHueLeft(right) - INLINE_PADDING
+	fun inlineTop(top: Int): Int = top + INLINE_PADDING
+	fun inlineBottom(bottom: Int): Int = bottom - INLINE_PADDING
+
+	fun drawInline(context: GuiGraphicsExtractor, left: Int, top: Int, right: Int, bottom: Int, rgb: Int, hue: Float, enabled: Boolean) {
+		context.fill(left, top, right, bottom, XclipsenUiTokens.SURFACE_PANE)
+		val boxLeft = inlineBoxLeft(left)
+		val boxRight = inlineBoxRight(right)
+		val boxTop = inlineTop(top)
+		val boxBottom = inlineBottom(bottom)
+		if (boxRight - boxLeft < 2 || boxBottom - boxTop < 2) return
+		val hsb = ClientColor.rgbToHsb(rgb)
+		drawSaturationBrightness(context, boxLeft, boxTop, boxRight, boxBottom, hue)
+		val hueLeft = inlineHueLeft(right)
+		val hueRight = inlineHueRight(right)
+		drawHue(context, hueLeft, boxTop, hueRight, boxBottom)
+		drawCursor(
+			context,
+			boxLeft + (hsb.saturation * (boxRight - boxLeft)).toInt(),
+			boxTop + ((1f - hsb.brightness) * (boxBottom - boxTop)).toInt(),
+		)
+		val hueY = boxTop + (hue * (boxBottom - boxTop)).toInt()
+		context.fill(hueLeft - 2, hueY - 1, hueRight + 2, hueY + 2, XclipsenUiTokens.TEXT_WHITE)
+		if (!enabled) context.fill(left, top, right, bottom, XclipsenUiTokens.SURFACE_EDITOR_OVERLAY)
+	}
+
+	fun inlineTargetAt(mouseX: Int, mouseY: Int, left: Int, top: Int, right: Int, bottom: Int): Int {
+		if (mouseY < inlineTop(top) || mouseY >= inlineBottom(bottom)) return INLINE_NONE
+		return when {
+			mouseX >= inlineBoxLeft(left) && mouseX < inlineBoxRight(right) -> INLINE_SATURATION_BRIGHTNESS
+			mouseX >= inlineHueLeft(right) - 2 && mouseX < inlineHueRight(right) + 2 -> INLINE_HUE
+			else -> INLINE_NONE
+		}
+	}
+
+	/** The color a drag at the pointer selects for [target]; [hueMemory] keeps the hue of greys stable while dragging. */
+	fun inlineColorAt(
+		target: Int,
+		currentRgb: Int,
+		hueMemory: XclipsenHueMemory,
+		mouseX: Int,
+		mouseY: Int,
+		left: Int,
+		top: Int,
+		right: Int,
+		bottom: Int,
+	): Int {
+		val boxTop = inlineTop(top)
+		val boxBottom = inlineBottom(bottom)
+		return if (target == INLINE_HUE) {
+			val hue = hueAt(mouseY, boxTop, boxBottom)
+			val current = ClientColor.rgbToHsb(currentRgb)
+			ClientColor.hsbToRgb(hue, current.saturation, current.brightness).also { hueMemory.remember(hue, it) }
+		} else {
+			val hue = hueMemory.hueFor(currentRgb)
+			saturationBrightnessColor(hue, mouseX, mouseY, inlineBoxLeft(left), boxTop, inlineBoxRight(right), boxBottom)
+				.also { hueMemory.remember(hue, it) }
+		}
+	}
+
+	/** Keyboard editing for a focused picker: hue, saturation, and brightness steps clamped to their ranges. */
+	fun adjusted(currentRgb: Int, hueMemory: XclipsenHueMemory, hueDelta: Float, saturationDelta: Float, brightnessDelta: Float): Int {
+		val hsb = ClientColor.rgbToHsb(currentRgb)
+		var hue = hueMemory.hueFor(currentRgb) + hueDelta
+		hue -= kotlin.math.floor(hue)
+		val result = ClientColor.hsbToRgb(
+			hue,
+			(hsb.saturation + saturationDelta).coerceIn(0f, 1f),
+			(hsb.brightness + brightnessDelta).coerceIn(0f, 1f),
+		)
+		hueMemory.remember(hue, result)
+		return result
+	}
+
+	private const val INLINE_PADDING = 6
+	private const val INLINE_HUE_WIDTH = 12
 	private const val STRIP_WIDTH = 4
 	private val HUE_COLORS = intArrayOf(
 		0xFFFF0000.toInt(), 0xFFFFFF00.toInt(), 0xFF00FF00.toInt(), 0xFF00FFFF.toInt(),
@@ -392,11 +479,223 @@ class XclipsenColorPickerPopup(
 	}
 }
 
+/**
+ * The shared sound picker: a searchable [SoundCatalog] list with preview, plus volume and pitch, laid out below an
+ * anchor row. Every configurable sound in the ClickGUI uses this one layout, and the edge functions are shared between
+ * drawing and hit testing.
+ */
 object XclipsenSoundPickerRenderer {
+	const val VISIBLE_ROWS = 6
+	const val PREVIEW_LABEL = "Preview"
+	const val MIN_VOLUME = 0.0f
+	const val MAX_VOLUME = 2.0f
+	const val MIN_PITCH = 0.1f
+	const val MAX_PITCH = 2.0f
+	const val VALUE_STEP = 0.05f
+	private const val GAP = XclipsenUiTokens.OPTION_GAP + 2
+
 	fun suggestions(query: String, limit: Int = 8): List<SoundEventRegistration> = SoundCatalog.filtered(query).take(limit)
 
 	fun preview(soundId: String, volume: Float, pitch: Float) {
-		val client = net.minecraft.client.Minecraft.getInstance()
-		SoundCatalog.playMaster(soundId, pitch.coerceIn(0.1f, 2.0f), volume.coerceIn(0.0f, 2.0f))
+		SoundCatalog.playMaster(soundId, pitch.coerceIn(MIN_PITCH, MAX_PITCH), volume.coerceIn(MIN_VOLUME, MAX_VOLUME))
 	}
+
+	/** Height of the expanded part below the anchor row. */
+	fun expandedHeight(): Int =
+		GAP + XclipsenUiTokens.SEARCH_FIELD_HEIGHT + GAP + listHeight() + GAP + (XclipsenUiTokens.OPTION_SLIDER_HEIGHT + GAP) * 2
+
+	fun listHeight(): Int = VISIBLE_ROWS * XclipsenUiTokens.LIST_ROW_HEIGHT
+	fun searchTop(expandedTop: Int): Int = expandedTop + GAP
+	fun searchBottom(expandedTop: Int): Int = searchTop(expandedTop) + XclipsenUiTokens.SEARCH_FIELD_HEIGHT
+	fun listTop(expandedTop: Int): Int = searchBottom(expandedTop) + GAP
+	fun listBottom(expandedTop: Int): Int = listTop(expandedTop) + listHeight()
+	fun volumeTop(expandedTop: Int): Int = listBottom(expandedTop) + GAP
+	fun volumeBottom(expandedTop: Int): Int = volumeTop(expandedTop) + XclipsenUiTokens.OPTION_SLIDER_HEIGHT
+	fun pitchTop(expandedTop: Int): Int = volumeBottom(expandedTop) + GAP
+	fun pitchBottom(expandedTop: Int): Int = pitchTop(expandedTop) + XclipsenUiTokens.OPTION_SLIDER_HEIGHT
+
+	fun steppedVolume(value: Float): Float = XclipsenSliderMath.stepped(value, MIN_VOLUME, MAX_VOLUME, VALUE_STEP)
+	fun steppedPitch(value: Float): Float = XclipsenSliderMath.stepped(value, MIN_PITCH, MAX_PITCH, VALUE_STEP)
+}
+
+/** Shared stepped-slider math so dragging and arrow keys agree on rounding and clamping. */
+object XclipsenSliderMath {
+	const val BAR_INSET = 8
+
+	fun stepped(value: Float, min: Float, max: Float, step: Float): Float {
+		val rounded = if (step > 0f) min + kotlin.math.round((value - min) / step) * step else value
+		return rounded.coerceIn(min, max)
+	}
+
+	fun progress(value: Float, min: Float, max: Float): Float = ((value - min) / (max - min).coerceAtLeast(1.0E-6f)).coerceIn(0f, 1f)
+
+	fun valueAt(mouseX: Int, left: Int, right: Int, min: Float, max: Float, step: Float): Float {
+		val barLeft = left + BAR_INSET
+		val barRight = right - BAR_INSET
+		val fraction = ((mouseX - barLeft).toFloat() / (barRight - barLeft).coerceAtLeast(1)).coerceIn(0f, 1f)
+		return stepped(min + (max - min) * fraction, min, max, step)
+	}
+
+	/** Draws a labeled slider row; [valueWidth] is the cached pixel width of [value]. */
+	fun draw(
+		context: GuiGraphicsExtractor,
+		font: Font,
+		left: Int,
+		top: Int,
+		right: Int,
+		bottom: Int,
+		label: String,
+		value: String,
+		valueWidth: Int,
+		progress: Float,
+		hovered: Boolean,
+		enabled: Boolean,
+		focused: Boolean,
+	) {
+		XclipsenControlRenderer.drawRowSurface(context, left, top, right, bottom, hovered, enabled, focused = focused)
+		val textY = top + 4
+		context.text(font, label, left + BAR_INSET, textY, XclipsenControlRenderer.textColor(hovered, enabled), false)
+		context.text(font, value, right - BAR_INSET - valueWidth, textY, if (enabled) XclipsenUiTokens.TEXT_MUTED else XclipsenUiTokens.TEXT_DISABLED, false)
+		XclipsenControlRenderer.drawSliderBar(context, left + BAR_INSET, right - BAR_INSET, bottom - 7, progress, enabled)
+	}
+}
+
+/**
+ * State of one searchable list (sound catalog, mob catalog, variants): the filtered entries for the current query, the
+ * scroll position, the keyboard highlight, and the trimmed labels of the visible rows. Filtering runs only when the
+ * query or the source changes, and labels are trimmed only when the visible window or width changes, never per frame.
+ */
+class XclipsenSearchListState<T>(
+	private val visibleRows: Int,
+	private val source: () -> List<T>,
+	private val label: (T) -> String,
+	private val matches: (T, String) -> Boolean,
+) {
+	private var query = ""
+	private var filtered: List<T> = emptyList()
+	private var labelsValid = false
+	private var labelWidth = -1
+	private val visibleLabels = arrayOfNulls<String>(visibleRows)
+	var scroll = 0
+		private set
+	var highlight = 0
+		private set
+
+	init {
+		refilter()
+	}
+
+	val size: Int get() = filtered.size
+	val maxScroll: Int get() = (filtered.size - visibleRows).coerceAtLeast(0)
+
+	fun entryAt(index: Int): T? = filtered.getOrNull(index)
+
+	fun setQuery(value: String) {
+		val normalized = value.trim()
+		if (normalized == query) return
+		query = normalized
+		refilter()
+	}
+
+	/** Re-reads the source, e.g. after the entity whose variants are listed changed. */
+	fun refilter() {
+		val all = source()
+		filtered = if (query.isEmpty()) all else all.filter { matches(it, query) }
+		scroll = 0
+		highlight = 0
+		labelsValid = false
+	}
+
+	fun scrollBy(rows: Int) = scrollTo(scroll + rows)
+
+	fun scrollTo(value: Int) {
+		val next = value.coerceIn(0, maxScroll)
+		if (next != scroll) {
+			scroll = next
+			labelsValid = false
+		}
+	}
+
+	fun moveHighlight(delta: Int) {
+		if (filtered.isEmpty()) return
+		highlight = (highlight + delta).coerceIn(0, filtered.lastIndex)
+		if (highlight < scroll) scrollTo(highlight)
+		if (highlight >= scroll + visibleRows) scrollTo(highlight - visibleRows + 1)
+	}
+
+	/** Puts the highlight on [index] (e.g. the selected entry) and scrolls it into view. */
+	fun focusIndex(index: Int) {
+		if (index !in filtered.indices) return
+		highlight = index
+		scrollTo(index - visibleRows / 2)
+	}
+
+	fun indexOfFirst(predicate: (T) -> Boolean): Int = filtered.indexOfFirst(predicate)
+
+	/** Trimmed labels of the visible slots; recomputed only after scrolling, filtering, or a width change. */
+	fun visibleLabels(font: Font, width: Int): Array<String?> {
+		if (!labelsValid || width != labelWidth) {
+			for (slot in 0 until visibleRows) {
+				val entry = filtered.getOrNull(scroll + slot)
+				visibleLabels[slot] = entry?.let { XclipsenControlRenderer.trimToWidth(font, label(it), width) }
+			}
+			labelWidth = width
+			labelsValid = true
+		}
+		return visibleLabels
+	}
+}
+
+/** Draws a searchable list pane: rows with selected, hovered, and keyboard-highlight states plus the shared scrollbar. */
+object XclipsenSearchListRenderer {
+	const val TEXT_INSET = 6
+
+	fun slotAt(mouseX: Int, mouseY: Int, left: Int, top: Int, right: Int, rows: Int): Int {
+		if (mouseX < left || mouseX >= right || mouseY < top) return -1
+		val slot = (mouseY - top) / XclipsenUiTokens.LIST_ROW_HEIGHT
+		return if (slot < rows) slot else -1
+	}
+
+	fun <T> draw(
+		context: GuiGraphicsExtractor,
+		font: Font,
+		left: Int,
+		top: Int,
+		right: Int,
+		state: XclipsenSearchListState<T>,
+		rows: Int,
+		selectedIndex: Int,
+		hoveredSlot: Int,
+		focused: Boolean,
+		enabled: Boolean,
+	) {
+		val bottom = top + rows * XclipsenUiTokens.LIST_ROW_HEIGHT
+		context.fill(left, top, right, bottom, XclipsenUiTokens.SURFACE_PANE)
+		val labels = state.visibleLabels(font, right - left - TEXT_INSET * 2 - XclipsenUiTokens.SCROLLBAR_WIDTH)
+		for (slot in 0 until rows) {
+			val index = state.scroll + slot
+			if (index >= state.size) break
+			val rowTop = top + slot * XclipsenUiTokens.LIST_ROW_HEIGHT
+			val rowBottom = rowTop + XclipsenUiTokens.LIST_ROW_HEIGHT
+			val selected = index == selectedIndex
+			val hovered = enabled && slot == hoveredSlot
+			XclipsenScreenChrome.drawRow(context, left, rowTop, right, rowBottom, selected, hovered)
+			if (focused && index == state.highlight) XclipsenControlRenderer.drawFocusOutline(context, left, rowTop, right, rowBottom)
+			val color = when {
+				!enabled -> XclipsenUiTokens.TEXT_DISABLED
+				selected || hovered -> XclipsenUiTokens.TEXT_WHITE
+				else -> XclipsenUiTokens.TEXT_PRIMARY
+			}
+			context.text(font, labels[slot] ?: "", left + TEXT_INSET, rowTop + (XclipsenUiTokens.LIST_ROW_HEIGHT - font.lineHeight) / 2 + 1, color, false)
+		}
+		if (state.size == 0) {
+			context.text(font, EMPTY_LABEL, left + TEXT_INSET, top + 3, XclipsenUiTokens.TEXT_MUTED, false)
+		}
+		if (bottom - top >= MIN_SCROLLBAR_TRACK) {
+			XclipsenScreenChrome.drawScrollbar(context, right - XclipsenUiTokens.SCROLLBAR_WIDTH, top, bottom, state.scroll, state.maxScroll, rows, state.size)
+		}
+	}
+
+	private const val EMPTY_LABEL = "No matches"
+	private const val MIN_SCROLLBAR_TRACK = 8
 }

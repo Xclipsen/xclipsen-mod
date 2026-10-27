@@ -47,27 +47,73 @@ object XclipsenControlRenderer {
 		selected: Boolean = false,
 		base: Int = XclipsenUiTokens.SURFACE_SETTING,
 	) {
-		val left = widget.x
-		val top = widget.y
-		val right = widget.right
-		val bottom = widget.bottom
+		drawRowSurface(
+			context,
+			widget.x,
+			widget.y,
+			widget.right,
+			widget.bottom,
+			hovered = widget.isHovered(),
+			enabled = widget.active,
+			selected = selected,
+			focused = widget.isFocused && keyboardFocusVisible(),
+			base = base,
+		)
+	}
+
+	/**
+	 * The bounds-based form of [drawSurface] for controls that are not widgets, such as ClickGUI option rows:
+	 * selected rows get the selected surface and an accent underline, hover adds the hover surface and a short accent bar,
+	 * disabled rows are dimmed, and keyboard focus adds an accent outline independent of the pointer.
+	 */
+	fun drawRowSurface(
+		context: GuiGraphicsExtractor,
+		left: Int,
+		top: Int,
+		right: Int,
+		bottom: Int,
+		hovered: Boolean,
+		enabled: Boolean,
+		selected: Boolean = false,
+		focused: Boolean = false,
+		base: Int = XclipsenUiTokens.SURFACE_SETTING,
+	) {
 		context.fill(left, top, right, bottom, if (selected) XclipsenUiTokens.SURFACE_SELECTED else base)
 		if (selected) context.fill(left, bottom - 1, right, bottom, XclipsenUiTokens.ACCENT)
-		if (!widget.active) {
+		if (!enabled) {
 			context.fill(left, top, right, bottom, XclipsenUiTokens.SURFACE_EDITOR_OVERLAY)
-		} else if (widget.isHovered()) {
+		} else if (hovered) {
 			context.fill(left, top, right, bottom, XclipsenUiTokens.SURFACE_HOVER)
 			context.fill(left, top + 3, left + 2, bottom - 3, XclipsenUiTokens.ACCENT)
 		}
-		if (widget.isFocused && widget.active && Minecraft.getInstance().lastInputType.isKeyboard) {
-			context.outline(left, top, right - left, bottom - top, XclipsenUiTokens.ACCENT)
-		}
+		if (focused && enabled) drawFocusOutline(context, left, top, right, bottom)
 	}
 
-	fun textColor(widget: AbstractWidget, selected: Boolean = false): Int = when {
-		!widget.active -> XclipsenUiTokens.TEXT_DISABLED
-		selected || widget.isHovered() -> XclipsenUiTokens.TEXT_WHITE
+	fun drawFocusOutline(context: GuiGraphicsExtractor, left: Int, top: Int, right: Int, bottom: Int) {
+		context.outline(left, top, right - left, bottom - top, XclipsenUiTokens.ACCENT)
+	}
+
+	/** Focus outlines follow vanilla: they are shown while the keyboard drives the UI, not after mouse clicks. */
+	fun keyboardFocusVisible(): Boolean = Minecraft.getInstance().lastInputType.isKeyboard
+
+	fun textColor(widget: AbstractWidget, selected: Boolean = false): Int = textColor(widget.isHovered(), widget.active, selected)
+
+	fun textColor(hovered: Boolean, enabled: Boolean, selected: Boolean = false): Int = when {
+		!enabled -> XclipsenUiTokens.TEXT_DISABLED
+		selected || hovered -> XclipsenUiTokens.TEXT_WHITE
 		else -> XclipsenUiTokens.TEXT_PRIMARY
+	}
+
+	/** Draws an unbordered edit box's backing input surface with a focus-aware underline. */
+	fun drawInputSurface(context: GuiGraphicsExtractor, left: Int, top: Int, right: Int, bottom: Int, focused: Boolean, enabled: Boolean, error: Boolean = false) {
+		context.fill(left, top, right, bottom, XclipsenUiTokens.SURFACE_INPUT)
+		val underline = when {
+			error -> XclipsenUiTokens.TEXT_ERROR
+			focused && enabled -> XclipsenUiTokens.ACCENT
+			else -> XclipsenUiTokens.BORDER_SUBTLE
+		}
+		context.fill(left, bottom - 1, right, bottom, underline)
+		if (!enabled) context.fill(left, top, right, bottom, XclipsenUiTokens.SURFACE_EDITOR_OVERLAY)
 	}
 
 	fun trimToWidth(font: Font, text: String, maxWidth: Int): String {
