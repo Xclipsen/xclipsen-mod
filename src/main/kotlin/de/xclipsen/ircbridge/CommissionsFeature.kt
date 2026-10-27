@@ -38,7 +38,8 @@ object CommissionsFeature {
 	private var menuOpenedTick = 0L
 	private var menuContainerId = -1
 	private var claims = 0
-	private var hudCache: List<Pair<String, Int>> = emptyList()
+	/** HUD lines as coloured segments, rebuilt on tick. */
+	private var hudCache: List<List<Pair<String, Int>>> = emptyList()
 
 	fun onTick(client: Minecraft) {
 		tick++
@@ -145,23 +146,47 @@ object CommissionsFeature {
 			"${CommissionTracker.statusLine()}, packets=container clicks only for auto-claim"
 
 	/** HUD lines, rebuilt on tick rather than per frame. */
-	fun hudLines(example: Boolean): List<Pair<String, Int>> = if (example) EXAMPLE_LINES else hudCache
+	fun hudLines(example: Boolean): List<List<Pair<String, Int>>> = if (example) EXAMPLE_LINES else hudCache
 
 	/** Name, progress, and the blocks still missing when the amount is known. */
-	private fun buildHudLines(): List<Pair<String, Int>> {
-		if (!CommissionTracker.widgetSeen) return listOf("Commissions" to HEADER_COLOR, "Show the Commissions widget in /tab" to MUTED_COLOR)
+	private fun buildHudLines(): List<List<Pair<String, Int>>> {
+		if (!CommissionTracker.widgetSeen) return listOf(HEADER_LINE, listOf("Show the Commissions widget in /tab" to MUTED_COLOR))
 		val config = XclipsenIrcBridgeClient.instance?.config()
 		val showLeft = config?.commissionsHudShowLeft != false
 		val shown = CommissionTracker.commissions.filter { !(it.done && config?.commissionsHudHideDone == true) }
-		return listOf("Commissions" to HEADER_COLOR) + shown.map { commission ->
-			if (commission.done) {
-				"${commission.name}  DONE" to DONE_COLOR
-			} else {
-				val percent = if (commission.percent % 1.0 == 0.0) "${commission.percent.toInt()}%" else "%.1f%%".format(commission.percent)
-				val left = commission.left?.takeIf { showLeft && (commission.required ?: 0) > 1 }?.let { " · $it/${commission.required} left" }.orEmpty()
-				"${commission.name}  $percent$left" to TEXT_COLOR
-			}
+		return listOf(HEADER_LINE) + shown.map { hudLine(it, showLeft) }
+	}
+
+	/**
+	 * One commission as coloured segments: the name in its ore's colour (Mithril green, Titanium pale blue), the progress
+	 * from red over gold to green, and the blocks still missing in yellow.
+	 */
+	private fun hudLine(commission: CommissionTracker.Commission, showLeft: Boolean): List<Pair<String, Int>> {
+		val nameColor = when (commission.ore) {
+			CommissionTracker.Ore.MITHRIL -> MITHRIL_NAME_COLOR
+			CommissionTracker.Ore.TITANIUM -> TITANIUM_NAME_COLOR
+			null -> TEXT_COLOR
 		}
+		if (commission.done) return listOf(commission.name to nameColor, "  " to TEXT_COLOR, "DONE" to DONE_COLOR)
+		val percent = if (commission.percent % 1.0 == 0.0) "${commission.percent.toInt()}%" else "%.1f%%".format(commission.percent)
+		val segments = mutableListOf(commission.name to nameColor, "  " to TEXT_COLOR, percent to progressColor(commission.percent))
+		val left = commission.left
+		val required = commission.required
+		if (showLeft && left != null && required != null && required > 1) {
+			segments += " · " to SEPARATOR_COLOR
+			segments += "$left" to LEFT_COLOR
+			segments += "/$required left" to MUTED_COLOR
+		}
+		return segments
+	}
+
+	private fun progressColor(percent: Double): Int {
+		val rgb = if (percent < 50.0) {
+			ClientColor.mix(PROGRESS_LOW, PROGRESS_MID, percent / 50.0)
+		} else {
+			ClientColor.mix(PROGRESS_MID, PROGRESS_HIGH, (percent - 50.0) / 50.0)
+		}
+		return ClientColor.argb(rgb, 255)
 	}
 
 	fun isHudVisible(config: BridgeConfig): Boolean =
@@ -257,12 +282,21 @@ object CommissionsFeature {
 	private val TEXT_COLOR = XclipsenUiTokens.TEXT_WHITE
 	private val DONE_COLOR = ClientColor.argb(ChatFormatting.GREEN.color ?: 0x55FF55, 255)
 	private val MUTED_COLOR = XclipsenUiTokens.TEXT_MUTED
+	// Commission HUD colours follow Minecraft's chat palette so the list reads like the tab widget it comes from.
+	private val MITHRIL_NAME_COLOR = ClientColor.argb(0x5CE6B8, 255)
+	private val TITANIUM_NAME_COLOR = ClientColor.argb(0xC8D8FF, 255)
+	private val LEFT_COLOR = ClientColor.argb(ChatFormatting.YELLOW.color ?: 0xFFFF55, 255)
+	private val SEPARATOR_COLOR = ClientColor.argb(ChatFormatting.DARK_GRAY.color ?: 0x555555, 255)
+	private val PROGRESS_LOW = ChatFormatting.RED.color ?: 0xFF5555
+	private val PROGRESS_MID = ChatFormatting.GOLD.color ?: 0xFFAA00
+	private val PROGRESS_HIGH = ChatFormatting.GREEN.color ?: 0x55FF55
+	private val HEADER_LINE = listOf("Commissions" to HEADER_COLOR)
 	private val EXAMPLE_LINES = listOf(
-		"Commissions" to HEADER_COLOR,
-		"Rampart's Quarry Mithril  78.8% · 53/250 left" to TEXT_COLOR,
-		"Royal Mines Titanium  50% · 5/10 left" to TEXT_COLOR,
-		"Goblin Raid Slayer  0%" to TEXT_COLOR,
-		"Lucky Raffle  DONE" to DONE_COLOR,
+		HEADER_LINE,
+		hudLine(CommissionTracker.Commission("Rampart's Quarry Mithril", 78.8, false, 250, CommissionTracker.Ore.MITHRIL, "Rampart's Quarry"), true),
+		hudLine(CommissionTracker.Commission("Royal Mines Titanium", 50.0, false, 10, CommissionTracker.Ore.TITANIUM, "Royal Mines"), true),
+		hudLine(CommissionTracker.Commission("Goblin Raid Slayer", 0.0, false, 20, null, null), true),
+		hudLine(CommissionTracker.Commission("Lucky Raffle", 100.0, true, 20, null, null), true),
 	)
 }
 
@@ -280,9 +314,13 @@ object CommissionsHudElement : XclipsenHudElement(
 		val font = Minecraft.getInstance().font
 		var width = 0
 		var y = 0
-		for ((text, color) in CommissionsFeature.hudLines(example)) {
-			context.text(font, text, 0, y, color, true)
-			width = maxOf(width, font.width(text))
+		for (line in CommissionsFeature.hudLines(example)) {
+			var x = 0
+			for ((text, color) in line) {
+				context.text(font, text, x, y, color, true)
+				x += font.width(text)
+			}
+			width = maxOf(width, x)
 			y += font.lineHeight + 1
 		}
 		return width.toFloat() to (y - 1).coerceAtLeast(font.lineHeight).toFloat()
