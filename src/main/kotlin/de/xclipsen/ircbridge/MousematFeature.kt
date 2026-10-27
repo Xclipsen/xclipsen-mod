@@ -1,6 +1,7 @@
 package de.xclipsen.ircbridge
 
 import net.minecraft.client.Minecraft
+import net.minecraft.client.gui.GuiGraphicsExtractor
 import net.minecraft.network.chat.Component
 import net.minecraft.world.phys.AABB
 
@@ -26,6 +27,10 @@ object MousematFeature {
 
 	@Volatile
 	private var lastGroundSupported = false
+
+	/** Why the last lock ended; shown in the dev status since unlocks no longer post to chat. */
+	@Volatile
+	private var lastUnlockReason = "none"
 	private var lastHotbarSlot = -1
 	private var lockedTicks = 0
 
@@ -135,7 +140,7 @@ object MousematFeature {
 			"hotbarGraceTicksLeft=${if (mouseLocked) (HOTBAR_UNLOCK_GRACE_TICKS - lockedTicks).coerceAtLeast(0) else 0}, " +
 			"locked=$mouseLocked, ownGarden=${LocationTracker.isOnOwnGarden}, island=${LocationTracker.currentIsland}, " +
 			"onGround=${player?.onGround() == true}, groundSupported=$lastGroundSupported, inWater=${player?.isInWater == true}, " +
-			"warpRelockTicksLeft=$warpRelockTicks, warpArrived=$warpArrived, lastEvent=$lastEvent"
+			"warpRelockTicksLeft=$warpRelockTicks, warpArrived=$warpArrived, lastUnlockReason=$lastUnlockReason, lastEvent=$lastEvent"
 	}
 
 	private fun handleMousematSnap(client: Minecraft, source: String) {
@@ -160,7 +165,6 @@ object MousematFeature {
 
 		lock(player)
 		lastEvent = "locked-by-snap:$source"
-		sendFeedback("Xclipsen Mousemat: Mouse locked.")
 	}
 
 	private fun handleWarp(source: String) {
@@ -202,12 +206,7 @@ object MousematFeature {
 		clearWarpRelock()
 		val wasLocked = mouseLocked
 		lock(player)
-		if (wasLocked) {
-			lastEvent = "kept-after-warp"
-		} else {
-			lastEvent = "locked-by-warp"
-			sendFeedback("Xclipsen Mousemat: Mouse locked after warping.")
-		}
+		lastEvent = if (wasLocked) "kept-after-warp" else "locked-by-warp"
 		return false
 	}
 
@@ -228,7 +227,7 @@ object MousematFeature {
 		lastHotbarSlot = -1
 		lockedTicks = 0
 		lastEvent = "unlocked-${reason.diagnosticName}"
-		sendFeedback("Xclipsen Mousemat: Mouse unlocked ${reason.feedbackSuffix}.")
+		lastUnlockReason = reason.diagnosticName
 		return true
 	}
 
@@ -263,10 +262,6 @@ object MousematFeature {
 		return lastGroundSupported
 	}
 
-	private fun sendFeedback(message: String) {
-		Minecraft.getInstance().player?.sendSystemMessage(Component.literal(message))
-	}
-
 	private fun isGardenTeleportMessage(message: String): Boolean =
 		message == BARN_TELEPORT_MESSAGE ||
 			(message.startsWith(PLOT_TELEPORT_PREFIX) && message.endsWith('!'))
@@ -277,11 +272,35 @@ object MousematFeature {
 		GARDEN_TELEPORT,
 	}
 
-	private enum class UnlockReason(val diagnosticName: String, val feedbackSuffix: String) {
-		AIRBORNE("airborne", "because you left the ground"),
-		TELEPORT("teleport", "because you teleported"),
-		HOTBAR_CHANGE("hotbar-change", "because you changed the hotbar slot"),
-		LEFT_GARDEN("left-garden", "because you left the Garden"),
-		DISABLED("disabled", "because Auto Lock was disabled"),
+	private enum class UnlockReason(val diagnosticName: String) {
+		AIRBORNE("airborne"),
+		TELEPORT("teleport"),
+		HOTBAR_CHANGE("hotbar-change"),
+		LEFT_GARDEN("left-garden"),
+		DISABLED("disabled"),
+	}
+}
+
+/** Replaces the former lock/unlock chat lines: plain text that is visible only while the camera is locked. */
+object MousematLockHudElement : XclipsenHudElement(
+	id = "mousemat_lock",
+	displayName = "Mousemat Lock",
+) {
+	private const val TEXT = "Mousemat: Locked"
+
+	override fun isEnabled(config: BridgeConfig): Boolean =
+		config.mousematModuleEnabled && config.mousematAutoLockEnabled
+
+	override fun shouldDraw(config: BridgeConfig): Boolean =
+		isEnabled(config) && MousematFeature.shouldLockCamera()
+
+	override fun defaultX(context: GuiGraphicsExtractor): Float = ((context.guiWidth() - width) / 2f).coerceAtLeast(0f)
+
+	override fun defaultY(context: GuiGraphicsExtractor): Float = context.guiHeight() / 2f + 12f
+
+	override fun draw(context: GuiGraphicsExtractor, example: Boolean): Tuple<Float, Float> {
+		val font = Minecraft.getInstance().font
+		context.text(font, TEXT, 0, 0, XclipsenUiTokens.TEXT_PRIMARY, true)
+		return font.width(TEXT).toFloat() to font.lineHeight.toFloat()
 	}
 }

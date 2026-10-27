@@ -251,7 +251,7 @@ object HideonleafShardTracker {
 		enqueueIncrement(kills = 1L, totalDurationMs = elapsed)
 	}
 
-	// ── Manual item add (for testing / commands) ─────────────────────────
+	// ── Drop recording (called for every detected drop) ─────────────────
 
 	fun addItem(name: String, amount: Long) {
 		if (!ensureActivePlayerLoaded()) return
@@ -263,13 +263,6 @@ object HideonleafShardTracker {
 		addToData(sessionData, canonicalName, amount)
 		val price = sessionData.items[canonicalName]?.pricePerUnit ?: 0.0
 		enqueueIncrement(totalDurationMs = elapsed, items = mutableMapOf(canonicalName to TrackedItem(amount, 1L, price)))
-
-		val client = Minecraft.getInstance()
-		client.execute {
-			client.player?.sendOverlayMessage(
-				Component.literal("§a§l+ $amount §r§a$canonicalName §7(Tracker)"),
-			)
-		}
 	}
 
 	// ── User control ──────────────────────────────────────────────────
@@ -1150,7 +1143,7 @@ object HideonleafShardTrackerHudElement : XclipsenHudElement(
 		lines += TrackerLine("Hideonleaf Profit Tracker", HEADER_COLOR, centered = true)
 
 		// Line 1: clickable toggle — arrows hint that it's interactive
-		val viewLabel = if (isSession) "User" else "Total"
+		val viewLabel = if (isSession) "Session" else "Total"
 		lines += TrackerLine("< $viewLabel >", TOGGLE_COLOR, centered = true, isToggle = true)
 
 		lines += TrackerLine.SEPARATOR
@@ -1184,7 +1177,7 @@ object HideonleafShardTrackerHudElement : XclipsenHudElement(
 			lines += TrackerLine("Kills: §e${formatNumber(data.kills)}", MUTED_COLOR)
 		val timerSuffix = when {
 			!example && HideonleafShardTracker.afkPauseActive  -> " §6[AFK]"
-			!example && HideonleafShardTracker.isTimerPaused   -> " §c[Pausiert]"
+			!example && HideonleafShardTracker.isTimerPaused   -> " §c[Paused]"
 			else -> ""
 		}
 		lines += TrackerLine(

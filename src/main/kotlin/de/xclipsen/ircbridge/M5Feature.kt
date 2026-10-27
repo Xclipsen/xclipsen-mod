@@ -122,7 +122,6 @@ object M5Feature {
 			ragAxeTriggered = true
 			val config = XclipsenIrcBridgeClient.instance?.config()
 			if (config?.m5ModuleEnabled == true && config.m5RagAxeAlertEnabled) {
-				Minecraft.getInstance().player?.sendSystemMessage(Component.literal(RAG_AXE_CHAT_MESSAGE))
 				showAlert(RAG_AXE_ALERT)
 			}
 		}
@@ -356,7 +355,6 @@ object M5Feature {
 	private const val RAG_AXE_TRIGGER_MESSAGE = "[BOSS] Livid: I can now turn those Spirits into shadows of myself, identical to their creator."
 	private const val ICE_SPRAY_READY_ALERT = "Ice Spray Livid!"
 	private const val RAG_AXE_ALERT = "Rag Axe now!"
-	private const val RAG_AXE_CHAT_MESSAGE = "[M5] Rag Axe now!"
 	private val AMPERSAND_PATTERN = Regex("(?i)&[0-9A-FK-OR]")
 	private val WHITESPACE_PATTERN = Regex("\\s+")
 }

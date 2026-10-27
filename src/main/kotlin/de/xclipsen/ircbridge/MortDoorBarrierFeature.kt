@@ -6,7 +6,7 @@ import net.minecraft.world.level.block.Blocks
 import net.minecraft.client.Minecraft
 import net.minecraft.client.render.XclipsenRenderLayers
 import net.minecraft.world.entity.Entity
-import net.minecraft.network.chat.Component
+import com.mojang.blaze3d.vertex.VertexConsumer
 import net.minecraft.core.BlockPos
 import net.minecraft.world.phys.Vec3
 
@@ -17,7 +17,6 @@ object MortDoorBarrierFeature {
 	private const val SCAN_RADIUS_XZ = 6
 	private const val SCAN_MIN_Y = -2
 	private const val SCAN_MAX_Y = 7
-	private const val DEBUG_INTERVAL_TICKS = 10
 	private const val DEBUG_LINE_WIDTH = 2.0
 	private const val DEBUG_ALPHA = 220
 	private const val SET_BLOCK_FLAGS = 19
@@ -28,7 +27,9 @@ object MortDoorBarrierFeature {
 	private var appliedWorld: net.minecraft.client.multiplayer.ClientLevel? = null
 	private var cachedDoorCube: DoorCube? = null
 	private var tickCounter = 0
-	private var debugTickCounter = 0
+	/** Latest door-debug line; read through `/xclipsen dev mortdoor status` instead of streaming into chat. */
+	@Volatile
+	private var lastDebugLine = ""
 
 	fun onTick(client: Minecraft) {
 		if (++tickCounter < CHECK_INTERVAL_TICKS) return
@@ -39,14 +40,14 @@ object MortDoorBarrierFeature {
 		val config = XclipsenIrcBridgeClient.instance?.config()
 		if (world == null || player == null || config == null || !config.dungeonDoorModuleEnabled || !config.dungeonDoorEnabled || !isRelevantArea(LocationTracker.currentArea)) {
 			clear(client)
-			debug(client, config?.dungeonDoorDebugEnabled == true, "inactive area='${LocationTracker.currentArea.ifBlank { "?" }}'")
+			debug(config?.dungeonDoorDebugEnabled == true, "inactive area='${LocationTracker.currentArea.ifBlank { "?" }}'")
 			return
 		}
 
 		val mort = findNearestMort(client) ?: run {
 			clear(client)
 			cachedDoorCube = null
-			debug(client, config.dungeonDoorDebugEnabled, "no mort found area='${LocationTracker.currentArea}'")
+			debug(config.dungeonDoorDebugEnabled, "no mort found area='${LocationTracker.currentArea}'")
 			return
 		}
 
@@ -57,7 +58,6 @@ object MortDoorBarrierFeature {
 			clear(client)
 			cachedDoorCube = null
 			debug(
-				client,
 				config.dungeonDoorDebugEnabled,
 				"mort=${entityName(mort)} door open/partial -> clear ${cube?.let { "closed=${it.closedCount} air=${it.airCount}" } ?: "no cube"}",
 			)
@@ -68,7 +68,7 @@ object MortDoorBarrierFeature {
 		if (cachedCube == null) {
 			clear(client)
 			val nearbyTargets = countNearbyTargetBlocks(world, mort.blockPosition())
-			debug(client, config.dungeonDoorDebugEnabled, "mort ok, no 3x3x3 cube matched nearbyTargets=$nearbyTargets")
+			debug(config.dungeonDoorDebugEnabled, "mort ok, no 3x3x3 cube matched nearbyTargets=$nearbyTargets")
 			return
 		}
 
@@ -79,7 +79,6 @@ object MortDoorBarrierFeature {
 			clear(client)
 			cachedDoorCube = null
 			debug(
-				client,
 				config.dungeonDoorDebugEnabled,
 				"mort=${entityName(mort)} cached cube no longer full -> clear closed=$cachedClosed air=${cachedAirPositions.size}",
 			)
@@ -89,7 +88,6 @@ object MortDoorBarrierFeature {
 		val desiredTargets = desiredBarrierTargets(cachedCube, config.dungeonDoorMode)
 		syncDesiredStates(client, desiredTargets)
 		debug(
-			client,
 			config.dungeonDoorDebugEnabled,
 			"mort=${entityName(mort)} ${cube?.let { "axis=${it.axis} start=${it.startPos.toShortString()} closed=${it.closedCount}" } ?: "using cached cube"} mode=${displayName(config.dungeonDoorMode)} air=${cachedAirPositions.size} barrierTargets=${desiredTargets.size} applied=${appliedStates.size}",
 		)
@@ -104,7 +102,8 @@ object MortDoorBarrierFeature {
 	fun statusLine(): String {
 		val config = XclipsenIrcBridgeClient.instance?.config() ?: return "Unavailable"
 		return "enabled=${config.dungeonDoorModuleEnabled && config.dungeonDoorEnabled}, area=${LocationTracker.currentArea.ifBlank { "unknown" }}, " +
-			"doorDetected=${cachedDoorCube != null}, barriers=${appliedStates.size}"
+			"doorDetected=${cachedDoorCube != null}, barriers=${appliedStates.size}, debug=${config.dungeonDoorDebugEnabled}, " +
+			"lastDebug=${lastDebugLine.ifBlank { "none" }}"
 	}
 
 	fun onRender(context: LevelRenderContext) {
@@ -114,9 +113,13 @@ object MortDoorBarrierFeature {
 		if (client.player == null || appliedStates.isEmpty()) return
 
 		val cameraPos = context.gameRenderer().mainCamera.position()
+		val layer = XclipsenRenderLayers.getXrayLine(DEBUG_LINE_WIDTH)
+		val consumers = context.bufferSource()
+		val consumer = consumers.getBuffer(layer)
 		for (pos in appliedStates.keys) {
-			drawDebugBox(context, pos, cameraPos)
+			drawDebugBox(context, consumer, pos, cameraPos)
 		}
+		consumers.endBatch(layer)
 	}
 
 	private fun isRelevantArea(area: String): Boolean {
@@ -277,14 +280,12 @@ object MortDoorBarrierFeature {
 		}
 	}
 
-	private fun debug(client: Minecraft, enabled: Boolean, message: String) {
+	private fun debug(enabled: Boolean, message: String) {
 		if (!enabled || XclipsenIrcBridgeClient.instance?.config()?.devModeEnabled != true) return
-		if (++debugTickCounter < DEBUG_INTERVAL_TICKS) return
-		debugTickCounter = 0
-		client.player?.sendSystemMessage(Component.literal("[DoorDebug] $message"))
+		lastDebugLine = message
 	}
 
-	private fun drawDebugBox(context: LevelRenderContext, pos: BlockPos, cameraPos: Vec3) {
+	private fun drawDebugBox(context: LevelRenderContext, consumer: VertexConsumer, pos: BlockPos, cameraPos: Vec3) {
 		val minX = pos.x.toDouble()
 		val minY = pos.y.toDouble()
 		val minZ = pos.z.toDouble()
@@ -299,11 +300,8 @@ object MortDoorBarrierFeature {
 		matrices.pushPose()
 		matrices.translate(-cameraPos.x, -cameraPos.y, -cameraPos.z)
 		val entry = matrices.last()
-		val layer = XclipsenRenderLayers.getXrayLine(DEBUG_LINE_WIDTH)
-		val consumers = context.bufferSource()
 
 		fun line(x1: Double, y1: Double, z1: Double, x2: Double, y2: Double, z2: Double) {
-			val consumer = consumers.getBuffer(layer)
 			val dx = x2 - x1
 			val dy = y2 - y1
 			val dz = z2 - z1
@@ -319,7 +317,6 @@ object MortDoorBarrierFeature {
 				.setColor(r, g, b, DEBUG_ALPHA)
 				.setNormal(entry, normalX, normalY, normalZ)
 				.setLineWidth(DEBUG_LINE_WIDTH.toFloat())
-			consumers.endBatch(layer)
 		}
 
 		line(minX, minY, minZ, maxX, minY, minZ)

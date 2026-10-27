@@ -2,10 +2,10 @@ package de.xclipsen.ircbridge
 
 import com.google.gson.JsonParser
 import net.minecraft.client.Minecraft
+import net.minecraft.client.gui.GuiGraphicsExtractor
 import net.minecraft.client.gui.screens.inventory.ContainerScreen
 import net.minecraft.core.component.DataComponents
 import net.minecraft.world.item.ItemStack
-import net.minecraft.network.chat.Component
 import java.util.Locale
 import java.util.concurrent.CompletableFuture
 import java.util.concurrent.Executors
@@ -18,6 +18,7 @@ object AuctionHouseUnderbidFeature {
 	private const val PRICE_REFRESH_INTERVAL_MS = 5L * 60L * 1000L
 	private const val MAX_LOCAL_STALE_MS = 60L * 60L * 1000L
 	private const val FAILURE_RETRY_MS = 30_000L
+	private const val COPIED_ALERT_VISIBLE_MS = 2_800L
 	private const val MAX_CACHE_ENTRIES = 128
 	private val PET_RARITIES = listOf("COMMON", "UNCOMMON", "RARE", "EPIC", "LEGENDARY", "MYTHIC")
 	private val priceExecutor = Executors.newSingleThreadExecutor { runnable ->
@@ -25,6 +26,10 @@ object AuctionHouseUnderbidFeature {
 	}
 
 	private var lastCopiedFingerprint: String? = null
+	/** Item and copied price of the last alert; reopening the menu or a refresh with the same result stays silent. */
+	private var lastAnnouncedCopy: String? = null
+	private var copiedAlertText = ""
+	private var copiedAlertVisibleUntil = 0L
 	@Volatile private var priceRefreshInFlight = false
 	@Volatile private var lastPriceRefreshAt = 0L
 	private val retryAfterByItem = mutableMapOf<String, Long>()
@@ -38,6 +43,9 @@ object AuctionHouseUnderbidFeature {
 
 	fun onWorldChange() {
 		lastCopiedFingerprint = null
+		lastAnnouncedCopy = null
+		copiedAlertText = ""
+		copiedAlertVisibleUntil = 0L
 		priceRefreshInFlight = false
 		refreshFuture?.cancel(true)
 		refreshFuture = null
@@ -69,6 +77,7 @@ object AuctionHouseUnderbidFeature {
 		}
 		if (!config.auctionHouseModuleEnabled || !config.auctionHouseAutoCopyUnderbidEnabled) {
 			lastCopiedFingerprint = null
+			lastAnnouncedCopy = null
 			return
 		}
 
@@ -107,9 +116,20 @@ object AuctionHouseUnderbidFeature {
 
 		val underbidPrice = totalPrice - 1L
 		client.keyboardHandler.setClipboard(underbidPrice.toString())
-		client.player?.sendSystemMessage(Component.literal("Copied ${formatCoins(underbidPrice)} to clipboard. (Auto Underbid)"))
 		lastCopiedFingerprint = fingerprint
+		val announcement = "$internalName:${stack.count}:$underbidPrice"
+		if (lastAnnouncedCopy != announcement) {
+			lastAnnouncedCopy = announcement
+			copiedAlertText = "Copied ${formatCoins(underbidPrice)} coins"
+			copiedAlertVisibleUntil = System.currentTimeMillis() + COPIED_ALERT_VISIBLE_MS
+		}
 	}
+
+	fun shouldDrawCopiedAlert(config: BridgeConfig): Boolean =
+		config.auctionHouseModuleEnabled && config.auctionHouseAutoCopyUnderbidEnabled &&
+			copiedAlertText.isNotBlank() && System.currentTimeMillis() <= copiedAlertVisibleUntil
+
+	fun copiedAlertText(): String = copiedAlertText
 
 	private fun maybeRefreshPrice(itemId: String) {
 		if (priceRefreshInFlight) {
@@ -198,4 +218,28 @@ object AuctionHouseUnderbidFeature {
 	)
 
 	private val PET_LEVEL_PATTERN = Regex("\\[Lvl ([0-9,]+)]")
+}
+
+/** Short plain-text confirmation after Auto Underbid copied a new price to the clipboard. */
+object AuctionUnderbidCopiedHudElement : XclipsenHudElement(
+	id = "auction_underbid_copied",
+	displayName = "Auto Underbid Copied",
+) {
+	private const val SAMPLE_TEXT = "Copied 1,249,999 coins"
+
+	override fun isEnabled(config: BridgeConfig): Boolean =
+		config.auctionHouseModuleEnabled && config.auctionHouseAutoCopyUnderbidEnabled
+
+	override fun shouldDraw(config: BridgeConfig): Boolean = AuctionHouseUnderbidFeature.shouldDrawCopiedAlert(config)
+
+	override fun defaultX(context: GuiGraphicsExtractor): Float = ((context.guiWidth() - width) / 2f).coerceAtLeast(0f)
+
+	override fun defaultY(context: GuiGraphicsExtractor): Float = (context.guiHeight() * 0.2f).coerceAtLeast(20f)
+
+	override fun draw(context: GuiGraphicsExtractor, example: Boolean): Tuple<Float, Float> {
+		val font = Minecraft.getInstance().font
+		val text = if (example) SAMPLE_TEXT else AuctionHouseUnderbidFeature.copiedAlertText()
+		context.text(font, text, 0, 0, XclipsenUiTokens.TEXT_PRIMARY, true)
+		return font.width(text).toFloat() to font.lineHeight.toFloat()
+	}
 }

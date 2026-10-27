@@ -421,8 +421,7 @@ object ProfilesFeature {
 			changed = true
 		}
 		val profile = autoProfileFor(config, island)
-		val message: String
-		val activated: ActivityProfile?
+		// The swap is shown by ActiveProfileHudElement, so it is not announced in chat.
 		when {
 			profile != null && profile.id == config.activeActivityProfileId -> {
 				lastAutoSwapState = "kept:$island"
@@ -433,15 +432,11 @@ object ProfilesFeature {
 				if (config.activityProfileAutoId.isEmpty()) config.activityProfileReturnId = config.activeActivityProfileId
 				if (profile.id == config.activityProfileReturnId) endDetour(config) else config.activityProfileAutoId = profile.id
 				config.activeActivityProfileId = profile.id
-				activated = profile
-				message = " is now active."
 				lastAutoSwapState = "swapped:$island"
 			}
 			config.activityProfileAutoId.isNotEmpty() -> {
-				activated = config.activityProfiles.firstOrNull { it.id == config.activityProfileReturnId }
-				config.activeActivityProfileId = activated?.id.orEmpty()
+				config.activeActivityProfileId = config.activityProfiles.firstOrNull { it.id == config.activityProfileReturnId }?.id.orEmpty()
 				endDetour(config)
-				message = " is active again."
 				lastAutoSwapState = "returned:$island"
 			}
 			else -> {
@@ -452,15 +447,6 @@ object ProfilesFeature {
 		}
 		clearLoadoutQueue()
 		saveSwap()
-		client.player?.sendSystemMessage(
-			if (activated != null) {
-				Component.literal("Profiles: ").withStyle(ChatFormatting.GRAY)
-					.append(Component.literal(activated.name).withStyle(ChatFormatting.AQUA))
-					.append(Component.literal(message).withStyle(ChatFormatting.GRAY))
-			} else {
-				Component.literal("Profiles: no profile is active again.").withStyle(ChatFormatting.GRAY)
-			},
-		)
 	}
 
 	private fun endDetour(config: BridgeConfig) {

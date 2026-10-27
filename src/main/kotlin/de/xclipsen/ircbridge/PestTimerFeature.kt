@@ -148,8 +148,6 @@ object PestTimerFeature {
 			return
 		}
 		playSound(config)
-		val seconds = (remainingMs / 1_000L).coerceAtLeast(0L)
-		client.player?.sendSystemMessage(Component.literal("Xclipsen Pest Timer: Pests can spawn in ${seconds}s."))
 		if (config.pestTimerRepeatUntilLoadout) {
 			repeating = true
 			lastEvent = "warned-repeating"
