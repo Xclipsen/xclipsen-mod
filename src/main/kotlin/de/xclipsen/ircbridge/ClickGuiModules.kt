@@ -176,6 +176,7 @@ object ClickGuiModules {
 				ClickGuiCategory.GARDEN, { it.mousematModuleEnabled }, { c, v -> c.mousematModuleEnabled = v },
 				toggle("Auto Lock", { it.mousematAutoLockEnabled }, { c, v -> c.mousematAutoLockEnabled = v }),
 				toggle("Unlock on Hotbar Change", { it.mousematUnlockOnHotbarChange }, { c, v -> c.mousematUnlockOnHotbarChange = v }, { it.mousematAutoLockEnabled }),
+				hudLink("mousemat_lock"),
 			),
 			module(
 				"auto_set_spawn", "Auto Set Spawn",
@@ -607,7 +608,7 @@ object ClickGuiModules {
 				"deployable", "Deployable",
 				"Alerts when your deployable items (flares, orbs) are about to expire.",
 				ClickGuiCategory.GENERAL, { it.deploybleModuleEnabled }, { c, v -> c.deploybleModuleEnabled = v },
-				hudLink("deployble_alert"),
+				hudLink("deployble_alert", "deployable_timers"),
 			),
 			module(
 				"item_update_fix", "Item Update Fix",
@@ -625,6 +626,7 @@ object ClickGuiModules {
 				ClickGuiCategory.GENERAL, { it.auctionHouseModuleEnabled }, { c, v -> c.auctionHouseModuleEnabled = v },
 				toggle("Auto Copy Underbid", { it.auctionHouseAutoCopyUnderbidEnabled }, { c, v -> c.auctionHouseAutoCopyUnderbidEnabled = v }),
 				toggle("High Class Dice Sell Tracker", { it.highClassDiceTrackerEnabled }, { c, v -> c.highClassDiceTrackerEnabled = v }),
+				hudLink("auction_underbid_copied"),
 			),
 			module(
 				"experimentation", "Experimentation",

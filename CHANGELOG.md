@@ -1,5 +1,14 @@
 # Changelog
 
+## v1.2.0
+
+- Rebuilt the ClickGUI: a sidebar with the categories Mining, Garden, Galatea & Safari, Dungeons, Slayer, Chat & IRC, General and System plus an Enabled filter, and module cards that expand in place instead of popups. Search also finds option names and opens the matching card.
+- Sounds and colors are collapsible rows with a Preview button; expand them for the searchable sound list with Volume and Pitch or the color picker. A module can now have several sounds.
+- Modules with HUD elements have an "Edit HUD Position" button, Waypoints, Custom ESP and Profiles open their editors from their card, and a status bar always shows save and input errors.
+- Chat messages share one `▌ Xclipsen` style and are all English. Mousemat lock state, deployable timers and Auto Underbid copies now show as HUD elements instead of chat lines; redundant Pest Timer, Deployable, M5, Shard Tracker and profile-swap messages are gone, and "Connected to backend" only appears once per connection.
+- `/xclipsen visitors` and `/irc status` show readable summaries; raw details stay in `/xclipsen dev … status`.
+- Performance: the ClickGUI caches its layout and texts, and several HUD and world renders (Shard Tracker, Fire Freeze, Shulker tracer, Blaze labels, Commissions, Safari ESPs) compute on tick instead of every frame.
+
 ## v1.1.0
 
 - Settings are now shared by all Minecraft accounts in `config/Xclipsen/config.json`; only account progress such as the Visitor logbook and Slayer RNG meter stays per account. Existing configs migrate automatically with backups.

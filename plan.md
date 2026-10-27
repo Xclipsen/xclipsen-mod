@@ -427,6 +427,15 @@ This draft implementation is retained as history and superseded by the Skyblocke
 - [x] The ClickGUI row "Advisor Follows Commissions" became the option "Advisor Goal" (Commissions / Powder, click switches) on the same `commissionsAdvisorEnabled` field, so no new config field or migration is needed (user request 2026-10-27: switch back to powder later).
 - [x] Better recorder data (user request 2026-10-27). Every spread record also stores `tick`, `attackTicks`, `ping`, `speed` (the Mining Speed the advisor uses for that ore), `boost`, `powder` (Mithril/Gemstone/Glacite totals from the tab list's "Powders:" widget with their age, read by `CommissionTracker` on its one-second tab scan, null when older than 3 s) and in `advisor` the candidates of its last search (`searched`: x, y, z, score, value, ticks, turn°, distance, visibility, best first; `searchAgeMs`), so decisions can be replayed beyond the 7³ neighbourhood and powder per block, armor bonuses and the time model can be measured. Mithril turning into Titanium within the recorder's watch radius is written to `titanium-<date>.jsonl` (position, offsets from the mined block and the nearest break, ticks since it, zone, commissions) for the spawn chance per mined block; it follows the Record Spreads setting.
 
+## UI Overhaul: Chat Cleanup And ClickGUI Rebuild
+
+- [x] Route player chat through one `XclipsenChat` prefix style, translate remaining German texts to English, and keep raw state, paths, UUIDs, HTTP codes and exception text out of normal chat output.
+- [x] Replace spammy or duplicated chat lines with HUD elements (`mousemat_lock`, `deployable_timers`, `auction_underbid_copied`) or dev status, announce the IRC connection once per connection, and throttle repeated failure logs.
+- [x] Remove dead code and move per-frame HUD and world-render work (Shard Tracker, Fire Freeze, Shulker tracer, Blaze labels, Commissions, Safari ESPs, M5/Pickaxe timers) to tick-time caches.
+- [x] Rebuild the ClickGUI from a declarative module registry (`ClickGuiModules.kt`) with one generic renderer: sidebar categories (Mining, Garden, Galatea & Safari, Dungeons, Slayer, Chat & IRC, General, System), an Enabled filter, inline expandable module cards, search over option labels, collapsible shared sound and color pickers, multiple sounds per module, Edit HUD Position links and a persistent status bar.
+- [x] Validate with `./gradlew jar` and deploy with `./gradlew copyPrismMods`.
+- [ ] Manually test the ClickGUI (small windows, GUI scale 4, keyboard, sliders, pickers, text fields, sub-screens), the new HUD elements, chat output and the cached render paths in-game.
+
 ## Validation Log
 
 - 2026-10-27: Recorder fields for timing, tab powder, advisor candidates and Titanium spawns. `./gradlew jar` passed with Temurin JDK 25 and `./gradlew copyPrismMods` deployed `xclipsen-mod-1.1.0.jar` to `26.1.2 Normal für clippy`; the Powders widget parsing, the new JSONL fields and `titanium-*.jsonl` remain manual in-game checks.

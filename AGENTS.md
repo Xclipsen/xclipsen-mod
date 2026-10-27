@@ -74,7 +74,7 @@ These rules apply to the entire repository.
 - Interactive controls must have consistent normal, hover, active/selected, disabled, and keyboard-focus states. Disabled controls must not accept input and must be visibly dimmed.
 - Prefer native Minecraft widgets or shared focusable widget abstractions. Do not represent focus exclusively through hover.
 - A new configurable module is considered integrated only when all applicable locations have been maintained together: config default, `copy()`, normalization, working copy, `ConfigSection`, category, toggle/enabled mapping, settings renderer, click handling, bounds, searchable description, runtime lifecycle, and HUD registration where applicable.
-- Assign new modules to exactly one existing category: `MODULES`, `MISC`, `DUNGEON`, `GALATEA`, `SAFARI`, or `SYSTEM`. A new category requires a deliberate UI decision beforehand.
+- Assign new modules to exactly one existing category: `MINING`, `GARDEN`, `GALATEA` (Galatea & Safari), `DUNGEONS`, `SLAYER`, `CHAT` (Chat & IRC), `GENERAL`, or `SYSTEM`. A new category requires a deliberate UI decision beforehand.
 - Every module requires a unique label and a searchable description. Interactions such as toggling and opening settings must remain visually understandable.
 - Right-click settings may contain only genuinely changeable options such as toggles, sliders, selection fields, colors, or sounds. Do not display status-only, scope, type, or description cards in settings panels.
 - If a module has no configurable options, it must not have a right-click action or an empty or purely informational settings panel.
