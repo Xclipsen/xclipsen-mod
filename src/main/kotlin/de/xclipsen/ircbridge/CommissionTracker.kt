@@ -30,7 +30,8 @@ object CommissionTracker {
 	var widgetSeen = false
 		private set
 	private val learnedRequired = HashMap<String, Int>()
-	private val completedByChat = HashMap<String, Long>()
+	/** Chat completions by lowercase name: when, and the percentage the tab showed then (a lower one is a new roll). */
+	private val completedByChat = HashMap<String, Pair<Long, Double>>()
 	private var tick = 0L
 
 	fun onTick(client: Minecraft) {
@@ -60,9 +61,11 @@ object CommissionTracker {
 		if (overlay) return
 		val text = ChatFormatting.stripFormatting(message.string).orEmpty().trim()
 		val name = COMPLETE_PATTERN.matchEntire(text)?.groupValues?.get(1)?.trim() ?: return
+		val normalized = normalize(name)
 		Minecraft.getInstance().execute {
-			completedByChat[name.lowercase()] = System.currentTimeMillis()
-			commissions = commissions.map { if (it.name.equals(name, ignoreCase = true)) it.copy(done = true, percent = 100.0) else it }
+			val shownPercent = commissions.firstOrNull { it.name.equals(normalized, ignoreCase = true) }?.percent ?: 0.0
+			completedByChat[normalized.lowercase()] = System.currentTimeMillis() to shownPercent
+			commissions = commissions.map { if (it.name.equals(normalized, ignoreCase = true)) it.copy(done = true, percent = 100.0) else it }
 		}
 	}
 
@@ -88,14 +91,19 @@ object CommissionTracker {
 			return
 		}
 		val now = System.currentTimeMillis()
-		completedByChat.entries.removeIf { now - it.value > CHAT_DONE_MS }
+		completedByChat.entries.removeIf { now - it.value.first > CHAT_DONE_MS }
 		val found = ArrayList<Commission>()
 		for (line in lines.drop(header + 1)) {
 			if (!line.startsWith(" ") || line.isBlank()) break
 			val match = LINE_PATTERN.matchEntire(line.trim()) ?: continue
 			val name = normalize(match.groupValues[1].trim())
+			val tabPercent = match.groupValues[3].replace(',', '.').toDoubleOrNull()
+			// Claimed at once (Royal Pigeon) and rolled again: the tab shows less than at completion, so it is a new one.
+			completedByChat[name.lowercase()]?.let { (_, atCompletion) ->
+				if (tabPercent != null && tabPercent < atCompletion) completedByChat.remove(name.lowercase())
+			}
 			val done = match.groupValues[2].isNotEmpty() || name.lowercase() in completedByChat
-			val percent = if (done) 100.0 else match.groupValues[3].replace(',', '.').toDoubleOrNull() ?: continue
+			val percent = if (done) 100.0 else tabPercent ?: continue
 			found += classify(name, percent, done)
 		}
 		commissions = found
@@ -117,8 +125,8 @@ object CommissionTracker {
 	private fun required(name: String, percent: Double): Int? {
 		learnedRequired[name.lowercase()]?.let { return it }
 		val candidates = when {
-			name.equals("Mithril Miner", ignoreCase = true) -> listOf(350, 150, 50)
-			name.equals("Titanium Miner", ignoreCase = true) -> listOf(15, 2)
+			name.equals("Mithril Miner", ignoreCase = true) || name.equals("Mithril Everywhere", ignoreCase = true) -> listOf(350, 150, 50)
+			name.equals("Titanium Miner", ignoreCase = true) || name.equals("Titanium Everywhere", ignoreCase = true) -> listOf(15, 2)
 			ZONE_ORE_PATTERN.matches(name) -> listOf(if (name.endsWith("Titanium")) 10 else 250)
 			else -> KNOWN_REQUIRED.entries.firstOrNull { name.equals(it.key, ignoreCase = true) }?.let { listOf(it.value) } ?: return null
 		}
@@ -134,7 +142,7 @@ object CommissionTracker {
 	/** Learns the exact required amounts from the /commissions menu the player opened. */
 	private fun readMenu(client: Minecraft) {
 		val screen = client.screen as? AbstractContainerScreen<*> ?: return
-		if (!screen.title.string.contains(MENU_TITLE)) return
+		if (ChatFormatting.stripFormatting(screen.title.string)?.trim() != MENU_TITLE) return
 		for (slot in screen.menu.slots) {
 			if (slot.container is Inventory) continue
 			val lore = slot.item.get(DataComponents.LORE)?.lines()?.map { ChatFormatting.stripFormatting(it.string).orEmpty().trim() } ?: continue

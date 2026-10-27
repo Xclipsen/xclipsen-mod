@@ -22,16 +22,18 @@ import kotlin.math.min
 /**
  * Recommends which ore block to mine next and the one after it.
  *
- * Every candidate gets a gain: value − R · time (R ≈ 0.36 powder per tick, the player's running rate while mining), which
- * maximises powder over a session better than value per tick. Fitted on 4,700 recorded break-to-break gaps:
+ * Every candidate gets a gain: value − R · time, R being what a tick is worth elsewhere (≈ 0.30 powder per tick while
+ * mining Mithril, more while commissions pay for the blocks), which maximises powder over a session better than value
+ * per tick. Fitted on 6,400 recorded breaks (time model: 4,000 break-to-break gaps, cross-validated by session):
  * - value is what the break yields: the block's worth (Mithril Powder per tier; Titanium only through a commission)
  *   plus the expected worth of the blocks its Mining Spread takes (same ore, a face touching air, ring by ring), plus
- *   the commission reward share of every block an active Mithril/Titanium commission counts;
- * - time is the mining ticks at the current Mining Speed + 4 ticks per break + 1.2 ticks per block of distance + 8.5
- *   ticks per radian of turning beyond the first ~30° + up to 4.3 ticks when the block is hard to see (visibility from
- *   rays to five points on each open face turned towards the eye).
- * The score of a next block is its gain plus [FOLLOW_UP_WEIGHT] times the best gain of a follow-up once the next block
- * and its likely spread have turned into bedrock (bedrock does not expose neighbours), aimed from the next block.
+ *   the commission reward share of every counted block up to the blocks the commission still needs;
+ * - time is the mining ticks at the current Mining Speed + 3 ticks per break + 1.2 ticks per block of distance + 10.8
+ *   ticks per radian of turning beyond the first ~30° + up to 4.7 ticks when the block is hard to see (visibility from
+ *   rays to five points on each open face turned towards the eye); mean fits, since the gain is an expectation.
+ * The follow-up (the best block once the next one and its likely spread have turned into bedrock, aimed from the next
+ * block) is only shown: replaying the recordings, it did not predict what the break after next gave, so it does not
+ * change the pick.
  *
  * A pick stays until it is mined or changes (the follow-up then moves up), the player walks away while not mining it,
  * or it stops being reachable and visible; a new pick only replaces a still valid one when clearly better. Mining the
@@ -95,28 +97,30 @@ object MiningSpreadAdvisor {
 		val families = IdentityHashMap<BlockState, String>()
 		fun family(state: BlockState?): String? = state?.let { families.getOrPut(it) { HypixelOres.spreadFamily(it) ?: NO_FAMILY } }?.takeIf { it != NO_FAMILY }
 		// Active Mithril/Titanium commissions (zone ones only in their zone) add their reward per counted block: about
-		// 500 Mithril Powder for the whole commission, so 2 per block of a 250-block one and 50 per Titanium of a 10-one.
+		// 500 Mithril Powder for the whole commission, so 2 per block of a 250-block one and 50 per Titanium of a 10-one,
+		// but only for as many blocks as the commission still needs.
 		val config = XclipsenIrcBridgeClient.instance?.config()
 		val oreCommissions = if (config?.commissionsModuleEnabled == true && config.commissionsAdvisorEnabled) CommissionTracker.activeOreCommissions() else emptyList()
-		val commissionBonus = HashMap<String, Double>()
+		val commissionShares = HashMap<String, MutableList<Pair<Double, Int>>>()
 		for (commission in oreCommissions) {
 			val required = commission.required ?: continue
-			commissionBonus.merge(commission.ore!!.family, COMMISSION_REWARD_POWDER / required, Double::plus)
+			val left = commission.left ?: continue
+			commissionShares.getOrPut(commission.ore!!.family) { ArrayList() } += COMMISSION_REWARD_POWDER / required to left
 		}
+		val titaniumFamily = CommissionTracker.Ore.TITANIUM.family
 		val titaniumLeft = oreCommissions.filter { it.ore == CommissionTracker.Ore.TITANIUM }.mapNotNull { it.left }.minOrNull()
 		val waitForTitaniumClusters = config?.commissionsTitaniumWait != false
-		val titaniumFamily = CommissionTracker.Ore.TITANIUM.family
 		/** Titanium drops no powder, so it is only worth anything through a commission. */
-		fun valueOf(state: BlockState): Double {
-			val stateFamily = family(state)
-			val base = if (stateFamily == titaniumFamily) 0.0 else HypixelOres.value(state)
-			return base + (stateFamily?.let { commissionBonus[it] } ?: 0.0)
-		}
-		/**
-		 * Titanium a break should take before the advisor sends the player there; null without a Titanium commission.
-		 * Recordings show clusters do not grow by waiting, so a pair is enough; a lone block only when one is missing.
-		 */
-		fun titaniumMinBlocks(left: Int?, wait: Boolean): Int? = left?.let { if (!wait || it <= 1) 1 else TITANIUM_MIN_CLUSTER }
+		fun valueOf(state: BlockState): Double = if (family(state) == titaniumFamily) 0.0 else HypixelOres.value(state)
+		/** Commission reward for [blocks] expected blocks of [family], each commission capped at the blocks it still needs. */
+		fun commissionValue(family: String, blocks: Double): Double =
+			commissionShares[family]?.sumOf { (perBlock, left) -> perBlock * min(blocks, left.toDouble()) } ?: 0.0
+		/** Reward per block of every commission on [family], uncapped; for the running rate. */
+		fun commissionPerBlock(family: String): Double = commissionShares[family]?.sumOf { it.first } ?: 0.0
+		// What a tick is worth elsewhere: the measured Mithril rate, scaled by how much Mithril commissions raise an
+		// average block's worth, plus the Titanium a Mithril break turns up while a Titanium commission pays for it.
+		val runningRate = BASE_RATE * (1.0 + commissionPerBlock(CommissionTracker.Ore.MITHRIL.family) / AVERAGE_MITHRIL_POWDER) +
+			TITANIUM_PER_BREAK * commissionPerBlock(titaniumFamily) / AVERAGE_BREAK_TICKS
 		val extraByFamily = HashMap<String, Double>()
 		// Until the spread is known (Stats menu or measured breaks), a middling spread keeps the tiers from dominating.
 		fun expectedExtra(family: String): Double =
@@ -175,7 +179,8 @@ object MiningSpreadAdvisor {
 				value += chance * ring.sumOf { member -> inView.state(member)?.let(::valueOf) ?: 0.0 }
 				remaining -= ring.size
 			}
-			return Outcome(blocks, value)
+			// The spread only takes the mined ore family, so every expected block counts for the same commissions.
+			return Outcome(blocks, value + commissionValue(family(state)!!, blocks))
 		}
 
 		/** The block and every neighbour the spread takes with at least even odds turn into bedrock. */
@@ -201,7 +206,7 @@ object MiningSpreadAdvisor {
 		fun timeTicks(ticks: Int, distance: Double, turn: Double, visible: Double): Double =
 			ticks + BREAK_OVERHEAD_TICKS + DISTANCE_TICKS_PER_BLOCK * distance +
 				TURN_TICKS_PER_RADIAN * max(0.0, turn - FREE_TURN_RADIANS) + HIDDEN_TICKS * (1.0 - visible)
-		fun gain(value: Double, time: Double): Double = value - RUNNING_RATE * time
+		fun gain(value: Double, time: Double): Double = value - runningRate * time
 
 		// Share of the block that can be hit: open faces turned towards the eye, five rays each, weighted by facing.
 		// Null once the ray budget of this update is spent, so searches stop instead of treating blocks as hidden.
@@ -236,17 +241,20 @@ object MiningSpreadAdvisor {
 		}
 
 		travel = null
-		titaniumMinBlocks(titaniumLeft, waitForTitaniumClusters)?.let { target ->
-			// Nearest Titanium where one break takes enough of them; in reach the normal pick handles it.
-			val titanium = CommissionTracker.Ore.TITANIUM.family
-			val extra = expectedExtra(titanium)
+		titaniumLeft?.let { left ->
+			// Nearest Titanium worth the walk: with waiting on, one break should take a pair unless only one is missing
+			// (clusters do not grow by waiting). In reach the normal pick takes any Titanium, lone ones included.
+			val target = if (!waitForTitaniumClusters || left <= 1) 1 else TITANIUM_MIN_CLUSTER
+			val extra = expectedExtra(titaniumFamily)
 			CommissionsFeature.titaniumBlocks(level).asSequence()
 				.map { pos ->
+					// The spread's rings with |dy| ≤ 1; the floor rule is left out, the player will stand somewhere else.
 					var neighbours = 0
-					for (dx in -1..1) for (dy in -1..1) for (dz in -1..1) {
-						if (dx == 0 && dy == 0 && dz == 0 || !MiningSpreadFeature.isEligible(dy, pos.y, playerY)) continue
+					val ring = MiningSpreadFeature.MAX_SPREAD_RING
+					for (dx in -ring..ring) for (dy in -1..1) for (dz in -ring..ring) {
+						if (dx == 0 && dy == 0 && dz == 0) continue
 						val other = pos.offset(dx, dy, dz)
-						if (HypixelOres.family(level.getBlockState(other)) == titanium &&
+						if (HypixelOres.family(level.getBlockState(other)) == titaniumFamily &&
 							FACES.any { (fx, fy, fz) -> level.getBlockState(other.offset(fx, fy, fz)).isAir }) neighbours++
 					}
 					pos to 1.0 + min(extra, neighbours.toDouble())
@@ -283,21 +291,14 @@ object MiningSpreadAdvisor {
 				// Bedrock from an earlier break can push the spread out to better blocks further away, so the bound
 				// assumes every expected extra block is the best eligible one.
 				val bestMember = rings.maxOfOrNull { ring -> ring.maxOf { view.state(it)?.let(::valueOf) ?: 0.0 } } ?: 0.0
-				val bound = valueOf(state) + expectedExtra(family(state)!!) * bestMember
+				val extra = expectedExtra(family(state)!!)
+				val bound = valueOf(state) + extra * bestMember + commissionValue(family(state)!!, 1.0 + extra)
 				found += Candidate(pos, state, outcome(pos, view, rings), ticks(state), direction(pos), Vec3.atCenterOf(pos).distanceTo(eye), bound)
 			}
-			// A Titanium commission makes Titanium worth mining, but a lone block wastes the Mining Spread (Titanium only
-			// spreads into Titanium): pairs and larger clusters are fine, a lone block waits until the commission needs
-			// just one more or the Mithril around has nothing left worth mining (so it is cleared before moving on).
-			val titaniumMin = titaniumMinBlocks(titaniumLeft, waitForTitaniumClusters)
-			val chainUsedUp by lazy {
-				found.filter { family(it.state) != titaniumFamily }
-					.maxOfOrNull { gain(it.outcome.value, timeTicks(it.ticks, it.distance, 0.0, 1.0)) }?.let { it <= 0.0 } ?: true
-			}
-			val usable = found.filter { candidate ->
-				family(candidate.state) != titaniumFamily ||
-					(titaniumMin != null && (candidate.outcome.blocks + TITANIUM_CLUSTER_SLACK >= titaniumMin || chainUsedUp))
-			}
+			// Titanium is only worth anything through a commission. Then the gain decides, lone blocks included: the
+			// recordings show clusters do not grow by waiting, and a commission's Titanium is worth far more than the
+			// Mining Spread a lone block wastes.
+			val usable = found.filter { candidate -> family(candidate.state) != titaniumFamily || titaniumLeft != null }
 			val sameFamily = usable.filter { family(it.state) == miningFamily || family(it.state) == titaniumFamily }
 			if (miningFamily != null && sameFamily.isNotEmpty()) sameFamily else usable
 		}
@@ -305,23 +306,21 @@ object MiningSpreadAdvisor {
 		fun ranked(from: Vec3, value: (Candidate) -> Double): List<Pair<Candidate, Double>> = candidates
 			.map { it to gain(value(it), timeTicks(it.ticks, it.distance, angle(from, it.direction), 1.0)) }
 			.sortedByDescending { it.second }
-		val bestFollowBound by lazy {
-			candidates.maxOfOrNull { gain(it.boundValue, timeTicks(it.ticks, it.distance, 0.0, 1.0)) }?.coerceAtLeast(0.0) ?: 0.0
-		}
 
 		/** The best visible follow-up once [first] and its likely spread are bedrock, aimed from [first]. */
 		fun followUpFor(first: BlockPos): Pick? {
 			val after = View(simulateBreak(first, view))
 			val from = direction(first)
 			var bestPick: Pick? = null
+			// Gains can be negative (the running rate is an average), so any visible block can be the follow-up.
 			for ((candidate, upper) in ranked(from) { it.boundValue }) {
-				if (upper <= (bestPick?.score ?: 0.0)) break
+				if (bestPick != null && upper <= bestPick.score) break
 				if (candidate.pos == first || after.isBedrock(candidate.pos) || !isTarget(candidate.pos, after)) continue
 				val visible = visibility(candidate.pos) ?: break
 				if (visible <= 0.0) continue
 				val result = outcome(candidate.pos, after)
 				val score = gain(result.value, timeTicks(candidate.ticks, candidate.distance, angle(from, candidate.direction), visible))
-				if (score > (bestPick?.score ?: 0.0)) bestPick = Pick(candidate.pos, candidate.state, result.blocks, candidate.ticks, score)
+				if (bestPick == null || score > bestPick.score) bestPick = Pick(candidate.pos, candidate.state, result.blocks, candidate.ticks, score)
 			}
 			return bestPick
 		}
@@ -381,43 +380,41 @@ object MiningSpreadAdvisor {
 
 		if (candidates.isEmpty()) return clear("no ore in reach", keepTravel = true)
 		followUpRetries = 0
-		var chosen: Triple<Candidate, Pick?, Double>? = null
+		var chosen: Candidate? = null
 		var chosenScore = Double.NEGATIVE_INFINITY
 		var evaluated = 0
 		for ((candidate, upper) in ranked(look) { it.outcome.value }) {
 			// Exact pruning: no later candidate can beat the best score found so far.
-			if ((chosen != null && upper + FOLLOW_UP_WEIGHT * bestFollowBound <= chosenScore) || evaluated >= MAX_EVALUATED) break
+			if ((chosen != null && upper <= chosenScore) || evaluated >= MAX_EVALUATED) break
 			val visible = visibility(candidate.pos) ?: break
 			if (visible <= 0.0) continue
 			evaluated++
-			val follow = followUpFor(candidate.pos)
-			val own = gain(candidate.outcome.value, timeTicks(candidate.ticks, candidate.distance, angle(look, candidate.direction), visible))
-			val score = own + FOLLOW_UP_WEIGHT * max(0.0, follow?.score ?: 0.0)
+			val score = gain(candidate.outcome.value, timeTicks(candidate.ticks, candidate.distance, angle(look, candidate.direction), visible))
 			if (score > chosenScore) {
-				chosen = Triple(candidate, follow, own)
+				chosen = candidate
 				chosenScore = score
 			}
 		}
-		val (winner, follow, own) = chosen ?: return clear("no visible ore", keepTravel = true)
+		val winner = chosen ?: return clear("no visible ore", keepTravel = true)
 		// A still valid pick (the player walked a little) only gives way to a clearly better block.
 		if (current != null && currentValid && current.pos != winner.pos) {
 			val held = candidates.firstOrNull { it.pos == current.pos }
 			if (held != null) {
-				val heldFollow = keptFollowUp(current.pos, next, nextValid) ?: followUpFor(current.pos)
-				val heldScore = gain(held.outcome.value, timeTicks(held.ticks, held.distance, angle(look, held.direction), visibility(held.pos) ?: 1.0)) +
-					FOLLOW_UP_WEIGHT * max(0.0, heldFollow?.score ?: 0.0)
-				if (heldScore >= chosenScore - KEEP_MARGIN) {
-					publish(refreshed(current), heldFollow, "kept after moving")
+				val heldScore = gain(held.outcome.value, timeTicks(held.ticks, held.distance, angle(look, held.direction), visibility(held.pos) ?: 1.0))
+				if (heldScore >= chosenScore - KEEP_MARGIN_TICKS * runningRate) {
+					publish(refreshed(current), keptFollowUp(current.pos, next, nextValid) ?: followUpFor(current.pos), "kept after moving")
 					lockPlayerPos = player.position()
 					return
 				}
 			}
 		}
+		// The follow-up is planned for the winner only, after the search, so it cannot use up the search's ray budget.
+		val follow = followUpFor(winner.pos)
 		publish(Pick(winner.pos, winner.state, winner.outcome.blocks, winner.ticks, chosenScore), follow, "recommending ${"%.1f".format(winner.outcome.blocks)} blocks")
 		lockPlayerPos = player.position()
 		lastScoreParts = "value=${"%.2f".format(winner.outcome.value)}, ticks=${winner.ticks}, vis=${"%.2f".format(visibilityCache[winner.pos] ?: 0.0)}, " +
-			"turn=${"%.0f".format(Math.toDegrees(angle(look, winner.direction)))}°, dist=${"%.1f".format(winner.distance)}, own=${"%.3f".format(own)}, follow=${"%.3f".format(follow?.score ?: 0.0)}, " +
-			"score=${"%.3f".format(chosenScore)}, speed=${speed(winner.state)?.toInt() ?: "unknown"}, candidates=${candidates.size}, " +
+			"turn=${"%.0f".format(Math.toDegrees(angle(look, winner.direction)))}°, dist=${"%.1f".format(winner.distance)}, follow=${"%.3f".format(follow?.score ?: 0.0)}, " +
+			"score=${"%.3f".format(chosenScore)}, rate=${"%.2f".format(runningRate)}, speed=${speed(winner.state)?.toInt() ?: "unknown"}, candidates=${candidates.size}, " +
 			"evaluated=$evaluated, visibilityChecks=$visibilityChecks"
 	}
 
@@ -499,6 +496,8 @@ object MiningSpreadAdvisor {
 		best = null
 		followUp = null
 		lockPlayerPos = null
+		followUpRetries = 0
+		lastScoreParts = "none"
 		lastState = reason
 	}
 
@@ -538,20 +537,23 @@ object MiningSpreadAdvisor {
 	private const val REACH_RADIUS = 6
 	private const val SNAPSHOT_RADIUS = REACH_RADIUS + MiningSpreadFeature.MAX_SPREAD_RING + 1
 	private const val SNAPSHOT_SIDE = SNAPSHOT_RADIUS * 2 + 1
-	/** Time model fitted on 4,700 recorded break-to-break gaps (cross-validated by session). */
-	private const val BREAK_OVERHEAD_TICKS = 4.0
+	/** Time model, least-squares fit on 4,000 recorded break-to-break gaps (cross-validated by session). */
+	private const val BREAK_OVERHEAD_TICKS = 3.1
 	private const val DISTANCE_TICKS_PER_BLOCK = 1.2
-	/** Turning costs nothing up to about 30°, then about 8.5 ticks per radian. */
+	/** Turning costs little up to about 30°, then about 10.8 ticks per radian. */
 	private const val FREE_TURN_RADIANS = 0.5
-	private const val TURN_TICKS_PER_RADIAN = 8.5
+	private const val TURN_TICKS_PER_RADIAN = 10.8
 	/** Extra ticks for a block that can barely be seen; a hidden block is harder to hit, not worth less. */
-	private const val HIDDEN_TICKS = 4.3
-	/** Powder per tick while actively mining, measured: what a tick spent elsewhere costs. */
-	private const val RUNNING_RATE = 0.36
-	/** How much the planned follow-up counts; measured against what the break after next really gave. */
-	private const val FOLLOW_UP_WEIGHT = 0.15
-	/** A still valid pick is kept unless the new best gains more than this much more powder. */
-	private const val KEEP_MARGIN = 0.6
+	private const val HIDDEN_TICKS = 4.7
+	/** Mithril Powder per tick while mining without commissions (0.29–0.34 measured, short walks included). */
+	private const val BASE_RATE = 0.30
+	/** Mithril Powder of an average mined Mithril block (6.6 per break over 3.5 blocks), to scale the rate by commissions. */
+	private const val AVERAGE_MITHRIL_POWDER = 1.9
+	/** Titanium a Mithril break turns up (0.15–0.25 measured) and the ticks of an average break, for the rate. */
+	private const val TITANIUM_PER_BREAK = 0.15
+	private const val AVERAGE_BREAK_TICKS = 20.0
+	/** A still valid pick is kept unless the new best gains more than about two ticks' worth more. */
+	private const val KEEP_MARGIN_TICKS = 2.0
 	/** Mining time scale before any Mining Speed is known; only the order between blocks matters then. */
 	private const val ASSUMED_MINING_SPEED = 3000.0
 	private const val DEFAULT_STRENGTH = 500
@@ -560,7 +562,7 @@ object MiningSpreadAdvisor {
 	private const val FOLLOW_UP_RETRY_UPDATES = 4
 	/** Mithril Powder a commission pays out, spread over its required blocks as the worth of each counted block. */
 	private const val COMMISSION_REWARD_POWDER = 500.0
-	/** Titanium blocks a single break should take (a pair) before the advisor sends the player there. */
+	/** Titanium blocks a single break should take (a pair) before the advisor sends the player there with waiting on. */
 	private const val TITANIUM_MIN_CLUSTER = 2
 	/** Expected blocks just under the target still count, e.g. 2.6 of 3 when the third is likely but not certain. */
 	private const val TITANIUM_CLUSTER_SLACK = 0.5

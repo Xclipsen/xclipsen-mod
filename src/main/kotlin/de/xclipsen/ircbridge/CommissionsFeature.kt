@@ -11,6 +11,7 @@ import net.minecraft.core.BlockPos
 import net.minecraft.core.component.DataComponents
 import net.minecraft.world.entity.player.Inventory
 import net.minecraft.world.inventory.ContainerInput
+import net.minecraft.world.item.ItemStack
 import net.minecraft.world.level.block.state.BlockState
 import net.minecraft.world.phys.AABB
 import kotlin.random.Random
@@ -29,14 +30,20 @@ object CommissionsFeature {
 	private var shown: Set<String> = emptySet()
 	// Sliced scan of the cube around the player: a quarter of the slices per pass, swapped in when a sweep completes.
 	private var scanCenter = BlockPos.ZERO
+	/** Fixed per sweep: the full radius only when Titanium is a target, else Mithril's. */
+	private var scanRadius = SCAN_RADIUS
 	private var scanSlice = 0
 	private val scanning = ArrayList<Pair<BlockPos, Int>>()
+	private val scanningTitanium = ArrayList<Pair<BlockPos, Int>>()
 	/** Highlighted blocks with their open faces (see [XclipsenWorldRenderUtils.openFaceMask]), found on tick. */
 	private var highlighted: List<Pair<BlockPos, Int>> = emptyList()
 	private val removed = HashSet<BlockPos>()
 	private var lastClaimTick = 0L
 	private var menuOpenedTick = 0L
 	private var menuContainerId = -1
+	/** The last clicked slot and its item; no further click until the server has changed that slot. */
+	private var claimedSlot = -1
+	private var claimedItem: ItemStack = ItemStack.EMPTY
 	private var claims = 0
 	/** HUD lines as coloured segments, rebuilt on tick. */
 	private var hudCache: List<List<Pair<String, Int>>> = emptyList()
@@ -197,13 +204,16 @@ object CommissionsFeature {
 		val player = client.player ?: return
 		if (scanSlice == 0) {
 			scanCenter = player.blockPosition()
+			scanRadius = if (CommissionTracker.Ore.TITANIUM.family in targets) SCAN_RADIUS else MITHRIL_RADIUS
 			scanning.clear()
+			scanningTitanium.clear()
 		}
 		val cursor = BlockPos.MutableBlockPos()
-		val sliceWidth = (SCAN_RADIUS * 2 + 1 + SCAN_SLICES - 1) / SCAN_SLICES
-		val fromX = -SCAN_RADIUS + scanSlice * sliceWidth
-		val toX = minOf(SCAN_RADIUS, fromX + sliceWidth - 1)
-		for (dx in fromX..toX) for (dy in -SCAN_RADIUS..SCAN_RADIUS) for (dz in -SCAN_RADIUS..SCAN_RADIUS) {
+		val radius = scanRadius
+		val sliceWidth = (radius * 2 + 1 + SCAN_SLICES - 1) / SCAN_SLICES
+		val fromX = -radius + scanSlice * sliceWidth
+		val toX = minOf(radius, fromX + sliceWidth - 1)
+		for (dx in fromX..toX) for (dy in -radius..radius) for (dz in -radius..radius) {
 			cursor.set(scanCenter.x + dx, scanCenter.y + dy, scanCenter.z + dz)
 			val family = HypixelOres.family(level.getBlockState(cursor)) ?: continue
 			if (family !in targets) continue
@@ -211,11 +221,14 @@ object CommissionsFeature {
 			if (family == CommissionTracker.Ore.MITHRIL.family && maxOf(kotlin.math.abs(dx), kotlin.math.abs(dy), kotlin.math.abs(dz)) > MITHRIL_RADIUS) continue
 			if (FACES.none { (fx, fy, fz) -> level.getBlockState(cursor.offset(fx, fy, fz)).isAir }) continue
 			val pos = cursor.immutable()
-			scanning += pos to XclipsenWorldRenderUtils.openFaceMask(level, pos)
+			val list = if (family == CommissionTracker.Ore.TITANIUM.family) scanningTitanium else scanning
+			list += pos to XclipsenWorldRenderUtils.openFaceMask(level, pos)
 		}
 		scanSlice = (scanSlice + 1) % SCAN_SLICES
 		if (scanSlice == 0) {
-			highlighted = scanning.sortedBy { it.first.distSqr(scanCenter) }.take(MAX_HIGHLIGHTS)
+			// Separate limits, so a Mithril vein close by cannot crowd out the Titanium further away.
+			highlighted = scanning.sortedBy { it.first.distSqr(scanCenter) }.take(MAX_HIGHLIGHTS) +
+				scanningTitanium.sortedBy { it.first.distSqr(scanCenter) }.take(MAX_TITANIUM_HIGHLIGHTS)
 			removed.clear()
 		}
 	}
@@ -226,7 +239,7 @@ object CommissionsFeature {
 	 */
 	private fun autoClaim(client: Minecraft) {
 		val screen = client.screen as? AbstractContainerScreen<*>
-		if (screen == null || !screen.title.string.contains(MENU_TITLE)) {
+		if (screen == null || ChatFormatting.stripFormatting(screen.title.string)?.trim() != MENU_TITLE) {
 			menuContainerId = -1
 			return
 		}
@@ -234,10 +247,13 @@ object CommissionsFeature {
 		if (menu.containerId != menuContainerId) {
 			menuContainerId = menu.containerId
 			menuOpenedTick = tick
+			claimedSlot = -1
 			lastClaimTick = tick + Random.nextLong(FIRST_CLAIM_MIN_TICKS, FIRST_CLAIM_MAX_TICKS)
 			return
 		}
 		if (tick < lastClaimTick) return
+		// A slow server reply must not lead to a second click on the same commission.
+		if (claimedSlot in menu.slots.indices && ItemStack.matches(menu.slots[claimedSlot].item, claimedItem)) return
 		val slot = menu.slots.firstOrNull { slot ->
 			slot.container !is Inventory && slot.item.get(DataComponents.LORE)?.lines()?.any {
 				ChatFormatting.stripFormatting(it.string).orEmpty().contains(CLAIM_TEXT)
@@ -246,6 +262,8 @@ object CommissionsFeature {
 		val player = client.player ?: return
 		val gameMode = client.gameMode ?: return
 		GuiRecorder.noteAutomatedClick()
+		claimedSlot = slot.index
+		claimedItem = slot.item.copy()
 		gameMode.handleContainerInput(menu.containerId, slot.index, 0, ContainerInput.PICKUP, player)
 		claims++
 		lastClaimTick = tick + Random.nextLong(CLAIM_GAP_MIN_TICKS, CLAIM_GAP_MAX_TICKS)
@@ -255,6 +273,7 @@ object CommissionsFeature {
 		highlighted = emptyList()
 		removed.clear()
 		scanning.clear()
+		scanningTitanium.clear()
 		scanSlice = 0
 	}
 
@@ -271,6 +290,7 @@ object CommissionsFeature {
 	private const val SCAN_RADIUS = 20
 	private const val MITHRIL_RADIUS = 8
 	private const val MAX_HIGHLIGHTS = 160
+	private const val MAX_TITANIUM_HIGHLIGHTS = 64
 	private const val LINE_WIDTH = 2.0f
 	private const val BOX_INFLATE = 0.003
 	/** Visible Faces fills each face solidly, like a recoloured block. */
