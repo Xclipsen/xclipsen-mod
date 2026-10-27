@@ -1239,7 +1239,8 @@ class XclipsenConfigScreen(
 		drawToggleSetting(context, commissionsSettingBounds(menu, 4), "Highlight Mithril", c.commissionsHighlightMithril, mouseX, mouseY, c.commissionsHighlightEnabled)
 		drawToggleSetting(context, commissionsSettingBounds(menu, 5), "Highlight Titanium", c.commissionsHighlightTitanium, mouseX, mouseY, c.commissionsHighlightEnabled)
 		drawToggleSetting(context, commissionsSettingBounds(menu, 6), "Visible Faces Only", c.commissionsFaceOverlay, mouseX, mouseY, c.commissionsHighlightEnabled)
-		drawToggleSetting(context, commissionsSettingBounds(menu, 7), "Advisor Follows Commissions", c.commissionsAdvisorEnabled, mouseX, mouseY)
+		// The Next Block Advisor's goal: finish the commissions that count here as fast as possible, or Mithril Powder.
+		drawOptionSetting(context, commissionsSettingBounds(menu, 7), "Advisor Goal", if (c.commissionsAdvisorEnabled) "Commissions" else "Powder", mouseX, mouseY)
 		drawToggleSetting(context, commissionsSettingBounds(menu, 8), "Wait For Titanium Clusters", c.commissionsTitaniumWait, mouseX, mouseY, c.commissionsAdvisorEnabled)
 		drawToggleSetting(context, commissionsSettingBounds(menu, 9), "Auto Claim (in /commissions)", c.commissionsAutoClaimEnabled, mouseX, mouseY)
 	}
