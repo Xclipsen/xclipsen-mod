@@ -502,11 +502,6 @@ object ProfilesFeature {
 		return loadoutTitlePattern.matches(normalizeVisibleText(screen.title.string))
 	}
 
-	private fun currentRecognizedLoadoutScreen(client: Minecraft): AbstractContainerScreen<*>? {
-		val screen = client.screen as? AbstractContainerScreen<*> ?: return null
-		return screen.takeIf { isRecognizedPageOneLoadoutScreen(client, it) }
-	}
-
 	private fun isSafePageOneLoadoutScreen(client: Minecraft, screen: AbstractContainerScreen<*>): Boolean {
 		if (!isRecognizedPageOneLoadoutScreen(client, screen)) return false
 		val player = client.player ?: return false

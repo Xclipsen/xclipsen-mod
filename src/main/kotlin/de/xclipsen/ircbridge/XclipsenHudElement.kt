@@ -93,8 +93,6 @@ abstract class XclipsenHudElement(
 		clampPlacement(context, placement)
 	}
 
-	protected fun currentPlacement(context: GuiGraphicsExtractor): HudElementPlacement = placement(context)
-
 	protected abstract fun draw(context: GuiGraphicsExtractor, example: Boolean): Tuple<Float, Float>
 
 	private fun drawEditorBackground(context: GuiGraphicsExtractor, mouseX: Int, mouseY: Int) {

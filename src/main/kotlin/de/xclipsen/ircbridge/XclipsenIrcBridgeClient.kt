@@ -26,7 +26,6 @@ import net.minecraft.resources.Identifier
 import org.slf4j.Logger
 import org.slf4j.LoggerFactory
 import java.io.IOException
-import java.nio.file.Path
 import java.util.Locale
 import java.util.UUID
 import java.util.concurrent.ArrayBlockingQueue
@@ -173,7 +172,6 @@ class XclipsenIrcBridgeClient : ClientModInitializer {
 		LevelRenderEvents.AFTER_TRANSLUCENT_FEATURES.register { context -> HideyhoEspFeature.render(context) }
 		LevelRenderEvents.AFTER_TRANSLUCENT_FEATURES.register { context -> VisitorHelperFeature.render(context) }
 		LevelRenderEvents.AFTER_TRANSLUCENT_FEATURES.register { context -> WormholeFinderFeature.render(context) }
-		LevelRenderEvents.AFTER_TRANSLUCENT_FEATURES.register { context -> CorpseEspFeature.render(context) }
 		LevelRenderEvents.AFTER_TRANSLUCENT_FEATURES.register { context -> M5Feature.render(context) }
 		LevelRenderEvents.AFTER_TRANSLUCENT_FEATURES.register { context -> PickobulusHelperFeature.render(context) }
 		LevelRenderEvents.AFTER_TRANSLUCENT_FEATURES.register { context -> MiningSpreadFeature.render(context) }
@@ -354,7 +352,6 @@ class XclipsenIrcBridgeClient : ClientModInitializer {
 							.then(worldScanCommand())
 							.then(guiRecordCommand())
 							.then(ClientCommandManager.literal("chim").executes(::runDevTest))
-							.then(ClientCommandManager.literal("test").executes(::runDevTest))
 							.then(devStatusCommand("location", ::locationStatusLine))
 							.then(devStatusCommand("backend") { formatStatus(backendBridge.status()) })
 							.then(devStatusCommand("linking") { "credential=${if (modBackendCredential().isNullOrBlank()) "missing" else "present"}" })
@@ -409,8 +406,6 @@ class XclipsenIrcBridgeClient : ClientModInitializer {
 	fun modBackendCredential(): String? =
 		credentialManager.credential(activeModBackendBaseUrl(config), Minecraft.getInstance().user.profileId)
 
-	fun backendStatus(): BackendStatusSnapshot = backendBridge.status()
-
 	fun testBackendConnection(config: BridgeConfig, callback: (BackendStatusSnapshot) -> Unit) {
 		val candidate = configManager.normalize(config.copy())
 		val generation = ClientSessionLifecycle.snapshot()
@@ -421,8 +416,6 @@ class XclipsenIrcBridgeClient : ClientModInitializer {
 			}
 		}
 	}
-
-	fun configPath(): Path = configManager.path()
 
 	fun activePlayerProfileId(): UUID? = configManager.activeProfileId()
 
@@ -931,7 +924,6 @@ class XclipsenIrcBridgeClient : ClientModInitializer {
 		MineshaftAutoWarpFeature.onTick(client)
 		DungeonAutoKickFeature.onTick(client)
 		PartyFinderFeature.onTick(client)
-		CorpseEspFeature.onTick(client)
 		MobModelFeature.onTick(client)
 		ModUpdateChecker.onTick(client)
 		ExperimentationTableFeature.onTick(client)
@@ -1009,7 +1001,6 @@ class XclipsenIrcBridgeClient : ClientModInitializer {
 		AutoSetSpawnFeature.onWorldChange()
 		PestTimerFeature.onWorldChange()
 		VisitorHelperFeature.onWorldChange()
-		CorpseEspFeature.onDisconnect()
 		M5Feature.onWorldChange()
 		MobModelFeature.onDisconnect()
 		MortDoorBarrierFeature.onWorldChange()

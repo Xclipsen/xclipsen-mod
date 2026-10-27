@@ -18,12 +18,6 @@ object CorpseEspFeature {
 		return matchingCorpseType(entity)?.colorRgb
 	}
 
-	fun onTick(client: net.minecraft.client.Minecraft) = Unit
-
-	fun onDisconnect() = Unit
-
-	fun render(context: net.fabricmc.fabric.api.client.rendering.v1.level.LevelRenderContext) = Unit
-
 	private fun matchingCorpseType(entity: Entity): FrozenCorpseType? {
 		val config = XclipsenIrcBridgeClient.instance?.config() ?: return null
 		if (!config.corpseEspModuleEnabled || !FrozenCorpseDetector.isInMineshaftArea()) {

@@ -29,12 +29,15 @@ import java.util.concurrent.Executors
 
 object MobModelFeature {
 	private val LOGGER = LoggerFactory.getLogger("xclipsen_mob_model")
+	private const val RENDER_FAILURE_LOG_INTERVAL_MS = 60_000L
 	private val syncExecutor: ExecutorService = Executors.newSingleThreadExecutor { runnable ->
 		Thread(runnable, "xclipsen-mob-model-sync").apply { isDaemon = true }
 	}
 	private val queuedReplacementBypasses = ConcurrentHashMap<Int, Int>()
 	private val renderEntityCache = mutableMapOf<String, LivingEntity>()
 	private val babySetterCache = ConcurrentHashMap<Class<*>, Method?>()
+	/** Last warning time per entity type, so a persistent render failure is not logged every frame. */
+	private val renderFailureLoggedAt = ConcurrentHashMap<String, Long>()
 	// Fish-like renderers intentionally roll onto their side on land; player replacements should stay upright.
 	private val aquaticModelIds = setOf(
 		"minecraft:axolotl",
@@ -219,8 +222,21 @@ object MobModelFeature {
 			renderState.nameTagAttachment = nameLabelPos
 			true
 		}.getOrElse { failure ->
-			LOGGER.warn("Failed to render mob model replacement for {}", selection.entityType, failure)
+			logRenderFailure(selection.entityType, failure)
 			false
+		}
+	}
+
+	/** The first failure per entity type carries the stack trace; repeats are summarised at most once a minute. */
+	private fun logRenderFailure(entityType: String, failure: Throwable) {
+		val now = System.currentTimeMillis()
+		val previous = renderFailureLoggedAt[entityType]
+		if (previous == null) {
+			renderFailureLoggedAt[entityType] = now
+			LOGGER.warn("Failed to render mob model replacement for {}", entityType, failure)
+		} else if (now - previous >= RENDER_FAILURE_LOG_INTERVAL_MS) {
+			renderFailureLoggedAt[entityType] = now
+			LOGGER.warn("Mob model replacement for {} is still failing: {}", entityType, failure.toString())
 		}
 	}
 

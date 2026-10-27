@@ -1,31 +1,15 @@
 package de.xclipsen.ircbridge
 
-import net.minecraft.client.Minecraft
 import net.minecraft.core.component.DataComponents
 import net.minecraft.world.item.component.CustomData
 import net.minecraft.world.entity.EquipmentSlot
 import net.minecraft.world.entity.decoration.ArmorStand
 import net.minecraft.world.item.ItemStack
-import net.minecraft.world.level.entity.EntityTypeTest
 import java.util.Locale
 
 object FrozenCorpseDetector {
 	fun isInMineshaftArea(): Boolean {
 		return LocationTracker.isInMineshaft
-	}
-
-	fun findNearbyCorpses(client: Minecraft, range: Double = DEFAULT_SCAN_RANGE): List<DetectedFrozenCorpse> {
-		val world = client.level ?: return emptyList()
-		val player = client.player ?: return emptyList()
-		val searchBox = player.boundingBox.inflate(range)
-
-		return world.getEntities(
-			EntityTypeTest.forClass(ArmorStand::class.java),
-			searchBox,
-			::looksLikeCorpseStand,
-		).mapNotNull { armorStand ->
-			resolveCorpseType(armorStand)?.let { type -> DetectedFrozenCorpse(type, armorStand) }
-		}
 	}
 
 	fun looksLikeCorpseStand(armorStand: ArmorStand): Boolean {
@@ -57,11 +41,6 @@ object FrozenCorpseDetector {
 		}
 		return FrozenCorpseType.byInternalId(id)
 	}
-
-	data class DetectedFrozenCorpse(
-		val type: FrozenCorpseType,
-		val armorStand: ArmorStand,
-	)
 
 	enum class FrozenCorpseType(
 		val shortCode: String,
@@ -111,6 +90,4 @@ object FrozenCorpseDetector {
 			}
 		}
 	}
-
-	private const val DEFAULT_SCAN_RANGE = 196.0
 }

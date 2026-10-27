@@ -389,8 +389,6 @@ class EspRule {
 		/** Target kinds whose filter is mandatory; MOB treats a blank filter as "every mob". */
 		fun requiresFilter(kind: EspTargetKind): Boolean = kind.canonical() !in setOf(EspTargetKind.MOB, EspTargetKind.PLAYER)
 
-		fun acceptsFilter(kind: EspTargetKind): Boolean = kind.canonical() != EspTargetKind.PLAYER
-
 		fun isValidRegistryFilter(kind: EspTargetKind, raw: String): Boolean {
 			if (kind == EspTargetKind.HYPIXEL_MOB) return EspHypixelMobGroup.fromId(raw) != null
 			if (kind == EspTargetKind.SKIN) return EspSkins.isTextureId(raw)

@@ -427,8 +427,6 @@ object HideonleafShardTracker {
 		return (baselineRate * (1.0 - sessionWeight)) + (currentRate * sessionWeight)
 	}
 
-	fun totalShardCount(data: TrackerData): Long = data.items.values.sumOf { it.amount }
-
 	// ── Persistence ──────────────────────────────────────────────────────
 
 	private fun ensureActivePlayerLoaded(): Boolean {
