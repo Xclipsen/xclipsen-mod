@@ -94,6 +94,7 @@ class MinigameNetworkClient(
 				post("/api/minigames/disconnect", emptyMap(), requestConfig, token)
 				return@execute
 			}
+			handleEvent(generation, "network_restored", JsonObject())
 			response.body?.get("activeMatch")?.takeIf { it.isJsonObject }?.asJsonObject?.let {
 				handleEvent(generation, "minigame_match_state_update", it)
 			}
@@ -216,7 +217,9 @@ class MinigameNetworkClient(
 			connected = false
 			handleEvent(generation, "network_error", errorData(response.error))
 		} else {
+			val wasConnected = connected
 			connected = true
+			if (!wasConnected) handleEvent(generation, "network_restored", JsonObject())
 		}
 	}
 

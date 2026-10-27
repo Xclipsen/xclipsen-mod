@@ -145,7 +145,7 @@ object PartyFinderFeature {
 		val leader = LEADER_NAME_PATTERN.matchEntire(ChatFormatting.stripFormatting(slot.item.hoverName.string).orEmpty())?.groupValues?.getOrNull(1) ?: return false
 		val client = Minecraft.getInstance()
 		client.keyboardHandler.setClipboard(leader)
-		client.player?.sendSystemMessage(Component.literal("§bCopied leader name §a$leader"))
+		XclipsenChat.info("Party Finder", Component.literal("Copied leader name ").append(Component.literal(leader).withStyle(ChatFormatting.GREEN)))
 		return true
 	}
 

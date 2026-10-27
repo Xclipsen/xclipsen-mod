@@ -1,6 +1,5 @@
 package de.xclipsen.ircbridge
 
-import net.minecraft.ChatFormatting
 import net.minecraft.client.Minecraft
 import net.minecraft.client.gui.GuiGraphicsExtractor
 import net.minecraft.client.gui.components.AbstractButton
@@ -848,7 +847,7 @@ class ProfilesScreen(
 		(parent as? XclipsenConfigScreen)?.refreshAfterExternalConfigChange()
 		if (skipped != null) {
 			if (closing) {
-				minecraft.player?.sendSystemMessage(Component.literal("Profiles: saved, but skipped $skipped").withStyle(ChatFormatting.YELLOW))
+				XclipsenChat.warn("Profiles", "Saved, but skipped $skipped")
 			} else {
 				setStatus("Saved, but skipped $skipped", error = true)
 			}

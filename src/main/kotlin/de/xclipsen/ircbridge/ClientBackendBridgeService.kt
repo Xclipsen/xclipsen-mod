@@ -65,8 +65,12 @@ class ClientBackendBridgeService(
 	@Volatile
 	private var lastPollWarningAt = 0L
 
+	/** Endpoint the "connected" line was shown for; only a real disconnect or another endpoint shows it again. */
 	@Volatile
-	private var announcedConnected = false
+	private var announcedConnectionKey: String? = null
+
+	@Volatile
+	private var lastValidationWarningAt = 0L
 
 	@Volatile
 	private var backlogInitialized = false
@@ -95,7 +99,7 @@ class ClientBackendBridgeService(
 		lastMessageAt = 0L
 		lastError = ""
 		lastPollWarningAt = 0L
-		announcedConnected = false
+		lastValidationWarningAt = 0L
 		backlogInitialized = false
 
 		if (normalizeIrcServerBaseUrl(config.ircServerBaseUrl) == null || !isValidIrcAuthToken(config.backendAuthToken)) {
@@ -130,7 +134,13 @@ class ClientBackendBridgeService(
 
 	fun shutdown() {
 		stop()
+		resetConnectionAnnouncement()
 		outboundExecutor.shutdownNow()
+	}
+
+	/** Called on a real disconnect, account switch, or when the bridge is turned off, so the next connection is announced. */
+	fun resetConnectionAnnouncement() {
+		announcedConnectionKey = null
 	}
 
 	fun sendIrcMessage(playerName: String, message: String) {
@@ -607,7 +617,7 @@ class ClientBackendBridgeService(
 			state = "connected"
 			lastSuccessAt = System.currentTimeMillis()
 			lastError = ""
-			announceConnected(client, generation)
+			announceConnected(client, generation, configSnapshot)
 
 			val payload = GSON.fromJson(response.body(), BackendMessagesResponse::class.java)
 			if (payload?.messages == null) {
@@ -653,7 +663,12 @@ class ClientBackendBridgeService(
 				}
 
 				if (incomingMessagesEnabled) {
-					val styledMessage = styleBridgeMessage(formatted)
+					// Bridge status notices use the shared mod prefix; chat lines keep the user-configurable IRC format.
+					val styledMessage = if (message.source == "status") {
+						XclipsenChat.line(XclipsenChat.Level.INFO, "IRC", styleBridgeMessage(formatted))
+					} else {
+						styleBridgeMessage(formatted)
+					}
 					val isIrcMessage = message.source == "irc" || message.source == "discord" || message.source == "coop"
 					if (previewHoverPaused) {
 						synchronized(pausedIncomingMessages) {
@@ -678,7 +693,13 @@ class ClientBackendBridgeService(
 			if (serviceGeneration.get() != generation) return
 			state = "error"
 			lastError = "IRC backend response or endpoint was invalid."
-			logger.warn("Backend polling failed validation", exception)
+			val now = System.currentTimeMillis()
+			if (now - lastValidationWarningAt >= POLL_WARNING_INTERVAL_MS) {
+				lastValidationWarningAt = now
+				logger.warn("Backend polling failed validation", exception)
+			} else {
+				logger.debug("Backend polling failed validation", exception)
+			}
 		}
 	}
 
@@ -843,13 +864,14 @@ class ClientBackendBridgeService(
 	private fun isValidAuctionPrice(price: Double?): Boolean =
 		price == null || (price.isFinite() && price > 0.0 && price <= MAX_AUCTION_UNIT_PRICE)
 
-	private fun announceConnected(client: Minecraft?, generation: Long) {
-		if (announcedConnected || client?.player == null || client.gui == null) {
+	private fun announceConnected(client: Minecraft?, generation: Long, configSnapshot: BridgeConfig) {
+		val key = "${normalizeIrcServerBaseUrl(configSnapshot.ircServerBaseUrl)}|${configSnapshot.backendAuthToken.hashCode()}"
+		if (announcedConnectionKey == key || client?.player == null || client.gui == null) {
 			return
 		}
 
-		announcedConnected = true
-		showClientMessage(client, Component.literal("[IRC] Connected to backend.").withStyle(ChatFormatting.GREEN), generation)
+		announcedConnectionKey = key
+		showClientMessage(client, XclipsenChat.successLine("IRC", "Connected to backend."), generation)
 	}
 
 	private fun echoLocally(message: String) {

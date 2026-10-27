@@ -6,6 +6,7 @@ import net.minecraft.network.chat.HoverEvent
 import net.minecraft.network.chat.MutableComponent
 import net.minecraft.network.chat.Component
 import net.minecraft.ChatFormatting
+import org.slf4j.LoggerFactory
 import java.util.Locale
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
@@ -61,7 +62,7 @@ object DungeonAutoKickFeature {
 	fun showCataStats(playerName: String) {
 		val safePlayerName = cleanPlayerName(playerName)
 		if (!USERNAME_PATTERN.matches(safePlayerName)) {
-			sendClientMessage("Usage: /xclipsen cata <player>", ChatFormatting.RED)
+			XclipsenChat.error(CATA_FEATURE, "Usage: /xclipsen cata <player>")
 			return
 		}
 
@@ -73,19 +74,20 @@ object DungeonAutoKickFeature {
 				client.execute {
 					if (!ClientSessionLifecycle.isCurrent(generation)) return@execute
 					if (response == null) {
-						sendClientMessage("Cata: backend unreachable for $safePlayerName.", ChatFormatting.RED)
+						XclipsenChat.error(CATA_FEATURE, "Backend unreachable for $safePlayerName.")
 						return@execute
 					}
 					if (!response.ok) {
-						sendClientMessage("Cata: ${response.error.ifBlank { "Stats unavailable for $safePlayerName" }}", ChatFormatting.RED)
+						XclipsenChat.error(CATA_FEATURE, response.error.ifBlank { "Stats unavailable for $safePlayerName." })
 						return@execute
 					}
 					sendOdinStatsCard(response, XclipsenIrcBridgeClient.instance?.config() ?: BridgeConfig(), includeKickLine = false)
 				}
 			} catch (exception: Exception) {
+				LOGGER.warn("Dungeon stats lookup for {} failed", safePlayerName, exception)
 				client.execute {
 					if (!ClientSessionLifecycle.isCurrent(generation)) return@execute
-					sendClientMessage("Cata: failed to check $safePlayerName: ${exception.message ?: exception::class.java.simpleName}", ChatFormatting.RED)
+					XclipsenChat.error(CATA_FEATURE, "Could not check $safePlayerName. Try again later.")
 				}
 			}
 		}
@@ -114,7 +116,7 @@ object DungeonAutoKickFeature {
 					client.execute {
 						if (!ClientSessionLifecycle.isCurrent(generation)) return@execute
 						sendCommand(client, "party kick $playerName", forceDelay = true)
-						sendClientMessage("Kicked $playerName because they are in the AutoKick cache.", ChatFormatting.YELLOW)
+						XclipsenChat.warn(FEATURE_NAME, "Kicked $playerName because they are in the AutoKick cache.")
 					}
 					return@execute
 				}
@@ -124,12 +126,12 @@ object DungeonAutoKickFeature {
 					if (!ClientSessionLifecycle.isCurrent(generation)) return@execute
 					if (response == null) {
 						lastStatus = "Backend unreachable for $playerName"
-						sendClientMessage("Dungeon AutoKick: backend unreachable for $playerName.", ChatFormatting.RED)
+						XclipsenChat.error(FEATURE_NAME, "Backend unreachable for $playerName.")
 						return@execute
 					}
 					if (!response.ok) {
 						lastStatus = response.error.ifBlank { "Stats unavailable for $playerName" }
-						sendClientMessage("Dungeon AutoKick: ${lastStatus}", ChatFormatting.RED)
+						XclipsenChat.error(FEATURE_NAME, lastStatus)
 						return@execute
 					}
 
@@ -163,13 +165,14 @@ object DungeonAutoKickFeature {
 					if (config.dungeonAutoKickCacheEnabled) {
 						kickedCache += key
 					}
-					sendClientMessage("Kicking $playerName for: ${reasons.joinToString("; ")}", ChatFormatting.YELLOW)
+					XclipsenChat.warn(FEATURE_NAME, "Kicking $playerName for: ${reasons.joinToString("; ")}")
 				}
 			} catch (exception: Exception) {
 				lastStatus = "Stats check failed for $playerName"
+				LOGGER.warn("Dungeon AutoKick stats check for {} failed", playerName, exception)
 				Minecraft.getInstance().execute {
 					if (!ClientSessionLifecycle.isCurrent(generation)) return@execute
-					sendClientMessage("Dungeon AutoKick: failed to check $playerName: ${exception.message ?: exception::class.java.simpleName}", ChatFormatting.RED)
+					XclipsenChat.error(FEATURE_NAME, "Could not check $playerName. Try again later.")
 				}
 			} finally {
 				if (ClientSessionLifecycle.isCurrent(generation)) pendingLookups.remove(key)
@@ -208,7 +211,13 @@ object DungeonAutoKickFeature {
 
 	private fun sendOdinStatsCard(response: BackendDungeonStatsResponse, config: BridgeConfig, includeKickLine: Boolean = config.dungeonAutoKickSendKickLineEnabled) {
 		val stats = response.stats
-		val card = Component.literal("§d§m           §r §b${response.username} §d§m           §r\n")
+		val card = Component.empty()
+			.append(styled("           ", ChatFormatting.LIGHT_PURPLE, ChatFormatting.STRIKETHROUGH))
+			.append(Component.literal(" "))
+			.append(styled(response.username, ChatFormatting.AQUA))
+			.append(Component.literal(" "))
+			.append(styled("           ", ChatFormatting.LIGHT_PURPLE, ChatFormatting.STRIKETHROUGH))
+			.append(Component.literal("\n"))
 			.append(buildCataSecretsBloodLine(stats))
 			.append(buildClassLevelsLine(stats))
 			.append(buildFloorTimesLine(stats))
@@ -216,13 +225,13 @@ object DungeonAutoKickFeature {
 				if (stats.armor.isNotEmpty()) append(buildArmorLine(stats.armor))
 				if (stats.missingItems.isNotEmpty()) append(buildMissingItemsLine(stats.missingItems))
 			}
-			.append(Component.literal("§d§m                           §r"))
+			.append(styled("                           ", ChatFormatting.LIGHT_PURPLE, ChatFormatting.STRIKETHROUGH))
 
-		sendClientText(card)
+		XclipsenChat.send(card)
 
 		if (includeKickLine) {
-			sendClientText(
-				Component.literal("§aPress to kick ${response.username}").withStyle {
+			XclipsenChat.send(
+				styled("Press to kick ${response.username}", ChatFormatting.GREEN).withStyle {
 					it.withClickEvent(ClickEvent.RunCommand("/party kick ${response.username}"))
 				},
 			)
@@ -233,79 +242,106 @@ object DungeonAutoKickFeature {
 		val totalRuns = stats.totalRuns.coerceAtLeast(0)
 		val watcherKills = stats.watcherKills.takeIf { it > 0L } ?: stats.bloodMobKills
 		return hover(
-			Component.literal("§7Cata: §e${formatFixed(stats.catacombsLevel)}"),
-			Component.literal("§7Catacombs Level\n§7XP: §b${formatNumber(stats.catacombsXp)}"),
+			label("Cata: ").append(styled(formatFixed(stats.catacombsLevel), ChatFormatting.YELLOW)),
+			label("Catacombs Level\nXP: ").append(styled(formatNumber(stats.catacombsXp), ChatFormatting.AQUA)),
 		).append(hover(
-			Component.literal(" §8| §7Secrets: §e${formatNumber(stats.secrets)} §8(§b${formatFixed(stats.averageSecrets, 1)}§8)"),
-			Component.literal("§7Total Secrets: §e${formatNumber(stats.secrets)}\n§7Total Runs: §b$totalRuns\n§7Average: §a${formatFixed(stats.averageSecrets)}"),
+			separator()
+				.append(label("Secrets: "))
+				.append(styled(formatNumber(stats.secrets), ChatFormatting.YELLOW))
+				.append(styled(" (", ChatFormatting.DARK_GRAY))
+				.append(styled(formatFixed(stats.averageSecrets, 1), ChatFormatting.AQUA))
+				.append(styled(")", ChatFormatting.DARK_GRAY)),
+			label("Total Secrets: ").append(styled(formatNumber(stats.secrets), ChatFormatting.YELLOW))
+				.append(label("\nTotal Runs: ")).append(styled(totalRuns.toString(), ChatFormatting.AQUA))
+				.append(label("\nAverage: ")).append(styled(formatFixed(stats.averageSecrets), ChatFormatting.GREEN)),
 		)).append(hover(
-			Component.literal(" §8| §7Blood: §c${formatNumber(watcherKills)}"),
-			Component.literal("§7Total Watcher Kills: §c${formatNumber(watcherKills)}\n§7Blood Mobs Killed: §5${formatNumber(stats.bloodMobKills)}"),
+			separator().append(label("Blood: ")).append(styled(formatNumber(watcherKills), ChatFormatting.RED)),
+			label("Total Watcher Kills: ").append(styled(formatNumber(watcherKills), ChatFormatting.RED))
+				.append(label("\nBlood Mobs Killed: ")).append(styled(formatNumber(stats.bloodMobKills), ChatFormatting.DARK_PURPLE)),
 		)).append(Component.literal("\n"))
 	}
 
 	private fun buildClassLevelsLine(stats: BackendDungeonStats): MutableComponent {
 		val classEntries = listOf(
-			ClassDisplay("archer", "Archer", "§6"),
-			ClassDisplay("berserk", "Berserk", "§4"),
-			ClassDisplay("healer", "Healer", "§d"),
-			ClassDisplay("mage", "Mage", "§b"),
-			ClassDisplay("tank", "Tank", "§2"),
+			ClassDisplay("archer", "Archer", ChatFormatting.GOLD),
+			ClassDisplay("berserk", "Berserk", ChatFormatting.DARK_RED),
+			ClassDisplay("healer", "Healer", ChatFormatting.LIGHT_PURPLE),
+			ClassDisplay("mage", "Mage", ChatFormatting.AQUA),
+			ClassDisplay("tank", "Tank", ChatFormatting.DARK_GREEN),
 		)
 		val classLevels = classEntries.map { stats.classes[it.key]?.level ?: 0.0 }
 		val classAvg = stats.classAverage.takeIf { it > 0.0 } ?: classLevels.average().takeUnless { it.isNaN() } ?: 0.0
 		val totalClassXp = stats.totalClassXp.takeIf { it > 0.0 } ?: classEntries.sumOf { stats.classes[it.key]?.xp ?: 0.0 }
-		return Component.literal("§7Classes: ").apply {
+		return label("Classes: ").apply {
 			classEntries.forEachIndexed { index, entry ->
 				val classStats = stats.classes[entry.key] ?: BackendDungeonClassStats()
 				append(hover(
-					Component.literal("${entry.color}${formatFixed(classStats.level)}"),
-					Component.literal("${entry.color}${entry.displayName} ${entry.color}Level\n§7XP: §b${formatNumber(classStats.xp)}"),
+					styled(formatFixed(classStats.level), entry.color),
+					styled("${entry.displayName} Level", entry.color)
+						.append(label("\nXP: ")).append(styled(formatNumber(classStats.xp), ChatFormatting.AQUA)),
 				))
-				if (index < classEntries.lastIndex) append(Component.literal("§8/"))
+				if (index < classEntries.lastIndex) append(styled("/", ChatFormatting.DARK_GRAY))
 			}
 			append(hover(
-				Component.literal(" §8(§7Avg: §a${formatFixed(classAvg, 1)}§8)"),
-				Component.literal("§7Class Average\n§7Total Class XP: §b${formatNumber(totalClassXp)}"),
+				styled(" (", ChatFormatting.DARK_GRAY)
+					.append(label("Avg: "))
+					.append(styled(formatFixed(classAvg, 1), ChatFormatting.GREEN))
+					.append(styled(")", ChatFormatting.DARK_GRAY)),
+				label("Class Average\nTotal Class XP: ").append(styled(formatNumber(totalClassXp), ChatFormatting.AQUA)),
 			))
 			append(Component.literal("\n"))
 		}
 	}
 
 	private fun buildFloorTimesLine(stats: BackendDungeonStats): MutableComponent {
-		return Component.literal("§7Floors: ")
-			.append(hover(Component.literal("§6Normal"), buildFloorHover(stats.floors.normal, "§6§lNormal Floors", "§eF")))
-			.append(Component.literal(" §8| "))
-			.append(hover(Component.literal("§cMaster"), buildFloorHover(stats.floors.master, "§c§lMaster Floors", "§cM")))
-			.append(Component.literal(" §8| "))
+		return label("Floors: ")
+			.append(hover(styled("Normal", ChatFormatting.GOLD), buildFloorHover(stats.floors.normal, "Normal Floors", ChatFormatting.GOLD, "F", ChatFormatting.YELLOW)))
+			.append(separator())
+			.append(hover(styled("Master", ChatFormatting.RED), buildFloorHover(stats.floors.master, "Master Floors", ChatFormatting.RED, "M", ChatFormatting.RED)))
+			.append(separator())
 			.append(hover(
-				Component.literal("§7MP: §d${formatNumber(stats.magicalPower.toLong())}"),
-				Component.literal("§bTunings").apply {
-					stats.tunings.forEach { tuning -> append(Component.literal("\n§7- §e$tuning")) }
+				label("MP: ").append(styled(formatNumber(stats.magicalPower.toLong()), ChatFormatting.LIGHT_PURPLE)),
+				styled("Tunings", ChatFormatting.AQUA).apply {
+					stats.tunings.forEach { tuning -> append(label("\n- ")).append(styled(tuning, ChatFormatting.YELLOW)) }
 				},
 			))
 			.append(Component.literal("\n"))
 	}
 
-	private fun buildFloorHover(floors: Map<String, BackendDungeonFloorStats>, title: String, floorPrefix: String): Component {
-		return Component.literal(title).apply {
+	private fun buildFloorHover(
+		floors: Map<String, BackendDungeonFloorStats>,
+		title: String,
+		titleColor: ChatFormatting,
+		floorPrefix: String,
+		floorColor: ChatFormatting,
+	): Component {
+		return styled(title, titleColor, ChatFormatting.BOLD).apply {
 			for (floor in 1..7) {
 				val floorStats = floors[floor.toString()]
 				val sPlusMs = floorStats?.sPlusPbMs ?: 0L
 				val bestMs = floorStats?.bestTimeMs ?: 0L
 				val completions = floorStats?.completions ?: 0
 				val time = when {
-					sPlusMs > 0L -> "§a${formatTime(sPlusMs, 2)}"
-					bestMs > 0L -> "§7${formatTime(bestMs, 2)}"
-					else -> "§8None"
+					sPlusMs > 0L -> styled(formatTime(sPlusMs, 2), ChatFormatting.GREEN)
+					bestMs > 0L -> label(formatTime(bestMs, 2))
+					else -> styled("None", ChatFormatting.DARK_GRAY)
 				}
-				append(Component.literal("\n$floorPrefix$floor: $time §8(§b$completions§8)"))
+				// Reset the bold title style so the floor lines render in their own plain colours.
+				append(Component.literal("\n").withStyle { it.withBold(false) })
+				append(styled("$floorPrefix$floor: ", floorColor).withStyle { it.withBold(false) })
+				append(time.withStyle { it.withBold(false) })
+				append(
+					styled(" (", ChatFormatting.DARK_GRAY)
+						.append(styled(completions.toString(), ChatFormatting.AQUA))
+						.append(styled(")", ChatFormatting.DARK_GRAY))
+						.withStyle { it.withBold(false) },
+				)
 			}
 		}
 	}
 
 	private fun buildArmorLine(armor: List<BackendDungeonArmorPiece>): MutableComponent {
-		return Component.literal("§7Armor: ").apply {
+		return label("Armor: ").apply {
 			armor.take(4).forEachIndexed { index, piece ->
 				val slotLabel = when (piece.slot.lowercase(Locale.ROOT)) {
 					"helmet" -> "⛑"
@@ -314,28 +350,35 @@ object DungeonAutoKickFeature {
 					"boots" -> "👢"
 					else -> piece.slot.ifBlank { "?" }
 				}
-				val hoverText = Component.literal(piece.displayName.ifBlank { "§8Empty Slot" }).apply {
+				// Item names and lore come from Hypixel with their own legacy colour codes, so they stay literal.
+				val hoverText = (if (piece.displayName.isBlank()) styled("Empty Slot", ChatFormatting.DARK_GRAY) else Component.literal(piece.displayName)).apply {
 					piece.lore.forEach { loreLine -> append(Component.literal("\n$loreLine")) }
 				}
 				append(hover(Component.literal(slotLabel), hoverText))
-				if (index < armor.take(4).lastIndex) append(Component.literal(" §8| "))
+				if (index < armor.take(4).lastIndex) append(separator())
 			}
 			append(Component.literal("\n"))
 		}
 	}
 
 	private fun buildMissingItemsLine(missing: List<BackendDungeonMissingItem>): MutableComponent {
-		return Component.literal("§7Missing: ").apply {
+		return label("Missing: ").apply {
 			missing.forEachIndexed { index, item ->
 				append(hover(
-					Component.literal("§c✖ ${item.shortName.ifBlank { item.name }}"),
-					Component.literal("§cMissing ${item.name.ifBlank { item.shortName }}"),
+					styled("✖ ${item.shortName.ifBlank { item.name }}", ChatFormatting.RED),
+					styled("Missing ${item.name.ifBlank { item.shortName }}", ChatFormatting.RED),
 				))
-				if (index < missing.lastIndex) append(Component.literal(" §8| "))
+				if (index < missing.lastIndex) append(separator())
 			}
 			append(Component.literal("\n"))
 		}
 	}
+
+	private fun styled(text: String, vararg formats: ChatFormatting): MutableComponent = Component.literal(text).withStyle(*formats)
+
+	private fun label(text: String): MutableComponent = styled(text, ChatFormatting.GRAY)
+
+	private fun separator(): MutableComponent = styled(" | ", ChatFormatting.DARK_GRAY)
 
 	private fun hover(text: MutableComponent, hoverText: Component): MutableComponent {
 		return text.withStyle { it.withHoverEvent(HoverEvent.ShowText(hoverText)) }
@@ -360,16 +403,6 @@ object DungeonAutoKickFeature {
 		networkHandler.sendCommand(command)
 		lastCommandSentAt = now
 		return true
-	}
-
-	private fun sendClientMessage(message: String, color: ChatFormatting) {
-		Minecraft.getInstance().player?.sendSystemMessage(
-			Component.literal("[Xclipsen] $message").withStyle(color),
-		)
-	}
-
-	private fun sendClientText(message: Component) {
-		Minecraft.getInstance().player?.sendSystemMessage(message)
 	}
 
 	private fun normalize(raw: String): String {
@@ -424,10 +457,13 @@ object DungeonAutoKickFeature {
 		}
 	}
 
-	private data class ClassDisplay(val key: String, val displayName: String, val color: String)
+	private data class ClassDisplay(val key: String, val displayName: String, val color: ChatFormatting)
 
 	private val PARTY_FINDER_JOIN_PATTERN = Regex("^Party Finder > (?:\\[[^]]{1,7}])? ?([A-Za-z0-9_]{3,16}) joined the dungeon group! \\(.*\\)$")
 	private val USERNAME_PATTERN = Regex("[A-Za-z0-9_]{3,16}")
 	private val WHITESPACE_PATTERN = Regex("\\s+")
 	private const val COMMAND_GAP_MS = 1_250L
+	private const val FEATURE_NAME = "Dungeon AutoKick"
+	private const val CATA_FEATURE = "Cata"
+	private val LOGGER = LoggerFactory.getLogger("xclipsen_dungeon_autokick")
 }

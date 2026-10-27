@@ -1,7 +1,6 @@
 package de.xclipsen.ircbridge
 
 import com.google.gson.Gson
-import net.minecraft.ChatFormatting
 import net.minecraft.client.Minecraft
 import net.minecraft.client.gui.GuiGraphicsExtractor
 import net.minecraft.client.gui.components.AbstractButton
@@ -1340,7 +1339,7 @@ class CustomEspScreen(
 		(parent as? XclipsenConfigScreen)?.refreshAfterExternalConfigChange()
 		if (notes.isNotEmpty()) {
 			if (closing) {
-				notes.forEach { minecraft.player?.sendSystemMessage(Component.literal("Custom ESP: $it").withStyle(ChatFormatting.YELLOW)) }
+				notes.forEach { XclipsenChat.warn("Custom ESP", it) }
 			} else {
 				setStatus(notes.joinToString(" · "), error = true)
 			}

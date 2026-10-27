@@ -4,6 +4,7 @@ import com.google.gson.Gson
 import com.google.gson.JsonObject
 import de.xclipsen.ircbridge.BridgeConfig
 import de.xclipsen.ircbridge.BridgeConfigManager
+import de.xclipsen.ircbridge.XclipsenChat
 import de.xclipsen.ircbridge.XclipsenIrcBridgeClient
 import net.fabricmc.loader.api.FabricLoader
 import net.minecraft.client.Minecraft
@@ -54,7 +55,9 @@ class MinigameController(
 	private val network = MinigameNetworkClient(LOGGER, ::handleNetworkEvent)
 	private var activeGame: TicTacToeMatchController? = null
 	private val cancelledMatchIds = mutableSetOf<String>()
-	private var lastNetworkErrorAt = 0L
+	/** The chat notice for an unreachable backend is shown once until a registration or heartbeat succeeds again. */
+	private var networkErrorShown = false
+	private var lastNetworkErrorLogAt = 0L
 	private var lastReconnectAttemptAt = 0L
 	private var configuredCredential = ""
 
@@ -100,7 +103,8 @@ class MinigameController(
 			activeGame = null
 		}
 		cancelledMatchIds.clear()
-		lastNetworkErrorAt = 0L
+		networkErrorShown = false
+		lastNetworkErrorLogAt = 0L
 		lastReconnectAttemptAt = 0L
 		network.disconnect()
 	}
@@ -273,18 +277,7 @@ class MinigameController(
 
 	fun feedback(message: String, error: Boolean = false) {
 		if (message.isBlank()) return
-		if (client().isSameThread) {
-			sendFeedback(message, error)
-		} else {
-			client().execute { sendFeedback(message, error) }
-		}
-	}
-
-	private fun sendFeedback(message: String, error: Boolean) {
-		client().player?.sendSystemMessage(
-			Component.literal("[Minigames] ").withStyle(ChatFormatting.GOLD)
-				.append(Component.literal(message).withStyle(if (error) ChatFormatting.RED else ChatFormatting.WHITE)),
-		)
+		if (error) XclipsenChat.error(FEATURE_NAME, message) else XclipsenChat.info(FEATURE_NAME, message)
 	}
 
 	private fun handleNetworkEvent(generation: Long, type: String, data: JsonObject) {
@@ -310,11 +303,19 @@ class MinigameController(
 				"network_error" -> {
 					requestReconnect()
 					val now = System.currentTimeMillis()
-					if (now - lastNetworkErrorAt > 15_000L) {
-						lastNetworkErrorAt = now
-						feedback(data.get("error")?.asString ?: "Mini-game network error.", error = true)
+					val detail = data.get("error")?.takeIf { it.isJsonPrimitive }?.asString.orEmpty().filterNot(Char::isISOControl).take(200)
+					if (now - lastNetworkErrorLogAt >= NETWORK_ERROR_LOG_INTERVAL_MS) {
+						lastNetworkErrorLogAt = now
+						LOGGER.warn("Mini-game backend request failed: {}", detail.ifBlank { "unknown error" })
+					} else {
+						LOGGER.debug("Mini-game backend request failed: {}", detail.ifBlank { "unknown error" })
+					}
+					if (!networkErrorShown) {
+						networkErrorShown = true
+						feedback("The mini-game backend is unreachable. Retrying in the background.", error = true)
 					}
 				}
+				"network_restored" -> networkErrorShown = false
 			}
 		}
 	}
@@ -339,10 +340,8 @@ class MinigameController(
 		val deny = Component.literal("[Deny]").withStyle(ChatFormatting.RED).withStyle {
 			it.withClickEvent(ClickEvent.RunCommand("/xclipsen game deny ${invite.inviteId}"))
 		}
-		client().player?.sendSystemMessage(
-			Component.literal("${invite.senderUsername} challenged you to Tic-Tac-Toe.\n").withStyle(ChatFormatting.GOLD)
-				.append(accept).append(Component.literal(" ")).append(deny),
-		)
+		XclipsenChat.info(FEATURE_NAME, "${invite.senderUsername} challenged you to Tic-Tac-Toe.")
+		XclipsenChat.send(Component.literal("  ").append(accept).append(Component.literal(" ")).append(deny))
 	}
 
 	private fun startMultiplayerMatch(match: MinigameMatch) {
@@ -460,6 +459,8 @@ class MinigameController(
 
 	companion object {
 		private val LOGGER = LoggerFactory.getLogger("xclipsen_minigames")
+		private const val FEATURE_NAME = "Minigames"
+		private const val NETWORK_ERROR_LOG_INTERVAL_MS = 60_000L
 		private val GSON = Gson()
 		private const val MOVE_REJECTED_MESSAGE = "Your move could not be confirmed. The board was updated."
 		private const val RECONNECT_COOLDOWN_MS = 5_000L

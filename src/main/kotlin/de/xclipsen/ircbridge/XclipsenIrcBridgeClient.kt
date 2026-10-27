@@ -20,6 +20,7 @@ import net.fabricmc.fabric.api.client.rendering.v1.level.LevelRenderEvents
 import net.minecraft.client.Minecraft
 import net.minecraft.client.gui.screens.ChatScreen
 import net.minecraft.client.gui.screens.Screen
+import net.minecraft.ChatFormatting
 import net.minecraft.network.chat.Component
 import net.minecraft.resources.Identifier
 import org.slf4j.Logger
@@ -127,6 +128,7 @@ class XclipsenIrcBridgeClient : ClientModInitializer {
 			ClientSessionLifecycle.invalidate()
 			resetPlayerRuntimeState(playDisconnect = true)
 			minigameController.onDisconnect()
+			backendBridge.resetConnectionAnnouncement()
 		}
 		ClientSendMessageEvents.ALLOW_CHAT.register(::handleOutgoingChatMessage)
 		ClientSendMessageEvents.ALLOW_COMMAND.register(::handleOutgoingCommand)
@@ -229,13 +231,13 @@ class XclipsenIrcBridgeClient : ClientModInitializer {
 								ClientCommandManager.literal("reset")
 									.executes { context ->
 										context.source.sendFeedback(
-											Component.literal("This deletes the learned Pickobulus model; the recorded log files stay. Run /xclipsen pickobulus reset confirm to continue."),
+											XclipsenChat.warnLine("This deletes the learned Pickobulus model; the recorded log files stay. Run /xclipsen pickobulus reset confirm to continue."),
 										)
 										1
 									}
 									.then(ClientCommandManager.literal("confirm").executes { context ->
 										PickobulusLearning.resetModel()
-										context.source.sendFeedback(Component.literal("Pickobulus model reset."))
+										context.source.sendFeedback(XclipsenChat.infoLine("Pickobulus model reset."))
 										1
 									}),
 							),
@@ -250,20 +252,20 @@ class XclipsenIrcBridgeClient : ClientModInitializer {
 								ClientCommandManager.literal("reset")
 									.executes { context ->
 										context.source.sendFeedback(
-											Component.literal("This deletes the learned Mining Spread model; the recorded log files stay. Run /xclipsen miningspread reset confirm to continue."),
+											XclipsenChat.warnLine("This deletes the learned Mining Spread model; the recorded log files stay. Run /xclipsen miningspread reset confirm to continue."),
 										)
 										1
 									}
 									.then(ClientCommandManager.literal("confirm").executes { context ->
 										MiningSpreadFeature.resetModel()
-										context.source.sendFeedback(Component.literal("Mining Spread model reset."))
+										context.source.sendFeedback(XclipsenChat.infoLine("Mining Spread model reset."))
 										1
 									}),
 							),
 					)
 					.then(ClientCommandManager.literal("visitors").executes { context ->
-						context.source.sendFeedback(Component.literal(VisitorHelperFeature.statusLine()))
-						context.source.sendFeedback(Component.literal("Enable Visitor Helper in MISC, then open every Visitor's Logbook page to sync. ✔ = unlocked, ✘ = missing, ? = unread. ESP and tracers guide to missing NPCs on the current island."))
+						context.source.sendFeedback(XclipsenChat.infoLine("Visitor Helper", VisitorHelperFeature.summaryLine()))
+						context.source.sendFeedback(XclipsenChat.infoLine("Visitor Helper", "Enable Visitor Helper in MISC, then open every Visitor's Logbook page to sync. ✔ = unlocked, ✘ = missing, ? = unread. ESP and tracers guide to missing NPCs on the current island."))
 						1
 					})
 					.then(
@@ -502,8 +504,8 @@ class XclipsenIrcBridgeClient : ClientModInitializer {
 		groupName: String?,
 	): Int {
 		val result = WaypointFeature.orderedAction(action, groupName)
-		if (result.success) context.source.sendFeedback(Component.literal(result.message))
-		else context.source.sendError(Component.literal(result.message))
+		if (result.success) context.source.sendFeedback(XclipsenChat.infoLine(result.message))
+		else context.source.sendError(XclipsenChat.errorLine(result.message))
 		return if (result.success) 1 else 0
 	}
 
@@ -531,25 +533,25 @@ class XclipsenIrcBridgeClient : ClientModInitializer {
 			IntegerArgumentType.getInteger(context, "z"),
 			area,
 		)
-		if (result.success) context.source.sendFeedback(Component.literal(result.message))
-		else context.source.sendError(Component.literal(result.message))
+		if (result.success) context.source.sendFeedback(XclipsenChat.infoLine(result.message))
+		else context.source.sendError(XclipsenChat.errorLine(result.message))
 		return if (result.success) 1 else 0
 	}
 
 	private fun shareWaypointPosition(context: CommandContext<FabricClientCommandSource>): Int {
 		if (!config.waypointsModuleEnabled) {
-			context.source.sendError(Component.literal("Enable Waypoints first."))
+			context.source.sendError(XclipsenChat.errorLine("Enable Waypoints first."))
 			return 0
 		}
 		if (!LocationTracker.isOnHypixelSkyBlock || LocationTracker.currentIsland in setOf(IslandType.NONE, IslandType.ANY, IslandType.UNKNOWN)) {
-			context.source.sendError(Component.literal("Position sharing requires a recognized Hypixel SkyBlock island."))
+			context.source.sendError(XclipsenChat.errorLine("Position sharing requires a recognized Hypixel SkyBlock island."))
 			return 0
 		}
 		val client = Minecraft.getInstance()
 		val player = client.player
 		val connection = client.connection
 		if (player == null || connection == null) {
-			context.source.sendError(Component.literal("Position sharing requires an active server connection."))
+			context.source.sendError(XclipsenChat.errorLine("Position sharing requires an active server connection."))
 			return 0
 		}
 		val area = LocationTracker.currentArea
@@ -642,11 +644,11 @@ class XclipsenIrcBridgeClient : ClientModInitializer {
 	private fun handleGameInvite(context: CommandContext<FabricClientCommandSource>, accept: Boolean): Int {
 		val inviteId = StringArgumentType.getString(context, "inviteId")
 		if (!MINIGAME_ID_PATTERN.matches(inviteId) || inviteId.length > MAX_MINIGAME_ID_LENGTH) {
-			context.source.sendError(Component.literal("Invite ID is invalid."))
+			context.source.sendError(XclipsenChat.errorLine("Invite ID is invalid."))
 			return 0
 		}
 		if (minigameController.invites().none { it.inviteId == inviteId }) {
-			context.source.sendError(Component.literal("No pending invite has that ID."))
+			context.source.sendError(XclipsenChat.errorLine("No pending invite has that ID."))
 			return 0
 		}
 
@@ -661,18 +663,18 @@ class XclipsenIrcBridgeClient : ClientModInitializer {
 
 	private fun showOwnCataStats(context: CommandContext<FabricClientCommandSource>): Int {
 		DungeonAutoKickFeature.showCataStats(Minecraft.getInstance().user.name)
-		context.source.sendFeedback(Component.literal("Fetching dungeon stats..."))
+		context.source.sendFeedback(XclipsenChat.infoLine("Fetching dungeon stats..."))
 		return 1
 	}
 
 	private fun showCataStats(context: CommandContext<FabricClientCommandSource>): Int {
 		val player = StringArgumentType.getString(context, "player")
 		if (!USERNAME_PATTERN.matches(player)) {
-			context.source.sendError(Component.literal("Player name must be 3-16 letters, numbers, or underscores."))
+			context.source.sendError(XclipsenChat.errorLine("Player name must be 3-16 letters, numbers, or underscores."))
 			return 0
 		}
 		DungeonAutoKickFeature.showCataStats(player)
-		context.source.sendFeedback(Component.literal("Fetching dungeon stats..."))
+		context.source.sendFeedback(XclipsenChat.infoLine("Fetching dungeon stats..."))
 		return 1
 	}
 
@@ -686,19 +688,19 @@ class XclipsenIrcBridgeClient : ClientModInitializer {
 		return try {
 			configManager.save(config)
 			HighClassDiceTrackerFeature.onConfigChanged()
-			context.source.sendFeedback(Component.literal("High Class Dice tracker ${if (enabled) "enabled" else "disabled"}."))
+			context.source.sendFeedback(XclipsenChat.infoLine("High Class Dice tracker ${if (enabled) "enabled" else "disabled"}."))
 			1
 		} catch (_: IOException) {
 			config.highClassDiceTrackerEnabled = previous
-			context.source.sendError(Component.literal("Failed to save High Class Dice tracker setting."))
+			context.source.sendError(XclipsenChat.errorLine("Failed to save High Class Dice tracker setting."))
 			0
 		}
 	}
 
 	private fun showHighClassDiceTrackerStatus(context: CommandContext<FabricClientCommandSource>): Int {
-		context.source.sendFeedback(Component.literal("Fetching High Class Dice tracker status..."))
+		context.source.sendFeedback(XclipsenChat.infoLine("Fetching High Class Dice tracker status..."))
 		HighClassDiceTrackerFeature.requestStatus { message ->
-			context.source.sendFeedback(message)
+			context.source.sendFeedback(XclipsenChat.line(XclipsenChat.Level.INFO, null, message))
 		}
 		return 1
 	}
@@ -706,10 +708,10 @@ class XclipsenIrcBridgeClient : ClientModInitializer {
 	private fun runDevTest(context: CommandContext<FabricClientCommandSource>): Int {
 		if (!requireDevMode(context)) return 0
 		return if (ChimeraBookDropEffectsFeature.runTest()) {
-			context.source.sendFeedback(Component.literal("Triggered Chimera book drop effect test."))
+			context.source.sendFeedback(XclipsenChat.infoLine("Triggered Chimera book drop effect test."))
 			1
 		} else {
-			context.source.sendError(Component.literal("Chimera book drop effects module is disabled."))
+			context.source.sendError(XclipsenChat.errorLine("Chimera book drop effects module is disabled."))
 			0
 		}
 	}
@@ -718,12 +720,12 @@ class XclipsenIrcBridgeClient : ClientModInitializer {
 		if (!requireDevMode(context)) return 0
 		val result = EntityDiagnostics.logNearby(Minecraft.getInstance())
 		if (result == null) {
-			context.source.sendError(Component.literal("Entity scan requires an active world."))
+			context.source.sendError(XclipsenChat.errorLine("Entity scan requires an active world."))
 			return 0
 		}
 
 		context.source.sendFeedback(
-			Component.literal(
+			XclipsenChat.infoLine(
 				"Logged ${result.entityCount} nearby entities, including ${result.itemDisplayCount} item displays, to latest.log.",
 			),
 		)
@@ -740,7 +742,7 @@ class XclipsenIrcBridgeClient : ClientModInitializer {
 			.then(
 				ClientCommandManager.literal("status").executes { context ->
 					if (!requireDevMode(context)) 0 else {
-						context.source.sendFeedback(Component.literal("scan: ${WorldScanAnalyzer.statusLine()}"))
+						context.source.sendFeedback(XclipsenChat.infoLine("scan: ${WorldScanAnalyzer.statusLine()}"))
 						1
 					}
 				},
@@ -750,7 +752,7 @@ class XclipsenIrcBridgeClient : ClientModInitializer {
 		ClientCommandManager.literal("guirecord")
 			.then(ClientCommandManager.literal("start").executes { context ->
 				if (!requireDevMode(context)) 0 else {
-					if (GuiRecorder.isRecording()) context.source.sendError(Component.literal("A GUI recording is already running."))
+					if (GuiRecorder.isRecording()) context.source.sendError(XclipsenChat.errorLine("A GUI recording is already running."))
 					else GuiScannerFeature.toggleRecording(Minecraft.getInstance())
 					1
 				}
@@ -759,13 +761,13 @@ class XclipsenIrcBridgeClient : ClientModInitializer {
 				if (!requireDevMode(context)) 0
 				else if (GuiRecorder.stop(Minecraft.getInstance(), "stopped by command", GuiRecorder::announce)) 1
 				else {
-					context.source.sendError(Component.literal("No GUI recording is running."))
+					context.source.sendError(XclipsenChat.errorLine("No GUI recording is running."))
 					0
 				}
 			})
 			.then(ClientCommandManager.literal("status").executes { context ->
 				if (!requireDevMode(context)) 0 else {
-					context.source.sendFeedback(Component.literal("guirecord: ${GuiRecorder.statusLine()}"))
+					context.source.sendFeedback(XclipsenChat.infoLine("guirecord: ${GuiRecorder.statusLine()}"))
 					1
 				}
 			})
@@ -774,19 +776,19 @@ class XclipsenIrcBridgeClient : ClientModInitializer {
 		if (!requireDevMode(context)) return 0
 		return when (WorldScanAnalyzer.start(Minecraft.getInstance(), radius, ::handleWorldScanEvent)) {
 			WorldScanAnalyzer.StartResult.STARTED -> {
-				context.source.sendFeedback(Component.literal("World scan started with radius $radius. Use /xclipsen dev scan status for progress."))
+				context.source.sendFeedback(XclipsenChat.infoLine("World scan started with radius $radius. Use /xclipsen dev scan status for progress."))
 				1
 			}
 			WorldScanAnalyzer.StartResult.NO_WORLD -> {
-				context.source.sendError(Component.literal("World scan requires an active world."))
+				context.source.sendError(XclipsenChat.errorLine("World scan requires an active world."))
 				0
 			}
 			WorldScanAnalyzer.StartResult.ALREADY_RUNNING -> {
-				context.source.sendError(Component.literal("A world scan is already running. Use /xclipsen dev scan status."))
+				context.source.sendError(XclipsenChat.errorLine("A world scan is already running. Use /xclipsen dev scan status."))
 				0
 			}
 			WorldScanAnalyzer.StartResult.INVALID_RADIUS -> {
-				context.source.sendError(Component.literal("World scan radius must be between ${WorldScanAnalyzer.MIN_RADIUS} and ${WorldScanAnalyzer.MAX_RADIUS}."))
+				context.source.sendError(XclipsenChat.errorLine("World scan radius must be between ${WorldScanAnalyzer.MIN_RADIUS} and ${WorldScanAnalyzer.MAX_RADIUS}."))
 				0
 			}
 		}
@@ -804,7 +806,7 @@ class XclipsenIrcBridgeClient : ClientModInitializer {
 
 	private fun requireDevMode(context: CommandContext<FabricClientCommandSource>): Boolean {
 		if (config.devModeEnabled) return true
-		context.source.sendError(Component.literal("Enable developer mode with /xclipsen dev on first."))
+		context.source.sendError(XclipsenChat.errorLine("Enable developer mode with /xclipsen dev on first."))
 		return false
 	}
 
@@ -822,19 +824,19 @@ class XclipsenIrcBridgeClient : ClientModInitializer {
 
 	private fun showExperimentsMacroStatus(context: CommandContext<FabricClientCommandSource>): Int {
 		val state = if (ExperimentationTableFeature.isMacroRunning()) "running" else "stopped"
-		context.source.sendFeedback(Component.literal("Auto Experiments macro is $state. Use /xclipsen experiments start|stop|toggle next to your Experimentation Table."))
+		context.source.sendFeedback(XclipsenChat.infoLine("Auto Experiments macro is $state. Use /xclipsen experiments start|stop|toggle next to your Experimentation Table."))
 		return 1
 	}
 
 	private fun startExperimentsMacro(context: CommandContext<FabricClientCommandSource>): Int {
 		val error = ExperimentationTableFeature.startMacro() ?: return 1
-		context.source.sendError(Component.literal("Auto Experiments: $error."))
+		context.source.sendError(XclipsenChat.errorLine("Auto Experiments", error))
 		return 0
 	}
 
 	private fun stopExperimentsMacro(context: CommandContext<FabricClientCommandSource>): Int {
 		if (ExperimentationTableFeature.stopMacro("Stopped by command")) return 1
-		context.source.sendError(Component.literal("Auto Experiments macro is not running."))
+		context.source.sendError(XclipsenChat.errorLine("Auto Experiments macro is not running."))
 		return 0
 	}
 
@@ -871,14 +873,14 @@ class XclipsenIrcBridgeClient : ClientModInitializer {
 			showDevModeStatus(context)
 		} catch (_: IOException) {
 			config.devModeEnabled = previous
-			context.source.sendError(Component.literal("Dev-Modus konnte nicht gespeichert werden."))
+			context.source.sendError(XclipsenChat.errorLine("Developer mode could not be saved."))
 			0
 		}
 	}
 
 	private fun showDevModeStatus(context: CommandContext<FabricClientCommandSource>): Int {
-		val mode = if (config.devModeEnabled) "Lokal" else "Produktion"
-		context.source.sendFeedback(Component.literal("Xclipsen Backend: $mode (${activeModBackendBaseUrl(config)})"))
+		val mode = if (config.devModeEnabled) "Local" else "Production"
+		context.source.sendFeedback(XclipsenChat.infoLine("Backend: $mode (${activeModBackendBaseUrl(config)})"))
 		return 1
 	}
 
@@ -984,6 +986,7 @@ class XclipsenIrcBridgeClient : ClientModInitializer {
 			resetPlayerRuntimeState(playDisconnect = true)
 			minigameController.onDisconnect()
 			backendBridge.stop()
+			backendBridge.resetConnectionAnnouncement()
 			config = configManager.load(profileId)
 			incomingBridgeMessagesEnabled = true
 			ircChatModeExpiresAt = 0L
@@ -1093,7 +1096,7 @@ class XclipsenIrcBridgeClient : ClientModInitializer {
 				client.setScreen(XclipsenHudEditorScreen(parent, this))
 			} catch (error: LinkageError) {
 				LOGGER.error("Failed to load the HUD editor classes", error)
-				client.player?.sendSystemMessage(Component.literal("Xclipsen HUD editor could not be loaded. Restart Minecraft after updating the mod."))
+				XclipsenChat.error(null, "The HUD editor could not be loaded. Restart Minecraft after updating the mod.")
 			}
 		}
 	}
@@ -1101,21 +1104,21 @@ class XclipsenIrcBridgeClient : ClientModInitializer {
 	private fun reloadConfig(context: CommandContext<FabricClientCommandSource>): Int {
 		config = configManager.load(Minecraft.getInstance().user.profileId)
 		applyConfigToFeatures()
-		context.source.sendFeedback(Component.literal("IRC bridge config reloaded: ${configManager.path()}"))
+		context.source.sendFeedback(XclipsenChat.successLine("IRC bridge config reloaded."))
 		return 1
 	}
 
 	private fun enableIncomingBridgeMessages(context: CommandContext<FabricClientCommandSource>): Int {
 		incomingBridgeMessagesEnabled = true
 		applyIncomingBridgeState()
-		context.source.sendFeedback(Component.literal("IRC incoming messages enabled."))
+		context.source.sendFeedback(XclipsenChat.infoLine("IRC incoming messages enabled."))
 		return 1
 	}
 
 	private fun disableIncomingBridgeMessages(context: CommandContext<FabricClientCommandSource>): Int {
 		incomingBridgeMessagesEnabled = false
 		applyIncomingBridgeState()
-		context.source.sendFeedback(Component.literal("IRC incoming messages disabled."))
+		context.source.sendFeedback(XclipsenChat.infoLine("IRC incoming messages disabled."))
 		return 1
 	}
 
@@ -1130,6 +1133,7 @@ class XclipsenIrcBridgeClient : ClientModInitializer {
 		if (!config.ircBridgeEnabled) {
 			IrcChatTabManager.setActiveTab(IrcChatTabManager.ChatTab.MAIN)
 			backendBridge.stop()
+			backendBridge.resetConnectionAnnouncement()
 			return
 		}
 
@@ -1138,13 +1142,13 @@ class XclipsenIrcBridgeClient : ClientModInitializer {
 	}
 
 	private fun showStatus(context: CommandContext<FabricClientCommandSource>): Int {
-		context.source.sendFeedback(Component.literal("Testing IRC backend connection..."))
+		context.source.sendFeedback(XclipsenChat.infoLine("Testing IRC backend connection..."))
 		val generation = ClientSessionLifecycle.snapshot()
 		ircSendExecutor.execute {
 			val status = backendBridge.testConnection()
 			Minecraft.getInstance().execute {
 				if (ClientSessionLifecycle.isCurrent(generation)) {
-					Minecraft.getInstance().player?.sendSystemMessage(Component.literal(formatStatus(status)))
+					XclipsenChat.info("IRC", readableStatus(status))
 				}
 			}
 		}
@@ -1152,7 +1156,7 @@ class XclipsenIrcBridgeClient : ClientModInitializer {
 	}
 
 	private fun showShulkerGlowStatus(context: CommandContext<FabricClientCommandSource>): Int {
-		context.source.sendFeedback(Component.literal("Shulker glow is ${if (config.shulkerGlowEnabled) "enabled" else "disabled"}."))
+		context.source.sendFeedback(XclipsenChat.infoLine("Shulker glow is ${if (config.shulkerGlowEnabled) "enabled" else "disabled"}."))
 		return 1
 	}
 
@@ -1163,24 +1167,24 @@ class XclipsenIrcBridgeClient : ClientModInitializer {
 		config.shulkerGlowEnabled = enabled
 		return try {
 			configManager.save(config)
-			context.source.sendFeedback(Component.literal("Shulker glow ${if (enabled) "enabled" else "disabled"}."))
+			context.source.sendFeedback(XclipsenChat.infoLine("Shulker glow ${if (enabled) "enabled" else "disabled"}."))
 			1
 		} catch (_: IOException) {
-			context.source.sendError(Component.literal("Failed to save shulker glow setting."))
+			context.source.sendError(XclipsenChat.errorLine("Failed to save shulker glow setting."))
 			0
 		}
 	}
 
 	private fun sendIrcMessage(context: CommandContext<FabricClientCommandSource>): Int {
 		val message = validateIrcMessage(StringArgumentType.getString(context, "message")) {
-			context.source.sendError(Component.literal(it))
+			context.source.sendError(XclipsenChat.errorLine(it))
 		} ?: return 0
 
 		return if (sendIrcMessageInternal(message, ::sendCommandError)) 1 else 0
 	}
 
 	private fun showLinkedStatus(context: CommandContext<FabricClientCommandSource>): Int {
-		context.source.sendFeedback(Component.literal("Checking linked profile..."))
+		context.source.sendFeedback(XclipsenChat.infoLine("Checking linked profile..."))
 		val generation = ClientSessionLifecycle.snapshot()
 		ircSendExecutor.execute {
 			val status = backendBridge.getLinkStatus()
@@ -1193,7 +1197,7 @@ class XclipsenIrcBridgeClient : ClientModInitializer {
 					return@execute
 				}
 				ircLinkWarningShown = false
-				sendClientFeedback("Linked profile: ${status.account.name} (${status.account.uuid})")
+				sendClientFeedback("Linked profile: ${status.account.name}")
 			}
 		}
 		return 1
@@ -1202,13 +1206,13 @@ class XclipsenIrcBridgeClient : ClientModInitializer {
 	private fun completeLink(context: CommandContext<FabricClientCommandSource>): Int {
 		val code = StringArgumentType.getString(context, "code")
 		if (!LINK_CODE_PATTERN.matches(code)) {
-			context.source.sendError(Component.literal("Link code must be exactly 22 URL-safe characters."))
+			context.source.sendError(XclipsenChat.errorLine("Link code must be exactly 22 URL-safe characters."))
 			return 0
 		}
 		val generation = ClientSessionLifecycle.snapshot()
 		val profileId = Minecraft.getInstance().user.profileId
 		val backendOrigin = activeModBackendBaseUrl(config)
-		context.source.sendFeedback(Component.literal("Completing account link..."))
+		context.source.sendFeedback(XclipsenChat.infoLine("Completing account link..."))
 		ircSendExecutor.execute {
 			val status = backendBridge.completeLink(code)
 			Minecraft.getInstance().execute {
@@ -1227,8 +1231,10 @@ class XclipsenIrcBridgeClient : ClientModInitializer {
 					backendBridge.discardBacklogOnNextPoll()
 					sendClientFeedback("Linked successfully: ${status.account.name}")
 				} catch (exception: IllegalArgumentException) {
-					sendClientError(exception.message ?: "Credential response was invalid.")
-				} catch (_: IOException) {
+					LOGGER.warn("Rejected the account link credential response.", exception)
+					sendClientError("Linking failed because the backend response was invalid.")
+				} catch (exception: IOException) {
+					LOGGER.warn("Failed to store the account link credential.", exception)
 					sendClientError("Linked, but the credential could not be stored.")
 				}
 			}
@@ -1239,14 +1245,14 @@ class XclipsenIrcBridgeClient : ClientModInitializer {
 	private fun enableIrcChatMode(context: CommandContext<FabricClientCommandSource>): Int {
 		ircChatModeExpiresAt = System.currentTimeMillis() + IRC_CHAT_MODE_WINDOW_MS
 		context.source.sendFeedback(
-			Component.literal("IRC chat mode enabled for 2.5 minutes. Normal chat messages will go to IRC."),
+			XclipsenChat.infoLine("IRC chat mode enabled for 2.5 minutes. Normal chat messages will go to IRC."),
 		)
 		return 1
 	}
 
 	private fun disableIrcChatMode(context: CommandContext<FabricClientCommandSource>): Int {
 		ircChatModeExpiresAt = 0L
-		context.source.sendFeedback(Component.literal("IRC chat mode disabled."))
+		context.source.sendFeedback(XclipsenChat.infoLine("IRC chat mode disabled."))
 		return 1
 	}
 
@@ -1519,10 +1525,7 @@ class XclipsenIrcBridgeClient : ClientModInitializer {
 	}
 
 	private fun sendCommandError(message: String) {
-		val client = Minecraft.getInstance()
-		client.execute {
-			client.player?.sendSystemMessage(Component.literal(message))
-		}
+		XclipsenChat.error(null, message)
 	}
 
 	private fun enableIrcChatMode() {
@@ -1531,7 +1534,7 @@ class XclipsenIrcBridgeClient : ClientModInitializer {
 	}
 
 	private fun sendClientFeedback(message: String) {
-		Minecraft.getInstance().player?.sendSystemMessage(Component.literal(message))
+		XclipsenChat.info(null, message)
 	}
 
 	private fun disableIrcChatMode() {
@@ -1540,10 +1543,7 @@ class XclipsenIrcBridgeClient : ClientModInitializer {
 	}
 
 	private fun sendClientError(message: String) {
-		val client = Minecraft.getInstance()
-		client.execute {
-			client.player?.sendSystemMessage(Component.literal(message))
-		}
+		XclipsenChat.error(null, message)
 	}
 
 	private fun showShardTrackerStatus(context: CommandContext<FabricClientCommandSource>): Int {
@@ -1551,45 +1551,58 @@ class XclipsenIrcBridgeClient : ClientModInitializer {
 		val duration = HideonleafShardTracker.selectedDurationMs()
 		val profit = HideonleafShardTracker.totalProfit(data)
 		val perHour = HideonleafShardTracker.displayProfitPerHour(data, duration)
-		val view = if (HideonleafShardTracker.showingSession) "User" else "Total"
+		val view = if (HideonleafShardTracker.showingSession) "Session" else "Total"
 		val durationAvailable = HideonleafShardTracker.selectedDurationAvailable()
 
-		context.source.sendFeedback(Component.literal(buildString {
-			append("§b§lShard Tracker ($view)§r\n")
-			for ((name, item) in data.items) {
-				append("  §e${item.amount}x §f$name")
-				val value = item.amount * item.pricePerUnit
-				if (value > 0) append(" §a(${HideonleafShardTracker.formatCoins(value)})")
-				append("\n")
-			}
-			if (data.items.isEmpty()) append("  §7No drops yet.\n")
-			append("§aProfit: ${HideonleafShardTracker.formatCoins(profit)} §7| ")
-			append(if (durationAvailable) "§aPer Hour: ${HideonleafShardTracker.formatCoins(perHour)}/h §7| " else "§7Per Hour: Legacy unknown §7| ")
-			append(if (durationAvailable) "§fTime: ${HideonleafShardTracker.formatDuration(duration)}" else "§7Time: Legacy unknown")
-			if (data.kills > 0) append(" §7| §eKills: ${data.kills}")
-		}))
+		context.source.sendFeedback(
+			XclipsenChat.prefix("Shard Tracker").append(Component.literal("($view)").withStyle(ChatFormatting.GRAY)),
+		)
+		for ((name, item) in data.items) {
+			val line = Component.literal("  ")
+				.append(Component.literal("${item.amount}x ").withStyle(ChatFormatting.YELLOW))
+				.append(Component.literal(name).withStyle(ChatFormatting.WHITE))
+			val value = item.amount * item.pricePerUnit
+			if (value > 0) line.append(Component.literal(" (${HideonleafShardTracker.formatCoins(value)})").withStyle(ChatFormatting.GREEN))
+			context.source.sendFeedback(line)
+		}
+		if (data.items.isEmpty()) context.source.sendFeedback(Component.literal("  No drops yet.").withStyle(ChatFormatting.GRAY))
+		val separator = Component.literal(" | ").withStyle(ChatFormatting.GRAY)
+		val summary = Component.literal("  ")
+			.append(Component.literal("Profit: ${HideonleafShardTracker.formatCoins(profit)}").withStyle(ChatFormatting.GREEN))
+			.append(separator.copy())
+			.append(
+				if (durationAvailable) Component.literal("Per Hour: ${HideonleafShardTracker.formatCoins(perHour)}/h").withStyle(ChatFormatting.GREEN)
+				else Component.literal("Per Hour: Legacy unknown").withStyle(ChatFormatting.GRAY),
+			)
+			.append(separator.copy())
+			.append(
+				if (durationAvailable) Component.literal("Time: ${HideonleafShardTracker.formatDuration(duration)}").withStyle(ChatFormatting.WHITE)
+				else Component.literal("Time: Legacy unknown").withStyle(ChatFormatting.GRAY),
+			)
+		if (data.kills > 0) summary.append(separator.copy()).append(Component.literal("Kills: ${data.kills}").withStyle(ChatFormatting.YELLOW))
+		context.source.sendFeedback(summary)
 		return 1
 	}
 
 	private fun resetShardTrackerSession(context: CommandContext<FabricClientCommandSource>): Int {
 		HideonleafShardTracker.resetSession()
-		context.source.sendFeedback(Component.literal("§aShard tracker session reset."))
+		context.source.sendFeedback(XclipsenChat.successLine("Shard Tracker", "Session reset."))
 		return 1
 	}
 
 	private fun warnShardTrackerSessionReset(context: CommandContext<FabricClientCommandSource>): Int {
-		context.source.sendError(Component.literal("This clears the current shard session. Confirm with /xclipsen tracker shard reset session confirm."))
+		context.source.sendError(XclipsenChat.warnLine("This clears the current shard session. Confirm with /xclipsen tracker shard reset session confirm."))
 		return 0
 	}
 
 	private fun resetShardTrackerTotal(context: CommandContext<FabricClientCommandSource>): Int {
 		HideonleafShardTracker.resetTotal()
-		context.source.sendFeedback(Component.literal("§aShard tracker fully reset (session + total)."))
+		context.source.sendFeedback(XclipsenChat.successLine("Shard Tracker", "Fully reset (session + total)."))
 		return 1
 	}
 
 	private fun warnShardTrackerTotalReset(context: CommandContext<FabricClientCommandSource>): Int {
-		context.source.sendError(Component.literal("This permanently clears session and total shard history, including synced totals. Confirm with /xclipsen tracker shard reset total confirm."))
+		context.source.sendError(XclipsenChat.warnLine("This permanently clears session and total shard history, including synced totals. Confirm with /xclipsen tracker shard reset total confirm."))
 		return 0
 	}
 
@@ -1606,8 +1619,8 @@ class XclipsenIrcBridgeClient : ClientModInitializer {
 
 	private fun toggleShardTrackerView(context: CommandContext<FabricClientCommandSource>): Int {
 		HideonleafShardTracker.toggleView()
-		val view = if (HideonleafShardTracker.showingSession) "User" else "Total"
-		context.source.sendFeedback(Component.literal("§aShard tracker now showing: §e$view"))
+		val view = if (HideonleafShardTracker.showingSession) "Session" else "Total"
+		context.source.sendFeedback(XclipsenChat.infoLine("Shard Tracker", "Now showing: $view"))
 		return 1
 	}
 
@@ -1615,10 +1628,10 @@ class XclipsenIrcBridgeClient : ClientModInitializer {
 		config.shardTrackerEnabled = enabled
 		return try {
 			configManager.save(config)
-			context.source.sendFeedback(Component.literal("§aShard tracker ${if (enabled) "enabled" else "disabled"}."))
+			context.source.sendFeedback(XclipsenChat.successLine("Shard Tracker", if (enabled) "Enabled." else "Disabled."))
 			1
 		} catch (_: IOException) {
-			context.source.sendError(Component.literal("Failed to save shard tracker setting."))
+			context.source.sendError(XclipsenChat.errorLine("Failed to save shard tracker setting."))
 			0
 		}
 	}
@@ -1670,6 +1683,23 @@ class XclipsenIrcBridgeClient : ClientModInitializer {
 				}
 				if (status.lastError.isNotBlank()) {
 					append(" | ").append(status.lastError)
+				}
+			}
+		}
+
+		/** Player-facing summary for `/irc status`; HTTP codes and error details stay in `/xclipsen dev backend status`. */
+		private fun readableStatus(status: BackendStatusSnapshot): String {
+			return buildString {
+				append(
+					when (status.state) {
+						"connected" -> "Connected"
+						"starting" -> "Connecting"
+						"disabled" -> "Disabled (check the IRC server URL and token)"
+						else -> "Disconnected"
+					},
+				)
+				if (status.lastSuccessAt > 0L) {
+					append(" · last success ").append(secondsAgo(status.lastSuccessAt)).append("s ago")
 				}
 			}
 		}

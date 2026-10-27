@@ -547,7 +547,7 @@ object ProfilesFeature {
 		if (lastFeedbackKey == key && now - lastFeedbackAt < FEEDBACK_THROTTLE_MS) return
 		lastFeedbackKey = key
 		lastFeedbackAt = now
-		Minecraft.getInstance().player?.sendSystemMessage(Component.literal(message).withStyle(ChatFormatting.RED))
+		XclipsenChat.error("Profiles", message)
 	}
 
 	private fun uniqueProfileName(base: String, seenNames: Set<String>): String {

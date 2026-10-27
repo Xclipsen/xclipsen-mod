@@ -13,6 +13,7 @@ object HighClassDiceTrackerFeature {
 	private const val ALERT_COOLDOWN_MS = 30L * 60L * 1000L
 
 	private val logger = LoggerFactory.getLogger("xclipsen_high_class_dice_tracker")
+	private const val FEATURE_NAME = "High Class Dice"
 	private var scheduler: ScheduledExecutorService? = null
 	@Volatile private var lastAlertAt = 0L
 	@Volatile private var currentlyGood = false
@@ -120,7 +121,7 @@ object HighClassDiceTrackerFeature {
 		val client = Minecraft.getInstance()
 		client.execute {
 			if (!ClientSessionLifecycle.isCurrent(generation)) return@execute
-			client.player?.sendSystemMessage(Component.literal(message))
+			XclipsenChat.info(FEATURE_NAME, message)
 		}
 	}
 

@@ -10,6 +10,7 @@ import net.minecraft.network.chat.MutableComponent
 import net.minecraft.network.chat.Style
 import net.minecraft.network.chat.Component
 import net.minecraft.ChatFormatting
+import org.slf4j.LoggerFactory
 import java.io.IOException
 import java.io.InputStream
 import java.net.URI
@@ -29,6 +30,8 @@ import java.util.jar.JarFile
 
 object ModUpdateChecker {
 	private const val MOD_ID = "xclipsen_mod"
+	private const val FEATURE_NAME = "Update"
+	private val LOGGER = LoggerFactory.getLogger("xclipsen_updater")
 	private const val RELEASES_URL = "https://github.com/Xclipsen/xclipsen-mod/releases/latest"
 	private const val RELEASES_BASE_URL = "https://github.com/Xclipsen/xclipsen-mod/releases"
 	private const val RELEASES_API_URL = "https://api.github.com/repos/Xclipsen/xclipsen-mod/releases/latest"
@@ -133,37 +136,25 @@ object ModUpdateChecker {
 		when (state) {
 			UpdateState.UPDATE_AVAILABLE -> {
 				announcementShown = true
+				showClientMessage(client, XclipsenChat.successLine(FEATURE_NAME, "Xclipsen Mod ${latestVersion ?: "?"} is available."))
 				showClientMessage(
 					client,
-					Component.literal("[Update] ").withStyle(ChatFormatting.GREEN)
-						.append(Component.literal("Xclipsen Mod ${latestVersion ?: "?"} is available.").withStyle(ChatFormatting.WHITE)),
-				)
-				showClientMessage(
-					client,
-					clickableLink("Click here to open the latest GitHub release.", latestReleaseUrl ?: RELEASES_URL),
+					XclipsenChat.prefix(FEATURE_NAME).append(clickableLink("Click here to open the latest GitHub release.", latestReleaseUrl ?: RELEASES_URL)),
 				)
 			}
 			UpdateState.INSTALLED -> {
 				announcementShown = true
 				showClientMessage(
 					client,
-					Component.literal("[Update] ").withStyle(ChatFormatting.GREEN)
-						.append(
-							Component.literal("Xclipsen Mod ${latestVersion ?: "?"} wurde heruntergeladen. Bitte Minecraft neu starten.")
-								.withStyle(ChatFormatting.WHITE),
-						),
+					XclipsenChat.successLine(FEATURE_NAME, "Xclipsen Mod ${latestVersion ?: "?"} was downloaded. Restart Minecraft to finish the update."),
 				)
 			}
 			UpdateState.DOWNLOAD_ERROR -> {
 				announcementShown = true
+				showClientMessage(client, XclipsenChat.errorLine(FEATURE_NAME, "The automatic download failed."))
 				showClientMessage(
 					client,
-					Component.literal("[Update] ").withStyle(ChatFormatting.RED)
-						.append(Component.literal("Auto-Download fehlgeschlagen: $lastError").withStyle(ChatFormatting.WHITE)),
-				)
-				showClientMessage(
-					client,
-					clickableLink("Hier manuell herunterladen.", latestReleaseUrl ?: RELEASES_URL),
+					XclipsenChat.prefix(FEATURE_NAME).append(clickableLink("Click here to download it manually.", latestReleaseUrl ?: RELEASES_URL)),
 				)
 			}
 			else -> return
@@ -237,6 +228,7 @@ object ModUpdateChecker {
 		} catch (exception: IOException) {
 			lastError = exception::class.java.simpleName
 			state = UpdateState.ERROR
+			LOGGER.warn("Update check failed", exception)
 		} catch (exception: InterruptedException) {
 			Thread.currentThread().interrupt()
 			lastError = exception::class.java.simpleName
@@ -244,6 +236,7 @@ object ModUpdateChecker {
 		} catch (exception: RuntimeException) {
 			lastError = exception::class.java.simpleName
 			state = UpdateState.ERROR
+			LOGGER.warn("Update check failed", exception)
 		}
 	}
 
@@ -316,6 +309,7 @@ object ModUpdateChecker {
 			deleteIfExistsQuietly(pendingPath)
 			lastError = exception::class.java.simpleName + (exception.message?.let { ": $it" } ?: "")
 			state = UpdateState.DOWNLOAD_ERROR
+			LOGGER.warn("Update download failed", exception)
 		} catch (exception: InterruptedException) {
 			tempPath?.let(::deleteIfExistsQuietly)
 			deleteIfExistsQuietly(pendingPath)
@@ -327,6 +321,7 @@ object ModUpdateChecker {
 			deleteIfExistsQuietly(pendingPath)
 			lastError = exception::class.java.simpleName + (exception.message?.let { ": $it" } ?: "")
 			state = UpdateState.DOWNLOAD_ERROR
+			LOGGER.warn("Update download failed", exception)
 		}
 	}
 
@@ -571,9 +566,7 @@ object ModUpdateChecker {
 	}
 
 	private fun showClientMessage(client: Minecraft?, message: Component) {
-		client?.execute {
-			client.player?.sendSystemMessage(message) ?: client.gui.chat.addClientSystemMessage(message)
-		}
+		client?.execute { XclipsenChat.send(message) }
 	}
 
 	private enum class UpdateState {

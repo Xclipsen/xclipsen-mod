@@ -596,14 +596,14 @@ object WaypointFeature {
 				append("/xclipsen waypoints individual ").append(x).append(' ').append(y).append(' ').append(z)
 				if (area.isNotBlank()) append(' ').append(area)
 			}
-			val prompt = Component.literal("[Xclipsen] ").withStyle(ChatFormatting.DARK_AQUA)
+			val prompt = XclipsenChat.prefix("Waypoints")
 				.append(
 					Component.literal("Click to display waypoint at x: $x y: $y z: $z").withStyle { style ->
 						style.withColor(ChatFormatting.AQUA).withClickEvent(ClickEvent.RunCommand(command))
 					},
 				)
 				.append(if (area.isBlank()) Component.empty() else Component.literal(" at $area").withStyle(ChatFormatting.AQUA))
-			Minecraft.getInstance().player?.sendSystemMessage(prompt)
+			XclipsenChat.send(prompt)
 			return
 		}
 	}

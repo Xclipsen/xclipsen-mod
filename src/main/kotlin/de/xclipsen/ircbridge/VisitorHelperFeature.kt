@@ -283,6 +283,20 @@ object VisitorHelperFeature {
 			"esp=${config.visitorHelperEspEnabled}, tracer=${config.visitorHelperTracerEnabled}, savePending=$progressDirty"
 	}
 
+	/** Short player-facing progress summary for `/xclipsen visitors`; the raw fields stay in [statusLine]. */
+	fun summaryLine(): String {
+		val config = XclipsenIrcBridgeClient.instance?.config() ?: return "Visitor Helper is unavailable."
+		val progress = config.visitorLogbookProgress
+		val unlocked = progress.values.count { it }
+		val unread = (VisitorCatalog.visitors.size - progress.size).coerceAtLeast(0)
+		return buildString {
+			append("$unlocked/${VisitorCatalog.visitors.size} visitors unlocked")
+			if (unread > 0) append(", $unread not read yet")
+			if (config.visitorHelperModuleEnabled) append(", ${targets.size} missing on this island") else append(" (module disabled)")
+			append('.')
+		}
+	}
+
 	fun onConfigChanged() {
 		saveProgress()
 		clearDetection()

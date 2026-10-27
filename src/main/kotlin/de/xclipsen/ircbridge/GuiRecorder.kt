@@ -1,6 +1,5 @@
 package de.xclipsen.ircbridge
 
-import net.minecraft.ChatFormatting
 import net.minecraft.client.Minecraft
 import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen
 import net.minecraft.core.component.DataComponents
@@ -180,6 +179,6 @@ object GuiRecorder {
 	}
 
 	fun announce(message: String) {
-		Minecraft.getInstance().player?.sendSystemMessage(Component.literal(message).withStyle(ChatFormatting.AQUA))
+		XclipsenChat.info("GUI Recorder", message)
 	}
 }
