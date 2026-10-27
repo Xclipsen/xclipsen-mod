@@ -20,7 +20,10 @@ import kotlin.math.roundToInt
 object CommissionTracker {
 	enum class Ore(val family: String) { MITHRIL("mithril"), TITANIUM("titanium") }
 
-	data class Commission(val name: String, val percent: Double, val done: Boolean, val required: Int?, val ore: Ore?, val zone: String?) {
+	/** [reward] is the Mithril Powder plus HOTM Exp the menu listed for it (1 Exp counted as 1 powder), if known. */
+	data class Commission(
+		val name: String, val percent: Double, val done: Boolean, val required: Int?, val ore: Ore?, val zone: String?, val reward: Double? = null,
+	) {
 		val doneCount: Int? get() = required?.let { if (done) it else (percent * it / 100.0).roundToInt().coerceIn(0, it) }
 		val left: Int? get() = required?.let { it - (doneCount ?: 0) }
 	}
@@ -30,6 +33,9 @@ object CommissionTracker {
 	var widgetSeen = false
 		private set
 	private val learnedRequired = HashMap<String, Int>()
+	private val learnedReward = HashMap<String, Double>()
+	/** Every commission listed the same reward so far, so the last one read stands in for those not seen in the menu. */
+	private var lastReward: Double? = null
 	/** Chat completions by lowercase name: when, and the percentage the tab showed then (a lower one is a new roll). */
 	private val completedByChat = HashMap<String, Pair<Long, Double>>()
 	private var tick = 0L
@@ -69,6 +75,9 @@ object CommissionTracker {
 		}
 	}
 
+	/** The counting Mithril/Titanium commissions for the Mining Spread recorder: name, percent, blocks left, reward. */
+	fun recordInfo(): List<List<Any?>> = activeOreCommissions().map { listOf(it.name, it.percent, it.left, it.reward) }
+
 	fun reset() {
 		commissions = emptyList()
 		widgetSeen = false
@@ -77,7 +86,7 @@ object CommissionTracker {
 
 	fun statusLine(): String =
 		"widget=$widgetSeen, commissions=${commissions.joinToString(" | ") { "${it.name} ${if (it.done) "DONE" else "%.1f%%".format(it.percent)} ${it.left?.let { left -> "($left left)" }.orEmpty()}" }.ifEmpty { "none" }}, " +
-			"learned=${learnedRequired.size}, zone=${ChatFormatting.stripFormatting(LocationTracker.currentZone).orEmpty().ifBlank { "unknown" }}"
+			"learned=${learnedRequired.size}, reward=${lastReward?.let { "%.0f".format(it) } ?: "unknown"}, zone=${ChatFormatting.stripFormatting(LocationTracker.currentZone).orEmpty().ifBlank { "unknown" }}"
 
 	/** Reads the indented lines under the "Commissions:" header, in the order the tab list shows them. */
 	private fun readTab(client: Minecraft) {
@@ -118,7 +127,8 @@ object CommissionTracker {
 			"Titanium" -> Ore.TITANIUM
 			else -> null
 		}
-		return Commission(name, percent, done, required(name, percent), ore, zoneOre?.groupValues?.get(1))
+		val reward = learnedReward[name.lowercase()] ?: lastReward
+		return Commission(name, percent, done, required(name, percent), ore, zoneOre?.groupValues?.get(1), reward)
 	}
 
 	/** The menu's number when known, else the wiki's; starter commissions use the candidate that fits the percentage. */
@@ -139,7 +149,10 @@ object CommissionTracker {
 		return kotlin.math.abs(count * 100.0 / required - percent) <= PERCENT_TOLERANCE
 	}
 
-	/** Learns the exact required amounts from the /commissions menu the player opened. */
+	/**
+	 * Learns the exact required amounts and rewards from the /commissions menu the player opened: the name line, then
+	 * "Mine 10 Titanium Ore in Royal Mines.", then "Rewards" with lines such as "- +440 HOTM Exp" and "- 500 Mithril Powder".
+	 */
 	private fun readMenu(client: Minecraft) {
 		val screen = client.screen as? AbstractContainerScreen<*> ?: return
 		if (ChatFormatting.stripFormatting(screen.title.string)?.trim() != MENU_TITLE) return
@@ -150,9 +163,30 @@ object CommissionTracker {
 				val amount = TASK_PATTERN.find(lore[index + 1])?.groupValues?.get(1)?.replace(",", "")?.toIntOrNull() ?: continue
 				val name = lore[index]
 				if (name.isBlank() || name.endsWith(".") || amount <= 0) continue
-				learnedRequired[normalize(name).lowercase()] = amount
+				val key = normalize(name).lowercase()
+				learnedRequired[key] = amount
+				rewardOf(lore, index + 2)?.let {
+					learnedReward[key] = it
+					lastReward = it
+				}
 			}
 		}
+	}
+
+	/** Mithril Powder plus HOTM Exp of the reward lines from [from] on, or null when the lore lists neither. */
+	private fun rewardOf(lore: List<String>, from: Int): Double? {
+		var reward = 0.0
+		var found = false
+		for (index in from until lore.size) {
+			val line = lore[index]
+			if (line.equals("Progress", ignoreCase = true) || line.startsWith("COMPLETED") || line.startsWith("Click")) break
+			val match = REWARD_PATTERN.matchEntire(line) ?: continue
+			val number = match.groupValues[1].replace(",", "").toDoubleOrNull() ?: continue
+			val amount = if (match.groupValues[2].isNotEmpty()) number * 1000.0 else number
+			reward += if (match.groupValues[3] == "HOTM Exp") HOTM_EXP_POWDER * amount else amount
+			found = true
+		}
+		return reward.takeIf { found && it in 0.0..MAX_REWARD }
 	}
 
 	private fun normalize(text: String): String = text.replace('’', '\'').replace('‘', '\'').trim()
@@ -166,6 +200,10 @@ object CommissionTracker {
 	private val ZONE_ORE_PATTERN = Regex("""^(Cliffside Veins|Lava Springs|Rampart's Quarry|Royal Mines|Upper Mines) (Mithril|Titanium)$""")
 	private val ANY_ORE_PATTERN = Regex("""^(Mithril|Titanium) (?:Miner|Everywhere)$""")
 	private val COMPLETE_PATTERN = Regex("""^(.{3,64}?) Commission Complete!.*$""")
+	private val REWARD_PATTERN = Regex("""^-\s*\+?([\d,]{1,9}(?:\.\d{1,2})?)([kK]?)\s+(Mithril Powder|HOTM Exp)\b.*$""")
+	/** HOTM Exp counted 1:1 as Mithril Powder; both are what a commission pays towards the Heart of the Mountain. */
+	private const val HOTM_EXP_POWDER = 1.0
+	private const val MAX_REWARD = 100_000.0
 	private val TASK_PATTERN = Regex("""^(?:Mine|Collect|Slay|Kill|Deposit|Punch|Loot|Damage|Find|Defeat)\s+([\d,]+)\b""")
 	private val KNOWN_REQUIRED = mapOf(
 		"Hard Stone Miner" to 1000,

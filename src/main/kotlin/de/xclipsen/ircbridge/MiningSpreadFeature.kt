@@ -95,6 +95,8 @@ object MiningSpreadFeature {
 	 */
 	internal var lastMinedFamily: String? = null
 		private set
+	/** The block last mined of each ore family, for the typical mining time of families other than Mithril. */
+	internal val lastMinedStates = HashMap<String, BlockState>()
 	private val recentFamilies = ArrayDeque<String>()
 	private val recentChanges = ArrayDeque<Change>()
 	private val pendingBreaks = ArrayList<PendingBreak>()
@@ -164,6 +166,7 @@ object MiningSpreadFeature {
 			}
 			// Titanium in a Mithril vein is a side target; it must not switch the advisor's ore.
 			HypixelOres.spreadFamily(oldState)?.takeIf { it != "titanium" }?.let { family ->
+				lastMinedStates[family] = oldState
 				recentFamilies.addLast(family)
 				while (recentFamilies.size > FAMILY_MEMORY) recentFamilies.removeFirst()
 				lastMinedFamily = recentFamilies.groupingBy { it }.eachCount().maxByOrNull { it.value }?.key
@@ -183,6 +186,9 @@ object MiningSpreadFeature {
 					"pitch" to round(player.xRot.toDouble()),
 					"feet" to player.blockPosition().below().let { listOf(it.x - immutable.x, it.y - immutable.y, it.z - immutable.z) },
 					"tool" to player.mainHandItem.hoverName.string.take(64),
+					// What the advisor had marked when this block broke, and the commissions it scored with.
+					"advisor" to MiningSpreadAdvisor.recordInfo(),
+					"commissions" to CommissionTracker.recordInfo(),
 				),
 			)
 		}
@@ -243,6 +249,7 @@ object MiningSpreadFeature {
 
 	fun onWorldChange() {
 		lastMinedFamily = null
+		lastMinedStates.clear()
 		recentFamilies.clear()
 		MiningSpeedTracker.reset()
 		clearRuntime("world changed")
