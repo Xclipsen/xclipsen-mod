@@ -53,7 +53,7 @@ object XclipsenChat {
 
 	/** Shows an already built component in the local chat, from any thread. */
 	fun send(message: Component) {
-		val client = Minecraft.getInstance() ?: return
+		val client = Minecraft.getInstance()
 		if (client.isSameThread) deliver(client, message) else client.execute { deliver(client, message) }
 	}
 
@@ -62,7 +62,7 @@ object XclipsenChat {
 		if (player != null) {
 			player.sendSystemMessage(message)
 		} else {
-			client.gui?.chat?.addClientSystemMessage(message)
+			client.gui.chat.addClientSystemMessage(message)
 		}
 	}
 }
