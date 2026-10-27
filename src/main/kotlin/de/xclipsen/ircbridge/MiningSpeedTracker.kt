@@ -86,7 +86,7 @@ object MiningSpeedTracker {
 		return if (chosen.size >= MIN_MEASURED_SAMPLES) chosen[chosen.size / 2] else null
 	}
 
-	private fun isBoosted(): Boolean = System.currentTimeMillis() < boostUntilMs
+	internal fun isBoosted(): Boolean = System.currentTimeMillis() < boostUntilMs
 
 	/**
 	 * The measured speed when there are enough fresh breaks; otherwise the live tab value when fresh, else [menuSpeed],

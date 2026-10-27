@@ -148,6 +148,10 @@ object MiningSpreadFeature {
 		if (!active || tick < pausedUntilTick) return
 		val target = targetPos ?: return
 		if (chebyshev(pos, target) > SPREAD_RADIUS + 1 && pendingBreaks.none { chebyshev(pos, it.anchor) <= SPREAD_RADIUS }) return
+		if (HypixelOres.spreadFamily(newState) == CommissionTracker.Ore.TITANIUM.family && HypixelOres.spreadFamily(oldState) == CommissionTracker.Ore.MITHRIL.family) {
+			recordTitaniumSpawn(pos.immutable(), oldState, target)
+			return
+		}
 		if (!isMined(oldState, newState)) return
 		val immutable = pos.immutable()
 		if (recentChanges.size >= MAX_RECENT_CHANGES) recentChanges.removeFirst()
@@ -160,8 +164,8 @@ object MiningSpreadFeature {
 				return
 			}
 			val player = Minecraft.getInstance().player ?: return
+			val ping = Minecraft.getInstance().connection?.getPlayerInfo(player.uuid)?.latency ?: 0
 			HypixelOres.strength(oldState)?.let { strength ->
-				val ping = Minecraft.getInstance().connection?.getPlayerInfo(player.uuid)?.latency ?: 0
 				MiningSpeedTracker.onPlayerBreak(strength, HypixelOres.spreadFamily(oldState), tick - targetSinceTick, ping)
 			}
 			// Titanium in a Mithril vein is a side target; it must not switch the advisor's ore.
@@ -186,6 +190,15 @@ object MiningSpreadFeature {
 					"pitch" to round(player.xRot.toDouble()),
 					"feet" to player.blockPosition().below().let { listOf(it.x - immutable.x, it.y - immutable.y, it.z - immutable.z) },
 					"tool" to player.mainHandItem.hoverName.string.take(64),
+					// Timing for the advisor's time model: client tick, ticks the attack key was held on it, ping, the
+					// Mining Speed the advisor used for this ore, and whether Mining Speed Boost was running.
+					"tick" to tick,
+					"attackTicks" to tick - targetSinceTick,
+					"ping" to ping,
+					"speed" to miningSpeed(HypixelOres.spreadFamily(oldState))?.let { Math.round(it) },
+					"boost" to MiningSpeedTracker.isBoosted(),
+					// Tab list powder totals, so powder per block and per break can be measured from consecutive records.
+					"powder" to CommissionTracker.recordPowder(),
 					// What the advisor had marked when this block broke, and the commissions it scored with.
 					"advisor" to MiningSpreadAdvisor.recordInfo(),
 					"commissions" to CommissionTracker.recordInfo(),
@@ -425,6 +438,29 @@ object MiningSpreadFeature {
 		line["neighbourhood"] = neighbourhood.map(::id)
 		line["palette"] = palette
 		MiningDataWriter.appendLine(outputDir, "spread", line)
+	}
+
+	/**
+	 * A Mithril block near the player's mining turned into Titanium: one line in `titanium-<date>.jsonl` with its offset
+	 * from the block being mined and from the closest break still collecting its spread (and the ticks since it), so the
+	 * spawn chance per mined Mithril block can be measured. The mined block itself turning into Titanium shows as offset 0.
+	 */
+	private fun recordTitaniumSpawn(pos: BlockPos, oldState: BlockState, target: BlockPos) {
+		if (XclipsenIrcBridgeClient.instance?.config()?.miningSpreadRecordEnabled != true) return
+		val nearest = (pendingBreaks.map { it.anchor to it.tick } + recentAnchors).minByOrNull { chebyshev(pos, it.first) }
+		fun offset(from: BlockPos): List<Int> = listOf(pos.x - from.x, pos.y - from.y, pos.z - from.z)
+		MiningDataWriter.appendLine(outputDir, "titanium", linkedMapOf(
+			"t" to Instant.now().toString(),
+			"tick" to tick,
+			"pos" to listOf(pos.x, pos.y, pos.z),
+			"from" to blockId(oldState),
+			"fromTarget" to offset(target),
+			"targetAttackTicks" to tick - targetSinceTick,
+			"fromBreak" to nearest?.let { offset(it.first) },
+			"ticksSinceBreak" to nearest?.let { tick - it.second },
+			"zone" to LocationTracker.currentZone,
+			"commissions" to CommissionTracker.recordInfo(),
+		))
 	}
 
 	/**

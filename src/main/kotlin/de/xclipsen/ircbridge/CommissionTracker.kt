@@ -32,6 +32,9 @@ object CommissionTracker {
 	private val learnedRequired = HashMap<String, Int>()
 	/** Chat completions by lowercase name: when, and the percentage the tab showed then (a lower one is a new roll). */
 	private val completedByChat = HashMap<String, Pair<Long, Double>>()
+	/** Powder totals from the tab list's "Powders:" widget (Mithril, Gemstone, Glacite), for the Mining Spread recorder. */
+	private val powder = LinkedHashMap<String, Long>()
+	private var powderAtMs = 0L
 	private var tick = 0L
 
 	fun onTick(client: Minecraft) {
@@ -69,6 +72,13 @@ object CommissionTracker {
 		}
 	}
 
+	/** Powder totals and how old they are, or null without the "Powders:" widget in the last few seconds. */
+	fun recordPowder(): Map<String, Any?>? {
+		val age = System.currentTimeMillis() - powderAtMs
+		if (powder.isEmpty() || age > POWDER_FRESH_MS) return null
+		return LinkedHashMap<String, Any?>(powder).apply { put("ageMs", age) }
+	}
+
 	/** The counting Mithril/Titanium commissions for the Mining Spread recorder: name, percent, blocks left. */
 	fun recordInfo(): List<List<Any?>> = activeOreCommissions().map { listOf(it.name, it.percent, it.left) }
 
@@ -76,6 +86,7 @@ object CommissionTracker {
 		commissions = emptyList()
 		widgetSeen = false
 		completedByChat.clear()
+		powder.clear()
 	}
 
 	fun statusLine(): String =
@@ -87,6 +98,7 @@ object CommissionTracker {
 		val lines = client.connection?.listedOnlinePlayers.orEmpty()
 			.sortedBy { it.profile.name() }
 			.mapNotNull { entry -> entry.tabListDisplayName?.string?.let { ChatFormatting.stripFormatting(it).orEmpty().filterNot(Char::isISOControl) } }
+		readPowder(lines)
 		val header = lines.indexOfFirst { it.trim().equals(HEADER, ignoreCase = true) }
 		widgetSeen = header >= 0
 		if (header < 0) {
@@ -110,6 +122,18 @@ object CommissionTracker {
 			found += classify(name, percent, done)
 		}
 		commissions = found
+	}
+
+	/** The indented " Mithril: 99,918" lines under the "Powders:" header. */
+	private fun readPowder(lines: List<String>) {
+		val header = lines.indexOfFirst { it.trim().equals(POWDER_HEADER, ignoreCase = true) }
+		if (header < 0) return
+		for (line in lines.drop(header + 1)) {
+			if (!line.startsWith(" ") || line.isBlank()) break
+			val match = POWDER_PATTERN.matchEntire(line.trim()) ?: continue
+			powder[match.groupValues[1].lowercase()] = match.groupValues[2].replace(",", "").toLongOrNull() ?: continue
+			powderAtMs = System.currentTimeMillis()
+		}
 	}
 
 	private fun classify(name: String, percent: Double, done: Boolean): Commission {
@@ -161,6 +185,9 @@ object CommissionTracker {
 	private fun normalize(text: String): String = text.replace('’', '\'').replace('‘', '\'').trim()
 
 	private const val HEADER = "Commissions:"
+	private const val POWDER_HEADER = "Powders:"
+	private const val POWDER_FRESH_MS = 3_000L
+	private val POWDER_PATTERN = Regex("""^(Mithril|Gemstone|Glacite): ([\d,]{1,15})$""")
 	private const val MENU_TITLE = "Commissions"
 	private const val TAB_SCAN_INTERVAL_TICKS = 20L
 	private const val CHAT_DONE_MS = 5_000L

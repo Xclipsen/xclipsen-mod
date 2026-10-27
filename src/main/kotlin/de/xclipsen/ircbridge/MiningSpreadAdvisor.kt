@@ -75,6 +75,9 @@ object MiningSpreadAdvisor {
 	private var lastRate = 0.0
 	private var lastTitaniumPowder = 0.0
 	private var lastMode = "powder"
+	/** Every candidate the last search scored ([x, y, z, score, value, ticks, turn°, distance, visibility]), best first. */
+	private var lastSearched: List<List<Any>> = emptyList()
+	private var lastSearchAtMs = 0L
 	/** Where the player stood when the current recommendation was chosen or last moved up. */
 	private var lockPlayerPos: Vec3? = null
 	private var followUpRetries = 0
@@ -414,18 +417,26 @@ object MiningSpreadAdvisor {
 		var chosen: Candidate? = null
 		var chosenScore = Double.NEGATIVE_INFINITY
 		var evaluated = 0
+		val searched = ArrayList<List<Any>>(MAX_EVALUATED)
 		for ((candidate, upper) in ranked(look) { it.outcome.value }) {
 			// Exact pruning: no later candidate can beat the best score found so far.
 			if ((chosen != null && upper <= chosenScore) || evaluated >= MAX_EVALUATED) break
 			val visible = visibility(candidate.pos) ?: break
 			if (visible <= 0.0) continue
 			evaluated++
-			val score = gain(candidate.outcome.value, timeTicks(candidate.ticks, candidate.distance, angle(look, candidate.direction), visible))
+			val turn = angle(look, candidate.direction)
+			val score = gain(candidate.outcome.value, timeTicks(candidate.ticks, candidate.distance, turn, visible))
+			searched += listOf(
+				candidate.pos.x, candidate.pos.y, candidate.pos.z, rounded(score), rounded(candidate.outcome.value), candidate.ticks,
+				Math.round(Math.toDegrees(turn)), rounded(candidate.distance), rounded(visible),
+			)
 			if (score > chosenScore) {
 				chosen = candidate
 				chosenScore = score
 			}
 		}
+		lastSearched = searched.sortedByDescending { it[3] as Double }
+		lastSearchAtMs = System.currentTimeMillis()
 		val winner = chosen ?: return clear("no visible ore", keepTravel = true)
 		// A still valid pick (the player walked a little) only gives way to a clearly better block.
 		if (current != null && currentValid && current.pos != winner.pos) {
@@ -529,6 +540,7 @@ object MiningSpreadAdvisor {
 		lockPlayerPos = null
 		followUpRetries = 0
 		lastScoreParts = "none"
+		lastSearched = emptyList()
 		lastState = reason
 	}
 
@@ -544,8 +556,12 @@ object MiningSpreadAdvisor {
 			"mode" to lastMode,
 			"rate" to Math.round(lastRate * 1000.0) / 1000.0,
 			"titaniumPowder" to lastTitaniumPowder,
+			"searchAgeMs" to System.currentTimeMillis() - lastSearchAtMs,
+			"searched" to lastSearched,
 		)
 	}
+
+	private fun rounded(value: Double): Double = Math.round(value * 1000.0) / 1000.0
 
 	/** "Titanium drops +10 ᠅ Mithril Powder" on worn armor (the Dimensional reforge), summed over the pieces. */
 	private fun titaniumPowder(player: net.minecraft.world.entity.player.Player): Double = ARMOR_SLOTS.sumOf { slot ->
