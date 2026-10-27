@@ -15,6 +15,8 @@ object XclipsenUiTokens {
 	const val SURFACE_HUD_ELEMENT = 0x760A0A0A
 	const val SURFACE_HOVER = 0x1CFFFFFF
 	const val SURFACE_SELECTED = 0x30FFFFFF
+	const val SURFACE_CARD = SURFACE_PANEL_HEADER
+	const val SURFACE_SIDEBAR = SURFACE_PANE
 	const val SWITCH_TRACK_OFF = 0xFF333333.toInt()
 	const val SWITCH_KNOB_OFF = 0xFF707070.toInt()
 
@@ -41,4 +43,27 @@ object XclipsenUiTokens {
 	const val PANEL_ROW_HEIGHT = 16
 	const val WINDOW_HEADER_HEIGHT = 26
 	const val WINDOW_FOOTER_HEIGHT = 30
+
+	/** ClickGUI layout: sidebar, module cards, option rows, inline pickers, and the persistent status bar. */
+	const val SIDEBAR_MIN_WIDTH = 72
+	const val SIDEBAR_MAX_WIDTH = 132
+	const val SIDEBAR_ITEM_HEIGHT = 16
+	const val SEARCH_FIELD_HEIGHT = 18
+	const val CARD_HEADER_HEIGHT = 30
+	const val CARD_GAP = 6
+	const val CARD_INSET = 6
+	const val OPTION_ROW_HEIGHT = 18
+	const val OPTION_SLIDER_HEIGHT = 24
+	const val OPTION_TEXT_HEIGHT = 34
+	const val OPTION_GROUP_HEIGHT = 16
+	const val OPTION_GAP = 2
+	const val OPTION_INDENT = 8
+	const val LIST_ROW_HEIGHT = 13
+	const val COLOR_PICKER_INLINE_HEIGHT = 72
+	const val STATUS_BAR_HEIGHT = 18
+	const val SCROLL_STEP = 18
+	const val SCROLLBAR_WIDTH = 2
+	const val CHEVRON_WIDTH = 20
+	const val WINDOW_MAX_WIDTH = 640
+	const val WINDOW_MAX_HEIGHT = 440
 }
