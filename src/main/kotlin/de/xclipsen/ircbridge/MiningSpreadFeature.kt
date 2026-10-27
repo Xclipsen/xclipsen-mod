@@ -162,7 +162,8 @@ object MiningSpreadFeature {
 				val ping = Minecraft.getInstance().connection?.getPlayerInfo(player.uuid)?.latency ?: 0
 				MiningSpeedTracker.onPlayerBreak(strength, HypixelOres.spreadFamily(oldState), tick - targetSinceTick, ping)
 			}
-			HypixelOres.spreadFamily(oldState)?.let { family ->
+			// Titanium in a Mithril vein is a side target; it must not switch the advisor's ore.
+			HypixelOres.spreadFamily(oldState)?.takeIf { it != "titanium" }?.let { family ->
 				recentFamilies.addLast(family)
 				while (recentFamilies.size > FAMILY_MEMORY) recentFamilies.removeFirst()
 				lastMinedFamily = recentFamilies.groupingBy { it }.eachCount().maxByOrNull { it.value }?.key

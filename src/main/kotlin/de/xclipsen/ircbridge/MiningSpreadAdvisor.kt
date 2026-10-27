@@ -20,16 +20,17 @@ import kotlin.math.max
 import kotlin.math.min
 
 /**
- * Recommends which ore block to mine next and the one after it, for the most value per tick.
+ * Recommends which ore block to mine next and the one after it.
  *
- * Every candidate gets a rate: value / time, where
- * - value is what the break yields: the block's worth (Mithril Powder per tier, otherwise one) plus the expected worth of
- *   the blocks its Mining Spread takes (the rule from the recordings: same ore, a face touching air, ring by ring);
- * - time is the ticks to break it at the current Mining Speed, plus a fixed overhead per break and the time to turn
- *   the crosshair onto it, both fitted on recorded breaks (≈ 4 ticks + 5.5 ticks per radian);
- * - a visibility share scales the value: rays to five points on each open face turned towards the eye measure how much
- *   of the block can actually be hit.
- * The score of a next block is its rate plus [FOLLOW_UP_WEIGHT] times the best rate of a follow-up once the next block
+ * Every candidate gets a gain: value − R · time (R ≈ 0.36 powder per tick, the player's running rate while mining), which
+ * maximises powder over a session better than value per tick. Fitted on 4,700 recorded break-to-break gaps:
+ * - value is what the break yields: the block's worth (Mithril Powder per tier; Titanium only through a commission)
+ *   plus the expected worth of the blocks its Mining Spread takes (same ore, a face touching air, ring by ring), plus
+ *   the commission reward share of every block an active Mithril/Titanium commission counts;
+ * - time is the mining ticks at the current Mining Speed + 4 ticks per break + 1.2 ticks per block of distance + 8.5
+ *   ticks per radian of turning beyond the first ~30° + up to 4.3 ticks when the block is hard to see (visibility from
+ *   rays to five points on each open face turned towards the eye).
+ * The score of a next block is its gain plus [FOLLOW_UP_WEIGHT] times the best gain of a follow-up once the next block
  * and its likely spread have turned into bedrock (bedrock does not expose neighbours), aimed from the next block.
  *
  * A pick stays until it is mined or changes (the follow-up then moves up), the player walks away while not mining it,
@@ -49,6 +50,7 @@ object MiningSpreadAdvisor {
 		val outcome: Outcome,
 		val ticks: Int,
 		val direction: Vec3,
+		val distance: Double,
 		val boundValue: Double,
 	)
 
@@ -103,11 +105,18 @@ object MiningSpreadAdvisor {
 		}
 		val titaniumLeft = oreCommissions.filter { it.ore == CommissionTracker.Ore.TITANIUM }.mapNotNull { it.left }.minOrNull()
 		val waitForTitaniumClusters = config?.commissionsTitaniumWait != false
-		fun valueOf(state: BlockState): Double = HypixelOres.value(state) + (family(state)?.let { commissionBonus[it] } ?: 0.0)
-		/** Titanium a break should take before the advisor sends the player there; null without a Titanium commission. */
-		fun titaniumTargetFor(left: Int?, wait: Boolean): Int? = left?.let {
-			if (!wait) 1 else minOf(it, TITANIUM_CLUSTER_TARGET, 1 + (MiningSpreadFeature.expectedExtraBlocks(CommissionTracker.Ore.TITANIUM.family) ?: DEFAULT_EXTRA_BLOCKS).toInt())
+		val titaniumFamily = CommissionTracker.Ore.TITANIUM.family
+		/** Titanium drops no powder, so it is only worth anything through a commission. */
+		fun valueOf(state: BlockState): Double {
+			val stateFamily = family(state)
+			val base = if (stateFamily == titaniumFamily) 0.0 else HypixelOres.value(state)
+			return base + (stateFamily?.let { commissionBonus[it] } ?: 0.0)
 		}
+		/**
+		 * Titanium a break should take before the advisor sends the player there; null without a Titanium commission.
+		 * Recordings show clusters do not grow by waiting, so a pair is enough; a lone block only when one is missing.
+		 */
+		fun titaniumMinBlocks(left: Int?, wait: Boolean): Int? = left?.let { if (!wait || it <= 1) 1 else TITANIUM_MIN_CLUSTER }
 		val extraByFamily = HashMap<String, Double>()
 		// Until the spread is known (Stats menu or measured breaks), a middling spread keeps the tiers from dominating.
 		fun expectedExtra(family: String): Double =
@@ -187,7 +196,12 @@ object MiningSpreadAdvisor {
 			HypixelOres.miningTicks(state?.let(HypixelOres::strength) ?: DEFAULT_STRENGTH, speed(state) ?: ASSUMED_MINING_SPEED)
 
 		fun direction(pos: BlockPos): Vec3 = Vec3.atCenterOf(pos).subtract(eye).normalize()
-		fun turnTicks(from: Vec3, to: Vec3): Double = TURN_TICKS_PER_RADIAN * acos(from.dot(to).coerceIn(-1.0, 1.0))
+		fun angle(from: Vec3, to: Vec3): Double = acos(from.dot(to).coerceIn(-1.0, 1.0))
+		/** Ticks one break takes, from mining to the next hit, fitted on the recorded gaps between breaks. */
+		fun timeTicks(ticks: Int, distance: Double, turn: Double, visible: Double): Double =
+			ticks + BREAK_OVERHEAD_TICKS + DISTANCE_TICKS_PER_BLOCK * distance +
+				TURN_TICKS_PER_RADIAN * max(0.0, turn - FREE_TURN_RADIANS) + HIDDEN_TICKS * (1.0 - visible)
+		fun gain(value: Double, time: Double): Double = value - RUNNING_RATE * time
 
 		// Share of the block that can be hit: open faces turned towards the eye, five rays each, weighted by facing.
 		// Null once the ray budget of this update is spent, so searches stop instead of treating blocks as hidden.
@@ -221,11 +235,8 @@ object MiningSpreadAdvisor {
 			return min(area, 1.0).also { visibilityCache[pos] = it }
 		}
 
-		fun rate(value: Double, ticks: Int, visible: Double, turn: Double): Double =
-			value * (VISIBILITY_FLOOR + (1.0 - VISIBILITY_FLOOR) * visible) / (ticks + BREAK_OVERHEAD_TICKS + turn)
-
 		travel = null
-		titaniumTargetFor(titaniumLeft, waitForTitaniumClusters)?.let { target ->
+		titaniumMinBlocks(titaniumLeft, waitForTitaniumClusters)?.let { target ->
 			// Nearest Titanium where one break takes enough of them; in reach the normal pick handles it.
 			val titanium = CommissionTracker.Ore.TITANIUM.family
 			val extra = expectedExtra(titanium)
@@ -273,24 +284,30 @@ object MiningSpreadAdvisor {
 				// assumes every expected extra block is the best eligible one.
 				val bestMember = rings.maxOfOrNull { ring -> ring.maxOf { view.state(it)?.let(::valueOf) ?: 0.0 } } ?: 0.0
 				val bound = valueOf(state) + expectedExtra(family(state)!!) * bestMember
-				found += Candidate(pos, state, outcome(pos, view, rings), ticks(state), direction(pos), bound)
+				found += Candidate(pos, state, outcome(pos, view, rings), ticks(state), direction(pos), Vec3.atCenterOf(pos).distanceTo(eye), bound)
 			}
-			// A Titanium commission makes Titanium worth a detour, but only once a break takes several at once: one block
-			// alone wastes the Mining Spread (Titanium only spreads into Titanium), so the advisor waits until enough
-			// Titanium has appeared next to each other — unless the commission only needs one more.
-			val titaniumTarget = titaniumTargetFor(titaniumLeft, waitForTitaniumClusters)
+			// A Titanium commission makes Titanium worth mining, but a lone block wastes the Mining Spread (Titanium only
+			// spreads into Titanium): pairs and larger clusters are fine, a lone block waits until the commission needs
+			// just one more or the Mithril around has nothing left worth mining (so it is cleared before moving on).
+			val titaniumMin = titaniumMinBlocks(titaniumLeft, waitForTitaniumClusters)
+			val chainUsedUp by lazy {
+				found.filter { family(it.state) != titaniumFamily }
+					.maxOfOrNull { gain(it.outcome.value, timeTicks(it.ticks, it.distance, 0.0, 1.0)) }?.let { it <= 0.0 } ?: true
+			}
 			val usable = found.filter { candidate ->
-				family(candidate.state) != CommissionTracker.Ore.TITANIUM.family || titaniumTarget == null ||
-					titaniumTarget <= 1 || candidate.outcome.blocks + TITANIUM_CLUSTER_SLACK >= titaniumTarget
+				family(candidate.state) != titaniumFamily ||
+					(titaniumMin != null && (candidate.outcome.blocks + TITANIUM_CLUSTER_SLACK >= titaniumMin || chainUsedUp))
 			}
-			val sameFamily = usable.filter { family(it.state) == miningFamily || (titaniumTarget != null && family(it.state) == CommissionTracker.Ore.TITANIUM.family) }
+			val sameFamily = usable.filter { family(it.state) == miningFamily || family(it.state) == titaniumFamily }
 			if (miningFamily != null && sameFamily.isNotEmpty()) sameFamily else usable
 		}
-		/** Candidates by the highest rate they could reach aimed from [from] (fully visible), best first. */
+		/** Candidates by the highest gain they could reach aimed from [from] (fully visible), best first. */
 		fun ranked(from: Vec3, value: (Candidate) -> Double): List<Pair<Candidate, Double>> = candidates
-			.map { it to value(it) / (it.ticks + BREAK_OVERHEAD_TICKS + turnTicks(from, it.direction)) }
+			.map { it to gain(value(it), timeTicks(it.ticks, it.distance, angle(from, it.direction), 1.0)) }
 			.sortedByDescending { it.second }
-		val bestFollowBound by lazy { candidates.maxOfOrNull { it.boundValue / (it.ticks + BREAK_OVERHEAD_TICKS) } ?: 0.0 }
+		val bestFollowBound by lazy {
+			candidates.maxOfOrNull { gain(it.boundValue, timeTicks(it.ticks, it.distance, 0.0, 1.0)) }?.coerceAtLeast(0.0) ?: 0.0
+		}
 
 		/** The best visible follow-up once [first] and its likely spread are bedrock, aimed from [first]. */
 		fun followUpFor(first: BlockPos): Pick? {
@@ -303,7 +320,7 @@ object MiningSpreadAdvisor {
 				val visible = visibility(candidate.pos) ?: break
 				if (visible <= 0.0) continue
 				val result = outcome(candidate.pos, after)
-				val score = rate(result.value, candidate.ticks, visible, turnTicks(from, candidate.direction))
+				val score = gain(result.value, timeTicks(candidate.ticks, candidate.distance, angle(from, candidate.direction), visible))
 				if (score > (bestPick?.score ?: 0.0)) bestPick = Pick(candidate.pos, candidate.state, result.blocks, candidate.ticks, score)
 			}
 			return bestPick
@@ -316,7 +333,8 @@ object MiningSpreadAdvisor {
 			if (after.isBedrock(follow.pos) || !isTarget(follow.pos, after)) return null
 			val result = outcome(follow.pos, after)
 			val ticks = ticks(follow.state)
-			val score = rate(result.value, ticks, visibility(follow.pos) ?: 1.0, turnTicks(direction(first), direction(follow.pos)))
+			val distance = Vec3.atCenterOf(follow.pos).distanceTo(eye)
+			val score = gain(result.value, timeTicks(ticks, distance, angle(direction(first), direction(follow.pos)), visibility(follow.pos) ?: 1.0))
 			return follow.copy(expectedBlocks = result.blocks, ticks = ticks, score = score)
 		}
 		fun refreshed(pick: Pick): Pick = pick.copy(expectedBlocks = outcome(pick.pos, view).blocks, ticks = ticks(pick.state))
@@ -364,17 +382,17 @@ object MiningSpreadAdvisor {
 		if (candidates.isEmpty()) return clear("no ore in reach", keepTravel = true)
 		followUpRetries = 0
 		var chosen: Triple<Candidate, Pick?, Double>? = null
-		var chosenScore = 0.0
+		var chosenScore = Double.NEGATIVE_INFINITY
 		var evaluated = 0
 		for ((candidate, upper) in ranked(look) { it.outcome.value }) {
 			// Exact pruning: no later candidate can beat the best score found so far.
-			if (upper + FOLLOW_UP_WEIGHT * bestFollowBound <= chosenScore || evaluated >= MAX_EVALUATED) break
+			if ((chosen != null && upper + FOLLOW_UP_WEIGHT * bestFollowBound <= chosenScore) || evaluated >= MAX_EVALUATED) break
 			val visible = visibility(candidate.pos) ?: break
 			if (visible <= 0.0) continue
 			evaluated++
 			val follow = followUpFor(candidate.pos)
-			val own = rate(candidate.outcome.value, candidate.ticks, visible, turnTicks(look, candidate.direction))
-			val score = own + FOLLOW_UP_WEIGHT * (follow?.score ?: 0.0)
+			val own = gain(candidate.outcome.value, timeTicks(candidate.ticks, candidate.distance, angle(look, candidate.direction), visible))
+			val score = own + FOLLOW_UP_WEIGHT * max(0.0, follow?.score ?: 0.0)
 			if (score > chosenScore) {
 				chosen = Triple(candidate, follow, own)
 				chosenScore = score
@@ -386,9 +404,9 @@ object MiningSpreadAdvisor {
 			val held = candidates.firstOrNull { it.pos == current.pos }
 			if (held != null) {
 				val heldFollow = keptFollowUp(current.pos, next, nextValid) ?: followUpFor(current.pos)
-				val heldScore = rate(held.outcome.value, held.ticks, visibility(held.pos) ?: 1.0, turnTicks(look, held.direction)) +
-					FOLLOW_UP_WEIGHT * (heldFollow?.score ?: 0.0)
-				if (heldScore >= chosenScore * KEEP_RATIO) {
+				val heldScore = gain(held.outcome.value, timeTicks(held.ticks, held.distance, angle(look, held.direction), visibility(held.pos) ?: 1.0)) +
+					FOLLOW_UP_WEIGHT * max(0.0, heldFollow?.score ?: 0.0)
+				if (heldScore >= chosenScore - KEEP_MARGIN) {
 					publish(refreshed(current), heldFollow, "kept after moving")
 					lockPlayerPos = player.position()
 					return
@@ -398,7 +416,7 @@ object MiningSpreadAdvisor {
 		publish(Pick(winner.pos, winner.state, winner.outcome.blocks, winner.ticks, chosenScore), follow, "recommending ${"%.1f".format(winner.outcome.blocks)} blocks")
 		lockPlayerPos = player.position()
 		lastScoreParts = "value=${"%.2f".format(winner.outcome.value)}, ticks=${winner.ticks}, vis=${"%.2f".format(visibilityCache[winner.pos] ?: 0.0)}, " +
-			"turn=${"%.1f".format(turnTicks(look, winner.direction))}t, own=${"%.3f".format(own)}, follow=${"%.3f".format(follow?.score ?: 0.0)}, " +
+			"turn=${"%.0f".format(Math.toDegrees(angle(look, winner.direction)))}°, dist=${"%.1f".format(winner.distance)}, own=${"%.3f".format(own)}, follow=${"%.3f".format(follow?.score ?: 0.0)}, " +
 			"score=${"%.3f".format(chosenScore)}, speed=${speed(winner.state)?.toInt() ?: "unknown"}, candidates=${candidates.size}, " +
 			"evaluated=$evaluated, visibilityChecks=$visibilityChecks"
 	}
@@ -520,14 +538,20 @@ object MiningSpreadAdvisor {
 	private const val REACH_RADIUS = 6
 	private const val SNAPSHOT_RADIUS = REACH_RADIUS + MiningSpreadFeature.MAX_SPREAD_RING + 1
 	private const val SNAPSHOT_SIDE = SNAPSHOT_RADIUS * 2 + 1
-	/** Fixed cost of every break and the cost of turning, fitted on 2,696 recorded break-to-break gaps. */
+	/** Time model fitted on 4,700 recorded break-to-break gaps (cross-validated by session). */
 	private const val BREAK_OVERHEAD_TICKS = 4.0
-	private const val TURN_TICKS_PER_RADIAN = 5.5
-	/** A barely visible block keeps a quarter of its value; a fully visible face keeps all of it. */
-	private const val VISIBILITY_FLOOR = 0.25
-	private const val FOLLOW_UP_WEIGHT = 0.6
-	/** A still valid pick is kept unless the new best scores more than this much higher. */
-	private const val KEEP_RATIO = 0.85
+	private const val DISTANCE_TICKS_PER_BLOCK = 1.2
+	/** Turning costs nothing up to about 30°, then about 8.5 ticks per radian. */
+	private const val FREE_TURN_RADIANS = 0.5
+	private const val TURN_TICKS_PER_RADIAN = 8.5
+	/** Extra ticks for a block that can barely be seen; a hidden block is harder to hit, not worth less. */
+	private const val HIDDEN_TICKS = 4.3
+	/** Powder per tick while actively mining, measured: what a tick spent elsewhere costs. */
+	private const val RUNNING_RATE = 0.36
+	/** How much the planned follow-up counts; measured against what the break after next really gave. */
+	private const val FOLLOW_UP_WEIGHT = 0.15
+	/** A still valid pick is kept unless the new best gains more than this much more powder. */
+	private const val KEEP_MARGIN = 0.6
 	/** Mining time scale before any Mining Speed is known; only the order between blocks matters then. */
 	private const val ASSUMED_MINING_SPEED = 3000.0
 	private const val DEFAULT_STRENGTH = 500
@@ -536,8 +560,8 @@ object MiningSpreadAdvisor {
 	private const val FOLLOW_UP_RETRY_UPDATES = 4
 	/** Mithril Powder a commission pays out, spread over its required blocks as the worth of each counted block. */
 	private const val COMMISSION_REWARD_POWDER = 500.0
-	/** Titanium blocks a single break should take before the advisor sends the player to it for a commission. */
-	private const val TITANIUM_CLUSTER_TARGET = 3
+	/** Titanium blocks a single break should take (a pair) before the advisor sends the player there. */
+	private const val TITANIUM_MIN_CLUSTER = 2
 	/** Expected blocks just under the target still count, e.g. 2.6 of 3 when the third is likely but not certain. */
 	private const val TITANIUM_CLUSTER_SLACK = 0.5
 	private const val MAX_EVALUATED = 16
