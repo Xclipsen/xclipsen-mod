@@ -1540,11 +1540,19 @@ class XclipsenConfigScreen(
 	}
 
 	private fun adjustTarget(target: Int, key: Int, shift: Boolean): Boolean {
+		val horizontal = if (key == GLFW.GLFW_KEY_LEFT) -1 else if (key == GLFW.GLFW_KEY_RIGHT) 1 else 0
+		val vertical = if (key == GLFW.GLFW_KEY_UP) -1 else if (key == GLFW.GLFW_KEY_DOWN) 1 else 0
+		if (target < SIDEBAR_SEARCH) {
+			// Up and Down move between sidebar entries; Enter or Space selects the focused one.
+			if (vertical == 0) return false
+			val index = (SIDEBAR_SEARCH - 1 - target + vertical).coerceIn(0, sidebarCategories.lastIndex)
+			focusTarget(sidebarTarget(index))
+			ensureTargetVisible(sidebarTarget(index))
+			return true
+		}
 		if (target < 0) return false
 		val row = rows.getOrNull(target / PART_STRIDE) ?: return false
 		val partIndex = target % PART_STRIDE
-		val horizontal = if (key == GLFW.GLFW_KEY_LEFT) -1 else if (key == GLFW.GLFW_KEY_RIGHT) 1 else 0
-		val vertical = if (key == GLFW.GLFW_KEY_UP) -1 else if (key == GLFW.GLFW_KEY_DOWN) 1 else 0
 		if (row.kind == RowKind.CARD || row.kind == RowKind.GROUP) {
 			if (horizontal == 0) return false
 			val expand = horizontal > 0
@@ -1945,7 +1953,8 @@ class XclipsenConfigScreen(
 		/** The sidebar entry shown when the ClickGUI is opened again in this session. */
 		private var lastSidebarEntry = 1
 
-		private const val TITLE = "Xclipsen"
+		/** Already upper case, so the shared window chrome does not allocate a new title string every frame. */
+		private const val TITLE = "XCLIPSEN"
 		private const val ENABLED_LABEL = "Enabled"
 		private const val ENABLED_ENTRY = 0
 		private const val STATUS_HINT = "Click a module to toggle it; > or right-click shows its options. Tab, Enter, arrows, Esc."
