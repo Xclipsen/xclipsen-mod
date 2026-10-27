@@ -48,6 +48,46 @@ object XclipsenWorldRenderUtils {
 		distance: Double,
 	): Vec3 = cameraPos.add(cameraForward(context).scale(distance))
 
+	/** Open faces of [pos] as bits (+x, -x, +y, -y, +z, -z): faces whose neighbour is not a full collision block. */
+	fun openFaceMask(level: net.minecraft.world.level.BlockGetter, pos: net.minecraft.core.BlockPos): Int {
+		var mask = 0
+		val cursor = net.minecraft.core.BlockPos.MutableBlockPos()
+		for ((index, offset) in FACE_OFFSETS.withIndex()) {
+			cursor.setWithOffset(pos, offset[0], offset[1], offset[2])
+			if (!level.getBlockState(cursor).isCollisionShapeFullBlock(level, cursor)) mask = mask or (1 shl index)
+		}
+		return mask
+	}
+
+	/**
+	 * Thin filled slabs on the faces in [faceMask] (see [openFaceMask]), just outside the block. Drawn with a
+	 * depth-tested layer, only the part of each face the player can actually see shows up.
+	 */
+	fun drawFaceOverlay(
+		entry: PoseStack.Pose,
+		consumer: VertexConsumer,
+		pos: net.minecraft.core.BlockPos,
+		faceMask: Int,
+		red: Float,
+		green: Float,
+		blue: Float,
+		alpha: Float,
+	) {
+		val x = pos.x.toFloat()
+		val y = pos.y.toFloat()
+		val z = pos.z.toFloat()
+		val e = FACE_OVERLAY_OFFSET
+		if (faceMask and 1 != 0) drawFilledBox(entry, consumer, x + 1, y, z, x + 1 + e, y + 1, z + 1, red, green, blue, alpha)
+		if (faceMask and 2 != 0) drawFilledBox(entry, consumer, x - e, y, z, x, y + 1, z + 1, red, green, blue, alpha)
+		if (faceMask and 4 != 0) drawFilledBox(entry, consumer, x, y + 1, z, x + 1, y + 1 + e, z + 1, red, green, blue, alpha)
+		if (faceMask and 8 != 0) drawFilledBox(entry, consumer, x, y - e, z, x + 1, y, z + 1, red, green, blue, alpha)
+		if (faceMask and 16 != 0) drawFilledBox(entry, consumer, x, y, z + 1, x + 1, y + 1, z + 1 + e, red, green, blue, alpha)
+		if (faceMask and 32 != 0) drawFilledBox(entry, consumer, x, y, z - e, x + 1, y + 1, z, red, green, blue, alpha)
+	}
+
+	private val FACE_OFFSETS = arrayOf(intArrayOf(1, 0, 0), intArrayOf(-1, 0, 0), intArrayOf(0, 1, 0), intArrayOf(0, -1, 0), intArrayOf(0, 0, 1), intArrayOf(0, 0, -1))
+	private const val FACE_OVERLAY_OFFSET = 0.003f
+
 	fun drawFilledBox(
 		entry: PoseStack.Pose,
 		consumer: VertexConsumer,

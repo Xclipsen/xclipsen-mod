@@ -139,6 +139,7 @@ class XclipsenIrcBridgeClient : ClientModInitializer {
 			PickaxeAbilityCooldownFeature.onIncomingGameMessage(message, overlay)
 			PickobulusLearning.onIncomingGameMessage(message, overlay)
 			MiningSpeedTracker.onIncomingGameMessage(message, overlay)
+			CommissionTracker.onIncomingGameMessage(message, overlay)
 			ChimeraBookDropEffectsFeature.onIncomingGameMessage(message, overlay)
 			ProfilesFeature.onIncomingGameMessage(message, overlay)
 			if (!overlay) WaypointFeature.onChatMessage(message)
@@ -174,6 +175,7 @@ class XclipsenIrcBridgeClient : ClientModInitializer {
 		LevelRenderEvents.AFTER_TRANSLUCENT_FEATURES.register { context -> M5Feature.render(context) }
 		LevelRenderEvents.AFTER_TRANSLUCENT_FEATURES.register { context -> PickobulusHelperFeature.render(context) }
 		LevelRenderEvents.AFTER_TRANSLUCENT_FEATURES.register { context -> MiningSpreadFeature.render(context) }
+		LevelRenderEvents.AFTER_TRANSLUCENT_FEATURES.register { context -> CommissionsFeature.render(context) }
 		LevelRenderEvents.AFTER_TRANSLUCENT_FEATURES.register { context -> FireFreezeFeature.render(context) }
 		LevelRenderEvents.AFTER_TRANSLUCENT_FEATURES.register { context -> BlazeSlayerFeature.render(context) }
 		LevelRenderEvents.AFTER_TRANSLUCENT_FEATURES.register { context -> CustomEspFeature.render(context) }
@@ -361,6 +363,7 @@ class XclipsenIrcBridgeClient : ClientModInitializer {
 							.then(devStatusCommand("pickaxecd", PickaxeAbilityCooldownFeature::statusLine))
 							.then(devStatusCommand("pickobulus", PickobulusHelperFeature::statusLine))
 							.then(devStatusCommand("miningspread", MiningSpreadFeature::statusLine))
+							.then(devStatusCommand("commissions", CommissionsFeature::statusLine))
 							.then(devStatusCommand("mineshaftautowarp", MineshaftAutoWarpFeature::statusLine))
 							.then(devStatusCommand("deployable", DeploybleFeature::statusLine))
 							.then(devStatusCommand("mobmodel", MobModelFeature::statusLine))
@@ -917,6 +920,8 @@ class XclipsenIrcBridgeClient : ClientModInitializer {
 		M5Feature.onTick(client)
 		PickaxeAbilityCooldownFeature.onTick(client)
 		PickobulusHelperFeature.onTick(client)
+		CommissionTracker.onTick(client)
+		CommissionsFeature.onTick(client)
 		MiningSpreadFeature.onTick(client)
 		SlayerFeature.onTick(client)
 		BlazeSlayerFeature.onTick(client)
@@ -1017,6 +1022,8 @@ class XclipsenIrcBridgeClient : ClientModInitializer {
 		PickaxeAbilityCooldownFeature.onWorldChange()
 		PickobulusHelperFeature.onWorldChange()
 		MiningSpreadFeature.onWorldChange()
+		CommissionsFeature.onWorldChange()
+		CommissionTracker.reset()
 		FireFreezeFeature.onWorldChange()
 		MineshaftAutoWarpFeature.onDisconnect()
 		HideonleafShardTracker.onWorldChange()

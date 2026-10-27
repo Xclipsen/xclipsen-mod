@@ -1,5 +1,6 @@
 package de.xclipsen.ircbridge.mixin
 
+import de.xclipsen.ircbridge.CommissionsFeature
 import de.xclipsen.ircbridge.CustomEspFeature
 import de.xclipsen.ircbridge.MiningSpreadFeature
 import de.xclipsen.ircbridge.PickobulusLearning
@@ -28,5 +29,6 @@ abstract class LevelChunkMixin {
 		PurpleTerracottaHighlightFeature.onBlockStateChanged(pos, oldState, newState)
 		MiningSpreadFeature.onBlockStateChanged(pos, oldState, newState)
 		PickobulusLearning.onBlockStateChanged(pos, oldState, newState)
+		CommissionsFeature.onBlockStateChanged(pos, oldState, newState)
 	}
 }

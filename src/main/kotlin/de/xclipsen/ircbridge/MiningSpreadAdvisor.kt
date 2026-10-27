@@ -3,6 +3,7 @@ package de.xclipsen.ircbridge
 import net.fabricmc.fabric.api.client.rendering.v1.level.LevelRenderContext
 import net.minecraft.client.Minecraft
 import net.minecraft.client.render.XclipsenRenderLayers
+import net.minecraft.client.renderer.rendertype.RenderTypes
 import net.minecraft.core.BlockPos
 import net.minecraft.world.level.ClipContext
 import net.minecraft.world.level.block.Blocks
@@ -54,6 +55,11 @@ object MiningSpreadAdvisor {
 	private var best: Pick? = null
 	private var followUp: Pick? = null
 	private var bestLabel = ""
+	private var bestFaces = 0
+	/** A Titanium cluster worth walking to for a commission, outside reach; drawn with a tracer and a distance label. */
+	private var travel: BlockPos? = null
+	private var travelLabel = ""
+	private var followUpFaces = 0
 	private var followUpLabel = ""
 	private var lastState = "idle"
 	private var lastScoreParts = "none"
@@ -86,6 +92,22 @@ object MiningSpreadAdvisor {
 		val view = View()
 		val families = IdentityHashMap<BlockState, String>()
 		fun family(state: BlockState?): String? = state?.let { families.getOrPut(it) { HypixelOres.spreadFamily(it) ?: NO_FAMILY } }?.takeIf { it != NO_FAMILY }
+		// Active Mithril/Titanium commissions (zone ones only in their zone) add their reward per counted block: about
+		// 500 Mithril Powder for the whole commission, so 2 per block of a 250-block one and 50 per Titanium of a 10-one.
+		val config = XclipsenIrcBridgeClient.instance?.config()
+		val oreCommissions = if (config?.commissionsModuleEnabled == true && config.commissionsAdvisorEnabled) CommissionTracker.activeOreCommissions() else emptyList()
+		val commissionBonus = HashMap<String, Double>()
+		for (commission in oreCommissions) {
+			val required = commission.required ?: continue
+			commissionBonus.merge(commission.ore!!.family, COMMISSION_REWARD_POWDER / required, Double::plus)
+		}
+		val titaniumLeft = oreCommissions.filter { it.ore == CommissionTracker.Ore.TITANIUM }.mapNotNull { it.left }.minOrNull()
+		val waitForTitaniumClusters = config?.commissionsTitaniumWait != false
+		fun valueOf(state: BlockState): Double = HypixelOres.value(state) + (family(state)?.let { commissionBonus[it] } ?: 0.0)
+		/** Titanium a break should take before the advisor sends the player there; null without a Titanium commission. */
+		fun titaniumTargetFor(left: Int?, wait: Boolean): Int? = left?.let {
+			if (!wait) 1 else minOf(it, TITANIUM_CLUSTER_TARGET, 1 + (MiningSpreadFeature.expectedExtraBlocks(CommissionTracker.Ore.TITANIUM.family) ?: DEFAULT_EXTRA_BLOCKS).toInt())
+		}
 		val extraByFamily = HashMap<String, Double>()
 		// Until the spread is known (Stats menu or measured breaks), a middling spread keeps the tiers from dominating.
 		fun expectedExtra(family: String): Double =
@@ -136,12 +158,12 @@ object MiningSpreadAdvisor {
 			val extra = expectedExtra(family(state) ?: return Outcome(0.0, 0.0))
 			var remaining = extra
 			var blocks = 1.0
-			var value = HypixelOres.value(state)
+			var value = valueOf(state)
 			for (ring in rings ?: eligibleRings(pos, inView, stopAfter = ceil(extra).toInt())) {
 				if (remaining <= 0.0) break
 				val chance = min(1.0, remaining / ring.size)
 				blocks += chance * ring.size
-				value += chance * ring.sumOf { member -> inView.state(member)?.let(HypixelOres::value) ?: 0.0 }
+				value += chance * ring.sumOf { member -> inView.state(member)?.let(::valueOf) ?: 0.0 }
 				remaining -= ring.size
 			}
 			return Outcome(blocks, value)
@@ -202,6 +224,31 @@ object MiningSpreadAdvisor {
 		fun rate(value: Double, ticks: Int, visible: Double, turn: Double): Double =
 			value * (VISIBILITY_FLOOR + (1.0 - VISIBILITY_FLOOR) * visible) / (ticks + BREAK_OVERHEAD_TICKS + turn)
 
+		travel = null
+		titaniumTargetFor(titaniumLeft, waitForTitaniumClusters)?.let { target ->
+			// Nearest Titanium where one break takes enough of them; in reach the normal pick handles it.
+			val titanium = CommissionTracker.Ore.TITANIUM.family
+			val extra = expectedExtra(titanium)
+			CommissionsFeature.titaniumBlocks(level).asSequence()
+				.map { pos ->
+					var neighbours = 0
+					for (dx in -1..1) for (dy in -1..1) for (dz in -1..1) {
+						if (dx == 0 && dy == 0 && dz == 0 || !MiningSpreadFeature.isEligible(dy, pos.y, playerY)) continue
+						val other = pos.offset(dx, dy, dz)
+						if (HypixelOres.family(level.getBlockState(other)) == titanium &&
+							FACES.any { (fx, fy, fz) -> level.getBlockState(other.offset(fx, fy, fz)).isAir }) neighbours++
+					}
+					pos to 1.0 + min(extra, neighbours.toDouble())
+				}
+				.filter { (_, blocks) -> target <= 1 || blocks + TITANIUM_CLUSTER_SLACK >= target }
+				.minByOrNull { (pos, _) -> pos.distSqr(player.blockPosition()) }
+				?.takeIf { (pos, _) -> AABB(pos).distanceToSqr(eye) > reach * reach }
+				?.let { (pos, blocks) ->
+					travel = pos
+					travelLabel = "Go · Titanium ×${"%.0f".format(blocks)} · ${Vec3.atCenterOf(pos).distanceTo(eye).toInt()}m"
+				}
+		}
+
 		val hit = client.hitResult as? BlockHitResult
 		val attacked = hit?.takeIf { client.options.keyAttack.isDown && it.type == HitResult.Type.BLOCK }?.blockPos?.immutable()
 		// The block the crosshair is on stays valid even if no sample ray reaches it.
@@ -224,12 +271,20 @@ object MiningSpreadAdvisor {
 				val rings = eligibleRings(pos, view, stopAfter = Int.MAX_VALUE)
 				// Bedrock from an earlier break can push the spread out to better blocks further away, so the bound
 				// assumes every expected extra block is the best eligible one.
-				val bestMember = rings.maxOfOrNull { ring -> ring.maxOf { view.state(it)?.let(HypixelOres::value) ?: 0.0 } } ?: 0.0
-				val bound = HypixelOres.value(state) + expectedExtra(family(state)!!) * bestMember
+				val bestMember = rings.maxOfOrNull { ring -> ring.maxOf { view.state(it)?.let(::valueOf) ?: 0.0 } } ?: 0.0
+				val bound = valueOf(state) + expectedExtra(family(state)!!) * bestMember
 				found += Candidate(pos, state, outcome(pos, view, rings), ticks(state), direction(pos), bound)
 			}
-			val sameFamily = found.filter { family(it.state) == miningFamily }
-			if (miningFamily != null && sameFamily.isNotEmpty()) sameFamily else found
+			// A Titanium commission makes Titanium worth a detour, but only once a break takes several at once: one block
+			// alone wastes the Mining Spread (Titanium only spreads into Titanium), so the advisor waits until enough
+			// Titanium has appeared next to each other — unless the commission only needs one more.
+			val titaniumTarget = titaniumTargetFor(titaniumLeft, waitForTitaniumClusters)
+			val usable = found.filter { candidate ->
+				family(candidate.state) != CommissionTracker.Ore.TITANIUM.family || titaniumTarget == null ||
+					titaniumTarget <= 1 || candidate.outcome.blocks + TITANIUM_CLUSTER_SLACK >= titaniumTarget
+			}
+			val sameFamily = usable.filter { family(it.state) == miningFamily || (titaniumTarget != null && family(it.state) == CommissionTracker.Ore.TITANIUM.family) }
+			if (miningFamily != null && sameFamily.isNotEmpty()) sameFamily else usable
 		}
 		/** Candidates by the highest rate they could reach aimed from [from] (fully visible), best first. */
 		fun ranked(from: Vec3, value: (Candidate) -> Double): List<Pair<Candidate, Double>> = candidates
@@ -268,7 +323,9 @@ object MiningSpreadAdvisor {
 		fun publish(nextPick: Pick, follow: Pick?, state: String) {
 			best = nextPick
 			followUp = follow
-			// Labels are built here, not per frame.
+			// Labels and open faces are worked out here, not per frame.
+			bestFaces = XclipsenWorldRenderUtils.openFaceMask(level, nextPick.pos)
+			followUpFaces = follow?.let { XclipsenWorldRenderUtils.openFaceMask(level, it.pos) } ?: 0
 			bestLabel = "Next · ${label(nextPick, speedKnown)}"
 			followUpLabel = follow?.let { "Then · ${label(it, speedKnown)}" }.orEmpty()
 			lastState = state
@@ -304,7 +361,7 @@ object MiningSpreadAdvisor {
 			}
 		}
 
-		if (candidates.isEmpty()) return clear("no ore in reach")
+		if (candidates.isEmpty()) return clear("no ore in reach", keepTravel = true)
 		followUpRetries = 0
 		var chosen: Triple<Candidate, Pick?, Double>? = null
 		var chosenScore = 0.0
@@ -323,7 +380,7 @@ object MiningSpreadAdvisor {
 				chosenScore = score
 			}
 		}
-		val (winner, follow, own) = chosen ?: return clear("no visible ore")
+		val (winner, follow, own) = chosen ?: return clear("no visible ore", keepTravel = true)
 		// A still valid pick (the player walked a little) only gives way to a clearly better block.
 		if (current != null && currentValid && current.pos != winner.pos) {
 			val held = candidates.firstOrNull { it.pos == current.pos }
@@ -347,18 +404,27 @@ object MiningSpreadAdvisor {
 	}
 
 	fun render(context: LevelRenderContext) {
+		renderTravel(context)
 		val first = best ?: return
+		val config = XclipsenIrcBridgeClient.instance?.config() ?: return
+		val follow = followUp?.takeIf { config.miningSpreadAdvisorFollowUp }
 		val cameraPos = context.levelState().cameraRenderState.pos
 		val matrices = context.poseStack()
 		val consumers = context.bufferSource()
 		val lineLayer = XclipsenRenderLayers.getXrayLine(LINE_WIDTH.toDouble())
-		val fillLayer = XclipsenRenderLayers.getXrayFill()
+		// Visible Faces mode tints only the open faces with depth testing, so just the part in sight is coloured.
+		val faceMode = config.miningSpreadAdvisorFaceOverlay
+		val fillLayer = if (faceMode) RenderTypes.debugFilledBox() else XclipsenRenderLayers.getXrayFill()
 		val fill = consumers.getBuffer(fillLayer)
 		val lines = consumers.getBuffer(lineLayer)
 		matrices.pushPose()
 		matrices.translate(-cameraPos.x, -cameraPos.y, -cameraPos.z)
-		fun box(pos: BlockPos, color: Int, fillAlpha: Float) {
+		fun mark(pos: BlockPos, faces: Int, color: Int, fillAlpha: Float) {
 			val channels = ClientColor.rgbFloatChannels(color)
+			if (faceMode) {
+				XclipsenWorldRenderUtils.drawFaceOverlay(matrices.last(), fill, pos, faces, channels.red, channels.green, channels.blue, fillAlpha + FACE_ALPHA_BOOST)
+				return
+			}
 			val bounds = AABB(pos).inflate(BOX_INFLATE)
 			XclipsenWorldRenderUtils.drawFilledBox(
 				matrices.last(), fill, bounds.minX.toFloat(), bounds.minY.toFloat(), bounds.minZ.toFloat(), bounds.maxX.toFloat(), bounds.maxY.toFloat(), bounds.maxZ.toFloat(),
@@ -366,29 +432,52 @@ object MiningSpreadAdvisor {
 			)
 			XclipsenWorldRenderUtils.drawBox(matrices.last(), lines, bounds, channels.red, channels.green, channels.blue, 1.0f, LINE_WIDTH)
 		}
-		followUp?.let { box(it.pos, NEXT_COLOR, NEXT_FILL_ALPHA) }
-		box(first.pos, BEST_COLOR, BEST_FILL_ALPHA)
-		// Tracer from just in front of the crosshair to the next block, so it can be found when it is off screen.
-		val tracerStart = XclipsenWorldRenderUtils.crosshairStart(context, cameraPos, TRACER_START_OFFSET)
-		val tracerChannels = ClientColor.rgbFloatChannels(BEST_COLOR)
-		XclipsenWorldRenderUtils.drawLine(matrices.last(), lines, tracerStart, Vec3.atCenterOf(first.pos), tracerChannels.red, tracerChannels.green, tracerChannels.blue, TRACER_ALPHA, LINE_WIDTH)
-		// A second leg from the next block to the follow-up shows the planned order.
-		followUp?.let {
-			val followChannels = ClientColor.rgbFloatChannels(NEXT_COLOR)
-			XclipsenWorldRenderUtils.drawLine(matrices.last(), lines, Vec3.atCenterOf(first.pos), Vec3.atCenterOf(it.pos), followChannels.red, followChannels.green, followChannels.blue, TRACER_ALPHA, LINE_WIDTH)
+		follow?.let { mark(it.pos, followUpFaces, NEXT_COLOR, NEXT_FILL_ALPHA) }
+		mark(first.pos, bestFaces, BEST_COLOR, BEST_FILL_ALPHA)
+		if (config.miningSpreadAdvisorTracer) {
+			// Tracer from just in front of the crosshair to the next block, so it can be found when it is off screen.
+			val tracerStart = XclipsenWorldRenderUtils.crosshairStart(context, cameraPos, TRACER_START_OFFSET)
+			val tracerChannels = ClientColor.rgbFloatChannels(BEST_COLOR)
+			XclipsenWorldRenderUtils.drawLine(matrices.last(), lines, tracerStart, Vec3.atCenterOf(first.pos), tracerChannels.red, tracerChannels.green, tracerChannels.blue, TRACER_ALPHA, LINE_WIDTH)
+			// A second leg from the next block to the follow-up shows the planned order.
+			follow?.let {
+				val followChannels = ClientColor.rgbFloatChannels(NEXT_COLOR)
+				XclipsenWorldRenderUtils.drawLine(matrices.last(), lines, Vec3.atCenterOf(first.pos), Vec3.atCenterOf(it.pos), followChannels.red, followChannels.green, followChannels.blue, TRACER_ALPHA, LINE_WIDTH)
+			}
 		}
 		consumers.endBatch(fillLayer)
 		consumers.endBatch(lineLayer)
 		matrices.popPose()
 		XclipsenWorldRenderUtils.drawWorldLabel(context, bestLabel, Vec3.atCenterOf(first.pos).add(0.0, LABEL_HEIGHT, 0.0), color = LABEL_COLOR)
-		followUp?.let { XclipsenWorldRenderUtils.drawWorldLabel(context, followUpLabel, Vec3.atCenterOf(it.pos).add(0.0, LABEL_HEIGHT, 0.0), color = NEXT_LABEL_COLOR) }
+		follow?.let { XclipsenWorldRenderUtils.drawWorldLabel(context, followUpLabel, Vec3.atCenterOf(it.pos).add(0.0, LABEL_HEIGHT, 0.0), color = NEXT_LABEL_COLOR) }
+	}
+
+	/** The walk-to Titanium cluster: a box through walls, a tracer from the crosshair and "Go · Titanium ×3 · 12m". */
+	private fun renderTravel(context: LevelRenderContext) {
+		val target = travel ?: return
+		val cameraPos = context.levelState().cameraRenderState.pos
+		val matrices = context.poseStack()
+		val consumers = context.bufferSource()
+		val lineLayer = XclipsenRenderLayers.getXrayLine(LINE_WIDTH.toDouble())
+		val lines = consumers.getBuffer(lineLayer)
+		val channels = ClientColor.rgbFloatChannels(TRAVEL_COLOR)
+		matrices.pushPose()
+		matrices.translate(-cameraPos.x, -cameraPos.y, -cameraPos.z)
+		XclipsenWorldRenderUtils.drawBox(matrices.last(), lines, AABB(target).inflate(BOX_INFLATE), channels.red, channels.green, channels.blue, 1.0f, LINE_WIDTH)
+		val tracerStart = XclipsenWorldRenderUtils.crosshairStart(context, cameraPos, TRACER_START_OFFSET)
+		XclipsenWorldRenderUtils.drawLine(matrices.last(), lines, tracerStart, Vec3.atCenterOf(target), channels.red, channels.green, channels.blue, TRACER_ALPHA, LINE_WIDTH)
+		consumers.endBatch(lineLayer)
+		matrices.popPose()
+		XclipsenWorldRenderUtils.drawWorldLabel(context, travelLabel, Vec3.atCenterOf(target).add(0.0, LABEL_HEIGHT, 0.0), color = TRAVEL_LABEL_COLOR)
 	}
 
 	/** "3.6" expected blocks, plus "· 8t" when the Mining Speed is known. */
 	private fun label(pick: Pick, showTicks: Boolean): String =
 		"%.1f".format(pick.expectedBlocks) + (pick.ticks?.takeIf { showTicks }?.let { " · ${it}t" } ?: "")
 
-	fun clear(reason: String) {
+	/** Drops the picks; [keepTravel] keeps a walk-to Titanium target found in the same update (no ore in reach). */
+	fun clear(reason: String, keepTravel: Boolean = false) {
+		if (!keepTravel) travel = null
 		best = null
 		followUp = null
 		lockPlayerPos = null
@@ -445,6 +534,12 @@ object MiningSpreadAdvisor {
 	/** Expected extra blocks before the spread is known. */
 	private const val DEFAULT_EXTRA_BLOCKS = 1.5
 	private const val FOLLOW_UP_RETRY_UPDATES = 4
+	/** Mithril Powder a commission pays out, spread over its required blocks as the worth of each counted block. */
+	private const val COMMISSION_REWARD_POWDER = 500.0
+	/** Titanium blocks a single break should take before the advisor sends the player to it for a commission. */
+	private const val TITANIUM_CLUSTER_TARGET = 3
+	/** Expected blocks just under the target still count, e.g. 2.6 of 3 when the third is likely but not certain. */
+	private const val TITANIUM_CLUSTER_SLACK = 0.5
 	private const val MAX_EVALUATED = 16
 	private const val MAX_VISIBILITY_CHECKS = 48
 	/** Ray targets per face: its centre and four points towards the corners. */
@@ -461,11 +556,16 @@ object MiningSpreadAdvisor {
 	private const val LABEL_HEIGHT = 0.85
 	private const val BEST_FILL_ALPHA = 0.32f
 	private const val NEXT_FILL_ALPHA = 0.12f
+	/** Face overlays sit on the block, so they need a bit more opacity than the see-through boxes to read well. */
+	private const val FACE_ALPHA_BOOST = 0.15f
 
 	// Feature-local colours: green for the block to mine now, a cooler teal for the planned follow-up, so both stay
 	// distinct from the yellow-to-red spread preview drawn around them.
 	private const val BEST_COLOR = 0x3DFF6E
 	private const val NEXT_COLOR = 0x2FB3A3
+	// Gold for a Titanium cluster to walk to, apart from the green/teal picks in reach.
+	private const val TRAVEL_COLOR = 0xFFC83D
+	private const val TRAVEL_LABEL_COLOR = 0xFFFFC83D.toInt()
 	private const val LABEL_COLOR = 0xFF3DFF6E.toInt()
 	private const val NEXT_LABEL_COLOR = 0xFF2FB3A3.toInt()
 }

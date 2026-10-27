@@ -8,6 +8,7 @@ object XclipsenHudManager {
 	val elements: List<XclipsenHudElement> = listOf(
 		IrcChatTabHudElement,
 		ActiveProfileHudElement,
+		CommissionsHudElement,
 		InventoryPreviewHudElement,
 		HideonleafLostFightHudElement,
 		HideonleafShardTrackerHudElement,

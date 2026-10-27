@@ -579,11 +579,8 @@ object CustomEspFeature {
 			if (hasSidebarMiningEvent(scoreboardLines, "Raffle")) add("sidebar")
 			if (hasBossbarEvent(bossbarLines, "Raffle")) add("bossbar")
 		}
-		return tabLines.mapNotNullTo(linkedSetOf()) { line ->
-			val match = COMMISSION_PROGRESS_PATTERN.matchEntire(line) ?: return@mapNotNullTo null
-			val progress = match.groupValues[2]
-			if (progress.equals("DONE", ignoreCase = true)) null else EspRule.cleanText(match.groupValues[1], 64)
-		}
+		// The shared tracker reads only the Commissions widget and understands decimal percentages ("78.8%").
+		return CommissionTracker.activeNames().mapTo(linkedSetOf()) { EspRule.cleanText(it, 64) }
 	}
 
 	private fun hasTabMiningEvent(lines: List<String>, event: String): Boolean = lines.any { line ->
@@ -920,5 +917,4 @@ object CustomEspFeature {
 	private const val GOBLIN_RAID_SLAYER_COMMISSION = "Goblin Raid Slayer"
 	private const val TITANIUM_BLOCK_ID = "minecraft:polished_diorite"
 	private const val TITANIUM_COMMISSION_SUFFIX = "Titanium"
-	private val COMMISSION_PROGRESS_PATTERN = Regex("^(.{1,64}):\\s*(\\d{1,3}%|DONE)$", RegexOption.IGNORE_CASE)
 }
