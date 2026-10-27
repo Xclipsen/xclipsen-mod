@@ -25,6 +25,7 @@
 - Sound volumes above 1.00 now actually play louder for every configurable sound.
 - Mousemat's hotbar unlock now waits three seconds after the snap, so switching back to the farming tool keeps the lock.
 - Pest Timer shows a large PEST SWAP title with a seconds countdown until pests can spawn (it disappears once you open the Loadouts menu) and a PESTS! title with the count and plot plus the pest sound when pests spawn; both have their own toggle.
+- Pest Timer also stops its repeat and the PEST SWAP countdown when "You equipped …!" appears, so a loadout swapped by keybind ends them even when the Loadouts menu closes too quickly to notice.
 - Added the Auto Set Spawn module: in your own Garden, commands that leave the island (`/warp <not garden>`, `/hub`, `/is`, `/visit`, `/lobby`, `/l`, `/play`) wait for `/setspawn` first, and a server restart announcement sets the spawn right away and once more in the last ten seconds of the sidebar countdown.
 - Mousemat locks the camera again after `Warping...` lands you in your own Garden and you stand on the ground, so warping back to the start of a farm no longer needs a new snap; leaving the ground, Plot or Barn teleports and the hotbar option still unlock it.
 - Profiles' Auto Close Loadout Menu now closes the menu right after the loadout click, like Shizo, instead of waiting for the equip message, and the new Prevent Reopen option suppresses a menu Hypixel reopens right after, exactly like Shizo.

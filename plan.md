@@ -412,6 +412,7 @@ This draft implementation is retained as history and superseded by the Skyblocke
 
 ## Validation Log
 
+- 2026-10-27: Pest Timer stops repeating and its PEST SWAP countdown on the chat line "You equipped <loadout>!" (formatting stripped, own Garden only), like opening the Loadouts menu. `./gradlew jar` passed with Temurin JDK 25 and `./gradlew copyPrismMods` deployed `xclipsen-mod-1.1.0.jar` to `26.1.2 Normal für clippy`; the in-game stop remains a manual check.
 - 2026-10-26: Next Block Advisor weighted scoring with measured Mining Speed. `./gradlew jar` passed with Temurin JDK 25 and `./gradlew copyPrismMods` deployed `xclipsen-mod-1.1.0.jar` to `26.1.2 Normal für clippy`. Recommendation quality, measured vs tab Mining Speed (dev status line), Mining Speed Boost handling and frame time remain manual in-game checks.
 - 2026-10-26: Added the Custom ESP Skin target with the nearby-skin picker and the coloured dev status output. `./gradlew jar` passed with Temurin JDK 25 and `./gradlew copyPrismMods` deployed `xclipsen-mod-1.1.0.jar` to `26.1.2 Normal für clippy`. Skin detection on NPCs, mobs and armor stands, the head previews and the formatted status output remain manual in-game checks.
 - 2026-10-26: The Next Block Advisor draws a second tracer leg from the next block to the follow-up in the follow-up colour. `./gradlew jar` passed with Temurin JDK 25 and `./gradlew copyPrismMods` deployed `xclipsen-mod-1.1.0.jar` to `26.1.2 Normal für clippy`; the line remains a manual in-game check.

@@ -45,6 +45,7 @@ object PestTimerFeature {
 
 	// Hypixel puts a pest glyph between the count and "Pest", so allow a few non-word characters there.
 	private val spawnPattern = Regex("^[A-Z]+! (?<count>A|\\d{1,2})\\W{0,4}Pests? (?:has appeared|have spawned) in (?<location>Plot - [^!]{1,24}|The Barn)!$")
+	private val equippedPattern = Regex("^You equipped .{1,48}!$")
 	private val offlineSpawnPattern = Regex("^[A-Z]+! While you were offline,\\W{0,4}Pests? spawned in Plots? [^!]{1,80}!$")
 	private val tabCooldownPattern = Regex("^Cooldown: (?:(?<minutes>\\d{1,2})m)? ?(?:(?<seconds>\\d{1,2})s)?$")
 	private val tabReadyPattern = Regex("^Cooldown: (?:READY|MAX PESTS)$")
@@ -82,6 +83,14 @@ object PestTimerFeature {
 		if (!config.pestTimerModuleEnabled || !LocationTracker.isOnOwnGarden) return
 		// Hypixel embeds legacy section-sign colors in the text, e.g. "§6§lYUCK! §25 §2 Pest §7have spawned in ...".
 		val text = plainText(message.string).take(MAX_SERVER_MESSAGE_LENGTH)
+		// "You equipped Spawning!": a loadout swap done by keybind or another mod, without the Loadouts menu staying open.
+		if (equippedPattern.matches(text)) {
+			Minecraft.getInstance().execute {
+				if (repeating) stopRepeating("loadout-equipped")
+				stopCountdown()
+			}
+			return
+		}
 		val liveSpawn = spawnPattern.matchEntire(text)
 		if (liveSpawn == null && !offlineSpawnPattern.matches(text)) return
 		Minecraft.getInstance().execute {
