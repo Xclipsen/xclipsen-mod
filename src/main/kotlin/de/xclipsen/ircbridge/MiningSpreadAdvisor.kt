@@ -437,10 +437,10 @@ object MiningSpreadAdvisor {
 		val lines = consumers.getBuffer(lineLayer)
 		matrices.pushPose()
 		matrices.translate(-cameraPos.x, -cameraPos.y, -cameraPos.z)
-		fun mark(pos: BlockPos, faces: Int, color: Int, fillAlpha: Float) {
+		fun mark(pos: BlockPos, faces: Int, color: Int, fillAlpha: Float, faceAlpha: Float) {
 			val channels = ClientColor.rgbFloatChannels(color)
 			if (faceMode) {
-				XclipsenWorldRenderUtils.drawFaceOverlay(matrices.last(), fill, pos, faces, channels.red, channels.green, channels.blue, fillAlpha + FACE_ALPHA_BOOST)
+				XclipsenWorldRenderUtils.drawFaceOverlay(matrices.last(), fill, pos, faces, channels.red, channels.green, channels.blue, faceAlpha)
 				return
 			}
 			val bounds = AABB(pos).inflate(BOX_INFLATE)
@@ -450,8 +450,8 @@ object MiningSpreadAdvisor {
 			)
 			XclipsenWorldRenderUtils.drawBox(matrices.last(), lines, bounds, channels.red, channels.green, channels.blue, 1.0f, LINE_WIDTH)
 		}
-		follow?.let { mark(it.pos, followUpFaces, NEXT_COLOR, NEXT_FILL_ALPHA) }
-		mark(first.pos, bestFaces, BEST_COLOR, BEST_FILL_ALPHA)
+		follow?.let { mark(it.pos, followUpFaces, NEXT_COLOR, NEXT_FILL_ALPHA, FOLLOW_UP_FACE_ALPHA) }
+		mark(first.pos, bestFaces, BEST_COLOR, BEST_FILL_ALPHA, BEST_FACE_ALPHA)
 		if (config.miningSpreadAdvisorTracer) {
 			// Tracer from just in front of the crosshair to the next block, so it can be found when it is off screen.
 			val tracerStart = XclipsenWorldRenderUtils.crosshairStart(context, cameraPos, TRACER_START_OFFSET)
@@ -580,8 +580,9 @@ object MiningSpreadAdvisor {
 	private const val LABEL_HEIGHT = 0.85
 	private const val BEST_FILL_ALPHA = 0.32f
 	private const val NEXT_FILL_ALPHA = 0.12f
-	/** Face overlays sit on the block, so they need a bit more opacity than the see-through boxes to read well. */
-	private const val FACE_ALPHA_BOOST = 0.15f
+	/** Visible Faces fills the faces solidly; the follow-up stays a little lighter so the order is clear. */
+	private const val BEST_FACE_ALPHA = 0.92f
+	private const val FOLLOW_UP_FACE_ALPHA = 0.7f
 
 	// Feature-local colours: green for the block to mine now, a cooler teal for the planned follow-up, so both stay
 	// distinct from the yellow-to-red spread preview drawn around them.

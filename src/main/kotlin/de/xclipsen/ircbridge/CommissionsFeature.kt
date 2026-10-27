@@ -273,7 +273,8 @@ object CommissionsFeature {
 	private const val MAX_HIGHLIGHTS = 160
 	private const val LINE_WIDTH = 2.0f
 	private const val BOX_INFLATE = 0.003
-	private const val FACE_ALPHA = 0.38f
+	/** Visible Faces fills each face solidly, like a recoloured block. */
+	private const val FACE_ALPHA = 0.92f
 
 	// Feature-local colours: white-blue for Titanium (polished diorite is pale), aqua-green for Mithril.
 	private const val TITANIUM_COLOR = 0xE8F0FF
