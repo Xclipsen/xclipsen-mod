@@ -1128,8 +1128,79 @@ object HideonleafShardTrackerHudElement : XclipsenHudElement(
 	override fun defaultY(context: GuiGraphicsExtractor): Float = 80f
 
 	override fun draw(context: GuiGraphicsExtractor, example: Boolean): Tuple<Float, Float> {
-		val client   = Minecraft.getInstance()
-		val renderer = client.font
+		val renderer = Minecraft.getInstance().font
+		val layout = layout(example)
+
+		// Store click bounds so handleClick() knows where the toggle is
+		if (!example) refreshToggleBounds(layout.totalWidth)
+
+		// ── Render cached lines ───────────────────────────────────────
+		var y = PADDING
+		for (line in layout.lines) {
+			if (line.isSeparator) {
+				y += LINE_HEIGHT
+				continue
+			}
+
+			var x = if (line.centered) (layout.totalWidth - line.segmentsWidth) / 2 else PADDING
+			for (seg in line.segments) {
+				context.text(renderer, seg.text, x, y, seg.color, true)
+				x += seg.width
+			}
+			y += LINE_HEIGHT
+		}
+
+		return layout.totalWidth.toFloat() to layout.totalHeight.toFloat()
+	}
+
+	// ── Layout cache ──────────────────────────────────────────────────
+	// Building the lines formats coins, durations and sorts the items, so it runs at most every LAYOUT_REFRESH_MS
+	// (the time string changes once per second) or right away when the view or pause state changes, not every frame.
+
+	private const val LAYOUT_REFRESH_MS = 250L
+
+	private class RenderedSegment(val text: String, val color: Int, val width: Int)
+
+	private class RenderedLine(val segments: List<RenderedSegment>, val segmentsWidth: Int, val centered: Boolean, val isSeparator: Boolean)
+
+	private class Layout(val lines: List<RenderedLine>, val totalWidth: Int, val totalHeight: Int, val stateKey: Int, val builtAt: Long)
+
+	private var liveLayout: Layout? = null
+	private var exampleLayout: Layout? = null
+
+	private fun layout(example: Boolean): Layout {
+		val stateKey = (if (HideonleafShardTracker.showingSession) 1 else 0) or
+			(if (HideonleafShardTracker.afkPauseActive) 2 else 0) or
+			(if (HideonleafShardTracker.isTimerPaused) 4 else 0)
+		val now = System.currentTimeMillis()
+		val cached = if (example) exampleLayout else liveLayout
+		if (cached != null && cached.stateKey == stateKey && (example || now - cached.builtAt < LAYOUT_REFRESH_MS)) return cached
+		val built = buildLayout(example, stateKey, now)
+		if (example) exampleLayout = built else liveLayout = built
+		return built
+	}
+
+	private fun buildLayout(example: Boolean, stateKey: Int, now: Long): Layout {
+		val renderer = Minecraft.getInstance().font
+		val lines = buildLines(example)
+		var maxTextWidth = 0
+		val rendered = ArrayList<RenderedLine>(lines.size)
+		for (line in lines) {
+			if (line.isSeparator) {
+				rendered += RenderedLine(emptyList(), 0, centered = false, isSeparator = true)
+				continue
+			}
+			val w = renderer.width(stripSectionSigns(line.text))
+			if (w > maxTextWidth) maxTextWidth = w
+			val segments = parseColoredText(line.text).map { RenderedSegment(it.text, it.color, renderer.width(it.text)) }
+			rendered += RenderedLine(segments, segments.sumOf { it.width }, line.centered, isSeparator = false)
+		}
+		val totalWidth  = maxTextWidth + (PADDING * 2) + 4
+		val totalHeight = (lines.size * LINE_HEIGHT) + (PADDING * 2)
+		return Layout(rendered, totalWidth, totalHeight, stateKey, now)
+	}
+
+	private fun buildLines(example: Boolean): List<TrackerLine> {
 		val data      = if (example) exampleData() else HideonleafShardTracker.displayData()
 		val durationMs = if (example) 3_723_000L    else HideonleafShardTracker.selectedDurationMs()
 		val isSession  = HideonleafShardTracker.showingSession
@@ -1183,46 +1254,7 @@ object HideonleafShardTrackerHudElement : XclipsenHudElement(
 			MUTED_COLOR,
 		)
 
-		// ── Compute dimensions ────────────────────────────────────────
-		var maxTextWidth = 0
-		for (line in lines) {
-			if (line.isSeparator) continue
-			val w = renderer.width(stripSectionSigns(line.text))
-			if (w > maxTextWidth) maxTextWidth = w
-		}
-		val totalWidth  = maxTextWidth + (PADDING * 2) + 4
-		val totalHeight = (lines.size * LINE_HEIGHT) + (PADDING * 2)
-
-		// Store click bounds so handleClick() knows where the toggle is
-		if (!example) refreshToggleBounds(totalWidth)
-
-		// ── Render lines ──────────────────────────────────────────────
-		var y = PADDING
-		for (line in lines) {
-			if (line.isSeparator) {
-				y += LINE_HEIGHT
-				continue
-			}
-
-			val segments = parseColoredText(line.text)
-			if (line.centered) {
-				val fullWidth = segments.sumOf { renderer.width(it.text) }
-				var x = (totalWidth - fullWidth) / 2
-				for (seg in segments) {
-					context.text(renderer, seg.text, x, y, seg.color, true)
-					x += renderer.width(seg.text)
-				}
-			} else {
-				var x = PADDING
-				for (seg in segments) {
-					context.text(renderer, seg.text, x, y, seg.color, true)
-					x += renderer.width(seg.text)
-				}
-			}
-			y += LINE_HEIGHT
-		}
-
-		return totalWidth.toFloat() to totalHeight.toFloat()
+		return lines
 	}
 
 	// ── Example data ──────────────────────────────────────────────────

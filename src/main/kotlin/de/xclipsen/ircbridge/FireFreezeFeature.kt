@@ -34,6 +34,12 @@ object FireFreezeFeature {
 	private var currentAlertText = ""
 	private var alertVisibleUntil = 0L
 	private var tickCounter = 0
+	// Timer lines are rebuilt once per client tick so the HUD does not sort and format them every frame.
+	private var freezeTimerLines: List<String> = emptyList()
+	private var mobTimerLines: List<String> = emptyList()
+	private var hudTimerLines: List<String> = emptyList()
+	private var cachedCircleColorHex: String? = null
+	private var cachedCircleColor = DEFAULT_CIRCLE_COLOR
 
 	fun statusLine(): String {
 		val enabled = XclipsenIrcBridgeClient.instance?.config()?.fireFreezeModuleEnabled == true
@@ -48,6 +54,7 @@ object FireFreezeFeature {
 			return
 		}
 
+		refreshTimerLines(config)
 		if (++tickCounter < CLEANUP_INTERVAL_TICKS) {
 			return
 		}
@@ -122,10 +129,11 @@ object FireFreezeFeature {
 		val boxLineLayer = XclipsenRenderLayers.getXrayLine(2.0)
 		val circleLineConsumer = consumers.getBuffer(circleLineLayer)
 		val boxLineConsumer = consumers.getBuffer(boxLineLayer)
-		val fillConsumer = consumers.getBuffer(XclipsenRenderLayers.getXrayFill())
+		val fillLayer = XclipsenRenderLayers.getXrayFill()
+		val fillConsumer = consumers.getBuffer(fillLayer)
 
 		if (config.fireFreezeCustomCircleEnabled) {
-			val color = ClientColor.parseRgb(config.fireFreezeCircleColorHex) ?: DEFAULT_CIRCLE_COLOR
+			val color = circleColor(config.fireFreezeCircleColorHex)
 			for (fireFreeze in fireFreezes.values) {
 				if (!fireFreeze.hasFinished(now)) {
 					drawCircle(circleLineConsumer, entry, fireFreeze.center.add(0.0, 1.0, 0.0), RADIUS, circleLineWidth, color)
@@ -144,7 +152,7 @@ object FireFreezeFeature {
 			}
 		}
 
-		consumers.endBatch(XclipsenRenderLayers.getXrayFill())
+		consumers.endBatch(fillLayer)
 		consumers.endBatch(circleLineLayer)
 		consumers.endBatch(boxLineLayer)
 		matrices.popPose()
@@ -159,8 +167,36 @@ object FireFreezeFeature {
 
 	fun currentAlertText(): String = currentAlertText
 
-	fun activeFreezeTimers(): List<String> {
+	fun activeFreezeTimers(): List<String> = freezeTimerLines
+
+	fun activeMobTimers(): List<String> = mobTimerLines
+
+	private fun circleColor(hex: String): Int {
+		if (hex != cachedCircleColorHex) {
+			cachedCircleColorHex = hex
+			cachedCircleColor = ClientColor.parseRgb(hex) ?: DEFAULT_CIRCLE_COLOR
+		}
+		return cachedCircleColor
+	}
+
+	/** Lines for [FireFreezeTimersHudElement], already filtered by the freeze/mob timer toggles. */
+	fun hudTimerLines(): List<String> = hudTimerLines
+
+	private fun refreshTimerLines(config: BridgeConfig) {
+		freezeTimerLines = computeFreezeTimers()
+		mobTimerLines = computeMobTimers()
+		val freeze = if (config.fireFreezeFreezeTimerEnabled) freezeTimerLines else emptyList()
+		val mob = if (config.fireFreezeMobTimerEnabled) mobTimerLines else emptyList()
+		hudTimerLines = when {
+			freeze.isEmpty() -> mob
+			mob.isEmpty() -> freeze
+			else -> freeze + mob
+		}
+	}
+
+	private fun computeFreezeTimers(): List<String> {
 		val now = System.currentTimeMillis()
+		if (fireFreezes.isEmpty()) return emptyList()
 		return fireFreezes.values
 			.asSequence()
 			.filter { !it.hasFinished(now) }
@@ -170,8 +206,9 @@ object FireFreezeFeature {
 			.toList()
 	}
 
-	fun activeMobTimers(): List<String> {
+	private fun computeMobTimers(): List<String> {
 		val now = System.currentTimeMillis()
+		if (frozenMobs.isEmpty()) return emptyList()
 		return frozenMobs.values
 			.asSequence()
 			.filter { it.freezeEndsAtMs > now }
@@ -378,6 +415,9 @@ object FireFreezeFeature {
 		alertVisibleUntil = 0L
 		tickCounter = 0
 		suppressedEffectAreas.clear()
+		freezeTimerLines = emptyList()
+		mobTimerLines = emptyList()
+		hudTimerLines = emptyList()
 	}
 
 	private fun isInsideSuppressedEffectArea(pos: Vec3, now: Long): Boolean {
@@ -387,7 +427,9 @@ object FireFreezeFeature {
 
 	private fun formatRemainingMs(remainingMs: Long): String {
 		val seconds = remainingMs.coerceAtLeast(0L) / 1000.0
-		return if (seconds >= 10.0) "${ceil(seconds).toInt()}s" else String.format(java.util.Locale.ROOT, "%.1fs", ceil(seconds * 10.0) / 10.0)
+		if (seconds >= 10.0) return "${ceil(seconds).toInt()}s"
+		val tenths = ceil(seconds * 10.0).toLong()
+		return "${tenths / 10}.${tenths % 10}s"
 	}
 
 	private data class PositionKey(val x: Int, val y: Int, val z: Int) {
@@ -492,15 +534,7 @@ object FireFreezeTimersHudElement : XclipsenHudElement(
 	override fun defaultY(context: GuiGraphicsExtractor): Float = 112f
 
 	override fun draw(context: GuiGraphicsExtractor, example: Boolean): Tuple<Float, Float> {
-		val config = XclipsenIrcBridgeClient.instance?.config() ?: BridgeConfig()
-		val lines = if (example) {
-			listOf("Freeze 2.3s", "Mob 4.8s")
-		} else {
-			buildList {
-				if (config.fireFreezeFreezeTimerEnabled) addAll(FireFreezeFeature.activeFreezeTimers())
-				if (config.fireFreezeMobTimerEnabled) addAll(FireFreezeFeature.activeMobTimers())
-			}
-		}
+		val lines = if (example) EXAMPLE_LINES else FireFreezeFeature.hudTimerLines()
 		if (lines.isEmpty()) return 110f to 22f
 		val renderer = Minecraft.getInstance().font
 		val width = lines.maxOf { renderer.width(it) }.coerceAtLeast(98) + 12
@@ -512,6 +546,8 @@ object FireFreezeTimersHudElement : XclipsenHudElement(
 		}
 		return width.toFloat() to height.toFloat()
 	}
+
+	private val EXAMPLE_LINES = listOf("Freeze 2.3s", "Mob 4.8s")
 }
 
 object FireFreezeRefreezeAlertHudElement : XclipsenHudElement(

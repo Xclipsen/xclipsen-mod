@@ -384,11 +384,10 @@ object PickaxeAbilityCooldownFeature {
 		}
 
 		val seconds = safeRemainingMs / 1000.0
-		return if (seconds >= 10.0) {
-			"${ceil(seconds).toInt()}s"
-		} else {
-			String.format(Locale.ROOT, "%.1fs", ceil(seconds * 10.0) / 10.0)
-		}
+		if (seconds >= 10.0) return "${ceil(seconds).toInt()}s"
+		// Same text as "%.1f" of the ceiled tenths, without String.format on the per-frame HUD path.
+		val tenths = ceil(seconds * 10.0).toLong()
+		return "${tenths / 10}.${tenths % 10}s"
 	}
 
 	private const val UPDATE_INTERVAL_TICKS = 5

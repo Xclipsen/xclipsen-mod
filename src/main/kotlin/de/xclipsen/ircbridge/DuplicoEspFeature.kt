@@ -9,7 +9,10 @@ import net.minecraft.world.entity.monster.Silverfish
 import net.minecraft.world.phys.AABB
 
 object DuplicoEspFeature {
-	private var targetEntityIds: Map<Int, Int?> = emptyMap()
+	private var targetEntityIds: Set<Int> = emptySet()
+	/** Detected displays with their interaction hitbox, resolved on tick; frames reuse [frameBoxes]. */
+	private var renderTargets: List<Pair<Display, Interaction?>> = emptyList()
+	private val frameBoxes = ArrayList<AABB>()
 	private var candidateBlockDisplays = 0
 	private var candidateItemDisplays = 0
 
@@ -34,9 +37,11 @@ object DuplicoEspFeature {
 		val itemDisplays = entities.filterIsInstance<Display.ItemDisplay>().filter(::isUsable)
 		candidateBlockDisplays = blockDisplays.size
 		candidateItemDisplays = itemDisplays.size
-		targetEntityIds = (blockDisplays + itemDisplays).asSequence()
+		renderTargets = (blockDisplays + itemDisplays).asSequence()
 			.filter { isDuplico(it, entities) }
-			.associate { display -> display.id to nearestInteractionId(display, entities) }
+			.map { display -> display to nearestInteraction(display, entities) }
+			.toList()
+		targetEntityIds = renderTargets.mapTo(HashSet()) { it.first.id }
 	}
 
 	fun onWorldChange() = clear()
@@ -68,13 +73,12 @@ object DuplicoEspFeature {
 
 		val world = Minecraft.getInstance().level ?: return
 		val partialTick = XclipsenWorldRenderUtils.partialTick()
-		val boxes = targetEntityIds.asSequence()
-			.mapNotNull { (displayId, interactionId) ->
-				val display = world.getEntity(displayId) as? Display ?: return@mapNotNull null
-				val interaction = interactionId?.let(world::getEntity) as? Interaction
-				displayBox(display, interaction, partialTick)
-			}
-			.toList()
+		val boxes = frameBoxes
+		boxes.clear()
+		for ((display, interaction) in renderTargets) {
+			if (display.isRemoved || display.level() !== world) continue
+			boxes += displayBox(display, interaction?.takeIf { it.level() === world }, partialTick)
+		}
 		SafariEspRenderer.renderBoxes(context, boxes, DUPLICO_COLOR)
 	}
 
@@ -119,13 +123,12 @@ object DuplicoEspFeature {
 
 	private fun isUsable(entity: Entity): Boolean = entity.isAlive && !entity.isRemoved
 
-	private fun nearestInteractionId(display: Display, entities: List<Entity>): Int? =
+	private fun nearestInteraction(display: Display, entities: List<Entity>): Interaction? =
 		entities.asSequence()
 			.filterIsInstance<Interaction>()
 			.filter(::isUsable)
 			.filter { it.distanceToSqr(display) <= STACK_POSITION_TOLERANCE_SQUARED }
 			.minByOrNull { it.distanceToSqr(display) }
-			?.id
 
 	private fun displayBox(display: Display, interaction: Interaction?, partialTick: Float): AABB {
 		val box = if (interaction != null && isUsable(interaction)) {
@@ -148,7 +151,9 @@ object DuplicoEspFeature {
 	}
 
 	private fun clear() {
-		targetEntityIds = emptyMap()
+		targetEntityIds = emptySet()
+		renderTargets = emptyList()
+		frameBoxes.clear()
 		candidateBlockDisplays = 0
 		candidateItemDisplays = 0
 	}

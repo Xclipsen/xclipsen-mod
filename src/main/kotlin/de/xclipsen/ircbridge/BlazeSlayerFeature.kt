@@ -116,16 +116,7 @@ object BlazeSlayerFeature {
 			}
 			val position = XclipsenWorldRenderUtils.interpolatedPosition(entity, partialTick)
 			val baseLocation = Vec3(position.x - 0.5, position.y, position.z - 0.5)
-			val lineDefinitions = mutableListOf<Tuple<List<TextSegment>, Double>>()
-			info.hellionShield?.let { shield ->
-				lineDefinitions += listOf(TextSegment(shield.labelWithNumber(), shield.color)) to SHIELD_TEXT_SCALE
-			}
-			if (info.showPhase) {
-				lineDefinitions += listOf(TextSegment("${info.phase}/${info.phaseCount}", info.phaseRgb)) to PHASE_TEXT_SCALE
-			}
-			if (info.showHealth) {
-				lineDefinitions += listOf(TextSegment(formatHealth(info.phaseHealth), info.healthRgb)) to HEALTH_TEXT_SCALE
-			}
+			val lineDefinitions = info.labelLines
 
 			for ((index, line) in lineDefinitions.withIndex()) {
 				drawDynamicText(
@@ -146,7 +137,7 @@ object BlazeSlayerFeature {
 					cameraPos,
 					camera.rotation(),
 					baseLocation,
-					listOf(TextSegment("Twilight", TWILIGHT_TEXT_COLOR)),
+					TWILIGHT_SEGMENTS,
 					TWILIGHT_TEXT_SCALE,
 					TWILIGHT_TEXT_OFFSET,
 				)
@@ -713,7 +704,24 @@ object BlazeSlayerFeature {
 		val healthRgb: Int,
 		val hellionShield: HellionShieldInfo?,
 		val twilightActive: Boolean,
-	)
+	) {
+		/** Label text is built once per scan result, which is replaced whenever health, phase or shield changes. */
+		val labelLines: List<Tuple<List<TextSegment>, Double>> by lazy(LazyThreadSafetyMode.NONE) { buildLabelLines(this) }
+	}
+
+	private fun buildLabelLines(info: BlazeBossInfo): List<Tuple<List<TextSegment>, Double>> {
+		val lineDefinitions = ArrayList<Tuple<List<TextSegment>, Double>>(3)
+		info.hellionShield?.let { shield ->
+			lineDefinitions += listOf(TextSegment(shield.labelWithNumber(), shield.color)) to SHIELD_TEXT_SCALE
+		}
+		if (info.showPhase) {
+			lineDefinitions += listOf(TextSegment("${info.phase}/${info.phaseCount}", info.phaseRgb)) to PHASE_TEXT_SCALE
+		}
+		if (info.showHealth) {
+			lineDefinitions += listOf(TextSegment(formatHealth(info.phaseHealth), info.healthRgb)) to HEALTH_TEXT_SCALE
+		}
+		return lineDefinitions
+	}
 
 	private data class TextSegment(val text: String, val color: Int)
 
@@ -766,6 +774,7 @@ object BlazeSlayerFeature {
 	private const val FULL_BRIGHT_LIGHT = 0xF000F0
 	private const val NO_BACKGROUND = 0
 	private const val TWILIGHT_TEXT_COLOR = 0xFFC020FF.toInt()
+	private val TWILIGHT_SEGMENTS = listOf(TextSegment("Twilight", TWILIGHT_TEXT_COLOR))
 	private const val TWILIGHT_ARROW_POISON_MARKER = "ᛤ"
 	private const val QUAZII_MARKER = "ⓆⓊⒶⓏⒾⒾ"
 	private const val TYPHOEUS_MARKER = "ⓉⓎⓅⒽⓄⒺⓊⓈ"

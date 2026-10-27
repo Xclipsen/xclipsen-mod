@@ -38,6 +38,16 @@ object CommissionsFeature {
 	/** Highlighted blocks with their open faces (see [XclipsenWorldRenderUtils.openFaceMask]), found on tick. */
 	private var highlighted: List<Pair<BlockPos, Int>> = emptyList()
 	private val removed = HashSet<BlockPos>()
+	/**
+	 * Render entries for [highlighted] with their boxes, created once per sweep. Whether a block is still drawn and in
+	 * which colour is checked once per tick, so frames do not read block states.
+	 */
+	private var drawEntries: List<DrawEntry> = emptyList()
+
+	private class DrawEntry(val pos: BlockPos, val faces: Int, val box: AABB) {
+		var drawn = false
+		var titanium = false
+	}
 	private var lastClaimTick = 0L
 	private var menuOpenedTick = 0L
 	private var menuContainerId = -1
@@ -76,6 +86,19 @@ object CommissionsFeature {
 			return
 		}
 		if (tick % SCAN_INTERVAL_TICKS == 0L) scanSlice(client)
+		client.level?.let(::refreshDrawEntries)
+	}
+
+	private fun refreshDrawEntries(level: net.minecraft.world.level.Level) {
+		for (entry in drawEntries) {
+			if (entry.pos in removed) {
+				entry.drawn = false
+				continue
+			}
+			val family = HypixelOres.family(level.getBlockState(entry.pos))
+			entry.drawn = family in shown
+			entry.titanium = family == CommissionTracker.Ore.TITANIUM.family
+		}
 	}
 
 	fun onBlockStateChanged(pos: BlockPos, oldState: BlockState, newState: BlockState) {
@@ -84,13 +107,13 @@ object CommissionsFeature {
 	}
 
 	fun render(context: LevelRenderContext) {
-		if (!active || highlighted.isEmpty()) return
-		val level = Minecraft.getInstance().level ?: return
+		if (!active || drawEntries.isEmpty()) return
 		val cameraPos = context.levelState().cameraRenderState.pos
 		val matrices = context.poseStack()
 		val consumers = context.bufferSource()
+		val frustum = context.gameRenderer().mainCamera.cullFrustum
 		if (XclipsenIrcBridgeClient.instance?.config()?.commissionsFaceOverlay == true) {
-			renderFaces(context, level)
+			renderFaces(context, frustum)
 			return
 		}
 		// Titanium is sparse and worth finding through walls; Mithril veins are large, so they are outlined in place.
@@ -102,13 +125,11 @@ object CommissionsFeature {
 		val mithril = ClientColor.rgbFloatChannels(MITHRIL_COLOR)
 		matrices.pushPose()
 		matrices.translate(-cameraPos.x, -cameraPos.y, -cameraPos.z)
-		for ((pos, _) in highlighted) {
-			if (pos in removed) continue
-			val family = HypixelOres.family(level.getBlockState(pos))
-			if (family !in shown) continue
-			val isTitanium = family == CommissionTracker.Ore.TITANIUM.family
-			val channels = if (isTitanium) titanium else mithril
-			XclipsenWorldRenderUtils.drawBox(matrices.last(), if (isTitanium) xray else lines, AABB(pos).inflate(BOX_INFLATE), channels.red, channels.green, channels.blue, 1.0f, LINE_WIDTH)
+		for (entry in drawEntries) {
+			if (!entry.drawn || entry.pos in removed) continue
+			if (!frustum.isVisible(entry.box)) continue
+			val channels = if (entry.titanium) titanium else mithril
+			XclipsenWorldRenderUtils.drawBox(matrices.last(), if (entry.titanium) xray else lines, entry.box, channels.red, channels.green, channels.blue, 1.0f, LINE_WIDTH)
 		}
 		consumers.endBatch(lineLayer)
 		consumers.endBatch(xrayLayer)
@@ -116,7 +137,7 @@ object CommissionsFeature {
 	}
 
 	/** Visible Faces mode: only the open faces, depth-tested, so exactly the part of each block in sight is tinted. */
-	private fun renderFaces(context: LevelRenderContext, level: net.minecraft.client.multiplayer.ClientLevel) {
+	private fun renderFaces(context: LevelRenderContext, frustum: net.minecraft.client.renderer.culling.Frustum) {
 		val cameraPos = context.levelState().cameraRenderState.pos
 		val matrices = context.poseStack()
 		val consumers = context.bufferSource()
@@ -126,12 +147,10 @@ object CommissionsFeature {
 		val mithril = ClientColor.rgbFloatChannels(MITHRIL_COLOR)
 		matrices.pushPose()
 		matrices.translate(-cameraPos.x, -cameraPos.y, -cameraPos.z)
-		for ((pos, faces) in highlighted) {
-			if (pos in removed) continue
-			val family = HypixelOres.family(level.getBlockState(pos))
-			if (family !in shown) continue
-			val channels = if (family == CommissionTracker.Ore.TITANIUM.family) titanium else mithril
-			XclipsenWorldRenderUtils.drawFaceOverlay(matrices.last(), fill, pos, faces, channels.red, channels.green, channels.blue, FACE_ALPHA)
+		for (entry in drawEntries) {
+			if (!entry.drawn || entry.pos in removed || !frustum.isVisible(entry.box)) continue
+			val channels = if (entry.titanium) titanium else mithril
+			XclipsenWorldRenderUtils.drawFaceOverlay(matrices.last(), fill, entry.pos, entry.faces, channels.red, channels.green, channels.blue, FACE_ALPHA)
 		}
 		consumers.endBatch(layer)
 		matrices.popPose()
@@ -229,6 +248,7 @@ object CommissionsFeature {
 			// Separate limits, so a Mithril vein close by cannot crowd out the Titanium further away.
 			highlighted = scanning.sortedBy { it.first.distSqr(scanCenter) }.take(MAX_HIGHLIGHTS) +
 				scanningTitanium.sortedBy { it.first.distSqr(scanCenter) }.take(MAX_TITANIUM_HIGHLIGHTS)
+			drawEntries = highlighted.map { (pos, faces) -> DrawEntry(pos, faces, AABB(pos).inflate(BOX_INFLATE)) }
 			removed.clear()
 		}
 	}
@@ -271,6 +291,7 @@ object CommissionsFeature {
 
 	private fun clearHighlights() {
 		highlighted = emptyList()
+		drawEntries = emptyList()
 		removed.clear()
 		scanning.clear()
 		scanningTitanium.clear()

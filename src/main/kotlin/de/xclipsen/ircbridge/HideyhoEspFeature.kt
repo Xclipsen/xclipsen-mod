@@ -5,9 +5,13 @@ import net.minecraft.client.Minecraft
 import net.minecraft.world.entity.Entity
 import net.minecraft.world.entity.decoration.ArmorStand
 import net.minecraft.world.entity.player.Player
+import net.minecraft.world.phys.AABB
 
 object HideyhoEspFeature {
 	private var targetEntityIds: Set<Int> = emptySet()
+	/** Detected players resolved on tick; frames only interpolate them into the reused [frameBoxes]. */
+	private var targets: List<Player> = emptyList()
+	private val frameBoxes = ArrayList<AABB>()
 
 	fun statusLine(): String {
 		val config = XclipsenIrcBridgeClient.instance?.config() ?: return "Unavailable"
@@ -18,21 +22,26 @@ object HideyhoEspFeature {
 	fun onTick(client: Minecraft, entities: List<Entity>) {
 		val config = XclipsenIrcBridgeClient.instance?.config()
 		if (config?.hideyhoEspModuleEnabled != true || !LocationTracker.isInSafariArea) {
-			targetEntityIds = emptySet()
+			clear()
 			return
 		}
 		if (client.level == null) {
-			targetEntityIds = emptySet()
+			clear()
 			return
 		}
-		targetEntityIds = entities.asSequence()
+		targets = entities.asSequence()
 			.filterIsInstance<Player>()
 			.filter { isHideyho(it, entities, client.player) }
-			.mapTo(linkedSetOf(), Entity::getId)
+			.toList()
+		targetEntityIds = targets.mapTo(linkedSetOf(), Entity::getId)
 	}
 
-	fun onWorldChange() {
+	fun onWorldChange() = clear()
+
+	private fun clear() {
 		targetEntityIds = emptySet()
+		targets = emptyList()
+		frameBoxes.clear()
 	}
 
 	fun shouldGlow(entity: Entity): Boolean {
@@ -61,11 +70,12 @@ object HideyhoEspFeature {
 		}
 		val world = Minecraft.getInstance().level ?: return
 		val partialTick = XclipsenWorldRenderUtils.partialTick()
-		val boxes = targetEntityIds.asSequence()
-			.mapNotNull { world.getEntity(it) as? Player }
-			.filter { it.isAlive && !it.isRemoved }
-			.map { XclipsenWorldRenderUtils.interpolatedBoundingBox(it, partialTick).inflate(BOX_EXPANSION) }
-			.toList()
+		val boxes = frameBoxes
+		boxes.clear()
+		for (player in targets) {
+			if (!player.isAlive || player.isRemoved || player.level() !== world) continue
+			boxes += XclipsenWorldRenderUtils.interpolatedBoundingBox(player, partialTick).inflate(BOX_EXPANSION)
+		}
 		SafariEspRenderer.renderBoxes(context, boxes, HIDEYHO_COLOR)
 	}
 

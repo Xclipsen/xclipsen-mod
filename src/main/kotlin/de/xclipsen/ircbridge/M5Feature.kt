@@ -12,7 +12,6 @@ import net.minecraft.world.entity.player.Player
 import net.minecraft.network.chat.Component
 import net.minecraft.core.BlockPos
 import net.minecraft.world.phys.Vec3
-import java.util.Locale
 import java.util.UUID
 import kotlin.math.ceil
 import kotlin.math.max
@@ -43,6 +42,9 @@ object M5Feature {
 	private var alertVisibleUntil = 0L
 	private var lastNormalizedMessage = ""
 	private var lastNormalizedMessageAt = 0L
+	/** The HUD timer text only changes with the remaining ticks, so it is formatted once per value, not per frame. */
+	private var cachedTimerTicks = -1
+	private var cachedTimerLine = ""
 
 	fun onTick(client: Minecraft) {
 		val config = XclipsenIrcBridgeClient.instance?.config()
@@ -171,7 +173,11 @@ object M5Feature {
 		if (iceSprayTicksRemaining <= 0) {
 			return "No active Ice Spray timer"
 		}
-		return formatTimerValue(iceSprayTicksRemaining)
+		if (iceSprayTicksRemaining != cachedTimerTicks) {
+			cachedTimerTicks = iceSprayTicksRemaining
+			cachedTimerLine = formatTimerValue(iceSprayTicksRemaining)
+		}
+		return cachedTimerLine
 	}
 
 	fun shouldDrawAlert(config: BridgeConfig): Boolean {
@@ -304,7 +310,8 @@ object M5Feature {
 		val secondsText = if (seconds >= 10.0) {
 			"${ceil(seconds).toInt()}s"
 		} else {
-			String.format(Locale.ROOT, "%.1fs", ceil(seconds * 10.0) / 10.0)
+			val tenths = ceil(seconds * 10.0).toLong()
+			"${tenths / 10}.${tenths % 10}s"
 		}
 		return "${ticks}t ($secondsText)"
 	}

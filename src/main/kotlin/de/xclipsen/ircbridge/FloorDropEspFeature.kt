@@ -6,14 +6,15 @@ import com.mojang.blaze3d.vertex.VertexConsumer
 import net.minecraft.client.render.XclipsenRenderLayers
 import com.mojang.blaze3d.vertex.PoseStack
 import net.minecraft.world.entity.Display
-import net.minecraft.world.entity.Entity
 import net.minecraft.world.item.Items
 import net.minecraft.world.phys.AABB
 import net.minecraft.world.phys.Vec3
 import kotlin.math.sqrt
 
 object FloorDropEspFeature {
-	private var dropGroups: List<List<Int>> = emptyList()
+	/** Display groups found on tick; frames only interpolate them into [frameDrops], which is reused. */
+	private var dropGroups: List<List<Display.ItemDisplay>> = emptyList()
+	private val frameDrops = ArrayList<Vec3>()
 	private var candidateDisplayCount = 0
 
 	fun statusLine(): String {
@@ -45,6 +46,7 @@ object FloorDropEspFeature {
 
 	private fun clear() {
 		dropGroups = emptyList()
+		frameDrops.clear()
 		candidateDisplayCount = 0
 	}
 
@@ -62,15 +64,25 @@ object FloorDropEspFeature {
 		}
 
 		val partialTick = XclipsenWorldRenderUtils.partialTick(client)
-		val drops = dropGroups.mapNotNull { group ->
-			val displays = group.mapNotNull { world.getEntity(it) as? Display.ItemDisplay }
-			if (displays.size != EXPECTED_DISPLAY_COUNT) return@mapNotNull null
-			val positions = displays.map { XclipsenWorldRenderUtils.interpolatedPosition(it, partialTick) }
-			Vec3(
-				positions.sumOf { it.x } / positions.size,
-				positions.sumOf { it.y } / positions.size,
-				positions.sumOf { it.z } / positions.size,
-			)
+		val drops = frameDrops
+		drops.clear()
+		for (group in dropGroups) {
+			if (group.size != EXPECTED_DISPLAY_COUNT) continue
+			var x = 0.0
+			var y = 0.0
+			var z = 0.0
+			var complete = true
+			for (display in group) {
+				if (display.isRemoved || display.level() !== world) {
+					complete = false
+					break
+				}
+				val position = XclipsenWorldRenderUtils.interpolatedPosition(display, partialTick)
+				x += position.x
+				y += position.y
+				z += position.z
+			}
+			if (complete) drops += Vec3(x / group.size, y / group.size, z / group.size)
 		}
 		if (drops.isEmpty()) {
 			return
@@ -130,9 +142,9 @@ object FloorDropEspFeature {
 		matrices.popPose()
 	}
 
-	private fun findFloorDropGroups(displays: List<Display.ItemDisplay>): List<List<Int>> {
+	private fun findFloorDropGroups(displays: List<Display.ItemDisplay>): List<List<Display.ItemDisplay>> {
 		val remaining = displays.toMutableSet()
-		val drops = mutableListOf<List<Int>>()
+		val drops = mutableListOf<List<Display.ItemDisplay>>()
 		while (remaining.isNotEmpty()) {
 			val first = remaining.first()
 			val group = remaining.filter { it.distanceToSqr(first) <= GROUP_DISTANCE_SQUARED }
@@ -141,7 +153,7 @@ object FloorDropEspFeature {
 				continue
 			}
 
-			drops += group.map(Entity::getId)
+			drops += group
 		}
 		return drops
 	}
