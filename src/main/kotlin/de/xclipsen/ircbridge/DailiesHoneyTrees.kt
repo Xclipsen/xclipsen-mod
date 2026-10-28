@@ -43,8 +43,11 @@ object DailiesHoneyTrees {
 	/** [seen] is false for a contest only estimated from the schedule, whose bracket was never read from the sidebar. */
 	data class Contest(val host: String, val endsAt: Long, val bracket: Bracket, val points: Int, val nextBracket: String, val nextNeed: Int, val seen: Boolean = true)
 
-	/** When every critter has arrived, the contest the kills count for and whether the trip waits for it. */
-	data class Trip(val at: Long, val contestEndsAt: Long?, val waitsForNextContest: Boolean)
+	/**
+	 * When every critter has arrived, the contest the kills count for, whether the trip waits for the next contest
+	 * because this one reached the goal, and whether it waits for a contest to start.
+	 */
+	data class Trip(val at: Long, val contestEndsAt: Long?, val waitsForNextContest: Boolean, val waitsForStart: Boolean)
 
 	/** A tree or hive hologram; [readyAt] is when its critter arrives or the hive has refilled, now or earlier when free. */
 	private data class Spot(val x: Int, val y: Int, val z: Int, var readyAt: Long, var seenAt: Long)
@@ -55,8 +58,12 @@ object DailiesHoneyTrees {
 	private const val CONTEST_STALE_MS = 5_000L
 	/** Honey Trees grow on Torrhus Canyon, so their critters count for Miria's contest. */
 	private const val HONEY_HOST = "Miria"
-	/** One SkyBlock day; a contest lasts that long and the next one starts right after. */
-	private const val CONTEST_LENGTH_MS = 20L * 60_000L
+	/** One SkyBlock day: a new contest starts every 20 minutes. */
+	private const val CONTEST_PERIOD_MS = 20L * 60_000L
+	/** The next contest starts about half a minute after the last one ended, until the real pause was watched. */
+	private const val DEFAULT_CONTEST_LENGTH_MS = CONTEST_PERIOD_MS - 30_000L
+	/** Sidebar reads closer than this count as watching the contest change without a break. */
+	private const val READ_GAP_MS = 3_000L
 	/** A countdown that appears within this time after the spot was seen free started right then. */
 	private const val START_WINDOW_MS = 3_000L
 	private const val SPOT_STALE_MS = 2L * 60L * 60_000L
@@ -74,8 +81,12 @@ object DailiesHoneyTrees {
 	/** Last sidebar reading of Miria's contest; kept until it ends, also on other islands and across world changes. */
 	private var contest: Contest? = null
 	private var contestSeenAt = 0L
-	/** Contest end modulo [CONTEST_LENGTH_MS] from the last sidebar reading; the schedule is the same on every server. */
+	/** Contest end modulo [CONTEST_PERIOD_MS] from the sidebar; the schedule is the same on every server. */
 	private var contestPhaseMs: Long? = null
+	private var phaseFromHoneyHost = false
+	/** How long a contest runs; the rest of the period is the pause before the next one starts. */
+	private var contestLengthMs = DEFAULT_CONTEST_LENGTH_MS
+	private var lastSidebarReadAt = 0L
 	private val trees = LinkedHashMap<String, Spot>()
 	private val hives = LinkedHashMap<String, Spot>()
 
@@ -123,10 +134,17 @@ object DailiesHoneyTrees {
 	fun latherDeadlineMs(attractMs: Long, now: Long): Long? =
 		activeContest(now)?.let { it.endsAt - attractMs - KILL_MARGIN_MS - now }
 
-	/** End of the contest running at [time], estimated from the last contest seen, or null before one was seen. */
+	/**
+	 * End of the contest running at [time], or of the next one during the pause before it, estimated from the last
+	 * contest seen; null before one was seen.
+	 */
 	fun contestEndAfter(time: Long): Long? = contestPhaseMs?.let { phase ->
-		time + Math.floorMod(phase - time, CONTEST_LENGTH_MS).let { if (it == 0L) CONTEST_LENGTH_MS else it }
+		time + Math.floorMod(phase - time, CONTEST_PERIOD_MS).let { if (it == 0L) CONTEST_PERIOD_MS else it }
 	}
+
+	/** Start of the next contest while none runs, or null while one runs or before one was seen. */
+	fun nextContestStart(now: Long): Long? =
+		if (activeContest(now) != null) null else contestEndAfter(now)?.let { it - contestLengthMs }
 
 	/**
 	 * Next bundled trip: once the last critter has arrived, kill them all and lather every tree again. When the
@@ -137,18 +155,22 @@ object DailiesHoneyTrees {
 		var at = maxOf(now, trees.values.maxOf { it.readyAt })
 		val goalDone = activeContest(now)?.takeIf { it.bracket >= goal(config) && at < it.endsAt }
 		if (goalDone != null) at = goalDone.endsAt
-		// Kills in the last moment of a contest spill into the next one.
-		val end = contestEndAfter(at)?.let { if (it - at < KILL_MARGIN_MS) it + CONTEST_LENGTH_MS else it }
-		return Trip(at, end, goalDone != null)
+		// Too close to the end there is no time to kill every critter, so the trip moves to the next contest.
+		val end = contestEndAfter(at)?.let { if (it - at < KILL_MARGIN_MS) it + CONTEST_PERIOD_MS else it }
+		// Kills in the pause between two contests count for nothing.
+		val start = end?.let { it - contestLengthMs }
+		val waitsForStart = start != null && at < start
+		if (start != null && waitsForStart) at = start
+		return Trip(at, end, goalDone != null, waitsForStart)
 	}
 
 	/**
-	 * Miria's running contest: the remembered sidebar reading until it ends, then the next one from the schedule,
-	 * which starts without points. Null before any contest was seen.
+	 * Miria's running contest: the remembered sidebar reading until it ends, then the next one from the schedule
+	 * once it has started, without points. Null in the pause between two contests and before one was seen.
 	 */
 	fun activeContest(now: Long): Contest? =
 		contest?.takeIf { it.endsAt > now }
-			?: contestEndAfter(now)?.let { Contest(HONEY_HOST, it, Bracket.NONE, 0, "", 0, seen = false) }
+			?: contestEndAfter(now)?.takeIf { now >= it - contestLengthMs }?.let { Contest(HONEY_HOST, it, Bracket.NONE, 0, "", 0, seen = false) }
 
 	/** Whether the contest is in the sidebar right now rather than remembered. */
 	private fun contestVisible(now: Long): Boolean = now - contestSeenAt <= CONTEST_STALE_MS
@@ -164,8 +186,12 @@ object DailiesHoneyTrees {
 		val goal = goal(config)
 		val current = activeContest(now)
 		add(DailiesLore.pair("Goal: ", goal.label, goal.color, " bracket"))
+		val upcoming = nextContestStart(now)
 		if (current == null) {
-			add(DailiesLore.pair("Contest: ", "not seen yet", ChatFormatting.GRAY, " (check the sidebar on Torrhus)"))
+			add(
+				if (upcoming != null) DailiesLore.pair("Next contest: ", "starts in ${DurationText.format(upcoming - now)}", ChatFormatting.AQUA, " (${DailiesLore.clock(upcoming)})")
+				else DailiesLore.pair("Contest: ", "not seen yet", ChatFormatting.GRAY, " (check the sidebar on Torrhus)"),
+			)
 		} else {
 			val source = when {
 				!current.seen -> " (estimated, not in the sidebar yet)"
@@ -180,7 +206,7 @@ object DailiesHoneyTrees {
 		}
 		add(
 			when (advice(config, attractMs, now)) {
-				Advice.NO_CONTEST -> DailiesLore.pair("Advice: ", "visit Torrhus once to read the contest", ChatFormatting.GRAY)
+				Advice.NO_CONTEST -> DailiesLore.pair("Advice: ", if (upcoming != null) "wait for the contest to start" else "visit Torrhus once to read the contest", ChatFormatting.GRAY)
 				Advice.GOAL_REACHED -> DailiesLore.pair("Advice: ", "goal reached, save your pots", ChatFormatting.GREEN)
 				Advice.LATHER_NOW -> DailiesLore.pair("Advice: ", "lather all trees now", ChatFormatting.GREEN, " (${DurationText.format(latherDeadlineMs(attractMs, now) ?: 0L)} left)")
 				Advice.WAITING -> DailiesLore.pair("Advice: ", "critters are on their way", ChatFormatting.AQUA)
@@ -191,7 +217,7 @@ object DailiesHoneyTrees {
 			val left = trip.at - now
 			add(
 				if (left <= 0L) DailiesLore.pair("Next trip: ", "now", ChatFormatting.GREEN, " (every critter is waiting)")
-				else DailiesLore.pair("Next trip: ", "in ${DurationText.format(left)}", ChatFormatting.AQUA, " (${DailiesLore.clock(trip.at)})"),
+				else DailiesLore.pair("Next trip: ", "in ${DurationText.format(left)}", ChatFormatting.AQUA, " (${DailiesLore.clock(trip.at)}${if (trip.waitsForStart) ", contest start" else ""})"),
 			)
 			trip.contestEndsAt?.let { end ->
 				add(DailiesLore.pair("Counts for: ", "contest until ${DailiesLore.clock(end)}", ChatFormatting.WHITE, if (trip.waitsForNextContest) " (goal reached in this one)" else ""))
@@ -229,7 +255,8 @@ object DailiesHoneyTrees {
 		return "contest=${current?.host ?: "none"} ($source), left=${current?.let { DurationText.format(it.endsAt - now) } ?: "-"}, " +
 			"bracket=${current?.bracket ?: "-"}, points=${current?.points ?: 0}, goal=${goal(config)}, trees=${trees.size}, " +
 			"pending=${trees.values.count { it.readyAt > now }}, hives=${hives.size}, refilling=${hives.values.count { it.readyAt > now }}, " +
-			"advice=${advice(config, attractMs, now)}, phase=${contestPhaseMs?.let { DurationText.format(it) } ?: "unknown"}, " +
+			"advice=${advice(config, attractMs, now)}, phase=${contestPhaseMs?.let { DurationText.format(it) } ?: "unknown"}${if (phaseFromHoneyHost) "" else " (other host)"}, " +
+			"contestLength=${DurationText.format(contestLengthMs)}, nextStart=${nextContestStart(now)?.let { DurationText.format(it - now) } ?: "-"}, " +
 			"trip=${nextTrip(config, now)?.let { "${DurationText.format(it.at - now)}${if (it.waitsForNextContest) " (next contest)" else ""}" } ?: "-"}"
 	}
 
@@ -258,16 +285,28 @@ object DailiesHoneyTrees {
 				nextNeed = match.groupValues[2].replace(",", "").toIntOrNull() ?: 0
 			}
 		}
+		val readBefore = lastSidebarReadAt
+		lastSidebarReadAt = now
 		val name = host ?: return
 		val endsAt = now + remainingMs
-		if (remainingMs <= CONTEST_LENGTH_MS) contestPhaseMs = Math.floorMod(endsAt, CONTEST_LENGTH_MS)
-		if (name != HONEY_HOST) return
+		if (remainingMs > CONTEST_PERIOD_MS) return
+		if (name != HONEY_HOST) {
+			// Agatha's contest only stands in for the schedule until Miria's was seen.
+			if (!phaseFromHoneyHost) contestPhaseMs = Math.floorMod(endsAt, CONTEST_PERIOD_MS)
+			return
+		}
 		// The sidebar counts in whole seconds; keep the earlier estimate unless it really moved.
 		val previous = contest
 		val stableEnd = if (previous != null && previous.host == name && abs(previous.endsAt - endsAt) < 2_000L) previous.endsAt else endsAt
+		val roundedRemaining = (remainingMs + 999L) / 1_000L * 1_000L
+		// A contest that appears while the sidebar was watched through the end of the last one has just started.
+		val watchedStart = previous != null && stableEnd != previous.endsAt && previous.endsAt <= now &&
+			contestSeenAt >= previous.endsAt - READ_GAP_MS && now - readBefore <= READ_GAP_MS
+		if (watchedStart || roundedRemaining > contestLengthMs) contestLengthMs = roundedRemaining.coerceIn(60_000L, CONTEST_PERIOD_MS)
 		contest = Contest(name, stableEnd, bracket, points, nextBracket, nextNeed)
 		contestSeenAt = now
-		contestPhaseMs = Math.floorMod(stableEnd, CONTEST_LENGTH_MS)
+		contestPhaseMs = Math.floorMod(stableEnd, CONTEST_PERIOD_MS)
+		phaseFromHoneyHost = true
 	}
 
 	private fun readSpots(client: Minecraft, now: Long, trackTrees: Boolean, trackHives: Boolean) {
