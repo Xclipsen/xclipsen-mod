@@ -19,7 +19,8 @@ import net.minecraft.ChatFormatting
 abstract class ChestLikeScreen(
 	private val parent: Screen?,
 	title: Component,
-) : ContainerScreen(createHandler(), playerInventory(), title) {
+	rows: Int = 3,
+) : ContainerScreen(createHandler(rows), playerInventory(), title) {
 	protected data class MenuSlot(
 		val item: Item = Items.GRAY_STAINED_GLASS_PANE,
 		val name: String = "",
@@ -27,10 +28,20 @@ abstract class ChestLikeScreen(
 		val enabled: Boolean = true,
 		val highlighted: Boolean = false,
 		val action: (Int) -> Unit = {},
+		/** Styled name and lore that replace the default yellow name and grey [lore] lines. */
+		val nameComponent: Component? = null,
+		val loreComponents: List<Component>? = null,
+		val count: Int = 1,
 	)
 
 	private val menuInventory: SimpleContainer
 		get() = menu.container as SimpleContainer
+
+	private val menuSize: Int
+		get() = menuInventory.containerSize
+
+	/** The last slot map that was turned into stacks; subclasses that cache [slots] skip the per-frame rebuild. */
+	private var renderedSlots: Map<Int, MenuSlot>? = null
 
 	protected abstract fun slots(): Map<Int, MenuSlot>
 
@@ -40,7 +51,7 @@ abstract class ChestLikeScreen(
 	}
 
 	override fun slotClicked(slot: Slot, slotId: Int, button: Int, actionType: ContainerInput) {
-		if (slotId !in 0 until MENU_SIZE || actionType != ContainerInput.PICKUP || button !in LEFT_BUTTON..RIGHT_BUTTON) {
+		if (slotId !in 0 until menuSize || actionType != ContainerInput.PICKUP || button !in LEFT_BUTTON..RIGHT_BUTTON) {
 			return
 		}
 
@@ -62,7 +73,9 @@ abstract class ChestLikeScreen(
 
 	private fun refreshMenuInventory() {
 		val configured = slots()
-		for (slot in 0 until MENU_SIZE) {
+		if (configured === renderedSlots) return
+		renderedSlots = configured
+		for (slot in 0 until menuSize) {
 			val entry = configured[slot] ?: MenuSlot()
 			val current = menuInventory.getItem(slot)
 			val updated = stackFor(entry)
@@ -73,11 +86,15 @@ abstract class ChestLikeScreen(
 	}
 
 	private fun stackFor(entry: MenuSlot): ItemStack {
-		val stack = ItemStack(entry.item)
-		if (entry.name.isNotBlank()) {
+		val stack = ItemStack(entry.item, entry.count.coerceIn(1, entry.item.defaultMaxStackSize))
+		if (entry.nameComponent != null) {
+			stack.set(DataComponents.CUSTOM_NAME, entry.nameComponent)
+		} else if (entry.name.isNotBlank()) {
 			stack.set(DataComponents.CUSTOM_NAME, Component.literal(entry.name).withStyle(if (entry.enabled) ChatFormatting.YELLOW else ChatFormatting.GRAY))
 		}
-		if (entry.lore.isNotEmpty()) {
+		if (entry.loreComponents != null) {
+			stack.set(DataComponents.LORE, ItemLore(entry.loreComponents))
+		} else if (entry.lore.isNotEmpty()) {
 			stack.set(DataComponents.LORE, ItemLore(entry.lore.map { Component.literal(it).withStyle(ChatFormatting.GRAY) }))
 		}
 		if (entry.highlighted) {
@@ -89,12 +106,15 @@ abstract class ChestLikeScreen(
 	companion object {
 		const val LEFT_BUTTON = 0
 		const val RIGHT_BUTTON = 1
-		private const val MENU_SIZE = 27
 		private const val LOCAL_SYNC_ID = -24761
 
 		private fun playerInventory() = requireNotNull(Minecraft.getInstance().player).inventory
 
-		private fun createHandler(): ChestMenu =
-			ChestMenu.threeRows(LOCAL_SYNC_ID, playerInventory(), SimpleContainer(MENU_SIZE))
+		private fun createHandler(rows: Int): ChestMenu =
+			if (rows >= 6) {
+				ChestMenu.sixRows(LOCAL_SYNC_ID, playerInventory(), SimpleContainer(54))
+			} else {
+				ChestMenu.threeRows(LOCAL_SYNC_ID, playerInventory(), SimpleContainer(27))
+			}
 	}
 }

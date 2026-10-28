@@ -64,6 +64,7 @@ class XclipsenIrcBridgeClient : ClientModInitializer {
 	private var pendingWaypointScreenOpen = false
 	private var pendingProfilesScreenOpen = false
 	private var pendingHudEditorOpen = false
+	private var pendingDailiesScreenOpen = false
 	private var ircChatModeExpiresAt = 0L
 	private var lastHideonleafLostFightAlertAt = 0L
 	private val recentCoopRelays: ArrayDeque<CoopRelayDedupEntry> = ArrayDeque()
@@ -97,6 +98,7 @@ class XclipsenIrcBridgeClient : ClientModInitializer {
 			MousematFeature.onDisconnect()
 			AutoSetSpawnFeature.onWorldChange()
 			VisitorHelperFeature.shutdown()
+			DailiesFeature.shutdown()
 			WorldScanAnalyzer.shutdown()
 			CustomEspFeature.onWorldChange()
 			HideonleafShardTracker.shutdown()
@@ -142,6 +144,7 @@ class XclipsenIrcBridgeClient : ClientModInitializer {
 			CommissionTracker.onIncomingGameMessage(message, overlay)
 			ChimeraBookDropEffectsFeature.onIncomingGameMessage(message, overlay)
 			ProfilesFeature.onIncomingGameMessage(message, overlay)
+			DailiesFeature.onIncomingGameMessage(message, overlay)
 			if (!overlay) WaypointFeature.onChatMessage(message)
 			if (!overlay) ExperimentationTableFeature.onChatMessage(message)
 			if (!overlay) GuiRecorder.onChat(message)
@@ -210,6 +213,7 @@ class XclipsenIrcBridgeClient : ClientModInitializer {
 					.then(ClientCommandManager.literal("hud").executes(::openHudEditor))
 					.then(ClientCommandManager.literal("esp").executes(::openEspScreen))
 					.then(ClientCommandManager.literal("profiles").executes(::openProfilesScreen))
+					.then(ClientCommandManager.literal("dailies").executes(::openDailiesScreen))
 					.then(
 						ClientCommandManager.literal("experiments")
 							.executes(::showExperimentsMacroStatus)
@@ -386,6 +390,7 @@ class XclipsenIrcBridgeClient : ClientModInitializer {
 							.then(devStatusCommand("hideyho", HideyhoEspFeature::statusLine))
 							.then(devStatusCommand("mousemat", MousematFeature::statusLine))
 							.then(devStatusCommand("pesttimer", PestTimerFeature::statusLine))
+							.then(devStatusCommand("dailies", DailiesFeature::statusLine))
 							.then(devStatusCommand("setspawn", AutoSetSpawnFeature::statusLine))
 							.then(devStatusCommand("visitors", VisitorHelperFeature::statusLine))
 							.then(devStatusCommand("experimentation", ExperimentationTableFeature::statusLine))
@@ -426,6 +431,8 @@ class XclipsenIrcBridgeClient : ClientModInitializer {
 
 	fun persistVisitorLogbook(profileId: UUID, progress: Map<String, Boolean>, spokenTo: List<String>) = configManager.saveVisitorLogbook(profileId, progress, spokenTo)
 
+	fun persistDailiesProgress(profileId: UUID, progress: Map<String, DailyProgress>) = configManager.saveDailiesProgress(profileId, progress)
+
 	fun setPreviewHoverPaused(paused: Boolean) {
 		backendBridge.setPreviewHoverPaused(paused)
 	}
@@ -451,6 +458,7 @@ class XclipsenIrcBridgeClient : ClientModInitializer {
 		MousematFeature.onConfigChanged(config)
 		PestTimerFeature.onConfigChanged(config)
 		VisitorHelperFeature.onConfigChanged()
+		DailiesFeature.onConfigChanged()
 	}
 
 	@Throws(IOException::class)
@@ -475,6 +483,11 @@ class XclipsenIrcBridgeClient : ClientModInitializer {
 
 	private fun openProfilesScreen(context: CommandContext<FabricClientCommandSource>): Int {
 		pendingProfilesScreenOpen = true
+		return 1
+	}
+
+	private fun openDailiesScreen(context: CommandContext<FabricClientCommandSource>): Int {
+		pendingDailiesScreenOpen = true
 		return 1
 	}
 
@@ -896,6 +909,7 @@ class XclipsenIrcBridgeClient : ClientModInitializer {
 		AutoSetSpawnFeature.onTick(client)
 		PestTimerFeature.onTick(client)
 		VisitorHelperFeature.onTick(client)
+		DailiesFeature.onTick(client)
 		WaypointFeature.onTick(client)
 		WorldScanAnalyzer.onTick(client)
 		GuiRecorder.onTick(client)
@@ -970,6 +984,11 @@ class XclipsenIrcBridgeClient : ClientModInitializer {
 			pendingHudEditorOpen = false
 			openHudEditor(client, client.screen)
 		}
+
+		if (pendingDailiesScreenOpen) {
+			pendingDailiesScreenOpen = false
+			openDailiesScreen(client, client.screen)
+		}
 	}
 
 	private fun ensureActiveProfile(client: Minecraft): Boolean {
@@ -1006,6 +1025,7 @@ class XclipsenIrcBridgeClient : ClientModInitializer {
 		AutoSetSpawnFeature.onWorldChange()
 		PestTimerFeature.onWorldChange()
 		VisitorHelperFeature.onWorldChange()
+		DailiesFeature.onWorldChange()
 		CorpseEspFeature.onDisconnect()
 		M5Feature.onWorldChange()
 		MobModelFeature.onDisconnect()
@@ -1077,6 +1097,19 @@ class XclipsenIrcBridgeClient : ClientModInitializer {
 	private fun openProfilesScreen(client: Minecraft?, parent: Screen?) {
 		if (client == null) return
 		client.execute { client.setScreen(ProfilesScreen(parent, this)) }
+	}
+
+	fun openDailiesScreen(parent: Screen?) {
+		openDailiesScreen(Minecraft.getInstance(), parent)
+	}
+
+	private fun openDailiesScreen(client: Minecraft?, parent: Screen?) {
+		if (client == null) return
+		client.execute {
+			DailiesFeature.openScreen(client, parent)?.let { error ->
+				client.player?.sendSystemMessage(Component.literal("Xclipsen Dailies: $error"))
+			}
+		}
 	}
 
 	fun openHudEditorScreen(parent: Screen?) {

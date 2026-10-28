@@ -284,6 +284,21 @@ class BridgeConfig {
 	@JvmField var slayerSpawnAnnouncerSoundId: String = SoundCatalog.defaultSoundId
 	@JvmField var slayerSpawnAnnouncerSoundVolume: Float = 1.0f
 	@JvmField var slayerSpawnAnnouncerSoundPitch: Float = 1.0f
+	@JvmField var dailiesModuleEnabled: Boolean = false
+	@JvmField var dailiesSelectedTasks: MutableList<String> = mutableListOf()
+	@JvmField var dailiesReminderEnabled: Boolean = true
+	@JvmField var dailiesReminderTitleEnabled: Boolean = true
+	@JvmField var dailiesMutedReminders: MutableList<String> = mutableListOf()
+	@JvmField var dailiesReminderSoundId: String = "minecraft:block.note_block.pling"
+	@JvmField var dailiesReminderSoundVolume: Float = 1.0f
+	@JvmField var dailiesReminderSoundPitch: Float = 1.3f
+	@JvmField var dailiesHudEnabled: Boolean = true
+	@JvmField var dailiesHudMaxLines: Int = 6
+	@JvmField var dailiesHudHideWhenDone: Boolean = true
+	@JvmField var dailiesHudShowTimers: Boolean = true
+	@JvmField var dailiesCooldownOverrides: MutableMap<String, Int> = mutableMapOf()
+	@JvmField var dailiesCustomTasks: MutableList<DailyCustomTask> = mutableListOf()
+	@JvmField var dailiesProgress: MutableMap<String, DailyProgress> = mutableMapOf()
 	@JvmField var hudElements: MutableMap<String, HudElementPlacement> = mutableMapOf()
 
 	fun copy(): BridgeConfig = BridgeConfig().also {
@@ -510,7 +525,56 @@ class BridgeConfig {
 		it.slayerSpawnAnnouncerSoundId = slayerSpawnAnnouncerSoundId
 		it.slayerSpawnAnnouncerSoundVolume = slayerSpawnAnnouncerSoundVolume
 		it.slayerSpawnAnnouncerSoundPitch = slayerSpawnAnnouncerSoundPitch
+		it.dailiesModuleEnabled = dailiesModuleEnabled
+		it.dailiesSelectedTasks = dailiesSelectedTasks.toMutableList()
+		it.dailiesReminderEnabled = dailiesReminderEnabled
+		it.dailiesReminderTitleEnabled = dailiesReminderTitleEnabled
+		it.dailiesMutedReminders = dailiesMutedReminders.toMutableList()
+		it.dailiesReminderSoundId = dailiesReminderSoundId
+		it.dailiesReminderSoundVolume = dailiesReminderSoundVolume
+		it.dailiesReminderSoundPitch = dailiesReminderSoundPitch
+		it.dailiesHudEnabled = dailiesHudEnabled
+		it.dailiesHudMaxLines = dailiesHudMaxLines
+		it.dailiesHudHideWhenDone = dailiesHudHideWhenDone
+		it.dailiesHudShowTimers = dailiesHudShowTimers
+		it.dailiesCooldownOverrides = dailiesCooldownOverrides.toMutableMap()
+		it.dailiesCustomTasks = dailiesCustomTasks.map { task -> task.copy() }.toMutableList()
+		it.dailiesProgress = dailiesProgress.mapValues { entry -> entry.value.copy() }.toMutableMap()
 		it.hudElements = hudElements.mapValues { entry -> entry.value.copy() }.toMutableMap()
+	}
+}
+
+/** Account-bound completion of one daily task; [periodKey] names the reset period the completion belongs to. */
+class DailyProgress() {
+	@JvmField var completedAtMs: Long = 0L
+	@JvmField var periodKey: String = ""
+	@JvmField var progress: Int = 0
+	@JvmField var automatic: Boolean = false
+
+	fun copy(): DailyProgress = DailyProgress().also {
+		it.completedAtMs = completedAtMs
+		it.periodKey = periodKey
+		it.progress = progress
+		it.automatic = automatic
+	}
+}
+
+/** A user-made, manually tracked daily task. [reset] and [group] hold enum names from [DailiesCatalog]. */
+class DailyCustomTask() {
+	@JvmField var id: String = ""
+	@JvmField var name: String = ""
+	@JvmField var group: String = ""
+	@JvmField var reset: String = ""
+	@JvmField var cooldownMinutes: Int = 24 * 60
+	@JvmField var icon: String = ""
+
+	fun copy(): DailyCustomTask = DailyCustomTask().also {
+		it.id = id
+		it.name = name
+		it.group = group
+		it.reset = reset
+		it.cooldownMinutes = cooldownMinutes
+		it.icon = icon
 	}
 }
 

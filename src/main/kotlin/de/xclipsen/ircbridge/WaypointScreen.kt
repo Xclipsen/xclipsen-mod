@@ -410,7 +410,7 @@ class WaypointScreen(
 		working.waypointFormatVersion = BridgeConfigManager.WAYPOINT_FORMAT_VERSION
 		working.waypointGroups = WaypointFeature.normalizeGroups(groups)
 		try {
-			mod.saveAndApplyConfig(working.copy())
+			mod.saveAndApplyConfig(working.copy().also(DailiesFeature::adoptLiveState))
 			(parent as? XclipsenConfigScreen)?.refreshAfterExternalConfigChange()
 			minecraft.setScreen(parent)
 		} catch (_: IOException) {

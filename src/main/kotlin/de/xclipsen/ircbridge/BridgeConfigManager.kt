@@ -103,6 +103,15 @@ class BridgeConfigManager(
 		writeJsonAtomically(path, player)
 	}
 
+	/** Patch only the daily task progress so a background save cannot replace newer GUI settings. */
+	@Synchronized
+	fun saveDailiesProgress(profileId: UUID, progress: Map<String, DailyProgress>) {
+		val path = playerPath(profileId)
+		val player = if (Files.exists(path)) readJsonObject(path) else JsonObject()
+		player.add("dailiesProgress", GSON.toJsonTree(DailiesCatalog.normalizeProgress(progress)))
+		writeJsonAtomically(path, player)
+	}
+
 	fun normalize(config: BridgeConfig): BridgeConfig = normalized(config)
 
 	private fun migrateLegacyConfig() {
@@ -444,6 +453,7 @@ class BridgeConfigManager(
 		value.slayerSpawnAnnouncerSoundId = SoundCatalog.normalizeSoundId(value.slayerSpawnAnnouncerSoundId)
 		value.slayerSpawnAnnouncerSoundVolume = value.slayerSpawnAnnouncerSoundVolume.coerceIn(0.0f, 2.0f)
 		value.slayerSpawnAnnouncerSoundPitch = value.slayerSpawnAnnouncerSoundPitch.coerceIn(0.1f, 2.0f)
+		DailiesCatalog.normalizeConfig(value)
 		return value
 	}
 
@@ -608,6 +618,7 @@ class BridgeConfigManager(
 			"slayerRngMeterState",
 			"silentDisconnectLastStatus",
 			"linkedDiscordDisplayName",
+			"dailiesProgress",
 		)
 		/** Installation settings that already lived in the shared file before settings were shared. */
 		private val INFRASTRUCTURE_FIELDS = setOf(

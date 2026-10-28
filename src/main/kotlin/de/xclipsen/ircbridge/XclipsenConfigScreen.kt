@@ -97,6 +97,7 @@ class XclipsenConfigScreen(
 	private lateinit var fireFreezeAlertSoundSearchField: EditBox
 	private lateinit var chimeraDropSoundSearchField: EditBox
 	private lateinit var pestTimerSoundSearchField: EditBox
+	private lateinit var dailiesSoundSearchField: EditBox
 	private lateinit var slayerAnnouncerSoundSearchField: EditBox
 
 	private val fields = mutableMapOf<ConfigField, EditBox>()
@@ -139,6 +140,7 @@ class XclipsenConfigScreen(
 		fireFreezeAlertSoundSearchField = addField(0, 0, 150, "", "Search sound...")
 		chimeraDropSoundSearchField = addField(0, 0, 150, "", "Search sound...")
 		pestTimerSoundSearchField = addField(0, 0, 150, "", "Search sound...")
+		dailiesSoundSearchField = addField(0, 0, 150, "", "Search sound...")
 		slayerAnnouncerSoundSearchField = addField(0, 0, 150, "", "Search sound...")
 		layoutWidgets()
 	}
@@ -280,7 +282,7 @@ class XclipsenConfigScreen(
 
 		val dragTarget = draggingColorPicker
 		val sliderTarget = draggingSlider
-		if ((openedSection == ConfigSection.HIDEONLEAF_HELPER || openedSection == ConfigSection.WORMHOLE_FINDER || openedSection == ConfigSection.PICKAXE_COOLDOWN || openedSection == ConfigSection.FIRE_FREEZE || openedSection == ConfigSection.MOB_MODEL || openedSection == ConfigSection.CHIMERA_DROP || openedSection == ConfigSection.SLAYER || openedSection == ConfigSection.PEST_TIMER) && sliderTarget != null) {
+		if ((openedSection == ConfigSection.HIDEONLEAF_HELPER || openedSection == ConfigSection.WORMHOLE_FINDER || openedSection == ConfigSection.PICKAXE_COOLDOWN || openedSection == ConfigSection.FIRE_FREEZE || openedSection == ConfigSection.MOB_MODEL || openedSection == ConfigSection.CHIMERA_DROP || openedSection == ConfigSection.SLAYER || openedSection == ConfigSection.PEST_TIMER || openedSection == ConfigSection.DAILIES) && sliderTarget != null) {
 			updateSliderFromMouse(click.x().toInt(), sliderTarget)
 			return true
 		}
@@ -305,7 +307,7 @@ class XclipsenConfigScreen(
 	override fun mouseScrolled(mouseX: Double, mouseY: Double, horizontalAmount: Double, verticalAmount: Double): Boolean {
 		val contentMenu = settingsContentBounds()
 		val settingsBody = settingsBodyBounds(settingsBounds())
-		if ((openedSection == ConfigSection.HIDEONLEAF_HELPER || openedSection == ConfigSection.WORMHOLE_FINDER || openedSection == ConfigSection.PICKAXE_COOLDOWN || openedSection == ConfigSection.FIRE_FREEZE || openedSection == ConfigSection.CHIMERA_DROP || openedSection == ConfigSection.SLAYER || openedSection == ConfigSection.PEST_TIMER) && soundDropdownOpen) {
+		if ((openedSection == ConfigSection.HIDEONLEAF_HELPER || openedSection == ConfigSection.WORMHOLE_FINDER || openedSection == ConfigSection.PICKAXE_COOLDOWN || openedSection == ConfigSection.FIRE_FREEZE || openedSection == ConfigSection.CHIMERA_DROP || openedSection == ConfigSection.SLAYER || openedSection == ConfigSection.PEST_TIMER || openedSection == ConfigSection.DAILIES) && soundDropdownOpen) {
 			val list = soundListBounds(contentMenu)
 			if (settingsBody.contains(mouseX.toInt(), mouseY.toInt()) && list.contains(mouseX.toInt(), mouseY.toInt())) {
 				val filtered = SoundCatalog.filtered(activeSoundSearchField().text)
@@ -357,6 +359,7 @@ class XclipsenConfigScreen(
 	}
 
 	private fun saveModuleState() {
+		adoptLiveDailiesState(workingCopy)
 		try {
 			mod.saveAndApplyConfig(workingCopy)
 		} catch (_: IOException) {
@@ -601,6 +604,17 @@ class XclipsenConfigScreen(
 		candidate.pestTimerSoundId = SoundCatalog.normalizeSoundId(workingCopy.pestTimerSoundId)
 		candidate.pestTimerSoundVolume = workingCopy.pestTimerSoundVolume
 		candidate.pestTimerSoundPitch = workingCopy.pestTimerSoundPitch
+		candidate.dailiesModuleEnabled = workingCopy.dailiesModuleEnabled
+		candidate.dailiesReminderEnabled = workingCopy.dailiesReminderEnabled
+		candidate.dailiesReminderTitleEnabled = workingCopy.dailiesReminderTitleEnabled
+		candidate.dailiesReminderSoundId = SoundCatalog.normalizeSoundId(workingCopy.dailiesReminderSoundId)
+		candidate.dailiesReminderSoundVolume = workingCopy.dailiesReminderSoundVolume.coerceIn(0.0f, 2.0f)
+		candidate.dailiesReminderSoundPitch = workingCopy.dailiesReminderSoundPitch.coerceIn(0.1f, 2.0f)
+		candidate.dailiesHudEnabled = workingCopy.dailiesHudEnabled
+		candidate.dailiesHudMaxLines = workingCopy.dailiesHudMaxLines.coerceIn(DailiesCatalog.MIN_HUD_LINES, DailiesCatalog.MAX_HUD_LINES)
+		candidate.dailiesHudHideWhenDone = workingCopy.dailiesHudHideWhenDone
+		candidate.dailiesHudShowTimers = workingCopy.dailiesHudShowTimers
+		adoptLiveDailiesState(candidate)
 		candidate.autoSetSpawnModuleEnabled = workingCopy.autoSetSpawnModuleEnabled
 		candidate.m5ModuleEnabled = workingCopy.m5ModuleEnabled
 		candidate.m5LividFinderEnabled = workingCopy.m5LividFinderEnabled
@@ -811,6 +825,12 @@ class XclipsenConfigScreen(
 		return candidate
 	}
 
+	/**
+	 * The Dailies screen edits task selection, muted reminders, cooldowns, custom tasks and progress on the live config,
+	 * so a save from this screen always takes them from there instead of writing back this screen's stale copy.
+	 */
+	private fun adoptLiveDailiesState(target: BridgeConfig) = DailiesFeature.adoptLiveState(target)
+
 	private fun registerField(field: ConfigField, value: String, placeholder: String): EditBox {
 		val widget = addField(0, 0, 260, value, placeholder)
 		fields[field] = widget
@@ -847,7 +867,7 @@ class XclipsenConfigScreen(
 		}
 
 		val slayerSoundDropdownVisible = section == ConfigSection.SLAYER && slayerMiscExpanded
-		if ((section == ConfigSection.HIDEONLEAF_HELPER || section == ConfigSection.WORMHOLE_FINDER || section == ConfigSection.PICKAXE_COOLDOWN || section == ConfigSection.FIRE_FREEZE || section == ConfigSection.CHIMERA_DROP || section == ConfigSection.PEST_TIMER || slayerSoundDropdownVisible) && soundDropdownOpen) {
+		if ((section == ConfigSection.HIDEONLEAF_HELPER || section == ConfigSection.WORMHOLE_FINDER || section == ConfigSection.PICKAXE_COOLDOWN || section == ConfigSection.FIRE_FREEZE || section == ConfigSection.CHIMERA_DROP || section == ConfigSection.PEST_TIMER || section == ConfigSection.DAILIES || slayerSoundDropdownVisible) && soundDropdownOpen) {
 			val search = soundSearchBounds(menu)
 			placeInputText(activeSoundSearchField(), search, search.width(), body)
 		} else {
@@ -857,6 +877,7 @@ class XclipsenConfigScreen(
 			setVisible(fireFreezeAlertSoundSearchField, false)
 			setVisible(chimeraDropSoundSearchField, false)
 			setVisible(pestTimerSoundSearchField, false)
+			setVisible(dailiesSoundSearchField, false)
 			setVisible(slayerAnnouncerSoundSearchField, false)
 		}
 
@@ -1001,6 +1022,7 @@ class XclipsenConfigScreen(
 			ConfigSection.DEPLOYBLE, ConfigSection.CUSTOM_ESP, ConfigSection.AUTO_SET_SPAWN -> Unit
 			ConfigSection.CHIMERA_DROP -> drawChimeraDropSettings(context, contentMenu, mouseX, mouseY)
 			ConfigSection.PEST_TIMER -> drawPestTimerSettings(context, contentMenu, mouseX, mouseY)
+			ConfigSection.DAILIES -> drawDailiesSettings(context, contentMenu, mouseX, mouseY)
 			ConfigSection.M5 -> drawM5Settings(context, contentMenu, mouseX, mouseY)
 			ConfigSection.DUNGEON_AUTOKICK -> drawDungeonAutoKickSettings(context, contentMenu, mouseX, mouseY)
 			ConfigSection.PICKAXE_COOLDOWN -> drawPickaxeCooldownSettings(context, contentMenu, mouseX, mouseY)
@@ -1182,6 +1204,35 @@ class XclipsenConfigScreen(
 		drawSliderSetting(context, pestTimerVolumeBounds(menu), "Volume", workingCopy.pestTimerSoundVolume, 0.0f, 2.0f, mouseX, mouseY)
 		drawSliderSetting(context, pestTimerPitchBounds(menu), "Pitch", workingCopy.pestTimerSoundPitch, 0.1f, 2.0f, mouseX, mouseY)
 		drawButtonSetting(context, pestTimerTestBounds(menu), "Test Sound", mouseX, mouseY)
+	}
+
+	private fun drawDailiesSettings(context: GuiGraphics, menu: Bounds, mouseX: Int, mouseY: Int) {
+		val reminders = workingCopy.dailiesReminderEnabled
+		val hud = workingCopy.dailiesHudEnabled
+		drawButtonSetting(context, dailiesOpenBounds(menu), "Open Dailies", mouseX, mouseY)
+		drawToggleSetting(context, dailiesReminderBounds(menu), "Ready reminders", reminders, mouseX, mouseY)
+		drawToggleSetting(context, dailiesReminderTitleBounds(menu), "Reminder title", workingCopy.dailiesReminderTitleEnabled, mouseX, mouseY, enabled = reminders)
+		drawSoundSetting(context, dailiesSoundBounds(menu), "Reminder sound", workingCopy.dailiesReminderSoundId, mouseX, mouseY, reminders)
+		if (soundDropdownOpen && reminders) {
+			drawSoundDropdown(context, menu, mouseX, mouseY)
+		}
+		drawSliderSetting(context, dailiesVolumeBounds(menu), "Volume", workingCopy.dailiesReminderSoundVolume, 0.0f, 2.0f, mouseX, mouseY, reminders)
+		drawSliderSetting(context, dailiesPitchBounds(menu), "Pitch", workingCopy.dailiesReminderSoundPitch, 0.1f, 2.0f, mouseX, mouseY, reminders)
+		drawButtonSetting(context, dailiesTestBounds(menu), "Test Sound", mouseX, mouseY, reminders)
+		drawToggleSetting(context, dailiesHudBounds(menu), "HUD", hud, mouseX, mouseY)
+		drawIntSliderSetting(
+			context,
+			dailiesHudLinesBounds(menu),
+			"HUD lines",
+			workingCopy.dailiesHudMaxLines,
+			DailiesCatalog.MIN_HUD_LINES,
+			DailiesCatalog.MAX_HUD_LINES,
+			mouseX,
+			mouseY,
+			enabled = hud,
+		)
+		drawToggleSetting(context, dailiesHideWhenDoneBounds(menu), "Hide HUD when all done", workingCopy.dailiesHudHideWhenDone, mouseX, mouseY, enabled = hud)
+		drawToggleSetting(context, dailiesShowTimersBounds(menu), "Show running cooldowns", workingCopy.dailiesHudShowTimers, mouseX, mouseY, enabled = hud)
 	}
 
 	private fun drawTimeChangerSettings(context: GuiGraphics, menu: Bounds, mouseX: Int, mouseY: Int) {
@@ -1885,6 +1936,7 @@ class XclipsenConfigScreen(
 			ConfigSection.SILENT_DISCONNECT, ConfigSection.AUTO_SET_SPAWN -> POPUP_HEIGHT
 			ConfigSection.CHIMERA_DROP -> if (soundDropdownOpen) CHIMERA_DROP_POPUP_WITH_DROPDOWN_HEIGHT else CHIMERA_DROP_POPUP_HEIGHT
 			ConfigSection.PEST_TIMER -> if (soundDropdownOpen) PEST_TIMER_POPUP_WITH_DROPDOWN_HEIGHT else PEST_TIMER_POPUP_HEIGHT
+			ConfigSection.DAILIES -> if (soundDropdownOpen) DAILIES_POPUP_WITH_DROPDOWN_HEIGHT else DAILIES_POPUP_HEIGHT
 			ConfigSection.M5 -> M5_POPUP_HEIGHT
 			ConfigSection.DUNGEON_AUTOKICK -> if (dungeonAutoKickFloorDropdownOpen) DUNGEON_AUTOKICK_POPUP_WITH_DROPDOWN_HEIGHT else DUNGEON_AUTOKICK_POPUP_HEIGHT
 			ConfigSection.PICKAXE_COOLDOWN -> pickaxeCooldownPopupHeight()
@@ -1965,6 +2017,14 @@ class XclipsenConfigScreen(
 		val row = focusableSettingRows.getOrNull(focusedSettingIndex) ?: return false
 		val menu = settingsContentBounds()
 		val target = when {
+			// Dailies rows share offsets with the unguarded tracer and Fire Freeze rows below, so they are matched first.
+			openedSection == ConfigSection.DAILIES && (row == dailiesVolumeBounds(menu) || row == dailiesPitchBounds(menu) || row == dailiesHudLinesBounds(menu)) -> when {
+				row == dailiesHudLinesBounds(menu) -> if (workingCopy.dailiesHudEnabled) SliderDragTarget.DAILIES_HUD_LINES else return true
+				!workingCopy.dailiesReminderEnabled -> return true
+				row == dailiesVolumeBounds(menu) -> SliderDragTarget.DAILIES_VOLUME
+				else -> SliderDragTarget.DAILIES_PITCH
+			}
+			openedSection == ConfigSection.DAILIES -> null
 			row == tracerLineBounds(menu) -> SliderDragTarget.LINE_MODE
 			row == tracerLineWidthBounds(menu) -> SliderDragTarget.LINE_WIDTH
 			row == mobModelScaleBounds(menu) -> SliderDragTarget.MOB_MODEL_SCALE
@@ -2035,6 +2095,14 @@ class XclipsenConfigScreen(
 			)
 			SliderDragTarget.PEST_VOLUME -> SliderKeyboardValue(workingCopy.pestTimerSoundVolume, 0.0f, 2.0f, 0.05f)
 			SliderDragTarget.PEST_PITCH -> SliderKeyboardValue(workingCopy.pestTimerSoundPitch, 0.1f, 2.0f, 0.05f)
+			SliderDragTarget.DAILIES_VOLUME -> SliderKeyboardValue(workingCopy.dailiesReminderSoundVolume, 0.0f, 2.0f, 0.05f)
+			SliderDragTarget.DAILIES_PITCH -> SliderKeyboardValue(workingCopy.dailiesReminderSoundPitch, 0.1f, 2.0f, 0.05f)
+			SliderDragTarget.DAILIES_HUD_LINES -> SliderKeyboardValue(
+				workingCopy.dailiesHudMaxLines.toFloat(),
+				DailiesCatalog.MIN_HUD_LINES.toFloat(),
+				DailiesCatalog.MAX_HUD_LINES.toFloat(),
+				1.0f,
+			)
 		}
 		val bounds = when (target) {
 			SliderDragTarget.LINE_MODE -> tracerLineBounds(settingsContentBounds())
@@ -2057,6 +2125,9 @@ class XclipsenConfigScreen(
 			SliderDragTarget.PEST_COOLDOWN -> pestTimerCooldownBounds(settingsContentBounds())
 			SliderDragTarget.PEST_VOLUME -> pestTimerVolumeBounds(settingsContentBounds())
 			SliderDragTarget.PEST_PITCH -> pestTimerPitchBounds(settingsContentBounds())
+			SliderDragTarget.DAILIES_VOLUME -> dailiesVolumeBounds(settingsContentBounds())
+			SliderDragTarget.DAILIES_PITCH -> dailiesPitchBounds(settingsContentBounds())
+			SliderDragTarget.DAILIES_HUD_LINES -> dailiesHudLinesBounds(settingsContentBounds())
 		}
 		val adjusted = (value + direction * step).coerceIn(min, max)
 		val progress = (adjusted - min) / (max - min)
@@ -2954,6 +3025,102 @@ class XclipsenConfigScreen(
 			}
 		}
 
+		if (section == ConfigSection.DAILIES) {
+			if (dailiesOpenBounds(menu).contains(mouseX, mouseY)) {
+				readWorkingCopyFromFields(updateStatus = false)
+				adoptLiveDailiesState(workingCopy)
+				if (!workingCopy.dailiesModuleEnabled) {
+					statusMessage = Component.literal("Enable the Dailies module first (left-click it).")
+					return true
+				}
+				if (minecraft.player == null) {
+					statusMessage = Component.literal("Join a world to open the Dailies.")
+					return true
+				}
+				try {
+					mod.saveAndApplyConfig(workingCopy)
+					mod.openDailiesScreen(this)
+				} catch (_: IOException) {
+					statusMessage = Component.literal("Failed to save module state.")
+				}
+				return true
+			}
+			if (dailiesReminderBounds(menu).contains(mouseX, mouseY)) {
+				workingCopy.dailiesReminderEnabled = !workingCopy.dailiesReminderEnabled
+				if (!workingCopy.dailiesReminderEnabled) {
+					soundDropdownOpen = false
+					layoutWidgets()
+				}
+				return true
+			}
+			if (dailiesReminderTitleBounds(menu).contains(mouseX, mouseY)) {
+				if (workingCopy.dailiesReminderEnabled) {
+					workingCopy.dailiesReminderTitleEnabled = !workingCopy.dailiesReminderTitleEnabled
+				}
+				return true
+			}
+			if (workingCopy.dailiesReminderEnabled) {
+				if (dailiesSoundBounds(menu).contains(mouseX, mouseY)) {
+					readWorkingCopyFromFields(updateStatus = false)
+					mobModelDropdownOpen = false
+					mobModelVariantDropdownOpen = false
+					soundDropdownOpen = !soundDropdownOpen
+					soundScrollOffset = 0
+					layoutWidgets()
+					return true
+				}
+				if (soundDropdownOpen && soundListBounds(menu).contains(mouseX, mouseY)) {
+					val index = soundScrollOffset + ((mouseY - soundListBounds(menu).top) / SOUND_ROW_HEIGHT)
+					val filtered = SoundCatalog.filtered(activeSoundSearchField().text)
+					if (index in filtered.indices) {
+						readWorkingCopyFromFields(updateStatus = false)
+						selectAndPreviewSound(filtered[index].id)
+						soundDropdownOpen = false
+						layoutWidgets()
+					}
+					return true
+				}
+				if (dailiesVolumeBounds(menu).contains(mouseX, mouseY)) {
+					draggingSlider = SliderDragTarget.DAILIES_VOLUME
+					updateSliderFromMouse(mouseX, SliderDragTarget.DAILIES_VOLUME)
+					return true
+				}
+				if (dailiesPitchBounds(menu).contains(mouseX, mouseY)) {
+					draggingSlider = SliderDragTarget.DAILIES_PITCH
+					updateSliderFromMouse(mouseX, SliderDragTarget.DAILIES_PITCH)
+					return true
+				}
+				if (dailiesTestBounds(menu).contains(mouseX, mouseY)) {
+					readWorkingCopyFromFields(updateStatus = false)
+					previewSound(workingCopy.dailiesReminderSoundId, workingCopy.dailiesReminderSoundVolume, workingCopy.dailiesReminderSoundPitch)
+					return true
+				}
+			}
+			if (dailiesHudBounds(menu).contains(mouseX, mouseY)) {
+				workingCopy.dailiesHudEnabled = !workingCopy.dailiesHudEnabled
+				return true
+			}
+			if (dailiesHudLinesBounds(menu).contains(mouseX, mouseY)) {
+				if (workingCopy.dailiesHudEnabled) {
+					draggingSlider = SliderDragTarget.DAILIES_HUD_LINES
+					updateSliderFromMouse(mouseX, SliderDragTarget.DAILIES_HUD_LINES)
+				}
+				return true
+			}
+			if (dailiesHideWhenDoneBounds(menu).contains(mouseX, mouseY)) {
+				if (workingCopy.dailiesHudEnabled) {
+					workingCopy.dailiesHudHideWhenDone = !workingCopy.dailiesHudHideWhenDone
+				}
+				return true
+			}
+			if (dailiesShowTimersBounds(menu).contains(mouseX, mouseY)) {
+				if (workingCopy.dailiesHudEnabled) {
+					workingCopy.dailiesHudShowTimers = !workingCopy.dailiesHudShowTimers
+				}
+				return true
+			}
+		}
+
 		if (section == ConfigSection.CHIMERA_DROP) {
 			if (chimeraDropSoundBounds(menu).contains(mouseX, mouseY)) {
 				readWorkingCopyFromFields(updateStatus = false)
@@ -3323,6 +3490,9 @@ class XclipsenConfigScreen(
 			SliderDragTarget.PEST_COOLDOWN -> pestTimerCooldownBounds(menu)
 			SliderDragTarget.PEST_VOLUME -> pestTimerVolumeBounds(menu)
 			SliderDragTarget.PEST_PITCH -> pestTimerPitchBounds(menu)
+			SliderDragTarget.DAILIES_VOLUME -> dailiesVolumeBounds(menu)
+			SliderDragTarget.DAILIES_PITCH -> dailiesPitchBounds(menu)
+			SliderDragTarget.DAILIES_HUD_LINES -> dailiesHudLinesBounds(menu)
 		}
 		val min = when (target) {
 			SliderDragTarget.LINE_MODE -> 0.0f
@@ -3345,6 +3515,9 @@ class XclipsenConfigScreen(
 			SliderDragTarget.PEST_COOLDOWN -> PestTimerFeature.SLIDER_MIN_SECONDS.toFloat()
 			SliderDragTarget.PEST_VOLUME -> 0.0f
 			SliderDragTarget.PEST_PITCH -> 0.1f
+			SliderDragTarget.DAILIES_VOLUME -> 0.0f
+			SliderDragTarget.DAILIES_PITCH -> 0.1f
+			SliderDragTarget.DAILIES_HUD_LINES -> DailiesCatalog.MIN_HUD_LINES.toFloat()
 		}
 		val max = when (target) {
 			SliderDragTarget.LINE_MODE -> 3.0f
@@ -3367,6 +3540,9 @@ class XclipsenConfigScreen(
 			SliderDragTarget.PEST_COOLDOWN -> PestTimerFeature.SLIDER_MAX_SECONDS.toFloat()
 			SliderDragTarget.PEST_VOLUME -> 2.0f
 			SliderDragTarget.PEST_PITCH -> 2.0f
+			SliderDragTarget.DAILIES_VOLUME -> 2.0f
+			SliderDragTarget.DAILIES_PITCH -> 2.0f
+			SliderDragTarget.DAILIES_HUD_LINES -> DailiesCatalog.MAX_HUD_LINES.toFloat()
 		}
 		val barLeft = bounds.left + 8
 		val barRight = bounds.right - 8
@@ -3393,6 +3569,9 @@ class XclipsenConfigScreen(
 			SliderDragTarget.PEST_COOLDOWN -> roundToStep(rawValue, PestTimerFeature.COOLDOWN_STEP_SECONDS.toFloat())
 			SliderDragTarget.PEST_VOLUME -> roundToStep(rawValue, 0.05f)
 			SliderDragTarget.PEST_PITCH -> roundToStep(rawValue, 0.05f)
+			SliderDragTarget.DAILIES_VOLUME -> roundToStep(rawValue, 0.05f)
+			SliderDragTarget.DAILIES_PITCH -> roundToStep(rawValue, 0.05f)
+			SliderDragTarget.DAILIES_HUD_LINES -> roundToStep(rawValue, 1.0f)
 		}.coerceIn(min, max)
 
 		when (target) {
@@ -3420,6 +3599,9 @@ class XclipsenConfigScreen(
 				PestTimerFeature.normalizeCooldownSeconds(kotlin.math.round(value).toInt(), workingCopy.pestTimerFinneganEnabled)
 			SliderDragTarget.PEST_VOLUME -> workingCopy.pestTimerSoundVolume = value
 			SliderDragTarget.PEST_PITCH -> workingCopy.pestTimerSoundPitch = value
+			SliderDragTarget.DAILIES_VOLUME -> workingCopy.dailiesReminderSoundVolume = value
+			SliderDragTarget.DAILIES_PITCH -> workingCopy.dailiesReminderSoundPitch = value
+			SliderDragTarget.DAILIES_HUD_LINES -> workingCopy.dailiesHudMaxLines = kotlin.math.round(value).toInt()
 		}
 	}
 
@@ -3710,6 +3892,31 @@ class XclipsenConfigScreen(
 		return Bounds(menu.left + 10, top, menu.right - 10, top + SETTING_HEIGHT)
 	}
 
+	private fun dailiesOpenBounds(menu: Bounds): Bounds = settingRowBounds(menu, 0, SETTING_HEIGHT)
+
+	private fun dailiesReminderBounds(menu: Bounds): Bounds = settingRowBounds(menu, 1, SETTING_HEIGHT)
+
+	private fun dailiesReminderTitleBounds(menu: Bounds): Bounds = settingRowBounds(menu, 2, SETTING_HEIGHT)
+
+	private fun dailiesSoundBounds(menu: Bounds): Bounds = settingRowBounds(menu, 3, SETTING_HEIGHT)
+
+	private fun dailiesVolumeBounds(menu: Bounds): Bounds {
+		val top = if (soundDropdownOpen) soundListBounds(menu).bottom + SETTING_GAP else dailiesSoundBounds(menu).bottom + SETTING_GAP
+		return Bounds(menu.left + 10, top, menu.right - 10, top + SETTING_HEIGHT)
+	}
+
+	private fun dailiesPitchBounds(menu: Bounds): Bounds = slayerRowAfter(dailiesVolumeBounds(menu), SETTING_HEIGHT)
+
+	private fun dailiesTestBounds(menu: Bounds): Bounds = slayerRowAfter(dailiesPitchBounds(menu), SETTING_HEIGHT)
+
+	private fun dailiesHudBounds(menu: Bounds): Bounds = slayerRowAfter(dailiesTestBounds(menu), SETTING_HEIGHT)
+
+	private fun dailiesHudLinesBounds(menu: Bounds): Bounds = slayerRowAfter(dailiesHudBounds(menu), SETTING_HEIGHT)
+
+	private fun dailiesHideWhenDoneBounds(menu: Bounds): Bounds = slayerRowAfter(dailiesHudLinesBounds(menu), SETTING_HEIGHT)
+
+	private fun dailiesShowTimersBounds(menu: Bounds): Bounds = slayerRowAfter(dailiesHideWhenDoneBounds(menu), SETTING_HEIGHT)
+
 	private fun fireFreezeMobTimerBounds(menu: Bounds): Bounds = settingRowBounds(menu, 0, SETTING_HEIGHT)
 
 	private fun fireFreezeFreezeTimerBounds(menu: Bounds): Bounds = settingRowBounds(menu, 1, SETTING_HEIGHT)
@@ -3777,6 +3984,7 @@ class XclipsenConfigScreen(
 			ConfigSection.PICKAXE_COOLDOWN -> pickaxeAlertSoundBounds(menu)
 			ConfigSection.CHIMERA_DROP -> chimeraDropSoundBounds(menu)
 			ConfigSection.PEST_TIMER -> pestTimerSoundBounds(menu)
+			ConfigSection.DAILIES -> dailiesSoundBounds(menu)
 			ConfigSection.FIRE_FREEZE -> fireFreezeAlertSoundBounds(menu)
 			ConfigSection.SLAYER -> slayerAnnouncerSoundBounds(menu)
 			else -> lostFightSoundBounds(menu)
@@ -4185,6 +4393,7 @@ class XclipsenConfigScreen(
 			ConfigSection.PICKAXE_COOLDOWN -> pickaxeAlertSoundSearchField
 			ConfigSection.CHIMERA_DROP -> chimeraDropSoundSearchField
 			ConfigSection.PEST_TIMER -> pestTimerSoundSearchField
+			ConfigSection.DAILIES -> dailiesSoundSearchField
 			ConfigSection.FIRE_FREEZE -> fireFreezeAlertSoundSearchField
 			ConfigSection.SLAYER -> slayerAnnouncerSoundSearchField
 			else -> lostFightSoundSearchField
@@ -4197,6 +4406,7 @@ class XclipsenConfigScreen(
 			ConfigSection.PICKAXE_COOLDOWN -> workingCopy.pickaxeAbilityCooldownAlertSoundId
 			ConfigSection.CHIMERA_DROP -> workingCopy.chimeraBookDropEffectsSoundId
 			ConfigSection.PEST_TIMER -> workingCopy.pestTimerSoundId
+			ConfigSection.DAILIES -> workingCopy.dailiesReminderSoundId
 			ConfigSection.FIRE_FREEZE -> workingCopy.fireFreezeRefreezeAlertSoundId
 			ConfigSection.SLAYER -> workingCopy.slayerSpawnAnnouncerSoundId
 			else -> workingCopy.hideonleafLostFightAlertSoundId
@@ -4237,6 +4447,7 @@ class XclipsenConfigScreen(
 			ConfigSection.PICKAXE_COOLDOWN -> workingCopy.pickaxeAbilityCooldownAlertSoundId = soundId
 			ConfigSection.CHIMERA_DROP -> workingCopy.chimeraBookDropEffectsSoundId = soundId
 			ConfigSection.PEST_TIMER -> workingCopy.pestTimerSoundId = soundId
+			ConfigSection.DAILIES -> workingCopy.dailiesReminderSoundId = soundId
 			ConfigSection.FIRE_FREEZE -> workingCopy.fireFreezeRefreezeAlertSoundId = soundId
 			ConfigSection.SLAYER -> workingCopy.slayerSpawnAnnouncerSoundId = soundId
 			else -> return
@@ -4247,6 +4458,7 @@ class XclipsenConfigScreen(
 			ConfigSection.PICKAXE_COOLDOWN -> workingCopy.pickaxeAbilityCooldownAlertSoundVolume to workingCopy.pickaxeAbilityCooldownAlertSoundPitch
 			ConfigSection.CHIMERA_DROP -> workingCopy.chimeraBookDropEffectsSoundVolume to workingCopy.chimeraBookDropEffectsSoundPitch
 			ConfigSection.PEST_TIMER -> workingCopy.pestTimerSoundVolume to workingCopy.pestTimerSoundPitch
+			ConfigSection.DAILIES -> workingCopy.dailiesReminderSoundVolume to workingCopy.dailiesReminderSoundPitch
 			ConfigSection.FIRE_FREEZE -> workingCopy.fireFreezeRefreezeAlertSoundVolume to workingCopy.fireFreezeRefreezeAlertSoundPitch
 			ConfigSection.SLAYER -> workingCopy.slayerSpawnAnnouncerSoundVolume to workingCopy.slayerSpawnAnnouncerSoundPitch
 			else -> return
@@ -4291,6 +4503,9 @@ class XclipsenConfigScreen(
 		PEST_COOLDOWN,
 		PEST_VOLUME,
 		PEST_PITCH,
+		DAILIES_VOLUME,
+		DAILIES_PITCH,
+		DAILIES_HUD_LINES,
 		FIRE_FREEZE_LINE_WIDTH,
 		FIRE_FREEZE_ALERT_VOLUME,
 		FIRE_FREEZE_ALERT_PITCH,
@@ -4323,6 +4538,7 @@ class XclipsenConfigScreen(
 		SLAYER("Slayer", "Slayer helpers including Blaze boss phase displays and Autopet spawn announcements.", ConfigCategory.MODULES, enabledGetter = { it.slayerModuleEnabled }, enabledSetter = { c, v -> c.slayerModuleEnabled = v }),
 		MOUSEMAT("Mousemat", "Locks camera rotation after a Squeaky Mousemat snap in your own Garden and again after warping back into it; unlocks on leaving the ground, Plot or Barn teleports, or optionally changing the hotbar slot after the first three seconds.", ConfigCategory.MISC, enabledGetter = { it.mousematModuleEnabled }, enabledSetter = { c, v -> c.mousematModuleEnabled = v }),
 		PEST_TIMER("Pest Timer", "Pings shortly before pests can spawn again in your own Garden with a PEST SWAP title countdown, alerts with sound and title when pests spawn, and shows a pest cooldown HUD, with a custom cooldown, a Finnegan toggle, and an optional repeat until you open the Loadouts menu.", ConfigCategory.MISC, enabledGetter = { it.pestTimerModuleEnabled }, enabledSetter = { c, v -> c.pestTimerModuleEnabled = v }),
+		DAILIES("Dailies", "Track SkyBlock dailies and cooldown tasks (Fetchur, Puzzler, commissions, Crimson quests, Garden timers, Honeyhives): enable the ones you do, see what is open, get ready reminders and a HUD.", ConfigCategory.MISC, enabledGetter = { it.dailiesModuleEnabled }, enabledSetter = { c, v -> c.dailiesModuleEnabled = v }),
 		AUTO_SET_SPAWN("Auto Set Spawn", "Runs /setspawn in your own Garden before a command like /warp hub takes you off the island and when Hypixel announces a server restart, so /warp garden brings you back to where you left.", ConfigCategory.MISC, hasSettings = false, enabledGetter = { it.autoSetSpawnModuleEnabled }, enabledSetter = { c, v -> c.autoSetSpawnModuleEnabled = v }),
 		VISITOR_HELPER("Visitor Helper", "Checks unlocked Garden visitors in the Logbook and guides to missing Visitor NPCs with ESP and tracers on every NPC island. Clicking an NPC hides its markers. Open each Logbook page to sync; unread visitors remain unknown.", ConfigCategory.MISC, enabledGetter = { it.visitorHelperModuleEnabled }, enabledSetter = { c, v -> c.visitorHelperModuleEnabled = v }),
 		COMMISSIONS("Commissions", "On the mining islands: a HUD with your commissions, their progress and the Mithril or Titanium still missing, outlines of the blocks the active Mithril/Titanium commissions need, the Next Block Advisor following those commissions, and an optional auto-claim of finished commissions while /commissions is open.", ConfigCategory.MISC, enabledGetter = { it.commissionsModuleEnabled }, enabledSetter = { c, v -> c.commissionsModuleEnabled = v }),
@@ -4429,6 +4645,8 @@ class XclipsenConfigScreen(
 		private const val CHIMERA_DROP_POPUP_WITH_DROPDOWN_HEIGHT = 480
 		private const val PEST_TIMER_POPUP_HEIGHT = 400
 		private const val PEST_TIMER_POPUP_WITH_DROPDOWN_HEIGHT = 515
+		private const val DAILIES_POPUP_HEIGHT = 360
+		private const val DAILIES_POPUP_WITH_DROPDOWN_HEIGHT = 475
 		private const val M5_POPUP_HEIGHT = 190
 		private const val DUNGEON_AUTOKICK_POPUP_HEIGHT = 610
 		private const val DUNGEON_AUTOKICK_POPUP_WITH_DROPDOWN_HEIGHT = 690

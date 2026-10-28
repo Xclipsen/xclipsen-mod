@@ -23,6 +23,7 @@ object XclipsenHudManager {
 		PickaxeAbilityCooldownHudElement,
 		PickaxeAbilityReadyAlertHudElement,
 		PestTimerHudElement,
+		DailiesHudElement,
 	)
 
 	fun render(context: GuiGraphicsExtractor) {
