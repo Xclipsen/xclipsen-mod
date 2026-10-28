@@ -349,6 +349,13 @@ object DailiesLore {
 			if (task.detected) pair("Tracking: ", "automatic", ChatFormatting.AQUA, " + click")
 			else pair("Tracking: ", "by click", ChatFormatting.WHITE),
 		)
+		if (task.id == DailiesCatalog.HONEY_TREES) {
+			XclipsenIrcBridgeClient.instance?.config()?.let { config ->
+				add(blank())
+				addAll(DailiesHoneyTrees.loreLines(config, DailiesFeature.cooldownMs(task), now))
+				add(blank())
+			}
+		}
 		val reminder = DailiesFeature.reminderEnabled(task.id)
 		add(pair("Ready reminder: ", if (reminder) "on" else "off", if (reminder) ChatFormatting.GREEN else ChatFormatting.RED))
 		if (clickHints) {

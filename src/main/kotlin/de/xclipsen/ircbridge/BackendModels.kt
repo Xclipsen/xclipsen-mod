@@ -297,6 +297,7 @@ class BridgeConfig {
 	@JvmField var dailiesHudHideWhenDone: Boolean = true
 	@JvmField var dailiesHudShowTimers: Boolean = true
 	@JvmField var dailiesCooldownOverrides: MutableMap<String, Int> = mutableMapOf()
+	@JvmField var dailiesHoneyGoal: String = "UNCOMMON"
 	@JvmField var dailiesCustomTasks: MutableList<DailyCustomTask> = mutableListOf()
 	@JvmField var dailiesProgress: MutableMap<String, DailyProgress> = mutableMapOf()
 	@JvmField var hudElements: MutableMap<String, HudElementPlacement> = mutableMapOf()
@@ -538,6 +539,7 @@ class BridgeConfig {
 		it.dailiesHudHideWhenDone = dailiesHudHideWhenDone
 		it.dailiesHudShowTimers = dailiesHudShowTimers
 		it.dailiesCooldownOverrides = dailiesCooldownOverrides.toMutableMap()
+		it.dailiesHoneyGoal = dailiesHoneyGoal
 		it.dailiesCustomTasks = dailiesCustomTasks.map { task -> task.copy() }.toMutableList()
 		it.dailiesProgress = dailiesProgress.mapValues { entry -> entry.value.copy() }.toMutableMap()
 		it.hudElements = hudElements.mapValues { entry -> entry.value.copy() }.toMutableMap()

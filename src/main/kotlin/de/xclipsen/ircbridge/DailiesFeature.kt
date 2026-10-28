@@ -9,7 +9,6 @@ import net.minecraft.client.gui.screens.Screen
 import net.minecraft.network.chat.ClickEvent
 import net.minecraft.network.chat.Component
 import net.minecraft.network.chat.HoverEvent
-import net.minecraft.world.entity.decoration.ArmorStand
 import org.slf4j.LoggerFactory
 import java.io.IOException
 import java.util.UUID
@@ -40,13 +39,11 @@ object DailiesFeature {
 	private const val MAX_REMINDER_NAMES = 4
 	private const val MINUTE_MS = 60_000L
 	private const val REMINDER_TITLE_STAY_TICKS = 50
-	/** Honeyhive and Honey Pot countdown holograms are read within this radius, every [CHECK_INTERVAL_TICKS]. */
-	private const val HOLOGRAM_RADIUS = 16.0
 	/** Countdowns that agree with the stored timer within this margin do not rewrite the progress file. */
 	private const val HOLOGRAM_TOLERANCE_MS = 5_000L
 	private const val HONEYHIVE_LOOT_MESSAGE = "You stick your hand into the honeyhive and feel around..."
-	private const val HONEYHIVE_REFILL_PREFIX = "Refill in:"
-	private const val HONEY_POT_CRITTER_MARKER = "Critter in:"
+	private const val LOOT_COUNTDOWN_WAIT_MS = 10_000L
+	private val pestTrapReleasePattern = Regex("""^You released all Pests from Trap #\d{1,2}!$""")
 	const val OPEN_COMMAND = "/xclipsen dailies"
 
 	private val starlynResultPattern = Regex("""^\[NPC] (?:Agatha|Miria): .*You earned a total of [\d,]+ points!.*$""")
@@ -65,6 +62,9 @@ object DailiesFeature {
 	private var lastStarlynResultAt = 0L
 	private var lastEvent = "none"
 	private val notified = HashMap<String, Long>()
+	/** Position key of the hive or tree whose countdown set each bundled task's timer this session. */
+	private val longestSpot = HashMap<String, String>()
+	private var honeyhiveLootAt = 0L
 
 	private var cachedTasksKey: List<DailyCustomTask>? = null
 	private var cachedTasksSize = -1
@@ -221,6 +221,13 @@ object DailiesFeature {
 	fun readyAgainAt(task: Task, state: DailyProgress): Long =
 		if (task.reset.isCooldown) state.completedAtMs + cooldownMs(task) else DailiesCatalog.nextResetAt(task.reset, state.completedAtMs)
 
+	fun setHoneyGoal(bracket: DailiesHoneyTrees.Bracket) {
+		val config = config() ?: return
+		if (bracket == DailiesHoneyTrees.Bracket.NONE || config.dailiesHoneyGoal == bracket.name) return
+		config.dailiesHoneyGoal = bracket.name
+		settingsChanged()
+	}
+
 	fun isComplete(task: Task, now: Long = System.currentTimeMillis()): Boolean {
 		val state = progress(task.id) ?: return false
 		return state.progress >= task.target && now < readyAgainAt(task, state)
@@ -302,7 +309,11 @@ object DailiesFeature {
 	fun onTick(client: Minecraft) {
 		val config = config() ?: return
 		ticks++
-		if (ticks % SAVE_INTERVAL_TICKS == 0) saveProgress()
+		if (ticks % SAVE_INTERVAL_TICKS == 0) {
+			saveProgress()
+			// Settings changed outside the dailies screens (a learned attract time) are written once no screen is open.
+			if (settingsDirty && client.screen == null) flushSettings()
+		}
 		if (!config.dailiesModuleEnabled) {
 			if (hudLines.isNotEmpty()) hudLines = emptyList()
 			return
@@ -312,6 +323,7 @@ object DailiesFeature {
 		if (LocationTracker.isOnHypixelSkyBlock && client.player != null) {
 			readHoneyHolograms(client, now)
 			checkReminders(client, config, now)
+			checkHoneyTreeAdvice(client, config, now)
 		}
 		rebuildHud(config, now)
 	}
@@ -331,6 +343,7 @@ object DailiesFeature {
 			text == "Find a way to reach the top of the stomach!" -> DailiesCatalog.MATRIARCH
 			text.startsWith("[NPC] Fetchur:") && fetchurCompletePattern.containsMatchIn(text) -> DailiesCatalog.FETCHUR
 			text == HONEYHIVE_LOOT_MESSAGE -> DailiesCatalog.HONEYHIVES
+			pestTrapReleasePattern.matches(text) -> DailiesCatalog.PEST_TRAPS
 			else -> {
 				val wait = ubikWaitPattern.matchEntire(text)?.groupValues?.get(1)?.let(DurationText::parse) ?: return
 				Minecraft.getInstance().execute { syncRemaining(DailiesCatalog.UBIK, wait) }
@@ -349,39 +362,102 @@ object DailiesFeature {
 					increment(id, now)
 				}
 				DailiesCatalog.TREE_GIFTS, DailiesCatalog.FACTION_MISSIONS -> increment(id, now)
-				// Every loot restarts the timer, so the task is ready once the last looted hive has refilled.
-				DailiesCatalog.HONEYHIVES -> task(id)?.let { setRemaining(it, cooldownMs(it), now) }
+				// The looted hive shows its "Refill in" countdown right away; the loot only matters if it does not.
+				DailiesCatalog.HONEYHIVES -> honeyhiveLootAt = now
+				DailiesCatalog.PEST_TRAPS -> task(id)?.let { setRemaining(it, cooldownMs(it), now) }
 				else -> complete(id, now)
 			}
 		}
 	}
 
 	/**
-	 * Reads Hypixel's own countdowns: "Refill in: 48m 34s" under a Honeyhive on Torrhus Canyon and
-	 * "Critter in: 1m 30s" on a tree lathered with a Pot of Honeycomb. Like the loot message, the longest visible
-	 * Honeyhive countdown wins, so the task is ready once the whole round of hives has refilled.
+	 * Reads Hypixel's own countdowns on Galatea and Torrhus Canyon through [DailiesHoneyTrees]: the Honeyhive
+	 * "Refill in" countdowns of every hive location and the Honey Tree "Critter in" countdowns. Both tasks follow
+	 * the longest timer, so one trip covers every hive and every critter.
 	 */
 	private fun readHoneyHolograms(client: Minecraft, now: Long) {
 		if (!LocationTracker.isOnGalatea) return
-		val honeyhives = isSelected(DailiesCatalog.HONEYHIVES)
-		val honeyPot = isSelected(DailiesCatalog.HONEY_POT)
-		if (!honeyhives && !honeyPot) return
-		val player = client.player ?: return
-		val level = client.level ?: return
-		var refillMs: Long? = null
-		var critterMs: Long? = null
-		for (stand in level.getEntitiesOfClass(ArmorStand::class.java, player.boundingBox.inflate(HOLOGRAM_RADIUS))) {
-			val name = stand.customName?.string ?: continue
-			val text = plainText(name).filterNot { it in '\uE000'..'\uF8FF' }.trim()
-			when {
-				honeyhives && text.contains(HONEYHIVE_REFILL_PREFIX) ->
-					DurationText.parse(text.substringAfter(HONEYHIVE_REFILL_PREFIX))?.let { refillMs = maxOf(refillMs ?: it, it) }
-				honeyPot && text.contains(HONEY_POT_CRITTER_MARKER) ->
-					DurationText.parse(text.substringAfter(HONEY_POT_CRITTER_MARKER))?.let { critterMs = minOf(critterMs ?: it, it) }
+		val trees = isSelected(DailiesCatalog.HONEY_TREES)
+		val hives = isSelected(DailiesCatalog.HONEYHIVES)
+		if (!trees && !hives) return
+		DailiesHoneyTrees.update(client, now, trees, hives)
+		if (trees) {
+			// The countdown right after lathering is the pot's attract time (12m with the Beekeeper buff, 15m Jumbo).
+			DailiesHoneyTrees.takeLearnedAttractMs()?.let { learned ->
+				val task = task(DailiesCatalog.HONEY_TREES)
+				if (task != null && learned in MINUTE_MS..60 * MINUTE_MS && kotlin.math.abs(learned - cooldownMs(task)) > MINUTE_MS / 2) {
+					setCooldown(task, (learned + MINUTE_MS - 1) / MINUTE_MS * MINUTE_MS)
+					lastEvent = "learned-attract:${DurationText.formatMinutes(learned)}"
+				}
+			}
+			syncLongest(DailiesCatalog.HONEY_TREES, DailiesHoneyTrees.treeReadyTimes(), now)
+		}
+		if (hives) {
+			syncLongest(DailiesCatalog.HONEYHIVES, DailiesHoneyTrees.hiveReadyTimes(), now)
+			// A loot without a visible countdown (hologram out of range) falls back to the full cooldown.
+			if (honeyhiveLootAt > 0L && now - honeyhiveLootAt > LOOT_COUNTDOWN_WAIT_MS) {
+				honeyhiveLootAt = 0L
+				task(DailiesCatalog.HONEYHIVES)?.let { task ->
+					if ((remainingMs(task, now) ?: 0L) < cooldownMs(task) - LOOT_COUNTDOWN_WAIT_MS * 2) setRemaining(task, cooldownMs(task), now)
+				}
 			}
 		}
-		refillMs?.let { syncRemaining(DailiesCatalog.HONEYHIVES, it, now) }
-		critterMs?.let { syncRemaining(DailiesCatalog.HONEY_POT, it, now) }
+	}
+
+	/**
+	 * Sets a bundled task to its longest countdown. A longer one always wins; a shorter one only replaces the timer
+	 * when the spot that set it was seen again this session (it refilled early), so visiting a second Honeyhive
+	 * location with fresher hives never shortens the trip.
+	 */
+	private fun syncLongest(id: String, readyTimes: Map<String, Long>, now: Long) {
+		val task = task(id) ?: return
+		if (!task.reset.isCooldown || readyTimes.isEmpty()) return
+		val (longestKey, longestAt) = readyTimes.maxBy { it.value }
+		val target = (longestAt - now).coerceAtLeast(0L)
+		val current = remainingMs(task, now) ?: 0L
+		val defining = longestSpot[id]
+		when {
+			target > current + HOLOGRAM_TOLERANCE_MS -> {
+				setRemaining(task, target, now)
+				longestSpot[id] = longestKey
+				if (id == DailiesCatalog.HONEYHIVES) honeyhiveLootAt = 0L
+				lastEvent = "countdown:$id"
+			}
+			target < current - HOLOGRAM_TOLERANCE_MS && defining != null && defining in readyTimes -> {
+				setRemaining(task, target, now)
+				longestSpot[id] = longestKey
+				lastEvent = "countdown-shorter:$id"
+			}
+			kotlin.math.abs(target - current) <= HOLOGRAM_TOLERANCE_MS && target > 0L -> longestSpot[id] = longestKey
+		}
+	}
+
+	fun honeyTreeAttractMs(): Long = task(DailiesCatalog.HONEY_TREES)?.let(::cooldownMs) ?: 15 * MINUTE_MS
+
+	/** One chat note and title per contest once lathering lands a critter in it and the goal is still open. */
+	private fun checkHoneyTreeAdvice(client: Minecraft, config: BridgeConfig, now: Long) {
+		if (!config.dailiesReminderEnabled || !isSelected(DailiesCatalog.HONEY_TREES) || !reminderEnabled(DailiesCatalog.HONEY_TREES)) return
+		if (!LocationTracker.isOnGalatea) return
+		val attract = honeyTreeAttractMs()
+		if (DailiesHoneyTrees.advice(config, attract, now) != DailiesHoneyTrees.Advice.LATHER_NOW) return
+		val contest = DailiesHoneyTrees.activeContest(now) ?: return
+		val key = "honey@${contest.host}@${contest.endsAt / 60_000L}"
+		if (notified.putIfAbsent(key, now) != null) return
+		val left = DurationText.format(DailiesHoneyTrees.latherDeadlineMs(attract, now) ?: 0L)
+		val goal = DailiesHoneyTrees.goal(config)
+		val message = Component.literal("[Xclipsen] ").withStyle(ChatFormatting.DARK_AQUA)
+			.append(Component.literal("Lather your Honey Trees now: ").withStyle(ChatFormatting.GRAY))
+			.append(Component.literal("$left left").withStyle(ChatFormatting.GREEN))
+			.append(Component.literal(" for critters in ${contest.host}'s contest (goal ${goal.label}").withStyle(ChatFormatting.GRAY))
+			.append(Component.literal(if (contest.nextNeed > 0) ", next bracket needs +${contest.nextNeed})" else ")").withStyle(ChatFormatting.GRAY))
+		client.player?.sendSystemMessage(message)
+		if (config.dailiesReminderTitleEnabled) {
+			client.gui.setTimes(5, REMINDER_TITLE_STAY_TICKS, 10)
+			client.gui.setSubtitle(Component.literal("$left left in ${contest.host}'s contest").withStyle(ChatFormatting.WHITE))
+			client.gui.setTitle(Component.literal("LATHER HONEY TREES").withStyle(ChatFormatting.GOLD, ChatFormatting.BOLD))
+		}
+		SoundCatalog.playMaster(config.dailiesReminderSoundId, config.dailiesReminderSoundPitch, config.dailiesReminderSoundVolume)
+		lastEvent = "honey-advice"
 	}
 
 	/** Sets a cooldown task's remaining time from a countdown Hypixel shows, unless it already matches. */
@@ -400,10 +476,12 @@ object DailiesFeature {
 
 	fun onWorldChange() {
 		saveProgress()
+		DailiesHoneyTrees.onWorldChange()
 		lastStarlynResultAt = 0L
 	}
 
 	fun shutdown() {
+		flushSettings()
 		saveProgress()
 		saveExecutor.shutdown()
 	}
@@ -418,6 +496,7 @@ object DailiesFeature {
 		target.dailiesSelectedTasks = live.dailiesSelectedTasks.toMutableList()
 		target.dailiesMutedReminders = live.dailiesMutedReminders.toMutableList()
 		target.dailiesCooldownOverrides = live.dailiesCooldownOverrides.toMutableMap()
+		target.dailiesHoneyGoal = live.dailiesHoneyGoal
 		target.dailiesCustomTasks = live.dailiesCustomTasks.map { it.copy() }.toMutableList()
 		target.dailiesProgress = live.dailiesProgress.mapValues { it.value.copy() }.toMutableMap()
 	}
@@ -530,8 +609,14 @@ object DailiesFeature {
 			hudOpenCount = 0
 			return
 		}
-		val open = selected.filterNot { isComplete(it, now) }
-		hudOpenCount = open.size
+		// Honey Trees only matter while a contest can still use a critter, so they get their own line below.
+		val open = selected.filterNot { it.id == DailiesCatalog.HONEY_TREES || isComplete(it, now) }
+		val honey = if (selected.any { it.id == DailiesCatalog.HONEY_TREES } && LocationTracker.isOnGalatea) {
+			DailiesHoneyTrees.hudValue(config, honeyTreeAttractMs(), now)
+		} else {
+			null
+		}
+		hudOpenCount = open.size + if (honey != null) 1 else 0
 		val maxLines = config.dailiesHudMaxLines.coerceIn(DailiesCatalog.MIN_HUD_LINES, DailiesCatalog.MAX_HUD_LINES)
 		val lines = ArrayList<HudLine>(maxLines + 1)
 		lines += if (open.isEmpty()) {
@@ -540,13 +625,14 @@ object DailiesFeature {
 			HudLine("Dailies: ", HUD_LABEL, "${open.size} open", HUD_VALUE)
 		}
 		val body = ArrayList<HudLine>()
+		if (honey != null) body += HudLine(" Honey Trees: ", HUD_TEXT, honey.first, ClientColor.argb(honey.second.color ?: 0x55FFFF, 255))
 		open.sortedWith(compareBy<Task> { it.group.ordinal }.thenBy { it.name }).forEach { task ->
 			val count = if (task.target > 1) " ${currentProgress(task, now)}/${task.target}" else ""
 			body += HudLine(" ${task.name}", HUD_TEXT, count, HUD_MUTED)
 		}
 		if (config.dailiesHudShowTimers) {
 			selected.asSequence()
-				.filter { it.reset.isCooldown }
+				.filter { it.reset.isCooldown && it.id != DailiesCatalog.HONEY_TREES }
 				.mapNotNull { task -> remainingMs(task, now)?.let { task to it } }
 				.sortedBy { it.second }
 				.forEach { (task, remaining) -> body += HudLine(" ${task.name} ", HUD_MUTED, DurationText.format(remaining), HUD_VALUE) }
@@ -571,6 +657,7 @@ object DailiesFeature {
 		HudLine(" Mining Commissions", HUD_TEXT, " 2/4", HUD_MUTED),
 		HudLine(" Fetchur", HUD_TEXT),
 		HudLine(" Faction Daily Quests", HUD_TEXT, " 1/5", HUD_MUTED),
+		HudLine(" Honey Trees: ", HUD_TEXT, "lather now (2m left)", HUD_READY),
 		HudLine(" Greenhouse Growth ", HUD_MUTED, "41m", HUD_VALUE),
 	)
 
@@ -583,7 +670,7 @@ object DailiesFeature {
 		return "enabled=${config.dailiesModuleEnabled}, selected=${selected.size}, open=${selected.count { !isComplete(it, now) }}, " +
 			"custom=${config.dailiesCustomTasks.size}, timers=${config.dailiesCooldownOverrides.size}, reminders=${config.dailiesReminderEnabled}, " +
 			"muted=${config.dailiesMutedReminders.size}, hud=${config.dailiesHudEnabled}, island=${LocationTracker.currentIsland}, " +
-			"grind=${currentGrindTask() ?: "none"}, progressDirty=$progressDirty, settingsDirty=$settingsDirty, lastEvent=$lastEvent"
+			"grind=${currentGrindTask() ?: "none"}, ${DailiesHoneyTrees.statusLine(config, honeyTreeAttractMs())}, progressDirty=$progressDirty, settingsDirty=$settingsDirty, lastEvent=$lastEvent"
 	}
 
 	private fun currentGrindTask(): String? = when {

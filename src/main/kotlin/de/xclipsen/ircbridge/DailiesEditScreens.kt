@@ -738,6 +738,8 @@ class DailyTaskSettingsScreen(private val parent: Screen?, private val taskId: S
 	private lateinit var cooldownField: EditBox
 	private lateinit var applyCooldownButton: XclipsenChipButton
 	private val presetChips = ArrayList<XclipsenChipButton>()
+	private val presets = if (taskId == DailiesCatalog.HONEY_TREES) HONEY_PRESETS else PRESETS
+	private val goalChips = ArrayList<Pair<DailiesHoneyTrees.Bracket, XclipsenChipButton>>()
 	private lateinit var defaultChip: XclipsenChipButton
 	private lateinit var readyField: EditBox
 	private lateinit var setReadyButton: XclipsenChipButton
@@ -884,7 +886,7 @@ class DailyTaskSettingsScreen(private val parent: Screen?, private val taskId: S
 			it.setResponder { if (!loadingFields && cooldownError) clearCooldownMessage() }
 		}
 		applyCooldownButton = XclipsenChipButton.text("Apply", tooltip = "Apply the typed cooldown. Enter works too.") { applyCooldownText() }
-		for ((label, ms) in PRESETS) {
+		for ((label, ms) in presets) {
 			presetChips += XclipsenChipButton({ label }, { applyCooldown(ms) }, selected = { cooldownMs == ms })
 		}
 		defaultChip = XclipsenChipButton(
@@ -932,6 +934,14 @@ class DailyTaskSettingsScreen(private val parent: Screen?, private val taskId: S
 				tooltip = icon.label,
 			)
 		}
+		for (bracket in DailiesHoneyTrees.Bracket.goals) {
+			goalChips += bracket to XclipsenChipButton(
+				{ bracket.label },
+				{ DailiesFeature.setHoneyGoal(bracket); refreshAll() },
+				selected = { XclipsenIrcBridgeClient.instance?.config()?.dailiesHoneyGoal == bracket.name },
+				tooltip = "Advise lathering only until the contest reaches the ${bracket.label} bracket.",
+			)
+		}
 		deleteButton = XclipsenChipButton(
 			{ if (confirmDelete) "Click again to delete" else "Delete task" },
 			::deleteTask,
@@ -946,6 +956,7 @@ class DailyTaskSettingsScreen(private val parent: Screen?, private val taskId: S
 		bodyWidgets += groupChips.map { it.second }
 		bodyWidgets += resetChips.map { it.second }
 		bodyWidgets += iconChips
+		bodyWidgets += goalChips.map { it.second }
 		bodyWidgets += deleteButton
 	}
 
@@ -1216,7 +1227,7 @@ class DailyTaskSettingsScreen(private val parent: Screen?, private val taskId: S
 				y += XclipsenUiTokens.CONTROL_HEIGHT + ROW_SPACING
 				if (cooldownMessage.isNotBlank()) note(cooldownMessage, cooldownError) else note(COOLDOWN_HINT, error = false)
 				val presetItems = ArrayList<Pair<AbstractWidget, Int>>()
-				PRESETS.forEachIndexed { index, (label, _) -> presetItems += presetChips[index] to font.width(label) + DailiesEditUi.TEXT_PADDING + 4 }
+				presets.forEachIndexed { index, (label, _) -> presetItems += presetChips[index] to font.width(label) + DailiesEditUi.TEXT_PADDING + 4 }
 				if (!current.custom) presetItems += defaultChip to font.width("Default (${DurationText.formatMinutes(current.defaultCooldownMs)})") + DailiesEditUi.TEXT_PADDING
 				chips(presetItems)
 
@@ -1229,6 +1240,13 @@ class DailyTaskSettingsScreen(private val parent: Screen?, private val taskId: S
 				place(readyNowButton, contentRight - readyNowWidth, y, readyNowWidth)
 				y += XclipsenUiTokens.CONTROL_HEIGHT + ROW_SPACING
 				if (readyMessage.isNotBlank()) note(readyMessage, readyError) else note("Claimed it without the mod noticing? Enter the time left.", error = false)
+			}
+
+			if (current.id == DailiesCatalog.HONEY_TREES) {
+				y += SECTION_GAP
+				caption("Contest goal")
+				chips(goalChips.map { (bracket, chip) -> chip to font.width(bracket.label) + DailiesEditUi.TEXT_PADDING + 4 })
+				note("Lathering is advised only until the contest reaches this bracket.", error = false)
 			}
 
 			if (current.custom && custom != null) {
@@ -1294,6 +1312,16 @@ class DailyTaskSettingsScreen(private val parent: Screen?, private val taskId: S
 		const val SET_WIDTH = 44
 		const val READY_NOW_WIDTH = 72
 		const val DELETE_WIDTH = 130
+
+		/** Pot of Honeycomb attract times: Jumbo with and without the Beekeeper buff, Family and Fun-Sized. */
+		val HONEY_PRESETS: List<Pair<String, Long>> = listOf(
+			"12m" to 12L * MINUTE_MS,
+			"15m" to 15L * MINUTE_MS,
+			"24m" to 24L * MINUTE_MS,
+			"30m" to 30L * MINUTE_MS,
+			"48m" to 48L * MINUTE_MS,
+			"1h" to HOUR_MS,
+		)
 
 		val PRESETS: List<Pair<String, Long>> = listOf(
 			"30m" to 30L * MINUTE_MS,

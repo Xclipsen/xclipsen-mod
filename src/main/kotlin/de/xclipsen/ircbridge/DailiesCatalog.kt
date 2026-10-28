@@ -80,7 +80,8 @@ object DailiesCatalog {
 	const val FACTION_MISSIONS = "faction_missions"
 	const val MATRIARCH = "matriarch_heavy_pearls"
 	const val HONEYHIVES = "honeyhives"
-	const val HONEY_POT = "honey_pot_critter"
+	const val HONEY_TREES = "honey_trees"
+	const val PEST_TRAPS = "pest_traps"
 	const val UBIK = "ubiks_cube"
 
 	const val CUSTOM_PREFIX = "custom_"
@@ -95,7 +96,7 @@ object DailiesCatalog {
 		task("bachelors_roses", "Bachelor's Roses", Group.GARDEN, Reset.DAILY_UTC, Items.ROSE_BUSH, "Give a Bachelor's Rose to five Garden visitors, one per visitor.", target = 5),
 		cooldown("rosewater_flask", "Rosewater Flask", Group.GARDEN, 2 * HOUR_MS, Items.HONEY_BOTTLE, "Claim a Rosewater Flask when it is ready."),
 		cooldown("greenhouse_growth", "Greenhouse Growth", Group.GARDEN, 101 * MINUTE_MS, Items.BONE_MEAL, "Claim the Greenhouse growth. Takes 1h 41m to 4h by stage, so set your own time."),
-		cooldown("pest_traps", "Pest Traps", Group.GARDEN, 40 * MINUTE_MS, Items.STRING, "Empty your Garden pest traps. They fill in 20 to 40 minutes by capacity."),
+		cooldown(PEST_TRAPS, "Pest Traps", Group.GARDEN, 40 * MINUTE_MS, Items.STRING, "Empty your Garden pest traps. They fill in 20 to 40 minutes by capacity.", detected = true),
 		cooldown("garden_visitors", "Garden Visitors", Group.GARDEN, 54 * MINUTE_MS, Items.PLAYER_HEAD, "Serve your next Garden visitor."),
 
 		task(TREE_GIFTS, "250 Tree Gifts", Group.FORAGING, Reset.DAILY_UTC, Items.OAK_SAPLING, "Collect the first 250 Tree Gifts of the day.", target = 250, recommended = true, detected = true),
@@ -104,7 +105,7 @@ object DailiesCatalog {
 		task(STARLYN, "Starlyn Contests", Group.FORAGING, Reset.DAILY_UTC, Items.TARGET, "Finish the three daily HotF-rewarding Starlyn contests.", target = 3, recommended = true, detected = true),
 		task("free_trial", "Free Trial", Group.FORAGING, Reset.DAILY_UTC, Items.NAME_TAG, "Claim the daily Free Trial reward."),
 		cooldown(HONEYHIVES, "Honeyhives", Group.FORAGING, 60 * MINUTE_MS, Items.BEEHIVE, "Loot the Honeyhives on Torrhus Canyon. They refill one hour after looting, 48 minutes with the Beekeeper buff; the Refill in countdown above a hive sets the exact time.", recommended = true, detected = true),
-		cooldown(HONEY_POT, "Honey Pot Critter", Group.FORAGING, 15 * MINUTE_MS, Items.HONEY_BOTTLE, "Lather a protected tree with a Pot of Honeycomb. The critter arrives after 15 minutes with a Jumbo pot; the Critter in countdown on the tree sets the exact time.", detected = true),
+		cooldown(HONEY_TREES, "Honey Trees", Group.FORAGING, 15 * MINUTE_MS, Items.HONEY_BOTTLE, "Lather the protected trees with Pots of Honeycomb so their critters add points to a Starlyn contest. Set the cooldown to your pot's attract time, e.g. 15m for Jumbo or 12m with the Beekeeper buff. Only shows up while lathering still lands a critter in the running contest and your goal bracket is not reached.", detected = true),
 		task("kiara_shard", "Kiara Shard", Group.FORAGING, Reset.DAILY_UTC, Items.AMETHYST_SHARD, "Buy Kiara's daily shards in the North Reaches."),
 		task("sanger_shard", "Sanger Shard", Group.FORAGING, Reset.DAILY_UTC, Items.ECHO_SHARD, "Buy Sanger's daily shards on Torrhus Canyon. She moves every SkyBlock day."),
 
@@ -213,6 +214,8 @@ object DailiesCatalog {
 		config.dailiesReminderSoundVolume = config.dailiesReminderSoundVolume.takeIf(Float::isFinite)?.coerceIn(0.0f, 2.0f) ?: 1.0f
 		config.dailiesReminderSoundPitch = config.dailiesReminderSoundPitch.takeIf(Float::isFinite)?.coerceIn(0.1f, 2.0f) ?: 1.3f
 		config.dailiesHudMaxLines = config.dailiesHudMaxLines.coerceIn(MIN_HUD_LINES, MAX_HUD_LINES)
+		config.dailiesHoneyGoal = DailiesHoneyTrees.Bracket.parse(config.dailiesHoneyGoal ?: "")
+			.takeIf { it != DailiesHoneyTrees.Bracket.NONE }?.name ?: DailiesHoneyTrees.Bracket.UNCOMMON.name
 	}
 
 	const val MIN_HUD_LINES = 1
