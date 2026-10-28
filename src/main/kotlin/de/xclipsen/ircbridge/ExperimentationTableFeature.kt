@@ -36,7 +36,7 @@ import kotlin.random.Random
 /**
  * Auto experiments modelled on Taunahi's Experiments script: the add-on solvers, the Superpairs memory,
  * the click style (left click, randomized timer, lag pause) and the table macro flow follow Taunahi 4.1.10.
- * Taunahi's encrypted menu texts and its native XP-bottle purchase are not ported.
+ * XP refills use the table's own bottle menu with live prices and a bounded purchase plan.
  */
 object ExperimentationTableFeature {
 	private val LOGGER = LoggerFactory.getLogger("xclipsen_experimentation")
@@ -69,6 +69,14 @@ object ExperimentationTableFeature {
 	private const val MAX_OPEN_ATTEMPTS = 4
 	private const val FINISH_CLICKS = 3
 	private const val BEGINNER_SUPERPAIRS_LEVELS = 25
+	private const val MAX_REFILL_BOTTLES = 10
+	private const val REFILL_TIMEOUT_MS = 30_000L
+	private const val BOTTLE_RESPONSE_GAP_MS = 500L
+	private val BOTTLE_XP_PATTERN = Regex("""Grants ([\d,]+) experience orbs\.""")
+	private val BOTTLE_PRICE_PATTERN = Regex("""^([\d,]+(?:\.\d+)?) Coins$""")
+	private val BOTTLE_APPLIED_PATTERN = Regex("""^Level When Applied: (\d+)$""")
+	private val BOTTLE_LEVEL_PATTERN = Regex("""^Your Exp Level: (\d+)$""")
+	private val BOTTLE_NAMES = setOf("Experience Bottle", "Grand Experience Bottle", "Titanic Experience Bottle", "Colossal Experience Bottle")
 
 	private val GAME_TITLE_PATTERN = Regex("""^(Chronomatron|Ultrasequencer|Superpairs) \(\w+\)$""")
 	private val ROUNDS_NEEDED_PATTERN = Regex("""(?:Chain|Series) of (\d+):""")
@@ -107,6 +115,7 @@ object ExperimentationTableFeature {
 		data class Stakes(val game: Game) : TableScreen
 		data class Playing(val game: Game) : TableScreen
 		data object Over : TableScreen
+		data object Bottles : TableScreen
 		data object Pets : TableScreen
 		data object Other : TableScreen
 	}
@@ -114,7 +123,7 @@ object ExperimentationTableFeature {
 	private enum class PairState { PICK_FIRST, PICK_SECOND, PICK_INSTANT, WAIT, FINISHED, UNKNOWN }
 
 	private val targetRounds = EnumMap<Game, Int>(Game::class.java)
-	private var superpairsMinLevels = BEGINNER_SUPERPAIRS_LEVELS
+	private var superpairsRequiredLevels = BEGINNER_SUPERPAIRS_LEVELS
 	private var addonSolver: AddonSolver? = null
 	private val superpairs = SuperpairsSolver()
 	private var solverContainerId = -1
@@ -374,6 +383,7 @@ object ExperimentationTableFeature {
 				session.currentGame = null
 				closeScreen(client, session, now)
 			}
+			TableScreen.Bottles -> handleBottles(client, session, screen, now)
 			TableScreen.Pets -> handlePets(client, session, screen, now)
 			TableScreen.Other -> stopMacro("Unexpected menu \"${cleanText(screen.title.string).take(32)}\"")
 		}
@@ -381,6 +391,25 @@ object ExperimentationTableFeature {
 
 	private fun handleTableMenu(client: Minecraft, session: MacroSession, screen: ContainerScreen, now: Long) {
 		session.pendingTier = null
+		if (session.refillTargetLevels > 0) {
+			if (now - session.refillStartedAt >= REFILL_TIMEOUT_MS) {
+				stopMacro("XP refill timed out")
+				return
+			}
+			if (session.bottlesRequestedAt > 0L) {
+				if (now - session.bottlesRequestedAt >= RESPONSE_TIMEOUT_MS) stopMacro("Could not open Experience Bottles")
+				return
+			}
+			if (!menuLoaded(screen.menu)) return
+			val bottles = containerSlots(screen.menu).firstOrNull { cleanName(it.raw) == "Experience Bottles" }
+			if (bottles == null) {
+				stopMacro("Experience Bottles button missing")
+			} else if (clickSlot(client, screen.menu, bottles.index)) {
+				session.bottlesRequestedAt = now
+				session.scheduleNextAction(now)
+			}
+			return
+		}
 		if (session.renewClickedAt > 0L) {
 			if (now - session.renewClickedAt < RESPONSE_TIMEOUT_MS) return
 			session.renewClickedAt = 0L
@@ -438,13 +467,13 @@ object ExperimentationTableFeature {
 				val bitsCost = lore.firstNotNullOfOrNull { BITS_COST_PATTERN.find(it)?.groupValues?.get(1) }
 				val cost = listOfNotNull(levelCost.takeIf { it > 0 }?.let { "$it XP Levels" }, bitsCost?.let { "$it Bits" })
 					.joinToString(" + ").ifEmpty { "unknown cost" }
-				if (lore.any { it.contains("Cannot afford", ignoreCase = true) }) {
-					finishMacro(client, "cannot afford the next bonus charge ($cost)")
+				val requiredLevels = levelCost + superpairsRequiredLevels
+				if ((client.player?.experienceLevel ?: 0) < requiredLevels) {
+					requestXpRefill(client, session, screen, requiredLevels, now)
 					return
 				}
-				val levelsLeft = (client.player?.experienceLevel ?: 0) - levelCost
-				if (levelsLeft < superpairsMinLevels) {
-					finishMacro(client, "the next bonus charge costs $cost and would leave $levelsLeft XP levels, Superpairs needs $superpairsMinLevels")
+				if (lore.any { it.contains("Cannot afford", ignoreCase = true) }) {
+					finishMacro(client, "cannot afford the next bonus charge ($cost)")
 					return
 				}
 				if (clickSlot(client, screen.menu, renewal.index)) {
@@ -476,8 +505,9 @@ object ExperimentationTableFeature {
 		session.pendingGame = null
 		session.pendingTier?.let { tier ->
 			if (now - session.pendingTierAt < RESPONSE_TIMEOUT_MS) return
-			session.blockedTiers += tier
-			session.pendingTier = null
+			// Never fall back to a lower tier: the macro always plays the highest unlocked one.
+			stopMacro("${tier.substringAfter(':')} ${game.displayName} did not start")
+			return
 		}
 
 		if (!menuLoaded(screen.menu)) return
@@ -485,12 +515,22 @@ object ExperimentationTableFeature {
 			val tier = TIER_PATTERN.find(cleanName(slot.raw))?.groupValues?.get(1) ?: return@mapNotNull null
 			Triple(slot, tier, loreLines(slot.raw))
 		}.sortedByDescending { TIER_ORDER.indexOf(it.second) }
-		val choice = tiers.firstOrNull { (_, tier, lore) -> "${game.name}:$tier" !in session.blockedTiers && tierPlayable(lore) }
+		val desired = tiers.firstOrNull { (_, _, lore) ->
+			lore.none { it.contains("Enchanting level too low", ignoreCase = true) || it.contains("Practice mode", ignoreCase = true) }
+		}
+		val requiredLevels = desired?.third?.firstNotNullOfOrNull {
+			STARTING_COST_PATTERN.find(it)?.groupValues?.get(1)?.replace(",", "")?.toIntOrNull()
+		}
+		if (game == Game.SUPERPAIRS && requiredLevels != null) superpairsRequiredLevels = requiredLevels
+		if (requiredLevels != null && (client.player?.experienceLevel ?: 0) < requiredLevels) {
+			requestXpRefill(client, session, screen, requiredLevels, now)
+			return
+		}
 		if (tiers.isEmpty()) {
 			stopMacro("Could not read the $game stakes menu")
 			return
 		}
-		if (choice == null) {
+		if (desired == null) {
 			val blocker = tiers.flatMap { it.third }.firstOrNull { line -> TIER_BLOCKERS.any { line.contains(it, ignoreCase = true) } }
 			chat("skips ${game.displayName}: no playable tier${blocker?.let { " ($it)" }.orEmpty()}.")
 			session.doneGames += game
@@ -498,17 +538,144 @@ object ExperimentationTableFeature {
 			return
 		}
 
-		if (game == Game.SUPERPAIRS) {
-			tiers.filter { (_, _, lore) -> lore.none { it.contains("Enchanting level too low", ignoreCase = true) } }
-				.mapNotNull { (_, _, lore) -> lore.firstNotNullOfOrNull { STARTING_COST_PATTERN.find(it)?.groupValues?.get(1)?.replace(",", "")?.toIntOrNull() } }
-				.minOrNull()?.let { superpairsMinLevels = it }
+		val (slot, tier, lore) = desired
+		if (!tierPlayable(lore)) {
+			val blocker = lore.firstOrNull { line -> TIER_BLOCKERS.any { line.contains(it, ignoreCase = true) } }
+			stopMacro("$tier ${game.displayName} is not playable${blocker?.let { " ($it)" }.orEmpty()}")
+			return
 		}
-		val (slot, tier, lore) = choice
 		parseRoundsNeeded(lore)?.let { targetRounds[game] = it }
 		GuiRecorder.note("experiments") { "$game stakes: picking $tier, target=${targetRounds[game]}" }
 		if (clickSlot(client, screen.menu, slot.index)) {
 			session.pendingTier = "${game.name}:$tier"
 			session.pendingTierAt = now
+			session.scheduleNextAction(now)
+		}
+	}
+
+	private fun requestXpRefill(client: Minecraft, session: MacroSession, screen: ContainerScreen, levels: Int, now: Long) {
+		if (levels !in 1..1_000) {
+			stopMacro("Invalid XP level requirement")
+			return
+		}
+		session.refillTargetLevels = levels
+		session.refillStartedAt = now
+		session.refillPurchases = 0
+		session.bottleClickedAt = 0L
+		session.bottlesRequestedAt = 0L
+		session.pendingGame = null
+		goBackOrClose(client, session, screen, now)
+	}
+
+	private data class BottleOffer(val slot: Int, val name: String, val xp: Long, val price: Double, val appliedLevel: Int, val purchasable: Boolean)
+	private data class BottlePlan(val counts: List<Int>, val price: Double, val xp: Long) {
+		val clicks: Int get() = counts.sum()
+	}
+
+	private fun currentXpLevel(player: LocalPlayer): Double = player.experienceLevel + player.experienceProgress.toDouble()
+
+	/** Estimate between server level previews: SkyBlock's XP curve differs from vanilla Minecraft.
+	 * Recalculate after each confirmed bottle and stop as soon as the actual target is reached.
+	 */
+	private fun estimateMissingXp(offers: List<BottleOffer>, currentLevel: Double, targetLevel: Int): Long? {
+		val points = (listOf(currentLevel to 0L) + offers.filter { it.appliedLevel > currentLevel }
+			.map { it.appliedLevel.toDouble() to it.xp }).sortedBy { it.first }
+		val upper = points.indexOfFirst { it.first >= targetLevel }
+		if (upper <= 0) return null
+		val (lowLevel, lowXp) = points[upper - 1]
+		val (highLevel, highXp) = points[upper]
+		if (highXp <= lowXp || highLevel <= lowLevel) return null
+		return kotlin.math.ceil(lowXp + (highXp - lowXp) * (targetLevel - lowLevel) / (highLevel - lowLevel)).toLong()
+	}
+
+	/** At most four offers and ten bottles: enumerate all combinations, including Grand/Titanic mixes. */
+	private fun cheapestBottlePlan(offers: List<BottleOffer>, missingXp: Long, limit: Int): BottlePlan? {
+		var best: BottlePlan? = null
+		val counts = IntArray(offers.size)
+		fun search(index: Int, remaining: Int, xp: Long, price: Double) {
+			if (xp >= missingXp) {
+				val candidate = BottlePlan(counts.toList(), price, xp)
+				val old = best
+				if (old == null || candidate.price < old.price ||
+					(candidate.price == old.price && (candidate.clicks < old.clicks ||
+						(candidate.clicks == old.clicks && candidate.xp < old.xp)))) best = candidate
+				return
+			}
+			if (index == offers.size || remaining == 0 || price > (best?.price ?: Double.MAX_VALUE)) return
+			val offer = offers[index]
+			for (count in 0..remaining) {
+				counts[index] = count
+				search(index + 1, remaining - count, xp + count * offer.xp, price + count * offer.price)
+			}
+			counts[index] = 0
+		}
+		search(0, limit, 0L, 0.0)
+		return best
+	}
+
+	private fun handleBottles(client: Minecraft, session: MacroSession, screen: ContainerScreen, now: Long) {
+		val player = client.player ?: return
+		if (session.refillTargetLevels == 0) {
+			goBackOrClose(client, session, screen, now)
+			return
+		}
+		if (now - session.refillStartedAt >= REFILL_TIMEOUT_MS) {
+			stopMacro("XP refill timed out")
+			return
+		}
+		if (session.bottleClickedAt > 0L) {
+			if (currentXpLevel(player) <= session.bottleLevelBefore) {
+				// Never retry an unacknowledged purchase: a delayed response could spend coins twice.
+				if (now - session.bottleClickedAt >= RESPONSE_TIMEOUT_MS) stopMacro("XP bottle purchase was not confirmed")
+				return
+			}
+			if (now - session.bottleClickedAt < BOTTLE_RESPONSE_GAP_MS) return
+			session.bottleClickedAt = 0L
+		}
+		if (player.experienceLevel >= session.refillTargetLevels) {
+			session.refillTargetLevels = 0
+			session.bottlesRequestedAt = 0L
+			goBackOrClose(client, session, screen, now)
+			return
+		}
+		if (!menuLoaded(screen.menu)) return
+		val bottleSlots = containerSlots(screen.menu).filter { cleanName(it.raw) in BOTTLE_NAMES }
+		// Wait for the server to refresh the prices/availability after consuming a bottle.
+		if (bottleSlots.any { slot -> loreLines(slot.raw).firstNotNullOfOrNull {
+			BOTTLE_LEVEL_PATTERN.matchEntire(it)?.groupValues?.get(1)?.toIntOrNull()
+		} != player.experienceLevel }) return
+		val quotes = bottleSlots.mapNotNull { slot ->
+			val lore = loreLines(slot.raw)
+			val xp = lore.firstNotNullOfOrNull { BOTTLE_XP_PATTERN.find(it)?.groupValues?.get(1)?.replace(",", "")?.toLongOrNull() }
+			val priceIndex = lore.indexOf("Bazaar Price")
+			val price = lore.getOrNull(priceIndex + 1)?.takeIf { priceIndex >= 0 }
+				?.let { BOTTLE_PRICE_PATTERN.matchEntire(it)?.groupValues?.get(1)?.replace(",", "")?.toDoubleOrNull() }
+			if (xp == null || xp !in 1L..10_000_000L || price == null || !price.isFinite() || price <= 0.0) return@mapNotNull null
+			val appliedLevel = lore.firstNotNullOfOrNull { BOTTLE_APPLIED_PATTERN.matchEntire(it)?.groupValues?.get(1)?.toIntOrNull() }
+				?.takeIf { it in player.experienceLevel..10_000 } ?: return@mapNotNull null
+			BottleOffer(slot.index, cleanName(slot.raw), xp, price, appliedLevel, "Click to buy now!" in lore)
+		}
+		if (quotes.size > BOTTLE_NAMES.size || quotes.map { it.name }.distinct().size != quotes.size) {
+			stopMacro("Ambiguous XP bottle offers")
+			return
+		}
+		val missing = estimateMissingXp(quotes, currentXpLevel(player), session.refillTargetLevels)
+		if (missing == null) {
+			stopMacro("Could not estimate XP from the bottle level previews")
+			return
+		}
+		val offers = quotes.filter { it.purchasable }
+		val plan = cheapestBottlePlan(offers, missing, MAX_REFILL_BOTTLES - session.refillPurchases)
+		if (plan == null) {
+			stopMacro("Cannot buy enough XP within the $MAX_REFILL_BOTTLES-bottle limit (coins or offers unavailable)")
+			return
+		}
+		val offer = offers.indices.filter { plan.counts[it] > 0 }.maxByOrNull { offers[it].xp }?.let { offers[it] } ?: return
+		if (clickSlot(client, screen.menu, offer.slot)) {
+			if (session.refillPurchases == 0) chat("estimated refill to level ${session.refillTargetLevels}: ${offers.indices.filter { plan.counts[it] > 0 }.joinToString { "${plan.counts[it]}x ${offers[it].name}" }} (at most $MAX_REFILL_BOTTLES bottles).")
+			session.refillPurchases++
+			session.bottleLevelBefore = currentXpLevel(player)
+			session.bottleClickedAt = now
 			session.scheduleNextAction(now)
 		}
 	}
@@ -716,6 +883,7 @@ object ExperimentationTableFeature {
 	}
 
 	private fun classify(title: String): TableScreen = when {
+		title == "Bottles of Enchanting" -> TableScreen.Bottles
 		title == TABLE_TITLE -> TableScreen.Menu
 		title.endsWith(STAKES_SUFFIX) -> Game.byName(title.removeSuffix(STAKES_SUFFIX).trim())?.let { TableScreen.Stakes(it) } ?: TableScreen.Other
 		GAME_TITLE_PATTERN.matches(title) -> Game.byName(title.substringBefore(" ("))?.let { TableScreen.Playing(it) } ?: TableScreen.Other
@@ -1050,13 +1218,18 @@ object ExperimentationTableFeature {
 
 	private class MacroSession {
 		val doneGames: EnumSet<Game> = EnumSet.noneOf(Game::class.java)
-		val blockedTiers = HashSet<String>()
 		var actionReadyAt = 0L
 		var currentGame: Game? = null
 		var pendingGame: Game? = null
 		var pendingGameAt = 0L
 		var pendingTier: String? = null
 		var pendingTierAt = 0L
+		var refillTargetLevels = 0
+		var refillStartedAt = 0L
+		var refillPurchases = 0
+		var bottlesRequestedAt = 0L
+		var bottleClickedAt = 0L
+		var bottleLevelBefore = 0.0
 		var renewalsBought = 0
 		var renewalsExhausted = false
 		var renewClickedAt = 0L
@@ -1113,6 +1286,6 @@ object ExperimentationTableFeature {
 
 		fun debugLine(): String =
 			"done=$doneGames, current=$currentGame, pending=${pendingGame ?: pendingTier ?: "none"}, awaitingClaim=$awaitingClaim, renewals=$renewalsBought, " +
-				"guardianPending=$guardianPending, openAttempts=$openAttempts"
+				"guardianPending=$guardianPending, openAttempts=$openAttempts, refillTarget=$refillTargetLevels, bottles=$refillPurchases/$MAX_REFILL_BOTTLES, bottlePending=${bottleClickedAt > 0L}"
 	}
 }
