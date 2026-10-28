@@ -40,7 +40,8 @@ object DailiesHoneyTrees {
 
 	enum class Advice { NO_CONTEST, GOAL_REACHED, LATHER_NOW, WAITING, TOO_LATE }
 
-	data class Contest(val host: String, val endsAt: Long, val bracket: Bracket, val points: Int, val nextBracket: String, val nextNeed: Int)
+	/** [seen] is false for a contest only estimated from the schedule, whose bracket was never read from the sidebar. */
+	data class Contest(val host: String, val endsAt: Long, val bracket: Bracket, val points: Int, val nextBracket: String, val nextNeed: Int, val seen: Boolean = true)
 
 	/** When every critter has arrived, the contest the kills count for and whether the trip waits for it. */
 	data class Trip(val at: Long, val contestEndsAt: Long?, val waitsForNextContest: Boolean)
@@ -52,6 +53,8 @@ object DailiesHoneyTrees {
 	private const val KILL_MARGIN_MS = 60_000L
 	private const val SCAN_RADIUS = 96.0
 	private const val CONTEST_STALE_MS = 5_000L
+	/** Honey Trees grow on Torrhus Canyon, so their critters count for Miria's contest. */
+	private const val HONEY_HOST = "Miria"
 	/** One SkyBlock day; a contest lasts that long and the next one starts right after. */
 	private const val CONTEST_LENGTH_MS = 20L * 60_000L
 	/** A countdown that appears within this time after the spot was seen free started right then. */
@@ -68,8 +71,8 @@ object DailiesHoneyTrees {
 	private val bracketPattern = Regex("""^([A-Z]{4,12}) with ([\d,]{1,9})$""")
 	private val nextPattern = Regex("""^([A-Za-z]{4,12}) requires \+([\d,]{1,9})$""")
 
-	var contest: Contest? = null
-		private set
+	/** Last sidebar reading of Miria's contest; kept until it ends, also on other islands and across world changes. */
+	private var contest: Contest? = null
 	private var contestSeenAt = 0L
 	/** Contest end modulo [CONTEST_LENGTH_MS] from the last sidebar reading; the schedule is the same on every server. */
 	private var contestPhaseMs: Long? = null
@@ -95,9 +98,9 @@ object DailiesHoneyTrees {
 
 	fun knownHives(): Int = hives.size
 
+	/** The remembered contest and spots stay: points only change on Torrhus, where the sidebar is read again. */
 	fun onWorldChange() {
-		contest = null
-		contestSeenAt = 0L
+		learnedAttractMs = null
 	}
 
 	fun goal(config: BridgeConfig): Bracket = Bracket.parse(config.dailiesHoneyGoal).takeIf { it != Bracket.NONE } ?: Bracket.UNCOMMON
@@ -139,7 +142,16 @@ object DailiesHoneyTrees {
 		return Trip(at, end, goalDone != null)
 	}
 
-	fun activeContest(now: Long): Contest? = contest?.takeIf { it.endsAt > now && now - contestSeenAt <= CONTEST_STALE_MS }
+	/**
+	 * Miria's running contest: the remembered sidebar reading until it ends, then the next one from the schedule,
+	 * which starts without points. Null before any contest was seen.
+	 */
+	fun activeContest(now: Long): Contest? =
+		contest?.takeIf { it.endsAt > now }
+			?: contestEndAfter(now)?.let { Contest(HONEY_HOST, it, Bracket.NONE, 0, "", 0, seen = false) }
+
+	/** Whether the contest is in the sidebar right now rather than remembered. */
+	private fun contestVisible(now: Long): Boolean = now - contestSeenAt <= CONTEST_STALE_MS
 
 	/** Short HUD value, or null while lathering is not worth it. */
 	fun hudValue(config: BridgeConfig, attractMs: Long, now: Long): Pair<String, ChatFormatting>? = when (advice(config, attractMs, now)) {
@@ -153,13 +165,14 @@ object DailiesHoneyTrees {
 		val current = activeContest(now)
 		add(DailiesLore.pair("Goal: ", goal.label, goal.color, " bracket"))
 		if (current == null) {
-			val estimatedEnd = contestEndAfter(now)
-			add(
-				if (estimatedEnd != null) DailiesLore.pair("Contest: ", "ends ${DailiesLore.clock(estimatedEnd)}", ChatFormatting.AQUA, " (estimated, bracket not visible here)")
-				else DailiesLore.pair("Contest: ", "not seen yet", ChatFormatting.GRAY, " (check the sidebar on Torrhus)"),
-			)
+			add(DailiesLore.pair("Contest: ", "not seen yet", ChatFormatting.GRAY, " (check the sidebar on Torrhus)"))
 		} else {
-			add(DailiesLore.pair("${current.host}'s Contest: ", DurationText.format(current.endsAt - now), ChatFormatting.AQUA, " left"))
+			val source = when {
+				!current.seen -> " (estimated, not in the sidebar yet)"
+				contestVisible(now) -> ""
+				else -> " (remembered)"
+			}
+			add(DailiesLore.pair("${current.host}'s Contest: ", DurationText.format(current.endsAt - now), ChatFormatting.AQUA, " left until ${DailiesLore.clock(current.endsAt)}$source"))
 			add(DailiesLore.pair("Bracket: ", current.bracket.label, current.bracket.color, " with ${formatNumber(current.points)}"))
 			if (current.nextNeed > 0 && current.bracket < goal) {
 				add(DailiesLore.pair("Next: ", current.nextBracket, ChatFormatting.WHITE, " needs +${formatNumber(current.nextNeed)}"))
@@ -167,7 +180,7 @@ object DailiesHoneyTrees {
 		}
 		add(
 			when (advice(config, attractMs, now)) {
-				Advice.NO_CONTEST -> DailiesLore.pair("Advice: ", "bracket unknown, follow the next trip", ChatFormatting.GRAY)
+				Advice.NO_CONTEST -> DailiesLore.pair("Advice: ", "visit Torrhus once to read the contest", ChatFormatting.GRAY)
 				Advice.GOAL_REACHED -> DailiesLore.pair("Advice: ", "goal reached, save your pots", ChatFormatting.GREEN)
 				Advice.LATHER_NOW -> DailiesLore.pair("Advice: ", "lather all trees now", ChatFormatting.GREEN, " (${DurationText.format(latherDeadlineMs(attractMs, now) ?: 0L)} left)")
 				Advice.WAITING -> DailiesLore.pair("Advice: ", "critters are on their way", ChatFormatting.AQUA)
@@ -207,7 +220,13 @@ object DailiesHoneyTrees {
 	fun statusLine(config: BridgeConfig, attractMs: Long): String {
 		val now = System.currentTimeMillis()
 		val current = activeContest(now)
-		return "contest=${current?.host ?: "none"}, left=${current?.let { DurationText.format(it.endsAt - now) } ?: "-"}, " +
+		val source = when {
+			current == null -> "none"
+			!current.seen -> "estimated"
+			contestVisible(now) -> "sidebar"
+			else -> "remembered"
+		}
+		return "contest=${current?.host ?: "none"} ($source), left=${current?.let { DurationText.format(it.endsAt - now) } ?: "-"}, " +
 			"bracket=${current?.bracket ?: "-"}, points=${current?.points ?: 0}, goal=${goal(config)}, trees=${trees.size}, " +
 			"pending=${trees.values.count { it.readyAt > now }}, hives=${hives.size}, refilling=${hives.values.count { it.readyAt > now }}, " +
 			"advice=${advice(config, attractMs, now)}, phase=${contestPhaseMs?.let { DurationText.format(it) } ?: "unknown"}, " +
@@ -241,12 +260,14 @@ object DailiesHoneyTrees {
 		}
 		val name = host ?: return
 		val endsAt = now + remainingMs
+		if (remainingMs <= CONTEST_LENGTH_MS) contestPhaseMs = Math.floorMod(endsAt, CONTEST_LENGTH_MS)
+		if (name != HONEY_HOST) return
 		// The sidebar counts in whole seconds; keep the earlier estimate unless it really moved.
 		val previous = contest
 		val stableEnd = if (previous != null && previous.host == name && abs(previous.endsAt - endsAt) < 2_000L) previous.endsAt else endsAt
 		contest = Contest(name, stableEnd, bracket, points, nextBracket, nextNeed)
 		contestSeenAt = now
-		if (remainingMs <= CONTEST_LENGTH_MS) contestPhaseMs = Math.floorMod(stableEnd, CONTEST_LENGTH_MS)
+		contestPhaseMs = Math.floorMod(stableEnd, CONTEST_LENGTH_MS)
 	}
 
 	private fun readSpots(client: Minecraft, now: Long, trackTrees: Boolean, trackHives: Boolean) {
