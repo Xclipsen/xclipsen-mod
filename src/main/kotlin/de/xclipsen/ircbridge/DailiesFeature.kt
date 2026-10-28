@@ -631,11 +631,18 @@ object DailiesFeature {
 			body += HudLine(" ${task.name}", HUD_TEXT, count, HUD_MUTED)
 		}
 		if (config.dailiesHudShowTimers) {
-			selected.asSequence()
+			val timers = selected.asSequence()
 				.filter { it.reset.isCooldown && it.id != DailiesCatalog.HONEY_TREES }
-				.mapNotNull { task -> remainingMs(task, now)?.let { task to it } }
-				.sortedBy { it.second }
-				.forEach { (task, remaining) -> body += HudLine(" ${task.name} ", HUD_MUTED, DurationText.format(remaining), HUD_VALUE) }
+				.mapNotNull { task -> remainingMs(task, now)?.let { task.name to it } }
+				.toMutableList()
+			// Without advice to show, Honey Trees still tell when the next bundled trip is due.
+			if (honey == null && selected.any { it.id == DailiesCatalog.HONEY_TREES }) {
+				DailiesHoneyTrees.nextTrip(config, now)?.let { timers += "Honey Trees trip" to (it.at - now).coerceAtLeast(0L) }
+			}
+			timers.sortBy { it.second }
+			timers.forEach { (name, remaining) ->
+				body += if (remaining <= 0L) HudLine(" $name ", HUD_MUTED, "now", HUD_READY) else HudLine(" $name ", HUD_MUTED, DurationText.format(remaining), HUD_VALUE)
+			}
 		}
 		if (body.size > maxLines) {
 			lines += body.take(maxLines - 1)

@@ -16,6 +16,8 @@ import kotlin.math.abs
  * "Rare requires +93"); trees and their countdowns come from the "Tree Protection Order" holograms.
  * Trips are bundled: lathering is only advised once every known tree is free, so all critters arrive together.
  * Honeyhives are tracked the same way per hive and location ("Honeyhive" with "Refill in: 48m 34s" below).
+ * Contests run every SkyBlock day for 20 minutes, back to back, so once one was seen every later end is known and
+ * [nextTrip] can tell when the bundled trip is due and which contest its critters count for.
  */
 object DailiesHoneyTrees {
 	enum class Bracket(val label: String, val color: ChatFormatting) {
@@ -40,6 +42,9 @@ object DailiesHoneyTrees {
 
 	data class Contest(val host: String, val endsAt: Long, val bracket: Bracket, val points: Int, val nextBracket: String, val nextNeed: Int)
 
+	/** When every critter has arrived, the contest the kills count for and whether the trip waits for it. */
+	data class Trip(val at: Long, val contestEndsAt: Long?, val waitsForNextContest: Boolean)
+
 	/** A tree or hive hologram; [readyAt] is when its critter arrives or the hive has refilled, now or earlier when free. */
 	private data class Spot(val x: Int, val y: Int, val z: Int, var readyAt: Long, var seenAt: Long)
 
@@ -47,6 +52,8 @@ object DailiesHoneyTrees {
 	private const val KILL_MARGIN_MS = 60_000L
 	private const val SCAN_RADIUS = 96.0
 	private const val CONTEST_STALE_MS = 5_000L
+	/** One SkyBlock day; a contest lasts that long and the next one starts right after. */
+	private const val CONTEST_LENGTH_MS = 20L * 60_000L
 	/** A countdown that appears within this time after the spot was seen free started right then. */
 	private const val START_WINDOW_MS = 3_000L
 	private const val SPOT_STALE_MS = 2L * 60L * 60_000L
@@ -64,6 +71,8 @@ object DailiesHoneyTrees {
 	var contest: Contest? = null
 		private set
 	private var contestSeenAt = 0L
+	/** Contest end modulo [CONTEST_LENGTH_MS] from the last sidebar reading; the schedule is the same on every server. */
+	private var contestPhaseMs: Long? = null
 	private val trees = LinkedHashMap<String, Spot>()
 	private val hives = LinkedHashMap<String, Spot>()
 
@@ -111,6 +120,25 @@ object DailiesHoneyTrees {
 	fun latherDeadlineMs(attractMs: Long, now: Long): Long? =
 		activeContest(now)?.let { it.endsAt - attractMs - KILL_MARGIN_MS - now }
 
+	/** End of the contest running at [time], estimated from the last contest seen, or null before one was seen. */
+	fun contestEndAfter(time: Long): Long? = contestPhaseMs?.let { phase ->
+		time + Math.floorMod(phase - time, CONTEST_LENGTH_MS).let { if (it == 0L) CONTEST_LENGTH_MS else it }
+	}
+
+	/**
+	 * Next bundled trip: once the last critter has arrived, kill them all and lather every tree again. When the
+	 * running contest already reached the goal, the trip waits for the next contest so the kills count there.
+	 */
+	fun nextTrip(config: BridgeConfig, now: Long): Trip? {
+		if (trees.isEmpty()) return null
+		var at = maxOf(now, trees.values.maxOf { it.readyAt })
+		val goalDone = activeContest(now)?.takeIf { it.bracket >= goal(config) && at < it.endsAt }
+		if (goalDone != null) at = goalDone.endsAt
+		// Kills in the last moment of a contest spill into the next one.
+		val end = contestEndAfter(at)?.let { if (it - at < KILL_MARGIN_MS) it + CONTEST_LENGTH_MS else it }
+		return Trip(at, end, goalDone != null)
+	}
+
 	fun activeContest(now: Long): Contest? = contest?.takeIf { it.endsAt > now && now - contestSeenAt <= CONTEST_STALE_MS }
 
 	/** Short HUD value, or null while lathering is not worth it. */
@@ -125,7 +153,11 @@ object DailiesHoneyTrees {
 		val current = activeContest(now)
 		add(DailiesLore.pair("Goal: ", goal.label, goal.color, " bracket"))
 		if (current == null) {
-			add(DailiesLore.pair("Contest: ", "none running", ChatFormatting.GRAY))
+			val estimatedEnd = contestEndAfter(now)
+			add(
+				if (estimatedEnd != null) DailiesLore.pair("Contest: ", "ends ${DailiesLore.clock(estimatedEnd)}", ChatFormatting.AQUA, " (estimated, bracket not visible here)")
+				else DailiesLore.pair("Contest: ", "not seen yet", ChatFormatting.GRAY, " (check the sidebar on Torrhus)"),
+			)
 		} else {
 			add(DailiesLore.pair("${current.host}'s Contest: ", DurationText.format(current.endsAt - now), ChatFormatting.AQUA, " left"))
 			add(DailiesLore.pair("Bracket: ", current.bracket.label, current.bracket.color, " with ${formatNumber(current.points)}"))
@@ -135,21 +167,32 @@ object DailiesHoneyTrees {
 		}
 		add(
 			when (advice(config, attractMs, now)) {
-				Advice.NO_CONTEST -> DailiesLore.pair("Advice: ", "wait for a contest", ChatFormatting.GRAY)
+				Advice.NO_CONTEST -> DailiesLore.pair("Advice: ", "bracket unknown, follow the next trip", ChatFormatting.GRAY)
 				Advice.GOAL_REACHED -> DailiesLore.pair("Advice: ", "goal reached, save your pots", ChatFormatting.GREEN)
 				Advice.LATHER_NOW -> DailiesLore.pair("Advice: ", "lather all trees now", ChatFormatting.GREEN, " (${DurationText.format(latherDeadlineMs(attractMs, now) ?: 0L)} left)")
 				Advice.WAITING -> DailiesLore.pair("Advice: ", "critters are on their way", ChatFormatting.AQUA)
 				Advice.TOO_LATE -> DailiesLore.pair("Advice: ", if (trees.values.any { it.readyAt > now }) "wait for every tree" else "too late for this contest", ChatFormatting.RED)
 			},
 		)
+		nextTrip(config, now)?.let { trip ->
+			val left = trip.at - now
+			add(
+				if (left <= 0L) DailiesLore.pair("Next trip: ", "now", ChatFormatting.GREEN, " (every critter is waiting)")
+				else DailiesLore.pair("Next trip: ", "in ${DurationText.format(left)}", ChatFormatting.AQUA, " (${DailiesLore.clock(trip.at)})"),
+			)
+			trip.contestEndsAt?.let { end ->
+				add(DailiesLore.pair("Counts for: ", "contest until ${DailiesLore.clock(end)}", ChatFormatting.WHITE, if (trip.waitsForNextContest) " (goal reached in this one)" else ""))
+			}
+		}
 		if (trees.isNotEmpty()) {
+			val contestEnd = current?.endsAt ?: contestEndAfter(now)
 			add(DailiesLore.blank())
 			trees.values.sortedWith(compareBy({ it.x }, { it.z })).forEachIndexed { index, tree ->
 				val remaining = tree.readyAt - now
 				val (value, color) = when {
 					remaining <= 0L -> "ready to lather" to ChatFormatting.GREEN
-					current != null && tree.readyAt <= current.endsAt -> "critter in ${DurationText.format(remaining)}" to ChatFormatting.AQUA
-					else -> "critter in ${DurationText.format(remaining)}, after the contest" to ChatFormatting.GOLD
+					contestEnd == null || tree.readyAt <= contestEnd -> "critter in ${DurationText.format(remaining)}" to ChatFormatting.AQUA
+					else -> "critter in ${DurationText.format(remaining)}, next contest" to ChatFormatting.GOLD
 				}
 				add(
 					DailiesLore.styled("Tree ${index + 1} ", ChatFormatting.GRAY)
@@ -167,7 +210,8 @@ object DailiesHoneyTrees {
 		return "contest=${current?.host ?: "none"}, left=${current?.let { DurationText.format(it.endsAt - now) } ?: "-"}, " +
 			"bracket=${current?.bracket ?: "-"}, points=${current?.points ?: 0}, goal=${goal(config)}, trees=${trees.size}, " +
 			"pending=${trees.values.count { it.readyAt > now }}, hives=${hives.size}, refilling=${hives.values.count { it.readyAt > now }}, " +
-			"advice=${advice(config, attractMs, now)}"
+			"advice=${advice(config, attractMs, now)}, phase=${contestPhaseMs?.let { DurationText.format(it) } ?: "unknown"}, " +
+			"trip=${nextTrip(config, now)?.let { "${DurationText.format(it.at - now)}${if (it.waitsForNextContest) " (next contest)" else ""}" } ?: "-"}"
 	}
 
 	private fun readContest(client: Minecraft, now: Long) {
@@ -202,6 +246,7 @@ object DailiesHoneyTrees {
 		val stableEnd = if (previous != null && previous.host == name && abs(previous.endsAt - endsAt) < 2_000L) previous.endsAt else endsAt
 		contest = Contest(name, stableEnd, bracket, points, nextBracket, nextNeed)
 		contestSeenAt = now
+		if (remainingMs <= CONTEST_LENGTH_MS) contestPhaseMs = Math.floorMod(stableEnd, CONTEST_LENGTH_MS)
 	}
 
 	private fun readSpots(client: Minecraft, now: Long, trackTrees: Boolean, trackHives: Boolean) {

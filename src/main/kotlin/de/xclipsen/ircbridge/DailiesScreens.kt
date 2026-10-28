@@ -290,6 +290,9 @@ object DailiesLore {
 		return pair(label, DurationText.format(remainingMs), ChatFormatting.AQUA, " ($clock)")
 	}
 
+	/** Local "HH:mm" of a moment within the next hours. */
+	fun clock(atMs: Long): String = clockFormat.format(Instant.ofEpochMilli(atMs).atZone(ZoneId.systemDefault()))
+
 	fun action(verb: String, description: String): Component =
 		styled(verb, ChatFormatting.YELLOW).append(styled(" $description", ChatFormatting.GRAY))
 
