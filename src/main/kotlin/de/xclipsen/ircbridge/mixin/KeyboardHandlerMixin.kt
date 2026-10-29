@@ -1,10 +1,12 @@
 package de.xclipsen.ircbridge.mixin
 
 import com.mojang.blaze3d.platform.InputConstants
+import de.xclipsen.ircbridge.AmethystInputFix
 import de.xclipsen.ircbridge.MousematFarmingKeybinds
 import de.xclipsen.ircbridge.ProfilesFeature
 import net.minecraft.client.Minecraft
 import net.minecraft.client.KeyboardHandler
+import net.minecraft.client.input.CharacterEvent
 import net.minecraft.client.input.KeyEvent
 import org.spongepowered.asm.mixin.Mixin
 import org.spongepowered.asm.mixin.injection.At
@@ -26,5 +28,10 @@ abstract class KeyboardHandlerMixin {
 		}
 		// Every press, repeat and release is seen here, also while a screen is open, so held farming keys survive menus.
 		MousematFarmingKeybinds.onKeyEvent(input, action)
+	}
+
+	@Inject(method = ["charTyped(JLnet/minecraft/client/input/CharacterEvent;)V"], at = [At("HEAD")], cancellable = true)
+	private fun xclipsenDropAmethystDuplicateChar(window: Long, event: CharacterEvent, ci: CallbackInfo) {
+		if (AmethystInputFix.isDuplicateChar(event.codepoint())) ci.cancel()
 	}
 }
