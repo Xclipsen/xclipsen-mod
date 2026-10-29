@@ -1,5 +1,6 @@
 package de.xclipsen.ircbridge
 
+import com.mojang.blaze3d.platform.InputConstants
 import net.minecraft.client.input.MouseButtonEvent
 import net.minecraft.client.gui.Font
 import net.minecraft.client.gui.GuiGraphicsExtractor
@@ -63,6 +64,9 @@ class XclipsenConfigScreen(
 	private var slayerBlazeExpanded = true
 	private var slayerMiscExpanded = true
 	private var awaitingHideonleafResetConfirmation = false
+	/** Farming Keybinds row waiting for the next key press or mouse button. */
+	private var farmingKeyCapture: FarmingKeySlot? = null
+	private val farmingKeyLabelCache = mutableMapOf<String, String>()
 	private var statusMessage: Component = Component.empty()
 	private val colorPickerOpen: Boolean
 		get() = openColorField != null
@@ -175,6 +179,11 @@ class XclipsenConfigScreen(
 		if (button < 0) {
 			return false
 		}
+		farmingKeyCapture?.let { slot ->
+			// While capturing, the next mouse button anywhere becomes the binding, like a key press.
+			finishFarmingKeyCapture(slot, InputConstants.Type.MOUSE.getOrCreate(button))
+			return true
+		}
 
 		openedSection?.let { section ->
 			val menu = settingsBounds()
@@ -233,6 +242,15 @@ class XclipsenConfigScreen(
 	}
 
 	override fun keyPressed(input: KeyEvent): Boolean {
+		// While capturing, every key press belongs to the capture, including Escape (which then cancels instead of closing).
+		farmingKeyCapture?.let { slot ->
+			when (input.key()) {
+				GLFW.GLFW_KEY_ESCAPE -> cancelFarmingKeyCapture("Key capture canceled.")
+				GLFW.GLFW_KEY_BACKSPACE, GLFW.GLFW_KEY_DELETE -> assignFarmingKey(slot, MousematFarmingKeybinds.UNBOUND_KEY)
+				else -> finishFarmingKeyCapture(slot, InputConstants.getKey(input))
+			}
+			return true
+		}
 		if (input.key() == GLFW.GLFW_KEY_ESCAPE && openedSection != null) {
 			closeOpenedSection()
 			return true
@@ -358,6 +376,39 @@ class XclipsenConfigScreen(
 		return super.mouseScrolled(mouseX, mouseY, horizontalAmount, verticalAmount)
 	}
 
+	private fun startFarmingKeyCapture(slot: FarmingKeySlot) {
+		if (farmingKeyCapture == slot) {
+			cancelFarmingKeyCapture("Key capture canceled.")
+			return
+		}
+		// The captured key must not also type into a focused text field.
+		setFocused(null)
+		farmingKeyCapture = slot
+		statusMessage = Component.literal("Press a key or mouse button. Esc cancels, Backspace unbinds.")
+	}
+
+	private fun cancelFarmingKeyCapture(message: String) {
+		farmingKeyCapture = null
+		statusMessage = Component.literal(message)
+	}
+
+	private fun finishFarmingKeyCapture(slot: FarmingKeySlot, key: InputConstants.Key) {
+		val keyName = MousematFarmingKeybinds.bindableKeyName(key)
+		if (keyName == null) {
+			statusMessage = Component.literal("Failed: use a keyboard key or mouse button. Esc cancels.")
+			return
+		}
+		assignFarmingKey(slot, keyName)
+	}
+
+	private fun assignFarmingKey(slot: FarmingKeySlot, keyName: String) {
+		farmingKeyCapture = null
+		readWorkingCopyFromFields(updateStatus = false)
+		slot.set(workingCopy, keyName)
+		val label = farmingKeyLabelCache.getOrPut(keyName) { MousematFarmingKeybinds.keyDisplayName(keyName) }
+		statusMessage = Component.literal(if (keyName == MousematFarmingKeybinds.UNBOUND_KEY) "${slot.label} unbound." else "${slot.label} bound to $label.")
+	}
+
 	private fun saveModuleState() {
 		adoptLiveDailiesState(workingCopy)
 		try {
@@ -375,6 +426,7 @@ class XclipsenConfigScreen(
 
 	private fun openSection(section: ConfigSection) {
 		openedSection = section
+		farmingKeyCapture = null
 		settingsScrollOffset = 0
 		focusedSettingIndex = -1
 		openColorField = null
@@ -389,6 +441,7 @@ class XclipsenConfigScreen(
 	private fun closeOpenedSection() {
 		readWorkingCopyFromFields(updateStatus = false)
 		openedSection = null
+		farmingKeyCapture = null
 		settingsScrollOffset = 0
 		focusedSettingIndex = -1
 		setFocused(null)
@@ -530,6 +583,11 @@ class XclipsenConfigScreen(
 		candidate.mousematModuleEnabled = workingCopy.mousematModuleEnabled
 		candidate.mousematAutoLockEnabled = workingCopy.mousematAutoLockEnabled
 		candidate.mousematUnlockOnHotbarChange = workingCopy.mousematUnlockOnHotbarChange
+		candidate.mousematFarmingKeybindsEnabled = workingCopy.mousematFarmingKeybindsEnabled
+		candidate.mousematFarmingKeybindsIncludeMousemat = workingCopy.mousematFarmingKeybindsIncludeMousemat
+		candidate.mousematFarmingKeybindsIncludeSunsGrasp = workingCopy.mousematFarmingKeybindsIncludeSunsGrasp
+		candidate.mousematFarmingKeybindsExcludeBarn = workingCopy.mousematFarmingKeybindsExcludeBarn
+		FarmingKeySlot.entries.forEach { slot -> slot.set(candidate, MousematFarmingKeybinds.normalizeKeyName(slot.get(workingCopy), slot.defaultKey)) }
 		candidate.visitorHelperModuleEnabled = workingCopy.visitorHelperModuleEnabled
 		candidate.visitorHelperEspEnabled = workingCopy.visitorHelperEspEnabled
 		candidate.visitorHelperTracerEnabled = workingCopy.visitorHelperTracerEnabled
@@ -1142,6 +1200,27 @@ class XclipsenConfigScreen(
 	private fun drawMousematSettings(context: GuiGraphics, menu: Bounds, mouseX: Int, mouseY: Int) {
 		drawToggleSetting(context, settingRowBounds(menu, 0, SETTING_HEIGHT), "Auto Lock", workingCopy.mousematAutoLockEnabled, mouseX, mouseY)
 		drawToggleSetting(context, settingRowBounds(menu, 1, SETTING_HEIGHT), "Unlock on Hotbar Change", workingCopy.mousematUnlockOnHotbarChange, mouseX, mouseY, workingCopy.mousematAutoLockEnabled)
+		val keybinds = workingCopy.mousematFarmingKeybindsEnabled
+		drawToggleSetting(context, settingRowBounds(menu, MOUSEMAT_FARMING_KEYBINDS_ROW, SETTING_HEIGHT), "Farming Keybinds", keybinds, mouseX, mouseY)
+		drawToggleSetting(context, settingRowBounds(menu, MOUSEMAT_FARMING_KEYBINDS_ROW + 1, SETTING_HEIGHT), "Include Mousemat", workingCopy.mousematFarmingKeybindsIncludeMousemat, mouseX, mouseY, keybinds)
+		drawToggleSetting(context, settingRowBounds(menu, MOUSEMAT_FARMING_KEYBINDS_ROW + 2, SETTING_HEIGHT), "Include Sun's Grasp", workingCopy.mousematFarmingKeybindsIncludeSunsGrasp, mouseX, mouseY, keybinds)
+		drawToggleSetting(context, settingRowBounds(menu, MOUSEMAT_FARMING_KEYBINDS_ROW + 3, SETTING_HEIGHT), "Exclude Barn", workingCopy.mousematFarmingKeybindsExcludeBarn, mouseX, mouseY, keybinds)
+		FarmingKeySlot.entries.forEachIndexed { index, slot ->
+			drawFarmingKeySetting(context, settingRowBounds(menu, MOUSEMAT_FARMING_KEY_FIRST_ROW + index, SETTING_HEIGHT), slot, mouseX, mouseY, keybinds)
+		}
+	}
+
+	private fun drawFarmingKeySetting(context: GuiGraphics, row: Bounds, slot: FarmingKeySlot, mouseX: Int, mouseY: Int, enabled: Boolean) {
+		val capturing = enabled && farmingKeyCapture == slot
+		val hovered = enabled && row.contains(mouseX, mouseY)
+		drawSettingBackground(context, row, hovered, enabled, interactive = true, selected = capturing)
+		val value = if (capturing) {
+			"Press a key..."
+		} else {
+			val keyName = slot.get(workingCopy).orEmpty()
+			farmingKeyLabelCache.getOrPut(keyName) { MousematFarmingKeybinds.keyDisplayName(keyName) }
+		}
+		drawLabelValue(context, row, slot.label, value, centeredTextY(row), hovered || capturing, enabled)
 	}
 
 	private fun drawVisitorHelperSettings(context: GuiGraphics, menu: Bounds, mouseX: Int, mouseY: Int) {
@@ -1924,7 +2003,7 @@ class XclipsenConfigScreen(
 			ConfigSection.TIME_CHANGER -> TIME_CHANGER_POPUP_HEIGHT
 			ConfigSection.AUCTION_HOUSE -> AUCTION_HOUSE_POPUP_HEIGHT
 			ConfigSection.SLAYER -> slayerPopupHeight()
-			ConfigSection.MOUSEMAT -> 120
+			ConfigSection.MOUSEMAT -> MOUSEMAT_POPUP_HEIGHT
 			ConfigSection.VISITOR_HELPER -> 240
 			ConfigSection.CORPSE_ESP -> CORPSE_ESP_POPUP_HEIGHT
 			ConfigSection.MINING_SPREAD -> MINING_SPREAD_POPUP_HEIGHT
@@ -2381,6 +2460,28 @@ class XclipsenConfigScreen(
 				workingCopy.mousematUnlockOnHotbarChange = !workingCopy.mousematUnlockOnHotbarChange
 				return true
 			}
+			if (settingRowBounds(menu, MOUSEMAT_FARMING_KEYBINDS_ROW, SETTING_HEIGHT).contains(mouseX, mouseY)) {
+				readWorkingCopyFromFields(updateStatus = false)
+				workingCopy.mousematFarmingKeybindsEnabled = !workingCopy.mousematFarmingKeybindsEnabled
+				return true
+			}
+			if (!workingCopy.mousematFarmingKeybindsEnabled) return true
+			readWorkingCopyFromFields(updateStatus = false)
+			when {
+				settingRowBounds(menu, MOUSEMAT_FARMING_KEYBINDS_ROW + 1, SETTING_HEIGHT).contains(mouseX, mouseY) ->
+					workingCopy.mousematFarmingKeybindsIncludeMousemat = !workingCopy.mousematFarmingKeybindsIncludeMousemat
+				settingRowBounds(menu, MOUSEMAT_FARMING_KEYBINDS_ROW + 2, SETTING_HEIGHT).contains(mouseX, mouseY) ->
+					workingCopy.mousematFarmingKeybindsIncludeSunsGrasp = !workingCopy.mousematFarmingKeybindsIncludeSunsGrasp
+				settingRowBounds(menu, MOUSEMAT_FARMING_KEYBINDS_ROW + 3, SETTING_HEIGHT).contains(mouseX, mouseY) ->
+					workingCopy.mousematFarmingKeybindsExcludeBarn = !workingCopy.mousematFarmingKeybindsExcludeBarn
+				else -> {
+					val slot = FarmingKeySlot.entries.withIndex().firstOrNull { (index, _) ->
+						settingRowBounds(menu, MOUSEMAT_FARMING_KEY_FIRST_ROW + index, SETTING_HEIGHT).contains(mouseX, mouseY)
+					}?.value ?: return true
+					startFarmingKeyCapture(slot)
+				}
+			}
+			return true
 		}
 
 		if (section == ConfigSection.VISITOR_HELPER) {
@@ -4536,7 +4637,7 @@ class XclipsenConfigScreen(
 		TIME_CHANGER("Time Changer", "Client-side world time presets.", ConfigCategory.MODULES, enabledGetter = { it.timeChangerEnabled }, enabledSetter = { c, v -> c.timeChangerEnabled = v }),
 		AUCTION_HOUSE("Auction House", "Copies BIN underbids and tracks High Class Dice LBIN sell signals.", ConfigCategory.MODULES, enabledGetter = { it.auctionHouseModuleEnabled }, enabledSetter = { c, v -> c.auctionHouseModuleEnabled = v }),
 		SLAYER("Slayer", "Slayer helpers including Blaze boss phase displays and Autopet spawn announcements.", ConfigCategory.MODULES, enabledGetter = { it.slayerModuleEnabled }, enabledSetter = { c, v -> c.slayerModuleEnabled = v }),
-		MOUSEMAT("Mousemat", "Locks camera rotation after a Squeaky Mousemat snap in your own Garden and again after warping back into it; unlocks on leaving the ground, Plot or Barn teleports, or optionally changing the hotbar slot after the first three seconds.", ConfigCategory.MISC, enabledGetter = { it.mousematModuleEnabled }, enabledSetter = { c, v -> c.mousematModuleEnabled = v }),
+		MOUSEMAT("Mousemat", "Locks camera rotation after a Squeaky Mousemat snap in your own Garden and again after warping back into it; unlocks on leaving the ground, Plot or Barn teleports, or optionally changing the hotbar slot after the first three seconds. Optional Farming Keybinds remap attack, use item, movement, jump and sneak keys in the Garden while holding a farming tool, Squeaky Mousemat or empty hand with Sun's Grasp, like SkyHanni's custom keybinds.", ConfigCategory.MISC, enabledGetter = { it.mousematModuleEnabled }, enabledSetter = { c, v -> c.mousematModuleEnabled = v }),
 		PEST_TIMER("Pest Timer", "Pings shortly before pests can spawn again in your own Garden with a PEST SWAP title countdown, alerts with sound and title when pests spawn, and shows a pest cooldown HUD, with a custom cooldown, a Finnegan toggle, and an optional repeat until you open the Loadouts menu.", ConfigCategory.MISC, enabledGetter = { it.pestTimerModuleEnabled }, enabledSetter = { c, v -> c.pestTimerModuleEnabled = v }),
 		DAILIES("Dailies", "Track SkyBlock dailies and cooldown tasks (Fetchur, Puzzler, commissions, Crimson quests, Garden timers, Honeyhives): enable the ones you do, see what is open, get ready reminders and a HUD.", ConfigCategory.MISC, enabledGetter = { it.dailiesModuleEnabled }, enabledSetter = { c, v -> c.dailiesModuleEnabled = v }),
 		AUTO_SET_SPAWN("Auto Set Spawn", "Runs /setspawn in your own Garden before a command like /warp hub takes you off the island and when Hypixel announces a server restart, so /warp garden brings you back to where you left.", ConfigCategory.MISC, hasSettings = false, enabledGetter = { it.autoSetSpawnModuleEnabled }, enabledSetter = { c, v -> c.autoSetSpawnModuleEnabled = v }),
@@ -4657,6 +4758,10 @@ class XclipsenConfigScreen(
 		private const val FIRE_FREEZE_POPUP_HEIGHT = 410
 		private const val FIRE_FREEZE_POPUP_WITH_DROPDOWN_HEIGHT = 510
 		private const val MINESHAFT_AUTOWARP_POPUP_HEIGHT = 230
+		private const val MOUSEMAT_FARMING_KEYBINDS_ROW = 2
+		private const val MOUSEMAT_FARMING_KEY_FIRST_ROW = MOUSEMAT_FARMING_KEYBINDS_ROW + 4
+		/** Header, two Auto Lock rows, four Farming Keybinds toggles and eight key rows, plus the footer. */
+		private const val MOUSEMAT_POPUP_HEIGHT = 420
 		private const val SETTING_WIDTH = 180
 		private const val SETTING_HEIGHT = XclipsenUiTokens.CONTROL_HEIGHT
 		private const val TEXT_INPUT_SETTING_HEIGHT = 38

@@ -1,6 +1,7 @@
 package de.xclipsen.ircbridge.mixin
 
 import com.mojang.blaze3d.platform.InputConstants
+import de.xclipsen.ircbridge.MousematFarmingKeybinds
 import de.xclipsen.ircbridge.ProfilesFeature
 import net.minecraft.client.Minecraft
 import net.minecraft.client.KeyboardHandler
@@ -18,8 +19,12 @@ abstract class KeyboardHandlerMixin {
 		cancellable = true,
 	)
 	private fun xclipsenHandleProfileKey(window: Long, action: Int, input: KeyEvent, ci: CallbackInfo) {
-		if (window == Minecraft.getInstance().window.handle() && action == InputConstants.PRESS && ProfilesFeature.onKeyPress(input)) {
+		if (window != Minecraft.getInstance().window.handle()) return
+		if (action == InputConstants.PRESS && ProfilesFeature.onKeyPress(input)) {
 			ci.cancel()
+			return
 		}
+		// Every press, repeat and release is seen here, also while a screen is open, so held farming keys survive menus.
+		MousematFarmingKeybinds.onKeyEvent(input, action)
 	}
 }

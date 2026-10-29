@@ -24,6 +24,8 @@
     "InGameHudMixin",
     "ItemInHandRendererMixin",
     "KeyboardHandlerMixin",
+    "KeyMappingAccessor",
+    "KeyMappingMixin",
     "LivingEntityRendererMixin",
     "LevelChunkMixin",
     "MouseHandlerMixin",

@@ -367,7 +367,8 @@ object ProfilesFeature {
 			// Like Shizo's Loadout Keybinds: close right after the click, then arm the reopen guard.
 			player.closeContainer()
 			// Vanilla sets missTime to 10000 every tick a screen is open, so a farming key held through the swap (e.g. a
-			// SkyHanni garden keybind) would not break blocks again until released; clearing it resumes the held key.
+			// SkyHanni garden keybind or Mousemat Farming Keybinds, whose held keys are event-tracked through the menu)
+			// would not break blocks again until released; clearing it resumes the held key.
 			client.missTime = 0
 			lastAutoCloseState = "closed-after-click:$loadoutSlot"
 			if (config.profilesPreventLoadoutReopen) armReopenGuard()

@@ -96,6 +96,7 @@ class XclipsenIrcBridgeClient : ClientModInitializer {
 		ClientLifecycleEvents.CLIENT_STOPPING.register {
 			ClientSessionLifecycle.invalidate()
 			MousematFeature.onDisconnect()
+			MousematFarmingKeybinds.onDisconnect()
 			AutoSetSpawnFeature.onWorldChange()
 			VisitorHelperFeature.shutdown()
 			DailiesFeature.shutdown()
@@ -136,6 +137,7 @@ class XclipsenIrcBridgeClient : ClientModInitializer {
 		ClientReceiveMessageEvents.ALLOW_CHAT.register { message, _, _, _, _ -> !shouldSuppressIncomingMessage(message) }
 		ClientReceiveMessageEvents.GAME.register { message, overlay ->
 			MousematFeature.onIncomingGameMessage(message, overlay)
+			MousematFarmingKeybinds.onIncomingGameMessage(message, overlay)
 			AutoSetSpawnFeature.onIncomingGameMessage(message, overlay)
 			PestTimerFeature.onIncomingGameMessage(message, overlay)
 			PickaxeAbilityCooldownFeature.onIncomingGameMessage(message, overlay)
@@ -389,6 +391,7 @@ class XclipsenIrcBridgeClient : ClientModInitializer {
 							.then(devStatusCommand("duplico", DuplicoEspFeature::statusLine))
 							.then(devStatusCommand("hideyho", HideyhoEspFeature::statusLine))
 							.then(devStatusCommand("mousemat", MousematFeature::statusLine))
+							.then(devStatusCommand("farmingkeybinds", MousematFarmingKeybinds::statusLine))
 							.then(devStatusCommand("pesttimer", PestTimerFeature::statusLine))
 							.then(devStatusCommand("dailies", DailiesFeature::statusLine))
 							.then(devStatusCommand("setspawn", AutoSetSpawnFeature::statusLine))
@@ -456,6 +459,7 @@ class XclipsenIrcBridgeClient : ClientModInitializer {
 		ProfilesFeature.onConfigChanged(config)
 		ShizoPackCompatibilityFeature.onConfigChanged(config)
 		MousematFeature.onConfigChanged(config)
+		MousematFarmingKeybinds.onConfigChanged(config)
 		PestTimerFeature.onConfigChanged(config)
 		VisitorHelperFeature.onConfigChanged()
 		DailiesFeature.onConfigChanged()
@@ -906,6 +910,7 @@ class XclipsenIrcBridgeClient : ClientModInitializer {
 		ChimeraBookDropEffectsFeature.onTick()
 		LocationTracker.onTick(client)
 		MousematFeature.onTick(client)
+		MousematFarmingKeybinds.onTick(client)
 		AutoSetSpawnFeature.onTick(client)
 		PestTimerFeature.onTick(client)
 		VisitorHelperFeature.onTick(client)
@@ -1022,6 +1027,7 @@ class XclipsenIrcBridgeClient : ClientModInitializer {
 		ServerTickTracker.reset()
 		LocationTracker.reset()
 		if (playDisconnect) MousematFeature.onDisconnect() else MousematFeature.onWorldChange()
+		if (playDisconnect) MousematFarmingKeybinds.onDisconnect() else MousematFarmingKeybinds.onWorldChange()
 		AutoSetSpawnFeature.onWorldChange()
 		PestTimerFeature.onWorldChange()
 		VisitorHelperFeature.onWorldChange()
