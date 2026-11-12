@@ -9,8 +9,9 @@ import kotlin.math.floor
 
 /**
  * Runs /setspawn in the own Garden before a command takes the player off the island and before a server
- * restart evacuates it, so /warp garden returns to the last position. With plots picked in the settings, the spawn
- * is only set while standing in one of them, and /setspawn typed anywhere else in the Garden is held back.
+ * restart evacuates it, so /warp garden returns to the last position. With plots or heights picked in the settings,
+ * the spawn is only set while standing in such a plot at such a height, and /setspawn typed anywhere else in the
+ * Garden is held back.
  */
 object AutoSetSpawnFeature {
 	private const val SET_SPAWN_COMMAND = "setspawn"
@@ -36,6 +37,8 @@ object AutoSetSpawnFeature {
 	/** The Garden is a 5x5 grid of 96-block plots around the Barn, numbered like Hypixel's Configure Plots menu. */
 	const val PLOT_GRID_SIZE = 5
 	const val BARN_PLOT_ID = 0
+	const val MAX_HEIGHTS = 2
+	private val heightRange = -64..320
 	private const val PLOT_SIZE = 96.0
 	private const val PLOT_GRID_MIN = -240.0
 	private val plotIds = arrayOf(
@@ -141,10 +144,17 @@ object AutoSetSpawnFeature {
 	fun normalizePlots(plots: List<Int?>?): MutableList<Int> =
 		plots.orEmpty().filterNotNull().filter { it in BARN_PLOT_ID..24 }.distinct().sorted().toMutableList()
 
+	/** The Y level the player stands at, rounded so farmland and soul sand count as the block level above them. */
+	fun currentHeight(): Int? = Minecraft.getInstance().player?.let { floor(it.y + 0.5).toInt() }
+
+	fun normalizeHeights(heights: List<Int?>?): MutableList<Int> =
+		heights.orEmpty().filterNotNull().filter { it in heightRange }.distinct().sorted().take(MAX_HEIGHTS).toMutableList()
+
 	fun statusLine(): String {
 		val config = XclipsenIrcBridgeClient.instance?.config()
 		return "module=${config?.autoSetSpawnModuleEnabled == true}, ownGarden=${LocationTracker.isOnOwnGarden}, " +
 			"plot=${currentPlotId()?.let(::plotLabel) ?: "none"}, allowedPlots=${config?.autoSetSpawnPlots?.joinToString("/")?.ifEmpty { "all" } ?: "all"}, " +
+			"y=${currentHeight() ?: "none"}, allowedHeights=${config?.autoSetSpawnHeights?.joinToString("/")?.ifEmpty { "all" } ?: "all"}, " +
 			"held=${heldCommand?.let(::commandName) ?: "none"}, awaitingReply=$awaitingReply, " +
 			"restartSecondsLeft=$restartSecondsLeft, restartSpawnSet=$restartSpawnSet, finalRefreshSent=$finalRefreshSent, " +
 			"lastEvent=$lastEvent"
@@ -165,22 +175,30 @@ object AutoSetSpawnFeature {
 	private fun plotIndex(coordinate: Double): Int? =
 		floor((coordinate - PLOT_GRID_MIN) / PLOT_SIZE).toInt().takeIf { it in 0 until PLOT_GRID_SIZE }
 
-	/** True when no plots are picked, or the player stands in a picked one. */
+	/** True when the player stands in a picked plot (or none are picked) at a picked height (or none are picked). */
 	private fun isSpawnAllowedHere(): Boolean {
-		val plots = XclipsenIrcBridgeClient.instance?.config()?.autoSetSpawnPlots.orEmpty()
-		return plots.isEmpty() || currentPlotId() in plots
+		val config = XclipsenIrcBridgeClient.instance?.config() ?: return true
+		val plots = config.autoSetSpawnPlots
+		val heights = config.autoSetSpawnHeights
+		return (plots.isEmpty() || currentPlotId() in plots) && (heights.isEmpty() || currentHeight() in heights)
 	}
 
-	/** Holds back a /setspawn typed (or sent by another mod) outside the picked plots. */
+	private fun currentPlace(): String = "${currentPlotId()?.let(::plotLabel) ?: "outside"}@Y${currentHeight() ?: "?"}"
+
+	/** Holds back a /setspawn typed (or sent by another mod) outside the picked plots and heights. */
 	private fun allowManualSetSpawn(): Boolean {
 		if (!isActive() || isSpawnAllowedHere()) return true
-		lastEvent = "blocked-manual:${currentPlotId()?.let(::plotLabel) ?: "outside"}"
+		lastEvent = "blocked-manual:${currentPlace()}"
 		val now = System.currentTimeMillis()
 		if (now - lastFeedbackAt >= FEEDBACK_THROTTLE_MS) {
 			lastFeedbackAt = now
-			val plots = XclipsenIrcBridgeClient.instance?.config()?.autoSetSpawnPlots.orEmpty().joinToString(", ", transform = ::plotLabel)
+			val config = XclipsenIrcBridgeClient.instance?.config()
+			val limits = listOfNotNull(
+				config?.autoSetSpawnPlots?.takeIf { it.isNotEmpty() }?.joinToString(", ", transform = ::plotLabel),
+				config?.autoSetSpawnHeights?.takeIf { it.isNotEmpty() }?.joinToString(" or ", prefix = "Y "),
+			).joinToString(" at ")
 			Minecraft.getInstance().player?.sendSystemMessage(
-				Component.literal("Auto Set Spawn: /setspawn is limited to $plots. Change the plots in the Auto Set Spawn settings.")
+				Component.literal("Auto Set Spawn: /setspawn is limited to $limits. Change this in the Auto Set Spawn settings.")
 					.withStyle(ChatFormatting.RED),
 			)
 		}
@@ -190,7 +208,7 @@ object AutoSetSpawnFeature {
 	private fun sendSetSpawn(): Boolean {
 		val connection = Minecraft.getInstance().player?.connection ?: return false
 		if (!isSpawnAllowedHere()) {
-			lastEvent = "skipped-plot:${currentPlotId()?.let(::plotLabel) ?: "outside"}"
+			lastEvent = "skipped-place:${currentPlace()}"
 			return false
 		}
 		sendingSetSpawn = true

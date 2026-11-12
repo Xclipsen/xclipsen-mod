@@ -676,6 +676,7 @@ class XclipsenConfigScreen(
 		adoptLiveDailiesState(candidate)
 		candidate.autoSetSpawnModuleEnabled = workingCopy.autoSetSpawnModuleEnabled
 		candidate.autoSetSpawnPlots = AutoSetSpawnFeature.normalizePlots(workingCopy.autoSetSpawnPlots)
+		candidate.autoSetSpawnHeights = AutoSetSpawnFeature.normalizeHeights(workingCopy.autoSetSpawnHeights)
 		candidate.m5ModuleEnabled = workingCopy.m5ModuleEnabled
 		candidate.m5LividFinderEnabled = workingCopy.m5LividFinderEnabled
 		candidate.m5TracerEnabled = workingCopy.m5TracerEnabled
@@ -1442,6 +1443,17 @@ class XclipsenConfigScreen(
 				label = if (plotId == AutoSetSpawnFeature.BARN_PLOT_ID) "B" else plotId.toString(),
 				marked = plotId == currentPlot,
 			)
+		}
+		// A height is picked by standing at it: clicking an empty row takes your Y level, clicking a set row clears it.
+		val currentHeight = AutoSetSpawnFeature.currentHeight()
+		for (index in 0 until AutoSetSpawnFeature.MAX_HEIGHTS) {
+			val height = workingCopy.autoSetSpawnHeights.getOrNull(index)
+			val value = when {
+				height != null -> "Y $height"
+				currentHeight != null -> "Off (click: Y $currentHeight)"
+				else -> "Off"
+			}
+			drawOptionSetting(context, autoSetSpawnHeightBounds(menu, index), "Height ${index + 1}", value, mouseX, mouseY, selected = height != null)
 		}
 	}
 
@@ -2940,6 +2952,17 @@ class XclipsenConfigScreen(
 			return true
 		}
 
+		if (section == ConfigSection.AUTO_SET_SPAWN) {
+			for (index in 0 until AutoSetSpawnFeature.MAX_HEIGHTS) {
+				if (!autoSetSpawnHeightBounds(menu, index).contains(mouseX, mouseY)) continue
+				readWorkingCopyFromFields(updateStatus = false)
+				val heights = workingCopy.autoSetSpawnHeights
+				if (index < heights.size) heights.removeAt(index) else AutoSetSpawnFeature.currentHeight()?.let(heights::add)
+				workingCopy.autoSetSpawnHeights = AutoSetSpawnFeature.normalizeHeights(heights)
+				return true
+			}
+		}
+
 		if (section == ConfigSection.AUTO_SET_SPAWN && autoSetSpawnPlotsBounds(menu).contains(mouseX, mouseY)) {
 			readWorkingCopyFromFields(updateStatus = false)
 			cellGridCellAt(autoSetSpawnPlotsBounds(menu), AutoSetSpawnFeature.PLOT_GRID_SIZE, PLOT_GRID_CELL_SIZE, mouseX, mouseY)?.let { (row, column) ->
@@ -4288,6 +4311,11 @@ class XclipsenConfigScreen(
 		return Bounds(menu.left + 10, top, menu.right - 10, top + PLOT_GRID_SETTING_HEIGHT)
 	}
 
+	private fun autoSetSpawnHeightBounds(menu: Bounds, index: Int): Bounds {
+		val top = autoSetSpawnPlotsBounds(menu).bottom + SETTING_GAP + index * (SETTING_HEIGHT + SETTING_GAP)
+		return Bounds(menu.left + 10, top, menu.right - 10, top + SETTING_HEIGHT)
+	}
+
 	/** The centered cell area of a [drawCellGridSetting] row. */
 	private fun cellGridBounds(row: Bounds, gridSize: Int, cellSize: Int): Bounds {
 		val size = gridSize * cellSize
@@ -4694,7 +4722,7 @@ class XclipsenConfigScreen(
 		MOUSEMAT("Mousemat", "Locks camera rotation after a Squeaky Mousemat snap in your own Garden and again after warping back into it; unlocks on leaving the ground, Plot or Barn teleports, or optionally changing the hotbar slot after the first three seconds. Optional Farming Keybinds remap attack, use item, movement, jump and sneak keys in the Garden while holding a farming tool, Squeaky Mousemat or empty hand with Sun's Grasp, like SkyHanni's custom keybinds.", ConfigCategory.MISC, enabledGetter = { it.mousematModuleEnabled }, enabledSetter = { c, v -> c.mousematModuleEnabled = v }),
 		PEST_TIMER("Pest Timer", "Pings shortly before pests can spawn again in your own Garden with a PEST SWAP title countdown, alerts with sound and title when pests spawn, and shows a pest cooldown HUD, with a custom cooldown, a Finnegan toggle, and an optional repeat until you open the Loadouts menu.", ConfigCategory.MISC, enabledGetter = { it.pestTimerModuleEnabled }, enabledSetter = { c, v -> c.pestTimerModuleEnabled = v }),
 		DAILIES("Dailies", "Track SkyBlock dailies and cooldown tasks (Fetchur, Puzzler, commissions, Crimson quests, Garden timers, Honeyhives): enable the ones you do, see what is open, get ready reminders and a HUD.", ConfigCategory.MISC, enabledGetter = { it.dailiesModuleEnabled }, enabledSetter = { c, v -> c.dailiesModuleEnabled = v }),
-		AUTO_SET_SPAWN("Auto Set Spawn", "Runs /setspawn in your own Garden before a command like /warp hub takes you off the island and when Hypixel announces a server restart, so /warp garden brings you back to where you left. Optionally only in the Garden plots you pick, where you farm: everywhere else the spawn is not set and /setspawn or /sethome is held back.", ConfigCategory.MISC, enabledGetter = { it.autoSetSpawnModuleEnabled }, enabledSetter = { c, v -> c.autoSetSpawnModuleEnabled = v }),
+		AUTO_SET_SPAWN("Auto Set Spawn", "Runs /setspawn in your own Garden before a command like /warp hub takes you off the island and when Hypixel announces a server restart, so /warp garden brings you back to where you left. Optionally only in the Garden plots and at the heights (Y levels) you pick, where you farm: everywhere else the spawn is not set and /setspawn or /sethome is held back.", ConfigCategory.MISC, enabledGetter = { it.autoSetSpawnModuleEnabled }, enabledSetter = { c, v -> c.autoSetSpawnModuleEnabled = v }),
 		VISITOR_HELPER("Visitor Helper", "Checks unlocked Garden visitors in the Logbook and guides to missing Visitor NPCs with ESP and tracers on every NPC island. Clicking an NPC hides its markers. Open each Logbook page to sync; unread visitors remain unknown.", ConfigCategory.MISC, enabledGetter = { it.visitorHelperModuleEnabled }, enabledSetter = { c, v -> c.visitorHelperModuleEnabled = v }),
 		COMMISSIONS("Commissions", "On the mining islands: a HUD with your commissions, their progress and the Mithril or Titanium still missing, outlines of the blocks the active Mithril/Titanium commissions need, the Next Block Advisor following those commissions, and an optional auto-claim of finished commissions while /commissions is open.", ConfigCategory.MISC, enabledGetter = { it.commissionsModuleEnabled }, enabledSetter = { c, v -> c.commissionsModuleEnabled = v }),
 		MINING_SPREAD("Mining Spread", "Records which blocks Mining Spread breaks around the mined block on the mining islands, briefly marks the last spread, and highlights the neighbours most likely to break at your Mining Spread, and can recommend the next ore block that breaks the most blocks. /xclipsen miningspread stats shows the analysis.", ConfigCategory.MISC, enabledGetter = { it.miningSpreadModuleEnabled }, enabledSetter = { c, v -> c.miningSpreadModuleEnabled = v }),
@@ -4840,7 +4868,7 @@ class XclipsenConfigScreen(
 		private const val CROSSHAIR_GRID_SETTING_HEIGHT = 150
 		private const val PLOT_GRID_CELL_SIZE = 22
 		private const val PLOT_GRID_SETTING_HEIGHT = 136
-		private const val AUTO_SET_SPAWN_POPUP_HEIGHT = 220
+		private const val AUTO_SET_SPAWN_POPUP_HEIGHT = 270
 		private const val DEFAULT_GLOW_COLOR = XclipsenUiTokens.ACCENT and 0xFFFFFF
 		private const val COLOR_PICKER_BLOCK_HEIGHT = 122
 		private fun copyOf(source: BridgeConfig): BridgeConfig = source.copy()

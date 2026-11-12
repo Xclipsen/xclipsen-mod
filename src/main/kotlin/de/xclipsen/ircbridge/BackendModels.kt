@@ -155,6 +155,8 @@ class BridgeConfig {
 	@JvmField var autoSetSpawnModuleEnabled: Boolean = false
 	/** Garden plot ids (0 = Barn) in which the spawn may be set; empty allows it everywhere. */
 	@JvmField var autoSetSpawnPlots: MutableList<Int> = mutableListOf()
+	/** Up to two Y levels at which the spawn may be set; empty allows every height. */
+	@JvmField var autoSetSpawnHeights: MutableList<Int> = mutableListOf()
 	@JvmField var visitorHelperModuleEnabled: Boolean = false
 	@JvmField var visitorHelperEspEnabled: Boolean = true
 	@JvmField var visitorHelperTracerEnabled: Boolean = true
@@ -412,6 +414,7 @@ class BridgeConfig {
 		it.pestTimerSoundPitch = pestTimerSoundPitch
 		it.autoSetSpawnModuleEnabled = autoSetSpawnModuleEnabled
 		it.autoSetSpawnPlots = autoSetSpawnPlots.toMutableList()
+		it.autoSetSpawnHeights = autoSetSpawnHeights.toMutableList()
 		it.visitorHelperModuleEnabled = visitorHelperModuleEnabled
 		it.visitorHelperEspEnabled = visitorHelperEspEnabled
 		it.visitorHelperTracerEnabled = visitorHelperTracerEnabled
