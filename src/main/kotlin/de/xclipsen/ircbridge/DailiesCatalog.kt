@@ -96,7 +96,7 @@ object DailiesCatalog {
 		task("bachelors_roses", "Bachelor's Roses", Group.GARDEN, Reset.DAILY_UTC, Items.ROSE_BUSH, "Give a Bachelor's Rose to five Garden visitors, one per visitor.", target = 5),
 		cooldown("rosewater_flask", "Rosewater Flask", Group.GARDEN, 2 * HOUR_MS, Items.HONEY_BOTTLE, "Claim a Rosewater Flask when it is ready."),
 		cooldown("greenhouse_growth", "Greenhouse Growth", Group.GARDEN, 101 * MINUTE_MS, Items.BONE_MEAL, "Claim the Greenhouse growth. Takes 1h 41m to 4h by stage, so set your own time."),
-		cooldown(PEST_TRAPS, "Pest Traps", Group.GARDEN, 40 * MINUTE_MS, Items.STRING, "Empty your Garden pest traps. They fill in 20 to 40 minutes by capacity.", detected = true),
+		cooldown(PEST_TRAPS, "Pest Traps", Group.GARDEN, 60 * MINUTE_MS, Items.STRING, "Empty your Garden pest traps. Vermin Traps are full an hour after emptying; set a shorter time for smaller traps. On your Garden the Pest Traps tab widget corrects the timer.", detected = true),
 		cooldown("garden_visitors", "Garden Visitors", Group.GARDEN, 54 * MINUTE_MS, Items.PLAYER_HEAD, "Serve your next Garden visitor."),
 
 		task(TREE_GIFTS, "250 Tree Gifts", Group.FORAGING, Reset.DAILY_UTC, Items.OAK_SAPLING, "Collect the first 250 Tree Gifts of the day.", target = 250, recommended = true, detected = true),

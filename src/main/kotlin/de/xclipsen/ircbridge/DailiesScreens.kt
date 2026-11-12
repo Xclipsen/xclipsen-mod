@@ -359,6 +359,7 @@ object DailiesLore {
 				add(blank())
 			}
 		}
+		if (task.id == DailiesCatalog.PEST_TRAPS) addAll(DailiesPestTraps.loreLines(now))
 		val reminder = DailiesFeature.reminderEnabled(task.id)
 		add(pair("Ready reminder: ", if (reminder) "on" else "off", if (reminder) ChatFormatting.GREEN else ChatFormatting.RED))
 		if (clickHints) {

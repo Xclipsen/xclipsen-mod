@@ -43,6 +43,9 @@ object DailiesFeature {
 	private const val HOLOGRAM_TOLERANCE_MS = 5_000L
 	private const val HONEYHIVE_LOOT_MESSAGE = "You stick your hand into the honeyhive and feel around..."
 	private const val LOOT_COUNTDOWN_WAIT_MS = 10_000L
+	/** A Pest Traps timer that ran out this recently only was a little short; the traps are about to fill. */
+	private const val PEST_TRAP_OVERDUE_MS = 10 * MINUTE_MS
+	private const val PEST_TRAP_RECHECK_MS = MINUTE_MS
 	private val pestTrapReleasePattern = Regex("""^You released all Pests from Trap #\d{1,2}!$""")
 	const val OPEN_COMMAND = "/xclipsen dailies"
 
@@ -65,6 +68,10 @@ object DailiesFeature {
 	/** Position key of the hive or tree whose countdown set each bundled task's timer this session. */
 	private val longestSpot = HashMap<String, String>()
 	private var honeyhiveLootAt = 0L
+	/** When the Pest Traps timer first ran out while the tab widget still showed traps filling; 0 while it is on time. */
+	private var pestTrapOverdueSince = 0L
+	/** The widget showed the traps as due since the last release, so "not full" afterwards means they were emptied or rebaited. */
+	private var pestTrapsSeenDue = false
 
 	private var cachedTasksKey: List<DailyCustomTask>? = null
 	private var cachedTasksSize = -1
@@ -322,6 +329,7 @@ object DailiesFeature {
 		val now = System.currentTimeMillis()
 		if (LocationTracker.isOnHypixelSkyBlock && client.player != null) {
 			readHoneyHolograms(client, now)
+			syncPestTraps(client, now)
 			checkReminders(client, config, now)
 			checkHoneyTreeAdvice(client, config, now)
 		}
@@ -364,7 +372,12 @@ object DailiesFeature {
 				DailiesCatalog.TREE_GIFTS, DailiesCatalog.FACTION_MISSIONS -> increment(id, now)
 				// The looted hive shows its "Refill in" countdown right away; the loot only matters if it does not.
 				DailiesCatalog.HONEYHIVES -> honeyhiveLootAt = now
-				DailiesCatalog.PEST_TRAPS -> task(id)?.let { setRemaining(it, cooldownMs(it), now) }
+				DailiesCatalog.PEST_TRAPS -> task(id)?.let {
+					DailiesPestTraps.onRelease(now)
+					pestTrapOverdueSince = 0L
+					pestTrapsSeenDue = false
+					setRemaining(it, cooldownMs(it), now)
+				}
 				else -> complete(id, now)
 			}
 		}
@@ -401,6 +414,40 @@ object DailiesFeature {
 					if ((remainingMs(task, now) ?: 0L) < cooldownMs(task) - LOOT_COUNTDOWN_WAIT_MS * 2) setRemaining(task, cooldownMs(task), now)
 				}
 			}
+		}
+	}
+
+	/**
+	 * On the own Garden the Pest Traps tab widget is the truth: traps that are all full (or out of bait) make the task
+	 * ready at once, and traps that are still filling keep it on cooldown when the timer ran out too early.
+	 */
+	private fun syncPestTraps(client: Minecraft, now: Long) {
+		if (!isSelected(DailiesCatalog.PEST_TRAPS)) return
+		val reading = DailiesPestTraps.update(client, now) ?: return
+		val task = task(DailiesCatalog.PEST_TRAPS) ?: return
+		val remaining = remainingMs(task, now)
+		if (reading.needsVisit) {
+			pestTrapOverdueSince = 0L
+			pestTrapsSeenDue = true
+			if (remaining == null) return
+			// Completed exactly one cooldown ago: open, and the ready reminder fires like for an expired timer.
+			setProgress(task, task.target, automatic = true, now = now - cooldownMs(task))
+			lastEvent = "traps-full"
+			return
+		}
+		if (remaining != null) return
+		val readyAt = progress(task.id)?.takeIf { it.progress >= task.target }?.let { readyAgainAt(task, it) }
+		val overdueSince = pestTrapOverdueSince.takeIf { it > 0L } ?: readyAt
+		if (!pestTrapsSeenDue && overdueSince != null && now - overdueSince <= PEST_TRAP_OVERDUE_MS) {
+			pestTrapOverdueSince = overdueSince
+			setRemaining(task, PEST_TRAP_RECHECK_MS, now)
+			lastEvent = "traps-filling"
+		} else {
+			// Emptied or rebaited without a release message (or never tracked): full a whole cooldown from now at the latest.
+			pestTrapOverdueSince = 0L
+			pestTrapsSeenDue = false
+			setRemaining(task, cooldownMs(task), now)
+			lastEvent = "traps-not-full"
 		}
 	}
 
@@ -477,6 +524,7 @@ object DailiesFeature {
 	fun onWorldChange() {
 		saveProgress()
 		DailiesHoneyTrees.onWorldChange()
+		DailiesPestTraps.onWorldChange()
 		lastStarlynResultAt = 0L
 	}
 
@@ -677,7 +725,7 @@ object DailiesFeature {
 		return "enabled=${config.dailiesModuleEnabled}, selected=${selected.size}, open=${selected.count { !isComplete(it, now) }}, " +
 			"custom=${config.dailiesCustomTasks.size}, timers=${config.dailiesCooldownOverrides.size}, reminders=${config.dailiesReminderEnabled}, " +
 			"muted=${config.dailiesMutedReminders.size}, hud=${config.dailiesHudEnabled}, island=${LocationTracker.currentIsland}, " +
-			"grind=${currentGrindTask() ?: "none"}, ${DailiesHoneyTrees.statusLine(config, honeyTreeAttractMs())}, progressDirty=$progressDirty, settingsDirty=$settingsDirty, lastEvent=$lastEvent"
+			"grind=${currentGrindTask() ?: "none"}, ${DailiesHoneyTrees.statusLine(config, honeyTreeAttractMs())}, ${DailiesPestTraps.statusLine(now)}, progressDirty=$progressDirty, settingsDirty=$settingsDirty, lastEvent=$lastEvent"
 	}
 
 	private fun currentGrindTask(): String? = when {
