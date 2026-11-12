@@ -52,6 +52,7 @@ object ProfilesFeature {
 
 	// Loadout keys pressed after the /loadouts keybind but before the menu is ready are held here instead of the hotbar.
 	private var loadoutsMenuExpectedUntilMs = 0L
+	private var loadoutsMenuSeen = false
 	private var queuedLoadoutSlot = 0
 	private var queuedLoadoutReadyTicks = 0
 	private var lastFeedbackKey = ""
@@ -198,6 +199,7 @@ object ProfilesFeature {
 			// Shizo clears whatever screen is open one tick after dropping a reopened swap menu.
 			if (client.screen != null) client.setScreen(null)
 		}
+		endLoadoutsMenuWaitOnClose(client)
 		processQueuedLoadout(client, config)
 		processIslandAutoSwap(client, config)
 	}
@@ -375,6 +377,12 @@ object ProfilesFeature {
 		}
 	}
 
+	/** The wait ends once the menu was open and is closed again (e.g. after a click by hand), so the keys reach the hotbar right away. */
+	private fun endLoadoutsMenuWaitOnClose(client: Minecraft) {
+		if (loadoutsMenuExpectedUntilMs == 0L) return
+		if (isLoadoutsMenuOpen(client)) loadoutsMenuSeen = true else if (loadoutsMenuSeen) clearLoadoutQueue()
+	}
+
 	private fun processQueuedLoadout(client: Minecraft, config: BridgeConfig?) {
 		val loadoutSlot = queuedLoadoutSlot
 		if (loadoutSlot == 0) return
@@ -482,6 +490,7 @@ object ProfilesFeature {
 
 	private fun expectLoadoutsMenu() {
 		loadoutsMenuExpectedUntilMs = System.currentTimeMillis() + LOADOUT_QUEUE_WINDOW_MS
+		loadoutsMenuSeen = false
 		queuedLoadoutSlot = 0
 		queuedLoadoutReadyTicks = 0
 	}
@@ -497,6 +506,7 @@ object ProfilesFeature {
 
 	private fun clearLoadoutQueue() {
 		loadoutsMenuExpectedUntilMs = 0L
+		loadoutsMenuSeen = false
 		queuedLoadoutSlot = 0
 		queuedLoadoutReadyTicks = 0
 	}
