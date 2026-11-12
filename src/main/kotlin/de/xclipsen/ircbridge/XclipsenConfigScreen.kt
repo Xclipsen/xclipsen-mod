@@ -675,6 +675,7 @@ class XclipsenConfigScreen(
 		candidate.dailiesHudShowTimers = workingCopy.dailiesHudShowTimers
 		adoptLiveDailiesState(candidate)
 		candidate.autoSetSpawnModuleEnabled = workingCopy.autoSetSpawnModuleEnabled
+		candidate.autoSetSpawnPlots = AutoSetSpawnFeature.normalizePlots(workingCopy.autoSetSpawnPlots)
 		candidate.m5ModuleEnabled = workingCopy.m5ModuleEnabled
 		candidate.m5LividFinderEnabled = workingCopy.m5LividFinderEnabled
 		candidate.m5TracerEnabled = workingCopy.m5TracerEnabled
@@ -1078,7 +1079,8 @@ class XclipsenConfigScreen(
 			ConfigSection.INVENTORY_PREVIEW -> drawInventoryPreviewSettings(context, contentMenu, mouseX, mouseY)
 			ConfigSection.PROFILES -> drawProfilesSettings(context, contentMenu, mouseX, mouseY)
 			ConfigSection.SILENT_DISCONNECT, ConfigSection.ITEM_UPDATE_FIX, ConfigSection.GUI_SCANNER, ConfigSection.SHIZO_PACK_COMPATIBILITY, ConfigSection.WAYPOINTS,
-			ConfigSection.DEPLOYBLE, ConfigSection.CUSTOM_ESP, ConfigSection.AUTO_SET_SPAWN -> Unit
+			ConfigSection.DEPLOYBLE, ConfigSection.CUSTOM_ESP -> Unit
+			ConfigSection.AUTO_SET_SPAWN -> drawAutoSetSpawnSettings(context, contentMenu, mouseX, mouseY)
 			ConfigSection.CHIMERA_DROP -> drawChimeraDropSettings(context, contentMenu, mouseX, mouseY)
 			ConfigSection.PEST_TIMER -> drawPestTimerSettings(context, contentMenu, mouseX, mouseY)
 			ConfigSection.DAILIES -> drawDailiesSettings(context, contentMenu, mouseX, mouseY)
@@ -1424,7 +1426,23 @@ class XclipsenConfigScreen(
 		drawToggleSetting(context, crosshairShowInFirstPersonBounds(menu), "Custom Crosshair", workingCopy.customCrosshairShowInFirstPerson, mouseX, mouseY)
 		drawToggleSetting(context, crosshairVisibleInF5Bounds(menu), "Visible In F5", workingCopy.customCrosshairVisibleInF5, mouseX, mouseY)
 		drawButtonSetting(context, crosshairResetBounds(menu), "Reset Grid", mouseX, mouseY)
-		drawCrosshairGridSetting(context, crosshairGridBounds(menu), mouseX, mouseY)
+		val cells = CustomCrosshairFeature.decode(workingCopy.customCrosshairPattern)
+		drawCellGridSetting(context, crosshairGridBounds(menu), "Crosshair Grid", CustomCrosshairFeature.GRID_SIZE, CROSSHAIR_GRID_CELL_SIZE, mouseX, mouseY) { row, column ->
+			CellState(cells[row * CustomCrosshairFeature.GRID_SIZE + column])
+		}
+	}
+
+	private fun drawAutoSetSpawnSettings(context: GuiGraphics, menu: Bounds, mouseX: Int, mouseY: Int) {
+		val currentPlot = AutoSetSpawnFeature.currentPlotId()
+		val hint = if (workingCopy.autoSetSpawnPlots.isEmpty()) "none = all" else "${workingCopy.autoSetSpawnPlots.size} picked"
+		drawCellGridSetting(context, autoSetSpawnPlotsBounds(menu), "Allowed Plots", AutoSetSpawnFeature.PLOT_GRID_SIZE, PLOT_GRID_CELL_SIZE, mouseX, mouseY, hint) { row, column ->
+			val plotId = AutoSetSpawnFeature.plotIdAtCell(row, column)
+			CellState(
+				active = plotId in workingCopy.autoSetSpawnPlots,
+				label = if (plotId == AutoSetSpawnFeature.BARN_PLOT_ID) "B" else plotId.toString(),
+				marked = plotId == currentPlot,
+			)
+		}
 	}
 
 	private fun drawM5Settings(context: GuiGraphics, menu: Bounds, mouseX: Int, mouseY: Int) {
@@ -1779,27 +1797,46 @@ class XclipsenConfigScreen(
 		context.drawText(textRenderer, trimToWidth(value, row.width() - 16), row.left + 8, row.top + 20, TEXT_MUTED)
 	}
 
-	private fun drawCrosshairGridSetting(context: GuiGraphics, row: Bounds, mouseX: Int, mouseY: Int) {
+	/** One cell of a [drawCellGridSetting] grid; [marked] cells get an accent outline (e.g. the plot you stand in). */
+	private class CellState(val active: Boolean, val label: String? = null, val marked: Boolean = false)
+
+	/** A square grid of toggle cells under a title; shared by the crosshair editor and the Garden plot picker. */
+	private fun drawCellGridSetting(
+		context: GuiGraphics,
+		row: Bounds,
+		title: String,
+		gridSize: Int,
+		cellSize: Int,
+		mouseX: Int,
+		mouseY: Int,
+		hint: String? = null,
+		cellState: (row: Int, column: Int) -> CellState,
+	) {
 		val hovered = row.contains(mouseX, mouseY)
 		drawSettingBackground(context, row, hovered, interactive = true)
-		context.drawText(textRenderer, "Crosshair Grid", row.left + 8, row.top + 4, settingTextColor(hovered))
+		context.drawText(textRenderer, title, row.left + 8, row.top + 4, settingTextColor(hovered))
+		if (hint != null) context.drawText(textRenderer, hint, row.right - 8 - textRenderer.width(hint), row.top + 4, TEXT_MUTED)
 
-		val cells = CustomCrosshairFeature.decode(workingCopy.customCrosshairPattern)
-		val grid = crosshairGridEditorBounds(row)
-		// Same cell math as the click handler, so the highlighted cell is the one a click toggles.
-		val hoveredColumn = if (hovered) (mouseX - grid.left) / CROSSHAIR_GRID_CELL_SIZE else -1
-		val hoveredRow = if (hovered) (mouseY - grid.top) / CROSSHAIR_GRID_CELL_SIZE else -1
-		for (gridRow in 0 until CustomCrosshairFeature.GRID_SIZE) {
-			for (gridColumn in 0 until CustomCrosshairFeature.GRID_SIZE) {
-				val cell = crosshairCellBounds(grid, gridRow, gridColumn)
-				val active = cells[gridRow * CustomCrosshairFeature.GRID_SIZE + gridColumn]
+		val grid = cellGridBounds(row, gridSize, cellSize)
+		// Same cell math as the click handlers, so the highlighted cell is the one a click toggles.
+		val hoveredColumn = if (hovered) Math.floorDiv(mouseX - grid.left, cellSize) else -1
+		val hoveredRow = if (hovered) Math.floorDiv(mouseY - grid.top, cellSize) else -1
+		for (gridRow in 0 until gridSize) {
+			for (gridColumn in 0 until gridSize) {
+				val left = grid.left + gridColumn * cellSize
+				val top = grid.top + gridRow * cellSize
+				val state = cellState(gridRow, gridColumn)
 				val cellHovered = gridRow == hoveredRow && gridColumn == hoveredColumn
-				context.fill(cell.left, cell.top, cell.right, cell.bottom, INPUT_BACKGROUND)
+				context.fill(left, top, left + cellSize, top + cellSize, INPUT_BACKGROUND)
 				when {
-					active -> context.fill(cell.left, cell.top, cell.right, cell.bottom, if (cellHovered) ACCENT else XclipsenUiTokens.ACCENT_TRANSLUCENT)
-					cellHovered -> context.fill(cell.left, cell.top, cell.right, cell.bottom, HOVER)
+					state.active -> context.fill(left, top, left + cellSize, top + cellSize, if (cellHovered) ACCENT else XclipsenUiTokens.ACCENT_TRANSLUCENT)
+					cellHovered -> context.fill(left, top, left + cellSize, top + cellSize, HOVER)
 				}
-				context.outline(cell.left, cell.top, cell.width(), cell.height(), BORDER_SUBTLE)
+				context.outline(left, top, cellSize, cellSize, if (state.marked) ACCENT else BORDER_SUBTLE)
+				state.label?.let { label ->
+					val color = if (state.active && cellHovered) XclipsenUiTokens.TEXT_ON_ACCENT else settingTextColor(cellHovered, selected = state.active)
+					context.drawText(textRenderer, label, left + (cellSize - textRenderer.width(label)) / 2 + 1, top + (cellSize - textRenderer.lineHeight) / 2 + 1, color)
+				}
 			}
 		}
 	}
@@ -2013,7 +2050,8 @@ class XclipsenConfigScreen(
 			ConfigSection.CROSSHAIR -> CROSSHAIR_POPUP_HEIGHT
 			ConfigSection.INVENTORY_PREVIEW -> INVENTORY_PREVIEW_POPUP_HEIGHT
 			ConfigSection.PROFILES -> 195
-			ConfigSection.SILENT_DISCONNECT, ConfigSection.AUTO_SET_SPAWN -> POPUP_HEIGHT
+			ConfigSection.SILENT_DISCONNECT -> POPUP_HEIGHT
+			ConfigSection.AUTO_SET_SPAWN -> AUTO_SET_SPAWN_POPUP_HEIGHT
 			ConfigSection.CHIMERA_DROP -> if (soundDropdownOpen) CHIMERA_DROP_POPUP_WITH_DROPDOWN_HEIGHT else CHIMERA_DROP_POPUP_HEIGHT
 			ConfigSection.PEST_TIMER -> if (soundDropdownOpen) PEST_TIMER_POPUP_WITH_DROPDOWN_HEIGHT else PEST_TIMER_POPUP_HEIGHT
 			ConfigSection.DAILIES -> if (soundDropdownOpen) DAILIES_POPUP_WITH_DROPDOWN_HEIGHT else DAILIES_POPUP_HEIGHT
@@ -2896,11 +2934,18 @@ class XclipsenConfigScreen(
 
 		if (section == ConfigSection.CROSSHAIR && crosshairGridBounds(menu).contains(mouseX, mouseY)) {
 			readWorkingCopyFromFields(updateStatus = false)
-			val grid = crosshairGridEditorBounds(crosshairGridBounds(menu))
-			val column = (mouseX - grid.left) / CROSSHAIR_GRID_CELL_SIZE
-			val row = (mouseY - grid.top) / CROSSHAIR_GRID_CELL_SIZE
-			if (row in 0 until CustomCrosshairFeature.GRID_SIZE && column in 0 until CustomCrosshairFeature.GRID_SIZE) {
+			cellGridCellAt(crosshairGridBounds(menu), CustomCrosshairFeature.GRID_SIZE, CROSSHAIR_GRID_CELL_SIZE, mouseX, mouseY)?.let { (row, column) ->
 				workingCopy.customCrosshairPattern = CustomCrosshairFeature.toggleCell(workingCopy.customCrosshairPattern, row, column)
+			}
+			return true
+		}
+
+		if (section == ConfigSection.AUTO_SET_SPAWN && autoSetSpawnPlotsBounds(menu).contains(mouseX, mouseY)) {
+			readWorkingCopyFromFields(updateStatus = false)
+			cellGridCellAt(autoSetSpawnPlotsBounds(menu), AutoSetSpawnFeature.PLOT_GRID_SIZE, PLOT_GRID_CELL_SIZE, mouseX, mouseY)?.let { (row, column) ->
+				val plotId = AutoSetSpawnFeature.plotIdAtCell(row, column)
+				if (!workingCopy.autoSetSpawnPlots.remove(plotId)) workingCopy.autoSetSpawnPlots.add(plotId)
+				workingCopy.autoSetSpawnPlots = AutoSetSpawnFeature.normalizePlots(workingCopy.autoSetSpawnPlots)
 			}
 			return true
 		}
@@ -4238,17 +4283,25 @@ class XclipsenConfigScreen(
 		return Bounds(menu.left + 10, top, menu.right - 10, top + CROSSHAIR_GRID_SETTING_HEIGHT)
 	}
 
-	private fun crosshairGridEditorBounds(row: Bounds): Bounds {
-		val size = CustomCrosshairFeature.GRID_SIZE * CROSSHAIR_GRID_CELL_SIZE
+	private fun autoSetSpawnPlotsBounds(menu: Bounds): Bounds {
+		val top = menu.top + SETTINGS_CONTENT_TOP
+		return Bounds(menu.left + 10, top, menu.right - 10, top + PLOT_GRID_SETTING_HEIGHT)
+	}
+
+	/** The centered cell area of a [drawCellGridSetting] row. */
+	private fun cellGridBounds(row: Bounds, gridSize: Int, cellSize: Int): Bounds {
+		val size = gridSize * cellSize
 		val left = row.left + (row.width() - size) / 2
 		val top = row.top + 18
 		return Bounds(left, top, left + size, top + size)
 	}
 
-	private fun crosshairCellBounds(grid: Bounds, row: Int, column: Int): Bounds {
-		val left = grid.left + column * CROSSHAIR_GRID_CELL_SIZE
-		val top = grid.top + row * CROSSHAIR_GRID_CELL_SIZE
-		return Bounds(left, top, left + CROSSHAIR_GRID_CELL_SIZE, top + CROSSHAIR_GRID_CELL_SIZE)
+	/** Row and column of the grid cell under the pointer, or null between the row's edge and the cells. */
+	private fun cellGridCellAt(row: Bounds, gridSize: Int, cellSize: Int, mouseX: Int, mouseY: Int): Pair<Int, Int>? {
+		val grid = cellGridBounds(row, gridSize, cellSize)
+		val column = Math.floorDiv(mouseX - grid.left, cellSize)
+		val gridRow = Math.floorDiv(mouseY - grid.top, cellSize)
+		return (gridRow to column).takeIf { gridRow in 0 until gridSize && column in 0 until gridSize }
 	}
 
 	private fun m5LividFinderBounds(menu: Bounds): Bounds {
@@ -4641,7 +4694,7 @@ class XclipsenConfigScreen(
 		MOUSEMAT("Mousemat", "Locks camera rotation after a Squeaky Mousemat snap in your own Garden and again after warping back into it; unlocks on leaving the ground, Plot or Barn teleports, or optionally changing the hotbar slot after the first three seconds. Optional Farming Keybinds remap attack, use item, movement, jump and sneak keys in the Garden while holding a farming tool, Squeaky Mousemat or empty hand with Sun's Grasp, like SkyHanni's custom keybinds.", ConfigCategory.MISC, enabledGetter = { it.mousematModuleEnabled }, enabledSetter = { c, v -> c.mousematModuleEnabled = v }),
 		PEST_TIMER("Pest Timer", "Pings shortly before pests can spawn again in your own Garden with a PEST SWAP title countdown, alerts with sound and title when pests spawn, and shows a pest cooldown HUD, with a custom cooldown, a Finnegan toggle, and an optional repeat until you open the Loadouts menu.", ConfigCategory.MISC, enabledGetter = { it.pestTimerModuleEnabled }, enabledSetter = { c, v -> c.pestTimerModuleEnabled = v }),
 		DAILIES("Dailies", "Track SkyBlock dailies and cooldown tasks (Fetchur, Puzzler, commissions, Crimson quests, Garden timers, Honeyhives): enable the ones you do, see what is open, get ready reminders and a HUD.", ConfigCategory.MISC, enabledGetter = { it.dailiesModuleEnabled }, enabledSetter = { c, v -> c.dailiesModuleEnabled = v }),
-		AUTO_SET_SPAWN("Auto Set Spawn", "Runs /setspawn in your own Garden before a command like /warp hub takes you off the island and when Hypixel announces a server restart, so /warp garden brings you back to where you left.", ConfigCategory.MISC, hasSettings = false, enabledGetter = { it.autoSetSpawnModuleEnabled }, enabledSetter = { c, v -> c.autoSetSpawnModuleEnabled = v }),
+		AUTO_SET_SPAWN("Auto Set Spawn", "Runs /setspawn in your own Garden before a command like /warp hub takes you off the island and when Hypixel announces a server restart, so /warp garden brings you back to where you left. Optionally only in the Garden plots you pick, where you farm: everywhere else the spawn is not set and /setspawn or /sethome is held back.", ConfigCategory.MISC, enabledGetter = { it.autoSetSpawnModuleEnabled }, enabledSetter = { c, v -> c.autoSetSpawnModuleEnabled = v }),
 		VISITOR_HELPER("Visitor Helper", "Checks unlocked Garden visitors in the Logbook and guides to missing Visitor NPCs with ESP and tracers on every NPC island. Clicking an NPC hides its markers. Open each Logbook page to sync; unread visitors remain unknown.", ConfigCategory.MISC, enabledGetter = { it.visitorHelperModuleEnabled }, enabledSetter = { c, v -> c.visitorHelperModuleEnabled = v }),
 		COMMISSIONS("Commissions", "On the mining islands: a HUD with your commissions, their progress and the Mithril or Titanium still missing, outlines of the blocks the active Mithril/Titanium commissions need, the Next Block Advisor following those commissions, and an optional auto-claim of finished commissions while /commissions is open.", ConfigCategory.MISC, enabledGetter = { it.commissionsModuleEnabled }, enabledSetter = { c, v -> c.commissionsModuleEnabled = v }),
 		MINING_SPREAD("Mining Spread", "Records which blocks Mining Spread breaks around the mined block on the mining islands, briefly marks the last spread, and highlights the neighbours most likely to break at your Mining Spread, and can recommend the next ore block that breaks the most blocks. /xclipsen miningspread stats shows the analysis.", ConfigCategory.MISC, enabledGetter = { it.miningSpreadModuleEnabled }, enabledSetter = { c, v -> c.miningSpreadModuleEnabled = v }),
@@ -4785,6 +4838,9 @@ class XclipsenConfigScreen(
 		private val DUNGEON_AUTOKICK_FLOOR_OPTIONS = listOf("F1", "F2", "F3", "F4", "F5", "F6", "F7", "M1", "M2", "M3", "M4", "M5", "M6", "M7")
 		private const val CROSSHAIR_GRID_CELL_SIZE = 18
 		private const val CROSSHAIR_GRID_SETTING_HEIGHT = 150
+		private const val PLOT_GRID_CELL_SIZE = 22
+		private const val PLOT_GRID_SETTING_HEIGHT = 136
+		private const val AUTO_SET_SPAWN_POPUP_HEIGHT = 220
 		private const val DEFAULT_GLOW_COLOR = XclipsenUiTokens.ACCENT and 0xFFFFFF
 		private const val COLOR_PICKER_BLOCK_HEIGHT = 122
 		private fun copyOf(source: BridgeConfig): BridgeConfig = source.copy()

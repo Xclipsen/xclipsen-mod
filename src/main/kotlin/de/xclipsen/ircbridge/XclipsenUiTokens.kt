@@ -24,6 +24,8 @@ object XclipsenUiTokens {
 	const val TEXT_MUTED = 0xFF9C9C9C.toInt()
 	const val TEXT_ERROR = 0xFFE07A7A.toInt()
 	const val TEXT_SUCCESS = 0xFFB9CDB9.toInt()
+	/** Text on a surface filled with the opaque [ACCENT]. */
+	const val TEXT_ON_ACCENT = 0xFF101010.toInt()
 
 	const val BORDER_SUBTLE = 0x2EFFFFFF
 	const val BORDER_WIDTH = 1

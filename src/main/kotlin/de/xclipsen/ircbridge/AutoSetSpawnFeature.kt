@@ -5,10 +5,12 @@ import net.minecraft.client.Minecraft
 import net.minecraft.network.chat.Component
 import net.minecraft.world.scores.DisplaySlot
 import java.util.Locale
+import kotlin.math.floor
 
 /**
  * Runs /setspawn in the own Garden before a command takes the player off the island and before a server
- * restart evacuates it, so /warp garden returns to the last position.
+ * restart evacuates it, so /warp garden returns to the last position. With plots picked in the settings, the spawn
+ * is only set while standing in one of them, and /setspawn typed anywhere else in the Garden is held back.
  */
 object AutoSetSpawnFeature {
 	private const val SET_SPAWN_COMMAND = "setspawn"
@@ -28,9 +30,26 @@ object AutoSetSpawnFeature {
 	private val restartCountdownPattern = Regex("Server closing: (\\d{1,2}):(\\d{2})")
 	private val leavingCommands = setOf("hub", "is", "lobby", "l")
 	private val leavingTargetCommands = setOf("warp", "visit", "play")
+	private val setSpawnCommands = setOf(SET_SPAWN_COMMAND, "sethome")
+	private const val FEEDBACK_THROTTLE_MS = 1_500L
+
+	/** The Garden is a 5x5 grid of 96-block plots around the Barn, numbered like Hypixel's Configure Plots menu. */
+	const val PLOT_GRID_SIZE = 5
+	const val BARN_PLOT_ID = 0
+	private const val PLOT_SIZE = 96.0
+	private const val PLOT_GRID_MIN = -240.0
+	private val plotIds = arrayOf(
+		intArrayOf(21, 13, 9, 14, 22),
+		intArrayOf(15, 5, 1, 6, 16),
+		intArrayOf(10, 2, BARN_PLOT_ID, 3, 11),
+		intArrayOf(17, 7, 4, 8, 18),
+		intArrayOf(23, 19, 12, 20, 24),
+	)
 
 	private var heldCommand: String? = null
 	private var releasingHeldCommand = false
+	private var sendingSetSpawn = false
+	private var lastFeedbackAt = 0L
 	private var awaitingReply = false
 	private var ticksSinceSetSpawn = 0
 	private var sidebarTicks = 0
@@ -43,8 +62,9 @@ object AutoSetSpawnFeature {
 
 	/** Returns false while a Garden-leaving command is held back until /setspawn has been answered. */
 	fun allowOutgoingCommand(command: String): Boolean {
-		if (releasingHeldCommand) return true
+		if (releasingHeldCommand || sendingSetSpawn) return true
 		val trimmed = command.trim()
+		if (commandName(trimmed) in setSpawnCommands) return allowManualSetSpawn()
 		if (trimmed.length > MAX_HELD_COMMAND_LENGTH || !isLeavingCommand(trimmed) || !isActive()) return true
 		if (heldCommand != null) {
 			// /setspawn is already on its way, so only the latest leaving command is sent afterwards.
@@ -104,9 +124,27 @@ object AutoSetSpawnFeature {
 		reset("world-change")
 	}
 
+	/** Plot id at a grid cell of the settings picker; rows run north to south, columns west to east. */
+	fun plotIdAtCell(row: Int, column: Int): Int = plotIds[row][column]
+
+	fun plotLabel(plotId: Int): String = if (plotId == BARN_PLOT_ID) "Barn" else "Plot $plotId"
+
+	/** The plot the player stands in on the own Garden, or null anywhere else. */
+	fun currentPlotId(): Int? {
+		if (!LocationTracker.isOnOwnGarden) return null
+		val player = Minecraft.getInstance().player ?: return null
+		val column = plotIndex(player.x) ?: return null
+		val row = plotIndex(player.z) ?: return null
+		return plotIds[row][column]
+	}
+
+	fun normalizePlots(plots: List<Int?>?): MutableList<Int> =
+		plots.orEmpty().filterNotNull().filter { it in BARN_PLOT_ID..24 }.distinct().sorted().toMutableList()
+
 	fun statusLine(): String {
 		val config = XclipsenIrcBridgeClient.instance?.config()
 		return "module=${config?.autoSetSpawnModuleEnabled == true}, ownGarden=${LocationTracker.isOnOwnGarden}, " +
+			"plot=${currentPlotId()?.let(::plotLabel) ?: "none"}, allowedPlots=${config?.autoSetSpawnPlots?.joinToString("/")?.ifEmpty { "all" } ?: "all"}, " +
 			"held=${heldCommand?.let(::commandName) ?: "none"}, awaitingReply=$awaitingReply, " +
 			"restartSecondsLeft=$restartSecondsLeft, restartSpawnSet=$restartSpawnSet, finalRefreshSent=$finalRefreshSent, " +
 			"lastEvent=$lastEvent"
@@ -124,9 +162,43 @@ object AutoSetSpawnFeature {
 		if (sendSetSpawn()) lastEvent = "restart-spawn:$source"
 	}
 
+	private fun plotIndex(coordinate: Double): Int? =
+		floor((coordinate - PLOT_GRID_MIN) / PLOT_SIZE).toInt().takeIf { it in 0 until PLOT_GRID_SIZE }
+
+	/** True when no plots are picked, or the player stands in a picked one. */
+	private fun isSpawnAllowedHere(): Boolean {
+		val plots = XclipsenIrcBridgeClient.instance?.config()?.autoSetSpawnPlots.orEmpty()
+		return plots.isEmpty() || currentPlotId() in plots
+	}
+
+	/** Holds back a /setspawn typed (or sent by another mod) outside the picked plots. */
+	private fun allowManualSetSpawn(): Boolean {
+		if (!isActive() || isSpawnAllowedHere()) return true
+		lastEvent = "blocked-manual:${currentPlotId()?.let(::plotLabel) ?: "outside"}"
+		val now = System.currentTimeMillis()
+		if (now - lastFeedbackAt >= FEEDBACK_THROTTLE_MS) {
+			lastFeedbackAt = now
+			val plots = XclipsenIrcBridgeClient.instance?.config()?.autoSetSpawnPlots.orEmpty().joinToString(", ", transform = ::plotLabel)
+			Minecraft.getInstance().player?.sendSystemMessage(
+				Component.literal("Auto Set Spawn: /setspawn is limited to $plots. Change the plots in the Auto Set Spawn settings.")
+					.withStyle(ChatFormatting.RED),
+			)
+		}
+		return false
+	}
+
 	private fun sendSetSpawn(): Boolean {
 		val connection = Minecraft.getInstance().player?.connection ?: return false
-		connection.sendCommand(SET_SPAWN_COMMAND)
+		if (!isSpawnAllowedHere()) {
+			lastEvent = "skipped-plot:${currentPlotId()?.let(::plotLabel) ?: "outside"}"
+			return false
+		}
+		sendingSetSpawn = true
+		try {
+			connection.sendCommand(SET_SPAWN_COMMAND)
+		} finally {
+			sendingSetSpawn = false
+		}
 		awaitingReply = true
 		ticksSinceSetSpawn = 0
 		return true

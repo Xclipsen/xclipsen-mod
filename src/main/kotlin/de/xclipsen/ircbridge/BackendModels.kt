@@ -153,6 +153,8 @@ class BridgeConfig {
 	@JvmField var pestTimerSoundVolume: Float = 1.0f
 	@JvmField var pestTimerSoundPitch: Float = 1.0f
 	@JvmField var autoSetSpawnModuleEnabled: Boolean = false
+	/** Garden plot ids (0 = Barn) in which the spawn may be set; empty allows it everywhere. */
+	@JvmField var autoSetSpawnPlots: MutableList<Int> = mutableListOf()
 	@JvmField var visitorHelperModuleEnabled: Boolean = false
 	@JvmField var visitorHelperEspEnabled: Boolean = true
 	@JvmField var visitorHelperTracerEnabled: Boolean = true
@@ -409,6 +411,7 @@ class BridgeConfig {
 		it.pestTimerSoundVolume = pestTimerSoundVolume
 		it.pestTimerSoundPitch = pestTimerSoundPitch
 		it.autoSetSpawnModuleEnabled = autoSetSpawnModuleEnabled
+		it.autoSetSpawnPlots = autoSetSpawnPlots.toMutableList()
 		it.visitorHelperModuleEnabled = visitorHelperModuleEnabled
 		it.visitorHelperEspEnabled = visitorHelperEspEnabled
 		it.visitorHelperTracerEnabled = visitorHelperTracerEnabled
