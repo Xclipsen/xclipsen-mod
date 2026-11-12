@@ -644,8 +644,9 @@ class XclipsenConfigScreen(
 		candidate.customCrosshairVisibleInF5 = workingCopy.customCrosshairVisibleInF5
 		candidate.customCrosshairPattern = CustomCrosshairFeature.normalizePattern(workingCopy.customCrosshairPattern)
 		candidate.silentDisconnectModuleEnabled = workingCopy.silentDisconnectModuleEnabled
-		candidate.silentDisconnectLastStatus = workingCopy.silentDisconnectLastStatus
-		candidate.silentDisconnectRestorePending = workingCopy.silentDisconnectRestorePending
+		// Runtime state that may have changed while this screen was open.
+		candidate.silentDisconnectLastStatus = mod.config().silentDisconnectLastStatus
+		candidate.silentDisconnectRestorePending = mod.config().silentDisconnectRestorePending
 		candidate.chimeraBookDropEffectsModuleEnabled = workingCopy.chimeraBookDropEffectsModuleEnabled
 		candidate.chimeraBookDropEffectsSoundId = SoundCatalog.normalizeSoundId(workingCopy.chimeraBookDropEffectsSoundId)
 		candidate.chimeraBookDropEffectsSoundVolume = workingCopy.chimeraBookDropEffectsSoundVolume

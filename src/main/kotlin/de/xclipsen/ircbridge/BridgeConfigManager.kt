@@ -622,6 +622,7 @@ class BridgeConfigManager(
 			"visitorSpokenTo",
 			"slayerRngMeterState",
 			"silentDisconnectLastStatus",
+			"silentDisconnectRestorePending",
 			"linkedDiscordDisplayName",
 			"dailiesProgress",
 		)

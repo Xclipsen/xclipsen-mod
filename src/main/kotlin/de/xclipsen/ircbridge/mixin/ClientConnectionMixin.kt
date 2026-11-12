@@ -4,11 +4,9 @@ import de.xclipsen.ircbridge.MousematFeature
 import de.xclipsen.ircbridge.PartyFinderFeature
 import de.xclipsen.ircbridge.ProfilesFeature
 import de.xclipsen.ircbridge.ClientSessionLifecycle
-import de.xclipsen.ircbridge.SilentDisconnectFeature
 import de.xclipsen.ircbridge.ServerTickTracker
 import io.netty.channel.ChannelHandlerContext
 import net.minecraft.network.Connection
-import net.minecraft.network.DisconnectionDetails
 import net.minecraft.network.protocol.Packet
 import net.minecraft.network.protocol.common.ClientboundPingPacket
 import net.minecraft.network.protocol.game.ClientboundContainerClosePacket
@@ -68,13 +66,5 @@ abstract class ClientConnectionMixin {
 		Minecraft.getInstance().execute {
 			if (ClientSessionLifecycle.isCurrent(generation)) action()
 		}
-	}
-
-	@Inject(
-		method = ["disconnect(Lnet/minecraft/network/DisconnectionDetails;)V"],
-		at = [At("HEAD")],
-	)
-	private fun onDisconnect(info: DisconnectionDetails, ci: CallbackInfo) {
-		SilentDisconnectFeature.onDisconnectStarting()
 	}
 }

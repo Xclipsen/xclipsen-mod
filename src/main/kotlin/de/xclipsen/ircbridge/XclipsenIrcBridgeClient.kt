@@ -123,7 +123,7 @@ class XclipsenIrcBridgeClient : ClientModInitializer {
 		ClientTickEvents.END_CLIENT_TICK.register(::handleEndTick)
 		ClientPlayConnectionEvents.JOIN.register { handler, _, client ->
 			ClientSessionLifecycle.invalidate()
-			SilentDisconnectFeature.onJoin(handler, client)
+			SilentDisconnectFeature.onJoin(handler)
 			minigameController.onJoin(client.currentServer?.ip)
 		}
 		ClientPlayConnectionEvents.DISCONNECT.register { _, _ ->
@@ -994,6 +994,9 @@ class XclipsenIrcBridgeClient : ClientModInitializer {
 			pendingDailiesScreenOpen = false
 			openDailiesScreen(client, client.screen)
 		}
+
+		// Last, because it may leave the server.
+		SilentDisconnectFeature.onTick(client)
 	}
 
 	private fun ensureActiveProfile(client: Minecraft): Boolean {

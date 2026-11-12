@@ -1,10 +1,12 @@
 package de.xclipsen.ircbridge.mixin
 
 import de.xclipsen.ircbridge.FireFreezeFeature
+import de.xclipsen.ircbridge.SilentDisconnectFeature
 import net.minecraft.client.multiplayer.ClientLevel
 import net.minecraft.world.entity.Entity
 import net.minecraft.core.particles.ParticleOptions
 import net.minecraft.core.Holder
+import net.minecraft.network.chat.Component
 import net.minecraft.sounds.SoundSource
 import net.minecraft.sounds.SoundEvent
 import org.spongepowered.asm.mixin.Mixin
@@ -14,6 +16,15 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo
 
 @Mixin(ClientLevel::class)
 abstract class ClientWorldMixin {
+	// Only deliberate local disconnects come through here; kicks and lost connections close the connection directly.
+	@Inject(
+		method = ["disconnect(Lnet/minecraft/network/chat/Component;)V"],
+		at = [At("HEAD")],
+	)
+	private fun onDisconnect(message: Component, ci: CallbackInfo) {
+		SilentDisconnectFeature.onDisconnectStarting()
+	}
+
 	@Inject(
 		method = ["playSeededSound(Lnet/minecraft/world/entity/Entity;DDDLnet/minecraft/core/Holder;Lnet/minecraft/sounds/SoundSource;FFJ)V"],
 		at = [At("HEAD")],

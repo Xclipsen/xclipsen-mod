@@ -28,6 +28,7 @@
     "KeyMappingMixin",
     "LivingEntityRendererMixin",
     "LevelChunkMixin",
+    "MinecraftClientMixin",
     "MouseHandlerMixin",
     "MooshroomEntityInvoker",
     "ScreenHandlerSlotUpdateMixin",
