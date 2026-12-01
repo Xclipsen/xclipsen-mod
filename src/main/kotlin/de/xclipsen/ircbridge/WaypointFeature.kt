@@ -13,7 +13,6 @@ import net.minecraft.ChatFormatting
 import net.minecraft.client.Minecraft
 import net.minecraft.client.gui.Font.DisplayMode
 import net.minecraft.client.render.XclipsenRenderLayers
-import net.minecraft.client.renderer.blockentity.BeaconRenderer
 import net.minecraft.client.renderer.rendertype.RenderType
 import net.minecraft.client.renderer.rendertype.RenderTypes
 import net.minecraft.network.chat.ClickEvent
@@ -375,7 +374,6 @@ object WaypointFeature {
 					candidate.red, candidate.green, candidate.blue, waypoint.alpha,
 				)
 			}
-			if (candidate.type.hasBeacon) submitBeaconBeam(context, matrices, candidate, cameraPos)
 			if (candidate.type.hasOutline) {
 				XclipsenWorldRenderUtils.drawBox(
 					pose,
@@ -750,41 +748,6 @@ object WaypointFeature {
 		renderCandidates += heap.toList().sortedBy(DistanceCandidate::distance).map(DistanceCandidate::candidate)
 	}
 
-	private fun submitBeaconBeam(
-		context: LevelRenderContext,
-		matrices: com.mojang.blaze3d.vertex.PoseStack,
-		candidate: RenderCandidate,
-		cameraPos: Vec3,
-	) {
-		val client = Minecraft.getInstance()
-		val horizontalDistance = cameraPos.subtract(candidate.waypoint.center).horizontalDistance().toFloat()
-		val radiusScale = if (client.player?.isScoping == true) 1f else max(1f, horizontalDistance / BEACON_SCALE_DISTANCE)
-		val color = ClientColor.argb(
-			ClientColor.rgb(
-				(candidate.red * 255f).roundToInt(),
-				(candidate.green * 255f).roundToInt(),
-				(candidate.blue * 255f).roundToInt(),
-			),
-			255,
-		)
-		val animationTime = Math.floorMod(client.level?.gameTime ?: 0L, 40).toFloat() + client.deltaTracker.getGameTimeDeltaPartialTick(true)
-		matrices.pushPose()
-		matrices.translate(candidate.waypoint.x.toDouble(), candidate.waypoint.y.toDouble(), candidate.waypoint.z.toDouble())
-		BeaconRenderer.submitBeaconBeam(
-			matrices,
-			context.submitNodeCollector(),
-			BeaconRenderer.BEAM_LOCATION,
-			1f,
-			animationTime,
-			0,
-			BeaconRenderer.MAX_RENDER_Y,
-			color,
-			BeaconRenderer.SOLID_BEAM_RADIUS * radiusScale,
-			BeaconRenderer.BEAM_GLOW_RADIUS * radiusScale,
-		)
-		matrices.popPose()
-	}
-
 	private fun drawLabel(context: LevelRenderContext, candidate: RenderCandidate, cameraPos: Vec3) {
 		val waypoint = candidate.waypoint
 		if (waypoint.name.isEmpty() && candidate.orderedNumber == null) return
@@ -1156,7 +1119,6 @@ object WaypointFeature {
 	private const val MAX_ROUTE_LINES = 64
 	private const val DEFAULT_OUTLINE_WIDTH = 5.0f
 	private const val BEACON_MAX_Y = 320.0
-	private const val BEACON_SCALE_DISTANCE = 96f
 	private const val ROUTE_LINE_START_OFFSET = 0.2
 	private const val BASE_LABEL_SCALE = 0.025f
 	private const val LABEL_SCALE_DISTANCE = 10.0
