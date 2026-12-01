@@ -15,7 +15,7 @@ import net.minecraft.client.input.InputWithModifiers
 import net.minecraft.client.input.KeyEvent
 import net.minecraft.client.input.MouseButtonEvent
 import net.minecraft.network.chat.Component
-import org.lwjgl.glfw.GLFW
+import com.mojang.blaze3d.platform.InputConstants
 import org.slf4j.Logger
 import org.slf4j.LoggerFactory
 import java.io.IOException
@@ -95,7 +95,7 @@ class ProfilesScreen(
 			return
 		}
 		if (!persist(closing = true)) return
-		minecraft.setScreen(parent)
+		minecraft.gui.setScreen(parent)
 	}
 
 	/** Catches every other way out, such as a disconnect or another screen opening, so edits are never lost. */
@@ -183,7 +183,7 @@ class ProfilesScreen(
 		val y = click.y()
 		val target = capture
 		if (target != null && keyButtonFor(target)?.isMouseOver(x, y) != true) cancelCapture()
-		if (click.button() == GLFW.GLFW_MOUSE_BUTTON_RIGHT) {
+		if (click.button() == InputConstants.MOUSE_BUTTON_RIGHT) {
 			val hit = keyButtonTargets().firstOrNull { (button, _) -> button.isMouseOver(x, y) }
 			if (hit != null) {
 				clearKey(hit.second)
@@ -192,7 +192,7 @@ class ProfilesScreen(
 		}
 		val handled = super.mouseClicked(click, doubled)
 		// The first click of a double-click already selected the row, so the second one only has to activate it.
-		if (doubled && click.button() == GLFW.GLFW_MOUSE_BUTTON_LEFT) {
+		if (doubled && click.button() == InputConstants.MOUSE_BUTTON_LEFT) {
 			val row = profileRows.indexOfFirst { it.visible && it.isMouseOver(x, y) }
 			if (row >= 0 && row == selectedIndex) setSelectedActive(true)
 		}
@@ -230,7 +230,7 @@ class ProfilesScreen(
 			handleCaptureKey(target, input)
 			return true
 		}
-		if (input.key() == GLFW.GLFW_KEY_S && input.hasControlDown()) {
+		if (input.key() == InputConstants.KEY_S && input.hasControlDown()) {
 			clearStatus()
 			if (persist(closing = false) && status.isBlank()) setStatus("Saved.", error = false)
 			applyPendingFocus()
@@ -764,11 +764,11 @@ class ProfilesScreen(
 
 	private fun handleCaptureKey(target: KeyTarget, input: KeyEvent) {
 		when (input.key()) {
-			GLFW.GLFW_KEY_ESCAPE -> {
+			InputConstants.KEY_ESCAPE -> {
 				cancelCapture()
 				return
 			}
-			GLFW.GLFW_KEY_BACKSPACE, GLFW.GLFW_KEY_DELETE -> {
+			InputConstants.KEY_BACKSPACE, InputConstants.KEY_DELETE -> {
 				clearKey(target)
 				return
 			}

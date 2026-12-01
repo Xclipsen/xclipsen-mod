@@ -16,10 +16,10 @@ import org.spongepowered.asm.mixin.injection.invoke.arg.Args
 abstract class MouseHandlerMixin {
 	@ModifyArgs(
 		method = ["turnPlayer"],
-		at = At(
+		at = [At(
 			value = "INVOKE",
 			target = "Lnet/minecraft/client/player/LocalPlayer;turn(DD)V",
-		),
+		)],
 	)
 	private fun xclipsenLockMouseRotation(args: Args) {
 		if (!MousematFeature.shouldLockCamera()) return

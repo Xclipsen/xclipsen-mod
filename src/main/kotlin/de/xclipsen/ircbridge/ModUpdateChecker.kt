@@ -572,7 +572,7 @@ object ModUpdateChecker {
 
 	private fun showClientMessage(client: Minecraft?, message: Component) {
 		client?.execute {
-			client.player?.sendSystemMessage(message) ?: client.gui.chat.addClientSystemMessage(message)
+			client.player?.sendSystemMessage(message) ?: client.gui.hud.chat.addClientSystemMessage(message)
 		}
 	}
 

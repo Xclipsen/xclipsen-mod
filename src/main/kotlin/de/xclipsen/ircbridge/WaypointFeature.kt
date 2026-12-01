@@ -106,6 +106,7 @@ enum class WaypointImportFormat(val displayName: String) {
 }
 
 object WaypointFeature {
+	private val geometryBuffers = XclipsenGeometryBuffers()
 	sealed interface ImportResult {
 		data class Success(val groups: List<XclipsenWaypointGroup>, val format: WaypointImportFormat) : ImportResult
 		data class Failure(val message: String) : ImportResult
@@ -316,9 +317,9 @@ object WaypointFeature {
 			return
 		}
 
-		val frustum = context.gameRenderer().mainCamera.cullFrustum
+		val frustum = context.gameRenderer().mainCamera().cullFrustum
 		val matrices = context.poseStack()
-		val consumers = context.bufferSource()
+		val consumers = geometryBuffers.begin(context)
 		var normalLineLayer: RenderType? = null
 		var xrayLineLayer: RenderType? = null
 		var normalFillLayer: RenderType? = null
@@ -414,10 +415,6 @@ object WaypointFeature {
 			}
 		}
 
-		normalFillLayer?.let(consumers::endBatch)
-		xrayFillLayer?.let(consumers::endBatch)
-		normalLineLayer?.let(consumers::endBatch)
-		xrayLineLayer?.let(consumers::endBatch)
 		matrices.popPose()
 
 		for (candidate in labelCandidates) drawLabel(context, candidate, cameraPos)
@@ -799,7 +796,7 @@ object WaypointFeature {
 				(waypoint.center.y + 1.0 - cameraPos.y).toFloat(),
 				(waypoint.center.z - cameraPos.z).toFloat(),
 			)
-			.rotate(context.gameRenderer().mainCamera.rotation())
+			.rotate(context.gameRenderer().mainCamera().rotation())
 			.scale(scale, -scale, scale)
 		val font = Minecraft.getInstance().font
 		val displayMode = if (candidate.throughWalls) DisplayMode.SEE_THROUGH else DisplayMode.NORMAL
@@ -807,17 +804,17 @@ object WaypointFeature {
 			if (candidate.temporary && waypoint.name.startsWith(TEMPORARY_AREA_ICON)) {
 				val remaining = waypoint.name.removePrefix(TEMPORARY_AREA_ICON)
 				val startX = -font.width(waypoint.name) / 2f
-				font.drawInBatch(TEMPORARY_AREA_ICON, startX, 0f, TEMPORARY_AREA_ICON_COLOR, false, matrix, context.bufferSource(), displayMode, 0, FULL_BRIGHT_LIGHT)
-				font.drawInBatch(remaining, startX + font.width(TEMPORARY_AREA_ICON), 0f, TEMPORARY_TEXT_COLOR, false, matrix, context.bufferSource(), displayMode, 0, FULL_BRIGHT_LIGHT)
+				XclipsenWorldRenderUtils.submitText(context, matrix, TEMPORARY_AREA_ICON, startX, 0f, TEMPORARY_AREA_ICON_COLOR, false, displayMode, 0, FULL_BRIGHT_LIGHT)
+				XclipsenWorldRenderUtils.submitText(context, matrix, remaining, startX + font.width(TEMPORARY_AREA_ICON), 0f, TEMPORARY_TEXT_COLOR, false, displayMode, 0, FULL_BRIGHT_LIGHT)
 			} else {
-				font.drawInBatch(
+				XclipsenWorldRenderUtils.submitText(
+					context,
+					matrix,
 					waypoint.name,
 					-font.width(waypoint.name) / 2f,
 					0f,
 					if (candidate.temporary) TEMPORARY_TEXT_COLOR else 0xFFFFFFFF.toInt(),
 					false,
-					matrix,
-					context.bufferSource(),
 					displayMode,
 					0,
 					FULL_BRIGHT_LIGHT,
@@ -825,14 +822,14 @@ object WaypointFeature {
 			}
 		}
 		candidate.orderedNumber?.toString()?.let { index ->
-			font.drawInBatch(
+			XclipsenWorldRenderUtils.submitText(
+				context,
+				matrix,
 				index,
 				-font.width(index) / 2f,
 				(font.lineHeight + 1).toFloat(),
 				0xFFFFFFFF.toInt(),
 				false,
-				matrix,
-				context.bufferSource(),
 				displayMode,
 				0,
 				FULL_BRIGHT_LIGHT,

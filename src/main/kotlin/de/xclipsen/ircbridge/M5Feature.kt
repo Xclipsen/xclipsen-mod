@@ -17,18 +17,20 @@ import java.util.UUID
 import kotlin.math.ceil
 import kotlin.math.max
 import kotlin.math.sqrt
+import net.minecraft.world.item.DyeColor
 
 object M5Feature {
+	private val geometryBuffers = XclipsenGeometryBuffers()
 	private val lividMap = mapOf(
-		Blocks.GREEN_WOOL to "Frog Livid",
-		Blocks.PURPLE_WOOL to "Purple Livid",
-		Blocks.GRAY_WOOL to "Doctor Livid",
-		Blocks.BLUE_WOOL to "Scream Livid",
-		Blocks.LIME_WOOL to "Smile Livid",
-		Blocks.RED_WOOL to "Hockey Livid",
-		Blocks.MAGENTA_WOOL to "Crossed Livid",
-		Blocks.YELLOW_WOOL to "Arcade Livid",
-		Blocks.WHITE_WOOL to "Vendetta Livid",
+		Blocks.WOOL.pick(DyeColor.GREEN) to "Frog Livid",
+		Blocks.WOOL.pick(DyeColor.PURPLE) to "Purple Livid",
+		Blocks.WOOL.pick(DyeColor.GRAY) to "Doctor Livid",
+		Blocks.WOOL.pick(DyeColor.BLUE) to "Scream Livid",
+		Blocks.WOOL.pick(DyeColor.LIME) to "Smile Livid",
+		Blocks.WOOL.pick(DyeColor.RED) to "Hockey Livid",
+		Blocks.WOOL.pick(DyeColor.MAGENTA) to "Crossed Livid",
+		Blocks.WOOL.pick(DyeColor.YELLOW) to "Arcade Livid",
+		Blocks.WOOL.pick(DyeColor.WHITE) to "Vendetta Livid",
 	)
 
 	private var lastWorld: ClientLevel? = null
@@ -148,7 +150,7 @@ object M5Feature {
 
 		val client = Minecraft.getInstance()
 		val world = client.level ?: return
-		if (client.player == null || client.options.hideGui) {
+		if (client.player == null || client.gui.hud.isHidden()) {
 			return
 		}
 
@@ -328,7 +330,7 @@ object M5Feature {
 		matrices.translate(-cameraPos.x, -cameraPos.y, -cameraPos.z)
 		val entry = matrices.last()
 		val renderLayer = XclipsenRenderLayers.getXrayLine(width.toDouble())
-		val consumer = context.bufferSource().getBuffer(renderLayer)
+		val consumer = geometryBuffers.begin(context).getBuffer(renderLayer)
 		consumer.addVertex(entry, start.x.toFloat(), start.y.toFloat(), start.z.toFloat())
 			.setColor(red, green, blue, 230)
 			.setNormal(entry, normalX, normalY, normalZ)
@@ -337,7 +339,6 @@ object M5Feature {
 			.setColor(red, green, blue, 230)
 			.setNormal(entry, normalX, normalY, normalZ)
 			.setLineWidth(width)
-		context.bufferSource().endBatch(renderLayer)
 		matrices.popPose()
 	}
 

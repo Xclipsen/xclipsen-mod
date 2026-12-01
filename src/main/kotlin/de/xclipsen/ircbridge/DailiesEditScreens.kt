@@ -16,10 +16,11 @@ import net.minecraft.client.input.InputWithModifiers
 import net.minecraft.client.input.KeyEvent
 import net.minecraft.client.input.MouseButtonEvent
 import net.minecraft.network.chat.Component
+import net.minecraft.network.chat.TextColor
 import net.minecraft.util.FormattedCharSequence
 import net.minecraft.world.item.Item
 import net.minecraft.world.item.ItemStack
-import org.lwjgl.glfw.GLFW
+import com.mojang.blaze3d.platform.InputConstants
 import java.time.Duration
 import java.util.Locale
 
@@ -34,7 +35,7 @@ private object DailiesEditUi {
 	 * Group names use the group's chat color, the same island color coding the Dailies overview and chat use,
 	 * so a group reads the same everywhere. This is a deliberate feature accent, not a neutral UI color.
 	 */
-	fun groupColor(group: Group): Int = ClientColor.argb(group.color.color ?: 0xFFFFFF, 255)
+	fun groupColor(group: Group): Int = ClientColor.argb(TextColor.fromLegacyFormat(group.color)?.value ?: 0xFFFFFF, 255)
 
 	fun field(font: Font, narration: String, hint: String, maxLength: Int): EditBox =
 		EditBox(font, 0, 0, 150, XclipsenUiTokens.CONTROL_HEIGHT, Component.literal(narration)).also {
@@ -45,7 +46,7 @@ private object DailiesEditUi {
 			it.setTextColorUneditable(XclipsenUiTokens.TEXT_DISABLED)
 		}
 
-	fun isEnter(input: KeyEvent): Boolean = input.key() == GLFW.GLFW_KEY_ENTER || input.key() == GLFW.GLFW_KEY_KP_ENTER
+	fun isEnter(input: KeyEvent): Boolean = input.key() == InputConstants.KEY_RETURN || input.key() == InputConstants.KEY_NUMPADENTER
 
 	fun scrollDirection(verticalAmount: Double): Int = when {
 		verticalAmount > 0.0 -> -1
@@ -223,7 +224,7 @@ class DailiesManageScreen(private val parent: Screen?) : Screen(Component.litera
 	override fun isPauseScreen(): Boolean = false
 
 	override fun onClose() {
-		minecraft.setScreen(parent)
+		minecraft.gui.setScreen(parent)
 	}
 
 	/** Every way out, including opening a task's settings, writes the shared selection once. */
@@ -268,7 +269,7 @@ class DailiesManageScreen(private val parent: Screen?) : Screen(Component.litera
 	}
 
 	override fun mouseClicked(click: MouseButtonEvent, doubled: Boolean): Boolean {
-		if (click.button() == GLFW.GLFW_MOUSE_BUTTON_RIGHT && click.y().toInt() in rowsTop until rowsBottom) {
+		if (click.button() == InputConstants.MOUSE_BUTTON_RIGHT && click.y().toInt() in rowsTop until rowsBottom) {
 			val task = rows.firstOrNull { it.visible && it.isMouseOver(click.x(), click.y()) }?.task()
 			if (task != null) {
 				openSettings(task.id)
@@ -289,25 +290,25 @@ class DailiesManageScreen(private val parent: Screen?) : Screen(Component.litera
 	}
 
 	override fun keyPressed(input: KeyEvent): Boolean {
-		if (input.key() == GLFW.GLFW_KEY_F && input.hasControlDown()) {
+		if (input.key() == InputConstants.KEY_F && input.hasControlDown()) {
 			setFocused(searchField)
 			searchField.moveCursorToEnd(false)
 			searchField.setHighlightPos(0)
 			return true
 		}
-		if (input.key() == GLFW.GLFW_KEY_ESCAPE && query.isNotEmpty()) {
+		if (input.key() == InputConstants.KEY_ESCAPE && query.isNotEmpty()) {
 			searchField.value = ""
 			return true
 		}
-		if (searchField.isFocused && (DailiesEditUi.isEnter(input) || input.key() == GLFW.GLFW_KEY_DOWN)) {
+		if (searchField.isFocused && (DailiesEditUi.isEnter(input) || input.key() == InputConstants.KEY_DOWN)) {
 			focusEntry(0)
 			return true
 		}
 		when (input.key()) {
-			GLFW.GLFW_KEY_UP -> if (moveFocus(-1)) return true
-			GLFW.GLFW_KEY_DOWN -> if (moveFocus(1)) return true
-			GLFW.GLFW_KEY_PAGE_UP -> if (moveFocus(-visibleEntryCount.coerceAtLeast(1))) return true
-			GLFW.GLFW_KEY_PAGE_DOWN -> if (moveFocus(visibleEntryCount.coerceAtLeast(1))) return true
+			InputConstants.KEY_UP -> if (moveFocus(-1)) return true
+			InputConstants.KEY_DOWN -> if (moveFocus(1)) return true
+			InputConstants.KEY_PAGEUP -> if (moveFocus(-visibleEntryCount.coerceAtLeast(1))) return true
+			InputConstants.KEY_PAGEDOWN -> if (moveFocus(visibleEntryCount.coerceAtLeast(1))) return true
 		}
 		return super.keyPressed(input)
 	}
@@ -373,7 +374,7 @@ class DailiesManageScreen(private val parent: Screen?) : Screen(Component.litera
 	}
 
 	private fun openSettings(taskId: String) {
-		minecraft.setScreen(DailyTaskSettingsScreen(this, taskId))
+		minecraft.gui.setScreen(DailyTaskSettingsScreen(this, taskId))
 	}
 
 	private fun afterChange() {
@@ -770,7 +771,7 @@ class DailyTaskSettingsScreen(private val parent: Screen?, private val taskId: S
 
 	override fun onClose() {
 		closing = true
-		minecraft.setScreen(parent)
+		minecraft.gui.setScreen(parent)
 	}
 
 	override fun removed() {

@@ -9,7 +9,6 @@ import net.minecraft.client.gui.screens.Screen
 import net.minecraft.client.gui.components.EditBox
 import net.minecraft.client.input.KeyEvent
 import net.minecraft.network.chat.Component
-import org.lwjgl.glfw.GLFW
 import java.io.IOException
 import java.util.Locale
 
@@ -156,7 +155,7 @@ class XclipsenConfigScreen(
 			} catch (_: IOException) {
 			}
 		}
-		minecraft.setScreen(parent)
+		minecraft.gui.setScreen(parent)
 	}
 
 	override fun isPauseScreen(): Boolean = false
@@ -245,24 +244,24 @@ class XclipsenConfigScreen(
 		// While capturing, every key press belongs to the capture, including Escape (which then cancels instead of closing).
 		farmingKeyCapture?.let { slot ->
 			when (input.key()) {
-				GLFW.GLFW_KEY_ESCAPE -> cancelFarmingKeyCapture("Key capture canceled.")
-				GLFW.GLFW_KEY_BACKSPACE, GLFW.GLFW_KEY_DELETE -> assignFarmingKey(slot, MousematFarmingKeybinds.UNBOUND_KEY)
+				InputConstants.KEY_ESCAPE -> cancelFarmingKeyCapture("Key capture canceled.")
+				InputConstants.KEY_BACKSPACE, InputConstants.KEY_DELETE -> assignFarmingKey(slot, MousematFarmingKeybinds.UNBOUND_KEY)
 				else -> finishFarmingKeyCapture(slot, InputConstants.getKey(input))
 			}
 			return true
 		}
-		if (input.key() == GLFW.GLFW_KEY_ESCAPE && openedSection != null) {
+		if (input.key() == InputConstants.KEY_ESCAPE && openedSection != null) {
 			closeOpenedSection()
 			return true
 		}
-		if (input.key() == GLFW.GLFW_KEY_TAB) {
+		if (input.key() == InputConstants.KEY_TAB) {
 			if (openedSection == null) {
 				val modules = visibleModuleRows()
 				if (modules.isNotEmpty()) {
-					focusedModuleIndex = cycleIndex(focusedModuleIndex, modules.size, input.modifiers() and GLFW.GLFW_MOD_SHIFT != 0)
+					focusedModuleIndex = cycleIndex(focusedModuleIndex, modules.size, input.modifiers() and InputConstants.MOD_SHIFT != 0)
 				}
 			} else if (focusableSettingRows.isNotEmpty()) {
-				focusedSettingIndex = cycleIndex(focusedSettingIndex, focusableSettingRows.size, input.modifiers() and GLFW.GLFW_MOD_SHIFT != 0)
+				focusedSettingIndex = cycleIndex(focusedSettingIndex, focusableSettingRows.size, input.modifiers() and InputConstants.MOD_SHIFT != 0)
 				val field = focusableSettingFields.getOrNull(focusedSettingIndex)
 				setFocused(field)
 				field?.setFocused(true)
@@ -270,7 +269,7 @@ class XclipsenConfigScreen(
 			}
 			return true
 		}
-		if (input.key() == GLFW.GLFW_KEY_ENTER || input.key() == GLFW.GLFW_KEY_SPACE) {
+		if (input.key() == InputConstants.KEY_RETURN || input.key() == InputConstants.KEY_SPACE) {
 			if (openedSection == null) {
 				visibleModuleRows().getOrNull(focusedModuleIndex)?.let { row ->
 					return activateModule(row.section)
@@ -286,8 +285,8 @@ class XclipsenConfigScreen(
 				}
 			}
 		}
-		if ((input.key() == GLFW.GLFW_KEY_LEFT || input.key() == GLFW.GLFW_KEY_RIGHT) && openedSection != null) {
-			if (adjustFocusedSetting(if (input.key() == GLFW.GLFW_KEY_LEFT) -1 else 1)) return true
+		if ((input.key() == InputConstants.KEY_LEFT || input.key() == InputConstants.KEY_RIGHT) && openedSection != null) {
+			if (adjustFocusedSetting(if (input.key() == InputConstants.KEY_LEFT) -1 else 1)) return true
 		}
 
 		return super.keyPressed(input)
@@ -481,7 +480,7 @@ class XclipsenConfigScreen(
 		}
 		statusMessage = Component.literal("Testing connection...")
 		mod.testBackendConnection(candidate) { status ->
-			if (minecraft?.screen === this) {
+			if (minecraft?.gui?.screen() === this) {
 				statusMessage = Component.literal(XclipsenIrcBridgeClient.formatStatus(status))
 			}
 		}
@@ -4797,8 +4796,8 @@ class XclipsenConfigScreen(
 		private const val TEXT_MUTED = XclipsenUiTokens.TEXT_MUTED
 		private const val TEXT_ERROR = XclipsenUiTokens.TEXT_ERROR
 		private const val TEXT_SUCCESS = XclipsenUiTokens.TEXT_SUCCESS
-		private const val LEFT_MOUSE_BUTTON = 0
-		private const val RIGHT_MOUSE_BUTTON = 1
+		private const val LEFT_MOUSE_BUTTON = InputConstants.MOUSE_BUTTON_LEFT
+		private const val RIGHT_MOUSE_BUTTON = InputConstants.MOUSE_BUTTON_RIGHT
 		private const val PANEL_WIDTH = 110
 		private const val PANEL_HEADER_HEIGHT = XclipsenUiTokens.PANEL_HEADER_HEIGHT
 		private const val PANEL_ROW_HEIGHT = XclipsenUiTokens.PANEL_ROW_HEIGHT

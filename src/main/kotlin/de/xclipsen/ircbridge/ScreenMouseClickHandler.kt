@@ -1,5 +1,6 @@
 package de.xclipsen.ircbridge
 
+import com.mojang.blaze3d.platform.InputConstants
 import net.fabricmc.fabric.api.client.screen.v1.ScreenEvents
 import net.fabricmc.fabric.api.client.screen.v1.ScreenMouseEvents
 
@@ -14,7 +15,7 @@ object ScreenMouseClickHandler {
 				if (button < 0) {
 					return@register true
 				}
-				button != 0 || !XclipsenHudManager.handleScreenClick(click.x().toInt(), click.y().toInt(), button)
+				button != InputConstants.MOUSE_BUTTON_LEFT || !XclipsenHudManager.handleScreenClick(click.x().toInt(), click.y().toInt(), button)
 			}
 		}
 	}

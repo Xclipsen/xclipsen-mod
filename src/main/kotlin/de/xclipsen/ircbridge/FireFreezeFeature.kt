@@ -26,8 +26,10 @@ import kotlin.math.PI
 import kotlin.math.ceil
 import kotlin.math.cos
 import kotlin.math.sin
+import net.minecraft.world.entity.EntityTypes
 
 object FireFreezeFeature {
+	private val geometryBuffers = XclipsenGeometryBuffers()
 	private val fireFreezes = ConcurrentHashMap<PositionKey, FireFreezeArea>()
 	private val frozenMobs = ConcurrentHashMap<UUID, FrozenMob>()
 	private val suppressedEffectAreas = ConcurrentHashMap<PositionKey, SuppressedEffectArea>()
@@ -106,14 +108,14 @@ object FireFreezeFeature {
 
 	fun render(context: LevelRenderContext) {
 		val config = XclipsenIrcBridgeClient.instance?.config() ?: return
-		if (!config.fireFreezeModuleEnabled || Minecraft.getInstance().options.hideGui || !LocationTracker.isOnHypixelSkyBlock) {
+		if (!config.fireFreezeModuleEnabled || Minecraft.getInstance().gui.hud.isHidden() || !LocationTracker.isOnHypixelSkyBlock) {
 			return
 		}
 
 		val now = System.currentTimeMillis()
-		val cameraPos = context.gameRenderer().mainCamera.position()
+		val cameraPos = context.gameRenderer().mainCamera().position()
 		val matrices = context.poseStack()
-		val consumers = context.bufferSource()
+		val consumers = geometryBuffers.begin(context)
 		matrices.pushPose()
 		matrices.translate(-cameraPos.x, -cameraPos.y, -cameraPos.z)
 		val entry = matrices.last()
@@ -144,9 +146,6 @@ object FireFreezeFeature {
 			}
 		}
 
-		consumers.endBatch(XclipsenRenderLayers.getXrayFill())
-		consumers.endBatch(circleLineLayer)
-		consumers.endBatch(boxLineLayer)
 		matrices.popPose()
 	}
 
@@ -204,7 +203,7 @@ object FireFreezeFeature {
 	}
 
 	private fun isFireFreezeVisualEntity(state: EntityRenderState): Boolean {
-		return (state.entityType == EntityType.ARMOR_STAND && state.isInvisible) || state.entityType == EntityType.WITHER_SKULL
+		return (state.entityType == EntityTypes.ARMOR_STAND && state.isInvisible) || state.entityType == EntityTypes.WITHER_SKULL
 	}
 
 	private fun handleActiveSound(pos: Vec3, volume: Float, pitch: Float) {

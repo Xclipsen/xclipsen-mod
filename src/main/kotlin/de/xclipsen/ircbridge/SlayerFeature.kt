@@ -88,7 +88,7 @@ object SlayerFeature {
 		}
 		if (++screenScanTickCounter >= SCREEN_SCAN_INTERVAL_TICKS) {
 			screenScanTickCounter = 0
-			(client.screen as? ContainerScreen)?.let { screen ->
+			(client.gui.screen() as? ContainerScreen)?.let { screen ->
 				readRngMeterInventory(config, screen)
 			}
 		}
@@ -99,7 +99,7 @@ object SlayerFeature {
 		if (!config.slayerModuleEnabled || !config.slayerRngMeterDisplayEnabled || !LocationTracker.isOnHypixelSkyBlock) {
 			return
 		}
-		val screen = Minecraft.getInstance().screen as? ContainerScreen ?: return
+		val screen = Minecraft.getInstance().gui.screen() as? ContainerScreen ?: return
 		if (screen.menu != screenHandler) {
 			return
 		}

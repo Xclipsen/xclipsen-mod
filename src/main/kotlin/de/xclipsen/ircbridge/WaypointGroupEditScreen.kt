@@ -67,7 +67,7 @@ class WaypointGroupEditScreen(
 	}
 
 	override fun onClose() {
-		minecraft.setScreen(parent)
+		minecraft.gui.setScreen(parent)
 	}
 
 	override fun extractRenderState(context: GuiGraphicsExtractor, mouseX: Int, mouseY: Int, delta: Float) {
@@ -101,7 +101,7 @@ class WaypointGroupEditScreen(
 		working.name = name.take(WaypointFeature.MAX_GROUP_NAME_LENGTH)
 		working.waypointType = XclipsenWaypointType.from(working.waypointType).serializedName
 		onSave(working.copy())
-		minecraft.setScreen(parent)
+		minecraft.gui.setScreen(parent)
 	}
 
 	private companion object {

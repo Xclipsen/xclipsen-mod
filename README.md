@@ -1,6 +1,6 @@
 # Xclipsen Mod
 
-Fabric-Clientmod fuer Minecraft `26.1.2`.
+Fabric-Clientmod fuer Minecraft `26.3`.
 
 Aktuelle Version: `1.1.0`
 

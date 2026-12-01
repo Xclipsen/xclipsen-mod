@@ -46,10 +46,10 @@ abstract class ClientPlayerInteractionManagerMixin {
 
 	@Redirect(
 		method = ["useItemOn"],
-		at = At(
+		at = [At(
 			value = "INVOKE",
 			target = "Lnet/minecraft/world/level/border/WorldBorder;isWithinBounds(Lnet/minecraft/core/BlockPos;)Z",
-		),
+		)],
 	)
 	private fun fixRedVignette(worldBorder: WorldBorder, pos: BlockPos): Boolean {
 		if (!DungeonRedVignetteFeature.isEnabled()) {

@@ -10,20 +10,21 @@ import net.minecraft.world.phys.Vec3
 import kotlin.math.sqrt
 
 object SafariEspRenderer {
+	private val geometryBuffers = XclipsenGeometryBuffers()
 	fun renderBoxes(context: LevelRenderContext, boxes: List<AABB>, color: Int, showBoxes: Boolean = true, tracerEnabled: Boolean = true) {
 		if (boxes.isEmpty()) {
 			return
 		}
 		val client = Minecraft.getInstance()
 		if (client.player == null) return
-		if (client.options.hideGui) {
+		if (client.gui.hud.isHidden()) {
 			return
 		}
 
 		val (red, green, blue) = ClientColor.rgbFloatChannels(color)
 		val cameraPos = context.levelState().cameraRenderState.pos
 		val matrices = context.poseStack()
-		val consumers = context.bufferSource()
+		val consumers = geometryBuffers.begin(context)
 		val lineLayer = XclipsenRenderLayers.getXrayLine(OUTLINE_WIDTH)
 		val fillLayer = XclipsenRenderLayers.getXrayFill()
 
@@ -55,8 +56,6 @@ object SafariEspRenderer {
 			if (tracerEnabled) drawTracer(lineConsumer, entry, tracerStart, box.center, color)
 		}
 
-		consumers.endBatch(fillLayer)
-		consumers.endBatch(lineLayer)
 		matrices.popPose()
 	}
 

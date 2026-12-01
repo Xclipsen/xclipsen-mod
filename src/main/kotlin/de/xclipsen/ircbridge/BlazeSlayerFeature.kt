@@ -4,7 +4,6 @@ import net.fabricmc.fabric.api.client.rendering.v1.level.LevelRenderContext
 import net.minecraft.client.gui.Font
 import net.minecraft.client.gui.Font.DisplayMode
 import net.minecraft.client.Minecraft
-import net.minecraft.client.renderer.MultiBufferSource
 import net.minecraft.world.entity.Entity
 import net.minecraft.world.entity.LivingEntity
 import net.minecraft.world.entity.decoration.ArmorStand
@@ -97,16 +96,15 @@ object BlazeSlayerFeature {
 		}
 
 		val client = Minecraft.getInstance()
-		if (client.options.hideGui) {
+		if (client.gui.hud.isHidden()) {
 			return
 		}
 		if (client.player == null) {
 			return
 		}
 		val textRenderer = client.font
-		val camera = context.gameRenderer().mainCamera
+		val camera = context.gameRenderer().mainCamera()
 		val cameraPos = camera.position()
-		val consumers = context.bufferSource()
 		val partialTick = XclipsenWorldRenderUtils.partialTick(client)
 
 		for (info in trackedBosses.values) {
@@ -130,7 +128,7 @@ object BlazeSlayerFeature {
 			for ((index, line) in lineDefinitions.withIndex()) {
 				drawDynamicText(
 					textRenderer,
-					consumers,
+					context,
 					cameraPos,
 					camera.rotation(),
 					baseLocation,
@@ -142,7 +140,7 @@ object BlazeSlayerFeature {
 			if (info.twilightActive) {
 				drawDynamicText(
 					textRenderer,
-					consumers,
+					context,
 					cameraPos,
 					camera.rotation(),
 					baseLocation,
@@ -153,7 +151,6 @@ object BlazeSlayerFeature {
 			}
 		}
 
-		consumers.endBatch()
 	}
 
 	fun shouldGlow(entity: Entity): Boolean {
@@ -454,7 +451,7 @@ object BlazeSlayerFeature {
 
 	private fun drawDynamicText(
 		textRenderer: Font,
-		consumers: MultiBufferSource,
+		context: LevelRenderContext,
 		cameraPos: Vec3,
 		cameraRotation: org.joml.Quaternionf,
 		location: Vec3,
@@ -494,14 +491,14 @@ object BlazeSlayerFeature {
 		val totalWidth = segments.sumOf { textRenderer.width(it.text) }
 		var cursor = -totalWidth / 2f
 		for (segment in segments) {
-			textRenderer.drawInBatch(
+			XclipsenWorldRenderUtils.submitText(
+				context,
+				matrix,
 				segment.text,
 				cursor,
 				0f,
 				segment.color,
 				true,
-				matrix,
-				consumers,
 				DisplayMode.SEE_THROUGH,
 				NO_BACKGROUND,
 				FULL_BRIGHT_LIGHT,

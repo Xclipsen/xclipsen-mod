@@ -3,12 +3,14 @@ package de.xclipsen.ircbridge.minigame
 import net.minecraft.world.level.block.Blocks
 import net.minecraft.world.level.block.entity.SignBlockEntity
 import net.minecraft.world.level.block.entity.SignText
+import net.minecraft.world.level.block.entity.SignTextSlot
 import net.minecraft.client.gui.screens.Screen
 import net.minecraft.client.gui.screens.inventory.SignEditScreen
 import net.minecraft.client.input.KeyEvent
 import net.minecraft.world.item.Items
 import net.minecraft.network.chat.Component
-import org.lwjgl.glfw.GLFW
+import com.mojang.blaze3d.platform.InputConstants
+import net.minecraft.world.item.DyeColor
 
 class MinigameMainMenuScreen(
 	parent: Screen?,
@@ -27,7 +29,7 @@ class MinigameMainMenuScreen(
 		}
 		if (controller.hasActiveGame()) {
 			entries[4] = MenuSlot(
-				item = Items.LIME_DYE,
+				item = Items.DYE.pick(DyeColor.LIME),
 				name = "Continue current match",
 				lore = listOf("Click to open"),
 				action = { controller.openActiveMatch(this) },
@@ -38,7 +40,7 @@ class MinigameMainMenuScreen(
 				item = Items.PAPER,
 				name = "Pending game invites",
 				lore = listOf("${controller.invites().size} invite(s)"),
-				action = { minecraft.setScreen(InviteListScreen(this, controller)) },
+				action = { minecraft.gui.setScreen(InviteListScreen(this, controller)) },
 			)
 		}
 		entries[26] = MenuSlot(item = Items.BARRIER, name = "Close", action = { onClose() })
@@ -64,9 +66,9 @@ class GameModeSelectionScreen(
 			name = "Play against a player",
 			lore = listOf("Challenge a player who has the mod installed.", "Click to enter a name"),
 			enabled = GameType.MULTIPLAYER in minigame.supportedModes,
-			action = { minecraft.setScreen(PlayerNameInputSignScreen(this, controller, minigame)) },
+			action = { minecraft.gui.setScreen(PlayerNameInputSignScreen(this, controller, minigame)) },
 		),
-		18 to MenuSlot(item = Items.ARROW, name = "Back", action = { minecraft.setScreen(parent) }),
+		18 to MenuSlot(item = Items.ARROW, name = "Back", action = { minecraft.gui.setScreen(parent) }),
 		26 to MenuSlot(item = Items.BARRIER, name = "Close", action = { onClose() }),
 	)
 }
@@ -88,7 +90,7 @@ class InviteListScreen(
 				},
 			)
 		}
-		entries[18] = MenuSlot(item = Items.ARROW, name = "Back", action = { minecraft.setScreen(parent) })
+		entries[18] = MenuSlot(item = Items.ARROW, name = "Back", action = { minecraft.gui.setScreen(parent) })
 		entries[26] = MenuSlot(item = Items.BARRIER, name = "Close", action = { onClose() })
 		return entries
 	}
@@ -98,13 +100,13 @@ class PlayerNameInputSignScreen(
 	private val parent: Screen,
 	private val controller: MinigameController,
 	private val minigame: Minigame,
-) : SignEditScreen(createSign(), true, false) {
+) : SignEditScreen(createSign(), SignTextSlot.FRONT, false) {
 	private var handledRemoval = false
 	private var cancelled = false
 
 	override fun init() {
 		super.init()
-		super.keyPressed(KeyEvent(GLFW.GLFW_KEY_DOWN, 0, 0))
+		super.keyPressed(KeyEvent(InputConstants.KEY_DOWN, 0, 0))
 	}
 
 	override fun removed() {
@@ -112,14 +114,14 @@ class PlayerNameInputSignScreen(
 			if (handledRemoval) return
 			handledRemoval = true
 			if (cancelled) return
-			val username = sign.frontText.getMessage(1, false).string.trim()
+			val username = sign.getText(SignTextSlot.FRONT).getMessages(false)[1].string.trim()
 			val error = when {
 				!USERNAME_PATTERN.matches(username) -> "Invalid player name."
 				username.equals(minecraft.user.name, ignoreCase = true) -> "You cannot challenge yourself."
 				else -> ""
 			}
 			minecraft.execute {
-				minecraft.setScreen(parent)
+				minecraft.gui.setScreen(parent)
 				if (error.isBlank()) {
 					minigame.startMultiplayerGame(controller, username)
 				} else {
@@ -134,7 +136,7 @@ class PlayerNameInputSignScreen(
 
 	override fun onClose() {
 		cancelled = true
-		minecraft.setScreen(parent)
+		minecraft.gui.setScreen(parent)
 	}
 
 	private companion object {
@@ -145,11 +147,12 @@ class PlayerNameInputSignScreen(
 			val player = requireNotNull(client.player)
 			return LocalSignBlockEntity(
 				player.blockPosition(),
-				SignText()
-					.setMessage(0, Component.literal("Player name"))
-					.setMessage(1, Component.empty())
-					.setMessage(2, Component.literal("enter"))
-					.setMessage(3, Component.empty()),
+				SignText.EMPTY.asMutable()
+					.setLine(0, Component.literal("Player name"))
+					.setLine(1, Component.empty())
+					.setLine(2, Component.literal("enter"))
+					.setLine(3, Component.empty())
+					.asImmutable(),
 			)
 		}
 	}
@@ -158,17 +161,12 @@ class PlayerNameInputSignScreen(
 		pos: net.minecraft.core.BlockPos,
 		private var localFrontText: SignText,
 	) : SignBlockEntity(pos, Blocks.OAK_SIGN.defaultBlockState()) {
-		private var localBackText = SignText()
+		private var localBackText = SignText.EMPTY
 
-		override fun getText(front: Boolean): SignText = if (front) localFrontText else localBackText
+		override fun getText(slot: SignTextSlot): SignText = if (slot == SignTextSlot.FRONT) localFrontText else localBackText
 
-		override fun getFrontText(): SignText = localFrontText
-
-		override fun getBackText(): SignText = localBackText
-
-		override fun setText(text: SignText, front: Boolean): Boolean {
-			if (front) localFrontText = text else localBackText = text
-			return true
+		override fun setText(text: SignText, slot: SignTextSlot) {
+			if (slot == SignTextSlot.FRONT) localFrontText = text else localBackText = text
 		}
 
 		override fun playerIsTooFarAwayToEdit(uuid: java.util.UUID): Boolean = false

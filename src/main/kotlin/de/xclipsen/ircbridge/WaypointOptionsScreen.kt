@@ -7,7 +7,7 @@ import net.minecraft.client.gui.screens.Screen
 import net.minecraft.client.input.KeyEvent
 import net.minecraft.client.input.MouseButtonEvent
 import net.minecraft.network.chat.Component
-import org.lwjgl.glfw.GLFW
+import com.mojang.blaze3d.platform.InputConstants
 
 class WaypointOptionsScreen(
 	private val parent: WaypointScreen,
@@ -88,7 +88,7 @@ class WaypointOptionsScreen(
 	}
 
 	override fun onClose() {
-		minecraft.setScreen(parent)
+		minecraft.gui.setScreen(parent)
 	}
 
 	override fun extractRenderState(context: GuiGraphicsExtractor, mouseX: Int, mouseY: Int, delta: Float) {
@@ -124,7 +124,7 @@ class WaypointOptionsScreen(
 	}
 
 	override fun keyPressed(input: KeyEvent): Boolean {
-		if (input.key() == GLFW.GLFW_KEY_ESCAPE && colorPicker.close()) return true
+		if (input.key() == InputConstants.KEY_ESCAPE && colorPicker.close()) return true
 		return super.keyPressed(input)
 	}
 
@@ -159,7 +159,7 @@ class WaypointOptionsScreen(
 		targetConfig.waypointActivationRadius = radius
 		targetConfig.waypointChatEnabled = chatWaypoints
 		onSave()
-		minecraft.setScreen(parent)
+		minecraft.gui.setScreen(parent)
 	}
 
 	private fun field(value: String, maxLength: Int, hint: String): EditBox = addRenderableWidget(

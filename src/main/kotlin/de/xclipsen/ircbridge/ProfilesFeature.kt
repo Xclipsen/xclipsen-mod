@@ -11,7 +11,6 @@ import net.minecraft.network.protocol.game.ClientboundOpenScreenPacket
 import net.minecraft.network.protocol.game.ServerboundContainerClosePacket
 import net.minecraft.world.inventory.ChestMenu
 import net.minecraft.world.inventory.ContainerInput
-import org.lwjgl.glfw.GLFW
 import org.slf4j.LoggerFactory
 import java.io.IOException
 import java.util.Locale
@@ -30,11 +29,11 @@ object ProfilesFeature {
 	private val whitespacePattern = Regex("\\s+")
 	private val loadoutMenuIndices = intArrayOf(14, 15, 16, 23, 24, 25, 32, 33, 34, 41, 42, 43)
 	private val reservedKeyCodes = setOf(
-		GLFW.GLFW_KEY_ESCAPE,
-		GLFW.GLFW_KEY_BACKSPACE,
-		GLFW.GLFW_KEY_DELETE,
-		GLFW.GLFW_KEY_ENTER,
-		GLFW.GLFW_KEY_TAB,
+		InputConstants.KEY_ESCAPE,
+		InputConstants.KEY_BACKSPACE,
+		InputConstants.KEY_DELETE,
+		InputConstants.KEY_RETURN,
+		InputConstants.KEY_TAB,
 	)
 
 	private val logger = LoggerFactory.getLogger(ProfilesFeature::class.java)
@@ -145,7 +144,7 @@ object ProfilesFeature {
 		val keyName = InputConstants.getKey(input).name
 		if (normalizeKeyName(keyName) == null) return false
 
-		val screen = client.screen
+		val screen = client.gui.screen()
 		if (screen == null && isAwaitingLoadoutsMenu()) {
 			val queued = profile.loadoutBindings.firstOrNull { it.key == keyName }
 			if (queued != null) {
@@ -197,7 +196,7 @@ object ProfilesFeature {
 		if (clearScreenNextTick) {
 			clearScreenNextTick = false
 			// Shizo clears whatever screen is open one tick after dropping a reopened swap menu.
-			if (client.screen != null) client.setScreen(null)
+			if (client.gui.screen() != null) client.gui.setScreen(null)
 		}
 		endLoadoutsMenuWaitOnClose(client)
 		processQueuedLoadout(client, config)
@@ -258,7 +257,7 @@ object ProfilesFeature {
 		val name = value.orEmpty().trim().lowercase(Locale.ROOT)
 		if (!keyNamePattern.matches(name)) return null
 		val key = runCatching { InputConstants.getKey(name) }.getOrNull() ?: return null
-		if (key == InputConstants.UNKNOWN || key.type != InputConstants.Type.KEYSYM || key.value in reservedKeyCodes) return null
+		if (key == InputConstants.UNKNOWN || key.type != InputConstants.Type.KEYBOARD || key.value in reservedKeyCodes) return null
 		return key.name
 	}
 
@@ -395,7 +394,7 @@ object ProfilesFeature {
 			feedback("queue-expired", "The Loadouts menu did not open in time, so the queued loadout key was dropped.")
 			return
 		}
-		val screen = client.screen as? AbstractContainerScreen<*> ?: return
+		val screen = client.gui.screen() as? AbstractContainerScreen<*> ?: return
 		when (val target = resolveLoadoutTarget(client, screen, loadoutSlot)) {
 			LoadoutTarget.NotLoadoutMenu -> Unit
 			is LoadoutTarget.Blocked -> if (!target.retryable) {
@@ -422,7 +421,7 @@ object ProfilesFeature {
 		val island = LocationTracker.currentIsland
 		if (island == IslandType.NONE || island == IslandType.UNKNOWN || island == lastAutoSwapIsland) return
 		// Both editors hold a working copy whose Save would undo the swap, so wait until they are closed.
-		if (client.screen is ProfilesScreen || client.screen is XclipsenConfigScreen) return
+		if (client.gui.screen() is ProfilesScreen || client.gui.screen() is XclipsenConfigScreen) return
 		lastAutoSwapIsland = island
 		var changed = false
 		if (config.activityProfileAutoId.isNotEmpty() && config.activityProfileAutoId != config.activeActivityProfileId) {
@@ -523,12 +522,12 @@ object ProfilesFeature {
 
 	/** True while any page of Hypixel's Loadouts menu is open; other features use it to notice a loadout swap. */
 	fun isLoadoutsMenuOpen(client: Minecraft): Boolean {
-		val screen = client.screen as? AbstractContainerScreen<*> ?: return false
+		val screen = client.gui.screen() as? AbstractContainerScreen<*> ?: return false
 		return loadoutTitlePattern.matches(normalizeVisibleText(screen.title.string))
 	}
 
 	private fun currentRecognizedLoadoutScreen(client: Minecraft): AbstractContainerScreen<*>? {
-		val screen = client.screen as? AbstractContainerScreen<*> ?: return null
+		val screen = client.gui.screen() as? AbstractContainerScreen<*> ?: return null
 		return screen.takeIf { isRecognizedPageOneLoadoutScreen(client, it) }
 	}
 

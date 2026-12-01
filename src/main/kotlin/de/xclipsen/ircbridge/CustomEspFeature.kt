@@ -36,6 +36,7 @@ import kotlin.math.floor
 import kotlin.math.sqrt
 
 object CustomEspFeature {
+	private val geometryBuffers = XclipsenGeometryBuffers()
 	private var rules: List<EspRule> = emptyList()
 	private var ruleIdentifiers: Map<String, Identifier> = emptyMap()
 	private var entityTargets: Map<Int, Target> = emptyMap()
@@ -226,13 +227,13 @@ object CustomEspFeature {
 		}
 		val client = Minecraft.getInstance()
 		val world = client.level ?: return
-		if (client.options.hideGui) {
+		if (client.gui.hud.isHidden()) {
 			resetRenderCounts()
 			return
 		}
 
 		val partialTick = XclipsenWorldRenderUtils.partialTick(client)
-		val frustum = context.gameRenderer().mainCamera.cullFrustum
+		val frustum = context.gameRenderer().mainCamera().cullFrustum
 		val renderCapacity = (entityTargets.size + blockTargets.size).coerceAtMost(MAX_RENDER_TARGETS)
 		val renderTargets = ArrayList<RenderTarget>(renderCapacity)
 		for ((entityId, target) in entityTargets) {
@@ -259,7 +260,7 @@ object CustomEspFeature {
 
 		val cameraPos = context.levelState().cameraRenderState.pos
 		val matrices = context.poseStack()
-		val consumers = context.bufferSource()
+		val consumers = geometryBuffers.begin(context)
 		val hasLines = renderTargets.any { it.drawsBox || it.target.rule.tracerEnabled }
 		val lineLayer = if (hasLines) XclipsenRenderLayers.getXrayLine(OUTLINE_WIDTH) else null
 		val lineConsumer = lineLayer?.let(consumers::getBuffer)
@@ -299,8 +300,6 @@ object CustomEspFeature {
 				renderedTracers++
 			}
 		}
-		if (fillLayer != null) consumers.endBatch(fillLayer)
-		if (lineLayer != null) consumers.endBatch(lineLayer)
 		matrices.popPose()
 
 		var renderedLabels = 0
@@ -566,7 +565,7 @@ object CustomEspFeature {
 			entry.tabListDisplayName?.string?.let { EspRule.cleanText(it, 160) }
 		}
 		val scoreboardLines = readSidebarLines(client)
-		val bossbarLines = (client.gui.bossOverlay as BossHealthOverlayAccessor).xclipsenEvents().values.map { event ->
+		val bossbarLines = (client.gui.hud.bossOverlay as BossHealthOverlayAccessor).xclipsenEvents().values.map { event ->
 			EspRule.cleanText(event.name.string, 160)
 		}
 		goblinRaidSources = buildSet {

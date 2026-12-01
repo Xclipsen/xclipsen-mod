@@ -11,6 +11,7 @@ import net.minecraft.core.BlockPos
 import net.minecraft.world.phys.Vec3
 
 object MortDoorBarrierFeature {
+	private val geometryBuffers = XclipsenGeometryBuffers()
 	private const val CHECK_INTERVAL_TICKS = 4
 	private const val MAX_MORT_DISTANCE = 9.0
 	private const val FULL_CUBE_TARGET_BLOCKS = 27
@@ -113,7 +114,7 @@ object MortDoorBarrierFeature {
 		if (!config.devModeEnabled || !config.dungeonDoorModuleEnabled || !config.dungeonDoorDebugEnabled) return
 		if (client.player == null || appliedStates.isEmpty()) return
 
-		val cameraPos = context.gameRenderer().mainCamera.position()
+		val cameraPos = context.gameRenderer().mainCamera().position()
 		for (pos in appliedStates.keys) {
 			drawDebugBox(context, pos, cameraPos)
 		}
@@ -300,7 +301,7 @@ object MortDoorBarrierFeature {
 		matrices.translate(-cameraPos.x, -cameraPos.y, -cameraPos.z)
 		val entry = matrices.last()
 		val layer = XclipsenRenderLayers.getXrayLine(DEBUG_LINE_WIDTH)
-		val consumers = context.bufferSource()
+		val consumers = geometryBuffers.begin(context)
 
 		fun line(x1: Double, y1: Double, z1: Double, x2: Double, y2: Double, z2: Double) {
 			val consumer = consumers.getBuffer(layer)
@@ -319,7 +320,6 @@ object MortDoorBarrierFeature {
 				.setColor(r, g, b, DEBUG_ALPHA)
 				.setNormal(entry, normalX, normalY, normalZ)
 				.setLineWidth(DEBUG_LINE_WIDTH.toFloat())
-			consumers.endBatch(layer)
 		}
 
 		line(minX, minY, minZ, maxX, minY, minZ)

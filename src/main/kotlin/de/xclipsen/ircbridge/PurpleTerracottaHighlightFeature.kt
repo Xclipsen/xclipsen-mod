@@ -3,6 +3,7 @@ package de.xclipsen.ircbridge
 import net.fabricmc.fabric.api.client.rendering.v1.level.LevelRenderContext
 import net.minecraft.world.level.block.state.BlockState
 import net.minecraft.world.level.block.Blocks
+import net.minecraft.world.level.block.Block
 import net.minecraft.client.Minecraft
 import net.minecraft.client.multiplayer.ClientLevel
 import net.minecraft.world.phys.AABB
@@ -13,11 +14,14 @@ import net.minecraft.world.level.chunk.status.ChunkStatus
 import net.minecraft.world.level.chunk.LevelChunk
 import java.util.ArrayDeque
 import java.util.function.Predicate
+import net.minecraft.world.item.DyeColor
 
 object PurpleTerracottaHighlightFeature {
+	private val geometryBuffers = XclipsenGeometryBuffers()
 	private const val BOX_EXPANSION = 0.002
 	private const val DEFAULT_COLOR = 0xB06CFF
-	private val TARGET_MATCHER = Predicate<BlockState> { it.block === Blocks.PURPLE_TERRACOTTA }
+	private val PURPLE_TERRACOTTA: Block = Blocks.DYED_TERRACOTTA.pick(DyeColor.PURPLE)
+	private val TARGET_MATCHER = Predicate<BlockState> { it.block === PURPLE_TERRACOTTA }
 
 	private val highlightedBlocksByChunk = linkedMapOf<ChunkPos, Set<BlockPos>>()
 	private val scanQueue = ArrayDeque<ChunkPos>()
@@ -88,7 +92,7 @@ object PurpleTerracottaHighlightFeature {
 
 	/** Rescans a tracked chunk next tick when purple terracotta appears or disappears in it. */
 	fun onBlockStateChanged(pos: BlockPos, oldState: BlockState, newState: BlockState) {
-		if (oldState.block !== Blocks.PURPLE_TERRACOTTA && newState.block !== Blocks.PURPLE_TERRACOTTA) return
+		if (oldState.block !== PURPLE_TERRACOTTA && newState.block !== PURPLE_TERRACOTTA) return
 		val chunkPos = ChunkPos.containing(pos)
 		if (chunkPos !in trackedChunks || scanQueue.peekFirst() == chunkPos) return
 		scanQueue.remove(chunkPos)
@@ -122,13 +126,13 @@ object PurpleTerracottaHighlightFeature {
 		val blueFloat = cachedBlue
 		val cameraPos = context.levelState().cameraRenderState.pos
 		val matrices = context.poseStack()
-		val consumers = context.bufferSource()
+		val consumers = geometryBuffers.begin(context)
 
 		matrices.pushPose()
 		matrices.translate(-cameraPos.x, -cameraPos.y, -cameraPos.z)
 		val fillLayer = net.minecraft.client.render.XclipsenRenderLayers.getXrayFill()
 		val fillConsumer = consumers.getBuffer(fillLayer)
-		val frustum = context.gameRenderer().mainCamera.cullFrustum
+		val frustum = context.gameRenderer().mainCamera().cullFrustum
 		for (positions in highlightedBlocksByChunk.values) {
 			for (pos in positions) {
 				val box = highlightBox(pos)
@@ -137,7 +141,6 @@ object PurpleTerracottaHighlightFeature {
 				}
 			}
 		}
-		consumers.endBatch(fillLayer)
 		matrices.popPose()
 	}
 
@@ -194,7 +197,7 @@ object PurpleTerracottaHighlightFeature {
 			for (x in 0 until 16) {
 				for (y in 0 until 16) {
 					for (z in 0 until 16) {
-						if (section.getBlockState(x, y, z).block !== Blocks.PURPLE_TERRACOTTA) {
+						if (section.getBlockState(x, y, z).block !== PURPLE_TERRACOTTA) {
 							continue
 						}
 

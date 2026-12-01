@@ -1,17 +1,16 @@
 package net.minecraft.client.render;
 
-import com.mojang.blaze3d.pipeline.BlendFunction;
-import com.mojang.blaze3d.pipeline.ColorTargetState;
-import com.mojang.blaze3d.pipeline.DepthStencilState;
-import com.mojang.blaze3d.pipeline.RenderPipeline;
-import com.mojang.blaze3d.platform.CompareOp;
-import com.mojang.blaze3d.vertex.DefaultVertexFormat;
-import com.mojang.blaze3d.vertex.VertexFormat;
+import com.mojang.renderpearl.api.pipeline.BlendFunction;
+import com.mojang.renderpearl.api.pipeline.ColorTargetState;
+import com.mojang.renderpearl.api.pipeline.CompareOp;
+import com.mojang.renderpearl.api.pipeline.DepthStencilState;
+import com.mojang.renderpearl.api.pipeline.RenderPipeline;
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 import net.minecraft.client.renderer.RenderPipelines;
+import net.minecraft.client.renderer.oit.OitPipelineSet;
 import net.minecraft.client.renderer.rendertype.RenderSetup;
 import net.minecraft.client.renderer.rendertype.RenderType;
 
@@ -24,19 +23,29 @@ public final class XclipsenRenderLayers {
 			.withColorTargetState(new ColorTargetState(BlendFunction.TRANSLUCENT))
 			.build()
 	);
+	// Blended custom geometry is drawn in the OIT phase when Improved Transparency is enabled, which requires OIT pipelines.
+	private static final OitPipelineSet XRAY_LINE_OIT_PIPELINES = registerOitPipelines(
+		OitPipelineSet.builder("xclipsen_xray_line", RenderPipeline.builder(getSnippet("OIT_LINES_SNIPPET")))
+			.withoutDepthTest()
+			.build()
+	);
 	private static final RenderPipeline XRAY_FILL_PIPELINE = registerPipeline(
 		RenderPipeline.builder(getSnippet("DEBUG_FILLED_SNIPPET"))
 			.withLocation("pipeline/xclipsen_xray_fill")
-			.withVertexFormat(DefaultVertexFormat.POSITION_COLOR, VertexFormat.Mode.QUADS)
 			.withDepthStencilState(new DepthStencilState(CompareOp.ALWAYS_PASS, false))
 			.withColorTargetState(new ColorTargetState(BlendFunction.TRANSLUCENT))
+			.build()
+	);
+	private static final OitPipelineSet XRAY_FILL_OIT_PIPELINES = registerOitPipelines(
+		OitPipelineSet.builder("xclipsen_xray_fill", RenderPipeline.builder(getSnippet("OIT_DEBUG_FILLED_SNIPPET")))
+			.withoutDepthTest()
 			.build()
 	);
 	private static final RenderType XRAY_FILL = createRenderType(
 		"xclipsen_xray_fill",
 		RenderSetup.builder(XRAY_FILL_PIPELINE)
+			.setOitPipelines(XRAY_FILL_OIT_PIPELINES)
 			.sortOnUpload()
-			.bufferSize(8192)
 			.createRenderSetup()
 	);
 
@@ -55,7 +64,7 @@ public final class XclipsenRenderLayers {
 		return createRenderType(
 			"xclipsen_xray_line_" + width,
 			RenderSetup.builder(XRAY_LINE_PIPELINE)
-				.bufferSize(16384)
+				.setOitPipelines(XRAY_LINE_OIT_PIPELINES)
 				.createRenderSetup()
 		);
 	}
@@ -75,6 +84,16 @@ public final class XclipsenRenderLayers {
 			Method method = RenderPipelines.class.getDeclaredMethod("register", RenderPipeline.class);
 			method.setAccessible(true);
 			return (RenderPipeline)method.invoke(null, pipeline);
+		} catch (ReflectiveOperationException e) {
+			throw new ExceptionInInitializerError(e);
+		}
+	}
+
+	private static OitPipelineSet registerOitPipelines(OitPipelineSet pipelines) {
+		try {
+			Method method = RenderPipelines.class.getDeclaredMethod("register", OitPipelineSet.class);
+			method.setAccessible(true);
+			return (OitPipelineSet)method.invoke(null, pipelines);
 		} catch (ReflectiveOperationException e) {
 			throw new ExceptionInInitializerError(e);
 		}

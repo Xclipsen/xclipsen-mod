@@ -1,6 +1,7 @@
 package de.xclipsen.ircbridge
 
 import net.minecraft.core.component.DataComponents
+import net.minecraft.world.item.DyeColor
 import net.minecraft.world.item.ItemStack
 import net.minecraft.world.level.block.Block
 import net.minecraft.world.level.block.Blocks
@@ -15,6 +16,10 @@ import net.minecraft.world.level.block.state.BlockState
  */
 object HypixelOres {
 	const val GEMSTONE_PREFIX = "gemstone:"
+	private val GRAY_WOOL: Block = Blocks.WOOL.pick(DyeColor.GRAY)
+	private val LIGHT_BLUE_WOOL: Block = Blocks.WOOL.pick(DyeColor.LIGHT_BLUE)
+	private val CYAN_TERRACOTTA: Block = Blocks.DYED_TERRACOTTA.pick(DyeColor.CYAN)
+	private val BROWN_TERRACOTTA: Block = Blocks.DYED_TERRACOTTA.pick(DyeColor.BROWN)
 
 	// The island and Glacite area only change with the scoreboard, so they are resolved once per area text.
 	private var contextArea: String? = null
@@ -35,14 +40,14 @@ object HypixelOres {
 		val glacite = contextGlacite
 		val block = state.block
 		when (block) {
-			Blocks.GRAY_WOOL, Blocks.CYAN_TERRACOTTA -> return if (island == IslandType.DWARVEN_MINES || glacite) MITHRIL else null
-			Blocks.PRISMARINE, Blocks.PRISMARINE_BRICKS, Blocks.DARK_PRISMARINE, Blocks.LIGHT_BLUE_WOOL ->
+			GRAY_WOOL, CYAN_TERRACOTTA -> return if (island == IslandType.DWARVEN_MINES || glacite) MITHRIL else null
+			Blocks.PRISMARINE, Blocks.PRISMARINE_BRICKS, Blocks.DARK_PRISMARINE, LIGHT_BLUE_WOOL ->
 				return if (island == IslandType.DWARVEN_MINES || island == IslandType.CRYSTAL_HOLLOWS || glacite) MITHRIL else null
 			Blocks.POLISHED_DIORITE -> return if (island == IslandType.DWARVEN_MINES || glacite) "titanium" else null
 		}
 		if (glacite) {
 			when (block) {
-				Blocks.TERRACOTTA, Blocks.BROWN_TERRACOTTA, Blocks.SMOOTH_RED_SANDSTONE -> return "umber"
+				Blocks.TERRACOTTA, BROWN_TERRACOTTA, Blocks.SMOOTH_RED_SANDSTONE -> return "umber"
 				Blocks.CLAY, Blocks.INFESTED_COBBLESTONE -> return "tungsten"
 				Blocks.COBBLESTONE, Blocks.COBBLESTONE_SLAB, Blocks.COBBLESTONE_STAIRS -> if (island == IslandType.MINESHAFT) return "tungsten"
 				Blocks.PACKED_ICE -> return "glacite"
@@ -69,9 +74,9 @@ object HypixelOres {
 	fun strength(state: BlockState): Int? {
 		val family = family(state) ?: return null
 		return when (state.block) {
-			Blocks.GRAY_WOOL, Blocks.CYAN_TERRACOTTA -> 500
+			GRAY_WOOL, CYAN_TERRACOTTA -> 500
 			Blocks.PRISMARINE, Blocks.PRISMARINE_BRICKS, Blocks.DARK_PRISMARINE -> 800
-			Blocks.LIGHT_BLUE_WOOL -> 1500
+			LIGHT_BLUE_WOOL -> 1500
 			Blocks.POLISHED_DIORITE -> 2000
 			Blocks.PACKED_ICE -> 6000
 			Blocks.OBSIDIAN -> 500
@@ -119,7 +124,7 @@ object HypixelOres {
 	 */
 	fun value(state: BlockState): Double = when (state.block) {
 		Blocks.PRISMARINE, Blocks.PRISMARINE_BRICKS, Blocks.DARK_PRISMARINE -> if (family(state) == MITHRIL) 2.0 else 1.0
-		Blocks.LIGHT_BLUE_WOOL -> if (family(state) == MITHRIL) 5.0 else 1.0
+		LIGHT_BLUE_WOOL -> if (family(state) == MITHRIL) 5.0 else 1.0
 		else -> 1.0
 	}
 

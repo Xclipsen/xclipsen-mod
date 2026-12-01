@@ -168,23 +168,24 @@ class XclipsenIrcBridgeClient : ClientModInitializer {
 		HudElementRegistry.attachElementAfter(VanillaHudElements.CROSSHAIR, Identifier.fromNamespaceAndPath("xclipsen", "custom_crosshair")) { context, _ ->
 			CustomCrosshairFeature.render(context)
 		}
-		LevelRenderEvents.AFTER_TRANSLUCENT_FEATURES.register { context -> ShulkerTracerRenderer.render(context) }
-		LevelRenderEvents.AFTER_TRANSLUCENT_FEATURES.register { context -> MortDoorBarrierFeature.onRender(context) }
-		LevelRenderEvents.AFTER_TRANSLUCENT_FEATURES.register { context -> PurpleTerracottaHighlightFeature.render(context) }
-		LevelRenderEvents.AFTER_TRANSLUCENT_FEATURES.register { context -> FloorDropEspFeature.render(context) }
-		LevelRenderEvents.AFTER_TRANSLUCENT_FEATURES.register { context -> DuplicoEspFeature.render(context) }
-		LevelRenderEvents.AFTER_TRANSLUCENT_FEATURES.register { context -> HideyhoEspFeature.render(context) }
-		LevelRenderEvents.AFTER_TRANSLUCENT_FEATURES.register { context -> VisitorHelperFeature.render(context) }
-		LevelRenderEvents.AFTER_TRANSLUCENT_FEATURES.register { context -> WormholeFinderFeature.render(context) }
-		LevelRenderEvents.AFTER_TRANSLUCENT_FEATURES.register { context -> CorpseEspFeature.render(context) }
-		LevelRenderEvents.AFTER_TRANSLUCENT_FEATURES.register { context -> M5Feature.render(context) }
-		LevelRenderEvents.AFTER_TRANSLUCENT_FEATURES.register { context -> PickobulusHelperFeature.render(context) }
-		LevelRenderEvents.AFTER_TRANSLUCENT_FEATURES.register { context -> MiningSpreadFeature.render(context) }
-		LevelRenderEvents.AFTER_TRANSLUCENT_FEATURES.register { context -> CommissionsFeature.render(context) }
-		LevelRenderEvents.AFTER_TRANSLUCENT_FEATURES.register { context -> FireFreezeFeature.render(context) }
-		LevelRenderEvents.AFTER_TRANSLUCENT_FEATURES.register { context -> BlazeSlayerFeature.render(context) }
-		LevelRenderEvents.AFTER_TRANSLUCENT_FEATURES.register { context -> CustomEspFeature.render(context) }
-		LevelRenderEvents.AFTER_TRANSLUCENT_FEATURES.register { context -> WaypointFeature.render(context) }
+		XclipsenGeometryBuffers.registerFrameCounter()
+		LevelRenderEvents.COLLECT_SUBMITS.register { context -> ShulkerTracerRenderer.render(context) }
+		LevelRenderEvents.COLLECT_SUBMITS.register { context -> MortDoorBarrierFeature.onRender(context) }
+		LevelRenderEvents.COLLECT_SUBMITS.register { context -> PurpleTerracottaHighlightFeature.render(context) }
+		LevelRenderEvents.COLLECT_SUBMITS.register { context -> FloorDropEspFeature.render(context) }
+		LevelRenderEvents.COLLECT_SUBMITS.register { context -> DuplicoEspFeature.render(context) }
+		LevelRenderEvents.COLLECT_SUBMITS.register { context -> HideyhoEspFeature.render(context) }
+		LevelRenderEvents.COLLECT_SUBMITS.register { context -> VisitorHelperFeature.render(context) }
+		LevelRenderEvents.COLLECT_SUBMITS.register { context -> WormholeFinderFeature.render(context) }
+		LevelRenderEvents.COLLECT_SUBMITS.register { context -> CorpseEspFeature.render(context) }
+		LevelRenderEvents.COLLECT_SUBMITS.register { context -> M5Feature.render(context) }
+		LevelRenderEvents.COLLECT_SUBMITS.register { context -> PickobulusHelperFeature.render(context) }
+		LevelRenderEvents.COLLECT_SUBMITS.register { context -> MiningSpreadFeature.render(context) }
+		LevelRenderEvents.COLLECT_SUBMITS.register { context -> CommissionsFeature.render(context) }
+		LevelRenderEvents.COLLECT_SUBMITS.register { context -> FireFreezeFeature.render(context) }
+		LevelRenderEvents.COLLECT_SUBMITS.register { context -> BlazeSlayerFeature.render(context) }
+		LevelRenderEvents.COLLECT_SUBMITS.register { context -> CustomEspFeature.render(context) }
+		LevelRenderEvents.COLLECT_SUBMITS.register { context -> WaypointFeature.render(context) }
 
 		ClientCommandRegistrationCallback.EVENT.register { dispatcher, _ ->
 			dispatcher.register(
@@ -586,7 +587,7 @@ class XclipsenIrcBridgeClient : ClientModInitializer {
 		onComplete: (WaypointFeature.ImportResult) -> Unit,
 	) {
 		val client = Minecraft.getInstance()
-		val originatingScreen = client.screen
+		val originatingScreen = client.gui.screen()
 		val clipboard = try {
 			client.keyboardHandler.clipboard
 		} catch (_: Exception) {
@@ -599,7 +600,7 @@ class XclipsenIrcBridgeClient : ClientModInitializer {
 			waypointImportExecutor.execute {
 				val result = WaypointFeature.parseClipboard(clipboard, defaultIsland, format)
 				client.execute {
-					if (client.screen !== originatingScreen) return@execute
+					if (client.gui.screen() !== originatingScreen) return@execute
 					if (!ClientSessionLifecycle.isCurrent(generation) || configManager.activeProfileId() != profileId) {
 						onComplete(WaypointFeature.ImportResult.Failure("The active Minecraft profile or world changed during import."))
 						return@execute
@@ -617,7 +618,7 @@ class XclipsenIrcBridgeClient : ClientModInitializer {
 		onComplete: (Boolean, String) -> Unit,
 	) {
 		val client = Minecraft.getInstance()
-		val originatingScreen = client.screen
+		val originatingScreen = client.gui.screen()
 		val generation = ClientSessionLifecycle.snapshot()
 		val profileId = client.user.profileId
 		val snapshot = groups.map(XclipsenWaypointGroup::copy)
@@ -625,7 +626,7 @@ class XclipsenIrcBridgeClient : ClientModInitializer {
 			waypointImportExecutor.execute {
 				val encoded = runCatching { WaypointFeature.toSkyblocker(snapshot) }
 				client.execute {
-					if (client.screen !== originatingScreen) return@execute
+					if (client.gui.screen() !== originatingScreen) return@execute
 					if (!ClientSessionLifecycle.isCurrent(generation) || configManager.activeProfileId() != profileId) {
 						onComplete(false, "The active Minecraft profile or world changed during export.")
 						return@execute
@@ -955,7 +956,7 @@ class XclipsenIrcBridgeClient : ClientModInitializer {
 		DeploybleFeature.onTick(client)
 		ProfilesFeature.onTick(client)
 
-		if (client.screen !is ChatScreen) {
+		if (client.gui.screen() !is ChatScreen) {
 			ImagePreviewManager.setHoverPreviewActive(false)
 			backendBridge.setPreviewHoverPaused(false)
 		}
@@ -972,27 +973,27 @@ class XclipsenIrcBridgeClient : ClientModInitializer {
 
 		if (pendingEspScreenOpen) {
 			pendingEspScreenOpen = false
-			openEspScreen(client, client.screen)
+			openEspScreen(client, client.gui.screen())
 		}
 
 		if (pendingWaypointScreenOpen) {
 			pendingWaypointScreenOpen = false
-			openWaypointScreen(client, client.screen)
+			openWaypointScreen(client, client.gui.screen())
 		}
 
 		if (pendingProfilesScreenOpen) {
 			pendingProfilesScreenOpen = false
-			openProfilesScreen(client, client.screen)
+			openProfilesScreen(client, client.gui.screen())
 		}
 
 		if (pendingHudEditorOpen) {
 			pendingHudEditorOpen = false
-			openHudEditor(client, client.screen)
+			openHudEditor(client, client.gui.screen())
 		}
 
 		if (pendingDailiesScreenOpen) {
 			pendingDailiesScreenOpen = false
-			openDailiesScreen(client, client.screen)
+			openDailiesScreen(client, client.gui.screen())
 		}
 
 		// Last, because it may leave the server.
@@ -1077,7 +1078,7 @@ class XclipsenIrcBridgeClient : ClientModInitializer {
 		}
 
 		client.execute {
-			client.setScreen(XclipsenConfigScreen(client.screen, this))
+			client.gui.setScreen(XclipsenConfigScreen(client.gui.screen(), this))
 		}
 	}
 
@@ -1087,7 +1088,7 @@ class XclipsenIrcBridgeClient : ClientModInitializer {
 
 	private fun openEspScreen(client: Minecraft?, parent: Screen?) {
 		if (client == null) return
-		client.execute { client.setScreen(CustomEspScreen(parent, this)) }
+		client.execute { client.gui.setScreen(CustomEspScreen(parent, this)) }
 	}
 
 	fun openWaypointEditorScreen(parent: Screen?) {
@@ -1096,7 +1097,7 @@ class XclipsenIrcBridgeClient : ClientModInitializer {
 
 	private fun openWaypointScreen(client: Minecraft?, parent: Screen?) {
 		if (client == null) return
-		client.execute { client.setScreen(WaypointScreen(parent, this)) }
+		client.execute { client.gui.setScreen(WaypointScreen(parent, this)) }
 	}
 
 	fun openProfilesEditorScreen(parent: Screen?) {
@@ -1105,7 +1106,7 @@ class XclipsenIrcBridgeClient : ClientModInitializer {
 
 	private fun openProfilesScreen(client: Minecraft?, parent: Screen?) {
 		if (client == null) return
-		client.execute { client.setScreen(ProfilesScreen(parent, this)) }
+		client.execute { client.gui.setScreen(ProfilesScreen(parent, this)) }
 	}
 
 	fun openDailiesScreen(parent: Screen?) {
@@ -1132,7 +1133,7 @@ class XclipsenIrcBridgeClient : ClientModInitializer {
 
 		client.execute {
 			try {
-				client.setScreen(XclipsenHudEditorScreen(parent, this))
+				client.gui.setScreen(XclipsenHudEditorScreen(parent, this))
 			} catch (error: LinkageError) {
 				LOGGER.error("Failed to load the HUD editor classes", error)
 				client.player?.sendSystemMessage(Component.literal("Xclipsen HUD editor could not be loaded. Restart Minecraft after updating the mod."))

@@ -1,5 +1,6 @@
 package de.xclipsen.ircbridge
 
+import de.xclipsen.ircbridge.mixin.DataComponentPatchAccessor
 import net.minecraft.core.component.DataComponentType
 import net.minecraft.core.component.DataComponents
 import net.minecraft.world.item.ItemStack
@@ -38,11 +39,11 @@ object ItemUpdateFixFeature {
 		val firstPatch = first.componentsPatch
 		val secondPatch = second.componentsPatch
 		if (firstPatch === secondPatch) return true
-		for (entry in firstPatch.entrySet()) {
-			if (!sameComponent(entry.key, first, second)) return false
+		for (type in ((firstPatch as Any) as DataComponentPatchAccessor).xclipsenMap().keys) {
+			if (!sameComponent(type, first, second)) return false
 		}
-		for (entry in secondPatch.entrySet()) {
-			if (!sameComponent(entry.key, first, second)) return false
+		for (type in ((secondPatch as Any) as DataComponentPatchAccessor).xclipsenMap().keys) {
+			if (!sameComponent(type, first, second)) return false
 		}
 		return true
 	}

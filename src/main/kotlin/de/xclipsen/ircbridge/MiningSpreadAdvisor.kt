@@ -45,6 +45,8 @@ import kotlin.math.min
  * follow-up first swaps the two.
  */
 object MiningSpreadAdvisor {
+	private val geometryBuffers = XclipsenGeometryBuffers()
+	private val geometryBuffers2 = XclipsenGeometryBuffers()
 	/** [state] is the block when it was picked; any change there (mined, or Mithril replaced by Titanium) ends the pick. */
 	data class Pick(val pos: BlockPos, val state: BlockState, val expectedBlocks: Double, val ticks: Int?, val score: Double)
 
@@ -467,7 +469,7 @@ object MiningSpreadAdvisor {
 		val follow = followUp?.takeIf { config.miningSpreadAdvisorFollowUp }
 		val cameraPos = context.levelState().cameraRenderState.pos
 		val matrices = context.poseStack()
-		val consumers = context.bufferSource()
+		val consumers = geometryBuffers.begin(context)
 		val lineLayer = XclipsenRenderLayers.getXrayLine(LINE_WIDTH.toDouble())
 		// Visible Faces mode tints only the open faces with depth testing, so just the part in sight is coloured.
 		val faceMode = config.miningSpreadAdvisorFaceOverlay
@@ -502,8 +504,6 @@ object MiningSpreadAdvisor {
 				XclipsenWorldRenderUtils.drawLine(matrices.last(), lines, Vec3.atCenterOf(first.pos), Vec3.atCenterOf(it.pos), followChannels.red, followChannels.green, followChannels.blue, TRACER_ALPHA, LINE_WIDTH)
 			}
 		}
-		consumers.endBatch(fillLayer)
-		consumers.endBatch(lineLayer)
 		matrices.popPose()
 		XclipsenWorldRenderUtils.drawWorldLabel(context, bestLabel, Vec3.atCenterOf(first.pos).add(0.0, LABEL_HEIGHT, 0.0), color = LABEL_COLOR)
 		follow?.let { XclipsenWorldRenderUtils.drawWorldLabel(context, followUpLabel, Vec3.atCenterOf(it.pos).add(0.0, LABEL_HEIGHT, 0.0), color = NEXT_LABEL_COLOR) }
@@ -514,7 +514,7 @@ object MiningSpreadAdvisor {
 		val target = travel ?: return
 		val cameraPos = context.levelState().cameraRenderState.pos
 		val matrices = context.poseStack()
-		val consumers = context.bufferSource()
+		val consumers = geometryBuffers2.begin(context)
 		val lineLayer = XclipsenRenderLayers.getXrayLine(LINE_WIDTH.toDouble())
 		val lines = consumers.getBuffer(lineLayer)
 		val channels = ClientColor.rgbFloatChannels(TRAVEL_COLOR)
@@ -523,7 +523,6 @@ object MiningSpreadAdvisor {
 		XclipsenWorldRenderUtils.drawBox(matrices.last(), lines, AABB(target).inflate(BOX_INFLATE), channels.red, channels.green, channels.blue, 1.0f, LINE_WIDTH)
 		val tracerStart = XclipsenWorldRenderUtils.crosshairStart(context, cameraPos, TRACER_START_OFFSET)
 		XclipsenWorldRenderUtils.drawLine(matrices.last(), lines, tracerStart, Vec3.atCenterOf(target), channels.red, channels.green, channels.blue, TRACER_ALPHA, LINE_WIDTH)
-		consumers.endBatch(lineLayer)
 		matrices.popPose()
 		XclipsenWorldRenderUtils.drawWorldLabel(context, travelLabel, Vec3.atCenterOf(target).add(0.0, LABEL_HEIGHT, 0.0), color = TRAVEL_LABEL_COLOR)
 	}

@@ -1,5 +1,6 @@
 package de.xclipsen.ircbridge
 
+import com.mojang.blaze3d.platform.InputConstants
 import net.minecraft.client.Minecraft
 import net.minecraft.client.gui.GuiGraphicsExtractor
 import net.minecraft.client.gui.screens.ChatScreen
@@ -27,7 +28,7 @@ object XclipsenHudManager {
 	)
 
 	fun render(context: GuiGraphicsExtractor) {
-		if (Minecraft.getInstance().screen is XclipsenHudEditorScreen) {
+		if (Minecraft.getInstance().gui.screen() is XclipsenHudEditorScreen) {
 			return
 		}
 
@@ -41,11 +42,11 @@ object XclipsenHudManager {
 	 * Returns true if the click was consumed (prevents the screen from also handling it).
 	 */
 	fun handleScreenClick(mouseX: Int, mouseY: Int, button: Int): Boolean {
-		if (button != 0) return false
+		if (button != InputConstants.MOUSE_BUTTON_LEFT) return false
 		val client = Minecraft.getInstance()
 		// Don't intercept clicks inside our own editor or config screens
-		if (client.screen is XclipsenHudEditorScreen) return false
-		if (client.screen is ChatScreen && IrcChatTabHudElement.handleClick(mouseX, mouseY)) return true
+		if (client.gui.screen() is XclipsenHudEditorScreen) return false
+		if (client.gui.screen() is ChatScreen && IrcChatTabHudElement.handleClick(mouseX, mouseY)) return true
 		return HideonleafShardTrackerHudElement.handleClick(mouseX, mouseY)
 	}
 

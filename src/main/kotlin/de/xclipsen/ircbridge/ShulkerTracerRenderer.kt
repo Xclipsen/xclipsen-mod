@@ -9,6 +9,7 @@ import net.minecraft.world.phys.Vec3
 import java.util.UUID
 
 object ShulkerTracerRenderer {
+	private val geometryBuffers = XclipsenGeometryBuffers()
 	private val completedShulkerIds = LinkedHashSet<UUID>()
 	private var lastWorld: ClientLevel? = null
 	private var cachedShulkers: List<Shulker> = emptyList()
@@ -42,7 +43,7 @@ object ShulkerTracerRenderer {
 
 		val client = Minecraft.getInstance()
 		val world = client.level ?: return
-		if (client.player == null || client.options.hideGui) {
+		if (client.player == null || client.gui.hud.isHidden()) {
 			return
 		}
 
@@ -69,7 +70,7 @@ object ShulkerTracerRenderer {
 	fun markCurrentTargetCompleted() {
 		val client = Minecraft.getInstance()
 		val world = client.level ?: return
-		val cameraPos = client.gameRenderer.mainCamera.position()
+		val cameraPos = client.gameRenderer.mainCamera().position()
 		val nextTarget = buildNearestShulkerPath(
 			cameraPos,
 			currentAvailableShulkers(world, XclipsenWorldRenderUtils.partialTick(client)).filterNot { completedShulkerIds.contains(it.id) },
@@ -127,7 +128,7 @@ object ShulkerTracerRenderer {
 		matrices.translate(-cameraPos.x, -cameraPos.y, -cameraPos.z)
 		val entry = matrices.last()
 		val renderLayer = XclipsenRenderLayers.getXrayLine(width.toDouble())
-		val consumer = context.bufferSource().getBuffer(renderLayer)
+		val consumer = geometryBuffers.begin(context).getBuffer(renderLayer)
 		consumer.addVertex(entry, start.x.toFloat(), start.y.toFloat(), start.z.toFloat())
 			.setColor(red, green, blue, alpha)
 			.setNormal(entry, normalX, normalY, normalZ)
@@ -136,7 +137,6 @@ object ShulkerTracerRenderer {
 			.setColor(red, green, blue, alpha)
 			.setNormal(entry, normalX, normalY, normalZ)
 			.setLineWidth(width)
-		context.bufferSource().endBatch(renderLayer)
 		matrices.popPose()
 	}
 

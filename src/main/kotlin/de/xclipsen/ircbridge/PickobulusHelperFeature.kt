@@ -12,6 +12,7 @@ import net.minecraft.world.phys.HitResult
 import net.minecraft.world.phys.Vec3
 
 object PickobulusHelperFeature {
+	private val geometryBuffers = XclipsenGeometryBuffers()
 	private val predictedBlocks = linkedSetOf<BlockPos>()
 	/** Learned chance per predicted block once [PickobulusLearning] has enough uses; empty while the fixed rule is shown. */
 	private val learnedChances = HashMap<BlockPos, Double>()
@@ -96,7 +97,7 @@ object PickobulusHelperFeature {
 
 		val cameraPos = context.levelState().cameraRenderState.pos
 		val matrices = context.poseStack()
-		val consumers = context.bufferSource()
+		val consumers = geometryBuffers.begin(context)
 		val layer = RenderTypes.lines()
 		val consumer = consumers.getBuffer(layer)
 
@@ -119,7 +120,6 @@ object PickobulusHelperFeature {
 				LINE_WIDTH.toFloat(),
 			)
 		}
-		consumers.endBatch(layer)
 		matrices.popPose()
 	}
 

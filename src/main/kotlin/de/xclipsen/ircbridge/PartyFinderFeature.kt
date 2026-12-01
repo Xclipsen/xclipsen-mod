@@ -36,7 +36,7 @@ object PartyFinderFeature {
 			"parties=${parties.size}, cachedPlayers=${statsCache.size}, pending=${pendingStats.size}"
 
 	fun onTick(client: Minecraft) {
-		val screen = client.screen as? AbstractContainerScreen<*> ?: return
+		val screen = client.gui.screen() as? AbstractContainerScreen<*> ?: return
 		if (!isEnabled() || !isPartyFinderScreen(screen)) {
 			return
 		}
@@ -104,7 +104,7 @@ object PartyFinderFeature {
 		if (!inPartyFinder) {
 			return
 		}
-		val screen = Minecraft.getInstance().screen as? AbstractContainerScreen<*> ?: return
+		val screen = Minecraft.getInstance().gui.screen() as? AbstractContainerScreen<*> ?: return
 		if (isPartyFinderScreen(screen)) {
 			scanCurrentScreen(screen)
 		}

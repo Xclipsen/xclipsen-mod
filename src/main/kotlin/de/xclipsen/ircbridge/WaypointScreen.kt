@@ -13,7 +13,7 @@ import net.minecraft.network.chat.Component
 import net.minecraft.world.phys.BlockHitResult
 import java.io.IOException
 import java.util.UUID
-import org.lwjgl.glfw.GLFW
+import com.mojang.blaze3d.platform.InputConstants
 
 class WaypointScreen(
 	private val parent: Screen?,
@@ -76,10 +76,10 @@ class WaypointScreen(
 			),
 		)
 		shareButton = button("Import/Export", tooltip = "Share the waypoints of this island through the clipboard.") {
-			minecraft.setScreen(WaypointShareScreen(this, mod, selectedIsland))
+			minecraft.gui.setScreen(WaypointShareScreen(this, mod, selectedIsland))
 		}
 		optionsButton = button("Options", tooltip = "Default type, route line, ordered group, and chat settings.") {
-			minecraft.setScreen(WaypointOptionsScreen(this, working) { markDirty() })
+			minecraft.gui.setScreen(WaypointOptionsScreen(this, working) { markDirty() })
 		}
 		moduleToggle = addRenderableWidget(
 			XclipsenToggleButton(
@@ -182,11 +182,11 @@ class WaypointScreen(
 			updateButtons()
 			return true
 		}
-		if (input.key() == GLFW.GLFW_KEY_UP && selectedWaypoint() != null) {
+		if (input.key() == InputConstants.KEY_UP && selectedWaypoint() != null) {
 			moveWaypoint(-1)
 			return true
 		}
-		if (input.key() == GLFW.GLFW_KEY_DOWN && selectedWaypoint() != null) {
+		if (input.key() == InputConstants.KEY_DOWN && selectedWaypoint() != null) {
 			moveWaypoint(1)
 			return true
 		}
@@ -328,7 +328,7 @@ class WaypointScreen(
 			it.z = pos?.z ?: 0
 			it.name = "Waypoint ${group.waypoints.size + 1}"
 		}
-		minecraft.setScreen(WaypointEditScreen(this, waypoint, creating = true) { edited ->
+		minecraft.gui.setScreen(WaypointEditScreen(this, waypoint, creating = true) { edited ->
 			group.waypoints += edited
 			expandedGroups += group
 			selectedGroupIndex = groups.indexOf(group)
@@ -344,7 +344,7 @@ class WaypointScreen(
 		}
 		val waypoint = selectedWaypoint()
 		if (waypoint == null) {
-			minecraft.setScreen(WaypointGroupEditScreen(this, group) { edited ->
+			minecraft.gui.setScreen(WaypointGroupEditScreen(this, group) { edited ->
 				val index = groups.indexOf(group)
 				if (index >= 0) {
 					groups[index] = edited
@@ -356,7 +356,7 @@ class WaypointScreen(
 			})
 		} else {
 			val waypointIndex = selectedWaypointIndex
-			minecraft.setScreen(WaypointEditScreen(this, waypoint, creating = false) { edited ->
+			minecraft.gui.setScreen(WaypointEditScreen(this, waypoint, creating = false) { edited ->
 				if (waypointIndex in group.waypoints.indices) group.waypoints[waypointIndex] = edited
 				selectedWaypointIndex = waypointIndex
 				markDirty()
@@ -412,7 +412,7 @@ class WaypointScreen(
 		try {
 			mod.saveAndApplyConfig(working.copy().also(DailiesFeature::adoptLiveState))
 			(parent as? XclipsenConfigScreen)?.refreshAfterExternalConfigChange()
-			minecraft.setScreen(parent)
+			minecraft.gui.setScreen(parent)
 		} catch (_: IOException) {
 			status = "Failed to save waypoint settings."
 		}
@@ -420,12 +420,12 @@ class WaypointScreen(
 
 	private fun requestClose() {
 		if (!dirty) {
-			minecraft.setScreen(parent)
+			minecraft.gui.setScreen(parent)
 			return
 		}
-		minecraft.setScreen(
+		minecraft.gui.setScreen(
 			ConfirmScreen(
-				{ discard -> minecraft.setScreen(if (discard) parent else this) },
+				{ discard -> minecraft.gui.setScreen(if (discard) parent else this) },
 				Component.literal("Discard waypoint changes?"),
 				Component.literal("Unsaved waypoint changes will be lost."),
 				Component.literal("Discard"),

@@ -8,6 +8,7 @@ import net.minecraft.client.gui.GuiGraphicsExtractor
 import net.minecraft.client.gui.screens.Screen
 import net.minecraft.network.chat.ClickEvent
 import net.minecraft.network.chat.Component
+import net.minecraft.network.chat.TextColor
 import net.minecraft.network.chat.HoverEvent
 import org.slf4j.LoggerFactory
 import java.io.IOException
@@ -319,7 +320,7 @@ object DailiesFeature {
 		if (ticks % SAVE_INTERVAL_TICKS == 0) {
 			saveProgress()
 			// Settings changed outside the dailies screens (a learned attract time) are written once no screen is open.
-			if (settingsDirty && client.screen == null) flushSettings()
+			if (settingsDirty && client.gui.screen() == null) flushSettings()
 		}
 		if (!config.dailiesModuleEnabled) {
 			if (hudLines.isNotEmpty()) hudLines = emptyList()
@@ -499,9 +500,9 @@ object DailiesFeature {
 			.append(Component.literal(if (contest.nextNeed > 0) ", next bracket needs +${contest.nextNeed})" else ")").withStyle(ChatFormatting.GRAY))
 		client.player?.sendSystemMessage(message)
 		if (config.dailiesReminderTitleEnabled) {
-			client.gui.setTimes(5, REMINDER_TITLE_STAY_TICKS, 10)
-			client.gui.setSubtitle(Component.literal("$left left in ${contest.host}'s contest").withStyle(ChatFormatting.WHITE))
-			client.gui.setTitle(Component.literal("LATHER HONEY TREES").withStyle(ChatFormatting.GOLD, ChatFormatting.BOLD))
+			client.gui.hud.setTimes(5, REMINDER_TITLE_STAY_TICKS, 10)
+			client.gui.hud.setSubtitle(Component.literal("$left left in ${contest.host}'s contest").withStyle(ChatFormatting.WHITE))
+			client.gui.hud.setTitle(Component.literal("LATHER HONEY TREES").withStyle(ChatFormatting.GOLD, ChatFormatting.BOLD))
 		}
 		SoundCatalog.playMaster(config.dailiesReminderSoundId, config.dailiesReminderSoundPitch, config.dailiesReminderSoundVolume)
 		lastEvent = "honey-advice"
@@ -566,7 +567,7 @@ object DailiesFeature {
 		val config = config() ?: return "Xclipsen is not ready yet."
 		if (!config.dailiesModuleEnabled) return "Enable the Dailies module in MISC first."
 		if (client.player == null) return "Join a world before opening the Dailies."
-		client.setScreen(DailiesScreen(parent))
+		client.gui.setScreen(DailiesScreen(parent))
 		return null
 	}
 
@@ -631,9 +632,9 @@ object DailiesFeature {
 			})
 		client.player?.sendSystemMessage(message)
 		if (config.dailiesReminderTitleEnabled) {
-			client.gui.setTimes(5, REMINDER_TITLE_STAY_TICKS, 10)
-			client.gui.setSubtitle(Component.literal(names).withStyle(ChatFormatting.WHITE))
-			client.gui.setTitle(Component.literal(if (ready.size == 1) "DAILY READY" else "DAILIES READY").withStyle(ChatFormatting.AQUA, ChatFormatting.BOLD))
+			client.gui.hud.setTimes(5, REMINDER_TITLE_STAY_TICKS, 10)
+			client.gui.hud.setSubtitle(Component.literal(names).withStyle(ChatFormatting.WHITE))
+			client.gui.hud.setTitle(Component.literal(if (ready.size == 1) "DAILY READY" else "DAILIES READY").withStyle(ChatFormatting.AQUA, ChatFormatting.BOLD))
 		}
 		SoundCatalog.playMaster(config.dailiesReminderSoundId, config.dailiesReminderSoundPitch, config.dailiesReminderSoundVolume)
 	}
@@ -673,7 +674,7 @@ object DailiesFeature {
 			HudLine("Dailies: ", HUD_LABEL, "${open.size} open", HUD_VALUE)
 		}
 		val body = ArrayList<HudLine>()
-		if (honey != null) body += HudLine(" Honey Trees: ", HUD_TEXT, honey.first, ClientColor.argb(honey.second.color ?: 0x55FFFF, 255))
+		if (honey != null) body += HudLine(" Honey Trees: ", HUD_TEXT, honey.first, ClientColor.argb(TextColor.fromLegacyFormat(honey.second)?.value ?: 0x55FFFF, 255))
 		open.sortedWith(compareBy<Task> { it.group.ordinal }.thenBy { it.name }).forEach { task ->
 			val count = if (task.target > 1) " ${currentProgress(task, now)}/${task.target}" else ""
 			body += HudLine(" ${task.name}", HUD_TEXT, count, HUD_MUTED)
@@ -701,11 +702,11 @@ object DailiesFeature {
 		hudLines = lines
 	}
 
-	private val HUD_LABEL = ClientColor.argb(ChatFormatting.YELLOW.color ?: 0xFFFF55, 255)
-	private val HUD_VALUE = ClientColor.argb(ChatFormatting.AQUA.color ?: 0x55FFFF, 255)
-	private val HUD_READY = ClientColor.argb(ChatFormatting.GREEN.color ?: 0x55FF55, 255)
-	private val HUD_TEXT = ClientColor.argb(ChatFormatting.WHITE.color ?: 0xFFFFFF, 255)
-	private val HUD_MUTED = ClientColor.argb(ChatFormatting.GRAY.color ?: 0xAAAAAA, 255)
+	private val HUD_LABEL = ClientColor.argb(TextColor.fromLegacyFormat(ChatFormatting.YELLOW)?.value ?: 0xFFFF55, 255)
+	private val HUD_VALUE = ClientColor.argb(TextColor.fromLegacyFormat(ChatFormatting.AQUA)?.value ?: 0x55FFFF, 255)
+	private val HUD_READY = ClientColor.argb(TextColor.fromLegacyFormat(ChatFormatting.GREEN)?.value ?: 0x55FF55, 255)
+	private val HUD_TEXT = ClientColor.argb(TextColor.fromLegacyFormat(ChatFormatting.WHITE)?.value ?: 0xFFFFFF, 255)
+	private val HUD_MUTED = ClientColor.argb(TextColor.fromLegacyFormat(ChatFormatting.GRAY)?.value ?: 0xAAAAAA, 255)
 
 	private val EXAMPLE_HUD = listOf(
 		HudLine("Dailies: ", HUD_LABEL, "3 open", HUD_VALUE),

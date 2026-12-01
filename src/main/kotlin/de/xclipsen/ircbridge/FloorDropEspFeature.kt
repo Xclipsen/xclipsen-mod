@@ -13,6 +13,7 @@ import net.minecraft.world.phys.Vec3
 import kotlin.math.sqrt
 
 object FloorDropEspFeature {
+	private val geometryBuffers = XclipsenGeometryBuffers()
 	private var dropGroups: List<List<Int>> = emptyList()
 	private var candidateDisplayCount = 0
 
@@ -57,7 +58,7 @@ object FloorDropEspFeature {
 		val client = Minecraft.getInstance()
 		val world = client.level ?: return
 		val player = client.player ?: return
-		if (client.options.hideGui) {
+		if (client.gui.hud.isHidden()) {
 			return
 		}
 
@@ -78,7 +79,7 @@ object FloorDropEspFeature {
 
 		val cameraPos = context.levelState().cameraRenderState.pos
 		val matrices = context.poseStack()
-		val consumers = context.bufferSource()
+		val consumers = geometryBuffers.begin(context)
 		val lineLayer = XclipsenRenderLayers.getXrayLine(OUTLINE_WIDTH)
 		val fillLayer = XclipsenRenderLayers.getXrayFill()
 
@@ -125,8 +126,6 @@ object FloorDropEspFeature {
 			)
 		}
 
-		consumers.endBatch(fillLayer)
-		consumers.endBatch(lineLayer)
 		matrices.popPose()
 	}
 

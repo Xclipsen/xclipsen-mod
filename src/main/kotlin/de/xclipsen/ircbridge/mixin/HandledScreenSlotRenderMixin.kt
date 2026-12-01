@@ -21,7 +21,7 @@ abstract class HandledScreenSlotRenderMixin<T : AbstractContainerMenu> {
 		PartyFinderFeature.beforeDrawSlot(context, this as AbstractContainerScreen<*>, slot)
 	}
 
-	@ModifyVariable(method = ["extractSlot"], at = At("STORE"), ordinal = 0)
+	@ModifyVariable(method = ["extractSlot"], at = [At("STORE")], ordinal = 0)
 	private fun xclipsenReplaceRememberedSuperpairsItem(original: ItemStack, context: GuiGraphicsExtractor, slot: Slot): ItemStack {
 		return ExperimentationTableFeature.replaceSuperpairsItem(this as AbstractContainerScreen<*>, slot, original)
 	}

@@ -30,6 +30,7 @@ import kotlin.math.max
  * Purely observes block updates the server already sends; nothing is sent to the server.
  */
 object MiningSpreadFeature {
+	private val geometryBuffers = XclipsenGeometryBuffers()
 	private val outputDir: Path = MiningDataWriter.directory("mining-spread")
 	private val modelPath: Path = outputDir.resolve("model.json")
 
@@ -216,7 +217,7 @@ object MiningSpreadFeature {
 		if (spread == null && shownPreview.isEmpty()) return
 		val cameraPos = context.levelState().cameraRenderState.pos
 		val matrices = context.poseStack()
-		val consumers = context.bufferSource()
+		val consumers = geometryBuffers.begin(context)
 		// The marked blocks sit inside the wall around the mined block, so they are drawn through it like Custom ESP boxes.
 		val layer = XclipsenRenderLayers.getXrayLine(LINE_WIDTH.toDouble())
 		val fillLayer = XclipsenRenderLayers.getXrayFill()
@@ -245,8 +246,6 @@ object MiningSpreadFeature {
 				XclipsenWorldRenderUtils.drawBox(matrices.last(), consumer, AABB(pos).inflate(SPREAD_INFLATE), spreadChannels.red, spreadChannels.green, spreadChannels.blue, 1.0f, LINE_WIDTH)
 			}
 		}
-		consumers.endBatch(fillLayer)
-		consumers.endBatch(layer)
 		matrices.popPose()
 	}
 
@@ -527,7 +526,7 @@ object MiningSpreadFeature {
 
 	/** Reads "Mining Spread 259" from the Mining Stats item of the SkyBlock stats menu the player opened. */
 	private fun readSpreadFromMenu(client: Minecraft) {
-		val screen = client.screen as? AbstractContainerScreen<*> ?: return
+		val screen = client.gui.screen() as? AbstractContainerScreen<*> ?: return
 		for (slot in screen.menu.slots) {
 			val lore = slot.item.get(DataComponents.LORE)?.lines() ?: continue
 			var found = false

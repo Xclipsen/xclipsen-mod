@@ -110,24 +110,24 @@ class MinigameController(
 	}
 
 	fun openFromCommand() {
-		if (client().screen is ContainerScreen && client().screen !is ChestLikeScreen) {
+		if (client().gui.screen() is ContainerScreen && client().gui.screen() !is ChestLikeScreen) {
 			feedback("Close the server container before opening minigames.", error = true)
 			return
 		}
 		if (activeGame != null) openActiveMatch(null) else openMainMenu(null)
 	}
 
-	fun openMainMenu(parent: Screen? = client().screen) {
-		client().execute { client().setScreen(MinigameMainMenuScreen(parent, this)) }
+	fun openMainMenu(parent: Screen? = client().gui.screen()) {
+		client().execute { client().gui.setScreen(MinigameMainMenuScreen(parent, this)) }
 	}
 
-	fun openActiveMatch(parent: Screen? = client().screen) {
+	fun openActiveMatch(parent: Screen? = client().gui.screen()) {
 		val game = activeGame
 		if (game == null) {
 			openMainMenu(parent)
 		} else {
 			val returnScreen = parent ?: MinigameMainMenuScreen(null, this)
-			client().execute { client().setScreen(TicTacToeScreen(returnScreen, game)) }
+			client().execute { client().gui.setScreen(TicTacToeScreen(returnScreen, game)) }
 		}
 	}
 
@@ -158,7 +158,7 @@ class MinigameController(
 			dispatch(generation) {
 				if (result.ok) {
 					feedback("Invite sent to $targetUsername.")
-					client().setScreen(null)
+					client().gui.setScreen(null)
 				} else {
 					feedback(result.error, error = true)
 				}
@@ -389,8 +389,8 @@ class MinigameController(
 		current?.updateMatch(match)
 		if (current != null) {
 			activeGame = null
-			if ((client().screen as? TicTacToeScreen)?.belongsTo(match.matchId) == true) {
-				client().setScreen((client().screen as TicTacToeScreen).parentScreen())
+			if ((client().gui.screen() as? TicTacToeScreen)?.belongsTo(match.matchId) == true) {
+				client().gui.setScreen((client().gui.screen() as TicTacToeScreen).parentScreen())
 			}
 		}
 
@@ -407,7 +407,7 @@ class MinigameController(
 	}
 
 	private fun openMatchFromNetworkEvent() {
-		val currentScreen = client().screen
+		val currentScreen = client().gui.screen()
 		if (currentScreen == null || currentScreen is ChestLikeScreen) {
 			openActiveMatch(currentScreen)
 		} else {
