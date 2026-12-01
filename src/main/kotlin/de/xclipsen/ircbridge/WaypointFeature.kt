@@ -86,6 +86,8 @@ class XclipsenWaypointGroup {
 	@JvmField var ordered: Boolean = false
 	@JvmField var renderThroughWalls: Boolean = true
 	@JvmField var waypointType: String = XclipsenWaypointType.WAYPOINT.serializedName
+	/** Waypoints of this group closer than this many blocks to the camera are not drawn; 0 keeps them always visible. */
+	@JvmField var hideWithinBlocks: Int = 0
 	@JvmField var waypoints: MutableList<XclipsenWaypoint> = mutableListOf()
 
 	fun copy(): XclipsenWaypointGroup = XclipsenWaypointGroup().also {
@@ -94,6 +96,7 @@ class XclipsenWaypointGroup {
 		it.ordered = ordered
 		it.renderThroughWalls = renderThroughWalls
 		it.waypointType = waypointType
+		it.hideWithinBlocks = hideWithinBlocks
 		it.waypoints = waypoints.map(XclipsenWaypoint::copy).toMutableList()
 	}
 }
@@ -147,6 +150,7 @@ object WaypointFeature {
 		val ordered: Boolean,
 		val throughWalls: Boolean,
 		val type: XclipsenWaypointType,
+		val hideWithinSquared: Double,
 		val waypoints: List<RuntimeWaypoint>,
 		var currentIndex: Int = 0,
 	) {
@@ -166,6 +170,7 @@ object WaypointFeature {
 		val blue: Float,
 		val orderedNumber: Int? = null,
 		val temporary: Boolean = false,
+		val hideWithinSquared: Double = 0.0,
 	) {
 		val cullBox: AABB = if (type.hasBeacon) {
 			AABB(waypoint.x.toDouble(), waypoint.y.toDouble(), waypoint.z.toDouble(), waypoint.x + 1.0, max(BEACON_MAX_Y, waypoint.y + 1.0), waypoint.z + 1.0)
@@ -215,6 +220,7 @@ object WaypointFeature {
 				it.ordered = sourceGroup.ordered
 				it.renderThroughWalls = sourceGroup.renderThroughWalls
 				it.waypointType = XclipsenWaypointType.from(sourceGroup.waypointType).serializedName
+				it.hideWithinBlocks = sourceGroup.hideWithinBlocks.coerceIn(0, MAX_HIDE_WITHIN_BLOCKS)
 				it.waypoints = waypoints
 			}
 			waypointCount += waypoints.size
@@ -257,6 +263,7 @@ object WaypointFeature {
 				group.ordered,
 				group.renderThroughWalls,
 				XclipsenWaypointType.from(group.waypointType),
+				group.hideWithinBlocks.coerceIn(0, MAX_HIDE_WITHIN_BLOCKS).let { (it * it).toDouble() },
 				runtimeWaypoints,
 				currentIndex = previousProgress[Triple(island, islandGroups.size, group.name)]
 					?.takeIf { it in runtimeWaypoints.indices } ?: 0,
@@ -362,8 +369,10 @@ object WaypointFeature {
 		val pose = matrices.last()
 		var renderedMarkers = 0
 		for (candidate in renderCandidates) {
-			if (!frustum.isVisible(candidate.cullBox)) continue
 			val waypoint = candidate.waypoint
+			// The selection is cached per chunk, so the group's hide range is checked against the live camera position every frame.
+			if (candidate.hideWithinSquared > 0.0 && waypoint.center.distanceToSqr(cameraPos) < candidate.hideWithinSquared) continue
+			if (!frustum.isVisible(candidate.cullBox)) continue
 			if (candidate.type.hasFill) {
 				val consumer = fillConsumer(candidate.throughWalls)
 				XclipsenWorldRenderUtils.drawFilledBox(
@@ -453,6 +462,7 @@ object WaypointFeature {
 			groupJson.addProperty("ordered", group.ordered)
 			groupJson.addProperty("renderThroughWalls", group.renderThroughWalls)
 			groupJson.addProperty("waypointType", XclipsenWaypointType.from(group.waypointType).serializedName)
+			groupJson.addProperty("hideWithinBlocks", group.hideWithinBlocks)
 			val waypointsJson = JsonArray()
 			for (waypoint in group.waypoints) {
 				val rgb = ClientColor.parseRgb(waypoint.colorHex) ?: DEFAULT_RGB
@@ -700,6 +710,7 @@ object WaypointFeature {
 			channels?.green ?: waypoint.green,
 			channels?.blue ?: waypoint.blue,
 			orderedNumber,
+			hideWithinSquared = hideWithinSquared,
 		)
 	}
 
@@ -897,6 +908,7 @@ object WaypointFeature {
 				group.ordered = if (legacy) true else objectValue?.boolean("ordered") ?: false
 				group.renderThroughWalls = objectValue?.boolean("renderThroughWalls") ?: true
 				group.waypointType = XclipsenWaypointType.from(objectValue?.string("waypointType")).serializedName
+				group.hideWithinBlocks = (objectValue?.int("hideWithinBlocks") ?: 0).coerceIn(0, MAX_HIDE_WITHIN_BLOCKS)
 				group.waypoints = waypoints
 			}
 			total += waypoints.size
@@ -1110,6 +1122,7 @@ object WaypointFeature {
 	const val MAX_WAYPOINTS_PER_GROUP = 2_048
 	const val MAX_GROUP_NAME_LENGTH = 64
 	const val MAX_WAYPOINT_NAME_LENGTH = 64
+	const val MAX_HIDE_WITHIN_BLOCKS = 64
 	const val MIN_COORDINATE = -30_000_000
 	const val MAX_COORDINATE = 30_000_000
 	const val MIN_Y = -2_048

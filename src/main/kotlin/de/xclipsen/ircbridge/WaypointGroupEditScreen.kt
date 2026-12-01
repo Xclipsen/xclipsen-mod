@@ -5,6 +5,7 @@ import net.minecraft.client.gui.components.AbstractWidget
 import net.minecraft.client.gui.components.EditBox
 import net.minecraft.client.gui.screens.Screen
 import net.minecraft.network.chat.Component
+import kotlin.math.roundToInt
 
 class WaypointGroupEditScreen(
 	private val parent: WaypointScreen,
@@ -20,6 +21,7 @@ class WaypointGroupEditScreen(
 	private lateinit var orderedButton: XclipsenChipButton
 	private lateinit var wallsToggle: XclipsenToggleButton
 	private lateinit var typeButton: XclipsenChipButton
+	private lateinit var hideWithinSlider: XclipsenSlider
 	private lateinit var cancelButton: XclipsenChipButton
 	private lateinit var applyButton: XclipsenChipButton
 
@@ -52,6 +54,16 @@ class WaypointGroupEditScreen(
 				{ XclipsenWaypointType.from(working.waypointType).displayName },
 				{ working.waypointType = XclipsenWaypointType.from(working.waypointType).next().serializedName },
 				tooltip = "Click to cycle the waypoint type.",
+			),
+		)
+		hideWithinSlider = addRenderableWidget(
+			XclipsenSlider(
+				"Distance",
+				{ 0.0..WaypointFeature.MAX_HIDE_WITHIN_BLOCKS.toDouble() },
+				1.0,
+				{ working.hideWithinBlocks.toDouble() },
+				{ working.hideWithinBlocks = it.roundToInt() },
+				{ hideWithinText(it.roundToInt()) },
 			),
 		)
 		cancelButton = addRenderableWidget(XclipsenChipButton.text("Cancel") { onClose() })
@@ -87,7 +99,7 @@ class WaypointGroupEditScreen(
 	private fun layoutWidgets() {
 		val frame = form.frame(font, width, height)
 		form.clampScroll(frame)
-		val rows: List<AbstractWidget> = listOf(nameField, orderedButton, wallsToggle, typeButton)
+		val rows: List<AbstractWidget> = listOf(nameField, orderedButton, wallsToggle, typeButton, hideWithinSlider)
 		for ((index, widget) in rows.withIndex()) form.place(frame, index, widget)
 		XclipsenScreenChrome.layoutFooter(frame.right, frame.bottom, cancelButton, applyButton)
 	}
@@ -100,13 +112,20 @@ class WaypointGroupEditScreen(
 		}
 		working.name = name.take(WaypointFeature.MAX_GROUP_NAME_LENGTH)
 		working.waypointType = XclipsenWaypointType.from(working.waypointType).serializedName
+		working.hideWithinBlocks = working.hideWithinBlocks.coerceIn(0, WaypointFeature.MAX_HIDE_WITHIN_BLOCKS)
 		onSave(working.copy())
 		minecraft.gui.setScreen(parent)
+	}
+
+	private fun hideWithinText(blocks: Int): String = when (blocks) {
+		0 -> "Off"
+		1 -> "1 block"
+		else -> "$blocks blocks"
 	}
 
 	private companion object {
 		const val MAX_PANEL_WIDTH = 470
 		const val MAX_PANEL_HEIGHT = 230
-		val LABELS = listOf("Group name", "Group type", "Through walls", "Waypoint type")
+		val LABELS = listOf("Group name", "Group type", "Through walls", "Waypoint type", "Hide within")
 	}
 }

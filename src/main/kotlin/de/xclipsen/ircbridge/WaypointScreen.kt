@@ -464,6 +464,7 @@ class WaypointScreen(
 				left.ordered == right.ordered &&
 				left.renderThroughWalls == right.renderThroughWalls &&
 				left.waypointType == right.waypointType &&
+				left.hideWithinBlocks == right.hideWithinBlocks &&
 				left.waypoints.size == right.waypoints.size &&
 				left.waypoints.indices.all { waypointIndex ->
 					val leftWaypoint = left.waypoints[waypointIndex]
