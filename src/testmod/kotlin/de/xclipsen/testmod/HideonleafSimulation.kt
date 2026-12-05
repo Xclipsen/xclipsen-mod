@@ -41,6 +41,14 @@ object HideonleafSimulation {
 	private val HUB_SERVERS = listOf("mega7B", "mega12C")
 
 	private const val SPAWNS_FILE = "xclipsen_hideonleaf_spawns.json"
+
+	/** Shulker cells seen on Hypixel Galatea with `/xclipsen dev hideonleaf scan` (2026-12-05); the ground is the block below. */
+	private val HYPIXEL_SHULKER_CELLS = listOf(
+		BlockPos(-532, 121, 41), BlockPos(-542, 114, -32), BlockPos(-542, 122, -12), BlockPos(-549, 116, -33),
+		BlockPos(-578, 126, 24), BlockPos(-582, 117, -46), BlockPos(-590, 122, -51), BlockPos(-596, 112, -39),
+		BlockPos(-601, 113, 14), BlockPos(-634, 115, 53), BlockPos(-660, 97, 62), BlockPos(-677, 120, 64),
+		BlockPos(-698, 102, 31),
+	)
 	private const val SPAWN_COUNT = 15
 	private const val SPAWN_MIN_SPACING = 32
 	private const val SPAWN_MAX_ATTEMPTS = 4000
@@ -53,20 +61,28 @@ object HideonleafSimulation {
 
 	private const val HITS_TO_WIN = 3
 	private const val BULLET_DELAY_TICKS = 30
-	private const val BULLET_SPEED = 0.15
-	private const val DEFLECTED_SPEED = 0.6
+	/** Measured on Hypixel: the first bullet leaves about 50 ticks after the 10-tick opening. */
+	private const val FIRST_BULLET_DELAY_TICKS = 60
+	/** Hypixel opens a Hideonleaf to peek 50 (half open); the client animates it at 0.05 per tick. */
+	private const val OPEN_PEEK = 50
+	/** A bullet that is this much farther from the shulker than the player has flown past them. */
+	private const val PASS_MARGIN = 3.0
+	/** Measured on Hypixel: about 0.20 blocks per tick both ways. */
+	private const val BULLET_SPEED = 0.2
+	private const val DEFLECTED_SPEED = 0.2
 	private const val BULLET_LIFETIME_TICKS = 200
 	/** A click while the bullet is still this close to the shulker sends it straight through the shell. */
 	private const val TOO_EARLY_DISTANCE = 1.5
-	private const val RETURN_HIT_DISTANCE = 0.6
+	private const val RETURN_HIT_DISTANCE = 0.8
 	private const val STRAY_OVERSHOOT = 4.0
 	private const val LEVITATION_TICKS = 60
 	private const val FIGHT_RESET_DISTANCE = 24.0
 	private const val MISS_CLOSE_DISTANCE = 10.0
 	private const val TRACE_INTERVAL_TICKS = 5
-	private const val TRIGGER_STAND_TICKS = 10
+	private const val TRIGGER_CHECK_INTERVAL = 10
 	private const val TRIGGER_TOUCH_MARGIN = 0.05
-	private const val TRIGGER_TOP_MARGIN = 0.1
+	/** A jump out of the shell peaks 1.25 above its top. */
+	private const val TRIGGER_ABOVE_MARGIN = 1.3
 	private const val DESPAWN_DELAY_TICKS = 20
 	private const val WARP_HUB_DELAY_TICKS = 20
 	private const val WARP_GALATEA_DELAY_TICKS = 40
@@ -88,13 +104,14 @@ object HideonleafSimulation {
 
 	private class Bullet(val entityId: UUID, var position: Vec3, val direction: Vec3, var launchTick: Int) {
 		var deflected = false
+		var hitPlayer = false
 	}
 
 	private class Fight(val shulker: ActiveShulker, val playerId: UUID, val armedTick: Int) {
 		var opened = false
 		var hits = 0
 		var bulletsFired = 0
-		var nextBulletTick = armedTick + BULLET_DELAY_TICKS
+		var nextBulletTick = armedTick + FIRST_BULLET_DELAY_TICKS
 		var bullet: Bullet? = null
 	}
 
@@ -106,7 +123,6 @@ object HideonleafSimulation {
 	private class PendingDespawn(val entityId: UUID, val dueTick: Int)
 
 	private var spawns: List<BlockPos> = emptyList()
-	private val triggerSince = HashMap<UUID, Int>()
 	private var spawnGeneration = 0
 	private var lobby: Lobby? = null
 	private var fight: Fight? = null
@@ -144,7 +160,6 @@ object HideonleafSimulation {
 		pendingDespawns.clear()
 		knownEntities.clear()
 		staleEntities.clear()
-		triggerSince.clear()
 	}
 
 	fun onPlayerJoin(player: ServerPlayer) {
@@ -228,6 +243,15 @@ object HideonleafSimulation {
 		val rng = Random(TestWorld.SEED * 31 + generation)
 		val result = mutableListOf<BlockPos>()
 		val minSpacingSq = SPAWN_MIN_SPACING * SPAWN_MIN_SPACING
+		// Real spawn points come first; random columns only fill up the rest.
+		for (cell in HYPIXEL_SHULKER_CELLS) {
+			val ground = cell.below()
+			if (!level.getBlockState(cell).isAir || level.getBlockState(ground).isAir) {
+				LOGGER.warn("[HideonleafSim] Skipping measured spawn {}: the imported terrain differs there", cell.toShortString())
+				continue
+			}
+			result.add(ground)
+		}
 		var attempts = 0
 		while (result.size < SPAWN_COUNT && attempts < SPAWN_MAX_ATTEMPTS) {
 			attempts++
@@ -390,52 +414,35 @@ object HideonleafSimulation {
 	// ── Fight ───────────────────────────────────────────────────────────
 
 	/**
-	 * The player has to stand in or on top of the closed Hideonleaf (feet inside its footprint, not beside it) for
-	 * [TRIGGER_STAND_TICKS] before it notices them.
+	 * Measured on Hypixel: standing inside the shell never opens it. Once the player is on or above its top (the
+	 * jump out of it, even mid-air) the shell opens at the next check, and checks run only every
+	 * [TRIGGER_CHECK_INTERVAL] ticks, so the delay after the jump varies (5–11 ticks recorded).
 	 */
 	private fun checkFightTriggers(server: MinecraftServer, level: ServerLevel, now: Int) {
 		val current = lobby ?: return
-		val standing = HashSet<UUID>()
+		if (now % TRIGGER_CHECK_INTERVAL != 0) return
 		for (player in server.playerList.players) {
 			if (player.isSpectator || player.level() != level) continue
 			for (active in current.shulkers) {
 				val shulker = level.getEntity(active.entityId) as? Shulker ?: continue
 				if (!standsOn(player, shulker)) continue
-				standing += player.uuid
-				val since = triggerSince.getOrPut(player.uuid) {
-					LOGGER.info(
-						"[HideonleafSim] {} stands on Hideonleaf #{} at feet {}; opens after {} ticks",
-						player.plainTextName, active.spawnIndex, fmt(player.position()), TRIGGER_STAND_TICKS,
-					)
-					now
-				}
-				if (now - since < TRIGGER_STAND_TICKS) continue
-				triggerSince.remove(player.uuid)
 				fight = Fight(active, player.uuid, now)
 				LOGGER.info(
-					"[HideonleafSim] Fight armed: {} entered Hideonleaf spawn #{} at {} on {}",
-					player.plainTextName, active.spawnIndex, active.ground.above().toShortString(), current.serverName,
+					"[HideonleafSim] Fight armed: {} on top of Hideonleaf spawn #{} at {} (feet {}, onGround {}) on {}",
+					player.plainTextName, active.spawnIndex, active.ground.above().toShortString(), fmt(player.position()),
+					player.onGround(), current.serverName,
 				)
 				return
 			}
 		}
-		val left = triggerSince.keys - standing
-		for (id in left) {
-			val player = server.playerList.getPlayer(id)
-			LOGGER.info(
-				"[HideonleafSim] {} stepped off the Hideonleaf after {} of {} ticks (feet {})",
-				player?.plainTextName ?: id, now - (triggerSince[id] ?: now), TRIGGER_STAND_TICKS, player?.let { fmt(it.position()) } ?: "?",
-			)
-		}
-		triggerSince.keys.retainAll(standing)
 	}
 
-	/** Feet inside the shell's footprint and between its bottom and just above its top. */
+	/** Feet inside the shell's footprint and on or up to a jump above its closed top; inside the shell does not count. */
 	private fun standsOn(player: ServerPlayer, shulker: Shulker): Boolean {
 		val feet = player.position()
 		val box = shulker.boundingBox
 		return feet.x >= box.minX && feet.x <= box.maxX && feet.z >= box.minZ && feet.z <= box.maxZ &&
-			feet.y >= box.minY - TRIGGER_TOUCH_MARGIN && feet.y <= box.maxY + TRIGGER_TOP_MARGIN
+			feet.y >= box.maxY - TRIGGER_TOUCH_MARGIN && feet.y <= box.maxY + TRIGGER_ABOVE_MARGIN
 	}
 
 	private fun tickFight(server: MinecraftServer, level: ServerLevel, current: Fight, now: Int) {
@@ -451,8 +458,8 @@ object HideonleafSimulation {
 			return
 		}
 
-		if (!current.opened && (!player.boundingBox.intersects(openShellBox(shulker)) || now >= current.nextBulletTick)) {
-			setPeek(shulker, 100)
+		if (!current.opened) {
+			setPeek(shulker, OPEN_PEEK)
 			current.opened = true
 			LOGGER.info("[HideonleafSim] Hideonleaf #{} opened", current.shulker.spawnIndex)
 		}
@@ -498,13 +505,21 @@ object HideonleafSimulation {
 				"%.2f".format(bullet.position.distanceTo(center)), fmt(player.position()),
 			)
 		}
-		if (bulletHitsPlayer(entity, player)) {
-			entity.discard()
-			current.bullet = null
+		// Like Hypixel: a hit only levitates (unless a Cow Helmet is worn); the bullet keeps flying and can still be
+		// clicked back until it has passed the player.
+		if (!bullet.hitPlayer && bulletHitsPlayer(entity, player)) {
+			bullet.hitPlayer = true
 			val protected = SkyblockItems.hasCowHelmet(player)
 			if (!protected) player.addEffect(MobEffectInstance(MobEffects.LEVITATION, LEVITATION_TICKS))
-			// Getting hit closes the Hideonleaf again; the player has to etherwarp back into it.
-			resetFight(level, shulker, (if (protected) "bullet hit the player (Cow Helmet, no levitation)" else "bullet hit the player (levitation)") + " at feet ${fmt(player.position())}")
+			LOGGER.info(
+				"[HideonleafSim] Bullet #{} hit the player at feet {} ({})",
+				current.bulletsFired, fmt(player.position()), if (protected) "Cow Helmet, no levitation" else "levitation",
+			)
+		}
+		if (bullet.position.distanceTo(center) > player.eyePosition.distanceTo(center) + PASS_MARGIN) {
+			entity.discard()
+			current.bullet = null
+			resolveMiss(level, current, now, "bullet flew past the player")
 		}
 	}
 
