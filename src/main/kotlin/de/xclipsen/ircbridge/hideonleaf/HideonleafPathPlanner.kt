@@ -156,6 +156,8 @@ internal class HideonleafPlan(
 	/** Mana the steps spend and the ticks the rising mana price added on top of the flat price (debug). */
 	val manaSpent: Int = 0,
 	val manaSurchargeTicks: Double = 0.0,
+	/** Planned cost of the steps in ticks (g of the end node, mana surcharge included); 0 for an empty plan. */
+	val ticks: Double = 0.0,
 )
 
 /**
@@ -304,7 +306,10 @@ internal object HideonleafPathPlanner {
 				)
 				if (aim != null) {
 					note = "direct"
-					return finish(listOf(HideonleafStep(HideonleafStepKind.ETHER, goalCell, goalTarget, aim[0], aim[1])), true, request.etherwarpManaCost, 0.0)
+					return finish(
+						listOf(HideonleafStep(HideonleafStepKind.ETHER, goalCell, goalTarget, aim[0], aim[1])), true, request.etherwarpManaCost, 0.0,
+						request.etherwarpCost,
+					)
 				}
 			}
 			if (etherOnto && request.allowEther) findVantages()
@@ -339,13 +344,13 @@ internal object HideonleafPathPlanner {
 				closest != 0 && goalDistance(pos[closest]) < goalDistance(pos[0]) - MIN_PARTIAL_GAIN -> closest.also { note = "nearest" }
 				else -> 0.also { note = "none" }
 			}
-			return finish(reconstruct(end), end == goalNode, spent[end], surcharge[end].toDouble())
+			return finish(reconstruct(end), end == goalNode, spent[end], surcharge[end].toDouble(), g[end])
 		}
 
-		private fun finish(steps: List<HideonleafStep>, complete: Boolean, manaSpent: Int, manaSurcharge: Double): HideonleafPlan =
+		private fun finish(steps: List<HideonleafStep>, complete: Boolean, manaSpent: Int, manaSurcharge: Double, ticks: Double): HideonleafPlan =
 			HideonleafPlan(
 				request.id, steps, complete, expanded, (System.nanoTime() - startedAt) / 1_000_000L, vantageCells.size, vantageMs, note,
-				manaSpent, manaSurcharge,
+				manaSpent, manaSurcharge, ticks,
 			)
 
 		/**

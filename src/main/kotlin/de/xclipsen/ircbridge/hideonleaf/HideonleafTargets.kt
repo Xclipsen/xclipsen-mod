@@ -27,6 +27,7 @@ internal object HideonleafTargets {
 	fun load(config: BridgeConfig, persistent: Boolean) {
 		this.persistent = persistent
 		spawnPoints.clear()
+		spotFailures.clear()
 		spawnPointsDirty = false
 		if (persistent) {
 			for (entry in config.hideonleafSpawnPoints) parse(entry)?.let(spawnPoints::add)
@@ -36,6 +37,142 @@ internal object HideonleafTargets {
 	fun resetLobby() {
 		doneShulkers.clear()
 		failures.clear()
+		spots.clear()
+		// Player occupancy belongs to the old lobby; terrain failures repeat in every lobby and keep their cooldown.
+		spotFailures.values.removeIf { it.player }
+	}
+
+	// ── Spawn spots: kills, respawns and failure cooldowns ────────────
+
+	/** Per lobby: a spawn spot's last kill and whether it was observed empty since (then a reappearance is a respawn). */
+	private class Spot {
+		var killedMs = 0L
+		var seenEmptyAfterKill = false
+		var lastSeenEmptyMs = 0L
+		var lastSeenOccupiedMs = 0L
+	}
+
+	private class SpotFailure(val untilMs: Long, val reason: String, val count: Int, val player: Boolean)
+
+	private val spots = HashMap<Long, Spot>()
+	/** Spot -> failure cooldown; terrain failures survive lobby hops (cleared on start), player occupancy does not. */
+	private val spotFailures = HashMap<Long, SpotFailure>()
+
+	/** Smoothed observed delay between a kill and the next Hideonleaf at the same spot (ms), or -1 until one was seen. */
+	var respawnDelayMs = -1L
+		private set
+	var respawnSamples = 0
+		private set
+
+	/**
+	 * Identity of the spawn spot [cell] belongs to: the nearest learned or default spawn point within
+	 * [SPAWN_DEDUPE_RADIUS], else the cell itself. Respawns and failures are tracked per spot, not per entity.
+	 */
+	fun spotKey(cell: Long): Long {
+		val x = BlockPos.getX(cell)
+		val y = BlockPos.getY(cell)
+		val z = BlockPos.getZ(cell)
+		var best = cell
+		var bestDistance = SPAWN_DEDUPE_RADIUS * SPAWN_DEDUPE_RADIUS + 1
+		fun consider(point: Long) {
+			val dx = BlockPos.getX(point) - x
+			val dy = BlockPos.getY(point) - y
+			val dz = BlockPos.getZ(point) - z
+			val distance = dx * dx + dy * dy + dz * dz
+			if (distance < bestDistance) {
+				bestDistance = distance
+				best = point
+			}
+		}
+		for (point in spawnPoints) consider(point)
+		for (point in DEFAULT_SPAWN_CELLS) consider(point)
+		return best
+	}
+
+	/**
+	 * Throttled observation of the live, not-done Hideonleafs' spots ([occupied]): a killed spot seen empty (within
+	 * [SPOT_OBSERVE_RANGE] of the player) and occupied again later yields a respawn delay sample.
+	 */
+	fun observeSpots(occupied: Set<Long>, playerX: Double, playerZ: Double, nowMs: Long) {
+		for (key in occupied) {
+			val spot = spots.getOrPut(key, ::Spot)
+			if (spot.killedMs > 0L && spot.seenEmptyAfterKill) {
+				val delay = nowMs - spot.killedMs
+				val sample = delay in MIN_RESPAWN_SAMPLE_MS..MAX_RESPAWN_SAMPLE_MS
+				if (sample) {
+					respawnDelayMs = if (respawnDelayMs < 0L) delay else (respawnDelayMs + (delay - respawnDelayMs) * RESPAWN_SMOOTHING).toLong()
+					respawnSamples++
+				}
+				HideonleafDebug.log {
+					"SPOT ${HideonleafDebug.cell(key)} respawned ${delay / 1000} s after its kill (${if (sample) "sample" else "ignored"}; " +
+						"estimate ${respawnDelayMs / 1000} s from $respawnSamples)"
+				}
+			}
+			spot.killedMs = 0L
+			spot.seenEmptyAfterKill = false
+			spot.lastSeenOccupiedMs = nowMs
+		}
+		for ((key, spot) in spots) {
+			if (key in occupied) continue
+			val dx = BlockPos.getX(key) + 0.5 - playerX
+			val dz = BlockPos.getZ(key) + 0.5 - playerZ
+			if (dx * dx + dz * dz > SPOT_OBSERVE_RANGE * SPOT_OBSERVE_RANGE) continue
+			spot.lastSeenEmptyMs = nowMs
+			if (spot.killedMs > 0L) spot.seenEmptyAfterKill = true
+		}
+	}
+
+	/** A Hideonleaf at [key] was caught: starts its respawn clock and clears its failure cooldown. */
+	fun markKilled(key: Long, nowMs: Long) {
+		val spot = spots.getOrPut(key, ::Spot)
+		spot.killedMs = nowMs
+		spot.seenEmptyAfterKill = false
+		spotFailures.remove(key)
+	}
+
+	/** Puts [key] on a failure cooldown that grows with repeated failures (capped at [SPOT_FAILURE_MAX_COOLDOWN_MS]). */
+	fun recordFailure(key: Long, reason: String, nowMs: Long) {
+		val previous = spotFailures[key]
+		val count = if (previous != null && !previous.player && nowMs - previous.untilMs < SPOT_FAILURE_MEMORY_MS) previous.count + 1 else 1
+		val cooldown = (SPOT_FAILURE_COOLDOWN_MS * count).coerceAtMost(SPOT_FAILURE_MAX_COOLDOWN_MS)
+		spotFailures[key] = SpotFailure(nowMs + cooldown, reason, count, player = false)
+		HideonleafDebug.log { "SPOT ${HideonleafDebug.cell(key)} failure #$count ($reason): not picked again for ${cooldown / 1000} s" }
+	}
+
+	/** Another player stands at [key]: skip it for [SPOT_PLAYER_COOLDOWN_MS] (no failure count). */
+	fun recordOccupied(key: Long, who: String, nowMs: Long) {
+		val previous = spotFailures[key]
+		if (previous != null && !previous.player && previous.untilMs > nowMs + SPOT_PLAYER_COOLDOWN_MS) return
+		spotFailures[key] = SpotFailure(nowMs + SPOT_PLAYER_COOLDOWN_MS, "player $who there", previous?.count ?: 0, player = true)
+	}
+
+	/** Why [key] is on cooldown ("reason, N s left"), or null when it may be targeted. */
+	fun spotCooldown(key: Long, nowMs: Long): String? {
+		val failure = spotFailures[key] ?: return null
+		if (failure.untilMs <= nowMs) return null
+		return "${failure.reason}, ${(failure.untilMs - nowMs + 999) / 1000} s left"
+	}
+
+	/** Earlier failures at [key] in this run (also expired ones); scoring adds a small risk penalty per failure. */
+	fun failureCount(key: Long): Int = spotFailures[key]?.count ?: 0
+
+	/** Milliseconds until the soonest expected respawn of a spot killed in this lobby (negative: overdue); null when unknown. */
+	fun nextRespawnEtaMs(nowMs: Long): Long? {
+		if (respawnDelayMs < 0L) return null
+		var best: Long? = null
+		for (spot in spots.values) {
+			if (spot.killedMs <= 0L) continue
+			val eta = spot.killedMs + respawnDelayMs - nowMs
+			if (best == null || eta < best) best = eta
+		}
+		return best
+	}
+
+	fun spotStatus(nowMs: Long): String {
+		val cooling = spotFailures.count { it.value.untilMs > nowMs }
+		val killed = spots.values.count { it.killedMs > 0L }
+		return "spots=${spots.size}, killedAwaitingRespawn=$killed, spotCooldowns=$cooling, " +
+			"respawnDelay=${if (respawnDelayMs < 0L) "unknown" else "${respawnDelayMs / 1000}s/$respawnSamples"}"
 	}
 
 	/** Records a seen shulker position; returns true when it is new. */
@@ -220,4 +357,15 @@ internal object HideonleafTargets {
 	private const val SCOUT_SCAN_DOWN = 12
 	private const val SCOUT_SKY_CHECK = 6
 	private const val SCOUT_DISTANCE_WEIGHT = 0.5
+	/** Horizontal range within which a spot without a Hideonleaf counts as observed empty (tracking range is larger). */
+	private const val SPOT_OBSERVE_RANGE = 48.0
+	private const val MIN_RESPAWN_SAMPLE_MS = 3_000L
+	private const val MAX_RESPAWN_SAMPLE_MS = 10 * 60_000L
+	private const val RESPAWN_SMOOTHING = 0.3
+	/** Cooldown after a failed approach / fight / fall at a spot, multiplied by the failures in a row. */
+	private const val SPOT_FAILURE_COOLDOWN_MS = 90_000L
+	private const val SPOT_FAILURE_MAX_COOLDOWN_MS = 5 * 60_000L
+	/** A failure this long after the last cooldown ended starts counting from one again. */
+	private const val SPOT_FAILURE_MEMORY_MS = 10 * 60_000L
+	private const val SPOT_PLAYER_COOLDOWN_MS = 30_000L
 }

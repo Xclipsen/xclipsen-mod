@@ -23,7 +23,26 @@ internal object HideonleafItems {
 	/** Mana from the last action bar, or -1 when unknown or older than a few seconds. */
 	fun currentMana(): Int = if (mana >= 0 && System.currentTimeMillis() - manaAtMs <= MANA_STALE_MS) mana else -1
 
+	var health = -1
+		private set
+	var maxHealth = -1
+		private set
+	private var healthAtMs = 0L
+
+	/** Health / maximum from the last action bar (absorption can exceed 1), or -1 when unknown or stale. */
+	fun healthFraction(): Double =
+		if (health >= 0 && maxHealth > 0 && System.currentTimeMillis() - healthAtMs <= MANA_STALE_MS) health.toDouble() / maxHealth else -1.0
+
 	fun onActionBar(message: Component) {
+		HEALTH_PATTERN.find(message.string)?.let { found ->
+			val value = found.groupValues[1].replace(",", "").toIntOrNull()
+			val max = found.groupValues[2].replace(",", "").toIntOrNull()
+			if (value != null && max != null) {
+				health = value
+				maxHealth = max
+				healthAtMs = System.currentTimeMillis()
+			}
+		}
 		val match = MANA_PATTERN.find(message.string) ?: return
 		val value = match.groupValues[1].replace(",", "").toIntOrNull() ?: return
 		mana = value
@@ -137,6 +156,7 @@ internal object HideonleafItems {
 	}
 
 	private val MANA_PATTERN = Regex("([\\d,]+)/([\\d,]+)✎")
+	private val HEALTH_PATTERN = Regex("([\\d,]+)/([\\d,]+)❤")
 	private val MANA_COST_PATTERN = Regex("Mana Cost: ([\\d,]+)")
 	private const val MANA_STALE_MS = 4_000L
 	private const val ETHERWARP_BASE_RANGE = 57.0

@@ -404,7 +404,7 @@ class XclipsenIrcBridgeClient : ClientModInitializer {
 									ClientCommandManager.literal("debug")
 										.then(ClientCommandManager.literal("on").executes { setHideonleafDebug(it, true) })
 										.then(ClientCommandManager.literal("off").executes { setHideonleafDebug(it, false) }),
-								),
+								).then(devStatusCommand("failsafe", HideonleafBot::failsafeStatusLine)),
 							)
 							.then(devStatusCommand("auctionunderbid", AuctionHouseUnderbidFeature::statusLine))
 							.then(devStatusCommand("mortdoor", MortDoorBarrierFeature::statusLine))
