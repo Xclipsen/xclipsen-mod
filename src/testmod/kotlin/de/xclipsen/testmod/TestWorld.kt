@@ -39,7 +39,8 @@ object TestWorld {
 	const val GALATEA_MIN_Z = -127
 	const val GALATEA_MAX_Z = 212
 
-	private val GALATEA_LANDING_HINT = BlockPos(-647, 125, 6)
+	/** Measured on Hypixel: `/warp galatea` lands at (-547.5, 109.0, -22.5). */
+	private val GALATEA_LANDING_HINT = BlockPos(-548, 109, -23)
 	private val HUB_PLATFORM_CENTER = BlockPos(0, 100, 0)
 	private const val HUB_PLATFORM_RADIUS = 10
 
