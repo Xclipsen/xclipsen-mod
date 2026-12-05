@@ -34,6 +34,10 @@ internal object HideonleafInput {
 	private var hotbarRequestTick = -1L
 	private var useClickTick = -1L
 
+	/** [HotbarSwapGuard] tick of the last queued use click (teleports and bullet returns), or -1. */
+	val lastUseClickTick: Long
+		get() = useClickTick
+
 	fun activate() {
 		releaseMovement()
 		pendingUseClicks = 0

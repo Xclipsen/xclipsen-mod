@@ -270,6 +270,14 @@ object HideonleafBot {
 	/** +1 walks towards the shulker (forward), -1 away from it (back); the camera stays on the shulker either way. */
 	private var approachDirection = 0
 
+	// Target scoring and failsafes (see HideonleafTargetScore / HideonleafFailsafe).
+	/** runTicks of the last scored target choice; re-evaluations of a running approach wait [TARGET_REEVALUATE_TICKS]. */
+	private var lastTargetEvalTick = Int.MIN_VALUE / 2
+	/** Ticks spent waiting for an expected respawn instead of hopping in this lobby. */
+	private var respawnWaitTicks = 0
+	/** Ticks the reported server name has differed from the lobby the bot is in, outside of hops. */
+	private var serverMismatchTicks = 0
+
 	// Pre-plan for the next target, computed during the last bullet of a fight.
 	private var prePlanRequest: HideonleafPlanRequest? = null
 	private var prePlanTargetId: UUID? = null
@@ -337,20 +345,27 @@ object HideonleafBot {
 			return
 		}
 		if (isHopping()) {
+			HideonleafFailsafe.resetPosition()
 			tickHop(client, player)
 			return
 		}
 		if (LocationTracker.currentIsland != IslandType.GALATEA) {
 			HideonleafInput.releaseMovement()
-			if (++offIslandTicks > OFF_ISLAND_GRACE_TICKS) stop("left Galatea")
+			HideonleafFailsafe.resetPosition()
+			if (++offIslandTicks > OFF_ISLAND_GRACE_TICKS) {
+				HideonleafFailsafe.record("island", "off Galatea for ${offIslandTicks}t (${LocationTracker.currentIsland})", "stop")
+				stop("left Galatea")
+			}
 			return
 		}
 		offIslandTicks = 0
 		lobbyTicks++
+		if (tickFailsafes(player)) return
 
 		HideonleafWorldSnapshot.tick(level, player.x, player.z)
 		learnSpawnPoints(config)
 		saveSpawnPointsThrottled(false)
+		if (runTicks % SPOT_OBSERVE_INTERVAL_TICKS == 0) observeSpots(player)
 
 		// A hit during the fight levitates the player but does not reset the fight: keep rallying.
 		if (state == State.FIGHT) {
@@ -445,6 +460,7 @@ object HideonleafBot {
 		}
 		if (!isRunning) return
 		val text = message.string
+		HideonleafFailsafe.onChat(text)?.let(::announce)
 		val won = text.contains(WIN_MESSAGE) || (text.contains("You caught") && text.contains("Hideonleaf Shard"))
 		if (!won && !text.contains(RETURN_MESSAGE)) return
 		// Only a fight that has clicked a bullet can be won or count returns: anything else is a late message of an
@@ -470,6 +486,13 @@ object HideonleafBot {
 			return
 		}
 		HideonleafDebug.log { "WORLD change in $state (hopping=${isHopping()})" }
+		HideonleafFailsafe.resetPosition()
+		// Not caused by a bot hop (the arrival warmup of a hop still belongs to it): stop instead of continuing elsewhere.
+		if (STOP_ON_EXTERNAL_WORLD_CHANGE && !isHopping() && state != State.WARMUP) {
+			HideonleafFailsafe.record("world", "world change in $state without a bot hop (server ${lobbyServer.ifEmpty { "unknown" }})", "stop")
+			stop("moved to another world or server without a bot hop")
+			return
+		}
 		HideonleafWorldSnapshot.clear()
 		pendingRequest?.cancelled?.set(true)
 		pendingRequest = null
@@ -525,6 +548,10 @@ object HideonleafBot {
 		}
 		HideonleafTargets.load(config, persistent = !isDevWorld())
 		HideonleafTargets.resetLobby()
+		HideonleafTargetScore.clear()
+		HideonleafFailsafe.start(player, FIGHT_SLOT)
+		serverMismatchTicks = 0
+		lastTargetEvalTick = Int.MIN_VALUE / 2
 		visitedServers.clear()
 		lobbyServer = LocationTracker.currentServerName
 		if (lobbyServer.isNotEmpty()) visitedServers[lobbyServer] = 0L
@@ -614,11 +641,14 @@ object HideonleafBot {
 			stop("no Aspect of the Void in the hotbar")
 			return
 		}
-		val current = currentTarget() ?: chooseTarget(player)
+		val current = currentTarget()?.let { reconsiderTarget(player, aotv, it) } ?: chooseTarget(player, aotv)
 		if (current == null) {
 			// Hideonleafs are only tracked within ~56 blocks: scout towards the spawn area before giving up on a lobby.
 			if (tickScout(player, aotv)) return
-			if (lobbyTicks >= NO_SHULKER_GRACE_TICKS) beginHop("no Hideonleaf visible${if (scoutPhase == ScoutPhase.DONE) " after scouting" else ""}")
+			if (lobbyTicks >= NO_SHULKER_GRACE_TICKS) {
+				if (waitForRespawn()) return
+				beginHop("no Hideonleaf visible${if (scoutPhase == ScoutPhase.DONE) " after scouting" else ""}")
+			}
 			return
 		}
 		if (scoutPhase == ScoutPhase.MOVING || scoutPhase == ScoutPhase.WATCHING) endScout("Hideonleaf ${current.key} visible")
@@ -806,6 +836,7 @@ object HideonleafBot {
 	/** Per-lobby runtime state: scouting, edge bans and failure counts start fresh in every lobby. */
 	private fun resetLobbyState() {
 		discardPrePlan("new lobby")
+		respawnWaitTicks = 0
 		scoutPhase = ScoutPhase.NONE
 		scoutGoal = HideonleafRays.NONE
 		edgeFailures.clear()
@@ -873,24 +904,155 @@ object HideonleafBot {
 		return null
 	}
 
-	private fun chooseTarget(player: LocalPlayer): Target? {
-		val all = ShulkerTracerRenderer.shulkers()
-		val shulker = all
-			.filter { it.isAlive && !it.isRemoved && it.uuid !in HideonleafTargets.doneShulkers }
-			.minByOrNull { it.distanceToSqr(player) }
+	/**
+	 * Picks the visible Hideonleaf with the lowest expected time to the next fight ([HideonleafTargetScore]): planned
+	 * or estimated travel, mana wait and earlier failures; done shulkers, spots on a failure cooldown and spots with
+	 * another player at them are skipped. A pre-planned next target is the incumbent of the hysteresis.
+	 */
+	private fun chooseTarget(player: LocalPlayer, aotv: HideonleafItems.Aotv): Target? {
+		val candidates = scoreTargets(player, aotv, exclude = null) ?: return null
+		val (chosen, why) = HideonleafTargetScore.pick(candidates, prePlanTargetId)
+		lastTargetEvalTick = runTicks
 		HideonleafDebug.log {
-			"TARGET candidates: shulkers=${all.size} " + all.joinToString(" ") {
-				val skip = when {
-					!it.isAlive || it.isRemoved -> "gone"
-					it.uuid in HideonleafTargets.doneShulkers -> "done"
-					it === shulker -> "chosen(nearest)"
-					else -> "farther"
+			"TARGET candidates: shulkers=${candidates.size} mana=${HideonleafItems.currentMana()}/${HideonleafItems.maxMana} " +
+				"pre-plan=${prePlanTargetId?.let { id -> candidates.firstOrNull { it.shulker.uuid == id }?.shulker?.id } ?: "none"} " +
+				candidates.joinToString(" ") { it.text() } +
+				" -> ${chosen?.let { "chosen ${it.shulker.id} score=${HideonleafDebug.d2(it.score)}: $why" } ?: "none ($why)"}"
+		}
+		return chosen?.shulker?.let(::Target)
+	}
+
+	/**
+	 * While approaching (not yet engaged, still farther than [TARGET_REEVALUATE_MIN_DISTANCE]) re-scores the visible
+	 * Hideonleafs every [TARGET_REEVALUATE_TICKS] and switches only when another one is clearly better (hysteresis).
+	 */
+	private fun reconsiderTarget(player: LocalPlayer, aotv: HideonleafItems.Aotv, current: Target): Target {
+		if (runTicks - lastTargetEvalTick < TARGET_REEVALUATE_TICKS || enterRetries > 0 || fightReengages > 0 ||
+			distanceTo(player, current.centerX, current.centerY, current.centerZ) < TARGET_REEVALUATE_MIN_DISTANCE
+		) return current
+		lastTargetEvalTick = runTicks
+		val candidates = scoreTargets(player, aotv, exclude = null, incumbent = current.shulker) ?: return current
+		val (chosen, why) = HideonleafTargetScore.pick(candidates, current.id)
+		if (chosen == null || chosen.shulker === current.shulker) {
+			HideonleafDebug.log { "TARGET re-evaluated, keeping ${current.key}: $why | ${candidates.joinToString(" ") { it.text() }}" }
+			return current
+		}
+		HideonleafDebug.log { "TARGET switch ${current.key} -> shulker:${chosen.shulker.id}: $why | ${candidates.joinToString(" ") { it.text() }}" }
+		discardPrePlan("target switched")
+		planSteps = emptyList()
+		HideonleafPathRenderer.clear()
+		return Target(chosen.shulker)
+	}
+
+	/** Scores all tracked shulkers (null without a level); [exclude] is left out, [incumbent] ignores spot cooldowns. */
+	private fun scoreTargets(
+		player: LocalPlayer, aotv: HideonleafItems.Aotv, exclude: Shulker?, incumbent: Shulker? = null,
+	): List<HideonleafTargetScore.Candidate>? {
+		val level = Minecraft.getInstance().level ?: return null
+		val now = System.currentTimeMillis()
+		val shulkers = ShulkerTracerRenderer.shulkers()
+		return HideonleafTargetScore.evaluate(
+			player, HideonleafRays.levelCells(level), aotv, shulkers, feetCell(player),
+			{ shulker, spot ->
+				when {
+					!shulker.isAlive || shulker.isRemoved -> "gone"
+					shulker === exclude -> "current"
+					shulker.uuid in HideonleafTargets.doneShulkers -> "done"
+					shulker === incumbent -> null
+					else -> HideonleafTargets.spotCooldown(spot, now)?.let { "cooldown: $it" }
+						?: otherPlayerAt(player, shulker)?.let { "player ${it.plainTextName} there" }
 				}
-				"${it.id}@${HideonleafDebug.cell(it.blockPosition().asLong())}:${HideonleafDebug.d2(sqrt(it.distanceToSqr(player)))}:$skip"
+			},
+			::isEdgeBanned,
+		)
+	}
+
+	/** Another real player (not a Hypixel NPC) standing at or fighting [shulker], or null. */
+	private fun otherPlayerAt(player: LocalPlayer, shulker: Shulker): net.minecraft.world.entity.player.Player? {
+		val level = Minecraft.getInstance().level ?: return null
+		val center = shulker.boundingBox.center
+		return level.players().firstOrNull {
+			it !== player && it.uuid.version() != NPC_UUID_VERSION && !it.isSpectator && it.isAlive &&
+				abs(it.y - center.y) <= PLAYER_AT_TARGET_HEIGHT &&
+				(it.x - center.x) * (it.x - center.x) + (it.z - center.z) * (it.z - center.z) <= PLAYER_AT_TARGET_RADIUS * PLAYER_AT_TARGET_RADIUS
+		}
+	}
+
+	/**
+	 * Per-tick failsafes before any state logic: a server name change without a hop, then [HideonleafFailsafe]
+	 * (unexpected teleport, hotbar layout, low health, foreign damage), then another player at the target being
+	 * approached (that only skips the target). True when the bot stopped.
+	 */
+	private fun tickFailsafes(player: LocalPlayer): Boolean {
+		val server = LocationTracker.currentServerName
+		if (server.isNotEmpty() && lobbyServer.isNotEmpty() && server != lobbyServer && state != State.WARMUP) {
+			if (++serverMismatchTicks > SERVER_MISMATCH_TICKS) {
+				HideonleafFailsafe.record("server", "server $lobbyServer -> $server for ${serverMismatchTicks}t without a bot hop", "stop")
+				stop("server changed from $lobbyServer to $server without a bot hop")
+				return true
+			}
+		} else {
+			serverMismatchTicks = 0
+		}
+		val guardsActive = state != State.WARMUP
+		val reason = HideonleafFailsafe.check(player, FIGHT_SLOT, guardsActive)
+		if (reason != null) {
+			stop(reason)
+			return true
+		}
+		val current = target
+		if (current != null && state in PLAYER_CHECK_STATES && runTicks % PLAYER_CHECK_INTERVAL_TICKS == 0) {
+			val other = otherPlayerAt(player, current.shulker)
+			if (other != null) {
+				val spot = HideonleafTargets.spotKey(current.cell)
+				HideonleafTargets.recordOccupied(spot, other.plainTextName, System.currentTimeMillis())
+				HideonleafFailsafe.record(
+					"player", "${other.plainTextName} at ${HideonleafDebug.xyz(other.x, other.y, other.z)} next to ${current.key}", "skip target",
+				)
+				pendingRequest?.cancelled?.set(true)
+				pendingRequest = null
+				discardPrePlan("another player at the target")
+				target = null
+				planSteps = emptyList()
+				HideonleafPathRenderer.clear()
+				setState(State.SELECT, "another player at ${current.key}")
 			}
 		}
-		return shulker?.let(::Target)
+		return false
 	}
+
+	/** Throttled respawn bookkeeping of the spawn spots from the live, not-done Hideonleafs. */
+	private fun observeSpots(player: LocalPlayer) {
+		val occupied = HashSet<Long>()
+		for (shulker in ShulkerTracerRenderer.shulkers()) {
+			if (!shulker.isAlive || shulker.isRemoved || shulker.uuid in HideonleafTargets.doneShulkers) continue
+			occupied += HideonleafTargets.spotKey(HideonleafTargetScore.cellOf(shulker))
+		}
+		HideonleafTargets.observeSpots(occupied, player.x, player.z, System.currentTimeMillis())
+	}
+
+	/**
+	 * No Hideonleaf to target: stays in the lobby instead of hopping while a killed spot is expected to respawn within
+	 * [RESPAWN_WAIT_MAX_MS] (only once a respawn delay was observed), at most [RESPAWN_WAIT_MAX_TICKS] per lobby.
+	 */
+	private fun waitForRespawn(): Boolean {
+		val eta = HideonleafTargets.nextRespawnEtaMs(System.currentTimeMillis()) ?: return false
+		if (eta !in 0..RESPAWN_WAIT_MAX_MS || respawnWaitTicks >= RESPAWN_WAIT_MAX_TICKS) return false
+		if (respawnWaitTicks == 0) HideonleafDebug.log { "RESPAWN wait: a killed spot should respawn in ${eta / 1000.0} s; waiting instead of hopping" }
+		respawnWaitTicks++
+		markProgress()
+		return true
+	}
+
+	/** `/xclipsen dev hideonleaf failsafe status`. */
+	fun failsafeStatusLine(): String = HideonleafFailsafe.statusLine(
+		isRunning, isHopping(),
+		listOf(
+			"screen", "death", "jump boost", "off Galatea ${OFF_ISLAND_GRACE_TICKS}t", "disconnect", "AOTV missing on use",
+			"server change ${SERVER_MISMATCH_TICKS}t", "world change without hop=${if (STOP_ON_EXTERNAL_WORLD_CHANGE) "stop" else "wait"}",
+			"player at target (skip)", "stuck ${STUCK_MS / 1000}s (hop)",
+		),
+	)
 
 	/** Etherwarps straight onto the block under the target when it is a valid target from the current position. */
 	private fun tryDirectEther(player: LocalPlayer, aotv: HideonleafItems.Aotv, context: String): Boolean {
@@ -1014,9 +1176,13 @@ object HideonleafBot {
 		if (prePlanTried || fightReturns < PREPLAN_AFTER_RETURNS || approachPhase != ApproachPhase.DONE || !isAtRest(player)) return
 		prePlanTried = true
 		val aotv = HideonleafItems.findAotv(player) ?: return
-		val next = ShulkerTracerRenderer.shulkers()
-			.filter { it.isAlive && !it.isRemoved && it !== current.shulker && it.uuid !in HideonleafTargets.doneShulkers }
-			.minByOrNull { it.distanceToSqr(player) }
+		// The best next target by expected time to its fight, scored from the fight position (no incumbent yet).
+		val candidates = scoreTargets(player, aotv, exclude = current.shulker) ?: return
+		val (best, why) = HideonleafTargetScore.pick(candidates, null)
+		val next = best?.shulker
+		HideonleafDebug.log {
+			"PREPLAN candidates: ${candidates.joinToString(" ") { it.text() }} -> ${next?.let { "shulker:${it.id} ($why)" } ?: "none ($why)"}"
+		}
 		if (next == null) {
 			HideonleafDebug.log { "PREPLAN none: no other Hideonleaf visible (returns=$fightReturns)" }
 			return
@@ -1046,14 +1212,25 @@ object HideonleafBot {
 		if (!HideonleafPathPlanner.submit(request, HideonleafWorldSnapshot.newView()) { plan -> onPlan(plan) }) discardPrePlan("planner unavailable")
 	}
 
-	/** Adopts the pre-plan when it was made for [current] from the current feet cell; true when it was taken over. */
+	/**
+	 * Adopts the pre-plan when it was made for [current] (still alive: [current] passed [currentTarget]) from about the
+	 * current position: within [PREPLAN_START_TOLERANCE] horizontally and [PREPLAN_START_TOLERANCE_Y] vertically of its
+	 * start (every hop is re-aimed from the live position anyway); true when it was taken over.
+	 */
 	private fun usePrePlan(player: LocalPlayer, current: Target): Boolean {
 		val request = prePlanRequest ?: return false
 		val age = runTicks - prePlanTick
 		val cell = feetCell(player)
+		val offset = sqrt((player.x - request.startX) * (player.x - request.startX) + (player.z - request.startZ) * (player.z - request.startZ))
 		val problem = when {
-			prePlanTargetId != current.id -> "made for another target"
-			request.start != cell -> "made from ${HideonleafDebug.cell(request.start)}, now in ${HideonleafDebug.cell(cell)}"
+			prePlanTargetId != current.id ->
+				if (ShulkerTracerRenderer.shulkers().any { it.uuid == prePlanTargetId && it.isAlive && !it.isRemoved && it.uuid !in HideonleafTargets.doneShulkers }) {
+					"made for another target (scoring chose ${current.key})"
+				} else {
+					"its target is gone"
+				}
+			offset > PREPLAN_START_TOLERANCE || abs(player.y - request.startY) > PREPLAN_START_TOLERANCE_Y ->
+				"made from ${HideonleafDebug.xyz(request.startX, request.startY, request.startZ)}, now ${HideonleafDebug.d2(offset)} away in ${HideonleafDebug.cell(cell)}"
 			age > PREPLAN_MAX_AGE_TICKS -> "${age}t old"
 			else -> null
 		}
@@ -1097,9 +1274,10 @@ object HideonleafBot {
 		val pre = prePlanRequest
 		if (isRunning && pre != null && plan.id == pre.id && pendingRequest !== pre) {
 			prePlan = plan
+			prePlanTargetId?.let { HideonleafTargetScore.rememberPlan(it, pre.startX, pre.startY, pre.startZ, plan) }
 			HideonleafDebug.log {
-				"PREPLAN#${plan.id} ready: ${plan.steps.size} hops ${if (plan.complete) "complete" else "partial"} ms=${plan.millis} expanded=${plan.expanded}; " +
-					"kept until the fight ends"
+				"PREPLAN#${plan.id} ready: ${plan.steps.size} hops ${if (plan.complete) "complete" else "partial"} ms=${plan.millis} expanded=${plan.expanded} " +
+					"cost=${HideonleafDebug.d2(plan.ticks)}t mana=${plan.manaSpent}; kept until the fight ends"
 			}
 			return
 		}
@@ -1109,6 +1287,13 @@ object HideonleafBot {
 			return
 		}
 		pendingRequest = null
+		val planned = target
+		if (planned != null && request.goal.kind == HideonleafGoal.Kind.ETHER_ONTO &&
+			BlockPos.asLong(request.goal.x, request.goal.y, request.goal.z) == planned.ground
+		) {
+			HideonleafTargetScore.rememberPlan(planned.id, request.startX, request.startY, request.startZ, plan)
+			if (plan.complete) HideonleafDebug.log { "TARGET plan cost for ${planned.key}: ${HideonleafDebug.d2(plan.ticks)}t, mana ${plan.manaSpent}, ${plan.steps.size} steps" }
+		}
 		HideonleafDebug.log { debugPlan(plan, request) }
 		if (plan.steps.any { it.kind != HideonleafStepKind.WALK }) HideonleafDebug.log { debugPlanMana(plan, request) }
 		lastPlanSteps = plan.steps.size
@@ -1199,6 +1384,7 @@ object HideonleafBot {
 	private fun skipTarget(skipped: Target, reason: String) {
 		HideonleafDebug.log { "TARGET ${skipped.key} skipped: $reason" }
 		HideonleafTargets.doneShulkers += skipped.id
+		HideonleafTargets.recordFailure(HideonleafTargets.spotKey(skipped.cell), "skipped: $reason", System.currentTimeMillis())
 		if (target === skipped) target = null
 		clearFight()
 		planSteps = emptyList()
@@ -2420,6 +2606,8 @@ object HideonleafBot {
 				"mana=${HideonleafItems.currentMana()} held slot ${player.inventory.selectedSlot + 1}"
 		}
 		LOGGER.info("Hideonleaf bot falling ({}); fall guard engaged", why)
+		// A fall counts against the target's spot (cooldown for later picks; a won fight there clears it again).
+		target?.let { HideonleafTargets.recordFailure(HideonleafTargets.spotKey(it.cell), "fall: $why", System.currentTimeMillis()) }
 		setState(State.FALL_GUARD, "fall guard: $why")
 	}
 
@@ -3167,6 +3355,10 @@ object HideonleafBot {
 	private fun finishFight(won: Boolean, reason: String = "") {
 		val current = target
 		current?.id?.let(HideonleafTargets.doneShulkers::add)
+		current?.let {
+			val spot = HideonleafTargets.spotKey(it.cell)
+			if (won) HideonleafTargets.markKilled(spot, System.currentTimeMillis()) else HideonleafTargets.recordFailure(spot, "fight abandoned: $reason", System.currentTimeMillis())
+		}
 		LOGGER.info("Hideonleaf fight {} after {} ms ({} returns)", if (won) "won" else "abandoned", System.currentTimeMillis() - fightStartMs, fightReturns)
 		HideonleafDebug.log {
 			"FIGHT ${if (won) "won" else "abandoned"}${if (reason.isEmpty()) "" else " ($reason)"} after ${System.currentTimeMillis() - fightStartMs} ms, " +
@@ -3552,6 +3744,8 @@ object HideonleafBot {
 		State.SELECT, State.PLANNING, State.WALK, State.TELEPORT_PREPARE, State.ENTER_JUMP, State.ENTER_TOP,
 	)
 	private val PROGRESS_STATES = setOf(State.SELECT, State.PLANNING, State.WALK, State.TELEPORT_PREPARE, State.TELEPORT_WAIT)
+	/** Approach states in which another player at the target skips it (never with a teleport in flight). */
+	private val PLAYER_CHECK_STATES = setOf(State.SELECT, State.PLANNING, State.WALK, State.TELEPORT_PREPARE)
 	private val FAST_SCAN_STATES = setOf(
 		State.ENTER_JUMP, State.ENTER_TOP, State.ESCAPE, State.ESCAPE_WAIT, State.ESCAPE_SETTLE, State.FIGHT, State.LEVITATION,
 		State.TELEPORT_PREPARE, State.FALL_GUARD,
@@ -3685,6 +3879,26 @@ object HideonleafBot {
 	/** Pre-plan the next target once this many returns of the current fight are confirmed (the last bullet). */
 	private const val PREPLAN_AFTER_RETURNS = 2
 	private const val PREPLAN_MAX_AGE_TICKS = 10 * 20
+	/** A pre-plan is used when the feet are this close to its start (the fight's step back moves them a little). */
+	private const val PREPLAN_START_TOLERANCE = 1.0
+	private const val PREPLAN_START_TOLERANCE_Y = 0.6
+	/** Re-scoring of a running approach: at most this often and only while still this far from the target. */
+	private const val TARGET_REEVALUATE_TICKS = 5 * 20
+	private const val TARGET_REEVALUATE_MIN_DISTANCE = 10.0
+	/** Another player within this horizontal radius / height of the target skips it (fight distance is about 3.5). */
+	private const val PLAYER_AT_TARGET_RADIUS = 4.5
+	private const val PLAYER_AT_TARGET_HEIGHT = 4.0
+	private const val PLAYER_CHECK_INTERVAL_TICKS = 5
+	/** Hypixel NPCs are player entities with version-2 UUIDs. */
+	private const val NPC_UUID_VERSION = 2
+	private const val SPOT_OBSERVE_INTERVAL_TICKS = 10
+	/** Waiting for an expected respawn beats a lobby hop (about 5 s of warps and settling) only when it is this close. */
+	private const val RESPAWN_WAIT_MAX_MS = 6_000L
+	private const val RESPAWN_WAIT_MAX_TICKS = 10 * 20
+	/** The reported server name may lag or flicker briefly; a change must persist this long to stop the bot. */
+	private const val SERVER_MISMATCH_TICKS = 40
+	/** An external world change (no bot hop) stops the bot; false restores the old wait-for-Galatea behaviour. */
+	private const val STOP_ON_EXTERNAL_WORLD_CHANGE = true
 	/** Failed fresh predictions (AIM none / invalid at click time) before an edge is banned for [EDGE_BAN_TICKS]. */
 	private const val EDGE_BAN_FAILURES = 2
 	private const val EDGE_BAN_TICKS = 60 * 20
