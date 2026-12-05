@@ -91,6 +91,12 @@ class XclipsenWaypointGroup {
 	@JvmField var waypointType: String = XclipsenWaypointType.WAYPOINT.serializedName
 	/** Waypoints of this group closer than this many blocks to the camera are not drawn; 0 keeps them always visible. */
 	@JvmField var hideWithinBlocks: Int = 0
+	/** Draw waypoint names in the world; off keeps them for the editor only (route numbers stay visible). */
+	@JvmField var showNames: Boolean = true
+	/** Ordered groups: draw every waypoint with its number instead of only the previous, current and next one. */
+	@JvmField var showFullRoute: Boolean = false
+	/** Ordered groups: draw the route line through every waypoint in order, not only to the next one. */
+	@JvmField var routeLineThroughAll: Boolean = false
 	@JvmField var waypoints: MutableList<XclipsenWaypoint> = mutableListOf()
 
 	fun copy(): XclipsenWaypointGroup = XclipsenWaypointGroup().also {
@@ -100,6 +106,9 @@ class XclipsenWaypointGroup {
 		it.renderThroughWalls = renderThroughWalls
 		it.waypointType = waypointType
 		it.hideWithinBlocks = hideWithinBlocks
+		it.showNames = showNames
+		it.showFullRoute = showFullRoute
+		it.routeLineThroughAll = routeLineThroughAll
 		it.waypoints = waypoints.map(XclipsenWaypoint::copy).toMutableList()
 	}
 }
@@ -157,6 +166,9 @@ object WaypointFeature {
 		val hideWithinSquared: Double,
 		val waypoints: List<RuntimeWaypoint>,
 		var currentIndex: Int = 0,
+		val showNames: Boolean = true,
+		val showFullRoute: Boolean = false,
+		val routeLineThroughAll: Boolean = false,
 	) {
 		val enabledIndices: IntArray = waypoints.indices.filter { waypoints[it].enabled }.toIntArray()
 	}
@@ -175,6 +187,7 @@ object WaypointFeature {
 		val orderedNumber: Int? = null,
 		val temporary: Boolean = false,
 		val hideWithinSquared: Double = 0.0,
+		val showName: Boolean = true,
 	) {
 		val cullBox: AABB = if (type.hasBeacon) {
 			AABB(waypoint.x.toDouble(), waypoint.y.toDouble(), waypoint.z.toDouble(), waypoint.x + 1.0, max(BEACON_MAX_Y, waypoint.y + 1.0), waypoint.z + 1.0)
@@ -200,6 +213,7 @@ object WaypointFeature {
 	private var lastRenderedMarkers = 0
 	private var lastRenderedLabels = 0
 	private var lastRenderedRouteLines = 0
+	private var lastRenderedRouteSegments = 0
 	private var lastChatPrompt: String = ""
 	private var lastChatPromptAt = 0L
 
@@ -226,6 +240,9 @@ object WaypointFeature {
 				it.renderThroughWalls = sourceGroup.renderThroughWalls
 				it.waypointType = XclipsenWaypointType.from(sourceGroup.waypointType).serializedName
 				it.hideWithinBlocks = sourceGroup.hideWithinBlocks.coerceIn(0, MAX_HIDE_WITHIN_BLOCKS)
+				it.showNames = sourceGroup.showNames
+				it.showFullRoute = sourceGroup.showFullRoute
+				it.routeLineThroughAll = sourceGroup.routeLineThroughAll
 				it.waypoints = waypoints
 			}
 			waypointCount += waypoints.size
@@ -273,6 +290,9 @@ object WaypointFeature {
 				runtimeWaypoints,
 				currentIndex = previousProgress[Triple(island, islandGroups.size, group.name)]
 					?.takeIf { it in runtimeWaypoints.indices } ?: 0,
+				showNames = group.showNames,
+				showFullRoute = group.showFullRoute,
+				routeLineThroughAll = group.routeLineThroughAll,
 			)
 		}
 		routeLineChannels = ClientColor.rgbFloatChannels(ClientColor.parseRgb(config.waypointLineColorHex) ?: DEFAULT_RGB)
@@ -427,6 +447,28 @@ object WaypointFeature {
 				routeLines++
 				if (routeLines >= MAX_ROUTE_LINES) break
 			}
+			var segments = 0
+			for (group in runtimeByIsland[island].orEmpty()) {
+				if (!group.ordered || !group.routeLineThroughAll || group.enabledIndices.size < 2) continue
+				val path = group.enabledIndices
+				val pathConsumer = lineConsumer(group.throughWalls)
+				for (step in 1 until path.size) {
+					if (segments >= MAX_ROUTE_SEGMENTS) break
+					XclipsenWorldRenderUtils.drawLine(
+						pose,
+						pathConsumer,
+						group.waypoints[path[step - 1]].center,
+						group.waypoints[path[step]].center,
+						channels.red,
+						channels.green,
+						channels.blue,
+						config.waypointLineAlpha,
+						config.waypointLineWidth,
+					)
+					segments++
+				}
+			}
+			lastRenderedRouteSegments = segments
 		}
 
 		matrices.popPose()
@@ -555,6 +597,25 @@ object WaypointFeature {
 		invalidateSelection()
 		return CommandResult(true, "Ordered group '${group.name}' is now at waypoint ${group.currentIndex + 1}/${group.waypoints.size}.")
 	}
+
+	/**
+	 * Live route position (waypoint index) of the ordered group at [islandGroupIndex] among the saved groups of [island],
+	 * for the editor; null when that position holds no ordered group named [groupName].
+	 */
+	fun orderedProgress(island: IslandType, islandGroupIndex: Int, groupName: String): Int? =
+		runtimeGroup(island, islandGroupIndex, groupName)?.currentIndex
+
+	/** Editor action: moves the live route of that group to [waypointIndex]; false when no saved route matches. */
+	fun setOrderedProgress(island: IslandType, islandGroupIndex: Int, groupName: String, waypointIndex: Int): Boolean {
+		val group = runtimeGroup(island, islandGroupIndex, groupName) ?: return false
+		if (waypointIndex !in group.enabledIndices) return false
+		group.currentIndex = waypointIndex
+		invalidateSelection()
+		return true
+	}
+
+	private fun runtimeGroup(island: IslandType, islandGroupIndex: Int, groupName: String): RuntimeGroup? =
+		runtimeByIsland[island]?.getOrNull(islandGroupIndex)?.takeIf { it.ordered && it.name == groupName }
 
 	fun suggestOrderedGroups(builder: SuggestionsBuilder): CompletableFuture<Suggestions> {
 		val remaining = builder.remainingLowerCase
@@ -704,7 +765,7 @@ object WaypointFeature {
 		val activeWaypoints = runtimeByIsland[LocationTracker.currentIsland].orEmpty().sumOf { group -> group.waypoints.count(RuntimeWaypoint::enabled) }
 		return "enabled=${config.waypointsModuleEnabled}, chat=${config.waypointChatEnabled}, groups=$totalGroups, ordered=$orderedGroups, " +
 			"waypoints=$totalWaypoints, island=${LocationTracker.currentIsland}, active=$activeWaypoints, temporary=${temporaryWaypoint != null}, " +
-			"rendered=$lastRenderedMarkers/$MAX_RENDER_MARKERS, labels=$lastRenderedLabels/$MAX_RENDER_LABELS, lines=$lastRenderedRouteLines/$MAX_ROUTE_LINES"
+			"rendered=$lastRenderedMarkers/$MAX_RENDER_MARKERS, labels=$lastRenderedLabels/$MAX_RENDER_LABELS, lines=$lastRenderedRouteLines/$MAX_ROUTE_LINES, segments=$lastRenderedRouteSegments/$MAX_ROUTE_SEGMENTS"
 	}
 
 	fun shutdown() {
@@ -752,6 +813,18 @@ object WaypointFeature {
 			return listOf(group.candidate(group.currentIndex, WHITE_RGB, orderedNumber = group.currentIndex + 1))
 		}
 		val nextIndex = enabled[(currentPosition + 1) % enabled.size]
+		if (group.showFullRoute) {
+			val previousIndex = if (enabled.size > 2) enabled[(currentPosition - 1 + enabled.size) % enabled.size] else -1
+			return enabled.map { index ->
+				val rgb = when (index) {
+					group.currentIndex -> WHITE_RGB
+					nextIndex -> if (group.waypoints[index].etherwarp) etherwarpRgb else GREEN_RGB
+					previousIndex -> RED_RGB
+					else -> null
+				}
+				group.candidate(index, rgb, orderedNumber = index + 1)
+			}
+		}
 		val candidates = ArrayList<RenderCandidate>(3)
 		candidates += group.candidate(group.currentIndex, WHITE_RGB, orderedNumber = group.currentIndex + 1)
 		// The next target shows in the etherwarp color when the etherwarp assist would warp to it.
@@ -787,6 +860,7 @@ object WaypointFeature {
 			channels?.blue ?: waypoint.blue,
 			orderedNumber,
 			hideWithinSquared = hideWithinSquared,
+			showName = showNames,
 		)
 	}
 
@@ -837,7 +911,8 @@ object WaypointFeature {
 
 	private fun drawLabel(context: LevelRenderContext, candidate: RenderCandidate, cameraPos: Vec3) {
 		val waypoint = candidate.waypoint
-		if (waypoint.name.isEmpty() && candidate.orderedNumber == null) return
+		val showName = candidate.showName && waypoint.name.isNotEmpty()
+		if (!showName && candidate.orderedNumber == null) return
 		val distance = waypoint.center.distanceTo(cameraPos)
 		val scale = (BASE_LABEL_SCALE * max(distance / LABEL_SCALE_DISTANCE, 1.0)).toFloat()
 		val matrix = labelMatrix.identity()
@@ -850,7 +925,7 @@ object WaypointFeature {
 			.scale(scale, -scale, scale)
 		val font = Minecraft.getInstance().font
 		val displayMode = if (candidate.throughWalls) DisplayMode.SEE_THROUGH else DisplayMode.NORMAL
-		if (waypoint.name.isNotEmpty()) {
+		if (showName) {
 			if (candidate.temporary && waypoint.name.startsWith(TEMPORARY_AREA_ICON)) {
 				val remaining = waypoint.name.removePrefix(TEMPORARY_AREA_ICON)
 				val startX = -font.width(waypoint.name) / 2f
@@ -877,7 +952,7 @@ object WaypointFeature {
 				matrix,
 				index,
 				-font.width(index) / 2f,
-				(font.lineHeight + 1).toFloat(),
+				if (showName) (font.lineHeight + 1).toFloat() else 0f,
 				0xFFFFFFFF.toInt(),
 				false,
 				displayMode,
@@ -1187,6 +1262,7 @@ object WaypointFeature {
 		lastRenderedMarkers = 0
 		lastRenderedLabels = 0
 		lastRenderedRouteLines = 0
+		lastRenderedRouteSegments = 0
 	}
 
 	private const val SKYBLOCKER_PREFIX = "[Skyblocker-Waypoint-Data-V1]"
@@ -1207,6 +1283,8 @@ object WaypointFeature {
 	private const val MAX_RENDER_MARKERS = 512
 	private const val MAX_RENDER_LABELS = 256
 	private const val MAX_ROUTE_LINES = 64
+	/** Segments of routes drawn through every waypoint, over all groups. */
+	private const val MAX_ROUTE_SEGMENTS = 1024
 	private const val DEFAULT_OUTLINE_WIDTH = 5.0f
 	private const val BEACON_MAX_Y = 320.0
 	private const val ROUTE_LINE_START_OFFSET = 0.2

@@ -23,6 +23,9 @@ class WaypointGroupEditScreen(
 	private lateinit var typeButton: XclipsenChipButton
 	private lateinit var hideWithinSlider: XclipsenSlider
 	private lateinit var etherwarpButton: XclipsenChipButton
+	private lateinit var namesToggle: XclipsenToggleButton
+	private lateinit var fullRouteToggle: XclipsenToggleButton
+	private lateinit var routeLineToggle: XclipsenToggleButton
 	private lateinit var cancelButton: XclipsenChipButton
 	private lateinit var applyButton: XclipsenChipButton
 
@@ -75,6 +78,30 @@ class WaypointGroupEditScreen(
 			),
 		)
 		etherwarpButton.active = working.waypoints.isNotEmpty()
+		namesToggle = addRenderableWidget(
+			XclipsenToggleButton(
+				{ WaypointScreenUi.onOff(working.showNames) },
+				{ working.showNames },
+				{ working.showNames = it },
+				"Draw waypoint names in the world. Off keeps the names for the editor; route numbers stay visible.",
+			),
+		)
+		fullRouteToggle = addRenderableWidget(
+			XclipsenToggleButton(
+				{ WaypointScreenUi.onOff(working.showFullRoute) },
+				{ working.showFullRoute },
+				{ working.showFullRoute = it },
+				"Ordered groups: draw every waypoint with its number instead of only the previous, current and next one.",
+			),
+		)
+		routeLineToggle = addRenderableWidget(
+			XclipsenToggleButton(
+				{ WaypointScreenUi.onOff(working.routeLineThroughAll) },
+				{ working.routeLineThroughAll },
+				{ working.routeLineThroughAll = it },
+				"Ordered groups: draw the route line through every waypoint in order (needs the route line option).",
+			),
+		)
 		cancelButton = addRenderableWidget(XclipsenChipButton.text("Cancel") { onClose() })
 		applyButton = addRenderableWidget(XclipsenChipButton.text("Apply", XclipsenChipButton.Style.PRIMARY) { save() })
 		layoutWidgets()
@@ -108,7 +135,7 @@ class WaypointGroupEditScreen(
 	private fun layoutWidgets() {
 		val frame = form.frame(font, width, height)
 		form.clampScroll(frame)
-		val rows: List<AbstractWidget> = listOf(nameField, orderedButton, wallsToggle, typeButton, hideWithinSlider, etherwarpButton)
+		val rows: List<AbstractWidget> = listOf(nameField, orderedButton, wallsToggle, typeButton, hideWithinSlider, etherwarpButton, namesToggle, fullRouteToggle, routeLineToggle)
 		for ((index, widget) in rows.withIndex()) form.place(frame, index, widget)
 		XclipsenScreenChrome.layoutFooter(frame.right, frame.bottom, cancelButton, applyButton)
 	}
@@ -149,7 +176,9 @@ class WaypointGroupEditScreen(
 
 	private companion object {
 		const val MAX_PANEL_WIDTH = 470
-		const val MAX_PANEL_HEIGHT = 260
-		val LABELS = listOf("Group name", "Group type", "Through walls", "Waypoint type", "Hide within", "Etherwarp")
+		const val MAX_PANEL_HEIGHT = 340
+		val LABELS = listOf(
+			"Group name", "Group type", "Through walls", "Waypoint type", "Hide within", "Etherwarp", "Names in world", "Whole route", "Line through all",
+		)
 	}
 }
