@@ -36,6 +36,8 @@ object AutoTest {
 
 	fun onEndTick(client: Minecraft) {
 		val total = durationTicks ?: return
+		// Watching the run in another window must not open the pause menu (the bot stops on any screen).
+		if (client.options.pauseOnLostFocus) client.options.pauseOnLostFocus = false
 		if (finished) {
 			// Give the integrated server a second to apply the settings reset before quitting.
 			if (++closeTicks >= CLOSE_DELAY_TICKS) client.stop()
