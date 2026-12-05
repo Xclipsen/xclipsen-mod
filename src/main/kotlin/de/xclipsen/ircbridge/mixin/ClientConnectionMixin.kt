@@ -5,6 +5,8 @@ import de.xclipsen.ircbridge.PartyFinderFeature
 import de.xclipsen.ircbridge.ProfilesFeature
 import de.xclipsen.ircbridge.ClientSessionLifecycle
 import de.xclipsen.ircbridge.ServerTickTracker
+import de.xclipsen.ircbridge.hideonleaf.HideonleafBot
+import de.xclipsen.ircbridge.hideonleaf.HideonleafTelemetry
 import io.netty.channel.ChannelHandlerContext
 import net.minecraft.network.Connection
 import net.minecraft.network.protocol.Packet
@@ -38,6 +40,8 @@ abstract class ClientConnectionMixin {
 		}
 		if (packet is ClientboundPlayerPositionPacket) {
 			MousematFeature.onServerTeleport()
+			HideonleafBot.onServerTeleport()
+			HideonleafTelemetry.onPositionPacket(packet)
 		}
 		when (packet) {
 			is ClientboundOpenScreenPacket -> dispatchPartyFinderPacket {

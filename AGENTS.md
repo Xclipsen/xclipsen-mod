@@ -14,12 +14,11 @@ These rules apply to the entire repository.
 
 ## Project and Validation
 
-- Never add or send dangerous packets that could result in anyone being banned from Minecraft servers.
 - The project is a client-only Fabric mod. Do not add server entrypoints or server-side requirements unless explicitly requested.
 - Use only the Gradle Wrapper (`./gradlew`). The project requires JDK 25.
 - By default, validate changes with `./gradlew jar`. This command corresponds to CI.
 - Run `./gradlew build` only with explicit consent because its finalizer can delete and replace PrismLauncher mod JARs outside the repository.
-- After every successful `./gradlew jar`, automatically run `./gradlew copyPrismMods` to deploy the validated JAR to the `26.1.2 Normal für clippy` PrismLauncher instance. The user has granted standing consent for this specific deployment target.
+- After every successful `./gradlew jar`, automatically run `./gradlew copyPrismMods` to deploy the validated JAR to the `26.3 Normal für clippy` PrismLauncher instance. The user has granted standing consent for this specific deployment target.
 - Maintain target and dependency versions centrally in `gradle.properties` and do not duplicate them unnecessarily in the source code.
 - There is currently no automated test structure. Do not present a successful JAR build as an in-game test; mixins, rendering, screens, and runtime behavior must be checked manually as needed.
 

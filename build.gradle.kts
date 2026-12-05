@@ -36,6 +36,41 @@ dependencies {
 	include(hypixelModApi)
 }
 
+// Dev-only "fake Hypixel" testmod (src/testmod). It is never packaged into the release jar;
+// launch it together with the main mod through `./gradlew runTestmodClient`.
+val testmod: SourceSet = sourceSets.create("testmod") {
+	compileClasspath += sourceSets.main.get().compileClasspath + sourceSets.main.get().output
+	runtimeClasspath += sourceSets.main.get().runtimeClasspath + sourceSets.main.get().output
+}
+
+loom {
+	mods {
+		register("xclipsen_mod") {
+			sourceSet(sourceSets.main.get())
+		}
+		register("xclipsen_testmod") {
+			sourceSet(testmod)
+		}
+	}
+
+	runs {
+		register("testmodClient") {
+			client()
+			name("Testmod Client")
+			source(testmod)
+			runDir("run")
+		}
+		// Unattended Hideonleaf bot run: loads the test world, starts the bot, screenshots, quits after N seconds.
+		register("testmodAuto") {
+			client()
+			name("Testmod Auto Bot")
+			source(testmod)
+			runDir("run")
+			property("xclipsen.autotest", (project.findProperty("autotestSeconds") ?: "240").toString())
+		}
+	}
+}
+
 tasks.processResources {
 	inputs.property("version", project.version)
 	inputs.property("minecraft_version", project.property("minecraft_version"))
@@ -49,6 +84,14 @@ tasks.processResources {
 				"loader_version" to project.property("loader_version"),
 			),
 		)
+	}
+}
+
+tasks.named<ProcessResources>("processTestmodResources") {
+	inputs.property("minecraft_version", project.property("minecraft_version"))
+
+	filesMatching("fabric.mod.json") {
+		expand(mapOf("minecraft_version" to project.property("minecraft_version")))
 	}
 }
 
@@ -72,7 +115,7 @@ java {
 
 val prismTargetDirs: List<String> = listOf(
 	// """C:\Users\leon.arning\AppData\Roaming\PrismLauncher\instances\26.1.2""",
-	"/home/la/.local/share/PrismLauncher/instances/26.1.2 Normal für clippy/minecraft/mods",
+	"/home/la/.local/share/PrismLauncher/instances/26.3 Normal für clippy/minecraft/mods",
 )
 
 fun Project.findRemappedModJar(): File {

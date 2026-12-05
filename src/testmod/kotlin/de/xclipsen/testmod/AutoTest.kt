@@ -1,0 +1,127 @@
+package de.xclipsen.testmod
+
+import de.xclipsen.ircbridge.IslandType
+import de.xclipsen.ircbridge.LocationTracker
+import de.xclipsen.ircbridge.hideonleaf.HideonleafBot
+import de.xclipsen.ircbridge.hideonleaf.HideonleafRunStats
+import net.minecraft.client.Minecraft
+import net.minecraft.client.Screenshot
+import net.minecraft.client.gui.screens.PauseScreen
+import org.slf4j.LoggerFactory
+
+/**
+ * Unattended bot run for `./gradlew runTestmodAuto`: once the Galatea test world is loaded it gives the kit, starts
+ * the Hideonleaf bot, takes a screenshot every [SCREENSHOT_INTERVAL_TICKS] and closes the game after the configured
+ * number of seconds (`-Dxclipsen.autotest=<seconds>`). Everything else is read from latest.log afterwards.
+ */
+object AutoTest {
+	private val LOGGER = LoggerFactory.getLogger("xclipsen_testmod/autotest")
+
+	private const val PROPERTY = "xclipsen.autotest"
+	private const val SETTLE_TICKS = 60
+	private const val KIT_TO_START_TICKS = 40
+	private const val SCREENSHOT_INTERVAL_TICKS = 300
+	private const val RESTART_DELAY_TICKS = 100
+	private const val MAX_SECONDS = 1800
+
+	private val durationTicks: Int? = System.getProperty(PROPERTY)?.toIntOrNull()?.coerceIn(10, MAX_SECONDS)?.times(20)
+
+	private var readyTicks = 0
+	private var runTicks = 0
+	private var kitGiven = false
+	private var started = false
+	private var finished = false
+	private var stoppedSince = -1
+	private var restarts = 0
+
+	val enabled: Boolean get() = durationTicks != null
+
+	fun onEndTick(client: Minecraft) {
+		val total = durationTicks ?: return
+		// Watching the run in another window must not open the pause menu (the bot stops on any screen).
+		if (client.options.pauseOnLostFocus) client.options.pauseOnLostFocus = false
+		// A pause menu opened before the option took effect (unfocused window at launch) would stop every bot start.
+		if (client.gui.screen() is PauseScreen) {
+			client.gui.setScreen(null)
+			LOGGER.info("[AutoTest] closed the pause menu")
+		}
+		if (finished) {
+			// Give the integrated server a second to apply the settings reset before quitting.
+			if (++closeTicks >= CLOSE_DELAY_TICKS) client.stop()
+			return
+		}
+		val player = client.player
+		if (player == null || client.level == null || LocationTracker.currentIsland != IslandType.GALATEA) {
+			readyTicks = 0
+			return
+		}
+		readyTicks++
+		if (!kitGiven) {
+			if (readyTicks < SETTLE_TICKS) return
+			kitGiven = true
+			// Hypixel-like ping for the run; reset again when the run ends so manual sessions keep their settings.
+			player.connection.sendCommand("hlt set inputLatency $LATENCY_TICKS")
+			player.connection.sendCommand("hlt set inputJitter $JITTER_TICKS")
+			player.connection.sendCommand("hlt kit")
+			LOGGER.info("[AutoTest] kit requested; bot starts in {} ticks, run lasts {} s", KIT_TO_START_TICKS, total / 20)
+			return
+		}
+		if (!started) {
+			if (readyTicks < SETTLE_TICKS + KIT_TO_START_TICKS) return
+			started = true
+			startBot(client, "initial start")
+		}
+
+		runTicks++
+		if (runTicks % SCREENSHOT_INTERVAL_TICKS == 0) screenshot(client)
+		if (runTicks % 100 == 0) LOGGER.info("[AutoTest t={}] bot running {} | {}", runTicks, HideonleafBot.isRunning, HideonleafBot.statusLine())
+
+		// The bot stops itself on hard errors; restart it a few times so one run covers several attempts.
+		if (!HideonleafBot.isRunning) {
+			if (stoppedSince < 0) {
+				stoppedSince = runTicks
+				LOGGER.info("[AutoTest t={}] bot stopped on its own: {}", runTicks, HideonleafBot.statusLine())
+				screenshot(client)
+			} else if (runTicks - stoppedSince >= RESTART_DELAY_TICKS && restarts < MAX_RESTARTS) {
+				restarts++
+				stoppedSince = -1
+				startBot(client, "restart $restarts/$MAX_RESTARTS")
+			}
+		} else {
+			stoppedSince = -1
+		}
+
+		if (runTicks >= total) {
+			finished = true
+			LOGGER.info("[AutoTest t={}] time is up after {} restarts; stopping bot and closing the game", runTicks, restarts)
+			if (HideonleafBot.isRunning) HideonleafBot.stop("auto test finished")
+			// Whole-run statistics over every restart (each bot stop also logs its own [HLDBG] RUN summary).
+			HideonleafRunStats.summaryLines(total = true).forEach { LOGGER.info("[AutoTest] RUN {}", it) }
+			player.connection.sendCommand("hlt set inputLatency default")
+			player.connection.sendCommand("hlt set inputJitter default")
+			screenshot(client)
+		}
+	}
+
+	private const val MAX_RESTARTS = 5
+	private const val CLOSE_DELAY_TICKS = 20
+	private var closeTicks = 0
+	/** Measured Hypixel round trip (see [SimSettings.INPUT_LATENCY]): 3 + up to 1 tick jitter. */
+	private val LATENCY_TICKS = System.getProperty("xclipsen.autotest.latency")?.toIntOrNull()?.coerceIn(0, 40) ?: 3
+	private const val JITTER_TICKS = 1
+
+	private fun startBot(client: Minecraft, reason: String) {
+		val result = HideonleafBot.start(client)
+		LOGGER.info("[AutoTest t={}] starting bot ({}): {}", runTicks, reason, result ?: "ok")
+	}
+
+	private fun screenshot(client: Minecraft) {
+		try {
+			// Saved with a timestamp under run/screenshots; the log line ties it to the run tick.
+			Screenshot.grab(client, true)
+			LOGGER.info("[AutoTest t={}] screenshot taken", runTicks)
+		} catch (exception: RuntimeException) {
+			LOGGER.warn("[AutoTest t={}] screenshot failed", runTicks, exception)
+		}
+	}
+}
