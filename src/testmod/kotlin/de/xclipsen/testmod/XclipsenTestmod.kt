@@ -56,10 +56,11 @@ class XclipsenTestmod : ModInitializer {
 			if (level.isClientSide() || !TestWorld.active || player !is ServerPlayer) return@register InteractionResult.PASS
 			if (HideonleafSimulation.onBulletInteract(player, entity)) InteractionResult.SUCCESS else InteractionResult.PASS
 		}
-		// Only right-clicks count; attacking a Hideonleaf bullet or shulker does nothing.
-		AttackEntityCallback.EVENT.register { _, level, _, entity, _ ->
+		// Hypixel also takes a left-click on the bullet as a deflect (same range/cone rules); nothing ever takes damage.
+		AttackEntityCallback.EVENT.register { player, level, _, entity, _ ->
 			if (level.isClientSide() || !TestWorld.active) return@register InteractionResult.PASS
 			val tags = entity.entityTags()
+			if (HideonleafSimulation.BULLET_TAG in tags && player is ServerPlayer) HideonleafSimulation.onUseClick(player)
 			if (HideonleafSimulation.BULLET_TAG in tags || HideonleafSimulation.SHULKER_TAG in tags) InteractionResult.FAIL else InteractionResult.PASS
 		}
 	}
