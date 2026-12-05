@@ -229,6 +229,7 @@ object HideonleafBot {
 	 * of the vanilla fallDistance, which keeps adding up while the server pulls the player back onto an open shell.
 	 */
 	private var fallPeakY = Double.NaN
+	private var fallLastY = Double.NaN
 
 	// Fight.
 	private var fightStartMs = 0L
@@ -249,7 +250,7 @@ object HideonleafBot {
 	private var bulletClicks = 0
 
 	// Fight approach: walk from a far escape landing to about [FIGHT_APPROACH_TARGET] before the first bullet.
-	private enum class ApproachPhase { PENDING, WALKING, DONE }
+	private enum class ApproachPhase { PENDING, WALKING, PATH, DONE }
 	private var approachPhase = ApproachPhase.DONE
 	private var approachStartTick = 0L
 	private var approachBest = Double.MAX_VALUE
@@ -258,6 +259,12 @@ object HideonleafBot {
 	/** After a walked approach or step back: log where the coast ended once the player stops. */
 	private var approachCoastPending = false
 	private var approachAirTicks = 0
+	/** Walk after a [HideonleafEscape.WALK] escape landing: cells to pass, the fight spot last (null = none). */
+	private var fightWalkPath: LongArray? = null
+	private var fightWalkIndex = 0
+	private var fightWalkStartTick = 0L
+	private var fightWalkBest = Double.MAX_VALUE
+	private var fightWalkStall = 0
 	/** +1 walks towards the shulker (forward), -1 away from it (back); the camera stays on the shulker either way. */
 	private var approachDirection = 0
 
@@ -355,7 +362,10 @@ object HideonleafBot {
 			setState(State.LEVITATION, "levitation effect")
 		}
 		if (player.hasEffect(MobEffects.LEVITATION)) lastLevitationTick = HideonleafDebug.tick
-		fallPeakY = if (fallPeakY.isNaN() || player.onGround() || player.isInWater || player.isInLava || player.onClimbable() ||
+		// A teleport (the height jumped by more than the motion explains) starts a new fall measurement.
+		val teleported = !fallLastY.isNaN() && abs(player.y - fallLastY - player.deltaMovement.y) > FALL_TELEPORT_JUMP
+		fallLastY = player.y
+		fallPeakY = if (fallPeakY.isNaN() || teleported || player.onGround() || player.isInWater || player.isInLava || player.onClimbable() ||
 			player.isPassenger || player.abilities.flying || player.hasEffect(MobEffects.LEVITATION)
 		) player.y else maxOf(fallPeakY, player.y)
 
@@ -497,6 +507,7 @@ object HideonleafBot {
 		if (isRunning) return "already running"
 		val player = client.player ?: return fail("no player")
 		fallPeakY = Double.NaN
+		fallLastY = Double.NaN
 		val config = XclipsenIrcBridgeClient.instance?.config() ?: return fail("config unavailable")
 		if (!config.hideonleafHelperEnabled) return fail("enable the Hideonleaf Helper module first")
 		if (LocationTracker.currentIsland != IslandType.GALATEA) return fail("only works on Galatea")
@@ -1833,7 +1844,10 @@ object HideonleafBot {
 			else skipTarget(current, "no escape teleport within ${ESCAPE_MAX_TICKS}t")
 			return
 		}
-		if (escapeAim == null && stateTicks >= ESCAPE_NONE_FIGHT_TICKS && isOpen(current.shulker)) {
+		// A search cut short by its time budget continues where it stopped (HideonleafEscape caches it): give it a few
+		// more ticks before fighting from the shell.
+		val noneTicks = if (HideonleafEscape.lastBudgetHit) ESCAPE_NONE_FIGHT_BUDGET_TICKS else ESCAPE_NONE_FIGHT_TICKS
+		if (escapeAim == null && stateTicks >= noneTicks && isOpen(current.shulker)) {
 			fightFromHere(player, current, "no escape aim found within ${stateTicks}t")
 			return
 		}
@@ -1889,7 +1903,8 @@ object HideonleafBot {
 		val throttle = when {
 			escapeSearches >= ESCAPE_MAX_SEARCHES -> "cap of $ESCAPE_MAX_SEARCHES searches reached in $state"
 			since < minGap -> "last search ${since}t ago, gap ${minGap}t${if (escapeSearchBudgetHit) " (it hit the time budget)" else ""}"
-			!escapeSearchFound && since < ESCAPE_NONE_RETRY_TICKS && movedSinceSearch <= ESCAPE_STALE_DISTANCE ->
+			// A search cut short by the budget continues where it stopped, so it is not held back as "nothing found".
+			!escapeSearchFound && !escapeSearchBudgetHit && since < ESCAPE_NONE_RETRY_TICKS && movedSinceSearch <= ESCAPE_STALE_DISTANCE ->
 				"nothing found ${since}t ago from (nearly) here, retry every ${ESCAPE_NONE_RETRY_TICKS}t"
 			else -> null
 		}
@@ -2254,7 +2269,7 @@ object HideonleafBot {
 				"onGround=$standing water=$wet +${stateTicks}t, ${HideonleafDebug.d2(horizontalDistance(player.x, player.z, current))} from the shulker"
 		}
 		if (problem == null) {
-			beginFight(player, "escape landed")
+			beginFight(player, "escape landed", escapeAim?.walkPath)
 			return
 		}
 		recoverEscape(player, current, problem)
@@ -2555,7 +2570,7 @@ object HideonleafBot {
 
 	// ── Fight ──────────────────────────────────────────────────────────
 
-	private fun beginFight(player: LocalPlayer, reason: String) {
+	private fun beginFight(player: LocalPlayer, reason: String, walkPath: LongArray? = null) {
 		HideonleafInput.releaseMovement()
 		// A new fight (not the running one of the same shulker) starts clean: returns or a win left from an earlier fight
 		// (the escapeNow path never passes beginEnter) would fire the pre-plan at once or mark this shulker as won.
@@ -2586,6 +2601,8 @@ object HideonleafBot {
 		approachCoastPending = false
 		approachAirTicks = 0
 		approachDirection = 0
+		fightWalkPath = walkPath
+		fightWalkIndex = 0
 		markProgress()
 		HideonleafDebug.log {
 			"FIGHT start ($reason) at ${HideonleafDebug.xyz(player.x, player.y, player.z)}" +
@@ -2604,6 +2621,8 @@ object HideonleafBot {
 	private fun tickFightApproach(player: LocalPlayer, current: Target, eye: Vec3, yaw: Float) {
 		val horizontal = horizontalDistance(player.x, player.z, current)
 		if (approachPhase == ApproachPhase.DONE) {
+			// Coast out sneaking: a standing sneak stops at a ledge instead of sliding off it.
+			if (approachCoastPending && player.onGround()) HideonleafInput.sneak = true
 			if (approachCoastPending && player.deltaMovement.horizontalDistance() < 0.01) {
 				approachCoastPending = false
 				HideonleafDebug.log { "FIGHT coast ended at ${HideonleafDebug.d2(horizontal)} from the shulker +${HideonleafDebug.tick - fightStartTick}t into the fight" }
@@ -2620,6 +2639,7 @@ object HideonleafBot {
 				if (HideonleafDebug.tick - fightStartTick > FIGHT_APPROACH_PENDING_TICKS) endApproach(player, horizontal, "not standing after ${FIGHT_APPROACH_PENDING_TICKS}t")
 				return
 			}
+			if (startWalkPath(player, horizontal)) return
 			approachDirection = when {
 				horizontal > FIGHT_APPROACH_START -> 1
 				horizontal < FIGHT_RETREAT_START -> -1
@@ -2646,8 +2666,12 @@ object HideonleafBot {
 			}
 		}
 		val velocity = player.deltaMovement.horizontalDistance()
-		val forward = approachDirection > 0
 		if (player.onGround()) approachAirTicks = 0
+		if (approachPhase == ApproachPhase.PATH) {
+			tickWalkPath(player, horizontal, velocity)
+			return
+		}
+		val forward = approachDirection > 0
 		val why = when {
 			forward && horizontal - velocity * FIGHT_COAST_FACTOR <= FIGHT_APPROACH_MIN -> "at the minimum distance (with the coast)"
 			forward && horizontal - velocity * FIGHT_COAST_FACTOR <= FIGHT_APPROACH_TARGET -> "reached (coasting the rest)"
@@ -2672,7 +2696,9 @@ object HideonleafBot {
 		val yawError = abs(Mth.wrapDegrees(yaw - player.yRot))
 		approachForward = yawError < FIGHT_APPROACH_MAX_YAW_ERROR
 		HideonleafInput.sprint = false
-		HideonleafInput.sneak = false
+		// Sneak over the last part: slower, so it stops where it should instead of coasting into the shulker.
+		val remaining = if (forward) horizontal - FIGHT_APPROACH_TARGET else FIGHT_RETREAT_TARGET - horizontal
+		HideonleafInput.sneak = remaining < FIGHT_SNEAK_REMAINING
 		if (forward) HideonleafInput.forward = approachForward else HideonleafInput.back = approachForward
 		HideonleafDebug.throttled("fightApproach", 4) {
 			"FIGHT ${if (forward) "approach" else "step back"} ${HideonleafDebug.d2(horizontal)} from the shulker v=${HideonleafDebug.d2(velocity)} " +
@@ -2680,12 +2706,107 @@ object HideonleafBot {
 		}
 	}
 
+	/**
+	 * After a [HideonleafEscape.WALK] escape: start walking its path when the player stands next to its first cell.
+	 * True when the walk started (the straight approach / step back is skipped).
+	 */
+	private fun startWalkPath(player: LocalPlayer, horizontal: Double): Boolean {
+		val path = fightWalkPath ?: return false
+		fightWalkPath = null
+		val first = path.firstOrNull() ?: return false
+		val gap = cellCentreDistance(player, first)
+		if (gap > FIGHT_WALK_START_MAX) {
+			HideonleafDebug.log { "FIGHT walk path dropped: first cell ${HideonleafDebug.cell(first)} is ${HideonleafDebug.d2(gap)} away" }
+			return false
+		}
+		fightWalkPath = path
+		fightWalkIndex = 0
+		fightWalkStartTick = HideonleafDebug.tick
+		fightWalkBest = Double.MAX_VALUE
+		fightWalkStall = 0
+		approachPhase = ApproachPhase.PATH
+		HideonleafDebug.log {
+			"FIGHT walk path start at ${HideonleafDebug.d2(horizontal)} from the shulker: ${path.joinToString(" ") { HideonleafDebug.cell(it) }} " +
+				"+${HideonleafDebug.tick - fightStartTick}t into the fight"
+		}
+		return true
+	}
+
+	/**
+	 * Walks the escape path cell by cell with WASD relative to the camera (which stays on the shulker): sneaking on
+	 * the level (no fall off an edge), without sneak only for the one step down. Stops on the last cell (allowing for
+	 * the coast), when a bullet comes close (checked by the caller), or on stall, timeout or a long airborne spell.
+	 */
+	private fun tickWalkPath(player: LocalPlayer, horizontal: Double, velocity: Double) {
+		val path = fightWalkPath
+		if (path == null || fightWalkIndex >= path.size) {
+			endApproach(player, horizontal, "walk path done")
+			return
+		}
+		var cell = path[fightWalkIndex]
+		var gap = cellCentreDistance(player, cell)
+		while (fightWalkIndex < path.size - 1 && gap < FIGHT_WALK_WAYPOINT_RADIUS) {
+			fightWalkIndex++
+			cell = path[fightWalkIndex]
+			gap = cellCentreDistance(player, cell)
+			fightWalkBest = Double.MAX_VALUE
+			fightWalkStall = 0
+		}
+		val last = fightWalkIndex == path.size - 1
+		val why = when {
+			last && player.onGround() && BlockPos.getY(feetCell(player)) == BlockPos.getY(cell) &&
+				(gap < FIGHT_WALK_ARRIVE_RADIUS || gap - velocity * FIGHT_COAST_FACTOR < FIGHT_WALK_ARRIVE_RADIUS) -> "reached the fight spot"
+			HideonleafDebug.tick - fightWalkStartTick > FIGHT_WALK_MAX_TICKS -> "timeout"
+			!player.onGround() && ++approachAirTicks > FIGHT_STEP_DOWN_AIR_TICKS -> "left the ground"
+			else -> null
+		}
+		if (why != null) {
+			endApproach(player, horizontal, "walk path: $why (cell ${fightWalkIndex + 1}/${path.size})")
+			return
+		}
+		if (gap < fightWalkBest - 0.03) {
+			fightWalkBest = gap
+			fightWalkStall = 0
+		} else if (++fightWalkStall > FIGHT_WALK_STALL_TICKS) {
+			endApproach(player, horizontal, "walk path stalled at ${HideonleafDebug.d2(gap)} from cell ${HideonleafDebug.cell(cell)}")
+			return
+		}
+		val dx = BlockPos.getX(cell) + 0.5 - player.x
+		val dz = BlockPos.getZ(cell) + 0.5 - player.z
+		val yaw = Math.toRadians(player.yRot.toDouble())
+		val along = dx * -kotlin.math.sin(yaw) + dz * kotlin.math.cos(yaw)
+		// Minecraft's left strafe moves along (cos yaw, sin yaw).
+		val side = dx * kotlin.math.cos(yaw) + dz * kotlin.math.sin(yaw)
+		val deadzone = FIGHT_WALK_AXIS_DEADZONE * gap.coerceAtMost(1.0)
+		HideonleafInput.sprint = false
+		HideonleafInput.sneak = BlockPos.getY(cell) >= BlockPos.getY(feetCell(player))
+		HideonleafInput.forward = along > deadzone
+		HideonleafInput.back = along < -deadzone
+		HideonleafInput.left = side > deadzone
+		HideonleafInput.right = side < -deadzone
+		approachForward = true
+		HideonleafDebug.throttled("fightWalkPath", 4) {
+			"FIGHT walk path cell ${fightWalkIndex + 1}/${path.size} ${HideonleafDebug.cell(cell)} gap=${HideonleafDebug.d2(gap)} " +
+				"v=${HideonleafDebug.d2(velocity)} sneak=${HideonleafInput.sneak} ${HideonleafDebug.d2(horizontal)} from the shulker"
+		}
+	}
+
+	private fun cellCentreDistance(player: LocalPlayer, cell: Long): Double {
+		val dx = BlockPos.getX(cell) + 0.5 - player.x
+		val dz = BlockPos.getZ(cell) + 0.5 - player.z
+		return sqrt(dx * dx + dz * dz)
+	}
+
 	private fun endApproach(player: LocalPlayer, horizontal: Double, reason: String) {
-		if (approachPhase == ApproachPhase.WALKING || approachForward) {
+		if (approachPhase == ApproachPhase.WALKING || approachPhase == ApproachPhase.PATH || approachForward) {
 			HideonleafInput.forward = false
 			HideonleafInput.back = false
+			HideonleafInput.left = false
+			HideonleafInput.right = false
+			HideonleafInput.sneak = false
 		}
-		val walked = approachPhase == ApproachPhase.WALKING
+		val walked = approachPhase == ApproachPhase.WALKING || approachPhase == ApproachPhase.PATH
+		fightWalkPath = null
 		approachPhase = ApproachPhase.DONE
 		approachCoastPending = walked
 		approachForward = false
@@ -2982,6 +3103,7 @@ object HideonleafBot {
 	private fun clearFight() {
 		fightTargetId = null
 		approachPhase = ApproachPhase.DONE
+		fightWalkPath = null
 		approachForward = false
 		fightClosedTicks = 0
 		fightWon = false
@@ -3411,7 +3533,7 @@ object HideonleafBot {
 	/** Minimum ticks between two escape searches (the landing bands live in [HideonleafEscape]). */
 	private const val ESCAPE_MIN_SEARCH_GAP = 2
 	/** Gap after a search that ran out of its time budget (up to 8 ms on the client thread). */
-	private const val ESCAPE_BUDGET_BACKOFF_TICKS = 6
+	private const val ESCAPE_BUDGET_BACKOFF_TICKS = 3
 	/** Escape searches per ENTER_TOP / ESCAPE entry; beyond that the open-shulker fallbacks take over. */
 	private const val ESCAPE_MAX_SEARCHES = 10
 	/** An escape that ends closer than this (horizontally) to the shulker failed and is retried. */
@@ -3431,6 +3553,8 @@ object HideonleafBot {
 	private const val ESCAPE_STALE_DISTANCE = 0.3
 	/** Without any escape aim for this long in ESCAPE (shulker open), fight from the current spot. */
 	private const val ESCAPE_NONE_FIGHT_TICKS = 12
+	/** The same while the last search ran out of its time budget (it has not looked at every band yet). */
+	private const val ESCAPE_NONE_FIGHT_BUDGET_TICKS = 20
 	/** A "landing" at the shell (a shell correction) counts as a failed escape only this long after the click. */
 	private const val ESCAPE_NEAR_MIN_CLICK_TICKS = 10
 	/** Open shell: an absolute server position packet this recent stands for the server feet; it must lie this close to the closed top. */
@@ -3451,6 +3575,8 @@ object HideonleafBot {
 	/** Fall guard triggers: no known support this deep below, fall distance, fight fall speed (blocks/tick). */
 	private const val FALL_SUPPORT_DEPTH = 8
 	private const val FALL_GUARD_DISTANCE = 4.0
+	/** Height change in one tick beyond the motion that counts as a teleport (fall measurement restarts). */
+	private const val FALL_TELEPORT_JUMP = 1.0
 	private const val FIGHT_FALL_VELOCITY = -0.6
 	/** Teleport-wait timeouts count an airborne player with more fall distance than this as still falling. */
 	private const val STILL_FALLING_DISTANCE = 2.0
@@ -3504,6 +3630,15 @@ object HideonleafBot {
 	 * acts for a tick, then ground friction. Measured on Hypixel at 0.31 b/t (SkyBlock speed): 0.67 blocks.
 	 */
 	private const val FIGHT_COAST_FACTOR = 2.3
+	/** The straight approach / step back sneaks once less than this is left to its target (a precise stop). */
+	private const val FIGHT_SNEAK_REMAINING = 0.8
+	/** Escape walk path: start only within this of its first cell; waypoint switch / arrival radii; limits. */
+	private const val FIGHT_WALK_START_MAX = 1.8
+	private const val FIGHT_WALK_WAYPOINT_RADIUS = 0.35
+	private const val FIGHT_WALK_ARRIVE_RADIUS = 0.2
+	private const val FIGHT_WALK_MAX_TICKS = 80
+	private const val FIGHT_WALK_STALL_TICKS = 12
+	private const val FIGHT_WALK_AXIS_DEADZONE = 0.15
 	/** Airborne ticks a step back may spend stepping down one block before it counts as having left the ground. */
 	private const val FIGHT_STEP_DOWN_AIR_TICKS = 8
 	private const val FIGHT_APPROACH_TARGET = 3.5

@@ -21,7 +21,7 @@ internal class HideonleafEscapeBand(
 	val maxDistance: Double,
 	val maxRise: Int,
 	val needsSight: Boolean,
-	/** Landing closer than the fight band: it only qualifies when a straight walk away from the shulker reaches the band. */
+	/** Landing closer than the fight band: it only qualifies when a short walk ([HideonleafEscape.walkPath]) reaches the band. */
 	val walkOut: Boolean = false,
 )
 
@@ -35,6 +35,8 @@ internal class HideonleafEscapeAim(
 	val landingZ: Double,
 	val target: Long,
 	val band: HideonleafEscapeBand,
+	/** [HideonleafEscape.WALK] only: cells (BlockPos longs, feet cells) to walk through after landing, the fight spot last. */
+	val walkPath: LongArray? = null,
 )
 
 /**
@@ -42,9 +44,10 @@ internal class HideonleafEscapeAim(
  * 1. [STRICT]: 3.3–5.5 blocks, same level or lower, line of sight (a close fight position: every block farther adds about
  *    10 ticks per bullet round trip), instant transmission first, then etherwarp;
  * 2. [WIDE]: 3.2–7 blocks and up to one cell higher (instant transmission), then [ETHER_WIDE]: an etherwarp 3.3–8 blocks;
- * 3. [ANY]: 3.2–10 blocks, up to one cell higher, no line of sight;
- * 4. [WALK]: a closer landing (1.2–3.3 blocks) from which a straight, level, dry walk away from the shulker reaches the
- *    fight band (the fight's step back then walks it). Only when nothing at all qualifies is there no escape.
+ * 3. [ANY]: 3.2–10 blocks, up to one cell higher, no line of sight (instant transmission);
+ * 4. [WALK]: a closer landing (1.2–3.3 blocks) from which a short dry walk (a few cells, around corners, one step down
+ *    allowed) reaches a fight spot; the fight walks it first (instant transmission, after a far [ANY] etherwarp also by
+ *    etherwarp). Only when nothing at all qualifies is there no escape.
  *
  * The instant-transmission grid (32 yaws × 14 pitches, the yaws next to the current look first) is predicted once per
  * search and scored per band. Candidates score by distance to [IDEAL_DISTANCE] (a close fight position keeps every
@@ -83,6 +86,21 @@ internal object HideonleafEscape {
 		return Double.NaN
 	}
 
+	/**
+	 * The transmission grid of the last search. A search from the same spot within [GRID_CACHE_NANOS] continues it
+	 * instead of predicting from scratch, so a slow first search (cold caches, a busy client) does not leave the later
+	 * directions unchecked on every retry.
+	 */
+	private var gridCache: GridCache? = null
+
+	private class GridCache(
+		val key: DoubleArray,
+		val doneSteps: Set<String>,
+		val landing: Array<DoubleArray?>,
+		val computed: BooleanArray,
+		val createdNanos: Long,
+	)
+
 	/** Whether the last [find] ran out of its grid or total time budget (callers back off before searching again). */
 	var lastBudgetHit = false
 		private set
@@ -110,20 +128,37 @@ internal object HideonleafEscape {
 			CachedCells(cells), feetX, feetY, feetZ, eyeHeight, shulkerX, shulkerY, shulkerZ, aotvRange, blocked, lookYaw, lookPitch,
 			started + BUDGET_NANOS,
 		)
+		search.resumeGrid(gridCache, started)
 		search.predictGrid(started + GRID_BUDGET_NANOS)
-		val aim = search.aotv(STRICT)
-			?: (if (allowEther) search.ether(STRICT, etherRange) else null)
-			?: search.aotv(WIDE)
-			?: (if (allowEther) search.ether(ETHER_WIDE, etherRange) else null)
-			?: search.aotv(ANY)
-			?: (if (allowEther) search.ether(ANY, etherRange) else null)
-			?: search.aotv(WALK)
-			?: (if (allowEther) search.ether(WALK, etherRange) else null)
+		val walkDeadline = started + WALK_BUDGET_NANOS
+		// Band order; the walk band reuses the predicted grid and a small etherwarp scan and gets its own short budget
+		// extension, so a search whose wide bands used up the budget (a cold cache) still finds a close landing to walk from.
+		val steps: List<Pair<String, () -> HideonleafEscapeAim?>> = listOf(
+			"aotv-strict" to { search.aotv(STRICT) },
+			"ether-strict" to { if (allowEther) search.ether(STRICT, etherRange) else null },
+			"aotv-wide" to { search.aotv(WIDE) },
+			"ether-wide" to { if (allowEther) search.ether(ETHER_WIDE, etherRange) else null },
+			"aotv-any" to { search.aotv(ANY) },
+			"aotv-walk" to { search.extend(walkDeadline).aotv(WALK) },
+			"ether-any" to { if (allowEther) search.ether(ANY, etherRange) else null },
+			"ether-walk" to { if (allowEther) search.extend(walkDeadline).ether(WALK, etherRange) else null },
+		)
+		var aim: HideonleafEscapeAim? = null
+		for ((name, step) in steps) {
+			// A step that already ran to the end without a result from this very spot is skipped, so repeated searches
+			// under a tight budget get further down the list each time.
+			if (name in search.doneSteps) continue
+			aim = step()
+			if (aim != null) break
+			val aotvStep = name.startsWith("aotv")
+			if (!search.budgetHit && (!aotvStep || search.gridComplete)) search.doneSteps += name
+		}
+		gridCache = search.gridSnapshot(started)
 		lastBudgetHit = search.budgetHit || search.gridCount < YAW_ORDER.size * PITCHES.size
 		lastStats = "${(System.nanoTime() - started) / 1000} us grid=${search.gridCount}/${YAW_ORDER.size * PITCHES.size}" +
 			(if (search.budgetHit) " budget hit" else "") +
 			if (aim == null) " rejects: " + REJECT_NAMES.indices.filter { rejects[it] > 0 }.joinToString(" ") { "${REJECT_NAMES[it]}=${rejects[it]}" } +
-				(if (walkFails.isEmpty()) "" else " walkFails: " + walkFails.entries.joinToString(" ") { "${BlockPos.of(it.key).toShortString()}${it.value}" })
+				(if (walkFails.isEmpty()) "" else " walkFails: " + walkFails.keys.joinToString(" ") { HideonleafDebug.cell(it) })
 			else ""
 		return aim
 	}
@@ -180,12 +215,13 @@ internal object HideonleafEscape {
 		if (band.needsSight && !sight) return reject(R_NO_SIGHT)
 		var walk = 0.0
 		if (band.walkOut) {
-			walk = walkOutLength(cells, x, standY, z, shulkerX, shulkerZ, horizontal)
-			if (walk.isNaN()) {
+			val path = walkPath(cells, bx, standY, bz, shulkerX, shulkerZ, blocked)
+			if (path == null) {
 				val key = BlockPos.asLong(bx, standY, bz)
-				if (walkFails.size < MAX_WALK_FAIL_NOTES && key !in walkFails) walkFails[key] = "->${walkBlock ?: "?"}"
+				if (walkFails.size < MAX_WALK_FAIL_NOTES && key !in walkFails) walkFails[key] = ""
 				return reject(R_NO_WALK)
 			}
+			walk = pathLength(bx, bz, path) + (standY - BlockPos.getY(path[path.size - 1])) * WALK_STEP_DOWN_COST
 		}
 		val far = if (horizontal > CLOSE_MAX_DISTANCE) (horizontal - CLOSE_MAX_DISTANCE) * FAR_COST else 0.0
 		return abs(horizontal - IDEAL_DISTANCE) + far + (if (rise < 0) -rise * LOWER_COST else rise * RISE_COST) +
@@ -194,43 +230,92 @@ internal object HideonleafEscape {
 	}
 
 	/**
-	 * Length of the straight walk from a close landing ([x], [z] at feet cell [standY], [horizontal] from the shulker)
-	 * directly away from the shulker until [WALK_OUT_TO] from it, or NaN when a sample on the way has no floor or is
-	 * wet. The walk may step down one block once (off the leaves or ledge beside the shell); the fight's step back
-	 * checks the same line before it walks.
+	 * Shortest walk (8-neighbour cells, diagonals only past two walkable sides, at most [WALK_MAX_CELLS] cells and one
+	 * step down) from the landing cell ([x], [standY], [z]) to a fight spot: a dry cell whose centre lies
+	 * [WALK_GOAL_MIN]..[WALK_GOAL_MAX] from the shulker and not beside a void gap. Returns the cells after the landing,
+	 * the fight spot last, or null. A few hundred cell lookups at most.
 	 */
-	private fun walkOutLength(
+	fun walkPath(
 		cells: HideonleafCells,
-		x: Double,
+		x: Int,
 		standY: Int,
-		z: Double,
+		z: Int,
 		shulkerX: Double,
 		shulkerZ: Double,
-		horizontal: Double,
-	): Double {
-		if (horizontal < 1.0E-3) return Double.NaN
-		val ux = (x - shulkerX) / horizontal
-		val uz = (z - shulkerZ) / horizontal
-		val length = WALK_OUT_TO - horizontal
-		var feetY = standY
-		var along = WALK_STEP
-		while (along <= length + 1.0E-6) {
-			val bx = floor(x + ux * along).toInt()
-			val bz = floor(z + uz * along).toInt()
-			if (!walkable(cells, bx, feetY, bz)) {
-				if (feetY != standY || !walkable(cells, bx, feetY - 1, bz)) {
-					walkBlock = "[$bx,$feetY,$bz]"
-					return Double.NaN
+		blocked: LongOpenHashSet,
+	): LongArray? {
+		val start = BlockPos.asLong(x, standY, z)
+		val parent = HashMap<Long, Long>()
+		val depth = HashMap<Long, Int>()
+		val queue = ArrayDeque<Long>()
+		depth[start] = 0
+		queue.add(start)
+		while (queue.isNotEmpty()) {
+			val node = queue.removeFirst()
+			val d = depth.getValue(node)
+			val nx = BlockPos.getX(node)
+			val ny = BlockPos.getY(node)
+			val nz = BlockPos.getZ(node)
+			if (node != start) {
+				val dx = nx + 0.5 - shulkerX
+				val dz = nz + 0.5 - shulkerZ
+				val distance = sqrt(dx * dx + dz * dz)
+				// The fight spot must not border a drop: the walk may coast a little past it.
+				if (distance in WALK_GOAL_MIN..WALK_GOAL_MAX && HideonleafRays.edgeColumns(cells, nx, ny, nz, WALK_EDGE_DEPTH, VOID_DEPTH) == 0) {
+					val path = ArrayList<Long>()
+					var at = node
+					while (at != start) {
+						path.add(at)
+						at = parent.getValue(at)
+					}
+					path.reverse()
+					return path.toLongArray()
 				}
-				feetY--
 			}
-			along += WALK_STEP
+			if (d >= WALK_MAX_CELLS) continue
+			for (ox in -1..1) {
+				for (oz in -1..1) {
+					if (ox == 0 && oz == 0) continue
+					val tx = nx + ox
+					val tz = nz + oz
+					// Same level, or one step down if the walk has not stepped down yet.
+					val ty = when {
+						walkable(cells, tx, ny, tz) -> ny
+						// The step down is walked without sneaking, so the cell it lands on must not border a drop.
+						ny == standY && passable(cells, tx, ny, tz) && walkable(cells, tx, ny - 1, tz) &&
+							HideonleafRays.edgeColumns(cells, tx, ny - 1, tz, WALK_EDGE_DEPTH, VOID_DEPTH) == 0 -> ny - 1
+						else -> continue
+					}
+					if (ox != 0 && oz != 0 && (!passable(cells, nx + ox, ny, nz) || !passable(cells, nx, ny, nz + oz))) continue
+					val next = BlockPos.asLong(tx, ty, tz)
+					if (next in depth || blocked.contains(next) || blocked.contains(BlockPos.offset(next, 0, 1, 0))) continue
+					depth[next] = d + 1
+					parent[next] = node
+					queue.add(next)
+				}
+			}
 		}
-		return length + (standY - feetY) * WALK_STEP_DOWN_COST
+		return null
 	}
 
-	/** Debug: the cell that stopped the last failed [walkOutLength]. */
-	private var walkBlock: String? = null
+	/** A cell the body can pass through at feet level [y] (feet and head free); used for diagonal corners. */
+	private fun passable(cells: HideonleafCells, x: Int, y: Int, z: Int): Boolean =
+		cells.flags(x, y, z) and cells.flags(x, y + 1, z) and HideonleafBlocks.PASSABLE != 0
+
+	/** Horizontal length of [path] from the landing cell ([x], [z]), cell centre to cell centre. */
+	private fun pathLength(x: Int, z: Int, path: LongArray): Double {
+		var length = 0.0
+		var px = x
+		var pz = z
+		for (cell in path) {
+			val cx = BlockPos.getX(cell)
+			val cz = BlockPos.getZ(cell)
+			length += sqrt(((cx - px) * (cx - px) + (cz - pz) * (cz - pz)).toDouble())
+			px = cx
+			pz = cz
+		}
+		return length
+	}
 
 	/** A dry cell the player can stand in. */
 	fun walkable(cells: HideonleafCells, x: Int, y: Int, z: Int): Boolean =
@@ -399,13 +484,20 @@ internal object HideonleafEscape {
 		val blocked: LongOpenHashSet,
 		val lookYaw: Float,
 		val lookPitch: Float,
-		val deadline: Long,
+		var deadline: Long,
 	) {
 		val floorY = floorY(shulkerY)
 		var budgetHit = false
 			private set
 		val gridCount: Int
 			get() = gridSize
+
+		/** Moves the deadline out to [until] (never earlier) and clears the budget flag if that leaves time. */
+		fun extend(until: Long): Search {
+			if (until > deadline) deadline = until
+			if (budgetHit && System.nanoTime() < deadline) budgetHit = false
+			return this
+		}
 
 		/** True once the search's total budget is used up (sticky). */
 		fun expired(): Boolean {
@@ -418,18 +510,63 @@ internal object HideonleafEscape {
 		private val gridLanding = arrayOfNulls<DoubleArray>(gridYaw.size)
 		private var gridSize = 0
 
-		/** Predicts every grid rotation once (until [deadline]); the bands only re-score these landings. */
+		/** Grid yaws are absolute multiples of [YAW_STEP]; the order starts at the one nearest the current look. */
+		private val baseIndex = if (lookYaw.isNaN()) 0 else Math.floorMod(Math.round(Mth.wrapDegrees(lookYaw) / YAW_STEP), YAW_STEPS)
+
+		/** Predictions by absolute (yaw index × pitch index), shared with the next search from the same spot. */
+		private var absLanding = arrayOfNulls<DoubleArray>(YAW_STEPS * PITCHES.size)
+		private var absComputed = BooleanArray(YAW_STEPS * PITCHES.size)
+
+		/** Everything the predictions depend on; a cached grid is only reused for an identical key. */
+		private val gridKey = doubleArrayOf(feetX, feetY, feetZ, eyeHeight, aotvRange, shulkerX, shulkerY, shulkerZ)
+
+		/** Takes over the predictions of [cache] when it was made from the same spot within [GRID_CACHE_NANOS]. */
+		fun resumeGrid(cache: GridCache?, now: Long) {
+			if (cache == null || now - cache.createdNanos > GRID_CACHE_NANOS || !cache.key.contentEquals(gridKey)) return
+			absLanding = cache.landing.copyOf()
+			absComputed = cache.computed.copyOf()
+			doneSteps += cache.doneSteps
+		}
+
+		/** Band steps of [find] that ran to the end without a result from this spot (carried over with the grid). */
+		val doneSteps = HashSet<String>()
+
+		val gridComplete: Boolean
+			get() = gridSize == gridYaw.size
+
+		/** The predictions so far, for the next search from the same spot (keeps the original creation time). */
+		fun gridSnapshot(now: Long): GridCache {
+			val previous = gridCache
+			val created = if (previous != null && previous.key.contentEquals(gridKey) && now - previous.createdNanos <= GRID_CACHE_NANOS) {
+				previous.createdNanos
+			} else {
+				now
+			}
+			return GridCache(gridKey, doneSteps.toSet(), absLanding, absComputed, created)
+		}
+
+		/**
+		 * Fills the grid in look order (until [gridDeadline]), predicting only rotations no earlier search from this spot
+		 * predicted; the bands only re-score these landings.
+		 */
 		fun predictGrid(gridDeadline: Long) {
-			val baseYaw = if (lookYaw.isNaN()) 0.0f else Mth.wrapDegrees(lookYaw)
-			for (offset in YAW_ORDER) {
-				val yaw = Mth.wrapDegrees(baseYaw + offset * YAW_STEP)
-				for (pitch in PITCHES) {
+			while (gridSize < gridYaw.size) {
+				val yawIndex = Math.floorMod(baseIndex + YAW_ORDER[gridSize / PITCHES.size], YAW_STEPS)
+				val yaw = Mth.wrapDegrees(yawIndex * YAW_STEP)
+				var predicted = false
+				for (pitchIndex in gridSize % PITCHES.size until PITCHES.size) {
+					val abs = yawIndex * PITCHES.size + pitchIndex
+					if (!absComputed[abs]) {
+						absLanding[abs] = predict(yaw, PITCHES[pitchIndex])
+						absComputed[abs] = true
+						predicted = true
+					}
 					gridYaw[gridSize] = yaw
-					gridPitch[gridSize] = pitch
-					gridLanding[gridSize] = predict(yaw, pitch)
+					gridPitch[gridSize] = PITCHES[pitchIndex]
+					gridLanding[gridSize] = absLanding[abs]
 					gridSize++
 				}
-				if (System.nanoTime() > gridDeadline) break
+				if (predicted && System.nanoTime() > gridDeadline) break
 			}
 		}
 
@@ -519,7 +656,9 @@ internal object HideonleafEscape {
 					rejects[R_ETHER_NO_AIM]++
 					continue
 				}
-				return HideonleafEscapeAim(HideonleafStepKind.ETHER, aim[0], aim[1], landing[0], landing[1], landing[2], target, band)
+				return HideonleafEscapeAim(
+					HideonleafStepKind.ETHER, aim[0], aim[1], landing[0], landing[1], landing[2], target, band, walkPathFor(landing, band),
+				)
 			}
 			return null
 		}
@@ -566,7 +705,17 @@ internal object HideonleafEscape {
 			val landing = candidate.landing
 			return HideonleafEscapeAim(
 				HideonleafStepKind.AOTV, candidate.yaw, candidate.pitch, landing[0], landing[1], landing[2], HideonleafRays.NONE, band,
+				walkPathFor(landing, band),
 			)
+		}
+
+		/** The [WALK] band's path from the standing cell under [landing] (recomputed for the chosen candidate only). */
+		fun walkPathFor(landing: DoubleArray, band: HideonleafEscapeBand): LongArray? {
+			if (!band.walkOut) return null
+			val bx = floor(landing[0]).toInt()
+			val bz = floor(landing[2]).toInt()
+			val standY = HideonleafRays.settle(cells, bx, floor(landing[1] + 1.0E-6).toInt(), bz, MAX_FALL) ?: return null
+			return walkPath(cells, bx, standY, bz, shulkerX, shulkerZ, blocked)
 		}
 	}
 
@@ -597,7 +746,8 @@ internal object HideonleafEscape {
 	private const val MAX_FALL = 3
 	/** Deepest landing below the shulker cell floor that still counts as a fight position. */
 	private const val MAX_DROP = 6
-	private const val MAX_ETHER_DROP = 4
+	/** Etherwarp landings are scanned this deep below the shulker floor (as deep as [MAX_DROP]: a small ledge may have no closer spot). */
+	private const val MAX_ETHER_DROP = 6
 	private const val MAX_ETHER_AIMS = 12
 	private const val LOWER_COST = 0.35
 	/** A landing one cell above the shulker floor (fallback bands only) costs about a block of distance error. */
@@ -627,11 +777,14 @@ internal object HideonleafEscape {
 	private const val RESCUE_DEGREES_PER_BLOCK = 30.0
 	private const val GREAT_SCORE = 0.6
 	/**
-	 * [WALK] landings: the walk out ends this far from the shulker (the fight's step back target 3.6 plus its 1.0 check
-	 * margin), sampled every [WALK_STEP]; they pay [WALK_BASE_COST] plus [WALK_COST] per block walked.
+	 * [WALK] landings: a walk of at most [WALK_MAX_CELLS] cells to a spot [WALK_GOAL_MIN]..[WALK_GOAL_MAX] from the
+	 * shulker; they pay [WALK_BASE_COST] plus [WALK_COST] per block walked.
 	 */
-	private const val WALK_OUT_TO = 4.6
-	private const val WALK_STEP = 0.25
+	private const val WALK_MAX_CELLS = 6
+	/** A walk-path neighbour column whose floor lies deeper than this below the cell is a drop (step-down cells, fight spot). */
+	private const val WALK_EDGE_DEPTH = 1
+	private const val WALK_GOAL_MIN = 3.4
+	private const val WALK_GOAL_MAX = 5.0
 	private const val WALK_BASE_COST = 2.0
 	private const val WALK_COST = 1.0
 	private const val WALK_STEP_DOWN_COST = 1.0
@@ -645,6 +798,10 @@ internal object HideonleafEscape {
 	/** Time for the transmission grid, and for the whole search including robustness checks and etherwarp bands. */
 	private const val GRID_BUDGET_NANOS = 4_000_000L
 	private const val BUDGET_NANOS = 8_000_000L
+	/** A cached transmission grid is continued by searches from the same spot for this long. */
+	private const val GRID_CACHE_NANOS = 1_500_000_000L
+	/** The [WALK] band may run until this much after the search start. */
+	private const val WALK_BUDGET_NANOS = 11_000_000L
 
 	/** Reject reasons counted per search (indices into [REJECT_NAMES]); landings are counted once per band tried. */
 	private const val R_NO_LANDING = 0
