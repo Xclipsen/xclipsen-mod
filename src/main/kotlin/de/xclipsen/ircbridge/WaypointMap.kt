@@ -523,7 +523,7 @@ internal class WaypointMapView(private val host: Host) {
 			}
 			if (members.size > MAX_TOOLTIP_MEMBERS) lines += "… ${members.size - MAX_TOOLTIP_MEMBERS} more"
 			lines += "Click for a list · hover the fan to pick one"
-			drawTooltip(context, font, lines, mouseX, mouseY, area)
+			drawTooltip(context, font, lines, mouseX, mouseY, area, fanBounds(minX, minZ))
 		}
 		if (hit != null && !draggingPoint && area.contains(mouseX, mouseY)) {
 			val group = groups.firstOrNull { it.first == hit.groupIndex }?.second
@@ -537,7 +537,7 @@ internal class WaypointMapView(private val host: Host) {
 					hit.groupIndex == selectedGroup && hit.waypointIndex == selectedWaypoint -> lines += "Drag to move · double-click to edit"
 					else -> lines += "Click to select · double-click to edit"
 				}
-				drawTooltip(context, font, lines, mouseX, mouseY, area)
+				drawTooltip(context, font, lines, mouseX, mouseY, area, fanBounds(minX, minZ))
 			}
 		}
 	}
@@ -759,6 +759,16 @@ internal class WaypointMapView(private val host: Host) {
 		return sin(fanAngle(groupIndex, index, count)) * fanRadius(count)
 	}
 
+	/** Screen area of the open fan (with the badge and point sizes), or null when no stack is fanned out. */
+	private fun fanBounds(minX: Double, minZ: Double): XclipsenPickerBounds? {
+		if (expandedColumn == NO_COLUMN) return null
+		val count = stacks[expandedColumn]?.size ?: return null
+		val x = screenX(columnX(expandedColumn) + 0.5, minX).roundToInt()
+		val y = screenY(columnZ(expandedColumn) + 0.5, minZ).roundToInt()
+		val reach = fanRadius(count).roundToInt() + FAN_POINT_MARGIN
+		return XclipsenPickerBounds(x - reach, y - reach, x + reach, y + reach)
+	}
+
 	private fun fanRadius(count: Int): Double = (FAN_BASE_RADIUS + count * FAN_RADIUS_PER_POINT).coerceAtMost(FAN_MAX_RADIUS)
 
 	private fun column(x: Int, z: Int): Long = (x.toLong() shl 32) or (z.toLong() and 0xFFFFFFFFL)
@@ -946,11 +956,31 @@ internal class WaypointMapView(private val host: Host) {
 		}
 	}
 
-	private fun drawTooltip(context: GuiGraphicsExtractor, font: Font, lines: List<String>, mouseX: Int, mouseY: Int, area: XclipsenPickerBounds) {
+	/** Draws a tooltip near the cursor; with [avoid] (an open fan) it goes below or above that area so it never covers the points. */
+	private fun drawTooltip(
+		context: GuiGraphicsExtractor,
+		font: Font,
+		lines: List<String>,
+		mouseX: Int,
+		mouseY: Int,
+		area: XclipsenPickerBounds,
+		avoid: XclipsenPickerBounds? = null,
+	) {
 		val width = lines.maxOf(font::width) + 8
 		val height = lines.size * (font.lineHeight + 1) + 6
-		val x = (mouseX + 10).coerceAtMost(area.right - width).coerceAtLeast(area.left)
-		val y = (mouseY - height - 4).let { if (it < area.top) mouseY + 12 else it }.coerceAtMost(area.bottom - height)
+		val x: Int
+		val y: Int
+		if (avoid != null) {
+			x = ((avoid.left + avoid.right) / 2 - width / 2).coerceAtMost(area.right - width).coerceAtLeast(area.left)
+			y = when {
+				avoid.bottom + TOOLTIP_GAP + height <= area.bottom -> avoid.bottom + TOOLTIP_GAP
+				avoid.top - TOOLTIP_GAP - height >= area.top -> avoid.top - TOOLTIP_GAP - height
+				else -> (avoid.bottom + TOOLTIP_GAP).coerceAtMost(area.bottom - height)
+			}
+		} else {
+			x = (mouseX + 10).coerceAtMost(area.right - width).coerceAtLeast(area.left)
+			y = (mouseY - height - 4).let { if (it < area.top) mouseY + 12 else it }.coerceAtMost(area.bottom - height)
+		}
 		context.fill(x, y, x + width, y + height, XclipsenUiTokens.SURFACE_POPUP)
 		context.outline(x, y, width, height, XclipsenUiTokens.BORDER_SUBTLE)
 		lines.forEachIndexed { index, line ->
@@ -988,6 +1018,9 @@ internal class WaypointMapView(private val host: Host) {
 		const val FAN_KEEP_MARGIN = 10.0
 		const val FAN_LINE_DOTS = 24
 		const val MAX_TOOLTIP_MEMBERS = 8
+		/** Room around fanned points for their size, outline and number labels. */
+		const val FAN_POINT_MARGIN = 12
+		const val TOOLTIP_GAP = 4
 		/** Stack count badge and the thin lines from a fanned point to its real position. */
 		const val STACK_BADGE = 0xFFFFD24A.toInt()
 		const val FAN_LINE = 0x99FFFFFF.toInt()
