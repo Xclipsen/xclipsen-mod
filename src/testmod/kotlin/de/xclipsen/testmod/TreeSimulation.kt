@@ -90,6 +90,12 @@ object TreeSimulation {
 	private const val WEIGHT_DEEPER = 45
 	private const val WEIGHT_SAME = 42
 	private const val WEIGHT_SHALLOWER = 13
+
+	/**
+	 * Fig trunk: every wood block up to this dy, above it the wood standing on the trunk column (the x/z of the wood
+	 * at dy 1..this). The Fig template is a slim trunk up to dy 17 with the branches spreading at dy 11..16.
+	 */
+	private const val FIG_TRUNK_TOP = 10
 	private const val PENALTY_PITCH = 0.286f
 
 	/** Mangrove leaves (and dripleaf stems) decay once no wood is left within this Chebyshev distance. */
@@ -167,6 +173,13 @@ object TreeSimulation {
 					}
 				}
 			}
+		}
+
+		/** Wood whose x/z is that of wood at dy 1..[FIG_TRUNK_TOP], i.e. on the trunk column (used for Figs). */
+		val trunkColumn: BooleanArray = run {
+			val column = HashSet<Long>()
+			for (i in woodIndices) if (dy[i] in 1..FIG_TRUNK_TOP) column += BlockPos.asLong(dx[i], 0, dz[i])
+			BooleanArray(size) { wood[it] && BlockPos.asLong(dx[it], 0, dz[it]) in column }
 		}
 
 		/** Non-wood indices within [LEAF_DECAY_RANGE] of each wood block, and the initial wood count around each leaf. */
@@ -486,6 +499,20 @@ object TreeSimulation {
 	 * Assumption (not measured beyond the chat line): a Mangrove trunk hit (dy below [SimSettings.TREE_BRANCH_TIER])
 	 * while branch wood remains is the "wrong style" and halves the logs. Off with `treeWrongStyle false`.
 	 */
+	/**
+	 * Trunk or branch: a sweep chain stays in the part it started in. Measured on Hypixel: of 1339 Fig and 187
+	 * Mangrove chain steps only 3% (Fig) and 2% (Mangrove) crossed between trunk and branches, which is the noise of
+	 * telling parallel chains apart; a chain up the Fig trunk stops at its top although branches hang there.
+	 * Mangrove: below [SimSettings.TREE_BRANCH_TIER] (prop roots and trunk) is trunk, like its wrong-style rule.
+	 */
+	private fun isTrunk(tree: Tree, index: Int): Boolean {
+		val template = tree.template
+		return when (tree.type) {
+			TreeType.MANGROVE -> template.dy[index] < SimSettings.TREE_BRANCH_TIER.value
+			TreeType.FIG -> template.dy[index] <= FIG_TRUNK_TOP || template.trunkColumn[index]
+		}
+	}
+
 	private fun isWrongStyle(tree: Tree, index: Int): Boolean {
 		if (!tree.type.wrongStyle || !SimSettings.TREE_WRONG_STYLE.value) return false
 		val tier = SimSettings.TREE_BRANCH_TIER.value
@@ -563,17 +590,18 @@ object TreeSimulation {
 	}
 
 	/**
-	 * A present wood block touching [last] (26-neighbourhood): a category by [Template.woodDepth] (deeper 45, same 42,
+	 * A present wood block touching [last] (26-neighbourhood) in the same part ([isTrunk]): a category by [Template.woodDepth] (deeper 45, same 42,
 	 * shallower 13) is drawn among the non-empty ones, then a block uniformly within it, from the tree's seeded RNG.
 	 */
 	private fun pickChainBlock(tree: Tree, last: Int): Int {
 		val template = tree.template
 		val base = template.woodDepth[last]
+		val trunk = isTrunk(tree, last)
 		val farther = ArrayList<Int>(4)
 		val same = ArrayList<Int>(4)
 		val closer = ArrayList<Int>(4)
 		for (candidate in template.woodNeighbors[last]) {
-			if (!tree.present[candidate]) continue
+			if (!tree.present[candidate] || isTrunk(tree, candidate) != trunk) continue
 			val depth = template.woodDepth[candidate]
 			when {
 				depth > base -> farther += candidate

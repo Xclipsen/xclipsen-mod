@@ -43,6 +43,13 @@ object SkyblockItems {
 		setHelmet(player, true)
 	}
 
+	/** The settings star stays reachable without the kit: put into slot 9 (or anywhere free) when it is missing. */
+	fun ensureSimMenuStar(player: ServerPlayer) {
+		val inventory = player.inventory
+		if ((0 until inventory.containerSize).any { skyblockId(inventory.getItem(it)) == SIM_MENU }) return
+		if (inventory.getItem(SIM_MENU_SLOT).isEmpty) inventory.setItem(SIM_MENU_SLOT, simMenuStar()) else inventory.add(simMenuStar())
+	}
+
 	fun setHelmet(player: ServerPlayer, equipped: Boolean) {
 		player.setItemSlot(EquipmentSlot.HEAD, if (equipped) cowHelmet() else ItemStack.EMPTY)
 	}

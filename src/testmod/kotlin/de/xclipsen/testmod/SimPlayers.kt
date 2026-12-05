@@ -20,10 +20,12 @@ object SimPlayers {
 	/** Hypixel: Mining Fatigue 255 and Haste 0, infinite and hidden, so trees only break through the sim. */
 	private const val MINING_FATIGUE_AMPLIFIER = 255
 
-	/** Join flow: kit (when [SimSettings.AUTO_KIT] is on) and full mana. */
+	/** Join flow: kit (when [SimSettings.AUTO_KIT] is on), the settings star, full mana, speed and effects. */
 	fun onJoin(player: ServerPlayer) {
 		if (SimSettings.AUTO_KIT.value) SkyblockItems.giveKit(player)
+		SkyblockItems.ensureSimMenuStar(player)
 		AotvSimulation.setMana(player, AotvSimulation.MAX_MANA)
+		applySpeed(player)
 		applyTreeEffects(player)
 		applyTestHelpers(player)
 	}
@@ -31,9 +33,11 @@ object SimPlayers {
 	/** After a death the player respawns at the Galatea landing; re-kit them like a fresh join. */
 	fun onRespawn(player: ServerPlayer, alive: Boolean) {
 		if (!TestWorld.active) return
-		// A death clears every effect; put the tree effects back regardless of the kit setting.
+		// A death makes a new player entity (vanilla speed, no effects, no abilities); restore them regardless of the kit setting.
+		applySpeed(player)
 		applyTreeEffects(player)
 		applyTestHelpers(player)
+		SkyblockItems.ensureSimMenuStar(player)
 		if (alive || !SimSettings.AUTO_KIT.value) return
 		SkyblockItems.giveKit(player)
 		AotvSimulation.setMana(player, AotvSimulation.MAX_MANA)
