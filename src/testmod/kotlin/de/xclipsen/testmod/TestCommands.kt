@@ -28,6 +28,7 @@ object TestCommands {
 						.then(Commands.argument("amount", IntegerArgumentType.integer(0, AotvSimulation.MAX_MANA)).executes(::mana)),
 				)
 				.then(Commands.literal("lobby").executes(::lobby))
+				.then(Commands.literal("spawn").executes(::spawn))
 				.then(Commands.literal("status").executes(::status))
 				.then(Commands.literal("spawns").then(Commands.literal("regen").executes(::regenSpawns))),
 		)
@@ -71,6 +72,12 @@ object TestCommands {
 		if (!requireTestWorld(context)) return 0
 		HideonleafSimulation.newLobbyInPlace(context.source.server)
 		reply(context, "§aNew lobby started.")
+		return 1
+	}
+
+	private fun spawn(context: CommandContext<CommandSourceStack>): Int {
+		if (!requireTestWorld(context)) return 0
+		reply(context, HideonleafSimulation.spawnAtLook(context.source.playerOrException))
 		return 1
 	}
 

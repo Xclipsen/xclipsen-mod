@@ -45,11 +45,16 @@ import kotlin.math.sign
 
 /** Aspect of the Void (Etherwarp / Instant Transmission) and the per-player mana pool. */
 object AotvSimulation {
-	const val MAX_MANA = 1000
-	private const val MANA_REGEN_PER_TICK = 1.0 // 20 per second
+	// Measured from the user's Hypixel action bar: max 1,362 mana, +38 once per second,
+	// Ether Transwarp −81 and Instant Transmission −21 after their mana-cost reductions.
+	const val MAX_MANA = 1362
+	private const val MANA_REGEN_PER_PULSE = 38.0
+	private const val MANA_REGEN_INTERVAL = 20
 	private const val ACTION_BAR_INTERVAL = 10
-	private const val ETHERWARP_COST = 90
-	private const val TRANSMISSION_COST = 45
+	private const val ETHERWARP_COST = 81
+	private const val TRANSMISSION_COST = 21
+	private const val DISPLAY_HEALTH = 2404
+	private const val DISPLAY_DEFENSE = 321
 	private const val ETHERWARP_BASE_RANGE = 57
 	private const val TRANSMISSION_BASE_RANGE = 8
 	private const val SNEAK_EYE_HEIGHT = 1.27
@@ -72,12 +77,15 @@ object AotvSimulation {
 
 	fun tick(server: MinecraftServer) {
 		val sendBar = server.tickCount % ACTION_BAR_INTERVAL == 0
+		val regen = server.tickCount % MANA_REGEN_INTERVAL == 0
 		for (player in server.playerList.players) {
 			val current = mana[player.uuid] ?: MAX_MANA.toDouble()
-			val next = minOf(MAX_MANA.toDouble(), current + MANA_REGEN_PER_TICK)
+			val next = if (regen) minOf(MAX_MANA.toDouble(), current + MANA_REGEN_PER_PULSE) else current
 			mana[player.uuid] = next
 			if (sendBar) {
-				player.sendSystemMessage(Component.literal("§c1000/1000❤     §b${next.toInt()}/$MAX_MANA✎ Mana"), true)
+				val bar = "§c${grouped(DISPLAY_HEALTH)}/${grouped(DISPLAY_HEALTH)}❤     §a$DISPLAY_DEFENSE❈ Defense     " +
+					"§b${grouped(next.toInt())}/${grouped(MAX_MANA)}✎ Mana"
+				player.sendSystemMessage(Component.literal(bar), true)
 			}
 		}
 	}
@@ -92,6 +100,9 @@ object AotvSimulation {
 		val tuned = SkyblockItems.tunedTransmission(stack)
 		if (player.isShiftKeyDown) etherwarp(player, tuned) else instantTransmission(player, tuned)
 	}
+
+	/** Hypixel shows thousands separators, e.g. "1,362". */
+	private fun grouped(value: Int): String = "%,d".format(java.util.Locale.ROOT, value)
 
 	private fun hasMana(player: ServerPlayer, cost: Int): Boolean {
 		if (mana(player) >= cost) return true

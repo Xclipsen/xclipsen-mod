@@ -6,6 +6,7 @@ import net.minecraft.nbt.CompoundTag
 import net.minecraft.network.chat.Component
 import net.minecraft.server.level.ServerPlayer
 import net.minecraft.world.entity.EquipmentSlot
+import net.minecraft.world.entity.ai.attributes.Attributes
 import net.minecraft.world.item.Item
 import net.minecraft.world.item.ItemStack
 import net.minecraft.world.item.Items
@@ -18,6 +19,7 @@ object SkyblockItems {
 	const val COW_HELMET = "COW_HELMET"
 	const val HELIX_CHOPPER = "MOONGLADE_HELIX_CHOPPER"
 	const val DEFAULT_TUNED_TRANSMISSION = 4
+	private const val HYPIXEL_SPEED_ATTRIBUTE = 0.4
 
 	private const val FORAGING_SLOT = 0
 	private const val AOTV_SLOT = 2
@@ -31,6 +33,8 @@ object SkyblockItems {
 	fun hasCowHelmet(player: ServerPlayer): Boolean = skyblockId(player.getItemBySlot(EquipmentSlot.HEAD)) == COW_HELMET
 
 	fun giveKit(player: ServerPlayer) {
+		// Hypixel Speed 400 = four times the vanilla walking speed (Speed 100 ≙ attribute 0.1).
+		player.getAttribute(Attributes.MOVEMENT_SPEED)?.baseValue = HYPIXEL_SPEED_ATTRIBUTE
 		player.inventory.setItem(FORAGING_SLOT, helixChopper())
 		player.inventory.setItem(AOTV_SLOT, aspectOfTheVoid())
 		setHelmet(player, true)
@@ -48,17 +52,22 @@ object SkyblockItems {
 			putString("id", ASPECT_OF_THE_VOID)
 			putByte("ethermerge", 1)
 			putInt("tuned_transmission", DEFAULT_TUNED_TRANSMISSION)
+			// Hypixel stores enchantments in custom_data; Ultimate Wise V halves the ability mana costs.
+			put("enchantments", CompoundTag().apply { putInt("ultimate_wise", 5) })
 		},
 		listOf(
 			"§7Damage: §c+120",
 			"",
+			"§d§l§nUltimate Wise V",
+			"§7Reduces the ability mana cost of this item by §a50%§7.",
+			"",
 			"§6Ability: Instant Transmission §e§lRIGHT CLICK",
 			"§7Teleport §a12 blocks §7ahead of you.",
-			"§8Mana Cost: §345",
+			"§8Mana Cost: §321",
 			"",
 			"§6Ability: Ether Transwarp §e§lSNEAK RIGHT CLICK",
 			"§7Teleport to your targeted block up to §a61 blocks §7away.",
-			"§8Mana Cost: §390",
+			"§8Mana Cost: §381",
 			"",
 			"§5§lEPIC SWORD",
 		),
@@ -85,7 +94,8 @@ object SkyblockItems {
 		val stack = ItemStack(item)
 		stack.set(DataComponents.CUSTOM_NAME, Component.literal(name).withStyle { it.withColor(color).withItalic(false) })
 		stack.set(DataComponents.CUSTOM_DATA, CustomData.of(customData))
-		stack.set(DataComponents.LORE, ItemLore(lore.map { Component.literal(it) }))
+		stack.set(DataComponents.LORE, ItemLore(lore.map { Component.literal(it).withStyle { style -> style.withItalic(false) } }))
+		if (customData.contains("enchantments")) stack.set(DataComponents.ENCHANTMENT_GLINT_OVERRIDE, true)
 		return stack
 	}
 }

@@ -18,8 +18,9 @@ import net.minecraft.world.entity.EntitySpawnReason
 import net.minecraft.world.entity.EntityTypes
 import net.minecraft.world.entity.monster.Shulker
 import net.minecraft.world.entity.projectile.ShulkerBullet
-import net.minecraft.world.level.levelgen.Heightmap
+import net.minecraft.world.level.ClipContext
 import net.minecraft.world.phys.AABB
+import net.minecraft.world.phys.HitResult
 import net.minecraft.world.phys.Vec3
 import java.io.IOException
 import java.lang.reflect.Method
@@ -43,6 +44,10 @@ object HideonleafSimulation {
 	private const val SPAWN_COUNT = 15
 	private const val SPAWN_MIN_SPACING = 32
 	private const val SPAWN_MAX_ATTEMPTS = 4000
+	private const val MIN_STORED_SPAWNS = 8
+	private const val SPAWN_SCAN_TOP_Y = 200
+	private const val SPAWN_SCAN_BOTTOM_Y = 20
+	private const val LOOK_SPAWN_RANGE = 32.0
 	private const val MIN_ACTIVE_SHULKERS = 3
 	private const val MAX_ACTIVE_SHULKERS = 6
 
@@ -187,7 +192,7 @@ object HideonleafSimulation {
 					val xyz = element.asJsonArray
 					BlockPos(xyz[0].asInt, xyz[1].asInt, xyz[2].asInt)
 				}
-				if (spawns.isNotEmpty()) {
+				if (spawns.size >= MIN_STORED_SPAWNS) {
 					LOGGER.info("[HideonleafSim] Loaded {} Hideonleaf spawn points from {}", spawns.size, file)
 					return
 				}
@@ -232,18 +237,47 @@ object HideonleafSimulation {
 		return result
 	}
 
+	/**
+	 * Scans the column top-down (the imported Bobby heightmaps are unreliable) and returns the first
+	 * sturdy, non-leaf, dry block with three air blocks above it, so spawns also land under canopies.
+	 */
 	private fun findSpawnGround(level: ServerLevel, x: Int, z: Int): BlockPos? {
 		level.getChunk(x shr 4, z shr 4)
-		val top = level.getHeight(Heightmap.Types.MOTION_BLOCKING, x, z)
-		if (top <= level.minY + 1) return null
-		val ground = BlockPos(x, top - 1, z)
-		val state = level.getBlockState(ground)
-		if (state.isAir || state.`is`(BlockTags.LEAVES) || !state.fluidState.isEmpty) return null
-		if (!state.isFaceSturdy(level, ground, Direction.UP)) return null
-		for (dy in 1..3) {
-			if (!level.getBlockState(ground.above(dy)).isAir) return null
+		val cursor = BlockPos.MutableBlockPos(x, SPAWN_SCAN_TOP_Y, z)
+		var airAbove = 0
+		while (cursor.y > SPAWN_SCAN_BOTTOM_Y) {
+			val state = level.getBlockState(cursor)
+			if (state.isAir) {
+				airAbove++
+			} else {
+				if (airAbove >= 3 && isValidSpawnGround(level, cursor.immutable())) return cursor.immutable()
+				airAbove = 0
+			}
+			cursor.move(Direction.DOWN)
 		}
-		return ground
+		return null
+	}
+
+	private fun isValidSpawnGround(level: ServerLevel, ground: BlockPos): Boolean {
+		val state = level.getBlockState(ground)
+		if (state.isAir || state.`is`(BlockTags.LEAVES) || !state.fluidState.isEmpty) return false
+		if (!state.isFaceSturdy(level, ground, Direction.UP)) return false
+		return (1..2).all { level.getBlockState(ground.above(it)).isAir }
+	}
+
+	/** `/hlt spawn`: adds a Hideonleaf on the block the player looks at (or stands on) to the current lobby. */
+	fun spawnAtLook(player: ServerPlayer): String {
+		val level = player.level() as ServerLevel
+		val current = lobby ?: return "§cNo Galatea lobby active (use /warp galatea)."
+		val eye = player.eyePosition
+		val hit = level.clip(ClipContext(eye, eye.add(player.lookAngle.scale(LOOK_SPAWN_RANGE)), ClipContext.Block.COLLIDER, ClipContext.Fluid.NONE, player))
+		val ground = if (hit.type == HitResult.Type.BLOCK) hit.blockPos else player.blockPosition().below()
+		if (!isValidSpawnGround(level, ground)) return "§cNeed a sturdy block with two free blocks above (${ground.toShortString()})."
+		if (current.shulkers.any { it.ground == ground }) return "§eThere is already a Hideonleaf on ${ground.toShortString()}."
+		val active = spawnShulker(level, -1, ground) ?: return "§cCould not spawn the Hideonleaf."
+		current.shulkers.add(active)
+		LOGGER.info("[HideonleafSim] Spawned Hideonleaf by command at {}", ground.above().toShortString())
+		return "§aHideonleaf spawned at ${ground.above().toShortString()}."
 	}
 
 	// ── Lobbies & warps ─────────────────────────────────────────────────
@@ -604,8 +638,13 @@ object HideonleafSimulation {
 		} else {
 			lines += "§7Active Hideonleafs: §f${current.shulkers.size}"
 			for (active in current.shulkers) {
-				val loaded = level.getEntity(active.entityId) != null
-				lines += "§7 #${active.spawnIndex} §f${active.ground.above().toShortString()}§7${if (loaded) "" else " (unloaded)"}"
+				val entity = level.getEntity(active.entityId)
+				val where = when {
+					entity == null -> " (unloaded)"
+					entity.blockPosition() != active.ground.above() -> " (moved to ${entity.blockPosition().toShortString()})"
+					else -> ""
+				}
+				lines += "§7 #${active.spawnIndex} §f${active.ground.above().toShortString()}§7$where"
 			}
 		}
 		val active = fight

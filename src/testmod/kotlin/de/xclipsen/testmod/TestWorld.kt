@@ -119,6 +119,9 @@ object TestWorld {
 		set(GameRules.SPAWN_WANDERING_TRADERS, false)
 		set(GameRules.KEEP_INVENTORY, true)
 		set(GameRules.RESPAWN_RADIUS, 0)
+		// Hypixel terrain never changes: no leaf decay, ice melting, grass or vine spread.
+		set(GameRules.RANDOM_TICK_SPEED, 0)
+		set(GameRules.SPREAD_VINES, false)
 		// Shulkers and their bullets are discarded on Peaceful.
 		if (server.overworld().difficulty == Difficulty.PEACEFUL) server.setDifficulty(Difficulty.NORMAL, true)
 	}
