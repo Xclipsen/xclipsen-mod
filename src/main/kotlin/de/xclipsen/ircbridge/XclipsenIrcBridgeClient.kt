@@ -369,6 +369,7 @@ class XclipsenIrcBridgeClient : ClientModInitializer {
 							.then(ClientCommandManager.literal("off").executes { setDevMode(it, false) })
 							.then(ClientCommandManager.literal("status").executes(::showDevModeStatus))
 							.then(ClientCommandManager.literal("entities").executes(::logNearbyEntities))
+							.then(HideonleafScanner.devCommand(::requireDevMode))
 							.then(worldScanCommand())
 							.then(guiRecordCommand())
 							.then(ClientCommandManager.literal("chim").executes(::runDevTest))
@@ -966,6 +967,7 @@ class XclipsenIrcBridgeClient : ClientModInitializer {
 		MortDoorBarrierFeature.onTick(client)
 		PurpleTerracottaHighlightFeature.onTick(client)
 		ShulkerTracerRenderer.onTick(client)
+		HideonleafScanner.onEndTick(client)
 		HideonleafBot.onTick(client)
 		WormholeFinderFeature.onTick(client)
 		AutoSprintFeature.onTick(client)
@@ -1060,6 +1062,7 @@ class XclipsenIrcBridgeClient : ClientModInitializer {
 	private fun resetPlayerRuntimeState(playDisconnect: Boolean) {
 		GuiRecorder.stop(Minecraft.getInstance(), "disconnected", GuiRecorder::announce)
 		WorldScanAnalyzer.cancel()
+		HideonleafScanner.reset()
 		ServerTickTracker.reset()
 		LocationTracker.reset()
 		if (playDisconnect) MousematFeature.onDisconnect() else MousematFeature.onWorldChange()
