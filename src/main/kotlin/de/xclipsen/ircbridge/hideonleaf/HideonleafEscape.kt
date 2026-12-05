@@ -23,6 +23,9 @@ internal class HideonleafEscapeBand(
 	val needsSight: Boolean,
 	/** Landing closer than the fight band: it only qualifies when a short walk ([HideonleafEscape.walkPath]) reaches the band. */
 	val walkOut: Boolean = false,
+	/** Deepest standing cell below the shulker cell floor, and the longest fall after a transmission landing. */
+	val maxDrop: Int = 6,
+	val maxFall: Int = 3,
 )
 
 /** kind is AOTV or ETHER; target is the etherwarp target block for ETHER, else HideonleafRays.NONE. Landing = predicted feet position. */
@@ -47,7 +50,9 @@ internal class HideonleafEscapeAim(
  * 3. [ANY]: 3.2–10 blocks, up to one cell higher, no line of sight (instant transmission);
  * 4. [WALK]: a closer landing (1.2–3.3 blocks) from which a short dry walk (a few cells, around corners, one step down
  *    allowed) reaches a fight spot; the fight walks it first (instant transmission, after a far [ANY] etherwarp also by
- *    etherwarp). Only when nothing at all qualifies is there no escape.
+ *    etherwarp);
+ * 5. [LOW]: 3–10 blocks and up to 12 below the shulker floor (a transmission may fall up to 10), for a small ledge or
+ *    platform with nothing in reach at its own height. Only when nothing at all qualifies is there no escape.
  *
  * The instant-transmission grid (32 yaws × 14 pitches, the yaws next to the current look first) is predicted once per
  * search and scored per band. Candidates score by distance to [IDEAL_DISTANCE] (a close fight position keeps every
@@ -67,6 +72,8 @@ internal object HideonleafEscape {
 	val ETHER_WIDE = HideonleafEscapeBand("ether-wide", 3.3, 8.0, 1, true)
 	val ANY = HideonleafEscapeBand("any", 3.2, 10.0, 1, false)
 	val WALK = HideonleafEscapeBand("walk", 1.2, 3.3, 1, false, walkOut = true)
+	/** Far below (a small ledge or platform with nothing else around): the user fights from lower ground just as well. */
+	val LOW = HideonleafEscapeBand("low", 3.0, 10.0, 1, false, maxDrop = LOW_MAX_DROP, maxFall = LOW_MAX_FALL)
 
 	/** Debug summary of the last [find]: time, predicted grid size and whether the budget ran out. */
 	var lastStats = "none"
@@ -142,6 +149,8 @@ internal object HideonleafEscape {
 			"aotv-walk" to { search.extend(walkDeadline).aotv(WALK) },
 			"ether-any" to { if (allowEther) search.ether(ANY, etherRange) else null },
 			"ether-walk" to { if (allowEther) search.extend(walkDeadline).ether(WALK, etherRange) else null },
+			"aotv-low" to { search.extend(walkDeadline).aotv(LOW) },
+			"ether-low" to { if (allowEther) search.extend(walkDeadline).ether(LOW, etherRange) else null },
 		)
 		var aim: HideonleafEscapeAim? = null
 		for ((name, step) in steps) {
@@ -197,11 +206,11 @@ internal object HideonleafEscape {
 		val bx = floor(x).toInt()
 		val by = floor(y + 1.0E-6).toInt()
 		val bz = floor(z).toInt()
-		val standY = HideonleafRays.settle(cells, bx, by, bz, MAX_FALL) ?: return reject(R_NO_SETTLE)
+		val standY = HideonleafRays.settle(cells, bx, by, bz, band.maxFall) ?: return reject(R_NO_SETTLE)
 		val floorY = floorY(shulkerY)
 		val rise = standY - floorY
 		if (rise > band.maxRise) return reject(R_HIGH)
-		if (rise < -MAX_DROP) return reject(R_LOW)
+		if (rise < -band.maxDrop) return reject(R_LOW)
 		for (cy in standY..by + 1) {
 			if (blocked.contains(BlockPos.asLong(bx, cy, bz))) return reject(R_BLOCKED)
 		}
@@ -326,12 +335,12 @@ internal object HideonleafEscape {
 	 * blocks, no deeper than [MAX_DROP] below the shulker floor and not beside a void gap. Otherwise a tiny aim or model
 	 * error turns the escape into a fall.
 	 */
-	private fun safeNeighbour(cells: HideonleafCells, landing: DoubleArray, floorY: Int): Boolean {
+	private fun safeNeighbour(cells: HideonleafCells, landing: DoubleArray, floorY: Int, maxFall: Int = MAX_FALL, maxDrop: Int = MAX_DROP): Boolean {
 		val bx = floor(landing[0]).toInt()
 		val by = floor(landing[1] + 1.0E-6).toInt()
 		val bz = floor(landing[2]).toInt()
-		val standY = HideonleafRays.settle(cells, bx, by, bz, MAX_FALL) ?: return false
-		if (standY < floorY - MAX_DROP) return false
+		val standY = HideonleafRays.settle(cells, bx, by, bz, maxFall) ?: return false
+		if (standY < floorY - maxDrop) return false
 		return HideonleafRays.edgeColumns(cells, bx, standY, bz, EDGE_DEPTH, VOID_DEPTH) != HideonleafRays.VOID_EDGE
 	}
 
@@ -368,7 +377,7 @@ internal object HideonleafEscape {
 		val bx = floor(landing[0]).toInt()
 		val by = floor(landing[1] + 1.0E-6).toInt()
 		val bz = floor(landing[2]).toInt()
-		val standY = HideonleafRays.settle(cells, bx, by, bz, MAX_FALL) ?: return null
+		val standY = HideonleafRays.settle(cells, bx, by, bz, LOW_MAX_FALL) ?: return null
 		return doubleArrayOf(landing[0], HideonleafRays.feetY(cells, bx, standY, bz), landing[2])
 	}
 
@@ -632,7 +641,7 @@ internal object HideonleafEscape {
 				for (dz in -reach..reach) {
 					val x = centerX + dx
 					val z = centerZ + dz
-					for (y in floorY + band.maxRise downTo floorY - MAX_ETHER_DROP) {
+					for (y in floorY + band.maxRise downTo floorY - maxOf(MAX_ETHER_DROP, band.maxDrop)) {
 						if (!HideonleafRays.isStandable(cells, x, y, z) || !HideonleafRays.isDry(cells, x, y, z)) continue
 						val target = BlockPos.asLong(x, y - 1, z)
 						if (HideonleafRays.etherwarpLanding(cells, target) != BlockPos.asLong(x, y, z)) continue
@@ -681,7 +690,7 @@ internal object HideonleafEscape {
 				val landing = predict(neighbourYaw(yaw, offset), neighbourPitch(pitch, offset)) ?: return UNSAFE
 				if (!score(landing, band).isNaN()) {
 					count++
-				} else if (!safeNeighbour(cells, landing, floorY)) {
+				} else if (!safeNeighbour(cells, landing, floorY, band.maxFall, band.maxDrop)) {
 					return UNSAFE
 				}
 			}
@@ -714,7 +723,7 @@ internal object HideonleafEscape {
 			if (!band.walkOut) return null
 			val bx = floor(landing[0]).toInt()
 			val bz = floor(landing[2]).toInt()
-			val standY = HideonleafRays.settle(cells, bx, floor(landing[1] + 1.0E-6).toInt(), bz, MAX_FALL) ?: return null
+			val standY = HideonleafRays.settle(cells, bx, floor(landing[1] + 1.0E-6).toInt(), bz, band.maxFall) ?: return null
 			return walkPath(cells, bx, standY, bz, shulkerX, shulkerZ, blocked)
 		}
 	}
@@ -748,6 +757,9 @@ internal object HideonleafEscape {
 	private const val MAX_DROP = 6
 	/** Etherwarp landings are scanned this deep below the shulker floor (as deep as [MAX_DROP]: a small ledge may have no closer spot). */
 	private const val MAX_ETHER_DROP = 6
+	/** [LOW] band: standing up to this far below the shulker floor, after a transmission fall of up to [LOW_MAX_FALL]. */
+	private const val LOW_MAX_DROP = 12
+	private const val LOW_MAX_FALL = 10
 	private const val MAX_ETHER_AIMS = 12
 	private const val LOWER_COST = 0.35
 	/** A landing one cell above the shulker floor (fallback bands only) costs about a block of distance error. */

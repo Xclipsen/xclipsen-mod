@@ -370,7 +370,9 @@ object HideonleafBot {
 		) player.y else maxOf(fallPeakY, player.y)
 
 		// Global fall guard: falling far or over a void gap, in any state that is not waiting for a clicked teleport.
-		if (state !in FALL_EXEMPT_STATES && !(state == State.TELEPORT_WAIT && movedTicks < 0)) {
+		// A planned escape fall (a LOW landing drops after the transmission) is not a dangerous fall.
+		val plannedFall = state == State.ESCAPE_SETTLE && fallDrop(player) <= escapeExpectFall + ESCAPE_SETTLE_FALL_SLACK
+		if (state !in FALL_EXEMPT_STATES && !(state == State.TELEPORT_WAIT && movedTicks < 0) && !plannedFall) {
 			val danger = fallDanger(player)
 			if (danger != null) beginFallGuard(player, danger)
 		}
@@ -2242,7 +2244,9 @@ object HideonleafBot {
 		escapeSettleTopY = maxOf(escapeSettleTopY, player.y)
 		val standing = player.onGround()
 		val wet = player.isInWater
-		if (!standing && !wet && stateTicks < ESCAPE_SETTLE_TICKS) return
+		// A planned fall after the transmission (LOW landings drop up to 10 blocks) needs about 2 ticks per block.
+		val settleTicks = ESCAPE_SETTLE_TICKS + (escapeExpectFall * 2.0).toInt().coerceAtLeast(0)
+		if (!standing && !wet && stateTicks < settleTicks) return
 		// Measured from the highest feet since the teleport, not vanilla fallDistance: Hypixel's pull-backs onto the open
 		// shell keep adding to that before the click (a real-server etherwarp that landed exactly counted "fell 3.83").
 		val fell = escapeSettleTopY - player.y
@@ -2614,9 +2618,10 @@ object HideonleafBot {
 	/**
 	 * Fight position correction before the first bullet: from farther than [FIGHT_APPROACH_START] walk towards the
 	 * shulker to about [FIGHT_APPROACH_TARGET] (never inside [FIGHT_APPROACH_MIN]); from closer than
-	 * [FIGHT_RETREAT_START] step back to about [FIGHT_RETREAT_TARGET]. Plain forward/back keys, no sneak, the camera
-	 * stays on the shulker; only on a level line with floor under every sample (no ledge), and it stops for good as
-	 * soon as a bullet comes within [FIGHT_APPROACH_BULLET_STOP] of the eyes.
+	 * [FIGHT_RETREAT_START] step back to about [FIGHT_RETREAT_TARGET]. Forward/back keys with the camera on the shulker:
+	 * the walk in only on a level line with floor under every sample (no ledge), sneaking for the last bit; the step
+	 * back sneaks all the way (a ledge stops it by itself) and goes as far as it can, only water behind stops it. Either
+	 * stops for good as soon as a bullet comes within [FIGHT_APPROACH_BULLET_STOP] of the eyes.
 	 */
 	private fun tickFightApproach(player: LocalPlayer, current: Target, eye: Vec3, yaw: Float) {
 		val horizontal = horizontalDistance(player.x, player.z, current)
@@ -2649,7 +2654,9 @@ object HideonleafBot {
 				endApproach(player, horizontal, "already in the fight band")
 				return
 			}
-			val problem = approachLineProblem(player, current, approachDirection)
+			// The step back walks backwards sneaking, which stops at any ledge by itself: it only needs to avoid water and
+			// goes as far as it can (a stall at a ledge ends it). The walk in is faster and needs a level line.
+			val problem = if (approachDirection > 0) approachLineProblem(player, current, approachDirection) else stepBackWaterProblem(player, current)
 			if (problem != null) {
 				endApproach(player, horizontal, "line unsafe: $problem")
 				return
@@ -2679,7 +2686,8 @@ object HideonleafBot {
 			HideonleafDebug.tick - approachStartTick > FIGHT_APPROACH_MAX_TICKS -> "timeout"
 			// A step back may step down one block (off the leaves beside the shell): a few airborne ticks are fine.
 			!player.onGround() && (forward || ++approachAirTicks > FIGHT_STEP_DOWN_AIR_TICKS) -> "left the ground"
-			else -> approachLineProblem(player, current, approachDirection)?.let { "line unsafe: $it" }
+			else -> (if (forward) approachLineProblem(player, current, approachDirection) else stepBackWaterProblem(player, current))
+				?.let { "line unsafe: $it" }
 		}
 		if (why != null) {
 			endApproach(player, horizontal, why)
@@ -2698,7 +2706,7 @@ object HideonleafBot {
 		HideonleafInput.sprint = false
 		// Sneak over the last part: slower, so it stops where it should instead of coasting into the shulker.
 		val remaining = if (forward) horizontal - FIGHT_APPROACH_TARGET else FIGHT_RETREAT_TARGET - horizontal
-		HideonleafInput.sneak = remaining < FIGHT_SNEAK_REMAINING
+		HideonleafInput.sneak = !forward || remaining < FIGHT_SNEAK_REMAINING
 		if (forward) HideonleafInput.forward = approachForward else HideonleafInput.back = approachForward
 		HideonleafDebug.throttled("fightApproach", 4) {
 			"FIGHT ${if (forward) "approach" else "step back"} ${HideonleafDebug.d2(horizontal)} from the shulker v=${HideonleafDebug.d2(velocity)} " +
@@ -2845,6 +2853,25 @@ object HideonleafBot {
 				feetY--
 			}
 			if (!HideonleafRays.isStandable(cells, bx, feetY, bz)) return "no level floor at [$bx,$feetY,$bz]"
+			if ((cells.flags(bx, feetY, bz) or cells.flags(bx, feetY + 1, bz)) and HideonleafBlocks.WATER != 0) return "water at [$bx,$feetY,$bz]"
+			along += FIGHT_LINE_STEP
+		}
+		return null
+	}
+
+	/** Water on the next cell behind the player (away from the shulker), else null: the sneaking step back would wade in. */
+	private fun stepBackWaterProblem(player: LocalPlayer, current: Target): String? {
+		val level = Minecraft.getInstance().level ?: return "no level"
+		val cells = HideonleafRays.levelCells(level)
+		val dx = player.x - current.centerX
+		val dz = player.z - current.centerZ
+		val horizontal = sqrt(dx * dx + dz * dz)
+		if (horizontal < 1.0E-3) return "standing on the shulker centre"
+		val feetY = BlockPos.getY(feetCell(player))
+		var along = FIGHT_LINE_STEP
+		while (along <= FIGHT_STEP_BACK_WATER_CHECK + 1.0E-6) {
+			val bx = floor(player.x + dx / horizontal * along).toInt()
+			val bz = floor(player.z + dz / horizontal * along).toInt()
 			if ((cells.flags(bx, feetY, bz) or cells.flags(bx, feetY + 1, bz)) and HideonleafBlocks.WATER != 0) return "water at [$bx,$feetY,$bz]"
 			along += FIGHT_LINE_STEP
 		}
@@ -3630,7 +3657,9 @@ object HideonleafBot {
 	 * acts for a tick, then ground friction. Measured on Hypixel at 0.31 b/t (SkyBlock speed): 0.67 blocks.
 	 */
 	private const val FIGHT_COAST_FACTOR = 2.3
-	/** The straight approach / step back sneaks once less than this is left to its target (a precise stop). */
+	/** The sneaking step back checks this far behind the player for water. */
+	private const val FIGHT_STEP_BACK_WATER_CHECK = 1.0
+	/** The straight approach sneaks once less than this is left to its target (a precise stop); the step back always sneaks. */
 	private const val FIGHT_SNEAK_REMAINING = 0.8
 	/** Escape walk path: start only within this of its first cell; waypoint switch / arrival radii; limits. */
 	private const val FIGHT_WALK_START_MAX = 1.8
