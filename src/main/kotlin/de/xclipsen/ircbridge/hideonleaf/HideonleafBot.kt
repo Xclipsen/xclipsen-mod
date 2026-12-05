@@ -199,8 +199,19 @@ object HideonleafBot {
 	/** Escape searches since entering ENTER_TOP / ESCAPE (capped at [ESCAPE_MAX_SEARCHES]); whether the last hit its budget. */
 	private var escapeSearches = 0
 	private var escapeSearchBudgetHit = false
-	/** The last [findEscape] call was throttled (no search ran), as opposed to a search that found nothing. */
+	/** The last [findEscape] call was throttled or is waiting for the background search, as opposed to one that found nothing. */
 	private var escapeSearchThrottled = false
+	/** Full escape search running on [HideonleafEscapeWorker] (null when none); its result arrives in [onEscapeSearchDone]. */
+	private var escapeRequest: HideonleafEscapeRequest? = null
+	/** The last background search result of this entry and its spot: re-checked like a cache entry before searching again. */
+	private var escapeSearchedAim: HideonleafEscapeAim? = null
+	private var escapeSearchedSpot = HideonleafRays.NONE
+	/** Where the current [escapeAim] came from (cache, search, look) for the learn/fail debug lines. */
+	private var escapeAimSource = "none"
+	/** The escape clicked last, its spot and source: learned once it lands as predicted, demoted when it fails. */
+	private var escapeClicked: HideonleafEscapeAim? = null
+	private var escapeClickedSpot = HideonleafRays.NONE
+	private var escapeClickedSource = "none"
 	/** Feet height at the previous escape click check and ticks the click has waited for the feet ([escapeFeetProblem]). */
 	private var escapeLastFeetY = Double.NaN
 	private var escapeFeetWaitTicks = 0
@@ -308,7 +319,10 @@ object HideonleafBot {
 		get() = isRunning && state in FAST_SCAN_STATES
 
 	/** Forces class initialisation so the key mapping is registered during client init. */
-	fun init() = HideonleafWorldSnapshot.registerEvents()
+	fun init() {
+		HideonleafWorldSnapshot.registerEvents()
+		HideonleafEscapeCache.load()
+	}
 
 	// ── Lifecycle hooks ────────────────────────────────────────────────
 
@@ -316,6 +330,7 @@ object HideonleafBot {
 		while (toggleKey.consumeClick()) {
 			if (isRunning) stop("stopped by keybind") else start(client)
 		}
+		HideonleafEscapeWorker.tick(client, isRunning)
 		if (!isRunning) return
 		runTicks++
 		stateTicks++
@@ -482,6 +497,8 @@ object HideonleafBot {
 
 	/** World change or disconnect. Hops survive the world change; per-world caches are reset. */
 	fun onWorldChange(disconnect: Boolean) {
+		HideonleafEscapeWorker.onWorldChange()
+		cancelEscapeSearch()
 		if (!isRunning) return
 		if (disconnect) {
 			stop("disconnected")
@@ -515,6 +532,8 @@ object HideonleafBot {
 	fun shutdown() {
 		stop("client stopping", announce = false)
 		HideonleafPathPlanner.shutdown()
+		HideonleafEscapeWorker.shutdown()
+		HideonleafEscapeCache.shutdown()
 	}
 
 	fun render(context: LevelRenderContext) {
@@ -594,6 +613,8 @@ object HideonleafBot {
 		val statsLine = HideonleafRunStats.onStop(reason)
 		pendingRequest?.cancelled?.set(true)
 		pendingRequest = null
+		cancelEscapeSearch()
+		HideonleafEscapeCache.flush()
 		discardPrePlan("stopped")
 		HideonleafInput.deactivate()
 		HideonleafRotation.clear()
@@ -1883,6 +1904,9 @@ object HideonleafBot {
 		escapeRetries = 0
 		escapeSettleRetries = 0
 		escapeSearchFound = true
+		escapeClicked = null
+		escapeSearchedAim = null
+		cancelEscapeSearch()
 		fightWon = false
 		fightReturns = 0
 		HideonleafInput.releaseMovement()
@@ -1974,19 +1998,22 @@ object HideonleafBot {
 			openTick = HideonleafDebug.tick
 			HideonleafDebug.log { "ENTER shulker starts opening +${openTick - topTick}t after landing on top (+${openTick - enterStartTick}t since the etherwarp)" }
 		}
-		// Pre-aim the escape so the camera already points there when the shell is open (searches that found nothing
-		// are retried only every ESCAPE_NONE_RETRY_TICKS, see findEscape).
+		// Prepare the escape while the shell is still closed: a remembered escape of this spot re-checked from the live
+		// feet, or the background search's result (applied when it arrives), re-checked whenever the pull-backs move the
+		// feet. The camera turns there loosely while the shell is closed and is held precisely once it starts opening, so
+		// only a fine correction and the click remain when it is open (tickEscape re-checks from that tick's feet).
 		if (escapeAim == null || stateTicks % ESCAPE_REAIM_INTERVAL == 0 || escapeAimStale(player, current)) {
 			val escape = findEscape(player, aotv, current)
 			if (escape != null) {
-				if (escapeAim?.yaw != escape.yaw || escapeAim?.pitch != escape.pitch || escapeAim?.kind != escape.kind) {
-					HideonleafDebug.log { "ESCAPE pre-aim ${escapeText(escape)} from ${HideonleafDebug.xyz(player.x, player.y, player.z)}" }
-				}
-				escapeAim = escape
-				HideonleafRotation.setTarget(player, escape.yaw, escape.pitch)
+				applyEscape(player, escape, escapeFeet(player, current))
 			} else if (escapeAim == null && !escapeSearchThrottled) {
 				HideonleafDebug.throttled("escapePre", 20) { "ESCAPE pre-aim: none found from ${HideonleafDebug.xyz(player.x, player.y, player.z)}" }
 			}
+		}
+		val preAim = escapeAim
+		if (preAim != null && openTick >= 0 && !HideonleafRotation.isPrecise) {
+			HideonleafRotation.setTarget(player, preAim.yaw, preAim.pitch)
+			HideonleafDebug.log { "ESCAPE pre-aim held precisely: the shell starts opening (${escapeText(preAim)})" }
 		}
 		if (openTick < 0) {
 			if (stateTicks > ENTER_OPEN_WAIT_TICKS) reenter(current, "did not open within ${ENTER_OPEN_WAIT_TICKS}t on top")
@@ -2070,6 +2097,7 @@ object HideonleafBot {
 		) {
 			val manaBefore = HideonleafItems.currentMana()
 			if (HideonleafInput.clickUse(client)) {
+				rememberClickedEscape(player, cells, feet, aotv, current, ether, landing)
 				escapeExpect = HideonleafEscape.standingFeet(cells, landing)
 				escapeExpectFall = escapeExpect?.let { landing[1] - it[1] } ?: 0.0
 				HideonleafDebug.log {
@@ -2099,7 +2127,7 @@ object HideonleafBot {
 		}
 		// A search cut short by its time budget continues where it stopped (HideonleafEscape caches it): give it a few
 		// more ticks before fighting from the shell.
-		val noneTicks = if (HideonleafEscape.lastBudgetHit) ESCAPE_NONE_FIGHT_BUDGET_TICKS else ESCAPE_NONE_FIGHT_TICKS
+		val noneTicks = if (escapeSearchBudgetHit) ESCAPE_NONE_FIGHT_BUDGET_TICKS else ESCAPE_NONE_FIGHT_TICKS
 		if (escapeAim == null && stateTicks >= noneTicks && isOpen(current.shulker)) {
 			fightFromHere(player, current, "no escape aim found within ${stateTicks}t")
 			return
@@ -2125,37 +2153,84 @@ object HideonleafBot {
 			}
 			return
 		}
-		if (currentAim?.yaw != escape.yaw || currentAim?.pitch != escape.pitch || currentAim?.kind != escape.kind) {
-			HideonleafDebug.log {
-				"ESCAPE aim ${escapeText(escape)} from ${if (feet.server) "server position (${feet.source}) " else ""}${HideonleafDebug.xyz(feet.x, feet.y, feet.z)}"
-			}
-		}
-		escapeAim = escape
-		aimYaw = escape.yaw
-		aimPitch = escape.pitch
-		HideonleafRotation.setTarget(player, escape.yaw, escape.pitch, track = true)
+		applyEscape(player, escape, feet)
 	}
 
 	/**
-	 * Escape search from the live feet position. A search that found nothing is repeated at most every
-	 * [ESCAPE_NONE_RETRY_TICKS] from (nearly) the same spot; the search itself runs under one time budget
-	 * (see [HideonleafEscape.find]).
+	 * Escape from the live feet: first a remembered escape of this spawn spot that still qualifies from here
+	 * ([HideonleafEscapeCache.lookup], a few predictions on the client thread). Otherwise the full search runs on
+	 * [HideonleafEscapeWorker] against the block snapshot; it is requested here and applied by [onEscapeSearchDone]
+	 * when it arrives (null meanwhile). A search that found nothing is repeated at most every [ESCAPE_NONE_RETRY_TICKS]
+	 * from (nearly) the same spot.
 	 */
 	private fun findEscape(player: LocalPlayer, aotv: HideonleafItems.Aotv, current: Target): HideonleafEscapeAim? {
 		val level = Minecraft.getInstance().level ?: return null
-		val now = HideonleafDebug.tick
 		val feet = escapeFeet(player, current)
+		val blocked = shulkerCells()
+		val hit = HideonleafEscapeCache.lookup(
+			current.cell, HideonleafRays.levelCells(level), feet.x, feet.y, feet.z, HideonleafRays.STAND_EYE_HEIGHT,
+			current.centerX, current.centerY, current.centerZ, aotv.transmissionRange, aotv.etherwarpRange, blocked, aotv.etherwarp,
+		)
+		if (hit != null) {
+			escapeSearchThrottled = false
+			escapeAimSource = "cache"
+			HideonleafDebug.throttled("escapeCacheHit", 10) {
+				"ESCAPE cache hit ${HideonleafDebug.cell(current.cell)}: ${hit.memory.describe()} -> ${escapeText(hit.aim)} " +
+					"nudge=${HideonleafDebug.a1(hit.check.nudge)} moved=${hit.check.moved} robust=${hit.check.robust}/4 " +
+					"(${hit.checked} checked, ${hit.micros} us) from ${HideonleafDebug.xyz(feet.x, feet.y, feet.z)}"
+			}
+			return hit.aim
+		}
+		// The last background result of this entry, re-checked from the feet of now (the pull-backs move them a little).
+		val searched = escapeSearchedAim
+		if (searched != null && escapeSearchedSpot == current.cell) {
+			val check = HideonleafEscape.revalidate(
+				HideonleafRays.levelCells(level), searched, feet.x, feet.y, feet.z, HideonleafRays.STAND_EYE_HEIGHT,
+				current.centerX, current.centerY, current.centerZ, aotv.transmissionRange, aotv.etherwarpRange, blocked, aotv.etherwarp,
+				System.nanoTime() + ESCAPE_RECHECK_BUDGET_NANOS,
+			)
+			if (check != null) {
+				escapeSearchThrottled = false
+				escapeAimSource = "search"
+				HideonleafDebug.throttled("escapeSearchedRecheck", 10) {
+					"ESCAPE search result re-checked from ${HideonleafDebug.xyz(feet.x, feet.y, feet.z)}: ${escapeText(check.aim)} " +
+						"nudge=${HideonleafDebug.a1(check.nudge)} moved=${check.moved} robust=${check.robust}/4"
+				}
+				return check.aim
+			}
+			escapeSearchedAim = null
+		}
+		requestEscapeSearch(player, aotv, current, feet, blocked)
+		return null
+	}
+
+	/** Queues the full escape search from [feet] unless one for (nearly) these feet is running or it is throttled. */
+	private fun requestEscapeSearch(player: LocalPlayer, aotv: HideonleafItems.Aotv, current: Target, feet: EscapeFeet, blocked: LongOpenHashSet) {
+		val now = HideonleafDebug.tick
+		val running = escapeRequest
+		if (running != null) {
+			val dx = feet.x - running.feetX
+			val dy = if (feet.server) 0.0 else feet.y - running.feetY
+			val dz = feet.z - running.feetZ
+			if (running.spot == current.cell && dx * dx + dy * dy + dz * dz <= ESCAPE_STALE_DISTANCE * ESCAPE_STALE_DISTANCE) {
+				escapeSearchThrottled = true
+				HideonleafDebug.throttled("escapeAsyncWait", 5) { "ESCAPE search #${running.id} still running (+${now - escapeSearchAtTick}t)" }
+				return
+			}
+			running.cancelled.set(true)
+			escapeRequest = null
+			HideonleafDebug.log { "ESCAPE search #${running.id} cancelled: feet moved to ${HideonleafDebug.xyz(feet.x, feet.y, feet.z)}" }
+		}
 		val movedSinceSearch = sqrt(
 			(feet.x - escapeSearchX) * (feet.x - escapeSearchX) + (feet.y - escapeSearchY) * (feet.y - escapeSearchY) +
 				(feet.z - escapeSearchZ) * (feet.z - escapeSearchZ),
 		)
-		// Each search may take up to 8 ms on the client thread: keep a gap between searches (longer after one that ran
-		// out of its budget) and cap them per entry / escape; the open-shulker fallbacks take over when nothing is found.
+		// The search runs off the client thread now; the gap and the cap only keep a hopeless spot from queueing
+		// search after search (the open-shulker fallbacks take over when nothing is found).
 		val since = if (escapeSearchAtTick == Long.MIN_VALUE) Long.MAX_VALUE else now - escapeSearchAtTick
-		val minGap = if (escapeSearchBudgetHit) ESCAPE_BUDGET_BACKOFF_TICKS else ESCAPE_MIN_SEARCH_GAP
 		val throttle = when {
 			escapeSearches >= ESCAPE_MAX_SEARCHES -> "cap of $ESCAPE_MAX_SEARCHES searches reached in $state"
-			since < minGap -> "last search ${since}t ago, gap ${minGap}t${if (escapeSearchBudgetHit) " (it hit the time budget)" else ""}"
+			since < ESCAPE_MIN_SEARCH_GAP -> "last search ${since}t ago, gap ${ESCAPE_MIN_SEARCH_GAP}t"
 			// A search cut short by the budget continues where it stopped, so it is not held back as "nothing found".
 			!escapeSearchFound && !escapeSearchBudgetHit && since < ESCAPE_NONE_RETRY_TICKS && movedSinceSearch <= ESCAPE_STALE_DISTANCE ->
 				"nothing found ${since}t ago from (nearly) here, retry every ${ESCAPE_NONE_RETRY_TICKS}t"
@@ -2164,33 +2239,156 @@ object HideonleafBot {
 		escapeSearchThrottled = throttle != null
 		if (throttle != null) {
 			HideonleafDebug.throttled("escapeThrottle", 5) { "ESCAPE search throttled: $throttle" }
-			return null
+			return
+		}
+		val request = HideonleafEscapeRequest(
+			HideonleafEscapeWorker.nextId(), current.cell, feet.x, feet.y, feet.z, HideonleafRays.STAND_EYE_HEIGHT,
+			current.centerX, current.centerY, current.centerZ, aotv.transmissionRange, aotv.etherwarpRange, blocked,
+			player.yRot, player.xRot, aotv.etherwarp, HideonleafEscapeBudget.BACKGROUND, precompute = false,
+		)
+		if (!HideonleafEscapeWorker.submit(request, HideonleafWorldSnapshot.newView(), ::onEscapeSearchDone)) {
+			HideonleafDebug.throttled("escapeWorker", 20) { "ESCAPE search not queued: the escape worker is shut down" }
+			return
 		}
 		escapeSearches++
-		val aim = HideonleafEscape.find(
-			HideonleafRays.levelCells(level), feet.x, feet.y, feet.z, HideonleafRays.STAND_EYE_HEIGHT,
-			current.centerX, current.centerY, current.centerZ, aotv.transmissionRange, aotv.etherwarpRange, shulkerCells(),
-			player.yRot, player.xRot, allowEther = aotv.etherwarp,
-		)
+		escapeRequest = request
+		escapeSearchThrottled = true
 		escapeSearchAtTick = now
-		escapeSearchFound = aim != null
-		escapeSearchBudgetHit = HideonleafEscape.lastBudgetHit
 		escapeSearchX = feet.x
 		escapeSearchY = feet.y
 		escapeSearchZ = feet.z
-		HideonleafDebug.throttled("escapeSearch", 10) {
-			"ESCAPE search #$escapeSearches ${HideonleafEscape.lastStats} -> ${aim?.let { "${it.band.name} ${it.kind} ${HideonleafDebug.d2(horizontalDistance(it.landingX, it.landingZ, current))} from the shulker" } ?: "none"} " +
-				"from ${HideonleafDebug.xyz(feet.x, feet.y, feet.z)}" +
+		HideonleafDebug.log {
+			"ESCAPE cache miss ${HideonleafDebug.cell(current.cell)} (${HideonleafEscapeCache.describeSpot(current.cell)}); " +
+				"search #${request.id} (${escapeSearches}/$ESCAPE_MAX_SEARCHES) queued from ${HideonleafDebug.xyz(feet.x, feet.y, feet.z)}" +
 				if (feet.server) " (server position, ${feet.source}; client feet ${HideonleafDebug.xyz(player.x, player.y, player.z)})" else ""
 		}
-		if (aim != null) {
-			aimYaw = aim.yaw
-			aimPitch = aim.pitch
-			escapeAimX = feet.x
-			escapeAimY = feet.y
-			escapeAimZ = feet.z
+	}
+
+	/**
+	 * Client thread: a background escape search finished. Its aim was found on the snapshot from the request's feet, so
+	 * it is re-checked against the live world from the feet of now before it becomes the escape aim; a result for
+	 * another spot or state, or one superseded by a newer request, is dropped.
+	 */
+	private fun onEscapeSearchDone(outcome: HideonleafEscapeOutcome) {
+		val request = outcome.request
+		if (request !== escapeRequest) return
+		escapeRequest = null
+		val result = outcome.result
+		escapeSearchFound = result.aim != null
+		escapeSearchBudgetHit = result.budgetHit
+		val current = currentTarget()
+		HideonleafDebug.log {
+			"ESCAPE search #${request.id} done after +${HideonleafDebug.tick - escapeSearchAtTick}t (queued ${outcome.waitMicros} us) ${result.stats} -> " +
+				(result.aim?.let { "${it.band.name} ${it.kind} ${HideonleafDebug.rot(it.yaw, it.pitch)} landing=${HideonleafDebug.xyz(it.landingX, it.landingY, it.landingZ)}" } ?: "none")
 		}
-		return aim
+		val aim = result.aim ?: return
+		if (!isRunning || current == null || current.cell != request.spot || (state != State.ENTER_TOP && state != State.ESCAPE)) {
+			HideonleafDebug.log { "ESCAPE search #${request.id} result dropped: state $state, target ${current?.key ?: "none"}" }
+			return
+		}
+		escapeSearchedAim = aim
+		escapeSearchedSpot = request.spot
+		val player = Minecraft.getInstance().player ?: return
+		val level = Minecraft.getInstance().level ?: return
+		val aotv = HideonleafItems.findAotv(player) ?: return
+		if (state == State.ESCAPE && escapeAim != null && escapeAimSource == "look" && !escapeAimStale(player, current)) {
+			// Meanwhile the current look qualified and is held for the click: switching now would only delay it.
+			HideonleafDebug.log { "ESCAPE search #${request.id} result not used: the qualifying current look is held for the click" }
+			return
+		}
+		val feet = escapeFeet(player, current)
+		val check = HideonleafEscape.revalidate(
+			HideonleafRays.levelCells(level), aim, feet.x, feet.y, feet.z, HideonleafRays.STAND_EYE_HEIGHT,
+			current.centerX, current.centerY, current.centerZ, aotv.transmissionRange, aotv.etherwarpRange, shulkerCells(), aotv.etherwarp,
+			System.nanoTime() + ESCAPE_RECHECK_BUDGET_NANOS,
+		)
+		if (check == null) {
+			// The live world or the feet differ from the snapshot search: search again soon (not held back as "found").
+			escapeSearchFound = false
+			HideonleafDebug.log { "ESCAPE search #${request.id} result rejected by the live re-check from ${HideonleafDebug.xyz(feet.x, feet.y, feet.z)}" }
+			return
+		}
+		escapeAimSource = "search"
+		applyEscape(player, check.aim, feet)
+	}
+
+	/**
+	 * Makes [escape] the escape aim computed from [feet] and turns the camera to it: on the closed shell (ENTER_TOP) a
+	 * loose pre-turn that drifts slightly like an idle camera (precise once the shell starts opening, see tickEnterTop),
+	 * otherwise a precise tracking aim the click waits for.
+	 */
+	private fun applyEscape(player: LocalPlayer, escape: HideonleafEscapeAim, feet: EscapeFeet) {
+		val previous = escapeAim
+		val preAim = state == State.ENTER_TOP
+		if (previous?.yaw != escape.yaw || previous.pitch != escape.pitch || previous.kind != escape.kind) {
+			HideonleafDebug.log {
+				"ESCAPE ${if (preAim) "pre-aim" else "aim"} ${escapeText(escape)} ($escapeAimSource) from " +
+					"${if (feet.server) "server position (${feet.source}) " else ""}${HideonleafDebug.xyz(feet.x, feet.y, feet.z)}"
+			}
+		}
+		escapeAim = escape
+		aimYaw = escape.yaw
+		aimPitch = escape.pitch
+		escapeAimX = feet.x
+		escapeAimY = feet.y
+		escapeAimZ = feet.z
+		if (preAim) {
+			HideonleafRotation.setTarget(player, escape.yaw, escape.pitch, slack = if (openTick >= 0) 0.0f else ESCAPE_PRE_AIM_SLACK)
+		} else {
+			HideonleafRotation.setTarget(player, escape.yaw, escape.pitch, track = true)
+		}
+	}
+
+	private fun cancelEscapeSearch() {
+		escapeRequest?.cancelled?.set(true)
+		escapeRequest = null
+	}
+
+	/** At the escape click: what was clicked (the actual camera and etherwarp target), to learn or demote it later. */
+	private fun rememberClickedEscape(
+		player: LocalPlayer,
+		cells: HideonleafCells,
+		feet: EscapeFeet,
+		aotv: HideonleafItems.Aotv,
+		current: Target,
+		ether: Boolean,
+		landing: DoubleArray,
+	) {
+		val target = if (ether) {
+			val direction = HideonleafRays.look(player.yRot, player.xRot)
+			HideonleafRays.etherwarpTarget(
+				cells, feet.x, feet.y + HideonleafRays.SNEAK_EYE_HEIGHT, feet.z, direction[0], direction[1], direction[2], aotv.etherwarpRange,
+			)
+		} else {
+			HideonleafRays.NONE
+		}
+		escapeClicked = HideonleafEscapeAim(
+			if (ether) HideonleafStepKind.ETHER else HideonleafStepKind.AOTV, Mth.wrapDegrees(player.yRot), player.xRot,
+			landing[0], landing[1], landing[2], target, escapeAim?.band ?: HideonleafEscape.STRICT, escapeAim?.walkPath,
+		)
+		escapeClickedSpot = current.cell
+		escapeClickedSource = escapeAimSource
+	}
+
+	/**
+	 * The clicked escape landed as predicted and the fight begins ([success]), or it failed (no teleport, landed at the
+	 * shell, deviated or fell): learn it for this spot, or demote/evict its remembered entry.
+	 */
+	private fun rememberEscapeOutcome(success: Boolean, why: String) {
+		val clicked = escapeClicked ?: return
+		escapeClicked = null
+		val spot = escapeClickedSpot
+		if (success) {
+			val result = HideonleafEscapeCache.learn(spot, clicked)
+			HideonleafDebug.log { "ESCAPE cache learn ${HideonleafDebug.cell(spot)} from $escapeClickedSource ($why): $result" }
+		} else {
+			// The retry must not pick the failed search result again unchecked by a fresh search.
+			escapeSearchedAim = null
+			val result = HideonleafEscapeCache.fail(spot, clicked)
+			HideonleafDebug.log {
+				"ESCAPE cache ${result ?: "no entry to demote"} at ${HideonleafDebug.cell(spot)} (from $escapeClickedSource): $why"
+			}
+		}
 	}
 
 	/**
@@ -2368,6 +2566,7 @@ object HideonleafBot {
 		val target = if (kind == HideonleafStepKind.ETHER) escapeAim?.target ?: HideonleafRays.NONE else HideonleafRays.NONE
 		val aim = HideonleafEscapeAim(kind, player.yRot, player.xRot, landing[0], landing[1], landing[2], target, band)
 		escapeAim = aim
+		escapeAimSource = "look"
 		aimYaw = aim.yaw
 		aimPitch = aim.pitch
 		escapeAimX = feet.x
@@ -2455,6 +2654,7 @@ object HideonleafBot {
 		val nearFailed = escapeNearTick >= 0 && HideonleafDebug.tick - escapeNearTick >= ESCAPE_NEAR_GRACE_TICKS &&
 			HideonleafDebug.tick - clickTick >= ESCAPE_NEAR_MIN_CLICK_TICKS
 		if (nearFailed || stateTicks > TELEPORT_TIMEOUT_TICKS) {
+			rememberEscapeOutcome(false, if (nearFailed) "landed at the shell" else "no teleport within ${stateTicks}t")
 			val falling = fallDanger(player)
 			if (falling != null) {
 				beginFallGuard(player, "escape wait: $falling")
@@ -2527,6 +2727,7 @@ object HideonleafBot {
 				"onGround=$standing water=$wet +${stateTicks}t, ${HideonleafDebug.d2(horizontalDistance(player.x, player.z, current))} from the shulker"
 		}
 		if (problem == null) {
+			rememberEscapeOutcome(true, "landed as predicted")
 			beginFight(player, "escape landed", escapeAim?.walkPath)
 			return
 		}
@@ -2535,6 +2736,7 @@ object HideonleafBot {
 
 	/** A deviating escape landing: fall guard while airborne, else retry the escape (at most [MAX_ESCAPE_SETTLE_RETRIES]). */
 	private fun recoverEscape(player: LocalPlayer, current: Target, why: String) {
+		rememberEscapeOutcome(false, "landing $why")
 		if (!player.onGround() && !player.isInWater) {
 			beginFallGuard(player, "escape landing: $why")
 			return
@@ -2595,6 +2797,7 @@ object HideonleafBot {
 
 	private fun beginFallGuard(player: LocalPlayer, why: String) {
 		if (state == State.FALL_GUARD) return
+		if (state == State.ESCAPE_WAIT || state == State.ESCAPE_SETTLE) rememberEscapeOutcome(false, "fall guard: $why")
 		pendingRequest?.cancelled?.set(true)
 		pendingRequest = null
 		planSteps = emptyList()
@@ -3872,8 +4075,10 @@ object HideonleafBot {
 	private const val MAX_ESCAPE_RETRIES = 2
 	/** Minimum ticks between two escape searches (the landing bands live in [HideonleafEscape]). */
 	private const val ESCAPE_MIN_SEARCH_GAP = 2
-	/** Gap after a search that ran out of its time budget (up to 8 ms on the client thread). */
-	private const val ESCAPE_BUDGET_BACKOFF_TICKS = 3
+	/** Drift of the loose escape pre-turn while the shell is still closed (like an idle camera, never dead-still). */
+	private const val ESCAPE_PRE_AIM_SLACK = HideonleafRotation.IDLE_SLACK
+	/** Client-thread time for re-checking a background search result against the live world. */
+	private const val ESCAPE_RECHECK_BUDGET_NANOS = 1_000_000L
 	/** Escape searches per ENTER_TOP / ESCAPE entry; beyond that the open-shulker fallbacks take over. */
 	private const val ESCAPE_MAX_SEARCHES = 10
 	/** An escape that ends closer than this (horizontally) to the shulker failed and is retried. */

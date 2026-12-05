@@ -40,6 +40,16 @@ internal object HideonleafWorldSnapshot {
 
 	fun newView(): HideonleafSnapshotView = HideonleafSnapshotView(sections, EMPTY_SECTION, minY, maxY)
 
+	/** Client thread: every chunk column within [radius] blocks of ([x], [z]) has been captured. */
+	fun covers(x: Int, z: Int, radius: Int): Boolean {
+		for (chunkX in ((x - radius) shr 4)..((x + radius) shr 4)) {
+			for (chunkZ in ((z - radius) shr 4)..((z + radius) shr 4)) {
+				if (!columns.containsKey(ChunkPos.pack(chunkX, chunkZ))) return false
+			}
+		}
+		return true
+	}
+
 	fun clear() {
 		sections.clear()
 		columns.clear()
