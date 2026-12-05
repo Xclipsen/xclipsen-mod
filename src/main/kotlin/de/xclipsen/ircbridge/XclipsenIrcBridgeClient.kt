@@ -4,6 +4,7 @@ import com.mojang.brigadier.arguments.IntegerArgumentType
 import com.mojang.brigadier.arguments.StringArgumentType
 import com.mojang.brigadier.builder.LiteralArgumentBuilder
 import com.mojang.brigadier.context.CommandContext
+import de.xclipsen.ircbridge.hideonleaf.HideonleafBot
 import de.xclipsen.ircbridge.minigame.MinigameController
 import net.fabricmc.api.ClientModInitializer
 import net.fabricmc.fabric.api.client.command.v2.ClientCommands as ClientCommandManager
@@ -76,6 +77,7 @@ class XclipsenIrcBridgeClient : ClientModInitializer {
 		LocationTracker.init()
 		minigameController.initialize()
 		HideonleafShardTracker.init()
+		HideonleafBot.init()
 		MiningSpreadFeature.initialize()
 		PickobulusLearning.initialize()
 		applyBackendBridgeConfig()
@@ -103,6 +105,7 @@ class XclipsenIrcBridgeClient : ClientModInitializer {
 			WorldScanAnalyzer.shutdown()
 			CustomEspFeature.onWorldChange()
 			HideonleafShardTracker.shutdown()
+			HideonleafBot.shutdown()
 			HighClassDiceTrackerFeature.shutdown()
 			MortDoorBarrierFeature.onWorldChange()
 			backendBridge.shutdown()
@@ -119,7 +122,10 @@ class XclipsenIrcBridgeClient : ClientModInitializer {
 			ircSendExecutor.shutdownNow()
 			waypointImportExecutor.shutdownNow()
 		}
-		ClientTickEvents.START_CLIENT_TICK.register { ProfilesFeature.onStartClientTick() }
+		ClientTickEvents.START_CLIENT_TICK.register {
+			HotbarSwapGuard.onStartTick()
+			ProfilesFeature.onStartClientTick()
+		}
 		ClientTickEvents.END_CLIENT_TICK.register(::handleEndTick)
 		ClientPlayConnectionEvents.JOIN.register { handler, _, client ->
 			ClientSessionLifecycle.invalidate()
@@ -147,6 +153,7 @@ class XclipsenIrcBridgeClient : ClientModInitializer {
 			ChimeraBookDropEffectsFeature.onIncomingGameMessage(message, overlay)
 			ProfilesFeature.onIncomingGameMessage(message, overlay)
 			DailiesFeature.onIncomingGameMessage(message, overlay)
+			HideonleafBot.onGameMessage(message, overlay)
 			if (!overlay) WaypointFeature.onChatMessage(message)
 			if (!overlay) ExperimentationTableFeature.onChatMessage(message)
 			if (!overlay) GuiRecorder.onChat(message)
@@ -170,6 +177,7 @@ class XclipsenIrcBridgeClient : ClientModInitializer {
 		}
 		XclipsenGeometryBuffers.registerFrameCounter()
 		LevelRenderEvents.COLLECT_SUBMITS.register { context -> ShulkerTracerRenderer.render(context) }
+		LevelRenderEvents.COLLECT_SUBMITS.register { context -> HideonleafBot.render(context) }
 		LevelRenderEvents.COLLECT_SUBMITS.register { context -> MortDoorBarrierFeature.onRender(context) }
 		LevelRenderEvents.COLLECT_SUBMITS.register { context -> PurpleTerracottaHighlightFeature.render(context) }
 		LevelRenderEvents.COLLECT_SUBMITS.register { context -> FloorDropEspFeature.render(context) }
@@ -311,6 +319,11 @@ class XclipsenIrcBridgeClient : ClientModInitializer {
 							),
 					)
 					.then(
+						ClientCommandManager.literal("hideonleaf")
+							.then(ClientCommandManager.literal("start").executes(::startHideonleafBot))
+							.then(ClientCommandManager.literal("stop").executes(::stopHideonleafBot)),
+					)
+					.then(
 						ClientCommandManager.literal("shulkerglow")
 							.executes(::showShulkerGlowStatus)
 							.then(ClientCommandManager.literal("on").executes { setShulkerGlow(it, true) })
@@ -380,6 +393,7 @@ class XclipsenIrcBridgeClient : ClientModInitializer {
 							.then(devStatusCommand("chimera", ChimeraBookDropEffectsFeature::statusLine))
 							.then(devStatusCommand("shulkerglow") { if (config.shulkerGlowEnabled) "Enabled" else "Disabled" })
 							.then(devStatusCommand("shardtracker", ::shardTrackerDiagnosticLine))
+							.then(devStatusCommand("hideonleaf", HideonleafBot::statusLine))
 							.then(devStatusCommand("auctionunderbid", AuctionHouseUnderbidFeature::statusLine))
 							.then(devStatusCommand("mortdoor", MortDoorBarrierFeature::statusLine))
 							.then(devStatusCommand("terracotta", PurpleTerracottaHighlightFeature::statusLine))
@@ -838,6 +852,23 @@ class XclipsenIrcBridgeClient : ClientModInitializer {
 			},
 		)
 
+	private fun startHideonleafBot(context: CommandContext<FabricClientCommandSource>): Int {
+		if (HideonleafBot.isRunning) {
+			context.source.sendFeedback(Component.literal("Hideonleaf Bot is already running. Use /xclipsen hideonleaf stop."))
+			return 0
+		}
+		return if (HideonleafBot.start(Minecraft.getInstance()) == null) 1 else 0
+	}
+
+	private fun stopHideonleafBot(context: CommandContext<FabricClientCommandSource>): Int {
+		if (!HideonleafBot.isRunning) {
+			context.source.sendFeedback(Component.literal("Hideonleaf Bot is not running."))
+			return 0
+		}
+		HideonleafBot.stop("stopped by command")
+		return 1
+	}
+
 	private fun showExperimentsMacroStatus(context: CommandContext<FabricClientCommandSource>): Int {
 		val state = if (ExperimentationTableFeature.isMacroRunning()) "running" else "stopped"
 		context.source.sendFeedback(Component.literal("Auto Experiments macro is $state. Use /xclipsen experiments start|stop|toggle next to your Experimentation Table."))
@@ -935,6 +966,7 @@ class XclipsenIrcBridgeClient : ClientModInitializer {
 		MortDoorBarrierFeature.onTick(client)
 		PurpleTerracottaHighlightFeature.onTick(client)
 		ShulkerTracerRenderer.onTick(client)
+		HideonleafBot.onTick(client)
 		WormholeFinderFeature.onTick(client)
 		AutoSprintFeature.onTick(client)
 		M5Feature.onTick(client)
@@ -1042,6 +1074,7 @@ class XclipsenIrcBridgeClient : ClientModInitializer {
 		MortDoorBarrierFeature.onWorldChange()
 		PurpleTerracottaHighlightFeature.onWorldChange()
 		ShulkerTracerRenderer.onWorldChange()
+		HideonleafBot.onWorldChange(disconnect = playDisconnect)
 		FloorDropEspFeature.onWorldChange()
 		DuplicoEspFeature.onWorldChange()
 		HideyhoEspFeature.onWorldChange()
