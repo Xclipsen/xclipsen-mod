@@ -7,6 +7,7 @@ import net.minecraft.util.Mth
 import kotlin.math.abs
 import kotlin.math.ceil
 import kotlin.math.floor
+import kotlin.math.min
 import kotlin.math.sqrt
 
 /**
@@ -44,11 +45,14 @@ internal class HideonleafEscapeAim(
  * The instant-transmission grid (32 yaws × 14 pitches, the yaws next to the current look first) is predicted once per
  * search and scored per band. Candidates score by distance to [IDEAL_DISTANCE] (a close fight position keeps every
  * bullet round trip short; landings beyond [CLOSE_MAX_DISTANCE] pay [FAR_COST] per block extra, so a farther landing
- * only wins when nothing close works), height change, fall and rotation from the current look; the best few are checked for robustness (±2° yaw and pitch must qualify in the same band too) and pay per
- * failing neighbour, so a tiny aim error cannot turn the escape into a full-range teleport. Runs on the client thread
- * under one time budget: the grid stops after [GRID_BUDGET_NANOS] (a fixed order keeps repeated searches from the same
- * spot consistent) and everything after it (band scoring, robustness checks, etherwarp scans and aims) stops at
- * [BUDGET_NANOS]; whatever was found until then is used, unchecked robustness counting as fragile.
+ * only wins when nothing close works), height change, fall, cliff-edge neighbours and rotation from the current look.
+ * Landings in water or beside a void gap never qualify. The best few are checked for robustness: a ±2° yaw or pitch
+ * neighbour without a landing, or one that would not settle within a few blocks above the shulker floor's drop limit
+ * (a fall), rejects the aim outright; neighbours that merely leave the band pay per failing neighbour, so a tiny aim
+ * error cannot turn the escape into a full-range teleport. Runs on the client thread under one time budget: the grid
+ * stops after [GRID_BUDGET_NANOS] (a fixed order keeps repeated searches from the same spot consistent) and everything
+ * after it (band scoring, robustness checks, etherwarp scans and aims) stops at [BUDGET_NANOS]; whatever was found
+ * until then is used, but only a strict candidate may go without its robustness check.
  */
 internal object HideonleafEscape {
 	val STRICT = HideonleafEscapeBand("strict", 3.0, 5.5, 0, true)
@@ -138,16 +142,167 @@ internal object HideonleafEscape {
 		for (cy in standY..by + 1) {
 			if (blocked.contains(BlockPos.asLong(bx, cy, bz))) return Double.NaN
 		}
+		// A wet landing makes the player swim (the fight then runs underwater); a void gap beside it can swallow the
+		// player on a small landing error. Deep cliff edges only pay, so they win only when nothing else qualifies.
+		if (!HideonleafRays.isDry(cells, bx, standY, bz)) return Double.NaN
+		val edges = HideonleafRays.edgeColumns(cells, bx, standY, bz, EDGE_DEPTH, VOID_DEPTH)
+		if (edges == HideonleafRays.VOID_EDGE) return Double.NaN
 		val eyeY = HideonleafRays.feetY(cells, bx, standY, bz) + HideonleafRays.STAND_EYE_HEIGHT
 		val sight = HideonleafRays.lineOfSight(cells, x, eyeY, z, shulkerX, shulkerY, shulkerZ)
 		if (band.needsSight && !sight) return Double.NaN
 		val far = if (horizontal > CLOSE_MAX_DISTANCE) (horizontal - CLOSE_MAX_DISTANCE) * FAR_COST else 0.0
 		return abs(horizontal - IDEAL_DISTANCE) + far + (if (rise < 0) -rise * LOWER_COST else rise * RISE_COST) +
-			(by - standY) * FALL_COST + if (sight) 0.0 else NO_SIGHT_COST
+			(by - standY) * FALL_COST + edges * EDGE_COST + if (sight) 0.0 else NO_SIGHT_COST
+	}
+
+	/**
+	 * Safety of a ±2° neighbour landing that does not qualify in the band: it must still settle within [MAX_FALL]
+	 * blocks, no deeper than [MAX_DROP] below the shulker floor and not beside a void gap. Otherwise a tiny aim or model
+	 * error turns the escape into a fall.
+	 */
+	private fun safeNeighbour(cells: HideonleafCells, landing: DoubleArray, floorY: Int): Boolean {
+		val bx = floor(landing[0]).toInt()
+		val by = floor(landing[1] + 1.0E-6).toInt()
+		val bz = floor(landing[2]).toInt()
+		val standY = HideonleafRays.settle(cells, bx, by, bz, MAX_FALL) ?: return false
+		if (standY < floorY - MAX_DROP) return false
+		return HideonleafRays.edgeColumns(cells, bx, standY, bz, EDGE_DEPTH, VOID_DEPTH) != HideonleafRays.VOID_EDGE
+	}
+
+	/**
+	 * Whether the ±2° neighbours of an instant-transmission look all end safely (see [safeNeighbour]); checked before
+	 * the bot adopts a qualifying current look as its escape aim.
+	 */
+	fun lookSafe(
+		cells: HideonleafCells,
+		feetX: Double,
+		feetY: Double,
+		feetZ: Double,
+		eyeHeight: Double,
+		shulkerY: Double,
+		aotvRange: Double,
+		yaw: Float,
+		pitch: Float,
+	): Boolean {
+		val floorY = floorY(shulkerY)
+		for (offset in 0 until NEIGHBOURS) {
+			val direction = HideonleafRays.look(neighbourYaw(yaw, offset), neighbourPitch(pitch, offset))
+			val landing = HideonleafAotv.predict(cells, feetX, feetY, feetZ, eyeHeight, direction[0], direction[1], direction[2], aotvRange)
+				?: return false
+			if (!safeNeighbour(cells, landing, floorY)) return false
+		}
+		return true
+	}
+
+	/**
+	 * Standing feet position (x, real feet height, z) after a teleport whose predicted feet are [landing], or null when
+	 * it would not settle within [MAX_FALL] blocks.
+	 */
+	fun standingFeet(cells: HideonleafCells, landing: DoubleArray): DoubleArray? {
+		val bx = floor(landing[0]).toInt()
+		val by = floor(landing[1] + 1.0E-6).toInt()
+		val bz = floor(landing[2]).toInt()
+		val standY = HideonleafRays.settle(cells, bx, by, bz, MAX_FALL) ?: return null
+		return doubleArrayOf(landing[0], HideonleafRays.feetY(cells, bx, standY, bz), landing[2])
+	}
+
+	/** Etherwarp target of the fall guard: the block, the aim from the given eye and the predicted feet cell. */
+	class Rescue(val target: Long, val yaw: Float, val pitch: Float, val landing: Long, val candidates: Int)
+
+	/** A cell the fall guard may etherwarp onto: standable, dry, not in a shulker and not beside a void gap. */
+	fun rescueLandingOk(cells: HideonleafCells, landing: Long, blocked: LongOpenHashSet): Boolean {
+		val x = BlockPos.getX(landing)
+		val y = BlockPos.getY(landing)
+		val z = BlockPos.getZ(landing)
+		if (!HideonleafRays.isStandable(cells, x, y, z) || !HideonleafRays.isDry(cells, x, y, z)) return false
+		if (blocked.contains(landing) || blocked.contains(BlockPos.offset(landing, 0, 1, 0))) return false
+		return HideonleafRays.edgeColumns(cells, x, y, z, EDGE_DEPTH, VOID_DEPTH) != HideonleafRays.VOID_EDGE
+	}
+
+	/**
+	 * Fall guard: the nearest safe etherwarp landing around a falling player (the [Search.ether] scan without band
+	 * rules), preferring landings near ([preferX], [preferY], [preferZ]) (the current target; NaN for none) and a small
+	 * turn from the current look. Candidates are scored cheaply, then the best are verified with
+	 * [HideonleafRays.aimAt] from the eye ([eyeX], [eyeY], [eyeZ]: one tick ahead) until one hits, all under
+	 * [RESCUE_BUDGET_NANOS].
+	 */
+	fun rescue(
+		cells: HideonleafCells,
+		eyeX: Double,
+		eyeY: Double,
+		eyeZ: Double,
+		preferX: Double,
+		preferY: Double,
+		preferZ: Double,
+		etherRange: Double,
+		blocked: LongOpenHashSet,
+		lookYaw: Float,
+		lookPitch: Float,
+	): Rescue? {
+		val started = System.nanoTime()
+		val cached = CachedCells(cells)
+		val centerX = floor(eyeX).toInt()
+		val centerY = floor(eyeY).toInt()
+		val centerZ = floor(eyeZ).toInt()
+		val reach = min(RESCUE_RADIUS.toDouble(), etherRange - 1.0)
+		val scores = ArrayList<Double>()
+		val landings = ArrayList<Long>()
+		for (dx in -RESCUE_RADIUS..RESCUE_RADIUS) {
+			for (dz in -RESCUE_RADIUS..RESCUE_RADIUS) {
+				if (dx * dx + dz * dz > reach * reach) continue
+				val x = centerX + dx
+				val z = centerZ + dz
+				for (y in centerY + RESCUE_UP downTo centerY - RESCUE_DOWN) {
+					if (!HideonleafRays.isStandable(cached, x, y, z)) continue
+					val cx = x + 0.5 - eyeX
+					val cy = y - eyeY
+					val cz = z + 0.5 - eyeZ
+					val distance = sqrt(cx * cx + cy * cy + cz * cz)
+					if (distance > etherRange) continue
+					val landing = BlockPos.asLong(x, y, z)
+					if (HideonleafRays.etherwarpLanding(cached, BlockPos.asLong(x, y - 1, z)) != landing) continue
+					if (!rescueLandingOk(cached, landing, blocked)) continue
+					var score = distance
+					if (!preferX.isNaN()) {
+						val px = x + 0.5 - preferX
+						val pz = z + 0.5 - preferZ
+						score += (sqrt(px * px + pz * pz) + abs(y - preferY) * 0.5) * RESCUE_PREFER_WEIGHT
+					}
+					if (!lookYaw.isNaN()) {
+						val rotation = HideonleafRays.rotationTo(eyeX, eyeY, eyeZ, x + 0.5, y.toDouble(), z + 0.5)
+						score += (abs(Mth.wrapDegrees(rotation[0] - lookYaw)) + abs(rotation[1] - lookPitch)) / RESCUE_DEGREES_PER_BLOCK
+					}
+					scores += score
+					landings += landing
+				}
+			}
+			if (System.nanoTime() - started > RESCUE_BUDGET_NANOS) break
+		}
+		val order = scores.indices.sortedBy { scores[it] }
+		for ((checked, index) in order.withIndex()) {
+			if (checked >= MAX_RESCUE_AIMS || System.nanoTime() - started > RESCUE_BUDGET_NANOS) break
+			val landing = landings[index]
+			val target = BlockPos.offset(landing, 0, -1, 0)
+			val aim = HideonleafRays.aimAt(cached, eyeX, eyeY, eyeZ, target, etherRange) ?: continue
+			return Rescue(target, aim[0], aim[1], landing, order.size)
+		}
+		return null
+	}
+
+	private fun neighbourYaw(yaw: Float, offset: Int): Float = when (offset) {
+		0 -> Mth.wrapDegrees(yaw + ROBUST_DEGREES)
+		1 -> Mth.wrapDegrees(yaw - ROBUST_DEGREES)
+		else -> yaw
+	}
+
+	private fun neighbourPitch(pitch: Float, offset: Int): Float = when (offset) {
+		2 -> (pitch + ROBUST_DEGREES).coerceAtMost(90.0f)
+		3 -> (pitch - ROBUST_DEGREES).coerceAtLeast(-90.0f)
+		else -> pitch
 	}
 
 	private class Candidate(val yaw: Float, val pitch: Float, val score: Double, val landing: DoubleArray) {
-		var robust = -1
+		var robust = UNCHECKED
 	}
 
 	private class Search(
@@ -210,13 +365,23 @@ internal object HideonleafEscape {
 				if (candidate.score < GREAT_SCORE && !expired()) {
 					candidate.robust = robustness(yaw, pitch, band)
 					if (candidate.robust == NEIGHBOURS) return aim(candidate, band)
+					if (candidate.robust == UNSAFE) continue
 				}
 				insert(top, candidate)
 			}
 			var best: Candidate? = null
 			var bestScore = Double.MAX_VALUE
 			for (candidate in top) {
-				if (candidate.robust < 0) candidate.robust = if (expired()) 0 else robustness(candidate.yaw, candidate.pitch, band)
+				if (candidate.robust == UNCHECKED) {
+					// Out of time: only a strict (close, level) landing may be clicked without its neighbour check.
+					if (expired()) {
+						if (band !== STRICT) continue
+						candidate.robust = 0
+					} else {
+						candidate.robust = robustness(candidate.yaw, candidate.pitch, band)
+					}
+				}
+				if (candidate.robust == UNSAFE) continue
 				val score = candidate.score + (NEIGHBOURS - candidate.robust) * FRAGILE_COST
 				if (score < bestScore) {
 					bestScore = score
@@ -240,7 +405,7 @@ internal object HideonleafEscape {
 					val x = centerX + dx
 					val z = centerZ + dz
 					for (y in floorY + band.maxRise downTo floorY - MAX_ETHER_DROP) {
-						if (!HideonleafRays.isStandable(cells, x, y, z)) continue
+						if (!HideonleafRays.isStandable(cells, x, y, z) || !HideonleafRays.isDry(cells, x, y, z)) continue
 						val target = BlockPos.asLong(x, y - 1, z)
 						if (HideonleafRays.etherwarpLanding(cells, target) != BlockPos.asLong(x, y, z)) continue
 						val landing = doubleArrayOf(x + 0.5, y.toDouble(), z + 0.5)
@@ -272,17 +437,20 @@ internal object HideonleafEscape {
 		private fun score(landing: DoubleArray, band: HideonleafEscapeBand): Double =
 			landingScore(cells, landing[0], landing[1], landing[2], shulkerX, shulkerY, shulkerZ, band, blocked)
 
-		private fun qualifies(yaw: Float, pitch: Float, band: HideonleafEscapeBand): Boolean {
-			val landing = predict(yaw, pitch) ?: return false
-			return !score(landing, band).isNaN()
-		}
-
+		/**
+		 * Number of ±2° neighbours that qualify in [band], or [UNSAFE] when one has no landing at all or would end in a
+		 * fall (see [safeNeighbour]): such an aim is never clicked, however good its own landing.
+		 */
 		private fun robustness(yaw: Float, pitch: Float, band: HideonleafEscapeBand): Int {
 			var count = 0
-			if (qualifies(Mth.wrapDegrees(yaw + ROBUST_DEGREES), pitch, band)) count++
-			if (qualifies(Mth.wrapDegrees(yaw - ROBUST_DEGREES), pitch, band)) count++
-			if (qualifies(yaw, (pitch + ROBUST_DEGREES).coerceAtMost(90.0f), band)) count++
-			if (qualifies(yaw, (pitch - ROBUST_DEGREES).coerceAtLeast(-90.0f), band)) count++
+			for (offset in 0 until NEIGHBOURS) {
+				val landing = predict(neighbourYaw(yaw, offset), neighbourPitch(pitch, offset)) ?: return UNSAFE
+				if (!score(landing, band).isNaN()) {
+					count++
+				} else if (!safeNeighbour(cells, landing, floorY)) {
+					return UNSAFE
+				}
+			}
 			return count
 		}
 
@@ -343,6 +511,25 @@ internal object HideonleafEscape {
 	private const val FALL_COST = 0.25
 	private const val ROTATION_COST = 0.6
 	private const val FRAGILE_COST = 1.2
+	/** Robustness markers: not yet checked, and a neighbour aim that would end in a fall. */
+	private const val UNCHECKED = -1
+	private const val UNSAFE = -2
+	/** A neighbour column whose first fall-stopping block lies deeper than this below the floor is a cliff edge... */
+	private const val EDGE_DEPTH = 6
+	/** ...and one without any within this depth (or with unknown cells) is a void gap: such a landing is rejected. */
+	private const val VOID_DEPTH = 24
+	/** Per cliff-edge neighbour column; a landing on a cliff edge wins only when nothing else qualifies. */
+	private const val EDGE_COST = 3.0
+	/** Fall guard scan: horizontal radius, cells above and below the eye, aims verified, time budget. */
+	private const val RESCUE_RADIUS = 12
+	private const val RESCUE_UP = 6
+	private const val RESCUE_DOWN = 16
+	private const val MAX_RESCUE_AIMS = 10
+	private const val RESCUE_BUDGET_NANOS = 4_000_000L
+	/** Weight of the distance from the preferred point (the target) relative to the eye distance. */
+	private const val RESCUE_PREFER_WEIGHT = 0.5
+	/** Degrees of turn worth one block of distance (a short turn clicks sooner while falling). */
+	private const val RESCUE_DEGREES_PER_BLOCK = 30.0
 	private const val GREAT_SCORE = 0.6
 	private const val ROBUST_DEGREES = 2.0f
 	private const val NEIGHBOURS = 4
