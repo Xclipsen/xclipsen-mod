@@ -3,9 +3,11 @@ package de.xclipsen.ircbridge.mixin
 import de.xclipsen.ircbridge.DungeonRedVignetteFeature
 import de.xclipsen.ircbridge.GuiRecorder
 import de.xclipsen.ircbridge.ItemUpdateFixFeature
+import de.xclipsen.ircbridge.foraging.TreeRecorder
 import net.minecraft.client.Minecraft
 import net.minecraft.client.multiplayer.MultiPlayerGameMode
 import net.minecraft.core.BlockPos
+import net.minecraft.core.Direction
 import net.minecraft.world.entity.player.Player
 import net.minecraft.world.inventory.ContainerInput
 import net.minecraft.world.item.ItemStack
@@ -42,6 +44,26 @@ abstract class ClientPlayerInteractionManagerMixin {
 	@Inject(method = ["handleContainerInput"], at = [At("HEAD")])
 	private fun recordContainerInput(containerId: Int, slotId: Int, button: Int, input: ContainerInput, player: Player, ci: CallbackInfo) {
 		GuiRecorder.onContainerInput(containerId, slotId, button, input)
+	}
+
+	@Inject(method = ["startDestroyBlock(Lnet/minecraft/core/BlockPos;Lnet/minecraft/core/Direction;)Z"], at = [At("HEAD")])
+	private fun recordTreeStartDestroy(pos: BlockPos, face: Direction, cir: CallbackInfoReturnable<Boolean>) {
+		TreeRecorder.onStartDestroy((this as Any) as MultiPlayerGameMode, pos, face)
+	}
+
+	@Inject(method = ["continueDestroyBlock(Lnet/minecraft/core/BlockPos;Lnet/minecraft/core/Direction;)Z"], at = [At("RETURN")])
+	private fun recordTreeContinueDestroy(pos: BlockPos, face: Direction, cir: CallbackInfoReturnable<Boolean>) {
+		TreeRecorder.onContinueDestroy((this as Any) as MultiPlayerGameMode, pos, face)
+	}
+
+	@Inject(method = ["stopDestroyBlock()V"], at = [At("HEAD")])
+	private fun recordTreeStopDestroy(ci: CallbackInfo) {
+		TreeRecorder.onStopDestroy((this as Any) as MultiPlayerGameMode)
+	}
+
+	@Inject(method = ["destroyBlock(Lnet/minecraft/core/BlockPos;)Z"], at = [At("HEAD")])
+	private fun recordTreeClientDestroy(pos: BlockPos, cir: CallbackInfoReturnable<Boolean>) {
+		TreeRecorder.onClientDestroyBlock(pos)
 	}
 
 	@Redirect(

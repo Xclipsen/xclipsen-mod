@@ -4,7 +4,9 @@ import net.fabricmc.fabric.api.client.rendering.v1.level.LevelRenderContext
 import net.minecraft.client.Minecraft
 import net.minecraft.client.multiplayer.ClientLevel
 import net.minecraft.client.render.XclipsenRenderLayers
+import de.xclipsen.ircbridge.hideonleaf.HideonleafBot
 import net.minecraft.world.entity.monster.Shulker
+import net.minecraft.world.entity.projectile.ShulkerBullet
 import net.minecraft.world.phys.Vec3
 import java.util.UUID
 
@@ -13,24 +15,47 @@ object ShulkerTracerRenderer {
 	private val completedShulkerIds = LinkedHashSet<UUID>()
 	private var lastWorld: ClientLevel? = null
 	private var cachedShulkers: List<Shulker> = emptyList()
+	private var cachedBullets: List<ShulkerBullet> = emptyList()
 	private var scanCountdown = 0
 
-	/** Finds shulkers on a bounded tick interval so the frame callback only interpolates the cached entities. */
+	/**
+	 * Finds shulkers (and, for the Hideonleaf bot, shulker bullets) on a bounded tick interval so the frame callback
+	 * only interpolates the cached entities. Shared by the tracer and the bot; the bot's fight scans every tick.
+	 */
 	fun onTick(client: Minecraft) {
 		val config = XclipsenIrcBridgeClient.instance?.config()
 		val world = client.level
-		if (config == null || world == null || !config.hideonleafHelperEnabled || config.shulkerTracerLineMode.coerceIn(0, 3) == 0) {
+		val tracerEnabled = config != null && config.hideonleafHelperEnabled && config.shulkerTracerLineMode.coerceIn(0, 3) != 0
+		val botRunning = HideonleafBot.isRunning
+		if (config == null || world == null || (!tracerEnabled && !botRunning)) {
 			cachedShulkers = emptyList()
+			cachedBullets = emptyList()
 			scanCountdown = 0
 			return
 		}
 		if (scanCountdown-- > 0) return
-		scanCountdown = SCAN_INTERVAL_TICKS - 1
-		cachedShulkers = world.entitiesForRendering().filterIsInstance<Shulker>()
+		scanCountdown = (if (HideonleafBot.needsFastScan) 1 else SCAN_INTERVAL_TICKS) - 1
+		val shulkers = ArrayList<Shulker>()
+		val bullets = ArrayList<ShulkerBullet>()
+		for (entity in world.entitiesForRendering()) {
+			when (entity) {
+				is Shulker -> shulkers += entity
+				is ShulkerBullet -> if (botRunning) bullets += entity
+			}
+		}
+		cachedShulkers = shulkers
+		cachedBullets = bullets
 	}
+
+	/** Shulkers from the last scan (may contain entities removed since). */
+	fun shulkers(): List<Shulker> = cachedShulkers
+
+	/** Shulker bullets from the last scan; only collected while the Hideonleaf bot runs. */
+	fun bullets(): List<ShulkerBullet> = cachedBullets
 
 	fun onWorldChange() {
 		cachedShulkers = emptyList()
+		cachedBullets = emptyList()
 		scanCountdown = 0
 	}
 

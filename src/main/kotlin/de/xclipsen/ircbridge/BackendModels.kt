@@ -87,6 +87,9 @@ class BridgeConfig {
 	@JvmField var hideonleafLostFightAlertSoundId: String = "minecraft:block.note_block.pling"
 	@JvmField var hideonleafLostFightAlertSoundVolume: Float = 1.0f
 	@JvmField var hideonleafLostFightAlertSoundPitch: Float = 1.5f
+	@JvmField var hideonleafBotShowPath: Boolean = true
+	/** Learned Hideonleaf spawn points as "x,y,z", shared by every account. */
+	@JvmField var hideonleafSpawnPoints: MutableList<String> = mutableListOf()
 	@JvmField var shardTrackerEnabled: Boolean = true
 	@JvmField var purpleTerracottaHighlightModuleEnabled: Boolean = false
 	@JvmField var purpleTerracottaHighlightColorHex: String = "#B06CFF"
@@ -347,6 +350,8 @@ class BridgeConfig {
 		it.hideonleafLostFightAlertSoundId = hideonleafLostFightAlertSoundId
 		it.hideonleafLostFightAlertSoundVolume = hideonleafLostFightAlertSoundVolume
 		it.hideonleafLostFightAlertSoundPitch = hideonleafLostFightAlertSoundPitch
+		it.hideonleafBotShowPath = hideonleafBotShowPath
+		it.hideonleafSpawnPoints = hideonleafSpawnPoints.toMutableList()
 		it.shardTrackerEnabled = shardTrackerEnabled
 		it.purpleTerracottaHighlightModuleEnabled = purpleTerracottaHighlightModuleEnabled
 		it.purpleTerracottaHighlightColorHex = purpleTerracottaHighlightColorHex

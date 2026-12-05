@@ -1,0 +1,12 @@
+{
+  "required": true,
+  "package": "de.xclipsen.testmod.mixin",
+  "compatibilityLevel": "JAVA_21",
+  "mixins": [
+    "ServerGamePacketListenerImplAccessor",
+    "ServerGamePacketListenerImplMixin"
+  ],
+  "injectors": {
+    "defaultRequire": 1
+  }
+}

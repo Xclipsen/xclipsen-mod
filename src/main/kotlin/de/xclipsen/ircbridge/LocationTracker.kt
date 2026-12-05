@@ -32,6 +32,14 @@ object LocationTracker {
 	var currentIslandSource: String = "none"
 		private set
 
+	/** Hypixel server name from the Mod API location packet, e.g. "mini65AS". Empty when unknown. */
+	@Volatile
+	var currentServerName: String = ""
+		private set
+
+	/** Dev testmod only: pinned island and server name while a local singleplayer world is open. */
+	private var devOverride: DevLocationOverride? = null
+
 	/** Raw area string as shown in the tab list, e.g. "Galatea Island". Empty when unknown. */
 	@Volatile
 	var currentArea: String = ""
@@ -117,6 +125,36 @@ object LocationTracker {
 		currentIsland = IslandType.NONE
 		currentModeIdentifier = ""
 		currentIslandSource = "none"
+		currentServerName = ""
+		devOverride = null
+	}
+
+	/**
+	 * Dev testmod hook: pins the location to [island] and [serverName] while the client runs a local
+	 * singleplayer world, so Hypixel-gated features can be exercised offline. Passing null clears it.
+	 * The override is ignored and dropped as soon as no integrated server is running.
+	 */
+	fun applyDevOverride(island: IslandType?, serverName: String = "") {
+		val client = Minecraft.getInstance()
+		if (island == null || !client.hasSingleplayerServer()) {
+			devOverride = null
+			return
+		}
+		devOverride = DevLocationOverride(island, serverName.filterNot(Char::isISOControl).take(64))
+		applyActiveDevOverride()
+	}
+
+	private fun applyActiveDevOverride() {
+		val override = devOverride ?: return
+		isOnHypixel = true
+		modApiLocationReceived = true
+		modApiSkyBlock = true
+		currentModeIdentifier = override.island.modeIdentifier.orEmpty()
+		currentIsland = override.island
+		currentIslandSource = "dev-override"
+		currentServerName = override.serverName
+		currentArea = ""
+		currentZone = ""
 	}
 
 	private fun updateFromModApi(packet: ClientboundLocationPacket) {
@@ -126,10 +164,18 @@ object LocationTracker {
 		modApiSkyBlock = packet.serverType.map { it.name.equals("SKYBLOCK", ignoreCase = true) }.orElse(false)
 		val mode = packet.mode.orElse("").trim().lowercase(Locale.ROOT)
 		currentModeIdentifier = mode.filterNot(Char::isISOControl).take(64)
+		currentServerName = packet.serverName.orEmpty().filterNot(Char::isISOControl).take(64)
 		resolveIsland()
 	}
 
 	fun onTick(client: Minecraft) {
+		if (devOverride != null) {
+			if (client.hasSingleplayerServer() && client.level != null) {
+				applyActiveDevOverride()
+				return
+			}
+			devOverride = null
+		}
 		if (++tickCounter < CHECK_INTERVAL) return
 		tickCounter = 0
 
@@ -146,6 +192,13 @@ object LocationTracker {
 
 		isOnHypixel = isHypixelServer(client)
 		scoreboardTitle = readScoreboardTitle(client) ?: ""
+		// The Mod API location packet does not always carry the server name; the sidebar date line does (Hypixel only:
+		// another server's sidebar may show a date line too).
+		if (!isOnHypixel) {
+			currentServerName = ""
+		} else if (!modApiLocationReceived || currentServerName.isEmpty()) {
+			currentServerName = readServerFromSidebar(client) ?: ""
+		}
 		currentArea = readAreaFromTabList(client) ?: ""
 		isCritterSafariActive = hasTabListEntry(client, "Critter Safari")
 		resolveIsland()
@@ -203,6 +256,18 @@ object LocationTracker {
 		val scoreboard = client.level?.scoreboard ?: return null
 		val objective = scoreboard.getDisplayObjective(net.minecraft.world.scores.DisplaySlot.SIDEBAR) ?: return null
 		return objective.displayName?.string?.trim()?.takeUnless { it.isEmpty() }
+	}
+
+	/** The server ID after the date in the sidebar's first line, e.g. "m18CC" from "12/05/26 m18CC". */
+	private fun readServerFromSidebar(client: Minecraft): String? {
+		val scoreboard = client.level?.scoreboard ?: return null
+		val objective = scoreboard.getDisplayObjective(net.minecraft.world.scores.DisplaySlot.SIDEBAR) ?: return null
+		return scoreboard.listPlayerScores(objective).firstNotNullOfOrNull { entry ->
+			val team = scoreboard.getPlayersTeam(entry.owner) ?: return@firstNotNullOfOrNull null
+			val raw = team.playerPrefix.string + team.playerSuffix.string
+			val line = (net.minecraft.ChatFormatting.stripFormatting(raw) ?: raw).filterNot(Char::isISOControl)
+			SIDEBAR_SERVER_PATTERN.find(line)?.groupValues?.get(1)?.take(MAX_SERVER_NAME_LENGTH)
+		}
 	}
 
 	private fun readZoneFromSidebar(client: Minecraft): String? {
@@ -268,6 +333,8 @@ object LocationTracker {
 	private const val MODERN_ZONE_ICON = '\uE067'
 	private const val RIFT_ZONE_ICON = 'ф'
 	private const val MAX_ZONE_LENGTH = 64
+	private const val MAX_SERVER_NAME_LENGTH = 32
+	private val SIDEBAR_SERVER_PATTERN = Regex("""\b\d{2}/\d{2}/\d{2}\s+([A-Za-z]{1,4}\d{1,4}[A-Za-z]{0,3})\b""")
 	private val AREA_TO_ISLAND = mapOf(
 		"private island" to IslandType.PRIVATE_ISLAND,
 		"hub" to IslandType.HUB,
@@ -342,3 +409,5 @@ object LocationTracker {
 		"dragontail",
 	)
 }
+
+private data class DevLocationOverride(val island: IslandType, val serverName: String)
