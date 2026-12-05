@@ -135,8 +135,10 @@ fun Project.resolvePrismModsDir(targetDir: String): File? {
 	return candidates.firstOrNull(File::isDirectory)
 }
 
-fun Project.copyRemappedModToPrismTargets() {
-	val modJar = findRemappedModJar()
+fun Project.copyRemappedModToPrismTargets() =
+	copyJarToPrismTargets(findRemappedModJar(), listOf("xclipsen-irc-bridge-*.jar", "xclipsen-mod-*.jar"))
+
+fun Project.copyJarToPrismTargets(modJar: File, cleanupPatterns: List<String>) {
 	var copiedAny = false
 
 	prismTargetDirs.forEach { targetDir ->
@@ -171,7 +173,7 @@ fun Project.copyRemappedModToPrismTargets() {
 		val cleanupRoots = if (target != root && root.isDirectory) listOf(root, target) else listOf(target)
 		cleanupRoots.flatMap { cleanupRoot ->
 			fileTree(cleanupRoot) {
-				include("xclipsen-irc-bridge-*.jar", "xclipsen-mod-*.jar")
+				include(cleanupPatterns)
 			}.files
 		}.filter { it != destination }.forEach(File::delete)
 
@@ -191,6 +193,25 @@ tasks.register("copyPrismMods") {
 
 	doLast {
 		copyRemappedModToPrismTargets()
+	}
+}
+
+// The testmod as its own JAR for the Prism instance: it only acts inside the `galatea_test` singleplayer world
+// (TestWorld.active) and never on servers; the release JAR stays free of it.
+val testmodJar = tasks.register<Jar>("testmodJar") {
+	group = "distribution"
+	description = "Packages the dev testmod (Galatea sim) as xclipsen-testmod-<version>.jar."
+	archiveBaseName.set("xclipsen-testmod")
+	from(testmod.output)
+}
+
+tasks.register("copyPrismTestmod") {
+	group = "distribution"
+	description = "Copies the testmod jar to the configured PrismLauncher test instances."
+	dependsOn(testmodJar)
+
+	doLast {
+		copyJarToPrismTargets(testmodJar.get().archiveFile.get().asFile, listOf("xclipsen-testmod-*.jar"))
 	}
 }
 
