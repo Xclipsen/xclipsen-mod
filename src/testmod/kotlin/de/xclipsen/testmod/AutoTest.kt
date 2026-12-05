@@ -3,6 +3,7 @@ package de.xclipsen.testmod
 import de.xclipsen.ircbridge.IslandType
 import de.xclipsen.ircbridge.LocationTracker
 import de.xclipsen.ircbridge.hideonleaf.HideonleafBot
+import de.xclipsen.ircbridge.hideonleaf.HideonleafRunStats
 import net.minecraft.client.Minecraft
 import net.minecraft.client.Screenshot
 import net.minecraft.client.gui.screens.PauseScreen
@@ -94,6 +95,8 @@ object AutoTest {
 			finished = true
 			LOGGER.info("[AutoTest t={}] time is up after {} restarts; stopping bot and closing the game", runTicks, restarts)
 			if (HideonleafBot.isRunning) HideonleafBot.stop("auto test finished")
+			// Whole-run statistics over every restart (each bot stop also logs its own [HLDBG] RUN summary).
+			HideonleafRunStats.summaryLines(total = true).forEach { LOGGER.info("[AutoTest] RUN {}", it) }
 			player.connection.sendCommand("hlt set inputLatency default")
 			player.connection.sendCommand("hlt set inputJitter default")
 			screenshot(client)
@@ -103,7 +106,8 @@ object AutoTest {
 	private const val MAX_RESTARTS = 5
 	private const val CLOSE_DELAY_TICKS = 20
 	private var closeTicks = 0
-	private val LATENCY_TICKS = System.getProperty("xclipsen.autotest.latency")?.toIntOrNull()?.coerceIn(0, 40) ?: 2
+	/** Measured Hypixel round trip (see [SimSettings.INPUT_LATENCY]): 3 + up to 1 tick jitter. */
+	private val LATENCY_TICKS = System.getProperty("xclipsen.autotest.latency")?.toIntOrNull()?.coerceIn(0, 40) ?: 3
 	private const val JITTER_TICKS = 1
 
 	private fun startBot(client: Minecraft, reason: String) {

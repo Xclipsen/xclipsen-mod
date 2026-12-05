@@ -704,7 +704,10 @@ internal object HideonleafTelemetry {
 
 	// ── Stats command ──────────────────────────────────────────────────
 
-	/** `/xclipsen dev hideonleaf stats [reset]`; merged into the existing `hideonleaf` dev literal by Brigadier. */
+	/**
+	 * `/xclipsen dev hideonleaf stats [reset]`; merged into the existing `hideonleaf` dev literal by Brigadier. Shows
+	 * (and resets) the bot's run statistics ([HideonleafRunStats]) together with the teleport/opening telemetry.
+	 */
 	fun devCommand(requireDevMode: (CommandContext<FabricClientCommandSource>) -> Boolean): LiteralArgumentBuilder<FabricClientCommandSource> =
 		ClientCommandManager.literal("hideonleaf").then(
 			ClientCommandManager.literal("stats")
@@ -712,8 +715,9 @@ internal object HideonleafTelemetry {
 				.then(
 					ClientCommandManager.literal("reset").executes { context ->
 						if (!requireDevMode(context)) 0 else {
-							val cleared = "${tpStats.size} teleports, ${openStats.size} openings"
+							val cleared = "${tpStats.size} teleports, ${openStats.size} openings, run stats"
 							resetStats()
+							HideonleafRunStats.reset()
 							log("STATS reset by command ($cleared)")
 							context.source.sendFeedback(Component.literal("§b[Hideonleaf Telemetry] §fcleared $cleared."))
 							1
@@ -723,6 +727,10 @@ internal object HideonleafTelemetry {
 		)
 
 	private fun showStats(context: CommandContext<FabricClientCommandSource>): Int {
+		val runLines = HideonleafRunStats.summaryLines(total = false)
+		runLines.forEach { HideonleafDebug.write("RUN stats $it") }
+		context.source.sendFeedback(Component.literal("§b[Hideonleaf Bot] §fcurrent/last run (also in latest.log, [HLDBG] RUN):"))
+		for (line in runLines) context.source.sendFeedback(Component.literal("§7$line"))
 		val lines = summaryLines()
 		lines.forEach { log("STATS $it") }
 		context.source.sendFeedback(Component.literal("§b[Hideonleaf Telemetry] §f${tpStats.size} teleports, ${openStats.size} openings (also in latest.log, [HLTEL])"))

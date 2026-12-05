@@ -5,6 +5,7 @@ import com.mojang.brigadier.arguments.StringArgumentType
 import com.mojang.brigadier.builder.LiteralArgumentBuilder
 import com.mojang.brigadier.context.CommandContext
 import de.xclipsen.ircbridge.hideonleaf.HideonleafBot
+import de.xclipsen.ircbridge.hideonleaf.HideonleafRunStats
 import de.xclipsen.ircbridge.hideonleaf.HideonleafTelemetry
 import de.xclipsen.ircbridge.minigame.MinigameController
 import net.fabricmc.api.ClientModInitializer
@@ -1097,6 +1098,7 @@ class XclipsenIrcBridgeClient : ClientModInitializer {
 		ShulkerTracerRenderer.onWorldChange()
 		HideonleafBot.onWorldChange(disconnect = playDisconnect)
 		HideonleafTelemetry.onWorldChange(disconnect = playDisconnect)
+		if (playDisconnect) HideonleafRunStats.onDisconnect()
 		FloorDropEspFeature.onWorldChange()
 		DuplicoEspFeature.onWorldChange()
 		HideyhoEspFeature.onWorldChange()

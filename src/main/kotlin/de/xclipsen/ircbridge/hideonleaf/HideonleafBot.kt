@@ -316,6 +316,7 @@ object HideonleafBot {
 			if (!isHopping()) stop("no player")
 			return
 		}
+		HideonleafRunStats.tick(statsPhase(), player.hasEffect(MobEffects.LEVITATION), waitingForMana, target?.cell ?: HideonleafRays.NONE)
 		val config = XclipsenIrcBridgeClient.instance?.config()
 		if (config == null || !config.hideonleafHelperEnabled) {
 			stop("Hideonleaf Helper disabled")
@@ -539,6 +540,7 @@ object HideonleafBot {
 		resetLobbyState()
 		runTicks = 0
 		lobbyTicks = 0
+		HideonleafRunStats.onStart()
 		screenGraceTicks = SCREEN_GRACE_TICKS
 		offIslandTicks = 0
 		target = null
@@ -561,6 +563,7 @@ object HideonleafBot {
 		HideonleafDebug.log { "STOP '$reason' in $state after ${stateTicks}t | ${debugContext()} | ${statusLine()}" }
 		isRunning = false
 		lastStopReason = reason
+		val statsLine = HideonleafRunStats.onStop(reason)
 		pendingRequest?.cancelled?.set(true)
 		pendingRequest = null
 		discardPrePlan("stopped")
@@ -574,6 +577,7 @@ object HideonleafBot {
 		planSteps = emptyList()
 		saveSpawnPointsThrottled(true)
 		if (announce) announce("stopped: $reason")
+		if (announce) announce(statsLine)
 		LOGGER.info("Hideonleaf bot stopped: {}", reason)
 	}
 
@@ -1116,6 +1120,7 @@ object HideonleafBot {
 		lastPlanMs = plan.millis
 		lastPlanExpanded = plan.expanded
 		lastPlanAtMs = System.currentTimeMillis()
+		HideonleafRunStats.onPlan(plan.complete, plan.steps.isEmpty())
 		if (plan.steps.isEmpty()) {
 			planFailed("no path")
 			return
@@ -1198,6 +1203,7 @@ object HideonleafBot {
 
 	private fun skipTarget(skipped: Target, reason: String) {
 		HideonleafDebug.log { "TARGET ${skipped.key} skipped: $reason" }
+		HideonleafRunStats.onSkip(reason)
 		HideonleafTargets.doneShulkers += skipped.id
 		if (target === skipped) target = null
 		clearFight()
@@ -1889,6 +1895,7 @@ object HideonleafBot {
 				}
 				debugClick(player, aotv, ether, aimYaw, aimPitch, escapeAim?.target ?: HideonleafRays.NONE, landing, manaBefore)
 				HideonleafTelemetry.onBotClick(player, aotv, ether, "escape", escapeAim?.target ?: HideonleafRays.NONE, landing)
+				HideonleafRunStats.onEscapeClick(ether, escapeAim?.band?.name ?: "none")
 				HideonleafItems.beginCostObservation(ether)
 				recordClick(player)
 				escapeNearTick = -1L
@@ -2133,6 +2140,7 @@ object HideonleafBot {
 				"${HideonleafDebug.d2(horizontalDistance(player.x, player.z, current))} from the shulker (onGround=${player.onGround()})"
 		}
 		escapeAim = null
+		HideonleafRunStats.onFightFallback(reason)
 		beginFight(player, "fallback: $reason")
 	}
 
@@ -2272,6 +2280,7 @@ object HideonleafBot {
 				return
 			}
 			HideonleafDebug.log { "ESCAPE ${if (nearFailed) "failed (landed at the shell)" else "no teleport"} after ${stateTicks}t; retry $escapeRetries/$MAX_ESCAPE_RETRIES" }
+			HideonleafRunStats.onEscapeRetry()
 			escapeAim = null
 			setState(State.ESCAPE, "escape retry")
 		}
@@ -2282,6 +2291,7 @@ object HideonleafBot {
 	/** The escape teleported the player away from the shell: wait until it stands, then check the landing. */
 	private fun beginEscapeSettle(player: LocalPlayer) {
 		escapeSettleTopY = player.y
+		HideonleafRunStats.onEscapeLanded()
 		setState(State.ESCAPE_SETTLE, "escape teleported; waiting to stand (up to ${ESCAPE_SETTLE_TICKS}t)")
 		// An etherwarp (or a transmission onto the ground) stands at once: fight from this very tick.
 		tickEscapeSettle(player)
@@ -2420,6 +2430,7 @@ object HideonleafBot {
 				"mana=${HideonleafItems.currentMana()} held slot ${player.inventory.selectedSlot + 1}"
 		}
 		LOGGER.info("Hideonleaf bot falling ({}); fall guard engaged", why)
+		HideonleafRunStats.onFall(state.name)
 		setState(State.FALL_GUARD, "fall guard: $why")
 	}
 
@@ -2648,6 +2659,7 @@ object HideonleafBot {
 			discardPrePlan("new fight")
 			prePlanTried = false
 		}
+		HideonleafRunStats.onFightStart(continuation)
 		fightTargetId = current?.id
 		hopStreak = 0
 		fightStartMs = System.currentTimeMillis()
@@ -3167,6 +3179,7 @@ object HideonleafBot {
 	private fun finishFight(won: Boolean, reason: String = "") {
 		val current = target
 		current?.id?.let(HideonleafTargets.doneShulkers::add)
+		HideonleafRunStats.onFightEnd(won, reason, current?.cell ?: HideonleafRays.NONE)
 		LOGGER.info("Hideonleaf fight {} after {} ms ({} returns)", if (won) "won" else "abandoned", System.currentTimeMillis() - fightStartMs, fightReturns)
 		HideonleafDebug.log {
 			"FIGHT ${if (won) "won" else "abandoned"}${if (reason.isEmpty()) "" else " ($reason)"} after ${System.currentTimeMillis() - fightStartMs} ms, " +
@@ -3235,6 +3248,7 @@ object HideonleafBot {
 		// Hopping never gives up on its own: after a few fruitless hops it only slows down (warp rate limits).
 		hopBackoffTicks = if (hopStreak <= HOP_FREE_STREAK) 0 else minOf(HOP_BACKOFF_MAX_TICKS, HOP_BACKOFF_STEP_TICKS * (hopStreak - HOP_FREE_STREAK))
 		LOGGER.info("Hideonleaf bot hopping lobby ({}), hop {} ({} since the last fight)", reason, hopAttempts, hopStreak)
+		HideonleafRunStats.onHop(reason)
 		HideonleafDebug.log { "HOP #$hopAttempts streak=$hopStreak backoff=${hopBackoffTicks}t: $reason" }
 		announce("hopping lobby: $reason${if (hopBackoffTicks > 0) " (waiting ${hopBackoffTicks / 20} s first)" else ""}")
 		setState(State.HOP_SEND_HUB, "hop: $reason")
@@ -3476,6 +3490,17 @@ object HideonleafBot {
 			escapeFeetWaitTicks = 0
 		}
 		if (next == State.ESCAPE || next == State.ENTER_TOP) escapeSearches = 0
+	}
+
+	/** Run-stats phase of the current state; travel/idle split by whether a target is being worked on. */
+	private fun statsPhase(): HideonleafRunStats.Phase = when (state) {
+		State.ENTER_TOP -> HideonleafRunStats.Phase.WAIT
+		State.ESCAPE, State.ESCAPE_WAIT, State.ESCAPE_SETTLE -> HideonleafRunStats.Phase.ESCAPE
+		State.FIGHT, State.LEVITATION -> HideonleafRunStats.Phase.FIGHT
+		State.HOP_SEND_HUB, State.HOP_WAIT_HUB, State.HOP_WAIT_GALATEA -> HideonleafRunStats.Phase.HOP
+		State.WARMUP, State.FALL_GUARD -> HideonleafRunStats.Phase.IDLE
+		State.SELECT, State.PLANNING, State.WALK, State.TELEPORT_PREPARE, State.TELEPORT_WAIT, State.ENTER_JUMP ->
+			if (target != null) HideonleafRunStats.Phase.TRAVEL else HideonleafRunStats.Phase.IDLE
 	}
 
 	/** Uniform random tick count in [min]..[max], so waits do not repeat to the tick. */

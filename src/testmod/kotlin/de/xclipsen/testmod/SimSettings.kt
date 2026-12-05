@@ -20,6 +20,20 @@ import java.util.Locale
  * on stop. Only values that differ from their default are written, so a corrected measurement in code still
  * reaches existing worlds. A broken file never crashes the sim: it falls back to the defaults with a warning.
  * Everything here is read and written on the server thread only.
+ *
+ * Calibration 2026-12-05 against three real Hypixel bot sessions ([HLTEL]/[HLDBG] traces: 16 shell openings,
+ * 53 bot teleports, 11 won fights) compared with the sim AutoTest logs of the same day (latency 2 + jitter 1):
+ * - teleport round trip, click to position packet (hop/direct): Hypixel mostly 4–6 t (2–10), mean 4.8 (n=41); sim 2–5 t, mean 3.6
+ *   (n=285). -> AutoTest latency 3 (+ jitter 1). Blocked-teleport chat "There are blocks in the way!": +3–4 t (n=16).
+ * - open pin: Hypixel corrects every 3 (28×) / 4 (19×) / 5 (4×) ticks to the closed top, first at +3 t (10 of 16)
+ *   -> [OPEN_PIN_INTERVAL] 3 (+0–1) confirmed, new [OPEN_PIN_DELAY] 3 (the sim pinned on the opening tick).
+ * - shell open after landing on top: Hypixel 2–15 t, mean 8.7 (n=10); sim 1–6 t, mean 3.0 (n=62) -> new [OPEN_DELAY] 5.
+ * - first bullet after the visible opening: Hypixel 53–61 t, median 60 (n=15); sim median ~58 -> [FIRST_BULLET_DELAY]
+ *   60 kept, now counted from the opening.
+ * - walk/coast: the coast after releasing W is 2.16 × the last tick's speed on Hypixel (n=5) and 2.15× in the sim
+ *   (n=3) (the bot assumes 2.3). Movement-speed attribute 0.32–0.37 on Hypixel (n=5, one session, alternating) vs
+ *   [SPEED] 400 = 0.40: left as is until more sessions are measured.
+ * Not measurable from these logs (left as is): bullet speeds, return distances, levitation length, warp delays.
  */
 object SimSettings {
 	const val FILE_NAME = "xclipsen_testmod_settings.json"
@@ -213,8 +227,11 @@ object SimSettings {
 
 	// ── Fight ───────────────────────────────────────────────────────────
 
-	/** Measured on Hypixel: the first bullet leaves about 60 ticks after arming (50 after the 10-tick opening). */
-	val FIRST_BULLET_DELAY = int("firstBulletDelay", Category.FIGHT, 60, 0, 600, "ticks", "Ticks from arming to the first bullet.")
+	/**
+	 * Measured on Hypixel (2026-12-05, 15 fights): the first bullet shows up 53–61 ticks (median 60) after the client saw
+	 * the shell start opening. Counted from the opening (see [OPEN_DELAY]), not from the trigger check.
+	 */
+	val FIRST_BULLET_DELAY = int("firstBulletDelay", Category.FIGHT, 60, 0, 600, "ticks", "Ticks from the shell opening to the first bullet.")
 
 	/** Sim value: pause after a missed bullet before the next one. */
 	val NEXT_BULLET_DELAY = int("nextBulletDelay", Category.FIGHT, 30, 0, 600, "ticks", "Ticks from a miss to the next bullet.")
@@ -238,11 +255,17 @@ object SimSettings {
 	val CLICK_CONE = double("clickCone", Category.FIGHT, 60.0, 1.0, 180.0, "degrees", "Maximum angle between the look and the shulker for a right-click to count.")
 
 	/**
-	 * Measured on Hypixel ([HLTEL] OPEN, 3 of 3 openings): while the shell is open the client falls into it and the
-	 * server corrects the player back to the CLOSED shell top every 3–4 ticks, for as long as they stay in the
-	 * footprint. 0 turns the pin off.
+	 * Measured on Hypixel ([HLTEL] OPEN/PUSH, 16 openings, 2026-12-05): while the shell is open the client falls into
+	 * it and the server corrects the player back to the CLOSED shell top every 3–4 ticks (51 gaps: 28× 3, 19× 4,
+	 * 4× 5), for as long as they stay in the footprint. 0 turns the pin off.
 	 */
 	val OPEN_PIN_INTERVAL = int("openPinInterval", Category.FIGHT, 3, 0, 40, "ticks", "While the shell is open, pin a player in its footprint back to the closed shell top every N (+0–1) ticks.")
+
+	/**
+	 * Measured on Hypixel (16 openings): the first correction arrives 3 ticks after the shell starts opening (10×;
+	 * 4–6 ticks when the player was still in the air), never on the opening tick itself.
+	 */
+	val OPEN_PIN_DELAY = int("openPinDelay", Category.FIGHT, 3, 0, 40, "ticks", "Ticks from the shell opening to the first open pin.")
 
 	/** Found on Hypixel: a deflected bullet flies along the look at the click (hit from below, it goes up). */
 	val DEFLECT_ALONG_LOOK = bool("deflectAlongLook", Category.FIGHT, true, "A deflected bullet flies along the player's look; off means it always flies back to the shulker.")
@@ -258,6 +281,14 @@ object SimSettings {
 	 * Standing inside the shell never opens it.
 	 */
 	val TRIGGER_INTERVAL = int("triggerInterval", Category.FIGHT, 10, 1, 100, "ticks", "How often the stand-on-top trigger is checked.")
+
+	/**
+	 * Measured on Hypixel (10 entries, 2026-12-05): the shell starts opening 2–15 ticks (mean 8.7) after the bot landed
+	 * on top and 9–24 ticks (mean 17.5) after its etherwarp; the sim without this delay opened 1–6 (mean 3.0) and
+	 * 11.9 ticks after. The gap is the round trip the sim does not model for movement (the server sees the player on
+	 * top late, the client sees the opening late), about the measured 4–5 tick teleport round trip.
+	 */
+	val OPEN_DELAY = int("openDelay", Category.FIGHT, 5, 0, 100, "ticks", "Ticks from the trigger check arming the fight to the shell opening.")
 
 	/** Measured on Hypixel: the shell opens to peek 50 (half open); the client animates it at 0.05 per tick. */
 	val OPEN_PEEK = int("openPeek", Category.FIGHT, 50, 1, 100, "", "Peek amount of an opened Hideonleaf.")
@@ -305,7 +336,11 @@ object SimSettings {
 
 	// ── Lag ─────────────────────────────────────────────────────────────
 
-	/** 0 = singleplayer timing. Hypixel answers AOTV and bullet clicks about 2–3 ticks late. */
+	/**
+	 * 0 = singleplayer timing. Measured on Hypixel (2026-12-05, 41 hop/direct teleports): the position packet arrives
+	 * mostly 4–6 ticks after the click (mean 4.8), "There are blocks in the way!" 3–4 ticks after it. The sim reaches that
+	 * with 3 here plus [INPUT_JITTER] 1 (it measured 2–5, mean 3.6, with 2 + 1), which is what AutoTest uses.
+	 */
 	val INPUT_LATENCY = int("inputLatency", Category.LAG, 0, 0, 40, "ticks", "Server-side delay of AOTV clicks and bullet right-clicks.")
 
 	/** 0 = constant latency; otherwise up to this many extra ticks per input, never reordering inputs. */

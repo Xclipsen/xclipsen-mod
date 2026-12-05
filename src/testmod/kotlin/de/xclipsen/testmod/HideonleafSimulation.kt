@@ -114,12 +114,14 @@ object HideonleafSimulation {
 
 	private class Fight(val shulker: ActiveShulker, val playerId: UUID, val armedTick: Int) {
 		var opened = false
+		/** Server tick the shell opens: the measured round trip after arming ([SimSettings.OPEN_DELAY]). */
+		val openTick = armedTick + SimSettings.OPEN_DELAY.value
 		/** Next server tick the open pin may correct the player; count of pins this fight. */
-		var pinTick = 0
+		var pinTick = openTick + SimSettings.OPEN_PIN_DELAY.value
 		var pins = 0
 		var hits = 0
 		var bulletsFired = 0
-		var nextBulletTick = armedTick + SimSettings.FIRST_BULLET_DELAY.value
+		var nextBulletTick = openTick + SimSettings.FIRST_BULLET_DELAY.value
 		var bullet: Bullet? = null
 	}
 
@@ -688,7 +690,8 @@ object HideonleafSimulation {
 	/**
 	 * Measured on Hypixel: standing inside the shell never opens it. Once the player is on or above its top (the
 	 * jump out of it, even mid-air) the shell opens at the next check, and checks run only every
-	 * [SimSettings.TRIGGER_INTERVAL] ticks, so the delay after the jump varies (5–11 ticks recorded).
+	 * [SimSettings.TRIGGER_INTERVAL] ticks, so the delay after the jump varies; the shell then opens
+	 * [SimSettings.OPEN_DELAY] ticks after arming (the round trip the client sees on Hypixel).
 	 */
 	private fun checkFightTriggers(server: MinecraftServer, level: ServerLevel, now: Int) {
 		val current = lobby ?: return
@@ -706,7 +709,7 @@ object HideonleafSimulation {
 				)
 				if (SimSettings.TRIGGER_DEBUG.value) {
 					player.sendSystemMessage(Component.literal(
-						"§8[sim] §7Fight armed at #${active.spawnIndex} (tick $now, first bullet in ${SimSettings.FIRST_BULLET_DELAY.value} ticks)",
+						"§8[sim] §7Fight armed at #${active.spawnIndex} (tick $now, opens in ${SimSettings.OPEN_DELAY.value}, first bullet in ${SimSettings.OPEN_DELAY.value + SimSettings.FIRST_BULLET_DELAY.value} ticks)",
 					))
 				}
 				return
@@ -737,6 +740,7 @@ object HideonleafSimulation {
 		}
 
 		if (!current.opened) {
+			if (now < current.openTick) return
 			setPeek(shulker, SimSettings.OPEN_PEEK.value)
 			current.opened = true
 			LOGGER.info("[HideonleafSim] Hideonleaf #{} opened", current.shulker.spawnIndex)
