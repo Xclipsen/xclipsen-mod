@@ -557,6 +557,7 @@ object HideonleafBot {
 				// Standing still on purpose: keep the stuck watchdog quiet while watching.
 				markProgress()
 				HideonleafInput.releaseMovement()
+				scoutCenters[scoutIndex].let { HideonleafLook.begin(player, it[0], it[1], it[2]) }
 				HideonleafDebug.log {
 					"SCOUT at centre ${scoutIndex + 1}/${scoutCenters.size} ${HideonleafDebug.xyz(player.x, player.y, player.z)} " +
 						"after ${runTicks - scoutStartTick}t; watching ${SCOUT_WATCH_TICKS}t"
@@ -577,7 +578,10 @@ object HideonleafBot {
 		}
 		// Watching: stand still; shulkers appear through chooseTarget.
 		HideonleafInput.releaseMovement()
-		if (runTicks - scoutWatchTick <= SCOUT_WATCH_TICKS) return true
+		if (runTicks - scoutWatchTick <= SCOUT_WATCH_TICKS) {
+			HideonleafLook.tick(player)
+			return true
+		}
 		HideonleafDebug.log { "SCOUT no Hideonleaf within ${SCOUT_WATCH_TICKS}t at centre ${scoutIndex + 1}/${scoutCenters.size}" }
 		return nextScoutLeg(player)
 	}
@@ -973,7 +977,7 @@ object HideonleafBot {
 		}
 		val yaw = Math.toDegrees(kotlin.math.atan2(-dx, dz)).toFloat()
 		// Pitch does not steer: keep the next teleport's pitch (or the current one) instead of nodding to a walk pitch.
-		HideonleafRotation.setTarget(player, yaw, if (walkPitch.isNaN()) player.xRot else walkPitch, track = true)
+		HideonleafRotation.setTarget(player, yaw, if (walkPitch.isNaN()) player.xRot else walkPitch, track = true, slack = HideonleafRotation.WALK_SLACK)
 		val yawError = abs(Mth.wrapDegrees(yaw - player.yRot))
 		val remaining = horizontal + (walkCells.size - walkIndex - 1)
 		val braking = last && horizontal < velocity * BRAKING_FACTOR + 0.2
@@ -1644,7 +1648,7 @@ object HideonleafBot {
 		// The camera stays steadily on the shulker: Hypixel counts any use click while a bullet is close (the recording
 		// deflected bullets 90° off the crosshair), so tracking the bullet only adds jitter.
 		val rotation = HideonleafRays.rotationTo(eye.x, eye.y, eye.z, current.centerX, current.centerY, current.centerZ)
-		HideonleafRotation.setTarget(player, rotation[0], rotation[1], track = true)
+		HideonleafRotation.setTarget(player, rotation[0], rotation[1], track = true, slack = HideonleafRotation.FIGHT_SLACK)
 		// Swap to the fight slot before anything else; never click with the AOTV.
 		if (!HideonleafInput.selectHotbar(player, FIGHT_SLOT)) return
 		if (incoming == null) return
