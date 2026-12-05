@@ -96,9 +96,9 @@ object HideonleafScanner {
 		val bullets = entities.filterIsInstance<ShulkerBullet>().sortedBy { it.distanceToSqr(player) }
 
 		LOGGER.info(
-			"[HLSCAN] scan radius {}: {} shulkers, {} bullets | player feet {} eye {} yaw {} pitch {} onGround {} | island {} server {}",
+			"[HLSCAN] scan radius {}: {} shulkers, {} bullets | player feet {} eye {} yaw {} pitch {} onGround {} | island {} ({}) server {}",
 			radius, shulkers.size, bullets.size, vec(player.position()), vec(player.eyePosition), f1(player.yRot), f1(player.xRot),
-			player.onGround(), LocationTracker.currentIsland ?: "?", LocationTracker.currentServerName.ifEmpty { "?" },
+			player.onGround(), LocationTracker.currentIsland ?: "?", LocationTracker.currentIslandSource, LocationTracker.currentServerName.ifEmpty { "?" },
 		)
 		for ((index, shulker) in shulkers.withIndex()) {
 			LOGGER.info("[HLSCAN] shulker #{} {}", index + 1, describeShulker(level, shulker, player.position()))

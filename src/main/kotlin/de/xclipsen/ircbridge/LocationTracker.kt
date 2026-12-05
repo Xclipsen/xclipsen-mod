@@ -192,6 +192,10 @@ object LocationTracker {
 
 		isOnHypixel = isHypixelServer(client)
 		scoreboardTitle = readScoreboardTitle(client) ?: ""
+		// The Mod API location packet does not always carry the server name; the sidebar date line does.
+		if (!modApiLocationReceived || currentServerName.isEmpty()) {
+			currentServerName = readServerFromSidebar(client) ?: ""
+		}
 		currentArea = readAreaFromTabList(client) ?: ""
 		isCritterSafariActive = hasTabListEntry(client, "Critter Safari")
 		resolveIsland()
@@ -249,6 +253,18 @@ object LocationTracker {
 		val scoreboard = client.level?.scoreboard ?: return null
 		val objective = scoreboard.getDisplayObjective(net.minecraft.world.scores.DisplaySlot.SIDEBAR) ?: return null
 		return objective.displayName?.string?.trim()?.takeUnless { it.isEmpty() }
+	}
+
+	/** The server ID after the date in the sidebar's first line, e.g. "m18CC" from "12/05/26 m18CC". */
+	private fun readServerFromSidebar(client: Minecraft): String? {
+		val scoreboard = client.level?.scoreboard ?: return null
+		val objective = scoreboard.getDisplayObjective(net.minecraft.world.scores.DisplaySlot.SIDEBAR) ?: return null
+		return scoreboard.listPlayerScores(objective).firstNotNullOfOrNull { entry ->
+			val team = scoreboard.getPlayersTeam(entry.owner) ?: return@firstNotNullOfOrNull null
+			val raw = team.playerPrefix.string + team.playerSuffix.string
+			val line = (net.minecraft.ChatFormatting.stripFormatting(raw) ?: raw).filterNot(Char::isISOControl)
+			SIDEBAR_SERVER_PATTERN.find(line)?.groupValues?.get(1)?.take(MAX_SERVER_NAME_LENGTH)
+		}
 	}
 
 	private fun readZoneFromSidebar(client: Minecraft): String? {
@@ -314,6 +330,8 @@ object LocationTracker {
 	private const val MODERN_ZONE_ICON = '\uE067'
 	private const val RIFT_ZONE_ICON = 'ф'
 	private const val MAX_ZONE_LENGTH = 64
+	private const val MAX_SERVER_NAME_LENGTH = 32
+	private val SIDEBAR_SERVER_PATTERN = Regex("""\b\d{2}/\d{2}/\d{2}\s+([A-Za-z]{1,4}\d{1,4}[A-Za-z]{0,3})\b""")
 	private val AREA_TO_ISLAND = mapOf(
 		"private island" to IslandType.PRIVATE_ISLAND,
 		"hub" to IslandType.HUB,
