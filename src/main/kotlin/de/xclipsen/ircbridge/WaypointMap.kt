@@ -449,6 +449,20 @@ internal class WaypointMapView(private val host: Host) {
 				}
 				previous = index
 			}
+			// Routes loop back to their first enabled point after the last one; show that closing step fainter.
+			val first = group.waypoints.indexOfFirst(XclipsenWaypoint::enabled)
+			if (first >= 0 && previous > first && group.waypoints.count(XclipsenWaypoint::enabled) > 2) {
+				val from = group.waypoints[previous]
+				val to = group.waypoints[first]
+				val budget = if (active) MAX_LINE_DOTS - activeDots else MAX_LINE_DOTS - otherDots
+				val drawn = dottedLine(
+					context,
+					screenX(pointX(groupIndex, previous, from), minX), screenY(pointZ(groupIndex, previous, from), minZ),
+					screenX(pointX(groupIndex, first, to), minX), screenY(pointZ(groupIndex, first, to), minZ),
+					if (active) ROUTE_LOOP_ACTIVE else ROUTE_LOOP_INACTIVE, budget,
+				)
+				if (active) activeDots += drawn else otherDots += drawn
+			}
 		}
 		var hovered: Hit? = null
 		var hoveredDistance = Double.MAX_VALUE
@@ -1035,6 +1049,9 @@ internal class WaypointMapView(private val host: Host) {
 		const val GRID_FAINT = 0x14FFFFFF
 		const val ROUTE_ACTIVE = 0xE6FFFFFF.toInt()
 		const val ROUTE_INACTIVE = 0x66FFFFFF
+		/** The closing step from the last point back to the first. */
+		const val ROUTE_LOOP_ACTIVE = 0x80FFFFFF.toInt()
+		const val ROUTE_LOOP_INACTIVE = 0x33FFFFFF
 		const val CURRENT_MARKER = 0xFFFFD24A.toInt()
 		const val PLAYER_COLOR = 0xFF4AD0FF.toInt()
 	}

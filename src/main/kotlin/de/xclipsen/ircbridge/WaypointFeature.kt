@@ -452,13 +452,15 @@ object WaypointFeature {
 				if (!group.ordered || !group.routeLineThroughAll || group.enabledIndices.size < 2) continue
 				val path = group.enabledIndices
 				val pathConsumer = lineConsumer(group.throughWalls)
-				for (step in 1 until path.size) {
+				// Routes loop: after the last waypoint the first is next again, so the line closes the circle.
+				val steps = if (path.size > 2) path.size else path.size - 1
+				for (step in 1..steps) {
 					if (segments >= MAX_ROUTE_SEGMENTS) break
 					XclipsenWorldRenderUtils.drawLine(
 						pose,
 						pathConsumer,
 						group.waypoints[path[step - 1]].center,
-						group.waypoints[path[step]].center,
+						group.waypoints[path[step % path.size]].center,
 						channels.red,
 						channels.green,
 						channels.blue,
