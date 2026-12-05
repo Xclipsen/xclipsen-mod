@@ -247,8 +247,8 @@ object SimSettings {
 	val FIGHT_RESET_DISTANCE = double("fightResetDistance", Category.FIGHT, 24.0, 2.0, 128.0, "blocks", "Moving farther away resets the fight.")
 
 	/** Measured on Hypixel: a hit only gives Levitation (blocked by the Cow Helmet); the bullet keeps flying. */
-	/** Hypixel: standing in or against the open shell hurts a little (a few % of max health per hit). Value not measured. */
-	val SHULKER_DAMAGE = double("shulkerDamage", Category.FIGHT, 1.0, 0.0, 20.0, "HP/s", "Damage per second while touching the open Hideonleaf of the fight.")
+	/** Hypixel: a missed deflect hurts a little (about 7 % of max health in a recording; 1.5 of 20 HP here). */
+	val BULLET_DAMAGE = double("bulletDamage", Category.FIGHT, 1.5, 0.0, 20.0, "HP", "Damage of a bullet that hits the player.")
 
 	val LEVITATION_ON_HIT = bool("levitationOnHit", Category.FIGHT, true, "A bullet hit gives Levitation unless a Cow Helmet is worn.")
 

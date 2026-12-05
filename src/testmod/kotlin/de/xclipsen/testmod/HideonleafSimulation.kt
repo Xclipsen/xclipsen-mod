@@ -206,7 +206,6 @@ object HideonleafSimulation {
 		checkVanishedShulkers(level, now)
 		processRespawns(level, now)
 		topUpAllSpawns(level, now)
-		applyShulkerContactDamage(server, level, now)
 		if (SimSettings.TRIGGER_DEBUG.value && now % DEBUG_DRAW_INTERVAL == 0) drawTriggerDebug(server, level)
 	}
 
@@ -477,20 +476,6 @@ object HideonleafSimulation {
 		if (spawned > 0) LOGGER.info("[HideonleafSim] allSpawns: filled {} empty spawn points, {} active", spawned, current.shulkers.size)
 	}
 
-	/** [SimSettings.SHULKER_DAMAGE] once a second to a player touching the open shell of the running fight. */
-	private fun applyShulkerContactDamage(server: MinecraftServer, level: ServerLevel, now: Int) {
-		val amount = SimSettings.SHULKER_DAMAGE.value
-		if (amount <= 0.0 || now % 20 != 0) return
-		val current = fight ?: return
-		if (!current.opened) return
-		val shulker = level.getEntity(current.shulker.entityId) as? Shulker ?: return
-		val player = server.playerList.getPlayer(current.playerId) ?: return
-		if (player.level() != level || !player.boundingBox.intersects(shulker.boundingBox.inflate(0.05))) return
-		if (player.hurtServer(level, level.damageSources().mobAttack(shulker), amount.toFloat())) {
-			LOGGER.info("[HideonleafSim] {} touched the open Hideonleaf: {} damage, health {}", player.plainTextName, amount, player.health)
-		}
-	}
-
 	/** Spawns a Hideonleaf at a random unoccupied spawn point, preferring one other than [avoidSpawn]. */
 	private fun spawnAtFreePoint(level: ServerLevel, current: Lobby, avoidSpawn: Int): ActiveShulker? {
 		val occupied = current.shulkers.mapTo(HashSet()) { it.spawnIndex }
@@ -730,10 +715,12 @@ object HideonleafSimulation {
 				"%.2f".format(bullet.position.distanceTo(center)), fmt(player.position()),
 			)
 		}
-		// Like Hypixel: a hit only levitates (unless a Cow Helmet is worn); the bullet keeps flying and can still be
-		// clicked back until it has passed the player.
+		// Like Hypixel: a hit does a little damage and levitates (unless a Cow Helmet is worn); the bullet keeps flying
+		// and can still be clicked back until it has passed the player.
 		if (!bullet.hitPlayer && bulletHitsPlayer(entity, player)) {
 			bullet.hitPlayer = true
+			val damage = SimSettings.BULLET_DAMAGE.value.toFloat()
+			if (damage > 0.0f) player.hurtServer(level, level.damageSources().mobProjectile(entity, null), damage)
 			val effect = when {
 				!SimSettings.LEVITATION_ON_HIT.value -> "levitation off in the sim settings"
 				SkyblockItems.hasCowHelmet(player) -> "Cow Helmet, no levitation"
@@ -742,7 +729,7 @@ object HideonleafSimulation {
 					"levitation"
 				}
 			}
-			LOGGER.info("[HideonleafSim] Bullet #{} hit the player at feet {} ({})", current.bulletsFired, fmt(player.position()), effect)
+			LOGGER.info("[HideonleafSim] Bullet #{} hit the player at feet {} ({}, {} damage, health {})", current.bulletsFired, fmt(player.position()), effect, damage, player.health)
 		}
 		if (bullet.position.distanceTo(center) > player.eyePosition.distanceTo(center) + PASS_MARGIN) {
 			entity.discard()
