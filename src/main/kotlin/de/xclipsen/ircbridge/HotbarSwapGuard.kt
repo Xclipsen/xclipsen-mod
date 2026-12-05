@@ -32,6 +32,7 @@ object HotbarSwapGuard {
 		if (lastTick == tick && lastSlot >= 0 && slot != lastSlot) {
 			cancelledCount++
 			LOGGER.warn("Cancelled a second held-slot change in one tick ({} -> {}); it is sent again next tick", lastSlot, slot)
+			de.xclipsen.ircbridge.hideonleaf.HideonleafDebug.log { "SWAPGUARD cancelled second slot change ${lastSlot + 1} -> ${slot + 1} in one tick" }
 			(client.gameMode as? MultiPlayerGameModeAccessor)?.xclipsenSetCarriedIndex(lastSlot)
 			return true
 		}

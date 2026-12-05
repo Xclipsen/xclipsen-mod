@@ -393,7 +393,13 @@ class XclipsenIrcBridgeClient : ClientModInitializer {
 							.then(devStatusCommand("chimera", ChimeraBookDropEffectsFeature::statusLine))
 							.then(devStatusCommand("shulkerglow") { if (config.shulkerGlowEnabled) "Enabled" else "Disabled" })
 							.then(devStatusCommand("shardtracker", ::shardTrackerDiagnosticLine))
-							.then(devStatusCommand("hideonleaf", HideonleafBot::statusLine))
+							.then(
+								devStatusCommand("hideonleaf", HideonleafBot::statusLine).then(
+									ClientCommandManager.literal("debug")
+										.then(ClientCommandManager.literal("on").executes { setHideonleafDebug(it, true) })
+										.then(ClientCommandManager.literal("off").executes { setHideonleafDebug(it, false) }),
+								),
+							)
 							.then(devStatusCommand("auctionunderbid", AuctionHouseUnderbidFeature::statusLine))
 							.then(devStatusCommand("mortdoor", MortDoorBarrierFeature::statusLine))
 							.then(devStatusCommand("terracotta", PurpleTerracottaHighlightFeature::statusLine))
@@ -851,6 +857,13 @@ class XclipsenIrcBridgeClient : ClientModInitializer {
 				}
 			},
 		)
+
+	private fun setHideonleafDebug(context: CommandContext<FabricClientCommandSource>, on: Boolean): Int {
+		if (!requireDevMode(context)) return 0
+		HideonleafBot.setDebug(on)
+		context.source.sendFeedback(Component.literal("Hideonleaf bot debug trace ${if (on) "enabled ([HLDBG] lines in latest.log)" else "disabled"}."))
+		return 1
+	}
 
 	private fun startHideonleafBot(context: CommandContext<FabricClientCommandSource>): Int {
 		if (HideonleafBot.isRunning) {

@@ -71,6 +71,7 @@ internal object HideonleafInput {
 		if (hotbarRequestTick == tick || useClickTick == tick || pendingUseClicks > 0 || pendingHotbarSlot >= 0) return false
 		pendingHotbarSlot = slot
 		hotbarRequestTick = tick
+		HideonleafDebug.log { "HOTBAR swap requested ${player.inventory.selectedSlot + 1} -> ${slot + 1}" }
 		return false
 	}
 
