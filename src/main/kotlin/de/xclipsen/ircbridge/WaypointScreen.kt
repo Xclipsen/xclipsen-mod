@@ -443,6 +443,10 @@ class WaypointScreen(
 		return count
 	}
 
+	override fun openChooser(items: List<XclipsenContextMenu.Entry>, mouseX: Int, mouseY: Int) {
+		openMenu(mouseX, mouseY, items)
+	}
+
 	override fun onOrderPickComplete() {
 		finishOrderPick()
 	}

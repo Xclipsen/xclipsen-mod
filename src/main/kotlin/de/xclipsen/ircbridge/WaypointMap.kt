@@ -15,11 +15,13 @@ import net.minecraft.world.level.material.MapColor
 import java.lang.ref.WeakReference
 import kotlin.math.abs
 import kotlin.math.ceil
+import kotlin.math.cos
 import kotlin.math.floor
 import kotlin.math.hypot
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
+import kotlin.math.sin
 
 /**
  * Top-down terrain of the client world for the waypoint map, one pixel per block in a 1024×1024 texture around the
@@ -289,9 +291,11 @@ internal class WaypointMapView(private val host: Host) {
 		fun etherwarpRgb(): Int
 		/** Order-pick mode: every point of the group has been clicked. */
 		fun onOrderPickComplete()
+		/** Opens a list to choose one of several stacked points. */
+		fun openChooser(items: List<XclipsenContextMenu.Entry>, mouseX: Int, mouseY: Int)
 	}
 
-	private class Hit(val groupIndex: Int, val waypointIndex: Int)
+	private data class Hit(val groupIndex: Int, val waypointIndex: Int)
 
 	private var centerX = 0.0
 	private var centerZ = 0.0
@@ -314,6 +318,13 @@ internal class WaypointMapView(private val host: Host) {
 	private val orderPicked = ArrayList<XclipsenWaypoint>()
 	/** New position of each picked waypoint (by identity), so drawing does not search the picked list. */
 	private val orderPosition = java.util.IdentityHashMap<XclipsenWaypoint, Int>()
+	/** Points sharing one block column (same X/Z, any height), keyed by [column]; only columns with two or more points. */
+	private val stacks = HashMap<Long, ArrayList<Hit>>()
+	/** Fan slot of each stacked point, keyed by [pointKey]; the highest point gets slot 0. */
+	private val stackSlot = HashMap<Long, Int>()
+	private var stackSignature = Long.MIN_VALUE
+	/** Column whose stack is fanned out around its position, or [NO_COLUMN]. */
+	private var expandedColumn = NO_COLUMN
 
 	val isPickingOrder: Boolean get() = orderGroupIndex >= 0
 	val pickedOrder: List<XclipsenWaypoint> get() = orderPicked
@@ -396,6 +407,8 @@ internal class WaypointMapView(private val host: Host) {
 		val selectedWaypoint = host.selectedWaypointIndex()
 		val etherwarpRgb = host.etherwarpRgb()
 		val groups = host.mapGroups()
+		updateStacks(groups)
+		if (!draggingPoint) updateExpansion(area, mouseX, mouseY, minX, minZ)
 		// Route lines first, then the points on top; the selected group last so it stays readable. The selected route has
 		// its own dot budget so other routes can never crowd it out.
 		val ordered = groups.sortedBy { it.first == selectedGroup }
@@ -444,9 +457,14 @@ internal class WaypointMapView(private val host: Host) {
 			val active = if (isPickingOrder) picking else groupIndex == selectedGroup
 			val progress = if (group.ordered && !isPickingOrder) host.routeProgress(groupIndex) else null
 			for ((index, waypoint) in group.waypoints.withIndex()) {
-				val sx = screenX(pointX(groupIndex, index, waypoint), minX)
-				val sy = screenY(pointZ(groupIndex, index, waypoint), minZ)
+				val baseX = screenX(pointX(groupIndex, index, waypoint), minX)
+				val baseY = screenY(pointZ(groupIndex, index, waypoint), minZ)
+				val stacked = stackSlot.containsKey(pointKey(groupIndex, index))
+				val fanned = stacked && isFanned(groupIndex, index, waypoint)
+				val sx = if (fanned) baseX + fanDx(groupIndex, index, waypoint) else baseX
+				val sy = if (fanned) baseY + fanDy(groupIndex, index, waypoint) else baseY
 				if (sx < left - 8 || sx > right + 8 || sy < top - 8 || sy > bottom + 8) continue
+				if (fanned) dottedLine(context, baseX, baseY, sx, sy, FAN_LINE, FAN_LINE_DOTS)
 				val rgb = if (waypoint.etherwarp) etherwarpRgb else rgbOf(waypoint.colorHex)
 				val pickedAt = if (picking) orderPosition[waypoint] else null
 				val alpha = when {
@@ -470,6 +488,8 @@ internal class WaypointMapView(private val host: Host) {
 					context.text(font, (index + 1).toString(), x + size + 2, y - font.lineHeight / 2, (alpha shl 24) or 0xFFFFFF, true)
 				}
 				if (isPickingOrder && (!picking || pickedAt != null)) continue
+				// A collapsed stack is reached through its centre (fan out or list), not its topmost point.
+				if (stacked && !fanned) continue
 				val distance = hypot(sx - mouseX, sy - mouseY)
 				val better = distance < hoveredDistance - 0.01 || (abs(distance - hoveredDistance) < 0.01 && active)
 				if (distance <= HIT_RADIUS && better) {
@@ -478,6 +498,7 @@ internal class WaypointMapView(private val host: Host) {
 				}
 			}
 		}
+		drawStackBadges(context, font, minX, minZ)
 		if (terrain) drawPlayer(context, minX, minZ)
 		context.disableScissor()
 
@@ -490,6 +511,20 @@ internal class WaypointMapView(private val host: Host) {
 			context.text(font, note, left + 4, top + 4, XclipsenUiTokens.TEXT_DISABLED, true)
 		}
 		val hit = hovered
+		val hoveredStack = if (hit == null && !draggingPoint && area.contains(mouseX, mouseY)) stackAt(mouseX.toDouble(), mouseY.toDouble()) else null
+		if (hoveredStack != null) {
+			val members = stacks[hoveredStack].orEmpty()
+			val lines = ArrayList<String>()
+			lines += "${members.size} waypoints at ${columnX(hoveredStack)}, ${columnZ(hoveredStack)}"
+			for (member in members.take(MAX_TOOLTIP_MEMBERS)) {
+				val group = groups.firstOrNull { it.first == member.groupIndex }?.second ?: continue
+				val waypoint = group.waypoints.getOrNull(member.waypointIndex) ?: continue
+				lines += memberLabel(group, member.waypointIndex, waypoint, groups.size > 1)
+			}
+			if (members.size > MAX_TOOLTIP_MEMBERS) lines += "… ${members.size - MAX_TOOLTIP_MEMBERS} more"
+			lines += "Click for a list · hover the fan to pick one"
+			drawTooltip(context, font, lines, mouseX, mouseY, area)
+		}
 		if (hit != null && !draggingPoint && area.contains(mouseX, mouseY)) {
 			val group = groups.firstOrNull { it.first == hit.groupIndex }?.second
 			val waypoint = group?.waypoints?.getOrNull(hit.waypointIndex)
@@ -523,6 +558,13 @@ internal class WaypointMapView(private val host: Host) {
 		val repeated = doubled && hit != null && previous != null &&
 			previous.groupIndex == hit.groupIndex && previous.waypointIndex == hit.waypointIndex
 		if (button == LEFT_BUTTON) lastClickHit = hit
+		if (hit == null && (button == LEFT_BUTTON || button == RIGHT_BUTTON)) {
+			val column = stackAt(mouseX, mouseY)
+			if (column != null) {
+				openStackChooser(column, mouseX.toInt(), mouseY.toInt())
+				return true
+			}
+		}
 		if (button == RIGHT_BUTTON) {
 			if (hit != null) {
 				host.select(hit.groupIndex, hit.waypointIndex)
@@ -565,18 +607,171 @@ internal class WaypointMapView(private val host: Host) {
 		val hit = hitAt(mouseX, mouseY)
 		val group = host.mapGroups().firstOrNull { it.first == orderGroupIndex }?.second
 		val waypoint = hit?.let { group?.waypoints?.getOrNull(it.waypointIndex) }
-		if (group == null || waypoint == null) {
-			pressX = mouseX
-			pressY = mouseY
-			pressHit = null
-			panning = true
+		if (group != null && waypoint != null) {
+			pickWaypoint(group, waypoint)
 			return true
 		}
+		val column = stackAt(mouseX, mouseY)
+		if (group != null && column != null) {
+			val eligible = stacks[column].orEmpty().filter { it.groupIndex == orderGroupIndex && group.waypoints.getOrNull(it.waypointIndex)?.let(orderPosition::containsKey) == false }
+			when (eligible.size) {
+				0 -> Unit
+				1 -> pickWaypoint(group, group.waypoints[eligible[0].waypointIndex])
+				else -> openStackChooser(column, mouseX.toInt(), mouseY.toInt())
+			}
+			return true
+		}
+		pressX = mouseX
+		pressY = mouseY
+		pressHit = null
+		panning = true
+		return true
+	}
+
+	private fun pickWaypoint(group: XclipsenWaypointGroup, waypoint: XclipsenWaypoint) {
+		if (orderPosition.containsKey(waypoint)) return
 		orderPosition[waypoint] = orderPicked.size
 		orderPicked += waypoint
 		if (orderPicked.size >= group.waypoints.size) host.onOrderPickComplete()
-		return true
 	}
+
+	/** Lists the points of a stack: choosing one selects it, or picks it while the order is being clicked. */
+	private fun openStackChooser(column: Long, mouseX: Int, mouseY: Int) {
+		val groups = host.mapGroups()
+		val items = ArrayList<XclipsenContextMenu.Entry>()
+		for (member in stacks[column].orEmpty()) {
+			val group = groups.firstOrNull { it.first == member.groupIndex }?.second ?: continue
+			val waypoint = group.waypoints.getOrNull(member.waypointIndex) ?: continue
+			val label = memberLabel(group, member.waypointIndex, waypoint, groups.size > 1)
+			items += if (isPickingOrder) {
+				val eligible = member.groupIndex == orderGroupIndex && !orderPosition.containsKey(waypoint)
+				XclipsenContextMenu.Action(label, enabled = eligible) { pickWaypoint(group, waypoint) }
+			} else {
+				XclipsenContextMenu.Action(label) { host.select(member.groupIndex, member.waypointIndex) }
+			}
+		}
+		if (items.isNotEmpty()) host.openChooser(items, mouseX, mouseY)
+	}
+
+	private fun memberLabel(group: XclipsenWaypointGroup, index: Int, waypoint: XclipsenWaypoint, withGroup: Boolean): String {
+		val number = if (group.ordered && !isPickingOrder) "#${index + 1} " else ""
+		val picked = if (isPickingOrder) orderPosition[waypoint]?.let { "→ #${it + 1} " }.orEmpty() else ""
+		val name = waypoint.name.ifEmpty { "(unnamed)" }
+		return "$picked$number$name · Y ${waypoint.y}${if (withGroup) " · ${group.name}" else ""}"
+	}
+
+	/** Rebuilds the stacks only when a point was added, removed or moved. */
+	private fun updateStacks(groups: List<Pair<Int, XclipsenWaypointGroup>>) {
+		var signature = groups.size.toLong()
+		for ((groupIndex, group) in groups) {
+			signature = signature * 31 + groupIndex
+			signature = signature * 31 + group.waypoints.size
+			for (waypoint in group.waypoints) {
+				signature = signature * 31 + waypoint.x
+				signature = signature * 31 + waypoint.y
+				signature = signature * 31 + waypoint.z
+			}
+		}
+		if (signature == stackSignature) return
+		stackSignature = signature
+		stacks.clear()
+		stackSlot.clear()
+		val byColumn = HashMap<Long, ArrayList<Hit>>()
+		for ((groupIndex, group) in groups) {
+			for ((index, waypoint) in group.waypoints.withIndex()) byColumn.getOrPut(column(waypoint.x, waypoint.z)) { ArrayList(2) } += Hit(groupIndex, index)
+		}
+		for ((column, members) in byColumn) {
+			if (members.size < 2) continue
+			members.sortByDescending { member -> groups.firstOrNull { it.first == member.groupIndex }?.second?.waypoints?.getOrNull(member.waypointIndex)?.y ?: 0 }
+			stacks[column] = members
+			members.forEachIndexed { slot, member -> stackSlot[pointKey(member.groupIndex, member.waypointIndex)] = slot }
+		}
+		if (expandedColumn != NO_COLUMN && expandedColumn !in stacks) expandedColumn = NO_COLUMN
+	}
+
+	/** Fans out the stack under the cursor and keeps it open while the cursor stays within the fan. */
+	private fun updateExpansion(area: XclipsenPickerBounds, mouseX: Int, mouseY: Int, minX: Double, minZ: Double) {
+		if (!area.contains(mouseX, mouseY)) {
+			expandedColumn = NO_COLUMN
+			return
+		}
+		val current = expandedColumn
+		if (current != NO_COLUMN) {
+			val members = stacks[current]
+			val distance = hypot(screenX(columnX(current) + 0.5, minX) - mouseX, screenY(columnZ(current) + 0.5, minZ) - mouseY)
+			if (members != null && distance <= fanRadius(members.size) + FAN_KEEP_MARGIN) return
+			expandedColumn = NO_COLUMN
+		}
+		expandedColumn = stackNear(mouseX.toDouble(), mouseY.toDouble(), minX, minZ) ?: NO_COLUMN
+	}
+
+	/** Collapsed stack whose position is under the cursor, or the fanned stack when the cursor is on its centre. */
+	private fun stackAt(mouseX: Double, mouseY: Double): Long? {
+		val minX = viewMinX()
+		val minZ = viewMinZ()
+		if (expandedColumn != NO_COLUMN) {
+			val distance = hypot(screenX(columnX(expandedColumn) + 0.5, minX) - mouseX, screenY(columnZ(expandedColumn) + 0.5, minZ) - mouseY)
+			if (distance <= HIT_RADIUS) return expandedColumn
+		}
+		return stackNear(mouseX, mouseY, minX, minZ)
+	}
+
+	private fun stackNear(mouseX: Double, mouseY: Double, minX: Double, minZ: Double): Long? {
+		var best: Long? = null
+		var bestDistance = HIT_RADIUS
+		for (column in stacks.keys) {
+			val distance = hypot(screenX(columnX(column) + 0.5, minX) - mouseX, screenY(columnZ(column) + 0.5, minZ) - mouseY)
+			if (distance <= bestDistance) {
+				best = column
+				bestDistance = distance
+			}
+		}
+		return best
+	}
+
+	private fun drawStackBadges(context: GuiGraphicsExtractor, font: Font, minX: Double, minZ: Double) {
+		for ((column, members) in stacks) {
+			val x = screenX(columnX(column) + 0.5, minX).roundToInt()
+			val y = screenY(columnZ(column) + 0.5, minZ).roundToInt()
+			if (x < bounds.left - 16 || x > bounds.right + 16 || y < bounds.top - 16 || y > bounds.bottom + 16) continue
+			if (column == expandedColumn) context.outline(x - 3, y - 3, 6, 6, XclipsenUiTokens.TEXT_WHITE)
+			context.text(font, "×${members.size}", x - 5 - font.width("×${members.size}"), y - font.lineHeight - 1, STACK_BADGE, true)
+		}
+	}
+
+	/** True while [waypoint] sits in the fanned-out stack and is not being dragged. */
+	private fun isFanned(groupIndex: Int, index: Int, waypoint: XclipsenWaypoint): Boolean {
+		if (expandedColumn == NO_COLUMN || column(waypoint.x, waypoint.z) != expandedColumn) return false
+		val hit = pressHit
+		return !(draggingPoint && hit != null && hit.groupIndex == groupIndex && hit.waypointIndex == index)
+	}
+
+	private fun fanAngle(groupIndex: Int, index: Int, count: Int): Double =
+		2 * Math.PI * (stackSlot[pointKey(groupIndex, index)] ?: 0) / count - Math.PI / 2
+
+	private fun fanDx(groupIndex: Int, index: Int, waypoint: XclipsenWaypoint): Double {
+		val count = stacks[column(waypoint.x, waypoint.z)]?.size ?: return 0.0
+		return cos(fanAngle(groupIndex, index, count)) * fanRadius(count)
+	}
+
+	private fun fanDy(groupIndex: Int, index: Int, waypoint: XclipsenWaypoint): Double {
+		val count = stacks[column(waypoint.x, waypoint.z)]?.size ?: return 0.0
+		return sin(fanAngle(groupIndex, index, count)) * fanRadius(count)
+	}
+
+	private fun fanRadius(count: Int): Double = (FAN_BASE_RADIUS + count * FAN_RADIUS_PER_POINT).coerceAtMost(FAN_MAX_RADIUS)
+
+	private fun column(x: Int, z: Int): Long = (x.toLong() shl 32) or (z.toLong() and 0xFFFFFFFFL)
+
+	private fun columnX(column: Long): Int = (column shr 32).toInt()
+
+	private fun columnZ(column: Long): Int = column.toInt()
+
+	private fun pointKey(groupIndex: Int, index: Int): Long = (groupIndex.toLong() shl 32) or (index.toLong() and 0xFFFFFFFFL)
+
+	private fun viewMinX(): Double = centerX - (bounds.right - bounds.left) / 2.0 / scale
+
+	private fun viewMinZ(): Double = centerZ - (bounds.bottom - bounds.top) / 2.0 / scale
 
 	fun mouseDragged(mouseX: Double, mouseY: Double, button: Int, deltaX: Double, deltaY: Double): Boolean {
 		if (button != LEFT_BUTTON) return false
@@ -630,7 +825,12 @@ internal class WaypointMapView(private val host: Host) {
 			if (isPickingOrder && groupIndex != orderGroupIndex) continue
 			for ((index, waypoint) in group.waypoints.withIndex()) {
 				if (isPickingOrder && orderPosition.containsKey(waypoint)) continue
-				val distance = hypot(screenX(waypoint.x + 0.5, minX) - mouseX, screenY(waypoint.z + 0.5, minZ) - mouseY)
+				val stacked = stackSlot.containsKey(pointKey(groupIndex, index))
+				val fanned = stacked && isFanned(groupIndex, index, waypoint)
+				if (stacked && !fanned) continue
+				val sx = screenX(waypoint.x + 0.5, minX) + if (fanned) fanDx(groupIndex, index, waypoint) else 0.0
+				val sy = screenY(waypoint.z + 0.5, minZ) + if (fanned) fanDy(groupIndex, index, waypoint) else 0.0
+				val distance = hypot(sx - mouseX, sy - mouseY)
 				if (distance > HIT_RADIUS) continue
 				if (distance < bestDistance - 0.01 || (abs(distance - bestDistance) < 0.01 && groupIndex == selected)) {
 					best = Hit(groupIndex, index)
@@ -781,6 +981,16 @@ internal class WaypointMapView(private val host: Host) {
 		const val DOT_SPACING = 4.0
 		const val MAX_LINE_DOTS = 6000
 		const val MAX_CACHED_COLORS = 256
+		const val NO_COLUMN = Long.MIN_VALUE
+		const val FAN_BASE_RADIUS = 12.0
+		const val FAN_RADIUS_PER_POINT = 3.0
+		const val FAN_MAX_RADIUS = 48.0
+		const val FAN_KEEP_MARGIN = 10.0
+		const val FAN_LINE_DOTS = 24
+		const val MAX_TOOLTIP_MEMBERS = 8
+		/** Stack count badge and the thin lines from a fanned point to its real position. */
+		const val STACK_BADGE = 0xFFFFD24A.toInt()
+		const val FAN_LINE = 0x99FFFFFF.toInt()
 		const val DEFAULT_POINT_RGB = 0x00FF00
 		const val LABEL_SCALE = 1.5
 		const val GRID_MIN_PIXELS = 48.0
