@@ -394,6 +394,8 @@ class BridgeConfigManager(
 		value.waypointEtherwarpRestoreSlot = normalizedBoolean(value.waypointEtherwarpRestoreSlot)
 		value.waypointEtherwarpKeepHeldKeys = normalizedBoolean(value.waypointEtherwarpKeepHeldKeys)
 		value.waypointEtherwarpLookBack = normalizedBoolean(value.waypointEtherwarpLookBack)
+		value.waypointEtherwarpChain = normalizedBoolean(value.waypointEtherwarpChain)
+		value.waypointEtherwarpChainPauseTicks = value.waypointEtherwarpChainPauseTicks.coerceIn(0, ETHERWARP_CHAIN_PAUSE_MAX_TICKS)
 		value.waypointEtherwarpReachRadius = value.waypointEtherwarpReachRadius.takeIf(Float::isFinite)?.coerceIn(1.0f, 10.0f) ?: 3.0f
 		value.espModuleEnabled = normalizedBoolean(value.espModuleEnabled)
 		value.espRules = EspRule.normalizeRules(value.espRules)
@@ -631,6 +633,7 @@ class BridgeConfigManager(
 		const val WAYPOINT_FORMAT_VERSION = 1
 		const val ETHERWARP_LOOK_MIN_MS = 40
 		const val ETHERWARP_CLICK_DELAY_MAX_TICKS = 5
+		const val ETHERWARP_CHAIN_PAUSE_MAX_TICKS = 10
 		const val ETHERWARP_LOOK_MAX_MS = 1500
 		private val GSON: Gson = GsonBuilder().setPrettyPrinting().create()
 		/** Progress that belongs to one Minecraft account and stays in `players/<uuid>.json`. */

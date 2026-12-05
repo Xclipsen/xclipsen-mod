@@ -948,6 +948,8 @@ class WaypointScreen(
 			working.waypointEtherwarpReachRadius != initial.waypointEtherwarpReachRadius ||
 			working.waypointEtherwarpKeepHeldKeys != initial.waypointEtherwarpKeepHeldKeys ||
 			working.waypointEtherwarpLookBack != initial.waypointEtherwarpLookBack ||
+			working.waypointEtherwarpChain != initial.waypointEtherwarpChain ||
+			working.waypointEtherwarpChainPauseTicks != initial.waypointEtherwarpChainPauseTicks ||
 			!sameGroups(working.waypointGroups, initial.waypointGroups)
 
 	private fun sameGroups(first: List<XclipsenWaypointGroup>, second: List<XclipsenWaypointGroup>): Boolean {

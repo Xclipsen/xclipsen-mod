@@ -31,6 +31,8 @@ object EtherwarpWaypointAssist {
 		SELECT,
 		AIM,
 		WAIT_LANDING,
+		/** Chained etherwarp: short pause on the landing before aiming at the next etherwarp waypoint. */
+		CHAIN_PAUSE,
 		RESTORE,
 	}
 
@@ -54,6 +56,11 @@ object EtherwarpWaypointAssist {
 	private var settledTicks = 0
 	private var settleTarget = 1
 	private var lastResult = "none"
+	/** Chained etherwarp: more warps may follow this one; a second key press clears it. */
+	private var chaining = false
+	private var chainStart = -1
+	private var chainWarps = 0
+	private var chainPauseTicks = 0
 	private var startYaw = 0.0f
 	private var startPitch = 0.0f
 	/** RESTORE turns the camera back to [startYaw]/[startPitch] ("look back" option, after a click). */
@@ -68,7 +75,11 @@ object EtherwarpWaypointAssist {
 
 	/** Profile action: starts one assisted etherwarp to the next etherwarp waypoint. A press while one runs is ignored. */
 	fun trigger(client: Minecraft) {
-		if (state != State.IDLE) return
+		if (state != State.IDLE) {
+			// A press during a chain stops it: a warp not yet clicked is cancelled, one in the air still lands.
+			if (chaining) stopChain(client.player)
+			return
+		}
 		val player = client.player ?: return
 		if (client.level == null) return
 		val lookup = WaypointFeature.nextEtherwarpTarget(player.position())
@@ -101,6 +112,10 @@ object EtherwarpWaypointAssist {
 		val clickDelay = XclipsenIrcBridgeClient.instance?.config()?.waypointEtherwarpClickDelayTicks ?: DEFAULT_CLICK_DELAY_TICKS
 		// Clicks on the first tick the aim is settled, plus the configured extra wait.
 		settleTarget = 1 + clickDelay
+		val config = XclipsenIrcBridgeClient.instance?.config()
+		chaining = config?.waypointEtherwarpChain == true
+		chainStart = next.waypointIndex
+		chainWarps = 0
 		AutomationInput.activate()
 		AutomationInput.keepHeldKeys = XclipsenIrcBridgeClient.instance?.config()?.waypointEtherwarpKeepHeldKeys ?: true
 		HumanRotation.clear()
@@ -122,6 +137,7 @@ object EtherwarpWaypointAssist {
 			State.SELECT -> tickSelect(player)
 			State.AIM -> tickAim(client, player)
 			State.WAIT_LANDING -> tickWaitLanding(player)
+			State.CHAIN_PAUSE -> tickChainPause(player)
 			State.RESTORE -> tickRestore(player)
 			State.IDLE -> Unit
 		}
@@ -156,7 +172,7 @@ object EtherwarpWaypointAssist {
 		val current = target
 		return "state=$state ticks=$stateTicks target=${current?.let { "${it.groupName}#${it.waypointIndex + 1} ${it.x},${it.y},${it.z}" } ?: "none"} " +
 			"slot=${aotvSlot + 1} previous=${previousSlot + 1} aimValid=$aimValid attempts=$aimAttempts settle=$settledTicks/$settleTarget " +
-			"sneak=${AutomationInput.sneak} teleports=$serverTeleports last=$lastResult"
+			"sneak=${AutomationInput.sneak} teleports=$serverTeleports chain=$chaining warps=$chainWarps last=$lastResult"
 	}
 
 	private fun tickSelect(player: LocalPlayer) {
@@ -219,6 +235,8 @@ object EtherwarpWaypointAssist {
 		if (landing != EtherwarpRays.NONE && serverTeleports > 0 && landedOn(player, landing)) {
 			target?.let(WaypointFeature::markEtherwarpReached)
 			lastResult = "landed"
+			chainWarps++
+			if (chaining && continueChain()) return
 			beginRestore(player, clicked = true)
 			return
 		}
@@ -226,6 +244,48 @@ object EtherwarpWaypointAssist {
 			lastResult = "no landing detected"
 			feedback("Etherwarp: no landing on the waypoint detected.")
 			beginRestore(player, clicked = true)
+		}
+	}
+
+	/** After a landing in a chain: picks the next etherwarp waypoint right after this one and pauses before aiming. */
+	private fun continueChain(): Boolean {
+		val previous = target ?: return false
+		val next = WaypointFeature.chainedEtherwarpTarget(previous, chainStart) ?: return false
+		target = next
+		targetCell = BlockPos.asLong(next.x, next.y, next.z)
+		landingCell = EtherwarpRays.NONE
+		aimSeed = random.nextLong().takeIf { it != 0L } ?: 1L
+		aimValid = false
+		aimAttempts = 0
+		settledTicks = 0
+		val config = XclipsenIrcBridgeClient.instance?.config()
+		settleTarget = 1 + (config?.waypointEtherwarpClickDelayTicks ?: DEFAULT_CLICK_DELAY_TICKS)
+		// A short, slightly varying pause on each landing, like a player lining up the next warp.
+		chainPauseTicks = (config?.waypointEtherwarpChainPauseTicks ?: DEFAULT_CHAIN_PAUSE_TICKS) + random.nextInt(2)
+		HumanRotation.clear()
+		setState(State.CHAIN_PAUSE)
+		LOGGER.debug("Etherwarp chain: next {} #{}", next.groupName, next.waypointIndex + 1)
+		return true
+	}
+
+	private fun tickChainPause(player: LocalPlayer) {
+		AutomationInput.sneak = true
+		if (stateTicks < chainPauseTicks) return
+		setState(State.AIM)
+		tickAim(Minecraft.getInstance(), player)
+	}
+
+	private fun stopChain(player: LocalPlayer?) {
+		chaining = false
+		feedback("Etherwarp chain stopped.", ChatFormatting.YELLOW)
+		when (state) {
+			State.SELECT, State.AIM -> {
+				lastResult = "chain stopped"
+				HumanRotation.clear()
+				beginRestore(player, clicked = chainWarps > 0)
+			}
+			State.CHAIN_PAUSE -> beginRestore(player, clicked = true)
+			else -> Unit
 		}
 	}
 
@@ -424,9 +484,10 @@ object EtherwarpWaypointAssist {
 	private fun abort(reason: String) {
 		lastResult = "aborted: $reason"
 		feedback("Etherwarp canceled: $reason")
-		// Swap back like after a warp; the camera and sneak are released right away.
+		// Swap back like after a warp; the camera and sneak are released right away (a chain that already warped may
+		// still look back).
 		HumanRotation.clear()
-		beginRestore()
+		beginRestore(Minecraft.getInstance().player, clicked = chainWarps > 0)
 	}
 
 	private fun finish(reason: String) {
@@ -438,6 +499,7 @@ object EtherwarpWaypointAssist {
 		landingCell = EtherwarpRays.NONE
 		aimValid = false
 		lookingBack = false
+		chaining = false
 		state = State.IDLE
 		stateTicks = 0
 	}
@@ -454,6 +516,7 @@ object EtherwarpWaypointAssist {
 	private const val DEFAULT_LOOK_MIN_MS = 90
 	private const val DEFAULT_LOOK_MAX_MS = 150
 	private const val DEFAULT_CLICK_DELAY_TICKS = 0
+	private const val DEFAULT_CHAIN_PAUSE_TICKS = 2
 	private const val SELECT_TIMEOUT_TICKS = 20
 	/** Covers the longest configurable look plus settling; a menu kept open runs into it. */
 	private const val AIM_TIMEOUT_TICKS = 60

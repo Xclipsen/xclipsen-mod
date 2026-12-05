@@ -800,6 +800,25 @@ object WaypointFeature {
 		return EtherwarpLookup.Unavailable("No etherwarp target available.")
 	}
 
+	/**
+	 * Chained etherwarp: after landing on [previous] (the route now stands on it), the waypoint right after it in route
+	 * order when that is also an etherwarp waypoint; null at a walk point, at [chainStart] (a full loop) or when the route
+	 * has moved on.
+	 */
+	fun chainedEtherwarpTarget(previous: EtherwarpLookup.Target, chainStart: Int): EtherwarpLookup.Target? {
+		val config = XclipsenIrcBridgeClient.instance?.config() ?: return null
+		if (!config.waypointsModuleEnabled || !config.waypointEtherwarpEnabled) return null
+		val group = runtimeByIsland[previous.island]?.getOrNull(previous.groupIndex) ?: return null
+		if (group.name != previous.groupName || !group.ordered || group.currentIndex != previous.waypointIndex) return null
+		val route = group.routeIndices
+		val position = route.indexOf(group.currentIndex)
+		if (position < 0 || route.size < 2) return null
+		val nextIndex = route[(position + 1) % route.size]
+		val next = group.waypoints[nextIndex]
+		if (!next.etherwarp || !group.isPresent(nextIndex) || nextIndex == chainStart) return null
+		return EtherwarpLookup.Target(previous.island, previous.groupIndex, group.name, nextIndex, group.currentIndex, next.x, next.y, next.z)
+	}
+
 	/** Moves the route of [target] onto its waypoint after a confirmed etherwarp landing there. */
 	fun markEtherwarpReached(target: EtherwarpLookup.Target) {
 		val group = runtimeByIsland[target.island]?.getOrNull(target.groupIndex) ?: return
