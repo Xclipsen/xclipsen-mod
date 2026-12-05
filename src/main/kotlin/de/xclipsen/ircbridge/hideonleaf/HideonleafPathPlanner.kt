@@ -76,6 +76,15 @@ internal class HideonleafPlanRequest(
 	val etherwarpManaCost: Int = 90,
 	val transmissionManaCost: Int = 45,
 	val budgetMs: Long = DEFAULT_BUDGET_MS,
+	/** Mana shown on the action bar when the plan was requested, or -1 when unknown (then mana keeps its flat price). */
+	val mana: Int = -1,
+	val maxMana: Int = -1,
+	/** Estimated mana regenerated per client tick (see [HideonleafItems.manaRegenPerTick]). */
+	val manaRegenPerTick: Double = 1.0,
+	/** Mana kept back for the escape after the entry: spending into it is priced like waiting for it. */
+	val manaReserve: Int = 0,
+	/** Seed of this search's small route noise and transmission fan phase, so equal routes do not repeat exactly. */
+	val routeSeed: Long = kotlin.random.Random.nextLong(),
 	/**
 	 * Inflation of the heuristic for this search; above [DEFAULT_HEURISTIC_WEIGHT] the search is greedier (cheaper,
 	 * less optimal), which suits goals that only need to be approached roughly, like a scouting vantage.
@@ -85,7 +94,8 @@ internal class HideonleafPlanRequest(
 	/**
 	 * All planner costs are client ticks of wall-clock time. A teleport hop is the bot's aim, settle and click
 	 * (6–10 ticks), the post-teleport settle and the replan that follows every hop, plus a small mana surcharge so
-	 * a single instant transmission still beats an etherwarp when it is enough.
+	 * a single instant transmission still beats an etherwarp when it is enough. These are the flat costs (also the
+	 * heuristic's lower bound); the search adds [manaPrice]'s rise above [MANA_TICKS] per edge as mana runs low.
 	 */
 	val etherwarpCost: Double = ETHER_BASE_TICKS + etherwarpManaCost * MANA_TICKS
 	val transmissionCost: Double = AOTV_BASE_TICKS + transmissionManaCost * MANA_TICKS
@@ -95,13 +105,40 @@ internal class HideonleafPlanRequest(
 
 	val cancelled = AtomicBoolean(false)
 
+	/** Whether mana is known, so its price rises as it runs low (see [manaPrice]). */
+	val manaAware: Boolean
+		get() = mana >= 0 && manaRegenPerTick > 0.0
+
+	/** Mana left above [manaReserve] before anything is spent; NaN when mana is unknown. */
+	val manaHeadroom: Double
+		get() = if (manaAware) (mana - manaReserve).toDouble() else Double.NaN
+
+	/**
+	 * Ticks per mana point with [remaining] mana left above the reserve. The flat [MANA_TICKS] while at least
+	 * [MANA_SOFT_FRACTION] of the maximum is left, then rising quadratically to the real wait time (1 / regen) at the
+	 * reserve, and that wait time below it: every hop is priced by how close it brings the bot to a mana wait, so
+	 * cheaper routes (instant transmission) win before the bot has to stop, not after.
+	 */
+	fun manaPrice(remaining: Double): Double {
+		if (!manaAware) return MANA_TICKS
+		val wait = max(MANA_TICKS, 1.0 / manaRegenPerTick)
+		if (remaining <= 0.0) return wait
+		val soft = MANA_SOFT_FRACTION * (if (maxMana > 0) maxMana else mana).coerceAtLeast(1)
+		if (remaining >= soft) return MANA_TICKS
+		val fraction = (soft - remaining) / soft
+		return MANA_TICKS + (wait - MANA_TICKS) * fraction * fraction
+	}
+
 	companion object {
 		const val DEFAULT_BUDGET_MS = 400L
 		const val DEFAULT_HEURISTIC_WEIGHT = 2.0
 
 		private const val ETHER_BASE_TICKS = 15.0
 		private const val AOTV_BASE_TICKS = 13.0
-		private const val MANA_TICKS = 0.04
+		const val MANA_TICKS = 0.04
+
+		/** Mana price starts rising once less than this share of the maximum is left above the reserve. */
+		private const val MANA_SOFT_FRACTION = 0.5
 		private const val WALK_TICKS_PER_COST = 1.0 / 0.14
 	}
 }
@@ -116,6 +153,9 @@ internal class HideonleafPlan(
 	val vantages: Int = 0,
 	val vantageMs: Long = 0L,
 	val note: String = "",
+	/** Mana the steps spend and the ticks the rising mana price added on top of the flat price (debug). */
+	val manaSpent: Int = 0,
+	val manaSurchargeTicks: Double = 0.0,
 )
 
 /**
@@ -225,6 +265,19 @@ internal object HideonleafPathPlanner {
 		private var closed = BooleanArray(INITIAL_NODES)
 		private var landing = arrayOfNulls<DoubleArray>(INITIAL_NODES)
 
+		/** Mana spent on the way to the node and the mana surcharge ticks included in its g. */
+		private var spent = IntArray(INITIAL_NODES)
+		private var surcharge = FloatArray(INITIAL_NODES)
+
+		/**
+		 * This search's instant-transmission fan: the shared layout turned by a random yaw phase and nudged in pitch, so
+		 * planned transmission aims are not the same 22.5° grid angles every time.
+		 */
+		private val aotvFan: List<HideonleafRays.FanRay> = run {
+			val random = java.util.Random(request.routeSeed)
+			buildAotvFan(random.nextFloat() * AOTV_FAN_YAW_STEP, (random.nextFloat() - 0.5f) * 2.0f * AOTV_FAN_PITCH_JITTER, random)
+		}
+
 		/** Blocks walked since the last node that cast teleport fans; see [FAN_WALK_SPACING]. */
 		private var walked = FloatArray(INITIAL_NODES)
 
@@ -251,7 +304,7 @@ internal object HideonleafPathPlanner {
 				)
 				if (aim != null) {
 					note = "direct"
-					return finish(listOf(HideonleafStep(HideonleafStepKind.ETHER, goalCell, goalTarget, aim[0], aim[1])), true)
+					return finish(listOf(HideonleafStep(HideonleafStepKind.ETHER, goalCell, goalTarget, aim[0], aim[1])), true, request.etherwarpManaCost, 0.0)
 				}
 			}
 			if (etherOnto && request.allowEther) findVantages()
@@ -286,13 +339,31 @@ internal object HideonleafPathPlanner {
 				closest != 0 && goalDistance(pos[closest]) < goalDistance(pos[0]) - MIN_PARTIAL_GAIN -> closest.also { note = "nearest" }
 				else -> 0.also { note = "none" }
 			}
-			return finish(reconstruct(end), end == goalNode)
+			return finish(reconstruct(end), end == goalNode, spent[end], surcharge[end].toDouble())
 		}
 
-		private fun finish(steps: List<HideonleafStep>, complete: Boolean): HideonleafPlan =
+		private fun finish(steps: List<HideonleafStep>, complete: Boolean, manaSpent: Int, manaSurcharge: Double): HideonleafPlan =
 			HideonleafPlan(
 				request.id, steps, complete, expanded, (System.nanoTime() - startedAt) / 1_000_000L, vantageCells.size, vantageMs, note,
+				manaSpent, manaSurcharge,
 			)
+
+		/**
+		 * Extra ticks for spending [manaCost] after [node] on top of the flat price already in the base edge cost: the
+		 * price at the midpoint of the spend, with what is left counted after the mana the path spent so far and the
+		 * regeneration during its ticks.
+		 */
+		private fun manaSurcharge(node: Int, manaCost: Int): Double {
+			if (!request.manaAware) return 0.0
+			val remaining = request.manaHeadroom - spent[node] + request.manaRegenPerTick * g[node] - manaCost * 0.5
+			return manaCost * (request.manaPrice(remaining) - HideonleafPlanRequest.MANA_TICKS)
+		}
+
+		/** Small positive per-landing noise on teleport base costs: near-equal routes alternate between searches. */
+		private fun routeNoise(cell: Long, base: Double): Double {
+			val unit = (HashCommon.mix(cell xor request.routeSeed) ushr 11) * UNIT_DOUBLE
+			return base * ROUTE_NOISE * unit
+		}
 
 		private fun isBanned(from: Long, to: Long): Boolean = !banned.isEmpty() && banned.contains(edgeKey(from, to))
 
@@ -413,7 +484,8 @@ internal object HideonleafPathPlanner {
 			if (dx * dx + dy * dy + dz * dz > reach * reach) return
 			if (isBanned(pos[node], goalTarget)) return
 			val aim = HideonleafRays.aimAt(cells, originX, eyeY, originZ, goalTarget, request.etherRange) ?: return
-			relax(node, goalCell, request.etherwarpCost, HideonleafStepKind.ETHER, goalTarget, aim[0], aim[1], null)
+			val extra = manaSurcharge(node, request.etherwarpManaCost)
+			relax(node, goalCell, request.etherwarpCost + extra, HideonleafStepKind.ETHER, goalTarget, aim[0], aim[1], null, request.etherwarpManaCost, extra)
 		}
 
 		private fun expandWalk(node: Int, x: Int, y: Int, z: Int) {
@@ -574,8 +646,9 @@ internal object HideonleafPathPlanner {
 				edgeYaw = aim[0]
 				edgePitch = aim[1]
 			}
-			val cost = request.etherwarpCost + distance(pos[node], cell) * ETHER_DISTANCE_TICKS
-			relax(node, cell, cost, HideonleafStepKind.ETHER, hit, edgeYaw, edgePitch, null)
+			val extra = manaSurcharge(node, request.etherwarpManaCost)
+			val cost = request.etherwarpCost + distance(pos[node], cell) * ETHER_DISTANCE_TICKS + routeNoise(cell, request.etherwarpCost) + extra
+			relax(node, cell, cost, HideonleafStepKind.ETHER, hit, edgeYaw, edgePitch, null, request.etherwarpManaCost, extra)
 		}
 
 		/**
@@ -610,8 +683,9 @@ internal object HideonleafPathPlanner {
 			val minDot = if (goalHorizontal > AOTV_TIGHT_PRUNE_RANGES * request.aotvRange) AOTV_TIGHT_PRUNE_DOT else PRUNE_MIN_DOT
 			val gx = if (goalHorizontal > 1.0E-6) goalDx / goalHorizontal else 0.0
 			val gz = if (goalHorizontal > 1.0E-6) goalDz / goalHorizontal else 0.0
-			for (i in AOTV_FAN.indices) {
-				val ray = AOTV_FAN[i]
+			val extra = manaSurcharge(node, request.transmissionManaCost)
+			for (i in aotvFan.indices) {
+				val ray = aotvFan[i]
 				if (prune && abs(ray.pitch) < PRUNE_MAX_PITCH && ray.hx * gx + ray.hz * gz < minDot) continue
 				val predicted = HideonleafAotv.predict(
 					cells, originX, originY, originZ, HideonleafRays.STAND_EYE_HEIGHT, ray.dx, ray.dy, ray.dz, request.aotvRange,
@@ -625,8 +699,8 @@ internal object HideonleafPathPlanner {
 				if (blocked.contains(cell) || blocked.contains(BlockPos.offset(cell, 0, 1, 0)) || !dry(lx, ly, lz)) continue
 				// A transmission landing is only predicted to about half a block: never beside a void gap (or unknown cells).
 				if (HideonleafRays.edgeColumns(cells, lx, ly, lz, AOTV_EDGE_DEPTH, AOTV_VOID_DEPTH) == HideonleafRays.VOID_EDGE) continue
-				val cost = request.transmissionCost + (fromY - ly) * DROP_TICKS
-				relax(node, cell, cost, HideonleafStepKind.AOTV, HideonleafRays.NONE, ray.yaw, ray.pitch, predicted)
+				val cost = request.transmissionCost + (fromY - ly) * DROP_TICKS + routeNoise(cell, request.transmissionCost) + extra
+				relax(node, cell, cost, HideonleafStepKind.AOTV, HideonleafRays.NONE, ray.yaw, ray.pitch, predicted, request.transmissionManaCost, extra)
 			}
 		}
 
@@ -639,6 +713,8 @@ internal object HideonleafPathPlanner {
 			stepYaw: Float = 0.0f,
 			stepPitch: Float = 0.0f,
 			stepLanding: DoubleArray? = null,
+			stepMana: Int = 0,
+			stepSurcharge: Double = 0.0,
 		) {
 			val candidate = g[from] + cost
 			var node = index.get(to)
@@ -654,6 +730,8 @@ internal object HideonleafPathPlanner {
 			yaw[node] = stepYaw
 			pitch[node] = stepPitch
 			landing[node] = stepLanding
+			spent[node] = spent[from] + stepMana
+			surcharge[node] = (surcharge[from] + stepSurcharge).toFloat()
 			walked[node] = if (stepKind == HideonleafStepKind.WALK) walked[from] + distance(pos[from], to).toFloat() else 0.0f
 			push(node, candidate + weight * h[node], candidate)
 			if (isGoalCell(to) && (goalNode < 0 || goalNode == node || candidate < g[goalNode])) goalNode = node
@@ -670,6 +748,8 @@ internal object HideonleafPathPlanner {
 			parent[node] = -1
 			closed[node] = false
 			landing[node] = null
+			spent[node] = 0
+			surcharge[node] = 0.0f
 			walked[node] = 0.0f
 			index.put(cell, node)
 			return node
@@ -687,6 +767,8 @@ internal object HideonleafPathPlanner {
 			pitch = pitch.copyOf(size)
 			closed = closed.copyOf(size)
 			landing = landing.copyOf(size)
+			spent = spent.copyOf(size)
+			surcharge = surcharge.copyOf(size)
 			walked = walked.copyOf(size)
 		}
 
@@ -924,15 +1006,30 @@ internal object HideonleafPathPlanner {
 		intArrayOf(1, 0), intArrayOf(-1, 0), intArrayOf(0, 1), intArrayOf(0, -1),
 		intArrayOf(1, 1), intArrayOf(1, -1), intArrayOf(-1, 1), intArrayOf(-1, -1),
 	)
-	private val AOTV_FAN: List<HideonleafRays.FanRay> = buildList {
-		val straightUp = HideonleafRays.look(0.0f, -90.0f)
-		add(HideonleafRays.FanRay(0.0f, -90.0f, straightUp[0], straightUp[1], straightUp[2]))
-		for (pitch in floatArrayOf(-70.0f, -50.0f, -32.0f, -16.0f, -4.0f, 10.0f, 28.0f, 50.0f)) {
-			var yaw = -180.0f
-			while (yaw < 180.0f) {
+	/** Route noise: up to this share of a teleport's base cost, deterministic per search seed and landing cell. */
+	private const val ROUTE_NOISE = 0.08
+	private const val UNIT_DOUBLE = 1.0 / (1L shl 53)
+
+	/** Transmission fan: yaw step, the per-search pitch nudge, and the near-vertical "hop up" ray's pitch range. */
+	private const val AOTV_FAN_YAW_STEP = 22.5f
+	private const val AOTV_FAN_PITCH_JITTER = 2.0f
+	private const val AOTV_UP_PITCH_MIN = -89.5f
+	private const val AOTV_UP_PITCH_MAX = -87.5f
+	private val AOTV_FAN_PITCHES = floatArrayOf(-70.0f, -50.0f, -32.0f, -16.0f, -4.0f, 10.0f, 28.0f, 50.0f)
+
+	private fun buildAotvFan(yawPhase: Float, pitchOffset: Float, random: java.util.Random): List<HideonleafRays.FanRay> = buildList {
+		// Never exactly straight up: a hand does not stop on -90.0.
+		val upYaw = random.nextFloat() * 360.0f - 180.0f
+		val upPitch = AOTV_UP_PITCH_MIN + random.nextFloat() * (AOTV_UP_PITCH_MAX - AOTV_UP_PITCH_MIN)
+		val straightUp = HideonleafRays.look(upYaw, upPitch)
+		add(HideonleafRays.FanRay(upYaw, upPitch, straightUp[0], straightUp[1], straightUp[2]))
+		for (basePitch in AOTV_FAN_PITCHES) {
+			val pitch = basePitch + pitchOffset
+			var yaw = -180.0f + yawPhase
+			while (yaw < 180.0f + yawPhase) {
 				val direction = HideonleafRays.look(yaw, pitch)
 				add(HideonleafRays.FanRay(yaw, pitch, direction[0], direction[1], direction[2]))
-				yaw += 22.5f
+				yaw += AOTV_FAN_YAW_STEP
 			}
 		}
 	}

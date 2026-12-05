@@ -29,7 +29,32 @@ internal object HideonleafItems {
 		mana = value
 		maxMana = match.groupValues[2].replace(",", "").toIntOrNull() ?: -1
 		manaAtMs = System.currentTimeMillis()
+		observeRegen(value, manaAtMs)
 		observeCost(value)
+	}
+
+	// Regeneration, learned from rising action-bar mana (the bar repeats values between regen pulses: only changes count).
+	private var regenPerTick = -1.0
+	private var regenLastMana = -1
+	private var regenLastMs = 0L
+
+	/** Mana regenerated per client tick: learned from the action bar, else Hypixel's base 2 % of the maximum per second. */
+	fun manaRegenPerTick(): Double = when {
+		regenPerTick > 0.0 -> regenPerTick
+		maxMana > 0 -> maxMana * DEFAULT_REGEN_FRACTION_PER_SECOND / 20.0
+		else -> 1.0
+	}
+
+	private fun observeRegen(value: Int, now: Long) {
+		if (value == regenLastMana) return
+		val elapsed = now - regenLastMs
+		// A capped value (full mana) or a drop (a teleport) says nothing about the regen rate.
+		if (regenLastMana >= 0 && value > regenLastMana && (maxMana <= 0 || value < maxMana) && elapsed in REGEN_MIN_SAMPLE_MS..REGEN_MAX_SAMPLE_MS) {
+			val sample = ((value - regenLastMana) * 50.0 / elapsed).coerceIn(REGEN_MIN_PER_TICK, REGEN_MAX_PER_TICK)
+			regenPerTick = if (regenPerTick < 0.0) sample else regenPerTick + (sample - regenPerTick) * REGEN_SMOOTHING
+		}
+		regenLastMana = value
+		regenLastMs = now
 	}
 
 	// Real costs, learned from the mana drop after confirmed teleports (lore may show unreduced costs).
@@ -123,4 +148,10 @@ internal object HideonleafItems {
 	private const val MIN_OBSERVED_COST = 5
 	private const val MAX_OBSERVED_COST = 400
 	private const val MAX_OBSERVATIONS = 5
+	private const val DEFAULT_REGEN_FRACTION_PER_SECOND = 0.02
+	private const val REGEN_MIN_SAMPLE_MS = 300L
+	private const val REGEN_MAX_SAMPLE_MS = 3_000L
+	private const val REGEN_MIN_PER_TICK = 0.05
+	private const val REGEN_MAX_PER_TICK = 50.0
+	private const val REGEN_SMOOTHING = 0.3
 }

@@ -154,6 +154,8 @@ internal object HideonleafRotation {
 	const val FIGHT_SLACK = 4.0f
 	/** Drift while looking around at a scouting vantage. */
 	const val LOOK_SLACK = 1.2f
+	/** Drift while idling between hops (planning, waiting for mana): the camera never rests dead-still. */
+	const val IDLE_SLACK = 0.8f
 
 	private const val EASE_CUBIC = 0
 	private const val EASE_QUINT = 1
@@ -280,6 +282,16 @@ internal object HideonleafRotation {
 
 	fun clear() {
 		active = false
+	}
+
+	/**
+	 * Turns a precise (or no) aim into a loose one around the same base rotation, so an idling camera keeps its small
+	 * drift instead of resting dead-still. A running loose aim is kept as it is. The next precise [setTarget] starts
+	 * from wherever the drift has taken the camera.
+	 */
+	fun loosen(player: LocalPlayer, slack: Float) {
+		if (active && this.slack > 0.0f) return
+		setTarget(player, if (active) targetYaw else player.yRot, if (active) targetPitch else player.xRot, slack = slack)
 	}
 
 	/** True when the move has finished; a precise aim additionally needs the camera exactly on the target. */

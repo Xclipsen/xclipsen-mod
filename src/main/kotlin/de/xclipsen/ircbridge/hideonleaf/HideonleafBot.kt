@@ -169,6 +169,8 @@ object HideonleafBot {
 	private var preTurned = false
 	/** Sneak stays held from an etherwarp click through its landing into the next etherwarp (no unsneak/sneak flip). */
 	private var carrySneak = false
+	/** Per-hop seed of the varied aim point (etherwarp face point, transmission offset); stable across re-aims of one hop. */
+	private var aimSeed = 1L
 
 	// Entry and escape.
 	private var enterStartTick = 0L
@@ -924,12 +926,14 @@ object HideonleafBot {
 		val request = buildPlanRequest(player, aotv, goal, budgetMs, heuristicWeight)
 		val start = request.start
 		pendingRequest = request
+		// The camera keeps a small drift while the planner runs instead of resting dead-still on the last aim.
+		HideonleafRotation.loosen(player, HideonleafRotation.IDLE_SLACK)
 		HideonleafDebug.log {
 			"PLAN#${request.id} request for $label from ${HideonleafDebug.xyz(player.x, player.y, player.z)} cell=${HideonleafDebug.cell(start)} " +
 				"goal=${goal.kind}[${goal.x},${goal.y},${goal.z}]${if (goal.radius > 0.0) " r=${HideonleafDebug.d2(goal.radius)}" else ""} " +
 				"ether=${request.allowEther}/${HideonleafDebug.d2(request.etherRange)} aotv=${HideonleafDebug.d2(request.aotvRange)} " +
 				"blocked=${request.blocked.size} banned=${request.bannedEdges.size} walkCost=${HideonleafDebug.d2(request.walkCostPerBlock)} " +
-				"budget=${request.budgetMs}ms weight=${HideonleafDebug.d2(request.heuristicWeight)}"
+				"budget=${request.budgetMs}ms weight=${HideonleafDebug.d2(request.heuristicWeight)} ${manaText(request)}"
 		}
 		setState(State.PLANNING, "plan #${request.id}")
 		val submitted = HideonleafPathPlanner.submit(request, HideonleafWorldSnapshot.newView()) { plan -> onPlan(plan) }
@@ -963,8 +967,38 @@ object HideonleafBot {
 			etherwarpManaCost = aotv.etherwarpManaCost,
 			transmissionManaCost = aotv.transmissionManaCost,
 			budgetMs = budgetMs,
+			mana = HideonleafItems.currentMana(),
+			maxMana = HideonleafItems.maxMana,
+			manaRegenPerTick = HideonleafItems.manaRegenPerTick(),
+			// The escape after the entry needs a teleport too: keep one etherwarp's worth back.
+			manaReserve = if (aotv.etherwarp) aotv.etherwarpManaCost else aotv.transmissionManaCost,
 			heuristicWeight = heuristicWeight,
 		)
+	}
+
+	/** Mana state a plan request is priced with: mana, regen, reserve and the per-mana price in ticks at the start. */
+	private fun manaText(request: HideonleafPlanRequest): String {
+		if (!request.manaAware) return "mana=unknown(flat ${HideonleafPlanRequest.MANA_TICKS}t/mana)"
+		return "mana=${request.mana}/${request.maxMana} regen=${HideonleafDebug.d2(request.manaRegenPerTick)}/t reserve=${request.manaReserve} " +
+			"price=${String.format(Locale.ROOT, "%.3f", request.manaPrice(request.manaHeadroom))}t/mana(flat ${HideonleafPlanRequest.MANA_TICKS})"
+	}
+
+	/**
+	 * Debug: how mana shaped the route. A surcharge means the rising mana price made etherwarps dearer than their
+	 * flat cost, i.e. the instant transmissions in this route were chosen (partly) to save mana.
+	 */
+	private fun debugPlanMana(plan: HideonleafPlan, request: HideonleafPlanRequest): String {
+		val ethers = plan.steps.count { it.kind == HideonleafStepKind.ETHER }
+		val transmissions = plan.steps.count { it.kind == HideonleafStepKind.AOTV }
+		val pressure = request.manaAware && plan.manaSurchargeTicks > MANA_PRESSURE_LOG_TICKS
+		val verdict = when {
+			!request.manaAware -> "mana unknown: flat price, route by time only"
+			!pressure -> "no mana pressure: route by time"
+			transmissions > 0 -> "mana pressure: route favours $transmissions AOTV over etherwarp to save mana"
+			else -> "mana pressure, but no cheaper AOTV route found"
+		}
+		return "MANA plan#${plan.id}: ETHER=$ethers AOTV=$transmissions spends=${plan.manaSpent} " +
+			"surcharge=${HideonleafDebug.d2(plan.manaSurchargeTicks)}t ${manaText(request)} -> $verdict"
 	}
 
 	// ── Pre-planning the next target during the last bullet ───────────
@@ -1074,6 +1108,7 @@ object HideonleafBot {
 		}
 		pendingRequest = null
 		HideonleafDebug.log { debugPlan(plan, request) }
+		if (plan.steps.any { it.kind != HideonleafStepKind.WALK }) HideonleafDebug.log { debugPlanMana(plan, request) }
 		lastPlanSteps = plan.steps.size
 		lastPlanComplete = plan.complete
 		lastPlanMs = plan.millis
@@ -1260,6 +1295,7 @@ object HideonleafBot {
 		aimValid = false
 		settledTicks = 0
 		settleTarget = settleTicksFor(next.kind)
+		aimSeed = Random.nextLong() or 1L
 		preTurned = false
 		aimAttempts = 0
 		correctTicks = 0
@@ -1294,6 +1330,9 @@ object HideonleafBot {
 		waitingForMana = mana in 0 until cost
 		HideonleafDebug.changed("waitMana", waitingForMana) { "PAUSE waitingForMana=$waitingForMana mana=$mana cost=$cost" }
 		if (waitingForMana) {
+			// Idle while the mana refills: a loose drift instead of a dead-still camera; the aim is redone afterwards.
+			aimValid = false
+			HideonleafRotation.loosen(player, HideonleafRotation.IDLE_SLACK)
 			markProgress()
 			return
 		}
@@ -1421,25 +1460,35 @@ object HideonleafBot {
 		val cells = HideonleafRays.levelCells(level)
 		if (current.kind == HideonleafStepKind.ETHER) {
 			val eyeY = player.y + HideonleafRays.SNEAK_EYE_HEIGHT
-			val aim = HideonleafRays.aimAt(cells, player.x, eyeY, player.z, current.target, aotv.etherwarpRange) ?: return false
+			// A per-hop point around the face centre (still robust), not the exact centre every time.
+			val aim = HideonleafRays.aimAt(cells, player.x, eyeY, player.z, current.target, aotv.etherwarpRange, aimSeed) ?: return false
 			aimYaw = aim[0]
 			aimPitch = aim[1]
 			return true
 		}
 		val expected = current.landing ?: return false
+		// First a small per-hop offset from the planned rotation (no two hops share its exact angles), then the grid.
+		val random = java.util.Random(aimSeed)
+		val jitterYaw = (random.nextFloat() - 0.5f) * 2.0f * AOTV_AIM_JITTER
+		val jitterPitch = (random.nextFloat() - 0.5f) * 2.0f * AOTV_AIM_JITTER * 0.7f
+		if (tryTransmissionAim(cells, player, current.yaw + jitterYaw, current.pitch + jitterPitch, expected, aotv)) return true
 		for (yawOffset in AIM_OFFSETS) {
 			for (pitchOffset in AIM_OFFSETS) {
-				val yaw = current.yaw + yawOffset
-				val pitch = (current.pitch + pitchOffset).coerceIn(-90.0f, 90.0f)
-				val landing = predictTransmission(cells, player, yaw, pitch, aotv) ?: continue
-				if (closeTo(landing, expected, AOTV_LANDING_TOLERANCE)) {
-					aimYaw = yaw
-					aimPitch = pitch
-					return true
-				}
+				if (tryTransmissionAim(cells, player, current.yaw + yawOffset, current.pitch + pitchOffset, expected, aotv)) return true
 			}
 		}
 		return false
+	}
+
+	private fun tryTransmissionAim(
+		cells: HideonleafCells, player: LocalPlayer, yaw: Float, rawPitch: Float, expected: DoubleArray, aotv: HideonleafItems.Aotv,
+	): Boolean {
+		val pitch = rawPitch.coerceIn(-90.0f, 90.0f)
+		val landing = predictTransmission(cells, player, yaw, pitch, aotv) ?: return false
+		if (!closeTo(landing, expected, AOTV_LANDING_TOLERANCE)) return false
+		aimYaw = yaw
+		aimPitch = pitch
+		return true
 	}
 
 	private fun validateCurrentAim(player: LocalPlayer, current: HideonleafStep, aotv: HideonleafItems.Aotv): Boolean {
@@ -1574,10 +1623,18 @@ object HideonleafBot {
 		}
 	}
 
-	/** Settled ticks before a teleport click: 1 for an etherwarp (exact block raycast), 2 for a transmission; sometimes one more. */
+	/**
+	 * Settled ticks before a teleport click: 1 for an etherwarp (exact block raycast), 2 for a transmission; sometimes
+	 * one more, rarely two (a human's click lands a little after the crosshair stops, not always on the same tick).
+	 */
 	private fun settleTicksFor(kind: HideonleafStepKind): Int {
 		val base = if (kind == HideonleafStepKind.ETHER) SETTLED_TICKS_ETHER else SETTLED_TICKS_AOTV
-		return if (Random.nextDouble() < SETTLE_EXTRA_TICK_CHANCE) base + 1 else base
+		val roll = Random.nextDouble()
+		return when {
+			roll < SETTLE_TWO_EXTRA_TICKS_CHANCE -> base + 2
+			roll < SETTLE_TWO_EXTRA_TICKS_CHANCE + SETTLE_EXTRA_TICK_CHANCE -> base + 1
+			else -> base
+		}
 	}
 
 	// ── Entry: stand in the shulker, jump, escape ──────────────────────
@@ -3495,7 +3552,8 @@ object HideonleafBot {
 	/** Settled ticks before a teleport click (the rotation has been sent by then); +1 with [SETTLE_EXTRA_TICK_CHANCE]. */
 	private const val SETTLED_TICKS_ETHER = 1
 	private const val SETTLED_TICKS_AOTV = 2
-	private const val SETTLE_EXTRA_TICK_CHANCE = 0.2
+	private const val SETTLE_EXTRA_TICK_CHANCE = 0.25
+	private const val SETTLE_TWO_EXTRA_TICKS_CHANCE = 0.07
 	/** Ticks after the teleport click before the camera turns towards the next hop (see [preTurnNextHop]). */
 	private const val PRETURN_DELAY_TICKS = 2
 	private const val SNEAK_HOLD_AFTER_CLICK_TICKS = 3
@@ -3508,6 +3566,10 @@ object HideonleafBot {
 	private const val AOTV_LAND_TIMEOUT_TICKS = 20
 	private const val AOTV_LANDING_TOLERANCE = 0.5
 	private val AIM_OFFSETS = floatArrayOf(0.0f, 2.0f, -2.0f, 4.0f, -4.0f)
+	/** Max per-hop yaw offset (pitch 0.7x) tried first on a transmission aim; the landing must still match. */
+	private const val AOTV_AIM_JITTER = 1.5f
+	/** Mana surcharge (ticks) above which a plan's route counts as shaped by mana in the debug line. */
+	private const val MANA_PRESSURE_LOG_TICKS = 0.5
 	private const val VANILLA_WALK_SPEED = 0.1
 	/** Ground blocks per tick per movement-speed point while sprinting (vanilla 0.1 sprints ~0.28 b/t). */
 	private const val GROUND_BLOCKS_PER_SPEED = 2.8
