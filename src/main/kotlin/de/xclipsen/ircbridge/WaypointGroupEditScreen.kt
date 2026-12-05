@@ -1,0 +1,112 @@
+package de.xclipsen.ircbridge
+
+import net.minecraft.client.gui.GuiGraphicsExtractor
+import net.minecraft.client.gui.components.AbstractWidget
+import net.minecraft.client.gui.components.EditBox
+import net.minecraft.client.gui.screens.Screen
+import net.minecraft.network.chat.Component
+
+class WaypointGroupEditScreen(
+	private val parent: WaypointScreen,
+	initial: XclipsenWaypointGroup,
+	private val onSave: (XclipsenWaypointGroup) -> Unit,
+) : Screen(Component.literal("Waypoint Group Settings")) {
+	private val working = initial.copy()
+	private val subtitle = initial.name.ifBlank { null }
+	private var status = ""
+	private val form = WaypointForm(LABELS, MAX_PANEL_WIDTH, MAX_PANEL_HEIGHT)
+
+	private lateinit var nameField: EditBox
+	private lateinit var orderedButton: XclipsenChipButton
+	private lateinit var wallsToggle: XclipsenToggleButton
+	private lateinit var typeButton: XclipsenChipButton
+	private lateinit var cancelButton: XclipsenChipButton
+	private lateinit var applyButton: XclipsenChipButton
+
+	override fun init() {
+		super.init()
+		nameField = addRenderableWidget(
+			EditBox(font, 0, 0, 200, XclipsenUiTokens.CONTROL_HEIGHT, Component.literal("Group name")).also {
+				it.setMaxLength(WaypointFeature.MAX_GROUP_NAME_LENGTH)
+				it.value = working.name
+				it.setHint(Component.literal("Group name"))
+				it.setBordered(true)
+			},
+		)
+		orderedButton = addRenderableWidget(
+			XclipsenChipButton(
+				{ if (working.ordered) "Ordered" else "Normal" },
+				{ working.ordered = !working.ordered },
+				tooltip = "Click to switch between a normal and an ordered group.",
+			),
+		)
+		wallsToggle = addRenderableWidget(
+			XclipsenToggleButton(
+				{ WaypointScreenUi.onOff(working.renderThroughWalls) },
+				{ working.renderThroughWalls },
+				{ working.renderThroughWalls = it },
+			),
+		)
+		typeButton = addRenderableWidget(
+			XclipsenChipButton(
+				{ XclipsenWaypointType.from(working.waypointType).displayName },
+				{ working.waypointType = XclipsenWaypointType.from(working.waypointType).next().serializedName },
+				tooltip = "Click to cycle the waypoint type.",
+			),
+		)
+		cancelButton = addRenderableWidget(XclipsenChipButton.text("Cancel") { onClose() })
+		applyButton = addRenderableWidget(XclipsenChipButton.text("Apply", XclipsenChipButton.Style.PRIMARY) { save() })
+		layoutWidgets()
+	}
+
+	override fun isPauseScreen(): Boolean = false
+
+	// Resizing or returning from a child screen only re-lays out the existing widgets so typed values survive.
+	override fun repositionElements() {
+		layoutWidgets()
+	}
+
+	override fun onClose() {
+		minecraft.setScreen(parent)
+	}
+
+	override fun extractRenderState(context: GuiGraphicsExtractor, mouseX: Int, mouseY: Int, delta: Float) {
+		val frame = form.frame(font, width, height)
+		form.drawBehindWidgets(context, font, width, height, frame, title.string, subtitle, status, cancelButton.x)
+		super.extractRenderState(context, mouseX, mouseY, delta)
+	}
+
+	override fun mouseScrolled(mouseX: Double, mouseY: Double, horizontalAmount: Double, verticalAmount: Double): Boolean {
+		if (form.mouseScrolled(form.frame(font, width, height), mouseX, mouseY, verticalAmount)) {
+			layoutWidgets()
+			return true
+		}
+		return super.mouseScrolled(mouseX, mouseY, horizontalAmount, verticalAmount)
+	}
+
+	private fun layoutWidgets() {
+		val frame = form.frame(font, width, height)
+		form.clampScroll(frame)
+		val rows: List<AbstractWidget> = listOf(nameField, orderedButton, wallsToggle, typeButton)
+		for ((index, widget) in rows.withIndex()) form.place(frame, index, widget)
+		XclipsenScreenChrome.layoutFooter(frame.right, frame.bottom, cancelButton, applyButton)
+	}
+
+	private fun save() {
+		val name = nameField.value.filterNot(Char::isISOControl).replace(Regex("\\s+"), " ").trim()
+		if (name.isBlank()) {
+			status = "Group name cannot be empty."
+			return
+		}
+		working.name = name.take(WaypointFeature.MAX_GROUP_NAME_LENGTH)
+		working.waypointType = XclipsenWaypointType.from(working.waypointType).serializedName
+		onSave(working.copy())
+		minecraft.setScreen(parent)
+	}
+
+	private companion object {
+		const val MAX_PANEL_WIDTH = 470
+		const val MAX_PANEL_HEIGHT = 230
+		val LABELS = listOf("Group name", "Group type", "Through walls", "Waypoint type")
+	}
+}
