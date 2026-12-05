@@ -114,6 +114,8 @@ object HideonleafSimulation {
 
 	private class Fight(val shulker: ActiveShulker, val playerId: UUID, val armedTick: Int) {
 		var opened = false
+		/** Server tick of the pending open push, -1 when none is due. */
+		var pushTick = -1
 		var hits = 0
 		var bulletsFired = 0
 		var nextBulletTick = armedTick + SimSettings.FIRST_BULLET_DELAY.value
@@ -624,6 +626,39 @@ object HideonleafSimulation {
 		}
 	}
 
+	/**
+	 * The Hypixel open push ([SimSettings.OPEN_PUSH_UP], [SimSettings.OPEN_PUSH_SIDEWAYS]): a player standing on or in
+	 * the opening shell gets a server position correction up and a little sideways, into the first free spot of a
+	 * few random directions (no free spot: straight up only).
+	 */
+	private fun applyOpenPush(level: ServerLevel, player: ServerPlayer, shulker: Shulker) {
+		val up = SimSettings.OPEN_PUSH_UP.value
+		val side = SimSettings.OPEN_PUSH_SIDEWAYS.value
+		if (up <= 0.0 && side <= 0.0) return
+		val shell = openShellBox(shulker)
+		val feet = player.position()
+		val touching = player.boundingBox.intersects(shell.inflate(0.05, 0.6, 0.05))
+		if (!touching) return
+		val baseY = maxOf(feet.y, shell.maxY) + up
+		val dimensions = player.boundingBox.move(feet.scale(-1.0))
+		var destination = Vec3(feet.x, baseY, feet.z)
+		val start = random.nextDouble() * Math.PI * 2.0
+		for (attempt in 0 until 6) {
+			val angle = start + attempt * Math.PI / 3.0
+			val distance = side * (0.5 + 0.5 * random.nextDouble())
+			val candidate = Vec3(feet.x + kotlin.math.cos(angle) * distance, baseY, feet.z + kotlin.math.sin(angle) * distance)
+			if (level.noCollision(player, dimensions.move(candidate))) {
+				destination = candidate
+				break
+			}
+		}
+		AotvSimulation.teleport(player, destination)
+		LOGGER.info(
+			"[HideonleafSim] Open push: {} from {} to {} (shell top {})",
+			player.plainTextName, fmt(feet), fmt(destination), "%.2f".format(shell.maxY),
+		)
+	}
+
 	/** Volume of the fully opened shell; opening while the player is inside it would push the player up. */
 	private fun openShellBox(shulker: Shulker): AABB = Shulker.getProgressAabb(1f, Direction.UP, 1f, shulker.position())
 
@@ -683,7 +718,12 @@ object HideonleafSimulation {
 		if (!current.opened) {
 			setPeek(shulker, SimSettings.OPEN_PEEK.value)
 			current.opened = true
+			current.pushTick = now + SimSettings.OPEN_PUSH_DELAY.value
 			LOGGER.info("[HideonleafSim] Hideonleaf #{} opened", current.shulker.spawnIndex)
+		}
+		if (current.pushTick in 0..now) {
+			current.pushTick = -1
+			applyOpenPush(level, player, shulker)
 		}
 
 		val bullet = current.bullet
