@@ -95,6 +95,10 @@ class XclipsenTestmod : ModInitializer {
 	private fun useAspectOfTheVoid(player: Player, level: Level, hand: InteractionHand): InteractionResult {
 		if (level.isClientSide() || !TestWorld.active || player !is ServerPlayer) return InteractionResult.PASS
 		val stack = player.getItemInHand(hand)
+		if (SkyblockItems.skyblockId(stack) == SkyblockItems.SIM_MENU) {
+			SimMenu.open(player)
+			return InteractionResult.SUCCESS
+		}
 		if (SkyblockItems.skyblockId(stack) != SkyblockItems.ASPECT_OF_THE_VOID) {
 			return if (hand == InteractionHand.MAIN_HAND && HideonleafSimulation.onUseClick(player)) InteractionResult.SUCCESS else InteractionResult.PASS
 		}

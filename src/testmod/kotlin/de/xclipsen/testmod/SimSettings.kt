@@ -304,6 +304,13 @@ object SimSettings {
 	/** The user's Hypixel Speed stat: 400 = attribute 0.4, four times vanilla walking speed. */
 	val SPEED = int("speed", Category.PLAYER, 400, 100, 500, "", "Hypixel Speed stat given with the kit (100 = vanilla).")
 
+	/** Test helpers, not Hypixel behavior: off by default. */
+	val JUMP_BOOST = int("jumpBoost", Category.PLAYER, 0, 0, 5, "level", "Hidden infinite Jump Boost of this level on every player; 0 = off.")
+
+	val NIGHT_VISION = bool("nightVision", Category.PLAYER, false, "Hidden infinite Night Vision on every player.")
+
+	val FLIGHT = bool("flight", Category.PLAYER, false, "Survival players may fly (double-jump), like creative.")
+
 	// ── Lag ─────────────────────────────────────────────────────────────
 
 	/** 0 = singleplayer timing. Hypixel answers AOTV and bullet clicks about 2–3 ticks late. */

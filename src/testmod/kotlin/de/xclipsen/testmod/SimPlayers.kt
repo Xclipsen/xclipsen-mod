@@ -1,8 +1,10 @@
 package de.xclipsen.testmod
 
+import net.minecraft.core.Holder
 import net.minecraft.server.MinecraftServer
 import net.minecraft.server.level.ServerPlayer
 import net.minecraft.world.damagesource.DamageSource
+import net.minecraft.world.effect.MobEffect
 import net.minecraft.world.effect.MobEffectInstance
 import net.minecraft.world.effect.MobEffects
 import net.minecraft.world.entity.Entity
@@ -23,6 +25,7 @@ object SimPlayers {
 		if (SimSettings.AUTO_KIT.value) SkyblockItems.giveKit(player)
 		AotvSimulation.setMana(player, AotvSimulation.MAX_MANA)
 		applyTreeEffects(player)
+		applyTestHelpers(player)
 	}
 
 	/** After a death the player respawns at the Galatea landing; re-kit them like a fresh join. */
@@ -30,6 +33,7 @@ object SimPlayers {
 		if (!TestWorld.active) return
 		// A death clears every effect; put the tree effects back regardless of the kit setting.
 		applyTreeEffects(player)
+		applyTestHelpers(player)
 		if (alive || !SimSettings.AUTO_KIT.value) return
 		SkyblockItems.giveKit(player)
 		AotvSimulation.setMana(player, AotvSimulation.MAX_MANA)
@@ -60,7 +64,31 @@ object SimPlayers {
 		server.playerList.players.forEach {
 			applySpeed(it)
 			applyTreeEffects(it)
+			applyTestHelpers(it)
 		}
+	}
+
+	/** [SimSettings.JUMP_BOOST], [SimSettings.NIGHT_VISION] and [SimSettings.FLIGHT]; only infinite (sim) effects are removed. */
+	fun applyTestHelpers(player: ServerPlayer) {
+		setInfiniteEffect(player, MobEffects.JUMP_BOOST, SimSettings.JUMP_BOOST.value - 1)
+		setInfiniteEffect(player, MobEffects.NIGHT_VISION, if (SimSettings.NIGHT_VISION.value) 0 else -1)
+		val abilities = player.abilities
+		val mayFly = SimSettings.FLIGHT.value || player.isCreative || player.isSpectator
+		if (abilities.mayfly == mayFly) return
+		abilities.mayfly = mayFly
+		if (!mayFly) abilities.flying = false
+		player.onUpdateAbilities()
+	}
+
+	/** Hidden infinite [effect] with [amplifier]; a negative amplifier removes an infinite one. */
+	private fun setInfiniteEffect(player: ServerPlayer, effect: Holder<MobEffect>, amplifier: Int) {
+		val current = player.getEffect(effect)
+		if (amplifier < 0) {
+			if (current?.isInfiniteDuration == true) player.removeEffect(effect)
+			return
+		}
+		if (current?.isInfiniteDuration == true && current.amplifier == amplifier) return
+		player.addEffect(MobEffectInstance(effect, MobEffectInstance.INFINITE_DURATION, amplifier, false, false, false))
 	}
 
 	/** Adds the tree effects with [SimSettings.TREE_MINING_FATIGUE], otherwise removes only infinite ones (the sim's). */

@@ -129,7 +129,8 @@ object TreeSimulation {
 		val woodIndices: IntArray = (0 until size).filter { wood[it] }.toIntArray()
 		val woodCount = woodIndices.size
 		val nonWoodIndices: IntArray = (0 until size).filterNot { wood[it] }.toIntArray()
-		private val index = HashMap<Long, Int>(size * 2).apply { for (i in 0 until size) put(BlockPos.asLong(dx[i], dy[i], dz[i]), i) }
+		// Not `apply { 0 until size }`: inside apply `size` is the (empty) map's size.
+		private val index = HashMap<Long, Int>(size * 2).also { map -> for (i in 0 until size) map[BlockPos.asLong(dx[i], dy[i], dz[i])] = i }
 		val axisDistance = DoubleArray(size) { sqrt((dx[it] * dx[it] + dz[it] * dz[it]).toDouble()) }
 
 		/** Wood indices in the 26-neighbourhood of each wood block (empty for leaves). */

@@ -17,10 +17,14 @@ object SkyblockItems {
 	const val ASPECT_OF_THE_VOID = "ASPECT_OF_THE_VOID"
 	const val COW_HELMET = "COW_HELMET"
 	const val HELIX_CHOPPER = "MOONGLADE_HELIX_CHOPPER"
+
+	/** Sim-only: the Nether Star that opens [SimMenu]. */
+	const val SIM_MENU = "XCLIPSEN_SIM_MENU"
 	const val DEFAULT_TUNED_TRANSMISSION = 4
 
 	private const val FORAGING_SLOT = 0
 	private const val AOTV_SLOT = 2
+	private const val SIM_MENU_SLOT = 8
 
 	fun skyblockId(stack: ItemStack): String =
 		stack.get(DataComponents.CUSTOM_DATA)?.copyTag()?.getStringOr("id", "") ?: ""
@@ -35,6 +39,7 @@ object SkyblockItems {
 		SimPlayers.applySpeed(player)
 		player.inventory.setItem(FORAGING_SLOT, helixChopper())
 		player.inventory.setItem(AOTV_SLOT, aspectOfTheVoid())
+		player.inventory.setItem(SIM_MENU_SLOT, simMenuStar())
 		setHelmet(player, true)
 	}
 
@@ -80,6 +85,14 @@ object SkyblockItems {
 	)
 
 	/** Slot 1 foraging axe; the bot right-clicks Hideonleaf bullets with it. */
+	private fun simMenuStar(): ItemStack = item(
+		Items.NETHER_STAR,
+		"Sim Settings",
+		ChatFormatting.GREEN,
+		CompoundTag().apply { putString("id", SIM_MENU) },
+		listOf("§7Speed, Jump Boost, flight, trees,", "§7time and more for the test world.", "", "§eRight-click to open"),
+	)
+
 	private fun helixChopper(): ItemStack = item(
 		Items.DIAMOND_AXE,
 		"Moonglade Helix Chopper",
