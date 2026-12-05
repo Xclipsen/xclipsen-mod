@@ -5,8 +5,22 @@ import it.unimi.dsi.fastutil.longs.LongOpenHashSet
 import net.minecraft.core.BlockPos
 import net.minecraft.util.Mth
 import kotlin.math.abs
+import kotlin.math.ceil
 import kotlin.math.floor
 import kotlin.math.sqrt
+
+/**
+ * Rules an escape landing must meet: feet [minDistance]..[maxDistance] blocks horizontally from the shulker centre,
+ * standing at most [maxRise] cells above the shulker cell floor, and (when [needsSight]) a standing eye that sees the
+ * shulker centre.
+ */
+internal class HideonleafEscapeBand(
+	val name: String,
+	val minDistance: Double,
+	val maxDistance: Double,
+	val maxRise: Int,
+	val needsSight: Boolean,
+)
 
 /** kind is AOTV or ETHER; target is the etherwarp target block for ETHER, else HideonleafRays.NONE. Landing = predicted feet position. */
 internal class HideonleafEscapeAim(
@@ -17,21 +31,28 @@ internal class HideonleafEscapeAim(
 	val landingY: Double,
 	val landingZ: Double,
 	val target: Long,
+	val band: HideonleafEscapeBand,
 )
 
 /**
- * Escape teleport out of a Hideonleaf's cell. A landing qualifies when its feet are 4–8 blocks horizontally from the
- * shulker centre, at most on the shulker cell floor (same level or lower), it stands or settles within [MAX_FALL]
- * blocks, the standing eye sees the shulker centre and no feet/head/fall cell is a shulker cell.
+ * Escape teleport out of a Hideonleaf's cell, tried band by band until one works:
+ * 1. [STRICT]: 4–8 blocks, same level or lower, line of sight (the Hypixel fight position), instant transmission first,
+ *    then etherwarp;
+ * 2. [WIDE]: 3–9 blocks and up to one cell higher (instant transmission), then [ETHER_WIDE]: an etherwarp 4–10 blocks;
+ * 3. [ANY]: 3–10 blocks, up to one cell higher, no line of sight. Only when nothing at all qualifies is there no escape.
  *
- * Instant transmission is searched first on a fixed yaw × pitch grid (the yaws next to the current look first, then
- * bit-reversed, so a grid cut short by the budget still covers all directions). Candidates score by distance to 5.5,
- * blocks below the shulker level, fall and rotation from the optional current look. The best few are checked for
- * robustness (±2° yaw and pitch must qualify too) and pay per failing neighbour, so a tiny aim error cannot turn the
- * escape into a full-range teleport. A robust great candidate returns immediately. Etherwarp onto a block in the
- * same band is the fallback. Runs on the client thread; the grid stops after [BUDGET_NANOS].
+ * The instant-transmission grid (32 yaws × 11 pitches, the yaws next to the current look first) is predicted once per
+ * search and scored per band. Candidates score by distance to 5.5, height change, fall and rotation from the current
+ * look; the best few are checked for robustness (±2° yaw and pitch must qualify in the same band too) and pay per
+ * failing neighbour, so a tiny aim error cannot turn the escape into a full-range teleport. Runs on the client thread;
+ * the grid stops after [BUDGET_NANOS] (a fixed order keeps repeated searches from the same spot consistent).
  */
 internal object HideonleafEscape {
+	val STRICT = HideonleafEscapeBand("strict", 4.0, 8.0, 0, true)
+	val WIDE = HideonleafEscapeBand("wide", 3.0, 9.0, 1, true)
+	val ETHER_WIDE = HideonleafEscapeBand("ether-wide", 4.0, 10.0, 1, true)
+	val ANY = HideonleafEscapeBand("any", 3.0, 10.0, 1, false)
+
 	fun find(
 		cells: HideonleafCells,
 		feetX: Double,
@@ -46,9 +67,63 @@ internal object HideonleafEscape {
 		blocked: LongOpenHashSet,
 		lookYaw: Float = Float.NaN,
 		lookPitch: Float = Float.NaN,
+		allowEther: Boolean = true,
 	): HideonleafEscapeAim? {
 		val search = Search(CachedCells(cells), feetX, feetY, feetZ, eyeHeight, shulkerX, shulkerY, shulkerZ, aotvRange, blocked, lookYaw, lookPitch)
-		return search.aotv(System.nanoTime() + BUDGET_NANOS) ?: search.ether(etherRange)
+		search.predictGrid(System.nanoTime() + BUDGET_NANOS)
+		return search.aotv(STRICT)
+			?: (if (allowEther) search.ether(STRICT, etherRange) else null)
+			?: search.aotv(WIDE)
+			?: (if (allowEther) search.ether(ETHER_WIDE, etherRange) else null)
+			?: search.aotv(ANY)
+			?: (if (allowEther) search.ether(ANY, etherRange) else null)
+	}
+
+	/** Whether a predicted landing (feet position right after the teleport) qualifies in [band]. */
+	fun qualifies(
+		cells: HideonleafCells,
+		landing: DoubleArray,
+		shulkerX: Double,
+		shulkerY: Double,
+		shulkerZ: Double,
+		band: HideonleafEscapeBand,
+		blocked: LongOpenHashSet,
+	): Boolean = !landingScore(cells, landing[0], landing[1], landing[2], shulkerX, shulkerY, shulkerZ, band, blocked).isNaN()
+
+	/** Shulker cell floor. Hypixel Hideonleafs are tiny, so the box centre sits only a little above the floor; an open full-size shell rises to +0.75. */
+	private fun floorY(shulkerY: Double): Int = floor(shulkerY - SHELL_CENTER_MARGIN).toInt()
+
+	/** Landing score in [band] (lower is better), or NaN when the landing does not qualify. */
+	private fun landingScore(
+		cells: HideonleafCells,
+		x: Double,
+		y: Double,
+		z: Double,
+		shulkerX: Double,
+		shulkerY: Double,
+		shulkerZ: Double,
+		band: HideonleafEscapeBand,
+		blocked: LongOpenHashSet,
+	): Double {
+		val dx = x - shulkerX
+		val dz = z - shulkerZ
+		val horizontal = sqrt(dx * dx + dz * dz)
+		if (horizontal < band.minDistance || horizontal > band.maxDistance) return Double.NaN
+		val bx = floor(x).toInt()
+		val by = floor(y + 1.0E-6).toInt()
+		val bz = floor(z).toInt()
+		val standY = HideonleafRays.settle(cells, bx, by, bz, MAX_FALL) ?: return Double.NaN
+		val floorY = floorY(shulkerY)
+		val rise = standY - floorY
+		if (rise > band.maxRise || rise < -MAX_DROP) return Double.NaN
+		for (cy in standY..by + 1) {
+			if (blocked.contains(BlockPos.asLong(bx, cy, bz))) return Double.NaN
+		}
+		val eyeY = HideonleafRays.feetY(cells, bx, standY, bz) + HideonleafRays.STAND_EYE_HEIGHT
+		val sight = HideonleafRays.lineOfSight(cells, x, eyeY, z, shulkerX, shulkerY, shulkerZ)
+		if (band.needsSight && !sight) return Double.NaN
+		return abs(horizontal - IDEAL_DISTANCE) + (if (rise < 0) -rise * LOWER_COST else rise * RISE_COST) +
+			(by - standY) * FALL_COST + if (sight) 0.0 else NO_SIGHT_COST
 	}
 
 	private class Candidate(val yaw: Float, val pitch: Float, val score: Double, val landing: DoubleArray) {
@@ -69,61 +144,77 @@ internal object HideonleafEscape {
 		val lookYaw: Float,
 		val lookPitch: Float,
 	) {
-		/** Shulker cell floor. Hypixel Hideonleafs are tiny, so the box centre sits only a little above the floor; an open full-size shell rises to +0.75. */
-		val floorY = floor(shulkerY - SHELL_CENTER_MARGIN).toInt()
-		private var landing: DoubleArray? = null
+		val floorY = floorY(shulkerY)
+		private val gridYaw = FloatArray(YAW_ORDER.size * PITCHES.size)
+		private val gridPitch = FloatArray(gridYaw.size)
+		private val gridLanding = arrayOfNulls<DoubleArray>(gridYaw.size)
+		private var gridSize = 0
 
-		fun aotv(deadline: Long): HideonleafEscapeAim? {
-			val top = ArrayList<Candidate>(TOP_CANDIDATES + 1)
+		/** Predicts every grid rotation once (until [deadline]); the bands only re-score these landings. */
+		fun predictGrid(deadline: Long) {
 			val baseYaw = if (lookYaw.isNaN()) 0.0f else Mth.wrapDegrees(lookYaw)
-			grid@ for (offset in YAW_ORDER) {
+			for (offset in YAW_ORDER) {
 				val yaw = Mth.wrapDegrees(baseYaw + offset * YAW_STEP)
 				for (pitch in PITCHES) {
-					val score = evaluate(yaw, pitch)
-					if (score.isNaN()) continue
-					val total = score + rotationCost(yaw, pitch)
-					val candidate = Candidate(yaw, pitch, total, landing!!)
-					if (total < GREAT_SCORE) {
-						candidate.robust = robustness(yaw, pitch)
-						if (candidate.robust == NEIGHBOURS) return aim(candidate)
-					}
-					insert(top, candidate)
+					gridYaw[gridSize] = yaw
+					gridPitch[gridSize] = pitch
+					gridLanding[gridSize] = predict(yaw, pitch)
+					gridSize++
 				}
-				if (System.nanoTime() > deadline) break@grid
+				if (System.nanoTime() > deadline) break
+			}
+		}
+
+		fun aotv(band: HideonleafEscapeBand): HideonleafEscapeAim? {
+			val top = ArrayList<Candidate>(TOP_CANDIDATES + 1)
+			for (i in 0 until gridSize) {
+				val landing = gridLanding[i] ?: continue
+				val score = score(landing, band)
+				if (score.isNaN()) continue
+				val yaw = gridYaw[i]
+				val pitch = gridPitch[i]
+				val candidate = Candidate(yaw, pitch, score + rotationCost(yaw, pitch), landing)
+				if (candidate.score < GREAT_SCORE) {
+					candidate.robust = robustness(yaw, pitch, band)
+					if (candidate.robust == NEIGHBOURS) return aim(candidate, band)
+				}
+				insert(top, candidate)
 			}
 			var best: Candidate? = null
 			var bestScore = Double.MAX_VALUE
 			for (candidate in top) {
-				if (candidate.robust < 0) candidate.robust = robustness(candidate.yaw, candidate.pitch)
+				if (candidate.robust < 0) candidate.robust = robustness(candidate.yaw, candidate.pitch, band)
 				val score = candidate.score + (NEIGHBOURS - candidate.robust) * FRAGILE_COST
 				if (score < bestScore) {
 					bestScore = score
 					best = candidate
 				}
 			}
-			return best?.let(::aim)
+			return best?.let { aim(it, band) }
 		}
 
-		fun ether(etherRange: Double): HideonleafEscapeAim? {
+		fun ether(band: HideonleafEscapeBand, etherRange: Double): HideonleafEscapeAim? {
 			val eyeX = feetX
 			val eyeY = feetY + HideonleafRays.SNEAK_EYE_HEIGHT
 			val eyeZ = feetZ
 			val centerX = floor(shulkerX).toInt()
 			val centerZ = floor(shulkerZ).toInt()
-			val reach = MAX_DISTANCE.toInt() + 1
+			val reach = ceil(band.maxDistance).toInt() + 1
 			val found = ArrayList<Candidate>()
 			for (dx in -reach..reach) {
 				for (dz in -reach..reach) {
 					val x = centerX + dx
 					val z = centerZ + dz
-					for (y in floorY downTo floorY - MAX_ETHER_DROP) {
+					for (y in floorY + band.maxRise downTo floorY - MAX_ETHER_DROP) {
 						if (!HideonleafRays.isStandable(cells, x, y, z)) continue
 						val target = BlockPos.asLong(x, y - 1, z)
 						if (HideonleafRays.etherwarpLanding(cells, target) != BlockPos.asLong(x, y, z)) continue
-						val score = landingScore(x + 0.5, y.toDouble(), z + 0.5)
+						val landing = doubleArrayOf(x + 0.5, y.toDouble(), z + 0.5)
+						val score = score(landing, band)
 						if (score.isNaN()) continue
-						val rotation = HideonleafRays.rotationTo(eyeX, eyeY, eyeZ, x + 0.5, y.toDouble(), z + 0.5)
-						found += Candidate(rotation[0], rotation[1], score + rotationCost(rotation[0], rotation[1]), doubleArrayOf(x + 0.5, y.toDouble(), z + 0.5))
+						val feet = HideonleafRays.feetY(cells, x, y, z)
+						val rotation = HideonleafRays.rotationTo(eyeX, eyeY, eyeZ, x + 0.5, feet, z + 0.5)
+						found += Candidate(rotation[0], rotation[1], score + rotationCost(rotation[0], rotation[1]), landing)
 						break
 					}
 				}
@@ -133,44 +224,31 @@ internal object HideonleafEscape {
 				val landing = candidate.landing
 				val target = BlockPos.asLong(floor(landing[0]).toInt(), landing[1].toInt() - 1, floor(landing[2]).toInt())
 				val aim = HideonleafRays.aimAt(cells, eyeX, eyeY, eyeZ, target, etherRange) ?: continue
-				return HideonleafEscapeAim(HideonleafStepKind.ETHER, aim[0], aim[1], landing[0], landing[1], landing[2], target)
+				return HideonleafEscapeAim(HideonleafStepKind.ETHER, aim[0], aim[1], landing[0], landing[1], landing[2], target, band)
 			}
 			return null
 		}
 
-		/** Landing score of an instant transmission aim (NaN when it does not qualify); the landing is kept in [landing]. */
-		private fun evaluate(yaw: Float, pitch: Float): Double {
+		private fun predict(yaw: Float, pitch: Float): DoubleArray? {
 			val direction = HideonleafRays.look(yaw, pitch)
-			val predicted = HideonleafAotv.predict(cells, feetX, feetY, feetZ, eyeHeight, direction[0], direction[1], direction[2], aotvRange)
-				?: return Double.NaN
-			landing = predicted
-			return landingScore(predicted[0], predicted[1], predicted[2])
+			return HideonleafAotv.predict(cells, feetX, feetY, feetZ, eyeHeight, direction[0], direction[1], direction[2], aotvRange)
 		}
 
-		private fun robustness(yaw: Float, pitch: Float): Int {
+		private fun score(landing: DoubleArray, band: HideonleafEscapeBand): Double =
+			landingScore(cells, landing[0], landing[1], landing[2], shulkerX, shulkerY, shulkerZ, band, blocked)
+
+		private fun qualifies(yaw: Float, pitch: Float, band: HideonleafEscapeBand): Boolean {
+			val landing = predict(yaw, pitch) ?: return false
+			return !score(landing, band).isNaN()
+		}
+
+		private fun robustness(yaw: Float, pitch: Float, band: HideonleafEscapeBand): Int {
 			var count = 0
-			if (!evaluate(Mth.wrapDegrees(yaw + ROBUST_DEGREES), pitch).isNaN()) count++
-			if (!evaluate(Mth.wrapDegrees(yaw - ROBUST_DEGREES), pitch).isNaN()) count++
-			if (!evaluate(yaw, (pitch + ROBUST_DEGREES).coerceAtMost(90.0f)).isNaN()) count++
-			if (!evaluate(yaw, (pitch - ROBUST_DEGREES).coerceAtLeast(-90.0f)).isNaN()) count++
+			if (qualifies(Mth.wrapDegrees(yaw + ROBUST_DEGREES), pitch, band)) count++
+			if (qualifies(Mth.wrapDegrees(yaw - ROBUST_DEGREES), pitch, band)) count++
+			if (qualifies(yaw, (pitch + ROBUST_DEGREES).coerceAtMost(90.0f), band)) count++
+			if (qualifies(yaw, (pitch - ROBUST_DEGREES).coerceAtLeast(-90.0f), band)) count++
 			return count
-		}
-
-		private fun landingScore(x: Double, y: Double, z: Double): Double {
-			if (y > floorY + 0.5) return Double.NaN
-			val dx = x - shulkerX
-			val dz = z - shulkerZ
-			val horizontal = sqrt(dx * dx + dz * dz)
-			if (horizontal < MIN_DISTANCE || horizontal > MAX_DISTANCE) return Double.NaN
-			val bx = floor(x).toInt()
-			val by = floor(y + 1.0E-6).toInt()
-			val bz = floor(z).toInt()
-			val standY = HideonleafRays.settle(cells, bx, by, bz, MAX_FALL) ?: return Double.NaN
-			for (cy in standY..by + 1) {
-				if (blocked.contains(BlockPos.asLong(bx, cy, bz))) return Double.NaN
-			}
-			if (!HideonleafRays.lineOfSight(cells, x, standY + HideonleafRays.STAND_EYE_HEIGHT, z, shulkerX, shulkerY, shulkerZ)) return Double.NaN
-			return abs(horizontal - IDEAL_DISTANCE) + (floorY - standY) * LOWER_COST + (by - standY) * FALL_COST
 		}
 
 		private fun rotationCost(yaw: Float, pitch: Float): Double {
@@ -186,9 +264,11 @@ internal object HideonleafEscape {
 			if (top.size > TOP_CANDIDATES) top.removeAt(top.size - 1)
 		}
 
-		private fun aim(candidate: Candidate): HideonleafEscapeAim {
+		private fun aim(candidate: Candidate, band: HideonleafEscapeBand): HideonleafEscapeAim {
 			val landing = candidate.landing
-			return HideonleafEscapeAim(HideonleafStepKind.AOTV, candidate.yaw, candidate.pitch, landing[0], landing[1], landing[2], HideonleafRays.NONE)
+			return HideonleafEscapeAim(
+				HideonleafStepKind.AOTV, candidate.yaw, candidate.pitch, landing[0], landing[1], landing[2], HideonleafRays.NONE, band,
+			)
 		}
 	}
 
@@ -206,15 +286,18 @@ internal object HideonleafEscape {
 		}
 	}
 
-	private const val MIN_DISTANCE = 4.0
-	private const val MAX_DISTANCE = 8.0
 	private const val IDEAL_DISTANCE = 5.5
 	/** Below the smallest Hideonleaf half-height, so floor(centerY - margin) is the cell floor for tiny and full shells. */
 	private const val SHELL_CENTER_MARGIN = 0.05
 	private const val MAX_FALL = 3
+	/** Deepest landing below the shulker cell floor that still counts as a fight position. */
+	private const val MAX_DROP = 6
 	private const val MAX_ETHER_DROP = 4
 	private const val MAX_ETHER_AIMS = 12
 	private const val LOWER_COST = 0.35
+	/** A landing one cell above the shulker floor (fallback bands only) costs about a block of distance error. */
+	private const val RISE_COST = 1.0
+	private const val NO_SIGHT_COST = 3.0
 	private const val FALL_COST = 0.25
 	private const val ROTATION_COST = 0.6
 	private const val FRAGILE_COST = 1.2
@@ -225,7 +308,7 @@ internal object HideonleafEscape {
 	private const val YAW_BITS = 5
 	private const val YAW_STEPS = 1 shl YAW_BITS
 	private const val YAW_STEP = 360.0f / YAW_STEPS
-	private const val BUDGET_NANOS = 1_200_000L
+	private const val BUDGET_NANOS = 6_000_000L
 
 	/** Yaw step offsets from the current look: 0, ±1, ±2, then 180°, 90°, 270°, 45°, ... */
 	private val YAW_ORDER: IntArray = run {
