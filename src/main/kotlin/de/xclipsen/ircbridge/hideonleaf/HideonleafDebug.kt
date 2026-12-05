@@ -1,7 +1,6 @@
 package de.xclipsen.ircbridge.hideonleaf
 
 import de.xclipsen.ircbridge.HotbarSwapGuard
-import de.xclipsen.ircbridge.LocationTracker
 import net.minecraft.client.player.LocalPlayer
 import net.minecraft.core.BlockPos
 import org.slf4j.LoggerFactory
@@ -14,18 +13,18 @@ import kotlin.math.sqrt
 
 /**
  * Runtime debug trace of the Hideonleaf bot: INFO lines prefixed `[HLDBG t=<client tick>]` so a failed test can be
- * reconstructed from `latest.log`. On by default in the dev test world, toggled with `/xclipsen dev hideonleaf debug`,
- * never persisted. Every call site checks [enabled] (or uses the inline [log]) so nothing is formatted while it is off.
+ * reconstructed from `latest.log`. On by default (the bot is a dev feature and real-server failures need the trace),
+ * toggled with `/xclipsen dev hideonleaf debug`, never persisted. Every call site checks [enabled] (or uses the inline [log]) so nothing is formatted while it is off.
  */
 internal object HideonleafDebug {
 	private val LOGGER = LoggerFactory.getLogger("xclipsen_mod/hideonleaf")
 	private const val RESPONSE_WINDOW_TICKS = 20
 
-	/** Null follows the dev-world default; set by the command until the client restarts. */
+	/** Null follows the default (on); set by the command until the client restarts. */
 	private var manual: Boolean? = null
 
 	val enabled: Boolean
-		get() = manual ?: (LocationTracker.currentIslandSource == "dev-override")
+		get() = manual ?: true
 
 	fun set(on: Boolean) {
 		manual = on
