@@ -28,6 +28,7 @@ import java.lang.reflect.Method
 import java.nio.file.Files
 import java.nio.file.Path
 import java.util.UUID
+import kotlin.math.acos
 import kotlin.random.Random
 
 /**
@@ -105,6 +106,9 @@ object HideonleafSimulation {
 
 	private class Bullet(val entityId: UUID, var position: Vec3, val direction: Vec3, var launchTick: Int) {
 		var deflected = false
+		/** Flight direction after the click (the player's look); null flies straight back to the shulker. */
+		var returnDirection: Vec3? = null
+		var returnStart: Vec3 = Vec3.ZERO
 		var hitPlayer = false
 	}
 
@@ -691,9 +695,24 @@ object HideonleafSimulation {
 		}
 
 		if (bullet.deflected) {
+			val hitDistance = SimSettings.RETURN_HIT_DISTANCE.value
+			val returnDirection = bullet.returnDirection
+			if (returnDirection != null) {
+				// Hypixel: the bullet flies off along the look at the click; only a look at the shulker sends it home.
+				bullet.position = bullet.position.add(returnDirection.scale(SimSettings.RETURN_SPEED.value))
+				placeBullet(entity, bullet.position)
+				debugParticle(level, bullet.position, COLOR_BULLET_BACK)
+				if (bullet.position.distanceTo(center) <= hitDistance) {
+					registerHit(level, player, entity, current, now)
+				} else if (bullet.position.distanceTo(bullet.returnStart) > bullet.returnStart.distanceTo(center) + PASS_MARGIN) {
+					entity.discard()
+					current.bullet = null
+					resolveMiss(level, current, now, "deflected off target (look ${"%.1f".format(Math.toDegrees(acos(returnDirection.dot(center.subtract(bullet.returnStart).normalize()).coerceIn(-1.0, 1.0))))}° from the shulker)")
+				}
+				return
+			}
 			val toCenter = center.subtract(bullet.position)
 			val distance = toCenter.length()
-			val hitDistance = SimSettings.RETURN_HIT_DISTANCE.value
 			if (distance > hitDistance) {
 				bullet.position = bullet.position.add(toCenter.normalize().scale(minOf(SimSettings.RETURN_SPEED.value, distance)))
 				placeBullet(entity, bullet.position)
@@ -891,10 +910,13 @@ object HideonleafSimulation {
 		} else {
 			bullet.deflected = true
 			bullet.launchTick = now
+			bullet.returnStart = bullet.position
+			if (SimSettings.DEFLECT_ALONG_LOOK.value) bullet.returnDirection = player.lookAngle.normalize()
+			val lookOff = Math.toDegrees(acos(player.lookAngle.normalize().dot(center.subtract(bullet.position).normalize()).coerceIn(-1.0, 1.0)))
 			LOGGER.info(
-				"[HideonleafSim] {} deflected bullet #{} at {} blocks from the shulker, {} from the eyes (held {}, feet {}{})",
+				"[HideonleafSim] {} deflected bullet #{} at {} blocks from the shulker, {} from the eyes, look {}° off the shulker (held {}, feet {}{})",
 				player.plainTextName, current.bulletsFired, "%.2f".format(distance),
-				"%.2f".format(bullet.position.distanceTo(player.eyePosition)), held, fmt(player.position()), lag,
+				"%.2f".format(bullet.position.distanceTo(player.eyePosition)), "%.1f".format(lookOff), held, fmt(player.position()), lag,
 			)
 		}
 	}

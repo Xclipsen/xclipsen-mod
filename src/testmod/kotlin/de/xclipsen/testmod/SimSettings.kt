@@ -225,6 +225,9 @@ object SimSettings {
 	/** The player only has to look roughly toward the shulker, not at the bullet. */
 	val CLICK_CONE = double("clickCone", Category.FIGHT, 60.0, 1.0, 180.0, "degrees", "Maximum angle between the look and the shulker for a right-click to count.")
 
+	/** Found on Hypixel: a deflected bullet flies along the look at the click (hit from below, it goes up). */
+	val DEFLECT_ALONG_LOOK = bool("deflectAlongLook", Category.FIGHT, true, "A deflected bullet flies along the player's look; off means it always flies back to the shulker.")
+
 	/** Measured on Hypixel: a return counts once the bullet is within 0.8 blocks of the shulker center. */
 	val RETURN_HIT_DISTANCE = double("returnHitDistance", Category.FIGHT, 0.8, 0.1, 4.0, "blocks", "Distance at which a returned bullet hits the shulker.")
 
