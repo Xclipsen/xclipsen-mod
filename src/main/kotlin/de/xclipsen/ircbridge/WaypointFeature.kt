@@ -15,6 +15,8 @@ import net.minecraft.client.gui.Font.DisplayMode
 import net.minecraft.client.render.XclipsenRenderLayers
 import net.minecraft.client.renderer.rendertype.RenderType
 import net.minecraft.client.renderer.rendertype.RenderTypes
+import net.minecraft.core.BlockPos
+import net.minecraft.world.level.Level
 import net.minecraft.network.chat.ClickEvent
 import net.minecraft.network.chat.Component
 import net.minecraft.world.phys.AABB
@@ -97,6 +99,8 @@ class XclipsenWaypointGroup {
 	@JvmField var showFullRoute: Boolean = false
 	/** Ordered groups: draw the route line through every waypoint in order, not only to the next one. */
 	@JvmField var routeLineThroughAll: Boolean = false
+	/** Only waypoints whose block is not air are shown; an ordered route skips the others (unloaded chunks count as present). */
+	@JvmField var requireBlock: Boolean = false
 	@JvmField var waypoints: MutableList<XclipsenWaypoint> = mutableListOf()
 
 	fun copy(): XclipsenWaypointGroup = XclipsenWaypointGroup().also {
@@ -109,6 +113,7 @@ class XclipsenWaypointGroup {
 		it.showNames = showNames
 		it.showFullRoute = showFullRoute
 		it.routeLineThroughAll = routeLineThroughAll
+		it.requireBlock = requireBlock
 		it.waypoints = waypoints.map(XclipsenWaypoint::copy).toMutableList()
 	}
 }
@@ -169,8 +174,32 @@ object WaypointFeature {
 		val showNames: Boolean = true,
 		val showFullRoute: Boolean = false,
 		val routeLineThroughAll: Boolean = false,
+		val requireBlock: Boolean = false,
 	) {
 		val enabledIndices: IntArray = waypoints.indices.filter { waypoints[it].enabled }.toIntArray()
+		/** With [requireBlock]: waypoints whose block is currently air (refreshed every few ticks). */
+		val missing = BooleanArray(waypoints.size)
+		var missingVersion = 0
+		private var routeKey = Long.MIN_VALUE
+		private var route = enabledIndices
+
+		/** Whether the waypoint is drawn and can be reached: always, unless the group needs a block and it is gone. */
+		fun isPresent(index: Int): Boolean = !requireBlock || !missing[index]
+
+		/**
+		 * Route order: the enabled waypoints whose block is present, plus the current one as the anchor even when its
+		 * block is gone, so the route never jumps back to the start.
+		 */
+		val routeIndices: IntArray
+			get() {
+				if (!requireBlock) return enabledIndices
+				val key = (missingVersion.toLong() shl 32) or (currentIndex.toLong() and 0xFFFFFFFFL)
+				if (key != routeKey) {
+					route = enabledIndices.filter { !missing[it] || it == currentIndex }.toIntArray()
+					routeKey = key
+				}
+				return route
+			}
 	}
 
 	private data class TemporaryWaypoint(val waypoint: RuntimeWaypoint)
@@ -216,6 +245,8 @@ object WaypointFeature {
 	private var lastRenderedRouteSegments = 0
 	private var lastChatPrompt: String = ""
 	private var lastChatPromptAt = 0L
+	private var blockCheckTicks = 0
+	private var blockCheckDue = true
 
 	fun normalizeGroups(groups: MutableList<XclipsenWaypointGroup>?): MutableList<XclipsenWaypointGroup> {
 		val normalized = ArrayList<XclipsenWaypointGroup>()
@@ -243,6 +274,7 @@ object WaypointFeature {
 				it.showNames = sourceGroup.showNames
 				it.showFullRoute = sourceGroup.showFullRoute
 				it.routeLineThroughAll = sourceGroup.routeLineThroughAll
+				it.requireBlock = sourceGroup.requireBlock
 				it.waypoints = waypoints
 			}
 			waypointCount += waypoints.size
@@ -293,8 +325,10 @@ object WaypointFeature {
 				showNames = group.showNames,
 				showFullRoute = group.showFullRoute,
 				routeLineThroughAll = group.routeLineThroughAll,
+				requireBlock = group.requireBlock,
 			)
 		}
+		blockCheckDue = true
 		routeLineChannels = ClientColor.rgbFloatChannels(ClientColor.parseRgb(config.waypointLineColorHex) ?: DEFAULT_RGB)
 		etherwarpRgb = ClientColor.parseRgb(config.waypointEtherwarpColorHex) ?: DEFAULT_ETHERWARP_RGB
 		if (!config.waypointsModuleEnabled) temporaryWaypoint = null
@@ -312,7 +346,7 @@ object WaypointFeature {
 			return
 		}
 		if (island != lastIsland) {
-			resetOrderedRoutes()
+			// Route progress stays per island for the session, so a lobby swap or a quick visit elsewhere keeps it.
 			temporaryWaypoint = null
 			lastIsland = island
 			invalidateSelection()
@@ -324,6 +358,11 @@ object WaypointFeature {
 			invalidateSelection()
 		}
 		var routeChanged = false
+		if (blockCheckDue || ++blockCheckTicks >= BLOCK_CHECK_INTERVAL_TICKS) {
+			blockCheckTicks = 0
+			blockCheckDue = false
+			if (refreshMissingBlocks(client.level!!, runtimeByIsland[island].orEmpty())) routeChanged = true
+		}
 		for (group in runtimeByIsland[island].orEmpty()) {
 			if (group.ordered && advanceOrderedGroup(group, playerPosition, config)) routeChanged = true
 		}
@@ -449,8 +488,9 @@ object WaypointFeature {
 			}
 			var segments = 0
 			for (group in runtimeByIsland[island].orEmpty()) {
-				if (!group.ordered || !group.routeLineThroughAll || group.enabledIndices.size < 2) continue
-				val path = group.enabledIndices
+				if (!group.ordered || !group.routeLineThroughAll) continue
+				val path = group.routeIndices.let { route -> if (group.requireBlock) route.filter(group::isPresent).toIntArray() else route }
+				if (path.size < 2) continue
 				val pathConsumer = lineConsumer(group.throughWalls)
 				// Routes loop: after the last waypoint the first is next again, so the line closes the circle.
 				val steps = if (path.size > 2) path.size else path.size - 1
@@ -575,7 +615,7 @@ object WaypointFeature {
 		if (XclipsenIrcBridgeClient.instance?.config()?.waypointsModuleEnabled != true) {
 			return CommandResult(false, "The Waypoints module is disabled.")
 		}
-		val eligible = runtimeByIsland[island].orEmpty().filter { group -> group.ordered && group.enabledIndices.isNotEmpty() }
+		val eligible = runtimeByIsland[island].orEmpty().filter { group -> group.ordered && group.routeIndices.isNotEmpty() }
 		if (eligible.isEmpty()) return CommandResult(false, "No ordered waypoint group with enabled waypoints is available on this island.")
 		val group = if (groupName.isNullOrBlank()) {
 			if (eligible.size != 1) {
@@ -588,7 +628,7 @@ object WaypointFeature {
 			if (matches.size > 1) return CommandResult(false, "Multiple active ordered groups are named '$cleaned'. Rename one in the waypoint editor.")
 			matches.singleOrNull() ?: return CommandResult(false, "No ordered group named '$cleaned' with enabled waypoints is active on this island.")
 		}
-		val enabledIndices = group.enabledIndices
+		val enabledIndices = group.routeIndices
 		if (enabledIndices.isEmpty()) return CommandResult(false, "The selected ordered group has no enabled waypoints.")
 		val currentPosition = enabledIndices.indexOf(group.currentIndex).takeIf { it >= 0 } ?: 0
 		group.currentIndex = when (action) {
@@ -726,7 +766,7 @@ object WaypointFeature {
 		var blockedRoute: String? = null
 		var anyRoute = false
 		runtimeByIsland[island].orEmpty().forEachIndexed { groupIndex, group ->
-			val enabled = group.enabledIndices
+			val enabled = group.routeIndices
 			// A route needs a next waypoint: with a single one, "next" would be the current one again.
 			if (!group.ordered || enabled.size < 2 || enabled.none { group.waypoints[it].etherwarp }) return@forEachIndexed
 			anyRoute = true
@@ -776,8 +816,8 @@ object WaypointFeature {
 	}
 
 	fun onWorldChange() {
-		resetOrderedRoutes()
 		temporaryWaypoint = null
+		blockCheckDue = true
 		lastIsland = IslandType.NONE
 		lastChatPrompt = ""
 		lastChatPromptAt = 0L
@@ -786,19 +826,28 @@ object WaypointFeature {
 	}
 
 	private fun advanceOrderedGroup(group: RuntimeGroup, playerPosition: Vec3, config: BridgeConfig): Boolean {
-		val enabledIndices = group.enabledIndices
-		if (enabledIndices.isEmpty()) return false
-		if (group.currentIndex !in enabledIndices) group.currentIndex = enabledIndices.first()
-		if (enabledIndices.size == 1) return false
-		val currentPosition = enabledIndices.indexOf(group.currentIndex)
-		val nextIndex = enabledIndices[(currentPosition + 1) % enabledIndices.size]
-		val previousIndex = enabledIndices[(currentPosition - 1 + enabledIndices.size) % enabledIndices.size]
+		val route = group.routeIndices
+		if (route.isEmpty()) return false
+		if (group.currentIndex !in route) group.currentIndex = route.first()
+		if (route.size == 1) return false
+		val count = route.size
+		val currentPosition = route.indexOf(group.currentIndex)
 		val radiusSquared = config.waypointActivationRadius * config.waypointActivationRadius
 		val etherwarpRadiusSquared = config.waypointEtherwarpReachRadius * config.waypointEtherwarpReachRadius
 		var selected = -1
-		for (index in enabledIndices) {
-			val allowed = (config.waypointAllowGoingBackwards || index == nextIndex) &&
-				(config.waypointAllowSkipping || index == nextIndex || index == previousIndex)
+		var selectedDistance = Double.MAX_VALUE
+		for (position in 0 until count) {
+			if (position == currentPosition) continue
+			val index = route[position]
+			if (!group.isPresent(index)) continue
+			// The next waypoint (after the last one: the first again) always counts. Skipping allows later waypoints,
+			// going backwards the previous one, and both together any earlier one.
+			val isNext = position == (currentPosition + 1) % count
+			val allowed = when {
+				isNext -> true
+				position > currentPosition -> config.waypointAllowSkipping
+				else -> config.waypointAllowGoingBackwards && (position == currentPosition - 1 || config.waypointAllowSkipping)
+			}
 			if (!allowed) continue
 			val waypoint = group.waypoints[index]
 			// An etherwarp waypoint is the block you warp onto: it counts from where you stand on it, with its own radius,
@@ -808,7 +857,13 @@ object WaypointFeature {
 			} else {
 				waypoint.center.distanceToSqr(playerPosition) < radiusSquared
 			}
-			if (reached) selected = index
+			if (!reached) continue
+			// Within reach of several: the next waypoint wins, otherwise the closest one.
+			val distance = if (isNext) -1.0 else waypoint.center.distanceToSqr(playerPosition)
+			if (distance < selectedDistance) {
+				selected = index
+				selectedDistance = distance
+			}
 		}
 		if (selected < 0 || selected == group.currentIndex) return false
 		group.currentIndex = selected
@@ -824,43 +879,77 @@ object WaypointFeature {
 
 	private fun orderedRenderCandidates(group: RuntimeGroup): List<RenderCandidate> {
 		if (!group.ordered) return emptyList()
-		val enabled = group.enabledIndices
+		val enabled = group.routeIndices
 		if (enabled.isEmpty()) return emptyList()
 		if (group.currentIndex !in enabled) group.currentIndex = enabled.first()
 		val currentPosition = enabled.indexOf(group.currentIndex)
+		val candidates = ArrayList<RenderCandidate>(if (group.showFullRoute) enabled.size else 3)
+		// A waypoint whose block is gone stays the route's anchor but is not drawn.
+		fun add(index: Int, rgb: Int?) {
+			if (group.isPresent(index)) candidates += group.candidate(index, rgb, orderedNumber = index + 1)
+		}
 		if (enabled.size == 1) {
-			return listOf(group.candidate(group.currentIndex, WHITE_RGB, orderedNumber = group.currentIndex + 1))
+			add(group.currentIndex, WHITE_RGB)
+			return candidates
 		}
 		val nextIndex = enabled[(currentPosition + 1) % enabled.size]
-		if (group.showFullRoute) {
-			val previousIndex = if (enabled.size > 2) enabled[(currentPosition - 1 + enabled.size) % enabled.size] else -1
-			return enabled.map { index ->
-				val rgb = when (index) {
-					group.currentIndex -> WHITE_RGB
-					nextIndex -> if (group.waypoints[index].etherwarp) etherwarpRgb else GREEN_RGB
-					previousIndex -> RED_RGB
-					else -> null
-				}
-				group.candidate(index, rgb, orderedNumber = index + 1)
-			}
-		}
-		val candidates = ArrayList<RenderCandidate>(3)
-		candidates += group.candidate(group.currentIndex, WHITE_RGB, orderedNumber = group.currentIndex + 1)
+		val previousIndex = if (enabled.size > 2) enabled[(currentPosition - 1 + enabled.size) % enabled.size] else -1
 		// The next target shows in the etherwarp color when the etherwarp assist would warp to it.
 		val nextRgb = if (group.waypoints[nextIndex].etherwarp) etherwarpRgb else GREEN_RGB
-		candidates += group.candidate(nextIndex, nextRgb, orderedNumber = nextIndex + 1)
-		if (enabled.size > 2) {
-			val previousIndex = enabled[(currentPosition - 1 + enabled.size) % enabled.size]
-			candidates += group.candidate(previousIndex, RED_RGB, orderedNumber = previousIndex + 1)
+		if (group.showFullRoute) {
+			for (index in enabled) {
+				add(
+					index,
+					when (index) {
+						group.currentIndex -> WHITE_RGB
+						nextIndex -> nextRgb
+						previousIndex -> RED_RGB
+						else -> null
+					},
+				)
+			}
+			return candidates
 		}
+		add(group.currentIndex, WHITE_RGB)
+		add(nextIndex, nextRgb)
+		if (previousIndex >= 0) add(previousIndex, RED_RGB)
 		return candidates
 	}
 
+
 	private fun RuntimeGroup.nextEnabledWaypoint(): RuntimeWaypoint? {
-		if (!ordered || enabledIndices.size < 2) return null
-		if (currentIndex !in enabledIndices) currentIndex = enabledIndices.first()
-		val currentPosition = enabledIndices.indexOf(currentIndex)
-		return waypoints[enabledIndices[(currentPosition + 1) % enabledIndices.size]]
+		val route = routeIndices
+		if (!ordered || route.size < 2) return null
+		if (currentIndex !in route) currentIndex = route.first()
+		val currentPosition = route.indexOf(currentIndex)
+		return waypoints[route[(currentPosition + 1) % route.size]]
+	}
+
+	/**
+	 * Re-checks the blocks of the "needs a block" groups on the current island; true when any changed. Unloaded chunks
+	 * count as present, so far-away waypoints are not skipped just because they are out of view distance.
+	 */
+	private fun refreshMissingBlocks(level: Level, groups: List<RuntimeGroup>): Boolean {
+		var changed = false
+		val pos = BlockPos.MutableBlockPos()
+		for (group in groups) {
+			if (!group.requireBlock) continue
+			var groupChanged = false
+			for (index in group.enabledIndices) {
+				val waypoint = group.waypoints[index]
+				pos.set(waypoint.x, waypoint.y, waypoint.z)
+				val missing = level.isLoaded(pos) && level.getBlockState(pos).let { it.isAir || it.liquid() }
+				if (group.missing[index] != missing) {
+					group.missing[index] = missing
+					groupChanged = true
+				}
+			}
+			if (groupChanged) {
+				group.missingVersion++
+				changed = true
+			}
+		}
+		return changed
 	}
 
 	private fun RuntimeGroup.candidate(
@@ -907,7 +996,7 @@ object WaypointFeature {
 				orderedRenderCandidates(group).forEach(::offer)
 			} else {
 				for (index in group.waypoints.indices) {
-					if (group.waypoints[index].enabled) offer(group.candidate(index))
+					if (group.waypoints[index].enabled && group.isPresent(index)) offer(group.candidate(index))
 				}
 			}
 		}
@@ -1268,10 +1357,6 @@ object WaypointFeature {
 	private fun JsonArray.intAt(index: Int): Int? = if (index !in 0 until size()) null else get(index).takeIf(JsonElement::isJsonPrimitive)?.runCatching { asInt }?.getOrNull()
 	private fun JsonObject.hasCoordinates(): Boolean = has("pos") || (has("x") && has("y") && has("z"))
 
-	private fun resetOrderedRoutes() {
-		for (groups in runtimeByIsland.values) for (group in groups) group.currentIndex = group.enabledIndices.firstOrNull() ?: 0
-	}
-
 	private fun invalidateSelection() {
 		selectionDirty = true
 		selectionIsland = IslandType.NONE
@@ -1304,6 +1389,8 @@ object WaypointFeature {
 	private const val MAX_ROUTE_LINES = 64
 	/** Segments of routes drawn through every waypoint, over all groups. */
 	private const val MAX_ROUTE_SEGMENTS = 1024
+	/** How often the "needs a block" groups re-check their blocks (4 times a second). */
+	private const val BLOCK_CHECK_INTERVAL_TICKS = 5
 	private const val DEFAULT_OUTLINE_WIDTH = 5.0f
 	private const val BEACON_MAX_Y = 320.0
 	private const val ROUTE_LINE_START_OFFSET = 0.2

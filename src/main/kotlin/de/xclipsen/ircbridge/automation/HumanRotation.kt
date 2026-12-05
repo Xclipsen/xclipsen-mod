@@ -186,6 +186,25 @@ internal object HumanRotation {
 		active = false
 	}
 
+	/** A precise aim on the current camera rotation that is settled right away (no move). */
+	fun hold(player: LocalPlayer) {
+		val now = System.nanoTime()
+		resetDrift(now)
+		startYaw = player.yRot
+		startPitch = player.xRot
+		targetYaw = player.yRot
+		targetPitch = player.xRot
+		waypointYaw = targetYaw
+		waypointPitch = targetPitch
+		arcYaw = 0.0
+		arcPitch = 0.0
+		startNs = now - 1L
+		mainNs = 1L
+		correctNs = 0L
+		slack = 0.0f
+		active = true
+	}
+
 	/**
 	 * Turns a precise (or no) aim into a loose one around the same base rotation, so an idling camera keeps its small
 	 * drift instead of resting dead-still. A running loose aim is kept as it is. The next precise [setTarget] starts

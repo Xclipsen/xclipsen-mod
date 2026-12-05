@@ -519,6 +519,10 @@ class WaypointScreen(
 			group.showNames = !group.showNames
 			markDirty(rebuild = false)
 		}
+		items += XclipsenContextMenu.Action(if (group.requireBlock) "Show waypoints without a block" else "Only waypoints with a block") {
+			group.requireBlock = !group.requireBlock
+			markDirty(rebuild = false)
+		}
 		items += XclipsenContextMenu.Action("Use numbers as names", enabled = group.waypoints.isNotEmpty()) {
 			group.waypoints.forEachIndexed { index, waypoint -> waypoint.name = (index + 1).toString() }
 			markDirty(rebuild = false)
@@ -699,7 +703,8 @@ class WaypointScreen(
 		val progress = routeProgress(entry.groupIndex)
 		val route = progress?.let { " · at #${it + 1}" }.orEmpty()
 		val names = if (group.showNames) "" else " · names hidden"
-		val summary = "${if (group.ordered) "Ordered" else "Normal"} · $type · $enabledCount/${group.waypoints.size}$route$names"
+		val block = if (group.requireBlock) " · needs block" else ""
+		val summary = "${if (group.ordered) "Ordered" else "Normal"} · $type · $enabledCount/${group.waypoints.size}$route$names$block"
 		val nameLeft = bounds.rowLeft + WaypointScreenUi.GROUP_TEXT_X
 		val maxSummary = (bounds.rowRight - WaypointScreenUi.ROW_END_INSET - nameLeft) / 2
 		val shownSummary = XclipsenControlRenderer.trimToWidth(font, summary, maxSummary)
@@ -932,6 +937,8 @@ class WaypointScreen(
 			working.waypointEtherwarpClickDelayTicks != initial.waypointEtherwarpClickDelayTicks ||
 			working.waypointEtherwarpRestoreSlot != initial.waypointEtherwarpRestoreSlot ||
 			working.waypointEtherwarpReachRadius != initial.waypointEtherwarpReachRadius ||
+			working.waypointEtherwarpKeepHeldKeys != initial.waypointEtherwarpKeepHeldKeys ||
+			working.waypointEtherwarpLookBack != initial.waypointEtherwarpLookBack ||
 			!sameGroups(working.waypointGroups, initial.waypointGroups)
 
 	private fun sameGroups(first: List<XclipsenWaypointGroup>, second: List<XclipsenWaypointGroup>): Boolean {
@@ -948,6 +955,7 @@ class WaypointScreen(
 				left.showNames == right.showNames &&
 				left.showFullRoute == right.showFullRoute &&
 				left.routeLineThroughAll == right.routeLineThroughAll &&
+				left.requireBlock == right.requireBlock &&
 				left.waypoints.size == right.waypoints.size &&
 				left.waypoints.indices.all { waypointIndex ->
 					val leftWaypoint = left.waypoints[waypointIndex]

@@ -199,6 +199,10 @@ class BridgeConfig {
 	@JvmField var waypointEtherwarpRestoreSlot: Boolean = true
 	/** Distance (blocks) to the top of an etherwarp waypoint within which its route counts it as reached. */
 	@JvmField var waypointEtherwarpReachRadius: Float = 3.0f
+	/** Keys you hold (attack, sneak) stay pressed while the etherwarp assist runs; only the use key stays blocked. */
+	@JvmField var waypointEtherwarpKeepHeldKeys: Boolean = true
+	/** After the warp, turn the camera back to where it looked before the key press. */
+	@JvmField var waypointEtherwarpLookBack: Boolean = false
 	@JvmField var espModuleEnabled: Boolean = false
 	@JvmField var espRules: MutableList<EspRule> = mutableListOf()
 	@JvmField var espCategories: MutableList<EspCategory> = mutableListOf()
@@ -470,6 +474,8 @@ class BridgeConfig {
 		it.waypointEtherwarpClickDelayTicks = waypointEtherwarpClickDelayTicks
 		it.waypointEtherwarpRestoreSlot = waypointEtherwarpRestoreSlot
 		it.waypointEtherwarpReachRadius = waypointEtherwarpReachRadius
+		it.waypointEtherwarpKeepHeldKeys = waypointEtherwarpKeepHeldKeys
+		it.waypointEtherwarpLookBack = waypointEtherwarpLookBack
 		it.espModuleEnabled = espModuleEnabled
 		it.espRules = espRules.map(EspRule::copy).toMutableList()
 		it.espCategories = espCategories.map(EspCategory::copy).toMutableList()

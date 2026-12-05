@@ -26,6 +26,7 @@ class WaypointGroupEditScreen(
 	private lateinit var namesToggle: XclipsenToggleButton
 	private lateinit var fullRouteToggle: XclipsenToggleButton
 	private lateinit var routeLineToggle: XclipsenToggleButton
+	private lateinit var requireBlockToggle: XclipsenToggleButton
 	private lateinit var cancelButton: XclipsenChipButton
 	private lateinit var applyButton: XclipsenChipButton
 
@@ -102,6 +103,14 @@ class WaypointGroupEditScreen(
 				"Ordered groups: draw the route line through every waypoint in order (needs the route line option).",
 			),
 		)
+		requireBlockToggle = addRenderableWidget(
+			XclipsenToggleButton(
+				{ WaypointScreenUi.onOff(working.requireBlock) },
+				{ working.requireBlock },
+				{ working.requireBlock = it },
+				"Only show waypoints that have a block in them; an ordered route skips the ones whose block is gone (air). Waypoints in unloaded chunks count as present.",
+			),
+		)
 		cancelButton = addRenderableWidget(XclipsenChipButton.text("Cancel") { onClose() })
 		applyButton = addRenderableWidget(XclipsenChipButton.text("Apply", XclipsenChipButton.Style.PRIMARY) { save() })
 		layoutWidgets()
@@ -135,7 +144,7 @@ class WaypointGroupEditScreen(
 	private fun layoutWidgets() {
 		val frame = form.frame(font, width, height)
 		form.clampScroll(frame)
-		val rows: List<AbstractWidget> = listOf(nameField, orderedButton, wallsToggle, typeButton, hideWithinSlider, etherwarpButton, namesToggle, fullRouteToggle, routeLineToggle)
+		val rows: List<AbstractWidget> = listOf(nameField, orderedButton, wallsToggle, typeButton, hideWithinSlider, etherwarpButton, namesToggle, fullRouteToggle, routeLineToggle, requireBlockToggle)
 		for ((index, widget) in rows.withIndex()) form.place(frame, index, widget)
 		XclipsenScreenChrome.layoutFooter(frame.right, frame.bottom, cancelButton, applyButton)
 	}
@@ -176,9 +185,9 @@ class WaypointGroupEditScreen(
 
 	private companion object {
 		const val MAX_PANEL_WIDTH = 470
-		const val MAX_PANEL_HEIGHT = 340
+		const val MAX_PANEL_HEIGHT = 370
 		val LABELS = listOf(
-			"Group name", "Group type", "Through walls", "Waypoint type", "Hide within", "Etherwarp", "Names in world", "Whole route", "Line through all",
+			"Group name", "Group type", "Through walls", "Waypoint type", "Hide within", "Etherwarp", "Names in world", "Whole route", "Line through all", "Needs a block",
 		)
 	}
 }

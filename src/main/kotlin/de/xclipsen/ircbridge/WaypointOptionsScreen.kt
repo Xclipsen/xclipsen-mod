@@ -27,6 +27,8 @@ class WaypointOptionsScreen(
 	private var etherwarpClickDelay = config.waypointEtherwarpClickDelayTicks
 	private var etherwarpRestoreSlot = config.waypointEtherwarpRestoreSlot
 	private var etherwarpReachRadius = config.waypointEtherwarpReachRadius
+	private var etherwarpKeepHeldKeys = config.waypointEtherwarpKeepHeldKeys
+	private var etherwarpLookBack = config.waypointEtherwarpLookBack
 	private var status = ""
 	private val form = WaypointForm(LABELS, MAX_PANEL_WIDTH, MAX_PANEL_HEIGHT)
 	private val colorPicker = XclipsenColorPickerPopup("LINE COLOR", { lineColorField.value }, { lineColorField.value = it })
@@ -53,6 +55,8 @@ class WaypointOptionsScreen(
 	private lateinit var clickDelaySlider: XclipsenSlider
 	private lateinit var restoreSlotToggle: XclipsenToggleButton
 	private lateinit var etherwarpReachSlider: XclipsenSlider
+	private lateinit var keepHeldKeysToggle: XclipsenToggleButton
+	private lateinit var lookBackToggle: XclipsenToggleButton
 	private val sectionButtons = LinkedHashMap<Section, XclipsenChipButton>()
 	private val allWidgets = ArrayList<AbstractWidget>()
 	private lateinit var cancelButton: XclipsenChipButton
@@ -175,6 +179,16 @@ class WaypointOptionsScreen(
 			{ etherwarpRestoreSlot = it },
 			"After the warp, switch back to the item you held before.",
 		)
+		keepHeldKeysToggle = toggle(
+			{ etherwarpKeepHeldKeys },
+			{ etherwarpKeepHeldKeys = it },
+			"Keys you hold (left click, sneak) stay pressed during the warp instead of being let go. Right click stays blocked so it cannot warp early or twice.",
+		)
+		lookBackToggle = toggle(
+			{ etherwarpLookBack },
+			{ etherwarpLookBack = it },
+			"After the warp, turn the camera back to where you looked before pressing the key (same turn speed).",
+		)
 		etherwarpReachSlider = addRenderableWidget(
 			XclipsenSlider(
 				"Reach",
@@ -194,7 +208,7 @@ class WaypointOptionsScreen(
 			renderLineToggle, lineColorField, colorButton, lineOpacityField, lineWidthField,
 			allowSkippingToggle, allowBackwardsToggle, activationRadiusField,
 			etherwarpToggle, etherwarpColorField, etherwarpColorButton, turnPresetButton, etherwarpLookMinSlider, etherwarpLookMaxSlider,
-			etherwarpOvershootToggle, clickDelaySlider, restoreSlotToggle, etherwarpReachSlider,
+			etherwarpOvershootToggle, clickDelaySlider, restoreSlotToggle, keepHeldKeysToggle, lookBackToggle, etherwarpReachSlider,
 		)
 		layoutWidgets()
 	}
@@ -293,6 +307,8 @@ class WaypointOptionsScreen(
 		targetConfig.waypointEtherwarpClickDelayTicks = etherwarpClickDelay
 		targetConfig.waypointEtherwarpRestoreSlot = etherwarpRestoreSlot
 		targetConfig.waypointEtherwarpReachRadius = etherwarpReachRadius
+		targetConfig.waypointEtherwarpKeepHeldKeys = etherwarpKeepHeldKeys
+		targetConfig.waypointEtherwarpLookBack = etherwarpLookBack
 		onSave()
 		minecraft.gui.setScreen(parent)
 	}
@@ -366,6 +382,8 @@ class WaypointOptionsScreen(
 				rows += Row("Overshoot", etherwarpOvershootToggle)
 				rows += Row("Wait before click", clickDelaySlider)
 				rows += Row("Switch slot back", restoreSlotToggle)
+				rows += Row("Keep held keys", keepHeldKeysToggle)
+				rows += Row("Look back after", lookBackToggle)
 				rows += Row("Counts as reached", etherwarpReachSlider)
 			}
 		}
@@ -448,6 +466,8 @@ class WaypointOptionsScreen(
 			"Overshoot",
 			"Wait before click",
 			"Switch slot back",
+			"Keep held keys",
+			"Look back after",
 			"Counts as reached",
 		)
 	}

@@ -630,6 +630,8 @@ class XclipsenConfigScreen(
 		candidate.waypointEtherwarpClickDelayTicks = workingCopy.waypointEtherwarpClickDelayTicks
 		candidate.waypointEtherwarpRestoreSlot = workingCopy.waypointEtherwarpRestoreSlot
 		candidate.waypointEtherwarpReachRadius = workingCopy.waypointEtherwarpReachRadius
+		candidate.waypointEtherwarpKeepHeldKeys = workingCopy.waypointEtherwarpKeepHeldKeys
+		candidate.waypointEtherwarpLookBack = workingCopy.waypointEtherwarpLookBack
 		candidate.espModuleEnabled = workingCopy.espModuleEnabled
 		candidate.espRules = workingCopy.espRules.map(EspRule::copy).toMutableList()
 		candidate.espCategories = workingCopy.espCategories.map(EspCategory::copy).toMutableList()

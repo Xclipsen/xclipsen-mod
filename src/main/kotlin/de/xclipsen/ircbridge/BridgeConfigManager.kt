@@ -392,6 +392,8 @@ class BridgeConfigManager(
 		value.waypointEtherwarpOvershoot = normalizedBoolean(value.waypointEtherwarpOvershoot)
 		value.waypointEtherwarpClickDelayTicks = value.waypointEtherwarpClickDelayTicks.coerceIn(0, ETHERWARP_CLICK_DELAY_MAX_TICKS)
 		value.waypointEtherwarpRestoreSlot = normalizedBoolean(value.waypointEtherwarpRestoreSlot)
+		value.waypointEtherwarpKeepHeldKeys = normalizedBoolean(value.waypointEtherwarpKeepHeldKeys)
+		value.waypointEtherwarpLookBack = normalizedBoolean(value.waypointEtherwarpLookBack)
 		value.waypointEtherwarpReachRadius = value.waypointEtherwarpReachRadius.takeIf(Float::isFinite)?.coerceIn(1.0f, 10.0f) ?: 3.0f
 		value.espModuleEnabled = normalizedBoolean(value.espModuleEnabled)
 		value.espRules = EspRule.normalizeRules(value.espRules)
