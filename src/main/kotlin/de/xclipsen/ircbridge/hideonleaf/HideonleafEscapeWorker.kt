@@ -1,5 +1,7 @@
 package de.xclipsen.ircbridge.hideonleaf
 
+import de.xclipsen.ircbridge.automation.WarpCells
+import de.xclipsen.ircbridge.automation.EtherwarpRays
 import de.xclipsen.ircbridge.ShulkerTracerRenderer
 import it.unimi.dsi.fastutil.longs.LongOpenHashSet
 import net.minecraft.client.Minecraft
@@ -84,7 +86,7 @@ internal object HideonleafEscapeWorker {
 	 * Queues [request] against [cells] (a snapshot view, used only by the worker); [callback] runs on the client thread
 	 * unless the request was cancelled or the world changed. Returns false when the worker is shut down.
 	 */
-	fun submit(request: HideonleafEscapeRequest, cells: HideonleafCells, callback: (HideonleafEscapeOutcome) -> Unit): Boolean {
+	fun submit(request: HideonleafEscapeRequest, cells: WarpCells, callback: (HideonleafEscapeOutcome) -> Unit): Boolean {
 		val submitted = generation
 		val job = Job(if (request.precompute) PRIORITY_PRECOMPUTE else PRIORITY_BOT, request.id) {
 			if (request.cancelled.get() || generation != submitted) return@Job
@@ -175,7 +177,7 @@ internal object HideonleafEscapeWorker {
 			val scale = shulker.scale.toDouble()
 			// From the closed shell top, where the bot stands while it waits for the shell to open.
 			val request = HideonleafEscapeRequest(
-				nextId(), HideonleafEscapeCache.spotOf(shulker), box.center.x, box.minY + scale, box.center.z, HideonleafRays.STAND_EYE_HEIGHT,
+				nextId(), HideonleafEscapeCache.spotOf(shulker), box.center.x, box.minY + scale, box.center.z, EtherwarpRays.STAND_EYE_HEIGHT,
 				box.center.x, box.minY + scale / 2.0, box.center.z, aotv.transmissionRange, aotv.etherwarpRange, LongOpenHashSet(blocked),
 				Float.NaN, Float.NaN, aotv.etherwarp, HideonleafEscapeBudget.PRECOMPUTE, true,
 			)

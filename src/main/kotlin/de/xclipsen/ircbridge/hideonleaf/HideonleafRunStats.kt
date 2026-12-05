@@ -1,5 +1,6 @@
 package de.xclipsen.ircbridge.hideonleaf
 
+import de.xclipsen.ircbridge.automation.EtherwarpRays
 import net.minecraft.core.BlockPos
 import java.util.Locale
 
@@ -71,7 +72,7 @@ object HideonleafRunStats {
 	private var running = false
 	private var runStartMs = 0L
 	private val cycle = LongArray(PHASES.size)
-	private var lastTargetCell = HideonleafRays.NONE
+	private var lastTargetCell = EtherwarpRays.NONE
 	private var wasLevitating = false
 	private var wasWaitingMana = false
 
@@ -84,7 +85,7 @@ object HideonleafRunStats {
 		running = true
 		runStartMs = System.currentTimeMillis()
 		cycle.fill(0)
-		lastTargetCell = HideonleafRays.NONE
+		lastTargetCell = EtherwarpRays.NONE
 		wasLevitating = false
 		wasWaitingMana = false
 	}
@@ -119,7 +120,7 @@ object HideonleafRunStats {
 		run.phaseTicks[index]++
 		total.phaseTicks[index]++
 		cycle[index]++
-		if (targetCell != HideonleafRays.NONE) {
+		if (targetCell != EtherwarpRays.NONE) {
 			val newAttempt = targetCell != lastTargetCell
 			for (tally in tallies()) {
 				val spawn = spawn(tally, targetCell) ?: continue
@@ -168,7 +169,7 @@ object HideonleafRunStats {
 			tally.kills++
 			for (index in cycle.indices) tally.killPhaseTicks[index] += cycle[index]
 			if (tally.killTicks.size < MAX_KILL_SAMPLES) tally.killTicks += cycleTicks
-			if (targetCell != HideonleafRays.NONE) spawn(tally, targetCell)?.let { it.kills++ }
+			if (targetCell != EtherwarpRays.NONE) spawn(tally, targetCell)?.let { it.kills++ }
 		}
 		cycle.fill(0)
 	}

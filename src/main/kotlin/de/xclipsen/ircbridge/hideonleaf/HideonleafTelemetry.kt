@@ -1,5 +1,6 @@
 package de.xclipsen.ircbridge.hideonleaf
 
+import de.xclipsen.ircbridge.automation.EtherwarpRays
 import com.mojang.brigadier.builder.LiteralArgumentBuilder
 import com.mojang.brigadier.context.CommandContext
 import de.xclipsen.ircbridge.HotbarSwapGuard
@@ -187,23 +188,23 @@ internal object HideonleafTelemetry {
 	fun onBotClick(player: LocalPlayer, aotv: HideonleafItems.Aotv, ether: Boolean, purpose: String, plannedTarget: Long, planned: DoubleArray?) {
 		pending?.let { finish(it, "superseded by the next click") }
 		val level = Minecraft.getInstance().level ?: return
-		val cells = HideonleafRays.levelCells(level)
-		val direction = HideonleafRays.look(player.yRot, player.xRot)
+		val cells = EtherwarpRays.levelCells(level)
+		val direction = EtherwarpRays.look(player.yRot, player.xRot)
 		var predicted: DoubleArray? = null
 		var target = plannedTarget
 		val eyeY: Double
 		if (ether) {
-			eyeY = player.y + HideonleafRays.SNEAK_EYE_HEIGHT
-			val hit = HideonleafRays.etherwarpTarget(cells, player.x, eyeY, player.z, direction[0], direction[1], direction[2], aotv.etherwarpRange)
-			if (hit != HideonleafRays.NONE) {
+			eyeY = player.y + EtherwarpRays.SNEAK_EYE_HEIGHT
+			val hit = EtherwarpRays.etherwarpTarget(cells, player.x, eyeY, player.z, direction[0], direction[1], direction[2], aotv.etherwarpRange)
+			if (hit != EtherwarpRays.NONE) {
 				target = hit
-				val landing = HideonleafRays.etherwarpLanding(cells, hit)
+				val landing = EtherwarpRays.etherwarpLanding(cells, hit)
 				predicted = doubleArrayOf(BlockPos.getX(landing) + 0.5, BlockPos.getY(landing).toDouble(), BlockPos.getZ(landing) + 0.5)
 			}
 		} else {
-			eyeY = player.y + HideonleafRays.STAND_EYE_HEIGHT
+			eyeY = player.y + EtherwarpRays.STAND_EYE_HEIGHT
 			predicted = HideonleafAotv.predict(
-				cells, player.x, player.y, player.z, HideonleafRays.STAND_EYE_HEIGHT,
+				cells, player.x, player.y, player.z, EtherwarpRays.STAND_EYE_HEIGHT,
 				direction[0], direction[1], direction[2], aotv.transmissionRange,
 			)
 		}

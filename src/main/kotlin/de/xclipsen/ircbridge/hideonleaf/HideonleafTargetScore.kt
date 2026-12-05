@@ -1,5 +1,7 @@
 package de.xclipsen.ircbridge.hideonleaf
 
+import de.xclipsen.ircbridge.automation.WarpCells
+import de.xclipsen.ircbridge.automation.EtherwarpRays
 import net.minecraft.client.player.LocalPlayer
 import net.minecraft.core.BlockPos
 import net.minecraft.world.entity.monster.Shulker
@@ -67,7 +69,7 @@ internal object HideonleafTargetScore {
 	 */
 	fun evaluate(
 		player: LocalPlayer,
-		cells: HideonleafCells,
+		cells: WarpCells,
 		aotv: HideonleafItems.Aotv,
 		shulkers: List<Shulker>,
 		fromCell: Long,
@@ -78,7 +80,7 @@ internal object HideonleafTargetScore {
 		val mana = HideonleafItems.currentMana()
 		val regen = HideonleafItems.manaRegenPerTick()
 		val reserve = if (aotv.etherwarp) aotv.etherwarpManaCost else aotv.transmissionManaCost
-		val eyeY = player.y + HideonleafRays.SNEAK_EYE_HEIGHT
+		val eyeY = player.y + EtherwarpRays.SNEAK_EYE_HEIGHT
 		val result = ArrayList<Candidate>(shulkers.size)
 		for (shulker in shulkers) {
 			val cell = cellOf(shulker)
@@ -104,7 +106,7 @@ internal object HideonleafTargetScore {
 				manaSpend = planned.manaSpent
 				source = "plan"
 			} else if (aotv.etherwarp && distance <= aotv.etherwarpRange + DIRECT_RANGE_SLACK && !directBanned(fromCell, ground) &&
-				HideonleafRays.aimAt(cells, player.x, eyeY, player.z, ground, aotv.etherwarpRange) != null
+				EtherwarpRays.aimAt(cells, player.x, eyeY, player.z, ground, aotv.etherwarpRange) != null
 			) {
 				travel = DIRECT_ETHER_TICKS
 				manaSpend = aotv.etherwarpManaCost

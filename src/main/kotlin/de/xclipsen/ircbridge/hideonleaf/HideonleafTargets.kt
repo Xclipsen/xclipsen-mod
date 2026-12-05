@@ -1,5 +1,7 @@
 package de.xclipsen.ircbridge.hideonleaf
 
+import de.xclipsen.ircbridge.automation.WarpBlocks
+import de.xclipsen.ircbridge.automation.WarpCells
 import de.xclipsen.ircbridge.BridgeConfig
 import net.minecraft.core.BlockPos
 import java.util.UUID
@@ -290,7 +292,7 @@ internal object HideonleafTargets {
 	 * [SCOUT_VANTAGE_RADIUS] columns of [center]; higher is better, distance costs a little. Null when the area is not
 	 * captured yet (the bot then plans towards the centre column).
 	 */
-	fun scoutVantage(cells: HideonleafCells, center: DoubleArray): Long? {
+	fun scoutVantage(cells: WarpCells, center: DoubleArray): Long? {
 		val centerX = kotlin.math.floor(center[0]).toInt()
 		val centerZ = kotlin.math.floor(center[2]).toInt()
 		val baseY = kotlin.math.floor(center[1]).toInt()
@@ -305,12 +307,12 @@ internal object HideonleafTargets {
 				// Highest standable surface of the column within the scan band.
 				for (y in baseY + SCOUT_SCAN_UP downTo baseY - SCOUT_SCAN_DOWN) {
 					if (!HideonleafRays.isStandable(cells, x, y, z)) continue
-					val water = (cells.flags(x, y, z) or cells.flags(x, y + 1, z)) and HideonleafBlocks.WATER != 0
+					val water = (cells.flags(x, y, z) or cells.flags(x, y + 1, z)) and WarpBlocks.WATER != 0
 					var open = !water
 					for (up in 2..SCOUT_SKY_CHECK) {
 						if (!open) break
 						val flags = cells.flags(x, y + up, z)
-						if (flags and HideonleafBlocks.UNKNOWN != 0 || flags and HideonleafBlocks.PASSABLE == 0) open = false
+						if (flags and WarpBlocks.UNKNOWN != 0 || flags and WarpBlocks.PASSABLE == 0) open = false
 					}
 					if (open) {
 						val score = y - horizontal * SCOUT_DISTANCE_WEIGHT

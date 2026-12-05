@@ -1,5 +1,6 @@
 package de.xclipsen.ircbridge.hideonleaf
 
+import de.xclipsen.ircbridge.automation.AotvItems
 import net.minecraft.client.player.LocalPlayer
 import net.minecraft.core.component.DataComponents
 import net.minecraft.network.chat.Component
@@ -9,7 +10,7 @@ import net.minecraft.world.item.ItemStack
 internal object HideonleafItems {
 	class Aotv(val slot: Int, val etherwarp: Boolean, val tuned: Int, val etherwarpManaCost: Int, val transmissionManaCost: Int) {
 		val etherwarpRange: Double
-			get() = ETHERWARP_BASE_RANGE + tuned
+			get() = AotvItems.ETHERWARP_BASE_RANGE + tuned
 		val transmissionRange: Double
 			get() = TRANSMISSION_BASE_RANGE + tuned
 	}
@@ -110,10 +111,7 @@ internal object HideonleafItems {
 		(if (etherwarp) etherwarpObservations else transmissionObservations).maxOrNull()
 
 	/** Whether [stack] is an Aspect of the Void / End (its use click teleports). */
-	fun isAotv(stack: ItemStack): Boolean {
-		val id = stack.get(DataComponents.CUSTOM_DATA)?.copyTag()?.getString("id")?.orElse("")?.trim() ?: return false
-		return id == "ASPECT_OF_THE_VOID" || id == "ASPECT_OF_THE_END"
-	}
+	fun isAotv(stack: ItemStack): Boolean = AotvItems.isAotv(stack)
 
 	/** The hotbar AOTV, preferring one with Etherwarp merged. */
 	fun findAotv(player: LocalPlayer): Aotv? {
@@ -121,10 +119,8 @@ internal object HideonleafItems {
 		for (slot in 0 until 9) {
 			val stack = player.inventory.getItem(slot)
 			if (!isAotv(stack)) continue
-			val tag = stack.get(DataComponents.CUSTOM_DATA)?.copyTag() ?: continue
-			val etherwarp = tag.getInt("ethermerge").orElse(0) == 1
-			// No upper cap: the server uses the item's real value.
-			val tuned = tag.getInt("tuned_transmission").orElse(0).coerceAtLeast(0)
+			val etherwarp = AotvItems.hasEtherwarp(stack)
+			val tuned = AotvItems.tunedTransmission(stack)
 			val costs = loreManaCosts(stack)
 			val candidate = Aotv(
 				slot,
@@ -159,7 +155,6 @@ internal object HideonleafItems {
 	private val HEALTH_PATTERN = Regex("([\\d,]+)/([\\d,]+)❤")
 	private val MANA_COST_PATTERN = Regex("Mana Cost: ([\\d,]+)")
 	private const val MANA_STALE_MS = 4_000L
-	private const val ETHERWARP_BASE_RANGE = 57.0
 	private const val TRANSMISSION_BASE_RANGE = 8.0
 	// Measured on Hypixel with mana-cost reductions; lore or learned drops take precedence.
 	private const val DEFAULT_ETHERWARP_MANA = 81

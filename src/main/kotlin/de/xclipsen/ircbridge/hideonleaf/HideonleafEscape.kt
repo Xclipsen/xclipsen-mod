@@ -1,5 +1,9 @@
 package de.xclipsen.ircbridge.hideonleaf
 
+import de.xclipsen.ircbridge.automation.WarpBlocks
+import de.xclipsen.ircbridge.automation.WarpBlockInfo
+import de.xclipsen.ircbridge.automation.WarpCells
+import de.xclipsen.ircbridge.automation.EtherwarpRays
 import it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap
 import it.unimi.dsi.fastutil.longs.LongOpenHashSet
 import net.minecraft.core.BlockPos
@@ -28,7 +32,7 @@ internal class HideonleafEscapeBand(
 	val maxFall: Int = 3,
 )
 
-/** kind is AOTV or ETHER; target is the etherwarp target block for ETHER, else HideonleafRays.NONE. Landing = predicted feet position. */
+/** kind is AOTV or ETHER; target is the etherwarp target block for ETHER, else EtherwarpRays.NONE. Landing = predicted feet position. */
 internal class HideonleafEscapeAim(
 	val kind: HideonleafStepKind,
 	val yaw: Float,
@@ -136,7 +140,7 @@ internal object HideonleafEscape {
 
 	@Synchronized
 	fun find(
-		cells: HideonleafCells,
+		cells: WarpCells,
 		feetX: Double,
 		feetY: Double,
 		feetZ: Double,
@@ -200,7 +204,7 @@ internal object HideonleafEscape {
 
 	/** Whether a predicted landing (feet position right after the teleport) qualifies in [band]. */
 	fun qualifies(
-		cells: HideonleafCells,
+		cells: WarpCells,
 		landing: DoubleArray,
 		shulkerX: Double,
 		shulkerY: Double,
@@ -214,7 +218,7 @@ internal object HideonleafEscape {
 
 	/** Landing score in [band] (lower is better), or NaN when the landing does not qualify. */
 	private fun landingScore(
-		cells: HideonleafCells,
+		cells: WarpCells,
 		x: Double,
 		y: Double,
 		z: Double,
@@ -246,7 +250,7 @@ internal object HideonleafEscape {
 		if (!HideonleafRays.isDry(cells, bx, standY, bz)) return reject(notes, R_WET)
 		val edges = HideonleafRays.edgeColumns(cells, bx, standY, bz, EDGE_DEPTH, VOID_DEPTH)
 		if (edges == HideonleafRays.VOID_EDGE) return reject(notes, R_VOID_EDGE)
-		val eyeY = HideonleafRays.feetY(cells, bx, standY, bz) + HideonleafRays.STAND_EYE_HEIGHT
+		val eyeY = HideonleafRays.feetY(cells, bx, standY, bz) + EtherwarpRays.STAND_EYE_HEIGHT
 		val sight = HideonleafRays.lineOfSight(cells, x, eyeY, z, shulkerX, shulkerY, shulkerZ)
 		if (band.needsSight && !sight) return reject(notes, R_NO_SIGHT)
 		var walk = 0.0
@@ -272,7 +276,7 @@ internal object HideonleafEscape {
 	 * the fight spot last, or null. A few hundred cell lookups at most.
 	 */
 	fun walkPath(
-		cells: HideonleafCells,
+		cells: WarpCells,
 		x: Int,
 		standY: Int,
 		z: Int,
@@ -335,8 +339,8 @@ internal object HideonleafEscape {
 	}
 
 	/** A cell the body can pass through at feet level [y] (feet and head free); used for diagonal corners. */
-	private fun passable(cells: HideonleafCells, x: Int, y: Int, z: Int): Boolean =
-		cells.flags(x, y, z) and cells.flags(x, y + 1, z) and HideonleafBlocks.PASSABLE != 0
+	private fun passable(cells: WarpCells, x: Int, y: Int, z: Int): Boolean =
+		cells.flags(x, y, z) and cells.flags(x, y + 1, z) and WarpBlocks.PASSABLE != 0
 
 	/** Horizontal length of [path] from the landing cell ([x], [z]), cell centre to cell centre. */
 	private fun pathLength(x: Int, z: Int, path: LongArray): Double {
@@ -354,7 +358,7 @@ internal object HideonleafEscape {
 	}
 
 	/** A dry cell the player can stand in. */
-	fun walkable(cells: HideonleafCells, x: Int, y: Int, z: Int): Boolean =
+	fun walkable(cells: WarpCells, x: Int, y: Int, z: Int): Boolean =
 		HideonleafRays.isStandable(cells, x, y, z) && HideonleafRays.isDry(cells, x, y, z)
 
 	/**
@@ -362,7 +366,7 @@ internal object HideonleafEscape {
 	 * blocks, no deeper than [MAX_DROP] below the shulker floor and not beside a void gap. Otherwise a tiny aim or model
 	 * error turns the escape into a fall.
 	 */
-	private fun safeNeighbour(cells: HideonleafCells, landing: DoubleArray, floorY: Int, maxFall: Int = MAX_FALL, maxDrop: Int = MAX_DROP): Boolean {
+	private fun safeNeighbour(cells: WarpCells, landing: DoubleArray, floorY: Int, maxFall: Int = MAX_FALL, maxDrop: Int = MAX_DROP): Boolean {
 		val bx = floor(landing[0]).toInt()
 		val by = floor(landing[1] + 1.0E-6).toInt()
 		val bz = floor(landing[2]).toInt()
@@ -376,7 +380,7 @@ internal object HideonleafEscape {
 	 * the bot adopts a qualifying current look as its escape aim.
 	 */
 	fun lookSafe(
-		cells: HideonleafCells,
+		cells: WarpCells,
 		feetX: Double,
 		feetY: Double,
 		feetZ: Double,
@@ -388,7 +392,7 @@ internal object HideonleafEscape {
 	): Boolean {
 		val floorY = floorY(shulkerY)
 		for (offset in 0 until NEIGHBOURS) {
-			val direction = HideonleafRays.look(neighbourYaw(yaw, offset), neighbourPitch(pitch, offset))
+			val direction = EtherwarpRays.look(neighbourYaw(yaw, offset), neighbourPitch(pitch, offset))
 			val landing = HideonleafAotv.predict(cells, feetX, feetY, feetZ, eyeHeight, direction[0], direction[1], direction[2], aotvRange)
 				?: return false
 			if (!safeNeighbour(cells, landing, floorY)) return false
@@ -402,7 +406,7 @@ internal object HideonleafEscape {
 	 * landing.
 	 */
 	private fun robustness(
-		cells: HideonleafCells,
+		cells: WarpCells,
 		feetX: Double,
 		feetY: Double,
 		feetZ: Double,
@@ -420,7 +424,7 @@ internal object HideonleafEscape {
 		val floorY = floorY(shulkerY)
 		var count = 0
 		for (offset in 0 until NEIGHBOURS) {
-			val direction = HideonleafRays.look(neighbourYaw(yaw, offset), neighbourPitch(pitch, offset))
+			val direction = EtherwarpRays.look(neighbourYaw(yaw, offset), neighbourPitch(pitch, offset))
 			val landing = HideonleafAotv.predict(cells, feetX, feetY, feetZ, eyeHeight, direction[0], direction[1], direction[2], aotvRange)
 				?: return UNSAFE
 			if (!landingScore(cells, landing[0], landing[1], landing[2], shulkerX, shulkerY, shulkerZ, band, blocked, notes).isNaN()) {
@@ -440,7 +444,7 @@ internal object HideonleafEscape {
 	 * neighbour (a moved landing cell, a nudge and fragile neighbours pay). Null when nothing qualifies any more.
 	 */
 	fun revalidate(
-		cells: HideonleafCells,
+		cells: WarpCells,
 		aim: HideonleafEscapeAim,
 		feetX: Double,
 		feetY: Double,
@@ -458,8 +462,8 @@ internal object HideonleafEscape {
 		val cached = CachedCells(cells)
 		val band = aim.band
 		if (aim.kind == HideonleafStepKind.ETHER) {
-			if (!allowEther || aim.target == HideonleafRays.NONE) return null
-			val landingCell = HideonleafRays.etherwarpLanding(cached, aim.target)
+			if (!allowEther || aim.target == EtherwarpRays.NONE) return null
+			val landingCell = EtherwarpRays.etherwarpLanding(cached, aim.target)
 			if (landingCell != BlockPos.asLong(floor(aim.landingX).toInt(), floor(aim.landingY + 1.0E-6).toInt(), floor(aim.landingZ).toInt())) return null
 			val x = BlockPos.getX(landingCell)
 			val y = BlockPos.getY(landingCell)
@@ -467,7 +471,7 @@ internal object HideonleafEscape {
 			if (!HideonleafRays.isStandable(cached, x, y, z)) return null
 			val score = landingScore(cached, x + 0.5, y.toDouble(), z + 0.5, shulkerX, shulkerY, shulkerZ, band, blocked, null)
 			if (score.isNaN()) return null
-			val rotation = HideonleafRays.aimAt(cached, feetX, feetY + HideonleafRays.SNEAK_EYE_HEIGHT, feetZ, aim.target, etherRange) ?: return null
+			val rotation = EtherwarpRays.aimAt(cached, feetX, feetY + EtherwarpRays.SNEAK_EYE_HEIGHT, feetZ, aim.target, etherRange) ?: return null
 			val walk = if (band.walkOut) walkPath(cached, x, y, z, shulkerX, shulkerZ, blocked) else null
 			return HideonleafEscapeCheck(
 				HideonleafEscapeAim(HideonleafStepKind.ETHER, rotation[0], rotation[1], x + 0.5, y.toDouble(), z + 0.5, aim.target, band, walk),
@@ -487,7 +491,7 @@ internal object HideonleafEscape {
 			index += 2
 			val yaw = Mth.wrapDegrees(aim.yaw + yawNudge)
 			val pitch = (aim.pitch + pitchNudge).coerceIn(-90.0f, 90.0f)
-			val direction = HideonleafRays.look(yaw, pitch)
+			val direction = EtherwarpRays.look(yaw, pitch)
 			val landing = HideonleafAotv.predict(cached, feetX, feetY, feetZ, eyeHeight, direction[0], direction[1], direction[2], aotvRange) ?: continue
 			val score = landingScore(cached, landing[0], landing[1], landing[2], shulkerX, shulkerY, shulkerZ, band, blocked, null)
 			if (score.isNaN()) continue
@@ -500,7 +504,7 @@ internal object HideonleafEscape {
 			val nudge = abs(yawNudge) + abs(pitchNudge)
 			val total = score + (NEIGHBOURS - robust) * FRAGILE_COST + (if (moved) MOVED_COST else 0.0) + nudge * NUDGE_COST
 			val check = HideonleafEscapeCheck(
-				HideonleafEscapeAim(HideonleafStepKind.AOTV, yaw, pitch, landing[0], landing[1], landing[2], HideonleafRays.NONE, band),
+				HideonleafEscapeAim(HideonleafStepKind.AOTV, yaw, pitch, landing[0], landing[1], landing[2], EtherwarpRays.NONE, band),
 				total, robust, moved, nudge,
 			)
 			if (best == null || total < best.score) {
@@ -528,7 +532,7 @@ internal object HideonleafEscape {
 	 * Standing feet position (x, real feet height, z) after a teleport whose predicted feet are [landing], or null when
 	 * it would not settle within [MAX_FALL] blocks.
 	 */
-	fun standingFeet(cells: HideonleafCells, landing: DoubleArray): DoubleArray? {
+	fun standingFeet(cells: WarpCells, landing: DoubleArray): DoubleArray? {
 		val bx = floor(landing[0]).toInt()
 		val by = floor(landing[1] + 1.0E-6).toInt()
 		val bz = floor(landing[2]).toInt()
@@ -540,7 +544,7 @@ internal object HideonleafEscape {
 	class Rescue(val target: Long, val yaw: Float, val pitch: Float, val landing: Long, val candidates: Int)
 
 	/** A cell the fall guard may etherwarp onto: standable, dry, not in a shulker and not beside a void gap. */
-	fun rescueLandingOk(cells: HideonleafCells, landing: Long, blocked: LongOpenHashSet): Boolean {
+	fun rescueLandingOk(cells: WarpCells, landing: Long, blocked: LongOpenHashSet): Boolean {
 		val x = BlockPos.getX(landing)
 		val y = BlockPos.getY(landing)
 		val z = BlockPos.getZ(landing)
@@ -553,11 +557,11 @@ internal object HideonleafEscape {
 	 * Fall guard: the nearest safe etherwarp landing around a falling player (the [Search.ether] scan without band
 	 * rules), preferring landings near ([preferX], [preferY], [preferZ]) (the current target; NaN for none) and a small
 	 * turn from the current look. Candidates are scored cheaply, then the best are verified with
-	 * [HideonleafRays.aimAt] from the eye ([eyeX], [eyeY], [eyeZ]: one tick ahead) until one hits, all under
+	 * [EtherwarpRays.aimAt] from the eye ([eyeX], [eyeY], [eyeZ]: one tick ahead) until one hits, all under
 	 * [RESCUE_BUDGET_NANOS].
 	 */
 	fun rescue(
-		cells: HideonleafCells,
+		cells: WarpCells,
 		eyeX: Double,
 		eyeY: Double,
 		eyeZ: Double,
@@ -590,7 +594,7 @@ internal object HideonleafEscape {
 					val distance = sqrt(cx * cx + cy * cy + cz * cz)
 					if (distance > etherRange) continue
 					val landing = BlockPos.asLong(x, y, z)
-					if (HideonleafRays.etherwarpLanding(cached, BlockPos.asLong(x, y - 1, z)) != landing) continue
+					if (EtherwarpRays.etherwarpLanding(cached, BlockPos.asLong(x, y - 1, z)) != landing) continue
 					if (!rescueLandingOk(cached, landing, blocked)) continue
 					var score = distance
 					if (!preferX.isNaN()) {
@@ -599,7 +603,7 @@ internal object HideonleafEscape {
 						score += (sqrt(px * px + pz * pz) + abs(y - preferY) * 0.5) * RESCUE_PREFER_WEIGHT
 					}
 					if (!lookYaw.isNaN()) {
-						val rotation = HideonleafRays.rotationTo(eyeX, eyeY, eyeZ, x + 0.5, y.toDouble(), z + 0.5)
+						val rotation = EtherwarpRays.rotationTo(eyeX, eyeY, eyeZ, x + 0.5, y.toDouble(), z + 0.5)
 						score += (abs(Mth.wrapDegrees(rotation[0] - lookYaw)) + abs(rotation[1] - lookPitch)) / RESCUE_DEGREES_PER_BLOCK
 					}
 					scores += score
@@ -613,7 +617,7 @@ internal object HideonleafEscape {
 			if (checked >= MAX_RESCUE_AIMS || System.nanoTime() - started > RESCUE_BUDGET_NANOS) break
 			val landing = landings[index]
 			val target = BlockPos.offset(landing, 0, -1, 0)
-			val aim = HideonleafRays.aimAt(cached, eyeX, eyeY, eyeZ, target, etherRange) ?: continue
+			val aim = EtherwarpRays.aimAt(cached, eyeX, eyeY, eyeZ, target, etherRange) ?: continue
 			return Rescue(target, aim[0], aim[1], landing, order.size)
 		}
 		return null
@@ -636,7 +640,7 @@ internal object HideonleafEscape {
 	}
 
 	private class Search(
-		val cells: HideonleafCells,
+		val cells: WarpCells,
 		val feetX: Double,
 		val feetY: Double,
 		val feetZ: Double,
@@ -786,7 +790,7 @@ internal object HideonleafEscape {
 
 		fun ether(band: HideonleafEscapeBand, etherRange: Double): HideonleafEscapeAim? {
 			val eyeX = feetX
-			val eyeY = feetY + HideonleafRays.SNEAK_EYE_HEIGHT
+			val eyeY = feetY + EtherwarpRays.SNEAK_EYE_HEIGHT
 			val eyeZ = feetZ
 			val centerX = floor(shulkerX).toInt()
 			val centerZ = floor(shulkerZ).toInt()
@@ -800,12 +804,12 @@ internal object HideonleafEscape {
 					for (y in floorY + band.maxRise downTo floorY - maxOf(MAX_ETHER_DROP, band.maxDrop)) {
 						if (!HideonleafRays.isStandable(cells, x, y, z) || !HideonleafRays.isDry(cells, x, y, z)) continue
 						val target = BlockPos.asLong(x, y - 1, z)
-						if (HideonleafRays.etherwarpLanding(cells, target) != BlockPos.asLong(x, y, z)) continue
+						if (EtherwarpRays.etherwarpLanding(cells, target) != BlockPos.asLong(x, y, z)) continue
 						val landing = doubleArrayOf(x + 0.5, y.toDouble(), z + 0.5)
 						val score = score(landing, band)
 						if (score.isNaN()) continue
 						val feet = HideonleafRays.feetY(cells, x, y, z)
-						val rotation = HideonleafRays.rotationTo(eyeX, eyeY, eyeZ, x + 0.5, feet, z + 0.5)
+						val rotation = EtherwarpRays.rotationTo(eyeX, eyeY, eyeZ, x + 0.5, feet, z + 0.5)
 						found += Candidate(rotation[0], rotation[1], score + rotationCost(rotation[0], rotation[1]), landing)
 						break
 					}
@@ -816,7 +820,7 @@ internal object HideonleafEscape {
 				if (expired()) break
 				val landing = candidate.landing
 				val target = BlockPos.asLong(floor(landing[0]).toInt(), landing[1].toInt() - 1, floor(landing[2]).toInt())
-				val aim = HideonleafRays.aimAt(cells, eyeX, eyeY, eyeZ, target, etherRange)
+				val aim = EtherwarpRays.aimAt(cells, eyeX, eyeY, eyeZ, target, etherRange)
 				if (aim == null) {
 					notes.rejects[R_ETHER_NO_AIM]++
 					continue
@@ -829,7 +833,7 @@ internal object HideonleafEscape {
 		}
 
 		private fun predict(yaw: Float, pitch: Float): DoubleArray? {
-			val direction = HideonleafRays.look(yaw, pitch)
+			val direction = EtherwarpRays.look(yaw, pitch)
 			return HideonleafAotv.predict(cells, feetX, feetY, feetZ, eyeHeight, direction[0], direction[1], direction[2], aotvRange)
 		}
 
@@ -855,7 +859,7 @@ internal object HideonleafEscape {
 		private fun aim(candidate: Candidate, band: HideonleafEscapeBand): HideonleafEscapeAim {
 			val landing = candidate.landing
 			return HideonleafEscapeAim(
-				HideonleafStepKind.AOTV, candidate.yaw, candidate.pitch, landing[0], landing[1], landing[2], HideonleafRays.NONE, band,
+				HideonleafStepKind.AOTV, candidate.yaw, candidate.pitch, landing[0], landing[1], landing[2], EtherwarpRays.NONE, band,
 				walkPathFor(landing, band),
 			)
 		}
@@ -871,10 +875,10 @@ internal object HideonleafEscape {
 	}
 
 	/** Memoises cell lookups for one search; the transmission model reads the same few hundred cells many times. */
-	private class CachedCells(private val cells: HideonleafCells) : HideonleafCells {
-		private val cache = Long2ObjectOpenHashMap<HideonleafBlockInfo>(1024)
+	private class CachedCells(private val cells: WarpCells) : WarpCells {
+		private val cache = Long2ObjectOpenHashMap<WarpBlockInfo>(1024)
 
-		override fun info(x: Int, y: Int, z: Int): HideonleafBlockInfo {
+		override fun info(x: Int, y: Int, z: Int): WarpBlockInfo {
 			val key = BlockPos.asLong(x, y, z)
 			val cached = cache.get(key)
 			if (cached != null) return cached

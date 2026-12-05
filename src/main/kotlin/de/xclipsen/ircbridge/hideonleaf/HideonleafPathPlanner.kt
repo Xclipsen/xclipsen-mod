@@ -1,12 +1,14 @@
 package de.xclipsen.ircbridge.hideonleaf
 
-import de.xclipsen.ircbridge.hideonleaf.HideonleafBlocks.CLEARANCE_BLOCK
-import de.xclipsen.ircbridge.hideonleaf.HideonleafBlocks.ETHER_PASS
-import de.xclipsen.ircbridge.hideonleaf.HideonleafBlocks.NO_TARGET
-import de.xclipsen.ircbridge.hideonleaf.HideonleafBlocks.PASSABLE
-import de.xclipsen.ircbridge.hideonleaf.HideonleafBlocks.SUPPORT
-import de.xclipsen.ircbridge.hideonleaf.HideonleafBlocks.UNKNOWN
-import de.xclipsen.ircbridge.hideonleaf.HideonleafBlocks.WATER
+import de.xclipsen.ircbridge.automation.WarpCells
+import de.xclipsen.ircbridge.automation.EtherwarpRays
+import de.xclipsen.ircbridge.automation.WarpBlocks.CLEARANCE_BLOCK
+import de.xclipsen.ircbridge.automation.WarpBlocks.ETHER_PASS
+import de.xclipsen.ircbridge.automation.WarpBlocks.NO_TARGET
+import de.xclipsen.ircbridge.automation.WarpBlocks.PASSABLE
+import de.xclipsen.ircbridge.automation.WarpBlocks.SUPPORT
+import de.xclipsen.ircbridge.automation.WarpBlocks.UNKNOWN
+import de.xclipsen.ircbridge.automation.WarpBlocks.WATER
 import it.unimi.dsi.fastutil.HashCommon
 import it.unimi.dsi.fastutil.longs.Long2DoubleOpenHashMap
 import it.unimi.dsi.fastutil.longs.Long2IntOpenHashMap
@@ -34,7 +36,7 @@ internal enum class HideonleafStepKind { WALK, ETHER, AOTV }
 internal class HideonleafStep(
 	val kind: HideonleafStepKind,
 	val to: Long,
-	val target: Long = HideonleafRays.NONE,
+	val target: Long = EtherwarpRays.NONE,
 	val yaw: Float = 0.0f,
 	val pitch: Float = 0.0f,
 	/** Instant transmission only: predicted feet position right after the teleport, before falling. */
@@ -210,7 +212,7 @@ internal object HideonleafPathPlanner {
 	/** Identity of a teleport edge: the from-cell and the etherwarp target block (or the transmission landing cell). */
 	fun edgeKey(from: Long, to: Long): Long = HashCommon.mix(from) * 31L + HashCommon.mix(to)
 
-	fun plan(request: HideonleafPlanRequest, cells: HideonleafCells): HideonleafPlan {
+	fun plan(request: HideonleafPlanRequest, cells: WarpCells): HideonleafPlan {
 		val plan = Search(request, cells, System.nanoTime()).run()
 		LOGGER.debug(
 			"Hideonleaf plan {}: complete={}, steps={}, expanded={}, {} ms",
@@ -223,12 +225,12 @@ internal object HideonleafPathPlanner {
 	 * One search. Nodes live in parallel primitive arrays indexed by an int id; the open list is a binary heap of
 	 * (f, node, g-at-push) with lazy deletion, so the hot loop allocates nothing per node.
 	 */
-	private class Search(private val request: HideonleafPlanRequest, private val cells: HideonleafCells, private val startedAt: Long) {
+	private class Search(private val request: HideonleafPlanRequest, private val cells: WarpCells, private val startedAt: Long) {
 		private val goal = request.goal
 		private val blocked = request.blocked
 		private val etherOnto = goal.kind == HideonleafGoal.Kind.ETHER_ONTO
-		private val goalTarget = if (etherOnto) BlockPos.asLong(goal.x, goal.y, goal.z) else HideonleafRays.NONE
-		private val goalCell = if (etherOnto) HideonleafRays.etherwarpLanding(cells, goalTarget) else HideonleafRays.NONE
+		private val goalTarget = if (etherOnto) BlockPos.asLong(goal.x, goal.y, goal.z) else EtherwarpRays.NONE
+		private val goalCell = if (etherOnto) EtherwarpRays.etherwarpLanding(cells, goalTarget) else EtherwarpRays.NONE
 		private val goalCenterX = goal.x + 0.5
 		private val goalCenterZ = goal.z + 0.5
 		private val banned = request.bannedEdges
@@ -290,7 +292,7 @@ internal object HideonleafPathPlanner {
 
 		private val landings = LongOpenHashSet()
 
-		/** Etherwarp target block -> safe landing cell or [HideonleafRays.NONE]; many rays from many nodes share targets. */
+		/** Etherwarp target block -> safe landing cell or [EtherwarpRays.NONE]; many rays from many nodes share targets. */
 		private val landingCache = Long2LongOpenHashMap().apply { defaultReturnValue(UNCHECKED) }
 		private var best = 0
 		private var closest = 0
@@ -301,8 +303,8 @@ internal object HideonleafPathPlanner {
 		fun run(): HideonleafPlan {
 			// A direct shot from the exact start eye needs no search at all.
 			if (etherOnto && request.allowEther && !isBanned(request.start, goalTarget)) {
-				val aim = HideonleafRays.aimAt(
-					cells, request.startX, request.startY + HideonleafRays.SNEAK_EYE_HEIGHT, request.startZ, goalTarget, request.etherRange,
+				val aim = EtherwarpRays.aimAt(
+					cells, request.startX, request.startY + EtherwarpRays.SNEAK_EYE_HEIGHT, request.startZ, goalTarget, request.etherRange,
 				)
 				if (aim != null) {
 					note = "direct"
@@ -375,7 +377,7 @@ internal object HideonleafPathPlanner {
 		/**
 		 * Collects up to [MAX_VANTAGES] cells from which an etherwarp onto the goal block is verified with the bot's own
 		 * aim: rays are marched backwards from the goal's top face through ray-passable cells; every standable cell whose
-		 * sneaking eye sits on such a ray is a candidate, nearest to the start first, verified with [HideonleafRays.aimAt].
+		 * sneaking eye sits on such a ray is a candidate, nearest to the start first, verified with [EtherwarpRays.aimAt].
 		 */
 		private fun findVantages() {
 			val began = System.nanoTime()
@@ -423,8 +425,8 @@ internal object HideonleafPathPlanner {
 			for (cell in candidates) {
 				if (accepted.size >= MAX_VANTAGES || checks >= MAX_VANTAGE_CHECKS) break
 				checks++
-				val eyeY = candidateFeet.get(cell) + HideonleafRays.SNEAK_EYE_HEIGHT
-				if (HideonleafRays.aimAt(cells, BlockPos.getX(cell) + 0.5, eyeY, BlockPos.getZ(cell) + 0.5, goalTarget, request.etherRange) != null) {
+				val eyeY = candidateFeet.get(cell) + EtherwarpRays.SNEAK_EYE_HEIGHT
+				if (EtherwarpRays.aimAt(cells, BlockPos.getX(cell) + 0.5, eyeY, BlockPos.getZ(cell) + 0.5, goalTarget, request.etherRange) != null) {
 					accepted += cell
 				}
 			}
@@ -481,14 +483,14 @@ internal object HideonleafPathPlanner {
 		 * cell is a shulker and therefore in [blocked]; this is the only edge that may land there.
 		 */
 		private fun tryGoalShot(node: Int, originX: Double, originY: Double, originZ: Double) {
-			val eyeY = originY + HideonleafRays.SNEAK_EYE_HEIGHT
+			val eyeY = originY + EtherwarpRays.SNEAK_EYE_HEIGHT
 			val dx = goalCenterX - originX
 			val dy = goal.y + 0.5 - eyeY
 			val dz = goalCenterZ - originZ
 			val reach = request.etherRange + GOAL_AIM_SLACK
 			if (dx * dx + dy * dy + dz * dz > reach * reach) return
 			if (isBanned(pos[node], goalTarget)) return
-			val aim = HideonleafRays.aimAt(cells, originX, eyeY, originZ, goalTarget, request.etherRange) ?: return
+			val aim = EtherwarpRays.aimAt(cells, originX, eyeY, originZ, goalTarget, request.etherRange) ?: return
 			val extra = manaSurcharge(node, request.etherwarpManaCost)
 			relax(node, goalCell, request.etherwarpCost + extra, HideonleafStepKind.ETHER, goalTarget, aim[0], aim[1], null, request.etherwarpManaCost, extra)
 		}
@@ -529,7 +531,7 @@ internal object HideonleafPathPlanner {
 		/** One ray at the ground block of every vantage cell in range: the hop that makes the goal shot possible. */
 		private fun expandEtherVantages(node: Int, originX: Double, originY: Double, originZ: Double) {
 			if (vantageCells.isEmpty()) return
-			val eyeY = originY + HideonleafRays.SNEAK_EYE_HEIGHT
+			val eyeY = originY + EtherwarpRays.SNEAK_EYE_HEIGHT
 			val reach = request.etherRange + 0.5
 			for (i in vantageCells.indices) {
 				val cell = vantageCells[i]
@@ -543,7 +545,7 @@ internal object HideonleafPathPlanner {
 		}
 
 		private fun expandEtherFan(node: Int, originX: Double, originY: Double, originZ: Double, fan: List<HideonleafRays.FanRay>) {
-			val eyeY = originY + HideonleafRays.SNEAK_EYE_HEIGHT
+			val eyeY = originY + EtherwarpRays.SNEAK_EYE_HEIGHT
 			val goalDx = goalCenterX - originX
 			val goalDz = goalCenterZ - originZ
 			val goalHorizontal = sqrt(goalDx * goalDx + goalDz * goalDz)
@@ -553,8 +555,8 @@ internal object HideonleafPathPlanner {
 			for (i in fan.indices) {
 				val ray = fan[i]
 				if (prune && abs(ray.pitch) < PRUNE_MAX_PITCH && ray.hx * gx + ray.hz * gz < PRUNE_MIN_DOT) continue
-				val hit = HideonleafRays.etherwarpTarget(cells, originX, eyeY, originZ, ray.dx, ray.dy, ray.dz, request.etherRange)
-				if (hit != HideonleafRays.NONE) etherEdge(node, hit, ray.yaw, ray.pitch, originX, eyeY, originZ)
+				val hit = EtherwarpRays.etherwarpTarget(cells, originX, eyeY, originZ, ray.dx, ray.dy, ray.dz, request.etherRange)
+				if (hit != EtherwarpRays.NONE) etherEdge(node, hit, ray.yaw, ray.pitch, originX, eyeY, originZ)
 			}
 		}
 
@@ -564,7 +566,7 @@ internal object HideonleafPathPlanner {
 		 * land. Per column the highest surface and the one closest to the start-to-goal height line are tried.
 		 */
 		private fun expandEtherDirected(node: Int, originX: Double, originY: Double, originZ: Double) {
-			val eyeY = originY + HideonleafRays.SNEAK_EYE_HEIGHT
+			val eyeY = originY + EtherwarpRays.SNEAK_EYE_HEIGHT
 			val toGoalX = goalCenterX - originX
 			val toGoalZ = goalCenterZ - originZ
 			val horizontal = sqrt(toGoalX * toGoalX + toGoalZ * toGoalZ)
@@ -631,8 +633,8 @@ internal object HideonleafPathPlanner {
 			val dz = z + 0.5 - originZ
 			val length = sqrt(dx * dx + dy * dy + dz * dz)
 			if (length < 1.0E-6 || length > request.etherRange) return
-			val hit = HideonleafRays.etherwarpTarget(cells, originX, eyeY, originZ, dx / length, dy / length, dz / length, request.etherRange)
-			if (hit == HideonleafRays.NONE) return
+			val hit = EtherwarpRays.etherwarpTarget(cells, originX, eyeY, originZ, dx / length, dy / length, dz / length, request.etherRange)
+			if (hit == EtherwarpRays.NONE) return
 			val rayYaw = Math.toDegrees(atan2(-dx, dz)).toFloat()
 			val rayPitch = Math.toDegrees(-asin(dy / length)).toFloat()
 			etherEdge(node, hit, rayYaw, rayPitch, originX, eyeY, originZ)
@@ -642,12 +644,12 @@ internal object HideonleafPathPlanner {
 			// The goal block is only taken through tryGoalShot, whose aim the bot can reproduce.
 			if (hit == goalTarget) return
 			val cell = safeLanding(hit)
-			if (cell == HideonleafRays.NONE || cell == pos[node] || isBanned(pos[node], hit) || !landings.add(cell)) return
+			if (cell == EtherwarpRays.NONE || cell == pos[node] || isBanned(pos[node], hit) || !landings.add(cell)) return
 			var edgeYaw = rayYaw
 			var edgePitch = rayPitch
 			if (node == 0) {
 				// The bot executes the first step from exactly here and re-aims with aimAt: keep only targets it can hit.
-				val aim = HideonleafRays.aimAt(cells, originX, eyeY, originZ, hit, request.etherRange) ?: return
+				val aim = EtherwarpRays.aimAt(cells, originX, eyeY, originZ, hit, request.etherRange) ?: return
 				edgeYaw = aim[0]
 				edgePitch = aim[1]
 			}
@@ -663,12 +665,12 @@ internal object HideonleafPathPlanner {
 		private fun safeLanding(hit: Long): Long {
 			val cached = landingCache.get(hit)
 			if (cached != UNCHECKED) return cached
-			val cell = HideonleafRays.etherwarpLanding(cells, hit)
+			val cell = EtherwarpRays.etherwarpLanding(cells, hit)
 			val x = BlockPos.getX(cell)
 			val y = BlockPos.getY(cell)
 			val z = BlockPos.getZ(cell)
 			val safe = cell != goalCell && standable(x, y, z) && dry(x, y, z)
-			val result = if (safe) cell else HideonleafRays.NONE
+			val result = if (safe) cell else EtherwarpRays.NONE
 			landingCache.put(hit, result)
 			return result
 		}
@@ -693,7 +695,7 @@ internal object HideonleafPathPlanner {
 				val ray = aotvFan[i]
 				if (prune && abs(ray.pitch) < PRUNE_MAX_PITCH && ray.hx * gx + ray.hz * gz < minDot) continue
 				val predicted = HideonleafAotv.predict(
-					cells, originX, originY, originZ, HideonleafRays.STAND_EYE_HEIGHT, ray.dx, ray.dy, ray.dz, request.aotvRange,
+					cells, originX, originY, originZ, EtherwarpRays.STAND_EYE_HEIGHT, ray.dx, ray.dy, ray.dz, request.aotvRange,
 				) ?: continue
 				val lx = floor(predicted[0]).toInt()
 				val lz = floor(predicted[2]).toInt()
@@ -705,7 +707,7 @@ internal object HideonleafPathPlanner {
 				// A transmission landing is only predicted to about half a block: never beside a void gap (or unknown cells).
 				if (HideonleafRays.edgeColumns(cells, lx, ly, lz, AOTV_EDGE_DEPTH, AOTV_VOID_DEPTH) == HideonleafRays.VOID_EDGE) continue
 				val cost = request.transmissionCost + (fromY - ly) * DROP_TICKS + routeNoise(cell, request.transmissionCost) + extra
-				relax(node, cell, cost, HideonleafStepKind.AOTV, HideonleafRays.NONE, ray.yaw, ray.pitch, predicted, request.transmissionManaCost, extra)
+				relax(node, cell, cost, HideonleafStepKind.AOTV, EtherwarpRays.NONE, ray.yaw, ray.pitch, predicted, request.transmissionManaCost, extra)
 			}
 		}
 
@@ -714,7 +716,7 @@ internal object HideonleafPathPlanner {
 			to: Long,
 			cost: Double,
 			stepKind: HideonleafStepKind,
-			stepTarget: Long = HideonleafRays.NONE,
+			stepTarget: Long = EtherwarpRays.NONE,
 			stepYaw: Float = 0.0f,
 			stepPitch: Float = 0.0f,
 			stepLanding: DoubleArray? = null,
@@ -1026,13 +1028,13 @@ internal object HideonleafPathPlanner {
 		// Never exactly straight up: a hand does not stop on -90.0.
 		val upYaw = random.nextFloat() * 360.0f - 180.0f
 		val upPitch = AOTV_UP_PITCH_MIN + random.nextFloat() * (AOTV_UP_PITCH_MAX - AOTV_UP_PITCH_MIN)
-		val straightUp = HideonleafRays.look(upYaw, upPitch)
+		val straightUp = EtherwarpRays.look(upYaw, upPitch)
 		add(HideonleafRays.FanRay(upYaw, upPitch, straightUp[0], straightUp[1], straightUp[2]))
 		for (basePitch in AOTV_FAN_PITCHES) {
 			val pitch = basePitch + pitchOffset
 			var yaw = -180.0f + yawPhase
 			while (yaw < 180.0f + yawPhase) {
-				val direction = HideonleafRays.look(yaw, pitch)
+				val direction = EtherwarpRays.look(yaw, pitch)
 				add(HideonleafRays.FanRay(yaw, pitch, direction[0], direction[1], direction[2]))
 				yaw += AOTV_FAN_YAW_STEP
 			}

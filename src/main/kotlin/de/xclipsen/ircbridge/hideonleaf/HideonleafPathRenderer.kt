@@ -1,5 +1,6 @@
 package de.xclipsen.ircbridge.hideonleaf
 
+import de.xclipsen.ircbridge.automation.EtherwarpRays
 import de.xclipsen.ircbridge.XclipsenGeometryBuffers
 import de.xclipsen.ircbridge.XclipsenWorldRenderUtils
 import net.fabricmc.fabric.api.client.rendering.v1.level.LevelRenderContext
@@ -33,7 +34,7 @@ internal object HideonleafPathRenderer {
 			values[offset + 4] = y.toFloat()
 			values[offset + 5] = z.toFloat()
 			values[offset + 6] = step.kind.ordinal.toFloat()
-			if (step.kind == HideonleafStepKind.ETHER && step.target != HideonleafRays.NONE) boxes += AABB(BlockPos.of(step.target)).inflate(0.002)
+			if (step.kind == HideonleafStepKind.ETHER && step.target != EtherwarpRays.NONE) boxes += AABB(BlockPos.of(step.target)).inflate(0.002)
 			previousX = x
 			previousY = y
 			previousZ = z
