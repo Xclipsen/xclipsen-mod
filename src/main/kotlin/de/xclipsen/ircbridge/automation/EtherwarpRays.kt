@@ -203,6 +203,12 @@ internal object EtherwarpRays {
 	 * slightly different point among the near-best ones (same seed, same point). Returns yaw/pitch or null.
 	 */
 	fun bestAim(cells: WarpCells, eyeX: Double, eyeY: Double, eyeZ: Double, target: Long, range: Double, vary: Long = 0L): FloatArray? {
+		val point = bestAimPoint(cells, eyeX, eyeY, eyeZ, target, range, vary) ?: return null
+		return rotationTo(eyeX, eyeY, eyeZ, point[0], point[1], point[2])
+	}
+
+	/** The world point [bestAim] looks at, so a moving eye can keep looking at the same spot. */
+	fun bestAimPoint(cells: WarpCells, eyeX: Double, eyeY: Double, eyeZ: Double, target: Long, range: Double, vary: Long = 0L): DoubleArray? {
 		val tx = BlockPos.getX(target)
 		val ty = BlockPos.getY(target)
 		val tz = BlockPos.getZ(target)
@@ -250,13 +256,13 @@ internal object EtherwarpRays {
 		val best = candidates[0].score
 		val margin = Math.toDegrees(AIM_MARGIN_BLOCKS / centerDistance.coerceAtLeast(1.0)).toFloat()
 			.coerceIn(MIN_AIM_MARGIN_DEG, MAX_AIM_MARGIN_DEG)
-		fun rotationOf(candidate: AimCandidate, a: Double, b: Double): FloatArray? {
-			val point = candidate.face.at(a, b)
-			val rotation = rotationTo(eyeX, eyeY, eyeZ, tx + point[0], ty + point[1], tz + point[2])
-			return rotation.takeIf {
-				hitsTarget(cells, eyeX, eyeY, eyeZ, it[0], it[1], target, range) &&
-					robust(cells, eyeX, eyeY, eyeZ, it[0], it[1], margin, target, range)
-			}
+		fun rotationOf(candidate: AimCandidate, a: Double, b: Double): DoubleArray? {
+			val local = candidate.face.at(a, b)
+			val point = doubleArrayOf(tx + local[0], ty + local[1], tz + local[2])
+			val rotation = rotationTo(eyeX, eyeY, eyeZ, point[0], point[1], point[2])
+			val good = hitsTarget(cells, eyeX, eyeY, eyeZ, rotation[0], rotation[1], target, range) &&
+				robust(cells, eyeX, eyeY, eyeZ, rotation[0], rotation[1], margin, target, range)
+			return point.takeIf { good }
 		}
 		if (vary != 0L) {
 			// Like a player: somewhere in the middle of what is visible, not always the exact same spot.
@@ -273,8 +279,8 @@ internal object EtherwarpRays {
 		}
 		for (candidate in candidates.take(BEST_AIM_CHECKED)) rotationOf(candidate, candidate.a, candidate.b)?.let { return it }
 		val first = candidates[0]
-		val point = first.face.at(first.a, first.b)
-		return rotationTo(eyeX, eyeY, eyeZ, tx + point[0], ty + point[1], tz + point[2])
+		val local = first.face.at(first.a, first.b)
+		return doubleArrayOf(tx + local[0], ty + local[1], tz + local[2])
 	}
 
 	private class AimCandidate(val face: Face, val a: Double, val b: Double, val score: Double)

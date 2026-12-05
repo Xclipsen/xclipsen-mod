@@ -186,6 +186,26 @@ internal object HumanRotation {
 		active = false
 	}
 
+	/** Nanoseconds until the running move (including its correction) is over; 0 when none runs. */
+	fun remainingNanos(): Long = if (!active) 0L else (startNs + mainNs + correctNs - System.nanoTime()).coerceAtLeast(0L)
+
+	/**
+	 * Shifts the target of a running precise move to [yaw]/[pitch] without restarting it (same timing and curve), so a
+	 * moving aim can be followed smoothly. False when no precise move is running any more.
+	 */
+	fun retarget(yaw: Float, pitch: Float): Boolean {
+		if (!active || slack != 0.0f || remainingNanos() == 0L) return false
+		val unwrappedYaw = targetYaw + Mth.wrapDegrees(yaw - targetYaw)
+		val clampedPitch = pitch.coerceIn(-90.0f, 90.0f)
+		val deltaYaw = unwrappedYaw - targetYaw
+		val deltaPitch = clampedPitch - targetPitch
+		targetYaw = unwrappedYaw
+		targetPitch = clampedPitch
+		waypointYaw += deltaYaw
+		waypointPitch = (waypointPitch + deltaPitch).coerceIn(-90.0f, 90.0f)
+		return true
+	}
+
 	/** A precise aim on the current camera rotation that is settled right away (no move). */
 	fun hold(player: LocalPlayer) {
 		val now = System.nanoTime()

@@ -194,7 +194,7 @@ class BridgeConfig {
 	@JvmField var waypointEtherwarpLookMaxMs: Int = 150
 	@JvmField var waypointEtherwarpOvershoot: Boolean = true
 	/** Ticks the camera rests on the target before the click (plus 0–1 random); 0 clicks on the first settled tick. */
-	@JvmField var waypointEtherwarpClickDelayTicks: Int = 1
+	@JvmField var waypointEtherwarpClickDelayTicks: Int = 0
 	/** Switch back to the previously held hotbar slot after the warp. */
 	@JvmField var waypointEtherwarpRestoreSlot: Boolean = true
 	/** Distance (blocks) to the top of an etherwarp waypoint within which its route counts it as reached. */

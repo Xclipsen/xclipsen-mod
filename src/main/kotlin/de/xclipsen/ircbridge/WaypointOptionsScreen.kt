@@ -352,9 +352,9 @@ class WaypointOptionsScreen(
 	}
 
 	private fun clickDelayText(ticks: Int): String = when (ticks) {
-		0 -> "0 ticks · instant"
-		1 -> "1 tick · ${TICK_MS}–${TICK_MS * 2} ms"
-		else -> "$ticks ticks · ${ticks * TICK_MS}–${(ticks + 1) * TICK_MS} ms"
+		0 -> "None · clicks right away"
+		1 -> "1 tick · ${TICK_MS} ms"
+		else -> "$ticks ticks · ${ticks * TICK_MS} ms"
 	}
 
 	/** Rows currently shown: section headers, and the settings of expanded sections whose main switch is on. */

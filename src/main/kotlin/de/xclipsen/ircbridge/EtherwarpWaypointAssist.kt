@@ -12,6 +12,7 @@ import net.minecraft.core.BlockPos
 import net.minecraft.network.chat.Component
 import org.slf4j.LoggerFactory
 import kotlin.math.abs
+import kotlin.math.ceil
 
 /**
  * Etherwarp waypoint assist, triggered by the "Etherwarp waypoint" profile action: picks the next etherwarp waypoint of
@@ -45,9 +46,10 @@ object EtherwarpWaypointAssist {
 	private var aimValid = false
 	private var aimYaw = 0.0f
 	private var aimPitch = 0.0f
-	private var aimFromX = 0.0
-	private var aimFromY = 0.0
-	private var aimFromZ = 0.0
+	/** World point the aim looks at; a moving player keeps looking at it from the position predicted for the click. */
+	private var aimPointX = 0.0
+	private var aimPointY = 0.0
+	private var aimPointZ = 0.0
 	private var aimAttempts = 0
 	private var settledTicks = 0
 	private var settleTarget = 1
@@ -97,12 +99,15 @@ object EtherwarpWaypointAssist {
 		aimAttempts = 0
 		settledTicks = 0
 		val clickDelay = XclipsenIrcBridgeClient.instance?.config()?.waypointEtherwarpClickDelayTicks ?: DEFAULT_CLICK_DELAY_TICKS
-		settleTarget = (clickDelay + random.nextInt(2)).coerceAtLeast(1)
+		// Clicks on the first tick the aim is settled, plus the configured extra wait.
+		settleTarget = 1 + clickDelay
 		AutomationInput.activate()
 		AutomationInput.keepHeldKeys = XclipsenIrcBridgeClient.instance?.config()?.waypointEtherwarpKeepHeldKeys ?: true
 		HumanRotation.clear()
 		setState(State.SELECT)
 		LOGGER.debug("Etherwarp assist: target {} #{} at {},{},{}", next.groupName, next.waypointIndex + 1, next.x, next.y, next.z)
+		// Start turning and switching in the tick of the key press instead of the next one.
+		tickSelect(player)
 	}
 
 	fun onTick(client: Minecraft) {
@@ -184,6 +189,7 @@ object EtherwarpWaypointAssist {
 		if (!aimValid && !startAim(player)) return
 		if (!HumanRotation.isSettledPrecise(player)) {
 			settledTicks = 0
+			followAim(player)
 			return
 		}
 		if (++settledTicks < settleTarget) return
@@ -191,11 +197,13 @@ object EtherwarpWaypointAssist {
 		if (!player.lastSentInput.shift()) return
 		if (client.gui.screen() != null || !AutomationInput.canClickThisTick()) return
 		if (!validateCurrentAim(player)) {
-			// After moving, aim again from the new position; standing still, a miss counts towards giving up.
-			val moved = abs(player.x - aimFromX) > POSITION_EPSILON || abs(player.y - aimFromY) > POSITION_EPSILON ||
-				abs(player.z - aimFromZ) > POSITION_EPSILON
+			if (isMoving(player)) {
+				// Falling or walking: a short correction onto the waypoint as seen from next tick's position, then click.
+				correctAim(player)
+				return
+			}
 			aimValid = false
-			if (!moved && ++aimAttempts >= MAX_AIM_ATTEMPTS) abort("the etherwarp would not land on the waypoint.")
+			if (++aimAttempts >= MAX_AIM_ATTEMPTS) abort("the etherwarp would not land on the waypoint.")
 			return
 		}
 		if (!AutomationInput.clickUse(client)) return
@@ -257,7 +265,9 @@ object EtherwarpWaypointAssist {
 
 	/** Computes the aim and starts the turn; aborts (false) when the waypoint cannot be reached from here. */
 	private fun startAim(player: LocalPlayer): Boolean {
-		if (!computeAim(player)) {
+		val range = lookDurationRange()
+		val expectedTicks = ceil((range.first + range.last) / 2.0 / TICK_MS).toInt() + settleTarget - 1
+		if (!computeAim(player, if (isMoving(player)) expectedTicks else 0)) {
 			abort("the waypoint is out of etherwarp range or not reachable from here.")
 			return false
 		}
@@ -278,23 +288,105 @@ object EtherwarpWaypointAssist {
 			snappy = true,
 		)
 		settledTicks = 0
+		// The turn time is drawn at random: aim again for the click tick it really gives.
+		followAim(player)
 		return true
 	}
 
-	private fun computeAim(player: LocalPlayer): Boolean {
+	/**
+	 * Aims from the eye position predicted [ticksAhead] ticks from now (the click tick). The aim point is the middle of
+	 * the visible part of the waypoint block, found by [EtherwarpRays.bestAimPoint].
+	 */
+	private fun computeAim(player: LocalPlayer, ticksAhead: Int): Boolean {
 		val level = Minecraft.getInstance().level ?: return false
 		val cells = EtherwarpRays.levelCells(level)
 		val range = AotvItems.etherwarpRange(player.inventory.getItem(aotvSlot))
-		val eyeY = player.y + EtherwarpRays.SNEAK_EYE_HEIGHT
-		val aim = EtherwarpRays.bestAim(cells, player.x, eyeY, player.z, targetCell, range, aimSeed) ?: return false
-		aimYaw = aim[0]
-		aimPitch = aim[1]
-		aimFromX = player.x
-		aimFromY = player.y
-		aimFromZ = player.z
+		val eye = predictEye(player, ticksAhead)
+		val point = EtherwarpRays.bestAimPoint(cells, eye[0], eye[1], eye[2], targetCell, range, aimSeed) ?: return false
+		aimPointX = point[0]
+		aimPointY = point[1]
+		aimPointZ = point[2]
+		val rotation = EtherwarpRays.rotationTo(eye[0], eye[1], eye[2], aimPointX, aimPointY, aimPointZ)
+		aimYaw = rotation[0]
+		aimPitch = rotation[1]
 		aimValid = true
 		landingCell = EtherwarpRays.etherwarpLanding(cells, targetCell)
 		return true
+	}
+
+	/** While the turn runs and the player moves, keeps it on the aim point as seen from the predicted click position. */
+	private fun followAim(player: LocalPlayer) {
+		if (!aimValid || !isMoving(player)) return
+		val remaining = HumanRotation.remainingNanos()
+		if (remaining == 0L) return
+		val ticksAhead = ceil(remaining / (TICK_MS * 1_000_000.0)).toInt() + (settleTarget - 1).coerceAtLeast(0)
+		val eye = predictEye(player, ticksAhead)
+		val rotation = EtherwarpRays.rotationTo(eye[0], eye[1], eye[2], aimPointX, aimPointY, aimPointZ)
+		if (HumanRotation.retarget(rotation[0], rotation[1])) {
+			aimYaw = rotation[0]
+			aimPitch = rotation[1]
+		}
+	}
+
+	/** A quick (one tick) re-aim from next tick's predicted position after a moving click check missed. */
+	private fun correctAim(player: LocalPlayer) {
+		if (!computeAim(player, 1)) {
+			abort("the waypoint is out of etherwarp range or not reachable from here.")
+			return
+		}
+		HumanRotation.setTarget(player, aimYaw, aimPitch, durationMs = CORRECTION_MS, overshoot = false, snappy = true)
+		settledTicks = 0
+		settleTarget = 1
+	}
+
+	private fun isMoving(player: LocalPlayer): Boolean =
+		!player.onGround() || player.deltaMovement.horizontalDistanceSqr() > MOVING_SPEED_SQUARED
+
+	/**
+	 * Sneaking eye position [ticks] ticks ahead: vanilla air physics (gravity 0.08, drag 0.98) stopping on the first
+	 * block top below, horizontal speed kept while a movement key is held and slowing with air drag otherwise.
+	 */
+	private fun predictEye(player: LocalPlayer, ticks: Int): DoubleArray {
+		var x = player.x
+		var y = player.y
+		var z = player.z
+		val velocity = player.deltaMovement
+		var vx = velocity.x
+		var vy = if (player.onGround() && velocity.y <= 0.0) 0.0 else velocity.y
+		var vz = velocity.z
+		val holdsMovement = player.xxa != 0.0f || player.zza != 0.0f
+		val level = player.level()
+		val pos = BlockPos.MutableBlockPos()
+		repeat(ticks.coerceIn(0, MAX_PREDICT_TICKS)) {
+			x += vx
+			z += vz
+			var nextY = y + vy
+			if (vy < 0.0) {
+				// Land on the first collision top the feet pass this tick (single column under the player's centre).
+				var blockY = kotlin.math.floor(y).toInt()
+				val lowest = kotlin.math.floor(nextY).toInt()
+				while (blockY >= lowest) {
+					pos.set(kotlin.math.floor(x).toInt(), blockY, kotlin.math.floor(z).toInt())
+					val shape = level.getBlockState(pos).getCollisionShape(level, pos)
+					if (!shape.isEmpty) {
+						val top = blockY + shape.max(net.minecraft.core.Direction.Axis.Y)
+						if (top <= y + 1.0E-6 && top >= nextY) {
+							nextY = top
+							vy = 0.0
+							break
+						}
+					}
+					blockY--
+				}
+			}
+			y = nextY
+			vy = (vy - GRAVITY) * VERTICAL_DRAG
+			if (!holdsMovement) {
+				vx *= AIR_DRAG
+				vz *= AIR_DRAG
+			}
+		}
+		return doubleArrayOf(x, y + EtherwarpRays.SNEAK_EYE_HEIGHT, z)
 	}
 
 	/** Re-predicts the etherwarp from the exact current position and rotation on the click tick. */
@@ -361,7 +453,7 @@ object EtherwarpWaypointAssist {
 
 	private const val DEFAULT_LOOK_MIN_MS = 90
 	private const val DEFAULT_LOOK_MAX_MS = 150
-	private const val DEFAULT_CLICK_DELAY_TICKS = 1
+	private const val DEFAULT_CLICK_DELAY_TICKS = 0
 	private const val SELECT_TIMEOUT_TICKS = 20
 	/** Covers the longest configurable look plus settling; a menu kept open runs into it. */
 	private const val AIM_TIMEOUT_TICKS = 60
@@ -370,7 +462,14 @@ object EtherwarpWaypointAssist {
 	/** Covers the slowest configurable turn (1500 ms) plus a correction. */
 	private const val LOOK_BACK_TIMEOUT_TICKS = 40
 	private const val MAX_AIM_ATTEMPTS = 3
-	private const val POSITION_EPSILON = 0.05
+	private const val TICK_MS = 50.0
+	/** Quick re-aim after a moving click check missed: done well within one tick. */
+	private val CORRECTION_MS = 25..40
+	private const val MOVING_SPEED_SQUARED = 1.0E-4
+	private const val MAX_PREDICT_TICKS = 40
+	private const val GRAVITY = 0.08
+	private const val VERTICAL_DRAG = 0.98
+	private const val AIR_DRAG = 0.91
 	private const val LANDING_TOLERANCE = 0.6
 	private const val LANDING_Y_TOLERANCE = 1.0
 }
