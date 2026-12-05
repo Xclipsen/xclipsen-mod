@@ -4,6 +4,7 @@ import net.fabricmc.api.ModInitializer
 import net.fabricmc.fabric.api.command.v2.CommandRegistrationCallback
 import net.fabricmc.fabric.api.entity.event.v1.ServerLivingEntityEvents
 import net.fabricmc.fabric.api.entity.event.v1.ServerPlayerEvents
+import net.fabricmc.fabric.api.event.Event
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerEntityEvents
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents
@@ -13,6 +14,7 @@ import net.fabricmc.fabric.api.event.player.UseBlockCallback
 import net.fabricmc.fabric.api.event.player.UseEntityCallback
 import net.fabricmc.fabric.api.event.player.UseItemCallback
 import net.fabricmc.fabric.api.networking.v1.ServerPlayConnectionEvents
+import net.minecraft.resources.Identifier
 import net.minecraft.server.level.ServerPlayer
 import net.minecraft.world.InteractionHand
 import net.minecraft.world.InteractionResult
@@ -24,6 +26,10 @@ import net.minecraft.world.level.Level
  * Every handler is a no-op in other worlds.
  */
 class XclipsenTestmod : ModInitializer {
+	private companion object {
+		val TREE_HIT_PHASE: Identifier = Identifier.fromNamespaceAndPath("xclipsen_testmod", "tree_hits")
+	}
+
 	override fun onInitialize() {
 		ServerLifecycleEvents.SERVER_STARTING.register { server -> TestWorld.onServerStarting(server) }
 		ServerLifecycleEvents.SERVER_STARTED.register { server ->
@@ -74,7 +80,10 @@ class XclipsenTestmod : ModInitializer {
 		}
 		// Tree hits (START_DESTROY_BLOCK); creative and spectator players keep vanilla behaviour except on tree blocks,
 		// which a vanilla break would corrupt (leaf distance updates, drops).
-		AttackBlockCallback.EVENT.register { player, level, _, pos, _ ->
+		// Own phase before the default one: client mods' listeners also run on the integrated server, and skyblock-api
+		// (bundled with SkyBlockPv) answers FAIL there before the default-phase sim listener ever sees the hit.
+		AttackBlockCallback.EVENT.addPhaseOrdering(TREE_HIT_PHASE, Event.DEFAULT_PHASE)
+		AttackBlockCallback.EVENT.register(TREE_HIT_PHASE) { player, level, _, pos, _ ->
 			if (level.isClientSide() || !TestWorld.active || player !is ServerPlayer) return@register InteractionResult.PASS
 			if (player.isCreative || player.isSpectator) {
 				return@register if (TreeSimulation.ownsBlock(pos)) InteractionResult.FAIL else InteractionResult.PASS

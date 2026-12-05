@@ -30,7 +30,7 @@ object TestWorld {
 	/** Override with `-Dxclipsen.testmod.bobbyRegionDir=/path/to/region/dir`. */
 	const val BOBBY_SOURCE_PROPERTY = "xclipsen.testmod.bobbyRegionDir"
 	const val DEFAULT_BOBBY_SOURCE =
-		"/home/la/.local/share/PrismLauncher/instances/26.3 Normal für clippy/minecraft/.bobby/mc.hypixel.net/0/minecraft/overworld/42/"
+		"/home/la/.local/share/PrismLauncher/instances/26.3 Normal für clippy/minecraft/.bobby/mc.hypixel.net/0/minecraft/overworld/54/"
 	private const val IMPORT_MARKER = "xclipsen_galatea_imported"
 
 	// Galatea proper (block coordinates, inclusive).

@@ -1,0 +1,21 @@
+{"trees": [
+  {"type": "fig", "foot": [-749, 123, -19], "rotation": 270},
+  {"type": "fig", "foot": [-737, 115, -39], "rotation": 90},
+  {"type": "fig", "foot": [-734, 120, 41], "rotation": 270},
+  {"type": "fig", "foot": [-729, 132, -5], "rotation": 90},
+  {"type": "fig", "foot": [-662, 114, -81], "rotation": 270},
+  {"type": "fig", "foot": [-627, 122, 42], "rotation": 270},
+  {"type": "fig", "foot": [-607, 113, 12], "rotation": 270},
+  {"type": "fig", "foot": [-587, 113, 87], "rotation": 0},
+  {"type": "fig", "foot": [-585, 125, -42], "rotation": 90},
+  {"type": "fig", "foot": [-564, 115, 68], "rotation": 270},
+  {"type": "fig", "foot": [-541, 113, 47], "rotation": 0},
+  {"type": "mangrove", "foot": [-725, 93, 35], "rotation": 180},
+  {"type": "mangrove", "foot": [-703, 93, -31], "rotation": 270},
+  {"type": "mangrove", "foot": [-672, 87, 35], "rotation": 90},
+  {"type": "mangrove", "foot": [-671, 84, -38], "rotation": 270},
+  {"type": "mangrove", "foot": [-650, 93, 48], "rotation": 270},
+  {"type": "mangrove", "foot": [-640, 94, -71], "rotation": 270},
+  {"type": "mangrove", "foot": [-630, 93, 81], "rotation": 90},
+  {"type": "mangrove", "foot": [-586, 92, 67], "rotation": 0}
+]}

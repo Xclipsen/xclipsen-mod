@@ -7,6 +7,7 @@ import com.google.gson.JsonParser
 import net.minecraft.ChatFormatting
 import net.minecraft.commands.arguments.blocks.BlockStateParser
 import net.minecraft.core.BlockPos
+import net.minecraft.core.Direction
 import net.minecraft.core.component.DataComponents
 import net.minecraft.core.particles.ParticleTypes
 import net.minecraft.core.registries.BuiltInRegistries
@@ -17,6 +18,8 @@ import net.minecraft.server.level.ServerLevel
 import net.minecraft.server.level.ServerPlayer
 import net.minecraft.sounds.SoundEvents
 import net.minecraft.sounds.SoundSource
+import net.minecraft.tags.BlockTags
+import net.minecraft.tags.FluidTags
 import net.minecraft.world.InteractionResult
 import net.minecraft.world.entity.Entity
 import net.minecraft.world.entity.EntitySpawnReason
@@ -63,6 +66,12 @@ object TreeSimulation {
 
 	private const val FORMAT_VERSION = 1
 	private const val TEMPLATE_DIR = "/xclipsen_testmod/trees/"
+
+	/** Every Fig and Mangrove of the imported Bobby Galatea (type, foot, rotation), placed on a world's first start. */
+	private const val GALATEA_TREES = "${TEMPLATE_DIR}galatea.json"
+
+	/** How far a submerged Mangrove block looks sideways, past other tree blocks, for the water it stands in. */
+	private const val WATER_SEARCH = 6
 
 	/** Clients update, but no neighbour shape updates, drops or onPlace (no leaf distance, no fluid ticks). */
 	private const val SET_FLAGS = Block.UPDATE_CLIENTS or Block.UPDATE_KNOWN_SHAPE or Block.UPDATE_SUPPRESS_DROPS or Block.UPDATE_SKIP_ON_PLACE or
@@ -314,8 +323,11 @@ object TreeSimulation {
 		if (!TestWorld.active) return
 		val path = TestWorld.worldRoot(server).resolve(FILE_NAME)
 		file = path
-		if (!Files.isRegularFile(path)) return
 		val level = server.overworld()
+		if (!Files.isRegularFile(path)) {
+			seedGalateaTrees(level)
+			return
+		}
 		try {
 			val root = JsonParser.parseString(Files.readString(path)).asJsonObject
 			nextId = max(1, root.get("nextId")?.asInt ?: 1)
@@ -397,12 +409,20 @@ object TreeSimulation {
 		val level = player.level()
 		if (level !== level.server.overworld()) return InteractionResult.PASS
 		if (tree.phase != Phase.STANDING) {
+			LOGGER.info("[TreeSim] {} hit {} #{} at {} while {}", player.plainTextName, tree.type.giftName, tree.id, pos.toShortString(), tree.phase)
 			player.sendSystemMessage(Component.literal("§cYou cannot damage a tree while it is regenerating!"))
 			return InteractionResult.FAIL
 		}
 		val index = tree.indexOf(pos)
 		// Already removed by a chain or a leaf timer: nothing happens, vanilla resends the current state.
-		if (index < 0 || !tree.present[index]) return InteractionResult.FAIL
+		if (index < 0 || !tree.present[index]) {
+			LOGGER.info(
+				"[TreeSim] {} hit {} #{} at {} ignored: index {} present {} world {}",
+				player.plainTextName, tree.type.giftName, tree.id, pos.toShortString(), index, index >= 0 && tree.present[index],
+				BlockStateParser.serialize(level.getBlockState(pos)),
+			)
+			return InteractionResult.FAIL
+		}
 		val now = level.server.tickCount
 		if (tree.template.wood[index]) hitWood(level, tree, index, player, now) else hitLeaf(level, tree, index, now)
 		// FAIL makes vanilla resend the block, which is already the previous state (air/water) for a wood hit.
@@ -774,16 +794,88 @@ object TreeSimulation {
 		if (level !== level.server.overworld()) return "§cTrees only work in the overworld."
 		val template = template(type) ?: return "§cThe ${type.giftName} template could not be loaded; see the log."
 		val foot = player.blockPosition()
-		val previous = Array(template.size) { Blocks.AIR.defaultBlockState() }
-		val probe = Tree(0, type, template, foot, rotation, previous)
-		for (i in 0 until template.size) {
-			owners[probe.positions[i]]?.let { return "§cOverlaps tree #${it.id}; remove it first (/hlt tree remove ${it.id})." }
-			previous[i] = level.getBlockState(probe.pos(i))
+		val probe = Tree(0, type, template, foot, rotation, Array(template.size) { Blocks.AIR.defaultBlockState() })
+		probe.positions.forEach { pos ->
+			owners[pos]?.let { return "§cOverlaps tree #${it.id}; remove it first (/hlt tree remove ${it.id})." }
 		}
-		val tree = build(level, nextId++, type, template, foot, rotation, previous) ?: return "§cCould not place the tree."
+		val tree = build(level, nextId++, type, template, foot, rotation, naturalPrevious(level, probe)) ?: return "§cCould not place the tree."
 		save()
 		LOGGER.info("[TreeSim] {} spawned {} tree #{} at {} (rotation {})", player.plainTextName, type.giftName, tree.id, foot.toShortString(), rotation)
 		return "§aSpawned ${type.giftName} tree #${tree.id} at ${foot.toShortString()} (rotation $rotation, ${template.woodCount} wood)."
+	}
+
+	/**
+	 * First start of a test world without [FILE_NAME]: turns the static Fig and Mangrove trees of the imported Bobby
+	 * terrain into simulated ones. The template is placed over each recorded tree, so a tree captured mid-chop or
+	 * mid-regrow stands complete again.
+	 */
+	private fun seedGalateaTrees(level: ServerLevel) {
+		val stream = TreeSimulation::class.java.getResourceAsStream(GALATEA_TREES) ?: return
+		val entries = try {
+			stream.reader(Charsets.UTF_8).use { JsonParser.parseReader(it) }.asJsonObject.getAsJsonArray("trees")
+		} catch (exception: Exception) {
+			LOGGER.error("[TreeSim] Could not read {}", GALATEA_TREES, exception)
+			return
+		}
+		var placed = 0
+		for (element in entries) {
+			val json = element.asJsonObject
+			val type = TreeType.byId(json.get("type").asString)
+			val rotation = json.get("rotation").asInt
+			val footJson = json.getAsJsonArray("foot")
+			val template = type?.let(::template)
+			if (type == null || template == null || rotation !in ROTATIONS) {
+				LOGGER.warn("[TreeSim] Skipping Galatea tree entry {}", json)
+				continue
+			}
+			val foot = BlockPos(footJson[0].asInt, footJson[1].asInt, footJson[2].asInt)
+			val probe = Tree(0, type, template, foot, rotation, Array(template.size) { Blocks.AIR.defaultBlockState() })
+			build(level, nextId, type, template, foot, rotation, naturalPrevious(level, probe)) ?: continue
+			nextId++
+			placed++
+		}
+		save()
+		LOGGER.info("[TreeSim] Placed {} of {} Galatea trees from {}", placed, entries.size(), GALATEA_TREES)
+	}
+
+	/**
+	 * What each position of [probe] becomes once its block is chopped: real terrain stays, tree blocks and air become
+	 * air, or water where the tree stands in water (Mangrove trunks; Hypixel refills them with water).
+	 */
+	private fun naturalPrevious(level: ServerLevel, probe: Tree): Array<BlockState> {
+		val air = Blocks.AIR.defaultBlockState()
+		val water = Blocks.WATER.defaultBlockState()
+		val own = probe.positions.toHashSet()
+		return Array(probe.template.size) { i ->
+			val pos = probe.pos(i)
+			val state = level.getBlockState(pos)
+			when {
+				!isTreeBlock(state) -> state
+				state.fluidState.`is`(FluidTags.WATER) -> water
+				probe.type == TreeType.MANGROVE && standsInWater(level, pos, own) -> water
+				else -> air
+			}
+		}
+	}
+
+	private fun isTreeBlock(state: BlockState): Boolean =
+		state.isAir || state.`is`(BlockTags.LOGS) || state.`is`(BlockTags.LEAVES) || state.`is`(Blocks.BIG_DRIPLEAF_STEM) ||
+			state.`is`(Blocks.MANGROVE_ROOTS) || state.`is`(Blocks.VINE)
+
+	/** Water at the same height sideways, looking past this tree's own blocks and other tree blocks. */
+	private fun standsInWater(level: ServerLevel, pos: BlockPos, own: Set<Long>): Boolean {
+		val cursor = BlockPos.MutableBlockPos()
+		for (direction in Direction.Plane.HORIZONTAL) {
+			cursor.set(pos)
+			for (step in 1..WATER_SEARCH) {
+				cursor.move(direction)
+				val state = level.getBlockState(cursor)
+				if (state.fluidState.`is`(FluidTags.WATER)) return true
+				if (cursor.asLong() !in own && !isTreeBlock(state)) break
+				if (state.isAir && cursor.asLong() !in own) break
+			}
+		}
+		return false
 	}
 
 	/** Places a STANDING tree with the given previous states and registers its blocks; null on overlap. */
