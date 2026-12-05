@@ -1,5 +1,6 @@
 package de.xclipsen.ircbridge
 
+import com.mojang.blaze3d.platform.NativeImage
 import net.minecraft.client.Minecraft
 import net.minecraft.client.gui.Font
 import net.minecraft.client.gui.GuiGraphicsExtractor
@@ -41,6 +42,9 @@ internal object WaypointMapTerrain {
 	private var originChunkX = 0
 	private var originChunkZ = 0
 	private val done = BooleanArray(CHUNKS * CHUNKS)
+	private val doneScratch = BooleanArray(CHUNKS * CHUNKS)
+	/** Second image for shifting painted terrain when the texture area moves. */
+	private var scratch: NativeImage? = null
 	private var dirty = false
 	private var lastUploadMs = 0L
 	private val mutable = BlockPos.MutableBlockPos()
@@ -54,13 +58,13 @@ internal object WaypointMapTerrain {
 		val tex = ensureTexture()
 		if (levelRef?.get() !== level) {
 			levelRef = WeakReference(level)
-			recenter(tex, ((minX + maxX) / 2).toInt(), ((minZ + maxZ) / 2).toInt())
+			recenter(tex, ((minX + maxX) / 2).toInt(), ((minZ + maxZ) / 2).toInt(), keepPainted = false)
 		}
 		val centerX = (minX + maxX) / 2
 		val centerZ = (minZ + maxZ) / 2
 		// Recenter once the view centre leaves the middle half of the texture area.
 		if (abs(centerX - (originX + SIZE / 2)) > SIZE / 4 || abs(centerZ - (originZ + SIZE / 2)) > SIZE / 4) {
-			recenter(tex, centerX.toInt(), centerZ.toInt())
+			recenter(tex, centerX.toInt(), centerZ.toInt(), keepPainted = true)
 		}
 		val fromX = max(floor(minX / 16).toInt(), originChunkX)
 		val fromZ = max(floor(minZ / 16).toInt(), originChunkZ)
@@ -109,6 +113,8 @@ internal object WaypointMapTerrain {
 		levelRef = null
 		done.fill(false)
 		dirty = false
+		scratch?.close()
+		scratch = null
 		val owned = texture ?: return
 		texture = null
 		Minecraft.getInstance().textureManager.release(TEXTURE_ID)
@@ -125,12 +131,41 @@ internal object WaypointMapTerrain {
 		return created
 	}
 
-	private fun recenter(tex: DynamicTexture, centerX: Int, centerZ: Int) {
-		originChunkX = Math.floorDiv(centerX - SIZE / 2, 16)
-		originChunkZ = Math.floorDiv(centerZ - SIZE / 2, 16)
-		done.fill(false)
-		tex.pixels.fillRect(0, 0, SIZE, SIZE, 0)
+	/**
+	 * Moves the texture area so it centres on [centerX]/[centerZ]. With [keepPainted], chunks that stay inside the area are
+	 * shifted along instead of repainted, so panning never blanks the map.
+	 */
+	private fun recenter(tex: DynamicTexture, centerX: Int, centerZ: Int, keepPainted: Boolean) {
+		val newX = Math.floorDiv(centerX - SIZE / 2, 16)
+		val newZ = Math.floorDiv(centerZ - SIZE / 2, 16)
+		val dx = newX - originChunkX
+		val dz = newZ - originChunkZ
+		val image = tex.pixels
+		if (keepPainted && abs(dx) < CHUNKS && abs(dz) < CHUNKS) {
+			val buffer = scratch ?: NativeImage(SIZE, SIZE, true).also { scratch = it }
+			buffer.fillRect(0, 0, SIZE, SIZE, 0)
+			val width = CHUNKS - abs(dx)
+			val height = CHUNKS - abs(dz)
+			val srcX = max(dx, 0)
+			val srcZ = max(dz, 0)
+			val dstX = max(-dx, 0)
+			val dstZ = max(-dz, 0)
+			image.copyRect(buffer, srcX * 16, srcZ * 16, dstX * 16, dstZ * 16, width * 16, height * 16, false, false)
+			image.copyFrom(buffer)
+			doneScratch.fill(false)
+			for (i in 0 until width) {
+				for (j in 0 until height) doneScratch[(dstX + i) * CHUNKS + dstZ + j] = done[(srcX + i) * CHUNKS + srcZ + j]
+			}
+			doneScratch.copyInto(done)
+		} else {
+			done.fill(false)
+			image.fillRect(0, 0, SIZE, SIZE, 0)
+		}
+		originChunkX = newX
+		originChunkZ = newZ
 		dirty = true
+		// Upload this frame: the old pixels must not be drawn with the new origin.
+		lastUploadMs = 0L
 	}
 
 	/** Walks square ring perimeters around the centre chunk so the area under the cursor fills first. */
@@ -232,8 +267,9 @@ internal object WaypointMapTerrain {
 
 /**
  * Interactive top-down map of the waypoint groups of one island: terrain (when the island is the one you are on),
- * route lines, numbered points, your position and heading. Click selects, double-click edits, dragging a point moves
- * it on X/Z, dragging empty space pans, the wheel zooms around the cursor and right-click opens the host's menus.
+ * route lines, numbered points, your position and heading. Click selects, double-click edits, dragging the selected
+ * point moves it on X/Z, any other drag pans, the wheel zooms around the cursor and right-click opens the host's menus.
+ * In order-pick mode, clicking the points of one group in turn numbers them; right-click takes the last one back.
  */
 internal class WaypointMapView(private val host: Host) {
 	interface Host {
@@ -251,6 +287,8 @@ internal class WaypointMapView(private val host: Host) {
 		/** Live route position of the ordered group at [groupIndex] in the working list, or null. */
 		fun routeProgress(groupIndex: Int): Int?
 		fun etherwarpRgb(): Int
+		/** Order-pick mode: every point of the group has been clicked. */
+		fun onOrderPickComplete()
 	}
 
 	private class Hit(val groupIndex: Int, val waypointIndex: Int)
@@ -270,6 +308,35 @@ internal class WaypointMapView(private val host: Host) {
 	private var lastWheelZoomMs = 0L
 	private var lastClickHit: Hit? = null
 	private val rgbCache = HashMap<String, Int>()
+	/** Group whose order is being picked by clicking its points, or -1. */
+	var orderGroupIndex = -1
+		private set
+	private val orderPicked = ArrayList<XclipsenWaypoint>()
+	/** New position of each picked waypoint (by identity), so drawing does not search the picked list. */
+	private val orderPosition = java.util.IdentityHashMap<XclipsenWaypoint, Int>()
+
+	val isPickingOrder: Boolean get() = orderGroupIndex >= 0
+	val pickedOrder: List<XclipsenWaypoint> get() = orderPicked
+
+	fun startOrderPick(groupIndex: Int) {
+		cancelInteraction()
+		orderGroupIndex = groupIndex
+		orderPicked.clear()
+		orderPosition.clear()
+	}
+
+	fun stopOrderPick() {
+		orderGroupIndex = -1
+		orderPicked.clear()
+		orderPosition.clear()
+	}
+
+	/** Takes the last picked point back; false when nothing is picked. */
+	fun undoOrderPick(): Boolean {
+		if (orderPicked.isEmpty()) return false
+		orderPosition.remove(orderPicked.removeAt(orderPicked.lastIndex))
+		return true
+	}
 
 	fun centerOnPlayer(): Boolean {
 		val player = Minecraft.getInstance().player ?: return false
@@ -333,9 +400,23 @@ internal class WaypointMapView(private val host: Host) {
 		// its own dot budget so other routes can never crowd it out.
 		val ordered = groups.sortedBy { it.first == selectedGroup }
 		var otherDots = 0
+		if (isPickingOrder) {
+			// The picked order so far, as the new route will run.
+			for (index in 1 until orderPicked.size) {
+				val from = orderPicked[index - 1]
+				val to = orderPicked[index]
+				dottedLine(
+					context,
+					screenX(from.x + 0.5, minX), screenY(from.z + 0.5, minZ),
+					screenX(to.x + 0.5, minX), screenY(to.z + 0.5, minZ),
+					ROUTE_ACTIVE, MAX_LINE_DOTS,
+				)
+			}
+		}
 		for ((groupIndex, group) in ordered) {
 			if (!group.ordered || group.waypoints.size < 2) continue
-			val active = groupIndex == selectedGroup
+			if (isPickingOrder && groupIndex == orderGroupIndex) continue
+			val active = groupIndex == selectedGroup && !isPickingOrder
 			val color = if (active) ROUTE_ACTIVE else ROUTE_INACTIVE
 			var activeDots = 0
 			// Same path as the in-world route: consecutive enabled waypoints, skipping disabled ones.
@@ -359,19 +440,23 @@ internal class WaypointMapView(private val host: Host) {
 		var hovered: Hit? = null
 		var hoveredDistance = Double.MAX_VALUE
 		for ((groupIndex, group) in ordered) {
-			val active = groupIndex == selectedGroup
-			val progress = if (group.ordered) host.routeProgress(groupIndex) else null
+			val picking = isPickingOrder && groupIndex == orderGroupIndex
+			val active = if (isPickingOrder) picking else groupIndex == selectedGroup
+			val progress = if (group.ordered && !isPickingOrder) host.routeProgress(groupIndex) else null
 			for ((index, waypoint) in group.waypoints.withIndex()) {
 				val sx = screenX(pointX(groupIndex, index, waypoint), minX)
 				val sy = screenY(pointZ(groupIndex, index, waypoint), minZ)
 				if (sx < left - 8 || sx > right + 8 || sy < top - 8 || sy > bottom + 8) continue
 				val rgb = if (waypoint.etherwarp) etherwarpRgb else rgbOf(waypoint.colorHex)
+				val pickedAt = if (picking) orderPosition[waypoint] else null
 				val alpha = when {
+					isPickingOrder && !picking -> 0x40
+					picking -> if (pickedAt != null) 0xFF else 0x88
 					!waypoint.enabled -> 0x55
 					active -> 0xFF
 					else -> 0x99
 				}
-				val selected = active && index == selectedWaypoint
+				val selected = !isPickingOrder && active && index == selectedWaypoint
 				val size = if (selected) 4 else if (active) 3 else 2
 				val x = sx.roundToInt()
 				val y = sy.roundToInt()
@@ -379,9 +464,12 @@ internal class WaypointMapView(private val host: Host) {
 				context.fill(x - size, y - size, x + size, y + size, (alpha shl 24) or (rgb and 0xFFFFFF))
 				if (selected) context.outline(x - size - 2, y - size - 2, size * 2 + 4, size * 2 + 4, XclipsenUiTokens.TEXT_WHITE)
 				if (group.ordered && progress == index) context.outline(x - size - 3, y - size - 3, size * 2 + 6, size * 2 + 6, CURRENT_MARKER)
-				if (group.ordered && (active || scale >= LABEL_SCALE)) {
+				if (picking) {
+					if (pickedAt != null) context.text(font, (pickedAt + 1).toString(), x + size + 2, y - font.lineHeight / 2, CURRENT_MARKER, true)
+				} else if (group.ordered && !isPickingOrder && (active || scale >= LABEL_SCALE)) {
 					context.text(font, (index + 1).toString(), x + size + 2, y - font.lineHeight / 2, (alpha shl 24) or 0xFFFFFF, true)
 				}
+				if (isPickingOrder && (!picking || pickedAt != null)) continue
 				val distance = hypot(sx - mouseX, sy - mouseY)
 				val better = distance < hoveredDistance - 0.01 || (abs(distance - hoveredDistance) < 0.01 && active)
 				if (distance <= HIT_RADIUS && better) {
@@ -406,9 +494,15 @@ internal class WaypointMapView(private val host: Host) {
 			val group = groups.firstOrNull { it.first == hit.groupIndex }?.second
 			val waypoint = group?.waypoints?.getOrNull(hit.waypointIndex)
 			if (group != null && waypoint != null) {
-				val number = if (group.ordered) "#${hit.waypointIndex + 1} " else ""
+				val number = if (group.ordered && !isPickingOrder) "#${hit.waypointIndex + 1} " else ""
 				val label = "$number${waypoint.name.ifEmpty { "(unnamed)" }}${if (waypoint.etherwarp) " · Etherwarp" else ""}"
-				drawTooltip(context, font, listOf(label, "${waypoint.x}, ${waypoint.y}, ${waypoint.z} · ${group.name}"), mouseX, mouseY, area)
+				val lines = arrayListOf(label, "${waypoint.x}, ${waypoint.y}, ${waypoint.z} · ${group.name}")
+				when {
+					isPickingOrder -> lines += "Click to make it #${orderPicked.size + 1}"
+					hit.groupIndex == selectedGroup && hit.waypointIndex == selectedWaypoint -> lines += "Drag to move · double-click to edit"
+					else -> lines += "Click to select · double-click to edit"
+				}
+				drawTooltip(context, font, lines, mouseX, mouseY, area)
 			}
 		}
 	}
@@ -422,6 +516,7 @@ internal class WaypointMapView(private val host: Host) {
 
 	fun mouseClicked(mouseX: Double, mouseY: Double, button: Int, doubled: Boolean): Boolean {
 		if (!bounds.contains(mouseX.toInt(), mouseY.toInt())) return false
+		if (isPickingOrder) return pickClick(mouseX, mouseY, button)
 		val hit = hitAt(mouseX, mouseY)
 		// Minecraft's double-click flag ignores where the first click landed; require the same point.
 		val previous = lastClickHit
@@ -444,16 +539,42 @@ internal class WaypointMapView(private val host: Host) {
 		if (button != LEFT_BUTTON) return true
 		pressX = mouseX
 		pressY = mouseY
-		pressHit = hit
 		draggingPoint = false
-		panning = hit == null
+		// Only a point that was already selected can be dragged; pressing anywhere else pans, so a crowded map never moves
+		// a point by accident.
+		val wasSelected = hit != null && hit.groupIndex == host.selectedGroupIndex() && hit.waypointIndex == host.selectedWaypointIndex()
+		pressHit = if (wasSelected) hit else null
+		panning = pressHit == null
 		if (hit != null) {
 			host.select(hit.groupIndex, hit.waypointIndex)
 			if (repeated) {
 				pressHit = null
+				panning = false
 				host.edit(hit.groupIndex, hit.waypointIndex)
 			}
 		}
+		return true
+	}
+
+	private fun pickClick(mouseX: Double, mouseY: Double, button: Int): Boolean {
+		if (button == RIGHT_BUTTON) {
+			undoOrderPick()
+			return true
+		}
+		if (button != LEFT_BUTTON) return true
+		val hit = hitAt(mouseX, mouseY)
+		val group = host.mapGroups().firstOrNull { it.first == orderGroupIndex }?.second
+		val waypoint = hit?.let { group?.waypoints?.getOrNull(it.waypointIndex) }
+		if (group == null || waypoint == null) {
+			pressX = mouseX
+			pressY = mouseY
+			pressHit = null
+			panning = true
+			return true
+		}
+		orderPosition[waypoint] = orderPicked.size
+		orderPicked += waypoint
+		if (orderPicked.size >= group.waypoints.size) host.onOrderPickComplete()
 		return true
 	}
 
@@ -506,7 +627,9 @@ internal class WaypointMapView(private val host: Host) {
 		var best: Hit? = null
 		var bestDistance = Double.MAX_VALUE
 		for ((groupIndex, group) in host.mapGroups()) {
+			if (isPickingOrder && groupIndex != orderGroupIndex) continue
 			for ((index, waypoint) in group.waypoints.withIndex()) {
+				if (isPickingOrder && orderPosition.containsKey(waypoint)) continue
 				val distance = hypot(screenX(waypoint.x + 0.5, minX) - mouseX, screenY(waypoint.z + 0.5, minZ) - mouseY)
 				if (distance > HIT_RADIUS) continue
 				if (distance < bestDistance - 0.01 || (abs(distance - bestDistance) < 0.01 && groupIndex == selected)) {

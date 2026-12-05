@@ -74,6 +74,10 @@ class WaypointScreen(
 	private lateinit var centerButton: XclipsenChipButton
 	private lateinit var cancelButton: XclipsenChipButton
 	private lateinit var doneButton: XclipsenChipButton
+	private lateinit var finishOrderButton: XclipsenChipButton
+	private lateinit var cancelOrderButton: XclipsenChipButton
+	/** Group whose order is being picked on the map; picking stops when the list no longer holds it at that index. */
+	private var orderGroup: XclipsenWaypointGroup? = null
 
 	init {
 		selectFirstGroup()
@@ -105,6 +109,7 @@ class WaypointScreen(
 				{ mapShown() },
 				{ shown ->
 					if (sideBySide()) showMapWide = shown else showMapNarrow = shown
+					if (!shown) cancelOrderPick("Order picking cancelled: the map was hidden.")
 					layoutWidgets()
 				},
 				"Show the top-down map of this island. In narrow windows it replaces the list.",
@@ -130,6 +135,8 @@ class WaypointScreen(
 		centerButton = button("Center", tooltip = "Fit the map to the selected group, or center it on you.") { mapView.centerOnSelection() }
 		cancelButton = button("Cancel") { requestClose() }
 		doneButton = button("Done", XclipsenChipButton.Style.PRIMARY, "Save and apply the waypoint settings.") { saveAndClose() }
+		finishOrderButton = button("Finish order", XclipsenChipButton.Style.PRIMARY, "Apply the clicked order (Enter); points you did not click keep their order behind them.") { finishOrderPick() }
+		cancelOrderButton = button("Cancel", tooltip = "Leave the order unchanged (Esc).") { cancelOrderPick("Order picking cancelled.") }
 		layoutWidgets()
 	}
 
@@ -162,7 +169,10 @@ class WaypointScreen(
 		}
 		if (bounds.mapVisible) {
 			XclipsenScreenChrome.drawPane(context, font, bounds.mapLeft, bounds.paneTop, bounds.mapRight, bounds.paneBottom, MAP_CAPTION)
-			drawCaptionHint(context, bounds.mapLeft, bounds.mapRight, bounds.paneTop, MAP_CAPTION, "Wheel: zoom · drag: pan or move a point · right-click: menu", false)
+			val mapHint = orderGroup?.let { group ->
+				"Click the points in order: ${mapView.pickedOrder.size}/${group.waypoints.size} · right-click: undo · Enter: finish · Esc: cancel"
+			} ?: "Wheel: zoom · drag: pan · drag the selected point to move it · right-click: menu"
+			drawCaptionHint(context, bounds.mapLeft, bounds.mapRight, bounds.paneTop, MAP_CAPTION, mapHint, false)
 			mapView.draw(context, font, mapArea(bounds), paneMouseX, paneMouseY)
 		}
 		XclipsenScreenChrome.drawFooterDivider(context, bounds.left, bounds.right, bounds.footerTop)
@@ -278,6 +288,22 @@ class WaypointScreen(
 		if (contextMenu.keyPressed(input)) {
 			updateButtons()
 			return true
+		}
+		if (orderGroup != null) {
+			when (input.key()) {
+				InputConstants.KEY_ESCAPE -> {
+					cancelOrderPick("Order picking cancelled.")
+					return true
+				}
+				InputConstants.KEY_RETURN, InputConstants.KEY_NUMPADENTER -> {
+					finishOrderPick()
+					return true
+				}
+				InputConstants.KEY_BACKSPACE -> {
+					mapView.undoOrderPick()
+					return true
+				}
+			}
 		}
 		if (islandDropdown.keyPressed(input)) {
 			updateButtons()
@@ -417,6 +443,10 @@ class WaypointScreen(
 		return count
 	}
 
+	override fun onOrderPickComplete() {
+		finishOrderPick()
+	}
+
 	override fun etherwarpRgb(): Int = ClientColor.parseRgb(working.waypointEtherwarpColorHex) ?: DEFAULT_ETHERWARP_RGB
 
 	// endregion
@@ -445,6 +475,7 @@ class WaypointScreen(
 			group.ordered = !group.ordered
 			markDirty()
 		}
+		items += XclipsenContextMenu.Action("Set order by clicking on the map", enabled = group.waypoints.size >= 2) { startOrderPick(groupIndex) }
 		items += XclipsenContextMenu.Action(if (group in expandedGroups) "Collapse" else "Expand") {
 			if (!expandedGroups.add(group)) expandedGroups.remove(group)
 			rebuildEntries()
@@ -499,6 +530,51 @@ class WaypointScreen(
 			deleteSelection()
 		}
 		openMenu(mouseX, mouseY, items)
+	}
+
+	/** Shows the map and lets the points of [groupIndex] be clicked in their new order. */
+	private fun startOrderPick(groupIndex: Int) {
+		val group = groups.getOrNull(groupIndex) ?: return
+		if (sideBySide()) showMapWide = true else showMapNarrow = true
+		selectedGroupIndex = groupIndex
+		selectedWaypointIndex = -1
+		orderGroup = group
+		mapView.startOrderPick(groupIndex)
+		mapView.centerOnSelection()
+		status = "Click the points of '${group.name}' on the map in their new order."
+		layoutWidgets()
+	}
+
+	private fun finishOrderPick() {
+		val group = orderGroup ?: return
+		val groupIndex = mapView.orderGroupIndex
+		val picked = mapView.pickedOrder.filter { picked -> group.waypoints.any { it === picked } }
+		orderGroup = null
+		mapView.stopOrderPick()
+		if (groups.getOrNull(groupIndex) !== group || picked.isEmpty()) {
+			status = if (picked.isEmpty()) "No points clicked; the order is unchanged." else "Failed: the group changed while picking."
+			updateButtons()
+			return
+		}
+		val rest = group.waypoints.filter { waypoint -> picked.none { it === waypoint } }
+		group.waypoints.clear()
+		group.waypoints += picked
+		group.waypoints += rest
+		val madeOrdered = !group.ordered
+		group.ordered = true
+		selectedGroupIndex = groupIndex
+		selectedWaypointIndex = -1
+		expandedGroups += group
+		markDirty()
+		status = "New order set for ${picked.size} of ${group.waypoints.size} points${if (madeOrdered) "; the group is now an ordered route" else ""}. Done saves it."
+	}
+
+	private fun cancelOrderPick(message: String) {
+		if (orderGroup == null) return
+		orderGroup = null
+		mapView.stopOrderPick()
+		status = message
+		updateButtonsIfReady()
 	}
 
 	private fun openMenu(mouseX: Int, mouseY: Int, items: List<XclipsenContextMenu.Entry>) {
@@ -821,6 +897,12 @@ class WaypointScreen(
 	}
 
 	private fun markDirty(rebuild: Boolean = true) {
+		orderGroup?.let { group ->
+			if (groups.getOrNull(mapView.orderGroupIndex) !== group) {
+				orderGroup = null
+				mapView.stopOrderPick()
+			}
+		}
 		dirty = hasUnsavedChanges()
 		status = if (dirty) "Unsaved changes" else ""
 		if (rebuild) rebuildEntries()
@@ -915,6 +997,7 @@ class WaypointScreen(
 		listScroll = 0
 		status = ""
 		contextMenu.close()
+		cancelOrderPick("")
 		selectFirstGroup()
 		rebuildEntries()
 		mapView.centerOnSelection()
@@ -989,6 +1072,12 @@ class WaypointScreen(
 			),
 		)
 		XclipsenScreenChrome.layoutFooter(bounds.right, bounds.bottom, cancelButton, doneButton)
+		if (bounds.mapVisible) {
+			val y = bounds.listTop + XclipsenUiTokens.SPACING_XS
+			val cancelLeft = bounds.mapRight - 1 - XclipsenUiTokens.SPACING_XS - ORDER_CANCEL_WIDTH
+			cancelOrderButton.setRectangle(ORDER_CANCEL_WIDTH, XclipsenUiTokens.CONTROL_HEIGHT, cancelLeft, y)
+			finishOrderButton.setRectangle(ORDER_FINISH_WIDTH, XclipsenUiTokens.CONTROL_HEIGHT, cancelLeft - WaypointScreenUi.GAP - ORDER_FINISH_WIDTH, y)
+		}
 		updateButtons()
 	}
 
@@ -1005,7 +1094,11 @@ class WaypointScreen(
 		newGroupButton.active = groups.size < WaypointFeature.MAX_GROUPS
 		upButton.active = waypoint != null && selectedWaypointIndex > 0
 		downButton.active = waypoint != null && selectedWaypointIndex < (groups.getOrNull(selectedGroupIndex)?.waypoints?.lastIndex ?: -1)
-		centerButton.active = bounds().mapVisible
+		val mapVisible = bounds().mapVisible
+		centerButton.active = mapVisible
+		val picking = orderGroup != null && mapVisible
+		finishOrderButton.visible = picking
+		cancelOrderButton.visible = picking
 	}
 
 	private fun visibleRowCount(bounds: Layout): Int = ((bounds.listBottom - bounds.listTop) / ROW_HEIGHT).coerceAtLeast(1)
@@ -1099,6 +1192,8 @@ class WaypointScreen(
 		const val MIN_ISLAND_BUTTON_WIDTH = 90
 		const val MOVE_BUTTON_WIDTH = 22
 		const val CENTER_BUTTON_WIDTH = 64
+		const val ORDER_FINISH_WIDTH = 84
+		const val ORDER_CANCEL_WIDTH = 56
 		/** Windows at least this wide show the list and the map side by side; narrower ones switch between them. */
 		const val SIDE_BY_SIDE_MIN_WIDTH = 600
 		const val LIST_SHARE = 0.46
