@@ -76,6 +76,11 @@ internal class HideonleafPlanRequest(
 	val etherwarpManaCost: Int = 90,
 	val transmissionManaCost: Int = 45,
 	val budgetMs: Long = DEFAULT_BUDGET_MS,
+	/**
+	 * Inflation of the heuristic for this search; above [DEFAULT_HEURISTIC_WEIGHT] the search is greedier (cheaper,
+	 * less optimal), which suits goals that only need to be approached roughly, like a scouting vantage.
+	 */
+	val heuristicWeight: Double = DEFAULT_HEURISTIC_WEIGHT,
 ) {
 	/**
 	 * All planner costs are client ticks of wall-clock time. A teleport hop is the bot's aim, settle and click
@@ -92,6 +97,7 @@ internal class HideonleafPlanRequest(
 
 	companion object {
 		const val DEFAULT_BUDGET_MS = 400L
+		const val DEFAULT_HEURISTIC_WEIGHT = 2.0
 
 		private const val ETHER_BASE_TICKS = 15.0
 		private const val AOTV_BASE_TICKS = 13.0
@@ -115,7 +121,7 @@ internal class HideonleafPlan(
 /**
  * Weighted A* over standing cells with walk, etherwarp and instant-transmission edges, run on one bounded background
  * thread against a [HideonleafSnapshotView]. Costs are ticks; the heuristic is a tick lower bound that the search
- * inflates by [HEURISTIC_WEIGHT]. Every node uses its real standing height ([HideonleafRays.feetY]), so a slab cell
+ * inflates by [HideonleafPlanRequest.heuristicWeight] (default [HEURISTIC_WEIGHT]). Every node uses its real standing height ([HideonleafRays.feetY]), so a slab cell
  * casts its rays from half a block lower exactly like the bot does.
  *
  * For an etherwarp goal the search first collects vantage cells: standable cells whose sneaking eye has a verified
@@ -184,6 +190,7 @@ internal object HideonleafPathPlanner {
 		private val goalCenterX = goal.x + 0.5
 		private val goalCenterZ = goal.z + 0.5
 		private val banned = request.bannedEdges
+		private val weight = request.heuristicWeight
 
 		/** Verified vantage cells (packed) and their feet positions; see [findVantages]. */
 		private var vantageCells = LongArray(0)
@@ -253,7 +260,7 @@ internal object HideonleafPathPlanner {
 			val start = addNode(request.start)
 			g[start] = 0.0
 			parent[start] = -1
-			push(start, HEURISTIC_WEIGHT * h[start], 0.0)
+			push(start, weight * h[start], 0.0)
 			if (isGoalCell(request.start)) goalNode = start
 			var reached = -1
 			while (heapSize > 0) {
@@ -646,7 +653,7 @@ internal object HideonleafPathPlanner {
 			pitch[node] = stepPitch
 			landing[node] = stepLanding
 			walked[node] = if (stepKind == HideonleafStepKind.WALK) walked[from] + distance(pos[from], to).toFloat() else 0.0f
-			push(node, candidate + HEURISTIC_WEIGHT * h[node], candidate)
+			push(node, candidate + weight * h[node], candidate)
 			if (isGoalCell(to) && (goalNode < 0 || goalNode == node || candidate < g[goalNode])) goalNode = node
 			if (h[node] < h[best] || (h[node] == h[best] && candidate < g[best])) best = node
 			if (goalDistance(to) < goalDistance(pos[closest])) closest = node
@@ -826,7 +833,7 @@ internal object HideonleafPathPlanner {
 	 * straight-line bound assumes every hop reaches its full range, so the inflated value is still rarely above
 	 * the real remaining cost in a jungle.
 	 */
-	private const val HEURISTIC_WEIGHT = 2.0
+	private const val HEURISTIC_WEIGHT = HideonleafPlanRequest.DEFAULT_HEURISTIC_WEIGHT
 
 	/** Walked blocks between cells that cast teleport fans; cells in between only get walk and goal-shot edges. */
 	private const val FAN_WALK_SPACING = 3.0f

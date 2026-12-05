@@ -41,17 +41,24 @@ internal class HideonleafEscapeAim(
  * 2. [WIDE]: 3–9 blocks and up to one cell higher (instant transmission), then [ETHER_WIDE]: an etherwarp 4–10 blocks;
  * 3. [ANY]: 3–10 blocks, up to one cell higher, no line of sight. Only when nothing at all qualifies is there no escape.
  *
- * The instant-transmission grid (32 yaws × 11 pitches, the yaws next to the current look first) is predicted once per
- * search and scored per band. Candidates score by distance to 5.5, height change, fall and rotation from the current
- * look; the best few are checked for robustness (±2° yaw and pitch must qualify in the same band too) and pay per
- * failing neighbour, so a tiny aim error cannot turn the escape into a full-range teleport. Runs on the client thread;
- * the grid stops after [BUDGET_NANOS] (a fixed order keeps repeated searches from the same spot consistent).
+ * The instant-transmission grid (32 yaws × 13 pitches, the yaws next to the current look first) is predicted once per
+ * search and scored per band. Candidates score by distance to [IDEAL_DISTANCE] (a close fight position keeps every
+ * bullet round trip short; landings beyond [CLOSE_MAX_DISTANCE] pay [FAR_COST] per block extra, so a farther landing
+ * only wins when nothing close works), height change, fall and rotation from the current look; the best few are checked for robustness (±2° yaw and pitch must qualify in the same band too) and pay per
+ * failing neighbour, so a tiny aim error cannot turn the escape into a full-range teleport. Runs on the client thread
+ * under one time budget: the grid stops after [GRID_BUDGET_NANOS] (a fixed order keeps repeated searches from the same
+ * spot consistent) and everything after it (band scoring, robustness checks, etherwarp scans and aims) stops at
+ * [BUDGET_NANOS]; whatever was found until then is used, unchecked robustness counting as fragile.
  */
 internal object HideonleafEscape {
 	val STRICT = HideonleafEscapeBand("strict", 4.0, 8.0, 0, true)
 	val WIDE = HideonleafEscapeBand("wide", 3.0, 9.0, 1, true)
 	val ETHER_WIDE = HideonleafEscapeBand("ether-wide", 4.0, 10.0, 1, true)
 	val ANY = HideonleafEscapeBand("any", 3.0, 10.0, 1, false)
+
+	/** Debug summary of the last [find]: time, predicted grid size and whether the budget ran out. */
+	var lastStats = "none"
+		private set
 
 	fun find(
 		cells: HideonleafCells,
@@ -69,14 +76,21 @@ internal object HideonleafEscape {
 		lookPitch: Float = Float.NaN,
 		allowEther: Boolean = true,
 	): HideonleafEscapeAim? {
-		val search = Search(CachedCells(cells), feetX, feetY, feetZ, eyeHeight, shulkerX, shulkerY, shulkerZ, aotvRange, blocked, lookYaw, lookPitch)
-		search.predictGrid(System.nanoTime() + BUDGET_NANOS)
-		return search.aotv(STRICT)
+		val started = System.nanoTime()
+		val search = Search(
+			CachedCells(cells), feetX, feetY, feetZ, eyeHeight, shulkerX, shulkerY, shulkerZ, aotvRange, blocked, lookYaw, lookPitch,
+			started + BUDGET_NANOS,
+		)
+		search.predictGrid(started + GRID_BUDGET_NANOS)
+		val aim = search.aotv(STRICT)
 			?: (if (allowEther) search.ether(STRICT, etherRange) else null)
 			?: search.aotv(WIDE)
 			?: (if (allowEther) search.ether(ETHER_WIDE, etherRange) else null)
 			?: search.aotv(ANY)
 			?: (if (allowEther) search.ether(ANY, etherRange) else null)
+		lastStats = "${(System.nanoTime() - started) / 1000} us grid=${search.gridCount}/${YAW_ORDER.size * PITCHES.size}" +
+			if (search.budgetHit) " budget hit" else ""
+		return aim
 	}
 
 	/** Whether a predicted landing (feet position right after the teleport) qualifies in [band]. */
@@ -122,7 +136,8 @@ internal object HideonleafEscape {
 		val eyeY = HideonleafRays.feetY(cells, bx, standY, bz) + HideonleafRays.STAND_EYE_HEIGHT
 		val sight = HideonleafRays.lineOfSight(cells, x, eyeY, z, shulkerX, shulkerY, shulkerZ)
 		if (band.needsSight && !sight) return Double.NaN
-		return abs(horizontal - IDEAL_DISTANCE) + (if (rise < 0) -rise * LOWER_COST else rise * RISE_COST) +
+		val far = if (horizontal > CLOSE_MAX_DISTANCE) (horizontal - CLOSE_MAX_DISTANCE) * FAR_COST else 0.0
+		return abs(horizontal - IDEAL_DISTANCE) + far + (if (rise < 0) -rise * LOWER_COST else rise * RISE_COST) +
 			(by - standY) * FALL_COST + if (sight) 0.0 else NO_SIGHT_COST
 	}
 
@@ -143,15 +158,27 @@ internal object HideonleafEscape {
 		val blocked: LongOpenHashSet,
 		val lookYaw: Float,
 		val lookPitch: Float,
+		val deadline: Long,
 	) {
 		val floorY = floorY(shulkerY)
+		var budgetHit = false
+			private set
+		val gridCount: Int
+			get() = gridSize
+
+		/** True once the search's total budget is used up (sticky). */
+		fun expired(): Boolean {
+			if (!budgetHit && System.nanoTime() > deadline) budgetHit = true
+			return budgetHit
+		}
+
 		private val gridYaw = FloatArray(YAW_ORDER.size * PITCHES.size)
 		private val gridPitch = FloatArray(gridYaw.size)
 		private val gridLanding = arrayOfNulls<DoubleArray>(gridYaw.size)
 		private var gridSize = 0
 
 		/** Predicts every grid rotation once (until [deadline]); the bands only re-score these landings. */
-		fun predictGrid(deadline: Long) {
+		fun predictGrid(gridDeadline: Long) {
 			val baseYaw = if (lookYaw.isNaN()) 0.0f else Mth.wrapDegrees(lookYaw)
 			for (offset in YAW_ORDER) {
 				val yaw = Mth.wrapDegrees(baseYaw + offset * YAW_STEP)
@@ -161,20 +188,21 @@ internal object HideonleafEscape {
 					gridLanding[gridSize] = predict(yaw, pitch)
 					gridSize++
 				}
-				if (System.nanoTime() > deadline) break
+				if (System.nanoTime() > gridDeadline) break
 			}
 		}
 
 		fun aotv(band: HideonleafEscapeBand): HideonleafEscapeAim? {
 			val top = ArrayList<Candidate>(TOP_CANDIDATES + 1)
 			for (i in 0 until gridSize) {
+				if ((i and 31) == 0 && expired()) break
 				val landing = gridLanding[i] ?: continue
 				val score = score(landing, band)
 				if (score.isNaN()) continue
 				val yaw = gridYaw[i]
 				val pitch = gridPitch[i]
 				val candidate = Candidate(yaw, pitch, score + rotationCost(yaw, pitch), landing)
-				if (candidate.score < GREAT_SCORE) {
+				if (candidate.score < GREAT_SCORE && !expired()) {
 					candidate.robust = robustness(yaw, pitch, band)
 					if (candidate.robust == NEIGHBOURS) return aim(candidate, band)
 				}
@@ -183,7 +211,7 @@ internal object HideonleafEscape {
 			var best: Candidate? = null
 			var bestScore = Double.MAX_VALUE
 			for (candidate in top) {
-				if (candidate.robust < 0) candidate.robust = robustness(candidate.yaw, candidate.pitch, band)
+				if (candidate.robust < 0) candidate.robust = if (expired()) 0 else robustness(candidate.yaw, candidate.pitch, band)
 				val score = candidate.score + (NEIGHBOURS - candidate.robust) * FRAGILE_COST
 				if (score < bestScore) {
 					bestScore = score
@@ -202,6 +230,7 @@ internal object HideonleafEscape {
 			val reach = ceil(band.maxDistance).toInt() + 1
 			val found = ArrayList<Candidate>()
 			for (dx in -reach..reach) {
+				if (expired()) break
 				for (dz in -reach..reach) {
 					val x = centerX + dx
 					val z = centerZ + dz
@@ -221,6 +250,7 @@ internal object HideonleafEscape {
 			}
 			found.sortBy { it.score }
 			for (candidate in found.take(MAX_ETHER_AIMS)) {
+				if (expired()) break
 				val landing = candidate.landing
 				val target = BlockPos.asLong(floor(landing[0]).toInt(), landing[1].toInt() - 1, floor(landing[2]).toInt())
 				val aim = HideonleafRays.aimAt(cells, eyeX, eyeY, eyeZ, target, etherRange) ?: continue
@@ -286,7 +316,14 @@ internal object HideonleafEscape {
 		}
 	}
 
-	private const val IDEAL_DISTANCE = 5.5
+	/**
+	 * Preferred horizontal landing distance: just inside the 4-block minimum, so the ±2° robustness check (about ±0.4
+	 * blocks on flat ground) still lands within the band.
+	 */
+	private const val IDEAL_DISTANCE = 4.4
+	/** Landings farther than this pay [FAR_COST] per block on top of the distance error. */
+	private const val CLOSE_MAX_DISTANCE = 5.0
+	private const val FAR_COST = 1.0
 	/** Below the smallest Hideonleaf half-height, so floor(centerY - margin) is the cell floor for tiny and full shells. */
 	private const val SHELL_CENTER_MARGIN = 0.05
 	private const val MAX_FALL = 3
@@ -308,7 +345,9 @@ internal object HideonleafEscape {
 	private const val YAW_BITS = 5
 	private const val YAW_STEPS = 1 shl YAW_BITS
 	private const val YAW_STEP = 360.0f / YAW_STEPS
-	private const val BUDGET_NANOS = 6_000_000L
+	/** Time for the transmission grid, and for the whole search including robustness checks and etherwarp bands. */
+	private const val GRID_BUDGET_NANOS = 4_000_000L
+	private const val BUDGET_NANOS = 8_000_000L
 
 	/** Yaw step offsets from the current look: 0, ±1, ±2, then 180°, 90°, 270°, 45°, ... */
 	private val YAW_ORDER: IntArray = run {
@@ -317,6 +356,6 @@ internal object HideonleafEscape {
 		near + spread
 	}
 
-	/** Mostly shallow downward pitches: on flat ground a 4–8 block teleport ends where the eye ray meets the floor. */
-	private val PITCHES = floatArrayOf(-10.0f, 0.0f, 7.0f, 12.0f, 16.0f, 20.0f, 25.0f, 31.0f, 39.0f, 52.0f, 68.0f)
+	/** Mostly shallow downward pitches, denser around 20–31° where a 4–5 block landing from on top of the shell lies. */
+	private val PITCHES = floatArrayOf(-10.0f, 0.0f, 7.0f, 12.0f, 16.0f, 20.0f, 23.0f, 25.0f, 28.0f, 31.0f, 39.0f, 52.0f, 68.0f)
 }
