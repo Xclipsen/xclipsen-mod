@@ -2,6 +2,8 @@ package de.xclipsen.testmod
 
 import net.fabricmc.api.ModInitializer
 import net.fabricmc.fabric.api.command.v2.CommandRegistrationCallback
+import net.fabricmc.fabric.api.entity.event.v1.ServerLivingEntityEvents
+import net.fabricmc.fabric.api.entity.event.v1.ServerPlayerEvents
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerEntityEvents
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents
@@ -25,17 +27,26 @@ class XclipsenTestmod : ModInitializer {
 		ServerLifecycleEvents.SERVER_STARTING.register { server -> TestWorld.onServerStarting(server) }
 		ServerLifecycleEvents.SERVER_STARTED.register { server ->
 			TestWorld.onServerStarted(server)
+			// Settings first: the first lobby already rolls its Hideonleaf count from them.
+			if (TestWorld.active) {
+				SimSettings.load(server)
+				SimSettings.applyLive(server)
+			}
 			HideonleafSimulation.onServerStarted(server)
 		}
 		ServerLifecycleEvents.SERVER_STOPPED.register { _ ->
 			if (TestWorld.active) LocationBridge.publish(null, "")
 			HideonleafSimulation.onServerStopped()
 			AotvSimulation.reset()
+			InputLatency.reset()
+			SimSettings.onServerStopped()
 			TestWorld.onServerStopped()
 		}
 		ServerTickEvents.END_SERVER_TICK.register { server -> HideonleafSimulation.tick(server) }
 		ServerEntityEvents.ENTITY_LOAD.register { entity, _ -> HideonleafSimulation.onEntityLoad(entity) }
 		ServerPlayConnectionEvents.JOIN.register { handler, _, _ -> HideonleafSimulation.onPlayerJoin(handler.player) }
+		ServerPlayerEvents.AFTER_RESPAWN.register { _, newPlayer, alive -> SimPlayers.onRespawn(newPlayer, alive) }
+		ServerLivingEntityEvents.ALLOW_DAMAGE.register { entity, _, _ -> SimPlayers.allowDamage(entity) }
 		CommandRegistrationCallback.EVENT.register { dispatcher, _, _ -> TestCommands.register(dispatcher) }
 
 		UseItemCallback.EVENT.register { player, level, hand -> useAspectOfTheVoid(player, level, hand) }

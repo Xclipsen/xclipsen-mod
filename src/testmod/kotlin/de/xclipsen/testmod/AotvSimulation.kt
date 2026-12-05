@@ -47,6 +47,7 @@ import kotlin.math.sign
 object AotvSimulation {
 	// Measured from the user's Hypixel action bar: max 1,362 mana, +38 once per second,
 	// Ether Transwarp −81 and Instant Transmission −21 after their mana-cost reductions.
+	// SimSettings.INFINITE_MANA and SimSettings.MANA_REGEN adjust the pool for tests.
 	const val MAX_MANA = 1362
 	private const val MANA_REGEN_PER_PULSE = 38.0
 	private const val MANA_REGEN_INTERVAL = 20
@@ -78,9 +79,15 @@ object AotvSimulation {
 	fun tick(server: MinecraftServer) {
 		val sendBar = server.tickCount % ACTION_BAR_INTERVAL == 0
 		val regen = server.tickCount % MANA_REGEN_INTERVAL == 0
+		val infinite = SimSettings.INFINITE_MANA.value
+		val regenPerPulse = MANA_REGEN_PER_PULSE * SimSettings.MANA_REGEN.value
 		for (player in server.playerList.players) {
 			val current = mana[player.uuid] ?: MAX_MANA.toDouble()
-			val next = if (regen) minOf(MAX_MANA.toDouble(), current + MANA_REGEN_PER_PULSE) else current
+			val next = when {
+				infinite -> MAX_MANA.toDouble()
+				regen -> minOf(MAX_MANA.toDouble(), current + regenPerPulse)
+				else -> current
+			}
 			mana[player.uuid] = next
 			if (sendBar) {
 				val bar = "§c${grouped(DISPLAY_HEALTH)}/${grouped(DISPLAY_HEALTH)}❤     §a$DISPLAY_DEFENSE❈ Defense     " +
@@ -91,39 +98,51 @@ object AotvSimulation {
 	}
 
 	/**
+	 * The player state the click was sent with. With [SimSettings.INPUT_LATENCY] the server acts on it a few ticks
+	 * later, after the player moved on, so the teleport snaps them back to where the click aimed, as on Hypixel.
+	 */
+	private class UseInput(val feet: Vec3, val look: Vec3, val yaw: Float, val pitch: Float, val sneaking: Boolean, val tuned: Int)
+
+	/**
 	 * Handles one right-click with the AOTV. The client sends both a use-on-block and a use-item packet for
 	 * some clicks, so only the first call per player and server tick does anything.
 	 */
 	fun use(player: ServerPlayer, stack: ItemStack) {
 		val tick = player.level().server.tickCount
 		if (lastUseTick.put(player.uuid, tick) == tick) return
-		val tuned = SkyblockItems.tunedTransmission(stack)
-		if (player.isShiftKeyDown) etherwarp(player, tuned) else instantTransmission(player, tuned)
+		val input = UseInput(
+			player.position(), player.lookAngle, player.yRot, player.xRot, player.isShiftKeyDown, SkyblockItems.tunedTransmission(stack),
+		)
+		val label = if (input.sneaking) "etherwarp" else "instant transmission"
+		InputLatency.submit(player, label) { target, delay ->
+			if (input.sneaking) etherwarp(target, input, delay) else instantTransmission(target, input, delay)
+		}
 	}
 
 	/** Hypixel shows thousands separators, e.g. "1,362". */
 	private fun grouped(value: Int): String = "%,d".format(java.util.Locale.ROOT, value)
 
 	private fun hasMana(player: ServerPlayer, cost: Int): Boolean {
-		if (mana(player) >= cost) return true
+		if (SimSettings.INFINITE_MANA.value || mana(player) >= cost) return true
 		player.sendSystemMessage(Component.literal("§cYou do not have enough mana to do this!"))
 		TestWorld.LOGGER.info("[HideonleafSim] {} lacks mana ({} < {})", player.plainTextName, mana(player), cost)
 		return false
 	}
 
 	private fun spend(player: ServerPlayer, cost: Int) {
+		if (SimSettings.INFINITE_MANA.value) return
 		mana[player.uuid] = (mana(player) - cost).toDouble()
 	}
 
 	// ── Etherwarp ───────────────────────────────────────────────────────
 
-	private fun etherwarp(player: ServerPlayer, tuned: Int) {
+	private fun etherwarp(player: ServerPlayer, input: UseInput, delay: Int) {
 		if (!hasMana(player, ETHERWARP_COST)) return
 		val level = player.level()
-		val eye = player.position().add(0.0, SNEAK_EYE_HEIGHT, 0.0)
-		val range = ETHERWARP_BASE_RANGE + tuned
-		val end = eye.add(player.lookAngle.scale(range.toDouble()))
-		val context = useContext(player, eye, range)
+		val eye = input.feet.add(0.0, SNEAK_EYE_HEIGHT, 0.0)
+		val range = ETHERWARP_BASE_RANGE + input.tuned
+		val end = eye.add(input.look.scale(range.toDouble()))
+		val context = useContext(player, input, eye, range, delay)
 		when (val result = traceEtherwarp(level, eye, end)) {
 			is EtherwarpResult.NoTarget, is EtherwarpResult.Blocked -> {
 				player.sendSystemMessage(Component.literal("§cNo valid etherwarp target!"))
@@ -148,9 +167,10 @@ object AotvSimulation {
 	}
 
 	/** Everything the server used for a teleport, so a failed bot click can be reconstructed from the log. */
-	private fun useContext(player: ServerPlayer, eye: Vec3, range: Int): String =
-		"feet ${vec(player.position())} eye ${vec(eye)} yaw ${"%.1f".format(player.yRot)} pitch ${"%.1f".format(player.xRot)} " +
-			"sneak ${player.isShiftKeyDown} range $range mana ${mana(player).toInt()}"
+	private fun useContext(player: ServerPlayer, input: UseInput, eye: Vec3, range: Int, delay: Int): String =
+		"feet ${vec(input.feet)} eye ${vec(eye)} yaw ${"%.1f".format(input.yaw)} pitch ${"%.1f".format(input.pitch)} " +
+			"sneak ${input.sneaking} range $range mana ${mana(player)}" +
+			if (delay > 0) " latency $delay ticks (feet now ${vec(player.position())})" else ""
 
 	private fun vec(v: Vec3): String = "(%.2f, %.2f, %.2f)".format(java.util.Locale.ROOT, v.x, v.y, v.z)
 
@@ -252,12 +272,12 @@ object AotvSimulation {
 	 * Like Hypixel: teleports up to 8 + tuned blocks ahead; when an obstacle shortens the jump the player still
 	 * lands on the last valid step and gets "There are blocks in the way!". Mana is only spent on a teleport.
 	 */
-	private fun instantTransmission(player: ServerPlayer, tuned: Int) {
+	private fun instantTransmission(player: ServerPlayer, input: UseInput, delay: Int) {
 		if (!hasMana(player, TRANSMISSION_COST)) return
-		val range = TRANSMISSION_BASE_RANGE + tuned
-		val eyeHeight = if (player.isShiftKeyDown) SNEAK_EYE_HEIGHT else STAND_EYE_HEIGHT
-		val context = useContext(player, player.position().add(0.0, eyeHeight, 0.0), range)
-		val result = TransmissionPredictor(player).predict(player.position(), eyeHeight, player.lookAngle, range)
+		val range = TRANSMISSION_BASE_RANGE + input.tuned
+		val eyeHeight = if (input.sneaking) SNEAK_EYE_HEIGHT else STAND_EYE_HEIGHT
+		val context = useContext(player, input, input.feet.add(0.0, eyeHeight, 0.0), range, delay)
+		val result = TransmissionPredictor(player).predict(input.feet, eyeHeight, input.look, range)
 		if (result.shortened) player.sendSystemMessage(Component.literal("§cThere are blocks in the way!"))
 		val landing = result.landing
 		if (landing == null) {

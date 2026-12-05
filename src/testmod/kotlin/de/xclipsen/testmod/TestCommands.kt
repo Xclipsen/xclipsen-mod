@@ -1,11 +1,21 @@
 package de.xclipsen.testmod
 
 import com.mojang.brigadier.CommandDispatcher
+import com.mojang.brigadier.arguments.BoolArgumentType
+import com.mojang.brigadier.arguments.DoubleArgumentType
 import com.mojang.brigadier.arguments.IntegerArgumentType
+import com.mojang.brigadier.builder.LiteralArgumentBuilder
 import com.mojang.brigadier.context.CommandContext
+import com.mojang.brigadier.suggestion.SuggestionProvider
+import net.minecraft.ChatFormatting
 import net.minecraft.commands.CommandSourceStack
 import net.minecraft.commands.Commands
+import net.minecraft.commands.SharedSuggestionProvider
+import net.minecraft.network.chat.ClickEvent
 import net.minecraft.network.chat.Component
+import net.minecraft.network.chat.HoverEvent
+import net.minecraft.network.chat.MutableComponent
+import java.util.Locale
 
 /** Fake Hypixel `/warp` plus the `/hlt` test controls; both only act inside the Galatea test world. */
 object TestCommands {
@@ -30,7 +40,18 @@ object TestCommands {
 				.then(Commands.literal("lobby").executes(::lobby))
 				.then(Commands.literal("spawn").executes(::spawn))
 				.then(Commands.literal("status").executes(::status))
-				.then(Commands.literal("spawns").then(Commands.literal("regen").executes(::regenSpawns))),
+				.then(Commands.literal("spawns").then(Commands.literal("regen").executes(::regenSpawns)))
+				.then(
+					Commands.literal("respawn")
+						.executes(::respawn)
+						.then(Commands.literal("nearest").executes(::respawnNearest)),
+				)
+				.then(Commands.literal("tp").then(Commands.literal("nearest").executes(::teleportNearest)))
+				.then(setTree())
+				.then(getTree())
+				.then(settingsTree())
+				.then(presetTree())
+				.then(Commands.literal("reset").then(Commands.literal("settings").executes(::resetSettings))),
 		)
 	}
 
@@ -57,6 +78,7 @@ object TestCommands {
 		if (!requireTestWorld(context)) return 0
 		SkyblockItems.setHelmet(context.source.playerOrException, equipped)
 		reply(context, if (equipped) "§aCow Helmet equipped." else "§eCow Helmet removed.")
+		if (!equipped && SimSettings.AUTO_HELMET.value) reply(context, "§7autoHelmet is on and will put it back; /hlt set autoHelmet false")
 		return 1
 	}
 
@@ -65,6 +87,7 @@ object TestCommands {
 		val amount = IntegerArgumentType.getInteger(context, "amount")
 		AotvSimulation.setMana(context.source.playerOrException, amount)
 		reply(context, "§bMana set to $amount.")
+		if (SimSettings.INFINITE_MANA.value) reply(context, "§7infiniteMana is on and refills it; /hlt set infiniteMana false")
 		return 1
 	}
 
@@ -91,6 +114,207 @@ object TestCommands {
 		if (!requireTestWorld(context)) return 0
 		HideonleafSimulation.regenerateSpawns(context.source.server)
 		reply(context, "§aSpawn points regenerated and a new lobby started.")
+		return 1
+	}
+
+	private fun respawn(context: CommandContext<CommandSourceStack>): Int {
+		if (!requireTestWorld(context)) return 0
+		reply(context, HideonleafSimulation.refillLobby(context.source.server))
+		return 1
+	}
+
+	private fun respawnNearest(context: CommandContext<CommandSourceStack>): Int {
+		if (!requireTestWorld(context)) return 0
+		reply(context, HideonleafSimulation.respawnNearest(context.source.playerOrException))
+		return 1
+	}
+
+	private fun teleportNearest(context: CommandContext<CommandSourceStack>): Int {
+		if (!requireTestWorld(context)) return 0
+		reply(context, HideonleafSimulation.teleportNearest(context.source.playerOrException))
+		return 1
+	}
+
+	// ── Settings ────────────────────────────────────────────────────────
+
+	/** `/hlt set <setting> <value|default>`: one literal per setting with its own bounded argument type. */
+	private fun setTree(): LiteralArgumentBuilder<CommandSourceStack> {
+		val root = Commands.literal("set")
+		for (setting in SimSettings.all) {
+			val node = Commands.literal(setting.key)
+				.executes { showSetting(it, setting) }
+				.then(Commands.literal("default").executes { change(it, setting) { setting.reset(); true } })
+			when (setting) {
+				is SimSettings.IntSetting -> node.then(
+					Commands.argument("value", IntegerArgumentType.integer(setting.min, setting.max))
+						.suggests(numberSuggestions(setting))
+						.executes { change(it, setting) { setting.set(IntegerArgumentType.getInteger(it, "value")) } },
+				)
+				is SimSettings.DoubleSetting -> node.then(
+					Commands.argument("value", DoubleArgumentType.doubleArg(setting.min, setting.max))
+						.suggests(numberSuggestions(setting))
+						.executes { change(it, setting) { setting.set(DoubleArgumentType.getDouble(it, "value")) } },
+				)
+				is SimSettings.BoolSetting -> node
+					.then(
+						Commands.argument("value", BoolArgumentType.bool())
+							.executes { change(it, setting) { setting.set(BoolArgumentType.getBool(it, "value")) } },
+					)
+					.then(Commands.literal("toggle").executes { change(it, setting) { setting.set(!setting.value) } })
+				is SimSettings.EnumSetting<*> -> for (name in setting.optionNames) {
+					node.then(Commands.literal(name).executes { change(it, setting) { setting.setByName(name) } })
+				}
+			}
+			root.then(node)
+		}
+		return root
+	}
+
+	/** Suggests the current value, the default and the preset values of a numeric setting. */
+	private fun numberSuggestions(setting: SimSettings.Setting<*>): SuggestionProvider<CommandSourceStack> =
+		SuggestionProvider { _, builder ->
+			val values = LinkedHashSet<String>()
+			values += setting.formatted()
+			values += setting.formattedDefault()
+			for (preset in SimSettings.PRESETS) {
+				preset.assignments.firstOrNull { it.setting === setting }?.let { values += it.value.toString() }
+			}
+			SharedSuggestionProvider.suggest(values, builder)
+		}
+
+	private fun getTree(): LiteralArgumentBuilder<CommandSourceStack> {
+		val root = Commands.literal("get").executes(::listSettings)
+		SimSettings.all.forEach { setting -> root.then(Commands.literal(setting.key).executes { showSetting(it, setting) }) }
+		return root
+	}
+
+	private fun settingsTree(): LiteralArgumentBuilder<CommandSourceStack> {
+		val root = Commands.literal("settings").executes { overview(it, null) }
+		for (category in SimSettings.Category.entries) {
+			root.then(Commands.literal(category.name.lowercase(Locale.ROOT)).executes { overview(it, category) })
+		}
+		return root
+	}
+
+	private fun presetTree(): LiteralArgumentBuilder<CommandSourceStack> {
+		val root = Commands.literal("preset").executes(::listPresets)
+		SimSettings.PRESETS.forEach { preset -> root.then(Commands.literal(preset.name).executes { applyPreset(it, preset) }) }
+		return root
+	}
+
+	/** Runs [action] (which validates), then persists and applies the settings live. */
+	private fun change(context: CommandContext<CommandSourceStack>, setting: SimSettings.Setting<*>, action: () -> Boolean): Int {
+		if (!requireTestWorld(context)) return 0
+		val old = setting.formatted()
+		if (!action()) {
+			context.source.sendFailure(Component.literal("${setting.key} accepts ${setting.rangeText}."))
+			return 0
+		}
+		commit(context)
+		TestWorld.LOGGER.info("[HideonleafSim] Setting {} = {} (was {})", setting.key, setting.formatted(), old)
+		reply(context, "§a${setting.key} §7= §f${setting.formatted()} §8(was $old${if (setting.isDefault) ", default" else ""})")
+		if ((setting === SimSettings.MIN_ACTIVE || setting === SimSettings.MAX_ACTIVE)) {
+			val crossed = SimSettings.MIN_ACTIVE.value > SimSettings.MAX_ACTIVE.value
+			reply(context, "§7Applies to the next lobby (/hlt lobby) or /hlt respawn.${if (crossed) " §eminActive > maxActive: the two are swapped." else ""}")
+		}
+		return 1
+	}
+
+	private fun commit(context: CommandContext<CommandSourceStack>) {
+		val server = context.source.server
+		SimSettings.applyLive(server)
+		if (!SimSettings.save()) reply(context, "§cCould not save ${SimSettings.FILE_NAME}; see the log.")
+	}
+
+	private fun showSetting(context: CommandContext<CommandSourceStack>, setting: SimSettings.Setting<*>): Int {
+		if (!requireTestWorld(context)) return 0
+		reply(context, "§6${setting.key} §7= §f${setting.formatted()}${if (setting.isDefault) " §8(default)" else " §e(default ${setting.formattedDefault()})"}")
+		reply(context, "§7${setting.description}")
+		reply(context, "§8${setting.category.label} · range ${setting.rangeText}")
+		return 1
+	}
+
+	private fun listSettings(context: CommandContext<CommandSourceStack>): Int {
+		if (!requireTestWorld(context)) return 0
+		for (category in SimSettings.Category.entries) {
+			val entries = SimSettings.all.filter { it.category == category }.joinToString("§7, ") { setting ->
+				"${if (setting.isDefault) "§7" else "§e"}${setting.key}=§f${setting.formatted()}"
+			}
+			reply(context, "§6${category.label}: $entries")
+		}
+		return 1
+	}
+
+	/** Compact chat overview; values are clickable (toggle, cycle or prefill `/hlt set`). */
+	private fun overview(context: CommandContext<CommandSourceStack>, only: SimSettings.Category?): Int {
+		if (!requireTestWorld(context)) return 0
+		val preset = SimSettings.matchingPreset()?.name ?: "custom"
+		val header = Component.literal("§6Sim settings §7(preset §f$preset§7) ")
+		SimSettings.PRESETS.forEach { header.append(button("[${it.name}]", "/hlt preset ${it.name}", it.description, ChatFormatting.AQUA)).append(" ") }
+		header.append(button("[reset]", "/hlt reset settings", "Reset every setting to the Hypixel defaults.", ChatFormatting.RED))
+		context.source.sendSystemMessage(header)
+		for (category in SimSettings.Category.entries) {
+			if (only != null && category != only) continue
+			val line = Component.literal("§e${category.label}: ")
+			SimSettings.all.filter { it.category == category }.forEachIndexed { index, setting ->
+				if (index > 0) line.append(Component.literal("  "))
+				line.append(entry(setting))
+			}
+			context.source.sendSystemMessage(line)
+		}
+		return 1
+	}
+
+	private fun entry(setting: SimSettings.Setting<*>): MutableComponent {
+		val valueColor = when {
+			setting is SimSettings.BoolSetting -> if (setting.value) ChatFormatting.GREEN else ChatFormatting.RED
+			setting.isDefault -> ChatFormatting.WHITE
+			else -> ChatFormatting.YELLOW
+		}
+		val (click, hint) = when (setting) {
+			is SimSettings.BoolSetting -> ClickEvent.RunCommand("/hlt set ${setting.key} ${!setting.value}") to "Click to toggle."
+			is SimSettings.EnumSetting<*> -> ClickEvent.RunCommand("/hlt set ${setting.key} ${setting.nextName()}") to "Click for ${setting.nextName()}."
+			else -> ClickEvent.SuggestCommand("/hlt set ${setting.key} ") to "Click to edit."
+		}
+		val hover = Component.literal(
+			"§6${setting.key}\n§7${setting.description}\n§fvalue ${setting.formatted()}§7, default ${setting.formattedDefault()}\n" +
+				"§7range ${setting.rangeText}\n§8$hint",
+		)
+		return Component.literal("${setting.key}=").withStyle(if (setting.isDefault) ChatFormatting.GRAY else ChatFormatting.GOLD)
+			.append(Component.literal(setting.formatted()).withStyle(valueColor))
+			.withStyle { it.withClickEvent(click).withHoverEvent(HoverEvent.ShowText(hover)) }
+	}
+
+	private fun button(label: String, command: String, tooltip: String, color: ChatFormatting): MutableComponent =
+		Component.literal(label).withStyle(color).withStyle {
+			it.withClickEvent(ClickEvent.RunCommand(command)).withHoverEvent(HoverEvent.ShowText(Component.literal("§7$tooltip\n§8$command")))
+		}
+
+	private fun listPresets(context: CommandContext<CommandSourceStack>): Int {
+		if (!requireTestWorld(context)) return 0
+		for (preset in SimSettings.PRESETS) {
+			val line = button("[${preset.name}]", "/hlt preset ${preset.name}", preset.description, ChatFormatting.AQUA)
+			line.append(Component.literal(" §7${preset.description}"))
+			context.source.sendSystemMessage(line)
+		}
+		return 1
+	}
+
+	private fun applyPreset(context: CommandContext<CommandSourceStack>, preset: SimSettings.Preset): Int {
+		if (!requireTestWorld(context)) return 0
+		SimSettings.applyPreset(preset)
+		commit(context)
+		reply(context, "§aPreset §f${preset.name}§a applied: §7${preset.description}")
+		reply(context, "§7Lobby counts apply to the next lobby (/hlt lobby).")
+		return 1
+	}
+
+	private fun resetSettings(context: CommandContext<CommandSourceStack>): Int {
+		if (!requireTestWorld(context)) return 0
+		SimSettings.resetAll()
+		commit(context)
+		TestWorld.LOGGER.info("[HideonleafSim] Settings reset to the defaults")
+		reply(context, "§aAll sim settings reset to the Hypixel defaults.")
 		return 1
 	}
 
