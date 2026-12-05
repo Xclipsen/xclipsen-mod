@@ -7,6 +7,7 @@ import net.fabricmc.fabric.api.entity.event.v1.ServerPlayerEvents
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerEntityEvents
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents
+import net.fabricmc.fabric.api.event.player.AttackBlockCallback
 import net.fabricmc.fabric.api.event.player.AttackEntityCallback
 import net.fabricmc.fabric.api.event.player.UseBlockCallback
 import net.fabricmc.fabric.api.event.player.UseEntityCallback
@@ -33,17 +34,25 @@ class XclipsenTestmod : ModInitializer {
 				SimSettings.applyLive(server)
 			}
 			HideonleafSimulation.onServerStarted(server)
+			TreeSimulation.onServerStarted(server)
 		}
 		ServerLifecycleEvents.SERVER_STOPPED.register { _ ->
 			if (TestWorld.active) LocationBridge.publish(null, "")
 			HideonleafSimulation.onServerStopped()
+			TreeSimulation.onServerStopped()
 			AotvSimulation.reset()
 			InputLatency.reset()
 			SimSettings.onServerStopped()
 			TestWorld.onServerStopped()
 		}
-		ServerTickEvents.END_SERVER_TICK.register { server -> HideonleafSimulation.tick(server) }
-		ServerEntityEvents.ENTITY_LOAD.register { entity, _ -> HideonleafSimulation.onEntityLoad(entity) }
+		ServerTickEvents.END_SERVER_TICK.register { server ->
+			HideonleafSimulation.tick(server)
+			TreeSimulation.tick(server)
+		}
+		ServerEntityEvents.ENTITY_LOAD.register { entity, _ ->
+			HideonleafSimulation.onEntityLoad(entity)
+			TreeSimulation.onEntityLoad(entity)
+		}
 		ServerPlayConnectionEvents.JOIN.register { handler, _, _ -> HideonleafSimulation.onPlayerJoin(handler.player) }
 		ServerPlayerEvents.AFTER_RESPAWN.register { _, newPlayer, alive -> SimPlayers.onRespawn(newPlayer, alive) }
 		ServerLivingEntityEvents.ALLOW_DAMAGE.register { entity, source, _ -> SimPlayers.allowDamage(entity, source) }
@@ -62,6 +71,15 @@ class XclipsenTestmod : ModInitializer {
 			val tags = entity.entityTags()
 			if (HideonleafSimulation.BULLET_TAG in tags && player is ServerPlayer) HideonleafSimulation.onUseClick(player)
 			if (HideonleafSimulation.BULLET_TAG in tags || HideonleafSimulation.SHULKER_TAG in tags) InteractionResult.FAIL else InteractionResult.PASS
+		}
+		// Tree hits (START_DESTROY_BLOCK); creative and spectator players keep vanilla behaviour except on tree blocks,
+		// which a vanilla break would corrupt (leaf distance updates, drops).
+		AttackBlockCallback.EVENT.register { player, level, _, pos, _ ->
+			if (level.isClientSide() || !TestWorld.active || player !is ServerPlayer) return@register InteractionResult.PASS
+			if (player.isCreative || player.isSpectator) {
+				return@register if (TreeSimulation.ownsBlock(pos)) InteractionResult.FAIL else InteractionResult.PASS
+			}
+			TreeSimulation.onAttackBlock(player, pos)
 		}
 	}
 

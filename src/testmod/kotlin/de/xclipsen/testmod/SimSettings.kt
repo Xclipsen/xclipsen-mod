@@ -35,6 +35,7 @@ object SimSettings {
 		LAG("Lag"),
 		DEBUG("Debug"),
 		WORLD("World"),
+		TREE("Trees"),
 	}
 
 	/** One typed setting; [value] only changes through [set], which rejects values outside the bounds. */
@@ -332,6 +333,65 @@ object SimSettings {
 
 	/** Frozen: the weather cycle is stopped, as the test world always did. */
 	val WEATHER_LOCK = choice("weatherLock", Category.WORLD, WeatherLock.FROZEN, "Fixed weather, frozen weather or normal cycle.")
+
+	// ── Trees ───────────────────────────────────────────────────────────
+
+	/** Hypixel gives Mining Fatigue 255 and Haste 0 (infinite, hidden), so vanilla never breaks a tree block. */
+	val TREE_MINING_FATIGUE = bool("treeMiningFatigue", Category.TREE, true, "Hidden infinite Mining Fatigue 255 and Haste 0 on every player, like Hypixel.")
+
+	/** Measured on Hypixel: the sweep shown in the hit chat line. */
+	val TREE_SWEEP = double("treeSweep", Category.TREE, 991.01, 0.0, 100_000.0, "", "Sweep shown in the hit chat line.")
+
+	/** Measured on Hypixel: the first hit of a tree shows the sweep times 1.09. */
+	val TREE_FIRST_HIT_BONUS = double("treeFirstHitBonus", Category.TREE, 1.09, 1.0, 10.0, "x", "Sweep multiplier on the first hit of a tree.")
+
+	/** Measured on Hypixel: 20 logs per hit, i.e. the hit block plus a 19-block chain. */
+	val TREE_LOGS_PER_HIT = double("treeLogsPerHit", Category.TREE, 20.0, 1.0, 500.0, "", "Logs per hit; the sweep chain removes logs - 1 more wood blocks.")
+
+	/** Measured on Hypixel: a chain removes one block every 2 ticks. */
+	val TREE_CHAIN_INTERVAL = int("treeChainInterval", Category.TREE, 2, 1, 40, "ticks", "Ticks between two blocks of a sweep chain.")
+
+	/** Measured on Hypixel: a tree falls once 85 % of its wood is cut. */
+	val TREE_COMPLETION_FRACTION = double("treeCompletionFraction", Category.TREE, 0.85, 0.01, 1.0, "", "Fraction of the wood that fells the tree.")
+
+	/** Assumption: a Mangrove trunk hit while branch wood remains is the "wrong style" (-50 % logs). */
+	val TREE_WRONG_STYLE = bool("treeWrongStyle", Category.TREE, true, "Mangrove: hitting the trunk while branches remain halves the logs (assumed rule).")
+
+	/** Assumption: Mangrove wood with dy >= 12 above the foot is branch wood, below is trunk. */
+	val TREE_BRANCH_TIER = int("treeBranchTier", Category.TREE, 12, 1, 64, "dy", "Mangrove: lowest dy of branch wood for the wrong-style rule (assumed).")
+
+	/** Measured on Hypixel: Mangrove leaves vanish about 21 ticks after the last wood within 4 blocks is gone. */
+	val TREE_LEAF_DECAY_TICKS = int("treeLeafDecayTicks", Category.TREE, 21, 0, 400, "ticks", "Mangrove: delay before a leaf without wood within 4 blocks vanishes.")
+
+	/** Measured on Hypixel (Mangrove): a hit leaf vanishes about 35 ticks later. */
+	val TREE_LEAF_HIT_TICKS = int("treeLeafHitTicks", Category.TREE, 35, 0, 400, "ticks", "Delay before a hit leaf vanishes.")
+
+	/** Measured on Hypixel: after the fell the leaves vanish over about 60 ticks. */
+	val TREE_FELL_LEAF_BATCH = int("treeFellLeafBatch", Category.TREE, 20, 1, 5000, "blocks", "Leaves removed per tick after a tree is felled.")
+
+	/** Optional look-alike drops (Tender Wood/Vinesap, Forest Essence, Stretching Sticks) that cannot be picked up. */
+	val TREE_DROPS = bool("treeDrops", Category.TREE, true, "Show 2-4 named drops at the poof after a fell (cannot be picked up).")
+
+	/** Measured on Hypixel: the regrow starts 560 ticks after the fell. */
+	val TREE_REGROW_DELAY = int("treeRegrowDelay", Category.TREE, 560, 0, 72_000, "ticks", "Ticks from the fell to the first regrown block.")
+
+	/** Measured on Hypixel: one regrow step every 2 ticks. */
+	val TREE_REGROW_INTERVAL = int("treeRegrowInterval", Category.TREE, 2, 1, 40, "ticks", "Ticks between two regrow steps.")
+
+	/** Measured on Hypixel: the trunk phase is about 20 steps. */
+	val TREE_REGROW_TRUNK_STEPS = int("treeRegrowTrunkSteps", Category.TREE, 20, 0, 500, "", "Steps of the trunk phase (lowest wood first).")
+
+	/** Measured on Hypixel: 4 trunk blocks per step. */
+	val TREE_REGROW_TRUNK_STEP = int("treeRegrowTrunkStep", Category.TREE, 4, 1, 100, "blocks", "Wood blocks per trunk-phase step.")
+
+	/**
+	 * Tuned, not measured directly: with 2 wood per step and 14 leaves per step a Fig regrows in ~466 ticks and a
+	 * Mangrove in ~292, matching the measured totals (~470–500 and ~300).
+	 */
+	val TREE_REGROW_WOOD_STEP = int("treeRegrowWoodStep", Category.TREE, 2, 1, 100, "blocks", "Wood blocks per step after the trunk phase.")
+
+	/** Tuned together with [TREE_REGROW_WOOD_STEP]. */
+	val TREE_REGROW_LEAF_BATCH = int("treeRegrowLeafBatch", Category.TREE, 14, 1, 5000, "blocks", "Leaves (and dripleaf stems) per regrow step.")
 
 	// ── Presets ─────────────────────────────────────────────────────────
 

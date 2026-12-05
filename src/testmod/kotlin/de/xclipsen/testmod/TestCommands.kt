@@ -15,10 +15,13 @@ import net.minecraft.network.chat.ClickEvent
 import net.minecraft.network.chat.Component
 import net.minecraft.network.chat.HoverEvent
 import net.minecraft.network.chat.MutableComponent
+import net.minecraft.server.MinecraftServer
 import java.util.Locale
 
 /** Fake Hypixel `/warp` plus the `/hlt` test controls; both only act inside the Galatea test world. */
 object TestCommands {
+	private const val MAX_TREE_ID = 1_000_000
+
 	fun register(dispatcher: CommandDispatcher<CommandSourceStack>) {
 		dispatcher.register(
 			Commands.literal("warp")
@@ -47,6 +50,7 @@ object TestCommands {
 						.then(Commands.literal("nearest").executes(::respawnNearest)),
 				)
 				.then(Commands.literal("tp").then(Commands.literal("nearest").executes(::teleportNearest)))
+				.then(treeTree())
 				.then(setTree())
 				.then(getTree())
 				.then(settingsTree())
@@ -132,6 +136,45 @@ object TestCommands {
 	private fun teleportNearest(context: CommandContext<CommandSourceStack>): Int {
 		if (!requireTestWorld(context)) return 0
 		reply(context, HideonleafSimulation.teleportNearest(context.source.playerOrException))
+		return 1
+	}
+
+	// ── Trees ───────────────────────────────────────────────────────────
+
+	/** `/hlt tree spawn <fig|mangrove> [0|90|180|270]`, `list`, `status`, `regrow <id|all>`, `remove <id|all>`. */
+	private fun treeTree(): LiteralArgumentBuilder<CommandSourceStack> {
+		val spawn = Commands.literal("spawn")
+		for (type in TreeSimulation.TreeType.entries) {
+			val node = Commands.literal(type.id).executes { treeSpawn(it, type, 0) }
+			TreeSimulation.ROTATIONS.forEach { rotation -> node.then(Commands.literal(rotation.toString()).executes { treeSpawn(it, type, rotation) }) }
+			spawn.then(node)
+		}
+		return Commands.literal("tree")
+			.then(spawn)
+			.then(Commands.literal("list").executes { treeLines(it) { TreeSimulation.listLines() } })
+			.then(Commands.literal("status").executes { treeLines(it) { TreeSimulation.statusLines(it.source.server) } })
+			.then(treeTarget("regrow", TreeSimulation::regrow))
+			.then(treeTarget("remove", TreeSimulation::remove))
+	}
+
+	private fun treeTarget(name: String, action: (MinecraftServer, Int?) -> String): LiteralArgumentBuilder<CommandSourceStack> =
+		Commands.literal(name)
+			.then(Commands.literal("all").executes { treeLines(it) { listOf(action(it.source.server, null)) } })
+			.then(
+				Commands.argument("id", IntegerArgumentType.integer(1, MAX_TREE_ID))
+					.suggests { _, builder -> SharedSuggestionProvider.suggest(TreeSimulation.treeIds().map(Int::toString), builder) }
+					.executes { treeLines(it) { listOf(action(it.source.server, IntegerArgumentType.getInteger(it, "id"))) } },
+			)
+
+	private fun treeSpawn(context: CommandContext<CommandSourceStack>, type: TreeSimulation.TreeType, rotation: Int): Int {
+		if (!requireTestWorld(context)) return 0
+		reply(context, TreeSimulation.spawn(context.source.playerOrException, type, rotation))
+		return 1
+	}
+
+	private fun treeLines(context: CommandContext<CommandSourceStack>, lines: () -> List<String>): Int {
+		if (!requireTestWorld(context)) return 0
+		lines().forEach { reply(context, it) }
 		return 1
 	}
 
