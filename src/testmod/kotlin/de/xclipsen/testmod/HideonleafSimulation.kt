@@ -50,9 +50,10 @@ object HideonleafSimulation {
 		BlockPos(-601, 113, 14), BlockPos(-634, 115, 53), BlockPos(-660, 97, 62), BlockPos(-677, 120, 64),
 		BlockPos(-698, 102, 31), BlockPos(-562, 121, -3), BlockPos(-563, 108, 18), BlockPos(-592, 95, 39),
 		BlockPos(-594, 119, -47), BlockPos(-596, 113, 23), BlockPos(-536, 122, 70), BlockPos(-559, 124, 79),
-		BlockPos(-592, 95, 91),
+		BlockPos(-592, 95, 91), BlockPos(-618, 96, 96), BlockPos(-666, 88, 49), BlockPos(-670, 114, -76),
+		BlockPos(-707, 117, 64), BlockPos(-712, 119, 83), BlockPos(-741, 114, -42), BlockPos(-762, 119, -15),
 	)
-	private const val SPAWN_COUNT = 24
+	private const val SPAWN_COUNT = 32
 	private const val SPAWN_MIN_SPACING = 32
 	private const val SPAWN_MAX_ATTEMPTS = 4000
 	private const val MIN_STORED_SPAWNS = 8
