@@ -61,6 +61,8 @@ object EtherwarpWaypointAssist {
 	private var chainStart = -1
 	private var chainWarps = 0
 	private var chainPauseTicks = 0
+	/** Quick re-aims after a missed click check while moving, for this warp. */
+	private var movingCorrections = 0
 	private var startYaw = 0.0f
 	private var startPitch = 0.0f
 	/** RESTORE turns the camera back to [startYaw]/[startPitch] ("look back" option, after a click). */
@@ -108,6 +110,7 @@ object EtherwarpWaypointAssist {
 		aimSeed = random.nextLong().takeIf { it != 0L } ?: 1L
 		aimValid = false
 		aimAttempts = 0
+		movingCorrections = 0
 		settledTicks = 0
 		val clickDelay = XclipsenIrcBridgeClient.instance?.config()?.waypointEtherwarpClickDelayTicks ?: DEFAULT_CLICK_DELAY_TICKS
 		// Clicks on the first tick the aim is settled, plus the configured extra wait.
@@ -215,6 +218,10 @@ object EtherwarpWaypointAssist {
 		if (!validateCurrentAim(player)) {
 			if (isMoving(player)) {
 				// Falling or walking: a short correction onto the waypoint as seen from next tick's position, then click.
+				if (++movingCorrections > MAX_MOVING_CORRECTIONS) {
+					abort("the etherwarp would not land on the waypoint while moving.")
+					return
+				}
 				correctAim(player)
 				return
 			}
@@ -257,6 +264,7 @@ object EtherwarpWaypointAssist {
 		aimSeed = random.nextLong().takeIf { it != 0L } ?: 1L
 		aimValid = false
 		aimAttempts = 0
+		movingCorrections = 0
 		settledTicks = 0
 		val config = XclipsenIrcBridgeClient.instance?.config()
 		settleTarget = 1 + (config?.waypointEtherwarpClickDelayTicks ?: DEFAULT_CLICK_DELAY_TICKS)
@@ -277,19 +285,25 @@ object EtherwarpWaypointAssist {
 
 	private fun stopChain(player: LocalPlayer?) {
 		chaining = false
-		feedback("Etherwarp chain stopped.", ChatFormatting.YELLOW)
 		when (state) {
 			State.SELECT, State.AIM -> {
 				lastResult = "chain stopped"
 				HumanRotation.clear()
+				feedback("Etherwarp chain stopped.", ChatFormatting.YELLOW)
 				beginRestore(player, clicked = chainWarps > 0)
 			}
-			State.CHAIN_PAUSE -> beginRestore(player, clicked = true)
+			State.CHAIN_PAUSE -> {
+				feedback("Etherwarp chain stopped.", ChatFormatting.YELLOW)
+				beginRestore(player, clicked = true)
+			}
+			State.WAIT_LANDING -> feedback("Etherwarp chain stops after this warp.", ChatFormatting.YELLOW)
 			else -> Unit
 		}
 	}
 
 	private fun beginRestore(player: LocalPlayer? = null, clicked: Boolean = false) {
+		// The chain is over; a key press while the slot or the camera goes back is not a chain stop.
+		chaining = false
 		AutomationInput.sneak = false
 		val config = XclipsenIrcBridgeClient.instance?.config()
 		slotRestored = false
@@ -396,7 +410,6 @@ object EtherwarpWaypointAssist {
 		}
 		HumanRotation.setTarget(player, aimYaw, aimPitch, durationMs = CORRECTION_MS, overshoot = false, snappy = true)
 		settledTicks = 0
-		settleTarget = 1
 	}
 
 	private fun isMoving(player: LocalPlayer): Boolean =
@@ -517,6 +530,8 @@ object EtherwarpWaypointAssist {
 	private const val DEFAULT_LOOK_MAX_MS = 150
 	private const val DEFAULT_CLICK_DELAY_TICKS = 0
 	private const val DEFAULT_CHAIN_PAUSE_TICKS = 2
+	/** Quick re-aims allowed per warp while moving before giving up (the aim keeps missing from where you are). */
+	private const val MAX_MOVING_CORRECTIONS = 6
 	private const val SELECT_TIMEOUT_TICKS = 20
 	/** Covers the longest configurable look plus settling; a menu kept open runs into it. */
 	private const val AIM_TIMEOUT_TICKS = 60

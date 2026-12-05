@@ -289,6 +289,9 @@ internal class WaypointMapView(private val host: Host) {
 		/** Live route position of the ordered group at [groupIndex] in the working list, or null. */
 		fun routeProgress(groupIndex: Int): Int?
 		fun etherwarpRgb(): Int
+
+		/** The waypoint the etherwarp keybind would warp to next in that group's live route (it skips missing blocks), or null. */
+		fun nextEtherwarpIndex(groupIndex: Int): Int?
 		/** Order-pick mode: every point of the group has been clicked. */
 		fun onOrderPickComplete()
 		/** Opens a list to choose one of several stacked points. */
@@ -323,6 +326,9 @@ internal class WaypointMapView(private val host: Host) {
 	/** Fan slot of each stacked point, keyed by [pointKey]; the highest point gets slot 0. */
 	private val stackSlot = HashMap<Long, Int>()
 	private var stackSignature = Long.MIN_VALUE
+	private var drawOrderSource: List<Pair<Int, XclipsenWaypointGroup>>? = null
+	private var drawOrderSelected = Int.MIN_VALUE
+	private var drawOrderCache: List<Pair<Int, XclipsenWaypointGroup>> = emptyList()
 	/** Column whose stack is fanned out around its position, or [NO_COLUMN]. */
 	private var expandedColumn = NO_COLUMN
 
@@ -411,7 +417,7 @@ internal class WaypointMapView(private val host: Host) {
 		if (!draggingPoint) updateExpansion(area, mouseX, mouseY, minX, minZ)
 		// Route lines first, then the points on top; the selected group last so it stays readable. The selected route has
 		// its own dot budget so other routes can never crowd it out.
-		val ordered = groups.sortedBy { it.first == selectedGroup }
+		val ordered = drawOrder(groups, selectedGroup)
 		var otherDots = 0
 		if (isPickingOrder) {
 			// The picked order so far, as the new route will run.
@@ -474,7 +480,7 @@ internal class WaypointMapView(private val host: Host) {
 			val picking = isPickingOrder && groupIndex == orderGroupIndex
 			val active = if (isPickingOrder) picking else groupIndex == selectedGroup
 			val progress = if (group.ordered && !isPickingOrder) host.routeProgress(groupIndex) else null
-			val nextEtherwarp = nextEtherwarpIndex(group, progress)
+			val nextEtherwarp = if (progress != null) host.nextEtherwarpIndex(groupIndex) ?: -1 else -1
 			for ((index, waypoint) in group.waypoints.withIndex()) {
 				val baseX = screenX(pointX(groupIndex, index, waypoint), minX)
 				val baseY = screenY(pointZ(groupIndex, index, waypoint), minZ)
@@ -564,7 +570,9 @@ internal class WaypointMapView(private val host: Host) {
 				if (!isPickingOrder) {
 					chainLabel(group, hit.waypointIndex)?.let(lines::add)
 					val progress = if (group.ordered) host.routeProgress(hit.groupIndex) else null
-					if (progress != hit.waypointIndex && nextEtherwarpIndex(group, progress) == hit.waypointIndex) lines += "Next etherwarp (keybind)"
+					if (progress != null && progress != hit.waypointIndex && host.nextEtherwarpIndex(hit.groupIndex) == hit.waypointIndex) {
+						lines += "Next etherwarp (keybind)"
+					}
 				}
 				when {
 					isPickingOrder -> lines += "Click to make it #${orderPicked.size + 1}"
@@ -916,17 +924,14 @@ internal class WaypointMapView(private val host: Host) {
 		context.fill(px - 2, py - 2, px + 2, py + 2, PLAYER_COLOR)
 	}
 
-	/** A line as small squares at a fixed spacing, clipped to the map first; returns how many were drawn (bounded by [budget]). */
-	/** The first enabled etherwarp point after the live route position [progress] (looping); -1 without one. */
-	private fun nextEtherwarpIndex(group: XclipsenWaypointGroup, progress: Int?): Int {
-		if (!group.ordered || progress == null) return -1
-		val count = group.waypoints.size
-		for (step in 1 until count) {
-			val index = (progress + step) % count
-			val waypoint = group.waypoints[index]
-			if (waypoint.enabled && waypoint.etherwarp) return index
+	/** The groups with the selected one last (drawn on top); cached while the host list and the selection stay the same. */
+	private fun drawOrder(groups: List<Pair<Int, XclipsenWaypointGroup>>, selectedGroup: Int): List<Pair<Int, XclipsenWaypointGroup>> {
+		if (groups !== drawOrderSource || selectedGroup != drawOrderSelected) {
+			drawOrderSource = groups
+			drawOrderSelected = selectedGroup
+			drawOrderCache = groups.sortedBy { it.first == selectedGroup }
 		}
-		return -1
+		return drawOrderCache
 	}
 
 	/** "Chain of N warps: #a → #b" for an etherwarp point among consecutive enabled etherwarp points of a route. */
@@ -955,6 +960,7 @@ internal class WaypointMapView(private val host: Host) {
 		}
 	}
 
+	/** A line as small squares at a fixed spacing, clipped to the map first; returns how many were drawn (bounded by [budget]). */
 	private fun dottedLine(
 		context: GuiGraphicsExtractor,
 		ax: Double,
@@ -1106,17 +1112,17 @@ internal class WaypointMapView(private val host: Host) {
 		const val FAN_POINT_MARGIN = 12
 		const val TOOLTIP_GAP = 4
 		/** Stack count badge and the thin lines from a fanned point to its real position. */
-		const val STACK_BADGE = 0xFFFFD24A.toInt()
+		const val STACK_BADGE = WaypointScreenUi.ROUTE_CURRENT
 		const val FAN_LINE = 0x99FFFFFF.toInt()
 		const val DEFAULT_POINT_RGB = 0x00FF00
 		/** Dark ring around points and the player marker so they stay readable on bright terrain. */
-		const val MARKER_OUTLINE_RGB = 0x101010
+		const val MARKER_OUTLINE_RGB = XclipsenUiTokens.TEXT_ON_ACCENT and 0xFFFFFF
 		const val LABEL_SCALE = 1.5
 		const val GRID_MIN_PIXELS = 48.0
 		const val MIN_FIT_SIZE = 64
 		const val FIT_PADDING_BLOCKS = 24
 		/** Map-only colors: the dark map base, grid, route lines, the live route position and the player marker. */
-		const val MAP_BACKGROUND = 0xFF161616.toInt()
+		const val MAP_BACKGROUND = XclipsenUiTokens.SURFACE_PANEL_HEADER
 		const val GRID_COLOR = 0x22FFFFFF
 		const val GRID_FAINT = 0x14FFFFFF
 		const val ROUTE_ACTIVE = 0xE6FFFFFF.toInt()
@@ -1124,7 +1130,7 @@ internal class WaypointMapView(private val host: Host) {
 		/** The closing step from the last point back to the first. */
 		const val ROUTE_LOOP_ACTIVE = 0x80FFFFFF.toInt()
 		const val ROUTE_LOOP_INACTIVE = 0x33FFFFFF
-		const val CURRENT_MARKER = 0xFFFFD24A.toInt()
+		const val CURRENT_MARKER = WaypointScreenUi.ROUTE_CURRENT
 		const val PLAYER_COLOR = 0xFF4AD0FF.toInt()
 	}
 }

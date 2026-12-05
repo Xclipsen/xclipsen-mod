@@ -79,7 +79,8 @@ class WaypointScreen(
 	/** Group whose order is being picked on the map; picking stops when the list no longer holds it at that index. */
 	private var orderGroup: XclipsenWaypointGroup? = null
 	private var cachedEtherwarpHex: String? = null
-	private var cachedEtherwarpRgb = DEFAULT_ETHERWARP_RGB
+	private var mapGroupsCache: List<Pair<Int, XclipsenWaypointGroup>> = emptyList()
+	private var cachedEtherwarpRgb = WaypointFeature.DEFAULT_ETHERWARP_RGB
 
 	init {
 		selectFirstGroup()
@@ -324,8 +325,30 @@ class WaypointScreen(
 
 	// region Map host
 
-	override fun mapGroups(): List<Pair<Int, XclipsenWaypointGroup>> =
-		groups.withIndex().filter { it.value.island == selectedIsland.name }.map { it.index to it.value }
+	/** Groups of the shown island for the map; rebuilt only when that list changes, so drawing allocates nothing. */
+	override fun mapGroups(): List<Pair<Int, XclipsenWaypointGroup>> {
+		val island = selectedIsland.name
+		var position = 0
+		var valid = true
+		for (index in groups.indices) {
+			val group = groups[index]
+			if (group.island != island) continue
+			val cached = mapGroupsCache.getOrNull(position)
+			if (cached == null || cached.first != index || cached.second !== group) {
+				valid = false
+				break
+			}
+			position++
+		}
+		if (valid && position == mapGroupsCache.size) return mapGroupsCache
+		mapGroupsCache = groups.withIndex().filter { it.value.island == island }.map { it.index to it.value }
+		return mapGroupsCache
+	}
+
+	override fun nextEtherwarpIndex(groupIndex: Int): Int? {
+		val group = groups.getOrNull(groupIndex)?.takeIf { it.ordered } ?: return null
+		return if (dirty) null else WaypointFeature.nextEtherwarpIndex(selectedIsland, islandGroupIndex(groupIndex), group.name)
+	}
 
 	override fun selectedGroupIndex(): Int = selectedGroupIndex
 
@@ -457,7 +480,7 @@ class WaypointScreen(
 		val hex = working.waypointEtherwarpColorHex
 		if (hex != cachedEtherwarpHex) {
 			cachedEtherwarpHex = hex
-			cachedEtherwarpRgb = ClientColor.parseRgb(hex) ?: DEFAULT_ETHERWARP_RGB
+			cachedEtherwarpRgb = ClientColor.parseRgb(hex) ?: WaypointFeature.DEFAULT_ETHERWARP_RGB
 		}
 		return cachedEtherwarpRgb
 	}
@@ -746,7 +769,7 @@ class WaypointScreen(
 		if (group.ordered) {
 			val current = routeProgress(entry.groupIndex) == entry.waypointIndex
 			val number = "${if (current) "▶" else ""}#${entry.waypointIndex + 1}"
-			context.text(font, number, nameLeft, textY, if (current) ROUTE_CURRENT_COLOR else XclipsenUiTokens.TEXT_MUTED, false)
+			context.text(font, number, nameLeft, textY, if (current) WaypointScreenUi.ROUTE_CURRENT else XclipsenUiTokens.TEXT_MUTED, false)
 			nameLeft += font.width(NUMBER_COLUMN_SAMPLE).coerceAtLeast(font.width(number) + WaypointScreenUi.GAP)
 		}
 		context.text(
@@ -1048,12 +1071,19 @@ class WaypointScreen(
 		return if (hit.type == HitResult.Type.BLOCK) hit.blockPos else null
 	}
 
+	/** [base], or with a number suffix, unique on the island and within the saved name length (so saving cannot merge names). */
 	private fun uniqueGroupName(base: String): String {
+		val max = WaypointFeature.MAX_GROUP_NAME_LENGTH
 		val taken = groups.filter { it.island == selectedIsland.name }.mapTo(HashSet()) { it.name }
-		if (base !in taken) return base
+		val trimmed = base.take(max).trimEnd()
+		if (trimmed !in taken) return trimmed
 		var suffix = 2
-		while ("$base $suffix" in taken) suffix++
-		return "$base $suffix"
+		while (true) {
+			val tail = " $suffix"
+			val candidate = base.take(max - tail.length).trimEnd() + tail
+			if (candidate !in taken) return candidate
+			suffix++
+		}
 	}
 
 	private fun checkboxLeft(bounds: Layout, entry: ListEntry): Int = bounds.rowLeft + when (entry) {
@@ -1229,14 +1259,14 @@ class WaypointScreen(
 		const val ROW_DRAG_THRESHOLD = 4.0
 		const val ETHERWARP_BADGE = "EW"
 		const val NUMBER_COLUMN_SAMPLE = "▶#000 "
-		const val DEFAULT_ETHERWARP_RGB = 0xB04DFF
-		/** Marks the live route position in the list; matches the current-point marker on the map. */
-		const val ROUTE_CURRENT_COLOR = 0xFFFFD24A.toInt()
 	}
 }
 
 /** Layout and drawing helpers shared by the waypoint list and editor screens. */
 internal object WaypointScreenUi {
+	/** The live route position (list number and map ring) and map stack badges: one warm marker color for "you are here". */
+	const val ROUTE_CURRENT = 0xFFFFD24A.toInt()
+
 	/** Inset of controls, panes, and lists from the window edge; matches the footer buttons of [XclipsenScreenChrome.layoutFooter]. */
 	const val CONTROL_INSET = 8
 

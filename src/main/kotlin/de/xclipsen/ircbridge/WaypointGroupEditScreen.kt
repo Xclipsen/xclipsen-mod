@@ -108,7 +108,7 @@ class WaypointGroupEditScreen(
 				{ WaypointScreenUi.onOff(working.requireBlock) },
 				{ working.requireBlock },
 				{ working.requireBlock = it },
-				"Only show waypoints that have a block in them; an ordered route skips the ones whose block is gone (air). Waypoints in unloaded chunks count as present.",
+				"Only show waypoints that have a block in them; an ordered route skips the ones whose block is gone (air, water or lava). Waypoints in unloaded chunks count as present.",
 			),
 		)
 		cancelButton = addRenderableWidget(XclipsenChipButton.text("Cancel") { onClose() })

@@ -99,7 +99,7 @@ class XclipsenWaypointGroup {
 	@JvmField var showFullRoute: Boolean = false
 	/** Ordered groups: draw the route line through every waypoint in order, not only to the next one. */
 	@JvmField var routeLineThroughAll: Boolean = false
-	/** Only waypoints whose block is not air are shown; an ordered route skips the others (unloaded chunks count as present). */
+	/** Only waypoints whose block is not air or liquid are shown; an ordered route skips the others (unloaded chunks count as present). */
 	@JvmField var requireBlock: Boolean = false
 	@JvmField var waypoints: MutableList<XclipsenWaypoint> = mutableListOf()
 
@@ -299,13 +299,18 @@ object WaypointFeature {
 	fun onConfigChanged() {
 		// Config saves (any module toggle) rebuild the runtime groups; keep each route's progress by island, position, and name.
 		// The current waypoint is remembered by index and block, so reordering the route keeps it on the same waypoint.
-		val previousProgress = HashMap<Triple<IslandType, Int, String>, Pair<Int, Long>>()
+		// Keyed by island, name and how many same-named groups come before it, so adding, removing or duplicating other
+		// groups keeps every route's progress.
+		val previousProgress = HashMap<Triple<IslandType, String, Int>, Pair<Int, Long>>()
 		for ((island, groups) in runtimeByIsland) {
-			groups.forEachIndexed { index, group ->
-				val current = group.waypoints.getOrNull(group.currentIndex) ?: return@forEachIndexed
-				if (group.ordered) previousProgress[Triple(island, index, group.name)] = group.currentIndex to BlockPos.asLong(current.x, current.y, current.z)
+			val seen = HashMap<String, Int>()
+			for (group in groups) {
+				val occurrence = seen.merge(group.name, 1, Int::plus)!! - 1
+				val current = group.waypoints.getOrNull(group.currentIndex) ?: continue
+				if (group.ordered) previousProgress[Triple(island, group.name, occurrence)] = group.currentIndex to BlockPos.asLong(current.x, current.y, current.z)
 			}
 		}
+		val seenNames = EnumMap<IslandType, HashMap<String, Int>>(IslandType::class.java)
 		runtimeByIsland.clear()
 		val config = XclipsenIrcBridgeClient.instance?.config() ?: run {
 			invalidateSelection()
@@ -338,7 +343,10 @@ object WaypointFeature {
 				XclipsenWaypointType.from(group.waypointType),
 				group.hideWithinBlocks.coerceIn(0, MAX_HIDE_WITHIN_BLOCKS).let { (it * it).toDouble() },
 				runtimeWaypoints,
-				currentIndex = restoredIndex(previousProgress[Triple(island, islandGroups.size, group.name)], runtimeWaypoints),
+				currentIndex = restoredIndex(
+					previousProgress[Triple(island, group.name, seenNames.getOrPut(island) { HashMap() }.merge(group.name, 1, Int::plus)!! - 1)],
+					runtimeWaypoints,
+				),
 				showNames = group.showNames,
 				showFullRoute = group.showFullRoute,
 				routeLineThroughAll = group.routeLineThroughAll,
@@ -668,6 +676,12 @@ object WaypointFeature {
 	 */
 	fun orderedProgress(island: IslandType, islandGroupIndex: Int, groupName: String): Int? =
 		runtimeGroup(island, islandGroupIndex, groupName)?.currentIndex
+
+	/** For the editor map: the waypoint the etherwarp keybind would warp to next in that saved route, or null. */
+	fun nextEtherwarpIndex(island: IslandType, islandGroupIndex: Int, groupName: String): Int? {
+		val group = runtimeGroup(island, islandGroupIndex, groupName) ?: return null
+		return group.nextEtherwarpIndex(group.routeIndices)
+	}
 
 	/** Editor action: moves the live route of that group to [waypointIndex]; false when no saved route matches. */
 	fun setOrderedProgress(island: IslandType, islandGroupIndex: Int, groupName: String, waypointIndex: Int): Boolean {
@@ -1468,7 +1482,7 @@ object WaypointFeature {
 	private const val WHITE_RGB = 0xFFFFFF
 	private const val GREEN_RGB = 0x00FF00
 	/** Default etherwarp waypoint color (purple, like the Ether Transmission ability); configurable in the options. */
-	private const val DEFAULT_ETHERWARP_RGB = 0xB04DFF
+	const val DEFAULT_ETHERWARP_RGB = 0xB04DFF
 	private const val TEMPORARY_REMOVE_DISTANCE_SQUARED = 36.0
 	private const val CHAT_PROMPT_DEDUPE_MS = 1_500L
 	private const val GZIP_MAGIC_0: Byte = 0x1f
