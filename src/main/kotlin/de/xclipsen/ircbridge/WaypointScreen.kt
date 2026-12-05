@@ -929,6 +929,9 @@ class WaypointScreen(
 			working.waypointEtherwarpLookMinMs != initial.waypointEtherwarpLookMinMs ||
 			working.waypointEtherwarpLookMaxMs != initial.waypointEtherwarpLookMaxMs ||
 			working.waypointEtherwarpOvershoot != initial.waypointEtherwarpOvershoot ||
+			working.waypointEtherwarpClickDelayTicks != initial.waypointEtherwarpClickDelayTicks ||
+			working.waypointEtherwarpRestoreSlot != initial.waypointEtherwarpRestoreSlot ||
+			working.waypointEtherwarpReachRadius != initial.waypointEtherwarpReachRadius ||
 			!sameGroups(working.waypointGroups, initial.waypointGroups)
 
 	private fun sameGroups(first: List<XclipsenWaypointGroup>, second: List<XclipsenWaypointGroup>): Boolean {
@@ -1285,7 +1288,15 @@ internal object WaypointScreenUi {
  * Label-column form shared by the waypoint editor screens: muted labels on the left, one control row each on the right,
  * scrolled by whole rows when the window is too short to show every row.
  */
-internal class WaypointForm(private val labels: List<String>, private val maxWidth: Int, private val maxHeight: Int) {
+internal class WaypointForm(private val allLabels: List<String>, private val maxWidth: Int, private val maxHeight: Int) {
+	/** Labels of the rows shown right now; screens with collapsible parts replace them via [setLabels]. */
+	private var labels: List<String> = allLabels
+
+	/** Shows [rows] (each one of the labels given at construction, or "" for a row without label) as the current rows. */
+	fun setLabels(rows: List<String>) {
+		labels = rows
+	}
+
 	data class Frame(
 		val left: Int,
 		val top: Int,
@@ -1313,7 +1324,7 @@ internal class WaypointForm(private val labels: List<String>, private val maxWid
 		val contentTop = top + XclipsenScreenChrome.HEADER_HEIGHT + XclipsenUiTokens.SPACING_MD
 		val contentBottom = (bottom - XclipsenScreenChrome.FOOTER_HEIGHT - XclipsenUiTokens.SPACING_SM).coerceAtLeast(contentTop)
 		if (labelColumnWidth < 0) {
-			labelColumnWidth = WaypointScreenUi.TEXT_INSET + (labels.maxOfOrNull { font.width(it) } ?: 0) + XclipsenUiTokens.SPACING_XL
+			labelColumnWidth = WaypointScreenUi.TEXT_INSET + (allLabels.maxOfOrNull { font.width(it) } ?: 0) + XclipsenUiTokens.SPACING_XL
 		}
 		val inputRight = right - WaypointScreenUi.CONTROL_INSET
 		val inputLeft = (left + labelColumnWidth).coerceAtMost(inputRight - 1)
@@ -1326,6 +1337,14 @@ internal class WaypointForm(private val labels: List<String>, private val maxWid
 	fun place(frame: Frame, row: Int, widget: AbstractWidget, width: Int = frame.inputWidth) {
 		val y = rowTop(frame, row)
 		widget.setRectangle(width.coerceAtLeast(1), XclipsenUiTokens.CONTROL_HEIGHT, frame.inputLeft, y)
+		widget.visible = y >= frame.contentTop && y + XclipsenUiTokens.CONTROL_HEIGHT <= frame.contentBottom
+	}
+
+	/** Places [widget] across the whole row, label column included, for section headers. */
+	fun placeFull(frame: Frame, row: Int, widget: AbstractWidget) {
+		val y = rowTop(frame, row)
+		val left = frame.left + WaypointScreenUi.CONTROL_INSET
+		widget.setRectangle((frame.inputRight - left).coerceAtLeast(1), XclipsenUiTokens.CONTROL_HEIGHT, left, y)
 		widget.visible = y >= frame.contentTop && y + XclipsenUiTokens.CONTROL_HEIGHT <= frame.contentBottom
 	}
 

@@ -390,6 +390,9 @@ class BridgeConfigManager(
 		value.waypointEtherwarpLookMinMs = value.waypointEtherwarpLookMinMs.coerceIn(ETHERWARP_LOOK_MIN_MS, ETHERWARP_LOOK_MAX_MS)
 		value.waypointEtherwarpLookMaxMs = value.waypointEtherwarpLookMaxMs.coerceIn(value.waypointEtherwarpLookMinMs, ETHERWARP_LOOK_MAX_MS)
 		value.waypointEtherwarpOvershoot = normalizedBoolean(value.waypointEtherwarpOvershoot)
+		value.waypointEtherwarpClickDelayTicks = value.waypointEtherwarpClickDelayTicks.coerceIn(0, ETHERWARP_CLICK_DELAY_MAX_TICKS)
+		value.waypointEtherwarpRestoreSlot = normalizedBoolean(value.waypointEtherwarpRestoreSlot)
+		value.waypointEtherwarpReachRadius = value.waypointEtherwarpReachRadius.takeIf(Float::isFinite)?.coerceIn(1.0f, 10.0f) ?: 3.0f
 		value.espModuleEnabled = normalizedBoolean(value.espModuleEnabled)
 		value.espRules = EspRule.normalizeRules(value.espRules)
 		value.espCategories = EspCategory.normalize(value.espCategories, value.espRules)
@@ -624,7 +627,8 @@ class BridgeConfigManager(
 		private val DAILY_BACKUP_PATTERN = Regex("config-\\d{4}-\\d{2}-\\d{2}\\.json")
 		private val BACKUP_TIMESTAMP_FORMAT: DateTimeFormatter = DateTimeFormatter.ofPattern("yyyyMMdd-HHmmss")
 		const val WAYPOINT_FORMAT_VERSION = 1
-		const val ETHERWARP_LOOK_MIN_MS = 80
+		const val ETHERWARP_LOOK_MIN_MS = 40
+		const val ETHERWARP_CLICK_DELAY_MAX_TICKS = 5
 		const val ETHERWARP_LOOK_MAX_MS = 1500
 		private val GSON: Gson = GsonBuilder().setPrettyPrinting().create()
 		/** Progress that belongs to one Minecraft account and stays in `players/<uuid>.json`. */

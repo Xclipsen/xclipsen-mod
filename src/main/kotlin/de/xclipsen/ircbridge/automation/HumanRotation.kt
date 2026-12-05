@@ -85,7 +85,8 @@ internal object HumanRotation {
 	 * [slack] > 0 makes the aim loose (see the class doc); [pace] scales the duration (> 1 is slower).
 	 * [durationMs] replaces the bot's angle-based duration with a random one in that range (larger turns lean towards
 	 * its upper end); [overshoot] null keeps the default over/undershoot on large turns, false disables it, true lets
-	 * every turn of a few degrees miss and correct now and then.
+	 * every turn of a few degrees miss and correct now and then. [snappy] uses a quick flick that starts fast and eases
+	 * into the target (like a deliberate mouse flick) with a shorter correction, instead of a slow start.
 	 */
 	fun setTarget(
 		player: LocalPlayer,
@@ -96,6 +97,7 @@ internal object HumanRotation {
 		pace: Float = 1.0f,
 		durationMs: IntRange? = null,
 		overshoot: Boolean? = null,
+		snappy: Boolean = false,
 	) {
 		// A loose retarget keeps the running drift; anything else starts from the actual camera without drift.
 		val keepDrift = slack > 0.0f && active && this.slack > 0.0f
@@ -120,7 +122,11 @@ internal object HumanRotation {
 			// Short enough that aim + 2 settled ticks + click stay well under half a second per hop.
 			((60.0 + angle * 0.95) * jitter).coerceIn(55.0, 230.0)
 		} * pace
-		easing = if (track) EASE_TRACK else random.nextInt(EASE_KINDS)
+		easing = when {
+			track -> EASE_TRACK
+			snappy -> if (random.nextBoolean()) EASE_TRACK else EASE_FAST_START
+			else -> random.nextInt(EASE_KINDS)
+		}
 		trackExponent = 2.0 + random.nextDouble() * 1.5
 		pitchSkew = if (track) 0.9 + random.nextDouble() * 0.2 else 0.8 + random.nextDouble() * 0.45
 		// Slight arc perpendicular to the move, peaking halfway.
@@ -141,7 +147,8 @@ internal object HumanRotation {
 		if (!track && overshoot != false && angle > missAngle && random.nextDouble() < missChance) {
 			miss = if (random.nextDouble() < 0.65) 1.0 + random.nextDouble() * 2.0 else -(0.8 + random.nextDouble() * 1.7)
 			moveMs *= 0.8
-			correctNs = ((45.0 + random.nextDouble() * 45.0) * pace * MS).toLong()
+			val correctMs = if (snappy) 25.0 + random.nextDouble() * 30.0 else 45.0 + random.nextDouble() * 45.0
+			correctNs = (correctMs * pace * MS).toLong()
 		} else {
 			correctNs = 0L
 		}

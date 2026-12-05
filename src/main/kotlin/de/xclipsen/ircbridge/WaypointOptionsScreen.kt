@@ -24,6 +24,9 @@ class WaypointOptionsScreen(
 	private var etherwarpLookMinMs = config.waypointEtherwarpLookMinMs
 	private var etherwarpLookMaxMs = config.waypointEtherwarpLookMaxMs
 	private var etherwarpOvershoot = config.waypointEtherwarpOvershoot
+	private var etherwarpClickDelay = config.waypointEtherwarpClickDelayTicks
+	private var etherwarpRestoreSlot = config.waypointEtherwarpRestoreSlot
+	private var etherwarpReachRadius = config.waypointEtherwarpReachRadius
 	private var status = ""
 	private val form = WaypointForm(LABELS, MAX_PANEL_WIDTH, MAX_PANEL_HEIGHT)
 	private val colorPicker = XclipsenColorPickerPopup("LINE COLOR", { lineColorField.value }, { lineColorField.value = it })
@@ -46,19 +49,38 @@ class WaypointOptionsScreen(
 	private lateinit var etherwarpLookMinSlider: XclipsenSlider
 	private lateinit var etherwarpLookMaxSlider: XclipsenSlider
 	private lateinit var etherwarpOvershootToggle: XclipsenToggleButton
+	private lateinit var turnPresetButton: XclipsenChipButton
+	private lateinit var clickDelaySlider: XclipsenSlider
+	private lateinit var restoreSlotToggle: XclipsenToggleButton
+	private lateinit var etherwarpReachSlider: XclipsenSlider
+	private val sectionButtons = LinkedHashMap<Section, XclipsenChipButton>()
+	private val allWidgets = ArrayList<AbstractWidget>()
 	private lateinit var cancelButton: XclipsenChipButton
 	private lateinit var doneButton: XclipsenChipButton
-	private val optionWidgets = ArrayList<AbstractWidget>()
 
 	private val targetConfig = config
 
 	override fun init() {
 		super.init()
-		optionWidgets.clear()
 		defaultTypeButton = addRenderableWidget(
 			XclipsenChipButton({ defaultType.displayName }, { defaultType = defaultType.next() }, tooltip = "Click to cycle the type used for new groups."),
 		)
-		renderLineToggle = toggle({ renderLine }, { renderLine = it })
+		for (section in Section.entries) {
+			sectionButtons[section] = addRenderableWidget(
+				XclipsenChipButton(
+					{ "${if (section in collapsedSections) "▶" else "▼"}  ${section.title}" },
+					{
+						if (!collapsedSections.add(section)) collapsedSections.remove(section)
+						layoutWidgets()
+					},
+					tooltip = "Click to show or hide these settings.",
+				),
+			)
+		}
+		renderLineToggle = toggle({ renderLine }, {
+			renderLine = it
+			layoutWidgets()
+		}, "Draw a line from your crosshair to the next waypoint of each ordered route.")
 		lineColorField = field(targetConfig.waypointLineColorHex, 7, "#RRGGBB")
 		lineColorField.setResponder { updateColorFieldColor(lineColorField, it) }
 		updateColorFieldColor(lineColorField, lineColorField.value)
@@ -73,11 +95,14 @@ class WaypointOptionsScreen(
 		)
 		lineOpacityField = field(formatFloat(targetConfig.waypointLineAlpha), 5, "0 - 1")
 		lineWidthField = field(formatFloat(targetConfig.waypointLineWidth), 5, "1 - 15")
-		allowSkippingToggle = toggle({ allowSkipping }, { allowSkipping = it })
-		allowBackwardsToggle = toggle({ allowGoingBackwards }, { allowGoingBackwards = it })
+		allowSkippingToggle = toggle({ allowSkipping }, { allowSkipping = it }, "Reaching a later waypoint moves the route there, skipping the ones in between.")
+		allowBackwardsToggle = toggle({ allowGoingBackwards }, { allowGoingBackwards = it }, "Reaching an earlier waypoint moves the route back to it.")
 		activationRadiusField = field(formatFloat(targetConfig.waypointActivationRadius), 5, "1 - 10")
-		chatWaypointsToggle = toggle({ chatWaypoints }, { chatWaypoints = it })
-		etherwarpToggle = toggle({ etherwarpEnabled }, { etherwarpEnabled = it })
+		chatWaypointsToggle = toggle({ chatWaypoints }, { chatWaypoints = it }, "Offer a waypoint when coordinates are posted in chat.")
+		etherwarpToggle = toggle({ etherwarpEnabled }, {
+			etherwarpEnabled = it
+			layoutWidgets()
+		}, "The Etherwarp waypoint keybind in Profiles looks at the next etherwarp waypoint, sneaks and warps there.")
 		etherwarpColorField = field(targetConfig.waypointEtherwarpColorHex, 7, "#RRGGBB")
 		etherwarpColorField.setResponder { updateColorFieldColor(etherwarpColorField, it) }
 		updateColorFieldColor(etherwarpColorField, etherwarpColorField.value)
@@ -123,24 +148,53 @@ class WaypointOptionsScreen(
 				{ "${it.roundToInt()} ms" },
 			),
 		)
-		etherwarpOvershootToggle = toggle({ etherwarpOvershoot }, { etherwarpOvershoot = it })
+		etherwarpOvershootToggle = toggle(
+			{ etherwarpOvershoot },
+			{ etherwarpOvershoot = it },
+			"Now and then the camera swings slightly past the target and corrects, like a real flick. Off is a little faster.",
+		)
+		turnPresetButton = addRenderableWidget(
+			XclipsenChipButton(
+				{ turnPresetLabel() },
+				{ nextTurnPreset() },
+				tooltip = "Click to cycle how fast the camera turns to the waypoint. Each warp picks a random time in the range.",
+			),
+		)
+		clickDelaySlider = addRenderableWidget(
+			XclipsenSlider(
+				"Wait",
+				{ 0.0..BridgeConfigManager.ETHERWARP_CLICK_DELAY_MAX_TICKS.toDouble() },
+				1.0,
+				{ etherwarpClickDelay.toDouble() },
+				{ etherwarpClickDelay = it.roundToInt() },
+				{ ticks -> clickDelayText(ticks.roundToInt()) },
+			),
+		)
+		restoreSlotToggle = toggle(
+			{ etherwarpRestoreSlot },
+			{ etherwarpRestoreSlot = it },
+			"After the warp, switch back to the item you held before.",
+		)
+		etherwarpReachSlider = addRenderableWidget(
+			XclipsenSlider(
+				"Reach",
+				{ 1.0..10.0 },
+				0.5,
+				{ etherwarpReachRadius.toDouble() },
+				{ etherwarpReachRadius = it.toFloat() },
+				{ "${formatFloat(it.toFloat())} blocks" },
+			),
+		)
 		cancelButton = addRenderableWidget(XclipsenChipButton.text("Cancel") { onClose() })
 		doneButton = addRenderableWidget(XclipsenChipButton.text("Done", XclipsenChipButton.Style.PRIMARY) { save() })
-		optionWidgets += listOf(
-			defaultTypeButton,
-			renderLineToggle,
-			lineColorField,
-			lineOpacityField,
-			lineWidthField,
-			allowSkippingToggle,
-			allowBackwardsToggle,
-			activationRadiusField,
-			chatWaypointsToggle,
-			etherwarpToggle,
-			etherwarpColorField,
-			etherwarpLookMinSlider,
-			etherwarpLookMaxSlider,
-			etherwarpOvershootToggle,
+		allWidgets.clear()
+		allWidgets += sectionButtons.values
+		allWidgets += listOf(
+			defaultTypeButton, chatWaypointsToggle,
+			renderLineToggle, lineColorField, colorButton, lineOpacityField, lineWidthField,
+			allowSkippingToggle, allowBackwardsToggle, activationRadiusField,
+			etherwarpToggle, etherwarpColorField, etherwarpColorButton, turnPresetButton, etherwarpLookMinSlider, etherwarpLookMaxSlider,
+			etherwarpOvershootToggle, clickDelaySlider, restoreSlotToggle, etherwarpReachSlider,
 		)
 		layoutWidgets()
 	}
@@ -236,6 +290,9 @@ class WaypointOptionsScreen(
 		targetConfig.waypointEtherwarpLookMinMs = etherwarpLookMinMs
 		targetConfig.waypointEtherwarpLookMaxMs = etherwarpLookMaxMs.coerceAtLeast(etherwarpLookMinMs)
 		targetConfig.waypointEtherwarpOvershoot = etherwarpOvershoot
+		targetConfig.waypointEtherwarpClickDelayTicks = etherwarpClickDelay
+		targetConfig.waypointEtherwarpRestoreSlot = etherwarpRestoreSlot
+		targetConfig.waypointEtherwarpReachRadius = etherwarpReachRadius
 		onSave()
 		minecraft.gui.setScreen(parent)
 	}
@@ -249,9 +306,71 @@ class WaypointOptionsScreen(
 		},
 	)
 
-	private fun toggle(value: () -> Boolean, setter: (Boolean) -> Unit): XclipsenToggleButton = addRenderableWidget(
-		XclipsenToggleButton({ WaypointScreenUi.onOff(value()) }, value, setter),
+	private fun toggle(value: () -> Boolean, setter: (Boolean) -> Unit, tooltip: String? = null): XclipsenToggleButton = addRenderableWidget(
+		if (tooltip == null) XclipsenToggleButton({ WaypointScreenUi.onOff(value()) }, value, setter)
+		else XclipsenToggleButton({ WaypointScreenUi.onOff(value()) }, value, setter, tooltip),
 	)
+
+	private fun turnPresetLabel(): String {
+		val preset = TurnPreset.entries.firstOrNull { it.minMs == etherwarpLookMinMs && it.maxMs == etherwarpLookMaxMs }
+		return "${preset?.title ?: "Custom"} · $etherwarpLookMinMs–$etherwarpLookMaxMs ms"
+	}
+
+	/** Cycles to the next preset; a custom range continues with the fastest one. */
+	private fun nextTurnPreset() {
+		val current = TurnPreset.entries.indexOfFirst { it.minMs == etherwarpLookMinMs && it.maxMs == etherwarpLookMaxMs }
+		val next = TurnPreset.entries[if (current < 0) 0 else (current + 1) % TurnPreset.entries.size]
+		etherwarpLookMinMs = next.minMs
+		etherwarpLookMaxMs = next.maxMs
+		etherwarpLookMinSlider.syncFromSource()
+		etherwarpLookMaxSlider.syncFromSource()
+	}
+
+	private fun clickDelayText(ticks: Int): String = when (ticks) {
+		0 -> "0 ticks · instant"
+		1 -> "1 tick · ${TICK_MS}–${TICK_MS * 2} ms"
+		else -> "$ticks ticks · ${ticks * TICK_MS}–${(ticks + 1) * TICK_MS} ms"
+	}
+
+	/** Rows currently shown: section headers, and the settings of expanded sections whose main switch is on. */
+	private fun rows(): List<Row> {
+		val rows = ArrayList<Row>()
+		fun section(section: Section, content: () -> Unit) {
+			rows += Row("", sectionButtons.getValue(section), header = true)
+			if (section !in collapsedSections) content()
+		}
+		section(Section.GENERAL) {
+			rows += Row("Default type", defaultTypeButton)
+			rows += Row("Chat waypoints", chatWaypointsToggle)
+		}
+		section(Section.LINE) {
+			rows += Row("Show line", renderLineToggle)
+			if (renderLine) {
+				rows += Row("Line color", lineColorField, colorButton)
+				rows += Row("Line opacity", lineOpacityField)
+				rows += Row("Line width", lineWidthField)
+			}
+		}
+		section(Section.ROUTES) {
+			rows += Row("Allow skipping", allowSkippingToggle)
+			rows += Row("Allow backwards", allowBackwardsToggle)
+			rows += Row("Reach radius", activationRadiusField)
+		}
+		section(Section.ETHERWARP) {
+			rows += Row("Etherwarp assist", etherwarpToggle)
+			if (etherwarpEnabled) {
+				rows += Row("Waypoint color", etherwarpColorField, etherwarpColorButton)
+				rows += Row("Turn speed", turnPresetButton)
+				rows += Row("Fastest turn", etherwarpLookMinSlider)
+				rows += Row("Slowest turn", etherwarpLookMaxSlider)
+				rows += Row("Overshoot", etherwarpOvershootToggle)
+				rows += Row("Wait before click", clickDelaySlider)
+				rows += Row("Switch slot back", restoreSlotToggle)
+				rows += Row("Counts as reached", etherwarpReachSlider)
+			}
+		}
+		return rows
+	}
 
 	/** Only one picker is open at a time; both share the popup area. */
 	private fun openPicker(picker: XclipsenColorPickerPopup) {
@@ -264,13 +383,17 @@ class WaypointOptionsScreen(
 	}
 
 	private fun layoutWidgets() {
+		val rows = rows()
+		form.setLabels(rows.map(Row::label))
 		val frame = form.frame(font, width, height)
 		form.clampScroll(frame)
-		for ((index, widget) in optionWidgets.withIndex()) {
-			when (widget) {
-				lineColorField -> form.placeWithSide(frame, index, lineColorField, colorButton)
-				etherwarpColorField -> form.placeWithSide(frame, index, etherwarpColorField, etherwarpColorButton)
-				else -> form.place(frame, index, widget)
+		// Hidden rows keep their typed values; their widgets only stop drawing and taking input.
+		allWidgets.forEach { it.visible = false }
+		for ((index, row) in rows.withIndex()) {
+			when {
+				row.header -> form.placeFull(frame, index, row.widget)
+				row.side != null -> form.placeWithSide(frame, index, row.widget, row.side)
+				else -> form.place(frame, index, row.widget)
 			}
 		}
 		XclipsenScreenChrome.layoutFooter(frame.right, frame.bottom, cancelButton, doneButton)
@@ -284,24 +407,48 @@ class WaypointOptionsScreen(
 
 	private fun formatFloat(value: Float): String = if (value % 1f == 0f) value.toInt().toString() else value.toString().trimEnd('0').trimEnd('.')
 
+	private enum class Section(val title: String) {
+		GENERAL("General"),
+		LINE("Route line"),
+		ROUTES("Ordered routes"),
+		ETHERWARP("Etherwarp assist"),
+	}
+
+	/** Turn time ranges (ms) for the etherwarp look, fastest first. */
+	private enum class TurnPreset(val title: String, val minMs: Int, val maxMs: Int) {
+		VERY_FAST("Very fast", 50, 90),
+		FAST("Fast", 90, 150),
+		NORMAL("Normal", 150, 250),
+		RELAXED("Relaxed", 250, 400),
+	}
+
+	private class Row(val label: String, val widget: AbstractWidget, val side: AbstractWidget? = null, val header: Boolean = false)
+
 	private companion object {
 		const val MAX_PANEL_WIDTH = 480
-		const val MAX_PANEL_HEIGHT = 360
+		const val MAX_PANEL_HEIGHT = 380
+		const val TICK_MS = 50
+		/** Collapsed sections stay collapsed while the game runs. */
+		val collapsedSections = mutableSetOf<Section>()
 		val LABELS = listOf(
 			"Default type",
-			"Route line",
+			"Chat waypoints",
+			"Show line",
 			"Line color",
 			"Line opacity",
 			"Line width",
 			"Allow skipping",
 			"Allow backwards",
-			"Activation radius",
-			"Chat waypoints",
+			"Reach radius",
 			"Etherwarp assist",
-			"Etherwarp color",
-			"Etherwarp look min",
-			"Etherwarp look max",
-			"Etherwarp overshoot",
+			"Waypoint color",
+			"Turn speed",
+			"Fastest turn",
+			"Slowest turn",
+			"Overshoot",
+			"Wait before click",
+			"Switch slot back",
+			"Counts as reached",
 		)
 	}
 }

@@ -794,15 +794,32 @@ object WaypointFeature {
 		val nextIndex = enabledIndices[(currentPosition + 1) % enabledIndices.size]
 		val previousIndex = enabledIndices[(currentPosition - 1 + enabledIndices.size) % enabledIndices.size]
 		val radiusSquared = config.waypointActivationRadius * config.waypointActivationRadius
+		val etherwarpRadiusSquared = config.waypointEtherwarpReachRadius * config.waypointEtherwarpReachRadius
 		var selected = -1
 		for (index in enabledIndices) {
 			val allowed = (config.waypointAllowGoingBackwards || index == nextIndex) &&
 				(config.waypointAllowSkipping || index == nextIndex || index == previousIndex)
-			if (allowed && group.waypoints[index].center.distanceToSqr(playerPosition) < radiusSquared) selected = index
+			if (!allowed) continue
+			val waypoint = group.waypoints[index]
+			// An etherwarp waypoint is the block you warp onto: it counts from where you stand on it, with its own radius,
+			// so a manual warp close to it also ticks it off.
+			val reached = if (waypoint.etherwarp) {
+				distanceSquared(playerPosition, waypoint.x + 0.5, waypoint.y + 1.0, waypoint.z + 0.5) < etherwarpRadiusSquared
+			} else {
+				waypoint.center.distanceToSqr(playerPosition) < radiusSquared
+			}
+			if (reached) selected = index
 		}
 		if (selected < 0 || selected == group.currentIndex) return false
 		group.currentIndex = selected
 		return true
+	}
+
+	private fun distanceSquared(position: Vec3, x: Double, y: Double, z: Double): Double {
+		val dx = position.x - x
+		val dy = position.y - y
+		val dz = position.z - z
+		return dx * dx + dy * dy + dz * dz
 	}
 
 	private fun orderedRenderCandidates(group: RuntimeGroup): List<RenderCandidate> {

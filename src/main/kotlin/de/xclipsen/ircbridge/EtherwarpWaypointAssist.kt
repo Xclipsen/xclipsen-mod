@@ -88,7 +88,8 @@ object EtherwarpWaypointAssist {
 		aimValid = false
 		aimAttempts = 0
 		settledTicks = 0
-		settleTarget = 1 + random.nextInt(2)
+		val clickDelay = XclipsenIrcBridgeClient.instance?.config()?.waypointEtherwarpClickDelayTicks ?: DEFAULT_CLICK_DELAY_TICKS
+		settleTarget = (clickDelay + random.nextInt(2)).coerceAtLeast(1)
 		AutomationInput.activate()
 		HumanRotation.clear()
 		setState(State.SELECT)
@@ -151,6 +152,8 @@ object EtherwarpWaypointAssist {
 		}
 		// Sneak from the start: the server must have seen it before the click, and the aim uses the sneaking eye height.
 		AutomationInput.sneak = true
+		// Start turning right away while the slot switches, like a player who looks and scrolls at the same time.
+		if (!aimValid && !startAim(player)) return
 		if (!AutomationInput.selectHotbar(player, aotvSlot)) return
 		setState(State.AIM)
 	}
@@ -166,23 +169,9 @@ object EtherwarpWaypointAssist {
 			AutomationInput.selectHotbar(player, aotvSlot)
 			return
 		}
-		if (aimValid && (abs(player.x - aimFromX) > POSITION_EPSILON || abs(player.y - aimFromY) > POSITION_EPSILON || abs(player.z - aimFromZ) > POSITION_EPSILON)) {
-			aimValid = false
-		}
-		if (!aimValid) {
-			if (!computeAim(player)) {
-				abort("the waypoint is out of etherwarp range or not reachable from here.")
-				return
-			}
-			HumanRotation.setTarget(
-				player,
-				aimYaw,
-				aimPitch,
-				durationMs = lookDurationRange(),
-				overshoot = XclipsenIrcBridgeClient.instance?.config()?.waypointEtherwarpOvershoot ?: true,
-			)
-			settledTicks = 0
-		}
+		// Moving (falling, jumping) does not restart the turn: the click tick re-checks the warp from wherever the player
+		// is then, so a warp in the air still goes off as long as the aim still hits the waypoint.
+		if (!aimValid && !startAim(player)) return
 		if (!HumanRotation.isSettledPrecise(player)) {
 			settledTicks = 0
 			return
@@ -192,8 +181,11 @@ object EtherwarpWaypointAssist {
 		if (!player.lastSentInput.shift()) return
 		if (client.gui.screen() != null || !AutomationInput.canClickThisTick()) return
 		if (!validateCurrentAim(player)) {
+			// After moving, aim again from the new position; standing still, a miss counts towards giving up.
+			val moved = abs(player.x - aimFromX) > POSITION_EPSILON || abs(player.y - aimFromY) > POSITION_EPSILON ||
+				abs(player.z - aimFromZ) > POSITION_EPSILON
 			aimValid = false
-			if (++aimAttempts >= MAX_AIM_ATTEMPTS) abort("the etherwarp would not land on the waypoint.")
+			if (!moved && ++aimAttempts >= MAX_AIM_ATTEMPTS) abort("the etherwarp would not land on the waypoint.")
 			return
 		}
 		if (!AutomationInput.clickUse(client)) return
@@ -226,11 +218,30 @@ object EtherwarpWaypointAssist {
 
 	private fun tickRestore(player: LocalPlayer) {
 		val slot = previousSlot
-		if (slot !in 0 until 9 || slot == aotvSlot || stateTicks > RESTORE_TIMEOUT_TICKS) {
+		val restore = XclipsenIrcBridgeClient.instance?.config()?.waypointEtherwarpRestoreSlot ?: true
+		if (!restore || slot !in 0 until 9 || slot == aotvSlot || stateTicks > RESTORE_TIMEOUT_TICKS) {
 			finish(lastResult)
 			return
 		}
 		if (AutomationInput.selectHotbar(player, slot)) finish(lastResult)
+	}
+
+	/** Computes the aim and starts the turn; aborts (false) when the waypoint cannot be reached from here. */
+	private fun startAim(player: LocalPlayer): Boolean {
+		if (!computeAim(player)) {
+			abort("the waypoint is out of etherwarp range or not reachable from here.")
+			return false
+		}
+		HumanRotation.setTarget(
+			player,
+			aimYaw,
+			aimPitch,
+			durationMs = lookDurationRange(),
+			overshoot = XclipsenIrcBridgeClient.instance?.config()?.waypointEtherwarpOvershoot ?: true,
+			snappy = true,
+		)
+		settledTicks = 0
+		return true
 	}
 
 	private fun computeAim(player: LocalPlayer): Boolean {
@@ -310,8 +321,9 @@ object EtherwarpWaypointAssist {
 		Minecraft.getInstance().player?.sendSystemMessage(Component.literal(message).withStyle(color))
 	}
 
-	private const val DEFAULT_LOOK_MIN_MS = 180
-	private const val DEFAULT_LOOK_MAX_MS = 320
+	private const val DEFAULT_LOOK_MIN_MS = 90
+	private const val DEFAULT_LOOK_MAX_MS = 150
+	private const val DEFAULT_CLICK_DELAY_TICKS = 1
 	private const val SELECT_TIMEOUT_TICKS = 20
 	/** Covers the longest configurable look plus settling; a menu kept open runs into it. */
 	private const val AIM_TIMEOUT_TICKS = 60
