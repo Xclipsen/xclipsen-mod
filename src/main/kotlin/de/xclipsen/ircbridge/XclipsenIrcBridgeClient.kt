@@ -5,6 +5,7 @@ import com.mojang.brigadier.arguments.StringArgumentType
 import com.mojang.brigadier.builder.LiteralArgumentBuilder
 import com.mojang.brigadier.context.CommandContext
 import de.xclipsen.ircbridge.hideonleaf.HideonleafBot
+import de.xclipsen.ircbridge.hideonleaf.HideonleafEscapeCache
 import de.xclipsen.ircbridge.hideonleaf.HideonleafTelemetry
 import de.xclipsen.ircbridge.minigame.MinigameController
 import net.fabricmc.api.ClientModInitializer
@@ -374,6 +375,7 @@ class XclipsenIrcBridgeClient : ClientModInitializer {
 							.then(ClientCommandManager.literal("entities").executes(::logNearbyEntities))
 							.then(HideonleafScanner.devCommand(::requireDevMode))
 							.then(HideonleafTelemetry.devCommand(::requireDevMode))
+							.then(HideonleafEscapeCache.devCommand(::requireDevMode))
 							.then(worldScanCommand())
 							.then(guiRecordCommand())
 							.then(ClientCommandManager.literal("chim").executes(::runDevTest))
