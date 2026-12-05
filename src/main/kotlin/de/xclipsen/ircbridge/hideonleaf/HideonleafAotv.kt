@@ -1,22 +1,20 @@
 package de.xclipsen.ircbridge.hideonleaf
 
-import de.xclipsen.ircbridge.hideonleaf.HideonleafAotvFlags.BARS
 import de.xclipsen.ircbridge.hideonleaf.HideonleafAotvFlags.BOTTOM_SLAB
 import de.xclipsen.ircbridge.hideonleaf.HideonleafAotvFlags.EXACT
 import de.xclipsen.ircbridge.hideonleaf.HideonleafAotvFlags.FULL_CUBE
 import de.xclipsen.ircbridge.hideonleaf.HideonleafAotvFlags.LANDING_SHAPE
 import de.xclipsen.ircbridge.hideonleaf.HideonleafAotvFlags.PANE
 import de.xclipsen.ircbridge.hideonleaf.HideonleafAotvFlags.PASSABLE
-import de.xclipsen.ircbridge.hideonleaf.HideonleafAotvFlags.TALL
 import kotlin.math.floor
-import kotlin.math.max
-import kotlin.math.min
 
 /**
- * Instant transmission (AOTV right click) landing prediction, ported from shizo's AotvUtils.predictTeleport:
- * a 0.01-step obstacle march along the eye ray, then whole-block steps 1..k that each need a clear vanilla-style
- * line of sight from the eye, floor tracking, a one-block drop when the body fits lower, and a 0.6×1.8 body
- * collision test against the real collision boxes. Shortened teleports are normal; unknown cells abort (null).
+ * Instant transmission (AOTV right click) landing prediction, matching the testmod's `AotvSimulation.TransmissionPredictor`
+ * (itself after shizo's AotvUtils.predictTeleport): a 0.01-step obstacle march along the eye ray cuts the range at
+ * partial shapes, then whole-block steps 1..k are centred on their cell (feet at the floor of the step point), each
+ * needs a landing ray from the eye to the cell centre, may drop one block onto the floor below, needs a free 0.6×1.8
+ * body, and the march stops at the first obstruction. Shortened teleports are normal. Any unknown cell aborts (null)
+ * instead of guessing.
  */
 internal object HideonleafAotv {
 	fun predict(
@@ -32,17 +30,17 @@ internal object HideonleafAotv {
 	): DoubleArray? {
 		val startCell = cells.info(floor(startX).toInt(), floor(startY).toInt(), floor(startZ).toInt())
 		if (startCell.flags and HideonleafBlocks.UNKNOWN != 0) return null
-		if ((startCell.aotv and BARS != 0 && startY == floor(startY)) || startCell.aotv and TALL != 0) return null
 
 		val eyeX = startX
 		val eyeY = startY + eyeHeight
 		val eyeZ = startZ
-		var k = floor(distance).toInt()
+		val range = floor(distance).toInt()
+		var k = range
 		var cellX = Int.MIN_VALUE
 		var cellY = Int.MIN_VALUE
 		var cellZ = Int.MIN_VALUE
 		var block = startCell
-		for (i in 0..(distance * 100).toInt()) {
+		for (i in 0..range * 100) {
 			val t = i / 100.0
 			val px = eyeX + dx * t
 			val py = eyeY + dy * t
@@ -58,9 +56,8 @@ internal object HideonleafAotv {
 				if (block.flags and HideonleafBlocks.UNKNOWN != 0) return null
 			}
 			if (block.aotv and PASSABLE != 0 || block.aotv and FULL_CUBE != 0) continue
-			val passesShape = block.aotv and (BOTTOM_SLAB or PANE or EXACT) != 0 &&
-				!boxesContain(block.boxes, px - bx, py - by, pz - bz)
-			if (!passesShape) {
+			val passesOutside = block.aotv and (BOTTOM_SLAB or PANE or EXACT) != 0
+			if (!passesOutside || boxesContain(block.boxes, bx, by, bz, px, py, pz)) {
 				k = floor(t).toInt()
 				break
 			}
@@ -78,30 +75,43 @@ internal object HideonleafAotv {
 			val tx = floor(x).toInt()
 			val ty = y.toInt()
 			val tz = floor(z).toInt()
-			if (landingRayBlocked(cells, eyeX, eyeY, eyeZ, tx, ty, tz)) break
+			when (landingRay(cells, eyeX, eyeY, eyeZ, tx, ty, tz)) {
+				UNKNOWN_RESULT -> return null
+				BLOCKED -> break
+			}
 			if (!closeFloorY.isNaN() && y < closeFloorY) break
 			val below = cells.info(tx, ty - 1, tz)
-			if (below.flags and HideonleafBlocks.UNKNOWN != 0) break
-			if (below.aotv and PASSABLE == 0 && below.aotv and FULL_CUBE != 0 && noCollision(cells, x, y, z)) {
-				if (py - y < 0.31) closeFloorY = y
+			if (below.flags and HideonleafBlocks.UNKNOWN != 0) return null
+			if (below.aotv and PASSABLE == 0 && below.aotv and FULL_CUBE != 0 && py - y < 0.31) {
+				val free = body(cells, x, y, z)
+				if (free == UNKNOWN_RESULT) return null
+				if (free == FREE) closeFloorY = y
 			}
-			if (below.aotv and PASSABLE != 0 && noCollision(cells, x, y - 1.0, z)) {
-				if (!landingRayBlocked(cells, eyeX, eyeY, eyeZ, tx, ty - 1, tz)) y -= 1.0
+			if (below.aotv and PASSABLE != 0) {
+				val lowerFree = body(cells, x, y - 1.0, z)
+				if (lowerFree == UNKNOWN_RESULT) return null
+				if (lowerFree == FREE) {
+					when (landingRay(cells, eyeX, eyeY, eyeZ, tx, ty - 1, tz)) {
+						UNKNOWN_RESULT -> return null
+						FREE -> y -= 1.0
+					}
+				}
 			}
-			if (!noCollision(cells, x, y, z)) {
-				if (onlyPaneHeadCollision(cells, x, y, z)) continue
-				break
+			when (body(cells, x, y, z)) {
+				UNKNOWN_RESULT -> return null
+				BLOCKED -> break
 			}
 			landing = doubleArrayOf(x, y, z)
 		}
 		return landing
 	}
 
-	private fun boxesContain(boxes: DoubleArray, x: Double, y: Double, z: Double): Boolean {
+	/** Like `AABB.contains` on each box moved to the cell (half-open on the max side). */
+	private fun boxesContain(boxes: DoubleArray, cellX: Int, cellY: Int, cellZ: Int, x: Double, y: Double, z: Double): Boolean {
 		var index = 0
 		while (index + 5 < boxes.size) {
-			if (x >= boxes[index] && x < boxes[index + 3] && y >= boxes[index + 1] && y < boxes[index + 4] &&
-				z >= boxes[index + 2] && z < boxes[index + 5]
+			if (x >= boxes[index] + cellX && x < boxes[index + 3] + cellX && y >= boxes[index + 1] + cellY && y < boxes[index + 4] + cellY &&
+				z >= boxes[index + 2] + cellZ && z < boxes[index + 5] + cellZ
 			) {
 				return true
 			}
@@ -110,8 +120,14 @@ internal object HideonleafAotv {
 		return false
 	}
 
-	/** Whether the 0.6×1.8 body at feet (x, y, z) overlaps any collision box; unknown cells count as blocked. */
-	fun noCollision(cells: HideonleafCells, x: Double, y: Double, z: Double): Boolean {
+	/** Whether the 0.6×1.8 body at feet (x, y, z) is free of collision boxes; unknown cells count as blocked. */
+	fun noCollision(cells: HideonleafCells, x: Double, y: Double, z: Double): Boolean = body(cells, x, y, z) == FREE
+
+	/**
+	 * Body test like `noBlockCollision(player, AABB(x-0.3, y, z-0.3, x+0.3, y+1.8, z+0.3))`: strict overlap with the
+	 * collision boxes of every cell the box touches, plus the cell below for shapes taller than a block (fences, walls).
+	 */
+	private fun body(cells: HideonleafCells, x: Double, y: Double, z: Double): Int {
 		val minX = x - 0.3
 		val minY = y
 		val minZ = z - 0.3
@@ -122,7 +138,7 @@ internal object HideonleafAotv {
 			for (cy in floor(minY).toInt() - 1..floor(maxY - EPSILON).toInt()) {
 				for (cz in floor(minZ).toInt()..floor(maxZ - EPSILON).toInt()) {
 					val info = cells.info(cx, cy, cz)
-					if (info.flags and HideonleafBlocks.UNKNOWN != 0) return false
+					if (info.flags and HideonleafBlocks.UNKNOWN != 0) return UNKNOWN_RESULT
 					val boxes = info.boxes
 					var index = 0
 					while (index + 5 < boxes.size) {
@@ -130,155 +146,163 @@ internal object HideonleafAotv {
 							minY < cy + boxes[index + 4] - EPSILON && maxY > cy + boxes[index + 1] + EPSILON &&
 							minZ < cz + boxes[index + 5] - EPSILON && maxZ > cz + boxes[index + 2] + EPSILON
 						) {
-							return false
+							return BLOCKED
 						}
 						index += 6
 					}
 				}
 			}
 		}
-		return true
-	}
-
-	private fun onlyPaneHeadCollision(cells: HideonleafCells, x: Double, y: Double, z: Double): Boolean {
-		val minX = x - 0.3
-		val minY = y
-		val minZ = z - 0.3
-		val maxX = x + 0.3
-		val maxY = y + 1.8
-		val maxZ = z + 0.3
-		var found = false
-		for (cx in floor(minX).toInt()..floor(maxX).toInt()) {
-			for (cy in floor(minY).toInt() - 1..floor(maxY).toInt()) {
-				for (cz in floor(minZ).toInt()..floor(maxZ).toInt()) {
-					val info = cells.info(cx, cy, cz)
-					val boxes = info.boxes
-					var index = 0
-					while (index + 5 < boxes.size) {
-						val boxMinY = cy + boxes[index + 1]
-						val intersects = minX < cx + boxes[index + 3] && maxX > cx + boxes[index] &&
-							minY < cy + boxes[index + 4] && maxY > boxMinY &&
-							minZ < cz + boxes[index + 5] && maxZ > cz + boxes[index + 2]
-						if (intersects) {
-							if (info.aotv and PANE == 0 || boxMinY < minY + 1.0) return false
-							found = true
-						}
-						index += 6
-					}
-				}
-			}
-		}
-		return found
+		return FREE
 	}
 
 	/**
-	 * Vanilla-like block traversal from the eye to the centre of the target cell, stopping at full cubes or the real
-	 * boxes of landing shapes (chests, slabs, stairs, end portal frames). Unknown cells block.
+	 * `BlockGetter.traverseBlocks` from the eye to the centre of the target cell, as in the sim: passable cells are
+	 * skipped, full cubes block, landing shapes (chests, slabs, stairs, end portal frames) block when the eye is inside
+	 * one of their boxes or `AABB.clip` finds the segment crossing a face. Unknown cells return [UNKNOWN_RESULT].
 	 */
-	private fun landingRayBlocked(cells: HideonleafCells, startX: Double, startY: Double, startZ: Double, targetX: Int, targetY: Int, targetZ: Int): Boolean {
+	private fun landingRay(cells: HideonleafCells, startX: Double, startY: Double, startZ: Double, targetX: Int, targetY: Int, targetZ: Int): Int {
 		val endX = targetX + 0.5
 		val endY = targetY + 0.5
 		val endZ = targetZ + 0.5
-		val dirX = endX - startX
-		val dirY = endY - startY
-		val dirZ = endZ - startZ
-		if (dirX == 0.0 && dirY == 0.0 && dirZ == 0.0) return false
-		// Extend both ends like BlockGetter.traverseBlocks so grid corners resolve the same way.
-		val rayStartX = startX - dirX * 1.0e-7
-		val rayStartY = startY - dirY * 1.0e-7
-		val rayStartZ = startZ - dirZ * 1.0e-7
-		val rayX = dirX * (1.0 + 2.0e-7)
-		val rayY = dirY * (1.0 + 2.0e-7)
-		val rayZ = dirZ * (1.0 + 2.0e-7)
-		var x = floor(rayStartX).toInt()
-		var y = floor(rayStartY).toInt()
-		var z = floor(rayStartZ).toInt()
-		val sx = if (rayX > 0.0) 1 else if (rayX < 0.0) -1 else 0
-		val sy = if (rayY > 0.0) 1 else if (rayY < 0.0) -1 else 0
-		val sz = if (rayZ > 0.0) 1 else if (rayZ < 0.0) -1 else 0
+		if (startX == endX && startY == endY && startZ == endZ) return FREE
+		val toX = lerp(-1.0E-7, endX, startX)
+		val toY = lerp(-1.0E-7, endY, startY)
+		val toZ = lerp(-1.0E-7, endZ, startZ)
+		val fromX = lerp(-1.0E-7, startX, endX)
+		val fromY = lerp(-1.0E-7, startY, endY)
+		val fromZ = lerp(-1.0E-7, startZ, endZ)
+		var x = floor(fromX).toInt()
+		var y = floor(fromY).toInt()
+		var z = floor(fromZ).toInt()
+		var result = landingCell(cells, x, y, z, startX, startY, startZ, endX, endY, endZ)
+		if (result != FREE) return result
+		val rayX = toX - fromX
+		val rayY = toY - fromY
+		val rayZ = toZ - fromZ
+		val sx = sign(rayX)
+		val sy = sign(rayY)
+		val sz = sign(rayZ)
 		val deltaX = if (sx == 0) Double.MAX_VALUE else sx / rayX
 		val deltaY = if (sy == 0) Double.MAX_VALUE else sy / rayY
 		val deltaZ = if (sz == 0) Double.MAX_VALUE else sz / rayZ
-		var tX = firstCrossing(rayStartX, sx, deltaX)
-		var tY = firstCrossing(rayStartY, sy, deltaY)
-		var tZ = firstCrossing(rayStartZ, sz, deltaZ)
-		repeat(MAX_TRAVERSAL_STEPS) {
-			val info = cells.info(x, y, z)
-			if (info.flags and HideonleafBlocks.UNKNOWN != 0) return true
-			if (info.aotv and PASSABLE == 0) {
-				if (info.aotv and FULL_CUBE != 0) return true
-				if (info.aotv and LANDING_SHAPE != 0 && segmentHitsBoxes(info.boxes, x, y, z, startX, startY, startZ, dirX, dirY, dirZ)) return true
-			}
-			if (tX > 1.0 && tY > 1.0 && tZ > 1.0) return false
-			when {
-				tX < tY && tX < tZ -> {
-					tX += deltaX
+		var tX = deltaX * if (sx > 0) 1.0 - frac(fromX) else frac(fromX)
+		var tY = deltaY * if (sy > 0) 1.0 - frac(fromY) else frac(fromY)
+		var tZ = deltaZ * if (sz > 0) 1.0 - frac(fromZ) else frac(fromZ)
+		var steps = 0
+		while (tX <= 1.0 || tY <= 1.0 || tZ <= 1.0) {
+			if (++steps > MAX_TRAVERSAL_STEPS) return BLOCKED
+			if (tX < tY) {
+				if (tX < tZ) {
 					x += sx
-				}
-				tY < tZ -> {
-					tY += deltaY
-					y += sy
-				}
-				else -> {
-					tZ += deltaZ
+					tX += deltaX
+				} else {
 					z += sz
+					tZ += deltaZ
 				}
+			} else if (tY < tZ) {
+				y += sy
+				tY += deltaY
+			} else {
+				z += sz
+				tZ += deltaZ
 			}
+			result = landingCell(cells, x, y, z, startX, startY, startZ, endX, endY, endZ)
+			if (result != FREE) return result
 		}
-		return true
+		return FREE
 	}
 
-	private fun firstCrossing(origin: Double, sign: Int, delta: Double): Double {
-		if (sign == 0) return Double.MAX_VALUE
-		val fraction = origin - floor(origin)
-		return delta * if (sign > 0) 1.0 - fraction else fraction
-	}
-
-	private fun segmentHitsBoxes(
-		boxes: DoubleArray,
-		cellX: Int,
-		cellY: Int,
-		cellZ: Int,
+	private fun landingCell(
+		cells: HideonleafCells,
+		x: Int,
+		y: Int,
+		z: Int,
 		startX: Double,
 		startY: Double,
 		startZ: Double,
-		dirX: Double,
-		dirY: Double,
-		dirZ: Double,
-	): Boolean {
+		endX: Double,
+		endY: Double,
+		endZ: Double,
+	): Int {
+		val info = cells.info(x, y, z)
+		if (info.flags and HideonleafBlocks.UNKNOWN != 0) return UNKNOWN_RESULT
+		if (info.aotv and PASSABLE != 0) return FREE
+		if (info.aotv and FULL_CUBE != 0) return BLOCKED
+		if (info.aotv and LANDING_SHAPE == 0) return FREE
+		val boxes = info.boxes
 		var index = 0
 		while (index + 5 < boxes.size) {
-			var enter = 0.0
-			var exit = 1.0
-			var hit = true
-			for (axis in 0..2) {
-				val origin = when (axis) { 0 -> startX; 1 -> startY; else -> startZ }
-				val delta = when (axis) { 0 -> dirX; 1 -> dirY; else -> dirZ }
-				val offset = when (axis) { 0 -> cellX; 1 -> cellY; else -> cellZ }
-				val low = offset + boxes[index + axis]
-				val high = offset + boxes[index + 3 + axis]
-				if (delta == 0.0) {
-					if (origin < low || origin > high) {
-						hit = false
-						break
-					}
-				} else {
-					val a = (low - origin) / delta
-					val b = (high - origin) / delta
-					enter = max(enter, min(a, b))
-					exit = min(exit, max(a, b))
-					if (enter > exit) {
-						hit = false
-						break
-					}
-				}
+			val minX = boxes[index] + x
+			val minY = boxes[index + 1] + y
+			val minZ = boxes[index + 2] + z
+			val maxX = boxes[index + 3] + x
+			val maxY = boxes[index + 4] + y
+			val maxZ = boxes[index + 5] + z
+			val inside = startX >= minX && startX < maxX && startY >= minY && startY < maxY && startZ >= minZ && startZ < maxZ
+			if (inside || clips(minX, minY, minZ, maxX, maxY, maxZ, startX, startY, startZ, endX - startX, endY - startY, endZ - startZ)) {
+				return BLOCKED
 			}
-			if (hit) return true
 			index += 6
 		}
+		return FREE
+	}
+
+	/** `AABB.clip(from, to).isPresent`: the segment crosses a face strictly inside (0, 1), faces grown by 1e-7. */
+	private fun clips(
+		minX: Double,
+		minY: Double,
+		minZ: Double,
+		maxX: Double,
+		maxY: Double,
+		maxZ: Double,
+		fromX: Double,
+		fromY: Double,
+		fromZ: Double,
+		dx: Double,
+		dy: Double,
+		dz: Double,
+	): Boolean {
+		if (dx > 1.0E-7 && clipFace(minX, fromX, dx, fromY, dy, minY, maxY, fromZ, dz, minZ, maxZ)) return true
+		if (dx < -1.0E-7 && clipFace(maxX, fromX, dx, fromY, dy, minY, maxY, fromZ, dz, minZ, maxZ)) return true
+		if (dy > 1.0E-7 && clipFace(minY, fromY, dy, fromZ, dz, minZ, maxZ, fromX, dx, minX, maxX)) return true
+		if (dy < -1.0E-7 && clipFace(maxY, fromY, dy, fromZ, dz, minZ, maxZ, fromX, dx, minX, maxX)) return true
+		if (dz > 1.0E-7 && clipFace(minZ, fromZ, dz, fromX, dx, minX, maxX, fromY, dy, minY, maxY)) return true
+		if (dz < -1.0E-7 && clipFace(maxZ, fromZ, dz, fromX, dx, minX, maxX, fromY, dy, minY, maxY)) return true
 		return false
 	}
 
+	private fun clipFace(
+		plane: Double,
+		fromA: Double,
+		da: Double,
+		fromB: Double,
+		db: Double,
+		minB: Double,
+		maxB: Double,
+		fromC: Double,
+		dc: Double,
+		minC: Double,
+		maxC: Double,
+	): Boolean {
+		val s = (plane - fromA) / da
+		val pb = fromB + s * db
+		val pc = fromC + s * dc
+		return 0.0 < s && s < 1.0 && minB - 1.0E-7 < pb && pb < maxB + 1.0E-7 && minC - 1.0E-7 < pc && pc < maxC + 1.0E-7
+	}
+
+	/** `Mth.lerp`. */
+	private fun lerp(delta: Double, start: Double, end: Double): Double = start + delta * (end - start)
+
+	/** `Mth.frac`. */
+	private fun frac(value: Double): Double = value - floor(value)
+
+	/** `Mth.sign`. */
+	private fun sign(value: Double): Int = if (value == 0.0) 0 else if (value > 0.0) 1 else -1
+
+	private const val FREE = 0
+	private const val BLOCKED = 1
+	private const val UNKNOWN_RESULT = 2
 	private const val EPSILON = 1.0e-7
 	private const val MAX_TRAVERSAL_STEPS = 256
 }
