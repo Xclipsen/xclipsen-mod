@@ -36,7 +36,11 @@ object AutoTest {
 
 	fun onEndTick(client: Minecraft) {
 		val total = durationTicks ?: return
-		if (finished) return
+		if (finished) {
+			// Give the integrated server a second to apply the settings reset before quitting.
+			if (++closeTicks >= CLOSE_DELAY_TICKS) client.stop()
+			return
+		}
 		val player = client.player
 		if (player == null || client.level == null || LocationTracker.currentIsland != IslandType.GALATEA) {
 			readyTicks = 0
@@ -85,11 +89,12 @@ object AutoTest {
 			player.connection.sendCommand("hlt set inputLatency default")
 			player.connection.sendCommand("hlt set inputJitter default")
 			screenshot(client)
-			client.stop()
 		}
 	}
 
 	private const val MAX_RESTARTS = 5
+	private const val CLOSE_DELAY_TICKS = 20
+	private var closeTicks = 0
 	private val LATENCY_TICKS = System.getProperty("xclipsen.autotest.latency")?.toIntOrNull()?.coerceIn(0, 40) ?: 2
 	private const val JITTER_TICKS = 1
 
