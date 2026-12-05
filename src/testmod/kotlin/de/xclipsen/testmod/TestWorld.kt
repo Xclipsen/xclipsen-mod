@@ -108,10 +108,8 @@ object TestWorld {
 	private fun applyGameRules(server: MinecraftServer) {
 		val rules = server.getGameRules()
 		fun <T : Any> set(rule: GameRule<T>, value: T) = rules.set(rule, value, server)
-		set(GameRules.FALL_DAMAGE, false)
+		// Fall damage, time and weather follow the sim settings, see applySettings.
 		set(GameRules.DROWNING_DAMAGE, false)
-		set(GameRules.ADVANCE_TIME, false)
-		set(GameRules.ADVANCE_WEATHER, false)
 		set(GameRules.SPAWN_MOBS, false)
 		set(GameRules.SPAWN_MONSTERS, false)
 		set(GameRules.SPAWN_PHANTOMS, false)
@@ -124,6 +122,31 @@ object TestWorld {
 		set(GameRules.SPREAD_VINES, false)
 		// Shulkers and their bullets are discarded on Peaceful.
 		if (server.overworld().difficulty == Difficulty.PEACEFUL) server.setDifficulty(Difficulty.NORMAL, true)
+	}
+
+	/**
+	 * Applies the world part of [SimSettings]: the fall damage rule, the time lock and the weather lock. A fixed time
+	 * or weather stops its cycle and is set through the vanilla commands, which know the world clock.
+	 */
+	fun applySettings(server: MinecraftServer) {
+		if (!active) return
+		val rules = server.getGameRules()
+		fun <T : Any> set(rule: GameRule<T>, value: T) = rules.set(rule, value, server)
+		set(GameRules.FALL_DAMAGE, SimSettings.FALL_DAMAGE.value)
+		val time = SimSettings.TIME_LOCK.value
+		set(GameRules.ADVANCE_TIME, time == SimSettings.TimeLock.CYCLE)
+		time.dayTime?.let { runCommand(server, "time set $it") }
+		val weather = SimSettings.WEATHER_LOCK.value
+		set(GameRules.ADVANCE_WEATHER, weather == SimSettings.WeatherLock.CYCLE)
+		weather.command?.let { runCommand(server, it) }
+	}
+
+	private fun runCommand(server: MinecraftServer, command: String) {
+		try {
+			server.getCommands().performPrefixedCommand(server.createCommandSourceStack().withSuppressedOutput(), command)
+		} catch (exception: Exception) {
+			LOGGER.warn("[HideonleafSim] World setting command '{}' failed", command, exception)
+		}
 	}
 
 	/** Finds a standable spot (solid below, two free blocks) near the Galatea landing hint. */

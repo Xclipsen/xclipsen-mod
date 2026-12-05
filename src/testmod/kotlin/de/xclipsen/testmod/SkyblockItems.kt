@@ -6,7 +6,6 @@ import net.minecraft.nbt.CompoundTag
 import net.minecraft.network.chat.Component
 import net.minecraft.server.level.ServerPlayer
 import net.minecraft.world.entity.EquipmentSlot
-import net.minecraft.world.entity.ai.attributes.Attributes
 import net.minecraft.world.item.Item
 import net.minecraft.world.item.ItemStack
 import net.minecraft.world.item.Items
@@ -19,7 +18,6 @@ object SkyblockItems {
 	const val COW_HELMET = "COW_HELMET"
 	const val HELIX_CHOPPER = "MOONGLADE_HELIX_CHOPPER"
 	const val DEFAULT_TUNED_TRANSMISSION = 4
-	private const val HYPIXEL_SPEED_ATTRIBUTE = 0.4
 
 	private const val FORAGING_SLOT = 0
 	private const val AOTV_SLOT = 2
@@ -33,8 +31,8 @@ object SkyblockItems {
 	fun hasCowHelmet(player: ServerPlayer): Boolean = skyblockId(player.getItemBySlot(EquipmentSlot.HEAD)) == COW_HELMET
 
 	fun giveKit(player: ServerPlayer) {
-		// Hypixel Speed 400 = four times the vanilla walking speed (Speed 100 ≙ attribute 0.1).
-		player.getAttribute(Attributes.MOVEMENT_SPEED)?.baseValue = HYPIXEL_SPEED_ATTRIBUTE
+		// Hypixel Speed stat from the sim settings (400 = four times the vanilla walking speed).
+		SimPlayers.applySpeed(player)
 		player.inventory.setItem(FORAGING_SLOT, helixChopper())
 		player.inventory.setItem(AOTV_SLOT, aspectOfTheVoid())
 		setHelmet(player, true)

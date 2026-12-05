@@ -6,6 +6,7 @@ import com.google.gson.JsonObject
 import com.google.gson.JsonParser
 import net.minecraft.core.BlockPos
 import net.minecraft.core.Direction
+import net.minecraft.core.particles.DustParticleOptions
 import net.minecraft.network.chat.Component
 import net.minecraft.server.MinecraftServer
 import net.minecraft.server.level.ServerLevel
@@ -57,36 +58,28 @@ object HideonleafSimulation {
 	private const val SPAWN_SCAN_TOP_Y = 200
 	private const val SPAWN_SCAN_BOTTOM_Y = 20
 	private const val LOOK_SPAWN_RANGE = 32.0
-	private const val MIN_ACTIVE_SHULKERS = 3
-	private const val MAX_ACTIVE_SHULKERS = 6
 
-	private const val HITS_TO_WIN = 3
-	private const val BULLET_DELAY_TICKS = 30
-	/** Measured on Hypixel: the first bullet leaves about 50 ticks after the 10-tick opening. */
-	private const val FIRST_BULLET_DELAY_TICKS = 60
-	/** Hypixel opens a Hideonleaf to peek 50 (half open); the client animates it at 0.05 per tick. */
-	private const val OPEN_PEEK = 50
+	// The measured fight model (bullet speeds, delays, distances, hits to win, trigger interval, peek) lives in
+	// SimSettings with its Hypixel defaults; only fixed geometry stays here.
 	/** A bullet that is this much farther from the shulker than the player has flown past them. */
 	private const val PASS_MARGIN = 3.0
-	/** Measured on Hypixel: about 0.20 blocks per tick both ways. */
-	private const val BULLET_SPEED = 0.2
-	private const val DEFLECTED_SPEED = 0.2
-	private const val BULLET_LIFETIME_TICKS = 200
-	/** A click while the bullet is still this close to the shulker sends it straight through the shell. */
-	private const val TOO_EARLY_DISTANCE = 1.5
-	private const val RETURN_HIT_DISTANCE = 0.8
 	private const val STRAY_OVERSHOOT = 4.0
-	private const val LEVITATION_TICKS = 60
-	private const val FIGHT_RESET_DISTANCE = 24.0
-	private const val MISS_CLOSE_DISTANCE = 10.0
-	private const val TRACE_INTERVAL_TICKS = 5
-	private const val TRIGGER_CHECK_INTERVAL = 10
 	private const val TRIGGER_TOUCH_MARGIN = 0.05
 	/** A jump out of the shell peaks 1.25 above its top. */
 	private const val TRIGGER_ABOVE_MARGIN = 1.3
-	private const val DESPAWN_DELAY_TICKS = 20
-	private const val WARP_HUB_DELAY_TICKS = 20
-	private const val WARP_GALATEA_DELAY_TICKS = 40
+	/** How often lobby shulkers are checked for having vanished (killed, discarded) while their chunk is loaded. */
+	private const val VANISH_CHECK_INTERVAL = 20
+	private const val DEBUG_DRAW_INTERVAL = 5
+	private const val DEBUG_DRAW_RANGE = 32.0
+	private const val TP_MIN_DISTANCE = 2
+	private const val TP_MAX_DISTANCE = 4
+
+	private const val COLOR_BULLET_OUT = 0xFF5555
+	private const val COLOR_BULLET_BACK = 0x55FF55
+	private const val COLOR_BULLET_STRAY = 0xAAAAAA
+	private const val COLOR_TRIGGER_IDLE = 0xFFFF55
+	private const val COLOR_TRIGGER_OCCUPIED = 0x55FF55
+	private const val COLOR_TRIGGER_ARMED = 0xFF5555
 
 	private val LOGGER = TestWorld.LOGGER
 	private val GSON = GsonBuilder().setPrettyPrinting().create()
@@ -101,7 +94,8 @@ object HideonleafSimulation {
 		val center: Vec3 get() = Vec3.atCenterOf(ground.above())
 	}
 
-	private class Lobby(val serverName: String, val shulkers: MutableList<ActiveShulker>)
+	/** [target] is the Hideonleaf count rolled for the lobby; `/hlt respawn` refills up to it. */
+	private class Lobby(val id: Int, val serverName: String, val target: Int, val shulkers: MutableList<ActiveShulker>)
 
 	private class Bullet(val entityId: UUID, var position: Vec3, val direction: Vec3, var launchTick: Int) {
 		var deflected = false
@@ -112,9 +106,12 @@ object HideonleafSimulation {
 		var opened = false
 		var hits = 0
 		var bulletsFired = 0
-		var nextBulletTick = armedTick + FIRST_BULLET_DELAY_TICKS
+		var nextBulletTick = armedTick + SimSettings.FIRST_BULLET_DELAY.value
 		var bullet: Bullet? = null
 	}
+
+	/** An auto-respawn for lobby [lobbyId]; [avoidSpawn] is the spawn point that was just emptied. */
+	private class PendingRespawn(val lobbyId: Int, val dueTick: Int, val avoidSpawn: Int)
 
 	/** A bullet deflected too early: it flies through the shulker and vanishes, it no longer affects the fight. */
 	private class StrayBullet(val entityId: UUID, var position: Vec3, val direction: Vec3, var remaining: Double)
@@ -134,6 +131,7 @@ object HideonleafSimulation {
 	private val strayBullets = mutableListOf<StrayBullet>()
 	private val pendingWarps = mutableListOf<PendingWarp>()
 	private val pendingDespawns = mutableListOf<PendingDespawn>()
+	private val pendingRespawns = mutableListOf<PendingRespawn>()
 
 	/** UUIDs of tagged entities this session spawned; anything else tagged that loads is a leftover. */
 	private val knownEntities = HashSet<UUID>()
@@ -159,6 +157,7 @@ object HideonleafSimulation {
 		strayBullets.clear()
 		pendingWarps.clear()
 		pendingDespawns.clear()
+		pendingRespawns.clear()
 		knownEntities.clear()
 		staleEntities.clear()
 	}
@@ -167,8 +166,7 @@ object HideonleafSimulation {
 		if (!TestWorld.active) return
 		val server = player.level().server
 		if (lobby == null || island != LocationBridge.Island.GALATEA) startNewLobby(server, "player join")
-		SkyblockItems.giveKit(player)
-		AotvSimulation.setMana(player, AotvSimulation.MAX_MANA)
+		SimPlayers.onJoin(player)
 		AotvSimulation.teleport(player, TestWorld.galateaLanding)
 		LocationBridge.publish(LocationBridge.Island.GALATEA, serverName)
 		LOGGER.info("[HideonleafSim] {} joined Galatea on {}", player.plainTextName, serverName)
@@ -187,11 +185,17 @@ object HideonleafSimulation {
 		val now = server.tickCount
 		discardStaleEntities(level)
 		processWarps(server, now)
+		// Delayed inputs act like packets: before the fight moves the bullet this tick.
+		InputLatency.tick(server)
 		AotvSimulation.tick(server)
+		SimPlayers.tick(server)
 		if (fight == null) checkFightTriggers(server, level, now)
 		fight?.let { tickFight(server, level, it, now) }
 		tickStrayBullets(level)
 		processDespawns(level, now)
+		checkVanishedShulkers(level, now)
+		processRespawns(level, now)
+		if (SimSettings.TRIGGER_DEBUG.value && now % DEBUG_DRAW_INTERVAL == 0) drawTriggerDebug(server, level)
 	}
 
 	// ── Spawn points ────────────────────────────────────────────────────
@@ -319,10 +323,11 @@ object HideonleafSimulation {
 		lobbyCounter++
 		serverName = GALATEA_SERVERS[random.nextInt(GALATEA_SERVERS.size)]
 		island = LocationBridge.Island.GALATEA
-		val count = minOf(spawns.size, random.nextInt(MIN_ACTIVE_SHULKERS, MAX_ACTIVE_SHULKERS + 1))
+		val (low, high) = activeRange()
+		val count = minOf(spawns.size, random.nextInt(low, high + 1))
 		val picks = spawns.indices.shuffled(random).take(count)
 		val shulkers = picks.mapNotNull { index -> spawnShulker(level, index, spawns[index]) }.toMutableList()
-		lobby = Lobby(serverName, shulkers)
+		lobby = Lobby(lobbyCounter, serverName, count, shulkers)
 		LOGGER.info("[HideonleafSim] Lobby #{} on {} ({}): {} Hideonleafs", lobbyCounter, serverName, reason, shulkers.size)
 		shulkers.forEach { LOGGER.info("[HideonleafSim]   Hideonleaf spawn #{} at {}", it.spawnIndex, it.ground.above().toShortString()) }
 	}
@@ -336,11 +341,19 @@ object HideonleafSimulation {
 		strayBullets.clear()
 		lobby?.shulkers?.forEach { discardEntity(level, it.entityId) }
 		lobby = null
+		pendingRespawns.clear()
+	}
+
+	/** [SimSettings.MIN_ACTIVE]..[SimSettings.MAX_ACTIVE], swapped if crossed. */
+	private fun activeRange(): Pair<Int, Int> {
+		val min = SimSettings.MIN_ACTIVE.value
+		val max = SimSettings.MAX_ACTIVE.value
+		return minOf(min, max) to maxOf(min, max)
 	}
 
 	fun requestWarp(player: ServerPlayer, target: WarpTarget) {
 		val now = player.level().server.tickCount
-		val delay = if (target == WarpTarget.HUB) WARP_HUB_DELAY_TICKS else WARP_GALATEA_DELAY_TICKS
+		val delay = if (target == WarpTarget.HUB) SimSettings.WARP_HUB_DELAY.value else SimSettings.WARP_GALATEA_DELAY.value
 		pendingWarps.removeIf { it.playerId == player.uuid }
 		pendingWarps.add(PendingWarp(player.uuid, now + delay, target))
 		player.sendSystemMessage(Component.literal("§7Warping..."))
@@ -380,6 +393,135 @@ object HideonleafSimulation {
 		LocationBridge.publish(LocationBridge.Island.GALATEA, serverName)
 	}
 
+	// ── Respawn ─────────────────────────────────────────────────────────
+
+	/** Queues an auto-respawn for an emptied spawn point when [SimSettings.AUTO_RESPAWN] is on. */
+	private fun scheduleRespawn(current: Lobby, emptiedSpawn: Int, now: Int) {
+		if (!SimSettings.AUTO_RESPAWN.value) return
+		val delay = SimSettings.RESPAWN_DELAY.value
+		pendingRespawns.add(PendingRespawn(current.id, now + delay, emptiedSpawn))
+		LOGGER.info("[HideonleafSim] Auto-respawn of a Hideonleaf in {} ticks", delay)
+	}
+
+	private fun processRespawns(level: ServerLevel, now: Int) {
+		if (pendingRespawns.isEmpty()) return
+		val current = lobby
+		pendingRespawns.removeIf { respawn ->
+			if (current == null || respawn.lobbyId != current.id) return@removeIf true
+			if (now < respawn.dueTick) return@removeIf false
+			val spawned = spawnAtFreePoint(level, current, respawn.avoidSpawn)
+			if (spawned == null) {
+				LOGGER.info("[HideonleafSim] Auto-respawn skipped: no free spawn point")
+			} else {
+				LOGGER.info("[HideonleafSim] Auto-respawned Hideonleaf #{} at {}", spawned.spawnIndex, spawned.ground.above().toShortString())
+			}
+			true
+		}
+	}
+
+	/** Spawns a Hideonleaf at a random unoccupied spawn point, preferring one other than [avoidSpawn]. */
+	private fun spawnAtFreePoint(level: ServerLevel, current: Lobby, avoidSpawn: Int): ActiveShulker? {
+		val occupied = current.shulkers.mapTo(HashSet()) { it.spawnIndex }
+		val free = spawns.indices.filter { it !in occupied }
+		val preferred = free.filter { it != avoidSpawn }.ifEmpty { free }
+		for (index in preferred.shuffled(random)) {
+			val active = spawnShulker(level, index, spawns[index]) ?: continue
+			current.shulkers.add(active)
+			return active
+		}
+		return null
+	}
+
+	/**
+	 * A lobby Hideonleaf whose chunk has its entities loaded but whose entity is gone (killed, discarded by hand)
+	 * leaves the lobby and, with auto-respawn, comes back elsewhere.
+	 */
+	private fun checkVanishedShulkers(level: ServerLevel, now: Int) {
+		if (now % VANISH_CHECK_INTERVAL != 0) return
+		val current = lobby ?: return
+		val vanished = current.shulkers.filter { active ->
+			level.isPositionEntityTicking(active.ground.above()) && level.getEntity(active.entityId) == null &&
+				pendingDespawns.none { it.entityId == active.entityId }
+		}
+		for (active in vanished) {
+			current.shulkers.remove(active)
+			knownEntities.remove(active.entityId)
+			LOGGER.info("[HideonleafSim] Hideonleaf #{} at {} vanished", active.spawnIndex, active.ground.above().toShortString())
+			scheduleRespawn(current, active.spawnIndex, now)
+		}
+	}
+
+	/** `/hlt respawn`: refills the lobby to its rolled count (clamped to min/max active) right away. */
+	fun refillLobby(server: MinecraftServer): String {
+		val level = server.overworld()
+		val current = lobby ?: return "§cNo Galatea lobby active (use /warp galatea)."
+		pendingRespawns.clear()
+		val (low, high) = activeRange()
+		val goal = minOf(spawns.size, current.target.coerceIn(low, high))
+		var spawned = 0
+		while (current.shulkers.size < goal) {
+			spawnAtFreePoint(level, current, -1) ?: break
+			spawned++
+		}
+		LOGGER.info("[HideonleafSim] /hlt respawn: {} Hideonleafs spawned, {} active", spawned, current.shulkers.size)
+		return "§aRespawned $spawned Hideonleaf${if (spawned == 1) "" else "s"}; ${current.shulkers.size} active (goal $goal)."
+	}
+
+	/** `/hlt respawn nearest`: (re)spawns the Hideonleaf at the spawn point nearest to [player]. */
+	fun respawnNearest(player: ServerPlayer): String {
+		val level = player.level() as ServerLevel
+		val current = lobby ?: return "§cNo Galatea lobby active (use /warp galatea)."
+		val index = spawns.indices.minByOrNull { spawns[it].distToCenterSqr(player.position()) } ?: return "§cNo spawn points."
+		val ground = spawns[index]
+		current.shulkers.firstOrNull { it.spawnIndex == index || it.ground == ground }?.let { old ->
+			if (fight?.shulker === old) resetFight(level, level.getEntity(old.entityId) as? Shulker, "Hideonleaf respawned by command")
+			discardEntity(level, old.entityId)
+			current.shulkers.remove(old)
+		}
+		val active = spawnShulker(level, index, ground) ?: return "§cCould not spawn the Hideonleaf."
+		current.shulkers.add(active)
+		val distance = Math.sqrt(ground.above().distToCenterSqr(player.position()))
+		LOGGER.info("[HideonleafSim] Respawned Hideonleaf #{} at {} by command", index, ground.above().toShortString())
+		return "§aHideonleaf #$index respawned at ${ground.above().toShortString()} (${"%.1f".format(distance)} blocks away)."
+	}
+
+	/** `/hlt tp nearest`: puts [player] on a standable block 2–4 blocks from the nearest Hideonleaf, facing it. */
+	fun teleportNearest(player: ServerPlayer): String {
+		val level = player.level() as ServerLevel
+		val current = lobby ?: return "§cNo Galatea lobby active (use /warp galatea)."
+		val target = current.shulkers.minByOrNull { it.center.distanceToSqr(player.position()) } ?: return "§cNo Hideonleafs in this lobby."
+		val cell = target.ground.above()
+		level.getChunk(cell.x shr 4, cell.z shr 4)
+		var best: BlockPos? = null
+		var bestScore = Double.MAX_VALUE
+		for (dx in -TP_MAX_DISTANCE..TP_MAX_DISTANCE) {
+			for (dz in -TP_MAX_DISTANCE..TP_MAX_DISTANCE) {
+				val ring = maxOf(Math.abs(dx), Math.abs(dz))
+				if (ring < TP_MIN_DISTANCE) continue
+				for (dy in -2..2) {
+					val feet = cell.offset(dx, dy, dz)
+					if (!TestWorld.isStandable(level, feet)) continue
+					// Prefer about three blocks away and level with the shell.
+					val score = Math.abs(ring - 3) * 2.0 + Math.abs(dy)
+					if (score < bestScore) {
+						bestScore = score
+						best = feet
+					}
+				}
+			}
+		}
+		val feet = best?.let(Vec3::atBottomCenterOf) ?: Vec3(cell.x + 0.5, cell.y + 1.0, cell.z + 0.5)
+		val eye = feet.add(0.0, player.eyeHeight.toDouble(), 0.0)
+		val look = target.center.subtract(eye)
+		val yaw = (Math.toDegrees(Math.atan2(-look.x, look.z))).toFloat()
+		val pitch = (Math.toDegrees(-Math.atan2(look.y, Math.hypot(look.x, look.z)))).toFloat()
+		player.teleportTo(level, feet.x, feet.y, feet.z, emptySet(), yaw, pitch, false)
+		player.resetFallDistance()
+		LOGGER.info("[HideonleafSim] {} teleported to {} next to Hideonleaf #{}", player.plainTextName, fmt(feet), target.spawnIndex)
+		val where = if (best == null) " §e(on top: no free spot nearby)" else ""
+		return "§aTeleported next to Hideonleaf #${target.spawnIndex} at ${cell.toShortString()}.$where"
+	}
+
 	// ── Shulkers ────────────────────────────────────────────────────────
 
 	private fun spawnShulker(level: ServerLevel, spawnIndex: Int, ground: BlockPos): ActiveShulker? {
@@ -417,11 +559,11 @@ object HideonleafSimulation {
 	/**
 	 * Measured on Hypixel: standing inside the shell never opens it. Once the player is on or above its top (the
 	 * jump out of it, even mid-air) the shell opens at the next check, and checks run only every
-	 * [TRIGGER_CHECK_INTERVAL] ticks, so the delay after the jump varies (5–11 ticks recorded).
+	 * [SimSettings.TRIGGER_INTERVAL] ticks, so the delay after the jump varies (5–11 ticks recorded).
 	 */
 	private fun checkFightTriggers(server: MinecraftServer, level: ServerLevel, now: Int) {
 		val current = lobby ?: return
-		if (now % TRIGGER_CHECK_INTERVAL != 0) return
+		if (now % SimSettings.TRIGGER_INTERVAL.value != 0) return
 		for (player in server.playerList.players) {
 			if (player.isSpectator || player.level() != level) continue
 			for (active in current.shulkers) {
@@ -433,6 +575,11 @@ object HideonleafSimulation {
 					player.plainTextName, active.spawnIndex, active.ground.above().toShortString(), fmt(player.position()),
 					player.onGround(), current.serverName,
 				)
+				if (SimSettings.TRIGGER_DEBUG.value) {
+					player.sendSystemMessage(Component.literal(
+						"§8[sim] §7Fight armed at #${active.spawnIndex} (tick $now, first bullet in ${SimSettings.FIRST_BULLET_DELAY.value} ticks)",
+					))
+				}
 				return
 			}
 		}
@@ -454,13 +601,14 @@ object HideonleafSimulation {
 			return
 		}
 		val center = current.shulker.center
-		if (player.position().distanceTo(center) > FIGHT_RESET_DISTANCE) {
-			resetFight(level, shulker, "player moved more than ${FIGHT_RESET_DISTANCE.toInt()} blocks away")
+		val resetDistance = SimSettings.FIGHT_RESET_DISTANCE.value
+		if (player.position().distanceTo(center) > resetDistance) {
+			resetFight(level, shulker, "player moved more than $resetDistance blocks away")
 			return
 		}
 
 		if (!current.opened) {
-			setPeek(shulker, OPEN_PEEK)
+			setPeek(shulker, SimSettings.OPEN_PEEK.value)
 			current.opened = true
 			LOGGER.info("[HideonleafSim] Hideonleaf #{} opened", current.shulker.spawnIndex)
 		}
@@ -477,29 +625,33 @@ object HideonleafSimulation {
 			return
 		}
 
-		if (now - bullet.launchTick >= BULLET_LIFETIME_TICKS) {
+		val lifetime = SimSettings.BULLET_LIFETIME.value
+		if (now - bullet.launchTick >= lifetime) {
 			entity.discard()
 			current.bullet = null
-			resolveMiss(level, current, now, "bullet expired after $BULLET_LIFETIME_TICKS ticks")
+			resolveMiss(level, current, now, "bullet expired after $lifetime ticks")
 			return
 		}
 
 		if (bullet.deflected) {
 			val toCenter = center.subtract(bullet.position)
 			val distance = toCenter.length()
-			if (distance > RETURN_HIT_DISTANCE) {
-				bullet.position = bullet.position.add(toCenter.normalize().scale(minOf(DEFLECTED_SPEED, distance)))
+			val hitDistance = SimSettings.RETURN_HIT_DISTANCE.value
+			if (distance > hitDistance) {
+				bullet.position = bullet.position.add(toCenter.normalize().scale(minOf(SimSettings.RETURN_SPEED.value, distance)))
 				placeBullet(entity, bullet.position)
+				debugParticle(level, bullet.position, COLOR_BULLET_BACK)
 			}
-			if (bullet.position.distanceTo(center) <= RETURN_HIT_DISTANCE) {
+			if (bullet.position.distanceTo(center) <= hitDistance) {
 				registerHit(level, player, entity, current, now)
 			}
 			return
 		}
 
-		bullet.position = bullet.position.add(bullet.direction.scale(BULLET_SPEED))
+		bullet.position = bullet.position.add(bullet.direction.scale(SimSettings.BULLET_SPEED.value))
 		placeBullet(entity, bullet.position)
-		if ((now - bullet.launchTick) % TRACE_INTERVAL_TICKS == 0) {
+		debugParticle(level, bullet.position, COLOR_BULLET_OUT)
+		if (SimSettings.VERBOSE_LOG.value && (now - bullet.launchTick) % SimSettings.TRACE_INTERVAL.value == 0) {
 			LOGGER.info(
 				"[HideonleafSim] Bullet #{} at {}: {} blocks from the eyes, {} from the shulker, player feet {}",
 				current.bulletsFired, fmt(bullet.position), "%.2f".format(bullet.position.distanceTo(player.eyePosition)),
@@ -510,12 +662,15 @@ object HideonleafSimulation {
 		// clicked back until it has passed the player.
 		if (!bullet.hitPlayer && bulletHitsPlayer(entity, player)) {
 			bullet.hitPlayer = true
-			val protected = SkyblockItems.hasCowHelmet(player)
-			if (!protected) player.addEffect(MobEffectInstance(MobEffects.LEVITATION, LEVITATION_TICKS))
-			LOGGER.info(
-				"[HideonleafSim] Bullet #{} hit the player at feet {} ({})",
-				current.bulletsFired, fmt(player.position()), if (protected) "Cow Helmet, no levitation" else "levitation",
-			)
+			val effect = when {
+				!SimSettings.LEVITATION_ON_HIT.value -> "levitation off in the sim settings"
+				SkyblockItems.hasCowHelmet(player) -> "Cow Helmet, no levitation"
+				else -> {
+					player.addEffect(MobEffectInstance(MobEffects.LEVITATION, SimSettings.LEVITATION_TICKS.value))
+					"levitation"
+				}
+			}
+			LOGGER.info("[HideonleafSim] Bullet #{} hit the player at feet {} ({})", current.bulletsFired, fmt(player.position()), effect)
 		}
 		if (bullet.position.distanceTo(center) > player.eyePosition.distanceTo(center) + PASS_MARGIN) {
 			entity.discard()
@@ -539,15 +694,15 @@ object HideonleafSimulation {
 		knownEntities.add(entity.uuid)
 		if (!level.addFreshEntity(entity)) {
 			knownEntities.remove(entity.uuid)
-			current.nextBulletTick = now + BULLET_DELAY_TICKS
-			LOGGER.warn("[HideonleafSim] Could not spawn a bullet; retrying in {} ticks", BULLET_DELAY_TICKS)
+			current.nextBulletTick = now + SimSettings.NEXT_BULLET_DELAY.value
+			LOGGER.warn("[HideonleafSim] Could not spawn a bullet; retrying in {} ticks", SimSettings.NEXT_BULLET_DELAY.value)
 			return
 		}
 		current.bulletsFired++
 		current.bullet = Bullet(entity.uuid, start, direction, now)
 		LOGGER.info(
 			"[HideonleafSim] Bullet #{} launched from {} toward {} (hits {}/{})",
-			current.bulletsFired, fmt(start), fmt(target), current.hits, HITS_TO_WIN,
+			current.bulletsFired, fmt(start), fmt(target), current.hits, SimSettings.HITS_TO_WIN.value,
 		)
 	}
 
@@ -563,22 +718,24 @@ object HideonleafSimulation {
 
 	/** A missed bullet doesn't count; if the player is too far away by then the Hideonleaf closes again. */
 	private fun resolveMiss(level: ServerLevel, current: Fight, now: Int, reason: String) {
-		current.nextBulletTick = now + BULLET_DELAY_TICKS
-		LOGGER.info("[HideonleafSim] Bullet #{} missed: {} (hits {}/{})", current.bulletsFired, reason, current.hits, HITS_TO_WIN)
+		current.nextBulletTick = now + SimSettings.NEXT_BULLET_DELAY.value
+		LOGGER.info("[HideonleafSim] Bullet #{} missed: {} (hits {}/{})", current.bulletsFired, reason, current.hits, SimSettings.HITS_TO_WIN.value)
 		val player = level.server.playerList.getPlayer(current.playerId)
-		if (player == null || player.position().distanceTo(current.shulker.center) > MISS_CLOSE_DISTANCE) {
-			resetFight(level, level.getEntity(current.shulker.entityId) as? Shulker, "missed while more than ${MISS_CLOSE_DISTANCE.toInt()} blocks away")
+		val closeDistance = SimSettings.MISS_CLOSE_DISTANCE.value
+		if (player == null || player.position().distanceTo(current.shulker.center) > closeDistance) {
+			resetFight(level, level.getEntity(current.shulker.entityId) as? Shulker, "missed while more than $closeDistance blocks away")
 		}
 	}
 
 	/**
-	 * The deflected bullet reached the shulker. Below [HITS_TO_WIN] the rally goes on: the shulker throws the same
-	 * bullet straight back toward the player's current eye position.
+	 * The deflected bullet reached the shulker. Below [SimSettings.HITS_TO_WIN] the rally goes on: the shulker throws
+	 * the same bullet straight back toward the player's current eye position.
 	 */
 	private fun registerHit(level: ServerLevel, player: ServerPlayer, entity: Entity, current: Fight, now: Int) {
 		current.hits++
-		LOGGER.info("[HideonleafSim] Bullet #{} returned to the Hideonleaf: hit {}/{}", current.bulletsFired, current.hits, HITS_TO_WIN)
-		if (current.hits < HITS_TO_WIN) {
+		val hitsToWin = SimSettings.HITS_TO_WIN.value
+		LOGGER.info("[HideonleafSim] Bullet #{} returned to the Hideonleaf: hit {}/{}", current.bulletsFired, current.hits, hitsToWin)
+		if (current.hits < hitsToWin) {
 			val start = current.shulker.center
 			val target = player.eyePosition
 			val offset = target.subtract(start)
@@ -594,12 +751,16 @@ object HideonleafSimulation {
 		current.bullet = null
 		player.sendSystemMessage(Component.literal("§7Hideonleaf lost the fight..."))
 		player.sendSystemMessage(Component.literal("§aYou caught §fx3 §aHideonleaf Shards!"))
-		lobby?.shulkers?.remove(current.shulker)
-		pendingDespawns.add(PendingDespawn(current.shulker.entityId, now + DESPAWN_DELAY_TICKS))
+		val despawnDelay = SimSettings.DESPAWN_DELAY.value
+		lobby?.let { activeLobby ->
+			activeLobby.shulkers.remove(current.shulker)
+			scheduleRespawn(activeLobby, current.shulker.spawnIndex, now)
+		}
+		pendingDespawns.add(PendingDespawn(current.shulker.entityId, now + despawnDelay))
 		fight = null
 		LOGGER.info(
 			"[HideonleafSim] Fight won by {}: Hideonleaf #{} caught after {} bullets; despawning in {} ticks",
-			player.plainTextName, current.shulker.spawnIndex, current.bulletsFired, DESPAWN_DELAY_TICKS,
+			player.plainTextName, current.shulker.spawnIndex, current.bulletsFired, despawnDelay,
 		)
 		strayBullets.removeIf { stray -> discardEntity(level, stray.entityId); true }
 	}
@@ -613,36 +774,46 @@ object HideonleafSimulation {
 		LOGGER.info("[HideonleafSim] Fight at Hideonleaf #{} reset: {}", current.shulker.spawnIndex, reason)
 	}
 
-	/** Right-click on a bullet (server side). Returns true when the entity is a Hideonleaf bullet. */
+	/**
+	 * Right-click on a bullet (server side). Returns true when the entity is a Hideonleaf bullet. With
+	 * [SimSettings.INPUT_LATENCY] the click is judged when it "arrives", against where the bullet is by then.
+	 */
 	fun onBulletInteract(player: ServerPlayer, entity: Entity): Boolean {
 		if (BULLET_TAG !in entity.entityTags()) return false
-		val current = fight ?: return true
-		val bullet = current.bullet ?: return true
-		if (bullet.entityId != entity.uuid || bullet.deflected) return true
+		val entityId = entity.uuid
+		val held = SkyblockItems.skyblockId(player.mainHandItem).ifEmpty { player.mainHandItem.item.toString() }
+		InputLatency.submit(player, "bullet click") { target, delay -> applyBulletClick(target, entityId, held, delay) }
+		return true
+	}
+
+	private fun applyBulletClick(player: ServerPlayer, entityId: UUID, held: String, delay: Int) {
+		val current = fight ?: return
+		val bullet = current.bullet ?: return
+		if (bullet.entityId != entityId || bullet.deflected) return
 		val now = player.level().server.tickCount
 		val center = current.shulker.center
 		val distance = bullet.position.distanceTo(center)
-		val held = SkyblockItems.skyblockId(player.mainHandItem).ifEmpty { player.mainHandItem.item.toString() }
-		if (distance < TOO_EARLY_DISTANCE) {
+		val tooEarly = SimSettings.TOO_EARLY_DISTANCE.value
+		val lag = if (delay > 0) ", latency $delay ticks" else ""
+		if (distance < tooEarly) {
 			val toCenter = center.subtract(bullet.position)
 			val direction = if (toCenter.lengthSqr() < 1.0E-6) bullet.direction.reverse() else toCenter.normalize()
 			strayBullets.add(StrayBullet(bullet.entityId, bullet.position, direction, distance + STRAY_OVERSHOOT))
 			current.bullet = null
 			LOGGER.info(
-				"[HideonleafSim] {} right-clicked bullet #{} too early ({} < {} blocks from the shulker, held {})",
-				player.plainTextName, current.bulletsFired, "%.2f".format(distance), TOO_EARLY_DISTANCE, held,
+				"[HideonleafSim] {} right-clicked bullet #{} too early ({} < {} blocks from the shulker, held {}{})",
+				player.plainTextName, current.bulletsFired, "%.2f".format(distance), tooEarly, held, lag,
 			)
 			resolveMiss(player.level() as ServerLevel, current, now, "deflected too early, flew through the shulker")
 		} else {
 			bullet.deflected = true
 			bullet.launchTick = now
 			LOGGER.info(
-				"[HideonleafSim] {} deflected bullet #{} at {} blocks from the shulker, {} from the eyes (held {}, feet {})",
+				"[HideonleafSim] {} deflected bullet #{} at {} blocks from the shulker, {} from the eyes (held {}, feet {}{})",
 				player.plainTextName, current.bulletsFired, "%.2f".format(distance),
-				"%.2f".format(bullet.position.distanceTo(player.eyePosition)), held, fmt(player.position()),
+				"%.2f".format(bullet.position.distanceTo(player.eyePosition)), held, fmt(player.position()), lag,
 			)
 		}
-		return true
 	}
 
 	private fun tickStrayBullets(level: ServerLevel) {
@@ -657,10 +828,58 @@ object HideonleafSimulation {
 				iterator.remove()
 				continue
 			}
-			stray.position = stray.position.add(stray.direction.scale(DEFLECTED_SPEED))
-			stray.remaining -= DEFLECTED_SPEED
+			val speed = SimSettings.RETURN_SPEED.value
+			stray.position = stray.position.add(stray.direction.scale(speed))
+			stray.remaining -= speed
 			placeBullet(entity, stray.position)
+			debugParticle(level, stray.position, COLOR_BULLET_STRAY)
 		}
+	}
+
+	// ── Debug visuals ───────────────────────────────────────────────────
+
+	/** One dust particle at a bullet's center when [SimSettings.BULLET_PARTICLES] is on. */
+	private fun debugParticle(level: ServerLevel, center: Vec3, color: Int) {
+		if (!SimSettings.BULLET_PARTICLES.value) return
+		level.sendParticles(DustParticleOptions(color, 0.8f), center.x, center.y, center.z, 1, 0.0, 0.0, 0.0, 0.0)
+	}
+
+	/**
+	 * Outlines the stand-on-top trigger zone of every Hideonleaf near a player: yellow idle, green while a player is
+	 * in it (the next check arms the fight), red for the armed fight.
+	 */
+	private fun drawTriggerDebug(server: MinecraftServer, level: ServerLevel) {
+		val current = lobby ?: return
+		val players = server.playerList.players.filter { it.level() == level && !it.isSpectator }
+		for (active in current.shulkers) {
+			if (players.none { it.position().distanceTo(active.center) <= DEBUG_DRAW_RANGE }) continue
+			val shulker = level.getEntity(active.entityId) as? Shulker ?: continue
+			val box = shulker.boundingBox
+			val zone = AABB(box.minX, box.maxY - TRIGGER_TOUCH_MARGIN, box.minZ, box.maxX, box.maxY + TRIGGER_ABOVE_MARGIN, box.maxZ)
+			val color = when {
+				fight?.shulker === active -> COLOR_TRIGGER_ARMED
+				players.any { standsOn(it, shulker) } -> COLOR_TRIGGER_OCCUPIED
+				else -> COLOR_TRIGGER_IDLE
+			}
+			outline(level, zone, color)
+		}
+	}
+
+	private fun outline(level: ServerLevel, box: AABB, color: Int) {
+		val particle = DustParticleOptions(color, 0.6f)
+		val xs = doubleArrayOf(box.minX, box.maxX)
+		val ys = doubleArrayOf(box.minY, box.maxY)
+		val zs = doubleArrayOf(box.minZ, box.maxZ)
+		fun edge(from: Vec3, to: Vec3) {
+			val steps = maxOf(1, (from.distanceTo(to) / 0.25).toInt())
+			for (i in 0..steps) {
+				val point = from.lerp(to, i / steps.toDouble())
+				level.sendParticles(particle, point.x, point.y, point.z, 1, 0.0, 0.0, 0.0, 0.0)
+			}
+		}
+		for (y in ys) for (z in zs) edge(Vec3(box.minX, y, z), Vec3(box.maxX, y, z))
+		for (x in xs) for (z in zs) edge(Vec3(x, box.minY, z), Vec3(x, box.maxY, z))
+		for (x in xs) for (y in ys) edge(Vec3(x, y, box.minZ), Vec3(x, y, box.maxZ))
 	}
 
 	// ── Entity bookkeeping ──────────────────────────────────────────────
@@ -701,7 +920,7 @@ object HideonleafSimulation {
 		if (current == null) {
 			lines += "§7No Galatea lobby active."
 		} else {
-			lines += "§7Active Hideonleafs: §f${current.shulkers.size}"
+			lines += "§7Active Hideonleafs: §f${current.shulkers.size}§7 (rolled ${current.target})"
 			for (active in current.shulkers) {
 				val entity = level.getEntity(active.entityId)
 				val where = when {
@@ -722,8 +941,10 @@ object HideonleafSimulation {
 				bullet.deflected -> "bullet #${active.bulletsFired} deflected"
 				else -> "bullet #${active.bulletsFired} incoming"
 			}
-			"§7Fight: §f#${active.shulker.spawnIndex}§7, hits §f${active.hits}/$HITS_TO_WIN§7, opened ${active.opened}, $bulletState"
+			"§7Fight: §f#${active.shulker.spawnIndex}§7, hits §f${active.hits}/${SimSettings.HITS_TO_WIN.value}§7, opened ${active.opened}, $bulletState"
 		}
+		val preset = SimSettings.matchingPreset()?.name ?: "custom (${SimSettings.changedSettings().size} changed)"
+		lines += "§7Settings: §f$preset§7, pending respawns ${pendingRespawns.size}, delayed inputs ${InputLatency.pendingCount()}"
 		return lines
 	}
 
