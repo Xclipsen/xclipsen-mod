@@ -4,6 +4,7 @@ import com.mojang.brigadier.arguments.IntegerArgumentType
 import com.mojang.brigadier.arguments.StringArgumentType
 import com.mojang.brigadier.builder.LiteralArgumentBuilder
 import com.mojang.brigadier.context.CommandContext
+import de.xclipsen.ircbridge.foraging.TreeRecorder
 import de.xclipsen.ircbridge.hideonleaf.HideonleafBot
 import de.xclipsen.ircbridge.hideonleaf.HideonleafTelemetry
 import de.xclipsen.ircbridge.minigame.MinigameController
@@ -108,6 +109,7 @@ class XclipsenIrcBridgeClient : ClientModInitializer {
 			HideonleafShardTracker.shutdown()
 			HideonleafBot.shutdown()
 			HideonleafTelemetry.shutdown()
+			TreeRecorder.shutdown()
 			HighClassDiceTrackerFeature.shutdown()
 			MortDoorBarrierFeature.onWorldChange()
 			backendBridge.shutdown()
@@ -157,6 +159,7 @@ class XclipsenIrcBridgeClient : ClientModInitializer {
 			DailiesFeature.onIncomingGameMessage(message, overlay)
 			HideonleafBot.onGameMessage(message, overlay)
 			HideonleafTelemetry.onGameMessage(message, overlay)
+			TreeRecorder.onGameMessage(message, overlay)
 			if (!overlay) WaypointFeature.onChatMessage(message)
 			if (!overlay) ExperimentationTableFeature.onChatMessage(message)
 			if (!overlay) GuiRecorder.onChat(message)
@@ -374,6 +377,7 @@ class XclipsenIrcBridgeClient : ClientModInitializer {
 							.then(ClientCommandManager.literal("entities").executes(::logNearbyEntities))
 							.then(HideonleafScanner.devCommand(::requireDevMode))
 							.then(HideonleafTelemetry.devCommand(::requireDevMode))
+							.then(TreeRecorder.devCommand(::requireDevMode))
 							.then(worldScanCommand())
 							.then(guiRecordCommand())
 							.then(ClientCommandManager.literal("chim").executes(::runDevTest))
@@ -987,6 +991,7 @@ class XclipsenIrcBridgeClient : ClientModInitializer {
 		HideonleafScanner.onEndTick(client)
 		HideonleafBot.onTick(client)
 		HideonleafTelemetry.onTick(client)
+		TreeRecorder.onTick(client)
 		WormholeFinderFeature.onTick(client)
 		AutoSprintFeature.onTick(client)
 		M5Feature.onTick(client)
@@ -1097,6 +1102,7 @@ class XclipsenIrcBridgeClient : ClientModInitializer {
 		ShulkerTracerRenderer.onWorldChange()
 		HideonleafBot.onWorldChange(disconnect = playDisconnect)
 		HideonleafTelemetry.onWorldChange(disconnect = playDisconnect)
+		TreeRecorder.onWorldChange(disconnect = playDisconnect)
 		FloorDropEspFeature.onWorldChange()
 		DuplicoEspFeature.onWorldChange()
 		HideyhoEspFeature.onWorldChange()

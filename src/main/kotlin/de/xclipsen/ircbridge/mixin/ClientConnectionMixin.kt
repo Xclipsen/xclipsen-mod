@@ -5,6 +5,7 @@ import de.xclipsen.ircbridge.PartyFinderFeature
 import de.xclipsen.ircbridge.ProfilesFeature
 import de.xclipsen.ircbridge.ClientSessionLifecycle
 import de.xclipsen.ircbridge.ServerTickTracker
+import de.xclipsen.ircbridge.foraging.TreeRecorder
 import de.xclipsen.ircbridge.hideonleaf.HideonleafBot
 import de.xclipsen.ircbridge.hideonleaf.HideonleafTelemetry
 import io.netty.channel.ChannelHandlerContext
@@ -35,6 +36,7 @@ abstract class ClientConnectionMixin {
 			ci.cancel()
 			return
 		}
+		TreeRecorder.onServerPacket(packet)
 		if (packet is ClientboundPingPacket) {
 			ServerTickTracker.onServerTick()
 		}
