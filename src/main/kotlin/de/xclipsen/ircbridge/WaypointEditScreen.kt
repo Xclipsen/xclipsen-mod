@@ -29,6 +29,7 @@ class WaypointEditScreen(
 	private lateinit var colorButton: XclipsenChipButton
 	private lateinit var alphaField: EditBox
 	private lateinit var enabledToggle: XclipsenToggleButton
+	private lateinit var etherwarpToggle: XclipsenToggleButton
 	private lateinit var cancelButton: XclipsenChipButton
 	private lateinit var saveButton: XclipsenChipButton
 
@@ -53,6 +54,14 @@ class WaypointEditScreen(
 		alphaField = field(formatFloat(working.alpha), 5, "0 - 1")
 		enabledToggle = addRenderableWidget(
 			XclipsenToggleButton({ WaypointScreenUi.onOff(working.enabled) }, { working.enabled }, { working.enabled = it }),
+		)
+		etherwarpToggle = addRenderableWidget(
+			XclipsenToggleButton(
+				{ WaypointScreenUi.onOff(working.etherwarp) },
+				{ working.etherwarp },
+				{ working.etherwarp = it },
+				"Etherwarp target: in an ordered group the Etherwarp waypoint profile action looks at this block and warps on top.",
+			),
 		)
 		cancelButton = addRenderableWidget(XclipsenChipButton.text("Cancel") { onClose() })
 		saveButton = addRenderableWidget(XclipsenChipButton.text(if (creating) "Create" else "Apply", XclipsenChipButton.Style.PRIMARY) { save() })
@@ -123,7 +132,7 @@ class WaypointEditScreen(
 	private fun layoutWidgets() {
 		val frame = form.frame(font, width, height)
 		form.clampScroll(frame)
-		val rows: List<AbstractWidget> = listOf(nameField, xField, yField, zField, colorField, alphaField, enabledToggle)
+		val rows: List<AbstractWidget> = listOf(nameField, xField, yField, zField, colorField, alphaField, enabledToggle, etherwarpToggle)
 		for ((index, widget) in rows.withIndex()) {
 			if (widget === colorField) form.placeWithSide(frame, index, colorField, colorButton) else form.place(frame, index, widget)
 		}
@@ -169,7 +178,7 @@ class WaypointEditScreen(
 
 	private companion object {
 		const val MAX_PANEL_WIDTH = 440
-		const val MAX_PANEL_HEIGHT = 310
-		val LABELS = listOf("Name", "X", "Y", "Z", "Color", "Opacity", "Enabled")
+		const val MAX_PANEL_HEIGHT = 340
+		val LABELS = listOf("Name", "X", "Y", "Z", "Color", "Opacity", "Enabled", "Etherwarp")
 	}
 }

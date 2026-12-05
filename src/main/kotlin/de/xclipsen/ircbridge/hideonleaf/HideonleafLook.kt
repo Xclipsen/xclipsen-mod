@@ -1,5 +1,7 @@
 package de.xclipsen.ircbridge.hideonleaf
 
+import de.xclipsen.ircbridge.automation.HumanRotation
+import de.xclipsen.ircbridge.automation.EtherwarpRays
 import net.minecraft.client.player.LocalPlayer
 import net.minecraft.util.Mth
 import java.util.Random
@@ -10,7 +12,7 @@ import kotlin.math.sqrt
  * Looking around while the bot watches from a scouting vantage: a random sequence of sweeps, glances across, returns
  * to the scouted area and small adjustments, with pauses in between. Every watch draws its own style (preferred sweep
  * side, sweep width, turn pace, pause length), so no two watches look alike. Tick-driven; the turns run through
- * [HideonleafRotation] as loose aims.
+ * [HumanRotation] as loose aims.
  */
 internal object HideonleafLook {
 	private val random = Random()
@@ -35,7 +37,7 @@ internal object HideonleafLook {
 			anchorYaw = player.yRot
 			anchorPitch = 5.0f + random.nextFloat() * 15.0f
 		} else {
-			val rotation = HideonleafRays.rotationTo(player.x, eyeY, player.z, centerX, centerY, centerZ)
+			val rotation = EtherwarpRays.rotationTo(player.x, eyeY, player.z, centerX, centerY, centerZ)
 			anchorYaw = rotation[0]
 			anchorPitch = rotation[1].coerceIn(-20.0f, 45.0f)
 		}
@@ -80,7 +82,7 @@ internal object HideonleafLook {
 		}
 		val pitch = (anchorPitch + (random.nextFloat() - 0.55f) * 24.0f).coerceIn(-35.0f, 60.0f)
 		val turnPace = pace * (0.8f + random.nextFloat() * 0.45f)
-		HideonleafRotation.setTarget(player, anchorYaw + offsetYaw, pitch, slack = HideonleafRotation.LOOK_SLACK, pace = turnPace)
+		HumanRotation.setTarget(player, anchorYaw + offsetYaw, pitch, slack = HumanRotation.LOOK_SLACK, pace = turnPace)
 		glances++
 		// Turn time (about 60 ms + 1 ms per degree, scaled by the pace) plus a pause to look.
 		val turnTicks = ((60.0 + abs(offsetYaw - previous)) * turnPace / 50.0).toInt()

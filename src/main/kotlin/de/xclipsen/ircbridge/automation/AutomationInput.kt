@@ -1,0 +1,117 @@
+package de.xclipsen.ircbridge.automation
+
+import de.xclipsen.ircbridge.HotbarSwapGuard
+import de.xclipsen.ircbridge.mixin.KeyMappingAccessor
+import com.mojang.blaze3d.platform.InputConstants
+import net.fabricmc.fabric.api.client.keymapping.v1.KeyMappingHelper
+import net.minecraft.client.KeyMapping
+import net.minecraft.client.Minecraft
+import net.minecraft.client.player.LocalPlayer
+
+/**
+ * Genuine client inputs for automated hotbar swaps and use clicks: requests are delivered as key presses through the
+ * KeyMapping consumeClick override on the next tick, so vanilla sends its own packets (nothing is spoofed). At most one
+ * slot change per tick and never in the tick of a use click, which together with [HotbarSwapGuard] rules out 0-tick
+ * swaps. While [active], the real use/attack keys are ignored and [sneak] drives the sneak key; inactive, every
+ * override returns -1 (vanilla).
+ */
+internal object AutomationInput {
+	var active = false
+		private set
+	/** Held sneak while active. The Hideonleaf bot drives sneak through its own movement inputs instead. */
+	var sneak = false
+	private var pendingUseClicks = 0
+	private var pendingHotbarSlot = -1
+	private var hotbarRequestTick = -1L
+	private var useClickTick = -1L
+
+	/** [HotbarSwapGuard] tick of the last queued use click, or -1. */
+	val lastUseClickTick: Long
+		get() = useClickTick
+
+	fun activate() {
+		pendingUseClicks = 0
+		pendingHotbarSlot = -1
+		sneak = false
+		active = true
+	}
+
+	fun deactivate() {
+		pendingUseClicks = 0
+		pendingHotbarSlot = -1
+		sneak = false
+		active = false
+	}
+
+	/** Queues one use-key click through the bound use key; consumed by vanilla's keybind handling next tick. */
+	fun clickUse(client: Minecraft): Boolean {
+		if (!active || !canClickThisTick()) return false
+		pendingUseClicks = 1
+		useClickTick = HotbarSwapGuard.currentTick()
+		val key = KeyMappingHelper.getBoundKeyOf(client.options.keyUse)
+		if (key != InputConstants.UNKNOWN) KeyMapping.click(key)
+		return true
+	}
+
+	/**
+	 * Presses hotbar key [slot] once; true when the slot is already held. At most one slot change per tick and never
+	 * in a tick with a use click.
+	 */
+	fun selectHotbar(player: LocalPlayer, slot: Int): Boolean {
+		if (player.inventory.selectedSlot == slot) return true
+		if (!active) return false
+		val tick = HotbarSwapGuard.currentTick()
+		if (hotbarRequestTick == tick || useClickTick == tick || pendingUseClicks > 0 || pendingHotbarSlot >= 0) return false
+		pendingHotbarSlot = slot
+		hotbarRequestTick = tick
+		AutomationDebug.log { "HOTBAR swap requested ${player.inventory.selectedSlot + 1} -> ${slot + 1}" }
+		return false
+	}
+
+	/** A use click may be queued once the held slot has been stable and sent for at least one full tick. */
+	fun canClickThisTick(): Boolean {
+		val tick = HotbarSwapGuard.currentTick()
+		return pendingHotbarSlot < 0 && pendingUseClicks == 0 &&
+			tick - hotbarRequestTick >= 2 && tick - HotbarSwapGuard.lastSlotPacketTick() >= 1
+	}
+
+	fun hasPendingClick(): Boolean = pendingUseClicks > 0
+
+	fun overrideIsDown(mapping: KeyMapping): Int {
+		if (!active) return -1
+		val options = Minecraft.getInstance().options
+		return when {
+			mapping === options.keyShift -> if (sneak) 1 else 0
+			mapping === options.keyUse || mapping === options.keyAttack -> 0
+			else -> -1
+		}
+	}
+
+	fun overrideConsumeClick(mapping: KeyMapping): Int {
+		if (!active) return -1
+		val options = Minecraft.getInstance().options
+		if (mapping === options.keyUse) {
+			drain(mapping)
+			if (pendingUseClicks <= 0) return 0
+			pendingUseClicks--
+			return 1
+		}
+		if (mapping === options.keyAttack) {
+			drain(mapping)
+			return 0
+		}
+		val hotbar = options.keyHotbarSlots
+		for (index in hotbar.indices) {
+			if (hotbar[index] !== mapping) continue
+			drain(mapping)
+			if (pendingHotbarSlot != index) return 0
+			pendingHotbarSlot = -1
+			return 1
+		}
+		return -1
+	}
+
+	private fun drain(mapping: KeyMapping) {
+		(mapping as KeyMappingAccessor).xclipsenSetClickCount(0)
+	}
+}

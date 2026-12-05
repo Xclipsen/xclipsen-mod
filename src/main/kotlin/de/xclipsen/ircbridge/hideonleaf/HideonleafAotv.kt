@@ -1,11 +1,13 @@
 package de.xclipsen.ircbridge.hideonleaf
 
-import de.xclipsen.ircbridge.hideonleaf.HideonleafAotvFlags.BOTTOM_SLAB
-import de.xclipsen.ircbridge.hideonleaf.HideonleafAotvFlags.EXACT
-import de.xclipsen.ircbridge.hideonleaf.HideonleafAotvFlags.FULL_CUBE
-import de.xclipsen.ircbridge.hideonleaf.HideonleafAotvFlags.LANDING_SHAPE
-import de.xclipsen.ircbridge.hideonleaf.HideonleafAotvFlags.PANE
-import de.xclipsen.ircbridge.hideonleaf.HideonleafAotvFlags.PASSABLE
+import de.xclipsen.ircbridge.automation.WarpBlocks
+import de.xclipsen.ircbridge.automation.WarpCells
+import de.xclipsen.ircbridge.automation.TransmissionFlags.BOTTOM_SLAB
+import de.xclipsen.ircbridge.automation.TransmissionFlags.EXACT
+import de.xclipsen.ircbridge.automation.TransmissionFlags.FULL_CUBE
+import de.xclipsen.ircbridge.automation.TransmissionFlags.LANDING_SHAPE
+import de.xclipsen.ircbridge.automation.TransmissionFlags.PANE
+import de.xclipsen.ircbridge.automation.TransmissionFlags.PASSABLE
 import kotlin.math.floor
 
 /**
@@ -18,7 +20,7 @@ import kotlin.math.floor
  */
 internal object HideonleafAotv {
 	fun predict(
-		cells: HideonleafCells,
+		cells: WarpCells,
 		startX: Double,
 		startY: Double,
 		startZ: Double,
@@ -29,7 +31,7 @@ internal object HideonleafAotv {
 		distance: Double,
 	): DoubleArray? {
 		val startCell = cells.info(floor(startX).toInt(), floor(startY).toInt(), floor(startZ).toInt())
-		if (startCell.flags and HideonleafBlocks.UNKNOWN != 0) return null
+		if (startCell.flags and WarpBlocks.UNKNOWN != 0) return null
 
 		val eyeX = startX
 		val eyeY = startY + eyeHeight
@@ -55,7 +57,7 @@ internal object HideonleafAotv {
 				cellY = by
 				cellZ = bz
 				block = cells.info(bx, by, bz)
-				if (block.flags and HideonleafBlocks.UNKNOWN != 0) return null
+				if (block.flags and WarpBlocks.UNKNOWN != 0) return null
 			}
 			if (block.aotv and PASSABLE != 0 || block.aotv and FULL_CUBE != 0) {
 				// Nothing in this cell can stop the march: jump to the last 0.01 sample still inside it. A cell is
@@ -89,7 +91,7 @@ internal object HideonleafAotv {
 			}
 			if (!closeFloorY.isNaN() && y < closeFloorY) break
 			val below = cells.info(tx, ty - 1, tz)
-			if (below.flags and HideonleafBlocks.UNKNOWN != 0) return null
+			if (below.flags and WarpBlocks.UNKNOWN != 0) return null
 			if (below.aotv and PASSABLE == 0 && below.aotv and FULL_CUBE != 0 && py - y < 0.31) {
 				val free = body(cells, x, y, z)
 				if (free == UNKNOWN_RESULT) return null
@@ -167,13 +169,13 @@ internal object HideonleafAotv {
 	}
 
 	/** Whether the 0.6×1.8 body at feet (x, y, z) is free of collision boxes; unknown cells count as blocked. */
-	fun noCollision(cells: HideonleafCells, x: Double, y: Double, z: Double): Boolean = body(cells, x, y, z) == FREE
+	fun noCollision(cells: WarpCells, x: Double, y: Double, z: Double): Boolean = body(cells, x, y, z) == FREE
 
 	/**
 	 * Body test like `noBlockCollision(player, AABB(x-0.3, y, z-0.3, x+0.3, y+1.8, z+0.3))`: strict overlap with the
 	 * collision boxes of every cell the box touches, plus the cell below for shapes taller than a block (fences, walls).
 	 */
-	private fun body(cells: HideonleafCells, x: Double, y: Double, z: Double): Int {
+	private fun body(cells: WarpCells, x: Double, y: Double, z: Double): Int {
 		val minX = x - 0.3
 		val minY = y
 		val minZ = z - 0.3
@@ -184,7 +186,7 @@ internal object HideonleafAotv {
 			for (cy in floor(minY).toInt() - 1..floor(maxY - EPSILON).toInt()) {
 				for (cz in floor(minZ).toInt()..floor(maxZ - EPSILON).toInt()) {
 					val info = cells.info(cx, cy, cz)
-					if (info.flags and HideonleafBlocks.UNKNOWN != 0) return UNKNOWN_RESULT
+					if (info.flags and WarpBlocks.UNKNOWN != 0) return UNKNOWN_RESULT
 					val boxes = info.boxes
 					var index = 0
 					while (index + 5 < boxes.size) {
@@ -207,7 +209,7 @@ internal object HideonleafAotv {
 	 * skipped, full cubes block, landing shapes (chests, slabs, stairs, end portal frames) block when the eye is inside
 	 * one of their boxes or `AABB.clip` finds the segment crossing a face. Unknown cells return [UNKNOWN_RESULT].
 	 */
-	private fun landingRay(cells: HideonleafCells, startX: Double, startY: Double, startZ: Double, targetX: Int, targetY: Int, targetZ: Int): Int {
+	private fun landingRay(cells: WarpCells, startX: Double, startY: Double, startZ: Double, targetX: Int, targetY: Int, targetZ: Int): Int {
 		val endX = targetX + 0.5
 		val endY = targetY + 0.5
 		val endZ = targetZ + 0.5
@@ -260,7 +262,7 @@ internal object HideonleafAotv {
 	}
 
 	private fun landingCell(
-		cells: HideonleafCells,
+		cells: WarpCells,
 		x: Int,
 		y: Int,
 		z: Int,
@@ -272,7 +274,7 @@ internal object HideonleafAotv {
 		endZ: Double,
 	): Int {
 		val info = cells.info(x, y, z)
-		if (info.flags and HideonleafBlocks.UNKNOWN != 0) return UNKNOWN_RESULT
+		if (info.flags and WarpBlocks.UNKNOWN != 0) return UNKNOWN_RESULT
 		if (info.aotv and PASSABLE != 0) return FREE
 		if (info.aotv and FULL_CUBE != 0) return BLOCKED
 		if (info.aotv and LANDING_SHAPE == 0) return FREE

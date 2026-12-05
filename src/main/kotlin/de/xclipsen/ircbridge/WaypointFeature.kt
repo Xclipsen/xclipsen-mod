@@ -63,6 +63,8 @@ class XclipsenWaypoint {
 	@JvmField var colorHex: String = DEFAULT_COLOR
 	@JvmField var alpha: Float = DEFAULT_ALPHA
 	@JvmField var enabled: Boolean = true
+	/** Target block of the etherwarp assist: the profile action looks at it, sneaks and warps on top. */
+	@JvmField var etherwarp: Boolean = false
 
 	fun copy(): XclipsenWaypoint = XclipsenWaypoint().also {
 		it.x = x
@@ -72,6 +74,7 @@ class XclipsenWaypoint {
 		it.colorHex = colorHex
 		it.alpha = alpha
 		it.enabled = enabled
+		it.etherwarp = etherwarp
 	}
 
 	companion object {
@@ -139,6 +142,7 @@ object WaypointFeature {
 		val blue: Float,
 		val alpha: Float,
 		val enabled: Boolean,
+		val etherwarp: Boolean = false,
 	) {
 		val center = Vec3(x + 0.5, y + 0.5, z + 0.5)
 		val box = AABB(x.toDouble(), y.toDouble(), z.toDouble(), x + 1.0, y + 1.0, z + 1.0)
@@ -183,6 +187,7 @@ object WaypointFeature {
 
 	private val runtimeByIsland = EnumMap<IslandType, MutableList<RuntimeGroup>>(IslandType::class.java)
 	private var routeLineChannels = ClientColor.rgbFloatChannels(DEFAULT_RGB)
+	private var etherwarpRgb = DEFAULT_ETHERWARP_RGB
 	private val renderCandidates = ArrayList<RenderCandidate>(MAX_RENDER_MARKERS)
 	private val labelCandidates = ArrayList<RenderCandidate>(MAX_RENDER_LABELS)
 	private val labelMatrix = Matrix4f()
@@ -254,6 +259,7 @@ object WaypointFeature {
 					channels.blue,
 					waypoint.alpha.coerceIn(0f, 1f),
 					waypoint.enabled,
+					waypoint.etherwarp,
 				)
 			}
 			val islandGroups = runtimeByIsland.getOrPut(island) { arrayListOf() }
@@ -270,6 +276,7 @@ object WaypointFeature {
 			)
 		}
 		routeLineChannels = ClientColor.rgbFloatChannels(ClientColor.parseRgb(config.waypointLineColorHex) ?: DEFAULT_RGB)
+		etherwarpRgb = ClientColor.parseRgb(config.waypointEtherwarpColorHex) ?: DEFAULT_ETHERWARP_RGB
 		if (!config.waypointsModuleEnabled) temporaryWaypoint = null
 		invalidateSelection()
 	}
@@ -622,6 +629,73 @@ object WaypointFeature {
 		return PlayerChatLine(sender, plain.substring(separator + 2))
 	}
 
+	/** Next etherwarp target of an ordered route on the current island, or why there is none. */
+	sealed interface EtherwarpLookup {
+		data class Target(
+			val island: IslandType,
+			val groupIndex: Int,
+			val groupName: String,
+			val waypointIndex: Int,
+			/** Route position at lookup time; the landing only advances a route that has not moved since. */
+			val fromIndex: Int,
+			val x: Int,
+			val y: Int,
+			val z: Int,
+		) : EtherwarpLookup
+
+		data class Unavailable(val message: String) : EtherwarpLookup
+	}
+
+	/**
+	 * Among the ordered groups of the current island, the one whose next enabled waypoint is an etherwarp waypoint;
+	 * with several, the nearest next waypoint wins. Unordered groups are ignored.
+	 */
+	fun nextEtherwarpTarget(playerPosition: Vec3): EtherwarpLookup {
+		val config = XclipsenIrcBridgeClient.instance?.config() ?: return EtherwarpLookup.Unavailable("Config is not loaded.")
+		if (!config.waypointsModuleEnabled) return EtherwarpLookup.Unavailable("The Waypoints module is disabled.")
+		if (!config.waypointEtherwarpEnabled) return EtherwarpLookup.Unavailable("The etherwarp assist is disabled in the waypoint options.")
+		val island = LocationTracker.currentIsland
+		if (!LocationTracker.isOnHypixelSkyBlock || !isRenderableIsland(island)) {
+			return EtherwarpLookup.Unavailable("Etherwarp waypoints require a recognized Hypixel SkyBlock island.")
+		}
+		var best: EtherwarpLookup.Target? = null
+		var bestDistance = Double.MAX_VALUE
+		var blockedRoute: String? = null
+		var anyRoute = false
+		runtimeByIsland[island].orEmpty().forEachIndexed { groupIndex, group ->
+			val enabled = group.enabledIndices
+			// A route needs a next waypoint: with a single one, "next" would be the current one again.
+			if (!group.ordered || enabled.size < 2 || enabled.none { group.waypoints[it].etherwarp }) return@forEachIndexed
+			anyRoute = true
+			if (group.currentIndex !in enabled) group.currentIndex = enabled.first()
+			val nextIndex = enabled[(enabled.indexOf(group.currentIndex) + 1) % enabled.size]
+			val next = group.waypoints[nextIndex]
+			if (!next.etherwarp) {
+				if (blockedRoute == null) blockedRoute = group.name
+				return@forEachIndexed
+			}
+			val distance = next.center.distanceToSqr(playerPosition)
+			if (distance < bestDistance) {
+				bestDistance = distance
+				best = EtherwarpLookup.Target(island, groupIndex, group.name, nextIndex, group.currentIndex, next.x, next.y, next.z)
+			}
+		}
+		best?.let { return it }
+		if (blockedRoute != null) return EtherwarpLookup.Unavailable("The next waypoint of '$blockedRoute' is not an etherwarp waypoint; walk there first.")
+		if (!anyRoute) return EtherwarpLookup.Unavailable("No ordered waypoint group with etherwarp waypoints on this island.")
+		return EtherwarpLookup.Unavailable("No etherwarp target available.")
+	}
+
+	/** Moves the route of [target] onto its waypoint after a confirmed etherwarp landing there. */
+	fun markEtherwarpReached(target: EtherwarpLookup.Target) {
+		val group = runtimeByIsland[target.island]?.getOrNull(target.groupIndex) ?: return
+		if (group.name != target.groupName || target.waypointIndex !in group.enabledIndices) return
+		// The auto-advance may already have moved on (skipping past the target); never move the route back.
+		if (group.currentIndex != target.fromIndex) return
+		group.currentIndex = target.waypointIndex
+		invalidateSelection()
+	}
+
 	fun statusLine(): String {
 		val config = XclipsenIrcBridgeClient.instance?.config() ?: return "unavailable"
 		val totalGroups = config.waypointGroups.size
@@ -680,7 +754,9 @@ object WaypointFeature {
 		val nextIndex = enabled[(currentPosition + 1) % enabled.size]
 		val candidates = ArrayList<RenderCandidate>(3)
 		candidates += group.candidate(group.currentIndex, WHITE_RGB, orderedNumber = group.currentIndex + 1)
-		candidates += group.candidate(nextIndex, GREEN_RGB, orderedNumber = nextIndex + 1)
+		// The next target shows in the etherwarp color when the etherwarp assist would warp to it.
+		val nextRgb = if (group.waypoints[nextIndex].etherwarp) etherwarpRgb else GREEN_RGB
+		candidates += group.candidate(nextIndex, nextRgb, orderedNumber = nextIndex + 1)
 		if (enabled.size > 2) {
 			val previousIndex = enabled[(currentPosition - 1 + enabled.size) % enabled.size]
 			candidates += group.candidate(previousIndex, RED_RGB, orderedNumber = previousIndex + 1)
@@ -701,7 +777,7 @@ object WaypointFeature {
 		orderedNumber: Int? = null,
 	): RenderCandidate {
 		val waypoint = waypoints[index]
-		val channels = rgb?.let(ClientColor::rgbFloatChannels)
+		val channels = (rgb ?: etherwarpRgb.takeIf { waypoint.etherwarp })?.let(ClientColor::rgbFloatChannels)
 		return RenderCandidate(
 			waypoint,
 			type,
@@ -984,6 +1060,7 @@ object WaypointFeature {
 			it.colorHex = ClientColor.normalize(source.colorHex, XclipsenWaypoint.DEFAULT_COLOR)
 			it.alpha = source.alpha.takeIf(Float::isFinite)?.coerceIn(0f, 1f) ?: XclipsenWaypoint.DEFAULT_ALPHA
 			it.enabled = source.enabled
+			it.etherwarp = source.etherwarp
 		}
 	}
 
@@ -1143,6 +1220,8 @@ object WaypointFeature {
 	private const val RED_RGB = 0xFF0000
 	private const val WHITE_RGB = 0xFFFFFF
 	private const val GREEN_RGB = 0x00FF00
+	/** Default etherwarp waypoint color (purple, like the Ether Transmission ability); configurable in the options. */
+	private const val DEFAULT_ETHERWARP_RGB = 0xB04DFF
 	private const val TEMPORARY_REMOVE_DISTANCE_SQUARED = 36.0
 	private const val CHAT_PROMPT_DEDUPE_MS = 1_500L
 	private const val GZIP_MAGIC_0: Byte = 0x1f

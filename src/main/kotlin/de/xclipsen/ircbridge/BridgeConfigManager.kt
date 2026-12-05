@@ -385,6 +385,11 @@ class BridgeConfigManager(
 		value.waypointAllowGoingBackwards = normalizedBoolean(value.waypointAllowGoingBackwards)
 		value.waypointActivationRadius = value.waypointActivationRadius.takeIf(Float::isFinite)?.coerceIn(1.0f, 10.0f) ?: 2.0f
 		value.waypointChatEnabled = normalizedBoolean(value.waypointChatEnabled)
+		value.waypointEtherwarpEnabled = normalizedBoolean(value.waypointEtherwarpEnabled)
+		value.waypointEtherwarpColorHex = normalizedHexColor(value.waypointEtherwarpColorHex, "#B04DFF")
+		value.waypointEtherwarpLookMinMs = value.waypointEtherwarpLookMinMs.coerceIn(ETHERWARP_LOOK_MIN_MS, ETHERWARP_LOOK_MAX_MS)
+		value.waypointEtherwarpLookMaxMs = value.waypointEtherwarpLookMaxMs.coerceIn(value.waypointEtherwarpLookMinMs, ETHERWARP_LOOK_MAX_MS)
+		value.waypointEtherwarpOvershoot = normalizedBoolean(value.waypointEtherwarpOvershoot)
 		value.espModuleEnabled = normalizedBoolean(value.espModuleEnabled)
 		value.espRules = EspRule.normalizeRules(value.espRules)
 		value.espCategories = EspCategory.normalize(value.espCategories, value.espRules)
@@ -619,6 +624,8 @@ class BridgeConfigManager(
 		private val DAILY_BACKUP_PATTERN = Regex("config-\\d{4}-\\d{2}-\\d{2}\\.json")
 		private val BACKUP_TIMESTAMP_FORMAT: DateTimeFormatter = DateTimeFormatter.ofPattern("yyyyMMdd-HHmmss")
 		const val WAYPOINT_FORMAT_VERSION = 1
+		const val ETHERWARP_LOOK_MIN_MS = 80
+		const val ETHERWARP_LOOK_MAX_MS = 1500
 		private val GSON: Gson = GsonBuilder().setPrettyPrinting().create()
 		/** Progress that belongs to one Minecraft account and stays in `players/<uuid>.json`. */
 		private val ACCOUNT_FIELDS = setOf(

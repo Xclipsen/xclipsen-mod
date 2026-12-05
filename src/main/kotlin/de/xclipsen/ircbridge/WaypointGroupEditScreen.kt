@@ -22,6 +22,7 @@ class WaypointGroupEditScreen(
 	private lateinit var wallsToggle: XclipsenToggleButton
 	private lateinit var typeButton: XclipsenChipButton
 	private lateinit var hideWithinSlider: XclipsenSlider
+	private lateinit var etherwarpButton: XclipsenChipButton
 	private lateinit var cancelButton: XclipsenChipButton
 	private lateinit var applyButton: XclipsenChipButton
 
@@ -66,6 +67,14 @@ class WaypointGroupEditScreen(
 				{ hideWithinText(it.roundToInt()) },
 			),
 		)
+		etherwarpButton = addRenderableWidget(
+			XclipsenChipButton(
+				::etherwarpText,
+				::toggleAllEtherwarp,
+				tooltip = "Click to mark every waypoint of this group as an etherwarp target, or to clear all marks when all are set.",
+			),
+		)
+		etherwarpButton.active = working.waypoints.isNotEmpty()
 		cancelButton = addRenderableWidget(XclipsenChipButton.text("Cancel") { onClose() })
 		applyButton = addRenderableWidget(XclipsenChipButton.text("Apply", XclipsenChipButton.Style.PRIMARY) { save() })
 		layoutWidgets()
@@ -99,7 +108,7 @@ class WaypointGroupEditScreen(
 	private fun layoutWidgets() {
 		val frame = form.frame(font, width, height)
 		form.clampScroll(frame)
-		val rows: List<AbstractWidget> = listOf(nameField, orderedButton, wallsToggle, typeButton, hideWithinSlider)
+		val rows: List<AbstractWidget> = listOf(nameField, orderedButton, wallsToggle, typeButton, hideWithinSlider, etherwarpButton)
 		for ((index, widget) in rows.withIndex()) form.place(frame, index, widget)
 		XclipsenScreenChrome.layoutFooter(frame.right, frame.bottom, cancelButton, applyButton)
 	}
@@ -117,6 +126,21 @@ class WaypointGroupEditScreen(
 		minecraft.gui.setScreen(parent)
 	}
 
+	private fun etherwarpText(): String {
+		val marked = working.waypoints.count { it.etherwarp }
+		return when {
+			working.waypoints.isEmpty() -> "No waypoints"
+			marked == 0 -> "None · mark all"
+			marked == working.waypoints.size -> "All ${working.waypoints.size} · clear all"
+			else -> "$marked of ${working.waypoints.size} · mark all"
+		}
+	}
+
+	private fun toggleAllEtherwarp() {
+		val mark = working.waypoints.any { !it.etherwarp }
+		working.waypoints.forEach { it.etherwarp = mark }
+	}
+
 	private fun hideWithinText(blocks: Int): String = when (blocks) {
 		0 -> "Off"
 		1 -> "1 block"
@@ -125,7 +149,7 @@ class WaypointGroupEditScreen(
 
 	private companion object {
 		const val MAX_PANEL_WIDTH = 470
-		const val MAX_PANEL_HEIGHT = 230
-		val LABELS = listOf("Group name", "Group type", "Through walls", "Waypoint type", "Hide within")
+		const val MAX_PANEL_HEIGHT = 260
+		val LABELS = listOf("Group name", "Group type", "Through walls", "Waypoint type", "Hide within", "Etherwarp")
 	}
 }

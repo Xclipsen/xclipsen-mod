@@ -1,5 +1,7 @@
 package de.xclipsen.ircbridge.hideonleaf
 
+import de.xclipsen.ircbridge.automation.WarpCells
+import de.xclipsen.ircbridge.automation.EtherwarpRays
 import com.google.gson.Gson
 import com.google.gson.GsonBuilder
 import com.mojang.brigadier.builder.LiteralArgumentBuilder
@@ -98,7 +100,7 @@ internal object HideonleafEscapeCache {
 
 		fun describe(): String =
 			"$kind[${band.name}] ${HideonleafDebug.rot(yaw, pitch)} cell=${HideonleafDebug.cell(landingCell)}" +
-				(if (target != HideonleafRays.NONE) " target=${HideonleafDebug.cell(target)}" else "") +
+				(if (target != EtherwarpRays.NONE) " target=${HideonleafDebug.cell(target)}" else "") +
 				" ok=$successes fail=$failures streak=$streak $source"
 	}
 
@@ -127,7 +129,7 @@ internal object HideonleafEscapeCache {
 	 */
 	fun lookup(
 		spot: Long,
-		cells: HideonleafCells,
+		cells: WarpCells,
 		feetX: Double,
 		feetY: Double,
 		feetZ: Double,
@@ -243,7 +245,7 @@ internal object HideonleafEscapeCache {
 
 	private fun memoryOf(aim: HideonleafEscapeAim, successes: Int, source: String, now: Long): Memory = Memory(
 		aim.kind, Mth.wrapDegrees(aim.yaw), aim.pitch.coerceIn(-90.0f, 90.0f),
-		if (aim.kind == HideonleafStepKind.ETHER) aim.target else HideonleafRays.NONE,
+		if (aim.kind == HideonleafStepKind.ETHER) aim.target else EtherwarpRays.NONE,
 		aim.landingX, aim.landingY, aim.landingZ, aim.band, aim.walkPath?.copyOf(), successes, 0, 0, source, now,
 	)
 
@@ -360,7 +362,7 @@ internal object HideonleafEscapeCache {
 						it.band = memory.band.name
 						it.yaw = memory.yaw
 						it.pitch = memory.pitch
-						it.target = if (memory.target == HideonleafRays.NONE) null else cellArray(memory.target)
+						it.target = if (memory.target == EtherwarpRays.NONE) null else cellArray(memory.target)
 						it.landing = doubleArrayOf(memory.landingX, memory.landingY, memory.landingZ)
 						it.walkPath = memory.walkPath?.map(::cellArray)
 						it.successes = memory.successes
@@ -456,7 +458,7 @@ internal object HideonleafEscapeCache {
 			if (abs(BlockPos.getX(cell) - spotX) > MAX_LANDING_DISTANCE + 1 || abs(BlockPos.getZ(cell) - spotZ) > MAX_LANDING_DISTANCE + 1) return null
 			cell
 		} else {
-			HideonleafRays.NONE
+			EtherwarpRays.NONE
 		}
 		val path = dto.walkPath
 		var walk: LongArray? = null

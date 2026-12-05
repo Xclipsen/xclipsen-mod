@@ -1,4 +1,4 @@
-package de.xclipsen.ircbridge.hideonleaf
+package de.xclipsen.ircbridge.automation
 
 import net.minecraft.core.BlockPos
 import net.minecraft.core.Direction
@@ -62,7 +62,7 @@ import java.util.IdentityHashMap
  * Per-BlockState movement, etherwarp and instant-transmission classification, keyed by a small stable id.
  * Ids are assigned on the client thread (snapshot capture, re-validation); the planner only reads infos by id.
  */
-internal object HideonleafBlocks {
+internal object WarpBlocks {
 	/** Feet or head may occupy the cell (no or negligible collision, not harmful). */
 	const val PASSABLE = 1
 	/** The block can be stood on (collision top between 0.5 and 1.0, not harmful). */
@@ -83,14 +83,14 @@ internal object HideonleafBlocks {
 	private const val SOLID_FALLBACK_ID = 1
 	private val FULL_BOX = doubleArrayOf(0.0, 0.0, 0.0, 1.0, 1.0, 1.0)
 
-	val UNKNOWN_INFO = HideonleafBlockInfo(UNKNOWN or CLEARANCE_BLOCK, 0, FULL_BOX, "unknown")
-	private val AIR_INFO = HideonleafBlockInfo(AIR, HideonleafAotvFlags.PASSABLE, DoubleArray(0), "air")
-	private val SOLID_INFO = HideonleafBlockInfo(SUPPORT or CLEARANCE_BLOCK, HideonleafAotvFlags.FULL_CUBE, FULL_BOX, "solid")
+	val UNKNOWN_INFO = WarpBlockInfo(UNKNOWN or CLEARANCE_BLOCK, 0, FULL_BOX, "unknown")
+	private val AIR_INFO = WarpBlockInfo(AIR, TransmissionFlags.PASSABLE, DoubleArray(0), "air")
+	private val SOLID_INFO = WarpBlockInfo(SUPPORT or CLEARANCE_BLOCK, TransmissionFlags.FULL_CUBE, FULL_BOX, "solid")
 	private val ids = IdentityHashMap<BlockState, Int>()
 
 	/** Append-only, replaced on growth; ids published in a section are always present in the array read after it. */
 	@Volatile
-	private var infos: Array<HideonleafBlockInfo?> = arrayOfNulls<HideonleafBlockInfo>(256).also {
+	private var infos: Array<WarpBlockInfo?> = arrayOfNulls<WarpBlockInfo>(256).also {
 		it[0] = AIR_INFO
 		it[SOLID_FALLBACK_ID] = SOLID_INFO
 	}
@@ -112,13 +112,13 @@ internal object HideonleafBlocks {
 	}
 
 	/** Any thread: the classification of an id returned by [id]. */
-	fun info(id: Int): HideonleafBlockInfo = infos.getOrNull(id) ?: UNKNOWN_INFO
+	fun info(id: Int): WarpBlockInfo = infos.getOrNull(id) ?: UNKNOWN_INFO
 
 	fun flags(state: BlockState): Int = info(id(state)).flags
 
-	fun info(state: BlockState): HideonleafBlockInfo = info(id(state))
+	fun info(state: BlockState): WarpBlockInfo = info(id(state))
 
-	private fun classify(state: BlockState): HideonleafBlockInfo {
+	private fun classify(state: BlockState): WarpBlockInfo {
 		val block = state.block
 		val shape = try {
 			state.getCollisionShape(EmptyBlockGetter.INSTANCE, BlockPos.ZERO)
@@ -163,23 +163,23 @@ internal object HideonleafBlocks {
 		var aotv = 0
 		// Transmission cell rules of the sim: carpets count as shapeless, ladders and snow layers as passable.
 		val carpet = block is CarpetBlock
-		if (carpet || boxes.isEmpty() || block is LadderBlock || block is SnowLayerBlock) aotv = aotv or HideonleafAotvFlags.PASSABLE
-		if (isFullCube(boxes)) aotv = aotv or HideonleafAotvFlags.FULL_CUBE
-		if (block is SlabBlock && state.getValue(SlabBlock.TYPE) == SlabType.BOTTOM) aotv = aotv or HideonleafAotvFlags.BOTTOM_SLAB
+		if (carpet || boxes.isEmpty() || block is LadderBlock || block is SnowLayerBlock) aotv = aotv or TransmissionFlags.PASSABLE
+		if (isFullCube(boxes)) aotv = aotv or TransmissionFlags.FULL_CUBE
+		if (block is SlabBlock && state.getValue(SlabBlock.TYPE) == SlabType.BOTTOM) aotv = aotv or TransmissionFlags.BOTTOM_SLAB
 		if (state.`is`(Blocks.CHEST) || state.`is`(Blocks.TRAPPED_CHEST) || state.`is`(Blocks.ENDER_CHEST) ||
 			block is SlabBlock || state.`is`(Blocks.END_PORTAL_FRAME) || block is StairBlock
 		) {
-			aotv = aotv or HideonleafAotvFlags.LANDING_SHAPE
+			aotv = aotv or TransmissionFlags.LANDING_SHAPE
 		}
-		if (state.`is`(Blocks.GLASS_PANE) || block is StainedGlassPaneBlock) aotv = aotv or HideonleafAotvFlags.PANE
-		if (block is IronBarsBlock) aotv = aotv or HideonleafAotvFlags.BARS
-		if (block is StairBlock || block is FenceBlock) aotv = aotv or HideonleafAotvFlags.EXACT
+		if (state.`is`(Blocks.GLASS_PANE) || block is StainedGlassPaneBlock) aotv = aotv or TransmissionFlags.PANE
+		if (block is IronBarsBlock) aotv = aotv or TransmissionFlags.BARS
+		if (block is StairBlock || block is FenceBlock) aotv = aotv or TransmissionFlags.EXACT
 		var index = 4
 		while (index < boxes.size) {
-			if (boxes[index] > 1.0) aotv = aotv or HideonleafAotvFlags.TALL
+			if (boxes[index] > 1.0) aotv = aotv or TransmissionFlags.TALL
 			index += 6
 		}
-		return HideonleafBlockInfo(flags, aotv, boxes, BuiltInRegistries.BLOCK.getKey(block).path)
+		return WarpBlockInfo(flags, aotv, boxes, BuiltInRegistries.BLOCK.getKey(block).path)
 	}
 
 	private fun isFullCube(boxes: DoubleArray): Boolean {
@@ -220,7 +220,7 @@ internal object HideonleafBlocks {
  * Classification of one block state: movement/etherwarp [flags], transmission [aotv] flags, real collision boxes
  * (empty collision context), their highest [top] and the block id [name] for debug output.
  */
-internal class HideonleafBlockInfo(val flags: Int, val aotv: Int, val boxes: DoubleArray, val name: String = "?") {
+internal class WarpBlockInfo(val flags: Int, val aotv: Int, val boxes: DoubleArray, val name: String = "?") {
 	/** Highest collision box top (0 without collision): where feet rest on this block, relative to its cell. */
 	val top: Double = run {
 		var max = 0.0
@@ -234,7 +234,7 @@ internal class HideonleafBlockInfo(val flags: Int, val aotv: Int, val boxes: Dou
 }
 
 /** Instant-transmission traits of a block, mirroring the shizo AotvUtils collision cell. */
-internal object HideonleafAotvFlags {
+internal object TransmissionFlags {
 	const val PASSABLE = 1
 	const val FULL_CUBE = 2
 	const val BOTTOM_SLAB = 4
@@ -245,9 +245,9 @@ internal object HideonleafAotvFlags {
 	const val TALL = 128
 }
 
-/** Read-only cell access used by rays and the planner; unknown cells return [HideonleafBlocks.UNKNOWN_INFO]. */
-internal fun interface HideonleafCells {
-	fun info(x: Int, y: Int, z: Int): HideonleafBlockInfo
+/** Read-only cell access used by rays and the planner; unknown cells return [WarpBlocks.UNKNOWN_INFO]. */
+internal fun interface WarpCells {
+	fun info(x: Int, y: Int, z: Int): WarpBlockInfo
 
 	fun flags(x: Int, y: Int, z: Int): Int = info(x, y, z).flags
 }

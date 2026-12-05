@@ -1,5 +1,6 @@
 package de.xclipsen.ircbridge.mixin
 
+import de.xclipsen.ircbridge.EtherwarpWaypointAssist
 import de.xclipsen.ircbridge.MousematFeature
 import de.xclipsen.ircbridge.PartyFinderFeature
 import de.xclipsen.ircbridge.ProfilesFeature
@@ -41,6 +42,7 @@ abstract class ClientConnectionMixin {
 		if (packet is ClientboundPlayerPositionPacket) {
 			MousematFeature.onServerTeleport()
 			HideonleafBot.onServerTeleport()
+			EtherwarpWaypointAssist.onServerTeleport()
 			HideonleafTelemetry.onPositionPacket(packet)
 		}
 		when (packet) {

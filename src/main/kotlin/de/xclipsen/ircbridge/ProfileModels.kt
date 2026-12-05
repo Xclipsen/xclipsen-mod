@@ -5,6 +5,7 @@ class ActivityProfile() {
 	@JvmField var name: String = ""
 	@JvmField var commandBindings: MutableList<ProfileCommandBinding> = mutableListOf()
 	@JvmField var loadoutBindings: MutableList<ProfileLoadoutBinding> = mutableListOf()
+	@JvmField var actionBindings: MutableList<ProfileActionBinding> = mutableListOf()
 	/** [IslandType] names; entering one of these islands makes this profile the active one. */
 	@JvmField var autoIslands: MutableList<String> = mutableListOf()
 
@@ -13,6 +14,7 @@ class ActivityProfile() {
 		it.name = name
 		it.commandBindings = commandBindings.map(ProfileCommandBinding::copy).toMutableList()
 		it.loadoutBindings = loadoutBindings.map(ProfileLoadoutBinding::copy).toMutableList()
+		it.actionBindings = actionBindings.map(ProfileActionBinding::copy).toMutableList()
 		it.autoIslands = autoIslands.toMutableList()
 	}
 }
@@ -33,6 +35,26 @@ class ProfileLoadoutBinding() {
 
 	fun copy(): ProfileLoadoutBinding = ProfileLoadoutBinding().also {
 		it.loadoutSlot = loadoutSlot
+		it.key = key
+	}
+}
+
+/** Mod actions a profile key can trigger with no menu open; persisted by [name]. */
+enum class ProfileAction(val displayName: String) {
+	ETHERWARP_WAYPOINT("Etherwarp waypoint"),
+	;
+
+	companion object {
+		fun from(value: String?): ProfileAction? = entries.firstOrNull { it.name == value }
+	}
+}
+
+class ProfileActionBinding() {
+	@JvmField var action: String = ""
+	@JvmField var key: String = ""
+
+	fun copy(): ProfileActionBinding = ProfileActionBinding().also {
+		it.action = action
 		it.key = key
 	}
 }

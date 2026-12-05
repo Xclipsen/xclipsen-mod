@@ -1,5 +1,8 @@
 package de.xclipsen.ircbridge.hideonleaf
 
+import de.xclipsen.ircbridge.automation.WarpBlocks
+import de.xclipsen.ircbridge.automation.WarpBlockInfo
+import de.xclipsen.ircbridge.automation.WarpCells
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientChunkEvents
 import net.minecraft.client.multiplayer.ClientLevel
 import net.minecraft.core.BlockPos
@@ -12,7 +15,7 @@ import java.util.concurrent.ConcurrentHashMap
 /**
  * Immutable per-section copies of block classification ids around the player, captured on the client thread with a
  * per-tick budget. The planner thread only reads the published byte arrays; it never touches the client level.
- * Unknown (not yet captured or unloaded) sections read as [HideonleafBlocks.UNKNOWN].
+ * Unknown (not yet captured or unloaded) sections read as [WarpBlocks.UNKNOWN].
  */
 internal object HideonleafWorldSnapshot {
 	private val EMPTY_SECTION = ShortArray(0)
@@ -166,7 +169,7 @@ internal object HideonleafWorldSnapshot {
 		for (y in 0 until 16) {
 			for (z in 0 until 16) {
 				for (x in 0 until 16) {
-					ids[cell++] = HideonleafBlocks.id(section.getBlockState(x, y, z)).toShort()
+					ids[cell++] = WarpBlocks.id(section.getBlockState(x, y, z)).toShort()
 				}
 			}
 		}
@@ -207,13 +210,13 @@ internal class HideonleafSnapshotView(
 	private val emptySection: ShortArray,
 	private val minY: Int,
 	private val maxY: Int,
-) : HideonleafCells {
+) : WarpCells {
 	private var lastKey = Long.MIN_VALUE
 	private var lastSection: ShortArray? = null
 
-	override fun info(x: Int, y: Int, z: Int): HideonleafBlockInfo {
-		if (y < minY) return HideonleafBlocks.UNKNOWN_INFO
-		if (y >= maxY) return HideonleafBlocks.info(0)
+	override fun info(x: Int, y: Int, z: Int): WarpBlockInfo {
+		if (y < minY) return WarpBlocks.UNKNOWN_INFO
+		if (y >= maxY) return WarpBlocks.info(0)
 		val key = SectionPos.asLong(x shr 4, y shr 4, z shr 4)
 		val section = if (key == lastKey) {
 			lastSection
@@ -222,8 +225,8 @@ internal class HideonleafSnapshotView(
 			lastKey = key
 			lastSection = found
 			found
-		} ?: return HideonleafBlocks.UNKNOWN_INFO
-		if (section === emptySection) return HideonleafBlocks.info(0)
-		return HideonleafBlocks.info(section[((y and 15) shl 8) or ((z and 15) shl 4) or (x and 15)].toInt())
+		} ?: return WarpBlocks.UNKNOWN_INFO
+		if (section === emptySection) return WarpBlocks.info(0)
+		return WarpBlocks.info(section[((y and 15) shl 8) or ((z and 15) shl 4) or (x and 15)].toInt())
 	}
 }

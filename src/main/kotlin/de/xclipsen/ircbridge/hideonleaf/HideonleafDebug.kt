@@ -1,5 +1,8 @@
 package de.xclipsen.ircbridge.hideonleaf
 
+import de.xclipsen.ircbridge.automation.WarpBlocks
+import de.xclipsen.ircbridge.automation.WarpCells
+import de.xclipsen.ircbridge.automation.EtherwarpRays
 import de.xclipsen.ircbridge.HotbarSwapGuard
 import net.minecraft.client.player.LocalPlayer
 import net.minecraft.core.BlockPos
@@ -28,6 +31,16 @@ internal object HideonleafDebug {
 
 	fun set(on: Boolean) {
 		manual = on
+	}
+
+	/** Routes the shared automation helpers' trace (rotation, hotbar swaps) into this log while the bot runs. */
+	val automationSink = object : de.xclipsen.ircbridge.automation.AutomationDebug.Sink {
+		override val enabled: Boolean
+			get() = this@HideonleafDebug.enabled
+
+		override fun write(message: String) = this@HideonleafDebug.write(message)
+
+		override fun writeThrottled(key: String, interval: Int, text: String) = this@HideonleafDebug.writeThrottled(key, interval, text)
 	}
 
 	fun statusText(): String = "${if (enabled) "on" else "off"}/${if (manual == null) "auto" else "manual"}"
@@ -140,10 +153,10 @@ internal object HideonleafDebug {
 	// ── Etherwarp diagnosis ───────────────────────────────────────────
 
 	/**
-	 * Debug-only re-walk of the [HideonleafRays.etherwarpTarget] voxel ray that explains its result: the hit, or why
+	 * Debug-only re-walk of the [EtherwarpRays.etherwarpTarget] voxel ray that explains its result: the hit, or why
 	 * there is none ("ray ended after N cells without a solid block", "unloaded", "blocked clearance at ...").
 	 */
-	fun explainEtherwarp(cells: HideonleafCells, x0: Double, y0: Double, z0: Double, dx: Double, dy: Double, dz: Double, range: Double): String {
+	fun explainEtherwarp(cells: WarpCells, x0: Double, y0: Double, z0: Double, dx: Double, dy: Double, dz: Double, range: Double): String {
 		val x1 = x0 + dx * range
 		val y1 = y0 + dy * range
 		val z1 = z0 + dz * range
@@ -171,12 +184,12 @@ internal object HideonleafDebug {
 		for (index in 0 until 1000) {
 			val flags = cells.flags(x, y, z)
 			val here = "[$x,$y,$z]"
-			if (flags and HideonleafBlocks.UNKNOWN != 0) return "unknown/unloaded cell $here after ${index + 1} cells"
-			if (flags and HideonleafBlocks.ETHER_PASS == 0) {
-				if (flags and HideonleafBlocks.NO_TARGET != 0) return "interactable block $here (bot never targets it)"
-				val feetY = y + if (flags and HideonleafBlocks.TALL != 0) 2 else 1
+			if (flags and WarpBlocks.UNKNOWN != 0) return "unknown/unloaded cell $here after ${index + 1} cells"
+			if (flags and WarpBlocks.ETHER_PASS == 0) {
+				if (flags and WarpBlocks.NO_TARGET != 0) return "interactable block $here (bot never targets it)"
+				val feetY = y + if (flags and WarpBlocks.TALL != 0) 2 else 1
 				val clearance = cells.flags(x, feetY, z) or cells.flags(x, feetY + 1, z)
-				if (clearance and (HideonleafBlocks.CLEARANCE_BLOCK or HideonleafBlocks.UNKNOWN) != 0) {
+				if (clearance and (WarpBlocks.CLEARANCE_BLOCK or WarpBlocks.UNKNOWN) != 0) {
 					return "hit $here but blocked clearance at [$x,$feetY..${feetY + 1},$z]"
 				}
 				val cx = x + 0.5 - x0
@@ -216,5 +229,5 @@ internal object HideonleafDebug {
 	fun rot(yaw: Float, pitch: Float): String = "${a1(yaw)}/${a1(pitch)}"
 
 	fun cell(pos: Long): String =
-		if (pos == HideonleafRays.NONE) "none" else "[${BlockPos.getX(pos)},${BlockPos.getY(pos)},${BlockPos.getZ(pos)}]"
+		if (pos == EtherwarpRays.NONE) "none" else "[${BlockPos.getX(pos)},${BlockPos.getY(pos)},${BlockPos.getZ(pos)}]"
 }
