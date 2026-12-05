@@ -176,7 +176,16 @@ object SimSettings {
 	val RESPAWN_DELAY = int("respawnDelay", Category.LOBBY, 200, 0, 12_000, "ticks", "Delay before an auto-respawned Hideonleaf appears.")
 
 	/** Test helper, not Hypixel behavior: every spawn point holds a Hideonleaf, caught ones return to the same spot. */
-	val ALL_SPAWNS = bool("allSpawns", Category.LOBBY, false, "A Hideonleaf at every spawn point in every lobby; a caught one comes back at its spot after respawnDelay.")
+	val ALL_SPAWNS = bool("allSpawns", Category.LOBBY, false, "Every spawn point rolls allSpawnsChance for a Hideonleaf in every lobby; empty and caught spots roll again after allSpawnsRespawnDelay.")
+
+	/** With [ALL_SPAWNS]: chance per spot and roll that it holds a Hideonleaf; an empty spot rolls again after the respawn delay. */
+	val ALL_SPAWNS_CHANCE = double("allSpawnsChance", Category.LOBBY, 0.5, 0.0, 1.0, "", "With allSpawns: chance that a spawn point is filled (rolled per lobby and again after each respawn delay).")
+
+	/**
+	 * With [ALL_SPAWNS]: how long a caught Hideonleaf's spot stays empty. Hypixel does not refill a spot quickly, and a
+	 * short delay let the bot farm the same few nearby spots over and over. Not measured; 2 minutes by default.
+	 */
+	val ALL_SPAWNS_RESPAWN_DELAY = int("allSpawnsRespawnDelay", Category.LOBBY, 2400, 0, 72_000, "ticks", "With allSpawns: ticks until a caught Hideonleaf comes back at its spot.")
 
 	/** Hypixel lobbies showed 3–6 Hideonleafs at once. */
 	val MIN_ACTIVE = int("minActive", Category.LOBBY, 3, 0, 32, "", "Fewest Hideonleafs a new lobby rolls (capped by the spawn point count).")

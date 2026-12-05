@@ -36,10 +36,10 @@ internal class HideonleafEscapeAim(
 
 /**
  * Escape teleport out of a Hideonleaf's cell, tried band by band until one works:
- * 1. [STRICT]: 3–5.5 blocks, same level or lower, line of sight (a close fight position: every block farther adds about
+ * 1. [STRICT]: 3.3–5.5 blocks, same level or lower, line of sight (a close fight position: every block farther adds about
  *    10 ticks per bullet round trip), instant transmission first, then etherwarp;
- * 2. [WIDE]: 2.8–7 blocks and up to one cell higher (instant transmission), then [ETHER_WIDE]: an etherwarp 3–8 blocks;
- * 3. [ANY]: 2.8–10 blocks, up to one cell higher, no line of sight. Only when nothing at all qualifies is there no escape.
+ * 2. [WIDE]: 3.2–7 blocks and up to one cell higher (instant transmission), then [ETHER_WIDE]: an etherwarp 3.3–8 blocks;
+ * 3. [ANY]: 3.2–10 blocks, up to one cell higher, no line of sight. Only when nothing at all qualifies is there no escape.
  *
  * The instant-transmission grid (32 yaws × 14 pitches, the yaws next to the current look first) is predicted once per
  * search and scored per band. Candidates score by distance to [IDEAL_DISTANCE] (a close fight position keeps every
@@ -51,10 +51,10 @@ internal class HideonleafEscapeAim(
  * [BUDGET_NANOS]; whatever was found until then is used, unchecked robustness counting as fragile.
  */
 internal object HideonleafEscape {
-	val STRICT = HideonleafEscapeBand("strict", 3.0, 5.5, 0, true)
-	val WIDE = HideonleafEscapeBand("wide", 2.8, 7.0, 1, true)
-	val ETHER_WIDE = HideonleafEscapeBand("ether-wide", 3.0, 8.0, 1, true)
-	val ANY = HideonleafEscapeBand("any", 2.8, 10.0, 1, false)
+	val STRICT = HideonleafEscapeBand("strict", 3.3, 5.5, 0, true)
+	val WIDE = HideonleafEscapeBand("wide", 3.2, 7.0, 1, true)
+	val ETHER_WIDE = HideonleafEscapeBand("ether-wide", 3.3, 8.0, 1, true)
+	val ANY = HideonleafEscapeBand("any", 3.2, 10.0, 1, false)
 
 	/** Debug summary of the last [find]: time, predicted grid size and whether the budget ran out. */
 	var lastStats = "none"
@@ -323,9 +323,9 @@ internal object HideonleafEscape {
 
 	/**
 	 * Preferred horizontal landing distance: close to the shell (recorded fights stood about 3–4 blocks away) yet
-	 * far enough above the 3-block minimum that the ±2° robustness check still lands within the band.
+	 * far enough above the 3.3-block minimum that the ±2° robustness check still lands within the band.
 	 */
-	private const val IDEAL_DISTANCE = 3.6
+	private const val IDEAL_DISTANCE = 3.8
 	/** Landings farther than this pay [FAR_COST] per block on top of the distance error. */
 	private const val CLOSE_MAX_DISTANCE = 4.3
 	private const val FAR_COST = 1.0

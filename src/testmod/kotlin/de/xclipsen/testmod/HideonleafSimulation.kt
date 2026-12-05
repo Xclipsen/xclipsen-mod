@@ -342,10 +342,22 @@ object HideonleafSimulation {
 		serverName = nextGalateaServer()
 		island = LocationBridge.Island.GALATEA
 		val (low, high) = activeRange()
-		val count = if (SimSettings.ALL_SPAWNS.value) spawns.size else minOf(spawns.size, random.nextInt(low, high + 1))
-		val picks = spawns.indices.shuffled(random).take(count)
+		val allSpawns = SimSettings.ALL_SPAWNS.value
+		val picks = if (allSpawns) {
+			spawns.indices.filter { random.nextDouble() < SimSettings.ALL_SPAWNS_CHANCE.value }
+		} else {
+			spawns.indices.shuffled(random).take(minOf(spawns.size, random.nextInt(low, high + 1)))
+		}
+		val count = if (allSpawns) spawns.size else picks.size
 		val shulkers = picks.mapNotNull { index -> spawnShulker(level, index, spawns[index]) }.toMutableList()
-		lobby = Lobby(lobbyCounter, serverName, count, shulkers)
+		val newLobby = Lobby(lobbyCounter, serverName, count, shulkers)
+		lobby = newLobby
+		if (allSpawns) {
+			// Empty spots roll again later, so the lobby slowly changes instead of staying fixed.
+			val delay = SimSettings.ALL_SPAWNS_RESPAWN_DELAY.value
+			val now = server.tickCount
+			spawns.indices.filter { it !in picks }.forEach { pendingRespawns.add(PendingRespawn(newLobby.id, now + delay + random.nextInt(delay / 2 + 1), it)) }
+		}
 		LOGGER.info("[HideonleafSim] Lobby #{} on {} ({}): {} Hideonleafs", lobbyCounter, serverName, reason, shulkers.size)
 		shulkers.forEach { LOGGER.info("[HideonleafSim]   Hideonleaf spawn #{} at {}", it.spawnIndex, it.ground.above().toShortString()) }
 	}
@@ -437,7 +449,7 @@ object HideonleafSimulation {
 	private fun scheduleRespawn(current: Lobby, emptiedSpawn: Int, now: Int) {
 		if (!SimSettings.AUTO_RESPAWN.value && !SimSettings.ALL_SPAWNS.value) return
 		// With allSpawns the old entity must be gone (despawnDelay) before its spot is refilled.
-		val delay = if (SimSettings.ALL_SPAWNS.value) maxOf(SimSettings.RESPAWN_DELAY.value, SimSettings.DESPAWN_DELAY.value + 1) else SimSettings.RESPAWN_DELAY.value
+		val delay = if (SimSettings.ALL_SPAWNS.value) maxOf(SimSettings.ALL_SPAWNS_RESPAWN_DELAY.value, SimSettings.DESPAWN_DELAY.value + 1) else SimSettings.RESPAWN_DELAY.value
 		pendingRespawns.add(PendingRespawn(current.id, now + delay, emptiedSpawn))
 		LOGGER.info("[HideonleafSim] Auto-respawn of a Hideonleaf in {} ticks", delay)
 	}
@@ -445,9 +457,14 @@ object HideonleafSimulation {
 	private fun processRespawns(level: ServerLevel, now: Int) {
 		if (pendingRespawns.isEmpty()) return
 		val current = lobby
+		val rerolls = mutableListOf<PendingRespawn>()
 		pendingRespawns.removeIf { respawn ->
 			if (current == null || respawn.lobbyId != current.id) return@removeIf true
 			if (now < respawn.dueTick) return@removeIf false
+			if (SimSettings.ALL_SPAWNS.value && random.nextDouble() >= SimSettings.ALL_SPAWNS_CHANCE.value) {
+				rerolls.add(PendingRespawn(current.id, now + SimSettings.ALL_SPAWNS_RESPAWN_DELAY.value, respawn.avoidSpawn))
+				return@removeIf true
+			}
 			val spawned = if (SimSettings.ALL_SPAWNS.value) spawnAtPoint(level, current, respawn.avoidSpawn) else spawnAtFreePoint(level, current, respawn.avoidSpawn)
 			if (spawned == null) {
 				LOGGER.info("[HideonleafSim] Auto-respawn skipped: no free spawn point")
@@ -456,6 +473,7 @@ object HideonleafSimulation {
 			}
 			true
 		}
+		pendingRespawns.addAll(rerolls)
 	}
 
 	/** Spawns a Hideonleaf exactly at spawn point [index] if it is free (allSpawns mode). */
@@ -467,7 +485,8 @@ object HideonleafSimulation {
 	}
 
 	/**
-	 * allSpawns switched on mid-lobby: fill every empty spawn point that is not already waiting for its respawn.
+	 * allSpawns switched on mid-lobby: every empty spawn point not already waiting for its respawn rolls
+	 * allSpawnsChance; a miss waits for the respawn delay and rolls again.
 	 * Checked once a second, so caught Hideonleafs still wait for their respawn delay.
 	 */
 	private fun topUpAllSpawns(level: ServerLevel, now: Int) {
@@ -480,6 +499,10 @@ object HideonleafSimulation {
 			if (pendingRespawns.any { it.lobbyId == current.id && it.avoidSpawn == index }) continue
 			// Same rule as scheduleRespawn: the caught entity must be gone before its spot is refilled.
 			if (despawnPending(current, index)) continue
+			if (random.nextDouble() >= SimSettings.ALL_SPAWNS_CHANCE.value) {
+				pendingRespawns.add(PendingRespawn(current.id, now + SimSettings.ALL_SPAWNS_RESPAWN_DELAY.value, index))
+				continue
+			}
 			if (spawnAtPoint(level, current, index) != null) spawned++
 		}
 		if (spawned > 0) LOGGER.info("[HideonleafSim] allSpawns: filled {} empty spawn points, {} active", spawned, current.shulkers.size)

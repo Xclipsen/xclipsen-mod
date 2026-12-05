@@ -2935,18 +2935,18 @@ object HideonleafBot {
 	private const val FIGHT_SLOT = 0
 	/**
 	 * Fight position: walk in from beyond [FIGHT_APPROACH_START] to [FIGHT_APPROACH_TARGET], never inside
-	 * [FIGHT_APPROACH_MIN]. Hypixel recordings stood 3.0–4.4 blocks eye-to-shulker. Closer than about 3.2 horizontally
+	 * [FIGHT_APPROACH_MIN]. Hypixel recordings stood 3.0–4.4 blocks eye-to-shulker. Closer than about 3.3 horizontally
 	 * the bullet is only ~1.3 blocks from the eyes when it passes the 1.5-block too-early line, and 2–3 ticks of ping
-	 * let it hit before the click arrives (sim run 4: 14 hits at 2.8–3.0).
+	 * let it hit before the click arrives (sim run 4: 14 hits at 2.8–3.0; run 6: 4 hits at 3.0).
 	 */
 	private const val FIGHT_APPROACH_START = 4.0
 	private const val FIGHT_APPROACH_TARGET = 3.5
-	private const val FIGHT_APPROACH_MIN = 3.2
+	private const val FIGHT_APPROACH_MIN = 3.35
 	/** The walk-in line is checked up to this distance from the shulker (covers the coast after releasing the key). */
 	private const val FIGHT_APPROACH_CHECK_TO = 2.9
 	/** Step back from inside [FIGHT_RETREAT_START] to [FIGHT_RETREAT_TARGET]; the line is checked [FIGHT_RETREAT_MARGIN] further. */
-	private const val FIGHT_RETREAT_START = 2.9
-	private const val FIGHT_RETREAT_TARGET = 3.5
+	private const val FIGHT_RETREAT_START = 3.25
+	private const val FIGHT_RETREAT_TARGET = 3.6
 	private const val FIGHT_RETREAT_MARGIN = 1.0
 	private const val FIGHT_LINE_STEP = 0.25
 	private const val FIGHT_APPROACH_BULLET_STOP = 6.0
