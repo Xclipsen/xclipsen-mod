@@ -243,6 +243,7 @@ object WaypointFeature {
 	private val runtimeByIsland = EnumMap<IslandType, MutableList<RuntimeGroup>>(IslandType::class.java)
 	private var routeLineChannels = ClientColor.rgbFloatChannels(DEFAULT_RGB)
 	private var etherwarpRgb = DEFAULT_ETHERWARP_RGB
+	private var etherwarpChannels = ClientColor.rgbFloatChannels(DEFAULT_ETHERWARP_RGB)
 	private val renderCandidates = ArrayList<RenderCandidate>(MAX_RENDER_MARKERS)
 	private val labelCandidates = ArrayList<RenderCandidate>(MAX_RENDER_LABELS)
 	private val labelMatrix = Matrix4f()
@@ -347,6 +348,7 @@ object WaypointFeature {
 		blockCheckDue = true
 		routeLineChannels = ClientColor.rgbFloatChannels(ClientColor.parseRgb(config.waypointLineColorHex) ?: DEFAULT_RGB)
 		etherwarpRgb = ClientColor.parseRgb(config.waypointEtherwarpColorHex) ?: DEFAULT_ETHERWARP_RGB
+		etherwarpChannels = ClientColor.rgbFloatChannels(etherwarpRgb)
 		if (!config.waypointsModuleEnabled) temporaryWaypoint = null
 		invalidateSelection()
 	}
@@ -512,14 +514,18 @@ object WaypointFeature {
 				val steps = if (path.size > 2) path.size else path.size - 1
 				for (step in 1..steps) {
 					if (segments >= MAX_ROUTE_SEGMENTS) break
+					val from = group.waypoints[path[step - 1]]
+					val to = group.waypoints[path[step % path.size]]
+					// A hop between two etherwarp waypoints is a warp of a chain: drawn in the etherwarp color.
+					val segment = if (from.etherwarp && to.etherwarp) etherwarpChannels else channels
 					XclipsenWorldRenderUtils.drawLine(
 						pose,
 						pathConsumer,
-						group.waypoints[path[step - 1]].center,
-						group.waypoints[path[step % path.size]].center,
-						channels.red,
-						channels.green,
-						channels.blue,
+						from.center,
+						to.center,
+						segment.red,
+						segment.green,
+						segment.blue,
 						config.waypointLineAlpha,
 						config.waypointLineWidth,
 					)
@@ -956,6 +962,9 @@ object WaypointFeature {
 		add(group.currentIndex, WHITE_RGB)
 		add(nextIndex, nextRgb)
 		if (previousIndex >= 0) add(previousIndex, RED_RGB)
+		// With walk points before it, the etherwarp keybind's next target is shown too.
+		val nextEtherwarp = group.nextEtherwarpIndex(enabled)
+		if (nextEtherwarp != null && nextEtherwarp != nextIndex && nextEtherwarp != previousIndex) add(nextEtherwarp, etherwarpRgb)
 		return candidates
 	}
 

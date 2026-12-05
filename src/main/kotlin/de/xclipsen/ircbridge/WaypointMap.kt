@@ -431,6 +431,10 @@ internal class WaypointMapView(private val host: Host) {
 			if (isPickingOrder && groupIndex == orderGroupIndex) continue
 			val active = groupIndex == selectedGroup && !isPickingOrder
 			val color = if (active) ROUTE_ACTIVE else ROUTE_INACTIVE
+			// A hop between two etherwarp points is one warp of a chain: drawn denser and in the etherwarp color.
+			fun segmentColor(base: Int, from: XclipsenWaypoint, to: XclipsenWaypoint): Int =
+				if (from.etherwarp && to.etherwarp) (base and ALPHA_MASK) or (etherwarpRgb and 0xFFFFFF) else base
+			fun spacing(from: XclipsenWaypoint, to: XclipsenWaypoint): Double = if (from.etherwarp && to.etherwarp) CHAIN_DOT_SPACING else DOT_SPACING
 			var activeDots = 0
 			// Same path as the in-world route: consecutive enabled waypoints, skipping disabled ones.
 			var previous = -1
@@ -443,7 +447,7 @@ internal class WaypointMapView(private val host: Host) {
 						context,
 						screenX(pointX(groupIndex, previous, from), minX), screenY(pointZ(groupIndex, previous, from), minZ),
 						screenX(pointX(groupIndex, index, waypoint), minX), screenY(pointZ(groupIndex, index, waypoint), minZ),
-						color, budget,
+						segmentColor(color, from, waypoint), budget, spacing(from, waypoint),
 					)
 					if (active) activeDots += drawn else otherDots += drawn
 				}
@@ -459,7 +463,7 @@ internal class WaypointMapView(private val host: Host) {
 					context,
 					screenX(pointX(groupIndex, previous, from), minX), screenY(pointZ(groupIndex, previous, from), minZ),
 					screenX(pointX(groupIndex, first, to), minX), screenY(pointZ(groupIndex, first, to), minZ),
-					if (active) ROUTE_LOOP_ACTIVE else ROUTE_LOOP_INACTIVE, budget,
+					segmentColor(if (active) ROUTE_LOOP_ACTIVE else ROUTE_LOOP_INACTIVE, from, to), budget, spacing(from, to),
 				)
 				if (active) activeDots += drawn else otherDots += drawn
 			}
@@ -470,6 +474,7 @@ internal class WaypointMapView(private val host: Host) {
 			val picking = isPickingOrder && groupIndex == orderGroupIndex
 			val active = if (isPickingOrder) picking else groupIndex == selectedGroup
 			val progress = if (group.ordered && !isPickingOrder) host.routeProgress(groupIndex) else null
+			val nextEtherwarp = nextEtherwarpIndex(group, progress)
 			for ((index, waypoint) in group.waypoints.withIndex()) {
 				val baseX = screenX(pointX(groupIndex, index, waypoint), minX)
 				val baseY = screenY(pointZ(groupIndex, index, waypoint), minZ)
@@ -492,8 +497,18 @@ internal class WaypointMapView(private val host: Host) {
 				val size = if (selected) 4 else if (active) 3 else 2
 				val x = sx.roundToInt()
 				val y = sy.roundToInt()
-				context.fill(x - size - 1, y - size - 1, x + size + 1, y + size + 1, (alpha shl 24) or MARKER_OUTLINE_RGB)
-				context.fill(x - size, y - size, x + size, y + size, (alpha shl 24) or (rgb and 0xFFFFFF))
+				if (waypoint.etherwarp) {
+					// Etherwarp targets are diamonds, so a chain reads at a glance even where colors are close.
+					drawDiamond(context, x, y, size + 2, (alpha shl 24) or MARKER_OUTLINE_RGB)
+					drawDiamond(context, x, y, size + 1, (alpha shl 24) or (rgb and 0xFFFFFF))
+				} else {
+					context.fill(x - size - 1, y - size - 1, x + size + 1, y + size + 1, (alpha shl 24) or MARKER_OUTLINE_RGB)
+					context.fill(x - size, y - size, x + size, y + size, (alpha shl 24) or (rgb and 0xFFFFFF))
+				}
+				// The waypoint the etherwarp keybind would warp to next.
+				if (index == nextEtherwarp && progress != index) {
+					context.outline(x - size - 3, y - size - 3, size * 2 + 6, size * 2 + 6, (0xFF shl 24) or (etherwarpRgb and 0xFFFFFF))
+				}
 				if (selected) context.outline(x - size - 2, y - size - 2, size * 2 + 4, size * 2 + 4, XclipsenUiTokens.TEXT_WHITE)
 				if (group.ordered && progress == index) context.outline(x - size - 3, y - size - 3, size * 2 + 6, size * 2 + 6, CURRENT_MARKER)
 				if (picking) {
@@ -546,6 +561,11 @@ internal class WaypointMapView(private val host: Host) {
 				val number = if (group.ordered && !isPickingOrder) "#${hit.waypointIndex + 1} " else ""
 				val label = "$number${waypoint.name.ifEmpty { "(unnamed)" }}${if (waypoint.etherwarp) " · Etherwarp" else ""}"
 				val lines = arrayListOf(label, "${waypoint.x}, ${waypoint.y}, ${waypoint.z} · ${group.name}")
+				if (!isPickingOrder) {
+					chainLabel(group, hit.waypointIndex)?.let(lines::add)
+					val progress = if (group.ordered) host.routeProgress(hit.groupIndex) else null
+					if (progress != hit.waypointIndex && nextEtherwarpIndex(group, progress) == hit.waypointIndex) lines += "Next etherwarp (keybind)"
+				}
 				when {
 					isPickingOrder -> lines += "Click to make it #${orderPicked.size + 1}"
 					hit.groupIndex == selectedGroup && hit.waypointIndex == selectedWaypoint -> lines += "Drag to move · double-click to edit"
@@ -897,7 +917,54 @@ internal class WaypointMapView(private val host: Host) {
 	}
 
 	/** A line as small squares at a fixed spacing, clipped to the map first; returns how many were drawn (bounded by [budget]). */
-	private fun dottedLine(context: GuiGraphicsExtractor, ax: Double, ay: Double, bx: Double, by: Double, color: Int, budget: Int): Int {
+	/** The first enabled etherwarp point after the live route position [progress] (looping); -1 without one. */
+	private fun nextEtherwarpIndex(group: XclipsenWaypointGroup, progress: Int?): Int {
+		if (!group.ordered || progress == null) return -1
+		val count = group.waypoints.size
+		for (step in 1 until count) {
+			val index = (progress + step) % count
+			val waypoint = group.waypoints[index]
+			if (waypoint.enabled && waypoint.etherwarp) return index
+		}
+		return -1
+	}
+
+	/** "Chain of N warps: #a → #b" for an etherwarp point among consecutive enabled etherwarp points of a route. */
+	private fun chainLabel(group: XclipsenWaypointGroup, index: Int): String? {
+		if (!group.ordered || !group.waypoints[index].etherwarp) return null
+		val enabled = group.waypoints.indices.filter { group.waypoints[it].enabled }
+		val position = enabled.indexOf(index)
+		if (position < 0) return null
+		val count = enabled.size
+		fun isEtherwarp(offset: Int) = group.waypoints[enabled[((position + offset) % count + count) % count]].etherwarp
+		var back = 0
+		while (back < count - 1 && isEtherwarp(-(back + 1))) back++
+		var forward = 0
+		while (back + forward < count - 1 && isEtherwarp(forward + 1)) forward++
+		val length = back + forward + 1
+		if (length < 2) return "Single etherwarp"
+		val first = enabled[((position - back) % count + count) % count]
+		val last = enabled[(position + forward) % count]
+		return "Chain of $length warps: #${first + 1} → #${last + 1}"
+	}
+
+	private fun drawDiamond(context: GuiGraphicsExtractor, x: Int, y: Int, radius: Int, color: Int) {
+		for (row in -radius..radius) {
+			val half = radius - abs(row)
+			context.fill(x - half, y + row, x + half + 1, y + row + 1, color)
+		}
+	}
+
+	private fun dottedLine(
+		context: GuiGraphicsExtractor,
+		ax: Double,
+		ay: Double,
+		bx: Double,
+		by: Double,
+		color: Int,
+		budget: Int,
+		spacing: Double = DOT_SPACING,
+	): Int {
 		if (budget <= 0) return 0
 		// Liang-Barsky clip against the map area (plus the dot size) so off-screen parts cost nothing.
 		val dx = bx - ax
@@ -922,15 +989,15 @@ internal class WaypointMapView(private val host: Host) {
 			}
 		}
 		val length = hypot(dx, dy)
-		if (length < DOT_SPACING) {
+		if (length < spacing) {
 			context.fill(ax.roundToInt() - 1, ay.roundToInt() - 1, ax.roundToInt() + 1, ay.roundToInt() + 1, color)
 			return 1
 		}
 		// Dots sit at fixed distances from the segment start, so panning never makes them crawl.
-		val first = ceil(t0 * length / DOT_SPACING).toInt()
-		val last = min(floor(t1 * length / DOT_SPACING).toInt(), first + budget - 1)
+		val first = ceil(t0 * length / spacing).toInt()
+		val last = min(floor(t1 * length / spacing).toInt(), first + budget - 1)
 		for (step in first..last) {
-			val t = step * DOT_SPACING / length
+			val t = step * spacing / length
 			val x = (ax + dx * t).roundToInt()
 			val y = (ay + dy * t).roundToInt()
 			context.fill(x - 1, y - 1, x + 1, y + 1, color)
@@ -1023,6 +1090,9 @@ internal class WaypointMapView(private val host: Host) {
 		const val HIT_RADIUS = 6.0
 		const val DRAG_THRESHOLD = 4.0
 		const val DOT_SPACING = 4.0
+		/** Etherwarp chain hops: dots twice as dense, almost a solid line. */
+		const val CHAIN_DOT_SPACING = 2.0
+		const val ALPHA_MASK = 0xFF000000.toInt()
 		const val MAX_LINE_DOTS = 6000
 		const val MAX_CACHED_COLORS = 256
 		const val NO_COLUMN = Long.MIN_VALUE
