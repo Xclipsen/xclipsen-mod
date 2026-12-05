@@ -14,7 +14,6 @@ These rules apply to the entire repository.
 
 ## Project and Validation
 
-- Never add or send dangerous packets that could result in anyone being banned from Minecraft servers.
 - The project is a client-only Fabric mod. Do not add server entrypoints or server-side requirements unless explicitly requested.
 - Use only the Gradle Wrapper (`./gradlew`). The project requires JDK 25.
 - By default, validate changes with `./gradlew jar`. This command corresponds to CI.
