@@ -114,8 +114,9 @@ object HideonleafSimulation {
 
 	private class Fight(val shulker: ActiveShulker, val playerId: UUID, val armedTick: Int) {
 		var opened = false
-		/** Server tick of the pending open push, -1 when none is due. */
-		var pushTick = -1
+		/** Next server tick the open pin may correct the player; count of pins this fight. */
+		var pinTick = 0
+		var pins = 0
 		var hits = 0
 		var bulletsFired = 0
 		var nextBulletTick = armedTick + SimSettings.FIRST_BULLET_DELAY.value
@@ -650,36 +651,25 @@ object HideonleafSimulation {
 	}
 
 	/**
-	 * The Hypixel open push ([SimSettings.OPEN_PUSH_UP], [SimSettings.OPEN_PUSH_SIDEWAYS]): a player standing on or in
-	 * the opening shell gets a server position correction up and a little sideways, into the first free spot of a
-	 * few random directions (no free spot: straight up only).
+	 * The measured Hypixel open pin ([SimSettings.OPEN_PIN_INTERVAL]): a player whose feet are in the open shell's
+	 * footprint, between a block below the closed top and just above the open top, is corrected back to the closed
+	 * shell top (rotation kept) like the real server's position packets.
 	 */
-	private fun applyOpenPush(level: ServerLevel, player: ServerPlayer, shulker: Shulker) {
-		val up = SimSettings.OPEN_PUSH_UP.value
-		val side = SimSettings.OPEN_PUSH_SIDEWAYS.value
-		if (up <= 0.0 && side <= 0.0) return
-		val shell = openShellBox(shulker)
+	private fun applyOpenPin(player: ServerPlayer, shulker: Shulker, current: Fight, now: Int) {
+		val interval = SimSettings.OPEN_PIN_INTERVAL.value
+		if (interval <= 0 || now < current.pinTick) return
+		val closed = shulker.boundingBox.let { AABB(it.minX, it.minY, it.minZ, it.maxX, it.minY + 1.0, it.maxZ) }
+		val open = openShellBox(shulker)
 		val feet = player.position()
-		val touching = player.boundingBox.intersects(shell.inflate(0.05, 0.6, 0.05))
-		if (!touching) return
-		val baseY = maxOf(feet.y, shell.maxY) + up
-		val dimensions = player.boundingBox.move(feet.scale(-1.0))
-		var destination = Vec3(feet.x, baseY, feet.z)
-		val start = random.nextDouble() * Math.PI * 2.0
-		for (attempt in 0 until 6) {
-			val angle = start + attempt * Math.PI / 3.0
-			val distance = side * (0.5 + 0.5 * random.nextDouble())
-			val candidate = Vec3(feet.x + kotlin.math.cos(angle) * distance, baseY, feet.z + kotlin.math.sin(angle) * distance)
-			if (level.noCollision(player, dimensions.move(candidate))) {
-				destination = candidate
-				break
-			}
-		}
+		val inFootprint = feet.x >= closed.minX && feet.x <= closed.maxX && feet.z >= closed.minZ && feet.z <= closed.maxZ
+		if (!inFootprint || feet.y < closed.maxY - 1.5 || feet.y > open.maxY + 0.3) return
+		current.pinTick = now + interval + random.nextInt(2)
+		val destination = Vec3(feet.x, closed.maxY, feet.z)
 		AotvSimulation.teleport(player, destination)
-		LOGGER.info(
-			"[HideonleafSim] Open push: {} from {} to {} (shell top {})",
-			player.plainTextName, fmt(feet), fmt(destination), "%.2f".format(shell.maxY),
-		)
+		current.pins++
+		if (current.pins <= 3 || current.pins % 10 == 0) {
+			LOGGER.info("[HideonleafSim] Open pin #{}: {} from {} back to the closed shell top {}", current.pins, player.plainTextName, fmt(feet), fmt(destination))
+		}
 	}
 
 	/** Volume of the fully opened shell; opening while the player is inside it would push the player up. */
@@ -741,13 +731,9 @@ object HideonleafSimulation {
 		if (!current.opened) {
 			setPeek(shulker, SimSettings.OPEN_PEEK.value)
 			current.opened = true
-			current.pushTick = now + SimSettings.OPEN_PUSH_DELAY.value
 			LOGGER.info("[HideonleafSim] Hideonleaf #{} opened", current.shulker.spawnIndex)
 		}
-		if (current.pushTick in 0..now) {
-			current.pushTick = -1
-			applyOpenPush(level, player, shulker)
-		}
+		applyOpenPin(player, shulker, current, now)
 
 		val bullet = current.bullet
 		if (bullet == null) {

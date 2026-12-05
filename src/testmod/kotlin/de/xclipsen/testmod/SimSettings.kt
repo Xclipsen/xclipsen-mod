@@ -235,17 +235,11 @@ object SimSettings {
 	val CLICK_CONE = double("clickCone", Category.FIGHT, 60.0, 1.0, 180.0, "degrees", "Maximum angle between the look and the shulker for a right-click to count.")
 
 	/**
-	 * Hypixel "bugs" a player standing on or in the shell when it opens: a position correction pushes them up and a
-	 * little sideways (video: camera briefly inside the shell, then beside it against a wall). Not measured yet; the
-	 * [HLTEL] OPEN lines from the real server will give the numbers. 0 turns the extra push off (vanilla push only).
+	 * Measured on Hypixel ([HLTEL] OPEN, 3 of 3 openings): while the shell is open the client falls into it and the
+	 * server corrects the player back to the CLOSED shell top every 3–4 ticks, for as long as they stay in the
+	 * footprint. 0 turns the pin off.
 	 */
-	val OPEN_PUSH_UP = double("openPushUp", Category.FIGHT, 0.35, 0.0, 3.0, "blocks", "Extra upward correction when the shell opens under a player (on top of vanilla's 0.5 peek push).")
-
-	/** See [OPEN_PUSH_UP]; random direction, scaled 50–100 %. */
-	val OPEN_PUSH_SIDEWAYS = double("openPushSideways", Category.FIGHT, 0.45, 0.0, 3.0, "blocks", "Largest sideways shove when the shell opens under a player.")
-
-	/** Ticks after the open start until the correction lands (Hypixel sends it with the peek change; ping adds more). */
-	val OPEN_PUSH_DELAY = int("openPushDelay", Category.FIGHT, 2, 0, 40, "ticks", "Delay of the open push after the shell starts opening.")
+	val OPEN_PIN_INTERVAL = int("openPinInterval", Category.FIGHT, 3, 0, 40, "ticks", "While the shell is open, pin a player in its footprint back to the closed shell top every N (+0–1) ticks.")
 
 	/** Found on Hypixel: a deflected bullet flies along the look at the click (hit from below, it goes up). */
 	val DEFLECT_ALONG_LOOK = bool("deflectAlongLook", Category.FIGHT, true, "A deflected bullet flies along the player's look; off means it always flies back to the shulker.")
