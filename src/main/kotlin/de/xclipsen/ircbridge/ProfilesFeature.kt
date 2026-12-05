@@ -108,12 +108,27 @@ object ProfilesFeature {
 				}
 			}
 
+			// One binding per action; a key may be shared with commands or loadouts.
+			val seenActions = hashSetOf<ProfileAction>()
+			val normalizedActions = mutableListOf<ProfileActionBinding>()
+			for (rawBinding in (profile.actionBindings ?: mutableListOf())) {
+				val binding = rawBinding ?: continue
+				val key = normalizeKeyName(binding.key) ?: continue
+				val action = ProfileAction.from(binding.action) ?: continue
+				if (!seenActions.add(action)) continue
+				normalizedActions += ProfileActionBinding().also {
+					it.action = action.name
+					it.key = key
+				}
+			}
+
 			val autoIslands = (profile.autoIslands ?: mutableListOf()).filterNotNull().toSet()
 			normalizedProfiles += ActivityProfile().also {
 				it.id = id
 				it.name = name
 				it.commandBindings = normalizedCommands
 				it.loadoutBindings = normalizedLoadouts.sortedBy(ProfileLoadoutBinding::loadoutSlot).toMutableList()
+				it.actionBindings = normalizedActions.sortedBy { binding -> ProfileAction.from(binding.action)?.ordinal ?: 0 }.toMutableList()
 				it.autoIslands = selectableIslands().map(IslandType::name).filterTo(mutableListOf()) { island -> island in autoIslands }
 			}
 		}
@@ -153,12 +168,14 @@ object ProfilesFeature {
 			}
 		}
 		if (screen == null) {
+			val actions = profile.actionBindings.filter { it.key == keyName }.mapNotNull { ProfileAction.from(it.action) }
+			actions.forEach { runAction(client, it) }
 			val commands = profile.commandBindings.asSequence()
 				.take(MAX_COMMAND_BINDINGS)
 				.filter { it.key == keyName }
 				.mapNotNull { normalizeCommand(it.command) }
 				.toList()
-			if (commands.isEmpty() || client.player?.connection == null) return false
+			if (commands.isEmpty() || client.player?.connection == null) return actions.isNotEmpty()
 			val cost = commands.size * COMMAND_SPAM_COST
 			if (commandSpamScore + cost > COMMAND_SPAM_LIMIT) {
 				feedback("commands-throttled", "Profiles skipped this keybind so Hypixel does not kick you for command spam. Wait a moment.")
@@ -175,6 +192,12 @@ object ProfilesFeature {
 		val loadoutScreen = screen as? AbstractContainerScreen<*> ?: return false
 		val binding = profile.loadoutBindings.firstOrNull { it.key == keyName } ?: return false
 		return handleLoadoutBinding(client, loadoutScreen, binding.loadoutSlot, config)
+	}
+
+	private fun runAction(client: Minecraft, action: ProfileAction) {
+		when (action) {
+			ProfileAction.ETHERWARP_WAYPOINT -> EtherwarpWaypointAssist.trigger(client)
+		}
 	}
 
 	/** Records the last "You equipped ...!" confirmation for diagnostics; closing no longer waits for it. */
@@ -280,7 +303,7 @@ object ProfilesFeature {
 		val active = activeProfile(config)
 		return "enabled=${config.profilesModuleEnabled}, skyblock=${LocationTracker.isOnHypixelSkyBlock}, " +
 			"active=${active?.name ?: "none"}, profiles=${config.activityProfiles.size}, " +
-			"commands=${active?.commandBindings?.size ?: 0}, loadouts=${active?.loadoutBindings?.size ?: 0}, " +
+			"commands=${active?.commandBindings?.size ?: 0}, loadouts=${active?.loadoutBindings?.size ?: 0}, actions=${active?.actionBindings?.size ?: 0}, " +
 			"commandSpamScore=$commandSpamScore/$COMMAND_SPAM_LIMIT, " +
 			"hud=${config.profilesHudEnabled}, autoClose=${config.profilesAutoCloseLoadoutMenu}, preventReopen=${config.profilesPreventLoadoutReopen}, " +
 			"reopenGuard=${if (suppressReopenUntilClientTick >= clientTick) suppressReopenUntilClientTick - clientTick else 0}t, " +

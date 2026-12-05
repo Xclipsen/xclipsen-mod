@@ -1,5 +1,6 @@
 package de.xclipsen.ircbridge.hideonleaf
 
+import de.xclipsen.ircbridge.EtherwarpWaypointAssist
 import de.xclipsen.ircbridge.automation.AutomationDebug
 import de.xclipsen.ircbridge.automation.WarpBlocks
 import de.xclipsen.ircbridge.automation.WarpCells
@@ -555,6 +556,8 @@ object HideonleafBot {
 	/** Starts the bot; returns an error message or null. */
 	fun start(client: Minecraft): String? {
 		if (isRunning) return "already running"
+		// Both share the automation inputs and the camera rotation; the assist's end would cut the bot's inputs.
+		if (EtherwarpWaypointAssist.isActive) return "wait until the etherwarp waypoint assist has finished"
 		val player = client.player ?: return fail("no player")
 		fallPeakY = Double.NaN
 		fallLastY = Double.NaN

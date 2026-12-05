@@ -619,6 +619,11 @@ class XclipsenConfigScreen(
 		candidate.waypointAllowGoingBackwards = workingCopy.waypointAllowGoingBackwards
 		candidate.waypointActivationRadius = workingCopy.waypointActivationRadius
 		candidate.waypointChatEnabled = workingCopy.waypointChatEnabled
+		candidate.waypointEtherwarpEnabled = workingCopy.waypointEtherwarpEnabled
+		candidate.waypointEtherwarpColorHex = workingCopy.waypointEtherwarpColorHex
+		candidate.waypointEtherwarpLookMinMs = workingCopy.waypointEtherwarpLookMinMs
+		candidate.waypointEtherwarpLookMaxMs = workingCopy.waypointEtherwarpLookMaxMs
+		candidate.waypointEtherwarpOvershoot = workingCopy.waypointEtherwarpOvershoot
 		candidate.espModuleEnabled = workingCopy.espModuleEnabled
 		candidate.espRules = workingCopy.espRules.map(EspRule::copy).toMutableList()
 		candidate.espCategories = workingCopy.espCategories.map(EspCategory::copy).toMutableList()
@@ -4744,7 +4749,7 @@ class XclipsenConfigScreen(
 		COMMISSIONS("Commissions", "On the mining islands: a HUD with your commissions, their progress and the Mithril or Titanium still missing, outlines of the blocks the active Mithril/Titanium commissions need, the Next Block Advisor following those commissions, and an optional auto-claim of finished commissions while /commissions is open.", ConfigCategory.MISC, enabledGetter = { it.commissionsModuleEnabled }, enabledSetter = { c, v -> c.commissionsModuleEnabled = v }),
 		MINING_SPREAD("Mining Spread", "Records which blocks Mining Spread breaks around the mined block on the mining islands, briefly marks the last spread, and highlights the neighbours most likely to break at your Mining Spread, and can recommend the next ore block that breaks the most blocks. /xclipsen miningspread stats shows the analysis.", ConfigCategory.MISC, enabledGetter = { it.miningSpreadModuleEnabled }, enabledSetter = { c, v -> c.miningSpreadModuleEnabled = v }),
 		CORPSE_ESP("Corpse ESP", "Highlights Glacite Mineshaft corpses by armor-stand helmet ID.", ConfigCategory.MISC, enabledGetter = { it.corpseEspModuleEnabled }, enabledSetter = { c, v -> c.corpseEspModuleEnabled = v }),
-		WAYPOINTS("Waypoints", "Manages Skyblocker-compatible island waypoints, ordered routes, imports, and chat waypoints. Right-click to configure.", ConfigCategory.MISC, enabledGetter = { it.waypointsModuleEnabled }, enabledSetter = { c, v -> c.waypointsModuleEnabled = v }),
+		WAYPOINTS("Waypoints", "Manages Skyblocker-compatible island waypoints, ordered routes, etherwarp waypoints, imports, and chat waypoints. Right-click to configure.", ConfigCategory.MISC, enabledGetter = { it.waypointsModuleEnabled }, enabledSetter = { c, v -> c.waypointsModuleEnabled = v }),
 		CUSTOM_ESP("Custom ESP", "Highlights Hypixel mobs, names, mobs, players, dropped items, blocks, and displays with simple island-aware rules. Right-click to edit rules.", ConfigCategory.MISC, enabledGetter = { it.espModuleEnabled }, enabledSetter = { c, v -> c.espModuleEnabled = v }),
 		MOB_MODEL("Mob Model", "Replaces the player model client-side with any living mob model and syncs it through the backend.", ConfigCategory.MISC, enabledGetter = { it.mobModelModuleEnabled }, enabledSetter = { c, v -> c.mobModelModuleEnabled = v }),
 		CROSSHAIR("Crosshair", "Overrides the vanilla or texturepack crosshair with a custom editable grid.", ConfigCategory.MISC, enabledGetter = { it.customCrosshairModuleEnabled }, enabledSetter = { c, v -> c.customCrosshairModuleEnabled = v }),

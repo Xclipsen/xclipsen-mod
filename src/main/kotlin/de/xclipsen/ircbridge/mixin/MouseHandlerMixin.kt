@@ -1,5 +1,6 @@
 package de.xclipsen.ircbridge.mixin
 
+import de.xclipsen.ircbridge.EtherwarpWaypointAssist
 import de.xclipsen.ircbridge.MousematFarmingKeybinds
 import de.xclipsen.ircbridge.MousematFeature
 import de.xclipsen.ircbridge.hideonleaf.HideonleafBot
@@ -23,15 +24,16 @@ abstract class MouseHandlerMixin {
 		)],
 	)
 	private fun xclipsenLockMouseRotation(args: Args) {
-		if (!MousematFeature.shouldLockCamera() && !HideonleafBot.locksMouse()) return
+		if (!MousematFeature.shouldLockCamera() && !HideonleafBot.locksMouse() && !EtherwarpWaypointAssist.locksMouse()) return
 		args.set(0, 0.0)
 		args.set(1, 0.0)
 	}
 
-	/** Hideonleaf bot: applies its eased camera rotation once per frame. */
+	/** Hideonleaf bot and etherwarp waypoint assist: apply their eased camera rotation once per frame. */
 	@Inject(method = ["handleAccumulatedMovement()V"], at = [At("HEAD")])
 	private fun xclipsenHideonleafRotation(ci: CallbackInfo) {
 		HideonleafBot.onFrame()
+		EtherwarpWaypointAssist.onFrame()
 	}
 
 	@Inject(method = ["onButton(JLnet/minecraft/client/input/MouseButtonInfo;I)V"], at = [At("HEAD")])

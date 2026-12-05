@@ -185,6 +185,11 @@ class BridgeConfig {
 	@JvmField var waypointAllowGoingBackwards: Boolean = true
 	@JvmField var waypointActivationRadius: Float = 2.0f
 	@JvmField var waypointChatEnabled: Boolean = true
+	@JvmField var waypointEtherwarpEnabled: Boolean = true
+	@JvmField var waypointEtherwarpColorHex: String = "#B04DFF"
+	@JvmField var waypointEtherwarpLookMinMs: Int = 180
+	@JvmField var waypointEtherwarpLookMaxMs: Int = 320
+	@JvmField var waypointEtherwarpOvershoot: Boolean = true
 	@JvmField var espModuleEnabled: Boolean = false
 	@JvmField var espRules: MutableList<EspRule> = mutableListOf()
 	@JvmField var espCategories: MutableList<EspCategory> = mutableListOf()
@@ -445,6 +450,11 @@ class BridgeConfig {
 		it.waypointAllowGoingBackwards = waypointAllowGoingBackwards
 		it.waypointActivationRadius = waypointActivationRadius
 		it.waypointChatEnabled = waypointChatEnabled
+		it.waypointEtherwarpEnabled = waypointEtherwarpEnabled
+		it.waypointEtherwarpColorHex = waypointEtherwarpColorHex
+		it.waypointEtherwarpLookMinMs = waypointEtherwarpLookMinMs
+		it.waypointEtherwarpLookMaxMs = waypointEtherwarpLookMaxMs
+		it.waypointEtherwarpOvershoot = waypointEtherwarpOvershoot
 		it.espModuleEnabled = espModuleEnabled
 		it.espRules = espRules.map(EspRule::copy).toMutableList()
 		it.espCategories = espCategories.map(EspCategory::copy).toMutableList()

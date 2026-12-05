@@ -25,7 +25,7 @@ import java.util.UUID
 
 /**
  * The single Profiles screen: the profile list on the left, the selected profile's name, activation, command keybinds,
- * loadout keybinds, and auto-activation islands on the right. Every edit goes straight into a working copy that is only persisted on Save.
+ * loadout keybinds, action keybinds, and auto-activation islands on the right. Every edit goes straight into a working copy that is only persisted on Save.
  * The screen is purely local; only the runtime [ProfilesFeature] sends commands or clicks slots during gameplay.
  */
 class ProfilesScreen(
@@ -62,6 +62,7 @@ class ProfilesScreen(
 	private val profileRows = ArrayList<ProfileRowButton>()
 	private val commandRows = ArrayList<CommandRow>()
 	private val loadoutRows = ArrayList<LoadoutRow>()
+	private val actionRows = ArrayList<ActionRow>()
 	private val islandChips = ArrayList<XclipsenChipButton>()
 	private lateinit var newButton: XclipsenChipButton
 	private lateinit var copyButton: XclipsenChipButton
@@ -281,6 +282,7 @@ class ProfilesScreen(
 			tooltip = "Add a command keybind, then press the key you want to use.",
 		)
 		for (slot in 1..ProfilesFeature.LOADOUT_SLOT_COUNT) loadoutRows += LoadoutRow(slot)
+		for (action in ProfileAction.entries) actionRows += ActionRow(action)
 		for (island in ProfilesFeature.selectableIslands()) {
 			islandChips += XclipsenChipButton(
 				{ WaypointFeature.islandDisplayName(island) },
@@ -321,6 +323,10 @@ class ProfilesScreen(
 			addRenderableWidget(row.keyButton)
 			addRenderableWidget(row.clearButton)
 		}
+		actionRows.forEach { row ->
+			addRenderableWidget(row.keyButton)
+			addRenderableWidget(row.clearButton)
+		}
 		islandChips.forEach { addRenderableWidget(it) }
 		addRenderableWidget(doneButton)
 	}
@@ -357,7 +363,7 @@ class ProfilesScreen(
 					blockingIndex = index
 				}
 			}
-			val keys = profile.commandBindings.count { it.key.isNotBlank() } + profile.loadoutBindings.size
+			val keys = profile.commandBindings.count { it.key.isNotBlank() } + profile.loadoutBindings.size + profile.actionBindings.size
 			rowSummaries += when (keys) {
 				0 -> "No keys"
 				1 -> "1 key"
@@ -486,6 +492,20 @@ class ProfilesScreen(
 			}
 
 			y += SECTION_GAP
+			caption("Action keybinds")
+			note("Runs the mod action when you press the key with no menu open.", XclipsenUiTokens.TEXT_MUTED)
+			val actionLabelWidth = ProfileAction.entries.maxOf { font.width(it.displayName) } + GAP * 2
+			val actionKeyWidth = (contentWidth - actionLabelWidth - REMOVE_WIDTH - GAP).coerceIn(1, LOADOUT_KEY_MAX_WIDTH)
+			for (row in actionRows) {
+				text(row.action.displayName, left, y + 6, XclipsenUiTokens.TEXT_PRIMARY)
+				place(row.keyButton, left + actionLabelWidth, y, actionKeyWidth)
+				place(row.clearButton, left + actionLabelWidth + actionKeyWidth + GAP, y, REMOVE_WIDTH)
+				row.clearButton.active = actionKey(profile, row.action).isNotEmpty()
+				y += XclipsenUiTokens.CONTROL_HEIGHT + ROW_SPACING
+				actionHint(profile, row.action)?.let { note(it, XclipsenUiTokens.TEXT_MUTED) }
+			}
+
+			y += SECTION_GAP
 			caption("Auto-activate on islands", profile.autoIslands.size.takeIf { it > 0 }?.toString())
 			note("Becomes active when you arrive on a selected island. You are on: ${currentIslandName()}", XclipsenUiTokens.TEXT_MUTED)
 			note("On an island without a profile, the one you had before comes back.", XclipsenUiTokens.TEXT_MUTED)
@@ -516,6 +536,10 @@ class ProfilesScreen(
 		}
 		add(addBindingButton)
 		loadoutRows.forEach { row ->
+			add(row.keyButton)
+			add(row.clearButton)
+		}
+		actionRows.forEach { row ->
 			add(row.keyButton)
 			add(row.clearButton)
 		}
@@ -550,6 +574,9 @@ class ProfilesScreen(
 		val shared = profile.commandBindings.count { it !== binding && it.key == key }
 		if (shared > 0) hints += "Shared with $shared other keybind${if (shared == 1) "" else "s"} (runs in list order)"
 		profile.loadoutBindings.firstOrNull { it.key == key }?.let { hints += "Also on Loadout ${it.loadoutSlot}" }
+		profile.actionBindings.firstOrNull { it.key == key }?.let { binding ->
+			ProfileAction.from(binding.action)?.let { hints += "Also on ${it.displayName}" }
+		}
 		conflictHint(key)?.let { hints += it }
 		return hints.takeIf { it.isNotEmpty() }?.joinToString(" · ")
 	}
@@ -563,6 +590,22 @@ class ProfilesScreen(
 			hints += "Also on Loadout ${others.first()}${if (others.size > 1) " +${others.size - 1}" else ""} (lower slot wins)"
 		}
 		if (profile.commandBindings.any { it.key == key }) hints += "Also a command key"
+		profile.actionBindings.firstOrNull { it.key == key }?.let { binding ->
+			ProfileAction.from(binding.action)?.let { hints += "Also on ${it.displayName}" }
+		}
+		conflictHint(key)?.let { hints += it }
+		return hints.takeIf { it.isNotEmpty() }?.joinToString(" · ")
+	}
+
+	private fun actionHint(profile: ActivityProfile, action: ProfileAction): String? {
+		val key = actionKey(profile, action)
+		if (key.isBlank()) return null
+		val hints = ArrayList<String>(3)
+		if (profile.commandBindings.any { it.key == key }) hints += "Also a command key (both run)"
+		profile.loadoutBindings.firstOrNull { it.key == key }
+			?.let { hints += "Also on Loadout ${it.loadoutSlot} (the loadout wins while the Loadouts menu is expected or open)" }
+		profile.actionBindings.firstOrNull { it.key == key && it.action != action.name }
+			?.let { other -> ProfileAction.from(other.action)?.let { hints += "Also on ${it.displayName}" } }
 		conflictHint(key)?.let { hints += it }
 		return hints.takeIf { it.isNotEmpty() }?.joinToString(" · ")
 	}
@@ -804,6 +847,16 @@ class ProfilesScreen(
 					profile.loadoutBindings.sortBy(ProfileLoadoutBinding::loadoutSlot)
 				}
 			}
+			is ActionTarget -> {
+				profile.actionBindings.removeIf { it.action == target.action.name }
+				if (key.isNotBlank()) {
+					profile.actionBindings += ProfileActionBinding().also {
+						it.action = target.action.name
+						it.key = key
+					}
+					profile.actionBindings.sortBy { ProfileAction.from(it.action)?.ordinal ?: 0 }
+				}
+			}
 		}
 	}
 
@@ -812,6 +865,7 @@ class ProfilesScreen(
 		val key = when (target) {
 			is CommandTarget -> target.binding.key
 			is LoadoutTarget -> selectedProfile()?.let { loadoutKey(it, target.slot) }.orEmpty()
+			is ActionTarget -> selectedProfile()?.let { actionKey(it, target.action) }.orEmpty()
 		}
 		if (key.isBlank()) return "Click to bind"
 		return keyLabelCache.getOrPut(key) { ProfilesFeature.keyDisplayName(key) }
@@ -820,10 +874,12 @@ class ProfilesScreen(
 	private fun keyButtonFor(target: KeyTarget): XclipsenChipButton? = when (target) {
 		is CommandTarget -> commandRows.firstOrNull { it.binding === target.binding }?.keyButton
 		is LoadoutTarget -> loadoutRows.getOrNull(target.slot - 1)?.keyButton
+		is ActionTarget -> actionRows.firstOrNull { it.action == target.action }?.keyButton
 	}
 
 	private fun keyButtonTargets(): List<Pair<XclipsenChipButton, KeyTarget>> =
-		commandRows.map { it.keyButton to it.target } + loadoutRows.map { it.keyButton to it.target }
+		commandRows.map { it.keyButton to it.target } + loadoutRows.map { it.keyButton to it.target } +
+			actionRows.map { it.keyButton to it.target }
 
 	/**
 	 * Saves the working copy unless it is unchanged. Incomplete parts (blank or duplicate names, half-filled or invalid
@@ -869,6 +925,7 @@ class ProfilesScreen(
 			}
 			.toMutableList()
 		saved.loadoutBindings = profile.loadoutBindings.map(ProfileLoadoutBinding::copy).toMutableList()
+		saved.actionBindings = profile.actionBindings.map(ProfileActionBinding::copy).toMutableList()
 		saved.autoIslands = profile.autoIslands.toMutableList()
 	}
 
@@ -883,6 +940,10 @@ class ProfilesScreen(
 			append('\n')
 			for (binding in profile.loadoutBindings.sortedBy(ProfileLoadoutBinding::loadoutSlot)) {
 				append(binding.loadoutSlot).append('=').append(binding.key).append(SEPARATOR)
+			}
+			append('\n')
+			for (binding in profile.actionBindings) {
+				append(binding.action).append('=').append(binding.key).append(SEPARATOR)
 			}
 			append('\n')
 			profile.autoIslands.forEach { append(it).append(SEPARATOR) }
@@ -937,6 +998,9 @@ class ProfilesScreen(
 
 	private fun loadoutKey(profile: ActivityProfile, slot: Int): String =
 		profile.loadoutBindings.firstOrNull { it.loadoutSlot == slot }?.key.orEmpty()
+
+	private fun actionKey(profile: ActivityProfile, action: ProfileAction): String =
+		profile.actionBindings.firstOrNull { it.action == action.name }?.key.orEmpty()
 
 	private fun displayName(profile: ActivityProfile): String = profile.name.ifBlank { "Unnamed profile" }
 
@@ -1100,12 +1164,26 @@ class ProfilesScreen(
 		)
 	}
 
+	/** Key button and clear chip for one mod action. */
+	private inner class ActionRow(val action: ProfileAction) {
+		val target = ActionTarget(action)
+		val keyButton = keyButton(target)
+		val clearButton = XclipsenChipButton(
+			{ "✕" },
+			{ clearKey(target) },
+			style = XclipsenChipButton.Style.DANGER,
+			tooltip = "Clear this action key.",
+		)
+	}
+
 	private sealed interface KeyTarget
 
 	/** Identifies a command binding by instance, so capture follows the row even when other rows are added or removed. */
 	private data class CommandTarget(val binding: ProfileCommandBinding) : KeyTarget
 
 	private data class LoadoutTarget(val slot: Int) : KeyTarget
+
+	private data class ActionTarget(val action: ProfileAction) : KeyTarget
 
 	private data class EditorText(val text: String, val x: Int, val y: Int, val color: Int, val caption: Boolean)
 
