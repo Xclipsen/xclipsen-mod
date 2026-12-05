@@ -720,7 +720,8 @@ object HideonleafSimulation {
 		if (!bullet.hitPlayer && bulletHitsPlayer(entity, player)) {
 			bullet.hitPlayer = true
 			val damage = SimSettings.BULLET_DAMAGE.value.toFloat()
-			if (damage > 0.0f) player.hurtServer(level, level.damageSources().mobProjectile(entity, null), damage)
+			// Hypixel bullets do not knock back: a damage source without an entity applies no knockback at all.
+			if (damage > 0.0f) player.hurtServer(level, level.damageSources().generic(), damage)
 			val effect = when {
 				!SimSettings.LEVITATION_ON_HIT.value -> "levitation off in the sim settings"
 				SkyblockItems.hasCowHelmet(player) -> "Cow Helmet, no levitation"

@@ -2,6 +2,7 @@ package de.xclipsen.testmod
 
 import net.minecraft.server.MinecraftServer
 import net.minecraft.server.level.ServerPlayer
+import net.minecraft.world.damagesource.DamageSource
 import net.minecraft.world.entity.Entity
 import net.minecraft.world.entity.ai.attributes.Attributes
 
@@ -35,8 +36,16 @@ object SimPlayers {
 		}
 	}
 
-	/** Fabric `ALLOW_DAMAGE`: false cancels the damage. */
-	fun allowDamage(entity: Entity): Boolean = !(TestWorld.active && SimSettings.GOD_MODE.value && entity is ServerPlayer)
+	/**
+	 * Fabric `ALLOW_DAMAGE`: false cancels the damage. The sim moves its bullets itself and applies their hit (damage
+	 * without knockback, levitation); a vanilla shulker-bullet hit would add 4 damage, knockback and 10 s levitation,
+	 * which Hypixel does not have, so it is always cancelled.
+	 */
+	fun allowDamage(entity: Entity, source: DamageSource): Boolean {
+		if (!TestWorld.active) return true
+		if (source.directEntity?.let { HideonleafSimulation.BULLET_TAG in it.entityTags() } == true) return false
+		return !(SimSettings.GOD_MODE.value && entity is ServerPlayer)
+	}
 
 	fun applySettings(server: MinecraftServer) {
 		server.playerList.players.forEach(::applySpeed)

@@ -45,7 +45,7 @@ import kotlin.random.Random
  * Per visible Hideonleaf: etherwarp straight onto the block under it when that is a valid target from here, otherwise
  * plan an etherwarp / instant transmission chain on a background thread and execute every hop of it (each re-verified
  * from the live position), finishing with the etherwarp onto that block. Inside the shulker: jump once onto the shell,
- * wait on top until it opens, instant-transmission about 3 blocks aside, swap to hotbar slot 1 and return its bullets until the fight is won.
+ * wait on top until it opens, instant-transmission about 3.5 blocks aside, swap to hotbar slot 1 and return its bullets until the fight is won.
  * Without a visible Hideonleaf the bot hops lobbies (/warp hub → /warp galatea).
  */
 object HideonleafBot {
@@ -2722,16 +2722,18 @@ object HideonleafBot {
 	private const val FIGHT_SLOT = 0
 	/**
 	 * Fight position: walk in from beyond [FIGHT_APPROACH_START] to [FIGHT_APPROACH_TARGET], never inside
-	 * [FIGHT_APPROACH_MIN]. Hypixel recordings stood 3.0–4.4 blocks eye-to-shulker, about 2.5–3.5 horizontally.
+	 * [FIGHT_APPROACH_MIN]. Hypixel recordings stood 3.0–4.4 blocks eye-to-shulker. Closer than about 3.2 horizontally
+	 * the bullet is only ~1.3 blocks from the eyes when it passes the 1.5-block too-early line, and 2–3 ticks of ping
+	 * let it hit before the click arrives (sim run 4: 14 hits at 2.8–3.0).
 	 */
-	private const val FIGHT_APPROACH_START = 3.6
-	private const val FIGHT_APPROACH_TARGET = 3.0
-	private const val FIGHT_APPROACH_MIN = 2.6
+	private const val FIGHT_APPROACH_START = 4.0
+	private const val FIGHT_APPROACH_TARGET = 3.5
+	private const val FIGHT_APPROACH_MIN = 3.2
 	/** The walk-in line is checked up to this distance from the shulker (covers the coast after releasing the key). */
-	private const val FIGHT_APPROACH_CHECK_TO = 2.3
+	private const val FIGHT_APPROACH_CHECK_TO = 2.9
 	/** Step back from inside [FIGHT_RETREAT_START] to [FIGHT_RETREAT_TARGET]; the line is checked [FIGHT_RETREAT_MARGIN] further. */
-	private const val FIGHT_RETREAT_START = 2.0
-	private const val FIGHT_RETREAT_TARGET = 2.8
+	private const val FIGHT_RETREAT_START = 2.9
+	private const val FIGHT_RETREAT_TARGET = 3.5
 	private const val FIGHT_RETREAT_MARGIN = 1.0
 	private const val FIGHT_LINE_STEP = 0.25
 	private const val FIGHT_APPROACH_BULLET_STOP = 6.0
