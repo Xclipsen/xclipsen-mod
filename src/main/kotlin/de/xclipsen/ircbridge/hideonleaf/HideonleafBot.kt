@@ -4185,11 +4185,12 @@ object HideonleafBot {
 	private const val FIGHT_SLOT = 0
 	/**
 	 * Fight position: walk in from beyond [FIGHT_APPROACH_START] to [FIGHT_APPROACH_TARGET], never inside
-	 * [FIGHT_APPROACH_MIN]. Hypixel recordings stood 3.0–4.4 blocks eye-to-shulker. Closer than about 3.3 horizontally
-	 * the bullet is only ~1.3 blocks from the eyes when it passes the 1.5-block too-early line, and 2–3 ticks of ping
-	 * let it hit before the click arrives (sim run 4: 14 hits at 2.8–3.0; run 6: 4 hits at 3.0).
+	 * [FIGHT_APPROACH_MIN]; from closer than [FIGHT_RETREAT_START] step back sneaking towards [FIGHT_RETREAT_TARGET] or
+	 * until a ledge stops it. The fight stands 4–5 blocks away: the bullet passes the 1.5-block too-early line well before
+	 * the eyes, and the click has room for the bullet-line aim (closer than about 3.3 the bullet is only ~1.3 blocks from
+	 * the eyes at that line and 2–3 ticks of ping let it hit: sim run 4: 14 hits at 2.8–3.0; run 6: 4 hits at 3.0).
 	 */
-	private const val FIGHT_APPROACH_START = 4.6
+	private const val FIGHT_APPROACH_START = 5.4
 	/**
 	 * Blocks a walking player still covers after the key is released, per block/tick of speed: the released key still
 	 * acts for a tick, then ground friction. Measured on Hypixel at 0.31 b/t (SkyBlock speed): 0.67 blocks.
@@ -4208,13 +4209,13 @@ object HideonleafBot {
 	private const val FIGHT_WALK_AXIS_DEADZONE = 0.15
 	/** Airborne ticks a step back may spend stepping down one block before it counts as having left the ground. */
 	private const val FIGHT_STEP_DOWN_AIR_TICKS = 8
-	private const val FIGHT_APPROACH_TARGET = 3.5
-	private const val FIGHT_APPROACH_MIN = 3.35
+	private const val FIGHT_APPROACH_TARGET = 4.6
+	private const val FIGHT_APPROACH_MIN = 4.2
 	/** The walk-in line is checked up to this distance from the shulker (covers the coast after releasing the key). */
-	private const val FIGHT_APPROACH_CHECK_TO = 2.9
+	private const val FIGHT_APPROACH_CHECK_TO = 4.0
 	/** Step back from inside [FIGHT_RETREAT_START] to [FIGHT_RETREAT_TARGET]; the line is checked [FIGHT_RETREAT_MARGIN] further. */
-	private const val FIGHT_RETREAT_START = 3.25
-	private const val FIGHT_RETREAT_TARGET = 3.6
+	private const val FIGHT_RETREAT_START = 3.9
+	private const val FIGHT_RETREAT_TARGET = 4.4
 	private const val FIGHT_RETREAT_MARGIN = 1.0
 	private const val FIGHT_LINE_STEP = 0.25
 	private const val FIGHT_APPROACH_BULLET_STOP = 6.0

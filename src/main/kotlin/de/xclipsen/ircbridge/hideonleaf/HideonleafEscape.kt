@@ -885,12 +885,13 @@ internal object HideonleafEscape {
 	}
 
 	/**
-	 * Preferred horizontal landing distance: close to the shell (recorded fights stood about 3–4 blocks away) yet
-	 * far enough above the 3.3-block minimum that the ±2° robustness check still lands within the band.
+	 * Preferred horizontal landing distance: the 4–5 block fight distance (a returned bullet has room before the
+	 * shulker and the click comes well outside the too-early line); a closer landing is fine too, the fight steps back
+	 * sneaking from there as far as the ground allows (a ledge stops it).
 	 */
-	private const val IDEAL_DISTANCE = 3.8
+	private const val IDEAL_DISTANCE = 4.5
 	/** Landings farther than this pay [FAR_COST] per block on top of the distance error. */
-	private const val CLOSE_MAX_DISTANCE = 4.3
+	private const val CLOSE_MAX_DISTANCE = 5.0
 	private const val FAR_COST = 1.0
 	/** Below the smallest Hideonleaf half-height, so floor(centerY - margin) is the cell floor for tiny and full shells. */
 	private const val SHELL_CENTER_MARGIN = 0.05
@@ -937,7 +938,7 @@ internal object HideonleafEscape {
 	private const val WALK_MAX_CELLS = 6
 	/** A walk-path neighbour column whose floor lies deeper than this below the cell is a drop (step-down cells, fight spot). */
 	private const val WALK_EDGE_DEPTH = 1
-	private const val WALK_GOAL_MIN = 3.4
+	private const val WALK_GOAL_MIN = 4.0
 	private const val WALK_GOAL_MAX = 5.0
 	private const val WALK_BASE_COST = 2.0
 	private const val WALK_COST = 1.0
