@@ -69,8 +69,8 @@ internal object HideonleafEscape {
 		val lookYaw: Float,
 		val lookPitch: Float,
 	) {
-		/** Shulker cell floor; an open shulker's box centre rises up to half a block. */
-		val floorY = floor(shulkerY - 0.5 + 1.0E-4).toInt()
+		/** Shulker cell floor. Hypixel Hideonleafs are tiny, so the box centre sits only a little above the floor; an open full-size shell rises to +0.75. */
+		val floorY = floor(shulkerY - SHELL_CENTER_MARGIN).toInt()
 		private var landing: DoubleArray? = null
 
 		fun aotv(deadline: Long): HideonleafEscapeAim? {
@@ -209,6 +209,8 @@ internal object HideonleafEscape {
 	private const val MIN_DISTANCE = 4.0
 	private const val MAX_DISTANCE = 8.0
 	private const val IDEAL_DISTANCE = 5.5
+	/** Below the smallest Hideonleaf half-height, so floor(centerY - margin) is the cell floor for tiny and full shells. */
+	private const val SHELL_CENTER_MARGIN = 0.05
 	private const val MAX_FALL = 3
 	private const val MAX_ETHER_DROP = 4
 	private const val MAX_ETHER_AIMS = 12
