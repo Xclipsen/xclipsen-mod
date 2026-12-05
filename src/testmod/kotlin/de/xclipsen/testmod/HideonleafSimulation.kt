@@ -1,0 +1,627 @@
+package de.xclipsen.testmod
+
+import com.google.gson.GsonBuilder
+import com.google.gson.JsonArray
+import com.google.gson.JsonObject
+import com.google.gson.JsonParser
+import net.minecraft.core.BlockPos
+import net.minecraft.core.Direction
+import net.minecraft.network.chat.Component
+import net.minecraft.server.MinecraftServer
+import net.minecraft.server.level.ServerLevel
+import net.minecraft.server.level.ServerPlayer
+import net.minecraft.tags.BlockTags
+import net.minecraft.world.effect.MobEffectInstance
+import net.minecraft.world.effect.MobEffects
+import net.minecraft.world.entity.Entity
+import net.minecraft.world.entity.EntitySpawnReason
+import net.minecraft.world.entity.EntityTypes
+import net.minecraft.world.entity.monster.Shulker
+import net.minecraft.world.entity.projectile.ShulkerBullet
+import net.minecraft.world.level.levelgen.Heightmap
+import net.minecraft.world.phys.AABB
+import net.minecraft.world.phys.Vec3
+import java.io.IOException
+import java.lang.reflect.Method
+import java.nio.file.Files
+import java.nio.file.Path
+import java.util.UUID
+import kotlin.random.Random
+
+/**
+ * Server-side Hideonleaf simulation: spawn points, lobbies (fake server names), the shulker fight with its
+ * hand-moved bullets, and the delayed `/warp` lobby hops. Everything runs on the server thread.
+ */
+object HideonleafSimulation {
+	const val SHULKER_TAG = "xclipsen_hideonleaf"
+	const val BULLET_TAG = "xclipsen_hideonleaf_bullet"
+
+	private val GALATEA_SERVERS = listOf("mini11A", "mini22B", "mini33C", "mini44D")
+	private val HUB_SERVERS = listOf("mega7B", "mega12C")
+
+	private const val SPAWNS_FILE = "xclipsen_hideonleaf_spawns.json"
+	private const val SPAWN_COUNT = 15
+	private const val SPAWN_MIN_SPACING = 32
+	private const val SPAWN_MAX_ATTEMPTS = 4000
+	private const val MIN_ACTIVE_SHULKERS = 3
+	private const val MAX_ACTIVE_SHULKERS = 6
+
+	private const val HITS_TO_WIN = 3
+	private const val BULLET_DELAY_TICKS = 30
+	private const val BULLET_SPEED = 0.15
+	private const val DEFLECTED_SPEED = 0.6
+	private const val BULLET_LIFETIME_TICKS = 200
+	private const val TOO_EARLY_DISTANCE = 3.0
+	private const val RETURN_HIT_DISTANCE = 0.6
+	private const val STRAY_OVERSHOOT = 4.0
+	private const val PLAYER_HIT_DISTANCE = 0.8
+	private const val PLAYER_HIT_INFLATE = 0.3
+	private const val LEVITATION_TICKS = 60
+	private const val FIGHT_RESET_DISTANCE = 24.0
+	private const val DESPAWN_DELAY_TICKS = 20
+	private const val WARP_HUB_DELAY_TICKS = 20
+	private const val WARP_GALATEA_DELAY_TICKS = 40
+
+	private val LOGGER = TestWorld.LOGGER
+	private val GSON = GsonBuilder().setPrettyPrinting().create()
+
+	private val setRawPeekAmount: Method? = runCatching {
+		Shulker::class.java.getDeclaredMethod("setRawPeekAmount", Int::class.javaPrimitiveType).apply { isAccessible = true }
+	}.onFailure { LOGGER.warn("[HideonleafSim] Shulker.setRawPeekAmount not accessible; shulkers will stay closed", it) }.getOrNull()
+
+	enum class WarpTarget { HUB, GALATEA }
+
+	private class ActiveShulker(val spawnIndex: Int, val ground: BlockPos, val entityId: UUID) {
+		val center: Vec3 get() = Vec3.atCenterOf(ground.above())
+	}
+
+	private class Lobby(val serverName: String, val shulkers: MutableList<ActiveShulker>)
+
+	private class Bullet(val entityId: UUID, var position: Vec3, val direction: Vec3, var launchTick: Int) {
+		var deflected = false
+	}
+
+	private class Fight(val shulker: ActiveShulker, val playerId: UUID, val armedTick: Int) {
+		var opened = false
+		var hits = 0
+		var bulletsFired = 0
+		var nextBulletTick = armedTick + BULLET_DELAY_TICKS
+		var bullet: Bullet? = null
+	}
+
+	/** A bullet deflected too early: it flies through the shulker and vanishes, it no longer affects the fight. */
+	private class StrayBullet(val entityId: UUID, var position: Vec3, val direction: Vec3, var remaining: Double)
+
+	private class PendingWarp(val playerId: UUID, val dueTick: Int, val target: WarpTarget)
+
+	private class PendingDespawn(val entityId: UUID, val dueTick: Int)
+
+	private var spawns: List<BlockPos> = emptyList()
+	private var spawnGeneration = 0
+	private var lobby: Lobby? = null
+	private var fight: Fight? = null
+	private var serverName = ""
+	private var island: LocationBridge.Island = LocationBridge.Island.GALATEA
+	private var lobbyCounter = 0
+	private var random = Random(TestWorld.SEED)
+	private val strayBullets = mutableListOf<StrayBullet>()
+	private val pendingWarps = mutableListOf<PendingWarp>()
+	private val pendingDespawns = mutableListOf<PendingDespawn>()
+
+	/** UUIDs of tagged entities this session spawned; anything else tagged that loads is a leftover. */
+	private val knownEntities = HashSet<UUID>()
+	private val staleEntities = mutableListOf<UUID>()
+
+	// ── Lifecycle ───────────────────────────────────────────────────────
+
+	fun onServerStarted(server: MinecraftServer) {
+		if (!TestWorld.active) return
+		random = Random(TestWorld.SEED)
+		loadOrGenerateSpawns(server, regenerate = false)
+		startNewLobby(server, "server start")
+	}
+
+	fun onServerStopped() {
+		spawns = emptyList()
+		spawnGeneration = 0
+		lobby = null
+		fight = null
+		serverName = ""
+		island = LocationBridge.Island.GALATEA
+		lobbyCounter = 0
+		strayBullets.clear()
+		pendingWarps.clear()
+		pendingDespawns.clear()
+		knownEntities.clear()
+		staleEntities.clear()
+	}
+
+	fun onPlayerJoin(player: ServerPlayer) {
+		if (!TestWorld.active) return
+		val server = player.level().server
+		if (lobby == null || island != LocationBridge.Island.GALATEA) startNewLobby(server, "player join")
+		SkyblockItems.giveKit(player)
+		AotvSimulation.setMana(player, AotvSimulation.MAX_MANA)
+		AotvSimulation.teleport(player, TestWorld.galateaLanding)
+		LocationBridge.publish(LocationBridge.Island.GALATEA, serverName)
+		LOGGER.info("[HideonleafSim] {} joined Galatea on {}", player.plainTextName, serverName)
+	}
+
+	/** Leftover Hideonleaf entities from earlier sessions/lobbies are discarded on the next tick. */
+	fun onEntityLoad(entity: Entity) {
+		if (!TestWorld.active || entity.uuid in knownEntities) return
+		val tags = entity.entityTags()
+		if (SHULKER_TAG in tags || BULLET_TAG in tags) staleEntities.add(entity.uuid)
+	}
+
+	fun tick(server: MinecraftServer) {
+		if (!TestWorld.active) return
+		val level = server.overworld()
+		val now = server.tickCount
+		discardStaleEntities(level)
+		processWarps(server, now)
+		AotvSimulation.tick(server)
+		if (fight == null) checkFightTriggers(server, level, now)
+		fight?.let { tickFight(server, level, it, now) }
+		tickStrayBullets(level)
+		processDespawns(level, now)
+	}
+
+	// ── Spawn points ────────────────────────────────────────────────────
+
+	fun regenerateSpawns(server: MinecraftServer) {
+		loadOrGenerateSpawns(server, regenerate = true)
+		startNewLobby(server, "spawns regenerated")
+		LocationBridge.publish(island, serverName)
+	}
+
+	private fun spawnsFile(server: MinecraftServer): Path = TestWorld.worldRoot(server).resolve(SPAWNS_FILE)
+
+	private fun loadOrGenerateSpawns(server: MinecraftServer, regenerate: Boolean) {
+		val file = spawnsFile(server)
+		if (!regenerate && Files.isRegularFile(file)) {
+			try {
+				val json = JsonParser.parseString(Files.readString(file)).asJsonObject
+				spawnGeneration = json.get("generation")?.asInt ?: 0
+				spawns = json.getAsJsonArray("spawns").map { element ->
+					val xyz = element.asJsonArray
+					BlockPos(xyz[0].asInt, xyz[1].asInt, xyz[2].asInt)
+				}
+				if (spawns.isNotEmpty()) {
+					LOGGER.info("[HideonleafSim] Loaded {} Hideonleaf spawn points from {}", spawns.size, file)
+					return
+				}
+			} catch (exception: Exception) {
+				LOGGER.warn("[HideonleafSim] Could not read {}; regenerating spawn points", file, exception)
+			}
+		}
+
+		if (regenerate) spawnGeneration++
+		spawns = generateSpawns(server.overworld(), spawnGeneration)
+		LOGGER.info("[HideonleafSim] Generated {} Hideonleaf spawn points (generation {})", spawns.size, spawnGeneration)
+		spawns.forEachIndexed { index, pos -> LOGGER.info("[HideonleafSim]   spawn #{} ground {}", index, pos.toShortString()) }
+		try {
+			val json = JsonObject()
+			json.addProperty("generation", spawnGeneration)
+			json.add("spawns", JsonArray().apply {
+				spawns.forEach { pos -> add(JsonArray().apply { add(pos.x); add(pos.y); add(pos.z) }) }
+			})
+			Files.writeString(file, GSON.toJson(json))
+		} catch (exception: IOException) {
+			LOGGER.error("[HideonleafSim] Failed to save spawn points to {}", file, exception)
+		}
+	}
+
+	/** Seeded random columns inside Galatea; the ground block S gets the shulker in the cell above it. */
+	private fun generateSpawns(level: ServerLevel, generation: Int): List<BlockPos> {
+		val rng = Random(TestWorld.SEED * 31 + generation)
+		val result = mutableListOf<BlockPos>()
+		val minSpacingSq = SPAWN_MIN_SPACING * SPAWN_MIN_SPACING
+		var attempts = 0
+		while (result.size < SPAWN_COUNT && attempts < SPAWN_MAX_ATTEMPTS) {
+			attempts++
+			val x = rng.nextInt(TestWorld.GALATEA_MIN_X, TestWorld.GALATEA_MAX_X + 1)
+			val z = rng.nextInt(TestWorld.GALATEA_MIN_Z, TestWorld.GALATEA_MAX_Z + 1)
+			val ground = findSpawnGround(level, x, z) ?: continue
+			if (result.any { it.distSqr(ground) < minSpacingSq }) continue
+			result.add(ground)
+		}
+		if (result.size < SPAWN_COUNT) {
+			LOGGER.warn("[HideonleafSim] Only found {} spawn points after {} attempts", result.size, attempts)
+		}
+		return result
+	}
+
+	private fun findSpawnGround(level: ServerLevel, x: Int, z: Int): BlockPos? {
+		level.getChunk(x shr 4, z shr 4)
+		val top = level.getHeight(Heightmap.Types.MOTION_BLOCKING, x, z)
+		if (top <= level.minY + 1) return null
+		val ground = BlockPos(x, top - 1, z)
+		val state = level.getBlockState(ground)
+		if (state.isAir || state.`is`(BlockTags.LEAVES) || !state.fluidState.isEmpty) return null
+		if (!state.isFaceSturdy(level, ground, Direction.UP)) return null
+		for (dy in 1..3) {
+			if (!level.getBlockState(ground.above(dy)).isAir) return null
+		}
+		return ground
+	}
+
+	// ── Lobbies & warps ─────────────────────────────────────────────────
+
+	fun startNewLobby(server: MinecraftServer, reason: String) {
+		val level = server.overworld()
+		clearLobby(level)
+		lobbyCounter++
+		serverName = GALATEA_SERVERS[random.nextInt(GALATEA_SERVERS.size)]
+		island = LocationBridge.Island.GALATEA
+		val count = minOf(spawns.size, random.nextInt(MIN_ACTIVE_SHULKERS, MAX_ACTIVE_SHULKERS + 1))
+		val picks = spawns.indices.shuffled(random).take(count)
+		val shulkers = picks.mapNotNull { index -> spawnShulker(level, index, spawns[index]) }.toMutableList()
+		lobby = Lobby(serverName, shulkers)
+		LOGGER.info("[HideonleafSim] Lobby #{} on {} ({}): {} Hideonleafs", lobbyCounter, serverName, reason, shulkers.size)
+		shulkers.forEach { LOGGER.info("[HideonleafSim]   Hideonleaf spawn #{} at {}", it.spawnIndex, it.ground.above().toShortString()) }
+	}
+
+	private fun clearLobby(level: ServerLevel) {
+		fight?.let { active ->
+			active.bullet?.let { discardEntity(level, it.entityId) }
+			fight = null
+		}
+		strayBullets.forEach { discardEntity(level, it.entityId) }
+		strayBullets.clear()
+		lobby?.shulkers?.forEach { discardEntity(level, it.entityId) }
+		lobby = null
+	}
+
+	fun requestWarp(player: ServerPlayer, target: WarpTarget) {
+		val now = player.level().server.tickCount
+		val delay = if (target == WarpTarget.HUB) WARP_HUB_DELAY_TICKS else WARP_GALATEA_DELAY_TICKS
+		pendingWarps.removeIf { it.playerId == player.uuid }
+		pendingWarps.add(PendingWarp(player.uuid, now + delay, target))
+		player.sendSystemMessage(Component.literal("§7Warping..."))
+		LOGGER.info("[HideonleafSim] {} requested /warp {} (in {} ticks)", player.plainTextName, target, delay)
+	}
+
+	private fun processWarps(server: MinecraftServer, now: Int) {
+		if (pendingWarps.isEmpty()) return
+		val due = pendingWarps.filter { now >= it.dueTick }
+		pendingWarps.removeAll(due)
+		for (warp in due) {
+			val player = server.playerList.getPlayer(warp.playerId) ?: continue
+			when (warp.target) {
+				WarpTarget.GALATEA -> {
+					startNewLobby(server, "/warp galatea")
+					player.sendSystemMessage(Component.literal("§7Sending to server $serverName..."))
+					AotvSimulation.teleport(player, TestWorld.galateaLanding)
+					LocationBridge.publish(LocationBridge.Island.GALATEA, serverName)
+				}
+				WarpTarget.HUB -> {
+					val level = server.overworld()
+					clearLobby(level)
+					serverName = HUB_SERVERS[random.nextInt(HUB_SERVERS.size)]
+					island = LocationBridge.Island.HUB
+					player.sendSystemMessage(Component.literal("§7Sending to server $serverName..."))
+					AotvSimulation.teleport(player, TestWorld.hubLanding(level))
+					LocationBridge.publish(LocationBridge.Island.HUB, serverName)
+					LOGGER.info("[HideonleafSim] {} warped to the hub on {}", player.plainTextName, serverName)
+				}
+			}
+		}
+	}
+
+	/** `/hlt lobby`: reshuffles shulkers and server name without moving the player. */
+	fun newLobbyInPlace(server: MinecraftServer) {
+		startNewLobby(server, "/hlt lobby")
+		LocationBridge.publish(LocationBridge.Island.GALATEA, serverName)
+	}
+
+	// ── Shulkers ────────────────────────────────────────────────────────
+
+	private fun spawnShulker(level: ServerLevel, spawnIndex: Int, ground: BlockPos): ActiveShulker? {
+		val cell = ground.above()
+		level.getChunk(cell.x shr 4, cell.z shr 4)
+		val shulker = EntityTypes.SHULKER.create(level, EntitySpawnReason.COMMAND) ?: return null
+		shulker.snapTo(cell.x + 0.5, cell.y.toDouble(), cell.z + 0.5, 0f, 0f)
+		shulker.setNoAi(true)
+		shulker.setPermanentlyInvulnerable(true)
+		shulker.setPersistenceRequired()
+		shulker.setSilent(true)
+		shulker.addTag(SHULKER_TAG)
+		knownEntities.add(shulker.uuid)
+		if (!level.addFreshEntity(shulker)) {
+			knownEntities.remove(shulker.uuid)
+			LOGGER.warn("[HideonleafSim] Could not spawn Hideonleaf at {}", cell.toShortString())
+			return null
+		}
+		return ActiveShulker(spawnIndex, ground, shulker.uuid)
+	}
+
+	private fun setPeek(shulker: Shulker, amount: Int) {
+		try {
+			setRawPeekAmount?.invoke(shulker, amount)
+		} catch (exception: ReflectiveOperationException) {
+			LOGGER.warn("[HideonleafSim] Failed to set shulker peek", exception)
+		}
+	}
+
+	/** Volume of the fully opened shell; opening while the player is inside it would push the player up. */
+	private fun openShellBox(shulker: Shulker): AABB = Shulker.getProgressAabb(1f, Direction.UP, 1f, shulker.position())
+
+	// ── Fight ───────────────────────────────────────────────────────────
+
+	private fun checkFightTriggers(server: MinecraftServer, level: ServerLevel, now: Int) {
+		val current = lobby ?: return
+		for (player in server.playerList.players) {
+			if (player.isSpectator || player.level() != level) continue
+			for (active in current.shulkers) {
+				val shulker = level.getEntity(active.entityId) as? Shulker ?: continue
+				if (!player.boundingBox.intersects(shulker.boundingBox)) continue
+				fight = Fight(active, player.uuid, now)
+				LOGGER.info(
+					"[HideonleafSim] Fight armed: {} entered Hideonleaf spawn #{} at {} on {}",
+					player.plainTextName, active.spawnIndex, active.ground.above().toShortString(), current.serverName,
+				)
+				return
+			}
+		}
+	}
+
+	private fun tickFight(server: MinecraftServer, level: ServerLevel, current: Fight, now: Int) {
+		val player = server.playerList.getPlayer(current.playerId)
+		val shulker = level.getEntity(current.shulker.entityId) as? Shulker
+		if (player == null || shulker == null || player.level() != level) {
+			resetFight(level, shulker, "player or Hideonleaf no longer present")
+			return
+		}
+		val center = current.shulker.center
+		if (player.position().distanceTo(center) > FIGHT_RESET_DISTANCE) {
+			resetFight(level, shulker, "player moved more than ${FIGHT_RESET_DISTANCE.toInt()} blocks away")
+			return
+		}
+
+		if (!current.opened && (!player.boundingBox.intersects(openShellBox(shulker)) || now >= current.nextBulletTick)) {
+			setPeek(shulker, 100)
+			current.opened = true
+			LOGGER.info("[HideonleafSim] Hideonleaf #{} opened", current.shulker.spawnIndex)
+		}
+
+		val bullet = current.bullet
+		if (bullet == null) {
+			if (now >= current.nextBulletTick) launchBullet(level, shulker, player, current, now)
+			return
+		}
+		val entity = level.getEntity(bullet.entityId)
+		if (entity == null) {
+			current.bullet = null
+			resolveMiss(current, now, "bullet entity vanished")
+			return
+		}
+
+		if (now - bullet.launchTick >= BULLET_LIFETIME_TICKS) {
+			entity.discard()
+			current.bullet = null
+			resolveMiss(current, now, "bullet expired after $BULLET_LIFETIME_TICKS ticks")
+			return
+		}
+
+		if (bullet.deflected) {
+			val toCenter = center.subtract(bullet.position)
+			val distance = toCenter.length()
+			if (distance > RETURN_HIT_DISTANCE) {
+				bullet.position = bullet.position.add(toCenter.normalize().scale(minOf(DEFLECTED_SPEED, distance)))
+				placeBullet(entity, bullet.position)
+			}
+			if (bullet.position.distanceTo(center) <= RETURN_HIT_DISTANCE) {
+				registerHit(level, player, entity, current, now)
+			}
+			return
+		}
+
+		bullet.position = bullet.position.add(bullet.direction.scale(BULLET_SPEED))
+		placeBullet(entity, bullet.position)
+		if (bulletHitsPlayer(entity, player)) {
+			entity.discard()
+			current.bullet = null
+			val protected = SkyblockItems.hasCowHelmet(player)
+			if (!protected) player.addEffect(MobEffectInstance(MobEffects.LEVITATION, LEVITATION_TICKS))
+			resolveMiss(current, now, if (protected) "bullet hit the player (Cow Helmet, no levitation)" else "bullet hit the player (levitation)")
+		}
+	}
+
+	private fun launchBullet(level: ServerLevel, shulker: Shulker, player: ServerPlayer, current: Fight, now: Int) {
+		val start = current.shulker.center
+		val target = player.eyePosition
+		val offset = target.subtract(start)
+		val direction = if (offset.lengthSqr() < 1.0E-6) Vec3(0.0, 1.0, 0.0) else offset.normalize()
+
+		val entity = ShulkerBullet(EntityTypes.SHULKER_BULLET, level)
+		entity.setOwner(shulker)
+		entity.setNoGravity(true)
+		entity.setDeltaMovement(Vec3.ZERO)
+		entity.snapTo(start.x, start.y - entity.bbHeight / 2.0, start.z, 0f, 0f)
+		entity.addTag(BULLET_TAG)
+		knownEntities.add(entity.uuid)
+		if (!level.addFreshEntity(entity)) {
+			knownEntities.remove(entity.uuid)
+			current.nextBulletTick = now + BULLET_DELAY_TICKS
+			LOGGER.warn("[HideonleafSim] Could not spawn a bullet; retrying in {} ticks", BULLET_DELAY_TICKS)
+			return
+		}
+		current.bulletsFired++
+		current.bullet = Bullet(entity.uuid, start, direction, now)
+		LOGGER.info(
+			"[HideonleafSim] Bullet #{} launched from {} toward {} (hits {}/{})",
+			current.bulletsFired, fmt(start), fmt(target), current.hits, HITS_TO_WIN,
+		)
+	}
+
+	/** Bullets are positioned by their box center; the entity position is the bottom center. */
+	private fun placeBullet(entity: Entity, center: Vec3) {
+		entity.setDeltaMovement(Vec3.ZERO)
+		entity.setPos(center.x, center.y - entity.bbHeight / 2.0, center.z)
+	}
+
+	private fun bulletHitsPlayer(bullet: Entity, player: ServerPlayer): Boolean {
+		val playerBox = player.boundingBox
+		return bullet.boundingBox.intersects(playerBox.inflate(PLAYER_HIT_INFLATE)) ||
+			bullet.boundingBox.center.distanceTo(playerBox.center) <= PLAYER_HIT_DISTANCE
+	}
+
+	/** A missed bullet does not count; the next one follows after the usual delay. */
+	private fun resolveMiss(current: Fight, now: Int, reason: String) {
+		current.nextBulletTick = now + BULLET_DELAY_TICKS
+		LOGGER.info("[HideonleafSim] Bullet #{} missed: {} (hits {}/{})", current.bulletsFired, reason, current.hits, HITS_TO_WIN)
+	}
+
+	/**
+	 * The deflected bullet reached the shulker. Below [HITS_TO_WIN] the rally goes on: the shulker throws the same
+	 * bullet straight back toward the player's current eye position.
+	 */
+	private fun registerHit(level: ServerLevel, player: ServerPlayer, entity: Entity, current: Fight, now: Int) {
+		current.hits++
+		LOGGER.info("[HideonleafSim] Bullet #{} returned to the Hideonleaf: hit {}/{}", current.bulletsFired, current.hits, HITS_TO_WIN)
+		if (current.hits < HITS_TO_WIN) {
+			val start = current.shulker.center
+			val target = player.eyePosition
+			val offset = target.subtract(start)
+			val direction = if (offset.lengthSqr() < 1.0E-6) Vec3(0.0, 1.0, 0.0) else offset.normalize()
+			current.bullet = Bullet(entity.uuid, start, direction, now)
+			placeBullet(entity, start)
+			player.sendSystemMessage(Component.literal("§7Hideonleaf throws the bullet back!"))
+			LOGGER.info("[HideonleafSim] Hideonleaf throws bullet #{} back toward {}", current.bulletsFired, fmt(target))
+			return
+		}
+		entity.discard()
+		knownEntities.remove(entity.uuid)
+		current.bullet = null
+		player.sendSystemMessage(Component.literal("§7Hideonleaf lost the fight..."))
+		player.sendSystemMessage(Component.literal("§aYou caught §fx3 §aHideonleaf Shards!"))
+		lobby?.shulkers?.remove(current.shulker)
+		pendingDespawns.add(PendingDespawn(current.shulker.entityId, now + DESPAWN_DELAY_TICKS))
+		fight = null
+		LOGGER.info(
+			"[HideonleafSim] Fight won by {}: Hideonleaf #{} caught after {} bullets; despawning in {} ticks",
+			player.plainTextName, current.shulker.spawnIndex, current.bulletsFired, DESPAWN_DELAY_TICKS,
+		)
+		strayBullets.removeIf { stray -> discardEntity(level, stray.entityId); true }
+	}
+
+	/** Disarms the fight without a result; the shulker closes and can be triggered again. */
+	private fun resetFight(level: ServerLevel, shulker: Shulker?, reason: String) {
+		val current = fight ?: return
+		current.bullet?.let { discardEntity(level, it.entityId) }
+		if (shulker != null) setPeek(shulker, 0)
+		fight = null
+		LOGGER.info("[HideonleafSim] Fight at Hideonleaf #{} reset: {}", current.shulker.spawnIndex, reason)
+	}
+
+	/** Right-click on a bullet (server side). Returns true when the entity is a Hideonleaf bullet. */
+	fun onBulletInteract(player: ServerPlayer, entity: Entity): Boolean {
+		if (BULLET_TAG !in entity.entityTags()) return false
+		val current = fight ?: return true
+		val bullet = current.bullet ?: return true
+		if (bullet.entityId != entity.uuid || bullet.deflected) return true
+		val now = player.level().server.tickCount
+		val center = current.shulker.center
+		val distance = bullet.position.distanceTo(center)
+		val held = SkyblockItems.skyblockId(player.mainHandItem).ifEmpty { player.mainHandItem.item.toString() }
+		if (distance < TOO_EARLY_DISTANCE) {
+			val toCenter = center.subtract(bullet.position)
+			val direction = if (toCenter.lengthSqr() < 1.0E-6) bullet.direction.reverse() else toCenter.normalize()
+			strayBullets.add(StrayBullet(bullet.entityId, bullet.position, direction, distance + STRAY_OVERSHOOT))
+			current.bullet = null
+			LOGGER.info(
+				"[HideonleafSim] {} right-clicked bullet #{} too early ({} < {} blocks from the shulker, held {})",
+				player.plainTextName, current.bulletsFired, "%.2f".format(distance), TOO_EARLY_DISTANCE, held,
+			)
+			resolveMiss(current, now, "deflected too early, flew through the shulker")
+		} else {
+			bullet.deflected = true
+			bullet.launchTick = now
+			LOGGER.info(
+				"[HideonleafSim] {} deflected bullet #{} at {} blocks from the shulker (held {})",
+				player.plainTextName, current.bulletsFired, "%.2f".format(distance), held,
+			)
+		}
+		return true
+	}
+
+	private fun tickStrayBullets(level: ServerLevel) {
+		if (strayBullets.isEmpty()) return
+		val iterator = strayBullets.iterator()
+		while (iterator.hasNext()) {
+			val stray = iterator.next()
+			val entity = level.getEntity(stray.entityId)
+			if (entity == null || stray.remaining <= 0.0) {
+				entity?.discard()
+				knownEntities.remove(stray.entityId)
+				iterator.remove()
+				continue
+			}
+			stray.position = stray.position.add(stray.direction.scale(DEFLECTED_SPEED))
+			stray.remaining -= DEFLECTED_SPEED
+			placeBullet(entity, stray.position)
+		}
+	}
+
+	// ── Entity bookkeeping ──────────────────────────────────────────────
+
+	private fun processDespawns(level: ServerLevel, now: Int) {
+		if (pendingDespawns.isEmpty()) return
+		pendingDespawns.removeIf { despawn ->
+			if (now < despawn.dueTick) return@removeIf false
+			discardEntity(level, despawn.entityId)
+			true
+		}
+	}
+
+	private fun discardStaleEntities(level: ServerLevel) {
+		if (staleEntities.isEmpty()) return
+		for (id in staleEntities) {
+			level.getEntity(id)?.let {
+				it.discard()
+				LOGGER.info("[HideonleafSim] Discarded leftover {} at {}", it.type.toShortString(), it.blockPosition().toShortString())
+			}
+		}
+		staleEntities.clear()
+	}
+
+	/** Discards a loaded entity; an unloaded one becomes unknown and is discarded when it loads again. */
+	private fun discardEntity(level: ServerLevel, id: UUID) {
+		level.getEntity(id)?.discard()
+		knownEntities.remove(id)
+	}
+
+	// ── Status ──────────────────────────────────────────────────────────
+
+	fun statusLines(server: MinecraftServer): List<String> {
+		val level = server.overworld()
+		val lines = mutableListOf<String>()
+		lines += "§6Hideonleaf sim §7— island §f$island§7, server §f${serverName.ifEmpty { "-" }}§7, lobby #$lobbyCounter, spawns ${spawns.size} (gen $spawnGeneration)"
+		val current = lobby
+		if (current == null) {
+			lines += "§7No Galatea lobby active."
+		} else {
+			lines += "§7Active Hideonleafs: §f${current.shulkers.size}"
+			for (active in current.shulkers) {
+				val loaded = level.getEntity(active.entityId) != null
+				lines += "§7 #${active.spawnIndex} §f${active.ground.above().toShortString()}§7${if (loaded) "" else " (unloaded)"}"
+			}
+		}
+		val active = fight
+		lines += if (active == null) {
+			"§7Fight: none"
+		} else {
+			val bullet = active.bullet
+			val bulletState = when {
+				bullet == null -> "next bullet in ${maxOf(0, active.nextBulletTick - server.tickCount)} ticks"
+				bullet.deflected -> "bullet #${active.bulletsFired} deflected"
+				else -> "bullet #${active.bulletsFired} incoming"
+			}
+			"§7Fight: §f#${active.shulker.spawnIndex}§7, hits §f${active.hits}/$HITS_TO_WIN§7, opened ${active.opened}, $bulletState"
+		}
+		return lines
+	}
+
+	private fun fmt(vec: Vec3): String = "(%.2f, %.2f, %.2f)".format(vec.x, vec.y, vec.z)
+}
