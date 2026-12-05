@@ -53,7 +53,7 @@ object HideonleafBot {
 
 	private enum class State {
 		WARMUP, SELECT, PLANNING, WALK, TELEPORT_PREPARE, TELEPORT_WAIT,
-		ENTER_JUMP, ENTER_TOP, ESCAPE, ESCAPE_WAIT, FIGHT, LEVITATION,
+		ENTER_JUMP, ENTER_TOP, ESCAPE, ESCAPE_WAIT, ESCAPE_SETTLE, FIGHT, LEVITATION, FALL_GUARD,
 		HOP_SEND_HUB, HOP_WAIT_HUB, HOP_WAIT_GALATEA,
 	}
 
@@ -203,6 +203,28 @@ object HideonleafBot {
 	private var escapeFeetWaitTicks = 0
 	/** Tick ESCAPE_WAIT saw the player "land" closer than [ESCAPE_MIN_LANDED_DISTANCE] to the shulker, or -1. */
 	private var escapeNearTick = -1L
+	/** Standing feet the clicked escape should end at (null when unknown); checked in ESCAPE_SETTLE. */
+	private var escapeExpect: DoubleArray? = null
+	/** Planned fall of the clicked escape (predicted feet minus standing feet). */
+	private var escapeExpectFall = 0.0
+	/** ESCAPE_SETTLE: highest feet y since the teleport and the largest fall distance seen. */
+	private var escapeSettleTopY = 0.0
+	private var escapeSettleMaxFall = 0.0
+	/** Escapes retried because their landing deviated; reset per entry and in SELECT. */
+	private var escapeSettleRetries = 0
+
+	// Fall guard (FALL_GUARD): etherwarp onto safe ground while falling, see [tickFallGuard].
+	private var fallResume = false
+	private var fallStartY = 0.0
+	private var fallTarget = HideonleafRays.NONE
+	private var fallClickTick = -1L
+	private var fallClickPackets = 0
+	private var fallTeleportTick = -1L
+	private var fallUp = false
+	private var fallUpYaw = Float.NaN
+	private var fallClicks = 0
+	/** Last tick with the levitation effect: falling back from a levitation hit alone is no reason for the guard. */
+	private var lastLevitationTick = Long.MIN_VALUE / 2
 
 	// Fight.
 	private var fightStartMs = 0L
@@ -261,7 +283,7 @@ object HideonleafBot {
 		get() = isRunning && state in FAST_SCAN_STATES
 
 	/** Forces class initialisation so the key mapping is registered during client init. */
-	fun init() = Unit
+	fun init() = HideonleafWorldSnapshot.registerEvents()
 
 	// ── Lifecycle hooks ────────────────────────────────────────────────
 
@@ -325,6 +347,13 @@ object HideonleafBot {
 			pendingRequest?.cancelled?.set(true)
 			setState(State.LEVITATION, "levitation effect")
 		}
+		if (player.hasEffect(MobEffects.LEVITATION)) lastLevitationTick = HideonleafDebug.tick
+
+		// Global fall guard: falling far or over a void gap, in any state that is not waiting for a clicked teleport.
+		if (state !in FALL_EXEMPT_STATES && !(state == State.TELEPORT_WAIT && movedTicks < 0)) {
+			val danger = fallDanger(player)
+			if (danger != null) beginFallGuard(player, danger)
+		}
 
 		if (state in OPEN_INTERRUPT_STATES) tickOpenInterrupt(player)
 
@@ -339,8 +368,10 @@ object HideonleafBot {
 			State.ENTER_JUMP -> tickEnterJump(player)
 			State.ESCAPE -> tickEscape(client, player)
 			State.ESCAPE_WAIT -> tickEscapeWait(player)
+			State.ESCAPE_SETTLE -> tickEscapeSettle(player)
 			State.FIGHT -> tickFight(client, player)
 			State.LEVITATION -> tickLevitation(player)
+			State.FALL_GUARD -> tickFallGuard(client, player)
 			else -> Unit
 		}
 		if (isRunning && !isHopping()) {
@@ -394,7 +425,7 @@ object HideonleafBot {
 		if (!won && !text.contains(RETURN_MESSAGE)) return
 		// Only a fight that has clicked a bullet can be won or count returns: anything else is a late message of an
 		// earlier fight and must neither mark the new shulker as won nor trigger the pre-plan.
-		if (state != State.FIGHT || fightClicks == 0) {
+		if ((state != State.FIGHT && state != State.FALL_GUARD) || fightClicks == 0) {
 			HideonleafDebug.log { "FIGHT ${if (won) "won" else "return"} message ignored in $state (fight clicks=$fightClicks, stale): $text" }
 			return
 		}
@@ -704,7 +735,7 @@ object HideonleafBot {
 	 * (never mid-teleport: a clicked teleport is awaited first).
 	 */
 	private fun tickScoutInterrupt(player: LocalPlayer) {
-		if (!scouting || state == State.SELECT || state == State.TELEPORT_WAIT) return
+		if (!scouting || state == State.SELECT || state == State.TELEPORT_WAIT || state == State.FALL_GUARD) return
 		val visible = ShulkerTracerRenderer.shulkers().any { it.isAlive && !it.isRemoved && it.uuid !in HideonleafTargets.doneShulkers }
 		if (!visible) return
 		pendingRequest?.cancelled?.set(true)
@@ -1444,6 +1475,12 @@ object HideonleafBot {
 			// Landings can be mid-air (instant transmission, or an etherwarp onto a slab or mud that drops the feet a
 			// little): continue only once the player stands, so the next aim starts from the settled feet height.
 			if (!player.onGround() && movedTicks < AOTV_LAND_TIMEOUT_TICKS) return
+			// Still in the air when the landing wait ran out: a fall, not a landing to continue the plan from.
+			val falling = stillFalling(player)
+			if (falling != null) {
+				beginFallGuard(player, "hop landing: $falling after ${movedTicks}t")
+				return
+			}
 			consecutiveTeleportFailures = 0
 			markProgress()
 			HideonleafInput.sneak = carrySneak
@@ -1479,6 +1516,12 @@ object HideonleafBot {
 		if (stateTicks > TELEPORT_TIMEOUT_TICKS) {
 			carrySneak = false
 			HideonleafInput.sneak = false
+			val falling = stillFalling(player)
+			if (falling != null) {
+				HideonleafDebug.log { "TP no movement after ${stateTicks}t and $falling: fall guard instead of replanning" }
+				beginFallGuard(player, "teleport timeout: $falling")
+				return
+			}
 			consecutiveTeleportFailures++
 			HideonleafDebug.log {
 				"TP failed: no movement after ${stateTicks}t ($consecutiveTeleportFailures in a row) at ${HideonleafDebug.xyz(player.x, player.y, player.z)}"
@@ -1564,6 +1607,7 @@ object HideonleafBot {
 		lastPeek = 0.0f
 		escapeAim = null
 		escapeRetries = 0
+		escapeSettleRetries = 0
 		escapeSearchFound = true
 		fightWon = false
 		fightReturns = 0
@@ -1658,7 +1702,7 @@ object HideonleafBot {
 		}
 		// Pre-aim the escape so the camera already points there when the shell is open (searches that found nothing
 		// are retried only every ESCAPE_NONE_RETRY_TICKS, see findEscape).
-		if (escapeAim == null || stateTicks % ESCAPE_REAIM_INTERVAL == 0 || escapeAimStale(player)) {
+		if (escapeAim == null || stateTicks % ESCAPE_REAIM_INTERVAL == 0 || escapeAimStale(player, current)) {
 			val escape = findEscape(player, aotv, current)
 			if (escape != null) {
 				if (escapeAim?.yaw != escape.yaw || escapeAim?.pitch != escape.pitch || escapeAim?.kind != escape.kind) {
@@ -1721,16 +1765,29 @@ object HideonleafBot {
 		waitingForMana = mana in 0 until cost
 		HideonleafDebug.changed("waitMana", waitingForMana) { "PAUSE waitingForMana=$waitingForMana mana=$mana cost=$cost (escape)" }
 
-		// Predicted from the live feet and camera of this very tick, right before a click.
-		val landing = currentEscapeLanding(cells, player, aotv, current, ether)
+		// Predicted from the feet (the server's position while the open shell swallows the client feet) and the camera of
+		// this very tick, right before a click.
+		val feet = escapeFeet(player, current)
+		var landing = currentEscapeLanding(cells, feet, player, aotv, current, ether)
 		if (landing != null && (!HideonleafRotation.isPrecise || escapeAim == null)) {
 			// The current look qualifies, but no precise aim holds the camera (none, or a loose walk/look aim that keeps
 			// drifting and would count as settled at once) or no escape aim is chosen yet (escapeNow's hold, a retry):
-			// make this look the escape aim, held precisely; the click follows once it settled.
-			holdCurrentLookAsEscape(player, landing, "current look qualifies")
+			// make this look the escape aim, held precisely; the click follows once it settled. A transmission look is
+			// adopted only when its ±2° neighbours cannot end in a fall either.
+			val safe = ether || HideonleafEscape.lookSafe(
+				cells, feet.x, feet.y, feet.z, HideonleafRays.STAND_EYE_HEIGHT, current.centerY, aotv.transmissionRange, player.yRot, player.xRot,
+			)
+			if (safe) {
+				holdCurrentLookAsEscape(player, feet, landing, "current look qualifies")
+			} else {
+				HideonleafDebug.throttled("escapeLookUnsafe", 5) {
+					"ESCAPE current look ${HideonleafDebug.rot(player.yRot, player.xRot)} qualifies but a ±2° neighbour would fall; not holding it"
+				}
+				landing = null
+			}
 		}
 		val settled = HideonleafRotation.isSettledPrecise(player)
-		val feetProblem = escapeFeetProblem(player, current.shulker)
+		val feetProblem = if (feet.server) serverFeetProblem() else escapeFeetProblem(player, current.shulker)
 		if (landing != null && settled && feetProblem != null) {
 			HideonleafDebug.throttled("escapeFeet", 2) { "ESCAPE click waits: $feetProblem (feet ${HideonleafDebug.xyz(player.x, player.y, player.z)})" }
 		}
@@ -1739,10 +1796,15 @@ object HideonleafBot {
 		) {
 			val manaBefore = HideonleafItems.currentMana()
 			if (HideonleafInput.clickUse(client)) {
+				escapeExpect = HideonleafEscape.standingFeet(cells, landing)
+				escapeExpectFall = escapeExpect?.let { landing[1] - it[1] } ?: 0.0
 				HideonleafDebug.log {
 					"ESCAPE click +${HideonleafDebug.tick - openTick}t after it started opening, predicted landing ${HideonleafDebug.vec(landing)} " +
-						"${HideonleafDebug.d2(horizontalDistance(landing[0], landing[2], current))} from the shulker, from feet " +
-						"${HideonleafDebug.xyz(player.x, player.y, player.z)} cam=${HideonleafDebug.rot(player.yRot, player.xRot)} (precise, settled)"
+						"(standing ${HideonleafDebug.vec(escapeExpect)}) " +
+						"${HideonleafDebug.d2(horizontalDistance(landing[0], landing[2], current))} from the shulker, " +
+						(if (feet.server) "from server position ${HideonleafDebug.xyz(feet.x, feet.y, feet.z)} (${feet.source}; client feet " +
+							"${HideonleafDebug.xyz(player.x, player.y, player.z)})" else "from feet ${HideonleafDebug.xyz(player.x, player.y, player.z)}") +
+						" cam=${HideonleafDebug.rot(player.yRot, player.xRot)} (precise, settled)"
 				}
 				debugClick(player, aotv, ether, aimYaw, aimPitch, escapeAim?.target ?: HideonleafRays.NONE, landing, manaBefore)
 				HideonleafTelemetry.onBotClick(player, aotv, ether, "escape", escapeAim?.target ?: HideonleafRays.NONE, landing)
@@ -1769,10 +1831,10 @@ object HideonleafBot {
 		// arrived and the landing still does not qualify, the aim is getting old (the open shell lifts the feet) or the
 		// player moved away from where it was computed.
 		val currentAim = escapeAim
-		val stale = escapeAimStale(player)
+		val stale = escapeAimStale(player, current)
 		if (stale) {
 			HideonleafDebug.throttled("escapeStale", 5) {
-				"ESCAPE aim stale: computed at ${HideonleafDebug.xyz(escapeAimX, escapeAimY, escapeAimZ)}, now ${HideonleafDebug.xyz(player.x, player.y, player.z)}; recomputing"
+				"ESCAPE aim stale: computed at ${HideonleafDebug.xyz(escapeAimX, escapeAimY, escapeAimZ)}, now ${HideonleafDebug.xyz(feet.x, feet.y, feet.z)}; recomputing"
 			}
 		}
 		if (!stale && currentAim != null && !settled && stateTicks - escapeSearchTick < ESCAPE_REAIM_INTERVAL) return
@@ -1781,12 +1843,14 @@ object HideonleafBot {
 		val escape = findEscape(player, aotv, current)
 		if (escape == null) {
 			if (!escapeSearchThrottled) {
-				HideonleafDebug.throttled("escapeNone", 5) { "ESCAPE none from ${HideonleafDebug.xyz(player.x, player.y, player.z)} in any band (+${stateTicks}t)" }
+				HideonleafDebug.throttled("escapeNone", 5) { "ESCAPE none from ${HideonleafDebug.xyz(feet.x, feet.y, feet.z)} in any band (+${stateTicks}t)" }
 			}
 			return
 		}
 		if (currentAim?.yaw != escape.yaw || currentAim?.pitch != escape.pitch || currentAim?.kind != escape.kind) {
-			HideonleafDebug.log { "ESCAPE aim ${escapeText(escape)} from ${HideonleafDebug.xyz(player.x, player.y, player.z)}" }
+			HideonleafDebug.log {
+				"ESCAPE aim ${escapeText(escape)} from ${if (feet.server) "server position (${feet.source}) " else ""}${HideonleafDebug.xyz(feet.x, feet.y, feet.z)}"
+			}
 		}
 		escapeAim = escape
 		aimYaw = escape.yaw
@@ -1802,9 +1866,10 @@ object HideonleafBot {
 	private fun findEscape(player: LocalPlayer, aotv: HideonleafItems.Aotv, current: Target): HideonleafEscapeAim? {
 		val level = Minecraft.getInstance().level ?: return null
 		val now = HideonleafDebug.tick
+		val feet = escapeFeet(player, current)
 		val movedSinceSearch = sqrt(
-			(player.x - escapeSearchX) * (player.x - escapeSearchX) + (player.y - escapeSearchY) * (player.y - escapeSearchY) +
-				(player.z - escapeSearchZ) * (player.z - escapeSearchZ),
+			(feet.x - escapeSearchX) * (feet.x - escapeSearchX) + (feet.y - escapeSearchY) * (feet.y - escapeSearchY) +
+				(feet.z - escapeSearchZ) * (feet.z - escapeSearchZ),
 		)
 		// Each search may take up to 8 ms on the client thread: keep a gap between searches (longer after one that ran
 		// out of its budget) and cap them per entry / escape; the open-shulker fallbacks take over when nothing is found.
@@ -1824,37 +1889,87 @@ object HideonleafBot {
 		}
 		escapeSearches++
 		val aim = HideonleafEscape.find(
-			HideonleafRays.levelCells(level), player.x, player.y, player.z, HideonleafRays.STAND_EYE_HEIGHT,
+			HideonleafRays.levelCells(level), feet.x, feet.y, feet.z, HideonleafRays.STAND_EYE_HEIGHT,
 			current.centerX, current.centerY, current.centerZ, aotv.transmissionRange, aotv.etherwarpRange, shulkerCells(),
 			player.yRot, player.xRot, allowEther = aotv.etherwarp,
 		)
 		escapeSearchAtTick = now
 		escapeSearchFound = aim != null
 		escapeSearchBudgetHit = HideonleafEscape.lastBudgetHit
-		escapeSearchX = player.x
-		escapeSearchY = player.y
-		escapeSearchZ = player.z
+		escapeSearchX = feet.x
+		escapeSearchY = feet.y
+		escapeSearchZ = feet.z
 		HideonleafDebug.throttled("escapeSearch", 10) {
 			"ESCAPE search #$escapeSearches ${HideonleafEscape.lastStats} -> ${aim?.let { "${it.band.name} ${it.kind} ${HideonleafDebug.d2(horizontalDistance(it.landingX, it.landingZ, current))} from the shulker" } ?: "none"} " +
-				"from ${HideonleafDebug.xyz(player.x, player.y, player.z)}"
+				"from ${HideonleafDebug.xyz(feet.x, feet.y, feet.z)}" +
+				if (feet.server) " (server position, ${feet.source}; client feet ${HideonleafDebug.xyz(player.x, player.y, player.z)})" else ""
 		}
 		if (aim != null) {
 			aimYaw = aim.yaw
 			aimPitch = aim.pitch
-			escapeAimX = player.x
-			escapeAimY = player.y
-			escapeAimZ = player.z
+			escapeAimX = feet.x
+			escapeAimY = feet.y
+			escapeAimZ = feet.z
 		}
 		return aim
 	}
 
-	/** The chosen escape aim was computed more than [ESCAPE_STALE_DISTANCE] from the current feet position. */
-	private fun escapeAimStale(player: LocalPlayer): Boolean {
+	/**
+	 * The chosen escape aim was computed more than [ESCAPE_STALE_DISTANCE] from the current escape feet. Inside the open
+	 * shell's footprint only horizontal movement counts: the client feet bounce there while the server keeps them on
+	 * the closed shell top.
+	 */
+	private fun escapeAimStale(player: LocalPlayer, current: Target): Boolean {
 		if (escapeAim == null) return false
-		val dx = player.x - escapeAimX
-		val dy = player.y - escapeAimY
-		val dz = player.z - escapeAimZ
+		val feet = escapeFeet(player, current)
+		val dx = feet.x - escapeAimX
+		val dy = if (feet.server) 0.0 else feet.y - escapeAimY
+		val dz = feet.z - escapeAimZ
 		return dx * dx + dy * dy + dz * dz > ESCAPE_STALE_DISTANCE * ESCAPE_STALE_DISTANCE
+	}
+
+	/** Feet an escape is predicted from; [server] when the server position replaces the bouncing client feet. */
+	private class EscapeFeet(val x: Double, val y: Double, val z: Double, val server: Boolean, val source: String)
+
+	/**
+	 * Escape feet. While the target shell is open (or opening) and the player is within its footprint, the client
+	 * feet sink into the shell (no client collision) and Hypixel corrects them back to the closed shell top every few
+	 * ticks: the server position is authoritative then. It is the last absolute position packet within
+	 * [SERVER_POSITION_MAX_AGE_TICKS] when that lies in the footprint at about the closed top, else the client x/z at
+	 * the closed shell top (box bottom + scale). Elsewhere the client feet.
+	 */
+	private fun escapeFeet(player: LocalPlayer, current: Target): EscapeFeet {
+		val shulker = current.shulker
+		if (shulker.isRemoved || !isOpen(shulker) || !inShellFootprint(player.x, player.y, player.z, shulker)) {
+			return EscapeFeet(player.x, player.y, player.z, false, "client")
+		}
+		val closedTop = shulker.boundingBox.minY + shulker.scale.toDouble()
+		val server = HideonleafTelemetry.recentServerPosition(SERVER_POSITION_MAX_AGE_TICKS)
+		if (server != null && abs(server[1] - closedTop) <= SERVER_POSITION_TOP_TOLERANCE &&
+			inShellFootprint(server[0], server[1], server[2], shulker)
+		) {
+			return EscapeFeet(server[0], server[1], server[2], true, "server correction")
+		}
+		return EscapeFeet(player.x, closedTop, player.z, true, "closed shell top")
+	}
+
+	/** Feet within the shell's horizontal footprint (body overlapping it) and between its bottom and just above its closed top. */
+	private fun inShellFootprint(x: Double, y: Double, z: Double, shulker: Shulker): Boolean {
+		val box = shulker.boundingBox
+		val reach = box.xsize / 2.0 + PLAYER_HALF_WIDTH
+		val closedTop = box.minY + shulker.scale.toDouble()
+		return abs(x - box.center.x) < reach && abs(z - box.center.z) < reach &&
+			y >= box.minY - FOOTPRINT_BELOW_MARGIN && y <= closedTop + SERVER_POSITION_TOP_TOLERANCE
+	}
+
+	/**
+	 * Click guard for escapes from the server position: only the first [ESCAPE_SERVER_GUARD_TICKS] after the shell
+	 * started opening (the server may still move the player then); the bouncing client feet are ignored.
+	 */
+	private fun serverFeetProblem(): String? {
+		escapeFeetWaitTicks = 0
+		val sinceOpen = if (openTick < 0) Long.MAX_VALUE else HideonleafDebug.tick - openTick
+		return if (sinceOpen < ESCAPE_SERVER_GUARD_TICKS) "shell opened only ${sinceOpen}t ago (server-position guard)" else null
 	}
 
 	/**
@@ -1937,18 +2052,28 @@ object HideonleafBot {
 	}
 
 	/** Predicted landing of an escape click with the current camera rotation, or null when it does not qualify. */
-	private fun currentEscapeLanding(cells: HideonleafCells, player: LocalPlayer, aotv: HideonleafItems.Aotv, current: Target, ether: Boolean): DoubleArray? {
+	private fun currentEscapeLanding(
+		cells: HideonleafCells,
+		feet: EscapeFeet,
+		player: LocalPlayer,
+		aotv: HideonleafItems.Aotv,
+		current: Target,
+		ether: Boolean,
+	): DoubleArray? {
+		val direction = HideonleafRays.look(player.yRot, player.xRot)
 		val landing = if (ether) {
-			val direction = HideonleafRays.look(player.yRot, player.xRot)
 			val hit = HideonleafRays.etherwarpTarget(
-				cells, player.x, player.y + HideonleafRays.SNEAK_EYE_HEIGHT, player.z,
+				cells, feet.x, feet.y + HideonleafRays.SNEAK_EYE_HEIGHT, feet.z,
 				direction[0], direction[1], direction[2], aotv.etherwarpRange,
 			)
 			if (hit == HideonleafRays.NONE) return null
-			val feet = HideonleafRays.etherwarpLanding(cells, hit)
-			doubleArrayOf(BlockPos.getX(feet) + 0.5, BlockPos.getY(feet).toDouble(), BlockPos.getZ(feet) + 0.5)
+			val cell = HideonleafRays.etherwarpLanding(cells, hit)
+			doubleArrayOf(BlockPos.getX(cell) + 0.5, BlockPos.getY(cell).toDouble(), BlockPos.getZ(cell) + 0.5)
 		} else {
-			predictTransmission(cells, player, player.yRot, player.xRot, aotv) ?: return null
+			HideonleafAotv.predict(
+				cells, feet.x, feet.y, feet.z, HideonleafRays.STAND_EYE_HEIGHT,
+				direction[0], direction[1], direction[2], aotv.transmissionRange,
+			) ?: return null
 		}
 		// The band of the chosen aim decides (a fallback aim is only clicked within its own, wider rules).
 		val band = escapeAim?.band ?: HideonleafEscape.STRICT
@@ -1957,7 +2082,7 @@ object HideonleafBot {
 	}
 
 	/** Makes the qualifying current look the escape aim, held by a precise rotation (it settles a tick or two later). */
-	private fun holdCurrentLookAsEscape(player: LocalPlayer, landing: DoubleArray, why: String) {
+	private fun holdCurrentLookAsEscape(player: LocalPlayer, feet: EscapeFeet, landing: DoubleArray, why: String) {
 		val band = escapeAim?.band ?: HideonleafEscape.STRICT
 		val kind = escapeAim?.kind ?: HideonleafStepKind.AOTV
 		val target = if (kind == HideonleafStepKind.ETHER) escapeAim?.target ?: HideonleafRays.NONE else HideonleafRays.NONE
@@ -1965,9 +2090,9 @@ object HideonleafBot {
 		escapeAim = aim
 		aimYaw = aim.yaw
 		aimPitch = aim.pitch
-		escapeAimX = player.x
-		escapeAimY = player.y
-		escapeAimZ = player.z
+		escapeAimX = feet.x
+		escapeAimY = feet.y
+		escapeAimZ = feet.z
 		HideonleafRotation.setTarget(player, aim.yaw, aim.pitch)
 		HideonleafDebug.log { "ESCAPE $why: holding ${escapeText(aim)} precisely before the click" }
 	}
@@ -2031,7 +2156,7 @@ object HideonleafBot {
 						"${HideonleafDebug.d2(horizontal)} from the shulker (3D ${HideonleafDebug.d2(distanceTo(player, current.centerX, current.centerY, current.centerZ))}), " +
 						"+${HideonleafDebug.tick - enterStartTick}t since landing in it"
 				}
-				beginFight(player, "escape landed")
+				beginEscapeSettle(player)
 				return
 			}
 			// Still at the shell (a blocked teleport, or a position correction that is no teleport): not an escape. Wait a
@@ -2045,8 +2170,16 @@ object HideonleafBot {
 			}
 			recordClickPosition(player)
 		}
-		val nearFailed = escapeNearTick >= 0 && HideonleafDebug.tick - escapeNearTick >= ESCAPE_NEAR_GRACE_TICKS
+		// Hypixel's shell corrections arrive every few ticks and look like a "landing" at the shell: give the real
+		// teleport at least ESCAPE_NEAR_MIN_CLICK_TICKS after the click before calling the escape failed.
+		val nearFailed = escapeNearTick >= 0 && HideonleafDebug.tick - escapeNearTick >= ESCAPE_NEAR_GRACE_TICKS &&
+			HideonleafDebug.tick - clickTick >= ESCAPE_NEAR_MIN_CLICK_TICKS
 		if (nearFailed || stateTicks > TELEPORT_TIMEOUT_TICKS) {
+			val falling = fallDanger(player)
+			if (falling != null) {
+				beginFallGuard(player, "escape wait: $falling")
+				return
+			}
 			val why = if (nearFailed) "escape landed at the shell" else "escape teleport did not happen"
 			if (++escapeRetries > MAX_ESCAPE_RETRIES) {
 				if (isOpen(current.shulker)) fightFromHere(player, current, "$why $MAX_ESCAPE_RETRIES times")
@@ -2056,6 +2189,353 @@ object HideonleafBot {
 			HideonleafDebug.log { "ESCAPE ${if (nearFailed) "failed (landed at the shell)" else "no teleport"} after ${stateTicks}t; retry $escapeRetries/$MAX_ESCAPE_RETRIES" }
 			escapeAim = null
 			setState(State.ESCAPE, "escape retry")
+		}
+	}
+
+	// ── Escape landing check ───────────────────────────────────────────
+
+	/** The escape teleported the player away from the shell: wait until it stands, then check the landing. */
+	private fun beginEscapeSettle(player: LocalPlayer) {
+		escapeSettleTopY = player.y
+		escapeSettleMaxFall = player.fallDistance
+		setState(State.ESCAPE_SETTLE, "escape teleported; waiting to stand (up to ${ESCAPE_SETTLE_TICKS}t)")
+		// An etherwarp (or a transmission onto the ground) stands at once: fight from this very tick.
+		tickEscapeSettle(player)
+	}
+
+	/**
+	 * Waits up to [ESCAPE_SETTLE_TICKS] for the player to stand after the escape teleport. The fight starts only on a
+	 * dry landing that fell at most [ESCAPE_SETTLE_MAX_FALL] blocks and lies within [ESCAPE_SETTLE_MAX_BELOW] below /
+	 * [ESCAPE_SETTLE_MAX_SIDE] beside the predicted standing feet; anything else is logged and recovered from.
+	 */
+	private fun tickEscapeSettle(player: LocalPlayer) {
+		HideonleafInput.releaseMovement()
+		val current = currentTarget() ?: run {
+			setState(State.SELECT, "escape settle: shulker gone")
+			return
+		}
+		escapeSettleTopY = maxOf(escapeSettleTopY, player.y)
+		escapeSettleMaxFall = maxOf(escapeSettleMaxFall, player.fallDistance)
+		val standing = player.onGround()
+		val wet = player.isInWater
+		if (!standing && !wet && stateTicks < ESCAPE_SETTLE_TICKS) return
+		val fell = maxOf(escapeSettleMaxFall, escapeSettleTopY - player.y)
+		val expected = escapeExpect
+		val below = if (expected != null) expected[1] - player.y else 0.0
+		val side = if (expected != null) {
+			sqrt((player.x - expected[0]) * (player.x - expected[0]) + (player.z - expected[2]) * (player.z - expected[2]))
+		} else {
+			0.0
+		}
+		// A transmission may land up to MAX_FALL above its standing cell by plan: only the fall beyond that counts.
+		val maxFall = maxOf(ESCAPE_SETTLE_MAX_FALL, escapeExpectFall + ESCAPE_SETTLE_FALL_SLACK)
+		val problem = when {
+			wet -> "landed in water"
+			!standing -> "not standing after ${stateTicks}t"
+			fell > maxFall -> "fell ${HideonleafDebug.d2(fell)} blocks (max ${HideonleafDebug.d2(maxFall)})"
+			below > ESCAPE_SETTLE_MAX_BELOW -> "${HideonleafDebug.d2(below)} below the predicted landing"
+			side > ESCAPE_SETTLE_MAX_SIDE -> "${HideonleafDebug.d2(side)} beside the predicted landing"
+			else -> null
+		}
+		HideonleafDebug.log {
+			"ESCAPE settle ${if (problem == null) "ok" else "DEVIATION ($problem)"}: feet ${HideonleafDebug.xyz(player.x, player.y, player.z)} " +
+				"expected ${HideonleafDebug.vec(expected)} below=${HideonleafDebug.d2(below)} side=${HideonleafDebug.d2(side)} fell=${HideonleafDebug.d2(fell)} " +
+				"onGround=$standing water=$wet +${stateTicks}t, ${HideonleafDebug.d2(horizontalDistance(player.x, player.z, current))} from the shulker"
+		}
+		if (problem == null) {
+			beginFight(player, "escape landed")
+			return
+		}
+		recoverEscape(player, current, problem)
+	}
+
+	/** A deviating escape landing: fall guard while airborne, else retry the escape (at most [MAX_ESCAPE_SETTLE_RETRIES]). */
+	private fun recoverEscape(player: LocalPlayer, current: Target, why: String) {
+		if (!player.onGround() && !player.isInWater) {
+			beginFallGuard(player, "escape landing: $why")
+			return
+		}
+		if (!isOpen(current.shulker)) {
+			setState(State.SELECT, "escape landing $why and the shulker closed: approach again")
+			return
+		}
+		val distance = distanceTo(player, current.centerX, current.centerY, current.centerZ)
+		if (escapeSettleRetries < MAX_ESCAPE_SETTLE_RETRIES && distance <= ESCAPE_RETRY_MAX_DISTANCE) {
+			escapeSettleRetries++
+			escapeNow(player, current, "escape landing $why (retry $escapeSettleRetries/$MAX_ESCAPE_SETTLE_RETRIES)")
+			return
+		}
+		if (player.isInWater) {
+			skipTarget(current, "escape landing $why after $escapeSettleRetries retries")
+			return
+		}
+		fightFromHere(player, current, "escape landing $why after $escapeSettleRetries retries")
+	}
+
+	// ── Fall guard ─────────────────────────────────────────────────────
+
+	/**
+	 * Why the player is falling dangerously right now, or null: airborne (not standing, swimming, climbing, riding,
+	 * flying, levitating or slow falling) and either without a known fall-stopping block within [FALL_SUPPORT_DEPTH]
+	 * below, or with a fall distance above [FALL_GUARD_DISTANCE], or in the fight falling faster than
+	 * [FIGHT_FALL_VELOCITY]. The latter two are not counted right after a levitation hit (falling back onto known
+	 * ground) or inside the open target shell (the client feet sink in and the server pulls them back).
+	 */
+	private fun fallDanger(player: LocalPlayer): String? {
+		if (player.onGround() || player.isInWater || player.isInLava || player.onClimbable() || player.isPassenger || player.abilities.flying) return null
+		if (player.hasEffect(MobEffects.LEVITATION) || player.hasEffect(MobEffects.SLOW_FALLING)) return null
+		val level = Minecraft.getInstance().level ?: return null
+		if (!HideonleafRays.supportBelow(HideonleafRays.levelCells(level), player.x, player.y, player.z, FALL_SUPPORT_DEPTH)) {
+			return "no known support within $FALL_SUPPORT_DEPTH blocks below"
+		}
+		if (HideonleafDebug.tick - lastLevitationTick < LEVITATION_FALL_GRACE_TICKS) return null
+		val shell = target?.shulker
+		if (shell != null && !shell.isRemoved && inShellFootprint(player.x, player.y, player.z, shell)) return null
+		val fall = player.fallDistance
+		if (fall > FALL_GUARD_DISTANCE) return "fall distance ${HideonleafDebug.d2(fall)}"
+		val vy = player.deltaMovement.y
+		if (state == State.FIGHT && vy < FIGHT_FALL_VELOCITY) return "falling at ${HideonleafDebug.d2(vy)} blocks/tick in the fight"
+		return null
+	}
+
+	/** [fallDanger], or any airborne state with more than [STILL_FALLING_DISTANCE] of fall (teleport wait timeouts). */
+	private fun stillFalling(player: LocalPlayer): String? {
+		fallDanger(player)?.let { return it }
+		if (player.onGround() || player.isInWater || player.abilities.flying) return null
+		val fall = player.fallDistance
+		return if (fall > STILL_FALLING_DISTANCE) "still falling (fall distance ${HideonleafDebug.d2(fall)})" else null
+	}
+
+	private fun beginFallGuard(player: LocalPlayer, why: String) {
+		if (state == State.FALL_GUARD) return
+		pendingRequest?.cancelled?.set(true)
+		pendingRequest = null
+		planSteps = emptyList()
+		step = null
+		carrySneak = false
+		HideonleafPathRenderer.clear()
+		HideonleafInput.releaseMovement()
+		fallResume = state == State.FIGHT || state == State.ESCAPE || state == State.ESCAPE_WAIT || state == State.ESCAPE_SETTLE ||
+			state == State.ENTER_TOP || state == State.ENTER_JUMP || state == State.LEVITATION
+		fallStartY = player.y
+		fallTarget = HideonleafRays.NONE
+		fallClickTick = -1L
+		fallTeleportTick = -1L
+		fallUp = false
+		fallUpYaw = Float.NaN
+		fallClicks = 0
+		HideonleafDebug.log {
+			"FALL start in $state: $why at ${HideonleafDebug.xyz(player.x, player.y, player.z)} v=${HideonleafDebug.d2(player.deltaMovement.y)} " +
+				"fallDistance=${HideonleafDebug.d2(player.fallDistance)} target=${target?.key ?: "none"} " +
+				"mana=${HideonleafItems.currentMana()} held slot ${player.inventory.selectedSlot + 1}"
+		}
+		LOGGER.info("Hideonleaf bot falling ({}); fall guard engaged", why)
+		setState(State.FALL_GUARD, "fall guard: $why")
+	}
+
+	/**
+	 * Falling: swap to the AOTV and etherwarp onto the nearest safe (standable, dry, no void gap beside it) block in
+	 * range, preferring blocks near the current target ([HideonleafEscape.rescue]). The aim is computed from the eye one
+	 * tick ahead with a fast precise turn, kept while it still lands safely, and clicked once the camera sits exactly on
+	 * it and the live look from the current eye lands safely. Without any safe block (or without etherwarp / its mana)
+	 * an instant transmission straight up buys height, then the search repeats. Ends when the player stands (or swims).
+	 */
+	private fun tickFallGuard(client: Minecraft, player: LocalPlayer) {
+		markProgress()
+		HideonleafInput.forward = false
+		HideonleafInput.back = false
+		HideonleafInput.left = false
+		HideonleafInput.right = false
+		HideonleafInput.jump = false
+		HideonleafInput.sprint = false
+		val aotv = HideonleafItems.findAotv(player) ?: run {
+			stop("no Aspect of the Void in the hotbar")
+			return
+		}
+		val level = client.level ?: return
+		if (player.onGround() || player.isInWater) {
+			finishFallGuard(player, if (player.onGround()) "standing" else "in water")
+			return
+		}
+		if (stateTicks > FALL_MAX_TICKS) {
+			HideonleafDebug.log { "FALL gave up after ${stateTicks}t at ${HideonleafDebug.xyz(player.x, player.y, player.z)} ($fallClicks clicks)" }
+			HideonleafInput.sneak = false
+			setState(State.SELECT, "fall guard gave up")
+			return
+		}
+		val now = HideonleafDebug.tick
+		if (fallClickTick >= 0) {
+			val since = now - fallClickTick
+			if (positionPackets != fallClickPackets) {
+				HideonleafDebug.log {
+					"FALL teleported +${since}t after the click: now ${HideonleafDebug.xyz(player.x, player.y, player.z)} v=${HideonleafDebug.d2(player.deltaMovement.y)}"
+				}
+				fallClickTick = -1L
+				fallTeleportTick = now
+				fallTarget = HideonleafRays.NONE
+				fallUp = false
+				fallUpYaw = Float.NaN
+				return
+			}
+			if (since <= FALL_TELEPORT_WAIT_TICKS) return
+			HideonleafDebug.log { "FALL click had no teleport after ${since}t; searching again" }
+			fallClickTick = -1L
+			fallTarget = HideonleafRays.NONE
+			fallUp = false
+			fallUpYaw = Float.NaN
+		}
+		// After a teleport, give the landing a moment to report standing before clicking again.
+		if (fallTeleportTick >= 0 && now - fallTeleportTick < FALL_LAND_TICKS) return
+		val mana = HideonleafItems.currentMana()
+		val etherOk = aotv.etherwarp && (mana < 0 || mana >= aotv.etherwarpManaCost)
+		val upOk = mana < 0 || mana >= aotv.transmissionManaCost
+		if (!HideonleafInput.selectHotbar(player, aotv.slot)) {
+			HideonleafInput.sneak = etherOk && !fallUp
+			return
+		}
+		val onBullet = (client.hitResult as? EntityHitResult)?.entity is ShulkerBullet
+		val cells = HideonleafRays.levelCells(level)
+		if (etherOk && !fallUp) {
+			tickFallEther(client, player, aotv, cells, onBullet, upOk)
+		} else if (upOk) {
+			tickFallUp(client, player, aotv, cells, onBullet)
+		} else {
+			HideonleafInput.sneak = false
+			HideonleafDebug.throttled("fallMana", 10) { "FALL no mana for any teleport (mana=$mana)" }
+		}
+	}
+
+	private fun tickFallEther(
+		client: Minecraft,
+		player: LocalPlayer,
+		aotv: HideonleafItems.Aotv,
+		cells: HideonleafCells,
+		onBullet: Boolean,
+		upOk: Boolean,
+	) {
+		HideonleafInput.sneak = true
+		val blocked = shulkerCells()
+		val motion = player.deltaMovement
+		val leadX = player.x + motion.x
+		val leadEyeY = player.y + motion.y + HideonleafRays.SNEAK_EYE_HEIGHT
+		val leadZ = player.z + motion.z
+		// Click: the camera sits exactly on a settled aim and the look from the current eye lands on a safe block.
+		if (HideonleafRotation.isSettledPrecise(player) && player.lastSentInput.shift() && HideonleafInput.canClickThisTick() &&
+			player.inventory.selectedSlot == aotv.slot && !onBullet
+		) {
+			val hit = fallEtherHit(cells, player.x, player.y + HideonleafRays.SNEAK_EYE_HEIGHT, player.z, player.yRot, player.xRot, aotv, blocked)
+			if (hit != HideonleafRays.NONE) {
+				val manaBefore = HideonleafItems.currentMana()
+				if (HideonleafInput.clickUse(client)) {
+					val cell = HideonleafRays.etherwarpLanding(cells, hit)
+					val predicted = doubleArrayOf(BlockPos.getX(cell) + 0.5, HideonleafRays.feetY(cells, cell), BlockPos.getZ(cell) + 0.5)
+					fallClickTick = HideonleafDebug.tick
+					fallClickPackets = positionPackets
+					fallClicks++
+					HideonleafItems.beginCostObservation(true)
+					HideonleafTelemetry.onBotClick(player, aotv, true, "fall", hit, predicted)
+					HideonleafDebug.log {
+						"FALL click #$fallClicks etherwarp onto ${HideonleafDebug.cell(hit)} landing ${HideonleafDebug.vec(predicted)} " +
+							"(chosen ${HideonleafDebug.cell(fallTarget)}) from feet ${HideonleafDebug.xyz(player.x, player.y, player.z)} " +
+							"v=${HideonleafDebug.d2(motion.y)} fallDistance=${HideonleafDebug.d2(player.fallDistance)} " +
+							"cam=${HideonleafDebug.rot(player.yRot, player.xRot)} mana=$manaBefore +${stateTicks}t"
+					}
+					return
+				}
+			}
+		}
+		// Keep the running aim while it still lands safely from the eye one tick ahead.
+		if (fallTarget != HideonleafRays.NONE && HideonleafRotation.isPrecise &&
+			fallEtherHit(cells, leadX, leadEyeY, leadZ, HideonleafRotation.targetYaw, HideonleafRotation.targetPitch, aotv, blocked) != HideonleafRays.NONE
+		) {
+			return
+		}
+		// Re-aim at the chosen block from the eye one tick ahead, or search a new one.
+		var aim = if (fallTarget != HideonleafRays.NONE) HideonleafRays.aimAt(cells, leadX, leadEyeY, leadZ, fallTarget, aotv.etherwarpRange) else null
+		if (aim == null) {
+			val current = target
+			val started = System.nanoTime()
+			val rescue = HideonleafEscape.rescue(
+				cells, leadX, leadEyeY, leadZ, current?.centerX ?: Double.NaN, current?.centerY ?: Double.NaN, current?.centerZ ?: Double.NaN,
+				aotv.etherwarpRange, blocked, player.yRot, player.xRot,
+			)
+			HideonleafDebug.log {
+				"FALL search ${(System.nanoTime() - started) / 1000} us -> ${rescue?.let { "${HideonleafDebug.cell(it.target)} of ${it.candidates} candidates " +
+					"aim ${HideonleafDebug.rot(it.yaw, it.pitch)}" } ?: "none"} from feet ${HideonleafDebug.xyz(player.x, player.y, player.z)} " +
+					"v=${HideonleafDebug.d2(motion.y)}"
+			}
+			if (rescue == null) {
+				fallTarget = HideonleafRays.NONE
+				if (upOk) {
+					fallUp = true
+					HideonleafDebug.log { "FALL no safe etherwarp landing in range: transmission straight up first" }
+				}
+				return
+			}
+			fallTarget = rescue.target
+			aim = floatArrayOf(rescue.yaw, rescue.pitch)
+		}
+		HideonleafRotation.setTarget(player, aim[0], aim[1], track = true, pace = FALL_TURN_PACE)
+	}
+
+	/** Etherwarp target of a look from the eye when its landing is safe for the fall guard, else NONE. */
+	private fun fallEtherHit(
+		cells: HideonleafCells,
+		eyeX: Double,
+		eyeY: Double,
+		eyeZ: Double,
+		yaw: Float,
+		pitch: Float,
+		aotv: HideonleafItems.Aotv,
+		blocked: LongOpenHashSet,
+	): Long {
+		val direction = HideonleafRays.look(yaw, pitch)
+		val hit = HideonleafRays.etherwarpTarget(cells, eyeX, eyeY, eyeZ, direction[0], direction[1], direction[2], aotv.etherwarpRange)
+		if (hit == HideonleafRays.NONE) return HideonleafRays.NONE
+		return if (HideonleafEscape.rescueLandingOk(cells, HideonleafRays.etherwarpLanding(cells, hit), blocked)) hit else HideonleafRays.NONE
+	}
+
+	/** Instant transmission straight up (pitch -90) to buy height; the etherwarp search follows after the teleport. */
+	private fun tickFallUp(client: Minecraft, player: LocalPlayer, aotv: HideonleafItems.Aotv, cells: HideonleafCells, onBullet: Boolean) {
+		HideonleafInput.sneak = false
+		if (fallUpYaw.isNaN()) fallUpYaw = player.yRot
+		HideonleafRotation.setTarget(player, fallUpYaw, -90.0f, track = true, pace = FALL_TURN_PACE)
+		if (!HideonleafRotation.isSettledPrecise(player) || player.lastSentInput.shift() || !HideonleafInput.canClickThisTick() ||
+			player.inventory.selectedSlot != aotv.slot || onBullet
+		) {
+			return
+		}
+		val manaBefore = HideonleafItems.currentMana()
+		if (!HideonleafInput.clickUse(client)) return
+		val predicted = predictTransmission(cells, player, player.yRot, player.xRot, aotv)
+		fallClickTick = HideonleafDebug.tick
+		fallClickPackets = positionPackets
+		fallClicks++
+		HideonleafItems.beginCostObservation(false)
+		HideonleafTelemetry.onBotClick(player, aotv, false, "fall-up", HideonleafRays.NONE, predicted)
+		HideonleafDebug.log {
+			"FALL click #$fallClicks transmission straight up from feet ${HideonleafDebug.xyz(player.x, player.y, player.z)} " +
+				"predicted ${HideonleafDebug.vec(predicted)} v=${HideonleafDebug.d2(player.deltaMovement.y)} mana=$manaBefore +${stateTicks}t"
+		}
+	}
+
+	private fun finishFallGuard(player: LocalPlayer, how: String) {
+		HideonleafInput.sneak = false
+		HideonleafDebug.log {
+			"FALL end ($how) at ${HideonleafDebug.xyz(player.x, player.y, player.z)} after ${stateTicks}t, clicks=$fallClicks, " +
+				"dropped ${HideonleafDebug.d2(fallStartY - player.y)} blocks"
+		}
+		if (fightWon) {
+			finishFight(true)
+			return
+		}
+		val current = currentTarget()
+		val resume = current != null && fallResume && isOpen(current.shulker) &&
+			player.distanceToSqr(current.centerX, current.centerY, current.centerZ) <= FIGHT_MAX_DISTANCE_SQR
+		when {
+			resume && player.isInWater -> escapeNow(player, current, "fall guard ended in water")
+			resume -> beginFight(player, "fall guard: $how")
+			else -> setState(State.SELECT, "fall guard: $how")
 		}
 	}
 
@@ -2256,7 +2736,17 @@ object HideonleafBot {
 			finishFight(false, "timeout")
 			return
 		}
+		// Falling (off a ledge, into a void gap): recover before anything else, and never abandon the fight mid-air.
+		val falling = fallDanger(player)
+		if (falling != null) {
+			beginFallGuard(player, "fight: $falling")
+			return
+		}
 		if (player.distanceToSqr(current.centerX, current.centerY, current.centerZ) > FIGHT_MAX_DISTANCE_SQR) {
+			if (!player.onGround() && !player.isInWater) {
+				beginFallGuard(player, "fight: more than ${sqrt(FIGHT_MAX_DISTANCE_SQR).toInt()} blocks from the shulker in the air")
+				return
+			}
 			finishFight(false, "more than ${sqrt(FIGHT_MAX_DISTANCE_SQR).toInt()} blocks away")
 			return
 		}
@@ -2732,6 +3222,7 @@ object HideonleafBot {
 		if (next != State.TELEPORT_PREPARE && next != State.ESCAPE) waitingForMana = false
 		if (next == State.SELECT || next == State.WARMUP) {
 			HideonleafInput.releaseMovement()
+			escapeSettleRetries = 0
 		}
 		state = next
 		stateTicks = 0
@@ -2824,7 +3315,12 @@ object HideonleafBot {
 	)
 	private val PROGRESS_STATES = setOf(State.SELECT, State.PLANNING, State.WALK, State.TELEPORT_PREPARE, State.TELEPORT_WAIT)
 	private val FAST_SCAN_STATES = setOf(
-		State.ENTER_JUMP, State.ENTER_TOP, State.ESCAPE, State.ESCAPE_WAIT, State.FIGHT, State.LEVITATION, State.TELEPORT_PREPARE,
+		State.ENTER_JUMP, State.ENTER_TOP, State.ESCAPE, State.ESCAPE_WAIT, State.ESCAPE_SETTLE, State.FIGHT, State.LEVITATION,
+		State.TELEPORT_PREPARE, State.FALL_GUARD,
+	)
+	/** States the global fall guard skips: it is running, arrival warmup (chunks loading), a clicked escape in flight, hops. */
+	private val FALL_EXEMPT_STATES = setOf(
+		State.FALL_GUARD, State.WARMUP, State.ESCAPE_WAIT, State.HOP_SEND_HUB, State.HOP_WAIT_HUB, State.HOP_WAIT_GALATEA,
 	)
 
 	private const val JUMP_BOOST_HINT = "Jump Boost is active. Turn it off: /boostercookie → Toggle Potion Effects → page 2 → disable \"Jump Boost\" and \"Rabbit\"."
@@ -2903,6 +3399,37 @@ object HideonleafBot {
 	private const val ESCAPE_STALE_DISTANCE = 0.3
 	/** Without any escape aim for this long in ESCAPE (shulker open), fight from the current spot. */
 	private const val ESCAPE_NONE_FIGHT_TICKS = 12
+	/** A "landing" at the shell (a shell correction) counts as a failed escape only this long after the click. */
+	private const val ESCAPE_NEAR_MIN_CLICK_TICKS = 10
+	/** Open shell: an absolute server position packet this recent stands for the server feet; it must lie this close to the closed top. */
+	private const val SERVER_POSITION_MAX_AGE_TICKS = 10
+	private const val SERVER_POSITION_TOP_TOLERANCE = 0.6
+	/** Escape clicks from the server position wait this long after the shell started opening. */
+	private const val ESCAPE_SERVER_GUARD_TICKS = 2
+	/** ESCAPE_SETTLE: wait this long to stand; accepted fall, drop below and offset beside the predicted standing feet. */
+	private const val ESCAPE_SETTLE_TICKS = 10
+	private const val ESCAPE_SETTLE_MAX_FALL = 3.0
+	private const val ESCAPE_SETTLE_MAX_BELOW = 2.0
+	private const val ESCAPE_SETTLE_MAX_SIDE = 1.5
+	/** Extra fall on top of the planned one before an escape landing counts as a fall. */
+	private const val ESCAPE_SETTLE_FALL_SLACK = 1.0
+	private const val MAX_ESCAPE_SETTLE_RETRIES = 2
+	/** A deviating escape landing is retried as an escape only within this distance of the shulker. */
+	private const val ESCAPE_RETRY_MAX_DISTANCE = 12.0
+	/** Fall guard triggers: no known support this deep below, fall distance, fight fall speed (blocks/tick). */
+	private const val FALL_SUPPORT_DEPTH = 8
+	private const val FALL_GUARD_DISTANCE = 4.0
+	private const val FIGHT_FALL_VELOCITY = -0.6
+	/** Teleport-wait timeouts count an airborne player with more fall distance than this as still falling. */
+	private const val STILL_FALLING_DISTANCE = 2.0
+	/** Falling back within this long after a levitation hit triggers the guard only without known support below. */
+	private const val LEVITATION_FALL_GRACE_TICKS = 60
+	/** Fall guard: wait for a clicked teleport, give a teleport this long to stand, give up after this long. */
+	private const val FALL_TELEPORT_WAIT_TICKS = 8
+	private const val FALL_LAND_TICKS = 2
+	private const val FALL_MAX_TICKS = 200
+	/** Fall guard turns run at this fraction of the normal duration (short tracking moves). */
+	private const val FALL_TURN_PACE = 0.5f
 	/** Open (opening) target within this distance while approaching/entering: escape at once. */
 	private const val OPEN_INTERRUPT_DISTANCE = 3.0
 	/** Target open this long while still in ENTER_*: force the escape; this long while in ESCAPE*: fight from here. */

@@ -623,6 +623,8 @@ internal object HideonleafPathPlanner {
 				val cell = BlockPos.asLong(lx, ly, lz)
 				if (cell == pos[node] || cell == goalCell || isBanned(pos[node], cell) || !landings.add(cell)) continue
 				if (blocked.contains(cell) || blocked.contains(BlockPos.offset(cell, 0, 1, 0)) || !dry(lx, ly, lz)) continue
+				// A transmission landing is only predicted to about half a block: never beside a void gap (or unknown cells).
+				if (HideonleafRays.edgeColumns(cells, lx, ly, lz, AOTV_EDGE_DEPTH, AOTV_VOID_DEPTH) == HideonleafRays.VOID_EDGE) continue
 				val cost = request.transmissionCost + (fromY - ly) * DROP_TICKS
 				relax(node, cell, cost, HideonleafStepKind.AOTV, HideonleafRays.NONE, ray.yaw, ray.pitch, predicted)
 			}
@@ -870,6 +872,10 @@ internal object HideonleafPathPlanner {
 
 	/** Longest fall accepted after a teleport; deeper drops are slow and often end somewhere unplanned. */
 	private const val MAX_TELEPORT_FALL = 3
+
+	/** Void-gap check around transmission landings (see [HideonleafRays.edgeColumns]); only the void result is used. */
+	private const val AOTV_EDGE_DEPTH = 6
+	private const val AOTV_VOID_DEPTH = 24
 
 	/** Ticks per block of goal distance added to the etherwarp heuristic so equal-h plateaus lean towards the goal. */
 	private const val TIE_TICKS_PER_BLOCK = 0.02

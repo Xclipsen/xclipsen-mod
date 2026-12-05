@@ -1,5 +1,6 @@
 package de.xclipsen.ircbridge.hideonleaf
 
+import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientChunkEvents
 import net.minecraft.client.multiplayer.ClientLevel
 import net.minecraft.core.BlockPos
 import net.minecraft.core.SectionPos
@@ -91,6 +92,32 @@ internal object HideonleafWorldSnapshot {
 		}
 	}
 
+	/** Registers the chunk-unload hook once (client init). */
+	fun registerEvents() {
+		ClientChunkEvents.CHUNK_UNLOAD.register(::onChunkUnload)
+	}
+
+	/**
+	 * Client thread: a chunk column left the client world. Its sections become unknown again (the planner must not plan
+	 * across terrain it no longer sees) and the column is captured afresh if it comes back.
+	 */
+	private fun onChunkUnload(unloaded: ClientLevel, chunk: LevelChunk) {
+		val current = level ?: return
+		if (unloaded !== current) return
+		val chunkX = chunk.pos.x()
+		val chunkZ = chunk.pos.z()
+		columns.remove(ChunkPos.pack(chunkX, chunkZ))
+		for (index in 0 until current.sectionsCount) {
+			val key = SectionPos.asLong(chunkX, current.getSectionYFromSectionIndex(index), chunkZ)
+			sections.remove(key)
+			dirty.remove(key)
+		}
+		if (pendingChunk === chunk) {
+			pendingChunk = null
+			pendingIndex = 0
+		}
+	}
+
 	/** Called for client-world block changes; captured sections are refreshed on the next ticks. */
 	fun onBlockChanged(pos: BlockPos) {
 		if (level == null) return
@@ -110,8 +137,12 @@ internal object HideonleafWorldSnapshot {
 		return null
 	}
 
+	/**
+	 * A chunk the server really sent. Bobby's cached "fake" chunks also answer getChunk, but may be stale or even from
+	 * another Hypixel island sharing the dimension name: they stay unknown to the planner.
+	 */
 	private fun loadedChunk(level: ClientLevel, chunkX: Int, chunkZ: Int): LevelChunk? =
-		level.chunkSource.getChunk(chunkX, chunkZ, ChunkStatus.FULL, false)
+		level.chunkSource.getChunk(chunkX, chunkZ, ChunkStatus.FULL, false)?.takeUnless { it.javaClass.name == BOBBY_FAKE_CHUNK }
 
 	private fun captureSection(level: ClientLevel, chunk: LevelChunk, index: Int): Boolean {
 		val section = chunk.getSection(index)
@@ -151,6 +182,7 @@ internal object HideonleafWorldSnapshot {
 	private const val MAX_SECTIONS_PER_PASS = 48
 	private const val IDLE_SCAN_INTERVAL_TICKS = 4
 	private const val EVICT_INTERVAL_TICKS = 200
+	private const val BOBBY_FAKE_CHUNK = "de.johni0702.minecraft.bobby.FakeChunk"
 
 	private val SPIRAL: List<ColumnOffset> = buildList {
 		for (x in -RADIUS_CHUNKS..RADIUS_CHUNKS) {

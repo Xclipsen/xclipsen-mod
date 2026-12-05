@@ -50,6 +50,7 @@ internal object HideonleafTelemetry {
 	private const val CHAT_WINDOW_TICKS = 20
 	private const val MAX_PACKETS_PER_TP = 4
 	private const val MAX_QUEUED_PACKETS = 32
+	private const val NANOS_PER_TICK = 50_000_000L
 	private const val MAX_TP_RECORDS = 1000
 	private const val MAX_OPEN_RECORDS = 300
 
@@ -84,13 +85,29 @@ internal object HideonleafTelemetry {
 
 	/** Netty thread, read-only: copies the raw values of a server position packet for the next client tick. */
 	fun onPositionPacket(packet: ClientboundPlayerPositionPacket) {
-		if (queuedPackets.get() >= MAX_QUEUED_PACKETS) return
 		val position = packet.change().position()
 		val relatives = packet.relatives()
 		val relativePosition = Relative.X in relatives || Relative.Y in relatives || Relative.Z in relatives
 		val flags = if (relatives.isEmpty()) "-" else relatives.joinToString("|") { it.name }
+		if (!relativePosition) lastAbsolutePosition = ServerPosition(position.x, position.y, position.z, System.nanoTime())
+		if (queuedPackets.get() >= MAX_QUEUED_PACKETS) return
 		packetQueue.add(PositionPacket(position.x, position.y, position.z, flags, relativePosition))
 		queuedPackets.incrementAndGet()
+	}
+
+	private class ServerPosition(val x: Double, val y: Double, val z: Double, val nanos: Long)
+
+	@Volatile
+	private var lastAbsolutePosition: ServerPosition? = null
+
+	/**
+	 * Position (x, y, z) of the last absolute server position packet (a teleport or a correction) when it arrived
+	 * within the last [maxAgeTicks] ticks, else null. Any thread; the bot reads it on the client thread.
+	 */
+	fun recentServerPosition(maxAgeTicks: Int): DoubleArray? {
+		val last = lastAbsolutePosition ?: return null
+		if (System.nanoTime() - last.nanos > maxAgeTicks * NANOS_PER_TICK) return null
+		return doubleArrayOf(last.x, last.y, last.z)
 	}
 
 	private fun drainPackets(): List<PositionPacket> {

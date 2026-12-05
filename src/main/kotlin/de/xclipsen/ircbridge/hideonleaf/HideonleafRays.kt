@@ -7,6 +7,7 @@ import de.xclipsen.ircbridge.hideonleaf.HideonleafBlocks.PASSABLE
 import de.xclipsen.ircbridge.hideonleaf.HideonleafBlocks.SUPPORT
 import de.xclipsen.ircbridge.hideonleaf.HideonleafBlocks.TALL
 import de.xclipsen.ircbridge.hideonleaf.HideonleafBlocks.UNKNOWN
+import de.xclipsen.ircbridge.hideonleaf.HideonleafBlocks.WATER
 import net.minecraft.client.multiplayer.ClientLevel
 import net.minecraft.core.BlockPos
 import net.minecraft.util.Mth
@@ -25,6 +26,8 @@ internal object HideonleafRays {
 	const val NONE = Long.MIN_VALUE
 	const val SNEAK_EYE_HEIGHT = 1.27
 	const val STAND_EYE_HEIGHT = 1.62
+	/** [edgeColumns] result: a neighbour column without any known block to stop a fall. */
+	const val VOID_EDGE = -1
 
 	/** Precomputed etherwarp fan: pitch -90..90 in 7° steps, yaw in 6°/cos(pitch) steps. */
 	val FAN: List<FanRay> = buildFan(7, 6.0)
@@ -256,6 +259,66 @@ internal object HideonleafRays {
 		return feet and PASSABLE != 0 && head and PASSABLE != 0 && below and SUPPORT != 0
 	}
 
+	/** Neither the feet nor the head cell holds water (a wet landing makes the player swim and stalls every aim). */
+	fun isDry(cells: HideonleafCells, x: Int, y: Int, z: Int): Boolean =
+		(cells.flags(x, y, z) or cells.flags(x, y + 1, z)) and WATER == 0
+
+	/**
+	 * Edge check around a player standing in feet cell (x, [standY], z): for each of the 8 neighbour columns, finds the
+	 * first known block that stops a fall (support or a tall wall) from the head cell down to [voidDepth] below the
+	 * floor. Returns [VOID_EDGE] when a column has none at all (a void gap or unknown cells right beside the landing),
+	 * otherwise the number of columns whose stop lies deeper than [edgeDepth] below the floor (a cliff edge).
+	 */
+	fun edgeColumns(cells: HideonleafCells, x: Int, standY: Int, z: Int, edgeDepth: Int, voidDepth: Int): Int {
+		var edges = 0
+		for (dx in -1..1) {
+			for (dz in -1..1) {
+				if (dx == 0 && dz == 0) continue
+				val depth = stopDepth(cells, x + dx, standY, z + dz, voidDepth)
+				if (depth == Int.MAX_VALUE) return VOID_EDGE
+				if (depth > edgeDepth) edges++
+			}
+		}
+		return edges
+	}
+
+	/** Cells below the floor of [standY] to the first known fall-stopping block in column (x, z), or Int.MAX_VALUE. */
+	private fun stopDepth(cells: HideonleafCells, x: Int, standY: Int, z: Int, maxDepth: Int): Int {
+		var y = standY + 1
+		val bottom = standY - 1 - maxDepth
+		while (y >= bottom) {
+			val flags = cells.flags(x, y, z)
+			if (flags and UNKNOWN != 0) return Int.MAX_VALUE
+			if (flags and (SUPPORT or TALL) != 0) return standY - 1 - y
+			y--
+		}
+		return Int.MAX_VALUE
+	}
+
+	/**
+	 * True when a known fall-stopping block lies within [depth] cells below feet at ([x], [y], [z]) under any corner of
+	 * a 0.6-wide body (or in the feet cell itself).
+	 */
+	fun supportBelow(cells: HideonleafCells, x: Double, y: Double, z: Double, depth: Int): Boolean {
+		val top = floor(y).toInt()
+		val minX = floor(x - BODY_HALF_WIDTH).toInt()
+		val maxX = floor(x + BODY_HALF_WIDTH).toInt()
+		val minZ = floor(z - BODY_HALF_WIDTH).toInt()
+		val maxZ = floor(z + BODY_HALF_WIDTH).toInt()
+		for (bx in minX..maxX) {
+			for (bz in minZ..maxZ) {
+				var cy = top
+				while (cy >= top - depth) {
+					val flags = cells.flags(bx, cy, bz)
+					if (flags and UNKNOWN != 0) break
+					if (flags and (SUPPORT or TALL) != 0) return true
+					cy--
+				}
+			}
+		}
+		return false
+	}
+
 	/**
 	 * Real feet height of a player standing in feet cell (x, y, z): on the collision top of the block below (a bottom
 	 * slab gives y - 0.5, mud y - 0.125) or on a thin passable layer in the feet cell itself (carpet, snow layer).
@@ -395,6 +458,8 @@ internal object HideonleafRays {
 	private const val MAX_RAY_STEPS = 1000
 	private const val MAX_SETTLE_FALL = 24
 	private const val FEET_EPSILON = 1.0E-3
+	/** Slightly under the player's 0.3 half width, so a body flush against a wall does not count that wall's column. */
+	private const val BODY_HALF_WIDTH = 0.299
 	private const val RAY_TARGET = 0
 	private const val RAY_BLOCKED = 1
 	private const val RAY_INTERACTABLE = 2
