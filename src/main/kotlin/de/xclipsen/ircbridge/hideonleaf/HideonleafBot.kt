@@ -225,6 +225,11 @@ object HideonleafBot {
 	private var fallClicks = 0
 	/** Last tick with the levitation effect: falling back from a levitation hit alone is no reason for the guard. */
 	private var lastLevitationTick = Long.MIN_VALUE / 2
+	/**
+	 * Highest feet y since the player last stood (or swam, climbed, flew). The fall guard measures falls from here instead
+	 * of the vanilla fallDistance, which keeps adding up while the server pulls the player back onto an open shell.
+	 */
+	private var fallPeakY = Double.NaN
 
 	// Fight.
 	private var fightStartMs = 0L
@@ -348,6 +353,9 @@ object HideonleafBot {
 			setState(State.LEVITATION, "levitation effect")
 		}
 		if (player.hasEffect(MobEffects.LEVITATION)) lastLevitationTick = HideonleafDebug.tick
+		fallPeakY = if (fallPeakY.isNaN() || player.onGround() || player.isInWater || player.isInLava || player.onClimbable() ||
+			player.isPassenger || player.abilities.flying || player.hasEffect(MobEffects.LEVITATION)
+		) player.y else maxOf(fallPeakY, player.y)
 
 		// Global fall guard: falling far or over a void gap, in any state that is not waiting for a clicked teleport.
 		if (state !in FALL_EXEMPT_STATES && !(state == State.TELEPORT_WAIT && movedTicks < 0)) {
@@ -486,6 +494,7 @@ object HideonleafBot {
 	fun start(client: Minecraft): String? {
 		if (isRunning) return "already running"
 		val player = client.player ?: return fail("no player")
+		fallPeakY = Double.NaN
 		val config = XclipsenIrcBridgeClient.instance?.config() ?: return fail("config unavailable")
 		if (!config.hideonleafHelperEnabled) return fail("enable the Hideonleaf Helper module first")
 		if (LocationTracker.currentIsland != IslandType.GALATEA) return fail("only works on Galatea")
@@ -2291,18 +2300,21 @@ object HideonleafBot {
 		if (HideonleafDebug.tick - lastLevitationTick < LEVITATION_FALL_GRACE_TICKS) return null
 		val shell = target?.shulker
 		if (shell != null && !shell.isRemoved && inShellFootprint(player.x, player.y, player.z, shell)) return null
-		val fall = player.fallDistance
+		val fall = fallDrop(player)
 		if (fall > FALL_GUARD_DISTANCE) return "fall distance ${HideonleafDebug.d2(fall)}"
 		val vy = player.deltaMovement.y
 		if (state == State.FIGHT && vy < FIGHT_FALL_VELOCITY) return "falling at ${HideonleafDebug.d2(vy)} blocks/tick in the fight"
 		return null
 	}
 
+	/** Blocks fallen since [fallPeakY]; 0 before the first tick. */
+	private fun fallDrop(player: LocalPlayer): Double = if (fallPeakY.isNaN()) 0.0 else (fallPeakY - player.y).coerceAtLeast(0.0)
+
 	/** [fallDanger], or any airborne state with more than [STILL_FALLING_DISTANCE] of fall (teleport wait timeouts). */
 	private fun stillFalling(player: LocalPlayer): String? {
 		fallDanger(player)?.let { return it }
 		if (player.onGround() || player.isInWater || player.abilities.flying) return null
-		val fall = player.fallDistance
+		val fall = fallDrop(player)
 		return if (fall > STILL_FALLING_DISTANCE) "still falling (fall distance ${HideonleafDebug.d2(fall)})" else null
 	}
 
