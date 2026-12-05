@@ -1306,6 +1306,7 @@ object HideonleafBot {
 		val manaBefore = HideonleafItems.currentMana()
 		if (!HideonleafInput.clickUse(client)) return
 		debugClick(player, aotv, ether, aimYaw, aimPitch, current.target, expectedLanding(current), manaBefore)
+		HideonleafTelemetry.onBotClick(player, aotv, ether, if (afterTeleport == AfterTeleport.ENTER) "direct" else if (scouting) "scout" else "hop", current.target, expectedLanding(current))
 		HideonleafItems.beginCostObservation(ether)
 		recordClick(player)
 		sneakReleaseTicks = if (ether) SNEAK_HOLD_AFTER_CLICK_TICKS else 0
@@ -1744,6 +1745,7 @@ object HideonleafBot {
 						"${HideonleafDebug.xyz(player.x, player.y, player.z)} cam=${HideonleafDebug.rot(player.yRot, player.xRot)} (precise, settled)"
 				}
 				debugClick(player, aotv, ether, aimYaw, aimPitch, escapeAim?.target ?: HideonleafRays.NONE, landing, manaBefore)
+				HideonleafTelemetry.onBotClick(player, aotv, ether, "escape", escapeAim?.target ?: HideonleafRays.NONE, landing)
 				HideonleafItems.beginCostObservation(ether)
 				recordClick(player)
 				escapeNearTick = -1L
