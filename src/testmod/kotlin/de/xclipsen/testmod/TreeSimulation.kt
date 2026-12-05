@@ -82,13 +82,14 @@ object TreeSimulation {
 	private const val LEAF_HIT_STAGE = 4
 	private const val DESTRUCTION_RANGE = 64.0
 
-	/** Measured chain choice: neighbours farther from the trunk axis 39, same distance 50, closer 11. */
-	private const val WEIGHT_FARTHER = 39
-	private const val WEIGHT_SAME = 50
-	private const val WEIGHT_CLOSER = 11
-
-	/** Axis distances within this tolerance count as "same distance" for the chain weights. */
-	private const val SAME_DISTANCE_TOLERANCE = 0.5
+	/**
+	 * Measured chain choice on Hypixel (1589 chain steps, 11 sessions): the next block lies deeper along the wood from
+	 * the foot 45%, at the same depth 42%, back toward the foot 13%. So a chain climbs the trunk and runs out into the
+	 * branches instead of eating the trunk around the hit.
+	 */
+	private const val WEIGHT_DEEPER = 45
+	private const val WEIGHT_SAME = 42
+	private const val WEIGHT_SHALLOWER = 13
 	private const val PENALTY_PITCH = 0.286f
 
 	/** Mangrove leaves (and dripleaf stems) decay once no wood is left within this Chebyshev distance. */
@@ -143,6 +144,29 @@ object TreeSimulation {
 				if (j >= 0 && wood[j]) result += j
 			}
 			result.toIntArray()
+		}
+
+		/**
+		 * Steps from the lowest wood layer through touching wood (26-neighbourhood) to each wood block; -1 for leaves.
+		 * A piece of wood not connected to the bottom counts from its own lowest block.
+		 */
+		val woodDepth: IntArray = IntArray(size) { -1 }.also { depth ->
+			val queue = ArrayDeque<Int>()
+			for (seed in woodIndices.sortedBy { dy[it] }) {
+				if (depth[seed] >= 0) continue
+				val bottom = dy[seed]
+				for (i in woodIndices) if (depth[i] < 0 && dy[i] == bottom) {
+					depth[i] = 0
+					queue.addLast(i)
+				}
+				while (queue.isNotEmpty()) {
+					val current = queue.removeFirst()
+					for (next in woodNeighbors[current]) if (depth[next] < 0) {
+						depth[next] = depth[current] + 1
+						queue.addLast(next)
+					}
+				}
+			}
 		}
 
 		/** Non-wood indices within [LEAF_DECAY_RANGE] of each wood block, and the initial wood count around each leaf. */
@@ -539,28 +563,27 @@ object TreeSimulation {
 	}
 
 	/**
-	 * A present wood block touching [last] (26-neighbourhood). Assumption: "distance" is the horizontal distance from
-	 * the trunk axis through the foot; a category (farther 39, same 50, closer 11) is drawn among the non-empty ones,
-	 * then a block uniformly within it, from the tree's seeded RNG.
+	 * A present wood block touching [last] (26-neighbourhood): a category by [Template.woodDepth] (deeper 45, same 42,
+	 * shallower 13) is drawn among the non-empty ones, then a block uniformly within it, from the tree's seeded RNG.
 	 */
 	private fun pickChainBlock(tree: Tree, last: Int): Int {
 		val template = tree.template
-		val base = template.axisDistance[last]
+		val base = template.woodDepth[last]
 		val farther = ArrayList<Int>(4)
 		val same = ArrayList<Int>(4)
 		val closer = ArrayList<Int>(4)
 		for (candidate in template.woodNeighbors[last]) {
 			if (!tree.present[candidate]) continue
-			val distance = template.axisDistance[candidate]
+			val depth = template.woodDepth[candidate]
 			when {
-				distance > base + SAME_DISTANCE_TOLERANCE -> farther += candidate
-				distance < base - SAME_DISTANCE_TOLERANCE -> closer += candidate
+				depth > base -> farther += candidate
+				depth < base -> closer += candidate
 				else -> same += candidate
 			}
 		}
-		val wFar = if (farther.isEmpty()) 0 else WEIGHT_FARTHER
+		val wFar = if (farther.isEmpty()) 0 else WEIGHT_DEEPER
 		val wSame = if (same.isEmpty()) 0 else WEIGHT_SAME
-		val wClose = if (closer.isEmpty()) 0 else WEIGHT_CLOSER
+		val wClose = if (closer.isEmpty()) 0 else WEIGHT_SHALLOWER
 		val total = wFar + wSame + wClose
 		if (total == 0) return -1
 		val roll = tree.random.nextInt(total)
