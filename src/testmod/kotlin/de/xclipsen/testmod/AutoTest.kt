@@ -46,6 +46,9 @@ object AutoTest {
 		if (!kitGiven) {
 			if (readyTicks < SETTLE_TICKS) return
 			kitGiven = true
+			// Hypixel-like ping for the run; reset again when the run ends so manual sessions keep their settings.
+			player.connection.sendCommand("hlt set inputLatency $LATENCY_TICKS")
+			player.connection.sendCommand("hlt set inputJitter $JITTER_TICKS")
 			player.connection.sendCommand("hlt kit")
 			LOGGER.info("[AutoTest] kit requested; bot starts in {} ticks, run lasts {} s", KIT_TO_START_TICKS, total / 20)
 			return
@@ -79,12 +82,16 @@ object AutoTest {
 			finished = true
 			LOGGER.info("[AutoTest t={}] time is up after {} restarts; stopping bot and closing the game", runTicks, restarts)
 			if (HideonleafBot.isRunning) HideonleafBot.stop("auto test finished")
+			player.connection.sendCommand("hlt set inputLatency default")
+			player.connection.sendCommand("hlt set inputJitter default")
 			screenshot(client)
 			client.stop()
 		}
 	}
 
 	private const val MAX_RESTARTS = 5
+	private val LATENCY_TICKS = System.getProperty("xclipsen.autotest.latency")?.toIntOrNull()?.coerceIn(0, 40) ?: 2
+	private const val JITTER_TICKS = 1
 
 	private fun startBot(client: Minecraft, reason: String) {
 		val result = HideonleafBot.start(client)
