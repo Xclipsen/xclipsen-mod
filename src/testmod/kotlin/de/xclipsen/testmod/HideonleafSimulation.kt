@@ -56,13 +56,15 @@ object HideonleafSimulation {
 	private const val BULLET_SPEED = 0.15
 	private const val DEFLECTED_SPEED = 0.6
 	private const val BULLET_LIFETIME_TICKS = 200
-	private const val TOO_EARLY_DISTANCE = 3.0
+	/** A click while the bullet is still this close to the shulker sends it straight through the shell. */
+	private const val TOO_EARLY_DISTANCE = 1.5
 	private const val RETURN_HIT_DISTANCE = 0.6
 	private const val STRAY_OVERSHOOT = 4.0
-	private const val PLAYER_HIT_DISTANCE = 0.8
-	private const val PLAYER_HIT_INFLATE = 0.3
 	private const val LEVITATION_TICKS = 60
 	private const val FIGHT_RESET_DISTANCE = 24.0
+	private const val MISS_CLOSE_DISTANCE = 10.0
+	private const val TRIGGER_STAND_TICKS = 10
+	private const val TRIGGER_TOUCH_MARGIN = 0.05
 	private const val DESPAWN_DELAY_TICKS = 20
 	private const val WARP_HUB_DELAY_TICKS = 20
 	private const val WARP_GALATEA_DELAY_TICKS = 40
@@ -82,7 +84,7 @@ object HideonleafSimulation {
 
 	private class Lobby(val serverName: String, val shulkers: MutableList<ActiveShulker>)
 
-	private class Bullet(val entityId: UUID, var position: Vec3, val direction: Vec3, var launchTick: Int) {
+	private class Bullet(val entityId: UUID, var position: Vec3, var direction: Vec3, var launchTick: Int) {
 		var deflected = false
 	}
 
@@ -102,6 +104,7 @@ object HideonleafSimulation {
 	private class PendingDespawn(val entityId: UUID, val dueTick: Int)
 
 	private var spawns: List<BlockPos> = emptyList()
+	private val triggerSince = HashMap<UUID, Int>()
 	private var spawnGeneration = 0
 	private var lobby: Lobby? = null
 	private var fight: Fight? = null
@@ -139,6 +142,7 @@ object HideonleafSimulation {
 		pendingDespawns.clear()
 		knownEntities.clear()
 		staleEntities.clear()
+		triggerSince.clear()
 	}
 
 	fun onPlayerJoin(player: ServerPlayer) {
@@ -383,13 +387,19 @@ object HideonleafSimulation {
 
 	// ── Fight ───────────────────────────────────────────────────────────
 
+	/** The player has to stay inside/on the closed Hideonleaf for [TRIGGER_STAND_TICKS] before it notices them. */
 	private fun checkFightTriggers(server: MinecraftServer, level: ServerLevel, now: Int) {
 		val current = lobby ?: return
+		val standing = HashSet<UUID>()
 		for (player in server.playerList.players) {
 			if (player.isSpectator || player.level() != level) continue
 			for (active in current.shulkers) {
 				val shulker = level.getEntity(active.entityId) as? Shulker ?: continue
-				if (!player.boundingBox.intersects(shulker.boundingBox)) continue
+				if (!player.boundingBox.intersects(shulker.boundingBox.inflate(TRIGGER_TOUCH_MARGIN))) continue
+				standing += player.uuid
+				val since = triggerSince.getOrPut(player.uuid) { now }
+				if (now - since < TRIGGER_STAND_TICKS) continue
+				triggerSince.remove(player.uuid)
 				fight = Fight(active, player.uuid, now)
 				LOGGER.info(
 					"[HideonleafSim] Fight armed: {} entered Hideonleaf spawn #{} at {} on {}",
@@ -398,6 +408,7 @@ object HideonleafSimulation {
 				return
 			}
 		}
+		triggerSince.keys.retainAll(standing)
 	}
 
 	private fun tickFight(server: MinecraftServer, level: ServerLevel, current: Fight, now: Int) {
@@ -427,14 +438,14 @@ object HideonleafSimulation {
 		val entity = level.getEntity(bullet.entityId)
 		if (entity == null) {
 			current.bullet = null
-			resolveMiss(current, now, "bullet entity vanished")
+			resolveMiss(level, current, now, "bullet entity vanished")
 			return
 		}
 
 		if (now - bullet.launchTick >= BULLET_LIFETIME_TICKS) {
 			entity.discard()
 			current.bullet = null
-			resolveMiss(current, now, "bullet expired after $BULLET_LIFETIME_TICKS ticks")
+			resolveMiss(level, current, now, "bullet expired after $BULLET_LIFETIME_TICKS ticks")
 			return
 		}
 
@@ -451,6 +462,9 @@ object HideonleafSimulation {
 			return
 		}
 
+		// The bullet homes in slowly on the player's eyes instead of flying a fixed line.
+		val toEye = player.eyePosition.subtract(bullet.position)
+		if (toEye.lengthSqr() > 1.0E-6) bullet.direction = toEye.normalize()
 		bullet.position = bullet.position.add(bullet.direction.scale(BULLET_SPEED))
 		placeBullet(entity, bullet.position)
 		if (bulletHitsPlayer(entity, player)) {
@@ -458,7 +472,8 @@ object HideonleafSimulation {
 			current.bullet = null
 			val protected = SkyblockItems.hasCowHelmet(player)
 			if (!protected) player.addEffect(MobEffectInstance(MobEffects.LEVITATION, LEVITATION_TICKS))
-			resolveMiss(current, now, if (protected) "bullet hit the player (Cow Helmet, no levitation)" else "bullet hit the player (levitation)")
+			// Getting hit closes the Hideonleaf again; the player has to etherwarp back into it.
+			resetFight(level, shulker, if (protected) "bullet hit the player (Cow Helmet, no levitation)" else "bullet hit the player (levitation)")
 		}
 	}
 
@@ -495,16 +510,18 @@ object HideonleafSimulation {
 		entity.setPos(center.x, center.y - entity.bbHeight / 2.0, center.z)
 	}
 
-	private fun bulletHitsPlayer(bullet: Entity, player: ServerPlayer): Boolean {
-		val playerBox = player.boundingBox
-		return bullet.boundingBox.intersects(playerBox.inflate(PLAYER_HIT_INFLATE)) ||
-			bullet.boundingBox.center.distanceTo(playerBox.center) <= PLAYER_HIT_DISTANCE
-	}
+	/** Hypixel lets the bullet reach the player: it only hits once its center is inside the player's box. */
+	private fun bulletHitsPlayer(bullet: Entity, player: ServerPlayer): Boolean =
+		player.boundingBox.contains(bullet.boundingBox.center)
 
-	/** A missed bullet does not count; the next one follows after the usual delay. */
-	private fun resolveMiss(current: Fight, now: Int, reason: String) {
+	/** A missed bullet doesn't count; if the player is too far away by then the Hideonleaf closes again. */
+	private fun resolveMiss(level: ServerLevel, current: Fight, now: Int, reason: String) {
 		current.nextBulletTick = now + BULLET_DELAY_TICKS
 		LOGGER.info("[HideonleafSim] Bullet #{} missed: {} (hits {}/{})", current.bulletsFired, reason, current.hits, HITS_TO_WIN)
+		val player = level.server.playerList.getPlayer(current.playerId)
+		if (player == null || player.position().distanceTo(current.shulker.center) > MISS_CLOSE_DISTANCE) {
+			resetFight(level, level.getEntity(current.shulker.entityId) as? Shulker, "missed while more than ${MISS_CLOSE_DISTANCE.toInt()} blocks away")
+		}
 	}
 
 	/**
@@ -568,7 +585,7 @@ object HideonleafSimulation {
 				"[HideonleafSim] {} right-clicked bullet #{} too early ({} < {} blocks from the shulker, held {})",
 				player.plainTextName, current.bulletsFired, "%.2f".format(distance), TOO_EARLY_DISTANCE, held,
 			)
-			resolveMiss(current, now, "deflected too early, flew through the shulker")
+			resolveMiss(player.level() as ServerLevel, current, now, "deflected too early, flew through the shulker")
 		} else {
 			bullet.deflected = true
 			bullet.launchTick = now
