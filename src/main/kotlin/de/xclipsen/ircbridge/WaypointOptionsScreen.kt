@@ -265,31 +265,40 @@ class WaypointOptionsScreen(
 	}
 
 	private fun save() {
-		val color = ClientColor.parseRgb(lineColorField.value)
-		if (color == null) {
-			status = "Line color must use #RRGGBB."
-			return
+		// Fields in a collapsed section or behind a switched-off option cannot be fixed by the user: an invalid value
+		// there keeps the saved one instead of blocking Done.
+		val shown = rows().mapTo(HashSet()) { it.widget }
+		fun <T> value(field: EditBox, parsed: T?, saved: T, error: String): T? {
+			if (parsed != null) return parsed
+			if (field !in shown) return saved
+			status = error
+			return null
 		}
-		val etherwarpColor = ClientColor.parseRgb(etherwarpColorField.value)
-		if (etherwarpColor == null) {
-			status = "Etherwarp color must use #RRGGBB."
-			return
-		}
-		val opacity = lineOpacityField.value.toFloatOrNull()
-		if (opacity == null || opacity !in 0f..1f) {
-			status = "Line opacity must be between 0 and 1."
-			return
-		}
-		val width = lineWidthField.value.toFloatOrNull()
-		if (width == null || width !in 1f..15f) {
-			status = "Line width must be between 1 and 15."
-			return
-		}
-		val radius = activationRadiusField.value.toFloatOrNull()
-		if (radius == null || radius !in 1f..10f) {
-			status = "Activation radius must be between 1 and 10."
-			return
-		}
+		val color = value(lineColorField, ClientColor.parseRgb(lineColorField.value), ClientColor.parseRgb(targetConfig.waypointLineColorHex) ?: ClientColor.parseRgb(BridgeConfig().waypointLineColorHex), "Line color must use #RRGGBB.") ?: return
+		val etherwarpColor = value(
+			etherwarpColorField,
+			ClientColor.parseRgb(etherwarpColorField.value),
+			ClientColor.parseRgb(targetConfig.waypointEtherwarpColorHex) ?: ClientColor.parseRgb(BridgeConfig().waypointEtherwarpColorHex),
+			"Etherwarp color must use #RRGGBB.",
+		) ?: return
+		val opacity = value(
+			lineOpacityField,
+			lineOpacityField.value.toFloatOrNull()?.takeIf { it in 0f..1f },
+			targetConfig.waypointLineAlpha,
+			"Line opacity must be between 0 and 1.",
+		) ?: return
+		val width = value(
+			lineWidthField,
+			lineWidthField.value.toFloatOrNull()?.takeIf { it in 1f..15f },
+			targetConfig.waypointLineWidth,
+			"Line width must be between 1 and 15.",
+		) ?: return
+		val radius = value(
+			activationRadiusField,
+			activationRadiusField.value.toFloatOrNull()?.takeIf { it in 1f..10f },
+			targetConfig.waypointActivationRadius,
+			"Reach radius must be between 1 and 10.",
+		) ?: return
 		targetConfig.waypointDefaultType = defaultType.serializedName
 		targetConfig.waypointRenderLine = renderLine
 		targetConfig.waypointLineColorHex = ClientColor.formatRgb(color)

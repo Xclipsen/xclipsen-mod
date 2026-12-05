@@ -492,7 +492,7 @@ internal class WaypointMapView(private val host: Host) {
 				val size = if (selected) 4 else if (active) 3 else 2
 				val x = sx.roundToInt()
 				val y = sy.roundToInt()
-				context.fill(x - size - 1, y - size - 1, x + size + 1, y + size + 1, (alpha shl 24) or 0x101010)
+				context.fill(x - size - 1, y - size - 1, x + size + 1, y + size + 1, (alpha shl 24) or MARKER_OUTLINE_RGB)
 				context.fill(x - size, y - size, x + size, y + size, (alpha shl 24) or (rgb and 0xFFFFFF))
 				if (selected) context.outline(x - size - 2, y - size - 2, size * 2 + 4, size * 2 + 4, XclipsenUiTokens.TEXT_WHITE)
 				if (group.ordered && progress == index) context.outline(x - size - 3, y - size - 3, size * 2 + 6, size * 2 + 6, CURRENT_MARKER)
@@ -892,7 +892,7 @@ internal class WaypointMapView(private val host: Host) {
 		dottedLine(context, x, y, x - Math.sin(yaw) * 14, y + Math.cos(yaw) * 14, PLAYER_COLOR, 32)
 		val px = x.roundToInt()
 		val py = y.roundToInt()
-		context.fill(px - 3, py - 3, px + 3, py + 3, 0xFF101010.toInt())
+		context.fill(px - 3, py - 3, px + 3, py + 3, (0xFF shl 24) or MARKER_OUTLINE_RGB)
 		context.fill(px - 2, py - 2, px + 2, py + 2, PLAYER_COLOR)
 	}
 
@@ -1039,6 +1039,8 @@ internal class WaypointMapView(private val host: Host) {
 		const val STACK_BADGE = 0xFFFFD24A.toInt()
 		const val FAN_LINE = 0x99FFFFFF.toInt()
 		const val DEFAULT_POINT_RGB = 0x00FF00
+		/** Dark ring around points and the player marker so they stay readable on bright terrain. */
+		const val MARKER_OUTLINE_RGB = 0x101010
 		const val LABEL_SCALE = 1.5
 		const val GRID_MIN_PIXELS = 48.0
 		const val MIN_FIT_SIZE = 64

@@ -78,6 +78,8 @@ class WaypointScreen(
 	private lateinit var cancelOrderButton: XclipsenChipButton
 	/** Group whose order is being picked on the map; picking stops when the list no longer holds it at that index. */
 	private var orderGroup: XclipsenWaypointGroup? = null
+	private var cachedEtherwarpHex: String? = null
+	private var cachedEtherwarpRgb = DEFAULT_ETHERWARP_RGB
 
 	init {
 		selectFirstGroup()
@@ -360,8 +362,8 @@ class WaypointScreen(
 		items += XclipsenContextMenu.Action("Edit…") { edit(groupIndex, waypointIndex) }
 		items += XclipsenContextMenu.Action("Duplicate", enabled = canAddWaypoints(group, 1)) {
 			group.waypoints.add(waypointIndex + 1, waypoint.copy())
-			select(groupIndex, waypointIndex + 1)
 			markDirty()
+			select(groupIndex, waypointIndex + 1)
 		}
 		items += XclipsenContextMenu.Action(if (waypoint.etherwarp) "Unmark etherwarp target" else "Mark as etherwarp target") {
 			waypoint.etherwarp = !waypoint.etherwarp
@@ -451,7 +453,14 @@ class WaypointScreen(
 		finishOrderPick()
 	}
 
-	override fun etherwarpRgb(): Int = ClientColor.parseRgb(working.waypointEtherwarpColorHex) ?: DEFAULT_ETHERWARP_RGB
+	override fun etherwarpRgb(): Int {
+		val hex = working.waypointEtherwarpColorHex
+		if (hex != cachedEtherwarpHex) {
+			cachedEtherwarpHex = hex
+			cachedEtherwarpRgb = ClientColor.parseRgb(hex) ?: DEFAULT_ETHERWARP_RGB
+		}
+		return cachedEtherwarpRgb
+	}
 
 	// endregion
 
@@ -1087,6 +1096,8 @@ class WaypointScreen(
 			),
 		)
 		XclipsenScreenChrome.layoutFooter(bounds.right, bounds.bottom, cancelButton, doneButton)
+		// Picking an order needs the map; a resize or toggle that hides it ends the pick.
+		if (!bounds.mapVisible) cancelOrderPick("Order picking cancelled: the map was hidden.")
 		if (bounds.mapVisible) {
 			val y = bounds.listTop + XclipsenUiTokens.SPACING_XS
 			val cancelLeft = bounds.mapRight - 1 - XclipsenUiTokens.SPACING_XS - ORDER_CANCEL_WIDTH

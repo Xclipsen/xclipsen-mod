@@ -182,6 +182,19 @@ object WaypointFeature {
 		var missingVersion = 0
 		private var routeKey = Long.MIN_VALUE
 		private var route = enabledIndices
+		private var drawnKey = Int.MIN_VALUE
+		private var drawnRoute = enabledIndices
+
+		/** The route without waypoints whose block is gone, for the line through all points (cached per block check). */
+		val drawnRouteIndices: IntArray
+			get() {
+				if (!requireBlock) return enabledIndices
+				if (drawnKey != missingVersion) {
+					drawnRoute = enabledIndices.filter { !missing[it] }.toIntArray()
+					drawnKey = missingVersion
+				}
+				return drawnRoute
+			}
 
 		/** Whether the waypoint is drawn and can be reached: always, unless the group needs a block and it is gone. */
 		fun isPresent(index: Int): Boolean = !requireBlock || !missing[index]
@@ -284,9 +297,13 @@ object WaypointFeature {
 
 	fun onConfigChanged() {
 		// Config saves (any module toggle) rebuild the runtime groups; keep each route's progress by island, position, and name.
-		val previousProgress = HashMap<Triple<IslandType, Int, String>, Int>()
+		// The current waypoint is remembered by index and block, so reordering the route keeps it on the same waypoint.
+		val previousProgress = HashMap<Triple<IslandType, Int, String>, Pair<Int, Long>>()
 		for ((island, groups) in runtimeByIsland) {
-			groups.forEachIndexed { index, group -> if (group.ordered) previousProgress[Triple(island, index, group.name)] = group.currentIndex }
+			groups.forEachIndexed { index, group ->
+				val current = group.waypoints.getOrNull(group.currentIndex) ?: return@forEachIndexed
+				if (group.ordered) previousProgress[Triple(island, index, group.name)] = group.currentIndex to BlockPos.asLong(current.x, current.y, current.z)
+			}
 		}
 		runtimeByIsland.clear()
 		val config = XclipsenIrcBridgeClient.instance?.config() ?: run {
@@ -320,8 +337,7 @@ object WaypointFeature {
 				XclipsenWaypointType.from(group.waypointType),
 				group.hideWithinBlocks.coerceIn(0, MAX_HIDE_WITHIN_BLOCKS).let { (it * it).toDouble() },
 				runtimeWaypoints,
-				currentIndex = previousProgress[Triple(island, islandGroups.size, group.name)]
-					?.takeIf { it in runtimeWaypoints.indices } ?: 0,
+				currentIndex = restoredIndex(previousProgress[Triple(island, islandGroups.size, group.name)], runtimeWaypoints),
 				showNames = group.showNames,
 				showFullRoute = group.showFullRoute,
 				routeLineThroughAll = group.routeLineThroughAll,
@@ -489,7 +505,7 @@ object WaypointFeature {
 			var segments = 0
 			for (group in runtimeByIsland[island].orEmpty()) {
 				if (!group.ordered || !group.routeLineThroughAll) continue
-				val path = group.routeIndices.let { route -> if (group.requireBlock) route.filter(group::isPresent).toIntArray() else route }
+				val path = group.drawnRouteIndices
 				if (path.size < 2) continue
 				val pathConsumer = lineConsumer(group.throughWalls)
 				// Routes loop: after the last waypoint the first is next again, so the line closes the circle.
@@ -843,10 +859,12 @@ object WaypointFeature {
 			// The next waypoint (after the last one: the first again) always counts. Skipping allows later waypoints,
 			// going backwards the previous one, and both together any earlier one.
 			val isNext = position == (currentPosition + 1) % count
+			val isPrevious = position == (currentPosition - 1 + count) % count
 			val allowed = when {
 				isNext -> true
+				isPrevious -> config.waypointAllowGoingBackwards
 				position > currentPosition -> config.waypointAllowSkipping
-				else -> config.waypointAllowGoingBackwards && (position == currentPosition - 1 || config.waypointAllowSkipping)
+				else -> config.waypointAllowGoingBackwards && config.waypointAllowSkipping
 			}
 			if (!allowed) continue
 			val waypoint = group.waypoints[index]
@@ -868,6 +886,14 @@ object WaypointFeature {
 		if (selected < 0 || selected == group.currentIndex) return false
 		group.currentIndex = selected
 		return true
+	}
+
+	/** Index of the remembered current waypoint in the rebuilt list: same index if it is still there, else by block, else 0. */
+	private fun restoredIndex(previous: Pair<Int, Long>?, waypoints: List<RuntimeWaypoint>): Int {
+		val (index, cell) = previous ?: return 0
+		fun matches(waypoint: RuntimeWaypoint) = BlockPos.asLong(waypoint.x, waypoint.y, waypoint.z) == cell
+		waypoints.getOrNull(index)?.let { if (matches(it)) return index }
+		return waypoints.indexOfFirst(::matches).coerceAtLeast(0)
 	}
 
 	private fun distanceSquared(position: Vec3, x: Double, y: Double, z: Double): Double {
