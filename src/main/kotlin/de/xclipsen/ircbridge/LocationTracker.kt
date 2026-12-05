@@ -32,6 +32,14 @@ object LocationTracker {
 	var currentIslandSource: String = "none"
 		private set
 
+	/** Hypixel server name from the Mod API location packet, e.g. "mini65AS". Empty when unknown. */
+	@Volatile
+	var currentServerName: String = ""
+		private set
+
+	/** Dev testmod only: pinned island and server name while a local singleplayer world is open. */
+	private var devOverride: DevLocationOverride? = null
+
 	/** Raw area string as shown in the tab list, e.g. "Galatea Island". Empty when unknown. */
 	@Volatile
 	var currentArea: String = ""
@@ -117,6 +125,36 @@ object LocationTracker {
 		currentIsland = IslandType.NONE
 		currentModeIdentifier = ""
 		currentIslandSource = "none"
+		currentServerName = ""
+		devOverride = null
+	}
+
+	/**
+	 * Dev testmod hook: pins the location to [island] and [serverName] while the client runs a local
+	 * singleplayer world, so Hypixel-gated features can be exercised offline. Passing null clears it.
+	 * The override is ignored and dropped as soon as no integrated server is running.
+	 */
+	fun applyDevOverride(island: IslandType?, serverName: String = "") {
+		val client = Minecraft.getInstance()
+		if (island == null || !client.hasSingleplayerServer()) {
+			devOverride = null
+			return
+		}
+		devOverride = DevLocationOverride(island, serverName.filterNot(Char::isISOControl).take(64))
+		applyActiveDevOverride()
+	}
+
+	private fun applyActiveDevOverride() {
+		val override = devOverride ?: return
+		isOnHypixel = true
+		modApiLocationReceived = true
+		modApiSkyBlock = true
+		currentModeIdentifier = override.island.modeIdentifier.orEmpty()
+		currentIsland = override.island
+		currentIslandSource = "dev-override"
+		currentServerName = override.serverName
+		currentArea = ""
+		currentZone = ""
 	}
 
 	private fun updateFromModApi(packet: ClientboundLocationPacket) {
@@ -126,10 +164,18 @@ object LocationTracker {
 		modApiSkyBlock = packet.serverType.map { it.name.equals("SKYBLOCK", ignoreCase = true) }.orElse(false)
 		val mode = packet.mode.orElse("").trim().lowercase(Locale.ROOT)
 		currentModeIdentifier = mode.filterNot(Char::isISOControl).take(64)
+		currentServerName = packet.serverName.orEmpty().filterNot(Char::isISOControl).take(64)
 		resolveIsland()
 	}
 
 	fun onTick(client: Minecraft) {
+		if (devOverride != null) {
+			if (client.hasSingleplayerServer() && client.level != null) {
+				applyActiveDevOverride()
+				return
+			}
+			devOverride = null
+		}
 		if (++tickCounter < CHECK_INTERVAL) return
 		tickCounter = 0
 
@@ -342,3 +388,5 @@ object LocationTracker {
 		"dragontail",
 	)
 }
+
+private data class DevLocationOverride(val island: IslandType, val serverName: String)
