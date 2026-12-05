@@ -60,6 +60,10 @@ internal object HideonleafEscape {
 	var lastStats = "none"
 		private set
 
+	/** Whether the last [find] ran out of its grid or total time budget (callers back off before searching again). */
+	var lastBudgetHit = false
+		private set
+
 	fun find(
 		cells: HideonleafCells,
 		feetX: Double,
@@ -88,6 +92,7 @@ internal object HideonleafEscape {
 			?: (if (allowEther) search.ether(ETHER_WIDE, etherRange) else null)
 			?: search.aotv(ANY)
 			?: (if (allowEther) search.ether(ANY, etherRange) else null)
+		lastBudgetHit = search.budgetHit || search.gridCount < YAW_ORDER.size * PITCHES.size
 		lastStats = "${(System.nanoTime() - started) / 1000} us grid=${search.gridCount}/${YAW_ORDER.size * PITCHES.size}" +
 			if (search.budgetHit) " budget hit" else ""
 		return aim

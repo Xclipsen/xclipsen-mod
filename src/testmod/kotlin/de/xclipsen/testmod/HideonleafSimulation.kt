@@ -124,7 +124,8 @@ object HideonleafSimulation {
 
 	private class PendingWarp(val playerId: UUID, val dueTick: Int, val target: WarpTarget)
 
-	private class PendingDespawn(val entityId: UUID, val dueTick: Int)
+	/** A caught Hideonleaf still visible until [dueTick]; its [spawnIndex] in lobby [lobbyId] stays taken until then. */
+	private class PendingDespawn(val entityId: UUID, val dueTick: Int, val lobbyId: Int, val spawnIndex: Int)
 
 	private var spawns: List<BlockPos> = emptyList()
 	private var spawnGeneration = 0
@@ -471,15 +472,24 @@ object HideonleafSimulation {
 		for (index in spawns.indices) {
 			if (current.shulkers.any { it.spawnIndex == index }) continue
 			if (pendingRespawns.any { it.lobbyId == current.id && it.avoidSpawn == index }) continue
+			// Same rule as scheduleRespawn: the caught entity must be gone before its spot is refilled.
+			if (despawnPending(current, index)) continue
 			if (spawnAtPoint(level, current, index) != null) spawned++
 		}
 		if (spawned > 0) LOGGER.info("[HideonleafSim] allSpawns: filled {} empty spawn points, {} active", spawned, current.shulkers.size)
 	}
 
-	/** Spawns a Hideonleaf at a random unoccupied spawn point, preferring one other than [avoidSpawn]. */
-	private fun spawnAtFreePoint(level: ServerLevel, current: Lobby, avoidSpawn: Int): ActiveShulker? {
+	/** Whether the caught Hideonleaf of spawn point [index] in [current] is still waiting for its despawn. */
+	private fun despawnPending(current: Lobby, index: Int): Boolean =
+		pendingDespawns.any { it.lobbyId == current.id && it.spawnIndex == index }
+
+	/**
+	 * Spawns a Hideonleaf at a random unoccupied spawn point, preferring one other than [avoidSpawn]; with
+	 * [skipPendingDespawns] a spot whose caught entity has not despawned yet counts as occupied.
+	 */
+	private fun spawnAtFreePoint(level: ServerLevel, current: Lobby, avoidSpawn: Int, skipPendingDespawns: Boolean = false): ActiveShulker? {
 		val occupied = current.shulkers.mapTo(HashSet()) { it.spawnIndex }
-		val free = spawns.indices.filter { it !in occupied }
+		val free = spawns.indices.filter { it !in occupied && !(skipPendingDespawns && despawnPending(current, it)) }
 		val preferred = free.filter { it != avoidSpawn }.ifEmpty { free }
 		for (index in preferred.shuffled(random)) {
 			val active = spawnShulker(level, index, spawns[index]) ?: continue
@@ -516,8 +526,10 @@ object HideonleafSimulation {
 		val (low, high) = activeRange()
 		val goal = if (SimSettings.ALL_SPAWNS.value) spawns.size else minOf(spawns.size, current.target.coerceIn(low, high))
 		var spawned = 0
+		// With allSpawns the old entity must be gone before its spot is refilled (as in scheduleRespawn); topUpAllSpawns
+		// fills those spots once they have despawned.
 		while (current.shulkers.size < goal) {
-			spawnAtFreePoint(level, current, -1) ?: break
+			spawnAtFreePoint(level, current, -1, skipPendingDespawns = SimSettings.ALL_SPAWNS.value) ?: break
 			spawned++
 		}
 		LOGGER.info("[HideonleafSim] /hlt respawn: {} Hideonleafs spawned, {} active", spawned, current.shulkers.size)
@@ -816,7 +828,7 @@ object HideonleafSimulation {
 			activeLobby.shulkers.remove(current.shulker)
 			scheduleRespawn(activeLobby, current.shulker.spawnIndex, now)
 		}
-		pendingDespawns.add(PendingDespawn(current.shulker.entityId, now + despawnDelay))
+		pendingDespawns.add(PendingDespawn(current.shulker.entityId, now + despawnDelay, lobby?.id ?: -1, current.shulker.spawnIndex))
 		fight = null
 		LOGGER.info(
 			"[HideonleafSim] Fight won by {}: Hideonleaf #{} caught after {} bullets; despawning in {} ticks",

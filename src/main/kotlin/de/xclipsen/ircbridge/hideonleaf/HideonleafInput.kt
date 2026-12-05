@@ -139,11 +139,13 @@ internal object HideonleafInput {
  * Camera rotation applied once per frame. Every move draws its own profile (duration jitter, easing curve, pitch
  * leading or lagging the yaw, a slight perpendicular arc, and on large turns an occasional overshoot or undershoot
  * with a short correction), so no two turns look alike. Yaw stays continuous (the target is unwrapped relative to the
- * current yaw) so the sent rotation never jumps by 360°; it is folded back into [-180, 180] once a move is over.
+ * current yaw) so the sent rotation never jumps by 360°; it is never folded back, so yaw may leave [-180, 180] (like
+ * vanilla mouse turning; every consumer wraps it where needed).
  *
- * Precise aims (`slack == 0`, etherwarp/AOTV clicks) always end exactly on the target and only then count as settled.
- * Loose aims (`slack > 0`: walking, watching the shulker, looking around) settle when the move is over and keep a
- * slow drift with occasional micro-saccades within `slack` degrees around the target.
+ * Precise aims (`slack == 0`, etherwarp/AOTV clicks) always end exactly on the target and only then count as settled
+ * ([isSettledPrecise] is the gate for every teleport click). Loose aims (`slack > 0`: walking, watching the shulker,
+ * looking around) settle when the move is over and keep a slow drift with occasional micro-saccades within `slack`
+ * degrees around the target; they never qualify for a click.
  */
 internal object HideonleafRotation {
 	/** Drift around the walk direction; the walk turn limit is 30° and more. */
@@ -284,6 +286,17 @@ internal object HideonleafRotation {
 	fun isSettled(player: LocalPlayer): Boolean =
 		active && System.nanoTime() - startNs >= mainNs + correctNs &&
 			(slack > 0.0f || (player.yRot == targetYaw && player.xRot == targetPitch))
+
+	/** Gate for teleport clicks: a precise aim whose move is over and whose camera sits exactly on the target. */
+	fun isSettledPrecise(player: LocalPlayer): Boolean = slack == 0.0f && isSettled(player)
+
+	/** A precise aim is active (its move may still be running). */
+	val isPrecise: Boolean
+		get() = active && slack == 0.0f
+
+	/** Base target pitch (without drift) of the active move, for holding it while only the yaw steers; NaN when inactive. */
+	val baseTargetPitch: Float
+		get() = if (active) targetPitch else Float.NaN
 
 	fun onFrame(player: LocalPlayer) {
 		if (!active) return
