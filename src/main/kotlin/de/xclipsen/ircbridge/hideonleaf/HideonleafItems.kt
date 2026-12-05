@@ -65,16 +65,22 @@ internal object HideonleafItems {
 	private fun learnedCost(etherwarp: Boolean): Int? =
 		(if (etherwarp) etherwarpObservations else transmissionObservations).maxOrNull()
 
+	/** Whether [stack] is an Aspect of the Void / End (its use click teleports). */
+	fun isAotv(stack: ItemStack): Boolean {
+		val id = stack.get(DataComponents.CUSTOM_DATA)?.copyTag()?.getString("id")?.orElse("")?.trim() ?: return false
+		return id == "ASPECT_OF_THE_VOID" || id == "ASPECT_OF_THE_END"
+	}
+
 	/** The hotbar AOTV, preferring one with Etherwarp merged. */
 	fun findAotv(player: LocalPlayer): Aotv? {
 		var best: Aotv? = null
 		for (slot in 0 until 9) {
 			val stack = player.inventory.getItem(slot)
+			if (!isAotv(stack)) continue
 			val tag = stack.get(DataComponents.CUSTOM_DATA)?.copyTag() ?: continue
-			val id = tag.getString("id").orElse("").trim()
-			if (id != "ASPECT_OF_THE_VOID" && id != "ASPECT_OF_THE_END") continue
 			val etherwarp = tag.getInt("ethermerge").orElse(0) == 1
-			val tuned = tag.getInt("tuned_transmission").orElse(0).coerceIn(0, MAX_TUNED)
+			// No upper cap: the server uses the item's real value.
+			val tuned = tag.getInt("tuned_transmission").orElse(0).coerceAtLeast(0)
 			val costs = loreManaCosts(stack)
 			val candidate = Aotv(
 				slot,
@@ -110,7 +116,6 @@ internal object HideonleafItems {
 	private const val MANA_STALE_MS = 4_000L
 	private const val ETHERWARP_BASE_RANGE = 57.0
 	private const val TRANSMISSION_BASE_RANGE = 8.0
-	private const val MAX_TUNED = 8
 	// Measured on Hypixel with mana-cost reductions; lore or learned drops take precedence.
 	private const val DEFAULT_ETHERWARP_MANA = 81
 	private const val DEFAULT_TRANSMISSION_MANA = 21

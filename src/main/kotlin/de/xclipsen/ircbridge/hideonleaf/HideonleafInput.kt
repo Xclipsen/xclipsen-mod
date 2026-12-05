@@ -71,6 +71,7 @@ internal object HideonleafInput {
 		if (hotbarRequestTick == tick || useClickTick == tick || pendingUseClicks > 0 || pendingHotbarSlot >= 0) return false
 		pendingHotbarSlot = slot
 		hotbarRequestTick = tick
+		HideonleafDebug.log { "HOTBAR swap requested ${player.inventory.selectedSlot + 1} -> ${slot + 1}" }
 		return false
 	}
 
@@ -160,7 +161,8 @@ internal object HideonleafRotation {
 		val durationMs = if (track) {
 			(50.0 + angle * 1.2).coerceIn(50.0, 160.0)
 		} else {
-			(120.0 + angle * 1.4).coerceIn(120.0, 350.0)
+			// Short enough that aim + 2 settled ticks + click stay well under half a second per hop.
+			(70.0 + angle * 1.0).coerceIn(70.0, 220.0)
 		}
 		startYaw = currentYaw
 		startPitch = currentPitch
