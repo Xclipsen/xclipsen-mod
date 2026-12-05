@@ -34,6 +34,7 @@ import org.slf4j.LoggerFactory
 import java.util.Locale
 import java.util.UUID
 import kotlin.math.abs
+import kotlin.math.cos
 import kotlin.math.floor
 import kotlin.math.sqrt
 import kotlin.random.Random
@@ -3203,23 +3204,31 @@ object HideonleafBot {
 			reengage(current)
 			return
 		}
-		// The camera rests loosely on the shulker. A deflected bullet flies off along the look direction (Hypixel: hit from
-		// below it goes up), so once an incoming bullet is within FIGHT_PRECISE_LOOK_DISTANCE the loose aim becomes a
-		// precise track on the shulker centre (the look ray passes through it at the click); after the click, or once the
-		// bullet is deflected or gone (updateBullets no longer reports it as incoming), the loose aim returns.
-		val rotation = HideonleafRays.rotationTo(eye.x, eye.y, eye.z, current.centerX, current.centerY, current.centerZ)
+		// The camera rests loosely on the shulker. A deflected bullet flies off along the look direction, starting where
+		// the BULLET is (Hypixel traces: a straight line parallel to the look), and the Hideonleaf is only a ~0.3 cube. So
+		// once an incoming bullet is within FIGHT_PRECISE_LOOK_DISTANCE the loose aim becomes a precise track along the
+		// line from the bullet (where the server will see it at the click) through the shulker centre; while the bullet is
+		// not between the player and the shulker the track stays on the shulker centre from the eyes. After the click, or
+		// once the bullet is deflected or gone (updateBullets no longer reports it as incoming), the loose aim returns.
+		val shulkerRotation = HideonleafRays.rotationTo(eye.x, eye.y, eye.z, current.centerX, current.centerY, current.centerZ)
 		val preciseFor = incoming?.takeIf { eye.distanceTo(it.boundingBox.center) <= FIGHT_PRECISE_LOOK_DISTANCE }
+		val returnFrom = preciseFor?.let { returnStart(it, eye, center) }
+		val rotation = if (returnFrom != null) {
+			HideonleafRays.rotationTo(returnFrom.x, returnFrom.y, returnFrom.z, current.centerX, current.centerY, current.centerZ)
+		} else {
+			shulkerRotation
+		}
 		HideonleafRotation.setTarget(
 			player, rotation[0], rotation[1], track = true, slack = if (preciseFor != null) 0.0f else HideonleafRotation.FIGHT_SLACK,
 		)
 		HideonleafDebug.changed("fightPreciseLook", preciseFor?.id ?: -1) {
 			if (preciseFor != null) {
-				"FIGHT precise look on the shulker centre for bullet ${preciseFor.id} (eye ${HideonleafDebug.d2(eye.distanceTo(preciseFor.boundingBox.center))})"
+				"FIGHT precise look ${if (returnFrom != null) "along the bullet line" else "on the shulker centre"} for bullet ${preciseFor.id} (eye ${HideonleafDebug.d2(eye.distanceTo(preciseFor.boundingBox.center))})"
 			} else {
 				"FIGHT loose look on the shulker"
 			}
 		}
-		tickFightApproach(player, current, eye, rotation[0])
+		tickFightApproach(player, current, eye, shulkerRotation[0])
 		maybePrePlan(player, current)
 		// Swap to the fight slot before anything else; never click with the AOTV.
 		if (!HideonleafInput.selectHotbar(player, FIGHT_SLOT)) return
@@ -3232,16 +3241,18 @@ object HideonleafBot {
 			return
 		}
 		if (eyeDistance > BULLET_CLICK_DISTANCE) return
-		// The deflected bullet leaves along the look: with the look still off the shulker centre, wait a tick while the
-		// bullet is safely far from the eyes; closer than that click anyway (a hit is worse than a crooked return).
+		// The deflected bullet leaves along the look from the bullet's own position: with that line still missing the
+		// shulker centre, wait a tick while the bullet is safely far from the eyes; closer than that click anyway (a hit
+		// is worse than a crooked return).
 		val shulkerOff = angleOff(player, eye, center)
 		val rayMiss = lookRayMiss(player, eye, center)
-		val lookHitsShell = rayHitsBox(player, eye, shulker.boundingBox.inflate(FIGHT_LOOK_MAX_BOX_MISS))
-		val lookOff = shulkerOff > FIGHT_LOOK_MAX_OFF_DEGREES || !lookHitsShell
+		val clickFrom = returnStart(incoming, eye, center) ?: predictedBullet(incoming)
+		val returnMiss = lookRayMiss(player, clickFrom, center)
+		val lookOff = returnMiss > FIGHT_RETURN_MAX_MISS
 		val why = when {
 			shulkerDistance <= BULLET_MIN_SHULKER_DISTANCE -> "too close to the shulker (${HideonleafDebug.d2(shulkerDistance)})"
 			lookOff && eyeDistance > FIGHT_LOOK_WAIT_MIN_EYE_DISTANCE ->
-				"look ${HideonleafDebug.a1(shulkerOff)} deg / ray ${HideonleafDebug.d2(rayMiss)} off the shulker centre (box hit=$lookHitsShell)"
+				"return line ${HideonleafDebug.d2(returnMiss)} off the shulker centre (eye look ${HideonleafDebug.a1(shulkerOff)} deg)"
 			!HideonleafInput.canClickThisTick() -> "click not allowed this tick"
 			else -> null
 		}
@@ -3256,7 +3267,8 @@ object HideonleafBot {
 			HideonleafDebug.log {
 				"BULLET ${incoming.id} CLICK eye=${HideonleafDebug.d2(eyeDistance)} shulker=${HideonleafDebug.d2(shulkerDistance)} " +
 					"off=${HideonleafDebug.a1(angleOff(player, eye, bulletCenter))} deg (look-bullet) " +
-					"shulkerOff=${HideonleafDebug.a1(shulkerOff)} deg rayMiss=${HideonleafDebug.d2(rayMiss)} (look-shulker centre${if (lookOff) ", off: bullet too close to wait" else ""}) " +
+					"returnMiss=${HideonleafDebug.d2(returnMiss)}${if (lookOff) " (off: bullet too close to wait)" else ""} " +
+					"shulkerOff=${HideonleafDebug.a1(shulkerOff)} deg rayMiss=${HideonleafDebug.d2(rayMiss)} (eye look vs shulker centre) " +
 					"precise=${HideonleafRotation.isPrecise} slot=${player.inventory.selectedSlot + 1} held=${heldText(player)} " +
 					"cam=${HideonleafDebug.rot(player.yRot, player.xRot)} +${HideonleafDebug.tick - fightStartTick}t"
 			}
@@ -3280,18 +3292,38 @@ object HideonleafBot {
 		setState(State.SELECT, "re-engage")
 	}
 
-	/** Perpendicular distance of [point] from the look ray (from the eyes; a point behind counts by its plain distance). */
-	private fun lookRayMiss(player: LocalPlayer, eye: Vec3, point: Vec3): Double {
+	/**
+	 * Where the server will see [bullet] when the click arrives: its centre plus [FIGHT_RETURN_LEAD_TICKS] of its last
+	 * tick's motion (one-way latency plus the client's entity interpolation).
+	 */
+	private fun predictedBullet(bullet: ShulkerBullet): Vec3 {
+		val motion = Vec3(bullet.x - bullet.xo, bullet.y - bullet.yo, bullet.z - bullet.zo)
+		val step = if (motion.length() > FIGHT_RETURN_MAX_STEP) motion.normalize().scale(FIGHT_RETURN_MAX_STEP) else motion
+		return bullet.boundingBox.center.add(step.scale(FIGHT_RETURN_LEAD_TICKS))
+	}
+
+	/**
+	 * The predicted start of the return flight when [bullet] sits between the eyes and the shulker [center] (the line
+	 * from it through the centre turns the camera at most [FIGHT_RETURN_MAX_AIM_SHIFT] away from the plain look at the
+	 * shulker), else null: a bullet still behind or beside the shulker would swing the camera around.
+	 */
+	private fun returnStart(bullet: ShulkerBullet, eye: Vec3, center: Vec3): Vec3? {
+		val from = predictedBullet(bullet)
+		val line = center.subtract(from)
+		val plain = center.subtract(eye)
+		if (line.lengthSqr() < 1.0E-4 || plain.lengthSqr() < 1.0E-4) return null
+		val cos = line.normalize().dot(plain.normalize())
+		return from.takeIf { cos >= cos(Math.toRadians(FIGHT_RETURN_MAX_AIM_SHIFT)) }
+	}
+
+	/** Perpendicular distance of [point] from the look ray starting at [origin] (a point behind counts by its plain distance). */
+	private fun lookRayMiss(player: LocalPlayer, origin: Vec3, point: Vec3): Double {
 		val look = player.getViewVector(1.0f)
-		val to = point.subtract(eye)
+		val to = point.subtract(origin)
 		val along = to.dot(look)
 		if (along <= 0.0) return to.length()
 		return to.subtract(look.scale(along)).length()
 	}
-
-	/** Whether the look ray from the eyes hits [box] within [BULLET_TRACK_DISTANCE]. */
-	private fun rayHitsBox(player: LocalPlayer, eye: Vec3, box: net.minecraft.world.phys.AABB): Boolean =
-		box.contains(eye) || box.clip(eye, eye.add(player.getViewVector(1.0f).scale(BULLET_TRACK_DISTANCE))).isPresent
 
 	private fun peek(shulker: Shulker): Float = shulker.getClientPeekAmount(1.0f)
 
@@ -3997,10 +4029,15 @@ object HideonleafBot {
 	private const val BULLET_CLICK_DISTANCE = 2.5
 	/** An incoming bullet this close to the eyes switches the loose fight look to a precise track on the shulker centre. */
 	private const val FIGHT_PRECISE_LOOK_DISTANCE = 6.0
-	/** At click time the look should be within this of the shulker centre and its ray within [FIGHT_LOOK_MAX_BOX_MISS] of the box. */
-	private const val FIGHT_LOOK_MAX_OFF_DEGREES = 3.0f
-	private const val FIGHT_LOOK_MAX_BOX_MISS = 0.3
-	/** A click with the look off the shulker waits a tick only while the bullet is farther than this from the eyes. */
+	/** Ticks between the client seeing a bullet and the server handling the click on it (one-way ping + interpolation). */
+	private const val FIGHT_RETURN_LEAD_TICKS = 3.0
+	/** Cap of one bullet tick's motion for the prediction (a position resync is no motion). */
+	private const val FIGHT_RETURN_MAX_STEP = 0.6
+	/** The return line must pass this close to the shulker centre: the Hideonleaf is a ~0.3 cube, the bullet ~0.31. */
+	private const val FIGHT_RETURN_MAX_MISS = 0.15
+	/** Aim along the bullet line only while it turns the camera at most this far from the plain look at the shulker. */
+	private const val FIGHT_RETURN_MAX_AIM_SHIFT = 35.0
+	/** A click with the return line off the shulker waits a tick only while the bullet is farther than this from the eyes. */
 	private const val FIGHT_LOOK_WAIT_MIN_EYE_DISTANCE = 1.0
 	private const val BULLET_RECLICK_TICKS = 4
 	private const val BULLET_TRACK_DISTANCE = 24.0

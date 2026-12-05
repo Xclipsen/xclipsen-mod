@@ -271,7 +271,7 @@ object SimSettings {
 	val DEFLECT_ALONG_LOOK = bool("deflectAlongLook", Category.FIGHT, true, "A deflected bullet flies along the player's look; off means it always flies back to the shulker.")
 
 	/** Measured on Hypixel: a return counts once the bullet is within 0.8 blocks of the shulker center. */
-	val RETURN_HIT_DISTANCE = double("returnHitDistance", Category.FIGHT, 0.8, 0.1, 4.0, "blocks", "Distance at which a returned bullet hits the shulker.")
+	val RETURN_HIT_DISTANCE = double("returnHitDistance", Category.FIGHT, 0.3, 0.1, 4.0, "blocks", "Distance at which a returned bullet hits the shulker.")
 
 	/** Measured on Hypixel: the third return wins ("Hideonleaf lost the fight..."). */
 	val HITS_TO_WIN = int("hitsToWin", Category.FIGHT, 3, 1, 20, "", "Returns needed to catch the Hideonleaf.")
