@@ -218,9 +218,20 @@ internal object HideonleafBlocks {
 
 /**
  * Classification of one block state: movement/etherwarp [flags], transmission [aotv] flags, real collision boxes
- * (empty collision context) and the block id [name] for debug output.
+ * (empty collision context), their highest [top] and the block id [name] for debug output.
  */
-internal class HideonleafBlockInfo(val flags: Int, val aotv: Int, val boxes: DoubleArray, val name: String = "?")
+internal class HideonleafBlockInfo(val flags: Int, val aotv: Int, val boxes: DoubleArray, val name: String = "?") {
+	/** Highest collision box top (0 without collision): where feet rest on this block, relative to its cell. */
+	val top: Double = run {
+		var max = 0.0
+		var index = 4
+		while (index < boxes.size) {
+			if (boxes[index] > max) max = boxes[index]
+			index += 6
+		}
+		max
+	}
+}
 
 /** Instant-transmission traits of a block, mirroring the shizo AotvUtils collision cell. */
 internal object HideonleafAotvFlags {
