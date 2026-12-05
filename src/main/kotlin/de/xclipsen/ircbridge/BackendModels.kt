@@ -1,8 +1,21 @@
 package de.xclipsen.ircbridge
 
 class BackendLinkCompleteRequest {
-	@JvmField var playerName: String = ""
 	@JvmField var code: String = ""
+}
+
+class BackendMinecraftAccount {
+	@JvmField var uuid: String = ""
+	@JvmField var name: String = ""
+}
+
+class BackendLinkCompleteResponse {
+	@JvmField var linked: Boolean = false
+	@JvmField var credential: String = ""
+	@JvmField var expiresAt: Long = 0L
+	@JvmField var discordUserId: String = ""
+	@JvmField var account: BackendMinecraftAccount = BackendMinecraftAccount()
+	@JvmField var error: String = ""
 }
 
 class BackendLinkStatusResponse {
@@ -12,6 +25,8 @@ class BackendLinkStatusResponse {
 	@JvmField var playerName: String = ""
 	@JvmField var error: String = ""
 	@JvmField var minecraftUsernames: MutableList<String> = mutableListOf()
+	@JvmField var account: BackendMinecraftAccount = BackendMinecraftAccount()
+	@JvmField var credentialExpiresAt: Long = 0L
 }
 
 class BackendMessage {
@@ -75,6 +90,11 @@ class BridgeConfig {
 	@JvmField var shardTrackerEnabled: Boolean = true
 	@JvmField var purpleTerracottaHighlightModuleEnabled: Boolean = false
 	@JvmField var purpleTerracottaHighlightColorHex: String = "#B06CFF"
+	@JvmField var floorDropEspModuleEnabled: Boolean = true
+	@JvmField var floorDropEspTracerEnabled: Boolean = true
+	@JvmField var duplicoEspModuleEnabled: Boolean = false
+	@JvmField var hideyhoEspModuleEnabled: Boolean = false
+	@JvmField var safariEspMode: Int = SafariEspMode.BOX_TRACER
 	@JvmField var wormholeFinderModuleEnabled: Boolean = false
 	@JvmField var wormholeDepartureAlertEnabled: Boolean = true
 	@JvmField var wormholeDepartureAlertSoundId: String = "minecraft:entity.enderman.teleport"
@@ -86,30 +106,69 @@ class BridgeConfig {
 	@JvmField var timeChangerMode: Int = 0
 	@JvmField var auctionHouseModuleEnabled: Boolean = false
 	@JvmField var auctionHouseAutoCopyUnderbidEnabled: Boolean = true
-	@JvmField var autoCroesusModuleEnabled: Boolean = false
+	@JvmField var highClassDiceTrackerEnabled: Boolean = false
 	@JvmField var experimentationTableModuleEnabled: Boolean = false
 	@JvmField var autoExperimentsClickDelayMs: Int = 200
 	@JvmField var autoExperimentsDelayVarietyMs: Int = 50
-	@JvmField var autoExperimentsEnabled: Boolean = true
 	@JvmField var autoExperimentsAutoClose: Boolean = true
 	@JvmField var autoExperimentsAutoPairs: Boolean = true
 	@JvmField var autoExperimentsSerumCount: Int = 0
 	@JvmField var autoExperimentsGetMaxXp: Boolean = false
-	@JvmField var autoExperimentsShowSolver: Boolean = false
+	@JvmField var autoExperimentsAutoSuperpairs: Boolean = true
+	@JvmField var autoExperimentsAvoidXpPairs: Boolean = false
+	@JvmField var autoExperimentsUseGuardianPet: Boolean = false
+	@JvmField var autoExperimentsBuyRenewals: Boolean = false
+	@JvmField var autoExperimentsRenewalCount: Int = 1
 	@JvmField var dungeonDoorModuleEnabled: Boolean = false
 	@JvmField var dungeonDoorEnabled: Boolean = false
 	@JvmField var dungeonDoorDebugEnabled: Boolean = false
 	@JvmField var dungeonDoorMode: Int = 0
 	@JvmField var dungeonRedVignetteModuleEnabled: Boolean = false
 	@JvmField var dungeonRedVignetteEnabled: Boolean = false
-	@JvmField var pestEspModuleEnabled: Boolean = false
-	@JvmField var pestEspColorHex: String = "#7CFF6B"
-	@JvmField var pestEspTracerEnabled: Boolean = true
+	@JvmField var mousematModuleEnabled: Boolean = false
+	@JvmField var mousematAutoLockEnabled: Boolean = true
+	@JvmField var mousematUnlockOnHotbarChange: Boolean = false
+	@JvmField var pestTimerModuleEnabled: Boolean = false
+	@JvmField var pestTimerWarnSeconds: Int = 5
+	@JvmField var pestTimerCustomCooldownEnabled: Boolean = true
+	@JvmField var pestTimerCustomCooldownSeconds: Int = 135
+	@JvmField var pestTimerFinneganEnabled: Boolean = false
+	@JvmField var pestTimerRepeatUntilLoadout: Boolean = false
+	@JvmField var pestTimerHudEnabled: Boolean = true
+	@JvmField var pestTimerTitleEnabled: Boolean = true
+	@JvmField var pestTimerSpawnAlertEnabled: Boolean = true
+	@JvmField var pestTimerSoundId: String = "minecraft:block.note_block.pling"
+	@JvmField var pestTimerSoundVolume: Float = 1.0f
+	@JvmField var pestTimerSoundPitch: Float = 1.0f
+	@JvmField var autoSetSpawnModuleEnabled: Boolean = false
+	@JvmField var visitorHelperModuleEnabled: Boolean = false
+	@JvmField var visitorHelperEspEnabled: Boolean = true
+	@JvmField var visitorHelperTracerEnabled: Boolean = true
+	@JvmField var visitorHelperNearestTracerOnly: Boolean = true
+	@JvmField var visitorHelperLogbookChecksEnabled: Boolean = true
+	@JvmField var visitorHelperIncludeUnknown: Boolean = false
+	@JvmField var visitorLogbookProgress: MutableMap<String, Boolean> = mutableMapOf()
+	@JvmField var visitorSpokenTo: MutableList<String> = mutableListOf()
 	@JvmField var corpseEspModuleEnabled: Boolean = false
 	@JvmField var corpseEspLapisEnabled: Boolean = true
 	@JvmField var corpseEspTungstenEnabled: Boolean = true
 	@JvmField var corpseEspUmberEnabled: Boolean = true
 	@JvmField var corpseEspVanguardEnabled: Boolean = true
+	@JvmField var waypointsModuleEnabled: Boolean = true
+	@JvmField var waypointFormatVersion: Int = 0
+	@JvmField var waypointGroups: MutableList<XclipsenWaypointGroup> = mutableListOf()
+	@JvmField var waypointDefaultType: String = XclipsenWaypointType.WAYPOINT.serializedName
+	@JvmField var waypointRenderLine: Boolean = true
+	@JvmField var waypointLineColorHex: String = "#00FF00"
+	@JvmField var waypointLineAlpha: Float = 1.0f
+	@JvmField var waypointLineWidth: Float = 5.0f
+	@JvmField var waypointAllowSkipping: Boolean = true
+	@JvmField var waypointAllowGoingBackwards: Boolean = true
+	@JvmField var waypointActivationRadius: Float = 2.0f
+	@JvmField var waypointChatEnabled: Boolean = true
+	@JvmField var espModuleEnabled: Boolean = false
+	@JvmField var espRules: MutableList<EspRule> = mutableListOf()
+	@JvmField var espCategories: MutableList<EspCategory> = mutableListOf()
 	@JvmField var mobModelModuleEnabled: Boolean = false
 	@JvmField var mobModelEntityType: String = "minecraft:zombie"
 	@JvmField var mobModelVariant: String = ""
@@ -119,6 +178,19 @@ class BridgeConfig {
 	@JvmField var mobModelScale: Float = 1.0f
 	@JvmField var inventoryPreviewModuleEnabled: Boolean = false
 	@JvmField var inventoryPreviewShowArmor: Boolean = true
+	@JvmField var itemUpdateFixModuleEnabled: Boolean = false
+	@JvmField var guiScannerModuleEnabled: Boolean = false
+	@JvmField var profilesModuleEnabled: Boolean = false
+	@JvmField var profilesAutoCloseLoadoutMenu: Boolean = false
+	@JvmField var profilesPreventLoadoutReopen: Boolean = true
+	@JvmField var profilesHudEnabled: Boolean = false
+	@JvmField var activityProfiles: MutableList<ActivityProfile> = mutableListOf()
+	@JvmField var activeActivityProfileId: String = ""
+	/** The profile picked before the island auto-swap took over; restored on an island no profile claims. */
+	@JvmField var activityProfileReturnId: String = ""
+	/** The profile the island auto-swap activated last; empty while the active profile was picked by hand. */
+	@JvmField var activityProfileAutoId: String = ""
+	@JvmField var shizoPackCompatibilityModuleEnabled: Boolean = true
 	@JvmField var customCrosshairModuleEnabled: Boolean = false
 	@JvmField var customCrosshairShowInFirstPerson: Boolean = false
 	@JvmField var customCrosshairVisibleInF5: Boolean = false
@@ -158,6 +230,26 @@ class BridgeConfig {
 	@JvmField var pickaxeAbilityCooldownAlertSoundVolume: Float = 1.0f
 	@JvmField var pickaxeAbilityCooldownAlertSoundPitch: Float = 1.0f
 	@JvmField var pickaxeAbilityCooldownAlertText: String = PickaxeAbilityCooldownFeature.DEFAULT_ALERT_TEXT
+	@JvmField var pickobulusHelperModuleEnabled: Boolean = false
+	@JvmField var miningSpreadModuleEnabled: Boolean = false
+	@JvmField var miningSpreadRecordEnabled: Boolean = true
+	@JvmField var miningSpreadShowLastEnabled: Boolean = true
+	@JvmField var miningSpreadPreviewEnabled: Boolean = true
+	@JvmField var miningSpreadAdvisorEnabled: Boolean = false
+	@JvmField var commissionsModuleEnabled: Boolean = false
+	@JvmField var commissionsHudEnabled: Boolean = true
+	@JvmField var commissionsHighlightEnabled: Boolean = true
+	@JvmField var commissionsAutoClaimEnabled: Boolean = false
+	@JvmField var commissionsAdvisorEnabled: Boolean = true
+	@JvmField var commissionsHudShowLeft: Boolean = true
+	@JvmField var commissionsHudHideDone: Boolean = false
+	@JvmField var commissionsHighlightMithril: Boolean = true
+	@JvmField var commissionsHighlightTitanium: Boolean = true
+	@JvmField var commissionsTitaniumWait: Boolean = true
+	@JvmField var commissionsFaceOverlay: Boolean = false
+	@JvmField var miningSpreadAdvisorTracer: Boolean = true
+	@JvmField var miningSpreadAdvisorFollowUp: Boolean = true
+	@JvmField var miningSpreadAdvisorFaceOverlay: Boolean = false
 	@JvmField var fireFreezeModuleEnabled: Boolean = false
 	@JvmField var fireFreezeMobTimerEnabled: Boolean = true
 	@JvmField var fireFreezeFreezeTimerEnabled: Boolean = true
@@ -179,10 +271,15 @@ class BridgeConfig {
 	@JvmField var slayerSpawnAnnouncerEnabled: Boolean = true
 	@JvmField var slayerBlazePhaseDisplayEnabled: Boolean = true
 	@JvmField var slayerBlazeColoredMobsEnabled: Boolean = false
-	@JvmField var slayerBlazeAutoDaggerEnabled: Boolean = false
-	@JvmField var slayerBlazeAutoDaggerDelayMaxTicks: Int = 2
-	@JvmField var slayerBlazeAutoDaggerResetAfterBossEnabled: Boolean = false
-	@JvmField var slayerBlazeAutoDaggerDebugEnabled: Boolean = false
+	@JvmField var slayerRngMeterDisplayEnabled: Boolean = true
+	@JvmField var slayerRngMeterOptimalRemovalEnabled: Boolean = true
+	@JvmField var slayerRngMeterCompactMode: Boolean = false
+	@JvmField var slayerRngMeterUseMagicFind: Boolean = false
+	@JvmField var slayerRngMeterMagicFind: Int = 0
+	@JvmField var slayerRngMeterActiveSlayer: String = ""
+	@JvmField var slayerRngMeterState: MutableMap<String, SlayerRngMeterState> = mutableMapOf()
+	@JvmField var slayerRngMeterWikiCacheUpdatedAtMs: Long = 0L
+	@JvmField var slayerRngMeterWikiCache: MutableMap<String, SlayerRngMeterDropCache> = mutableMapOf()
 	@JvmField var slayerSpawnAnnouncerText: String = SlayerFeature.DEFAULT_ANNOUNCER_TEXT
 	@JvmField var slayerSpawnAnnouncerSoundId: String = SoundCatalog.defaultSoundId
 	@JvmField var slayerSpawnAnnouncerSoundVolume: Float = 1.0f
@@ -221,6 +318,11 @@ class BridgeConfig {
 		it.shardTrackerEnabled = shardTrackerEnabled
 		it.purpleTerracottaHighlightModuleEnabled = purpleTerracottaHighlightModuleEnabled
 		it.purpleTerracottaHighlightColorHex = purpleTerracottaHighlightColorHex
+		it.floorDropEspModuleEnabled = floorDropEspModuleEnabled
+		it.floorDropEspTracerEnabled = floorDropEspTracerEnabled
+		it.duplicoEspModuleEnabled = duplicoEspModuleEnabled
+		it.hideyhoEspModuleEnabled = hideyhoEspModuleEnabled
+		it.safariEspMode = safariEspMode
 		it.wormholeFinderModuleEnabled = wormholeFinderModuleEnabled
 		it.wormholeDepartureAlertEnabled = wormholeDepartureAlertEnabled
 		it.wormholeDepartureAlertSoundId = wormholeDepartureAlertSoundId
@@ -232,30 +334,69 @@ class BridgeConfig {
 		it.timeChangerMode = timeChangerMode
 		it.auctionHouseModuleEnabled = auctionHouseModuleEnabled
 		it.auctionHouseAutoCopyUnderbidEnabled = auctionHouseAutoCopyUnderbidEnabled
-		it.autoCroesusModuleEnabled = autoCroesusModuleEnabled
+		it.highClassDiceTrackerEnabled = highClassDiceTrackerEnabled
 		it.experimentationTableModuleEnabled = experimentationTableModuleEnabled
 		it.autoExperimentsClickDelayMs = autoExperimentsClickDelayMs
 		it.autoExperimentsDelayVarietyMs = autoExperimentsDelayVarietyMs
-		it.autoExperimentsEnabled = autoExperimentsEnabled
 		it.autoExperimentsAutoClose = autoExperimentsAutoClose
 		it.autoExperimentsAutoPairs = autoExperimentsAutoPairs
 		it.autoExperimentsSerumCount = autoExperimentsSerumCount
 		it.autoExperimentsGetMaxXp = autoExperimentsGetMaxXp
-		it.autoExperimentsShowSolver = autoExperimentsShowSolver
+		it.autoExperimentsAutoSuperpairs = autoExperimentsAutoSuperpairs
+		it.autoExperimentsAvoidXpPairs = autoExperimentsAvoidXpPairs
+		it.autoExperimentsUseGuardianPet = autoExperimentsUseGuardianPet
+		it.autoExperimentsBuyRenewals = autoExperimentsBuyRenewals
+		it.autoExperimentsRenewalCount = autoExperimentsRenewalCount
 		it.dungeonDoorModuleEnabled = dungeonDoorModuleEnabled
 		it.dungeonDoorEnabled = dungeonDoorEnabled
 		it.dungeonDoorDebugEnabled = dungeonDoorDebugEnabled
 		it.dungeonDoorMode = dungeonDoorMode
 		it.dungeonRedVignetteModuleEnabled = dungeonRedVignetteModuleEnabled
 		it.dungeonRedVignetteEnabled = dungeonRedVignetteEnabled
-		it.pestEspModuleEnabled = pestEspModuleEnabled
-		it.pestEspColorHex = pestEspColorHex
-		it.pestEspTracerEnabled = pestEspTracerEnabled
+		it.mousematModuleEnabled = mousematModuleEnabled
+		it.mousematAutoLockEnabled = mousematAutoLockEnabled
+		it.mousematUnlockOnHotbarChange = mousematUnlockOnHotbarChange
+		it.pestTimerModuleEnabled = pestTimerModuleEnabled
+		it.pestTimerWarnSeconds = pestTimerWarnSeconds
+		it.pestTimerCustomCooldownEnabled = pestTimerCustomCooldownEnabled
+		it.pestTimerCustomCooldownSeconds = pestTimerCustomCooldownSeconds
+		it.pestTimerFinneganEnabled = pestTimerFinneganEnabled
+		it.pestTimerRepeatUntilLoadout = pestTimerRepeatUntilLoadout
+		it.pestTimerHudEnabled = pestTimerHudEnabled
+		it.pestTimerTitleEnabled = pestTimerTitleEnabled
+		it.pestTimerSpawnAlertEnabled = pestTimerSpawnAlertEnabled
+		it.pestTimerSoundId = pestTimerSoundId
+		it.pestTimerSoundVolume = pestTimerSoundVolume
+		it.pestTimerSoundPitch = pestTimerSoundPitch
+		it.autoSetSpawnModuleEnabled = autoSetSpawnModuleEnabled
+		it.visitorHelperModuleEnabled = visitorHelperModuleEnabled
+		it.visitorHelperEspEnabled = visitorHelperEspEnabled
+		it.visitorHelperTracerEnabled = visitorHelperTracerEnabled
+		it.visitorHelperNearestTracerOnly = visitorHelperNearestTracerOnly
+		it.visitorHelperLogbookChecksEnabled = visitorHelperLogbookChecksEnabled
+		it.visitorHelperIncludeUnknown = visitorHelperIncludeUnknown
+		it.visitorLogbookProgress = visitorLogbookProgress.toMutableMap()
+		it.visitorSpokenTo = visitorSpokenTo.toMutableList()
 		it.corpseEspModuleEnabled = corpseEspModuleEnabled
 		it.corpseEspLapisEnabled = corpseEspLapisEnabled
 		it.corpseEspTungstenEnabled = corpseEspTungstenEnabled
 		it.corpseEspUmberEnabled = corpseEspUmberEnabled
 		it.corpseEspVanguardEnabled = corpseEspVanguardEnabled
+		it.waypointsModuleEnabled = waypointsModuleEnabled
+		it.waypointFormatVersion = waypointFormatVersion
+		it.waypointGroups = waypointGroups.map(XclipsenWaypointGroup::copy).toMutableList()
+		it.waypointDefaultType = waypointDefaultType
+		it.waypointRenderLine = waypointRenderLine
+		it.waypointLineColorHex = waypointLineColorHex
+		it.waypointLineAlpha = waypointLineAlpha
+		it.waypointLineWidth = waypointLineWidth
+		it.waypointAllowSkipping = waypointAllowSkipping
+		it.waypointAllowGoingBackwards = waypointAllowGoingBackwards
+		it.waypointActivationRadius = waypointActivationRadius
+		it.waypointChatEnabled = waypointChatEnabled
+		it.espModuleEnabled = espModuleEnabled
+		it.espRules = espRules.map(EspRule::copy).toMutableList()
+		it.espCategories = espCategories.map(EspCategory::copy).toMutableList()
 		it.mobModelModuleEnabled = mobModelModuleEnabled
 		it.mobModelEntityType = mobModelEntityType
 		it.mobModelVariant = mobModelVariant
@@ -265,6 +406,17 @@ class BridgeConfig {
 		it.mobModelScale = mobModelScale
 		it.inventoryPreviewModuleEnabled = inventoryPreviewModuleEnabled
 		it.inventoryPreviewShowArmor = inventoryPreviewShowArmor
+		it.itemUpdateFixModuleEnabled = itemUpdateFixModuleEnabled
+		it.guiScannerModuleEnabled = guiScannerModuleEnabled
+		it.profilesModuleEnabled = profilesModuleEnabled
+		it.profilesAutoCloseLoadoutMenu = profilesAutoCloseLoadoutMenu
+		it.profilesPreventLoadoutReopen = profilesPreventLoadoutReopen
+		it.profilesHudEnabled = profilesHudEnabled
+		it.activityProfiles = activityProfiles.map(ActivityProfile::copy).toMutableList()
+		it.activeActivityProfileId = activeActivityProfileId
+		it.activityProfileReturnId = activityProfileReturnId
+		it.activityProfileAutoId = activityProfileAutoId
+		it.shizoPackCompatibilityModuleEnabled = shizoPackCompatibilityModuleEnabled
 		it.customCrosshairModuleEnabled = customCrosshairModuleEnabled
 		it.customCrosshairShowInFirstPerson = customCrosshairShowInFirstPerson
 		it.customCrosshairVisibleInF5 = customCrosshairVisibleInF5
@@ -304,6 +456,26 @@ class BridgeConfig {
 		it.pickaxeAbilityCooldownAlertSoundVolume = pickaxeAbilityCooldownAlertSoundVolume
 		it.pickaxeAbilityCooldownAlertSoundPitch = pickaxeAbilityCooldownAlertSoundPitch
 		it.pickaxeAbilityCooldownAlertText = pickaxeAbilityCooldownAlertText
+		it.pickobulusHelperModuleEnabled = pickobulusHelperModuleEnabled
+		it.miningSpreadModuleEnabled = miningSpreadModuleEnabled
+		it.miningSpreadRecordEnabled = miningSpreadRecordEnabled
+		it.miningSpreadShowLastEnabled = miningSpreadShowLastEnabled
+		it.miningSpreadPreviewEnabled = miningSpreadPreviewEnabled
+		it.miningSpreadAdvisorEnabled = miningSpreadAdvisorEnabled
+		it.commissionsModuleEnabled = commissionsModuleEnabled
+		it.commissionsHudEnabled = commissionsHudEnabled
+		it.commissionsHighlightEnabled = commissionsHighlightEnabled
+		it.commissionsAutoClaimEnabled = commissionsAutoClaimEnabled
+		it.commissionsAdvisorEnabled = commissionsAdvisorEnabled
+		it.commissionsHudShowLeft = commissionsHudShowLeft
+		it.commissionsHudHideDone = commissionsHudHideDone
+		it.commissionsHighlightMithril = commissionsHighlightMithril
+		it.commissionsHighlightTitanium = commissionsHighlightTitanium
+		it.commissionsTitaniumWait = commissionsTitaniumWait
+		it.commissionsFaceOverlay = commissionsFaceOverlay
+		it.miningSpreadAdvisorTracer = miningSpreadAdvisorTracer
+		it.miningSpreadAdvisorFollowUp = miningSpreadAdvisorFollowUp
+		it.miningSpreadAdvisorFaceOverlay = miningSpreadAdvisorFaceOverlay
 		it.fireFreezeModuleEnabled = fireFreezeModuleEnabled
 		it.fireFreezeMobTimerEnabled = fireFreezeMobTimerEnabled
 		it.fireFreezeFreezeTimerEnabled = fireFreezeFreezeTimerEnabled
@@ -325,15 +497,54 @@ class BridgeConfig {
 		it.slayerSpawnAnnouncerEnabled = slayerSpawnAnnouncerEnabled
 		it.slayerBlazePhaseDisplayEnabled = slayerBlazePhaseDisplayEnabled
 		it.slayerBlazeColoredMobsEnabled = slayerBlazeColoredMobsEnabled
-		it.slayerBlazeAutoDaggerEnabled = slayerBlazeAutoDaggerEnabled
-		it.slayerBlazeAutoDaggerDelayMaxTicks = slayerBlazeAutoDaggerDelayMaxTicks
-		it.slayerBlazeAutoDaggerResetAfterBossEnabled = slayerBlazeAutoDaggerResetAfterBossEnabled
-		it.slayerBlazeAutoDaggerDebugEnabled = slayerBlazeAutoDaggerDebugEnabled
+		it.slayerRngMeterDisplayEnabled = slayerRngMeterDisplayEnabled
+		it.slayerRngMeterOptimalRemovalEnabled = slayerRngMeterOptimalRemovalEnabled
+		it.slayerRngMeterCompactMode = slayerRngMeterCompactMode
+		it.slayerRngMeterUseMagicFind = slayerRngMeterUseMagicFind
+		it.slayerRngMeterMagicFind = slayerRngMeterMagicFind
+		it.slayerRngMeterActiveSlayer = slayerRngMeterActiveSlayer
+		it.slayerRngMeterState = slayerRngMeterState.mapValues { entry -> entry.value.copy() }.toMutableMap()
+		it.slayerRngMeterWikiCacheUpdatedAtMs = slayerRngMeterWikiCacheUpdatedAtMs
+		it.slayerRngMeterWikiCache = slayerRngMeterWikiCache.mapValues { entry -> entry.value.copy() }.toMutableMap()
 		it.slayerSpawnAnnouncerText = slayerSpawnAnnouncerText
 		it.slayerSpawnAnnouncerSoundId = slayerSpawnAnnouncerSoundId
 		it.slayerSpawnAnnouncerSoundVolume = slayerSpawnAnnouncerSoundVolume
 		it.slayerSpawnAnnouncerSoundPitch = slayerSpawnAnnouncerSoundPitch
 		it.hudElements = hudElements.mapValues { entry -> entry.value.copy() }.toMutableMap()
+	}
+}
+
+class SlayerRngMeterState() {
+	@JvmField var currentMeter: Long = -1L
+	@JvmField var gainPerBoss: Long = -1L
+	@JvmField var goalNeeded: Long = -1L
+	@JvmField var itemGoal: String = "?"
+	@JvmField var lastSelectedItemGoal: String = ""
+	@JvmField var oddsPercent: Double = -1.0
+	@JvmField var lastSelectedOddsPercent: Double = -1.0
+
+	fun copy(): SlayerRngMeterState = SlayerRngMeterState().also {
+		it.currentMeter = currentMeter
+		it.gainPerBoss = gainPerBoss
+		it.goalNeeded = goalNeeded
+		it.itemGoal = itemGoal
+		it.lastSelectedItemGoal = lastSelectedItemGoal
+		it.oddsPercent = oddsPercent
+		it.lastSelectedOddsPercent = lastSelectedOddsPercent
+	}
+}
+
+class SlayerRngMeterDropCache() {
+	@JvmField var slayer: String = ""
+	@JvmField var item: String = ""
+	@JvmField var oddsPercent: Double = -1.0
+	@JvmField var goalNeeded: Long = -1L
+
+	fun copy(): SlayerRngMeterDropCache = SlayerRngMeterDropCache().also {
+		it.slayer = slayer
+		it.item = item
+		it.oddsPercent = oddsPercent
+		it.goalNeeded = goalNeeded
 	}
 }
 
@@ -361,16 +572,50 @@ class BackendHideonleafTrackedItem {
 	@JvmField var pricePerUnit: Double = 0.0
 }
 
-class BackendHideonleafStatsUpload {
-	@JvmField var playerName: String = ""
+class BackendHideonleafState {
+	@JvmField var minecraftUuid: String = ""
+	@JvmField var minecraftUsername: String = ""
 	@JvmField var kills: Long = 0L
 	@JvmField var totalShards: Long = 0L
 	@JvmField var totalProfit: Double = 0.0
 	@JvmField var profitPerHour: Double = 0.0
 	@JvmField var totalDurationMs: Long = 0L
 	@JvmField var updatedAt: Long = 0L
+	@JvmField var revision: Long = 0L
 	@JvmField var items: MutableMap<String, BackendHideonleafTrackedItem> = mutableMapOf()
 }
+
+sealed class BackendHideonleafMutation {
+	abstract val type: String
+}
+
+class BackendHideonleafIncrementMutation : BackendHideonleafMutation() {
+	override val type: String = "increment"
+	@JvmField var kills: Long = 0L
+	@JvmField var totalDurationMs: Long = 0L
+	@JvmField var items: MutableMap<String, BackendHideonleafTrackedItem> = mutableMapOf()
+}
+
+class BackendHideonleafResetMutation : BackendHideonleafMutation() {
+	override val type: String = "reset"
+}
+
+class BackendHideonleafMutationRequest {
+	@JvmField var requestId: String = ""
+	@JvmField var expectedRevision: Long = 0L
+	@JvmField var mutation: BackendHideonleafMutation = BackendHideonleafResetMutation()
+}
+
+class BackendHideonleafMutationResponse {
+	@JvmField var replayed: Boolean = false
+	@JvmField var state: BackendHideonleafState = BackendHideonleafState()
+	@JvmField var error: String = ""
+}
+
+data class BackendHideonleafMutationResult(
+	val httpStatus: Int,
+	val response: BackendHideonleafMutationResponse?,
+)
 
 class BackendMobModelState {
 	@JvmField var minecraftUsername: String = ""
@@ -400,6 +645,60 @@ class ItemPrice {
 	@JvmField var sellPrice: Double = 0.0
 	/** Unix-ms timestamp when the Bot last fetched this from Hypixel. */
 	@JvmField var lastUpdated: Long = 0L
+}
+
+class BackendAuctionHousePriceResponse {
+	@JvmField var items: MutableList<BackendAuctionHouseItemPrice> = mutableListOf()
+	@JvmField var sources: BackendAuctionHouseSources = BackendAuctionHouseSources()
+	@JvmField var partial: Boolean = false
+}
+
+class BackendAuctionHouseItemPrice {
+	@JvmField var itemId: String = ""
+	@JvmField var lowestBin: Double? = null
+	@JvmField var bazaarSellReference: Double? = null
+}
+
+class BackendAuctionHouseSources {
+	@JvmField var lowestBin: BackendAuctionHouseSourceStatus = BackendAuctionHouseSourceStatus()
+	@JvmField var bazaar: BackendAuctionHouseSourceStatus = BackendAuctionHouseSourceStatus()
+}
+
+class BackendAuctionHouseSourceStatus {
+	@JvmField var available: Boolean = false
+	@JvmField var fetchedAt: Long? = null
+	@JvmField var stale: Boolean = false
+}
+
+class BackendHighClassDiceTrackerResponse {
+	@JvmField var ok: Boolean = false
+	@JvmField var itemId: String = ""
+	@JvmField var displayName: String = ""
+	@JvmField var currentLbin: Long = 0L
+	@JvmField var median7d: Long = 0L
+	@JvmField var percentAboveMedian: Double = 0.0
+	@JvmField var goodToSell: Boolean = false
+	@JvmField var thresholdPercentAboveMedian: Double = 15.0
+	@JvmField var historyWindowMs: Long = 604800000L
+	@JvmField var sampleCount: Int = 0
+	@JvmField var lastUpdated: Long = 0L
+	@JvmField var source: String = ""
+	@JvmField var error: String = ""
+}
+
+class BackendSlayerRngMeterResponse {
+	@JvmField var ok: Boolean = false
+	@JvmField var source: String = ""
+	@JvmField var updatedAt: Long = 0L
+	@JvmField var code: String = ""
+	@JvmField var drops: MutableList<BackendSlayerRngMeterDrop> = mutableListOf()
+}
+
+class BackendSlayerRngMeterDrop {
+	@JvmField var slayer: String = ""
+	@JvmField var item: String = ""
+	@JvmField var oddsPercent: Double = -1.0
+	@JvmField var goalNeeded: Long = -1L
 }
 
 class BackendDungeonStatsResponse {

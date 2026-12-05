@@ -1,0 +1,1226 @@
+{
+  "source": "https://github.com/hannibal002/SkyHanni-REPO/blob/0c31cc286f653605bf12f423beb90424eeee31cd/constants/Garden.json",
+  "revision": "0c31cc286f653605bf12f423beb90424eeee31cd",
+  "visitors": [
+    {
+      "name": "Alchemist",
+      "mode": "hub",
+      "position": [
+        80.0,
+        72.0,
+        -90.0
+      ],
+      "entityType": "minecraft:witch"
+    },
+    {
+      "name": "Andrew",
+      "mode": "hub",
+      "position": [
+        38.0,
+        68.0,
+        -47.0
+      ],
+      "entityType": "minecraft:villager"
+    },
+    {
+      "name": "Anita",
+      "mode": "hub",
+      "position": [
+        53.0,
+        73.0,
+        -128.0
+      ],
+      "skinTexture": "4d4e9d2a8c88d0efd750e852732ba05fa3f302e204e2bdc88dad605e2557e2a6"
+    },
+    {
+      "name": "Arthur",
+      "mode": "hub",
+      "position": [
+        53.0,
+        72.0,
+        -111.0
+      ],
+      "skinTexture": "cc2e819906eb179439b8dd5551132e54eb47173e0f458861ad2a8c9379183891"
+    },
+    {
+      "name": "Baker",
+      "mode": "hub",
+      "position": [
+        -37.0,
+        69.0,
+        16.0
+      ],
+      "skinTexture": "108b7b5aae53579769c013a2656a33d2fb8318685d74ace1a1c665ad67a83b38"
+    },
+    {
+      "name": "Banker Broadjaw",
+      "mode": "mining_3",
+      "position": [
+        13.0,
+        201.0,
+        -148.0
+      ],
+      "skinTexture": "e59f8c4dfd1c583a8a54fa5cc7f8eb6c24d269af27c99fd9f2b2bbf40e70fed2"
+    },
+    {
+      "name": "Bartender",
+      "mode": "hub",
+      "position": [
+        -83.0,
+        74.0,
+        -135.0
+      ],
+      "skinTexture": "eedd8f16b202c42b3b5ad457d436cc639952107e361ab1e61b91689e40c78be7"
+    },
+    {
+      "name": "Beth",
+      "mode": "farming_1",
+      "position": [
+        163.0,
+        77.0,
+        -359.0
+      ],
+      "skinTexture": "cabb2c04635a29b08e161d859b11bdadb75a29d3c64df7e84a108c37f7f83c0"
+    },
+    {
+      "name": "Carrot King Avatar",
+      "skinTexture": "383641434c19daf4a0b33ad17f171ba6b704306a7f143ec43ba5f19bf7a44f18"
+    },
+    {
+      "name": "Clerk Seraphine",
+      "mode": "hub",
+      "position": [
+        -1.0,
+        79.0,
+        10.0
+      ],
+      "skinTexture": "cd654531816ec7200a6a461d7a03c2dadf31f449a591c85f3b31cb2a83dd7366"
+    },
+    {
+      "name": "Combat Merchant",
+      "mode": "hub",
+      "position": [
+        -49.0,
+        69.0,
+        -66.0
+      ],
+      "skinTexture": "8d34f38c1bb106e11908ad3cc90162c18b863d678265c84a84a358903f8f7a1c"
+    },
+    {
+      "name": "Dalbrek",
+      "mode": "mines_3",
+      "position": [
+        191.0,
+        216.0,
+        154.0
+      ],
+      "entityType": "minecraft:villager"
+    },
+    {
+      "name": "Duke",
+      "mode": "hub",
+      "position": [
+        -12.0,
+        70.0,
+        -96.0
+      ],
+      "entityType": "minecraft:villager"
+    },
+    {
+      "name": "Dusk",
+      "mode": "hub",
+      "position": [
+        20.0,
+        63.0,
+        -135.0
+      ],
+      "skinTexture": "7ca85c1563bf569d88bf7bc375cbc820d7d4a73c92aaf7d9479af5ef5255d040"
+    },
+    {
+      "name": "Emissary Carlton",
+      "mode": "mines_3",
+      "position": [
+        -72.0,
+        153.0,
+        -10.0
+      ],
+      "skinTexture": "c765fee97bcfae7c136b6a6b8ca95381af964d6aebc08bfdd2350af78e2cf51a"
+    },
+    {
+      "name": "Emissary Ceanna",
+      "mode": "mines_3",
+      "position": [
+        -72.0,
+        153.0,
+        -10.0
+      ],
+      "skinTexture": "e78c25ac8d793a73af31e5da3e8bf2d63a6c0026fde9a9682fc9caf615540c79"
+    },
+    {
+      "name": "Emissary Fraiser",
+      "mode": "mines_3",
+      "position": [
+        -72.0,
+        153.0,
+        -10.0
+      ],
+      "skinTexture": "9a43322511f4bba710bd78c98c90e83ac92a2da0f05a0a6951089bace0cf203a"
+    },
+    {
+      "name": "Emissary Sisko",
+      "mode": "crystal_hollows",
+      "position": [
+        -72.0,
+        153.0,
+        -10.0
+      ],
+      "skinTexture": "8ebf9cac5ab47903e1d2d4c24f685a667f205f9a6177f6a7621f84719e487465"
+    },
+    {
+      "name": "Emissary Wilson",
+      "mode": "mining_3",
+      "position": [
+        -72.0,
+        153.0,
+        -10.0
+      ],
+      "skinTexture": "e1172b17eb3318b841fa94be0b8fbd0b7cddb5add1d2b35ad5e6adc8ab7d5206"
+    },
+    {
+      "name": "Farmer Jon",
+      "mode": "hub",
+      "position": [
+        167.0,
+        91.0,
+        -598.0
+      ],
+      "skinTexture": "45232a8e85a6750836c5dfbc3404c3ab3145349620f0bc5208dedb16bb4c4830"
+    },
+    {
+      "name": "Farmhand",
+      "mode": "farming_1",
+      "position": [
+        144.0,
+        73.0,
+        -240.0
+      ],
+      "entityType": "minecraft:villager"
+    },
+    {
+      "name": "Fear Mongerer",
+      "mode": "hub",
+      "position": [
+        -32.0,
+        69.0,
+        6.0
+      ],
+      "skinTexture": "856645744bfca6af03c23e297e6ede79b528d1d24ec50d3a64abec3a0834b945"
+    },
+    {
+      "name": "Felix",
+      "mode": "hub",
+      "position": [
+        -26.0,
+        68.0,
+        -104.0
+      ],
+      "entityType": "minecraft:villager"
+    },
+    {
+      "name": "Fisherman Gerald",
+      "mode": "hub",
+      "position": [
+        118.0,
+        71.0,
+        -32.0
+      ],
+      "skinTexture": "a675f071efb0cf27bf16081e3f82f9b5f8ae88eca9ee9523b6216e617f6f45c9"
+    },
+    {
+      "name": "Fragilis",
+      "mode": "mines_3",
+      "position": [
+        88.0,
+        199.0,
+        -108.0
+      ],
+      "skinTexture": "30722c000aee0bba3058b425fe5eeac766e0a0c3c3a7edf429ad14e15297dd33"
+    },
+    {
+      "name": "Friendly Hiker",
+      "mode": "farming_1",
+      "position": [
+        181.0,
+        77.0,
+        -381.0
+      ],
+      "skinTexture": "c35a20f5780c667c5f576ba6307db61b35a3c9f3adc6a865454725f4e77a112"
+    },
+    {
+      "name": "Geonathan Greatforge",
+      "mode": "crystal_hollows",
+      "position": [
+        530.0,
+        106.0,
+        556.0
+      ],
+      "skinTexture": "213cf0ca79a3611b8e05fe9e264fb2bf8d27e464dc12dc6e95dd0ae0c335a561"
+    },
+    {
+      "name": "Gimley",
+      "mode": "mining_3",
+      "position": [
+        29.0,
+        202.0,
+        -151.0
+      ],
+      "skinTexture": "57b3552c5af2ab2dc4e1f84d78ca4c4d676dec068157225a3c2674e5574d2348"
+    },
+    {
+      "name": "Gold Forger",
+      "mode": "mining_1",
+      "position": [
+        -27.0,
+        74.0,
+        -294.0
+      ],
+      "skinTexture": "37ca0ff17936be33eaa317624db4744fc3f292e612357858453258e4f9e7ca79"
+    },
+    {
+      "name": "Grandma Wolf",
+      "mode": "combat_1",
+      "position": [
+        -281.0,
+        122.0,
+        -190.0
+      ],
+      "skinTexture": "839193c09bcad9d1f901afef4e2c0cad83aae1a570335c3ecbc7d05fde198795"
+    },
+    {
+      "name": "Guy",
+      "mode": "hub",
+      "position": [
+        51.0,
+        78.0,
+        20.0
+      ],
+      "skinTexture": "e9e23be7f04556fa33351a4c771a3f05f4a6d27de413a36d0230c61f71698799"
+    },
+    {
+      "name": "Gwendolyn",
+      "mode": "mining_3",
+      "position": [
+        88.0,
+        198.0,
+        -98.0
+      ],
+      "skinTexture": "5c34351606a99f62cab9e7c51283864753d2e67948b1f126baf70c12917233f0"
+    },
+    {
+      "name": "Hornum",
+      "mode": "mining_3",
+      "position": [
+        35.0,
+        202.0,
+        -148.0
+      ],
+      "skinTexture": "ebf8dd5cb923ad3cad54834066e8fa4659d3a189b1410515e4005a4ede0541eb"
+    },
+    {
+      "name": "Hungry Hiker",
+      "mode": "farming_1",
+      "position": [
+        269.0,
+        48.0,
+        -480.0
+      ],
+      "skinTexture": "d6f9b9b62404c5cf94c385c7f1c86adde0d9aef9a9cd29e2ab583fa1de63f426"
+    },
+    {
+      "name": "Iron Forger",
+      "mode": "mining_1",
+      "position": [
+        -1.0,
+        75.0,
+        -307.0
+      ],
+      "skinTexture": "661e1a3a94bf22caf2825b2f1676cad37a164e4774f278376f7293b431434f18"
+    },
+    {
+      "name": "Jack",
+      "mode": "hub",
+      "position": [
+        -1.0,
+        70.0,
+        -55.0
+      ],
+      "entityType": "minecraft:villager"
+    },
+    {
+      "name": "Jacob",
+      "mode": "hub",
+      "position": [
+        46.0,
+        73.0,
+        -128.0
+      ],
+      "skinTexture": "7b8bb1b48f4babc67ce39547208fdbed722ca598cdf30681e367c6247cab1918"
+    },
+    {
+      "name": "Jamie",
+      "mode": "hub",
+      "position": [
+        -36.0,
+        68.0,
+        -39.0
+      ],
+      "entityType": "minecraft:villager"
+    },
+    {
+      "name": "Jerry"
+    },
+    {
+      "name": "Jotraeline Greatforge",
+      "mode": "mining_3",
+      "position": [
+        -6.0,
+        145.0,
+        -18.0
+      ],
+      "skinTexture": "85362b61f298dec2df765457d6b417e917d2309ebc8f691f0855489682ddec59"
+    },
+    {
+      "name": "Lazy Miner",
+      "mode": "mining_1",
+      "position": [
+        -11.0,
+        78.0,
+        -337.0
+      ],
+      "skinTexture": "d93d9636aa9556acf4be2cc58d93ff0b532e68098f80a7dc151a0f1d16b8e5f8"
+    },
+    {
+      "name": "Leo",
+      "mode": "hub",
+      "position": [
+        -8.0,
+        70.0,
+        -76.0
+      ],
+      "entityType": "minecraft:villager"
+    },
+    {
+      "name": "Liam",
+      "mode": "hub",
+      "position": [
+        10.0,
+        70.0,
+        -42.0
+      ],
+      "entityType": "minecraft:villager"
+    },
+    {
+      "name": "Librarian",
+      "mode": "hub",
+      "position": [
+        -68.0,
+        70.0,
+        -79.0
+      ],
+      "entityType": "minecraft:villager"
+    },
+    {
+      "name": "Lumber Jack",
+      "mode": "hub",
+      "position": [
+        -123.0,
+        73.0,
+        -29.0
+      ],
+      "skinTexture": "6825030e7752faf7f816ac2a20b11432af4b2cde4932dc0e920831e621808ee8"
+    },
+    {
+      "name": "Lumina",
+      "mode": "mining_3",
+      "position": [
+        77.0,
+        199.0,
+        -110.0
+      ],
+      "skinTexture": "cda308cae1770f6b709b1f08004ca2e9c20af6ff8ec5381d114c4406df6b80bc"
+    },
+    {
+      "name": "Lynn",
+      "mode": "hub",
+      "position": [
+        -22.0,
+        68.0,
+        -125.0
+      ],
+      "entityType": "minecraft:villager"
+    },
+    {
+      "name": "Madame Eleanor Q. Goldsworth III",
+      "mode": "hub",
+      "position": [
+        33.0,
+        73.0,
+        11.0
+      ],
+      "skinTexture": "b7e0fc8df9067d393c977f1f34025634223db145e9403dc32c311889e3365965"
+    },
+    {
+      "name": "Mason",
+      "mode": "farming_1",
+      "position": [
+        177.0,
+        77.0,
+        -356.0
+      ],
+      "skinTexture": "3fcb4296285e331a936030072be716fcb4b7ba3e3f5447793294c03eee1c927c"
+    },
+    {
+      "name": "Maeve",
+      "skinTexture": "fa3cdccc922b6706707fac7dce343773bec77da185090bc842ec5415f723c5d3"
+    },
+    {
+      "name": "Odawa",
+      "mode": "crystal_hollows"
+    },
+    {
+      "name": "Old Man Garry",
+      "mode": "mining_3",
+      "position": [
+        5.0,
+        200.0,
+        -109.0
+      ],
+      "skinTexture": "921867f4ec7afff0892671eac399acdcc63105d0ae4462a48a43af5ecba1e4d5"
+    },
+    {
+      "name": "Oringo",
+      "position": [
+        -34.0,
+        69.0,
+        5.0
+      ]
+    },
+    {
+      "name": "Pest Wrangler",
+      "skinTexture": "e49fe595c6a08adec8b9dab0986853271c6b87d897d7318b1badad2c34bd5a0e"
+    },
+    {
+      "name": "Pest Wrangler?",
+      "skinTexture": "d77845705055d7dfd4fa2ed3891628d302ae85c1187e4dfa197f24e7779016d8"
+    },
+    {
+      "name": "Pete"
+    },
+    {
+      "name": "Plumber Joe",
+      "mode": "hub",
+      "position": [
+        123.0,
+        74.0,
+        -38.0
+      ],
+      "entityType": "minecraft:villager"
+    },
+    {
+      "name": "Puzzler",
+      "mode": "mining_3",
+      "position": [
+        181.0,
+        196.0,
+        135.0
+      ],
+      "skinTexture": "6f514d8014dc6aa4c804ffdf609093f7ff1a5289f13c7188142182db43c88b3d"
+    },
+    {
+      "name": "Queen Mismyla",
+      "mode": "mining_3",
+      "position": [
+        126.0,
+        195.0,
+        195.0
+      ],
+      "skinTexture": "6f70385f472c03825c0e894d94ac201e1b642d1032202d4bf33372fa3aa29fba"
+    },
+    {
+      "name": "Ravenous Rhino",
+      "skinTexture": "6c4dffa9dc1e74abf496f758083045901554081aa514763e563d67f90bd14382"
+    },
+    {
+      "name": "Rhys",
+      "mode": "mining_3",
+      "position": [
+        31.0,
+        12.0,
+        14.0
+      ],
+      "skinTexture": "6b20b23c1aa2be0270f016b4c90d6ee6b8330a17cfef87869d6ad60b2ffbf3b5"
+    },
+    {
+      "name": "Resident Snooty",
+      "mode": "mining_3",
+      "position": [
+        92.0,
+        202.0,
+        277.0
+      ],
+      "skinTexture": "27db154422c641537204a083a0340bbe5b3ab0eb8809883408d2a78de1e592a"
+    },
+    {
+      "name": "Resident Neighbor",
+      "mode": "mining_3",
+      "position": [
+        165.0,
+        202.0,
+        279.0
+      ],
+      "skinTexture": "65f31c1c215a57e937fd75ab35782f85ec242a1b1f950a26a42bb5e0aa5cbeda"
+    },
+    {
+      "name": "Royal Resident",
+      "mode": "mining_3",
+      "position": [
+        62.0,
+        204.0,
+        200.0
+      ],
+      "skinTexture": "ebf8dd5cb923ad3cad54834066e8fa4659d3a189b1410515e4005a4ede0541eb"
+    },
+    {
+      "name": "Rusty",
+      "mode": "mining_1",
+      "position": [
+        -19.0,
+        78.0,
+        -325.0
+      ],
+      "entityType": "minecraft:villager"
+    },
+    {
+      "name": "Ryu",
+      "mode": "hub",
+      "position": [
+        28.0,
+        70.0,
+        -116.0
+      ],
+      "entityType": "minecraft:villager"
+    },
+    {
+      "name": "Sargwyn",
+      "mode": "mining_3",
+      "position": [
+        37.0,
+        202.0,
+        -150.0
+      ],
+      "skinTexture": "65f31c1c215a57e937fd75ab35782f85ec242a1b1f950a26a42bb5e0aa5cbeda"
+    },
+    {
+      "name": "Seymour",
+      "mode": "hub",
+      "position": [
+        29.0,
+        66.0,
+        -40.0
+      ],
+      "skinTexture": "c8aac4e631398c0f47fe85615e7f49215500040bb90819d568e824acf94bfa4e"
+    },
+    {
+      "name": "Shaggy",
+      "mode": "combat_1",
+      "position": [
+        -278.0,
+        121.0,
+        -182.0
+      ],
+      "skinTexture": "258f88dcbd2af110c77cffaa00eab7a499c00133e61575599d9e06e61b8a24a6"
+    },
+    {
+      "name": "Shifty",
+      "mode": "hub",
+      "position": [
+        114.0,
+        73.0,
+        175.0
+      ],
+      "skinTexture": "6c01b213574f630616dd00b7a3bc61774fd7d467136476bd7b7a99ec25ee2757"
+    },
+    {
+      "name": "Sirius",
+      "position": [
+        91.0,
+        75.0,
+        176.0
+      ]
+    },
+    {
+      "name": "Spaceman"
+    },
+    {
+      "name": "Stella",
+      "mode": "hub",
+      "position": [
+        17.0,
+        70.0,
+        -100.0
+      ],
+      "entityType": "minecraft:villager"
+    },
+    {
+      "name": "Tammy",
+      "mode": "farming_1",
+      "position": [
+        284.0,
+        104.0,
+        -544.0
+      ],
+      "skinTexture": "cedc6e772d50e63556bfde914e785c75489361fcc7985164c40b300e7f91bc08"
+    },
+    {
+      "name": "Tarwen",
+      "mode": "mining_3",
+      "position": [
+        33.0,
+        202.0,
+        -139.0
+      ],
+      "skinTexture": "213cf0ca79a3611b8e05fe9e264fb2bf8d27e464dc12dc6e95dd0ae0c335a561"
+    },
+    {
+      "name": "Tal Ker",
+      "mode": "mining_3",
+      "position": [
+        193.0,
+        197.0,
+        205.0
+      ],
+      "skinTexture": "18ca0c89bef8c4e7e521b113821ffdf00e7b5eb552a378f9037cbec655dd27c8"
+    },
+    {
+      "name": "Terry",
+      "position": [
+        -92.0,
+        78.0,
+        25.0
+      ]
+    },
+    {
+      "name": "Tia the Fairy",
+      "mode": "hub",
+      "position": [
+        119.0,
+        65.0,
+        147.0
+      ],
+      "skinTexture": "73f072940a942b953a3f9d1391ff342b7d19076f7a1a3e944040d6420c7d4980"
+    },
+    {
+      "name": "Tom",
+      "mode": "hub",
+      "position": [
+        28.0,
+        69.0,
+        -58.0
+      ],
+      "entityType": "minecraft:villager"
+    },
+    {
+      "name": "Trevor",
+      "mode": "farming_3",
+      "position": [
+        281.0,
+        104.0,
+        -542.0
+      ],
+      "skinTexture": "6102f82148461ced1f7b62e326eb2db3a94a33cba81d4281452af4d8aeca4991"
+    },
+    {
+      "name": "Vex",
+      "mode": "hub",
+      "position": [
+        -17.0,
+        70.0,
+        -82.0
+      ],
+      "entityType": "minecraft:villager"
+    },
+    {
+      "name": "Vinyl Collector",
+      "skinTexture": "da7ef3ae501dfadfa1e6851e4d2804c78bc5e5dd47f5b291a31c742ea4f66e02"
+    },
+    {
+      "name": "Weaponsmith",
+      "mode": "hub",
+      "position": [
+        -50.0,
+        69.0,
+        -85.0
+      ],
+      "skinTexture": "af3f7a69c9a7ad95e90f212da304990c8be36e93197db874c2b0fe08106e323b"
+    },
+    {
+      "name": "Wizard",
+      "mode": "hub",
+      "position": [
+        48.0,
+        119.0,
+        99.0
+      ],
+      "skinTexture": "2f69ab2f4e7341ac262597083ca38ad01bfbbf8730fbfbdd10ca90aee337a2dd"
+    },
+    {
+      "name": "Xalx"
+    },
+    {
+      "name": "Zog",
+      "mode": "hub",
+      "position": [
+        10.0,
+        69.0,
+        -71.0
+      ],
+      "skinTexture": "172850906b7f0d952c0e508073cc439fd3374ccf5b889c06f7e8d90cc0cc255c"
+    },
+    {
+      "name": "Vincent",
+      "mode": "hub",
+      "position": [
+        79.0,
+        74.0,
+        53.0
+      ],
+      "skinTexture": "9ba3c4f582fc8749e3d8e35ef1e63280c4752e4ac83aab69f674dac24a375803"
+    },
+    {
+      "name": "Alchemage",
+      "mode": "crimson_isle",
+      "position": [
+        -86.0,
+        118.0,
+        -771.0
+      ],
+      "skinTexture": "ef7a4ddde2bf681ed9bfb9f89e9a4397d1ec9e3b7d109e6f56b6ed5222baa013"
+    },
+    {
+      "name": "An",
+      "mode": "crimson_isle",
+      "position": [
+        -621.0,
+        108.0,
+        -741.0
+      ],
+      "skinTexture": "17f7bd102631111aaa4223c2a7e6428d2a8a94b0d81408ec35fc3d5add75d0b9"
+    },
+    {
+      "name": "Archaeologist",
+      "mode": "combat_1",
+      "position": [
+        -360.0,
+        111.0,
+        -290.0
+      ],
+      "skinTexture": "685e83a09951a2c2db78360bc9546bb0d454975b5e5a344ca1daff408a67e9f1"
+    },
+    {
+      "name": "Bednom",
+      "mode": "mining_3",
+      "position": [
+        -30.0,
+        213.0,
+        -89.0
+      ],
+      "skinTexture": "65f31c1c215a57e937fd75ab35782f85ec242a1b1f950a26a42bb5e0aa5cbeda"
+    },
+    {
+      "name": "Bruuh",
+      "mode": "crimson_isle",
+      "position": [
+        -635.0,
+        124.0,
+        -688.0
+      ],
+      "skinTexture": "2ff966461b4bd68df3ff7c6adae0cda5f27ac853a16e2a2c7849b3c026101390"
+    },
+    {
+      "name": "Chantelle",
+      "mode": "hub",
+      "position": [
+        -83.0,
+        71.0,
+        11.0
+      ],
+      "skinTexture": "cc3e4223d8d8c7a0eca32938b807b57b1808a2e06aa173425f9e3d8838aad8c4"
+    },
+    {
+      "name": "Chief Scorn",
+      "mode": "crimson_isle",
+      "position": [
+        -580.0,
+        115.0,
+        -687.0
+      ],
+      "skinTexture": "9dbadc7f8eb18888efcdae7e0db4cf30ff28bd588534f4bb042d5bc6bdc4dfef"
+    },
+    {
+      "name": "Chunk",
+      "mode": "crystal_hollows",
+      "position": [
+        797.0,
+        128.0,
+        708.0
+      ]
+    },
+    {
+      "name": "Cold Enjoyer",
+      "mode": "mining_3",
+      "position": [
+        -15.0,
+        136.0,
+        217.0
+      ],
+      "skinTexture": "65f31c1c215a57e937fd75ab35782f85ec242a1b1f950a26a42bb5e0aa5cbeda"
+    },
+    {
+      "name": "Dante Goon"
+    },
+    {
+      "name": "Dulin",
+      "mode": "mining_3",
+      "position": [
+        80.0,
+        187.0,
+        127.0
+      ],
+      "skinTexture": "49e4e43b3e2b95785085f422f4ea875bffbce7071b1a777947f3c883d6f0155f"
+    },
+    {
+      "name": "Duncan"
+    },
+    {
+      "name": "Elle",
+      "mode": "crimson_isle",
+      "position": [
+        -364.0,
+        80.0,
+        -476.0
+      ],
+      "skinTexture": "9dbadc7f8eb18888efcdae7e0db4cf30ff28bd588534f4bb042d5bc6bdc4dfef"
+    },
+    {
+      "name": "Erihann",
+      "mode": "hub",
+      "position": [
+        42.0,
+        97.0,
+        93.0
+      ],
+      "skinTexture": "91f07c6336e43659c517374639bf6c96d84eb8240802ecdfba4a5f5449987471"
+    },
+    {
+      "name": "Fann",
+      "mode": "hub",
+      "position": [
+        9.0,
+        73.0,
+        -62.0
+      ],
+      "skinTexture": "bc1354d525ca150ea27aa06f8d8db498dcc0b59c3f2776dedd83742f539dfa0f"
+    },
+    {
+      "name": "Farm Merchant",
+      "mode": "hub",
+      "position": [
+        63.0,
+        72.0,
+        -113.0
+      ],
+      "skinTexture": "83903844873998fdca8f95c23b06e1095494fdff2cf33824a5c560e4654274fc"
+    },
+    {
+      "name": "Frozen Alex",
+      "mode": "winter",
+      "position": [
+        -43.0,
+        84.0,
+        -1.0
+      ],
+      "skinTexture": "59a9eb1fba56cd4621a5f7f629793cc1d3618087eea36e18a50b5c9adb3d6a87"
+    },
+    {
+      "name": "Gary",
+      "mode": "winter",
+      "position": [
+        53.0,
+        103.0,
+        56.0
+      ],
+      "skinTexture": "b0e2ef8b47d63dba37558811818d1cb6293ad0e3284c02051ccfc4d911839bbf"
+    },
+    {
+      "name": "Gemma",
+      "mode": "crystal_hollows",
+      "position": [
+        475.0,
+        106.0,
+        513.0
+      ],
+      "skinTexture": "c86ad4ddb40e9128ae0b5a3126efe73f4149c757bac148fcfbea6f7aba8f8569"
+    },
+    {
+      "name": "Hendrik",
+      "mode": "winter",
+      "position": [
+        16.0,
+        62.0,
+        -30.0
+      ],
+      "skinTexture": "f05fb1bf222541687f26d00cdb64285edd5396c5e29b6576e4eb11dea280267f"
+    },
+    {
+      "name": "Hoppity",
+      "mode": "hub",
+      "position": [
+        56.0,
+        70.0,
+        -2.0
+      ],
+      "skinTexture": "b79e7f3341b672d9de6564cbaca052a6a723ea466a2e66af35ba1ba855f0d692"
+    },
+    {
+      "name": "Jacobus",
+      "mode": "hub",
+      "position": [
+        -49.0,
+        70.0,
+        -60.0
+      ],
+      "skinTexture": "5b1a684e274f61bd250d8ddce571c81666c3056ccf2f3df5d0a3d60274bd3e8c"
+    },
+    {
+      "name": "Lift Operator",
+      "position": [
+        45.0,
+        150.0,
+        15.0
+      ],
+      "skinTexture": "8652a06f7b99e4822b495ba9b6089d4d5151e83bed956a7cccb847ea46a25725"
+    },
+    {
+      "name": "Ludleth",
+      "position": [
+        81.0,
+        59.0,
+        -112.0
+      ]
+    },
+    {
+      "name": "Marco",
+      "mode": "hub",
+      "position": [
+        90.0,
+        76.0,
+        3.0
+      ],
+      "skinTexture": "f63fc7f398e977c9ea58fd6f73cd7b4db4cfe45bfdd09df0eeb5438c1ee3c573"
+    },
+    {
+      "name": "Marigold",
+      "mode": "mining_3",
+      "position": [
+        181.0,
+        150.0,
+        60.0
+      ],
+      "skinTexture": "ccb0597582f5a6c2f445d8da6971b3f3e8bbd9cc2968fd63075d34abb02c1cb3"
+    },
+    {
+      "name": "Master Tactician Funk",
+      "mode": "foraging_1",
+      "position": [
+        -452.0,
+        110.0,
+        29.0
+      ]
+    },
+    {
+      "name": "Mayor Aatrox"
+    },
+    {
+      "name": "Mayor Cole"
+    },
+    {
+      "name": "Mayor Diana"
+    },
+    {
+      "name": "Mayor Diaz"
+    },
+    {
+      "name": "Mayor Finnegan"
+    },
+    {
+      "name": "Mayor Foxy"
+    },
+    {
+      "name": "Mayor Marina"
+    },
+    {
+      "name": "Mayor Paul"
+    },
+    {
+      "name": "Moby",
+      "mode": "farming_1",
+      "position": [
+        206.0,
+        43.0,
+        -500.0
+      ],
+      "skinTexture": "92b7acbfa9308a22e7506a36bccafd0160afa0d500818efee9fa9835214c14fa"
+    },
+    {
+      "name": "Old Shaman Nyko",
+      "mode": "foraging_1",
+      "position": [
+        -370.0,
+        84.0,
+        -64.0
+      ],
+      "skinTexture": "57a517865b820a4451cd3cc6765f370fd0522b6489c9c94fb345fdee2689451a"
+    },
+    {
+      "name": "Ophelia",
+      "mode": "dungeon_hub",
+      "position": [
+        -85.0,
+        55.0,
+        -139.0
+      ],
+      "skinTexture": "fc57e3398daeb32d8d82a3394f9381de2a57f643896ede0db9a656a7068c789"
+    },
+    {
+      "name": "Pearl Dealer",
+      "mode": "combat_3",
+      "position": [
+        -504.0,
+        101.0,
+        -284.0
+      ],
+      "skinTexture": "77f7b51ca6966be2decfeb3d585d2d654193b03cb8c13658a4369b5914dfe86c"
+    },
+    {
+      "name": "Queen Nyx",
+      "mode": "crimson_isle",
+      "position": [
+        -117.0,
+        105.0,
+        -754.0
+      ],
+      "skinTexture": "9b3bce03918e4baef733ce4780796a9278935ada0c01aaf5b177dfced6e87b8"
+    },
+    {
+      "name": "Romero",
+      "position": [
+        -456.0,
+        100.0,
+        30.0
+      ],
+      "skinTexture": "b3351f22f63b43f40fa8e28def66b73b17ba265773fe9980971da2f1515032d9"
+    },
+    {
+      "name": "Ryan",
+      "mode": "foraging_1",
+      "position": [
+        -364.0,
+        102.0,
+        -90.0
+      ],
+      "skinTexture": "5176cb13a4436318ae4c2bc31df09d556192daebb70a3b28020f7ab9ca1709bb"
+    },
+    {
+      "name": "Scout Scardius",
+      "mode": "mining_3",
+      "position": [
+        -16.0,
+        121.0,
+        232.0
+      ],
+      "skinTexture": "4c15decd569e09900b00fdb1c32bdaa7c15c31e8b244938875b11da393aaa0fa"
+    },
+    {
+      "name": "Sherry",
+      "mode": "winter",
+      "position": [
+        6.0,
+        76.0,
+        95.0
+      ]
+    },
+    {
+      "name": "Spider Tamer",
+      "mode": "combat_1",
+      "position": [
+        -298.0,
+        62.0,
+        -194.0
+      ],
+      "skinTexture": "8ef40a38742d18d33041fae0e43bb3405c21e576f6321bbee0636e7214d6eff2"
+    },
+    {
+      "name": "St. Jerry",
+      "mode": "winter",
+      "position": [
+        -22.0,
+        76.0,
+        92.0
+      ],
+      "skinTexture": "1692e62b41114c5b1a5e9e36c06798278eb6a5126dc26ddb166d2021fe0fa00e"
+    },
+    {
+      "name": "Tomioka",
+      "skinTexture": "d078e963fd91e78fb66202073a656596994aaa6fd04f2033920c612ceae25d7d"
+    },
+    {
+      "name": "Trinity",
+      "skinTexture": "5841a16a5bd4a646cedb4b5437723226c7cf9f8669e558773fae0a9452c94d90"
+    },
+    {
+      "name": "Tyashoi Alchemist"
+    },
+    {
+      "name": "Vargul"
+    },
+    {
+      "name": "Carpenter",
+      "mode": "hub",
+      "position": [
+        -137.0,
+        74.0,
+        -41.0
+      ],
+      "skinTexture": "c7b406074b06be3ac91f5e99774416710aabc2210a2fb67a762051d5b560ad84"
+    },
+    {
+      "name": "Tyzzo",
+      "mode": "combat_3",
+      "position": [
+        -597.0,
+        5.0,
+        -272.0
+      ],
+      "skinTexture": "63c4edd1c27db3162e92f870810fce3646dcbf8ef5ebb46f2ddad5d88425e2ee"
+    },
+    {
+      "name": "Taylor",
+      "position": [
+        37.0,
+        74.0,
+        -39.0
+      ],
+      "skinTexture": "18ca0c89bef8c4e7e521b113821ffdf00e7b5eb552a378f9037cbec655dd27c8"
+    }
+  ]
+}

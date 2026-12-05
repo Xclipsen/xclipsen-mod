@@ -1,15 +1,14 @@
 package de.xclipsen.ircbridge
 
-import net.fabricmc.fabric.api.client.rendering.v1.world.WorldRenderContext
-import net.minecraft.block.BlockState
-import net.minecraft.block.Blocks
-import net.minecraft.client.MinecraftClient
-import net.minecraft.client.render.VertexConsumerProvider
+import net.fabricmc.fabric.api.client.rendering.v1.level.LevelRenderContext
+import net.minecraft.world.level.block.state.BlockState
+import net.minecraft.world.level.block.Blocks
+import net.minecraft.client.Minecraft
 import net.minecraft.client.render.XclipsenRenderLayers
-import net.minecraft.entity.Entity
-import net.minecraft.text.Text
-import net.minecraft.util.math.BlockPos
-import net.minecraft.util.math.Vec3d
+import net.minecraft.world.entity.Entity
+import com.mojang.blaze3d.vertex.VertexConsumer
+import net.minecraft.core.BlockPos
+import net.minecraft.world.phys.Vec3
 
 object MortDoorBarrierFeature {
 	private const val CHECK_INTERVAL_TICKS = 4
@@ -18,46 +17,47 @@ object MortDoorBarrierFeature {
 	private const val SCAN_RADIUS_XZ = 6
 	private const val SCAN_MIN_Y = -2
 	private const val SCAN_MAX_Y = 7
-	private const val DEBUG_INTERVAL_TICKS = 10
 	private const val DEBUG_LINE_WIDTH = 2.0
 	private const val DEBUG_ALPHA = 220
 	private const val SET_BLOCK_FLAGS = 19
 	const val modeCount: Int = 2
-	private val DOOR_BLOCK_STATE = Blocks.BARRIER.defaultState
+	private val DOOR_BLOCK_STATE = Blocks.BARRIER.defaultBlockState()
 
 	private val appliedStates = linkedMapOf<BlockPos, BlockState>()
+	private var appliedWorld: net.minecraft.client.multiplayer.ClientLevel? = null
 	private var cachedDoorCube: DoorCube? = null
 	private var tickCounter = 0
-	private var debugTickCounter = 0
+	/** Latest door-debug line; read through `/xclipsen dev mortdoor status` instead of streaming into chat. */
+	@Volatile
+	private var lastDebugLine = ""
 
-	fun onTick(client: MinecraftClient) {
+	fun onTick(client: Minecraft) {
 		if (++tickCounter < CHECK_INTERVAL_TICKS) return
 		tickCounter = 0
 
-		val world = client.world
+		val world = client.level
 		val player = client.player
 		val config = XclipsenIrcBridgeClient.instance?.config()
 		if (world == null || player == null || config == null || !config.dungeonDoorModuleEnabled || !config.dungeonDoorEnabled || !isRelevantArea(LocationTracker.currentArea)) {
 			clear(client)
-			debug(client, config?.dungeonDoorDebugEnabled == true, "inactive area='${LocationTracker.currentArea.ifBlank { "?" }}'")
+			debug(config?.dungeonDoorDebugEnabled == true, "inactive area='${LocationTracker.currentArea.ifBlank { "?" }}'")
 			return
 		}
 
 		val mort = findNearestMort(client) ?: run {
 			clear(client)
 			cachedDoorCube = null
-			debug(client, config.dungeonDoorDebugEnabled, "no mort found area='${LocationTracker.currentArea}'")
+			debug(config.dungeonDoorDebugEnabled, "no mort found area='${LocationTracker.currentArea}'")
 			return
 		}
 
-		val cube = findDoorWindow(world, mort.blockPos)
+		val cube = findDoorWindow(world, mort.blockPosition())
 		if (cube != null && cube.closedCount == FULL_CUBE_TARGET_BLOCKS && cube.airCount == 0) {
 			cachedDoorCube = cube
 		} else if (cachedDoorCube != null) {
 			clear(client)
 			cachedDoorCube = null
 			debug(
-				client,
 				config.dungeonDoorDebugEnabled,
 				"mort=${entityName(mort)} door open/partial -> clear ${cube?.let { "closed=${it.closedCount} air=${it.airCount}" } ?: "no cube"}",
 			)
@@ -67,8 +67,8 @@ object MortDoorBarrierFeature {
 		val cachedCube = cachedDoorCube
 		if (cachedCube == null) {
 			clear(client)
-			val nearbyTargets = countNearbyTargetBlocks(world, mort.blockPos)
-			debug(client, config.dungeonDoorDebugEnabled, "mort ok, no 3x3x3 cube matched nearbyTargets=$nearbyTargets")
+			val nearbyTargets = countNearbyTargetBlocks(world, mort.blockPosition())
+			debug(config.dungeonDoorDebugEnabled, "mort ok, no 3x3x3 cube matched nearbyTargets=$nearbyTargets")
 			return
 		}
 
@@ -79,7 +79,6 @@ object MortDoorBarrierFeature {
 			clear(client)
 			cachedDoorCube = null
 			debug(
-				client,
 				config.dungeonDoorDebugEnabled,
 				"mort=${entityName(mort)} cached cube no longer full -> clear closed=$cachedClosed air=${cachedAirPositions.size}",
 			)
@@ -89,28 +88,38 @@ object MortDoorBarrierFeature {
 		val desiredTargets = desiredBarrierTargets(cachedCube, config.dungeonDoorMode)
 		syncDesiredStates(client, desiredTargets)
 		debug(
-			client,
 			config.dungeonDoorDebugEnabled,
 			"mort=${entityName(mort)} ${cube?.let { "axis=${it.axis} start=${it.startPos.toShortString()} closed=${it.closedCount}" } ?: "using cached cube"} mode=${displayName(config.dungeonDoorMode)} air=${cachedAirPositions.size} barrierTargets=${desiredTargets.size} applied=${appliedStates.size}",
 		)
 	}
 
 	fun onWorldChange() {
-		val client = MinecraftClient.getInstance()
+		val client = Minecraft.getInstance()
 		clear(client)
 		cachedDoorCube = null
 	}
 
-	fun onRender(context: WorldRenderContext) {
-		val client = MinecraftClient.getInstance()
+	fun statusLine(): String {
+		val config = XclipsenIrcBridgeClient.instance?.config() ?: return "Unavailable"
+		return "enabled=${config.dungeonDoorModuleEnabled && config.dungeonDoorEnabled}, area=${LocationTracker.currentArea.ifBlank { "unknown" }}, " +
+			"doorDetected=${cachedDoorCube != null}, barriers=${appliedStates.size}, debug=${config.dungeonDoorDebugEnabled}, " +
+			"lastDebug=${lastDebugLine.ifBlank { "none" }}"
+	}
+
+	fun onRender(context: LevelRenderContext) {
+		val client = Minecraft.getInstance()
 		val config = XclipsenIrcBridgeClient.instance?.config() ?: return
-		if (!config.dungeonDoorModuleEnabled || !config.dungeonDoorDebugEnabled) return
+		if (!config.devModeEnabled || !config.dungeonDoorModuleEnabled || !config.dungeonDoorDebugEnabled) return
 		if (client.player == null || appliedStates.isEmpty()) return
 
-		val cameraPos = context.gameRenderer().camera.cameraPos
+		val cameraPos = context.gameRenderer().mainCamera.position()
+		val layer = XclipsenRenderLayers.getXrayLine(DEBUG_LINE_WIDTH)
+		val consumers = context.bufferSource()
+		val consumer = consumers.getBuffer(layer)
 		for (pos in appliedStates.keys) {
-			drawDebugBox(context, pos, cameraPos)
+			drawDebugBox(context, consumer, pos, cameraPos)
 		}
+		consumers.endBatch(layer)
 	}
 
 	private fun isRelevantArea(area: String): Boolean {
@@ -120,22 +129,22 @@ object MortDoorBarrierFeature {
 			area.contains("dungeon", ignoreCase = true)
 	}
 
-	private fun findNearestMort(client: MinecraftClient): Entity? {
-		val world = client.world ?: return null
+	private fun findNearestMort(client: Minecraft): Entity? {
+		val world = client.level ?: return null
 		val player = client.player ?: return null
-		return world.entities
+		return world.entitiesForRendering()
 			.asSequence()
 			.filter { !it.isRemoved }
-			.filter { it.squaredDistanceTo(player) <= MAX_MORT_DISTANCE * MAX_MORT_DISTANCE }
+			.filter { it.distanceToSqr(player) <= MAX_MORT_DISTANCE * MAX_MORT_DISTANCE }
 			.filter { entityName(it).contains("Mort", ignoreCase = true) }
-			.minByOrNull { it.squaredDistanceTo(player) }
+			.minByOrNull { it.distanceToSqr(player) }
 	}
 
 	private fun entityName(entity: Entity): String {
 		return entity.customName?.string ?: entity.displayName?.string ?: entity.name.string
 	}
 
-	private fun findDoorWindow(clientWorld: net.minecraft.client.world.ClientWorld, origin: BlockPos): DoorCube? {
+	private fun findDoorWindow(clientWorld: net.minecraft.client.multiplayer.ClientLevel, origin: BlockPos): DoorCube? {
 		val candidates = mutableListOf<DoorCube>()
 
 		for (axis in Axis.entries) {
@@ -170,18 +179,18 @@ object MortDoorBarrierFeature {
 		)
 	}
 
-	private fun countNearbyTargetBlocks(clientWorld: net.minecraft.client.world.ClientWorld, origin: BlockPos): Int {
+	private fun countNearbyTargetBlocks(clientWorld: net.minecraft.client.multiplayer.ClientLevel, origin: BlockPos): Int {
 		return collectNearbyTargetBlocks(clientWorld, origin).size
 	}
 
-	private fun collectNearbyTargetBlocks(clientWorld: net.minecraft.client.world.ClientWorld, origin: BlockPos): List<BlockPos> {
+	private fun collectNearbyTargetBlocks(clientWorld: net.minecraft.client.multiplayer.ClientLevel, origin: BlockPos): List<BlockPos> {
 		return buildList {
 			for (xOffset in -SCAN_RADIUS_XZ..SCAN_RADIUS_XZ) {
 				for (zOffset in -SCAN_RADIUS_XZ..SCAN_RADIUS_XZ) {
 					for (yOffset in SCAN_MIN_Y..SCAN_MAX_Y) {
-						val pos = origin.add(xOffset, yOffset, zOffset)
+						val pos = origin.offset(xOffset, yOffset, zOffset)
 						if (clientWorld.getBlockState(pos).block == Blocks.INFESTED_CHISELED_STONE_BRICKS) {
-							add(pos.toImmutable())
+							add(pos.immutable())
 						}
 					}
 				}
@@ -196,9 +205,9 @@ object MortDoorBarrierFeature {
 					for (yOffset in 0..2) {
 						add(
 							when (axis) {
-								Axis.X -> origin.add(planeCoord + depthOffset, yStart + yOffset, sideStart + sideOffset)
-								Axis.Z -> origin.add(sideStart + sideOffset, yStart + yOffset, planeCoord + depthOffset)
-							}.toImmutable(),
+								Axis.X -> origin.offset(planeCoord + depthOffset, yStart + yOffset, sideStart + sideOffset)
+								Axis.Z -> origin.offset(sideStart + sideOffset, yStart + yOffset, planeCoord + depthOffset)
+							}.immutable(),
 						)
 					}
 				}
@@ -208,8 +217,8 @@ object MortDoorBarrierFeature {
 
 	private fun windowStartPosition(origin: BlockPos, axis: Axis, planeCoord: Int, sideStart: Int, yStart: Int): BlockPos {
 		return when (axis) {
-			Axis.X -> origin.add(planeCoord, yStart, sideStart).toImmutable()
-			Axis.Z -> origin.add(sideStart, yStart, planeCoord).toImmutable()
+			Axis.X -> origin.offset(planeCoord, yStart, sideStart).immutable()
+			Axis.Z -> origin.offset(sideStart, yStart, planeCoord).immutable()
 		}
 	}
 
@@ -225,8 +234,12 @@ object MortDoorBarrierFeature {
 		return cube.positions.filterTo(linkedSetOf()) { pos -> pos.y == middleY }
 	}
 
-	private fun syncDesiredStates(client: MinecraftClient, desired: Set<BlockPos>) {
-		val world = client.world ?: return
+	private fun syncDesiredStates(client: Minecraft, desired: Set<BlockPos>) {
+		val world = client.level ?: return
+		if (appliedWorld !== world) {
+			appliedStates.clear()
+			appliedWorld = world
+		}
 		val stale = appliedStates.keys.filter { it !in desired }
 		stale.forEach { restoreBlock(world, it) }
 
@@ -234,12 +247,12 @@ object MortDoorBarrierFeature {
 			val currentState = world.getBlockState(pos)
 			if (currentState.block != Blocks.INFESTED_CHISELED_STONE_BRICKS && currentState.block != DOOR_BLOCK_STATE.block) continue
 			if (currentState.block == DOOR_BLOCK_STATE.block) {
-				appliedStates.putIfAbsent(pos, Blocks.INFESTED_CHISELED_STONE_BRICKS.defaultState)
+				appliedStates.putIfAbsent(pos, Blocks.INFESTED_CHISELED_STONE_BRICKS.defaultBlockState())
 				continue
 			}
 
-			appliedStates.putIfAbsent(pos.toImmutable(), currentState)
-			world.setBlockState(pos, DOOR_BLOCK_STATE, SET_BLOCK_FLAGS)
+			appliedStates.putIfAbsent(pos.immutable(), currentState)
+			world.setBlock(pos, DOOR_BLOCK_STATE, SET_BLOCK_FLAGS)
 		}
 	}
 
@@ -247,31 +260,32 @@ object MortDoorBarrierFeature {
 		return state.block == Blocks.INFESTED_CHISELED_STONE_BRICKS || state.block == DOOR_BLOCK_STATE.block
 	}
 
-	private fun clear(client: MinecraftClient) {
-		val world = client.world ?: run {
+	private fun clear(client: Minecraft) {
+		val world = client.level
+		if (world == null || appliedWorld !== world) {
 			appliedStates.clear()
+			appliedWorld = null
 			return
 		}
 
 		appliedStates.keys.toList().forEach { restoreBlock(world, it) }
 		appliedStates.clear()
+		appliedWorld = null
 	}
 
-	private fun restoreBlock(world: net.minecraft.client.world.ClientWorld, pos: BlockPos) {
+	private fun restoreBlock(world: net.minecraft.client.multiplayer.ClientLevel, pos: BlockPos) {
 		val original = appliedStates.remove(pos) ?: return
 		if (world.getBlockState(pos).block == DOOR_BLOCK_STATE.block) {
-			world.setBlockState(pos, original, SET_BLOCK_FLAGS)
+			world.setBlock(pos, original, SET_BLOCK_FLAGS)
 		}
 	}
 
-	private fun debug(client: MinecraftClient, enabled: Boolean, message: String) {
-		if (!enabled) return
-		if (++debugTickCounter < DEBUG_INTERVAL_TICKS) return
-		debugTickCounter = 0
-		client.player?.sendMessage(Text.literal("[DoorDebug] $message"), false)
+	private fun debug(enabled: Boolean, message: String) {
+		if (!enabled || XclipsenIrcBridgeClient.instance?.config()?.devModeEnabled != true) return
+		lastDebugLine = message
 	}
 
-	private fun drawDebugBox(context: WorldRenderContext, pos: BlockPos, cameraPos: Vec3d) {
+	private fun drawDebugBox(context: LevelRenderContext, consumer: VertexConsumer, pos: BlockPos, cameraPos: Vec3) {
 		val minX = pos.x.toDouble()
 		val minY = pos.y.toDouble()
 		val minZ = pos.z.toDouble()
@@ -282,15 +296,12 @@ object MortDoorBarrierFeature {
 		val g = 64
 		val b = 64
 
-		val matrices = context.matrices()
-		matrices.push()
+		val matrices = context.poseStack()
+		matrices.pushPose()
 		matrices.translate(-cameraPos.x, -cameraPos.y, -cameraPos.z)
-		val entry = matrices.peek()
-		val layer = XclipsenRenderLayers.getXrayLine(DEBUG_LINE_WIDTH)
-		val consumers = context.consumers()
+		val entry = matrices.last()
 
 		fun line(x1: Double, y1: Double, z1: Double, x2: Double, y2: Double, z2: Double) {
-			val consumer = consumers.getBuffer(layer)
 			val dx = x2 - x1
 			val dy = y2 - y1
 			val dz = z2 - z1
@@ -298,15 +309,14 @@ object MortDoorBarrierFeature {
 			val normalX = (dx / length).toFloat()
 			val normalY = (dy / length).toFloat()
 			val normalZ = (dz / length).toFloat()
-			consumer.vertex(entry, x1.toFloat(), y1.toFloat(), z1.toFloat())
-				.color(r, g, b, DEBUG_ALPHA)
-				.normal(entry, normalX, normalY, normalZ)
-				.lineWidth(DEBUG_LINE_WIDTH.toFloat())
-			consumer.vertex(entry, x2.toFloat(), y2.toFloat(), z2.toFloat())
-				.color(r, g, b, DEBUG_ALPHA)
-				.normal(entry, normalX, normalY, normalZ)
-				.lineWidth(DEBUG_LINE_WIDTH.toFloat())
-			(consumers as? VertexConsumerProvider.Immediate)?.draw(layer)
+			consumer.addVertex(entry, x1.toFloat(), y1.toFloat(), z1.toFloat())
+				.setColor(r, g, b, DEBUG_ALPHA)
+				.setNormal(entry, normalX, normalY, normalZ)
+				.setLineWidth(DEBUG_LINE_WIDTH.toFloat())
+			consumer.addVertex(entry, x2.toFloat(), y2.toFloat(), z2.toFloat())
+				.setColor(r, g, b, DEBUG_ALPHA)
+				.setNormal(entry, normalX, normalY, normalZ)
+				.setLineWidth(DEBUG_LINE_WIDTH.toFloat())
 		}
 
 		line(minX, minY, minZ, maxX, minY, minZ)
@@ -322,7 +332,7 @@ object MortDoorBarrierFeature {
 		line(maxX, minY, maxZ, maxX, maxY, maxZ)
 		line(minX, minY, maxZ, minX, maxY, maxZ)
 
-		matrices.pop()
+		matrices.popPose()
 	}
 
 	private data class DoorCube(

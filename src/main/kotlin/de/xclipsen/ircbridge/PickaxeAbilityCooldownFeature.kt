@@ -1,8 +1,9 @@
 package de.xclipsen.ircbridge
 
-import net.minecraft.client.MinecraftClient
-import net.minecraft.client.font.TextRenderer
-import net.minecraft.client.gui.DrawContext
+import net.minecraft.client.Minecraft
+import net.minecraft.client.gui.Font
+import net.minecraft.client.gui.GuiGraphicsExtractor
+import net.minecraft.network.chat.Component
 import java.util.Locale
 import kotlin.math.ceil
 import kotlin.math.max
@@ -22,8 +23,11 @@ object PickaxeAbilityCooldownFeature {
 	private var trackedStatus: TrackedAbilityStatus? = null
 	private var tickCounter = 0
 	private var pendingReadyAlertAbility: String? = null
+	// The tab list keeps saying "Available" for a few seconds after a use; the chat message is the first sign of it.
+	private var usedAbilityName: String? = null
+	private var usedAbilityUntilMs = 0L
 
-	fun onTick(client: MinecraftClient) {
+	fun onTick(client: Minecraft) {
 		if (++tickCounter < UPDATE_INTERVAL_TICKS) {
 			return
 		}
@@ -38,7 +42,7 @@ object PickaxeAbilityCooldownFeature {
 			return
 		}
 
-		if (client.world == null || client.player == null || !LocationTracker.isOnHypixelSkyBlock) {
+		if (client.level == null || client.player == null || !LocationTracker.isOnHypixelSkyBlock) {
 			trackedStatus = null
 			currentStatus = null
 			clearAlert()
@@ -46,13 +50,15 @@ object PickaxeAbilityCooldownFeature {
 			return
 		}
 
-		val nextStatus = updateTrackedStatus(readStatus(client), System.currentTimeMillis())
+		val now = System.currentTimeMillis()
+		val nextStatus = updateTrackedStatus(readStatus(client), now)?.let { applyRecentUse(it, now) }
 		handleReadyAlert(client, config, nextStatus)
 		currentStatus = nextStatus
 	}
 
 	fun onWorldChange() {
 		tickCounter = 0
+		usedAbilityName = null
 		trackedStatus = null
 		currentStatus = null
 		clearAlert()
@@ -60,8 +66,39 @@ object PickaxeAbilityCooldownFeature {
 	}
 
 	fun currentStatus(): AbilityStatus? {
+		val now = System.currentTimeMillis()
 		val tracked = trackedStatus
-		return if (tracked != null) tracked.toDisplayStatus(System.currentTimeMillis()) else currentStatus
+		val status = if (tracked != null) tracked.toDisplayStatus(now) else currentStatus
+		return status?.let { applyRecentUse(it, now) }
+	}
+
+	/** "You used your Pickobulus Pickaxe Ability!" (with legacy colour codes) ends the ready state right away. */
+	fun onIncomingGameMessage(message: Component, overlay: Boolean) {
+		if (overlay) return
+		val match = USED_ABILITY_PATTERN.matchEntire(stripFormatting(message.string).take(MAX_MESSAGE_LENGTH)) ?: return
+		val ability = ABILITY_NAMES.firstOrNull { it.equals(match.groupValues[1], ignoreCase = true) } ?: return
+		Minecraft.getInstance().execute {
+			MiningSpreadFeature.onAbilityUsed(ability)
+			if (XclipsenIrcBridgeClient.instance?.config()?.pickaxeAbilityCooldownModuleEnabled != true) return@execute
+			usedAbilityName = ability
+			usedAbilityUntilMs = System.currentTimeMillis() + USED_ABILITY_GRACE_MS
+			clearAlert()
+			PickobulusHelperFeature.onAbilityUsed(ability)
+		}
+	}
+
+	/** Shows a just-used ability as on cooldown until the tab list catches up with its real timer. */
+	private fun applyRecentUse(status: AbilityStatus, now: Long): AbilityStatus {
+		val used = usedAbilityName ?: return status
+		if (now >= usedAbilityUntilMs || !status.name.equals(used, ignoreCase = true)) {
+			if (now >= usedAbilityUntilMs) usedAbilityName = null
+			return status
+		}
+		if (!status.ready) {
+			usedAbilityName = null
+			return status
+		}
+		return AbilityStatus(status.name, "Used", ready = false)
 	}
 
 	fun shouldRender(config: BridgeConfig): Boolean {
@@ -84,10 +121,10 @@ object PickaxeAbilityCooldownFeature {
 		}
 	}
 
-	private fun readStatus(client: MinecraftClient): ServerAbilityStatus? {
-		val playerList = client.player?.networkHandler?.playerList ?: return null
+	private fun readStatus(client: Minecraft): ServerAbilityStatus? {
+		val playerList = client.connection?.onlinePlayers ?: return null
 		for (entry in playerList) {
-			val raw = entry.displayName?.string ?: continue
+			val raw = entry.tabListDisplayName?.string ?: continue
 			val line = stripFormatting(raw)
 			if (line.isBlank()) {
 				continue
@@ -149,7 +186,7 @@ object PickaxeAbilityCooldownFeature {
 		}
 	}
 
-	private fun handleReadyAlert(client: MinecraftClient, config: BridgeConfig, nextStatus: AbilityStatus?) {
+	private fun handleReadyAlert(client: Minecraft, config: BridgeConfig, nextStatus: AbilityStatus?) {
 		when {
 			nextStatus == null -> return
 			!nextStatus.ready -> {
@@ -164,7 +201,7 @@ object PickaxeAbilityCooldownFeature {
 		}
 	}
 
-	private fun triggerReadyAlert(client: MinecraftClient, config: BridgeConfig, status: AbilityStatus) {
+	private fun triggerReadyAlert(client: Minecraft, config: BridgeConfig, status: AbilityStatus) {
 		playAlertSound(config)
 		val renderedText = renderAlertText(config.pickaxeAbilityCooldownAlertText, status)
 		if (renderedText.isNotBlank()) {
@@ -183,12 +220,10 @@ object PickaxeAbilityCooldownFeature {
 	}
 
 	private fun playAlertSound(config: BridgeConfig) {
-		MinecraftClient.getInstance().soundManager.play(
-			SoundCatalog.masterSound(
-				config.pickaxeAbilityCooldownAlertSoundId,
-				config.pickaxeAbilityCooldownAlertSoundPitch.coerceIn(0.1f, 2.0f),
-				config.pickaxeAbilityCooldownAlertSoundVolume.coerceIn(0.0f, 2.0f),
-			),
+		SoundCatalog.playMaster(
+			config.pickaxeAbilityCooldownAlertSoundId,
+			config.pickaxeAbilityCooldownAlertSoundPitch.coerceIn(0.1f, 2.0f),
+			config.pickaxeAbilityCooldownAlertSoundVolume.coerceIn(0.0f, 2.0f),
 		)
 	}
 
@@ -349,14 +384,16 @@ object PickaxeAbilityCooldownFeature {
 		}
 
 		val seconds = safeRemainingMs / 1000.0
-		return if (seconds >= 10.0) {
-			"${ceil(seconds).toInt()}s"
-		} else {
-			String.format(Locale.ROOT, "%.1fs", ceil(seconds * 10.0) / 10.0)
-		}
+		if (seconds >= 10.0) return "${ceil(seconds).toInt()}s"
+		// Same text as "%.1f" of the ceiled tenths, without String.format on the per-frame HUD path.
+		val tenths = ceil(seconds * 10.0).toLong()
+		return "${tenths / 10}.${tenths % 10}s"
 	}
 
 	private const val UPDATE_INTERVAL_TICKS = 5
+	private const val USED_ABILITY_GRACE_MS = 5_000L
+	private const val MAX_MESSAGE_LENGTH = 256
+	private val USED_ABILITY_PATTERN = Regex("(?i)You used your (.+?) Pickaxe Ability!")
 	private val AMPERSAND_PATTERN = Regex("(?i)&[0-9A-FK-OR]")
 	private val FORMATTING_CODE_PATTERN = Regex("(?i)[0-9A-FK-OR]")
 	private val WHITESPACE_PATTERN = Regex("\\s+")
@@ -376,52 +413,87 @@ object PickaxeAbilityCooldownFeature {
 
 object PickaxeAbilityCooldownHudElement : XclipsenHudElement(
 	id = "pickaxe_ability_cooldown",
-	displayName = "Pickaxe Cooldown",
+	displayName = "Pickaxe TickThrottler",
 ) {
 	override fun isEnabled(config: BridgeConfig): Boolean = config.pickaxeAbilityCooldownModuleEnabled
 
 	override fun shouldDraw(config: BridgeConfig): Boolean = isEnabled(config) && PickaxeAbilityCooldownFeature.shouldRender(config)
 
-	override fun defaultX(context: DrawContext): Float = 20f
+	override fun defaultX(context: GuiGraphicsExtractor): Float = 20f
 
-	override fun defaultY(context: DrawContext): Float = 80f
+	override fun defaultY(context: GuiGraphicsExtractor): Float = 80f
 
-	override fun draw(context: DrawContext, example: Boolean): Pair<Float, Float> {
+	override fun draw(context: GuiGraphicsExtractor, example: Boolean): Tuple<Float, Float> {
 		val status = if (example) PickaxeAbilityCooldownFeature.exampleStatus() else PickaxeAbilityCooldownFeature.currentStatus()
 			?: return 96f to 26f
-		val client = MinecraftClient.getInstance()
-		val textRenderer = client.textRenderer
-		val title = status.name.uppercase(Locale.ROOT)
+		val client = Minecraft.getInstance()
+		val textRenderer = client.font
+		val config = XclipsenIrcBridgeClient.instance?.config() ?: BridgeConfig()
 		val value = status.stateText
-		val contentWidth = max(textRenderer.getWidth(title), textRenderer.getWidth(value))
-		val boxWidth = max(MIN_WIDTH, contentWidth + (PADDING_X * 2))
-		val boxHeight = PADDING_Y + textRenderer.fontHeight + LINE_GAP + textRenderer.fontHeight + PADDING_Y
-		val accent = if (status.ready) READY_ACCENT else COOLDOWN_ACCENT
+		val hasPrediction = config.pickobulusHelperModuleEnabled && status.name.equals("Pickobulus", ignoreCase = true)
+		val predictedCount = when {
+			!hasPrediction -> 0
+			example -> EXAMPLE_PREDICTED_BLOCKS
+			else -> PickobulusHelperFeature.predictedBlockCount()
+		}
+		if (
+			textRenderer !== cachedFont ||
+			status.name != cachedName ||
+			value != cachedValue ||
+			hasPrediction != cachedHasPrediction ||
+			predictedCount != cachedPredictedCount
+		) {
+			updateLayout(textRenderer, status.name, value, hasPrediction, predictedCount)
+		}
+		val title = cachedTitle
+		val predicted = cachedPredicted
 		val valueColor = if (status.ready) READY_TEXT else COOLDOWN_TEXT
 
-		context.fill(0, 0, boxWidth, boxHeight, BACKGROUND)
-		context.fill(0, 0, boxWidth, 1, accent)
-		context.fill(0, boxHeight - 1, boxWidth, boxHeight, accent)
-		context.fill(0, 0, 1, boxHeight, accent)
-		context.fill(boxWidth - 1, 0, boxWidth, boxHeight, accent)
-		context.fill(3, 3, boxWidth - 3, boxHeight - 3, INNER_BACKGROUND)
-		context.drawTextWithShadow(textRenderer, title, PADDING_X, PADDING_Y, LABEL_TEXT)
-		context.drawTextWithShadow(textRenderer, value, PADDING_X, PADDING_Y + textRenderer.fontHeight + LINE_GAP, valueColor)
+		context.text(textRenderer, title, PADDING_X, PADDING_Y, LABEL_TEXT, true)
+		context.text(textRenderer, value, PADDING_X, PADDING_Y + textRenderer.lineHeight + LINE_GAP, valueColor, true)
+		if (predicted != null) {
+			context.text(textRenderer, predicted, PADDING_X, PADDING_Y + (2 * (textRenderer.lineHeight + LINE_GAP)), PREDICTED_TEXT, true)
+		}
 
-		return boxWidth.toFloat() to boxHeight.toFloat()
+		return cachedSize
 	}
+
+	private fun updateLayout(textRenderer: Font, name: String, value: String, hasPrediction: Boolean, predictedCount: Int) {
+		val title = name.uppercase(Locale.ROOT)
+		val predicted = if (hasPrediction) "Predicted: $predictedCount" else null
+		val contentWidth = listOfNotNull(title, value, predicted).maxOf(textRenderer::width)
+		val boxWidth = max(MIN_WIDTH, contentWidth + (PADDING_X * 2))
+		val lineCount = if (predicted == null) 2 else 3
+		val boxHeight = PADDING_Y + (lineCount * textRenderer.lineHeight) + ((lineCount - 1) * LINE_GAP) + PADDING_Y
+		cachedFont = textRenderer
+		cachedName = name
+		cachedValue = value
+		cachedHasPrediction = hasPrediction
+		cachedPredictedCount = predictedCount
+		cachedTitle = title
+		cachedPredicted = predicted
+		cachedSize = boxWidth.toFloat() to boxHeight.toFloat()
+	}
+
+	// Layout inputs and results, recomputed only when the drawn strings change.
+	private var cachedFont: Font? = null
+	private var cachedName: String? = null
+	private var cachedValue: String? = null
+	private var cachedHasPrediction = false
+	private var cachedPredictedCount = 0
+	private var cachedTitle = ""
+	private var cachedPredicted: String? = null
+	private var cachedSize: Tuple<Float, Float> = 0f to 0f
 
 	private const val PADDING_X = 6
 	private const val PADDING_Y = 5
 	private const val LINE_GAP = 2
 	private const val MIN_WIDTH = 90
-	private const val BACKGROUND = 0xB4121212.toInt()
-	private const val INNER_BACKGROUND = 0x40181818
+	private const val EXAMPLE_PREDICTED_BLOCKS = 38
 	private const val LABEL_TEXT = 0xFFE8E8E8.toInt()
 	private const val READY_TEXT = 0xFF8CF5A9.toInt()
 	private const val COOLDOWN_TEXT = 0xFFFFC76B.toInt()
-	private const val READY_ACCENT = 0xFF2FAD5A.toInt()
-	private const val COOLDOWN_ACCENT = 0xFFE39A2D.toInt()
+	private const val PREDICTED_TEXT = 0xFF55FFFF.toInt()
 }
 
 object PickaxeAbilityReadyAlertHudElement : XclipsenHudElement(
@@ -434,46 +506,27 @@ object PickaxeAbilityReadyAlertHudElement : XclipsenHudElement(
 	override fun shouldDraw(config: BridgeConfig): Boolean =
 		isEnabled(config) && PickaxeAbilityCooldownFeature.shouldDrawAlert(config)
 
-	override fun defaultX(context: DrawContext): Float {
-		return ((context.scaledWindowWidth - DEFAULT_WIDTH) / 2f).coerceAtLeast(4f)
+	override fun defaultX(context: GuiGraphicsExtractor): Float {
+		return ((context.guiWidth() - DEFAULT_WIDTH) / 2f).coerceAtLeast(4f)
 	}
 
-	override fun defaultY(context: DrawContext): Float {
-		return (context.scaledWindowHeight * 0.24f).coerceAtLeast(24f)
+	override fun defaultY(context: GuiGraphicsExtractor): Float {
+		return (context.guiHeight() * 0.24f).coerceAtLeast(24f)
 	}
 
-	override fun draw(context: DrawContext, example: Boolean): Pair<Float, Float> {
-		val client = MinecraftClient.getInstance()
-		val textRenderer = client.textRenderer
+	override fun draw(context: GuiGraphicsExtractor, example: Boolean): Tuple<Float, Float> {
+		val client = Minecraft.getInstance()
+		val textRenderer = client.font
 		val text = if (example) "Pickobulus is ready!" else PickaxeAbilityCooldownFeature.currentAlertText()
-		val width = max(DEFAULT_WIDTH, textRenderer.getWidth(text) + (PADDING_X * 2))
-		val height = PADDING_Y + textRenderer.fontHeight + PADDING_Y
+		val width = max(DEFAULT_WIDTH, textRenderer.width(text) + (PADDING_X * 2))
+		val height = PADDING_Y + textRenderer.lineHeight + PADDING_Y
 
-		drawAlertPanel(context, textRenderer, text, width, height)
+		context.text(textRenderer, text, (width - textRenderer.width(text)) / 2, PADDING_Y, TEXT_COLOR, true)
 		return width.toFloat() to height.toFloat()
-	}
-
-	private fun drawAlertPanel(
-		context: DrawContext,
-		textRenderer: TextRenderer,
-		text: String,
-		width: Int,
-		height: Int,
-	) {
-		context.fill(0, 0, width, height, BACKGROUND)
-		context.fill(0, 0, width, 1, ACCENT)
-		context.fill(0, height - 1, width, height, ACCENT)
-		context.fill(0, 0, 1, height, ACCENT)
-		context.fill(width - 1, 0, width, height, ACCENT)
-		context.fill(3, 3, width - 3, height - 3, INNER_BACKGROUND)
-		context.drawCenteredTextWithShadow(textRenderer, text, width / 2, PADDING_Y, TEXT_COLOR)
 	}
 
 	private const val DEFAULT_WIDTH = 180
 	private const val PADDING_X = 8
 	private const val PADDING_Y = 6
-	private const val BACKGROUND = 0xC0181818.toInt()
-	private const val INNER_BACKGROUND = 0x402FAD5A
-	private const val ACCENT = 0xFF2FAD5A.toInt()
 	private const val TEXT_COLOR = 0xFFFFFFFF.toInt()
 }
