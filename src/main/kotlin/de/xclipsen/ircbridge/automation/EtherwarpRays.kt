@@ -195,6 +195,90 @@ internal object EtherwarpRays {
 		return fallback
 	}
 
+	/**
+	 * Thorough aim for a single deliberate warp (the etherwarp waypoint keybind; the bot keeps the cheaper [aimAt]):
+	 * casts a [BEST_AIM_GRID]² grid of rays onto every face turned towards the eye, scores each hit by how far it sits
+	 * from the nearest miss or face edge, seen from the eye (that clearance times the face's tilt over the distance, so
+	 * a face seen edge-on scores low), and aims into the middle of the largest visible part of the block. [vary] picks a
+	 * slightly different point among the near-best ones (same seed, same point). Returns yaw/pitch or null.
+	 */
+	fun bestAim(cells: WarpCells, eyeX: Double, eyeY: Double, eyeZ: Double, target: Long, range: Double, vary: Long = 0L): FloatArray? {
+		val tx = BlockPos.getX(target)
+		val ty = BlockPos.getY(target)
+		val tz = BlockPos.getZ(target)
+		val cx = tx + 0.5 - eyeX
+		val cy = ty + 0.5 - eyeY
+		val cz = tz + 0.5 - eyeZ
+		val centerDistance = sqrt(cx * cx + cy * cy + cz * cz)
+		if (centerDistance > range + 1.5) return null
+		val grid = BEST_AIM_GRID
+		val cell = 1.0 / grid
+		val hits = BooleanArray(grid * grid)
+		val candidates = ArrayList<AimCandidate>()
+		for (face in FACES) {
+			if (!facesEye(face, tx, ty, tz, eyeX, eyeY, eyeZ)) continue
+			val faceX = tx + 0.5 + face.nx * 0.5 - eyeX
+			val faceY = ty + 0.5 + face.ny * 0.5 - eyeY
+			val faceZ = tz + 0.5 + face.nz * 0.5 - eyeZ
+			val faceDistance = sqrt(faceX * faceX + faceY * faceY + faceZ * faceZ).coerceAtLeast(0.5)
+			// Cosine between the face normal and the direction to the eye: 1 head-on, near 0 edge-on.
+			val tilt = -(faceX * face.nx + faceY * face.ny + faceZ * face.nz) / faceDistance
+			if (tilt <= 0.0) continue
+			var anyHit = false
+			for (i in 0 until grid) for (j in 0 until grid) {
+				val point = face.at((i + 0.5) * cell, (j + 0.5) * cell)
+				val rotation = rotationTo(eyeX, eyeY, eyeZ, tx + point[0], ty + point[1], tz + point[2])
+				val hit = hitsTarget(cells, eyeX, eyeY, eyeZ, rotation[0], rotation[1], target, range)
+				hits[i * grid + j] = hit
+				anyHit = anyHit || hit
+			}
+			if (!anyHit) continue
+			for (i in 0 until grid) for (j in 0 until grid) {
+				if (!hits[i * grid + j]) continue
+				// Clearance in grid cells: to the face edge, and to the nearest missing ray (Chebyshev distance).
+				var clearance = minOf(i, j, grid - 1 - i, grid - 1 - j) + 0.5
+				for (mi in 0 until grid) for (mj in 0 until grid) {
+					if (hits[mi * grid + mj]) continue
+					val distance = max(abs(mi - i), abs(mj - j)) - 0.5
+					if (distance < clearance) clearance = distance
+				}
+				candidates += AimCandidate(face, (i + 0.5) * cell, (j + 0.5) * cell, clearance * cell * tilt / faceDistance)
+			}
+		}
+		if (candidates.isEmpty()) return null
+		candidates.sortByDescending(AimCandidate::score)
+		val best = candidates[0].score
+		val margin = Math.toDegrees(AIM_MARGIN_BLOCKS / centerDistance.coerceAtLeast(1.0)).toFloat()
+			.coerceIn(MIN_AIM_MARGIN_DEG, MAX_AIM_MARGIN_DEG)
+		fun rotationOf(candidate: AimCandidate, a: Double, b: Double): FloatArray? {
+			val point = candidate.face.at(a, b)
+			val rotation = rotationTo(eyeX, eyeY, eyeZ, tx + point[0], ty + point[1], tz + point[2])
+			return rotation.takeIf {
+				hitsTarget(cells, eyeX, eyeY, eyeZ, it[0], it[1], target, range) &&
+					robust(cells, eyeX, eyeY, eyeZ, it[0], it[1], margin, target, range)
+			}
+		}
+		if (vary != 0L) {
+			// Like a player: somewhere in the middle of what is visible, not always the exact same spot.
+			val pool = candidates.takeWhile { it.score >= best * BEST_AIM_POOL }
+			val random = java.util.Random(vary)
+			repeat(BEST_AIM_VARIED_TRIES) {
+				val first = pool[random.nextInt(pool.size)]
+				val second = pool[random.nextInt(pool.size)]
+				val pick = if (second.score > first.score) second else first
+				val a = (pick.a + (random.nextDouble() - 0.5) * cell).coerceIn(0.01, 0.99)
+				val b = (pick.b + (random.nextDouble() - 0.5) * cell).coerceIn(0.01, 0.99)
+				rotationOf(pick, a, b)?.let { return it }
+			}
+		}
+		for (candidate in candidates.take(BEST_AIM_CHECKED)) rotationOf(candidate, candidate.a, candidate.b)?.let { return it }
+		val first = candidates[0]
+		val point = first.face.at(first.a, first.b)
+		return rotationTo(eyeX, eyeY, eyeZ, tx + point[0], ty + point[1], tz + point[2])
+	}
+
+	private class AimCandidate(val face: Face, val a: Double, val b: Double, val score: Double)
+
 	private fun facesEye(face: Face, tx: Int, ty: Int, tz: Int, eyeX: Double, eyeY: Double, eyeZ: Double): Boolean {
 		val faceCenterX = tx + 0.5 + face.nx * 0.5
 		val faceCenterY = ty + 0.5 + face.ny * 0.5
@@ -275,4 +359,9 @@ internal object EtherwarpRays {
 	private const val VARIED_AIM_SPREAD = 0.25
 	private const val MIN_AIM_MARGIN_DEG = 0.02f
 	private const val MAX_AIM_MARGIN_DEG = 0.5f
+	/** [bestAim]: rays per face edge, the share of the best score still picked from, and how many points it verifies. */
+	private const val BEST_AIM_GRID = 9
+	private const val BEST_AIM_POOL = 0.7
+	private const val BEST_AIM_VARIED_TRIES = 3
+	private const val BEST_AIM_CHECKED = 12
 }

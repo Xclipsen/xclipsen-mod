@@ -286,7 +286,7 @@ object EtherwarpWaypointAssist {
 		val cells = EtherwarpRays.levelCells(level)
 		val range = AotvItems.etherwarpRange(player.inventory.getItem(aotvSlot))
 		val eyeY = player.y + EtherwarpRays.SNEAK_EYE_HEIGHT
-		val aim = EtherwarpRays.aimAt(cells, player.x, eyeY, player.z, targetCell, range, aimSeed) ?: return false
+		val aim = EtherwarpRays.bestAim(cells, player.x, eyeY, player.z, targetCell, range, aimSeed) ?: return false
 		aimYaw = aim[0]
 		aimPitch = aim[1]
 		aimFromX = player.x
