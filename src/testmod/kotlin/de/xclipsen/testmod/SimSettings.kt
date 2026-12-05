@@ -181,6 +181,12 @@ object SimSettings {
 	/** Hypixel lobbies showed 3–6 Hideonleafs at once. */
 	val MAX_ACTIVE = int("maxActive", Category.LOBBY, 6, 1, 32, "", "Most Hideonleafs a new lobby rolls; min and max are swapped if crossed.")
 
+	/**
+	 * Not measured; about 5 % of `/warp galatea` hops land on a server already visited this session, so the bot's
+	 * "already visited" path gets exercised. Every other hop gets a fresh `mini…` name.
+	 */
+	val REVISIT_CHANCE = double("revisitChance", Category.LOBBY, 0.05, 0.0, 1.0, "", "Chance that a lobby hop lands on an already visited server.")
+
 	/** About a second on Hypixel before a caught Hideonleaf disappears. */
 	val DESPAWN_DELAY = int("despawnDelay", Category.LOBBY, 20, 0, 200, "ticks", "How long a caught Hideonleaf stays before it despawns.")
 
@@ -305,7 +311,7 @@ object SimSettings {
 		Preset("hypixel", "All measured Hypixel values (the defaults).", emptyList()),
 		Preset(
 			"easy", "Debug-friendly: short bullet delays, forgiving distances, no mana, no damage, visuals on.", listOf(
-				AUTO_RESPAWN at true, RESPAWN_DELAY at 40, MIN_ACTIVE at 6, MAX_ACTIVE at 8, WARP_HUB_DELAY at 5, WARP_GALATEA_DELAY at 10,
+				AUTO_RESPAWN at true, RESPAWN_DELAY at 40, MIN_ACTIVE at 6, MAX_ACTIVE at 8, REVISIT_CHANCE at 0.0, WARP_HUB_DELAY at 5, WARP_GALATEA_DELAY at 10,
 				FIRST_BULLET_DELAY at 20, NEXT_BULLET_DELAY at 10, MISS_CLOSE_DISTANCE at 32.0, FIGHT_RESET_DISTANCE at 64.0,
 				LEVITATION_ON_HIT at false,
 				INFINITE_MANA at true, AUTO_HELMET at true, GOD_MODE at true,
@@ -315,7 +321,7 @@ object SimSettings {
 		),
 		Preset(
 			"hard", "Stress test: 3±2 tick latency, faster bullets, slower trigger, tighter distances, 5 hits, scarce mana and lobbies.", listOf(
-				AUTO_RESPAWN at true, RESPAWN_DELAY at 100, MIN_ACTIVE at 1, MAX_ACTIVE at 3, WARP_HUB_DELAY at 40, WARP_GALATEA_DELAY at 80,
+				AUTO_RESPAWN at true, RESPAWN_DELAY at 100, MIN_ACTIVE at 1, MAX_ACTIVE at 3, REVISIT_CHANCE at 0.2, WARP_HUB_DELAY at 40, WARP_GALATEA_DELAY at 80,
 				FIRST_BULLET_DELAY at 40, NEXT_BULLET_DELAY at 20, BULLET_SPEED at 0.3, RETURN_SPEED at 0.25,
 				TOO_EARLY_DISTANCE at 2.5, RETURN_HIT_DISTANCE at 0.6, HITS_TO_WIN at 5, TRIGGER_INTERVAL at 20,
 				MISS_CLOSE_DISTANCE at 6.0, FIGHT_RESET_DISTANCE at 16.0,

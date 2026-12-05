@@ -38,8 +38,8 @@ object HideonleafSimulation {
 	const val SHULKER_TAG = "xclipsen_hideonleaf"
 	const val BULLET_TAG = "xclipsen_hideonleaf_bullet"
 
-	private val GALATEA_SERVERS = listOf("mini11A", "mini22B", "mini33C", "mini44D")
 	private val HUB_SERVERS = listOf("mega7B", "mega12C")
+	private const val SERVER_LETTERS = "ABCDEFGHIJKLMNOPQRSTUVWXYZ"
 
 	private const val SPAWNS_FILE = "xclipsen_hideonleaf_spawns.json"
 
@@ -133,6 +133,9 @@ object HideonleafSimulation {
 	private val pendingDespawns = mutableListOf<PendingDespawn>()
 	private val pendingRespawns = mutableListOf<PendingRespawn>()
 
+	/** Galatea server names handed out this session, in order; fresh names never repeat one of them. */
+	private val visitedServers = LinkedHashSet<String>()
+
 	/** UUIDs of tagged entities this session spawned; anything else tagged that loads is a leftover. */
 	private val knownEntities = HashSet<UUID>()
 	private val staleEntities = mutableListOf<UUID>()
@@ -158,6 +161,7 @@ object HideonleafSimulation {
 		pendingWarps.clear()
 		pendingDespawns.clear()
 		pendingRespawns.clear()
+		visitedServers.clear()
 		knownEntities.clear()
 		staleEntities.clear()
 	}
@@ -321,7 +325,7 @@ object HideonleafSimulation {
 		val level = server.overworld()
 		clearLobby(level)
 		lobbyCounter++
-		serverName = GALATEA_SERVERS[random.nextInt(GALATEA_SERVERS.size)]
+		serverName = nextGalateaServer()
 		island = LocationBridge.Island.GALATEA
 		val (low, high) = activeRange()
 		val count = minOf(spawns.size, random.nextInt(low, high + 1))
@@ -342,6 +346,26 @@ object HideonleafSimulation {
 		lobby?.shulkers?.forEach { discardEntity(level, it.entityId) }
 		lobby = null
 		pendingRespawns.clear()
+	}
+
+	/**
+	 * A Hypixel-like Galatea server name: `mini` + 2–3 digits + 1–2 letters, never one already handed out this
+	 * session, so a bot that remembers visited servers can hop indefinitely. With [SimSettings.REVISIT_CHANCE] it
+	 * lands on an earlier server instead (not the current one), to exercise the "already visited" path.
+	 */
+	private fun nextGalateaServer(): String {
+		val earlier = visitedServers.filter { it != serverName }
+		if (earlier.isNotEmpty() && random.nextDouble() < SimSettings.REVISIT_CHANCE.value) {
+			val name = earlier[random.nextInt(earlier.size)]
+			LOGGER.info("[HideonleafSim] Revisiting already visited server {}", name)
+			return name
+		}
+		while (true) {
+			val digits = random.nextInt(10, 1000)
+			val letters = (1..random.nextInt(1, 3)).map { SERVER_LETTERS[random.nextInt(SERVER_LETTERS.length)] }.joinToString("")
+			val name = "mini$digits$letters"
+			if (visitedServers.add(name)) return name
+		}
 	}
 
 	/** [SimSettings.MIN_ACTIVE]..[SimSettings.MAX_ACTIVE], swapped if crossed. */
