@@ -814,6 +814,29 @@ object HideonleafSimulation {
 		return true
 	}
 
+	/**
+	 * Like Hypixel: any right-click (not with the AOTV, which teleports) deflects the incoming bullet while it is within
+	 * [SimSettings.CLICK_RANGE] of the eyes and the player looks within [SimSettings.CLICK_CONE] of the shulker.
+	 * Returns true when the click was taken as a deflect.
+	 */
+	fun onUseClick(player: ServerPlayer): Boolean {
+		val current = fight ?: return false
+		if (current.playerId != player.uuid) return false
+		val bullet = current.bullet ?: return false
+		if (bullet.deflected) return false
+		val eye = player.eyePosition
+		if (bullet.position.distanceTo(eye) > SimSettings.CLICK_RANGE.value) return false
+		val toShulker = current.shulker.center.subtract(eye)
+		if (toShulker.lengthSqr() > 1.0E-6) {
+			val cos = (player.lookAngle.dot(toShulker.normalize())).coerceIn(-1.0, 1.0)
+			if (Math.toDegrees(kotlin.math.acos(cos)) > SimSettings.CLICK_CONE.value) return false
+		}
+		val entityId = bullet.entityId
+		val held = SkyblockItems.skyblockId(player.mainHandItem).ifEmpty { player.mainHandItem.item.toString() }
+		InputLatency.submit(player, "bullet click") { target, delay -> applyBulletClick(target, entityId, held, delay) }
+		return true
+	}
+
 	private fun applyBulletClick(player: ServerPlayer, entityId: UUID, held: String, delay: Int) {
 		val current = fight ?: return
 		val bullet = current.bullet ?: return

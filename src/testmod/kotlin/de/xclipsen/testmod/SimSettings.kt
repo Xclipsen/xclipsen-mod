@@ -216,6 +216,12 @@ object SimSettings {
 	/** Measured on Hypixel: a click while the bullet is within 1.5 blocks of the shulker sends it through the shell. */
 	val TOO_EARLY_DISTANCE = double("tooEarlyDistance", Category.FIGHT, 1.5, 0.0, 8.0, "blocks", "Clicks closer than this to the shulker are too early.")
 
+	/** Hypixel accepts a plain right-click while the bullet is near; the recorded deflects were 0.5–2.4 blocks from the eyes. */
+	val CLICK_RANGE = double("clickRange", Category.FIGHT, 3.0, 0.5, 16.0, "blocks", "A right-click deflects the bullet while it is this close to the eyes.")
+
+	/** The player only has to look roughly toward the shulker, not at the bullet. */
+	val CLICK_CONE = double("clickCone", Category.FIGHT, 60.0, 1.0, 180.0, "degrees", "Maximum angle between the look and the shulker for a right-click to count.")
+
 	/** Measured on Hypixel: a return counts once the bullet is within 0.8 blocks of the shulker center. */
 	val RETURN_HIT_DISTANCE = double("returnHitDistance", Category.FIGHT, 0.8, 0.1, 4.0, "blocks", "Distance at which a returned bullet hits the shulker.")
 
