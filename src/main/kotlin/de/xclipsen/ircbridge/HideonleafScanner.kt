@@ -32,9 +32,9 @@ import java.util.Locale
 object HideonleafScanner {
 	private val LOGGER = LoggerFactory.getLogger("xclipsen_mod/hideonleaf_scan")
 
-	private const val DEFAULT_RADIUS = 64
+	private const val DEFAULT_RADIUS = 256
 	private const val MIN_RADIUS = 8
-	private const val MAX_RADIUS = 128
+	private const val MAX_RADIUS = 512
 	private const val DEFAULT_RECORD_SECONDS = 30
 	private const val MAX_RECORD_SECONDS = 120
 	private const val COMPANION_RADIUS = 3.0
@@ -92,6 +92,7 @@ object HideonleafScanner {
 		val maxSqr = radius.toDouble() * radius
 		val entities = level.entitiesForRendering().filter { it.distanceToSqr(player) <= maxSqr }
 		val shulkers = entities.filterIsInstance<Shulker>().sortedBy { it.distanceToSqr(player) }
+		val beyond = level.entitiesForRendering().count { it is Shulker && it.distanceToSqr(player) > maxSqr }
 		val bullets = entities.filterIsInstance<ShulkerBullet>().sortedBy { it.distanceToSqr(player) }
 
 		LOGGER.info(
@@ -115,8 +116,9 @@ object HideonleafScanner {
 			LOGGER.info("[HLSCAN] bullet {} | eye distance {}", describeEntity(bullet), f2(bullet.boundingBox.center.distanceTo(player.eyePosition)))
 		}
 
-		context.source.sendFeedback(Component.literal("§b[Hideonleaf Scan] §f${shulkers.size} shulkers, ${bullets.size} bullets within $radius blocks (details in latest.log, [HLSCAN])."))
-		for ((index, shulker) in shulkers.take(5).withIndex()) {
+		val beyondText = if (beyond > 0) ", $beyond more beyond the radius" else ""
+		context.source.sendFeedback(Component.literal("§b[Hideonleaf Scan] §f${shulkers.size} shulkers, ${bullets.size} bullets within $radius blocks$beyondText (details in latest.log, [HLSCAN])."))
+		for ((index, shulker) in shulkers.take(8).withIndex()) {
 			context.source.sendFeedback(
 				Component.literal(
 					"§7#${index + 1} §f${f1(shulker.x)}, ${f1(shulker.y)}, ${f1(shulker.z)} §7d=${f1(shulker.distanceTo(player).toDouble())} " +
