@@ -192,8 +192,11 @@ object LocationTracker {
 
 		isOnHypixel = isHypixelServer(client)
 		scoreboardTitle = readScoreboardTitle(client) ?: ""
-		// The Mod API location packet does not always carry the server name; the sidebar date line does.
-		if (!modApiLocationReceived || currentServerName.isEmpty()) {
+		// The Mod API location packet does not always carry the server name; the sidebar date line does (Hypixel only:
+		// another server's sidebar may show a date line too).
+		if (!isOnHypixel) {
+			currentServerName = ""
+		} else if (!modApiLocationReceived || currentServerName.isEmpty()) {
 			currentServerName = readServerFromSidebar(client) ?: ""
 		}
 		currentArea = readAreaFromTabList(client) ?: ""
