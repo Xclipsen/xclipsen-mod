@@ -84,7 +84,7 @@ object HideonleafSimulation {
 
 	private class Lobby(val serverName: String, val shulkers: MutableList<ActiveShulker>)
 
-	private class Bullet(val entityId: UUID, var position: Vec3, var direction: Vec3, var launchTick: Int) {
+	private class Bullet(val entityId: UUID, var position: Vec3, val direction: Vec3, var launchTick: Int) {
 		var deflected = false
 	}
 
@@ -462,9 +462,6 @@ object HideonleafSimulation {
 			return
 		}
 
-		// The bullet homes in slowly on the player's eyes instead of flying a fixed line.
-		val toEye = player.eyePosition.subtract(bullet.position)
-		if (toEye.lengthSqr() > 1.0E-6) bullet.direction = toEye.normalize()
 		bullet.position = bullet.position.add(bullet.direction.scale(BULLET_SPEED))
 		placeBullet(entity, bullet.position)
 		if (bulletHitsPlayer(entity, player)) {
