@@ -1,9 +1,10 @@
 package de.xclipsen.ircbridge.minigame
 
 import com.google.gson.JsonObject
-import net.minecraft.item.Item
+import net.minecraft.world.item.Item
+import net.minecraft.client.gui.screens.Screen
 
-enum class GameMode {
+enum class GameType {
 	AI,
 	MULTIPLAYER,
 }
@@ -65,9 +66,9 @@ interface Minigame {
 	val displayName: String
 	val icon: Item
 	val description: List<String>
-	val supportedModes: Set<GameMode>
+	val supportedModes: Set<GameType>
 
-	fun openModeMenu(controller: MinigameController)
+	fun openModeMenu(parent: Screen, controller: MinigameController)
 	fun startAiGame(controller: MinigameController)
 	fun startMultiplayerGame(controller: MinigameController, targetUsername: String)
 }

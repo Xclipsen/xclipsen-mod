@@ -2,16 +2,26 @@
 
 Fabric-Clientmod fuer Minecraft `26.1.2`.
 
-Aktuelle Version: `0.5.21`
+Aktuelle Version: `1.1.0`
 
 ## Kurzuebersicht
 
 - `Settings GUI`: ClickGUI-style Konfigurationsscreen unter `/xclipsen`, `/xclipsen config` oder `/irc config`.
 - `IRC Bridge`: Discord-/IRC-Nachrichten im Minecraft-Chat, `/irc <nachricht>`, `/i <nachricht>` und temporaerer IRC-Chatmodus.
-- `Account Link`: Minecraft-Account per `/link CODE` mit dem Discord-/Bot-Backend verbinden.
+- `Account Link`: Minecraft-Account per `/xclipsen link CODE` mit dem Discord-/Bot-Backend verbinden.
 - `Hypixel Co-op Relay`: Hypixel-Co-op-Chat automatisch ins Backend weiterleiten, wenn die Bridge aktiv und der Account gelinkt ist.
 - `Image Preview`: Discord-/Chat-Bildlinks als Hover-Preview im Chat anzeigen, inklusive Shift-Grossansicht.
 - `Hideonleaf Helper`: Shulker Glow, Projektil-Glow, Tracer-Linie, Lost-Fight-Alert und konfigurierbarer Alert-Sound.
+- `Safari ESP`: Separate Floor-Drop-, Duplico- und Hideyho-Module mit gemeinsamem Box-/Tracer- oder X-Ray-Glow-Modus.
+- `Custom ESP`: Eigene ESP-Regeln fuer Hypixel-Mobs, Namen, Mobs, Spieler, Items, Bloecke, Displays und Skins (NPC-/Mob-Skins aus der Naehe mit Kopf-Vorschau waehlen); Regeln durchsuchen, per Drag & Drop sortieren und in an- und abschaltbare Kategorien einordnen, Inseln im Inselfilter per Tippen auswaehlen.
+- `Visitor Helper`: Freigeschaltete Garden-Visitors im Logbuch abhaken und fehlende NPCs auf ihren SkyBlock-Inseln mit ESP und Tracern finden.
+- `Pest Timer`: Im eigenen Garden kurz vor dem naechsten moeglichen Pest-Spawn einen Ping spielen, mit eigenem Pest-Cooldown (130-300 s, mit Finnegan-Schalter 70-240 s) oder dem Cooldown aus dem Pests-Tab-Widget optionaler Wiederholung, bis das Loadouts-Menue geoeffnet wird, und einer HUD-Anzeige fuer letzten Spawn, Cooldown und Durchschnitt; dazu ein grosser PEST-SWAP-Titel mit Sekunden-Countdown und beim Spawn ein PESTS!-Titel mit Anzahl und Plot samt Sound.
+- `Dailies`: SkyBlock-Dailies und Cooldown-Aufgaben unter `/xclipsen dailies` verfolgen. Alle Aufgaben sind zuerst aus und werden per Suche aktiviert. Die Uebersicht zeigt eine Zeile pro Insel-Gruppe mit farbigen Lores; Linksklick hakt ab, Rechtsklick oeffnet die Einstellungen. Zeiten werden als `1h 41m`, `101m`, `1:41` oder `2d` eingetippt. Commissions, Fetchur, Puzzler, Fraktions-Quests, Superpairs, Starlyn-Contests, Pest Traps und Honeyhives (immer die am laengsten dauernde Hive) werden automatisch erkannt. Honey Trees melden sich nur, wenn sich Einschmieren fuer den laufenden Starlyn-Contest lohnt: alle Baeume frei, genug Restzeit und das Ziel (Standard Uncommon) noch nicht erreicht. Lore und HUD schaetzen den naechsten gebuendelten Trip und fuer welchen Contest er zaehlt. Dazu kommen optionale Ready-Erinnerungen und ein HUD.
+- `Auto Set Spawn`: Im eigenen Garden vor Befehlen wie `/warp hub`, `/hub`, `/is`, `/visit` oder `/lobby` erst `/setspawn` senden und den Befehl nach Hypixels Antwort ausfuehren; bei einer angekuendigten Server-Restart den Spawn sofort und kurz vor der Evakuierung (Sidebar-Countdown) noch einmal setzen, damit `/warp garden` dorthin zurueckfuehrt.
+- `Mining Spread`: Auf allen Mining-Inseln (Dwarven Mines mit Glacite Tunnels, Mineshafts, Crystal Hollows, Gold Mine, Deep Caverns) aufzeichnen, welche Nachbarbloecke Mining Spread mit abbaut (JSONL-Log unter `config/Xclipsen/mining-spread/`), den letzten Spread kurz markieren aus der erkannten Spread-Regel die wahrscheinlichsten Nachbarbloecke um das Fadenkreuz einfaerben und optional den naechsten besten Block samt Folgeblock empfehlen.
+- `Commissions`: Auf den Mining-Inseln eine HUD-Liste der Commissions mit Prozent und fehlenden Mithril-/Titanium-Bloecken, Highlights (Umrandung oder nur sichtbare Seiten) fuer die benoetigten Bloecke, Titanium-Cluster-Ziele fuer den Next Block Advisor und optionales Auto-Claim im /commissions-Menue.
+- `Experimentation`: Auto Experiments nach Taunahi-Vorbild auf der eigenen Private Island: Chronomatron-, Ultrasequencer- und Superpairs-Solver sowie ein Tisch-Macro (`/xclipsen experiments start`) mit optionalem Guardian-Pet und Bonus Charges.
+- `Profiles`: Befehls- und Loadout-Keybind-Sets in einem Screen unter `/xclipsen profiles` verwalten; Tasten per Klick und Tastendruck setzen, doppelte Tasten und Befehle sind erlaubt; Profile per Doppelklick aktivieren oder beim Betreten ausgewaehlter Inseln automatisch wechseln.
 - `Shard Tracker`: Hideonleaf-Shards und Drops tracken, Session/Total-HUD anzeigen, Profit pro Stunde berechnen und Bazaar-Preise vom Backend aktualisieren.
 - `HUD Editor`: HUD-Elemente verschieben, skalieren und zuruecksetzen ueber `/xclipsen hud` oder `/irc hud`.
 - `Time Changer`: clientseitige Zeit-Presets wie Day, Noon, Sunset, Night, Midnight, Sunrise und Real Time.
@@ -21,24 +31,68 @@ Aktuelle Version: `0.5.21`
 
 - `/xclipsen` - Settings oeffnen.
 - `/xclipsen hud` - HUD-Editor oeffnen.
+- `/xclipsen experiments start|stop|toggle` - Auto-Experiments-Macro am Experimentation Table starten oder stoppen (Escape stoppt ebenfalls).
+- `/xclipsen miningspread stats` - Auswertung der aufgezeichneten Mining-Spread-Breaks anzeigen (Anzahl, Durchschnitt, Lage der Treffer, haeufigste Offsets).
+- `/xclipsen miningspread reset confirm` - Gelerntes Mining-Spread-Modell loeschen; die Log-Dateien bleiben.
+- `/xclipsen visitors` - Visitor-Fortschritt und Hinweise zum Logbuch-Abgleich anzeigen.
+- `/xclipsen dev visitors status` - Visitor-Erkennung diagnostizieren (Dev-Modus erforderlich).
+- `/xclipsen dailies` - Dailies-Uebersicht oeffnen.
+- `/xclipsen dev dailies status` - Dailies-Erkennung diagnostizieren (Dev-Modus erforderlich).
+- `/xclipsen dev guirecord start|stop|status` - GUI-Aufnahme starten/stoppen: speichert jede Slot-Aenderung, jeden Klick (Spieler oder Mod), Chat und Feature-Notizen menueuebergreifend als JSON unter `config/Xclipsen/gui-scans/` (Dev-Modus und GUI Scanner erforderlich; alternativ der `Record`-Button neben `Scan GUI`).
+- `/xclipsen dev pesttimer status` - Pest-Timer-Zustand diagnostizieren (Dev-Modus erforderlich).
 - `/xclipsen dev [on|off|status]` - Lokales Mod-Backend umschalten oder Status anzeigen.
 - `/irc <nachricht>` oder `/i <nachricht>` - Nachricht ans Backend senden.
 - `/irc on|off|status|reload` - Bridge lokal steuern und Status anzeigen.
-- `/link CODE` - Minecraft-Account mit dem Backend-Linkcode verbinden.
-- `/shulkerglow on|off|toggle` - Shulker Glow schnell umschalten.
-- `/shardtracker` oder `/st` - Shard-Tracker-Status anzeigen.
-- `/shardtracker reset|resetall|toggle|on|off` - Shard-Tracker steuern.
-- `/game` - Minigame-Menue oder laufendes Match oeffnen.
-- `/game leave` - Laufendes Match bewusst verlassen und fuer beide Spieler abbrechen.
-- `/game accept <spieler>` und `/game deny <spieler>` - Spieleinladungen annehmen oder ablehnen.
+- `/xclipsen link CODE` - Minecraft-Account mit dem Backend-Linkcode verbinden.
+- `/xclipsen shulkerglow on|off|toggle` - Shulker Glow schnell umschalten.
+- `/xclipsen tracker shard [status|toggle|on|off]` - Shard-Tracker anzeigen und steuern.
+- `/xclipsen tracker shard reset session|total confirm` - Shard-Daten nach ausdruecklicher Bestaetigung zuruecksetzen.
+- `/xclipsen game` - Minigame-Menue oder laufendes Match oeffnen.
+- `/xclipsen game leave` - Laufendes Match bewusst verlassen und fuer beide Spieler abbrechen.
+- Einladungen lassen sich ueber die angezeigten Accept-/Deny-Aktionen beantworten.
 
 ## Einrichtung
 
-1. `./gradlew build`
+1. `./gradlew jar`
 2. Die erzeugte Jar aus `build/libs/` in den `mods/`-Ordner des Clients legen.
 3. Minecraft mit Fabric starten.
 4. `/xclipsen` oeffnen und die gewuenschten Module aktivieren.
 5. Optional `config/Xclipsen/config.json` bearbeiten oder `/irc reload` zum Neuladen ausfuehren.
+
+Alle Einstellungen liegen in `config/Xclipsen/config.json` und gelten fuer jeden Minecraft-Account.
+Nur accountgebundener Fortschritt (Visitor-Logbuch, angesprochene NPCs, Slayer-RNG-Meter, erledigte Dailies, letzter
+Hypixel-Status, verknuepfter Discord-Name) liegt pro Profil-UUID unter `config/Xclipsen/players/<uuid>.json`.
+Unter `config/Xclipsen/backups/` liegen taegliche Sicherungen der letzten sieben Tage, die Dateien vor der
+Umstellung auf geteilte Einstellungen (`pre-shared-config`) und unlesbare Dateien (`unreadable-*`).
+
+`./gradlew build` und `./gradlew copyPrismMods` sind lokale Deployment-Befehle. Sie koennen
+vorhandene Xclipsen-Mod-JARs in externen PrismLauncher-Instanzen loeschen und ersetzen und sind
+nicht fuer die normale Validierung vorgesehen.
+
+## Visitor Helper
+
+Unter `MISC` das Modul `Visitor Helper` aktivieren und danach alle Seiten von `Visitor's Logbook`
+oeffnen. Die sichtbaren Eintraege werden automatisch gelesen; `✔` bedeutet freigeschaltet,
+`✘` bedeutet noch gesperrt und `?` bedeutet noch unbekannt. Auch freigeschaltete Visitors mit
+null bisherigen Besuchen werden abgehakt. Der Fortschritt wird pro Minecraft-Profil-UUID gespeichert.
+
+Per Rechtsklick lassen sich ESP, Tracer, nur der naechste Tracer, Logbuch-Haken und die Anzeige
+noch ungelesener Visitors getrennt einstellen. Ungelesene Eintraege werden standardmaessig
+nicht als fehlend behandelt. Bekannte feste NPC-Positionen werden auch ausserhalb der geladenen
+Sichtweite angezeigt; NPCs mit variablen Positionen in den Crystal Hollows brauchen eine geladene
+Erkennung. NPCs ohne verlaessliche Insel-/Positionsdaten lassen sich nur vor Ort erkennen.
+Ein Links- oder Rechtsklick auf einen erkannten Visitor-NPC entfernt dessen ESP und Tracer sofort.
+Angesprochene NPCs werden pro Minecraft-Profil-UUID gespeichert und bleiben nach Inselwechseln
+oder Neustarts ausgeblendet. Freigeschaltete Logbuch-Eintraege werden ebenfalls ausgeblendet.
+Weitere Freischaltanforderungen bleiben im Logbuch sichtbar; ein Klick allein zaehlt nicht als
+vollstaendige Freischaltung. Zeigt das Logbuch noch eine unerfuellte `Talk to`-Anforderung,
+wird die Markierung beim erneuten Einlesen wieder angezeigt, damit ein nicht gezaehltes Gespraech
+wiederholt werden kann.
+
+Die gebuendelten NPC-Daten stammen aus [SkyHanni-REPO](https://github.com/hannibal002/SkyHanni-REPO/blob/0c31cc286f653605bf12f423beb90424eeee31cd/constants/Garden.json).
+Die MIT-Lizenz und Herkunft sind im JAR enthalten. Zur Fehlersuche kann der `GUI Scanner` unter
+`SYSTEM` mit aktiviertem Dev-Modus das offene Logbuch ueber `Scan GUI` nach
+`config/Xclipsen/gui-scans/` exportieren.
 
 ## Backend- und IRC-Modus
 
@@ -47,18 +101,22 @@ Der Fabric-Clientmod nutzt zwei getrennte Server:
 - Mod-Feature-Backend: standardmaessig `https://api.xclipsen.de`, per Dev-Modus lokal umschaltbar
 - IRC-Server: im IRC-Bridge-Modul konfigurierbar, z. B. dein Xclipsen-Bot-Bridge-Server
 
-1. Mod-Config in `config/Xclipsen/config.json`:
-   - `ircBridgeEnabled = true`
-   - `ircServerBaseUrl = "http://DEIN-BOT-SERVER:8765"`
+Mod-Backend-Zugangsdaten werden getrennt unter `config/Xclipsen/credentials.json` gespeichert und
+sind an Backend-Ursprung und Minecraft-Profil-UUID gebunden. Der IRC-Bearer-Token wird dafuer nicht verwendet.
+
+1. In `config/Xclipsen/config.json` setzen:
+   - `ircServerBaseUrl = "https://DEIN-BOT-SERVER"` (HTTP ist nur fuer `localhost`, `127.0.0.0/8` und `::1` erlaubt)
    - `backendAuthToken = "dein-irc-shared-secret"` (wird ausschließlich für den IRC-Server verwendet)
-2. Im Bot-Projekt `.env` setzen:
+2. Ebenfalls in `config/Xclipsen/config.json`:
+   - `ircBridgeEnabled = true`
+3. Im Bot-Projekt `.env` setzen:
    - `IRC_BRIDGE_ENABLED=true`
    - `IRC_BRIDGE_HOST=0.0.0.0`
    - `IRC_BRIDGE_PORT=8765`
    - `IRC_BRIDGE_AUTH_TOKEN=dein-shared-secret`
    - `IRC_BRIDGE_CHANNEL_ID=dein-discord-kanal`
-3. Den bestehenden Bot starten. Der Bot stellt nur den IRC-Server bereit.
-4. Das standalone Backend aus `xclipsen-mod-backend` separat starten und `api.xclipsen.de` darauf zeigen lassen.
+4. Den bestehenden Bot starten. Der Bot stellt nur den IRC-Server bereit.
+5. Das standalone Backend aus `xclipsen-mod-backend` separat starten und `api.xclipsen.de` darauf zeigen lassen.
 
 Mit `/xclipsen dev` kann zwischen dem Produktionsbackend und dem lokalen Mod-Backend unter
 `http://127.0.0.1:8765` umgeschaltet werden. Der Zustand wird in `config/Xclipsen/config.json`

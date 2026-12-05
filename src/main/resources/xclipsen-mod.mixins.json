@@ -3,9 +3,11 @@
   "package": "de.xclipsen.ircbridge.mixin",
   "compatibilityLevel": "JAVA_21",
   "client": [
+    "BossHealthOverlayAccessor",
     "ChatHudInvoker12111",
     "ChatHudMixin12111",
     "ChatScreenMixin12111",
+    "ClientClockManagerMixin",
     "ClientConnectionMixin",
     "ClientPlayerEntityMixin",
     "ClientPlayerInteractionManagerMixin",
@@ -14,14 +16,23 @@
     "EntityRendererInvoker",
     "EntityGlowMixin",
     "FoxEntityInvoker",
+    "GuiGraphicsExtractorAccessor",
     "HandledScreenAccessor",
     "HandledScreenClickMixin",
     "HandledScreenSlotRenderMixin",
     "HorseEntityInvoker",
     "InGameHudMixin",
+    "ItemInHandRendererMixin",
+    "KeyboardHandlerMixin",
+    "KeyMappingAccessor",
+    "KeyMappingMixin",
     "LivingEntityRendererMixin",
+    "LevelChunkMixin",
+    "MinecraftClientMixin",
+    "MouseHandlerMixin",
     "MooshroomEntityInvoker",
-    "ScreenHandlerSlotUpdateMixin"
+    "ScreenHandlerSlotUpdateMixin",
+    "ShizoHypixelPackRepositorySourceMixin"
   ],
   "injectors": {
     "defaultRequire": 1

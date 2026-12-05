@@ -2,14 +2,21 @@ package de.xclipsen.ircbridge
 
 import com.google.gson.Gson
 import com.google.gson.GsonBuilder
+import com.google.gson.JsonObject
 import net.fabricmc.loader.api.FabricLoader
 import org.slf4j.Logger
 import java.io.IOException
 import java.net.URI
 import java.net.URISyntaxException
+import java.nio.file.AtomicMoveNotSupportedException
 import java.nio.file.Files
 import java.nio.file.Path
+import java.nio.file.StandardCopyOption
+import java.time.LocalDate
+import java.time.LocalDateTime
+import java.time.format.DateTimeFormatter
 import java.util.Locale
+import java.util.UUID
 import kotlin.math.max
 import kotlin.math.min
 
@@ -17,62 +24,289 @@ class BridgeConfigManager(
 	private val logger: Logger,
 ) {
 	private val baseDir: Path = FabricLoader.getInstance().configDir.resolve("Xclipsen")
-	private val pathInternal: Path = baseDir.resolve("config.json")
+	private val sharedPath: Path = baseDir.resolve("config.json")
+	private val playersDir: Path = baseDir.resolve("players")
+	private val backupsDir: Path = baseDir.resolve("backups")
 	private val legacyPaths: List<Path> = listOf(
 		FabricLoader.getInstance().configDir.resolve("xclipsen-mod.json"),
 		FabricLoader.getInstance().configDir.resolve("xclipsen-irc-bridge.json"),
 	)
+	private var activeProfileId: UUID? = null
 
-	fun load(): BridgeConfig {
+	@Synchronized
+	fun load(profileId: UUID): BridgeConfig {
 		return try {
-			Files.createDirectories(pathInternal.parent)
+			Files.createDirectories(baseDir)
+			Files.createDirectories(playersDir)
 			migrateLegacyConfig()
+			activeProfileId = profileId
 
-			if (Files.notExists(pathInternal)) {
+			if (Files.notExists(sharedPath)) {
 				val defaults = normalized(BridgeConfig())
-				save(defaults)
-				logger.info("Created default config at {}", pathInternal)
+				writePlayerConfig(profileId, defaults)
+				writeSharedConfig(defaults)
+				logger.info("Created shared config at {} and account data at {}", sharedPath, playerPath(profileId))
 				defaults
 			} else {
-				Files.newBufferedReader(pathInternal).use { reader ->
-					normalized(GSON.fromJson(reader, BridgeConfig::class.java))
+				val sharedJson = readJsonObject(sharedPath)
+				if (sharedJson.schemaVersion() != CONFIG_SCHEMA_VERSION) {
+					migrateToSharedConfig(profileId, sharedJson)
 				}
+
+				val settingsJson = readJsonObject(sharedPath)
+				val playerPath = playerPath(profileId)
+				val accountJson = if (Files.exists(playerPath)) readJsonObject(playerPath) else JsonObject()
+				val merged = mergeConfig(settingsJson, accountJson)
+				val resetDraftWaypoints = merged.waypointFormatVersion != WAYPOINT_FORMAT_VERSION
+				val migratedLegacyPestEsp = migrateLegacyPestEsp(settingsJson, merged)
+				val normalized = normalized(merged)
+				if (resetDraftWaypoints || migratedLegacyPestEsp || Files.notExists(playerPath)) {
+					writePlayerConfig(profileId, normalized)
+					writeSharedConfig(normalized)
+					if (resetDraftWaypoints) logger.info("Removed incompatible draft waypoint data")
+					if (migratedLegacyPestEsp) logger.info("Migrated legacy Pest ESP configuration")
+				}
+				backupDaily()
+				normalized
 			}
-		} catch (exception: IOException) {
-			logger.error("Failed to load config {}", pathInternal, exception)
+		} catch (exception: Exception) {
+			logger.error("Failed to load config for profile {}", profileId, exception)
+			backupUnreadable(profileId)
 			normalized(BridgeConfig())
 		}
 	}
 
 	@Throws(IOException::class)
+	@Synchronized
 	fun save(config: BridgeConfig) {
-		Files.createDirectories(pathInternal.parent)
-		Files.newBufferedWriter(pathInternal).use { writer ->
-			GSON.toJson(normalized(config), writer)
-		}
+		val profileId = activeProfileId ?: throw IOException("Cannot save account data without an active profile UUID")
+		val value = normalized(config)
+		writePlayerConfig(profileId, value)
+		writeSharedConfig(value)
 	}
 
-	fun path(): Path = pathInternal
+	fun path(): Path = sharedPath
+
+	fun sharedPath(): Path = sharedPath
+
+	fun credentialPath(): Path = baseDir.resolve("credentials.json")
+
+	fun activeProfileId(): UUID? = activeProfileId
+
+	/** Patch only the visitor tracker fields so a background save cannot replace newer GUI settings. */
+	@Synchronized
+	fun saveVisitorLogbook(profileId: UUID, progress: Map<String, Boolean>, spokenTo: List<String>) {
+		val path = playerPath(profileId)
+		val player = if (Files.exists(path)) readJsonObject(path) else JsonObject()
+		player.add("visitorLogbookProgress", GSON.toJsonTree(VisitorCatalog.normalizeProgress(progress)))
+		player.add("visitorSpokenTo", GSON.toJsonTree(VisitorCatalog.normalizeSpokenTo(spokenTo)))
+		writeJsonAtomically(path, player)
+	}
+
+	/** Patch only the daily task progress so a background save cannot replace newer GUI settings. */
+	@Synchronized
+	fun saveDailiesProgress(profileId: UUID, progress: Map<String, DailyProgress>) {
+		val path = playerPath(profileId)
+		val player = if (Files.exists(path)) readJsonObject(path) else JsonObject()
+		player.add("dailiesProgress", GSON.toJsonTree(DailiesCatalog.normalizeProgress(progress)))
+		writeJsonAtomically(path, player)
+	}
 
 	fun normalize(config: BridgeConfig): BridgeConfig = normalized(config)
 
 	private fun migrateLegacyConfig() {
-		if (Files.exists(pathInternal)) {
+		if (Files.exists(sharedPath)) {
 			return
 		}
 
 		val legacyPath = legacyPaths.firstOrNull(Files::exists) ?: return
-		Files.move(legacyPath, pathInternal)
-		logger.info("Migrated legacy config {} to {}", legacyPath, pathInternal)
+		Files.move(legacyPath, sharedPath)
+		logger.info("Migrated legacy config {} to {}", legacyPath, sharedPath)
 	}
+
+	/**
+	 * Moves flat (no schema) and per-account (schema 1) configs to shared settings. The settings of the account that
+	 * is active during the update become the shared settings; every previous file is kept under `backups/`.
+	 */
+	private fun migrateToSharedConfig(profileId: UUID, sharedJson: JsonObject) {
+		val backupDir = backupsDir.resolve("pre-shared-config")
+		if (Files.notExists(backupDir)) copyConfigFiles(backupDir, includeAllPlayers = true)
+
+		val source = if (sharedJson.schemaVersion() == PER_ACCOUNT_SCHEMA_VERSION) {
+			// A first-time account has no settings yet, so fall back to the most recently saved account.
+			val playerPath = playerPath(profileId).takeIf(Files::exists) ?: newestPlayerFile()
+			val playerJson = playerPath?.let(::readJsonObject) ?: JsonObject()
+			playerJson.deepCopy().apply {
+				remove(SCHEMA_VERSION_FIELD)
+				for (field in INFRASTRUCTURE_FIELDS) sharedJson.get(field)?.let { add(field, it.deepCopy()) }
+			}
+		} else {
+			sharedJson
+		}
+		val migratedConfig = GSON.fromJson(source, BridgeConfig::class.java)
+		migrateLegacyPestEsp(source, migratedConfig)
+		val normalizedConfig = normalized(migratedConfig)
+		// Commit the shared schema last so an interrupted migration is retried safely.
+		writePlayerConfig(profileId, normalizedConfig)
+		writeSharedConfig(normalizedConfig)
+		logger.info("Migrated config to shared settings from profile {} and preserved backups at {}", profileId, backupDir)
+	}
+
+	/** Keeps one copy of the shared settings per day so a broken or unwanted config can be restored by hand. */
+	private fun backupDaily() {
+		try {
+			val dailyDir = backupsDir.resolve("daily")
+			Files.createDirectories(dailyDir)
+			val today = dailyDir.resolve("config-${LocalDate.now()}.json")
+			if (Files.exists(today)) return
+			writeJsonAtomically(today, withoutSecrets(readJsonObject(sharedPath)))
+			Files.list(dailyDir).use { files ->
+				files.filter { it.fileName.toString().matches(DAILY_BACKUP_PATTERN) }
+					.sorted(Comparator.reverseOrder())
+					.toList()
+			}.drop(DAILY_BACKUP_LIMIT).forEach(Files::deleteIfExists)
+		} catch (exception: IOException) {
+			logger.warn("Could not write the daily config backup", exception)
+		}
+	}
+
+	/** A failed load continues with defaults that the next save would write over the real files, so keep them first. */
+	private fun backupUnreadable(profileId: UUID) {
+		try {
+			val stamp = LocalDateTime.now().format(BACKUP_TIMESTAMP_FORMAT)
+			val backupDir = copyConfigFiles(backupsDir.resolve("unreadable-$stamp"), includeAllPlayers = false, profileId = profileId)
+			logger.warn("Preserved the unreadable config files at {}", backupDir)
+		} catch (exception: Exception) {
+			logger.error("Could not back up the unreadable config files", exception)
+		}
+	}
+
+	private fun copyConfigFiles(target: Path, includeAllPlayers: Boolean, profileId: UUID? = null): Path {
+		Files.createDirectories(target.resolve("players"))
+		if (Files.exists(sharedPath)) {
+			// Copy the raw bytes when the JSON itself is broken; otherwise strip the IRC token from the extra copy.
+			val sharedJson = runCatching { readJsonObject(sharedPath) }.getOrNull()
+			if (sharedJson != null) writeJsonAtomically(target.resolve(sharedPath.fileName), withoutSecrets(sharedJson))
+			else Files.copy(sharedPath, target.resolve(sharedPath.fileName), StandardCopyOption.REPLACE_EXISTING)
+		}
+		val players = if (includeAllPlayers) {
+			Files.list(playersDir).use { files -> files.filter { it.fileName.toString().endsWith(".json") }.toList() }
+		} else {
+			listOfNotNull(profileId?.let(::playerPath)?.takeIf(Files::exists))
+		}
+		players.forEach { Files.copy(it, target.resolve("players").resolve(it.fileName), StandardCopyOption.REPLACE_EXISTING) }
+		return target
+	}
+
+	private fun newestPlayerFile(): Path? =
+		Files.list(playersDir).use { files ->
+			files.filter { it.fileName.toString().endsWith(".json") }
+				.toList()
+				.maxByOrNull { Files.getLastModifiedTime(it) }
+		}
+
+	private fun withoutSecrets(value: JsonObject): JsonObject = value.deepCopy().apply { remove(SECRET_FIELD) }
+
+	private fun JsonObject.schemaVersion(): Int? = runCatching { get(SCHEMA_VERSION_FIELD)?.asInt }.getOrNull()
+
+	private fun mergeConfig(settings: JsonObject, account: JsonObject): BridgeConfig {
+		val merged = GSON.toJsonTree(BridgeConfig()).asJsonObject
+		for ((field, value) in settings.entrySet()) {
+			if (field != SCHEMA_VERSION_FIELD && field !in ACCOUNT_FIELDS) {
+				merged.add(field, value.deepCopy())
+			}
+		}
+		for (field in ACCOUNT_FIELDS) {
+			account.get(field)?.let { merged.add(field, it.deepCopy()) }
+		}
+		return GSON.fromJson(merged, BridgeConfig::class.java)
+	}
+
+	private fun migrateLegacyPestEsp(source: JsonObject, config: BridgeConfig): Boolean {
+		val legacyFieldsPresent = LEGACY_PEST_ESP_FIELDS.any(source::has)
+		if (!legacyFieldsPresent || source.booleanOrDefault(LEGACY_PEST_ESP_ENABLED, false) != true) return legacyFieldsPresent
+		val existingRules = config.espRules.orEmpty()
+		if (existingRules.any {
+			it.kind() == EspTargetKind.HYPIXEL_MOB && EspHypixelMobGroup.fromId(it.filterValue) == EspHypixelMobGroup.PESTS
+		}) return true
+		if (existingRules.size >= EspRule.MAX_RULES) {
+			logger.warn("Could not migrate enabled legacy Pest ESP because the Custom ESP rule limit was reached")
+			return true
+		}
+
+		val pestRule = EspRuleTemplate.PESTS.create().also { rule ->
+			rule.tracerEnabled = source.booleanOrDefault(LEGACY_PEST_ESP_TRACER, true)
+			rule.colorHex = ClientColor.normalize(source.stringOrNull(LEGACY_PEST_ESP_COLOR), rule.colorHex)
+		}
+		config.espRules = existingRules.toMutableList().apply { add(pestRule) }
+		config.espModuleEnabled = true
+		return true
+	}
+
+	private fun JsonObject.booleanOrDefault(field: String, fallback: Boolean): Boolean =
+		runCatching { get(field)?.asBoolean }.getOrNull() ?: fallback
+
+	private fun JsonObject.stringOrNull(field: String): String? =
+		runCatching { get(field)?.asString }.getOrNull()
+
+	private fun writeSharedConfig(config: BridgeConfig) {
+		val source = GSON.toJsonTree(config).asJsonObject
+		val output = JsonObject().apply {
+			addProperty(SCHEMA_VERSION_FIELD, CONFIG_SCHEMA_VERSION)
+			for ((field, value) in source.entrySet()) {
+				if (field !in ACCOUNT_FIELDS) {
+					add(field, value.deepCopy())
+				}
+			}
+		}
+		writeJsonAtomically(sharedPath, output)
+	}
+
+	private fun writePlayerConfig(profileId: UUID, config: BridgeConfig) {
+		val source = GSON.toJsonTree(config).asJsonObject
+		val output = JsonObject().apply {
+			addProperty(SCHEMA_VERSION_FIELD, CONFIG_SCHEMA_VERSION)
+			for (field in ACCOUNT_FIELDS) {
+				source.get(field)?.let { add(field, it.deepCopy()) }
+			}
+		}
+		writeJsonAtomically(playerPath(profileId), output)
+	}
+
+	private fun readJsonObject(path: Path): JsonObject =
+		Files.newBufferedReader(path).use { reader ->
+			GSON.fromJson(reader, JsonObject::class.java) ?: JsonObject()
+		}
+
+	private fun writeJsonAtomically(path: Path, value: JsonObject) {
+		Files.createDirectories(path.parent)
+		val temporaryPath = path.resolveSibling("${path.fileName}.tmp")
+		try {
+			Files.newBufferedWriter(temporaryPath).use { writer -> GSON.toJson(value, writer) }
+			try {
+				Files.move(
+					temporaryPath,
+					path,
+					StandardCopyOption.ATOMIC_MOVE,
+					StandardCopyOption.REPLACE_EXISTING,
+				)
+			} catch (_: AtomicMoveNotSupportedException) {
+				Files.move(temporaryPath, path, StandardCopyOption.REPLACE_EXISTING)
+			}
+		} finally {
+			Files.deleteIfExists(temporaryPath)
+		}
+	}
+
+	private fun playerPath(profileId: UUID): Path = playersDir.resolve("${profileId.toString().lowercase(Locale.ROOT)}.json")
 
 	private fun normalized(config: BridgeConfig?): BridgeConfig {
 		val value = config ?: BridgeConfig()
 		value.backendBaseUrl = MOD_BACKEND_BASE_URL
 		value.minigameBackendBaseUrl = MOD_BACKEND_BASE_URL
 		value.devBackendBaseUrl = normalizeServerBaseUrl(value.devBackendBaseUrl, DEFAULT_DEV_BACKEND_BASE_URL)
-		value.ircServerBaseUrl = normalizeServerBaseUrl(value.ircServerBaseUrl, "http://127.0.0.1:8765")
-		value.backendAuthToken = safeString(value.backendAuthToken, "change-me")
+		value.ircServerBaseUrl = normalizeConfiguredIrcServerBaseUrl(value.ircServerBaseUrl)
+		value.backendAuthToken = normalizeAuthToken(value.backendAuthToken)
 		value.linkedDiscordDisplayName = normalizedTemplate(value.linkedDiscordDisplayName, "")
 		value.ircCommandFormat = normalizedTemplate(value.ircCommandFormat, "[IRC] <%player%> %message%")
 		value.backendPollIntervalMs = max(500L, min(60_000L, value.backendPollIntervalMs))
@@ -86,18 +320,84 @@ class BridgeConfigManager(
 		value.hideonleafLostFightAlertSoundVolume = value.hideonleafLostFightAlertSoundVolume.coerceIn(0.0f, 2.0f)
 		value.hideonleafLostFightAlertSoundPitch = value.hideonleafLostFightAlertSoundPitch.coerceIn(0.1f, 2.0f)
 		value.purpleTerracottaHighlightColorHex = normalizedHexColor(value.purpleTerracottaHighlightColorHex, "#B06CFF")
+		value.duplicoEspModuleEnabled = normalizedBoolean(value.duplicoEspModuleEnabled)
+		value.hideyhoEspModuleEnabled = normalizedBoolean(value.hideyhoEspModuleEnabled)
+		value.safariEspMode = SafariEspMode.normalize(value.safariEspMode)
 		value.wormholeDepartureAlertSoundId = SoundCatalog.normalizeSoundId(value.wormholeDepartureAlertSoundId)
 		value.wormholeDepartureAlertSoundVolume = value.wormholeDepartureAlertSoundVolume.coerceIn(0.0f, 2.0f)
 		value.wormholeDepartureAlertSoundPitch = value.wormholeDepartureAlertSoundPitch.coerceIn(0.1f, 2.0f)
 		value.timeChangerMode = value.timeChangerMode.coerceIn(0, ClientTimeChanger.modeCount - 1)
 		value.autoExperimentsClickDelayMs = value.autoExperimentsClickDelayMs.coerceIn(50, 5_000)
 		value.autoExperimentsDelayVarietyMs = value.autoExperimentsDelayVarietyMs.coerceIn(0, 5_000)
+		value.highClassDiceTrackerEnabled = normalizedBoolean(value.highClassDiceTrackerEnabled)
 		value.autoExperimentsSerumCount = value.autoExperimentsSerumCount.coerceIn(0, 3)
+		value.autoExperimentsRenewalCount = value.autoExperimentsRenewalCount.coerceIn(0, 3)
 		value.dungeonDoorMode = value.dungeonDoorMode.coerceIn(0, MortDoorBarrierFeature.modeCount - 1)
-		value.pestEspColorHex = normalizedHexColor(value.pestEspColorHex, "#7CFF6B")
+		value.mousematModuleEnabled = normalizedBoolean(value.mousematModuleEnabled)
+		value.mousematAutoLockEnabled = normalizedBoolean(value.mousematAutoLockEnabled)
+		value.mousematUnlockOnHotbarChange = normalizedBoolean(value.mousematUnlockOnHotbarChange)
+		value.mousematFarmingKeybindsEnabled = normalizedBoolean(value.mousematFarmingKeybindsEnabled)
+		value.mousematFarmingKeybindsIncludeMousemat = normalizedBoolean(value.mousematFarmingKeybindsIncludeMousemat)
+		value.mousematFarmingKeybindsIncludeSunsGrasp = normalizedBoolean(value.mousematFarmingKeybindsIncludeSunsGrasp)
+		value.mousematFarmingKeybindsExcludeBarn = normalizedBoolean(value.mousematFarmingKeybindsExcludeBarn)
+		MousematFarmingKeybinds.normalizeConfig(value)
+		value.pestTimerModuleEnabled = normalizedBoolean(value.pestTimerModuleEnabled)
+		value.pestTimerWarnSeconds = value.pestTimerWarnSeconds.coerceIn(PestTimerFeature.MIN_WARN_SECONDS, PestTimerFeature.MAX_WARN_SECONDS)
+		value.pestTimerCustomCooldownEnabled = normalizedBoolean(value.pestTimerCustomCooldownEnabled)
+		value.pestTimerFinneganEnabled = normalizedBoolean(value.pestTimerFinneganEnabled)
+		// Cooldowns below the gear-only minimum are only reachable with Finnegan, so such saved values keep the perk on.
+		if (!value.pestTimerFinneganEnabled && value.pestTimerCustomCooldownSeconds < PestTimerFeature.MIN_COOLDOWN_SECONDS) {
+			value.pestTimerFinneganEnabled = true
+		}
+		value.pestTimerCustomCooldownSeconds = PestTimerFeature.normalizeCooldownSeconds(value.pestTimerCustomCooldownSeconds, value.pestTimerFinneganEnabled)
+		value.pestTimerRepeatUntilLoadout = normalizedBoolean(value.pestTimerRepeatUntilLoadout)
+		value.pestTimerHudEnabled = normalizedBoolean(value.pestTimerHudEnabled)
+		value.pestTimerTitleEnabled = normalizedBoolean(value.pestTimerTitleEnabled)
+		value.pestTimerSpawnAlertEnabled = normalizedBoolean(value.pestTimerSpawnAlertEnabled)
+		value.autoSetSpawnModuleEnabled = normalizedBoolean(value.autoSetSpawnModuleEnabled)
+		value.autoSetSpawnPlots = AutoSetSpawnFeature.normalizePlots(value.autoSetSpawnPlots)
+		value.autoSetSpawnHeights = AutoSetSpawnFeature.normalizeHeights(value.autoSetSpawnHeights)
+		value.pestTimerSoundId = SoundCatalog.normalizeSoundId(value.pestTimerSoundId)
+		value.pestTimerSoundVolume = value.pestTimerSoundVolume.takeIf(Float::isFinite)?.coerceIn(0.0f, 2.0f) ?: 1.0f
+		value.pestTimerSoundPitch = value.pestTimerSoundPitch.takeIf(Float::isFinite)?.coerceIn(0.1f, 2.0f) ?: 1.0f
+		value.visitorHelperModuleEnabled = normalizedBoolean(value.visitorHelperModuleEnabled)
+		value.visitorHelperEspEnabled = normalizedBoolean(value.visitorHelperEspEnabled)
+		value.visitorHelperTracerEnabled = normalizedBoolean(value.visitorHelperTracerEnabled)
+		value.visitorHelperNearestTracerOnly = normalizedBoolean(value.visitorHelperNearestTracerOnly)
+		value.visitorHelperLogbookChecksEnabled = normalizedBoolean(value.visitorHelperLogbookChecksEnabled)
+		value.visitorHelperIncludeUnknown = normalizedBoolean(value.visitorHelperIncludeUnknown)
+		value.visitorLogbookProgress = VisitorCatalog.normalizeProgress(value.visitorLogbookProgress)
+		value.visitorSpokenTo = VisitorCatalog.normalizeSpokenTo(value.visitorSpokenTo)
+		value.waypointsModuleEnabled = normalizedBoolean(value.waypointsModuleEnabled)
+		if (value.waypointFormatVersion != WAYPOINT_FORMAT_VERSION) {
+			value.waypointGroups = mutableListOf()
+			value.waypointFormatVersion = WAYPOINT_FORMAT_VERSION
+		}
+		value.waypointGroups = WaypointFeature.normalizeGroups(value.waypointGroups)
+		value.waypointDefaultType = XclipsenWaypointType.from(value.waypointDefaultType).serializedName
+		value.waypointRenderLine = normalizedBoolean(value.waypointRenderLine)
+		value.waypointLineColorHex = normalizedHexColor(value.waypointLineColorHex, "#00FF00")
+		value.waypointLineAlpha = value.waypointLineAlpha.takeIf(Float::isFinite)?.coerceIn(0.0f, 1.0f) ?: 1.0f
+		value.waypointLineWidth = value.waypointLineWidth.takeIf(Float::isFinite)?.coerceIn(1.0f, 15.0f) ?: 5.0f
+		value.waypointAllowSkipping = normalizedBoolean(value.waypointAllowSkipping)
+		value.waypointAllowGoingBackwards = normalizedBoolean(value.waypointAllowGoingBackwards)
+		value.waypointActivationRadius = value.waypointActivationRadius.takeIf(Float::isFinite)?.coerceIn(1.0f, 10.0f) ?: 2.0f
+		value.waypointChatEnabled = normalizedBoolean(value.waypointChatEnabled)
+		value.espModuleEnabled = normalizedBoolean(value.espModuleEnabled)
+		value.espRules = EspRule.normalizeRules(value.espRules)
+		value.espCategories = EspCategory.normalize(value.espCategories, value.espRules)
+		value.espRules = EspCategory.ordered(value.espRules, value.espCategories)
 		value.mobModelEntityType = normalizeEntityTypeId(value.mobModelEntityType)
 		value.mobModelVariant = normalizeMobModelVariant(value.mobModelVariant)
 		value.mobModelScale = value.mobModelScale.coerceIn(0.25f, 4.0f)
+		value.itemUpdateFixModuleEnabled = normalizedBoolean(value.itemUpdateFixModuleEnabled)
+		value.guiScannerModuleEnabled = normalizedBoolean(value.guiScannerModuleEnabled)
+		value.profilesModuleEnabled = normalizedBoolean(value.profilesModuleEnabled)
+		value.profilesAutoCloseLoadoutMenu = normalizedBoolean(value.profilesAutoCloseLoadoutMenu)
+		value.profilesPreventLoadoutReopen = normalizedBoolean(value.profilesPreventLoadoutReopen)
+		value.profilesHudEnabled = normalizedBoolean(value.profilesHudEnabled)
+		ProfilesFeature.normalizeConfig(value)
+		value.shizoPackCompatibilityModuleEnabled = normalizedBoolean(value.shizoPackCompatibilityModuleEnabled)
 		value.customCrosshairPattern = CustomCrosshairFeature.normalizePattern(value.customCrosshairPattern)
 		value.silentDisconnectLastStatus = normalizeSilentDisconnectStatus(value.silentDisconnectLastStatus)
 		value.dungeonAutoKickFloor = normalizeDungeonAutoKickFloor(value.dungeonAutoKickFloor)
@@ -107,13 +407,30 @@ class BridgeConfigManager(
 		value.pickaxeAbilityCooldownAlertSoundId = SoundCatalog.normalizeSoundId(value.pickaxeAbilityCooldownAlertSoundId)
 		value.pickaxeAbilityCooldownAlertSoundVolume = value.pickaxeAbilityCooldownAlertSoundVolume.coerceIn(0.0f, 2.0f)
 		value.pickaxeAbilityCooldownAlertSoundPitch = value.pickaxeAbilityCooldownAlertSoundPitch.coerceIn(0.1f, 2.0f)
+		value.pickobulusHelperModuleEnabled = normalizedBoolean(value.pickobulusHelperModuleEnabled)
+		value.miningSpreadModuleEnabled = normalizedBoolean(value.miningSpreadModuleEnabled)
+		value.miningSpreadRecordEnabled = normalizedBoolean(value.miningSpreadRecordEnabled)
+		value.miningSpreadShowLastEnabled = normalizedBoolean(value.miningSpreadShowLastEnabled)
+		value.miningSpreadPreviewEnabled = normalizedBoolean(value.miningSpreadPreviewEnabled)
+		value.miningSpreadAdvisorEnabled = normalizedBoolean(value.miningSpreadAdvisorEnabled)
+		value.commissionsModuleEnabled = normalizedBoolean(value.commissionsModuleEnabled)
+		value.commissionsHudEnabled = normalizedBoolean(value.commissionsHudEnabled)
+		value.commissionsHighlightEnabled = normalizedBoolean(value.commissionsHighlightEnabled)
+		value.commissionsAutoClaimEnabled = normalizedBoolean(value.commissionsAutoClaimEnabled)
+		value.commissionsAdvisorEnabled = normalizedBoolean(value.commissionsAdvisorEnabled)
+		value.commissionsHudShowLeft = normalizedBoolean(value.commissionsHudShowLeft)
+		value.commissionsHudHideDone = normalizedBoolean(value.commissionsHudHideDone)
+		value.commissionsHighlightMithril = normalizedBoolean(value.commissionsHighlightMithril)
+		value.commissionsHighlightTitanium = normalizedBoolean(value.commissionsHighlightTitanium)
+		value.commissionsTitaniumWait = normalizedBoolean(value.commissionsTitaniumWait)
+		value.commissionsFaceOverlay = normalizedBoolean(value.commissionsFaceOverlay)
+		value.miningSpreadAdvisorTracer = normalizedBoolean(value.miningSpreadAdvisorTracer)
+		value.miningSpreadAdvisorFollowUp = normalizedBoolean(value.miningSpreadAdvisorFollowUp)
+		value.miningSpreadAdvisorFaceOverlay = normalizedBoolean(value.miningSpreadAdvisorFaceOverlay)
 		value.chimeraBookDropEffectsSoundId = SoundCatalog.normalizeSoundId(value.chimeraBookDropEffectsSoundId)
 		value.chimeraBookDropEffectsSoundVolume = value.chimeraBookDropEffectsSoundVolume.coerceIn(0.0f, 2.0f)
 		value.chimeraBookDropEffectsSoundPitch = value.chimeraBookDropEffectsSoundPitch.coerceIn(0.1f, 2.0f)
 		value.pickaxeAbilityCooldownAlertText = normalizedTemplate(value.pickaxeAbilityCooldownAlertText, PickaxeAbilityCooldownFeature.DEFAULT_ALERT_TEXT)
-		value.chimeraBookDropEffectsSoundId = SoundCatalog.normalizeSoundId(value.chimeraBookDropEffectsSoundId)
-		value.chimeraBookDropEffectsSoundVolume = value.chimeraBookDropEffectsSoundVolume.coerceIn(0.0f, 2.0f)
-		value.chimeraBookDropEffectsSoundPitch = value.chimeraBookDropEffectsSoundPitch.coerceIn(0.1f, 2.0f)
 		value.fireFreezeCircleColorHex = normalizedHexColor(value.fireFreezeCircleColorHex, "#00F5FF")
 		value.fireFreezeCircleLineWidth = value.fireFreezeCircleLineWidth.coerceIn(1.0f, 8.0f)
 		value.fireFreezeRefreezeAlertSoundId = SoundCatalog.normalizeSoundId(value.fireFreezeRefreezeAlertSoundId)
@@ -122,14 +439,28 @@ class BridgeConfigManager(
 		value.mineshaftAutoWarpCorpseRule = normalizedTemplate(value.mineshaftAutoWarpCorpseRule, "")
 		value.mineshaftAutoWarpDelayMs = value.mineshaftAutoWarpDelayMs.coerceIn(500L, 30_000L)
 		value.mineshaftAutoWarpWindowMs = value.mineshaftAutoWarpWindowMs.coerceIn(5_000L, 60_000L)
-		value.slayerBlazeAutoDaggerEnabled = normalizedBoolean(value.slayerBlazeAutoDaggerEnabled)
-		value.slayerBlazeAutoDaggerDelayMaxTicks = value.slayerBlazeAutoDaggerDelayMaxTicks.coerceIn(2, 5)
-		value.slayerBlazeAutoDaggerResetAfterBossEnabled = normalizedBoolean(value.slayerBlazeAutoDaggerResetAfterBossEnabled)
-		value.slayerBlazeAutoDaggerDebugEnabled = normalizedBoolean(value.slayerBlazeAutoDaggerDebugEnabled)
+		value.slayerRngMeterDisplayEnabled = normalizedBoolean(value.slayerRngMeterDisplayEnabled)
+		value.slayerRngMeterOptimalRemovalEnabled = normalizedBoolean(value.slayerRngMeterOptimalRemovalEnabled)
+		value.slayerRngMeterCompactMode = normalizedBoolean(value.slayerRngMeterCompactMode)
+		value.slayerRngMeterUseMagicFind = normalizedBoolean(value.slayerRngMeterUseMagicFind)
+		value.slayerRngMeterMagicFind = value.slayerRngMeterMagicFind.coerceIn(0, 900)
+		value.slayerRngMeterActiveSlayer = normalizedShortKey(value.slayerRngMeterActiveSlayer)
+		value.slayerRngMeterState = (value.slayerRngMeterState ?: mutableMapOf())
+			.mapKeys { entry -> normalizedShortKey(entry.key) }
+			.filterKeys { it.isNotBlank() }
+			.mapValues { entry -> normalizeSlayerRngMeterState(entry.value) }
+			.toMutableMap()
+		value.slayerRngMeterWikiCacheUpdatedAtMs = value.slayerRngMeterWikiCacheUpdatedAtMs.coerceAtLeast(0L)
+		value.slayerRngMeterWikiCache = (value.slayerRngMeterWikiCache ?: mutableMapOf())
+			.mapKeys { entry -> normalizedShortKey(entry.key) }
+			.filterKeys { it.isNotBlank() }
+			.mapValues { entry -> normalizeSlayerRngMeterDropCache(entry.value) }
+			.toMutableMap()
 		value.slayerSpawnAnnouncerText = normalizedTemplate(value.slayerSpawnAnnouncerText, SlayerFeature.DEFAULT_ANNOUNCER_TEXT)
 		value.slayerSpawnAnnouncerSoundId = SoundCatalog.normalizeSoundId(value.slayerSpawnAnnouncerSoundId)
 		value.slayerSpawnAnnouncerSoundVolume = value.slayerSpawnAnnouncerSoundVolume.coerceIn(0.0f, 2.0f)
 		value.slayerSpawnAnnouncerSoundPitch = value.slayerSpawnAnnouncerSoundPitch.coerceIn(0.1f, 2.0f)
+		DailiesCatalog.normalizeConfig(value)
 		return value
 	}
 
@@ -147,6 +478,36 @@ class BridgeConfigManager(
 		}
 
 		return if (candidate.length > 256) candidate.substring(0, 256) else candidate
+	}
+
+	private fun normalizedShortKey(value: String?): String {
+		val candidate = safeString(value, "")
+			.replace('\r', ' ')
+			.replace('\n', ' ')
+			.replace(Regex("\\s+"), " ")
+			.trim()
+		return if (candidate.length > 96) candidate.substring(0, 96) else candidate
+	}
+
+	private fun normalizeSlayerRngMeterState(value: SlayerRngMeterState?): SlayerRngMeterState {
+		val state = value ?: SlayerRngMeterState()
+		state.currentMeter = state.currentMeter.coerceAtLeast(-1L)
+		state.gainPerBoss = state.gainPerBoss.coerceAtLeast(-1L)
+		state.goalNeeded = state.goalNeeded.coerceAtLeast(-1L)
+		state.itemGoal = normalizedShortKey(state.itemGoal)
+		state.lastSelectedItemGoal = normalizedShortKey(state.lastSelectedItemGoal)
+		state.oddsPercent = state.oddsPercent.takeIf { it.isFinite() }?.coerceIn(-1.0, 100.0) ?: -1.0
+		state.lastSelectedOddsPercent = state.lastSelectedOddsPercent.takeIf { it.isFinite() }?.coerceIn(-1.0, 100.0) ?: -1.0
+		return state
+	}
+
+	private fun normalizeSlayerRngMeterDropCache(value: SlayerRngMeterDropCache?): SlayerRngMeterDropCache {
+		val cache = value ?: SlayerRngMeterDropCache()
+		cache.slayer = normalizedShortKey(cache.slayer)
+		cache.item = normalizedShortKey(cache.item)
+		cache.oddsPercent = cache.oddsPercent.takeIf { it.isFinite() }?.coerceIn(-1.0, 100.0) ?: -1.0
+		cache.goalNeeded = cache.goalNeeded.coerceAtLeast(-1L)
+		return cache
 	}
 
 	private fun normalizeServerBaseUrl(value: String?, fallback: String): String {
@@ -185,12 +546,21 @@ class BridgeConfigManager(
 		}
 	}
 
-	private fun normalizedHexColor(value: String?, fallback: String): String {
-		val candidate = safeString(value, fallback).trim().removePrefix("#")
-		if (!HEX_COLOR_PATTERN.matches(candidate)) {
-			return fallback
+	private fun normalizeConfiguredIrcServerBaseUrl(value: String?): String {
+		val candidate = safeString(value, "http://127.0.0.1:8765").trim()
+		return normalizeIrcServerBaseUrl(candidate) ?: ""
+	}
+
+	private fun normalizeAuthToken(value: String?): String {
+		val candidate = safeString(value, "change-me").trim()
+		if (!isValidIrcAuthToken(candidate)) {
+			return ""
 		}
-		return "#${candidate.uppercase(Locale.ROOT)}"
+		return candidate
+	}
+
+	private fun normalizedHexColor(value: String?, fallback: String): String {
+		return ClientColor.normalize(value, fallback)
 	}
 
 	private fun normalizeEntityTypeId(value: String?): String {
@@ -234,13 +604,72 @@ class BridgeConfigManager(
 	companion object {
 		const val MOD_BACKEND_BASE_URL = "https://api.xclipsen.de"
 		const val DEFAULT_DEV_BACKEND_BASE_URL = "http://127.0.0.1:8765"
+		private const val SCHEMA_VERSION_FIELD = "schemaVersion"
+		private const val LEGACY_PEST_ESP_ENABLED = "pestEspModuleEnabled"
+		private const val LEGACY_PEST_ESP_COLOR = "pestEspColorHex"
+		private const val LEGACY_PEST_ESP_TRACER = "pestEspTracerEnabled"
+		private val LEGACY_PEST_ESP_FIELDS = setOf(LEGACY_PEST_ESP_ENABLED, LEGACY_PEST_ESP_COLOR, LEGACY_PEST_ESP_TRACER)
+		/** Schema 1 kept every setting per account; schema 2 shares settings and keeps only [ACCOUNT_FIELDS] per account. */
+		private const val PER_ACCOUNT_SCHEMA_VERSION = 1
+		private const val CONFIG_SCHEMA_VERSION = 2
+		private const val SECRET_FIELD = "backendAuthToken"
+		private const val DAILY_BACKUP_LIMIT = 7
+		private val DAILY_BACKUP_PATTERN = Regex("config-\\d{4}-\\d{2}-\\d{2}\\.json")
+		private val BACKUP_TIMESTAMP_FORMAT: DateTimeFormatter = DateTimeFormatter.ofPattern("yyyyMMdd-HHmmss")
+		const val WAYPOINT_FORMAT_VERSION = 1
 		private val GSON: Gson = GsonBuilder().setPrettyPrinting().create()
-		private val HEX_COLOR_PATTERN = Regex("[0-9a-fA-F]{6}")
+		/** Progress that belongs to one Minecraft account and stays in `players/<uuid>.json`. */
+		private val ACCOUNT_FIELDS = setOf(
+			"visitorLogbookProgress",
+			"visitorSpokenTo",
+			"slayerRngMeterState",
+			"silentDisconnectLastStatus",
+			"silentDisconnectRestorePending",
+			"linkedDiscordDisplayName",
+			"dailiesProgress",
+		)
+		/** Installation settings that already lived in the shared file before settings were shared. */
+		private val INFRASTRUCTURE_FIELDS = setOf(
+			"backendBaseUrl",
+			"minigameBackendBaseUrl",
+			"devModeEnabled",
+			"devBackendBaseUrl",
+			"ircServerBaseUrl",
+			"backendAuthToken",
+			"backendPollIntervalMs",
+			"checkForUpdatesEnabled",
+			"autoUpdateEnabled",
+			"ircCommandFormat",
+		)
 		private val ENTITY_TYPE_PATTERN = Regex("[a-z0-9_.-]+:[a-z0-9_/.-]+")
 		private val SILENT_DISCONNECT_STATUSES = setOf("online", "busy", "away", "offline")
 		private val DUNGEON_AUTOKICK_FLOORS = setOf("1", "2", "3", "4", "5", "6", "7")
 	}
 }
+
+fun normalizeIrcServerBaseUrl(value: String): String? {
+	return try {
+		val uri = URI.create(value)
+		val scheme = uri.scheme?.lowercase(Locale.ROOT) ?: return null
+		val host = uri.host?.lowercase(Locale.ROOT) ?: return null
+		if (scheme != "https" && !(scheme == "http" && isLoopbackHost(host))) return null
+		if (uri.userInfo != null || uri.rawPath.orEmpty().isNotEmpty() && uri.rawPath != "/" || uri.rawQuery != null || uri.rawFragment != null) return null
+		if (uri.port == 0 || uri.port > 65_535) return null
+		URI(scheme, null, host, uri.port, null, null, null).toString().removeSuffix("/")
+	} catch (_: IllegalArgumentException) {
+		null
+	} catch (_: URISyntaxException) {
+		null
+	}
+}
+
+private fun isLoopbackHost(host: String): Boolean =
+	host == "localhost" || host == "::1" || host.split('.').let { parts ->
+		parts.size == 4 && parts[0] == "127" && parts.all { part -> part.toIntOrNull() in 0..255 }
+	}
+
+fun isValidIrcAuthToken(value: String): Boolean =
+	value.isNotBlank() && value.length <= 512 && value.none { it.isISOControl() }
 
 fun activeModBackendBaseUrl(config: BridgeConfig): String =
 	if (config.devModeEnabled) config.devBackendBaseUrl else BridgeConfigManager.MOD_BACKEND_BASE_URL
