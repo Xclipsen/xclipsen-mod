@@ -849,6 +849,7 @@ class XclipsenConfigScreen(
 			ConfigSection.WORMHOLE_FINDER -> drawWormholeFinderSettings(context, contentMenu, mouseX, mouseY)
 			ConfigSection.AUTO_SPRINT -> drawAutoSprintSettings(context, contentMenu, mouseX, mouseY)
 			ConfigSection.TIME_CHANGER -> drawTimeChangerSettings(context, contentMenu, mouseX, mouseY)
+			ConfigSection.LUNAR_COSMETICS -> drawLunarCosmeticsSettings(context, contentMenu, mouseX, mouseY)
 			ConfigSection.AUCTION_HOUSE -> drawAuctionHouseSettings(context, contentMenu, mouseX, mouseY)
 			ConfigSection.SLAYER -> drawSlayerSettings(context, contentMenu, mouseX, mouseY)
 			ConfigSection.PEST_ESP -> drawPestEspSettings(context, contentMenu, mouseX, mouseY)
@@ -1036,6 +1037,12 @@ class XclipsenConfigScreen(
 
 	private fun drawInventoryPreviewSettings(context: GuiGraphics, menu: Bounds, mouseX: Int, mouseY: Int) {
 		drawToggleSetting(context, inventoryPreviewShowArmorBounds(menu), "Show Armor", workingCopy.inventoryPreviewShowArmor, mouseX, mouseY)
+	}
+
+	private fun drawLunarCosmeticsSettings(context: GuiGraphics, menu: Bounds, mouseX: Int, mouseY: Int) {
+		drawOptionSetting(context, settingRowBounds(menu, 0, SETTING_HEIGHT), "Animation FPS", workingCopy.lunarCosmeticsAnimationFps.toString(), mouseX, mouseY)
+		drawButtonSetting(context, settingRowBounds(menu, 1, SETTING_HEIGHT), "Open Wardrobe", mouseX, mouseY)
+		drawButtonSetting(context, settingRowBounds(menu, 2, SETTING_HEIGHT), "Import Lunar ZIP", mouseX, mouseY)
 	}
 
 	private fun drawCrosshairSettings(context: GuiGraphics, menu: Bounds, mouseX: Int, mouseY: Int) {
@@ -1644,6 +1651,7 @@ class XclipsenConfigScreen(
 			ConfigSection.WORMHOLE_FINDER -> if (soundDropdownOpen) WORMHOLE_POPUP_WITH_DROPDOWN_HEIGHT else WORMHOLE_POPUP_HEIGHT
 			ConfigSection.AUTO_SPRINT -> 160
 			ConfigSection.TIME_CHANGER -> TIME_CHANGER_POPUP_HEIGHT
+			ConfigSection.LUNAR_COSMETICS -> 150
 			ConfigSection.AUCTION_HOUSE -> AUCTION_HOUSE_POPUP_HEIGHT
 			ConfigSection.SLAYER -> slayerPopupHeight()
 			ConfigSection.PEST_ESP -> PEST_ESP_POPUP_HEIGHT
@@ -1842,6 +1850,24 @@ class XclipsenConfigScreen(
 			readWorkingCopyFromFields(updateStatus = false)
 			workingCopy.shulkerGlowEnabled = !workingCopy.shulkerGlowEnabled
 			return true
+		}
+		if (section == ConfigSection.LUNAR_COSMETICS) {
+			when {
+				settingRowBounds(menu, 0, SETTING_HEIGHT).contains(mouseX, mouseY) -> {
+					val options = listOf(10, 20, 30, 45, 60)
+					workingCopy.lunarCosmeticsAnimationFps = options[(options.indexOf(workingCopy.lunarCosmeticsAnimationFps) + 1) % options.size]
+					return true
+				}
+				settingRowBounds(menu, 1, SETTING_HEIGHT).contains(mouseX, mouseY) -> {
+					saveModuleState()
+					minecraft.setScreen(LunarCosmeticsScreen(this, workingCopy, ::saveModuleState))
+					return true
+				}
+				settingRowBounds(menu, 2, SETTING_HEIGHT).contains(mouseX, mouseY) -> {
+					minecraft.setScreen(LunarCosmeticImportScreen(this))
+					return true
+				}
+			}
 		}
 
 		if (section == ConfigSection.IRC_BRIDGE && ircTestConnectionBounds(menu).contains(mouseX, mouseY)) {
@@ -3783,6 +3809,7 @@ class XclipsenConfigScreen(
 		WORMHOLE_FINDER("Wormhole Finder", "Shows a water-surface ring and tracer for the active wormhole.", ConfigCategory.MISC, enabledGetter = { it.wormholeFinderModuleEnabled }, enabledSetter = { c, v -> c.wormholeFinderModuleEnabled = v }),
 		AUTO_SPRINT("Auto Sprint", "Automatically starts sprinting while moving forward.", ConfigCategory.MISC, enabledGetter = { it.autoSprintModuleEnabled }, enabledSetter = { c, v -> c.autoSprintModuleEnabled = v }),
 		TIME_CHANGER("Time Changer", "Client-side world time presets.", ConfigCategory.MODULES, enabledGetter = { it.timeChangerEnabled }, enabledSetter = { c, v -> c.timeChangerEnabled = v }),
+		LUNAR_COSMETICS("Lunar Cosmetics", "Import local Lunar cosmetic ZIPs, choose capes, wings, hats and pets, and control animation FPS. Available on every world and server.", ConfigCategory.MODULES, enabledGetter = { it.lunarCosmeticsModuleEnabled }, enabledSetter = { c, v -> c.lunarCosmeticsModuleEnabled = v }),
 		AUCTION_HOUSE("Auction House", "Copies BIN underbids and tracks High Class Dice LBIN sell signals.", ConfigCategory.MODULES, enabledGetter = { it.auctionHouseModuleEnabled }, enabledSetter = { c, v -> c.auctionHouseModuleEnabled = v }),
 		SLAYER("Slayer", "Slayer helpers including Blaze boss phase displays and Autopet spawn announcements.", ConfigCategory.MODULES, enabledGetter = { it.slayerModuleEnabled }, enabledSetter = { c, v -> c.slayerModuleEnabled = v }),
 		PEST_ESP("Pest ESP", "Highlights named Garden pests through walls.", ConfigCategory.MISC, enabledGetter = { it.pestEspModuleEnabled }, enabledSetter = { c, v -> c.pestEspModuleEnabled = v }),

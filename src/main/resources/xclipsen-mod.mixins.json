@@ -22,6 +22,8 @@
     "InGameHudMixin",
     "ItemInHandRendererMixin",
     "LivingEntityRendererMixin",
+    "LunarAvatarRendererMixin",
+    "LunarLivingRendererInvoker",
     "MooshroomEntityInvoker",
     "ScreenHandlerSlotUpdateMixin"
   ],

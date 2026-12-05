@@ -16,12 +16,15 @@ Aktuelle Version: `1.0.1`
 - `Shard Tracker`: Hideonleaf-Shards und Drops tracken, Session/Total-HUD anzeigen, Profit pro Stunde berechnen und Bazaar-Preise vom Backend aktualisieren.
 - `HUD Editor`: HUD-Elemente verschieben, skalieren und zuruecksetzen ueber `/xclipsen hud` oder `/irc hud`.
 - `Time Changer`: clientseitige Zeit-Presets wie Day, Noon, Sunset, Night, Midnight, Sunrise und Real Time.
+- `Lunar Cosmetics`: lokale Lunar-ZIPs importieren und Capes, Wings, Hats oder Pets mit Vorschau auswaehlen. Verfuegbar auf allen Servern und Welten; [Import und Bedienung](docs/lunar-cosmetics.md).
 - `Minigames`: echte lokal erzeugte Vanilla-Chest- und Sign-Screens mit Tic-Tac-Toe gegen KI und autoritativem Backend-Multiplayer, ohne Inventar- oder Sign-Pakete an den Minecraft-Server.
 
 ## Commands
 
 - `/xclipsen` - Settings oeffnen.
 - `/xclipsen hud` - HUD-Editor oeffnen.
+- `/xclipsen cosmetics` - Lunar-Wardrobe oeffnen.
+- `/xclipsen dev cosmetics status` - Lunar-Import und Render-Status im Entwicklungsmodus anzeigen.
 - `/xclipsen dev [on|off|status]` - Lokales Mod-Backend umschalten oder Status anzeigen.
 - `/irc <nachricht>` oder `/i <nachricht>` - Nachricht ans Backend senden.
 - `/irc on|off|status|reload` - Bridge lokal steuern und Status anzeigen.

@@ -104,6 +104,10 @@ class BridgeConfig {
 	@JvmField var autoSprintDisableWhenFullySubmerged: Boolean = true
 	@JvmField var timeChangerEnabled: Boolean = false
 	@JvmField var timeChangerMode: Int = 0
+	@JvmField var lunarCosmeticsModuleEnabled: Boolean = false
+	@JvmField var lunarCosmeticsAnimationFps: Int = 30
+	@JvmField var lunarCosmeticsSelections: MutableMap<String, String> = mutableMapOf()
+	@JvmField var lunarCosmeticsVariants: MutableMap<String, String> = mutableMapOf()
 	@JvmField var auctionHouseModuleEnabled: Boolean = false
 	@JvmField var auctionHouseAutoCopyUnderbidEnabled: Boolean = true
 	@JvmField var highClassDiceTrackerEnabled: Boolean = false
@@ -260,6 +264,10 @@ class BridgeConfig {
 		it.autoSprintDisableWhenFullySubmerged = autoSprintDisableWhenFullySubmerged
 		it.timeChangerEnabled = timeChangerEnabled
 		it.timeChangerMode = timeChangerMode
+		it.lunarCosmeticsModuleEnabled = lunarCosmeticsModuleEnabled
+		it.lunarCosmeticsAnimationFps = lunarCosmeticsAnimationFps
+		it.lunarCosmeticsSelections = lunarCosmeticsSelections.toMutableMap()
+		it.lunarCosmeticsVariants = lunarCosmeticsVariants.toMutableMap()
 		it.auctionHouseModuleEnabled = auctionHouseModuleEnabled
 		it.auctionHouseAutoCopyUnderbidEnabled = auctionHouseAutoCopyUnderbidEnabled
 		it.highClassDiceTrackerEnabled = highClassDiceTrackerEnabled

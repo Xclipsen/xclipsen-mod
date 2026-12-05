@@ -53,6 +53,7 @@ class XclipsenIrcBridgeClient : ClientModInitializer {
 	override fun onInitializeClient() {
 		instance = this
 		config = configManager.load(Minecraft.getInstance().user.profileId)
+		LunarCosmeticsFeature.initialize(config)
 		LocationTracker.init()
 		minigameController.initialize()
 		HideonleafShardTracker.init()
@@ -80,6 +81,7 @@ class XclipsenIrcBridgeClient : ClientModInitializer {
 			SlayerFeature.shutdown()
 			AuctionHouseUnderbidFeature.shutdown()
 			ModUpdateChecker.shutdown()
+			LunarCosmeticsFeature.shutdown()
 			ircSendExecutor.shutdownNow()
 		}
 		ClientTickEvents.END_CLIENT_TICK.register(::handleEndTick)
@@ -151,6 +153,10 @@ class XclipsenIrcBridgeClient : ClientModInitializer {
 					.executes(::openConfigScreen)
 					.then(ClientCommandManager.literal("config").executes(::openConfigScreen))
 					.then(ClientCommandManager.literal("settings").executes(::openConfigScreen))
+					.then(ClientCommandManager.literal("cosmetics").executes {
+						openLunarCosmeticsEditorScreen(Minecraft.getInstance().screen)
+						1
+					})
 					.then(ClientCommandManager.literal("hud").executes(::openHudEditor))
 					.then(
 						ClientCommandManager.literal("game")
@@ -243,6 +249,7 @@ class XclipsenIrcBridgeClient : ClientModInitializer {
 							.then(devStatusCommand("mobmodel", MobModelFeature::statusLine))
 							.then(devStatusCommand("silentdisconnect") { SilentDisconnectFeature.statusLine(config) })
 							.then(devStatusCommand("updater", ModUpdateChecker::statusLine))
+							.then(devStatusCommand("cosmetics", LunarCosmeticsFeature::statusLine))
 							.then(devStatusCommand("slayer") { SlayerFeature.statusLine(config) })
 							.then(devStatusCommand("chimera", ChimeraBookDropEffectsFeature::statusLine))
 							.then(devStatusCommand("shulkerglow") { if (config.shulkerGlowEnabled) "Enabled" else "Disabled" })
@@ -296,6 +303,7 @@ class XclipsenIrcBridgeClient : ClientModInitializer {
 	fun saveAndApplyConfig(config: BridgeConfig) {
 		configManager.save(config)
 		this.config = config
+		LunarCosmeticsFeature.onConfigChanged(config)
 		applyBackendBridgeConfig()
 		minigameController.onConfigChanged()
 		ModUpdateChecker.onConfigChanged()
@@ -483,6 +491,7 @@ class XclipsenIrcBridgeClient : ClientModInitializer {
 
 		ChimeraBookDropEffectsFeature.onTick()
 		LocationTracker.onTick(client)
+		LunarCosmeticsFeature.onTick(client)
 		HideonleafShardTracker.onTick()
 		AuctionHouseUnderbidFeature.onTick(client)
 		MortDoorBarrierFeature.onTick(client)
@@ -538,6 +547,7 @@ class XclipsenIrcBridgeClient : ClientModInitializer {
 			minigameController.onDisconnect()
 			backendBridge.stop()
 			config = configManager.load(profileId)
+			LunarCosmeticsFeature.onConfigChanged(config)
 			incomingBridgeMessagesEnabled = true
 			ircChatModeExpiresAt = 0L
 			recentCoopRelays.clear()
@@ -557,6 +567,7 @@ class XclipsenIrcBridgeClient : ClientModInitializer {
 	private fun resetPlayerRuntimeState(playDisconnect: Boolean) {
 		ServerTickTracker.reset()
 		LocationTracker.reset()
+		LunarCosmeticsFeature.onWorldChange()
 		CorpseEspFeature.onDisconnect()
 		M5Feature.onWorldChange()
 		MobModelFeature.onDisconnect()
@@ -597,6 +608,11 @@ class XclipsenIrcBridgeClient : ClientModInitializer {
 		openHudEditor(Minecraft.getInstance(), parent)
 	}
 
+	fun openLunarCosmeticsEditorScreen(parent: Screen?) {
+		val settings = config.copy()
+		Minecraft.getInstance().setScreen(LunarCosmeticsScreen(parent, settings) { saveAndApplyConfig(settings) })
+	}
+
 	private fun openHudEditor(client: Minecraft?, parent: Screen?) {
 		if (client == null) {
 			return
@@ -614,6 +630,7 @@ class XclipsenIrcBridgeClient : ClientModInitializer {
 
 	private fun reloadConfig(context: CommandContext<FabricClientCommandSource>): Int {
 		config = configManager.load(Minecraft.getInstance().user.profileId)
+		LunarCosmeticsFeature.onConfigChanged(config)
 		applyBackendBridgeConfig()
 		HighClassDiceTrackerFeature.onConfigChanged()
 		context.source.sendFeedback(Component.literal("IRC bridge config reloaded: ${configManager.path()}"))
