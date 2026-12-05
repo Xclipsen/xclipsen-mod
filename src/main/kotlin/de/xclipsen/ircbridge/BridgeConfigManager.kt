@@ -3,6 +3,7 @@ package de.xclipsen.ircbridge
 import com.google.gson.Gson
 import com.google.gson.GsonBuilder
 import com.google.gson.JsonObject
+import de.xclipsen.ircbridge.hideonleaf.HideonleafTargets
 import net.fabricmc.loader.api.FabricLoader
 import org.slf4j.Logger
 import java.io.IOException
@@ -319,6 +320,7 @@ class BridgeConfigManager(
 		value.hideonleafLostFightAlertSoundId = SoundCatalog.normalizeSoundId(value.hideonleafLostFightAlertSoundId)
 		value.hideonleafLostFightAlertSoundVolume = value.hideonleafLostFightAlertSoundVolume.coerceIn(0.0f, 2.0f)
 		value.hideonleafLostFightAlertSoundPitch = value.hideonleafLostFightAlertSoundPitch.coerceIn(0.1f, 2.0f)
+		value.hideonleafSpawnPoints = HideonleafTargets.normalize(value.hideonleafSpawnPoints)
 		value.purpleTerracottaHighlightColorHex = normalizedHexColor(value.purpleTerracottaHighlightColorHex, "#B06CFF")
 		value.duplicoEspModuleEnabled = normalizedBoolean(value.duplicoEspModuleEnabled)
 		value.hideyhoEspModuleEnabled = normalizedBoolean(value.hideyhoEspModuleEnabled)

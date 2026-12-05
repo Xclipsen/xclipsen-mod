@@ -1,6 +1,7 @@
 package de.xclipsen.ircbridge
 
 import com.mojang.blaze3d.platform.InputConstants
+import de.xclipsen.ircbridge.hideonleaf.HideonleafBot
 import net.minecraft.client.input.MouseButtonEvent
 import net.minecraft.client.gui.Font
 import net.minecraft.client.gui.GuiGraphicsExtractor
@@ -522,6 +523,7 @@ class XclipsenConfigScreen(
 		candidate.hideonleafLostFightAlertSoundId = SoundCatalog.normalizeSoundId(workingCopy.hideonleafLostFightAlertSoundId)
 		candidate.hideonleafLostFightAlertSoundVolume = workingCopy.hideonleafLostFightAlertSoundVolume
 		candidate.hideonleafLostFightAlertSoundPitch = workingCopy.hideonleafLostFightAlertSoundPitch
+		candidate.hideonleafBotShowPath = workingCopy.hideonleafBotShowPath
 		candidate.timeChangerEnabled = workingCopy.timeChangerEnabled
 		candidate.purpleTerracottaHighlightModuleEnabled = workingCopy.purpleTerracottaHighlightModuleEnabled
 		candidate.wormholeFinderModuleEnabled = workingCopy.wormholeFinderModuleEnabled
@@ -889,7 +891,11 @@ class XclipsenConfigScreen(
 	 * The Dailies screen edits task selection, muted reminders, cooldowns, custom tasks and progress on the live config,
 	 * so a save from this screen always takes them from there instead of writing back this screen's stale copy.
 	 */
-	private fun adoptLiveDailiesState(target: BridgeConfig) = DailiesFeature.adoptLiveState(target)
+	/** Runtime state written while the screen is open (dailies, learned Hideonleaf spawn points) must not be reverted. */
+	private fun adoptLiveDailiesState(target: BridgeConfig) {
+		DailiesFeature.adoptLiveState(target)
+		HideonleafBot.adoptLiveState(target)
+	}
 
 	private fun registerField(field: ConfigField, value: String, placeholder: String): EditBox {
 		val widget = addField(0, 0, 260, value, placeholder)
@@ -1175,6 +1181,7 @@ class XclipsenConfigScreen(
 			mouseY,
 			danger = awaitingHideonleafResetConfirmation,
 		)
+		drawToggleSetting(context, hideonleafBotPathBounds(menu), "Bot Path", workingCopy.hideonleafBotShowPath, mouseX, mouseY)
 		if (colorPickerOpen) {
 			drawColorPicker(context, menu, mouseX, mouseY)
 		}
@@ -2394,6 +2401,12 @@ class XclipsenConfigScreen(
 				readWorkingCopyFromFields(updateStatus = false)
 				awaitingHideonleafResetConfirmation = false
 				mod.playHideonleafLostFightSound(workingCopy)
+				return true
+			}
+
+			if (hideonleafBotPathBounds(menu).contains(mouseX, mouseY)) {
+				readWorkingCopyFromFields(updateStatus = false)
+				workingCopy.hideonleafBotShowPath = !workingCopy.hideonleafBotShowPath
 				return true
 			}
 
@@ -3943,6 +3956,11 @@ class XclipsenConfigScreen(
 		return Bounds(menu.left + 10, top, menu.right - 10, top + SETTING_HEIGHT)
 	}
 
+	private fun hideonleafBotPathBounds(menu: Bounds): Bounds {
+		val top = resetHideonleafTrackerBounds(menu).bottom + SETTING_GAP
+		return Bounds(menu.left + 10, top, menu.right - 10, top + SETTING_HEIGHT)
+	}
+
 	private fun shardTrackerBounds(menu: Bounds): Bounds {
 		val top = shareDataBounds(menu).bottom + SETTING_GAP
 		return Bounds(menu.left + 10, top, menu.right - 10, top + SETTING_HEIGHT)
@@ -4708,7 +4726,7 @@ class XclipsenConfigScreen(
 		SETUP("Setup", "Fixed mod API endpoint and global status.", ConfigCategory.SYSTEM),
 		IRC_BRIDGE("IRC Bridge", "IRC server, auth, polling, and message format.", ConfigCategory.MODULES, enabledGetter = { it.ircBridgeEnabled }, enabledSetter = { c, v -> c.ircBridgeEnabled = v }),
 		CHAT("Chat", "Client-side chat cleanup and message hiders.", ConfigCategory.MODULES, enabledGetter = { it.chatModuleEnabled }, enabledSetter = { c, v -> c.chatModuleEnabled = v }),
-		HIDEONLEAF_HELPER("Hideonleaf Helper", "Shulker glow and Hideonleaf fight alerts.", ConfigCategory.GALATEA, enabledGetter = { it.hideonleafHelperEnabled }, enabledSetter = { c, v -> c.hideonleafHelperEnabled = v }),
+		HIDEONLEAF_HELPER("Hideonleaf Helper", "Shulker glow, Hideonleaf fight alerts and the automatic Hideonleaf bot (keybind or /xclipsen hideonleaf start).", ConfigCategory.GALATEA, enabledGetter = { it.hideonleafHelperEnabled }, enabledSetter = { c, v -> c.hideonleafHelperEnabled = v }),
 		PURPLE_TERRACOTTA("Purple Terracotta", "Highlights purple terracotta blocks through walls.", ConfigCategory.GALATEA, enabledGetter = { it.purpleTerracottaHighlightModuleEnabled }, enabledSetter = { c, v -> c.purpleTerracottaHighlightModuleEnabled = v }),
 		FLOOR_DROP_ESP("Floor Drop ESP", "Highlights floor drops made from three grouped string displays on Galatea, Torrhus Canyon, and the Safari.", ConfigCategory.SAFARI, enabledGetter = { it.floorDropEspModuleEnabled }, enabledSetter = { c, v -> c.floorDropEspModuleEnabled = v }),
 		DUPLICO_ESP("Duplico ESP", "Highlights disguised Duplicos in Safari using the global Safari ESP mode.", ConfigCategory.SAFARI, enabledGetter = { it.duplicoEspModuleEnabled }, enabledSetter = { c, v -> c.duplicoEspModuleEnabled = v }),
@@ -4810,7 +4828,7 @@ class XclipsenConfigScreen(
 		private const val SETUP_POPUP_HEIGHT = 120
 		private const val IRC_POPUP_HEIGHT = 330
 		private const val CHAT_POPUP_HEIGHT = 145
-		private const val HIDEONLEAF_POPUP_HEIGHT = 500
+		private const val HIDEONLEAF_POPUP_HEIGHT = 530
 		private const val WORMHOLE_POPUP_HEIGHT = 190
 		private const val WORMHOLE_POPUP_WITH_DROPDOWN_HEIGHT = 305
 		private const val PURPLE_TERRACOTTA_POPUP_HEIGHT = 230

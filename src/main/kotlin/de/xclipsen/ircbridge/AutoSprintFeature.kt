@@ -1,5 +1,6 @@
 package de.xclipsen.ircbridge
 
+import de.xclipsen.ircbridge.hideonleaf.HideonleafBot
 import net.minecraft.client.Minecraft
 import net.minecraft.client.player.LocalPlayer
 import net.minecraft.client.KeyMapping
@@ -26,6 +27,8 @@ object AutoSprintFeature {
 	}
 
 	fun overrideSprintInput(original: Boolean): Boolean {
+		// The Hideonleaf bot sets the sprint key itself while it runs.
+		if (HideonleafBot.isRunning) return original
 		val config = XclipsenIrcBridgeClient.instance?.config() ?: return original
 		if (!config.autoSprintModuleEnabled) {
 			return original
