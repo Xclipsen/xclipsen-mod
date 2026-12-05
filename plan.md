@@ -160,3 +160,13 @@ Status markers: `[ ]` pending, `[-]` in progress, `[x]` completed, `[!]` blocked
 - 2026-08-02: `./gradlew jar` passed with Temurin JDK 25 after adding the player-scoped Duplico ESP for Safari. Live diagnostics then identified the disguised mob as an item display stacked with an interaction entity and silverfish rather than a block display; detection now supports that exact stack plus named displays and uses the interaction hitbox for lime X-ray boxes and tracers. It sends no packets and exposes `/xclipsen dev duplico status`; transformation cleanup, Safari gating, and rendering remain manual checks.
 - 2026-08-02: `./gradlew jar` passed with Temurin JDK 25 after adding the independently toggleable Hideyho ESP and a player-scoped global Safari ESP mode shared with Duplico. Hideyho matches remote players by their own or nearby armor-stand name, both features support either the shared box/tracer renderer or the existing through-wall glow pipeline, and neither sends packets. The JAR was automatically deployed to `26.1.2 Normal für clippy`; live detection, independent toggles, and both render modes remain manual checks.
 - 2026-08-02: Prepared release `v1.0.1` with a dedicated SAFARI ClickGUI category containing Floor Drop ESP, Duplico ESP, and Hideyho ESP. `./gradlew jar` passed with Temurin JDK 25, and `xclipsen-mod-1.0.1.jar` was automatically deployed to `26.1.2 Normal für clippy`; GitHub publication is tracked by the active release task.
+
+## Lunar Cosmetics Integration — 2026-10-11
+
+- [x] User confirmed availability on all worlds and servers; new MODULES entry with player-scoped configuration.
+- [x] Adapt Shizo Lunar geometry, animation controllers, scripted MoLang pets, and PNG/VP8L texture loading.
+- [x] Add standalone, bounded and verified local ZIP import, native wardrobe, preview, search, categories, and variants.
+- [x] Integrate initialization, client tick, profile/config changes, world reset, shutdown, and `/xclipsen dev cosmetics status`.
+- [x] Verify all 1,311 assets from the supplied `shizo-lunar-002.zip` and install its 437 cosmetics in the authorized Prism instance.
+- [x] `./gradlew jar` with Java 25 and `./gradlew copyPrismMods` passed; JAR installed into `26.1.2 Normal für clippy`.
+- [ ] In-game rendering, ZIP imports, profile changes, and GUI interaction remain user tests; no client or runtime test was started.
