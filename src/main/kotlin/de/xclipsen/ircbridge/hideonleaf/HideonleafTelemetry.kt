@@ -345,7 +345,8 @@ internal object HideonleafTelemetry {
 
 	/** Block id under the feet centre and whether any block under the player's footprint has a collision shape. */
 	private fun groundBelow(level: ClientLevel, x: Double, y: Double, z: Double): Pair<String, Boolean> {
-		val below = y - 0.05
+		// Hypixel's etherwarp lands 0.05 above the block top, so probe a little deeper than that.
+		val below = y - 0.1
 		val center = BlockPos.containing(x, below, z)
 		val state = level.getBlockState(center)
 		val id = BuiltInRegistries.BLOCK.getKey(state.block).path
@@ -354,13 +355,14 @@ internal object HideonleafTelemetry {
 			for (oz in doubleArrayOf(-PLAYER_HALF_WIDTH + 0.01, PLAYER_HALF_WIDTH - 0.01)) {
 				val pos = BlockPos.containing(x + ox, below, z + oz)
 				val shape = level.getBlockState(pos).getCollisionShape(level, pos)
-				if (!shape.isEmpty && pos.y + shape.max(net.minecraft.core.Direction.Axis.Y) >= below) support = true
+				if (!shape.isEmpty && pos.y + shape.max(net.minecraft.core.Direction.Axis.Y) >= y - 0.2) support = true
 			}
 		}
 		return "$id/${if (support) "support" else "AIR"}" to support
 	}
 
-	private fun ping(player: LocalPlayer): Int = player.connection.getPlayerInfo(player.uuid)?.latency ?: -1
+	/** Hypixel reports a fixed 1 ms in the player list, which is no real ping: shown as n/a. */
+	private fun ping(player: LocalPlayer): Int = (player.connection.getPlayerInfo(player.uuid)?.latency ?: -1).takeIf { it > 1 } ?: -1
 
 	// ── Shell push recorder ────────────────────────────────────────────
 
