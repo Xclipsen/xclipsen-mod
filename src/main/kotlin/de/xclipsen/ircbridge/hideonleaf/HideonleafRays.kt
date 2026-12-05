@@ -9,6 +9,8 @@ import de.xclipsen.ircbridge.hideonleaf.HideonleafBlocks.TALL
 import de.xclipsen.ircbridge.hideonleaf.HideonleafBlocks.UNKNOWN
 import net.minecraft.client.multiplayer.ClientLevel
 import net.minecraft.core.BlockPos
+import net.minecraft.util.Mth
+import java.util.Locale
 import kotlin.math.abs
 import kotlin.math.asin
 import kotlin.math.atan2
@@ -33,14 +35,20 @@ internal object HideonleafRays {
 		val hz = if (horizontal > 1.0E-6) dz / horizontal else 0.0
 	}
 
-	/** Look vector exactly as the client computes it from float rotations. */
+	/**
+	 * Look vector exactly as the server (and the sim) computes `lookAngle` for a click: the server stores the rotation
+	 * as `wrapDegrees(yaw) % 360` and `clamp(wrapDegrees(pitch), -90, 90) % 360`, and `Entity.calculateViewVector`
+	 * uses float radians and Mth's 65536-entry sine table, not exact sine.
+	 */
 	fun look(yaw: Float, pitch: Float): DoubleArray {
-		val pitchRad = pitch * (Math.PI.toFloat() / 180.0f)
-		val yawRad = -yaw * (Math.PI.toFloat() / 180.0f)
-		val yawCos = kotlin.math.cos(yawRad)
-		val yawSin = kotlin.math.sin(yawRad)
-		val pitchCos = kotlin.math.cos(pitchRad)
-		val pitchSin = kotlin.math.sin(pitchRad)
+		val serverYaw = Mth.wrapDegrees(yaw) % 360.0f
+		val serverPitch = Mth.clamp(Mth.wrapDegrees(pitch), -90.0f, 90.0f) % 360.0f
+		val pitchRad = serverPitch * DEG_TO_RAD
+		val yawRad = -serverYaw * DEG_TO_RAD
+		val yawCos = Mth.cos(yawRad.toDouble())
+		val yawSin = Mth.sin(yawRad.toDouble())
+		val pitchCos = Mth.cos(pitchRad.toDouble())
+		val pitchSin = Mth.sin(pitchRad.toDouble())
 		return doubleArrayOf((yawSin * pitchCos).toDouble(), (-pitchSin).toDouble(), (yawCos * pitchCos).toDouble())
 	}
 
@@ -56,11 +64,56 @@ internal object HideonleafRays {
 	}
 
 	/**
-	 * Hypixel-style etherwarp ray: the first block the ray does not pass is the target, valid only when it is not an
-	 * interactable block and its two landing cells are free. Unknown cells invalidate the ray. Returns the packed
-	 * target position or [NONE].
+	 * Hypixel-style etherwarp ray (the sim's `traceEtherwarp`): the first block the ray does not pass is the target,
+	 * valid only when its two landing cells are free. The bot additionally never targets interactable blocks. Unknown
+	 * cells invalidate the ray. Returns the packed target position or [NONE].
 	 */
-	fun etherwarpTarget(cells: HideonleafCells, x0: Double, y0: Double, z0: Double, dx: Double, dy: Double, dz: Double, range: Double): Long {
+	fun etherwarpTarget(cells: HideonleafCells, x0: Double, y0: Double, z0: Double, dx: Double, dy: Double, dz: Double, range: Double): Long =
+		traceEtherwarp(cells, x0, y0, z0, dx, dy, dz, range) { status, x, y, z ->
+			if (status == RAY_TARGET) BlockPos.asLong(x, y, z) else NONE
+		}
+
+	/**
+	 * Debug self-check: the etherwarp outcome of a click from the eye with the given rotation, worded like the sim's
+	 * log ("hit x,y,z <block> d=… landing …", or the sim-like failure reason), followed by the inputs.
+	 */
+	fun describeEtherwarp(cells: HideonleafCells, eyeX: Double, eyeY: Double, eyeZ: Double, yaw: Float, pitch: Float, range: Double): String {
+		val direction = look(yaw, pitch)
+		val context = "eye ${vec(eyeX, eyeY, eyeZ)} yaw ${fmt(Mth.wrapDegrees(yaw).toDouble(), 2)} pitch ${fmt(pitch.toDouble(), 2)} " +
+			"range ${fmt(range, 0)}"
+		val outcome = traceEtherwarp(cells, eyeX, eyeY, eyeZ, direction[0], direction[1], direction[2], range) { status, x, y, z ->
+			val info = cells.info(x, y, z)
+			val distance = fmt(distance(eyeX, eyeY, eyeZ, x + 0.5, y + 0.5, z + 0.5), 2)
+			val feetY = y + if (info.flags and TALL != 0) 2 else 1
+			when (status) {
+				RAY_TARGET -> "hit $x,$y,$z ${info.name} d=$distance landing ${vec(x + 0.5, feetY.toDouble(), z + 0.5)}"
+				RAY_BLOCKED -> "Blocked: hit $x,$y,$z ${info.name} d=$distance, feet ${cells.info(x, feetY, z).name} " +
+					"head ${cells.info(x, feetY + 1, z).name}"
+				RAY_INTERACTABLE -> "bot skips interactable target $x,$y,$z ${info.name} d=$distance " +
+					"(server would land at ${vec(x + 0.5, feetY.toDouble(), z + 0.5)})"
+				RAY_UNKNOWN -> "unknown cell at $x,$y,$z d=$distance (not captured or unloaded)"
+				RAY_NO_SOLID -> "NoTarget: ray ended at $x,$y,$z (${info.name}) after ${fmt(range, 1)} blocks without a solid block"
+				else -> "NoTarget: ray gave up after $MAX_RAY_STEPS voxels"
+			}
+		}
+		return "$outcome | $context"
+	}
+
+	/**
+	 * Integer DDA voxel walk from the sim's `traceEtherwarp` (same start cell, end cell and tie-breaking); calls
+	 * [result] once with a RAY_* status and the deciding cell.
+	 */
+	private inline fun <T> traceEtherwarp(
+		cells: HideonleafCells,
+		x0: Double,
+		y0: Double,
+		z0: Double,
+		dx: Double,
+		dy: Double,
+		dz: Double,
+		range: Double,
+		result: (status: Int, x: Int, y: Int, z: Int) -> T,
+	): T {
 		val x1 = x0 + dx * range
 		val y1 = y0 + dy * range
 		val z1 = z0 + dz * range
@@ -88,15 +141,18 @@ internal object HideonleafRays {
 
 		repeat(MAX_RAY_STEPS) {
 			val flags = cells.flags(x, y, z)
-			if (flags and UNKNOWN != 0) return NONE
+			if (flags and UNKNOWN != 0) return result(RAY_UNKNOWN, x, y, z)
 			if (flags and ETHER_PASS == 0) {
-				if (flags and NO_TARGET != 0) return NONE
 				val feetY = y + if (flags and TALL != 0) 2 else 1
-				val clearance = cells.flags(x, feetY, z) or cells.flags(x, feetY + 1, z)
-				if (clearance and (CLEARANCE_BLOCK or UNKNOWN) != 0) return NONE
-				return BlockPos.asLong(x, y, z)
+				val feet = cells.flags(x, feetY, z)
+				if (feet and UNKNOWN != 0) return result(RAY_UNKNOWN, x, feetY, z)
+				val head = cells.flags(x, feetY + 1, z)
+				if (head and UNKNOWN != 0) return result(RAY_UNKNOWN, x, feetY + 1, z)
+				if ((feet or head) and CLEARANCE_BLOCK != 0) return result(RAY_BLOCKED, x, y, z)
+				if (flags and NO_TARGET != 0) return result(RAY_INTERACTABLE, x, y, z)
+				return result(RAY_TARGET, x, y, z)
 			}
-			if (x == endX && y == endY && z == endZ) return NONE
+			if (x == endX && y == endY && z == endZ) return result(RAY_NO_SOLID, x, y, z)
 			when {
 				maxX <= maxY && maxX <= maxZ -> {
 					maxX += deltaX
@@ -112,7 +168,7 @@ internal object HideonleafRays {
 				}
 			}
 		}
-		return NONE
+		return result(RAY_GAVE_UP, x, y, z)
 	}
 
 	/** Feet cell after an etherwarp onto [target]. */
@@ -126,7 +182,9 @@ internal object HideonleafRays {
 
 	/**
 	 * Finds a rotation from the eye whose etherwarp ray hits exactly [target], trying points on the faces turned
-	 * towards the eye (top face first). Returns yaw/pitch or null.
+	 * towards the eye (top face first). Prefers a rotation whose neighbours a few centimetres off at the target still hit
+	 * it, so tiny rotation or position differences on the server cannot miss; otherwise the first exact hit.
+	 * Returns yaw/pitch or null.
 	 */
 	fun aimAt(cells: HideonleafCells, eyeX: Double, eyeY: Double, eyeZ: Double, target: Long, range: Double): FloatArray? {
 		val tx = BlockPos.getX(target)
@@ -135,7 +193,11 @@ internal object HideonleafRays {
 		val cx = tx + 0.5 - eyeX
 		val cy = ty + 0.5 - eyeY
 		val cz = tz + 0.5 - eyeZ
-		if (cx * cx + cy * cy + cz * cz > (range + 1.5) * (range + 1.5)) return null
+		val centerDistance = sqrt(cx * cx + cy * cy + cz * cz)
+		if (centerDistance > range + 1.5) return null
+		val margin = Math.toDegrees(AIM_MARGIN_BLOCKS / centerDistance.coerceAtLeast(1.0)).toFloat()
+			.coerceIn(MIN_AIM_MARGIN_DEG, MAX_AIM_MARGIN_DEG)
+		var fallback: FloatArray? = null
 		for (face in FACES) {
 			// Only faces turned towards the eye can be hit first.
 			val faceCenterX = tx + 0.5 + face.nx * 0.5
@@ -144,13 +206,23 @@ internal object HideonleafRays {
 			if ((eyeX - faceCenterX) * face.nx + (eyeY - faceCenterY) * face.ny + (eyeZ - faceCenterZ) * face.nz <= 0.0) continue
 			for (point in face.points) {
 				val rotation = rotationTo(eyeX, eyeY, eyeZ, tx + point[0], ty + point[1], tz + point[2])
-				val direction = look(rotation[0], rotation[1])
-				if (etherwarpTarget(cells, eyeX, eyeY, eyeZ, direction[0], direction[1], direction[2], range) == target) {
-					return rotation
-				}
+				val yaw = rotation[0]
+				val pitch = rotation[1]
+				if (!hitsTarget(cells, eyeX, eyeY, eyeZ, yaw, pitch, target, range)) continue
+				val robust = hitsTarget(cells, eyeX, eyeY, eyeZ, yaw + margin, pitch, target, range) &&
+					hitsTarget(cells, eyeX, eyeY, eyeZ, yaw - margin, pitch, target, range) &&
+					hitsTarget(cells, eyeX, eyeY, eyeZ, yaw, (pitch + margin).coerceAtMost(90.0f), target, range) &&
+					hitsTarget(cells, eyeX, eyeY, eyeZ, yaw, (pitch - margin).coerceAtLeast(-90.0f), target, range)
+				if (robust) return rotation
+				if (fallback == null) fallback = rotation
 			}
 		}
-		return null
+		return fallback
+	}
+
+	private fun hitsTarget(cells: HideonleafCells, eyeX: Double, eyeY: Double, eyeZ: Double, yaw: Float, pitch: Float, target: Long, range: Double): Boolean {
+		val direction = look(yaw, pitch)
+		return etherwarpTarget(cells, eyeX, eyeY, eyeZ, direction[0], direction[1], direction[2], range) == target
 	}
 
 	/** Standing y after falling from (x, y, z), or null when the fall hits something odd or unknown. */
@@ -272,6 +344,29 @@ internal object HideonleafRays {
 		return rays
 	}
 
+	private fun distance(x0: Double, y0: Double, z0: Double, x1: Double, y1: Double, z1: Double): Double {
+		val dx = x1 - x0
+		val dy = y1 - y0
+		val dz = z1 - z0
+		return sqrt(dx * dx + dy * dy + dz * dz)
+	}
+
+	private fun fmt(value: Double, decimals: Int): String = String.format(Locale.ROOT, "%.${decimals}f", value)
+
+	private fun vec(x: Double, y: Double, z: Double): String = "(${fmt(x, 2)}, ${fmt(y, 2)}, ${fmt(z, 2)})"
+
+	/** `(float) (Math.PI / 180.0)` as in `Entity.calculateViewVector`. */
+	private const val DEG_TO_RAD = (Math.PI / 180.0).toFloat()
 	private const val MAX_RAY_STEPS = 1000
 	private const val MAX_SETTLE_FALL = 24
+	private const val RAY_TARGET = 0
+	private const val RAY_BLOCKED = 1
+	private const val RAY_INTERACTABLE = 2
+	private const val RAY_UNKNOWN = 3
+	private const val RAY_NO_SOLID = 4
+	private const val RAY_GAVE_UP = 5
+	/** Sideways slack at the target that a chosen etherwarp aim must tolerate. */
+	private const val AIM_MARGIN_BLOCKS = 0.04
+	private const val MIN_AIM_MARGIN_DEG = 0.02f
+	private const val MAX_AIM_MARGIN_DEG = 0.5f
 }

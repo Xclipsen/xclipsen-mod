@@ -2,6 +2,7 @@ package de.xclipsen.ircbridge.hideonleaf
 
 import net.minecraft.core.BlockPos
 import net.minecraft.core.Direction
+import net.minecraft.core.registries.BuiltInRegistries
 import net.minecraft.tags.FluidTags
 import net.minecraft.world.level.EmptyBlockGetter
 import net.minecraft.world.level.block.AbstractCauldronBlock
@@ -36,6 +37,7 @@ import net.minecraft.world.level.block.SignBlock
 import net.minecraft.world.level.block.SkullBlock
 import net.minecraft.world.level.block.SmithingTableBlock
 import net.minecraft.world.level.block.StonecutterBlock
+import net.minecraft.world.level.block.SnowLayerBlock
 import net.minecraft.world.level.block.SweetBerryBushBlock
 import net.minecraft.world.level.block.TrapDoorBlock
 import net.minecraft.world.level.block.TripWireHookBlock
@@ -81,9 +83,9 @@ internal object HideonleafBlocks {
 	private const val SOLID_FALLBACK_ID = 1
 	private val FULL_BOX = doubleArrayOf(0.0, 0.0, 0.0, 1.0, 1.0, 1.0)
 
-	val UNKNOWN_INFO = HideonleafBlockInfo(UNKNOWN or CLEARANCE_BLOCK, 0, FULL_BOX)
-	private val AIR_INFO = HideonleafBlockInfo(AIR, HideonleafAotvFlags.PASSABLE, DoubleArray(0))
-	private val SOLID_INFO = HideonleafBlockInfo(SUPPORT or CLEARANCE_BLOCK, HideonleafAotvFlags.FULL_CUBE, FULL_BOX)
+	val UNKNOWN_INFO = HideonleafBlockInfo(UNKNOWN or CLEARANCE_BLOCK, 0, FULL_BOX, "unknown")
+	private val AIR_INFO = HideonleafBlockInfo(AIR, HideonleafAotvFlags.PASSABLE, DoubleArray(0), "air")
+	private val SOLID_INFO = HideonleafBlockInfo(SUPPORT or CLEARANCE_BLOCK, HideonleafAotvFlags.FULL_CUBE, FULL_BOX, "solid")
 	private val ids = IdentityHashMap<BlockState, Int>()
 
 	/** Append-only, replaced on growth; ids published in a section are always present in the array read after it. */
@@ -153,14 +155,15 @@ internal object HideonleafBlocks {
 		if (blocksClearance) flags = flags or CLEARANCE_BLOCK
 		if (isInteractable(block)) flags = flags or NO_TARGET
 
-		val carpet = block is CarpetBlock
+		// Real collision boxes: the 0.6×1.8 body test collides with carpets like the server's noBlockCollision does.
 		val boxes = when {
-			carpet -> DoubleArray(0)
 			shape == null -> FULL_BOX
 			else -> shape.toAabbs().flatMap { listOf(it.minX, it.minY, it.minZ, it.maxX, it.maxY, it.maxZ) }.toDoubleArray()
 		}
 		var aotv = 0
-		if (carpet || empty || block in transmissionPassableBlocks) aotv = aotv or HideonleafAotvFlags.PASSABLE
+		// Transmission cell rules of the sim: carpets count as shapeless, ladders and snow layers as passable.
+		val carpet = block is CarpetBlock
+		if (carpet || boxes.isEmpty() || block is LadderBlock || block is SnowLayerBlock) aotv = aotv or HideonleafAotvFlags.PASSABLE
 		if (isFullCube(boxes)) aotv = aotv or HideonleafAotvFlags.FULL_CUBE
 		if (block is SlabBlock && state.getValue(SlabBlock.TYPE) == SlabType.BOTTOM) aotv = aotv or HideonleafAotvFlags.BOTTOM_SLAB
 		if (state.`is`(Blocks.CHEST) || state.`is`(Blocks.TRAPPED_CHEST) || state.`is`(Blocks.ENDER_CHEST) ||
@@ -176,7 +179,7 @@ internal object HideonleafBlocks {
 			if (boxes[index] > 1.0) aotv = aotv or HideonleafAotvFlags.TALL
 			index += 6
 		}
-		return HideonleafBlockInfo(flags, aotv, boxes)
+		return HideonleafBlockInfo(flags, aotv, boxes, BuiltInRegistries.BLOCK.getKey(block).path)
 	}
 
 	private fun isFullCube(boxes: DoubleArray): Boolean {
@@ -190,19 +193,6 @@ internal object HideonleafBlocks {
 			index += 6
 		}
 		return false
-	}
-
-	private val transmissionPassableBlocks: Set<Block> by lazy {
-		setOf(
-			Blocks.AIR, Blocks.CAVE_AIR, Blocks.VOID_AIR, Blocks.WATER, Blocks.LAVA, Blocks.TALL_GRASS, Blocks.SHORT_GRASS,
-			Blocks.FERN, Blocks.LARGE_FERN, Blocks.DANDELION, Blocks.POPPY, Blocks.BLUE_ORCHID, Blocks.ALLIUM,
-			Blocks.AZURE_BLUET, Blocks.RED_TULIP, Blocks.ORANGE_TULIP, Blocks.WHITE_TULIP, Blocks.PINK_TULIP,
-			Blocks.OXEYE_DAISY, Blocks.CORNFLOWER, Blocks.LILY_OF_THE_VALLEY, Blocks.WITHER_ROSE, Blocks.SUNFLOWER,
-			Blocks.TORCH, Blocks.WALL_TORCH, Blocks.REDSTONE_WIRE, Blocks.REDSTONE_TORCH, Blocks.REDSTONE_WALL_TORCH,
-			Blocks.SNOW, Blocks.VINE, Blocks.BROWN_MUSHROOM, Blocks.RED_MUSHROOM, Blocks.SUGAR_CANE, Blocks.KELP,
-			Blocks.LILY_PAD, Blocks.CARROTS, Blocks.POTATOES, Blocks.WHEAT, Blocks.BEETROOTS, Blocks.SWEET_BERRY_BUSH,
-			Blocks.DEAD_BUSH, Blocks.LADDER,
-		)
 	}
 
 	private fun isHarmful(block: Block): Boolean =
@@ -226,8 +216,11 @@ internal object HideonleafBlocks {
 			block is SmithingTableBlock || block is RepeaterBlock || block is ComparatorBlock
 }
 
-/** Classification of one block state: movement/etherwarp [flags], transmission [aotv] flags and collision boxes. */
-internal class HideonleafBlockInfo(val flags: Int, val aotv: Int, val boxes: DoubleArray)
+/**
+ * Classification of one block state: movement/etherwarp [flags], transmission [aotv] flags, real collision boxes
+ * (empty collision context) and the block id [name] for debug output.
+ */
+internal class HideonleafBlockInfo(val flags: Int, val aotv: Int, val boxes: DoubleArray, val name: String = "?")
 
 /** Instant-transmission traits of a block, mirroring the shizo AotvUtils collision cell. */
 internal object HideonleafAotvFlags {
