@@ -110,7 +110,7 @@ internal object TreeRecorder {
 	private val LOGGER = LoggerFactory.getLogger("xclipsen_mod/tree_rec")
 
 	private const val CHAT_PREFIX = "§b[Tree Recorder] §f"
-	private const val SCHEMA = "xclipsen-tree-recording/1"
+	private const val SCHEMA = "xclipsen-tree-recording/2"
 
 	private const val IDLE_END_TICKS = 200L
 	private const val REGION_RADIUS = 24.0
@@ -978,7 +978,7 @@ internal object TreeRecorder {
 	private fun levelEvent(s: Session, raw: RawLevelEvent) {
 		if (!raw.global && !inRegion(s, BlockPos.getX(raw.pos), BlockPos.getY(raw.pos), BlockPos.getZ(raw.pos))) return
 		val block = if (raw.type == LEVEL_EVENT_BLOCK_BREAK) TreeBlocks.stateKey(Block.stateById(raw.data)) else null
-		event(s, "LEVEL_EVENT", raw.nanos, "type" to raw.type, "rel" to rel(s, raw.pos), "data" to raw.data, "global" to raw.global, "block" to block)
+		event(s, "LEVEL_EVENT", raw.nanos, "eventType" to raw.type, "rel" to rel(s, raw.pos), "data" to raw.data, "global" to raw.global, "block" to block)
 		log("LEVEL_EVENT type=${raw.type} ${relText(s, raw.pos)} data=${raw.data}${block?.let { " block=$it" } ?: ""}${if (raw.global) " global" else ""}")
 	}
 
@@ -1046,14 +1046,14 @@ internal object TreeRecorder {
 		if (!inRegion(s, raw.x, raw.y, raw.z)) return
 		val type = BuiltInRegistries.ENTITY_TYPE.getKey(raw.type).toString()
 		if (!s.entities.containsKey(raw.id) && s.entities.size < MAX_TRACKED_ENTITIES) s.entities.put(raw.id, EntityView(raw.id, type, null, null))
-		event(s, "ENTITY_ADD", raw.nanos, "id" to raw.id, "type" to type, "rel" to relDouble(s, raw.x, raw.y, raw.z))
+		event(s, "ENTITY_ADD", raw.nanos, "id" to raw.id, "entityType" to type, "rel" to relDouble(s, raw.x, raw.y, raw.z))
 		log("ENTITY_ADD #${raw.id} $type at ${relDoubleText(s, raw.x, raw.y, raw.z)}")
 	}
 
 	private fun removeEntities(s: Session, raw: RawRemoveEntities) {
 		for (id in raw.ids) {
 			val view = s.entities.remove(id) ?: continue
-			event(s, "ENTITY_REMOVE", raw.nanos, "id" to id, "type" to view.type, "name" to view.name, "state" to view.state)
+			event(s, "ENTITY_REMOVE", raw.nanos, "id" to id, "entityType" to view.type, "name" to view.name, "state" to view.state)
 			log("ENTITY_REMOVE #$id ${view.type}${view.name?.let { " \"$it\"" } ?: ""}${view.state?.let { " $it" } ?: ""}")
 		}
 	}
@@ -1090,7 +1090,7 @@ internal object TreeRecorder {
 				val type = BuiltInRegistries.ENTITY_TYPE.getKey(entity.type).toString()
 				s.entities.put(entity.id, EntityView(entity.id, type, name, state))
 				event(
-					s, if (initial) "ENTITY_INITIAL" else "ENTITY_SEEN", nanos, "id" to entity.id, "type" to type,
+					s, if (initial) "ENTITY_INITIAL" else "ENTITY_SEEN", nanos, "id" to entity.id, "entityType" to type,
 					"rel" to relDouble(s, entity.x, entity.y, entity.z), "name" to name, "state" to state,
 				)
 				if (!initial) log("ENTITY_SEEN #${entity.id} $type at ${relDoubleText(s, entity.x, entity.y, entity.z)}${name?.let { " \"$it\"" } ?: ""}${state?.let { " $it" } ?: ""}")
@@ -1098,13 +1098,13 @@ internal object TreeRecorder {
 				continue
 			}
 			if (name != view.name) {
-				event(s, "ENTITY_NAME", nanos, "id" to entity.id, "type" to view.type, "from" to view.name, "to" to name, "rel" to relDouble(s, entity.x, entity.y, entity.z))
+				event(s, "ENTITY_NAME", nanos, "id" to entity.id, "entityType" to view.type, "from" to view.name, "to" to name, "rel" to relDouble(s, entity.x, entity.y, entity.z))
 				log("ENTITY_NAME #${entity.id} ${view.type} \"${view.name ?: ""}\" -> \"${name ?: ""}\"")
 				view.name = name
 				name?.let { treeProgress(s, it, nanos) }
 			}
 			if (state != view.state) {
-				event(s, "ENTITY_STATE", nanos, "id" to entity.id, "type" to view.type, "from" to view.state, "to" to state)
+				event(s, "ENTITY_STATE", nanos, "id" to entity.id, "entityType" to view.type, "from" to view.state, "to" to state)
 				log("ENTITY_STATE #${entity.id} ${view.type} ${view.state} -> $state")
 				view.state = state
 			}
@@ -1116,7 +1116,7 @@ internal object TreeRecorder {
 			if (seen.contains(entry.intKey)) continue
 			val view = entry.value
 			if (level.getEntity(entry.intKey) == null) {
-				event(s, "ENTITY_GONE", nanos, "id" to view.id, "type" to view.type, "name" to view.name, "state" to view.state)
+				event(s, "ENTITY_GONE", nanos, "id" to view.id, "entityType" to view.type, "name" to view.name, "state" to view.state)
 				log("ENTITY_GONE #${view.id} ${view.type}${view.name?.let { " \"$it\"" } ?: ""}")
 			}
 			iterator.remove()
