@@ -321,7 +321,6 @@ internal object HideonleafRotation {
 			player.yRotO += deltaYaw
 			player.xRotO += deltaPitch
 		}
-		if (done) normalizeYaw(player)
 	}
 
 	private fun ease(progress: Double): Double {
@@ -376,22 +375,5 @@ internal object HideonleafRotation {
 		val eased = 0.5 - 0.5 * cos(PI * ((now - driftStartNs).toDouble() / driftMoveNs).coerceIn(0.0, 1.0))
 		driftYaw = (driftFromYaw + (driftToYaw - driftFromYaw) * eased).toFloat()
 		driftPitch = (driftFromPitch + (driftToPitch - driftFromPitch) * eased).toFloat()
-	}
-
-	/**
-	 * Unwrapping lets the yaw grow past ±360° over many turns. Once a move is over, fold it back by whole turns,
-	 * shifting the previous-frame yaw and the move's own values by the same amount: nothing visibly moves and a
-	 * settled precise aim stays exactly settled.
-	 */
-	private fun normalizeYaw(player: LocalPlayer) {
-		val yaw = player.yRot
-		if (yaw >= -540.0f && yaw < 540.0f) return
-		val shift = 360.0f * Math.round(yaw / 360.0f)
-		player.setYRot(yaw - shift)
-		player.yRotO -= shift
-		startYaw -= shift
-		waypointYaw -= shift
-		targetYaw -= shift
-		HideonleafDebug.log { "ROT yaw normalized ${HideonleafDebug.a1(yaw)} -> ${HideonleafDebug.a1(player.yRot)}" }
 	}
 }
