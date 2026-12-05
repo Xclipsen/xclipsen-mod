@@ -345,7 +345,7 @@ object HideonleafSimulation {
 		val (low, high) = activeRange()
 		val allSpawns = SimSettings.ALL_SPAWNS.value
 		val picks = if (allSpawns) {
-			spawns.indices.filter { random.nextDouble() < SimSettings.ALL_SPAWNS_CHANCE.value }
+			spawns.indices.filter { allSpawnsRoll(it) }
 		} else {
 			spawns.indices.shuffled(random).take(minOf(spawns.size, random.nextInt(low, high + 1)))
 		}
@@ -462,7 +462,8 @@ object HideonleafSimulation {
 		pendingRespawns.removeIf { respawn ->
 			if (current == null || respawn.lobbyId != current.id) return@removeIf true
 			if (now < respawn.dueTick) return@removeIf false
-			if (SimSettings.ALL_SPAWNS.value && random.nextDouble() >= SimSettings.ALL_SPAWNS_CHANCE.value) {
+			if (SimSettings.ALL_SPAWNS.value && !spawnAllowed(respawn.avoidSpawn)) return@removeIf true
+			if (SimSettings.ALL_SPAWNS.value && !allSpawnsRoll(respawn.avoidSpawn)) {
 				rerolls.add(PendingRespawn(current.id, now + SimSettings.ALL_SPAWNS_RESPAWN_DELAY.value, respawn.avoidSpawn))
 				return@removeIf true
 			}
@@ -499,8 +500,8 @@ object HideonleafSimulation {
 			if (current.shulkers.any { it.spawnIndex == index }) continue
 			if (pendingRespawns.any { it.lobbyId == current.id && it.avoidSpawn == index }) continue
 			// Same rule as scheduleRespawn: the caught entity must be gone before its spot is refilled.
-			if (despawnPending(current, index)) continue
-			if (random.nextDouble() >= SimSettings.ALL_SPAWNS_CHANCE.value) {
+			if (despawnPending(current, index) || !spawnAllowed(index)) continue
+			if (!allSpawnsRoll(index)) {
 				pendingRespawns.add(PendingRespawn(current.id, now + SimSettings.ALL_SPAWNS_RESPAWN_DELAY.value, index))
 				continue
 			}
@@ -508,6 +509,13 @@ object HideonleafSimulation {
 		}
 		if (spawned > 0) LOGGER.info("[HideonleafSim] allSpawns: filled {} empty spawn points, {} active", spawned, current.shulkers.size)
 	}
+
+	/** allSpawns: whether spawn point [index] may hold a Hideonleaf at all ([SimSettings.ONLY_SPAWN]). */
+	private fun spawnAllowed(index: Int): Boolean = SimSettings.ONLY_SPAWN.value < 0 || index == SimSettings.ONLY_SPAWN.value
+
+	/** allSpawns roll for spawn point [index]: the single test spot always fills, otherwise allSpawnsChance. */
+	private fun allSpawnsRoll(index: Int): Boolean =
+		spawnAllowed(index) && (SimSettings.ONLY_SPAWN.value >= 0 || random.nextDouble() < SimSettings.ALL_SPAWNS_CHANCE.value)
 
 	/** Whether the caught Hideonleaf of spawn point [index] in [current] is still waiting for its despawn. */
 	private fun despawnPending(current: Lobby, index: Int): Boolean =

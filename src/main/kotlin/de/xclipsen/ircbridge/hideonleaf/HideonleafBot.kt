@@ -207,9 +207,8 @@ object HideonleafBot {
 	private var escapeExpect: DoubleArray? = null
 	/** Planned fall of the clicked escape (predicted feet minus standing feet). */
 	private var escapeExpectFall = 0.0
-	/** ESCAPE_SETTLE: highest feet y since the teleport and the largest fall distance seen. */
+	/** ESCAPE_SETTLE: highest feet y since the teleport. */
 	private var escapeSettleTopY = 0.0
-	private var escapeSettleMaxFall = 0.0
 	/** Escapes retried because their landing deviated; reset per entry and in SELECT. */
 	private var escapeSettleRetries = 0
 
@@ -256,6 +255,9 @@ object HideonleafBot {
 	private var approachBest = Double.MAX_VALUE
 	private var approachStall = 0
 	private var approachForward = false
+	/** After a walked approach or step back: log where the coast ended once the player stops. */
+	private var approachCoastPending = false
+	private var approachAirTicks = 0
 	/** +1 walks towards the shulker (forward), -1 away from it (back); the camera stays on the shulker either way. */
 	private var approachDirection = 0
 
@@ -2206,7 +2208,6 @@ object HideonleafBot {
 	/** The escape teleported the player away from the shell: wait until it stands, then check the landing. */
 	private fun beginEscapeSettle(player: LocalPlayer) {
 		escapeSettleTopY = player.y
-		escapeSettleMaxFall = player.fallDistance
 		setState(State.ESCAPE_SETTLE, "escape teleported; waiting to stand (up to ${ESCAPE_SETTLE_TICKS}t)")
 		// An etherwarp (or a transmission onto the ground) stands at once: fight from this very tick.
 		tickEscapeSettle(player)
@@ -2224,11 +2225,12 @@ object HideonleafBot {
 			return
 		}
 		escapeSettleTopY = maxOf(escapeSettleTopY, player.y)
-		escapeSettleMaxFall = maxOf(escapeSettleMaxFall, player.fallDistance)
 		val standing = player.onGround()
 		val wet = player.isInWater
 		if (!standing && !wet && stateTicks < ESCAPE_SETTLE_TICKS) return
-		val fell = maxOf(escapeSettleMaxFall, escapeSettleTopY - player.y)
+		// Measured from the highest feet since the teleport, not vanilla fallDistance: Hypixel's pull-backs onto the open
+		// shell keep adding to that before the click (a real-server etherwarp that landed exactly counted "fell 3.83").
+		val fell = escapeSettleTopY - player.y
 		val expected = escapeExpect
 		val below = if (expected != null) expected[1] - player.y else 0.0
 		val side = if (expected != null) {
@@ -2581,6 +2583,8 @@ object HideonleafBot {
 		bulletClickTicks.clear()
 		// Walk-in / step-back is decided once the player stands (an instant transmission can land mid-air).
 		approachPhase = ApproachPhase.PENDING
+		approachCoastPending = false
+		approachAirTicks = 0
 		approachDirection = 0
 		markProgress()
 		HideonleafDebug.log {
@@ -2598,8 +2602,14 @@ object HideonleafBot {
 	 * soon as a bullet comes within [FIGHT_APPROACH_BULLET_STOP] of the eyes.
 	 */
 	private fun tickFightApproach(player: LocalPlayer, current: Target, eye: Vec3, yaw: Float) {
-		if (approachPhase == ApproachPhase.DONE) return
 		val horizontal = horizontalDistance(player.x, player.z, current)
+		if (approachPhase == ApproachPhase.DONE) {
+			if (approachCoastPending && player.deltaMovement.horizontalDistance() < 0.01) {
+				approachCoastPending = false
+				HideonleafDebug.log { "FIGHT coast ended at ${HideonleafDebug.d2(horizontal)} from the shulker +${HideonleafDebug.tick - fightStartTick}t into the fight" }
+			}
+			return
+		}
 		val bullet = nearestBulletDistance(eye)
 		if (bullet <= FIGHT_APPROACH_BULLET_STOP) {
 			endApproach(player, horizontal, "bullet ${HideonleafDebug.d2(bullet)} from the eyes")
@@ -2637,12 +2647,14 @@ object HideonleafBot {
 		}
 		val velocity = player.deltaMovement.horizontalDistance()
 		val forward = approachDirection > 0
+		if (player.onGround()) approachAirTicks = 0
 		val why = when {
-			forward && horizontal <= FIGHT_APPROACH_MIN -> "at the minimum distance"
-			forward && horizontal - velocity * BRAKING_FACTOR <= FIGHT_APPROACH_TARGET -> "reached (coasting the rest)"
-			!forward && horizontal + velocity * BRAKING_FACTOR >= FIGHT_RETREAT_TARGET -> "reached (coasting the rest)"
+			forward && horizontal - velocity * FIGHT_COAST_FACTOR <= FIGHT_APPROACH_MIN -> "at the minimum distance (with the coast)"
+			forward && horizontal - velocity * FIGHT_COAST_FACTOR <= FIGHT_APPROACH_TARGET -> "reached (coasting the rest)"
+			!forward && horizontal + velocity * FIGHT_COAST_FACTOR >= FIGHT_RETREAT_TARGET -> "reached (coasting the rest)"
 			HideonleafDebug.tick - approachStartTick > FIGHT_APPROACH_MAX_TICKS -> "timeout"
-			!player.onGround() -> "left the ground"
+			// A step back may step down one block (off the leaves beside the shell): a few airborne ticks are fine.
+			!player.onGround() && (forward || ++approachAirTicks > FIGHT_STEP_DOWN_AIR_TICKS) -> "left the ground"
 			else -> approachLineProblem(player, current, approachDirection)?.let { "line unsafe: $it" }
 		}
 		if (why != null) {
@@ -2675,6 +2687,7 @@ object HideonleafBot {
 		}
 		val walked = approachPhase == ApproachPhase.WALKING
 		approachPhase = ApproachPhase.DONE
+		approachCoastPending = walked
 		approachForward = false
 		HideonleafDebug.log {
 			"FIGHT ${if (!walked) "position kept" else if (approachDirection > 0) "approach end" else "step back end"}: $reason at " +
@@ -2686,12 +2699,14 @@ object HideonleafBot {
 	/**
 	 * Null when the straight line from the feet towards ([direction] +1) or away from (-1) the shulker has floor at the
 	 * current feet level all the way (approach: up to [FIGHT_APPROACH_CHECK_TO] from the shulker, covering the
-	 * coast; step back: [FIGHT_RETREAT_MARGIN] beyond the target), otherwise the problem.
+	 * coast; step back: [FIGHT_RETREAT_MARGIN] beyond the target, and it may step down one block once, like a
+	 * [HideonleafEscape.WALK] escape landing), otherwise the problem.
 	 */
 	private fun approachLineProblem(player: LocalPlayer, current: Target, direction: Int): String? {
 		val level = Minecraft.getInstance().level ?: return "no level"
 		val cells = HideonleafRays.levelCells(level)
-		val feetY = BlockPos.getY(feetCell(player))
+		val startY = BlockPos.getY(feetCell(player))
+		var feetY = startY
 		val dx = current.centerX - player.x
 		val dz = current.centerZ - player.z
 		val horizontal = sqrt(dx * dx + dz * dz)
@@ -2703,6 +2718,11 @@ object HideonleafBot {
 		while (along <= length + 1.0E-6) {
 			val bx = floor(player.x + ux * along).toInt()
 			val bz = floor(player.z + uz * along).toInt()
+			if (direction < 0 && feetY == startY && !HideonleafRays.isStandable(cells, bx, feetY, bz) &&
+				HideonleafEscape.walkable(cells, bx, feetY - 1, bz)
+			) {
+				feetY--
+			}
 			if (!HideonleafRays.isStandable(cells, bx, feetY, bz)) return "no level floor at [$bx,$feetY,$bz]"
 			if ((cells.flags(bx, feetY, bz) or cells.flags(bx, feetY + 1, bz)) and HideonleafBlocks.WATER != 0) return "water at [$bx,$feetY,$bz]"
 			along += FIGHT_LINE_STEP
@@ -3478,7 +3498,14 @@ object HideonleafBot {
 	 * the bullet is only ~1.3 blocks from the eyes when it passes the 1.5-block too-early line, and 2–3 ticks of ping
 	 * let it hit before the click arrives (sim run 4: 14 hits at 2.8–3.0; run 6: 4 hits at 3.0).
 	 */
-	private const val FIGHT_APPROACH_START = 4.0
+	private const val FIGHT_APPROACH_START = 4.6
+	/**
+	 * Blocks a walking player still covers after the key is released, per block/tick of speed: the released key still
+	 * acts for a tick, then ground friction. Measured on Hypixel at 0.31 b/t (SkyBlock speed): 0.67 blocks.
+	 */
+	private const val FIGHT_COAST_FACTOR = 2.3
+	/** Airborne ticks a step back may spend stepping down one block before it counts as having left the ground. */
+	private const val FIGHT_STEP_DOWN_AIR_TICKS = 8
 	private const val FIGHT_APPROACH_TARGET = 3.5
 	private const val FIGHT_APPROACH_MIN = 3.35
 	/** The walk-in line is checked up to this distance from the shulker (covers the coast after releasing the key). */

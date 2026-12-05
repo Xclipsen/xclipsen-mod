@@ -181,6 +181,9 @@ object SimSettings {
 	/** With [ALL_SPAWNS]: chance per spot and roll that it holds a Hideonleaf; an empty spot rolls again after the respawn delay. */
 	val ALL_SPAWNS_CHANCE = double("allSpawnsChance", Category.LOBBY, 0.5, 0.0, 1.0, "", "With allSpawns: chance that a spawn point is filled (rolled per lobby and again after each respawn delay).")
 
+	/** Test helper: with [ALL_SPAWNS], only this spawn point (index from the spawn list in the log) is ever filled; -1 = all. */
+	val ONLY_SPAWN = int("onlySpawn", Category.LOBBY, -1, -1, 999, "", "With allSpawns: fill only this spawn point index (always, no chance roll) to test one spot; -1 = every spot.")
+
 	/**
 	 * With [ALL_SPAWNS]: how long a caught Hideonleaf's spot stays empty. Hypixel does not refill a spot quickly, and a
 	 * short delay let the bot farm the same few nearby spots over and over. Not measured; 2 minutes by default.
