@@ -779,7 +779,6 @@ object WaypointFeature {
 		}
 		var best: EtherwarpLookup.Target? = null
 		var bestDistance = Double.MAX_VALUE
-		var blockedRoute: String? = null
 		var anyRoute = false
 		runtimeByIsland[island].orEmpty().forEachIndexed { groupIndex, group ->
 			val enabled = group.routeIndices
@@ -787,12 +786,9 @@ object WaypointFeature {
 			if (!group.ordered || enabled.size < 2 || enabled.none { group.waypoints[it].etherwarp }) return@forEachIndexed
 			anyRoute = true
 			if (group.currentIndex !in enabled) group.currentIndex = enabled.first()
-			val nextIndex = enabled[(enabled.indexOf(group.currentIndex) + 1) % enabled.size]
+			// The keybind follows only the etherwarp waypoints in route order; walk points in between are skipped.
+			val nextIndex = group.nextEtherwarpIndex(enabled) ?: return@forEachIndexed
 			val next = group.waypoints[nextIndex]
-			if (!next.etherwarp) {
-				if (blockedRoute == null) blockedRoute = group.name
-				return@forEachIndexed
-			}
 			val distance = next.center.distanceToSqr(playerPosition)
 			if (distance < bestDistance) {
 				bestDistance = distance
@@ -800,7 +796,6 @@ object WaypointFeature {
 			}
 		}
 		best?.let { return it }
-		if (blockedRoute != null) return EtherwarpLookup.Unavailable("The next waypoint of '$blockedRoute' is not an etherwarp waypoint; walk there first.")
 		if (!anyRoute) return EtherwarpLookup.Unavailable("No ordered waypoint group with etherwarp waypoints on this island.")
 		return EtherwarpLookup.Unavailable("No etherwarp target available.")
 	}
@@ -849,6 +844,7 @@ object WaypointFeature {
 		val count = route.size
 		val currentPosition = route.indexOf(group.currentIndex)
 		val radiusSquared = config.waypointActivationRadius * config.waypointActivationRadius
+		val nextEtherwarp = group.nextEtherwarpIndex(route) ?: -1
 		val etherwarpRadiusSquared = config.waypointEtherwarpReachRadius * config.waypointEtherwarpReachRadius
 		var selected = -1
 		var selectedDistance = Double.MAX_VALUE
@@ -862,6 +858,8 @@ object WaypointFeature {
 			val isPrevious = position == (currentPosition - 1 + count) % count
 			val allowed = when {
 				isNext -> true
+				// Etherwarps form their own order: the next etherwarp waypoint counts even with walk points before it.
+				index == nextEtherwarp -> true
 				isPrevious -> config.waypointAllowGoingBackwards
 				position > currentPosition -> config.waypointAllowSkipping
 				else -> config.waypointAllowGoingBackwards && config.waypointAllowSkipping
@@ -949,6 +947,17 @@ object WaypointFeature {
 		if (currentIndex !in route) currentIndex = route.first()
 		val currentPosition = route.indexOf(currentIndex)
 		return waypoints[route[(currentPosition + 1) % route.size]]
+	}
+
+	/** The first etherwarp waypoint after the current one in route order (looping), whose block is present; null if none. */
+	private fun RuntimeGroup.nextEtherwarpIndex(route: IntArray): Int? {
+		val currentPosition = route.indexOf(currentIndex)
+		if (currentPosition < 0) return null
+		for (step in 1 until route.size) {
+			val index = route[(currentPosition + step) % route.size]
+			if (waypoints[index].etherwarp && isPresent(index)) return index
+		}
+		return null
 	}
 
 	/**
