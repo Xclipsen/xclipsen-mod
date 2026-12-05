@@ -193,9 +193,11 @@ internal object HideonleafRays {
 	 * Finds a rotation from the eye whose etherwarp ray hits exactly [target], trying points on the faces turned
 	 * towards the eye (top face first). Prefers a rotation whose neighbours a few centimetres off at the target still hit
 	 * it, so tiny rotation or position differences on the server cannot miss; otherwise the first exact hit.
+	 * A non-zero [vary] seed first tries a few robust points scattered around the centre of the first face turned
+	 * towards the eye (the same seed gives the same point), so hand-made aims are not always dead centre.
 	 * Returns yaw/pitch or null.
 	 */
-	fun aimAt(cells: HideonleafCells, eyeX: Double, eyeY: Double, eyeZ: Double, target: Long, range: Double): FloatArray? {
+	fun aimAt(cells: HideonleafCells, eyeX: Double, eyeY: Double, eyeZ: Double, target: Long, range: Double, vary: Long = 0L): FloatArray? {
 		val tx = BlockPos.getX(target)
 		val ty = BlockPos.getY(target)
 		val tz = BlockPos.getZ(target)
@@ -207,27 +209,52 @@ internal object HideonleafRays {
 		val margin = Math.toDegrees(AIM_MARGIN_BLOCKS / centerDistance.coerceAtLeast(1.0)).toFloat()
 			.coerceIn(MIN_AIM_MARGIN_DEG, MAX_AIM_MARGIN_DEG)
 		var fallback: FloatArray? = null
+		if (vary != 0L) {
+			val face = FACES.firstOrNull { facesEye(it, tx, ty, tz, eyeX, eyeY, eyeZ) }
+			if (face != null) {
+				val random = java.util.Random(vary)
+				repeat(VARIED_AIM_POINTS) {
+					// Triangular around the centre: mostly near it, rarely towards the edges of the inner half.
+					val a = 0.5 + (random.nextDouble() + random.nextDouble() - 1.0) * VARIED_AIM_SPREAD
+					val b = 0.5 + (random.nextDouble() + random.nextDouble() - 1.0) * VARIED_AIM_SPREAD
+					val point = face.at(a, b)
+					val rotation = rotationTo(eyeX, eyeY, eyeZ, tx + point[0], ty + point[1], tz + point[2])
+					if (hitsTarget(cells, eyeX, eyeY, eyeZ, rotation[0], rotation[1], target, range) &&
+						robust(cells, eyeX, eyeY, eyeZ, rotation[0], rotation[1], margin, target, range)
+					) return rotation
+				}
+			}
+		}
 		for (face in FACES) {
 			// Only faces turned towards the eye can be hit first.
-			val faceCenterX = tx + 0.5 + face.nx * 0.5
-			val faceCenterY = ty + 0.5 + face.ny * 0.5
-			val faceCenterZ = tz + 0.5 + face.nz * 0.5
-			if ((eyeX - faceCenterX) * face.nx + (eyeY - faceCenterY) * face.ny + (eyeZ - faceCenterZ) * face.nz <= 0.0) continue
+			if (!facesEye(face, tx, ty, tz, eyeX, eyeY, eyeZ)) continue
 			for (point in face.points) {
 				val rotation = rotationTo(eyeX, eyeY, eyeZ, tx + point[0], ty + point[1], tz + point[2])
 				val yaw = rotation[0]
 				val pitch = rotation[1]
 				if (!hitsTarget(cells, eyeX, eyeY, eyeZ, yaw, pitch, target, range)) continue
-				val robust = hitsTarget(cells, eyeX, eyeY, eyeZ, yaw + margin, pitch, target, range) &&
-					hitsTarget(cells, eyeX, eyeY, eyeZ, yaw - margin, pitch, target, range) &&
-					hitsTarget(cells, eyeX, eyeY, eyeZ, yaw, (pitch + margin).coerceAtMost(90.0f), target, range) &&
-					hitsTarget(cells, eyeX, eyeY, eyeZ, yaw, (pitch - margin).coerceAtLeast(-90.0f), target, range)
-				if (robust) return rotation
+				if (robust(cells, eyeX, eyeY, eyeZ, yaw, pitch, margin, target, range)) return rotation
 				if (fallback == null) fallback = rotation
 			}
 		}
 		return fallback
 	}
+
+	private fun facesEye(face: Face, tx: Int, ty: Int, tz: Int, eyeX: Double, eyeY: Double, eyeZ: Double): Boolean {
+		val faceCenterX = tx + 0.5 + face.nx * 0.5
+		val faceCenterY = ty + 0.5 + face.ny * 0.5
+		val faceCenterZ = tz + 0.5 + face.nz * 0.5
+		return (eyeX - faceCenterX) * face.nx + (eyeY - faceCenterY) * face.ny + (eyeZ - faceCenterZ) * face.nz > 0.0
+	}
+
+	/** The rotation's neighbours [margin] degrees off in yaw and pitch still hit [target]. */
+	private fun robust(
+		cells: HideonleafCells, eyeX: Double, eyeY: Double, eyeZ: Double, yaw: Float, pitch: Float, margin: Float, target: Long, range: Double,
+	): Boolean =
+		hitsTarget(cells, eyeX, eyeY, eyeZ, yaw + margin, pitch, target, range) &&
+			hitsTarget(cells, eyeX, eyeY, eyeZ, yaw - margin, pitch, target, range) &&
+			hitsTarget(cells, eyeX, eyeY, eyeZ, yaw, (pitch + margin).coerceAtMost(90.0f), target, range) &&
+			hitsTarget(cells, eyeX, eyeY, eyeZ, yaw, (pitch - margin).coerceAtLeast(-90.0f), target, range)
 
 	private fun hitsTarget(cells: HideonleafCells, eyeX: Double, eyeY: Double, eyeZ: Double, yaw: Float, pitch: Float, target: Long, range: Double): Boolean {
 		val direction = look(yaw, pitch)
@@ -395,30 +422,31 @@ internal object HideonleafRays {
 		}
 	}
 
-	private class Face(val nx: Int, val ny: Int, val nz: Int, val points: List<DoubleArray>)
-
-	private val FACES: List<Face> = run {
-		val low = 0.2
-		val high = 0.8
-		fun points(axis: Int, value: Double): List<DoubleArray> {
-			val grid = listOf(0.5 to 0.5, low to low, low to high, high to low, high to high)
-			return grid.map { (a, b) ->
-				when (axis) {
-					0 -> doubleArrayOf(value, a, b)
-					1 -> doubleArrayOf(a, value, b)
-					else -> doubleArrayOf(a, b, value)
-				}
-			}
+	/** A block face: its normal, the axis it lies across at [value], and the fixed aim points tried on it. */
+	private class Face(val nx: Int, val ny: Int, val nz: Int, val axis: Int, val value: Double) {
+		/** The face point at in-face coordinates [a], [b] (0..1). */
+		fun at(a: Double, b: Double): DoubleArray = when (axis) {
+			0 -> doubleArrayOf(value, a, b)
+			1 -> doubleArrayOf(a, value, b)
+			else -> doubleArrayOf(a, b, value)
 		}
-		listOf(
-			Face(0, 1, 0, points(1, 0.999)),
-			Face(1, 0, 0, points(0, 0.999)),
-			Face(-1, 0, 0, points(0, 0.001)),
-			Face(0, 0, 1, points(2, 0.999)),
-			Face(0, 0, -1, points(2, 0.001)),
-			Face(0, -1, 0, points(1, 0.001)),
-		)
+
+		val points: List<DoubleArray> = listOf(0.5 to 0.5, LOW to LOW, LOW to HIGH, HIGH to LOW, HIGH to HIGH).map { (a, b) -> at(a, b) }
+
+		private companion object {
+			const val LOW = 0.2
+			const val HIGH = 0.8
+		}
 	}
+
+	private val FACES: List<Face> = listOf(
+		Face(0, 1, 0, 1, 0.999),
+		Face(1, 0, 0, 0, 0.999),
+		Face(-1, 0, 0, 0, 0.001),
+		Face(0, 0, 1, 2, 0.999),
+		Face(0, 0, -1, 2, 0.001),
+		Face(0, -1, 0, 1, 0.001),
+	)
 
 	private fun buildFan(pitchStep: Int, yawDegrees: Double): List<FanRay> {
 		val rays = ArrayList<FanRay>(1200)
@@ -468,6 +496,10 @@ internal object HideonleafRays {
 	private const val RAY_GAVE_UP = 5
 	/** Sideways slack at the target that a chosen etherwarp aim must tolerate. */
 	private const val AIM_MARGIN_BLOCKS = 0.04
+
+	/** Varied aims: random points tried before the fixed grid, at most this far from the face centre per axis. */
+	private const val VARIED_AIM_POINTS = 2
+	private const val VARIED_AIM_SPREAD = 0.25
 	private const val MIN_AIM_MARGIN_DEG = 0.02f
 	private const val MAX_AIM_MARGIN_DEG = 0.5f
 }
