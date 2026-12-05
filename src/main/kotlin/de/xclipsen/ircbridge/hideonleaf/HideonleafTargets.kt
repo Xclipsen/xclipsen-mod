@@ -205,7 +205,8 @@ internal object HideonleafTargets {
 		BlockPos.asLong(-707, 117, 64), BlockPos.asLong(-712, 119, 83), BlockPos.asLong(-741, 114, -42),
 		BlockPos.asLong(-762, 119, -15), BlockPos.asLong(-688, 95, 57), BlockPos.asLong(-676, 131, -78),
 		BlockPos.asLong(-672, 115, -73), BlockPos.asLong(-609, 113, -36), BlockPos.asLong(-603, 99, 20),
-		BlockPos.asLong(-550, 118, -3),
+		BlockPos.asLong(-550, 118, -3), BlockPos.asLong(-745, 119, -13), BlockPos.asLong(-592, 95, 83),
+		BlockPos.asLong(-591, 113, 38), BlockPos.asLong(-582, 97, 57),
 	)
 
 	private const val MAX_SPAWN_POINTS = 256

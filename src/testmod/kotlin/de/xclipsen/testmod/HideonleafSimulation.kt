@@ -53,9 +53,11 @@ object HideonleafSimulation {
 		BlockPos(-592, 95, 91), BlockPos(-618, 96, 96), BlockPos(-666, 88, 49), BlockPos(-670, 114, -76),
 		BlockPos(-707, 117, 64), BlockPos(-712, 119, 83), BlockPos(-741, 114, -42), BlockPos(-762, 119, -15),
 		BlockPos(-688, 95, 57), BlockPos(-676, 131, -78), BlockPos(-672, 115, -73), BlockPos(-609, 113, -36),
-		BlockPos(-603, 99, 20), BlockPos(-550, 118, -3),
+		BlockPos(-603, 99, 20), BlockPos(-550, 118, -3), BlockPos(-745, 119, -13), BlockPos(-592, 95, 83),
+		BlockPos(-591, 113, 38), BlockPos(-582, 97, 57),
 	)
-	private const val SPAWN_COUNT = 36
+	// Only measured spawn points; random columns fill in just where the imported terrain differs.
+	private val SPAWN_COUNT get() = HYPIXEL_SHULKER_CELLS.size
 	private const val SPAWN_MIN_SPACING = 32
 	private const val SPAWN_MAX_ATTEMPTS = 4000
 	private const val MIN_STORED_SPAWNS = 8
@@ -203,6 +205,8 @@ object HideonleafSimulation {
 		processDespawns(level, now)
 		checkVanishedShulkers(level, now)
 		processRespawns(level, now)
+		topUpAllSpawns(level, now)
+		applyShulkerContactDamage(server, level, now)
 		if (SimSettings.TRIGGER_DEBUG.value && now % DEBUG_DRAW_INTERVAL == 0) drawTriggerDebug(server, level)
 	}
 
@@ -332,7 +336,7 @@ object HideonleafSimulation {
 		serverName = nextGalateaServer()
 		island = LocationBridge.Island.GALATEA
 		val (low, high) = activeRange()
-		val count = minOf(spawns.size, random.nextInt(low, high + 1))
+		val count = if (SimSettings.ALL_SPAWNS.value) spawns.size else minOf(spawns.size, random.nextInt(low, high + 1))
 		val picks = spawns.indices.shuffled(random).take(count)
 		val shulkers = picks.mapNotNull { index -> spawnShulker(level, index, spawns[index]) }.toMutableList()
 		lobby = Lobby(lobbyCounter, serverName, count, shulkers)
@@ -425,8 +429,9 @@ object HideonleafSimulation {
 
 	/** Queues an auto-respawn for an emptied spawn point when [SimSettings.AUTO_RESPAWN] is on. */
 	private fun scheduleRespawn(current: Lobby, emptiedSpawn: Int, now: Int) {
-		if (!SimSettings.AUTO_RESPAWN.value) return
-		val delay = SimSettings.RESPAWN_DELAY.value
+		if (!SimSettings.AUTO_RESPAWN.value && !SimSettings.ALL_SPAWNS.value) return
+		// With allSpawns the old entity must be gone (despawnDelay) before its spot is refilled.
+		val delay = if (SimSettings.ALL_SPAWNS.value) maxOf(SimSettings.RESPAWN_DELAY.value, SimSettings.DESPAWN_DELAY.value + 1) else SimSettings.RESPAWN_DELAY.value
 		pendingRespawns.add(PendingRespawn(current.id, now + delay, emptiedSpawn))
 		LOGGER.info("[HideonleafSim] Auto-respawn of a Hideonleaf in {} ticks", delay)
 	}
@@ -437,13 +442,52 @@ object HideonleafSimulation {
 		pendingRespawns.removeIf { respawn ->
 			if (current == null || respawn.lobbyId != current.id) return@removeIf true
 			if (now < respawn.dueTick) return@removeIf false
-			val spawned = spawnAtFreePoint(level, current, respawn.avoidSpawn)
+			val spawned = if (SimSettings.ALL_SPAWNS.value) spawnAtPoint(level, current, respawn.avoidSpawn) else spawnAtFreePoint(level, current, respawn.avoidSpawn)
 			if (spawned == null) {
 				LOGGER.info("[HideonleafSim] Auto-respawn skipped: no free spawn point")
 			} else {
 				LOGGER.info("[HideonleafSim] Auto-respawned Hideonleaf #{} at {}", spawned.spawnIndex, spawned.ground.above().toShortString())
 			}
 			true
+		}
+	}
+
+	/** Spawns a Hideonleaf exactly at spawn point [index] if it is free (allSpawns mode). */
+	private fun spawnAtPoint(level: ServerLevel, current: Lobby, index: Int): ActiveShulker? {
+		if (index !in spawns.indices || current.shulkers.any { it.spawnIndex == index }) return null
+		val active = spawnShulker(level, index, spawns[index]) ?: return null
+		current.shulkers.add(active)
+		return active
+	}
+
+	/**
+	 * allSpawns switched on mid-lobby: fill every empty spawn point that is not already waiting for its respawn.
+	 * Checked once a second, so caught Hideonleafs still wait for their respawn delay.
+	 */
+	private fun topUpAllSpawns(level: ServerLevel, now: Int) {
+		if (!SimSettings.ALL_SPAWNS.value || now % 20 != 0 || island != LocationBridge.Island.GALATEA) return
+		val current = lobby ?: return
+		if (current.shulkers.size >= spawns.size) return
+		var spawned = 0
+		for (index in spawns.indices) {
+			if (current.shulkers.any { it.spawnIndex == index }) continue
+			if (pendingRespawns.any { it.lobbyId == current.id && it.avoidSpawn == index }) continue
+			if (spawnAtPoint(level, current, index) != null) spawned++
+		}
+		if (spawned > 0) LOGGER.info("[HideonleafSim] allSpawns: filled {} empty spawn points, {} active", spawned, current.shulkers.size)
+	}
+
+	/** [SimSettings.SHULKER_DAMAGE] once a second to a player touching the open shell of the running fight. */
+	private fun applyShulkerContactDamage(server: MinecraftServer, level: ServerLevel, now: Int) {
+		val amount = SimSettings.SHULKER_DAMAGE.value
+		if (amount <= 0.0 || now % 20 != 0) return
+		val current = fight ?: return
+		if (!current.opened) return
+		val shulker = level.getEntity(current.shulker.entityId) as? Shulker ?: return
+		val player = server.playerList.getPlayer(current.playerId) ?: return
+		if (player.level() != level || !player.boundingBox.intersects(shulker.boundingBox.inflate(0.05))) return
+		if (player.hurtServer(level, level.damageSources().mobAttack(shulker), amount.toFloat())) {
+			LOGGER.info("[HideonleafSim] {} touched the open Hideonleaf: {} damage, health {}", player.plainTextName, amount, player.health)
 		}
 	}
 
@@ -485,7 +529,7 @@ object HideonleafSimulation {
 		val current = lobby ?: return "§cNo Galatea lobby active (use /warp galatea)."
 		pendingRespawns.clear()
 		val (low, high) = activeRange()
-		val goal = minOf(spawns.size, current.target.coerceIn(low, high))
+		val goal = if (SimSettings.ALL_SPAWNS.value) spawns.size else minOf(spawns.size, current.target.coerceIn(low, high))
 		var spawned = 0
 		while (current.shulkers.size < goal) {
 			spawnAtFreePoint(level, current, -1) ?: break

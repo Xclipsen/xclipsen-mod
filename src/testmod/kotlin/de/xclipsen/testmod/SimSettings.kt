@@ -175,6 +175,9 @@ object SimSettings {
 	/** Only used with [AUTO_RESPAWN]; 200 ticks (10 s) is an arbitrary test value. */
 	val RESPAWN_DELAY = int("respawnDelay", Category.LOBBY, 200, 0, 12_000, "ticks", "Delay before an auto-respawned Hideonleaf appears.")
 
+	/** Test helper, not Hypixel behavior: every spawn point holds a Hideonleaf, caught ones return to the same spot. */
+	val ALL_SPAWNS = bool("allSpawns", Category.LOBBY, false, "A Hideonleaf at every spawn point in every lobby; a caught one comes back at its spot after respawnDelay.")
+
 	/** Hypixel lobbies showed 3–6 Hideonleafs at once. */
 	val MIN_ACTIVE = int("minActive", Category.LOBBY, 3, 0, 32, "", "Fewest Hideonleafs a new lobby rolls (capped by the spawn point count).")
 
@@ -244,6 +247,9 @@ object SimSettings {
 	val FIGHT_RESET_DISTANCE = double("fightResetDistance", Category.FIGHT, 24.0, 2.0, 128.0, "blocks", "Moving farther away resets the fight.")
 
 	/** Measured on Hypixel: a hit only gives Levitation (blocked by the Cow Helmet); the bullet keeps flying. */
+	/** Hypixel: standing in or against the open shell hurts a little (a few % of max health per hit). Value not measured. */
+	val SHULKER_DAMAGE = double("shulkerDamage", Category.FIGHT, 1.0, 0.0, 20.0, "HP/s", "Damage per second while touching the open Hideonleaf of the fight.")
+
 	val LEVITATION_ON_HIT = bool("levitationOnHit", Category.FIGHT, true, "A bullet hit gives Levitation unless a Cow Helmet is worn.")
 
 	/** Sim value: 3 s of Levitation per hit. */
