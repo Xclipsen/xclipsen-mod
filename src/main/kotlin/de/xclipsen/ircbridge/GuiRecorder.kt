@@ -43,7 +43,7 @@ object GuiRecorder {
 		if (session != null) return StartResult.ALREADY_RUNNING
 		client.player ?: return StartResult.NO_WORLD
 		session = Session(Instant.now(), System.currentTimeMillis(), WorldScanAnalyzer.contextSnapshot(client))
-		(client.screen as? AbstractContainerScreen<*>)?.let { keyframe(it) }
+		(client.gui.screen() as? AbstractContainerScreen<*>)?.let { keyframe(it) }
 		return StartResult.STARTED
 	}
 
@@ -83,7 +83,7 @@ object GuiRecorder {
 			stop(client, "limit reached", ::announce)
 			return
 		}
-		val screen = client.screen as? AbstractContainerScreen<*>
+		val screen = client.gui.screen() as? AbstractContainerScreen<*>
 		if (screen === current.screen) return
 		if (screen == null) {
 			current.screen = null

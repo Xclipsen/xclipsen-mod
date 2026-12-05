@@ -21,7 +21,7 @@ import net.minecraft.world.item.Item
 import net.minecraft.world.item.ItemStack
 import net.minecraft.world.item.Items
 import net.minecraft.world.item.SpawnEggItem
-import org.lwjgl.glfw.GLFW
+import com.mojang.blaze3d.platform.InputConstants
 import org.slf4j.Logger
 import org.slf4j.LoggerFactory
 import java.io.IOException
@@ -288,7 +288,7 @@ class CustomEspScreen(
 
 	override fun onClose() {
 		if (!persist(closing = true)) return
-		minecraft.setScreen(parent)
+		minecraft.gui.setScreen(parent)
 	}
 
 	/** Catches every other way out, such as a disconnect or another screen opening, so edits are never lost. */
@@ -362,14 +362,14 @@ class CustomEspScreen(
 		drag = null
 		if (colorPicker.mouseClicked(mouseX, mouseY, colorPopupBounds())) return true
 		if (handleSuggestionClick(mouseX, mouseY)) return true
-		if (click.button() == GLFW.GLFW_MOUSE_BUTTON_LEFT) armDrag(mouseX, mouseY)
+		if (click.button() == InputConstants.MOUSE_BUTTON_LEFT) armDrag(mouseX, mouseY)
 		return super.mouseClicked(click, doubled)
 	}
 
 	override fun mouseDragged(click: MouseButtonEvent, offsetX: Double, offsetY: Double): Boolean {
 		if (colorPicker.mouseDragged(click.button(), click.x().toInt(), click.y().toInt(), colorPopupBounds())) return true
 		val current = drag
-		if (current != null && click.button() == GLFW.GLFW_MOUSE_BUTTON_LEFT) {
+		if (current != null && click.button() == InputConstants.MOUSE_BUTTON_LEFT) {
 			current.mouseX = click.x().toInt()
 			current.mouseY = click.y().toInt()
 			if (!current.active && abs(current.mouseX - current.startX) + abs(current.mouseY - current.startY) >= DRAG_THRESHOLD) {
@@ -436,7 +436,7 @@ class CustomEspScreen(
 	}
 
 	override fun keyPressed(input: KeyEvent): Boolean {
-		if (input.key() == GLFW.GLFW_KEY_ESCAPE) {
+		if (input.key() == InputConstants.KEY_ESCAPE) {
 			if (drag?.active == true) {
 				drag = null
 				return true
@@ -451,29 +451,29 @@ class CustomEspScreen(
 				return true
 			}
 		}
-		if (input.key() == GLFW.GLFW_KEY_S && input.hasControlDown()) {
+		if (input.key() == InputConstants.KEY_S && input.hasControlDown()) {
 			setStatus("", error = false)
 			if (persist(closing = false) && !statusError) setStatus("Saved.", error = false)
 			return true
 		}
-		if (input.key() == GLFW.GLFW_KEY_F && input.hasControlDown()) {
+		if (input.key() == InputConstants.KEY_F && input.hasControlDown()) {
 			setFocused(searchField)
 			searchField.moveCursorToEnd(false)
 			searchField.setHighlightPos(0)
 			return true
 		}
-		if (searchField.isFocused && (input.key() == GLFW.GLFW_KEY_ENTER || input.key() == GLFW.GLFW_KEY_KP_ENTER)) {
+		if (searchField.isFocused && (input.key() == InputConstants.KEY_RETURN || input.key() == InputConstants.KEY_NUMPADENTER)) {
 			listEntries.firstNotNullOfOrNull { it as? ListEntry.RuleRow }?.let { selectRule(it.index) }
 			return true
 		}
 		val islandField = islandSearchField
 		if (sheet == Sheet.ISLANDS && islandField != null) {
 			when (input.key()) {
-				GLFW.GLFW_KEY_ENTER, GLFW.GLFW_KEY_KP_ENTER -> if (islandField.isFocused) {
+				InputConstants.KEY_RETURN, InputConstants.KEY_NUMPADENTER -> if (islandField.isFocused) {
 					if (commitPendingIsland()) islandField.value = ""
 					return true
 				}
-				GLFW.GLFW_KEY_BACKSPACE -> if (focused !== islandField) {
+				InputConstants.KEY_BACKSPACE -> if (focused !== islandField) {
 					setFocused(islandField)
 					return islandField.keyPressed(input)
 				}
@@ -482,15 +482,15 @@ class CustomEspScreen(
 		val suggestions = visibleSuggestions()
 		if (suggestions.isNotEmpty()) {
 			when (input.key()) {
-				GLFW.GLFW_KEY_DOWN -> {
+				InputConstants.KEY_DOWN -> {
 					suggestionIndex = (suggestionIndex + 1).coerceAtMost(suggestions.lastIndex)
 					return true
 				}
-				GLFW.GLFW_KEY_UP -> {
+				InputConstants.KEY_UP -> {
 					suggestionIndex = (suggestionIndex - 1).coerceAtLeast(-1)
 					return true
 				}
-				GLFW.GLFW_KEY_ENTER, GLFW.GLFW_KEY_KP_ENTER -> if (suggestionIndex in suggestions.indices) {
+				InputConstants.KEY_RETURN, InputConstants.KEY_NUMPADENTER -> if (suggestionIndex in suggestions.indices) {
 					applySuggestion(suggestions[suggestionIndex])
 					return true
 				}

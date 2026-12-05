@@ -19,6 +19,7 @@ import kotlin.math.sin
 import kotlin.math.sqrt
 
 object WormholeFinderFeature {
+	private val geometryBuffers = XclipsenGeometryBuffers()
 	private const val RESCAN_INTERVAL_TICKS = 10
 	private const val DIRECTION_TOLERANCE = 0.98
 	private const val ARROW_SCAN_RADIUS = 3.0
@@ -167,7 +168,7 @@ object WormholeFinderFeature {
 
 		val cameraPos = context.levelState().cameraRenderState.pos
 		val matrices = context.poseStack()
-		val consumers = context.bufferSource()
+		val consumers = geometryBuffers.begin(context)
 
 		matrices.pushPose()
 		matrices.translate(-cameraPos.x, -cameraPos.y, -cameraPos.z)
@@ -194,10 +195,6 @@ object WormholeFinderFeature {
 			}
 		}
 
-		consumers.endBatch(shadowRingLayer)
-		consumers.endBatch(ringLayer)
-		consumers.endBatch(shadowTracerLayer)
-		consumers.endBatch(tracerLayer)
 		matrices.popPose()
 	}
 

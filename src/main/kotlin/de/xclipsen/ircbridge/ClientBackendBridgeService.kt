@@ -909,7 +909,7 @@ class ClientBackendBridgeService(
 			if (generation != null && serviceGeneration.get() != generation) return@execute
 			when {
 				client.player != null -> client.player?.sendSystemMessage(message)
-				client.gui != null -> client.gui.chat.addClientSystemMessage(message)
+				client.gui != null -> client.gui.hud.chat.addClientSystemMessage(message)
 			}
 		}
 	}
@@ -920,7 +920,7 @@ class ClientBackendBridgeService(
 			if (isIrcMessage) IrcChatTabManager.addIrcMessage(message)
 			when {
 				client.player != null -> client.player?.sendSystemMessage(message)
-				client.gui != null -> client.gui.chat.addClientSystemMessage(message)
+				client.gui != null -> client.gui.hud.chat.addClientSystemMessage(message)
 			}
 		}
 	}

@@ -1,5 +1,6 @@
 package de.xclipsen.ircbridge
 
+import com.mojang.blaze3d.platform.InputConstants
 import net.minecraft.client.input.MouseButtonEvent
 import net.minecraft.client.gui.GuiGraphicsExtractor
 import net.minecraft.client.gui.screens.Screen
@@ -99,7 +100,7 @@ class XclipsenHudEditorScreen(
 			mod.saveCurrentConfig()
 		} catch (_: IOException) {
 		}
-		minecraft.setScreen(parent)
+		minecraft.gui.setScreen(parent)
 	}
 
 	private object MinecraftDrawContextHolder {
@@ -107,6 +108,6 @@ class XclipsenHudEditorScreen(
 	}
 
 	companion object {
-		private const val LEFT_MOUSE_BUTTON = 0
+		private const val LEFT_MOUSE_BUTTON = InputConstants.MOUSE_BUTTON_LEFT
 	}
 }

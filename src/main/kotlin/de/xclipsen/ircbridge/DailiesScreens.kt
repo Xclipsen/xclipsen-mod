@@ -13,6 +13,7 @@ import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Locale
+import net.minecraft.world.item.DyeColor
 
 /**
  * Dailies overview as a local chest menu: one row per island group (header item, then its tasks), so the open
@@ -21,7 +22,7 @@ import java.util.Locale
 class DailiesScreen(parent: Screen?) : ChestLikeScreen(parent, Component.literal("Dailies"), rows = 6) {
 	enum class Filter(val label: String, val description: String, val icon: Item) {
 		ALL("All enabled", "Every daily you enabled", Items.HOPPER),
-		OPEN("Open only", "Hide what is already done", Items.LIME_DYE),
+		OPEN("Open only", "Hide what is already done", Items.DYE.pick(DyeColor.LIME)),
 		HERE("This island", "Only dailies for the island you are on", Items.FILLED_MAP),
 	}
 
@@ -73,7 +74,7 @@ class DailiesScreen(parent: Screen?) : ChestLikeScreen(parent, Component.literal
 			}
 		}
 
-		val filler = MenuSlot(item = Items.BLACK_STAINED_GLASS_PANE, name = " ")
+		val filler = MenuSlot(item = Items.STAINED_GLASS_PANE.pick(DyeColor.BLACK), name = " ")
 		for (slot in 45..53) slots[slot] = filler
 		if (page > 0) slots[45] = navigationSlot("Previous page", page, pages) { page-- }
 		slots[46] = filterSlot()
@@ -124,7 +125,7 @@ class DailiesScreen(parent: Screen?) : ChestLikeScreen(parent, Component.literal
 			loreComponents = DailiesLore.taskLore(task, now, clickHints = true),
 			action = { button ->
 				if (button == RIGHT_BUTTON) {
-					minecraft.setScreen(DailyTaskSettingsScreen(this, task.id))
+					minecraft.gui.setScreen(DailyTaskSettingsScreen(this, task.id))
 				} else {
 					DailiesFeature.toggleComplete(task)
 				}
@@ -161,7 +162,7 @@ class DailiesScreen(parent: Screen?) : ChestLikeScreen(parent, Component.literal
 
 	private fun emptyFilterSlot(): MenuSlot = when (filter) {
 		Filter.OPEN -> MenuSlot(
-			item = Items.LIME_DYE,
+			item = Items.DYE.pick(DyeColor.LIME),
 			highlighted = true,
 			nameComponent = DailiesLore.name("All done!", ChatFormatting.GREEN),
 			loreComponents = listOf(DailiesLore.text("Every enabled daily is done."), DailiesLore.blank(), DailiesLore.action("Click", "to show all")),
@@ -232,7 +233,7 @@ class DailiesScreen(parent: Screen?) : ChestLikeScreen(parent, Component.literal
 		)
 
 	private fun openManage() {
-		minecraft.setScreen(DailiesManageScreen(this))
+		minecraft.gui.setScreen(DailiesManageScreen(this))
 	}
 
 	companion object {
@@ -243,14 +244,14 @@ class DailiesScreen(parent: Screen?) : ChestLikeScreen(parent, Component.literal
 		private var filter = Filter.ALL
 
 		private fun groupPane(group: Group): Item = when (group) {
-			Group.GARDEN -> Items.LIME_STAINED_GLASS_PANE
-			Group.FORAGING -> Items.GREEN_STAINED_GLASS_PANE
-			Group.MINING -> Items.LIGHT_BLUE_STAINED_GLASS_PANE
-			Group.CRIMSON -> Items.RED_STAINED_GLASS_PANE
-			Group.KUUDRA -> Items.ORANGE_STAINED_GLASS_PANE
-			Group.PROGRESSION -> Items.MAGENTA_STAINED_GLASS_PANE
-			Group.GENERAL -> Items.YELLOW_STAINED_GLASS_PANE
-			Group.CUSTOM -> Items.WHITE_STAINED_GLASS_PANE
+			Group.GARDEN -> Items.STAINED_GLASS_PANE.pick(DyeColor.LIME)
+			Group.FORAGING -> Items.STAINED_GLASS_PANE.pick(DyeColor.GREEN)
+			Group.MINING -> Items.STAINED_GLASS_PANE.pick(DyeColor.LIGHT_BLUE)
+			Group.CRIMSON -> Items.STAINED_GLASS_PANE.pick(DyeColor.RED)
+			Group.KUUDRA -> Items.STAINED_GLASS_PANE.pick(DyeColor.ORANGE)
+			Group.PROGRESSION -> Items.STAINED_GLASS_PANE.pick(DyeColor.MAGENTA)
+			Group.GENERAL -> Items.STAINED_GLASS_PANE.pick(DyeColor.YELLOW)
+			Group.CUSTOM -> Items.STAINED_GLASS_PANE.pick(DyeColor.WHITE)
 		}
 
 		private fun islandName(island: IslandType): String =

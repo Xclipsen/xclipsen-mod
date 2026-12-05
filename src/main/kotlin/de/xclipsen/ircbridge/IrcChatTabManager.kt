@@ -25,7 +25,7 @@ object IrcChatTabManager {
 	fun isSecondaryChatHud(chatHud: ChatComponent): Boolean = ircChatHud === chatHud
 
 	fun shouldProxy(mainChatHud: ChatComponent, client: Minecraft?): Boolean {
-		return client?.gui?.chat === mainChatHud && isIrcTabActive()
+		return client?.gui?.hud?.chat === mainChatHud && isIrcTabActive()
 	}
 
 	fun ircChatHud(client: Minecraft): ChatComponent {
@@ -40,7 +40,7 @@ object IrcChatTabManager {
 	}
 
 	fun activeChatHud(client: Minecraft): ChatComponent {
-		return if (isIrcTabActive()) ircChatHud(client) else client.gui.chat
+		return if (isIrcTabActive()) ircChatHud(client) else client.gui.hud.chat
 	}
 
 	fun addIrcMessage(message: Component) {
@@ -74,7 +74,7 @@ object IrcChatTabHudElement : XclipsenHudElement(
 	override fun isEnabled(config: BridgeConfig): Boolean = true
 
 	override fun shouldDraw(config: BridgeConfig): Boolean =
-		config.ircBridgeEnabled && Minecraft.getInstance().screen is ChatScreen
+		config.ircBridgeEnabled && Minecraft.getInstance().gui.screen() is ChatScreen
 
 	override fun defaultX(context: GuiGraphicsExtractor): Float = 6f
 

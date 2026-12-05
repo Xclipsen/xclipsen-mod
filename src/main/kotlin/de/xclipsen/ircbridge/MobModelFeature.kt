@@ -1,5 +1,7 @@
 package de.xclipsen.ircbridge
 
+import de.xclipsen.ircbridge.mixin.LivingEntitySwingAccessor
+import de.xclipsen.ircbridge.mixin.SwingStateAccessor
 import de.xclipsen.ircbridge.mixin.EntityRendererInvoker
 import net.fabricmc.loader.api.FabricLoader
 import net.minecraft.client.Minecraft
@@ -379,10 +381,12 @@ object MobModelFeature {
 		renderEntity.xxa = player.xxa
 		renderEntity.zza = player.zza
 		renderEntity.yya = player.yya
-		renderEntity.swinging = player.swinging
-		renderEntity.swingTime = player.swingTime
-		renderEntity.attackAnim = player.attackAnim
-		renderEntity.oAttackAnim = player.oAttackAnim
+		val playerSwing = (player as LivingEntitySwingAccessor).xclipsenSwingState() as SwingStateAccessor
+		val renderSwing = (renderEntity as LivingEntitySwingAccessor).xclipsenSwingState() as SwingStateAccessor
+		renderSwing.xclipsenSetCurrentSwing(playerSwing.xclipsenCurrentSwing())
+		renderSwing.xclipsenSetTicks(playerSwing.xclipsenTicks())
+		renderSwing.xclipsenSetAnimation(playerSwing.xclipsenAnimation())
+		renderSwing.xclipsenSetOldAnimation(playerSwing.xclipsenOldAnimation())
 		if (previousAge != player.tickCount) {
 			renderEntity.walkAnimation.update(player.walkAnimation.speed(), 1.0f, 1.0f)
 		}

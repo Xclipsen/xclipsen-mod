@@ -117,7 +117,7 @@ abstract class ChatHudMixin12111 {
 	private fun syncSecondaryFocus(cir: CallbackInfoReturnable<Boolean>) {
 		val self = this as ChatComponent
 		if (IrcChatTabManager.isSecondaryChatHud(self)) {
-			cir.returnValue = minecraft.screen is net.minecraft.client.gui.screens.ChatScreen
+			cir.returnValue = minecraft.gui.screen() is net.minecraft.client.gui.screens.ChatScreen
 		}
 	}
 

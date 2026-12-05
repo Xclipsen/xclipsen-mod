@@ -1,10 +1,10 @@
 package de.xclipsen.ircbridge
 
+import com.mojang.blaze3d.platform.InputConstants
 import net.minecraft.client.Minecraft
 import net.minecraft.client.gui.GuiGraphicsExtractor
 import net.minecraft.client.gui.Font
 import net.minecraft.client.input.KeyEvent
-import org.lwjgl.glfw.GLFW
 import java.util.Locale
 
 object XclipsenColorPickerRenderer {
@@ -222,14 +222,14 @@ class XclipsenDropdownPopup<T>(
 	fun keyPressed(input: KeyEvent): Boolean {
 		if (!isOpen || values.isEmpty()) return false
 		when (input.key()) {
-			GLFW.GLFW_KEY_ESCAPE -> close()
-			GLFW.GLFW_KEY_UP -> moveHighlight(-1)
-			GLFW.GLFW_KEY_DOWN -> moveHighlight(1)
-			GLFW.GLFW_KEY_PAGE_UP -> moveHighlight(-visibleRows())
-			GLFW.GLFW_KEY_PAGE_DOWN -> moveHighlight(visibleRows())
-			GLFW.GLFW_KEY_HOME -> setHighlight(0)
-			GLFW.GLFW_KEY_END -> setHighlight(values.lastIndex)
-			GLFW.GLFW_KEY_ENTER, GLFW.GLFW_KEY_KP_ENTER, GLFW.GLFW_KEY_SPACE -> {
+			InputConstants.KEY_ESCAPE -> close()
+			InputConstants.KEY_UP -> moveHighlight(-1)
+			InputConstants.KEY_DOWN -> moveHighlight(1)
+			InputConstants.KEY_PAGEUP -> moveHighlight(-visibleRows())
+			InputConstants.KEY_PAGEDOWN -> moveHighlight(visibleRows())
+			InputConstants.KEY_HOME -> setHighlight(0)
+			InputConstants.KEY_END -> setHighlight(values.lastIndex)
+			InputConstants.KEY_RETURN, InputConstants.KEY_NUMPADENTER, InputConstants.KEY_SPACE -> {
 				val value = values[highlightedIndex]
 				close()
 				onSelected(value)
@@ -353,7 +353,7 @@ class XclipsenColorPickerPopup(
 
 	fun mouseDragged(button: Int, mouseX: Int, mouseY: Int, popup: XclipsenPickerBounds): Boolean {
 		val target = dragTarget ?: return false
-		if (!isOpen || button != 0) return false
+		if (!isOpen || button != InputConstants.MOUSE_BUTTON_LEFT) return false
 		updateColor(mouseX, mouseY, target, popup)
 		return true
 	}

@@ -4,17 +4,20 @@ import com.mojang.blaze3d.vertex.VertexConsumer
 import com.mojang.blaze3d.vertex.PoseStack
 import net.minecraft.client.Minecraft
 import net.minecraft.client.gui.Font.DisplayMode
+import net.minecraft.network.chat.Style
+import net.minecraft.util.FormattedCharSequence
 import net.fabricmc.fabric.api.client.rendering.v1.level.LevelRenderContext
 import net.minecraft.world.entity.Entity
 import net.minecraft.world.phys.AABB
 import net.minecraft.world.phys.Vec3
 import org.joml.Matrix4f
+import org.joml.Matrix4fc
 import kotlin.math.sqrt
 
 object XclipsenWorldRenderUtils {
 	fun drawWorldLabel(context: LevelRenderContext, label: String, location: Vec3, maxDistance: Double = 256.0, color: Int = XclipsenUiTokens.TEXT_WHITE) {
 		val client = Minecraft.getInstance()
-		val camera = context.gameRenderer().mainCamera
+		val camera = context.gameRenderer().mainCamera()
 		val cameraPos = context.levelState().cameraRenderState.pos
 		val distance = location.distanceTo(cameraPos)
 		if (distance < 1.0 || distance > maxDistance) return
@@ -23,10 +26,29 @@ object XclipsenWorldRenderUtils {
 			.translate((location.x - cameraPos.x).toFloat(), (location.y - cameraPos.y).toFloat(), (location.z - cameraPos.z).toFloat())
 			.rotate(camera.rotation())
 			.scale(scale, -scale, scale)
-		client.font.drawInBatch(
-			label, -client.font.width(label) / 2f, 0f, color, true, matrix, context.bufferSource(),
-			DisplayMode.SEE_THROUGH, 0, 0xF000F0,
+		submitText(context, matrix, label, -client.font.width(label) / 2f, 0f, color, true, DisplayMode.SEE_THROUGH, 0, 0xF000F0)
+	}
+
+	/** Submits [text] transformed by [matrix] relative to the level pose; replaces Font.drawInBatch, removed in 26.3. */
+	fun submitText(
+		context: LevelRenderContext,
+		matrix: Matrix4fc,
+		text: String,
+		x: Float,
+		y: Float,
+		color: Int,
+		dropShadow: Boolean,
+		displayMode: DisplayMode,
+		backgroundColor: Int,
+		light: Int,
+	) {
+		val poseStack = context.poseStack()
+		poseStack.pushPose()
+		poseStack.mulPose(matrix)
+		context.submitNodeCollector().submitText(
+			poseStack, x, y, FormattedCharSequence.forward(text, Style.EMPTY), dropShadow, displayMode, light, color, backgroundColor, 0,
 		)
+		poseStack.popPose()
 	}
 
 	fun partialTick(client: Minecraft = Minecraft.getInstance()): Float =
@@ -38,7 +60,7 @@ object XclipsenWorldRenderUtils {
 		entity.boundingBox.move(interpolatedPosition(entity, partialTick).subtract(entity.position()))
 
 	fun cameraForward(context: net.fabricmc.fabric.api.client.rendering.v1.level.LevelRenderContext): Vec3 {
-		val forward = context.gameRenderer().mainCamera.forwardVector()
+		val forward = context.gameRenderer().mainCamera().forwardVector()
 		return Vec3(forward.x().toDouble(), forward.y().toDouble(), forward.z().toDouble())
 	}
 

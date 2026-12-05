@@ -15,6 +15,7 @@ import net.minecraft.world.inventory.Slot
 import net.minecraft.world.inventory.ContainerInput
 import net.minecraft.network.chat.Component
 import net.minecraft.ChatFormatting
+import net.minecraft.world.item.DyeColor
 
 abstract class ChestLikeScreen(
 	private val parent: Screen?,
@@ -22,7 +23,7 @@ abstract class ChestLikeScreen(
 	rows: Int = 3,
 ) : ContainerScreen(createHandler(rows), playerInventory(), title) {
 	protected data class MenuSlot(
-		val item: Item = Items.GRAY_STAINED_GLASS_PANE,
+		val item: Item = Items.STAINED_GLASS_PANE.pick(DyeColor.GRAY),
 		val name: String = "",
 		val lore: List<String> = emptyList(),
 		val enabled: Boolean = true,
@@ -62,7 +63,7 @@ abstract class ChestLikeScreen(
 	}
 
 	override fun onClose() {
-		minecraft.setScreen(parent)
+		minecraft.gui.setScreen(parent)
 	}
 
 	fun parentScreen(): Screen? = parent

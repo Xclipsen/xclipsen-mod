@@ -4,6 +4,7 @@ import net.minecraft.world.item.Items
 import net.minecraft.network.chat.Component
 import java.util.UUID
 import kotlin.random.Random
+import net.minecraft.world.item.DyeColor
 
 object TicTacToeMinigame : Minigame {
 	override val id: String = "tictactoe"
@@ -13,7 +14,7 @@ object TicTacToeMinigame : Minigame {
 	override val supportedModes: Set<GameType> = setOf(GameType.AI, GameType.MULTIPLAYER)
 
 	override fun openModeMenu(parent: net.minecraft.client.gui.screens.Screen, controller: MinigameController) {
-		controller.client().setScreen(GameModeSelectionScreen(parent, controller, this))
+		controller.client().gui.setScreen(GameModeSelectionScreen(parent, controller, this))
 	}
 
 	override fun startAiGame(controller: MinigameController) {
@@ -245,23 +246,23 @@ data class TicTacToeVisualState(
 ) {
 	companion object {
 		fun localTurn() = TicTacToeVisualState(
-			Items.LIME_STAINED_GLASS_PANE,
+			Items.STAINED_GLASS_PANE.pick(DyeColor.LIME),
 			"Your turn",
-			Items.LIME_DYE,
+			Items.DYE.pick(DyeColor.LIME),
 			"Your turn",
 			listOf("Choose an empty field."),
 		)
 
 		fun opponentTurn(username: String) = TicTacToeVisualState(
-			Items.RED_STAINED_GLASS_PANE,
+			Items.STAINED_GLASS_PANE.pick(DyeColor.RED),
 			"$username's turn",
-			Items.RED_DYE,
+			Items.DYE.pick(DyeColor.RED),
 			"$username's turn",
 			listOf("Waiting for your opponent's move."),
 		)
 
 		fun pending() = TicTacToeVisualState(
-			Items.YELLOW_STAINED_GLASS_PANE,
+			Items.STAINED_GLASS_PANE.pick(DyeColor.YELLOW),
 			"Confirming move",
 			Items.CLOCK,
 			"Confirming move",
@@ -269,17 +270,17 @@ data class TicTacToeVisualState(
 		)
 
 		fun aiTurn() = TicTacToeVisualState(
-			Items.YELLOW_STAINED_GLASS_PANE,
+			Items.STAINED_GLASS_PANE.pick(DyeColor.YELLOW),
 			"AI's turn",
 			Items.CLOCK,
 			"AI's turn",
 			listOf("Please wait a moment."),
 		)
 
-		fun won() = finished(Items.GREEN_STAINED_GLASS_PANE, Items.LIME_DYE, "You won!")
-		fun lost() = finished(Items.RED_STAINED_GLASS_PANE, Items.RED_DYE, "You lost!")
-		fun draw() = finished(Items.YELLOW_STAINED_GLASS_PANE, Items.GRAY_DYE, "Draw!")
-		fun waiting(status: String) = finished(Items.GRAY_STAINED_GLASS_PANE, Items.CLOCK, status)
+		fun won() = finished(Items.STAINED_GLASS_PANE.pick(DyeColor.GREEN), Items.DYE.pick(DyeColor.LIME), "You won!")
+		fun lost() = finished(Items.STAINED_GLASS_PANE.pick(DyeColor.RED), Items.DYE.pick(DyeColor.RED), "You lost!")
+		fun draw() = finished(Items.STAINED_GLASS_PANE.pick(DyeColor.YELLOW), Items.DYE.pick(DyeColor.GRAY), "Draw!")
+		fun waiting(status: String) = finished(Items.STAINED_GLASS_PANE.pick(DyeColor.GRAY), Items.CLOCK, status)
 
 		private fun finished(background: net.minecraft.world.item.Item, statusItem: net.minecraft.world.item.Item, status: String) =
 			TicTacToeVisualState(background, status, statusItem, status, emptyList())
@@ -301,10 +302,10 @@ class TicTacToeScreen(
 			val winning = index in game.winningCombination
 			entries[slot] = MenuSlot(
 				item = when {
-					winning -> Items.LIME_CONCRETE
-					symbol == "X" -> Items.RED_CONCRETE
-					symbol == "O" -> Items.BLUE_CONCRETE
-					else -> Items.LIGHT_GRAY_STAINED_GLASS_PANE
+					winning -> Items.CONCRETE.pick(DyeColor.LIME)
+					symbol == "X" -> Items.CONCRETE.pick(DyeColor.RED)
+					symbol == "O" -> Items.CONCRETE.pick(DyeColor.BLUE)
+					else -> Items.STAINED_GLASS_PANE.pick(DyeColor.LIGHT_GRAY)
 				},
 				name = if (symbol.isBlank()) "Empty field" else symbol,
 				lore = if (winning) listOf("Winning field") else emptyList(),
@@ -321,10 +322,10 @@ class TicTacToeScreen(
 			action = {
 				if (game.finished) {
 					game.owner.clearActiveGame()
-					minecraft.setScreen(parent)
+					minecraft.gui.setScreen(parent)
 				} else if (game.mode == GameType.AI) {
 					game.owner.clearActiveGame()
-					minecraft.setScreen(parent)
+					minecraft.gui.setScreen(parent)
 				} else {
 					game.leave()
 				}
@@ -360,7 +361,7 @@ class TicTacToeScreen(
 	private fun rematchSlot(): MenuSlot =
 		when {
 			!game.finished -> MenuSlot(
-				item = Items.GRAY_DYE,
+				item = Items.DYE.pick(DyeColor.GRAY),
 				name = "Not available yet",
 				enabled = false,
 			)

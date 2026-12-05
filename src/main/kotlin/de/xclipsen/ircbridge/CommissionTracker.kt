@@ -168,7 +168,7 @@ object CommissionTracker {
 
 	/** Learns the exact required amounts from the /commissions menu the player opened. */
 	private fun readMenu(client: Minecraft) {
-		val screen = client.screen as? AbstractContainerScreen<*> ?: return
+		val screen = client.gui.screen() as? AbstractContainerScreen<*> ?: return
 		if (ChatFormatting.stripFormatting(screen.title.string)?.trim() != MENU_TITLE) return
 		for (slot in screen.menu.slots) {
 			if (slot.container is Inventory) continue

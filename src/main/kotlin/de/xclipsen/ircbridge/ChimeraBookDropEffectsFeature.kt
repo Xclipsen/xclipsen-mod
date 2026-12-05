@@ -38,7 +38,7 @@ object ChimeraBookDropEffectsFeature {
 		}
 
 		Minecraft.getInstance().execute {
-			Minecraft.getInstance().setScreen(null)
+			Minecraft.getInstance().gui.setScreen(null)
 			pendingTestConfig = value.copy()
 			pendingTestTicks = 3
 		}
@@ -89,7 +89,7 @@ object ChimeraBookDropEffectsFeature {
 		val stack = chimeraBookStack()
 
 		client.particleEngine.createTrackingEmitter(player, ParticleTypes.SCRAPE, 30)
-		client.gameRenderer.displayItemActivation(stack)
+		player.displayItemActivation(stack)
 		SoundCatalog.playMaster(
 			config.chimeraBookDropEffectsSoundId,
 			config.chimeraBookDropEffectsSoundPitch.coerceIn(0.1f, 2.0f),

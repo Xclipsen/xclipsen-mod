@@ -17,7 +17,6 @@ import net.minecraft.network.chat.Component
 import net.minecraft.world.item.ItemStack
 import net.minecraft.world.item.component.CustomData
 import net.minecraft.world.phys.AABB
-import org.lwjgl.glfw.GLFW
 import java.util.Locale
 
 /** One remappable vanilla action of the Mousemat module's Farming Keybinds option. */
@@ -128,8 +127,8 @@ object MousematFarmingKeybinds {
 
 	/** The stored name for [key], or null when it can't be bound (Escape, scancodes, out-of-range codes). */
 	fun bindableKeyName(key: InputConstants.Key): String? = when (key.type) {
-		InputConstants.Type.KEYSYM -> key.name.takeIf { key.value in GLFW.GLFW_KEY_SPACE..GLFW.GLFW_KEY_LAST && key.value != GLFW.GLFW_KEY_ESCAPE }
-		InputConstants.Type.MOUSE -> key.name.takeIf { key.value in GLFW.GLFW_MOUSE_BUTTON_1..GLFW.GLFW_MOUSE_BUTTON_LAST }
+		InputConstants.Type.KEYBOARD -> key.name.takeIf { key.value > InputConstants.UNKNOWN.value && key.value != InputConstants.KEY_ESCAPE }
+		InputConstants.Type.MOUSE -> key.name.takeIf { key.value in InputConstants.MOUSE_BUTTON_LEFT..InputConstants.MOUSE_BUTTON_8 }
 		else -> null
 	}
 
@@ -194,7 +193,7 @@ object MousematFarmingKeybinds {
 		// Releases that happen while the window is unfocused never arrive, so a focus loss drops every held input.
 		if (lastWindowActive && !windowActive) clearHeldInputs("focus-lost")
 		lastWindowActive = windowActive
-		if (client.screen is AbstractSignEditScreen) lastSignScreenAtMs = System.currentTimeMillis()
+		if (client.gui.screen() is AbstractSignEditScreen) lastSignScreenAtMs = System.currentTimeMillis()
 		updateSunsGraspFromMenu(client)
 
 		val shouldBeActive = evaluate(client)
@@ -249,7 +248,7 @@ object MousematFarmingKeybinds {
 			"pendingClicks=${pendingClicks.joinToString("/")}, suppressed=${suppressedMappings.size}, lastEvent=$lastEvent, $bindings"
 	}
 
-	private fun isActiveNow(): Boolean = active && Minecraft.getInstance().screen == null
+	private fun isActiveNow(): Boolean = active && Minecraft.getInstance().gui.screen() == null
 
 	private fun isSuppressed(mapping: KeyMapping): Boolean {
 		for (suppressed in suppressedMappings) {
@@ -267,7 +266,7 @@ object MousematFarmingKeybinds {
 			config == null || !config.mousematModuleEnabled || !config.mousematFarmingKeybindsEnabled -> "disabled"
 			player == null -> "no-player"
 			!LocationTracker.isOnGarden -> "not-in-garden"
-			client.screen != null -> "screen-open"
+			client.gui.screen() != null -> "screen-open"
 			System.currentTimeMillis() - lastSignScreenAtMs < SIGN_SCREEN_GRACE_MS -> "sign-grace"
 			config.mousematFarmingKeybindsExcludeBarn && onBarn -> "barn"
 			!isHoldingFarmingItem(config, player.mainHandItem) -> "no-farming-item"
@@ -350,7 +349,7 @@ object MousematFarmingKeybinds {
 	}
 
 	private fun updateSunsGraspFromMenu(client: Minecraft) {
-		val screen = client.screen as? AbstractContainerScreen<*>
+		val screen = client.gui.screen() as? AbstractContainerScreen<*>
 		if (screen == null) {
 			lastContainerScreen = null
 			return

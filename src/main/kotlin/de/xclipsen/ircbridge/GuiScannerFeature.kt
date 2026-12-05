@@ -68,7 +68,7 @@ object GuiScannerFeature {
 
 	fun statusLine(): String {
 		val config = XclipsenIrcBridgeClient.instance?.config()
-		val screen = Minecraft.getInstance().screen as? AbstractContainerScreen<*>
+		val screen = Minecraft.getInstance().gui.screen() as? AbstractContainerScreen<*>
 		val title = screen?.title?.string
 			?.filterNot(Char::isISOControl)
 			?.take(64)
@@ -80,7 +80,7 @@ object GuiScannerFeature {
 	}
 
 	private fun startScan(client: Minecraft, screen: AbstractContainerScreen<*>, button: PlainTextButton) {
-		if (!isAvailable() || client.screen !== screen) {
+		if (!isAvailable() || client.gui.screen() !== screen) {
 			sendError(client, "GUI Scanner requires Development Mode, its module toggle, SkyBlock, and an open container.")
 			return
 		}
@@ -99,7 +99,7 @@ object GuiScannerFeature {
 		button: PlainTextButton,
 		event: WorldScanAnalyzer.GuiEvent,
 	) {
-		if (client.screen === sourceScreen) updateButton(button)
+		if (client.gui.screen() === sourceScreen) updateButton(button)
 		when (event) {
 			is WorldScanAnalyzer.GuiEvent.Completed -> client.player?.sendSystemMessage(
 				Component.literal(

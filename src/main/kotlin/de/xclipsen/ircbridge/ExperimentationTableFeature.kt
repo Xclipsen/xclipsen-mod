@@ -27,6 +27,7 @@ import net.minecraft.world.item.Items
 import net.minecraft.world.phys.BlockHitResult
 import net.minecraft.world.phys.EntityHitResult
 import net.minecraft.world.phys.HitResult
+import net.minecraft.world.phys.Vec3
 import org.slf4j.LoggerFactory
 import java.util.Base64
 import java.util.EnumMap
@@ -173,7 +174,7 @@ object ExperimentationTableFeature {
 			return
 		}
 
-		val screen = client.screen as? ContainerScreen
+		val screen = client.gui.screen() as? ContainerScreen
 		val kind = screen?.let { classify(cleanText(it.title.string)) }
 		tickSolvers(client, screen, kind, now)
 		macro?.let { tickMacro(client, it, screen, kind, now) }
@@ -235,7 +236,7 @@ object ExperimentationTableFeature {
 
 	fun statusLine(): String {
 		val config = config()
-		val screen = Minecraft.getInstance().screen as? ContainerScreen
+		val screen = Minecraft.getInstance().gui.screen() as? ContainerScreen
 		val session = macro
 		val solverLine = addonSolver?.debugLine() ?: superpairs.debugLine()
 		return "enabled=${config?.experimentationTableModuleEnabled == true}, active=${isActive()}, island=${LocationTracker.currentIsland}, " +
@@ -349,7 +350,7 @@ object ExperimentationTableFeature {
 	}
 
 	private fun tickMacro(client: Minecraft, session: MacroSession, screen: ContainerScreen?, kind: TableScreen?, now: Long) {
-		if (client.screen != null && screen == null) {
+		if (client.gui.screen() != null && screen == null) {
 			return
 		}
 		if (now < session.actionReadyAt) {
@@ -770,7 +771,7 @@ object ExperimentationTableFeature {
 		if (!isAimingAtTable(client, player, stand)) {
 			if (now - session.lastAimHintAt >= AIM_HINT_INTERVAL_MS) {
 				session.lastAimHintAt = now
-				client.gui.setOverlayMessage(Component.literal("Auto Experiments: look at your Experimentation Table").withStyle(ChatFormatting.GRAY), false)
+				client.gui.hud.setOverlayMessage(Component.literal("Auto Experiments: look at your Experimentation Table").withStyle(ChatFormatting.GRAY), false)
 			}
 			return
 		}
@@ -787,7 +788,7 @@ object ExperimentationTableFeature {
 	private fun isAimingAtTable(client: Minecraft, player: LocalPlayer, stand: ArmorStand?): Boolean = when (val hit = client.hitResult) {
 		is EntityHitResult -> hit.entity is ArmorStand && (stand == null || hit.entity.distanceTo(stand) < 1.5f)
 		is BlockHitResult -> stand != null && hit.type == HitResult.Type.BLOCK && player.mainHandItem.isEmpty &&
-			hit.blockPos.center.distanceTo(stand.position()) < 1.5
+			Vec3.atCenterOf(hit.blockPos).distanceTo(stand.position()) < 1.5
 		else -> false
 	}
 

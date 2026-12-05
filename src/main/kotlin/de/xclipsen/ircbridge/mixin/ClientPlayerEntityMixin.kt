@@ -15,17 +15,17 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo
 abstract class ClientPlayerEntityMixin {
 	@Inject(method = ["closeContainer"], at = [At("HEAD")], cancellable = true)
 	private fun xclipsenKeepLocalContainerLocal(callback: CallbackInfo) {
-		if (Minecraft.getInstance().screen is ChestLikeScreen) {
+		if (Minecraft.getInstance().gui.screen() is ChestLikeScreen) {
 			callback.cancel()
 		}
 	}
 
 	@Redirect(
 		method = ["aiStep"],
-		at = At(
+		at = [At(
 			value = "INVOKE",
 			target = "Lnet/minecraft/world/entity/player/Input;sprint()Z",
-		),
+		)],
 	)
 	private fun xclipsenAutoSprint(input: Input): Boolean {
 		return AutoSprintFeature.overrideSprintInput(input.sprint())

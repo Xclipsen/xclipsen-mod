@@ -9,6 +9,7 @@ import net.minecraft.client.render.XclipsenRenderLayers
 import net.minecraft.client.renderer.rendertype.RenderTypes
 import net.minecraft.core.BlockPos
 import net.minecraft.core.component.DataComponents
+import net.minecraft.network.chat.TextColor
 import net.minecraft.world.entity.player.Inventory
 import net.minecraft.world.inventory.ContainerInput
 import net.minecraft.world.item.ItemStack
@@ -23,6 +24,8 @@ import kotlin.random.Random
  * shared [CommissionTracker]; the Next Block Advisor reads it too.
  */
 object CommissionsFeature {
+	private val geometryBuffers = XclipsenGeometryBuffers()
+	private val geometryBuffers2 = XclipsenGeometryBuffers()
 	private var tick = 0L
 	private var active = false
 	/** Ore families the scan looks for; [shown] is the part that is drawn (the advisor may need Titanium undrawn). */
@@ -88,7 +91,7 @@ object CommissionsFeature {
 		val level = Minecraft.getInstance().level ?: return
 		val cameraPos = context.levelState().cameraRenderState.pos
 		val matrices = context.poseStack()
-		val consumers = context.bufferSource()
+		val consumers = geometryBuffers.begin(context)
 		if (XclipsenIrcBridgeClient.instance?.config()?.commissionsFaceOverlay == true) {
 			renderFaces(context, level)
 			return
@@ -110,8 +113,6 @@ object CommissionsFeature {
 			val channels = if (isTitanium) titanium else mithril
 			XclipsenWorldRenderUtils.drawBox(matrices.last(), if (isTitanium) xray else lines, AABB(pos).inflate(BOX_INFLATE), channels.red, channels.green, channels.blue, 1.0f, LINE_WIDTH)
 		}
-		consumers.endBatch(lineLayer)
-		consumers.endBatch(xrayLayer)
 		matrices.popPose()
 	}
 
@@ -119,7 +120,7 @@ object CommissionsFeature {
 	private fun renderFaces(context: LevelRenderContext, level: net.minecraft.client.multiplayer.ClientLevel) {
 		val cameraPos = context.levelState().cameraRenderState.pos
 		val matrices = context.poseStack()
-		val consumers = context.bufferSource()
+		val consumers = geometryBuffers2.begin(context)
 		val layer = RenderTypes.debugFilledBox()
 		val fill = consumers.getBuffer(layer)
 		val titanium = ClientColor.rgbFloatChannels(TITANIUM_COLOR)
@@ -133,7 +134,6 @@ object CommissionsFeature {
 			val channels = if (family == CommissionTracker.Ore.TITANIUM.family) titanium else mithril
 			XclipsenWorldRenderUtils.drawFaceOverlay(matrices.last(), fill, pos, faces, channels.red, channels.green, channels.blue, FACE_ALPHA)
 		}
-		consumers.endBatch(layer)
 		matrices.popPose()
 	}
 
@@ -238,7 +238,7 @@ object CommissionsFeature {
 	 * says "Click to claim rewards!", with a short random pause before the first and between clicks.
 	 */
 	private fun autoClaim(client: Minecraft) {
-		val screen = client.screen as? AbstractContainerScreen<*>
+		val screen = client.gui.screen() as? AbstractContainerScreen<*>
 		if (screen == null || ChatFormatting.stripFormatting(screen.title.string)?.trim() != MENU_TITLE) {
 			menuContainerId = -1
 			return
@@ -299,18 +299,18 @@ object CommissionsFeature {
 	// Feature-local colours: white-blue for Titanium (polished diorite is pale), aqua-green for Mithril.
 	private const val TITANIUM_COLOR = 0xE8F0FF
 	private const val MITHRIL_COLOR = 0x3DFFC8
-	private val HEADER_COLOR = ClientColor.argb(ChatFormatting.AQUA.color ?: 0x55FFFF, 255)
+	private val HEADER_COLOR = ClientColor.argb(TextColor.fromLegacyFormat(ChatFormatting.AQUA)?.value ?: 0x55FFFF, 255)
 	private val TEXT_COLOR = XclipsenUiTokens.TEXT_WHITE
-	private val DONE_COLOR = ClientColor.argb(ChatFormatting.GREEN.color ?: 0x55FF55, 255)
+	private val DONE_COLOR = ClientColor.argb(TextColor.fromLegacyFormat(ChatFormatting.GREEN)?.value ?: 0x55FF55, 255)
 	private val MUTED_COLOR = XclipsenUiTokens.TEXT_MUTED
 	// Commission HUD colours follow Minecraft's chat palette so the list reads like the tab widget it comes from.
 	private val MITHRIL_NAME_COLOR = ClientColor.argb(0x5CE6B8, 255)
 	private val TITANIUM_NAME_COLOR = ClientColor.argb(0xC8D8FF, 255)
-	private val LEFT_COLOR = ClientColor.argb(ChatFormatting.YELLOW.color ?: 0xFFFF55, 255)
-	private val SEPARATOR_COLOR = ClientColor.argb(ChatFormatting.DARK_GRAY.color ?: 0x555555, 255)
-	private val PROGRESS_LOW = ChatFormatting.RED.color ?: 0xFF5555
-	private val PROGRESS_MID = ChatFormatting.GOLD.color ?: 0xFFAA00
-	private val PROGRESS_HIGH = ChatFormatting.GREEN.color ?: 0x55FF55
+	private val LEFT_COLOR = ClientColor.argb(TextColor.fromLegacyFormat(ChatFormatting.YELLOW)?.value ?: 0xFFFF55, 255)
+	private val SEPARATOR_COLOR = ClientColor.argb(TextColor.fromLegacyFormat(ChatFormatting.DARK_GRAY)?.value ?: 0x555555, 255)
+	private val PROGRESS_LOW = TextColor.fromLegacyFormat(ChatFormatting.RED)?.value ?: 0xFF5555
+	private val PROGRESS_MID = TextColor.fromLegacyFormat(ChatFormatting.GOLD)?.value ?: 0xFFAA00
+	private val PROGRESS_HIGH = TextColor.fromLegacyFormat(ChatFormatting.GREEN)?.value ?: 0x55FF55
 	private val HEADER_LINE = listOf("Commissions" to HEADER_COLOR)
 	private val EXAMPLE_LINES = listOf(
 		HEADER_LINE,

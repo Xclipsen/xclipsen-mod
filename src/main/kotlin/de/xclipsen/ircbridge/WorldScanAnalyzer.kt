@@ -10,6 +10,7 @@ import net.minecraft.core.BlockPos
 import net.minecraft.core.component.DataComponents
 import net.minecraft.core.registries.BuiltInRegistries
 import net.minecraft.network.chat.Component
+import net.minecraft.network.chat.TextColor
 import net.minecraft.network.chat.Style
 import net.minecraft.world.Container
 import net.minecraft.world.Nameable
@@ -89,7 +90,7 @@ object WorldScanAnalyzer {
 		if (activeGuiScan != null) return GuiStartResult.ALREADY_RUNNING
 		client.level ?: return GuiStartResult.NO_WORLD
 		val player = client.player ?: return GuiStartResult.NO_WORLD
-		val screen = client.screen as? AbstractContainerScreen<*> ?: return GuiStartResult.NO_CONTAINER
+		val screen = client.gui.screen() as? AbstractContainerScreen<*> ?: return GuiStartResult.NO_CONTAINER
 		if (screen !== sourceScreen) return GuiStartResult.NO_CONTAINER
 
 		val startedAt = Instant.now()
@@ -211,7 +212,7 @@ object WorldScanAnalyzer {
 		val y = scan.center.y + yOffset
 		if (y !in scan.minY..scan.maxY) return true
 		val pos = BlockPos(scan.center.x + xOffset, y, scan.center.z + zOffset)
-		val distanceSquared = pos.center.distanceToSqr(scan.origin)
+		val distanceSquared = Vec3.atCenterOf(pos).distanceToSqr(scan.origin)
 		if (distanceSquared > scan.radius.toDouble() * scan.radius) return true
 		val world = scan.worldIdentity
 		val chunk = world.chunkSource.getChunk(pos.x shr 4, pos.z shr 4, ChunkStatus.FULL, false)
@@ -228,7 +229,7 @@ object WorldScanAnalyzer {
 		val aggregate = scan.blocks.getOrPut(signature) { BlockAggregate(descriptor.id, descriptor.properties) }
 		aggregate.count++
 		if (distance < aggregate.nearestDistance) aggregate.nearestDistance = distance
-		if (aggregate.samples.size < MAX_BLOCK_SAMPLES) aggregate.samples += positionMap(pos.center, scan.origin)
+		if (aggregate.samples.size < MAX_BLOCK_SAMPLES) aggregate.samples += positionMap(Vec3.atCenterOf(pos), scan.origin)
 		chunk.getBlockEntity(pos)?.let { scan.blockEntities += captureBlockEntity(it, scan.origin, scan.componentBudget) }
 		return true
 	}
@@ -431,7 +432,7 @@ object WorldScanAnalyzer {
 		val result = linkedMapOf<String, Any?>(
 			"player" to linkedMapOf("selectedHotbarSlot" to inventory.selectedSlot, "slots" to playerSlots, "equipment" to equipment),
 		)
-		val screen = client.screen as? AbstractContainerScreen<*>
+		val screen = client.gui.screen() as? AbstractContainerScreen<*>
 		if (screen != null) {
 			val menu = screen.menu
 			val slots = menu.slots.take(MAX_CONTAINER_SLOTS)
@@ -465,7 +466,7 @@ object WorldScanAnalyzer {
 		val result = linkedMapOf<String, Any?>(
 			"type" to BuiltInRegistries.BLOCK_ENTITY_TYPE.getId(blockEntity.type).toString(),
 			"class" to blockEntity.javaClass.name,
-			"position" to positionMap(blockEntity.blockPos.center, origin),
+			"position" to positionMap(Vec3.atCenterOf(blockEntity.blockPos), origin),
 			"block" to blockDescriptor(blockEntity.blockState).toMap(),
 			"nameForReporting" to cleanText(blockEntity.nameForReporting),
 		)
@@ -570,7 +571,7 @@ object WorldScanAnalyzer {
 	}
 
 	private fun styleCodes(style: Style): String = buildString {
-		style.color?.let { color -> ChatFormatting.entries.firstOrNull { it.color == color.value }?.let(::append) }
+		style.color?.let { color -> ChatFormatting.entries.firstOrNull { TextColor.fromLegacyFormat(it)?.value == color.value }?.let(::append) }
 		if (style.isBold) append("§l")
 		if (style.isItalic) append("§o")
 		if (style.isUnderlined) append("§n")

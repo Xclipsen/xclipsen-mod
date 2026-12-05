@@ -28,7 +28,7 @@ object CustomCrosshairFeature {
 		if (!config.customCrosshairModuleEnabled) {
 			return false
 		}
-		if (client.options.hideGui) {
+		if (client.gui.hud.isHidden()) {
 			return false
 		}
 		val perspective = client.options.cameraType
@@ -42,7 +42,7 @@ object CustomCrosshairFeature {
 	fun render(context: GuiGraphicsExtractor) {
 		val client = Minecraft.getInstance()
 		val config = XclipsenIrcBridgeClient.instance?.config() ?: return
-		if (!config.customCrosshairModuleEnabled || client.options.hideGui) {
+		if (!config.customCrosshairModuleEnabled || client.gui.hud.isHidden()) {
 			return
 		}
 		val perspective = client.options.cameraType

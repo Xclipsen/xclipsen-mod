@@ -4,6 +4,7 @@ import net.minecraft.ChatFormatting
 import net.minecraft.client.Minecraft
 import net.minecraft.client.gui.GuiGraphicsExtractor
 import net.minecraft.network.chat.Component
+import net.minecraft.network.chat.TextColor
 
 /**
  * SkyHanni-style pest cooldown alert for the own Garden: pings a few seconds before pests can spawn again.
@@ -221,7 +222,7 @@ object PestTimerFeature {
 	}
 
 	private fun showTitle(client: Minecraft, title: Component, subtitle: String, stayTicks: Int) {
-		val gui = client.gui
+		val gui = client.gui.hud
 		gui.setTimes(TITLE_FADE_IN_TICKS, stayTicks, TITLE_FADE_OUT_TICKS)
 		gui.setSubtitle(Component.literal(subtitle).withStyle(ChatFormatting.YELLOW))
 		gui.setTitle(title)
@@ -311,9 +312,9 @@ object PestTimerFeature {
 	}
 
 	enum class HudTone(val color: Int) {
-		VALUE(ChatFormatting.AQUA.color ?: 0x55FFFF),
-		READY(ChatFormatting.GREEN.color ?: 0x55FF55),
-		MISSING(ChatFormatting.RED.color ?: 0xFF5555),
+		VALUE(TextColor.fromLegacyFormat(ChatFormatting.AQUA)?.value ?: 0x55FFFF),
+		READY(TextColor.fromLegacyFormat(ChatFormatting.GREEN)?.value ?: 0x55FF55),
+		MISSING(TextColor.fromLegacyFormat(ChatFormatting.RED)?.value ?: 0xFF5555),
 	}
 
 	data class HudValue(val text: String, val tone: HudTone)
@@ -340,7 +341,7 @@ object PestTimerHudElement : XclipsenHudElement(
 	displayName = "Pest Timer",
 ) {
 	/** Labels use Minecraft's yellow like SkyHanni's pest timer, so the readout looks the same as the user knows it. */
-	private val LABEL_COLOR = ClientColor.argb(ChatFormatting.YELLOW.color ?: 0xFFFF55, 255)
+	private val LABEL_COLOR = ClientColor.argb(TextColor.fromLegacyFormat(ChatFormatting.YELLOW)?.value ?: 0xFFFF55, 255)
 
 	override fun isEnabled(config: BridgeConfig): Boolean = config.pestTimerModuleEnabled && config.pestTimerHudEnabled
 

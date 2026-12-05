@@ -110,7 +110,7 @@ object VisitorHelperFeature {
 			return
 		}
 		tickCounter++
-		val screen = client.screen as? AbstractContainerScreen<*>
+		val screen = client.gui.screen() as? AbstractContainerScreen<*>
 		if (screen !== activeScreen) {
 			activeScreen = screen?.takeIf { VisitorLogbookParser.isLogbookTitle(it.title.string) }
 			logbookSlots = emptyMap()
@@ -251,7 +251,7 @@ object VisitorHelperFeature {
 		if (bridge.activePlayerProfileId() != client.user.profileId) return
 		val config = bridge.config()
 		if (!config.visitorHelperModuleEnabled || !LocationTracker.isOnHypixelSkyBlock ||
-			client.options.hideGui || currentIsland() != lastIsland || (!config.visitorHelperEspEnabled && !config.visitorHelperTracerEnabled)) return
+			client.gui.hud.isHidden() || currentIsland() != lastIsland || (!config.visitorHelperEspEnabled && !config.visitorHelperTracerEnabled)) return
 		val world = client.level ?: return
 		val partialTick = XclipsenWorldRenderUtils.partialTick(client)
 		val boxes = ArrayList<AABB>(targets.size)

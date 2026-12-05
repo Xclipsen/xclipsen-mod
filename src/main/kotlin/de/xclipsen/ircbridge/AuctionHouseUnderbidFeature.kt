@@ -72,7 +72,7 @@ object AuctionHouseUnderbidFeature {
 			return
 		}
 
-		val screen = client.screen as? ContainerScreen ?: run {
+		val screen = client.gui.screen() as? ContainerScreen ?: run {
 			lastCopiedFingerprint = null
 			return
 		}

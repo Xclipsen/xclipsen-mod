@@ -13,7 +13,6 @@ import net.minecraft.ChatFormatting
 import net.minecraft.client.Minecraft
 import net.minecraft.client.gui.Font.DisplayMode
 import net.minecraft.client.render.XclipsenRenderLayers
-import net.minecraft.client.renderer.blockentity.BeaconRenderer
 import net.minecraft.client.renderer.rendertype.RenderType
 import net.minecraft.client.renderer.rendertype.RenderTypes
 import net.minecraft.network.chat.ClickEvent
@@ -87,6 +86,8 @@ class XclipsenWaypointGroup {
 	@JvmField var ordered: Boolean = false
 	@JvmField var renderThroughWalls: Boolean = true
 	@JvmField var waypointType: String = XclipsenWaypointType.WAYPOINT.serializedName
+	/** Waypoints of this group closer than this many blocks to the camera are not drawn; 0 keeps them always visible. */
+	@JvmField var hideWithinBlocks: Int = 0
 	@JvmField var waypoints: MutableList<XclipsenWaypoint> = mutableListOf()
 
 	fun copy(): XclipsenWaypointGroup = XclipsenWaypointGroup().also {
@@ -95,6 +96,7 @@ class XclipsenWaypointGroup {
 		it.ordered = ordered
 		it.renderThroughWalls = renderThroughWalls
 		it.waypointType = waypointType
+		it.hideWithinBlocks = hideWithinBlocks
 		it.waypoints = waypoints.map(XclipsenWaypoint::copy).toMutableList()
 	}
 }
@@ -106,6 +108,7 @@ enum class WaypointImportFormat(val displayName: String) {
 }
 
 object WaypointFeature {
+	private val geometryBuffers = XclipsenGeometryBuffers()
 	sealed interface ImportResult {
 		data class Success(val groups: List<XclipsenWaypointGroup>, val format: WaypointImportFormat) : ImportResult
 		data class Failure(val message: String) : ImportResult
@@ -147,6 +150,7 @@ object WaypointFeature {
 		val ordered: Boolean,
 		val throughWalls: Boolean,
 		val type: XclipsenWaypointType,
+		val hideWithinSquared: Double,
 		val waypoints: List<RuntimeWaypoint>,
 		var currentIndex: Int = 0,
 	) {
@@ -166,6 +170,7 @@ object WaypointFeature {
 		val blue: Float,
 		val orderedNumber: Int? = null,
 		val temporary: Boolean = false,
+		val hideWithinSquared: Double = 0.0,
 	) {
 		val cullBox: AABB = if (type.hasBeacon) {
 			AABB(waypoint.x.toDouble(), waypoint.y.toDouble(), waypoint.z.toDouble(), waypoint.x + 1.0, max(BEACON_MAX_Y, waypoint.y + 1.0), waypoint.z + 1.0)
@@ -215,6 +220,7 @@ object WaypointFeature {
 				it.ordered = sourceGroup.ordered
 				it.renderThroughWalls = sourceGroup.renderThroughWalls
 				it.waypointType = XclipsenWaypointType.from(sourceGroup.waypointType).serializedName
+				it.hideWithinBlocks = sourceGroup.hideWithinBlocks.coerceIn(0, MAX_HIDE_WITHIN_BLOCKS)
 				it.waypoints = waypoints
 			}
 			waypointCount += waypoints.size
@@ -257,6 +263,7 @@ object WaypointFeature {
 				group.ordered,
 				group.renderThroughWalls,
 				XclipsenWaypointType.from(group.waypointType),
+				group.hideWithinBlocks.coerceIn(0, MAX_HIDE_WITHIN_BLOCKS).let { (it * it).toDouble() },
 				runtimeWaypoints,
 				currentIndex = previousProgress[Triple(island, islandGroups.size, group.name)]
 					?.takeIf { it in runtimeWaypoints.indices } ?: 0,
@@ -316,9 +323,9 @@ object WaypointFeature {
 			return
 		}
 
-		val frustum = context.gameRenderer().mainCamera.cullFrustum
+		val frustum = context.gameRenderer().mainCamera().cullFrustum
 		val matrices = context.poseStack()
-		val consumers = context.bufferSource()
+		val consumers = geometryBuffers.begin(context)
 		var normalLineLayer: RenderType? = null
 		var xrayLineLayer: RenderType? = null
 		var normalFillLayer: RenderType? = null
@@ -362,8 +369,10 @@ object WaypointFeature {
 		val pose = matrices.last()
 		var renderedMarkers = 0
 		for (candidate in renderCandidates) {
-			if (!frustum.isVisible(candidate.cullBox)) continue
 			val waypoint = candidate.waypoint
+			// The selection is cached per chunk, so the group's hide range is checked against the live camera position every frame.
+			if (candidate.hideWithinSquared > 0.0 && waypoint.center.distanceToSqr(cameraPos) < candidate.hideWithinSquared) continue
+			if (!frustum.isVisible(candidate.cullBox)) continue
 			if (candidate.type.hasFill) {
 				val consumer = fillConsumer(candidate.throughWalls)
 				XclipsenWorldRenderUtils.drawFilledBox(
@@ -374,7 +383,6 @@ object WaypointFeature {
 					candidate.red, candidate.green, candidate.blue, waypoint.alpha,
 				)
 			}
-			if (candidate.type.hasBeacon) submitBeaconBeam(context, matrices, candidate, cameraPos)
 			if (candidate.type.hasOutline) {
 				XclipsenWorldRenderUtils.drawBox(
 					pose,
@@ -414,10 +422,6 @@ object WaypointFeature {
 			}
 		}
 
-		normalFillLayer?.let(consumers::endBatch)
-		xrayFillLayer?.let(consumers::endBatch)
-		normalLineLayer?.let(consumers::endBatch)
-		xrayLineLayer?.let(consumers::endBatch)
 		matrices.popPose()
 
 		for (candidate in labelCandidates) drawLabel(context, candidate, cameraPos)
@@ -458,6 +462,7 @@ object WaypointFeature {
 			groupJson.addProperty("ordered", group.ordered)
 			groupJson.addProperty("renderThroughWalls", group.renderThroughWalls)
 			groupJson.addProperty("waypointType", XclipsenWaypointType.from(group.waypointType).serializedName)
+			groupJson.addProperty("hideWithinBlocks", group.hideWithinBlocks)
 			val waypointsJson = JsonArray()
 			for (waypoint in group.waypoints) {
 				val rgb = ClientColor.parseRgb(waypoint.colorHex) ?: DEFAULT_RGB
@@ -705,6 +710,7 @@ object WaypointFeature {
 			channels?.green ?: waypoint.green,
 			channels?.blue ?: waypoint.blue,
 			orderedNumber,
+			hideWithinSquared = hideWithinSquared,
 		)
 	}
 
@@ -753,41 +759,6 @@ object WaypointFeature {
 		renderCandidates += heap.toList().sortedBy(DistanceCandidate::distance).map(DistanceCandidate::candidate)
 	}
 
-	private fun submitBeaconBeam(
-		context: LevelRenderContext,
-		matrices: com.mojang.blaze3d.vertex.PoseStack,
-		candidate: RenderCandidate,
-		cameraPos: Vec3,
-	) {
-		val client = Minecraft.getInstance()
-		val horizontalDistance = cameraPos.subtract(candidate.waypoint.center).horizontalDistance().toFloat()
-		val radiusScale = if (client.player?.isScoping == true) 1f else max(1f, horizontalDistance / BEACON_SCALE_DISTANCE)
-		val color = ClientColor.argb(
-			ClientColor.rgb(
-				(candidate.red * 255f).roundToInt(),
-				(candidate.green * 255f).roundToInt(),
-				(candidate.blue * 255f).roundToInt(),
-			),
-			255,
-		)
-		val animationTime = Math.floorMod(client.level?.gameTime ?: 0L, 40).toFloat() + client.deltaTracker.getGameTimeDeltaPartialTick(true)
-		matrices.pushPose()
-		matrices.translate(candidate.waypoint.x.toDouble(), candidate.waypoint.y.toDouble(), candidate.waypoint.z.toDouble())
-		BeaconRenderer.submitBeaconBeam(
-			matrices,
-			context.submitNodeCollector(),
-			BeaconRenderer.BEAM_LOCATION,
-			1f,
-			animationTime,
-			0,
-			BeaconRenderer.MAX_RENDER_Y,
-			color,
-			BeaconRenderer.SOLID_BEAM_RADIUS * radiusScale,
-			BeaconRenderer.BEAM_GLOW_RADIUS * radiusScale,
-		)
-		matrices.popPose()
-	}
-
 	private fun drawLabel(context: LevelRenderContext, candidate: RenderCandidate, cameraPos: Vec3) {
 		val waypoint = candidate.waypoint
 		if (waypoint.name.isEmpty() && candidate.orderedNumber == null) return
@@ -799,7 +770,7 @@ object WaypointFeature {
 				(waypoint.center.y + 1.0 - cameraPos.y).toFloat(),
 				(waypoint.center.z - cameraPos.z).toFloat(),
 			)
-			.rotate(context.gameRenderer().mainCamera.rotation())
+			.rotate(context.gameRenderer().mainCamera().rotation())
 			.scale(scale, -scale, scale)
 		val font = Minecraft.getInstance().font
 		val displayMode = if (candidate.throughWalls) DisplayMode.SEE_THROUGH else DisplayMode.NORMAL
@@ -807,17 +778,17 @@ object WaypointFeature {
 			if (candidate.temporary && waypoint.name.startsWith(TEMPORARY_AREA_ICON)) {
 				val remaining = waypoint.name.removePrefix(TEMPORARY_AREA_ICON)
 				val startX = -font.width(waypoint.name) / 2f
-				font.drawInBatch(TEMPORARY_AREA_ICON, startX, 0f, TEMPORARY_AREA_ICON_COLOR, false, matrix, context.bufferSource(), displayMode, 0, FULL_BRIGHT_LIGHT)
-				font.drawInBatch(remaining, startX + font.width(TEMPORARY_AREA_ICON), 0f, TEMPORARY_TEXT_COLOR, false, matrix, context.bufferSource(), displayMode, 0, FULL_BRIGHT_LIGHT)
+				XclipsenWorldRenderUtils.submitText(context, matrix, TEMPORARY_AREA_ICON, startX, 0f, TEMPORARY_AREA_ICON_COLOR, false, displayMode, 0, FULL_BRIGHT_LIGHT)
+				XclipsenWorldRenderUtils.submitText(context, matrix, remaining, startX + font.width(TEMPORARY_AREA_ICON), 0f, TEMPORARY_TEXT_COLOR, false, displayMode, 0, FULL_BRIGHT_LIGHT)
 			} else {
-				font.drawInBatch(
+				XclipsenWorldRenderUtils.submitText(
+					context,
+					matrix,
 					waypoint.name,
 					-font.width(waypoint.name) / 2f,
 					0f,
 					if (candidate.temporary) TEMPORARY_TEXT_COLOR else 0xFFFFFFFF.toInt(),
 					false,
-					matrix,
-					context.bufferSource(),
 					displayMode,
 					0,
 					FULL_BRIGHT_LIGHT,
@@ -825,14 +796,14 @@ object WaypointFeature {
 			}
 		}
 		candidate.orderedNumber?.toString()?.let { index ->
-			font.drawInBatch(
+			XclipsenWorldRenderUtils.submitText(
+				context,
+				matrix,
 				index,
 				-font.width(index) / 2f,
 				(font.lineHeight + 1).toFloat(),
 				0xFFFFFFFF.toInt(),
 				false,
-				matrix,
-				context.bufferSource(),
 				displayMode,
 				0,
 				FULL_BRIGHT_LIGHT,
@@ -937,6 +908,7 @@ object WaypointFeature {
 				group.ordered = if (legacy) true else objectValue?.boolean("ordered") ?: false
 				group.renderThroughWalls = objectValue?.boolean("renderThroughWalls") ?: true
 				group.waypointType = XclipsenWaypointType.from(objectValue?.string("waypointType")).serializedName
+				group.hideWithinBlocks = (objectValue?.int("hideWithinBlocks") ?: 0).coerceIn(0, MAX_HIDE_WITHIN_BLOCKS)
 				group.waypoints = waypoints
 			}
 			total += waypoints.size
@@ -1150,6 +1122,7 @@ object WaypointFeature {
 	const val MAX_WAYPOINTS_PER_GROUP = 2_048
 	const val MAX_GROUP_NAME_LENGTH = 64
 	const val MAX_WAYPOINT_NAME_LENGTH = 64
+	const val MAX_HIDE_WITHIN_BLOCKS = 64
 	const val MIN_COORDINATE = -30_000_000
 	const val MAX_COORDINATE = 30_000_000
 	const val MIN_Y = -2_048
@@ -1159,7 +1132,6 @@ object WaypointFeature {
 	private const val MAX_ROUTE_LINES = 64
 	private const val DEFAULT_OUTLINE_WIDTH = 5.0f
 	private const val BEACON_MAX_Y = 320.0
-	private const val BEACON_SCALE_DISTANCE = 96f
 	private const val ROUTE_LINE_START_OFFSET = 0.2
 	private const val BASE_LABEL_SCALE = 0.025f
 	private const val LABEL_SCALE_DISTANCE = 10.0

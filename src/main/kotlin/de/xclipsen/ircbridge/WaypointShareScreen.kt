@@ -97,7 +97,7 @@ class WaypointShareScreen(
 	override fun isPauseScreen(): Boolean = false
 
 	override fun onClose() {
-		minecraft.setScreen(parent)
+		minecraft.gui.setScreen(parent)
 	}
 
 	override fun extractRenderState(context: GuiGraphicsExtractor, mouseX: Int, mouseY: Int, delta: Float) {
