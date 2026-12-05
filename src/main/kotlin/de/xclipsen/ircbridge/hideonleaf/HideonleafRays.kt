@@ -27,7 +27,13 @@ internal object HideonleafRays {
 	const val STAND_EYE_HEIGHT = 1.62
 
 	/** Precomputed etherwarp fan: pitch -90..90 in 7° steps, yaw in 6°/cos(pitch) steps. */
-	val FAN: List<FanRay> = buildFan()
+	val FAN: List<FanRay> = buildFan(7, 6.0)
+
+	/**
+	 * Coarse fan for planner nodes after the start (pitch 10°, yaw 10°/cos(pitch), about 40 % of [FAN]): goal-directed
+	 * and vantage rays cover the long hops there, the fan only has to find stepping stones.
+	 */
+	val COARSE_FAN: List<FanRay> = buildFan(10, 10.0)
 
 	class FanRay(val yaw: Float, val pitch: Float, val dx: Double, val dy: Double, val dz: Double) {
 		private val horizontal = sqrt(dx * dx + dz * dz)
@@ -250,6 +256,35 @@ internal object HideonleafRays {
 		return feet and PASSABLE != 0 && head and PASSABLE != 0 && below and SUPPORT != 0
 	}
 
+	/**
+	 * Real feet height of a player standing in feet cell (x, y, z): on the collision top of the block below (a bottom
+	 * slab gives y - 0.5, mud y - 0.125) or on a thin passable layer in the feet cell itself (carpet, snow layer).
+	 * Planner, bot and debug output must all use this instead of the integer cell y, or every eye-based prediction
+	 * from a slab is half a block off.
+	 */
+	fun feetY(cells: HideonleafCells, x: Int, y: Int, z: Int): Double {
+		val below = cells.info(x, y - 1, z)
+		val support = if (below.flags and SUPPORT != 0) below.top.coerceIn(0.0, 1.0) else 1.0
+		val layer = cells.info(x, y, z).let { if (it.flags and PASSABLE != 0) it.top.coerceIn(0.0, 1.0) else 0.0 }
+		return max(y - 1 + support, y + layer)
+	}
+
+	/** [feetY] of a packed feet cell. */
+	fun feetY(cells: HideonleafCells, cell: Long): Double = feetY(cells, BlockPos.getX(cell), BlockPos.getY(cell), BlockPos.getZ(cell))
+
+	/**
+	 * Feet cell of a player whose feet are at (x, y, z): the cell containing the feet, or the one above when the feet
+	 * rest inside the top part of a non-passable block (standing on a bottom slab at 138.5 is cell 139, not the slab).
+	 */
+	fun feetCell(cells: HideonleafCells, x: Double, y: Double, z: Double): Long {
+		val bx = floor(x).toInt()
+		val by = floor(y + FEET_EPSILON).toInt()
+		val bz = floor(z).toInt()
+		val flags = cells.flags(bx, by, bz)
+		val inside = flags and UNKNOWN == 0 && flags and PASSABLE == 0
+		return BlockPos.asLong(bx, if (inside) by + 1 else by, bz)
+	}
+
 	/** True when the straight line between the two points only crosses ray-passable cells (end cells excluded). */
 	fun lineOfSight(cells: HideonleafCells, x0: Double, y0: Double, z0: Double, x1: Double, y1: Double, z1: Double): Boolean {
 		val dx = x1 - x0
@@ -322,7 +357,7 @@ internal object HideonleafRays {
 		)
 	}
 
-	private fun buildFan(): List<FanRay> {
+	private fun buildFan(pitchStep: Int, yawDegrees: Double): List<FanRay> {
 		val rays = ArrayList<FanRay>(1200)
 		var pitch = -90
 		while (pitch <= 90) {
@@ -331,7 +366,7 @@ internal object HideonleafRays {
 				val direction = look(0.0f, pitch.toFloat())
 				rays += FanRay(0.0f, pitch.toFloat(), direction[0], direction[1], direction[2])
 			} else {
-				val yawStep = (6.0 / cos).coerceAtMost(180.0)
+				val yawStep = (yawDegrees / cos).coerceAtMost(180.0)
 				var yaw = -180.0
 				while (yaw < 180.0) {
 					val direction = look(yaw.toFloat(), pitch.toFloat())
@@ -339,7 +374,7 @@ internal object HideonleafRays {
 					yaw += yawStep
 				}
 			}
-			pitch += if (pitch < 90 && pitch + 7 > 90) 90 - pitch else 7
+			pitch += if (pitch < 90 && pitch + pitchStep > 90) 90 - pitch else pitchStep
 		}
 		return rays
 	}
@@ -359,6 +394,7 @@ internal object HideonleafRays {
 	private const val DEG_TO_RAD = (Math.PI / 180.0).toFloat()
 	private const val MAX_RAY_STEPS = 1000
 	private const val MAX_SETTLE_FALL = 24
+	private const val FEET_EPSILON = 1.0E-3
 	private const val RAY_TARGET = 0
 	private const val RAY_BLOCKED = 1
 	private const val RAY_INTERACTABLE = 2

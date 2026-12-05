@@ -40,7 +40,9 @@ internal object HideonleafAotv {
 		var cellY = Int.MIN_VALUE
 		var cellZ = Int.MIN_VALUE
 		var block = startCell
-		for (i in 0..range * 100) {
+		val samples = range * 100
+		var i = 0
+		while (i <= samples) {
 			val t = i / 100.0
 			val px = eyeX + dx * t
 			val py = eyeY + dy * t
@@ -55,12 +57,18 @@ internal object HideonleafAotv {
 				block = cells.info(bx, by, bz)
 				if (block.flags and HideonleafBlocks.UNKNOWN != 0) return null
 			}
-			if (block.aotv and PASSABLE != 0 || block.aotv and FULL_CUBE != 0) continue
+			if (block.aotv and PASSABLE != 0 || block.aotv and FULL_CUBE != 0) {
+				// Nothing in this cell can stop the march: jump to the last 0.01 sample still inside it. A cell is
+				// convex, so when that sample is inside, every sample in between is too; the result is identical.
+				i = lastSampleInCell(eyeX, eyeY, eyeZ, dx, dy, dz, i, samples, bx, by, bz) + 1
+				continue
+			}
 			val passesOutside = block.aotv and (BOTTOM_SLAB or PANE or EXACT) != 0
 			if (!passesOutside || boxesContain(block.boxes, bx, by, bz, px, py, pz)) {
 				k = floor(t).toInt()
 				break
 			}
+			i++
 		}
 
 		var landing: DoubleArray? = null
@@ -104,6 +112,44 @@ internal object HideonleafAotv {
 			landing = doubleArrayOf(x, y, z)
 		}
 		return landing
+	}
+
+	/**
+	 * Index of the last march sample (t = index / 100) in cell (cellX, cellY, cellZ), starting from sample [from] which
+	 * is in it; falls back to [from] when the estimate lands outside the cell (rounding at a face).
+	 */
+	private fun lastSampleInCell(
+		eyeX: Double,
+		eyeY: Double,
+		eyeZ: Double,
+		dx: Double,
+		dy: Double,
+		dz: Double,
+		from: Int,
+		samples: Int,
+		cellX: Int,
+		cellY: Int,
+		cellZ: Int,
+	): Int {
+		val t = from / 100.0
+		val exit = minOf(
+			axisExit(eyeX + dx * t, dx, cellX),
+			axisExit(eyeY + dy * t, dy, cellY),
+			axisExit(eyeZ + dz * t, dz, cellZ),
+		)
+		if (exit.isInfinite()) return samples
+		val candidate = minOf(samples, floor((t + exit) * 100.0).toInt() - 1)
+		if (candidate <= from) return from
+		val ct = candidate / 100.0
+		val inside = floor(eyeX + dx * ct).toInt() == cellX && floor(eyeY + dy * ct).toInt() == cellY && floor(eyeZ + dz * ct).toInt() == cellZ
+		return if (inside) candidate else from
+	}
+
+	/** Ray distance from [position] to the face of cell [cell] it leaves through along one axis. */
+	private fun axisExit(position: Double, direction: Double, cell: Int): Double = when {
+		direction > 0.0 -> (cell + 1 - position) / direction
+		direction < 0.0 -> (cell - position) / direction
+		else -> Double.POSITIVE_INFINITY
 	}
 
 	/** Like `AABB.contains` on each box moved to the cell (half-open on the max side). */
