@@ -92,6 +92,9 @@ class BridgeConfig {
 	@JvmField var hideonleafSpawnPoints: MutableList<String> = mutableListOf()
 	@JvmField var shardTrackerEnabled: Boolean = true
 	@JvmField var purpleTerracottaHighlightModuleEnabled: Boolean = false
+	@JvmField var foragingCleanupModuleEnabled: Boolean = false
+	@JvmField var foragingHideCampfireSmoke: Boolean = true
+	@JvmField var foragingHideTreeBlocks: Boolean = true
 	@JvmField var purpleTerracottaHighlightColorHex: String = "#B06CFF"
 	@JvmField var floorDropEspModuleEnabled: Boolean = true
 	@JvmField var floorDropEspTracerEnabled: Boolean = true
@@ -359,6 +362,9 @@ class BridgeConfig {
 		it.hideonleafSpawnPoints = hideonleafSpawnPoints.toMutableList()
 		it.shardTrackerEnabled = shardTrackerEnabled
 		it.purpleTerracottaHighlightModuleEnabled = purpleTerracottaHighlightModuleEnabled
+		it.foragingCleanupModuleEnabled = foragingCleanupModuleEnabled
+		it.foragingHideCampfireSmoke = foragingHideCampfireSmoke
+		it.foragingHideTreeBlocks = foragingHideTreeBlocks
 		it.purpleTerracottaHighlightColorHex = purpleTerracottaHighlightColorHex
 		it.floorDropEspModuleEnabled = floorDropEspModuleEnabled
 		it.floorDropEspTracerEnabled = floorDropEspTracerEnabled

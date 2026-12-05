@@ -434,6 +434,7 @@ class XclipsenIrcBridgeClient : ClientModInitializer {
 							.then(devStatusCommand("shizopack", ShizoPackCompatibilityFeature::statusLine))
 							.then(devStatusCommand("waypoints", WaypointFeature::statusLine))
 							.then(devStatusCommand("etherwarp", EtherwarpWaypointAssist::statusLine))
+							.then(devStatusCommand("foragingcleanup", ForagingCleanupFeature::statusLine))
 							.then(devStatusCommand("esp", CustomEspFeature::statusLine)),
 					)
 			)
@@ -990,6 +991,7 @@ class XclipsenIrcBridgeClient : ClientModInitializer {
 		AuctionHouseUnderbidFeature.onTick(client)
 		MortDoorBarrierFeature.onTick(client)
 		PurpleTerracottaHighlightFeature.onTick(client)
+		ForagingCleanupFeature.onTick(client)
 		ShulkerTracerRenderer.onTick(client)
 		HideonleafScanner.onEndTick(client)
 		HideonleafBot.onTick(client)
@@ -1101,6 +1103,7 @@ class XclipsenIrcBridgeClient : ClientModInitializer {
 		MobModelFeature.onDisconnect()
 		MortDoorBarrierFeature.onWorldChange()
 		PurpleTerracottaHighlightFeature.onWorldChange()
+		ForagingCleanupFeature.onWorldChange()
 		ShulkerTracerRenderer.onWorldChange()
 		HideonleafBot.onWorldChange(disconnect = playDisconnect)
 		HideonleafTelemetry.onWorldChange(disconnect = playDisconnect)
