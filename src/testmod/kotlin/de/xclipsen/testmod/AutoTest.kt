@@ -5,6 +5,7 @@ import de.xclipsen.ircbridge.LocationTracker
 import de.xclipsen.ircbridge.hideonleaf.HideonleafBot
 import net.minecraft.client.Minecraft
 import net.minecraft.client.Screenshot
+import net.minecraft.client.gui.screens.PauseScreen
 import org.slf4j.LoggerFactory
 
 /**
@@ -38,6 +39,11 @@ object AutoTest {
 		val total = durationTicks ?: return
 		// Watching the run in another window must not open the pause menu (the bot stops on any screen).
 		if (client.options.pauseOnLostFocus) client.options.pauseOnLostFocus = false
+		// A pause menu opened before the option took effect (unfocused window at launch) would stop every bot start.
+		if (client.gui.screen() is PauseScreen) {
+			client.gui.setScreen(null)
+			LOGGER.info("[AutoTest] closed the pause menu")
+		}
 		if (finished) {
 			// Give the integrated server a second to apply the settings reset before quitting.
 			if (++closeTicks >= CLOSE_DELAY_TICKS) client.stop()
