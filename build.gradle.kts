@@ -60,6 +60,14 @@ loom {
 			source(testmod)
 			runDir("run")
 		}
+		// Unattended Hideonleaf bot run: loads the test world, starts the bot, screenshots, quits after N seconds.
+		register("testmodAuto") {
+			client()
+			name("Testmod Auto Bot")
+			source(testmod)
+			runDir("run")
+			property("xclipsen.autotest", (project.findProperty("autotestSeconds") ?: "240").toString())
+		}
 	}
 }
 
