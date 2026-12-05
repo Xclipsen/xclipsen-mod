@@ -63,8 +63,10 @@ object HideonleafSimulation {
 	private const val LEVITATION_TICKS = 60
 	private const val FIGHT_RESET_DISTANCE = 24.0
 	private const val MISS_CLOSE_DISTANCE = 10.0
+	private const val TRACE_INTERVAL_TICKS = 5
 	private const val TRIGGER_STAND_TICKS = 10
 	private const val TRIGGER_TOUCH_MARGIN = 0.05
+	private const val TRIGGER_TOP_MARGIN = 0.1
 	private const val DESPAWN_DELAY_TICKS = 20
 	private const val WARP_HUB_DELAY_TICKS = 20
 	private const val WARP_GALATEA_DELAY_TICKS = 40
@@ -387,7 +389,10 @@ object HideonleafSimulation {
 
 	// ── Fight ───────────────────────────────────────────────────────────
 
-	/** The player has to stay inside/on the closed Hideonleaf for [TRIGGER_STAND_TICKS] before it notices them. */
+	/**
+	 * The player has to stand in or on top of the closed Hideonleaf (feet inside its footprint, not beside it) for
+	 * [TRIGGER_STAND_TICKS] before it notices them.
+	 */
 	private fun checkFightTriggers(server: MinecraftServer, level: ServerLevel, now: Int) {
 		val current = lobby ?: return
 		val standing = HashSet<UUID>()
@@ -395,9 +400,15 @@ object HideonleafSimulation {
 			if (player.isSpectator || player.level() != level) continue
 			for (active in current.shulkers) {
 				val shulker = level.getEntity(active.entityId) as? Shulker ?: continue
-				if (!player.boundingBox.intersects(shulker.boundingBox.inflate(TRIGGER_TOUCH_MARGIN))) continue
+				if (!standsOn(player, shulker)) continue
 				standing += player.uuid
-				val since = triggerSince.getOrPut(player.uuid) { now }
+				val since = triggerSince.getOrPut(player.uuid) {
+					LOGGER.info(
+						"[HideonleafSim] {} stands on Hideonleaf #{} at feet {}; opens after {} ticks",
+						player.plainTextName, active.spawnIndex, fmt(player.position()), TRIGGER_STAND_TICKS,
+					)
+					now
+				}
 				if (now - since < TRIGGER_STAND_TICKS) continue
 				triggerSince.remove(player.uuid)
 				fight = Fight(active, player.uuid, now)
@@ -408,7 +419,23 @@ object HideonleafSimulation {
 				return
 			}
 		}
+		val left = triggerSince.keys - standing
+		for (id in left) {
+			val player = server.playerList.getPlayer(id)
+			LOGGER.info(
+				"[HideonleafSim] {} stepped off the Hideonleaf after {} of {} ticks (feet {})",
+				player?.plainTextName ?: id, now - (triggerSince[id] ?: now), TRIGGER_STAND_TICKS, player?.let { fmt(it.position()) } ?: "?",
+			)
+		}
 		triggerSince.keys.retainAll(standing)
+	}
+
+	/** Feet inside the shell's footprint and between its bottom and just above its top. */
+	private fun standsOn(player: ServerPlayer, shulker: Shulker): Boolean {
+		val feet = player.position()
+		val box = shulker.boundingBox
+		return feet.x >= box.minX && feet.x <= box.maxX && feet.z >= box.minZ && feet.z <= box.maxZ &&
+			feet.y >= box.minY - TRIGGER_TOUCH_MARGIN && feet.y <= box.maxY + TRIGGER_TOP_MARGIN
 	}
 
 	private fun tickFight(server: MinecraftServer, level: ServerLevel, current: Fight, now: Int) {
@@ -464,13 +491,20 @@ object HideonleafSimulation {
 
 		bullet.position = bullet.position.add(bullet.direction.scale(BULLET_SPEED))
 		placeBullet(entity, bullet.position)
+		if ((now - bullet.launchTick) % TRACE_INTERVAL_TICKS == 0) {
+			LOGGER.info(
+				"[HideonleafSim] Bullet #{} at {}: {} blocks from the eyes, {} from the shulker, player feet {}",
+				current.bulletsFired, fmt(bullet.position), "%.2f".format(bullet.position.distanceTo(player.eyePosition)),
+				"%.2f".format(bullet.position.distanceTo(center)), fmt(player.position()),
+			)
+		}
 		if (bulletHitsPlayer(entity, player)) {
 			entity.discard()
 			current.bullet = null
 			val protected = SkyblockItems.hasCowHelmet(player)
 			if (!protected) player.addEffect(MobEffectInstance(MobEffects.LEVITATION, LEVITATION_TICKS))
 			// Getting hit closes the Hideonleaf again; the player has to etherwarp back into it.
-			resetFight(level, shulker, if (protected) "bullet hit the player (Cow Helmet, no levitation)" else "bullet hit the player (levitation)")
+			resetFight(level, shulker, (if (protected) "bullet hit the player (Cow Helmet, no levitation)" else "bullet hit the player (levitation)") + " at feet ${fmt(player.position())}")
 		}
 	}
 
@@ -587,8 +621,9 @@ object HideonleafSimulation {
 			bullet.deflected = true
 			bullet.launchTick = now
 			LOGGER.info(
-				"[HideonleafSim] {} deflected bullet #{} at {} blocks from the shulker (held {})",
-				player.plainTextName, current.bulletsFired, "%.2f".format(distance), held,
+				"[HideonleafSim] {} deflected bullet #{} at {} blocks from the shulker, {} from the eyes (held {}, feet {})",
+				player.plainTextName, current.bulletsFired, "%.2f".format(distance),
+				"%.2f".format(bullet.position.distanceTo(player.eyePosition)), held, fmt(player.position()),
 			)
 		}
 		return true

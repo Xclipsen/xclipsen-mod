@@ -121,26 +121,42 @@ object AotvSimulation {
 		if (!hasMana(player, ETHERWARP_COST)) return
 		val level = player.level()
 		val eye = player.position().add(0.0, SNEAK_EYE_HEIGHT, 0.0)
-		val end = eye.add(player.lookAngle.scale((ETHERWARP_BASE_RANGE + tuned).toDouble()))
+		val range = ETHERWARP_BASE_RANGE + tuned
+		val end = eye.add(player.lookAngle.scale(range.toDouble()))
+		val context = useContext(player, eye, range)
 		when (val result = traceEtherwarp(level, eye, end)) {
-			EtherwarpResult.NoTarget, EtherwarpResult.Blocked -> {
+			is EtherwarpResult.NoTarget, is EtherwarpResult.Blocked -> {
 				player.sendSystemMessage(Component.literal("§cNo valid etherwarp target!"))
-				TestWorld.LOGGER.info("[HideonleafSim] Etherwarp {} failed: {}", player.plainTextName, result)
+				TestWorld.LOGGER.info("[HideonleafSim] Etherwarp {} failed: {} | {}", player.plainTextName, result, context)
 			}
 			is EtherwarpResult.Target -> {
 				spend(player, ETHERWARP_COST)
 				val destination = Vec3(result.hit.x + 0.5, result.feetY.toDouble(), result.hit.z + 0.5)
 				teleport(player, destination)
-				TestWorld.LOGGER.info("[HideonleafSim] Etherwarp {} -> {} (hit {})", player.plainTextName, destination, result.hit)
+				TestWorld.LOGGER.info(
+					"[HideonleafSim] Etherwarp {} -> {} (hit {} {} at {} blocks) | {}",
+					player.plainTextName, destination, blockText(result.hit), result.block, "%.2f".format(result.distance), context,
+				)
 			}
 		}
 	}
 
 	private sealed interface EtherwarpResult {
-		data object NoTarget : EtherwarpResult
-		data object Blocked : EtherwarpResult
-		data class Target(val hit: BlockPos, val feetY: Int) : EtherwarpResult
+		data class NoTarget(val reason: String) : EtherwarpResult
+		data class Blocked(val hit: String, val block: String, val clearance: String) : EtherwarpResult
+		data class Target(val hit: BlockPos, val feetY: Int, val block: String, val distance: Double) : EtherwarpResult
 	}
+
+	/** Everything the server used for a teleport, so a failed bot click can be reconstructed from the log. */
+	private fun useContext(player: ServerPlayer, eye: Vec3, range: Int): String =
+		"feet ${vec(player.position())} eye ${vec(eye)} yaw ${"%.1f".format(player.yRot)} pitch ${"%.1f".format(player.xRot)} " +
+			"sneak ${player.isShiftKeyDown} range $range mana ${mana(player).toInt()}"
+
+	private fun vec(v: Vec3): String = "(%.2f, %.2f, %.2f)".format(java.util.Locale.ROOT, v.x, v.y, v.z)
+
+	private fun blockText(pos: BlockPos): String = "${pos.x}, ${pos.y}, ${pos.z}"
+
+	private fun blockId(state: BlockState): String = net.minecraft.core.registries.BuiltInRegistries.BLOCK.getKey(state.block).path
 
 	/** Integer DDA voxel walk; entities never block. The first non-passable block is the target. */
 	private fun traceEtherwarp(level: ServerLevel, start: Vec3, end: Vec3): EtherwarpResult {
@@ -170,7 +186,7 @@ object AotvSimulation {
 		val pos = BlockPos.MutableBlockPos()
 		repeat(MAX_RAY_STEPS) {
 			pos.set(x, y, z)
-			if (!level.isLoaded(pos)) return EtherwarpResult.NoTarget
+			if (!level.isLoaded(pos)) return EtherwarpResult.NoTarget("unloaded chunk at ${blockText(pos)} after ${"%.1f".format(start.distanceTo(Vec3.atCenterOf(pos)))} blocks")
 			val state = level.getBlockState(pos)
 			if (!passable(state, level, pos)) {
 				val shape = state.getCollisionShape(level, pos)
@@ -178,12 +194,16 @@ object AotvSimulation {
 				val feetY = y + max(1, ceil(top).toInt())
 				val feet = BlockPos(x, feetY, z)
 				val head = feet.above()
-				if (blocksClearance(level.getBlockState(feet), level, feet) || blocksClearance(level.getBlockState(head), level, head)) {
-					return EtherwarpResult.Blocked
+				val feetState = level.getBlockState(feet)
+				val headState = level.getBlockState(head)
+				if (blocksClearance(feetState, level, feet) || blocksClearance(headState, level, head)) {
+					return EtherwarpResult.Blocked(blockText(pos), blockId(state), "feet ${blockId(feetState)} head ${blockId(headState)}")
 				}
-				return EtherwarpResult.Target(pos.immutable(), feetY)
+				return EtherwarpResult.Target(pos.immutable(), feetY, blockId(state), start.distanceTo(Vec3.atCenterOf(pos)))
 			}
-			if (x == endX && y == endY && z == endZ) return EtherwarpResult.NoTarget
+			if (x == endX && y == endY && z == endZ) {
+				return EtherwarpResult.NoTarget("ray ended at ${blockText(pos)} (${blockId(state)}) after ${"%.1f".format(start.distanceTo(end))} blocks without a solid block")
+			}
 			when {
 				tMaxX <= tMaxY && tMaxX <= tMaxZ -> {
 					tMaxX += deltaX
@@ -199,7 +219,7 @@ object AotvSimulation {
 				}
 			}
 		}
-		return EtherwarpResult.NoTarget
+		return EtherwarpResult.NoTarget("ray gave up after $MAX_RAY_STEPS voxels")
 	}
 
 	/** Thin blocks with an empty collision shape that Hypixel still treats as a valid target. */
@@ -236,18 +256,19 @@ object AotvSimulation {
 		if (!hasMana(player, TRANSMISSION_COST)) return
 		val range = TRANSMISSION_BASE_RANGE + tuned
 		val eyeHeight = if (player.isShiftKeyDown) SNEAK_EYE_HEIGHT else STAND_EYE_HEIGHT
+		val context = useContext(player, player.position().add(0.0, eyeHeight, 0.0), range)
 		val result = TransmissionPredictor(player).predict(player.position(), eyeHeight, player.lookAngle, range)
 		if (result.shortened) player.sendSystemMessage(Component.literal("§cThere are blocks in the way!"))
 		val landing = result.landing
 		if (landing == null) {
-			TestWorld.LOGGER.info("[HideonleafSim] Instant Transmission {} blocked right away, no teleport", player.plainTextName)
+			TestWorld.LOGGER.info("[HideonleafSim] Instant Transmission {} blocked right away, no teleport | {}", player.plainTextName, context)
 			return
 		}
 		spend(player, TRANSMISSION_COST)
 		teleport(player, landing)
 		TestWorld.LOGGER.info(
-			"[HideonleafSim] Instant Transmission {} -> {} ({} of {} blocks{})",
-			player.plainTextName, landing, result.steps, range, if (result.shortened) ", shortened" else "",
+			"[HideonleafSim] Instant Transmission {} -> {} ({} of {} blocks{}) | {}",
+			player.plainTextName, vec(landing), result.steps, range, if (result.shortened) ", shortened" else "", context,
 		)
 	}
 
