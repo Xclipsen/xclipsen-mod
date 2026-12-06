@@ -34,6 +34,44 @@ dependencies {
 	implementation(hypixelModApi)
 	compileOnly("net.hypixel:mod-api:${property("hypixel_mod_api_core_version")}")
 	include(hypixelModApi)
+
+	testImplementation(platform("org.junit:junit-bom:${property("junit_version")}"))
+	testImplementation("org.junit.jupiter:junit-jupiter")
+	testImplementation("org.jetbrains.kotlin:kotlin-test")
+	testRuntimeOnly("org.junit.platform:junit-platform-launcher")
+}
+
+tasks.test {
+	useJUnitPlatform()
+	testLogging {
+		events("failed")
+		exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL
+	}
+}
+
+// Client game tests live in the separate `gametest` source set, so the release jar is unaffected.
+// scripts/client-screenshots.sh runs them headless; see docs/testing.md.
+fabricApi {
+	configureTests {
+		createSourceSet = true
+		modId = "xclipsen_mod_gametest"
+		enableGameTests = false
+		enableClientGameTests = true
+		eula = true
+		clearRunDirectory = true
+	}
+}
+
+loom {
+	runs.named("clientGameTest") {
+		vmArg("-Xmx${providers.gradleProperty("clientGameTestXmx").getOrElse("2G")}")
+		providers.gradleProperty("clientGameTestGraphicsBackend").orNull?.let { programArgs("--graphicsBackend", it) }
+		// A reused Gradle daemon keeps the environment it was started with, so the display, the Mesa/Vulkan
+		// overrides and the screenshot settings of this invocation are forwarded explicitly.
+		listOf("DISPLAY", "XAUTHORITY", "XCLIPSEN_", "LIBGL_", "MESA_", "GALLIUM_", "LP_", "VK_")
+			.flatMap { providers.environmentVariablesPrefixedBy(it).get().entries }
+			.forEach { (name, value) -> environmentVariable(name, value) }
+	}
 }
 
 tasks.processResources {
@@ -72,7 +110,7 @@ java {
 
 val prismTargetDirs: List<String> = listOf(
 	// """C:\Users\leon.arning\AppData\Roaming\PrismLauncher\instances\26.1.2""",
-	"/home/la/.local/share/PrismLauncher/instances/26.1.2 Normal für clippy/minecraft/mods",
+	"/home/la/.local/share/PrismLauncher/instances/26.3 Normal für clippy/minecraft/mods",
 )
 
 fun Project.findRemappedModJar(): File {

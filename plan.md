@@ -302,7 +302,7 @@ This draft implementation is retained as history and superseded by the Skyblocke
 - [x] Move the Custom ESP editor, all waypoint screens, the ClickGUI settings popup and panels, the HUD editor, and the picker popups to the shared chrome; no vanilla `Button` remains. Waypoint, Profiles, and ClickGUI conversions were done by parallel subagents in isolated worktrees and merged.
 - [x] Replace the four Profiles screens with one `ProfilesScreen`: profile list with New/Copy/two-press Delete/reorder, inline name and Active toggle, command rows with click-to-bind key buttons and inline commands, twelve loadout rows, two-press discard guard, and Ctrl+S.
 - [x] Allow duplicate commands and duplicate keys in Profiles (user request 2026-10-21); normalization keeps one binding per loadout slot and the lowest loadout slot wins at runtime. Duplicates only show muted hints.
-- [ ] Minigame chest menus keep their vanilla look by design; revisit only if requested.
+- [x] Minigame chest menus kept their vanilla look by design; superseded by the Minigames v2 rebuild (2026-12-06), whose hub and match screens use the shared chrome.
 
 ## Pest Timer
 
@@ -439,6 +439,12 @@ This draft implementation is retained as history and superseded by the Skyblocke
 
 - [x] Plot limit as an option of the existing Auto Set Spawn module (own Garden only, guest Gardens excluded; user request 2026-11-12: no set spawn in the Garden except in the plots you farm in, several plots possible). Shared field `autoSetSpawnPlots` (plot ids, 0 = Barn; default empty = everywhere, `copy()`, `AutoSetSpawnFeature.normalizePlots` in normalization and the ClickGUI working-copy transfer). The module now has a settings panel with one "Allowed Plots" 5x5 grid in the layout of Hypixel's Configure Plots menu (plot ids by position as in SkyHanni's `plotMap`, plots are 96 blocks wide from -240), the plot the player stands in is outlined. The crosshair grid renderer became the shared `drawCellGridSetting` with `cellGridBounds`/`cellGridCellAt`, and `XclipsenUiTokens.TEXT_ON_ACCENT` was added for labels on a hovered active cell. With plots picked, the module's own /setspawn (before leaving commands, on restart) is skipped outside them and a /setspawn or /sethome sent through the client (typed or by another mod) is cancelled in `allowOutgoingCommand` with a throttled chat note; nothing is sent in that case. `/xclipsen dev setspawn status` shows the current plot and the allowed plots.
 - [x] Height limit for the same option (user request 2026-11-12: up to two heights, 67 and 72 for the user). Shared field `autoSetSpawnHeights` (at most two Y levels, default empty = every height, `copy()`, `AutoSetSpawnFeature.normalizeHeights` in normalization and the working-copy transfer). Two "Height" option rows under the plot grid: an empty row takes the Y level the player stands at (`floor(y + 0.5)`, so farmland and soul sand count as the level above), a set row clears on click; no number entry, so the compared value is always one the game produced. The spawn is allowed only when both the plot and the height condition hold; the chat note and `/xclipsen dev setspawn status` name both.
+
+## Minigames v2 Rebuild
+
+- [x] Rebuild the minigames (user request 2026-12-06, all islands and any server; contract in `docs/minigames.md`): pure Kotlin rules and AI per game under `minigame/core` and `minigame/games/<pkg>/logic`, Minigame Hub, shared match screen, nine versus games against the computer or online over `/api/minigames/v2`, three local solo games, `/xclipsen game` subcommands, `minigame_match` HUD element and the MISC module `Minigames`. The v1 chest/sign screens, `MinigameNetworkClient` and the v1 routes are removed.
+  - Validation: backend `npm run check` and `npm test`, mod `./gradlew jar` and `./gradlew test` (JS/Kotlin conformance fixtures, protocol transcript, AI and UI-logic tests) passed on ionos. `copyPrismMods` is lab-only and was skipped.
+  - Manual checks outstanding: every board and solo screen in game (GUI scale 1-4, small windows, keyboard), online matches between two clients, invite toasts and chat buttons, the HUD line and shutdown during a running match.
 
 ## Validation Log
 
