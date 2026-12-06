@@ -284,6 +284,8 @@ object HideonleafBot {
 	 * the player slide off, and looks odd).
 	 */
 	private var approachSneak = false
+	/** Ticks the edge guard has spent stepping in from an edge in this fight ([tickFightEdgeGuard]). */
+	private var edgeStepTicks = 0
 	/** Walk after a [HideonleafEscape.WALK] escape landing: cells to pass, the fight spot last (null = none). */
 	private var fightWalkPath: LongArray? = null
 	private var fightWalkIndex = 0
@@ -3089,6 +3091,7 @@ object HideonleafBot {
 		approachCoastPending = false
 		approachAirTicks = 0
 		approachSneak = false
+		edgeStepTicks = 0
 		approachDirection = 0
 		approachLedge = Double.POSITIVE_INFINITY
 		fightWalkPath = walkPath
@@ -3284,22 +3287,14 @@ object HideonleafBot {
 			endApproach(player, horizontal, "walk path stalled at ${HideonleafDebug.d2(gap)} from cell ${HideonleafDebug.cell(cell)}")
 			return
 		}
-		val dx = BlockPos.getX(cell) + 0.5 - player.x
-		val dz = BlockPos.getZ(cell) + 0.5 - player.z
-		val yaw = Math.toRadians(player.yRot.toDouble())
-		val along = dx * -kotlin.math.sin(yaw) + dz * kotlin.math.cos(yaw)
-		// Minecraft's left strafe moves along (cos yaw, sin yaw).
-		val side = dx * kotlin.math.cos(yaw) + dz * kotlin.math.sin(yaw)
-		val deadzone = FIGHT_WALK_AXIS_DEADZONE * gap.coerceAtMost(1.0)
 		HideonleafInput.sprint = false
-		// Sneaking throughout; released only right before the one step down (a sneak cannot step off a block edge).
+		// Sneaking throughout; released only right before the one step down (a sneak cannot step off a block edge). The
+		// edge guard after this keeps it held when a real drop (more than the one step) is near, which stalls the walk
+		// there instead of risking the fall.
 		val stepDown = BlockPos.getY(cell) < BlockPos.getY(feetCell(player))
 		HideonleafInput.sneak = !stepDown || gap > FIGHT_WALK_STEP_DOWN_UNSNEAK
 		logFightSneak(player)
-		HideonleafInput.forward = along > deadzone
-		HideonleafInput.back = along < -deadzone
-		HideonleafInput.left = side > deadzone
-		HideonleafInput.right = side < -deadzone
+		pressToward(player, BlockPos.getX(cell) + 0.5, BlockPos.getZ(cell) + 0.5, FIGHT_WALK_AXIS_DEADZONE * gap.coerceAtMost(1.0))
 		approachForward = true
 		HideonleafDebug.throttled("fightWalkPath", 4) {
 			"FIGHT walk path cell ${fightWalkIndex + 1}/${path.size} ${HideonleafDebug.cell(cell)} gap=${HideonleafDebug.d2(gap)} " +
@@ -3313,6 +3308,68 @@ object HideonleafBot {
 			"FIGHT sneak sent=${player.lastSentInput.shift()} held=${HideonleafInput.sneak} phase=$approachPhase coast=$approachCoastPending " +
 				"ground=${player.onGround()} v=${HideonleafDebug.d2(player.deltaMovement.horizontalDistance())} +${HideonleafDebug.tick - fightStartTick}t"
 		}
+	}
+
+	/** WASD towards ([x], [z]) relative to the camera yaw (the camera stays on the shulker), each axis past [deadzone]. */
+	private fun pressToward(player: LocalPlayer, x: Double, z: Double, deadzone: Double) {
+		val dx = x - player.x
+		val dz = z - player.z
+		val yaw = Math.toRadians(player.yRot.toDouble())
+		val along = dx * -kotlin.math.sin(yaw) + dz * kotlin.math.cos(yaw)
+		// Minecraft's left strafe moves along (cos yaw, sin yaw).
+		val side = dx * kotlin.math.cos(yaw) + dz * kotlin.math.sin(yaw)
+		HideonleafInput.forward = along > deadzone
+		HideonleafInput.back = along < -deadzone
+		HideonleafInput.left = side > deadzone
+		HideonleafInput.right = side < -deadzone
+	}
+
+	/**
+	 * Runs every fight tick after the approach logic: near a drop ([HideonleafEdgeGuard], within
+	 * [FIGHT_EDGE_GUARD_RADIUS]) the sneak stays held while anything can move the player: a movement key, any
+	 * horizontal velocity left (a coast, knockback; Minecraft zeroes it below 0.003 per axis, so a standing player
+	 * reaches exactly 0), being airborne (levitation, a step down: protected again on landing) or a fresh hit. A player
+	 * left hanging over an edge (a drop within [FIGHT_EDGE_MARGIN] of the feet, typically where a sneaking walk stalled)
+	 * first steps in sneaking towards the nearest column without a drop. Only a player standing still, away from the
+	 * edge and not being pushed lets go of the sneak, so the bullet clicks normally run unsneaked.
+	 */
+	private fun tickFightEdgeGuard(player: LocalPlayer) {
+		val level = Minecraft.getInstance().level ?: return
+		val cells = EtherwarpRays.levelCells(level)
+		if (!HideonleafEdgeGuard.dropWithin(cells, player.x, player.y, player.z, FIGHT_EDGE_GUARD_RADIUS)) {
+			HideonleafDebug.changed("fightEdge", "none") { "FIGHT edge guard: no drop near" }
+			return
+		}
+		val exposed = player.onGround() && HideonleafEdgeGuard.dropWithin(cells, player.x, player.y, player.z, FIGHT_EDGE_MARGIN)
+		val walking = HideonleafInput.forward || HideonleafInput.back || HideonleafInput.left || HideonleafInput.right
+		var stepping = false
+		if (exposed && !walking && approachPhase == ApproachPhase.DONE && edgeStepTicks < FIGHT_EDGE_STEP_MAX_TICKS) {
+			val to = HideonleafEdgeGuard.stepInTarget(cells, player.x, player.y, player.z)
+			// The step in waits until the server has the sneak, like every sneaking walk.
+			if (to != null && player.lastSentInput.shift()) {
+				pressToward(player, to[0], to[1], FIGHT_EDGE_STEP_DEADZONE)
+				stepping = HideonleafInput.forward || HideonleafInput.back || HideonleafInput.left || HideonleafInput.right
+				if (stepping) edgeStepTicks++
+			}
+		}
+		val velocity = player.deltaMovement.horizontalDistance()
+		val why = when {
+			stepping -> "stepping in"
+			walking -> "keys held"
+			exposed -> "at the edge"
+			!player.onGround() -> "airborne"
+			velocity > FIGHT_EDGE_STILL_VELOCITY -> "moving"
+			player.hurtTime > 0 -> "hit"
+			else -> null
+		}
+		if (why != null) HideonleafInput.sneak = true
+		HideonleafDebug.changed("fightEdge", why ?: "still") {
+			"FIGHT edge guard: drop near, ${if (why != null) "sneak held ($why)" else "standing still, sneak free"} " +
+				"keys=$walking ground=${player.onGround()} v=${HideonleafDebug.d2(velocity)} hurt=${player.hurtTime} " +
+				"sent=${player.lastSentInput.shift()} at ${HideonleafDebug.xyz(player.x, player.y, player.z)} stepTicks=$edgeStepTicks " +
+				"+${HideonleafDebug.tick - fightStartTick}t"
+		}
+		logFightSneak(player)
 	}
 
 	private fun cellCentreDistance(player: LocalPlayer, cell: Long): Double {
@@ -3490,6 +3547,7 @@ object HideonleafBot {
 			}
 		}
 		tickFightApproach(player, current, eye, shulkerRotation[0])
+		tickFightEdgeGuard(player)
 		maybePrePlan(player, current)
 		// Swap to the fight slot before anything else; never click with the AOTV.
 		if (!HideonleafInput.selectHotbar(player, FIGHT_SLOT)) return
@@ -4277,6 +4335,17 @@ object HideonleafBot {
 	private const val FIGHT_WALK_AXIS_DEADZONE = 0.15
 	/** The walk path releases the sneak for its step down only this close (to the lower cell's centre) to the edge. */
 	private const val FIGHT_WALK_STEP_DOWN_UNSNEAK = 0.9
+	/**
+	 * Fight edge guard ([tickFightEdgeGuard]): a drop within this of the feet (body half width 0.3 plus half a block of
+	 * push) keeps the sneak held while anything moves the player; within [FIGHT_EDGE_MARGIN] the player steps in first
+	 * (at most [FIGHT_EDGE_STEP_MAX_TICKS] ticks per fight, then it just stays sneaking there).
+	 */
+	private const val FIGHT_EDGE_GUARD_RADIUS = 0.8
+	private const val FIGHT_EDGE_MARGIN = 0.2
+	private const val FIGHT_EDGE_STEP_MAX_TICKS = 20
+	private const val FIGHT_EDGE_STEP_DEADZONE = 0.05
+	/** Horizontal speed that still counts as moving (Minecraft zeroes each axis below 0.003, so standing is exactly 0). */
+	private const val FIGHT_EDGE_STILL_VELOCITY = 1.0E-4
 	/** Airborne ticks a step back may spend stepping down one block before it counts as having left the ground. */
 	private const val FIGHT_STEP_DOWN_AIR_TICKS = 8
 	private const val FIGHT_APPROACH_TARGET = 5.6
