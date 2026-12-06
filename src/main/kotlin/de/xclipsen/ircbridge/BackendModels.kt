@@ -1,5 +1,7 @@
 package de.xclipsen.ircbridge
 
+import de.xclipsen.ircbridge.minigame.client.MinigameProgress
+
 class BackendLinkCompleteRequest {
 	@JvmField var code: String = ""
 }
@@ -19,7 +21,9 @@ class BackendLinkCompleteResponse {
 }
 
 class BackendLinkStatusResponse {
+	/** A Discord link exists (IRC needs one); [authenticated] alone means the mod credential is valid. */
 	@JvmField var linked: Boolean = false
+	@JvmField var authenticated: Boolean = false
 	@JvmField var discordUserId: String = ""
 	@JvmField var discordDisplayName: String = ""
 	@JvmField var playerName: String = ""
@@ -339,6 +343,11 @@ class BridgeConfig {
 	@JvmField var dailiesHoneyGoal: String = "UNCOMMON"
 	@JvmField var dailiesCustomTasks: MutableList<DailyCustomTask> = mutableListOf()
 	@JvmField var dailiesProgress: MutableMap<String, DailyProgress> = mutableMapOf()
+	/** Stay online for invites and online matches; games against the computer work either way. */
+	@JvmField var minigamesOnline: Boolean = true
+	@JvmField var minigameInviteToasts: Boolean = true
+	@JvmField var minigameSounds: Boolean = true
+	@JvmField var minigameProgress: MinigameProgress = MinigameProgress()
 	@JvmField var hudElements: MutableMap<String, HudElementPlacement> = mutableMapOf()
 
 	fun copy(): BridgeConfig = BridgeConfig().also {
@@ -611,6 +620,10 @@ class BridgeConfig {
 		it.dailiesHoneyGoal = dailiesHoneyGoal
 		it.dailiesCustomTasks = dailiesCustomTasks.map { task -> task.copy() }.toMutableList()
 		it.dailiesProgress = dailiesProgress.mapValues { entry -> entry.value.copy() }.toMutableMap()
+		it.minigamesOnline = minigamesOnline
+		it.minigameInviteToasts = minigameInviteToasts
+		it.minigameSounds = minigameSounds
+		it.minigameProgress = minigameProgress.copy()
 		it.hudElements = hudElements.mapValues { entry -> entry.value.copy() }.toMutableMap()
 	}
 }

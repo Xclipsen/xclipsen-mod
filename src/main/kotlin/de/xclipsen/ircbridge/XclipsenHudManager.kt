@@ -1,6 +1,7 @@
 package de.xclipsen.ircbridge
 
 import com.mojang.blaze3d.platform.InputConstants
+import de.xclipsen.ircbridge.minigame.ui.MinigameMatchHudElement
 import net.minecraft.client.Minecraft
 import net.minecraft.client.gui.GuiGraphicsExtractor
 import net.minecraft.client.gui.screens.ChatScreen
@@ -25,6 +26,7 @@ object XclipsenHudManager {
 		PickaxeAbilityReadyAlertHudElement,
 		PestTimerHudElement,
 		DailiesHudElement,
+		MinigameMatchHudElement,
 	)
 
 	fun render(context: GuiGraphicsExtractor) {
