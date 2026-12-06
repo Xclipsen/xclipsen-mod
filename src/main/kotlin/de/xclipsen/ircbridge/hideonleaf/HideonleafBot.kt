@@ -290,7 +290,8 @@ object HideonleafBot {
 	private val bulletReceding = HashMap<Int, Int>()
 	private val bulletClickTicks = HashMap<Int, Long>()
 	/** Per bullet: its own click distance and reaction delay, and the closing speed seen last tick. */
-	private val bulletTimings = HashMap<Int, BulletTiming>()
+	/** Blocks each tracked bullet came closer to the eyes last tick. */
+	private val bulletClosing = HashMap<Int, Double>()
 	/** Bullet the fight look is watching, or -1: a started watch is kept until that bullet is no longer incoming. */
 	private var watchedBulletId = -1
 	private var bulletClicks = 0
@@ -3384,7 +3385,7 @@ object HideonleafBot {
 		bulletDistances.clear()
 		bulletReceding.clear()
 		bulletClickTicks.clear()
-		bulletTimings.clear()
+		bulletClosing.clear()
 		watchedBulletId = -1
 		// Walk-in / step-back is decided once the player stands (an instant transmission can land mid-air).
 		approachPhase = ApproachPhase.PENDING
@@ -3771,8 +3772,8 @@ object HideonleafBot {
 	/**
 	 * Holds the position (no planner, no teleports): swaps to hotbar slot 1 first, keeps the camera steadily on the
 	 * shulker and use-clicks (plain right click, no crosshair requirement) once per bullet approach when the incoming
-	 * bullet is more than [BULLET_MIN_SHULKER_DISTANCE] from the shulker and within its own click distance of the eyes
-	 * ([BULLET_CLICK_MIN_DISTANCE]..[BULLET_CLICK_MAX_DISTANCE], sometimes a tick or two late; see [bulletClickWait]).
+	 * bullet is as early as possible: more than [BULLET_MIN_SHULKER_DISTANCE] from the shulker and within
+	 * [BULLET_CLICK_REACH] of the eyes (see [bulletClickWait]).
 	 * Leaves only on win, close (re-engage), skip or loss.
 	 */
 	private fun tickFight(client: Minecraft, player: LocalPlayer) {
@@ -3881,7 +3882,7 @@ object HideonleafBot {
 			HideonleafDebug.throttled("bulletWait") { "BULLET ${incoming.id} waiting: AOTV held, never clicking with it" }
 			return
 		}
-		val wait = bulletClickWait(incoming.id, eyeDistance) ?: return
+		val wait = bulletClickWait(eyeDistance) ?: return
 		// A plain right click within the window deflects it (no crosshair on the bullet needed) and it flies back to the
 		// shulker by itself; only a click too close to the shulker sends it through the shell.
 		val shulkerOff = angleOff(player, eye, center)
@@ -3912,53 +3913,18 @@ object HideonleafBot {
 	}
 
 	/**
-	 * Click timing of an incoming bullet [eyeDistance] from the eyes: null while it is farther than its click distance,
-	 * a reason while its reaction delay runs, "" once it may be clicked. Each bullet has its own click distance and,
-	 * now and then, a reaction delay of a tick or two, but the click always lands while the bullet is at least
-	 * [BULLET_SAFE_DISTANCE] from the eyes even [BULLET_SAFE_TICKS] ticks (ping) later at its current speed.
+	 * Click timing of an incoming bullet [eyeDistance] from the eyes: null while it is out of reach, "" once it may be
+	 * clicked. The click comes as early as possible (shorter rallies): the first tick the bullet is within
+	 * [BULLET_CLICK_REACH] of the eyes, as long as it is also past [BULLET_MIN_SHULKER_DISTANCE] from the shulker (checked
+	 * by the caller).
 	 */
-	private fun bulletClickWait(id: Int, eyeDistance: Double): String? {
-		val timing = bulletTimings[id] ?: return if (eyeDistance <= BULLET_CLICK_MIN_DISTANCE) "" else null
-		val closing = timing.closing.coerceAtLeast(0.0)
-		val clickDistance = timing.clickAt()
-		if (eyeDistance > clickDistance) return null
-		val now = HideonleafDebug.tick
-		if (timing.inRangeTick < 0) timing.inRangeTick = now
-		// One more tick of waiting must still leave the click safe.
-		val canWait = eyeDistance - closing * (BULLET_SAFE_TICKS + 1) >= BULLET_SAFE_DISTANCE
-		if (canWait && now - timing.inRangeTick < timing.reactTicks) {
-			return "reacting (${now - timing.inRangeTick + 1}/${timing.reactTicks}t, click at ${HideonleafDebug.d2(clickDistance)})"
-		}
-		return ""
-	}
+	private fun bulletClickWait(eyeDistance: Double): String? = if (eyeDistance <= BULLET_CLICK_REACH) "" else null
 
-	/** Ticks until an incoming bullet reaches its click distance at its current speed (MAX_VALUE when not closing in). */
+	/** Ticks until an incoming bullet comes within [BULLET_CLICK_REACH] at its current speed (MAX_VALUE when not closing in). */
 	private fun bulletTicksToClick(id: Int, eyeDistance: Double): Double {
-		val timing = bulletTimings[id] ?: return Double.MAX_VALUE
-		if (timing.closing <= 0.01) return Double.MAX_VALUE
-		return (eyeDistance - timing.clickAt()) / timing.closing
-	}
-
-	/** One bullet's click distance and reaction delay (drawn once, so no two clicks look alike) and its closing speed. */
-	private class BulletTiming(val clickDistance: Double, val reactTicks: Int) {
-		/** Blocks it came closer to the eyes last tick. */
-		var closing = 0.0
-		/** Tick it first came within its click distance, or -1. */
-		var inRangeTick = -1L
-
-		/** Its click distance, raised for a fast bullet so the click still lands in time (see [bulletClickWait]). */
-		fun clickAt(): Double =
-			maxOf(clickDistance, BULLET_SAFE_DISTANCE + closing.coerceAtLeast(0.0) * BULLET_SAFE_TICKS).coerceAtMost(BULLET_CLICK_MAX_DISTANCE)
-	}
-
-	private fun drawBulletTiming(): BulletTiming {
-		val roll = Random.nextDouble()
-		val react = when {
-			roll < BULLET_REACT_TWO_TICKS_CHANCE -> 2
-			roll < BULLET_REACT_TWO_TICKS_CHANCE + BULLET_REACT_ONE_TICK_CHANCE -> 1
-			else -> 0
-		}
-		return BulletTiming(BULLET_CLICK_MIN_DISTANCE + Random.nextDouble() * (BULLET_CLICK_MAX_DISTANCE - BULLET_CLICK_MIN_DISTANCE), react)
+		val closing = bulletClosing[id] ?: return Double.MAX_VALUE
+		if (closing <= 0.01) return Double.MAX_VALUE
+		return (eyeDistance - BULLET_CLICK_REACH) / closing
 	}
 
 	/** The shulker closed mid-fight: etherwarp back onto its block and repeat the entry, at most [MAX_REENGAGES] times. */
@@ -4012,7 +3978,7 @@ object HideonleafBot {
 			seen += bullet.id
 			val previous = bulletDistances[bullet.id]
 			bulletDistances[bullet.id] = distance
-			bulletTimings.getOrPut(bullet.id, ::drawBulletTiming).closing = if (previous != null) previous - distance else 0.0
+			bulletClosing[bullet.id] = if (previous != null) previous - distance else 0.0
 			if (previous == null) {
 				HideonleafDebug.log {
 					"BULLET ${bullet.id} seen eye=${HideonleafDebug.d2(distance)} shulker=${HideonleafDebug.d2(center.distanceTo(bulletCenter))} " +
@@ -4046,7 +4012,7 @@ object HideonleafBot {
 		bulletDistances.keys.retainAll(seen)
 		bulletReceding.keys.retainAll(seen)
 		bulletClickTicks.keys.retainAll(seen)
-		bulletTimings.keys.retainAll(seen)
+		bulletClosing.keys.retainAll(seen)
 		return nearest
 	}
 
@@ -4134,7 +4100,7 @@ object HideonleafBot {
 		bulletDistances.clear()
 		bulletReceding.clear()
 		bulletClickTicks.clear()
-		bulletTimings.clear()
+		bulletClosing.clear()
 		watchedBulletId = -1
 	}
 
@@ -4823,7 +4789,7 @@ object HideonleafBot {
 	 * until a ledge stops it. The fight stands 5–6 blocks away: the bullet passes the 1.5-block too-early line well before
 	 * the eyes, and the click has room for the bullet-line aim (closer than about 3.3 the bullet is only ~1.3 blocks from
 	 * the eyes at that line and 2–3 ticks of ping let it hit: sim run 4: 14 hits at 2.8–3.0; run 6: 4 hits at 3.0). The
-	 * click itself does not limit the distance: it deflects the bullet near the eyes ([BULLET_CLICK_MAX_DISTANCE]), wherever
+	 * click itself does not limit the distance: it deflects the bullet near the eyes ([BULLET_CLICK_REACH]), wherever
 	 * the shulker is; a farther stand only lengthens each round trip and the return flight to the ~0.3 cube.
 	 */
 	private const val FIGHT_APPROACH_START = 6.4
@@ -4889,20 +4855,11 @@ object HideonleafBot {
 	/** Clicking a bullet closer than this to the shulker deflects it too early (sim: 1.5). */
 	private const val BULLET_MIN_SHULKER_DISTANCE = 1.5
 	/**
-	 * Each bullet is clicked at its own distance from the eyes, drawn in this range (the old fixed distance was 2.5; the
-	 * sim deflects within 3.0). The safety rule of [bulletClickWait] raises it for a fast bullet.
+	 * A bullet is clicked the first tick it is this close to the eyes (and past [BULLET_MIN_SHULKER_DISTANCE] from the
+	 * shulker). Hypixel's recorded deflects were 0.5–2.4 blocks from the eyes, the sim deflects within 3.0; the old
+	 * fixed click distance was 2.5.
 	 */
-	private const val BULLET_CLICK_MIN_DISTANCE = 1.9
-	private const val BULLET_CLICK_MAX_DISTANCE = 2.8
-	/** Now and then a click waits a tick or two after the bullet came within its distance, like a human reaction. */
-	private const val BULLET_REACT_ONE_TICK_CHANCE = 0.22
-	private const val BULLET_REACT_TWO_TICKS_CHANCE = 0.08
-	/**
-	 * A bullet must still be this far from the eyes [BULLET_SAFE_TICKS] ticks after the click at its speed (2–3 ticks of
-	 * ping let a bullet clicked at about 1.3 hit): at Hypixel's ~0.3 b/t the click comes at 2.5 or farther.
-	 */
-	private const val BULLET_SAFE_DISTANCE = 1.6
-	private const val BULLET_SAFE_TICKS = 3
+	private const val BULLET_CLICK_REACH = 2.8
 	/** An incoming bullet at most this much farther from the eyes than the shulker is watched (bullets of other shulkers are not). */
 	private const val FIGHT_WATCH_MARGIN = 1.5
 	/**
