@@ -4,6 +4,7 @@ import com.google.gson.Gson
 import com.google.gson.GsonBuilder
 import com.google.gson.JsonObject
 import de.xclipsen.ircbridge.hideonleaf.HideonleafTargets
+import de.xclipsen.ircbridge.minigame.client.MinigameProgress
 import net.fabricmc.loader.api.FabricLoader
 import org.slf4j.Logger
 import java.io.IOException
@@ -110,6 +111,15 @@ class BridgeConfigManager(
 		val path = playerPath(profileId)
 		val player = if (Files.exists(path)) readJsonObject(path) else JsonObject()
 		player.add("dailiesProgress", GSON.toJsonTree(DailiesCatalog.normalizeProgress(progress)))
+		writeJsonAtomically(path, player)
+	}
+
+	/** Patch only the minigame progress so a background save cannot replace newer GUI settings. */
+	@Synchronized
+	fun saveMinigameProgress(profileId: UUID, progress: MinigameProgress) {
+		val path = playerPath(profileId)
+		val player = if (Files.exists(path)) readJsonObject(path) else JsonObject()
+		player.add(MINIGAME_PROGRESS_FIELD, GSON.toJsonTree(MinigameProgress.normalize(progress)))
 		writeJsonAtomically(path, player)
 	}
 
@@ -474,6 +484,10 @@ class BridgeConfigManager(
 		value.slayerSpawnAnnouncerSoundVolume = value.slayerSpawnAnnouncerSoundVolume.coerceIn(0.0f, 2.0f)
 		value.slayerSpawnAnnouncerSoundPitch = value.slayerSpawnAnnouncerSoundPitch.coerceIn(0.1f, 2.0f)
 		DailiesCatalog.normalizeConfig(value)
+		value.minigamesOnline = normalizedBoolean(value.minigamesOnline)
+		value.minigameInviteToasts = normalizedBoolean(value.minigameInviteToasts)
+		value.minigameSounds = normalizedBoolean(value.minigameSounds)
+		value.minigameProgress = MinigameProgress.normalize(value.minigameProgress)
 		return value
 	}
 
@@ -626,6 +640,7 @@ class BridgeConfigManager(
 		private const val PER_ACCOUNT_SCHEMA_VERSION = 1
 		private const val CONFIG_SCHEMA_VERSION = 2
 		private const val SECRET_FIELD = "backendAuthToken"
+		private const val MINIGAME_PROGRESS_FIELD = "minigameProgress"
 		private const val DAILY_BACKUP_LIMIT = 7
 		private val DAILY_BACKUP_PATTERN = Regex("config-\\d{4}-\\d{2}-\\d{2}\\.json")
 		private val BACKUP_TIMESTAMP_FORMAT: DateTimeFormatter = DateTimeFormatter.ofPattern("yyyyMMdd-HHmmss")
@@ -644,6 +659,7 @@ class BridgeConfigManager(
 			"silentDisconnectRestorePending",
 			"linkedDiscordDisplayName",
 			"dailiesProgress",
+			MINIGAME_PROGRESS_FIELD,
 		)
 		/** Installation settings that already lived in the shared file before settings were shared. */
 		private val INFRASTRUCTURE_FIELDS = setOf(

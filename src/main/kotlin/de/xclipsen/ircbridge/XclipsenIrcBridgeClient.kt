@@ -8,7 +8,9 @@ import de.xclipsen.ircbridge.hideonleaf.HideonleafBot
 import de.xclipsen.ircbridge.hideonleaf.HideonleafEscapeCache
 import de.xclipsen.ircbridge.hideonleaf.HideonleafRunStats
 import de.xclipsen.ircbridge.hideonleaf.HideonleafTelemetry
-import de.xclipsen.ircbridge.minigame.MinigameController
+import de.xclipsen.ircbridge.minigame.client.MinigameCommands
+import de.xclipsen.ircbridge.minigame.client.MinigameController
+import de.xclipsen.ircbridge.minigame.client.MinigameProgress
 import net.fabricmc.api.ClientModInitializer
 import net.fabricmc.fabric.api.client.command.v2.ClientCommands as ClientCommandManager
 import net.fabricmc.fabric.api.client.command.v2.ClientCommandRegistrationCallback
@@ -133,15 +135,13 @@ class XclipsenIrcBridgeClient : ClientModInitializer {
 			ProfilesFeature.onStartClientTick()
 		}
 		ClientTickEvents.END_CLIENT_TICK.register(::handleEndTick)
-		ClientPlayConnectionEvents.JOIN.register { handler, _, client ->
+		ClientPlayConnectionEvents.JOIN.register { handler, _, _ ->
 			ClientSessionLifecycle.invalidate()
 			SilentDisconnectFeature.onJoin(handler)
-			minigameController.onJoin(client.currentServer?.ip)
 		}
 		ClientPlayConnectionEvents.DISCONNECT.register { _, _ ->
 			ClientSessionLifecycle.invalidate()
 			resetPlayerRuntimeState(playDisconnect = true)
-			minigameController.onDisconnect()
 		}
 		ClientSendMessageEvents.ALLOW_CHAT.register(::handleOutgoingChatMessage)
 		ClientSendMessageEvents.ALLOW_COMMAND.register(::handleOutgoingCommand)
@@ -296,22 +296,7 @@ class XclipsenIrcBridgeClient : ClientModInitializer {
 							.then(ClientCommandManager.literal("shareposition").executes(::shareWaypointPosition))
 							.then(ClientCommandManager.literal("sharecoords").executes(::shareWaypointPosition)),
 					)
-					.then(
-						ClientCommandManager.literal("game")
-							.executes {
-								minigameController.openFromCommand()
-								1
-							}
-							.then(
-								ClientCommandManager.literal("accept")
-									.then(ClientCommandManager.argument("inviteId", StringArgumentType.word()).executes(::acceptGameInvite)),
-							)
-							.then(
-								ClientCommandManager.literal("deny")
-									.then(ClientCommandManager.argument("inviteId", StringArgumentType.word()).executes(::denyGameInvite)),
-							)
-							.then(ClientCommandManager.literal("leave").executes(::leaveActiveGame)),
-					)
+					.then(MinigameCommands(minigameController).build())
 					.then(
 						ClientCommandManager.literal("link")
 							.executes(::showLinkedStatus)
@@ -443,6 +428,8 @@ class XclipsenIrcBridgeClient : ClientModInitializer {
 
 	fun config(): BridgeConfig = config
 
+	fun minigames(): MinigameController = minigameController
+
 	fun backendBridge(): ClientBackendBridgeService = backendBridge
 
 	fun modBackendCredential(): String? =
@@ -469,12 +456,17 @@ class XclipsenIrcBridgeClient : ClientModInitializer {
 
 	fun persistDailiesProgress(profileId: UUID, progress: Map<String, DailyProgress>) = configManager.saveDailiesProgress(profileId, progress)
 
+	fun persistMinigameProgress(profileId: UUID, progress: MinigameProgress) = configManager.saveMinigameProgress(profileId, progress)
+
 	fun setPreviewHoverPaused(paused: Boolean) {
 		backendBridge.setPreviewHoverPaused(paused)
 	}
 
 	@Throws(IOException::class)
 	fun saveAndApplyConfig(config: BridgeConfig) {
+		// No screen edits minigame progress; it changes at runtime (match results, opponents, solo bests), so the
+		// live object wins over the stale copy a screen took when it opened.
+		if (config !== this.config) config.minigameProgress = this.config.minigameProgress.copy()
 		configManager.save(config)
 		this.config = config
 		applyConfigToFeatures()
@@ -680,32 +672,6 @@ class XclipsenIrcBridgeClient : ClientModInitializer {
 
 	private fun openHudEditor(context: CommandContext<FabricClientCommandSource>): Int {
 		pendingHudEditorOpen = true
-		return 1
-	}
-
-	private fun acceptGameInvite(context: CommandContext<FabricClientCommandSource>): Int =
-		handleGameInvite(context, accept = true)
-
-	private fun denyGameInvite(context: CommandContext<FabricClientCommandSource>): Int =
-		handleGameInvite(context, accept = false)
-
-	private fun handleGameInvite(context: CommandContext<FabricClientCommandSource>, accept: Boolean): Int {
-		val inviteId = StringArgumentType.getString(context, "inviteId")
-		if (!MINIGAME_ID_PATTERN.matches(inviteId) || inviteId.length > MAX_MINIGAME_ID_LENGTH) {
-			context.source.sendError(Component.literal("Invite ID is invalid."))
-			return 0
-		}
-		if (minigameController.invites().none { it.inviteId == inviteId }) {
-			context.source.sendError(Component.literal("No pending invite has that ID."))
-			return 0
-		}
-
-		if (accept) minigameController.acceptInvite(inviteId) else minigameController.denyInvite(inviteId)
-		return 1
-	}
-
-	private fun leaveActiveGame(context: CommandContext<FabricClientCommandSource>): Int {
-		minigameController.leaveActiveMatch()
 		return 1
 	}
 
@@ -1057,6 +1023,8 @@ class XclipsenIrcBridgeClient : ClientModInitializer {
 			openDailiesScreen(client, client.gui.screen())
 		}
 
+		minigameController.tick(client)
+
 		// Last, because it may leave the server.
 		SilentDisconnectFeature.onTick(client)
 	}
@@ -1071,7 +1039,7 @@ class XclipsenIrcBridgeClient : ClientModInitializer {
 			configManager.activeProfileId()?.let { configManager.save(config) }
 			ClientSessionLifecycle.invalidate()
 			resetPlayerRuntimeState(playDisconnect = true)
-			minigameController.onDisconnect()
+			minigameController.onAccountChanged()
 			backendBridge.stop()
 			config = configManager.load(profileId)
 			incomingBridgeMessagesEnabled = true
@@ -1756,11 +1724,9 @@ class XclipsenIrcBridgeClient : ClientModInitializer {
 		private const val HIDEONLEAF_LOST_FIGHT_MESSAGE = "Hideonleaf lost the fight..."
 		private const val HIDEONLEAF_ALERT_DEDUPE_MS = 1_500L
 		private const val MAX_IRC_MESSAGE_LENGTH = 280
-		private const val MAX_MINIGAME_ID_LENGTH = 128
 		private val AMPERSAND_COLOR_PATTERN = Regex("(?i)&[0-9A-FK-OR]")
 		private val USERNAME_PATTERN = Regex("^[A-Za-z0-9_]{3,16}$")
 		private val LINK_CODE_PATTERN = Regex("^[A-Za-z0-9_-]{22}$")
-		private val MINIGAME_ID_PATTERN = Regex("^[A-Za-z0-9_-]+$")
 
 		@JvmStatic
 		var instance: XclipsenIrcBridgeClient? = null
