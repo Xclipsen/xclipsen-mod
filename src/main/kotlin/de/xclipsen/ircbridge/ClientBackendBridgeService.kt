@@ -19,6 +19,7 @@ import java.nio.charset.StandardCharsets
 import java.time.Duration
 import java.util.ArrayDeque
 import java.util.Deque
+import java.util.UUID
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
 import java.util.concurrent.ScheduledExecutorService
@@ -82,6 +83,31 @@ class ClientBackendBridgeService(
 	@Synchronized
 	fun configureModCredential(credential: String?) {
 		modCredential = credential
+	}
+
+	/** The mod credential in use (from disk at startup, or from the latest login); null until signed in. */
+	fun modCredential(): String? = modCredential?.takeIf { it.isNotBlank() }
+
+	/**
+	 * Gets a new mod credential through the Minecraft session login ([ModBackendSessionLogin]); [join] reports the
+	 * challenge to Mojang. Blocks on the network, so never call it on the client thread.
+	 */
+	fun loginWithMinecraftSession(profileId: UUID, username: String, join: (String) -> Unit): ModBackendSessionLogin.Result {
+		val baseUrl = synchronized(this) { activeModBackendBaseUrl(config) }
+		if (baseUrl.isBlank()) return ModBackendSessionLogin.Result.Failure("No mod backend is configured.", retryable = false)
+		return try {
+			ModBackendSessionLogin.login(profileId, username, post = { path, body ->
+				val request = modBackendRequestBuilder(baseUrl + path)
+					.POST(HttpRequest.BodyPublishers.ofString(body))
+					.build()
+				val response = httpClient.send(request, HttpResponse.BodyHandlers.ofString())
+				lastHttpStatus = response.statusCode()
+				ModBackendSessionLogin.HttpReply(response.statusCode(), response.body())
+			}, join = join)
+		} catch (_: InterruptedException) {
+			Thread.currentThread().interrupt()
+			ModBackendSessionLogin.Result.Failure("Login was interrupted.", retryable = true)
+		}
 	}
 
 	@Synchronized
@@ -191,7 +217,7 @@ class ClientBackendBridgeService(
 		val requestBuilder = authenticatedModBackendRequestBuilder(modBackendUrl("/api/auth/link-status"))
 		if (requestBuilder == null) {
 			return BackendLinkStatusResponse().apply {
-				error = "Not linked. Verify your account with /link on Discord, then use /xclipsen link <code>."
+				error = "Not signed in yet. The mod signs in with your Minecraft account by itself; /xclipsen login retries."
 			}
 		}
 

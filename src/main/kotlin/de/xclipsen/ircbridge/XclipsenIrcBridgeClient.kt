@@ -61,6 +61,13 @@ class XclipsenIrcBridgeClient : ClientModInitializer {
 	private var incomingBridgeMessagesEnabled = true
 	@Volatile
 	private var ircLinkWarningShown = false
+	// Minecraft session login to the mod backend (ModBackendSessionLogin); only touched on the client thread.
+	private var backendLoginRunning = false
+	private var backendLoginFailures = 0
+	private var backendLoginRetryAt = 0L
+	private var backendLoginProblem: String? = null
+	private var backendLoginLastSuccessAt = 0L
+	private var worldLoadedSinceMillis = 0L
 	private var pendingConfigScreenOpen = false
 	private var pendingEspScreenOpen = false
 	private var pendingWaypointScreenOpen = false
@@ -282,6 +289,7 @@ class XclipsenIrcBridgeClient : ClientModInitializer {
 							.then(ClientCommandManager.literal("sharecoords").executes(::shareWaypointPosition)),
 					)
 					.then(MinigameCommands(minigameController).build())
+					.then(ClientCommandManager.literal("login").executes(::loginToModBackend))
 					.then(
 						ClientCommandManager.literal("link")
 							.executes(::showLinkedStatus)
@@ -402,6 +410,137 @@ class XclipsenIrcBridgeClient : ClientModInitializer {
 
 	fun modBackendCredential(): String? =
 		credentialManager.credential(activeModBackendBaseUrl(config), Minecraft.getInstance().user.profileId)
+
+	/** Why there is no mod credential yet, for the minigame hub and `/xclipsen link`. */
+	fun modBackendLoginHint(): String = when {
+		backendLoginRunning -> "Signing in with your Minecraft account..."
+		backendLoginProblem != null -> "Sign-in failed: $backendLoginProblem Use /xclipsen login to retry."
+		activeModBackendBaseUrl(config).isBlank() -> "No mod backend is configured."
+		else -> "Signing in with your Minecraft account once a world is loaded. /xclipsen login signs in now."
+	}
+
+	/**
+	 * The backend refused the mod credential (revoked, expired, or from a link that was removed): forget it and sign
+	 * in again. A credential refused right after a login waits for the normal retry delay instead of looping.
+	 */
+	fun onModCredentialRejected() {
+		val client = Minecraft.getInstance()
+		credentialManager.remove(activeModBackendBaseUrl(config), client.user.profileId)
+		backendBridge.configureModCredential(null)
+		val now = System.currentTimeMillis()
+		if (now - backendLoginLastSuccessAt < ModBackendSessionLogin.retryDelayMillis(1)) {
+			backendLoginFailures++
+			backendLoginRetryAt = now + ModBackendSessionLogin.retryDelayMillis(backendLoginFailures)
+			backendLoginProblem = "The mod backend did not accept the new login."
+		} else {
+			backendLoginRetryAt = 0L
+		}
+		minigameController.onConfigChanged()
+	}
+
+	/** Signs in automatically a few seconds after a world loaded, so the session join never races a server login. */
+	private fun tickModBackendLogin(client: Minecraft) {
+		if (client.level == null) {
+			worldLoadedSinceMillis = 0L
+			return
+		}
+		val now = System.currentTimeMillis()
+		if (worldLoadedSinceMillis == 0L) worldLoadedSinceMillis = now
+		if (backendLoginRunning || now - worldLoadedSinceMillis < BACKEND_LOGIN_SETTLE_MILLIS || now < backendLoginRetryAt) return
+		if (backendBridge.modCredential() != null) return
+		startModBackendLogin(manual = false)
+	}
+
+	private fun startModBackendLogin(manual: Boolean): Boolean {
+		val client = Minecraft.getInstance()
+		val backendOrigin = activeModBackendBaseUrl(config)
+		if (backendOrigin.isBlank() || backendLoginRunning) return false
+		val user = client.user
+		val profileId = user.profileId
+		val username = user.name
+		val accessToken = user.accessToken
+		val sessionService = client.services().sessionService()
+		backendLoginRunning = true
+		backendLoginProblem = null
+		minigameController.onConfigChanged()
+		try {
+			ircSendExecutor.execute {
+				// The access token only goes to Mojang's session server, never to the mod backend.
+				val result = backendBridge.loginWithMinecraftSession(profileId, username) { serverId ->
+					sessionService.joinServer(profileId, accessToken, serverId)
+				}
+				client.execute { finishModBackendLogin(result, profileId, backendOrigin, manual) }
+			}
+		} catch (_: RejectedExecutionException) {
+			backendLoginRunning = false
+			return false
+		}
+		return true
+	}
+
+	private fun finishModBackendLogin(result: ModBackendSessionLogin.Result, profileId: UUID, backendOrigin: String, manual: Boolean) {
+		backendLoginRunning = false
+		if (Minecraft.getInstance().user.profileId != profileId || activeModBackendBaseUrl(config) != backendOrigin) {
+			minigameController.onConfigChanged()
+			return
+		}
+		val failure = when (result) {
+			is ModBackendSessionLogin.Result.Success -> try {
+				credentialManager.store(backendOrigin, profileId, result.account, result.credential, result.expiresAt)
+				backendBridge.configureModCredential(result.credential)
+				backendLoginFailures = 0
+				backendLoginRetryAt = 0L
+				backendLoginLastSuccessAt = System.currentTimeMillis()
+				ircLinkWarningShown = false
+				LOGGER.info("Signed in to the mod backend as {}", result.account.name)
+				if (manual) {
+					sendClientFeedback(if (result.discordLinked) {
+						"Signed in as ${result.account.name} (Discord linked)."
+					} else {
+						"Signed in as ${result.account.name}. Online minigames work now; IRC chat also needs /link username:<ign> on Discord."
+					})
+				}
+				null
+			} catch (exception: IllegalArgumentException) {
+				ModBackendSessionLogin.Result.Failure(exception.message ?: "The login response was invalid.", retryable = true)
+			} catch (_: IOException) {
+				ModBackendSessionLogin.Result.Failure("The login could not be saved.", retryable = true)
+			}
+			is ModBackendSessionLogin.Result.Failure -> result
+		}
+		if (failure != null) {
+			backendLoginFailures++
+			backendLoginRetryAt = if (failure.retryable) {
+				System.currentTimeMillis() + ModBackendSessionLogin.retryDelayMillis(backendLoginFailures)
+			} else {
+				Long.MAX_VALUE
+			}
+			backendLoginProblem = failure.message
+			LOGGER.warn("Mod backend sign-in failed: {}", failure.message)
+			if (manual) sendClientError("Sign-in failed: ${failure.message}")
+		}
+		minigameController.onConfigChanged()
+	}
+
+	private fun loginToModBackend(context: CommandContext<FabricClientCommandSource>): Int {
+		if (activeModBackendBaseUrl(config).isBlank()) {
+			context.source.sendError(Component.literal("No mod backend is configured."))
+			return 0
+		}
+		if (backendLoginRunning) {
+			context.source.sendFeedback(Component.literal("Already signing in..."))
+			return 1
+		}
+		context.source.sendFeedback(Component.literal("Signing in with your Minecraft account..."))
+		return if (startModBackendLogin(manual = true)) 1 else 0
+	}
+
+	private fun resetModBackendLogin() {
+		backendLoginFailures = 0
+		backendLoginRetryAt = 0L
+		backendLoginProblem = null
+		backendLoginLastSuccessAt = 0L
+	}
 
 	fun backendStatus(): BackendStatusSnapshot = backendBridge.status()
 
@@ -962,6 +1101,7 @@ class XclipsenIrcBridgeClient : ClientModInitializer {
 			openDailiesScreen(client, client.gui.screen())
 		}
 
+		tickModBackendLogin(client)
 		minigameController.tick(client)
 
 		// Last, because it may leave the server.
@@ -980,6 +1120,7 @@ class XclipsenIrcBridgeClient : ClientModInitializer {
 			resetPlayerRuntimeState(playDisconnect = true)
 			minigameController.onAccountChanged()
 			backendBridge.stop()
+			resetModBackendLogin()
 			config = configManager.load(profileId)
 			incomingBridgeMessagesEnabled = true
 			ircChatModeExpiresAt = 0L
@@ -1197,10 +1338,12 @@ class XclipsenIrcBridgeClient : ClientModInitializer {
 			val status = backendBridge.getLinkStatus()
 			Minecraft.getInstance().execute {
 				if (!ClientSessionLifecycle.isCurrent(generation)) return@execute
+				if (status.authenticated && !status.linked) {
+					sendClientFeedback("Signed in as ${status.account.name}. Discord is not linked; only IRC chat needs that (/link username:<ign> on Discord).")
+					return@execute
+				}
 				if (!status.linked) {
-					sendClientFeedback(if (status.error.isBlank()) {
-						"Not linked. Use /link username:<ign> on Discord, then /xclipsen link <code> here."
-					} else status.error)
+					sendClientFeedback(if (status.error.isBlank()) modBackendLoginHint() else status.error)
 					return@execute
 				}
 				ircLinkWarningShown = false
@@ -1513,9 +1656,11 @@ class XclipsenIrcBridgeClient : ClientModInitializer {
 				}
 				if (!linkStatus.linked) {
 					if (!ircLinkWarningShown) {
-						errorHandler(if (linkStatus.error.isBlank()) {
-							"You are not linked yet. Use /link username:<ign> on Discord and /xclipsen link <code> in Minecraft."
-						} else linkStatus.error)
+						errorHandler(when {
+							linkStatus.authenticated -> "IRC chat needs a Discord link. Use /link username:<ign> on Discord."
+							linkStatus.error.isBlank() -> "You are not signed in yet. ${modBackendLoginHint()}"
+							else -> linkStatus.error
+						})
 						ircLinkWarningShown = true
 					}
 					return@execute
@@ -1659,6 +1804,7 @@ class XclipsenIrcBridgeClient : ClientModInitializer {
 		private val AMPERSAND_COLOR_PATTERN = Regex("(?i)&[0-9A-FK-OR]")
 		private val USERNAME_PATTERN = Regex("^[A-Za-z0-9_]{3,16}$")
 		private val LINK_CODE_PATTERN = Regex("^[A-Za-z0-9_-]{22}$")
+		private const val BACKEND_LOGIN_SETTLE_MILLIS = 5_000L
 
 		@JvmStatic
 		var instance: XclipsenIrcBridgeClient? = null

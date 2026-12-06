@@ -485,7 +485,7 @@ class MinigameNetwork(
 		const val NOT_CONNECTED = "Online play is not connected."
 		const val CONNECTION_CHANGED = "The minigame connection changed. Try again."
 		const val UNREACHABLE = "The minigame server is unreachable."
-		const val CREDENTIAL_REJECTED = "Your account link is no longer valid. Use /xclipsen link to link again."
+		const val CREDENTIAL_REJECTED = "The mod backend no longer accepts your login. Signing in again..."
 		private const val CREDENTIAL_REJECTED_CODE = "unauthorized"
 		private const val MAX_QUEUED_REQUESTS = 16
 		private const val MAX_RESPONSE_BYTES = 2 * 1024 * 1024

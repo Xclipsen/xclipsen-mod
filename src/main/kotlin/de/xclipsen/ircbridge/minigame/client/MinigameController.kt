@@ -40,7 +40,7 @@ import java.util.concurrent.TimeUnit
  */
 class MinigameController(private val mod: XclipsenIrcBridgeClient) {
 	enum class ConnectionState(val label: String) {
-		NOT_LINKED("Not linked"),
+		NOT_LINKED("Not signed in"),
 		CONNECTING("Connecting…"),
 		ONLINE("Online"),
 		OFFLINE("Offline"),
@@ -831,7 +831,7 @@ class MinigameController(private val mod: XclipsenIrcBridgeClient) {
 		val opponent = snapshot.opponent?.name ?: "your opponent"
 		val cause = if (turnedOff) "Online minigames were turned off" else "Online play stopped"
 		val message = if (credentialRejected) {
-			"Your account link is no longer accepted, so your $game match against $opponent ended. Use /xclipsen link to play online again."
+			"The mod backend no longer accepted your login, so your $game match against $opponent ended. Signing in again..."
 		} else {
 			"$cause, so you left your $game match against $opponent. You lose it unless you come back online right away."
 		}
@@ -873,7 +873,7 @@ class MinigameController(private val mod: XclipsenIrcBridgeClient) {
 	/** Why online actions cannot work right now, or null when they may (they still fail cleanly when offline). */
 	fun onlineProblem(): String? = when (connectionState) {
 		ConnectionState.DISABLED -> "Online minigames are off. Enable the Minigames module in the ClickGUI (MISC)."
-		ConnectionState.NOT_LINKED -> connectionDetail ?: "Link your account with /xclipsen link to play online."
+		ConnectionState.NOT_LINKED -> connectionDetail ?: mod.modBackendLoginHint()
 		else -> null
 	}
 
@@ -1041,6 +1041,8 @@ class MinigameController(private val mod: XclipsenIrcBridgeClient) {
 			if (state == MinigameNetwork.State.REJECTED) {
 				clearOnlineState(dropMatch = false)
 				leaveRunningMatch(turnedOff = false, credentialRejected = true)
+				// After this callback: drop the dead credential and sign in again through the Minecraft session.
+				Minecraft.getInstance().execute { mod.onModCredentialRejected() }
 			}
 			updateConnectionState()
 			emit(Event.StateChanged)

@@ -8,7 +8,7 @@ Aktuelle Version: `1.1.0`
 
 - `Settings GUI`: ClickGUI-style Konfigurationsscreen unter `/xclipsen`, `/xclipsen config` oder `/irc config`.
 - `IRC Bridge`: Discord-/IRC-Nachrichten im Minecraft-Chat, `/irc <nachricht>`, `/i <nachricht>` und temporaerer IRC-Chatmodus.
-- `Account Link`: Minecraft-Account per `/xclipsen link CODE` mit dem Discord-/Bot-Backend verbinden.
+- `Anmeldung`: Die Mod meldet sich ohne Discord automatisch mit dem Minecraft-Account beim Mod-Backend an (Mojang-Session-Pruefung wie beim Server-Join, das Zugangstoken geht nur an Mojang). Online-Minigames, Hideonleaf und Mob-Modelle brauchen nur das. Den IRC-Chat gibt es weiter nur mit Discord-Link (`/link username:<ign>` im Discord).
 - `Hypixel Co-op Relay`: Hypixel-Co-op-Chat automatisch ins Backend weiterleiten, wenn die Bridge aktiv und der Account gelinkt ist.
 - `Image Preview`: Discord-/Chat-Bildlinks als Hover-Preview im Chat anzeigen, inklusive Shift-Grossansicht.
 - `Hideonleaf Helper`: Shulker Glow, Projektil-Glow, Tracer-Linie, Lost-Fight-Alert und konfigurierbarer Alert-Sound.
@@ -43,7 +43,8 @@ Aktuelle Version: `1.1.0`
 - `/xclipsen dev [on|off|status]` - Lokales Mod-Backend umschalten oder Status anzeigen.
 - `/irc <nachricht>` oder `/i <nachricht>` - Nachricht ans Backend senden.
 - `/irc on|off|status|reload` - Bridge lokal steuern und Status anzeigen.
-- `/xclipsen link CODE` - Minecraft-Account mit dem Backend-Linkcode verbinden.
+- `/xclipsen login` - Anmeldung beim Mod-Backend sofort (erneut) versuchen; laeuft sonst automatisch.
+- `/xclipsen link` - Anmeldestatus und Discord-Link anzeigen; `/xclipsen link CODE` verbindet weiterhin per Bot-Linkcode (optional).
 - `/xclipsen shulkerglow on|off|toggle` - Shulker Glow schnell umschalten.
 - `/xclipsen tracker shard [status|toggle|on|off]` - Shard-Tracker anzeigen und steuern.
 - `/xclipsen tracker shard reset session|total confirm` - Shard-Daten nach ausdruecklicher Bestaetigung zuruecksetzen.
