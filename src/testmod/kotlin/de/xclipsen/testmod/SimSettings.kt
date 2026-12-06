@@ -267,8 +267,12 @@ object SimSettings {
 	 */
 	val OPEN_PIN_DELAY = int("openPinDelay", Category.FIGHT, 3, 0, 40, "ticks", "Ticks from the shell opening to the first open pin.")
 
-	/** Found on Hypixel: a deflected bullet flies along the look at the click (hit from below, it goes up). */
-	val DEFLECT_ALONG_LOOK = bool("deflectAlongLook", Category.FIGHT, true, "A deflected bullet flies along the player's look; off means it always flies back to the shulker.")
+	/**
+	 * Hypixel (the user's observation): a deflected bullet always flies back to the shulker, whatever the look. The
+	 * earlier "flies along the look" reading came from fights that always looked at the shulker, which cannot tell the
+	 * two apart; on keeps that model for experiments.
+	 */
+	val DEFLECT_ALONG_LOOK = bool("deflectAlongLook", Category.FIGHT, false, "A deflected bullet flies along the player's look; off means it always flies back to the shulker.")
 
 	/** Measured on Hypixel: a return counts once the bullet is within 0.8 blocks of the shulker center. */
 	val RETURN_HIT_DISTANCE = double("returnHitDistance", Category.FIGHT, 0.3, 0.1, 4.0, "blocks", "Distance at which a returned bullet hits the shulker.")

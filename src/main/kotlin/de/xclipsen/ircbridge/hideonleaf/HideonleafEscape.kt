@@ -79,7 +79,11 @@ internal class HideonleafEscapeCheck(val aim: HideonleafEscapeAim, val score: Do
  *    allowed) reaches a fight spot; the fight walks it first (instant transmission, after a far [ANY] etherwarp also by
  *    etherwarp);
  * 5. [LOW]: 3–10 blocks and up to 12 below the shulker floor (a transmission may fall up to 10), for a small ledge or
- *    platform with nothing in reach at its own height. Only when nothing at all qualifies is there no escape.
+ *    platform with nothing in reach at its own height;
+ * 6. [CLOSE]: 2–3.3 blocks, up to one cell higher, line of sight, no walk: a cramped spot (a shell in a pit on a small
+ *    floating cap, walls and void around it) with no fight spot in walking reach. Closer than the fight distance, but
+ *    off the shell instead of on it; the fight then backs off sneaking as far as the ground allows. Only when nothing
+ *    at all qualifies is there no escape.
  *
  * The instant-transmission grid (32 yaws × 14 pitches, the yaws next to the current look first) is predicted once per
  * search and scored per band. Candidates score by distance to [IDEAL_DISTANCE] (a close fight position keeps every
@@ -102,9 +106,14 @@ internal object HideonleafEscape {
 	val WALK = HideonleafEscapeBand("walk", 1.2, 3.3, 1, false, walkOut = true)
 	/** Far below (a small ledge or platform with nothing else around): the user fights from lower ground just as well. */
 	val LOW = HideonleafEscapeBand("low", 3.0, 10.0, 1, false, maxDrop = LOW_MAX_DROP, maxFall = LOW_MAX_FALL)
+	/**
+	 * Last resort before fighting on the shell: a close landing in sight, when no band above qualifies and no walk
+	 * reaches the fight distance. Standing on the open shell the player is pushed, pinned and hit at point blank.
+	 */
+	val CLOSE = HideonleafEscapeBand("close", CLOSE_MIN_DISTANCE, 3.3, 1, true)
 
 	/** All bands, in the order [find] tries them; the index ranks remembered escapes too. */
-	val BANDS: List<HideonleafEscapeBand> = listOf(STRICT, WIDE, ETHER_WIDE, ANY, WALK, LOW)
+	val BANDS: List<HideonleafEscapeBand> = listOf(STRICT, WIDE, ETHER_WIDE, ANY, WALK, LOW, CLOSE)
 
 	fun bandByName(name: String?): HideonleafEscapeBand? = BANDS.firstOrNull { it.name == name }
 
@@ -180,6 +189,8 @@ internal object HideonleafEscape {
 			"ether-walk" to { if (allowEther) search.extend(walkDeadline).ether(WALK, etherRange) else null },
 			"aotv-low" to { search.extend(walkDeadline).aotv(LOW) },
 			"ether-low" to { if (allowEther) search.extend(walkDeadline).ether(LOW, etherRange) else null },
+			"aotv-close" to { search.extend(walkDeadline).aotv(CLOSE) },
+			"ether-close" to { if (allowEther) search.extend(walkDeadline).ether(CLOSE, etherRange) else null },
 		)
 		var aim: HideonleafEscapeAim? = null
 		for ((name, step) in steps) {
@@ -918,6 +929,8 @@ internal object HideonleafEscape {
 	/** [LOW] band: standing up to this far below the shulker floor, after a transmission fall of up to [LOW_MAX_FALL]. */
 	private const val LOW_MAX_DROP = 12
 	private const val LOW_MAX_FALL = 10
+	/** [CLOSE] band: nearest landing that still takes the player off the shell and out of its push. */
+	private const val CLOSE_MIN_DISTANCE = 2.0
 	private const val MAX_ETHER_AIMS = 12
 	/**
 	 * Preferred stand relative to the shulker cell floor: one cell lower (reported to fail less often). The standing eye

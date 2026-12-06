@@ -27,8 +27,11 @@ import kotlin.math.sqrt
 internal object HumanRotation {
 	/** Drift around the walk direction; the walk turn limit is 30° and more. */
 	const val WALK_SLACK = 1.5f
-	/** Drift around the shulker during the fight: roughly on it, far inside the 60° deflect cone. */
-	const val FIGHT_SLACK = 4.0f
+	/**
+	 * Drift around the shulker during the fight between bullets: roughly on it, far inside the 60° deflect cone. Small,
+	 * so its micro-saccades (20–50 % of the slack) stay below a degree and never read as looking away.
+	 */
+	const val FIGHT_SLACK = 2.0f
 	/** Drift while looking around at a scouting vantage. */
 	const val LOOK_SLACK = 1.2f
 	/** Drift while idling between hops (planning, waiting for mana): the camera never rests dead-still. */

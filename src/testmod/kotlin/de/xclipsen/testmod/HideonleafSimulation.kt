@@ -771,7 +771,7 @@ object HideonleafSimulation {
 			val hitDistance = SimSettings.RETURN_HIT_DISTANCE.value
 			val returnDirection = bullet.returnDirection
 			if (returnDirection != null) {
-				// Hypixel: the bullet flies off along the look at the click; only a look at the shulker sends it home.
+				// Optional model (deflectAlongLook): the bullet flies off along the look at the click.
 				bullet.position = bullet.position.add(returnDirection.scale(SimSettings.RETURN_SPEED.value))
 				placeBullet(entity, bullet.position)
 				debugParticle(level, bullet.position, COLOR_BULLET_BACK)

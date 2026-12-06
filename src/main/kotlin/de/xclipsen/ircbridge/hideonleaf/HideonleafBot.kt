@@ -40,7 +40,6 @@ import org.slf4j.LoggerFactory
 import java.util.Locale
 import java.util.UUID
 import kotlin.math.abs
-import kotlin.math.cos
 import kotlin.math.floor
 import kotlin.math.sqrt
 import kotlin.random.Random
@@ -279,6 +278,12 @@ object HideonleafBot {
 	/** After a walked approach or step back: log where the coast ended once the player stops. */
 	private var approachCoastPending = false
 	private var approachAirTicks = 0
+	/**
+	 * The straight approach / step back has started sneaking: from then on the sneak stays held, through the end of the
+	 * walk and the coast, until the player stands still on the ground (a sneak that drops out for a tick at a ledge lets
+	 * the player slide off, and looks odd).
+	 */
+	private var approachSneak = false
 	/** Walk after a [HideonleafEscape.WALK] escape landing: cells to pass, the fight spot last (null = none). */
 	private var fightWalkPath: LongArray? = null
 	private var fightWalkIndex = 0
@@ -314,6 +319,12 @@ object HideonleafBot {
 	private var hopBackoffTicks = 0
 	private var revisitRejects = 0
 	private var hopSends = 0
+	/** `/warp galatea` sends of the running hop (a turned-down warp is sent again). */
+	private var galateaSends = 0
+	/** A world change happened since the last hop warp was sent (false: the warp has not taken effect yet). */
+	private var warpWorldChanged = true
+	/** Hypixel's ~3 s transfer cooldown after every world change: a hop warp waits for it. */
+	private val transferCooldown = HideonleafTransferCooldown()
 	private var arrivalTicks = 0
 	/** Randomised settle time of the current hop wait (hub or Galatea arrival). */
 	private var hopSettleTicks = 0
@@ -504,6 +515,9 @@ object HideonleafBot {
 	fun onWorldChange(disconnect: Boolean) {
 		HideonleafEscapeWorker.onWorldChange()
 		cancelEscapeSearch()
+		// Also while stopped: a bot started right after a world change still has to wait out the transfer cooldown.
+		if (disconnect) transferCooldown.reset() else transferCooldown.start(System.currentTimeMillis())
+		warpWorldChanged = true
 		if (!isRunning) return
 		if (disconnect) {
 			stop("disconnected")
@@ -3074,6 +3088,7 @@ object HideonleafBot {
 		approachPhase = ApproachPhase.PENDING
 		approachCoastPending = false
 		approachAirTicks = 0
+		approachSneak = false
 		approachDirection = 0
 		approachLedge = Double.POSITIVE_INFINITY
 		fightWalkPath = walkPath
@@ -3099,9 +3114,11 @@ object HideonleafBot {
 	private fun tickFightApproach(player: LocalPlayer, current: Target, eye: Vec3, yaw: Float) {
 		val horizontal = horizontalDistance(player.x, player.z, current)
 		if (approachPhase == ApproachPhase.DONE) {
-			// Coast out sneaking: a standing sneak stops at a ledge instead of sliding off it.
-			if (approachCoastPending && player.onGround()) HideonleafInput.sneak = true
-			if (approachCoastPending && player.deltaMovement.horizontalDistance() < 0.01) {
+			// Coast out sneaking (also through a short step down): a standing sneak stops at a ledge instead of sliding
+			// off it. Released only once the player stands still on the ground.
+			if (approachCoastPending) HideonleafInput.sneak = true
+			logFightSneak(player)
+			if (approachCoastPending && player.onGround() && player.deltaMovement.horizontalDistance() < 0.01) {
 				approachCoastPending = false
 				HideonleafDebug.log { "FIGHT coast ended at ${HideonleafDebug.d2(horizontal)} from the shulker +${HideonleafDebug.tick - fightStartTick}t into the fight" }
 			}
@@ -3144,6 +3161,7 @@ object HideonleafBot {
 			approachBest = Double.NEGATIVE_INFINITY
 			approachStall = 0
 			approachForward = false
+			approachSneak = false
 			HideonleafDebug.log {
 				"FIGHT ${if (approachDirection > 0) "approach" else "step back"} start at ${HideonleafDebug.d2(horizontal)} from the shulker " +
 					"(target ${HideonleafDebug.d2(if (approachDirection > 0) FIGHT_APPROACH_TARGET else FIGHT_RETREAT_TARGET)}" +
@@ -3186,9 +3204,13 @@ object HideonleafBot {
 		// ahead on the walk-in line is sneaked up to as well: the sneak's edge protection stops the player there.
 		val remaining = if (forward) horizontal - FIGHT_APPROACH_TARGET else FIGHT_RETREAT_TARGET - horizontal
 		val ledgeSneak = forward && approachLedge <= FIGHT_LEDGE_SNEAK_DISTANCE + velocity * FIGHT_COAST_FACTOR
-		HideonleafInput.sneak = !forward || remaining < FIGHT_SNEAK_REMAINING || ledgeSneak
-		// Towards a ledge the key waits until the server has the sneak too (it protects only once it is in effect).
-		approachForward = yawError < FIGHT_APPROACH_MAX_YAW_ERROR && (!ledgeSneak || player.lastSentInput.shift())
+		// Latched: the conditions above flicker (the ledge distance moves in sample steps, the speed drops once sneaking),
+		// and every flicker used to release the sneak for a tick.
+		if (!forward || remaining < FIGHT_SNEAK_REMAINING || ledgeSneak) approachSneak = true
+		HideonleafInput.sneak = approachSneak
+		logFightSneak(player)
+		// A sneaking walk waits until the server has the sneak too (it protects at a ledge only once it is in effect).
+		approachForward = yawError < FIGHT_APPROACH_MAX_YAW_ERROR && (!approachSneak || player.lastSentInput.shift())
 		if (forward) HideonleafInput.forward = approachForward else HideonleafInput.back = approachForward
 		HideonleafDebug.throttled("fightApproach", 4) {
 			"FIGHT ${if (forward) "approach" else "step back"} ${HideonleafDebug.d2(horizontal)} from the shulker v=${HideonleafDebug.d2(velocity)} " +
@@ -3270,7 +3292,10 @@ object HideonleafBot {
 		val side = dx * kotlin.math.cos(yaw) + dz * kotlin.math.sin(yaw)
 		val deadzone = FIGHT_WALK_AXIS_DEADZONE * gap.coerceAtMost(1.0)
 		HideonleafInput.sprint = false
-		HideonleafInput.sneak = BlockPos.getY(cell) >= BlockPos.getY(feetCell(player))
+		// Sneaking throughout; released only right before the one step down (a sneak cannot step off a block edge).
+		val stepDown = BlockPos.getY(cell) < BlockPos.getY(feetCell(player))
+		HideonleafInput.sneak = !stepDown || gap > FIGHT_WALK_STEP_DOWN_UNSNEAK
+		logFightSneak(player)
 		HideonleafInput.forward = along > deadzone
 		HideonleafInput.back = along < -deadzone
 		HideonleafInput.left = side > deadzone
@@ -3282,6 +3307,14 @@ object HideonleafBot {
 		}
 	}
 
+	/** Debug: every change of the sneak the server has, while a fight walk or its coast runs. */
+	private fun logFightSneak(player: LocalPlayer) {
+		HideonleafDebug.changed("fightSneak", player.lastSentInput.shift()) {
+			"FIGHT sneak sent=${player.lastSentInput.shift()} held=${HideonleafInput.sneak} phase=$approachPhase coast=$approachCoastPending " +
+				"ground=${player.onGround()} v=${HideonleafDebug.d2(player.deltaMovement.horizontalDistance())} +${HideonleafDebug.tick - fightStartTick}t"
+		}
+	}
+
 	private fun cellCentreDistance(player: LocalPlayer, cell: Long): Double {
 		val dx = BlockPos.getX(cell) + 0.5 - player.x
 		val dz = BlockPos.getZ(cell) + 0.5 - player.z
@@ -3289,14 +3322,15 @@ object HideonleafBot {
 	}
 
 	private fun endApproach(player: LocalPlayer, horizontal: Double, reason: String) {
-		if (approachPhase == ApproachPhase.WALKING || approachPhase == ApproachPhase.PATH || approachForward) {
+		val walked = approachPhase == ApproachPhase.WALKING || approachPhase == ApproachPhase.PATH
+		if (walked || approachForward) {
 			HideonleafInput.forward = false
 			HideonleafInput.back = false
 			HideonleafInput.left = false
 			HideonleafInput.right = false
-			HideonleafInput.sneak = false
+			// A walk goes straight into the sneaking coast: the sneak is never released in between.
+			HideonleafInput.sneak = walked
 		}
-		val walked = approachPhase == ApproachPhase.WALKING || approachPhase == ApproachPhase.PATH
 		fightWalkPath = null
 		approachPhase = ApproachPhase.DONE
 		approachCoastPending = walked
@@ -3435,26 +3469,22 @@ object HideonleafBot {
 			reengage(current)
 			return
 		}
-		// The camera rests loosely on the shulker. A deflected bullet flies off along the look direction, starting where
-		// the BULLET is (Hypixel traces: a straight line parallel to the look), and the Hideonleaf is only a ~0.3 cube. So
-		// once an incoming bullet is within FIGHT_PRECISE_LOOK_DISTANCE the loose aim becomes a precise track along the
-		// line from the bullet (where the server will see it at the click) through the shulker centre; while the bullet is
-		// not between the player and the shulker the track stays on the shulker centre from the eyes. After the click, or
-		// once the bullet is deflected or gone (updateBullets no longer reports it as incoming), the loose aim returns.
+		// The camera rests loosely on the shulker and watches an incoming bullet the way a player would: it follows the
+		// bullet itself (Hypixel bullets curve in from the side), at most FIGHT_WATCH_MAX_ANGLE away from the shulker so
+		// the shulker stays in view for the click. A clicked bullet flies back to the shulker whatever the look, so no
+		// special aim is needed for the return. After the click, or once the bullet is deflected or gone (updateBullets no
+		// longer reports it as incoming), the loose look on the shulker returns.
 		val shulkerRotation = EtherwarpRays.rotationTo(eye.x, eye.y, eye.z, current.centerX, current.centerY, current.centerZ)
-		val preciseFor = incoming?.takeIf { eye.distanceTo(it.boundingBox.center) <= FIGHT_PRECISE_LOOK_DISTANCE }
-		val returnFrom = preciseFor?.let { returnStart(it, eye, center) }
-		val rotation = if (returnFrom != null) {
-			EtherwarpRays.rotationTo(returnFrom.x, returnFrom.y, returnFrom.z, current.centerX, current.centerY, current.centerZ)
-		} else {
-			shulkerRotation
-		}
+		val bulletEye = incoming?.let { eye.distanceTo(it.boundingBox.center) } ?: Double.MAX_VALUE
+		val watchFor = incoming?.takeIf { bulletEye <= eye.distanceTo(center) + FIGHT_WATCH_MARGIN }
+		val rotation = if (watchFor != null) watchRotation(eye, watchFor.boundingBox.center, shulkerRotation) else shulkerRotation
 		// Followed, not re-targeted: the aim shifts a little every tick (walking, sneaking, the bullet moving), and a new
 		// eased turn per tick restarted from zero speed with a fresh curve and arc, which made the camera twitch.
-		HumanRotation.follow(player, rotation[0], rotation[1], slack = if (preciseFor != null) 0.0f else HumanRotation.FIGHT_SLACK)
-		HideonleafDebug.changed("fightPreciseLook", preciseFor?.id ?: -1) {
-			if (preciseFor != null) {
-				"FIGHT precise look ${if (returnFrom != null) "along the bullet line" else "on the shulker centre"} for bullet ${preciseFor.id} (eye ${HideonleafDebug.d2(eye.distanceTo(preciseFor.boundingBox.center))})"
+		HumanRotation.follow(player, rotation[0], rotation[1], slack = if (watchFor != null) 0.0f else HumanRotation.FIGHT_SLACK)
+		HideonleafDebug.changed("fightLook", watchFor?.id ?: -1) {
+			if (watchFor != null) {
+				"FIGHT watching bullet ${watchFor.id} (eye ${HideonleafDebug.d2(bulletEye)}, " +
+					"${HideonleafDebug.a1(angleOff(player, eye, watchFor.boundingBox.center))} deg off the crosshair)"
 			} else {
 				"FIGHT loose look on the shulker"
 			}
@@ -3472,18 +3502,11 @@ object HideonleafBot {
 			return
 		}
 		if (eyeDistance > BULLET_CLICK_DISTANCE) return
-		// The deflected bullet leaves along the look from the bullet's own position: with that line still missing the
-		// shulker centre, wait a tick while the bullet is safely far from the eyes; closer than that click anyway (a hit
-		// is worse than a crooked return).
+		// A plain right click within the window deflects it (no crosshair on the bullet needed) and it flies back to the
+		// shulker by itself; only a click too close to the shulker sends it through the shell.
 		val shulkerOff = angleOff(player, eye, center)
-		val rayMiss = lookRayMiss(player, eye, center)
-		val clickFrom = returnStart(incoming, eye, center) ?: predictedBullet(incoming)
-		val returnMiss = lookRayMiss(player, clickFrom, center)
-		val lookOff = returnMiss > FIGHT_RETURN_MAX_MISS
 		val why = when {
 			shulkerDistance <= BULLET_MIN_SHULKER_DISTANCE -> "too close to the shulker (${HideonleafDebug.d2(shulkerDistance)})"
-			lookOff && eyeDistance > FIGHT_LOOK_WAIT_MIN_EYE_DISTANCE ->
-				"return line ${HideonleafDebug.d2(returnMiss)} off the shulker centre (eye look ${HideonleafDebug.a1(shulkerOff)} deg)"
 			!HideonleafInput.canClickThisTick() -> "click not allowed this tick"
 			else -> null
 		}
@@ -3498,8 +3521,7 @@ object HideonleafBot {
 			HideonleafDebug.log {
 				"BULLET ${incoming.id} CLICK eye=${HideonleafDebug.d2(eyeDistance)} shulker=${HideonleafDebug.d2(shulkerDistance)} " +
 					"off=${HideonleafDebug.a1(angleOff(player, eye, bulletCenter))} deg (look-bullet) " +
-					"returnMiss=${HideonleafDebug.d2(returnMiss)}${if (lookOff) " (off: bullet too close to wait)" else ""} " +
-					"shulkerOff=${HideonleafDebug.a1(shulkerOff)} deg rayMiss=${HideonleafDebug.d2(rayMiss)} (eye look vs shulker centre) " +
+					"shulkerOff=${HideonleafDebug.a1(shulkerOff)} deg " +
 					"precise=${HumanRotation.isPrecise} slot=${player.inventory.selectedSlot + 1} held=${heldText(player)} " +
 					"cam=${HideonleafDebug.rot(player.yRot, player.xRot)} +${HideonleafDebug.tick - fightStartTick}t"
 			}
@@ -3524,36 +3546,18 @@ object HideonleafBot {
 	}
 
 	/**
-	 * Where the server will see [bullet] when the click arrives: its centre plus [FIGHT_RETURN_LEAD_TICKS] of its last
-	 * tick's motion (one-way latency plus the client's entity interpolation).
+	 * Look from [eye] at an incoming bullet at [bullet], turned back towards [shulkerRotation] when it lies more than
+	 * [FIGHT_WATCH_MAX_ANGLE] away from it (a bullet from far to the side or behind is only glanced at, so the shulker
+	 * stays within the click cone).
 	 */
-	private fun predictedBullet(bullet: ShulkerBullet): Vec3 {
-		val motion = Vec3(bullet.x - bullet.xo, bullet.y - bullet.yo, bullet.z - bullet.zo)
-		val step = if (motion.length() > FIGHT_RETURN_MAX_STEP) motion.normalize().scale(FIGHT_RETURN_MAX_STEP) else motion
-		return bullet.boundingBox.center.add(step.scale(FIGHT_RETURN_LEAD_TICKS))
-	}
-
-	/**
-	 * The predicted start of the return flight when [bullet] sits between the eyes and the shulker [center] (the line
-	 * from it through the centre turns the camera at most [FIGHT_RETURN_MAX_AIM_SHIFT] away from the plain look at the
-	 * shulker), else null: a bullet still behind or beside the shulker would swing the camera around.
-	 */
-	private fun returnStart(bullet: ShulkerBullet, eye: Vec3, center: Vec3): Vec3? {
-		val from = predictedBullet(bullet)
-		val line = center.subtract(from)
-		val plain = center.subtract(eye)
-		if (line.lengthSqr() < 1.0E-4 || plain.lengthSqr() < 1.0E-4) return null
-		val cos = line.normalize().dot(plain.normalize())
-		return from.takeIf { cos >= cos(Math.toRadians(FIGHT_RETURN_MAX_AIM_SHIFT)) }
-	}
-
-	/** Perpendicular distance of [point] from the look ray starting at [origin] (a point behind counts by its plain distance). */
-	private fun lookRayMiss(player: LocalPlayer, origin: Vec3, point: Vec3): Double {
-		val look = player.getViewVector(1.0f)
-		val to = point.subtract(origin)
-		val along = to.dot(look)
-		if (along <= 0.0) return to.length()
-		return to.subtract(look.scale(along)).length()
+	private fun watchRotation(eye: Vec3, bullet: Vec3, shulkerRotation: FloatArray): FloatArray {
+		val toBullet = EtherwarpRays.rotationTo(eye.x, eye.y, eye.z, bullet.x, bullet.y, bullet.z)
+		val deltaYaw = Mth.wrapDegrees(toBullet[0] - shulkerRotation[0])
+		val deltaPitch = toBullet[1] - shulkerRotation[1]
+		val angle = sqrt(deltaYaw * deltaYaw + deltaPitch * deltaPitch)
+		if (angle <= FIGHT_WATCH_MAX_ANGLE) return toBullet
+		val scale = FIGHT_WATCH_MAX_ANGLE / angle
+		return floatArrayOf(shulkerRotation[0] + deltaYaw * scale, shulkerRotation[1] + deltaPitch * scale)
 	}
 
 	private fun peek(shulker: Shulker): Float = shulker.getClientPeekAmount(1.0f)
@@ -3699,6 +3703,7 @@ object HideonleafBot {
 		hopAttempts++
 		hopStreak++
 		hopSends = 0
+		galateaSends = 0
 		externalArrival = false
 		// Hopping never gives up on its own: after a few fruitless hops it only slows down (warp rate limits).
 		hopBackoffTicks = if (hopStreak <= HOP_FREE_STREAK) 0 else minOf(HOP_BACKOFF_MAX_TICKS, HOP_BACKOFF_STEP_TICKS * (hopStreak - HOP_FREE_STREAK))
@@ -3733,23 +3738,33 @@ object HideonleafBot {
 		when (state) {
 			State.HOP_SEND_HUB -> {
 				if (client.gui.screen() != null) return
-				if (stateTicks < hopBackoffTicks) return
+				if (stateTicks < hopBackoffTicks || transferCooldownWait("/warp hub")) return
 				connection.sendCommand("warp hub")
 				hopSends++
+				warpWorldChanged = false
 				setState(State.HOP_WAIT_HUB, "sent /warp hub")
 			}
 			State.HOP_WAIT_HUB -> {
 				if (LocationTracker.currentIsland == IslandType.HUB) {
-					if (++arrivalTicks >= hopSettleTicks && client.gui.screen() == null) {
+					if (++arrivalTicks >= hopSettleTicks && client.gui.screen() == null && !transferCooldownWait("/warp galatea")) {
 						connection.sendCommand("warp galatea")
+						galateaSends = 1
+						warpWorldChanged = false
 						arrivalTicks = 0
 						setState(State.HOP_WAIT_GALATEA, "sent /warp galatea from hub ${LocationTracker.currentServerName.ifEmpty { "unknown" }}")
 					}
 					return
 				}
 				arrivalTicks = 0
+				// The warp left no world change at all: the server turned it down (transfer cooldown, rate limit), so send it
+				// again instead of waiting out the whole timeout.
+				if (!warpWorldChanged && stateTicks > WARP_RETRY_TICKS && hopSends < MAX_WARP_SENDS) {
+					hopBackoffTicks = 0
+					setState(State.HOP_SEND_HUB, "/warp hub had no effect after ${stateTicks}t")
+					return
+				}
 				if (stateTicks > HOP_TIMEOUT_TICKS) {
-					if (hopSends < 2) {
+					if (hopSends < MAX_WARP_SENDS) {
 						hopBackoffTicks = 0
 						setState(State.HOP_SEND_HUB, "hub timeout")
 					} else {
@@ -3760,6 +3775,14 @@ object HideonleafBot {
 			State.HOP_WAIT_GALATEA -> {
 				if (LocationTracker.currentIsland != IslandType.GALATEA) {
 					arrivalTicks = 0
+					if (!externalArrival && galateaSends in 1 until MAX_WARP_SENDS && !warpWorldChanged && stateTicks > WARP_RETRY_TICKS &&
+						LocationTracker.currentIsland == IslandType.HUB && client.gui.screen() == null && !transferCooldownWait("/warp galatea")
+					) {
+						connection.sendCommand("warp galatea")
+						galateaSends++
+						setState(State.HOP_WAIT_GALATEA, "resent /warp galatea (${galateaSends}x): the last one had no effect after ${stateTicks}t")
+						return
+					}
 					if (stateTicks > HOP_TIMEOUT_TICKS) stop(if (externalArrival) "left Galatea" else "could not return to Galatea")
 					return
 				}
@@ -3790,6 +3813,14 @@ object HideonleafBot {
 			}
 			else -> Unit
 		}
+	}
+
+	/** True (and logged, throttled) while the transfer cooldown still blocks [warp]. */
+	private fun transferCooldownWait(warp: String): Boolean {
+		val remaining = transferCooldown.remainingMs(System.currentTimeMillis())
+		if (remaining <= 0L) return false
+		HideonleafDebug.throttled("hopTransferCooldown", 10) { "HOP $warp waits ${remaining} ms for the transfer cooldown" }
+		return true
 	}
 
 	// ── Debug trace ────────────────────────────────────────────────────
@@ -4244,6 +4275,8 @@ object HideonleafBot {
 	private const val FIGHT_WALK_MAX_TICKS = 80
 	private const val FIGHT_WALK_STALL_TICKS = 12
 	private const val FIGHT_WALK_AXIS_DEADZONE = 0.15
+	/** The walk path releases the sneak for its step down only this close (to the lower cell's centre) to the edge. */
+	private const val FIGHT_WALK_STEP_DOWN_UNSNEAK = 0.9
 	/** Airborne ticks a step back may spend stepping down one block before it counts as having left the ground. */
 	private const val FIGHT_STEP_DOWN_AIR_TICKS = 8
 	private const val FIGHT_APPROACH_TARGET = 5.6
@@ -4270,18 +4303,13 @@ object HideonleafBot {
 	/** Clicking a bullet closer than this to the shulker deflects it too early (sim: 1.5). */
 	private const val BULLET_MIN_SHULKER_DISTANCE = 1.5
 	private const val BULLET_CLICK_DISTANCE = 2.5
-	/** An incoming bullet this close to the eyes switches the loose fight look to a precise track on the shulker centre. */
-	private const val FIGHT_PRECISE_LOOK_DISTANCE = 6.0
-	/** Ticks between the client seeing a bullet and the server handling the click on it (one-way ping + interpolation). */
-	private const val FIGHT_RETURN_LEAD_TICKS = 3.0
-	/** Cap of one bullet tick's motion for the prediction (a position resync is no motion). */
-	private const val FIGHT_RETURN_MAX_STEP = 0.6
-	/** The return line must pass this close to the shulker centre: the Hideonleaf is a ~0.3 cube, the bullet ~0.31. */
-	private const val FIGHT_RETURN_MAX_MISS = 0.15
-	/** Aim along the bullet line only while it turns the camera at most this far from the plain look at the shulker. */
-	private const val FIGHT_RETURN_MAX_AIM_SHIFT = 35.0
-	/** A click with the return line off the shulker waits a tick only while the bullet is farther than this from the eyes. */
-	private const val FIGHT_LOOK_WAIT_MIN_EYE_DISTANCE = 1.0
+	/** An incoming bullet at most this much farther from the eyes than the shulker is watched (bullets of other shulkers are not). */
+	private const val FIGHT_WATCH_MARGIN = 1.5
+	/**
+	 * The watch look turns at most this far (degrees) from the plain look at the shulker towards the bullet: well inside
+	 * the cone a click must look into (the sim's 60°; Hypixel's exact limit is unknown).
+	 */
+	private const val FIGHT_WATCH_MAX_ANGLE = 40.0f
 	private const val BULLET_RECLICK_TICKS = 4
 	private const val BULLET_TRACK_DISTANCE = 24.0
 	/** No AOTV use click while a Hideonleaf bullet is this close to the eyes. */
@@ -4295,6 +4323,9 @@ object HideonleafBot {
 	private const val HOP_BACKOFF_STEP_TICKS = 5 * 20
 	private const val HOP_BACKOFF_MAX_TICKS = 30 * 20
 	private const val HOP_TIMEOUT_TICKS = 20 * 20
+	/** A hop warp without any world change this long after it was sent counts as turned down and is sent again. */
+	private const val WARP_RETRY_TICKS = 8 * 20
+	private const val MAX_WARP_SENDS = 3
 	/** Randomised waits after arriving in the hub / on Galatea (both at least a second). */
 	private const val HUB_SETTLE_MIN_TICKS = 22
 	private const val HUB_SETTLE_MAX_TICKS = 28
