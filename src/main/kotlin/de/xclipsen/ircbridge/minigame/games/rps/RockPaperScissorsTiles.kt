@@ -89,7 +89,7 @@ internal class RockPaperScissorsTiles(private val layout: RockPaperScissorsLayou
 		return if (isConfirmKey(keyCode) && cursorVisible) cursor else NONE
 	}
 
-	// Enter and Space belong to the tiles only while their cursor shows, so a focused footer button still reacts.
+	// Enter and Space belong to the tiles only while their cursor shows (a footer button showing the keyboard focus keeps them).
 	fun usesKey(keyCode: Int): Boolean = choiceForKey(keyCode) >= 0 || stepFor(keyCode) != 0 || (isConfirmKey(keyCode) && cursorVisible)
 
 	fun press(tile: Int, nowMillis: Long) {

@@ -83,13 +83,15 @@ data class MatchSnapshot(
 	val opponentLeft: Boolean,
 	val matchId: String? = null,
 	val options: JsonObject = JsonObject(),
-	/** The computer is choosing its move. */
+	/** The player waits while the computer chooses its move (false while the player may act too, e.g. simultaneous phases). */
 	val thinking: Boolean = false,
 	val notice: MatchNotice? = null,
 	/** When a disconnected opponent forfeits (local clock), while they are offline in an active match. */
 	val reconnectDeadlineMillis: Long? = null,
 	/** Full length of the turn that ends at [turnDeadlineMillis], for drawing the remaining fraction; null when unknown. */
 	val turnDurationMillis: Long? = null,
+	/** The backend dropped the finished match after its retention (online only); [opponentLeft] is true as well. */
+	val rematchExpired: Boolean = false,
 ) {
 	val opponentSeat: Int get() = 1 - mySeat
 	val isMyTurn: Boolean get() = status == MatchStatus.ACTIVE && mySeat in actors
@@ -209,10 +211,19 @@ interface SoloGameDefinition : MinigameDefinition {
 
 	/** The hub's best-result line, e.g. "Best: Beginner 0:42 · Intermediate 3:10"; null when nothing was recorded. */
 	fun bestSummary(controller: MinigameController): String? = null
+
+	/**
+	 * Forgets the unfinished game kept for resuming and its best-score bookkeeping. Called when the Minecraft account
+	 * changes, so a run never carries over to (or is recorded as the best of) another account.
+	 */
+	fun resetSession() {}
 }
 
 /**
  * Marker for screens of the minigame UI. The controller may replace such a screen with the match screen when an
  * online match starts, and shows notices inline instead of in chat while one is open.
  */
-interface MinigameUiScreen
+interface MinigameUiScreen {
+	/** True when this screen already shows [handle], so a new round of it needs no screen change. */
+	fun showsMatch(handle: MatchHandle): Boolean = false
+}

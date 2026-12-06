@@ -95,11 +95,14 @@ object RockPaperScissorsRules : GameRules<RockPaperScissorsState, RockPaperSciss
 	override fun legalActions(state: RockPaperScissorsState, seat: Int): List<RockPaperScissorsAction> =
 		if (seat in actors(state)) RpsChoice.entries.map(::RockPaperScissorsAction) else emptyList()
 
-	// Mirrors the backend: a seat that already chose gets `already_chosen` instead of the generic `not_your_turn`.
+	// Mirrors the backend: a seat that already chose gets `already_chosen` instead of the generic `not_your_turn`,
+	// before the action is even parsed (rps.js checks it first, so `{"bogus":1}` gets it too).
+	override fun inactiveSeatError(state: RockPaperScissorsState, seat: Int): String =
+		if (seat in 0..1 && state.choices[seat] != null) ALREADY_CHOSEN else GameErrors.NOT_YOUR_TURN
+
 	override fun validate(state: RockPaperScissorsState, seat: Int, action: RockPaperScissorsAction): String? = when {
 		isFinished(state) -> GameErrors.GAME_OVER
-		seat in 0..1 && state.choices[seat] != null -> ALREADY_CHOSEN
-		seat !in actors(state) -> GameErrors.NOT_YOUR_TURN
+		seat !in actors(state) -> inactiveSeatError(state, seat)
 		else -> null
 	}
 

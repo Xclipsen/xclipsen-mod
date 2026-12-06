@@ -52,7 +52,7 @@ Aktuelle Version: `1.1.0`
 - `/xclipsen game invite <spieler> <spiel>` - Spieler zu einem Online-Match einladen (Einladung gilt 60 Sekunden).
 - `/xclipsen game accept|deny <inviteId>` - Einladung annehmen oder ablehnen; im Chat auch per `[Accept]`/`[Deny]`.
 - `/xclipsen game join <code>` - Lobby mit 6-stelligem Code beitreten.
-- `/xclipsen game leave` - Laufendes Match aufgeben (der Gegner gewinnt).
+- `/xclipsen game leave [confirm]` - Laufendes Match aufgeben (der Gegner gewinnt); ein Online-Match erst nach Warnung mit `confirm`.
 - `/xclipsen game stats [spieler]` - Online-Statistiken (Siege, Niederlagen, Remis, Elo) anzeigen.
 - `/xclipsen dev minigame status` - Minigame-Verbindung diagnostizieren (Dev-Modus erforderlich).
 
@@ -65,8 +65,9 @@ Aktuelle Version: `1.1.0`
 5. Optional `config/Xclipsen/config.json` bearbeiten oder `/irc reload` zum Neuladen ausfuehren.
 
 Alle Einstellungen liegen in `config/Xclipsen/config.json` und gelten fuer jeden Minecraft-Account.
-Nur accountgebundener Fortschritt (Visitor-Logbuch, angesprochene NPCs, Slayer-RNG-Meter, erledigte Dailies, letzter
-Hypixel-Status, verknuepfter Discord-Name) liegt pro Profil-UUID unter `config/Xclipsen/players/<uuid>.json`.
+Nur accountgebundener Fortschritt (Visitor-Logbuch, angesprochene NPCs, Slayer-RNG-Meter, erledigte Dailies, Minigame-Ergebnisse
+gegen den Computer, Solo-Bestwerte und letzte Gegner, letzter Hypixel-Status, verknuepfter Discord-Name) liegt pro Profil-UUID
+unter `config/Xclipsen/players/<uuid>.json`.
 Unter `config/Xclipsen/backups/` liegen taegliche Sicherungen der letzten sieben Tage, die Dateien vor der
 Umstellung auf geteilte Einstellungen (`pre-shared-config`) und unlesbare Dateien (`unreadable-*`).
 

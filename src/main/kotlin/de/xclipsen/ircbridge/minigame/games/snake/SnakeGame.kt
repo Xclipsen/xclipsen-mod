@@ -55,6 +55,8 @@ object SnakeGame : SoloGameDefinition {
 
 	override fun bestSummary(controller: MinigameController): String? =
 		SnakeTexts.bestSummary(controller.bestSolo(ID, SnakeVariant.DEFAULT.id))
+
+	override fun resetSession() = SnakeSession.reset()
 }
 
 /**
@@ -66,4 +68,10 @@ internal object SnakeSession {
 
 	/** The stored best when [game] started, so "New best!" means beating earlier runs, not an earlier save of this one. */
 	var bestAtStart: Long? = null
+
+	/** The run belongs to the account that played it: forgotten when the account changes. */
+	fun reset() {
+		game = null
+		bestAtStart = null
+	}
 }

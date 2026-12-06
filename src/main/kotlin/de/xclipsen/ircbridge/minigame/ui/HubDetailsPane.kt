@@ -3,6 +3,7 @@ package de.xclipsen.ircbridge.minigame.ui
 import com.google.gson.JsonObject
 import de.xclipsen.ircbridge.XclipsenChipButton
 import de.xclipsen.ircbridge.XclipsenControlRenderer
+import de.xclipsen.ircbridge.XclipsenMotion
 import de.xclipsen.ircbridge.XclipsenScreenChrome
 import de.xclipsen.ircbridge.XclipsenUiTokens
 import de.xclipsen.ircbridge.minigame.MinigameCatalog
@@ -68,7 +69,11 @@ internal class HubDetailsPane(
 	private var inviteBusy = false
 	private var lobbyBusy = false
 	private var joinBusy = false
+	/** The outgoing invite whose Cancel request is in flight. */
+	private var cancellingInviteId: String? = null
 	private var recentNames: List<String> = emptyList()
+	/** When Play was first pressed while another computer game runs; a second press within the window replaces it. */
+	private var replaceArmedAt = 0L
 
 	private val difficultyChips = Difficulty.entries.map { difficulty ->
 		area.own(
@@ -290,6 +295,7 @@ internal class HubDetailsPane(
 		val seconds = ((controller.localTime(invite.expiresAt) - System.currentTimeMillis()) / 1000L).coerceAtLeast(0L)
 		val cancelWidth = CANCEL_WIDTH.coerceAtMost((right - x) / 3)
 		area.place(cancelInviteButton, right - cancelWidth, top, cancelWidth, CHIP_HEIGHT)
+		cancelInviteButton.active = cancellingInviteId == null
 		val game = if (invite.gameId == definition?.id) "" else " (${MinigameCatalog.displayName(invite.gameId)})"
 		text("Waiting for ${invite.to.name}$game · ${seconds} s", x, top + 4, XclipsenUiTokens.TEXT_PRIMARY, right - x - cancelWidth - XclipsenUiTokens.SPACING_SM)
 		return top + CHIP_HEIGHT + XclipsenUiTokens.SPACING_SM
@@ -365,6 +371,22 @@ internal class HubDetailsPane(
 			callbacks.openMatch(it)
 			return
 		}
+		// Starting another game resigns the running one (a loss vs the computer), so the first press only asks.
+		val running = controller.localMatch?.takeIf { it.snapshot.status == MatchStatus.ACTIVE }
+		if (running != null) {
+			// Same rule as Resign: a double click (or a press right after arming) is not a decision.
+			val now = XclipsenMotion.now()
+			when (MatchPresentation.resignPress(now, replaceArmedAt)) {
+				MatchPresentation.ResignPress.ARM -> {
+					replaceArmedAt = now
+					callbacks.status("Your ${MinigameCatalog.displayName(running.gameId)} game is still running. Press Play again to resign it (a loss) and start ${game.displayName}.", true)
+					return
+				}
+				MatchPresentation.ResignPress.IGNORE -> return
+				MatchPresentation.ResignPress.CONFIRM -> Unit
+			}
+		}
+		replaceArmedAt = 0L
 		when (val result = controller.startVsComputer(game.id, HubSession.difficulty, selectedOptions(game as VersusGameDefinition<*, *>))) {
 			is CallResult.Success -> callbacks.openMatch(result.value)
 			is CallResult.Failure -> callbacks.status(result.message, true)
@@ -396,10 +418,15 @@ internal class HubDetailsPane(
 
 	private fun cancelInvite() {
 		val invite = controller.outgoingInvites().lastOrNull() ?: return
+		// One request at a time: a double click would otherwise end in a red "already cancelled" after it worked.
+		if (cancellingInviteId != null) return
+		cancellingInviteId = invite.inviteId
 		controller.cancelInvite(invite.inviteId) { result ->
+			cancellingInviteId = null
 			if (result is CallResult.Failure) callbacks.status(result.message, true) else callbacks.status("Invite to ${invite.to.name} withdrawn.", false)
 			callbacks.relayout()
 		}
+		callbacks.relayout()
 	}
 
 	private fun createLobby() {
@@ -466,8 +493,11 @@ internal class HubDetailsPane(
 	private fun playLabel(): String = when {
 		definition?.solo == true -> "Play"
 		resumableMatch() != null -> "Resume"
+		replaceArmed() -> "Confirm?"
 		else -> "Play"
 	}
+
+	private fun replaceArmed(): Boolean = XclipsenMotion.now() - replaceArmedAt < MatchPresentation.RESIGN_CONFIRM_MILLIS
 
 	/** The running computer game of the selected game, which Play resumes instead of replacing. */
 	private fun resumableMatch(): MatchHandle? =

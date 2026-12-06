@@ -13,10 +13,8 @@ import de.xclipsen.ircbridge.minigame.core.jsonObjectOf
 import de.xclipsen.ircbridge.minigame.ui.BoardGrid
 import de.xclipsen.ircbridge.minigame.ui.BoardPainter
 import de.xclipsen.ircbridge.minigame.ui.MatchPresentation
-import net.minecraft.client.Minecraft
 import net.minecraft.client.gui.Font
 import net.minecraft.client.gui.GuiGraphicsExtractor
-import net.minecraft.client.gui.components.AbstractWidget
 import kotlin.math.abs
 
 /**
@@ -114,8 +112,6 @@ class ReversiBoard : BoardView {
 		val step = stepFor(keyCode)
 		if (step != NO_STEP) {
 			moveCursor(step)
-			// Steering the board takes the keyboard back from a footer button reached with Tab, so Enter places again.
-			releaseWidgetFocus()
 			return null
 		}
 		return if (ownsPlaceKey(keyCode)) actionFor(cursor, snapshot) else null
@@ -197,17 +193,11 @@ class ReversiBoard : BoardView {
 	private fun isPlaceKey(keyCode: Int): Boolean =
 		keyCode == InputConstants.KEY_RETURN || keyCode == InputConstants.KEY_NUMPADENTER || keyCode == InputConstants.KEY_SPACE
 
-	/** Enter and Space place a disc only while the cursor is shown and no footer button holds the keyboard focus. */
-	private fun ownsPlaceKey(keyCode: Int): Boolean = isPlaceKey(keyCode) && cursorVisible && !widgetFocused()
-
-	private fun widgetFocused(): Boolean {
-		val focused = Minecraft.getInstance().gui.screen()?.focused as? AbstractWidget ?: return false
-		return focused.visible && focused.active
-	}
-
-	private fun releaseWidgetFocus() {
-		Minecraft.getInstance().gui.screen()?.focused = null
-	}
+	/**
+	 * Enter and Space place a disc only while the cursor is shown. The match screen keeps them for a footer button that
+	 * shows the keyboard focus, and steering the board takes that focus back.
+	 */
+	private fun ownsPlaceKey(keyCode: Int): Boolean = isPlaceKey(keyCode) && cursorVisible
 
 	// ── Drawing ──────────────────────────────────────────────────────────────
 

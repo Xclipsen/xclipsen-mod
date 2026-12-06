@@ -151,7 +151,7 @@ class DotsAndBoxesBoardTest {
 
 	@Test
 	fun `clicks and keys become line actions only when you may act`() {
-		val board = DotsAndBoxesBoard(screen = { null }).also { it.layout(0, 0, 200, 200) }
+		val board = DotsAndBoxesBoard().also { it.layout(0, 0, 200, 200) }
 		val mine = snapshot(play())
 		board.onSnapshotChanged(null, mine)
 		assertEquals(jsonObjectOf("line" to 0), board.mouseClicked(37.0, 21.0, InputConstants.MOUSE_BUTTON_LEFT, mine))
@@ -159,7 +159,7 @@ class DotsAndBoxesBoardTest {
 		assertNull(board.mouseClicked(37.0, 21.0, InputConstants.MOUSE_BUTTON_LEFT, snapshot(play(), mySeat = 1)))
 		assertNull(board.mouseClicked(37.0, 21.0, InputConstants.MOUSE_BUTTON_LEFT, snapshot(play(), pending = jsonObjectOf("line" to 0))))
 
-		assertEquals(false, board.consumesKey(InputConstants.KEY_RETURN, mine), "Enter stays with the buttons until the cursor is out")
+		assertEquals(false, board.consumesKey(InputConstants.KEY_RETURN, mine), "Enter is not the board's until the cursor is out")
 		assertNull(board.keyPressed(InputConstants.KEY_RIGHT, mine), "the first key only shows the cursor")
 		assertEquals(jsonObjectOf("line" to 9), board.keyPressed(InputConstants.KEY_RETURN, mine))
 		assertNull(board.keyPressed(InputConstants.KEY_D, mine))
@@ -175,7 +175,7 @@ class DotsAndBoxesBoardTest {
 
 	@Test
 	fun `the hint says when you closed a box and draw again`() {
-		val board = DotsAndBoxesBoard(screen = { null })
+		val board = DotsAndBoxesBoard()
 		assertEquals("box closed, draw again", board.hint(snapshot(closedBox)))
 		assertEquals("click between two dots", board.hint(snapshot(play(0))))
 	}

@@ -32,6 +32,23 @@ class MinigameProgressTest {
 	}
 
 	@Test
+	fun aDrawEndsTheWinStreakLikeOnlineStats() {
+		val progress = MinigameProgress()
+		progress.recordComputerResult("tictactoe", Difficulty.NORMAL, SeatOutcome.WON, 1L)
+		progress.recordComputerResult("tictactoe", Difficulty.NORMAL, SeatOutcome.DRAW, 2L)
+		val afterDraw = progress.computerRecord("tictactoe", Difficulty.NORMAL)
+		assertEquals(0, afterDraw.streak, "a draw ends the streak")
+		assertEquals(1, afterDraw.bestStreak)
+
+		progress.recordComputerResult("tictactoe", Difficulty.NORMAL, SeatOutcome.WON, 3L)
+		val record = progress.computerRecord("tictactoe", Difficulty.NORMAL)
+		assertEquals(1, record.streak)
+		assertEquals(1, record.bestStreak, "win, draw, win is a best streak of 1, as online")
+		assertEquals(2, record.wins)
+		assertEquals(1, record.draws)
+	}
+
+	@Test
 	fun computerRecordReturnsACopy() {
 		val progress = MinigameProgress()
 		progress.recordComputerResult("reversi", Difficulty.NORMAL, SeatOutcome.WON, 1L)

@@ -71,6 +71,8 @@ object Game2048Game : SoloGameDefinition {
 		controller.bestSolo(ID, tileKey(Game2048Variant.DEFAULT)),
 	)
 
+	override fun resetSession() = Game2048Session.reset()
+
 	/** Progress key of the best score; the logic's permanent variant id. */
 	fun scoreKey(variant: Game2048Variant): String = variant.id
 
@@ -97,4 +99,12 @@ internal object Game2048Session {
 
 	/** The stored best when [game] started, so "New best!" means beating earlier games, not an earlier save of this one. */
 	var bestAtStart: Long? = null
+
+	/** The run belongs to the account that played it: forgotten when the account changes. */
+	fun reset() {
+		game = null
+		peakScore = 0
+		peakTile = 0
+		bestAtStart = null
+	}
 }

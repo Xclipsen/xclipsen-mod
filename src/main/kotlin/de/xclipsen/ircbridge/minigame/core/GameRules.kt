@@ -24,11 +24,24 @@ enum class Difficulty(val label: String, val budgetMillis: Long) {
 	HARD("Hard", 1_200L),
 }
 
-/** Wall-clock budget for one AI decision; search loops poll [expired] and return their best result so far. */
-class AiBudget private constructor(private val deadlineNanos: Long) {
-	fun expired(): Boolean = System.nanoTime() >= deadlineNanos
+/**
+ * Wall-clock budget for one AI decision; search loops poll [expired] and return their best result so far.
+ * A budget made with [cancelledWhen] also expires as soon as its check returns true, so a search whose game was
+ * resigned, restarted or closed stops at its next poll instead of using the whole budget.
+ */
+class AiBudget private constructor(private val deadlineNanos: Long, private val cancelCheck: (() -> Boolean)? = null) {
+	/** True once [cancelledWhen]'s check returned true; the deadline does not matter then. */
+	val cancelled: Boolean get() = cancelCheck?.invoke() == true
 
-	fun remainingMillis(): Long = ((deadlineNanos - System.nanoTime()) / 1_000_000L).coerceAtLeast(0L)
+	fun expired(): Boolean = System.nanoTime() >= deadlineNanos || cancelled
+
+	fun remainingMillis(): Long = if (cancelled) 0L else ((deadlineNanos - System.nanoTime()) / 1_000_000L).coerceAtLeast(0L)
+
+	/** The same deadline, additionally cut short when [check] returns true (it is polled from the search thread). */
+	fun cancelledWhen(check: () -> Boolean): AiBudget {
+		val previous = cancelCheck ?: return AiBudget(deadlineNanos, check)
+		return AiBudget(deadlineNanos) { previous() || check() }
+	}
 
 	companion object {
 		fun millis(millis: Long): AiBudget = AiBudget(System.nanoTime() + millis.coerceAtLeast(1L) * 1_000_000L)
@@ -77,12 +90,22 @@ interface GameRules<S : Any, A : Any> {
 
 	/** Parses an action, or returns null when it is malformed (wrong keys, types or ranges). */
 	fun actionFromJson(json: JsonObject): A?
+
+	/**
+	 * Error code for a [seat] that is not among the actors of a running game; [check] returns it before the action
+	 * is parsed. Games whose JS engine reports a more specific code here (Rock Paper Scissors: `already_chosen`)
+	 * override it, so both sides answer the same action with the same code.
+	 */
+	fun inactiveSeatError(state: S, seat: Int): String = GameErrors.NOT_YOUR_TURN
 }
 
-/** Validates a JSON action in the documented order: game_over, not_your_turn, invalid_action, then the game's own checks. */
+/**
+ * Validates a JSON action in the documented order: game_over, not_your_turn (or the game's
+ * [GameRules.inactiveSeatError]), invalid_action, then the game's own checks.
+ */
 fun <S : Any, A : Any> GameRules<S, A>.check(state: S, seat: Int, json: JsonObject): String? {
 	if (outcome(state) != null) return GameErrors.GAME_OVER
-	if (seat !in actors(state)) return GameErrors.NOT_YOUR_TURN
+	if (seat !in actors(state)) return inactiveSeatError(state, seat)
 	val action = actionFromJson(json) ?: return GameErrors.INVALID_ACTION
 	return validate(state, seat, action)
 }

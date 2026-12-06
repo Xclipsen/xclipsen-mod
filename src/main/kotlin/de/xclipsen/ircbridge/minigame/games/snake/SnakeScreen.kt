@@ -2,7 +2,6 @@ package de.xclipsen.ircbridge.minigame.games.snake
 
 import com.mojang.blaze3d.platform.InputConstants
 import de.xclipsen.ircbridge.XclipsenMotion
-import de.xclipsen.ircbridge.XclipsenUiTokens
 import de.xclipsen.ircbridge.minigame.client.MinigameController
 import de.xclipsen.ircbridge.minigame.client.MinigameSounds
 import de.xclipsen.ircbridge.minigame.games.snake.logic.SnakeDirection
@@ -10,7 +9,6 @@ import de.xclipsen.ircbridge.minigame.games.snake.logic.SnakeState
 import de.xclipsen.ircbridge.minigame.games.snake.logic.SnakeStatus
 import de.xclipsen.ircbridge.minigame.games.snake.logic.SnakeStep
 import de.xclipsen.ircbridge.minigame.games.snake.logic.SnakeVariant
-import de.xclipsen.ircbridge.minigame.ui.BoardPainter
 import de.xclipsen.ircbridge.minigame.ui.SoloGameScreen
 import net.minecraft.client.gui.GuiGraphicsExtractor
 import net.minecraft.client.gui.screens.Screen
@@ -150,12 +148,8 @@ internal class SnakeScreen(parent: Screen?, controller: MinigameController) : So
 		}
 		if (!game.isOver || !motion.overlayVisible(now)) return
 		context.nextStratum()
-		drawOverlay(context, overlayTitle, overlaySubtitle, motion.overlayAt)
-		if (motion.canRestart(now)) {
-			val fade = XclipsenMotion.easeOutCubic(XclipsenMotion.progress(motion.overlayAt, XclipsenMotion.STANDARD_MILLIS, now))
-			val y = boardTop + boardHeight / 2 + XclipsenUiTokens.SPACING_XS * 2 + font.lineHeight
-			context.centeredText(font, SnakeTexts.RESTART_HINT, boardLeft + boardWidth / 2, y, XclipsenMotion.fade(BoardPainter.HINT_TEXT, fade))
-		}
+		// The restart hint shows once a stray key can no longer skip the result.
+		drawOverlay(context, overlayTitle, overlaySubtitle, motion.overlayAt, SnakeTexts.RESTART_HINT, showFootnote = motion.canRestart(now))
 	}
 
 	// ── Input ────────────────────────────────────────────────────────────────

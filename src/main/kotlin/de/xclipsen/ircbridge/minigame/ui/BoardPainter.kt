@@ -1,17 +1,27 @@
 package de.xclipsen.ircbridge.minigame.ui
 
+import com.mojang.blaze3d.vertex.VertexConsumer
+import com.mojang.renderpearl.api.pipeline.RenderPipeline
 import de.xclipsen.ircbridge.XclipsenUiTokens
 import net.minecraft.client.Minecraft
 import net.minecraft.client.gui.GuiGraphicsExtractor
-import kotlin.math.abs
-import kotlin.math.ceil
-import kotlin.math.floor
+import net.minecraft.client.gui.navigation.ScreenRectangle
+import net.minecraft.client.gui.render.TextureSetup
+import net.minecraft.client.renderer.RenderPipelines
+import net.minecraft.client.renderer.state.gui.GuiElementRenderState
+import net.minecraft.client.renderer.state.gui.GuiRenderState
+import org.joml.Matrix3x2f
+import org.slf4j.LoggerFactory
+import java.lang.invoke.MethodHandle
+import java.lang.invoke.MethodHandles
+import java.lang.invoke.MethodType
 import kotlin.math.sqrt
 
 /**
  * Drawing primitives for game boards. Shapes take GUI coordinates (floats allowed for centres) but are rasterised
- * in physical pixels, so circles and diagonals stay smooth at every GUI scale. Each shape costs one fill per
- * physical pixel row at most; pass `fine = false` for boards that draw hundreds of shapes per frame.
+ * in physical pixels, so circles and diagonals stay smooth at every GUI scale. Each disc, ring, line or rounded
+ * rectangle is submitted as one GUI element however many pixel rows it covers ([BoardShapeSpans]); `fine = false`
+ * rasterises in GUI pixels instead, for shapes too small to profit from the finer edge.
  */
 object BoardPainter {
 	/** Board surfaces built from the shared tokens, so every game board sits in the same monochrome frame. */
@@ -55,28 +65,10 @@ object BoardPainter {
 	/** A circle outline of [thickness] GUI pixels whose outer edge has [radius]. */
 	fun ring(context: GuiGraphicsExtractor, centerX: Float, centerY: Float, radius: Float, thickness: Float, color: Int, fine: Boolean = true) {
 		if (radius <= 0f) return
-		withPixels(context, fine) { scale ->
-			val cx = centerX * scale
-			val cy = centerY * scale
-			val outer = radius * scale
-			val inner = (radius - thickness).coerceAtLeast(0f) * scale
-			val firstRow = floor(cy - outer).toInt()
-			val lastRow = ceil(cy + outer).toInt()
-			for (row in firstRow until lastRow) {
-				val dy = abs(row + 0.5f - cy)
-				if (dy >= outer) continue
-				val outerHalf = sqrt(outer * outer - dy * dy)
-				val left = Math.round(cx - outerHalf)
-				val right = Math.round(cx + outerHalf)
-				if (dy >= inner) {
-					context.fill(left, row, right, row + 1, color)
-				} else {
-					val innerHalf = sqrt(inner * inner - dy * dy)
-					context.fill(left, row, Math.round(cx - innerHalf), row + 1, color)
-					context.fill(Math.round(cx + innerHalf), row, right, row + 1, color)
-				}
-			}
-		}
+		val scale = pixelScale(fine)
+		val spans = scratch.reset()
+		spans.ring(centerX * scale, centerY * scale, radius * scale, (radius - thickness).coerceAtLeast(0f) * scale)
+		submit(context, scale, color, spans)
 	}
 
 	/** An X of two diagonal strokes inside a square of [halfSize] around the centre. */
@@ -89,80 +81,124 @@ object BoardPainter {
 	fun line(context: GuiGraphicsExtractor, x0: Float, y0: Float, x1: Float, y1: Float, thickness: Float, color: Int, fine: Boolean = true) {
 		val length = sqrt((x1 - x0) * (x1 - x0) + (y1 - y0) * (y1 - y0))
 		if (length <= 0f || thickness <= 0f) return
-		withPixels(context, fine) { scale ->
-			val ax = x0 * scale
-			val ay = y0 * scale
-			val dx = (x1 - x0) / length
-			val dy = (y1 - y0) / length
-			val half = thickness * scale / 2f
-			val span = length * scale
-			// Corners of the stroke rectangle bound the rows to scan.
-			val nx = -dy
-			val ny = dx
-			val top = floor(minOf(ay + ny * half, ay - ny * half, ay + dy * span + ny * half, ay + dy * span - ny * half)).toInt()
-			val bottom = ceil(maxOf(ay + ny * half, ay - ny * half, ay + dy * span + ny * half, ay + dy * span - ny * half)).toInt()
-			for (row in top until bottom) {
-				val y = row + 0.5f - ay
-				// Points (x, y) inside the stroke satisfy -half <= n·p <= half and 0 <= d·p <= span; solve both for x.
-				var from = Float.NEGATIVE_INFINITY
-				var to = Float.POSITIVE_INFINITY
-				if (abs(nx) < EPSILON) {
-					if (y * ny < -half || y * ny > half) continue
-				} else {
-					val a = (-half - y * ny) / nx
-					val b = (half - y * ny) / nx
-					from = maxOf(from, minOf(a, b))
-					to = minOf(to, maxOf(a, b))
-				}
-				if (abs(dx) < EPSILON) {
-					if (y * dy < 0f || y * dy > span) continue
-				} else {
-					val a = -y * dy / dx
-					val b = (span - y * dy) / dx
-					from = maxOf(from, minOf(a, b))
-					to = minOf(to, maxOf(a, b))
-				}
-				if (to - from < 0.5f) continue
-				context.fill(Math.round(ax + from), row, Math.round(ax + to), row + 1, color)
-			}
-		}
+		val scale = pixelScale(fine)
+		val spans = scratch.reset()
+		spans.line(x0 * scale, y0 * scale, (x1 - x0) / length, (y1 - y0) / length, thickness * scale / 2f, length * scale)
+		submit(context, scale, color, spans)
 	}
 
 	/** A rectangle with rounded corners of [radius] GUI pixels, e.g. a tile or a card. */
 	fun roundedRect(context: GuiGraphicsExtractor, left: Float, top: Float, right: Float, bottom: Float, radius: Float, color: Int, fine: Boolean = true) {
 		if (right <= left || bottom <= top) return
-		withPixels(context, fine) { scale ->
-			val l = left * scale
-			val t = top * scale
-			val r = right * scale
-			val b = bottom * scale
-			val corner = (radius * scale).coerceIn(0f, minOf(r - l, b - t) / 2f)
-			val cornerRows = ceil(corner).toInt()
-			for (index in 0 until cornerRows) {
-				val dy = corner - (index + 0.5f)
-				val inset = corner - sqrt((corner * corner - dy * dy).coerceAtLeast(0f))
-				val rowTop = Math.round(t) + index
-				val rowBottom = Math.round(b) - index - 1
-				context.fill(Math.round(l + inset), rowTop, Math.round(r - inset), rowTop + 1, color)
-				context.fill(Math.round(l + inset), rowBottom, Math.round(r - inset), rowBottom + 1, color)
-			}
-			context.fill(Math.round(l), Math.round(t) + cornerRows, Math.round(r), Math.round(b) - cornerRows, color)
+		val scale = pixelScale(fine)
+		val l = left * scale
+		val t = top * scale
+		val r = right * scale
+		val b = bottom * scale
+		val spans = scratch.reset()
+		spans.roundedRect(l, t, r, b, (radius * scale).coerceIn(0f, minOf(r - l, b - t) / 2f))
+		submit(context, scale, color, spans)
+	}
+
+	/** The GUI scale for physical-pixel shapes, or 1 to rasterise in GUI pixels when not [fine]. */
+	private fun pixelScale(fine: Boolean): Int = if (fine) Minecraft.getInstance().window.guiScale.coerceAtLeast(1) else 1
+
+	/**
+	 * Submits the spans of one shape, built in units of 1/[scale] GUI pixel, as a single GUI element. A `fill` per
+	 * row would cost a render state, a matrix copy and a node search each, thousands per frame on a full board.
+	 */
+	private fun submit(context: GuiGraphicsExtractor, scale: Int, color: Int, spans: BoardShapeSpans) {
+		if (spans.count == 0) return
+		val pose = Matrix3x2f(context.pose())
+		if (scale != 1) pose.scale(1f / scale, 1f / scale)
+		if (GuiElementAccess.submit(context, pose, color, spans)) return
+		// Without access to the render state, the merged spans still go out as ordinary fills.
+		val stack = context.pose()
+		stack.pushMatrix()
+		stack.set(pose)
+		for (index in 0 until spans.count) context.fill(spans.left(index), spans.top(index), spans.right(index), spans.bottom(index), color)
+		stack.popMatrix()
+	}
+
+	// Shapes are built on the render thread one at a time, so one builder is reused for all of them.
+	private val scratch = BoardShapeSpans()
+}
+
+/**
+ * All spans of one shape as one GUI element, with the vertices `fill` would emit for each span: the same pipeline,
+ * colour and vertex order, so the pixels match a fill per span exactly.
+ */
+private class SpanShapeRenderState(
+	private val pose: Matrix3x2f,
+	private val spans: IntArray,
+	private val color: Int,
+	private val scissorArea: ScreenRectangle?,
+	private val bounds: ScreenRectangle?,
+) : GuiElementRenderState {
+	override fun buildVertices(consumer: VertexConsumer) {
+		var offset = 0
+		while (offset < spans.size) {
+			val left = spans[offset].toFloat()
+			val top = spans[offset + 1].toFloat()
+			val right = spans[offset + 2].toFloat()
+			val bottom = spans[offset + 3].toFloat()
+			consumer.addVertexWith2DPose(pose, right, bottom).setColor(color)
+			consumer.addVertexWith2DPose(pose, right, top).setColor(color)
+			consumer.addVertexWith2DPose(pose, left, top).setColor(color)
+			consumer.addVertexWith2DPose(pose, left, bottom).setColor(color)
+			offset += 4
 		}
 	}
 
-	/** Runs [draw] in physical-pixel coordinates (scaled by the GUI scale) or in GUI pixels when not [fine]. */
-	private inline fun withPixels(context: GuiGraphicsExtractor, fine: Boolean, draw: (scale: Float) -> Unit) {
-		val scale = if (fine) Minecraft.getInstance().window.guiScale.coerceAtLeast(1) else 1
-		if (scale == 1) {
-			draw(1f)
-			return
+	override fun pipeline(): RenderPipeline = RenderPipelines.GUI
+
+	override fun textureSetup(): TextureSetup = TextureSetup.noTexture()
+
+	override fun scissorArea(): ScreenRectangle? = scissorArea
+
+	override fun bounds(): ScreenRectangle? = bounds
+}
+
+/**
+ * The GUI render state and the active scissor of a [GuiGraphicsExtractor], which keeps both private. The scissor
+ * stack's class is package-private, so a mixin accessor cannot name it; method handles are resolved once instead.
+ * When a Minecraft update renames them, [submit] reports false and the painter falls back to plain fills.
+ */
+private object GuiElementAccess {
+	private val LOGGER = LoggerFactory.getLogger("XclipsenBoardPainter")
+	private val renderState: MethodHandle?
+	private val scissor: MethodHandle?
+
+	init {
+		var state: MethodHandle? = null
+		var peek: MethodHandle? = null
+		try {
+			val owner = GuiGraphicsExtractor::class.java
+			val lookup = MethodHandles.privateLookupIn(owner, MethodHandles.lookup())
+			val stackField = owner.getDeclaredField("scissorStack")
+			val stackLookup = MethodHandles.privateLookupIn(stackField.type, MethodHandles.lookup())
+			val top = stackLookup.findVirtual(stackField.type, "peek", MethodType.methodType(ScreenRectangle::class.java))
+			peek = MethodHandles.filterReturnValue(lookup.unreflectGetter(stackField), top)
+			state = lookup.findGetter(owner, "guiRenderState", GuiRenderState::class.java)
+		} catch (exception: Exception) {
+			// ReflectiveOperationException for renamed members, RuntimeException (e.g. IllegalArgumentException) otherwise.
+			LOGGER.warn("Board shapes fall back to one fill per span: the GUI render state is not accessible", exception)
+			state = null
 		}
-		val pose = context.pose()
-		pose.pushMatrix()
-		pose.scale(1f / scale, 1f / scale)
-		draw(scale.toFloat())
-		pose.popMatrix()
+		renderState = state
+		scissor = peek.takeIf { state != null }
 	}
 
-	private const val EPSILON = 1e-6f
+	/** Adds the spans as one element in [pose]; false when the render state is not accessible. */
+	fun submit(context: GuiGraphicsExtractor, pose: Matrix3x2f, color: Int, spans: BoardShapeSpans): Boolean {
+		val stateHandle = renderState ?: return false
+		val scissorHandle = scissor ?: return false
+		val state = stateHandle.invoke(context) as GuiRenderState
+		val scissorArea = scissorHandle.invoke(context) as ScreenRectangle?
+		// The same bounds `fill` computes per rectangle, taken over the whole shape.
+		val area = ScreenRectangle(spans.minLeft, spans.minTop, spans.maxRight - spans.minLeft, spans.maxBottom - spans.minTop).transformMaxBounds(pose)
+		val bounds = if (scissorArea != null) scissorArea.intersection(area) else area
+		state.addGuiElement(SpanShapeRenderState(pose, spans.copyData(), color, scissorArea, bounds))
+		return true
+	}
 }

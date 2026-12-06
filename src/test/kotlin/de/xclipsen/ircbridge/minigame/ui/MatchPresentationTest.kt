@@ -10,6 +10,7 @@ import de.xclipsen.ircbridge.minigame.client.MinigameSounds.Cue
 import de.xclipsen.ircbridge.minigame.core.Difficulty
 import de.xclipsen.ircbridge.minigame.core.jsonObjectOf
 import de.xclipsen.ircbridge.minigame.ui.MatchPresentation.RematchState
+import de.xclipsen.ircbridge.minigame.ui.MatchPresentation.ResignPress
 import de.xclipsen.ircbridge.minigame.ui.MatchPresentation.Tone
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -88,9 +89,41 @@ class MatchPresentationTest {
 	}
 
 	@Test
+	fun `an expired finished match says so instead of blaming the opponent`() {
+		val finished = snapshot(status = MatchStatus.FINISHED, actors = emptyList(), result = MatchResult(0, false, MatchResult.REASON_WIN))
+		val left = finished.copy(opponentLeft = true)
+		assertEquals("Steve left the match", MatchPresentation.opponentNote(left, 0L))
+		val expired = left.copy(rematchExpired = true)
+		assertEquals("This match expired", MatchPresentation.opponentNote(expired, 0L))
+		assertEquals("The rematch offer expired", MatchPresentation.opponentNote(expired.copy(rematchVotes = listOf(0)), 0L))
+		assertEquals(RematchState.UNAVAILABLE, MatchPresentation.rematchState(expired.copy(rematchVotes = listOf(1))))
+	}
+
+	@Test
 	fun `clock rounds up and never goes negative`() {
 		assertEquals("1:05", MatchPresentation.clock(64_001L))
 		assertEquals("0:00", MatchPresentation.clock(-5_000L))
+	}
+
+	@Test
+	fun `the clock bar shows the share of the whole turn`() {
+		// A 30 s turn with 5 s left is a sixth full, also for a screen opened just now.
+		assertEquals(5f / 30f, MatchPresentation.clockFraction(5_000L, 30_000L))
+		assertEquals(1f, MatchPresentation.clockFraction(31_000L, 30_000L), "a deadline beyond the turn length stays full")
+		assertEquals(0f, MatchPresentation.clockFraction(-200L, 30_000L), "an expired turn is empty")
+		assertEquals(1f, MatchPresentation.clockFraction(10L, 0L), "an unknown length never divides by zero")
+	}
+
+	@Test
+	fun `resign needs a second deliberate press`() {
+		val armed = 1_000_000L
+		assertEquals(ResignPress.ARM, MatchPresentation.resignPress(armed, 0L), "the first press arms")
+		assertEquals(ResignPress.IGNORE, MatchPresentation.resignPress(armed + 30L, armed), "key repeat or a double-tap")
+		assertEquals(ResignPress.IGNORE, MatchPresentation.resignPress(armed + MatchPresentation.RESIGN_MIN_GAP_MILLIS - 1, armed))
+		assertEquals(ResignPress.CONFIRM, MatchPresentation.resignPress(armed + MatchPresentation.RESIGN_MIN_GAP_MILLIS, armed))
+		assertEquals(ResignPress.CONFIRM, MatchPresentation.resignPress(armed + 2_000L, armed))
+		assertEquals(ResignPress.ARM, MatchPresentation.resignPress(armed + MatchPresentation.RESIGN_CONFIRM_MILLIS, armed), "too late arms again")
+		assertEquals(ResignPress.ARM, MatchPresentation.resignPress(armed - 5L, armed), "a clock step back never confirms")
 	}
 
 	@Test
@@ -106,5 +139,16 @@ class MatchPresentationTest {
 		val won = snapshot(status = MatchStatus.FINISHED, actors = emptyList(), revision = 4L, result = MatchResult(0, false, MatchResult.REASON_WIN))
 		assertEquals(Cue.WIN, MatchPresentation.cueFor(waiting, won))
 		assertNull(MatchPresentation.cueFor(waiting, snapshot(round = 2)), "a new round is silent")
+	}
+
+	@Test
+	fun `a hidden opponent action that hands the turn back still cues the turn`() {
+		// The backend sends {seat, action: null} for actions that would leak (Battleship shots), which parses to no lastAction.
+		val waiting = snapshot(actors = listOf(1), revision = 3L)
+		assertEquals(Cue.TURN, MatchPresentation.cueFor(waiting, snapshot(actors = listOf(0), revision = 4L)))
+		assertNull(MatchPresentation.cueFor(waiting, snapshot(actors = listOf(1), revision = 4L)), "the opponent keeps the turn (a hit)")
+		val simultaneous = snapshot(actors = listOf(0, 1), revision = 3L)
+		assertNull(MatchPresentation.cueFor(simultaneous, snapshot(actors = listOf(0), revision = 4L)), "the turn never left this player")
+		assertNull(MatchPresentation.cueFor(snapshot(mode = MatchMode.COMPUTER, actors = listOf(1), revision = 3L), snapshot(mode = MatchMode.COMPUTER, revision = 4L)))
 	}
 }

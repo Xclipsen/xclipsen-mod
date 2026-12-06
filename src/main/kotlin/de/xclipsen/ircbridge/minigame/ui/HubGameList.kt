@@ -52,7 +52,21 @@ internal class HubGameList(
 	}
 
 	/** Scrolls the selected row into view, e.g. after opening the hub with a game id. */
-	fun revealSelected(): Boolean = rows.firstOrNull { it.definition.id == selectedId() }?.let(area::reveal) == true
+	fun revealSelected(): Boolean = rows.firstOrNull { it.definition.id == selectedId() }?.let(::reveal) == true
+
+	/**
+	 * Scrolls [widget] (a game row, e.g. one focused with Tab) fully into view. A section caption that the top edge
+	 * would then cut in half is shown or hidden completely: shown when the row is the first of its section, hidden
+	 * otherwise. Returns true when the offset changed; the caller lays out again.
+	 */
+	fun reveal(widget: AbstractWidget): Boolean {
+		if (rows.none { it === widget }) return false
+		// Content y of the row, from its position in the last layout pass.
+		val rowContentY = widget.y - area.top + area.scroll
+		val moved = area.reveal(widget)
+		val snapped = HubListScroll.snapCaption(area.scroll, captions.map { it.contentY - CAPTION_TOP }, CAPTION_HEIGHT, rowContentY, ROW_HEIGHT, area.viewportHeight)
+		return (snapped != area.scroll && area.scrollTo(snapped)) || moved
+	}
 
 	fun render(context: GuiGraphicsExtractor, font: Font, mouseX: Int, mouseY: Int, delta: Float) {
 		area.beginClip(context)
@@ -112,5 +126,23 @@ internal class HubGameList(
 		private const val TEXT_LEFT = 24
 		private const val RUNNING_MARK = 4
 		private val SECTIONS = listOf("VERSUS" to false, "SOLO" to true)
+	}
+}
+
+/** Pure scroll maths of [HubGameList], unit-tested without Minecraft. */
+internal object HubListScroll {
+	/**
+	 * The scroll offset after a row at [rowContentY] ([rowHeight] high) was revealed at [scroll]: when the top edge
+	 * cuts a section caption block (content tops [captionTops], each [captionHeight] high), the caption is shown
+	 * completely if the row is the first one below it, and hidden completely otherwise. Returns [scroll] unchanged
+	 * when no caption is cut or when snapping would push the row out of a [viewportHeight] high view. The caller
+	 * clamps the result to the scroll range.
+	 */
+	fun snapCaption(scroll: Int, captionTops: List<Int>, captionHeight: Int, rowContentY: Int, rowHeight: Int, viewportHeight: Int): Int {
+		val cut = captionTops.firstOrNull { scroll > it && scroll < it + captionHeight } ?: return scroll
+		val hidden = cut + captionHeight
+		val target = if (rowContentY == hidden) cut else hidden
+		val rowVisible = rowContentY >= target && rowContentY + rowHeight <= target + viewportHeight
+		return if (rowVisible) target else scroll
 	}
 }

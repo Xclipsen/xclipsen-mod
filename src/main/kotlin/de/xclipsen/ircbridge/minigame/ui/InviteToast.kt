@@ -17,11 +17,12 @@ import net.minecraft.world.item.ItemStack
  * A vanilla toast for an incoming invite in the Xclipsen look: game icon, who challenges you, how to answer and
  * a bar for the time left. It hides after [DISPLAY_MILLIS] or as soon as the invite is answered or expires. The
  * controller shows it next to the chat line when `minigameInviteToasts` is on; it plays no sound of its own
- * (the invite cue already did, gated by `minigameSounds`).
+ * (the invite cue already did, gated by `minigameSounds`). [showMatch] uses the same toast to announce an online
+ * match that started while its screen is not open.
  */
 class InviteToast private constructor(
-	private val controller: MinigameController,
-	private val inviteId: String,
+	private val token: String,
+	private val relevant: () -> Boolean,
 	private val icon: ItemStack?,
 	private val title: String,
 	private val detail: String,
@@ -37,11 +38,10 @@ class InviteToast private constructor(
 
 	override fun update(manager: ToastManager, fullyVisibleForMillis: Long) {
 		val shownFor = fullyVisibleForMillis.toDouble() / manager.notificationDisplayTimeMultiplier.coerceAtLeast(MIN_MULTIPLIER)
-		val answered = !controller.hasIncomingInvite(inviteId)
-		visibility = if (answered || shownFor >= DISPLAY_MILLIS || System.currentTimeMillis() >= expiresAtLocal) Toast.Visibility.HIDE else Toast.Visibility.SHOW
+		visibility = if (!relevant() || shownFor >= DISPLAY_MILLIS || System.currentTimeMillis() >= expiresAtLocal) Toast.Visibility.HIDE else Toast.Visibility.SHOW
 	}
 
-	override fun getToken(): Any = inviteId
+	override fun getToken(): Any = token
 
 	override fun width(): Int = WIDTH
 
@@ -81,13 +81,36 @@ class InviteToast private constructor(
 			val lifetime = (invite.expiresAt - invite.createdAt).takeIf { invite.createdAt > 0L && it > 0L } ?: DEFAULT_LIFETIME_MILLIS
 			manager.addToast(
 				InviteToast(
-					controller = controller,
-					inviteId = invite.inviteId,
+					token = invite.inviteId,
+					relevant = { controller.hasIncomingInvite(invite.inviteId) },
 					icon = definition?.icon(),
 					title = "$sender challenges you",
 					detail = "${MinigameCatalog.displayName(invite.gameId)} · /xclipsen game",
 					expiresAtLocal = controller.localTime(invite.expiresAt),
 					lifetimeMillis = lifetime,
+				),
+			)
+		}
+
+		/**
+		 * Announces news of an online match whose screen is not open (it started, the next round began, it ended
+		 * while no world was loaded). [token] keeps one toast per piece of news. The bar shows the running turn clock
+		 * when there is one; the toast hides early once [relevant] turns false (e.g. the match screen was opened).
+		 */
+		fun showMatch(token: String, gameId: String, title: String, detail: String, deadlineLocal: Long?, turnMillis: Long?, relevant: () -> Boolean) {
+			val manager = Minecraft.getInstance().gui.toastManager()
+			if (manager.getToast(InviteToast::class.java, token) != null) return
+			// Without a turn clock the bar shows the display time instead.
+			val clock = if (deadlineLocal != null && turnMillis != null && turnMillis > 0L) deadlineLocal to turnMillis else null
+			manager.addToast(
+				InviteToast(
+					token = token,
+					relevant = relevant,
+					icon = MinigameCatalog.find(gameId)?.icon(),
+					title = title,
+					detail = detail,
+					expiresAtLocal = clock?.first ?: (System.currentTimeMillis() + DISPLAY_MILLIS.toLong()),
+					lifetimeMillis = clock?.second ?: DISPLAY_MILLIS.toLong(),
 				),
 			)
 		}

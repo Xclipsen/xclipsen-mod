@@ -159,7 +159,7 @@ class MinigameHubScreen(
 
 	private fun revealFocused() {
 		val widget = focused as? AbstractWidget ?: return
-		if (list.area.reveal(widget) || details.area.reveal(widget)) layoutAll()
+		if (list.reveal(widget) || details.area.reveal(widget)) layoutAll()
 	}
 
 	// ── State ────────────────────────────────────────────────────────────────

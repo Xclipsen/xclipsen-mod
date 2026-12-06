@@ -45,7 +45,9 @@ object ConformanceSupport {
 				if (!step.get("valid").asBoolean) {
 					val expected = step.get("error").asString
 					assertNotNull(error, "$where: Kotlin accepted an action the JS engine rejected ($expected): $action")
-					if (expected == GameErrors.GAME_OVER || expected == GameErrors.NOT_YOUR_TURN) {
+					// invalid_action and illegal_move may differ in detail; every other code (game_over, not_your_turn and
+					// game-specific ones such as already_chosen) must match exactly.
+					if (expected != GameErrors.INVALID_ACTION && expected != GameErrors.ILLEGAL_MOVE) {
 						assertEquals(expected, error, "$where: error code")
 					}
 					return@forEachIndexed

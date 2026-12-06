@@ -37,12 +37,17 @@ class MinigameInvitesScreen(
 	private val listener = MinigameController.Listener { event ->
 		when (event) {
 			is MinigameController.Event.InviteReceived, is MinigameController.Event.InviteResolved -> rebuildRows()
+			// A session start or resync replaces the invite lists with only this event; rebuild just when they changed,
+			// so unrelated updates keep the buttons (and their focus and hover).
+			is MinigameController.Event.StateChanged -> if (invitesChanged()) rebuildRows()
 			is MinigameController.Event.Notice -> setStatus(event.message, event.error)
 			else -> Unit
 		}
 	}
 	private val area = ScrollArea(scrollStep = ROW_HEIGHT)
 	private val rows = ArrayList<Row>()
+	/** Invites with an Accept, Deny or Cancel request in flight; their buttons are disabled until it returns. */
+	private val pendingIds = HashSet<String>()
 	private var box = WindowBox(0, 0, 0, 0)
 	private var subtitle = ""
 	private var status = ""
@@ -61,6 +66,8 @@ class MinigameInvitesScreen(
 	override fun added() {
 		super.added()
 		controller.addListener(listener)
+		// Shown again (e.g. back from a match): events while it was hidden never reached the rows.
+		if (::backButton.isInitialized && invitesChanged()) rebuildRows()
 	}
 
 	override fun removed() {
@@ -81,7 +88,9 @@ class MinigameInvitesScreen(
 	override fun tick() {
 		super.tick()
 		val second = XclipsenMotion.now() / 1000L
-		if (second != lastRefreshSecond) layoutAll()
+		if (second == lastRefreshSecond) return
+		// Once a second also catches list changes no event announced, so a gone invite never keeps its row.
+		if (invitesChanged()) rebuildRows() else layoutAll()
 	}
 
 	override fun extractRenderState(context: GuiGraphicsExtractor, mouseX: Int, mouseY: Int, delta: Float) {
@@ -137,20 +146,40 @@ class MinigameInvitesScreen(
 	private fun button(label: String, style: XclipsenChipButton.Style, onPress: () -> Unit): XclipsenChipButton =
 		addWidget(area.own(XclipsenChipButton.text(label, style, onPress = onPress)))
 
+	/** True when the controller's invites differ from the rows (added, gone or updated, e.g. after a resync). */
+	private fun invitesChanged(): Boolean {
+		val incoming = controller.incomingInvites()
+		val outgoing = controller.outgoingInvites()
+		if (rows.size != incoming.size + outgoing.size) return true
+		return rows.indices.any { index ->
+			val row = rows[index]
+			row.invite != (if (index < incoming.size) incoming[index] else outgoing[index - incoming.size]) || row.incoming != index < incoming.size
+		}
+	}
+
 	private fun respond(invite: Invite, accept: Boolean) {
+		// One request per invite: a double click would otherwise end in a red "already accepted/denied".
+		if (!pendingIds.add(invite.inviteId)) return
 		val callback: (CallResult<Unit>) -> Unit = { result ->
+			pendingIds.remove(invite.inviteId)
 			when (result) {
 				is CallResult.Success -> if (!accept) setStatus("Declined the invite from ${invite.from.name}.", error = false)
 				is CallResult.Failure -> setStatus(result.message, error = true)
 			}
+			layoutAll()
 		}
 		if (accept) controller.acceptInvite(invite.inviteId, callback) else controller.denyInvite(invite.inviteId, callback)
+		layoutAll()
 	}
 
 	private fun cancel(invite: Invite) {
+		if (!pendingIds.add(invite.inviteId)) return
 		controller.cancelInvite(invite.inviteId) { result ->
+			pendingIds.remove(invite.inviteId)
 			if (result is CallResult.Failure) setStatus(result.message, error = true)
+			layoutAll()
 		}
+		layoutAll()
 	}
 
 	private fun setStatus(message: String, error: Boolean) {
@@ -173,8 +202,10 @@ class MinigameInvitesScreen(
 			for (row in rows) {
 				row.contentY = y
 				var buttonRight = right - ScrollArea.SCROLLBAR_SPACE - XclipsenUiTokens.SPACING_XS
+				val idle = row.invite.inviteId !in pendingIds
 				for ((button, buttonWidth) in row.buttons.asReversed()) {
 					area.place(button, buttonRight - buttonWidth, y + (ROW_HEIGHT - BUTTON_HEIGHT) / 2, buttonWidth, BUTTON_HEIGHT)
+					button.active = idle
 					buttonRight -= buttonWidth + XclipsenUiTokens.SPACING_XS
 				}
 				describe(row, now, buttonRight - (left + TEXT_LEFT) - XclipsenUiTokens.SPACING_SM)

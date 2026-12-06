@@ -312,36 +312,38 @@ object MinigameScreenshots : ScreenshotProvider {
 			SnakeDirection.LEFT to InputConstants.KEY_LEFT,
 			SnakeDirection.RIGHT to InputConstants.KEY_RIGHT,
 		)
-		/** Steers one step towards the food, never into the neck. */
-		fun chaseFood() {
-			val game = state()
-			if (game.status != SnakeStatus.RUNNING || game.food < 0 || game.pendingTurns.isNotEmpty()) return
-			val width = game.board.width
-			val dCol = game.food % width - game.head % width
-			val dRow = game.food / width - game.head / width
-			val wanted = buildList {
-				if (dCol > 0) add(SnakeDirection.RIGHT)
-				if (dCol < 0) add(SnakeDirection.LEFT)
-				if (dRow > 0) add(SnakeDirection.DOWN)
-				if (dRow < 0) add(SnakeDirection.UP)
-			}.filter { it != game.heading.opposite }
-			val next = wanted.firstOrNull() ?: return
-			if (next != game.heading) pressKey(keys.getValue(next))
-		}
 
+		// About 7 of the 13 free cells ahead at level 1; a step never comes faster than real time.
 		pressKey(InputConstants.KEY_SPACE)
 		waitMillis(SNAKE_MOVE_MILLIS)
 		capture("moving")
 
-		val eatDeadline = System.currentTimeMillis() + SNAKE_EAT_MILLIS
-		while (state().score < 3 && !state().isOver && System.currentTimeMillis() < eatDeadline) {
-			chaseFood()
-			waitTicks(1)
+		// Steering with keys between frames is too slow under software rendering (the snake used to hit the wall
+		// first), so the script plays these steps itself, all in one client call: each one through the screen's own
+		// setGame, exactly like a real step, and no frame can move the snake in between.
+		onClient { client ->
+			val screen = screenOrFail(client)
+			var game = (Reflect.get(screen, "game") as SnakeState).start()
+			Reflect.call(screen, "setGame", game)
+			var steps = 0
+			while (game.score < SNAKE_APPLES && game.status == SnakeStatus.RUNNING && steps++ < SNAKE_MAX_STEPS) {
+				val turned = game.turn(SnakePath.towardsFood(game) ?: SnakePath.longestRun(game))
+				game = turned.advance(turned.stepIntervalMillis.toLong())
+				Reflect.call(screen, "setGame", game)
+			}
+			// Head into the longest free run, so the few frames until the pause cannot crash it.
+			Reflect.call(screen, "setGame", game.turn(SnakePath.longestRun(game)))
 		}
+		val fed = state()
+		if (fed.score < SNAKE_APPLES || fed.isOver) throw AssertionError("The scripted snake did not eat $SNAKE_APPLES apples alive: $fed")
+		// Let the new apple pop in; at most a few steps into the free run.
+		waitMillis(SHORT_MILLIS)
+		if (state().isOver) throw AssertionError("The snake crashed before the eating shot: ${state()}")
 		capture("eating")
 
 		pressKey(InputConstants.KEY_P)
 		waitMillis(ANIMATION_MILLIS)
+		if (state().status != SnakeStatus.PAUSED) throw AssertionError("P did not pause the snake: ${state()}")
 		capture("paused")
 		pressKey(InputConstants.KEY_P)
 
@@ -414,7 +416,51 @@ object MinigameScreenshots : ScreenshotProvider {
 	internal const val RESULT_VEIL_MILLIS = 3_000L
 	internal const val SOLO_END_MILLIS = 90_000L
 	private const val SNAKE_MOVE_MILLIS = 1_200L
-	private const val SNAKE_EAT_MILLIS = 15_000L
+	private const val SNAKE_APPLES = 3
+	private const val SNAKE_MAX_STEPS = 500
+}
+
+/** Path finding for the scripted Snake run: shortest way to the food around the body, and the most open direction. */
+private object SnakePath {
+	/** The first step of a shortest path from the head to the food, or null when the body blocks every path. */
+	fun towardsFood(game: SnakeState): SnakeDirection? {
+		val board = game.board
+		if (game.food < 0) return null
+		val firstStep = arrayOfNulls<SnakeDirection>(board.cells)
+		val seen = BooleanArray(board.cells)
+		val queue = ArrayDeque<Int>()
+		seen[game.head] = true
+		queue.add(game.head)
+		while (queue.isNotEmpty()) {
+			val cell = queue.removeFirst()
+			if (cell == game.food) return firstStep[cell]
+			for (direction in SnakeDirection.entries) {
+				val next = board.neighbour(cell, direction)
+				if (next < 0 || seen[next] || blocked(game, next)) continue
+				seen[next] = true
+				firstStep[next] = firstStep[cell] ?: direction
+				queue.add(next)
+			}
+		}
+		return null
+	}
+
+	/** The direction with the most free cells straight ahead, never back into the neck. */
+	fun longestRun(game: SnakeState): SnakeDirection =
+		SnakeDirection.entries.filter { it != game.heading.opposite }.maxBy { freeCells(game, it) }
+
+	private fun freeCells(game: SnakeState, direction: SnakeDirection): Int {
+		var cell = game.head
+		var count = 0
+		while (true) {
+			cell = game.board.neighbour(cell, direction)
+			if (cell < 0 || blocked(game, cell)) return count
+			count++
+		}
+	}
+
+	/** The tail leaves its cell in the same step, so it does not block. */
+	private fun blocked(game: SnakeState, cell: Int): Boolean = game.isSnake(cell) && cell != game.tail
 }
 
 /** One scripted game against the computer; the human is seat 0. */

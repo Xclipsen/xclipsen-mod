@@ -100,17 +100,60 @@ abstract class SoloGameScreen(
 
 	protected fun play(cue: MinigameSounds.Cue) = MinigameSounds.play(cue)
 
-	/** A veil over the board with a popping [title], fading in from [sinceMillis] (e.g. when the game ended). */
-	protected fun drawOverlay(context: GuiGraphicsExtractor, title: String, subtitle: String?, sinceMillis: Long) {
+	/**
+	 * A veil over the board with a centred popup panel (the shared popup surface) holding a popping [title], an
+	 * optional [subtitle] and an optional [footnote] such as a restart hint. The panel keeps the texts readable over a
+	 * busy board, which stays visible, dimmed, around it. Everything fades in from [sinceMillis] (e.g. when the game
+	 * ended). The footnote's line is reserved even while [showFootnote] is false, so the panel never changes size.
+	 */
+	protected fun drawOverlay(
+		context: GuiGraphicsExtractor,
+		title: String,
+		subtitle: String?,
+		sinceMillis: Long,
+		footnote: String? = null,
+		showFootnote: Boolean = true,
+	) {
 		val progress = XclipsenMotion.progress(sinceMillis, XclipsenMotion.STANDARD_MILLIS)
 		val fade = XclipsenMotion.easeOutCubic(progress)
 		context.fill(boardLeft, boardTop, boardLeft + boardWidth, boardTop + boardHeight, XclipsenMotion.fade(XclipsenUiTokens.SURFACE_EDITOR_OVERLAY, fade))
+		val maxPanelWidth = (boardWidth - XclipsenUiTokens.SPACING_SM * 2).coerceAtLeast(1)
+		val maxTextWidth = maxPanelWidth - XclipsenUiTokens.SPACING_LG * 2
+		// trimToWidth returns the text itself when it fits, so this allocates nothing in the usual case.
+		val subtitleText = subtitle?.takeIf { it.isNotBlank() }?.let { XclipsenControlRenderer.trimToWidth(font, it, maxTextWidth) }
+		val footnoteText = footnote?.takeIf { it.isNotBlank() }?.let { XclipsenControlRenderer.trimToWidth(font, it, maxTextWidth) }
+		val titleHeight = (font.lineHeight * OVERLAY_TITLE_SCALE).toInt()
+		val lineStep = XclipsenUiTokens.SPACING_XS + font.lineHeight
+		var contentWidth = (font.width(title) * OVERLAY_TITLE_SCALE).toInt()
+		var contentHeight = titleHeight
+		if (subtitleText != null) {
+			contentWidth = maxOf(contentWidth, font.width(subtitleText))
+			contentHeight += lineStep
+		}
+		if (footnoteText != null) {
+			contentWidth = maxOf(contentWidth, font.width(footnoteText))
+			contentHeight += lineStep
+		}
+		val panelWidth = (contentWidth + XclipsenUiTokens.SPACING_LG * 2).coerceAtMost(maxPanelWidth)
+		val panelHeight = contentHeight + XclipsenUiTokens.SPACING_MD * 2
 		val centerX = boardLeft + boardWidth / 2
-		val centerY = boardTop + boardHeight / 2
+		val left = centerX - panelWidth / 2
+		val top = boardTop + (boardHeight - panelHeight) / 2
+		context.fill(left, top, left + panelWidth, top + panelHeight, XclipsenMotion.fade(XclipsenUiTokens.SURFACE_POPUP, fade))
+		context.fill(left, top, left + panelWidth, top + 2, XclipsenMotion.fade(XclipsenUiTokens.ACCENT, fade))
+		BoardPainter.outline(context, left, top, left + panelWidth, top + panelHeight, XclipsenMotion.fade(XclipsenUiTokens.BORDER_SUBTLE, fade))
+		// The title pops from 70 % to full size around the middle of its line.
 		val scale = OVERLAY_TITLE_SCALE * XclipsenMotion.lerp(0.7f, 1f, XclipsenMotion.easeOutBack(progress))
-		MinigameUi.drawScaledCentered(context, font, title, centerX, centerY - (font.lineHeight * OVERLAY_TITLE_SCALE).toInt(), scale, XclipsenMotion.fade(XclipsenUiTokens.TEXT_WHITE, fade), shadow = true)
-		if (!subtitle.isNullOrBlank()) {
-			context.centeredText(font, subtitle, centerX, centerY + XclipsenUiTokens.SPACING_XS, XclipsenMotion.fade(XclipsenUiTokens.TEXT_MUTED, fade))
+		var y = top + XclipsenUiTokens.SPACING_MD
+		val titleY = y + Math.round((titleHeight - font.lineHeight * scale) / 2f)
+		MinigameUi.drawScaledCentered(context, font, title, centerX, titleY, scale, XclipsenMotion.fade(XclipsenUiTokens.TEXT_WHITE, fade), shadow = true)
+		y += titleHeight + XclipsenUiTokens.SPACING_XS
+		if (subtitleText != null) {
+			context.centeredText(font, subtitleText, centerX, y, XclipsenMotion.fade(XclipsenUiTokens.TEXT_PRIMARY, fade))
+			y += lineStep
+		}
+		if (footnoteText != null && showFootnote) {
+			context.centeredText(font, footnoteText, centerX, y, XclipsenMotion.fade(XclipsenUiTokens.TEXT_MUTED, fade))
 		}
 	}
 
@@ -120,6 +163,11 @@ abstract class SoloGameScreen(
 		scoreValue()?.let { stats += "SCORE" to it }
 		bestValue()?.let { stats += "BEST" to it }
 		timerValue()?.let { stats += "TIME" to it }
+		// Narrow windows: drop stats from the left (TIME stays longest) instead of drawing over the variant chips.
+		firstStat = SoloToolbar.firstFittingStat(stats.size, box.innerRight, chipsRight + XclipsenUiTokens.SPACING_SM, XclipsenUiTokens.SPACING_MD) { index ->
+			val (label, value) = stats[index]
+			font.width(label) + XclipsenUiTokens.SPACING_XS + font.width(value)
+		}
 		val next = statusText().orEmpty()
 		if (next != status || box.width != statusWidth) {
 			status = next
@@ -136,6 +184,10 @@ abstract class SoloGameScreen(
 	private var statusWidth = -1
 	private var statusLine = ""
 	private val stats = ArrayList<Pair<String, String>>(3)
+	/** Index of the leftmost stat drawn; the ones before it do not fit next to the variant chips. */
+	private var firstStat = 0
+	/** Right edge of the last variant chip (the box's inner left without chips). */
+	private var chipsRight = 0
 	private val variantChips = ArrayList<XclipsenChipButton>()
 	private lateinit var newGameButton: XclipsenChipButton
 	private lateinit var hubButton: XclipsenChipButton
@@ -158,6 +210,13 @@ abstract class SoloGameScreen(
 	}
 
 	override fun isPauseScreen(): Boolean = false
+
+	/**
+	 * Opens with nothing focused: the board owns the arrows, Space and Enter. Vanilla would focus the first button
+	 * when the last input was a key, and Space would then press "New game" or a variant chip and throw away the
+	 * resumed game. Tab still reaches every button.
+	 */
+	override fun setInitialFocus() {}
 
 	override fun repositionElements() {
 		layoutAll()
@@ -230,6 +289,7 @@ abstract class SoloGameScreen(
 			chip.setRectangle(chipWidth, CHIP_HEIGHT, x, toolbarTop)
 			x += chipWidth + XclipsenUiTokens.SPACING_XS
 		}
+		chipsRight = if (variantChips.isEmpty()) box.innerLeft else x - XclipsenUiTokens.SPACING_XS
 		XclipsenScreenChrome.layoutFooter(box.right, box.bottom, newGameButton, hubButton)
 		val areaTop = toolbarTop + CHIP_HEIGHT + XclipsenUiTokens.SPACING_SM
 		val areaBottom = statusY() - XclipsenUiTokens.SPACING_SM
@@ -247,6 +307,7 @@ abstract class SoloGameScreen(
 		val y = box.bodyTop + XclipsenUiTokens.SPACING_SM + 1 + (CHIP_HEIGHT - font.lineHeight) / 2 + 1
 		var right = box.innerRight
 		for (index in stats.indices.reversed()) {
+			if (index < firstStat) break
 			val (label, value) = stats[index]
 			val valueWidth = font.width(value)
 			context.text(font, value, right - valueWidth, y, XclipsenUiTokens.TEXT_WHITE, false)
@@ -260,5 +321,23 @@ abstract class SoloGameScreen(
 		const val CHIP_HEIGHT = 16
 		const val CHIP_PADDING = 14
 		const val OVERLAY_TITLE_SCALE = 2f
+	}
+}
+
+/** Pure toolbar maths of [SoloGameScreen], unit-tested without Minecraft. */
+internal object SoloToolbar {
+	/**
+	 * The index of the leftmost of [count] stats that still fits when they are right-aligned at [right], each
+	 * [width] wide and [spacing] apart, and none may start left of [limit]. Stats are dropped from the left, so the
+	 * last one stays longest; returns [count] when not even that one fits.
+	 */
+	inline fun firstFittingStat(count: Int, right: Int, limit: Int, spacing: Int, width: (Int) -> Int): Int {
+		var x = right
+		for (index in count - 1 downTo 0) {
+			val left = x - width(index)
+			if (left < limit) return index + 1
+			x = left - spacing
+		}
+		return 0
 	}
 }

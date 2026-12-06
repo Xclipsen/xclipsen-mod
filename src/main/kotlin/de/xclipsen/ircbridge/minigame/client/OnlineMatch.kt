@@ -47,8 +47,12 @@ class OnlineMatch(
 	private var pending: PendingAction? = null
 	private var notice: MatchNotice? = null
 	private var opponentLeft = false
+	/** The backend dropped the finished match (10-min retention), so a rematch is no longer possible. */
+	private var expired = false
 	private val onlineOverride = arrayOfNulls<Boolean>(2)
 	private var reconnectDeadline: Long? = null
+	/** The match whose rematch vote is on its way; a second click must not send another one. */
+	private var rematchInFlightFor: String? = null
 
 	var closed: Boolean = false
 		private set
@@ -80,13 +84,22 @@ class OnlineMatch(
 		send(next)
 	}
 
-	override fun resign() {
-		if (closed || data.status != MatchStatus.ACTIVE) return
-		transport.resign(data.matchId) { result ->
+	override fun resign() = resign {}
+
+	/** Resigns the running match; [onResult] gets the backend's answer, or a failure at once when nothing was sent. */
+	fun resign(onResult: (CallResult<Unit>) -> Unit) {
+		if (closed || data.status != MatchStatus.ACTIVE) {
+			onResult(CallResult.Failure("The match is no longer running."))
+			return
+		}
+		val resignedOn = data.matchId
+		transport.resign(resignedOn) { result ->
 			when (result) {
 				is CallResult.Success -> accept(result.value)
-				is CallResult.Failure -> setNotice(result.message)
+				// A late failure for a match this handle has already left behind is no news for the current one.
+				is CallResult.Failure -> if (data.matchId == resignedOn) setNotice(result.message)
 			}
+			onResult(result.map { })
 		}
 	}
 
@@ -94,15 +107,24 @@ class OnlineMatch(
 		if (closed) return
 		when {
 			data.status == MatchStatus.ACTIVE -> setNotice("The match is still running.")
+			expired -> setNotice("This match expired, so a rematch is not possible.")
 			opponentLeft -> setNotice("Your opponent left, so a rematch is not possible.")
 			data.yourSeat in data.rematchVotes -> Unit
+			rematchInFlightFor == data.matchId -> Unit
 			else -> {
 				val votedOn = data.matchId
+				rematchInFlightFor = votedOn
 				transport.rematch(votedOn) { result ->
+					if (rematchInFlightFor == votedOn) rematchInFlightFor = null
 					when (result) {
 						// The second vote answers with the new match already.
 						is CallResult.Success -> if (result.value.matchId != votedOn) startNextRound(votedOn, result.value) else accept(result.value)
-						is CallResult.Failure -> setNotice(result.message)
+						// Once the handle shows the next round, a failure about the old match must not be shown there.
+						is CallResult.Failure -> if (data.matchId == votedOn) {
+							// 404: the backend already dropped the finished match (its `match.closed` expiry notice was missed).
+							if (result.status == 404) markExpired()
+							setNotice(result.message)
+						}
 					}
 				}
 			}
@@ -143,6 +165,7 @@ class OnlineMatch(
 		pending = null
 		notice = null
 		opponentLeft = false
+		expired = false
 		onlineOverride.fill(null)
 		reconnectDeadline = null
 		publish()
@@ -168,11 +191,20 @@ class OnlineMatch(
 		publish()
 	}
 
-	/** `match.closed` by [seat]: the opponent left the finished match. */
-	fun closedBy(seat: Int) {
+	/**
+	 * `match.closed` by [seat]: the opponent left the finished match. With [expired] the backend dropped the match
+	 * after its retention instead (then [seat] is the other seat); either way a rematch is no longer possible.
+	 */
+	fun closedBy(seat: Int, expired: Boolean = false) {
 		if (closed || seat == data.yourSeat) return
-		opponentLeft = true
+		if (expired) markExpired() else opponentLeft = true
 		publish()
+	}
+
+	private fun markExpired() {
+		if (data.status == MatchStatus.ACTIVE) return
+		expired = true
+		opponentLeft = true
 	}
 
 	/** The backend no longer knows this match (e.g. it restarted). */
@@ -250,6 +282,7 @@ class OnlineMatch(
 			rematchVotes = data.rematchVotes,
 			difficulty = null,
 			opponentLeft = opponentLeft,
+			rematchExpired = expired,
 			matchId = data.matchId,
 			options = data.options.deepCopy(),
 			notice = notice,

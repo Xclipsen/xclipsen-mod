@@ -403,7 +403,7 @@ class ProtocolTranscriptTest {
 			"matchId", "gameId", "revision", "status", "round", "options", "yourSeat", "players", "actors", "turnDeadline",
 			"turnMs", "serverTime", "state", "result", "rematchVotes", "closedSeats", "lastAction",
 		)
-		val RESULT_KEYS = setOf("winnerSeat", "draw", "reason", "highlight")
+		val RESULT_KEYS = setOf("winnerSeat", "draw", "reason", "highlight", "rated")
 		val LAST_ACTION_KEYS = setOf("seat", "action", "requestId")
 		val INVITE_KEYS = setOf("inviteId", "gameId", "options", "from", "to", "createdAt", "expiresAt", "status")
 		val LOBBY_KEYS = setOf("code", "gameId", "options", "host", "createdAt", "expiresAt", "status", "matchId")

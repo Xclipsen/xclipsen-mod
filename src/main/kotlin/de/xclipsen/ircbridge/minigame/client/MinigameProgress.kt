@@ -40,7 +40,11 @@ class MinigameProgress {
 				record.losses++
 				record.streak = 0
 			}
-			SeatOutcome.DRAW -> record.draws++
+			SeatOutcome.DRAW -> {
+				record.draws++
+				// Like the online stats (backend store.js): only consecutive wins count.
+				record.streak = 0
+			}
 		}
 		record.lastPlayedAt = nowMillis
 		trimComputer()
@@ -126,7 +130,7 @@ class ComputerRecord {
 	@JvmField var wins: Int = 0
 	@JvmField var losses: Int = 0
 	@JvmField var draws: Int = 0
-	/** Current win streak. */
+	/** Current win streak; a draw or a loss resets it, like the online stats. */
 	@JvmField var streak: Int = 0
 	@JvmField var bestStreak: Int = 0
 	@JvmField var lastPlayedAt: Long = 0L

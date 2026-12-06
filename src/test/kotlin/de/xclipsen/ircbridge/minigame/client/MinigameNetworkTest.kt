@@ -57,6 +57,9 @@ class MinigameNetworkTest {
 	private val sessionCount = AtomicInteger()
 	private val pollCount = AtomicInteger()
 	@Volatile private var sessionStatus = 200
+	/** Like the real backend: no event waits for a new session, so an empty poll is held for its whole `wait`. */
+	@Volatile private var holdEmptyPolls = false
+	private val failingPolls = AtomicInteger()
 	@Volatile private var statsRejectsFirstToken = false
 	private val recorder = Recorder()
 	private val callbacks = LinkedBlockingQueue<Runnable>()
@@ -101,7 +104,14 @@ class MinigameNetworkTest {
 			}
 			"/events" -> {
 				val after = exchange.requestURI.rawQuery.substringAfter("after=").substringBefore('&')
-				if (pollCount.incrementAndGet() == 1) {
+				val waitSeconds = exchange.requestURI.rawQuery.substringAfter("wait=").substringBefore('&').toInt()
+				val number = pollCount.incrementAndGet()
+				if (failingPolls.getAndUpdate { if (it > 0) it - 1 else 0 } > 0) {
+					respond(exchange, 503, """{"code":"internal_error","error":"Down for a moment."}""")
+				} else if (holdEmptyPolls) {
+					Thread.sleep(waitSeconds * 1_000L)
+					respond(exchange, 200, """{"cursor":$after,"serverTime":$SERVER_TIME,"events":[]}""")
+				} else if (number == 1) {
 					respond(
 						exchange,
 						200,
@@ -132,13 +142,13 @@ class MinigameNetworkTest {
 		exchange.responseBody.use { it.write(bytes) }
 	}
 
-	private fun connect(baseUrl: String = "http://127.0.0.1:${server.address.port}$BASE"): MinigameNetwork {
+	private fun connect(baseUrl: String = "http://127.0.0.1:${server.address.port}$BASE", waitSeconds: Int = 1): MinigameNetwork {
 		val created = MinigameNetwork(
 			LoggerFactory.getLogger("minigame-network-test"),
 			clientThread,
 			recorder,
 			timing = MinigameNetwork.Timing(
-				longPollWaitSeconds = 1,
+				longPollWaitSeconds = waitSeconds,
 				longPollTimeoutMillis = 5_000L,
 				requestTimeoutMillis = 5_000L,
 				disconnectTimeoutMillis = 1_000L,
@@ -186,8 +196,8 @@ class MinigameNetworkTest {
 
 		awaitOnClient("a second long poll") { pollCount.get() >= 2 }
 		val polls = requests.filter { it.path == "/events" }
-		assertEquals("after=0&wait=1", polls[0].rawQuery)
-		assertEquals("after=1&wait=1", polls[1].rawQuery, "the cursor advances")
+		assertEquals("after=0&wait=0", polls[0].rawQuery, "the first poll of a session only confirms the connection")
+		assertEquals("after=1&wait=1", polls[1].rawQuery, "the cursor advances and the long poll waits")
 		assertTrue(polls.all { it.authorization == "Bearer ${token(1)}" }, "polls use the session token, not the credential")
 		assertTrue(net.clock.hasSamples())
 		assertEquals(1, sessionCount.get())
@@ -247,6 +257,41 @@ class MinigameNetworkTest {
 		sessionStatus = 200
 		net.reconnectNow()
 		awaitOnClient("online after reconnect") { net.state == MinigameNetwork.State.ONLINE }
+	}
+
+	@Test
+	fun connectionIsConfirmedAtOnceAfterANewSessionAndAfterAFailure() {
+		holdEmptyPolls = true
+		val started = System.nanoTime()
+		val net = connect(waitSeconds = 3)
+		awaitOnClient("online") { net.state == MinigameNetwork.State.ONLINE }
+		assertTrue(TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - started) < 1_500, "ONLINE must not wait for an empty long poll")
+		awaitOnClient("the long poll") { pollCount.get() >= 2 }
+		val polls = requests.filter { it.path == "/events" }.map { it.rawQuery }
+		assertEquals(listOf("after=0&wait=0", "after=0&wait=3"), polls.take(2))
+
+		// The next poll fails once; the poll after the backoff confirms the recovery without a full long poll.
+		val pollsBefore = pollCount.get()
+		failingPolls.set(1)
+		// Through the recorded callbacks: the OFFLINE phase lasts only the 50 ms backoff.
+		awaitOnClient("offline") { recorder.states.any { it.first == MinigameNetwork.State.OFFLINE } }
+		val offlineAt = System.nanoTime()
+		awaitOnClient("online again") { recorder.states.last().first == MinigameNetwork.State.ONLINE }
+		assertTrue(TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - offlineAt) < 1_500, "recovery must not wait for an empty long poll")
+		val afterFailure = requests.filter { it.path == "/events" }.drop(pollsBefore).map { it.rawQuery }
+		assertEquals(listOf("after=0&wait=3", "after=0&wait=0"), afterFailure.take(2), "the failed long poll, then a quick confirming poll")
+		assertEquals(1, sessionCount.get(), "a network blip keeps the session")
+	}
+
+	@Test
+	fun forbiddenSessionIsRetriedInsteadOfTreatedAsAnUnlinkedAccount() {
+		sessionStatus = 403
+		val net = connect()
+		awaitOnClient("offline") { net.state == MinigameNetwork.State.OFFLINE }
+		awaitOnClient("a second session attempt") { sessionCount.get() >= 2 }
+		assertTrue(recorder.states.none { it.first == MinigameNetwork.State.REJECTED }, "only the backend's 401 unauthorized means the link is gone")
+		sessionStatus = 200
+		awaitOnClient("online after the proxy recovered") { net.state == MinigameNetwork.State.ONLINE }
 	}
 
 	@Test

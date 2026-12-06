@@ -66,6 +66,8 @@ object MinesweeperGame : SoloGameDefinition {
 		MinesweeperVariant.entries.mapNotNull { variant -> controller.bestSolo(ID, variant.id)?.let { variant.label to it } },
 	)
 
+	override fun resetSession() = MinesweeperSession.reset()
+
 	fun numberColor(number: Int): Int = NUMBER_COLORS[number.coerceIn(0, NUMBER_COLORS.lastIndex)]
 }
 
@@ -77,4 +79,9 @@ object MinesweeperGame : SoloGameDefinition {
 internal object MinesweeperSession {
 	var variant: MinesweeperVariant = MinesweeperVariant.DEFAULT
 	var game: MinesweeperState? = null
+
+	/** The field belongs to the account that played it; the chosen difficulty is only a UI preference and stays. */
+	fun reset() {
+		game = null
+	}
 }

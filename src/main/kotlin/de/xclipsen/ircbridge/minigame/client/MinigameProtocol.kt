@@ -116,7 +116,14 @@ sealed interface ServerEvent {
 	data class MatchStarted(val match: MatchData) : ServerEvent
 	data class MatchUpdated(val match: MatchData) : ServerEvent
 	data class MatchEnded(val match: MatchData) : ServerEvent
-	data class MatchClosed(val matchId: String, val seat: Int) : ServerEvent
+	/** [reason] is `expired` when the backend dropped the finished match while this seat still had it open; [seat] is then the other seat. */
+	data class MatchClosed(val matchId: String, val seat: Int, val reason: String? = null) : ServerEvent {
+		val expired: Boolean get() = reason == REASON_EXPIRED
+
+		companion object {
+			const val REASON_EXPIRED = "expired"
+		}
+	}
 	data class ActionRejected(val matchId: String, val requestId: String, val code: String, val error: String, val match: MatchData?) : ServerEvent
 	data class PresenceChanged(val matchId: String, val seat: Int, val online: Boolean, val reconnectDeadline: Long?) : ServerEvent
 	data class LobbyUpdated(val lobby: Lobby) : ServerEvent
@@ -256,7 +263,7 @@ object MinigameProtocol {
 			"match.closed" -> {
 				val matchId = data.string("matchId")?.takeIf(IDENTIFIER::matches) ?: return null
 				val seat = data.seat("seat") ?: return null
-				ServerEvent.MatchClosed(matchId, seat)
+				ServerEvent.MatchClosed(matchId, seat, data.string("reason")?.takeIf(RESULT_REASON::matches))
 			}
 			"action.rejected" -> {
 				val matchId = data.string("matchId")?.takeIf(IDENTIFIER::matches) ?: return null

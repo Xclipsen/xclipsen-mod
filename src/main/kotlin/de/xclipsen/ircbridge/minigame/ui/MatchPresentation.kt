@@ -25,7 +25,16 @@ object MatchPresentation {
 		UNAVAILABLE("Rematch", false, false),
 	}
 
+	/** What a press of Resign does during a game; see [resignPress]. */
+	enum class ResignPress { ARM, CONFIRM, IGNORE }
+
 	const val COMPUTER_NAME = "Computer"
+
+	/** How long an armed Resign ("Confirm?") waits for the confirming press. */
+	const val RESIGN_CONFIRM_MILLIS = 3_000L
+
+	/** A confirming press sooner than this after arming is ignored: a double-tap or a held key is not a decision. */
+	const val RESIGN_MIN_GAP_MILLIS = 400L
 
 	fun opponentName(snapshot: MatchSnapshot): String = snapshot.opponent?.name?.takeIf { it.isNotBlank() } ?: "Opponent"
 
@@ -107,6 +116,7 @@ object MatchPresentation {
 			return if (deadline != null) "$opponent is offline · forfeits in ${clock(deadline - nowMillis)}" else "$opponent is offline"
 		}
 		if (snapshot.status == MatchStatus.FINISHED) {
+			if (snapshot.rematchExpired) return if (snapshot.rematchVotes.isEmpty()) "This match expired" else "The rematch offer expired"
 			if (snapshot.opponentLeft) return "$opponent left the match"
 			if (snapshot.rematchRequestedByOpponent && !snapshot.rematchRequestedByMe) return "$opponent wants a rematch"
 			if (snapshot.rematchRequestedByMe) return "Waiting for $opponent to accept the rematch"
@@ -141,12 +151,37 @@ object MatchPresentation {
 			return current.myOutcome?.let(MinigameSounds::forOutcome)
 		}
 		if (current.pendingAction != null && previous.pendingAction == null) return MinigameSounds.Cue.PLACE
-		if (current.revision <= previous.revision || current.lastAction == null) return null
+		if (current.revision <= previous.revision) return null
+		// A hidden opponent action (a Battleship shot, a secret choice) arrives without lastAction: still cue the
+		// turn when it hands the turn back.
+		if (current.lastAction == null) {
+			return if (current.mode == MatchMode.ONLINE && current.isMyTurn && !previous.isMyTurn) MinigameSounds.Cue.TURN else null
+		}
 		val mine = current.lastActionSeat == current.mySeat
 		return when {
 			mine && previous.pendingAction != null -> null
 			!mine && current.mode == MatchMode.ONLINE && current.isMyTurn -> MinigameSounds.Cue.TURN
 			else -> MinigameSounds.Cue.PLACE
+		}
+	}
+
+	/**
+	 * How full the turn clock bar is: the remaining time against the whole turn ([totalMillis], the server's turn
+	 * length), so a screen opened mid-turn shows the true share instead of a full bar.
+	 */
+	fun clockFraction(remainingMillis: Long, totalMillis: Long): Float =
+		(remainingMillis.toFloat() / totalMillis.coerceAtLeast(1L)).coerceIn(0f, 1f)
+
+	/**
+	 * Resign takes two presses: the first arms it, a second one between [RESIGN_MIN_GAP_MILLIS] and
+	 * [RESIGN_CONFIRM_MILLIS] later resigns. [armedAtMillis] is 0 while not armed.
+	 */
+	fun resignPress(nowMillis: Long, armedAtMillis: Long): ResignPress {
+		val sinceArmed = nowMillis - armedAtMillis
+		return when {
+			sinceArmed < 0L || sinceArmed >= RESIGN_CONFIRM_MILLIS -> ResignPress.ARM
+			sinceArmed < RESIGN_MIN_GAP_MILLIS -> ResignPress.IGNORE
+			else -> ResignPress.CONFIRM
 		}
 	}
 

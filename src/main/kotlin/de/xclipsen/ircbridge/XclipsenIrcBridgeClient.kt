@@ -432,6 +432,9 @@ class XclipsenIrcBridgeClient : ClientModInitializer {
 
 	@Throws(IOException::class)
 	fun saveAndApplyConfig(config: BridgeConfig) {
+		// No screen edits minigame progress; it changes at runtime (match results, opponents, solo bests), so the
+		// live object wins over the stale copy a screen took when it opened.
+		if (config !== this.config) config.minigameProgress = this.config.minigameProgress.copy()
 		configManager.save(config)
 		this.config = config
 		applyConfigToFeatures()

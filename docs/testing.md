@@ -120,3 +120,57 @@ Rules for targets:
   full Fabric `ClientGameTestContext` for anything else.
 - Screens that talk to the backend should be fed local or fake state in the factory; a headless run must not
   depend on network access.
+
+## Online end-to-end test (minigames)
+
+`scripts/minigames-e2e.sh` plays real online matches between the mod client and a website-style player: the
+headless client (as above) against a scripted **web guest** through a **local backend**. It proves that a web
+player and an in-game player can play each other over the real protocol (`docs/minigames.md`, section 4).
+
+```bash
+scripts/minigames-e2e.sh                                  # all online-* targets
+scripts/minigames-e2e.sh online-link,online-tictactoe     # a subset (online-link is implied by every target)
+XCLIPSEN_BACKEND_DIR=~/workspace/xclipsen-mod-backend scripts/minigames-e2e.sh
+```
+
+It needs a backend checkout with `node_modules` (`npm ci`) that contains `scripts/minigame-web-guest-bot.js`
+(default: `../xclipsen-mod-backend` next to this repo, else the backend worktree of the same branch).
+
+### What it does
+
+1. Takes the Gradle lock for the whole run (like `client-screenshots.sh`, which it then calls without locking again).
+2. Starts the backend from the backend checkout on a free `127.0.0.1` port, with a fresh state file in the work folder,
+   a random bot token, `MINIGAMES_WEB_GUESTS=true`, and its working directory in the work folder, so no `.env` is
+   read. It never touches another backend instance or its data.
+3. Links the client's account the way the Discord bot does in production: backend `scripts/minigame-dev-link.js`
+   calls `/api/bot/links/upsert` and `/api/bot/auth/link-code` for `Player0` (offline UUID) and returns a one-time
+   link code.
+4. Starts the web guest, backend `scripts/minigame-web-guest-bot.js` (`--name WebBot --opponent Player0`): a guest
+   session, a long-poll loop over `/events`, accepts invites from the player, plays legal moves with the backend's
+   own JS engines (win, else block, else random; Battleship hunts) and follows rematch votes. It has a small local
+   control API that the gametest uses to send invites, open lobbies and read the guest's copy of a match.
+5. Runs `client-screenshots.sh` with the `online-*` targets of `OnlineMatchE2e` (gametest source set). That provider
+   registers its targets only when `XCLIPSEN_E2E_BACKEND` is set, so normal screenshot runs stay offline.
+6. Stops the bot (it writes `bot-summary.json`) and the backend, prints the matches the guest saw and the result.
+   Every process it started is stopped on exit, also after a failure or Ctrl+C.
+
+| Target | Scenario |
+|---|---|
+| `online-link` | Points the client at the local backend (dev mode: `devModeEnabled` + `devBackendBaseUrl`), runs `/xclipsen link <code>` and waits until online play connects |
+| `online-tictactoe` | The guest invites; accept on the Invites screen; play to the end by clicking the board; both sides must agree on revision, status, result and the whole view, and the result must match the board; Rematch (the guest follows) starts round 2 with the other seat first; Resign + Confirm ends it with reason `resign` on both sides; Leave |
+| `online-connectfour` | Invite the guest by typing its name in the hub; play to the end; full agreement as above |
+| `online-battleship` | The guest opens a lobby; join with the code (typed in lower case); the guest's fleet placement must not reach the client; random fleet (X) and Ready (Enter); play to the end. Every few turns both views are compared: neither side sees more of the enemy than shots and sunk ships, and both agree on every shot. At the end the revealed fleets must equal the fleets both sides placed |
+
+Moves are real clicks: a hidden copy of the board is probed to find where each legal action is, so the test does not
+duplicate board geometry. Screenshots are named `online-<target>-<step>_gui2.png` (e.g. `online-tictactoe-finished`).
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `XCLIPSEN_BACKEND_DIR` | see above | backend checkout to run |
+| `XCLIPSEN_E2E_DIR` | `build/minigames-e2e` | work folder: `backend-data/`, `backend.log`, `bot.log`, `bot-summary.json`, `shots/` (replaced per run) |
+| `XCLIPSEN_E2E_BOT_NAME` | `WebBot` | the guest's name |
+| `XCLIPSEN_E2E_PLAYER` | `Player0` | the client's offline player name (the link code is issued for its offline UUID) |
+| `XCLIPSEN_E2E_BOT_DELAY` | `350` | milliseconds the guest waits before each move (the backend allows 10 actions per 3 s) |
+
+All variables of `client-screenshots.sh` apply too. The client log is `build/client-screenshots-run/client.log`;
+lines starting with `E2E:` show the link and each agreed match.

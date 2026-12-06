@@ -13,7 +13,9 @@ import net.minecraft.ChatFormatting
 import net.minecraft.client.Minecraft
 import net.minecraft.client.gui.screens.ChatScreen
 import net.minecraft.client.gui.screens.Screen
+import net.minecraft.client.gui.screens.TitleScreen
 import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen
+import net.minecraft.client.gui.screens.multiplayer.JoinMultiplayerScreen
 import net.minecraft.network.chat.ClickEvent
 import net.minecraft.network.chat.Component
 import net.minecraft.network.chat.HoverEvent
@@ -29,8 +31,9 @@ import java.util.concurrent.TimeUnit
 
 /**
  * Facade of the minigame runtime for screens, commands and the mod lifecycle: connection state, invites, lobby,
- * the current online and computer match, stats and account progress. Online presence only depends on the client
- * running with a linked account and `minigamesOnline` enabled, not on the Minecraft server.
+ * the current online and computer match, stats and account progress. Online presence depends on the client running
+ * with a linked account and `minigamesOnline` enabled, not on the Minecraft server; while no world is loaded for a
+ * while ([AwayTracker]) the client goes offline, so nobody can start a match the player cannot see.
  *
  * Every method must be called on the client thread; callbacks and [Listener] events arrive there too (callbacks
  * of rejected calls may run before the method returns).
@@ -90,6 +93,11 @@ class MinigameController(private val mod: XclipsenIrcBridgeClient) {
 	private var pendingOpen: (() -> Unit)? = null
 	private var progressDirty = false
 	private var lastInviteSweepAt = 0L
+	private val awayTracker = AwayTracker()
+	/** Until when (local clock) a starting match counts as started by the player: they joined a lobby or accepted an invite. */
+	private var userStartUntilMillis = 0L
+	/** A started match that could not be shown yet (no world, busy screen); presented once a world or an idle menu is there. */
+	private var pendingPresent: Pair<OnlineMatch, StartKind>? = null
 
 	var connectionState: ConnectionState = ConnectionState.DISABLED
 		private set
@@ -130,6 +138,10 @@ class MinigameController(private val mod: XclipsenIrcBridgeClient) {
 	fun onAccountChanged() {
 		progressDirty = false
 		localMatch?.close()
+		// Unfinished solo runs belong to the old account: never resume them or record them as the new account's best.
+		MinigameCatalog.soloGames.forEach { it.resetSession() }
+		pendingPresent = null
+		userStartUntilMillis = 0L
 		network.configure(null)
 		clearOnlineState(dropMatch = true)
 		networkState = MinigameNetwork.State.STOPPED
@@ -144,6 +156,12 @@ class MinigameController(private val mod: XclipsenIrcBridgeClient) {
 			open()
 		}
 		val now = System.currentTimeMillis()
+		val busy = client.gui.screen() is MinigameUiScreen || onlineMatch?.snapshot?.status == MatchStatus.ACTIVE
+		if (awayTracker.update(inWorld(client), busy, now)) {
+			LOGGER.debug("Minigame presence: {}", if (awayTracker.away) "away (no world loaded)" else "back in a world")
+			applyConnectionConfig()
+		}
+		if (pendingPresent != null) presentPending()
 		if (now - lastInviteSweepAt >= INVITE_SWEEP_INTERVAL_MILLIS) {
 			lastInviteSweepAt = now
 			sweepExpiredInvites(now)
@@ -247,11 +265,18 @@ class MinigameController(private val mod: XclipsenIrcBridgeClient) {
 
 	// ── Computer and solo games ──────────────────────────────────────────────
 
-	/** Starts (or replaces) the game against the computer; the UI opens the match screen with the handle. */
+	/**
+	 * Starts (or replaces) the game against the computer; the UI opens the match screen with the handle. A running
+	 * game it replaces is resigned and counts as a loss, like leaving an online match (the hub asks first).
+	 */
 	fun startVsComputer(gameId: String, difficulty: Difficulty, options: JsonObject? = null): CallResult<MatchHandle> {
 		val definition = MinigameCatalog.versus(gameId) ?: return CallResult.Failure("Unknown game: $gameId.")
 		val match = createLocalMatch(definition, difficulty, options) ?: return CallResult.Failure("These game options are not valid.")
-		localMatch?.close()
+		localMatch?.let { previous ->
+			// Still the current match while it resigns, so its loss is recorded; a finished game is only closed.
+			previous.resign()
+			previous.close()
+		}
 		localMatch = match
 		emit(Event.MatchStarted(match))
 		match.start()
@@ -327,7 +352,10 @@ class MinigameController(private val mod: XclipsenIrcBridgeClient) {
 			callback(CallResult.Failure(problem ?: "Invalid code."))
 			return
 		}
+		userStartUntilMillis = System.currentTimeMillis() + MatchStartPolicy.USER_START_WINDOW_MILLIS
 		network.post("/lobbies/join", MinigameRequests.lobbyCode(code)) { result ->
+			// A failed join starts nothing: a match someone else starts meanwhile is announced, not opened over gameplay.
+			if (result is CallResult.Failure) userStartUntilMillis = 0L
 			val mapped = result.map { it.objectOrNull("match")?.let(MinigameProtocol::parseMatch) }
 			callback(mapped.map { startOnlineMatch(it) })
 		}
@@ -348,13 +376,19 @@ class MinigameController(private val mod: XclipsenIrcBridgeClient) {
 		}
 	}
 
-	/** `/xclipsen game leave`: resigns the running online match, else the running computer match. */
-	fun leaveMatch(): String? {
+	/**
+	 * `/xclipsen game leave`: resigns the running online match, else the running computer match. Returns a problem
+	 * when there is nothing to resign; otherwise [onResult] gets the outcome (online: once the backend answered).
+	 */
+	fun leaveMatch(onResult: (CallResult<Unit>) -> Unit = {}): String? {
 		val online = onlineMatch?.takeIf { it.snapshot.status == MatchStatus.ACTIVE }
 		val local = localMatch?.takeIf { it.snapshot.status == MatchStatus.ACTIVE }
 		when {
-			online != null -> online.resign()
-			local != null -> local.resign()
+			online != null -> online.resign(onResult)
+			local != null -> {
+				local.resign()
+				onResult(CallResult.Success(Unit))
+			}
 			else -> return "You are not in a running match."
 		}
 		return null
@@ -392,7 +426,7 @@ class MinigameController(private val mod: XclipsenIrcBridgeClient) {
 		val local = localMatch?.snapshot?.let { "${it.gameId} ${it.difficulty} ${it.status}${if (it.thinking) " thinking" else ""}" } ?: "none"
 		return "state=$connectionState${connectionDetail?.let { " ($it)" } ?: ""}, player=${player?.name ?: "-"}, " +
 			"invites=in ${incoming.size}/out ${outgoing.size}, lobby=${lobby?.code ?: "none"}, online=$online, local=$local, " +
-			"games=${MinigameCatalog.all.size}, aiQueue=${aiWorker.queuedTasks}, ${network.diagnostics()}"
+			"games=${MinigameCatalog.all.size}, away=${awayTracker.away}, aiQueue=${aiWorker.queuedTasks}, ${network.diagnostics()}"
 	}
 
 	// ── Internals ────────────────────────────────────────────────────────────
@@ -404,7 +438,9 @@ class MinigameController(private val mod: XclipsenIrcBridgeClient) {
 			callback(CallResult.Failure(problem))
 			return
 		}
+		if (accept) userStartUntilMillis = System.currentTimeMillis() + MatchStartPolicy.USER_START_WINDOW_MILLIS
 		network.post("/invites/respond", MinigameRequests.respondToInvite(inviteId, accept)) { result ->
+			if (accept && result is CallResult.Failure) userStartUntilMillis = 0L
 			if (result is CallResult.Success || result.isGone()) {
 				incoming.remove(inviteId)?.let { removed ->
 					emit(Event.InviteResolved(removed.copy(status = if (accept) Invite.STATUS_ACCEPTED else Invite.STATUS_DENIED)))
@@ -427,7 +463,7 @@ class MinigameController(private val mod: XclipsenIrcBridgeClient) {
 		return LocalMatch(definition.id, definition.rules, definition.ai, difficulty, normalized, players, aiWorker, clientExecutor, localListener)
 	}
 
-	private fun startOnlineMatch(match: MatchData): MatchHandle {
+	private fun startOnlineMatch(match: MatchData, kind: StartKind = StartKind.NEW): MatchHandle {
 		val existing = onlineMatch
 		if (existing != null && existing.matchId == match.matchId) {
 			existing.accept(match)
@@ -442,23 +478,86 @@ class MinigameController(private val mod: XclipsenIrcBridgeClient) {
 		}
 		emit(Event.MatchStarted(handle))
 		emit(Event.StateChanged)
-		presentStartedMatch(handle)
+		presentStartedMatch(handle, kind)
 		return handle
 	}
 
-	/** Switches to the match screen when nothing (or a minigame screen) is open; otherwise points to it in chat. */
-	private fun presentStartedMatch(handle: OnlineMatch) {
+	/**
+	 * Shows a match (or the next round of a rematch) that just started, as [MatchStartPolicy] decides: the match
+	 * screen opens over a minigame screen, over an idle menu without a world, or right after the player joined or
+	 * accepted; during gameplay it is announced instead; without a world on a busy screen it waits ([pendingPresent]).
+	 */
+	private fun presentStartedMatch(handle: OnlineMatch, kind: StartKind = StartKind.NEW) {
 		val screen = currentScreen()
-		if (screen == null || screen is MinigameUiScreen) {
-			openMatch(handle, screen)
+		if ((screen as? MinigameUiScreen)?.showsMatch(handle) == true) return
+		val inWorld = inWorld(Minecraft.getInstance())
+		when (startAction(kind, screen, inWorld)) {
+			MatchStartPolicy.Action.OPEN -> {
+				userStartUntilMillis = 0L
+				openMatch(handle, screen)
+			}
+			MatchStartPolicy.Action.ANNOUNCE -> announceStartedMatch(handle, kind, inWorld)
+			MatchStartPolicy.Action.DEFER -> {
+				pendingPresent = handle to kind
+				showMatchToast(handle, kind, inWorld = false)
+			}
+		}
+	}
+
+	/** Presents a deferred match start once a world is loaded or an idle menu is open; drops it once it is over. */
+	private fun presentPending() {
+		val (handle, kind) = pendingPresent ?: return
+		if (onlineMatch !== handle || handle.snapshot.status != MatchStatus.ACTIVE) {
+			pendingPresent = null
 			return
 		}
+		if (startAction(kind, currentScreen(), inWorld(Minecraft.getInstance())) == MatchStartPolicy.Action.DEFER) return
+		pendingPresent = null
+		presentStartedMatch(handle, kind)
+	}
+
+	private fun startAction(kind: StartKind, screen: Screen?, inWorld: Boolean): MatchStartPolicy.Action {
+		val screenKind = screenKind(screen)
+		if (kind == StartKind.REMATCH_AFTER_LEAVE) {
+			// The player just left this match: follow the server, but do not pull them back into it.
+			return if (inWorld || screenKind == MatchStartPolicy.ScreenKind.MINIGAME) MatchStartPolicy.Action.ANNOUNCE else MatchStartPolicy.Action.DEFER
+		}
+		return MatchStartPolicy.decide(screenKind, inWorld, userStarted = kind == StartKind.NEW && System.currentTimeMillis() <= userStartUntilMillis)
+	}
+
+	/** Chat line with `[Open]`, the hub's status line, a sound and a toast; the screen stays as it is. */
+	private fun announceStartedMatch(handle: OnlineMatch, kind: StartKind, inWorld: Boolean) {
 		val snapshot = handle.snapshot
 		val opponent = snapshot.opponent?.name ?: "your opponent"
+		val game = MinigameCatalog.displayName(snapshot.gameId)
+		val started = when (kind) {
+			StartKind.NEW -> "Your $game match against $opponent started."
+			StartKind.REMATCH -> "$opponent accepted the rematch: $game round ${snapshot.round} started."
+			StartKind.REMATCH_AFTER_LEAVE -> "$opponent accepted the rematch just as you left: $game round ${snapshot.round} started."
+		}
+		val text = if (snapshot.isMyTurn) "$started It is your turn." else started
+		MinigameSounds.play(if (snapshot.isMyTurn) MinigameSounds.Cue.TURN else MinigameSounds.Cue.INVITE)
+		if (currentScreen() is MinigameUiScreen) emit(Event.Notice(text, false))
 		chat(
-			Component.literal("Your ${MinigameCatalog.displayName(snapshot.gameId)} match against $opponent started. ").withStyle(ChatFormatting.WHITE)
+			Component.literal("$text ").withStyle(ChatFormatting.WHITE)
 				.append(commandButton("[Open]", ChatFormatting.YELLOW, "/xclipsen game", "Open the match")),
 		)
+		// Without a world the chat line cannot show, so the toast is the only notice there.
+		if (inviteToastsEnabled() || !inWorld) showMatchToast(handle, kind, inWorld)
+	}
+
+	private fun showMatchToast(handle: OnlineMatch, kind: StartKind, inWorld: Boolean) {
+		val snapshot = handle.snapshot
+		val matchId = snapshot.matchId ?: return
+		val opponent = snapshot.opponent?.name ?: "Your opponent"
+		val game = MinigameCatalog.displayName(snapshot.gameId)
+		val title = if (kind == StartKind.NEW) "$game vs $opponent started" else "$opponent accepted the rematch"
+		val state = if (snapshot.isMyTurn) "Your turn" else if (kind == StartKind.NEW) "Match started" else "Round ${snapshot.round}"
+		val detail = if (inWorld) "$state · /xclipsen game" else "$state · join a world to play"
+		InviteToast.showMatch("start:$matchId", snapshot.gameId, title, detail, snapshot.turnDeadlineMillis, snapshot.turnDurationMillis) {
+			onlineMatch === handle && handle.snapshot.matchId == matchId && handle.snapshot.status == MatchStatus.ACTIVE &&
+				(currentScreen() as? MinigameUiScreen)?.showsMatch(handle) != true
+		}
 	}
 
 	private fun applySnapshot(snapshot: ServerSnapshot) {
@@ -489,14 +588,23 @@ class MinigameController(private val mod: XclipsenIrcBridgeClient) {
 			is ServerEvent.MatchStarted -> startOnlineMatch(event.match)
 			is ServerEvent.MatchUpdated -> onMatchData(event.match)
 			is ServerEvent.MatchEnded -> onMatchData(event.match)
-			is ServerEvent.MatchClosed -> onlineMatch?.takeIf { it.matchId == event.matchId }?.closedBy(event.seat)
+			is ServerEvent.MatchClosed -> onlineMatch?.takeIf { it.matchId == event.matchId }?.closedBy(event.seat, event.expired)
 			is ServerEvent.ActionRejected -> onlineMatch?.takeIf { it.matchId == event.matchId }?.rejectAction(event.requestId, event.error, event.match)
 			is ServerEvent.PresenceChanged -> onlineMatch?.takeIf { it.matchId == event.matchId }?.presenceChanged(event.seat, event.online, event.reconnectDeadline)
 			is ServerEvent.LobbyUpdated -> onLobbyUpdated(event.lobby)
-			is ServerEvent.RematchStarted -> {
-				val current = onlineMatch
-				if (current == null || !current.startNextRound(event.previousMatchId, event.match)) startOnlineMatch(event.match)
-			}
+			is ServerEvent.RematchStarted -> onRematchStarted(event)
+		}
+	}
+
+	private fun onRematchStarted(event: ServerEvent.RematchStarted) {
+		val current = onlineMatch
+		when {
+			// The voter left the match screen meanwhile: the next round must still reach them.
+			current != null && current.startNextRound(event.previousMatchId, event.match) -> presentStartedMatch(current, StartKind.REMATCH)
+			// The opponent accepted just as the player left: the server seats them in the new round, so the client
+			// follows it (a later update would start it anyway), but announces it instead of reopening the match.
+			current == null && event.previousMatchId in closedMatchIds -> startOnlineMatch(event.match, StartKind.REMATCH_AFTER_LEAVE)
+			else -> startOnlineMatch(event.match)
 		}
 	}
 
@@ -537,7 +645,7 @@ class MinigameController(private val mod: XclipsenIrcBridgeClient) {
 		val game = MinigameCatalog.displayName(invite.gameId)
 		val message = when {
 			wasOutgoing && invite.status == Invite.STATUS_DENIED -> "${invite.to.name} declined your $game invite."
-			wasOutgoing && invite.status == Invite.STATUS_EXPIRED -> "Your $game invite to ${invite.to.name} expired."
+			wasOutgoing && invite.status == Invite.STATUS_EXPIRED -> outgoingExpiredMessage(invite)
 			wasIncoming && invite.status == Invite.STATUS_CANCELLED -> "${invite.from.name} withdrew the $game invite."
 			else -> null
 		}
@@ -564,36 +672,78 @@ class MinigameController(private val mod: XclipsenIrcBridgeClient) {
 		}
 		MinigameSounds.play(MinigameSounds.forOutcome(outcome))
 		chat(Component.literal(text).withStyle(ChatFormatting.WHITE).append(Component.literal(" ")).append(commandButton("[Open]", ChatFormatting.YELLOW, "/xclipsen game", "Open the match")))
+		// Without a world the chat line cannot show (the match ran on while the player was on the title screen).
+		if (!inWorld(Minecraft.getInstance())) {
+			snapshot.matchId?.let { matchId -> InviteToast.showMatch("result:$matchId", snapshot.gameId, text, "Open it with /xclipsen game in a world", null, null) { true } }
+		}
 	}
 
+	/**
+	 * Drops invites whose expiry passed. Outgoing ones get [InviteExpiry.OUTGOING_GRACE_MILLIS], so the backend's own
+	 * answer normally decides the message; when it never comes (e.g. offline) the sweep tells the inviter itself.
+	 */
 	private fun sweepExpiredInvites(now: Long) {
-		val expired = (incoming.values + outgoing.values).filter { network.clock.toLocal(it.expiresAt) <= now }
-		if (expired.isEmpty()) return
-		expired.forEach { invite ->
+		val expiredIncoming = incoming.values.filter { InviteExpiry.isExpired(network.clock.toLocal(it.expiresAt), outgoing = false, nowMillis = now) }
+		val expiredOutgoing = outgoing.values.filter { InviteExpiry.isExpired(network.clock.toLocal(it.expiresAt), outgoing = true, nowMillis = now) }
+		if (expiredIncoming.isEmpty() && expiredOutgoing.isEmpty()) return
+		expiredIncoming.forEach { invite ->
 			incoming.remove(invite.inviteId)
+			emit(Event.InviteResolved(invite.copy(status = Invite.STATUS_EXPIRED)))
+		}
+		expiredOutgoing.forEach { invite ->
 			outgoing.remove(invite.inviteId)
 			emit(Event.InviteResolved(invite.copy(status = Invite.STATUS_EXPIRED)))
 		}
 		emit(Event.StateChanged)
+		expiredOutgoing.forEach { notify(outgoingExpiredMessage(it)) }
 	}
+
+	private fun outgoingExpiredMessage(invite: Invite): String = "Your ${MinigameCatalog.displayName(invite.gameId)} invite to ${invite.to.name} expired."
 
 	private fun applyConnectionConfig() {
 		val config = mod.config()
 		val credential = mod.modBackendCredential()
 		credentialPresent = !credential.isNullOrBlank()
-		val endpoint = if (config.minigamesOnline && credential != null && credentialPresent) {
+		val wanted = config.minigamesOnline && credential != null && credentialPresent
+		// Away (no world loaded for a while): offline, so the backend closes the lobby and ends pending invites.
+		val endpoint = if (wanted && credential != null && !awayTracker.away) {
 			MinigameNetwork.Endpoint(activeModBackendBaseUrl(config) + MinigameProtocol.API_PATH, credential, modVersion())
 		} else {
 			null
 		}
 		if (endpoint == null && networkState != MinigameNetwork.State.STOPPED) {
 			clearOnlineState(dropMatch = false)
+			// A running match keeps the away tracker online, so this only leaves one when online play was turned off.
+			leaveRunningMatch(turnedOff = !config.minigamesOnline)
 			networkState = MinigameNetwork.State.STOPPED
 			connectionDetail = null
 			retryAtMillis = null
 		}
 		network.configure(endpoint)
 		updateConnectionState()
+	}
+
+	/**
+	 * Online play stopped during a running match: without a connection the backend forfeits it after its grace
+	 * period. The match is marked cancelled here (no zombie ACTIVE match that `/xclipsen game` keeps reopening and
+	 * that can neither be played nor resigned) and the player is told; coming back online in time resumes it.
+	 * With [credentialRejected] the backend refused the mod credential (revoked, expired or unlinked): it has
+	 * already ended this player's session and resigned the match, so there is nothing to come back to.
+	 */
+	private fun leaveRunningMatch(turnedOff: Boolean, credentialRejected: Boolean = false) {
+		val match = onlineMatch?.takeIf { it.snapshot.status == MatchStatus.ACTIVE } ?: return
+		val snapshot = match.snapshot
+		val game = MinigameCatalog.displayName(snapshot.gameId)
+		val opponent = snapshot.opponent?.name ?: "your opponent"
+		val cause = if (turnedOff) "Online minigames were turned off" else "Online play stopped"
+		val message = if (credentialRejected) {
+			"Your account link is no longer accepted, so your $game match against $opponent ended. Use /xclipsen link to play online again."
+		} else {
+			"$cause, so you left your $game match against $opponent. It counts as a loss unless you come back online right away."
+		}
+		pendingPresent = null
+		match.markCancelled(message)
+		notify(message, error = true)
 	}
 
 	private fun clearOnlineState(dropMatch: Boolean) {
@@ -627,7 +777,7 @@ class MinigameController(private val mod: XclipsenIrcBridgeClient) {
 	}
 
 	/** Why online actions cannot work right now, or null when they may (they still fail cleanly when offline). */
-	private fun onlineProblem(): String? = when (connectionState) {
+	fun onlineProblem(): String? = when (connectionState) {
 		ConnectionState.DISABLED -> "Online minigames are off. Enable the Minigames module in the ClickGUI (MISC)."
 		ConnectionState.NOT_LINKED -> connectionDetail ?: "Link your account with /xclipsen link to play online."
 		else -> null
@@ -692,6 +842,18 @@ class MinigameController(private val mod: XclipsenIrcBridgeClient) {
 		}
 
 	private fun currentScreen(): Screen? = Minecraft.getInstance().gui.screen()
+
+	private fun inWorld(client: Minecraft): Boolean = client.level != null && client.player != null
+
+	private fun screenKind(screen: Screen?): MatchStartPolicy.ScreenKind = when (screen) {
+		null -> MatchStartPolicy.ScreenKind.NONE
+		is MinigameUiScreen -> MatchStartPolicy.ScreenKind.MINIGAME
+		is TitleScreen, is JoinMultiplayerScreen -> MatchStartPolicy.ScreenKind.IDLE_MENU
+		else -> MatchStartPolicy.ScreenKind.OTHER
+	}
+
+	/** Why a match is presented: it started, the voter's rematch began, or the opponent accepted as the player left. */
+	private enum class StartKind { NEW, REMATCH, REMATCH_AFTER_LEAVE }
 
 	/** The backend accepts up to 32 characters of `A-Z a-z 0-9 . _ + -` as client version. */
 	private fun modVersion(): String = FabricLoader.getInstance().getModContainer(MOD_ID)
@@ -766,6 +928,9 @@ class MinigameController(private val mod: XclipsenIrcBridgeClient) {
 			networkState = state
 			connectionDetail = detail
 			this@MinigameController.retryAtMillis = retryAtMillis
+			// The backend ends a session whose credential was revoked or unlinked (resigning its match) and then
+			// rejects the credential; polling stops, so no event would ever end the match here.
+			if (state == MinigameNetwork.State.REJECTED) leaveRunningMatch(turnedOff = false, credentialRejected = true)
 			updateConnectionState()
 			emit(Event.StateChanged)
 		}

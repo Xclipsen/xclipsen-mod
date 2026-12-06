@@ -160,6 +160,27 @@ class MinigameProtocolTest {
 	}
 
 	@Test
+	fun parsesTheExpiryReasonOfMatchClosed() {
+		val batch = assertNotNull(
+			MinigameProtocol.parseEvents(
+				json(
+					"""
+					{"cursor":2,"events":[
+					 {"id":1,"type":"match.closed","data":{"matchId":"$UUID_M","seat":1,"reason":"expired"},"at":1},
+					 {"id":2,"type":"match.closed","data":{"matchId":"$UUID_M","seat":1,"reason":"Not A Reason!"},"at":2}
+					]}
+					""",
+				),
+			),
+		)
+		val (expired, junk) = batch.events.map { assertIs<ServerEvent.MatchClosed>(MinigameProtocol.parseEvent(it)) }
+		assertTrue(expired.expired)
+		assertEquals(1, expired.seat)
+		assertNull(junk.reason, "an invalid reason is dropped")
+		assertFalse(junk.expired)
+	}
+
+	@Test
 	fun parsesResyncAndRequiresItsSnapshot() {
 		val resync = assertNotNull(
 			MinigameProtocol.parseEvents(json("""{"resync":true,"cursor":40,"events":[],"serverTime":5,"snapshot":{"match":null,"invites":{"incoming":[],"outgoing":[]},"lobby":null}}""")),

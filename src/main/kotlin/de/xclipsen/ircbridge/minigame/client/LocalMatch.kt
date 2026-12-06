@@ -14,9 +14,10 @@ import kotlin.random.Random
 
 /**
  * A game against the computer. The rules run on the client thread (they are cheap); the AI runs on [aiRunner]
- * and its move is applied through [clientExecutor]. [generation] invalidates AI work of an earlier game, so a
- * result that arrives after a resign, rematch or close is dropped. The player is always seat 0; every rematch
- * swaps the starting seat. All public methods must be called on the client thread.
+ * and its move is applied through [clientExecutor]. [generation] invalidates AI work of an earlier game: a queued
+ * task of an old game does nothing, a running search is cancelled through its budget, the thinking delay is cut
+ * short, and a result that still arrives after a resign, rematch or close is dropped. The player is always seat 0;
+ * every rematch swaps the starting seat. All public methods must be called on the client thread.
  */
 class LocalMatch<S : Any, A : Any>(
 	val gameId: String,
@@ -59,6 +60,8 @@ class LocalMatch<S : Any, A : Any>(
 	private var lastAction: JsonObject? = null
 	private var lastActionSeat: Int? = null
 	private var notice: MatchNotice? = null
+	// Written only on the client thread; the AI worker reads it to abandon work of an earlier game.
+	@Volatile
 	private var generation = 0L
 	private var aiInFlight = false
 	private var started = false
@@ -167,23 +170,18 @@ class LocalMatch<S : Any, A : Any>(
 		val requestState = state
 		// A move chosen while only the computer could act is public; in simultaneous phases (hidden choices) it is not.
 		val sequential = rules.actors(requestState) == listOf(COMPUTER_SEAT)
+		val stale = { generation != requestGeneration }
 		val accepted = aiRunner.submit {
+			// Queued work of a game that was resigned, restarted or closed meanwhile must not hold up the worker.
+			if (stale()) return@submit
 			val startedAt = timing.clock()
 			val choice = try {
-				ai.chooseAction(requestState, COMPUTER_SEAT, difficulty, aiRandom, timing.budget(difficulty))
+				ai.chooseAction(requestState, COMPUTER_SEAT, difficulty, aiRandom, timing.budget(difficulty).cancelledWhen(stale))
 			} catch (exception: RuntimeException) {
 				LOGGER.warn("Computer player of {} failed; it plays a random move instead.", gameId, exception)
 				null
 			}
-			val remaining = timing.minThinkingMillis - (timing.clock() - startedAt)
-			if (remaining > 0L) {
-				try {
-					Thread.sleep(remaining)
-				} catch (_: InterruptedException) {
-					Thread.currentThread().interrupt()
-					return@submit
-				}
-			}
+			if (!waitForMinimumThinking(startedAt, stale)) return@submit
 			try {
 				clientExecutor.execute { onComputerMove(requestGeneration, requestRevision, choice, sequential) }
 			} catch (_: RejectedExecutionException) {
@@ -191,6 +189,23 @@ class LocalMatch<S : Any, A : Any>(
 			}
 		}
 		if (!accepted) onComputerMove(requestGeneration, requestRevision, null, sequential)
+	}
+
+	/** Pads a fast decision to the visible minimum; returns false when the game moved on (or the worker stops) meanwhile. */
+	private fun waitForMinimumThinking(startedAt: Long, stale: () -> Boolean): Boolean {
+		var remaining = timing.minThinkingMillis - (timing.clock() - startedAt)
+		while (remaining > 0L) {
+			if (stale()) return false
+			val slice = remaining.coerceAtMost(THINKING_POLL_MILLIS)
+			try {
+				Thread.sleep(slice)
+			} catch (_: InterruptedException) {
+				Thread.currentThread().interrupt()
+				return false
+			}
+			remaining -= slice
+		}
+		return !stale()
 	}
 
 	private fun onComputerMove(requestGeneration: Long, requestRevision: Long, choice: A?, sequential: Boolean) {
@@ -252,7 +267,9 @@ class LocalMatch<S : Any, A : Any>(
 			difficulty = difficulty,
 			opponentLeft = false,
 			options = options.deepCopy(),
-			thinking = active && aiInFlight,
+			// Only while the player waits for the computer: in simultaneous phases (Rock Paper Scissors, Battleship
+			// setup) the player may act while the computer decides, so the status line must say it is their turn.
+			thinking = active && aiInFlight && HUMAN_SEAT !in actors,
 			notice = notice,
 		)
 	}
@@ -261,6 +278,8 @@ class LocalMatch<S : Any, A : Any>(
 		const val HUMAN_SEAT = 0
 		const val COMPUTER_SEAT = 1
 		const val MIN_THINKING_MILLIS = 350L
+		/** How often the thinking delay checks whether its game is still current. */
+		private const val THINKING_POLL_MILLIS = 25L
 		private const val AI_SEED_SALT = 0x5DEECE66DL
 		private val LOGGER = LoggerFactory.getLogger("xclipsen_minigames")
 	}

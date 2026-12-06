@@ -7,6 +7,7 @@ import de.xclipsen.ircbridge.XclipsenControlRenderer
 import de.xclipsen.ircbridge.XclipsenMotion
 import de.xclipsen.ircbridge.XclipsenScreenChrome
 import de.xclipsen.ircbridge.XclipsenUiTokens
+import de.xclipsen.ircbridge.minigame.client.BoardView
 import de.xclipsen.ircbridge.minigame.client.MatchHandle
 import de.xclipsen.ircbridge.minigame.client.MatchMode
 import de.xclipsen.ircbridge.minigame.client.MatchSnapshot
@@ -16,16 +17,21 @@ import de.xclipsen.ircbridge.minigame.client.MinigameSounds
 import de.xclipsen.ircbridge.minigame.client.MinigameUiScreen
 import de.xclipsen.ircbridge.minigame.client.VersusGameDefinition
 import net.minecraft.client.gui.GuiGraphicsExtractor
+import net.minecraft.client.gui.components.AbstractWidget
 import net.minecraft.client.gui.components.EditBox
 import net.minecraft.client.gui.screens.Screen
 import net.minecraft.client.input.KeyEvent
 import net.minecraft.client.input.MouseButtonEvent
 import net.minecraft.network.chat.Component
+import java.util.WeakHashMap
 
 /**
  * The shared screen of every versus game: header, player bar with turn clock, the game's [BoardView] centred in
  * the remaining space, a status line and the footer actions. The board only renders and turns input into actions;
  * this screen submits them through the [MatchHandle] and keeps every text up to date.
+ *
+ * Keyboard: the board owns the keys. Enter, Space and keypad Enter press a footer button only while it shows the
+ * keyboard focus (reached with Tab, where Resign comes last); opening the screen focuses nothing.
  */
 class MatchScreen(
 	private val parent: Screen?,
@@ -33,7 +39,7 @@ class MatchScreen(
 	private val handle: MatchHandle,
 	private val definition: VersusGameDefinition<*, *>,
 ) : Screen(Component.literal(definition.displayName)), MinigameUiScreen {
-	private val board = definition.createBoard()
+	private val board = boardFor(handle, definition)
 	private val playerBar = MatchPlayerBar()
 	private val listener = MinigameController.Listener(::onEvent)
 
@@ -58,6 +64,10 @@ class MatchScreen(
 	private var resignArmedAt = 0L
 	private var leaving = false
 
+	// Selection keys pressed and not released yet. Key repeats arrive as presses too, and a held Enter must not arm
+	// and then confirm Resign once the repeat delay passes the minimum gap.
+	private val heldSelectionKeys = HashSet<Int>(4)
+
 	private lateinit var resignButton: XclipsenChipButton
 	private lateinit var rematchButton: XclipsenChipButton
 	private lateinit var hubButton: XclipsenChipButton
@@ -66,6 +76,8 @@ class MatchScreen(
 
 	/** The screen to return to; a match screen never returns to another match screen. */
 	internal val returnScreen: Screen? get() = parent
+
+	override fun showsMatch(handle: MatchHandle): Boolean = handle === this.handle
 
 	override fun init() {
 		super.init()
@@ -88,13 +100,19 @@ class MatchScreen(
 		hubButton = addRenderableWidget(
 			XclipsenChipButton.text("Hub", tooltip = "Back to the Minigame Hub; a running game keeps going.") { openHub() },
 		)
+		// Tab reaches Rematch and Hub before Resign.
+		resignButton.tabOrderGroup = 1
 		layoutAll()
 		sync(handle.snapshot, playSounds = false)
 	}
 
+	// Vanilla focuses the first button when the screen opens after keyboard use; here Enter and Space start on the board.
+	override fun setInitialFocus() = Unit
+
 	override fun added() {
 		super.added()
 		controller.addListener(listener)
+		heldSelectionKeys.clear()
 	}
 
 	override fun removed() {
@@ -140,6 +158,8 @@ class MatchScreen(
 
 	override fun mouseClicked(click: MouseButtonEvent, doubled: Boolean): Boolean {
 		if (super.mouseClicked(click, doubled)) return true
+		// A click beside the footer returns the keyboard to the board: a button clicked earlier must not take Enter.
+		clearFocus()
 		val action = board.mouseClicked(click.x(), click.y(), click.button(), snapshot) ?: return false
 		submit(action)
 		return true
@@ -147,15 +167,32 @@ class MatchScreen(
 
 	override fun keyPressed(input: KeyEvent): Boolean {
 		val key = input.key()
-		if (!input.isEscape && key != InputConstants.KEY_TAB && focused !is EditBox) {
-			val action = board.keyPressed(key, snapshot)
-			if (action != null) {
-				submit(action)
-				return true
-			}
-			if (board.consumesKey(key, snapshot)) return true
+		if (input.isEscape || key == InputConstants.KEY_TAB || focused is EditBox) return super.keyPressed(input)
+		val repeated = input.isSelection && !heldSelectionKeys.add(key)
+		// Only a fresh press reaches a footer button; a repeat of a held key is swallowed there.
+		if (input.isSelection && footerHasKeyboardFocus()) return repeated || super.keyPressed(input)
+		// The board answers keyPressed before consumesKey (Ultimate Tic-Tac-Toe relies on that order).
+		val action = board.keyPressed(key, snapshot)
+		if (action != null || board.consumesKey(key, snapshot)) {
+			// Steering or playing on the board takes the keyboard back from a footer button.
+			clearFocus()
+			action?.let(::submit)
+			return true
 		}
+		// A button that holds the focus only from a click shows no focus, so Enter and Space do not press it.
+		if (input.isSelection) return false
 		return super.keyPressed(input)
+	}
+
+	override fun keyReleased(input: KeyEvent): Boolean {
+		heldSelectionKeys.remove(input.key())
+		return super.keyReleased(input)
+	}
+
+	/** A footer button shows the keyboard focus, exactly when the shared chip renderer draws its focus ring. */
+	private fun footerHasKeyboardFocus(): Boolean {
+		val button = focused as? AbstractWidget ?: return false
+		return button.visible && button.active && minecraft.lastInputType.isKeyboard
 	}
 
 	private fun submit(action: JsonObject) {
@@ -252,7 +289,7 @@ class MatchScreen(
 
 	private fun resignLabel(): String = when {
 		snapshot.finished -> "Leave"
-		XclipsenMotion.now() - resignArmedAt < RESIGN_CONFIRM_MILLIS -> "Confirm?"
+		XclipsenMotion.now() - resignArmedAt < MatchPresentation.RESIGN_CONFIRM_MILLIS -> "Confirm?"
 		else -> "Resign"
 	}
 
@@ -264,12 +301,14 @@ class MatchScreen(
 			return
 		}
 		val now = XclipsenMotion.now()
-		if (now - resignArmedAt < RESIGN_CONFIRM_MILLIS) {
-			resignArmedAt = 0L
-			handle.resign()
-			sync(handle.snapshot, playSounds = true)
-		} else {
-			resignArmedAt = now
+		when (MatchPresentation.resignPress(now, resignArmedAt)) {
+			MatchPresentation.ResignPress.ARM -> resignArmedAt = now
+			MatchPresentation.ResignPress.IGNORE -> Unit
+			MatchPresentation.ResignPress.CONFIRM -> {
+				resignArmedAt = 0L
+				handle.resign()
+				sync(handle.snapshot, playSounds = true)
+			}
 		}
 	}
 
@@ -279,7 +318,14 @@ class MatchScreen(
 
 	private companion object {
 		const val THINKING_STEP_MILLIS = 400L
-		const val RESIGN_CONFIRM_MILLIS = 3_000L
 		const val RESULT_START_SCALE = 0.8f
+
+		/**
+		 * Boards by match, so UI state in progress (e.g. Battleship's fleet placement) survives leaving the match
+		 * screen for the hub and coming back. The keys are weak: a board is dropped together with its match handle.
+		 */
+		val boards = WeakHashMap<MatchHandle, BoardView>()
+
+		fun boardFor(handle: MatchHandle, definition: VersusGameDefinition<*, *>): BoardView = boards.getOrPut(handle) { definition.createBoard() }
 	}
 }

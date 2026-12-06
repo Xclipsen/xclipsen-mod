@@ -257,6 +257,53 @@ class OnlineMatchTest {
 	}
 
 	@Test
+	fun doubleClickedRematchSendsOneVoteAndNoStaleNotice() {
+		val match = newMatch(data(revision = 7L, status = MatchStatus.FINISHED, result = MatchResult(null, true, MatchResult.REASON_DRAW), rematchVotes = listOf(1)))
+		match.rematch()
+		match.rematch()
+		assertEquals(1, transport.calls.size, "the second click waits for the first vote")
+		val vote = transport.calls.single()
+		vote.callback(CallResult.Success(data(matchId = MATCH_B, round = 2)))
+		assertEquals(MATCH_B, match.snapshot.matchId)
+		// A stray answer for the old match (e.g. a duplicate request) arrives after the new round started.
+		vote.callback(CallResult.Failure("A rematch is no longer possible.", code = "rematch_unavailable", status = 409))
+		assertEquals(MATCH_B, match.snapshot.matchId)
+		assertNull(match.snapshot.notice, "a failure about the old match must not show on the new round")
+	}
+
+	@Test
+	fun failedRematchVoteCanBeRetried() {
+		val match = newMatch(data(revision = 7L, status = MatchStatus.FINISHED, result = MatchResult(0, false, MatchResult.REASON_WIN)))
+		match.rematch()
+		transport.calls.single().callback(CallResult.Failure("The minigame server is not reachable.", retryable = true))
+		assertNotNull(match.snapshot.notice, "a failure for the current match is shown")
+		match.rematch()
+		assertEquals(2, transport.calls.size, "the vote can be sent again once the first one failed")
+	}
+
+	@Test
+	fun resignReportsTheBackendResult() {
+		val match = newMatch()
+		val results = mutableListOf<CallResult<Unit>>()
+		match.resign { results += it }
+		assertTrue(results.isEmpty(), "nothing is reported before the backend answered")
+		val call = transport.calls.single()
+		assertEquals("resign", call.kind)
+		call.callback(CallResult.Failure("Too many requests.", code = "rate_limited", status = 429))
+		assertEquals(listOf<CallResult<Unit>>(CallResult.Failure("Too many requests.", code = "rate_limited", status = 429)), results)
+		assertEquals(MatchStatus.ACTIVE, match.snapshot.status)
+
+		match.resign { results += it }
+		transport.calls.last().callback(CallResult.Success(data(revision = 2L, status = MatchStatus.FINISHED, result = MatchResult(1, false, MatchResult.REASON_RESIGN))))
+		assertEquals(CallResult.Success(Unit), results.last())
+		assertEquals(SeatOutcome.LOST, match.snapshot.myOutcome)
+
+		match.resign { results += it }
+		assertTrue(results.last() is CallResult.Failure, "a finished match cannot be resigned")
+		assertEquals(2, transport.calls.size)
+	}
+
+	@Test
 	fun noRematchOnceTheOpponentLeft() {
 		val match = newMatch(data(status = MatchStatus.FINISHED, result = MatchResult(1, false, MatchResult.REASON_RESIGN)))
 		match.closedBy(1)
@@ -268,6 +315,28 @@ class OnlineMatchTest {
 		val fromSnapshot = newMatch(data(status = MatchStatus.FINISHED, result = MatchResult(1, false, MatchResult.REASON_RESIGN)))
 		fromSnapshot.accept(data(revision = 2L, status = MatchStatus.FINISHED, result = MatchResult(1, false, MatchResult.REASON_RESIGN), closedSeats = listOf(1)))
 		assertTrue(fromSnapshot.snapshot.opponentLeft)
+	}
+
+	@Test
+	fun expiredMatchEndsTheRematchWithoutBlamingTheOpponent() {
+		// The backend's 10-min retention sends match.closed {seat: other seat, reason: "expired"}.
+		val match = newMatch(data(revision = 7L, status = MatchStatus.FINISHED, result = MatchResult(0, false, MatchResult.REASON_WIN), rematchVotes = listOf(0)))
+		match.closedBy(1, expired = true)
+		assertTrue(match.snapshot.rematchExpired)
+		assertTrue(match.snapshot.opponentLeft, "a rematch is no longer possible")
+		match.rematch()
+		assertTrue(transport.calls.isEmpty())
+		assertEquals("This match expired, so a rematch is not possible.", match.snapshot.notice?.message)
+
+		// A missed expiry notice: the vote answers 404, after which the button is unavailable too.
+		val missed = newMatch(data(revision = 7L, status = MatchStatus.FINISHED, result = MatchResult(0, false, MatchResult.REASON_WIN)))
+		missed.rematch()
+		transport.calls.single().callback(CallResult.Failure("Match not found.", code = "match_not_found", status = 404))
+		assertTrue(missed.snapshot.rematchExpired)
+		assertNotNull(missed.snapshot.notice)
+
+		assertTrue(missed.startNextRound(MATCH_A, data(matchId = MATCH_B, round = 2)))
+		assertFalse(missed.snapshot.rematchExpired, "a new round starts fresh")
 	}
 
 	@Test

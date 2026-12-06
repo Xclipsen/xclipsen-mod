@@ -13,8 +13,6 @@ import de.xclipsen.ircbridge.minigame.ui.BoardPainter
 import net.minecraft.client.Minecraft
 import net.minecraft.client.gui.Font
 import net.minecraft.client.gui.GuiGraphicsExtractor
-import net.minecraft.client.gui.components.AbstractWidget
-import net.minecraft.client.gui.screens.Screen
 import kotlin.math.floor
 
 /**
@@ -25,10 +23,7 @@ import kotlin.math.floor
  * Once the game is won, the winner's boxes glow in a wave and the loser's are veiled.
  * Keys: arrows or WASD move a line cursor, R turns it between horizontal and vertical, Enter or Space draws.
  */
-class DotsAndBoxesBoard internal constructor(
-	/** The screen whose footer buttons share the keyboard with the board; tests, which run without a game, pass none. */
-	private val screen: () -> Screen? = { Minecraft.getInstance().gui.screen() },
-) : BoardView {
+class DotsAndBoxesBoard : BoardView {
 	private val layout = DotsAndBoxesLayout()
 	private val painter = DotsAndBoxesPainter(layout)
 	private val cursor = DotsAndBoxesCursor()
@@ -167,20 +162,13 @@ class DotsAndBoxesBoard internal constructor(
 	private fun pointerLine(mouseX: Int, mouseY: Int, view: DotsAndBoxesView): Int = layout.lineAt(mouseX + 0.5, mouseY + 0.5, view)
 
 	/**
-	 * Enter and Space draw while the keyboard cursor is out and no footer button holds the focus, also during the
-	 * opponent's turn, so an early Enter never presses a button such as Resign. A button reached with Tab keeps them.
+	 * Enter and Space draw while the keyboard cursor is out; during the opponent's turn the board still keeps them.
+	 * The match screen hands them to a footer button only while that button shows the keyboard focus.
 	 */
-	private fun ownsDrawKey(): Boolean = keyboardAim && !widgetFocused()
-
-	private fun widgetFocused(): Boolean {
-		val focused = screen()?.focused as? AbstractWidget ?: return false
-		return focused.visible && focused.active
-	}
+	private fun ownsDrawKey(): Boolean = keyboardAim
 
 	/** The first key only brings the cursor out (where the mouse pointed, else where it was); later keys move it. */
 	private inline fun steer(geometry: DotsAndBoxesGeometry, change: () -> Unit) {
-		// Steering takes the keyboard back from a footer button reached with Tab, so Enter draws again.
-		screen()?.focused = null
 		val now = XclipsenMotion.now()
 		if (!keyboardAim) {
 			keyboardAim = true

@@ -91,9 +91,9 @@ internal class UltimateTicTacToeInput {
 	}
 
 	/**
-	 * Keys the board keeps from the screen's focus navigation. Enter and Space only while the cursor is shown, so a
-	 * focused footer button still reacts to them otherwise. The screen asks after [key] ran, so the answer must not
-	 * depend on state that [key] just changed (Backspace clears [boardChosen]).
+	 * Keys the board keeps from the screen's focus navigation. Enter and Space only while the cursor is shown (the
+	 * screen gives them to a footer button only while it shows the keyboard focus). The screen asks after [key] ran,
+	 * so the answer must not depend on state that [key] just changed (Backspace clears [boardChosen]).
 	 */
 	fun consumes(keyCode: Int, canAct: Boolean): Boolean = when {
 		digitFor(keyCode) >= 0 || stepX(keyCode) != 0 || stepY(keyCode) != 0 -> true

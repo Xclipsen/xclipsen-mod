@@ -35,7 +35,7 @@ internal class MatchPlayerBar {
 	private var clockColor = XclipsenUiTokens.ACCENT
 	private var clockVisible = false
 
-	// The bar compares the remaining time with the length of the turn as first seen.
+	// Without the server's turn length (turnDurationMillis), the bar compares the remaining time with the turn as first seen.
 	private var trackedDeadline: Long? = null
 	private var trackedSince = 0L
 
@@ -78,8 +78,7 @@ internal class MatchPlayerBar {
 			return
 		}
 		val remaining = deadline - nowMillis
-		val total = (deadline - trackedSince).coerceAtLeast(1L)
-		clockFraction = remaining.toFloat() / total
+		clockFraction = MatchPresentation.clockFraction(remaining, snapshot.turnDurationMillis ?: (deadline - trackedSince))
 		val urgent = snapshot.isMyTurn && remaining < URGENT_MILLIS
 		clockColor = if (urgent) XclipsenUiTokens.TEXT_ERROR else XclipsenUiTokens.ACCENT
 		centerText = MatchPresentation.clock(remaining)

@@ -4,6 +4,10 @@ import com.google.gson.JsonObject
 import de.xclipsen.ircbridge.minigame.core.AiBudget
 import de.xclipsen.ircbridge.minigame.core.Difficulty
 import de.xclipsen.ircbridge.minigame.core.GameAi
+import de.xclipsen.ircbridge.minigame.games.rps.logic.RockPaperScissorsAction
+import de.xclipsen.ircbridge.minigame.games.rps.logic.RockPaperScissorsRules
+import de.xclipsen.ircbridge.minigame.games.rps.logic.RockPaperScissorsState
+import de.xclipsen.ircbridge.minigame.games.rps.logic.RpsChoice
 import de.xclipsen.ircbridge.minigame.games.tictactoe.logic.TicTacToeAction
 import de.xclipsen.ircbridge.minigame.games.tictactoe.logic.TicTacToeAi
 import de.xclipsen.ircbridge.minigame.games.tictactoe.logic.TicTacToeRules
@@ -216,6 +220,106 @@ class LocalMatchTest {
 		client.runAll()
 		assertEquals(3, match.snapshot.round)
 		assertTrue(match.snapshot.board().all { it.isEmpty() }, "the old computer move must not land in the new game")
+	}
+
+	@Test
+	fun queuedTaskOfAnEndedGameDoesNotRunTheComputer() {
+		var calls = 0
+		val counting = object : GameAi<TicTacToeState, TicTacToeAction> {
+			override fun chooseAction(state: TicTacToeState, seat: Int, difficulty: Difficulty, random: Random, budget: AiBudget): TicTacToeAction {
+				calls++
+				return LowestCellAi.chooseAction(state, seat, difficulty, random, budget)
+			}
+		}
+		val match = newMatch(gameAi = counting)
+		match.submit(cell(4)) // round 1: the computer's answer is queued
+		match.resign()
+		match.rematch() // round 2: the computer starts, a second task is queued
+		assertEquals(2, ai.tasks.size)
+		ai.tasks.removeFirst().run()
+		assertEquals(0, calls, "the stale task must not search")
+		assertTrue(client.tasks.isEmpty(), "the stale task must not post a result")
+		computerMoves()
+		assertEquals(1, calls)
+		assertEquals("X", match.snapshot.board()[0], "the current game gets its computer move")
+	}
+
+	@Test
+	fun resignCancelsARunningSearchOnTheWorker() {
+		val worker = AiWorker()
+		val searching = CountDownLatch(1)
+		val returned = CountDownLatch(1)
+		// Searches until its budget expires; the budget itself never runs out, only cancelling can stop it.
+		val endless = object : GameAi<TicTacToeState, TicTacToeAction> {
+			override fun chooseAction(state: TicTacToeState, seat: Int, difficulty: Difficulty, random: Random, budget: AiBudget): TicTacToeAction {
+				searching.countDown()
+				while (!budget.expired()) Thread.onSpinWait()
+				returned.countDown()
+				return LowestCellAi.chooseAction(state, seat, difficulty, random, budget)
+			}
+		}
+		try {
+			val match = LocalMatch(
+				gameId = "tictactoe",
+				rules = TicTacToeRules,
+				ai = endless,
+				difficulty = Difficulty.HARD,
+				options = JsonObject(),
+				players = listOf(MatchPlayer("Steve", MatchPlayer.KIND_MINECRAFT, true), MatchPlayer("Computer", MatchPlayer.KIND_COMPUTER, true)),
+				aiRunner = worker,
+				clientExecutor = client,
+				listener = recorder,
+				timing = LocalMatch.Timing(minThinkingMillis = 10_000L, budget = { AiBudget.unlimited() }),
+				seed = 7L,
+			).also { it.start() }
+			match.submit(cell(4))
+			assertTrue(searching.await(5, TimeUnit.SECONDS), "the search started")
+			val revision = match.snapshot.revision
+			match.resign()
+			assertTrue(returned.await(5, TimeUnit.SECONDS), "the search stopped after the resign")
+			// The worker is single threaded: once this marker ran, the cancelled task (and its thinking delay) is over.
+			val drained = CountDownLatch(1)
+			assertTrue(worker.submit { drained.countDown() })
+			assertTrue(drained.await(2, TimeUnit.SECONDS), "the long thinking delay was skipped")
+			assertTrue(client.tasks.isEmpty(), "nothing was posted for the ended game")
+			assertEquals(revision, match.snapshot.revision)
+		} finally {
+			worker.shutdown()
+		}
+	}
+
+	@Test
+	fun simultaneousPhaseShowsTheTurnNotThinking() {
+		val alwaysRock = object : GameAi<RockPaperScissorsState, RockPaperScissorsAction> {
+			override fun chooseAction(state: RockPaperScissorsState, seat: Int, difficulty: Difficulty, random: Random, budget: AiBudget) =
+				RockPaperScissorsAction(RpsChoice.ROCK)
+		}
+		val match = LocalMatch(
+			gameId = "rps",
+			rules = RockPaperScissorsRules,
+			ai = alwaysRock,
+			difficulty = Difficulty.NORMAL,
+			options = RockPaperScissorsRules.options(3),
+			players = listOf(MatchPlayer("Steve", MatchPlayer.KIND_MINECRAFT, true), MatchPlayer("Computer", MatchPlayer.KIND_COMPUTER, true)),
+			aiRunner = ai,
+			clientExecutor = client,
+			listener = recorder,
+			timing = LocalMatch.Timing(minThinkingMillis = 0L),
+			seed = 3L,
+		).also { it.start() }
+		assertEquals(1, ai.tasks.size, "the computer decides at once")
+		assertTrue(match.snapshot.canAct)
+		assertFalse(match.snapshot.thinking, "the player may choose while the computer decides")
+
+		match.submit(JsonObject().apply { addProperty("choice", "paper") })
+		assertTrue(match.snapshot.thinking, "now the player waits for the computer")
+		assertFalse(match.snapshot.canAct)
+
+		computerMoves()
+		val next = match.snapshot
+		assertEquals(listOf(1, 0), next.view.getAsJsonArray("scores").map { it.asInt })
+		assertTrue(next.canAct)
+		assertFalse(next.thinking, "the next round starts with the player's turn")
 	}
 
 	@Test

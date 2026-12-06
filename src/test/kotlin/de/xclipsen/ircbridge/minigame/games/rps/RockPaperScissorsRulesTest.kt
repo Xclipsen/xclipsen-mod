@@ -5,6 +5,7 @@ import com.google.gson.JsonParser
 import de.xclipsen.ircbridge.minigame.core.CanonicalJson
 import de.xclipsen.ircbridge.minigame.core.GameErrors
 import de.xclipsen.ircbridge.minigame.core.GameOutcome
+import de.xclipsen.ircbridge.minigame.core.check
 import de.xclipsen.ircbridge.minigame.games.rps.logic.RockPaperScissorsAction
 import de.xclipsen.ircbridge.minigame.games.rps.logic.RockPaperScissorsRules
 import de.xclipsen.ircbridge.minigame.games.rps.logic.RockPaperScissorsState
@@ -95,6 +96,21 @@ class RockPaperScissorsRulesTest {
 		}
 		val finished = play(fresh(2), ROCK to SCISSORS, ROCK to SCISSORS)
 		assertEquals(GameErrors.GAME_OVER, rules.validate(finished, 0, RockPaperScissorsAction(ROCK)))
+	}
+
+	/** Same codes as rps.js `validateAction` (and rps.test.js): a second choice is `already_chosen`, even when malformed. */
+	@Test
+	fun secondChoiceGetsAlreadyChosenThroughCheckLikeTheBackend() {
+		val state = choose(fresh(), 0, ROCK)
+		assertEquals(RockPaperScissorsRules.ALREADY_CHOSEN, rules.check(state, 0, json("""{"choice":"paper"}""")))
+		assertEquals(RockPaperScissorsRules.ALREADY_CHOSEN, rules.check(state, 0, json("""{"bogus":1}""")))
+		assertEquals(RockPaperScissorsRules.ALREADY_CHOSEN, rules.check(state, 0, json("{}")))
+		assertEquals(GameErrors.INVALID_ACTION, rules.check(state, 1, json("""{"bogus":1}""")))
+		assertEquals(GameErrors.NOT_YOUR_TURN, rules.check(state, 2, json("""{"choice":"rock"}""")))
+		assertEquals(GameErrors.NOT_YOUR_TURN, rules.check(state, -1, json("""{"choice":"rock"}""")))
+		assertNull(rules.check(state, 1, json("""{"choice":"rock"}""")))
+		val finished = play(fresh(2), ROCK to SCISSORS, ROCK to SCISSORS)
+		assertEquals(GameErrors.GAME_OVER, rules.check(finished, 0, json("""{"choice":"rock"}""")))
 	}
 
 	@Test

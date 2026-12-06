@@ -25,6 +25,10 @@ internal class ScrollArea(private val scrollStep: Int = XclipsenUiTokens.CONTROL
 	var contentHeight = 0
 		private set
 
+	/** Counts finished layout passes, so [guardClick] can tell whether its action laid the area out again. */
+	var layoutGeneration = 0
+		private set
+
 	private val widgets = ArrayList<AbstractWidget>()
 	private val placed = HashSet<AbstractWidget>()
 
@@ -63,6 +67,7 @@ internal class ScrollArea(private val scrollStep: Int = XclipsenUiTokens.CONTROL
 	/** Hides unplaced widgets; returns true when the scroll offset had to change, so the caller lays out again. */
 	fun endLayout(contentHeight: Int): Boolean {
 		this.contentHeight = contentHeight
+		layoutGeneration++
 		for (widget in widgets) widget.visible = widget in placed
 		val clamped = scroll.coerceIn(0, maxScroll)
 		if (clamped == scroll) return false
@@ -114,16 +119,18 @@ internal class ScrollArea(private val scrollStep: Int = XclipsenUiTokens.CONTROL
 
 	/**
 	 * Runs [action] (the screen's click dispatch) so that a click outside the viewport cannot reach the clipped,
-	 * invisible part of a widget in this area.
+	 * invisible part of a widget in this area. When the action laid this area out again (e.g. a click on a game row
+	 * selected another game), that layout already decided which widgets are visible, so nothing is restored.
 	 */
 	inline fun <T> guardClick(x: Double, y: Double, action: () -> T): T {
 		if (contains(x, y)) return action()
 		val hidden = visibleWidgets()
 		hidden.forEach { it.visible = false }
+		val generation = layoutGeneration
 		try {
 			return action()
 		} finally {
-			hidden.forEach { it.visible = true }
+			if (layoutGeneration == generation) hidden.forEach { it.visible = true }
 		}
 	}
 

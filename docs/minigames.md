@@ -117,8 +117,10 @@ enum class Difficulty { EASY, NORMAL, HARD }
 
 Checked in this order: `game_over` (outcome != null) → `not_your_turn` (seat not in actors) →
 `invalid_action` (malformed shape/types/out of range) → `illegal_move` (well-formed but against the rules) →
-game-specific codes allowed after that (e.g. `already_chosen`). Conformance compares validity, and the code
-for `game_over` / `not_your_turn`.
+other game-specific codes after that. A game may report a more specific code instead of `not_your_turn` for a
+seat that cannot act, before the action is parsed: RPS answers `already_chosen` for a seat that already chose
+this round, even for a malformed action (Kotlin: `GameRules.inactiveSeatError`). Conformance compares validity
+and every code except `invalid_action` / `illegal_move`.
 
 ### 3.5 Conformance fixtures
 
@@ -136,7 +138,8 @@ executable form of this section: if the two disagree, the transcript wins and th
 
 All bodies JSON. Errors: HTTP 4xx/5xx with `{code, error}` (English, human readable, short) plus optional extras
 (§4.6). Unknown body keys or query parameters → 400 `invalid_request`; invalid JSON → 400 `invalid_json`;
-bodies over 16 KB → 413 `payload_too_large`.
+bodies over 16 KB → 413 `payload_too_large`. `action` and `options` objects deeper than 16 levels or with more
+than 1000 values → 400 `invalid_request`.
 The old v1 routes (`/api/minigames/register`, `/tictactoe/move`, ...) and `src/services/minigames.js` are removed.
 
 ### 4.1 Auth and identifiers
@@ -148,9 +151,16 @@ The old v1 routes (`/api/minigames/register`, `/tictactoe/move`, ...) and `src/s
 - Every other route except `/games`: `Authorization: Bearer <sessionToken>` (opaque, 20–256 `[A-Za-z0-9_-]`).
   Missing token → 401 `unauthorized`; unknown/replaced/expired token → 401 `invalid_session` → the client opens a
   new session (players offline for 10 min without an active match are dropped).
+- A Minecraft session stays bound to the mod credential that opened it: once the credential expires the token is
+  `invalid_session` at once; once it is revoked or its link removed (bot unlink, `remove-username`) the session ends
+  within 60 s (re-checked on use and every tick, also while only a long poll is open). Ending it resigns an ACTIVE
+  match and starts the normal offline handling; the client's next `/session` then gets 401 `unauthorized`.
 - Web later: `POST /guest-session {name, client?, clientVersion?}` only when env `MINIGAMES_WEB_GUESTS=true`
   (kind `web`, id `web:<uuid>`, display name must be 3-16 `[A-Za-z0-9_]` and is shown with a `web` badge; CORS
-  allowlist env `MINIGAMES_WEB_ORIGINS`). Disabled by default (404).
+  allowlist env `MINIGAMES_WEB_ORIGINS`). Disabled by default (404). Names of Minecraft players are reserved
+  (known to the service, in the stats or linked) → 409 `name_taken`; a plain name in `/invites` never reaches a
+  guest while a Minecraft player of that name is known (guests stay reachable by their `web:` id), and `/stats`
+  prefers the Minecraft player.
 - Ids: Minecraft player id = dashed lowercase UUID, web guest `web:<uuid>`; `matchId`, `inviteId` = UUIDs;
   `requestId` `^[A-Za-z0-9_-]{8,128}$` (chosen by the client); lobby `code` 6 chars from
   `ABCDEFGHJKMNPQRSTUVWXYZ23456789`, accepted case-insensitively. Event ids and cursors are integers.
@@ -186,7 +196,7 @@ Match (always rendered for the receiving seat):
   "players": [{"id":"…","name":"Steve","kind":"minecraft","online":true}, {…}],
   "actors": [1], "turnDeadline": 1765000000000, "turnMs": 60000, "serverTime": 1765000000000,
   "state": { …engine view for yourSeat… },
-  "result": null | {"winnerSeat":0,"draw":false,"reason":"win|draw|resign|timeout|disconnect|error","highlight":…},
+  "result": null | {"winnerSeat":0,"draw":false,"reason":"win|draw|resign|timeout|disconnect|error","highlight":…,"rated":true},
   "rematchVotes": [0], "closedSeats": [1],
   "lastAction": null | {"seat":0,"action":{…},"requestId":"…"} }
 ```
@@ -194,7 +204,10 @@ Match (always rendered for the receiving seat):
   turn clock (UI: remaining fraction = `(turnDeadline - serverNow) / turnMs`).
 - `state` is `null` only for a match CANCELLED with reason `error` (an engine failure); clients keep their last view.
 - `result.reason`: `win`/`draw` from the engine, `resign`, `timeout`, `disconnect`; `error` only with CANCELLED.
-  Both seats away past the grace → CANCELLED, reason `disconnect`, `winnerSeat:null, draw:false` (unrated).
+  If both seats are away (both have a running reconnect grace) when a grace or the turn clock runs out → CANCELLED,
+  reason `disconnect`, `winnerSeat:null, draw:false`.
+- `result.rated`: whether the match counted for stats and Elo (rules in §4.7); always `false` for CANCELLED. An
+  unrated FINISHED match still shows its winner.
 - `rematchVotes`, `closedSeats`: sorted seats. `closedSeats` = seats that left the match screen (after a resync
   the client derives "opponent left" from it).
 - `lastAction`: own action always with `requestId`. The opponent's action is shown only when both seats' views are
@@ -226,7 +239,8 @@ status `OPEN|STARTED|CLOSED|EXPIRED`, `matchId` set when STARTED.
   the snapshot replaces all online state.
 - Types (`type` → `data`): `invite.received {invite}`, `invite.updated {invite}` (ACCEPTED, DENIED, EXPIRED,
   CANCELLED; sent to both sides), `match.started {match}`, `match.updated {match}`, `match.ended {match}`,
-  `match.closed {matchId, seat}`, `action.rejected {matchId, requestId, code, error, match}`,
+  `match.closed {matchId, seat, reason?}` (`reason:"expired"` when the 10-min retention dropped the finished
+  match while this seat still had it open; `seat` is then the other seat), `action.rejected {matchId, requestId, code, error, match}`,
   `presence.changed {matchId, seat, online, reconnectDeadline}` (only to the other seat; also for a finished match
   still on screen, then `reconnectDeadline:null`), `lobby.updated {lobby}` (to the host, when it leaves OPEN),
   `rematch.started {previousMatchId, match}`.
@@ -254,28 +268,55 @@ status `OPEN|STARTED|CLOSED|EXPIRED`, `matchId` set when STARTED.
 - Seats: inviter / lobby host is seat 0. The first starting seat is random; every rematch flips it and `round`+1.
 - Turn clock: `turnMs = engine.turnTimeoutMs?.(state) ?? engine.defaultTurnMs`, `turnDeadline = now + turnMs` after
   every state change; the backend `tick()` (1 s interval) ends the match when it passes: the seat(s) in `actors`
-  lose with reason `timeout` (both missing in a simultaneous phase → draw, reason `timeout`).
+  lose with reason `timeout` (both missing in a simultaneous phase → draw, reason `timeout`). If both seats are
+  away at that moment, the match is CANCELLED instead (see presence).
 - Presence: every authenticated request except `/disconnect` is a heartbeat, and a pending long poll keeps the
   player online; offline after 40 s without one, or at once after `/disconnect`. Going offline: incoming invites
   → EXPIRED, outgoing → CANCELLED, the open lobby → CLOSED, and during an ACTIVE match `presence.changed` to the
-  opponent; after 45 s grace the absent seat loses (reason `disconnect`).
-- Rate limits per player: actions 10/3 s, invites 5/30 s, lobbies (create + join) 5/60 s. Per IP (index.js):
-  `/session` 20/min, everything else 600/min.
+  opponent; after 45 s grace the absent seat loses (reason `disconnect`). A seat only counts as away after the 40 s
+  presence timeout; when both seats are away and any grace or the turn clock runs out, the match is CANCELLED
+  (reason `disconnect`, unrated).
+- Rate limits are keyed on identity first (index.js `DEFAULT_RATE_LIMITS`, 60 s windows, plus the service's
+  per-player buckets): every session-token request 600/min per player; `/session` 20/min per account plus 600/min
+  over all accounts; actions 10/3 s, invites 5/30 s, lobbies (create + join) 5/60 s, rematch votes 5/30 s per
+  player. Per client IP only: `/games` 600/min, `/guest-session` 20/min, and rejected credentials (bad or missing
+  bearer) 60/min, after which the 401 becomes 429. A valid credential or session never depends on an IP bucket,
+  and an unknown session token is always 401 `invalid_session`.
+- Client IP: the socket peer, unless the peer is listed in env `TRUSTED_PROXY_ADDRESSES` (comma separated IPs or
+  CIDR ranges, default empty); then nginx's `X-Real-IP` (else the last `X-Forwarded-For` hop) is used. This also
+  applies to the older link routes. Production: nginx (`api.xclipsen.de`, `bot.xclipsen.de`) sets
+  `X-Real-IP $remote_addr` and proxies to `127.0.0.1:8765`, which reaches the container through docker-proxy, so
+  every request arrives from the compose network gateway (`xclipsen-mod-backend_default`, 172.30.0.0/16,
+  gateway 172.30.0.1 as of 2026-12-06): `TRUSTED_PROXY_ADDRESSES=172.30.0.1`. Port 8765 is published on all
+  interfaces, and direct IPv6 hits also arrive via docker-proxy, so they could spoof the header; bind the port to
+  `127.0.0.1:8765:8765` (or firewall it) before setting the variable. Re-check the gateway if the network is
+  recreated.
 - Stats are persisted in the store (state file, atomic writes): per player and game wins, losses, draws,
   Elo rating (start 1000, K 32), streak, bestStreak, played, lastPlayedAt, and the last known name.
-  Counted for every FINISHED match (not CANCELLED) between two Minecraft players (matches with a web guest are
-  unrated). A draw resets the streak.
+  A FINISHED match (never a CANCELLED one) is rated unless, checked in this order: a seat is a web guest; it ended by
+  `resign`, `timeout` or `disconnect` before each seat made at least one accepted action (an aborted game);
+  both Minecraft accounts are linked to the same Discord user; or the same two players already have 10 rated
+  games in the last 24 h (kept in memory, so a restart resets it). Unrated matches are not stored at all and show
+  `result.rated:false`. A draw resets the streak.
 - Everything else is in memory (a backend restart drops matches; clients resync via 401 → new session).
-  Finished matches are dropped 10 min after the end or once both seats closed them.
+  Finished matches are dropped 10 min after the end or once both seats closed them; a seat that had not closed it
+  yet gets `match.closed` with `reason:"expired"` (so a pending rematch offer ends).
 - Inject `now()` and `rng()` into the service so tests can control time.
 
 ### 4.8 Mod client behaviour (contract side)
 - `MinigameNetwork`: one long-poll thread (`wait=25`), requests on a bounded single-thread executor; 401 →
-  new session and one retry; credential rejected → `NOT_LINKED`; exponential backoff 1 s → 30 s.
+  new session and one retry; credential rejected (only `401 unauthorized` on `/session`; other statuses back
+  off and retry) → `NOT_LINKED`; exponential backoff 1 s → 30 s. The first poll after a new session or a
+  failure uses `wait=0`, so ONLINE is shown as soon as the backend answered.
 - `OnlineMatch`: optimistic pending action confirmed when `lastAction.requestId` matches or the response arrives;
   rejection rolls back and shows `error`; equal revisions are applied (presence), lower ones ignored.
+  `match.closed` with `reason:"expired"` (or a 404 on a rematch vote) ends the rematch offer as "expired", not as
+  "opponent left".
+- A credential rejection (`NOT_LINKED`) during an ACTIVE match ends it locally: the backend ends such a session and
+  resigns its match (§4.1), and polling stops, so no further event would reach the client.
 - `MinigameController`: a `lobby.updated` for an older lobby never clears the current one; matches the player
-  closed locally are never reopened by late events.
+  closed locally are never reopened by late events (a rematch the opponent accepted just as the player left is
+  followed, but only announced).
 
 ### 4.9 Protocol transcript (drift guard)
 - Backend: `node scripts/generate-minigame-protocol-samples.js` plays a scripted session (invites, a full
@@ -448,10 +489,12 @@ object MinigameCatalog { val all: List<MinigameDefinition> }   // registration o
   rejection rolls back and shows the reason.
 - `MinigameNetwork`: long-poll loop (`wait=25`, HTTP timeout 35 s) on its own daemon thread; requests on a
   bounded single-thread executor; connection generation counter invalidates stale callbacks; exponential
-  backoff 1 s → 30 s; 401 → new session. Never on the client thread. Shut down on client stop; disconnect
-  on world leave is NOT required any more (presence is independent of the Minecraft server) — keep the
-  session while the game runs, pause long-poll when `acceptInvites` is off and no match/lobby is active? No:
-  keep polling while linked and the feature is enabled; stop on client shutdown or when disabled.
+  backoff 1 s → 30 s; 401 → new session. Never on the client thread. Shut down on client stop. Presence
+  does not depend on the Minecraft server (server switches keep the session), but the client goes offline
+  (`/disconnect`) once no world has been loaded for 10 s while no minigame screen is open and no online match
+  runs (`AwayTracker`): the backend then closes the lobby and ends pending invites, so nobody can start a match
+  the player cannot see. It starts offline and connects when a world is loaded. Turning online play off during
+  a running match marks it cancelled locally and tells the player (the backend forfeits it after its grace).
 - Connection states shown in the hub: `NOT_LINKED` (no mod credential → hint `/xclipsen link`),
   `CONNECTING`, `ONLINE`, `OFFLINE` (backend unreachable, retrying), `DISABLED`.
 - Config (shared, `BridgeConfig`, full ClickGUI integration as a module "Minigames" in category MISC):
@@ -461,10 +504,13 @@ object MinigameCatalog { val all: List<MinigameDefinition> }   // registration o
   scores, recent opponents (max 8 names).
 - Commands (Brigadier, under `/xclipsen game`): `game` (hub or current match), `game <gameId>` (hub with game
   selected), `game invite <player> <gameId>`, `game accept <inviteId>`, `game deny <inviteId>`,
-  `game join <code>`, `game leave` (resign), `game stats [player]`; plus `/xclipsen dev minigame status`.
+  `game join <code>`, `game leave [confirm]` (resign; an online match first warns and needs `confirm`), `game stats [player]`; plus `/xclipsen dev minigame status`.
 - HUD element id `minigame_match` (plain text with shadow): "Connect Four vs Steve — your turn 0:42" while
   an online match is active and the match screen is closed; sample text for the HUD editor.
 - Invite notification: chat line with clickable `[Accept]` `[Deny]` and (if enabled) a toast.
+- Match start (`MatchStartPolicy`): the match screen opens by itself only over a minigame screen, right after the
+  player joined a lobby or accepted an invite, or over the title screen / server list without a world. During
+  gameplay a match (or a rematch round) is announced instead: chat line with `[Open]`, sound and toast.
 
 ## 7. Testing
 

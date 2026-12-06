@@ -185,6 +185,10 @@ class MinigameNetwork(
 	private fun pollLoop(loopGeneration: Long, target: Endpoint) {
 		val backoff = timing.backoff()
 		var unauthorizedInRow = 0
+		// The session whose /events already answered since the last failure. Until then the backend may hold an
+		// empty poll for the whole wait, so the first poll after a new session or a failure asks with wait=0 and
+		// confirms the connection at once.
+		var confirmed: ActiveSession? = null
 		while (isCurrent(loopGeneration)) {
 			val active = when (val result = ensureSession(loopGeneration, target)) {
 				is SessionResult.Ready -> result.session
@@ -193,6 +197,7 @@ class MinigameNetwork(
 					return
 				}
 				is SessionResult.Failed -> {
+					confirmed = null
 					if (!waitBeforeRetry(loopGeneration, backoff, result.message)) return
 					continue
 				}
@@ -202,13 +207,14 @@ class MinigameNetwork(
 				target,
 				"GET",
 				"/events",
-				MinigameRequests.events(active.cursor, timing.longPollWaitSeconds),
+				MinigameRequests.events(active.cursor, pollWaitSeconds(active === confirmed)),
 				null,
 				active.token,
 				timing.longPollTimeoutMillis,
 			)
 			if (!isCurrent(loopGeneration)) return
 			if (response.status == 401) {
+				confirmed = null
 				invalidateSession(active)
 				unauthorizedInRow++
 				// A session that is rejected right after creation points to a backend problem: slow down.
@@ -217,6 +223,7 @@ class MinigameNetwork(
 			}
 			val batch = if (response.ok) MinigameProtocol.parseEvents(response.body) else null
 			if (batch == null) {
+				confirmed = null
 				val message = response.transportError ?: if (response.ok) MinigameProtocol.INVALID_RESPONSE else MinigameProtocol.parseError(response.status, response.body).message
 				if (!waitBeforeRetry(loopGeneration, backoff, message)) return
 				continue
@@ -224,6 +231,7 @@ class MinigameNetwork(
 			unauthorizedInRow = 0
 			backoff.reset()
 			failures = 0
+			confirmed = active
 			batch.serverTime?.let { clock.recordArrival(it, response.receivedAt) }
 			publishState(loopGeneration, State.ONLINE, null, null)
 			if (session !== active) continue
@@ -232,6 +240,9 @@ class MinigameNetwork(
 			if (batch.events.isNotEmpty()) dispatch(loopGeneration) { listener.onEvents(batch.events) }
 		}
 	}
+
+	/** A full long poll once the session is confirmed; a quick one (0 s) to confirm a new or recovered connection. */
+	private fun pollWaitSeconds(confirmed: Boolean): Int = if (confirmed) timing.longPollWaitSeconds else 0
 
 	/** Publishes OFFLINE with the retry time and sleeps; returns false when the loop should end. */
 	private fun waitBeforeRetry(loopGeneration: Long, backoff: ReconnectBackoff, message: String): Boolean {
@@ -263,7 +274,8 @@ class MinigameNetwork(
 			}
 			return when {
 				response.transportError != null -> SessionResult.Failed(response.transportError)
-				response.status == 401 || response.status == 403 -> SessionResult.Rejected(CREDENTIAL_REJECTED)
+				isCredentialRejection(response) -> SessionResult.Rejected(CREDENTIAL_REJECTED)
+				// Anything else (a proxy's 401 or 403 page, a maintenance page, 5xx) is temporary: back off and retry.
 				!response.ok -> SessionResult.Failed(MinigameProtocol.parseError(response.status, response.body).message)
 				info == null -> SessionResult.Failed(MinigameProtocol.INVALID_RESPONSE)
 				else -> {
@@ -276,6 +288,10 @@ class MinigameNetwork(
 			}
 		}
 	}
+
+	/** Only the backend's own answer to a bad credential (401 `unauthorized`, docs section 4.1) stops reconnecting. */
+	private fun isCredentialRejection(response: HttpOutcome): Boolean =
+		response.status == 401 && MinigameProtocol.parseError(response.status, response.body).code == CREDENTIAL_REJECTED_CODE
 
 	private fun invalidateSession(expired: ActiveSession) {
 		synchronized(sessionLock) {
@@ -324,6 +340,8 @@ class MinigameNetwork(
 				invalidateSession(active)
 				return@repeat
 			}
+			// The backend answered while the poll loop still waits out a backoff: let it confirm the connection now.
+			if (response.ok && published.first == State.OFFLINE) wakeLock.withLock { wakeSignal.signalAll() }
 			response.body?.let { json -> MinigameProtocol.parseServerTime(json)?.let { clock.recordExchange(it, sentAt, response.receivedAt) } }
 			return toCallResult(response)
 		}
@@ -454,6 +472,7 @@ class MinigameNetwork(
 		const val CONNECTION_CHANGED = "The minigame connection changed. Try again."
 		const val UNREACHABLE = "The minigame server is unreachable."
 		const val CREDENTIAL_REJECTED = "Your account link is no longer valid. Use /xclipsen link to link again."
+		private const val CREDENTIAL_REJECTED_CODE = "unauthorized"
 		private const val MAX_QUEUED_REQUESTS = 16
 		private const val MAX_RESPONSE_BYTES = 2 * 1024 * 1024
 		private val GSON = Gson()

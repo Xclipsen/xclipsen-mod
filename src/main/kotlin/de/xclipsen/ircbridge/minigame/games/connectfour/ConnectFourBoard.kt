@@ -144,7 +144,8 @@ class ConnectFourBoard : BoardView {
 		if (snapshot.status != MatchStatus.ACTIVE) return false
 		return when (keyCode) {
 			InputConstants.KEY_LEFT, InputConstants.KEY_RIGHT, InputConstants.KEY_DOWN, InputConstants.KEY_A, InputConstants.KEY_D, InputConstants.KEY_S -> true
-			// Enter and Space only belong to the board while aiming with the keyboard; otherwise they press a focused button.
+			// Enter and Space only belong to the board while aiming with the keyboard (the match screen gives them to a
+			// footer button only while that button shows the keyboard focus).
 			InputConstants.KEY_RETURN, InputConstants.KEY_NUMPADENTER, InputConstants.KEY_SPACE -> keyboardAim && snapshot.canAct
 			else -> numberColumn(keyCode) >= 0
 		}

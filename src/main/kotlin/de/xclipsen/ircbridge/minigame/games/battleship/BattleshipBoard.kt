@@ -19,10 +19,8 @@ import de.xclipsen.ircbridge.minigame.games.battleship.logic.BattleshipRules
 import de.xclipsen.ircbridge.minigame.games.battleship.logic.Ship
 import de.xclipsen.ircbridge.minigame.ui.BoardGrid
 import de.xclipsen.ircbridge.minigame.ui.BoardPainter
-import net.minecraft.client.Minecraft
 import net.minecraft.client.gui.Font
 import net.minecraft.client.gui.GuiGraphicsExtractor
-import net.minecraft.client.gui.components.AbstractWidget
 import kotlin.random.Random
 
 /**
@@ -59,6 +57,10 @@ class BattleshipBoard : BoardView {
 	private var sunkShip: Ship? = null
 	private var sunkOnEnemy = false
 
+	// The fleet in the editor belongs to this round. The board lives as long as its match (not its screen), so a
+	// fleet half placed survives leaving the match screen and coming back; a new round starts empty.
+	private var editorRound = -1
+
 	// Derived once per snapshot (or editor change), never per frame.
 	private var seen: BattleshipView? = null
 	private var hintSnapshot: MatchSnapshot? = null
@@ -79,7 +81,10 @@ class BattleshipBoard : BoardView {
 		val newRound = previous != null && previous.round != current.round
 		val before = seen?.takeIf { previous != null && !newRound }
 		seen = view
-		if (newRound) editor.clear()
+		if (current.round != editorRound) {
+			if (editorRound != -1) editor.clear()
+			editorRound = current.round
+		}
 		if (before == null) resetAnimations() else animate(before, view, XclipsenMotion.now())
 		commentary.update(current, view)
 	}
@@ -93,8 +98,6 @@ class BattleshipBoard : BoardView {
 
 	override fun mouseClicked(mouseX: Double, mouseY: Double, button: Int, snapshot: MatchSnapshot): JsonObject? {
 		keyboard = false
-		// A click outside the footer moves attention to the board: Enter must not press a footer button clicked earlier.
-		releaseWidgetFocus()
 		val view = BattleshipView.of(snapshot)
 		val left = button == InputConstants.MOUSE_BUTTON_LEFT
 		if (view.battle) {
@@ -126,7 +129,7 @@ class BattleshipBoard : BoardView {
 			return null
 		}
 		if (view.battle) {
-			return if (isConfirm(keyCode) && !widgetFocused()) fireAt(pointerCell(layout.enemyGrid, battleCursor), snapshot, view) else null
+			return if (isConfirm(keyCode)) fireAt(pointerCell(layout.enemyGrid, battleCursor), snapshot, view) else null
 		}
 		if (!snapshot.canAct) return null
 		when (keyCode) {
@@ -136,7 +139,7 @@ class BattleshipBoard : BoardView {
 			else -> {
 				val slot = slotForKey(keyCode)
 				if (slot >= 0) select(slot)
-				if (isConfirm(keyCode) && !widgetFocused()) return confirm()
+				if (isConfirm(keyCode)) return confirm()
 			}
 		}
 		return null
@@ -146,7 +149,7 @@ class BattleshipBoard : BoardView {
 		val view = BattleshipView.of(snapshot)
 		if (direction(keyCode) != null) return cursorAvailable(snapshot, view)
 		if (!snapshot.canAct) return false
-		if (isConfirm(keyCode)) return !widgetFocused()
+		if (isConfirm(keyCode)) return true
 		return !view.battle && (keyCode in SETUP_KEYS || slotForKey(keyCode) >= 0)
 	}
 
@@ -394,12 +397,8 @@ class BattleshipBoard : BoardView {
 	private fun cursorAvailable(snapshot: MatchSnapshot, view: BattleshipView): Boolean =
 		if (view.battle) snapshot.status == MatchStatus.ACTIVE else snapshot.canAct
 
-	/**
-	 * The first arrow press only shows the cursor. Steering the board also takes the keyboard focus away from a
-	 * footer button, so Enter fires (or places) instead of pressing that button.
-	 */
+	/** The first arrow press only shows the cursor. */
 	private fun moveCursor(battle: Boolean, step: Int) {
-		releaseWidgetFocus()
 		if (!keyboard) {
 			keyboard = true
 			return
@@ -408,15 +407,6 @@ class BattleshipBoard : BoardView {
 		val x = (cursor % SIZE + stepX(step)).coerceIn(0, SIZE - 1)
 		val y = (cursor / SIZE + stepY(step)).coerceIn(0, SIZE - 1)
 		if (battle) battleCursor = cell(x, y) else setupCursor = cell(x, y)
-	}
-
-	private fun widgetFocused(): Boolean {
-		val focused = Minecraft.getInstance().gui.screen()?.focused as? AbstractWidget ?: return false
-		return focused.visible && focused.active
-	}
-
-	private fun releaseWidgetFocus() {
-		Minecraft.getInstance().gui.screen()?.focused = null
 	}
 
 	// ---- Animation bookkeeping ----

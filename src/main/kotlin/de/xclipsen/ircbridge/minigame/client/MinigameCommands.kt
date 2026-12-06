@@ -10,7 +10,9 @@ import net.fabricmc.fabric.api.client.command.v2.ClientCommands
 import net.fabricmc.fabric.api.client.command.v2.FabricClientCommandSource
 import net.minecraft.ChatFormatting
 import net.minecraft.client.Minecraft
+import net.minecraft.network.chat.ClickEvent
 import net.minecraft.network.chat.Component
+import net.minecraft.network.chat.HoverEvent
 import java.util.Locale
 import java.util.concurrent.CompletableFuture
 
@@ -19,7 +21,10 @@ import java.util.concurrent.CompletableFuture
  * length-checked here before anything reaches the controller or the network.
  */
 class MinigameCommands(private val controller: MinigameController) {
-	fun build(): LiteralArgumentBuilder<FabricClientCommandSource> =
+	/** The online match the last `leave` warning named (client thread only). */
+	private var warnedMatchId: String? = null
+
+	fun build():LiteralArgumentBuilder<FabricClientCommandSource> =
 		ClientCommands.literal("game")
 			.executes { context -> open(context, null) }
 			.then(
@@ -40,7 +45,11 @@ class MinigameCommands(private val controller: MinigameController) {
 					ClientCommands.argument(CODE, StringArgumentType.word()).executes(::join),
 				),
 			)
-			.then(ClientCommands.literal("leave").executes(::leave))
+			.then(
+				ClientCommands.literal("leave")
+					.executes { context -> leave(context, confirmed = false) }
+					.then(ClientCommands.literal("confirm").executes { context -> leave(context, confirmed = true) }),
+			)
 			.then(
 				ClientCommands.literal("stats")
 					.executes { context -> stats(context, null) }
@@ -106,23 +115,54 @@ class MinigameCommands(private val controller: MinigameController) {
 		return 1
 	}
 
-	private fun leave(context: CommandContext<FabricClientCommandSource>): Int {
-		val problem = controller.leaveMatch() ?: run {
-			context.source.sendFeedback(Component.literal("You resigned the match."))
+	/**
+	 * Resigning an online match is a rated loss that cannot be undone, so without `confirm` it only warns (like the
+	 * match screen's two-click resign). A computer match is resigned at once. The result is reported once known.
+	 * A `confirm` (or its chat button) after a warning only resigns the match that warning named: once that one is
+	 * over it resigns nothing, and for another online match it warns again.
+	 */
+	private fun leave(context: CommandContext<FabricClientCommandSource>, confirmed: Boolean): Int {
+		val online = controller.onlineMatch?.snapshot?.takeIf { it.status == MatchStatus.ACTIVE }
+		val warned = warnedMatchId
+		if (online != null && (!confirmed || (warned != null && warned != online.matchId))) {
+			warnedMatchId = online.matchId
+			val opponent = online.opponent?.name?.takeIf { it.isNotBlank() } ?: "your opponent"
+			context.source.sendFeedback(
+				Component.literal("This resigns your online ${MinigameCatalog.displayName(online.gameId)} match against $opponent and counts as a loss. ")
+					.append(
+						Component.literal("[Resign]").withStyle { style ->
+							style.withColor(ChatFormatting.RED)
+								.withClickEvent(ClickEvent.RunCommand(LEAVE_CONFIRM_COMMAND))
+								.withHoverEvent(HoverEvent.ShowText(Component.literal("Resign the match")))
+						},
+					)
+					.append(Component.literal(" or run $LEAVE_CONFIRM_COMMAND.")),
+			)
 			return 1
 		}
+		warnedMatchId = null
+		// The warned match ended meanwhile: a computer game that still runs must not be resigned in its place.
+		if (confirmed && online == null && warned != null) return error(context, "That online match is already over; nothing was resigned.")
+		val problem = controller.leaveMatch { result ->
+			when (result) {
+				is CallResult.Success -> feedback("You resigned the match.")
+				is CallResult.Failure -> feedback("Could not resign: ${result.message}", error = true)
+			}
+		} ?: return 1
 		return error(context, problem)
 	}
 
 	private fun stats(context: CommandContext<FabricClientCommandSource>, playerName: String?): Int {
 		if (playerName != null && !MinigameProtocol.INVITABLE_NAME.matches(playerName)) return error(context, "Player names have 3-16 letters, digits or underscores.")
+		// Known problems (online play off, account not linked) end the command here, before "Fetching…" promises a result.
+		controller.onlineProblem()?.let { return error(context, it) }
+		context.source.sendFeedback(Component.literal("Fetching minigame stats…"))
 		controller.fetchStats(playerName) { result ->
 			when (result) {
 				is CallResult.Success -> statsLines(result.value).forEach { feedback(it) }
 				is CallResult.Failure -> feedback(result.message, error = true)
 			}
 		}
-		context.source.sendFeedback(Component.literal("Fetching minigame stats…"))
 		return 1
 	}
 
@@ -138,9 +178,13 @@ class MinigameCommands(private val controller: MinigameController) {
 
 	private fun suggestPlayers(builder: SuggestionsBuilder): CompletableFuture<Suggestions> {
 		val own = controller.ownName()
+		val prefix = builder.remainingLowerCase
+		// Filter by the typed prefix before capping, so a matching name is never cut off by unrelated tab entries.
 		val tabNames = Minecraft.getInstance().connection?.onlinePlayers.orEmpty().asSequence()
 			.map { it.profile.name() }
 			.filter { MinigameProtocol.INVITABLE_NAME.matches(it) && !it.equals(own, ignoreCase = true) }
+			.filter { it.lowercase(Locale.ROOT).startsWith(prefix) }
+			.sortedBy { it.lowercase(Locale.ROOT) }
 			.take(MAX_TAB_SUGGESTIONS)
 			.toList()
 		return suggest(builder, controller.recentOpponents() + tabNames)
@@ -175,5 +219,6 @@ class MinigameCommands(private val controller: MinigameController) {
 		const val CODE = "code"
 		const val MAX_TAB_SUGGESTIONS = 80
 		const val MAX_ECHO_LENGTH = 32
+		const val LEAVE_CONFIRM_COMMAND = "/xclipsen game leave confirm"
 	}
 }

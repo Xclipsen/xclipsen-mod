@@ -100,7 +100,7 @@ class MemoryBoard : BoardView {
 	}
 
 	// Arrows only steer the table while a game runs; afterwards they move focus between the footer buttons again.
-	// Enter and Space belong to the table only while its cursor shows, so a focused button still reacts to them.
+	// Enter and Space belong to the table only while its cursor shows (a footer button showing the keyboard focus keeps them).
 	override fun consumesKey(keyCode: Int, snapshot: MatchSnapshot): Boolean =
 		snapshot.status == MatchStatus.ACTIVE && (stepX(keyCode) != 0 || stepY(keyCode) != 0 || (isFlipKey(keyCode) && cursorVisible))
 

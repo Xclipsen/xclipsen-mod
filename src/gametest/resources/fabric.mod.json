@@ -18,6 +18,10 @@
       {
         "adapter": "kotlin",
         "value": "de.xclipsen.ircbridge.gametest.MinigameScreenshots"
+      },
+      {
+        "adapter": "kotlin",
+        "value": "de.xclipsen.ircbridge.gametest.OnlineMatchE2e"
       }
     ]
   },
