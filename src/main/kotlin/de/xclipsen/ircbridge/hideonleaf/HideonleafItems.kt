@@ -106,9 +106,17 @@ internal object HideonleafItems {
 		while (observations.size > MAX_OBSERVATIONS) observations.removeFirst()
 	}
 
-	/** The largest recent drop: a regen pulse between click and action bar only makes a drop look smaller. */
-	private fun learnedCost(etherwarp: Boolean): Int? =
-		(if (etherwarp) etherwarpObservations else transmissionObservations).maxOrNull()
+	/**
+	 * The (upper) median of the recent drops, capped at the maximum mana. Not the largest: two clicks within one
+	 * action-bar update learn a double cost, and a cost above the maximum would make the mana wait never end. A regen
+	 * pulse between click and action bar only makes a single drop look smaller, which the median absorbs as well.
+	 */
+	private fun learnedCost(etherwarp: Boolean): Int? {
+		val observations = if (etherwarp) etherwarpObservations else transmissionObservations
+		if (observations.isEmpty()) return null
+		val median = observations.sorted()[observations.size / 2]
+		return if (maxMana > 0) median.coerceAtMost(maxMana) else median
+	}
 
 	/** Whether [stack] is an Aspect of the Void / End (its use click teleports). */
 	fun isAotv(stack: ItemStack): Boolean = AotvItems.isAotv(stack)

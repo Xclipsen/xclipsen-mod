@@ -281,6 +281,12 @@ object SimSettings {
 	val HITS_TO_WIN = int("hitsToWin", Category.FIGHT, 3, 1, 20, "", "Returns needed to catch the Hideonleaf.")
 
 	/**
+	 * Not measured: on Hypixel the "You caught … Hideonleaf Shards!" line can come a while after "Hideonleaf lost the
+	 * fight...". Each win draws a random delay in 0..this (0 sends both in the same tick).
+	 */
+	val SHARD_MESSAGE_DELAY = int("shardMessageDelay", Category.FIGHT, 20, 0, 60, "ticks", "Most ticks between the win line and the shard line (random 0..this).")
+
+	/**
 	 * Measured on Hypixel: the trigger runs every 10 ticks, so the shell opens 5–11 ticks after the jump out of it.
 	 * Standing inside the shell never opens it.
 	 */
@@ -399,7 +405,7 @@ object SimSettings {
 			"hard", "Stress test: 3±2 tick latency, faster bullets, slower trigger, tighter distances, 5 hits, scarce mana and lobbies.", listOf(
 				AUTO_RESPAWN at true, RESPAWN_DELAY at 100, MIN_ACTIVE at 1, MAX_ACTIVE at 3, REVISIT_CHANCE at 0.2, WARP_HUB_DELAY at 40, WARP_GALATEA_DELAY at 80,
 				FIRST_BULLET_DELAY at 40, NEXT_BULLET_DELAY at 20, BULLET_SPEED at 0.3, RETURN_SPEED at 0.25,
-				TOO_EARLY_DISTANCE at 2.5, RETURN_HIT_DISTANCE at 0.6, HITS_TO_WIN at 5, TRIGGER_INTERVAL at 20,
+				TOO_EARLY_DISTANCE at 2.5, RETURN_HIT_DISTANCE at 0.6, HITS_TO_WIN at 5, SHARD_MESSAGE_DELAY at 60, TRIGGER_INTERVAL at 20,
 				MISS_CLOSE_DISTANCE at 6.0, FIGHT_RESET_DISTANCE at 16.0,
 				MANA_REGEN at 0.5,
 				INPUT_LATENCY at 3, INPUT_JITTER at 2,

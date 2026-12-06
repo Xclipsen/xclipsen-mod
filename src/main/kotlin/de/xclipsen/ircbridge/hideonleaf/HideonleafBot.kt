@@ -60,6 +60,8 @@ object HideonleafBot {
 	private enum class State {
 		WARMUP, SELECT, PLANNING, WALK, TELEPORT_PREPARE, TELEPORT_WAIT,
 		ENTER_JUMP, ENTER_TOP, ESCAPE, ESCAPE_WAIT, ESCAPE_SETTLE, FIGHT, LEVITATION, FALL_GUARD,
+		/** A lobby hop waits for the shard line of a kill ([HideonleafRewardGate]). */
+		REWARD_WAIT,
 		HOP_SEND_HUB, HOP_WAIT_HUB, HOP_WAIT_GALATEA,
 	}
 
@@ -119,6 +121,10 @@ object HideonleafBot {
 	private var consecutiveTeleportFailures = 0
 	private var lastProgressMs = 0L
 	private var waitingForMana = false
+	/** Wall clock when the current TELEPORT_PREPARE mana wait began (0 while not waiting), see [MANA_WAIT_MAX_MS]. */
+	private var manaWaitSinceMs = 0L
+	/** Mana waits in this lobby that ran into [MANA_WAIT_MAX_MS]; the second one hops. */
+	private var manaTimeouts = 0
 	/** Feet cell the current plan started from (the from-cell of its first step). */
 	private var planStartCell = EtherwarpRays.NONE
 
@@ -241,6 +247,8 @@ object HideonleafBot {
 	private var fallUp = false
 	private var fallUpYaw = Float.NaN
 	private var fallClicks = 0
+	/** LEVITATION gave up after [LEVITATION_MAX_TICKS] while the effect still runs: do not re-enter it for that effect. */
+	private var levitationGaveUp = false
 	/** Last tick with the levitation effect: falling back from a levitation hit alone is no reason for the guard. */
 	private var lastLevitationTick = Long.MIN_VALUE / 2
 	/**
@@ -263,6 +271,11 @@ object HideonleafBot {
 	private var fightTargetId: UUID? = null
 	/** Bullet clicks of the running fight; win/return messages before the first one are stale (an earlier fight). */
 	private var fightClicks = 0
+	/** Wall clock of the running fight's last bullet click and of the first tick its shulker was missing. */
+	private var fightLastClickMs = 0L
+	private var fightMissingSinceMs = 0L
+	/** The shard line of the running fight already arrived (before its kill was registered). */
+	private var fightShardSeen = false
 	private val bulletDistances = HashMap<Int, Double>()
 	private val bulletReceding = HashMap<Int, Int>()
 	private val bulletClickTicks = HashMap<Int, Long>()
@@ -334,6 +347,15 @@ object HideonleafBot {
 	private var warmupTicks = WARMUP_TICKS
 	private var externalArrival = false
 	private var lobbyServer = ""
+
+	// Rewards: a kill's shard line arrives seconds later; a lobby hop waits for it (REWARD_WAIT).
+	private val rewardGate = HideonleafRewardGate()
+	/** The hop reason REWARD_WAIT holds back. */
+	private var deferredHopReason = ""
+	/** No hop before this wall-clock time: a short human pause after the shard line. */
+	private var rewardLeaveNotBeforeMs = 0L
+	/** runTicks of the last scouting interrupt check ([tickScoutInterrupt]). */
+	private var scoutInterruptCheckTick = Int.MIN_VALUE / 2
 	private var lastSaveMs = 0L
 
 	val needsFastScan: Boolean
@@ -355,6 +377,7 @@ object HideonleafBot {
 		if (!isRunning) return
 		runTicks++
 		stateTicks++
+		expireRewards(System.currentTimeMillis())
 		val player = client.player
 		val level = client.level
 		if (player == null || level == null) {
@@ -398,6 +421,7 @@ object HideonleafBot {
 		}
 		offIslandTicks = 0
 		lobbyTicks++
+		if (lobbyServer.isEmpty() && (state == State.WARMUP || state == State.SELECT)) adoptLobbyServer()
 		if (tickFailsafes(player)) return
 
 		HideonleafWorldSnapshot.tick(level, player.x, player.z)
@@ -410,13 +434,13 @@ object HideonleafBot {
 			HideonleafDebug.changed("levitation", player.hasEffect(MobEffects.LEVITATION)) {
 				"FIGHT levitation=${player.hasEffect(MobEffects.LEVITATION)} at ${HideonleafDebug.xyz(player.x, player.y, player.z)}"
 			}
-		} else if (player.hasEffect(MobEffects.LEVITATION) && state != State.LEVITATION) {
+		} else if (player.hasEffect(MobEffects.LEVITATION) && state != State.LEVITATION && !levitationGaveUp) {
 			HideonleafInput.releaseMovement()
 			HumanRotation.clear()
 			pendingRequest?.cancelled?.set(true)
 			setState(State.LEVITATION, "levitation effect")
 		}
-		if (player.hasEffect(MobEffects.LEVITATION)) lastLevitationTick = HideonleafDebug.tick
+		if (player.hasEffect(MobEffects.LEVITATION)) lastLevitationTick = HideonleafDebug.tick else levitationGaveUp = false
 		// A teleport (the height jumped by more than the motion explains) starts a new fall measurement.
 		val teleported = !fallLastY.isNaN() && abs(player.y - fallLastY - player.deltaMovement.y) > FALL_TELEPORT_JUMP
 		fallLastY = player.y
@@ -434,6 +458,18 @@ object HideonleafBot {
 
 		if (state in OPEN_INTERRUPT_STATES) tickOpenInterrupt(player)
 
+		// A win message of the running fight that arrived while the bot was not in FIGHT (re-engaging, levitating):
+		// the fight is won, whatever state the re-entry is in.
+		if (fightWon && state in WIN_CONSUME_STATES) {
+			val current = target
+			if (current != null && current.id == fightTargetId) {
+				HideonleafDebug.log { "FIGHT win of ${current.key} taken in $state" }
+				finishFight(true)
+				return
+			}
+			fightWon = false
+		}
+
 		when (state) {
 			State.WARMUP -> if (stateTicks >= warmupTicks) setState(State.SELECT, "warmup done after ${stateTicks}t")
 			State.SELECT -> tickSelect(player)
@@ -449,6 +485,7 @@ object HideonleafBot {
 			State.FIGHT -> tickFight(client, player)
 			State.LEVITATION -> tickLevitation(player)
 			State.FALL_GUARD -> tickFallGuard(client, player)
+			State.REWARD_WAIT -> tickRewardWait()
 			else -> Unit
 		}
 		if (isRunning && !isHopping()) {
@@ -496,27 +533,80 @@ object HideonleafBot {
 		if (!isRunning) return
 		val text = message.string
 		HideonleafFailsafe.onChat(text)?.let(::announce)
-		val won = text.contains(WIN_MESSAGE) || (text.contains("You caught") && text.contains("Hideonleaf Shard"))
-		if (!won && !text.contains(RETURN_MESSAGE)) return
-		// Only a fight that has clicked a bullet can be won or count returns: anything else is a late message of an
-		// earlier fight and must neither mark the new shulker as won nor trigger the pre-plan.
-		if ((state != State.FIGHT && state != State.FALL_GUARD) || fightClicks == 0) {
-			HideonleafDebug.log { "FIGHT ${if (won) "won" else "return"} message ignored in $state (fight clicks=$fightClicks, stale): $text" }
+		val kind = HideonleafFightMessages.parse(text) ?: return
+		if (kind == HideonleafFightMessages.Kind.CAUGHT) {
+			onShardMessage(text)
 			return
 		}
-		if (won) {
+		// Only the running fight (bullets clicked, still its shulker) can be won or count returns: anything else is a late
+		// message of an earlier fight and must neither mark the new shulker as won nor trigger the pre-plan. A re-engage
+		// keeps the fight, so a win during the re-entry counts; the fall guard only while it will resume this fight.
+		val running = fightClicks > 0 && fightTargetId != null && target?.id == fightTargetId && !isHopping() &&
+			state != State.REWARD_WAIT && (state != State.FALL_GUARD || fallResume)
+		if (!running) {
+			HideonleafDebug.log { "FIGHT ${if (kind == HideonleafFightMessages.Kind.WIN) "won" else "return"} message ignored in $state (fight clicks=$fightClicks, stale): $text" }
+			return
+		}
+		if (kind == HideonleafFightMessages.Kind.WIN) {
 			fightWon = true
-			HideonleafDebug.log { "FIGHT won message: $text" }
+			HideonleafDebug.log { "FIGHT won message in $state: $text" }
 		} else {
 			fightReturns++
 			HideonleafDebug.log { "FIGHT return #$fightReturns confirmed" }
 		}
 	}
 
+	/**
+	 * "You caught … Hideonleaf Shard": closes the oldest pending reward (in any state, the bot may already be on its way
+	 * to the next Hideonleaf), or arrives right after the running fight's win line, before its kill is registered (the
+	 * next tick). Without a win line it never belongs to the running fight (a late line of an expired earlier kill), and
+	 * it never ends a fight.
+	 */
+	private fun onShardMessage(text: String) {
+		val now = System.currentTimeMillis()
+		val fightJustWon = fightWon && fightClicks > 0 && fightTargetId != null && target?.id == fightTargetId && !isHopping()
+		if (!rewardGate.outstanding && !fightJustWon) {
+			HideonleafDebug.log { "REWARD shard line ignored in $state (no kill pending, fight clicks=$fightClicks): $text" }
+			return
+		}
+		val matched = rewardGate.onCaught(now)
+		rewardLeaveNotBeforeMs = now + Random.nextLong(REWARD_LEAVE_MIN_MS, REWARD_LEAVE_MAX_MS + 1)
+		if (matched == null) {
+			fightShardSeen = true
+			HideonleafDebug.log { "REWARD shard line in $state before the kill of ${target?.key ?: "none"} was registered: $text" }
+			return
+		}
+		val delay = now - matched.killMs
+		HideonleafRunStats.onRewardCaught(delay)
+		if (!matched.won && matched.spot != EtherwarpRays.NONE) HideonleafTargets.markKilled(matched.spot, matched.killMs)
+		HideonleafDebug.log {
+			"REWARD shard line $delay ms after the kill of ${matched.id}${if (matched.won) "" else " (vanished shulker: it was ours)"} in $state; " +
+				"${if (rewardGate.outstanding) "more pending" else "nothing pending"}: $text"
+		}
+	}
+
+	/** Drops pending rewards past their deadline, logged and counted: the real shard delay can be read from these. */
+	private fun expireRewards(nowMs: Long) {
+		if (!rewardGate.outstanding) return
+		for (expired in rewardGate.expire(nowMs)) {
+			LOGGER.info("Hideonleaf REWARD timeout: no shard line {} ms after the kill of {}", nowMs - expired.killMs, expired.id)
+			HideonleafDebug.log { "REWARD timeout: no shard line ${nowMs - expired.killMs} ms after the kill of ${expired.id} (won=${expired.won}) in $state" }
+			if (expired.won) HideonleafRunStats.onRewardTimeout()
+		}
+	}
+
+	private fun resetRewards(why: String) {
+		if (rewardGate.outstanding) HideonleafDebug.log { "REWARD pending rewards dropped: $why" }
+		rewardGate.reset()
+		deferredHopReason = ""
+		rewardLeaveNotBeforeMs = 0L
+	}
+
 	/** World change or disconnect. Hops survive the world change; per-world caches are reset. */
 	fun onWorldChange(disconnect: Boolean) {
 		HideonleafEscapeWorker.onWorldChange()
 		cancelEscapeSearch()
+		if (isRunning) resetRewards("world change")
 		// Also while stopped: a bot started right after a world change still has to wait out the transfer cooldown.
 		if (disconnect) transferCooldown.reset() else transferCooldown.start(System.currentTimeMillis())
 		warpWorldChanged = true
@@ -640,6 +730,7 @@ object HideonleafBot {
 		cancelEscapeSearch()
 		HideonleafEscapeCache.flush()
 		discardPrePlan("stopped")
+		resetRewards("stopped")
 		HideonleafInput.deactivate()
 		HumanRotation.clear()
 		if (AutomationDebug.sink === HideonleafDebug.automationSink) AutomationDebug.sink = null
@@ -680,6 +771,7 @@ object HideonleafBot {
 			"hops=$hopAttempts, hopStreak=$hopStreak, scout=${scoutPhase.name.lowercase(Locale.ROOT)}, bannedEdges=${bannedEdges.size}, " +
 			"learned=${HideonleafTargets.spawnPointCount}, " +
 			"done=${HideonleafTargets.doneShulkers.size}, returns=$fightReturns, reengages=$fightReengages, bulletClicks=$bulletClicks, " +
+			"rewardPending=${if (rewardGate.outstanding) "${rewardGate.remainingMs(System.currentTimeMillis())}ms" else "no"}, " +
 			"snapshot=${HideonleafWorldSnapshot.sectionCount}, swapGuardCancels=${HotbarSwapGuard.cancelledCount}, " +
 			"lastStop=${lastStopReason.ifEmpty { "none" }}, debug=${HideonleafDebug.statusText()}"
 	}
@@ -839,12 +931,24 @@ object HideonleafBot {
 
 	/**
 	 * While scouting, a Hideonleaf coming into tracking range interrupts the walk or the pending hop right away
-	 * (never mid-teleport: a clicked teleport is awaited first).
+	 * (never mid-teleport: a clicked teleport is awaited first). Only one [chooseTarget] would pick (not on a spot
+	 * cooldown, no other player there): an unpickable one would cancel every scout plan again and stall the bot.
+	 * Checked every [SCOUT_INTERRUPT_INTERVAL_TICKS] (the scoring casts a few rays per shulker).
 	 */
 	private fun tickScoutInterrupt(player: LocalPlayer) {
-		if (!scouting || state == State.SELECT || state == State.TELEPORT_WAIT || state == State.FALL_GUARD) return
+		if (!scouting || state == State.SELECT || state == State.TELEPORT_WAIT || state == State.FALL_GUARD || state == State.REWARD_WAIT) return
+		if (runTicks - scoutInterruptCheckTick < SCOUT_INTERRUPT_INTERVAL_TICKS) return
+		scoutInterruptCheckTick = runTicks
 		val visible = ShulkerTracerRenderer.shulkers().any { it.isAlive && !it.isRemoved && it.uuid !in HideonleafTargets.doneShulkers }
 		if (!visible) return
+		val aotv = HideonleafItems.findAotv(player) ?: return
+		val candidates = scoreTargets(player, aotv, exclude = null) ?: return
+		if (HideonleafTargetScore.pick(candidates, null).first == null) {
+			HideonleafDebug.throttled("scoutInterrupt", 40) {
+				"SCOUT not interrupted: visible Hideonleafs are not pickable | ${candidates.joinToString(" ") { it.text() }}"
+			}
+			return
+		}
 		pendingRequest?.cancelled?.set(true)
 		pendingRequest = null
 		planSteps = emptyList()
@@ -887,6 +991,8 @@ object HideonleafBot {
 	/** Per-lobby runtime state: scouting, edge bans and failure counts start fresh in every lobby. */
 	private fun resetLobbyState() {
 		discardPrePlan("new lobby")
+		resetRewards("new lobby")
+		manaTimeouts = 0
 		respawnWaitTicks = 0
 		scoutPhase = ScoutPhase.NONE
 		scoutGoal = EtherwarpRays.NONE
@@ -1087,7 +1193,8 @@ object HideonleafBot {
 	 * [RESPAWN_WAIT_MAX_MS] (only once a respawn delay was observed), at most [RESPAWN_WAIT_MAX_TICKS] per lobby.
 	 */
 	private fun waitForRespawn(): Boolean {
-		val eta = HideonleafTargets.nextRespawnEtaMs(System.currentTimeMillis()) ?: return false
+		// Just overdue (within the grace HideonleafTargets allows) counts as due now.
+		val eta = HideonleafTargets.nextRespawnEtaMs(System.currentTimeMillis())?.coerceAtLeast(0L) ?: return false
 		if (eta !in 0..RESPAWN_WAIT_MAX_MS || respawnWaitTicks >= RESPAWN_WAIT_MAX_TICKS) return false
 		if (respawnWaitTicks == 0) HideonleafDebug.log { "RESPAWN wait: a killed spot should respawn in ${eta / 1000.0} s; waiting instead of hopping" }
 		respawnWaitTicks++
@@ -1541,6 +1648,7 @@ object HideonleafBot {
 		aimAttempts = 0
 		correctTicks = 0
 		waitingForMana = false
+		manaWaitSinceMs = 0L
 		HideonleafInput.forward = false
 		HideonleafInput.sprint = false
 		HideonleafInput.jump = false
@@ -1571,12 +1679,27 @@ object HideonleafBot {
 		waitingForMana = mana in 0 until cost
 		HideonleafDebug.changed("waitMana", waitingForMana) { "PAUSE waitingForMana=$waitingForMana mana=$mana cost=$cost" }
 		if (waitingForMana) {
+			// Bounded: a mana wait pauses the watchdogs, so one that never ends (a wrong cost, no regen) would stall the bot.
+			val now = System.currentTimeMillis()
+			if (manaWaitSinceMs == 0L) manaWaitSinceMs = now
+			if (now - manaWaitSinceMs > MANA_WAIT_MAX_MS) {
+				manaWaitSinceMs = 0L
+				waitingForMana = false
+				manaTimeouts++
+				LOGGER.info("Hideonleaf bot waited {} s for {} mana (has {}); timeout {} in this lobby", MANA_WAIT_MAX_MS / 1000, cost, mana, manaTimeouts)
+				HideonleafDebug.log { "PAUSE mana wait timed out after ${MANA_WAIT_MAX_MS / 1000} s (mana=$mana cost=$cost, timeout #$manaTimeouts)" }
+				carrySneak = false
+				if (manaTimeouts >= MAX_MANA_TIMEOUTS) beginHop("no mana for ${MANA_WAIT_MAX_MS / 1000} s, twice")
+				else setState(State.SELECT, "mana wait timed out; replanning")
+				return
+			}
 			// Idle while the mana refills: a loose drift instead of a dead-still camera; the aim is redone afterwards.
 			aimValid = false
 			HumanRotation.loosen(player, HumanRotation.IDLE_SLACK)
 			markProgress()
 			return
 		}
+		manaWaitSinceMs = 0L
 		val stable = isAtRest(player)
 
 		// Aim from the live position as early as possible (the camera can already turn while the player settles);
@@ -1919,7 +2042,9 @@ object HideonleafBot {
 			setState(State.SELECT, "enter: no target")
 			return
 		}
-		clearFight()
+		// A re-engage of the running fight's shulker keeps the fight (its returns, clicks and a win arriving meanwhile).
+		val continuing = fightTargetId != null && fightTargetId == current.id
+		if (continuing) clearEngagement() else clearFight()
 		enterStartTick = HideonleafDebug.tick
 		topTick = -1L
 		openTick = -1L
@@ -1932,15 +2057,15 @@ object HideonleafBot {
 		escapeClicked = null
 		escapeSearchedAim = null
 		cancelEscapeSearch()
-		fightWon = false
-		fightReturns = 0
+		if (!continuing) fightReturns = 0
 		HideonleafInput.releaseMovement()
 		HideonleafPathRenderer.clear()
 		planSteps = emptyList()
 		markProgress()
 		HideonleafDebug.log {
 			"ENTER on ${current.key} cell=${HideonleafDebug.cell(current.cell)} feet=${HideonleafDebug.xyz(player.x, player.y, player.z)} " +
-				"box=${shulkerBoxText(current.shulker)} peek=${HideonleafDebug.d2(peek(current.shulker).toDouble())}"
+				"box=${shulkerBoxText(current.shulker)} peek=${HideonleafDebug.d2(peek(current.shulker).toDouble())}" +
+				if (continuing) " (re-engage: fight kept, returns=$fightReturns clicks=$fightClicks)" else ""
 		}
 		setState(State.ENTER_JUMP, reason)
 	}
@@ -3044,8 +3169,13 @@ object HideonleafBot {
 				"dropped ${HideonleafDebug.d2(fallStartY - player.y)} blocks"
 		}
 		if (fightWon) {
-			finishFight(true)
-			return
+			// Only the fight this guard interrupted (a stale win must not mark another shulker as killed).
+			if (fallResume && fightTargetId != null && fightTargetId == target?.id) {
+				finishFight(true)
+				return
+			}
+			HideonleafDebug.log { "FALL win flag dropped: not the interrupted fight (resume=$fallResume target=${target?.key ?: "none"})" }
+			fightWon = false
 		}
 		val current = currentTarget()
 		val resume = current != null && fallResume && isOpen(current.shulker) &&
@@ -3073,6 +3203,8 @@ object HideonleafBot {
 			fightReturns = 0
 			fightWon = false
 			fightClicks = 0
+			fightLastClickMs = 0L
+			fightShardSeen = false
 			discardPrePlan("new fight")
 			prePlanTried = false
 		}
@@ -3488,8 +3620,20 @@ object HideonleafBot {
 		val shulker = current.shulker
 		val present = !shulker.isRemoved && shulker.isAlive && ShulkerTracerRenderer.shulkers().any { it === shulker }
 		fightMissingTicks = if (present) 0 else fightMissingTicks + 1
+		if (fightMissingTicks == 1) fightMissingSinceMs = System.currentTimeMillis()
 		if (fightMissingTicks > FIGHT_MISSING_TICKS) {
-			finishFight(true)
+			// Gone without a win message: only a win when the evidence says the fight was ours (its shard line came, or the
+			// rally was far enough along and a bullet was clicked just before; the winning hit sends no return message).
+			// Another player's kill, an unload or a despawn is no kill of ours and starts no respawn clock.
+			val sinceClick = fightMissingSinceMs - fightLastClickMs
+			val ours = fightShardSeen ||
+				(fightClicks > 0 && fightReturns >= VANISH_WIN_MIN_RETURNS && sinceClick in 0..VANISH_WIN_CLICK_MS)
+			HideonleafDebug.log {
+				"FIGHT shulker ${shulker.id} gone for ${fightMissingTicks}t: returns=$fightReturns clicks=$fightClicks " +
+					"lastClick=${if (fightLastClickMs > 0L) "${sinceClick} ms before" else "never"} shard=$fightShardSeen -> ${if (ours) "won" else "not ours"}"
+			}
+			if (ours) finishFight(true, "vanished after $fightReturns returns")
+			else finishFight(false, "vanished", rewardWindow = fightClicks > 0)
 			return
 		}
 		if (System.currentTimeMillis() - fightStartMs > FIGHT_TIMEOUT_MS) {
@@ -3576,6 +3720,7 @@ object HideonleafBot {
 			bulletClickTicks[incoming.id] = HideonleafDebug.tick
 			bulletClicks++
 			fightClicks++
+			fightLastClickMs = System.currentTimeMillis()
 			HideonleafDebug.log {
 				"BULLET ${incoming.id} CLICK eye=${HideonleafDebug.d2(eyeDistance)} shulker=${HideonleafDebug.d2(shulkerDistance)} " +
 					"off=${HideonleafDebug.a1(angleOff(player, eye, bulletCenter))} deg (look-bullet) " +
@@ -3597,7 +3742,9 @@ object HideonleafBot {
 		fightReengages++
 		HideonleafDebug.log { "FIGHT re-engage $fightReengages/$MAX_REENGAGES after $fightReturns returns" }
 		LOGGER.info("Hideonleaf closed mid-fight ({} returns); re-engaging ({}/{})", fightReturns, fightReengages, MAX_REENGAGES)
-		clearFight()
+		// The same fight continues after the re-entry: only the per-engagement state goes (fightTargetId, clicks and
+		// returns stay, so it is not counted as a new fight and a win message during the re-entry still counts).
+		clearEngagement()
 		enterRetries = 0
 		markProgress()
 		setState(State.SELECT, "re-engage")
@@ -3689,13 +3836,26 @@ object HideonleafBot {
 		return false
 	}
 
-	private fun finishFight(won: Boolean, reason: String = "") {
+	/**
+	 * Ends the fight. A win (and, with [rewardWindow], a vanished shulker that plausibly was ours) opens a pending
+	 * reward: the bot may go on to the next visible Hideonleaf, but a lobby hop waits for the shard line ([beginHop]).
+	 */
+	private fun finishFight(won: Boolean, reason: String = "", rewardWindow: Boolean = won) {
 		val current = target
 		current?.id?.let(HideonleafTargets.doneShulkers::add)
 		HideonleafRunStats.onFightEnd(won, reason, current?.cell ?: EtherwarpRays.NONE)
 		current?.let {
 			val spot = HideonleafTargets.spotKey(it.cell)
 			if (won) HideonleafTargets.markKilled(spot, System.currentTimeMillis()) else HideonleafTargets.recordFailure(spot, "fight abandoned: $reason", System.currentTimeMillis())
+			if (rewardWindow) {
+				val timeout = if (won) HideonleafRewardGate.TIMEOUT_MS else HideonleafRewardGate.VANISH_TIMEOUT_MS
+				val pending = rewardGate.onKill(it.id, spot, System.currentTimeMillis(), timeout, won, caught = fightShardSeen)
+				if (pending) HideonleafRunStats.onRewardPending()
+				HideonleafDebug.log {
+					if (pending) "REWARD pending for ${it.key} (${if (won) "won" else "vanished, maybe ours"}): a hop waits up to $timeout ms for the shard line"
+					else "REWARD shard line of ${it.key} already arrived"
+				}
+			}
 		}
 		LOGGER.info("Hideonleaf fight {} after {} ms ({} returns)", if (won) "won" else "abandoned", System.currentTimeMillis() - fightStartMs, fightReturns)
 		HideonleafDebug.log {
@@ -3714,13 +3874,22 @@ object HideonleafBot {
 		tickSelect(player, immediate = true)
 	}
 
+	/** Ends the fight: the next beginFight on any shulker is a new fight; late win/return messages are stale. */
 	private fun clearFight() {
 		fightTargetId = null
+		fightWon = false
+		fightClicks = 0
+		fightLastClickMs = 0L
+		fightShardSeen = false
+		clearEngagement()
+	}
+
+	/** Per-engagement state only (approach, walk path, closed ticks, bullets); a re-engage keeps the fight itself. */
+	private fun clearEngagement() {
 		approachPhase = ApproachPhase.DONE
 		fightWalkPath = null
 		approachForward = false
 		fightClosedTicks = 0
-		fightWon = false
 		bulletDistances.clear()
 		bulletReceding.clear()
 		bulletClickTicks.clear()
@@ -3730,7 +3899,18 @@ object HideonleafBot {
 		HideonleafInput.releaseMovement()
 		HumanRotation.clear()
 		markProgress()
-		if (player.hasEffect(MobEffects.LEVITATION) || !player.onGround()) return
+		// Bounded: markProgress keeps the stuck watchdog quiet, so a landing that never registers would hold the bot here.
+		if (stateTicks > LEVITATION_MAX_TICKS) {
+			levitationGaveUp = player.hasEffect(MobEffects.LEVITATION)
+			HideonleafDebug.log {
+				"LEVITATION no landing within ${LEVITATION_MAX_TICKS}t at ${HideonleafDebug.xyz(player.x, player.y, player.z)} " +
+					"(effect=${player.hasEffect(MobEffects.LEVITATION)} onGround=${player.onGround()})"
+			}
+			setState(State.SELECT, "levitation: no landing within ${LEVITATION_MAX_TICKS}t")
+			return
+		}
+		val landed = player.onGround() || player.isInWater || player.onClimbable()
+		if (player.hasEffect(MobEffects.LEVITATION) || !landed) return
 		// A hit outside FIGHT (while approaching, entering or escaping): fight from here when the shulker is open and
 		// close, with a fresh fight start (a stale fightStartMs would abandon it at once); otherwise approach again.
 		val current = currentTarget()
@@ -3747,7 +3927,13 @@ object HideonleafBot {
 
 	private fun isHopping(): Boolean = state == State.HOP_SEND_HUB || state == State.HOP_WAIT_HUB || state == State.HOP_WAIT_GALATEA
 
-	private fun beginHop(reason: String) {
+	/**
+	 * Leaves the lobby (/warp hub, then /warp galatea), unless a kill's shard line is still outstanding: then
+	 * REWARD_WAIT holds the hop until it arrives or times out. [revisit]: the arrival lobby was visited recently and is
+	 * left again at once; that is no fruitless hop (no streak, no hop count).
+	 */
+	private fun beginHop(reason: String, revisit: Boolean = false) {
+		if (!revisit && deferHopForReward(reason)) return
 		pendingRequest?.cancelled?.set(true)
 		pendingRequest = null
 		HideonleafInput.releaseMovement()
@@ -3756,20 +3942,67 @@ object HideonleafBot {
 		clearFight()
 		target = null
 		planSteps = emptyList()
+		deferredHopReason = ""
 		// Remember when this lobby was left; it may be revisited once VISITED_SERVER_TTL_MS has passed.
 		if (lobbyServer.isNotEmpty()) visitedServers[lobbyServer] = System.currentTimeMillis()
 		hopAttempts++
-		hopStreak++
+		if (!revisit) hopStreak++
 		hopSends = 0
 		galateaSends = 0
 		externalArrival = false
 		// Hopping never gives up on its own: after a few fruitless hops it only slows down (warp rate limits).
 		hopBackoffTicks = if (hopStreak <= HOP_FREE_STREAK) 0 else minOf(HOP_BACKOFF_MAX_TICKS, HOP_BACKOFF_STEP_TICKS * (hopStreak - HOP_FREE_STREAK))
 		LOGGER.info("Hideonleaf bot hopping lobby ({}), hop {} ({} since the last fight)", reason, hopAttempts, hopStreak)
-		HideonleafRunStats.onHop(reason)
-		HideonleafDebug.log { "HOP #$hopAttempts streak=$hopStreak backoff=${hopBackoffTicks}t: $reason" }
+		if (!revisit) HideonleafRunStats.onHop(reason)
+		HideonleafDebug.log { "HOP #$hopAttempts streak=$hopStreak backoff=${hopBackoffTicks}t${if (revisit) " (revisit, not counted)" else ""}: $reason" }
 		announce("hopping lobby: $reason${if (hopBackoffTicks > 0) " (waiting ${hopBackoffTicks / 20} s first)" else ""}")
 		setState(State.HOP_SEND_HUB, "hop: $reason")
+	}
+
+	/** A shard line is still outstanding (or just came): hold the hop in REWARD_WAIT. True when deferred. */
+	private fun deferHopForReward(reason: String): Boolean {
+		val now = System.currentTimeMillis()
+		expireRewards(now)
+		if (rewardGate.mayLeave(now) && now >= rewardLeaveNotBeforeMs) return false
+		pendingRequest?.cancelled?.set(true)
+		pendingRequest = null
+		HideonleafInput.releaseMovement()
+		HideonleafPathRenderer.clear()
+		clearFight()
+		target = null
+		planSteps = emptyList()
+		step = null
+		val first = state != State.REWARD_WAIT
+		deferredHopReason = reason
+		markProgress()
+		if (first) {
+			if (rewardGate.outstanding) HideonleafRunStats.onRewardWait()
+			HideonleafDebug.log {
+				"REWARD hop '$reason' held: ${if (rewardGate.outstanding) "waiting up to ${rewardGate.remainingMs(now)} ms for the shard line" else "shard line just came, leaving in ${rewardLeaveNotBeforeMs - now} ms"}"
+			}
+			setState(State.REWARD_WAIT, "hop held for the shard line: $reason")
+		}
+		return true
+	}
+
+	/** REWARD_WAIT: stand still until the shard line came (plus a short pause) or its deadline passed, then hop. */
+	private fun tickRewardWait() {
+		HideonleafInput.releaseMovement()
+		markProgress()
+		val now = System.currentTimeMillis()
+		if (!rewardGate.mayLeave(now) || now < rewardLeaveNotBeforeMs) return
+		val reason = deferredHopReason.ifEmpty { "no Hideonleaf visible" }
+		HideonleafDebug.log { "REWARD wait over after ${stateTicks}t: hopping ($reason)" }
+		beginHop(reason)
+	}
+
+	/** A lobby entered without a known server name: take the name once the tab list reports it. */
+	private fun adoptLobbyServer() {
+		val server = LocationTracker.currentServerName
+		if (server.isEmpty()) return
+		lobbyServer = server
+		visitedServers[server] = 0L
+		HideonleafDebug.log { "LOBBY server name now known: $server" }
 	}
 
 	/** Drops visited servers left more than [VISITED_SERVER_TTL_MS] ago. */
@@ -3797,6 +4030,13 @@ object HideonleafBot {
 			State.HOP_SEND_HUB -> {
 				if (client.gui.screen() != null) return
 				if (stateTicks < hopBackoffTicks || transferCooldownWait("/warp hub")) return
+				// Last check before leaving: never warp away with a shard line outstanding.
+				val now = System.currentTimeMillis()
+				expireRewards(now)
+				if (!rewardGate.mayLeave(now)) {
+					HideonleafDebug.throttled("hopReward", 10) { "HOP /warp hub waits ${rewardGate.remainingMs(now)} ms for a shard line" }
+					return
+				}
 				connection.sendCommand("warp hub")
 				hopSends++
 				warpWorldChanged = false
@@ -3852,7 +4092,7 @@ object HideonleafBot {
 					revisitRejects++
 					LOGGER.info("Hideonleaf bot landed in recently visited lobby {}", server)
 					lobbyServer = ""
-					beginHop("lobby $server was visited ${(System.currentTimeMillis() - (visitedServers[server] ?: 0L)) / 1000} s ago")
+					beginHop("lobby $server was visited ${(System.currentTimeMillis() - (visitedServers[server] ?: 0L)) / 1000} s ago", revisit = true)
 					return
 				}
 				revisitRejects = 0
@@ -4042,7 +4282,7 @@ object HideonleafBot {
 		State.ESCAPE, State.ESCAPE_WAIT, State.ESCAPE_SETTLE -> HideonleafRunStats.Phase.ESCAPE
 		State.FIGHT, State.LEVITATION -> HideonleafRunStats.Phase.FIGHT
 		State.HOP_SEND_HUB, State.HOP_WAIT_HUB, State.HOP_WAIT_GALATEA -> HideonleafRunStats.Phase.HOP
-		State.WARMUP, State.FALL_GUARD -> HideonleafRunStats.Phase.IDLE
+		State.WARMUP, State.FALL_GUARD, State.REWARD_WAIT -> HideonleafRunStats.Phase.IDLE
 		State.SELECT, State.PLANNING, State.WALK, State.TELEPORT_PREPARE, State.TELEPORT_WAIT, State.ENTER_JUMP ->
 			if (target != null) HideonleafRunStats.Phase.TRAVEL else HideonleafRunStats.Phase.IDLE
 	}
@@ -4121,6 +4361,11 @@ object HideonleafBot {
 		State.SELECT, State.PLANNING, State.WALK, State.TELEPORT_PREPARE, State.ENTER_JUMP, State.ENTER_TOP,
 	)
 	private val PROGRESS_STATES = setOf(State.SELECT, State.PLANNING, State.WALK, State.TELEPORT_PREPARE, State.TELEPORT_WAIT)
+	/** States in which a win message of the running fight (arrived outside FIGHT) is taken at once; not with a teleport in flight or mid-fall. */
+	private val WIN_CONSUME_STATES = setOf(
+		State.SELECT, State.PLANNING, State.WALK, State.TELEPORT_PREPARE, State.ENTER_JUMP, State.ENTER_TOP, State.ESCAPE,
+		State.ESCAPE_SETTLE, State.FIGHT, State.LEVITATION,
+	)
 	/** Approach states in which another player at the target skips it (never with a teleport in flight). */
 	private val PLAYER_CHECK_STATES = setOf(State.SELECT, State.PLANNING, State.WALK, State.TELEPORT_PREPARE)
 	private val FAST_SCAN_STATES = setOf(
@@ -4133,9 +4378,21 @@ object HideonleafBot {
 	)
 
 	private const val JUMP_BOOST_HINT = "Jump Boost is active. Turn it off: /boostercookie → Toggle Potion Effects → page 2 → disable \"Jump Boost\" and \"Rabbit\"."
-	private const val WIN_MESSAGE = "Hideonleaf lost the fight"
-	private const val RETURN_MESSAGE = "Hideonleaf throws the bullet back"
 	private const val WARMUP_TICKS = 20
+	/** Pause between the shard line and a held lobby hop (randomised, a player reads the line first). */
+	private const val REWARD_LEAVE_MIN_MS = 300L
+	private const val REWARD_LEAVE_MAX_MS = 800L
+	/** A vanished shulker counts as won only after this many returns and a bullet click shortly before it disappeared. */
+	private const val VANISH_WIN_MIN_RETURNS = 2
+	/** The winning click's bullet flies back (~1.5 s at 5.5 blocks) and the shulker despawns about a second after the win. */
+	private const val VANISH_WIN_CLICK_MS = 4_000L
+	/** LEVITATION gives up (back to SELECT) after this long without a landing. */
+	private const val LEVITATION_MAX_TICKS = 200
+	/** A TELEPORT_PREPARE mana wait ends after this long: replan, the second time in a lobby hop. */
+	private const val MANA_WAIT_MAX_MS = 30_000L
+	private const val MAX_MANA_TIMEOUTS = 2
+	/** Scouting checks whether a visible Hideonleaf is pickable at most this often. */
+	private const val SCOUT_INTERRUPT_INTERVAL_TICKS = 5
 	private const val SELECT_DELAY_TICKS = 1
 	private const val SCREEN_GRACE_TICKS = 5
 	private const val OFF_ISLAND_GRACE_TICKS = 80

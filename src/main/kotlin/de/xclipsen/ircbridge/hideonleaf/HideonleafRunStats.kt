@@ -57,6 +57,11 @@ object HideonleafRunStats {
 		var manaWaitTicks = 0L
 		var hops = 0
 		var skips = 0
+		/** Kills whose shard line was awaited, lobby hops held for one, shard lines that never came, observed delays. */
+		var rewardsPending = 0
+		var rewardWaits = 0
+		var rewardTimeouts = 0
+		val rewardDelaysMs = ArrayList<Int>()
 		val escapeKinds = LinkedHashMap<String, Int>()
 		val fallbackReasons = LinkedHashMap<String, Int>()
 		val fallStates = LinkedHashMap<String, Int>()
@@ -209,6 +214,18 @@ object HideonleafRunStats {
 		}
 	}
 
+	internal fun onRewardPending() = both { it.rewardsPending++ }
+
+	internal fun onRewardWait() = both { it.rewardWaits++ }
+
+	internal fun onRewardTimeout() = both { it.rewardTimeouts++ }
+
+	/** A shard line [delayMs] after its kill was registered. */
+	internal fun onRewardCaught(delayMs: Long) {
+		val delay = delayMs.coerceIn(0L, Int.MAX_VALUE.toLong()).toInt()
+		both { if (it.rewardDelaysMs.size < MAX_KILL_SAMPLES) it.rewardDelaysMs.add(delay) }
+	}
+
 	internal fun onHop(reason: String) {
 		val key = reasonKey(reason)
 		both {
@@ -259,6 +276,11 @@ object HideonleafRunStats {
 				if (sorted.isEmpty()) "" else " | min/med/max ${seconds(sorted.first().toDouble())}/${seconds(median(sorted))}/${seconds(sorted.last().toDouble())}"
 		}
 		lines += "$label escape clicks=${tally.escapeClicks} landed=${tally.escapeLanded} retries=${tally.escapeRetries} kinds=${mapText(tally.escapeKinds)}"
+		if (tally.rewardsPending > 0) {
+			val delays = tally.rewardDelaysMs.sorted()
+			lines += "$label rewards pending=${tally.rewardsPending} heldHops=${tally.rewardWaits} timeouts=${tally.rewardTimeouts} " +
+				"shardDelay=${if (delays.isEmpty()) "n/a" else "${delays.first()}/${median(delays).toInt()}/${delays.last()} ms (min/med/max of ${delays.size})"}"
+		}
 		lines += "$label plans=${tally.plans} partial=${tally.planPartials} empty=${tally.planEmpty} manaWaits=${tally.manaWaits} (${seconds(tally.manaWaitTicks.toDouble())})"
 		if (tally.fallbacks > 0) lines += "$label fallbacks: ${mapText(tally.fallbackReasons)}"
 		if (tally.falls > 0) lines += "$label falls by state: ${mapText(tally.fallStates)}"
