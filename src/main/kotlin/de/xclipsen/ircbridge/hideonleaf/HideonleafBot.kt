@@ -52,7 +52,7 @@ import kotlin.random.Random
  * Per visible Hideonleaf: etherwarp straight onto the block under it when that is a valid target from here, otherwise
  * plan an etherwarp / instant transmission chain on a background thread and execute every hop of it (each re-verified
  * from the live position), finishing with the etherwarp onto that block. Inside the shulker: jump once onto the shell,
- * wait on top until it opens, instant-transmission about 3.5 blocks aside, swap to hotbar slot 1 and return its bullets until the fight is won.
+ * wait on top until it opens, instant-transmission about 5.5 blocks aside, swap to hotbar slot 1 and return its bullets until the fight is won.
  * Without a visible Hideonleaf the bot hops lobbies (/warp hub → /warp galatea).
  */
 object HideonleafBot {
@@ -287,6 +287,8 @@ object HideonleafBot {
 	private var fightWalkStall = 0
 	/** +1 walks towards the shulker (forward), -1 away from it (back); the camera stays on the shulker either way. */
 	private var approachDirection = 0
+	/** Walk in: distance along the line to the first ledge (a drop the sneak stops at), +inf without one; set by [approachLineProblem]. */
+	private var approachLedge = Double.POSITIVE_INFINITY
 
 	// Target scoring and failsafes (see HideonleafTargetScore / HideonleafFailsafe).
 	/** runTicks of the last scored target choice; re-evaluations of a running approach wait [TARGET_REEVALUATE_TICKS]. */
@@ -3073,6 +3075,7 @@ object HideonleafBot {
 		approachCoastPending = false
 		approachAirTicks = 0
 		approachDirection = 0
+		approachLedge = Double.POSITIVE_INFINITY
 		fightWalkPath = walkPath
 		fightWalkIndex = 0
 		markProgress()
@@ -3087,9 +3090,11 @@ object HideonleafBot {
 	 * Fight position correction before the first bullet: from farther than [FIGHT_APPROACH_START] walk towards the
 	 * shulker to about [FIGHT_APPROACH_TARGET] (never inside [FIGHT_APPROACH_MIN]); from closer than
 	 * [FIGHT_RETREAT_START] step back to about [FIGHT_RETREAT_TARGET]. Forward/back keys with the camera on the shulker:
-	 * the walk in only on a level line with floor under every sample (no ledge), sneaking for the last bit; the step
-	 * back sneaks all the way (a ledge stops it by itself) and goes as far as it can, only water behind stops it. Either
-	 * stops for good as soon as a bullet comes within [FIGHT_APPROACH_BULLET_STOP] of the eyes.
+	 * the walk in needs a dry, unblocked line at the feet level ([HideonleafApproachLine]); it sneaks for the last bit,
+	 * and from [FIGHT_LEDGE_SNEAK_DISTANCE] before a ledge on the line (the forward key waits until the sneak is sent),
+	 * so the ledge stops it like the step back. The step back sneaks all the way (a ledge stops it by itself) and goes
+	 * as far as it can, only water behind stops it. Either stops for good as soon as a bullet comes within
+	 * [FIGHT_APPROACH_BULLET_STOP] of the eyes.
 	 */
 	private fun tickFightApproach(player: LocalPlayer, current: Target, eye: Vec3, yaw: Float) {
 		val horizontal = horizontalDistance(player.x, player.z, current)
@@ -3123,10 +3128,15 @@ object HideonleafBot {
 				return
 			}
 			// The step back walks backwards sneaking, which stops at any ledge by itself: it only needs to avoid water and
-			// goes as far as it can (a stall at a ledge ends it). The walk in is faster and needs a level line.
+			// goes as far as it can (a stall at a ledge ends it). The walk in is faster and needs a dry, unblocked line; a
+			// ledge on it only makes it sneak early, so the ledge stops it the same way.
 			val problem = if (approachDirection > 0) approachLineProblem(player, current, approachDirection) else stepBackWaterProblem(player, current)
 			if (problem != null) {
 				endApproach(player, horizontal, "line unsafe: $problem")
+				return
+			}
+			if (approachDirection > 0 && approachLedge < FIGHT_LEDGE_STOP_DISTANCE) {
+				endApproach(player, horizontal, "ledge right ahead (${HideonleafDebug.d2(approachLedge)})")
 				return
 			}
 			approachPhase = ApproachPhase.WALKING
@@ -3136,7 +3146,8 @@ object HideonleafBot {
 			approachForward = false
 			HideonleafDebug.log {
 				"FIGHT ${if (approachDirection > 0) "approach" else "step back"} start at ${HideonleafDebug.d2(horizontal)} from the shulker " +
-					"(target ${HideonleafDebug.d2(if (approachDirection > 0) FIGHT_APPROACH_TARGET else FIGHT_RETREAT_TARGET)}), " +
+					"(target ${HideonleafDebug.d2(if (approachDirection > 0) FIGHT_APPROACH_TARGET else FIGHT_RETREAT_TARGET)}" +
+					"${if (approachDirection > 0 && approachLedge.isFinite()) ", ledge ${HideonleafDebug.d2(approachLedge)} ahead" else ""}), " +
 					"speed=${HideonleafDebug.d2(movementSpeed(player))} +${HideonleafDebug.tick - fightStartTick}t into the fight"
 			}
 		}
@@ -3166,19 +3177,23 @@ object HideonleafBot {
 			approachBest = progress
 			approachStall = 0
 		} else if (approachForward && ++approachStall > FIGHT_APPROACH_STALL_TICKS) {
-			endApproach(player, horizontal, "stalled")
+			endApproach(player, horizontal, if (forward && approachLedge < FIGHT_LEDGE_STOP_DISTANCE) "stopped at a ledge" else "stalled")
 			return
 		}
 		val yawError = abs(Mth.wrapDegrees(yaw - player.yRot))
-		approachForward = yawError < FIGHT_APPROACH_MAX_YAW_ERROR
 		HideonleafInput.sprint = false
-		// Sneak over the last part: slower, so it stops where it should instead of coasting into the shulker.
+		// Sneak over the last part: slower, so it stops where it should instead of coasting into the shulker. A ledge
+		// ahead on the walk-in line is sneaked up to as well: the sneak's edge protection stops the player there.
 		val remaining = if (forward) horizontal - FIGHT_APPROACH_TARGET else FIGHT_RETREAT_TARGET - horizontal
-		HideonleafInput.sneak = !forward || remaining < FIGHT_SNEAK_REMAINING
+		val ledgeSneak = forward && approachLedge <= FIGHT_LEDGE_SNEAK_DISTANCE + velocity * FIGHT_COAST_FACTOR
+		HideonleafInput.sneak = !forward || remaining < FIGHT_SNEAK_REMAINING || ledgeSneak
+		// Towards a ledge the key waits until the server has the sneak too (it protects only once it is in effect).
+		approachForward = yawError < FIGHT_APPROACH_MAX_YAW_ERROR && (!ledgeSneak || player.lastSentInput.shift())
 		if (forward) HideonleafInput.forward = approachForward else HideonleafInput.back = approachForward
 		HideonleafDebug.throttled("fightApproach", 4) {
 			"FIGHT ${if (forward) "approach" else "step back"} ${HideonleafDebug.d2(horizontal)} from the shulker v=${HideonleafDebug.d2(velocity)} " +
-				"yawErr=${HideonleafDebug.a1(yawError)} key=$approachForward"
+				"yawErr=${HideonleafDebug.a1(yawError)} key=$approachForward sneak=${HideonleafInput.sneak}" +
+				if (forward && approachLedge.isFinite()) " ledge=${HideonleafDebug.d2(approachLedge)}" else ""
 		}
 	}
 
@@ -3294,10 +3309,11 @@ object HideonleafBot {
 	}
 
 	/**
-	 * Null when the straight line from the feet towards ([direction] +1) or away from (-1) the shulker has floor at the
-	 * current feet level all the way (approach: up to [FIGHT_APPROACH_CHECK_TO] from the shulker, covering the
-	 * coast; step back: [FIGHT_RETREAT_MARGIN] beyond the target, and it may step down one block once, like a
-	 * [HideonleafEscape.WALK] escape landing), otherwise the problem.
+	 * Null when the straight line from the feet towards ([direction] +1) or away from (-1) the shulker may be walked,
+	 * otherwise the problem. Approach: [HideonleafApproachLine] up to [FIGHT_APPROACH_CHECK_TO] from the shulker (covering
+	 * the coast); a ledge on it is no problem (the approach sneaks up to it) and its distance goes to [approachLedge].
+	 * Step back: floor at the current feet level all the way to [FIGHT_RETREAT_MARGIN] beyond the target, and it may
+	 * step down one block once, like a [HideonleafEscape.WALK] escape landing.
 	 */
 	private fun approachLineProblem(player: LocalPlayer, current: Target, direction: Int): String? {
 		val level = Minecraft.getInstance().level ?: return "no level"
@@ -3311,6 +3327,11 @@ object HideonleafBot {
 		val ux = dx / horizontal * direction
 		val uz = dz / horizontal * direction
 		val length = if (direction > 0) horizontal - FIGHT_APPROACH_CHECK_TO else FIGHT_RETREAT_TARGET + FIGHT_RETREAT_MARGIN - horizontal
+		if (direction > 0) {
+			val line = HideonleafApproachLine.check(cells, player.x, player.z, startY, ux, uz, length, FIGHT_LINE_STEP)
+			approachLedge = line.ledgeAt
+			return line.problem
+		}
 		var along = FIGHT_LINE_STEP
 		while (along <= length + 1.0E-6) {
 			val bx = floor(player.x + ux * along).toInt()
@@ -3428,9 +3449,9 @@ object HideonleafBot {
 		} else {
 			shulkerRotation
 		}
-		HumanRotation.setTarget(
-			player, rotation[0], rotation[1], track = true, slack = if (preciseFor != null) 0.0f else HumanRotation.FIGHT_SLACK,
-		)
+		// Followed, not re-targeted: the aim shifts a little every tick (walking, sneaking, the bullet moving), and a new
+		// eased turn per tick restarted from zero speed with a fresh curve and arc, which made the camera twitch.
+		HumanRotation.follow(player, rotation[0], rotation[1], slack = if (preciseFor != null) 0.0f else HumanRotation.FIGHT_SLACK)
 		HideonleafDebug.changed("fightPreciseLook", preciseFor?.id ?: -1) {
 			if (preciseFor != null) {
 				"FIGHT precise look ${if (returnFrom != null) "along the bullet line" else "on the shulker centre"} for bullet ${preciseFor.id} (eye ${HideonleafDebug.d2(eye.distanceTo(preciseFor.boundingBox.center))})"
@@ -4193,11 +4214,13 @@ object HideonleafBot {
 	/**
 	 * Fight position: walk in from beyond [FIGHT_APPROACH_START] to [FIGHT_APPROACH_TARGET], never inside
 	 * [FIGHT_APPROACH_MIN]; from closer than [FIGHT_RETREAT_START] step back sneaking towards [FIGHT_RETREAT_TARGET] or
-	 * until a ledge stops it. The fight stands 4–5 blocks away: the bullet passes the 1.5-block too-early line well before
+	 * until a ledge stops it. The fight stands 5–6 blocks away: the bullet passes the 1.5-block too-early line well before
 	 * the eyes, and the click has room for the bullet-line aim (closer than about 3.3 the bullet is only ~1.3 blocks from
-	 * the eyes at that line and 2–3 ticks of ping let it hit: sim run 4: 14 hits at 2.8–3.0; run 6: 4 hits at 3.0).
+	 * the eyes at that line and 2–3 ticks of ping let it hit: sim run 4: 14 hits at 2.8–3.0; run 6: 4 hits at 3.0). The
+	 * click itself does not limit the distance: it deflects the bullet near the eyes ([BULLET_CLICK_DISTANCE]), wherever
+	 * the shulker is; a farther stand only lengthens each round trip and the return flight to the ~0.3 cube.
 	 */
-	private const val FIGHT_APPROACH_START = 5.4
+	private const val FIGHT_APPROACH_START = 6.4
 	/**
 	 * Blocks a walking player still covers after the key is released, per block/tick of speed: the released key still
 	 * acts for a tick, then ground friction. Measured on Hypixel at 0.31 b/t (SkyBlock speed): 0.67 blocks.
@@ -4207,6 +4230,13 @@ object HideonleafBot {
 	private const val FIGHT_STEP_BACK_WATER_CHECK = 1.0
 	/** The straight approach sneaks once less than this is left to its target (a precise stop); the step back always sneaks. */
 	private const val FIGHT_SNEAK_REMAINING = 0.8
+	/**
+	 * The straight approach sneaks once a ledge on its line is this close (plus the coast at the current speed), so the
+	 * sneak is sent and in effect well before the edge; a stall with the ledge closer than [FIGHT_LEDGE_STOP_DISTANCE]
+	 * counts as stopped by the ledge.
+	 */
+	private const val FIGHT_LEDGE_SNEAK_DISTANCE = 1.5
+	private const val FIGHT_LEDGE_STOP_DISTANCE = 0.8
 	/** Escape walk path: start only within this of its first cell; waypoint switch / arrival radii; limits. */
 	private const val FIGHT_WALK_START_MAX = 1.8
 	private const val FIGHT_WALK_WAYPOINT_RADIUS = 0.35
@@ -4216,13 +4246,13 @@ object HideonleafBot {
 	private const val FIGHT_WALK_AXIS_DEADZONE = 0.15
 	/** Airborne ticks a step back may spend stepping down one block before it counts as having left the ground. */
 	private const val FIGHT_STEP_DOWN_AIR_TICKS = 8
-	private const val FIGHT_APPROACH_TARGET = 4.6
-	private const val FIGHT_APPROACH_MIN = 4.2
+	private const val FIGHT_APPROACH_TARGET = 5.6
+	private const val FIGHT_APPROACH_MIN = 5.2
 	/** The walk-in line is checked up to this distance from the shulker (covers the coast after releasing the key). */
-	private const val FIGHT_APPROACH_CHECK_TO = 4.0
+	private const val FIGHT_APPROACH_CHECK_TO = 5.0
 	/** Step back from inside [FIGHT_RETREAT_START] to [FIGHT_RETREAT_TARGET]; the line is checked [FIGHT_RETREAT_MARGIN] further. */
-	private const val FIGHT_RETREAT_START = 3.9
-	private const val FIGHT_RETREAT_TARGET = 4.4
+	private const val FIGHT_RETREAT_START = 4.9
+	private const val FIGHT_RETREAT_TARGET = 5.4
 	private const val FIGHT_RETREAT_MARGIN = 1.0
 	private const val FIGHT_LINE_STEP = 0.25
 	private const val FIGHT_APPROACH_BULLET_STOP = 6.0

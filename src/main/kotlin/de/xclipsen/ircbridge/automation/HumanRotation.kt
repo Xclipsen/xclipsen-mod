@@ -20,6 +20,9 @@ import kotlin.math.sqrt
  * ([isSettledPrecise] is the gate for every teleport click). Loose aims (`slack > 0`: walking, watching the shulker,
  * looking around) settle when the move is over and keep a slow drift with occasional micro-saccades within `slack`
  * degrees around the target; they never qualify for a click.
+ *
+ * Follow aims ([follow]) keep the camera on a target that shifts a little every tick: after one tracking turn a
+ * critically damped pursuit with continuous speed takes over, instead of a new eased move per tick.
  */
 internal object HumanRotation {
 	/** Drift around the walk direction; the walk turn limit is 30° and more. */
@@ -43,6 +46,18 @@ internal object HumanRotation {
 	private const val DEFAULT_MISS_CHANCE = 0.35
 	private const val OVERSHOOT_MIN_ANGLE = 8.0
 	private const val OVERSHOOT_CHANCE = 0.55
+	/** A follow target that jumps farther than this (degrees) from the followed one gets a fresh tracking turn instead. */
+	private const val FOLLOW_REAIM_ANGLE = 8.0
+	/** Smoothing time of the follow pursuit, drawn per follow (seconds; the lag behind a steadily moving aim is about twice it). */
+	private const val FOLLOW_SMOOTH_MIN_SECONDS = 0.055
+	private const val FOLLOW_SMOOTH_SPREAD_SECONDS = 0.025
+	/** A precise follow pursues faster (it aims a click). */
+	private const val FOLLOW_PRECISE_FACTOR = 0.75
+	/** Longest frame step the pursuit integrates (a stalled frame must not fling the camera). */
+	private const val FOLLOW_MAX_FRAME_NS = 50L * MS
+	/** The pursuit snaps onto the target once this close (degrees) and this slow (degrees/second), so a precise follow can settle. */
+	private const val FOLLOW_SNAP_ANGLE = 0.002
+	private const val FOLLOW_SNAP_SPEED = 0.05
 
 	private val random = java.util.Random()
 	private var active = false
@@ -77,6 +92,15 @@ internal object HumanRotation {
 	private var driftMoveNs = 1L
 	private var driftHoldNs = 0L
 
+	// Follow aims: the pursued base rotation (without drift), its speed in degrees/second (yaw, pitch) and the frame clock.
+	private var following = false
+	private var pursuing = false
+	private var followYaw = 0.0
+	private var followPitch = 0.0
+	private val followVelocity = DoubleArray(2)
+	private var followSmoothSeconds = FOLLOW_SMOOTH_MIN_SECONDS
+	private var lastFrameNs = 0L
+
 	val isActive: Boolean
 		get() = active
 
@@ -107,6 +131,8 @@ internal object HumanRotation {
 		val clampedPitch = pitch.coerceIn(-90.0f, 90.0f)
 		if (active && slack == this.slack && abs(unwrappedYaw - targetYaw) < 0.001f && abs(clampedPitch - targetPitch) < 0.001f) return
 		val now = System.nanoTime()
+		following = false
+		pursuing = false
 		if (!keepDrift) resetDrift(now)
 
 		val dy = (unwrappedYaw - currentYaw).toDouble()
@@ -184,6 +210,62 @@ internal object HumanRotation {
 
 	fun clear() {
 		active = false
+		following = false
+		pursuing = false
+	}
+
+	/**
+	 * Keeps the camera on an aim that shifts a little every tick (the fight look on the shulker while the player walks
+	 * or sneaks, or the bullet-line aim while the bullet flies). A [setTarget] per tick would start a new eased move from
+	 * zero speed with a fresh random curve, arc and duration twenty times a second, which shows as a twitch. Here a
+	 * change of at most [FOLLOW_REAIM_ANGLE] only moves the target of a critically damped pursuit of the base rotation
+	 * (continuous speed, smoothing time drawn once per follow); a larger jump, or no follow running, starts one
+	 * ordinary tracking turn, and the pursuit takes over where it ends. [slack] as in [setTarget]; switching between
+	 * loose and precise while pursuing keeps the camera where it is.
+	 */
+	fun follow(player: LocalPlayer, yaw: Float, pitch: Float, slack: Float = 0.0f) {
+		if (active && following) {
+			val now = System.nanoTime()
+			val moveRunning = now - startNs < mainNs + correctNs
+			if (!moveRunning && !pursuing) startPursuit()
+			val unwrappedYaw = targetYaw + Mth.wrapDegrees(yaw - targetYaw)
+			val clampedPitch = pitch.coerceIn(-90.0f, 90.0f)
+			val deltaYaw = unwrappedYaw - targetYaw
+			val deltaPitch = clampedPitch - targetPitch
+			if (hypot(deltaYaw.toDouble(), deltaPitch.toDouble()) <= FOLLOW_REAIM_ANGLE && (pursuing || slack == this.slack)) {
+				if (slack != this.slack) {
+					// Only while pursuing: the drift becomes part of the base, so the camera does not jump.
+					if (this.slack > 0.0f) {
+						followYaw += driftYaw
+						followPitch += driftPitch
+					}
+					resetDrift(now)
+					this.slack = slack
+				}
+				targetYaw = unwrappedYaw
+				targetPitch = clampedPitch
+				if (moveRunning) {
+					waypointYaw += deltaYaw
+					waypointPitch = (waypointPitch + deltaPitch).coerceIn(-90.0f, 90.0f)
+				}
+				return
+			}
+		}
+		setTarget(player, yaw, pitch, track = true, slack = slack)
+		if (following) return
+		// setTarget started a new turn (or kept an identical non-follow aim): the pursuit takes over after it.
+		following = true
+		pursuing = false
+		followSmoothSeconds = FOLLOW_SMOOTH_MIN_SECONDS + random.nextDouble() * FOLLOW_SMOOTH_SPREAD_SECONDS
+	}
+
+	/** The running move is over: the pursuit starts at rest on its end (the current target). */
+	private fun startPursuit() {
+		pursuing = true
+		followYaw = targetYaw.toDouble()
+		followPitch = targetPitch.toDouble()
+		followVelocity[0] = 0.0
+		followVelocity[1] = 0.0
 	}
 
 	/** Nanoseconds until the running move (including its correction) is over; 0 when none runs. */
@@ -209,6 +291,8 @@ internal object HumanRotation {
 	/** A precise aim on the current camera rotation that is settled right away (no move). */
 	fun hold(player: LocalPlayer) {
 		val now = System.nanoTime()
+		following = false
+		pursuing = false
 		resetDrift(now)
 		startYaw = player.yRot
 		startPitch = player.xRot
@@ -258,7 +342,25 @@ internal object HumanRotation {
 		var yaw: Float
 		var pitch: Float
 		val done = elapsed >= mainNs + correctNs
-		if (done) {
+		val frameNanos = (now - lastFrameNs).coerceIn(0L, FOLLOW_MAX_FRAME_NS)
+		lastFrameNs = now
+		if (done && following) {
+			if (!pursuing) startPursuit()
+			val smooth = followSmoothSeconds * (if (slack > 0.0f) 1.0 else FOLLOW_PRECISE_FACTOR)
+			val dt = frameNanos / 1.0E9
+			followYaw = smoothDamp(followYaw, targetYaw.toDouble(), followVelocity, 0, smooth, dt)
+			followPitch = smoothDamp(followPitch, targetPitch.toDouble(), followVelocity, 1, smooth, dt)
+			if (abs(followYaw - targetYaw) < FOLLOW_SNAP_ANGLE && abs(followPitch - targetPitch) < FOLLOW_SNAP_ANGLE &&
+				abs(followVelocity[0]) < FOLLOW_SNAP_SPEED && abs(followVelocity[1]) < FOLLOW_SNAP_SPEED
+			) {
+				followYaw = targetYaw.toDouble()
+				followPitch = targetPitch.toDouble()
+				followVelocity[0] = 0.0
+				followVelocity[1] = 0.0
+			}
+			yaw = followYaw.toFloat()
+			pitch = followPitch.toFloat()
+		} else if (done) {
 			yaw = targetYaw
 			pitch = targetPitch
 		} else if (elapsed >= mainNs) {
@@ -299,6 +401,22 @@ internal object HumanRotation {
 			EASE_TRACK -> 1.0 - Math.pow(1.0 - p, trackExponent)
 			else -> cubicInOut(p)
 		}
+	}
+
+	/**
+	 * One frame of a critically damped pursuit of [target] (the smooth-damp spring of Game Programming Gems 4, 1.10):
+	 * continuous speed, no overshoot from rest, about [smoothSeconds] to cover most of a step. [velocity] at [index]
+	 * holds the speed in units/second and is updated in place.
+	 */
+	internal fun smoothDamp(current: Double, target: Double, velocity: DoubleArray, index: Int, smoothSeconds: Double, dtSeconds: Double): Double {
+		if (dtSeconds <= 0.0) return current
+		val omega = 2.0 / smoothSeconds
+		val x = omega * dtSeconds
+		val decay = 1.0 / (1.0 + x + 0.48 * x * x + 0.235 * x * x * x)
+		val change = current - target
+		val temp = (velocity[index] + omega * change) * dtSeconds
+		velocity[index] = (velocity[index] - omega * temp) * decay
+		return target + (change + temp) * decay
 	}
 
 	private fun cubicInOut(p: Double): Double =
