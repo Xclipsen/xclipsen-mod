@@ -34,6 +34,19 @@ dependencies {
 	implementation(hypixelModApi)
 	compileOnly("net.hypixel:mod-api:${property("hypixel_mod_api_core_version")}")
 	include(hypixelModApi)
+
+	testImplementation(platform("org.junit:junit-bom:${property("junit_version")}"))
+	testImplementation("org.junit.jupiter:junit-jupiter")
+	testImplementation("org.jetbrains.kotlin:kotlin-test")
+	testRuntimeOnly("org.junit.platform:junit-platform-launcher")
+}
+
+tasks.test {
+	useJUnitPlatform()
+	testLogging {
+		events("failed")
+		exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL
+	}
 }
 
 tasks.processResources {
