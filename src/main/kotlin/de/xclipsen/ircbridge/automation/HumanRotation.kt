@@ -1,6 +1,7 @@
 package de.xclipsen.ircbridge.automation
 
 import net.minecraft.client.player.LocalPlayer
+import net.minecraft.util.Mth
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.ceil
@@ -66,7 +67,9 @@ internal object HumanRotation {
 	private const val MAX_STIFFNESS = 60.0
 	/** Stiffness times duration for a move given a duration (the pursuit is then within the settle window). */
 	private const val STIFFNESS_TIMES_SECONDS = 7.0
-	private const val MAX_DURATION_STIFFNESS = 160.0
+	private const val MAX_DURATION_STIFFNESS = 260.0
+	/** With a given duration, the settle takes at most this share of its longest duration (a 25..40 ms correction stays within a tick or two). */
+	private const val DURATION_SETTLE_SHARE = 0.4
 	/** A target farther than this (degrees) from the previous one is a new move (fresh profile); a closer one only moves the goal. */
 	private const val NEW_MOVE_ANGLE = 6.0
 	/** A precise aim hands over to the exact settle this close (degrees) to the target and below [SETTLE_ENTRY_SPEED] (deg/s). */
@@ -98,6 +101,8 @@ internal object HumanRotation {
 
 	private val random = java.util.Random()
 	private var active = false
+	/** Longest settle (seconds) of the current move: shorter when the caller gave a duration. */
+	private var settleCapSeconds = SETTLE_MAX_SECONDS
 	private var slack = 0.0f
 
 	var targetYaw = 0.0f
@@ -218,6 +223,7 @@ internal object HumanRotation {
 				(0.85 + random.nextDouble() * 0.3) * (if (track) 1.1 else 1.0)
 		}
 		stiffness = (baseStiffness * (if (snappy) 1.2 else 1.0) / pace.coerceAtLeast(0.1f)).coerceIn(4.0, MAX_DURATION_STIFFNESS)
+		settleCapSeconds = if (durationMs != null) (durationMs.last / 1000.0 * DURATION_SETTLE_SHARE).coerceIn(0.015, SETTLE_MAX_SECONDS) else SETTLE_MAX_SECONDS
 		pitchFactor = if (track) 0.92 + random.nextDouble() * 0.16 else 0.8 + random.nextDouble() * 0.35
 		moveStartNs = now
 		val dy = targetYaw - position[YAW]
@@ -433,7 +439,8 @@ internal object HumanRotation {
 			return
 		}
 		if (currentYaw == cameraYaw && currentPitch == cameraPitch) return
-		val dy = (currentYaw - cameraYaw).toDouble()
+		// A server rotation arrives wrapped to -180..180: only the real difference counts, never a full extra turn.
+		val dy = Mth.wrapDegrees(currentYaw - cameraYaw).toDouble()
 		val dp = (currentPitch - cameraPitch).toDouble()
 		position[YAW] += dy
 		position[PITCH] = (position[PITCH] + dp).coerceIn(-90.0, 90.0)
@@ -546,7 +553,7 @@ internal object HumanRotation {
 		// Speed towards the target: about twice the distance over it is how long a natural stop takes.
 		val towards = if (error > 0.0) (velocity[YAW] * dy + velocity[PITCH] * dp) / error else 0.0
 		val natural = if (towards > 1.0) 2.0 * error / towards else SETTLE_MAX_SECONDS
-		val seconds = if (!fixedSeconds.isNaN()) fixedSeconds else (natural * (0.9 + random.nextDouble() * 0.3)).coerceIn(SETTLE_MIN_SECONDS, SETTLE_MAX_SECONDS)
+		val seconds = if (!fixedSeconds.isNaN()) fixedSeconds else (natural * (0.9 + random.nextDouble() * 0.3)).coerceIn(minOf(SETTLE_MIN_SECONDS, settleCapSeconds), settleCapSeconds)
 		val t2 = seconds * seconds
 		val t3 = t2 * seconds
 		val t4 = t3 * seconds

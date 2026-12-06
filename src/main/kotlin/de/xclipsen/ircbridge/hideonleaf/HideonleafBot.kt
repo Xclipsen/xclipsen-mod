@@ -584,7 +584,10 @@ object HideonleafBot {
 	private fun onShardMessage(text: String) {
 		val now = System.currentTimeMillis()
 		val fightJustWon = fightWon && fightClicks > 0 && fightTargetId != null && target?.id == fightTargetId && !isHopping()
-		if (!rewardGate.outstanding && !fightJustWon) {
+		// A line during the running fight with nothing pending is evidence for the vanish check in [tickFight] (no win line
+		// came, e.g. it was missed); recorded through onCaught so the kill registered after it is not held for it either.
+		val fightRunning = state == State.FIGHT && fightClicks > 0 && fightTargetId != null && target?.id == fightTargetId
+		if (!rewardGate.outstanding && !fightJustWon && !fightRunning) {
 			HideonleafDebug.log { "REWARD shard line ignored in $state (no kill pending, fight clicks=$fightClicks): $text" }
 			return
 		}
@@ -706,6 +709,8 @@ object HideonleafBot {
 		HideonleafFailsafe.start(player, FIGHT_SLOT)
 		serverMismatchTicks = 0
 		lastTargetEvalTick = Int.MIN_VALUE / 2
+		scoutInterruptCheckTick = Int.MIN_VALUE / 2
+		levitationGaveUp = false
 		visitedServers.clear()
 		lobbyServer = LocationTracker.currentServerName
 		if (lobbyServer.isNotEmpty()) visitedServers[lobbyServer] = 0L
