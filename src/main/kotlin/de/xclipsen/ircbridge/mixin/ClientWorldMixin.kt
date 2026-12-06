@@ -1,6 +1,7 @@
 package de.xclipsen.ircbridge.mixin
 
 import de.xclipsen.ircbridge.FireFreezeFeature
+import de.xclipsen.ircbridge.ForagingCleanupFeature
 import de.xclipsen.ircbridge.SilentDisconnectFeature
 import net.minecraft.client.multiplayer.ClientLevel
 import net.minecraft.world.entity.Entity
@@ -84,5 +85,26 @@ abstract class ClientWorldMixin {
 		if (FireFreezeFeature.shouldSuppressParticle(parameters, x, y, z, velocityX, velocityY, velocityZ)) {
 			ci.cancel()
 		}
+	}
+
+	// Every client particle path, including always-visible ones such as campfire smoke, ends here.
+	@Inject(
+		method = ["doAddParticle(Lnet/minecraft/core/particles/ParticleOptions;ZZDDDDDD)V"],
+		at = [At("HEAD")],
+		cancellable = true,
+	)
+	private fun onDoAddParticle(
+		parameters: ParticleOptions,
+		alwaysSpawn: Boolean,
+		alwaysShowOnMinimal: Boolean,
+		x: Double,
+		y: Double,
+		z: Double,
+		velocityX: Double,
+		velocityY: Double,
+		velocityZ: Double,
+		ci: CallbackInfo,
+	) {
+		if (ForagingCleanupFeature.shouldHideParticle(parameters)) ci.cancel()
 	}
 }

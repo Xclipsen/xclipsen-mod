@@ -85,7 +85,8 @@ internal object HumanRotation {
 	 * [slack] > 0 makes the aim loose (see the class doc); [pace] scales the duration (> 1 is slower).
 	 * [durationMs] replaces the bot's angle-based duration with a random one in that range (larger turns lean towards
 	 * its upper end); [overshoot] null keeps the default over/undershoot on large turns, false disables it, true lets
-	 * every turn of a few degrees miss and correct now and then.
+	 * every turn of a few degrees miss and correct now and then. [snappy] uses a quick flick that starts fast and eases
+	 * into the target (like a deliberate mouse flick) with a shorter correction, instead of a slow start.
 	 */
 	fun setTarget(
 		player: LocalPlayer,
@@ -96,6 +97,7 @@ internal object HumanRotation {
 		pace: Float = 1.0f,
 		durationMs: IntRange? = null,
 		overshoot: Boolean? = null,
+		snappy: Boolean = false,
 	) {
 		// A loose retarget keeps the running drift; anything else starts from the actual camera without drift.
 		val keepDrift = slack > 0.0f && active && this.slack > 0.0f
@@ -120,7 +122,11 @@ internal object HumanRotation {
 			// Short enough that aim + 2 settled ticks + click stay well under half a second per hop.
 			((60.0 + angle * 0.95) * jitter).coerceIn(55.0, 230.0)
 		} * pace
-		easing = if (track) EASE_TRACK else random.nextInt(EASE_KINDS)
+		easing = when {
+			track -> EASE_TRACK
+			snappy -> if (random.nextBoolean()) EASE_TRACK else EASE_FAST_START
+			else -> random.nextInt(EASE_KINDS)
+		}
 		trackExponent = 2.0 + random.nextDouble() * 1.5
 		pitchSkew = if (track) 0.9 + random.nextDouble() * 0.2 else 0.8 + random.nextDouble() * 0.45
 		// Slight arc perpendicular to the move, peaking halfway.
@@ -141,7 +147,8 @@ internal object HumanRotation {
 		if (!track && overshoot != false && angle > missAngle && random.nextDouble() < missChance) {
 			miss = if (random.nextDouble() < 0.65) 1.0 + random.nextDouble() * 2.0 else -(0.8 + random.nextDouble() * 1.7)
 			moveMs *= 0.8
-			correctNs = ((45.0 + random.nextDouble() * 45.0) * pace * MS).toLong()
+			val correctMs = if (snappy) 25.0 + random.nextDouble() * 30.0 else 45.0 + random.nextDouble() * 45.0
+			correctNs = (correctMs * pace * MS).toLong()
 		} else {
 			correctNs = 0L
 		}
@@ -177,6 +184,45 @@ internal object HumanRotation {
 
 	fun clear() {
 		active = false
+	}
+
+	/** Nanoseconds until the running move (including its correction) is over; 0 when none runs. */
+	fun remainingNanos(): Long = if (!active) 0L else (startNs + mainNs + correctNs - System.nanoTime()).coerceAtLeast(0L)
+
+	/**
+	 * Shifts the target of a running precise move to [yaw]/[pitch] without restarting it (same timing and curve), so a
+	 * moving aim can be followed smoothly. False when no precise move is running any more.
+	 */
+	fun retarget(yaw: Float, pitch: Float): Boolean {
+		if (!active || slack != 0.0f || remainingNanos() == 0L) return false
+		val unwrappedYaw = targetYaw + Mth.wrapDegrees(yaw - targetYaw)
+		val clampedPitch = pitch.coerceIn(-90.0f, 90.0f)
+		val deltaYaw = unwrappedYaw - targetYaw
+		val deltaPitch = clampedPitch - targetPitch
+		targetYaw = unwrappedYaw
+		targetPitch = clampedPitch
+		waypointYaw += deltaYaw
+		waypointPitch = (waypointPitch + deltaPitch).coerceIn(-90.0f, 90.0f)
+		return true
+	}
+
+	/** A precise aim on the current camera rotation that is settled right away (no move). */
+	fun hold(player: LocalPlayer) {
+		val now = System.nanoTime()
+		resetDrift(now)
+		startYaw = player.yRot
+		startPitch = player.xRot
+		targetYaw = player.yRot
+		targetPitch = player.xRot
+		waypointYaw = targetYaw
+		waypointPitch = targetPitch
+		arcYaw = 0.0
+		arcPitch = 0.0
+		startNs = now - 1L
+		mainNs = 1L
+		correctNs = 0L
+		slack = 0.0f
+		active = true
 	}
 
 	/**

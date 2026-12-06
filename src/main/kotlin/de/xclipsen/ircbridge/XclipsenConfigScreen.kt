@@ -526,6 +526,9 @@ class XclipsenConfigScreen(
 		candidate.hideonleafBotShowPath = workingCopy.hideonleafBotShowPath
 		candidate.timeChangerEnabled = workingCopy.timeChangerEnabled
 		candidate.purpleTerracottaHighlightModuleEnabled = workingCopy.purpleTerracottaHighlightModuleEnabled
+		candidate.foragingCleanupModuleEnabled = workingCopy.foragingCleanupModuleEnabled
+		candidate.foragingHideCampfireSmoke = workingCopy.foragingHideCampfireSmoke
+		candidate.foragingHideTreeBlocks = workingCopy.foragingHideTreeBlocks
 		candidate.wormholeFinderModuleEnabled = workingCopy.wormholeFinderModuleEnabled
 		candidate.wormholeDepartureAlertEnabled = workingCopy.wormholeDepartureAlertEnabled
 		candidate.wormholeDepartureAlertSoundId = SoundCatalog.normalizeSoundId(workingCopy.wormholeDepartureAlertSoundId)
@@ -624,6 +627,12 @@ class XclipsenConfigScreen(
 		candidate.waypointEtherwarpLookMinMs = workingCopy.waypointEtherwarpLookMinMs
 		candidate.waypointEtherwarpLookMaxMs = workingCopy.waypointEtherwarpLookMaxMs
 		candidate.waypointEtherwarpOvershoot = workingCopy.waypointEtherwarpOvershoot
+		candidate.waypointEtherwarpClickDelayTicks = workingCopy.waypointEtherwarpClickDelayTicks
+		candidate.waypointEtherwarpRestoreSlot = workingCopy.waypointEtherwarpRestoreSlot
+		candidate.waypointEtherwarpReachRadius = workingCopy.waypointEtherwarpReachRadius
+		candidate.waypointEtherwarpKeepHeldKeys = workingCopy.waypointEtherwarpKeepHeldKeys
+		candidate.waypointEtherwarpLookBack = workingCopy.waypointEtherwarpLookBack
+		candidate.waypointEtherwarpChainPauseTicks = workingCopy.waypointEtherwarpChainPauseTicks
 		candidate.espModuleEnabled = workingCopy.espModuleEnabled
 		candidate.espRules = workingCopy.espRules.map(EspRule::copy).toMutableList()
 		candidate.espCategories = workingCopy.espCategories.map(EspCategory::copy).toMutableList()
@@ -1103,6 +1112,7 @@ class XclipsenConfigScreen(
 			ConfigSection.EXPERIMENTS -> drawExperimentationSettings(context, contentMenu, mouseX, mouseY)
 			ConfigSection.DOOR -> drawDoorSettings(context, contentMenu, mouseX, mouseY)
 			ConfigSection.RED_VIGNETTE -> drawRedVignetteSettings(context, contentMenu, mouseX, mouseY)
+			ConfigSection.FORAGING_CLEANUP -> drawForagingCleanupSettings(context, contentMenu, mouseX, mouseY)
 			ConfigSection.STATUS -> drawStatusSettings(context, contentMenu, mouseX, mouseY)
 		}
 		context.disableScissor()
@@ -1562,6 +1572,11 @@ class XclipsenConfigScreen(
 
 	private fun drawRedVignetteSettings(context: GuiGraphics, menu: Bounds, mouseX: Int, mouseY: Int) {
 		drawToggleSetting(context, settingRowBounds(menu, 0, SETTING_HEIGHT), "Fix Red Vignette", workingCopy.dungeonRedVignetteEnabled, mouseX, mouseY)
+	}
+
+	private fun drawForagingCleanupSettings(context: GuiGraphics, menu: Bounds, mouseX: Int, mouseY: Int) {
+		drawToggleSetting(context, settingRowBounds(menu, 0, SETTING_HEIGHT), "Hide Campfire Smoke", workingCopy.foragingHideCampfireSmoke, mouseX, mouseY)
+		drawToggleSetting(context, settingRowBounds(menu, 1, SETTING_HEIGHT), "Hide Floating Tree Blocks", workingCopy.foragingHideTreeBlocks, mouseX, mouseY)
 	}
 
 	private fun drawTextInputSetting(
@@ -2087,6 +2102,7 @@ class XclipsenConfigScreen(
 			ConfigSection.EXPERIMENTS -> experimentationPopupHeight()
 			ConfigSection.DOOR -> 135
 			ConfigSection.RED_VIGNETTE -> 100
+			ConfigSection.FORAGING_CLEANUP -> 135
 			ConfigSection.STATUS -> STATUS_POPUP_HEIGHT
 			else -> POPUP_HEIGHT
 		}
@@ -3479,6 +3495,18 @@ class XclipsenConfigScreen(
 			return true
 		}
 
+		if (section == ConfigSection.FORAGING_CLEANUP && settingRowBounds(menu, 0, SETTING_HEIGHT).contains(mouseX, mouseY)) {
+			readWorkingCopyFromFields(updateStatus = false)
+			workingCopy.foragingHideCampfireSmoke = !workingCopy.foragingHideCampfireSmoke
+			return true
+		}
+
+		if (section == ConfigSection.FORAGING_CLEANUP && settingRowBounds(menu, 1, SETTING_HEIGHT).contains(mouseX, mouseY)) {
+			readWorkingCopyFromFields(updateStatus = false)
+			workingCopy.foragingHideTreeBlocks = !workingCopy.foragingHideTreeBlocks
+			return true
+		}
+
 		if (section == ConfigSection.STATUS && settingRowBounds(menu, 0, SETTING_HEIGHT).contains(mouseX, mouseY)) {
 			readWorkingCopyFromFields(updateStatus = false)
 			workingCopy.checkForUpdatesEnabled = !workingCopy.checkForUpdatesEnabled
@@ -4718,7 +4746,7 @@ class XclipsenConfigScreen(
 		SLAYER_ANNOUNCER_PITCH,
 	}
 
-	private enum class ConfigCategory { MODULES, MISC, DUNGEON, GALATEA, SAFARI, SYSTEM }
+	private enum class ConfigCategory { MODULES, MISC, DUNGEON, FORAGING, SAFARI, SYSTEM }
 
 	private enum class ConfigSection(
 		val label: String,
@@ -4731,8 +4759,9 @@ class XclipsenConfigScreen(
 		SETUP("Setup", "Fixed mod API endpoint and global status.", ConfigCategory.SYSTEM),
 		IRC_BRIDGE("IRC Bridge", "IRC server, auth, polling, and message format.", ConfigCategory.MODULES, enabledGetter = { it.ircBridgeEnabled }, enabledSetter = { c, v -> c.ircBridgeEnabled = v }),
 		CHAT("Chat", "Client-side chat cleanup and message hiders.", ConfigCategory.MODULES, enabledGetter = { it.chatModuleEnabled }, enabledSetter = { c, v -> c.chatModuleEnabled = v }),
-		HIDEONLEAF_HELPER("Hideonleaf Helper", "Shulker glow, Hideonleaf fight alerts and the automatic Hideonleaf bot (keybind or /xclipsen hideonleaf start).", ConfigCategory.GALATEA, enabledGetter = { it.hideonleafHelperEnabled }, enabledSetter = { c, v -> c.hideonleafHelperEnabled = v }),
-		PURPLE_TERRACOTTA("Purple Terracotta", "Highlights purple terracotta blocks through walls.", ConfigCategory.GALATEA, enabledGetter = { it.purpleTerracottaHighlightModuleEnabled }, enabledSetter = { c, v -> c.purpleTerracottaHighlightModuleEnabled = v }),
+		HIDEONLEAF_HELPER("Hideonleaf Helper", "Shulker glow, Hideonleaf fight alerts and the automatic Hideonleaf bot (keybind or /xclipsen hideonleaf start).", ConfigCategory.FORAGING, enabledGetter = { it.hideonleafHelperEnabled }, enabledSetter = { c, v -> c.hideonleafHelperEnabled = v }),
+		PURPLE_TERRACOTTA("Purple Terracotta", "Highlights purple terracotta blocks through walls.", ConfigCategory.FORAGING, enabledGetter = { it.purpleTerracottaHighlightModuleEnabled }, enabledSetter = { c, v -> c.purpleTerracottaHighlightModuleEnabled = v }),
+		FORAGING_CLEANUP("Foraging Cleanup", "Hides campfire smoke particles everywhere and the floating wood and leaf blocks of chopped Galatea and Torrhus Canyon trees (fig, mangrove), like SkyHanni's Clean Tree View.", ConfigCategory.FORAGING, enabledGetter = { it.foragingCleanupModuleEnabled }, enabledSetter = { c, v -> c.foragingCleanupModuleEnabled = v }),
 		FLOOR_DROP_ESP("Floor Drop ESP", "Highlights floor drops made from three grouped string displays on Galatea, Torrhus Canyon, and the Safari.", ConfigCategory.SAFARI, enabledGetter = { it.floorDropEspModuleEnabled }, enabledSetter = { c, v -> c.floorDropEspModuleEnabled = v }),
 		DUPLICO_ESP("Duplico ESP", "Highlights disguised Duplicos in Safari using the global Safari ESP mode.", ConfigCategory.SAFARI, enabledGetter = { it.duplicoEspModuleEnabled }, enabledSetter = { c, v -> c.duplicoEspModuleEnabled = v }),
 		HIDEYHO_ESP("Hideyho ESP", "Highlights named Hideyho player entities in Safari using the global Safari ESP mode.", ConfigCategory.SAFARI, enabledGetter = { it.hideyhoEspModuleEnabled }, enabledSetter = { c, v -> c.hideyhoEspModuleEnabled = v }),

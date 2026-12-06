@@ -20,6 +20,11 @@ internal object AutomationInput {
 		private set
 	/** Held sneak while active. The Hideonleaf bot drives sneak through its own movement inputs instead. */
 	var sneak = false
+	/**
+	 * While active, the player's own held attack and sneak keys pass through instead of reading as released (the use key
+	 * stays blocked so it cannot fire an extra click). Reset by [activate]; set it right after.
+	 */
+	var keepHeldKeys = false
 	private var pendingUseClicks = 0
 	private var pendingHotbarSlot = -1
 	private var hotbarRequestTick = -1L
@@ -33,6 +38,7 @@ internal object AutomationInput {
 		pendingUseClicks = 0
 		pendingHotbarSlot = -1
 		sneak = false
+		keepHeldKeys = false
 		active = true
 	}
 
@@ -40,6 +46,7 @@ internal object AutomationInput {
 		pendingUseClicks = 0
 		pendingHotbarSlot = -1
 		sneak = false
+		keepHeldKeys = false
 		active = false
 	}
 
@@ -81,8 +88,9 @@ internal object AutomationInput {
 		if (!active) return -1
 		val options = Minecraft.getInstance().options
 		return when {
-			mapping === options.keyShift -> if (sneak) 1 else 0
-			mapping === options.keyUse || mapping === options.keyAttack -> 0
+			mapping === options.keyShift -> if (sneak) 1 else if (keepHeldKeys) -1 else 0
+			mapping === options.keyUse -> 0
+			mapping === options.keyAttack -> if (keepHeldKeys) -1 else 0
 			else -> -1
 		}
 	}
@@ -97,6 +105,7 @@ internal object AutomationInput {
 			return 1
 		}
 		if (mapping === options.keyAttack) {
+			if (keepHeldKeys) return -1
 			drain(mapping)
 			return 0
 		}

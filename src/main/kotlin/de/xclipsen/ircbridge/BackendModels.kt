@@ -92,6 +92,9 @@ class BridgeConfig {
 	@JvmField var hideonleafSpawnPoints: MutableList<String> = mutableListOf()
 	@JvmField var shardTrackerEnabled: Boolean = true
 	@JvmField var purpleTerracottaHighlightModuleEnabled: Boolean = false
+	@JvmField var foragingCleanupModuleEnabled: Boolean = false
+	@JvmField var foragingHideCampfireSmoke: Boolean = true
+	@JvmField var foragingHideTreeBlocks: Boolean = true
 	@JvmField var purpleTerracottaHighlightColorHex: String = "#B06CFF"
 	@JvmField var floorDropEspModuleEnabled: Boolean = true
 	@JvmField var floorDropEspTracerEnabled: Boolean = true
@@ -187,9 +190,21 @@ class BridgeConfig {
 	@JvmField var waypointChatEnabled: Boolean = true
 	@JvmField var waypointEtherwarpEnabled: Boolean = true
 	@JvmField var waypointEtherwarpColorHex: String = "#B04DFF"
-	@JvmField var waypointEtherwarpLookMinMs: Int = 180
-	@JvmField var waypointEtherwarpLookMaxMs: Int = 320
+	@JvmField var waypointEtherwarpLookMinMs: Int = 90
+	@JvmField var waypointEtherwarpLookMaxMs: Int = 150
 	@JvmField var waypointEtherwarpOvershoot: Boolean = true
+	/** Extra ticks the camera rests on the target before the click; 0 clicks on the first settled tick. */
+	@JvmField var waypointEtherwarpClickDelayTicks: Int = 0
+	/** Switch back to the previously held hotbar slot after the warp. */
+	@JvmField var waypointEtherwarpRestoreSlot: Boolean = true
+	/** Distance (blocks) to the top of an etherwarp waypoint within which its route counts it as reached. */
+	@JvmField var waypointEtherwarpReachRadius: Float = 3.0f
+	/** Keys you hold (attack, sneak) stay pressed while the etherwarp assist runs; only the use key stays blocked. */
+	@JvmField var waypointEtherwarpKeepHeldKeys: Boolean = true
+	/** After the warp, turn the camera back to where it looked before the key press. */
+	@JvmField var waypointEtherwarpLookBack: Boolean = false
+	/** Chained etherwarp: ticks to wait on each landing before aiming at the next one (plus up to one random tick). */
+	@JvmField var waypointEtherwarpChainPauseTicks: Int = 2
 	@JvmField var espModuleEnabled: Boolean = false
 	@JvmField var espRules: MutableList<EspRule> = mutableListOf()
 	@JvmField var espCategories: MutableList<EspCategory> = mutableListOf()
@@ -359,6 +374,9 @@ class BridgeConfig {
 		it.hideonleafSpawnPoints = hideonleafSpawnPoints.toMutableList()
 		it.shardTrackerEnabled = shardTrackerEnabled
 		it.purpleTerracottaHighlightModuleEnabled = purpleTerracottaHighlightModuleEnabled
+		it.foragingCleanupModuleEnabled = foragingCleanupModuleEnabled
+		it.foragingHideCampfireSmoke = foragingHideCampfireSmoke
+		it.foragingHideTreeBlocks = foragingHideTreeBlocks
 		it.purpleTerracottaHighlightColorHex = purpleTerracottaHighlightColorHex
 		it.floorDropEspModuleEnabled = floorDropEspModuleEnabled
 		it.floorDropEspTracerEnabled = floorDropEspTracerEnabled
@@ -455,6 +473,12 @@ class BridgeConfig {
 		it.waypointEtherwarpLookMinMs = waypointEtherwarpLookMinMs
 		it.waypointEtherwarpLookMaxMs = waypointEtherwarpLookMaxMs
 		it.waypointEtherwarpOvershoot = waypointEtherwarpOvershoot
+		it.waypointEtherwarpClickDelayTicks = waypointEtherwarpClickDelayTicks
+		it.waypointEtherwarpRestoreSlot = waypointEtherwarpRestoreSlot
+		it.waypointEtherwarpReachRadius = waypointEtherwarpReachRadius
+		it.waypointEtherwarpKeepHeldKeys = waypointEtherwarpKeepHeldKeys
+		it.waypointEtherwarpLookBack = waypointEtherwarpLookBack
+		it.waypointEtherwarpChainPauseTicks = waypointEtherwarpChainPauseTicks
 		it.espModuleEnabled = espModuleEnabled
 		it.espRules = espRules.map(EspRule::copy).toMutableList()
 		it.espCategories = espCategories.map(EspCategory::copy).toMutableList()
