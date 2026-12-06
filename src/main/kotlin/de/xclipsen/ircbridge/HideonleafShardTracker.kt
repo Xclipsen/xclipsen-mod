@@ -17,8 +17,10 @@ import java.util.Locale
 import java.util.UUID
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
+import java.util.concurrent.RejectedExecutionException
 import java.util.concurrent.ScheduledExecutorService
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicReference
 
 /**
  * Hideonleaf Shards Profit Tracker — inspired by SkyHanni profit trackers.
@@ -80,6 +82,11 @@ object HideonleafShardTracker {
 	// ── AFK detection ────────────────────────────────────────────────────
 	// TimerQueue pauses after this many ms without any drop or kill.
 	private const val AFK_THRESHOLD_MS = 1 * 60 * 1_000L   // 1 minute
+
+	/** The first [DROP_PATTERNS] entries are the "You caught …" lines; only those count just after leaving Galatea. */
+	private const val CAUGHT_PATTERN_COUNT = 2
+	/** A kill's chat lines are still accepted this long after leaving Galatea (they can arrive after a lobby warp). */
+	private const val GALATEA_LEAVE_GRACE_MS = 10_000L
 	private var priceScheduler: ScheduledExecutorService? = null
 
 	/** Last successful prices from the backend (display name → sell price). Updated on background thread. */
@@ -121,6 +128,9 @@ object HideonleafShardTracker {
 	private var lastActivityAt: Long = 0L
 
 	private var sessionStartedAt: Long = 0L
+	/** Last time the player was seen on Galatea (epoch ms), see [isOnGalateaOrJustLeft]. */
+	@Volatile
+	private var lastOnGalateaAt: Long = 0L
 	@Volatile
 	private var legacyTotalDurationUnknown: Boolean = false
 	@Volatile
@@ -214,13 +224,16 @@ object HideonleafShardTracker {
 	fun processChat(message: Component?) {
 		val config = XclipsenIrcBridgeClient.instance?.config() ?: return
 		if (!config.hideonleafHelperEnabled || !config.shardTrackerEnabled) return
-		if (!LocationTracker.isOnGalatea) return
+		val onGalatea = LocationTracker.isOnGalatea
+		if (!onGalatea && !isOnGalateaOrJustLeft()) return
 		if (!ensureActivePlayerLoaded()) return
 
 		val raw = message?.string ?: return
 		val clean = stripFormatting(raw).trim()
 
-		for (pattern in DROP_PATTERNS) {
+		for ((index, pattern) in DROP_PATTERNS.withIndex()) {
+			// Just after leaving Galatea only the shard line of the last catch counts (a lobby hop can outrun it).
+			if (!onGalatea && index >= CAUGHT_PATTERN_COUNT) break
 			val match = pattern.matchEntire(clean) ?: continue
 			val itemName = match.groups["item"]?.value?.trim() ?: continue
 			val amount = runCatching { match.groups["amount"]?.value }
@@ -241,7 +254,7 @@ object HideonleafShardTracker {
 	fun recordKill() {
 		val config = XclipsenIrcBridgeClient.instance?.config() ?: return
 		if (!config.hideonleafHelperEnabled || !config.shardTrackerEnabled) return
-		if (!LocationTracker.isOnGalatea) return
+		if (!isOnGalateaOrJustLeft()) return
 		if (!ensureActivePlayerLoaded()) return
 
 		ensureSessionActive()
@@ -249,6 +262,19 @@ object HideonleafShardTracker {
 		val elapsed = checkpointTimer()
 		sessionData.kills++
 		enqueueIncrement(kills = 1L, totalDurationMs = elapsed)
+	}
+
+	/**
+	 * On Galatea, or left it at most [GALATEA_LEAVE_GRACE_MS] ago: a kill's chat lines can arrive after a lobby warp
+	 * started, when the location already reads "not Galatea".
+	 */
+	fun isOnGalateaOrJustLeft(): Boolean {
+		val now = System.currentTimeMillis()
+		if (LocationTracker.isOnGalatea) {
+			lastOnGalateaAt = now
+			return true
+		}
+		return lastOnGalateaAt > 0L && now - lastOnGalateaAt <= GALATEA_LEAVE_GRACE_MS
 	}
 
 	// ── Manual item add (for testing / commands) ─────────────────────────
@@ -314,6 +340,7 @@ object HideonleafShardTracker {
 	 * [AFK_THRESHOLD_MS]. Resumes automatically once both conditions clear.
 	 */
 	fun onTick() {
+		isOnGalateaOrJustLeft()
 		ensureActivePlayerLoaded()
 		refreshLegacyDurationReliability()
 		if (!sessionActive) {
@@ -482,7 +509,7 @@ object HideonleafShardTracker {
 			timerRunning = false
 		}
 
-		saveData()
+		saveDataNow()
 	}
 
 	private fun resetActiveTrackerState() {
@@ -550,31 +577,69 @@ object HideonleafShardTracker {
 		LOGGER.info("Migrated legacy shard tracker data to UUID-scoped storage {}", path)
 	}
 
+	/** A state snapshot taken on the client thread, written by [writeSnapshot]; [sequence] orders the writes. */
+	private class SaveSnapshot(val path: Path, val state: PersistedTrackerState, val sequence: Long)
+
+	/** Sequence of the last snapshot taken (client thread only). */
+	private var saveSequence = 0L
+	/** Newest snapshot not yet written; older ones are superseded (a burst of changes is written once). */
+	private val pendingSave = AtomicReference<SaveSnapshot?>(null)
+	private val saveLock = Any()
+	/** Sequence of the last snapshot written (guarded by [saveLock]). */
+	private var writtenSequence = 0L
+
+	/**
+	 * Snapshots the tracker state on the client thread and writes it on [syncExecutor] (no file IO on the client thread
+	 * for every drop or sync step). Falls back to writing here when the executor is gone (client shutdown).
+	 */
 	private fun saveData() {
-		val path = activeDataPath ?: return
+		val snapshot = snapshotForSave() ?: return
+		pendingSave.set(snapshot)
 		try {
-			refreshLegacyDurationReliability()
-			Files.createDirectories(path.parent)
-			val temporaryPath = path.resolveSibling("${path.fileName}.tmp")
-			Files.newBufferedWriter(temporaryPath).use { writer ->
-				GSON.toJson(
-					PersistedTrackerState(
-						canonical = copyData(canonicalData),
-						revision = canonicalRevision,
-						updatedAt = canonicalUpdatedAt,
-						pendingMutations = pendingMutations.map(::copyMutation).toMutableList(),
-						legacyAggregate = legacyAggregate?.let(::copyData),
-					),
-					writer,
-				)
-			}
+			syncExecutor.execute { pendingSave.getAndSet(null)?.let(::writeSnapshot) }
+		} catch (_: RejectedExecutionException) {
+			pendingSave.getAndSet(null)?.let(::writeSnapshot)
+		}
+	}
+
+	/** Writes the current state right away (shutdown, profile switch): nothing may be lost or overwritten later. */
+	private fun saveDataNow() {
+		val snapshot = snapshotForSave() ?: return
+		pendingSave.set(null)
+		writeSnapshot(snapshot)
+	}
+
+	private fun snapshotForSave(): SaveSnapshot? {
+		val path = activeDataPath ?: return null
+		refreshLegacyDurationReliability()
+		val state = PersistedTrackerState(
+			canonical = copyData(canonicalData),
+			revision = canonicalRevision,
+			updatedAt = canonicalUpdatedAt,
+			pendingMutations = pendingMutations.map(::copyMutation).toMutableList(),
+			legacyAggregate = legacyAggregate?.let(::copyData),
+		)
+		return SaveSnapshot(path, state, ++saveSequence)
+	}
+
+	/** Any thread; a snapshot older than the last written one is dropped. */
+	private fun writeSnapshot(snapshot: SaveSnapshot) {
+		synchronized(saveLock) {
+			if (snapshot.sequence <= writtenSequence) return
+			val path = snapshot.path
 			try {
-				Files.move(temporaryPath, path, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
-			} catch (_: AtomicMoveNotSupportedException) {
-				Files.move(temporaryPath, path, StandardCopyOption.REPLACE_EXISTING)
+				Files.createDirectories(path.parent)
+				val temporaryPath = path.resolveSibling("${path.fileName}.tmp")
+				Files.newBufferedWriter(temporaryPath).use { writer -> GSON.toJson(snapshot.state, writer) }
+				try {
+					Files.move(temporaryPath, path, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
+				} catch (_: AtomicMoveNotSupportedException) {
+					Files.move(temporaryPath, path, StandardCopyOption.REPLACE_EXISTING)
+				}
+				writtenSequence = snapshot.sequence
+			} catch (exception: IOException) {
+				LOGGER.warn("Failed to save shard tracker data to {}", path, exception)
 			}
-		} catch (exception: IOException) {
-			LOGGER.warn("Failed to save shard tracker data to {}", path, exception)
 		}
 	}
 
