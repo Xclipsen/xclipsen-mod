@@ -1,5 +1,13 @@
 # Changelog
 
+## v1.3.1
+
+- Hideonleaf Helper fights about one block farther away (5–6 blocks) and prefers escape spots one block below the shulker's floor when there is one.
+- The Hideonleaf camera no longer twitches or looks away from the bullet: small aim changes are followed smoothly, an incoming bullet is watched until the click, and the extra turn that tried to steer the returned bullet is gone (a hit bullet always flies back to the shulker). The loose look around the shulker drifts half as much.
+- The walk towards the shulker before a fight no longer gives up at a ledge: it sneaks up to it and lets the ledge stop it. Sneaking stays held for the whole sneaking walk and until the player has stopped.
+- Cramped shulkers with no escape spot at the normal distance (for example in a small pit on a floating platform) now get a close escape spot 2–3 blocks away instead of a fight on top of the shell.
+- Lobby hops wait for Hypixel's transfer cooldown (about 3 s after every server change) before each `/warp` and send a warp again if no server change follows.
+
 ## v1.3.0
 
 - Rebuilt the minigames from scratch. `/xclipsen game` opens the new Minigame Hub: pick a game, read its rules, then play against the computer (Easy, Normal, Hard) or online. Nine versus games: Tic-Tac-Toe, Connect Four, Ultimate Tic-Tac-Toe, Reversi, Checkers, Battleship, Dots and Boxes (3×3 to 5×5), Rock Paper Scissors (first to 2, 3 or 4) and Memory (8, 12 or 18 pairs). Three solo games keep your best per account: Minesweeper (Beginner, Intermediate, Expert), 2048 and Snake.
