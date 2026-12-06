@@ -71,6 +71,34 @@ class MatchPresentationTest {
 	}
 
 	@Test
+	fun `an unrated online result says so in a muted note`() {
+		val unrated = MatchResult(0, false, MatchResult.REASON_RESIGN, rated = false)
+		val finished = snapshot(status = MatchStatus.FINISHED, actors = emptyList(), result = unrated)
+		assertEquals(MatchPresentation.Line("You won! · Steve resigned", Tone.SUCCESS, "Unrated"), MatchPresentation.status(finished, null))
+		assertEquals("Unrated", MatchPresentation.ratingNote(finished))
+		assertEquals("Tic-Tac-Toe vs Steve — You won! · Steve resigned", MatchPresentation.summary("Tic-Tac-Toe", finished, 0L), "the one-line summary stays short")
+
+		val rated = finished.copy(result = MatchResult(0, false, MatchResult.REASON_WIN))
+		assertNull(MatchPresentation.status(rated, null).note, "rated matches need no note")
+		assertNull(MatchPresentation.ratingNote(finished.copy(mode = MatchMode.COMPUTER, difficulty = Difficulty.HARD)), "games against the computer are never rated")
+		val cancelled = snapshot(status = MatchStatus.CANCELLED, actors = emptyList(), result = MatchResult(null, false, MatchResult.REASON_DISCONNECT, rated = false))
+		assertNull(MatchPresentation.ratingNote(cancelled), "a cancelled match never counts anyway")
+	}
+
+	@Test
+	fun `a match the backend cancelled names the reason`() {
+		fun cancelled(reason: String, opponentLeft: Boolean = false) =
+			snapshot(status = MatchStatus.CANCELLED, actors = emptyList(), result = MatchResult(null, false, reason, rated = false)).copy(opponentLeft = opponentLeft)
+		// The remaining seat of a rematch round the opponent left just as it started (match.ended, then match.closed).
+		assertEquals(MatchPresentation.Line("Match cancelled", Tone.NEUTRAL, "Steve left"), MatchPresentation.status(cancelled(MatchResult.REASON_LEFT, opponentLeft = true), null))
+		assertNull(MatchPresentation.cancelNote(cancelled(MatchResult.REASON_LEFT)), "the leaver knows why")
+		assertEquals("Both players were away", MatchPresentation.status(cancelled(MatchResult.REASON_DISCONNECT), null).note)
+		assertNull(MatchPresentation.status(cancelled("error"), null).note)
+		// A local cancel (the backend lost the match) has no result and shows its own notice.
+		assertNull(MatchPresentation.status(snapshot(status = MatchStatus.CANCELLED, actors = emptyList()), null).note)
+	}
+
+	@Test
 	fun `rematch state follows the votes`() {
 		val finished = MatchResult(0, false, MatchResult.REASON_WIN)
 		assertEquals(RematchState.UNAVAILABLE, MatchPresentation.rematchState(snapshot()))

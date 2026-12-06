@@ -69,6 +69,20 @@ class MinigameProtocolTest {
 	}
 
 	@Test
+	fun readsWhetherTheResultWasRated() {
+		fun rated(result: String) = assertNotNull(MinigameProtocol.parseMatch(json(match(status = "FINISHED", result = result)))).result?.rated
+		assertEquals(false, rated("""{"winnerSeat":0,"draw":false,"reason":"resign","highlight":null,"rated":false}"""))
+		assertEquals(true, rated("""{"winnerSeat":0,"draw":false,"reason":"win","highlight":[0,4,8],"rated":true}"""))
+		assertEquals(true, rated("""{"winnerSeat":0,"draw":false,"reason":"win","highlight":null}"""), "older backends send no flag; their results counted")
+		assertEquals(true, rated("""{"winnerSeat":0,"draw":false,"reason":"win","highlight":null,"rated":"no"}"""), "a malformed flag is ignored")
+		val cancelled = assertNotNull(
+			MinigameProtocol.parseMatch(json(match(status = "CANCELLED", result = """{"winnerSeat":null,"draw":false,"reason":"disconnect","highlight":null,"rated":false}"""))),
+		)
+		assertEquals(false, cancelled.result?.rated)
+		assertEquals(MatchResult.REASON_DISCONNECT, cancelled.result?.reason)
+	}
+
+	@Test
 	fun onlyAMatchCancelledByAnEngineFailureMayLackItsView() {
 		val cancelled = assertNotNull(
 			MinigameProtocol.parseMatch(json(match(status = "CANCELLED", state = "null", result = """{"winnerSeat":null,"draw":false,"reason":"error","highlight":null}"""))),

@@ -116,7 +116,7 @@ class MinigameCommands(private val controller: MinigameController) {
 	}
 
 	/**
-	 * Resigning an online match is a rated loss that cannot be undone, so without `confirm` it only warns (like the
+	 * Resigning an online match is a loss that cannot be undone, so without `confirm` it only warns (like the
 	 * match screen's two-click resign). A computer match is resigned at once. The result is reported once known.
 	 * A `confirm` (or its chat button) after a warning only resigns the match that warning named: once that one is
 	 * over it resigns nothing, and for another online match it warns again.
@@ -128,7 +128,7 @@ class MinigameCommands(private val controller: MinigameController) {
 			warnedMatchId = online.matchId
 			val opponent = online.opponent?.name?.takeIf { it.isNotBlank() } ?: "your opponent"
 			context.source.sendFeedback(
-				Component.literal("This resigns your online ${MinigameCatalog.displayName(online.gameId)} match against $opponent and counts as a loss. ")
+				Component.literal("This resigns your online ${MinigameCatalog.displayName(online.gameId)} match against $opponent, so you lose it. ")
 					.append(
 						Component.literal("[Resign]").withStyle { style ->
 							style.withColor(ChatFormatting.RED)
@@ -168,7 +168,8 @@ class MinigameCommands(private val controller: MinigameController) {
 
 	private fun statsLines(stats: PlayerStats): List<String> {
 		val played = stats.games.filterValues { it.played > 0 }
-		if (played.isEmpty()) return listOf("${stats.playerName} has not finished an online match yet.")
+		// The backend keeps rated matches only (not e.g. an aborted game or one against a web guest).
+		if (played.isEmpty()) return listOf("${stats.playerName} has no rated online matches yet.")
 		return listOf("Online stats of ${stats.playerName}:") + played.entries
 			.sortedByDescending { it.value.played }
 			.map { (gameId, line) ->

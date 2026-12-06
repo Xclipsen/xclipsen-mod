@@ -514,7 +514,9 @@ internal class HubDetailsPane(
 	private fun statsText(gameId: String): String? {
 		if (controller.connectionState != ConnectionState.ONLINE) return null
 		val stats = onlineStats ?: return if (statsLoading) "Loading online stats…" else null
-		val line = stats.games[gameId]?.takeIf { it.played > 0 } ?: return "Online: no finished matches yet"
+		// The backend counts rated matches only (an aborted game or one against a web guest is not), so finished
+		// unrated matches leave these stats empty.
+		val line = stats.games[gameId]?.takeIf { it.played > 0 } ?: return "Online: no rated matches yet"
 		return "Online: rating ${line.rating} · ${line.wins} W  ${line.losses} L  ${line.draws} D"
 	}
 

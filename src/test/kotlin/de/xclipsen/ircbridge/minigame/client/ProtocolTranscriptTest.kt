@@ -110,6 +110,7 @@ class ProtocolTranscriptTest {
 					assertNotNull(event.match, "action.rejected carries the current match")
 				}
 				is ServerEvent.PresenceChanged -> assertEquals(data.get("online").asBoolean, event.online)
+				is ServerEvent.MatchEnded -> assertEquals(data.getAsJsonObject("match").getAsJsonObject("result").get("rated").asBoolean, event.match.result?.rated)
 				is ServerEvent.RematchStarted -> assertEquals(data.string("previousMatchId"), event.previousMatchId)
 				else -> Unit
 			}

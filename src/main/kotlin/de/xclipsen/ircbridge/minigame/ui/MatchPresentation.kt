@@ -15,7 +15,8 @@ import de.xclipsen.ircbridge.minigame.client.SeatOutcome
 object MatchPresentation {
 	enum class Tone { ACTIVE, WAITING, SUCCESS, FAILURE, NEUTRAL }
 
-	data class Line(val text: String, val tone: Tone)
+	/** [note] is a muted remark drawn after [text], e.g. "Unrated" after an online result or why a match was cancelled. */
+	data class Line(val text: String, val tone: Tone, val note: String? = null)
 
 	enum class RematchState(val label: String, val enabled: Boolean, val highlighted: Boolean) {
 		PLAY_AGAIN("Play again", true, true),
@@ -29,6 +30,8 @@ object MatchPresentation {
 	enum class ResignPress { ARM, CONFIRM, IGNORE }
 
 	const val COMPUTER_NAME = "Computer"
+
+	const val UNRATED = "Unrated"
 
 	/** How long an armed Resign ("Confirm?") waits for the confirming press. */
 	const val RESIGN_CONFIRM_MILLIS = 3_000L
@@ -53,8 +56,8 @@ object MatchPresentation {
 	fun status(snapshot: MatchSnapshot, hint: String?, thinkingDots: Int = 3): Line {
 		val opponent = opponentName(snapshot)
 		return when (snapshot.status) {
-			MatchStatus.CANCELLED -> Line("Match cancelled", Tone.NEUTRAL)
-			MatchStatus.FINISHED -> result(snapshot)
+			MatchStatus.CANCELLED -> Line("Match cancelled", Tone.NEUTRAL, cancelNote(snapshot))
+			MatchStatus.FINISHED -> result(snapshot).copy(note = ratingNote(snapshot))
 			MatchStatus.ACTIVE -> when {
 				snapshot.pendingAction != null -> Line("Sending your move…", Tone.WAITING)
 				snapshot.thinking -> Line("$opponent is thinking" + ".".repeat(thinkingDots.coerceIn(0, 3)), Tone.WAITING)
@@ -96,6 +99,25 @@ object MatchPresentation {
 			SeatOutcome.DRAW -> Tone.NEUTRAL
 		}
 		return Line(if (detail == null) headline else "$headline · $detail", tone)
+	}
+
+	/**
+	 * "Unrated" when a finished online match did not count for stats and rating (an aborted game, a web guest, …);
+	 * null for rated matches, games against the computer and cancelled matches (which never count).
+	 */
+	fun ratingNote(snapshot: MatchSnapshot): String? =
+		UNRATED.takeIf { snapshot.mode == MatchMode.ONLINE && snapshot.status == MatchStatus.FINISHED && snapshot.result?.rated == false }
+
+	/**
+	 * Why the backend cancelled an online match, which the controller only says in chat while no minigame screen is
+	 * open: the opponent left just as the rematch started (the leaver needs no note), or both players were away. Null
+	 * otherwise; a local cancel has no result and shows its own notice.
+	 */
+	fun cancelNote(snapshot: MatchSnapshot): String? = when {
+		snapshot.mode != MatchMode.ONLINE || snapshot.status != MatchStatus.CANCELLED -> null
+		snapshot.result?.reason == MatchResult.REASON_LEFT -> "${opponentName(snapshot)} left".takeIf { snapshot.opponentLeft }
+		snapshot.result?.reason == MatchResult.REASON_DISCONNECT -> "Both players were away"
+		else -> null
 	}
 
 	fun rematchState(snapshot: MatchSnapshot): RematchState = when {

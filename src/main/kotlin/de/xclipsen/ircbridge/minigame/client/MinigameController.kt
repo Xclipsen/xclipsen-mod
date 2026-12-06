@@ -96,8 +96,16 @@ class MinigameController(private val mod: XclipsenIrcBridgeClient) {
 	private val awayTracker = AwayTracker()
 	/** Until when (local clock) a starting match counts as started by the player: they joined a lobby or accepted an invite. */
 	private var userStartUntilMillis = 0L
-	/** A started match that could not be shown yet (no world, busy screen); presented once a world or an idle menu is there. */
-	private var pendingPresent: Pair<OnlineMatch, StartKind>? = null
+	/**
+	 * A started match that is not shown yet: held back until [PendingStart.notBeforeMillis] (a rematch round the
+	 * player left, which the backend usually cancels at once), or [PendingStart.deferred] while no world is loaded
+	 * and a busy screen is open; presented once possible, dropped once it is over.
+	 */
+	private var pendingPresent: PendingStart? = null
+	/** The rematch round the opponent started just as the player left the previous one ([StartKind.REMATCH_AFTER_LEAVE]). */
+	private var leftRoundMatchId: String? = null
+	/** Chat lines produced while no world was loaded; delivered when one is. */
+	private val pendingChat = PendingNotices<Component>()
 
 	var connectionState: ConnectionState = ConnectionState.DISABLED
 		private set
@@ -141,6 +149,9 @@ class MinigameController(private val mod: XclipsenIrcBridgeClient) {
 		// Unfinished solo runs belong to the old account: never resume them or record them as the new account's best.
 		MinigameCatalog.soloGames.forEach { it.resetSession() }
 		pendingPresent = null
+		leftRoundMatchId = null
+		// Notices of the old account must not reach the new one's chat.
+		pendingChat.clear()
 		userStartUntilMillis = 0L
 		network.configure(null)
 		clearOnlineState(dropMatch = true)
@@ -161,19 +172,26 @@ class MinigameController(private val mod: XclipsenIrcBridgeClient) {
 			LOGGER.debug("Minigame presence: {}", if (awayTracker.away) "away (no world loaded)" else "back in a world")
 			applyConnectionConfig()
 		}
-		if (pendingPresent != null) presentPending()
+		if (pendingPresent != null) presentPending(now)
 		if (now - lastInviteSweepAt >= INVITE_SWEEP_INTERVAL_MILLIS) {
 			lastInviteSweepAt = now
 			sweepExpiredInvites(now)
 		}
+		if (pendingChat.size > 0) client.player?.let { player -> pendingChat.drain(now).forEach { player.sendSystemMessage(it) } }
 		if (progressDirty) saveProgressAsync()
 	}
 
 	fun shutdown() {
-		if (progressDirty) saveProgressNow()
 		network.shutdown()
 		aiWorker.shutdown()
+		// A background save that is still queued or running finishes first, so it cannot overwrite the final save.
 		progressSaver.shutdown()
+		try {
+			progressSaver.awaitTermination(SHUTDOWN_SAVE_WAIT_MILLIS, TimeUnit.MILLISECONDS)
+		} catch (_: InterruptedException) {
+			Thread.currentThread().interrupt()
+		}
+		if (progressDirty) saveProgressNow()
 	}
 
 	fun addListener(listener: Listener) {
@@ -478,7 +496,13 @@ class MinigameController(private val mod: XclipsenIrcBridgeClient) {
 		}
 		emit(Event.MatchStarted(handle))
 		emit(Event.StateChanged)
-		presentStartedMatch(handle, kind)
+		if (kind == StartKind.REMATCH_AFTER_LEAVE) {
+			// The player's close of the previous round makes the backend cancel this one: wait for that before telling them.
+			leftRoundMatchId = match.matchId
+			pendingPresent = PendingStart(handle, kind, notBeforeMillis = System.currentTimeMillis() + MatchStartPolicy.LEAVE_RACE_GRACE_MILLIS)
+		} else {
+			presentStartedMatch(handle, kind)
+		}
 		return handle
 	}
 
@@ -498,36 +522,60 @@ class MinigameController(private val mod: XclipsenIrcBridgeClient) {
 			}
 			MatchStartPolicy.Action.ANNOUNCE -> announceStartedMatch(handle, kind, inWorld)
 			MatchStartPolicy.Action.DEFER -> {
-				pendingPresent = handle to kind
+				pendingPresent = PendingStart(handle, kind, deferred = true)
 				showMatchToast(handle, kind, inWorld = false)
 			}
 		}
 	}
 
-	/** Presents a deferred match start once a world is loaded or an idle menu is open; drops it once it is over. */
-	private fun presentPending() {
-		val (handle, kind) = pendingPresent ?: return
+	/**
+	 * Presents a held-back or deferred match start once its hold is over and a world or an idle menu is there;
+	 * drops it once the match is over (or no longer current).
+	 */
+	private fun presentPending(now: Long) {
+		val pending = pendingPresent ?: return
+		val handle = pending.handle
 		if (onlineMatch !== handle || handle.snapshot.status != MatchStatus.ACTIVE) {
 			pendingPresent = null
 			return
 		}
-		if (startAction(kind, currentScreen(), inWorld(Minecraft.getInstance())) == MatchStartPolicy.Action.DEFER) return
+		if (now < pending.notBeforeMillis) return
+		if (pending.deferred && startAction(pending.kind, currentScreen(), inWorld(Minecraft.getInstance())) == MatchStartPolicy.Action.DEFER) return
 		pendingPresent = null
-		presentStartedMatch(handle, kind)
+		presentStartedMatch(handle, pending.kind)
 	}
 
-	private fun startAction(kind: StartKind, screen: Screen?, inWorld: Boolean): MatchStartPolicy.Action {
-		val screenKind = screenKind(screen)
-		if (kind == StartKind.REMATCH_AFTER_LEAVE) {
-			// The player just left this match: follow the server, but do not pull them back into it.
-			return if (inWorld || screenKind == MatchStartPolicy.ScreenKind.MINIGAME) MatchStartPolicy.Action.ANNOUNCE else MatchStartPolicy.Action.DEFER
-		}
-		return MatchStartPolicy.decide(screenKind, inWorld, userStarted = kind == StartKind.NEW && System.currentTimeMillis() <= userStartUntilMillis)
-	}
+	private fun startAction(kind: StartKind, screen: Screen?, inWorld: Boolean): MatchStartPolicy.Action = MatchStartPolicy.decide(
+		screenKind(screen),
+		inWorld,
+		userStarted = kind == StartKind.NEW && System.currentTimeMillis() <= userStartUntilMillis,
+		afterLeave = kind == StartKind.REMATCH_AFTER_LEAVE,
+	)
 
-	/** Chat line with `[Open]`, the hub's status line, a sound and a toast; the screen stays as it is. */
+	/**
+	 * Chat line with `[Open]`, the hub's status line, a sound and a toast; the screen stays as it is. Without a world
+	 * the chat line waits for one (while this round still runs and is not on screen) and the toast tells the player now.
+	 */
 	private fun announceStartedMatch(handle: OnlineMatch, kind: StartKind, inWorld: Boolean) {
 		val snapshot = handle.snapshot
+		val matchId = snapshot.matchId
+		MinigameSounds.play(if (snapshot.isMyTurn) MinigameSounds.Cue.TURN else MinigameSounds.Cue.INVITE)
+		if (currentScreen() is MinigameUiScreen) emit(Event.Notice(startedText(snapshot, kind), false))
+		chat {
+			val current = handle.snapshot
+			val relevant = onlineMatch === handle && current.matchId == matchId && current.status == MatchStatus.ACTIVE &&
+				(currentScreen() as? MinigameUiScreen)?.showsMatch(handle) != true
+			if (!relevant) {
+				null
+			} else {
+				Component.literal("${startedText(current, kind)} ").withStyle(ChatFormatting.WHITE)
+					.append(commandButton("[Open]", ChatFormatting.YELLOW, "/xclipsen game", "Open the match"))
+			}
+		}
+		if (inviteToastsEnabled() || !inWorld) showMatchToast(handle, kind, inWorld)
+	}
+
+	private fun startedText(snapshot: MatchSnapshot, kind: StartKind): String {
 		val opponent = snapshot.opponent?.name ?: "your opponent"
 		val game = MinigameCatalog.displayName(snapshot.gameId)
 		val started = when (kind) {
@@ -535,15 +583,7 @@ class MinigameController(private val mod: XclipsenIrcBridgeClient) {
 			StartKind.REMATCH -> "$opponent accepted the rematch: $game round ${snapshot.round} started."
 			StartKind.REMATCH_AFTER_LEAVE -> "$opponent accepted the rematch just as you left: $game round ${snapshot.round} started."
 		}
-		val text = if (snapshot.isMyTurn) "$started It is your turn." else started
-		MinigameSounds.play(if (snapshot.isMyTurn) MinigameSounds.Cue.TURN else MinigameSounds.Cue.INVITE)
-		if (currentScreen() is MinigameUiScreen) emit(Event.Notice(text, false))
-		chat(
-			Component.literal("$text ").withStyle(ChatFormatting.WHITE)
-				.append(commandButton("[Open]", ChatFormatting.YELLOW, "/xclipsen game", "Open the match")),
-		)
-		// Without a world the chat line cannot show, so the toast is the only notice there.
-		if (inviteToastsEnabled() || !inWorld) showMatchToast(handle, kind, inWorld)
+		return if (snapshot.isMyTurn) "$started It is your turn." else started
 	}
 
 	private fun showMatchToast(handle: OnlineMatch, kind: StartKind, inWorld: Boolean) {
@@ -567,10 +607,24 @@ class MinigameController(private val mod: XclipsenIrcBridgeClient) {
 		lobby = snapshot.lobby?.takeIf(Lobby::open)
 		val match = snapshot.match
 		val current = onlineMatch
-		when {
-			match == null -> current?.markCancelled("The match is no longer available on the server.")
-			current != null && current.matchId == match.matchId -> current.accept(match)
-			match.status == MatchStatus.ACTIVE && match.matchId !in closedMatchIds -> startOnlineMatch(match)
+		if (current != null && match != null && current.matchId == match.matchId) {
+			current.accept(match)
+		} else {
+			// The backend's current match is another one or none: ours ended while the client did not hear of it. A
+			// running one must not stay ACTIVE forever (unplayable, and it would keep the player online); a finished
+			// one can no longer be rematched.
+			current?.let { stale ->
+				when {
+					stale.snapshot.status != MatchStatus.ACTIVE -> stale.closedBy(1 - stale.snapshot.mySeat, expired = true)
+					// The backend cancelled the round the player had left; its match.ended went with the old session.
+					stale.matchId == leftRoundMatchId -> {
+						stale.markCancelled("The match is no longer available on the server.")
+						settleLeftRound(stale)
+					}
+					else -> stale.markCancelled("The match is no longer available on the server.")
+				}
+			}
+			if (match != null && match.status == MatchStatus.ACTIVE && match.matchId !in closedMatchIds) startOnlineMatch(match)
 		}
 		emit(Event.StateChanged)
 	}
@@ -621,13 +675,12 @@ class MinigameController(private val mod: XclipsenIrcBridgeClient) {
 		emit(Event.StateChanged)
 		MinigameSounds.play(MinigameSounds.Cue.INVITE)
 		if (inviteToastsEnabled()) InviteToast.show(this, invite)
-		chat(
-			Component.literal("${invite.from.name}${if (invite.from.kind == MatchPlayer.KIND_WEB) " (web)" else ""} challenged you to ${MinigameCatalog.displayName(invite.gameId)}. ")
-				.withStyle(ChatFormatting.WHITE)
-				.append(commandButton("[Accept]", ChatFormatting.GREEN, "/xclipsen game accept ${invite.inviteId}", "Accept and start the match"))
-				.append(Component.literal(" "))
-				.append(commandButton("[Deny]", ChatFormatting.RED, "/xclipsen game deny ${invite.inviteId}", "Decline the invite")),
-		)
+		val line = Component.literal("${invite.from.name}${if (invite.from.kind == MatchPlayer.KIND_WEB) " (web)" else ""} challenged you to ${MinigameCatalog.displayName(invite.gameId)}. ")
+			.withStyle(ChatFormatting.WHITE)
+			.append(commandButton("[Accept]", ChatFormatting.GREEN, "/xclipsen game accept ${invite.inviteId}", "Accept and start the match"))
+			.append(Component.literal(" "))
+			.append(commandButton("[Deny]", ChatFormatting.RED, "/xclipsen game deny ${invite.inviteId}", "Decline the invite"))
+		chat { line.takeIf { hasIncomingInvite(invite.inviteId) } }
 	}
 
 	private fun onInviteUpdated(invite: Invite) {
@@ -672,10 +725,51 @@ class MinigameController(private val mod: XclipsenIrcBridgeClient) {
 		}
 		MinigameSounds.play(MinigameSounds.forOutcome(outcome))
 		chat(Component.literal(text).withStyle(ChatFormatting.WHITE).append(Component.literal(" ")).append(commandButton("[Open]", ChatFormatting.YELLOW, "/xclipsen game", "Open the match")))
-		// Without a world the chat line cannot show (the match ran on while the player was on the title screen).
+		// Without a world the chat line waits for one (the match ran on while the player was on the title screen).
 		if (!inWorld(Minecraft.getInstance())) {
 			snapshot.matchId?.let { matchId -> InviteToast.showMatch("result:$matchId", snapshot.gameId, text, "Open it with /xclipsen game in a world", null, null) { true } }
 		}
+	}
+
+	/**
+	 * The backend cancelled a running match (it comes with a result; a local [OnlineMatch.markCancelled] has none and
+	 * tells the player itself). A rematch round the player had already left (reason `left`) is dropped quietly unless
+	 * a screen shows it, and the player hears once why it ended.
+	 */
+	private fun onOnlineMatchCancelled(handle: OnlineMatch, snapshot: MatchSnapshot) {
+		if (handle.matchId == leftRoundMatchId) {
+			if (snapshot.result?.reason == MatchResult.REASON_LEFT) {
+				settleLeftRound(handle)
+				return
+			}
+			// The round ran on after all (the close never cancelled it) and ended for another reason: say that one.
+			leftRoundMatchId = null
+		}
+		// Like a finished match: an open minigame screen shows it itself (the match screen names the reason).
+		if (currentScreen() is MinigameUiScreen) return
+		val opponent = snapshot.opponent?.name ?: "your opponent"
+		val game = MinigameCatalog.displayName(snapshot.gameId)
+		val text = when (snapshot.result?.reason) {
+			MatchResult.REASON_LEFT -> "$opponent left just as the $game rematch started, so the new round was cancelled."
+			MatchResult.REASON_DISCONNECT -> "Your $game match against $opponent was cancelled because both of you were away."
+			else -> "Your $game match against $opponent was cancelled."
+		}
+		chat(Component.literal("$text It does not count.").withStyle(ChatFormatting.WHITE))
+	}
+
+	/**
+	 * Ends the (cancelled) rematch round the player had left before hearing of it: it is closed, which sends nothing
+	 * to the backend for a cancelled match and keeps late events from reopening it, unless a screen already shows
+	 * it; the player hears once why it ended.
+	 */
+	private fun settleLeftRound(handle: OnlineMatch) {
+		leftRoundMatchId = null
+		if (pendingPresent?.handle === handle) pendingPresent = null
+		val snapshot = handle.snapshot
+		val opponent = snapshot.opponent?.name ?: "Your opponent"
+		val game = MinigameCatalog.displayName(snapshot.gameId)
+		if ((currentScreen() as? MinigameUiScreen)?.showsMatch(handle) != true) handle.close()
+		notify("$opponent accepted the $game rematch just as you left, so the new round was cancelled.")
 	}
 
 	/**
@@ -739,7 +833,7 @@ class MinigameController(private val mod: XclipsenIrcBridgeClient) {
 		val message = if (credentialRejected) {
 			"Your account link is no longer accepted, so your $game match against $opponent ended. Use /xclipsen link to play online again."
 		} else {
-			"$cause, so you left your $game match against $opponent. It counts as a loss unless you come back online right away."
+			"$cause, so you left your $game match against $opponent. You lose it unless you come back online right away."
 		}
 		pendingPresent = null
 		match.markCancelled(message)
@@ -830,8 +924,16 @@ class MinigameController(private val mod: XclipsenIrcBridgeClient) {
 		}
 	}
 
-	private fun chat(content: Component) {
-		Minecraft.getInstance().player?.sendSystemMessage(Component.literal("[Minigames] ").withStyle(ChatFormatting.GOLD).append(content))
+	private fun chat(content: Component) = chat { content }
+
+	/**
+	 * A chat line with the `[Minigames]` prefix. Without a world there is no chat, so the line waits for the next
+	 * world ([pendingChat]); [build] runs at delivery and returns null once the line no longer applies.
+	 */
+	private fun chat(build: () -> Component?) {
+		val prefixed = { build()?.let { Component.literal("[Minigames] ").withStyle(ChatFormatting.GOLD).append(it) } }
+		val player = Minecraft.getInstance().player
+		if (player == null) pendingChat.add(System.currentTimeMillis(), prefixed) else prefixed()?.let(player::sendSystemMessage)
 	}
 
 	private fun commandButton(label: String, color: ChatFormatting, command: String, hover: String): MutableComponent =
@@ -854,6 +956,9 @@ class MinigameController(private val mod: XclipsenIrcBridgeClient) {
 
 	/** Why a match is presented: it started, the voter's rematch began, or the opponent accepted as the player left. */
 	private enum class StartKind { NEW, REMATCH, REMATCH_AFTER_LEAVE }
+
+	/** A match start waiting in [pendingPresent]: held back until [notBeforeMillis], or [deferred] by [MatchStartPolicy]. */
+	private class PendingStart(val handle: OnlineMatch, val kind: StartKind, val notBeforeMillis: Long = 0L, val deferred: Boolean = false)
 
 	/** The backend accepts up to 32 characters of `A-Z a-z 0-9 . _ + -` as client version. */
 	private fun modVersion(): String = FabricLoader.getInstance().getModContainer(MOD_ID)
@@ -886,8 +991,10 @@ class MinigameController(private val mod: XclipsenIrcBridgeClient) {
 		override fun onChanged(match: OnlineMatch, previous: MatchSnapshot, current: MatchSnapshot) {
 			if (onlineMatch !== match) return
 			emit(Event.MatchChanged(match, previous, current))
-			if (previous.status == MatchStatus.ACTIVE && current.status == MatchStatus.FINISHED && previous.matchId == current.matchId) {
-				onOnlineMatchFinished(current)
+			if (previous.status != MatchStatus.ACTIVE || previous.matchId != current.matchId) return
+			when {
+				current.status == MatchStatus.FINISHED -> onOnlineMatchFinished(current)
+				current.status == MatchStatus.CANCELLED && current.result != null -> onOnlineMatchCancelled(match, current)
 			}
 		}
 
@@ -929,8 +1036,12 @@ class MinigameController(private val mod: XclipsenIrcBridgeClient) {
 			connectionDetail = detail
 			this@MinigameController.retryAtMillis = retryAtMillis
 			// The backend ends a session whose credential was revoked or unlinked (resigning its match) and then
-			// rejects the credential; polling stops, so no event would ever end the match here.
-			if (state == MinigameNetwork.State.REJECTED) leaveRunningMatch(turnedOff = false, credentialRejected = true)
+			// rejects the credential; polling stops, so no event would ever end the match here. Invites and the
+			// lobby died with that session too and cannot be answered or closed any more.
+			if (state == MinigameNetwork.State.REJECTED) {
+				clearOnlineState(dropMatch = false)
+				leaveRunningMatch(turnedOff = false, credentialRejected = true)
+			}
 			updateConnectionState()
 			emit(Event.StateChanged)
 		}
@@ -962,6 +1073,7 @@ class MinigameController(private val mod: XclipsenIrcBridgeClient) {
 		private const val MOD_ID = "xclipsen_mod"
 		private const val INVITE_SWEEP_INTERVAL_MILLIS = 1_000L
 		private const val CLOSED_MATCH_MEMORY = 8
+		private const val SHUTDOWN_SAVE_WAIT_MILLIS = 2_000L
 		private val GONE_CODES = setOf("invite_not_pending", "target_offline", "target_busy", "lobby_closed")
 
 		/** Lower-case game id from user input, or null. */

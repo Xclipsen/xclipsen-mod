@@ -182,7 +182,7 @@ The old v1 routes (`/api/minigames/register`, `/tictactoe/move`, ...) and `src/s
 | POST | `/matches/action` | `{matchId, requestId, expectedRevision, action}` | `{match}`; idempotent per requestId (§4.4) |
 | POST | `/matches/resign` | `{matchId}` | `{match}` (opponent wins, reason `resign`) |
 | POST | `/matches/rematch` | `{matchId}` | `{match}`: the first vote returns the old match with the vote; the second vote returns the NEW match (`rematch.started`) |
-| POST | `/matches/close` | `{matchId}` | `{ok:true}` player left the match screen; an ACTIVE match is resigned first; opponent gets `match.closed`; rematch no longer possible |
+| POST | `/matches/close` | `{matchId}` | `{ok:true}` player left the match screen; an ACTIVE match is resigned first; opponent gets `match.closed`; rematch no longer possible. A close for the previous round of the player's current rematch (sent before the player heard of it) cancels that round instead (§4.7) |
 | GET | `/stats` | `?player=<name>` (default self) | `{player:{id,name}, games:{<id>:{wins,losses,draws,rating,streak,bestStreak,played}}}` |
 | GET | `/leaderboard` | `?gameId=<id>` | `{gameId, entries:[{name, rating, wins, losses, draws}]}` top 10, min 3 games |
 
@@ -196,15 +196,15 @@ Match (always rendered for the receiving seat):
   "players": [{"id":"…","name":"Steve","kind":"minecraft","online":true}, {…}],
   "actors": [1], "turnDeadline": 1765000000000, "turnMs": 60000, "serverTime": 1765000000000,
   "state": { …engine view for yourSeat… },
-  "result": null | {"winnerSeat":0,"draw":false,"reason":"win|draw|resign|timeout|disconnect|error","highlight":…,"rated":true},
+  "result": null | {"winnerSeat":0,"draw":false,"reason":"win|draw|resign|timeout|disconnect|left|error","highlight":…,"rated":true},
   "rematchVotes": [0], "closedSeats": [1],
   "lastAction": null | {"seat":0,"action":{…},"requestId":"…"} }
 ```
 - `actors` is `[]`, `turnDeadline` and `turnMs` are `null` unless ACTIVE. `turnMs` = full length of the running
   turn clock (UI: remaining fraction = `(turnDeadline - serverNow) / turnMs`).
 - `state` is `null` only for a match CANCELLED with reason `error` (an engine failure); clients keep their last view.
-- `result.reason`: `win`/`draw` from the engine, `resign`, `timeout`, `disconnect`; `error` only with CANCELLED.
-  If both seats are away (both have a running reconnect grace) when a grace or the turn clock runs out → CANCELLED,
+- `result.reason`: `win`/`draw` from the engine, `resign`, `timeout`, `disconnect`; `error` and `left` only with
+  CANCELLED (`left`: a seat left the previous round just as the rematch started, §4.7). If both seats are away (both have a running reconnect grace) when a grace or the turn clock runs out → CANCELLED,
   reason `disconnect`, `winnerSeat:null, draw:false`.
 - `result.rated`: whether the match counted for stats and Elo (rules in §4.7); always `false` for CANCELLED. An
   unrated FINISHED match still shows its winner.
@@ -240,7 +240,7 @@ status `OPEN|STARTED|CLOSED|EXPIRED`, `matchId` set when STARTED.
 - Types (`type` → `data`): `invite.received {invite}`, `invite.updated {invite}` (ACCEPTED, DENIED, EXPIRED,
   CANCELLED; sent to both sides), `match.started {match}`, `match.updated {match}`, `match.ended {match}`,
   `match.closed {matchId, seat, reason?}` (`reason:"expired"` when the 10-min retention dropped the finished
-  match while this seat still had it open; `seat` is then the other seat), `action.rejected {matchId, requestId, code, error, match}`,
+  match while both seats still had it open; `seat` is then the other seat), `action.rejected {matchId, requestId, code, error, match}`,
   `presence.changed {matchId, seat, online, reconnectDeadline}` (only to the other seat; also for a finished match
   still on screen, then `reconnectDeadline:null`), `lobby.updated {lobby}` (to the host, when it leaves OPEN),
   `rematch.started {previousMatchId, match}`.
@@ -266,6 +266,12 @@ status `OPEN|STARTED|CLOSED|EXPIRED`, `matchId` set when STARTED.
   sender→target; invites only to online players with `acceptInvites=true` who are not in a match.
   Cross-server play is allowed (the old same-server restriction is dropped).
 - Seats: inviter / lobby host is seat 0. The first starting seat is random; every rematch flips it and `round`+1.
+- Rematch vs. leaving: a close that reaches the backend before the second vote makes that vote fail
+  (`rematch_unavailable`). When the second vote wins the race instead, the leaving player's close arrives for the
+  previous round while the new one already runs: unless that player already acted in it, the new round is
+  CANCELLED (reason `left`, unrated): both seats get `match.ended`, the remaining seat also `match.closed` with
+  the leaver's seat, and the leaver's `/snapshot` shows no match. The same holds for a player who voted second and
+  left before the answer arrived.
 - Turn clock: `turnMs = engine.turnTimeoutMs?.(state) ?? engine.defaultTurnMs`, `turnDeadline = now + turnMs` after
   every state change; the backend `tick()` (1 s interval) ends the match when it passes: the seat(s) in `actors`
   lose with reason `timeout` (both missing in a simultaneous phase → draw, reason `timeout`). If both seats are
@@ -278,10 +284,16 @@ status `OPEN|STARTED|CLOSED|EXPIRED`, `matchId` set when STARTED.
   (reason `disconnect`, unrated).
 - Rate limits are keyed on identity first (index.js `DEFAULT_RATE_LIMITS`, 60 s windows, plus the service's
   per-player buckets): every session-token request 600/min per player; `/session` 20/min per account plus 600/min
-  over all accounts; actions 10/3 s, invites 5/30 s, lobbies (create + join) 5/60 s, rematch votes 5/30 s per
-  player. Per client IP only: `/games` 600/min, `/guest-session` 20/min, and rejected credentials (bad or missing
-  bearer) 60/min, after which the 401 becomes 429. A valid credential or session never depends on an IP bucket,
-  and an unknown session token is always 401 `invalid_session`.
+  over all accounts; actions 20/3 s, invites 5/30 s, lobbies (create + join) 5/60 s, rematch votes 5/30 s per
+  player. Per client IP only: `/games` 600/min, `/guest-session` 20/min, and junk bearers (missing, malformed, or a
+  mod credential the backend never issued) 60/min, after which their 401 becomes 429. A credential the backend
+  issued always gets an answer of its own: a valid one never depends on an IP bucket, and a revoked, expired or
+  unlinked one always gets its plain 401 `unauthorized` (never counted, never 429), so the mod learns that it is
+  unlinked even while junk floods the shared proxy address; guesses are unknown credentials and stay limited.
+  An unknown session token is always 401 `invalid_session` and deliberately not rate limited: tokens are 192
+  random bits (guessing is hopeless), a miss costs one map lookup, the only legitimate burst (every client at
+  once after a backend restart, all behind one proxy address) would trip any per-IP bucket, and the follow-up
+  `/session` is limited per account and globally.
 - Client IP: the socket peer, unless the peer is listed in env `TRUSTED_PROXY_ADDRESSES` (comma separated IPs or
   CIDR ranges, default empty); then nginx's `X-Real-IP` (else the last `X-Forwarded-For` hop) is used. This also
   applies to the older link routes. Production: nginx (`api.xclipsen.de`, `bot.xclipsen.de`) sets
@@ -299,8 +311,9 @@ status `OPEN|STARTED|CLOSED|EXPIRED`, `matchId` set when STARTED.
   games in the last 24 h (kept in memory, so a restart resets it). Unrated matches are not stored at all and show
   `result.rated:false`. A draw resets the streak.
 - Everything else is in memory (a backend restart drops matches; clients resync via 401 → new session).
-  Finished matches are dropped 10 min after the end or once both seats closed them; a seat that had not closed it
-  yet gets `match.closed` with `reason:"expired"` (so a pending rematch offer ends).
+  Finished matches are dropped 10 min after the end or once both seats closed them; if neither seat had closed it,
+  both get `match.closed` with `reason:"expired"` (so a pending rematch offer ends). A seat whose opponent already
+  closed it got that `match.closed` back then and hears nothing more (its "opponent left" stays).
 - Inject `now()` and `rng()` into the service so tests can control time.
 
 ### 4.8 Mod client behaviour (contract side)
@@ -315,8 +328,18 @@ status `OPEN|STARTED|CLOSED|EXPIRED`, `matchId` set when STARTED.
 - A credential rejection (`NOT_LINKED`) during an ACTIVE match ends it locally: the backend ends such a session and
   resigns its match (§4.1), and polling stops, so no further event would reach the client.
 - `MinigameController`: a `lobby.updated` for an older lobby never clears the current one; matches the player
-  closed locally are never reopened by late events (a rematch the opponent accepted just as the player left is
-  followed, but only announced).
+  closed locally are never reopened by late events. A rematch the opponent accepted just as the player left is
+  followed but held back for 3 s (`MatchStartPolicy.LEAVE_RACE_GRACE_MILLIS`): the backend cancels that round with
+  reason `left` (§4.7), so the client drops it quietly (a screen that already shows it shows "Match cancelled")
+  and tells the player once; a round that still runs after the hold is announced, never opened. Any other backend
+  cancellation is reported like a finished match. A credential rejection also drops invites and the lobby; a
+  snapshot whose match is not the client's ends the client's one (a running one is cancelled locally, a finished
+  one can no longer be rematched).
+- `result.rated` (missing → `true`) is kept on the match result: a FINISHED online match with `rated:false` shows a
+  muted "Unrated" note after its result line (CANCELLED needs none; games against the computer have none). The
+  hub's online stats line and `/xclipsen game stats` count rated matches only ("no rated matches yet"). A match the
+  backend cancelled names the reason after "Match cancelled" instead ("<opponent> left" for the remaining seat of a
+  `left` round, "Both players were away" for `disconnect`).
 
 ### 4.9 Protocol transcript (drift guard)
 - Backend: `node scripts/generate-minigame-protocol-samples.js` plays a scripted session (invites, a full
@@ -510,7 +533,10 @@ object MinigameCatalog { val all: List<MinigameDefinition> }   // registration o
 - Invite notification: chat line with clickable `[Accept]` `[Deny]` and (if enabled) a toast.
 - Match start (`MatchStartPolicy`): the match screen opens by itself only over a minigame screen, right after the
   player joined a lobby or accepted an invite, or over the title screen / server list without a world. During
-  gameplay a match (or a rematch round) is announced instead: chat line with `[Open]`, sound and toast.
+  gameplay a match (or a rematch round) is announced instead: chat line with `[Open]`, sound and toast. A rematch
+  round the player left just before it started is announced wherever they are (the title screen too), never opened.
+- Chat lines produced while no world is loaded (there is no chat then) wait for the next world: at most 8, dropped
+  after 5 min or once they no longer apply (an answered invite, a match that is over or already on screen).
 
 ## 7. Testing
 

@@ -360,6 +360,28 @@ class OnlineMatchTest {
 		assertFalse(match.snapshot.canAct)
 		match.close()
 		assertTrue(transport.closes.isEmpty(), "a cancelled match needs no close request")
+		assertNull(match.snapshot.result, "a local cancel has no result, so the controller does not report it twice")
+	}
+
+	@Test
+	fun aRoundTheBackendCancelledCanBeClosedFromTheChangeCallback() {
+		// The controller drops a rematch round the player had left (backend reason `left`) right in onChanged.
+		var cancelledWith: MatchResult? = null
+		val listener = object : OnlineMatch.Listener {
+			override fun onChanged(match: OnlineMatch, previous: MatchSnapshot, current: MatchSnapshot) {
+				if (previous.status == MatchStatus.ACTIVE && current.status == MatchStatus.CANCELLED) {
+					cancelledWith = current.result
+					match.close()
+				}
+			}
+		}
+		val match = OnlineMatch(data(round = 2), transport, clock, listener, now = { 1_000L })
+		val left = MatchResult(null, false, "left")
+		assertTrue(match.accept(data(revision = 2L, status = MatchStatus.CANCELLED, result = left, round = 2)))
+		assertEquals(left, cancelledWith, "a backend cancellation carries its result")
+		assertTrue(match.closed)
+		assertTrue(transport.closes.isEmpty(), "the backend already closed the seat; closing sends nothing")
+		assertFalse(match.accept(data(revision = 3L, status = MatchStatus.CANCELLED, result = left, round = 2)), "late updates are ignored")
 	}
 
 	@Test

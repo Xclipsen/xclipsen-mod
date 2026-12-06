@@ -8,6 +8,7 @@ import com.mojang.blaze3d.platform.InputConstants
 import de.xclipsen.ircbridge.XclipsenChipButton
 import de.xclipsen.ircbridge.XclipsenIrcBridgeClient
 import de.xclipsen.ircbridge.minigame.MinigameCatalog
+import de.xclipsen.ircbridge.minigame.client.BoardView
 import de.xclipsen.ircbridge.minigame.client.MatchSnapshot
 import de.xclipsen.ircbridge.minigame.client.MatchStatus
 import de.xclipsen.ircbridge.minigame.client.MinigameController
@@ -143,6 +144,9 @@ internal class BotControl(private val baseUrl: String) {
 /** One online scenario, driven through [driver] on the game-test thread. */
 private class OnlineScenario(private val driver: ScreenshotDriver, private val settings: E2eSettings, private val bot: BotControl) {
 	private val random = Random(SEED)
+
+	/** When this player's recent moves were clicked, to stay below the backend's action limit (see [paceMoves]). */
+	private val moveTimes = ArrayDeque<Long>()
 
 	// ── Scenarios ────────────────────────────────────────────────────────────
 
@@ -357,9 +361,46 @@ private class OnlineScenario(private val driver: ScreenshotDriver, private val s
 	private fun clickMove(snapshot: MatchSnapshot) {
 		val (action, point) = driver.onClient { client -> chooseClick(client, snapshot) }
 			?: throw AssertionError("${snapshot.gameId}: no legal move found on the board, view ${snapshot.view}")
+		paceMoves()
 		driver.click(point.first, point.second)
 		driver.parkCursor()
-		awaitSnapshot("the backend to confirm $action", CONFIRM_MILLIS) { it.finished || (it.revision > snapshot.revision && it.pendingAction == null) }
+		try {
+			awaitSnapshot("the backend to confirm $action", CONFIRM_MILLIS) { it.finished || (it.revision > snapshot.revision && it.pendingAction == null) }
+		} catch (failure: AssertionError) {
+			val details = driver.onClient { client -> clickDiagnostics(client, point) }
+			runCatching { driver.capture("confirm-timeout") }
+			throw AssertionError("${failure.message}; click at $point: $details", failure)
+		}
+	}
+
+	/**
+	 * Waits until one more move stays below the backend's action limit (docs/minigames.md, section 4.7: 10 per 3 s per
+	 * player), with a margin for request latency. A human never gets near it, but this script answers each turn within
+	 * a tick, and Battleship keeps the turn after a hit; past the limit the backend rejects the move with
+	 * `rate_limited`, which the client shows as a notice and leaves to the player to click again.
+	 */
+	private fun paceMoves() {
+		while (true) {
+			val now = System.currentTimeMillis()
+			while (moveTimes.isNotEmpty() && moveTimes.first() <= now - ACTION_WINDOW_MILLIS) moveTimes.removeFirst()
+			if (moveTimes.size < ACTIONS_PER_WINDOW) break
+			driver.waitMillis(moveTimes.first() + ACTION_WINDOW_MILLIS - now)
+		}
+		moveTimes.addLast(System.currentTimeMillis())
+	}
+
+	/** What the handle and the open match screen hold after a click that was never confirmed. */
+	private fun clickDiagnostics(client: Minecraft, point: Pair<Double, Double>): String {
+		val handle = controller().onlineMatch
+		val current = handle?.snapshot
+		val screen = client.gui.screen() as? MatchScreen
+			?: return "handle rev ${current?.revision}; the open screen is ${client.gui.screen()?.javaClass?.simpleName}"
+		val shown = E2eReflect.get(screen, "snapshot") as MatchSnapshot
+		val board = E2eReflect.get(screen, "board") as BoardView
+		val boardAction = board.mouseClicked(point.first, point.second, InputConstants.MOUSE_BUTTON_LEFT, shown)
+		return "handle rev ${current?.revision} canAct=${current?.canAct} pending=${current?.pendingAction} " +
+			"notice=${current?.notice} actors=${current?.actors}; screen shows this handle=${handle?.let(screen::showsMatch)}, " +
+			"screen rev ${shown.revision} canAct=${shown.canAct} pending=${shown.pendingAction}; the screen's board answers $boardAction"
 	}
 
 	/**
@@ -607,6 +648,9 @@ private class OnlineScenario(private val driver: ScreenshotDriver, private val s
 		const val SCREEN_MILLIS = 5_000L
 		const val EVENT_MILLIS = 20_000L
 		const val CONFIRM_MILLIS = 10_000L
+		// The backend allows 10 actions per 3 s; 8 per 3.5 s leaves room for latency jitter.
+		const val ACTIONS_PER_WINDOW = 8
+		const val ACTION_WINDOW_MILLIS = 3_500L
 		const val TURN_MILLIS = 30_000L
 		const val LINK_MILLIS = 20_000L
 		const val CONNECT_MILLIS = 40_000L

@@ -281,12 +281,26 @@ class MinigameNetwork(
 				else -> {
 					info.snapshot?.serverTime?.let { clock.recordExchange(it, sentAt, response.receivedAt) }
 					val active = ActiveSession(info.token, info.player, requestGeneration, info.cursor)
-					session = active
+					if (!install(active)) {
+						sendDisconnect(target, info.token)
+						return SessionResult.Stale
+					}
 					dispatch(requestGeneration) { listener.onSession(info) }
 					SessionResult.Ready(active)
 				}
 			}
 		}
+	}
+
+	/**
+	 * Makes [active] the session unless its generation was stopped meanwhile. Under the same lock as [stopLocked]:
+	 * a stop (e.g. going away) between the check above and this point would otherwise leave a live session nobody
+	 * says goodbye to, so the player would still look online (and invitable) until the backend's presence timeout.
+	 */
+	private fun install(active: ActiveSession): Boolean = synchronized(this) {
+		if (!isCurrent(active.generation)) return false
+		session = active
+		true
 	}
 
 	/** Only the backend's own answer to a bad credential (401 `unauthorized`, docs section 4.1) stops reconnecting. */

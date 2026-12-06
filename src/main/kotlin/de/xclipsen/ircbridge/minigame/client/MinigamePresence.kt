@@ -60,8 +60,14 @@ object MatchStartPolicy {
 		DEFER,
 	}
 
-	/** [userStarted]: the player joined a lobby or accepted an invite a moment ago and waits for the match. */
-	fun decide(screen: ScreenKind, inWorld: Boolean, userStarted: Boolean): Action = when {
+	/**
+	 * [userStarted]: the player joined a lobby or accepted an invite a moment ago and waits for the match.
+	 * [afterLeave]: the opponent accepted a rematch just as the player left the previous round. That round is never
+	 * opened by itself (the player just left it), but it is announced wherever the player can hear of it, the title
+	 * screen included, so it cannot run out unnoticed; only a busy screen without a world (connecting) defers it.
+	 */
+	fun decide(screen: ScreenKind, inWorld: Boolean, userStarted: Boolean, afterLeave: Boolean = false): Action = when {
+		afterLeave -> if (inWorld || screen == ScreenKind.MINIGAME || screen == ScreenKind.IDLE_MENU) Action.ANNOUNCE else Action.DEFER
 		screen == ScreenKind.MINIGAME -> Action.OPEN
 		!inWorld -> if (screen == ScreenKind.IDLE_MENU) Action.OPEN else Action.DEFER
 		screen == ScreenKind.NONE && userStarted -> Action.OPEN
@@ -70,6 +76,48 @@ object MatchStartPolicy {
 
 	/** How long after joining a lobby or accepting an invite the match screen may still open over gameplay. */
 	const val USER_START_WINDOW_MILLIS = 15_000L
+
+	/**
+	 * How long a rematch round the player left before hearing of it is held back before it is announced: the
+	 * player's close of the previous round reaches the backend after the round started, and the backend then
+	 * cancels the round (reason `left`, docs section 4.7), usually within a moment.
+	 */
+	const val LEAVE_RACE_GRACE_MILLIS = 3_000L
+}
+
+/**
+ * Chat lines produced while no world is loaded, when chat cannot show them. The newest [capacity] wait for the next
+ * world; a line older than [maxAgeMillis] is dropped, and so is one whose producer returns null at delivery because
+ * it no longer applies (an invite answered meanwhile, a match that is over). Producers run at delivery, so a line can
+ * describe the state at that time. Pure and not thread-safe; owned by the client thread.
+ */
+class PendingNotices<T : Any>(private val capacity: Int = CAPACITY, private val maxAgeMillis: Long = MAX_AGE_MILLIS) {
+	private class Entry<T : Any>(val atMillis: Long, val produce: () -> T?)
+
+	private val entries = ArrayDeque<Entry<T>>()
+
+	val size: Int get() = entries.size
+
+	fun add(nowMillis: Long, produce: () -> T?) {
+		if (capacity <= 0) return
+		while (entries.size >= capacity) entries.removeFirst()
+		entries.addLast(Entry(nowMillis, produce))
+	}
+
+	/** Empties the queue and returns the lines still worth showing, oldest first. */
+	fun drain(nowMillis: Long): List<T> {
+		if (entries.isEmpty()) return emptyList()
+		val taken = entries.toList()
+		entries.clear()
+		return taken.filter { nowMillis - it.atMillis <= maxAgeMillis }.mapNotNull { it.produce() }
+	}
+
+	fun clear() = entries.clear()
+
+	companion object {
+		const val CAPACITY = 8
+		const val MAX_AGE_MILLIS = 5 * 60_000L
+	}
 }
 
 /** When the client drops a pending invite whose expiry passed (backend `invites.js` expires it in a 1 s tick). */

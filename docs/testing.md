@@ -162,7 +162,9 @@ It needs a backend checkout with `node_modules` (`npm ci`) that contains `script
 | `online-battleship` | The guest opens a lobby; join with the code (typed in lower case); the guest's fleet placement must not reach the client; random fleet (X) and Ready (Enter); play to the end. Every few turns both views are compared: neither side sees more of the enemy than shots and sunk ships, and both agree on every shot. At the end the revealed fleets must equal the fleets both sides placed |
 
 Moves are real clicks: a hidden copy of the board is probed to find where each legal action is, so the test does not
-duplicate board geometry. Screenshots are named `online-<target>-<step>_gui2.png` (e.g. `online-tictactoe-finished`).
+duplicate board geometry. The client clicks at most 8 moves per 3.5 s, below the backend's action limit (10 per 3 s),
+which a Battleship hit streak would otherwise reach. Screenshots are named `online-<target>-<step>_gui2.png`
+(e.g. `online-tictactoe-finished`).
 
 | Variable | Default | Meaning |
 |---|---|---|
@@ -170,7 +172,7 @@ duplicate board geometry. Screenshots are named `online-<target>-<step>_gui2.png
 | `XCLIPSEN_E2E_DIR` | `build/minigames-e2e` | work folder: `backend-data/`, `backend.log`, `bot.log`, `bot-summary.json`, `shots/` (replaced per run) |
 | `XCLIPSEN_E2E_BOT_NAME` | `WebBot` | the guest's name |
 | `XCLIPSEN_E2E_PLAYER` | `Player0` | the client's offline player name (the link code is issued for its offline UUID) |
-| `XCLIPSEN_E2E_BOT_DELAY` | `350` | milliseconds the guest waits before each move (the backend allows 10 actions per 3 s) |
+| `XCLIPSEN_E2E_BOT_DELAY` | `350` | milliseconds the guest waits before each move (the backend allows 20 actions per 3 s) |
 
 All variables of `client-screenshots.sh` apply too. The client log is `build/client-screenshots-run/client.log`;
 lines starting with `E2E:` show the link and each agreed match.

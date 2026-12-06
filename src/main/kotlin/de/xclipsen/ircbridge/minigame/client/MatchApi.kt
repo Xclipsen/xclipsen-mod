@@ -31,8 +31,13 @@ data class MatchPlayer(val name: String, val kind: String, val online: Boolean) 
 	}
 }
 
-/** [reason] is `win`, `draw`, `resign`, `timeout` or `disconnect`; [highlight] is game specific (e.g. the winning line). */
-data class MatchResult(val winnerSeat: Int?, val draw: Boolean, val reason: String, val highlight: JsonElement? = null) {
+/**
+ * [reason] is `win`, `draw`, `resign`, `timeout` or `disconnect`; a CANCELLED online match also `left` or `error`.
+ * [highlight] is game specific (e.g. the winning line).
+ * [rated]: whether an online match counted for stats and rating (docs/minigames.md, section 4.3); the backend sends
+ * false e.g. for an aborted game or a web guest, and always for CANCELLED. Games against the computer keep the default.
+ */
+data class MatchResult(val winnerSeat: Int?, val draw: Boolean, val reason: String, val highlight: JsonElement? = null, val rated: Boolean = true) {
 	fun outcomeFor(seat: Int): SeatOutcome = when {
 		draw || winnerSeat == null -> SeatOutcome.DRAW
 		winnerSeat == seat -> SeatOutcome.WON
@@ -45,6 +50,8 @@ data class MatchResult(val winnerSeat: Int?, val draw: Boolean, val reason: Stri
 		const val REASON_RESIGN = "resign"
 		const val REASON_TIMEOUT = "timeout"
 		const val REASON_DISCONNECT = "disconnect"
+		/** A rematch round CANCELLED because a seat left the previous round just as it started (docs section 4.7). */
+		const val REASON_LEFT = "left"
 	}
 }
 

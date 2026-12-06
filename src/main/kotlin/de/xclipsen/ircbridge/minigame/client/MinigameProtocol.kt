@@ -116,7 +116,7 @@ sealed interface ServerEvent {
 	data class MatchStarted(val match: MatchData) : ServerEvent
 	data class MatchUpdated(val match: MatchData) : ServerEvent
 	data class MatchEnded(val match: MatchData) : ServerEvent
-	/** [reason] is `expired` when the backend dropped the finished match while this seat still had it open; [seat] is then the other seat. */
+	/** [reason] is `expired` when the backend dropped the finished match while both seats still had it open; [seat] is then the other seat. */
 	data class MatchClosed(val matchId: String, val seat: Int, val reason: String? = null) : ServerEvent {
 		val expired: Boolean get() = reason == REASON_EXPIRED
 
@@ -437,7 +437,8 @@ object MinigameProtocol {
 		val draw = json.bool("draw") ?: (winnerSeat == null)
 		val reason = json.string("reason")?.takeIf(RESULT_REASON::matches) ?: if (draw) MatchResult.REASON_DRAW else MatchResult.REASON_WIN
 		val highlight = json.get("highlight")?.takeUnless { it.isJsonNull }
-		return MatchResult(if (draw) null else winnerSeat, draw, reason, highlight)
+		// Older backends send no `rated`; their finished matches always counted.
+		return MatchResult(if (draw) null else winnerSeat, draw, reason, highlight, rated = json.bool("rated") ?: true)
 	}
 
 	/** The backend sends `action: null` for the opponent's hidden actions; those are dropped (nothing to show). */

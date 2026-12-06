@@ -71,6 +71,57 @@ class MinigamePresenceTest {
 	}
 
 	@Test
+	fun aRematchThePlayerLeftIsAnnouncedButNeverOpened() {
+		// In a world, over a minigame screen and on the title screen the player hears of it at once ...
+		assertEquals(Action.ANNOUNCE, MatchStartPolicy.decide(ScreenKind.NONE, inWorld = true, userStarted = false, afterLeave = true))
+		assertEquals(Action.ANNOUNCE, MatchStartPolicy.decide(ScreenKind.MINIGAME, inWorld = true, userStarted = false, afterLeave = true))
+		assertEquals(Action.ANNOUNCE, MatchStartPolicy.decide(ScreenKind.MINIGAME, inWorld = false, userStarted = false, afterLeave = true))
+		assertEquals(Action.ANNOUNCE, MatchStartPolicy.decide(ScreenKind.IDLE_MENU, inWorld = false, userStarted = false, afterLeave = true), "not deferred forever on the title screen")
+		// ... and only a busy screen without a world (connecting, loading) waits for the world.
+		assertEquals(Action.DEFER, MatchStartPolicy.decide(ScreenKind.OTHER, inWorld = false, userStarted = false, afterLeave = true))
+		assertEquals(Action.DEFER, MatchStartPolicy.decide(ScreenKind.NONE, inWorld = false, userStarted = false, afterLeave = true))
+	}
+
+	@Test
+	fun noticesWaitForTheNextWorldInOrder() {
+		val notices = PendingNotices<String>(capacity = 8, maxAgeMillis = 300_000L)
+		notices.add(1_000L) { "first" }
+		notices.add(2_000L) { "second" }
+		assertEquals(2, notices.size)
+		assertEquals(listOf("first", "second"), notices.drain(nowMillis = 60_000L))
+		assertEquals(0, notices.size, "delivered once")
+		assertEquals(emptyList<String>(), notices.drain(nowMillis = 61_000L))
+	}
+
+	@Test
+	fun noticesAreBoundedAndDropStaleOrIrrelevantLines() {
+		val notices = PendingNotices<String>(capacity = 3, maxAgeMillis = 300_000L)
+		for (index in 1..5) notices.add(index * 1_000L) { "line $index" }
+		assertEquals(3, notices.size, "only the newest lines are kept")
+		assertEquals(listOf("line 3", "line 4", "line 5"), notices.drain(nowMillis = 10_000L))
+
+		var inviteStillPending = true
+		notices.add(0L) { "too old" }
+		notices.add(200_000L) { "invite".takeIf { inviteStillPending } }
+		notices.add(250_000L) { "result" }
+		inviteStillPending = false
+		// The producer runs at delivery: an invite answered meanwhile is no news any more.
+		assertEquals(listOf("result"), notices.drain(nowMillis = 300_001L))
+	}
+
+	@Test
+	fun noticesBuildTheirTextAtDelivery() {
+		val notices = PendingNotices<String>()
+		var turn = "your turn"
+		notices.add(0L) { "Round 2 started, $turn" }
+		turn = "their turn"
+		assertEquals(listOf("Round 2 started, their turn"), notices.drain(nowMillis = 1_000L))
+		notices.add(0L) { "dropped with the old account" }
+		notices.clear()
+		assertTrue(notices.drain(nowMillis = 1_000L).isEmpty())
+	}
+
+	@Test
 	fun outgoingInvitesWaitForTheBackendsAnswerBeforeTheLocalSweep() {
 		val expiresAt = 100_000L
 		assertFalse(InviteExpiry.isExpired(expiresAt, outgoing = false, nowMillis = expiresAt - 1))

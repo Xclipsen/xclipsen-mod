@@ -23,15 +23,16 @@ import net.minecraft.client.gui.screens.Screen
 import net.minecraft.client.input.KeyEvent
 import net.minecraft.client.input.MouseButtonEvent
 import net.minecraft.network.chat.Component
-import java.util.WeakHashMap
 
 /**
  * The shared screen of every versus game: header, player bar with turn clock, the game's [BoardView] centred in
  * the remaining space, a status line and the footer actions. The board only renders and turns input into actions;
  * this screen submits them through the [MatchHandle] and keeps every text up to date.
  *
- * Keyboard: the board owns the keys. Enter, Space and keypad Enter press a footer button only while it shows the
- * keyboard focus (reached with Tab, where Resign comes last); opening the screen focuses nothing.
+ * Keyboard: the board owns the keys, and Tab is the only way into the footer (Resign comes last). While a footer
+ * button shows that keyboard focus, Enter, Space and keypad Enter press it and arrow keys the board does not use move
+ * the focus along the footer. Otherwise every key stays with the board: an arrow key never moves the focus into the
+ * footer, and a button that only holds the focus from a click takes no key. Opening the screen focuses nothing.
  */
 class MatchScreen(
 	private val parent: Screen?,
@@ -39,7 +40,7 @@ class MatchScreen(
 	private val handle: MatchHandle,
 	private val definition: VersusGameDefinition<*, *>,
 ) : Screen(Component.literal(definition.displayName)), MinigameUiScreen {
-	private val board = boardFor(handle, definition)
+	private val board = MatchBoards.boardFor(handle, definition)
 	private val playerBar = MatchPlayerBar()
 	private val listener = MinigameController.Listener(::onEvent)
 
@@ -56,6 +57,10 @@ class MatchScreen(
 	private var subtitle = ""
 	private var status = MatchPresentation.Line("", MatchPresentation.Tone.NEUTRAL)
 	private var statusText = ""
+	private var statusTextWidth = 0
+	/** The status line's muted note with its separator (" · Unrated"), or empty. */
+	private var statusNote = ""
+	private var statusNoteWidth = 0
 	private var resultShownAt = 0L
 	private var footerText = ""
 	private var footerError = false
@@ -63,6 +68,10 @@ class MatchScreen(
 	private var screenNoticeAt = 0L
 	private var resignArmedAt = 0L
 	private var leaving = false
+
+	// The footer focus was reached with Tab, not by a click. Arrow presses switch the input type to keyboard before
+	// they arrive, so the type alone cannot tell whether a button showed the focus before the press.
+	private var footerFocusByKeyboard = false
 
 	// Selection keys pressed and not released yet. Key repeats arrive as presses too, and a held Enter must not arm
 	// and then confirm Resign once the repeat delay passes the minimum gap.
@@ -157,6 +166,7 @@ class MatchScreen(
 	}
 
 	override fun mouseClicked(click: MouseButtonEvent, doubled: Boolean): Boolean {
+		footerFocusByKeyboard = false
 		if (super.mouseClicked(click, doubled)) return true
 		// A click beside the footer returns the keyboard to the board: a button clicked earlier must not take Enter.
 		clearFocus()
@@ -167,7 +177,12 @@ class MatchScreen(
 
 	override fun keyPressed(input: KeyEvent): Boolean {
 		val key = input.key()
-		if (input.isEscape || key == InputConstants.KEY_TAB || focused is EditBox) return super.keyPressed(input)
+		if (isTab(input)) {
+			val handled = super.keyPressed(input)
+			footerFocusByKeyboard = focused != null
+			return handled
+		}
+		if (input.isEscape || focused is EditBox) return super.keyPressed(input)
 		val repeated = input.isSelection && !heldSelectionKeys.add(key)
 		// Only a fresh press reaches a footer button; a repeat of a held key is swallowed there.
 		if (input.isSelection && footerHasKeyboardFocus()) return repeated || super.keyPressed(input)
@@ -181,6 +196,12 @@ class MatchScreen(
 		}
 		// A button that holds the focus only from a click shows no focus, so Enter and Space do not press it.
 		if (input.isSelection) return false
+		// An arrow key the board does not use (Connect Four's up and down, …) would let vanilla navigation pull the focus
+		// into the footer; it only moves a keyboard focus that is already there and otherwise drops a click's focus.
+		if (isArrow(input) && !footerHasKeyboardFocus()) {
+			clearFocus()
+			return true
+		}
 		return super.keyPressed(input)
 	}
 
@@ -189,11 +210,17 @@ class MatchScreen(
 		return super.keyReleased(input)
 	}
 
-	/** A footer button shows the keyboard focus, exactly when the shared chip renderer draws its focus ring. */
+	/** A footer button shows the keyboard focus: Tab moved it there, and the shared chip renderer draws its focus ring. */
 	private fun footerHasKeyboardFocus(): Boolean {
 		val button = focused as? AbstractWidget ?: return false
-		return button.visible && button.active && minecraft.lastInputType.isKeyboard
+		return footerFocusByKeyboard && button.visible && button.active && minecraft.lastInputType.isKeyboard
 	}
+
+	// Vanilla navigates by key code while the boards read scan codes; either one marks the key here.
+	private fun isTab(input: KeyEvent): Boolean = input.isCycleFocus || input.shortcutKey() == InputConstants.KEYCODE_TAB
+
+	private fun isArrow(input: KeyEvent): Boolean =
+		input.isLeft || input.isRight || input.isUp || input.isDown || input.shortcutKey() in ARROW_KEYCODES
 
 	private fun submit(action: JsonObject) {
 		handle.submit(action)
@@ -234,7 +261,10 @@ class MatchScreen(
 		val now = XclipsenMotion.now()
 		subtitle = MatchPresentation.subtitle(snapshot)
 		status = MatchPresentation.status(snapshot, board.hint(snapshot), XclipsenMotion.step(now, THINKING_STEP_MILLIS, 4))
-		statusText = XclipsenControlRenderer.trimToWidth(font, status.text, box.width - XclipsenUiTokens.SPACING_MD * 2)
+		statusNote = status.note?.let { "$NOTE_SEPARATOR$it" }.orEmpty()
+		statusNoteWidth = font.width(statusNote)
+		statusText = XclipsenControlRenderer.trimToWidth(font, status.text, box.width - XclipsenUiTokens.SPACING_MD * 2 - statusNoteWidth)
+		statusTextWidth = font.width(statusText)
 		playerBar.refresh(font, snapshot, definition, scores, now)
 		val notice = snapshot.notice?.takeIf { now - it.atMillis < MinigameUi.NOTICE_MILLIS }
 		val ownNotice = screenNotice?.takeIf { now - screenNoticeAt < MinigameUi.NOTICE_MILLIS }
@@ -247,17 +277,23 @@ class MatchScreen(
 		footerError = notice?.error == true || (notice == null && ownNotice == null && connection != null)
 	}
 
+	/** The status line in its tone colour, followed by its muted note; a fresh result grows in. */
 	private fun drawStatus(context: GuiGraphicsExtractor, now: Long) {
-		val color = MinigameUi.toneColor(status.tone)
-		val centerX = (box.left + box.right) / 2
-		val text = statusText
 		val progress = XclipsenMotion.progress(resultShownAt, XclipsenMotion.SLOW_MILLIS, now)
-		if (progress < 1f && snapshot.finished) {
-			val scale = XclipsenMotion.lerp(RESULT_START_SCALE, 1f, XclipsenMotion.easeOutBack(progress))
-			MinigameUi.drawScaledCentered(context, font, text, centerX, statusY, scale, XclipsenMotion.fade(color, XclipsenMotion.easeOutCubic(progress)))
-		} else {
-			context.centeredText(font, text, centerX, statusY, color)
+		val growing = progress < 1f && snapshot.finished
+		val scale = if (growing) XclipsenMotion.lerp(RESULT_START_SCALE, 1f, XclipsenMotion.easeOutBack(progress)) else 1f
+		val alpha = if (growing) XclipsenMotion.easeOutCubic(progress) else 1f
+		val left = -(statusTextWidth + statusNoteWidth) / 2
+		val pose = context.pose()
+		pose.pushMatrix()
+		pose.translate(((box.left + box.right) / 2).toFloat(), statusY.toFloat())
+		pose.scale(scale, scale)
+		// Like MinigameUi.drawScaledCentered, the growing text has no shadow; the settled line keeps the usual one.
+		context.text(font, statusText, left, 0, XclipsenMotion.fade(MinigameUi.toneColor(status.tone), alpha), !growing)
+		if (statusNote.isNotEmpty()) {
+			context.text(font, statusNote, left + statusTextWidth, 0, XclipsenMotion.fade(XclipsenUiTokens.TEXT_MUTED, alpha), !growing)
 		}
+		pose.popMatrix()
 	}
 
 	private fun layoutAll() {
@@ -319,13 +355,7 @@ class MatchScreen(
 	private companion object {
 		const val THINKING_STEP_MILLIS = 400L
 		const val RESULT_START_SCALE = 0.8f
-
-		/**
-		 * Boards by match, so UI state in progress (e.g. Battleship's fleet placement) survives leaving the match
-		 * screen for the hub and coming back. The keys are weak: a board is dropped together with its match handle.
-		 */
-		val boards = WeakHashMap<MatchHandle, BoardView>()
-
-		fun boardFor(handle: MatchHandle, definition: VersusGameDefinition<*, *>): BoardView = boards.getOrPut(handle) { definition.createBoard() }
+		const val NOTE_SEPARATOR = " · "
+		val ARROW_KEYCODES = intArrayOf(InputConstants.KEYCODE_LEFT, InputConstants.KEYCODE_RIGHT, InputConstants.KEYCODE_UP, InputConstants.KEYCODE_DOWN)
 	}
 }
