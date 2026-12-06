@@ -156,6 +156,8 @@ object HideonleafBot {
 	private var walkStallTicks = 0
 	/** Pitch held while walking: the next teleport's planned pitch, or the current one (no intermediate nod). */
 	private var walkPitch = Float.NaN
+	/** Walk yaw last given to the camera; NaN before the first of a walk run. */
+	private var walkAimYaw = Float.NaN
 
 	// Teleports.
 	private var step: HideonleafStep? = null
@@ -179,6 +181,14 @@ object HideonleafBot {
 	private var settleTarget = SETTLED_TICKS_ETHER
 	/** The camera already turns towards the next hop's planned aim while this teleport is still in flight. */
 	private var preTurned = false
+	/** The in-flight pre-turn aimed at the shulker's block (a direct etherwarp is expected from the landing). */
+	private var preTurnedDirect = false
+	/** The hop began before the feet rested: check a direct etherwarp once they do, before turning to the planned aim. */
+	private var directPending = false
+	/** With [directPending]: the camera already looks at the shulker's block; hold it until the direct check ran. */
+	private var directHold = false
+	/** The running teleport is a direct etherwarp onto the shulker's block ([tryDirectEther]). */
+	private var directStep = false
 	/** Sneak stays held from an etherwarp click through its landing into the next etherwarp (no unsneak/sneak flip). */
 	private var carrySneak = false
 	/** Per-hop seed of the varied aim point (etherwarp face point, transmission offset); stable across re-aims of one hop. */
@@ -279,6 +289,10 @@ object HideonleafBot {
 	private val bulletDistances = HashMap<Int, Double>()
 	private val bulletReceding = HashMap<Int, Int>()
 	private val bulletClickTicks = HashMap<Int, Long>()
+	/** Per bullet: its own click distance and reaction delay, and the closing speed seen last tick. */
+	private val bulletTimings = HashMap<Int, BulletTiming>()
+	/** Bullet the fight look is watching, or -1: a started watch is kept until that bullet is no longer incoming. */
+	private var watchedBulletId = -1
 	private var bulletClicks = 0
 
 	// Fight approach: walk from a far escape landing to about [FIGHT_APPROACH_TARGET] before the first bullet.
@@ -813,7 +827,8 @@ object HideonleafBot {
 			beginEnter(player, "already standing in the shulker")
 			return
 		}
-		if (tryDirectEther(player, aotv, "select")) return
+		// Only from feet at rest (see tryDirectEther); otherwise the plan runs and its first step checks it again.
+		if (isAtRest(player) && tryDirectEther(player, aotv, "select")) return
 		if (usePrePlan(player, current)) return
 		val ground = current.ground
 		requestPlan(
@@ -1018,16 +1033,24 @@ object HideonleafBot {
 
 	private fun stepEdgeTarget(step: HideonleafStep): Long = if (step.kind == HideonleafStepKind.ETHER) step.target else step.to
 
-	/** Counts a failed fresh prediction for the step's edge from its planned and its actual from-cell; bans repeats. */
+	/**
+	 * Counts a failed fresh prediction for the step's edge from its planned and its actual from-cell; bans repeats. A
+	 * direct etherwarp onto the shulker's block is banned after its first failure: retrying it from the same cell would
+	 * only swing the camera to the shulker and back to the route again.
+	 */
 	private fun recordEdgeFailure(player: LocalPlayer, step: HideonleafStep, why: String) {
 		val to = stepEdgeTarget(step)
 		val actual = feetCell(player)
+		val banAfter = if (directStep && step === this.step) DIRECT_EDGE_BAN_FAILURES else EDGE_BAN_FAILURES
 		for (from in longArrayOf(stepFromCell, actual).distinct()) {
 			if (from == EtherwarpRays.NONE) continue
 			val key = HideonleafPathPlanner.edgeKey(from, to)
 			val failures = edgeFailures.addTo(key, 1) + 1
-			HideonleafDebug.log { "EDGE ${step.kind} ${HideonleafDebug.cell(from)} -> ${HideonleafDebug.cell(to)} failed ($why), $failures/$EDGE_BAN_FAILURES" }
-			if (failures >= EDGE_BAN_FAILURES) {
+			HideonleafDebug.log {
+				"EDGE ${step.kind}${if (banAfter == DIRECT_EDGE_BAN_FAILURES) " (direct)" else ""} ${HideonleafDebug.cell(from)} -> " +
+					"${HideonleafDebug.cell(to)} failed ($why), $failures/$banAfter"
+			}
+			if (failures >= banAfter) {
 				bannedEdges.put(key, runTicks + EDGE_BAN_TICKS)
 				HideonleafDebug.log { "EDGE banned for ${EDGE_BAN_TICKS / 20} s: ${step.kind} ${HideonleafDebug.cell(from)} -> ${HideonleafDebug.cell(to)}" }
 			}
@@ -1224,16 +1247,16 @@ object HideonleafBot {
 		),
 	)
 
-	/** Etherwarps straight onto the block under the target when it is a valid target from the current position. */
+	/**
+	 * Etherwarps straight onto the block under the target when it is a robust etherwarp target from the current
+	 * position (see [directAim]). Call only with the feet at rest: a marginal line from a sliding landing turned the
+	 * camera to the shulker, failed and turned it back to the route.
+	 */
 	private fun tryDirectEther(player: LocalPlayer, aotv: HideonleafItems.Aotv, context: String): Boolean {
 		val current = target ?: return false
-		if (!aotv.etherwarp) return false
 		val level = Minecraft.getInstance().level ?: return false
 		val from = feetCell(player)
-		if (isEdgeBanned(from, current.ground)) return false
-		val aim = EtherwarpRays.aimAt(
-			EtherwarpRays.levelCells(level), player.x, player.y + EtherwarpRays.SNEAK_EYE_HEIGHT, player.z, current.ground, aotv.etherwarpRange,
-		) ?: return false
+		val aim = directAim(EtherwarpRays.levelCells(level), from, player.x, player.y, player.z, current, aotv, context) ?: return false
 		HideonleafDebug.log {
 			"DIRECT ($context) ground ${HideonleafDebug.cell(current.ground)} is an etherwarp target from ${HideonleafDebug.xyz(player.x, player.y, player.z)} " +
 				"aim=${HideonleafDebug.rot(aim[0], aim[1])} dist=${HideonleafDebug.d2(distanceTo(player, current.centerX, current.centerY - 1.0, current.centerZ))}"
@@ -1243,7 +1266,37 @@ object HideonleafBot {
 		HideonleafPathRenderer.clear()
 		stepFromCell = from
 		beginTeleport(HideonleafStep(HideonleafStepKind.ETHER, current.cell, current.ground, aim[0], aim[1]), AfterTeleport.ENTER)
+		directStep = true
 		return true
+	}
+
+	/**
+	 * Aim for a direct etherwarp from feet at [feetX]/[feetY]/[feetZ] (in cell [from]) onto the block under [current],
+	 * or null. Only a robust line counts: the looks a little off in yaw and in pitch (see [DIRECT_ROBUST_BLOCKS]) must hit
+	 * the block too, so the aim from the settled feet (or from the real landing after a pre-turn) cannot miss it.
+	 */
+	private fun directAim(
+		cells: WarpCells, from: Long, feetX: Double, feetY: Double, feetZ: Double, current: Target, aotv: HideonleafItems.Aotv, context: String,
+	): FloatArray? {
+		if (!aotv.etherwarp || isEdgeBanned(from, current.ground)) return null
+		val eyeY = feetY + EtherwarpRays.SNEAK_EYE_HEIGHT
+		val aim = EtherwarpRays.aimAt(cells, feetX, eyeY, feetZ, current.ground, aotv.etherwarpRange) ?: return null
+		val dx = BlockPos.getX(current.ground) + 0.5 - feetX
+		val dy = BlockPos.getY(current.ground) + 0.5 - eyeY
+		val dz = BlockPos.getZ(current.ground) + 0.5 - feetZ
+		val margin = Math.toDegrees(DIRECT_ROBUST_BLOCKS / sqrt(dx * dx + dy * dy + dz * dz).coerceAtLeast(1.0)).toFloat()
+			.coerceAtMost(DIRECT_ROBUST_MAX_DEG)
+		for (offset in DIRECT_ROBUST_OFFSETS) {
+			val direction = EtherwarpRays.look(aim[0] + offset[0] * margin, aim[1] + offset[1] * margin)
+			if (EtherwarpRays.etherwarpTarget(cells, feetX, eyeY, feetZ, direction[0], direction[1], direction[2], aotv.etherwarpRange) != current.ground) {
+				HideonleafDebug.throttled("directMarginal", 10) {
+					"DIRECT ($context) ground ${HideonleafDebug.cell(current.ground)} only marginally reachable from " +
+						"${HideonleafDebug.xyz(feetX, feetY, feetZ)} (a look ${HideonleafDebug.a1(margin)} deg off misses); staying on the route"
+				}
+				return null
+			}
+		}
+		return aim
 	}
 
 	// ── Planning and plan execution ────────────────────────────────────
@@ -1257,6 +1310,7 @@ object HideonleafBot {
 		heuristicWeight: Double = HideonleafPlanRequest.DEFAULT_HEURISTIC_WEIGHT,
 	) {
 		discardPrePlan("new plan requested")
+		preTurnedDirect = false
 		val request = buildPlanRequest(player, aotv, goal, budgetMs, heuristicWeight)
 		val start = request.start
 		pendingRequest = request
@@ -1500,7 +1554,11 @@ object HideonleafBot {
 			stop("no Aspect of the Void in the hotbar")
 			return
 		}
-		if (current != null && tryDirectEther(player, aotv, "hop ${planIndex + 1}/${planSteps.size}")) return
+		// The direct check runs only with the feet at rest; a hop that starts before then checks it once they rest.
+		val atRest = isAtRest(player)
+		val holdDirect = preTurnedDirect
+		preTurnedDirect = false
+		if (current != null && atRest && tryDirectEther(player, aotv, "hop ${planIndex + 1}/${planSteps.size}")) return
 		if (planIndex >= planSteps.size) {
 			setState(State.SELECT, "plan #$planId finished${if (current != null) " without reaching the shulker" else ""} ($reason)")
 			return
@@ -1527,6 +1585,8 @@ object HideonleafBot {
 		planIndex++
 		val after = if (current != null && next.kind == HideonleafStepKind.ETHER && next.target == current.ground) AfterTeleport.ENTER else AfterTeleport.CONTINUE_PLAN
 		beginTeleport(next, after)
+		directPending = current != null && !atRest && after == AfterTeleport.CONTINUE_PLAN
+		directHold = directPending && holdDirect
 	}
 
 	private fun planFailed(reason: String) {
@@ -1571,6 +1631,7 @@ object HideonleafBot {
 		walkIndex = 0
 		walkBestDistance = Double.MAX_VALUE
 		walkStallTicks = 0
+		walkAimYaw = Float.NaN
 		// Without a next teleport the pitch is frozen here: re-reading player.xRot every tick would feed the walk aim's
 		// drift back into its own target and let the pitch creep (up to about a degree per tick, towards ±90°).
 		if (walkPitch.isNaN()) {
@@ -1628,7 +1689,11 @@ object HideonleafBot {
 		}
 		val yaw = Math.toDegrees(kotlin.math.atan2(-dx, dz)).toFloat()
 		// Pitch does not steer: keep the next teleport's pitch (or the one frozen in beginWalk) instead of nodding to a walk pitch.
-		HumanRotation.setTarget(player, yaw, walkPitch, track = true, slack = HumanRotation.WALK_SLACK)
+		// The yaw goes to the camera only when it changed noticeably, not as a new aim every tick.
+		if (walkAimYaw.isNaN() || abs(Mth.wrapDegrees(yaw - walkAimYaw)) > WALK_REAIM_ANGLE || !HumanRotation.isActive) {
+			walkAimYaw = yaw
+			HumanRotation.setTarget(player, yaw, walkPitch, track = true, slack = HumanRotation.WALK_SLACK)
+		}
 		val yawError = abs(Mth.wrapDegrees(yaw - player.yRot))
 		val remaining = horizontal + (walkCells.size - walkIndex - 1)
 		val braking = last && horizontal < velocity * BRAKING_FACTOR + 0.2
@@ -1657,6 +1722,10 @@ object HideonleafBot {
 		settleTarget = settleTicksFor(next.kind)
 		aimSeed = Random.nextLong() or 1L
 		preTurned = false
+		directPending = false
+		directHold = false
+		directStep = false
+		preTurnedDirect = false
 		aimAttempts = 0
 		correctTicks = 0
 		waitingForMana = false
@@ -1713,6 +1782,17 @@ object HideonleafBot {
 		}
 		manaWaitSinceMs = 0L
 		val stable = isAtRest(player)
+		if (directPending) {
+			if (stable) {
+				directPending = false
+				directHold = false
+				if (tryDirectEther(player, aotv, "hop $planIndex/${planSteps.size} at rest")) return
+			} else if (directHold && stateTicks <= DIRECT_HOLD_MAX_TICKS) {
+				// The camera already looks at the shulker's block: keep it there until the feet rest and the direct
+				// check ran, instead of turning to the planned hop first and maybe back again.
+				return
+			}
+		}
 
 		// Aim from the live position as early as possible (the camera can already turn while the player settles);
 		// recompute when the position changed since.
@@ -2009,11 +2089,33 @@ object HideonleafBot {
 		preTurned = true
 		val next = planSteps.getOrNull(planIndex) ?: return
 		if (next.kind == HideonleafStepKind.WALK) return
+		val direct = directPreTurnAim(player)
+		if (direct != null) {
+			// The landing should see the shulker's block: turn there right away, not to the hop that would follow.
+			preTurnedDirect = true
+			HumanRotation.setTarget(player, direct[0], direct[1])
+			HideonleafDebug.log {
+				"PRETURN direct to the shulker's block ${HideonleafDebug.rot(direct[0], direct[1])} instead of hop ${planIndex + 1}/${planSteps.size} " +
+					"from cam=${HideonleafDebug.rot(player.yRot, player.xRot)} +${HideonleafDebug.tick - clickTick}t after the click"
+			}
+			return
+		}
 		HumanRotation.setTarget(player, next.yaw, next.pitch)
 		HideonleafDebug.log {
 			"PRETURN to hop ${planIndex + 1}/${planSteps.size} ${next.kind} planned=${HideonleafDebug.rot(next.yaw, next.pitch)} " +
 				"from cam=${HideonleafDebug.rot(player.yRot, player.xRot)} +${HideonleafDebug.tick - clickTick}t after the click (sneak carried=$carrySneak)"
 		}
+	}
+
+	/** Direct etherwarp aim from the expected landing of the teleport in flight, or null (see [directAim]). */
+	private fun directPreTurnAim(player: LocalPlayer): FloatArray? {
+		val current = currentTarget() ?: return null
+		val landing = step ?: return null
+		val aotv = HideonleafItems.findAotv(player) ?: return null
+		val level = Minecraft.getInstance().level ?: return null
+		val cells = EtherwarpRays.levelCells(level)
+		val feetY = HideonleafRays.feetY(cells, landing.to)
+		return directAim(cells, landing.to, BlockPos.getX(landing.to) + 0.5, feetY, BlockPos.getZ(landing.to) + 0.5, current, aotv, "pre-turn")
 	}
 
 	/**
@@ -2495,10 +2597,26 @@ object HideonleafBot {
 	/**
 	 * Makes [escape] the escape aim computed from [feet] and turns the camera to it: on the closed shell (ENTER_TOP) a
 	 * loose pre-turn that drifts slightly like an idle camera (precise once the shell starts opening, see tickEnterTop),
-	 * otherwise a precise tracking aim the click waits for.
+	 * otherwise a precise tracking aim the click waits for. An aim more than [ESCAPE_KEEP_ANGLE] away from the chosen one
+	 * replaces it only when the chosen one no longer works from these feet: re-searches and cache hits that point
+	 * elsewhere would otherwise swing the camera between candidate escapes.
 	 */
-	private fun applyEscape(player: LocalPlayer, escape: HideonleafEscapeAim, feet: EscapeFeet) {
+	private fun applyEscape(player: LocalPlayer, candidate: HideonleafEscapeAim, feet: EscapeFeet) {
 		val previous = escapeAim
+		var escape = candidate
+		if (previous != null && previous !== candidate) {
+			val apart = sqrt(
+				Mth.wrapDegrees(candidate.yaw - previous.yaw).let { it * it } + (candidate.pitch - previous.pitch).let { it * it },
+			)
+			val kept = if (apart > ESCAPE_KEEP_ANGLE) revalidateEscape(player, previous, feet) else null
+			if (kept != null) {
+				HideonleafDebug.throttled("escapeKeep", 5) {
+					"ESCAPE keeping ${escapeText(kept)} (still valid from here); ${escapeText(candidate)} ($escapeAimSource) is ${HideonleafDebug.a1(apart)} deg away"
+				}
+				escape = kept
+				escapeAimSource = "kept"
+			}
+		}
 		val preAim = state == State.ENTER_TOP
 		if (previous?.yaw != escape.yaw || previous.pitch != escape.pitch || previous.kind != escape.kind) {
 			HideonleafDebug.log {
@@ -2517,6 +2635,18 @@ object HideonleafBot {
 		} else {
 			HumanRotation.setTarget(player, escape.yaw, escape.pitch, track = true)
 		}
+	}
+
+	/** [aim] re-checked from [feet] against the live world (null when it no longer qualifies). */
+	private fun revalidateEscape(player: LocalPlayer, aim: HideonleafEscapeAim, feet: EscapeFeet): HideonleafEscapeAim? {
+		val current = currentTarget() ?: return null
+		val level = Minecraft.getInstance().level ?: return null
+		val aotv = HideonleafItems.findAotv(player) ?: return null
+		return HideonleafEscape.revalidate(
+			EtherwarpRays.levelCells(level), aim, feet.x, feet.y, feet.z, EtherwarpRays.STAND_EYE_HEIGHT,
+			current.centerX, current.centerY, current.centerZ, aotv.transmissionRange, aotv.etherwarpRange, shulkerCells(), aotv.etherwarp,
+			System.nanoTime() + ESCAPE_RECHECK_BUDGET_NANOS,
+		)?.aim
 	}
 
 	private fun cancelEscapeSearch() {
@@ -3249,6 +3379,8 @@ object HideonleafBot {
 		bulletDistances.clear()
 		bulletReceding.clear()
 		bulletClickTicks.clear()
+		bulletTimings.clear()
+		watchedBulletId = -1
 		// Walk-in / step-back is decided once the player stands (an instant transmission can land mid-air).
 		approachPhase = ApproachPhase.PENDING
 		approachCoastPending = false
@@ -3634,7 +3766,8 @@ object HideonleafBot {
 	/**
 	 * Holds the position (no planner, no teleports): swaps to hotbar slot 1 first, keeps the camera steadily on the
 	 * shulker and use-clicks (plain right click, no crosshair requirement) once per bullet approach when the incoming
-	 * bullet is more than [BULLET_MIN_SHULKER_DISTANCE] from the shulker and within [BULLET_CLICK_DISTANCE] of the eyes.
+	 * bullet is more than [BULLET_MIN_SHULKER_DISTANCE] from the shulker and within its own click distance of the eyes
+	 * ([BULLET_CLICK_MIN_DISTANCE]..[BULLET_CLICK_MAX_DISTANCE], sometimes a tick or two late; see [bulletClickWait]).
 	 * Leaves only on win, close (re-engage), skip or loss.
 	 */
 	private fun tickFight(client: Minecraft, player: LocalPlayer) {
@@ -3705,14 +3838,23 @@ object HideonleafBot {
 		// bullet itself (Hypixel bullets curve in from the side), at most FIGHT_WATCH_MAX_ANGLE away from the shulker so
 		// the shulker stays in view for the click. A clicked bullet flies back to the shulker whatever the look, so no
 		// special aim is needed for the return. After the click, or once the bullet is deflected or gone (updateBullets no
-		// longer reports it as incoming), the loose look on the shulker returns.
+		// longer reports it as incoming), the loose look on the shulker returns. A watch starts only for a bullet that is
+		// still [FIGHT_WATCH_MIN_TICKS] from its click (no glance cut short at once) and stays on that bullet until then,
+		// so the look never flips between bullet and shulker.
 		val shulkerRotation = EtherwarpRays.rotationTo(eye.x, eye.y, eye.z, current.centerX, current.centerY, current.centerZ)
 		val bulletEye = incoming?.let { eye.distanceTo(it.boundingBox.center) } ?: Double.MAX_VALUE
-		val watchFor = incoming?.takeIf { bulletEye <= eye.distanceTo(center) + FIGHT_WATCH_MARGIN }
+		val watchFor = incoming?.takeIf {
+			it.id == watchedBulletId ||
+				(bulletEye <= eye.distanceTo(center) + FIGHT_WATCH_MARGIN && bulletTicksToClick(it.id, bulletEye) >= FIGHT_WATCH_MIN_TICKS)
+		}
+		watchedBulletId = watchFor?.id ?: -1
 		val rotation = if (watchFor != null) watchRotation(eye, watchFor.boundingBox.center, shulkerRotation) else shulkerRotation
-		// Followed, not re-targeted: the aim shifts a little every tick (walking, sneaking, the bullet moving), and a new
-		// eased turn per tick restarted from zero speed with a fresh curve and arc, which made the camera twitch.
-		HumanRotation.follow(player, rotation[0], rotation[1], slack = if (watchFor != null) 0.0f else HumanRotation.FIGHT_SLACK)
+		// Followed, not re-targeted: the aim shifts a little every tick (walking, sneaking, the bullet moving) and only
+		// moves the goal of the continuous camera pursuit; watching just tightens the drift (no precise/loose switch).
+		HumanRotation.follow(
+			player, rotation[0], rotation[1],
+			slack = if (watchFor != null) HumanRotation.FIGHT_WATCH_SLACK else HumanRotation.FIGHT_SLACK,
+		)
 		HideonleafDebug.changed("fightLook", watchFor?.id ?: -1) {
 			if (watchFor != null) {
 				"FIGHT watching bullet ${watchFor.id} (eye ${HideonleafDebug.d2(bulletEye)}, " +
@@ -3734,12 +3876,13 @@ object HideonleafBot {
 			HideonleafDebug.throttled("bulletWait") { "BULLET ${incoming.id} waiting: AOTV held, never clicking with it" }
 			return
 		}
-		if (eyeDistance > BULLET_CLICK_DISTANCE) return
+		val wait = bulletClickWait(incoming.id, eyeDistance) ?: return
 		// A plain right click within the window deflects it (no crosshair on the bullet needed) and it flies back to the
 		// shulker by itself; only a click too close to the shulker sends it through the shell.
 		val shulkerOff = angleOff(player, eye, center)
 		val why = when {
 			shulkerDistance <= BULLET_MIN_SHULKER_DISTANCE -> "too close to the shulker (${HideonleafDebug.d2(shulkerDistance)})"
+			wait.isNotEmpty() -> wait
 			!HideonleafInput.canClickThisTick() -> "click not allowed this tick"
 			else -> null
 		}
@@ -3761,6 +3904,56 @@ object HideonleafBot {
 			}
 			if (HideonleafDebug.enabled) HideonleafDebug.onClick("BULLET", player, null)
 		}
+	}
+
+	/**
+	 * Click timing of an incoming bullet [eyeDistance] from the eyes: null while it is farther than its click distance,
+	 * a reason while its reaction delay runs, "" once it may be clicked. Each bullet has its own click distance and,
+	 * now and then, a reaction delay of a tick or two, but the click always lands while the bullet is at least
+	 * [BULLET_SAFE_DISTANCE] from the eyes even [BULLET_SAFE_TICKS] ticks (ping) later at its current speed.
+	 */
+	private fun bulletClickWait(id: Int, eyeDistance: Double): String? {
+		val timing = bulletTimings[id] ?: return if (eyeDistance <= BULLET_CLICK_MIN_DISTANCE) "" else null
+		val closing = timing.closing.coerceAtLeast(0.0)
+		val clickDistance = timing.clickAt()
+		if (eyeDistance > clickDistance) return null
+		val now = HideonleafDebug.tick
+		if (timing.inRangeTick < 0) timing.inRangeTick = now
+		// One more tick of waiting must still leave the click safe.
+		val canWait = eyeDistance - closing * (BULLET_SAFE_TICKS + 1) >= BULLET_SAFE_DISTANCE
+		if (canWait && now - timing.inRangeTick < timing.reactTicks) {
+			return "reacting (${now - timing.inRangeTick + 1}/${timing.reactTicks}t, click at ${HideonleafDebug.d2(clickDistance)})"
+		}
+		return ""
+	}
+
+	/** Ticks until an incoming bullet reaches its click distance at its current speed (MAX_VALUE when not closing in). */
+	private fun bulletTicksToClick(id: Int, eyeDistance: Double): Double {
+		val timing = bulletTimings[id] ?: return Double.MAX_VALUE
+		if (timing.closing <= 0.01) return Double.MAX_VALUE
+		return (eyeDistance - timing.clickAt()) / timing.closing
+	}
+
+	/** One bullet's click distance and reaction delay (drawn once, so no two clicks look alike) and its closing speed. */
+	private class BulletTiming(val clickDistance: Double, val reactTicks: Int) {
+		/** Blocks it came closer to the eyes last tick. */
+		var closing = 0.0
+		/** Tick it first came within its click distance, or -1. */
+		var inRangeTick = -1L
+
+		/** Its click distance, raised for a fast bullet so the click still lands in time (see [bulletClickWait]). */
+		fun clickAt(): Double =
+			maxOf(clickDistance, BULLET_SAFE_DISTANCE + closing.coerceAtLeast(0.0) * BULLET_SAFE_TICKS).coerceAtMost(BULLET_CLICK_MAX_DISTANCE)
+	}
+
+	private fun drawBulletTiming(): BulletTiming {
+		val roll = Random.nextDouble()
+		val react = when {
+			roll < BULLET_REACT_TWO_TICKS_CHANCE -> 2
+			roll < BULLET_REACT_TWO_TICKS_CHANCE + BULLET_REACT_ONE_TICK_CHANCE -> 1
+			else -> 0
+		}
+		return BulletTiming(BULLET_CLICK_MIN_DISTANCE + Random.nextDouble() * (BULLET_CLICK_MAX_DISTANCE - BULLET_CLICK_MIN_DISTANCE), react)
 	}
 
 	/** The shulker closed mid-fight: etherwarp back onto its block and repeat the entry, at most [MAX_REENGAGES] times. */
@@ -3814,6 +4007,7 @@ object HideonleafBot {
 			seen += bullet.id
 			val previous = bulletDistances[bullet.id]
 			bulletDistances[bullet.id] = distance
+			bulletTimings.getOrPut(bullet.id, ::drawBulletTiming).closing = if (previous != null) previous - distance else 0.0
 			if (previous == null) {
 				HideonleafDebug.log {
 					"BULLET ${bullet.id} seen eye=${HideonleafDebug.d2(distance)} shulker=${HideonleafDebug.d2(center.distanceTo(bulletCenter))} " +
@@ -3847,6 +4041,7 @@ object HideonleafBot {
 		bulletDistances.keys.retainAll(seen)
 		bulletReceding.keys.retainAll(seen)
 		bulletClickTicks.keys.retainAll(seen)
+		bulletTimings.keys.retainAll(seen)
 		return nearest
 	}
 
@@ -3934,6 +4129,8 @@ object HideonleafBot {
 		bulletDistances.clear()
 		bulletReceding.clear()
 		bulletClickTicks.clear()
+		bulletTimings.clear()
+		watchedBulletId = -1
 	}
 
 	private fun tickLevitation(player: LocalPlayer) {
@@ -4474,6 +4671,8 @@ object HideonleafBot {
 	/** Ground friction keeps ~0.55 of the velocity per tick, so coasting covers about 1.2× the current speed. */
 	private const val BRAKING_FACTOR = 1.3
 	private const val WALK_STALL_TICKS = 40
+	/** The walk direction is passed on to the camera once it changed by more than this (degrees). */
+	private const val WALK_REAIM_ANGLE = 1.5f
 	private const val FOOTPRINT_BELOW_MARGIN = 0.05
 	private const val FOOTPRINT_ABOVE_MARGIN = 0.1
 	private const val PLAYER_HALF_WIDTH = 0.3
@@ -4488,6 +4687,8 @@ object HideonleafBot {
 	private const val MIN_OPENING_TICKS = 4
 	private const val MAX_ENTER_RETRIES = 3
 	private const val ESCAPE_REAIM_INTERVAL = 10
+	/** A new escape aim farther than this (degrees) from the chosen one replaces it only once the chosen one became invalid. */
+	private const val ESCAPE_KEEP_ANGLE = 10.0f
 	private const val ESCAPE_MAX_TICKS = 40
 	private const val MAX_ESCAPE_RETRIES = 2
 	/** Minimum ticks between two escape searches (the landing bands live in [HideonleafEscape]). */
@@ -4580,6 +4781,17 @@ object HideonleafBot {
 	private const val STOP_ON_EXTERNAL_WORLD_CHANGE = true
 	/** Failed fresh predictions (AIM none / invalid at click time) before an edge is banned for [EDGE_BAN_TICKS]. */
 	private const val EDGE_BAN_FAILURES = 2
+	/** A direct etherwarp onto the shulker's block that failed once is not tried again from that cell. */
+	private const val DIRECT_EDGE_BAN_FAILURES = 1
+	/**
+	 * A direct etherwarp needs the looks this far off (blocks at the block's distance, at most [DIRECT_ROBUST_MAX_DEG]),
+	 * to either side in yaw and in pitch, to hit the block as well.
+	 */
+	private const val DIRECT_ROBUST_BLOCKS = 0.2
+	private const val DIRECT_ROBUST_MAX_DEG = 0.5f
+	private val DIRECT_ROBUST_OFFSETS = arrayOf(floatArrayOf(1.0f, 0.0f), floatArrayOf(-1.0f, 0.0f), floatArrayOf(0.0f, 1.0f), floatArrayOf(0.0f, -1.0f))
+	/** At most this long a hop keeps the camera on a pre-turned direct aim while waiting for the feet to rest. */
+	private const val DIRECT_HOLD_MAX_TICKS = 10
 	private const val EDGE_BAN_TICKS = 60 * 20
 	/** A target counts as progressing when its distance shrinks by this much within [TARGET_NO_PROGRESS_TICKS]. */
 	private const val TARGET_PROGRESS_BLOCKS = 1.0
@@ -4606,7 +4818,7 @@ object HideonleafBot {
 	 * until a ledge stops it. The fight stands 5–6 blocks away: the bullet passes the 1.5-block too-early line well before
 	 * the eyes, and the click has room for the bullet-line aim (closer than about 3.3 the bullet is only ~1.3 blocks from
 	 * the eyes at that line and 2–3 ticks of ping let it hit: sim run 4: 14 hits at 2.8–3.0; run 6: 4 hits at 3.0). The
-	 * click itself does not limit the distance: it deflects the bullet near the eyes ([BULLET_CLICK_DISTANCE]), wherever
+	 * click itself does not limit the distance: it deflects the bullet near the eyes ([BULLET_CLICK_MAX_DISTANCE]), wherever
 	 * the shulker is; a farther stand only lengthens each round trip and the return flight to the ~0.3 cube.
 	 */
 	private const val FIGHT_APPROACH_START = 6.4
@@ -4671,14 +4883,30 @@ object HideonleafBot {
 	private const val OPEN_PEEK_THRESHOLD = 0.01f
 	/** Clicking a bullet closer than this to the shulker deflects it too early (sim: 1.5). */
 	private const val BULLET_MIN_SHULKER_DISTANCE = 1.5
-	private const val BULLET_CLICK_DISTANCE = 2.5
+	/**
+	 * Each bullet is clicked at its own distance from the eyes, drawn in this range (the old fixed distance was 2.5; the
+	 * sim deflects within 3.0). The safety rule of [bulletClickWait] raises it for a fast bullet.
+	 */
+	private const val BULLET_CLICK_MIN_DISTANCE = 1.9
+	private const val BULLET_CLICK_MAX_DISTANCE = 2.8
+	/** Now and then a click waits a tick or two after the bullet came within its distance, like a human reaction. */
+	private const val BULLET_REACT_ONE_TICK_CHANCE = 0.22
+	private const val BULLET_REACT_TWO_TICKS_CHANCE = 0.08
+	/**
+	 * A bullet must still be this far from the eyes [BULLET_SAFE_TICKS] ticks after the click at its speed (2–3 ticks of
+	 * ping let a bullet clicked at about 1.3 hit): at Hypixel's ~0.3 b/t the click comes at 2.5 or farther.
+	 */
+	private const val BULLET_SAFE_DISTANCE = 1.6
+	private const val BULLET_SAFE_TICKS = 3
 	/** An incoming bullet at most this much farther from the eyes than the shulker is watched (bullets of other shulkers are not). */
 	private const val FIGHT_WATCH_MARGIN = 1.5
 	/**
 	 * The watch look turns at most this far (degrees) from the plain look at the shulker towards the bullet: well inside
 	 * the cone a click must look into (the sim's 60°; Hypixel's exact limit is unknown).
 	 */
-	private const val FIGHT_WATCH_MAX_ANGLE = 40.0f
+	private const val FIGHT_WATCH_MAX_ANGLE = 20.0f
+	/** A bullet is only watched while it needs at least this many ticks to its click distance (no glance cut short). */
+	private const val FIGHT_WATCH_MIN_TICKS = 4.0
 	private const val BULLET_RECLICK_TICKS = 4
 	private const val BULLET_TRACK_DISTANCE = 24.0
 	/** No AOTV use click while a Hideonleaf bullet is this close to the eyes. */
