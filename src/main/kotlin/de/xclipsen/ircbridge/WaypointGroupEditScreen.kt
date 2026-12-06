@@ -174,7 +174,8 @@ class WaypointGroupEditScreen(
 
 	private fun toggleAllEtherwarp() {
 		val mark = working.waypoints.any { !it.etherwarp }
-		working.waypoints.forEach { it.etherwarp = mark }
+		// Marking keeps existing chain points; clearing removes chains too.
+		working.waypoints.forEach { if (mark) it.etherwarp = true else it.etherwarpKind = XclipsenWaypoint.EtherwarpKind.NONE }
 	}
 
 	private fun hideWithinText(blocks: Int): String = when (blocks) {

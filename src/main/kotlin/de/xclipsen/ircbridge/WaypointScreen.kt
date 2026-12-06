@@ -388,9 +388,17 @@ class WaypointScreen(
 			markDirty()
 			select(groupIndex, waypointIndex + 1)
 		}
-		items += XclipsenContextMenu.Action(if (waypoint.etherwarp) "Unmark etherwarp target" else "Mark as etherwarp target") {
-			waypoint.etherwarp = !waypoint.etherwarp
-			markDirty(rebuild = false)
+		for (kind in XclipsenWaypoint.EtherwarpKind.entries) {
+			if (kind == waypoint.etherwarpKind) continue
+			val label = when (kind) {
+				XclipsenWaypoint.EtherwarpKind.NONE -> "Remove etherwarp"
+				XclipsenWaypoint.EtherwarpKind.TARGET -> "Make etherwarp target"
+				XclipsenWaypoint.EtherwarpKind.CHAIN -> "Make etherwarp chain (warps on)"
+			}
+			items += XclipsenContextMenu.Action(label) {
+				waypoint.etherwarpKind = kind
+				markDirty(rebuild = false)
+			}
 		}
 		items += XclipsenContextMenu.Action(if (group.showNames) "Hide names in world (group)" else "Show names in world (group)") {
 			group.showNames = !group.showNames
@@ -544,7 +552,15 @@ class WaypointScreen(
 			}
 		}
 		items += XclipsenContextMenu.Action(if (allEtherwarp) "Unmark all etherwarp" else "Mark all etherwarp", enabled = group.waypoints.isNotEmpty()) {
-			group.waypoints.forEach { it.etherwarp = !allEtherwarp }
+			group.waypoints.forEach { if (allEtherwarp) it.etherwarpKind = XclipsenWaypoint.EtherwarpKind.NONE else it.etherwarp = true }
+			markDirty(rebuild = false)
+		}
+		val allChained = group.waypoints.any(XclipsenWaypoint::etherwarp) && group.waypoints.filter(XclipsenWaypoint::etherwarp).all(XclipsenWaypoint::etherwarpChain)
+		items += XclipsenContextMenu.Action(
+			if (allChained) "Unchain all etherwarps" else "Chain all etherwarps",
+			enabled = group.waypoints.any(XclipsenWaypoint::etherwarp),
+		) {
+			group.waypoints.forEach { if (it.etherwarp) it.etherwarpChain = !allChained }
 			markDirty(rebuild = false)
 		}
 		items += XclipsenContextMenu.Action(if (group.showNames) "Hide names in world" else "Show names in world") {
@@ -755,9 +771,10 @@ class WaypointScreen(
 		XclipsenControlRenderer.drawSwatch(context, swatchLeft, top + (ROW_HEIGHT - SWATCH_SIZE) / 2, SWATCH_SIZE, ClientColor.parseRgb(waypoint.colorHex) ?: XclipsenUiTokens.ACCENT)
 		val coordinates = "${waypoint.x}, ${waypoint.y}, ${waypoint.z}"
 		var coordinatesLeft = swatchLeft - WaypointScreenUi.GAP - 2 - font.width(coordinates)
+		val badge = if (waypoint.etherwarpChain) CHAIN_BADGE else ETHERWARP_BADGE
 		if (waypoint.etherwarp) {
-			val badgeLeft = coordinatesLeft - WaypointScreenUi.GAP - font.width(ETHERWARP_BADGE)
-			context.text(font, ETHERWARP_BADGE, badgeLeft, textY, (0xFF shl 24) or etherwarpRgb(), false)
+			val badgeLeft = coordinatesLeft - WaypointScreenUi.GAP - font.width(badge)
+			context.text(font, badge, badgeLeft, textY, (0xFF shl 24) or etherwarpRgb(), false)
 			coordinatesLeft = badgeLeft
 		}
 		var nameLeft = bounds.rowLeft + WaypointScreenUi.WAYPOINT_TEXT_X
@@ -780,7 +797,7 @@ class WaypointScreen(
 			textColor,
 			false,
 		)
-		context.text(font, coordinates, coordinatesLeft + if (waypoint.etherwarp) font.width(ETHERWARP_BADGE) + WaypointScreenUi.GAP else 0, textY, XclipsenUiTokens.TEXT_MUTED, false)
+		context.text(font, coordinates, coordinatesLeft + if (waypoint.etherwarp) font.width(badge) + WaypointScreenUi.GAP else 0, textY, XclipsenUiTokens.TEXT_MUTED, false)
 	}
 
 	private fun createGroup() {
@@ -971,7 +988,6 @@ class WaypointScreen(
 			working.waypointEtherwarpReachRadius != initial.waypointEtherwarpReachRadius ||
 			working.waypointEtherwarpKeepHeldKeys != initial.waypointEtherwarpKeepHeldKeys ||
 			working.waypointEtherwarpLookBack != initial.waypointEtherwarpLookBack ||
-			working.waypointEtherwarpChain != initial.waypointEtherwarpChain ||
 			working.waypointEtherwarpChainPauseTicks != initial.waypointEtherwarpChainPauseTicks ||
 			!sameGroups(working.waypointGroups, initial.waypointGroups)
 
@@ -1001,7 +1017,8 @@ class WaypointScreen(
 						leftWaypoint.colorHex == rightWaypoint.colorHex &&
 						leftWaypoint.alpha == rightWaypoint.alpha &&
 						leftWaypoint.enabled == rightWaypoint.enabled &&
-						leftWaypoint.etherwarp == rightWaypoint.etherwarp
+						leftWaypoint.etherwarp == rightWaypoint.etherwarp &&
+						leftWaypoint.etherwarpChain == rightWaypoint.etherwarpChain
 				}
 		}
 	}
@@ -1258,6 +1275,8 @@ class WaypointScreen(
 		const val MIN_LIST_WIDTH = 280
 		const val ROW_DRAG_THRESHOLD = 4.0
 		const val ETHERWARP_BADGE = "EW"
+		/** Etherwarp chain point: the keybind warps on from here. */
+		const val CHAIN_BADGE = "EW»"
 		const val NUMBER_COLUMN_SAMPLE = "▶#000 "
 	}
 }

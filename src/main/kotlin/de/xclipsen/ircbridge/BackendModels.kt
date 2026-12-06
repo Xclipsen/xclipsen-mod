@@ -203,8 +203,6 @@ class BridgeConfig {
 	@JvmField var waypointEtherwarpKeepHeldKeys: Boolean = true
 	/** After the warp, turn the camera back to where it looked before the key press. */
 	@JvmField var waypointEtherwarpLookBack: Boolean = false
-	/** One key press warps on through etherwarp waypoints that directly follow each other in the route. */
-	@JvmField var waypointEtherwarpChain: Boolean = false
 	/** Chained etherwarp: ticks to wait on each landing before aiming at the next one (plus up to one random tick). */
 	@JvmField var waypointEtherwarpChainPauseTicks: Int = 2
 	@JvmField var espModuleEnabled: Boolean = false
@@ -480,7 +478,6 @@ class BridgeConfig {
 		it.waypointEtherwarpReachRadius = waypointEtherwarpReachRadius
 		it.waypointEtherwarpKeepHeldKeys = waypointEtherwarpKeepHeldKeys
 		it.waypointEtherwarpLookBack = waypointEtherwarpLookBack
-		it.waypointEtherwarpChain = waypointEtherwarpChain
 		it.waypointEtherwarpChainPauseTicks = waypointEtherwarpChainPauseTicks
 		it.espModuleEnabled = espModuleEnabled
 		it.espRules = espRules.map(EspRule::copy).toMutableList()

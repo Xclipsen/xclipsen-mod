@@ -67,6 +67,31 @@ class XclipsenWaypoint {
 	@JvmField var enabled: Boolean = true
 	/** Target block of the etherwarp assist: the profile action looks at it, sneaks and warps on top. */
 	@JvmField var etherwarp: Boolean = false
+	/**
+	 * Etherwarp chain point (implies [etherwarp]): after the keybind warped here, it warps straight on to the next
+	 * waypoint of the route when that is an etherwarp waypoint too.
+	 */
+	@JvmField var etherwarpChain: Boolean = false
+
+	/** [etherwarp] and [etherwarpChain] as one choice (no backing field, so it is not saved twice). */
+	var etherwarpKind: EtherwarpKind
+		get() = when {
+			etherwarpChain -> EtherwarpKind.CHAIN
+			etherwarp -> EtherwarpKind.TARGET
+			else -> EtherwarpKind.NONE
+		}
+		set(value) {
+			etherwarp = value != EtherwarpKind.NONE
+			etherwarpChain = value == EtherwarpKind.CHAIN
+		}
+
+	enum class EtherwarpKind(val label: String) {
+		NONE("Off"),
+		TARGET("Etherwarp"),
+		CHAIN("Etherwarp chain");
+
+		fun next(): EtherwarpKind = entries[(ordinal + 1) % entries.size]
+	}
 
 	fun copy(): XclipsenWaypoint = XclipsenWaypoint().also {
 		it.x = x
@@ -77,6 +102,7 @@ class XclipsenWaypoint {
 		it.alpha = alpha
 		it.enabled = enabled
 		it.etherwarp = etherwarp
+		it.etherwarpChain = etherwarpChain
 	}
 
 	companion object {
@@ -157,6 +183,7 @@ object WaypointFeature {
 		val alpha: Float,
 		val enabled: Boolean,
 		val etherwarp: Boolean = false,
+		val etherwarpChain: Boolean = false,
 	) {
 		val center = Vec3(x + 0.5, y + 0.5, z + 0.5)
 		val box = AABB(x.toDouble(), y.toDouble(), z.toDouble(), x + 1.0, y + 1.0, z + 1.0)
@@ -331,7 +358,8 @@ object WaypointFeature {
 					channels.blue,
 					waypoint.alpha.coerceIn(0f, 1f),
 					waypoint.enabled,
-					waypoint.etherwarp,
+					waypoint.etherwarp || waypoint.etherwarpChain,
+					waypoint.etherwarpChain,
 				)
 			}
 			val islandGroups = runtimeByIsland.getOrPut(island) { arrayListOf() }
@@ -525,7 +553,7 @@ object WaypointFeature {
 					val from = group.waypoints[path[step - 1]]
 					val to = group.waypoints[path[step % path.size]]
 					// A hop between two etherwarp waypoints is a warp of a chain: drawn in the etherwarp color.
-					val segment = if (from.etherwarp && to.etherwarp) etherwarpChannels else channels
+					val segment = if (from.etherwarpChain && to.etherwarp) etherwarpChannels else channels
 					XclipsenWorldRenderUtils.drawLine(
 						pose,
 						pathConsumer,
@@ -821,9 +849,9 @@ object WaypointFeature {
 	}
 
 	/**
-	 * Chained etherwarp: after landing on [previous] (the route now stands on it), the waypoint right after it in route
-	 * order when that is also an etherwarp waypoint; null at a walk point, at [chainStart] (a full loop) or when the route
-	 * has moved on.
+	 * Chained etherwarp: after landing on [previous] (the route now stands on it) when that is an etherwarp chain point,
+	 * the waypoint right after it in route order when that is an etherwarp waypoint; null otherwise, at [chainStart] (a
+	 * full loop) or when the route has moved on.
 	 */
 	fun chainedEtherwarpTarget(previous: EtherwarpLookup.Target, chainStart: Int): EtherwarpLookup.Target? {
 		val config = XclipsenIrcBridgeClient.instance?.config() ?: return null
@@ -835,6 +863,8 @@ object WaypointFeature {
 		if (position < 0 || route.size < 2) return null
 		val nextIndex = route[(position + 1) % route.size]
 		val next = group.waypoints[nextIndex]
+		// Only a chain point warps on, and only onto an etherwarp waypoint.
+		if (!group.waypoints[group.currentIndex].etherwarpChain) return null
 		if (!next.etherwarp || !group.isPresent(nextIndex) || nextIndex == chainStart) return null
 		return EtherwarpLookup.Target(previous.island, previous.groupIndex, group.name, nextIndex, group.currentIndex, next.x, next.y, next.z)
 	}
@@ -1320,7 +1350,8 @@ object WaypointFeature {
 			it.colorHex = ClientColor.normalize(source.colorHex, XclipsenWaypoint.DEFAULT_COLOR)
 			it.alpha = source.alpha.takeIf(Float::isFinite)?.coerceIn(0f, 1f) ?: XclipsenWaypoint.DEFAULT_ALPHA
 			it.enabled = source.enabled
-			it.etherwarp = source.etherwarp
+			it.etherwarp = source.etherwarp || source.etherwarpChain
+			it.etherwarpChain = source.etherwarpChain
 		}
 	}
 

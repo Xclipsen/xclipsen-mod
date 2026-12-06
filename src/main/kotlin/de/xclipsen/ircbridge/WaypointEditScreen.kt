@@ -29,7 +29,7 @@ class WaypointEditScreen(
 	private lateinit var colorButton: XclipsenChipButton
 	private lateinit var alphaField: EditBox
 	private lateinit var enabledToggle: XclipsenToggleButton
-	private lateinit var etherwarpToggle: XclipsenToggleButton
+	private lateinit var etherwarpButton: XclipsenChipButton
 	private lateinit var cancelButton: XclipsenChipButton
 	private lateinit var saveButton: XclipsenChipButton
 
@@ -55,12 +55,13 @@ class WaypointEditScreen(
 		enabledToggle = addRenderableWidget(
 			XclipsenToggleButton({ WaypointScreenUi.onOff(working.enabled) }, { working.enabled }, { working.enabled = it }),
 		)
-		etherwarpToggle = addRenderableWidget(
-			XclipsenToggleButton(
-				{ WaypointScreenUi.onOff(working.etherwarp) },
-				{ working.etherwarp },
-				{ working.etherwarp = it },
-				"Etherwarp target: in an ordered group the Etherwarp waypoint profile action looks at this block and warps on top.",
+		etherwarpButton = addRenderableWidget(
+			XclipsenChipButton(
+				{ working.etherwarpKind.label },
+				{ working.etherwarpKind = working.etherwarpKind.next() },
+				tooltip = "Click to cycle. Etherwarp: in an ordered group the Etherwarp waypoint keybind looks at this block and " +
+					"warps on top. Etherwarp chain: after warping here it warps straight on to the next waypoint when that is an " +
+					"etherwarp waypoint too (press the key again to stop).",
 			),
 		)
 		cancelButton = addRenderableWidget(XclipsenChipButton.text("Cancel") { onClose() })
@@ -132,7 +133,7 @@ class WaypointEditScreen(
 	private fun layoutWidgets() {
 		val frame = form.frame(font, width, height)
 		form.clampScroll(frame)
-		val rows: List<AbstractWidget> = listOf(nameField, xField, yField, zField, colorField, alphaField, enabledToggle, etherwarpToggle)
+		val rows: List<AbstractWidget> = listOf(nameField, xField, yField, zField, colorField, alphaField, enabledToggle, etherwarpButton)
 		for ((index, widget) in rows.withIndex()) {
 			if (widget === colorField) form.placeWithSide(frame, index, colorField, colorButton) else form.place(frame, index, widget)
 		}

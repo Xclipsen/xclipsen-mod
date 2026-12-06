@@ -29,7 +29,6 @@ class WaypointOptionsScreen(
 	private var etherwarpReachRadius = config.waypointEtherwarpReachRadius
 	private var etherwarpKeepHeldKeys = config.waypointEtherwarpKeepHeldKeys
 	private var etherwarpLookBack = config.waypointEtherwarpLookBack
-	private var etherwarpChain = config.waypointEtherwarpChain
 	private var etherwarpChainPause = config.waypointEtherwarpChainPauseTicks
 	private var status = ""
 	private val form = WaypointForm(LABELS, MAX_PANEL_WIDTH, MAX_PANEL_HEIGHT)
@@ -59,7 +58,6 @@ class WaypointOptionsScreen(
 	private lateinit var etherwarpReachSlider: XclipsenSlider
 	private lateinit var keepHeldKeysToggle: XclipsenToggleButton
 	private lateinit var lookBackToggle: XclipsenToggleButton
-	private lateinit var chainToggle: XclipsenToggleButton
 	private lateinit var chainPauseSlider: XclipsenSlider
 	private val sectionButtons = LinkedHashMap<Section, XclipsenChipButton>()
 	private val allWidgets = ArrayList<AbstractWidget>()
@@ -193,14 +191,6 @@ class WaypointOptionsScreen(
 			{ etherwarpLookBack = it },
 			"After the warp, turn the camera back to where you looked before pressing the key (same turn speed).",
 		)
-		chainToggle = toggle(
-			{ etherwarpChain },
-			{
-				etherwarpChain = it
-				layoutWidgets()
-			},
-			"One press warps on through etherwarp waypoints that directly follow each other in the route and stops before a walk point. Press the key again to stop the chain.",
-		)
 		chainPauseSlider = addRenderableWidget(
 			XclipsenSlider(
 				"Pause",
@@ -230,7 +220,7 @@ class WaypointOptionsScreen(
 			renderLineToggle, lineColorField, colorButton, lineOpacityField, lineWidthField,
 			allowSkippingToggle, allowBackwardsToggle, activationRadiusField,
 			etherwarpToggle, etherwarpColorField, etherwarpColorButton, turnPresetButton, etherwarpLookMinSlider, etherwarpLookMaxSlider,
-			etherwarpOvershootToggle, clickDelaySlider, restoreSlotToggle, keepHeldKeysToggle, lookBackToggle, chainToggle, chainPauseSlider, etherwarpReachSlider,
+			etherwarpOvershootToggle, clickDelaySlider, restoreSlotToggle, keepHeldKeysToggle, lookBackToggle, chainPauseSlider, etherwarpReachSlider,
 		)
 		layoutWidgets()
 	}
@@ -340,7 +330,6 @@ class WaypointOptionsScreen(
 		targetConfig.waypointEtherwarpReachRadius = etherwarpReachRadius
 		targetConfig.waypointEtherwarpKeepHeldKeys = etherwarpKeepHeldKeys
 		targetConfig.waypointEtherwarpLookBack = etherwarpLookBack
-		targetConfig.waypointEtherwarpChain = etherwarpChain
 		targetConfig.waypointEtherwarpChainPauseTicks = etherwarpChainPause
 		onSave()
 		minecraft.gui.setScreen(parent)
@@ -422,8 +411,7 @@ class WaypointOptionsScreen(
 				rows += Row("Switch slot back", restoreSlotToggle)
 				rows += Row("Keep held keys", keepHeldKeysToggle)
 				rows += Row("Look back after", lookBackToggle)
-				rows += Row("Chain warps", chainToggle)
-				if (etherwarpChain) rows += Row("Pause between", chainPauseSlider)
+				rows += Row("Chain pause", chainPauseSlider)
 				rows += Row("Counts as reached", etherwarpReachSlider)
 			}
 		}
@@ -508,8 +496,7 @@ class WaypointOptionsScreen(
 			"Switch slot back",
 			"Keep held keys",
 			"Look back after",
-			"Chain warps",
-			"Pause between",
+			"Chain pause",
 			"Counts as reached",
 		)
 	}

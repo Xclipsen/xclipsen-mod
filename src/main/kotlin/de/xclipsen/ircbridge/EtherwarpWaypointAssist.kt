@@ -116,7 +116,8 @@ object EtherwarpWaypointAssist {
 		// Clicks on the first tick the aim is settled, plus the configured extra wait.
 		settleTarget = 1 + clickDelay
 		val config = XclipsenIrcBridgeClient.instance?.config()
-		chaining = config?.waypointEtherwarpChain == true
+		// Whether it warps on is decided per landing by the waypoint's chain type.
+		chaining = true
 		chainStart = next.waypointIndex
 		chainWarps = 0
 		AutomationInput.activate()
@@ -289,11 +290,11 @@ object EtherwarpWaypointAssist {
 			State.SELECT, State.AIM -> {
 				lastResult = "chain stopped"
 				HumanRotation.clear()
-				feedback("Etherwarp chain stopped.", ChatFormatting.YELLOW)
+				feedback("Etherwarp stopped.", ChatFormatting.YELLOW)
 				beginRestore(player, clicked = chainWarps > 0)
 			}
 			State.CHAIN_PAUSE -> {
-				feedback("Etherwarp chain stopped.", ChatFormatting.YELLOW)
+				feedback("Etherwarp stopped.", ChatFormatting.YELLOW)
 				beginRestore(player, clicked = true)
 			}
 			State.WAIT_LANDING -> feedback("Etherwarp chain stops after this warp.", ChatFormatting.YELLOW)

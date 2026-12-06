@@ -439,8 +439,8 @@ internal class WaypointMapView(private val host: Host) {
 			val color = if (active) ROUTE_ACTIVE else ROUTE_INACTIVE
 			// A hop between two etherwarp points is one warp of a chain: drawn denser and in the etherwarp color.
 			fun segmentColor(base: Int, from: XclipsenWaypoint, to: XclipsenWaypoint): Int =
-				if (from.etherwarp && to.etherwarp) (base and ALPHA_MASK) or (etherwarpRgb and 0xFFFFFF) else base
-			fun spacing(from: XclipsenWaypoint, to: XclipsenWaypoint): Double = if (from.etherwarp && to.etherwarp) CHAIN_DOT_SPACING else DOT_SPACING
+				if (from.etherwarpChain && to.etherwarp) (base and ALPHA_MASK) or (etherwarpRgb and 0xFFFFFF) else base
+			fun spacing(from: XclipsenWaypoint, to: XclipsenWaypoint): Double = if (from.etherwarpChain && to.etherwarp) CHAIN_DOT_SPACING else DOT_SPACING
 			var activeDots = 0
 			// Same path as the in-world route: consecutive enabled waypoints, skipping disabled ones.
 			var previous = -1
@@ -507,6 +507,8 @@ internal class WaypointMapView(private val host: Host) {
 					// Etherwarp targets are diamonds, so a chain reads at a glance even where colors are close.
 					drawDiamond(context, x, y, size + 2, (alpha shl 24) or MARKER_OUTLINE_RGB)
 					drawDiamond(context, x, y, size + 1, (alpha shl 24) or (rgb and 0xFFFFFF))
+					// A chain point (warps on from here) has a light core.
+					if (waypoint.etherwarpChain) drawDiamond(context, x, y, 1, (alpha shl 24) or 0xFFFFFF)
 				} else {
 					context.fill(x - size - 1, y - size - 1, x + size + 1, y + size + 1, (alpha shl 24) or MARKER_OUTLINE_RGB)
 					context.fill(x - size, y - size, x + size, y + size, (alpha shl 24) or (rgb and 0xFFFFFF))
@@ -565,7 +567,7 @@ internal class WaypointMapView(private val host: Host) {
 			val waypoint = group?.waypoints?.getOrNull(hit.waypointIndex)
 			if (group != null && waypoint != null) {
 				val number = if (group.ordered && !isPickingOrder) "#${hit.waypointIndex + 1} " else ""
-				val label = "$number${waypoint.name.ifEmpty { "(unnamed)" }}${if (waypoint.etherwarp) " · Etherwarp" else ""}"
+				val label = "$number${waypoint.name.ifEmpty { "(unnamed)" }}${when { waypoint.etherwarpChain -> " · Etherwarp chain"; waypoint.etherwarp -> " · Etherwarp"; else -> "" }}"
 				val lines = arrayListOf(label, "${waypoint.x}, ${waypoint.y}, ${waypoint.z} · ${group.name}")
 				if (!isPickingOrder) {
 					chainLabel(group, hit.waypointIndex)?.let(lines::add)
@@ -934,23 +936,26 @@ internal class WaypointMapView(private val host: Host) {
 		return drawOrderCache
 	}
 
-	/** "Chain of N warps: #a → #b" for an etherwarp point among consecutive enabled etherwarp points of a route. */
+	/**
+	 * "Chain of N warps: #a → #b" for an etherwarp point inside a chain: runs of enabled points where each chain point is
+	 * followed by an etherwarp point, the way the keybind warps on.
+	 */
 	private fun chainLabel(group: XclipsenWaypointGroup, index: Int): String? {
 		if (!group.ordered || !group.waypoints[index].etherwarp) return null
 		val enabled = group.waypoints.indices.filter { group.waypoints[it].enabled }
 		val position = enabled.indexOf(index)
 		if (position < 0) return null
 		val count = enabled.size
-		fun isEtherwarp(offset: Int) = group.waypoints[enabled[((position + offset) % count + count) % count]].etherwarp
+		fun at(offset: Int) = group.waypoints[enabled[((position + offset) % count + count) % count]]
 		var back = 0
-		while (back < count - 1 && isEtherwarp(-(back + 1))) back++
+		while (back < count - 1 && at(-(back + 1)).etherwarpChain) back++
 		var forward = 0
-		while (back + forward < count - 1 && isEtherwarp(forward + 1)) forward++
+		while (back + forward < count - 1 && at(forward).etherwarpChain && at(forward + 1).etherwarp) forward++
 		val length = back + forward + 1
-		if (length < 2) return "Single etherwarp"
+		if (length < 2) return if (group.waypoints[index].etherwarpChain) "Chain point (the next point is no etherwarp)" else null
 		val first = enabled[((position - back) % count + count) % count]
 		val last = enabled[(position + forward) % count]
-		return "Chain of $length warps: #${first + 1} → #${last + 1}"
+		return "Chain of $length points: #${first + 1} → #${last + 1}"
 	}
 
 	private fun drawDiamond(context: GuiGraphicsExtractor, x: Int, y: Int, radius: Int, color: Int) {
