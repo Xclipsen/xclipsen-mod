@@ -21,7 +21,9 @@ class BackendLinkCompleteResponse {
 }
 
 class BackendLinkStatusResponse {
+	/** A Discord link exists (IRC needs one); [authenticated] alone means the mod credential is valid. */
 	@JvmField var linked: Boolean = false
+	@JvmField var authenticated: Boolean = false
 	@JvmField var discordUserId: String = ""
 	@JvmField var discordDisplayName: String = ""
 	@JvmField var playerName: String = ""

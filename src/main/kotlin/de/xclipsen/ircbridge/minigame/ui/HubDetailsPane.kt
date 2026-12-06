@@ -236,7 +236,7 @@ internal class HubDetailsPane(
 			val hint = if (state == ConnectionState.DISABLED) {
 				"Online play is off. Turn on the Minigames module in the ClickGUI (Misc) to invite players."
 			} else {
-				"Link your account with /xclipsen link to play online."
+				controller.onlineProblem() ?: "Signing in with your Minecraft account..."
 			}
 			for (line in wrap(hint, width)) {
 				text(line, x, y, XclipsenUiTokens.TEXT_PRIMARY)
@@ -524,7 +524,7 @@ internal class HubDetailsPane(
 		ConnectionState.ONLINE -> "● Online" to XclipsenUiTokens.TEXT_SUCCESS
 		ConnectionState.CONNECTING -> "Connecting…" to XclipsenUiTokens.TEXT_MUTED
 		ConnectionState.OFFLINE -> "Offline" to XclipsenUiTokens.TEXT_ERROR
-		ConnectionState.NOT_LINKED -> "Not linked" to XclipsenUiTokens.TEXT_MUTED
+		ConnectionState.NOT_LINKED -> "Not signed in" to XclipsenUiTokens.TEXT_MUTED
 		ConnectionState.DISABLED -> "Off" to XclipsenUiTokens.TEXT_MUTED
 	}
 

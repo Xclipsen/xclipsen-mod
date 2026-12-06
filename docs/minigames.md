@@ -143,7 +143,12 @@ than 1000 values → 400 `invalid_request`.
 The old v1 routes (`/api/minigames/register`, `/tictactoe/move`, ...) and `src/services/minigames.js` are removed.
 
 ### 4.1 Auth and identifiers
-- `POST /session` — `Authorization: Bearer <mod credential>` (existing `authenticateModCredential`).
+- `POST /session` — `Authorization: Bearer <mod credential>` (existing `authenticateModCredential`). The mod gets
+  its credential without Discord through the Minecraft session login (`POST /api/auth/minecraft/challenge`, join
+  `joinId` = vanilla signed hex digest of SHA-1(`"xclipsen-mod-backend/session-login/v1:" + serverId + ":" + nonce`)
+  with its own random 32-hex `nonce` at Mojang's session server, never the `serverId` itself, then
+  `POST /api/auth/minecraft/verify` with `{serverId, nonce, username}`; see README) or, as before, from a Discord
+  bot link code (`/api/link/complete`). Both kinds open sessions the same way.
   Body exactly `{client: "mod", clientVersion: "1.1.0"}` (`client` `^[a-z][a-z0-9_-]{0,15}$`, `clientVersion`
   `^[A-Za-z0-9._+-]{1,32}$`). Response: `{sessionToken, player: {id, name, kind, acceptInvites}, cursor, snapshot}`.
   A new session for the same player replaces the old one (old token → 401 `invalid_session`) and starts a fresh
@@ -152,9 +157,13 @@ The old v1 routes (`/api/minigames/register`, `/tictactoe/move`, ...) and `src/s
   Missing token → 401 `unauthorized`; unknown/replaced/expired token → 401 `invalid_session` → the client opens a
   new session (players offline for 10 min without an active match are dropped).
 - A Minecraft session stays bound to the mod credential that opened it: once the credential expires the token is
-  `invalid_session` at once; once it is revoked or its link removed (bot unlink, `remove-username`) the session ends
-  within 60 s (re-checked on use and every tick, also while only a long poll is open). Ending it resigns an ACTIVE
-  match and starts the normal offline handling; the client's next `/session` then gets 401 `unauthorized`.
+  `invalid_session` at once; once it is revoked or its link removed the session ends within 60 s (re-checked on use
+  and every tick, also while only a long poll is open). Ending it resigns an ACTIVE match and starts the normal
+  offline handling; the client's next `/session` then gets 401 `unauthorized` and the mod signs in again. A bot
+  unlink or `remove-username` revokes link-code credentials. Session-login credentials do not depend on Discord;
+  a later session login revokes them (never deletes them, so they keep their plain 401): a sixth active one for the
+  account (the oldest goes), a login under another name (rename), the same name proven by another account, or
+  `revokeOthers: true` from a manual `/xclipsen login` (also revokes the account's link-code credentials).
 - Web later: `POST /guest-session {name, client?, clientVersion?}` only when env `MINIGAMES_WEB_GUESTS=true`
   (kind `web`, id `web:<uuid>`, display name must be 3-16 `[A-Za-z0-9_]` and is shown with a `web` badge; CORS
   allowlist env `MINIGAMES_WEB_ORIGINS`). Disabled by default (404). Names of Minecraft players are reserved
@@ -290,6 +299,8 @@ status `OPEN|STARTED|CLOSED|EXPIRED`, `matchId` set when STARTED.
   issued always gets an answer of its own: a valid one never depends on an IP bucket, and a revoked, expired or
   unlinked one always gets its plain 401 `unauthorized` (never counted, never 429), so the mod learns that it is
   unlinked even while junk floods the shared proxy address; guesses are unknown credentials and stay limited.
+  Only session-login credentials are ever forgotten: a day after they expire, or beyond the 10 newest revoked
+  ones of an account; after that they count as unknown.
   An unknown session token is always 401 `invalid_session` and deliberately not rate limited: tokens are 192
   random bits (guessing is hopeless), a miss costs one map lookup, the only legitimate burst (every client at
   once after a backend restart, all behind one proxy address) would trip any per-IP bucket, and the follow-up
@@ -519,7 +530,8 @@ object MinigameCatalog { val all: List<MinigameDefinition> }   // registration o
   runs (`AwayTracker`): the backend then closes the lobby and ends pending invites, so nobody can start a match
   the player cannot see. It starts offline and connects when a world is loaded. Turning online play off during
   a running match marks it cancelled locally and tells the player (the backend forfeits it after its grace).
-- Connection states shown in the hub: `NOT_LINKED` (no mod credential → hint `/xclipsen link`),
+- Connection states shown in the hub: `NOT_LINKED` (no mod credential yet; the mod signs in through the Minecraft
+  session login by itself, `/xclipsen login` retries and signs the account's other installations out),
   `CONNECTING`, `ONLINE`, `OFFLINE` (backend unreachable, retrying), `DISABLED`.
 - Config (shared, `BridgeConfig`, full ClickGUI integration as a module "Minigames" in category MISC):
   `minigamesOnline` (bool, default true: register online + accept invites), `minigameInviteToasts`
