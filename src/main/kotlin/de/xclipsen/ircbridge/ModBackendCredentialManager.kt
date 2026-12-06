@@ -26,6 +26,17 @@ class ModBackendCredentialManager(
 		return entry.token
 	}
 
+	/** The Minecraft name stored with the valid [credential] for this backend and profile, or null (none, or no name). */
+	@Synchronized
+	fun credentialName(backendBaseUrl: String, profileId: UUID): String? {
+		val entry = load().credentials[credentialKey(backendBaseUrl, profileId)] ?: return null
+		if (entry.expiresAt <= System.currentTimeMillis() || !CREDENTIAL_PATTERN.matches(entry.token)) {
+			return null
+		}
+		// Gson may leave the field null for a hand-edited file.
+		return entry.minecraftName.orEmpty().trim().takeIf { it.isNotEmpty() }
+	}
+
 	@Synchronized
 	@Throws(IOException::class)
 	fun store(backendBaseUrl: String, profileId: UUID, account: BackendMinecraftAccount, token: String, expiresAt: Long) {

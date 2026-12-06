@@ -32,8 +32,9 @@ import java.util.concurrent.TimeUnit
 /**
  * Facade of the minigame runtime for screens, commands and the mod lifecycle: connection state, invites, lobby,
  * the current online and computer match, stats and account progress. Online presence depends on the client running
- * with a linked account and `minigamesOnline` enabled, not on the Minecraft server; while no world is loaded for a
- * while ([AwayTracker]) the client goes offline, so nobody can start a match the player cannot see.
+ * with a mod credential (from the Minecraft session login, or from a Discord link code) and `minigamesOnline` enabled,
+ * not on the Minecraft server; while no world is loaded for a while ([AwayTracker]) the client goes offline, so nobody
+ * can start a match the player cannot see.
  *
  * Every method must be called on the client thread; callbacks and [Listener] events arrive there too (callbacks
  * of rejected calls may run before the method returns).

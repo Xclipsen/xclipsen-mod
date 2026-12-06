@@ -89,14 +89,28 @@ class ClientBackendBridgeService(
 	fun modCredential(): String? = modCredential?.takeIf { it.isNotBlank() }
 
 	/**
-	 * Gets a new mod credential through the Minecraft session login ([ModBackendSessionLogin]); [join] reports the
-	 * challenge to Mojang. Blocks on the network, so never call it on the client thread.
+	 * Called on a worker thread with the credential a request carried when the mod backend answered it with 401 on
+	 * `/api/auth/link-status`, `/api/hideonleaf`, `/api/hideonleaf/status`, `/api/mob-model` or `/api/mob-models`.
+	 * The credential may have been replaced since, so the handler compares it with the current one.
 	 */
-	fun loginWithMinecraftSession(profileId: UUID, username: String, join: (String) -> Unit): ModBackendSessionLogin.Result {
-		val baseUrl = synchronized(this) { activeModBackendBaseUrl(config) }
+	@Volatile
+	var onCredentialRejected: ((String) -> Unit)? = null
+
+	/**
+	 * Gets a new mod credential from the backend at [baseUrl] (the origin the caller stores it under) through the
+	 * Minecraft session login ([ModBackendSessionLogin]); [join] reports the join id to Mojang. Blocks on the network,
+	 * so never call it on the client thread.
+	 */
+	fun loginWithMinecraftSession(
+		baseUrl: String,
+		profileId: UUID,
+		username: String,
+		revokeOthers: Boolean,
+		join: (String) -> Unit,
+	): ModBackendSessionLogin.Result {
 		if (baseUrl.isBlank()) return ModBackendSessionLogin.Result.Failure("No mod backend is configured.", retryable = false)
 		return try {
-			ModBackendSessionLogin.login(profileId, username, post = { path, body ->
+			ModBackendSessionLogin.login(profileId, username, revokeOthers = revokeOthers, post = { path, body ->
 				val request = modBackendRequestBuilder(baseUrl + path)
 					.POST(HttpRequest.BodyPublishers.ofString(body))
 					.build()
@@ -213,20 +227,22 @@ class ClientBackendBridgeService(
 		}
 	}
 
+	/** Without a mod credential the result has a blank error, so callers show why (`modBackendLoginHint`). */
 	fun getLinkStatus(): BackendLinkStatusResponse {
-		val requestBuilder = authenticatedModBackendRequestBuilder(modBackendUrl("/api/auth/link-status"))
-		if (requestBuilder == null) {
-			return BackendLinkStatusResponse().apply {
-				error = "Not signed in yet. The mod signs in with your Minecraft account by itself; /xclipsen login retries."
-			}
-		}
+		val authenticated = authenticatedModBackendRequest(modBackendUrl("/api/auth/link-status"))
+			?: return BackendLinkStatusResponse()
 
 		return try {
-			val request = requestBuilder.GET().build()
+			val request = authenticated.builder.GET().build()
 			val response = httpClient.send(request, HttpResponse.BodyHandlers.ofString())
 			lastHttpStatus = response.statusCode()
+			reportIfCredentialRejected(response.statusCode(), authenticated.credential)
 
-			if (response.statusCode() != 200) {
+			if (response.statusCode() == 401) {
+				BackendLinkStatusResponse().apply {
+					error = "The mod backend no longer accepts your login. Signing in again; /xclipsen login retries by hand."
+				}
+			} else if (response.statusCode() != 200) {
 				BackendLinkStatusResponse().apply {
 					error = "Status returned HTTP ${response.statusCode()}"
 				}
@@ -422,13 +438,14 @@ class ClientBackendBridgeService(
 		}
 
 		return try {
-			val requestBuilder = authenticatedModBackendRequestBuilder(modBackendUrl("/api/mob-model"), sessionGeneration) ?: return false
+			val authenticated = authenticatedModBackendRequest(modBackendUrl("/api/mob-model"), sessionGeneration) ?: return false
 			val body = GSON.toJsonTree(outgoing).asJsonObject.apply { remove("minecraftUsername") }
-			val request = requestBuilder
+			val request = authenticated.builder
 				.POST(HttpRequest.BodyPublishers.ofString(GSON.toJson(body)))
 				.build()
 			val response = httpClient.send(request, HttpResponse.BodyHandlers.ofString())
 			lastHttpStatus = response.statusCode()
+			reportIfCredentialRejected(response.statusCode(), authenticated.credential)
 			response.statusCode() in 200..299
 		} catch (exception: IOException) {
 			logger.debug("Mob model upload failed", exception)
@@ -445,9 +462,11 @@ class ClientBackendBridgeService(
 		}
 
 		return try {
-			val request = (authenticatedModBackendRequestBuilder(modBackendUrl("/api/mob-models")) ?: return null).GET().build()
+			val authenticated = authenticatedModBackendRequest(modBackendUrl("/api/mob-models")) ?: return null
+			val request = authenticated.builder.GET().build()
 			val response = httpClient.send(request, HttpResponse.BodyHandlers.ofString())
 			lastHttpStatus = response.statusCode()
+			reportIfCredentialRejected(response.statusCode(), authenticated.credential)
 			if (response.statusCode() != 200) {
 				null
 			} else {
@@ -471,12 +490,13 @@ class ClientBackendBridgeService(
 		}
 
 		return try {
-			val requestBuilder = authenticatedModBackendRequestBuilder(modBackendUrl("/api/hideonleaf"), sessionGeneration) ?: return null
-			val request = requestBuilder
+			val authenticated = authenticatedModBackendRequest(modBackendUrl("/api/hideonleaf"), sessionGeneration) ?: return null
+			val request = authenticated.builder
 				.POST(HttpRequest.BodyPublishers.ofString(GSON.toJson(mutationRequest)))
 				.build()
 			val response = httpClient.send(request, HttpResponse.BodyHandlers.ofString())
 			lastHttpStatus = response.statusCode()
+			reportIfCredentialRejected(response.statusCode(), authenticated.credential)
 			val payload = if (response.statusCode() == 200 || response.statusCode() == 409) {
 				GSON.fromJson(response.body(), BackendHideonleafMutationResponse::class.java)
 			} else {
@@ -501,9 +521,11 @@ class ClientBackendBridgeService(
 		}
 
 		return try {
-			val request = (authenticatedModBackendRequestBuilder(modBackendUrl("/api/hideonleaf/status"), sessionGeneration) ?: return null).GET().build()
+			val authenticated = authenticatedModBackendRequest(modBackendUrl("/api/hideonleaf/status"), sessionGeneration) ?: return null
+			val request = authenticated.builder.GET().build()
 			val response = httpClient.send(request, HttpResponse.BodyHandlers.ofString())
 			lastHttpStatus = response.statusCode()
+			reportIfCredentialRejected(response.statusCode(), authenticated.credential)
 			if (response.statusCode() != 200) {
 				null
 			} else {
@@ -819,12 +841,25 @@ class ClientBackendBridgeService(
 			.timeout(Duration.ofSeconds(10))
 			.header("Content-Type", "application/json")
 
-	private fun authenticatedModBackendRequestBuilder(url: String, sessionGeneration: Long? = null): HttpRequest.Builder? = synchronized(this) {
+	private fun authenticatedModBackendRequest(url: String, sessionGeneration: Long? = null): AuthenticatedRequest? = synchronized(this) {
 		if (sessionGeneration != null && !ClientSessionLifecycle.isCurrent(sessionGeneration)) return@synchronized null
 		modCredential?.takeIf { it.isNotBlank() }?.let { credential ->
-			modBackendRequestBuilder(url).header("Authorization", "Bearer $credential")
+			AuthenticatedRequest(modBackendRequestBuilder(url).header("Authorization", "Bearer $credential"), credential)
 		}
 	}
+
+	/** A 401 from the mod backend means it no longer accepts the [credential] that request carried. */
+	private fun reportIfCredentialRejected(status: Int, credential: String) {
+		if (status != 401) return
+		try {
+			onCredentialRejected?.invoke(credential)
+		} catch (exception: RuntimeException) {
+			logger.warn("Mod credential rejection handler failed", exception)
+		}
+	}
+
+	/** A mod backend request builder with the `Authorization` header, and the credential it carries. */
+	private class AuthenticatedRequest(val builder: HttpRequest.Builder, val credential: String)
 
 	private fun ircRequestBuilder(url: String, configOverride: BridgeConfig = config): HttpRequest.Builder {
 		require(normalizeIrcServerBaseUrl(configOverride.ircServerBaseUrl) != null) { "Unsafe IRC backend endpoint" }
