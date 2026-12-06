@@ -298,11 +298,12 @@ status `OPEN|STARTED|CLOSED|EXPIRED`, `matchId` set when STARTED.
   CIDR ranges, default empty); then nginx's `X-Real-IP` (else the last `X-Forwarded-For` hop) is used. This also
   applies to the older link routes. Production: nginx (`api.xclipsen.de`, `bot.xclipsen.de`) sets
   `X-Real-IP $remote_addr` and proxies to `127.0.0.1:8765`, which reaches the container through docker-proxy, so
-  every request arrives from the compose network gateway (`xclipsen-mod-backend_default`, 172.30.0.0/16,
-  gateway 172.30.0.1 as of 2026-12-06): `TRUSTED_PROXY_ADDRESSES=172.30.0.1`. Port 8765 is published on all
-  interfaces, and direct IPv6 hits also arrive via docker-proxy, so they could spoof the header; bind the port to
-  `127.0.0.1:8765:8765` (or firewall it) before setting the variable. Re-check the gateway if the network is
-  recreated.
+  every request arrives from the compose network gateway (`xclipsen-mod-backend_default`, 172.30.0.1 as of
+  2026-12-06). Since 2026-12-06 the backend's `docker-compose.yml` (main) publishes the port only as
+  `127.0.0.1:8765:8765`, so nothing reaches the container except through that gateway, and sets
+  `TRUSTED_PROXY_ADDRESSES=172.16.0.0/12,192.168.0.0/16` (every Docker address pool on the host, so a recreated
+  network keeps working). Never trust these ranges while the port is published on all interfaces: direct clients
+  could then spoof the header.
 - Stats are persisted in the store (state file, atomic writes): per player and game wins, losses, draws,
   Elo rating (start 1000, K 32), streak, bestStreak, played, lastPlayedAt, and the last known name.
   A FINISHED match (never a CANCELLED one) is rated unless, checked in this order: a seat is a web guest; it ended by
