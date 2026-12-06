@@ -1,0 +1,3927 @@
+{
+  "version": 1,
+  "generatedBy": "scripts/generate-minigame-protocol-samples.js",
+  "basePath": "/api/minigames/v2",
+  "players": [
+    {
+      "id": "11111111-1111-4111-8111-111111111111",
+      "name": "Steve"
+    },
+    {
+      "id": "22222222-2222-4222-8222-222222222222",
+      "name": "Alex"
+    }
+  ],
+  "exchanges": [
+    {
+      "step": "list games",
+      "actor": null,
+      "method": "GET",
+      "path": "/games",
+      "status": 200,
+      "response": {
+        "games": [
+          {
+            "id": "tictactoe",
+            "displayName": "Tic-Tac-Toe",
+            "seats": 2,
+            "defaultTurnMs": 45000
+          }
+        ]
+      }
+    },
+    {
+      "step": "Steve opens a session",
+      "actor": "Steve",
+      "method": "POST",
+      "path": "/session",
+      "body": {
+        "client": "mod",
+        "clientVersion": "1.1.0"
+      },
+      "status": 200,
+      "response": {
+        "sessionToken": "session01000000000000000000000000000000000000000",
+        "player": {
+          "id": "11111111-1111-4111-8111-111111111111",
+          "name": "Steve",
+          "kind": "minecraft",
+          "acceptInvites": true
+        },
+        "cursor": 0,
+        "snapshot": {
+          "player": {
+            "id": "11111111-1111-4111-8111-111111111111",
+            "name": "Steve",
+            "kind": "minecraft",
+            "acceptInvites": true
+          },
+          "match": null,
+          "invites": {
+            "incoming": [],
+            "outgoing": []
+          },
+          "lobby": null,
+          "serverTime": 1765000000250
+        }
+      }
+    },
+    {
+      "step": "Alex opens a session",
+      "actor": "Alex",
+      "method": "POST",
+      "path": "/session",
+      "body": {
+        "client": "mod",
+        "clientVersion": "1.1.0"
+      },
+      "status": 200,
+      "response": {
+        "sessionToken": "session02000000000000000000000000000000000000000",
+        "player": {
+          "id": "22222222-2222-4222-8222-222222222222",
+          "name": "Alex",
+          "kind": "minecraft",
+          "acceptInvites": true
+        },
+        "cursor": 0,
+        "snapshot": {
+          "player": {
+            "id": "22222222-2222-4222-8222-222222222222",
+            "name": "Alex",
+            "kind": "minecraft",
+            "acceptInvites": true
+          },
+          "match": null,
+          "invites": {
+            "incoming": [],
+            "outgoing": []
+          },
+          "lobby": null,
+          "serverTime": 1765000000500
+        }
+      }
+    },
+    {
+      "step": "Steve keeps accepting invites",
+      "actor": "Steve",
+      "method": "POST",
+      "path": "/presence",
+      "body": {
+        "acceptInvites": true
+      },
+      "status": 200,
+      "response": {
+        "player": {
+          "id": "11111111-1111-4111-8111-111111111111",
+          "name": "Steve",
+          "kind": "minecraft",
+          "acceptInvites": true
+        }
+      }
+    },
+    {
+      "step": "Steve reads a snapshot",
+      "actor": "Steve",
+      "method": "GET",
+      "path": "/snapshot",
+      "status": 200,
+      "response": {
+        "player": {
+          "id": "11111111-1111-4111-8111-111111111111",
+          "name": "Steve",
+          "kind": "minecraft",
+          "acceptInvites": true
+        },
+        "match": null,
+        "invites": {
+          "incoming": [],
+          "outgoing": []
+        },
+        "lobby": null,
+        "serverTime": 1765000001000
+      }
+    },
+    {
+      "step": "Steve invites Alex",
+      "actor": "Steve",
+      "method": "POST",
+      "path": "/invites",
+      "body": {
+        "target": "Alex",
+        "gameId": "tictactoe",
+        "options": {}
+      },
+      "status": 200,
+      "response": {
+        "invite": {
+          "inviteId": "00000000-0000-4000-8000-000000000001",
+          "gameId": "tictactoe",
+          "options": {},
+          "from": {
+            "id": "11111111-1111-4111-8111-111111111111",
+            "name": "Steve",
+            "kind": "minecraft"
+          },
+          "to": {
+            "id": "22222222-2222-4222-8222-222222222222",
+            "name": "Alex",
+            "kind": "minecraft"
+          },
+          "createdAt": 1765000001250,
+          "expiresAt": 1765000061250,
+          "status": "PENDING"
+        }
+      }
+    },
+    {
+      "step": "Alex receives the invite",
+      "actor": "Alex",
+      "method": "GET",
+      "path": "/events",
+      "query": {
+        "after": "0",
+        "wait": "0"
+      },
+      "status": 200,
+      "response": {
+        "events": [
+          {
+            "id": 1,
+            "type": "invite.received",
+            "data": {
+              "invite": {
+                "inviteId": "00000000-0000-4000-8000-000000000001",
+                "gameId": "tictactoe",
+                "options": {},
+                "from": {
+                  "id": "11111111-1111-4111-8111-111111111111",
+                  "name": "Steve",
+                  "kind": "minecraft"
+                },
+                "to": {
+                  "id": "22222222-2222-4222-8222-222222222222",
+                  "name": "Alex",
+                  "kind": "minecraft"
+                },
+                "createdAt": 1765000001250,
+                "expiresAt": 1765000061250,
+                "status": "PENDING"
+              }
+            },
+            "at": 1765000001250
+          }
+        ],
+        "cursor": 1,
+        "serverTime": 1765000001500
+      }
+    },
+    {
+      "step": "Alex declines",
+      "actor": "Alex",
+      "method": "POST",
+      "path": "/invites/respond",
+      "body": {
+        "inviteId": "00000000-0000-4000-8000-000000000001",
+        "accept": false
+      },
+      "status": 200,
+      "response": {
+        "invite": {
+          "inviteId": "00000000-0000-4000-8000-000000000001",
+          "gameId": "tictactoe",
+          "options": {},
+          "from": {
+            "id": "11111111-1111-4111-8111-111111111111",
+            "name": "Steve",
+            "kind": "minecraft"
+          },
+          "to": {
+            "id": "22222222-2222-4222-8222-222222222222",
+            "name": "Alex",
+            "kind": "minecraft"
+          },
+          "createdAt": 1765000001250,
+          "expiresAt": 1765000061250,
+          "status": "DENIED"
+        }
+      }
+    },
+    {
+      "step": "Steve learns the invite was declined",
+      "actor": "Steve",
+      "method": "GET",
+      "path": "/events",
+      "query": {
+        "after": "0",
+        "wait": "0"
+      },
+      "status": 200,
+      "response": {
+        "events": [
+          {
+            "id": 2,
+            "type": "invite.updated",
+            "data": {
+              "invite": {
+                "inviteId": "00000000-0000-4000-8000-000000000001",
+                "gameId": "tictactoe",
+                "options": {},
+                "from": {
+                  "id": "11111111-1111-4111-8111-111111111111",
+                  "name": "Steve",
+                  "kind": "minecraft"
+                },
+                "to": {
+                  "id": "22222222-2222-4222-8222-222222222222",
+                  "name": "Alex",
+                  "kind": "minecraft"
+                },
+                "createdAt": 1765000001250,
+                "expiresAt": 1765000061250,
+                "status": "DENIED"
+              }
+            },
+            "at": 1765000001750
+          }
+        ],
+        "cursor": 3,
+        "serverTime": 1765000002000
+      }
+    },
+    {
+      "step": "Steve invites Alex again",
+      "actor": "Steve",
+      "method": "POST",
+      "path": "/invites",
+      "body": {
+        "target": "Alex",
+        "gameId": "tictactoe",
+        "options": {}
+      },
+      "status": 200,
+      "response": {
+        "invite": {
+          "inviteId": "00000000-0000-4000-8000-000000000002",
+          "gameId": "tictactoe",
+          "options": {},
+          "from": {
+            "id": "11111111-1111-4111-8111-111111111111",
+            "name": "Steve",
+            "kind": "minecraft"
+          },
+          "to": {
+            "id": "22222222-2222-4222-8222-222222222222",
+            "name": "Alex",
+            "kind": "minecraft"
+          },
+          "createdAt": 1765000002250,
+          "expiresAt": 1765000062250,
+          "status": "PENDING"
+        }
+      }
+    },
+    {
+      "step": "Steve withdraws the invite",
+      "actor": "Steve",
+      "method": "POST",
+      "path": "/invites/cancel",
+      "body": {
+        "inviteId": "00000000-0000-4000-8000-000000000002"
+      },
+      "status": 200,
+      "response": {
+        "invite": {
+          "inviteId": "00000000-0000-4000-8000-000000000002",
+          "gameId": "tictactoe",
+          "options": {},
+          "from": {
+            "id": "11111111-1111-4111-8111-111111111111",
+            "name": "Steve",
+            "kind": "minecraft"
+          },
+          "to": {
+            "id": "22222222-2222-4222-8222-222222222222",
+            "name": "Alex",
+            "kind": "minecraft"
+          },
+          "createdAt": 1765000002250,
+          "expiresAt": 1765000062250,
+          "status": "CANCELLED"
+        }
+      }
+    },
+    {
+      "step": "Alex sees the invite come and go",
+      "actor": "Alex",
+      "method": "GET",
+      "path": "/events",
+      "query": {
+        "after": "1",
+        "wait": "0"
+      },
+      "status": 200,
+      "response": {
+        "events": [
+          {
+            "id": 3,
+            "type": "invite.updated",
+            "data": {
+              "invite": {
+                "inviteId": "00000000-0000-4000-8000-000000000001",
+                "gameId": "tictactoe",
+                "options": {},
+                "from": {
+                  "id": "11111111-1111-4111-8111-111111111111",
+                  "name": "Steve",
+                  "kind": "minecraft"
+                },
+                "to": {
+                  "id": "22222222-2222-4222-8222-222222222222",
+                  "name": "Alex",
+                  "kind": "minecraft"
+                },
+                "createdAt": 1765000001250,
+                "expiresAt": 1765000061250,
+                "status": "DENIED"
+              }
+            },
+            "at": 1765000001750
+          },
+          {
+            "id": 4,
+            "type": "invite.received",
+            "data": {
+              "invite": {
+                "inviteId": "00000000-0000-4000-8000-000000000002",
+                "gameId": "tictactoe",
+                "options": {},
+                "from": {
+                  "id": "11111111-1111-4111-8111-111111111111",
+                  "name": "Steve",
+                  "kind": "minecraft"
+                },
+                "to": {
+                  "id": "22222222-2222-4222-8222-222222222222",
+                  "name": "Alex",
+                  "kind": "minecraft"
+                },
+                "createdAt": 1765000002250,
+                "expiresAt": 1765000062250,
+                "status": "PENDING"
+              }
+            },
+            "at": 1765000002250
+          },
+          {
+            "id": 6,
+            "type": "invite.updated",
+            "data": {
+              "invite": {
+                "inviteId": "00000000-0000-4000-8000-000000000002",
+                "gameId": "tictactoe",
+                "options": {},
+                "from": {
+                  "id": "11111111-1111-4111-8111-111111111111",
+                  "name": "Steve",
+                  "kind": "minecraft"
+                },
+                "to": {
+                  "id": "22222222-2222-4222-8222-222222222222",
+                  "name": "Alex",
+                  "kind": "minecraft"
+                },
+                "createdAt": 1765000002250,
+                "expiresAt": 1765000062250,
+                "status": "CANCELLED"
+              }
+            },
+            "at": 1765000002500
+          }
+        ],
+        "cursor": 6,
+        "serverTime": 1765000002750
+      }
+    },
+    {
+      "step": "Steve invites Alex a third time",
+      "actor": "Steve",
+      "method": "POST",
+      "path": "/invites",
+      "body": {
+        "target": "Alex",
+        "gameId": "tictactoe",
+        "options": {}
+      },
+      "status": 200,
+      "response": {
+        "invite": {
+          "inviteId": "00000000-0000-4000-8000-000000000003",
+          "gameId": "tictactoe",
+          "options": {},
+          "from": {
+            "id": "11111111-1111-4111-8111-111111111111",
+            "name": "Steve",
+            "kind": "minecraft"
+          },
+          "to": {
+            "id": "22222222-2222-4222-8222-222222222222",
+            "name": "Alex",
+            "kind": "minecraft"
+          },
+          "createdAt": 1765000003000,
+          "expiresAt": 1765000063000,
+          "status": "PENDING"
+        }
+      }
+    },
+    {
+      "step": "Alex receives the third invite",
+      "actor": "Alex",
+      "method": "GET",
+      "path": "/events",
+      "query": {
+        "after": "6",
+        "wait": "0"
+      },
+      "status": 200,
+      "response": {
+        "events": [
+          {
+            "id": 7,
+            "type": "invite.received",
+            "data": {
+              "invite": {
+                "inviteId": "00000000-0000-4000-8000-000000000003",
+                "gameId": "tictactoe",
+                "options": {},
+                "from": {
+                  "id": "11111111-1111-4111-8111-111111111111",
+                  "name": "Steve",
+                  "kind": "minecraft"
+                },
+                "to": {
+                  "id": "22222222-2222-4222-8222-222222222222",
+                  "name": "Alex",
+                  "kind": "minecraft"
+                },
+                "createdAt": 1765000003000,
+                "expiresAt": 1765000063000,
+                "status": "PENDING"
+              }
+            },
+            "at": 1765000003000
+          }
+        ],
+        "cursor": 7,
+        "serverTime": 1765000003250
+      }
+    },
+    {
+      "step": "Alex accepts",
+      "actor": "Alex",
+      "method": "POST",
+      "path": "/invites/respond",
+      "body": {
+        "inviteId": "00000000-0000-4000-8000-000000000003",
+        "accept": true
+      },
+      "status": 200,
+      "response": {
+        "invite": {
+          "inviteId": "00000000-0000-4000-8000-000000000003",
+          "gameId": "tictactoe",
+          "options": {},
+          "from": {
+            "id": "11111111-1111-4111-8111-111111111111",
+            "name": "Steve",
+            "kind": "minecraft"
+          },
+          "to": {
+            "id": "22222222-2222-4222-8222-222222222222",
+            "name": "Alex",
+            "kind": "minecraft"
+          },
+          "createdAt": 1765000003000,
+          "expiresAt": 1765000063000,
+          "status": "ACCEPTED"
+        },
+        "match": {
+          "matchId": "00000000-0000-4000-8000-000000000004",
+          "gameId": "tictactoe",
+          "revision": 1,
+          "status": "ACTIVE",
+          "round": 1,
+          "options": {},
+          "yourSeat": 1,
+          "players": [
+            {
+              "id": "11111111-1111-4111-8111-111111111111",
+              "name": "Steve",
+              "kind": "minecraft",
+              "online": true
+            },
+            {
+              "id": "22222222-2222-4222-8222-222222222222",
+              "name": "Alex",
+              "kind": "minecraft",
+              "online": true
+            }
+          ],
+          "actors": [
+            0
+          ],
+          "turnDeadline": 1765000048500,
+          "turnMs": 45000,
+          "serverTime": 1765000003500,
+          "state": {
+            "turn": 0,
+            "board": [
+              "",
+              "",
+              "",
+              "",
+              "",
+              "",
+              "",
+              "",
+              ""
+            ],
+            "marks": [
+              "X",
+              "O"
+            ]
+          },
+          "result": null,
+          "rematchVotes": [],
+          "closedSeats": [],
+          "lastAction": null
+        }
+      }
+    },
+    {
+      "step": "Steve sees the match start",
+      "actor": "Steve",
+      "method": "GET",
+      "path": "/events",
+      "query": {
+        "after": "3",
+        "wait": "0"
+      },
+      "status": 200,
+      "response": {
+        "events": [
+          {
+            "id": 5,
+            "type": "invite.updated",
+            "data": {
+              "invite": {
+                "inviteId": "00000000-0000-4000-8000-000000000002",
+                "gameId": "tictactoe",
+                "options": {},
+                "from": {
+                  "id": "11111111-1111-4111-8111-111111111111",
+                  "name": "Steve",
+                  "kind": "minecraft"
+                },
+                "to": {
+                  "id": "22222222-2222-4222-8222-222222222222",
+                  "name": "Alex",
+                  "kind": "minecraft"
+                },
+                "createdAt": 1765000002250,
+                "expiresAt": 1765000062250,
+                "status": "CANCELLED"
+              }
+            },
+            "at": 1765000002500
+          },
+          {
+            "id": 8,
+            "type": "invite.updated",
+            "data": {
+              "invite": {
+                "inviteId": "00000000-0000-4000-8000-000000000003",
+                "gameId": "tictactoe",
+                "options": {},
+                "from": {
+                  "id": "11111111-1111-4111-8111-111111111111",
+                  "name": "Steve",
+                  "kind": "minecraft"
+                },
+                "to": {
+                  "id": "22222222-2222-4222-8222-222222222222",
+                  "name": "Alex",
+                  "kind": "minecraft"
+                },
+                "createdAt": 1765000003000,
+                "expiresAt": 1765000063000,
+                "status": "ACCEPTED"
+              }
+            },
+            "at": 1765000003500
+          },
+          {
+            "id": 10,
+            "type": "match.started",
+            "data": {
+              "match": {
+                "matchId": "00000000-0000-4000-8000-000000000004",
+                "gameId": "tictactoe",
+                "revision": 1,
+                "status": "ACTIVE",
+                "round": 1,
+                "options": {},
+                "yourSeat": 0,
+                "players": [
+                  {
+                    "id": "11111111-1111-4111-8111-111111111111",
+                    "name": "Steve",
+                    "kind": "minecraft",
+                    "online": true
+                  },
+                  {
+                    "id": "22222222-2222-4222-8222-222222222222",
+                    "name": "Alex",
+                    "kind": "minecraft",
+                    "online": true
+                  }
+                ],
+                "actors": [
+                  0
+                ],
+                "turnDeadline": 1765000048500,
+                "turnMs": 45000,
+                "serverTime": 1765000003500,
+                "state": {
+                  "turn": 0,
+                  "board": [
+                    "",
+                    "",
+                    "",
+                    "",
+                    "",
+                    "",
+                    "",
+                    "",
+                    ""
+                  ],
+                  "marks": [
+                    "X",
+                    "O"
+                  ]
+                },
+                "result": null,
+                "rematchVotes": [],
+                "closedSeats": [],
+                "lastAction": null
+              }
+            },
+            "at": 1765000003500
+          }
+        ],
+        "cursor": 11,
+        "serverTime": 1765000003750
+      }
+    },
+    {
+      "step": "the waiting seat tries to move",
+      "actor": "Alex",
+      "method": "POST",
+      "path": "/matches/action",
+      "body": {
+        "matchId": "00000000-0000-4000-8000-000000000004",
+        "requestId": "request-0001",
+        "expectedRevision": 1,
+        "action": {
+          "cell": 4
+        }
+      },
+      "status": 409,
+      "response": {
+        "code": "not_your_turn",
+        "error": "It is not your turn.",
+        "match": {
+          "matchId": "00000000-0000-4000-8000-000000000004",
+          "gameId": "tictactoe",
+          "revision": 1,
+          "status": "ACTIVE",
+          "round": 1,
+          "options": {},
+          "yourSeat": 1,
+          "players": [
+            {
+              "id": "11111111-1111-4111-8111-111111111111",
+              "name": "Steve",
+              "kind": "minecraft",
+              "online": true
+            },
+            {
+              "id": "22222222-2222-4222-8222-222222222222",
+              "name": "Alex",
+              "kind": "minecraft",
+              "online": true
+            }
+          ],
+          "actors": [
+            0
+          ],
+          "turnDeadline": 1765000048500,
+          "turnMs": 45000,
+          "serverTime": 1765000004000,
+          "state": {
+            "turn": 0,
+            "board": [
+              "",
+              "",
+              "",
+              "",
+              "",
+              "",
+              "",
+              "",
+              ""
+            ],
+            "marks": [
+              "X",
+              "O"
+            ]
+          },
+          "result": null,
+          "rematchVotes": [],
+          "closedSeats": [],
+          "lastAction": null
+        }
+      }
+    },
+    {
+      "step": "the waiting seat gets action.rejected",
+      "actor": "Alex",
+      "method": "GET",
+      "path": "/events",
+      "query": {
+        "after": "7",
+        "wait": "0"
+      },
+      "status": 200,
+      "response": {
+        "events": [
+          {
+            "id": 9,
+            "type": "invite.updated",
+            "data": {
+              "invite": {
+                "inviteId": "00000000-0000-4000-8000-000000000003",
+                "gameId": "tictactoe",
+                "options": {},
+                "from": {
+                  "id": "11111111-1111-4111-8111-111111111111",
+                  "name": "Steve",
+                  "kind": "minecraft"
+                },
+                "to": {
+                  "id": "22222222-2222-4222-8222-222222222222",
+                  "name": "Alex",
+                  "kind": "minecraft"
+                },
+                "createdAt": 1765000003000,
+                "expiresAt": 1765000063000,
+                "status": "ACCEPTED"
+              }
+            },
+            "at": 1765000003500
+          },
+          {
+            "id": 11,
+            "type": "match.started",
+            "data": {
+              "match": {
+                "matchId": "00000000-0000-4000-8000-000000000004",
+                "gameId": "tictactoe",
+                "revision": 1,
+                "status": "ACTIVE",
+                "round": 1,
+                "options": {},
+                "yourSeat": 1,
+                "players": [
+                  {
+                    "id": "11111111-1111-4111-8111-111111111111",
+                    "name": "Steve",
+                    "kind": "minecraft",
+                    "online": true
+                  },
+                  {
+                    "id": "22222222-2222-4222-8222-222222222222",
+                    "name": "Alex",
+                    "kind": "minecraft",
+                    "online": true
+                  }
+                ],
+                "actors": [
+                  0
+                ],
+                "turnDeadline": 1765000048500,
+                "turnMs": 45000,
+                "serverTime": 1765000003500,
+                "state": {
+                  "turn": 0,
+                  "board": [
+                    "",
+                    "",
+                    "",
+                    "",
+                    "",
+                    "",
+                    "",
+                    "",
+                    ""
+                  ],
+                  "marks": [
+                    "X",
+                    "O"
+                  ]
+                },
+                "result": null,
+                "rematchVotes": [],
+                "closedSeats": [],
+                "lastAction": null
+              }
+            },
+            "at": 1765000003500
+          },
+          {
+            "id": 12,
+            "type": "action.rejected",
+            "data": {
+              "matchId": "00000000-0000-4000-8000-000000000004",
+              "requestId": "request-0001",
+              "code": "not_your_turn",
+              "error": "It is not your turn.",
+              "match": {
+                "matchId": "00000000-0000-4000-8000-000000000004",
+                "gameId": "tictactoe",
+                "revision": 1,
+                "status": "ACTIVE",
+                "round": 1,
+                "options": {},
+                "yourSeat": 1,
+                "players": [
+                  {
+                    "id": "11111111-1111-4111-8111-111111111111",
+                    "name": "Steve",
+                    "kind": "minecraft",
+                    "online": true
+                  },
+                  {
+                    "id": "22222222-2222-4222-8222-222222222222",
+                    "name": "Alex",
+                    "kind": "minecraft",
+                    "online": true
+                  }
+                ],
+                "actors": [
+                  0
+                ],
+                "turnDeadline": 1765000048500,
+                "turnMs": 45000,
+                "serverTime": 1765000004000,
+                "state": {
+                  "turn": 0,
+                  "board": [
+                    "",
+                    "",
+                    "",
+                    "",
+                    "",
+                    "",
+                    "",
+                    "",
+                    ""
+                  ],
+                  "marks": [
+                    "X",
+                    "O"
+                  ]
+                },
+                "result": null,
+                "rematchVotes": [],
+                "closedSeats": [],
+                "lastAction": null
+              }
+            },
+            "at": 1765000004000
+          }
+        ],
+        "cursor": 12,
+        "serverTime": 1765000004250
+      }
+    },
+    {
+      "step": "the starting seat takes the centre",
+      "actor": "Steve",
+      "method": "POST",
+      "path": "/matches/action",
+      "body": {
+        "matchId": "00000000-0000-4000-8000-000000000004",
+        "requestId": "request-0002",
+        "expectedRevision": 1,
+        "action": {
+          "cell": 4
+        }
+      },
+      "status": 200,
+      "response": {
+        "match": {
+          "matchId": "00000000-0000-4000-8000-000000000004",
+          "gameId": "tictactoe",
+          "revision": 2,
+          "status": "ACTIVE",
+          "round": 1,
+          "options": {},
+          "yourSeat": 0,
+          "players": [
+            {
+              "id": "11111111-1111-4111-8111-111111111111",
+              "name": "Steve",
+              "kind": "minecraft",
+              "online": true
+            },
+            {
+              "id": "22222222-2222-4222-8222-222222222222",
+              "name": "Alex",
+              "kind": "minecraft",
+              "online": true
+            }
+          ],
+          "actors": [
+            1
+          ],
+          "turnDeadline": 1765000049500,
+          "turnMs": 45000,
+          "serverTime": 1765000004500,
+          "state": {
+            "turn": 1,
+            "board": [
+              "",
+              "",
+              "",
+              "",
+              "X",
+              "",
+              "",
+              "",
+              ""
+            ],
+            "marks": [
+              "X",
+              "O"
+            ]
+          },
+          "result": null,
+          "rematchVotes": [],
+          "closedSeats": [],
+          "lastAction": {
+            "seat": 0,
+            "action": {
+              "cell": 4
+            },
+            "requestId": "request-0002"
+          }
+        }
+      }
+    },
+    {
+      "step": "the same request again is a duplicate",
+      "actor": "Steve",
+      "method": "POST",
+      "path": "/matches/action",
+      "body": {
+        "matchId": "00000000-0000-4000-8000-000000000004",
+        "requestId": "request-0002",
+        "expectedRevision": 1,
+        "action": {
+          "cell": 4
+        }
+      },
+      "status": 200,
+      "response": {
+        "match": {
+          "matchId": "00000000-0000-4000-8000-000000000004",
+          "gameId": "tictactoe",
+          "revision": 2,
+          "status": "ACTIVE",
+          "round": 1,
+          "options": {},
+          "yourSeat": 0,
+          "players": [
+            {
+              "id": "11111111-1111-4111-8111-111111111111",
+              "name": "Steve",
+              "kind": "minecraft",
+              "online": true
+            },
+            {
+              "id": "22222222-2222-4222-8222-222222222222",
+              "name": "Alex",
+              "kind": "minecraft",
+              "online": true
+            }
+          ],
+          "actors": [
+            1
+          ],
+          "turnDeadline": 1765000049500,
+          "turnMs": 45000,
+          "serverTime": 1765000004750,
+          "state": {
+            "turn": 1,
+            "board": [
+              "",
+              "",
+              "",
+              "",
+              "X",
+              "",
+              "",
+              "",
+              ""
+            ],
+            "marks": [
+              "X",
+              "O"
+            ]
+          },
+          "result": null,
+          "rematchVotes": [],
+          "closedSeats": [],
+          "lastAction": {
+            "seat": 0,
+            "action": {
+              "cell": 4
+            },
+            "requestId": "request-0002"
+          }
+        },
+        "duplicate": true
+      }
+    },
+    {
+      "step": "the same request id with another action conflicts",
+      "actor": "Steve",
+      "method": "POST",
+      "path": "/matches/action",
+      "body": {
+        "matchId": "00000000-0000-4000-8000-000000000004",
+        "requestId": "request-0002",
+        "expectedRevision": 1,
+        "action": {
+          "cell": 8
+        }
+      },
+      "status": 409,
+      "response": {
+        "code": "request_conflict",
+        "error": "This requestId was already used for a different action."
+      }
+    },
+    {
+      "step": "the other seat sees the move",
+      "actor": "Alex",
+      "method": "GET",
+      "path": "/events",
+      "query": {
+        "after": "12",
+        "wait": "0"
+      },
+      "status": 200,
+      "response": {
+        "events": [
+          {
+            "id": 14,
+            "type": "match.updated",
+            "data": {
+              "match": {
+                "matchId": "00000000-0000-4000-8000-000000000004",
+                "gameId": "tictactoe",
+                "revision": 2,
+                "status": "ACTIVE",
+                "round": 1,
+                "options": {},
+                "yourSeat": 1,
+                "players": [
+                  {
+                    "id": "11111111-1111-4111-8111-111111111111",
+                    "name": "Steve",
+                    "kind": "minecraft",
+                    "online": true
+                  },
+                  {
+                    "id": "22222222-2222-4222-8222-222222222222",
+                    "name": "Alex",
+                    "kind": "minecraft",
+                    "online": true
+                  }
+                ],
+                "actors": [
+                  1
+                ],
+                "turnDeadline": 1765000049500,
+                "turnMs": 45000,
+                "serverTime": 1765000004500,
+                "state": {
+                  "turn": 1,
+                  "board": [
+                    "",
+                    "",
+                    "",
+                    "",
+                    "X",
+                    "",
+                    "",
+                    "",
+                    ""
+                  ],
+                  "marks": [
+                    "X",
+                    "O"
+                  ]
+                },
+                "result": null,
+                "rematchVotes": [],
+                "closedSeats": [],
+                "lastAction": {
+                  "seat": 0,
+                  "action": {
+                    "cell": 4
+                  },
+                  "requestId": null
+                }
+              }
+            },
+            "at": 1765000004500
+          }
+        ],
+        "cursor": 14,
+        "serverTime": 1765000005250
+      }
+    },
+    {
+      "step": "a stale revision is rejected",
+      "actor": "Alex",
+      "method": "POST",
+      "path": "/matches/action",
+      "body": {
+        "matchId": "00000000-0000-4000-8000-000000000004",
+        "requestId": "request-0003",
+        "expectedRevision": 1,
+        "action": {
+          "cell": 5
+        }
+      },
+      "status": 409,
+      "response": {
+        "code": "revision_mismatch",
+        "error": "The match changed in the meantime. Refresh and try again.",
+        "match": {
+          "matchId": "00000000-0000-4000-8000-000000000004",
+          "gameId": "tictactoe",
+          "revision": 2,
+          "status": "ACTIVE",
+          "round": 1,
+          "options": {},
+          "yourSeat": 1,
+          "players": [
+            {
+              "id": "11111111-1111-4111-8111-111111111111",
+              "name": "Steve",
+              "kind": "minecraft",
+              "online": true
+            },
+            {
+              "id": "22222222-2222-4222-8222-222222222222",
+              "name": "Alex",
+              "kind": "minecraft",
+              "online": true
+            }
+          ],
+          "actors": [
+            1
+          ],
+          "turnDeadline": 1765000049500,
+          "turnMs": 45000,
+          "serverTime": 1765000005500,
+          "state": {
+            "turn": 1,
+            "board": [
+              "",
+              "",
+              "",
+              "",
+              "X",
+              "",
+              "",
+              "",
+              ""
+            ],
+            "marks": [
+              "X",
+              "O"
+            ]
+          },
+          "result": null,
+          "rematchVotes": [],
+          "closedSeats": [],
+          "lastAction": {
+            "seat": 0,
+            "action": {
+              "cell": 4
+            },
+            "requestId": null
+          }
+        }
+      }
+    },
+    {
+      "step": "the other seat replies",
+      "actor": "Alex",
+      "method": "POST",
+      "path": "/matches/action",
+      "body": {
+        "matchId": "00000000-0000-4000-8000-000000000004",
+        "requestId": "request-0004",
+        "expectedRevision": 2,
+        "action": {
+          "cell": 0
+        }
+      },
+      "status": 200,
+      "response": {
+        "match": {
+          "matchId": "00000000-0000-4000-8000-000000000004",
+          "gameId": "tictactoe",
+          "revision": 3,
+          "status": "ACTIVE",
+          "round": 1,
+          "options": {},
+          "yourSeat": 1,
+          "players": [
+            {
+              "id": "11111111-1111-4111-8111-111111111111",
+              "name": "Steve",
+              "kind": "minecraft",
+              "online": true
+            },
+            {
+              "id": "22222222-2222-4222-8222-222222222222",
+              "name": "Alex",
+              "kind": "minecraft",
+              "online": true
+            }
+          ],
+          "actors": [
+            0
+          ],
+          "turnDeadline": 1765000050750,
+          "turnMs": 45000,
+          "serverTime": 1765000005750,
+          "state": {
+            "turn": 0,
+            "board": [
+              "O",
+              "",
+              "",
+              "",
+              "X",
+              "",
+              "",
+              "",
+              ""
+            ],
+            "marks": [
+              "X",
+              "O"
+            ]
+          },
+          "result": null,
+          "rematchVotes": [],
+          "closedSeats": [],
+          "lastAction": {
+            "seat": 1,
+            "action": {
+              "cell": 0
+            },
+            "requestId": "request-0004"
+          }
+        }
+      }
+    },
+    {
+      "step": "the starting seat sees the reply",
+      "actor": "Steve",
+      "method": "GET",
+      "path": "/events",
+      "query": {
+        "after": "11",
+        "wait": "0"
+      },
+      "status": 200,
+      "response": {
+        "events": [
+          {
+            "id": 13,
+            "type": "match.updated",
+            "data": {
+              "match": {
+                "matchId": "00000000-0000-4000-8000-000000000004",
+                "gameId": "tictactoe",
+                "revision": 2,
+                "status": "ACTIVE",
+                "round": 1,
+                "options": {},
+                "yourSeat": 0,
+                "players": [
+                  {
+                    "id": "11111111-1111-4111-8111-111111111111",
+                    "name": "Steve",
+                    "kind": "minecraft",
+                    "online": true
+                  },
+                  {
+                    "id": "22222222-2222-4222-8222-222222222222",
+                    "name": "Alex",
+                    "kind": "minecraft",
+                    "online": true
+                  }
+                ],
+                "actors": [
+                  1
+                ],
+                "turnDeadline": 1765000049500,
+                "turnMs": 45000,
+                "serverTime": 1765000004500,
+                "state": {
+                  "turn": 1,
+                  "board": [
+                    "",
+                    "",
+                    "",
+                    "",
+                    "X",
+                    "",
+                    "",
+                    "",
+                    ""
+                  ],
+                  "marks": [
+                    "X",
+                    "O"
+                  ]
+                },
+                "result": null,
+                "rematchVotes": [],
+                "closedSeats": [],
+                "lastAction": {
+                  "seat": 0,
+                  "action": {
+                    "cell": 4
+                  },
+                  "requestId": "request-0002"
+                }
+              }
+            },
+            "at": 1765000004500
+          },
+          {
+            "id": 16,
+            "type": "match.updated",
+            "data": {
+              "match": {
+                "matchId": "00000000-0000-4000-8000-000000000004",
+                "gameId": "tictactoe",
+                "revision": 3,
+                "status": "ACTIVE",
+                "round": 1,
+                "options": {},
+                "yourSeat": 0,
+                "players": [
+                  {
+                    "id": "11111111-1111-4111-8111-111111111111",
+                    "name": "Steve",
+                    "kind": "minecraft",
+                    "online": true
+                  },
+                  {
+                    "id": "22222222-2222-4222-8222-222222222222",
+                    "name": "Alex",
+                    "kind": "minecraft",
+                    "online": true
+                  }
+                ],
+                "actors": [
+                  0
+                ],
+                "turnDeadline": 1765000050750,
+                "turnMs": 45000,
+                "serverTime": 1765000005750,
+                "state": {
+                  "turn": 0,
+                  "board": [
+                    "O",
+                    "",
+                    "",
+                    "",
+                    "X",
+                    "",
+                    "",
+                    "",
+                    ""
+                  ],
+                  "marks": [
+                    "X",
+                    "O"
+                  ]
+                },
+                "result": null,
+                "rematchVotes": [],
+                "closedSeats": [],
+                "lastAction": {
+                  "seat": 1,
+                  "action": {
+                    "cell": 0
+                  },
+                  "requestId": null
+                }
+              }
+            },
+            "at": 1765000005750
+          }
+        ],
+        "cursor": 17,
+        "serverTime": 1765000006000
+      }
+    },
+    {
+      "step": "the starting seat moves again",
+      "actor": "Steve",
+      "method": "POST",
+      "path": "/matches/action",
+      "body": {
+        "matchId": "00000000-0000-4000-8000-000000000004",
+        "requestId": "request-0005",
+        "expectedRevision": 3,
+        "action": {
+          "cell": 2
+        }
+      },
+      "status": 200,
+      "response": {
+        "match": {
+          "matchId": "00000000-0000-4000-8000-000000000004",
+          "gameId": "tictactoe",
+          "revision": 4,
+          "status": "ACTIVE",
+          "round": 1,
+          "options": {},
+          "yourSeat": 0,
+          "players": [
+            {
+              "id": "11111111-1111-4111-8111-111111111111",
+              "name": "Steve",
+              "kind": "minecraft",
+              "online": true
+            },
+            {
+              "id": "22222222-2222-4222-8222-222222222222",
+              "name": "Alex",
+              "kind": "minecraft",
+              "online": true
+            }
+          ],
+          "actors": [
+            1
+          ],
+          "turnDeadline": 1765000051250,
+          "turnMs": 45000,
+          "serverTime": 1765000006250,
+          "state": {
+            "turn": 1,
+            "board": [
+              "O",
+              "",
+              "X",
+              "",
+              "X",
+              "",
+              "",
+              "",
+              ""
+            ],
+            "marks": [
+              "X",
+              "O"
+            ]
+          },
+          "result": null,
+          "rematchVotes": [],
+          "closedSeats": [],
+          "lastAction": {
+            "seat": 0,
+            "action": {
+              "cell": 2
+            },
+            "requestId": "request-0005"
+          }
+        }
+      }
+    },
+    {
+      "step": "the other seat sees the move",
+      "actor": "Alex",
+      "method": "GET",
+      "path": "/events",
+      "query": {
+        "after": "14",
+        "wait": "0"
+      },
+      "status": 200,
+      "response": {
+        "events": [
+          {
+            "id": 15,
+            "type": "action.rejected",
+            "data": {
+              "matchId": "00000000-0000-4000-8000-000000000004",
+              "requestId": "request-0003",
+              "code": "revision_mismatch",
+              "error": "The match changed in the meantime. Refresh and try again.",
+              "match": {
+                "matchId": "00000000-0000-4000-8000-000000000004",
+                "gameId": "tictactoe",
+                "revision": 2,
+                "status": "ACTIVE",
+                "round": 1,
+                "options": {},
+                "yourSeat": 1,
+                "players": [
+                  {
+                    "id": "11111111-1111-4111-8111-111111111111",
+                    "name": "Steve",
+                    "kind": "minecraft",
+                    "online": true
+                  },
+                  {
+                    "id": "22222222-2222-4222-8222-222222222222",
+                    "name": "Alex",
+                    "kind": "minecraft",
+                    "online": true
+                  }
+                ],
+                "actors": [
+                  1
+                ],
+                "turnDeadline": 1765000049500,
+                "turnMs": 45000,
+                "serverTime": 1765000005500,
+                "state": {
+                  "turn": 1,
+                  "board": [
+                    "",
+                    "",
+                    "",
+                    "",
+                    "X",
+                    "",
+                    "",
+                    "",
+                    ""
+                  ],
+                  "marks": [
+                    "X",
+                    "O"
+                  ]
+                },
+                "result": null,
+                "rematchVotes": [],
+                "closedSeats": [],
+                "lastAction": {
+                  "seat": 0,
+                  "action": {
+                    "cell": 4
+                  },
+                  "requestId": null
+                }
+              }
+            },
+            "at": 1765000005500
+          },
+          {
+            "id": 17,
+            "type": "match.updated",
+            "data": {
+              "match": {
+                "matchId": "00000000-0000-4000-8000-000000000004",
+                "gameId": "tictactoe",
+                "revision": 3,
+                "status": "ACTIVE",
+                "round": 1,
+                "options": {},
+                "yourSeat": 1,
+                "players": [
+                  {
+                    "id": "11111111-1111-4111-8111-111111111111",
+                    "name": "Steve",
+                    "kind": "minecraft",
+                    "online": true
+                  },
+                  {
+                    "id": "22222222-2222-4222-8222-222222222222",
+                    "name": "Alex",
+                    "kind": "minecraft",
+                    "online": true
+                  }
+                ],
+                "actors": [
+                  0
+                ],
+                "turnDeadline": 1765000050750,
+                "turnMs": 45000,
+                "serverTime": 1765000005750,
+                "state": {
+                  "turn": 0,
+                  "board": [
+                    "O",
+                    "",
+                    "",
+                    "",
+                    "X",
+                    "",
+                    "",
+                    "",
+                    ""
+                  ],
+                  "marks": [
+                    "X",
+                    "O"
+                  ]
+                },
+                "result": null,
+                "rematchVotes": [],
+                "closedSeats": [],
+                "lastAction": {
+                  "seat": 1,
+                  "action": {
+                    "cell": 0
+                  },
+                  "requestId": "request-0004"
+                }
+              }
+            },
+            "at": 1765000005750
+          },
+          {
+            "id": 19,
+            "type": "match.updated",
+            "data": {
+              "match": {
+                "matchId": "00000000-0000-4000-8000-000000000004",
+                "gameId": "tictactoe",
+                "revision": 4,
+                "status": "ACTIVE",
+                "round": 1,
+                "options": {},
+                "yourSeat": 1,
+                "players": [
+                  {
+                    "id": "11111111-1111-4111-8111-111111111111",
+                    "name": "Steve",
+                    "kind": "minecraft",
+                    "online": true
+                  },
+                  {
+                    "id": "22222222-2222-4222-8222-222222222222",
+                    "name": "Alex",
+                    "kind": "minecraft",
+                    "online": true
+                  }
+                ],
+                "actors": [
+                  1
+                ],
+                "turnDeadline": 1765000051250,
+                "turnMs": 45000,
+                "serverTime": 1765000006250,
+                "state": {
+                  "turn": 1,
+                  "board": [
+                    "O",
+                    "",
+                    "X",
+                    "",
+                    "X",
+                    "",
+                    "",
+                    "",
+                    ""
+                  ],
+                  "marks": [
+                    "X",
+                    "O"
+                  ]
+                },
+                "result": null,
+                "rematchVotes": [],
+                "closedSeats": [],
+                "lastAction": {
+                  "seat": 0,
+                  "action": {
+                    "cell": 2
+                  },
+                  "requestId": null
+                }
+              }
+            },
+            "at": 1765000006250
+          }
+        ],
+        "cursor": 19,
+        "serverTime": 1765000006500
+      }
+    },
+    {
+      "step": "the other seat moves again",
+      "actor": "Alex",
+      "method": "POST",
+      "path": "/matches/action",
+      "body": {
+        "matchId": "00000000-0000-4000-8000-000000000004",
+        "requestId": "request-0006",
+        "expectedRevision": 4,
+        "action": {
+          "cell": 1
+        }
+      },
+      "status": 200,
+      "response": {
+        "match": {
+          "matchId": "00000000-0000-4000-8000-000000000004",
+          "gameId": "tictactoe",
+          "revision": 5,
+          "status": "ACTIVE",
+          "round": 1,
+          "options": {},
+          "yourSeat": 1,
+          "players": [
+            {
+              "id": "11111111-1111-4111-8111-111111111111",
+              "name": "Steve",
+              "kind": "minecraft",
+              "online": true
+            },
+            {
+              "id": "22222222-2222-4222-8222-222222222222",
+              "name": "Alex",
+              "kind": "minecraft",
+              "online": true
+            }
+          ],
+          "actors": [
+            0
+          ],
+          "turnDeadline": 1765000051750,
+          "turnMs": 45000,
+          "serverTime": 1765000006750,
+          "state": {
+            "turn": 0,
+            "board": [
+              "O",
+              "O",
+              "X",
+              "",
+              "X",
+              "",
+              "",
+              "",
+              ""
+            ],
+            "marks": [
+              "X",
+              "O"
+            ]
+          },
+          "result": null,
+          "rematchVotes": [],
+          "closedSeats": [],
+          "lastAction": {
+            "seat": 1,
+            "action": {
+              "cell": 1
+            },
+            "requestId": "request-0006"
+          }
+        }
+      }
+    },
+    {
+      "step": "the starting seat sees the reply",
+      "actor": "Steve",
+      "method": "GET",
+      "path": "/events",
+      "query": {
+        "after": "17",
+        "wait": "0"
+      },
+      "status": 200,
+      "response": {
+        "events": [
+          {
+            "id": 18,
+            "type": "match.updated",
+            "data": {
+              "match": {
+                "matchId": "00000000-0000-4000-8000-000000000004",
+                "gameId": "tictactoe",
+                "revision": 4,
+                "status": "ACTIVE",
+                "round": 1,
+                "options": {},
+                "yourSeat": 0,
+                "players": [
+                  {
+                    "id": "11111111-1111-4111-8111-111111111111",
+                    "name": "Steve",
+                    "kind": "minecraft",
+                    "online": true
+                  },
+                  {
+                    "id": "22222222-2222-4222-8222-222222222222",
+                    "name": "Alex",
+                    "kind": "minecraft",
+                    "online": true
+                  }
+                ],
+                "actors": [
+                  1
+                ],
+                "turnDeadline": 1765000051250,
+                "turnMs": 45000,
+                "serverTime": 1765000006250,
+                "state": {
+                  "turn": 1,
+                  "board": [
+                    "O",
+                    "",
+                    "X",
+                    "",
+                    "X",
+                    "",
+                    "",
+                    "",
+                    ""
+                  ],
+                  "marks": [
+                    "X",
+                    "O"
+                  ]
+                },
+                "result": null,
+                "rematchVotes": [],
+                "closedSeats": [],
+                "lastAction": {
+                  "seat": 0,
+                  "action": {
+                    "cell": 2
+                  },
+                  "requestId": "request-0005"
+                }
+              }
+            },
+            "at": 1765000006250
+          },
+          {
+            "id": 20,
+            "type": "match.updated",
+            "data": {
+              "match": {
+                "matchId": "00000000-0000-4000-8000-000000000004",
+                "gameId": "tictactoe",
+                "revision": 5,
+                "status": "ACTIVE",
+                "round": 1,
+                "options": {},
+                "yourSeat": 0,
+                "players": [
+                  {
+                    "id": "11111111-1111-4111-8111-111111111111",
+                    "name": "Steve",
+                    "kind": "minecraft",
+                    "online": true
+                  },
+                  {
+                    "id": "22222222-2222-4222-8222-222222222222",
+                    "name": "Alex",
+                    "kind": "minecraft",
+                    "online": true
+                  }
+                ],
+                "actors": [
+                  0
+                ],
+                "turnDeadline": 1765000051750,
+                "turnMs": 45000,
+                "serverTime": 1765000006750,
+                "state": {
+                  "turn": 0,
+                  "board": [
+                    "O",
+                    "O",
+                    "X",
+                    "",
+                    "X",
+                    "",
+                    "",
+                    "",
+                    ""
+                  ],
+                  "marks": [
+                    "X",
+                    "O"
+                  ]
+                },
+                "result": null,
+                "rematchVotes": [],
+                "closedSeats": [],
+                "lastAction": {
+                  "seat": 1,
+                  "action": {
+                    "cell": 1
+                  },
+                  "requestId": null
+                }
+              }
+            },
+            "at": 1765000006750
+          }
+        ],
+        "cursor": 21,
+        "serverTime": 1765000007000
+      }
+    },
+    {
+      "step": "the starting seat completes a line",
+      "actor": "Steve",
+      "method": "POST",
+      "path": "/matches/action",
+      "body": {
+        "matchId": "00000000-0000-4000-8000-000000000004",
+        "requestId": "request-0007",
+        "expectedRevision": 5,
+        "action": {
+          "cell": 6
+        }
+      },
+      "status": 200,
+      "response": {
+        "match": {
+          "matchId": "00000000-0000-4000-8000-000000000004",
+          "gameId": "tictactoe",
+          "revision": 6,
+          "status": "FINISHED",
+          "round": 1,
+          "options": {},
+          "yourSeat": 0,
+          "players": [
+            {
+              "id": "11111111-1111-4111-8111-111111111111",
+              "name": "Steve",
+              "kind": "minecraft",
+              "online": true
+            },
+            {
+              "id": "22222222-2222-4222-8222-222222222222",
+              "name": "Alex",
+              "kind": "minecraft",
+              "online": true
+            }
+          ],
+          "actors": [],
+          "turnDeadline": null,
+          "turnMs": null,
+          "serverTime": 1765000007250,
+          "state": {
+            "turn": null,
+            "board": [
+              "O",
+              "O",
+              "X",
+              "",
+              "X",
+              "",
+              "X",
+              "",
+              ""
+            ],
+            "marks": [
+              "X",
+              "O"
+            ]
+          },
+          "result": {
+            "winnerSeat": 0,
+            "draw": false,
+            "reason": "win",
+            "highlight": [
+              2,
+              4,
+              6
+            ]
+          },
+          "rematchVotes": [],
+          "closedSeats": [],
+          "lastAction": {
+            "seat": 0,
+            "action": {
+              "cell": 6
+            },
+            "requestId": "request-0007"
+          }
+        }
+      }
+    },
+    {
+      "step": "Steve sees round 1 end",
+      "actor": "Steve",
+      "method": "GET",
+      "path": "/events",
+      "query": {
+        "after": "21",
+        "wait": "0"
+      },
+      "status": 200,
+      "response": {
+        "events": [
+          {
+            "id": 22,
+            "type": "match.ended",
+            "data": {
+              "match": {
+                "matchId": "00000000-0000-4000-8000-000000000004",
+                "gameId": "tictactoe",
+                "revision": 6,
+                "status": "FINISHED",
+                "round": 1,
+                "options": {},
+                "yourSeat": 0,
+                "players": [
+                  {
+                    "id": "11111111-1111-4111-8111-111111111111",
+                    "name": "Steve",
+                    "kind": "minecraft",
+                    "online": true
+                  },
+                  {
+                    "id": "22222222-2222-4222-8222-222222222222",
+                    "name": "Alex",
+                    "kind": "minecraft",
+                    "online": true
+                  }
+                ],
+                "actors": [],
+                "turnDeadline": null,
+                "turnMs": null,
+                "serverTime": 1765000007250,
+                "state": {
+                  "turn": null,
+                  "board": [
+                    "O",
+                    "O",
+                    "X",
+                    "",
+                    "X",
+                    "",
+                    "X",
+                    "",
+                    ""
+                  ],
+                  "marks": [
+                    "X",
+                    "O"
+                  ]
+                },
+                "result": {
+                  "winnerSeat": 0,
+                  "draw": false,
+                  "reason": "win",
+                  "highlight": [
+                    2,
+                    4,
+                    6
+                  ]
+                },
+                "rematchVotes": [],
+                "closedSeats": [],
+                "lastAction": {
+                  "seat": 0,
+                  "action": {
+                    "cell": 6
+                  },
+                  "requestId": "request-0007"
+                }
+              }
+            },
+            "at": 1765000007250
+          }
+        ],
+        "cursor": 23,
+        "serverTime": 1765000007500
+      }
+    },
+    {
+      "step": "Alex sees round 1 end",
+      "actor": "Alex",
+      "method": "GET",
+      "path": "/events",
+      "query": {
+        "after": "19",
+        "wait": "0"
+      },
+      "status": 200,
+      "response": {
+        "events": [
+          {
+            "id": 21,
+            "type": "match.updated",
+            "data": {
+              "match": {
+                "matchId": "00000000-0000-4000-8000-000000000004",
+                "gameId": "tictactoe",
+                "revision": 5,
+                "status": "ACTIVE",
+                "round": 1,
+                "options": {},
+                "yourSeat": 1,
+                "players": [
+                  {
+                    "id": "11111111-1111-4111-8111-111111111111",
+                    "name": "Steve",
+                    "kind": "minecraft",
+                    "online": true
+                  },
+                  {
+                    "id": "22222222-2222-4222-8222-222222222222",
+                    "name": "Alex",
+                    "kind": "minecraft",
+                    "online": true
+                  }
+                ],
+                "actors": [
+                  0
+                ],
+                "turnDeadline": 1765000051750,
+                "turnMs": 45000,
+                "serverTime": 1765000006750,
+                "state": {
+                  "turn": 0,
+                  "board": [
+                    "O",
+                    "O",
+                    "X",
+                    "",
+                    "X",
+                    "",
+                    "",
+                    "",
+                    ""
+                  ],
+                  "marks": [
+                    "X",
+                    "O"
+                  ]
+                },
+                "result": null,
+                "rematchVotes": [],
+                "closedSeats": [],
+                "lastAction": {
+                  "seat": 1,
+                  "action": {
+                    "cell": 1
+                  },
+                  "requestId": "request-0006"
+                }
+              }
+            },
+            "at": 1765000006750
+          },
+          {
+            "id": 23,
+            "type": "match.ended",
+            "data": {
+              "match": {
+                "matchId": "00000000-0000-4000-8000-000000000004",
+                "gameId": "tictactoe",
+                "revision": 6,
+                "status": "FINISHED",
+                "round": 1,
+                "options": {},
+                "yourSeat": 1,
+                "players": [
+                  {
+                    "id": "11111111-1111-4111-8111-111111111111",
+                    "name": "Steve",
+                    "kind": "minecraft",
+                    "online": true
+                  },
+                  {
+                    "id": "22222222-2222-4222-8222-222222222222",
+                    "name": "Alex",
+                    "kind": "minecraft",
+                    "online": true
+                  }
+                ],
+                "actors": [],
+                "turnDeadline": null,
+                "turnMs": null,
+                "serverTime": 1765000007250,
+                "state": {
+                  "turn": null,
+                  "board": [
+                    "O",
+                    "O",
+                    "X",
+                    "",
+                    "X",
+                    "",
+                    "X",
+                    "",
+                    ""
+                  ],
+                  "marks": [
+                    "X",
+                    "O"
+                  ]
+                },
+                "result": {
+                  "winnerSeat": 0,
+                  "draw": false,
+                  "reason": "win",
+                  "highlight": [
+                    2,
+                    4,
+                    6
+                  ]
+                },
+                "rematchVotes": [],
+                "closedSeats": [],
+                "lastAction": {
+                  "seat": 0,
+                  "action": {
+                    "cell": 6
+                  },
+                  "requestId": null
+                }
+              }
+            },
+            "at": 1765000007250
+          }
+        ],
+        "cursor": 23,
+        "serverTime": 1765000007750
+      }
+    },
+    {
+      "step": "Steve asks for a rematch",
+      "actor": "Steve",
+      "method": "POST",
+      "path": "/matches/rematch",
+      "body": {
+        "matchId": "00000000-0000-4000-8000-000000000004"
+      },
+      "status": 200,
+      "response": {
+        "match": {
+          "matchId": "00000000-0000-4000-8000-000000000004",
+          "gameId": "tictactoe",
+          "revision": 7,
+          "status": "FINISHED",
+          "round": 1,
+          "options": {},
+          "yourSeat": 0,
+          "players": [
+            {
+              "id": "11111111-1111-4111-8111-111111111111",
+              "name": "Steve",
+              "kind": "minecraft",
+              "online": true
+            },
+            {
+              "id": "22222222-2222-4222-8222-222222222222",
+              "name": "Alex",
+              "kind": "minecraft",
+              "online": true
+            }
+          ],
+          "actors": [],
+          "turnDeadline": null,
+          "turnMs": null,
+          "serverTime": 1765000008000,
+          "state": {
+            "turn": null,
+            "board": [
+              "O",
+              "O",
+              "X",
+              "",
+              "X",
+              "",
+              "X",
+              "",
+              ""
+            ],
+            "marks": [
+              "X",
+              "O"
+            ]
+          },
+          "result": {
+            "winnerSeat": 0,
+            "draw": false,
+            "reason": "win",
+            "highlight": [
+              2,
+              4,
+              6
+            ]
+          },
+          "rematchVotes": [
+            0
+          ],
+          "closedSeats": [],
+          "lastAction": {
+            "seat": 0,
+            "action": {
+              "cell": 6
+            },
+            "requestId": "request-0007"
+          }
+        }
+      }
+    },
+    {
+      "step": "Alex sees the rematch vote",
+      "actor": "Alex",
+      "method": "GET",
+      "path": "/events",
+      "query": {
+        "after": "23",
+        "wait": "0"
+      },
+      "status": 200,
+      "response": {
+        "events": [
+          {
+            "id": 25,
+            "type": "match.updated",
+            "data": {
+              "match": {
+                "matchId": "00000000-0000-4000-8000-000000000004",
+                "gameId": "tictactoe",
+                "revision": 7,
+                "status": "FINISHED",
+                "round": 1,
+                "options": {},
+                "yourSeat": 1,
+                "players": [
+                  {
+                    "id": "11111111-1111-4111-8111-111111111111",
+                    "name": "Steve",
+                    "kind": "minecraft",
+                    "online": true
+                  },
+                  {
+                    "id": "22222222-2222-4222-8222-222222222222",
+                    "name": "Alex",
+                    "kind": "minecraft",
+                    "online": true
+                  }
+                ],
+                "actors": [],
+                "turnDeadline": null,
+                "turnMs": null,
+                "serverTime": 1765000008000,
+                "state": {
+                  "turn": null,
+                  "board": [
+                    "O",
+                    "O",
+                    "X",
+                    "",
+                    "X",
+                    "",
+                    "X",
+                    "",
+                    ""
+                  ],
+                  "marks": [
+                    "X",
+                    "O"
+                  ]
+                },
+                "result": {
+                  "winnerSeat": 0,
+                  "draw": false,
+                  "reason": "win",
+                  "highlight": [
+                    2,
+                    4,
+                    6
+                  ]
+                },
+                "rematchVotes": [
+                  0
+                ],
+                "closedSeats": [],
+                "lastAction": {
+                  "seat": 0,
+                  "action": {
+                    "cell": 6
+                  },
+                  "requestId": null
+                }
+              }
+            },
+            "at": 1765000008000
+          }
+        ],
+        "cursor": 25,
+        "serverTime": 1765000008250
+      }
+    },
+    {
+      "step": "Alex accepts the rematch",
+      "actor": "Alex",
+      "method": "POST",
+      "path": "/matches/rematch",
+      "body": {
+        "matchId": "00000000-0000-4000-8000-000000000004"
+      },
+      "status": 200,
+      "response": {
+        "match": {
+          "matchId": "00000000-0000-4000-8000-000000000005",
+          "gameId": "tictactoe",
+          "revision": 1,
+          "status": "ACTIVE",
+          "round": 2,
+          "options": {},
+          "yourSeat": 1,
+          "players": [
+            {
+              "id": "11111111-1111-4111-8111-111111111111",
+              "name": "Steve",
+              "kind": "minecraft",
+              "online": true
+            },
+            {
+              "id": "22222222-2222-4222-8222-222222222222",
+              "name": "Alex",
+              "kind": "minecraft",
+              "online": true
+            }
+          ],
+          "actors": [
+            1
+          ],
+          "turnDeadline": 1765000053500,
+          "turnMs": 45000,
+          "serverTime": 1765000008500,
+          "state": {
+            "turn": 1,
+            "board": [
+              "",
+              "",
+              "",
+              "",
+              "",
+              "",
+              "",
+              "",
+              ""
+            ],
+            "marks": [
+              "O",
+              "X"
+            ]
+          },
+          "result": null,
+          "rematchVotes": [],
+          "closedSeats": [],
+          "lastAction": null
+        }
+      }
+    },
+    {
+      "step": "Steve sees round 2 start",
+      "actor": "Steve",
+      "method": "GET",
+      "path": "/events",
+      "query": {
+        "after": "23",
+        "wait": "0"
+      },
+      "status": 200,
+      "response": {
+        "events": [
+          {
+            "id": 24,
+            "type": "match.updated",
+            "data": {
+              "match": {
+                "matchId": "00000000-0000-4000-8000-000000000004",
+                "gameId": "tictactoe",
+                "revision": 7,
+                "status": "FINISHED",
+                "round": 1,
+                "options": {},
+                "yourSeat": 0,
+                "players": [
+                  {
+                    "id": "11111111-1111-4111-8111-111111111111",
+                    "name": "Steve",
+                    "kind": "minecraft",
+                    "online": true
+                  },
+                  {
+                    "id": "22222222-2222-4222-8222-222222222222",
+                    "name": "Alex",
+                    "kind": "minecraft",
+                    "online": true
+                  }
+                ],
+                "actors": [],
+                "turnDeadline": null,
+                "turnMs": null,
+                "serverTime": 1765000008000,
+                "state": {
+                  "turn": null,
+                  "board": [
+                    "O",
+                    "O",
+                    "X",
+                    "",
+                    "X",
+                    "",
+                    "X",
+                    "",
+                    ""
+                  ],
+                  "marks": [
+                    "X",
+                    "O"
+                  ]
+                },
+                "result": {
+                  "winnerSeat": 0,
+                  "draw": false,
+                  "reason": "win",
+                  "highlight": [
+                    2,
+                    4,
+                    6
+                  ]
+                },
+                "rematchVotes": [
+                  0
+                ],
+                "closedSeats": [],
+                "lastAction": {
+                  "seat": 0,
+                  "action": {
+                    "cell": 6
+                  },
+                  "requestId": "request-0007"
+                }
+              }
+            },
+            "at": 1765000008000
+          },
+          {
+            "id": 26,
+            "type": "rematch.started",
+            "data": {
+              "previousMatchId": "00000000-0000-4000-8000-000000000004",
+              "match": {
+                "matchId": "00000000-0000-4000-8000-000000000005",
+                "gameId": "tictactoe",
+                "revision": 1,
+                "status": "ACTIVE",
+                "round": 2,
+                "options": {},
+                "yourSeat": 0,
+                "players": [
+                  {
+                    "id": "11111111-1111-4111-8111-111111111111",
+                    "name": "Steve",
+                    "kind": "minecraft",
+                    "online": true
+                  },
+                  {
+                    "id": "22222222-2222-4222-8222-222222222222",
+                    "name": "Alex",
+                    "kind": "minecraft",
+                    "online": true
+                  }
+                ],
+                "actors": [
+                  1
+                ],
+                "turnDeadline": 1765000053500,
+                "turnMs": 45000,
+                "serverTime": 1765000008500,
+                "state": {
+                  "turn": 1,
+                  "board": [
+                    "",
+                    "",
+                    "",
+                    "",
+                    "",
+                    "",
+                    "",
+                    "",
+                    ""
+                  ],
+                  "marks": [
+                    "O",
+                    "X"
+                  ]
+                },
+                "result": null,
+                "rematchVotes": [],
+                "closedSeats": [],
+                "lastAction": null
+              }
+            },
+            "at": 1765000008500
+          }
+        ],
+        "cursor": 27,
+        "serverTime": 1765000008750
+      }
+    },
+    {
+      "step": "Alex disconnects",
+      "actor": "Alex",
+      "method": "POST",
+      "path": "/disconnect",
+      "body": {},
+      "status": 200,
+      "response": {
+        "ok": true
+      }
+    },
+    {
+      "step": "Steve sees Alex go offline",
+      "actor": "Steve",
+      "method": "GET",
+      "path": "/events",
+      "query": {
+        "after": "27",
+        "wait": "0"
+      },
+      "status": 200,
+      "response": {
+        "events": [
+          {
+            "id": 28,
+            "type": "presence.changed",
+            "data": {
+              "matchId": "00000000-0000-4000-8000-000000000005",
+              "seat": 1,
+              "online": false,
+              "reconnectDeadline": 1765000054000
+            },
+            "at": 1765000009000
+          }
+        ],
+        "cursor": 28,
+        "serverTime": 1765000009250
+      }
+    },
+    {
+      "step": "Alex reconnects with a new session",
+      "actor": "Alex",
+      "method": "POST",
+      "path": "/session",
+      "body": {
+        "client": "mod",
+        "clientVersion": "1.1.0"
+      },
+      "status": 200,
+      "response": {
+        "sessionToken": "session03000000000000000000000000000000000000000",
+        "player": {
+          "id": "22222222-2222-4222-8222-222222222222",
+          "name": "Alex",
+          "kind": "minecraft",
+          "acceptInvites": true
+        },
+        "cursor": 29,
+        "snapshot": {
+          "player": {
+            "id": "22222222-2222-4222-8222-222222222222",
+            "name": "Alex",
+            "kind": "minecraft",
+            "acceptInvites": true
+          },
+          "match": {
+            "matchId": "00000000-0000-4000-8000-000000000005",
+            "gameId": "tictactoe",
+            "revision": 1,
+            "status": "ACTIVE",
+            "round": 2,
+            "options": {},
+            "yourSeat": 1,
+            "players": [
+              {
+                "id": "11111111-1111-4111-8111-111111111111",
+                "name": "Steve",
+                "kind": "minecraft",
+                "online": true
+              },
+              {
+                "id": "22222222-2222-4222-8222-222222222222",
+                "name": "Alex",
+                "kind": "minecraft",
+                "online": true
+              }
+            ],
+            "actors": [
+              1
+            ],
+            "turnDeadline": 1765000053500,
+            "turnMs": 45000,
+            "serverTime": 1765000009500,
+            "state": {
+              "turn": 1,
+              "board": [
+                "",
+                "",
+                "",
+                "",
+                "",
+                "",
+                "",
+                "",
+                ""
+              ],
+              "marks": [
+                "O",
+                "X"
+              ]
+            },
+            "result": null,
+            "rematchVotes": [],
+            "closedSeats": [],
+            "lastAction": null
+          },
+          "invites": {
+            "incoming": [],
+            "outgoing": []
+          },
+          "lobby": null,
+          "serverTime": 1765000009500
+        }
+      }
+    },
+    {
+      "step": "Steve sees Alex come back",
+      "actor": "Steve",
+      "method": "GET",
+      "path": "/events",
+      "query": {
+        "after": "28",
+        "wait": "0"
+      },
+      "status": 200,
+      "response": {
+        "events": [
+          {
+            "id": 29,
+            "type": "presence.changed",
+            "data": {
+              "matchId": "00000000-0000-4000-8000-000000000005",
+              "seat": 1,
+              "online": true,
+              "reconnectDeadline": null
+            },
+            "at": 1765000009500
+          }
+        ],
+        "cursor": 29,
+        "serverTime": 1765000009750
+      }
+    },
+    {
+      "step": "the replaced session is rejected",
+      "actor": "Alex",
+      "method": "GET",
+      "path": "/snapshot",
+      "status": 401,
+      "response": {
+        "code": "invalid_session",
+        "error": "Your minigame session expired. Reconnect to continue."
+      }
+    },
+    {
+      "step": "Steve sees the turn clock run out",
+      "actor": "Steve",
+      "method": "GET",
+      "path": "/events",
+      "query": {
+        "after": "29",
+        "wait": "0"
+      },
+      "status": 200,
+      "response": {
+        "events": [
+          {
+            "id": 30,
+            "type": "match.ended",
+            "data": {
+              "match": {
+                "matchId": "00000000-0000-4000-8000-000000000005",
+                "gameId": "tictactoe",
+                "revision": 2,
+                "status": "FINISHED",
+                "round": 2,
+                "options": {},
+                "yourSeat": 0,
+                "players": [
+                  {
+                    "id": "11111111-1111-4111-8111-111111111111",
+                    "name": "Steve",
+                    "kind": "minecraft",
+                    "online": true
+                  },
+                  {
+                    "id": "22222222-2222-4222-8222-222222222222",
+                    "name": "Alex",
+                    "kind": "minecraft",
+                    "online": true
+                  }
+                ],
+                "actors": [],
+                "turnDeadline": null,
+                "turnMs": null,
+                "serverTime": 1765000053501,
+                "state": {
+                  "turn": 1,
+                  "board": [
+                    "",
+                    "",
+                    "",
+                    "",
+                    "",
+                    "",
+                    "",
+                    "",
+                    ""
+                  ],
+                  "marks": [
+                    "O",
+                    "X"
+                  ]
+                },
+                "result": {
+                  "winnerSeat": 0,
+                  "draw": false,
+                  "reason": "timeout",
+                  "highlight": null
+                },
+                "rematchVotes": [],
+                "closedSeats": [],
+                "lastAction": null
+              }
+            },
+            "at": 1765000053501
+          }
+        ],
+        "cursor": 31,
+        "serverTime": 1765000053751
+      }
+    },
+    {
+      "step": "Alex sees the turn clock run out",
+      "actor": "Alex",
+      "method": "GET",
+      "path": "/events",
+      "query": {
+        "after": "29",
+        "wait": "0"
+      },
+      "status": 200,
+      "response": {
+        "events": [
+          {
+            "id": 31,
+            "type": "match.ended",
+            "data": {
+              "match": {
+                "matchId": "00000000-0000-4000-8000-000000000005",
+                "gameId": "tictactoe",
+                "revision": 2,
+                "status": "FINISHED",
+                "round": 2,
+                "options": {},
+                "yourSeat": 1,
+                "players": [
+                  {
+                    "id": "11111111-1111-4111-8111-111111111111",
+                    "name": "Steve",
+                    "kind": "minecraft",
+                    "online": true
+                  },
+                  {
+                    "id": "22222222-2222-4222-8222-222222222222",
+                    "name": "Alex",
+                    "kind": "minecraft",
+                    "online": true
+                  }
+                ],
+                "actors": [],
+                "turnDeadline": null,
+                "turnMs": null,
+                "serverTime": 1765000053501,
+                "state": {
+                  "turn": 1,
+                  "board": [
+                    "",
+                    "",
+                    "",
+                    "",
+                    "",
+                    "",
+                    "",
+                    "",
+                    ""
+                  ],
+                  "marks": [
+                    "O",
+                    "X"
+                  ]
+                },
+                "result": {
+                  "winnerSeat": 0,
+                  "draw": false,
+                  "reason": "timeout",
+                  "highlight": null
+                },
+                "rematchVotes": [],
+                "closedSeats": [],
+                "lastAction": null
+              }
+            },
+            "at": 1765000053501
+          }
+        ],
+        "cursor": 31,
+        "serverTime": 1765000054001
+      }
+    },
+    {
+      "step": "Steve leaves the finished match",
+      "actor": "Steve",
+      "method": "POST",
+      "path": "/matches/close",
+      "body": {
+        "matchId": "00000000-0000-4000-8000-000000000005"
+      },
+      "status": 200,
+      "response": {
+        "ok": true
+      }
+    },
+    {
+      "step": "Alex learns that Steve left",
+      "actor": "Alex",
+      "method": "GET",
+      "path": "/events",
+      "query": {
+        "after": "31",
+        "wait": "0"
+      },
+      "status": 200,
+      "response": {
+        "events": [
+          {
+            "id": 32,
+            "type": "match.closed",
+            "data": {
+              "matchId": "00000000-0000-4000-8000-000000000005",
+              "seat": 0
+            },
+            "at": 1765000054251
+          }
+        ],
+        "cursor": 32,
+        "serverTime": 1765000054501
+      }
+    },
+    {
+      "step": "a rematch is no longer possible",
+      "actor": "Alex",
+      "method": "POST",
+      "path": "/matches/rematch",
+      "body": {
+        "matchId": "00000000-0000-4000-8000-000000000005"
+      },
+      "status": 409,
+      "response": {
+        "code": "rematch_unavailable",
+        "error": "A rematch is no longer possible."
+      }
+    },
+    {
+      "step": "Steve opens a lobby",
+      "actor": "Steve",
+      "method": "POST",
+      "path": "/lobbies",
+      "body": {
+        "gameId": "tictactoe",
+        "options": {}
+      },
+      "status": 200,
+      "response": {
+        "lobby": {
+          "code": "ABCDEF",
+          "gameId": "tictactoe",
+          "options": {},
+          "host": {
+            "id": "11111111-1111-4111-8111-111111111111",
+            "name": "Steve",
+            "kind": "minecraft"
+          },
+          "createdAt": 1765000055001,
+          "expiresAt": 1765000655001,
+          "status": "OPEN",
+          "matchId": null
+        }
+      }
+    },
+    {
+      "step": "Alex joins with the code",
+      "actor": "Alex",
+      "method": "POST",
+      "path": "/lobbies/join",
+      "body": {
+        "code": "ABCDEF"
+      },
+      "status": 200,
+      "response": {
+        "match": {
+          "matchId": "00000000-0000-4000-8000-000000000006",
+          "gameId": "tictactoe",
+          "revision": 1,
+          "status": "ACTIVE",
+          "round": 1,
+          "options": {},
+          "yourSeat": 1,
+          "players": [
+            {
+              "id": "11111111-1111-4111-8111-111111111111",
+              "name": "Steve",
+              "kind": "minecraft",
+              "online": true
+            },
+            {
+              "id": "22222222-2222-4222-8222-222222222222",
+              "name": "Alex",
+              "kind": "minecraft",
+              "online": true
+            }
+          ],
+          "actors": [
+            0
+          ],
+          "turnDeadline": 1765000100251,
+          "turnMs": 45000,
+          "serverTime": 1765000055251,
+          "state": {
+            "turn": 0,
+            "board": [
+              "",
+              "",
+              "",
+              "",
+              "",
+              "",
+              "",
+              "",
+              ""
+            ],
+            "marks": [
+              "X",
+              "O"
+            ]
+          },
+          "result": null,
+          "rematchVotes": [],
+          "closedSeats": [],
+          "lastAction": null
+        }
+      }
+    },
+    {
+      "step": "Steve sees the lobby match start",
+      "actor": "Steve",
+      "method": "GET",
+      "path": "/events",
+      "query": {
+        "after": "31",
+        "wait": "0"
+      },
+      "status": 200,
+      "response": {
+        "events": [
+          {
+            "id": 33,
+            "type": "lobby.updated",
+            "data": {
+              "lobby": {
+                "code": "ABCDEF",
+                "gameId": "tictactoe",
+                "options": {},
+                "host": {
+                  "id": "11111111-1111-4111-8111-111111111111",
+                  "name": "Steve",
+                  "kind": "minecraft"
+                },
+                "createdAt": 1765000055001,
+                "expiresAt": 1765000655001,
+                "status": "STARTED",
+                "matchId": "00000000-0000-4000-8000-000000000006"
+              }
+            },
+            "at": 1765000055251
+          },
+          {
+            "id": 34,
+            "type": "match.started",
+            "data": {
+              "match": {
+                "matchId": "00000000-0000-4000-8000-000000000006",
+                "gameId": "tictactoe",
+                "revision": 1,
+                "status": "ACTIVE",
+                "round": 1,
+                "options": {},
+                "yourSeat": 0,
+                "players": [
+                  {
+                    "id": "11111111-1111-4111-8111-111111111111",
+                    "name": "Steve",
+                    "kind": "minecraft",
+                    "online": true
+                  },
+                  {
+                    "id": "22222222-2222-4222-8222-222222222222",
+                    "name": "Alex",
+                    "kind": "minecraft",
+                    "online": true
+                  }
+                ],
+                "actors": [
+                  0
+                ],
+                "turnDeadline": 1765000100251,
+                "turnMs": 45000,
+                "serverTime": 1765000055251,
+                "state": {
+                  "turn": 0,
+                  "board": [
+                    "",
+                    "",
+                    "",
+                    "",
+                    "",
+                    "",
+                    "",
+                    "",
+                    ""
+                  ],
+                  "marks": [
+                    "X",
+                    "O"
+                  ]
+                },
+                "result": null,
+                "rematchVotes": [],
+                "closedSeats": [],
+                "lastAction": null
+              }
+            },
+            "at": 1765000055251
+          }
+        ],
+        "cursor": 35,
+        "serverTime": 1765000055501
+      }
+    },
+    {
+      "step": "Alex resigns",
+      "actor": "Alex",
+      "method": "POST",
+      "path": "/matches/resign",
+      "body": {
+        "matchId": "00000000-0000-4000-8000-000000000006"
+      },
+      "status": 200,
+      "response": {
+        "match": {
+          "matchId": "00000000-0000-4000-8000-000000000006",
+          "gameId": "tictactoe",
+          "revision": 2,
+          "status": "FINISHED",
+          "round": 1,
+          "options": {},
+          "yourSeat": 1,
+          "players": [
+            {
+              "id": "11111111-1111-4111-8111-111111111111",
+              "name": "Steve",
+              "kind": "minecraft",
+              "online": true
+            },
+            {
+              "id": "22222222-2222-4222-8222-222222222222",
+              "name": "Alex",
+              "kind": "minecraft",
+              "online": true
+            }
+          ],
+          "actors": [],
+          "turnDeadline": null,
+          "turnMs": null,
+          "serverTime": 1765000055751,
+          "state": {
+            "turn": 0,
+            "board": [
+              "",
+              "",
+              "",
+              "",
+              "",
+              "",
+              "",
+              "",
+              ""
+            ],
+            "marks": [
+              "X",
+              "O"
+            ]
+          },
+          "result": {
+            "winnerSeat": 0,
+            "draw": false,
+            "reason": "resign",
+            "highlight": null
+          },
+          "rematchVotes": [],
+          "closedSeats": [],
+          "lastAction": null
+        }
+      }
+    },
+    {
+      "step": "Steve sees Alex resign",
+      "actor": "Steve",
+      "method": "GET",
+      "path": "/events",
+      "query": {
+        "after": "35",
+        "wait": "0"
+      },
+      "status": 200,
+      "response": {
+        "events": [
+          {
+            "id": 36,
+            "type": "match.ended",
+            "data": {
+              "match": {
+                "matchId": "00000000-0000-4000-8000-000000000006",
+                "gameId": "tictactoe",
+                "revision": 2,
+                "status": "FINISHED",
+                "round": 1,
+                "options": {},
+                "yourSeat": 0,
+                "players": [
+                  {
+                    "id": "11111111-1111-4111-8111-111111111111",
+                    "name": "Steve",
+                    "kind": "minecraft",
+                    "online": true
+                  },
+                  {
+                    "id": "22222222-2222-4222-8222-222222222222",
+                    "name": "Alex",
+                    "kind": "minecraft",
+                    "online": true
+                  }
+                ],
+                "actors": [],
+                "turnDeadline": null,
+                "turnMs": null,
+                "serverTime": 1765000055751,
+                "state": {
+                  "turn": 0,
+                  "board": [
+                    "",
+                    "",
+                    "",
+                    "",
+                    "",
+                    "",
+                    "",
+                    "",
+                    ""
+                  ],
+                  "marks": [
+                    "X",
+                    "O"
+                  ]
+                },
+                "result": {
+                  "winnerSeat": 0,
+                  "draw": false,
+                  "reason": "resign",
+                  "highlight": null
+                },
+                "rematchVotes": [],
+                "closedSeats": [],
+                "lastAction": null
+              }
+            },
+            "at": 1765000055751
+          }
+        ],
+        "cursor": 37,
+        "serverTime": 1765000056001
+      }
+    },
+    {
+      "step": "Alex sees the resignation",
+      "actor": "Alex",
+      "method": "GET",
+      "path": "/events",
+      "query": {
+        "after": "32",
+        "wait": "0"
+      },
+      "status": 200,
+      "response": {
+        "events": [
+          {
+            "id": 35,
+            "type": "match.started",
+            "data": {
+              "match": {
+                "matchId": "00000000-0000-4000-8000-000000000006",
+                "gameId": "tictactoe",
+                "revision": 1,
+                "status": "ACTIVE",
+                "round": 1,
+                "options": {},
+                "yourSeat": 1,
+                "players": [
+                  {
+                    "id": "11111111-1111-4111-8111-111111111111",
+                    "name": "Steve",
+                    "kind": "minecraft",
+                    "online": true
+                  },
+                  {
+                    "id": "22222222-2222-4222-8222-222222222222",
+                    "name": "Alex",
+                    "kind": "minecraft",
+                    "online": true
+                  }
+                ],
+                "actors": [
+                  0
+                ],
+                "turnDeadline": 1765000100251,
+                "turnMs": 45000,
+                "serverTime": 1765000055251,
+                "state": {
+                  "turn": 0,
+                  "board": [
+                    "",
+                    "",
+                    "",
+                    "",
+                    "",
+                    "",
+                    "",
+                    "",
+                    ""
+                  ],
+                  "marks": [
+                    "X",
+                    "O"
+                  ]
+                },
+                "result": null,
+                "rematchVotes": [],
+                "closedSeats": [],
+                "lastAction": null
+              }
+            },
+            "at": 1765000055251
+          },
+          {
+            "id": 37,
+            "type": "match.ended",
+            "data": {
+              "match": {
+                "matchId": "00000000-0000-4000-8000-000000000006",
+                "gameId": "tictactoe",
+                "revision": 2,
+                "status": "FINISHED",
+                "round": 1,
+                "options": {},
+                "yourSeat": 1,
+                "players": [
+                  {
+                    "id": "11111111-1111-4111-8111-111111111111",
+                    "name": "Steve",
+                    "kind": "minecraft",
+                    "online": true
+                  },
+                  {
+                    "id": "22222222-2222-4222-8222-222222222222",
+                    "name": "Alex",
+                    "kind": "minecraft",
+                    "online": true
+                  }
+                ],
+                "actors": [],
+                "turnDeadline": null,
+                "turnMs": null,
+                "serverTime": 1765000055751,
+                "state": {
+                  "turn": 0,
+                  "board": [
+                    "",
+                    "",
+                    "",
+                    "",
+                    "",
+                    "",
+                    "",
+                    "",
+                    ""
+                  ],
+                  "marks": [
+                    "X",
+                    "O"
+                  ]
+                },
+                "result": {
+                  "winnerSeat": 0,
+                  "draw": false,
+                  "reason": "resign",
+                  "highlight": null
+                },
+                "rematchVotes": [],
+                "closedSeats": [],
+                "lastAction": null
+              }
+            },
+            "at": 1765000055751
+          }
+        ],
+        "cursor": 37,
+        "serverTime": 1765000056251
+      }
+    },
+    {
+      "step": "Steve reads his stats",
+      "actor": "Steve",
+      "method": "GET",
+      "path": "/stats",
+      "status": 200,
+      "response": {
+        "player": {
+          "id": "11111111-1111-4111-8111-111111111111",
+          "name": "Steve"
+        },
+        "games": {
+          "tictactoe": {
+            "wins": 3,
+            "losses": 0,
+            "draws": 0,
+            "rating": 1044,
+            "streak": 3,
+            "bestStreak": 3,
+            "played": 3
+          }
+        }
+      }
+    },
+    {
+      "step": "Steve reads Alex's stats",
+      "actor": "Steve",
+      "method": "GET",
+      "path": "/stats",
+      "query": {
+        "player": "alex"
+      },
+      "status": 200,
+      "response": {
+        "player": {
+          "id": "22222222-2222-4222-8222-222222222222",
+          "name": "Alex"
+        },
+        "games": {
+          "tictactoe": {
+            "wins": 0,
+            "losses": 3,
+            "draws": 0,
+            "rating": 956,
+            "streak": 0,
+            "bestStreak": 0,
+            "played": 3
+          }
+        }
+      }
+    },
+    {
+      "step": "Steve reads the leaderboard",
+      "actor": "Steve",
+      "method": "GET",
+      "path": "/leaderboard",
+      "query": {
+        "gameId": "tictactoe"
+      },
+      "status": 200,
+      "response": {
+        "gameId": "tictactoe",
+        "entries": [
+          {
+            "name": "Steve",
+            "rating": 1044,
+            "wins": 3,
+            "losses": 0,
+            "draws": 0
+          },
+          {
+            "name": "Alex",
+            "rating": 956,
+            "wins": 0,
+            "losses": 3,
+            "draws": 0
+          }
+        ]
+      }
+    },
+    {
+      "step": "Steve opens another lobby",
+      "actor": "Steve",
+      "method": "POST",
+      "path": "/lobbies",
+      "body": {
+        "gameId": "tictactoe",
+        "options": {}
+      },
+      "status": 200,
+      "response": {
+        "lobby": {
+          "code": "GHJKMN",
+          "gameId": "tictactoe",
+          "options": {},
+          "host": {
+            "id": "11111111-1111-4111-8111-111111111111",
+            "name": "Steve",
+            "kind": "minecraft"
+          },
+          "createdAt": 1765000057251,
+          "expiresAt": 1765000657251,
+          "status": "OPEN",
+          "matchId": null
+        }
+      }
+    },
+    {
+      "step": "Steve closes the lobby",
+      "actor": "Steve",
+      "method": "POST",
+      "path": "/lobbies/close",
+      "body": {
+        "code": "GHJKMN"
+      },
+      "status": 200,
+      "response": {
+        "lobby": {
+          "code": "GHJKMN",
+          "gameId": "tictactoe",
+          "options": {},
+          "host": {
+            "id": "11111111-1111-4111-8111-111111111111",
+            "name": "Steve",
+            "kind": "minecraft"
+          },
+          "createdAt": 1765000057251,
+          "expiresAt": 1765000657251,
+          "status": "CLOSED",
+          "matchId": null
+        }
+      }
+    },
+    {
+      "step": "Steve sees the lobby close",
+      "actor": "Steve",
+      "method": "GET",
+      "path": "/events",
+      "query": {
+        "after": "37",
+        "wait": "0"
+      },
+      "status": 200,
+      "response": {
+        "events": [
+          {
+            "id": 38,
+            "type": "lobby.updated",
+            "data": {
+              "lobby": {
+                "code": "GHJKMN",
+                "gameId": "tictactoe",
+                "options": {},
+                "host": {
+                  "id": "11111111-1111-4111-8111-111111111111",
+                  "name": "Steve",
+                  "kind": "minecraft"
+                },
+                "createdAt": 1765000057251,
+                "expiresAt": 1765000657251,
+                "status": "CLOSED",
+                "matchId": null
+              }
+            },
+            "at": 1765000057501
+          }
+        ],
+        "cursor": 38,
+        "serverTime": 1765000057751
+      }
+    },
+    {
+      "step": "Alex invites Steve",
+      "actor": "Alex",
+      "method": "POST",
+      "path": "/invites",
+      "body": {
+        "target": "Steve",
+        "gameId": "tictactoe",
+        "options": {}
+      },
+      "status": 200,
+      "response": {
+        "invite": {
+          "inviteId": "00000000-0000-4000-8000-000000000007",
+          "gameId": "tictactoe",
+          "options": {},
+          "from": {
+            "id": "22222222-2222-4222-8222-222222222222",
+            "name": "Alex",
+            "kind": "minecraft"
+          },
+          "to": {
+            "id": "11111111-1111-4111-8111-111111111111",
+            "name": "Steve",
+            "kind": "minecraft"
+          },
+          "createdAt": 1765000058001,
+          "expiresAt": 1765000118001,
+          "status": "PENDING"
+        }
+      }
+    },
+    {
+      "step": "an expired cursor needs a resync",
+      "actor": "Steve",
+      "method": "GET",
+      "path": "/events",
+      "query": {
+        "after": "38",
+        "wait": "0"
+      },
+      "status": 200,
+      "response": {
+        "resync": true,
+        "snapshot": {
+          "player": {
+            "id": "11111111-1111-4111-8111-111111111111",
+            "name": "Steve",
+            "kind": "minecraft",
+            "acceptInvites": true
+          },
+          "match": {
+            "matchId": "00000000-0000-4000-8000-000000000006",
+            "gameId": "tictactoe",
+            "revision": 2,
+            "status": "FINISHED",
+            "round": 1,
+            "options": {},
+            "yourSeat": 0,
+            "players": [
+              {
+                "id": "11111111-1111-4111-8111-111111111111",
+                "name": "Steve",
+                "kind": "minecraft",
+                "online": true
+              },
+              {
+                "id": "22222222-2222-4222-8222-222222222222",
+                "name": "Alex",
+                "kind": "minecraft",
+                "online": true
+              }
+            ],
+            "actors": [],
+            "turnDeadline": null,
+            "turnMs": null,
+            "serverTime": 1765000418251,
+            "state": {
+              "turn": 0,
+              "board": [
+                "",
+                "",
+                "",
+                "",
+                "",
+                "",
+                "",
+                "",
+                ""
+              ],
+              "marks": [
+                "X",
+                "O"
+              ]
+            },
+            "result": {
+              "winnerSeat": 0,
+              "draw": false,
+              "reason": "resign",
+              "highlight": null
+            },
+            "rematchVotes": [],
+            "closedSeats": [],
+            "lastAction": null
+          },
+          "invites": {
+            "incoming": [],
+            "outgoing": []
+          },
+          "lobby": null,
+          "serverTime": 1765000418251
+        },
+        "cursor": 41,
+        "events": [],
+        "serverTime": 1765000418251
+      }
+    },
+    {
+      "step": "polling continues from the resync cursor",
+      "actor": "Steve",
+      "method": "GET",
+      "path": "/events",
+      "query": {
+        "after": "41",
+        "wait": "0"
+      },
+      "status": 200,
+      "response": {
+        "events": [],
+        "cursor": 41,
+        "serverTime": 1765000418501
+      }
+    },
+    {
+      "step": "an unknown game",
+      "actor": "Steve",
+      "method": "POST",
+      "path": "/invites",
+      "body": {
+        "target": "Alex",
+        "gameId": "chess",
+        "options": {}
+      },
+      "status": 404,
+      "response": {
+        "code": "unknown_game",
+        "error": "That game does not exist."
+      }
+    },
+    {
+      "step": "a malformed body",
+      "actor": "Steve",
+      "method": "POST",
+      "path": "/invites",
+      "body": {
+        "target": "Alex",
+        "gameId": "tictactoe",
+        "extra": true
+      },
+      "status": 400,
+      "response": {
+        "code": "invalid_request",
+        "error": "Unexpected body field: extra."
+      }
+    },
+    {
+      "step": "inviting oneself",
+      "actor": "Steve",
+      "method": "POST",
+      "path": "/invites",
+      "body": {
+        "target": "steve",
+        "gameId": "tictactoe",
+        "options": {}
+      },
+      "status": 400,
+      "response": {
+        "code": "cannot_invite_self",
+        "error": "You cannot invite yourself."
+      }
+    },
+    {
+      "step": "an unknown lobby code",
+      "actor": "Steve",
+      "method": "POST",
+      "path": "/lobbies/join",
+      "body": {
+        "code": "ZZZZZZ"
+      },
+      "status": 404,
+      "response": {
+        "code": "lobby_not_found",
+        "error": "No lobby uses that code."
+      }
+    },
+    {
+      "step": "a request without a session",
+      "actor": null,
+      "method": "GET",
+      "path": "/snapshot",
+      "status": 401,
+      "response": {
+        "code": "unauthorized",
+        "error": "A minigame session token is required."
+      }
+    }
+  ]
+}

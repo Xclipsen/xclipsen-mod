@@ -595,6 +595,10 @@ class XclipsenConfigScreen(
 		candidate.visitorHelperIncludeUnknown = workingCopy.visitorHelperIncludeUnknown
 		candidate.visitorLogbookProgress = mod.config().visitorLogbookProgress.toMutableMap()
 		candidate.visitorSpokenTo = mod.config().visitorSpokenTo.toMutableList()
+		candidate.minigamesOnline = workingCopy.minigamesOnline
+		candidate.minigameInviteToasts = workingCopy.minigameInviteToasts
+		candidate.minigameSounds = workingCopy.minigameSounds
+		candidate.minigameProgress = mod.config().minigameProgress.copy()
 		candidate.floorDropEspModuleEnabled = workingCopy.floorDropEspModuleEnabled
 		candidate.floorDropEspTracerEnabled = workingCopy.floorDropEspTracerEnabled
 		candidate.duplicoEspModuleEnabled = workingCopy.duplicoEspModuleEnabled
@@ -1078,6 +1082,7 @@ class XclipsenConfigScreen(
 			ConfigSection.CROSSHAIR -> drawCrosshairSettings(context, contentMenu, mouseX, mouseY)
 			ConfigSection.INVENTORY_PREVIEW -> drawInventoryPreviewSettings(context, contentMenu, mouseX, mouseY)
 			ConfigSection.PROFILES -> drawProfilesSettings(context, contentMenu, mouseX, mouseY)
+			ConfigSection.MINIGAMES -> drawMinigamesSettings(context, contentMenu, mouseX, mouseY)
 			ConfigSection.SILENT_DISCONNECT, ConfigSection.ITEM_UPDATE_FIX, ConfigSection.GUI_SCANNER, ConfigSection.SHIZO_PACK_COMPATIBILITY, ConfigSection.WAYPOINTS,
 			ConfigSection.DEPLOYBLE, ConfigSection.CUSTOM_ESP -> Unit
 			ConfigSection.AUTO_SET_SPAWN -> drawAutoSetSpawnSettings(context, contentMenu, mouseX, mouseY)
@@ -1546,6 +1551,11 @@ class XclipsenConfigScreen(
 		drawToggleSetting(context, settingRowBounds(menu, 0, SETTING_HEIGHT), "Mort Door Barrier", workingCopy.dungeonDoorEnabled, mouseX, mouseY)
 		drawToggleSetting(context, settingRowBounds(menu, 1, SETTING_HEIGHT), "Debug", workingCopy.dungeonDoorDebugEnabled, mouseX, mouseY)
 		drawOptionSetting(context, settingRowBounds(menu, 2, SETTING_HEIGHT), "Mode", MortDoorBarrierFeature.displayName(workingCopy.dungeonDoorMode), mouseX, mouseY)
+	}
+
+	private fun drawMinigamesSettings(context: GuiGraphics, menu: Bounds, mouseX: Int, mouseY: Int) {
+		drawToggleSetting(context, settingRowBounds(menu, 0, SETTING_HEIGHT), "Invite Toasts", workingCopy.minigameInviteToasts, mouseX, mouseY)
+		drawToggleSetting(context, settingRowBounds(menu, 1, SETTING_HEIGHT), "Sounds", workingCopy.minigameSounds, mouseX, mouseY)
 	}
 
 	private fun drawRedVignetteSettings(context: GuiGraphics, menu: Bounds, mouseX: Int, mouseY: Int) {
@@ -2061,6 +2071,7 @@ class XclipsenConfigScreen(
 			ConfigSection.CROSSHAIR -> CROSSHAIR_POPUP_HEIGHT
 			ConfigSection.INVENTORY_PREVIEW -> INVENTORY_PREVIEW_POPUP_HEIGHT
 			ConfigSection.PROFILES -> 195
+			ConfigSection.MINIGAMES -> MINIGAMES_POPUP_HEIGHT
 			ConfigSection.SILENT_DISCONNECT -> POPUP_HEIGHT
 			ConfigSection.AUTO_SET_SPAWN -> AUTO_SET_SPAWN_POPUP_HEIGHT
 			ConfigSection.CHIMERA_DROP -> if (soundDropdownOpen) CHIMERA_DROP_POPUP_WITH_DROPDOWN_HEIGHT else CHIMERA_DROP_POPUP_HEIGHT
@@ -3455,6 +3466,18 @@ class XclipsenConfigScreen(
 			return true
 		}
 
+		if (section == ConfigSection.MINIGAMES && settingRowBounds(menu, 0, SETTING_HEIGHT).contains(mouseX, mouseY)) {
+			readWorkingCopyFromFields(updateStatus = false)
+			workingCopy.minigameInviteToasts = !workingCopy.minigameInviteToasts
+			return true
+		}
+
+		if (section == ConfigSection.MINIGAMES && settingRowBounds(menu, 1, SETTING_HEIGHT).contains(mouseX, mouseY)) {
+			readWorkingCopyFromFields(updateStatus = false)
+			workingCopy.minigameSounds = !workingCopy.minigameSounds
+			return true
+		}
+
 		if (section == ConfigSection.RED_VIGNETTE && settingRowBounds(menu, 0, SETTING_HEIGHT).contains(mouseX, mouseY)) {
 			readWorkingCopyFromFields(updateStatus = false)
 			workingCopy.dungeonRedVignetteEnabled = !workingCopy.dungeonRedVignetteEnabled
@@ -4732,6 +4755,7 @@ class XclipsenConfigScreen(
 		CROSSHAIR("Crosshair", "Overrides the vanilla or texturepack crosshair with a custom editable grid.", ConfigCategory.MISC, enabledGetter = { it.customCrosshairModuleEnabled }, enabledSetter = { c, v -> c.customCrosshairModuleEnabled = v }),
 		INVENTORY_PREVIEW("Inventory Preview", "Shows your inventory as a HUD element with optional armor slot rendering.", ConfigCategory.MISC, enabledGetter = { it.inventoryPreviewModuleEnabled }, enabledSetter = { c, v -> c.inventoryPreviewModuleEnabled = v }),
 		PROFILES("Profiles", "Switches command and safe Loadouts-menu keybind sets for SkyBlock activities.", ConfigCategory.MISC, enabledGetter = { it.profilesModuleEnabled }, enabledSetter = { c, v -> c.profilesModuleEnabled = v }),
+		MINIGAMES("Minigames", "Board games and puzzles in /xclipsen game: play against the computer any time; enabled, it also connects your linked account for online invites, lobbies and matches with other players on any server or the website, with invite chat buttons and game sounds.", ConfigCategory.MISC, enabledGetter = { it.minigamesOnline }, enabledSetter = { c, v -> c.minigamesOnline = v }),
 		ITEM_UPDATE_FIX("Item Update Fix", "Keeps bow use and drill mining stable across server inventory updates without sending packets.", ConfigCategory.MISC, hasSettings = false, enabledGetter = { it.itemUpdateFixModuleEnabled }, enabledSetter = { c, v -> c.itemUpdateFixModuleEnabled = v }),
 		GUI_SCANNER("GUI Scanner", "Exports the currently open SkyBlock container as an AI-readable JSON report.", ConfigCategory.SYSTEM, hasSettings = false, enabledGetter = { it.guiScannerModuleEnabled }, enabledSetter = { c, v -> c.guiScannerModuleEnabled = v }),
 		SHIZO_PACK_COMPATIBILITY("Shizo Pack Compatibility", "Prevents Shizo's duplicate Hypixel pack from overriding standalone PackDisabler.", ConfigCategory.SYSTEM, hasSettings = false, enabledGetter = { it.shizoPackCompatibilityModuleEnabled }, enabledSetter = { c, v -> c.shizoPackCompatibilityModuleEnabled = v }),
@@ -4816,6 +4840,7 @@ class XclipsenConfigScreen(
 		private const val PURPLE_TERRACOTTA_POPUP_HEIGHT = 230
 		private const val TIME_CHANGER_POPUP_HEIGHT = 100
 		private const val AUCTION_HOUSE_POPUP_HEIGHT = 150
+		private const val MINIGAMES_POPUP_HEIGHT = 150
 		private const val CORPSE_ESP_POPUP_HEIGHT = 410
 		private const val MINING_SPREAD_POPUP_HEIGHT = 260
 		private const val COMMISSIONS_POPUP_HEIGHT = 330

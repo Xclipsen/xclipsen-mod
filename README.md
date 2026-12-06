@@ -25,7 +25,7 @@ Aktuelle Version: `1.1.0`
 - `Shard Tracker`: Hideonleaf-Shards und Drops tracken, Session/Total-HUD anzeigen, Profit pro Stunde berechnen und Bazaar-Preise vom Backend aktualisieren.
 - `HUD Editor`: HUD-Elemente verschieben, skalieren und zuruecksetzen ueber `/xclipsen hud` oder `/irc hud`.
 - `Time Changer`: clientseitige Zeit-Presets wie Day, Noon, Sunset, Night, Midnight, Sunrise und Real Time.
-- `Minigames`: echte lokal erzeugte Vanilla-Chest- und Sign-Screens mit Tic-Tac-Toe gegen KI und autoritativem Backend-Multiplayer, ohne Inventar- oder Sign-Pakete an den Minecraft-Server.
+- `Minigames`: Minigame Hub unter `/xclipsen game` mit neun Versus-Spielen (Tic-Tac-Toe, Connect Four, Ultimate Tic-Tac-Toe, Reversi, Checkers, Battleship, Dots and Boxes, Rock Paper Scissors, Memory) gegen den Computer (Easy, Normal, Hard) oder online per Einladung oder Lobby-Code ueber Servergrenzen hinweg, dazu drei Solo-Spiele (Minesweeper, 2048, Snake) mit Bestwerten pro Account. Online-Matches laufen autoritativ ueber das Mod-Backend (`/api/minigames/v2`) mit Statistiken und Elo; es werden keine Pakete an den Minecraft-Server gesendet. HUD-Zeile `minigame_match` fuer ein laufendes Online-Match.
 
 ## Commands
 
@@ -47,9 +47,14 @@ Aktuelle Version: `1.1.0`
 - `/xclipsen shulkerglow on|off|toggle` - Shulker Glow schnell umschalten.
 - `/xclipsen tracker shard [status|toggle|on|off]` - Shard-Tracker anzeigen und steuern.
 - `/xclipsen tracker shard reset session|total confirm` - Shard-Daten nach ausdruecklicher Bestaetigung zuruecksetzen.
-- `/xclipsen game` - Minigame-Menue oder laufendes Match oeffnen.
-- `/xclipsen game leave` - Laufendes Match bewusst verlassen und fuer beide Spieler abbrechen.
-- Einladungen lassen sich ueber die angezeigten Accept-/Deny-Aktionen beantworten.
+- `/xclipsen game` - Minigame Hub oder laufendes Match oeffnen.
+- `/xclipsen game <spiel>` - Minigame Hub mit ausgewaehltem Spiel oeffnen (z. B. `connectfour`, `2048`).
+- `/xclipsen game invite <spieler> <spiel>` - Spieler zu einem Online-Match einladen (Einladung gilt 60 Sekunden).
+- `/xclipsen game accept|deny <inviteId>` - Einladung annehmen oder ablehnen; im Chat auch per `[Accept]`/`[Deny]`.
+- `/xclipsen game join <code>` - Lobby mit 6-stelligem Code beitreten.
+- `/xclipsen game leave` - Laufendes Match aufgeben (der Gegner gewinnt).
+- `/xclipsen game stats [spieler]` - Online-Statistiken (Siege, Niederlagen, Remis, Elo) anzeigen.
+- `/xclipsen dev minigame status` - Minigame-Verbindung diagnostizieren (Dev-Modus erforderlich).
 
 ## Einrichtung
 
