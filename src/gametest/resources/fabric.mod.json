@@ -1,0 +1,26 @@
+{
+  "schemaVersion": 1,
+  "id": "xclipsen_mod_gametest",
+  "version": "1.0.0",
+  "name": "Xclipsen Mod Client Game Tests",
+  "description": "Dev-only client game tests and headless screenshots for the Xclipsen Mod. Never shipped.",
+  "license": "MIT",
+  "environment": "client",
+  "entrypoints": {
+    "fabric-client-gametest": [
+      "de.xclipsen.ircbridge.gametest.ScreenshotGameTest"
+    ],
+    "xclipsen-screenshots": [
+      {
+        "adapter": "kotlin",
+        "value": "de.xclipsen.ircbridge.gametest.CoreScreenshots"
+      }
+    ]
+  },
+  "depends": {
+    "fabricloader": "*",
+    "fabric-api": "*",
+    "fabric-language-kotlin": "*",
+    "xclipsen_mod": "*"
+  }
+}
