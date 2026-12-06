@@ -23,6 +23,7 @@ import net.minecraft.client.gui.screens.GenericMessageScreen
 import net.minecraft.client.gui.screens.LevelLoadingScreen
 import net.minecraft.client.gui.screens.ProgressScreen
 import net.minecraft.client.gui.screens.Screen
+import net.minecraft.client.multiplayer.ClientPacketListener
 import net.minecraft.client.player.LocalPlayer
 import net.minecraft.core.BlockPos
 import net.minecraft.core.component.DataComponents
@@ -52,7 +53,8 @@ import kotlin.random.Random
  * plan an etherwarp / instant transmission chain on a background thread and execute every hop of it (each re-verified
  * from the live position), finishing with the etherwarp onto that block. Inside the shulker: jump once onto the shell,
  * wait on top until it opens, instant-transmission about 5.5 blocks aside, swap to hotbar slot 1 and return its bullets until the fight is won.
- * Without a visible Hideonleaf the bot hops lobbies (/warp hub → /warp galatea).
+ * Without a visible Hideonleaf the bot hops lobbies (/warp hub → /warp galatea). Started elsewhere in SkyBlock it first
+ * warps to Galatea ([HideonleafGalateaTravel], [HideonleafMacroOptions.autoWarpToGalatea]).
  */
 object HideonleafBot {
 	private val LOGGER = LoggerFactory.getLogger("xclipsen_mod/hideonleaf")
@@ -63,6 +65,11 @@ object HideonleafBot {
 		/** A lobby hop waits for the shard line of a kill ([HideonleafRewardGate]). */
 		REWARD_WAIT,
 		HOP_SEND_HUB, HOP_WAIT_HUB, HOP_WAIT_GALATEA,
+		/**
+		 * Started elsewhere in SkyBlock: send `/warp galatea` (again after a backoff while it fails), then wait for it; on
+		 * Galatea HOP_WAIT_GALATEA settles in as after a lobby hop. Hop states for every guard and exemption.
+		 */
+		TRAVEL_SEND_GALATEA, TRAVEL_WAIT_GALATEA,
 	}
 
 	/**
@@ -363,6 +370,20 @@ object HideonleafBot {
 	private var externalArrival = false
 	private var lobbyServer = ""
 
+	// Travel to Galatea: the run was started elsewhere in SkyBlock (see HideonleafGalateaTravel).
+	/** The run is still on its way to Galatea: TRAVEL_* and the arrival HOP_WAIT_GALATEA, until WARMUP. */
+	private var travelling = false
+	/** `/warp galatea` sends of the trip. */
+	private var travelSends = 0
+	/** TRAVEL_SEND_GALATEA waits this long (start pause or retry backoff) before sending. */
+	private var travelDelayTicks = 0
+	/** Island reported last during the trip and for how many ticks unchanged (a landing elsewhere must hold). */
+	private var travelIsland = IslandType.NONE
+	private var travelIslandTicks = 0
+	/** What TRAVEL_SEND_GALATEA waited for last tick and why the last send failed (status line). */
+	private var travelWait = ""
+	private var travelLastFailure = ""
+
 	// Rewards: a kill's shard line arrives seconds later; a lobby hop waits for it (REWARD_WAIT).
 	private val rewardGate = HideonleafRewardGate()
 	/** The hop reason REWARD_WAIT holds back. */
@@ -553,6 +574,12 @@ object HideonleafBot {
 		if (!isRunning) return
 		val text = message.string
 		HideonleafFailsafe.onChat(text)?.let(::announce)
+		if (state == State.TRAVEL_WAIT_GALATEA) {
+			HideonleafGalateaTravel.reply(text)?.let { reply ->
+				travelRefused(reply, text)
+				return
+			}
+		}
 		val kind = HideonleafFightMessages.parse(text) ?: return
 		if (kind == HideonleafFightMessages.Kind.CAUGHT) {
 			onShardMessage(text)
@@ -662,6 +689,7 @@ object HideonleafBot {
 			setState(State.HOP_WAIT_GALATEA, "moved to another world externally")
 		}
 		arrivalTicks = 0
+		travelIslandTicks = 0
 	}
 
 	fun shutdown() {
@@ -695,7 +723,18 @@ object HideonleafBot {
 		fallLastY = Double.NaN
 		val config = XclipsenIrcBridgeClient.instance?.config() ?: return fail("config unavailable")
 		if (!config.hideonleafHelperEnabled) return fail("enable the Hideonleaf Helper module first")
-		if (LocationTracker.currentIsland != IslandType.GALATEA) return fail("only works on Galatea")
+		val island = LocationTracker.currentIsland
+		val startMode = HideonleafGalateaTravel.startMode(
+			island, LocationTracker.isOnHypixelSkyBlock, isDevWorld(), HideonleafMacroOptions.autoWarpToGalatea,
+		)
+		when (startMode) {
+			HideonleafGalateaTravel.StartMode.NOT_SKYBLOCK -> return fail("join SkyBlock first")
+			HideonleafGalateaTravel.StartMode.NOT_GALATEA -> return fail("only works on Galatea")
+			else -> Unit
+		}
+		// Elsewhere in SkyBlock: warp to Galatea first. Everything below holds anywhere (SkyBlock potion effects and the
+		// hotbar are the same on every island); what belongs to a Galatea lobby is taken on arrival, as after a hop.
+		val travel = startMode == HideonleafGalateaTravel.StartMode.TRAVEL
 		if (player.hasEffect(MobEffects.JUMP_BOOST)) return fail(JUMP_BOOST_HINT)
 		if (HideonleafItems.findAotv(player) == null) return fail("put an Aspect of the Void in your hotbar")
 		HideonleafItems.fightItemProblem(player.inventory.getItem(FIGHT_SLOT))?.let { problem ->
@@ -713,8 +752,14 @@ object HideonleafBot {
 		scoutInterruptCheckTick = Int.MIN_VALUE / 2
 		levitationGaveUp = false
 		visitedServers.clear()
-		lobbyServer = LocationTracker.currentServerName
+		// Travelling, the lobby is taken by HOP_WAIT_GALATEA on arrival (a new lobby, never a revisit).
+		lobbyServer = if (travel) "" else LocationTracker.currentServerName
 		if (lobbyServer.isNotEmpty()) visitedServers[lobbyServer] = 0L
+		externalArrival = false
+		travelling = travel
+		travelSends = 0
+		travelWait = ""
+		travelLastFailure = ""
 		HideonleafWorldSnapshot.clear()
 		AutomationDebug.sink = HideonleafDebug.automationSink
 		HideonleafInput.activate()
@@ -737,10 +782,22 @@ object HideonleafBot {
 		HideonleafDebug.resetKeys()
 		HideonleafDebug.log {
 			"START at ${HideonleafDebug.xyz(player.x, player.y, player.z)} rot=${HideonleafDebug.rot(player.yRot, player.xRot)} " +
-				"server=${lobbyServer.ifEmpty { "unknown" }} dev=${isDevWorld()} aotv=${aotvText(player)}"
+				"server=${LocationTracker.currentServerName.ifEmpty { "unknown" }} island=$island${if (travel) " (travel to Galatea)" else ""} " +
+				"dev=${isDevWorld()} aotv=${aotvText(player)}"
+		}
+		val devNote = if (isDevWorld()) " (dev world: learned points stay in memory)" else ""
+		if (travel) {
+			galateaSends = 0
+			travelIsland = island
+			travelIslandTicks = 0
+			travelDelayTicks = jitter(TRAVEL_START_MIN_TICKS, TRAVEL_START_MAX_TICKS)
+			setState(State.TRAVEL_SEND_GALATEA, "start on $island: travel to Galatea")
+			announce("started$devNote: warping to Galatea…")
+			LOGGER.info("Hideonleaf bot started on {} ({}); warping to Galatea", island, LocationTracker.currentServerName.ifEmpty { "unknown server" })
+			return null
 		}
 		setState(State.WARMUP, "start")
-		announce("started${if (isDevWorld()) " (dev world: learned points stay in memory)" else ""}.")
+		announce("started$devNote.")
 		LOGGER.info("Hideonleaf bot started on {}", lobbyServer.ifEmpty { "unknown server" })
 		return null
 	}
@@ -766,6 +823,7 @@ object HideonleafBot {
 		target = null
 		step = null
 		planSteps = emptyList()
+		travelling = false
 		saveSpawnPointsThrottled(true)
 		if (announce) announce("stopped: $reason")
 		if (announce) announce(statsLine)
@@ -788,7 +846,7 @@ object HideonleafBot {
 		val aotv = player?.let(HideonleafItems::findAotv)
 		val targetText = target?.let { "${it.key}@${BlockPos.of(it.cell).toShortString().replace(", ", "/")}" } ?: "none"
 		val planAge = if (lastPlanAtMs == 0L) "never" else "${(System.currentTimeMillis() - lastPlanAtMs) / 1000}s ago"
-		return "running=$isRunning, state=${state.name.lowercase(Locale.ROOT)}, target=$targetText, " +
+		return "running=$isRunning, state=${state.name.lowercase(Locale.ROOT)}, travel=${travelStatus()}, target=$targetText, " +
 			"path=$lastPlanSteps, hop=${planIndex}/${planSteps.size}, complete=$lastPlanComplete, planMs=$lastPlanMs, expanded=$lastPlanExpanded, lastPlan=$planAge, " +
 			"mana=${HideonleafItems.mana}/${HideonleafItems.maxMana}, waitingMana=$waitingForMana, " +
 			"aotv=${aotv?.let { "slot${it.slot + 1}/ether=${it.etherwarp}/tuned=${it.tuned}" } ?: "missing"}, " +
@@ -4134,7 +4192,9 @@ object HideonleafBot {
 
 	// ── Lobby hops ─────────────────────────────────────────────────────
 
-	private fun isHopping(): Boolean = state == State.HOP_SEND_HUB || state == State.HOP_WAIT_HUB || state == State.HOP_WAIT_GALATEA
+	/** Lobby hops and the trip to Galatea: warps and world changes are the bot's own, every lobby guard rests. */
+	private fun isHopping(): Boolean = state == State.HOP_SEND_HUB || state == State.HOP_WAIT_HUB || state == State.HOP_WAIT_GALATEA ||
+		state == State.TRAVEL_SEND_GALATEA || state == State.TRAVEL_WAIT_GALATEA
 
 	/**
 	 * Leaves the lobby (/warp hub, then /warp galatea), unless a kill's shard line is still outstanding: then
@@ -4282,6 +4342,11 @@ object HideonleafBot {
 			State.HOP_WAIT_GALATEA -> {
 				if (LocationTracker.currentIsland != IslandType.GALATEA) {
 					arrivalTicks = 0
+					// Off Galatea again before the trip settled in: judge it as a sent warp again (elsewhere is retried).
+					if (travelling) {
+						setState(State.TRAVEL_WAIT_GALATEA, "travel: off Galatea again while settling in (${LocationTracker.currentIsland})")
+						return
+					}
 					if (!externalArrival && galateaSends in 1 until MAX_WARP_SENDS && !warpWorldChanged && stateTicks > WARP_RETRY_TICKS &&
 						LocationTracker.currentIsland == IslandType.HUB && client.gui.screen() == null && !transferCooldownWait("/warp galatea")
 					) {
@@ -4296,6 +4361,11 @@ object HideonleafBot {
 				arrivalTicks++
 				val server = LocationTracker.currentServerName
 				if (arrivalTicks < hopSettleTicks || (server.isEmpty() && arrivalTicks < ARRIVAL_SERVER_WAIT_TICKS)) return
+				// The trip allows any screen while it only waits; the hunt starts once it is closed.
+				if (travelling && client.gui.screen() != null) {
+					HideonleafDebug.throttled("travelScreen", 40) { "TRAVEL on Galatea: the hunt waits for the open screen to close" }
+					return
+				}
 				val newLobby = server.isEmpty() || server != lobbyServer
 				if (!externalArrival && server.isNotEmpty() && shouldSkipRevisit(server)) {
 					revisitRejects++
@@ -4316,10 +4386,121 @@ object HideonleafBot {
 				HideonleafWorldSnapshot.clear()
 				player.let { markProgress() }
 				warmupTicks = jitter(HOP_WARMUP_MIN_TICKS, HOP_WARMUP_MAX_TICKS)
+				if (travelling) {
+					travelling = false
+					LOGGER.info("Hideonleaf bot reached Galatea ({}) after {} /warp galatea", server.ifEmpty { "unknown server" }, travelSends)
+					announce("on Galatea${if (server.isEmpty()) "" else " ($server)"}: hunting starts.")
+				}
 				setState(State.WARMUP, "warmup ${warmupTicks}t after ${arrivalTicks}t settle; arrived in lobby ${server.ifEmpty { "unknown" }} (remembered ${visitedServers.size}, hop streak $hopStreak)")
 			}
+			State.TRAVEL_SEND_GALATEA -> tickTravelSend(client, connection)
+			State.TRAVEL_WAIT_GALATEA -> tickTravelWait()
 			else -> Unit
 		}
+	}
+
+	// ── Travel to Galatea ──────────────────────────────────────────────
+
+	/**
+	 * TRAVEL_SEND_GALATEA: `/warp galatea` once no screen is open and the start pause or retry backoff and Hypixel's
+	 * transfer cooldown have passed. Already on Galatea (a late warp, or the player warped): settle in right away.
+	 */
+	private fun tickTravelSend(client: Minecraft, connection: ClientPacketListener) {
+		trackTravelIsland()
+		if (LocationTracker.currentIsland == IslandType.GALATEA) {
+			setState(State.HOP_WAIT_GALATEA, "travel: on Galatea before the next /warp galatea")
+			return
+		}
+		travelWait = when {
+			client.gui.screen() != null -> "the open screen"
+			stateTicks < travelDelayTicks -> if (travelSends == 0) "the start pause" else "the retry backoff"
+			transferCooldownWait("/warp galatea") -> "the transfer cooldown"
+			!onSkyBlock() -> "the SkyBlock location"
+			else -> ""
+		}
+		if (travelWait.isNotEmpty()) {
+			HideonleafDebug.throttled("travelWait", 40) { "TRAVEL /warp galatea waits for $travelWait" }
+			// Out of SkyBlock (lobby, limbo) the warp cannot work; after a world change the location is read within a second.
+			if (!onSkyBlock() && travelIslandTicks > HideonleafGalateaTravel.LOCATION_TIMEOUT_TICKS) stop("left SkyBlock on the way to Galatea")
+			return
+		}
+		connection.sendCommand("warp galatea")
+		travelSends++
+		warpWorldChanged = false
+		setState(
+			State.TRAVEL_WAIT_GALATEA,
+			"sent /warp galatea ($travelSends/${HideonleafGalateaTravel.MAX_SENDS}) from ${LocationTracker.currentIsland} " +
+				LocationTracker.currentServerName.ifEmpty { "unknown" },
+		)
+	}
+
+	/** TRAVEL_WAIT_GALATEA: the sent `/warp galatea` lands on Galatea (settle in like after a hop), or failed. */
+	private fun tickTravelWait() {
+		trackTravelIsland()
+		val island = LocationTracker.currentIsland
+		val verdict = HideonleafGalateaTravel.waitVerdict(island, onSkyBlock(), warpWorldChanged, stateTicks, travelIslandTicks)
+		when (verdict) {
+			HideonleafGalateaTravel.Wait.WAIT -> Unit
+			HideonleafGalateaTravel.Wait.ARRIVED -> setState(State.HOP_WAIT_GALATEA, "travel: on Galatea ${stateTicks}t after /warp galatea $travelSends")
+			HideonleafGalateaTravel.Wait.NO_EFFECT -> travelFailed(verdict, "had no effect after ${stateTicks / 20} s")
+			HideonleafGalateaTravel.Wait.WRONG_ISLAND -> travelFailed(verdict, "landed on ${island.name.lowercase(Locale.ROOT).replace('_', ' ')} instead")
+			HideonleafGalateaTravel.Wait.UNKNOWN_ISLAND -> travelFailed(verdict, "landed on an unknown island")
+			HideonleafGalateaTravel.Wait.LEFT_SKYBLOCK -> stop("left SkyBlock on the way to Galatea")
+		}
+	}
+
+	/** A `/warp galatea` of the trip failed: send it again after a growing backoff, or stop after the last one. */
+	private fun travelFailed(verdict: HideonleafGalateaTravel.Wait, why: String) {
+		travelLastFailure = why
+		val delay = HideonleafGalateaTravel.retryDelayTicks(travelSends)
+		if (delay == null) {
+			val hint = if (verdict == HideonleafGalateaTravel.Wait.NO_EFFECT) "; is Galatea unlocked as a fast travel destination?" else ""
+			stop("could not warp to Galatea: /warp galatea $why ($travelSends tries$hint)")
+			return
+		}
+		travelDelayTicks = delay
+		setState(
+			State.TRAVEL_SEND_GALATEA,
+			"travel: /warp galatea $why; try ${travelSends + 1}/${HideonleafGalateaTravel.MAX_SENDS} in ${delay}t",
+		)
+	}
+
+	/** Hypixel turned the trip's `/warp galatea` down for good (not unlocked, unknown destination). */
+	private fun travelRefused(reply: HideonleafGalateaTravel.Reply, text: String) {
+		HideonleafDebug.log { "TRAVEL /warp galatea refused ($reply): $text" }
+		stop(
+			when (reply) {
+				HideonleafGalateaTravel.Reply.LOCKED -> "Galatea is not unlocked as a fast travel destination (/warp galatea refused)"
+				HideonleafGalateaTravel.Reply.UNKNOWN_DESTINATION -> "Hypixel does not know the /warp galatea destination"
+			},
+		)
+	}
+
+	/** Ticks the reported island has held (the location is reset on every world change and read again). */
+	private fun trackTravelIsland() {
+		val island = LocationTracker.currentIsland
+		if (island != travelIsland) {
+			travelIsland = island
+			travelIslandTicks = 0
+		} else {
+			travelIslandTicks++
+		}
+	}
+
+	/** The testmod world's location override counts as SkyBlock. */
+	private fun onSkyBlock(): Boolean = LocationTracker.isOnHypixelSkyBlock || isDevWorld()
+
+	/** Travel phase for the status line. */
+	private fun travelStatus(): String {
+		if (!travelling) return "no (auto warp to Galatea ${if (HideonleafMacroOptions.autoWarpToGalatea) "on" else "off"})"
+		val max = HideonleafGalateaTravel.MAX_SENDS
+		val phase = when (state) {
+			State.TRAVEL_SEND_GALATEA -> "send ${travelSends + 1}/$max${if (travelWait.isEmpty()) "" else " waits for $travelWait"}"
+			State.TRAVEL_WAIT_GALATEA ->
+				"sent ${travelSends}/$max ${stateTicks / 20} s ago (world changed=$warpWorldChanged, island=${LocationTracker.currentIsland})"
+			else -> "on Galatea, settling in (${arrivalTicks}/${hopSettleTicks}t)"
+		}
+		return if (travelLastFailure.isEmpty()) phase else "$phase, last failure: $travelLastFailure"
 	}
 
 	/** True (and logged, throttled) while the transfer cooldown still blocks [warp]. */
@@ -4490,7 +4671,8 @@ object HideonleafBot {
 		State.ENTER_TOP -> HideonleafRunStats.Phase.WAIT
 		State.ESCAPE, State.ESCAPE_WAIT, State.ESCAPE_SETTLE -> HideonleafRunStats.Phase.ESCAPE
 		State.FIGHT, State.LEVITATION -> HideonleafRunStats.Phase.FIGHT
-		State.HOP_SEND_HUB, State.HOP_WAIT_HUB, State.HOP_WAIT_GALATEA -> HideonleafRunStats.Phase.HOP
+		State.HOP_SEND_HUB, State.HOP_WAIT_HUB, State.HOP_WAIT_GALATEA, State.TRAVEL_SEND_GALATEA, State.TRAVEL_WAIT_GALATEA ->
+			HideonleafRunStats.Phase.HOP
 		State.WARMUP, State.FALL_GUARD, State.REWARD_WAIT -> HideonleafRunStats.Phase.IDLE
 		State.SELECT, State.PLANNING, State.WALK, State.TELEPORT_PREPARE, State.TELEPORT_WAIT, State.ENTER_JUMP ->
 			if (target != null) HideonleafRunStats.Phase.TRAVEL else HideonleafRunStats.Phase.IDLE
@@ -4528,6 +4710,8 @@ object HideonleafBot {
 
 	private fun isAllowedScreen(screen: Screen): Boolean {
 		if (screenGraceTicks > 0 && screen is ChatScreen) return true
+		// The trip to Galatea only waits while a screen is open: no warp is sent then and nothing is steered.
+		if (travelling) return true
 		return isHopping() && (screen is LevelLoadingScreen || screen is ProgressScreen || screen is GenericMessageScreen)
 	}
 
@@ -4581,9 +4765,10 @@ object HideonleafBot {
 		State.ENTER_JUMP, State.ENTER_TOP, State.ESCAPE, State.ESCAPE_WAIT, State.ESCAPE_SETTLE, State.FIGHT, State.LEVITATION,
 		State.TELEPORT_PREPARE, State.FALL_GUARD,
 	)
-	/** States the global fall guard skips: it is running, arrival warmup (chunks loading), a clicked escape in flight, hops. */
+	/** States the global fall guard skips: it is running, arrival warmup (chunks loading), a clicked escape in flight, hops, travel. */
 	private val FALL_EXEMPT_STATES = setOf(
 		State.FALL_GUARD, State.WARMUP, State.ESCAPE_WAIT, State.HOP_SEND_HUB, State.HOP_WAIT_HUB, State.HOP_WAIT_GALATEA,
+		State.TRAVEL_SEND_GALATEA, State.TRAVEL_WAIT_GALATEA,
 	)
 
 	private const val JUMP_BOOST_HINT = "Jump Boost is active. Turn it off: /boostercookie → Toggle Potion Effects → page 2 → disable \"Jump Boost\" and \"Rabbit\"."
@@ -4893,6 +5078,9 @@ object HideonleafBot {
 	/** Warmup after a lobby hop (the arrival settle already waited); the start keeps [WARMUP_TICKS]. */
 	private const val HOP_WARMUP_MIN_TICKS = 8
 	private const val HOP_WARMUP_MAX_TICKS = 14
+	/** Randomised pause between a start away from Galatea and its first `/warp galatea` (the start line shows first). */
+	private const val TRAVEL_START_MIN_TICKS = 10
+	private const val TRAVEL_START_MAX_TICKS = 20
 	private const val ARRIVAL_SERVER_WAIT_TICKS = 60
 	private const val SAVE_INTERVAL_MS = 30_000L
 }
