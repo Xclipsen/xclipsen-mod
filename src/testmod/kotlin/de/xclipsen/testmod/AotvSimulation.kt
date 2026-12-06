@@ -29,6 +29,7 @@ import net.minecraft.world.level.block.SnowLayerBlock
 import net.minecraft.world.level.block.StainedGlassPaneBlock
 import net.minecraft.world.level.block.StairBlock
 import net.minecraft.world.level.block.TripWireHookBlock
+import net.minecraft.world.level.block.VineBlock
 import net.minecraft.world.level.block.WallBannerBlock
 import net.minecraft.world.level.block.WallSkullBlock
 import net.minecraft.world.level.block.WeightedPressurePlateBlock
@@ -242,10 +243,13 @@ object AotvSimulation {
 		return EtherwarpResult.NoTarget("ray gave up after $MAX_RAY_STEPS voxels")
 	}
 
-	/** Thin blocks with an empty collision shape that Hypixel still treats as a valid target. */
+	/**
+	 * Thin blocks with an empty collision shape that Hypixel still treats as a valid target (vines too, like the mod's
+	 * WarpBlocks: the ray stops on them, they never block a landing above another target).
+	 */
 	private fun isThinTarget(state: BlockState): Boolean = when (state.block) {
 		is SignBlock, is BannerBlock, is WallBannerBlock, is TripWireHookBlock,
-		is PressurePlateBlock, is WeightedPressurePlateBlock -> true
+		is PressurePlateBlock, is WeightedPressurePlateBlock, is VineBlock -> true
 		else -> false
 	}
 

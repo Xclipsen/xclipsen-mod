@@ -180,7 +180,10 @@ internal object HideonleafTargets {
 	/** Records a seen shulker position; returns true when it is new. */
 	fun learn(pos: BlockPos, config: BridgeConfig?): Boolean {
 		for (point in spawnPoints) {
-			if (pos.distSqr(BlockPos.of(point)) <= SPAWN_DEDUPE_RADIUS * SPAWN_DEDUPE_RADIUS) return false
+			val dx = BlockPos.getX(point) - pos.x
+			val dy = BlockPos.getY(point) - pos.y
+			val dz = BlockPos.getZ(point) - pos.z
+			if (dx * dx + dy * dy + dz * dz <= SPAWN_DEDUPE_RADIUS * SPAWN_DEDUPE_RADIUS) return false
 		}
 		if (spawnPoints.size >= MAX_SPAWN_POINTS) return false
 		spawnPoints += pos.asLong()

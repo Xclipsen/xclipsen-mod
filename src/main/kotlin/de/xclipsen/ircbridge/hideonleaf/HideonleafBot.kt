@@ -401,9 +401,11 @@ object HideonleafBot {
 		if (tickFailsafes(player)) return
 
 		HideonleafWorldSnapshot.tick(level, player.x, player.z)
-		learnSpawnPoints(config)
+		if (runTicks % SPOT_OBSERVE_INTERVAL_TICKS == 0) {
+			learnSpawnPoints(config)
+			observeSpots(player)
+		}
 		saveSpawnPointsThrottled(false)
-		if (runTicks % SPOT_OBSERVE_INTERVAL_TICKS == 0) observeSpots(player)
 
 		// A hit during the fight levitates the player but does not reset the fight: keep rallying.
 		if (state == State.FIGHT) {
@@ -477,9 +479,12 @@ object HideonleafBot {
 	/** KeyMapping.isDown override: 1/0 while the bot runs, -1 for vanilla. */
 	fun overrideIsDown(mapping: KeyMapping): Int = HideonleafInput.overrideIsDown(mapping)
 
-	/** Client-world block change: refreshes the snapshot section while the bot runs. */
+	/**
+	 * Client-world block change: refreshes the snapshot section whenever one is captured (the escape precompute also
+	 * uses the snapshot while the bot is stopped). Cheap: one map lookup, nothing without a captured section.
+	 */
 	fun onBlockChanged(pos: BlockPos) {
-		if (isRunning) HideonleafWorldSnapshot.onBlockChanged(pos)
+		HideonleafWorldSnapshot.onBlockChanged(pos)
 	}
 
 	/** Netty thread: the server moved the player. */
@@ -527,8 +532,9 @@ object HideonleafBot {
 		}
 		HideonleafDebug.log { "WORLD change in $state (hopping=${isHopping()})" }
 		HideonleafFailsafe.resetPosition()
-		// Not caused by a bot hop (the arrival warmup of a hop still belongs to it): stop instead of continuing elsewhere.
-		if (STOP_ON_EXTERNAL_WORLD_CHANGE && !isHopping() && state != State.WARMUP) {
+		// Not caused by a bot hop (the first tick of the arrival warmup still belongs to it): stop instead of continuing
+		// elsewhere. Only that grace tick reaches the wait for Galatea below.
+		if (STOP_ON_EXTERNAL_WORLD_CHANGE && !isHopping() && !inWarmupGrace()) {
 			HideonleafFailsafe.record("world", "world change in $state without a bot hop (server ${lobbyServer.ifEmpty { "unknown" }})", "stop")
 			stop("moved to another world or server without a bot hop")
 			return
@@ -584,10 +590,10 @@ object HideonleafBot {
 		if (LocationTracker.currentIsland != IslandType.GALATEA) return fail("only works on Galatea")
 		if (player.hasEffect(MobEffects.JUMP_BOOST)) return fail(JUMP_BOOST_HINT)
 		if (HideonleafItems.findAotv(player) == null) return fail("put an Aspect of the Void in your hotbar")
-		if (HideonleafItems.isAotv(player.inventory.getItem(FIGHT_SLOT))) {
+		HideonleafItems.fightItemProblem(player.inventory.getItem(FIGHT_SLOT))?.let { problem ->
 			return fail(
-				"move the Aspect of the Void out of hotbar slot ${FIGHT_SLOT + 1}: that slot is used to return the bullets " +
-					"and the bot never clicks bullets with the AOTV",
+				"hotbar slot ${FIGHT_SLOT + 1} $problem: that slot returns the bullets, put a plain item there " +
+					"(e.g. a sword without a right-click ability)",
 			)
 		}
 		HideonleafTargets.load(config, persistent = !isDevWorld())
@@ -1030,13 +1036,19 @@ object HideonleafBot {
 	}
 
 	/**
+	 * The first tick of [State.WARMUP] (start or hop arrival): late arrival moves, world and server changes still belong
+	 * to the hop. From the second warmup tick on, every guard is armed again.
+	 */
+	private fun inWarmupGrace(): Boolean = state == State.WARMUP && stateTicks <= 1
+
+	/**
 	 * Per-tick failsafes before any state logic: a server name change without a hop, then [HideonleafFailsafe]
 	 * (unexpected teleport, hotbar layout, low health, foreign damage), then another player at the target being
 	 * approached (that only skips the target). True when the bot stopped.
 	 */
 	private fun tickFailsafes(player: LocalPlayer): Boolean {
 		val server = LocationTracker.currentServerName
-		if (server.isNotEmpty() && lobbyServer.isNotEmpty() && server != lobbyServer && state != State.WARMUP) {
+		if (server.isNotEmpty() && lobbyServer.isNotEmpty() && server != lobbyServer && !inWarmupGrace()) {
 			if (++serverMismatchTicks > SERVER_MISMATCH_TICKS) {
 				HideonleafFailsafe.record("server", "server $lobbyServer -> $server for ${serverMismatchTicks}t without a bot hop", "stop")
 				stop("server changed from $lobbyServer to $server without a bot hop")
@@ -1045,7 +1057,7 @@ object HideonleafBot {
 		} else {
 			serverMismatchTicks = 0
 		}
-		val guardsActive = state != State.WARMUP
+		val guardsActive = !inWarmupGrace()
 		val reason = HideonleafFailsafe.check(player, FIGHT_SLOT, guardsActive)
 		if (reason != null) {
 			stop(reason)
@@ -1637,7 +1649,7 @@ object HideonleafBot {
 			return
 		}
 		val manaBefore = HideonleafItems.currentMana()
-		if (!HideonleafInput.clickUse(client)) return
+		if (!HideonleafInput.clickAotv(client)) return
 		debugClick(player, aotv, ether, aimYaw, aimPitch, current.target, expectedLanding(current), manaBefore)
 		HideonleafTelemetry.onBotClick(player, aotv, ether, if (afterTeleport == AfterTeleport.ENTER) "direct" else if (scouting) "scout" else "hop", current.target, expectedLanding(current))
 		HideonleafItems.beginCostObservation(ether)
@@ -1756,6 +1768,13 @@ object HideonleafBot {
 		)
 	}
 
+	/**
+	 * Hanging still on a vine or ladder (held sneak stops the slide): the position, not the velocity, since gravity
+	 * keeps deltaMovement.y at about -0.08 while the climbable clamps the actual move to zero.
+	 */
+	private fun hangingOnClimbable(player: LocalPlayer): Boolean =
+		player.onClimbable() && abs(player.y - player.yo) < CLIMBABLE_STILL_DY
+
 	/** Feet position the step should end at (standing height of its cell): the etherwarp landing or the settled AOTV cell. */
 	private fun expectedLanding(current: HideonleafStep): DoubleArray {
 		val level = Minecraft.getInstance().level
@@ -1785,8 +1804,9 @@ object HideonleafBot {
 				return
 			}
 			// Landings can be mid-air (instant transmission, or an etherwarp onto a slab or mud that drops the feet a
-			// little): continue only once the player stands, so the next aim starts from the settled feet height.
-			if (!player.onGround() && movedTicks < AOTV_LAND_TIMEOUT_TICKS) return
+			// little): continue only once the player stands, so the next aim starts from the settled feet height. Held
+			// sneak on a vine or ladder stops the fall without ground: hanging still counts as landed.
+			if (!player.onGround() && !hangingOnClimbable(player) && movedTicks < AOTV_LAND_TIMEOUT_TICKS) return
 			// Still in the air when the landing wait ran out: a fall, not a landing to continue the plan from.
 			val falling = stillFalling(player)
 			if (falling != null) {
@@ -1821,6 +1841,15 @@ object HideonleafBot {
 			if (deviation > MAX_LANDING_DEVIATION) {
 				setState(State.SELECT, "landing deviates ${HideonleafDebug.d2(deviation)} blocks; replanning")
 				return
+			}
+			// An etherwarp lands on the cell centre: a landing one cell off can still be within the deviation above.
+			// feetCell maps slab, mud and carpet standing heights to the planned cell; transmission landings are fractional.
+			if (current.kind == HideonleafStepKind.ETHER) {
+				val landed = feetCell(player)
+				if (landed != current.to) {
+					setState(State.SELECT, "landed in ${HideonleafDebug.cell(landed)}, planned ${HideonleafDebug.cell(current.to)}; replanning")
+					return
+				}
 			}
 			executeNextStep(player, "hop landed")
 			return
@@ -1969,7 +1998,8 @@ object HideonleafBot {
 				reenter(current, "could not jump within ${ENTER_JUMP_MAX_TICKS}t")
 				return
 			}
-			if (!player.onGround()) return
+			// A shulker on vines: the entry etherwarp leaves the feet hanging in the vine below it, the jump climbs.
+			if (!player.onGround() && !player.onClimbable()) return
 			if (!feetInFootprint(player, current) && !onTop(player, shulker)) {
 				reenter(current, "feet not in the shulker after the etherwarp")
 				return
@@ -2121,7 +2151,7 @@ object HideonleafBot {
 			HideonleafInput.canClickThisTick() && player.inventory.selectedSlot == aotv.slot && aotvClickSafe(client, player, "escape")
 		) {
 			val manaBefore = HideonleafItems.currentMana()
-			if (HideonleafInput.clickUse(client)) {
+			if (HideonleafInput.clickAotv(client)) {
 				rememberClickedEscape(player, cells, feet, aotv, current, ether, landing)
 				escapeExpect = HideonleafEscape.standingFeet(cells, landing)
 				escapeExpectFall = escapeExpect?.let { landing[1] - it[1] } ?: 0.0
@@ -2911,7 +2941,8 @@ object HideonleafBot {
 			HideonleafInput.sneak = etherOk && !fallUp
 			return
 		}
-		val onBullet = (client.hitResult as? EntityHitResult)?.entity is ShulkerBullet
+		// Any entity that takes the click (bullet, player, NPC) blocks it, as in [aotvClickSafe].
+		val onBullet = crosshairEntity(client) != null
 		val cells = EtherwarpRays.levelCells(level)
 		if (etherOk && !fallUp) {
 			tickFallEther(client, player, aotv, cells, onBullet, upOk)
@@ -2944,7 +2975,7 @@ object HideonleafBot {
 			val hit = fallEtherHit(cells, player.x, player.y + EtherwarpRays.SNEAK_EYE_HEIGHT, player.z, player.yRot, player.xRot, aotv, blocked)
 			if (hit != EtherwarpRays.NONE) {
 				val manaBefore = HideonleafItems.currentMana()
-				if (HideonleafInput.clickUse(client)) {
+				if (HideonleafInput.clickAotv(client)) {
 					val cell = EtherwarpRays.etherwarpLanding(cells, hit)
 					val predicted = doubleArrayOf(BlockPos.getX(cell) + 0.5, HideonleafRays.feetY(cells, cell), BlockPos.getZ(cell) + 0.5)
 					fallClickTick = HideonleafDebug.tick
@@ -3024,7 +3055,7 @@ object HideonleafBot {
 			return
 		}
 		val manaBefore = HideonleafItems.currentMana()
-		if (!HideonleafInput.clickUse(client)) return
+		if (!HideonleafInput.clickAotv(client)) return
 		val predicted = predictTransmission(cells, player, player.yRot, player.xRot, aotv)
 		fallClickTick = HideonleafDebug.tick
 		fallClickPackets = positionPackets
@@ -3673,21 +3704,31 @@ object HideonleafBot {
 	}
 
 	/**
-	 * Guard for every AOTV use click: never while a Hideonleaf bullet is under the crosshair or within
-	 * [AOTV_BULLET_GUARD_DISTANCE] blocks (the click would deflect it early and teleport instead).
+	 * Guard for every AOTV use click: never while an entity that takes the click is under the crosshair (a bullet would
+	 * be deflected early, a player or NPC would get an interact and may open a menu) or a Hideonleaf bullet is within
+	 * [AOTV_BULLET_GUARD_DISTANCE] blocks.
 	 */
 	private fun aotvClickSafe(client: Minecraft, player: LocalPlayer, intent: String): Boolean {
-		val onBullet = (client.hitResult as? EntityHitResult)?.entity is ShulkerBullet
+		val onEntity = crosshairEntity(client)
 		val eye = player.eyePosition
 		val near = ShulkerTracerRenderer.bullets().firstOrNull {
 			!it.isRemoved && eye.distanceTo(it.boundingBox.center) <= AOTV_BULLET_GUARD_DISTANCE
 		}
-		if (!onBullet && near == null) return true
+		if (onEntity == null && near == null) return true
 		HideonleafDebug.throttled("aotvGuard") {
-			"GUARD $intent click blocked: AOTV held and bullet ${if (onBullet) "under the crosshair" else "${near?.id} within ${AOTV_BULLET_GUARD_DISTANCE.toInt()} blocks"}"
+			"GUARD $intent click blocked: AOTV held and " +
+				if (onEntity != null) "${BuiltInRegistries.ENTITY_TYPE.getKey(onEntity.type).path} ${onEntity.id} under the crosshair" else "bullet ${near?.id} within ${AOTV_BULLET_GUARD_DISTANCE.toInt()} blocks"
 		}
 		return false
 	}
+
+	/**
+	 * The entity under the crosshair that a use click would interact with instead of only using the held item, or null.
+	 * Shulkers do not count: the entry aims at the block under the tiny target shulker, whose box may be in the way, and
+	 * interacting with a shulker does nothing.
+	 */
+	private fun crosshairEntity(client: Minecraft): net.minecraft.world.entity.Entity? =
+		(client.hitResult as? EntityHitResult)?.entity?.takeUnless { it is Shulker }
 
 	private fun finishFight(won: Boolean, reason: String = "") {
 		val current = target
@@ -4162,6 +4203,8 @@ object HideonleafBot {
 	/** Actual landing farther than this from the planned one triggers a replan. */
 	private const val MAX_LANDING_DEVIATION = 1.0
 	private const val AOTV_LAND_TIMEOUT_TICKS = 20
+	/** Per-tick height change under which a player on a vine or ladder counts as hanging still (landing wait). */
+	private const val CLIMBABLE_STILL_DY = 0.05
 	private const val AOTV_LANDING_TOLERANCE = 0.5
 	private val AIM_OFFSETS = floatArrayOf(0.0f, 2.0f, -2.0f, 4.0f, -4.0f)
 	/** Max per-hop yaw offset (pitch 0.7x) tried first on a transmission aim; the landing must still match. */

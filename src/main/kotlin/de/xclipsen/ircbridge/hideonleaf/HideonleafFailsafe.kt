@@ -67,7 +67,7 @@ internal object HideonleafFailsafe {
 	}
 
 	/**
-	 * Per tick while running. [teleportGuard] is false while hopping or in warmup (warps and arrival moves are
+	 * Per tick while running. [teleportGuard] is false while hopping or in the first warmup tick (warps and arrival moves are
 	 * expected). Returns a stop reason or null.
 	 */
 	fun check(player: LocalPlayer, fightSlot: Int, teleportGuard: Boolean): String? {
@@ -91,12 +91,12 @@ internal object HideonleafFailsafe {
 		val dz = player.z - previousZ
 		val jump = sqrt(dx * dx + dy * dy + dz * dz)
 		if (jump <= UNEXPECTED_TELEPORT_DISTANCE) return null
-		val sinceClick = tick - HideonleafInput.lastUseClickTick
-		if (HideonleafInput.lastUseClickTick >= 0 && sinceClick <= BOT_TELEPORT_WINDOW_TICKS) return null
+		val sinceClick = tick - HideonleafInput.lastAotvClickTick
+		if (HideonleafInput.lastAotvClickTick >= 0 && sinceClick <= BOT_TELEPORT_WINDOW_TICKS) return null
 		return trigger(
 			"teleport",
 			"moved ${HideonleafDebug.d2(jump)} blocks in one tick without a bot teleport " +
-				"(last bot click ${if (HideonleafInput.lastUseClickTick < 0) "never" else "${sinceClick}t ago"}) " +
+				"(last bot AOTV click ${if (HideonleafInput.lastAotvClickTick < 0) "never" else "${sinceClick}t ago"}) " +
 				"from ${HideonleafDebug.xyz(previousX, previousY, previousZ)} to ${HideonleafDebug.xyz(player.x, player.y, player.z)}",
 			"unexpected teleport (${HideonleafDebug.d2(jump)} blocks) not caused by the bot",
 		)
@@ -121,6 +121,10 @@ internal object HideonleafFailsafe {
 				"hotbar", "slot ${fightSlot + 1} changed from ${fightSlotItem.ifEmpty { "empty" }} to ${fightItem.ifEmpty { "empty" }}",
 				"hotbar layout changed: slot ${fightSlot + 1} now holds ${fightItem.ifEmpty { "nothing" }} (was ${fightSlotItem.ifEmpty { "empty" }})",
 			)
+		}
+		val fightProblem = HideonleafItems.fightItemProblem(player.inventory.getItem(fightSlot))
+		if (fightProblem != null) {
+			return trigger("hotbar", "slot ${fightSlot + 1} $fightProblem", "hotbar slot ${fightSlot + 1} $fightProblem")
 		}
 		return null
 	}
@@ -225,7 +229,7 @@ internal object HideonleafFailsafe {
 		val ago = if (lastTriggerMs == 0L) "" else " (${(System.currentTimeMillis() - lastTriggerMs) / 1000} s ago)"
 		return String.format(
 			Locale.ROOT,
-			"running=%s, guards: teleport>%.0f blocks without a bot click in %dt=%s, hotbar(aotv slot %d, slot 1 '%s')=%s, " +
+			"running=%s, guards: teleport>%.0f blocks without a bot AOTV click in %dt=%s, hotbar(aotv slot %d, slot 1 '%s')=%s, " +
 				"health<%d%% for %dt=%s, foreign damage %dx in %d s=%s, inventory-full warning=%s, %s; " +
 				"bot guards: %s; triggers=%d, last=%s%s",
 			running, UNEXPECTED_TELEPORT_DISTANCE, BOT_TELEPORT_WINDOW_TICKS, onOff(armed && !lastX.isNaN()), aotvSlot + 1,
@@ -241,7 +245,7 @@ internal object HideonleafFailsafe {
 
 	/** One-tick position jump that counts as a teleport (terminal falling speed is about 3.9 blocks per tick). */
 	private const val UNEXPECTED_TELEPORT_DISTANCE = 6.0
-	/** A jump this many ticks after a bot use click is the bot's own teleport (or its late server confirmation). */
+	/** A jump this many ticks after a bot AOTV click is the bot's own teleport (or its late server confirmation); bullet clicks do not count. */
 	private const val BOT_TELEPORT_WINDOW_TICKS = 40L
 	private const val HOTBAR_CHECK_INTERVAL_TICKS = 10
 	private const val LOW_HEALTH_FRACTION = 0.35

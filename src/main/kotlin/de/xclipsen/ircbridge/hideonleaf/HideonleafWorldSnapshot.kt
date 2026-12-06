@@ -1,5 +1,6 @@
 package de.xclipsen.ircbridge.hideonleaf
 
+import de.xclipsen.ircbridge.automation.LoadedChunks
 import de.xclipsen.ircbridge.automation.WarpBlocks
 import de.xclipsen.ircbridge.automation.WarpBlockInfo
 import de.xclipsen.ircbridge.automation.WarpCells
@@ -9,7 +10,6 @@ import net.minecraft.core.BlockPos
 import net.minecraft.core.SectionPos
 import net.minecraft.world.level.ChunkPos
 import net.minecraft.world.level.chunk.LevelChunk
-import net.minecraft.world.level.chunk.status.ChunkStatus
 import java.util.concurrent.ConcurrentHashMap
 
 /**
@@ -105,9 +105,22 @@ internal object HideonleafWorldSnapshot {
 		}
 	}
 
-	/** Registers the chunk-unload hook once (client init). */
+	/** Registers the chunk load and unload hooks once (client init). */
 	fun registerEvents() {
+		ClientChunkEvents.CHUNK_LOAD.register(::onChunkLoad)
 		ClientChunkEvents.CHUNK_UNLOAD.register(::onChunkUnload)
+	}
+
+	/**
+	 * Client thread: the server sent a chunk column. A re-sent column refills the same LevelChunk in place, so its
+	 * identity alone does not show the change: forget the capture and take it again on the next ticks. The old
+	 * sections stay readable until then.
+	 */
+	private fun onChunkLoad(loaded: ClientLevel, chunk: LevelChunk) {
+		val current = level ?: return
+		if (loaded !== current) return
+		if (columns.remove(ChunkPos.pack(chunk.pos.x(), chunk.pos.z())) != null) scanCountdown = 0
+		if (pendingChunk === chunk) pendingIndex = 0
 	}
 
 	/**
@@ -150,12 +163,8 @@ internal object HideonleafWorldSnapshot {
 		return null
 	}
 
-	/**
-	 * A chunk the server really sent. Bobby's cached "fake" chunks also answer getChunk, but may be stale or even from
-	 * another Hypixel island sharing the dimension name: they stay unknown to the planner.
-	 */
-	private fun loadedChunk(level: ClientLevel, chunkX: Int, chunkZ: Int): LevelChunk? =
-		level.chunkSource.getChunk(chunkX, chunkZ, ChunkStatus.FULL, false)?.takeUnless { it.javaClass.name == BOBBY_FAKE_CHUNK }
+	/** A chunk the server really sent ([LoadedChunks]): Bobby's cached chunks stay unknown to the planner. */
+	private fun loadedChunk(level: ClientLevel, chunkX: Int, chunkZ: Int): LevelChunk? = LoadedChunks.get(level, chunkX, chunkZ)
 
 	private fun captureSection(level: ClientLevel, chunk: LevelChunk, index: Int): Boolean {
 		val section = chunk.getSection(index)
@@ -195,7 +204,6 @@ internal object HideonleafWorldSnapshot {
 	private const val MAX_SECTIONS_PER_PASS = 48
 	private const val IDLE_SCAN_INTERVAL_TICKS = 4
 	private const val EVICT_INTERVAL_TICKS = 200
-	private const val BOBBY_FAKE_CHUNK = "de.johni0702.minecraft.bobby.FakeChunk"
 
 	private val SPIRAL: List<ColumnOffset> = buildList {
 		for (x in -RADIUS_CHUNKS..RADIUS_CHUNKS) {

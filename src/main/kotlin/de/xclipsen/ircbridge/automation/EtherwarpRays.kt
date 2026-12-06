@@ -8,6 +8,7 @@ import de.xclipsen.ircbridge.automation.WarpBlocks.UNKNOWN
 import net.minecraft.client.multiplayer.ClientLevel
 import net.minecraft.core.BlockPos
 import net.minecraft.util.Mth
+import net.minecraft.world.level.chunk.LevelChunk
 import kotlin.math.abs
 import kotlin.math.asin
 import kotlin.math.atan2
@@ -306,18 +307,30 @@ internal object EtherwarpRays {
 		return etherwarpTarget(cells, eyeX, eyeY, eyeZ, direction[0], direction[1], direction[2], range) == target
 	}
 
-	/** Live client-level cells for re-validation on the client thread; unloaded chunks read as unknown. */
+	/**
+	 * Live client-level cells for re-validation on the client thread; unloaded chunks (and Bobby's cached ones, see
+	 * [LoadedChunks]) read as unknown. Keeps the last chunk, so create one per use.
+	 */
 	fun levelCells(level: ClientLevel): WarpCells {
 		val mutable = BlockPos.MutableBlockPos()
+		var lastChunkX = Int.MIN_VALUE
+		var lastChunkZ = Int.MIN_VALUE
+		var lastChunk: LevelChunk? = null
 		return WarpCells { x, y, z ->
 			if (y < level.minY) {
 				WarpBlocks.UNKNOWN_INFO
 			} else if (y > level.maxY) {
 				WarpBlocks.info(0)
-			} else if (!level.hasChunk(x shr 4, z shr 4)) {
-				WarpBlocks.UNKNOWN_INFO
 			} else {
-				WarpBlocks.info(level.getBlockState(mutable.set(x, y, z)))
+				val chunkX = x shr 4
+				val chunkZ = z shr 4
+				if (chunkX != lastChunkX || chunkZ != lastChunkZ) {
+					lastChunkX = chunkX
+					lastChunkZ = chunkZ
+					lastChunk = LoadedChunks.get(level, chunkX, chunkZ)
+				}
+				val chunk = lastChunk
+				if (chunk == null) WarpBlocks.UNKNOWN_INFO else WarpBlocks.info(chunk.getBlockState(mutable.set(x, y, z)))
 			}
 		}
 	}
