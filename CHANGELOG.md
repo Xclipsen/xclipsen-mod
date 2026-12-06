@@ -1,6 +1,6 @@
 # Changelog
 
-## v1.1.0
+## v1.2.0
 
 - The waypoint editor shows the order at a glance: ordered waypoints are numbered (#1, #2, …) with the live route position marked, etherwarp targets carry an EW badge, and waypoints can be dragged to a new place in their group. Right-click a waypoint for Edit, Duplicate, Delete, etherwarp on/off, start the route here, move up/down/to top/bottom, set it to the block you look at, insert a new waypoint after it or copy its coordinates; right-click a group for its settings, duplicate, ordered/normal, reverse order, reset route, mark all etherwarp, hide names, numbers as names and exporting just that group.
 - Added a top-down map next to the waypoint list (a Map toggle switches to it in narrow windows): it draws the terrain of the island you are on from the loaded chunks, including the ones Bobby keeps, filled in a little at a time so it stays smooth, plus every group's numbered points, route lines, the live route position and you. Click selects, double-click edits, drag moves a point on X/Z or pans the map, the wheel zooms around the cursor, right-click opens the waypoint menu or "Add waypoint here", and Center fits the map to the selected group.
