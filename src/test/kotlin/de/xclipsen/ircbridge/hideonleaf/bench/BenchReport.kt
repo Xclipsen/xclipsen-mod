@@ -101,6 +101,7 @@ internal object BenchReport {
 					"expanded p50 ${f(percentile(expanded, 0.5), 0)} p95 ${f(percentile(expanded, 0.95), 0)}  " +
 					"cell reads k p50 ${f(percentile(reads, 0.5), 0)} p95 ${f(percentile(reads, 0.95), 0)}",
 			)
+			targetScore(done, out)
 			// Planned cost against the replay for trips that needed one plan: how well the planner's cost model predicts.
 			val single = done.filter { it.plans.size == 1 && it.directs == 0 && it.firstPlanTicks > 0.0 }
 			out.appendLine(
@@ -122,10 +123,37 @@ internal object BenchReport {
 		}
 	}
 
+	/**
+	 * The bot's target score ([de.xclipsen.ircbridge.hideonleaf.HideonleafTargetScore]) against the replayed travel of
+	 * the trips onto a shulker's block (trip ticks without mana waits, which the score adds on its own): a mean error
+	 * near 0 means a planned candidate, a direct one and an estimated one compare fairly. The estimate is set against
+	 * the travel plus the first plan's own latency (it includes the planning; pre-planned trips hide it).
+	 */
+	private fun targetScore(done: List<TripResult>, out: Appendable) {
+		val trips = done.filter { !it.targetEstimate.isNaN() }
+		if (trips.isEmpty()) return
+		fun travel(trip: TripResult) = trip.ticks - trip.manaWaitTicks
+		fun errors(selected: List<TripResult>, score: (TripResult) -> Double, real: (TripResult) -> Double): String {
+			val ratios = selected.map { score(it) / real(it) }
+			return "error mean ${f(mean(selected.map { score(it) - real(it) }), 2)} t, ratio median ${f(percentile(ratios, 0.5), 2)} " +
+				"(p10 ${f(percentile(ratios, 0.1), 2)}, p90 ${f(percentile(ratios, 0.9), 2)}, n=${selected.size})"
+		}
+		val direct = trips.filter { !it.targetDirect.isNaN() && it.teleports == 1 && it.walks == 0 }
+		val estimated = trips.filter { it.targetDirect.isNaN() }
+		val planned = trips.filter { !it.firstPlanTravel.isNaN() && it.plans.size == 1 }
+		val hopError = estimated.map { (it.estimatedHops - it.teleports).toDouble() }
+		out.appendLine(
+			"   target score against the replayed travel: direct ${errors(direct, { it.targetDirect }, ::travel)}  " +
+				"estimate ${errors(estimated, { it.targetEstimate }, { travel(it) + it.firstPlanLatency })}, " +
+				"hops estimated-real mean ${f(mean(hopError), 2)}  plan ${errors(planned, { it.firstPlanTravel }, ::travel)}",
+		)
+	}
+
 	fun tripsCsv(rows: List<BenchRow>, out: Writer) {
 		out.appendLine(
 			"pass,case,kind,distance,config,success,failure,ticks,plans,partials,teleports,ethers,aotvs,directs,walks,walk_blocks," +
-				"aim_failures,off_plan,unsafe,mana_wait,planning,first_plan_ticks,plan_wall_ms,plan_cpu_ms,plan_alloc_kib,expanded,cell_reads",
+				"aim_failures,off_plan,unsafe,mana_wait,planning,first_plan_ticks,plan_wall_ms,plan_cpu_ms,plan_alloc_kib,expanded,cell_reads," +
+					"target_estimate,estimated_hops,target_direct,first_plan_travel,first_plan_latency,target_distance,first_plan_surcharge,start_cell",
 		)
 		for (row in rows) {
 			val t = row.trip
@@ -135,7 +163,8 @@ internal object BenchReport {
 					t.teleports, t.ethers, t.transmissions, t.directs, t.walks, f(t.walkBlocks, 2), t.aimFailures, t.offPlanLandings, t.unsafe,
 					f(t.manaWaitTicks, 2), f(t.planningTicks, 2), f(t.firstPlanTicks, 2), f(t.plans.sumOf { it.wallNs } / 1.0E6, 3),
 					f(t.plans.sumOf { it.cpuNs } / 1.0E6, 3), f(t.plans.sumOf { it.allocatedBytes } / 1024.0, 1), t.plans.sumOf { it.plan.expanded },
-					t.plans.sumOf { it.cellReads },
+					t.plans.sumOf { it.cellReads }, f(t.targetEstimate, 2), t.estimatedHops, f(t.targetDirect, 2), f(t.firstPlanTravel, 2),
+					f(t.firstPlanLatency, 2), f(t.targetDistance, 2), f(t.firstPlanSurcharge, 2), t.case.startCell,
 				).joinToString(","),
 			)
 		}

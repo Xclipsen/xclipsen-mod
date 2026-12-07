@@ -84,8 +84,9 @@ class HideonleafVariationTest {
 		assertTrue(HideonleafTargetScore.keptAgainst(200.0, 200.0))
 		assertTrue(HideonleafTargetScore.keptAgainst(240.0, 200.0))
 		assertTrue(!HideonleafTargetScore.keptAgainst(290.0, 200.0))
-		// Small scores: the absolute 40-tick floor keeps them.
-		assertTrue(HideonleafTargetScore.keptAgainst(50.0, 20.0))
+		// Small scores: the floor of one estimated hop (about 11 ticks) keeps them, a full hop more does not.
+		assertTrue(HideonleafTargetScore.keptAgainst(30.0, 20.0))
+		assertTrue(!HideonleafTargetScore.keptAgainst(32.0, 20.0))
 		val random = Random(11)
 		repeat(5_000) {
 			val raw = DoubleArray(4) { 15.0 + random.nextDouble() * 300.0 }

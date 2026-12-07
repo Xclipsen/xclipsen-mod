@@ -10,6 +10,8 @@ import de.xclipsen.ircbridge.hideonleaf.HideonleafPlanRequest
 import de.xclipsen.ircbridge.hideonleaf.HideonleafRays
 import de.xclipsen.ircbridge.hideonleaf.HideonleafStep
 import de.xclipsen.ircbridge.hideonleaf.HideonleafStepKind
+import de.xclipsen.ircbridge.hideonleaf.HideonleafTargetScore
+import de.xclipsen.ircbridge.hideonleaf.HideonleafTiming
 import it.unimi.dsi.fastutil.longs.Long2IntOpenHashMap
 import it.unimi.dsi.fastutil.longs.LongOpenHashSet
 import net.minecraft.core.BlockPos
@@ -87,6 +89,19 @@ internal class TripResult(
 	/** Hops whose camera was pre-turned to their own aim in flight, and those of them that kept it (no second settle). */
 	val preTurnHops: Int,
 	val preTurnKept: Int,
+	/**
+	 * What the bot's target choice ([HideonleafTargetScore]) would have scored this trip's travel as from its start
+	 * (etherwarp-onto goals only, else NaN): the estimate and its hop count, the direct etherwarp (NaN without a direct
+	 * aim), the first plan's travel (NaN unless complete), and the first plan's own latency (hidden when pre-planned);
+	 * the score's own distance (feet to the block's top, not the case's horizontal one) and the first plan's mana surcharge.
+	 */
+	val targetEstimate: Double,
+	val estimatedHops: Int,
+	val targetDirect: Double,
+	val firstPlanTravel: Double,
+	val firstPlanLatency: Double,
+	val targetDistance: Double,
+	val firstPlanSurcharge: Double,
 )
 
 /**
@@ -208,6 +223,9 @@ internal class BenchExecutor(
 		private val edgeFailures = Long2IntOpenHashMap()
 		private val samples = ArrayList<PlanSample>()
 		private var firstPlanTicks = Double.NaN
+		private var firstPlanTravel = Double.NaN
+		private var firstPlanLatency = Double.NaN
+		private var firstPlanSurcharge = Double.NaN
 		private var teleports = 0
 		private var ethers = 0
 		private var transmissions = 0
@@ -241,13 +259,18 @@ internal class BenchExecutor(
 				)
 				val sample = measure(planner, request)
 				samples += sample
+				val latency = timing.selectTicks + sample.cpuNs / NANOS_PER_TICK + timing.callbackTicks
 				if (samples.size > 1 || !preplanned) {
-					val latency = timing.selectTicks + sample.cpuNs / NANOS_PER_TICK + timing.callbackTicks
 					planning += latency
 					now += latency
 				}
 				val plan = sample.plan
-				if (firstPlanTicks.isNaN()) firstPlanTicks = plan.ticks
+				if (firstPlanTicks.isNaN()) {
+					firstPlanTicks = plan.ticks
+					firstPlanLatency = latency
+					firstPlanSurcharge = plan.manaSurchargeTicks
+					if (plan.complete) firstPlanTravel = HideonleafTargetScore.planTravel(plan)
+				}
 				if (plan.steps.isEmpty()) return finish(false, "no path")
 				if (!plan.complete) partials++
 				stepFrom = request.start
@@ -692,8 +715,29 @@ internal class BenchExecutor(
 		private fun finish(success: Boolean, failure: String): TripResult = TripResult(
 			case, success, failure, now, firstPlanTicks, samples, teleports, ethers, transmissions, directs, walks, walkBlocks,
 			aimFailures, offPlan, unsafe, manaWait, planning, partials, aimTicks, clickTicks, flightTicks, walkTicks, replayTotals,
-			preTurnHops, preTurnKept,
+			preTurnHops, preTurnKept, targetScore[0], targetScore[1].toInt(), targetScore[2], firstPlanTravel, firstPlanLatency,
+			targetScore[3], firstPlanSurcharge,
 		)
+
+		/**
+		 * The bot's target score of this trip from its start ([HideonleafTargetScore.evaluate] at Look Speed 1): the
+		 * estimate, its hop count, the direct etherwarp (NaN without a direct aim) and the distance; all NaN unless the
+		 * goal is an etherwarp onto a shulker's block.
+		 */
+		private val targetScore: DoubleArray = run {
+			if (!etherOnto) return@run doubleArrayOf(Double.NaN, Double.NaN, Double.NaN, Double.NaN)
+			val gx = BlockPos.getX(goalGround) + 0.5
+			val gy = BlockPos.getY(goalGround) + 1.0
+			val gz = BlockPos.getZ(goalGround) + 0.5
+			val distance = sqrt((x - gx) * (x - gx) + (y - gy) * (y - gy) + (z - gz) * (z - gz))
+			val eyeY = y + EtherwarpRays.SNEAK_EYE_HEIGHT
+			val towards = EtherwarpRays.rotationTo(x, eyeY, z, gx, gy, gz)
+			val estimate = HideonleafTargetScore.estimateTicks(distance, HideonleafTiming.angle(yaw, pitch, towards[0], towards[1]), 1.0, true, etherRange)
+			val hops = HideonleafTargetScore.estimatedHops(distance, etherRange, true).toDouble()
+			val aim = if (distance <= etherRange + DIRECT_RANGE_SLACK) EtherwarpRays.aimAt(cells, x, eyeY, z, goalGround, etherRange) else null
+			val direct = aim?.let { HideonleafTargetScore.directTicks(HideonleafTiming.angle(yaw, pitch, it[0], it[1]), 1.0) } ?: Double.NaN
+			doubleArrayOf(estimate, hops, direct, distance)
+		}
 	}
 
 	companion object {
@@ -707,7 +751,8 @@ internal class BenchExecutor(
 		const val MAX_TRIP_TICKS = 1200.0
 		const val MAX_PLANS = 8
 
-		/** Bot constants (HideonleafBot). */
+		/** Bot constants (HideonleafBot, HideonleafTargetScore). */
+		private const val DIRECT_RANGE_SLACK = 1.5
 		private const val DIRECT_ROBUST_BLOCKS = 0.2
 		private const val DIRECT_ROBUST_MAX_DEG = 0.5f
 		private val DIRECT_OFFSETS = arrayOf(floatArrayOf(1.0f, 0.0f), floatArrayOf(-1.0f, 0.0f), floatArrayOf(0.0f, 1.0f), floatArrayOf(0.0f, -1.0f))
