@@ -64,6 +64,23 @@ internal object BenchReport {
 					"flight ${f(mean(done.map { it.flightTicks }))}  walk ${f(mean(done.map { it.walkTicks }))}  planning ${f(mean(done.map { it.planningTicks }))}  " +
 					"mana ${f(mean(done.map { it.manaWaitTicks }))}  other ${f(mean(other))}",
 			)
+			// Where the walk runs really went (BenchWalkReplay), under each version of the walk rules; all trips.
+			val replay = Array(BenchWalkReplay.Rules.entries.size) { BenchWalkReplay.Totals() }
+			for (trip in trips) for (rules in BenchWalkReplay.Rules.entries) replay[rules.ordinal].add(trip.walkReplay[rules.ordinal])
+			val timedWalks = trips.sumOf { it.walks }
+			for (rules in BenchWalkReplay.Rules.entries) {
+				val t = replay[rules.ordinal]
+				if (t.runs == 0) continue
+				out.appendLine(
+					"   coast replay ${rules.name.lowercase()}: ${t.runs} walks (${t.cells} cells, ${t.turns} turns)  " +
+						"unchecked columns ${f(100.0 * t.unchecked / t.cells, 2)}/100 cells in ${t.uncheckedRuns} walks  " +
+						"no ground ${t.unsupportedTicks} ticks in ${t.unsupportedRuns} walks  " +
+						"turn drift mean ${f(t.driftSum / t.turnRuns.coerceAtLeast(1), 2)} max ${f(t.maxDrift, 2)}  " +
+						"end coast mean ${f(t.endCoastSum / t.runs, 2)} max ${f(t.maxEndCoast, 2)}  " +
+						"${f(t.ticks.toDouble() / t.runs)} t/walk + ${f(t.restTicks.toDouble() / t.runs)} to rest (timed ${f(trips.sumOf { it.walkTicks } / timedWalks.coerceAtLeast(1))})  " +
+						"stalls ${t.stalls}",
+				)
+			}
 			val wall = plans.map { it.wallNs / 1.0E6 }
 			val cpu = plans.map { it.cpuNs / 1.0E6 }
 			val alloc = plans.map { it.allocatedBytes / 1024.0 }

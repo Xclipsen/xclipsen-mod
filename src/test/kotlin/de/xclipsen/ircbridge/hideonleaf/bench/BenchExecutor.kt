@@ -82,6 +82,8 @@ internal class TripResult(
 	val clickTicks: Double,
 	val flightTicks: Double,
 	val walkTicks: Double,
+	/** Coast replay of the walk runs per [BenchWalkReplay.Rules] (by ordinal); the timing above does not use it. */
+	val walkReplay: Array<BenchWalkReplay.Totals>,
 )
 
 /**
@@ -91,7 +93,8 @@ internal class TripResult(
  * 2 ticks after the previous click), settle, sneak, mana waits, the teleport latency, falls after transmissions, walk
  * runs, and a replan (with its planning latency) whenever a plan ends early, a landing is off plan or no aim is found.
  * Every landing is checked independently for safety (standable, dry, no shulker, no void beside a transmission landing,
- * no fall beyond [MAX_FALL]).
+ * no fall beyond [MAX_FALL]). Every walk run is also replayed tick by tick under each version of the bot's walk rules
+ * ([BenchWalkReplay]), to count where the feet leave the columns the planner checked.
  */
 internal class BenchExecutor(
 	terrain: BenchTerrain,
@@ -101,6 +104,7 @@ internal class BenchExecutor(
 ) {
 	private val cells = terrain.view()
 	private val plannerCells = terrain.view()
+	private val walkReplay = BenchWalkReplay(terrain.view(), timing.movementSpeed)
 	private val threads = ManagementFactory.getThreadMXBean() as com.sun.management.ThreadMXBean
 
 	/** The request the bot builds (HideonleafBot.buildPlanRequest) with Hypixel's numbers for this benchmark. */
@@ -164,6 +168,9 @@ internal class BenchExecutor(
 		private val preplanned: Boolean,
 	) {
 		private val random = java.util.Random(seed)
+		/** Camera seeds of the walk replays: their own stream, so the replay changes nothing else of the trip. */
+		private val replaySeeds = java.util.Random(seed xor REPLAY_SEED_SALT)
+		private val replayTotals = Array(BenchWalkReplay.Rules.entries.size) { BenchWalkReplay.Totals() }
 		private val goal = case.goal
 		private val etherOnto = goal.kind == HideonleafGoal.Kind.ETHER_ONTO
 		private val goalGround = case.goalGround
@@ -554,6 +561,7 @@ internal class BenchExecutor(
 				pz = tz + 0.5
 				py = ty
 			}
+			replayWalk(steps, from, until)
 			val run = timing.walk(length)
 			now += run[0] + ups * timing.jumpTicks + drops * timing.dropTicksPerBlock
 			walkTicks += now - walkStart
@@ -568,6 +576,16 @@ internal class BenchExecutor(
 			stepFrom = steps[until - 1].to
 			moveToCell(steps[until - 1].to)
 			return true
+		}
+
+		/** [BenchWalkReplay] of the walk run over steps [from] until [until] from the current feet, once per rule set. */
+		private fun replayWalk(steps: List<HideonleafStep>, from: Int, until: Int) {
+			val path = (from until until).map { steps[it].to }
+			val walkPitch = steps.getOrNull(until)?.takeIf { it.kind != HideonleafStepKind.WALK }?.pitch ?: pitch
+			val cameraSeed = replaySeeds.nextLong()
+			for (rules in BenchWalkReplay.Rules.entries) {
+				replayTotals[rules.ordinal].add(walkReplay.replay(path, cell, x, z, yaw, pitch, walkPitch, cameraSeed, rules))
+			}
 		}
 
 		// ── Bookkeeping ────────────────────────────────────────────────
@@ -609,7 +627,7 @@ internal class BenchExecutor(
 
 		private fun finish(success: Boolean, failure: String): TripResult = TripResult(
 			case, success, failure, now, firstPlanTicks, samples, teleports, ethers, transmissions, directs, walks, walkBlocks,
-			aimFailures, offPlan, unsafe, manaWait, planning, partials, aimTicks, clickTicks, flightTicks, walkTicks,
+			aimFailures, offPlan, unsafe, manaWait, planning, partials, aimTicks, clickTicks, flightTicks, walkTicks, replayTotals,
 		)
 	}
 
@@ -637,6 +655,7 @@ internal class BenchExecutor(
 		private const val CORRECT_MAX_DISTANCE = 2.0
 		private const val WALK_TURN_LIMIT = 50.0f
 		private const val WALK_TURN_SHARE = 0.5
+		private const val REPLAY_SEED_SALT = 0x5741_4C4B_5245_504CL
 
 		/** Longest fall the planner may plan after a teleport (HideonleafPathPlanner MAX_TELEPORT_FALL). */
 		private const val MAX_FALL = 3
