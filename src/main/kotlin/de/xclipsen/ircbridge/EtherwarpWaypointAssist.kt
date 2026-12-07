@@ -5,6 +5,7 @@ import de.xclipsen.ircbridge.automation.AutomationInput
 import de.xclipsen.ircbridge.automation.EtherwarpRays
 import de.xclipsen.ircbridge.automation.HumanRotation
 import de.xclipsen.ircbridge.hideonleaf.HideonleafBot
+import de.xclipsen.ircbridge.hideonleaf.HideonleafStopCause
 import net.minecraft.ChatFormatting
 import net.minecraft.client.Minecraft
 import net.minecraft.client.player.LocalPlayer
@@ -96,7 +97,7 @@ object EtherwarpWaypointAssist {
 			return
 		}
 		if (HideonleafBot.isRunning) {
-			HideonleafBot.stop("paused by the etherwarp waypoint keybind")
+			HideonleafBot.stop("paused by the etherwarp waypoint keybind", HideonleafStopCause.USER)
 			feedback("Hideonleaf bot paused for the etherwarp; start it again when you want.", ChatFormatting.YELLOW)
 		}
 		target = next

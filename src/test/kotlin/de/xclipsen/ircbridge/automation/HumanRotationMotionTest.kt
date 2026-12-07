@@ -2,6 +2,7 @@ package de.xclipsen.ircbridge.automation
 
 import kotlin.math.abs
 import kotlin.math.hypot
+import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -9,7 +10,7 @@ import kotlin.test.assertTrue
 
 /**
  * The camera pursuit: continuous speed through retargets (no restart from rest, no spike), the speed cap, precise aims
- * that land exactly, and the same motion at any frame rate.
+ * that land exactly, the same motion at any frame rate, and the look speed factor.
  */
 class HumanRotationMotionTest {
 	private var now = 0L
@@ -29,6 +30,7 @@ class HumanRotationMotionTest {
 	fun reset() {
 		HumanRotation.clear()
 		HumanRotation.seed(7L)
+		HumanRotation.speedFactor = 1.0
 		now = 1_000_000_000L
 		yaw = 0.0f
 		pitch = 0.0f
@@ -63,6 +65,11 @@ class HumanRotationMotionTest {
 			lastVelocityPitch = velocityPitch
 			if (until()) return
 		}
+	}
+
+	@AfterTest
+	fun restoreSpeed() {
+		HumanRotation.speedFactor = 1.0
 	}
 
 	private fun settled() = HumanRotation.settledOn(yaw, pitch)
@@ -193,5 +200,51 @@ class HumanRotationMotionTest {
 		run(1.0 / fps)
 		val after = hypot(lastVelocityYaw, lastVelocityPitch)
 		assertTrue(abs(after - before) < 120.0, "speed $before -> $after deg/s when the aim became loose")
+	}
+
+	@Test
+	fun `the look speed scales the turn time and the turn still lands exactly`() {
+		val factors = doubleArrayOf(0.5, 1.0, 1.5)
+		val took = DoubleArray(factors.size)
+		for ((index, factor) in factors.withIndex()) {
+			reset()
+			HumanRotation.speedFactor = factor
+			aim(90.0f, 20.0f, overshoot = false)
+			run(4.0) { settled() }
+			assertTrue(settled(), "settled at look speed $factor")
+			assertEquals(90.0f, yaw)
+			assertEquals(20.0f, pitch)
+			assertTrue(maxSpeed <= 900.0 * factor + 1.0E-6, "peak speed $maxSpeed deg/s at look speed $factor")
+			took[index] = elapsed
+		}
+		assertTrue(took[0] / took[1] in 1.8..2.2, "half speed took ${took[0]} s against ${took[1]} s")
+		assertTrue(took[1] / took[2] in 1.35..1.65, "1.5x speed took ${took[2]} s against ${took[1]} s")
+	}
+
+	@Test
+	fun `a precise settle onto a shifted target lands exactly at any look speed`() {
+		for (factor in doubleArrayOf(0.5, 1.5)) {
+			reset()
+			HumanRotation.speedFactor = factor
+			aim(40.0f, 5.0f, overshoot = false)
+			run(2.0) { HumanRotation.isSettling }
+			assertTrue(HumanRotation.isSettling, "the settle started at look speed $factor")
+			repeat(3) { i ->
+				aim(40.3f + i * 0.2f, 5.2f)
+				run(0.01 / factor)
+			}
+			run(2.0) { settled() }
+			assertTrue(settled(), "settled at look speed $factor")
+			assertEquals(40.7f, yaw)
+			assertEquals(5.2f, pitch)
+		}
+	}
+
+	@Test
+	fun `an invalid look speed falls back to the normal speed`() {
+		HumanRotation.speedFactor = Double.NaN
+		assertEquals(1.0, HumanRotation.speedFactor)
+		HumanRotation.speedFactor = 100.0
+		assertTrue(HumanRotation.speedFactor in 1.5..4.0, "clamped to ${HumanRotation.speedFactor}")
 	}
 }
