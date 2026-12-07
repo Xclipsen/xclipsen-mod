@@ -234,6 +234,18 @@ object HideonleafBot {
 	private var carrySneak = false
 	/** Per-hop seed of the varied aim point (etherwarp face point, transmission offset); stable across re-aims of one hop. */
 	private var aimSeed = 1L
+	/**
+	 * The rotation the in-flight pre-turn sent the camera to ([preTurnNextHop]): [preTurnStep]'s own varied aim from the
+	 * expected landing, drawn with [preTurnSeed] (the seed that hop then keeps), or with [preTurnStep] null the direct
+	 * etherwarp aim. The hop keeps it instead of a fresh aim when it passes the click's check ([adoptPreTurnAim]).
+	 */
+	private var preTurnAim = false
+	private var preTurnYaw = 0.0f
+	private var preTurnPitch = 0.0f
+	private var preTurnSeed = 1L
+	private var preTurnStep: HideonleafStep? = null
+	/** This hop's first aim tries the pre-turned rotation before a fresh one ([adoptPreTurnAim]). */
+	private var adoptPreTurn = false
 
 	// Entry and escape.
 	private var enterStartTick = 0L
@@ -1889,6 +1901,7 @@ object HideonleafBot {
 	) {
 		discardPrePlan("new plan requested")
 		preTurnedDirect = false
+		preTurnAim = false
 		val request = buildPlanRequest(player, aotv, goal, budgetMs, heuristicWeight)
 		val start = request.start
 		pendingRequest = request
@@ -2401,7 +2414,10 @@ object HideonleafBot {
 		aimValid = false
 		settledTicks = 0
 		settleTarget = settleTicksFor(next.kind)
-		aimSeed = Random.nextLong() or 1L
+		// The camera already turned to this hop's aim (or to the direct etherwarp) in flight: try that rotation first,
+		// with the seed it was drawn with, so a re-aim from a shifted position varies the same way.
+		adoptPreTurn = preTurnAim && (preTurnStep === next || (preTurnStep == null && after == AfterTeleport.ENTER))
+		aimSeed = if (adoptPreTurn) preTurnSeed else Random.nextLong() or 1L
 		preTurned = false
 		directPending = false
 		directHold = false
@@ -2488,7 +2504,9 @@ object HideonleafBot {
 		// recompute when the position changed since.
 		if (aimValid && (abs(player.x - aimFromX) > 0.05 || abs(player.y - aimFromY) > 0.05 || abs(player.z - aimFromZ) > 0.05)) aimValid = false
 		if (!aimValid) {
-			if (!computeAim(player, current, aotv)) {
+			val preTurnCandidate = adoptPreTurn
+			val kept = adoptPreTurnAim(player, current, aotv)
+			if (!kept && !computeAim(player, current, aotv)) {
 				if (correctIntoFromCell(player)) return
 				if (!stable) return
 				HideonleafDebug.log {
@@ -2510,7 +2528,7 @@ object HideonleafBot {
 				"AIM ${current.kind} target=${HideonleafDebug.cell(current.target)} aim=${HideonleafDebug.rot(aimYaw, aimPitch)} " +
 					"planned=${HideonleafDebug.rot(current.yaw, current.pitch)} from ${HideonleafDebug.xyz(player.x, player.y, player.z)} " +
 					"cam=${HideonleafDebug.rot(player.yRot, player.xRot)} stable=$stable settle=${settleTarget}t " +
-					"preTurned=$preTurned carriedSneak=$carrySneak sentShift=${player.lastSentInput.shift()}"
+					"preTurn=${if (kept) "kept" else if (preTurnCandidate) "fresh" else "none"} carriedSneak=$carrySneak sentShift=${player.lastSentInput.shift()}"
 			}
 			aimValid = true
 			aimFromX = player.x
@@ -2551,6 +2569,7 @@ object HideonleafBot {
 		// The next hop is another etherwarp: keep sneaking through the landing instead of releasing and re-pressing.
 		carrySneak = ether && afterTeleport == AfterTeleport.CONTINUE_PLAN && planSteps.getOrNull(planIndex)?.kind == HideonleafStepKind.ETHER
 		preTurned = false
+		preTurnAim = false
 		setState(State.TELEPORT_WAIT, "clicked ${current.kind} after ${stateTicks}t (settle ${settleTarget}t${if (carrySneak) ", sneak carried" else ""})")
 	}
 
@@ -2614,10 +2633,8 @@ object HideonleafBot {
 		}
 		val expected = current.landing ?: return false
 		// First a small per-hop offset from the planned rotation (no two hops share its exact angles), then the grid.
-		val random = java.util.Random(aimSeed)
-		val jitterYaw = (random.nextFloat() - 0.5f) * 2.0f * AOTV_AIM_JITTER
-		val jitterPitch = (random.nextFloat() - 0.5f) * 2.0f * AOTV_AIM_JITTER * 0.7f
-		if (tryTransmissionAim(cells, player, current.yaw + jitterYaw, current.pitch + jitterPitch, expected, aotv)) return true
+		val varied = variedTransmissionAim(current, aimSeed)
+		if (tryTransmissionAim(cells, player, varied[0], varied[1], expected, aotv)) return true
 		for (yawOffset in AIM_OFFSETS) {
 			for (pitchOffset in AIM_OFFSETS) {
 				if (tryTransmissionAim(cells, player, current.yaw + yawOffset, current.pitch + pitchOffset, expected, aotv)) return true
@@ -2637,18 +2654,44 @@ object HideonleafBot {
 		return true
 	}
 
-	private fun validateCurrentAim(player: LocalPlayer, current: HideonleafStep, aotv: HideonleafItems.Aotv): Boolean {
+	/** The planned transmission rotation plus the small per-hop offset [seed] draws (computeAim's first try). */
+	private fun variedTransmissionAim(current: HideonleafStep, seed: Long): FloatArray {
+		val random = java.util.Random(seed)
+		val jitterYaw = (random.nextFloat() - 0.5f) * 2.0f * AOTV_AIM_JITTER
+		val jitterPitch = (random.nextFloat() - 0.5f) * 2.0f * AOTV_AIM_JITTER * 0.7f
+		return floatArrayOf(current.yaw + jitterYaw, (current.pitch + jitterPitch).coerceIn(-90.0f, 90.0f))
+	}
+
+	/**
+	 * The camera already turned to this hop's aim while the teleport before it flew ([preTurnNextHop]): keep that
+	 * rotation when it passes the click's own check from where the feet are now ([aimPasses]), so the camera settles
+	 * once instead of a second time on a fresh aim. Tried once per hop; the click still checks the real camera rotation.
+	 */
+	private fun adoptPreTurnAim(player: LocalPlayer, current: HideonleafStep, aotv: HideonleafItems.Aotv): Boolean {
+		if (!adoptPreTurn) return false
+		adoptPreTurn = false
+		if (!aimPasses(player, current, aotv, preTurnYaw, preTurnPitch)) return false
+		aimYaw = preTurnYaw
+		aimPitch = preTurnPitch
+		return true
+	}
+
+	private fun validateCurrentAim(player: LocalPlayer, current: HideonleafStep, aotv: HideonleafItems.Aotv): Boolean =
+		aimPasses(player, current, aotv, player.yRot, player.xRot)
+
+	/** The click-time check of [yaw]/[pitch] from the live feet: the etherwarp hits the target block, the transmission lands as planned. */
+	private fun aimPasses(player: LocalPlayer, current: HideonleafStep, aotv: HideonleafItems.Aotv, yaw: Float, pitch: Float): Boolean {
 		val level = Minecraft.getInstance().level ?: return false
 		val cells = EtherwarpRays.levelCells(level)
 		if (current.kind == HideonleafStepKind.ETHER) {
-			val direction = EtherwarpRays.look(player.yRot, player.xRot)
+			val direction = EtherwarpRays.look(yaw, pitch)
 			val hit = EtherwarpRays.etherwarpTarget(
 				cells, player.x, player.y + EtherwarpRays.SNEAK_EYE_HEIGHT, player.z,
 				direction[0], direction[1], direction[2], aotv.etherwarpRange,
 			)
 			return hit == current.target
 		}
-		val landing = predictTransmission(cells, player, player.yRot, player.xRot, aotv) ?: return false
+		val landing = predictTransmission(cells, player, yaw, pitch, aotv) ?: return false
 		val expected = current.landing ?: return true
 		return closeTo(landing, expected, AOTV_LANDING_TOLERANCE)
 	}
@@ -2771,9 +2814,10 @@ object HideonleafBot {
 	}
 
 	/**
-	 * While the clicked teleport is in flight, turns the camera towards the next hop's planned aim, so only a small
-	 * correction is left after the landing. Starts [PRETURN_DELAY_TICKS] after the click left the client (the use
-	 * packet carries the click rotation; the turn reaches the server only in later movement packets).
+	 * While the clicked teleport is in flight, turns the camera to the next hop's own aim (the varied point its landing
+	 * would pick, see [plannedPreTurnAim]), so the landing can keep it ([adoptPreTurnAim]) and click without a second
+	 * settle. Starts [PRETURN_DELAY_TICKS] after the click left the client (the use packet carries the click rotation;
+	 * the turn reaches the server only in later movement packets).
 	 */
 	private fun preTurnNextHop(player: LocalPlayer) {
 		if (preTurned || afterTeleport != AfterTeleport.CONTINUE_PLAN) return
@@ -2781,10 +2825,12 @@ object HideonleafBot {
 		preTurned = true
 		val next = planSteps.getOrNull(planIndex) ?: return
 		if (next.kind == HideonleafStepKind.WALK) return
-		val direct = directPreTurnAim(player)
+		val seed = Random.nextLong() or 1L
+		val direct = directPreTurnAim(player, seed)
 		if (direct != null) {
 			// The landing should see the shulker's block: turn there right away, not to the hop that would follow.
 			preTurnedDirect = true
+			rememberPreTurn(null, direct, seed)
 			HumanRotation.setTarget(player, direct[0], direct[1])
 			HideonleafDebug.log {
 				"PRETURN direct to the shulker's block ${HideonleafDebug.rot(direct[0], direct[1])} instead of hop ${planIndex + 1}/${planSteps.size} " +
@@ -2792,22 +2838,63 @@ object HideonleafBot {
 			}
 			return
 		}
-		HumanRotation.setTarget(player, next.yaw, next.pitch)
+		val aim = plannedPreTurnAim(player, next, seed)
+		rememberPreTurn(next, aim, seed)
+		HumanRotation.setTarget(player, aim[0], aim[1])
 		HideonleafDebug.log {
-			"PRETURN to hop ${planIndex + 1}/${planSteps.size} ${next.kind} planned=${HideonleafDebug.rot(next.yaw, next.pitch)} " +
-				"from cam=${HideonleafDebug.rot(player.yRot, player.xRot)} +${HideonleafDebug.tick - clickTick}t after the click (sneak carried=$carrySneak)"
+			"PRETURN to hop ${planIndex + 1}/${planSteps.size} ${next.kind} aim=${HideonleafDebug.rot(aim[0], aim[1])} " +
+				"planned=${HideonleafDebug.rot(next.yaw, next.pitch)} from cam=${HideonleafDebug.rot(player.yRot, player.xRot)} " +
+				"+${HideonleafDebug.tick - clickTick}t after the click (sneak carried=$carrySneak)"
 		}
 	}
 
-	/** Direct etherwarp aim from the expected landing of the teleport in flight, or null (see [directAim]). */
-	private fun directPreTurnAim(player: LocalPlayer): FloatArray? {
+	private fun rememberPreTurn(next: HideonleafStep?, aim: FloatArray, seed: Long) {
+		preTurnAim = true
+		preTurnStep = next
+		preTurnYaw = aim[0]
+		preTurnPitch = aim[1]
+		preTurnSeed = seed
+	}
+
+	/**
+	 * [next]'s aim as its landing would compute it ([computeAim] with [seed]) from the expected landing of the teleport
+	 * in flight: the varied etherwarp point, or the planned transmission rotation with its per-hop offset; the planned
+	 * rotation where no etherwarp aim is found from there.
+	 */
+	private fun plannedPreTurnAim(player: LocalPlayer, next: HideonleafStep, seed: Long): FloatArray {
+		if (next.kind == HideonleafStepKind.AOTV) return variedTransmissionAim(next, seed)
+		val planned = floatArrayOf(next.yaw, next.pitch)
+		val landing = step ?: return planned
+		val aotv = HideonleafItems.findAotv(player) ?: return planned
+		val level = Minecraft.getInstance().level ?: return planned
+		val cells = EtherwarpRays.levelCells(level)
+		val feet = landingEstimate(cells, landing)
+		return EtherwarpRays.aimAt(cells, feet[0], feet[1] + EtherwarpRays.SNEAK_EYE_HEIGHT, feet[2], next.target, aotv.etherwarpRange, seed) ?: planned
+	}
+
+	/** Feet position [step] should land at: an etherwarp's cell centre, a transmission's planned landing over its settled cell. */
+	private fun landingEstimate(cells: WarpCells, step: HideonleafStep): DoubleArray {
+		val feetY = HideonleafRays.feetY(cells, step.to)
+		val landing = step.landing
+		if (step.kind == HideonleafStepKind.AOTV && landing != null) return doubleArrayOf(landing[0], feetY, landing[2])
+		return doubleArrayOf(BlockPos.getX(step.to) + 0.5, feetY, BlockPos.getZ(step.to) + 0.5)
+	}
+
+	/**
+	 * Direct etherwarp aim from the expected landing of the teleport in flight, or null (see [directAim]): the varied
+	 * point the direct hop's own aim picks with [seed] ([computeAim]), so its landing can keep it.
+	 */
+	private fun directPreTurnAim(player: LocalPlayer, seed: Long): FloatArray? {
 		val current = currentTarget() ?: return null
 		val landing = step ?: return null
 		val aotv = HideonleafItems.findAotv(player) ?: return null
 		val level = Minecraft.getInstance().level ?: return null
 		val cells = EtherwarpRays.levelCells(level)
 		val feetY = HideonleafRays.feetY(cells, landing.to)
-		return directAim(cells, landing.to, BlockPos.getX(landing.to) + 0.5, feetY, BlockPos.getZ(landing.to) + 0.5, current, aotv, "pre-turn")
+		val x = BlockPos.getX(landing.to) + 0.5
+		val z = BlockPos.getZ(landing.to) + 0.5
+		val aim = directAim(cells, landing.to, x, feetY, z, current, aotv, "pre-turn") ?: return null
+		return EtherwarpRays.aimAt(cells, x, feetY + EtherwarpRays.SNEAK_EYE_HEIGHT, z, current.ground, aotv.etherwarpRange, seed) ?: aim
 	}
 
 	/**

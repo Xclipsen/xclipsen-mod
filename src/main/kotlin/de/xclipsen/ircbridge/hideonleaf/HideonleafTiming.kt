@@ -33,8 +33,11 @@ internal object HideonleafTiming {
 	const val PRETURN_OVERLAP = TELEPORT_LATENCY + GROUND - PRETURN_DELAY
 
 	/**
-	 * The fresh aim on a landing (a varied point on the target face) differs a little from the pre-turned planned
-	 * rotation: one precise re-settle of the camera, the shortest turn [HumanRotation] makes.
+	 * The shortest precise turn [HumanRotation] makes: one settle onto an aim a fraction of a degree away. The planner
+	 * charges it at least once per hop after a teleport. The bot no longer re-settles there (it pre-turns to the hop's
+	 * own aim and keeps it when it passes the click's check, 98 to 99.7 % of pre-turned hops in the benchmark), but
+	 * charging 0 instead shortened no benchmark trip (38.0 ticks either way) and let the variation's route noise grow
+	 * the search by 8 % at variation 1; it stays as an allowance for the turn a typical hop has left after its landing.
 	 */
 	const val CORRECTION = 2.97
 

@@ -36,7 +36,9 @@ model (`HideonleafTiming`), how both are measured offline and in a headless clie
 A* over standing cells in two modes:
 
 - **Rest** nodes: the start and every teleport landing. The camera points where the teleport was clicked, and most
-  of the turn to the next hop happens during the teleport (the bot pre-turns 2 ticks after the click).
+  of the turn to the next hop happens during the teleport: 2 ticks after the click the bot turns to the next hop's
+  own varied aim, computed from the expected landing with the seed that hop keeps, and the landing keeps that
+  rotation when it passes the click's own check from where the feet are (else it aims afresh, one more settle).
 - **Moving** nodes: cells reached by walking. The next teleport waits for the feet to come to rest (8 ticks); the
   camera turns meanwhile. A moving node is not created where the resting node of the same cell is already cheaper by
   a walk start-up (dominance). At Speed 350 the run coasts on about a block after forward is released (further when
@@ -95,7 +97,7 @@ independently of any planner.
 | Etherwarp / transmission click after the camera settled | 0.89 / 1.89 | bot settle ticks + human extra tick |
 | Sneak before an etherwarp that does not follow one | 1.0 | next movement packet |
 | Camera turn of x degrees | 0 (none), 2.97 (any), 5.0 (45°), 8.0 (90°), 11.5 (180°) | `HumanRotation` at 60 fps, 24 seeds; ÷ look speed |
-| Re-settle on the fresh aim after a pre-turned teleport | 2.97 | shortest precise turn |
+| At least this much aim delay per hop after a teleport | 2.97 | shortest precise turn; kept as an allowance (see below) |
 | Walk | distance ÷ (1.3 · 0.98 / 0.454 · speed): ~1 block/tick at Speed 350; ×3 in water | sprint physics; speed is the attribute without the sprint modifier |
 | Walk start-up / coast to rest | 2 / 8 | ground physics at speed 0.35 |
 | Jump up / drop down per block | 2 / 0.5 | |
@@ -105,10 +107,14 @@ independently of any planner.
 Edge costs:
 
 - **Etherwarp** from a rest node: `max(correction, turn(angle) − 3.8)` (the pre-turn hides 3.8 ticks of the turn) +
-  click + latency + ground + mana + route noise. From a moving node the aim waits for rest:
+  click + latency + ground + mana + route noise. The bot no longer re-settles after a pre-turned teleport (it keeps
+  the pre-turned aim, 98–99.7 % of hops in the benchmark), but pricing that floor at 0 shortened no benchmark trip
+  (38.0 ticks either way) and made the search's size depend more on the variation's route noise (+8 % expansions at
+  variation 1 against 0, beyond what `noiseCompensation` offsets); the 2.97 stays as an allowance for the turn a
+  typical hop has left. From a moving node the aim waits for rest:
   `max(8, turn(yaw angle))`. From the start: the full turn from the request's camera rotation (45° when unknown).
-- **Goal shot**: like an etherwarp, but a robust aim (the bot's direct check accepts it from four offsets) needs no
-  re-settle, and it carries no route noise.
+- **Goal shot**: like an etherwarp, but a robust aim (the bot's direct check accepts it from four offsets) gets no
+  floor, and it carries no route noise.
 - **Transmission**: aim as above + click + latency + fall + ground + mana + route noise.
 - **Walk**: per cell from the node's position; from a rest node add the start-up and half of any camera turn beyond 50°
   before forward is held.
@@ -118,8 +124,8 @@ Edge costs:
   Without known mana only the flat price applies.
 
 Known gaps: the cost of correcting into the planned cell after an off-centre landing, aim failures and the
-transmission landing spread are not priced (the replay shows them as "other"); the bot always re-settles on a fresh
-aim after a teleport (about 3 ticks per hop), even when the pre-turned rotation would already hit. An etherwarp the
+transmission landing spread are not priced (the replay shows them as "other"), nor is the rare second settle of a
+pre-turned hop whose kept aim fails its check from the real landing (0.3–1.8 % of them). An etherwarp the
 aim check rejects also discards the dearer offers that reached its node before it (the node can still be reached
 from nodes expanded later); checking every offer at once would cost far more than the 1.1 % failures lose.
 

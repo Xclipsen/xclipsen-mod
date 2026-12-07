@@ -64,6 +64,11 @@ internal object BenchReport {
 					"flight ${f(mean(done.map { it.flightTicks }))}  walk ${f(mean(done.map { it.walkTicks }))}  planning ${f(mean(done.map { it.planningTicks }))}  " +
 					"mana ${f(mean(done.map { it.manaWaitTicks }))}  other ${f(mean(other))}",
 			)
+			val preTurned = trips.sumOf { it.preTurnHops }
+			out.appendLine(
+				"   pre-turned hops ${f(preTurned.toDouble() / trips.size, 2)}/trip, kept the pre-turned aim (no second settle) " +
+					"${f(100.0 * trips.sumOf { it.preTurnKept } / preTurned.coerceAtLeast(1))} %",
+			)
 			// Where the walk runs really went (BenchWalkReplay), under each version of the walk rules; all trips.
 			val replay = Array(BenchWalkReplay.Rules.entries.size) { BenchWalkReplay.Totals() }
 			for (trip in trips) for (rules in BenchWalkReplay.Rules.entries) replay[rules.ordinal].add(trip.walkReplay[rules.ordinal])

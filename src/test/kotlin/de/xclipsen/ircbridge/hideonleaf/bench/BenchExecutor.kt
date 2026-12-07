@@ -84,13 +84,17 @@ internal class TripResult(
 	val walkTicks: Double,
 	/** Coast replay of the walk runs per [BenchWalkReplay.Rules] (by ordinal); the timing above does not use it. */
 	val walkReplay: Array<BenchWalkReplay.Totals>,
+	/** Hops whose camera was pre-turned to their own aim in flight, and those of them that kept it (no second settle). */
+	val preTurnHops: Int,
+	val preTurnKept: Int,
 )
 
 /**
  * Replays plans the way `HideonleafBot` executes them and times the trip with [BenchTiming]: the direct etherwarp check
  * at rest before every hop, fresh aims from the real position (etherwarp: `aimAt` with a per-hop seed; transmission: the
  * planned rotation with jitter, then the ±2/±4° grid, landing within 0.5 of the planned one), the camera turn (pre-turned
- * 2 ticks after the previous click), settle, sneak, mana waits, the teleport latency, falls after transmissions, walk
+ * 2 ticks after the previous click to the hop's own aim from the expected landing, kept when it passes the click check
+ * from the real landing, else one more settle on a fresh aim), settle, sneak, mana waits, the teleport latency, falls after transmissions, walk
  * runs, and a replan (with its planning latency) whenever a plan ends early, a landing is off plan or no aim is found.
  * Every landing is checked independently for safety (standable, dry, no shulker, no void beside a transmission landing,
  * no fall beyond [MAX_FALL]). Every walk run is also replayed tick by tick under each version of the bot's walk rules
@@ -194,6 +198,11 @@ internal class BenchExecutor(
 		private var preTurnFromPitch = 0.0f
 		private var preTurnYaw = 0.0f
 		private var preTurnPitch = 0.0f
+		/** The hop the pre-turn aimed for (null: the direct etherwarp) and the aim seed that hop keeps. */
+		private var preTurnStep: HideonleafStep? = null
+		private var preTurnSeed = 1L
+		private var preTurnHops = 0
+		private var preTurnKept = 0
 
 		private val banned = LongOpenHashSet()
 		private val edgeFailures = Long2IntOpenHashMap()
@@ -312,7 +321,14 @@ internal class BenchExecutor(
 		}
 
 		private fun tryDirect(): Boolean {
-			val aim = directAim(cell, x, y, z) ?: return false
+			directAim(cell, x, y, z) ?: return false
+			// The bot's direct hop (tryDirectEther, then computeAim): it keeps a direct pre-turn's rotation that still hits
+			// the block from here, else it aims at a varied point of its own.
+			val preTurned = !preTurnStart.isNaN() && preTurnStep == null
+			val aimSeed = if (preTurned) preTurnSeed else random.nextLong() or 1L
+			val aim = keptPreTurn(preTurned) { etherHits(goalGround, preTurnYaw, preTurnPitch) }
+				?: EtherwarpRays.aimAt(cells, x, y + EtherwarpRays.SNEAK_EYE_HEIGHT, z, goalGround, etherRange, aimSeed)
+				?: return false
 			val aimTime = max(now, restAt)
 			var ready = turnDone(aim[0], aim[1], aimTime)
 			if (!carrySneak) ready = max(ready, aimTime + timing.sneakTicks)
@@ -337,10 +353,12 @@ internal class BenchExecutor(
 
 		private fun teleport(step: HideonleafStep, next: HideonleafStep?): Int {
 			val ether = step.kind == HideonleafStepKind.ETHER
-			val aimSeed = random.nextLong() or 1L
+			// The camera was pre-turned to this hop's own aim: keep it if it passes the click check from here (adoptPreTurnAim).
+			val preTurned = !preTurnStart.isNaN() && preTurnStep === step
+			val aimSeed = if (preTurned) preTurnSeed else random.nextLong() or 1L
 			// The bot aims (and turns the camera) while the feet still coast after a walk; only the click waits for rest.
 			var aimTime = now
-			var aim = computeAim(step, aimSeed)
+			var aim = keptPreTurn(preTurned) { aimPasses(step, preTurnYaw, preTurnPitch) } ?: computeAim(step, aimSeed)
 			if (aim == null) {
 				// correctIntoFromCell: step back into the planned from-cell with sneaking WASD, then aim again.
 				val from = stepFrom
@@ -453,16 +471,43 @@ internal class BenchExecutor(
 				return EtherwarpRays.aimAt(cells, x, y + EtherwarpRays.SNEAK_EYE_HEIGHT, z, step.target, etherRange, aimSeed)
 			}
 			val expected = step.landing ?: return null
-			val jitter = java.util.Random(aimSeed)
-			val jitterYaw = (jitter.nextFloat() - 0.5f) * 2.0f * AOTV_AIM_JITTER
-			val jitterPitch = (jitter.nextFloat() - 0.5f) * 2.0f * AOTV_AIM_JITTER * 0.7f
-			transmissionAim(step.yaw + jitterYaw, step.pitch + jitterPitch, expected)?.let { return it }
+			val varied = variedTransmissionAim(step, aimSeed)
+			transmissionAim(varied[0], varied[1], expected)?.let { return it }
 			for (yawOffset in AIM_OFFSETS) {
 				for (pitchOffset in AIM_OFFSETS) {
 					transmissionAim(step.yaw + yawOffset, step.pitch + pitchOffset, expected)?.let { return it }
 				}
 			}
 			return null
+		}
+
+		/** The bot's variedTransmissionAim: the planned rotation plus the per-hop offset [seed] draws. */
+		private fun variedTransmissionAim(step: HideonleafStep, seed: Long): FloatArray {
+			val jitter = java.util.Random(seed)
+			val jitterYaw = (jitter.nextFloat() - 0.5f) * 2.0f * AOTV_AIM_JITTER
+			val jitterPitch = (jitter.nextFloat() - 0.5f) * 2.0f * AOTV_AIM_JITTER * 0.7f
+			return floatArrayOf(step.yaw + jitterYaw, (step.pitch + jitterPitch).coerceIn(-90.0f, 90.0f))
+		}
+
+		/** The bot's click-time check (aimPasses) of [aimYaw]/[aimPitch] from the feet here. */
+		private fun aimPasses(step: HideonleafStep, aimYaw: Float, aimPitch: Float): Boolean {
+			if (step.kind == HideonleafStepKind.ETHER) return etherHits(step.target, aimYaw, aimPitch)
+			val expected = step.landing ?: return true
+			return transmissionAim(aimYaw, aimPitch, expected) != null
+		}
+
+		private fun etherHits(target: Long, aimYaw: Float, aimPitch: Float): Boolean {
+			val direction = EtherwarpRays.look(aimYaw, aimPitch)
+			return EtherwarpRays.etherwarpTarget(cells, x, y + EtherwarpRays.SNEAK_EYE_HEIGHT, z, direction[0], direction[1], direction[2], etherRange) == target
+		}
+
+		/** The pre-turned rotation when the hop was [preTurned] and it [passes]; counts the outcome. */
+		private inline fun keptPreTurn(preTurned: Boolean, passes: () -> Boolean): FloatArray? {
+			if (!preTurned) return null
+			preTurnHops++
+			if (!passes()) return null
+			preTurnKept++
+			return floatArrayOf(preTurnYaw, preTurnPitch)
 		}
 
 		private fun transmissionAim(aimYaw: Float, rawPitch: Float, expected: DoubleArray): FloatArray? {
@@ -488,19 +533,38 @@ internal class BenchExecutor(
 		}
 
 		/**
-		 * Pre-turn after a click (preTurnNextHop): from [PRETURN] ticks after it towards the next hop's planned
-		 * rotation, or straight to the direct etherwarp aim when the landing will see the shulker's block.
+		 * Pre-turn after a click (preTurnNextHop): from [PRETURN] ticks after it towards the next hop's own aim from
+		 * the expected landing (plannedPreTurnAim, with the seed that hop keeps), or straight to a varied direct
+		 * etherwarp aim when the landing will see the shulker's block.
 		 */
 		private fun preTurn(click: Double, next: HideonleafStep?, step: HideonleafStep) {
 			clearPreTurn()
 			if (next == null || next.kind == HideonleafStepKind.WALK) return
+			val seed = random.nextLong() or 1L
 			val feet = HideonleafRays.feetY(cells, step.to)
-			val direct = directAim(step.to, BlockPos.getX(step.to) + 0.5, feet, BlockPos.getZ(step.to) + 0.5)
+			val centerX = BlockPos.getX(step.to) + 0.5
+			val centerZ = BlockPos.getZ(step.to) + 0.5
+			val direct = directAim(step.to, centerX, feet, centerZ)?.let {
+				EtherwarpRays.aimAt(cells, centerX, feet + EtherwarpRays.SNEAK_EYE_HEIGHT, centerZ, goalGround, etherRange, seed) ?: it
+			}
+			val aim = direct ?: plannedPreTurnAim(step, next, feet, seed)
 			preTurnStart = click + timing.preTurnDelay
 			preTurnFromYaw = yaw
 			preTurnFromPitch = pitch
-			preTurnYaw = direct?.get(0) ?: next.yaw
-			preTurnPitch = direct?.get(1) ?: next.pitch
+			preTurnYaw = aim[0]
+			preTurnPitch = aim[1]
+			preTurnStep = if (direct != null) null else next
+			preTurnSeed = seed
+		}
+
+		/** The bot's plannedPreTurnAim: [next]'s aim with [seed] from where [step] should land (feet at [feetY]). */
+		private fun plannedPreTurnAim(step: HideonleafStep, next: HideonleafStep, feetY: Double, seed: Long): FloatArray {
+			if (next.kind == HideonleafStepKind.AOTV) return variedTransmissionAim(next, seed)
+			val landing = step.landing?.takeIf { step.kind == HideonleafStepKind.AOTV }
+			val landX = landing?.get(0) ?: (BlockPos.getX(step.to) + 0.5)
+			val landZ = landing?.get(2) ?: (BlockPos.getZ(step.to) + 0.5)
+			return EtherwarpRays.aimAt(cells, landX, feetY + EtherwarpRays.SNEAK_EYE_HEIGHT, landZ, next.target, etherRange, seed)
+				?: floatArrayOf(next.yaw, next.pitch)
 		}
 
 		private fun clearPreTurn() {
@@ -628,6 +692,7 @@ internal class BenchExecutor(
 		private fun finish(success: Boolean, failure: String): TripResult = TripResult(
 			case, success, failure, now, firstPlanTicks, samples, teleports, ethers, transmissions, directs, walks, walkBlocks,
 			aimFailures, offPlan, unsafe, manaWait, planning, partials, aimTicks, clickTicks, flightTicks, walkTicks, replayTotals,
+			preTurnHops, preTurnKept,
 		)
 	}
 
