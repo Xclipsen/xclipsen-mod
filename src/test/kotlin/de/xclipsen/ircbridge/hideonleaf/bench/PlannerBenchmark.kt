@@ -31,17 +31,18 @@ class PlannerBenchmark {
 
 	private val configs: List<BenchConfig> = listOf(
 		// The planner before the rewrite (weight 2, 400 ms) and the current one, at variation 0 and the default 0.5.
-		BenchConfig("legacy", legacy) { it.botRequest(heuristicWeight = LEGACY_WEIGHT) },
+		BenchConfig("legacy", legacy) { it.botRequest(budgetMs = LEGACY_BUDGET_MS, heuristicWeight = LEGACY_WEIGHT) },
 		BenchConfig("new", current),
-		BenchConfig("legacy-v05", legacy) { it.botRequest(heuristicWeight = LEGACY_WEIGHT, variation = 0.5) },
+		BenchConfig("legacy-v05", legacy) { it.botRequest(budgetMs = LEGACY_BUDGET_MS, heuristicWeight = LEGACY_WEIGHT, variation = 0.5) },
 		BenchConfig("new-v05", current) { it.botRequest(variation = 0.5) },
+		BenchConfig("new-v1", current) { it.botRequest(variation = 1.0) },
 		// Experiments: nearly unbounded searches with an unweighted heuristic (what better search alone gains).
 		BenchConfig("legacy-w1", legacy) { it.botRequest(budgetMs = 5_000L, heuristicWeight = 1.0) },
 		BenchConfig("new-w1", current) { it.botRequest(budgetMs = 5_000L, heuristicWeight = 1.0) },
 		BenchConfig("new-w15", current) { it.botRequest(heuristicWeight = 1.5) },
 		BenchConfig("new-w3", current) { it.botRequest(heuristicWeight = 3.0) },
 		BenchConfig("new-b150", current) { it.botRequest(budgetMs = 150L) },
-		BenchConfig("new-b250", current) { it.botRequest(budgetMs = 250L) },
+		BenchConfig("new-b400", current) { it.botRequest(budgetMs = LEGACY_BUDGET_MS) },
 	)
 
 	@Test
@@ -154,7 +155,8 @@ class PlannerBenchmark {
 	private fun preplanned(case: BenchCase): Boolean = case.kind == "hop"
 
 	private companion object {
-		/** The legacy planner's own default heuristic weight. */
+		/** The legacy planner's own default heuristic weight and budget. */
 		const val LEGACY_WEIGHT = 2.0
+		const val LEGACY_BUDGET_MS = 400L
 	}
 }

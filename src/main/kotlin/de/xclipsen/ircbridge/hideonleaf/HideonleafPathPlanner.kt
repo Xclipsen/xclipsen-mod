@@ -133,7 +133,11 @@ internal class HideonleafPlanRequest(
 	}
 
 	companion object {
-		const val DEFAULT_BUDGET_MS = 400L
+		/**
+		 * Search time limit. The benchmark's searches end at the goal in ~8 ms (p50); the few that run out of time
+		 * (5 %) were just as complete at 250 ms as at 400 ms (docs/hideonleaf-planner.md).
+		 */
+		const val DEFAULT_BUDGET_MS = 250L
 		const val DEFAULT_HEURISTIC_WEIGHT = 2.0
 
 		/** A hop without its click: the camera re-settle, the teleport latency and the grounding tick. */
@@ -217,8 +221,11 @@ internal object HideonleafPathPlanner {
 	/** Identity of a teleport edge: the from-cell and the etherwarp target block (or the transmission landing cell). */
 	fun edgeKey(from: Long, to: Long): Long = HashCommon.mix(from) * 31L + HashCommon.mix(to)
 
+	/** Search storage reused by every plan of a thread: in the game only the planner thread plans. */
+	private val arenas = ThreadLocal.withInitial(::HideonleafSearchArena)
+
 	fun plan(request: HideonleafPlanRequest, cells: WarpCells): HideonleafPlan {
-		val plan = HideonleafRouteSearch(request, cells, System.nanoTime()).run()
+		val plan = HideonleafRouteSearch(request, cells, System.nanoTime(), arenas.get()).run()
 		LOGGER.debug(
 			"Hideonleaf plan {}: complete={}, steps={}, expanded={}, {} ms",
 			plan.id, plan.complete, plan.steps.size, plan.expanded, plan.millis,

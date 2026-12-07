@@ -23,10 +23,7 @@ import de.xclipsen.ircbridge.hideonleaf.HideonleafTiming.WALK_START
 import de.xclipsen.ircbridge.hideonleaf.HideonleafTiming.WALK_TURN_LIMIT
 import de.xclipsen.ircbridge.hideonleaf.HideonleafTiming.WALK_TURN_SHARE
 import de.xclipsen.ircbridge.hideonleaf.HideonleafTiming.WATER_FACTOR
-import it.unimi.dsi.fastutil.longs.Long2DoubleOpenHashMap
-import it.unimi.dsi.fastutil.longs.Long2IntOpenHashMap
-import it.unimi.dsi.fastutil.longs.Long2LongOpenHashMap
-import it.unimi.dsi.fastutil.longs.LongArrayList
+import it.unimi.dsi.fastutil.ints.IntArrays
 import it.unimi.dsi.fastutil.longs.LongOpenHashSet
 import net.minecraft.core.BlockPos
 import kotlin.math.abs
@@ -55,6 +52,8 @@ internal class HideonleafRouteSearch(
 	private val request: HideonleafPlanRequest,
 	private val cells: WarpCells,
 	private val startedAt: Long,
+	/** Reused storage; [run] takes it over for the search (one search at a time per arena). */
+	private val arena: HideonleafSearchArena = HideonleafSearchArena(),
 ) {
 	private val goal = request.goal
 	private val blocked = request.blocked
@@ -84,9 +83,11 @@ internal class HideonleafRouteSearch(
 
 	/**
 	 * Heuristic ticks per block of remaining distance ([hopBound]): the cheapest hop over its farthest feet-to-feet
-	 * reach (etherwarp when allowed, else transmission), times the heuristic weight.
+	 * reach (etherwarp when allowed, else transmission), times the heuristic weight. The variation's route noise raises
+	 * every hop by half its share on average; the rate rises with it, so the search is as greedy at every variation as
+	 * at 0 (otherwise the noise would lower the effective weight and the search would expand more).
 	 */
-	private val hopRate = weight * if (allowEther) {
+	private val hopRate = weight * noiseCompensation(request.routeVariation) * if (allowEther) {
 		request.etherwarpCost / (request.etherRange + ETHER_REACH_SLACK)
 	} else {
 		request.transmissionCost / (request.aotvRange + AOTV_REACH_SLACK)
@@ -99,68 +100,68 @@ internal class HideonleafRouteSearch(
 	private var vantageZ = DoubleArray(0)
 	private var vantageMs = 0L
 
-	// ── Nodes: parallel primitive arrays indexed by node id ─────────────────
+	// ── Nodes: parallel primitive arrays indexed by node id, owned by the arena (bound in [run]) ──
 
-	private val restIndex = Long2IntOpenHashMap(INITIAL_NODES).apply { defaultReturnValue(-1) }
-	private val movingIndex = Long2IntOpenHashMap(INITIAL_NODES).apply { defaultReturnValue(-1) }
+	private val restIndex = arena.restIndex
+	private val movingIndex = arena.movingIndex
 	private var count = 0
-	private var pos = LongArray(INITIAL_NODES)
-	private var moving = BooleanArray(INITIAL_NODES)
-	private var g = DoubleArray(INITIAL_NODES)
-	private var h = DoubleArray(INITIAL_NODES)
-	private var parent = IntArray(INITIAL_NODES)
-	private var kind = ByteArray(INITIAL_NODES)
-	private var target = LongArray(INITIAL_NODES)
+	private var pos = arena.pos
+	private var moving = arena.moving
+	private var g = arena.g
+	private var h = arena.h
+	private var parent = arena.parent
+	private var kind = arena.kind
+	private var target = arena.target
 
 	/** Teleport-reached: the click rotation (where the camera is on landing). Walk-reached: the walk yaw, pitch NaN. */
-	private var yaw = FloatArray(INITIAL_NODES)
-	private var pitch = FloatArray(INITIAL_NODES)
+	private var yaw = arena.yaw
+	private var pitch = arena.pitch
 
 	/** Instant transmission: the predicted feet position right after the teleport, before falling. */
-	private var landX = DoubleArray(INITIAL_NODES)
-	private var landY = DoubleArray(INITIAL_NODES)
-	private var landZ = DoubleArray(INITIAL_NODES)
+	private var landX = arena.landX
+	private var landY = arena.landY
+	private var landZ = arena.landZ
 
 	/** Next expansion stage; a node is closed (its g and parent final) once stage 0 ran. */
-	private var stage = ByteArray(INITIAL_NODES)
-	private var closed = BooleanArray(INITIAL_NODES)
+	private var stage = arena.stage
+	private var closed = arena.closed
 
 	/** Whether the incoming etherwarp edge was confirmed with the bot's aim (walks and transmissions need none). */
-	private var verified = BooleanArray(INITIAL_NODES)
+	private var verified = arena.verified
 
 	/** Etherwarp landings the node's own rays offered: where there are many, its transmission fan is not cast. */
-	private var etherOffers = IntArray(INITIAL_NODES)
+	private var etherOffers = arena.etherOffers
 
 	/** Mana spent on the way to the node and the mana surcharge ticks included in its g. */
-	private var spent = IntArray(INITIAL_NODES)
-	private var surcharge = FloatArray(INITIAL_NODES)
+	private var spent = arena.spent
+	private var surcharge = arena.surcharge
 
 	// ── Open list: binary heap of (key, node, g at push, stage at push) with lazy deletion ──
 
 	private var heapSize = 0
-	private var heapNode = IntArray(INITIAL_NODES)
-	private var heapF = DoubleArray(INITIAL_NODES)
-	private var heapG = DoubleArray(INITIAL_NODES)
-	private var heapStage = ByteArray(INITIAL_NODES)
+	private var heapNode = arena.heapNode
+	private var heapF = arena.heapF
+	private var heapG = arena.heapG
+	private var heapStage = arena.heapStage
 
 	/** Per stage expansion: landing cells already offered, so a node gets one edge per landing. */
-	private val landings = LongOpenHashSet()
+	private val landings = arena.landings
 
 	/** Etherwarp target block -> safe landing cell or [EtherwarpRays.NONE]; many rays from many nodes share targets. */
-	private val landingCache = Long2LongOpenHashMap().apply { defaultReturnValue(UNCHECKED) }
+	private val landingCache = arena.landingCache
 
 	/** Cells whose etherwarp or transmission fan ran (see [covered]). */
-	private val etherFanned = LongOpenHashSet()
-	private val aotvFanned = LongOpenHashSet()
+	private val etherFanned = arena.etherFanned
+	private val aotvFanned = arena.aotvFanned
 	private var skippedFans = 0
 
 	/** Teleport edges that failed verification in this search (see [HideonleafPathPlanner.edgeKey]). */
-	private val failedEdges = LongOpenHashSet()
+	private val failedEdges = arena.failedEdges
 
-	/** This search's instant-transmission fan (yaw phase and pitch nudge from the route seed), as primitive arrays. */
-	private val aotvFanYaw: FloatArray
-	private val aotvFanPitch: FloatArray
-	private val aotvFanDir: DoubleArray
+	/** This search's instant-transmission fan (yaw phase and pitch nudge from the route seed); filled in [run]. */
+	private val aotvFanYaw = arena.aotvFanYaw
+	private val aotvFanPitch = arena.aotvFanPitch
+	private val aotvFanDir = arena.aotvFanDir
 
 	// Scratch, so the hot loops allocate nothing.
 	private val aim = FloatArray(2)
@@ -176,27 +177,39 @@ internal class HideonleafRouteSearch(
 	private var movingExpansions = 0
 	private var note = ""
 
-	init {
+	/** Runs the search once; the arena is this search's until it returns. */
+	fun run(): HideonleafPlan {
+		arena.begin()
+		try {
+			bindNodes()
+			bindHeap()
+			restIndex.defaultReturnValue(-1)
+			movingIndex.defaultReturnValue(-1)
+			landingCache.defaultReturnValue(UNCHECKED)
+			fillAotvFan()
+			return search()
+		} finally {
+			arena.end()
+		}
+	}
+
+	/** Lays out this search's transmission fan: the route seed turns its yaw phase and nudges its pitches. */
+	private fun fillAotvFan() {
 		val random = java.util.Random(request.routeSeed)
 		val yawPhase = random.nextFloat() * AOTV_FAN_YAW_STEP
 		val pitchOffset = (random.nextFloat() - 0.5f) * 2.0f * AOTV_FAN_PITCH_JITTER
-		val raysPerRow = (360.0f / AOTV_FAN_YAW_STEP).toInt()
-		val total = 1 + AOTV_FAN_PITCHES.size * raysPerRow
-		aotvFanYaw = FloatArray(total)
-		aotvFanPitch = FloatArray(total)
-		aotvFanDir = DoubleArray(total * 3)
 		// Never exactly straight up: a hand does not stop on -90.0.
 		aotvFanYaw[0] = random.nextFloat() * 360.0f - 180.0f
 		aotvFanPitch[0] = AOTV_UP_PITCH_MIN + random.nextFloat() * (AOTV_UP_PITCH_MAX - AOTV_UP_PITCH_MIN)
 		var index = 1
 		for (basePitch in AOTV_FAN_PITCHES) {
-			for (column in 0 until raysPerRow) {
+			for (column in 0 until AOTV_FAN_COLUMNS) {
 				aotvFanYaw[index] = -180.0f + yawPhase + column * AOTV_FAN_YAW_STEP
 				aotvFanPitch[index] = basePitch + pitchOffset
 				index++
 			}
 		}
-		for (i in 0 until total) {
+		for (i in 0 until AOTV_FAN_RAYS) {
 			EtherwarpRays.lookInto(aotvFanYaw[i], aotvFanPitch[i], look)
 			aotvFanDir[i * 3] = look[0]
 			aotvFanDir[i * 3 + 1] = look[1]
@@ -204,7 +217,7 @@ internal class HideonleafRouteSearch(
 		}
 	}
 
-	fun run(): HideonleafPlan {
+	private fun search(): HideonleafPlan {
 		// A direct shot from the exact start eye needs no search at all.
 		if (etherOnto && allowEther && !isBanned(request.start, goalTarget) &&
 			EtherwarpRays.aimAtInto(
@@ -420,9 +433,9 @@ internal class HideonleafRouteSearch(
 		val originY = goal.y + (if (goalInfo.top > 0.0) min(goalInfo.top, 1.0) else 1.0) + 1.0E-3
 		val originZ = goalCenterZ
 		val maxLength = request.etherRange - 1.0
-		val seen = LongOpenHashSet()
-		val candidates = LongArrayList()
-		val candidateFeet = Long2DoubleOpenHashMap()
+		val seen = arena.vantageSeen
+		val candidates = arena.vantageCandidates
+		val candidateFeet = arena.vantageFeet
 		for (ray in VANTAGE_RAYS) {
 			var lastX = Int.MIN_VALUE
 			var lastY = Int.MIN_VALUE
@@ -454,16 +467,21 @@ internal class HideonleafRouteSearch(
 			if (candidates.size >= MAX_VANTAGE_CANDIDATES) break
 		}
 		// Nearest to the start first.
-		val order = candidates.toLongArray()
-		val distances = DoubleArray(order.size) { distance(order[it], request.start) }
-		val indices = IntArray(order.size) { it }
-		it.unimi.dsi.fastutil.ints.IntArrays.quickSort(indices) { a, b -> distances[a].compareTo(distances[b]) }
-		val accepted = LongArrayList()
+		val size = candidates.size
+		arena.ensureVantageCapacity(size)
+		val distances = arena.vantageDistance
+		val indices = arena.vantageOrder
+		for (i in 0 until size) {
+			distances[i] = distance(candidates.getLong(i), request.start)
+			indices[i] = i
+		}
+		IntArrays.quickSort(indices, 0, size) { a, b -> distances[a].compareTo(distances[b]) }
+		val accepted = arena.vantageAccepted
 		var checks = 0
-		for (i in indices) {
+		for (k in 0 until size) {
 			if (accepted.size >= MAX_VANTAGES || checks >= MAX_VANTAGE_CHECKS) break
 			checks++
-			val cell = order[i]
+			val cell = candidates.getLong(indices[k])
 			val eyeY = candidateFeet.get(cell) + EtherwarpRays.SNEAK_EYE_HEIGHT
 			if (EtherwarpRays.aimAtInto(cells, BlockPos.getX(cell) + 0.5, eyeY, BlockPos.getZ(cell) + 0.5, goalTarget, request.etherRange, 0L, aim, look)) {
 				accepted.add(cell)
@@ -914,6 +932,13 @@ internal class HideonleafRouteSearch(
 		g[node] = Double.MAX_VALUE
 		h[node] = heuristic(cell, isMoving)
 		parent[node] = -1
+		kind[node] = WALK_KIND
+		target[node] = EtherwarpRays.NONE
+		yaw[node] = Float.NaN
+		pitch[node] = Float.NaN
+		landX[node] = Double.NaN
+		landY[node] = Double.NaN
+		landZ[node] = Double.NaN
 		stage[node] = 0
 		closed[node] = false
 		verified[node] = false
@@ -925,25 +950,36 @@ internal class HideonleafRouteSearch(
 	}
 
 	private fun growNodes() {
-		val size = pos.size * 2
-		pos = pos.copyOf(size)
-		moving = moving.copyOf(size)
-		g = g.copyOf(size)
-		h = h.copyOf(size)
-		parent = parent.copyOf(size)
-		kind = kind.copyOf(size)
-		target = target.copyOf(size)
-		yaw = yaw.copyOf(size)
-		pitch = pitch.copyOf(size)
-		landX = landX.copyOf(size)
-		landY = landY.copyOf(size)
-		landZ = landZ.copyOf(size)
-		stage = stage.copyOf(size)
-		closed = closed.copyOf(size)
-		verified = verified.copyOf(size)
-		spent = spent.copyOf(size)
-		surcharge = surcharge.copyOf(size)
-		etherOffers = etherOffers.copyOf(size)
+		arena.growNodes()
+		bindNodes()
+	}
+
+	private fun bindNodes() {
+		pos = arena.pos
+		moving = arena.moving
+		g = arena.g
+		h = arena.h
+		parent = arena.parent
+		kind = arena.kind
+		target = arena.target
+		yaw = arena.yaw
+		pitch = arena.pitch
+		landX = arena.landX
+		landY = arena.landY
+		landZ = arena.landZ
+		stage = arena.stage
+		closed = arena.closed
+		verified = arena.verified
+		spent = arena.spent
+		surcharge = arena.surcharge
+		etherOffers = arena.etherOffers
+	}
+
+	private fun bindHeap() {
+		heapNode = arena.heapNode
+		heapF = arena.heapF
+		heapG = arena.heapG
+		heapStage = arena.heapStage
 	}
 
 	/** Heap order: lower key first, deeper (higher g) first on ties so equal-key plateaus resolve towards the goal. */
@@ -951,11 +987,8 @@ internal class HideonleafRouteSearch(
 
 	private fun push(node: Int, f: Double, gAtPush: Double, atStage: Int) {
 		if (heapSize == heapNode.size) {
-			val size = heapNode.size * 2
-			heapNode = heapNode.copyOf(size)
-			heapF = heapF.copyOf(size)
-			heapG = heapG.copyOf(size)
-			heapStage = heapStage.copyOf(size)
+			arena.growHeap()
+			bindHeap()
 		}
 		var i = heapSize++
 		while (i > 0) {
@@ -1104,6 +1137,13 @@ internal class HideonleafRouteSearch(
 	}
 
 	companion object {
+		/**
+		 * Factor on the heuristic's hop cost that keeps its weight against the noisy edge costs: mean hop cost with the
+		 * route noise of [variation] over that at variation 0 (1 at 0, 1.06 at 0.5, 1.12 at 1).
+		 */
+		fun noiseCompensation(variation: Double): Double =
+			(1.0 + HideonleafVariation.routeNoiseShare(variation) / 2.0) / (1.0 + HideonleafVariation.routeNoiseShare(0.0) / 2.0)
+
 		const val STAGE_NEAR = 0
 		const val STAGE_ETHER_FAN = 1
 		const val STAGE_AOTV_FAN = 2
@@ -1152,7 +1192,6 @@ internal class HideonleafRouteSearch(
 		private const val FAN_COVER = 1
 		private const val MAX_STAGE_EXPANSIONS = 30_000
 		private const val MAX_NODES = 400_000
-		private const val INITIAL_NODES = 4096
 		private const val PRUNE_MIN_DISTANCE = 10.0
 		private const val PRUNE_MAX_PITCH = 65.0f
 		private const val PRUNE_MIN_DOT = 0.17
@@ -1222,5 +1261,10 @@ internal class HideonleafRouteSearch(
 		private const val AOTV_UP_PITCH_MIN = -89.5f
 		private const val AOTV_UP_PITCH_MAX = -87.5f
 		private val AOTV_FAN_PITCHES = floatArrayOf(-70.0f, -50.0f, -32.0f, -16.0f, -4.0f, 10.0f, 28.0f, 50.0f)
+		private val AOTV_FAN_COLUMNS = (360.0f / AOTV_FAN_YAW_STEP).toInt()
+
+		/** Rays in the transmission fan: the "hop up" ray and one per yaw column and pitch row. */
+		@JvmField
+		internal val AOTV_FAN_RAYS = 1 + AOTV_FAN_PITCHES.size * AOTV_FAN_COLUMNS
 	}
 }
