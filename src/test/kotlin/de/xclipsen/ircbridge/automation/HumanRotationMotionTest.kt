@@ -245,6 +245,37 @@ class HumanRotationMotionTest {
 		HumanRotation.speedFactor = Double.NaN
 		assertEquals(1.0, HumanRotation.speedFactor)
 		HumanRotation.speedFactor = 100.0
-		assertTrue(HumanRotation.speedFactor in 1.5..4.0, "clamped to ${HumanRotation.speedFactor}")
+		assertEquals(2.0, HumanRotation.speedFactor)
+	}
+
+	@Test
+	fun `a look speed set during a move applies to that move as if set before it`() {
+		HumanRotation.speedFactor = 2.0
+		aim(90.0f, 20.0f, overshoot = false)
+		run(0.06)
+		val setBeforeYaw = yaw
+		val setBeforePitch = pitch
+		reset()
+		aim(90.0f, 20.0f, overshoot = false)
+		HumanRotation.speedFactor = 2.0
+		run(0.06)
+		assertEquals(setBeforeYaw, yaw)
+		assertEquals(setBeforePitch, pitch)
+		assertTrue(abs(90.0f - yaw) > 1.0f, "still turning at $yaw: the comparison is mid-move")
+	}
+
+	@Test
+	fun `setting the same look speed again changes nothing`() {
+		aim(90.0f, 20.0f, overshoot = false)
+		run(14.0 / fps)
+		val straightYaw = yaw
+		val straightPitch = pitch
+		reset()
+		aim(90.0f, 20.0f, overshoot = false)
+		run(7.0 / fps)
+		HumanRotation.speedFactor = 1.0
+		run(7.0 / fps)
+		assertEquals(straightYaw, yaw)
+		assertEquals(straightPitch, pitch)
 	}
 }

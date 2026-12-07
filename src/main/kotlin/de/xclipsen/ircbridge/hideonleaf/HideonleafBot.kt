@@ -321,18 +321,25 @@ object HideonleafBot {
 	private var fightShardSeen = false
 	private val bulletDistances = HashMap<Int, Double>()
 	private val bulletReceding = HashMap<Int, Int>()
-	private val bulletClickTicks = HashMap<Int, Long>()
+	/** Clicks of each bullet's current approach and when it may be clicked again ([bulletReclickLock]). */
+	private val reclicks = HideonleafIntercept.Reclicks(BULLET_RECLICK_TICKS)
+	/** The last queued bullet click and the last-click time before it: taken back when the game drops it ([forgetDroppedBulletClick]). */
+	private var bulletClickQueued: HideonleafIntercept.Reclicks.Click? = null
+	private var bulletClickQueuedPreviousMs = 0L
 	/** Blocks each tracked bullet came closer to the eyes last tick. */
 	private val bulletClosing = HashMap<Int, Double>()
+	/** Consecutive ticks each tracked bullet's motion flew at another player ([fliesAtOther]; see [skipAtOther]). */
+	private val atOtherTicks = HashMap<Int, Int>()
 	/** Bullet the fight look is watching, or -1: a started watch is kept until that bullet is no longer incoming. */
 	private var watchedBulletId = -1
 	private var bulletClicks = 0
 	// Foreign bullets: our shulker shooting at another player closer to it (see [updateIntercept], [tickFightIntercept]).
 	/**
 	 * Throws of the fight's shulker among the tracked bullets: seen within [FOREIGN_BULLET_ORIGIN_RADIUS] of it (Hypixel
-	 * reuses one bullet for the whole rally, so a bullet back at the shell is a new throw), chased or lost in this throw.
+	 * reuses one bullet for the whole rally, so a bullet back at the shell is a new throw; away again only beyond
+	 * [FOREIGN_BULLET_LEAVE_RADIUS]), chased or lost in this throw.
 	 */
-	private val throws = HideonleafIntercept.Throws(FOREIGN_BULLET_ORIGIN_RADIUS)
+	private val throws = HideonleafIntercept.Throws(FOREIGN_BULLET_ORIGIN_RADIUS, FOREIGN_BULLET_LEAVE_RADIUS)
 	/** Consecutive ticks each bullet has looked foreign ([HideonleafIntercept.foreignMotion]). */
 	private val foreignTicks = HashMap<Int, Int>()
 	/** The foreign bullet being chased, or -1; the player it flies to (entity id) and when the chase began. */
@@ -342,9 +349,16 @@ object HideonleafBot {
 	/** The chase has pressed a movement key at all, and in the last tick (a stop then coasts out sneaking). */
 	private var interceptWalked = false
 	private var interceptKeys = false
-	/** Latched like [approachSneak]: once near a ledge or drop, or stopped at its stand point, the chase stays sneaking. */
+	/**
+	 * Latched like [approachSneak]: once near a ledge or drop, or stopped by the shulker limit, the chase stays sneaking
+	 * (and plans at the sneak speed).
+	 */
 	private var interceptSneak = false
-	/** The chase stopped at its stand point: it walks again only for one beyond [FIGHT_INTERCEPT_REWALK_RADIUS]. */
+	/**
+	 * The chase stopped at its stand point: it holds the sneak, walks again only for one beyond
+	 * [FIGHT_INTERCEPT_REWALK_RADIUS] (sneaking, a short step) and at full speed again only for one beyond
+	 * [FIGHT_INTERCEPT_UNSNEAK_RADIUS] (unless [interceptSneak] latched).
+	 */
 	private var interceptStopped = false
 	/** Ticks in a row the chased bullet has not closed in on its player ([HideonleafIntercept.Course.OFF_COURSE]). */
 	private var interceptOffCourseTicks = 0
@@ -2440,7 +2454,7 @@ object HideonleafBot {
 			return
 		}
 		val manaBefore = HideonleafItems.currentMana()
-		if (!HideonleafInput.clickAotv(client)) return
+		if (!HideonleafInput.clickAotv(client, aotvClickGuard)) return
 		debugClick(player, aotv, ether, aimYaw, aimPitch, current.target, expectedLanding(current), manaBefore)
 		HideonleafTelemetry.onBotClick(player, aotv, ether, if (afterTeleport == AfterTeleport.ENTER) "direct" else if (scouting) "scout" else "hop", current.target, expectedLanding(current))
 		HideonleafItems.beginCostObservation(ether)
@@ -2968,7 +2982,7 @@ object HideonleafBot {
 			HideonleafInput.canClickThisTick() && player.inventory.selectedSlot == aotv.slot && aotvClickSafe(client, player, "escape")
 		) {
 			val manaBefore = HideonleafItems.currentMana()
-			if (HideonleafInput.clickAotv(client)) {
+			if (HideonleafInput.clickAotv(client, aotvClickGuard)) {
 				rememberClickedEscape(player, cells, feet, aotv, current, ether, landing)
 				escapeExpect = HideonleafEscape.standingFeet(cells, landing)
 				escapeExpectFall = escapeExpect?.let { landing[1] - it[1] } ?: 0.0
@@ -3769,6 +3783,12 @@ object HideonleafBot {
 			return
 		}
 		val now = HideonleafDebug.tick
+		if (fallClickTick >= 0 && HideonleafInput.lastDroppedClickTick == fallClickTick) {
+			// The click never went out (an entity came under the crosshair before it was consumed): no teleport to wait for,
+			// the aim is kept and clicked again once the crosshair is clear.
+			HideonleafDebug.log { "FALL click #$fallClicks dropped by the crosshair check when it was consumed; clicking again when clear" }
+			fallClickTick = -1L
+		}
 		if (fallClickTick >= 0) {
 			val since = now - fallClickTick
 			if (positionPackets != fallClickPackets) {
@@ -3832,7 +3852,7 @@ object HideonleafBot {
 			val hit = fallEtherHit(cells, player.x, player.y + EtherwarpRays.SNEAK_EYE_HEIGHT, player.z, player.yRot, player.xRot, aotv, blocked)
 			if (hit != EtherwarpRays.NONE) {
 				val manaBefore = HideonleafItems.currentMana()
-				if (HideonleafInput.clickAotv(client)) {
+				if (HideonleafInput.clickAotv(client, aotvClickGuard)) {
 					val cell = EtherwarpRays.etherwarpLanding(cells, hit)
 					val predicted = doubleArrayOf(BlockPos.getX(cell) + 0.5, HideonleafRays.feetY(cells, cell), BlockPos.getZ(cell) + 0.5)
 					fallClickTick = HideonleafDebug.tick
@@ -3912,7 +3932,7 @@ object HideonleafBot {
 			return
 		}
 		val manaBefore = HideonleafItems.currentMana()
-		if (!HideonleafInput.clickAotv(client)) return
+		if (!HideonleafInput.clickAotv(client, aotvClickGuard)) return
 		val predicted = predictTransmission(cells, player, player.yRot, player.xRot, aotv)
 		fallClickTick = HideonleafDebug.tick
 		fallClickPackets = positionPackets
@@ -3983,8 +4003,10 @@ object HideonleafBot {
 		fightClosedTicks = 0
 		bulletDistances.clear()
 		bulletReceding.clear()
-		bulletClickTicks.clear()
+		reclicks.clear()
+		bulletClickQueued = null
 		bulletClosing.clear()
+		atOtherTicks.clear()
 		watchedBulletId = -1
 		clearIntercept()
 		// Walk-in / step-back is decided once the player stands (an instant transmission can land mid-air).
@@ -4029,7 +4051,7 @@ object HideonleafBot {
 			}
 			return
 		}
-		val bullet = incomingBulletDistance(player, eye)
+		val bullet = incomingBulletDistance(eye)
 		if (bullet <= FIGHT_APPROACH_BULLET_STOP) {
 			endApproach(player, horizontal, "bullet ${HideonleafDebug.d2(bullet)} from the eyes")
 			return
@@ -4365,27 +4387,38 @@ object HideonleafBot {
 		return nearest
 	}
 
+	/** Eye distance of the nearest bullet flying at us ([bulletAtUs]); MAX_VALUE without one. */
+	private fun incomingBulletDistance(eye: Vec3): Double =
+		bulletAtUs(eye)?.let { eye.distanceTo(it.boundingBox.center) } ?: Double.MAX_VALUE
+
 	/**
-	 * Eye distance of the nearest bullet flying at us: its own motion closes in on the eyes ([FOREIGN_CLOSING_EPSILON])
-	 * and not at another player ([fliesAtOther]). A foreign bullet of a rally with a closer player, or one of another
-	 * shulker, does not count. MAX_VALUE without one.
+	 * The nearest tracked bullet other than [exceptId] that flies at us: its own motion closes in on the eyes
+	 * ([FOREIGN_CLOSING_EPSILON]) and it is not taken for one flying at another player ([skipAtOther]). Every bullet
+	 * counts, not only the clickable one [updateBullets] reports (a bullet clicked a moment ago still comes at us). A
+	 * foreign bullet of a rally with a closer player, or one of another shulker, does not. Null without one.
 	 */
-	private fun incomingBulletDistance(player: LocalPlayer, eye: Vec3): Double {
-		var nearest = Double.MAX_VALUE
+	private fun bulletAtUs(eye: Vec3, exceptId: Int = -1): ShulkerBullet? {
+		var nearest: ShulkerBullet? = null
+		var nearestDistance = BULLET_TRACK_DISTANCE
 		for (bullet in ShulkerTracerRenderer.bullets()) {
-			if (bullet.isRemoved || ownClosing(bullet, eye) <= FOREIGN_CLOSING_EPSILON || fliesAtOther(player, bullet)) continue
+			if (bullet.isRemoved || bullet.id == exceptId || ownClosing(bullet, eye) <= FOREIGN_CLOSING_EPSILON || skipAtOther(bullet, eye)) continue
 			val distance = eye.distanceTo(bullet.boundingBox.center)
-			if (distance < nearest) nearest = distance
+			if (distance <= nearestDistance) {
+				nearestDistance = distance
+				nearest = bullet
+			}
 		}
 		return nearest
 	}
 
 	/**
 	 * Holds the position (no planner, no teleports): swaps to hotbar slot 1 first, keeps the camera steadily on the
-	 * shulker and use-clicks (plain right click, no crosshair requirement) once per bullet approach when the incoming
-	 * bullet is as early as possible: more than [BULLET_MIN_SHULKER_DISTANCE] from the shulker and within
-	 * [BULLET_CLICK_REACH] of the eyes (see [bulletClickWait]). A bullet of the shulker flying to a player closer to it
-	 * is chased and clicked the same way ([updateIntercept]).
+	 * shulker and use-clicks (plain right click, no crosshair requirement) an incoming bullet as early as possible: more
+	 * than [BULLET_MIN_SHULKER_DISTANCE] from the shulker and within [BULLET_CLICK_REACH] of the eyes (see
+	 * [bulletClickWait]). A click that does not deflect it is repeated only once a deflect could have shown (the ping
+	 * plus [BULLET_DEFLECT_SHOW_TICKS], randomised; [bulletReclickLock]), and at most once per approach sooner when the
+	 * bullet would otherwise come too close ([BULLET_URGENT_DISTANCE]). A bullet of the shulker flying to a player closer
+	 * to it is chased and clicked the same way ([updateIntercept]).
 	 * Leaves only on win, close (re-engage), skip or loss.
 	 */
 	private fun tickFight(client: Minecraft, player: LocalPlayer) {
@@ -4445,9 +4478,9 @@ object HideonleafBot {
 			"FIGHT shulker ${shulker.id} open=$open peek=${HideonleafDebug.d2(shulker.getClientPeekAmount(1.0f).toDouble())} +${HideonleafDebug.tick - fightStartTick}t"
 		}
 		var incoming = updateBullets(player, eye, center)
-		val chase = updateIntercept(player, current, eye, center, incoming)
+		val chase = updateIntercept(player, current, eye, center)
 		// A bullet a chase just lost (the other player deflected it) is not clicked either, unless it flies at us.
-		if (incoming != null && lostToChase(player, incoming, center, eye)) incoming = null
+		if (incoming != null && lostToChase(incoming, center, eye)) incoming = null
 		// A hit on the player or a bullet missed from too far away closes the shulker and resets the rally. A chase keeps
 		// the fight open as well (its bullet may leave the tracking range on the way to the other player).
 		if (open || bulletDistances.isNotEmpty() || chase != null) fightClosedTicks = 0 else fightClosedTicks++
@@ -4513,12 +4546,13 @@ object HideonleafBot {
 		// shulker by itself; only a click too close to the shulker sends it through the shell.
 		val shulkerOff = angleOff(player, eye, center)
 		// A use click with a player or NPC under the crosshair interacts with them instead (Hypixel opens a profile or NPC
-		// menu, which stops the bot): skipped for the tick, as in [aotvClickSafe]. The bullet itself does not count.
-		val onEntity = crosshairEntity(client)?.takeUnless { it is ShulkerBullet }
+		// menu, which stops the bot): skipped for the tick, as in [aotvClickSafe]. The bullet itself does not count. The
+		// click goes out next tick with that tick's crosshair, so the same check runs again then ([bulletClickGuard]).
+		val onEntity = bulletClickGuard(client.hitResult)
 		val why = when {
 			shulkerDistance <= BULLET_MIN_SHULKER_DISTANCE -> "too close to the shulker (${HideonleafDebug.d2(shulkerDistance)})"
 			wait.isNotEmpty() -> wait
-			onEntity != null -> "${BuiltInRegistries.ENTITY_TYPE.getKey(onEntity.type).path} ${onEntity.id} under the crosshair"
+			onEntity != null -> onEntity
 			!HideonleafInput.canClickThisTick() -> "click not allowed this tick"
 			else -> null
 		}
@@ -4526,8 +4560,11 @@ object HideonleafBot {
 			HideonleafDebug.throttled("bulletWait") { "BULLET ${clicked.id} waiting: $why (eye ${HideonleafDebug.d2(eyeDistance)})" }
 			return
 		}
-		if (HideonleafInput.clickUse(client)) {
-			bulletClickTicks[clicked.id] = HideonleafDebug.tick
+		if (HideonleafInput.clickUse(client, bulletClickGuard)) {
+			val lock = bulletReclickLock(player)
+			val record = reclicks.onClick(clicked.id, HideonleafDebug.tick, lock)
+			bulletClickQueued = record
+			bulletClickQueuedPreviousMs = fightLastClickMs
 			bulletClicks++
 			fightClicks++
 			fightLastClickMs = System.currentTimeMillis()
@@ -4536,7 +4573,8 @@ object HideonleafBot {
 					"off=${HideonleafDebug.a1(angleOff(player, eye, bulletCenter))} deg (look-bullet) " +
 					"shulkerOff=${HideonleafDebug.a1(shulkerOff)} deg " +
 					"precise=${HumanRotation.isPrecise} slot=${player.inventory.selectedSlot + 1} held=${heldText(player)} " +
-					"cam=${HideonleafDebug.rot(player.yRot, player.xRot)} +${HideonleafDebug.tick - fightStartTick}t" +
+					"cam=${HideonleafDebug.rot(player.yRot, player.xRot)} +${HideonleafDebug.tick - fightStartTick}t " +
+					"reclick lock ${lock}t${if (record.urgent) " (urgent reclick)" else ""}" +
 					if (clicked === chase) " (foreign bullet, intercepted)" else ""
 			}
 			if (clicked === chase) endIntercept(player, current, "clicked")
@@ -4560,6 +4598,40 @@ object HideonleafBot {
 	}
 
 	/**
+	 * Ticks before a bullet clicked now may be clicked again ([HideonleafIntercept.reclickLockTicks]): no sooner than a
+	 * deflect could show, the round trip of the tab list's latency ([PING_FALLBACK_MS] while unknown) plus
+	 * [BULLET_DEFLECT_SHOW_TICKS], and at least [BULLET_RECLICK_TICKS], plus up to [BULLET_RECLICK_JITTER_TICKS] random
+	 * ticks.
+	 */
+	private fun bulletReclickLock(player: LocalPlayer): Int {
+		val ping = HideonleafIntercept.pingTicks(player.connection.getPlayerInfo(player.uuid)?.latency ?: -1, PING_FALLBACK_MS, PING_MAX_TICKS)
+		return HideonleafIntercept.reclickLockTicks(ping, BULLET_RECLICK_TICKS, BULLET_DEFLECT_SHOW_TICKS, Random.nextInt(BULLET_RECLICK_JITTER_TICKS + 1))
+	}
+
+	/**
+	 * The bullet click queued last tick was dropped when vanilla consumed it ([bulletClickGuard]: by then a player or NPC
+	 * lay under the fresh crosshair). It never went out: its bullet is not locked for a reclick (the next click may come
+	 * as soon as the crosshair is clear) and the click counters go back. A chase that ended with that click stays ended
+	 * (no walk for this throw again); its bullet is still clicked like any other once it approaches within reach.
+	 */
+	private fun forgetDroppedBulletClick() {
+		val queued = bulletClickQueued ?: return
+		if (HideonleafInput.lastDroppedClickTick == queued.tick) {
+			bulletClickQueued = null
+			reclicks.undo(queued)
+			bulletClicks--
+			fightClicks--
+			fightLastClickMs = bulletClickQueuedPreviousMs
+			HideonleafDebug.log {
+				"BULLET ${queued.id} click of +${queued.tick - fightStartTick}t dropped when consumed (an entity under the crosshair): not counted, may be clicked again"
+			}
+			return
+		}
+		// Consumed and sent (a pending one still waits for the key handling).
+		if (!HideonleafInput.hasPendingClick()) bulletClickQueued = null
+	}
+
+	/**
 	 * Foreign bullets: the shulker shoots at the nearest player, so with another player closer to it its bullets fly to
 	 * them and ours never come. Such a bullet is deflected by walking up to it and clicking it once it is in reach (from
 	 * any side, it flies back to the shulker); afterwards the shulker shoots at us again.
@@ -4569,22 +4641,23 @@ object HideonleafBot {
 	 * points more towards a real player closer to the shulker than us than towards us
 	 * ([HideonleafIntercept.foreignMotion], from its position delta: the bullet's target is not synced). A chase starts
 	 * only with the approach done, on the ground, and no bullet coming at us; one coming at us (by its own motion, not
-	 * just because we walk towards it) ends the chase, it has priority. Each throw is chased once; one without a
-	 * reachable point yet stays a candidate. A running chase also ends when its bullet turns back to the shulker (they
-	 * deflected it) or for [FOREIGN_BULLET_TICKS] ticks in a row no longer closes in on the other player (it passed them;
-	 * [HideonleafIntercept.chaseCourse]); that bullet is then not clicked until its next throw unless it flies at us
-	 * ([lostToChase]).
+	 * just because we walk towards it; any tracked bullet but the chased one, [bulletAtUs]) ends the chase, it has
+	 * priority. Each throw is chased once; one without a reachable point yet stays a candidate. A running chase also
+	 * ends when its bullet turns back to the shulker (they deflected it) or for [FOREIGN_BULLET_TICKS] ticks in a row no
+	 * longer closes in on the other player (it passed them; [HideonleafIntercept.chaseCourse]); that bullet is then not
+	 * clicked until its next throw unless it flies at us ([lostToChase]).
 	 *
 	 * Returns the bullet being chased, or null.
 	 */
-	private fun updateIntercept(player: LocalPlayer, current: Target, eye: Vec3, center: Vec3, incoming: ShulkerBullet?): ShulkerBullet? {
+	private fun updateIntercept(player: LocalPlayer, current: Target, eye: Vec3, center: Vec3): ShulkerBullet? {
 		if (!HideonleafMacroOptions.interceptBullets) {
 			// Intercept Bullets off: foreign bullets are neither detected nor chased (a chase running when it was switched off ends).
 			if (interceptBulletId != -1) endIntercept(player, current, "Intercept Bullets switched off")
 			foreignTicks.clear()
 			return null
 		}
-		val atUs = incoming != null && ownClosing(incoming, eye) > FOREIGN_CLOSING_EPSILON
+		// Every bullet but the chased one: the nearest clickable bullet may be the chased one itself and hide another.
+		val atUs = bulletAtUs(eye, interceptBulletId)
 		if (interceptBulletId != -1) {
 			val bullet = trackedBullet(interceptBulletId)
 			val course = bullet?.let { chaseCourse(it, center) } ?: HideonleafIntercept.Course.ON_COURSE
@@ -4596,7 +4669,7 @@ object HideonleafBot {
 				bullet == null -> "bullet gone"
 				deflected -> "bullet flies back to the shulker (deflected)"
 				passed -> "bullet no longer flies to the other player for ${interceptOffCourseTicks}t"
-				incoming != null && atUs && incoming.id != interceptBulletId -> "bullet ${incoming.id} coming at us"
+				atUs != null -> "bullet ${atUs.id} coming at us (eye ${HideonleafDebug.d2(eye.distanceTo(atUs.boundingBox.center))})"
 				HideonleafDebug.tick - interceptStartTick > FIGHT_INTERCEPT_MAX_TICKS -> "no click within ${FIGHT_INTERCEPT_MAX_TICKS}t"
 				else -> null
 			}
@@ -4605,7 +4678,7 @@ object HideonleafBot {
 			endIntercept(player, current, why)
 			return null
 		}
-		if (atUs || approachPhase != ApproachPhase.DONE || !player.onGround() || player.isInWater || !throws.any()) {
+		if (atUs != null || approachPhase != ApproachPhase.DONE || !player.onGround() || player.isInWater || !throws.any()) {
 			foreignTicks.clear()
 			return null
 		}
@@ -4665,13 +4738,15 @@ object HideonleafBot {
 	 * Movement of a chase, every fight tick after the approach: walks (WASD towards the planned stand point, the camera
 	 * follows the bullet) to where [chase] comes within reach ([planIntercept], re-planned every tick: the bullet
 	 * curves). The walk needs a dry, unblocked line without a ledge up to the stand point ([HideonleafApproachLine]),
-	 * sneaks (latched, keys wait for the sent sneak) once a ledge lies in the coast margin or a drop is near the feet, and
-	 * never comes to rest closer than [FIGHT_INTERCEPT_MIN_SHULKER] to the shulker. Every stop is decided one tick ahead
-	 * (the push of the 8-way keys it would press included): the keys stay only while one more tick still comes to rest
-	 * outside the shulker limit ([HideonleafIntercept.nextRestDistance]) and nearer the stand point
-	 * ([HideonleafIntercept.keepWalking]). Once stopped it stays sneaking and walks again only for a stand point beyond
-	 * [FIGHT_INTERCEPT_REWALK_RADIUS]. Without a chase it runs the step back once after a chase that ended too close
-	 * ([interceptRetreatPending]).
+	 * sneaks (latched for the chase, keys wait for the sent sneak) once a ledge lies in the coast margin or a drop is
+	 * near the feet, and never comes to rest closer than [FIGHT_INTERCEPT_MIN_SHULKER] to the shulker. Every stop is
+	 * decided one tick ahead (the push of the 8-way keys it would press included, as vanilla scales it:
+	 * [HideonleafIntercept.keyInputScale]): the keys stay only while one more tick still comes to rest outside the
+	 * shulker limit ([HideonleafIntercept.nextRestDistance]) and nearer the stand point
+	 * ([HideonleafIntercept.keepWalking]). Once stopped it holds the sneak ([interceptStopped]) and walks again only for
+	 * a stand point beyond [FIGHT_INTERCEPT_REWALK_RADIUS]: sneaking for a short step, at full speed again for one beyond
+	 * [FIGHT_INTERCEPT_UNSNEAK_RADIUS]. A stop at the shulker limit latches the sneak for the chase, like a ledge. Without
+	 * a chase it runs the step back once after a chase that ended too close ([interceptRetreatPending]).
 	 */
 	private fun tickFightIntercept(player: LocalPlayer, current: Target, eye: Vec3, chase: ShulkerBullet?) {
 		val horizontal = horizontalDistance(player.x, player.z, current)
@@ -4696,12 +4771,14 @@ object HideonleafBot {
 		val motion = player.deltaMovement
 		val velocity = motion.horizontalDistance()
 		// One tick ahead: the 8-way keys this walk would press now (relative to the camera, so not straight at the stand
-		// point) and their push, sneaking once the chase sneaks. A stop decided from the coast of the current motion alone
-		// let go a tick late, up to a tick's walk past the stand point or inside the shulker limit.
+		// point) and their push in the next tick. Vanilla scales a diagonal up and a crouch down, and the next tick crouches
+		// by the sneak key it read this tick (the crouch is set before the new keys are read), so the push follows that
+		// key, not the sneak asked for now. A stop decided from the coast of the current motion alone let go a tick late,
+		// up to a tick's walk past the stand point or inside the shulker limit.
 		val keys = HideonleafIntercept.keyAxes(player.yRot, dx, dz, FIGHT_WALK_AXIS_DEADZONE)
 		val push = HideonleafIntercept.keyPush(
 			player.yRot, keys[0], keys[1],
-			movementSpeed(player) * FIGHT_KEY_PUSH_FACTOR * if (interceptSneak) FIGHT_INTERCEPT_SNEAK_FACTOR else 1.0,
+			movementSpeed(player) * HideonleafIntercept.keyInputScale(keys[0], keys[1], player.isShiftKeyDown, sneakingSpeed(player)),
 		)
 		val atLimit = HideonleafIntercept.nextRestDistance(
 			player.x, player.z, motion.x, motion.z, push[0], push[1], FIGHT_COAST_FACTOR, FIGHT_KEY_TURN_SLACK,
@@ -4711,12 +4788,13 @@ object HideonleafBot {
 		val alongPush = if (remaining > 1.0E-6) (push[0] * dx + push[1] * dz) / remaining else 0.0
 		val startRadius = if (interceptStopped) FIGHT_INTERCEPT_REWALK_RADIUS else FIGHT_INTERCEPT_ARRIVE_RADIUS
 		if (atLimit || !HideonleafIntercept.keepWalking(remaining, along, alongPush, FIGHT_COAST_FACTOR, interceptKeys, startRadius)) {
-			// Latched like the approach: once stopped, the chase stays sneaking and walks again (sneaking) only for a stand
-			// point clearly farther away. The stand point shifts a little every tick (the bullet curves), and every shift
-			// used to drop the sneak, walk a step and sneak again.
+			// Latched like the approach: once stopped, the chase holds the sneak and walks again only for a stand point
+			// clearly farther away. The stand point shifts a little every tick (the bullet curves), and every shift used to
+			// drop the sneak, walk a step and sneak again. A walk the shulker limit stopped runs along the shell, where a
+			// full-speed push would stop again at once (dropping and taking the sneak every tick): it sneaks from here on.
 			if (interceptKeys) {
 				interceptStopped = true
-				interceptSneak = true
+				if (atLimit) interceptSneak = true
 			}
 			holdIntercept()
 			HideonleafDebug.throttled("fightIntercept", 4) {
@@ -4745,11 +4823,23 @@ object HideonleafBot {
 		if (velocity >= FIGHT_INTERCEPT_STALL_VELOCITY) interceptStall = 0
 		// A ledge in the coast margin or a drop near the feet: sneak from here on, the sneak's edge protection stops it.
 		if (line.ledgeAt.isFinite() || HideonleafEdgeGuard.dropWithin(cells, player.x, player.y, player.z, FIGHT_EDGE_GUARD_RADIUS)) interceptSneak = true
+		// A stopped chase takes a short step sneaking; a stand point beyond FIGHT_INTERCEPT_UNSNEAK_RADIUS (also one that
+		// moved there during the step) is walked at full speed again, as the plan counted on ([planIntercept]), unless the
+		// sneak is latched for the chase (a ledge or drop on the way, or a stop at the shulker limit). The next stop holds
+		// the sneak again.
+		if (interceptStopped && !interceptSneak && remaining > FIGHT_INTERCEPT_UNSNEAK_RADIUS) {
+			interceptStopped = false
+			HideonleafDebug.log {
+				"FIGHT intercept ${chase.id} walks on at full speed: stand point ${HideonleafDebug.d2(remaining)} away " +
+					"+${HideonleafDebug.tick - fightStartTick}t into the fight"
+			}
+		}
 		approachCoastPending = false
 		HideonleafInput.sprint = false
-		HideonleafInput.sneak = interceptSneak
+		val sneak = interceptSneak || interceptStopped
+		HideonleafInput.sneak = sneak
 		logFightSneak(player)
-		interceptKeys = !interceptSneak || player.lastSentInput.shift()
+		interceptKeys = !sneak || player.lastSentInput.shift()
 		if (interceptKeys) {
 			pressToward(player, plan.x, plan.z, FIGHT_WALK_AXIS_DEADZONE)
 			interceptWalked = true
@@ -4763,11 +4853,11 @@ object HideonleafBot {
 
 	/**
 	 * The chase stands (keys already released for the tick): a walk that just stopped coasts out sneaking, like the
-	 * approach, and a latched sneak ([interceptSneak]) stays held while it stands.
+	 * approach, and a latched sneak ([interceptSneak], [interceptStopped]) stays held while it stands.
 	 */
 	private fun holdIntercept() {
 		if (interceptKeys) approachCoastPending = true
-		if (interceptKeys || interceptSneak) HideonleafInput.sneak = true
+		if (interceptKeys || interceptSneak || interceptStopped) HideonleafInput.sneak = true
 		interceptKeys = false
 		interceptStall = 0
 	}
@@ -4805,7 +4895,7 @@ object HideonleafBot {
 			interceptRetreatPending = false
 			return
 		}
-		if (incomingBulletDistance(player, eye) <= FIGHT_APPROACH_BULLET_STOP) return
+		if (incomingBulletDistance(eye) <= FIGHT_APPROACH_BULLET_STOP) return
 		interceptRetreatPending = false
 		approachPhase = ApproachPhase.PENDING
 		approachAirTicks = 0
@@ -4816,19 +4906,24 @@ object HideonleafBot {
 	}
 
 	/**
-	 * [HideonleafIntercept.plan] for [bullet] from the player's feet: the walk speed from the movement-speed attribute
-	 * (sneaking once the chase sneaks), the other player [to] (or the chase's, looked up by id) as the end of the path.
+	 * [HideonleafIntercept.plan] for [bullet] from the player's feet: the walk speed from the movement-speed attribute,
+	 * the sneak speed from the sneaking-speed attribute as well (straight, the slowest direction: a diagonal sneaks √2
+	 * faster, [HideonleafIntercept.keyInputScale]). Sneaking throughout once latched ([interceptSneak]); once stopped,
+	 * a short step up to [FIGHT_INTERCEPT_UNSNEAK_RADIUS] sneaks and a longer walk goes at full speed
+	 * ([tickFightIntercept]). The other player [to] (or the chase's, looked up by id) is the end of the path.
 	 */
 	private fun planIntercept(player: LocalPlayer, current: Target, bullet: ShulkerBullet, to: net.minecraft.world.entity.player.Player?): HideonleafIntercept.Plan {
 		val other = to ?: Minecraft.getInstance().level?.getEntity(interceptPlayerId)?.takeIf { it.isAlive && !it.isRemoved }
 		val bulletCenter = bullet.boundingBox.center
-		val speed = movementSpeed(player) * FIGHT_INTERCEPT_SPEED_FACTOR * if (interceptSneak) FIGHT_INTERCEPT_SNEAK_FACTOR else 1.0
+		val walk = movementSpeed(player) * FIGHT_INTERCEPT_SPEED_FACTOR
+		val sneak = walk * sneakingSpeed(player)
 		return HideonleafIntercept.plan(
 			player.x, player.z, player.eyeY,
 			bulletCenter.x, bulletCenter.y, bulletCenter.z, bullet.x - bullet.xo, bullet.y - bullet.yo, bullet.z - bullet.zo,
 			current.centerX, current.centerY, current.centerZ,
 			other?.x ?: Double.NaN, other?.let { it.y + it.bbHeight / 2.0 } ?: Double.NaN, other?.z ?: Double.NaN,
-			speed, INTERCEPT_LIMITS,
+			if (interceptSneak) sneak else walk, INTERCEPT_LIMITS,
+			sneakSpeed = sneak, sneakRadius = if (interceptStopped) FIGHT_INTERCEPT_UNSNEAK_RADIUS else 0.0,
 		)
 	}
 
@@ -4860,16 +4955,41 @@ object HideonleafBot {
 
 	/**
 	 * [bullet] was lost by a chase in this throw ([HideonleafIntercept.Throws.markLost]: the other player deflected it, or
-	 * it passed them) and is not clicked, unless its own motion now flies at us (not back to the shulker, not at another
-	 * player): a bullet coming at us is always clicked.
+	 * it passed them) and is not clicked, unless its own motion now flies at us ([HideonleafIntercept.lostToChase]: not
+	 * back to the shulker, not at another player, [skipAtOther]): a bullet coming at us is always clicked.
 	 */
-	private fun lostToChase(player: LocalPlayer, bullet: ShulkerBullet, center: Vec3, eye: Vec3): Boolean =
-		throws.isLost(bullet.id) && (ownClosing(bullet, eye) <= FOREIGN_CLOSING_EPSILON ||
-			returningToShulker(bullet, center, eye) || fliesAtOther(player, bullet))
+	private fun lostToChase(bullet: ShulkerBullet, center: Vec3, eye: Vec3): Boolean {
+		if (!throws.isLost(bullet.id)) return false
+		val c = bullet.boundingBox.center
+		return HideonleafIntercept.lostToChase(
+			throws, bullet.id, c.x, c.y, c.z, bullet.x - bullet.xo, bullet.y - bullet.yo, bullet.z - bullet.zo,
+			eye.x, eye.y, eye.z, center.x, center.y, center.z, skipAtOther(bullet, eye), FOREIGN_CLOSING_EPSILON,
+		)
+	}
 
 	/**
-	 * [bullet]'s own motion flies at another real player rather than at us ([HideonleafIntercept.fliesAtOther], body
-	 * centres both): a foreign bullet of a rally with a closer player, or one of another shulker.
+	 * [bullet] counts as flying at another player ([HideonleafIntercept.skipAsAtOther]): its motion flew at someone else
+	 * ([fliesAtOther], counted per tick in [updateBullets]) for [FOREIGN_BULLET_TICKS] ticks in a row, and it is not
+	 * within [BULLET_CLICK_REACH] of the eyes closing in on them at more than half its speed.
+	 */
+	private fun skipAtOther(bullet: ShulkerBullet, eye: Vec3): Boolean {
+		val dx = bullet.x - bullet.xo
+		val dy = bullet.y - bullet.yo
+		val dz = bullet.z - bullet.zo
+		return HideonleafIntercept.skipAsAtOther(
+			atOtherTicks[bullet.id] ?: 0, FOREIGN_BULLET_TICKS, eye.distanceTo(bullet.boundingBox.center), BULLET_CLICK_REACH,
+			ownClosing(bullet, eye), sqrt(dx * dx + dy * dy + dz * dz),
+		)
+	}
+
+	/** Sneaking-speed attribute: the share of the input a crouching player keeps (vanilla 0.3). */
+	private fun sneakingSpeed(player: LocalPlayer): Double =
+		player.getAttributeValue(Attributes.SNEAKING_SPEED).coerceIn(0.0, 1.0)
+
+	/**
+	 * [bullet]'s own motion flies at another real player rather than at us this tick ([HideonleafIntercept.fliesAtOther],
+	 * body centres both): a foreign bullet of a rally with a closer player, or one of another shulker. One tick of a
+	 * curving bullet next to a player beside us says little ([skipAtOther] wants it twice in a row).
 	 */
 	private fun fliesAtOther(player: LocalPlayer, bullet: ShulkerBullet): Boolean {
 		val level = Minecraft.getInstance().level ?: return false
@@ -4936,12 +5056,13 @@ object HideonleafBot {
 	private fun isOpen(shulker: Shulker): Boolean = peek(shulker) > OPEN_PEEK_THRESHOLD
 
 	/**
-	 * Tracks bullet distances and the shulker's throws ([throws]); returns the nearest approaching bullet that may be
-	 * clicked: never one flying back to the shulker (deflected) or lost by a chase ([lostToChase]), and with Intercept
-	 * Bullets off none that flies at another player ([fliesAtOther]: a foreign bullet, or one of another shulker,
-	 * passing close by).
+	 * Tracks bullet distances, the shulker's throws ([throws]) and which bullets fly at another player ([atOtherTicks]);
+	 * returns the nearest approaching bullet that may be clicked: not inside its reclick lock ([reclicks]), never one
+	 * flying back to the shulker (deflected) or lost by a chase ([lostToChase]), and with Intercept Bullets off none that
+	 * flies at another player ([skipAtOther]: a foreign bullet, or one of another shulker, passing close by).
 	 */
 	private fun updateBullets(player: LocalPlayer, eye: Vec3, center: Vec3): ShulkerBullet? {
+		forgetDroppedBulletClick()
 		var nearest: ShulkerBullet? = null
 		var nearestDistance = Double.MAX_VALUE
 		val seen = HashSet<Int>()
@@ -4956,6 +5077,7 @@ object HideonleafBot {
 			val closing = if (previous != null) previous - distance else 0.0
 			bulletDistances[bullet.id] = distance
 			bulletClosing[bullet.id] = closing
+			atOtherTicks[bullet.id] = if (fliesAtOther(player, bullet)) (atOtherTicks[bullet.id] ?: 0) + 1 else 0
 			if (throws.observe(bullet.id, center.distanceTo(bulletCenter))) {
 				// At the shell: a new throw of the shulker (Hypixel reuses the bullet for the whole rally, and one already in
 				// flight at the fight start counts from here), its foreign check starts over.
@@ -4977,21 +5099,20 @@ object HideonleafBot {
 			}
 			val approaching = previous == null || distance < previous - 0.005
 			if (previous != null && distance > previous + 0.005) {
-				// Flying away again (returned): allow a click on its next approach.
+				// Flying away again (returned): allow a click on its next approach, and its urgent reclick again.
 				val receding = (bulletReceding[bullet.id] ?: 0) + 1
 				bulletReceding[bullet.id] = receding
-				if (receding >= 2) bulletClickTicks -= bullet.id
+				if (receding >= 2) reclicks.recede(bullet.id)
 			} else {
 				bulletReceding[bullet.id] = 0
 			}
 			// A click that did not deflect it (still approaching, the early click may be out of Hypixel's reach) is repeated
-			// after BULLET_RECLICK_TICKS, and at once when at its closing speed it would come within BULLET_URGENT_DISTANCE of
-			// the eyes in BULLET_URGENT_TICKS.
-			val clickedAt = bulletClickTicks[bullet.id]
-			val clickLocked = clickedAt != null && now - clickedAt < BULLET_RECLICK_TICKS &&
-				distance - closing * BULLET_URGENT_TICKS >= BULLET_URGENT_DISTANCE
-			if (!approaching || clickLocked || returningToShulker(bullet, center, eye) || lostToChase(player, bullet, center, eye)) continue
-			if (!HideonleafMacroOptions.interceptBullets && fliesAtOther(player, bullet)) continue
+			// once a deflect would have shown ([bulletReclickLock]), and once per approach sooner when at its closing speed it
+			// would come within BULLET_URGENT_DISTANCE of the eyes in BULLET_URGENT_TICKS. Never every tick.
+			val urgent = distance - closing * BULLET_URGENT_TICKS < BULLET_URGENT_DISTANCE
+			val clickLocked = !reclicks.mayClick(bullet.id, now, urgent)
+			if (!approaching || clickLocked || returningToShulker(bullet, center, eye) || lostToChase(bullet, center, eye)) continue
+			if (!HideonleafMacroOptions.interceptBullets && skipAtOther(bullet, eye)) continue
 			if (distance < nearestDistance) {
 				nearestDistance = distance
 				nearest = bullet
@@ -4999,8 +5120,9 @@ object HideonleafBot {
 		}
 		bulletDistances.keys.retainAll(seen)
 		bulletReceding.keys.retainAll(seen)
-		bulletClickTicks.keys.retainAll(seen)
+		reclicks.retainAll(seen)
 		bulletClosing.keys.retainAll(seen)
+		atOtherTicks.keys.retainAll(seen)
 		throws.retainAll(seen)
 		foreignTicks.keys.retainAll(seen)
 		return nearest
@@ -5030,8 +5152,28 @@ object HideonleafBot {
 	 * Shulkers do not count: the entry aims at the block under the tiny target shulker, whose box may be in the way, and
 	 * interacting with a shulker does nothing.
 	 */
-	private fun crosshairEntity(client: Minecraft): net.minecraft.world.entity.Entity? =
-		(client.hitResult as? EntityHitResult)?.entity?.takeUnless { it is Shulker }
+	private fun crosshairEntity(client: Minecraft): net.minecraft.world.entity.Entity? = crosshairEntity(client.hitResult)
+
+	/** [crosshairEntity] of the crosshair result [hit]. */
+	private fun crosshairEntity(hit: net.minecraft.world.phys.HitResult?): net.minecraft.world.entity.Entity? =
+		(hit as? EntityHitResult)?.entity?.takeUnless { it is Shulker }
+
+	/**
+	 * Crosshair check of a bullet click, when it is decided and again when vanilla consumes it next tick with that
+	 * tick's fresh crosshair ([HideonleafInput.clickUse]): why the click must not happen (a player, NPC or other entity
+	 * under the crosshair would take it; the bullet itself does not count), or null.
+	 */
+	private val bulletClickGuard: (net.minecraft.world.phys.HitResult?) -> String? = { hit ->
+		crosshairEntity(hit)?.takeUnless { it is ShulkerBullet }?.let { "${BuiltInRegistries.ENTITY_TYPE.getKey(it.type).path} ${it.id} under the crosshair" }
+	}
+
+	/**
+	 * Crosshair check of an AOTV click when vanilla consumes it ([HideonleafInput.clickAotv]), the entity half of
+	 * [aotvClickSafe] and the fall guard's check: any entity under the fresh crosshair that would take the click.
+	 */
+	private val aotvClickGuard: (net.minecraft.world.phys.HitResult?) -> String? = { hit ->
+		crosshairEntity(hit)?.let { "AOTV held and ${BuiltInRegistries.ENTITY_TYPE.getKey(it.type).path} ${it.id} under the crosshair" }
+	}
 
 	/**
 	 * Ends the fight. A win (and, with [rewardWindow], a vanished shulker that plausibly was ours) opens a pending
@@ -5096,8 +5238,10 @@ object HideonleafBot {
 		fightClosedTicks = 0
 		bulletDistances.clear()
 		bulletReceding.clear()
-		bulletClickTicks.clear()
+		reclicks.clear()
+		bulletClickQueued = null
 		bulletClosing.clear()
+		atOtherTicks.clear()
 		watchedBulletId = -1
 		clearIntercept()
 	}
@@ -6104,8 +6248,9 @@ object HideonleafBot {
 	/**
 	 * A bullet is clicked the first tick it is this close to the eyes (and past [BULLET_MIN_SHULKER_DISTANCE] from the
 	 * shulker). Hypixel's recorded deflects were 0.5–2.4 blocks from the eyes, the sim deflects within 3.0; the old
-	 * fixed click distance was 2.5. A click out of Hypixel's reach is cheap: the bullet is clicked again after
-	 * [BULLET_RECLICK_TICKS] (or at once, [BULLET_URGENT_DISTANCE]) while it still approaches.
+	 * fixed click distance was 2.5. A click out of Hypixel's reach is cheap: the bullet is clicked again once a deflect
+	 * would have shown ([BULLET_RECLICK_TICKS], [BULLET_DEFLECT_SHOW_TICKS]; once per approach sooner, at
+	 * [BULLET_URGENT_DISTANCE]) while it still approaches.
 	 */
 	private const val BULLET_CLICK_REACH = 2.8
 	/**
@@ -6115,6 +6260,11 @@ object HideonleafBot {
 	 * one bullet entity for the whole rally, so every time a bullet comes (back) within this it is a new throw.
 	 */
 	private const val FOREIGN_BULLET_ORIGIN_RADIUS = 2.0
+	/**
+	 * A bullet seen at the shell counts as away from it again (its next return a new throw) only beyond this from the
+	 * centre: one wavering around [FOREIGN_BULLET_ORIGIN_RADIUS] (curving, or the client's interpolation) is one throw.
+	 */
+	private const val FOREIGN_BULLET_LEAVE_RADIUS = 2.5
 	/**
 	 * Ticks in a row a bullet must look foreign before it is chased, and a chased one off course before the chase ends:
 	 * a curving bullet's single tick is noise.
@@ -6142,23 +6292,21 @@ object HideonleafBot {
 	 * attribute (Hypixel and sim measurements, see the testmod's SimSettings); lower for the acceleration.
 	 */
 	private const val FIGHT_INTERCEPT_SPEED_FACTOR = 1.6
-	/** Sneaking walks at this fraction of the speed (vanilla's sneaking speed attribute). */
-	private const val FIGHT_INTERCEPT_SNEAK_FACTOR = 0.3
-	/**
-	 * Blocks per tick one tick of a held movement key adds to the motion, per movement-speed attribute: vanilla scales
-	 * the input by 0.98, and on normal ground 0.546 of the motion is kept per tick, so the walk settles at
-	 * 0.98 / (1 - 0.546) ≈ 2.16 × the attribute per tick (vanilla's 4.317 blocks/s walk).
-	 */
-	private const val FIGHT_KEY_PUSH_FACTOR = 0.98
 	/**
 	 * Share of the keys' push a chase stop allows for the camera turning before the keys act (the keys are relative to
-	 * the camera, which follows the bullet): 0.5 covers a turn of about 30° within the tick.
+	 * the camera, which follows the bullet): a turn by θ moves the push by 2·sin(θ/2) of its length, 0.52 at 30°, so
+	 * 0.55 covers a turn of up to about 30° within the tick.
 	 */
-	private const val FIGHT_KEY_TURN_SLACK = 0.5
+	private const val FIGHT_KEY_TURN_SLACK = 0.55
 	/** A standing chase starts walking only for a stand point farther than this (after the coast) and waits there. */
 	private const val FIGHT_INTERCEPT_ARRIVE_RADIUS = 0.3
 	/** Once stopped at its stand point, the chase walks again (sneaking) only when it moved more than this away. */
 	private const val FIGHT_INTERCEPT_REWALK_RADIUS = 0.6
+	/**
+	 * A stopped chase walks to a stand point farther than this at full speed again (unless a ledge, a drop or a stop at
+	 * the shulker limit latched the sneak): only a short step sneaks, a sneaking walk covers 0.3 of the ground.
+	 */
+	private const val FIGHT_INTERCEPT_UNSNEAK_RADIUS = 1.0
 	/** The chase's walk line is checked this far beyond the stand point and the coast. */
 	private const val FIGHT_INTERCEPT_LINE_MARGIN = 0.5
 	/** A chase without its click after this many ticks gives up (a bullet crosses a fight distance in well under that). */
@@ -6192,11 +6340,22 @@ object HideonleafBot {
 	private const val FIGHT_CHASE_MAX_ANGLE = 45.0f
 	/** A bullet is only watched while it needs at least this many ticks to its click distance (no glance cut short). */
 	private const val FIGHT_WATCH_MIN_TICKS = 4.0
-	/** A clicked bullet that still approaches may be clicked again after this many ticks. */
-	private const val BULLET_RECLICK_TICKS = 2
 	/**
-	 * A clicked bullet is clicked again at once (not after [BULLET_RECLICK_TICKS]) when at its closing speed it would be
-	 * closer than [BULLET_URGENT_DISTANCE] to the eyes this many ticks ahead.
+	 * A clicked bullet that still approaches may be clicked again after at least this many ticks (the urgent reclick
+	 * too), and not before a deflect could show: the round trip ([PING_FALLBACK_MS] while the latency is unknown, at
+	 * most [PING_MAX_TICKS]) plus [BULLET_DEFLECT_SHOW_TICKS], plus 0 to [BULLET_RECLICK_JITTER_TICKS] random ticks.
+	 */
+	private const val BULLET_RECLICK_TICKS = 2
+	/** Ticks after the round trip until a deflect shows on the client: the server's tick with the click, the interpolation. */
+	private const val BULLET_DEFLECT_SHOW_TICKS = 2
+	private const val BULLET_RECLICK_JITTER_TICKS = 1
+	/** Latency assumed while the tab list has none for us (0 or 1 ms: not measured yet). */
+	private const val PING_FALLBACK_MS = 100
+	/** The round trip counts for at most this many ticks (a lagging connection would otherwise lock a reclick for the whole approach). */
+	private const val PING_MAX_TICKS = 6
+	/**
+	 * A clicked bullet may be clicked again before its lock is over (once per approach, never every tick) when at its
+	 * closing speed it would be closer than [BULLET_URGENT_DISTANCE] to the eyes this many ticks ahead.
 	 */
 	private const val BULLET_URGENT_TICKS = 3
 	private const val BULLET_URGENT_DISTANCE = 1.6
