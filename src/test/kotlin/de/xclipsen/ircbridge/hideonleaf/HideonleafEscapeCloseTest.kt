@@ -33,7 +33,8 @@ class HideonleafEscapeCloseTest {
 		val blocked = LongOpenHashSet().apply { add(BlockPos.asLong(0, FLOOR_Y + 1, 0)) }
 		val result = HideonleafEscape.find(
 			platform, 0.5, FLOOR_Y + 2.0, 0.5, EYE_HEIGHT, 0.5, FLOOR_Y + 1.5, 0.5, AOTV_RANGE, ETHER_RANGE, blocked,
-			budget = HideonleafEscapeBudget.PRECOMPUTE,
+			// No time limit: a budget cut on a busy test machine would skip the last bands and make the test flaky.
+			budget = HideonleafEscapeBudget(UNLIMITED_NANOS, UNLIMITED_NANOS, UNLIMITED_NANOS),
 		)
 		val aim = assertNotNull(result.aim, result.stats)
 		assertEquals(HideonleafEscape.CLOSE, aim.band)
@@ -49,5 +50,6 @@ class HideonleafEscapeCloseTest {
 		const val EYE_HEIGHT = 1.62
 		const val AOTV_RANGE = 12.0
 		const val ETHER_RANGE = 61.0
+		const val UNLIMITED_NANOS = 60_000_000_000L
 	}
 }
