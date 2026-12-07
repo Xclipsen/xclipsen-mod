@@ -2408,7 +2408,16 @@ object HideonleafBot {
 		HideonleafInput.forward = yawError < turnLimit && !braking
 		HideonleafInput.sprint = HideonleafInput.forward && sprint && decision != HideonleafWalkModel.STEP_ON
 		walkPressWalked = HideonleafInput.forward && !HideonleafInput.sprint && !player.isSprinting && !doubleTap
-		HideonleafInput.jump = player.onGround() && (
+		// In water the jump key swims up and, against a bank, lifts the body out: it stays down for as long as the next
+		// cell lies higher than the floating feet or the swim pushes against a block. A single tap (the dry rule, which
+		// also needs ground under the feet) only bobs the player in the water and the walk stalls at the shore.
+		val swimOut = player.isInWater && (targetY > player.y + WALK_SWIM_OUT_RISE || player.horizontalCollision)
+		if (swimOut) HideonleafInput.sneak = false
+		HideonleafDebug.changed("walkSwimOut", swimOut) {
+			"WALK ${if (swimOut) "swimming out of the water" else "swim-out jump released"} at ${HideonleafDebug.xyz(player.x, player.y, player.z)} " +
+				"towards ${HideonleafDebug.cell(cell)} (feet y ${HideonleafDebug.d2(targetY)})"
+		}
+		HideonleafInput.jump = swimOut || player.onGround() && (
 			(targetY > player.y + 0.5 && horizontal < 1.6) || (player.horizontalCollision && HideonleafInput.forward)
 			)
 	}
@@ -6658,6 +6667,8 @@ object HideonleafBot {
 	/** Feet within this height of the last walk cell's floor count as level with it. */
 	private const val WALK_LEVEL_EPSILON = 0.1
 	private const val WALK_STALL_TICKS = 40
+	/** Walk in water: the jump key stays down while the next cell's feet lie this much above the floating feet. */
+	private const val WALK_SWIM_OUT_RISE = 0.2
 	/** The walk direction is passed on to the camera once it changed by more than this (degrees). */
 	private const val WALK_REAIM_ANGLE = 1.5f
 	private const val FOOTPRINT_BELOW_MARGIN = 0.05
