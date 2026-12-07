@@ -7,6 +7,7 @@ import net.fabricmc.fabric.api.client.keymapping.v1.KeyMappingHelper
 import net.minecraft.client.KeyMapping
 import net.minecraft.client.Minecraft
 import net.minecraft.client.player.LocalPlayer
+import net.minecraft.world.phys.HitResult
 
 /**
  * Genuine client inputs for automated hotbar swaps and use clicks: requests are delivered as key presses through the
@@ -14,6 +15,10 @@ import net.minecraft.client.player.LocalPlayer
  * slot change per tick and never in the tick of a use click, which together with [HotbarSwapGuard] rules out 0-tick
  * swaps. While [active], the real use/attack keys are ignored and [sneak] drives the sneak key; inactive, every
  * override returns -1 (vanilla).
+ *
+ * A use click is queued in one tick and consumed in the next one's key handling, after vanilla's fresh crosshair pick,
+ * whose result the click then uses. A click queued with a guard ([clickUse]) checks that fresh result again when it is
+ * consumed and is dropped (no packet, [lastDroppedUseClickTick]) when the guard objects.
  */
 internal object AutomationInput {
 	var active = false
@@ -26,16 +31,28 @@ internal object AutomationInput {
 	 */
 	var keepHeldKeys = false
 	private var pendingUseClicks = 0
+	/** Guard of the pending use click ([clickUse]), or null. */
+	private var pendingUseGuard: ((HitResult?) -> String?)? = null
 	private var pendingHotbarSlot = -1
 	private var hotbarRequestTick = -1L
 	private var useClickTick = -1L
+	private var droppedUseClickTick = -1L
 
 	/** [HotbarSwapGuard] tick of the last queued use click, or -1. */
 	val lastUseClickTick: Long
 		get() = useClickTick
 
+	/**
+	 * [HotbarSwapGuard] tick the last dropped use click was queued in ([clickUse] with a guard that objected to the
+	 * crosshair when the click was consumed), or -1. The caller compares it with the tick of its own click.
+	 */
+	val lastDroppedUseClickTick: Long
+		get() = droppedUseClickTick
+
 	fun activate() {
 		pendingUseClicks = 0
+		pendingUseGuard = null
+		droppedUseClickTick = -1L
 		pendingHotbarSlot = -1
 		sneak = false
 		keepHeldKeys = false
@@ -44,16 +61,23 @@ internal object AutomationInput {
 
 	fun deactivate() {
 		pendingUseClicks = 0
+		pendingUseGuard = null
 		pendingHotbarSlot = -1
 		sneak = false
 		keepHeldKeys = false
 		active = false
 	}
 
-	/** Queues one use-key click through the bound use key; consumed by vanilla's keybind handling next tick. */
-	fun clickUse(client: Minecraft): Boolean {
+	/**
+	 * Queues one use-key click through the bound use key; consumed by vanilla's keybind handling next tick. [guard], when
+	 * given, sees the crosshair result the click would use at that point (vanilla's fresh pick of the next tick) and
+	 * returns why the click must not happen there (a player or NPC that would get the interact instead), or null to let
+	 * it through. A click it objects to is dropped and never sent ([lastDroppedUseClickTick]).
+	 */
+	fun clickUse(client: Minecraft, guard: ((HitResult?) -> String?)? = null): Boolean {
 		if (!active || !canClickThisTick()) return false
 		pendingUseClicks = 1
+		pendingUseGuard = guard
 		useClickTick = HotbarSwapGuard.currentTick()
 		val key = KeyMappingHelper.getBoundKeyOf(client.options.keyUse)
 		if (key != InputConstants.UNKNOWN) KeyMapping.click(key)
@@ -102,6 +126,15 @@ internal object AutomationInput {
 			drain(mapping)
 			if (pendingUseClicks <= 0) return 0
 			pendingUseClicks--
+			val guard = pendingUseGuard
+			pendingUseGuard = null
+			// The crosshair was picked again at the start of this tick, after the click was decided on: check it again.
+			val blocked = guard?.invoke(Minecraft.getInstance().hitResult)
+			if (blocked != null) {
+				droppedUseClickTick = useClickTick
+				AutomationDebug.throttled("useClickDropped") { "USE click of tick $useClickTick dropped when consumed: $blocked" }
+				return 0
+			}
 			return 1
 		}
 		if (mapping === options.keyAttack) {

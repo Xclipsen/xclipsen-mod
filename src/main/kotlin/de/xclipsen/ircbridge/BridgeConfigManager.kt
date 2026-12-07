@@ -2,16 +2,20 @@ package de.xclipsen.ircbridge
 
 import com.google.gson.Gson
 import com.google.gson.GsonBuilder
+import com.google.gson.JsonIOException
 import com.google.gson.JsonObject
+import de.xclipsen.ircbridge.hideonleaf.HideonleafMacroOptions
 import de.xclipsen.ircbridge.hideonleaf.HideonleafTargets
 import de.xclipsen.ircbridge.minigame.client.MinigameProgress
 import net.fabricmc.loader.api.FabricLoader
 import org.slf4j.Logger
 import java.io.IOException
+import java.io.Writer
 import java.net.URI
 import java.net.URISyntaxException
 import java.nio.file.AtomicMoveNotSupportedException
 import java.nio.file.Files
+import java.nio.file.LinkOption
 import java.nio.file.Path
 import java.nio.file.StandardCopyOption
 import java.time.LocalDate
@@ -24,19 +28,24 @@ import kotlin.math.min
 
 class BridgeConfigManager(
 	private val logger: Logger,
+	/** The game's `config` folder; tests pass a temporary folder. */
+	configDir: Path = FabricLoader.getInstance().configDir,
 ) {
-	private val baseDir: Path = FabricLoader.getInstance().configDir.resolve("Xclipsen")
+	private val baseDir: Path = configDir.resolve("Xclipsen")
 	private val sharedPath: Path = baseDir.resolve("config.json")
 	private val playersDir: Path = baseDir.resolve("players")
 	private val backupsDir: Path = baseDir.resolve("backups")
 	private val legacyPaths: List<Path> = listOf(
-		FabricLoader.getInstance().configDir.resolve("xclipsen-mod.json"),
-		FabricLoader.getInstance().configDir.resolve("xclipsen-irc-bridge.json"),
+		configDir.resolve("xclipsen-mod.json"),
+		configDir.resolve("xclipsen-irc-bridge.json"),
 	)
 	private var activeProfileId: UUID? = null
+	/** The macro migration's backup failed at load: the first save tries it once more before it writes the files. */
+	private var migrationBackupPending = false
 
 	@Synchronized
 	fun load(profileId: UUID): BridgeConfig {
+		migrationBackupPending = false
 		return try {
 			Files.createDirectories(baseDir)
 			Files.createDirectories(playersDir)
@@ -61,12 +70,19 @@ class BridgeConfigManager(
 				val merged = mergeConfig(settingsJson, accountJson)
 				val resetDraftWaypoints = merged.waypointFormatVersion != WAYPOINT_FORMAT_VERSION
 				val migratedLegacyPestEsp = migrateLegacyPestEsp(settingsJson, merged)
+				val migratedHideonleafMacro = migrateHideonleafMacroToggle(settingsJson, merged)
 				val normalized = normalized(merged)
-				if (resetDraftWaypoints || migratedLegacyPestEsp || Files.notExists(playerPath)) {
+				// The macro migration rewrites both files, so their previous state is kept first. Without that copy the files
+				// stay as they are for now and the migrated value only applies in memory; the first save tries the copy once
+				// more and then writes anyway, so a disk that keeps failing never blocks saving.
+				val backupKept = !migratedHideonleafMacro || backupBeforeMigration(HIDEONLEAF_MACRO_BACKUP, profileId)
+				migrationBackupPending = !backupKept
+				if (backupKept && (resetDraftWaypoints || migratedLegacyPestEsp || migratedHideonleafMacro || Files.notExists(playerPath))) {
 					writePlayerConfig(profileId, normalized)
 					writeSharedConfig(normalized)
 					if (resetDraftWaypoints) logger.info("Removed incompatible draft waypoint data")
 					if (migratedLegacyPestEsp) logger.info("Migrated legacy Pest ESP configuration")
+					if (migratedHideonleafMacro) logger.info("Migrated the Hideonleaf Macro toggle from the Hideonleaf Helper")
 				}
 				backupDaily()
 				normalized
@@ -82,6 +98,10 @@ class BridgeConfigManager(
 	@Synchronized
 	fun save(config: BridgeConfig) {
 		val profileId = activeProfileId ?: throw IOException("Cannot save account data without an active profile UUID")
+		if (migrationBackupPending) {
+			migrationBackupPending = false
+			backupBeforeMigration(HIDEONLEAF_MACRO_BACKUP, profileId)
+		}
 		val value = normalized(config)
 		writePlayerConfig(profileId, value)
 		writeSharedConfig(value)
@@ -156,11 +176,44 @@ class BridgeConfigManager(
 		}
 		val migratedConfig = GSON.fromJson(source, BridgeConfig::class.java)
 		migrateLegacyPestEsp(source, migratedConfig)
+		migrateHideonleafMacroToggle(source, migratedConfig)
 		val normalizedConfig = normalized(migratedConfig)
 		// Commit the shared schema last so an interrupted migration is retried safely.
 		writePlayerConfig(profileId, normalizedConfig)
 		writeSharedConfig(normalizedConfig)
 		logger.info("Migrated config to shared settings from profile {} and preserved backups at {}", profileId, backupDir)
+	}
+
+	/**
+	 * Keeps the files a migration is about to rewrite, once, under `backups/[name]`: the shared settings without the IRC
+	 * token and the account file of [profileId]. The copy is made in a staging folder and then renamed, so an interrupted
+	 * copy is retried instead of passing for the backup. False when the copy could not be made.
+	 */
+	internal fun backupBeforeMigration(name: String, profileId: UUID): Boolean {
+		val backupDir = backupsDir.resolve(name)
+		if (Files.exists(backupDir)) return true
+		val staging = backupsDir.resolve("$name.tmp")
+		return try {
+			// A staging folder left by a failed attempt may hold another profile's file: start from an empty one.
+			deleteTree(staging)
+			copyConfigFiles(staging, includeAllPlayers = false, profileId = profileId)
+			Files.move(staging, backupDir, StandardCopyOption.ATOMIC_MOVE)
+			logger.info("Preserved the config files before the migration at {}", backupDir)
+			true
+		} catch (exception: IOException) {
+			logger.warn("Could not back up the config files to {}; leaving them unchanged", backupDir, exception)
+			try {
+				deleteTree(staging)
+			} catch (_: IOException) {
+			}
+			false
+		}
+	}
+
+	/** Deletes [path] and everything below it, if it exists; symbolic links are deleted, never followed. */
+	private fun deleteTree(path: Path) {
+		if (!Files.exists(path, LinkOption.NOFOLLOW_LINKS)) return
+		Files.walk(path).use { paths -> paths.sorted(Comparator.reverseOrder()).toList() }.forEach(Files::deleteIfExists)
 	}
 
 	/** Keeps one copy of the shared settings per day so a broken or unwanted config can be restored by hand. */
@@ -254,6 +307,12 @@ class BridgeConfigManager(
 		return true
 	}
 
+	/** Sets the Hideonleaf Macro toggle of a config saved before the module existed; true when [source] lacked it. */
+	private fun migrateHideonleafMacroToggle(source: JsonObject, config: BridgeConfig): Boolean {
+		config.hideonleafMacroEnabled = hideonleafMacroEnabledFromLegacy(source) ?: return false
+		return true
+	}
+
 	private fun JsonObject.booleanOrDefault(field: String, fallback: Boolean): Boolean =
 		runCatching { get(field)?.asBoolean }.getOrNull() ?: fallback
 
@@ -293,7 +352,7 @@ class BridgeConfigManager(
 		Files.createDirectories(path.parent)
 		val temporaryPath = path.resolveSibling("${path.fileName}.tmp")
 		try {
-			Files.newBufferedWriter(temporaryPath).use { writer -> GSON.toJson(value, writer) }
+			Files.newBufferedWriter(temporaryPath).use { writer -> writeJson(writer, value) }
 			try {
 				Files.move(
 					temporaryPath,
@@ -331,6 +390,13 @@ class BridgeConfigManager(
 		value.hideonleafLostFightAlertSoundVolume = value.hideonleafLostFightAlertSoundVolume.coerceIn(0.0f, 2.0f)
 		value.hideonleafLostFightAlertSoundPitch = value.hideonleafLostFightAlertSoundPitch.coerceIn(0.1f, 2.0f)
 		value.hideonleafSpawnPoints = HideonleafTargets.normalize(value.hideonleafSpawnPoints)
+		value.hideonleafMacroVariationPercent = value.hideonleafMacroVariationPercent.coerceIn(0, HideonleafMacroOptions.MAX_VARIATION_PERCENT)
+		value.hideonleafMacroLookSpeedPercent = value.hideonleafMacroLookSpeedPercent
+			.coerceIn(HideonleafMacroOptions.MIN_LOOK_SPEED_PERCENT, HideonleafMacroOptions.MAX_LOOK_SPEED_PERCENT)
+		value.hideonleafMacroMaxRuntimeMinutes = value.hideonleafMacroMaxRuntimeMinutes.coerceIn(0, HideonleafMacroOptions.MAX_RUNTIME_LIMIT_MINUTES)
+		value.hideonleafMacroFailsafeAlertSoundId = SoundCatalog.normalizeSoundId(value.hideonleafMacroFailsafeAlertSoundId)
+		value.hideonleafMacroFailsafeAlertSoundVolume = value.hideonleafMacroFailsafeAlertSoundVolume.takeIf(Float::isFinite)?.coerceIn(0.0f, 2.0f) ?: 1.0f
+		value.hideonleafMacroFailsafeAlertSoundPitch = value.hideonleafMacroFailsafeAlertSoundPitch.takeIf(Float::isFinite)?.coerceIn(0.1f, 2.0f) ?: 1.0f
 		value.purpleTerracottaHighlightColorHex = normalizedHexColor(value.purpleTerracottaHighlightColorHex, "#B06CFF")
 		value.duplicoEspModuleEnabled = normalizedBoolean(value.duplicoEspModuleEnabled)
 		value.hideyhoEspModuleEnabled = normalizedBoolean(value.hideyhoEspModuleEnabled)
@@ -629,6 +695,19 @@ class BridgeConfigManager(
 	}
 
 	companion object {
+		/**
+		 * Writes [value] as JSON to [writer]. Gson wraps the writer's IOException (disk full, I/O error) in an unchecked
+		 * JsonIOException; it is thrown here as the IOException that every caller handles as a failed write.
+		 */
+		@Throws(IOException::class)
+		internal fun writeJson(writer: Writer, value: JsonObject) {
+			try {
+				GSON.toJson(value, writer)
+			} catch (exception: JsonIOException) {
+				throw (exception.cause as? IOException) ?: IOException(exception)
+			}
+		}
+
 		const val MOD_BACKEND_BASE_URL = "https://api.xclipsen.de"
 		const val DEFAULT_DEV_BACKEND_BASE_URL = "http://127.0.0.1:8765"
 		private const val SCHEMA_VERSION_FIELD = "schemaVersion"
@@ -644,6 +723,8 @@ class BridgeConfigManager(
 		private const val DAILY_BACKUP_LIMIT = 7
 		private val DAILY_BACKUP_PATTERN = Regex("config-\\d{4}-\\d{2}-\\d{2}\\.json")
 		private val BACKUP_TIMESTAMP_FORMAT: DateTimeFormatter = DateTimeFormatter.ofPattern("yyyyMMdd-HHmmss")
+		/** Backup folder of the files as they were before the Hideonleaf Macro toggle was split from the helper. */
+		internal const val HIDEONLEAF_MACRO_BACKUP = "pre-hideonleaf-macro"
 		const val WAYPOINT_FORMAT_VERSION = 1
 		const val ETHERWARP_LOOK_MIN_MS = 40
 		const val ETHERWARP_CLICK_DELAY_MAX_TICKS = 5
@@ -700,6 +781,15 @@ private fun isLoopbackHost(host: String): Boolean =
 	host == "localhost" || host == "::1" || host.split('.').let { parts ->
 		parts.size == 4 && parts[0] == "127" && parts.all { part -> part.toIntOrNull() in 0..255 }
 	}
+
+/**
+ * The Hideonleaf Macro toggle for shared settings saved before the module existed, or null when [settings] already
+ * have it. The macro used to be part of the Hideonleaf Helper, so it starts enabled exactly when the helper was.
+ */
+internal fun hideonleafMacroEnabledFromLegacy(settings: JsonObject): Boolean? {
+	if (settings.has("hideonleafMacroEnabled")) return null
+	return runCatching { settings.get("hideonleafHelperEnabled")?.asBoolean }.getOrNull() ?: false
+}
 
 fun isValidIrcAuthToken(value: String): Boolean =
 	value.isNotBlank() && value.length <= 512 && value.none { it.isISOControl() }

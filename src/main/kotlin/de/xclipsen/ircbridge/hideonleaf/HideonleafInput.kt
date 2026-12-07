@@ -4,6 +4,7 @@ import de.xclipsen.ircbridge.automation.AutomationInput
 import net.minecraft.client.KeyMapping
 import net.minecraft.client.Minecraft
 import net.minecraft.client.player.LocalPlayer
+import net.minecraft.world.phys.HitResult
 
 /**
  * The bot's genuine client inputs: KeyMapping isDown overrides for movement. Use clicks and hotbar keys go through the
@@ -22,15 +23,19 @@ internal object HideonleafInput {
 
 	/**
 	 * [de.xclipsen.ircbridge.HotbarSwapGuard] tick of the last queued AOTV click ([clickAotv]), or -1. Bullet returns
-	 * are use clicks too but never teleport, so they do not count for the unexpected-teleport guard.
+	 * are use clicks too but never teleport, so they do not count for the unexpected-teleport guard. A click dropped
+	 * when it was consumed ([lastDroppedClickTick]) never went out and does not count either.
 	 */
 	var lastAotvClickTick = -1L
+		get() = if (field >= 0 && field == AutomationInput.lastDroppedUseClickTick) previousAotvClickTick else field
 		private set
+	private var previousAotvClickTick = -1L
 
 	fun activate() {
 		releaseMovement()
 		AutomationInput.activate()
 		lastAotvClickTick = -1L
+		previousAotvClickTick = -1L
 		active = true
 	}
 
@@ -50,15 +55,24 @@ internal object HideonleafInput {
 		sprint = false
 	}
 
-	/** Queues one use-key click through the bound use key; consumed by vanilla's keybind handling next tick. */
-	fun clickUse(client: Minecraft): Boolean = AutomationInput.clickUse(client)
+	/**
+	 * Queues one use-key click through the bound use key; consumed by vanilla's keybind handling next tick, and dropped
+	 * there when [guard] objects to the fresh crosshair ([AutomationInput.clickUse], [lastDroppedClickTick]). The guard is
+	 * required: no bot click may skip the check for a player or NPC under the crosshair.
+	 */
+	fun clickUse(client: Minecraft, guard: (HitResult?) -> String?): Boolean = AutomationInput.clickUse(client, guard)
 
 	/** [clickUse] with the AOTV held (etherwarp or instant transmission): also marks [lastAotvClickTick]. */
-	fun clickAotv(client: Minecraft): Boolean {
-		if (!AutomationInput.clickUse(client)) return false
+	fun clickAotv(client: Minecraft, guard: (HitResult?) -> String?): Boolean {
+		if (!AutomationInput.clickUse(client, guard)) return false
+		previousAotvClickTick = lastAotvClickTick
 		lastAotvClickTick = AutomationInput.lastUseClickTick
 		return true
 	}
+
+	/** Tick the last dropped use click was queued in ([AutomationInput.lastDroppedUseClickTick]), or -1. */
+	val lastDroppedClickTick: Long
+		get() = AutomationInput.lastDroppedUseClickTick
 
 	/** Presses hotbar key [slot] once. At most one slot change per tick and never in a tick with a use click. */
 	fun selectHotbar(player: LocalPlayer, slot: Int): Boolean = AutomationInput.selectHotbar(player, slot)

@@ -19,10 +19,22 @@ import net.fabricmc.fabric.api.client.rendering.v1.level.LevelRenderContext
 import net.minecraft.client.KeyMapping
 import net.minecraft.client.Minecraft
 import net.minecraft.client.gui.screens.ChatScreen
+import net.minecraft.client.gui.screens.ConnectScreen
+import net.minecraft.client.gui.screens.DeathScreen
+import net.minecraft.client.gui.screens.DisconnectedScreen
 import net.minecraft.client.gui.screens.GenericMessageScreen
 import net.minecraft.client.gui.screens.LevelLoadingScreen
+import net.minecraft.client.gui.screens.PauseScreen
 import net.minecraft.client.gui.screens.ProgressScreen
 import net.minecraft.client.gui.screens.Screen
+import net.minecraft.client.gui.screens.dialog.DialogScreen
+import net.minecraft.client.gui.screens.multiplayer.ServerReconfigScreen
+import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen
+import net.minecraft.client.gui.screens.inventory.AbstractSignEditScreen
+import net.minecraft.client.gui.screens.inventory.BookViewScreen
+import net.minecraft.client.gui.screens.inventory.CreativeModeInventoryScreen
+import net.minecraft.client.gui.screens.inventory.InventoryScreen
+import net.minecraft.client.multiplayer.ClientPacketListener
 import net.minecraft.client.player.LocalPlayer
 import net.minecraft.core.BlockPos
 import net.minecraft.core.component.DataComponents
@@ -45,14 +57,17 @@ import kotlin.math.sqrt
 import kotlin.random.Random
 
 /**
- * Automatic Hideonleaf bot for Galatea, part of the Hideonleaf Helper module. Drives the player only through genuine
+ * Automatic Hideonleaf bot for Galatea, the Hideonleaf Macro module. Drives the player only through genuine
  * client input (KeyMapping overrides, camera rotation, the use-key click and hotbar keys).
  *
  * Per visible Hideonleaf: etherwarp straight onto the block under it when that is a valid target from here, otherwise
  * plan an etherwarp / instant transmission chain on a background thread and execute every hop of it (each re-verified
  * from the live position), finishing with the etherwarp onto that block. Inside the shulker: jump once onto the shell,
  * wait on top until it opens, instant-transmission about 5.5 blocks aside, swap to hotbar slot 1 and return its bullets until the fight is won.
- * Without a visible Hideonleaf the bot hops lobbies (/warp hub → /warp galatea).
+ * Without a visible Hideonleaf the bot hops lobbies (/warp hub → /warp galatea), or with Lobby Hopping off waits in its
+ * lobby for respawns ([HideonleafMacroOptions.lobbyHopping]). Started elsewhere in SkyBlock it first warps to Galatea
+ * ([HideonleafGalateaTravel], [HideonleafMacroOptions.autoWarpToGalatea]). Every stop names its [HideonleafStopCause];
+ * a failsafe stop plays the failsafe alert.
  */
 object HideonleafBot {
 	private val LOGGER = LoggerFactory.getLogger("xclipsen_mod/hideonleaf")
@@ -63,6 +78,11 @@ object HideonleafBot {
 		/** A lobby hop waits for the shard line of a kill ([HideonleafRewardGate]). */
 		REWARD_WAIT,
 		HOP_SEND_HUB, HOP_WAIT_HUB, HOP_WAIT_GALATEA,
+		/**
+		 * Started elsewhere in SkyBlock: send `/warp galatea` (again after a backoff while it fails), then wait for it; on
+		 * Galatea HOP_WAIT_GALATEA settles in as after a lobby hop. Hop states for every guard and exemption.
+		 */
+		TRAVEL_SEND_GALATEA, TRAVEL_WAIT_GALATEA,
 	}
 
 	/**
@@ -102,6 +122,19 @@ object HideonleafBot {
 	private var runTicks = 0
 	private var lobbyTicks = 0
 	private var screenGraceTicks = 0
+	/** The last tick saw the pause menu open (the trip keeps running with it): a disconnect then is likely the player's. */
+	private var pauseScreenOpen = false
+	/**
+	 * A failsafe alert waits ([tickFailsafeAlert]) until the world or connection change that caused the stop has finished:
+	 * completing a disconnect or a world change stops every sound, which would cut an alert played at the stop. The time
+	 * of the request, 0 when none waits; written on whichever thread stopped the bot.
+	 */
+	@Volatile
+	private var alertRequestedMs = 0L
+	/** The waiting alert is for a disconnect: it plays only on the disconnect screen (a kick or a lost connection). */
+	@Volatile
+	private var alertNeedsDisconnectScreen = false
+	private var alertSettledTicks = 0
 	private var offIslandTicks = 0
 	private var lastStopReason = ""
 
@@ -288,20 +321,27 @@ object HideonleafBot {
 	private var fightShardSeen = false
 	private val bulletDistances = HashMap<Int, Double>()
 	private val bulletReceding = HashMap<Int, Int>()
-	private val bulletClickTicks = HashMap<Int, Long>()
-	/** Per bullet: its own click distance and reaction delay, and the closing speed seen last tick. */
+	/** Clicks of each bullet's current approach and when it may be clicked again ([bulletReclickLock]). */
+	private val reclicks = HideonleafIntercept.Reclicks(BULLET_RECLICK_TICKS)
+	/** The last queued bullet click and the last-click time before it: taken back when the game drops it ([forgetDroppedBulletClick]). */
+	private var bulletClickQueued: HideonleafIntercept.Reclicks.Click? = null
+	private var bulletClickQueuedPreviousMs = 0L
 	/** Blocks each tracked bullet came closer to the eyes last tick. */
 	private val bulletClosing = HashMap<Int, Double>()
+	/** Consecutive ticks each tracked bullet's motion flew at another player ([fliesAtOther]; see [skipAtOther]). */
+	private val atOtherTicks = HashMap<Int, Int>()
 	/** Bullet the fight look is watching, or -1: a started watch is kept until that bullet is no longer incoming. */
 	private var watchedBulletId = -1
 	private var bulletClicks = 0
 	// Foreign bullets: our shulker shooting at another player closer to it (see [updateIntercept], [tickFightIntercept]).
-	/** Bullets first seen within [FOREIGN_BULLET_ORIGIN_RADIUS] of the fight's shulker (so they are its own). */
-	private val bulletFromShulker = HashSet<Int>()
+	/**
+	 * Throws of the fight's shulker among the tracked bullets: seen within [FOREIGN_BULLET_ORIGIN_RADIUS] of it (Hypixel
+	 * reuses one bullet for the whole rally, so a bullet back at the shell is a new throw; away again only beyond
+	 * [FOREIGN_BULLET_LEAVE_RADIUS]), chased or lost in this throw.
+	 */
+	private val throws = HideonleafIntercept.Throws(FOREIGN_BULLET_ORIGIN_RADIUS, FOREIGN_BULLET_LEAVE_RADIUS)
 	/** Consecutive ticks each bullet has looked foreign ([HideonleafIntercept.foreignMotion]). */
 	private val foreignTicks = HashMap<Int, Int>()
-	/** Foreign bullets already chased, clicked or given up on: never chased again. */
-	private val interceptDone = HashSet<Int>()
 	/** The foreign bullet being chased, or -1; the player it flies to (entity id) and when the chase began. */
 	private var interceptBulletId = -1
 	private var interceptPlayerId = -1
@@ -309,12 +349,35 @@ object HideonleafBot {
 	/** The chase has pressed a movement key at all, and in the last tick (a stop then coasts out sneaking). */
 	private var interceptWalked = false
 	private var interceptKeys = false
-	/** Latched like [approachSneak]: once near a ledge or drop, the chase stays sneaking. */
+	/**
+	 * Latched like [approachSneak]: once near a ledge or drop, or stopped by the shulker limit, the chase stays sneaking
+	 * (and plans at the sneak speed).
+	 */
 	private var interceptSneak = false
+	/**
+	 * The chase stopped at its stand point: it holds the sneak, walks again only for one beyond
+	 * [FIGHT_INTERCEPT_REWALK_RADIUS] (sneaking, a short step) and at full speed again only for one beyond
+	 * [FIGHT_INTERCEPT_UNSNEAK_RADIUS] (unless [interceptSneak] latched).
+	 */
+	private var interceptStopped = false
+	/** Ticks in a row the chased bullet has not closed in on its player ([HideonleafIntercept.Course.OFF_COURSE]). */
+	private var interceptOffCourseTicks = 0
 	private var interceptStall = 0
 	private var interceptMisses = 0
 	/** A chase ended inside [FIGHT_RETREAT_START]: the sneaking step back runs once, when no bullet is near. */
 	private var interceptRetreatPending = false
+	/**
+	 * The player (entity id) the shulker shoots at instead of us, whom the bot walks to stand beside ([tickFightShadow]),
+	 * or -1; when the walk began, its path ([HideonleafIntercept.shadowPath], at [shadowFeetY]) and when that was found.
+	 * [shadowBlocked]: a walk there failed in this fight (no path, an unsafe line, a stall, too slow) and is not tried again.
+	 */
+	private var shadowPlayerId = -1
+	private var shadowStartTick = 0L
+	private var shadowPath: List<HideonleafIntercept.Cell>? = null
+	private var shadowFeetY = 0
+	private var shadowPathTick = 0L
+	private var shadowArrived = false
+	private var shadowBlocked = false
 
 	// Fight approach: walk from a far escape landing to about [FIGHT_APPROACH_TARGET] before the first bullet.
 	private enum class ApproachPhase { PENDING, WALKING, PATH, DONE }
@@ -353,6 +416,19 @@ object HideonleafBot {
 	/** Ticks the reported server name has differed from the lobby the bot is in, outside of hops. */
 	private var serverMismatchTicks = 0
 
+	// Variation (HideonleafMacroOptions.variation, see HideonleafVariation): a short decision pause before a new target.
+	/** Wall clock of the lobby arrival or kill ([decisionEvent]) whose next target decision may pause (0: none pending). */
+	private var decisionEventMs = 0L
+	private var decisionEvent = ""
+	/**
+	 * A drawn decision pause holds the first action on [decisionPauseTargetId] until this wall-clock time (0: none): a
+	 * direct etherwarp waits in SELECT, a route is planned meanwhile and its first step waits in PLANNING.
+	 */
+	private var decisionPauseUntilMs = 0L
+	private var decisionPauseTargetId: UUID? = null
+	/** PLANNING holds a received route until the decision pause is over ([tickPlanning]). */
+	private var planHeldForPause = false
+
 	// Pre-plan for the next target, computed during the last bullet of a fight.
 	private var prePlanRequest: HideonleafPlanRequest? = null
 	private var prePlanTargetId: UUID? = null
@@ -383,6 +459,22 @@ object HideonleafBot {
 	private var externalArrival = false
 	private var lobbyServer = ""
 
+	// Travel to Galatea: the run was started elsewhere in SkyBlock (see HideonleafGalateaTravel).
+	/** The run is still on its way to Galatea: TRAVEL_* and the arrival HOP_WAIT_GALATEA, until WARMUP. */
+	private var travelling = false
+	/** `/warp galatea` sends of the trip. */
+	private var travelSends = 0
+	/** TRAVEL_SEND_GALATEA waits this long (start pause or retry backoff) before sending. */
+	private var travelDelayTicks = 0
+	/** Island reported last during the trip and for how many ticks unchanged (a landing elsewhere must hold). */
+	private var travelIsland = IslandType.NONE
+	private var travelIslandTicks = 0
+	/** What TRAVEL_SEND_GALATEA waited for last tick and why the last send failed (status line). */
+	private var travelWait = ""
+	/** Ticks TRAVEL_SEND_GALATEA has seen a loading screen in a row; one open longer than [HOP_TIMEOUT_TICKS] is stuck. */
+	private var travelLoadingTicks = 0
+	private var travelLastFailure = ""
+
 	// Rewards: a kill's shard line arrives seconds later; a lobby hop waits for it (REWARD_WAIT).
 	private val rewardGate = HideonleafRewardGate()
 	/** The hop reason REWARD_WAIT holds back. */
@@ -392,6 +484,25 @@ object HideonleafBot {
 	/** runTicks of the last scouting interrupt check ([tickScoutInterrupt]). */
 	private var scoutInterruptCheckTick = Int.MIN_VALUE / 2
 	private var lastSaveMs = 0L
+
+	// Lobby Hopping off (HideonleafMacroOptions.lobbyHopping): waiting in the lobby and in-lobby recoveries.
+	/** Wall clock the current lobby wait began ([tickLobbyWait]; 0 while not waiting). */
+	private var lobbyWaitSinceMs = 0L
+	/** Wall clock the lobby wait scouts the spawn area again. */
+	private var lobbyRescoutAtMs = 0L
+	/** The lobby wait alternates looking around and resting: the current one runs until this runTicks. */
+	private var lobbyLookUntilTick = 0
+	private var lobbyLooking = false
+	/** The lobby wait was announced since the last fight (one chat line per idle stretch, not per re-scout). */
+	private var lobbyWaitAnnounced = false
+	/** In-lobby recoveries ([recoverInLobby]) of the last minutes, in this lobby and since the last fight. */
+	private val lobbyRecoveries = HideonleafLobbyRecoveries()
+
+	// Max Runtime (HideonleafMacroOptions.maxRuntimeMinutes, see HideonleafMaxRuntime).
+	/** Wall clock of the start: the run time counts from here, screens and waits included. */
+	private var runStartMs = 0L
+	/** The max runtime is reached: no new target or route; the bot stops at the next safe moment. */
+	private var windingDown = false
 
 	val needsFastScan: Boolean
 		get() = isRunning && state in FAST_SCAN_STATES
@@ -405,41 +516,53 @@ object HideonleafBot {
 	// ── Lifecycle hooks ────────────────────────────────────────────────
 
 	fun onTick(client: Minecraft) {
+		tickFailsafeAlert(client)
 		while (toggleKey.consumeClick()) {
-			if (isRunning) stop("stopped by keybind") else start(client)
+			if (isRunning) stop("stopped by keybind", HideonleafStopCause.USER) else start(client)
 		}
 		HideonleafEscapeWorker.tick(client, isRunning)
 		if (!isRunning) return
 		runTicks++
 		stateTicks++
+		// Look Speed applies to the bot's own turns only; stop() resets it for the etherwarp waypoint assist.
+		HumanRotation.speedFactor = lookSpeedFactor()
 		expireRewards(System.currentTimeMillis())
 		val player = client.player
 		val level = client.level
 		if (player == null || level == null) {
-			if (!isHopping()) stop("no player")
+			if (!isHopping()) stop("no player", HideonleafStopCause.FAILSAFE)
 			return
 		}
 		HideonleafRunStats.tick(statsPhase(), player.hasEffect(MobEffects.LEVITATION), waitingForMana, target?.cell ?: EtherwarpRays.NONE)
 		val config = XclipsenIrcBridgeClient.instance?.config()
-		if (config == null || !config.hideonleafHelperEnabled) {
-			stop("Hideonleaf Helper disabled")
+		if (config == null || !HideonleafMacroOptions.moduleEnabled) {
+			stop("Hideonleaf Macro module disabled", HideonleafStopCause.USER)
 			return
 		}
 		val screen = client.gui.screen()
-		if (screen != null && !isAllowedScreen(screen)) {
-			stop("a screen opened")
-			return
+		val kind = screen?.let(::screenKind)
+		pauseScreenOpen = screen is PauseScreen
+		if (screen != null && kind != null && !(screenGraceTicks > 0 && screen is ChatScreen)) {
+			// The player's own screens (pause menu, chat, inventory, mod screens) stop quietly; one the server shows is a
+			// failsafe. The trip to Galatea keeps running with the player's own and loading screens, a hop with loading screens.
+			val cause = HideonleafScreenPolicy.stopCause(kind, travelling, isHopping())
+			if (cause != null) {
+				stop(if (cause == HideonleafStopCause.FAILSAFE) "${serverScreen(screen) ?: "a screen"} opened" else "a screen opened", cause)
+				return
+			}
 		}
 		if (screenGraceTicks > 0) screenGraceTicks--
 		if (HideonleafDebug.enabled) debugTick(player)
 		if (player.isDeadOrDying) {
-			stop("player died")
+			stop("player died", HideonleafStopCause.FAILSAFE)
 			return
 		}
+		// start() refuses Jump Boost: one that appears mid-run is unexpected (a failsafe).
 		if (player.hasEffect(MobEffects.JUMP_BOOST)) {
-			stop(JUMP_BOOST_HINT)
+			stop(JUMP_BOOST_HINT, HideonleafStopCause.FAILSAFE)
 			return
 		}
+		if (tickMaxRuntime(player)) return
 		if (isHopping()) {
 			HideonleafFailsafe.resetPosition()
 			tickHop(client, player)
@@ -450,7 +573,7 @@ object HideonleafBot {
 			HideonleafFailsafe.resetPosition()
 			if (++offIslandTicks > OFF_ISLAND_GRACE_TICKS) {
 				HideonleafFailsafe.record("island", "off Galatea for ${offIslandTicks}t (${LocationTracker.currentIsland})", "stop")
-				stop("left Galatea")
+				stop("left Galatea", HideonleafStopCause.FAILSAFE)
 			}
 			return
 		}
@@ -510,7 +633,7 @@ object HideonleafBot {
 		when (state) {
 			State.WARMUP -> if (stateTicks >= warmupTicks) setState(State.SELECT, "warmup done after ${stateTicks}t")
 			State.SELECT -> tickSelect(player)
-			State.PLANNING -> if (stateTicks > PLAN_TIMEOUT_TICKS) planFailed("planner timeout")
+			State.PLANNING -> tickPlanning(player)
 			State.WALK -> tickWalk(player)
 			State.TELEPORT_PREPARE -> tickTeleportPrepare(client, player)
 			State.TELEPORT_WAIT -> tickTeleportWait(player)
@@ -532,9 +655,11 @@ object HideonleafBot {
 		}
 
 		if (state in PROGRESS_STATES && !waitingForMana && System.currentTimeMillis() - lastProgressMs > STUCK_MS) {
-			LOGGER.info("Hideonleaf bot stuck in {} for {} ms; hopping lobby", state, STUCK_MS)
+			val hop = HideonleafMacroOptions.lobbyHopping
+			LOGGER.info("Hideonleaf bot stuck in {} for {} ms; {}", state, STUCK_MS, if (hop) "hopping lobby" else "recovering in the lobby")
 			HideonleafDebug.log { "STUCK in $state for $STUCK_MS ms" }
-			beginHop("stuck")
+			// Lobby Hopping off: recover in place, dropping the route and skipping the target (or scouting leg) it got stuck on.
+			if (hop) beginHop("stuck") else recoverInLobby(player, "stuck in ${state.name.lowercase(Locale.ROOT)} for ${STUCK_MS / 1000} s", skip = true)
 		}
 	}
 
@@ -573,6 +698,12 @@ object HideonleafBot {
 		if (!isRunning) return
 		val text = message.string
 		HideonleafFailsafe.onChat(text)?.let(::announce)
+		if (state == State.TRAVEL_WAIT_GALATEA) {
+			HideonleafGalateaTravel.reply(text)?.let { reply ->
+				travelRefused(reply, text)
+				return
+			}
+		}
 		val kind = HideonleafFightMessages.parse(text) ?: return
 		if (kind == HideonleafFightMessages.Kind.CAUGHT) {
 			onShardMessage(text)
@@ -655,7 +786,11 @@ object HideonleafBot {
 		warpWorldChanged = true
 		if (!isRunning) return
 		if (disconnect) {
-			stop("disconnected")
+			// With the pause menu open (its Disconnect during the trip) the player most likely left; the last tick's screen
+			// counts too, the disconnect may already have replaced it. The alert itself waits for the disconnect to finish and
+			// plays only on the disconnect screen, which a kick or a lost connection shows and the player's own Disconnect not.
+			val own = pauseScreenOpen || Minecraft.getInstance().gui.screen() is PauseScreen
+			stop("disconnected", HideonleafScreenPolicy.disconnectCause(own), disconnectAlert = true)
 			return
 		}
 		HideonleafDebug.log { "WORLD change in $state (hopping=${isHopping()})" }
@@ -664,7 +799,7 @@ object HideonleafBot {
 		// elsewhere. Only that grace tick reaches the wait for Galatea below.
 		if (STOP_ON_EXTERNAL_WORLD_CHANGE && !isHopping() && !inWarmupGrace()) {
 			HideonleafFailsafe.record("world", "world change in $state without a bot hop (server ${lobbyServer.ifEmpty { "unknown" }})", "stop")
-			stop("moved to another world or server without a bot hop")
+			stop("moved to another world or server without a bot hop", HideonleafStopCause.FAILSAFE)
 			return
 		}
 		HideonleafWorldSnapshot.clear()
@@ -682,10 +817,11 @@ object HideonleafBot {
 			setState(State.HOP_WAIT_GALATEA, "moved to another world externally")
 		}
 		arrivalTicks = 0
+		travelIslandTicks = 0
 	}
 
 	fun shutdown() {
-		stop("client stopping", announce = false)
+		stop("client stopping", HideonleafStopCause.USER, announce = false)
 		HideonleafPathPlanner.shutdown()
 		HideonleafEscapeWorker.shutdown()
 		HideonleafEscapeCache.shutdown()
@@ -714,16 +850,21 @@ object HideonleafBot {
 		fallPeakY = Double.NaN
 		fallLastY = Double.NaN
 		val config = XclipsenIrcBridgeClient.instance?.config() ?: return fail("config unavailable")
-		if (!config.hideonleafHelperEnabled) return fail("enable the Hideonleaf Helper module first")
-		if (LocationTracker.currentIsland != IslandType.GALATEA) return fail("only works on Galatea")
-		if (player.hasEffect(MobEffects.JUMP_BOOST)) return fail(JUMP_BOOST_HINT)
-		if (HideonleafItems.findAotv(player) == null) return fail("put an Aspect of the Void in your hotbar")
-		HideonleafItems.fightItemProblem(player.inventory.getItem(FIGHT_SLOT))?.let { problem ->
-			return fail(
-				"hotbar slot ${FIGHT_SLOT + 1} $problem: that slot returns the bullets, put a plain item there " +
-					"(e.g. a sword without a right-click ability)",
-			)
+		if (!HideonleafMacroOptions.moduleEnabled) return fail("enable the Hideonleaf Macro module first")
+		val island = LocationTracker.currentIsland
+		val startMode = HideonleafGalateaTravel.startMode(
+			island, LocationTracker.isOnHypixelSkyBlock, isDevWorld(), HideonleafMacroOptions.autoWarpToGalatea,
+		)
+		when (startMode) {
+			HideonleafGalateaTravel.StartMode.NOT_SKYBLOCK -> return fail("join SkyBlock first")
+			HideonleafGalateaTravel.StartMode.NOT_GALATEA -> return fail("only works on Galatea")
+			else -> Unit
 		}
+		// Elsewhere in SkyBlock: warp to Galatea first. Everything below holds anywhere (SkyBlock potion effects and the
+		// hotbar are the same on every island); what belongs to a Galatea lobby is taken on arrival, as after a hop.
+		val travel = startMode == HideonleafGalateaTravel.StartMode.TRAVEL
+		if (player.hasEffect(MobEffects.JUMP_BOOST)) return fail(JUMP_BOOST_HINT)
+		hotbarProblem(player)?.let { return fail(it) }
 		HideonleafTargets.load(config, persistent = !isDevWorld())
 		HideonleafTargets.resetLobby()
 		HideonleafTargetScore.clear()
@@ -733,22 +874,35 @@ object HideonleafBot {
 		scoutInterruptCheckTick = Int.MIN_VALUE / 2
 		levitationGaveUp = false
 		visitedServers.clear()
-		lobbyServer = LocationTracker.currentServerName
+		// Travelling, the lobby is taken by HOP_WAIT_GALATEA on arrival (a new lobby, never a revisit).
+		lobbyServer = if (travel) "" else LocationTracker.currentServerName
 		if (lobbyServer.isNotEmpty()) visitedServers[lobbyServer] = 0L
+		externalArrival = false
+		travelling = travel
+		travelSends = 0
+		travelLoadingTicks = 0
+		travelWait = ""
+		travelLastFailure = ""
 		HideonleafWorldSnapshot.clear()
 		AutomationDebug.sink = HideonleafDebug.automationSink
 		HideonleafInput.activate()
 		HumanRotation.clear()
+		HumanRotation.speedFactor = HideonleafMacroOptions.lookSpeed.toDouble()
 		consecutivePlanFailures = 0
 		consecutiveTeleportFailures = 0
 		hopAttempts = 0
 		hopStreak = 0
 		revisitRejects = 0
+		lobbyWaitAnnounced = false
+		lobbyRecoveries.clear()
+		runStartMs = System.currentTimeMillis()
+		windingDown = false
 		resetLobbyState()
 		runTicks = 0
 		lobbyTicks = 0
 		HideonleafRunStats.onStart()
 		screenGraceTicks = SCREEN_GRACE_TICKS
+		pauseScreenOpen = false
 		offIslandTicks = 0
 		target = null
 		isRunning = true
@@ -757,17 +911,34 @@ object HideonleafBot {
 		HideonleafDebug.resetKeys()
 		HideonleafDebug.log {
 			"START at ${HideonleafDebug.xyz(player.x, player.y, player.z)} rot=${HideonleafDebug.rot(player.yRot, player.xRot)} " +
-				"server=${lobbyServer.ifEmpty { "unknown" }} dev=${isDevWorld()} aotv=${aotvText(player)}"
+				"server=${LocationTracker.currentServerName.ifEmpty { "unknown" }} island=$island${if (travel) " (travel to Galatea)" else ""} " +
+				"dev=${isDevWorld()} aotv=${aotvText(player)}"
+		}
+		val devNote = if (isDevWorld()) " (dev world: learned points stay in memory)" else ""
+		if (travel) {
+			galateaSends = 0
+			travelIsland = island
+			travelIslandTicks = 0
+			travelDelayTicks = jitter(TRAVEL_START_MIN_TICKS, TRAVEL_START_MAX_TICKS)
+			setState(State.TRAVEL_SEND_GALATEA, "start on $island: travel to Galatea")
+			announce("started$devNote: warping to Galatea…")
+			LOGGER.info("Hideonleaf bot started on {} ({}); warping to Galatea", island, LocationTracker.currentServerName.ifEmpty { "unknown server" })
+			return null
 		}
 		setState(State.WARMUP, "start")
-		announce("started${if (isDevWorld()) " (dev world: learned points stay in memory)" else ""}.")
+		announce("started$devNote.")
 		LOGGER.info("Hideonleaf bot started on {}", lobbyServer.ifEmpty { "unknown server" })
 		return null
 	}
 
-	fun stop(reason: String, announce: Boolean = true) {
+	/**
+	 * Stops the bot for [reason]. [cause] says what kind of stop it is, chosen by the caller: only a
+	 * [HideonleafStopCause.FAILSAFE] plays the failsafe alert, never a stop by the player, a disabled module or a normal
+	 * end like the max runtime.
+	 */
+	fun stop(reason: String, cause: HideonleafStopCause, announce: Boolean = true, disconnectAlert: Boolean = false) {
 		if (!isRunning) return
-		HideonleafDebug.log { "STOP '$reason' in $state after ${stateTicks}t | ${debugContext()} | ${statusLine()}" }
+		HideonleafDebug.log { "STOP '$reason' (${cause.name.lowercase(Locale.ROOT)}) in $state after ${stateTicks}t | ${debugContext()} | ${statusLine()}" }
 		isRunning = false
 		lastStopReason = reason
 		val statsLine = HideonleafRunStats.onStop(reason)
@@ -779,6 +950,8 @@ object HideonleafBot {
 		resetRewards("stopped")
 		HideonleafInput.deactivate()
 		HumanRotation.clear()
+		// The rotation is shared with the etherwarp waypoint assist, which always turns at the normal speed.
+		HumanRotation.speedFactor = 1.0
 		if (AutomationDebug.sink === HideonleafDebug.automationSink) AutomationDebug.sink = null
 		HideonleafPathRenderer.clear()
 		HideonleafWorldSnapshot.clear()
@@ -786,15 +959,94 @@ object HideonleafBot {
 		target = null
 		step = null
 		planSteps = emptyList()
+		travelling = false
+		windingDown = false
+		lobbyWaitSinceMs = 0L
 		saveSpawnPointsThrottled(true)
-		if (announce) announce("stopped: $reason")
+		if (announce) announce(cause.announcement(reason))
 		if (announce) announce(statsLine)
-		LOGGER.info("Hideonleaf bot stopped: {}", reason)
+		if (cause.alerts || disconnectAlert) requestFailsafeAlert(disconnectAlert)
+		LOGGER.info("Hideonleaf bot stopped ({}): {}", cause.name.lowercase(Locale.ROOT), reason)
+	}
+
+	/** Asks for the failsafe alert ([HideonleafMacroOptions.playFailsafeAlert]); [tickFailsafeAlert] plays it. */
+	private fun requestFailsafeAlert(disconnect: Boolean) {
+		alertNeedsDisconnectScreen = disconnect
+		alertRequestedMs = System.currentTimeMillis()
+	}
+
+	/**
+	 * Plays a requested failsafe alert once the client has settled for [ALERT_SETTLE_TICKS] ticks in a row. Completing a
+	 * disconnect or a world change stops every sound, so an alert played at the stop itself would be cut at once.
+	 * Settled: no loading or connecting screen, and in a world, or out of any world on a menu. A disconnect's alert waits
+	 * until the disconnect has finished (out of the world) and plays only on the disconnect screen, which a kick or a lost
+	 * connection shows; the player's own Disconnect ends on the title screen or the server list and stays silent. At the
+	 * latest [ALERT_MAX_WAIT_MS] after the request it is decided anyway. Runs every client tick, also while stopped.
+	 */
+	private fun tickFailsafeAlert(client: Minecraft) {
+		val requestedMs = alertRequestedMs
+		if (requestedMs == 0L) return
+		val screen = client.gui.screen()
+		val disconnect = alertNeedsDisconnectScreen
+		val changing = screen != null && (isLoadingScreen(screen) || screen is ConnectScreen || screen is ServerReconfigScreen)
+		val outOfWorld = client.level == null
+		val settled = !changing && (if (disconnect) outOfWorld && screen != null else !outOfWorld || screen != null)
+		alertSettledTicks = if (settled) alertSettledTicks + 1 else 0
+		if (alertSettledTicks < ALERT_SETTLE_TICKS && System.currentTimeMillis() - requestedMs < ALERT_MAX_WAIT_MS) return
+		alertRequestedMs = 0L
+		alertSettledTicks = 0
+		if (disconnect && screen !is DisconnectedScreen) return
+		HideonleafMacroOptions.playFailsafeAlert()
+	}
+
+	/**
+	 * Max Runtime ([HideonleafMacroOptions.maxRuntimeMinutes]): once the run time reaches the limit the bot winds down
+	 * ([windingDown]: no new target, route or teleport click) and stops at the next safe moment ([HideonleafMaxRuntime]):
+	 * standing still on the ground without the sneak held, outside [MAX_RUNTIME_BUSY_STATES]; at the latest
+	 * [HideonleafMaxRuntime.GRACE_MS] after the limit. True when it stopped.
+	 */
+	private fun tickMaxRuntime(player: LocalPlayer): Boolean {
+		val limit = HideonleafMacroOptions.maxRuntimeMinutes
+		if (limit <= 0 && !windingDown) return false
+		val elapsed = System.currentTimeMillis() - runStartMs
+		val safe = HideonleafMaxRuntime.safeToStop(state in MAX_RUNTIME_BUSY_STATES, isAtRest(player), HideonleafInput.sneak)
+		when (HideonleafMaxRuntime.decide(elapsed, limit, safe)) {
+			HideonleafMaxRuntime.Decision.RUN -> {
+				// The limit was raised or switched off while winding down: carry on.
+				if (windingDown) {
+					windingDown = false
+					HideonleafDebug.log { "MAX RUNTIME wind-down cancelled: limit now ${if (limit <= 0) "off" else "$limit min"}" }
+					announce("max runtime ${if (limit <= 0) "switched off" else "raised to $limit min"}: carrying on.")
+				}
+				return false
+			}
+			HideonleafMaxRuntime.Decision.WIND_DOWN -> {
+				if (!windingDown) {
+					windingDown = true
+					LOGGER.info("Hideonleaf bot reached its max runtime of {} min in {}; stopping at the next safe moment", limit, state)
+					HideonleafDebug.log { "MAX RUNTIME $limit min reached in $state: winding down, stopping at the next safe moment" }
+					announce("max runtime ($limit min) reached: stopping at the next safe moment.")
+				}
+				return false
+			}
+			HideonleafMaxRuntime.Decision.STOP -> stop(HideonleafMaxRuntime.reason(limit), HideonleafStopCause.END)
+			HideonleafMaxRuntime.Decision.FORCE_STOP ->
+				stop("${HideonleafMaxRuntime.reason(limit)}; no safe moment within ${HideonleafMaxRuntime.GRACE_MS / 1000} s (in ${state.name.lowercase(Locale.ROOT)})", HideonleafStopCause.END)
+		}
+		return true
 	}
 
 	private fun fail(reason: String): String {
 		announce("can't start: $reason")
 		return reason
+	}
+
+	/** The start's hotbar checks (also on arriving from the trip to Galatea): the start message, or null when fine. */
+	private fun hotbarProblem(player: LocalPlayer): String? {
+		if (HideonleafItems.findAotv(player) == null) return "put an Aspect of the Void in your hotbar"
+		val problem = HideonleafItems.fightItemProblem(player.inventory.getItem(FIGHT_SLOT)) ?: return null
+		return "hotbar slot ${FIGHT_SLOT + 1} $problem: that slot returns the bullets, put a plain item there " +
+			"(e.g. a sword without a right-click ability)"
 	}
 
 	/** Runtime-only debug trace switch (not persisted); see [HideonleafDebug]. */
@@ -808,13 +1060,15 @@ object HideonleafBot {
 		val aotv = player?.let(HideonleafItems::findAotv)
 		val targetText = target?.let { "${it.key}@${BlockPos.of(it.cell).toShortString().replace(", ", "/")}" } ?: "none"
 		val planAge = if (lastPlanAtMs == 0L) "never" else "${(System.currentTimeMillis() - lastPlanAtMs) / 1000}s ago"
-		return "running=$isRunning, state=${state.name.lowercase(Locale.ROOT)}, target=$targetText, " +
+		return "running=$isRunning, state=${state.name.lowercase(Locale.ROOT)}, options=[${optionsText()}], travel=${travelStatus()}, target=$targetText, " +
 			"path=$lastPlanSteps, hop=${planIndex}/${planSteps.size}, complete=$lastPlanComplete, planMs=$lastPlanMs, expanded=$lastPlanExpanded, lastPlan=$planAge, " +
 			"mana=${HideonleafItems.mana}/${HideonleafItems.maxMana}, waitingMana=$waitingForMana, " +
 			"aotv=${aotv?.let { "slot${it.slot + 1}/ether=${it.etherwarp}/tuned=${it.tuned}" } ?: "missing"}, " +
 			"planFails=$consecutivePlanFailures, tpFails=$consecutiveTeleportFailures, " +
 			"server=${LocationTracker.currentServerName.ifEmpty { "unknown" }}, visited=${visitedServers.keys.joinToString("/").ifEmpty { "none" }}, " +
-			"hops=$hopAttempts, hopStreak=$hopStreak, scout=${scoutPhase.name.lowercase(Locale.ROOT)}, bannedEdges=${bannedEdges.size}, " +
+			"hops=$hopAttempts, hopStreak=$hopStreak, scout=${scoutPhase.name.lowercase(Locale.ROOT)}, lobbyWait=${lobbyWaitText()}, " +
+			"lobbyRecoveries=${lobbyRecoveries.count(System.currentTimeMillis())}/${HideonleafLobbyRecoveries.MAX_RECOVERIES} in " +
+			"${HideonleafLobbyRecoveries.WINDOW_MS / 60_000L}min, bannedEdges=${bannedEdges.size}, " +
 			"learned=${HideonleafTargets.spawnPointCount}, " +
 			"done=${HideonleafTargets.doneShulkers.size}, returns=$fightReturns, reengages=$fightReengages, bulletClicks=$bulletClicks, " +
 			"rewardPending=${if (rewardGate.outstanding) "${rewardGate.remainingMs(System.currentTimeMillis())}ms" else "no"}, " +
@@ -822,12 +1076,48 @@ object HideonleafBot {
 			"lastStop=${lastStopReason.ifEmpty { "none" }}, debug=${HideonleafDebug.statusText()}"
 	}
 
+	/** The Hideonleaf Macro options in effect, compact, with the run time left for the status line. */
+	private fun optionsText(): String {
+		val limit = HideonleafMacroOptions.maxRuntimeMinutes
+		val left = if (isRunning) HideonleafMaxRuntime.remainingMs(System.currentTimeMillis() - runStartMs, limit) else null
+		val runtime = when {
+			limit <= 0 -> "off"
+			windingDown -> "${limit}min (reached, stopping at the next safe moment)"
+			left != null -> "${limit}min (${HideonleafMaxRuntime.remainingText(left)} left)"
+			else -> "${limit}min"
+		}
+		return "hop=${onOff(HideonleafMacroOptions.lobbyHopping)} variation=${Math.round(HideonleafMacroOptions.variation * 100.0f)}% " +
+			"lookSpeed=${Math.round(HideonleafMacroOptions.lookSpeed * 100.0f)}% lookAround=${onOff(HideonleafMacroOptions.lookAround)} " +
+			"intercept=${onOff(HideonleafMacroOptions.interceptBullets)} maxRuntime=$runtime alert=${onOff(HideonleafMacroOptions.failsafeAlert)}"
+	}
+
+	/** The lobby wait (Lobby Hopping off) for the status line. */
+	private fun lobbyWaitText(): String {
+		if (lobbyWaitSinceMs == 0L) return "no"
+		val now = System.currentTimeMillis()
+		return "${(now - lobbyWaitSinceMs) / 1000}s, scouting again in ${((lobbyRescoutAtMs - now) / 1000).coerceAtLeast(0L)}s"
+	}
+
+	private fun onOff(on: Boolean): String = if (on) "on" else "off"
+
 	// ── Target selection ───────────────────────────────────────────────
 
 	private fun tickSelect(player: LocalPlayer, immediate: Boolean = false) {
 		if (!immediate && stateTicks < SELECT_DELAY_TICKS) return
+		if (windingDown) {
+			// Max runtime reached: no new target or route; tickMaxRuntime stops the bot once it stands still.
+			HideonleafInput.releaseMovement()
+			HumanRotation.loosen(player, HumanRotation.IDLE_SLACK)
+			markProgress()
+			return
+		}
+		// Waiting in the lobby (Lobby Hopping off): a respawned Hideonleaf is looked for every LOBBY_WAIT_CHECK_TICKS.
+		if (!immediate && lobbyWaitSinceMs != 0L && runTicks % LOBBY_WAIT_CHECK_TICKS != 0) {
+			tickLobbyWait(player)
+			return
+		}
 		val aotv = HideonleafItems.findAotv(player) ?: run {
-			stop("no Aspect of the Void in the hotbar")
+			stop("no Aspect of the Void in the hotbar", HideonleafStopCause.FAILSAFE)
 			return
 		}
 		val current = currentTarget()?.let { reconsiderTarget(player, aotv, it) } ?: chooseTarget(player, aotv)
@@ -835,10 +1125,21 @@ object HideonleafBot {
 			// Hideonleafs are only tracked within ~56 blocks: scout towards the spawn area before giving up on a lobby.
 			if (tickScout(player, aotv)) return
 			if (lobbyTicks >= NO_SHULKER_GRACE_TICKS) {
+				// Lobby Hopping off: no hop; wait in this lobby for respawns instead, scouting again now and then.
+				if (!HideonleafMacroOptions.lobbyHopping) {
+					tickLobbyWait(player)
+					return
+				}
 				if (waitForRespawn()) return
 				beginHop("no Hideonleaf visible${if (scoutPhase == ScoutPhase.DONE) " after scouting" else ""}")
 			}
 			return
+		}
+		if (lobbyWaitSinceMs != 0L) {
+			endLobbyWait("Hideonleaf ${current.key} visible")
+			// Noticing a respawn after a wait takes a moment, like the first decision in a new lobby.
+			decisionEventMs = System.currentTimeMillis()
+			decisionEvent = "lobby wait"
 		}
 		if (scoutPhase == ScoutPhase.MOVING || scoutPhase == ScoutPhase.WATCHING) endScout("Hideonleaf ${current.key} visible")
 		if (current !== target) {
@@ -848,13 +1149,17 @@ object HideonleafBot {
 			enterRetries = 0
 			targetBestDistance = Double.MAX_VALUE
 			targetProgressTick = runTicks
+			beginDecisionPause(player, current)
 		}
 		if (feetInFootprint(player, current)) {
 			beginEnter(player, "already standing in the shulker")
 			return
 		}
+		// A decision pause holds the first action, not the thinking: a direct etherwarp needs no planning and waits here,
+		// a route is planned meanwhile and only its first step waits for the pause ([onPlan], [tickPlanning]).
+		val paused = decisionPaused(player, current)
 		// Only from feet at rest (see tryDirectEther); otherwise the plan runs and its first step checks it again.
-		if (isAtRest(player) && tryDirectEther(player, aotv, "select")) return
+		if (isAtRest(player) && (if (paused) directEtherPossible(player, aotv, current) else tryDirectEther(player, aotv, "select"))) return
 		if (usePrePlan(player, current)) return
 		val ground = current.ground
 		requestPlan(
@@ -862,6 +1167,70 @@ object HideonleafBot {
 			HideonleafGoal(HideonleafGoal.Kind.ETHER_ONTO, BlockPos.getX(ground), BlockPos.getY(ground), BlockPos.getZ(ground), 0.0),
 			current.key,
 		)
+	}
+
+	/**
+	 * The first target decision after a lobby arrival or a kill ([decisionEventMs]) sometimes waits a short human
+	 * pause first ([HideonleafVariation.decisionPauseMs]; the time since the event counts, so the arrival warmup is
+	 * never stacked on top, and the route is planned during the pause, not after it). Never with a fight, bullet or fall
+	 * pending, nor when another player may take the target.
+	 */
+	private fun beginDecisionPause(player: LocalPlayer, current: Target) {
+		val eventMs = decisionEventMs
+		decisionPauseUntilMs = 0L
+		if (eventMs == 0L) return
+		decisionEventMs = 0L
+		val now = System.currentTimeMillis()
+		val pauseMs = HideonleafVariation.decisionPauseMs(HideonleafVariation.current(), now - eventMs, HideonleafVariation.random)
+		if (pauseMs <= 0L) return
+		val problem = decisionPauseProblem(player, current)
+		if (problem != null) {
+			HideonleafDebug.log { "VARY decision pause of $pauseMs ms before ${current.key} after the $decisionEvent dropped: $problem" }
+			return
+		}
+		decisionPauseUntilMs = now + pauseMs
+		decisionPauseTargetId = current.id
+		markProgress()
+		HumanRotation.loosen(player, HumanRotation.IDLE_SLACK)
+		HideonleafDebug.log { "VARY decision pause $pauseMs ms before ${current.key} (${now - eventMs} ms after the $decisionEvent)" }
+	}
+
+	/**
+	 * True while a drawn decision pause still holds the first action on [current] (a direct etherwarp in SELECT, a received
+	 * route in PLANNING); it ends early once anything needs the bot to act.
+	 */
+	private fun decisionPaused(player: LocalPlayer, current: Target): Boolean {
+		if (decisionPauseUntilMs == 0L) return false
+		if (System.currentTimeMillis() < decisionPauseUntilMs) {
+			val problem = if (current.id != decisionPauseTargetId) "target changed" else decisionPauseProblem(player, current)
+			if (problem == null) {
+				// Standing still on purpose: keep the stuck watchdog quiet.
+				markProgress()
+				return true
+			}
+			HideonleafDebug.log { "VARY decision pause ended early: $problem" }
+		}
+		decisionPauseUntilMs = 0L
+		return false
+	}
+
+	/** Why the bot must not idle before [current] right now, or null. */
+	private fun decisionPauseProblem(player: LocalPlayer, current: Target): String? = when {
+		fightTargetId != null || fightWon -> "fight pending"
+		!player.onGround() || player.isInWater || player.hasEffect(MobEffects.LEVITATION) -> "not standing"
+		nearestBulletDistance(player.eyePosition) <= DECISION_PAUSE_BULLET_DISTANCE -> "bullet nearby"
+		contested(player, current.shulker) -> "another player may take it"
+		else -> null
+	}
+
+	/** Another real player within [CONTEST_RADIUS] of [shulker], or at least as close to it as the bot: it may be taken first. */
+	private fun contested(player: LocalPlayer, shulker: Shulker): Boolean {
+		val level = Minecraft.getInstance().level ?: return false
+		val center = shulker.boundingBox.center
+		val radius = maxOf(CONTEST_RADIUS * CONTEST_RADIUS, player.distanceToSqr(center))
+		return level.players().any {
+			it !== player && it.uuid.version() != NPC_UUID_VERSION && !it.isSpectator && it.isAlive && it.distanceToSqr(center) <= radius
+		}
 	}
 
 	// ── Scouting ───────────────────────────────────────────────────────
@@ -880,13 +1249,30 @@ object HideonleafBot {
 		if (scoutPhase == ScoutPhase.NONE) {
 			val centers = HideonleafTargets.scoutCenters()
 			if (centers.isEmpty()) return finishScout("no known spawn points")
-			// Nearest centre first, then always the nearest remaining one from there.
+			// Nearest centre first, then always the nearest remaining one from there; with variation a centre not much
+			// farther than the nearest one is sometimes taken first.
+			val variation = HideonleafVariation.current()
 			val ordered = ArrayList<DoubleArray>()
 			var fromX = player.x
 			var fromZ = player.z
 			val remaining = centers.toMutableList()
 			while (remaining.isNotEmpty()) {
-				val next = remaining.minBy { (it[0] - fromX) * (it[0] - fromX) + (it[2] - fromZ) * (it[2] - fromZ) }
+				val next = if (variation <= 0.0) {
+					remaining.minBy { (it[0] - fromX) * (it[0] - fromX) + (it[2] - fromZ) * (it[2] - fromZ) }
+				} else {
+					val distances = DoubleArray(remaining.size) { i ->
+						sqrt((remaining[i][0] - fromX) * (remaining[i][0] - fromX) + (remaining[i][2] - fromZ) * (remaining[i][2] - fromZ))
+					}
+					val nearest = HideonleafVariation.bestIndex(distances)
+					val index = HideonleafVariation.pickNearBest(distances, variation, HideonleafVariation.random).takeIf { it >= 0 } ?: nearest
+					if (index != nearest) {
+						HideonleafDebug.log {
+							"VARY scout centre ${ordered.size + 1}/${centers.size}: ${HideonleafDebug.d2(distances[index])} blocks away instead of the " +
+								"nearest at ${HideonleafDebug.d2(distances[nearest])}"
+						}
+					}
+					remaining[index]
+				}
 				remaining.remove(next)
 				ordered += next
 				fromX = next[0]
@@ -945,7 +1331,11 @@ object HideonleafBot {
 
 	private fun beginScoutLeg(player: LocalPlayer) {
 		val center = scoutCenters[scoutIndex]
-		val vantage = HideonleafTargets.scoutVantage(HideonleafWorldSnapshot.newView(), center)
+		// With variation a slightly lower or farther open spot sometimes wins over the best vantage (per leg).
+		val jitter = HideonleafVariation.scoutVantageJitter(HideonleafVariation.current())
+		val vantage = HideonleafTargets.scoutVantage(
+			HideonleafWorldSnapshot.newView(), center, jitter, if (jitter > 0.0) HideonleafVariation.random.nextLong() else 0L,
+		)
 		scoutGoalIsVantage = vantage != null
 		scoutGoal = vantage ?: BlockPos.asLong(floor(center[0]).toInt(), floor(center[1]).toInt(), floor(center[2]).toInt())
 		scoutStartTick = runTicks
@@ -1041,12 +1431,18 @@ object HideonleafBot {
 		resetRewards("new lobby")
 		manaTimeouts = 0
 		respawnWaitTicks = 0
+		lobbyWaitSinceMs = 0L
+		lobbyWaitAnnounced = false
+		lobbyRecoveries.clear()
 		scoutPhase = ScoutPhase.NONE
 		scoutGoal = EtherwarpRays.NONE
 		edgeFailures.clear()
 		bannedEdges.clear()
 		targetBestDistance = Double.MAX_VALUE
 		targetProgressTick = runTicks
+		decisionEventMs = System.currentTimeMillis()
+		decisionEvent = "lobby arrival"
+		decisionPauseUntilMs = 0L
 	}
 
 	// ── Edge failures ──────────────────────────────────────────────────
@@ -1119,20 +1515,28 @@ object HideonleafBot {
 	/**
 	 * Picks the visible Hideonleaf with the lowest expected time to the next fight ([HideonleafTargetScore]): planned
 	 * or estimated travel, mana wait and earlier failures; done shulkers, spots on a failure cooldown and spots with
-	 * another player at them are skipped. A pre-planned next target is the incumbent of the hysteresis.
+	 * another player at them are skipped. A pre-planned next target is the incumbent of the hysteresis. With the macro's
+	 * variation a near-best one is drawn now and then instead of the best.
 	 */
 	private fun chooseTarget(player: LocalPlayer, aotv: HideonleafItems.Aotv): Target? {
 		val candidates = scoreTargets(player, aotv, exclude = null) ?: return null
-		val (chosen, why) = HideonleafTargetScore.pick(candidates, prePlanTargetId)
+		val (chosen, why) = HideonleafTargetScore.pick(candidates, prePlanTargetId, HideonleafVariation.current(), context = "target")
 		lastTargetEvalTick = runTicks
-		HideonleafDebug.log {
-			"TARGET candidates: shulkers=${candidates.size} mana=${HideonleafItems.currentMana()}/${HideonleafItems.maxMana} " +
-				"pre-plan=${prePlanTargetId?.let { id -> candidates.firstOrNull { it.shulker.uuid == id }?.shulker?.id } ?: "none"} " +
-				candidates.joinToString(" ") { it.text() } +
-				" -> ${chosen?.let { "chosen ${it.shulker.id} score=${HideonleafDebug.d2(it.score)}: $why" } ?: "none ($why)"}"
+		// The lobby wait looks every LOBBY_WAIT_CHECK_TICKS, possibly for hours: its empty results only when they changed,
+		// at most every LOBBY_WAIT_LOG_TICKS. A choice is always logged.
+		if (chosen == null && lobbyWaitSinceMs != 0L) {
+			HideonleafDebug.throttled("lobbyWaitCandidates", LOBBY_WAIT_LOG_TICKS) { candidatesText(candidates, chosen, why) }
+		} else {
+			HideonleafDebug.log { candidatesText(candidates, chosen, why) }
 		}
 		return chosen?.shulker?.let(::Target)
 	}
+
+	private fun candidatesText(candidates: List<HideonleafTargetScore.Candidate>, chosen: HideonleafTargetScore.Candidate?, why: String): String =
+		"TARGET candidates: shulkers=${candidates.size} mana=${HideonleafItems.currentMana()}/${HideonleafItems.maxMana} " +
+			"pre-plan=${prePlanTargetId?.let { id -> candidates.firstOrNull { it.shulker.uuid == id }?.shulker?.id } ?: "none"} " +
+			candidates.joinToString(" ") { it.text() } +
+			" -> ${chosen?.let { "chosen ${it.shulker.id} score=${HideonleafDebug.d2(it.score)}: $why" } ?: "none ($why)"}"
 
 	/**
 	 * While approaching (not yet engaged, still farther than [TARGET_REEVALUATE_MIN_DISTANCE]) re-scores the visible
@@ -1144,7 +1548,7 @@ object HideonleafBot {
 		) return current
 		lastTargetEvalTick = runTicks
 		val candidates = scoreTargets(player, aotv, exclude = null, incumbent = current.shulker) ?: return current
-		val (chosen, why) = HideonleafTargetScore.pick(candidates, current.id)
+		val (chosen, why) = HideonleafTargetScore.pick(candidates, current.id, HideonleafVariation.current(), context = "switch")
 		if (chosen == null || chosen.shulker === current.shulker) {
 			HideonleafDebug.log { "TARGET re-evaluated, keeping ${current.key}: $why | ${candidates.joinToString(" ") { it.text() }}" }
 			return current
@@ -1210,7 +1614,8 @@ object HideonleafBot {
 		if (server.isNotEmpty() && lobbyServer.isNotEmpty() && server != lobbyServer && !inWarmupGrace()) {
 			if (++serverMismatchTicks > SERVER_MISMATCH_TICKS) {
 				HideonleafFailsafe.record("server", "server $lobbyServer -> $server for ${serverMismatchTicks}t without a bot hop", "stop")
-				stop("server changed from $lobbyServer to $server without a bot hop")
+				// A stop with Lobby Hopping on or off: the bot did not cause it, so it never recovers from it.
+				stop("server changed from $lobbyServer to $server without a bot hop", HideonleafStopCause.FAILSAFE)
 				return true
 			}
 		} else {
@@ -1219,7 +1624,7 @@ object HideonleafBot {
 		val guardsActive = !inWarmupGrace()
 		val reason = HideonleafFailsafe.check(player, FIGHT_SLOT, guardsActive)
 		if (reason != null) {
-			stop(reason)
+			stop(reason, HideonleafStopCause.FAILSAFE)
 			return true
 		}
 		val current = target
@@ -1267,13 +1672,147 @@ object HideonleafBot {
 		return true
 	}
 
+	/**
+	 * Lobby Hopping off ([HideonleafMacroOptions.lobbyHopping]) and nothing to target after scouting: stays in the lobby
+	 * and waits for respawns, indefinitely. Stands still with every failsafe armed (the stuck watchdog is kept quiet),
+	 * alternates looking around like at a scouting vantage with rests (only the idle drift with Look Around off), and
+	 * scouts the spawn area again shortly after the next expected respawn ([HideonleafTargets.nextRespawnEtaMs]) or
+	 * after [LOBBY_RESCOUT_MIN_MS]..[LOBBY_RESCOUT_MAX_MS]. [tickSelect] ends it once a Hideonleaf can be targeted.
+	 */
+	private fun tickLobbyWait(player: LocalPlayer) {
+		HideonleafInput.releaseMovement()
+		// Standing still on purpose: keep the stuck watchdog quiet.
+		markProgress()
+		val now = System.currentTimeMillis()
+		if (lobbyWaitSinceMs == 0L) {
+			beginLobbyWait(player, now)
+			return
+		}
+		if (now >= lobbyRescoutAtMs) {
+			releaseSkippedShulkers()
+			endLobbyWait("scouting the spawn area again")
+			scoutPhase = ScoutPhase.NONE
+			return
+		}
+		if (runTicks >= lobbyLookUntilTick) {
+			// A while of looking around (like at a scouting vantage), then a rest; with Look Around off only rests.
+			lobbyLooking = !lobbyLooking && HideonleafMacroOptions.lookAround
+			if (lobbyLooking) {
+				val center = nearestScoutCenter(player)
+				HideonleafLook.begin(player, center?.get(0) ?: player.x, center?.get(1) ?: player.y, center?.get(2) ?: player.z)
+				lobbyLookUntilTick = runTicks + jitter(LOBBY_LOOK_MIN_TICKS, LOBBY_LOOK_MAX_TICKS)
+			} else {
+				lobbyLookUntilTick = runTicks + jitter(LOBBY_REST_MIN_TICKS, LOBBY_REST_MAX_TICKS)
+			}
+		}
+		if (lobbyLooking) HideonleafLook.tick(player) else HumanRotation.loosen(player, HumanRotation.IDLE_SLACK)
+	}
+
+	private fun beginLobbyWait(player: LocalPlayer, now: Long) {
+		lobbyWaitSinceMs = now
+		val eta = HideonleafTargets.nextRespawnEtaMs(now)
+		var delay = Random.nextLong(LOBBY_RESCOUT_MIN_MS, LOBBY_RESCOUT_MAX_MS + 1)
+		// A respawn expected sooner: scout again just after it (the spot may be out of tracking range from here).
+		if (eta != null) delay = minOf(delay, eta.coerceAtLeast(0L) + Random.nextLong(LOBBY_RESPAWN_SLACK_MIN_MS, LOBBY_RESPAWN_SLACK_MAX_MS + 1))
+		lobbyRescoutAtMs = now + delay.coerceAtLeast(LOBBY_RESCOUT_FLOOR_MS)
+		lobbyLooking = false
+		lobbyLookUntilTick = runTicks + jitter(LOBBY_REST_MIN_TICKS, LOBBY_REST_MAX_TICKS)
+		HumanRotation.loosen(player, HumanRotation.IDLE_SLACK)
+		HideonleafDebug.log {
+			"LOBBY wait: nothing to target and lobby hopping off; scouting again in ${(lobbyRescoutAtMs - now) / 1000} s " +
+				"(next respawn ${eta?.let { "in ${it / 1000} s" } ?: "unknown"}) | ${HideonleafTargets.spotStatus(now)}"
+		}
+		if (!lobbyWaitAnnounced) {
+			lobbyWaitAnnounced = true
+			LOGGER.info("Hideonleaf bot waiting in lobby {} for respawns (lobby hopping off)", lobbyServer.ifEmpty { "unknown" })
+			announce("nothing to hunt here right now; lobby hopping is off, waiting for respawns.")
+		}
+	}
+
+	private fun endLobbyWait(reason: String) {
+		if (lobbyWaitSinceMs == 0L) return
+		HideonleafDebug.log { "LOBBY wait ended after ${(System.currentTimeMillis() - lobbyWaitSinceMs) / 1000} s: $reason" }
+		lobbyWaitSinceMs = 0L
+		lobbyLooking = false
+	}
+
+	/**
+	 * A hop would forget the Hideonleafs skipped or given up in this lobby; staying, they all get another try, also the
+	 * ones out of tracking range right now ([HideonleafTargets.releaseSkipped]). Their spot cooldown
+	 * ([HideonleafTargets.recordFailure], growing with every failure) still paces the retries. One an in-lobby recovery
+	 * skipped is not released ([recoverInLobby]).
+	 */
+	private fun releaseSkippedShulkers() {
+		val released = HideonleafTargets.releaseSkipped()
+		if (released.isEmpty()) return
+		HideonleafDebug.log {
+			val inRange = ShulkerTracerRenderer.shulkers().filter { it.uuid in released }
+			"LOBBY wait: ${released.size} skipped Hideonleaf(s) may be targeted again, ${inRange.size} in tracking range" +
+				inRange.joinToString("") { " shulker:${it.id}" }
+		}
+	}
+
+	/** The known spawn area nearest to the player (a scouting centre), or null without known spawn points. */
+	private fun nearestScoutCenter(player: LocalPlayer): DoubleArray? =
+		HideonleafTargets.scoutCenters().minByOrNull { (it[0] - player.x) * (it[0] - player.x) + (it[2] - player.z) * (it[2] - player.z) }
+
+	/**
+	 * Lobby Hopping off: the in-lobby recovery that replaces a recovery hop. Drops the route and the failure counts and
+	 * chooses again from here; with [skip] the target is skipped (on a spot cooldown) or, while scouting, the current
+	 * leg. A target skipped here stays done in this lobby: the lobby wait's re-scout does not release it, so a trapped
+	 * Hideonleaf costs one recovery, not one per retry ([HideonleafTargets.markDone]). More than
+	 * [HideonleafLobbyRecoveries.MAX_RECOVERIES] within the last [HideonleafLobbyRecoveries.WINDOW_MS] (a rolling window,
+	 * cleared by a fight) stop the run (a failsafe: the lobby keeps failing, and the bot must not loop in it).
+	 */
+	private fun recoverInLobby(player: LocalPlayer, reason: String, skip: Boolean) {
+		val recoveries = lobbyRecoveries.record(System.currentTimeMillis())
+		if (recoveries > HideonleafLobbyRecoveries.MAX_RECOVERIES) {
+			val within = "within ${HideonleafLobbyRecoveries.WINDOW_MS / 60_000L} min"
+			HideonleafFailsafe.record("recovery", "$reason after ${HideonleafLobbyRecoveries.MAX_RECOVERIES} in-lobby recoveries $within without a fight", "stop")
+			stop(
+				"$reason, and ${HideonleafLobbyRecoveries.MAX_RECOVERIES} recoveries in this lobby $within did not help (lobby hopping is off)",
+				HideonleafStopCause.FAILSAFE,
+			)
+			return
+		}
+		pendingRequest?.cancelled?.set(true)
+		pendingRequest = null
+		discardPrePlan("in-lobby recovery")
+		HideonleafInput.releaseMovement()
+		HumanRotation.clear()
+		HideonleafPathRenderer.clear()
+		planSteps = emptyList()
+		step = null
+		consecutivePlanFailures = 0
+		consecutiveTeleportFailures = 0
+		manaTimeouts = 0
+		markProgress()
+		LOGGER.info("Hideonleaf bot recovering in the lobby ({}), recovery {}/{}", reason, recoveries, HideonleafLobbyRecoveries.MAX_RECOVERIES)
+		HideonleafDebug.log { "RECOVER #$recoveries in the lobby (lobby hopping off): $reason${if (skip) "; skipping ${target?.key ?: if (scouting) "the scout leg" else "nothing"}" else ""}" }
+		announce("$reason: recovering in this lobby (lobby hopping is off).")
+		val current = target
+		if (skip && current != null) {
+			// Not released by the lobby wait's re-scout: retrying it would only need the next recovery.
+			skipTarget(current, reason, releasable = false)
+			return
+		}
+		if (skip && scouting) {
+			val more = nextScoutLeg(player)
+			setState(State.SELECT, if (more) "in-lobby recovery: next scout leg" else "in-lobby recovery: scouting over")
+			return
+		}
+		setState(State.SELECT, "in-lobby recovery: $reason")
+	}
+
 	/** `/xclipsen dev hideonleaf failsafe status`. */
 	fun failsafeStatusLine(): String = HideonleafFailsafe.statusLine(
 		isRunning, isHopping(),
 		listOf(
-			"screen", "death", "jump boost", "off Galatea ${OFF_ISLAND_GRACE_TICKS}t", "disconnect", "AOTV missing on use",
+			"screen (server screens alert)", "death", "jump boost", "off Galatea ${OFF_ISLAND_GRACE_TICKS}t", "disconnect", "AOTV missing on use",
 			"server change ${SERVER_MISMATCH_TICKS}t", "world change without hop=${if (STOP_ON_EXTERNAL_WORLD_CHANGE) "stop" else "wait"}",
-			"player at target (skip)", "stuck ${STUCK_MS / 1000}s (hop)",
+			"player at target (skip)",
+			"stuck ${STUCK_MS / 1000}s (${if (HideonleafMacroOptions.lobbyHopping) "hop" else "recover in the lobby, stop after ${HideonleafLobbyRecoveries.MAX_RECOVERIES} in ${HideonleafLobbyRecoveries.WINDOW_MS / 60_000L} min"})",
+			"failsafe alert=${onOff(HideonleafMacroOptions.failsafeAlert)}",
 		),
 	)
 
@@ -1298,6 +1837,12 @@ object HideonleafBot {
 		beginTeleport(HideonleafStep(HideonleafStepKind.ETHER, current.cell, current.ground, aim[0], aim[1]), AfterTeleport.ENTER)
 		directStep = true
 		return true
+	}
+
+	/** [tryDirectEther] would etherwarp onto the block under [current] from here (nothing is clicked); feet at rest only. */
+	private fun directEtherPossible(player: LocalPlayer, aotv: HideonleafItems.Aotv, current: Target): Boolean {
+		val level = Minecraft.getInstance().level ?: return false
+		return directAim(EtherwarpRays.levelCells(level), feetCell(player), player.x, player.y, player.z, current, aotv, "decision pause") != null
 	}
 
 	/**
@@ -1351,11 +1896,12 @@ object HideonleafBot {
 				"goal=${goal.kind}[${goal.x},${goal.y},${goal.z}]${if (goal.radius > 0.0) " r=${HideonleafDebug.d2(goal.radius)}" else ""} " +
 				"ether=${request.allowEther}/${HideonleafDebug.d2(request.etherRange)} aotv=${HideonleafDebug.d2(request.aotvRange)} " +
 				"blocked=${request.blocked.size} banned=${request.bannedEdges.size} walkCost=${HideonleafDebug.d2(request.walkCostPerBlock)} " +
-				"budget=${request.budgetMs}ms weight=${HideonleafDebug.d2(request.heuristicWeight)} ${manaText(request)}"
+				"budget=${request.budgetMs}ms weight=${HideonleafDebug.d2(request.heuristicWeight)} " +
+				"noise=${HideonleafDebug.d2(HideonleafVariation.routeNoiseShare(request.routeVariation))} ${manaText(request)}"
 		}
 		setState(State.PLANNING, "plan #${request.id}")
 		val submitted = HideonleafPathPlanner.submit(request, HideonleafWorldSnapshot.newView()) { plan -> onPlan(plan) }
-		if (!submitted) stop("planner unavailable")
+		if (!submitted) stop("planner unavailable", HideonleafStopCause.FAILSAFE)
 	}
 
 	private fun buildPlanRequest(
@@ -1391,6 +1937,8 @@ object HideonleafBot {
 			// The escape after the entry needs a teleport too: keep one etherwarp's worth back.
 			manaReserve = if (aotv.etherwarp) aotv.etherwarpManaCost else aotv.transmissionManaCost,
 			heuristicWeight = heuristicWeight,
+			// Read here on the client thread: the planner thread only sees the request.
+			routeVariation = HideonleafVariation.current(),
 		)
 	}
 
@@ -1430,10 +1978,11 @@ object HideonleafBot {
 		if (prePlanTried || fightReturns < PREPLAN_AFTER_RETURNS || approachPhase != ApproachPhase.DONE || !isAtRest(player)) return
 		prePlanTried = true
 		val aotv = HideonleafItems.findAotv(player) ?: return
-		// The best next target by expected time to its fight, scored from the fight position (no incumbent yet).
+		// The best next target by expected time to its fight, scored from the fight position (no incumbent yet). With
+		// variation a near-best one now and then; it is the incumbent of the choice after the fight, so it stays drawn.
 		val candidates = scoreTargets(player, aotv, exclude = current.shulker) ?: return
-		val (best, why) = HideonleafTargetScore.pick(candidates, null)
-		val next = best?.shulker
+		val (chosen, why) = HideonleafTargetScore.pick(candidates, null, HideonleafVariation.current(), context = "pre-plan")
+		val next = chosen?.shulker
 		HideonleafDebug.log {
 			"PREPLAN candidates: ${candidates.joinToString(" ") { it.text() }} -> ${next?.let { "shulker:${it.id} ($why)" } ?: "none ($why)"}"
 		}
@@ -1567,7 +2116,25 @@ object HideonleafBot {
 		planId = plan.id
 		planStartCell = request.start
 		HideonleafPathRenderer.setPlan(player.x, player.y, player.z, plan.steps)
+		// Planned during a decision pause: only the first step waits for the rest of it ([tickPlanning]).
+		if (planned != null && decisionPaused(player, planned)) {
+			planHeldForPause = true
+			HideonleafDebug.log { "VARY plan #${plan.id} ready during the decision pause: its first step waits ${decisionPauseUntilMs - System.currentTimeMillis()} ms" }
+			return
+		}
 		executeNextStep(player, "plan #${plan.id} received")
+	}
+
+	/** PLANNING: waits for the planner (bounded); a route held by a decision pause ([onPlan]) starts once the pause is over. */
+	private fun tickPlanning(player: LocalPlayer) {
+		if (planHeldForPause) {
+			val current = target
+			if (current != null && decisionPaused(player, current)) return
+			planHeldForPause = false
+			executeNextStep(player, "plan #$planId after the decision pause")
+			return
+		}
+		if (stateTicks > PLAN_TIMEOUT_TICKS) planFailed("planner timeout")
 	}
 
 	/**
@@ -1575,13 +2142,18 @@ object HideonleafBot {
 	 * already a valid etherwarp target (then finishes with that), otherwise runs the next walk run or teleport.
 	 */
 	private fun executeNextStep(player: LocalPlayer, reason: String) {
+		if (windingDown) {
+			// Max runtime reached: the route ends at this step boundary (the bot stops once it stands still).
+			setState(State.SELECT, "max runtime reached: route dropped ($reason)")
+			return
+		}
 		val current = currentTarget()
 		if (current == null && !scouting) {
 			setState(State.SELECT, "target gone ($reason)")
 			return
 		}
 		val aotv = HideonleafItems.findAotv(player) ?: run {
-			stop("no Aspect of the Void in the hotbar")
+			stop("no Aspect of the Void in the hotbar", HideonleafStopCause.FAILSAFE)
 			return
 		}
 		// The direct check runs only with the feet at rest; a hop that starts before then checks it once they rest.
@@ -1636,16 +2208,19 @@ object HideonleafBot {
 			return
 		}
 		if (consecutivePlanFailures >= MAX_PLAN_FAILURES) {
-			beginHop("repeated planning failures")
+			// Lobby Hopping off: recover in place, skipping the target the plans keep failing for (see recoverInLobby).
+			if (HideonleafMacroOptions.lobbyHopping) beginHop("repeated planning failures")
+			else recoverInLobby(Minecraft.getInstance().player ?: return, "repeated planning failures", skip = true)
 			return
 		}
 		setState(State.SELECT, "plan failed: $reason")
 	}
 
-	private fun skipTarget(skipped: Target, reason: String) {
+	/** Skips [skipped] for this lobby; [releasable]: the lobby wait's re-scout may give it another try ([releaseSkippedShulkers]). */
+	private fun skipTarget(skipped: Target, reason: String, releasable: Boolean = true) {
 		HideonleafDebug.log { "TARGET ${skipped.key} skipped: $reason" }
 		HideonleafRunStats.onSkip(reason)
-		HideonleafTargets.doneShulkers += skipped.id
+		HideonleafTargets.markDone(skipped.id, releasable)
 		HideonleafTargets.recordFailure(HideonleafTargets.spotKey(skipped.cell), "skipped: $reason", System.currentTimeMillis())
 		if (target === skipped) target = null
 		clearFight()
@@ -1774,8 +2349,13 @@ object HideonleafBot {
 			setState(State.SELECT, "no step")
 			return
 		}
+		// Max runtime reached: no new click. Dropped only at rest (a click needs rest too), so a released sneak moves nothing.
+		if (windingDown && isAtRest(player)) {
+			setState(State.SELECT, "max runtime reached: teleport dropped before the click")
+			return
+		}
 		val aotv = HideonleafItems.findAotv(player) ?: run {
-			stop("no Aspect of the Void in the hotbar")
+			stop("no Aspect of the Void in the hotbar", HideonleafStopCause.FAILSAFE)
 			return
 		}
 		val ether = current.kind == HideonleafStepKind.ETHER
@@ -1800,11 +2380,19 @@ object HideonleafBot {
 				LOGGER.info("Hideonleaf bot waited {} s for {} mana (has {}); timeout {} in this lobby", MANA_WAIT_MAX_MS / 1000, cost, mana, manaTimeouts)
 				HideonleafDebug.log { "PAUSE mana wait timed out after ${MANA_WAIT_MAX_MS / 1000} s (mana=$mana cost=$cost, timeout #$manaTimeouts)" }
 				carrySneak = false
-				if (manaTimeouts >= MAX_MANA_TIMEOUTS) beginHop("no mana for ${MANA_WAIT_MAX_MS / 1000} s, twice")
-				else setState(State.SELECT, "mana wait timed out; replanning")
+				// Lobby Hopping off: no hop lets the mana refill; recover in place, keeping the target (see recoverInLobby).
+				when {
+					manaTimeouts < MAX_MANA_TIMEOUTS -> setState(State.SELECT, "mana wait timed out; replanning")
+					HideonleafMacroOptions.lobbyHopping -> beginHop("no mana for ${MANA_WAIT_MAX_MS / 1000} s, twice")
+					else -> recoverInLobby(player, "no mana for ${MANA_WAIT_MAX_MS / 1000} s, twice", skip = false)
+				}
 				return
 			}
-			// Idle while the mana refills: a loose drift instead of a dead-still camera; the aim is redone afterwards.
+			// Idle while the mana refills: stand up (a crouch held through a wait of up to MANA_WAIT_MAX_MS looks scripted)
+			// and let the camera drift loosely instead of holding it dead still; aim and sneak are redone afterwards. Hanging
+			// on a vine or ladder, the held sneak is what keeps the player in place, so it is held there for the wait.
+			carrySneak = false
+			HideonleafInput.sneak = player.onClimbable() && !player.onGround()
 			aimValid = false
 			HumanRotation.loosen(player, HumanRotation.IDLE_SLACK)
 			markProgress()
@@ -1882,7 +2470,7 @@ object HideonleafBot {
 			return
 		}
 		val manaBefore = HideonleafItems.currentMana()
-		if (!HideonleafInput.clickAotv(client)) return
+		if (!HideonleafInput.clickAotv(client, aotvClickGuard)) return
 		debugClick(player, aotv, ether, aimYaw, aimPitch, current.target, expectedLanding(current), manaBefore)
 		HideonleafTelemetry.onBotClick(player, aotv, ether, if (afterTeleport == AfterTeleport.ENTER) "direct" else if (scouting) "scout" else "hop", current.target, expectedLanding(current))
 		HideonleafItems.beginCostObservation(ether)
@@ -1931,6 +2519,12 @@ object HideonleafBot {
 		clickTick = HideonleafDebug.tick
 		movedTicks = -1
 	}
+
+	/**
+	 * The teleport or escape click of [clickTick] was dropped when vanilla consumed it ([aotvClickGuard]: by then a player
+	 * or NPC lay under the fresh crosshair). It never went out: there is no teleport to wait for and no failure to count.
+	 */
+	private fun aotvClickDropped(): Boolean = HideonleafInput.lastDroppedClickTick == clickTick
 
 	/** Position and position-packet count a teleport is detected against. */
 	private fun recordClickPosition(player: LocalPlayer) {
@@ -2016,6 +2610,16 @@ object HideonleafBot {
 	}
 
 	private fun tickTeleportWait(player: LocalPlayer) {
+		if (aotvClickDropped()) {
+			// No teleport is coming: back to the hop with the aim kept (no failure, no pre-turn). The click follows again
+			// once the crosshair is clear and the camera settled; the sneak is redone there from the step.
+			HideonleafDebug.log { "TP click +${HideonleafDebug.tick - clickTick}t ago dropped when consumed (an entity under the crosshair); clicking again when clear" }
+			sneakReleaseTicks = 0
+			carrySneak = false
+			settledTicks = 0
+			setState(State.TELEPORT_PREPARE, "teleport click dropped by the crosshair check; aim kept")
+			return
+		}
 		if (sneakReleaseTicks > 0) sneakReleaseTicks--
 		if (sneakReleaseTicks == 0 && !carrySneak) HideonleafInput.sneak = false
 		preTurnNextHop(player)
@@ -2101,7 +2705,9 @@ object HideonleafBot {
 				"TP failed: no movement after ${stateTicks}t ($consecutiveTeleportFailures in a row) at ${HideonleafDebug.xyz(player.x, player.y, player.z)}"
 			}
 			if (consecutiveTeleportFailures >= MAX_TELEPORT_FAILURES) {
-				beginHop("repeated teleport failures")
+				// Lobby Hopping off: recover in place, skipping the target whose route keeps failing (see recoverInLobby).
+				if (HideonleafMacroOptions.lobbyHopping) beginHop("repeated teleport failures")
+				else recoverInLobby(player, "repeated teleport failures", skip = true)
 				return
 			}
 			setState(State.SELECT, "teleport failed")
@@ -2297,7 +2903,7 @@ object HideonleafBot {
 		}
 		val shulker = current.shulker
 		val aotv = HideonleafItems.findAotv(player) ?: run {
-			stop("no Aspect of the Void in the hotbar")
+			stop("no Aspect of the Void in the hotbar", HideonleafStopCause.FAILSAFE)
 			return
 		}
 		HideonleafInput.selectHotbar(player, aotv.slot)
@@ -2364,7 +2970,7 @@ object HideonleafBot {
 			return
 		}
 		val aotv = HideonleafItems.findAotv(player) ?: run {
-			stop("no Aspect of the Void in the hotbar")
+			stop("no Aspect of the Void in the hotbar", HideonleafStopCause.FAILSAFE)
 			return
 		}
 		val level = client.level ?: return
@@ -2408,7 +3014,7 @@ object HideonleafBot {
 			HideonleafInput.canClickThisTick() && player.inventory.selectedSlot == aotv.slot && aotvClickSafe(client, player, "escape")
 		) {
 			val manaBefore = HideonleafItems.currentMana()
-			if (HideonleafInput.clickAotv(client)) {
+			if (HideonleafInput.clickAotv(client, aotvClickGuard)) {
 				rememberClickedEscape(player, cells, feet, aotv, current, ether, landing)
 				escapeExpect = HideonleafEscape.standingFeet(cells, landing)
 				escapeExpectFall = escapeExpect?.let { landing[1] - it[1] } ?: 0.0
@@ -2956,6 +3562,15 @@ object HideonleafBot {
 	}
 
 	private fun tickEscapeWait(player: LocalPlayer) {
+		if (aotvClickDropped()) {
+			// No teleport is coming: back to the escape with its aim kept, without a retry or a failed outcome for the escape
+			// cache. The click follows again once the crosshair is clear.
+			HideonleafDebug.log { "ESCAPE click +${HideonleafDebug.tick - clickTick}t ago dropped when consumed (an entity under the crosshair); clicking again when clear" }
+			escapeClicked = null
+			sneakReleaseTicks = 0
+			setState(State.ESCAPE, "escape click dropped by the crosshair check; aim kept")
+			return
+		}
 		if (sneakReleaseTicks > 0) sneakReleaseTicks--
 		if (sneakReleaseTicks == 0) HideonleafInput.sneak = false
 		val current = currentTarget() ?: run {
@@ -3164,6 +3779,18 @@ object HideonleafBot {
 		// A fall counts against the target's spot (cooldown for later picks; a won fight there clears it again).
 		target?.let { HideonleafTargets.recordFailure(HideonleafTargets.spotKey(it.cell), "fall: $why", System.currentTimeMillis()) }
 		setState(State.FALL_GUARD, "fall guard: $why")
+		// The guard may turn in this very tick: at least the normal speed from its first aim on.
+		HumanRotation.speedFactor = lookSpeedFactor()
+	}
+
+	/**
+	 * Look Speed for the bot's turns ([HideonleafMacroOptions.lookSpeed]); the fall guard's emergency turns never run
+	 * slower than the normal speed (HumanRotation applies the factor to every move and every frame, so it is chosen per
+	 * state, at the start of every tick and when the guard begins).
+	 */
+	private fun lookSpeedFactor(): Double {
+		val factor = HideonleafMacroOptions.lookSpeed.toDouble()
+		return if (state == State.FALL_GUARD) maxOf(1.0, factor) else factor
 	}
 
 	/**
@@ -3182,7 +3809,7 @@ object HideonleafBot {
 		HideonleafInput.jump = false
 		HideonleafInput.sprint = false
 		val aotv = HideonleafItems.findAotv(player) ?: run {
-			stop("no Aspect of the Void in the hotbar")
+			stop("no Aspect of the Void in the hotbar", HideonleafStopCause.FAILSAFE)
 			return
 		}
 		val level = client.level ?: return
@@ -3197,6 +3824,12 @@ object HideonleafBot {
 			return
 		}
 		val now = HideonleafDebug.tick
+		if (fallClickTick >= 0 && HideonleafInput.lastDroppedClickTick == fallClickTick) {
+			// The click never went out (an entity came under the crosshair before it was consumed): no teleport to wait for,
+			// the aim is kept and clicked again once the crosshair is clear.
+			HideonleafDebug.log { "FALL click #$fallClicks dropped by the crosshair check when it was consumed; clicking again when clear" }
+			fallClickTick = -1L
+		}
 		if (fallClickTick >= 0) {
 			val since = now - fallClickTick
 			if (positionPackets != fallClickPackets) {
@@ -3260,7 +3893,7 @@ object HideonleafBot {
 			val hit = fallEtherHit(cells, player.x, player.y + EtherwarpRays.SNEAK_EYE_HEIGHT, player.z, player.yRot, player.xRot, aotv, blocked)
 			if (hit != EtherwarpRays.NONE) {
 				val manaBefore = HideonleafItems.currentMana()
-				if (HideonleafInput.clickAotv(client)) {
+				if (HideonleafInput.clickAotv(client, aotvClickGuard)) {
 					val cell = EtherwarpRays.etherwarpLanding(cells, hit)
 					val predicted = doubleArrayOf(BlockPos.getX(cell) + 0.5, HideonleafRays.feetY(cells, cell), BlockPos.getZ(cell) + 0.5)
 					fallClickTick = HideonleafDebug.tick
@@ -3340,7 +3973,7 @@ object HideonleafBot {
 			return
 		}
 		val manaBefore = HideonleafItems.currentMana()
-		if (!HideonleafInput.clickAotv(client)) return
+		if (!HideonleafInput.clickAotv(client, aotvClickGuard)) return
 		val predicted = predictTransmission(cells, player, player.yRot, player.xRot, aotv)
 		fallClickTick = HideonleafDebug.tick
 		fallClickPackets = positionPackets
@@ -3402,14 +4035,19 @@ object HideonleafBot {
 		HideonleafRunStats.onFightStart(continuation)
 		fightTargetId = current?.id
 		hopStreak = 0
+		// A fight is progress: the in-lobby recoveries start over, and a later lobby wait is announced again.
+		lobbyRecoveries.clear()
+		lobbyWaitAnnounced = false
 		fightStartMs = System.currentTimeMillis()
 		fightStartTick = HideonleafDebug.tick
 		fightMissingTicks = 0
 		fightClosedTicks = 0
 		bulletDistances.clear()
 		bulletReceding.clear()
-		bulletClickTicks.clear()
+		reclicks.clear()
+		bulletClickQueued = null
 		bulletClosing.clear()
+		atOtherTicks.clear()
 		watchedBulletId = -1
 		clearIntercept()
 		// Walk-in / step-back is decided once the player stands (an instant transmission can land mid-air).
@@ -3437,8 +4075,9 @@ object HideonleafBot {
 	 * the walk in needs a dry, unblocked line at the feet level ([HideonleafApproachLine]); it sneaks for the last bit,
 	 * and from [FIGHT_LEDGE_SNEAK_DISTANCE] before a ledge on the line (the forward key waits until the sneak is sent),
 	 * so the ledge stops it like the step back. The step back sneaks all the way (a ledge stops it by itself) and goes
-	 * as far as it can, only water behind stops it. Either stops for good as soon as a bullet comes within
-	 * [FIGHT_APPROACH_BULLET_STOP] of the eyes.
+	 * as far as it can, only water behind stops it. Either stops for good as soon as a bullet flying at us comes within
+	 * [FIGHT_APPROACH_BULLET_STOP] of the eyes ([incomingBulletDistance]: not the foreign bullets of a rally with a
+	 * closer player, so the step back after a chase is not held up by them).
 	 */
 	private fun tickFightApproach(player: LocalPlayer, current: Target, eye: Vec3, yaw: Float) {
 		val horizontal = horizontalDistance(player.x, player.z, current)
@@ -3453,7 +4092,7 @@ object HideonleafBot {
 			}
 			return
 		}
-		val bullet = nearestBulletDistance(eye)
+		val bullet = incomingBulletDistance(eye)
 		if (bullet <= FIGHT_APPROACH_BULLET_STOP) {
 			endApproach(player, horizontal, "bullet ${HideonleafDebug.d2(bullet)} from the eyes")
 			return
@@ -3638,16 +4277,11 @@ object HideonleafBot {
 
 	/** WASD towards ([x], [z]) relative to the camera yaw (the camera stays on the shulker), each axis past [deadzone]. */
 	private fun pressToward(player: LocalPlayer, x: Double, z: Double, deadzone: Double) {
-		val dx = x - player.x
-		val dz = z - player.z
-		val yaw = Math.toRadians(player.yRot.toDouble())
-		val along = dx * -kotlin.math.sin(yaw) + dz * kotlin.math.cos(yaw)
-		// Minecraft's left strafe moves along (cos yaw, sin yaw).
-		val side = dx * kotlin.math.cos(yaw) + dz * kotlin.math.sin(yaw)
-		HideonleafInput.forward = along > deadzone
-		HideonleafInput.back = along < -deadzone
-		HideonleafInput.left = side > deadzone
-		HideonleafInput.right = side < -deadzone
+		val keys = HideonleafIntercept.keyAxes(player.yRot, x - player.x, z - player.z, deadzone)
+		HideonleafInput.forward = keys[0] > 0
+		HideonleafInput.back = keys[0] < 0
+		HideonleafInput.left = keys[1] > 0
+		HideonleafInput.right = keys[1] < 0
 	}
 
 	/**
@@ -3794,12 +4428,38 @@ object HideonleafBot {
 		return nearest
 	}
 
+	/** Eye distance of the nearest bullet flying at us ([bulletAtUs]); MAX_VALUE without one. */
+	private fun incomingBulletDistance(eye: Vec3): Double =
+		bulletAtUs(eye)?.let { eye.distanceTo(it.boundingBox.center) } ?: Double.MAX_VALUE
+
+	/**
+	 * The nearest tracked bullet other than [exceptId] that flies at us: its own motion closes in on the eyes
+	 * ([FOREIGN_CLOSING_EPSILON]) and it is not taken for one flying at another player ([skipAtOther]). Every bullet
+	 * counts, not only the clickable one [updateBullets] reports (a bullet clicked a moment ago still comes at us). A
+	 * foreign bullet of a rally with a closer player, or one of another shulker, does not. Null without one.
+	 */
+	private fun bulletAtUs(eye: Vec3, exceptId: Int = -1): ShulkerBullet? {
+		var nearest: ShulkerBullet? = null
+		var nearestDistance = BULLET_TRACK_DISTANCE
+		for (bullet in ShulkerTracerRenderer.bullets()) {
+			if (bullet.isRemoved || bullet.id == exceptId || ownClosing(bullet, eye) <= FOREIGN_CLOSING_EPSILON || skipAtOther(bullet, eye)) continue
+			val distance = eye.distanceTo(bullet.boundingBox.center)
+			if (distance <= nearestDistance) {
+				nearestDistance = distance
+				nearest = bullet
+			}
+		}
+		return nearest
+	}
+
 	/**
 	 * Holds the position (no planner, no teleports): swaps to hotbar slot 1 first, keeps the camera steadily on the
-	 * shulker and use-clicks (plain right click, no crosshair requirement) once per bullet approach when the incoming
-	 * bullet is as early as possible: more than [BULLET_MIN_SHULKER_DISTANCE] from the shulker and within
-	 * [BULLET_CLICK_REACH] of the eyes (see [bulletClickWait]). A bullet of the shulker flying to a player closer to it
-	 * is chased and clicked the same way ([updateIntercept]).
+	 * shulker and use-clicks (plain right click, no crosshair requirement) an incoming bullet as early as possible: more
+	 * than [BULLET_MIN_SHULKER_DISTANCE] from the shulker and within [BULLET_CLICK_REACH] of the eyes (see
+	 * [bulletClickWait]). A click that does not deflect it is repeated only once a deflect could have shown (the ping
+	 * plus [BULLET_DEFLECT_SHOW_TICKS], randomised; [bulletReclickLock]), and at most once per approach sooner when the
+	 * bullet would otherwise come too close ([BULLET_URGENT_DISTANCE]). A bullet of the shulker flying to a player closer
+	 * to it is chased and clicked the same way ([updateIntercept]).
 	 * Leaves only on win, close (re-engage), skip or loss.
 	 */
 	private fun tickFight(client: Minecraft, player: LocalPlayer) {
@@ -3858,8 +4518,10 @@ object HideonleafBot {
 		HideonleafDebug.changed("peek", open) {
 			"FIGHT shulker ${shulker.id} open=$open peek=${HideonleafDebug.d2(shulker.getClientPeekAmount(1.0f).toDouble())} +${HideonleafDebug.tick - fightStartTick}t"
 		}
-		val incoming = updateBullets(player, eye, center)
-		val chase = updateIntercept(player, current, eye, center, incoming)
+		var incoming = updateBullets(player, eye, center)
+		val chase = updateIntercept(player, current, eye, center)
+		// A bullet a chase just lost (the other player deflected it) is not clicked either, unless it flies at us.
+		if (incoming != null && lostToChase(incoming, center, eye)) incoming = null
 		// A hit on the player or a bullet missed from too far away closes the shulker and resets the rally. A chase keeps
 		// the fight open as well (its bullet may leave the tracking range on the way to the other player).
 		if (open || bulletDistances.isNotEmpty() || chase != null) fightClosedTicks = 0 else fightClosedTicks++
@@ -3877,14 +4539,15 @@ object HideonleafBot {
 		// so the look never flips between bullet and shulker.
 		val shulkerRotation = EtherwarpRays.rotationTo(eye.x, eye.y, eye.z, current.centerX, current.centerY, current.centerZ)
 		val bulletEye = incoming?.let { eye.distanceTo(it.boundingBox.center) } ?: Double.MAX_VALUE
-		// A chase follows its bullet instead (below).
+		// A chase follows its bullet instead, at most FIGHT_CHASE_MAX_ANGLE away from the shulker (a player chasing a
+		// bullet keeps the shulker roughly in view; whether the look matters for the deflect on Hypixel is unverified).
 		val watchFor = if (chase != null) null else incoming?.takeIf {
 			it.id == watchedBulletId ||
 				(bulletEye <= eye.distanceTo(center) + FIGHT_WATCH_MARGIN && bulletTicksToClick(it.id, bulletEye) >= FIGHT_WATCH_MIN_TICKS)
 		}
 		watchedBulletId = watchFor?.id ?: -1
 		val rotation = when {
-			chase != null -> chase.boundingBox.center.let { EtherwarpRays.rotationTo(eye.x, eye.y, eye.z, it.x, it.y, it.z) }
+			chase != null -> watchRotation(eye, chase.boundingBox.center, shulkerRotation, FIGHT_CHASE_MAX_ANGLE)
 			watchFor != null -> watchRotation(eye, watchFor.boundingBox.center, shulkerRotation)
 			else -> shulkerRotation
 		}
@@ -3923,9 +4586,14 @@ object HideonleafBot {
 		// A plain right click within the window deflects it (no crosshair on the bullet needed) and it flies back to the
 		// shulker by itself; only a click too close to the shulker sends it through the shell.
 		val shulkerOff = angleOff(player, eye, center)
+		// A use click with a player or NPC under the crosshair interacts with them instead (Hypixel opens a profile or NPC
+		// menu, which stops the bot): skipped for the tick, as in [aotvClickSafe]. The bullet itself does not count. The
+		// click goes out next tick with that tick's crosshair, so the same check runs again then ([bulletClickGuard]).
+		val onEntity = bulletClickGuard(client.hitResult)
 		val why = when {
 			shulkerDistance <= BULLET_MIN_SHULKER_DISTANCE -> "too close to the shulker (${HideonleafDebug.d2(shulkerDistance)})"
 			wait.isNotEmpty() -> wait
+			onEntity != null -> onEntity
 			!HideonleafInput.canClickThisTick() -> "click not allowed this tick"
 			else -> null
 		}
@@ -3933,8 +4601,11 @@ object HideonleafBot {
 			HideonleafDebug.throttled("bulletWait") { "BULLET ${clicked.id} waiting: $why (eye ${HideonleafDebug.d2(eyeDistance)})" }
 			return
 		}
-		if (HideonleafInput.clickUse(client)) {
-			bulletClickTicks[clicked.id] = HideonleafDebug.tick
+		if (HideonleafInput.clickUse(client, bulletClickGuard)) {
+			val lock = bulletReclickLock(player)
+			val record = reclicks.onClick(clicked.id, HideonleafDebug.tick, lock)
+			bulletClickQueued = record
+			bulletClickQueuedPreviousMs = fightLastClickMs
 			bulletClicks++
 			fightClicks++
 			fightLastClickMs = System.currentTimeMillis()
@@ -3943,7 +4614,8 @@ object HideonleafBot {
 					"off=${HideonleafDebug.a1(angleOff(player, eye, bulletCenter))} deg (look-bullet) " +
 					"shulkerOff=${HideonleafDebug.a1(shulkerOff)} deg " +
 					"precise=${HumanRotation.isPrecise} slot=${player.inventory.selectedSlot + 1} held=${heldText(player)} " +
-					"cam=${HideonleafDebug.rot(player.yRot, player.xRot)} +${HideonleafDebug.tick - fightStartTick}t" +
+					"cam=${HideonleafDebug.rot(player.yRot, player.xRot)} +${HideonleafDebug.tick - fightStartTick}t " +
+					"reclick lock ${lock}t${if (record.urgent) " (urgent reclick)" else ""}" +
 					if (clicked === chase) " (foreign bullet, intercepted)" else ""
 			}
 			if (clicked === chase) endIntercept(player, current, "clicked")
@@ -3967,64 +4639,111 @@ object HideonleafBot {
 	}
 
 	/**
+	 * Ticks before a bullet clicked now may be clicked again ([HideonleafIntercept.reclickLockTicks]): no sooner than a
+	 * deflect could show, the round trip of the tab list's latency ([PING_FALLBACK_MS] while unknown) plus
+	 * [BULLET_DEFLECT_SHOW_TICKS], and at least [BULLET_RECLICK_TICKS], plus up to [BULLET_RECLICK_JITTER_TICKS] random
+	 * ticks.
+	 */
+	private fun bulletReclickLock(player: LocalPlayer): Int {
+		val ping = HideonleafIntercept.pingTicks(player.connection.getPlayerInfo(player.uuid)?.latency ?: -1, PING_FALLBACK_MS, PING_MAX_TICKS)
+		return HideonleafIntercept.reclickLockTicks(ping, BULLET_RECLICK_TICKS, BULLET_DEFLECT_SHOW_TICKS, Random.nextInt(BULLET_RECLICK_JITTER_TICKS + 1))
+	}
+
+	/**
+	 * The bullet click queued last tick was dropped when vanilla consumed it ([bulletClickGuard]: by then a player or NPC
+	 * lay under the fresh crosshair). It never went out: its bullet is not locked for a reclick (the next click may come
+	 * as soon as the crosshair is clear) and the click counters go back. A chase that ended with that click stays ended
+	 * (no walk for this throw again); its bullet is still clicked like any other once it approaches within reach.
+	 */
+	private fun forgetDroppedBulletClick() {
+		val queued = bulletClickQueued ?: return
+		if (HideonleafInput.lastDroppedClickTick == queued.tick) {
+			bulletClickQueued = null
+			reclicks.undo(queued)
+			bulletClicks--
+			fightClicks--
+			fightLastClickMs = bulletClickQueuedPreviousMs
+			HideonleafDebug.log {
+				"BULLET ${queued.id} click of +${queued.tick - fightStartTick}t dropped when consumed (an entity under the crosshair): not counted, may be clicked again"
+			}
+			return
+		}
+		// Consumed and sent (a pending one still waits for the key handling).
+		if (!HideonleafInput.hasPendingClick()) bulletClickQueued = null
+	}
+
+	/**
 	 * Foreign bullets: the shulker shoots at the nearest player, so with another player closer to it its bullets fly to
 	 * them and ours never come. Such a bullet is deflected by walking up to it and clicking it once it is in reach (from
 	 * any side, it flies back to the shulker); afterwards the shulker shoots at us again.
 	 *
-	 * Detection: a bullet first seen at the shulker ([bulletFromShulker]) that for [FOREIGN_BULLET_TICKS] ticks in a row
-	 * flies away from the shulker, does not close in on our eyes and points more towards a real player closer to the
-	 * shulker than us than towards us ([HideonleafIntercept.foreignMotion], from its position delta: the bullet's target
-	 * is not synced). A chase starts only with the approach done, on the ground, and no bullet coming at us; one coming
-	 * at us (by its own motion, not just because we walk towards it) ends the chase, it has priority.
+	 * Detection: a throw of the shulker ([throws]: seen at it, again after every return since Hypixel reuses the bullet)
+	 * that for [FOREIGN_BULLET_TICKS] ticks in a row flies away from the shulker, does not close in on our eyes and
+	 * points more towards a real player closer to the shulker than us than towards us
+	 * ([HideonleafIntercept.foreignMotion], from its position delta: the bullet's target is not synced). A chase starts
+	 * only with the approach done, on the ground, and no bullet coming at us; one coming at us (by its own motion, not
+	 * just because we walk towards it; any tracked bullet but the chased one, [bulletAtUs]) ends the chase, it has
+	 * priority. Each throw is chased once; one without a reachable point yet stays a candidate. A running chase also
+	 * ends when its bullet turns back to the shulker (they deflected it) or for [FOREIGN_BULLET_TICKS] ticks in a row no
+	 * longer closes in on the other player (it passed them; [HideonleafIntercept.chaseCourse]); that bullet is then not
+	 * clicked until its next throw unless it flies at us ([lostToChase]).
 	 *
 	 * Returns the bullet being chased, or null.
 	 */
-	private fun updateIntercept(player: LocalPlayer, current: Target, eye: Vec3, center: Vec3, incoming: ShulkerBullet?): ShulkerBullet? {
-		val atUs = incoming != null && ownClosing(incoming, eye) > FOREIGN_CLOSING_EPSILON
+	private fun updateIntercept(player: LocalPlayer, current: Target, eye: Vec3, center: Vec3): ShulkerBullet? {
+		if (!HideonleafMacroOptions.interceptBullets) {
+			// Intercept Bullets off: foreign bullets are neither detected nor chased (a chase running when it was switched off ends).
+			if (interceptBulletId != -1) endIntercept(player, current, "Intercept Bullets switched off")
+			foreignTicks.clear()
+			return null
+		}
+		// Every bullet but the chased one: the nearest clickable bullet may be the chased one itself and hide another.
+		val atUs = bulletAtUs(eye, interceptBulletId)
 		if (interceptBulletId != -1) {
 			val bullet = trackedBullet(interceptBulletId)
+			val course = bullet?.let { chaseCourse(it, center) } ?: HideonleafIntercept.Course.ON_COURSE
+			// A deflect turns the bullet sharply and ends the chase at once; off course for a single tick may be a curve.
+			interceptOffCourseTicks = if (course == HideonleafIntercept.Course.OFF_COURSE) interceptOffCourseTicks + 1 else 0
+			val deflected = course == HideonleafIntercept.Course.BACK_TO_SHULKER
+			val passed = interceptOffCourseTicks >= FOREIGN_BULLET_TICKS
 			val why = when {
 				bullet == null -> "bullet gone"
-				incoming != null && atUs && incoming.id != interceptBulletId -> "bullet ${incoming.id} coming at us"
+				deflected -> "bullet flies back to the shulker (deflected)"
+				passed -> "bullet no longer flies to the other player for ${interceptOffCourseTicks}t"
+				atUs != null -> "bullet ${atUs.id} coming at us (eye ${HideonleafDebug.d2(eye.distanceTo(atUs.boundingBox.center))})"
 				HideonleafDebug.tick - interceptStartTick > FIGHT_INTERCEPT_MAX_TICKS -> "no click within ${FIGHT_INTERCEPT_MAX_TICKS}t"
 				else -> null
 			}
 			if (why == null) return bullet
+			if (deflected || passed) throws.markLost(interceptBulletId)
 			endIntercept(player, current, why)
 			return null
 		}
-		if (atUs || approachPhase != ApproachPhase.DONE || !player.onGround() || player.isInWater || bulletFromShulker.isEmpty()) {
+		if (atUs != null || approachPhase != ApproachPhase.DONE || !player.onGround() || player.isInWater || !throws.any()) {
 			foreignTicks.clear()
 			return null
 		}
 		val level = Minecraft.getInstance().level ?: return null
 		val ours = bodyDistanceSqr(player, center)
 		for (bullet in ShulkerTracerRenderer.bullets()) {
-			if (bullet.isRemoved || bullet.id !in bulletFromShulker || bullet.id in interceptDone) continue
+			if (bullet.isRemoved || !throws.mayChase(bullet.id)) continue
 			val bulletCenter = bullet.boundingBox.center
 			val dx = bullet.x - bullet.xo
 			val dy = bullet.y - bullet.yo
 			val dz = bullet.z - bullet.zo
-			var to: net.minecraft.world.entity.player.Player? = null
-			for (other in level.players()) {
-				if (!isOtherRealPlayer(player, other) || bodyDistanceSqr(other, center) >= ours) continue
-				if (HideonleafIntercept.foreignMotion(
+			val to = level.players().firstOrNull { other ->
+				isOtherRealPlayer(player, other) && bodyDistanceSqr(other, center) < ours &&
+					HideonleafIntercept.foreignMotion(
 						bulletCenter.x, bulletCenter.y, bulletCenter.z, dx, dy, dz, center.x, center.y, center.z,
 						eye.x, eye.y, eye.z, other.x, other.y + other.bbHeight / 2.0, other.z, FOREIGN_CLOSING_EPSILON,
 					)
-				) {
-					to = other
-					break
-				}
 			}
 			val ticks = if (to != null) (foreignTicks[bullet.id] ?: 0) + 1 else 0
 			foreignTicks[bullet.id] = ticks
 			if (to == null || ticks < FOREIGN_BULLET_TICKS) continue
-			// Chased once at most: started, given up or clicked, it is never picked up again.
-			interceptDone += bullet.id
 			interceptSneak = false
 			val plan = planIntercept(player, current, bullet, to)
-			HideonleafDebug.log {
+			val text = {
 				"BULLET ${bullet.id} FOREIGN for ${ticks}t: flying to ${to.plainTextName} " +
 					"(${HideonleafDebug.d2(sqrt(bodyDistanceSqr(to, center)))} from the shulker, us ${HideonleafDebug.d2(sqrt(ours))}) " +
 					"eye=${HideonleafDebug.d2(eye.distanceTo(bulletCenter))} shulker=${HideonleafDebug.d2(center.distanceTo(bulletCenter))} " +
@@ -4033,12 +4752,23 @@ object HideonleafBot {
 						"(walk ${HideonleafDebug.d2(sqrt((plan.x - player.x) * (plan.x - player.x) + (plan.z - player.z) * (plan.z - player.z)))})") +
 					" +${HideonleafDebug.tick - fightStartTick}t"
 			}
-			if (plan.problem != null) continue
+			if (plan.problem != null) {
+				// Not chased (yet): it stays a candidate, a later tick of its flight may be reachable. Its next throws will
+				// not be either while the other player stands on another side: go and stand beside them.
+				HideonleafDebug.throttled("foreignPlan") { text() }
+				maybeBeginShadow(player, current, to, center)
+				continue
+			}
+			HideonleafDebug.log { text() }
+			// Chased once per throw: started, it is picked up again only after it came back to the shulker.
+			throws.markChased(bullet.id)
 			interceptBulletId = bullet.id
 			interceptPlayerId = to.id
 			interceptStartTick = HideonleafDebug.tick
 			interceptWalked = false
 			interceptKeys = false
+			interceptStopped = false
+			interceptOffCourseTicks = 0
 			interceptStall = 0
 			interceptMisses = 0
 			interceptRetreatPending = false
@@ -4051,13 +4781,23 @@ object HideonleafBot {
 	 * Movement of a chase, every fight tick after the approach: walks (WASD towards the planned stand point, the camera
 	 * follows the bullet) to where [chase] comes within reach ([planIntercept], re-planned every tick: the bullet
 	 * curves). The walk needs a dry, unblocked line without a ledge up to the stand point ([HideonleafApproachLine]),
-	 * sneaks (latched, keys wait for the sent sneak) once a ledge lies in the coast margin or a drop is near the feet, and
-	 * never walks or coasts closer than [FIGHT_INTERCEPT_MIN_SHULKER] to the shulker. There it waits sneaking out the
-	 * coast. Without a chase it runs the step back once after a chase that ended too close ([interceptRetreatPending]).
+	 * sneaks (latched for the chase, keys wait for the sent sneak) once a ledge lies in the coast margin or a drop is
+	 * near the feet, and never comes to rest closer than [FIGHT_INTERCEPT_MIN_SHULKER] to the shulker. Every stop is
+	 * decided one tick ahead (the push of the 8-way keys it would press included, as vanilla scales it:
+	 * [HideonleafIntercept.keyInputScale]): the keys stay only while one more tick still comes to rest outside the
+	 * shulker limit ([HideonleafIntercept.nextRestDistance]) and nearer the stand point
+	 * ([HideonleafIntercept.keepWalking]). Once stopped it holds the sneak ([interceptStopped]) and walks again only for
+	 * a stand point beyond [FIGHT_INTERCEPT_REWALK_RADIUS]: sneaking for a short step, at full speed again for one beyond
+	 * [FIGHT_INTERCEPT_UNSNEAK_RADIUS]. A stop at the shulker limit latches the sneak for the chase, like a ledge. Without
+	 * a chase it runs the step back once after a chase that ended too close ([interceptRetreatPending]).
 	 */
 	private fun tickFightIntercept(player: LocalPlayer, current: Target, eye: Vec3, chase: ShulkerBullet?) {
 		val horizontal = horizontalDistance(player.x, player.z, current)
 		if (chase == null) {
+			if (shadowPlayerId != -1) {
+				tickFightShadow(player, current, eye, horizontal)
+				return
+			}
 			maybeRetreatAfterIntercept(player, eye, horizontal)
 			return
 		}
@@ -4072,24 +4812,63 @@ object HideonleafBot {
 			return
 		}
 		interceptMisses = 0
-		val dx = plan.x - player.x
-		val dz = plan.z - player.z
+		walkInFight(player, current, plan.x, plan.z, horizontal, "intercept ${chase.id}") {
+			"bullet in ${plan.ticks}t eye=${HideonleafDebug.d2(eye.distanceTo(chase.boundingBox.center))}"
+		}?.let { endIntercept(player, current, it) }
+	}
+
+	/**
+	 * One tick of a fight walk to ([x], [z]): a chase to its stand point ([tickFightIntercept]) or the walk to beside a
+	 * player the shulker shoots at ([tickFightShadow], cell by cell: [through] for a cell on the way, walked into instead of
+	 * stopped at). Returns why the walk must end (an unsafe line, a ledge before the point, a stall), or null while it
+	 * walks or stands. [label] and [detail] only go into the debug log.
+	 */
+	private fun walkInFight(
+		player: LocalPlayer, current: Target, x: Double, z: Double, horizontal: Double, label: String,
+		through: Boolean = false, detail: () -> String,
+	): String? {
+		val dx = x - player.x
+		val dz = z - player.z
 		val remaining = sqrt(dx * dx + dz * dz)
-		val velocity = player.deltaMovement.horizontalDistance()
-		// Where the player ends up if the keys let go now.
-		val coastShulker = horizontalDistance(
-			player.x + player.deltaMovement.x * FIGHT_COAST_FACTOR, player.z + player.deltaMovement.z * FIGHT_COAST_FACTOR, current,
+		val motion = player.deltaMovement
+		val velocity = motion.horizontalDistance()
+		// One tick ahead: the 8-way keys this walk would press now (relative to the camera, so not straight at the stand
+		// point) and their push in the next tick. Vanilla scales a diagonal up and a crouch down, and the next tick crouches
+		// by the sneak key it read this tick (the crouch is set before the new keys are read), so the push follows that
+		// key, not the sneak asked for now. A stop decided from the coast of the current motion alone let go a tick late,
+		// up to a tick's walk past the stand point or inside the shulker limit.
+		val keys = HideonleafIntercept.keyAxes(player.yRot, dx, dz, FIGHT_WALK_AXIS_DEADZONE)
+		val push = HideonleafIntercept.keyPush(
+			player.yRot, keys[0], keys[1],
+			movementSpeed(player) * HideonleafIntercept.keyInputScale(keys[0], keys[1], player.isShiftKeyDown, sneakingSpeed(player)),
 		)
-		if (remaining - velocity * FIGHT_COAST_FACTOR <= FIGHT_INTERCEPT_ARRIVE_RADIUS || coastShulker <= FIGHT_INTERCEPT_MIN_SHULKER) {
+		val atLimit = HideonleafIntercept.nextRestDistance(
+			player.x, player.z, motion.x, motion.z, push[0], push[1], FIGHT_COAST_FACTOR, FIGHT_KEY_TURN_SLACK,
+			current.centerX, current.centerZ,
+		) <= FIGHT_INTERCEPT_MIN_SHULKER
+		val along = if (remaining > 1.0E-6) (motion.x * dx + motion.z * dz) / remaining else 0.0
+		val alongPush = if (remaining > 1.0E-6) (push[0] * dx + push[1] * dz) / remaining else 0.0
+		val startRadius = if (interceptStopped) FIGHT_INTERCEPT_REWALK_RADIUS else FIGHT_INTERCEPT_ARRIVE_RADIUS
+		// [through]: a cell on the way, not the stand point: walked into, never stopped short of (only the shulker limit stops).
+		if (through) interceptStopped = false
+		if (atLimit || (!through && !HideonleafIntercept.keepWalking(remaining, along, alongPush, FIGHT_COAST_FACTOR, interceptKeys, startRadius))) {
+			// Latched like the approach: once stopped, the chase holds the sneak and walks again only for a stand point
+			// clearly farther away. The stand point shifts a little every tick (the bullet curves), and every shift used to
+			// drop the sneak, walk a step and sneak again. A walk the shulker limit stopped runs along the shell, where a
+			// full-speed push would stop again at once (dropping and taking the sneak every tick): it sneaks from here on.
+			if (interceptKeys) {
+				interceptStopped = true
+				if (atLimit) interceptSneak = true
+			}
 			holdIntercept()
 			HideonleafDebug.throttled("fightIntercept", 4) {
-				"FIGHT intercept ${chase.id} waiting ${HideonleafDebug.d2(remaining)} from the stand point " +
-					"(${if (coastShulker <= FIGHT_INTERCEPT_MIN_SHULKER) "shulker limit" else "there with the coast"}), " +
-					"bullet in ${plan.ticks}t, ${HideonleafDebug.d2(horizontal)} from the shulker v=${HideonleafDebug.d2(velocity)}"
+				"FIGHT $label waiting ${HideonleafDebug.d2(remaining)} from the stand point " +
+					"(${if (atLimit) "shulker limit" else if (interceptStopped) "stopped" else "there"}), " +
+					"${detail()}, ${HideonleafDebug.d2(horizontal)} from the shulker v=${HideonleafDebug.d2(velocity)}"
 			}
-			return
+			return null
 		}
-		val level = Minecraft.getInstance().level ?: return
+		val level = Minecraft.getInstance().level ?: return null
 		val cells = EtherwarpRays.levelCells(level)
 		val line = HideonleafApproachLine.check(
 			cells, player.x, player.z, BlockPos.getY(feetCell(player)), dx / remaining, dz / remaining,
@@ -4101,35 +4880,182 @@ object HideonleafBot {
 			interceptKeys && velocity < FIGHT_INTERCEPT_STALL_VELOCITY && ++interceptStall > FIGHT_INTERCEPT_STALL_TICKS -> "stalled"
 			else -> null
 		}
-		if (why != null) {
-			endIntercept(player, current, why)
-			return
-		}
+		if (why != null) return why
 		if (velocity >= FIGHT_INTERCEPT_STALL_VELOCITY) interceptStall = 0
 		// A ledge in the coast margin or a drop near the feet: sneak from here on, the sneak's edge protection stops it.
 		if (line.ledgeAt.isFinite() || HideonleafEdgeGuard.dropWithin(cells, player.x, player.y, player.z, FIGHT_EDGE_GUARD_RADIUS)) interceptSneak = true
+		// A stopped chase takes a short step sneaking; a stand point beyond FIGHT_INTERCEPT_UNSNEAK_RADIUS (also one that
+		// moved there during the step) is walked at full speed again, as the plan counted on ([planIntercept]), unless the
+		// sneak is latched for the chase (a ledge or drop on the way, or a stop at the shulker limit). The next stop holds
+		// the sneak again.
+		if (interceptStopped && !interceptSneak && remaining > FIGHT_INTERCEPT_UNSNEAK_RADIUS) {
+			interceptStopped = false
+			HideonleafDebug.log {
+				"FIGHT $label walks on at full speed: stand point ${HideonleafDebug.d2(remaining)} away " +
+					"+${HideonleafDebug.tick - fightStartTick}t into the fight"
+			}
+		}
 		approachCoastPending = false
 		HideonleafInput.sprint = false
-		HideonleafInput.sneak = interceptSneak
+		val sneak = interceptSneak || interceptStopped
+		HideonleafInput.sneak = sneak
 		logFightSneak(player)
-		interceptKeys = !interceptSneak || player.lastSentInput.shift()
+		interceptKeys = !sneak || player.lastSentInput.shift()
 		if (interceptKeys) {
-			pressToward(player, plan.x, plan.z, FIGHT_WALK_AXIS_DEADZONE)
+			pressToward(player, x, z, FIGHT_WALK_AXIS_DEADZONE)
 			interceptWalked = true
 		}
 		HideonleafDebug.throttled("fightIntercept", 4) {
-			"FIGHT intercept ${chase.id} walking ${HideonleafDebug.d2(remaining)} to ${HideonleafDebug.d2(plan.x)}/${HideonleafDebug.d2(plan.z)} " +
-				"bullet in ${plan.ticks}t eye=${HideonleafDebug.d2(eye.distanceTo(chase.boundingBox.center))} " +
-				"${HideonleafDebug.d2(horizontal)} from the shulker v=${HideonleafDebug.d2(velocity)} keys=$interceptKeys sneak=${HideonleafInput.sneak}"
+			"FIGHT $label walking ${HideonleafDebug.d2(remaining)} to ${HideonleafDebug.d2(x)}/${HideonleafDebug.d2(z)} " +
+				"${detail()} ${HideonleafDebug.d2(horizontal)} from the shulker v=${HideonleafDebug.d2(velocity)} keys=$interceptKeys sneak=${HideonleafInput.sneak}"
+		}
+		return null
+	}
+
+	/**
+	 * A throw of the shulker flies to [other], who stands closer to it than us, and cannot be reached: its next throws
+	 * will not be either while they stand on another side of the shulker. Walk around it to beside them
+	 * ([tickFightShadow]); there every bullet flying to them passes within click reach and is deflected by the normal
+	 * chase ([updateIntercept]) with little or no walk.
+	 */
+	private fun maybeBeginShadow(player: LocalPlayer, current: Target, other: net.minecraft.world.entity.player.Player, center: Vec3) {
+		if (shadowPlayerId != -1 || shadowBlocked) return
+		val otherHorizontal = horizontalDistance(other.x, other.z, current)
+		if (otherHorizontal > FIGHT_SHADOW_MAX_OTHER_DISTANCE) return
+		shadowPlayerId = other.id
+		shadowPath = null
+		shadowStartTick = HideonleafDebug.tick
+		shadowArrived = false
+		interceptKeys = false
+		interceptStopped = false
+		interceptSneak = false
+		interceptStall = 0
+		interceptWalked = false
+		interceptRetreatPending = false
+		HideonleafDebug.log {
+			"FIGHT shadow ${other.plainTextName}: the shulker shoots at them (${HideonleafDebug.d2(otherHorizontal)} from it, " +
+				"us ${HideonleafDebug.d2(horizontalDistance(player.x, player.z, current))}); walking around to beside them " +
+				"+${HideonleafDebug.tick - fightStartTick}t into the fight"
 		}
 	}
 
-	/** The chase stands (keys already released for the tick): a walk that just stopped coasts out sneaking, like the approach. */
-	private fun holdIntercept() {
-		if (interceptKeys) {
-			approachCoastPending = true
-			HideonleafInput.sneak = true
+	/**
+	 * Walk around the shulker to beside the player it shoots at ([maybeBeginShadow]) and stay there while no chase runs:
+	 * cell by cell along a path over the ground at our feet level ([HideonleafIntercept.shadowPath], searched again when
+	 * they moved away from its end). Uses the chase's walk ([walkInFight]: safe line, ledge sneak, the shulker limit). Ends once they are gone, farther from the shulker than us (it shoots at us
+	 * again) or beyond [FIGHT_SHADOW_MAX_OTHER_DISTANCE]; a walk that fails or takes longer than
+	 * [FIGHT_SHADOW_MAX_WALK_TICKS] ends it for the rest of the fight.
+	 */
+	private fun tickFightShadow(player: LocalPlayer, current: Target, eye: Vec3, horizontal: Double) {
+		val center = Vec3(current.centerX, current.centerY, current.centerZ)
+		val other = (Minecraft.getInstance().level?.getEntity(shadowPlayerId) as? net.minecraft.world.entity.player.Player)
+			?.takeIf { !it.isRemoved && isOtherRealPlayer(player, it) }
+		val why = when {
+			!HideonleafMacroOptions.interceptBullets -> "Intercept Bullets switched off"
+			other == null -> "player gone"
+			horizontalDistance(other.x, other.z, current) > FIGHT_SHADOW_MAX_OTHER_DISTANCE -> "player left the shulker"
+			bodyDistanceSqr(other, center) >= bodyDistanceSqr(player, center) -> "player no longer closer to the shulker than us"
+			else -> null
 		}
+		if (why != null || other == null) {
+			endShadow(player, current, why ?: "player gone", blocked = false)
+			return
+		}
+		if (!player.onGround() || player.isInWater) {
+			holdIntercept()
+			return
+		}
+		val level = Minecraft.getInstance().level ?: return
+		val cells = EtherwarpRays.levelCells(level)
+		val feetY = BlockPos.getY(feetCell(player))
+		val feetX = floor(player.x).toInt()
+		val feetZ = floor(player.z).toInt()
+		// The stand cell must stay beside them: they move, so an outdated path is searched again (at most every few ticks).
+		val stale = shadowPath?.let { path ->
+			val end = path.lastOrNull() ?: HideonleafIntercept.Cell(feetX, feetZ)
+			feetY != shadowFeetY || sqrt((end.x + 0.5 - other.x) * (end.x + 0.5 - other.x) + (end.z + 0.5 - other.z) * (end.z + 0.5 - other.z)) > FIGHT_SHADOW_OTHER_MAX + FIGHT_SHADOW_REPLAN_SLACK
+		} ?: true
+		if (stale && (shadowPath == null || HideonleafDebug.tick - shadowPathTick >= FIGHT_SHADOW_REPLAN_TICKS)) {
+			val found = HideonleafIntercept.shadowPath(
+				feetX, feetZ, center.x, center.z, other.x, other.z,
+				{ x, z -> shadowWalkable(cells, x, feetY, z) },
+				FIGHT_SHADOW_MIN_SHULKER, FIGHT_SHADOW_MAX_SHULKER, FIGHT_SHADOW_OTHER_MIN, FIGHT_SHADOW_OTHER_MAX,
+			)
+			shadowPathTick = HideonleafDebug.tick
+			if (found == null) {
+				endShadow(player, current, "no walkable stand beside them at our feet level ($feetY)", blocked = true)
+				return
+			}
+			shadowPath = found
+			shadowFeetY = feetY
+			HideonleafDebug.log {
+				"FIGHT shadow path to beside ${other.plainTextName}: ${found.size} cells " +
+					found.joinToString(" ") { "${it.x},${it.z}" } + " at y=$feetY"
+			}
+		}
+		val path = shadowPath ?: return
+		// The next cell after the last one of the path the feet are in (the walk may cut a corner into a later one).
+		var reached = -1
+		for (i in path.indices) if (path[i].x == feetX && path[i].z == feetZ) reached = i
+		val last = reached >= path.size - 1
+		if (!shadowArrived && last) {
+			shadowArrived = true
+			HideonleafDebug.log {
+				"FIGHT shadow arrived beside ${other.plainTextName} at ${HideonleafDebug.d2(horizontal)} from the shulker " +
+					"(${HideonleafDebug.d2(eye.distanceTo(other.eyePosition))} from their eyes) after ${HideonleafDebug.tick - shadowStartTick}t"
+			}
+		}
+		if (!shadowArrived && HideonleafDebug.tick - shadowStartTick > FIGHT_SHADOW_MAX_WALK_TICKS) {
+			endShadow(player, current, "not beside them within ${FIGHT_SHADOW_MAX_WALK_TICKS}t", blocked = true)
+			return
+		}
+		val next = if (last) path.lastOrNull() ?: HideonleafIntercept.Cell(feetX, feetZ) else path[reached + 1]
+		walkInFight(player, current, next.x + 0.5, next.z + 0.5, horizontal, "shadow", through = !last) {
+			"${if (last) "stand cell" else "cell ${reached + 2}/${path.size}"} ${next.x},${next.z}"
+		}?.let { endShadow(player, current, it, blocked = true) }
+	}
+
+	/** A cell the walk to beside the other player may stand in at feet level [y]: free feet and head, dry, ground below. */
+	private fun shadowWalkable(cells: WarpCells, x: Int, y: Int, z: Int): Boolean {
+		val feet = cells.flags(x, y, z)
+		val head = cells.flags(x, y + 1, z)
+		val below = cells.flags(x, y - 1, z)
+		if ((feet or head or below) and WarpBlocks.UNKNOWN != 0) return false
+		if ((feet or head) and WarpBlocks.WATER != 0) return false
+		return feet and WarpBlocks.PASSABLE != 0 && head and WarpBlocks.PASSABLE != 0 && below and WarpBlocks.SUPPORT != 0
+	}
+
+	/** Ends the walk to beside the other player; [blocked]: not tried again in this fight. Steps back when inside the normal stand. */
+	private fun endShadow(player: LocalPlayer, current: Target, reason: String, blocked: Boolean) {
+		holdIntercept()
+		HideonleafInput.forward = false
+		HideonleafInput.back = false
+		HideonleafInput.left = false
+		HideonleafInput.right = false
+		val horizontal = horizontalDistance(player.x, player.z, current)
+		if (horizontal < FIGHT_RETREAT_START) interceptRetreatPending = true
+		HideonleafDebug.log {
+			"FIGHT shadow end: $reason at ${HideonleafDebug.d2(horizontal)} from the shulker arrived=$shadowArrived" +
+				"${if (blocked) " (not tried again this fight)" else ""}${if (interceptRetreatPending) " step back pending" else ""} " +
+				"+${HideonleafDebug.tick - fightStartTick}t into the fight"
+		}
+		shadowPlayerId = -1
+		shadowPath = null
+		shadowArrived = false
+		if (blocked) shadowBlocked = true
+		interceptKeys = false
+		interceptStopped = false
+		interceptSneak = false
+		interceptWalked = false
+	}
+
+	/**
+	 * The chase stands (keys already released for the tick): a walk that just stopped coasts out sneaking, like the
+	 * approach, and a latched sneak ([interceptSneak], [interceptStopped]) stays held while it stands.
+	 */
+	private fun holdIntercept() {
+		if (interceptKeys) approachCoastPending = true
+		if (interceptKeys || interceptSneak || interceptStopped) HideonleafInput.sneak = true
 		interceptKeys = false
 		interceptStall = 0
 	}
@@ -4142,7 +5068,8 @@ object HideonleafBot {
 		HideonleafInput.left = false
 		HideonleafInput.right = false
 		val horizontal = horizontalDistance(player.x, player.z, current)
-		if (interceptWalked && horizontal < FIGHT_RETREAT_START) interceptRetreatPending = true
+		// Standing beside a player the shulker shoots at is the point: no step back while that lasts ([endShadow] decides).
+		if (interceptWalked && horizontal < FIGHT_RETREAT_START && shadowPlayerId == -1) interceptRetreatPending = true
 		HideonleafDebug.log {
 			"FIGHT intercept ${interceptBulletId} end: $reason at ${HideonleafDebug.d2(horizontal)} from the shulker " +
 				"v=${HideonleafDebug.d2(player.deltaMovement.horizontalDistance())} walked=$interceptWalked " +
@@ -4152,12 +5079,14 @@ object HideonleafBot {
 		interceptPlayerId = -1
 		interceptWalked = false
 		interceptSneak = false
+		interceptStopped = false
 		interceptMisses = 0
 	}
 
 	/**
 	 * After a chase that ended inside [FIGHT_RETREAT_START]: once the coast is over, on the ground and with no bullet
-	 * within [FIGHT_APPROACH_BULLET_STOP], the approach runs again from PENDING (which steps back to the normal stand).
+	 * flying at us within [FIGHT_APPROACH_BULLET_STOP] ([incomingBulletDistance]; the foreign bullets of the rally do
+	 * not hold it up), the approach runs again from PENDING (which steps back to the normal stand).
 	 */
 	private fun maybeRetreatAfterIntercept(player: LocalPlayer, eye: Vec3, horizontal: Double) {
 		if (!interceptRetreatPending || approachPhase != ApproachPhase.DONE || approachCoastPending || !player.onGround()) return
@@ -4165,7 +5094,7 @@ object HideonleafBot {
 			interceptRetreatPending = false
 			return
 		}
-		if (nearestBulletDistance(eye) <= FIGHT_APPROACH_BULLET_STOP) return
+		if (incomingBulletDistance(eye) <= FIGHT_APPROACH_BULLET_STOP) return
 		interceptRetreatPending = false
 		approachPhase = ApproachPhase.PENDING
 		approachAirTicks = 0
@@ -4176,19 +5105,24 @@ object HideonleafBot {
 	}
 
 	/**
-	 * [HideonleafIntercept.plan] for [bullet] from the player's feet: the walk speed from the movement-speed attribute
-	 * (sneaking once the chase sneaks), the other player [to] (or the chase's, looked up by id) as the end of the path.
+	 * [HideonleafIntercept.plan] for [bullet] from the player's feet: the walk speed from the movement-speed attribute,
+	 * the sneak speed from the sneaking-speed attribute as well (straight, the slowest direction: a diagonal sneaks √2
+	 * faster, [HideonleafIntercept.keyInputScale]). Sneaking throughout once latched ([interceptSneak]); once stopped,
+	 * a short step up to [FIGHT_INTERCEPT_UNSNEAK_RADIUS] sneaks and a longer walk goes at full speed
+	 * ([tickFightIntercept]). The other player [to] (or the chase's, looked up by id) is the end of the path.
 	 */
 	private fun planIntercept(player: LocalPlayer, current: Target, bullet: ShulkerBullet, to: net.minecraft.world.entity.player.Player?): HideonleafIntercept.Plan {
 		val other = to ?: Minecraft.getInstance().level?.getEntity(interceptPlayerId)?.takeIf { it.isAlive && !it.isRemoved }
 		val bulletCenter = bullet.boundingBox.center
-		val speed = movementSpeed(player) * FIGHT_INTERCEPT_SPEED_FACTOR * if (interceptSneak) FIGHT_INTERCEPT_SNEAK_FACTOR else 1.0
+		val walk = movementSpeed(player) * FIGHT_INTERCEPT_SPEED_FACTOR
+		val sneak = walk * sneakingSpeed(player)
 		return HideonleafIntercept.plan(
 			player.x, player.z, player.eyeY,
 			bulletCenter.x, bulletCenter.y, bulletCenter.z, bullet.x - bullet.xo, bullet.y - bullet.yo, bullet.z - bullet.zo,
 			current.centerX, current.centerY, current.centerZ,
 			other?.x ?: Double.NaN, other?.let { it.y + it.bbHeight / 2.0 } ?: Double.NaN, other?.z ?: Double.NaN,
-			speed, INTERCEPT_LIMITS,
+			if (interceptSneak) sneak else walk, INTERCEPT_LIMITS,
+			sneakSpeed = sneak, sneakRadius = if (interceptStopped) FIGHT_INTERCEPT_UNSNEAK_RADIUS else 0.0,
 		)
 	}
 
@@ -4196,6 +5130,79 @@ object HideonleafBot {
 	private fun ownClosing(bullet: ShulkerBullet, eye: Vec3): Double {
 		val c = bullet.boundingBox.center
 		return HideonleafIntercept.closing(c.x, c.y, c.z, bullet.x - bullet.xo, bullet.y - bullet.yo, bullet.z - bullet.zo, eye.x, eye.y, eye.z)
+	}
+
+	/** [HideonleafIntercept.chaseCourse] of the chased [bullet] towards the chase's other player (unknown once gone). */
+	private fun chaseCourse(bullet: ShulkerBullet, center: Vec3): HideonleafIntercept.Course {
+		val other = Minecraft.getInstance().level?.getEntity(interceptPlayerId)?.takeIf { it.isAlive && !it.isRemoved }
+		val c = bullet.boundingBox.center
+		return HideonleafIntercept.chaseCourse(
+			c.x, c.y, c.z, bullet.x - bullet.xo, bullet.y - bullet.yo, bullet.z - bullet.zo, center.x, center.y, center.z,
+			other?.x ?: Double.NaN, other?.let { it.y + it.bbHeight / 2.0 } ?: Double.NaN, other?.z ?: Double.NaN,
+			FOREIGN_CLOSING_EPSILON,
+		)
+	}
+
+	/** [bullet] flies back to the shulker at [center] rather than at our [eye] ([HideonleafIntercept.returning]). */
+	private fun returningToShulker(bullet: ShulkerBullet, center: Vec3, eye: Vec3): Boolean {
+		val c = bullet.boundingBox.center
+		return HideonleafIntercept.returning(
+			c.x, c.y, c.z, bullet.x - bullet.xo, bullet.y - bullet.yo, bullet.z - bullet.zo, center.x, center.y, center.z,
+			eye.x, eye.y, eye.z, FOREIGN_CLOSING_EPSILON,
+		)
+	}
+
+	/**
+	 * [bullet] was lost by a chase in this throw ([HideonleafIntercept.Throws.markLost]: the other player deflected it, or
+	 * it passed them) and is not clicked, unless its own motion now flies at us ([HideonleafIntercept.lostToChase]: not
+	 * back to the shulker, not at another player, [skipAtOther]): a bullet coming at us is always clicked.
+	 */
+	private fun lostToChase(bullet: ShulkerBullet, center: Vec3, eye: Vec3): Boolean {
+		if (!throws.isLost(bullet.id)) return false
+		val c = bullet.boundingBox.center
+		return HideonleafIntercept.lostToChase(
+			throws, bullet.id, c.x, c.y, c.z, bullet.x - bullet.xo, bullet.y - bullet.yo, bullet.z - bullet.zo,
+			eye.x, eye.y, eye.z, center.x, center.y, center.z, skipAtOther(bullet, eye), FOREIGN_CLOSING_EPSILON,
+		)
+	}
+
+	/**
+	 * [bullet] counts as flying at another player ([HideonleafIntercept.skipAsAtOther]): its motion flew at someone else
+	 * ([fliesAtOther], counted per tick in [updateBullets]) for [FOREIGN_BULLET_TICKS] ticks in a row, and it is not
+	 * within [BULLET_CLICK_REACH] of the eyes closing in on them at more than half its speed.
+	 */
+	private fun skipAtOther(bullet: ShulkerBullet, eye: Vec3): Boolean {
+		val dx = bullet.x - bullet.xo
+		val dy = bullet.y - bullet.yo
+		val dz = bullet.z - bullet.zo
+		return HideonleafIntercept.skipAsAtOther(
+			atOtherTicks[bullet.id] ?: 0, FOREIGN_BULLET_TICKS, eye.distanceTo(bullet.boundingBox.center), BULLET_CLICK_REACH,
+			ownClosing(bullet, eye), sqrt(dx * dx + dy * dy + dz * dz),
+		)
+	}
+
+	/** Sneaking-speed attribute: the share of the input a crouching player keeps (vanilla 0.3). */
+	private fun sneakingSpeed(player: LocalPlayer): Double =
+		player.getAttributeValue(Attributes.SNEAKING_SPEED).coerceIn(0.0, 1.0)
+
+	/**
+	 * [bullet]'s own motion flies at another real player rather than at us this tick ([HideonleafIntercept.fliesAtOther],
+	 * body centres both): a foreign bullet of a rally with a closer player, or one of another shulker. One tick of a
+	 * curving bullet next to a player beside us says little ([skipAtOther] wants it twice in a row).
+	 */
+	private fun fliesAtOther(player: LocalPlayer, bullet: ShulkerBullet): Boolean {
+		val level = Minecraft.getInstance().level ?: return false
+		val c = bullet.boundingBox.center
+		val dx = bullet.x - bullet.xo
+		val dy = bullet.y - bullet.yo
+		val dz = bullet.z - bullet.zo
+		val bodyY = player.y + player.bbHeight / 2.0
+		return level.players().any { other ->
+			isOtherRealPlayer(player, other) && HideonleafIntercept.fliesAtOther(
+				c.x, c.y, c.z, dx, dy, dz, player.x, bodyY, player.z, other.x, other.y + other.bbHeight / 2.0, other.z,
+				FOREIGN_CLOSING_EPSILON,
+			)
+		}
 	}
 
 	private fun trackedBullet(id: Int): ShulkerBullet? {
@@ -4230,16 +5237,16 @@ object HideonleafBot {
 
 	/**
 	 * Look from [eye] at an incoming bullet at [bullet], turned back towards [shulkerRotation] when it lies more than
-	 * [FIGHT_WATCH_MAX_ANGLE] away from it (a bullet from far to the side or behind is only glanced at, so the shulker
-	 * stays within the click cone).
+	 * [maxAngle] away from it (a bullet from far to the side or behind is only glanced at, so the shulker stays within
+	 * the click cone; a chase allows [FIGHT_CHASE_MAX_ANGLE]).
 	 */
-	private fun watchRotation(eye: Vec3, bullet: Vec3, shulkerRotation: FloatArray): FloatArray {
+	private fun watchRotation(eye: Vec3, bullet: Vec3, shulkerRotation: FloatArray, maxAngle: Float = FIGHT_WATCH_MAX_ANGLE): FloatArray {
 		val toBullet = EtherwarpRays.rotationTo(eye.x, eye.y, eye.z, bullet.x, bullet.y, bullet.z)
 		val deltaYaw = Mth.wrapDegrees(toBullet[0] - shulkerRotation[0])
 		val deltaPitch = toBullet[1] - shulkerRotation[1]
 		val angle = sqrt(deltaYaw * deltaYaw + deltaPitch * deltaPitch)
-		if (angle <= FIGHT_WATCH_MAX_ANGLE) return toBullet
-		val scale = FIGHT_WATCH_MAX_ANGLE / angle
+		if (angle <= maxAngle) return toBullet
+		val scale = maxAngle / angle
 		return floatArrayOf(shulkerRotation[0] + deltaYaw * scale, shulkerRotation[1] + deltaPitch * scale)
 	}
 
@@ -4247,8 +5254,14 @@ object HideonleafBot {
 
 	private fun isOpen(shulker: Shulker): Boolean = peek(shulker) > OPEN_PEEK_THRESHOLD
 
-	/** Tracks bullet distances; returns the nearest approaching bullet that may be clicked. */
+	/**
+	 * Tracks bullet distances, the shulker's throws ([throws]) and which bullets fly at another player ([atOtherTicks]);
+	 * returns the nearest approaching bullet that may be clicked: not inside its reclick lock ([reclicks]), never one
+	 * flying back to the shulker (deflected) or lost by a chase ([lostToChase]), and with Intercept Bullets off none that
+	 * flies at another player ([skipAtOther]: a foreign bullet, or one of another shulker, passing close by).
+	 */
 	private fun updateBullets(player: LocalPlayer, eye: Vec3, center: Vec3): ShulkerBullet? {
+		forgetDroppedBulletClick()
 		var nearest: ShulkerBullet? = null
 		var nearestDistance = Double.MAX_VALUE
 		val seen = HashSet<Int>()
@@ -4260,10 +5273,17 @@ object HideonleafBot {
 			if (distance > BULLET_TRACK_DISTANCE) continue
 			seen += bullet.id
 			val previous = bulletDistances[bullet.id]
+			val closing = if (previous != null) previous - distance else 0.0
 			bulletDistances[bullet.id] = distance
-			bulletClosing[bullet.id] = if (previous != null) previous - distance else 0.0
+			bulletClosing[bullet.id] = closing
+			atOtherTicks[bullet.id] = if (fliesAtOther(player, bullet)) (atOtherTicks[bullet.id] ?: 0) + 1 else 0
+			if (throws.observe(bullet.id, center.distanceTo(bulletCenter))) {
+				// At the shell: a new throw of the shulker (Hypixel reuses the bullet for the whole rally, and one already in
+				// flight at the fight start counts from here), its foreign check starts over.
+				foreignTicks -= bullet.id
+				if (previous != null) HideonleafDebug.log { "BULLET ${bullet.id} back at the shulker: a new throw +${HideonleafDebug.tick - fightStartTick}t into the fight" }
+			}
 			if (previous == null) {
-				if (center.distanceTo(bulletCenter) <= FOREIGN_BULLET_ORIGIN_RADIUS) bulletFromShulker += bullet.id
 				HideonleafDebug.log {
 					"BULLET ${bullet.id} seen eye=${HideonleafDebug.d2(distance)} shulker=${HideonleafDebug.d2(center.distanceTo(bulletCenter))} " +
 						"player=${HideonleafDebug.d2(sqrt((player.x - center.x) * (player.x - center.x) + (player.z - center.z) * (player.z - center.z)))} from the shulker " +
@@ -4278,16 +5298,20 @@ object HideonleafBot {
 			}
 			val approaching = previous == null || distance < previous - 0.005
 			if (previous != null && distance > previous + 0.005) {
-				// Flying away again (returned): allow a click on its next approach.
+				// Flying away again (returned): allow a click on its next approach, and its urgent reclick again.
 				val receding = (bulletReceding[bullet.id] ?: 0) + 1
 				bulletReceding[bullet.id] = receding
-				if (receding >= 2) bulletClickTicks -= bullet.id
+				if (receding >= 2) reclicks.recede(bullet.id)
 			} else {
 				bulletReceding[bullet.id] = 0
 			}
-			// A click that did not deflect it (still approaching) may be repeated after a few ticks.
-			val clickedAt = bulletClickTicks[bullet.id]
-			if (!approaching || (clickedAt != null && now - clickedAt < BULLET_RECLICK_TICKS)) continue
+			// A click that did not deflect it (still approaching, the early click may be out of Hypixel's reach) is repeated
+			// once a deflect would have shown ([bulletReclickLock]), and once per approach sooner when at its closing speed it
+			// would come within BULLET_URGENT_DISTANCE of the eyes in BULLET_URGENT_TICKS. Never every tick.
+			val urgent = distance - closing * BULLET_URGENT_TICKS < BULLET_URGENT_DISTANCE
+			val clickLocked = !reclicks.mayClick(bullet.id, now, urgent)
+			if (!approaching || clickLocked || returningToShulker(bullet, center, eye) || lostToChase(bullet, center, eye)) continue
+			if (!HideonleafMacroOptions.interceptBullets && skipAtOther(bullet, eye)) continue
 			if (distance < nearestDistance) {
 				nearestDistance = distance
 				nearest = bullet
@@ -4295,11 +5319,11 @@ object HideonleafBot {
 		}
 		bulletDistances.keys.retainAll(seen)
 		bulletReceding.keys.retainAll(seen)
-		bulletClickTicks.keys.retainAll(seen)
+		reclicks.retainAll(seen)
 		bulletClosing.keys.retainAll(seen)
-		bulletFromShulker.retainAll(seen)
+		atOtherTicks.keys.retainAll(seen)
+		throws.retainAll(seen)
 		foreignTicks.keys.retainAll(seen)
-		interceptDone.retainAll(seen)
 		return nearest
 	}
 
@@ -4327,8 +5351,28 @@ object HideonleafBot {
 	 * Shulkers do not count: the entry aims at the block under the tiny target shulker, whose box may be in the way, and
 	 * interacting with a shulker does nothing.
 	 */
-	private fun crosshairEntity(client: Minecraft): net.minecraft.world.entity.Entity? =
-		(client.hitResult as? EntityHitResult)?.entity?.takeUnless { it is Shulker }
+	private fun crosshairEntity(client: Minecraft): net.minecraft.world.entity.Entity? = crosshairEntity(client.hitResult)
+
+	/** [crosshairEntity] of the crosshair result [hit]. */
+	private fun crosshairEntity(hit: net.minecraft.world.phys.HitResult?): net.minecraft.world.entity.Entity? =
+		(hit as? EntityHitResult)?.entity?.takeUnless { it is Shulker }
+
+	/**
+	 * Crosshair check of a bullet click, when it is decided and again when vanilla consumes it next tick with that
+	 * tick's fresh crosshair ([HideonleafInput.clickUse]): why the click must not happen (a player, NPC or other entity
+	 * under the crosshair would take it; the bullet itself does not count), or null.
+	 */
+	private val bulletClickGuard: (net.minecraft.world.phys.HitResult?) -> String? = { hit ->
+		crosshairEntity(hit)?.takeUnless { it is ShulkerBullet }?.let { "${BuiltInRegistries.ENTITY_TYPE.getKey(it.type).path} ${it.id} under the crosshair" }
+	}
+
+	/**
+	 * Crosshair check of an AOTV click when vanilla consumes it ([HideonleafInput.clickAotv]), the entity half of
+	 * [aotvClickSafe] and the fall guard's check: any entity under the fresh crosshair that would take the click.
+	 */
+	private val aotvClickGuard: (net.minecraft.world.phys.HitResult?) -> String? = { hit ->
+		crosshairEntity(hit)?.let { "AOTV held and ${BuiltInRegistries.ENTITY_TYPE.getKey(it.type).path} ${it.id} under the crosshair" }
+	}
 
 	/**
 	 * Ends the fight. A win (and, with [rewardWindow], a vanished shulker that plausibly was ours) opens a pending
@@ -4336,7 +5380,8 @@ object HideonleafBot {
 	 */
 	private fun finishFight(won: Boolean, reason: String = "", rewardWindow: Boolean = won) {
 		val current = target
-		current?.id?.let(HideonleafTargets.doneShulkers::add)
+		// An abandoned fight's shulker gets another try at the lobby wait's re-scout; a won one despawns.
+		current?.id?.let { HideonleafTargets.markDone(it, releasable = !won) }
 		HideonleafRunStats.onFightEnd(won, reason, current?.cell ?: EtherwarpRays.NONE)
 		current?.let {
 			val spot = HideonleafTargets.spotKey(it.cell)
@@ -4360,6 +5405,12 @@ object HideonleafBot {
 		target = null
 		HideonleafInput.releaseMovement()
 		markProgress()
+		if (won) {
+			decisionEventMs = System.currentTimeMillis()
+			decisionEvent = "kill"
+		}
+		// Lobby Hopping off: no hop looks for the next Hideonleaf elsewhere, so with none in sight this lobby is scouted again.
+		if (!HideonleafMacroOptions.lobbyHopping && scoutPhase == ScoutPhase.DONE) scoutPhase = ScoutPhase.NONE
 		setState(State.SELECT, if (won) "fight won" else "fight abandoned")
 		// Next target right away (uses the pre-plan when it fits), no idle tick.
 		val player = Minecraft.getInstance().player ?: return
@@ -4386,24 +5437,29 @@ object HideonleafBot {
 		fightClosedTicks = 0
 		bulletDistances.clear()
 		bulletReceding.clear()
-		bulletClickTicks.clear()
+		reclicks.clear()
+		bulletClickQueued = null
 		bulletClosing.clear()
+		atOtherTicks.clear()
 		watchedBulletId = -1
 		clearIntercept()
 	}
 
 	private fun clearIntercept() {
-		bulletFromShulker.clear()
+		throws.clear()
 		foreignTicks.clear()
-		interceptDone.clear()
 		interceptBulletId = -1
 		interceptPlayerId = -1
 		interceptWalked = false
 		interceptKeys = false
 		interceptSneak = false
+		interceptStopped = false
 		interceptStall = 0
 		interceptMisses = 0
 		interceptRetreatPending = false
+		shadowPlayerId = -1
+		shadowArrived = false
+		shadowBlocked = false
 	}
 
 	private fun tickLevitation(player: LocalPlayer) {
@@ -4436,14 +5492,25 @@ object HideonleafBot {
 
 	// ── Lobby hops ─────────────────────────────────────────────────────
 
-	private fun isHopping(): Boolean = state == State.HOP_SEND_HUB || state == State.HOP_WAIT_HUB || state == State.HOP_WAIT_GALATEA
+	/** Lobby hops and the trip to Galatea: warps and world changes are the bot's own, every lobby guard rests. */
+	private fun isHopping(): Boolean = state == State.HOP_SEND_HUB || state == State.HOP_WAIT_HUB || state == State.HOP_WAIT_GALATEA ||
+		state == State.TRAVEL_SEND_GALATEA || state == State.TRAVEL_WAIT_GALATEA
 
 	/**
 	 * Leaves the lobby (/warp hub, then /warp galatea), unless a kill's shard line is still outstanding: then
 	 * REWARD_WAIT holds the hop until it arrives or times out. [revisit]: the arrival lobby was visited recently and is
 	 * left again at once; that is no fruitless hop (no streak, no hop count).
+	 *
+	 * Every caller decides itself what happens with Lobby Hopping off ([HideonleafMacroOptions.lobbyHopping]): the
+	 * no-target case waits in the lobby ([tickLobbyWait]), the recovery hops recover in place ([recoverInLobby]), the
+	 * revisit check is skipped. A hop that still gets here with it off recovers in place instead.
 	 */
 	private fun beginHop(reason: String, revisit: Boolean = false) {
+		if (!HideonleafMacroOptions.lobbyHopping && !revisit) {
+			LOGGER.warn("Hideonleaf bot hop '{}' requested with lobby hopping off; recovering in the lobby instead", reason)
+			recoverInLobby(Minecraft.getInstance().player ?: return, reason, skip = true)
+			return
+		}
 		if (!revisit && deferHopForReward(reason)) return
 		pendingRequest?.cancelled?.set(true)
 		pendingRequest = null
@@ -4500,6 +5567,13 @@ object HideonleafBot {
 	private fun tickRewardWait() {
 		HideonleafInput.releaseMovement()
 		markProgress()
+		// REWARD_WAIT only holds a hop: with Lobby Hopping switched off meanwhile there is none to hold, so choose again here.
+		if (!HideonleafMacroOptions.lobbyHopping) {
+			HideonleafDebug.log { "REWARD wait dropped after ${stateTicks}t: lobby hopping switched off (hop '$deferredHopReason')" }
+			deferredHopReason = ""
+			setState(State.SELECT, "lobby hopping off: no hop to hold")
+			return
+		}
 		val now = System.currentTimeMillis()
 		if (!rewardGate.mayLeave(now) || now < rewardLeaveNotBeforeMs) return
 		val reason = deferredHopReason.ifEmpty { "no Hideonleaf visible" }
@@ -4539,6 +5613,13 @@ object HideonleafBot {
 		val connection = client.connection ?: return
 		when (state) {
 			State.HOP_SEND_HUB -> {
+				// Lobby Hopping switched off before the first /warp hub went out: the bot is still in its lobby, stay there.
+				if (!HideonleafMacroOptions.lobbyHopping && hopSends == 0 && !travelling && LocationTracker.currentIsland == IslandType.GALATEA) {
+					if (lobbyServer.isNotEmpty()) visitedServers[lobbyServer] = 0L
+					markProgress()
+					setState(State.SELECT, "lobby hopping switched off: hop cancelled")
+					return
+				}
 				if (client.gui.screen() != null) return
 				if (stateTicks < hopBackoffTicks || transferCooldownWait("/warp hub")) return
 				// Last check before leaving: never warp away with a shard line outstanding.
@@ -4577,13 +5658,18 @@ object HideonleafBot {
 						hopBackoffTicks = 0
 						setState(State.HOP_SEND_HUB, "hub timeout")
 					} else {
-						stop("could not reach the Hub")
+						stop("could not reach the Hub", HideonleafStopCause.FAILSAFE)
 					}
 				}
 			}
 			State.HOP_WAIT_GALATEA -> {
 				if (LocationTracker.currentIsland != IslandType.GALATEA) {
 					arrivalTicks = 0
+					// Off Galatea again before the trip settled in: judge it as a sent warp again (elsewhere is retried).
+					if (travelling) {
+						setState(State.TRAVEL_WAIT_GALATEA, "travel: off Galatea again while settling in (${LocationTracker.currentIsland})")
+						return
+					}
 					if (!externalArrival && galateaSends in 1 until MAX_WARP_SENDS && !warpWorldChanged && stateTicks > WARP_RETRY_TICKS &&
 						LocationTracker.currentIsland == IslandType.HUB && client.gui.screen() == null && !transferCooldownWait("/warp galatea")
 					) {
@@ -4592,14 +5678,34 @@ object HideonleafBot {
 						setState(State.HOP_WAIT_GALATEA, "resent /warp galatea (${galateaSends}x): the last one had no effect after ${stateTicks}t")
 						return
 					}
-					if (stateTicks > HOP_TIMEOUT_TICKS) stop(if (externalArrival) "left Galatea" else "could not return to Galatea")
+					if (stateTicks > HOP_TIMEOUT_TICKS) stop(if (externalArrival) "left Galatea" else "could not return to Galatea", HideonleafStopCause.FAILSAFE)
 					return
 				}
 				arrivalTicks++
 				val server = LocationTracker.currentServerName
 				if (arrivalTicks < hopSettleTicks || (server.isEmpty() && arrivalTicks < ARRIVAL_SERVER_WAIT_TICKS)) return
+				// Every arrival waits for a slow world load's loading screen (outside a hop it would be a failsafe), at most
+				// HOP_TIMEOUT_TICKS on Galatea; the trip also for a screen the player opened. The hunt starts once it is closed.
+				val screen = client.gui.screen()
+				if (screen != null) {
+					val loading = isLoadingScreen(screen)
+					if (loading && arrivalTicks > HOP_TIMEOUT_TICKS) {
+						stop("the loading screen did not close within ${HOP_TIMEOUT_TICKS / 20} s of arriving on Galatea", HideonleafStopCause.FAILSAFE)
+						return
+					}
+					HideonleafDebug.throttled("arrivalScreen", 40) { "HOP on Galatea: the hunt waits for the open ${if (loading) "loading" else "player"} screen to close" }
+					return
+				}
+				// The trip let the player use their own screens (the inventory too): check the hotbar like the start did.
+				if (travelling) {
+					hotbarProblem(player)?.let { problem ->
+						stop(problem, HideonleafStopCause.USER)
+						return
+					}
+				}
 				val newLobby = server.isEmpty() || server != lobbyServer
-				if (!externalArrival && server.isNotEmpty() && shouldSkipRevisit(server)) {
+				// Only after a bot hop (never with Lobby Hopping off; a hop begun before it was switched off stays in this lobby).
+				if (HideonleafMacroOptions.lobbyHopping && !externalArrival && server.isNotEmpty() && shouldSkipRevisit(server)) {
 					revisitRejects++
 					LOGGER.info("Hideonleaf bot landed in recently visited lobby {}", server)
 					lobbyServer = ""
@@ -4618,10 +5724,137 @@ object HideonleafBot {
 				HideonleafWorldSnapshot.clear()
 				player.let { markProgress() }
 				warmupTicks = jitter(HOP_WARMUP_MIN_TICKS, HOP_WARMUP_MAX_TICKS)
+				if (travelling) {
+					travelling = false
+					// The failsafe guards the hotbar layout from here, not the one of the start.
+					HideonleafFailsafe.start(player, FIGHT_SLOT)
+					LOGGER.info("Hideonleaf bot reached Galatea ({}) after {} /warp galatea", server.ifEmpty { "unknown server" }, travelSends)
+					announce("on Galatea${if (server.isEmpty()) "" else " ($server)"}: hunting starts.")
+				}
 				setState(State.WARMUP, "warmup ${warmupTicks}t after ${arrivalTicks}t settle; arrived in lobby ${server.ifEmpty { "unknown" }} (remembered ${visitedServers.size}, hop streak $hopStreak)")
 			}
+			State.TRAVEL_SEND_GALATEA -> tickTravelSend(client, connection)
+			State.TRAVEL_WAIT_GALATEA -> tickTravelWait()
 			else -> Unit
 		}
+	}
+
+	// ── Travel to Galatea ──────────────────────────────────────────────
+
+	/**
+	 * TRAVEL_SEND_GALATEA: `/warp galatea` once no screen is open and the start pause or retry backoff and Hypixel's
+	 * transfer cooldown have passed. Already on Galatea (a late warp, or the player warped): settle in right away.
+	 */
+	private fun tickTravelSend(client: Minecraft, connection: ClientPacketListener) {
+		trackTravelIsland()
+		if (LocationTracker.currentIsland == IslandType.GALATEA) {
+			setState(State.HOP_WAIT_GALATEA, "travel: on Galatea before the next /warp galatea")
+			return
+		}
+		// Auto Warp switched off on the way: no further /warp galatea (like Lobby Hopping cancels a pending hop).
+		if (!HideonleafMacroOptions.autoWarpToGalatea) {
+			stop("Auto Warp to Galatea switched off on the way to Galatea", HideonleafStopCause.USER)
+			return
+		}
+		// The player's own screens pause the trip for as long as they are open; a loading screen that never closes is stuck.
+		val screen = client.gui.screen()
+		travelLoadingTicks = if (screen != null && isLoadingScreen(screen)) travelLoadingTicks + 1 else 0
+		if (travelLoadingTicks > HOP_TIMEOUT_TICKS) {
+			stop("a loading screen stayed open for ${HOP_TIMEOUT_TICKS / 20} s on the way to Galatea", HideonleafStopCause.FAILSAFE)
+			return
+		}
+		travelWait = when {
+			screen != null -> "the open screen"
+			stateTicks < travelDelayTicks -> if (travelSends == 0) "the start pause" else "the retry backoff"
+			transferCooldownWait("/warp galatea") -> "the transfer cooldown"
+			!onSkyBlock() -> "the SkyBlock location"
+			else -> ""
+		}
+		if (travelWait.isNotEmpty()) {
+			HideonleafDebug.throttled("travelWait", 40) { "TRAVEL /warp galatea waits for $travelWait" }
+			// Out of SkyBlock (lobby, limbo) the warp cannot work; after a world change the location is read within a second.
+			if (!onSkyBlock() && travelIslandTicks > HideonleafGalateaTravel.LOCATION_TIMEOUT_TICKS) stop("left SkyBlock on the way to Galatea", HideonleafStopCause.FAILSAFE)
+			return
+		}
+		connection.sendCommand("warp galatea")
+		travelSends++
+		warpWorldChanged = false
+		setState(
+			State.TRAVEL_WAIT_GALATEA,
+			"sent /warp galatea ($travelSends/${HideonleafGalateaTravel.MAX_SENDS}) from ${LocationTracker.currentIsland} " +
+				LocationTracker.currentServerName.ifEmpty { "unknown" },
+		)
+	}
+
+	/** TRAVEL_WAIT_GALATEA: the sent `/warp galatea` lands on Galatea (settle in like after a hop), or failed. */
+	private fun tickTravelWait() {
+		trackTravelIsland()
+		val island = LocationTracker.currentIsland
+		val verdict = HideonleafGalateaTravel.waitVerdict(island, onSkyBlock(), warpWorldChanged, stateTicks, travelIslandTicks)
+		when (verdict) {
+			HideonleafGalateaTravel.Wait.WAIT -> Unit
+			HideonleafGalateaTravel.Wait.ARRIVED -> setState(State.HOP_WAIT_GALATEA, "travel: on Galatea ${stateTicks}t after /warp galatea $travelSends")
+			HideonleafGalateaTravel.Wait.NO_EFFECT -> travelFailed(verdict, "had no effect after ${stateTicks / 20} s")
+			HideonleafGalateaTravel.Wait.WRONG_ISLAND -> travelFailed(verdict, "landed on ${island.name.lowercase(Locale.ROOT).replace('_', ' ')} instead")
+			HideonleafGalateaTravel.Wait.UNKNOWN_ISLAND -> travelFailed(verdict, "landed on an unknown island")
+			HideonleafGalateaTravel.Wait.LEFT_SKYBLOCK -> stop("left SkyBlock on the way to Galatea", HideonleafStopCause.FAILSAFE)
+		}
+	}
+
+	/** A `/warp galatea` of the trip failed: send it again after a growing backoff, or stop after the last one. */
+	private fun travelFailed(verdict: HideonleafGalateaTravel.Wait, why: String) {
+		travelLastFailure = why
+		val delay = HideonleafGalateaTravel.retryDelayTicks(travelSends)
+		if (delay == null) {
+			val hint = if (verdict == HideonleafGalateaTravel.Wait.NO_EFFECT) "; is Galatea unlocked as a fast travel destination?" else ""
+			stop("could not warp to Galatea: /warp galatea $why ($travelSends tries$hint)", HideonleafStopCause.FAILSAFE)
+			return
+		}
+		travelDelayTicks = delay
+		setState(
+			State.TRAVEL_SEND_GALATEA,
+			"travel: /warp galatea $why; try ${travelSends + 1}/${HideonleafGalateaTravel.MAX_SENDS} in ${delay}t",
+		)
+	}
+
+	/** Hypixel turned the trip's `/warp galatea` down for good (not unlocked, unknown destination). */
+	private fun travelRefused(reply: HideonleafGalateaTravel.Reply, text: String) {
+		HideonleafDebug.log { "TRAVEL /warp galatea refused ($reply): $text" }
+		// A clear answer from Hypixel about a missing unlock: a normal end of the run, nothing unexpected happened.
+		stop(
+			when (reply) {
+				HideonleafGalateaTravel.Reply.LOCKED -> "Galatea is not unlocked as a fast travel destination (/warp galatea refused)"
+				HideonleafGalateaTravel.Reply.UNKNOWN_DESTINATION -> "Hypixel does not know the /warp galatea destination"
+			},
+			HideonleafStopCause.END,
+		)
+	}
+
+	/** Ticks the reported island has held (the location is reset on every world change and read again). */
+	private fun trackTravelIsland() {
+		val island = LocationTracker.currentIsland
+		if (island != travelIsland) {
+			travelIsland = island
+			travelIslandTicks = 0
+		} else {
+			travelIslandTicks++
+		}
+	}
+
+	/** The testmod world's location override counts as SkyBlock. */
+	private fun onSkyBlock(): Boolean = LocationTracker.isOnHypixelSkyBlock || isDevWorld()
+
+	/** Travel phase for the status line. */
+	private fun travelStatus(): String {
+		if (!travelling) return "no (auto warp to Galatea ${if (HideonleafMacroOptions.autoWarpToGalatea) "on" else "off"})"
+		val max = HideonleafGalateaTravel.MAX_SENDS
+		val phase = when (state) {
+			State.TRAVEL_SEND_GALATEA -> "send ${travelSends + 1}/$max${if (travelWait.isEmpty()) "" else " waits for $travelWait"}"
+			State.TRAVEL_WAIT_GALATEA ->
+				"sent ${travelSends}/$max ${stateTicks / 20} s ago (world changed=$warpWorldChanged, island=${LocationTracker.currentIsland})"
+			else -> "on Galatea, settling in (${arrivalTicks}/${hopSettleTicks}t)"
+		}
+		return if (travelLastFailure.isEmpty()) phase else "$phase, last failure: $travelLastFailure"
 	}
 
 	/** True (and logged, throttled) while the transfer cooldown still blocks [warp]. */
@@ -4767,6 +6000,10 @@ object HideonleafBot {
 	private fun setState(next: State, reason: String) {
 		HideonleafDebug.log { "STATE $state -> $next after ${stateTicks}t ($reason)" }
 		if (next != State.TELEPORT_PREPARE && next != State.ESCAPE) waitingForMana = false
+		// A decision pause holds SELECT and the PLANNING of the route it waits for (see decisionPaused).
+		if (next != State.SELECT && next != State.PLANNING) decisionPauseUntilMs = 0L
+		planHeldForPause = false
+		if (next != State.SELECT) endLobbyWait("$next: $reason")
 		if (next == State.SELECT || next == State.WARMUP) {
 			HideonleafInput.releaseMovement()
 			escapeSettleRetries = 0
@@ -4792,7 +6029,8 @@ object HideonleafBot {
 		State.ENTER_TOP -> HideonleafRunStats.Phase.WAIT
 		State.ESCAPE, State.ESCAPE_WAIT, State.ESCAPE_SETTLE -> HideonleafRunStats.Phase.ESCAPE
 		State.FIGHT, State.LEVITATION -> HideonleafRunStats.Phase.FIGHT
-		State.HOP_SEND_HUB, State.HOP_WAIT_HUB, State.HOP_WAIT_GALATEA -> HideonleafRunStats.Phase.HOP
+		State.HOP_SEND_HUB, State.HOP_WAIT_HUB, State.HOP_WAIT_GALATEA, State.TRAVEL_SEND_GALATEA, State.TRAVEL_WAIT_GALATEA ->
+			HideonleafRunStats.Phase.HOP
 		State.WARMUP, State.FALL_GUARD, State.REWARD_WAIT -> HideonleafRunStats.Phase.IDLE
 		State.SELECT, State.PLANNING, State.WALK, State.TELEPORT_PREPARE, State.TELEPORT_WAIT, State.ENTER_JUMP ->
 			if (target != null) HideonleafRunStats.Phase.TRAVEL else HideonleafRunStats.Phase.IDLE
@@ -4828,9 +6066,32 @@ object HideonleafBot {
 			(target?.let { " ${HideonleafDebug.d2(horizontalDistance(escape.landingX, escape.landingZ, it))} from the shulker" } ?: "") +
 			if (escape.target != EtherwarpRays.NONE) " target=${HideonleafDebug.cell(escape.target)}" else ""
 
-	private fun isAllowedScreen(screen: Screen): Boolean {
-		if (screenGraceTicks > 0 && screen is ChatScreen) return true
-		return isHopping() && (screen is LevelLoadingScreen || screen is ProgressScreen || screen is GenericMessageScreen)
+	/** Who opened [screen], told from its type; [HideonleafScreenPolicy] decides what the bot does about it. */
+	private fun screenKind(screen: Screen): HideonleafScreenPolicy.Kind = when {
+		isLoadingScreen(screen) -> HideonleafScreenPolicy.Kind.LOADING
+		serverScreen(screen) != null -> HideonleafScreenPolicy.Kind.SERVER
+		else -> HideonleafScreenPolicy.Kind.PLAYER
+	}
+
+	/** A world or server change in progress: the world loading, progress and generic message screens. */
+	private fun isLoadingScreen(screen: Screen): Boolean =
+		screen is LevelLoadingScreen || screen is ProgressScreen || screen is GenericMessageScreen
+
+	/**
+	 * What a screen is when the server (or the game) showed it: a menu, a book, a sign, a dialog, the death, disconnect or
+	 * loading screen; a stop for one is a failsafe. Null for a screen the player opened (pause menu, chat, inventory, any
+	 * mod screen): a stop by the player.
+	 */
+	private fun serverScreen(screen: Screen): String? = when (screen) {
+		is InventoryScreen, is CreativeModeInventoryScreen -> null
+		is AbstractContainerScreen<*> -> "a server menu"
+		is BookViewScreen -> "a book"
+		is AbstractSignEditScreen -> "a sign editor"
+		is DialogScreen<*> -> "a server dialog"
+		is DeathScreen -> "the death screen"
+		is DisconnectedScreen -> "the disconnect screen"
+		is LevelLoadingScreen, is ProgressScreen, is GenericMessageScreen -> "a loading screen"
+		else -> null
 	}
 
 	private fun isDevWorld(): Boolean = LocationTracker.currentIslandSource == "dev-override"
@@ -4883,9 +6144,19 @@ object HideonleafBot {
 		State.ENTER_JUMP, State.ENTER_TOP, State.ESCAPE, State.ESCAPE_WAIT, State.ESCAPE_SETTLE, State.FIGHT, State.LEVITATION,
 		State.TELEPORT_PREPARE, State.FALL_GUARD,
 	)
-	/** States the global fall guard skips: it is running, arrival warmup (chunks loading), a clicked escape in flight, hops. */
+	/** States the global fall guard skips: it is running, arrival warmup (chunks loading), a clicked escape in flight, hops, travel. */
 	private val FALL_EXEMPT_STATES = setOf(
 		State.FALL_GUARD, State.WARMUP, State.ESCAPE_WAIT, State.HOP_SEND_HUB, State.HOP_WAIT_HUB, State.HOP_WAIT_GALATEA,
+		State.TRAVEL_SEND_GALATEA, State.TRAVEL_WAIT_GALATEA,
+	)
+	/**
+	 * States the max runtime never stops in ([tickMaxRuntime]): the fight, the entry and escape, the fall guard,
+	 * levitation, teleports (aiming or in flight) and warps waiting for their world change.
+	 */
+	private val MAX_RUNTIME_BUSY_STATES = setOf(
+		State.FIGHT, State.ENTER_JUMP, State.ENTER_TOP, State.ESCAPE, State.ESCAPE_WAIT, State.ESCAPE_SETTLE, State.FALL_GUARD,
+		State.LEVITATION, State.TELEPORT_PREPARE, State.TELEPORT_WAIT, State.HOP_WAIT_HUB, State.HOP_WAIT_GALATEA,
+		State.TRAVEL_WAIT_GALATEA,
 	)
 
 	private const val JUMP_BOOST_HINT = "Jump Boost is active. Turn it off: /boostercookie → Toggle Potion Effects → page 2 → disable \"Jump Boost\" and \"Rabbit\"."
@@ -5044,10 +6315,30 @@ object HideonleafBot {
 	private const val PLAYER_CHECK_INTERVAL_TICKS = 5
 	/** Hypixel NPCs are player entities with version-2 UUIDs. */
 	private const val NPC_UUID_VERSION = 2
+	/** No decision pause while another player is this close to the new target (or closer to it than the bot). */
+	private const val CONTEST_RADIUS = 24.0
+	/** No decision pause while a shulker bullet is this close to the eyes. */
+	private const val DECISION_PAUSE_BULLET_DISTANCE = 16.0
 	private const val SPOT_OBSERVE_INTERVAL_TICKS = 10
 	/** Waiting for an expected respawn beats a lobby hop (about 5 s of warps and settling) only when it is this close. */
 	private const val RESPAWN_WAIT_MAX_MS = 6_000L
 	private const val RESPAWN_WAIT_MAX_TICKS = 10 * 20
+	/** Lobby wait (Lobby Hopping off): a respawned Hideonleaf is looked for this often (a target choice logs every time). */
+	private const val LOBBY_WAIT_CHECK_TICKS = 10
+	/** A lobby wait's look that chooses nothing is logged only when its text changed, at most this often. */
+	private const val LOBBY_WAIT_LOG_TICKS = 30 * 20
+	/** The lobby wait scouts the spawn area again after this long (randomised), never sooner than [LOBBY_RESCOUT_FLOOR_MS]. */
+	private const val LOBBY_RESCOUT_MIN_MS = 30_000L
+	private const val LOBBY_RESCOUT_MAX_MS = 60_000L
+	private const val LOBBY_RESCOUT_FLOOR_MS = 8_000L
+	/** With a respawn expected sooner, the scouting starts this long after it. */
+	private const val LOBBY_RESPAWN_SLACK_MIN_MS = 1_000L
+	private const val LOBBY_RESPAWN_SLACK_MAX_MS = 3_000L
+	/** The lobby wait alternates looking around and resting for these randomised times (ticks). */
+	private const val LOBBY_LOOK_MIN_TICKS = 60
+	private const val LOBBY_LOOK_MAX_TICKS = 140
+	private const val LOBBY_REST_MIN_TICKS = 100
+	private const val LOBBY_REST_MAX_TICKS = 300
 	/** The reported server name may lag or flicker briefly; a change must persist this long to stop the bot. */
 	private const val SERVER_MISMATCH_TICKS = 40
 	/** An external world change (no bot hop) stops the bot; false restores the old wait-for-Galatea behaviour. */
@@ -5159,16 +6450,27 @@ object HideonleafBot {
 	/**
 	 * A bullet is clicked the first tick it is this close to the eyes (and past [BULLET_MIN_SHULKER_DISTANCE] from the
 	 * shulker). Hypixel's recorded deflects were 0.5–2.4 blocks from the eyes, the sim deflects within 3.0; the old
-	 * fixed click distance was 2.5.
+	 * fixed click distance was 2.5. A click out of Hypixel's reach is cheap: the bullet is clicked again once a deflect
+	 * would have shown ([BULLET_RECLICK_TICKS], [BULLET_DEFLECT_SHOW_TICKS]; once per approach sooner, at
+	 * [BULLET_URGENT_DISTANCE]) while it still approaches.
 	 */
 	private const val BULLET_CLICK_REACH = 2.8
 	/**
 	 * Foreign bullets: the shulker shoots at the nearest player, so with another player closer to it its bullets fly to
-	 * them (seen on Hypixel). A bullet counts as the fight shulker's own when first seen within this of its centre
-	 * (bullets spawn at the shell; the client sees them a tick or two later at a few tenths of a block per tick).
+	 * them (seen on Hypixel). A bullet counts as the fight shulker's own when seen within this of its centre (bullets
+	 * spawn at the shell; the client sees them a tick or two later at a few tenths of a block per tick). Hypixel reuses
+	 * one bullet entity for the whole rally, so every time a bullet comes (back) within this it is a new throw.
 	 */
 	private const val FOREIGN_BULLET_ORIGIN_RADIUS = 2.0
-	/** Ticks in a row a bullet must look foreign before it is chased: a curving bullet's single tick is noise. */
+	/**
+	 * A bullet seen at the shell counts as away from it again (its next return a new throw) only beyond this from the
+	 * centre: one wavering around [FOREIGN_BULLET_ORIGIN_RADIUS] (curving, or the client's interpolation) is one throw.
+	 */
+	private const val FOREIGN_BULLET_LEAVE_RADIUS = 2.5
+	/**
+	 * Ticks in a row a bullet must look foreign before it is chased, and a chased one off course before the chase ends:
+	 * a curving bullet's single tick is noise.
+	 */
 	private const val FOREIGN_BULLET_TICKS = 2
 	/** Blocks per tick a bullet's own motion may close in on the eyes and still count as not coming at us. */
 	private const val FOREIGN_CLOSING_EPSILON = 0.02
@@ -5192,10 +6494,21 @@ object HideonleafBot {
 	 * attribute (Hypixel and sim measurements, see the testmod's SimSettings); lower for the acceleration.
 	 */
 	private const val FIGHT_INTERCEPT_SPEED_FACTOR = 1.6
-	/** Sneaking walks at this fraction of the speed (vanilla's sneaking speed attribute). */
-	private const val FIGHT_INTERCEPT_SNEAK_FACTOR = 0.3
-	/** The chase lets go of the keys this close to its stand point (after the coast) and waits there. */
+	/**
+	 * Share of the keys' push a chase stop allows for the camera turning before the keys act (the keys are relative to
+	 * the camera, which follows the bullet): a turn by θ moves the push by 2·sin(θ/2) of its length, 0.52 at 30°, so
+	 * 0.55 covers a turn of up to about 30° within the tick.
+	 */
+	private const val FIGHT_KEY_TURN_SLACK = 0.55
+	/** A standing chase starts walking only for a stand point farther than this (after the coast) and waits there. */
 	private const val FIGHT_INTERCEPT_ARRIVE_RADIUS = 0.3
+	/** Once stopped at its stand point, the chase walks again (sneaking) only when it moved more than this away. */
+	private const val FIGHT_INTERCEPT_REWALK_RADIUS = 0.6
+	/**
+	 * A stopped chase walks to a stand point farther than this at full speed again (unless a ledge, a drop or a stop at
+	 * the shulker limit latched the sneak): only a short step sneaks, a sneaking walk covers 0.3 of the ground.
+	 */
+	private const val FIGHT_INTERCEPT_UNSNEAK_RADIUS = 1.0
 	/** The chase's walk line is checked this far beyond the stand point and the coast. */
 	private const val FIGHT_INTERCEPT_LINE_MARGIN = 0.5
 	/** A chase without its click after this many ticks gives up (a bullet crosses a fight distance in well under that). */
@@ -5213,6 +6526,23 @@ object HideonleafBot {
 		maxTicks = FIGHT_INTERCEPT_HORIZON_TICKS,
 		hitMargin = FIGHT_INTERCEPT_HIT_MARGIN,
 	)
+	/** Only a player within this horizontally of the shulker is walked to ([maybeBeginShadow]); farther, it is no fight of theirs. */
+	private const val FIGHT_SHADOW_MAX_OTHER_DISTANCE = 6.0
+	/**
+	 * The walk to beside them ([HideonleafIntercept.shadowPath]): cells at least [FIGHT_SHADOW_MIN_SHULKER] (a little
+	 * outside [FIGHT_INTERCEPT_MIN_SHULKER], for the walk between cell centres) and at most [FIGHT_SHADOW_MAX_SHULKER]
+	 * from the shulker; the stand cell [FIGHT_SHADOW_OTHER_MIN]..[FIGHT_SHADOW_OTHER_MAX] from the other player (bodies
+	 * apart, their bullets well within click reach). A stand cell more than [FIGHT_SHADOW_REPLAN_SLACK] beyond that from
+	 * them (they moved) is searched again, at most every [FIGHT_SHADOW_REPLAN_TICKS].
+	 */
+	private const val FIGHT_SHADOW_MIN_SHULKER = 3.6
+	private const val FIGHT_SHADOW_MAX_SHULKER = 7.0
+	private const val FIGHT_SHADOW_OTHER_MIN = 0.9
+	private const val FIGHT_SHADOW_OTHER_MAX = 2.2
+	private const val FIGHT_SHADOW_REPLAN_SLACK = 0.7
+	private const val FIGHT_SHADOW_REPLAN_TICKS = 10
+	/** The walk to beside them gives up (for this fight) when not there after this long (sneaking around a platform is slow). */
+	private const val FIGHT_SHADOW_MAX_WALK_TICKS = 240
 	/** An incoming bullet at most this much farther from the eyes than the shulker is watched (bullets of other shulkers are not). */
 	private const val FIGHT_WATCH_MARGIN = 1.5
 	/**
@@ -5220,9 +6550,34 @@ object HideonleafBot {
 	 * the cone a click must look into (the sim's 60°; Hypixel's exact limit is unknown).
 	 */
 	private const val FIGHT_WATCH_MAX_ANGLE = 20.0f
+	/**
+	 * The chase look turns at most this far (degrees) from the look at the shulker towards its bullet: a player walking
+	 * up to a bullet keeps the shulker roughly in view. The user saw a deflect from any side and the deflected bullet
+	 * fly back to the shulker whatever the look; whether Hypixel needs any look for the deflect (the sim's 60° cone is a
+	 * model assumption) is unverified, so clicks are not gated by the angle.
+	 */
+	private const val FIGHT_CHASE_MAX_ANGLE = 45.0f
 	/** A bullet is only watched while it needs at least this many ticks to its click distance (no glance cut short). */
 	private const val FIGHT_WATCH_MIN_TICKS = 4.0
-	private const val BULLET_RECLICK_TICKS = 4
+	/**
+	 * A clicked bullet that still approaches may be clicked again after at least this many ticks (the urgent reclick
+	 * too), and not before a deflect could show: the round trip ([PING_FALLBACK_MS] while the latency is unknown, at
+	 * most [PING_MAX_TICKS]) plus [BULLET_DEFLECT_SHOW_TICKS], plus 0 to [BULLET_RECLICK_JITTER_TICKS] random ticks.
+	 */
+	private const val BULLET_RECLICK_TICKS = 2
+	/** Ticks after the round trip until a deflect shows on the client: the server's tick with the click, the interpolation. */
+	private const val BULLET_DEFLECT_SHOW_TICKS = 2
+	private const val BULLET_RECLICK_JITTER_TICKS = 1
+	/** Latency assumed while the tab list has none for us (0 or 1 ms: not measured yet). */
+	private const val PING_FALLBACK_MS = 100
+	/** The round trip counts for at most this many ticks (a lagging connection would otherwise lock a reclick for the whole approach). */
+	private const val PING_MAX_TICKS = 6
+	/**
+	 * A clicked bullet may be clicked again before its lock is over (once per approach, never every tick) when at its
+	 * closing speed it would be closer than [BULLET_URGENT_DISTANCE] to the eyes this many ticks ahead.
+	 */
+	private const val BULLET_URGENT_TICKS = 3
+	private const val BULLET_URGENT_DISTANCE = 1.6
 	private const val BULLET_TRACK_DISTANCE = 24.0
 	/** No AOTV use click while a Hideonleaf bullet is this close to the eyes. */
 	private const val AOTV_BULLET_GUARD_DISTANCE = 6.0
@@ -5235,6 +6590,10 @@ object HideonleafBot {
 	private const val HOP_BACKOFF_STEP_TICKS = 5 * 20
 	private const val HOP_BACKOFF_MAX_TICKS = 30 * 20
 	private const val HOP_TIMEOUT_TICKS = 20 * 20
+	/** A failsafe alert plays after this many settled ticks ([tickFailsafeAlert]). */
+	private const val ALERT_SETTLE_TICKS = 2
+	/** Longest wait for a settled client before a failsafe alert plays anyway (a disconnect's is dropped then). */
+	private const val ALERT_MAX_WAIT_MS = 15_000L
 	/** A hop warp without any world change this long after it was sent counts as turned down and is sent again. */
 	private const val WARP_RETRY_TICKS = 8 * 20
 	private const val MAX_WARP_SENDS = 3
@@ -5246,6 +6605,9 @@ object HideonleafBot {
 	/** Warmup after a lobby hop (the arrival settle already waited); the start keeps [WARMUP_TICKS]. */
 	private const val HOP_WARMUP_MIN_TICKS = 8
 	private const val HOP_WARMUP_MAX_TICKS = 14
+	/** Randomised pause between a start away from Galatea and its first `/warp galatea` (the start line shows first). */
+	private const val TRAVEL_START_MIN_TICKS = 10
+	private const val TRAVEL_START_MAX_TICKS = 20
 	private const val ARRIVAL_SERVER_WAIT_TICKS = 60
 	private const val SAVE_INTERVAL_MS = 30_000L
 }

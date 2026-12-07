@@ -6,7 +6,9 @@ import com.mojang.brigadier.builder.LiteralArgumentBuilder
 import com.mojang.brigadier.context.CommandContext
 import de.xclipsen.ircbridge.hideonleaf.HideonleafBot
 import de.xclipsen.ircbridge.hideonleaf.HideonleafEscapeCache
+import de.xclipsen.ircbridge.hideonleaf.HideonleafMacroOptions
 import de.xclipsen.ircbridge.hideonleaf.HideonleafRunStats
+import de.xclipsen.ircbridge.hideonleaf.HideonleafStopCause
 import de.xclipsen.ircbridge.hideonleaf.HideonleafTelemetry
 import de.xclipsen.ircbridge.minigame.client.MinigameCommands
 import de.xclipsen.ircbridge.minigame.client.MinigameController
@@ -100,6 +102,7 @@ class XclipsenIrcBridgeClient : ClientModInitializer {
 		instance = this
 		config = configManager.load(Minecraft.getInstance().user.profileId)
 		ShizoPackCompatibilityFeature.onConfigChanged(config)
+		HideonleafMacroOptions.apply(config)
 		LocationTracker.init()
 		minigameController.initialize()
 		HideonleafShardTracker.init()
@@ -164,10 +167,12 @@ class XclipsenIrcBridgeClient : ClientModInitializer {
 			ClientSessionLifecycle.invalidate()
 			SilentDisconnectFeature.onJoin(handler)
 		}
-		ClientPlayConnectionEvents.DISCONNECT.register { _, _ ->
+		ClientPlayConnectionEvents.DISCONNECT.register { _, client ->
 			connectionEpoch++
 			ClientSessionLifecycle.invalidate()
-			resetPlayerRuntimeState(playDisconnect = true)
+			// Fabric fires this on the network thread for a kick or a lost connection; the features reset client state (chat,
+			// keys, the Hideonleaf bot), so that runs on the client thread, still before the client finishes the disconnect.
+			client.execute { resetPlayerRuntimeState(playDisconnect = true) }
 		}
 		ClientSendMessageEvents.ALLOW_CHAT.register(::handleOutgoingChatMessage)
 		ClientSendMessageEvents.ALLOW_COMMAND.register(::handleOutgoingCommand)
@@ -705,7 +710,13 @@ class XclipsenIrcBridgeClient : ClientModInitializer {
 		// No screen edits minigame progress; it changes at runtime (match results, opponents, solo bests), so the
 		// live object wins over the stale copy a screen took when it opened.
 		if (config !== this.config) config.minigameProgress = this.config.minigameProgress.copy()
-		configManager.save(config)
+		try {
+			configManager.save(config)
+		} catch (exception: IOException) {
+			// The macro follows its module even when the file cannot be written: switching the module off must stop it.
+			applyHideonleafMacroConfig(config)
+			throw exception
+		}
 		this.config = config
 		applyConfigToFeatures()
 	}
@@ -726,6 +737,13 @@ class XclipsenIrcBridgeClient : ClientModInitializer {
 		PestTimerFeature.onConfigChanged(config)
 		VisitorHelperFeature.onConfigChanged()
 		DailiesFeature.onConfigChanged()
+		applyHideonleafMacroConfig()
+	}
+
+	/** Hands the Hideonleaf Macro module's settings to the macro and stops a running macro once the module is off. */
+	private fun applyHideonleafMacroConfig(config: BridgeConfig = this.config) {
+		HideonleafMacroOptions.apply(config)
+		if (!config.hideonleafMacroEnabled) HideonleafBot.stop("Hideonleaf Macro module disabled", HideonleafStopCause.USER)
 	}
 
 	@Throws(IOException::class)
@@ -1094,7 +1112,7 @@ class XclipsenIrcBridgeClient : ClientModInitializer {
 			context.source.sendFeedback(Component.literal("Hideonleaf Bot is not running."))
 			return 0
 		}
-		HideonleafBot.stop("stopped by command")
+		HideonleafBot.stop("stopped by command", HideonleafStopCause.USER)
 		return 1
 	}
 

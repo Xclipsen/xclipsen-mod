@@ -30,6 +30,8 @@ import kotlin.math.sqrt
  * the gate for every teleport click). Loose aims (`slack > 0`: walking, watching the shulker, looking around) keep a
  * slow drift with occasional micro-saccades within `slack` degrees around the target; a changed slack only eases the
  * drift amplitude, and loose aims never qualify for a click.
+ *
+ * [speedFactor] runs every move faster or slower as a whole (the Hideonleaf macro's Look Speed); 1 is the motion above.
  */
 internal object HumanRotation {
 	/** Drift around the walk direction; the walk turn limit is 30° and more. */
@@ -98,6 +100,27 @@ internal object HumanRotation {
 	private const val OFFSET_MAX_NS = 900L * MS
 	/** Time constant (seconds) of the drift amplitude following a changed slack. */
 	private const val DRIFT_SCALE_SECONDS = 0.25
+	/** Bounds of [speedFactor] (the Hideonleaf macro passes 0.5..1.5; far beyond, the fixed integration step gets coarse). */
+	private const val MIN_SPEED_FACTOR = 0.25
+	private const val MAX_SPEED_FACTOR = 2.0
+
+	/**
+	 * Factor on the turn speed of every move: the pursuit runs this much faster (its stiffness, speed and acceleration
+	 * caps and its settle times scale together, a pure change of the time scale), while the settle still lands exactly on
+	 * the target (the angle thresholds stay) and the idle drift keeps its own pace. 1 is the normal speed and changes
+	 * nothing. The Hideonleaf macro sets its Look Speed here while it runs and resets it to 1 when it stops, so the
+	 * etherwarp waypoint assist (which never runs at the same time) always turns at 1. A change applies to the running
+	 * move as well (its stiffness and settle cap, fixed when it started, are rescaled); setting the current value again
+	 * changes nothing.
+	 */
+	var speedFactor = 1.0
+		set(value) {
+			val next = if (value.isFinite()) value.coerceIn(MIN_SPEED_FACTOR, MAX_SPEED_FACTOR) else 1.0
+			if (next == field) return
+			stiffness *= next / field
+			settleCapSeconds *= field / next
+			field = next
+		}
 
 	private val random = java.util.Random()
 	private var active = false
@@ -201,7 +224,7 @@ internal object HumanRotation {
 		val change = if (wasActive) hypot(wrapDegrees((unwrappedYaw - targetYaw).toDouble()), (clampedPitch - targetPitch).toDouble()) else Double.MAX_VALUE
 		if (change < 0.001 && durationMs == null) return
 		// Resting on the old target (settled, or converged and slow): even a small change is a move of its own.
-		val resting = settled || (!settling && speed < RESTING_SPEED && distanceToTarget() < RESTING_ANGLE)
+		val resting = settled || (!settling && speed < RESTING_SPEED * speedFactor && distanceToTarget() < RESTING_ANGLE)
 		targetYaw = unwrappedYaw
 		targetPitch = clampedPitch
 		settled = false
@@ -222,8 +245,8 @@ internal object HumanRotation {
 			sqrt(STIFFNESS_BUDGET / distance.coerceAtLeast(1.0)).coerceIn(MIN_STIFFNESS, MAX_STIFFNESS) *
 				(0.85 + random.nextDouble() * 0.3) * (if (track) 1.1 else 1.0)
 		}
-		stiffness = (baseStiffness * (if (snappy) 1.2 else 1.0) / pace.coerceAtLeast(0.1f)).coerceIn(4.0, MAX_DURATION_STIFFNESS)
-		settleCapSeconds = if (durationMs != null) (durationMs.last / 1000.0 * DURATION_SETTLE_SHARE).coerceIn(0.015, SETTLE_MAX_SECONDS) else SETTLE_MAX_SECONDS
+		stiffness = (baseStiffness * (if (snappy) 1.2 else 1.0) / pace.coerceAtLeast(0.1f)).coerceIn(4.0, MAX_DURATION_STIFFNESS) * speedFactor
+		settleCapSeconds = (if (durationMs != null) (durationMs.last / 1000.0 * DURATION_SETTLE_SHARE).coerceIn(0.015, SETTLE_MAX_SECONDS) else SETTLE_MAX_SECONDS) / speedFactor
 		pitchFactor = if (track) 0.92 + random.nextDouble() * 0.16 else 0.8 + random.nextDouble() * 0.35
 		moveStartNs = now
 		val dy = targetYaw - position[YAW]
@@ -280,7 +303,7 @@ internal object HumanRotation {
 		if (settling) return (settleStartNs + (settleSeconds * 1.0E9).toLong() - now).coerceAtLeast(0L)
 		val error = distanceToTarget() + hypot(miss[YAW], miss[PITCH])
 		val x = 1.8 + 1.45 * ln(1.0 + error / SETTLE_ANGLE)
-		return ((x / stiffness + 0.07) * 1.0E9).toLong()
+		return ((x / stiffness + 0.07 / speedFactor) * 1.0E9).toLong()
 	}
 
 	/**
@@ -339,7 +362,7 @@ internal object HumanRotation {
 	internal fun settledOn(yaw: Float, pitch: Float): Boolean {
 		if (!active) return false
 		if (slack == 0.0f) return settled && yaw == targetYaw && pitch == targetPitch
-		return distanceToTarget() < LOOSE_SETTLED_ANGLE && speed < LOOSE_SETTLED_SPEED
+		return distanceToTarget() < LOOSE_SETTLED_ANGLE && speed < LOOSE_SETTLED_SPEED * speedFactor
 	}
 
 	/** Gate for teleport clicks: a precise aim whose settle is over and whose camera sits exactly on the target. */
@@ -387,7 +410,7 @@ internal object HumanRotation {
 		} else if (!settled) {
 			integrate(dt, now)
 			if (slack == 0.0f && arc[YAW] == 0.0 && arc[PITCH] == 0.0 && miss[YAW] == 0.0 && miss[PITCH] == 0.0 &&
-				distanceToTarget() <= SETTLE_ANGLE && speed < SETTLE_ENTRY_SPEED
+				distanceToTarget() <= SETTLE_ANGLE && speed < SETTLE_ENTRY_SPEED * speedFactor
 			) {
 				beginSettle(now)
 				if (settling) evaluateSettle(now)
@@ -486,6 +509,9 @@ internal object HumanRotation {
 		val pitchStiffness = stiffness * pitchFactor
 		val yawLead = 1.0 - exp(-yawStiffness * h)
 		val pitchLead = 1.0 - exp(-pitchStiffness * h)
+		// The caps scale with the speed factor like the stiffness (speed by it, acceleration by its square).
+		val maxAccel = MAX_ACCEL * speedFactor * speedFactor
+		val maxSpeed = MAX_SPEED * speedFactor
 		var accelYaw = 0.0
 		var accelPitch = 0.0
 		for (index in 1..steps) {
@@ -497,16 +523,16 @@ internal object HumanRotation {
 			accelYaw = yawStiffness * yawStiffness * (lead[YAW] - position[YAW]) - 2.0 * yawStiffness * velocity[YAW]
 			accelPitch = pitchStiffness * pitchStiffness * (lead[PITCH] - position[PITCH]) - 2.0 * pitchStiffness * velocity[PITCH]
 			val accel = hypot(accelYaw, accelPitch)
-			if (accel > MAX_ACCEL) {
-				accelYaw *= MAX_ACCEL / accel
-				accelPitch *= MAX_ACCEL / accel
+			if (accel > maxAccel) {
+				accelYaw *= maxAccel / accel
+				accelPitch *= maxAccel / accel
 			}
 			velocity[YAW] += accelYaw * h
 			velocity[PITCH] += accelPitch * h
 			val speed = hypot(velocity[YAW], velocity[PITCH])
-			if (speed > MAX_SPEED) {
-				velocity[YAW] *= MAX_SPEED / speed
-				velocity[PITCH] *= MAX_SPEED / speed
+			if (speed > maxSpeed) {
+				velocity[YAW] *= maxSpeed / speed
+				velocity[PITCH] *= maxSpeed / speed
 			}
 			position[YAW] += velocity[YAW] * h
 			position[PITCH] += velocity[PITCH] * h
@@ -522,7 +548,7 @@ internal object HumanRotation {
 	/** Drops the arc about halfway and the miss once the camera got near it (or both after [OFFSET_MAX_NS]). */
 	private fun dropOffsets(now: Long) {
 		if (arc[YAW] == 0.0 && arc[PITCH] == 0.0 && miss[YAW] == 0.0 && miss[PITCH] == 0.0) return
-		val expired = now - moveStartNs > OFFSET_MAX_NS
+		val expired = now - moveStartNs > (OFFSET_MAX_NS / speedFactor).toLong()
 		if (arc[YAW] != 0.0 || arc[PITCH] != 0.0) {
 			if (expired || distanceToTarget() <= arcClearAngle) {
 				arc[YAW] = 0.0
@@ -546,14 +572,14 @@ internal object HumanRotation {
 		val dy = targetYaw - position[YAW]
 		val dp = targetPitch - position[PITCH]
 		val error = hypot(dy, dp)
-		if (error < SNAP_ANGLE && speed < SNAP_SPEED) {
+		if (error < SNAP_ANGLE && speed < SNAP_SPEED * speedFactor) {
 			finishSettle()
 			return
 		}
 		// Speed towards the target: about twice the distance over it is how long a natural stop takes.
 		val towards = if (error > 0.0) (velocity[YAW] * dy + velocity[PITCH] * dp) / error else 0.0
-		val natural = if (towards > 1.0) 2.0 * error / towards else SETTLE_MAX_SECONDS
-		val seconds = if (!fixedSeconds.isNaN()) fixedSeconds else (natural * (0.9 + random.nextDouble() * 0.3)).coerceIn(minOf(SETTLE_MIN_SECONDS, settleCapSeconds), settleCapSeconds)
+		val natural = if (towards > speedFactor) 2.0 * error / towards else SETTLE_MAX_SECONDS / speedFactor
+		val seconds = if (!fixedSeconds.isNaN()) fixedSeconds else (natural * (0.9 + random.nextDouble() * 0.3)).coerceIn(minOf(SETTLE_MIN_SECONDS / speedFactor, settleCapSeconds), settleCapSeconds)
 		val t2 = seconds * seconds
 		val t3 = t2 * seconds
 		val t4 = t3 * seconds
@@ -584,7 +610,7 @@ internal object HumanRotation {
 	private fun resettle(now: Long) {
 		val t = (now - settleStartNs) / 1.0E9
 		evaluateQuintic(t.coerceAtMost(settleSeconds))
-		beginSettle(now, (settleSeconds - t).coerceAtLeast(RESETTLE_MIN_SECONDS))
+		beginSettle(now, (settleSeconds - t).coerceAtLeast(RESETTLE_MIN_SECONDS / speedFactor))
 	}
 
 	private fun evaluateSettle(now: Long) {

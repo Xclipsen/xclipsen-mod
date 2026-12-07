@@ -19,8 +19,16 @@ internal object HideonleafTargets {
 	private var persistent = true
 
 	// Per lobby.
+	/** Shulkers not to target again in this lobby; changed through [markDone] and [releaseSkipped]. */
 	val doneShulkers = HashSet<UUID>()
+	/**
+	 * The [doneShulkers] that were skipped or whose fight was abandoned: the lobby wait's re-scout gives them all another
+	 * try, also the ones out of tracking range then ([releaseSkipped]).
+	 */
+	private val skippedShulkers = HashSet<UUID>()
 	private val failures = HashMap<String, Int>()
+	/** [scoutCenters] of the current spawn knowledge: dropped when a point is learned or loaded, and per lobby. */
+	private var scoutCentersCache: List<DoubleArray>? = null
 
 	val spawnPointCount: Int
 		get() = spawnPoints.size
@@ -31,6 +39,7 @@ internal object HideonleafTargets {
 		spawnPoints.clear()
 		spotFailures.clear()
 		spawnPointsDirty = false
+		scoutCentersCache = null
 		if (persistent) {
 			for (entry in config.hideonleafSpawnPoints) parse(entry)?.let(spawnPoints::add)
 		}
@@ -38,10 +47,33 @@ internal object HideonleafTargets {
 
 	fun resetLobby() {
 		doneShulkers.clear()
+		skippedShulkers.clear()
 		failures.clear()
 		spots.clear()
+		scoutCentersCache = null
 		// Player occupancy belongs to the old lobby; terrain failures repeat in every lobby and keep their cooldown.
 		spotFailures.values.removeIf { it.player }
+	}
+
+	/**
+	 * Shulker [id] is done for this lobby. [releasable]: it was skipped or its fight abandoned, so the lobby wait's
+	 * re-scout may give it another try ([releaseSkipped]); a won one, or one an in-lobby recovery skipped, stays done.
+	 */
+	fun markDone(id: UUID, releasable: Boolean) {
+		doneShulkers += id
+		if (releasable) skippedShulkers += id else skippedShulkers -= id
+	}
+
+	/**
+	 * Takes every skipped or abandoned shulker of this lobby off [doneShulkers], wherever it is (their spot cooldowns
+	 * still pace the retries; won ones despawn about a second after the win); returns them.
+	 */
+	fun releaseSkipped(): Set<UUID> {
+		if (skippedShulkers.isEmpty()) return emptySet()
+		val released = HashSet(skippedShulkers)
+		doneShulkers -= released
+		skippedShulkers.clear()
+		return released
 	}
 
 	// ── Spawn spots: kills, respawns and failure cooldowns ────────────
@@ -193,6 +225,7 @@ internal object HideonleafTargets {
 		}
 		if (spawnPoints.size >= MAX_SPAWN_POINTS) return false
 		spawnPoints += pos.asLong()
+		scoutCentersCache = null
 		if (persistent && config != null) {
 			config.hideonleafSpawnPoints = spawnPoints.map(::format).toMutableList()
 			spawnPointsDirty = true
@@ -253,8 +286,12 @@ internal object HideonleafTargets {
 	/**
 	 * Scouting centres: the known spawn points split into one to three groups along x (the area is about 230 blocks
 	 * wide), each refined by a few k-means passes. Returns (x, y, z) centroids, or empty without any known point.
+	 * Computed once per lobby and spawn knowledge (the lobby wait asks on every look-around); callers must not change
+	 * the arrays.
 	 */
-	fun scoutCenters(): List<DoubleArray> {
+	fun scoutCenters(): List<DoubleArray> = scoutCentersCache ?: computeScoutCenters().also { scoutCentersCache = it }
+
+	private fun computeScoutCenters(): List<DoubleArray> {
 		val points = knownPoints()
 		if (points.isEmpty()) return emptyList()
 		val minX = points.minOf { BlockPos.getX(it) }
@@ -298,15 +335,21 @@ internal object HideonleafTargets {
 
 	/**
 	 * A high, dry, standable feet cell with open sky (no solid block in the [SCOUT_SKY_CHECK] cells above) within
-	 * [SCOUT_VANTAGE_RADIUS] columns of [center]; higher is better, distance costs a little. Null when the area is not
-	 * captured yet (the bot then plans towards the centre column).
+	 * [SCOUT_VANTAGE_RADIUS] columns of [center]; higher is better, distance costs a little. A [jitter] adds up to that
+	 * much deterministic noise ([seed]) per cell to the score, so a slightly lower or farther open spot wins now and then
+	 * (see [HideonleafVariation.scoutVantageJitter]). Null when the area is not captured yet (the bot then plans towards
+	 * the centre column).
 	 */
-	fun scoutVantage(cells: WarpCells, center: DoubleArray): Long? {
+	fun scoutVantage(cells: WarpCells, center: DoubleArray, jitter: Double = 0.0, seed: Long = 0L): Long? {
 		val centerX = kotlin.math.floor(center[0]).toInt()
 		val centerZ = kotlin.math.floor(center[2]).toInt()
 		val baseY = kotlin.math.floor(center[1]).toInt()
 		var best: Long? = null
 		var bestScore = Double.NEGATIVE_INFINITY
+		// Debug only: the vantage without the jitter and the plain score of the chosen one.
+		var plain = 0L
+		var plainScore = Double.NEGATIVE_INFINITY
+		var bestPlainScore = 0.0
 		for (dx in -SCOUT_VANTAGE_RADIUS..SCOUT_VANTAGE_RADIUS) {
 			for (dz in -SCOUT_VANTAGE_RADIUS..SCOUT_VANTAGE_RADIUS) {
 				val horizontal = kotlin.math.sqrt((dx * dx + dz * dz).toDouble())
@@ -325,13 +368,27 @@ internal object HideonleafTargets {
 					}
 					if (open) {
 						val score = y - horizontal * SCOUT_DISTANCE_WEIGHT
-						if (score > bestScore) {
-							bestScore = score
-							best = BlockPos.asLong(x, y, z)
+						val cell = BlockPos.asLong(x, y, z)
+						if (jitter > 0.0 && score > plainScore) {
+							plainScore = score
+							plain = cell
+						}
+						val varied = if (jitter > 0.0) score + jitter * HideonleafVariation.unit(cell, seed) else score
+						if (varied > bestScore) {
+							bestScore = varied
+							bestPlainScore = score
+							best = cell
 						}
 					}
 					break
 				}
+			}
+		}
+		val chosen = best
+		if (chosen != null && chosen != plain && jitter > 0.0) {
+			HideonleafDebug.log {
+				"VARY scout vantage ${HideonleafDebug.cell(chosen)} (score ${HideonleafDebug.d2(bestPlainScore)}) instead of " +
+					"${HideonleafDebug.cell(plain)} (${HideonleafDebug.d2(plainScore)}), jitter ${HideonleafDebug.d2(jitter)}"
 			}
 		}
 		return best
