@@ -2,7 +2,7 @@
 
 Fabric-Clientmod fuer Minecraft `26.3`.
 
-Aktuelle Version: `1.3.1`
+Aktuelle Version: `1.4.0`
 
 ## Kurzuebersicht
 

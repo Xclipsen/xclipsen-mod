@@ -1,5 +1,18 @@
 # Changelog
 
+## v1.4.0
+
+- New **Hideonleaf Macro** module (Foraging), split off from the Hideonleaf Helper (which keeps the glow, tracers and fight alerts). It starts anywhere in SkyBlock and warps to Galatea by itself (Auto Warp, with retries and a failsafe stop), and has settings for Lobby Hopping, Variation, Look Speed, Look Around, Intercept Bullets, Max Runtime, a Failsafe Alert sound and Show Path.
+- Variation (50 % by default) varies targets, routes, scouting and short decision pauses near the best choice; at 0 % the macro always takes the best target and route.
+- New route planner: costs in real client ticks (teleport latency, camera turns, walking speed, falls, mana), a staged A* search over teleports and walks, every etherwarp checked with the bot's own aim, stricter walk safety at edges and corners, and a smaller time budget (250 ms). Trips are about 8–9 % faster in the offline benchmark.
+- Etherwarp now works onto vines (bot, waypoint assist and planner).
+- The macro waits for the "You caught … Hideonleaf Shard" message before leaving a lobby.
+- Smoother camera: turns keep their speed between targets, scale with the angle and settle exactly; no more glance at the shulker in the middle of a route.
+- Bullets are clicked as early as possible (first tick within 2.8 blocks). Bullets the shulker shoots at another player are intercepted, and when another player stands closer to the shulker, the macro walks beside them along the ground so the bullets pass within reach.
+- Edge guard in fights: sneak is held near drops while moving, after a hit or in the air, and the player steps back in before releasing it, so they no longer slide off after the step back.
+- Many fight, scouting, lobby and failsafe fixes (late shard lines, vanished shulkers, mana and levitation timeouts, landing checks, slot 1 item checks, AOTV clicks only on a clear crosshair).
+- The Hideonleaf tracker shows live shard prices again: in developer mode prices fall back to the production backend when the local one does not answer, a failed refresh no longer stops later refreshes, and the fallback prices are current.
+
 ## v1.3.1
 
 - Hideonleaf Helper fights about one block farther away (5–6 blocks) and prefers escape spots one block below the shulker's floor when there is one.
