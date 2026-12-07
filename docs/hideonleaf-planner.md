@@ -10,7 +10,8 @@ model (`HideonleafTiming`), how both are measured offline and in a headless clie
 
 - `HideonleafPlanRequest` is built on the client thread (`HideonleafBot.buildPlanRequest`) and read-only afterwards:
   start position and cell, goal (`ETHER_ONTO` a block, `NEAR` a cell, `NEAR_COLUMN`), ranges, shulker cells
-  (`blocked`), banned edges, mana state, route seed and variation, camera rotation, movement speed and look speed.
+  (`blocked`), banned edges, mana state, route seed and variation, camera rotation, movement speed (without the
+  sprint modifier: the planner adds sprinting) and the macro's Look Speed.
 - `HideonleafPlan` carries the steps (`WALK` per cell, `ETHER` with target block and click rotation, `AOTV` with
   rotation and predicted landing), `complete`, `ticks` (planned travel time without the variation's noise share),
   `expanded`, `millis`, vantage stats and `note` (`direct`, `goal`, `goal(unproven)`, `best-h`, `nearest`, `none`,
@@ -43,11 +44,15 @@ nodes never run:
 | Stage | Edges | Re-queue delay (start node) |
 |---|---|---|
 | 0 | walks to the 8 neighbours (drops up to 3, jumps up 1), the goal shot, aimed etherwarp rays at the goal's vantage cells and along the goal direction (rest nodes) | - |
-| 1 | etherwarp fan (fine fan at the start, coarse elsewhere); aimed rays of moving nodes. Skipped when a neighbour within one block already cast its fan | +5 ticks (+1) |
-| 2 | instant-transmission fan (129 rays). Skipped where the node's etherwarp rays offered ≥ 24 landings (unless mana runs short) or a neighbour cast it | +12 ticks (+3) |
+| 1 | etherwarp fan (fine fan at the start, coarse elsewhere); aimed rays of moving nodes. Skipped when a cell within one block already cast its fan from a start at most 2 ticks dearer | +5 ticks (+1) |
+| 2 | instant-transmission fan (129 rays). Skipped where the node's etherwarp rays offered ≥ 24 landings (unless mana runs short) or a neighbour cast it (same rule) | +12 ticks (+3) |
+
+A fan's start is the node's cost plus, for a moving node, the coast to rest, so the fan of a still moving node never
+suppresses the fan of the resting node beside it.
 
 Etherwarp edges come from cheap rays; the bot's real aim (`aimAt`, face points) is checked only when a node is about
-to be expanded. A failing edge is dropped for the rest of the search and the node falls back to its next-best parent.
+to be expanded or ends the search. A failing edge is banned for the rest of the search and its node is open again for
+any later offer (1.1 % of the checks fail in the benchmark; see the known gaps).
 
 **Vantages.** For an etherwarp goal the search first marches rays backwards from the goal's top face and keeps up to
 16 standable, dry cells whose sneaking eye has a verified aim at the goal. Every rest node casts a ray at each
@@ -58,9 +63,11 @@ nodes), where `d` is the distance to the nearest vantage (without vantages: to e
 `hopRate` = weight × noise compensation × hop cost ÷ the hop's longest reach. The weight (2 by default, 3 for
 scouting) only scales the hop term, so walking is never over-penalised near the goal. Not admissible in general.
 
-**End.** The search stops when the goal node is popped. Otherwise (budget, 30 000 stage expansions or 400 000 nodes)
-it returns the path to a generated goal node, to the node with the least heuristic, or to the node nearest the goal
-(at least 3 blocks closer than the start), after verifying its etherwarps.
+**End.** The search stops when the goal node is popped (its etherwarp verified). Otherwise (budget, 30 000 stage
+expansions or 400 000 nodes) it returns the path to a generated goal node, to the node with the least heuristic, or to
+the node nearest the goal (at least 3 blocks closer than the start), after verifying its etherwarps. When such a path
+holds an etherwarp the aim check rejects, the best or nearest expanded node is used instead: the paths of expanded
+nodes are verified already.
 
 **Memory.** All per-node state lives in primitive arrays and fastutil maps owned by a `HideonleafSearchArena`, one
 per planning thread, reused by every search (cut back to 16 384 nodes / entries after a huge search, about 6 MB at
@@ -81,11 +88,11 @@ independently of any planner.
 | Sneak before an etherwarp that does not follow one | 1.0 | next movement packet |
 | Camera turn of x degrees | 0 (none), 2.97 (any), 5.0 (45°), 8.0 (90°), 11.5 (180°) | `HumanRotation` at 60 fps, 24 seeds; ÷ look speed |
 | Re-settle on the fresh aim after a pre-turned teleport | 2.97 | shortest precise turn |
-| Walk | distance ÷ (1.3 · 0.98 / 0.454 · speed): ~1 block/tick at Speed 350; ×3 in water | sprint physics |
+| Walk | distance ÷ (1.3 · 0.98 / 0.454 · speed): ~1 block/tick at Speed 350; ×3 in water | sprint physics; speed is the attribute without the sprint modifier |
 | Walk start-up / coast to rest | 2 / 8 | ground physics at speed 0.35 |
 | Jump up / drop down per block | 2 / 0.5 | |
 | Fall after a transmission | gravity ticks (1 block: 5, 3 blocks: 9) | `fallTicks` |
-| Mana | 0.04 per point, plus waits | see below |
+| Mana | 0.04 per point, plus waits and reserve dips | see below |
 
 Edge costs:
 
@@ -97,12 +104,16 @@ Edge costs:
 - **Transmission**: aim as above + click + latency + fall + ground + mana + route noise.
 - **Walk**: per cell from the node's position; from a rest node add the start-up and half of any camera turn beyond 50°
   before forward is held.
-- **Mana**: with known mana, a hop that needs more than is available (mana + regen × elapsed ticks, capped at the
-  maximum) pays the wait; one that dips into the reserve kept for the escape pays the ticks to regenerate the dip.
+- **Mana**: with known mana, every node carries its mana balance on arrival: the parent's balance minus the hop's
+  spend, plus the regeneration over the edge's real ticks, capped at the maximum. A hop that needs more than the
+  balance pays the wait; one that dips into the reserve kept for the escape pays the ticks to regenerate the dip.
+  Without known mana only the flat price applies.
 
 Known gaps: the cost of correcting into the planned cell after an off-centre landing, aim failures and the
 transmission landing spread are not priced (the replay shows them as "other"); the bot always re-settles on a fresh
-aim after a teleport (about 3 ticks per hop), even when the pre-turned rotation would already hit.
+aim after a teleport (about 3 ticks per hop), even when the pre-turned rotation would already hit. An etherwarp the
+aim check rejects also discards the dearer offers that reached its node before it (the node can still be reached
+from nodes expanded later); checking every offer at once would cost far more than the 1.1 % failures lose.
 
 ## Offline benchmark
 
@@ -161,8 +172,78 @@ XCLIPSEN_SIM_FRESH_WORLD=1 XCLIPSEN_SIM_DUMP_TERRAIN=data/galatea-terrain.hltd s
 
 ## Results
 
-RESULTS_PLACEHOLDER
+Measured on 2026-12-07 on the shared VPS (8 cores; other services running). `legacy` is the planner before this
+rewrite (`bench/LegacyPathPlanner.kt`: its algorithm with the allocation-free ray and aim helpers, 400 ms budget);
+`new` is `HideonleafRouteSearch` with its 250 ms budget.
+
+### Offline benchmark
+
+120 trips × 3 passes per configuration, same trips, seeds and terrain for all (`-PbenchLabel=review-fixes`):
+
+| | legacy | new | legacy, variation 0.5 | new, variation 0.5 |
+|---|---|---|---|---|
+| Trip ticks mean / p50 / p95 | 42.5 / 40.3 / 71.2 | **38.7** / 37.9 / 65.4 | 42.8 / 40.9 / 72.9 | **38.6** / 37.5 / 66.1 |
+| Against legacy on the same trips: mean ratio, faster / slower | - | 0.933, 222 / 43 | 1.006, 15 / 29 | 0.932, 222 / 42 |
+| Ticks per trip: aim / click / flight / walk | 16.6 / 3.0 / 17.5 / 4.7 | 14.8 / 2.5 / 15.8 / 5.0 | 16.7 / 2.9 / 17.4 / 4.9 | 14.7 / 2.5 / 15.7 / 5.1 |
+| Teleports per trip (transmissions) / walks (blocks) | 2.80 (0.46) / 0.55 (1.7) | 2.70 (0.13) / 0.48 (2.9) | 2.79 (0.44) / 0.56 (1.7) | 2.69 (0.13) / 0.49 (3.0) |
+| Trips reaching the goal / unsafe landings | 100 % / 0 | 100 % / 0 | 100 % / 0 | 100 % / 0 |
+| Complete plans (partial / plans) | 94.9 % (19 / 375) | 95.9 % (15 / 369) | 94.9 % (19 / 376) | 96.2 % (14 / 369) |
+| Planner wall ms p50 / p95 / max | 29.3 / 400.1 / 400.8 | **7.4** / 250.1 / 250.3 | 28.5 / 400.1 / 401.3 | **8.0** / 250.1 / 250.6 |
+| Allocation per plan KiB p50 / p95 / max | 1023 / 5665 / 7032 | **28** / 975 / 1495 | 1037 / 5636 / 7070 | **28** / 966 / 1825 |
+| Nodes expanded p50 / p95 | 196 / 2751 | 201 / 4468 | 202 / 2813 | 205 / 4359 |
+| Cell reads p50 / p95 (thousands) | 1666 / 24519 | 519 / 16860 | 1813 / 25133 | 548 / 16357 |
+
+- Routes are 9 % faster (3.8 ticks per trip): less turning (turns are priced with the pre-turn during the flight),
+  fewer transmissions (0.46 → 0.13 per trip) and shorter flights; a few more blocks are walked where a walk saves a
+  hop. The weighted search loses nothing against an almost exhaustive one: weight 1 with a 5 s budget (`new-w1`) gave
+  38.7 ticks against 38.3 for the default in the same run.
+- The planner at af8ea95 allocated 6.2 MB per plan (p50; p95 63 MB, `-PbenchLabel=baseline-af8ea95`); the
+  allocation-free helpers brought that search to 1.0 MB, the arena the new one to 28 KiB. The p95 is the arena
+  growing during a large search (it keeps what it grew, up to its retain limit).
+- About 4 % of the searches run out of budget in both planners (the p95 wall time is the budget). The new search
+  expands 2.6 times as many nodes per millisecond. 250 ms keeps the completeness of 400 ms: 150 / 250 / 400 ms gave
+  38.2 / 38.2 / 38.4 ticks per trip with 94.7 / 95.9 / 95.9 % complete plans.
+- Variation (coordinator's audit): the route noise raises the cost of every teleport edge on average, which makes the
+  old heuristic relatively less greedy. In the new search the hop term of the heuristic grows by the mean noise
+  (`noiseCompensation`). Without that compensation variation 0.5 expanded p50 224 nodes against 206 at variation 0;
+  with it 199 (variation 1: 202) at the same 96.3 % complete plans. In the final run variation 0.5 and 0 need the same
+  effort (205 / 201 nodes p50, 14 / 15 partial plans). The old planner shows the effect only slightly (202 against
+  196 nodes p50, 19 partial plans in both).
+- The first baseline (`baseline-af8ea95`) measured 45.7 ticks per trip for the old planner. The replay then learned
+  two things the bot really does (it aims while the feet still coast after a walk; the plan's goal shot goes ahead
+  right after a walk), which brings the same planner to 42.5. All comparisons above use the final replay.
+
+### Headless in-game runs
+
+INGAME_RESULTS
 
 ## Open risks and what to test on Hypixel
 
-OPEN_PLACEHOLDER
+The benchmark and the sim share the planner's assumptions about Hypixel; these need real runs:
+
+- **Cost model calibration.** The teleport latency (4.8 ticks) comes from 41 teleports on one day; the turn table from
+  `HumanRotation` at 60 fps. Lag, another ping or a low frame rate shift the balance between turning, walking and
+  hopping. Check on Hypixel: the planned ticks of complete plans (`TARGET plan cost … t` in the debug log) against
+  the travel time the run statistics show.
+- **Speed attribute.** Walks are priced from the movement speed attribute without the sprint modifier. If Hypixel's
+  Speed stat reaches the client differently (other modifiers, a lagging attribute update), walks are mispriced. Check:
+  a few walked legs against their planned ticks with Speed 350+.
+- **Mana.** Waits and reserve dips depend on `HideonleafItems.manaRegenPerTick`; a wrong estimate makes the planner
+  wait or switch to transmissions too early or too late. The sim never ran short of mana (no mana waits), so this
+  path is only covered by unit tests and the benchmark's low-mana trips.
+- **Look Speed.** Turn costs are divided by the Look Speed; whether `HumanRotation` really slows down linearly at 0.5 is
+  untested.
+- **Budget on slower clients.** About 4 % of searches end at the 250 ms budget with a partial plan (the bot replans
+  from its end). A slower CPU or a busy client raises that share; the plan log (`PLAN#… end=… stages=… nodes=…`)
+  shows how far a search got. Most of them are etherwarp goals with only 1–3 vantages (11 % of those plans end
+  partial in the benchmark, 1 % of those with more).
+- **Aim check failures.** 1.1 % of the etherwarp aim checks fail; such an edge also discards dearer offers into its
+  node (see the known gaps), which can make a plan longer or partial.
+- **Standing in a pit on the shulker.** Both planners find no plan from some cells right on a shulker inside a pit
+  (`none` in the plan log; 2 of 38 plans in one sim run); the bot then recovers on its own. Not a regression.
+- **Bot side (follow-ups, not in this branch).** The target choice (`TargetScore` constants DIRECT 15, ETHER_HOP 18,
+  PLAN_LATENCY 8 ticks) was sized for the old planner's plans and timing; the bot re-settles on a fresh aim after
+  every pre-turned teleport (about 3 ticks per hop) even when the pre-turned rotation would hit.
+- **Sim limits.** The headless client runs at 10–12 fps with software rendering, so turns there take more ticks than
+  on a real client, and a 300 s run has only about 19 kills: kill rates differ by several percent between identical
+  runs. The sim shows that the bot works with the planner, not Hypixel's kill rate.
