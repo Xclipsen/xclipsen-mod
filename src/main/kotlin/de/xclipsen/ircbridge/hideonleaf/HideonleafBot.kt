@@ -343,6 +343,8 @@ object HideonleafBot {
 	/** The escape whose landing started the current engagement, and its spot ([onRallyFailed] demotes it). */
 	private var engagementEscape: HideonleafEscapeAim? = null
 	private var engagementEscapeSpot = EtherwarpRays.NONE
+	/** A bullet of this engagement flew at another player ([atOtherTicks]): a failed rally is then not the spot's fault. */
+	private var engagementForeign = false
 	/**
 	 * Per spawn spot (shulker cell), the feet cells of fight positions whose rally failed in this run (oldest first, at
 	 * most [MAX_FAILED_STANDS]): the escape avoids landing on or next to them ([escapeBlocked]).
@@ -5477,11 +5479,24 @@ object HideonleafBot {
 	/**
 	 * The shulker closed after this engagement handled a bullet: the rally failed from here (a returned bullet that went
 	 * through the shell and was not caught again closes it). The feet cell goes into [failedStands] so the next escape
-	 * for this spot picks another fight position, and the escape that led here is demoted in the escape cache.
+	 * for this spot picks another fight position, and the escape that led here is demoted in the escape cache. Not when
+	 * another player was involved (a bullet of this engagement flew at them, or one stands within
+	 * [RALLY_OTHER_PLAYER_DISTANCE] of the shulker): then the player, not the spot, ended the rally.
 	 */
 	private fun onRallyFailed(current: Target) {
 		if (fightClicks <= engagementStartClicks) return
 		val player = Minecraft.getInstance().player ?: return
+		val center = Vec3(current.centerX, current.centerY, current.centerZ)
+		val other = Minecraft.getInstance().level?.players()?.firstOrNull {
+			isOtherRealPlayer(player, it) && bodyDistanceSqr(it, center) <= RALLY_OTHER_PLAYER_DISTANCE * RALLY_OTHER_PLAYER_DISTANCE
+		}
+		if (engagementForeign || other != null) {
+			HideonleafDebug.log {
+				"FIGHT rally failed at ${HideonleafDebug.xyz(player.x, player.y, player.z)}, spot kept: " +
+					if (other != null) "player ${other.scoreboardName} ${HideonleafDebug.d2(sqrt(bodyDistanceSqr(other, center)))} from the shulker" else "a bullet flew at another player"
+			}
+			return
+		}
 		val feet = BlockPos.asLong(Mth.floor(player.x), Mth.floor(player.y + 1.0E-6), Mth.floor(player.z))
 		val stands = failedStands.getOrPut(current.cell) { ArrayDeque() }
 		stands.remove(feet)
@@ -5576,6 +5591,7 @@ object HideonleafBot {
 			bulletDistances[bullet.id] = distance
 			bulletClosing[bullet.id] = closing
 			atOtherTicks[bullet.id] = if (fliesAtOther(player, bullet)) (atOtherTicks[bullet.id] ?: 0) + 1 else 0
+			if ((atOtherTicks[bullet.id] ?: 0) >= 2) engagementForeign = true
 			if (throws.observe(bullet.id, center.distanceTo(bulletCenter))) {
 				// At the shell: a new throw of the shulker (Hypixel reuses the bullet for the whole rally, and one already in
 				// flight at the fight start counts from here), its foreign check starts over.
@@ -5733,6 +5749,7 @@ object HideonleafBot {
 		engagementStartClicks = fightClicks
 		engagementEscape = null
 		engagementEscapeSpot = EtherwarpRays.NONE
+		engagementForeign = false
 		approachPhase = ApproachPhase.DONE
 		fightWalkPath = null
 		approachForward = false
@@ -6757,6 +6774,8 @@ object HideonleafBot {
 	private const val BULLET_MIN_SHULKER_DISTANCE = 1.5
 	/** Failed fight positions remembered per spawn spot; older ones are tried again (a cramped spot may have few others). */
 	private const val MAX_FAILED_STANDS = 3
+	/** Another real player this close to the shulker (body centre) when a rally fails: the spot is not blamed. */
+	private const val RALLY_OTHER_PLAYER_DISTANCE = 8.0
 	/**
 	 * A bullet is clicked the first tick it is this close to the eyes (and past [BULLET_MIN_SHULKER_DISTANCE] from the
 	 * shulker). Hypixel's recorded deflects were 0.5–2.4 blocks from the eyes, the sim deflects within 3.0; the old
