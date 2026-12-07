@@ -1,6 +1,7 @@
 package de.xclipsen.ircbridge.hideonleaf
 
 import de.xclipsen.ircbridge.EtherwarpWaypointAssist
+import de.xclipsen.ircbridge.automation.AotvNoInteract
 import de.xclipsen.ircbridge.automation.AutomationDebug
 import de.xclipsen.ircbridge.automation.WarpBlocks
 import de.xclipsen.ircbridge.automation.WarpCells
@@ -4093,8 +4094,8 @@ object HideonleafBot {
 			HideonleafInput.sneak = etherOk && !fallUp
 			return
 		}
-		// Any entity that takes the click (bullet, player, NPC) blocks it, as in [aotvClickSafe].
-		val onBullet = crosshairEntity(client) != null
+		// Any entity that takes the click blocks it, as in [aotvClickSafe]: none with the AOTV in hand ([AotvNoInteract]).
+		val onBullet = crosshairEntity(aotvHit(client.hitResult)) != null
 		val cells = EtherwarpRays.levelCells(level)
 		if (etherOk && !fallUp) {
 			tickFallEther(client, player, aotv, cells, onBullet, upOk)
@@ -5571,13 +5572,14 @@ object HideonleafBot {
 	}
 
 	/**
-	 * Guard for every AOTV use click: never while an entity that takes the click is under the crosshair (a bullet would
-	 * be deflected early, a player or NPC would get an interact and may open a menu) or a Hideonleaf bullet is within
-	 * [AOTV_BULLET_GUARD_DISTANCE] blocks.
+	 * Guard for every AOTV use click: never while an entity or block that takes the click is under the crosshair (with the
+	 * AOTV in hand entities are ignored, [AotvNoInteract], so only an interactable block behind them counts) or a
+	 * Hideonleaf bullet is within [AOTV_BULLET_GUARD_DISTANCE] blocks.
 	 */
 	private fun aotvClickSafe(client: Minecraft, player: LocalPlayer, intent: String): Boolean {
-		val onEntity = crosshairEntity(client)
-		val onBlock = if (onEntity == null) WarpBlocks.useClickTaker(client.level, client.hitResult) else null
+		val hit = aotvHit(client.hitResult)
+		val onEntity = crosshairEntity(hit)
+		val onBlock = if (onEntity == null) WarpBlocks.useClickTaker(client.level, hit) else null
 		val eye = player.eyePosition
 		val near = ShulkerTracerRenderer.bullets().firstOrNull {
 			!it.isRemoved && eye.distanceTo(it.boundingBox.center) <= AOTV_BULLET_GUARD_DISTANCE
@@ -5618,10 +5620,19 @@ object HideonleafBot {
 	 * [aotvClickSafe] and the fall guard's check: any entity under the fresh crosshair that would take the click, or an
 	 * interactable block (an open fence gate the aim passes through closes instead of the AOTV being used).
 	 */
-	private val aotvClickGuard: (net.minecraft.world.phys.HitResult?) -> String? = { hit ->
+	private val aotvClickGuard: (net.minecraft.world.phys.HitResult?) -> String? = { raw ->
+		val hit = aotvHit(raw)
 		crosshairEntity(hit)?.let { "AOTV held and ${BuiltInRegistries.ENTITY_TYPE.getKey(it.type).path} ${it.id} under the crosshair" }
 			?: WarpBlocks.useClickTaker(Minecraft.getInstance().level, hit)?.let { "AOTV held and interactable $it under the crosshair" }
 	}
+
+	/**
+	 * The crosshair result an AOTV click acts on: with the AOTV in hand an entity hit becomes the block-only pick
+	 * ([AotvNoInteract]), so a player or NPC standing in the way, or one the player stands inside, no longer blocks the
+	 * teleport.
+	 */
+	private fun aotvHit(hit: net.minecraft.world.phys.HitResult?): net.minecraft.world.phys.HitResult? =
+		AotvNoInteract.effectiveHit(hit, Minecraft.getInstance().player)
 
 	/**
 	 * Ends the fight. A win (and, with [rewardWindow], a vanished shulker that plausibly was ours) opens a pending
