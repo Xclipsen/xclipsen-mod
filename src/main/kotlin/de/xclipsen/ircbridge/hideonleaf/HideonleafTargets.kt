@@ -298,15 +298,21 @@ internal object HideonleafTargets {
 
 	/**
 	 * A high, dry, standable feet cell with open sky (no solid block in the [SCOUT_SKY_CHECK] cells above) within
-	 * [SCOUT_VANTAGE_RADIUS] columns of [center]; higher is better, distance costs a little. Null when the area is not
-	 * captured yet (the bot then plans towards the centre column).
+	 * [SCOUT_VANTAGE_RADIUS] columns of [center]; higher is better, distance costs a little. A [jitter] adds up to that
+	 * much deterministic noise ([seed]) per cell to the score, so a slightly lower or farther open spot wins now and then
+	 * (see [HideonleafVariation.scoutVantageJitter]). Null when the area is not captured yet (the bot then plans towards
+	 * the centre column).
 	 */
-	fun scoutVantage(cells: WarpCells, center: DoubleArray): Long? {
+	fun scoutVantage(cells: WarpCells, center: DoubleArray, jitter: Double = 0.0, seed: Long = 0L): Long? {
 		val centerX = kotlin.math.floor(center[0]).toInt()
 		val centerZ = kotlin.math.floor(center[2]).toInt()
 		val baseY = kotlin.math.floor(center[1]).toInt()
 		var best: Long? = null
 		var bestScore = Double.NEGATIVE_INFINITY
+		// Debug only: the vantage without the jitter and the plain score of the chosen one.
+		var plain = 0L
+		var plainScore = Double.NEGATIVE_INFINITY
+		var bestPlainScore = 0.0
 		for (dx in -SCOUT_VANTAGE_RADIUS..SCOUT_VANTAGE_RADIUS) {
 			for (dz in -SCOUT_VANTAGE_RADIUS..SCOUT_VANTAGE_RADIUS) {
 				val horizontal = kotlin.math.sqrt((dx * dx + dz * dz).toDouble())
@@ -325,13 +331,27 @@ internal object HideonleafTargets {
 					}
 					if (open) {
 						val score = y - horizontal * SCOUT_DISTANCE_WEIGHT
-						if (score > bestScore) {
-							bestScore = score
-							best = BlockPos.asLong(x, y, z)
+						val cell = BlockPos.asLong(x, y, z)
+						if (jitter > 0.0 && score > plainScore) {
+							plainScore = score
+							plain = cell
+						}
+						val varied = if (jitter > 0.0) score + jitter * HideonleafVariation.unit(cell, seed) else score
+						if (varied > bestScore) {
+							bestScore = varied
+							bestPlainScore = score
+							best = cell
 						}
 					}
 					break
 				}
+			}
+		}
+		val chosen = best
+		if (chosen != null && chosen != plain && jitter > 0.0) {
+			HideonleafDebug.log {
+				"VARY scout vantage ${HideonleafDebug.cell(chosen)} (score ${HideonleafDebug.d2(bestPlainScore)}) instead of " +
+					"${HideonleafDebug.cell(plain)} (${HideonleafDebug.d2(plainScore)}), jitter ${HideonleafDebug.d2(jitter)}"
 			}
 		}
 		return best

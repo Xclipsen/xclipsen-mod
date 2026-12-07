@@ -88,6 +88,11 @@ internal class HideonleafPlanRequest(
 	/** Seed of this search's small route noise and transmission fan phase, so equal routes do not repeat exactly. */
 	val routeSeed: Long = kotlin.random.Random.nextLong(),
 	/**
+	 * The macro's variation (0..1) when the plan was requested: raises the route noise above its fixed share (see
+	 * [HideonleafVariation.routeNoiseShare]). Read on the client thread and carried here, like [routeSeed].
+	 */
+	val routeVariation: Double = 0.0,
+	/**
 	 * Inflation of the heuristic for this search; above [DEFAULT_HEURISTIC_WEIGHT] the search is greedier (cheaper,
 	 * less optimal), which suits goals that only need to be approached roughly, like a scouting vantage.
 	 */
@@ -158,7 +163,10 @@ internal class HideonleafPlan(
 	/** Mana the steps spend and the ticks the rising mana price added on top of the flat price (debug). */
 	val manaSpent: Int = 0,
 	val manaSurchargeTicks: Double = 0.0,
-	/** Planned cost of the steps in ticks (g of the end node, mana surcharge included); 0 for an empty plan. */
+	/**
+	 * Planned cost of the steps in ticks (g of the end node, mana surcharge included, without the variation's share of
+	 * the route noise, which is no travel time); 0 for an empty plan.
+	 */
 	val ticks: Double = 0.0,
 )
 
@@ -235,6 +243,9 @@ internal object HideonleafPathPlanner {
 		private val goalCenterZ = goal.z + 0.5
 		private val banned = request.bannedEdges
 		private val weight = request.heuristicWeight
+		/** Route noise share of this search ([routeNoise]) and the part of it the variation adds. */
+		private val noiseShare = HideonleafVariation.routeNoiseShare(request.routeVariation)
+		private val variationNoiseShare = HideonleafVariation.variationNoiseShare(request.routeVariation)
 
 		/** Verified vantage cells (packed) and their feet positions; see [findVantages]. */
 		private var vantageCells = LongArray(0)
@@ -346,7 +357,8 @@ internal object HideonleafPathPlanner {
 				closest != 0 && goalDistance(pos[closest]) < goalDistance(pos[0]) - MIN_PARTIAL_GAIN -> closest.also { note = "nearest" }
 				else -> 0.also { note = "none" }
 			}
-			return finish(reconstruct(end), end == goalNode, spent[end], surcharge[end].toDouble(), g[end])
+			val steps = reconstruct(end)
+			return finish(steps, end == goalNode, spent[end], surcharge[end].toDouble(), g[end] - variationNoise(steps))
 		}
 
 		private fun finish(steps: List<HideonleafStep>, complete: Boolean, manaSpent: Int, manaSurcharge: Double, ticks: Double): HideonleafPlan =
@@ -366,10 +378,26 @@ internal object HideonleafPathPlanner {
 			return manaCost * (request.manaPrice(remaining) - HideonleafPlanRequest.MANA_TICKS)
 		}
 
-		/** Small positive per-landing noise on teleport base costs: near-equal routes alternate between searches. */
-		private fun routeNoise(cell: Long, base: Double): Double {
-			val unit = (HashCommon.mix(cell xor request.routeSeed) ushr 11) * UNIT_DOUBLE
-			return base * ROUTE_NOISE * unit
+		/**
+		 * Small positive per-landing noise on teleport base costs: near-equal routes alternate between searches, more so
+		 * with the macro's variation ([HideonleafVariation.routeNoise], deterministic per search seed and landing cell).
+		 */
+		private fun routeNoise(cell: Long, base: Double): Double = HideonleafVariation.routeNoise(cell, request.routeSeed, base, noiseShare)
+
+		/** Ticks the variation's share of [routeNoise] added along [steps]: no travel time, so the plan's cost leaves it out. */
+		private fun variationNoise(steps: List<HideonleafStep>): Double {
+			if (variationNoiseShare == 0.0) return 0.0
+			var total = 0.0
+			for (step in steps) {
+				// Every transmission and every etherwarp except the goal shot carries the noise of its landing cell.
+				val base = when {
+					step.kind == HideonleafStepKind.AOTV -> request.transmissionCost
+					step.kind == HideonleafStepKind.ETHER && step.target != goalTarget -> request.etherwarpCost
+					else -> continue
+				}
+				total += HideonleafVariation.routeNoise(step.to, request.routeSeed, base, variationNoiseShare)
+			}
+			return total
 		}
 
 		private fun isBanned(from: Long, to: Long): Boolean = !banned.isEmpty() && banned.contains(edgeKey(from, to))
@@ -1013,10 +1041,6 @@ internal object HideonleafPathPlanner {
 		intArrayOf(1, 0), intArrayOf(-1, 0), intArrayOf(0, 1), intArrayOf(0, -1),
 		intArrayOf(1, 1), intArrayOf(1, -1), intArrayOf(-1, 1), intArrayOf(-1, -1),
 	)
-	/** Route noise: up to this share of a teleport's base cost, deterministic per search seed and landing cell. */
-	private const val ROUTE_NOISE = 0.08
-	private const val UNIT_DOUBLE = 1.0 / (1L shl 53)
-
 	/** Transmission fan: yaw step, the per-search pitch nudge, and the near-vertical "hop up" ray's pitch range. */
 	private const val AOTV_FAN_YAW_STEP = 22.5f
 	private const val AOTV_FAN_PITCH_JITTER = 2.0f

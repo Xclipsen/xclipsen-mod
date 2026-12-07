@@ -5,6 +5,8 @@ import de.xclipsen.ircbridge.automation.EtherwarpRays
 import net.minecraft.client.player.LocalPlayer
 import net.minecraft.core.BlockPos
 import net.minecraft.world.entity.monster.Shulker
+import java.util.Locale
+import java.util.Random
 import java.util.UUID
 import kotlin.math.ceil
 import kotlin.math.sqrt
@@ -133,22 +135,68 @@ internal object HideonleafTargetScore {
 	}
 
 	/**
-	 * Hysteresis: the best candidate replaces the [incumbent] (the current target or the pre-planned next one) only
-	 * when it is better by [SWITCH_MIN_GAIN_TICKS] and [SWITCH_GAIN_FRACTION] of the incumbent's score.
+	 * Hysteresis: the best candidate replaces the [incumbentId] candidate (the current target or the pre-planned next
+	 * one) only when it is better by [switchGain] of the incumbent's score. A fresh choice (no viable incumbent) and a
+	 * switch draw near the best with [variation] ([HideonleafVariation.pickNearBest], logged as VARY [context]), never a
+	 * candidate the next re-evaluation would switch away from again; variation 0 always takes the best.
 	 */
-	fun pick(candidates: List<Candidate>, incumbentId: UUID?): Pair<Candidate?, String> {
+	fun pick(
+		candidates: List<Candidate>,
+		incumbentId: UUID?,
+		variation: Double = 0.0,
+		random: Random = HideonleafVariation.random,
+		context: String = "target",
+	): Pair<Candidate?, String> {
 		val viable = candidates.filter { it.excluded == null }
 		val best = viable.minByOrNull { it.score } ?: return null to "no viable candidate"
 		val incumbent = incumbentId?.let { id -> viable.firstOrNull { it.shulker.uuid == id } }
-		if (incumbent == null || incumbent === best) return best to if (incumbent === best) "best (incumbent)" else "best score"
-		val gain = incumbent.score - best.score
-		val needed = maxOf(SWITCH_MIN_GAIN_TICKS, incumbent.score * SWITCH_GAIN_FRACTION)
-		return if (gain >= needed) {
-			best to "best score, ${HideonleafDebug.d2(gain)}t better than incumbent ${incumbent.shulker.id} (needed ${HideonleafDebug.d2(needed)})"
-		} else {
-			incumbent to "kept incumbent: best ${best.shulker.id} only ${HideonleafDebug.d2(gain)}t better (needs ${HideonleafDebug.d2(needed)})"
+		if (incumbent === best) return best to "best (incumbent)"
+		if (incumbent == null) {
+			val chosen = nearBest(viable, best, variation, random, context)
+			return chosen to if (chosen === best) "best score" else "varied near the best"
 		}
+		val gain = incumbent.score - best.score
+		val needed = switchGain(incumbent.score)
+		if (gain < needed) {
+			return incumbent to "kept incumbent: best ${best.shulker.id} only ${HideonleafDebug.d2(gain)}t better (needs ${HideonleafDebug.d2(needed)})"
+		}
+		val chosen = nearBest(viable.filter { incumbent.score - it.score >= needed }, best, variation, random, context)
+		return chosen to "${if (chosen === best) "best score" else "varied near the best"}, ${HideonleafDebug.d2(incumbent.score - chosen.score)}t " +
+			"better than incumbent ${incumbent.shulker.id} (needed ${HideonleafDebug.d2(needed)})"
 	}
+
+	/** Gain over an incumbent with [incumbentScore] a better candidate needs before the target switches. */
+	fun switchGain(incumbentScore: Double): Double = maxOf(SWITCH_MIN_GAIN_TICKS, incumbentScore * SWITCH_GAIN_FRACTION)
+
+	/** Whether the hysteresis keeps an incumbent with [score] against a best candidate with [bestScore]. */
+	fun keptAgainst(score: Double, bestScore: Double): Boolean = score - bestScore < switchGain(score)
+
+	/**
+	 * A weighted draw near [best] among [pool] (which holds it). Candidates the hysteresis would drop again (see
+	 * [keptAgainst]) are left out, so a drawn target is kept like any other.
+	 */
+	private fun nearBest(pool: List<Candidate>, best: Candidate, variation: Double, random: Random, context: String): Candidate {
+		if (pool.size < 2 || HideonleafVariation.clamp(variation) <= 0.0) return best
+		val scores = DoubleArray(pool.size) { i ->
+			val score = pool[i].score
+			if (keptAgainst(score, best.score)) score else Double.NaN
+		}
+		val index = HideonleafVariation.pickNearBest(scores, variation, random)
+		val chosen = if (index >= 0) pool[index] else best
+		if (chosen !== best) {
+			HideonleafDebug.log {
+				val gap = chosen.score - best.score
+				val margin = HideonleafVariation.maxGap(variation, best.score)
+				"VARY $context #${1 + pool.count { it.score < chosen.score }} of ${pool.size} " +
+					"(+${percent(gap, best.score)} % expected time): shulker:${chosen.shulker.id} ${HideonleafDebug.d2(chosen.score)}t instead of " +
+					"shulker:${best.shulker.id} ${HideonleafDebug.d2(best.score)}t; ${scores.count { !it.isNaN() && it - best.score <= margin }} " +
+					"within ${HideonleafDebug.d2(margin)}t"
+			}
+		}
+		return chosen
+	}
+
+	private fun percent(gap: Double, base: Double): String = String.format(Locale.ROOT, "%.0f", gap * 100.0 / maxOf(base, 1.0))
 
 	/** Ticks of one direct etherwarp: aim, settle, click and the landing (the planner's etherwarp base cost). */
 	private const val DIRECT_ETHER_TICKS = 15.0
