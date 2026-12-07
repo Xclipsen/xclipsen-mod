@@ -58,6 +58,15 @@ class EtherwarpRaysUseReachTest {
 	}
 
 	@Test
+	fun `a look at a near gate is taken by the gate, a far one or one behind stone is not`() {
+		assertTrue(EtherwarpRays.interactableInUseReach(world(gateX = 3), 0.5, 64.5, 0.5, 1.0, 0.0, 0.0))
+		assertFalse(EtherwarpRays.interactableInUseReach(world(gateX = 6), 0.5, 64.5, 0.5, 1.0, 0.0, 0.0))
+		val behindStone = mapOf(pos(2, 64, 0) to solid, pos(3, 64, 0) to openGate)
+		val cells = WarpCells { x, y, z -> behindStone[pos(x, y, z)] ?: air }
+		assertFalse(EtherwarpRays.interactableInUseReach(cells, 0.5, 64.5, 0.5, 1.0, 0.0, 0.0))
+	}
+
+	@Test
 	fun `use reach is measured to the nearest point of the cell`() {
 		assertTrue(EtherwarpRays.withinUseReach(0.5, 64.5, 0.5, 5, 64, 0))
 		assertFalse(EtherwarpRays.withinUseReach(0.5, 64.5, 0.5, 6, 64, 0))

@@ -40,6 +40,13 @@ internal object AutomationInput {
 	/** Tick of the last [holdUse] renewal, or -1. */
 	private var holdUseTick = -1L
 	private var holdUseGuard: ((HitResult?) -> String?)? = null
+	/** Hotbar slot held when the hold was last renewed: a slot change (also the scroll wheel) keeps the key up. */
+	private var holdUseSlot = -1
+	private var heldUseTick = -1L
+
+	/** [HotbarSwapGuard] tick in which the held use key last made vanilla use the held item ([onStartUseItem]), or -1. */
+	val lastHeldUseTick: Long
+		get() = heldUseTick
 
 	/** [HotbarSwapGuard] tick of the last queued use click, or -1. */
 	val lastUseClickTick: Long
@@ -104,12 +111,19 @@ internal object AutomationInput {
 		}
 		holdUseTick = tick
 		holdUseGuard = guard
+		holdUseSlot = (Minecraft.getInstance() as Minecraft?)?.player?.inventory?.selectedSlot ?: -1
 		return true
 	}
 
 	fun releaseUse() {
 		holdUseTick = -1L
 		holdUseGuard = null
+		holdUseSlot = -1
+	}
+
+	/** `Minecraft.startUseItem` head: a use while the key is held came from the hold ([lastHeldUseTick]). */
+	fun onStartUseItem() {
+		if (active && isHoldingUse) heldUseTick = HotbarSwapGuard.currentTick()
 	}
 
 	/** A [holdUse] renewed this tick or the one before. */
@@ -119,6 +133,10 @@ internal object AutomationInput {
 	/** isDown of the use key while active: down only during a [holdUse] whose guard accepts the fresh crosshair. */
 	fun useKeyDown(): Boolean {
 		if (!active || !isHoldingUse) return false
+		// Never in a tick a slot packet went out, nor once the held slot changed (e.g. by the scroll wheel): no swap and
+		// use in one tick, and the hold never uses an item it was not renewed for.
+		val slot = Minecraft.getInstance().player?.inventory?.selectedSlot ?: return false
+		if (slot != holdUseSlot || HotbarSwapGuard.lastSlotPacketTick() == HotbarSwapGuard.currentTick()) return false
 		val blocked = holdUseGuard?.invoke(Minecraft.getInstance().hitResult) ?: return true
 		AutomationDebug.throttled("useHoldBlocked") { "USE hold kept up: $blocked" }
 		return false

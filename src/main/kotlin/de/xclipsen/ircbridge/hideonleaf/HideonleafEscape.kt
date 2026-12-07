@@ -945,8 +945,11 @@ internal object HideonleafEscape {
 	 * More than [GREAT_SCORE], so a level landing never ends the transmission scan before lower ones are scored.
 	 */
 	private const val LEVEL_COST = 2.0
-	/** Per cell deeper than [PREFERRED_RISE]. */
-	private const val LOWER_COST = 0.35
+	/**
+	 * Per cell deeper than [PREFERRED_RISE]: two cells lower still beats a level stand, three cost as much, deeper loses
+	 * (the eyes then sit well below the shell).
+	 */
+	private const val LOWER_COST = 1.0
 	/** A landing one cell above the shulker floor (fallback bands only) costs about a block of distance error more than a level one. */
 	private const val RISE_COST = 1.0
 	private const val NO_SIGHT_COST = 3.0

@@ -163,6 +163,53 @@ internal object EtherwarpRays {
 		return dx * dx + dy * dy + dz * dz <= USE_REACH * USE_REACH
 	}
 
+	/**
+	 * Whether a use click looking from the eye ([eyeX], [eyeY], [eyeZ]) along the unit direction ([dx], [dy], [dz]) would
+	 * land on an interactable block within [USE_REACH] (an open fence gate, button, lever, ...) before any other solid
+	 * block: the click would then interact with it instead of using the held item. Unknown cells count as not
+	 * interactable. Allocation-free voxel walk of a few cells.
+	 */
+	fun interactableInUseReach(cells: WarpCells, eyeX: Double, eyeY: Double, eyeZ: Double, dx: Double, dy: Double, dz: Double): Boolean {
+		var x = floor(eyeX).toInt()
+		var y = floor(eyeY).toInt()
+		var z = floor(eyeZ).toInt()
+		val stepX = sign(dx).toInt()
+		val stepY = sign(dy).toInt()
+		val stepZ = sign(dz).toInt()
+		val deltaX = if (dx != 0.0) abs(1.0 / dx) else Double.MAX_VALUE
+		val deltaY = if (dy != 0.0) abs(1.0 / dy) else Double.MAX_VALUE
+		val deltaZ = if (dz != 0.0) abs(1.0 / dz) else Double.MAX_VALUE
+		var maxX = if (dx != 0.0) abs((x + max(stepX, 0) - eyeX) / dx) else Double.MAX_VALUE
+		var maxY = if (dy != 0.0) abs((y + max(stepY, 0) - eyeY) / dy) else Double.MAX_VALUE
+		var maxZ = if (dz != 0.0) abs((z + max(stepZ, 0) - eyeZ) / dz) else Double.MAX_VALUE
+		var travelled = 0.0
+		while (travelled <= USE_REACH) {
+			val flags = cells.flags(x, y, z)
+			if (flags and UNKNOWN == 0) {
+				if (flags and NO_TARGET != 0) return true
+				if (flags and ETHER_PASS == 0) return false
+			}
+			when {
+				maxX <= maxY && maxX <= maxZ -> {
+					travelled = maxX
+					maxX += deltaX
+					x += stepX
+				}
+				maxY <= maxZ -> {
+					travelled = maxY
+					maxY += deltaY
+					y += stepY
+				}
+				else -> {
+					travelled = maxZ
+					maxZ += deltaZ
+					z += stepZ
+				}
+			}
+		}
+		return false
+	}
+
 	/** Feet cell after an etherwarp onto [target]. */
 	fun etherwarpLanding(cells: WarpCells, target: Long): Long {
 		val x = BlockPos.getX(target)
