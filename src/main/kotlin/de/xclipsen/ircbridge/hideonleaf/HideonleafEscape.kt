@@ -89,7 +89,8 @@ internal class HideonleafEscapeCheck(val aim: HideonleafEscapeAim, val score: Do
  * search and scored per band. Candidates score by distance to [IDEAL_DISTANCE] (a close fight position keeps every
  * bullet round trip short; landings beyond [CLOSE_MAX_DISTANCE] pay [FAR_COST] per block extra, so a farther landing
  * only wins when nothing close works), height change, fall, cliff-edge neighbours and rotation from the current look.
- * Landings in water or beside a void gap never qualify. The best few are checked for robustness: a ±2° yaw or pitch
+ * Landings in water or beside a void gap never qualify, nor a stand on leaves beside a drop deeper than
+ * [LEAVES_EDGE_DEPTH]. The best few are checked for robustness: a ±2° yaw or pitch
  * neighbour without a landing, or one that would not settle within a few blocks above the shulker floor's drop limit
  * (a fall), rejects the aim outright; neighbours that merely leave the band pay per failing neighbour, so a tiny aim
  * error cannot turn the escape into a full-range teleport. [find] runs on the escape worker thread against a block
@@ -227,7 +228,12 @@ internal object HideonleafEscape {
 	/** Shulker cell floor. Hypixel Hideonleafs are tiny, so the box centre sits only a little above the floor; an open full-size shell rises to +0.75. */
 	private fun floorY(shulkerY: Double): Int = floor(shulkerY - SHELL_CENTER_MARGIN).toInt()
 
-	/** Landing score in [band] (lower is better), or NaN when the landing does not qualify. */
+	/**
+	 * Landing score in [band] (lower is better), or NaN when the landing does not qualify: outside the band, no settled
+	 * stand, in a shulker, wet, beside a void gap, standing on leaves beside a drop deeper than [LEAVES_EDGE_DEPTH], out
+	 * of sight where the band needs it, or (walk band) without a walk out. The search, [revalidate] and the ±2°
+	 * robustness neighbours all score through here.
+	 */
 	private fun landingScore(
 		cells: WarpCells,
 		x: Double,
@@ -261,6 +267,13 @@ internal object HideonleafEscape {
 		if (!HideonleafRays.isDry(cells, bx, standY, bz)) return reject(notes, R_WET)
 		val edges = HideonleafRays.edgeColumns(cells, bx, standY, bz, EDGE_DEPTH, VOID_DEPTH)
 		if (edges == HideonleafRays.VOID_EDGE) return reject(notes, R_VOID_EDGE)
+		// Standing on leaves (Hypixel tree crowns): the player slips off them easily, so any deeper drop beside the stand
+		// rules it out instead of only paying like a cliff edge on solid ground.
+		if (cells.flags(bx, standY - 1, bz) and WarpBlocks.LEAVES != 0 &&
+			HideonleafRays.edgeColumns(cells, bx, standY, bz, LEAVES_EDGE_DEPTH, VOID_DEPTH) > 0
+		) {
+			return reject(notes, R_LEAVES_EDGE)
+		}
 		val eyeY = HideonleafRays.feetY(cells, bx, standY, bz) + EtherwarpRays.STAND_EYE_HEIGHT
 		val sight = HideonleafRays.lineOfSight(cells, x, eyeY, z, shulkerX, shulkerY, shulkerZ)
 		if (band.needsSight && !sight) return reject(notes, R_NO_SIGHT)
@@ -965,6 +978,8 @@ internal object HideonleafEscape {
 	private const val VOID_DEPTH = 24
 	/** Per cliff-edge neighbour column; a landing on a cliff edge wins only when nothing else qualifies. */
 	private const val EDGE_COST = 3.0
+	/** A stand on leaves only qualifies when none of its 8 neighbour columns drops deeper than this below its floor. */
+	private const val LEAVES_EDGE_DEPTH = 3
 	/** Fall guard scan: horizontal radius, cells above and below the eye, aims verified, time budget. */
 	private const val RESCUE_RADIUS = 12
 	private const val RESCUE_UP = 6
@@ -1023,9 +1038,11 @@ internal object HideonleafEscape {
 	private const val R_UNSAFE = 10
 	private const val R_ETHER_NO_AIM = 11
 	private const val R_NO_WALK = 12
-	private const val R_COUNT = 13
+	private const val R_LEAVES_EDGE = 13
+	private const val R_COUNT = 14
 	private val REJECT_NAMES = arrayOf(
 		"noLanding", "near", "far", "noSettle", "high", "low", "blocked", "wet", "voidEdge", "noSight", "unsafeNeighbour", "etherNoAim", "noWalkOut",
+		"leavesEdge",
 	)
 
 	/** Yaw step offsets from the current look: 0, ±1, ±2, then 180°, 90°, 270°, 45°, ... */

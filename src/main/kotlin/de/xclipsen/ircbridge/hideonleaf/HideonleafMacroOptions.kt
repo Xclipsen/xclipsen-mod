@@ -41,18 +41,19 @@ object HideonleafMacroOptions {
 	var interceptBullets = true
 
 	/**
-	 * Hold the use key on an incoming bullet instead of single clicks: vanilla uses the held item at once and again every
-	 * 4 ticks while it stays down, so a use that comes too early is followed by another one.
+	 * Hold the use key for the whole engagement instead of single clicks: vanilla uses the held item at once and again
+	 * every 4 ticks while it stays down, so no bullet slips through between two clicks. It starts once the first bullet
+	 * is [holdDistance] from the shulker ([HideonleafBulletHold]).
 	 */
 	@Volatile
 	var holdClick = false
 
 	/**
-	 * With [holdClick]: ms after the shulker throws the bullet before the hold may start. Held right from the throw, the
-	 * first use would hit the bullet still at the shell and send it through the shulker.
+	 * With [holdClick]: blocks from the shulker centre the engagement's first bullet must have flown before the hold
+	 * starts. Held right from the throw, the first use would hit the bullet still at the shell and send it through.
 	 */
 	@Volatile
-	var holdDelayMs = DEFAULT_HOLD_DELAY_MS
+	var holdDistance = DEFAULT_HOLD_DISTANCE
 
 	/** Stop the macro after this many minutes; 0 runs until it is stopped. */
 	@Volatile
@@ -75,8 +76,9 @@ object HideonleafMacroOptions {
 
 	const val DEFAULT_VARIATION = 0.5f
 	const val DEFAULT_LOOK_SPEED = 1.0f
-	const val DEFAULT_HOLD_DELAY_MS = 250
-	const val MAX_HOLD_DELAY_MS = 1000
+	const val DEFAULT_HOLD_DISTANCE = 1.5
+	const val MIN_HOLD_DISTANCE = 0.5
+	const val MAX_HOLD_DISTANCE = 4.0
 	const val DEFAULT_FAILSAFE_SOUND_ID = "minecraft:block.anvil.land"
 
 	/** Ranges of the module's sliders, which the config stores as whole percent and minutes. */
@@ -95,7 +97,7 @@ object HideonleafMacroOptions {
 		lookAround = config.hideonleafMacroLookAround
 		interceptBullets = config.hideonleafMacroInterceptBullets
 		holdClick = config.hideonleafMacroHoldClick
-		holdDelayMs = config.hideonleafMacroHoldDelayMs.coerceIn(0, MAX_HOLD_DELAY_MS)
+		holdDistance = holdDistanceOf(config.hideonleafMacroHoldDistance)
 		maxRuntimeMinutes = config.hideonleafMacroMaxRuntimeMinutes.coerceIn(0, MAX_RUNTIME_LIMIT_MINUTES)
 		failsafeAlert = config.hideonleafMacroFailsafeAlertEnabled
 		failsafeSoundId = config.hideonleafMacroFailsafeAlertSoundId
@@ -110,8 +112,9 @@ object HideonleafMacroOptions {
 	fun lookSpeedFromPercent(percent: Int): Float =
 		percent.coerceIn(MIN_LOOK_SPEED_PERCENT, MAX_LOOK_SPEED_PERCENT) / 100f
 
-	/** [holdDelayMs] in client ticks (50 ms each), rounded up. */
-	fun holdDelayTicks(): Int = (holdDelayMs + 49) / 50
+	/** Hold Distance as stored in the config, within [MIN_HOLD_DISTANCE]..[MAX_HOLD_DISTANCE] (the default when not finite). */
+	fun holdDistanceOf(blocks: Double): Double =
+		blocks.takeIf(Double::isFinite)?.coerceIn(MIN_HOLD_DISTANCE, MAX_HOLD_DISTANCE) ?: DEFAULT_HOLD_DISTANCE
 
 	/** Plays the configured failsafe sound unless Failsafe Alert is off. Call it on the client thread. */
 	fun playFailsafeAlert() {

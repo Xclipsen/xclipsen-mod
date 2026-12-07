@@ -34,16 +34,18 @@ import kotlin.math.sqrt
  * At escape time the bot first re-checks these from the live feet ([lookup], a few predictions via
  * [HideonleafEscape.revalidate]) and only falls back to the full background search when none still qualifies. An escape
  * is learned once it landed as predicted and the fight began ([learn]); one that failed is demoted and, failing again,
- * evicted ([fail]). `/xclipsen dev hideonleaf escapes precompute` seeds spots with unverified full-search results.
+ * evicted ([fail]); one whose fight broke off from its stand is evicted at once ([forget]).
+ * `/xclipsen dev hideonleaf escapes precompute` seeds spots with unverified full-search results.
  *
  * A cache, not a setting: persisted to its own versioned file [PATH] (bounded, validated and clamped on load, written
- * atomically on a background thread), shared by all accounts like the learned spawn points. All in-memory state is
- * client-thread only.
+ * atomically on a background thread; older versions are migrated by [decode]), shared by all accounts like the learned
+ * spawn points. All in-memory state is client-thread only.
  */
 internal object HideonleafEscapeCache {
 	private val LOGGER = LoggerFactory.getLogger("xclipsen_mod/hideonleaf")
 	private val GSON: Gson = GsonBuilder().setPrettyPrinting().create()
-	private val PATH: Path = FabricLoader.getInstance().configDir.resolve("Xclipsen").resolve("hideonleaf-escapes.json")
+	/** Lazy: the pure parts ([decode], the in-memory state) work without a running Fabric loader (unit tests). */
+	private val PATH: Path by lazy { FabricLoader.getInstance().configDir.resolve("Xclipsen").resolve(FILE_NAME) }
 	private val io = ThreadPoolExecutor(
 		1,
 		1,
@@ -104,7 +106,7 @@ internal object HideonleafEscapeCache {
 				" ok=$successes fail=$failures streak=$streak $source"
 	}
 
-	private class Spot(val cell: Long) {
+	internal class Spot(val cell: Long) {
 		val escapes = ArrayList<Memory>(MAX_PER_SPOT + 1)
 	}
 
@@ -243,6 +245,23 @@ internal object HideonleafEscapeCache {
 		return "demoted (${memory.describe()})"
 	}
 
+	/**
+	 * Client thread: the fight from the stand [aim] reached at [spot] broke off without another player involved (the
+	 * rally failed, bullets went through the shell). Unlike [fail], a matching entry is evicted at once whatever its
+	 * track record, so the next escape for the spot searches again instead of returning to that stand. Returns what
+	 * happened, or null when no entry matched.
+	 */
+	fun forget(spot: Long, aim: HideonleafEscapeAim): String? {
+		val entry = spots[spot] ?: return null
+		val memory = entry.escapes.firstOrNull { it.matches(aim) } ?: return null
+		failed++
+		entry.escapes.remove(memory)
+		if (entry.escapes.isEmpty()) spots.remove(spot)
+		evicted++
+		markDirty()
+		return "evicted after a failed rally (${memory.describe()})"
+	}
+
 	private fun memoryOf(aim: HideonleafEscapeAim, successes: Int, source: String, now: Long): Memory = Memory(
 		aim.kind, Mth.wrapDegrees(aim.yaw), aim.pitch.coerceIn(-90.0f, 90.0f),
 		if (aim.kind == HideonleafStepKind.ETHER) aim.target else EtherwarpRays.NONE,
@@ -289,11 +308,15 @@ internal object HideonleafEscapeCache {
 		if (!loadRequested) load()
 	}
 
-	private fun onLoaded(result: List<Spot>?) {
+	/**
+	 * Client thread: merges the file's spots ([readFile]) into the live cache. A migrated file that lost entries is
+	 * marked dirty, so it is written back in the current version.
+	 */
+	internal fun onLoaded(result: Decoded?) {
 		loaded = true
 		if (result == null || discardLoad) return
 		var added = 0
-		for (spot in result) {
+		for (spot in result.spots) {
 			val entry = spots[spot.cell]
 			if (entry == null) {
 				spots[spot.cell] = spot
@@ -310,8 +333,12 @@ internal object HideonleafEscapeCache {
 			}
 		}
 		trimSpots()
+		if (result.dropped > 0) markDirty()
 		LOGGER.info("Loaded {} remembered Hideonleaf escapes for {} spots", added, spots.size)
-		HideonleafDebug.log { "ESCAPE cache loaded $added entries, ${spots.size} spots from $PATH" }
+		HideonleafDebug.log {
+			"ESCAPE cache loaded $added entries, ${spots.size} spots from config/Xclipsen/$FILE_NAME" +
+				if (result.dropped > 0) " (dropped ${result.dropped} version-1 entries at or above the shulker level)" else ""
+		}
 	}
 
 	private fun markDirty() {
@@ -402,7 +429,7 @@ internal object HideonleafEscapeCache {
 	}
 
 	/** IO thread: the validated spots of the file, or null when there is none or it is unusable. */
-	private fun readFile(): List<Spot>? {
+	private fun readFile(): Decoded? {
 		if (!Files.isRegularFile(PATH)) return null
 		val file = try {
 			if (Files.size(PATH) > MAX_FILE_BYTES) {
@@ -414,12 +441,36 @@ internal object HideonleafEscapeCache {
 			LOGGER.warn("Ignoring unreadable Hideonleaf escape cache {}", PATH, exception)
 			return null
 		}
-		if (file.version != FILE_VERSION) {
+		val decoded = decode(file)
+		if (decoded == null) {
 			LOGGER.warn("Ignoring Hideonleaf escape cache {} with unknown version {}", PATH, file.version)
 			return null
 		}
+		if (decoded.dropped > 0) {
+			LOGGER.info(
+				"Dropped {} remembered Hideonleaf escapes at or above the shulker level from version-{} cache {} (re-learned with the current scoring)",
+				decoded.dropped, file.version, PATH,
+			)
+		}
+		return decoded
+	}
+
+	/** The validated spots of a file and the number of entries the version migration dropped. */
+	internal class Decoded(val spots: List<Spot>, val dropped: Int)
+
+	/**
+	 * Any thread, no IO: the validated, clamped spots of [file], or null for an unknown version. Version 1 was written
+	 * while a stand at the shulker's own level cost about as little as one a cell lower, so its learned level stands keep
+	 * winning the ranking in [lookup] and the eye-level preference never gets a chance: its entries landing at or above
+	 * the spot cell (floor of the landing y >= the cell y) are dropped, so the full search scores those spots afresh;
+	 * lower ones are kept.
+	 */
+	internal fun decode(file: FileDto): Decoded? {
+		if (file.version != FILE_VERSION && file.version != LEVEL_SCORING_VERSION) return null
+		val levelScoring = file.version == LEVEL_SCORING_VERSION
 		val result = ArrayList<Spot>()
 		val seen = HashSet<Long>()
+		var dropped = 0
 		for (dto in file.spots.orEmpty()) {
 			if (result.size >= MAX_SPOTS) break
 			val cell = cellOf(dto?.cell) ?: continue
@@ -428,13 +479,17 @@ internal object HideonleafEscapeCache {
 			for (escape in dto?.escapes.orEmpty()) {
 				if (spot.escapes.size >= MAX_PER_SPOT) break
 				val memory = memoryOf(cell, escape ?: continue) ?: continue
+				if (levelScoring && BlockPos.getY(memory.landingCell) >= BlockPos.getY(cell)) {
+					dropped++
+					continue
+				}
 				if (spot.escapes.none { it.kind == memory.kind && it.landingCell == memory.landingCell && it.target == memory.target }) {
 					spot.escapes += memory
 				}
 			}
 			if (spot.escapes.isNotEmpty()) result += spot
 		}
-		return result
+		return Decoded(result, dropped)
 	}
 
 	/** A validated, clamped memory from the file; null when it is unusable or implausible for [spot]. */
@@ -580,7 +635,11 @@ internal object HideonleafEscapeCache {
 		return 1
 	}
 
-	private const val FILE_VERSION = 1
+	/** 2: written since a stand at the shulker's own level pays its level cost ([decode] migrates version 1). */
+	private const val FILE_VERSION = 2
+	private const val FILE_NAME = "hideonleaf-escapes.json"
+	/** Files of this version were learned under the old height scoring; [decode] drops their level stands. */
+	private const val LEVEL_SCORING_VERSION = 1
 	private const val MAX_SPOTS = 256
 	private const val MAX_PER_SPOT = 4
 	private const val MAX_COUNT = 100_000
