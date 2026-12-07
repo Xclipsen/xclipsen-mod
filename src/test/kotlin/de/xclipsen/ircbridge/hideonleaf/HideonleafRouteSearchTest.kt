@@ -559,6 +559,27 @@ class HideonleafRouteSearchTest {
 		assertEquals(listOf(HideonleafStepKind.ETHER to BlockPos.asLong(ledge.x, ledge.top, ledge.row - 1)), plan.steps.map { it.kind to it.to })
 	}
 
+	@Test
+	fun `a walk into a cell is kept while that cell's cheaper landing still waits for its aim check`() {
+		// With the camera on the open fan ray that etherwarp comes first, and one step from there walks onto the goal.
+		// The unaimable etherwarp straight onto the goal is cheaper than that walk until its check fails.
+		val ledge = ledge()
+		assertLedge(ledge)
+		val request = request(
+			ledge.goal(0.5), allowAotv = false, blocked = ledge.blocked, cameraYaw = ledge.open.yaw, cameraPitch = ledge.open.pitch,
+		)
+		val plan = HideonleafPathPlanner.plan(request, ledge.cells)
+		assertTrue(plan.complete, plan.note)
+		assertTrue(aimFails(plan) >= 1, "no failed aim check: ${plan.note}")
+		assertEquals(
+			listOf(
+				HideonleafStepKind.ETHER to BlockPos.asLong(ledge.x, ledge.top, ledge.row - 1),
+				HideonleafStepKind.WALK to BlockPos.asLong(ledge.x, ledge.top, ledge.row),
+			),
+			plan.steps.map { it.kind to it.to },
+		)
+	}
+
 	private companion object {
 		val START: Long = BlockPos.asLong(0, 101, 0)
 		const val ETHER_RANGE = 57.0

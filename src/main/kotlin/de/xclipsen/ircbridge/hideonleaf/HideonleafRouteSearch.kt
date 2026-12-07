@@ -1000,7 +1000,8 @@ internal class HideonleafRouteSearch(
 
 	/**
 	 * Offers the path through [from] to [to] (at rest, or [toMoving] after a walk); returns the node when it improved,
-	 * else -1. A moving node is not created where the resting one is already cheaper by a walk start-up.
+	 * else -1. A moving node is not created where the resting one is already cheaper by a walk start-up, unless that
+	 * resting node still waits for its etherwarp check: should the check fail, the walk would be lost.
 	 */
 	private fun relax(
 		from: Int,
@@ -1023,7 +1024,7 @@ internal class HideonleafRouteSearch(
 		} else {
 			if (toMoving) {
 				val rest = restIndex.get(to)
-				if (rest >= 0 && g[rest] + WALK_START <= candidate) return -1
+				if (rest >= 0 && verified[rest] && g[rest] + WALK_START <= candidate) return -1
 			}
 			node = addNode(to, toMoving)
 		}
