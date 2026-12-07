@@ -2508,6 +2508,31 @@ object HideonleafBot {
 	}
 
 	private fun tickTeleportPrepare(client: Minecraft, player: LocalPlayer) {
+		prepareTeleport(client, player)
+		if (state == State.TELEPORT_PREPARE) floatForTeleport(player)
+	}
+
+	/**
+	 * A teleport prepared in water: the jump key keeps the player at the surface (a held sneak alone sinks them to the
+	 * bottom before the position ever counts as at rest), and the sneak for an etherwarp waits until the eyes are out of
+	 * the water. Jump and sneak together about cancel, so the player floats there for the aim and the click.
+	 */
+	private fun floatForTeleport(player: LocalPlayer) {
+		val swimming = player.isInWater
+		HideonleafDebug.changed("teleportFloat", swimming) {
+			"AIM ${if (swimming) "in water: floating up to the surface for the click" else "out of the water"} at " +
+				"${HideonleafDebug.xyz(player.x, player.y, player.z)} underwater=${player.isUnderWater}"
+		}
+		if (!swimming) return
+		HideonleafInput.jump = true
+		if (player.isUnderWater) HideonleafInput.sneak = false
+	}
+
+	/** Floating at the surface (eyes above the water) without drifting: at rest for an aim and click from the water. */
+	private fun floatingAtRest(player: LocalPlayer): Boolean =
+		player.isInWater && !player.isUnderWater && player.deltaMovement.horizontalDistanceSqr() < REST_MOTION * REST_MOTION
+
+	private fun prepareTeleport(client: Minecraft, player: LocalPlayer) {
 		val current = step ?: run {
 			setState(State.SELECT, "no step")
 			return
@@ -2562,7 +2587,8 @@ object HideonleafBot {
 			return
 		}
 		manaWaitSinceMs = 0L
-		val stable = isAtRest(player)
+		val floating = floatingAtRest(player)
+		val stable = isAtRest(player) || floating
 		if (directPending) {
 			if (stable) {
 				directPending = false
@@ -2577,7 +2603,9 @@ object HideonleafBot {
 
 		// Aim from the live position as early as possible (the camera can already turn while the player settles);
 		// recompute when the position changed since.
-		if (aimValid && (abs(player.x - aimFromX) > 0.05 || abs(player.y - aimFromY) > 0.05 || abs(player.z - aimFromZ) > 0.05)) aimValid = false
+		// Floating bobs the eyes a little: only a larger vertical shift redoes the aim there (the click re-predicts anyway).
+		val aimMoveY = if (floating) FLOAT_AIM_MOVE_Y else 0.05
+		if (aimValid && (abs(player.x - aimFromX) > 0.05 || abs(player.y - aimFromY) > aimMoveY || abs(player.z - aimFromZ) > 0.05)) aimValid = false
 		if (!aimValid) {
 			val preTurnCandidate = adoptPreTurn
 			val kept = adoptPreTurnAim(player, current, aotv)
@@ -6685,6 +6713,8 @@ object HideonleafBot {
 	private const val WALK_STALL_TICKS = 40
 	/** Walk in water: the jump key stays down while the next cell's feet lie this much above the floating feet. */
 	private const val WALK_SWIM_OUT_RISE = 0.2
+	/** Floating at the surface before a teleport: the aim is redone only after this much vertical bobbing. */
+	private const val FLOAT_AIM_MOVE_Y = 0.35
 	/** The walk direction is passed on to the camera once it changed by more than this (degrees). */
 	private const val WALK_REAIM_ANGLE = 1.5f
 	private const val FOOTPRINT_BELOW_MARGIN = 0.05
