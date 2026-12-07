@@ -77,6 +77,8 @@ internal object WarpBlocks {
 	/** Clicking it would interact (containers, doors, ...): never used as an etherwarp target. */
 	const val NO_TARGET = 32
 	const val WATER = 64
+	/** Hurts or traps a body inside or on it (fire, lava, magma, cactus, berry bushes, cobwebs, powder snow, ...). */
+	const val HARMFUL = 128
 	/** Unknown or unloaded cell; never stored in a section. */
 	const val UNKNOWN = 256
 	const val AIR = PASSABLE or ETHER_PASS
@@ -154,6 +156,7 @@ internal object WarpBlocks {
 		if (!danger && !empty && top >= 0.5 && top <= 1.0) flags = flags or SUPPORT
 		if (top > 1.0) flags = flags or TALL
 		if (fluid.`is`(FluidTags.WATER)) flags = flags or WATER
+		if (danger) flags = flags or HARMFUL
 
 		flags = flags or etherFlags(
 			thinTarget = isThinTarget(block),

@@ -3,6 +3,7 @@ package de.xclipsen.ircbridge.hideonleaf
 import de.xclipsen.ircbridge.automation.EtherwarpRays
 import de.xclipsen.ircbridge.automation.WarpBlocks.CLEARANCE_BLOCK
 import de.xclipsen.ircbridge.automation.WarpBlocks.ETHER_PASS
+import de.xclipsen.ircbridge.automation.WarpBlocks.HARMFUL
 import de.xclipsen.ircbridge.automation.WarpBlocks.NO_TARGET
 import de.xclipsen.ircbridge.automation.WarpBlocks.PASSABLE
 import de.xclipsen.ircbridge.automation.WarpBlocks.SUPPORT
@@ -726,15 +727,25 @@ internal class HideonleafRouteSearch(
 	}
 
 	/**
-	 * Whether coasting feet that reach (x, y, z) stay up: a wall or a shulker stops them, or dry ground at most one
-	 * block lower catches them (in water they would float on). An unknown cell counts as an edge.
+	 * Whether coasting feet that reach (x, y, z) stay up: a wall or a shulker stops them, a low block with a full floor
+	 * (a slab, snow layers, a stair from its low side) is stepped onto and holds them, or dry ground at most one block
+	 * lower catches them (in water they would float on). Nothing harmful may be there: fire or a berry bush is no wall
+	 * but walked into. An unknown cell counts as an edge.
 	 */
 	private fun coastHolds(x: Int, y: Int, z: Int): Boolean {
-		val feet = cells.flags(x, y, z)
+		val info = cells.info(x, y, z)
+		val feet = info.flags
 		val head = cells.flags(x, y + 1, z)
 		if ((feet or head) and UNKNOWN != 0) return false
-		if (feet and PASSABLE == 0 || head and PASSABLE == 0) return true
+		if ((feet or head or cells.flags(x, y - 1, z)) and HARMFUL != 0) return false
 		if (blocked.contains(BlockPos.asLong(x, y, z)) || blocked.contains(BlockPos.asLong(x, y + 1, z))) return true
+		if (head and PASSABLE == 0) return true
+		if (feet and PASSABLE == 0) {
+			// Too high to step onto (or a stair, whose high half is), or a floor the body steps onto: either holds. A
+			// small low block (a pot, a candle) is stepped over or passed: only the ground under it holds the feet.
+			if (info.top > STEP_HEIGHT || HideonleafRays.hasFullFloor(info)) return true
+			return cells.flags(x, y - 1, z) and SUPPORT != 0 && dry(x, y, z)
+		}
 		return (HideonleafRays.isStandable(cells, x, y, z) && dry(x, y, z)) ||
 			(HideonleafRays.isStandable(cells, x, y - 1, z) && dry(x, y - 1, z))
 	}
@@ -1313,6 +1324,8 @@ internal class HideonleafRouteSearch(
 		private const val MAX_STAGE_EXPANSIONS = 30_000
 		private const val MAX_NODES = 400_000
 		private const val PRUNE_MIN_DISTANCE = 10.0
+		/** A player steps onto collision up to this high without jumping. */
+		private const val STEP_HEIGHT = 0.6
 		private const val PRUNE_MAX_PITCH = 65.0f
 		private const val PRUNE_MIN_DOT = 0.17
 

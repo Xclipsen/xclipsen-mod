@@ -59,7 +59,8 @@ internal class BenchTerrain private constructor(
 
 	companion object {
 		private const val MAGIC = 0x484C5444
-		private const val VERSION = 1
+		/** 2: block flags carry WarpBlocks.HARMFUL; older dumps would plan coasts into fire as walls. */
+		private const val VERSION = 2
 
 		/** All-air section marker (the snapshot's EMPTY_SECTION). */
 		private val EMPTY = ShortArray(0)

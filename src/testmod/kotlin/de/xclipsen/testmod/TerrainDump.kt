@@ -32,7 +32,8 @@ import java.util.zip.GZIPOutputStream
 object TerrainDump {
 	private val LOGGER = TestWorld.LOGGER
 	private const val MAGIC = 0x484C5444
-	private const val VERSION = 1
+	/** 2: block flags carry WarpBlocks.HARMFUL. */
+	private const val VERSION = 2
 	private const val MARGIN = 64
 
 	/** Starts the dump; [done] runs on the client thread with whether the file was written. */

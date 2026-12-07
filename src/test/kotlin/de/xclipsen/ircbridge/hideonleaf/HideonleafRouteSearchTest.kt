@@ -431,6 +431,53 @@ class HideonleafRouteSearchTest {
 		assertFalse(last.kind == HideonleafStepKind.WALK && BlockPos.getX(last.to) > BlockPos.getX(before), "walks on into the water from ${BlockPos.of(before)}")
 	}
 
+	private val fire = WarpBlockInfo(WarpBlocks.ETHER_PASS or WarpBlocks.HARMFUL, TransmissionFlags.PASSABLE, DoubleArray(0), "fire")
+	private val flowerPot = WarpBlockInfo(
+		WarpBlocks.ETHER_PASS or WarpBlocks.CLEARANCE_BLOCK, 0, doubleArrayOf(0.3125, 0.0, 0.3125, 0.6875, 0.375, 0.6875), "flower_pot",
+	)
+	private val bottomSlab = WarpBlockInfo(
+		WarpBlocks.SUPPORT or WarpBlocks.CLEARANCE_BLOCK, TransmissionFlags.BOTTOM_SLAB, doubleArrayOf(0.0, 0.0, 0.0, 1.0, 0.5, 1.0), "stone_slab",
+	)
+
+	/** A stair rising to the east: a walk heading east meets its low half first. */
+	private val stair = WarpBlockInfo(
+		WarpBlocks.SUPPORT or WarpBlocks.CLEARANCE_BLOCK, 0, doubleArrayOf(0.0, 0.0, 0.0, 1.0, 0.5, 1.0, 0.5, 0.5, 0.0, 1.0, 1.0, 1.0), "oak_stairs",
+	)
+
+	/** The flat ground with [block] at feet level at (11, 0), over a bottomless hole when [hole]. */
+	private fun ahead(block: WarpBlockInfo, hole: Boolean = false) = WarpCells { x, y, z ->
+		when {
+			x == 11 && z == 0 && y == 101 -> block
+			hole && x == 11 && z == 0 && y in 90..100 -> air
+			y in 90..100 -> stone
+			else -> air
+		}
+	}
+
+	@Test
+	fun `a walk never coasts into fire or past a small block over a drop, but onto a slab or a stair`() {
+		for ((name, cells) in listOf("fire" to ahead(fire), "pot over a hole" to ahead(flowerPot, hole = true))) {
+			// Walking only, the cell before it is out of reach: every walk there heads on into it.
+			val walking = request(near(10, 0, 0.5), allowEther = false, allowAotv = false)
+			val walked = HideonleafPathPlanner.plan(walking, cells)
+			assertFalse(walked.complete, "$name: ${walked.steps.map { BlockPos.of(it.to) }}")
+			assertSafe(walked, cells, walking)
+			// With teleports it is reached at rest.
+			val request = request(near(10, 0, 0.5), cameraYaw = -90.0f, cameraPitch = 0.0f)
+			val plan = HideonleafPathPlanner.plan(request, cells)
+			assertTrue(plan.complete, "$name: ${plan.note}")
+			assertSafe(plan, cells, request)
+			assertEquals(BlockPos.asLong(10, 101, 0), plan.steps.last().to)
+		}
+		// A slab, or a stair from its low side, is a floor the run steps onto: the walk ends right before it.
+		for ((name, block) in listOf("slab" to bottomSlab, "stair" to stair)) {
+			val request = request(near(10, 0, 0.5), allowEther = false, allowAotv = false)
+			val plan = HideonleafPathPlanner.plan(request, ahead(block))
+			assertTrue(plan.complete, "$name: ${plan.note}")
+			assertSafe(plan, ahead(block), request)
+		}
+	}
+
 	private companion object {
 		val START: Long = BlockPos.asLong(0, 101, 0)
 		const val ETHER_RANGE = 57.0
