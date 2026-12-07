@@ -294,6 +294,10 @@ object HideonleafBot {
 	private var fallUp = false
 	private var fallUpYaw = Float.NaN
 	private var fallClicks = 0
+	/** Time and re-entry bounds of the fall guard ([HideonleafFallLoops]). */
+	private val fallLoops = HideonleafFallLoops()
+	/** The bound this guard's start exceeded ([HideonleafFallLoops.onStart]): its first tick stops the bot. */
+	private var fallLoopBound: String? = null
 	/** LEVITATION gave up after [LEVITATION_MAX_TICKS] while the effect still runs: do not re-enter it for that effect. */
 	private var levitationGaveUp = false
 	/** Last tick with the levitation effect: falling back from a levitation hit alone is no reason for the guard. */
@@ -887,6 +891,7 @@ object HideonleafBot {
 		revisitRejects = 0
 		lobbyWaitAnnounced = false
 		lobbyRecoveries.clear()
+		fallLoops.clear()
 		runStartMs = System.currentTimeMillis()
 		windingDown = false
 		resetLobbyState()
@@ -1804,6 +1809,8 @@ object HideonleafBot {
 			"server change ${SERVER_MISMATCH_TICKS}t", "world change without hop=${if (STOP_ON_EXTERNAL_WORLD_CHANGE) "stop" else "wait"}",
 			"player at target (skip)",
 			"stuck ${STUCK_MS / 1000}s (${if (HideonleafMacroOptions.lobbyHopping) "hop" else "recover in the lobby, stop after ${HideonleafLobbyRecoveries.MAX_RECOVERIES} in ${HideonleafLobbyRecoveries.WINDOW_MS / 60_000L} min"})",
+			"fall loop (stop after ${HideonleafFallLoops.MAX_FALL_TICKS / 20} s of falling or ${HideonleafFallLoops.MAX_STARTS + 1} falls in " +
+				"${HideonleafFallLoops.WINDOW_TICKS / 20} s at one place)",
 			"failsafe alert=${onOff(HideonleafMacroOptions.failsafeAlert)}",
 		),
 	)
@@ -3738,6 +3745,7 @@ object HideonleafBot {
 		fallUp = false
 		fallUpYaw = Float.NaN
 		fallClicks = 0
+		fallLoopBound = fallLoops.onStart(HideonleafDebug.tick, player.x, player.z)
 		HideonleafDebug.log {
 			"FALL start in $state: $why at ${HideonleafDebug.xyz(player.x, player.y, player.z)} v=${HideonleafDebug.d2(player.deltaMovement.y)} " +
 				"fallDistance=${HideonleafDebug.d2(player.fallDistance)} target=${target?.key ?: "none"} " +
@@ -3782,8 +3790,16 @@ object HideonleafBot {
 			return
 		}
 		val level = client.level ?: return
+		fallLoopBound?.let { bound ->
+			stopFallLoop(player, bound)
+			return
+		}
 		if (player.onGround() || player.isInWater) {
 			finishFallGuard(player, if (player.onGround()) "standing" else "in water")
+			return
+		}
+		fallLoops.onTick(HideonleafDebug.tick)?.let { bound ->
+			stopFallLoop(player, bound)
 			return
 		}
 		if (stateTicks > FALL_MAX_TICKS) {
@@ -3957,6 +3973,7 @@ object HideonleafBot {
 
 	private fun finishFallGuard(player: LocalPlayer, how: String) {
 		HideonleafInput.sneak = false
+		fallLoops.onRecovered()
 		HideonleafDebug.log {
 			"FALL end ($how) at ${HideonleafDebug.xyz(player.x, player.y, player.z)} after ${stateTicks}t, clicks=$fallClicks, " +
 				"dropped ${HideonleafDebug.d2(fallStartY - player.y)} blocks"
@@ -3978,6 +3995,14 @@ object HideonleafBot {
 			resume -> beginFight(player, "fall guard: $how")
 			else -> setState(State.SELECT, "fall guard: $how")
 		}
+	}
+
+	/** A fall guard loop reached a bound ([HideonleafFallLoops]): stop instead of guarding on (a failsafe). */
+	private fun stopFallLoop(player: LocalPlayer, bound: String) {
+		HideonleafInput.sneak = false
+		HideonleafDebug.log { "FALL loop at ${HideonleafDebug.xyz(player.x, player.y, player.z)} after ${stateTicks}t: $bound" }
+		HideonleafFailsafe.record("fall loop", bound, "stop")
+		stop("fall guard loop: $bound", HideonleafStopCause.FAILSAFE)
 	}
 
 	// ── Fight ──────────────────────────────────────────────────────────
