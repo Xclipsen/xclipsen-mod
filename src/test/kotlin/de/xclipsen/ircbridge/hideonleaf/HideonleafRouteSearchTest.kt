@@ -61,6 +61,7 @@ class HideonleafRouteSearchTest {
 		cameraPitch: Float = Float.NaN,
 		seed: Long = 7L,
 		movementSpeed: Double = 0.35,
+		lookSpeed: Double = 1.0,
 	) = HideonleafPlanRequest(
 		1L,
 		START,
@@ -84,6 +85,7 @@ class HideonleafRouteSearchTest {
 		cameraYaw = cameraYaw,
 		cameraPitch = cameraPitch,
 		movementSpeed = movementSpeed,
+		lookSpeed = lookSpeed,
 	)
 
 	/**
@@ -146,8 +148,10 @@ class HideonleafRouteSearchTest {
 		assertEquals("direct", facing.note)
 		val away = HideonleafPathPlanner.plan(request(goal, cameraYaw = 90.0f, cameraPitch = 4.0f), flat)
 		assertEquals(route(facing), route(away))
-		// A half turn takes about 8.5 ticks longer than a glance.
+		// A half turn takes about 8.5 ticks longer than a glance, and twice as long at half the look speed.
 		assertTrue(away.ticks > facing.ticks + 5.0, "facing ${facing.ticks}, away ${away.ticks}")
+		val slow = HideonleafPathPlanner.plan(request(goal, cameraYaw = 90.0f, cameraPitch = 4.0f, lookSpeed = 0.5), flat)
+		assertEquals(HideonleafTiming.turnTicks(180.0), slow.ticks - away.ticks, 0.5)
 	}
 
 	@Test

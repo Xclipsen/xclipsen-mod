@@ -88,7 +88,14 @@ internal class HideonleafPlanRequest(
 	val cameraPitch: Float = Float.NaN,
 	/** Movement speed attribute (Hypixel Speed 350 reads 0.35); NaN derives it from [walkCostPerBlock]. */
 	val movementSpeed: Double = Double.NaN,
+	/**
+	 * Camera turn speed factor ([de.xclipsen.ircbridge.automation.HumanRotation.speedFactor], the macro's Look Speed):
+	 * every turn the planner prices takes 1 / this as long. Out-of-range values fall back to its bounds, NaN to 1.
+	 */
+	lookSpeed: Double = 1.0,
 ) {
+	val lookSpeed: Double = if (lookSpeed.isNaN()) 1.0 else lookSpeed.coerceIn(MIN_LOOK_SPEED, MAX_LOOK_SPEED)
+
 	/**
 	 * All planner costs are client ticks of wall-clock time ([HideonleafTiming]). A typical hop from a landing to the
 	 * next: one precise camera re-settle on the fresh aim (the rest of the turn happened during the teleport), the
@@ -147,6 +154,10 @@ internal class HideonleafPlanRequest(
 		/** Mana price starts rising once less than this share of the maximum is left above the reserve. */
 		private const val MANA_SOFT_FRACTION = 0.5
 		private const val VANILLA_WALK_SPEED = 0.1
+
+		/** Bounds of [lookSpeed], those of HumanRotation.speedFactor. */
+		private const val MIN_LOOK_SPEED = 0.25
+		private const val MAX_LOOK_SPEED = 2.0
 	}
 }
 

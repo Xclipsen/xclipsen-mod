@@ -79,7 +79,10 @@ internal class HideonleafRouteSearch(
 	private val finalShot = ETHER_CLICK + TELEPORT_LATENCY + GROUND + etherMana
 
 	private val cameraKnown = !request.cameraYaw.isNaN() && !request.cameraPitch.isNaN()
-	private val unknownTurn = HideonleafTiming.turnTicks(HideonleafTiming.UNKNOWN_TURN_DEGREES)
+	/** Camera turns take 1 / look speed as long ([HideonleafPlanRequest.lookSpeed] time-scales the whole turn). */
+	private val turnScale = 1.0 / request.lookSpeed
+	private val correction = CORRECTION * turnScale
+	private val unknownTurn = turn(HideonleafTiming.UNKNOWN_TURN_DEGREES)
 
 	/**
 	 * Heuristic ticks per block of remaining distance ([hopBound]): the cheapest hop over its farthest feet-to-feet
@@ -347,18 +350,21 @@ internal class HideonleafRouteSearch(
 	private fun aimDelay(node: Int, aimYaw: Float, aimPitch: Float, ether: Boolean, final: Boolean): Double {
 		val delay = when {
 			node == 0 -> return startAimDelay(aimYaw, aimPitch, ether)
-			moving[node] -> max(WALK_REST, HideonleafTiming.turnTicks(HideonleafTiming.yawAngle(yaw[node], aimYaw)))
+			moving[node] -> max(WALK_REST, turn(HideonleafTiming.yawAngle(yaw[node], aimYaw)))
 			else -> {
-				val turn = HideonleafTiming.turnTicks(HideonleafTiming.angle(yaw[node], pitch[node], aimYaw, aimPitch)) - PRETURN_OVERLAP
-				if (final) max(0.0, turn) else max(CORRECTION, turn)
+				val left = turn(HideonleafTiming.angle(yaw[node], pitch[node], aimYaw, aimPitch)) - PRETURN_OVERLAP
+				if (final) max(0.0, left) else max(correction, left)
 			}
 		}
 		return if (ether && kind[node] != ETHER_KIND) max(delay, SNEAK) else delay
 	}
 
+	/** Ticks until a precise camera turn of [degrees] has settled at this search's look speed. */
+	private fun turn(degrees: Double): Double = HideonleafTiming.turnTicks(degrees) * turnScale
+
 	private fun startAimDelay(aimYaw: Float, aimPitch: Float, ether: Boolean): Double {
 		val turn = if (cameraKnown) {
-			HideonleafTiming.turnTicks(HideonleafTiming.angle(request.cameraYaw, request.cameraPitch, aimYaw, aimPitch))
+			turn(HideonleafTiming.angle(request.cameraYaw, request.cameraPitch, aimYaw, aimPitch))
 		} else {
 			unknownTurn
 		}
@@ -645,7 +651,7 @@ internal class HideonleafRouteSearch(
 			val cameraYaw = if (node == 0) (if (cameraKnown) request.cameraYaw else Float.NaN) else yaw[node]
 			if (!cameraYaw.isNaN()) {
 				val turn = HideonleafTiming.yawAngle(cameraYaw, walkYaw)
-				if (turn > WALK_TURN_LIMIT) cost += HideonleafTiming.turnTicks(turn) * WALK_TURN_SHARE
+				if (turn > WALK_TURN_LIMIT) cost += turn(turn) * WALK_TURN_SHARE
 			}
 		}
 		relax(node, BlockPos.asLong(nx, ny, nz), true, cost, WALK_KIND, EtherwarpRays.NONE, walkYaw, Float.NaN, 0, 0.0, verifiedEdge = true)
