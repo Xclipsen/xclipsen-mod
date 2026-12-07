@@ -6,6 +6,7 @@ import com.mojang.brigadier.builder.LiteralArgumentBuilder
 import com.mojang.brigadier.context.CommandContext
 import de.xclipsen.ircbridge.hideonleaf.HideonleafBot
 import de.xclipsen.ircbridge.hideonleaf.HideonleafEscapeCache
+import de.xclipsen.ircbridge.hideonleaf.HideonleafMacroOptions
 import de.xclipsen.ircbridge.hideonleaf.HideonleafRunStats
 import de.xclipsen.ircbridge.hideonleaf.HideonleafTelemetry
 import de.xclipsen.ircbridge.minigame.client.MinigameCommands
@@ -100,6 +101,7 @@ class XclipsenIrcBridgeClient : ClientModInitializer {
 		instance = this
 		config = configManager.load(Minecraft.getInstance().user.profileId)
 		ShizoPackCompatibilityFeature.onConfigChanged(config)
+		HideonleafMacroOptions.apply(config)
 		LocationTracker.init()
 		minigameController.initialize()
 		HideonleafShardTracker.init()
@@ -726,6 +728,13 @@ class XclipsenIrcBridgeClient : ClientModInitializer {
 		PestTimerFeature.onConfigChanged(config)
 		VisitorHelperFeature.onConfigChanged()
 		DailiesFeature.onConfigChanged()
+		applyHideonleafMacroConfig()
+	}
+
+	/** Hands the Hideonleaf Macro module's settings to the macro and stops a running macro once the module is off. */
+	private fun applyHideonleafMacroConfig() {
+		HideonleafMacroOptions.apply(config)
+		if (!config.hideonleafMacroEnabled) HideonleafBot.stop("Hideonleaf Macro module disabled")
 	}
 
 	@Throws(IOException::class)

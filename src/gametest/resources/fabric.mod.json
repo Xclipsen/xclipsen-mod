@@ -22,6 +22,10 @@
       {
         "adapter": "kotlin",
         "value": "de.xclipsen.ircbridge.gametest.OnlineMatchE2e"
+      },
+      {
+        "adapter": "kotlin",
+        "value": "de.xclipsen.ircbridge.gametest.HideonleafScreenshots"
       }
     ]
   },

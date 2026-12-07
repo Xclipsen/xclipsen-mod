@@ -2,6 +2,7 @@ package de.xclipsen.ircbridge
 
 import com.mojang.blaze3d.platform.InputConstants
 import de.xclipsen.ircbridge.hideonleaf.HideonleafBot
+import de.xclipsen.ircbridge.hideonleaf.HideonleafMacroOptions
 import net.minecraft.client.input.MouseButtonEvent
 import net.minecraft.client.gui.Font
 import net.minecraft.client.gui.GuiGraphicsExtractor
@@ -96,6 +97,7 @@ class XclipsenConfigScreen(
 	private lateinit var dungeonAutoKickMinSecretsField: EditBox
 	private lateinit var dungeonAutoKickMinMpField: EditBox
 	private lateinit var lostFightSoundSearchField: EditBox
+	private lateinit var hideonleafMacroSoundSearchField: EditBox
 	private lateinit var wormholeSoundSearchField: EditBox
 	private lateinit var pickaxeAlertSoundSearchField: EditBox
 	private lateinit var fireFreezeAlertSoundSearchField: EditBox
@@ -139,6 +141,7 @@ class XclipsenConfigScreen(
 		dungeonAutoKickMinSecretsField = registerField(ConfigField.DUNGEON_AUTOKICK_MIN_SECRETS, workingCopy.dungeonAutoKickMinSecretsThousands.toString(), "0")
 		dungeonAutoKickMinMpField = registerField(ConfigField.DUNGEON_AUTOKICK_MIN_MP, workingCopy.dungeonAutoKickMinMagicalPower.toString(), "1300")
 		lostFightSoundSearchField = addField(0, 0, 150, "", "Search sound...")
+		hideonleafMacroSoundSearchField = addField(0, 0, 150, "", "Search sound...")
 		wormholeSoundSearchField = addField(0, 0, 150, "", "Search sound...")
 		pickaxeAlertSoundSearchField = addField(0, 0, 150, "", "Search sound...")
 		fireFreezeAlertSoundSearchField = addField(0, 0, 150, "", "Search sound...")
@@ -300,7 +303,7 @@ class XclipsenConfigScreen(
 
 		val dragTarget = draggingColorPicker
 		val sliderTarget = draggingSlider
-		if ((openedSection == ConfigSection.HIDEONLEAF_HELPER || openedSection == ConfigSection.WORMHOLE_FINDER || openedSection == ConfigSection.PICKAXE_COOLDOWN || openedSection == ConfigSection.FIRE_FREEZE || openedSection == ConfigSection.MOB_MODEL || openedSection == ConfigSection.CHIMERA_DROP || openedSection == ConfigSection.SLAYER || openedSection == ConfigSection.PEST_TIMER || openedSection == ConfigSection.DAILIES) && sliderTarget != null) {
+		if ((openedSection == ConfigSection.HIDEONLEAF_HELPER || openedSection == ConfigSection.HIDEONLEAF_MACRO || openedSection == ConfigSection.WORMHOLE_FINDER || openedSection == ConfigSection.PICKAXE_COOLDOWN || openedSection == ConfigSection.FIRE_FREEZE || openedSection == ConfigSection.MOB_MODEL || openedSection == ConfigSection.CHIMERA_DROP || openedSection == ConfigSection.SLAYER || openedSection == ConfigSection.PEST_TIMER || openedSection == ConfigSection.DAILIES) && sliderTarget != null) {
 			updateSliderFromMouse(click.x().toInt(), sliderTarget)
 			return true
 		}
@@ -325,7 +328,7 @@ class XclipsenConfigScreen(
 	override fun mouseScrolled(mouseX: Double, mouseY: Double, horizontalAmount: Double, verticalAmount: Double): Boolean {
 		val contentMenu = settingsContentBounds()
 		val settingsBody = settingsBodyBounds(settingsBounds())
-		if ((openedSection == ConfigSection.HIDEONLEAF_HELPER || openedSection == ConfigSection.WORMHOLE_FINDER || openedSection == ConfigSection.PICKAXE_COOLDOWN || openedSection == ConfigSection.FIRE_FREEZE || openedSection == ConfigSection.CHIMERA_DROP || openedSection == ConfigSection.SLAYER || openedSection == ConfigSection.PEST_TIMER || openedSection == ConfigSection.DAILIES) && soundDropdownOpen) {
+		if ((openedSection == ConfigSection.HIDEONLEAF_HELPER || openedSection == ConfigSection.HIDEONLEAF_MACRO || openedSection == ConfigSection.WORMHOLE_FINDER || openedSection == ConfigSection.PICKAXE_COOLDOWN || openedSection == ConfigSection.FIRE_FREEZE || openedSection == ConfigSection.CHIMERA_DROP || openedSection == ConfigSection.SLAYER || openedSection == ConfigSection.PEST_TIMER || openedSection == ConfigSection.DAILIES) && soundDropdownOpen) {
 			val list = soundListBounds(contentMenu)
 			if (settingsBody.contains(mouseX.toInt(), mouseY.toInt()) && list.contains(mouseX.toInt(), mouseY.toInt())) {
 				val filtered = SoundCatalog.filtered(activeSoundSearchField().text)
@@ -524,6 +527,19 @@ class XclipsenConfigScreen(
 		candidate.hideonleafLostFightAlertSoundVolume = workingCopy.hideonleafLostFightAlertSoundVolume
 		candidate.hideonleafLostFightAlertSoundPitch = workingCopy.hideonleafLostFightAlertSoundPitch
 		candidate.hideonleafBotShowPath = workingCopy.hideonleafBotShowPath
+		candidate.hideonleafMacroEnabled = workingCopy.hideonleafMacroEnabled
+		candidate.hideonleafMacroAutoWarpToGalatea = workingCopy.hideonleafMacroAutoWarpToGalatea
+		candidate.hideonleafMacroLobbyHopping = workingCopy.hideonleafMacroLobbyHopping
+		candidate.hideonleafMacroVariationPercent = workingCopy.hideonleafMacroVariationPercent.coerceIn(0, HideonleafMacroOptions.MAX_VARIATION_PERCENT)
+		candidate.hideonleafMacroLookSpeedPercent = workingCopy.hideonleafMacroLookSpeedPercent
+			.coerceIn(HideonleafMacroOptions.MIN_LOOK_SPEED_PERCENT, HideonleafMacroOptions.MAX_LOOK_SPEED_PERCENT)
+		candidate.hideonleafMacroLookAround = workingCopy.hideonleafMacroLookAround
+		candidate.hideonleafMacroInterceptBullets = workingCopy.hideonleafMacroInterceptBullets
+		candidate.hideonleafMacroMaxRuntimeMinutes = workingCopy.hideonleafMacroMaxRuntimeMinutes.coerceIn(0, HideonleafMacroOptions.MAX_RUNTIME_LIMIT_MINUTES)
+		candidate.hideonleafMacroFailsafeAlertEnabled = workingCopy.hideonleafMacroFailsafeAlertEnabled
+		candidate.hideonleafMacroFailsafeAlertSoundId = SoundCatalog.normalizeSoundId(workingCopy.hideonleafMacroFailsafeAlertSoundId)
+		candidate.hideonleafMacroFailsafeAlertSoundVolume = workingCopy.hideonleafMacroFailsafeAlertSoundVolume
+		candidate.hideonleafMacroFailsafeAlertSoundPitch = workingCopy.hideonleafMacroFailsafeAlertSoundPitch
 		candidate.timeChangerEnabled = workingCopy.timeChangerEnabled
 		candidate.purpleTerracottaHighlightModuleEnabled = workingCopy.purpleTerracottaHighlightModuleEnabled
 		candidate.foragingCleanupModuleEnabled = workingCopy.foragingCleanupModuleEnabled
@@ -951,11 +967,12 @@ class XclipsenConfigScreen(
 		}
 
 		val slayerSoundDropdownVisible = section == ConfigSection.SLAYER && slayerMiscExpanded
-		if ((section == ConfigSection.HIDEONLEAF_HELPER || section == ConfigSection.WORMHOLE_FINDER || section == ConfigSection.PICKAXE_COOLDOWN || section == ConfigSection.FIRE_FREEZE || section == ConfigSection.CHIMERA_DROP || section == ConfigSection.PEST_TIMER || section == ConfigSection.DAILIES || slayerSoundDropdownVisible) && soundDropdownOpen) {
+		if ((section == ConfigSection.HIDEONLEAF_HELPER || section == ConfigSection.HIDEONLEAF_MACRO || section == ConfigSection.WORMHOLE_FINDER || section == ConfigSection.PICKAXE_COOLDOWN || section == ConfigSection.FIRE_FREEZE || section == ConfigSection.CHIMERA_DROP || section == ConfigSection.PEST_TIMER || section == ConfigSection.DAILIES || slayerSoundDropdownVisible) && soundDropdownOpen) {
 			val search = soundSearchBounds(menu)
 			placeInputText(activeSoundSearchField(), search, search.width(), body)
 		} else {
 			setVisible(lostFightSoundSearchField, false)
+			setVisible(hideonleafMacroSoundSearchField, false)
 			setVisible(wormholeSoundSearchField, false)
 			setVisible(pickaxeAlertSoundSearchField, false)
 			setVisible(fireFreezeAlertSoundSearchField, false)
@@ -1085,6 +1102,7 @@ class XclipsenConfigScreen(
 			ConfigSection.IRC_BRIDGE -> drawIrcBridgeSettings(context, contentMenu, mouseX, mouseY)
 			ConfigSection.CHAT -> drawChatSettings(context, contentMenu, mouseX, mouseY)
 			ConfigSection.HIDEONLEAF_HELPER -> drawHideonleafHelperSettings(context, contentMenu, mouseX, mouseY)
+			ConfigSection.HIDEONLEAF_MACRO -> drawHideonleafMacroSettings(context, contentMenu, mouseX, mouseY)
 			ConfigSection.PURPLE_TERRACOTTA -> drawPurpleTerracottaSettings(context, contentMenu, mouseX, mouseY)
 			ConfigSection.FLOOR_DROP_ESP -> drawFloorDropEspSettings(context, contentMenu, mouseX, mouseY)
 			ConfigSection.DUPLICO_ESP, ConfigSection.HIDEYHO_ESP -> drawSafariEspSettings(context, contentMenu, mouseX, mouseY)
@@ -1201,11 +1219,66 @@ class XclipsenConfigScreen(
 			mouseY,
 			danger = awaitingHideonleafResetConfirmation,
 		)
-		drawToggleSetting(context, hideonleafBotPathBounds(menu), "Bot Path", workingCopy.hideonleafBotShowPath, mouseX, mouseY)
 		if (colorPickerOpen) {
 			drawColorPicker(context, menu, mouseX, mouseY)
 		}
 	}
+
+	private fun drawHideonleafMacroSettings(context: GuiGraphics, menu: Bounds, mouseX: Int, mouseY: Int) {
+		val layout = hideonleafMacroLayout(menu)
+		for ((caption, pane) in layout.panes) {
+			XclipsenScreenChrome.drawPane(context, textRenderer, pane.left, pane.top, pane.right, pane.bottom, caption)
+		}
+		drawToggleSetting(context, layout.autoWarp, "Auto Warp to Galatea", workingCopy.hideonleafMacroAutoWarpToGalatea, mouseX, mouseY)
+		drawToggleSetting(context, layout.lobbyHopping, "Lobby Hopping", workingCopy.hideonleafMacroLobbyHopping, mouseX, mouseY)
+		drawIntSliderSetting(
+			context,
+			layout.variation,
+			"Variation",
+			workingCopy.hideonleafMacroVariationPercent,
+			0,
+			HideonleafMacroOptions.MAX_VARIATION_PERCENT,
+			mouseX,
+			mouseY,
+			format = ::percentLabel,
+		)
+		drawIntSliderSetting(
+			context,
+			layout.lookSpeed,
+			"Look Speed",
+			workingCopy.hideonleafMacroLookSpeedPercent,
+			HideonleafMacroOptions.MIN_LOOK_SPEED_PERCENT,
+			HideonleafMacroOptions.MAX_LOOK_SPEED_PERCENT,
+			mouseX,
+			mouseY,
+			format = ::percentLabel,
+		)
+		drawToggleSetting(context, layout.lookAround, "Look Around", workingCopy.hideonleafMacroLookAround, mouseX, mouseY)
+		drawToggleSetting(context, layout.interceptBullets, "Intercept Bullets", workingCopy.hideonleafMacroInterceptBullets, mouseX, mouseY)
+		drawIntSliderSetting(
+			context,
+			layout.maxRuntime,
+			"Max Runtime",
+			workingCopy.hideonleafMacroMaxRuntimeMinutes,
+			0,
+			HideonleafMacroOptions.MAX_RUNTIME_LIMIT_MINUTES,
+			mouseX,
+			mouseY,
+			format = { minutes -> if (minutes == 0) "Off" else "$minutes min" },
+		)
+		val alertEnabled = workingCopy.hideonleafMacroFailsafeAlertEnabled
+		drawToggleSetting(context, layout.failsafeAlert, "Failsafe Alert", alertEnabled, mouseX, mouseY)
+		drawSoundSetting(context, layout.alertSound, "Alert Sound", workingCopy.hideonleafMacroFailsafeAlertSoundId, mouseX, mouseY, alertEnabled)
+		if (soundDropdownOpen && alertEnabled) {
+			drawSoundDropdown(context, menu, mouseX, mouseY)
+		}
+		drawSliderSetting(context, layout.alertVolume, "Volume", workingCopy.hideonleafMacroFailsafeAlertSoundVolume, 0.0f, 2.0f, mouseX, mouseY, alertEnabled)
+		drawSliderSetting(context, layout.alertPitch, "Pitch", workingCopy.hideonleafMacroFailsafeAlertSoundPitch, 0.1f, 2.0f, mouseX, mouseY, alertEnabled)
+		drawButtonSetting(context, layout.playSound, "Play Sound", mouseX, mouseY, alertEnabled)
+		drawToggleSetting(context, layout.showPath, "Show Path", workingCopy.hideonleafBotShowPath, mouseX, mouseY)
+	}
+
+	private fun percentLabel(percent: Int): String = "$percent %"
 
 	private fun drawPurpleTerracottaSettings(context: GuiGraphics, menu: Bounds, mouseX: Int, mouseY: Int) {
 		drawColorSetting(context, purpleTerracottaColorBounds(menu), "Outline Color", ConfigField.PURPLE_TERRACOTTA_HIGHLIGHT_COLOR, mouseX, mouseY)
@@ -1661,10 +1734,11 @@ class XclipsenConfigScreen(
 		mouseX: Int,
 		mouseY: Int,
 		enabled: Boolean = true,
+		format: (Int) -> String = { it.toString() },
 	) {
 		val hovered = enabled && row.contains(mouseX, mouseY)
 		drawSettingBackground(context, row, hovered, enabled, interactive = true)
-		drawLabelValue(context, row, label, value.coerceIn(min, max).toString(), row.top + 4, hovered, enabled = enabled)
+		drawLabelValue(context, row, label, format(value.coerceIn(min, max)), row.top + 4, hovered, enabled = enabled)
 
 		val progress = ((value.coerceIn(min, max) - min).toFloat() / (max - min).coerceAtLeast(1)).coerceIn(0.0f, 1.0f)
 		XclipsenControlRenderer.drawSliderBar(context, row.left + 8, row.right - 8, row.bottom - 7, progress, enabled = enabled)
@@ -2081,6 +2155,7 @@ class XclipsenConfigScreen(
 			ConfigSection.IRC_BRIDGE -> IRC_POPUP_HEIGHT
 			ConfigSection.CHAT -> CHAT_POPUP_HEIGHT
 			ConfigSection.HIDEONLEAF_HELPER -> HIDEONLEAF_POPUP_HEIGHT
+			ConfigSection.HIDEONLEAF_MACRO -> hideonleafMacroPopupHeight()
 			ConfigSection.PURPLE_TERRACOTTA -> PURPLE_TERRACOTTA_POPUP_HEIGHT
 			ConfigSection.FLOOR_DROP_ESP -> 120
 			ConfigSection.DUPLICO_ESP, ConfigSection.HIDEYHO_ESP -> 120
@@ -2185,6 +2260,18 @@ class XclipsenConfigScreen(
 		val row = focusableSettingRows.getOrNull(focusedSettingIndex) ?: return false
 		val menu = settingsContentBounds()
 		val target = when {
+			openedSection == ConfigSection.HIDEONLEAF_MACRO -> {
+				val layout = hideonleafMacroLayout(menu)
+				val alertEnabled = workingCopy.hideonleafMacroFailsafeAlertEnabled
+				when (row) {
+					layout.variation -> SliderDragTarget.MACRO_VARIATION
+					layout.lookSpeed -> SliderDragTarget.MACRO_LOOK_SPEED
+					layout.maxRuntime -> SliderDragTarget.MACRO_MAX_RUNTIME
+					layout.alertVolume -> if (alertEnabled) SliderDragTarget.MACRO_ALERT_VOLUME else return true
+					layout.alertPitch -> if (alertEnabled) SliderDragTarget.MACRO_ALERT_PITCH else return true
+					else -> null
+				}
+			}
 			// Dailies rows share offsets with the unguarded tracer and Fire Freeze rows below, so they are matched first.
 			openedSection == ConfigSection.DAILIES && (row == dailiesVolumeBounds(menu) || row == dailiesPitchBounds(menu) || row == dailiesHudLinesBounds(menu)) -> when {
 				row == dailiesHudLinesBounds(menu) -> if (workingCopy.dailiesHudEnabled) SliderDragTarget.DAILIES_HUD_LINES else return true
@@ -2271,6 +2358,26 @@ class XclipsenConfigScreen(
 				DailiesCatalog.MAX_HUD_LINES.toFloat(),
 				1.0f,
 			)
+			SliderDragTarget.MACRO_VARIATION -> SliderKeyboardValue(
+				workingCopy.hideonleafMacroVariationPercent.toFloat(),
+				0.0f,
+				HideonleafMacroOptions.MAX_VARIATION_PERCENT.toFloat(),
+				MACRO_SLIDER_STEP,
+			)
+			SliderDragTarget.MACRO_LOOK_SPEED -> SliderKeyboardValue(
+				workingCopy.hideonleafMacroLookSpeedPercent.toFloat(),
+				HideonleafMacroOptions.MIN_LOOK_SPEED_PERCENT.toFloat(),
+				HideonleafMacroOptions.MAX_LOOK_SPEED_PERCENT.toFloat(),
+				MACRO_SLIDER_STEP,
+			)
+			SliderDragTarget.MACRO_MAX_RUNTIME -> SliderKeyboardValue(
+				workingCopy.hideonleafMacroMaxRuntimeMinutes.toFloat(),
+				0.0f,
+				HideonleafMacroOptions.MAX_RUNTIME_LIMIT_MINUTES.toFloat(),
+				MACRO_SLIDER_STEP,
+			)
+			SliderDragTarget.MACRO_ALERT_VOLUME -> SliderKeyboardValue(workingCopy.hideonleafMacroFailsafeAlertSoundVolume, 0.0f, 2.0f, 0.05f)
+			SliderDragTarget.MACRO_ALERT_PITCH -> SliderKeyboardValue(workingCopy.hideonleafMacroFailsafeAlertSoundPitch, 0.1f, 2.0f, 0.05f)
 		}
 		val bounds = when (target) {
 			SliderDragTarget.LINE_MODE -> tracerLineBounds(settingsContentBounds())
@@ -2296,6 +2403,8 @@ class XclipsenConfigScreen(
 			SliderDragTarget.DAILIES_VOLUME -> dailiesVolumeBounds(settingsContentBounds())
 			SliderDragTarget.DAILIES_PITCH -> dailiesPitchBounds(settingsContentBounds())
 			SliderDragTarget.DAILIES_HUD_LINES -> dailiesHudLinesBounds(settingsContentBounds())
+			SliderDragTarget.MACRO_VARIATION, SliderDragTarget.MACRO_LOOK_SPEED, SliderDragTarget.MACRO_MAX_RUNTIME,
+			SliderDragTarget.MACRO_ALERT_VOLUME, SliderDragTarget.MACRO_ALERT_PITCH -> hideonleafMacroSliderBounds(settingsContentBounds(), target)
 		}
 		val adjusted = (value + direction * step).coerceIn(min, max)
 		val progress = (adjusted - min) / (max - min)
@@ -2316,6 +2425,10 @@ class XclipsenConfigScreen(
 
 	private fun experimentationPopupHeight(): Int {
 		return autoExperimentsRenewalCountBounds(Bounds(0, 0, POPUP_WIDTH, 0)).bottom + XclipsenUiTokens.SPACING_LG
+	}
+
+	private fun hideonleafMacroPopupHeight(): Int {
+		return hideonleafMacroLayout(Bounds(0, 0, POPUP_WIDTH, 0)).panes.last().second.bottom + SETTINGS_FOOTER_HEIGHT + XclipsenUiTokens.SPACING_LG
 	}
 
 	private fun slayerPopupHeight(): Int {
@@ -2436,12 +2549,6 @@ class XclipsenConfigScreen(
 				return true
 			}
 
-			if (hideonleafBotPathBounds(menu).contains(mouseX, mouseY)) {
-				readWorkingCopyFromFields(updateStatus = false)
-				workingCopy.hideonleafBotShowPath = !workingCopy.hideonleafBotShowPath
-				return true
-			}
-
 			if (resetHideonleafTrackerBounds(menu).contains(mouseX, mouseY)) {
 				readWorkingCopyFromFields(updateStatus = false)
 				if (!awaitingHideonleafResetConfirmation) {
@@ -2495,6 +2602,10 @@ class XclipsenConfigScreen(
 				updateColorFromPicker(mouseX, mouseY, target)
 				return true
 			}
+		}
+
+		if (section == ConfigSection.HIDEONLEAF_MACRO) {
+			return handleHideonleafMacroClick(menu, mouseX, mouseY)
 		}
 
 		if (section == ConfigSection.WORMHOLE_FINDER) {
@@ -3556,6 +3667,69 @@ class XclipsenConfigScreen(
 		return false
 	}
 
+	/** Clicks inside the Hideonleaf Macro popup; false lets the open sound search box take the click. */
+	private fun handleHideonleafMacroClick(menu: Bounds, mouseX: Int, mouseY: Int): Boolean {
+		val layout = hideonleafMacroLayout(menu)
+		val alertEnabled = workingCopy.hideonleafMacroFailsafeAlertEnabled
+		val slider = when {
+			layout.variation.contains(mouseX, mouseY) -> SliderDragTarget.MACRO_VARIATION
+			layout.lookSpeed.contains(mouseX, mouseY) -> SliderDragTarget.MACRO_LOOK_SPEED
+			layout.maxRuntime.contains(mouseX, mouseY) -> SliderDragTarget.MACRO_MAX_RUNTIME
+			alertEnabled && layout.alertVolume.contains(mouseX, mouseY) -> SliderDragTarget.MACRO_ALERT_VOLUME
+			alertEnabled && layout.alertPitch.contains(mouseX, mouseY) -> SliderDragTarget.MACRO_ALERT_PITCH
+			else -> null
+		}
+		if (slider != null) {
+			readWorkingCopyFromFields(updateStatus = false)
+			draggingSlider = slider
+			updateSliderFromMouse(mouseX, slider)
+			return true
+		}
+		if (alertEnabled && layout.alertSound.contains(mouseX, mouseY)) {
+			readWorkingCopyFromFields(updateStatus = false)
+			soundDropdownOpen = !soundDropdownOpen
+			soundScrollOffset = 0
+			layoutWidgets()
+			return true
+		}
+		if (alertEnabled && soundDropdownOpen && soundListBounds(menu).contains(mouseX, mouseY)) {
+			val index = soundScrollOffset + ((mouseY - soundListBounds(menu).top) / SOUND_ROW_HEIGHT)
+			SoundCatalog.filtered(hideonleafMacroSoundSearchField.text).getOrNull(index)?.let { sound ->
+				readWorkingCopyFromFields(updateStatus = false)
+				selectAndPreviewSound(sound.id)
+			}
+			soundDropdownOpen = false
+			layoutWidgets()
+			return true
+		}
+		if (alertEnabled && layout.playSound.contains(mouseX, mouseY)) {
+			readWorkingCopyFromFields(updateStatus = false)
+			previewSound(
+				workingCopy.hideonleafMacroFailsafeAlertSoundId,
+				workingCopy.hideonleafMacroFailsafeAlertSoundVolume,
+				workingCopy.hideonleafMacroFailsafeAlertSoundPitch,
+			)
+			return true
+		}
+		val toggleRow = listOf(layout.autoWarp, layout.lobbyHopping, layout.lookAround, layout.interceptBullets, layout.failsafeAlert, layout.showPath)
+			.firstOrNull { it.contains(mouseX, mouseY) } ?: return false
+		readWorkingCopyFromFields(updateStatus = false)
+		val config = workingCopy
+		when (toggleRow) {
+			layout.autoWarp -> config.hideonleafMacroAutoWarpToGalatea = !config.hideonleafMacroAutoWarpToGalatea
+			layout.lobbyHopping -> config.hideonleafMacroLobbyHopping = !config.hideonleafMacroLobbyHopping
+			layout.lookAround -> config.hideonleafMacroLookAround = !config.hideonleafMacroLookAround
+			layout.interceptBullets -> config.hideonleafMacroInterceptBullets = !config.hideonleafMacroInterceptBullets
+			layout.failsafeAlert -> config.hideonleafMacroFailsafeAlertEnabled = !config.hideonleafMacroFailsafeAlertEnabled
+			layout.showPath -> config.hideonleafBotShowPath = !config.hideonleafBotShowPath
+		}
+		if (!config.hideonleafMacroFailsafeAlertEnabled && soundDropdownOpen) {
+			soundDropdownOpen = false
+			layoutWidgets()
+		}
+		return true
+	}
+
 	private fun textFieldBounds(section: ConfigSection, field: ConfigField, menu: Bounds): Bounds? {
 		return when (section) {
 			ConfigSection.SETUP -> when (field) {
@@ -3731,6 +3905,8 @@ class XclipsenConfigScreen(
 			SliderDragTarget.DAILIES_VOLUME -> dailiesVolumeBounds(menu)
 			SliderDragTarget.DAILIES_PITCH -> dailiesPitchBounds(menu)
 			SliderDragTarget.DAILIES_HUD_LINES -> dailiesHudLinesBounds(menu)
+			SliderDragTarget.MACRO_VARIATION, SliderDragTarget.MACRO_LOOK_SPEED, SliderDragTarget.MACRO_MAX_RUNTIME,
+			SliderDragTarget.MACRO_ALERT_VOLUME, SliderDragTarget.MACRO_ALERT_PITCH -> hideonleafMacroSliderBounds(menu, target)
 		}
 		val min = when (target) {
 			SliderDragTarget.LINE_MODE -> 0.0f
@@ -3756,6 +3932,11 @@ class XclipsenConfigScreen(
 			SliderDragTarget.DAILIES_VOLUME -> 0.0f
 			SliderDragTarget.DAILIES_PITCH -> 0.1f
 			SliderDragTarget.DAILIES_HUD_LINES -> DailiesCatalog.MIN_HUD_LINES.toFloat()
+			SliderDragTarget.MACRO_VARIATION -> 0.0f
+			SliderDragTarget.MACRO_LOOK_SPEED -> HideonleafMacroOptions.MIN_LOOK_SPEED_PERCENT.toFloat()
+			SliderDragTarget.MACRO_MAX_RUNTIME -> 0.0f
+			SliderDragTarget.MACRO_ALERT_VOLUME -> 0.0f
+			SliderDragTarget.MACRO_ALERT_PITCH -> 0.1f
 		}
 		val max = when (target) {
 			SliderDragTarget.LINE_MODE -> 3.0f
@@ -3781,6 +3962,11 @@ class XclipsenConfigScreen(
 			SliderDragTarget.DAILIES_VOLUME -> 2.0f
 			SliderDragTarget.DAILIES_PITCH -> 2.0f
 			SliderDragTarget.DAILIES_HUD_LINES -> DailiesCatalog.MAX_HUD_LINES.toFloat()
+			SliderDragTarget.MACRO_VARIATION -> HideonleafMacroOptions.MAX_VARIATION_PERCENT.toFloat()
+			SliderDragTarget.MACRO_LOOK_SPEED -> HideonleafMacroOptions.MAX_LOOK_SPEED_PERCENT.toFloat()
+			SliderDragTarget.MACRO_MAX_RUNTIME -> HideonleafMacroOptions.MAX_RUNTIME_LIMIT_MINUTES.toFloat()
+			SliderDragTarget.MACRO_ALERT_VOLUME -> 2.0f
+			SliderDragTarget.MACRO_ALERT_PITCH -> 2.0f
 		}
 		val barLeft = bounds.left + 8
 		val barRight = bounds.right - 8
@@ -3810,6 +3996,9 @@ class XclipsenConfigScreen(
 			SliderDragTarget.DAILIES_VOLUME -> roundToStep(rawValue, 0.05f)
 			SliderDragTarget.DAILIES_PITCH -> roundToStep(rawValue, 0.05f)
 			SliderDragTarget.DAILIES_HUD_LINES -> roundToStep(rawValue, 1.0f)
+			SliderDragTarget.MACRO_VARIATION, SliderDragTarget.MACRO_LOOK_SPEED, SliderDragTarget.MACRO_MAX_RUNTIME -> roundToStep(rawValue, MACRO_SLIDER_STEP)
+			SliderDragTarget.MACRO_ALERT_VOLUME -> roundToStep(rawValue, 0.05f)
+			SliderDragTarget.MACRO_ALERT_PITCH -> roundToStep(rawValue, 0.05f)
 		}.coerceIn(min, max)
 
 		when (target) {
@@ -3840,6 +4029,11 @@ class XclipsenConfigScreen(
 			SliderDragTarget.DAILIES_VOLUME -> workingCopy.dailiesReminderSoundVolume = value
 			SliderDragTarget.DAILIES_PITCH -> workingCopy.dailiesReminderSoundPitch = value
 			SliderDragTarget.DAILIES_HUD_LINES -> workingCopy.dailiesHudMaxLines = kotlin.math.round(value).toInt()
+			SliderDragTarget.MACRO_VARIATION -> workingCopy.hideonleafMacroVariationPercent = kotlin.math.round(value).toInt()
+			SliderDragTarget.MACRO_LOOK_SPEED -> workingCopy.hideonleafMacroLookSpeedPercent = kotlin.math.round(value).toInt()
+			SliderDragTarget.MACRO_MAX_RUNTIME -> workingCopy.hideonleafMacroMaxRuntimeMinutes = kotlin.math.round(value).toInt()
+			SliderDragTarget.MACRO_ALERT_VOLUME -> workingCopy.hideonleafMacroFailsafeAlertSoundVolume = value
+			SliderDragTarget.MACRO_ALERT_PITCH -> workingCopy.hideonleafMacroFailsafeAlertSoundPitch = value
 		}
 	}
 
@@ -3982,13 +4176,13 @@ class XclipsenConfigScreen(
 		return Bounds(menu.left + 10, top, menu.right - 10, top + SETTING_HEIGHT)
 	}
 
-	private fun soundSearchBounds(menu: Bounds): Bounds {
-		val top = activeSoundAnchorBounds(menu).bottom + 4
+	private fun soundSearchBounds(menu: Bounds, anchor: Bounds = activeSoundAnchorBounds(menu)): Bounds {
+		val top = anchor.bottom + 4
 		return Bounds(menu.left + 18, top, menu.right - 18, top + 18)
 	}
 
-	private fun soundListBounds(menu: Bounds): Bounds {
-		val top = soundSearchBounds(menu).bottom + 4
+	private fun soundListBounds(menu: Bounds, anchor: Bounds = activeSoundAnchorBounds(menu)): Bounds {
+		val top = soundSearchBounds(menu, anchor).bottom + 4
 		return Bounds(menu.left + 18, top, menu.right - 18, top + (SOUND_VISIBLE_ROWS * SOUND_ROW_HEIGHT))
 	}
 
@@ -4009,11 +4203,6 @@ class XclipsenConfigScreen(
 
 	private fun resetHideonleafTrackerBounds(menu: Bounds): Bounds {
 		val top = playLostFightSoundBounds(menu).bottom + SETTING_GAP
-		return Bounds(menu.left + 10, top, menu.right - 10, top + SETTING_HEIGHT)
-	}
-
-	private fun hideonleafBotPathBounds(menu: Bounds): Bounds {
-		val top = resetHideonleafTrackerBounds(menu).bottom + SETTING_GAP
 		return Bounds(menu.left + 10, top, menu.right - 10, top + SETTING_HEIGHT)
 	}
 
@@ -4223,6 +4412,7 @@ class XclipsenConfigScreen(
 
 	private fun activeSoundAnchorBounds(menu: Bounds): Bounds {
 		return when (openedSection) {
+			ConfigSection.HIDEONLEAF_MACRO -> hideonleafMacroLayout(menu).alertSound
 			ConfigSection.WORMHOLE_FINDER -> wormholeSoundBounds(menu)
 			ConfigSection.PICKAXE_COOLDOWN -> pickaxeAlertSoundBounds(menu)
 			ConfigSection.CHIMERA_DROP -> chimeraDropSoundBounds(menu)
@@ -4231,6 +4421,77 @@ class XclipsenConfigScreen(
 			ConfigSection.FIRE_FREEZE -> fireFreezeAlertSoundBounds(menu)
 			ConfigSection.SLAYER -> slayerAnnouncerSoundBounds(menu)
 			else -> lostFightSoundBounds(menu)
+		}
+	}
+
+	/**
+	 * Rows of the Hideonleaf Macro popup, grouped in captioned panes (Start, Behaviour, Safety, Display). The open
+	 * failsafe sound list pushes the rows below the sound row down, like every other sound picker.
+	 */
+	private fun hideonleafMacroLayout(menu: Bounds): HideonleafMacroLayout {
+		val paneLeft = menu.left + 10
+		val paneRight = menu.right - 10
+		fun firstRow(paneTop: Int): Bounds {
+			val top = paneTop + MACRO_PANE_CAPTION_HEIGHT
+			return Bounds(paneLeft + MACRO_PANE_INSET, top, paneRight - MACRO_PANE_INSET, top + SETTING_HEIGHT)
+		}
+		fun rowAfter(previous: Bounds): Bounds {
+			val top = previous.bottom + SETTING_GAP
+			return Bounds(paneLeft + MACRO_PANE_INSET, top, paneRight - MACRO_PANE_INSET, top + SETTING_HEIGHT)
+		}
+		fun pane(top: Int, lastRow: Bounds) = Bounds(paneLeft, top, paneRight, lastRow.bottom + MACRO_PANE_INSET)
+
+		val startTop = menu.top + SETTINGS_CONTENT_TOP
+		val autoWarp = firstRow(startTop)
+		val lobbyHopping = rowAfter(autoWarp)
+		val startPane = pane(startTop, lobbyHopping)
+
+		val behaviourTop = startPane.bottom + MACRO_PANE_GAP
+		val variation = firstRow(behaviourTop)
+		val lookSpeed = rowAfter(variation)
+		val lookAround = rowAfter(lookSpeed)
+		val interceptBullets = rowAfter(lookAround)
+		val behaviourPane = pane(behaviourTop, interceptBullets)
+
+		val safetyTop = behaviourPane.bottom + MACRO_PANE_GAP
+		val maxRuntime = firstRow(safetyTop)
+		val failsafeAlert = rowAfter(maxRuntime)
+		val alertSound = rowAfter(failsafeAlert)
+		val alertVolume = rowAfter(if (soundDropdownOpen) soundListBounds(menu, alertSound) else alertSound)
+		val alertPitch = rowAfter(alertVolume)
+		val playSound = rowAfter(alertPitch)
+		val safetyPane = pane(safetyTop, playSound)
+
+		val displayTop = safetyPane.bottom + MACRO_PANE_GAP
+		val showPath = firstRow(displayTop)
+		val displayPane = pane(displayTop, showPath)
+
+		return HideonleafMacroLayout(
+			panes = listOf("Start" to startPane, "Behaviour" to behaviourPane, "Safety" to safetyPane, "Display" to displayPane),
+			autoWarp = autoWarp,
+			lobbyHopping = lobbyHopping,
+			variation = variation,
+			lookSpeed = lookSpeed,
+			lookAround = lookAround,
+			interceptBullets = interceptBullets,
+			maxRuntime = maxRuntime,
+			failsafeAlert = failsafeAlert,
+			alertSound = alertSound,
+			alertVolume = alertVolume,
+			alertPitch = alertPitch,
+			playSound = playSound,
+			showPath = showPath,
+		)
+	}
+
+	private fun hideonleafMacroSliderBounds(menu: Bounds, target: SliderDragTarget): Bounds {
+		val layout = hideonleafMacroLayout(menu)
+		return when (target) {
+			SliderDragTarget.MACRO_VARIATION -> layout.variation
+			SliderDragTarget.MACRO_LOOK_SPEED -> layout.lookSpeed
+			SliderDragTarget.MACRO_MAX_RUNTIME -> layout.maxRuntime
+			SliderDragTarget.MACRO_ALERT_VOLUME -> layout.alertVolume
+			else -> layout.alertPitch
 		}
 	}
 
@@ -4645,6 +4906,7 @@ class XclipsenConfigScreen(
 
 	private fun activeSoundSearchField(): EditBox {
 		return when (openedSection) {
+			ConfigSection.HIDEONLEAF_MACRO -> hideonleafMacroSoundSearchField
 			ConfigSection.WORMHOLE_FINDER -> wormholeSoundSearchField
 			ConfigSection.PICKAXE_COOLDOWN -> pickaxeAlertSoundSearchField
 			ConfigSection.CHIMERA_DROP -> chimeraDropSoundSearchField
@@ -4658,6 +4920,7 @@ class XclipsenConfigScreen(
 
 	private fun activeSelectedSoundId(): String {
 		return when (openedSection) {
+			ConfigSection.HIDEONLEAF_MACRO -> workingCopy.hideonleafMacroFailsafeAlertSoundId
 			ConfigSection.WORMHOLE_FINDER -> workingCopy.wormholeDepartureAlertSoundId
 			ConfigSection.PICKAXE_COOLDOWN -> workingCopy.pickaxeAbilityCooldownAlertSoundId
 			ConfigSection.CHIMERA_DROP -> workingCopy.chimeraBookDropEffectsSoundId
@@ -4699,6 +4962,7 @@ class XclipsenConfigScreen(
 	private fun selectAndPreviewSound(soundId: String) {
 		when (openedSection) {
 			ConfigSection.HIDEONLEAF_HELPER -> workingCopy.hideonleafLostFightAlertSoundId = soundId
+			ConfigSection.HIDEONLEAF_MACRO -> workingCopy.hideonleafMacroFailsafeAlertSoundId = soundId
 			ConfigSection.WORMHOLE_FINDER -> workingCopy.wormholeDepartureAlertSoundId = soundId
 			ConfigSection.PICKAXE_COOLDOWN -> workingCopy.pickaxeAbilityCooldownAlertSoundId = soundId
 			ConfigSection.CHIMERA_DROP -> workingCopy.chimeraBookDropEffectsSoundId = soundId
@@ -4710,6 +4974,7 @@ class XclipsenConfigScreen(
 		}
 		val (volume, pitch) = when (openedSection) {
 			ConfigSection.HIDEONLEAF_HELPER -> workingCopy.hideonleafLostFightAlertSoundVolume to workingCopy.hideonleafLostFightAlertSoundPitch
+			ConfigSection.HIDEONLEAF_MACRO -> workingCopy.hideonleafMacroFailsafeAlertSoundVolume to workingCopy.hideonleafMacroFailsafeAlertSoundPitch
 			ConfigSection.WORMHOLE_FINDER -> workingCopy.wormholeDepartureAlertSoundVolume to workingCopy.wormholeDepartureAlertSoundPitch
 			ConfigSection.PICKAXE_COOLDOWN -> workingCopy.pickaxeAbilityCooldownAlertSoundVolume to workingCopy.pickaxeAbilityCooldownAlertSoundPitch
 			ConfigSection.CHIMERA_DROP -> workingCopy.chimeraBookDropEffectsSoundVolume to workingCopy.chimeraBookDropEffectsSoundPitch
@@ -4730,6 +4995,23 @@ class XclipsenConfigScreen(
 	private data class PanelPosition(val panel: ConfigPanel, val x: Int, val y: Int)
 	private data class ModuleRow(val section: ConfigSection, val bounds: Bounds)
 	private data class SliderKeyboardValue(val value: Float, val min: Float, val max: Float, val step: Float)
+
+	private data class HideonleafMacroLayout(
+		val panes: List<Pair<String, Bounds>>,
+		val autoWarp: Bounds,
+		val lobbyHopping: Bounds,
+		val variation: Bounds,
+		val lookSpeed: Bounds,
+		val lookAround: Bounds,
+		val interceptBullets: Bounds,
+		val maxRuntime: Bounds,
+		val failsafeAlert: Bounds,
+		val alertSound: Bounds,
+		val alertVolume: Bounds,
+		val alertPitch: Bounds,
+		val playSound: Bounds,
+		val showPath: Bounds,
+	)
 
 	private data class Bounds(val left: Int, val top: Int, val right: Int, val bottom: Int) {
 		fun contains(x: Int, y: Int): Boolean = x in left..right && y in top..bottom
@@ -4767,6 +5049,11 @@ class XclipsenConfigScreen(
 		FIRE_FREEZE_ALERT_PITCH,
 		SLAYER_ANNOUNCER_VOLUME,
 		SLAYER_ANNOUNCER_PITCH,
+		MACRO_VARIATION,
+		MACRO_LOOK_SPEED,
+		MACRO_MAX_RUNTIME,
+		MACRO_ALERT_VOLUME,
+		MACRO_ALERT_PITCH,
 	}
 
 	private enum class ConfigCategory { MODULES, MISC, DUNGEON, FORAGING, SAFARI, SYSTEM }
@@ -4782,7 +5069,8 @@ class XclipsenConfigScreen(
 		SETUP("Setup", "Fixed mod API endpoint and global status.", ConfigCategory.SYSTEM),
 		IRC_BRIDGE("IRC Bridge", "IRC server, auth, polling, and message format.", ConfigCategory.MODULES, enabledGetter = { it.ircBridgeEnabled }, enabledSetter = { c, v -> c.ircBridgeEnabled = v }),
 		CHAT("Chat", "Client-side chat cleanup and message hiders.", ConfigCategory.MODULES, enabledGetter = { it.chatModuleEnabled }, enabledSetter = { c, v -> c.chatModuleEnabled = v }),
-		HIDEONLEAF_HELPER("Hideonleaf Helper", "Shulker glow, Hideonleaf fight alerts and the automatic Hideonleaf bot (keybind or /xclipsen hideonleaf start).", ConfigCategory.FORAGING, enabledGetter = { it.hideonleafHelperEnabled }, enabledSetter = { c, v -> c.hideonleafHelperEnabled = v }),
+		HIDEONLEAF_HELPER("Hideonleaf Helper", "Shulker glow, tracers and Hideonleaf fight alerts.", ConfigCategory.FORAGING, enabledGetter = { it.hideonleafHelperEnabled }, enabledSetter = { c, v -> c.hideonleafHelperEnabled = v }),
+		HIDEONLEAF_MACRO("Hideonleaf Macro", "Hunts Hideonleaf shulkers on Galatea: etherwarp routes, bullet fights, lobby hops. Start with the keybind or /xclipsen hideonleaf start.", ConfigCategory.FORAGING, enabledGetter = { it.hideonleafMacroEnabled }, enabledSetter = { c, v -> c.hideonleafMacroEnabled = v }),
 		PURPLE_TERRACOTTA("Purple Terracotta", "Highlights purple terracotta blocks through walls.", ConfigCategory.FORAGING, enabledGetter = { it.purpleTerracottaHighlightModuleEnabled }, enabledSetter = { c, v -> c.purpleTerracottaHighlightModuleEnabled = v }),
 		FORAGING_CLEANUP("Foraging Cleanup", "Hides campfire smoke particles everywhere and the floating wood and leaf blocks of chopped Galatea and Torrhus Canyon trees (fig, mangrove), like SkyHanni's Clean Tree View.", ConfigCategory.FORAGING, enabledGetter = { it.foragingCleanupModuleEnabled }, enabledSetter = { c, v -> c.foragingCleanupModuleEnabled = v }),
 		FLOOR_DROP_ESP("Floor Drop ESP", "Highlights floor drops made from three grouped string displays on Galatea, Torrhus Canyon, and the Safari.", ConfigCategory.SAFARI, enabledGetter = { it.floorDropEspModuleEnabled }, enabledSetter = { c, v -> c.floorDropEspModuleEnabled = v }),
@@ -4886,7 +5174,13 @@ class XclipsenConfigScreen(
 		private const val SETUP_POPUP_HEIGHT = 120
 		private const val IRC_POPUP_HEIGHT = 330
 		private const val CHAT_POPUP_HEIGHT = 145
-		private const val HIDEONLEAF_POPUP_HEIGHT = 530
+		private const val HIDEONLEAF_POPUP_HEIGHT = 505
+		/** Hideonleaf Macro panes: caption space above the first row, row inset inside a pane, and the gap between panes. */
+		private const val MACRO_PANE_CAPTION_HEIGHT = 20
+		private const val MACRO_PANE_INSET = XclipsenUiTokens.SPACING_XS
+		private const val MACRO_PANE_GAP = XclipsenUiTokens.SPACING_MD
+		/** Percent and minute steps of the macro sliders; finer steps would be lost to the slider's pixel resolution. */
+		private const val MACRO_SLIDER_STEP = 5.0f
 		private const val WORMHOLE_POPUP_HEIGHT = 190
 		private const val WORMHOLE_POPUP_WITH_DROPDOWN_HEIGHT = 305
 		private const val PURPLE_TERRACOTTA_POPUP_HEIGHT = 230

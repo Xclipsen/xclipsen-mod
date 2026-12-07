@@ -126,9 +126,8 @@ object AutoTest {
 	/** Measured Hypixel round trip (see [SimSettings.INPUT_LATENCY]): 3 + up to 1 tick jitter. */
 	private val LATENCY_TICKS = System.getProperty("xclipsen.autotest.latency")?.toIntOrNull()?.coerceIn(0, 40) ?: 3
 	private const val JITTER_TICKS = 1
-
-	/** `-Dxclipsen.autotest.variation=0..1` overrides the macro's route/target variation for the run. */
-	private val VARIATION = System.getProperty("xclipsen.autotest.variation")?.toFloatOrNull()?.coerceIn(0.0f, 1.0f)
+	/** Macro variation for the run (`-Dxclipsen.autotest.variation=0..1`, e.g. 0 for the unvaried bot); unset keeps the default. */
+	private val VARIATION = System.getProperty("xclipsen.autotest.variation")?.toFloatOrNull()?.takeIf { !it.isNaN() }?.coerceIn(0.0f, 1.0f)
 
 	/** `-Dxclipsen.autotest.dumpTerrain=<file>` writes the terrain dump ([TerrainDump]) before the bot starts. */
 	private val DUMP_FILE: String? = System.getProperty("xclipsen.autotest.dumpTerrain")?.takeIf { it.isNotBlank() }
@@ -139,15 +138,17 @@ object AutoTest {
 
 	private fun startBot(client: Minecraft, reason: String) {
 		VARIATION?.let { HideonleafMacroOptions.variation = it }
-		// A fresh run directory (scripts/sim-autotest.sh) has the module off; enabled for this session only, not saved.
+		// A fresh run directory (scripts/sim-autotest.sh) has the modules off; enabled for this session only, not saved.
 		XclipsenIrcBridgeClient.instance?.config()?.let { config ->
-			if (!config.hideonleafHelperEnabled) {
+			if (!config.hideonleafHelperEnabled || !config.hideonleafMacroEnabled || !HideonleafMacroOptions.moduleEnabled) {
 				config.hideonleafHelperEnabled = true
-				LOGGER.info("[AutoTest] enabled the Hideonleaf Helper module for this run")
+				config.hideonleafMacroEnabled = true
+				HideonleafMacroOptions.moduleEnabled = true
+				LOGGER.info("[AutoTest] enabled the Hideonleaf Helper and Macro modules for this run")
 			}
 		}
 		val result = HideonleafBot.start(client)
-		LOGGER.info("[AutoTest t={}] starting bot ({}): {}", runTicks, reason, result ?: "ok")
+		LOGGER.info("[AutoTest t={}] starting bot ({}, variation {}): {}", runTicks, reason, HideonleafMacroOptions.variation, result ?: "ok")
 	}
 
 	private fun screenshot(client: Minecraft) {
