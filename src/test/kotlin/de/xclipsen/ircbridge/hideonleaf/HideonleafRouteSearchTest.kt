@@ -20,10 +20,10 @@ import kotlin.test.assertTrue
  * between searches that changes nothing.
  */
 class HideonleafRouteSearchTest {
-	private val air = WarpBlockInfo(WarpBlocks.AIR, TransmissionFlags.PASSABLE, DoubleArray(0))
-	private val water = WarpBlockInfo(WarpBlocks.AIR or WarpBlocks.WATER, TransmissionFlags.PASSABLE, DoubleArray(0))
+	private val air = WarpBlockInfo(WarpBlocks.AIR, TransmissionFlags.PASSABLE, DoubleArray(0), "air")
+	private val water = WarpBlockInfo(WarpBlocks.AIR or WarpBlocks.WATER, TransmissionFlags.PASSABLE, DoubleArray(0), "water")
 	private val stone = WarpBlockInfo(
-		WarpBlocks.SUPPORT or WarpBlocks.CLEARANCE_BLOCK, TransmissionFlags.FULL_CUBE, doubleArrayOf(0.0, 0.0, 0.0, 1.0, 1.0, 1.0),
+		WarpBlocks.SUPPORT or WarpBlocks.CLEARANCE_BLOCK, TransmissionFlags.FULL_CUBE, doubleArrayOf(0.0, 0.0, 0.0, 1.0, 1.0, 1.0), "stone",
 	)
 
 	/** Stone ground with its top at y 100. */
@@ -156,13 +156,36 @@ class HideonleafRouteSearchTest {
 		}
 	}
 
-	/** Feet coasting into (x, y, z) stay up: a wall or a shulker stops them, or dry ground at most a block lower holds them. */
+	/**
+	 * The test's own coast model, read from the fixture blocks' names and collision boxes rather than the planner's
+	 * flags: feet coasting into (x, y, z) stay up when a shulker stops them, a block at head height or one higher than a
+	 * step stops the body, a low block over the whole cell is stepped onto, or solid ground holds them there or, through
+	 * an open cell, one block lower. Nothing that hurts may be in the cell or under it, and in water the run floats on.
+	 */
 	private fun coastHolds(cells: WarpCells, request: HideonleafPlanRequest, x: Int, y: Int, z: Int): Boolean {
-		if (cells.flags(x, y, z) and WarpBlocks.PASSABLE == 0 || cells.flags(x, y + 1, z) and WarpBlocks.PASSABLE == 0) return true
+		val feet = cells.info(x, y, z)
+		val head = cells.info(x, y + 1, z)
+		val below = cells.info(x, y - 1, z)
+		if (feet.name in HURTING || head.name in HURTING || below.name in HURTING) return false
 		if (request.blocked.contains(BlockPos.asLong(x, y, z)) || request.blocked.contains(BlockPos.asLong(x, y + 1, z))) return true
-		return (HideonleafRays.isStandable(cells, x, y, z) && HideonleafRays.isDry(cells, x, y, z)) ||
-			(HideonleafRays.isStandable(cells, x, y - 1, z) && HideonleafRays.isDry(cells, x, y - 1, z))
+		if (head.boxes.isNotEmpty() || collisionTop(feet) > STEP) return true
+		if (spansCell(feet)) return true
+		return restsAt(cells, x, y, z) || (feet.boxes.isEmpty() && below.boxes.isEmpty() && restsAt(cells, x, y - 1, z))
 	}
+
+	/** Feet at (x, y, z) stand out of water on solid ground that does not hurt. */
+	private fun restsAt(cells: WarpCells, x: Int, y: Int, z: Int): Boolean {
+		val ground = cells.info(x, y - 1, z)
+		return ground.name !in HURTING && collisionTop(ground) >= 0.5 && spansCell(ground) &&
+			cells.info(x, y, z).name != "water" && cells.info(x, y + 1, z).name != "water"
+	}
+
+	/** Highest collision box top of a fixture block (0 without collision). */
+	private fun collisionTop(info: WarpBlockInfo): Double = info.boxes.toList().chunked(6).maxOfOrNull { it[4] } ?: 0.0
+
+	/** One collision box of a fixture block covers its whole cell footprint. */
+	private fun spansCell(info: WarpBlockInfo): Boolean =
+		info.boxes.toList().chunked(6).any { it[0] <= 0.0 && it[2] <= 0.0 && it[3] >= 1.0 && it[5] >= 1.0 }
 
 	/** The banned-edge keys ([HideonleafPathPlanner.edgeKey]) of the plan's teleports. */
 	private fun edgeKeys(plan: HideonleafPlan): List<Long> {
@@ -349,28 +372,42 @@ class HideonleafRouteSearchTest {
 		assertTrue(distance(plan.steps.last().to, 150, 0) < distance(START, 150, 0) - 10.0, "ends at ${BlockPos.getX(plan.steps.last().to)}")
 	}
 
+	/** The flat ground and a wall at x 60..61 from z -40 to 30, too high to etherwarp onto: the way leads around it. */
+	private val barrier = WarpCells { x, y, z ->
+		when {
+			y in 90..100 -> stone
+			x in 60..61 && z in -40..30 && y in 101..180 -> stone
+			else -> air
+		}
+	}
+
 	@Test
 	fun `the variation's route noise does not make the search less greedy`() {
 		assertEquals(1.0, HideonleafRouteSearch.noiseCompensation(0.0))
 		assertTrue(HideonleafRouteSearch.noiseCompensation(1.0) > HideonleafRouteSearch.noiseCompensation(0.5))
-		// A guard only: on this field the noise hardly changes the search size either way; on the Galatea benchmark it
-		// raised the median expansions at 0.5 by 9 % before the compensation (docs/hideonleaf-planner.md).
-		val expanded = DoubleArray(3)
-		for ((index, variation) in doubleArrayOf(0.0, 0.5, 1.0).withIndex()) {
-			for (seed in 1L..16L) {
-				val goal = etherOnto(150 + (seed % 4).toInt() * 7, (seed % 5).toInt() * 6 - 12)
-				val base = request(goal, seed = seed)
-				val varied = HideonleafPlanRequest(
-					base.id, base.start, base.startX, base.startY, base.startZ, base.goal, base.etherRange, base.aotvRange,
-					allowEther = true, allowAotv = true, blocked = base.blocked, budgetMs = base.budgetMs, routeSeed = seed,
-					routeVariation = variation, movementSpeed = base.movementSpeed,
-				)
-				val plan = HideonleafPathPlanner.plan(varied, pond)
-				assertTrue(plan.complete, "seed $seed variation $variation: ${plan.note}")
-				expanded[index] += plan.expanded / 16.0
-			}
-		}
-		assertTrue(expanded[1] <= expanded[0] * 1.1 && expanded[2] <= expanded[0] * 1.1, "mean expansions at 0 / 0.5 / 1: ${expanded.toList()}")
+		// Around the barrier the search expands thousands of nodes, as many as the heuristic's weight against the edge
+		// costs lets it. At variation 1 the noise raises every hop by 12 % more on average than at 0: without the
+		// compensation (emulated by lowering the weight by it) the search grows by about 8 % (2026-12-07); with it, it
+		// stays at the size of variation 0.
+		fun meanExpanded(variation: Double, weight: Double): Double = (1L..8L).sumOf { seed ->
+			val goal = etherOnto(150 + (seed % 4).toInt() * 7, (seed % 5).toInt() * 6 - 12)
+			val base = request(goal, seed = seed)
+			val varied = HideonleafPlanRequest(
+				base.id, base.start, base.startX, base.startY, base.startZ, base.goal, base.etherRange, base.aotvRange,
+				allowEther = true, allowAotv = true, blocked = base.blocked, budgetMs = base.budgetMs, routeSeed = seed,
+				routeVariation = variation, heuristicWeight = weight, movementSpeed = base.movementSpeed,
+			)
+			val plan = HideonleafPathPlanner.plan(varied, barrier)
+			assertTrue(plan.complete, "seed $seed variation $variation weight $weight: ${plan.note}")
+			plan.expanded.toDouble()
+		} / 8.0
+		val weight = HideonleafPlanRequest.DEFAULT_HEURISTIC_WEIGHT
+		val unvaried = meanExpanded(0.0, weight)
+		val compensated = meanExpanded(1.0, weight)
+		val uncompensated = meanExpanded(1.0, weight / HideonleafRouteSearch.noiseCompensation(1.0))
+		val sizes = "mean expansions at variation 0 / 1 / 1 uncompensated: $unvaried / $compensated / $uncompensated"
+		assertTrue(uncompensated > unvaried * 1.04, "the field no longer shows the noise: $sizes")
+		assertTrue(compensated < unvaried * 1.02, sizes)
 	}
 
 	@Test
@@ -396,6 +433,36 @@ class HideonleafRouteSearchTest {
 		arena.end()
 		arena.begin()
 		arena.end()
+	}
+
+	/** A 141×141 stone platform around the start with nothing around it. */
+	private val platform = WarpCells { x, y, z -> if (y in 90..100 && x in -70..70 && z in -70..70) stone else air }
+
+	@Test
+	fun `an arena outlives a search that throws and one that outgrew what it keeps`() {
+		val arena = HideonleafSearchArena()
+		// A terrain read that fails mid-search hands the arena back all the same.
+		var reads = 0
+		val failing = WarpCells { x, y, z -> if (++reads > 2_000) throw IllegalStateException("terrain gone") else flat.info(x, y, z) }
+		assertFailsWith<IllegalStateException> {
+			HideonleafRouteSearch(request(near(40, 0), allowEther = false, allowAotv = false), failing, System.nanoTime(), arena).run()
+		}
+		// Walking only towards a goal off the platform, the search floods all of it: the node arrays grow past what the
+		// arena keeps and are cut back to it.
+		val flood = request(near(300, 0), allowEther = false, allowAotv = false)
+		val flooded = HideonleafRouteSearch(flood, platform, System.nanoTime(), arena).run()
+		assertFalse(flooded.complete)
+		assertTrue(flooded.expanded > HideonleafSearchArena.RETAIN_NODES, "expanded ${flooded.expanded}")
+		assertEquals(HideonleafSearchArena.RETAIN_NODES, arena.pos.size)
+		// After both it plans like a fresh arena, the flood that grows it again included.
+		for ((request, cells) in listOf(request(etherOnto(150, 9), seed = 3L) to pond, flood to platform)) {
+			val fresh = HideonleafRouteSearch(request, cells, System.nanoTime(), HideonleafSearchArena()).run()
+			val reused = HideonleafRouteSearch(request, cells, System.nanoTime(), arena).run()
+			assertEquals(route(fresh), route(reused))
+			assertEquals(fresh.ticks, reused.ticks)
+			assertEquals(fresh.expanded, reused.expanded)
+			assertEquals(fresh.note, reused.note)
+		}
 	}
 
 	/** Flat ground with a strip of water at feet level across x 11..12. */
@@ -582,6 +649,12 @@ class HideonleafRouteSearchTest {
 
 	private companion object {
 		val START: Long = BlockPos.asLong(0, 101, 0)
+
+		/** Fixture blocks that hurt or trap a body in or on them. */
+		val HURTING = setOf("fire", "lava", "magma_block", "campfire", "cactus", "sweet_berry_bush", "cobweb", "powder_snow")
+
+		/** A player steps onto collision up to this high without jumping. */
+		const val STEP = 0.6
 		const val ETHER_RANGE = 57.0
 		const val AOTV_RANGE = 12.0
 	}
