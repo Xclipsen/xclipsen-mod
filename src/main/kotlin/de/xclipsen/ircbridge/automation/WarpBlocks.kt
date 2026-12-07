@@ -41,6 +41,7 @@ import net.minecraft.world.level.block.SnowLayerBlock
 import net.minecraft.world.level.block.SweetBerryBushBlock
 import net.minecraft.world.level.block.TrapDoorBlock
 import net.minecraft.world.level.block.TripWireHookBlock
+import net.minecraft.world.level.block.VineBlock
 import net.minecraft.world.level.block.WallBannerBlock
 import net.minecraft.world.level.block.WallSkullBlock
 import net.minecraft.world.level.block.WebBlock
@@ -140,19 +141,14 @@ internal object WarpBlocks {
 		if (top > 1.0) flags = flags or TALL
 		if (fluid.`is`(FluidTags.WATER)) flags = flags or WATER
 
-		val etherPass = when {
-			isThinTarget(block) -> false
-			isEtherPassable(block) -> true
-			else -> empty
-		}
-		if (etherPass) flags = flags or ETHER_PASS
-		val blocksClearance = when {
-			isThinTarget(block) -> false
-			block is SkullBlock || block is WallSkullBlock || block is ComparatorBlock || block is RepeaterBlock ||
-				block is FlowerPotBlock || block is LadderBlock -> true
-			else -> !etherPass
-		}
-		if (blocksClearance) flags = flags or CLEARANCE_BLOCK
+		flags = flags or etherFlags(
+			thinTarget = isThinTarget(block),
+			etherPassable = isEtherPassable(block),
+			rayHitNoCollision = isRayHitNoCollision(block),
+			alwaysBlocksClearance = block is SkullBlock || block is WallSkullBlock || block is ComparatorBlock ||
+				block is RepeaterBlock || block is FlowerPotBlock || block is LadderBlock,
+			emptyCollision = empty,
+		)
 		if (isInteractable(block)) flags = flags or NO_TARGET
 
 		// Real collision boxes: the 0.6×1.8 body test collides with carpets like the server's noBlockCollision does.
@@ -182,6 +178,31 @@ internal object WarpBlocks {
 		return WarpBlockInfo(flags, aotv, boxes, BuiltInRegistries.BLOCK.getKey(block).path)
 	}
 
+	/**
+	 * [ETHER_PASS] and [CLEARANCE_BLOCK] from a block's traits: thin targets and ray-hit blocks without collision (vines)
+	 * stop the ray without blocking the landing cells above a target, listed pass-through blocks let it through, and
+	 * everything else passes exactly when it has no collision (and then does not block a landing either).
+	 */
+	internal fun etherFlags(
+		thinTarget: Boolean,
+		etherPassable: Boolean,
+		rayHitNoCollision: Boolean,
+		alwaysBlocksClearance: Boolean,
+		emptyCollision: Boolean,
+	): Int {
+		val etherPass = when {
+			thinTarget || rayHitNoCollision -> false
+			etherPassable -> true
+			else -> emptyCollision
+		}
+		val blocksClearance = when {
+			thinTarget || rayHitNoCollision -> false
+			alwaysBlocksClearance -> true
+			else -> !etherPass
+		}
+		return (if (etherPass) ETHER_PASS else 0) or (if (blocksClearance) CLEARANCE_BLOCK else 0)
+	}
+
 	private fun isFullCube(boxes: DoubleArray): Boolean {
 		var index = 0
 		while (index + 5 < boxes.size) {
@@ -202,6 +223,13 @@ internal object WarpBlocks {
 	private fun isThinTarget(block: Block): Boolean =
 		block is SignBlock || block is BannerBlock || block is WallBannerBlock || block is TripWireHookBlock ||
 			block is PressurePlateBlock || block is WeightedPressurePlateBlock
+
+	/**
+	 * No collision, yet Hypixel's etherwarp ray stops on it and lands the player on top (vines, works in game). Hanging
+	 * vines above a target are assumed not to block its landing (unverified in game). Glow lichen, cave/weeping/twisting
+	 * vines, hanging roots, moss carpets and the like are unverified and keep the plain empty-collision rule.
+	 */
+	private fun isRayHitNoCollision(block: Block): Boolean = block is VineBlock
 
 	private fun isEtherPassable(block: Block): Boolean =
 		block is ButtonBlock || block is SkullBlock || block is WallSkullBlock || block is LadderBlock ||

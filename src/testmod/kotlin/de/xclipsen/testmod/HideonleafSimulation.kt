@@ -43,6 +43,7 @@ object HideonleafSimulation {
 	private const val SERVER_LETTERS = "ABCDEFGHIJKLMNOPQRSTUVWXYZ"
 
 	private const val SPAWNS_FILE = "xclipsen_hideonleaf_spawns.json"
+	private const val SHARD_MESSAGE = "§aYou caught §fx3 §aHideonleaf Shards!"
 
 	/** Shulker cells seen on Hypixel Galatea with `/xclipsen dev hideonleaf scan` (2026-12-05); the ground is the block below. */
 	private val HYPIXEL_SHULKER_CELLS = listOf(
@@ -136,6 +137,9 @@ object HideonleafSimulation {
 	/** A caught Hideonleaf still visible until [dueTick]; its [spawnIndex] in lobby [lobbyId] stays taken until then. */
 	private class PendingDespawn(val entityId: UUID, val dueTick: Int, val lobbyId: Int, val spawnIndex: Int)
 
+	/** A chat line to [playerId] at [dueTick] (the shard line after a win, see [SimSettings.SHARD_MESSAGE_DELAY]). */
+	private class PendingMessage(val playerId: UUID, val dueTick: Int, val text: String)
+
 	private var spawns: List<BlockPos> = emptyList()
 	private var spawnGeneration = 0
 	private var lobby: Lobby? = null
@@ -147,6 +151,7 @@ object HideonleafSimulation {
 	private val strayBullets = mutableListOf<StrayBullet>()
 	private val pendingWarps = mutableListOf<PendingWarp>()
 	private val pendingDespawns = mutableListOf<PendingDespawn>()
+	private val pendingMessages = mutableListOf<PendingMessage>()
 	private val pendingRespawns = mutableListOf<PendingRespawn>()
 
 	/** Galatea server names handed out this session, in order; fresh names never repeat one of them. */
@@ -176,6 +181,7 @@ object HideonleafSimulation {
 		strayBullets.clear()
 		pendingWarps.clear()
 		pendingDespawns.clear()
+		pendingMessages.clear()
 		pendingRespawns.clear()
 		visitedServers.clear()
 		knownEntities.clear()
@@ -213,6 +219,7 @@ object HideonleafSimulation {
 		fight?.let { tickFight(server, level, it, now) }
 		tickStrayBullets(level)
 		processDespawns(level, now)
+		processMessages(server, now)
 		checkVanishedShulkers(level, now)
 		processRespawns(level, now)
 		topUpAllSpawns(level, now)
@@ -902,7 +909,14 @@ object HideonleafSimulation {
 		knownEntities.remove(entity.uuid)
 		current.bullet = null
 		player.sendSystemMessage(Component.literal("§7Hideonleaf lost the fight..."))
-		player.sendSystemMessage(Component.literal("§aYou caught §fx3 §aHideonleaf Shards!"))
+		// Own random source: the seeded lobby random keeps its sequence (same lobbies as before for a seed).
+		val shardDelay = Random.Default.nextInt(SimSettings.SHARD_MESSAGE_DELAY.value + 1)
+		if (shardDelay == 0) {
+			player.sendSystemMessage(Component.literal(SHARD_MESSAGE))
+		} else {
+			pendingMessages.add(PendingMessage(player.uuid, now + shardDelay, SHARD_MESSAGE))
+			LOGGER.info("[HideonleafSim] Shard line for Hideonleaf #{} in {} ticks", current.shulker.spawnIndex, shardDelay)
+		}
 		val despawnDelay = SimSettings.DESPAWN_DELAY.value
 		lobby?.let { activeLobby ->
 			activeLobby.shulkers.remove(current.shulker)
@@ -1067,6 +1081,16 @@ object HideonleafSimulation {
 		pendingDespawns.removeIf { despawn ->
 			if (now < despawn.dueTick) return@removeIf false
 			discardEntity(level, despawn.entityId)
+			true
+		}
+	}
+
+	/** Sends due delayed chat lines; Hypixel delivers them wherever the player is by then (also after a warp). */
+	private fun processMessages(server: MinecraftServer, now: Int) {
+		if (pendingMessages.isEmpty()) return
+		pendingMessages.removeIf { message ->
+			if (now < message.dueTick) return@removeIf false
+			server.playerList.getPlayer(message.playerId)?.sendSystemMessage(Component.literal(message.text))
 			true
 		}
 	}

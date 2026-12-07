@@ -158,13 +158,19 @@ internal object HideonleafTargets {
 	/** Earlier failures at [key] in this run (also expired ones); scoring adds a small risk penalty per failure. */
 	fun failureCount(key: Long): Int = spotFailures[key]?.count ?: 0
 
-	/** Milliseconds until the soonest expected respawn of a spot killed in this lobby (negative: overdue); null when unknown. */
+	/**
+	 * Milliseconds until the soonest expected respawn of a spot killed in this lobby (slightly negative: just overdue;
+	 * spots overdue by more than [RESPAWN_OVERDUE_GRACE_MS] are ignored); null when unknown or none is expected.
+	 */
 	fun nextRespawnEtaMs(nowMs: Long): Long? {
 		if (respawnDelayMs < 0L) return null
 		var best: Long? = null
 		for (spot in spots.values) {
 			if (spot.killedMs <= 0L) continue
 			val eta = spot.killedMs + respawnDelayMs - nowMs
+			// A spot long overdue (out of sight, or it does not come back) says nothing about the next respawn: taking it
+			// as the minimum kept the ETA negative and switched the respawn wait off for the rest of the lobby.
+			if (eta < -RESPAWN_OVERDUE_GRACE_MS) continue
 			if (best == null || eta < best) best = eta
 		}
 		return best
@@ -180,7 +186,10 @@ internal object HideonleafTargets {
 	/** Records a seen shulker position; returns true when it is new. */
 	fun learn(pos: BlockPos, config: BridgeConfig?): Boolean {
 		for (point in spawnPoints) {
-			if (pos.distSqr(BlockPos.of(point)) <= SPAWN_DEDUPE_RADIUS * SPAWN_DEDUPE_RADIUS) return false
+			val dx = BlockPos.getX(point) - pos.x
+			val dy = BlockPos.getY(point) - pos.y
+			val dz = BlockPos.getZ(point) - pos.z
+			if (dx * dx + dy * dy + dz * dz <= SPAWN_DEDUPE_RADIUS * SPAWN_DEDUPE_RADIUS) return false
 		}
 		if (spawnPoints.size >= MAX_SPAWN_POINTS) return false
 		spawnPoints += pos.asLong()
@@ -364,6 +373,8 @@ internal object HideonleafTargets {
 	private const val MIN_RESPAWN_SAMPLE_MS = 3_000L
 	private const val MAX_RESPAWN_SAMPLE_MS = 10 * 60_000L
 	private const val RESPAWN_SMOOTHING = 0.3
+	/** A killed spot overdue by more than this is left out of [nextRespawnEtaMs]. */
+	private const val RESPAWN_OVERDUE_GRACE_MS = 3_000L
 	/** Cooldown after a failed approach / fight / fall at a spot, multiplied by the failures in a row. */
 	private const val SPOT_FAILURE_COOLDOWN_MS = 90_000L
 	private const val SPOT_FAILURE_MAX_COOLDOWN_MS = 5 * 60_000L

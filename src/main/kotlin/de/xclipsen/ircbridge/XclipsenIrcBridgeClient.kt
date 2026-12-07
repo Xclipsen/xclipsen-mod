@@ -1646,7 +1646,8 @@ class XclipsenIrcBridgeClient : ClientModInitializer {
 			return
 		}
 
-		if (!LocationTracker.isOnGalatea) {
+		// Also just after leaving Galatea: the line can arrive after a lobby warp started.
+		if (!HideonleafShardTracker.isOnGalateaOrJustLeft()) {
 			return
 		}
 

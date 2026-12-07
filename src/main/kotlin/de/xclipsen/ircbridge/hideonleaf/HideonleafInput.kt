@@ -20,13 +20,17 @@ internal object HideonleafInput {
 	var sneak = false
 	var sprint = false
 
-	/** [de.xclipsen.ircbridge.HotbarSwapGuard] tick of the last queued use click (teleports and bullet returns), or -1. */
-	val lastUseClickTick: Long
-		get() = AutomationInput.lastUseClickTick
+	/**
+	 * [de.xclipsen.ircbridge.HotbarSwapGuard] tick of the last queued AOTV click ([clickAotv]), or -1. Bullet returns
+	 * are use clicks too but never teleport, so they do not count for the unexpected-teleport guard.
+	 */
+	var lastAotvClickTick = -1L
+		private set
 
 	fun activate() {
 		releaseMovement()
 		AutomationInput.activate()
+		lastAotvClickTick = -1L
 		active = true
 	}
 
@@ -48,6 +52,13 @@ internal object HideonleafInput {
 
 	/** Queues one use-key click through the bound use key; consumed by vanilla's keybind handling next tick. */
 	fun clickUse(client: Minecraft): Boolean = AutomationInput.clickUse(client)
+
+	/** [clickUse] with the AOTV held (etherwarp or instant transmission): also marks [lastAotvClickTick]. */
+	fun clickAotv(client: Minecraft): Boolean {
+		if (!AutomationInput.clickUse(client)) return false
+		lastAotvClickTick = AutomationInput.lastUseClickTick
+		return true
+	}
 
 	/** Presses hotbar key [slot] once. At most one slot change per tick and never in a tick with a use click. */
 	fun selectHotbar(player: LocalPlayer, slot: Int): Boolean = AutomationInput.selectHotbar(player, slot)
