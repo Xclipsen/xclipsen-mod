@@ -48,15 +48,18 @@ def read_region(path):
 
 
 def write_region(path, chunks):
+    """Writes the chunks; returns the indices of those left out (over 255 sectors: too big for the location table)."""
     locations = bytearray(SECTOR)
     timestamps = bytearray(SECTOR)
     body = bytearray()
     sector = 2
+    skipped = []
     for index in sorted(chunks):
         timestamp, payload = chunks[index]
         padded = payload + bytes((-len(payload)) % SECTOR)
         count = len(padded) // SECTOR
         if count > 255:
+            skipped.append(index)
             continue
         locations[4 * index:4 * index + 3] = sector.to_bytes(3, 'big')
         locations[4 * index + 3] = count
@@ -69,6 +72,7 @@ def write_region(path, chunks):
         handle.write(timestamps)
         handle.write(body)
     os.replace(temporary, path)
+    return skipped
 
 
 def main():
@@ -98,15 +102,29 @@ def main():
                 if index in merged.setdefault(key, {}):
                     continue
                 merged[key][index] = chunk
-                origin[source] = origin.get(source, 0) + 1
+                origin[(key, index)] = source
 
+    # Only chunks actually written count, per source and in the total.
+    written = {}
     total = 0
+    skipped_total = 0
     for (region_x, region_z), chunks in sorted(merged.items()):
-        write_region(os.path.join(args.out, 'r.%d.%d.mca' % (region_x, region_z)), chunks)
-        total += len(chunks)
+        skipped = set(write_region(os.path.join(args.out, 'r.%d.%d.mca' % (region_x, region_z)), chunks))
+        for index in sorted(chunks):
+            if index in skipped:
+                print('skipped chunk %d,%d from %s: %d bytes, over 255 sectors' % (
+                    region_x * 32 + index % 32, region_z * 32 + index // 32, origin[((region_x, region_z), index)],
+                    len(chunks[index][1])), file=sys.stderr)
+                continue
+            source = origin[((region_x, region_z), index)]
+            written[source] = written.get(source, 0) + 1
+        total += len(chunks) - len(skipped)
+        skipped_total += len(skipped)
     for source in args.sources:
-        print('%6d chunks from %s' % (origin.get(source, 0), source))
+        print('%6d chunks from %s' % (written.get(source, 0), source))
     print('%6d chunks in %d region files -> %s' % (total, len(merged), args.out))
+    if skipped_total:
+        print('%6d chunks skipped (over 255 sectors)' % skipped_total)
     return 0 if total else 1
 
 
