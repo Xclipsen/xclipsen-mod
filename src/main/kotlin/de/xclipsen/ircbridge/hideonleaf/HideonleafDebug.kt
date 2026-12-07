@@ -62,9 +62,16 @@ internal object HideonleafDebug {
 	private val lastByKey = HashMap<String, Long>()
 	private val lastTextByKey = HashMap<String, String>()
 
-	/** Logs [message] for [key] only when its text changed, at most once per [interval] ticks. */
+	/** Logs [message] for [key] only when its text changed, at most once per [interval] ticks (it is built only then). */
 	inline fun throttled(key: String, interval: Int = 10, message: () -> String) {
-		if (enabled) writeThrottled(key, interval, message())
+		if (enabled && isDue(key, interval)) writeThrottled(key, interval, message())
+	}
+
+	/** [interval] ticks have passed since the last line of [key] (always before its first): [writeThrottled] may write. */
+	@PublishedApi
+	internal fun isDue(key: String, interval: Int): Boolean {
+		val last = lastByKey[key] ?: return true
+		return tick - last >= interval
 	}
 
 	@PublishedApi

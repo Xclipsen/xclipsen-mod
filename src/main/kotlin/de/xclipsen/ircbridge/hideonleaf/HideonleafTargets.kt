@@ -19,8 +19,16 @@ internal object HideonleafTargets {
 	private var persistent = true
 
 	// Per lobby.
+	/** Shulkers not to target again in this lobby; changed through [markDone] and [releaseSkipped]. */
 	val doneShulkers = HashSet<UUID>()
+	/**
+	 * The [doneShulkers] that were skipped or whose fight was abandoned: the lobby wait's re-scout gives them all another
+	 * try, also the ones out of tracking range then ([releaseSkipped]).
+	 */
+	private val skippedShulkers = HashSet<UUID>()
 	private val failures = HashMap<String, Int>()
+	/** [scoutCenters] of the current spawn knowledge: dropped when a point is learned or loaded, and per lobby. */
+	private var scoutCentersCache: List<DoubleArray>? = null
 
 	val spawnPointCount: Int
 		get() = spawnPoints.size
@@ -31,6 +39,7 @@ internal object HideonleafTargets {
 		spawnPoints.clear()
 		spotFailures.clear()
 		spawnPointsDirty = false
+		scoutCentersCache = null
 		if (persistent) {
 			for (entry in config.hideonleafSpawnPoints) parse(entry)?.let(spawnPoints::add)
 		}
@@ -38,10 +47,33 @@ internal object HideonleafTargets {
 
 	fun resetLobby() {
 		doneShulkers.clear()
+		skippedShulkers.clear()
 		failures.clear()
 		spots.clear()
+		scoutCentersCache = null
 		// Player occupancy belongs to the old lobby; terrain failures repeat in every lobby and keep their cooldown.
 		spotFailures.values.removeIf { it.player }
+	}
+
+	/**
+	 * Shulker [id] is done for this lobby. [releasable]: it was skipped or its fight abandoned, so the lobby wait's
+	 * re-scout may give it another try ([releaseSkipped]); a won one, or one an in-lobby recovery skipped, stays done.
+	 */
+	fun markDone(id: UUID, releasable: Boolean) {
+		doneShulkers += id
+		if (releasable) skippedShulkers += id else skippedShulkers -= id
+	}
+
+	/**
+	 * Takes every skipped or abandoned shulker of this lobby off [doneShulkers], wherever it is (their spot cooldowns
+	 * still pace the retries; won ones despawn about a second after the win); returns them.
+	 */
+	fun releaseSkipped(): Set<UUID> {
+		if (skippedShulkers.isEmpty()) return emptySet()
+		val released = HashSet(skippedShulkers)
+		doneShulkers -= released
+		skippedShulkers.clear()
+		return released
 	}
 
 	// ── Spawn spots: kills, respawns and failure cooldowns ────────────
@@ -193,6 +225,7 @@ internal object HideonleafTargets {
 		}
 		if (spawnPoints.size >= MAX_SPAWN_POINTS) return false
 		spawnPoints += pos.asLong()
+		scoutCentersCache = null
 		if (persistent && config != null) {
 			config.hideonleafSpawnPoints = spawnPoints.map(::format).toMutableList()
 			spawnPointsDirty = true
@@ -253,8 +286,12 @@ internal object HideonleafTargets {
 	/**
 	 * Scouting centres: the known spawn points split into one to three groups along x (the area is about 230 blocks
 	 * wide), each refined by a few k-means passes. Returns (x, y, z) centroids, or empty without any known point.
+	 * Computed once per lobby and spawn knowledge (the lobby wait asks on every look-around); callers must not change
+	 * the arrays.
 	 */
-	fun scoutCenters(): List<DoubleArray> {
+	fun scoutCenters(): List<DoubleArray> = scoutCentersCache ?: computeScoutCenters().also { scoutCentersCache = it }
+
+	private fun computeScoutCenters(): List<DoubleArray> {
 		val points = knownPoints()
 		if (points.isEmpty()) return emptyList()
 		val minX = points.minOf { BlockPos.getX(it) }
