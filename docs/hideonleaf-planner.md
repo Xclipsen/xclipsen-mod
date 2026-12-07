@@ -29,8 +29,12 @@ model (`HideonleafTiming`), how both are measured offline and in a headless clie
 - Walking (bot side, `HideonleafWalkModel`, which the benchmark's coast replay shares): forward is held only while
   one more tick of it keeps the run's coast within 0.4 blocks of the leg it is on, within 0.4 blocks of a turn's
   next leg (towards the old direction) and at most 0.45 blocks past the last cell's centre, so the feet stay on the
-  columns the planner checked. Braking into the last cell before an etherwarp sneaks once the feet are level with
-  it, so vanilla's edge protection stops the coast; the sneak carries into the aim.
+  columns the planner checked. A press counts as a sprint with the sprint key, while the run sprints and on
+  vanilla's double tap (a fresh press within the sprint window of the previous one). Braking into the last cell
+  before an etherwarp sneaks once the feet are level with it, so vanilla's edge protection stops the coast; the
+  sneak then stays down until the walk ends and carries into the aim, and the presses after it are priced crouched
+  (the sneaking speed, 0.3). The last cell counts as reached within 0.4 blocks of its centre, or at rest anywhere in
+  its column.
 - Variation (`HideonleafVariation`): every teleport landing (not the goal shot) costs up to `routeNoiseShare(v)` more,
   drawn from the request's `routeSeed` only (no shared `Random`); variation 0 is the deterministic optimum per seed,
   the default 0.5 gives slightly varied near-optimal routes. The heuristic's hop cost rises by the mean noise
@@ -116,7 +120,8 @@ Edge costs:
 
 - **Etherwarp** from a rest node: `max(correction, turn(angle) − 3.8)` (the pre-turn hides 3.8 ticks of the turn) +
   click + latency + ground + mana + route noise. The bot no longer re-settles after a pre-turned teleport (it keeps
-  the pre-turned aim, 98–99.7 % of hops in the benchmark), but pricing that floor at 0 shortened no benchmark trip
+  the pre-turned aim, 77–79 % of hops in the benchmark, and an etherwarp that has no robust aim from the real landing
+  re-aims to the same rotation, another 19–23 %), but pricing that floor at 0 shortened no benchmark trip
   (38.0 ticks either way) and made the search's size depend more on the variation's route noise (+8 % expansions at
   variation 1 against 0, beyond what `noiseCompensation` offsets); the 2.97 stays as an allowance for the turn a
   typical hop has left. From a moving node the aim waits for rest:
@@ -133,7 +138,7 @@ Edge costs:
 
 Known gaps: the cost of correcting into the planned cell after an off-centre landing, aim failures and the
 transmission landing spread are not priced (the replay shows them as "other"), nor is the rare second settle of a
-pre-turned hop whose kept aim fails its check from the real landing (0.3–1.8 % of them). An etherwarp the
+pre-turned hop whose aim from the real landing differs from the pre-turned one (0.3–2.2 % of them). An etherwarp the
 aim check rejects also discards the dearer offers that reached its node before it (the node can still be reached
 from nodes expanded later); checking every offer at once would cost far more than the 1.1 % failures lose.
 
@@ -207,15 +212,18 @@ terrain with each planner configuration and writes `summary.txt`, `trips.csv` an
   spawn to the etherwarp onto another spawn 10–80 blocks away, trips from the warp landing, and scouting legs; mana
   levels 1362/900/450/180.
 - **Replay** (`BenchExecutor`): executes each plan like the bot (direct check at rest, fresh aims with per-hop seeds,
-  pre-turn to the next hop's own aim and keeping it when it passes the click's check, settle, sneak, latency, falls,
+  pre-turn to the next hop's own aim and keeping it when it passes the click's check, for an etherwarp only when it
+  hits robustly, settle, sneak, latency, falls,
   walks, mana waits, replans with their planning latency) and checks every landing for safety independently of the
   planner. Trips are interleaved per configuration so machine load hits all alike; seeds differ per pass.
 - **Coast replay** (`BenchWalkReplay`): every walk run is also replayed tick by tick from the trip's real feet and
-  camera (ground physics, the camera on `HumanRotation` at 60 fps) under three rule sets: the bot's walk rules before
-  the walk fixes, after the first fix (38c41ea) and now (`HideonleafWalkModel`). The summary's `coast replay` lines
-  count the columns the feet entered that the planner never checked, ticks without ground under the body, the drift
-  off a turn's next leg, the end coast, and the ticks to the last cell and to rest next to the walk's timed ticks.
-  The replay draws its own camera seeds and leaves the trip's timing alone.
+  camera (ground physics, vanilla's sprint with its double tap, the crouch of a sneak one tick later, the camera on
+  `HumanRotation` at 60 fps) under four rule sets: the bot's walk rules before the walk fixes, after the first fix
+  (38c41ea), the walk model as first written (9e995a7) and now (`HideonleafWalkModel`). The summary's `coast replay`
+  lines count the columns the feet entered that the planner never checked, ticks without ground under the body, the
+  drift off a turn's next leg, the end coast, the ticks to the last cell and to rest next to the walk's timed ticks,
+  stalls, sprints the rules did not foresee and the releases of the end sneak before an etherwarp. The replay draws
+  its own camera seeds and leaves the trip's timing alone.
 - **Target score**: for every trip onto a shulker's block the executor also scores the trip the way the bot's target
   choice would from its start (direct, estimate, and the first plan's travel); the summary sets them against the
   replayed travel (`target score against the replayed travel`), `trips.csv` has them per trip (with the start cell,
@@ -368,7 +376,7 @@ The bot-side problems the runs above showed, and the findings of the PR review (
 each checked before and after in the sim and, where it applies, in the benchmark. Sim runs as above (300 s, default
 variation unless `-v0`): `fin3-*` are the runs above without the fixes, `walk-before` and `walk-after` have fixes 1 and
 2 and straddle the first walk fix (38c41ea), `fin4-*` have fixes 1–4 and the review fixes, `fix5-*` adds fix 5, `fix6-*`
-is the final code.
+has all follow-ups, and `fix7-v05-a` is the final code with the final review's fixes (next section).
 
 | Run | Variation | Kills/h | Travel s per kill | Teleports per kill | Prepare ticks per teleport | Pre-turned aims kept | Aim failures (slab) | False landings | Unchecked walk columns / cells | Falls |
 |---|---|---|---|---|---|---|---|---|---|---|
@@ -381,8 +389,10 @@ is the final code.
 | fix5-v05-a | default | 218.5 | 3.4 | 4.8 | 10.9 | 59 / 59 | 2 (0) | 0 | 0 / 24 | 0 |
 | fix6-v05-a | default | 218.3 | 3.1 | 4.5 | 11.5 | 50 / 50 | 0 (0) | 0 | 2 / 33 | 0 |
 | fix6-v0-a | 0 | 218.7 | 3.9 | 5.1 | 11.3 | 62 / 62 | 1 (0) | 0 | 5 / 35 | 0 |
+| fix7-v05-a | default | 218.7 | 3.7 | 5.0 | 12.0 | 51 / 61 | 0 (0) | 0 | 0 / 21 | 0 |
 
-Pre-turned aims kept: landings that kept the pre-turned aim, of all pre-turned hops (logged since fix 5). Aim failures:
+Pre-turned aims kept: landings that kept the pre-turned aim, of all pre-turned hops (logged since fix 5; in `fix7-v05-a`
+the other 10 re-aimed to the same rotation, see final review fix 4). Aim failures:
 as above (the bracket counts those with the feet at .50, on a half-height block). False landings: `TP landed` more than
 5 blocks off. Unchecked walk columns: columns a walk's feet entered that are no walk cell, a cut diagonal corner, a
 checked turn overshoot or the end coast (`-`: before the walk trace, 4111d8e).
@@ -396,10 +406,11 @@ checked turn overshoot or the end coast (`-`: before the walk trace, 4111d8e).
 2. **Fall guard loops** (a2eac70). A guard that gave up after its 10 s while the player still fell started again on
    the next tick; in a narrow shaft (`fin-v05-a`) it re-entered 9 times over 98 s. The bot now stops (failsafe) after
    20 s of guarding without the player standing or swimming in between, or on the fifth guard start within 60 s and
-   16 blocks of the first (`HideonleafFallLoops`, `HideonleafFallLoopsTest`); the guard's click and turn code is
-   unchanged. From the shaft's rim the guard rescued in both runs (161 ticks before, 39 after: the loop needs a longer
-   bad streak than these runs had). Started at y 300 with no landing in range (`high-after`) the guard gave up after
-   201 ticks, started again and the bound stopped the bot at 20 s.
+   16 blocks of the first (`HideonleafFallLoops`, `HideonleafFallLoopsTest`; since 4f413f0 only starts outside
+   fights whose guard did not end with the player standing count, see the final review fixes); the guard's click and
+   turn code is unchanged. From the shaft's rim the guard rescued in both runs (161 ticks before, 39 after: the loop
+   needs a longer bad streak than these runs had). Started at y 300 with no landing in range (`high-after`) the guard
+   gave up after 201 ticks, started again and the bound stopped the bot at 20 s.
 3. **Walks at Speed 350+** (38c41ea, 9e995a7; benchmark replay 4d0af75, review R1/R7). The walk headed for the next cell
    from 0.9 × the blocks per tick before a turn, cut the inside corner and coasted a block into the outer column; a
    walk's end could coast off an edge before the aim's sneak. The first fix braked into turns on the coast from the
@@ -428,7 +439,8 @@ checked turn overshoot or the end coast (`-`: before the walk trace, 4111d8e).
    Sim (`fin4-v05-a` → `fix5-v05-a`): pre-turned hops prepare in 7.5 ticks instead of 9.9 (median 7 instead of 9),
    none of them starts a new camera move after the landing (7 % of the planned and 11 % of the direct ones before),
    every pre-turned aim passed its check (59 of 59, no fresh aim needed, no click rejected). Benchmark: 98.2–99.7 % of
-   the pre-turned hops keep their aim; trips 38.4 → 38.0 ticks (`new`), 42.2 → 41.4 (`legacy`).
+   the pre-turned hops keep their aim; trips 38.4 → 38.0 ticks (`new`), 42.2 → 41.4 (`legacy`). Since 191627b an
+   etherwarp keeps it only when it hits robustly (final review fix 4).
 6. **Target scores** (0431cf0, review R2): see "Target choice". The sims show the benchmark's shift with 8–11 picks per
    source and run: a pick's score against the travel that followed went from 0.75 to 0.59–0.61 for plans and from 0.75
    to 0.67–0.73 for estimates (medians, `fix5-v05-a` → `fix6-*`; estimates spread from 0.3 to 2.0 between p10 and p90).
@@ -442,6 +454,61 @@ longer hides the next goal node (R5, a18172c), walks into cells whose landing is
 R7 gave the route search tests their own coast model and an arena test that floods more nodes than it retains and
 throws mid-search (f750053), and the benchmark its coast replay (4d0af75). R3 narrowed the `data/` ignore pattern to
 the repository root (d68b986), R8 makes `merge-bobby-regions` count only the chunks it wrote (a51101c).
+
+### Fixes after the final review
+
+The final review (at 149cbbf) found five more problems in the bot's walk, fall guard and aim. Each is fixed in its own
+commit with tests; the benchmark (120 trips × 3 passes, the four configurations of the table above: `rev3` after
+fixes 1–3, `rev4` after fix 4, `rev5` after fix 5) and one sim run (`fix7-v05-a`, below) check them. The branch also
+merged the macro branch up to 19bb34f (2851b84). Trip times in `rev5`: 41.5 / 37.9 / 41.6 / 37.8 ticks (`legacy` /
+`new` / `legacy-v05` / `new-v05`), the same as `final6` within 0.1.
+
+1. **Double-tap sprint** (542633c). Vanilla starts a sprint on a fresh forward press within the sprint window (7
+   ticks by default) of the previous fresh press, with or without the sprint key. The walk brakes and presses again
+   within that window at every turn or end it brakes for, so near a walk's end (where the sprint key is up) the press
+   sprinted at 1.3 × the push the walk model assumed. The bot now reads vanilla's trigger (`LocalPlayerSprintAccessor`)
+   and the model counts such a press as a sprint. Coast replay (`rev5`): the model as first written sprinted
+   unforeseen in 80 / 82 / 90 / 89 of 195 / 157 / 205 / 161 walks, with turn drift up to 0.54 / 0.47 / 0.54 / 0.47
+   blocks; now in none, with drift up to 0.35 / 0.46 / 0.35 / 0.46. A late turn at Speed 400 and 500 drifted 0.53
+   and 0.51 past the turn cell, within 0.4 now. The debug line `WALK sprint the walk model did not foresee` reports
+   any sprint the model still misses.
+2. **Fall loop bound in fights** (4f413f0). The start bound stopped the bot on the fifth guard start within 60 s and
+   16 blocks however the guards ended. A shulker perched more than 8 blocks above known ground sends every levitation
+   hit into the guard, so a normal fight there ended in the failsafe on its fifth hit. A start now counts only outside
+   the fight states (FIGHT, ESCAPE*, ENTER_*, LEVITATION) and the 60-tick levitation grace, and it stops counting
+   once its guard ends with the player standing or swimming. The 20 s time bound still covers every guard, so the
+   shaft loop still stops (`HideonleafFallLoopsTest`).
+3. **Walks stuck beside their last cell** (58f0c48). The last cell counted as reached only within 0.4 blocks of its
+   centre when standing, and a standing step from beside the centre crosses the leg's centre line by the side offset
+   × (step coast ÷ distance − 1). At rest 0.30 before and 0.40 beside the centre at Speed 500, the step was held for
+   the leg allowance, and the walk stalled for 40 ticks and replanned. A run at rest anywhere in the last cell's column
+   now counts as arrived. Within the leg allowance every such stuck rest lies in that column. The synthetic walks from
+   nine starts across the start cell (Speed 350–500, three facings) never stall or leave the checked columns.
+4. **Pre-turned etherwarp aims** (191627b). The landing kept a pre-turned rotation that hit the target exactly from
+   the real landing. A transmission lands up to half a block off the expected point, so that hit could sit on the
+   block's edge, where a little rotation or position error on the server misses. An etherwarp now keeps it only when
+   it also passes `aimAt`'s robustness test from the live eye (`EtherwarpRays.hitsRobustly`); otherwise it aims
+   afresh with the same seed. Benchmark: kept 98.4 / 99.5 / 98.0 / 99.7 % → 78.1 / 78.2 / 78.9 / 77.2 %, and another
+   19.8 / 21.2 / 18.9 / 22.5 % re-aim to the identical rotation (no robust aim exists from there, so `aimAt` falls
+   back to the same exact hit and the camera does not move). Trip and aim ticks per trip stay within 0.1 (37.9–38.0
+   and 14.2 for `new`, 41.4–41.5 and 15.8 for `legacy`), so 9c8a169's gain stays. The AIM debug line says
+   `preTurn=kept`, `same`, `fresh` or `none`.
+5. **End sneak flips** (dfd6b2e). The sneak at a walk's end before an etherwarp was down only on the ticks held for
+   the end. Every press between them released it and the next brake pressed it again, and a walk that ended on a
+   press ended with it up, so the aim pressed it once more. The press after a sneak tick also moved crouched (vanilla
+   crouches on last tick's shift key), at 0.3 × the push the model assumed. The sneak now stays down once pressed
+   until the walk ends and carries into the aim, and the walk model scales a crouched press and step by the sneaking
+   speed (no sprint starts crouched). Coast replay (`rev5`): the old rule released the sneak 20 / 17 / 22 / 24 times
+   in 20 / 16 / 22 / 23 walks and ended 10 / 5 / 10 / 7 walks with it up; now never, with no stalls, unchecked
+   columns or unforeseen sprints. The end coast mean went from 0.24 / 0.25 / 0.24 / 0.26 to 0.20 / 0.23 / 0.20 /
+   0.23 blocks, at 0.3–0.5 ticks more to rest per walk. Over 3456 synthetic walks before an etherwarp: 1219 releases
+   in 946 walks before, none now; 0.2 ticks per walk slower on average.
+
+Sim `fix7-v05-a` (the final code, default variation; its variation-0 twin was not run): 218.7 kills/h, 3.7 s of
+travel and 5.0 teleports per kill, 12.0 prepare ticks per teleport. Of 61 pre-turned hops 51 kept their aim and 10
+re-aimed to the same rotation, so none moved the camera again. No aim failures, false landings, falls, walk stalls,
+unchecked walk columns (21 walked cells) or unforeseen sprints; 4 of 7 walks ended with the sneak carried into the
+aim.
 
 ## Open risks and what to test on Hypixel
 
@@ -495,6 +562,13 @@ The benchmark and the sim share the planner's assumptions about Hypixel; these n
   or down or after a turn, at most 0.1 blocks deep where logged. Jumping only towards a higher next cell, not on any
   collision, would remove the overshoot. On Hypixel at Speed 350+, check the `WALK off path` lines and the coast before
   the click.
+- **Walk model limits.** Two synthetic cases still leave the checked columns, which the benchmark's walks never
+  produce. A walk that turns on its first cell, started at rest off the start cell's centre with the camera facing
+  away, takes the standing turn shortcut and presses at up to 50° off the walk direction: 138 of 1568 such runs
+  entered an unchecked column and 12 stalled. From the start cell's corners the camera keeps turning during the tick
+  after the decision, which the model, deciding on the yaw at that moment, does not see: turn drift up to 0.51 blocks
+  in 4 of 20384 runs (0.4 allowed). On Hypixel, check the `WALK off path` lines after short walks from a landing, and
+  that `WALK sprint the walk model did not foresee` never appears.
 - **Half-height floors.** Fixed for landings (0a570f6). A walk that ends off its cell's centre can still stand on a
   neighbouring slab's edge: in `fin4-v0-a` 0.02 blocks of the body hung over a smooth sandstone slab beside sand,
   the feet rose to 109.50 and the aim planned from 109.0 found nothing (8 ticks and a replan).
@@ -503,7 +577,8 @@ The benchmark and the sim share the planner's assumptions about Hypixel; these n
   the `TARGET candidates` line against the ticks until the etherwarp onto it, for planned and estimated choices
   alike (both should be off by the same factor if the timing model is off).
 - **Fall guard and false landings** only ran in the sim. The fall guard's loop bound is a failsafe stop (20 s without
-  standing, or five guard starts within 60 s and 16 blocks), which on Hypixel also sends the alert; the landing
+  standing, or five guard starts within 60 s and 16 blocks that came outside a fight and did not end with the player
+  standing), which on Hypixel also sends the alert; the landing
   detection now reads the position packet on the client thread after the move, which a real connection's packet
   order should not change. Check that `TP landed` lines never report the click position.
 - **Sim limits.** The headless client runs at 10–14 fps with software rendering, so turns there take more ticks than
