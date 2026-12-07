@@ -266,12 +266,14 @@ internal class HideonleafRouteSearch(
 			val current = stage[node].toInt()
 			// The incoming etherwarp is confirmed with the bot's aim before the node is expanded or ends the search.
 			if (current == 0 && !verify(node)) continue
-			if (node == goalNode) {
+			// A walked cell the run would coast off is only walked through: no teleport from it, no plan ending there.
+			val rests = comesToRest(node)
+			// A goal node's heuristic is 0, so the first one popped where the feet rest is the cheapest: not only the
+			// one [goalNode] tracks, which may since have failed its check.
+			if (current == 0 && rests && isGoalCell(pos[node])) {
 				reached = node
 				break
 			}
-			// A walked cell the run would coast off is only walked through: no teleport from it, no plan ending there.
-			val rests = comesToRest(node)
 			if (current == 0) {
 				closed[node] = true
 				expanded++
@@ -305,7 +307,7 @@ internal class HideonleafRouteSearch(
 			else -> 0.also { note = "none" }
 		}
 		val steps = reconstruct(end)
-		return finish(steps, end == goalNode, spent[end], surcharge[end].toDouble(), g[end] - variationNoise(steps))
+		return finish(steps, end == reached || end == goalNode, spent[end], surcharge[end].toDouble(), g[end] - variationNoise(steps))
 	}
 
 	/** Whether a partial plan to [node] gets at least [MIN_PARTIAL_GAIN] blocks closer to the goal. */
@@ -563,6 +565,7 @@ internal class HideonleafRouteSearch(
 		parent[node] = -1
 		if (best == node) best = 0
 		if (closest == node) closest = 0
+		if (goalNode == node) goalNode = -1
 		return false
 	}
 

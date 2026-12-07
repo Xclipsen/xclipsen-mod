@@ -478,6 +478,87 @@ class HideonleafRouteSearchTest {
 		}
 	}
 
+	/**
+	 * A goal on a pillar top at x [x] (top surface [top], rows [row] - 1 and [row]) whose etherwarp from the start the
+	 * bot cannot aim: the start's fan ray [hidden] at pitch -41° hits the west face of the top block in [row] just under
+	 * its top edge, while every face point the bot aims at hides behind an interactable block in front of it (nothing
+	 * lands on that). The top block in [row] - 1 is in plain view of the fan ray [open]; a shulker north of the pillar
+	 * top in [row] + 1 stops a run coasting there.
+	 */
+	private class Ledge(
+		val cells: WarpCells, val x: Int, val top: Int, val row: Int, val hidden: HideonleafRays.FanRay, val open: HideonleafRays.FanRay,
+	) {
+		val hiddenTarget: Long = BlockPos.asLong(x, top - 1, row)
+		val openTarget: Long = BlockPos.asLong(x, top - 1, row - 1)
+		val blocked: LongOpenHashSet get() = LongOpenHashSet().apply { add(BlockPos.asLong(x, top, row + 1)) }
+
+		fun goal(radius: Double) = HideonleafGoal(HideonleafGoal.Kind.NEAR, x, top, row, radius)
+	}
+
+	private fun ledge(): Ledge {
+		val eyeY = 101.0 + EtherwarpRays.SNEAK_EYE_HEIGHT
+		val pitched = HideonleafRays.FAN.filter { kotlin.math.abs(it.pitch + 41.0f) < 0.01f }
+		val hidden = pitched.filter { it.dx > 0.0 && it.dz >= 0.0 }.minBy { it.dz }
+		val open = pitched.filter { it.dx > 0.0 && it.dz < 0.0 }.maxBy { it.dz }
+		val table = WarpBlockInfo(
+			WarpBlocks.SUPPORT or WarpBlocks.CLEARANCE_BLOCK or WarpBlocks.NO_TARGET, TransmissionFlags.FULL_CUBE,
+			doubleArrayOf(0.0, 0.0, 0.0, 1.0, 1.0, 1.0), "crafting_table",
+		)
+		for (x in 5..16) {
+			// Where the fan rays cross the pillar's west face.
+			val height = eyeY + hidden.dy / hidden.dx * (x - 0.5)
+			val top = kotlin.math.floor(height).toInt() + 1
+			val row = kotlin.math.floor(0.5 + hidden.dz / hidden.dx * (x - 0.5)).toInt()
+			val openRow = kotlin.math.floor(0.5 + open.dz / open.dx * (x - 0.5)).toInt()
+			// The bot's aim points sit 0.2 to 0.8 up the face: their rays pass under the top of the block in front while
+			// (top - 1 - eye) / (x - 1.5) is above 0.8, and the fan ray, higher up the face, passes over it.
+			val threshold = (top - 1 - eyeY) / (x - 1.5)
+			val fraction = height - (top - 1)
+			if (threshold < 0.84 || fraction < threshold + 0.04 || fraction > 0.97 || openRow != row - 1) continue
+			val cells = WarpCells { cx, cy, cz ->
+				when {
+					cx == x && cz in row - 1..row && cy in 101 until top -> stone
+					cx == x - 1 && cz == row && cy == top - 2 -> table
+					cy in 90..100 -> stone
+					else -> air
+				}
+			}
+			return Ledge(cells, x, top, row, hidden, open)
+		}
+		error("no ledge geometry for the fan rays at pitch -41")
+	}
+
+	/** The ledge's preconditions: the fan rays find both top blocks; the bot's aim finds only the open one. */
+	private fun assertLedge(ledge: Ledge) {
+		val eyeY = 101.0 + EtherwarpRays.SNEAK_EYE_HEIGHT
+		val aim = FloatArray(2)
+		val look = DoubleArray(3)
+		for ((ray, target) in listOf(ledge.hidden to ledge.hiddenTarget, ledge.open to ledge.openTarget)) {
+			assertEquals(target, EtherwarpRays.etherwarpTarget(ledge.cells, 0.5, eyeY, 0.5, ray.dx, ray.dy, ray.dz, ETHER_RANGE), "fan ray at yaw ${ray.yaw}")
+		}
+		assertFalse(EtherwarpRays.aimAtInto(ledge.cells, 0.5, eyeY, 0.5, ledge.hiddenTarget, ETHER_RANGE, 0L, aim, look), "hidden top block is aimable")
+		assertTrue(EtherwarpRays.aimAtInto(ledge.cells, 0.5, eyeY, 0.5, ledge.openTarget, ETHER_RANGE, 0L, aim, look), "open top block is not aimable")
+	}
+
+	/** Failed etherwarp aim checks of the search, from its note ("aims=checks/fails"). */
+	private fun aimFails(plan: HideonleafPlan): Int = Regex("aims=\\d+/(\\d+)").find(plan.note)?.groupValues?.get(1)?.toInt() ?: 0
+
+	@Test
+	fun `a goal node whose etherwarp fails its aim check does not hide the next one`() {
+		// With the camera on the hidden fan ray the unaimable hop is the cheapest way into the goal area. Once its check
+		// fails, the etherwarp onto the open top block (inside the goal radius too) is the plan, not a walk on from it.
+		val ledge = ledge()
+		assertLedge(ledge)
+		val request = request(
+			ledge.goal(1.5), allowAotv = false, blocked = ledge.blocked, cameraYaw = ledge.hidden.yaw, cameraPitch = ledge.hidden.pitch,
+		)
+		val plan = HideonleafPathPlanner.plan(request, ledge.cells)
+		assertTrue(plan.complete, plan.note)
+		assertTrue(plan.note.startsWith("goal "), plan.note)
+		assertTrue(aimFails(plan) >= 1, "no failed aim check: ${plan.note}")
+		assertEquals(listOf(HideonleafStepKind.ETHER to BlockPos.asLong(ledge.x, ledge.top, ledge.row - 1)), plan.steps.map { it.kind to it.to })
+	}
+
 	private companion object {
 		val START: Long = BlockPos.asLong(0, 101, 0)
 		const val ETHER_RANGE = 57.0
