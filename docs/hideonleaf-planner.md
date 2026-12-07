@@ -183,25 +183,27 @@ rewrite (`bench/LegacyPathPlanner.kt`: its algorithm with the allocation-free ra
 
 ### Offline benchmark
 
-120 trips × 3 passes per configuration, same trips, seeds and terrain for all (`-PbenchLabel=review-fixes`):
+120 trips × 3 passes per configuration, same trips, seeds and terrain for all (`-PbenchLabel=coast`, the final
+code):
 
 | | legacy | new | legacy, variation 0.5 | new, variation 0.5 |
 |---|---|---|---|---|
-| Trip ticks mean / p50 / p95 | 42.5 / 40.3 / 71.2 | **38.7** / 37.9 / 65.4 | 42.8 / 40.9 / 72.9 | **38.6** / 37.5 / 66.1 |
-| Against legacy on the same trips: mean ratio, faster / slower | - | 0.933, 222 / 43 | 1.006, 15 / 29 | 0.932, 222 / 42 |
-| Ticks per trip: aim / click / flight / walk | 16.6 / 3.0 / 17.5 / 4.7 | 14.8 / 2.5 / 15.8 / 5.0 | 16.7 / 2.9 / 17.4 / 4.9 | 14.7 / 2.5 / 15.7 / 5.1 |
-| Teleports per trip (transmissions) / walks (blocks) | 2.80 (0.46) / 0.55 (1.7) | 2.70 (0.13) / 0.48 (2.9) | 2.79 (0.44) / 0.56 (1.7) | 2.69 (0.13) / 0.49 (3.0) |
+| Trip ticks mean / p50 / p95 | 42.5 / 40.3 / 71.2 | **38.7** / 37.9 / 65.7 | 42.5 / 40.9 / 71.9 | **38.4** / 37.5 / 63.2 |
+| Against legacy on the same trips: mean ratio, faster / slower | - | 0.934, 222 / 46 | 1.004, 18 / 25 | 0.929, 225 / 40 |
+| Ticks per trip: aim / click / flight / walk | 16.6 / 3.0 / 17.5 / 4.7 | 14.8 / 2.6 / 16.1 / 4.7 | 16.7 / 2.9 / 17.3 / 4.8 | 14.7 / 2.5 / 15.9 / 4.8 |
+| Teleports per trip (transmissions) / walks (blocks) | 2.81 (0.46) / 0.54 (1.7) | 2.73 (0.15) / 0.46 (2.8) | 2.79 (0.43) / 0.56 (1.7) | 2.71 (0.13) / 0.46 (2.8) |
 | Trips reaching the goal / unsafe landings | 100 % / 0 | 100 % / 0 | 100 % / 0 | 100 % / 0 |
-| Complete plans (partial / plans) | 94.9 % (19 / 375) | 95.9 % (15 / 369) | 94.9 % (19 / 376) | 96.2 % (14 / 369) |
-| Planner wall ms p50 / p95 / max | 29.3 / 400.1 / 400.8 | **7.4** / 250.1 / 250.3 | 28.5 / 400.1 / 401.3 | **8.0** / 250.1 / 250.6 |
-| Allocation per plan KiB p50 / p95 / max | 1023 / 5665 / 7032 | **28** / 975 / 1495 | 1037 / 5636 / 7070 | **28** / 966 / 1825 |
-| Nodes expanded p50 / p95 | 196 / 2751 | 201 / 4468 | 202 / 2813 | 205 / 4359 |
-| Cell reads p50 / p95 (thousands) | 1666 / 24519 | 519 / 16860 | 1813 / 25133 | 548 / 16357 |
+| Complete plans (partial / plans) | 94.9 % (19 / 375) | 95.9 % (15 / 369) | 95.2 % (18 / 376) | 96.2 % (14 / 369) |
+| Planner wall ms p50 / p95 / max | 28.9 / 400.0 / 400.7 | **8.9** / 250.1 / 250.3 | 28.6 / 400.0 / 400.7 | **8.6** / 250.1 / 250.4 |
+| Allocation per plan KiB p50 / p95 / max | 1023 / 5752 / 7032 | **28** / 982 / 1462 | 1035 / 5761 / 7160 | **27** / 973 / 1784 |
+| Nodes expanded p50 / p95 | 196 / 2807 | 206 / 4564 | 201 / 2889 | 226 / 4535 |
+| Cell reads p50 / p95 (thousands) | 1666 / 25610 | 506 / 16834 | 1761 / 25655 | 568 / 16809 |
 
-- Routes are 9 % faster (3.8 ticks per trip): less turning (turns are priced with the pre-turn during the flight),
-  fewer transmissions (0.46 → 0.13 per trip) and shorter flights; a few more blocks are walked where a walk saves a
-  hop. The weighted search loses nothing against an almost exhaustive one: weight 1 with a 5 s budget (`new-w1`) gave
-  38.7 ticks against 38.3 for the default in the same run.
+- Routes are 9–10 % faster (3.8 ticks per trip at variation 0, 4.1 at 0.5): less turning (turns are priced with the
+  pre-turn during the flight), fewer transmissions (0.46 → 0.15 per trip) and shorter flights; a few more blocks are
+  walked where a walk saves a hop. The weighted search loses nothing against an almost exhaustive one: weight 1 with
+  a 5 s budget (`new-w1`) gave 38.7 ticks against 38.3 for the default in the same run. The walk coast rule (see
+  Search) left the trip times unchanged (38.7 before and after).
 - The planner at af8ea95 allocated 6.2 MB per plan (p50; p95 63 MB, `-PbenchLabel=baseline-af8ea95`); the
   allocation-free helpers brought that search to 1.0 MB, the arena the new one to 28 KiB. The p95 is the arena
   growing during a large search (it keeps what it grew, up to its retain limit).
@@ -210,10 +212,10 @@ rewrite (`bench/LegacyPathPlanner.kt`: its algorithm with the allocation-free ra
   38.2 / 38.2 / 38.4 ticks per trip with 94.7 / 95.9 / 95.9 % complete plans.
 - Variation (coordinator's audit): the route noise raises the cost of every teleport edge on average, which makes the
   old heuristic relatively less greedy. In the new search the hop term of the heuristic grows by the mean noise
-  (`noiseCompensation`). Without that compensation variation 0.5 expanded p50 224 nodes against 206 at variation 0;
-  with it 199 (variation 1: 202) at the same 96.3 % complete plans. In the final run variation 0.5 and 0 need the same
-  effort (205 / 201 nodes p50, 14 / 15 partial plans). The old planner shows the effect only slightly (202 against
-  196 nodes p50, 19 partial plans in both).
+  (`noiseCompensation`). Paired per trip (first plan of each trip, same seeds), variation 0.5 expanded 5.4 % more
+  nodes than variation 0 without the compensation (geometric mean; `noise-before`) and 2 % fewer with it (`coast`),
+  with 14 against 15 partial first plans. The old planner shows the effect at 4.7 % more nodes and 17 against 18
+  partial first plans. The pooled medians in the table move by ±10 % between runs either way.
 - The first baseline (`baseline-af8ea95`) measured 45.7 ticks per trip for the old planner. The replay then learned
   two things the bot really does (it aims while the feet still coast after a walk; the plan's goal shot goes ahead
   right after a walk), which brings the same planner to 42.5. All comparisons above use the final replay.
@@ -246,9 +248,21 @@ The benchmark and the sim share the planner's assumptions about Hypixel; these n
   node (see the known gaps), which can make a plan longer or partial.
 - **Standing in a pit on the shulker.** Both planners find no plan from some cells right on a shulker inside a pit
   (`none` in the plan log; 2 of 38 plans in one sim run); the bot then recovers on its own. Not a regression.
+- **Walk time.** Walks are priced at sprint speed (about a block per tick at Speed 400) plus the start-up and the coast
+  to rest. In the sim the bot's walk phase took 3.4–6.4 ticks per cell: it turns the camera towards every next cell
+  and holds forward only within 30–50° of it, does not sprint on the last three cells and brakes at the end, at 10–14
+  fps. Walking was only 0.1–0.6 s of the 3.3–4.1 s of travel per kill there, but the planner likes walks more than
+  the bot's execution justifies. Check `walk t/cell` in the run report on Hypixel; if it stays above about 2, price
+  turns inside a walk and the slower last cells, in the search and in the benchmark replay alike.
+- **Walking at Speed 350+.** In the sim the run coasted about a block past a walk's last cell and overshot corners
+  by one to two blocks (two after a jump). The planner's coast rule looks one block ahead; a longer overshoot can
+  still reach an edge. Sneaking as soon as a walk ends before an etherwarp would let vanilla's edge protection stop
+  the coast (bot side).
 - **Bot side (follow-ups, not in this branch).** The target choice (`TargetScore` constants DIRECT 15, ETHER_HOP 18,
   PLAN_LATENCY 8 ticks) was sized for the old planner's plans and timing; the bot re-settles on a fresh aim after
-  every pre-turned teleport (about 3 ticks per hop) even when the pre-turned rotation would hit.
+  every pre-turned teleport (about 3 ticks per hop) even when the pre-turned rotation would hit. In a narrow shaft
+  the fall guard looped for about 100 s: each transmission up found an etherwarp target, but the player fell back
+  below the rim before the click.
 - **Sim limits.** The headless client runs at 10–12 fps with software rendering, so turns there take more ticks than
   on a real client, and a 300 s run has only about 19 kills: kill rates differ by several percent between identical
   runs. The sim shows that the bot works with the planner, not Hypixel's kill rate.
