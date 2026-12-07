@@ -691,7 +691,8 @@ internal class HideonleafRouteSearch(
 	 * Whether the feet come to rest on [node]: always after a teleport. On a walked cell forward is released and the run
 	 * coasts on about a block in its direction (further while it drops), so the cell beyond must hold the feet
 	 * ([coastHolds]), and along a diagonal both cells beside it as well. Teleports wait for that rest, and a walk ends
-	 * there; a cell the run would coast off is only walked through.
+	 * there; a cell the run would coast off is only walked through. In water the feet float instead of resting: walks
+	 * pass through it but never end in it.
 	 */
 	private fun comesToRest(node: Int): Boolean {
 		if (!moving[node] || parent[node] < 0) return true
@@ -700,6 +701,7 @@ internal class HideonleafRouteSearch(
 		val x = BlockPos.getX(cell)
 		val y = BlockPos.getY(cell)
 		val z = BlockPos.getZ(cell)
+		if (!dry(x, y, z)) return false
 		val dx = Integer.signum(x - BlockPos.getX(from))
 		val dz = Integer.signum(z - BlockPos.getZ(from))
 		if (!coastHolds(x + dx, y, z + dz)) return false
@@ -724,8 +726,8 @@ internal class HideonleafRouteSearch(
 	}
 
 	/**
-	 * Whether coasting feet that reach (x, y, z) stay up: a wall or a shulker stops them, or ground at most one block
-	 * lower catches them. An unknown cell counts as an edge.
+	 * Whether coasting feet that reach (x, y, z) stay up: a wall or a shulker stops them, or dry ground at most one
+	 * block lower catches them (in water they would float on). An unknown cell counts as an edge.
 	 */
 	private fun coastHolds(x: Int, y: Int, z: Int): Boolean {
 		val feet = cells.flags(x, y, z)
@@ -733,7 +735,8 @@ internal class HideonleafRouteSearch(
 		if ((feet or head) and UNKNOWN != 0) return false
 		if (feet and PASSABLE == 0 || head and PASSABLE == 0) return true
 		if (blocked.contains(BlockPos.asLong(x, y, z)) || blocked.contains(BlockPos.asLong(x, y + 1, z))) return true
-		return HideonleafRays.isStandable(cells, x, y, z) || HideonleafRays.isStandable(cells, x, y - 1, z)
+		return (HideonleafRays.isStandable(cells, x, y, z) && dry(x, y, z)) ||
+			(HideonleafRays.isStandable(cells, x, y - 1, z) && dry(x, y - 1, z))
 	}
 
 	/**

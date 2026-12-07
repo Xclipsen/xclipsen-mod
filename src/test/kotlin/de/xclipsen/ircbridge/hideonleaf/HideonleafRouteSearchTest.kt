@@ -156,11 +156,12 @@ class HideonleafRouteSearchTest {
 		}
 	}
 
-	/** Feet coasting into (x, y, z) stay up: a wall or a shulker stops them, or ground at most a block lower holds them. */
+	/** Feet coasting into (x, y, z) stay up: a wall or a shulker stops them, or dry ground at most a block lower holds them. */
 	private fun coastHolds(cells: WarpCells, request: HideonleafPlanRequest, x: Int, y: Int, z: Int): Boolean {
 		if (cells.flags(x, y, z) and WarpBlocks.PASSABLE == 0 || cells.flags(x, y + 1, z) and WarpBlocks.PASSABLE == 0) return true
 		if (request.blocked.contains(BlockPos.asLong(x, y, z)) || request.blocked.contains(BlockPos.asLong(x, y + 1, z))) return true
-		return HideonleafRays.isStandable(cells, x, y, z) || HideonleafRays.isStandable(cells, x, y - 1, z)
+		return (HideonleafRays.isStandable(cells, x, y, z) && HideonleafRays.isDry(cells, x, y, z)) ||
+			(HideonleafRays.isStandable(cells, x, y - 1, z) && HideonleafRays.isDry(cells, x, y - 1, z))
 	}
 
 	/** The banned-edge keys ([HideonleafPathPlanner.edgeKey]) of the plan's teleports. */
@@ -395,6 +396,39 @@ class HideonleafRouteSearchTest {
 		arena.end()
 		arena.begin()
 		arena.end()
+	}
+
+	/** Flat ground with a strip of water at feet level across x 11..12. */
+	private val wetStrip = WarpCells { x, y, _ ->
+		when {
+			y in 90..100 -> stone
+			y == 101 && x in 11..12 -> water
+			else -> air
+		}
+	}
+
+	@Test
+	fun `walks wade through water but never stop in it or coast into it`() {
+		// Walking only, the way over the strip leads through it.
+		val across = request(near(16, 0, 0.5), allowEther = false, allowAotv = false)
+		val acrossPlan = HideonleafPathPlanner.plan(across, wetStrip)
+		assertTrue(acrossPlan.complete, acrossPlan.note)
+		assertSafe(acrossPlan, wetStrip, across)
+		assertTrue(acrossPlan.steps.any { BlockPos.getX(it.to) in 11..12 }, "steps ${acrossPlan.steps.map { BlockPos.of(it.to) }}")
+		// A walk never ends in the water: the feet would float on.
+		val wet = request(near(11, 0, 0.5), allowEther = false, allowAotv = false)
+		val wetPlan = HideonleafPathPlanner.plan(wet, wetStrip)
+		assertFalse(wetPlan.complete, "ended in the water: ${wetPlan.steps.map { BlockPos.of(it.to) }}")
+		assertSafe(wetPlan, wetStrip, wet)
+		// Nor on the shore heading into it, where the run coasts on into the water: the shore cell is reached at rest.
+		val shore = request(near(10, 0, 0.5), allowAotv = false, cameraYaw = -90.0f, cameraPitch = 0.0f)
+		val shorePlan = HideonleafPathPlanner.plan(shore, wetStrip)
+		assertTrue(shorePlan.complete, shorePlan.note)
+		assertSafe(shorePlan, wetStrip, shore)
+		val last = shorePlan.steps.last()
+		val before = shorePlan.steps.getOrNull(shorePlan.steps.size - 2)?.to ?: START
+		assertEquals(BlockPos.asLong(10, 101, 0), last.to)
+		assertFalse(last.kind == HideonleafStepKind.WALK && BlockPos.getX(last.to) > BlockPos.getX(before), "walks on into the water from ${BlockPos.of(before)}")
 	}
 
 	private companion object {
