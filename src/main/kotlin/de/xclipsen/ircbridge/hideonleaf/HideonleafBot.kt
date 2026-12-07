@@ -5600,7 +5600,8 @@ object HideonleafBot {
 	/**
 	 * The shulker closed after this engagement handled a bullet: the rally failed from here (a returned bullet that went
 	 * through the shell and was not caught again closes it). The feet cell goes into [failedStands] so the next escape
-	 * for this spot picks another fight position, and the escape that led here is demoted in the escape cache. Not when
+	 * for this spot picks another fight position, and the escape that led here is evicted from the escape cache at once
+	 * ([HideonleafEscapeCache.forget]), so the spot is searched afresh instead of returning to this stand. Not when
 	 * another player was involved (a bullet of this engagement flew at them, or one stands within
 	 * [RALLY_OTHER_PLAYER_DISTANCE] of the shulker): then the player, not the spot, ended the rally.
 	 */
@@ -5624,11 +5625,11 @@ object HideonleafBot {
 		stands.addLast(feet)
 		while (stands.size > MAX_FAILED_STANDS) stands.removeFirst()
 		val escape = engagementEscape?.takeIf { engagementEscapeSpot == current.cell }
-		val demoted = escape?.let { HideonleafEscapeCache.fail(current.cell, it) }
+		val forgotten = escape?.let { HideonleafEscapeCache.forget(current.cell, it) }
 		HideonleafDebug.log {
 			"FIGHT rally failed at ${HideonleafDebug.cell(feet)} (${fightClicks - engagementStartClicks} clicks this engagement): " +
 				"next escape for ${HideonleafDebug.cell(current.cell)} avoids ${stands.size} failed stand(s)" +
-				if (escape != null) ", escape cache ${demoted ?: "had no entry"}" else ""
+				if (escape != null) ", escape cache ${forgotten ?: "had no entry"}" else ""
 		}
 	}
 
