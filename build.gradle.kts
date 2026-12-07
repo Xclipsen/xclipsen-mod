@@ -52,7 +52,8 @@ tasks.test {
 }
 
 // Offline Hideonleaf planner benchmark on a dumped Galatea terrain (docs/hideonleaf-planner.md); never part of `test`.
-// -PbenchCases, -PbenchPasses, -PbenchConfigs, -PbenchLabel and -PbenchTerrain are passed on to the benchmark.
+// -PbenchCases, -PbenchPasses, -PbenchConfigs, -PbenchLabel and -PbenchTerrain are passed on to the benchmark;
+// -PbenchJfr=<file> records a JFR profile of the benchmark JVM.
 tasks.register<Test>("plannerBenchmark") {
 	description = "Replays the Hideonleaf travel corpus with each planner and writes build/planner-benchmark/<label>/."
 	group = "verification"
@@ -63,6 +64,7 @@ tasks.register<Test>("plannerBenchmark") {
 	}
 	maxHeapSize = "1g"
 	outputs.upToDateWhen { false }
+	providers.gradleProperty("benchJfr").orNull?.let { jvmArgs("-XX:StartFlightRecording=filename=$it,settings=profile,dumponexit=true") }
 	mapOf(
 		"benchCases" to "hideonleaf.bench.cases",
 		"benchPasses" to "hideonleaf.bench.passes",

@@ -115,6 +115,20 @@ internal object WarpBlocks {
 	/** Any thread: the classification of an id returned by [id]. */
 	fun info(id: Int): WarpBlockInfo = infos.getOrNull(id) ?: UNKNOWN_INFO
 
+	/**
+	 * Offline tools only (the planner benchmark's terrain dump), never while a client classifies blocks: registers a
+	 * classification read back from a file under a fresh id, so dumped sections can be read through the same id table.
+	 */
+	fun register(info: WarpBlockInfo): Int {
+		if (nextId >= MAX_IDS) return SOLID_FALLBACK_ID
+		val id = nextId++
+		var table = infos
+		if (id >= table.size) table = table.copyOf(table.size * 2)
+		table[id] = info
+		infos = table
+		return id
+	}
+
 	fun flags(state: BlockState): Int = info(id(state)).flags
 
 	fun info(state: BlockState): WarpBlockInfo = info(id(state))

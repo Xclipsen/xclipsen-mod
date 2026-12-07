@@ -15,15 +15,20 @@ import kotlin.test.assertEquals
  * `build/planner-benchmark/<label>/`. Skipped when the terrain dump is missing.
  *
  * System properties: `hideonleaf.bench.terrain` (dump path), `.cases` (trips, default 120), `.passes` (default 3),
- * `.configs` (comma-separated names from [CONFIGS], default all), `.label` (output folder name).
+ * `.configs` (comma-separated names from [configs], default the first), `.label` (output folder name).
  */
 @Tag("benchmark")
 class PlannerBenchmark {
 	/** A planner and how the bot's request is adapted for it. */
 	internal class BenchConfig(val name: String, val planner: BenchPlanner, val adapt: (BenchExecutor) -> BenchRequestFactory = { it.botRequest })
 
+	private val current = BenchPlanner { request, cells -> HideonleafPathPlanner.plan(request, cells) }
+
 	private val configs: List<BenchConfig> = listOf(
-		BenchConfig("current", BenchPlanner { request, cells -> HideonleafPathPlanner.plan(request, cells) }),
+		BenchConfig("current", current),
+		// Experiments: the same planner nearly unbounded and with an unweighted heuristic (what better search alone gains).
+		BenchConfig("current-w1", current) { it.botRequest(budgetMs = 5_000L, heuristicWeight = 1.0) },
+		BenchConfig("current-w2-long", current) { it.botRequest(budgetMs = 5_000L) },
 	)
 
 	@Test
@@ -34,7 +39,7 @@ class PlannerBenchmark {
 		val caseCount = Integer.getInteger("hideonleaf.bench.cases", 120)
 		val passes = Integer.getInteger("hideonleaf.bench.passes", 3)
 		val wanted = System.getProperty("hideonleaf.bench.configs")?.split(',')?.map(String::trim)?.filter(String::isNotEmpty)
-		val selected = if (wanted.isNullOrEmpty()) configs else wanted.map { name -> configs.first { it.name == name } }
+		val selected = if (wanted.isNullOrEmpty()) configs.take(1) else wanted.map { name -> configs.first { it.name == name } }
 		val label = System.getProperty("hideonleaf.bench.label") ?: "bench-${System.currentTimeMillis() / 1000}"
 		val output = Path.of("build", "planner-benchmark", label)
 		Files.createDirectories(output)

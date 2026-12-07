@@ -3,6 +3,7 @@ package de.xclipsen.ircbridge.hideonleaf.bench
 import de.xclipsen.ircbridge.automation.WarpBlockInfo
 import de.xclipsen.ircbridge.automation.WarpBlocks
 import de.xclipsen.ircbridge.automation.WarpCells
+import de.xclipsen.ircbridge.hideonleaf.HideonleafSnapshotView
 import net.minecraft.core.BlockPos
 import net.minecraft.core.SectionPos
 import java.io.BufferedInputStream
@@ -14,8 +15,9 @@ import java.util.zip.GZIPInputStream
 
 /**
  * Galatea terrain from the testmod's terrain dump (`TerrainDump`, written by `scripts/sim-autotest.sh` with
- * `XCLIPSEN_SIM_DUMP_TERRAIN`), classified exactly like the bot's snapshot. Inside the dumped box missing sections are
- * air; outside it, and below the world, cells are unknown (like unloaded chunks in game).
+ * `XCLIPSEN_SIM_DUMP_TERRAIN`), classified exactly like the bot's snapshot and read through the bot's own
+ * [HideonleafSnapshotView]. Inside the dumped box missing sections are air; outside it, and below the world, cells are
+ * unknown (like unloaded chunks in game).
  */
 internal class BenchTerrain private constructor(
 	val minX: Int,
@@ -28,49 +30,39 @@ internal class BenchTerrain private constructor(
 	val landing: DoubleArray,
 	/** Ground blocks of the sim's spawn points (the shulker sits in the cell above). */
 	val spawns: LongArray,
-	private val infos: Array<WarpBlockInfo>,
 	private val sections: Map<Long, ShortArray>,
 ) {
 	val sectionCount: Int
 		get() = sections.size
 
-	/** A single-thread view with the same lookup path as the bot's `HideonleafSnapshotView`; counts cell reads. */
+	/** A single-thread view: the bot's [HideonleafSnapshotView] over these sections, counting cell reads. */
 	fun view(): View = View()
 
 	inner class View : WarpCells {
-		private var lastKey = Long.MIN_VALUE
-		private var lastSection: ShortArray? = null
+		private var view = HideonleafSnapshotView(sections, EMPTY, minY, maxY)
 
 		/** Cell reads since creation or the last [resetReads]. */
 		var reads = 0L
 			private set
 
+		/** Starts counting from zero with a fresh snapshot view (one per search, like the bot). */
 		fun resetReads() {
 			reads = 0L
+			view = HideonleafSnapshotView(sections, EMPTY, minY, maxY)
 		}
 
 		override fun info(x: Int, y: Int, z: Int): WarpBlockInfo {
 			reads++
-			if (y < minY) return WarpBlocks.UNKNOWN_INFO
-			if (y >= maxY) return AIR
-			if (x < minX || x > maxX || z < minZ || z > maxZ) return WarpBlocks.UNKNOWN_INFO
-			val key = SectionPos.asLong(x shr 4, y shr 4, z shr 4)
-			val section = if (key == lastKey) {
-				lastSection
-			} else {
-				val found = sections[key]
-				lastKey = key
-				lastSection = found
-				found
-			} ?: return AIR
-			return infos[section[((y and 15) shl 8) or ((z and 15) shl 4) or (x and 15)].toInt()]
+			return view.info(x, y, z)
 		}
 	}
 
 	companion object {
 		private const val MAGIC = 0x484C5444
 		private const val VERSION = 1
-		private val AIR: WarpBlockInfo = WarpBlocks.info(0)
+
+		/** All-air section marker (the snapshot's EMPTY_SECTION). */
+		private val EMPTY = ShortArray(0)
 
 		/** Default dump location, relative to the project directory. */
 		const val DEFAULT_PATH = "data/galatea-terrain.hltd"
@@ -95,13 +87,20 @@ internal class BenchTerrain private constructor(
 					WarpBlockInfo(flags, aotv, boxes, input.readUTF())
 				}
 				val count = input.readInt()
-				// Same map type as the bot's snapshot (boxed keys), so lookups cost the same.
+				// Same map type as the bot's snapshot; the dump's palette indices become WarpBlocks ids of this JVM.
+				val ids = IntArray(infos.size) { WarpBlocks.register(infos[it]) }
 				val sections = ConcurrentHashMap<Long, ShortArray>(count * 2)
 				repeat(count) {
 					val key = input.readLong()
-					sections[key] = ShortArray(4096) { input.readShort() }
+					sections[key] = ShortArray(4096) { ids[input.readShort().toInt()].toShort() }
 				}
-				return BenchTerrain(minX, maxX, minZ, maxZ, minY, maxY, landing, spawns, infos, sections)
+				// Inside the dumped box every section the dump left out is air (the snapshot's empty section).
+				for (sectionX in (minX shr 4)..(maxX shr 4)) {
+					for (sectionZ in (minZ shr 4)..(maxZ shr 4)) {
+						for (sectionY in (minY shr 4)..((maxY - 1) shr 4)) sections.putIfAbsent(SectionPos.asLong(sectionX, sectionY, sectionZ), EMPTY)
+					}
+				}
+				return BenchTerrain(minX, maxX, minZ, maxZ, minY, maxY, landing, spawns, sections)
 			}
 		}
 	}

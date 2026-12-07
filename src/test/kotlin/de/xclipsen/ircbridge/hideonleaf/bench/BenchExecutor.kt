@@ -96,7 +96,13 @@ internal class BenchExecutor(
 	private val threads = ManagementFactory.getThreadMXBean() as com.sun.management.ThreadMXBean
 
 	/** The request the bot builds (HideonleafBot.buildPlanRequest) with Hypixel's numbers for this benchmark. */
-	val botRequest = BenchRequestFactory { state ->
+	val botRequest: BenchRequestFactory = botRequest()
+
+	/** [botRequest] with another budget or heuristic weight (experiments). */
+	fun botRequest(
+		budgetMs: Long = HideonleafPlanRequest.DEFAULT_BUDGET_MS,
+		heuristicWeight: Double = HideonleafPlanRequest.DEFAULT_HEURISTIC_WEIGHT,
+	) = BenchRequestFactory { state ->
 		HideonleafPlanRequest(
 			state.id, state.start, state.x, state.y, state.z, state.goal, etherRange, aotvRange,
 			allowEther = true,
@@ -106,11 +112,13 @@ internal class BenchExecutor(
 			bannedEdges = state.banned,
 			etherwarpManaCost = ETHER_MANA,
 			transmissionManaCost = AOTV_MANA,
+			budgetMs = budgetMs,
 			mana = state.mana,
 			maxMana = timing.maxMana.toInt(),
 			manaRegenPerTick = timing.manaRegenPerTick,
 			manaReserve = ETHER_MANA,
 			routeSeed = state.routeSeed,
+			heuristicWeight = heuristicWeight,
 		)
 	}
 
