@@ -49,6 +49,9 @@ class HideonleafRouteSearchTest {
 	/** The flat ground cut by a trench across x 11..13 with nothing in it down to the void. */
 	private val trench = WarpCells { x, y, _ -> if (y in 90..100 && x !in 11..13) stone else air }
 
+	/** The flat ground with one bottomless 1×1 hole at x 1, z 0, beside the start. */
+	private val hole = WarpCells { x, y, z -> if (y in 90..100 && (x != 1 || z != 0)) stone else air }
+
 	private fun etherOnto(x: Int, z: Int) = HideonleafGoal(HideonleafGoal.Kind.ETHER_ONTO, x, 100, z, 0.0)
 
 	private fun near(x: Int, z: Int, radius: Double = 1.0) = HideonleafGoal(HideonleafGoal.Kind.NEAR, x, 101, z, radius)
@@ -118,7 +121,8 @@ class HideonleafRouteSearchTest {
 
 	/**
 	 * Walks stop (before a teleport or at the end) and turn only where the run, coasting about a block on in its
-	 * direction, stays on its feet; a walk that starts at rest may set off in any direction.
+	 * direction, stays on its feet, and cut no corner it would drift off; a walk that starts at rest may set off in any
+	 * direction.
 	 */
 	private fun assertCoastsSafely(plan: HideonleafPlan, cells: WarpCells, request: HideonleafPlanRequest) {
 		var from = request.start
@@ -134,6 +138,12 @@ class HideonleafRouteSearchTest {
 			val dz = Integer.signum(z - BlockPos.getZ(from))
 			val next = plan.steps.getOrNull(index + 1)
 			val where = "walk to $x,$y,$z heading $dx,$dz"
+			if (dx != 0 && dz != 0) {
+				val fromX = BlockPos.getX(from)
+				val fromY = BlockPos.getY(from)
+				val fromZ = BlockPos.getZ(from)
+				assertTrue(coastHolds(cells, request, fromX + dx, fromY, fromZ) && coastHolds(cells, request, fromX, fromY, fromZ + dz), "cuts a corner over an edge: $where")
+			}
 			if (next == null || next.kind != HideonleafStepKind.WALK) {
 				assertTrue(coastHolds(cells, request, x + dx, y, z + dz), "stops at an edge: $where")
 				if (dx != 0 && dz != 0) {
@@ -222,6 +232,20 @@ class HideonleafRouteSearchTest {
 		// On flat ground the same walk ends right on the cell.
 		val flatPlan = HideonleafPathPlanner.plan(request(near(10, 0, 0.5), allowEther = false, allowAotv = false), flat)
 		assertTrue(flatPlan.complete, flatPlan.note)
+	}
+
+	@Test
+	fun `a diagonal walk never cuts a corner over a drop`() {
+		// On flat ground the walk to (3, 3) sets off along the diagonal; with a hole at (1, 0) that first step would cut
+		// the hole's corner, and the run drifts into a corner it cuts, so the walk goes around it.
+		val request = request(near(3, 3, 0.5), allowEther = false, allowAotv = false)
+		val flatPlan = HideonleafPathPlanner.plan(request, flat)
+		assertTrue(flatPlan.complete, flatPlan.note)
+		assertEquals(BlockPos.asLong(1, 101, 1), flatPlan.steps.first().to)
+		val plan = HideonleafPathPlanner.plan(request, hole)
+		assertTrue(plan.complete, plan.note)
+		assertSafe(plan, hole, request)
+		assertTrue(plan.steps.first().to != BlockPos.asLong(1, 101, 1), "cut the hole's corner: ${plan.steps.map { BlockPos.of(it.to) }}")
 	}
 
 	@Test

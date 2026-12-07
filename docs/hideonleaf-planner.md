@@ -41,7 +41,9 @@ A* over standing cells in two modes:
   a walk start-up (dominance). At Speed 350 the run coasts on about a block after forward is released (further when
   it drops), so a cell whose next cell in the walk's direction is an edge (two or more blocks down, or unknown) is
   only walked through: no teleport starts there, and no walk turns or ends there. In the sim a walk that stopped at
-  a shaft's rim coasted in.
+  a shaft's rim coasted in. A diagonal step also needs ground (at most a block lower) under both cells it cuts past,
+  not only room for the body: the run drifts into a corner it cuts, more right after a turn or a drop. In the sim a
+  walk fell four blocks into such a corner.
 
 Each node is expanded in stages and re-queued with a larger key for the next stage, so the expensive edges of most
 nodes never run:

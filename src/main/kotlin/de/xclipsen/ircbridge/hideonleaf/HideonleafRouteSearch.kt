@@ -637,7 +637,7 @@ internal class HideonleafRouteSearch(
 			val nx = x + direction[0]
 			val nz = z + direction[1]
 			val diagonal = direction[0] != 0 && direction[1] != 0
-			if (diagonal && (!isOpen(x + direction[0], y, z) || !isOpen(x, y, z + direction[1]))) continue
+			if (diagonal && (!cornerHolds(x + direction[0], y, z) || !cornerHolds(x, y, z + direction[1]))) continue
 			if (standable(nx, y, nz)) {
 				walkEdge(node, nx, y, nz, y, originX, originZ)
 				continue
@@ -735,6 +735,12 @@ internal class HideonleafRouteSearch(
 		if (blocked.contains(BlockPos.asLong(x, y, z)) || blocked.contains(BlockPos.asLong(x, y + 1, z))) return true
 		return HideonleafRays.isStandable(cells, x, y, z) || HideonleafRays.isStandable(cells, x, y - 1, z)
 	}
+
+	/**
+	 * Whether a diagonal step may pass the corner cell (x, y, z): open for the body, and holding the feet
+	 * ([coastHolds]), since the run drifts into a corner it cuts (further right after a turn or a drop).
+	 */
+	private fun cornerHolds(x: Int, y: Int, z: Int): Boolean = isOpen(x, y, z) && coastHolds(x, y, z)
 
 	/** What a fan from [node] costs before its first click: its g, plus the coast to rest for a moving node. */
 	private fun fanBase(node: Int): Double = g[node] + if (moving[node]) WALK_REST else 0.0
