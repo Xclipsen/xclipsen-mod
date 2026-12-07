@@ -1,6 +1,7 @@
 package de.xclipsen.ircbridge.mixin
 
 import de.xclipsen.ircbridge.SilentDisconnectFeature
+import de.xclipsen.ircbridge.automation.AotvNoInteract
 import net.minecraft.client.Minecraft
 import net.minecraft.network.chat.Component
 import org.spongepowered.asm.mixin.Mixin
@@ -20,6 +21,17 @@ abstract class MinecraftClientMixin {
 		if (SilentDisconnectFeature.shouldDelayDisconnect(message)) {
 			ci.cancel()
 		}
+	}
+
+	// Automated AOTV clicks ignore entities under the crosshair (AotvNoInteract); the real result is restored afterwards.
+	@Inject(method = ["startUseItem()V"], at = [At("HEAD")])
+	private fun xclipsenBeforeStartUseItem(ci: CallbackInfo) {
+		AotvNoInteract.beforeUse((this as Any) as Minecraft)
+	}
+
+	@Inject(method = ["startUseItem()V"], at = [At("RETURN")])
+	private fun xclipsenAfterStartUseItem(ci: CallbackInfo) {
+		AotvNoInteract.afterUse((this as Any) as Minecraft)
 	}
 
 	@Inject(

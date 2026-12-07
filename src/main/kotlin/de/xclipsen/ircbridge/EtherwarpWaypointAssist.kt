@@ -1,6 +1,7 @@
 package de.xclipsen.ircbridge
 
 import de.xclipsen.ircbridge.automation.AotvItems
+import de.xclipsen.ircbridge.automation.AotvNoInteract
 import de.xclipsen.ircbridge.automation.AutomationInput
 import de.xclipsen.ircbridge.automation.EtherwarpRays
 import de.xclipsen.ircbridge.automation.HumanRotation
@@ -232,12 +233,16 @@ object EtherwarpWaypointAssist {
 			if (++aimAttempts >= MAX_AIM_ATTEMPTS) abort("the etherwarp would not land on the waypoint.")
 			return
 		}
-		// An open fence gate, button or lever under the crosshair would take the click instead of the AOTV.
-		WarpBlocks.useClickTaker(client.level, client.hitResult)?.let {
+		// An open fence gate, button or lever under the crosshair would take the click instead of the AOTV. Entities do not
+		// count: the AOTV click ignores them ([AotvNoInteract]) and uses the block behind.
+		WarpBlocks.useClickTaker(client.level, AotvNoInteract.effectiveHit(client.hitResult, player))?.let {
 			abort("the crosshair is on an interactable block ($it).")
 			return
 		}
-		if (!AutomationInput.clickUse(client) { hit -> WarpBlocks.useClickTaker(client.level, hit) }) return
+		val clicked = AutomationInput.clickUse(client) { hit ->
+			WarpBlocks.useClickTaker(client.level, AotvNoInteract.effectiveHit(hit, Minecraft.getInstance().player))
+		}
+		if (!clicked) return
 		lastResult = "clicked"
 		serverTeleports = 0
 		setState(State.WAIT_LANDING)
