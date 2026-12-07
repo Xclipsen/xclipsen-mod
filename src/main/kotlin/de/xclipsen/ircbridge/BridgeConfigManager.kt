@@ -3,6 +3,7 @@ package de.xclipsen.ircbridge
 import com.google.gson.Gson
 import com.google.gson.GsonBuilder
 import com.google.gson.JsonObject
+import de.xclipsen.ircbridge.hideonleaf.HideonleafMacroOptions
 import de.xclipsen.ircbridge.hideonleaf.HideonleafTargets
 import de.xclipsen.ircbridge.minigame.client.MinigameProgress
 import net.fabricmc.loader.api.FabricLoader
@@ -61,12 +62,14 @@ class BridgeConfigManager(
 				val merged = mergeConfig(settingsJson, accountJson)
 				val resetDraftWaypoints = merged.waypointFormatVersion != WAYPOINT_FORMAT_VERSION
 				val migratedLegacyPestEsp = migrateLegacyPestEsp(settingsJson, merged)
+				val migratedHideonleafMacro = migrateHideonleafMacroToggle(settingsJson, merged)
 				val normalized = normalized(merged)
-				if (resetDraftWaypoints || migratedLegacyPestEsp || Files.notExists(playerPath)) {
+				if (resetDraftWaypoints || migratedLegacyPestEsp || migratedHideonleafMacro || Files.notExists(playerPath)) {
 					writePlayerConfig(profileId, normalized)
 					writeSharedConfig(normalized)
 					if (resetDraftWaypoints) logger.info("Removed incompatible draft waypoint data")
 					if (migratedLegacyPestEsp) logger.info("Migrated legacy Pest ESP configuration")
+					if (migratedHideonleafMacro) logger.info("Migrated the Hideonleaf Macro toggle from the Hideonleaf Helper")
 				}
 				backupDaily()
 				normalized
@@ -156,6 +159,7 @@ class BridgeConfigManager(
 		}
 		val migratedConfig = GSON.fromJson(source, BridgeConfig::class.java)
 		migrateLegacyPestEsp(source, migratedConfig)
+		migrateHideonleafMacroToggle(source, migratedConfig)
 		val normalizedConfig = normalized(migratedConfig)
 		// Commit the shared schema last so an interrupted migration is retried safely.
 		writePlayerConfig(profileId, normalizedConfig)
@@ -254,6 +258,12 @@ class BridgeConfigManager(
 		return true
 	}
 
+	/** Sets the Hideonleaf Macro toggle of a config saved before the module existed; true when [source] lacked it. */
+	private fun migrateHideonleafMacroToggle(source: JsonObject, config: BridgeConfig): Boolean {
+		config.hideonleafMacroEnabled = hideonleafMacroEnabledFromLegacy(source) ?: return false
+		return true
+	}
+
 	private fun JsonObject.booleanOrDefault(field: String, fallback: Boolean): Boolean =
 		runCatching { get(field)?.asBoolean }.getOrNull() ?: fallback
 
@@ -331,6 +341,13 @@ class BridgeConfigManager(
 		value.hideonleafLostFightAlertSoundVolume = value.hideonleafLostFightAlertSoundVolume.coerceIn(0.0f, 2.0f)
 		value.hideonleafLostFightAlertSoundPitch = value.hideonleafLostFightAlertSoundPitch.coerceIn(0.1f, 2.0f)
 		value.hideonleafSpawnPoints = HideonleafTargets.normalize(value.hideonleafSpawnPoints)
+		value.hideonleafMacroVariationPercent = value.hideonleafMacroVariationPercent.coerceIn(0, HideonleafMacroOptions.MAX_VARIATION_PERCENT)
+		value.hideonleafMacroLookSpeedPercent = value.hideonleafMacroLookSpeedPercent
+			.coerceIn(HideonleafMacroOptions.MIN_LOOK_SPEED_PERCENT, HideonleafMacroOptions.MAX_LOOK_SPEED_PERCENT)
+		value.hideonleafMacroMaxRuntimeMinutes = value.hideonleafMacroMaxRuntimeMinutes.coerceIn(0, HideonleafMacroOptions.MAX_RUNTIME_LIMIT_MINUTES)
+		value.hideonleafMacroFailsafeAlertSoundId = SoundCatalog.normalizeSoundId(value.hideonleafMacroFailsafeAlertSoundId)
+		value.hideonleafMacroFailsafeAlertSoundVolume = value.hideonleafMacroFailsafeAlertSoundVolume.takeIf(Float::isFinite)?.coerceIn(0.0f, 2.0f) ?: 1.0f
+		value.hideonleafMacroFailsafeAlertSoundPitch = value.hideonleafMacroFailsafeAlertSoundPitch.takeIf(Float::isFinite)?.coerceIn(0.1f, 2.0f) ?: 1.0f
 		value.purpleTerracottaHighlightColorHex = normalizedHexColor(value.purpleTerracottaHighlightColorHex, "#B06CFF")
 		value.duplicoEspModuleEnabled = normalizedBoolean(value.duplicoEspModuleEnabled)
 		value.hideyhoEspModuleEnabled = normalizedBoolean(value.hideyhoEspModuleEnabled)
@@ -700,6 +717,15 @@ private fun isLoopbackHost(host: String): Boolean =
 	host == "localhost" || host == "::1" || host.split('.').let { parts ->
 		parts.size == 4 && parts[0] == "127" && parts.all { part -> part.toIntOrNull() in 0..255 }
 	}
+
+/**
+ * The Hideonleaf Macro toggle for shared settings saved before the module existed, or null when [settings] already
+ * have it. The macro used to be part of the Hideonleaf Helper, so it starts enabled exactly when the helper was.
+ */
+internal fun hideonleafMacroEnabledFromLegacy(settings: JsonObject): Boolean? {
+	if (settings.has("hideonleafMacroEnabled")) return null
+	return runCatching { settings.get("hideonleafHelperEnabled")?.asBoolean }.getOrNull() ?: false
+}
 
 fun isValidIrcAuthToken(value: String): Boolean =
 	value.isNotBlank() && value.length <= 512 && value.none { it.isISOControl() }

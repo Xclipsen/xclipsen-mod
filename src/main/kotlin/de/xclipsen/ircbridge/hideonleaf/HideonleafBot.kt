@@ -46,7 +46,7 @@ import kotlin.math.sqrt
 import kotlin.random.Random
 
 /**
- * Automatic Hideonleaf bot for Galatea, part of the Hideonleaf Helper module. Drives the player only through genuine
+ * Automatic Hideonleaf bot for Galatea, the Hideonleaf Macro module. Drives the player only through genuine
  * client input (KeyMapping overrides, camera rotation, the use-key click and hotbar keys).
  *
  * Per visible Hideonleaf: etherwarp straight onto the block under it when that is a valid target from here, otherwise
@@ -442,8 +442,8 @@ object HideonleafBot {
 		}
 		HideonleafRunStats.tick(statsPhase(), player.hasEffect(MobEffects.LEVITATION), waitingForMana, target?.cell ?: EtherwarpRays.NONE)
 		val config = XclipsenIrcBridgeClient.instance?.config()
-		if (config == null || !config.hideonleafHelperEnabled) {
-			stop("Hideonleaf Helper disabled")
+		if (config == null || !HideonleafMacroOptions.moduleEnabled) {
+			stop("Hideonleaf Macro module disabled")
 			return
 		}
 		val screen = client.gui.screen()
@@ -742,7 +742,7 @@ object HideonleafBot {
 		fallPeakY = Double.NaN
 		fallLastY = Double.NaN
 		val config = XclipsenIrcBridgeClient.instance?.config() ?: return fail("config unavailable")
-		if (!config.hideonleafHelperEnabled) return fail("enable the Hideonleaf Helper module first")
+		if (!HideonleafMacroOptions.moduleEnabled) return fail("enable the Hideonleaf Macro module first")
 		val island = LocationTracker.currentIsland
 		val startMode = HideonleafGalateaTravel.startMode(
 			island, LocationTracker.isOnHypixelSkyBlock, isDevWorld(), HideonleafMacroOptions.autoWarpToGalatea,

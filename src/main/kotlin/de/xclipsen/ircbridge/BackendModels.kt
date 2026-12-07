@@ -1,5 +1,6 @@
 package de.xclipsen.ircbridge
 
+import de.xclipsen.ircbridge.hideonleaf.HideonleafMacroOptions
 import de.xclipsen.ircbridge.minigame.client.MinigameProgress
 
 class BackendLinkCompleteRequest {
@@ -91,7 +92,21 @@ class BridgeConfig {
 	@JvmField var hideonleafLostFightAlertSoundId: String = "minecraft:block.note_block.pling"
 	@JvmField var hideonleafLostFightAlertSoundVolume: Float = 1.0f
 	@JvmField var hideonleafLostFightAlertSoundPitch: Float = 1.5f
+	/** Draws the Hideonleaf macro's planned route; part of the Hideonleaf Macro module (JSON name kept from the bot). */
 	@JvmField var hideonleafBotShowPath: Boolean = true
+	@JvmField var hideonleafMacroEnabled: Boolean = false
+	@JvmField var hideonleafMacroAutoWarpToGalatea: Boolean = true
+	@JvmField var hideonleafMacroLobbyHopping: Boolean = true
+	@JvmField var hideonleafMacroVariationPercent: Int = 50
+	@JvmField var hideonleafMacroLookSpeedPercent: Int = 100
+	@JvmField var hideonleafMacroLookAround: Boolean = true
+	@JvmField var hideonleafMacroInterceptBullets: Boolean = true
+	/** 0 runs the macro until it is stopped; otherwise it stops itself after this many minutes. */
+	@JvmField var hideonleafMacroMaxRuntimeMinutes: Int = 0
+	@JvmField var hideonleafMacroFailsafeAlertEnabled: Boolean = true
+	@JvmField var hideonleafMacroFailsafeAlertSoundId: String = HideonleafMacroOptions.DEFAULT_FAILSAFE_SOUND_ID
+	@JvmField var hideonleafMacroFailsafeAlertSoundVolume: Float = 1.0f
+	@JvmField var hideonleafMacroFailsafeAlertSoundPitch: Float = 1.0f
 	/** Learned Hideonleaf spawn points as "x,y,z", shared by every account. */
 	@JvmField var hideonleafSpawnPoints: MutableList<String> = mutableListOf()
 	@JvmField var shardTrackerEnabled: Boolean = true
@@ -380,6 +395,18 @@ class BridgeConfig {
 		it.hideonleafLostFightAlertSoundVolume = hideonleafLostFightAlertSoundVolume
 		it.hideonleafLostFightAlertSoundPitch = hideonleafLostFightAlertSoundPitch
 		it.hideonleafBotShowPath = hideonleafBotShowPath
+		it.hideonleafMacroEnabled = hideonleafMacroEnabled
+		it.hideonleafMacroAutoWarpToGalatea = hideonleafMacroAutoWarpToGalatea
+		it.hideonleafMacroLobbyHopping = hideonleafMacroLobbyHopping
+		it.hideonleafMacroVariationPercent = hideonleafMacroVariationPercent
+		it.hideonleafMacroLookSpeedPercent = hideonleafMacroLookSpeedPercent
+		it.hideonleafMacroLookAround = hideonleafMacroLookAround
+		it.hideonleafMacroInterceptBullets = hideonleafMacroInterceptBullets
+		it.hideonleafMacroMaxRuntimeMinutes = hideonleafMacroMaxRuntimeMinutes
+		it.hideonleafMacroFailsafeAlertEnabled = hideonleafMacroFailsafeAlertEnabled
+		it.hideonleafMacroFailsafeAlertSoundId = hideonleafMacroFailsafeAlertSoundId
+		it.hideonleafMacroFailsafeAlertSoundVolume = hideonleafMacroFailsafeAlertSoundVolume
+		it.hideonleafMacroFailsafeAlertSoundPitch = hideonleafMacroFailsafeAlertSoundPitch
 		it.hideonleafSpawnPoints = hideonleafSpawnPoints.toMutableList()
 		it.shardTrackerEnabled = shardTrackerEnabled
 		it.purpleTerracottaHighlightModuleEnabled = purpleTerracottaHighlightModuleEnabled
