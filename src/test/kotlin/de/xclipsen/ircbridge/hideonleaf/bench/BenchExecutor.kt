@@ -39,6 +39,9 @@ internal class BenchRequestState(
 	val banned: LongOpenHashSet,
 	val mana: Int,
 	val routeSeed: Long,
+	/** Camera rotation when the plan is requested. */
+	val cameraYaw: Float,
+	val cameraPitch: Float,
 )
 
 internal fun interface BenchRequestFactory {
@@ -74,6 +77,11 @@ internal class TripResult(
 	val manaWaitTicks: Double,
 	val planningTicks: Double,
 	val partialPlans: Int,
+	/** Where the ticks went: camera turn, rest and sneak before clicks; click settles; teleport flights; walk runs. */
+	val aimTicks: Double,
+	val clickTicks: Double,
+	val flightTicks: Double,
+	val walkTicks: Double,
 )
 
 /**
@@ -98,10 +106,11 @@ internal class BenchExecutor(
 	/** The request the bot builds (HideonleafBot.buildPlanRequest) with Hypixel's numbers for this benchmark. */
 	val botRequest: BenchRequestFactory = botRequest()
 
-	/** [botRequest] with another budget or heuristic weight (experiments). */
+	/** [botRequest] with another budget, heuristic weight or macro variation (experiments). */
 	fun botRequest(
 		budgetMs: Long = HideonleafPlanRequest.DEFAULT_BUDGET_MS,
 		heuristicWeight: Double = HideonleafPlanRequest.DEFAULT_HEURISTIC_WEIGHT,
+		variation: Double = 0.0,
 	) = BenchRequestFactory { state ->
 		HideonleafPlanRequest(
 			state.id, state.start, state.x, state.y, state.z, state.goal, etherRange, aotvRange,
@@ -118,7 +127,11 @@ internal class BenchExecutor(
 			manaRegenPerTick = timing.manaRegenPerTick,
 			manaReserve = ETHER_MANA,
 			routeSeed = state.routeSeed,
+			routeVariation = variation,
 			heuristicWeight = heuristicWeight,
+			cameraYaw = state.cameraYaw,
+			cameraPitch = state.cameraPitch,
+			movementSpeed = timing.movementSpeed,
 		)
 	}
 
@@ -191,6 +204,10 @@ internal class BenchExecutor(
 		private var manaWait = 0.0
 		private var planning = 0.0
 		private var partials = 0
+		private var aimTicks = 0.0
+		private var clickTicks = 0.0
+		private var flightTicks = 0.0
+		private var walkTicks = 0.0
 		private var stepFrom = EtherwarpRays.NONE
 
 		fun run(): TripResult {
@@ -203,7 +220,7 @@ internal class BenchExecutor(
 				settlePreTurn()
 				val request = factory.create(
 					BenchRequestState(
-						++planId, cell, x, y, z, goal, case.blocked, LongOpenHashSet(banned), mana(now).toInt(), random.nextLong(),
+						++planId, cell, x, y, z, goal, case.blocked, LongOpenHashSet(banned), mana(now).toInt(), random.nextLong(), yaw, pitch,
 					),
 				)
 				val sample = measure(planner, request)
@@ -239,8 +256,10 @@ internal class BenchExecutor(
 					if (reachedGoal()) return GOAL
 					continue
 				}
-				// The bot checks the direct etherwarp at rest before every hop (executeNextStep / directPending).
-				if (tryDirect()) return GOAL
+				// The bot checks the direct etherwarp at rest before every hop (executeNextStep / directPending); right after
+				// a walk the plan's own goal shot goes ahead without waiting for the rest first.
+				val goalShot = etherOnto && step.kind == HideonleafStepKind.ETHER && step.target == goalGround
+				if ((!goalShot || now >= restAt) && tryDirect()) return GOAL
 				val outcome = teleport(step, steps.getOrNull(index + 1))
 				if (outcome != CONTINUE) return outcome
 				if (reachedGoal()) return GOAL
@@ -290,8 +309,10 @@ internal class BenchExecutor(
 			val aimTime = max(now, restAt)
 			var ready = turnDone(aim[0], aim[1], aimTime)
 			if (!carrySneak) ready = max(ready, aimTime + timing.sneakTicks)
+			aimTicks += ready - now
 			ready = waitMana(ready, ETHER_MANA)
 			val click = ready + timing.etherClickTicks
+			clickTicks += timing.etherClickTicks
 			spend(click, ETHER_MANA)
 			yaw = aim[0]
 			pitch = aim[1]
@@ -299,6 +320,7 @@ internal class BenchExecutor(
 			ethers++
 			directs++
 			now = click + timing.teleportLatency + timing.groundTicks
+			flightTicks += timing.teleportLatency + timing.groundTicks
 			val landing = EtherwarpRays.etherwarpLanding(cells, goalGround)
 			moveToCell(landing)
 			return true
@@ -309,7 +331,8 @@ internal class BenchExecutor(
 		private fun teleport(step: HideonleafStep, next: HideonleafStep?): Int {
 			val ether = step.kind == HideonleafStepKind.ETHER
 			val aimSeed = random.nextLong() or 1L
-			var aimTime = max(now, restAt)
+			// The bot aims (and turns the camera) while the feet still coast after a walk; only the click waits for rest.
+			var aimTime = now
 			var aim = computeAim(step, aimSeed)
 			if (aim == null) {
 				// correctIntoFromCell: step back into the planned from-cell with sneaking WASD, then aim again.
@@ -319,7 +342,7 @@ internal class BenchExecutor(
 					val dz = BlockPos.getZ(from) + 0.5 - z
 					val horizontal = sqrt(dx * dx + dz * dz)
 					if (horizontal in CORRECT_DONE_RADIUS..CORRECT_MAX_DISTANCE && abs(BlockPos.getY(from) - y) <= 1.5) {
-						aimTime += timing.correctBaseTicks + horizontal * timing.correctTicksPerBlock
+						aimTime = max(aimTime, restAt) + timing.correctBaseTicks + horizontal * timing.correctTicksPerBlock
 						now = aimTime
 						moveToCell(from)
 						aim = computeAim(step, aimSeed)
@@ -328,16 +351,18 @@ internal class BenchExecutor(
 			}
 			if (aim == null) {
 				aimFailures++
-				now = aimTime + BenchTiming.MAX_AIM_ATTEMPTS * timing.aimAttemptTicks
+				now = max(aimTime, restAt) + BenchTiming.MAX_AIM_ATTEMPTS * timing.aimAttemptTicks
 				carrySneak = false
 				recordEdgeFailure(step)
 				return REPLAN
 			}
 			val cost = if (ether) ETHER_MANA else AOTV_MANA
-			var ready = turnDone(aim[0], aim[1], aimTime)
+			var ready = max(turnDone(aim[0], aim[1], aimTime), restAt)
 			if (ether && !carrySneak) ready = max(ready, aimTime + timing.sneakTicks)
+			aimTicks += ready - aimTime
 			ready = waitMana(ready, cost)
 			val click = ready + if (ether) timing.etherClickTicks else timing.aotvClickTicks
+			clickTicks += click - ready
 			spend(click, cost)
 			yaw = aim[0]
 			pitch = aim[1]
@@ -357,6 +382,7 @@ internal class BenchExecutor(
 				}
 				val landing = EtherwarpRays.etherwarpLanding(cells, hit)
 				now = click + timing.teleportLatency + timing.groundTicks
+				flightTicks += timing.teleportLatency + timing.groundTicks
 				moveToCell(landing)
 				if (hit == goalGround && etherOnto) return GOAL
 				preTurn(click, next, step)
@@ -390,6 +416,7 @@ internal class BenchExecutor(
 				val feet = HideonleafRays.feetY(cells, landingCell)
 				val fall = predicted[1] - feet
 				now = click + timing.teleportLatency + timing.fallTicks(fall) + timing.groundTicks
+				flightTicks += timing.teleportLatency + timing.fallTicks(fall) + timing.groundTicks
 				x = predicted[0]
 				y = feet
 				z = predicted[2]
@@ -494,6 +521,7 @@ internal class BenchExecutor(
 
 		/** Walk run over steps [from] until [until]; false when a walked cell is unsafe. */
 		private fun walk(steps: List<HideonleafStep>, from: Int, until: Int): Boolean {
+			val walkStart = now
 			var length = 0.0
 			var ups = 0
 			var drops = 0
@@ -528,6 +556,7 @@ internal class BenchExecutor(
 			}
 			val run = timing.walk(length)
 			now += run[0] + ups * timing.jumpTicks + drops * timing.dropTicksPerBlock
+			walkTicks += now - walkStart
 			restAt = now + run[1]
 			walks++
 			walkBlocks += length
@@ -580,7 +609,7 @@ internal class BenchExecutor(
 
 		private fun finish(success: Boolean, failure: String): TripResult = TripResult(
 			case, success, failure, now, firstPlanTicks, samples, teleports, ethers, transmissions, directs, walks, walkBlocks,
-			aimFailures, offPlan, unsafe, manaWait, planning, partials,
+			aimFailures, offPlan, unsafe, manaWait, planning, partials, aimTicks, clickTicks, flightTicks, walkTicks,
 		)
 	}
 

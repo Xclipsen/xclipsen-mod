@@ -1547,6 +1547,10 @@ object HideonleafBot {
 			heuristicWeight = heuristicWeight,
 			// Read here on the client thread: the planner thread only sees the request.
 			routeVariation = HideonleafVariation.current(),
+			// The first hop's camera turn starts here; walks are priced at the real movement speed.
+			cameraYaw = player.yRot,
+			cameraPitch = player.xRot,
+			movementSpeed = movementSpeed(player),
 		)
 	}
 

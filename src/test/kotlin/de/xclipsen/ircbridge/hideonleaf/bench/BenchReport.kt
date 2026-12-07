@@ -58,6 +58,12 @@ internal object BenchReport {
 			out.appendLine(
 				"   failures per 100 trips: aim ${f(100.0 * trips.sumOf { it.aimFailures } / trips.size)}  off-plan landing ${f(100.0 * trips.sumOf { it.offPlanLandings } / trips.size)}",
 			)
+			val other = done.map { it.ticks - it.aimTicks - it.clickTicks - it.flightTicks - it.walkTicks - it.planningTicks - it.manaWaitTicks }
+			out.appendLine(
+				"   ticks per trip: aim ${f(mean(done.map { it.aimTicks }))}  click ${f(mean(done.map { it.clickTicks }))}  " +
+					"flight ${f(mean(done.map { it.flightTicks }))}  walk ${f(mean(done.map { it.walkTicks }))}  planning ${f(mean(done.map { it.planningTicks }))}  " +
+					"mana ${f(mean(done.map { it.manaWaitTicks }))}  other ${f(mean(other))}",
+			)
 			val wall = plans.map { it.wallNs / 1.0E6 }
 			val cpu = plans.map { it.cpuNs / 1.0E6 }
 			val alloc = plans.map { it.allocatedBytes / 1024.0 }
@@ -114,14 +120,14 @@ internal object BenchReport {
 	}
 
 	fun plansCsv(rows: List<BenchRow>, out: Writer) {
-		out.appendLine("pass,case,config,call,wall_ms,cpu_ms,alloc_kib,expanded,cell_reads,complete,steps,ticks,note")
+		out.appendLine("pass,case,config,call,wall_ms,cpu_ms,alloc_kib,expanded,cell_reads,complete,steps,ticks,vantages,vantage_ms,note")
 		for (row in rows) {
 			row.trip.plans.forEachIndexed { call, sample ->
 				out.appendLine(
 					listOf(
 						row.pass, row.trip.case.index, row.config, call, f(sample.wallNs / 1.0E6, 3), f(sample.cpuNs / 1.0E6, 3),
 						f(sample.allocatedBytes / 1024.0, 1), sample.plan.expanded, sample.cellReads, sample.plan.complete, sample.plan.steps.size,
-						f(sample.plan.ticks, 2), sample.plan.note.replace(',', ';'),
+						f(sample.plan.ticks, 2), sample.plan.vantages, sample.plan.vantageMs, sample.plan.note.replace(',', ';'),
 					).joinToString(","),
 				)
 			}
