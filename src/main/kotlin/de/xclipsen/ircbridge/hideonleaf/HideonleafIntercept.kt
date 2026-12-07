@@ -1,6 +1,8 @@
 package de.xclipsen.ircbridge.hideonleaf
 
+import kotlin.math.PI
 import kotlin.math.abs
+import kotlin.math.atan2
 import kotlin.math.cos
 import kotlin.math.sin
 import kotlin.math.sqrt
@@ -456,6 +458,46 @@ internal object HideonleafIntercept {
 			return Plan(null, sx, sz, k)
 		}
 		return Plan("no reachable point within $horizon ticks", Double.NaN, Double.NaN, -1)
+	}
+
+	/**
+	 * Where to stand to deflect the bullets the shulker throws at another player: beside them, on the side we come from
+	 * ([side], +1 counter-clockwise from them seen from above in x/z, -1 clockwise), so every bullet flying to them passes
+	 * within click reach. [ShadowStep] is the next point of the walk there around the shulker centre ([cx], [cz]): on a
+	 * circle of the other player's horizontal distance plus [radialExtra] (kept within [minRadius]..[maxRadius]), at most
+	 * [maxStepDegrees] of arc ahead of our bearing (a chord that short stays outside the shulker limit), and [ShadowStep.last]
+	 * once it is the stand point itself, [sideOffset] blocks of arc beside the other player.
+	 */
+	fun shadowStep(
+		feetX: Double, feetZ: Double,
+		cx: Double, cz: Double,
+		ox: Double, oz: Double,
+		side: Int,
+		minRadius: Double, maxRadius: Double, radialExtra: Double, sideOffset: Double, maxStepDegrees: Double,
+	): ShadowStep {
+		val otherRadius = sqrt((ox - cx) * (ox - cx) + (oz - cz) * (oz - cz))
+		val radius = (otherRadius + radialExtra).coerceIn(minRadius, maxRadius)
+		val goal = atan2(oz - cz, ox - cx) + side * (sideOffset / radius)
+		val ours = atan2(feetZ - cz, feetX - cx)
+		val delta = wrapRadians(goal - ours)
+		val step = Math.toRadians(maxStepDegrees)
+		val last = abs(delta) <= step
+		val bearing = if (last) goal else ours + (if (delta > 0.0) step else -step)
+		return ShadowStep(cx + cos(bearing) * radius, cz + sin(bearing) * radius, last, radius)
+	}
+
+	/** A point of the walk to beside the other player ([shadowStep]); [last]: the stand point itself. */
+	class ShadowStep(val x: Double, val z: Double, val last: Boolean, val radius: Double)
+
+	/** The side of the other player at ([ox], [oz]) we stand on ([shadowStep]): the one our feet are on now, seen from the shulker. */
+	fun shadowSide(feetX: Double, feetZ: Double, cx: Double, cz: Double, ox: Double, oz: Double): Int =
+		if (wrapRadians(atan2(feetZ - cz, feetX - cx) - atan2(oz - cz, ox - cx)) >= 0.0) 1 else -1
+
+	private fun wrapRadians(angle: Double): Double {
+		var a = angle % (2.0 * PI)
+		if (a > PI) a -= 2.0 * PI
+		if (a <= -PI) a += 2.0 * PI
+		return a
 	}
 
 	/** Horizontal distance from ([px], [pz]) to the segment ([ax], [az])–([bx], [bz]). */

@@ -366,6 +366,16 @@ object HideonleafBot {
 	private var interceptMisses = 0
 	/** A chase ended inside [FIGHT_RETREAT_START]: the sneaking step back runs once, when no bullet is near. */
 	private var interceptRetreatPending = false
+	/**
+	 * The player (entity id) the shulker shoots at instead of us, whom the bot walks to stand beside ([tickFightShadow]),
+	 * or -1; the side of them it stands on ([HideonleafIntercept.shadowSide]) and when the walk began. [shadowBlocked]:
+	 * a walk there failed in this fight (an unsafe line, a stall, too slow) and is not tried again.
+	 */
+	private var shadowPlayerId = -1
+	private var shadowSide = 1
+	private var shadowStartTick = 0L
+	private var shadowArrived = false
+	private var shadowBlocked = false
 
 	// Fight approach: walk from a far escape landing to about [FIGHT_APPROACH_TARGET] before the first bullet.
 	private enum class ApproachPhase { PENDING, WALKING, PATH, DONE }
@@ -4741,8 +4751,10 @@ object HideonleafBot {
 					" +${HideonleafDebug.tick - fightStartTick}t"
 			}
 			if (plan.problem != null) {
-				// Not chased (yet): it stays a candidate, a later tick of its flight may be reachable.
+				// Not chased (yet): it stays a candidate, a later tick of its flight may be reachable. Its next throws will
+				// not be either while the other player stands on another side: go and stand beside them.
 				HideonleafDebug.throttled("foreignPlan") { text() }
+				maybeBeginShadow(player, current, to, center)
 				continue
 			}
 			HideonleafDebug.log { text() }
@@ -4780,6 +4792,10 @@ object HideonleafBot {
 	private fun tickFightIntercept(player: LocalPlayer, current: Target, eye: Vec3, chase: ShulkerBullet?) {
 		val horizontal = horizontalDistance(player.x, player.z, current)
 		if (chase == null) {
+			if (shadowPlayerId != -1) {
+				tickFightShadow(player, current, eye, horizontal)
+				return
+			}
 			maybeRetreatAfterIntercept(player, eye, horizontal)
 			return
 		}
@@ -4794,8 +4810,19 @@ object HideonleafBot {
 			return
 		}
 		interceptMisses = 0
-		val dx = plan.x - player.x
-		val dz = plan.z - player.z
+		walkInFight(player, current, plan.x, plan.z, horizontal, "intercept ${chase.id}") {
+			"bullet in ${plan.ticks}t eye=${HideonleafDebug.d2(eye.distanceTo(chase.boundingBox.center))}"
+		}?.let { endIntercept(player, current, it) }
+	}
+
+	/**
+	 * One tick of a fight walk to ([x], [z]): a chase to its stand point ([tickFightIntercept]) or the walk to beside a
+	 * player the shulker shoots at ([tickFightShadow]). Returns why the walk must end (an unsafe line, a ledge before the
+	 * point, a stall), or null while it walks or stands. [label] and [detail] only go into the debug log.
+	 */
+	private fun walkInFight(player: LocalPlayer, current: Target, x: Double, z: Double, horizontal: Double, label: String, detail: () -> String): String? {
+		val dx = x - player.x
+		val dz = z - player.z
 		val remaining = sqrt(dx * dx + dz * dz)
 		val motion = player.deltaMovement
 		val velocity = motion.horizontalDistance()
@@ -4827,13 +4854,13 @@ object HideonleafBot {
 			}
 			holdIntercept()
 			HideonleafDebug.throttled("fightIntercept", 4) {
-				"FIGHT intercept ${chase.id} waiting ${HideonleafDebug.d2(remaining)} from the stand point " +
+				"FIGHT $label waiting ${HideonleafDebug.d2(remaining)} from the stand point " +
 					"(${if (atLimit) "shulker limit" else if (interceptStopped) "stopped" else "there"}), " +
-					"bullet in ${plan.ticks}t, ${HideonleafDebug.d2(horizontal)} from the shulker v=${HideonleafDebug.d2(velocity)}"
+					"${detail()}, ${HideonleafDebug.d2(horizontal)} from the shulker v=${HideonleafDebug.d2(velocity)}"
 			}
-			return
+			return null
 		}
-		val level = Minecraft.getInstance().level ?: return
+		val level = Minecraft.getInstance().level ?: return null
 		val cells = EtherwarpRays.levelCells(level)
 		val line = HideonleafApproachLine.check(
 			cells, player.x, player.z, BlockPos.getY(feetCell(player)), dx / remaining, dz / remaining,
@@ -4845,10 +4872,7 @@ object HideonleafBot {
 			interceptKeys && velocity < FIGHT_INTERCEPT_STALL_VELOCITY && ++interceptStall > FIGHT_INTERCEPT_STALL_TICKS -> "stalled"
 			else -> null
 		}
-		if (why != null) {
-			endIntercept(player, current, why)
-			return
-		}
+		if (why != null) return why
 		if (velocity >= FIGHT_INTERCEPT_STALL_VELOCITY) interceptStall = 0
 		// A ledge in the coast margin or a drop near the feet: sneak from here on, the sneak's edge protection stops it.
 		if (line.ledgeAt.isFinite() || HideonleafEdgeGuard.dropWithin(cells, player.x, player.y, player.z, FIGHT_EDGE_GUARD_RADIUS)) interceptSneak = true
@@ -4859,7 +4883,7 @@ object HideonleafBot {
 		if (interceptStopped && !interceptSneak && remaining > FIGHT_INTERCEPT_UNSNEAK_RADIUS) {
 			interceptStopped = false
 			HideonleafDebug.log {
-				"FIGHT intercept ${chase.id} walks on at full speed: stand point ${HideonleafDebug.d2(remaining)} away " +
+				"FIGHT $label walks on at full speed: stand point ${HideonleafDebug.d2(remaining)} away " +
 					"+${HideonleafDebug.tick - fightStartTick}t into the fight"
 			}
 		}
@@ -4870,14 +4894,112 @@ object HideonleafBot {
 		logFightSneak(player)
 		interceptKeys = !sneak || player.lastSentInput.shift()
 		if (interceptKeys) {
-			pressToward(player, plan.x, plan.z, FIGHT_WALK_AXIS_DEADZONE)
+			pressToward(player, x, z, FIGHT_WALK_AXIS_DEADZONE)
 			interceptWalked = true
 		}
 		HideonleafDebug.throttled("fightIntercept", 4) {
-			"FIGHT intercept ${chase.id} walking ${HideonleafDebug.d2(remaining)} to ${HideonleafDebug.d2(plan.x)}/${HideonleafDebug.d2(plan.z)} " +
-				"bullet in ${plan.ticks}t eye=${HideonleafDebug.d2(eye.distanceTo(chase.boundingBox.center))} " +
-				"${HideonleafDebug.d2(horizontal)} from the shulker v=${HideonleafDebug.d2(velocity)} keys=$interceptKeys sneak=${HideonleafInput.sneak}"
+			"FIGHT $label walking ${HideonleafDebug.d2(remaining)} to ${HideonleafDebug.d2(x)}/${HideonleafDebug.d2(z)} " +
+				"${detail()} ${HideonleafDebug.d2(horizontal)} from the shulker v=${HideonleafDebug.d2(velocity)} keys=$interceptKeys sneak=${HideonleafInput.sneak}"
 		}
+		return null
+	}
+
+	/**
+	 * A throw of the shulker flies to [other], who stands closer to it than us, and cannot be reached: its next throws
+	 * will not be either while they stand on another side of the shulker. Walk around it to beside them
+	 * ([tickFightShadow]); there every bullet flying to them passes within click reach and is deflected by the normal
+	 * chase ([updateIntercept]) with little or no walk.
+	 */
+	private fun maybeBeginShadow(player: LocalPlayer, current: Target, other: net.minecraft.world.entity.player.Player, center: Vec3) {
+		if (shadowPlayerId != -1 || shadowBlocked) return
+		val otherHorizontal = horizontalDistance(other.x, other.z, current)
+		if (otherHorizontal > FIGHT_SHADOW_MAX_OTHER_DISTANCE) return
+		shadowPlayerId = other.id
+		shadowSide = HideonleafIntercept.shadowSide(player.x, player.z, center.x, center.z, other.x, other.z)
+		shadowStartTick = HideonleafDebug.tick
+		shadowArrived = false
+		interceptKeys = false
+		interceptStopped = false
+		interceptSneak = false
+		interceptStall = 0
+		interceptWalked = false
+		interceptRetreatPending = false
+		HideonleafDebug.log {
+			"FIGHT shadow ${other.plainTextName}: the shulker shoots at them (${HideonleafDebug.d2(otherHorizontal)} from it, " +
+				"us ${HideonleafDebug.d2(horizontalDistance(player.x, player.z, current))}); walking around to beside them " +
+				"(side ${if (shadowSide > 0) "+" else "-"}) +${HideonleafDebug.tick - fightStartTick}t into the fight"
+		}
+	}
+
+	/**
+	 * Walk around the shulker to beside the player it shoots at ([maybeBeginShadow]) and stay there while no chase runs:
+	 * the stand point moves with them, so it is recomputed every tick ([HideonleafIntercept.shadowStep]: a point at most
+	 * [FIGHT_SHADOW_STEP_DEGREES] of arc ahead until the stand point itself). Uses the chase's walk ([walkInFight]: safe
+	 * line, ledge sneak, the shulker limit). Ends once they are gone, farther from the shulker than us (it shoots at us
+	 * again) or beyond [FIGHT_SHADOW_MAX_OTHER_DISTANCE]; a walk that fails or takes longer than
+	 * [FIGHT_SHADOW_MAX_WALK_TICKS] ends it for the rest of the fight.
+	 */
+	private fun tickFightShadow(player: LocalPlayer, current: Target, eye: Vec3, horizontal: Double) {
+		val center = Vec3(current.centerX, current.centerY, current.centerZ)
+		val other = (Minecraft.getInstance().level?.getEntity(shadowPlayerId) as? net.minecraft.world.entity.player.Player)
+			?.takeIf { !it.isRemoved && isOtherRealPlayer(player, it) }
+		val why = when {
+			!HideonleafMacroOptions.interceptBullets -> "Intercept Bullets switched off"
+			other == null -> "player gone"
+			horizontalDistance(other.x, other.z, current) > FIGHT_SHADOW_MAX_OTHER_DISTANCE -> "player left the shulker"
+			bodyDistanceSqr(other, center) >= bodyDistanceSqr(player, center) -> "player no longer closer to the shulker than us"
+			else -> null
+		}
+		if (why != null || other == null) {
+			endShadow(player, current, why ?: "player gone", blocked = false)
+			return
+		}
+		if (!player.onGround() || player.isInWater) {
+			holdIntercept()
+			return
+		}
+		val step = HideonleafIntercept.shadowStep(
+			player.x, player.z, center.x, center.z, other.x, other.z, shadowSide,
+			FIGHT_SHADOW_MIN_RADIUS, FIGHT_SHADOW_MAX_RADIUS, FIGHT_SHADOW_RADIAL_EXTRA, FIGHT_SHADOW_SIDE_OFFSET, FIGHT_SHADOW_STEP_DEGREES,
+		)
+		val remaining = sqrt((step.x - player.x) * (step.x - player.x) + (step.z - player.z) * (step.z - player.z))
+		if (!shadowArrived && step.last && remaining <= FIGHT_INTERCEPT_REWALK_RADIUS) {
+			shadowArrived = true
+			HideonleafDebug.log {
+				"FIGHT shadow arrived beside ${other.plainTextName} at ${HideonleafDebug.d2(horizontal)} from the shulker " +
+					"(${HideonleafDebug.d2(eye.distanceTo(other.eyePosition))} from their eyes) after ${HideonleafDebug.tick - shadowStartTick}t"
+			}
+		}
+		if (!shadowArrived && HideonleafDebug.tick - shadowStartTick > FIGHT_SHADOW_MAX_WALK_TICKS) {
+			endShadow(player, current, "not beside them within ${FIGHT_SHADOW_MAX_WALK_TICKS}t", blocked = true)
+			return
+		}
+		walkInFight(player, current, step.x, step.z, horizontal, "shadow") {
+			"${if (step.last) "stand point" else "around the shulker"} r=${HideonleafDebug.d2(step.radius)}"
+		}?.let { endShadow(player, current, it, blocked = true) }
+	}
+
+	/** Ends the walk to beside the other player; [blocked]: not tried again in this fight. Steps back when inside the normal stand. */
+	private fun endShadow(player: LocalPlayer, current: Target, reason: String, blocked: Boolean) {
+		holdIntercept()
+		HideonleafInput.forward = false
+		HideonleafInput.back = false
+		HideonleafInput.left = false
+		HideonleafInput.right = false
+		val horizontal = horizontalDistance(player.x, player.z, current)
+		if (horizontal < FIGHT_RETREAT_START) interceptRetreatPending = true
+		HideonleafDebug.log {
+			"FIGHT shadow end: $reason at ${HideonleafDebug.d2(horizontal)} from the shulker arrived=$shadowArrived" +
+				"${if (blocked) " (not tried again this fight)" else ""}${if (interceptRetreatPending) " step back pending" else ""} " +
+				"+${HideonleafDebug.tick - fightStartTick}t into the fight"
+		}
+		shadowPlayerId = -1
+		shadowArrived = false
+		if (blocked) shadowBlocked = true
+		interceptKeys = false
+		interceptStopped = false
+		interceptSneak = false
+		interceptWalked = false
 	}
 
 	/**
@@ -4899,7 +5021,8 @@ object HideonleafBot {
 		HideonleafInput.left = false
 		HideonleafInput.right = false
 		val horizontal = horizontalDistance(player.x, player.z, current)
-		if (interceptWalked && horizontal < FIGHT_RETREAT_START) interceptRetreatPending = true
+		// Standing beside a player the shulker shoots at is the point: no step back while that lasts ([endShadow] decides).
+		if (interceptWalked && horizontal < FIGHT_RETREAT_START && shadowPlayerId == -1) interceptRetreatPending = true
 		HideonleafDebug.log {
 			"FIGHT intercept ${interceptBulletId} end: $reason at ${HideonleafDebug.d2(horizontal)} from the shulker " +
 				"v=${HideonleafDebug.d2(player.deltaMovement.horizontalDistance())} walked=$interceptWalked " +
@@ -5287,6 +5410,9 @@ object HideonleafBot {
 		interceptStall = 0
 		interceptMisses = 0
 		interceptRetreatPending = false
+		shadowPlayerId = -1
+		shadowArrived = false
+		shadowBlocked = false
 	}
 
 	private fun tickLevitation(player: LocalPlayer) {
@@ -6353,6 +6479,21 @@ object HideonleafBot {
 		maxTicks = FIGHT_INTERCEPT_HORIZON_TICKS,
 		hitMargin = FIGHT_INTERCEPT_HIT_MARGIN,
 	)
+	/** Only a player within this horizontally of the shulker is walked to ([maybeBeginShadow]); farther, it is no fight of theirs. */
+	private const val FIGHT_SHADOW_MAX_OTHER_DISTANCE = 6.0
+	/**
+	 * The stand beside them ([HideonleafIntercept.shadowStep]): their distance from the shulker plus [FIGHT_SHADOW_RADIAL_EXTRA],
+	 * within [FIGHT_SHADOW_MIN_RADIUS]..[FIGHT_SHADOW_MAX_RADIUS], [FIGHT_SHADOW_SIDE_OFFSET] blocks of arc beside them (bodies
+	 * do not overlap, their bullets pass well within click reach). A walk step of [FIGHT_SHADOW_STEP_DEGREES] of arc keeps
+	 * its chord at least 4.0 × cos(20°) = 3.76 from the shulker, outside [FIGHT_INTERCEPT_MIN_SHULKER].
+	 */
+	private const val FIGHT_SHADOW_MIN_RADIUS = 4.0
+	private const val FIGHT_SHADOW_MAX_RADIUS = 5.0
+	private const val FIGHT_SHADOW_RADIAL_EXTRA = 0.4
+	private const val FIGHT_SHADOW_SIDE_OFFSET = 1.2
+	private const val FIGHT_SHADOW_STEP_DEGREES = 40.0
+	/** The walk to beside them gives up (for this fight) when not there after this long: half a circle walks in about 3 s. */
+	private const val FIGHT_SHADOW_MAX_WALK_TICKS = 120
 	/** An incoming bullet at most this much farther from the eyes than the shulker is watched (bullets of other shulkers are not). */
 	private const val FIGHT_WATCH_MARGIN = 1.5
 	/**

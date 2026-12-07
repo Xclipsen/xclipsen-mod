@@ -637,4 +637,55 @@ class HideonleafInterceptTest {
 		/** Vanilla's sneaking-speed attribute. */
 		const val SNEAK_SPEED = 0.3
 	}
+
+	// ── Standing beside a player the shulker shoots at ──────────────────
+
+	private fun shadow(feetX: Double, feetZ: Double, ox: Double, oz: Double, side: Int) =
+		HideonleafIntercept.shadowStep(feetX, feetZ, 0.0, 0.0, ox, oz, side, 4.0, 5.0, 0.4, 1.2, 40.0)
+
+	@Test
+	fun `we stand on the side of the other player our feet are on`() {
+		// Other player north (+z), we east (+x): counter-clockwise from them is towards -x, so we are clockwise of them.
+		assertEquals(-1, HideonleafIntercept.shadowSide(5.4, 0.0, 0.0, 0.0, 0.0, 3.6))
+		assertEquals(1, HideonleafIntercept.shadowSide(-5.4, 0.0, 0.0, 0.0, 0.0, 3.6))
+	}
+
+	@Test
+	fun `next to the other player the step is the stand point beside them, outside their body and within reach of their bullets`() {
+		val side = HideonleafIntercept.shadowSide(1.5, 4.0, 0.0, 0.0, 0.0, 3.6)
+		val step = shadow(1.5, 4.0, 0.0, 3.6, side)
+		assertTrue(step.last)
+		assertEquals(4.0, step.radius, 1.0E-9)
+		assertEquals(4.0, sqrt(step.x * step.x + step.z * step.z), 1.0E-9)
+		val apart = sqrt((step.x - 0.0) * (step.x - 0.0) + (step.z - 3.6) * (step.z - 3.6))
+		assertTrue(apart in 1.0..1.6, "stand point $apart from the other player")
+		assertTrue(step.x > 0.0, "on our (+x) side of them")
+	}
+
+	@Test
+	fun `from the far side the walk goes around the shulker in short arcs that stay outside the limit`() {
+		// We east at 5.4, the other player west at 3.57: half a circle away.
+		var x = 5.4
+		var z = 0.0
+		val side = HideonleafIntercept.shadowSide(x, z, 0.0, 0.0, -3.57, 0.0)
+		var steps = 0
+		while (true) {
+			val step = shadow(x, z, -3.57, 0.0, side)
+			assertTrue(HideonleafIntercept.segmentDistance(x, z, step.x, step.z, 0.0, 0.0) >= 3.7, "chord from $x/$z passes too close")
+			x = step.x
+			z = step.z
+			steps++
+			if (step.last) break
+			assertTrue(steps < 10, "never reaches the stand point")
+		}
+		assertTrue(steps in 4..6, "$steps steps for half a circle")
+		assertTrue(sqrt((x + 3.57) * (x + 3.57) + z * z) < 1.6, "ends beside the other player")
+	}
+
+	@Test
+	fun `the stand radius follows the other player within its limits`() {
+		assertEquals(4.0, shadow(4.0, 1.0, 0.0, 2.0, 1).radius, 1.0E-9)
+		assertEquals(4.9, shadow(5.0, 1.0, 0.0, 4.5, 1).radius, 1.0E-9)
+		assertEquals(5.0, shadow(6.0, 1.0, 0.0, 5.8, 1).radius, 1.0E-9)
+	}
 }
