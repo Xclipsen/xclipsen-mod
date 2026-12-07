@@ -269,17 +269,21 @@ internal class HideonleafRouteSearch(
 				reached = node
 				break
 			}
+			// A walked cell the run would coast off is only walked through: no teleport from it, no plan ending there.
+			val rests = comesToRest(node)
 			if (current == 0) {
 				closed[node] = true
 				expanded++
-				if (h[node] < h[bestClosed] || (h[node] == h[bestClosed] && g[node] < g[bestClosed])) bestClosed = node
-				if (goalDistance(pos[node]) < goalDistance(pos[closestClosed])) closestClosed = node
+				if (rests) {
+					if (h[node] < h[bestClosed] || (h[node] == h[bestClosed] && g[node] < g[bestClosed])) bestClosed = node
+					if (goalDistance(pos[node]) < goalDistance(pos[closestClosed])) closestClosed = node
+				}
 			}
 			stageExpansions++
 			stageCounts[current]++
 			if (moving[node] && current == 0) movingExpansions++
-			expandStage(node, current)
-			val next = nextStage(current)
+			expandStage(node, current, rests)
+			val next = if (rests) nextStage(current) else -1
 			if (next >= 0) {
 				stage[node] = next.toByte()
 				push(node, g[node] + h[node] + (if (node == 0) START_STAGE_DELAY[next] else STAGE_DELAY[next]), g[node], next)
@@ -288,13 +292,14 @@ internal class HideonleafRouteSearch(
 
 		// A generated goal is a valid (if not proven best) complete path; otherwise use the best progress, and when
 		// even that is the start, the node nearest the goal: a partial plan must always move somewhere useful. Generated
-		// nodes may hold an etherwarp the aim check rejects; expanded ones never do, so they are the fallback.
+		// nodes may hold an etherwarp the aim check rejects, or have been reached since by a walk that cannot stop there;
+		// expanded ones never change, so they are the fallback.
 		val end = when {
 			reached >= 0 -> reached.also { note = "goal" }
 			goalNode >= 0 && verifyPath(goalNode) -> goalNode.also { note = "goal(unproven)" }
-			best != 0 && verifyPath(best) -> best.also { note = "best-h" }
+			best != 0 && comesToRest(best) && verifyPath(best) -> best.also { note = "best-h" }
 			bestClosed != 0 -> bestClosed.also { note = "best-h" }
-			closest != 0 && gains(closest) && verifyPath(closest) -> closest.also { note = "nearest" }
+			closest != 0 && gains(closest) && comesToRest(closest) && verifyPath(closest) -> closest.also { note = "nearest" }
 			closestClosed != 0 && gains(closestClosed) -> closestClosed.also { note = "nearest" }
 			else -> 0.also { note = "none" }
 		}
@@ -325,7 +330,8 @@ internal class HideonleafRouteSearch(
 		return -1
 	}
 
-	private fun expandStage(node: Int, current: Int) {
+	/** Runs stage [current] of [node]; teleports start only from a node the feet [rests] on ([comesToRest]). */
+	private fun expandStage(node: Int, current: Int, rests: Boolean) {
 		val cell = pos[node]
 		val x = BlockPos.getX(cell)
 		val y = BlockPos.getY(cell)
@@ -339,7 +345,7 @@ internal class HideonleafRouteSearch(
 			STAGE_NEAR -> {
 				expandWalk(node, x, y, z, originX, originZ)
 				// The goal check runs on every node: one block can decide whether the goal block is visible.
-				if (etherOnto && allowEther && !isStart) tryGoalShot(node, originX, originY, originZ)
+				if (etherOnto && allowEther && !isStart && rests) tryGoalShot(node, originX, originY, originZ)
 				// Aimed rays from where the feet rest; a walked cell casts them with its fan, if it ever gets that far.
 				if (allowEther && !moving[node]) expandEtherAimed(node, originX, originY, originZ)
 			}
@@ -662,6 +668,7 @@ internal class HideonleafRouteSearch(
 	 * and from a node at rest the run's start-up plus half of a turn the camera must make first.
 	 */
 	private fun walkEdge(node: Int, nx: Int, ny: Int, nz: Int, fromY: Int, originX: Double, originZ: Double) {
+		if (!turnHolds(node, nx, nz)) return
 		val dx = nx + 0.5 - originX
 		val dz = nz + 0.5 - originZ
 		val length = sqrt(dx * dx + dz * dz)
@@ -678,6 +685,55 @@ internal class HideonleafRouteSearch(
 			}
 		}
 		relax(node, BlockPos.asLong(nx, ny, nz), true, cost, WALK_KIND, EtherwarpRays.NONE, walkYaw, Float.NaN, 0, 0.0, verifiedEdge = true)
+	}
+
+	/**
+	 * Whether the feet come to rest on [node]: always after a teleport. On a walked cell forward is released and the run
+	 * coasts on about a block in its direction (further while it drops), so the cell beyond must hold the feet
+	 * ([coastHolds]), and along a diagonal both cells beside it as well. Teleports wait for that rest, and a walk ends
+	 * there; a cell the run would coast off is only walked through.
+	 */
+	private fun comesToRest(node: Int): Boolean {
+		if (!moving[node] || parent[node] < 0) return true
+		val cell = pos[node]
+		val from = pos[parent[node]]
+		val x = BlockPos.getX(cell)
+		val y = BlockPos.getY(cell)
+		val z = BlockPos.getZ(cell)
+		val dx = Integer.signum(x - BlockPos.getX(from))
+		val dz = Integer.signum(z - BlockPos.getZ(from))
+		if (!coastHolds(x + dx, y, z + dz)) return false
+		return dx == 0 || dz == 0 || (coastHolds(x + dx, y, z) && coastHolds(x, y, z + dz))
+	}
+
+	/**
+	 * Whether a walk may turn on [node] towards (nx, nz): the run overshoots the corner by about a block in its old
+	 * direction, so that cell must hold the feet ([coastHolds]). Going straight on, and walks starting at rest, need no
+	 * check.
+	 */
+	private fun turnHolds(node: Int, nx: Int, nz: Int): Boolean {
+		if (!moving[node] || parent[node] < 0) return true
+		val cell = pos[node]
+		val from = pos[parent[node]]
+		val x = BlockPos.getX(cell)
+		val z = BlockPos.getZ(cell)
+		val dx = Integer.signum(x - BlockPos.getX(from))
+		val dz = Integer.signum(z - BlockPos.getZ(from))
+		if (nx - x == dx && nz - z == dz) return true
+		return coastHolds(x + dx, BlockPos.getY(cell), z + dz)
+	}
+
+	/**
+	 * Whether coasting feet that reach (x, y, z) stay up: a wall or a shulker stops them, or ground at most one block
+	 * lower catches them. An unknown cell counts as an edge.
+	 */
+	private fun coastHolds(x: Int, y: Int, z: Int): Boolean {
+		val feet = cells.flags(x, y, z)
+		val head = cells.flags(x, y + 1, z)
+		if ((feet or head) and UNKNOWN != 0) return false
+		if (feet and PASSABLE == 0 || head and PASSABLE == 0) return true
+		if (blocked.contains(BlockPos.asLong(x, y, z)) || blocked.contains(BlockPos.asLong(x, y + 1, z))) return true
+		return HideonleafRays.isStandable(cells, x, y, z) || HideonleafRays.isStandable(cells, x, y - 1, z)
 	}
 
 	/** What a fan from [node] costs before its first click: its g, plus the coast to rest for a moving node. */
@@ -963,9 +1019,19 @@ internal class HideonleafRouteSearch(
 			balance[node] = min(manaCap, max(balance[from] - stepMana, 0.0) + request.manaRegenPerTick * travel)
 		}
 		push(node, candidate + h[node], candidate, 0)
-		if (isGoalCell(to) && (goalNode < 0 || goalNode == node || candidate < g[goalNode])) goalNode = node
-		if (h[node] < h[best] || (h[node] == h[best] && candidate < g[best])) best = node
-		if (goalDistance(to) < goalDistance(pos[closest])) closest = node
+		// A walk only ends (on the goal, or as a partial plan) where the run comes to rest.
+		val rests = comesToRest(node)
+		if (isGoalCell(to)) {
+			if (!rests) {
+				if (goalNode == node) goalNode = -1
+			} else if (goalNode < 0 || goalNode == node || candidate < g[goalNode]) {
+				goalNode = node
+			}
+		}
+		if (rests) {
+			if (h[node] < h[best] || (h[node] == h[best] && candidate < g[best])) best = node
+			if (goalDistance(to) < goalDistance(pos[closest])) closest = node
+		}
 		return node
 	}
 

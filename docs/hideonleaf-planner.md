@@ -20,7 +20,9 @@ model (`HideonleafTiming`), how both are measured offline and in a headless clie
   final etherwarp may land on the goal shulker's cell), not reached over a banned edge
   (`HideonleafPathPlanner.edgeKey`: from-cell plus etherwarp target block or transmission landing cell), and every
   etherwarp edge is confirmed with the bot's own `EtherwarpRays.aimAt` before a plan can use it. Transmission landings
-  are never beside a void gap and never after a fall of more than 3 blocks.
+  are never beside a void gap and never after a fall of more than 3 blocks. Walks end (before a teleport or at the
+  end of a plan) and turn only where the run's coast, about a block on in its direction, stays on its feet: a wall or
+  a shulker stops it, or ground at most one block lower catches it.
 - Variation (`HideonleafVariation`): every teleport landing (not the goal shot) costs up to `routeNoiseShare(v)` more,
   drawn from the request's `routeSeed` only (no shared `Random`); variation 0 is the deterministic optimum per seed,
   the default 0.5 gives slightly varied near-optimal routes. The heuristic's hop cost rises by the mean noise
@@ -36,7 +38,10 @@ A* over standing cells in two modes:
   of the turn to the next hop happens during the teleport (the bot pre-turns 2 ticks after the click).
 - **Moving** nodes: cells reached by walking. The next teleport waits for the feet to come to rest (8 ticks); the
   camera turns meanwhile. A moving node is not created where the resting node of the same cell is already cheaper by
-  a walk start-up (dominance).
+  a walk start-up (dominance). At Speed 350 the run coasts on about a block after forward is released (further when
+  it drops), so a cell whose next cell in the walk's direction is an edge (two or more blocks down, or unknown) is
+  only walked through: no teleport starts there, and no walk turns or ends there. In the sim a walk that stopped at
+  a shaft's rim coasted in.
 
 Each node is expanded in stages and re-queued with a larger key for the next stage, so the expensive edges of most
 nodes never run:

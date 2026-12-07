@@ -46,6 +46,9 @@ class HideonleafRouteSearchTest {
 		if (y in 90..100 && (platform || pillar)) stone else air
 	}
 
+	/** The flat ground cut by a trench across x 11..13 with nothing in it down to the void. */
+	private val trench = WarpCells { x, y, _ -> if (y in 90..100 && x !in 11..13) stone else air }
+
 	private fun etherOnto(x: Int, z: Int) = HideonleafGoal(HideonleafGoal.Kind.ETHER_ONTO, x, 100, z, 0.0)
 
 	private fun near(x: Int, z: Int, radius: Double = 1.0) = HideonleafGoal(HideonleafGoal.Kind.NEAR, x, 101, z, radius)
@@ -110,6 +113,44 @@ class HideonleafRouteSearchTest {
 			if (step.kind != HideonleafStepKind.WALK) assertTrue(HideonleafRays.isDry(cells, x, y, z), "wet landing: $where")
 			if (step.kind == HideonleafStepKind.ETHER) assertEquals(step.to, EtherwarpRays.etherwarpLanding(cells, step.target), where)
 		}
+		assertCoastsSafely(plan, cells, request)
+	}
+
+	/**
+	 * Walks stop (before a teleport or at the end) and turn only where the run, coasting about a block on in its
+	 * direction, stays on its feet; a walk that starts at rest may set off in any direction.
+	 */
+	private fun assertCoastsSafely(plan: HideonleafPlan, cells: WarpCells, request: HideonleafPlanRequest) {
+		var from = request.start
+		for ((index, step) in plan.steps.withIndex()) {
+			if (step.kind != HideonleafStepKind.WALK) {
+				from = step.to
+				continue
+			}
+			val x = BlockPos.getX(step.to)
+			val y = BlockPos.getY(step.to)
+			val z = BlockPos.getZ(step.to)
+			val dx = Integer.signum(x - BlockPos.getX(from))
+			val dz = Integer.signum(z - BlockPos.getZ(from))
+			val next = plan.steps.getOrNull(index + 1)
+			val where = "walk to $x,$y,$z heading $dx,$dz"
+			if (next == null || next.kind != HideonleafStepKind.WALK) {
+				assertTrue(coastHolds(cells, request, x + dx, y, z + dz), "stops at an edge: $where")
+				if (dx != 0 && dz != 0) {
+					assertTrue(coastHolds(cells, request, x + dx, y, z) && coastHolds(cells, request, x, y, z + dz), "stops at an edge: $where")
+				}
+			} else if (Integer.signum(BlockPos.getX(next.to) - x) != dx || Integer.signum(BlockPos.getZ(next.to) - z) != dz) {
+				assertTrue(coastHolds(cells, request, x + dx, y, z + dz), "turns at an edge: $where")
+			}
+			from = step.to
+		}
+	}
+
+	/** Feet coasting into (x, y, z) stay up: a wall or a shulker stops them, or ground at most a block lower holds them. */
+	private fun coastHolds(cells: WarpCells, request: HideonleafPlanRequest, x: Int, y: Int, z: Int): Boolean {
+		if (cells.flags(x, y, z) and WarpBlocks.PASSABLE == 0 || cells.flags(x, y + 1, z) and WarpBlocks.PASSABLE == 0) return true
+		if (request.blocked.contains(BlockPos.asLong(x, y, z)) || request.blocked.contains(BlockPos.asLong(x, y + 1, z))) return true
+		return HideonleafRays.isStandable(cells, x, y, z) || HideonleafRays.isStandable(cells, x, y - 1, z)
 	}
 
 	/** The banned-edge keys ([HideonleafPathPlanner.edgeKey]) of the plan's teleports. */
@@ -160,6 +201,27 @@ class HideonleafRouteSearchTest {
 		assertTrue(plan.complete, plan.note)
 		assertTrue(plan.steps.isNotEmpty())
 		assertTrue(plan.steps.all { it.kind == HideonleafStepKind.WALK }, "steps ${plan.steps.map { it.kind }}")
+	}
+
+	@Test
+	fun `a walk never ends or turns where its run would coast over an edge`() {
+		// The cell at the trench's rim is ten blocks away: a walk there would coast into the trench, so it is reached
+		// with a teleport (the feet are at rest after one), or by walking along the rim, never by walking onto it.
+		for (goal in listOf(near(10, 0, 0.5), etherOnto(10, 0))) {
+			val request = request(goal, cameraYaw = -90.0f, cameraPitch = 0.0f)
+			val plan = HideonleafPathPlanner.plan(request, trench)
+			assertTrue(plan.complete, "$goal: ${plan.note}")
+			assertSafe(plan, trench, request)
+			assertEquals(BlockPos.asLong(10, 101, 0), plan.steps.last().to)
+		}
+		// Walking only, the rim is out of reach: the best the search finds stops short of it.
+		val walking = request(near(10, 0, 0.5), allowEther = false, allowAotv = false)
+		val plan = HideonleafPathPlanner.plan(walking, trench)
+		assertFalse(plan.complete)
+		assertSafe(plan, trench, walking)
+		// On flat ground the same walk ends right on the cell.
+		val flatPlan = HideonleafPathPlanner.plan(request(near(10, 0, 0.5), allowEther = false, allowAotv = false), flat)
+		assertTrue(flatPlan.complete, flatPlan.note)
 	}
 
 	@Test
