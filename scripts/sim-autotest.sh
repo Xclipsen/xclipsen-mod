@@ -12,6 +12,7 @@
 #                               (default: data/galatea-region when it exists, else the testmod default on lab)
 #   XCLIPSEN_SIM_FRESH_WORLD    1 = build the test world from the terrain again (default: reuse the saved template)
 #   XCLIPSEN_SIM_DUMP_TERRAIN   write the planner terrain dump (TerrainDump) to this file before the bot starts
+#   XCLIPSEN_SIM_START_AT       x,y,z: put the player there on a platform that goes as the bot starts (e.g. above a shaft)
 #   XCLIPSEN_SIM_JFR            1 = record a JFR profile of the client to <output>/client.jfr
 #   XCLIPSEN_CLIENT_XMX         client heap (default 2G)
 #   XCLIPSEN_WINDOW_SIZE        WIDTHxHEIGHT (default 854x480)
@@ -129,6 +130,7 @@ gradle_args=(
 [[ -n "$terrain" ]] && gradle_args+=("-PtestmodBobbyRegionDir=$terrain")
 [[ -n "${XCLIPSEN_SIM_DUMP_TERRAIN:-}" ]] && gradle_args+=("-PautotestDumpTerrain=$(realpath -m "$XCLIPSEN_SIM_DUMP_TERRAIN")")
 [[ "${XCLIPSEN_SIM_JFR:-0}" == 1 ]] && gradle_args+=("-PtestmodAutoJfr=$out_dir/client.jfr")
+[[ -n "${XCLIPSEN_SIM_START_AT:-}" ]] && gradle_args+=("-PautotestStartAt=$XCLIPSEN_SIM_START_AT")
 
 export LIBGL_ALWAYS_SOFTWARE="${LIBGL_ALWAYS_SOFTWARE:-1}"
 export LP_NUM_THREADS="${LP_NUM_THREADS:-4}"

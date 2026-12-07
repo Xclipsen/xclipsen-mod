@@ -10,6 +10,10 @@ import de.xclipsen.ircbridge.hideonleaf.HideonleafStopCause
 import net.minecraft.client.Minecraft
 import net.minecraft.client.Screenshot
 import net.minecraft.client.gui.screens.PauseScreen
+import net.minecraft.core.BlockPos
+import net.minecraft.world.level.block.Blocks
+import net.minecraft.world.level.block.state.BlockState
+import net.minecraft.world.phys.Vec3
 import org.slf4j.LoggerFactory
 
 /**
@@ -84,11 +88,21 @@ object AutoTest {
 		}
 		if (!started) {
 			if (readyTicks < SETTLE_TICKS + KIT_TO_START_TICKS) return
+			// A start position: the player moves there before the bot starts (a running bot stops on a teleport it did
+			// not cause) and stands on a platform until the warmup is over.
+			val startAt = START_AT
+			if (startAt != null && movedAtTicks < 0) {
+				movedAtTicks = readyTicks
+				moveTo(client, player.uuid, startAt)
+				return
+			}
+			if (startAt != null && readyTicks - movedAtTicks < MOVE_SETTLE_TICKS) return
 			started = true
 			startBot(client, "initial start")
 		}
 
 		runTicks++
+		if (runTicks == PLATFORM_TICKS) removePlatform(client, player.uuid)
 		if (runTicks % SCREENSHOT_INTERVAL_TICKS == 0) screenshot(client)
 		if (runTicks % 100 == 0) {
 			LOGGER.info("[AutoTest t={}] bot running {} fps={} | {}", runTicks, HideonleafBot.isRunning, client.fps, HideonleafBot.statusLine())
@@ -130,6 +144,20 @@ object AutoTest {
 	/** Macro variation for the run (`-Dxclipsen.autotest.variation=0..1`, e.g. 0 for the unvaried bot); unset keeps the default. */
 	private val VARIATION = System.getProperty("xclipsen.autotest.variation")?.toFloatOrNull()?.takeIf { !it.isNaN() }?.coerceIn(0.0f, 1.0f)
 
+	/**
+	 * `-Dxclipsen.autotest.startAt=x,y,z` puts the player there before the bot first starts (a scenario, e.g. above a
+	 * shaft): on a glass platform under the feet that goes [PLATFORM_TICKS] after the start, in the last ticks of the
+	 * warmup (20 ticks), so the player drops as the bot begins.
+	 */
+	private val START_AT: Vec3? = System.getProperty("xclipsen.autotest.startAt")
+		?.split(',')?.mapNotNull { it.trim().toDoubleOrNull() }?.takeIf { it.size == 3 }?.let { Vec3(it[0], it[1], it[2]) }
+	private const val MOVE_SETTLE_TICKS = 20
+	private const val PLATFORM_TICKS = 18
+	private var movedAtTicks = -1
+	/** Server thread only: the platform block and what it replaced. */
+	private var platform: BlockPos? = null
+	private var replaced: BlockState? = null
+
 	/** `-Dxclipsen.autotest.dumpTerrain=<file>` writes the terrain dump ([TerrainDump]) before the bot starts. */
 	private val DUMP_FILE: String? = System.getProperty("xclipsen.autotest.dumpTerrain")?.takeIf { it.isNotBlank() }
 
@@ -152,6 +180,30 @@ object AutoTest {
 		}
 		val result = HideonleafBot.start(client)
 		LOGGER.info("[AutoTest t={}] starting bot ({}, variation {}): {}", runTicks, reason, HideonleafMacroOptions.variation, result ?: "ok")
+	}
+
+	private fun moveTo(client: Minecraft, playerId: java.util.UUID, destination: Vec3) {
+		val server = client.singleplayerServer ?: return
+		server.execute {
+			val target = server.playerList.getPlayer(playerId) ?: return@execute
+			val floor = BlockPos.containing(destination.x, destination.y - 0.5, destination.z)
+			replaced = target.level().getBlockState(floor)
+			platform = floor
+			target.level().setBlockAndUpdate(floor, Blocks.GLASS.defaultBlockState())
+			AotvSimulation.teleport(target, destination)
+			LOGGER.info("[AutoTest] moved the player to {} on a platform at {} for the start", destination, floor.toShortString())
+		}
+	}
+
+	private fun removePlatform(client: Minecraft, playerId: java.util.UUID) {
+		val server = client.singleplayerServer ?: return
+		server.execute {
+			val floor = platform ?: return@execute
+			val level = server.playerList.getPlayer(playerId)?.level() ?: return@execute
+			level.setBlockAndUpdate(floor, replaced ?: Blocks.AIR.defaultBlockState())
+			platform = null
+			LOGGER.info("[AutoTest t={}] removed the start platform at {}", runTicks, floor.toShortString())
+		}
 	}
 
 	private fun screenshot(client: Minecraft) {
