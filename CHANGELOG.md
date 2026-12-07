@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## v1.4.3
 
 - Escapes may land on leaves next to a drop again: the leaves rule from v1.4.2 is removed, leaves count as normal ground (cliff edges only cost, void gaps stay excluded).
 
