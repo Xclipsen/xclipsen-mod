@@ -939,10 +939,12 @@ internal object HideonleafEscape {
 	 */
 	private const val PREFERRED_RISE = -1
 	/**
-	 * A landing level with the shulker floor costs this much more than one a cell lower: about 0.6 blocks of distance
-	 * error, and as much as [GREAT_SCORE], so a level landing never ends the transmission scan before lower ones are scored.
+	 * A landing level with the shulker floor costs this much more than one a cell lower: about 2 blocks of distance
+	 * error, so a stand a step lower wins even a block or so beyond the ideal distance. From the shulker's own level the
+	 * eye is about one and a half blocks above the shell and returned bullets were reported to go through it every time.
+	 * More than [GREAT_SCORE], so a level landing never ends the transmission scan before lower ones are scored.
 	 */
-	private const val LEVEL_COST = 0.6
+	private const val LEVEL_COST = 2.0
 	/** Per cell deeper than [PREFERRED_RISE]. */
 	private const val LOWER_COST = 0.35
 	/** A landing one cell above the shulker floor (fallback bands only) costs about a block of distance error more than a level one. */
