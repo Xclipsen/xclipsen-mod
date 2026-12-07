@@ -71,8 +71,10 @@ internal object EtherwarpRays {
 
 	/**
 	 * Hypixel-style etherwarp ray (the sim's `traceEtherwarp`): the first block the ray does not pass is the target,
-	 * valid only when its two landing cells are free. The bot additionally never targets interactable blocks. Unknown
-	 * cells invalidate the ray. Returns the packed target position or [NONE].
+	 * valid only when its two landing cells are free. The bot additionally never targets interactable blocks, and never
+	 * aims through one within [USE_REACH] of the eye: the crosshair would be on it and the use click would interact with
+	 * it (an open fence gate closes) instead of using the AOTV. Unknown cells invalidate the ray. Returns the packed
+	 * target position or [NONE].
 	 */
 	fun etherwarpTarget(cells: WarpCells, x0: Double, y0: Double, z0: Double, dx: Double, dy: Double, dz: Double, range: Double): Long =
 		traceEtherwarp(cells, x0, y0, z0, dx, dy, dz, range) { status, x, y, z ->
@@ -132,6 +134,8 @@ internal object EtherwarpRays {
 				if (flags and NO_TARGET != 0) return result(RAY_INTERACTABLE, x, y, z)
 				return result(RAY_TARGET, x, y, z)
 			}
+			// An open fence gate, button or lever the ray passes within reach takes the use click: no etherwarp happens.
+			if (flags and NO_TARGET != 0 && withinUseReach(x0, y0, z0, x, y, z)) return result(RAY_INTERACTABLE, x, y, z)
 			if (x == endX && y == endY && z == endZ) return result(RAY_NO_SOLID, x, y, z)
 			when {
 				maxX <= maxY && maxX <= maxZ -> {
@@ -149,6 +153,14 @@ internal object EtherwarpRays {
 			}
 		}
 		return result(RAY_GAVE_UP, x, y, z)
+	}
+
+	/** Whether the nearest point of cell ([x], [y], [z]) is within [USE_REACH] of the eye ([eyeX], [eyeY], [eyeZ]). */
+	internal fun withinUseReach(eyeX: Double, eyeY: Double, eyeZ: Double, x: Int, y: Int, z: Int): Boolean {
+		val dx = eyeX - eyeX.coerceIn(x.toDouble(), x + 1.0)
+		val dy = eyeY - eyeY.coerceIn(y.toDouble(), y + 1.0)
+		val dz = eyeZ - eyeZ.coerceIn(z.toDouble(), z + 1.0)
+		return dx * dx + dy * dy + dz * dz <= USE_REACH * USE_REACH
 	}
 
 	/** Feet cell after an etherwarp onto [target]. */
@@ -445,6 +457,11 @@ internal object EtherwarpRays {
 	internal const val RAY_UNKNOWN = 3
 	internal const val RAY_NO_SOLID = 4
 	internal const val RAY_GAVE_UP = 5
+	/**
+	 * Vanilla's block interaction range (4.5) plus a margin: an interactable block closer than this can be under the
+	 * crosshair, so a use click would interact with it instead of using the held item.
+	 */
+	const val USE_REACH = 4.6
 	/** Sideways slack at the target that a chosen etherwarp aim must tolerate. */
 	private const val AIM_MARGIN_BLOCKS = 0.04
 

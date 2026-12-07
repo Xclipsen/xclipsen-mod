@@ -5577,14 +5577,18 @@ object HideonleafBot {
 	 */
 	private fun aotvClickSafe(client: Minecraft, player: LocalPlayer, intent: String): Boolean {
 		val onEntity = crosshairEntity(client)
+		val onBlock = if (onEntity == null) WarpBlocks.useClickTaker(client.level, client.hitResult) else null
 		val eye = player.eyePosition
 		val near = ShulkerTracerRenderer.bullets().firstOrNull {
 			!it.isRemoved && eye.distanceTo(it.boundingBox.center) <= AOTV_BULLET_GUARD_DISTANCE
 		}
-		if (onEntity == null && near == null) return true
+		if (onEntity == null && onBlock == null && near == null) return true
 		HideonleafDebug.throttled("aotvGuard") {
-			"GUARD $intent click blocked: AOTV held and " +
-				if (onEntity != null) "${BuiltInRegistries.ENTITY_TYPE.getKey(onEntity.type).path} ${onEntity.id} under the crosshair" else "bullet ${near?.id} within ${AOTV_BULLET_GUARD_DISTANCE.toInt()} blocks"
+			"GUARD $intent click blocked: AOTV held and " + when {
+				onEntity != null -> "${BuiltInRegistries.ENTITY_TYPE.getKey(onEntity.type).path} ${onEntity.id} under the crosshair"
+				onBlock != null -> "interactable $onBlock under the crosshair would take the click"
+				else -> "bullet ${near?.id} within ${AOTV_BULLET_GUARD_DISTANCE.toInt()} blocks"
+			}
 		}
 		return false
 	}
@@ -5611,10 +5615,12 @@ object HideonleafBot {
 
 	/**
 	 * Crosshair check of an AOTV click when vanilla consumes it ([HideonleafInput.clickAotv]), the entity half of
-	 * [aotvClickSafe] and the fall guard's check: any entity under the fresh crosshair that would take the click.
+	 * [aotvClickSafe] and the fall guard's check: any entity under the fresh crosshair that would take the click, or an
+	 * interactable block (an open fence gate the aim passes through closes instead of the AOTV being used).
 	 */
 	private val aotvClickGuard: (net.minecraft.world.phys.HitResult?) -> String? = { hit ->
 		crosshairEntity(hit)?.let { "AOTV held and ${BuiltInRegistries.ENTITY_TYPE.getKey(it.type).path} ${it.id} under the crosshair" }
+			?: WarpBlocks.useClickTaker(Minecraft.getInstance().level, hit)?.let { "AOTV held and interactable $it under the crosshair" }
 	}
 
 	/**

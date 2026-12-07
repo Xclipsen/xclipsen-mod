@@ -60,8 +60,12 @@ internal object HideonleafRays {
 				EtherwarpRays.RAY_TARGET -> "hit $x,$y,$z ${info.name} d=$distance landing ${vec(x + 0.5, feetY.toDouble(), z + 0.5)}"
 				EtherwarpRays.RAY_BLOCKED -> "Blocked: hit $x,$y,$z ${info.name} d=$distance, feet ${cells.info(x, feetY, z).name} " +
 					"head ${cells.info(x, feetY + 1, z).name}"
-				EtherwarpRays.RAY_INTERACTABLE -> "bot skips interactable target $x,$y,$z ${info.name} d=$distance " +
-					"(server would land at ${vec(x + 0.5, feetY.toDouble(), z + 0.5)})"
+				EtherwarpRays.RAY_INTERACTABLE -> if (info.flags and ETHER_PASS != 0) {
+					"interactable ${info.name} at $x,$y,$z d=$distance within use reach would take the click"
+				} else {
+					"bot skips interactable target $x,$y,$z ${info.name} d=$distance " +
+						"(server would land at ${vec(x + 0.5, feetY.toDouble(), z + 0.5)})"
+				}
 				EtherwarpRays.RAY_UNKNOWN -> "unknown cell at $x,$y,$z d=$distance (not captured or unloaded)"
 				EtherwarpRays.RAY_NO_SOLID -> "NoTarget: ray ended at $x,$y,$z (${info.name}) after ${fmt(range, 1)} blocks without a solid block"
 				else -> "NoTarget: ray gave up after ${EtherwarpRays.MAX_RAY_STEPS} voxels"

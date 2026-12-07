@@ -57,6 +57,9 @@ import net.minecraft.world.level.block.IronBarsBlock
 import net.minecraft.world.level.block.FenceBlock
 import net.minecraft.world.level.block.CarpetBlock
 import net.minecraft.world.level.block.Blocks
+import net.minecraft.world.level.Level
+import net.minecraft.world.phys.BlockHitResult
+import net.minecraft.world.phys.HitResult
 import java.util.IdentityHashMap
 
 /**
@@ -132,6 +135,16 @@ internal object WarpBlocks {
 	}
 
 	fun flags(state: BlockState): Int = info(id(state)).flags
+
+	/**
+	 * Client thread only: the name of the block under the crosshair [hit] that a use click would interact with instead
+	 * of using the held item (open fence gate, door, button, lever, container, ...), or null.
+	 */
+	fun useClickTaker(level: Level?, hit: HitResult?): String? {
+		if (level == null || hit !is BlockHitResult || hit.type != HitResult.Type.BLOCK) return null
+		val info = info(level.getBlockState(hit.blockPos))
+		return if (info.flags and NO_TARGET != 0) "${info.name} at ${hit.blockPos.toShortString()}" else null
+	}
 
 	fun info(state: BlockState): WarpBlockInfo = info(id(state))
 
