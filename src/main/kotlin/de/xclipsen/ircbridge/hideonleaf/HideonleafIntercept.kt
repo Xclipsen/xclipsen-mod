@@ -1,8 +1,6 @@
 package de.xclipsen.ircbridge.hideonleaf
 
-import kotlin.math.PI
 import kotlin.math.abs
-import kotlin.math.atan2
 import kotlin.math.cos
 import kotlin.math.sin
 import kotlin.math.sqrt
@@ -460,44 +458,63 @@ internal object HideonleafIntercept {
 		return Plan("no reachable point within $horizon ticks", Double.NaN, Double.NaN, -1)
 	}
 
+	/** A block column (feet level fixed by the caller). */
+	data class Cell(val x: Int, val z: Int)
+
 	/**
-	 * Where to stand to deflect the bullets the shulker throws at another player: beside them, on the side we come from
-	 * ([side], +1 counter-clockwise from them seen from above in x/z, -1 clockwise), so every bullet flying to them passes
-	 * within click reach. [ShadowStep] is the next point of the walk there around the shulker centre ([cx], [cz]): on a
-	 * circle of the other player's horizontal distance plus [radialExtra] (kept within [minRadius]..[maxRadius]), at most
-	 * [maxStepDegrees] of arc ahead of our bearing (a chord that short stays outside the shulker limit), and [ShadowStep.last]
-	 * once it is the stand point itself, [sideOffset] blocks of arc beside the other player.
+	 * Where to stand to deflect the bullets the shulker throws at another player, and the walk there: a breadth-first
+	 * search over [walkable] cells from ([startX], [startZ]) to the nearest cell whose centre lies [minOther]..[maxOther]
+	 * from the other player at ([ox], [oz]) (beside them: every bullet flying to them passes within click reach). Every
+	 * cell on the way keeps its centre at least [minShulker] and at most [maxShulker] from the shulker centre ([cx],
+	 * [cz]); diagonal steps only where both side cells are walkable too (no corner over a drop). Returns the cells after
+	 * the start up to the stand cell (empty when the start already is one), or null when none is reachable within
+	 * [maxCells] visited cells. Platforms around a shulker on a tree are rarely round: the walk follows the ground.
 	 */
-	fun shadowStep(
-		feetX: Double, feetZ: Double,
+	fun shadowPath(
+		startX: Int, startZ: Int,
 		cx: Double, cz: Double,
 		ox: Double, oz: Double,
-		side: Int,
-		minRadius: Double, maxRadius: Double, radialExtra: Double, sideOffset: Double, maxStepDegrees: Double,
-	): ShadowStep {
-		val otherRadius = sqrt((ox - cx) * (ox - cx) + (oz - cz) * (oz - cz))
-		val radius = (otherRadius + radialExtra).coerceIn(minRadius, maxRadius)
-		val goal = atan2(oz - cz, ox - cx) + side * (sideOffset / radius)
-		val ours = atan2(feetZ - cz, feetX - cx)
-		val delta = wrapRadians(goal - ours)
-		val step = Math.toRadians(maxStepDegrees)
-		val last = abs(delta) <= step
-		val bearing = if (last) goal else ours + (if (delta > 0.0) step else -step)
-		return ShadowStep(cx + cos(bearing) * radius, cz + sin(bearing) * radius, last, radius)
-	}
-
-	/** A point of the walk to beside the other player ([shadowStep]); [last]: the stand point itself. */
-	class ShadowStep(val x: Double, val z: Double, val last: Boolean, val radius: Double)
-
-	/** The side of the other player at ([ox], [oz]) we stand on ([shadowStep]): the one our feet are on now, seen from the shulker. */
-	fun shadowSide(feetX: Double, feetZ: Double, cx: Double, cz: Double, ox: Double, oz: Double): Int =
-		if (wrapRadians(atan2(feetZ - cz, feetX - cx) - atan2(oz - cz, ox - cx)) >= 0.0) 1 else -1
-
-	private fun wrapRadians(angle: Double): Double {
-		var a = angle % (2.0 * PI)
-		if (a > PI) a -= 2.0 * PI
-		if (a <= -PI) a += 2.0 * PI
-		return a
+		walkable: (Int, Int) -> Boolean,
+		minShulker: Double, maxShulker: Double, minOther: Double, maxOther: Double,
+		maxCells: Int = 400,
+	): List<Cell>? {
+		fun distance(x: Int, z: Int, px: Double, pz: Double): Double {
+			val dx = x + 0.5 - px
+			val dz = z + 0.5 - pz
+			return sqrt(dx * dx + dz * dz)
+		}
+		fun goal(x: Int, z: Int): Boolean = distance(x, z, ox, oz) in minOther..maxOther && distance(x, z, cx, cz) >= minShulker
+		fun open(x: Int, z: Int): Boolean = distance(x, z, cx, cz) in minShulker..maxShulker && walkable(x, z)
+		val start = Cell(startX, startZ)
+		if (goal(startX, startZ)) return emptyList()
+		val previous = HashMap<Cell, Cell>()
+		previous[start] = start
+		val queue = ArrayDeque<Cell>()
+		queue.addLast(start)
+		while (queue.isNotEmpty() && previous.size <= maxCells) {
+			val cell = queue.removeFirst()
+			for (dx in -1..1) for (dz in -1..1) {
+				if (dx == 0 && dz == 0) continue
+				val x = cell.x + dx
+				val z = cell.z + dz
+				val next = Cell(x, z)
+				if (next in previous || !open(x, z)) continue
+				if (dx != 0 && dz != 0 && (!open(cell.x + dx, cell.z) || !open(cell.x, cell.z + dz))) continue
+				previous[next] = cell
+				if (goal(x, z)) {
+					val path = ArrayList<Cell>()
+					var at = next
+					while (at != start) {
+						path.add(at)
+						at = previous.getValue(at)
+					}
+					path.reverse()
+					return path
+				}
+				queue.addLast(next)
+			}
+		}
+		return null
 	}
 
 	/** Horizontal distance from ([px], [pz]) to the segment ([ax], [az])–([bx], [bz]). */

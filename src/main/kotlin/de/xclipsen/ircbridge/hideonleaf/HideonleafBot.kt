@@ -397,12 +397,14 @@ object HideonleafBot {
 	private var interceptRetreatPending = false
 	/**
 	 * The player (entity id) the shulker shoots at instead of us, whom the bot walks to stand beside ([tickFightShadow]),
-	 * or -1; the side of them it stands on ([HideonleafIntercept.shadowSide]) and when the walk began. [shadowBlocked]:
-	 * a walk there failed in this fight (an unsafe line, a stall, too slow) and is not tried again.
+	 * or -1; when the walk began, its path ([HideonleafIntercept.shadowPath], at [shadowFeetY]) and when that was found.
+	 * [shadowBlocked]: a walk there failed in this fight (no path, an unsafe line, a stall, too slow) and is not tried again.
 	 */
 	private var shadowPlayerId = -1
-	private var shadowSide = 1
 	private var shadowStartTick = 0L
+	private var shadowPath: List<HideonleafIntercept.Cell>? = null
+	private var shadowFeetY = 0
+	private var shadowPathTick = 0L
 	private var shadowArrived = false
 	private var shadowBlocked = false
 
@@ -5060,10 +5062,14 @@ object HideonleafBot {
 
 	/**
 	 * One tick of a fight walk to ([x], [z]): a chase to its stand point ([tickFightIntercept]) or the walk to beside a
-	 * player the shulker shoots at ([tickFightShadow]). Returns why the walk must end (an unsafe line, a ledge before the
-	 * point, a stall), or null while it walks or stands. [label] and [detail] only go into the debug log.
+	 * player the shulker shoots at ([tickFightShadow], cell by cell: [through] for a cell on the way, walked into instead of
+	 * stopped at). Returns why the walk must end (an unsafe line, a ledge before the point, a stall), or null while it
+	 * walks or stands. [label] and [detail] only go into the debug log.
 	 */
-	private fun walkInFight(player: LocalPlayer, current: Target, x: Double, z: Double, horizontal: Double, label: String, detail: () -> String): String? {
+	private fun walkInFight(
+		player: LocalPlayer, current: Target, x: Double, z: Double, horizontal: Double, label: String,
+		through: Boolean = false, detail: () -> String,
+	): String? {
 		val dx = x - player.x
 		val dz = z - player.z
 		val remaining = sqrt(dx * dx + dz * dz)
@@ -5086,7 +5092,9 @@ object HideonleafBot {
 		val along = if (remaining > 1.0E-6) (motion.x * dx + motion.z * dz) / remaining else 0.0
 		val alongPush = if (remaining > 1.0E-6) (push[0] * dx + push[1] * dz) / remaining else 0.0
 		val startRadius = if (interceptStopped) FIGHT_INTERCEPT_REWALK_RADIUS else FIGHT_INTERCEPT_ARRIVE_RADIUS
-		if (atLimit || !HideonleafIntercept.keepWalking(remaining, along, alongPush, FIGHT_COAST_FACTOR, interceptKeys, startRadius)) {
+		// [through]: a cell on the way, not the stand point: walked into, never stopped short of (only the shulker limit stops).
+		if (through) interceptStopped = false
+		if (atLimit || (!through && !HideonleafIntercept.keepWalking(remaining, along, alongPush, FIGHT_COAST_FACTOR, interceptKeys, startRadius))) {
 			// Latched like the approach: once stopped, the chase holds the sneak and walks again only for a stand point
 			// clearly farther away. The stand point shifts a little every tick (the bullet curves), and every shift used to
 			// drop the sneak, walk a step and sneak again. A walk the shulker limit stopped runs along the shell, where a
@@ -5158,7 +5166,7 @@ object HideonleafBot {
 		val otherHorizontal = horizontalDistance(other.x, other.z, current)
 		if (otherHorizontal > FIGHT_SHADOW_MAX_OTHER_DISTANCE) return
 		shadowPlayerId = other.id
-		shadowSide = HideonleafIntercept.shadowSide(player.x, player.z, center.x, center.z, other.x, other.z)
+		shadowPath = null
 		shadowStartTick = HideonleafDebug.tick
 		shadowArrived = false
 		interceptKeys = false
@@ -5170,15 +5178,14 @@ object HideonleafBot {
 		HideonleafDebug.log {
 			"FIGHT shadow ${other.plainTextName}: the shulker shoots at them (${HideonleafDebug.d2(otherHorizontal)} from it, " +
 				"us ${HideonleafDebug.d2(horizontalDistance(player.x, player.z, current))}); walking around to beside them " +
-				"(side ${if (shadowSide > 0) "+" else "-"}) +${HideonleafDebug.tick - fightStartTick}t into the fight"
+				"+${HideonleafDebug.tick - fightStartTick}t into the fight"
 		}
 	}
 
 	/**
 	 * Walk around the shulker to beside the player it shoots at ([maybeBeginShadow]) and stay there while no chase runs:
-	 * the stand point moves with them, so it is recomputed every tick ([HideonleafIntercept.shadowStep]: a point at most
-	 * [FIGHT_SHADOW_STEP_DEGREES] of arc ahead until the stand point itself). Uses the chase's walk ([walkInFight]: safe
-	 * line, ledge sneak, the shulker limit). Ends once they are gone, farther from the shulker than us (it shoots at us
+	 * cell by cell along a path over the ground at our feet level ([HideonleafIntercept.shadowPath], searched again when
+	 * they moved away from its end). Uses the chase's walk ([walkInFight]: safe line, ledge sneak, the shulker limit). Ends once they are gone, farther from the shulker than us (it shoots at us
 	 * again) or beyond [FIGHT_SHADOW_MAX_OTHER_DISTANCE]; a walk that fails or takes longer than
 	 * [FIGHT_SHADOW_MAX_WALK_TICKS] ends it for the rest of the fight.
 	 */
@@ -5201,12 +5208,40 @@ object HideonleafBot {
 			holdIntercept()
 			return
 		}
-		val step = HideonleafIntercept.shadowStep(
-			player.x, player.z, center.x, center.z, other.x, other.z, shadowSide,
-			FIGHT_SHADOW_MIN_RADIUS, FIGHT_SHADOW_MAX_RADIUS, FIGHT_SHADOW_RADIAL_EXTRA, FIGHT_SHADOW_SIDE_OFFSET, FIGHT_SHADOW_STEP_DEGREES,
-		)
-		val remaining = sqrt((step.x - player.x) * (step.x - player.x) + (step.z - player.z) * (step.z - player.z))
-		if (!shadowArrived && step.last && remaining <= FIGHT_INTERCEPT_REWALK_RADIUS) {
+		val level = Minecraft.getInstance().level ?: return
+		val cells = EtherwarpRays.levelCells(level)
+		val feetY = BlockPos.getY(feetCell(player))
+		val feetX = floor(player.x).toInt()
+		val feetZ = floor(player.z).toInt()
+		// The stand cell must stay beside them: they move, so an outdated path is searched again (at most every few ticks).
+		val stale = shadowPath?.let { path ->
+			val end = path.lastOrNull() ?: HideonleafIntercept.Cell(feetX, feetZ)
+			feetY != shadowFeetY || sqrt((end.x + 0.5 - other.x) * (end.x + 0.5 - other.x) + (end.z + 0.5 - other.z) * (end.z + 0.5 - other.z)) > FIGHT_SHADOW_OTHER_MAX + FIGHT_SHADOW_REPLAN_SLACK
+		} ?: true
+		if (stale && (shadowPath == null || HideonleafDebug.tick - shadowPathTick >= FIGHT_SHADOW_REPLAN_TICKS)) {
+			val found = HideonleafIntercept.shadowPath(
+				feetX, feetZ, center.x, center.z, other.x, other.z,
+				{ x, z -> shadowWalkable(cells, x, feetY, z) },
+				FIGHT_SHADOW_MIN_SHULKER, FIGHT_SHADOW_MAX_SHULKER, FIGHT_SHADOW_OTHER_MIN, FIGHT_SHADOW_OTHER_MAX,
+			)
+			shadowPathTick = HideonleafDebug.tick
+			if (found == null) {
+				endShadow(player, current, "no walkable stand beside them at our feet level ($feetY)", blocked = true)
+				return
+			}
+			shadowPath = found
+			shadowFeetY = feetY
+			HideonleafDebug.log {
+				"FIGHT shadow path to beside ${other.plainTextName}: ${found.size} cells " +
+					found.joinToString(" ") { "${it.x},${it.z}" } + " at y=$feetY"
+			}
+		}
+		val path = shadowPath ?: return
+		// The next cell after the last one of the path the feet are in (the walk may cut a corner into a later one).
+		var reached = -1
+		for (i in path.indices) if (path[i].x == feetX && path[i].z == feetZ) reached = i
+		val last = reached >= path.size - 1
+		if (!shadowArrived && last) {
 			shadowArrived = true
 			HideonleafDebug.log {
 				"FIGHT shadow arrived beside ${other.plainTextName} at ${HideonleafDebug.d2(horizontal)} from the shulker " +
@@ -5217,9 +5252,20 @@ object HideonleafBot {
 			endShadow(player, current, "not beside them within ${FIGHT_SHADOW_MAX_WALK_TICKS}t", blocked = true)
 			return
 		}
-		walkInFight(player, current, step.x, step.z, horizontal, "shadow") {
-			"${if (step.last) "stand point" else "around the shulker"} r=${HideonleafDebug.d2(step.radius)}"
+		val next = if (last) path.lastOrNull() ?: HideonleafIntercept.Cell(feetX, feetZ) else path[reached + 1]
+		walkInFight(player, current, next.x + 0.5, next.z + 0.5, horizontal, "shadow", through = !last) {
+			"${if (last) "stand cell" else "cell ${reached + 2}/${path.size}"} ${next.x},${next.z}"
 		}?.let { endShadow(player, current, it, blocked = true) }
+	}
+
+	/** A cell the walk to beside the other player may stand in at feet level [y]: free feet and head, dry, ground below. */
+	private fun shadowWalkable(cells: WarpCells, x: Int, y: Int, z: Int): Boolean {
+		val feet = cells.flags(x, y, z)
+		val head = cells.flags(x, y + 1, z)
+		val below = cells.flags(x, y - 1, z)
+		if ((feet or head or below) and WarpBlocks.UNKNOWN != 0) return false
+		if ((feet or head) and WarpBlocks.WATER != 0) return false
+		return feet and WarpBlocks.PASSABLE != 0 && head and WarpBlocks.PASSABLE != 0 && below and WarpBlocks.SUPPORT != 0
 	}
 
 	/** Ends the walk to beside the other player; [blocked]: not tried again in this fight. Steps back when inside the normal stand. */
@@ -5237,6 +5283,7 @@ object HideonleafBot {
 				"+${HideonleafDebug.tick - fightStartTick}t into the fight"
 		}
 		shadowPlayerId = -1
+		shadowPath = null
 		shadowArrived = false
 		if (blocked) shadowBlocked = true
 		interceptKeys = false
@@ -6731,18 +6778,20 @@ object HideonleafBot {
 	/** Only a player within this horizontally of the shulker is walked to ([maybeBeginShadow]); farther, it is no fight of theirs. */
 	private const val FIGHT_SHADOW_MAX_OTHER_DISTANCE = 6.0
 	/**
-	 * The stand beside them ([HideonleafIntercept.shadowStep]): their distance from the shulker plus [FIGHT_SHADOW_RADIAL_EXTRA],
-	 * within [FIGHT_SHADOW_MIN_RADIUS]..[FIGHT_SHADOW_MAX_RADIUS], [FIGHT_SHADOW_SIDE_OFFSET] blocks of arc beside them (bodies
-	 * do not overlap, their bullets pass well within click reach). A walk step of [FIGHT_SHADOW_STEP_DEGREES] of arc keeps
-	 * its chord at least 4.0 × cos(20°) = 3.76 from the shulker, outside [FIGHT_INTERCEPT_MIN_SHULKER].
+	 * The walk to beside them ([HideonleafIntercept.shadowPath]): cells at least [FIGHT_SHADOW_MIN_SHULKER] (a little
+	 * outside [FIGHT_INTERCEPT_MIN_SHULKER], for the walk between cell centres) and at most [FIGHT_SHADOW_MAX_SHULKER]
+	 * from the shulker; the stand cell [FIGHT_SHADOW_OTHER_MIN]..[FIGHT_SHADOW_OTHER_MAX] from the other player (bodies
+	 * apart, their bullets well within click reach). A stand cell more than [FIGHT_SHADOW_REPLAN_SLACK] beyond that from
+	 * them (they moved) is searched again, at most every [FIGHT_SHADOW_REPLAN_TICKS].
 	 */
-	private const val FIGHT_SHADOW_MIN_RADIUS = 4.0
-	private const val FIGHT_SHADOW_MAX_RADIUS = 5.0
-	private const val FIGHT_SHADOW_RADIAL_EXTRA = 0.4
-	private const val FIGHT_SHADOW_SIDE_OFFSET = 1.2
-	private const val FIGHT_SHADOW_STEP_DEGREES = 40.0
-	/** The walk to beside them gives up (for this fight) when not there after this long: half a circle walks in about 3 s. */
-	private const val FIGHT_SHADOW_MAX_WALK_TICKS = 120
+	private const val FIGHT_SHADOW_MIN_SHULKER = 3.6
+	private const val FIGHT_SHADOW_MAX_SHULKER = 7.0
+	private const val FIGHT_SHADOW_OTHER_MIN = 0.9
+	private const val FIGHT_SHADOW_OTHER_MAX = 2.2
+	private const val FIGHT_SHADOW_REPLAN_SLACK = 0.7
+	private const val FIGHT_SHADOW_REPLAN_TICKS = 10
+	/** The walk to beside them gives up (for this fight) when not there after this long (sneaking around a platform is slow). */
+	private const val FIGHT_SHADOW_MAX_WALK_TICKS = 240
 	/** An incoming bullet at most this much farther from the eyes than the shulker is watched (bullets of other shulkers are not). */
 	private const val FIGHT_WATCH_MARGIN = 1.5
 	/**
