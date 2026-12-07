@@ -1829,7 +1829,7 @@ object HideonleafBot {
 			"player at target (skip)",
 			"stuck ${STUCK_MS / 1000}s (${if (HideonleafMacroOptions.lobbyHopping) "hop" else "recover in the lobby, stop after ${HideonleafLobbyRecoveries.MAX_RECOVERIES} in ${HideonleafLobbyRecoveries.WINDOW_MS / 60_000L} min"})",
 			"fall loop (stop after ${HideonleafFallLoops.MAX_FALL_TICKS / 20} s of falling or ${HideonleafFallLoops.MAX_STARTS + 1} falls in " +
-				"${HideonleafFallLoops.WINDOW_TICKS / 20} s at one place)",
+				"${HideonleafFallLoops.WINDOW_TICKS / 20} s at one place without standing after them, outside fights)",
 			"failsafe alert=${onOff(HideonleafMacroOptions.failsafeAlert)}",
 		),
 	)
@@ -3945,11 +3945,15 @@ object HideonleafBot {
 		fallUp = false
 		fallUpYaw = Float.NaN
 		fallClicks = 0
-		fallLoopBound = fallLoops.onStart(HideonleafDebug.tick, player.x, player.z)
+		// The re-entry bound counts only falls outside a fight and not right after a levitation hit (those belong to the
+		// fight: a shulker perched high above known ground sends every levitation hit into the guard), and each only until
+		// its guard ends with the player standing ([HideonleafFallLoops.onRecovered]).
+		val counted = !fallResume && HideonleafDebug.tick - lastLevitationTick >= LEVITATION_FALL_GRACE_TICKS
+		fallLoopBound = fallLoops.onStart(HideonleafDebug.tick, player.x, player.z, counted)
 		HideonleafDebug.log {
 			"FALL start in $state: $why at ${HideonleafDebug.xyz(player.x, player.y, player.z)} v=${HideonleafDebug.d2(player.deltaMovement.y)} " +
 				"fallDistance=${HideonleafDebug.d2(player.fallDistance)} target=${target?.key ?: "none"} " +
-				"mana=${HideonleafItems.currentMana()} held slot ${player.inventory.selectedSlot + 1}"
+				"mana=${HideonleafItems.currentMana()} held slot ${player.inventory.selectedSlot + 1}${if (counted) "" else " (not counted: fight or levitation)"}"
 		}
 		LOGGER.info("Hideonleaf bot falling ({}); fall guard engaged", why)
 		HideonleafRunStats.onFall(state.name)
