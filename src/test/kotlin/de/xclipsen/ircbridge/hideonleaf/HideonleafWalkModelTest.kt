@@ -45,13 +45,24 @@ class HideonleafWalkModelTest {
 		return WarpCells { x, y, z -> if (y in 90..100 && columns.contains(BlockPos.asLong(x, 0, z))) stone else air }
 	}
 
-	/** Every shape, speed, start facing (along the first leg, across it, against it) and camera seed under [rules]. */
-	private fun replayAll(speeds: DoubleArray, rules: Rules, check: (String, Double, BenchWalkReplay.Run) -> Unit) {
+	/**
+	 * Every shape, speed, start facing (along the first leg, across it, against it) and camera seed under [rules], with
+	 * the feet starting at the centre of the start cell or at each of [feet] (x and z within it).
+	 */
+	private fun replayAll(
+		speeds: DoubleArray, rules: Rules, feet: List<DoubleArray> = listOf(doubleArrayOf(0.5, 0.5)), seeds: Long = 4L,
+		check: (String, Double, BenchWalkReplay.Run) -> Unit,
+	) {
 		for ((name, shape) in shapes) {
 			val cells = bridge(shape)
 			for (speed in speeds) {
 				for (yaw in floatArrayOf(-90.0f, 0.0f, 180.0f)) {
-					for (seed in 0L until 4L) check(name, speed, BenchWalkReplay(cells, speed).replay(shape, start, 0.5, 0.5, yaw, 0.0f, 10.0f, seed, rules))
+					for (at in feet) {
+						for (seed in 0L until seeds) {
+							val run = BenchWalkReplay(cells, speed).replay(shape, start, at[0], at[1], yaw, 0.0f, 10.0f, seed, rules)
+							check("$name from ${at[0]},${at[1]} facing $yaw", speed, run)
+						}
+					}
 				}
 			}
 		}
@@ -96,6 +107,44 @@ class HideonleafWalkModelTest {
 			assertEquals(0, current.unforeseenSprints, "speed $speed: unforeseen sprint")
 			assertTrue(current.drift <= HideonleafWalkModel.TURN_OVERSHOOT, "speed $speed: drift ${current.drift}")
 		}
+	}
+
+	@Test
+	fun `walk runs from off-centre starts keep to the checked columns and never stall`() {
+		val feet = listOf(0.2, 0.5, 0.8).flatMap { x -> listOf(0.2, 0.5, 0.8).map { z -> doubleArrayOf(x, z) } }
+		replayAll(doubleArrayOf(0.35, 0.4, 0.45, 0.5), Rules.CURRENT, feet, seeds = 2L) { name, speed, run ->
+			val label = "$name at speed $speed"
+			assertFalse(run.stalled, "$label stalled")
+			assertEquals(0, run.unchecked, "$label entered columns the planner never checked")
+			assertEquals(0, run.unsupportedTicks, "$label left the bridge")
+			assertEquals(0, run.unforeseenSprints, "$label sprinted where the model took the press for a walk")
+			assertTrue(run.drift <= HideonleafWalkModel.TURN_OVERSHOOT + 0.05, "$label drifted ${run.drift} off a turn's next leg")
+			assertTrue(run.endCoast < 1.0, "$label coasted ${run.endCoast} past its last cell")
+		}
+	}
+
+	@Test
+	fun `a run at rest beside its last cell's centre has arrived`() {
+		// Speed 500, at rest 0.30 before the last cell's centre and 0.40 beside it, facing the centre: outside the
+		// standing arrival radius (0.4), and a walking step from there would coast 0.46 across the leg's centre line (past
+		// the 0.4 allowance), so it is held. The feet are in the last cell's column: that counts as arrived.
+		val last = path(1, 0)
+		val scratch = DoubleArray(2)
+		val x = 1.2
+		val z = 0.9
+		val yaw = Math.toDegrees(kotlin.math.atan2(-(1.5 - x), 0.5 - z)).toFloat()
+		assertEquals(HideonleafWalkModel.HOLD, HideonleafWalkModel.forward(last, 0, start, x, z, 0.0, 0.0, yaw, 0.5, false, false, false, scratch))
+		assertTrue(HideonleafWalkModel.standingIn(last[0], x, z, 0.0))
+		assertFalse(HideonleafWalkModel.standingIn(last[0], x, z, 0.1), "moving")
+		assertFalse(HideonleafWalkModel.standingIn(last[0], 0.9, z, 0.0), "in the column before")
+		// The replay of that rest: the walk model as first written holds the step until the walk stalls, the current
+		// rules take the last cell as reached at once.
+		val cells = bridge(last)
+		val model = BenchWalkReplay(cells, 0.5).replay(last, start, x, z, yaw, 0.0f, 10.0f, 0L, Rules.MODEL)
+		assertTrue(model.stalled, "the walk model as first written did not stall")
+		val current = BenchWalkReplay(cells, 0.5).replay(last, start, x, z, yaw, 0.0f, 10.0f, 0L, Rules.CURRENT)
+		assertFalse(current.stalled, "stalled")
+		assertEquals(0, current.ticks)
 	}
 
 	@Test

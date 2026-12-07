@@ -68,6 +68,15 @@ internal object HideonleafWalkModel {
 	fun arriveRadius(last: Boolean, velocity: Double, blocksPerTick: Double): Double =
 		if (last) max(0.4, velocity * 0.6) else max(0.55, blocksPerTick * 0.9)
 
+	/**
+	 * A standing run ([velocity] below [STANDING_SPEED]) with the feet in [cell]'s column: the walk's last cell counts as
+	 * reached there, whatever [arriveRadius] says. From beside the centre a standing step coasts across the leg's centre
+	 * line by the side offset times (step coast / distance - 1) (a walking step coasts about a block at Speed 500), so
+	 * the step may be held for the leg allowance and the radius never reached.
+	 */
+	fun standingIn(cell: Long, x: Double, z: Double, velocity: Double): Boolean =
+		velocity < STANDING_SPEED && floor(x).toInt() == BlockPos.getX(cell) && floor(z).toInt() == BlockPos.getZ(cell)
+
 	/** Acceleration of one tick of forward for the base movement speed [speed] (the attribute without the sprint bonus). */
 	fun acceleration(speed: Double, sprint: Boolean): Double = speed * INPUT_ACCELERATION * if (sprint) SPRINT_FACTOR else 1.0
 

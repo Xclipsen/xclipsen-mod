@@ -2303,10 +2303,11 @@ object HideonleafBot {
 			// Arrival scales with the real speed: with Speed the player covers about a block per tick. A cell the walk
 			// turns on is reached only within [HideonleafWalkModel.TURN_LEAD] of its centre line (or standing, where the
 			// straight way on passes no other column): heading for the next cell from further back cuts the inside
-			// corner, a cell the planner never checks.
+			// corner, a cell the planner never checks. The last cell is also reached standing anywhere in its column.
 			val arriveRadius = HideonleafWalkModel.arriveRadius(last, velocity, blocksPerTick)
-			val arrived = horizontal < arriveRadius &&
-				HideonleafWalkModel.turnReached(walkCells, walkIndex, walkStartCell, player.x, player.z, velocity, walkTurnScratch)
+			val arrived = (horizontal < arriveRadius &&
+				HideonleafWalkModel.turnReached(walkCells, walkIndex, walkStartCell, player.x, player.z, velocity, walkTurnScratch)) ||
+				(last && HideonleafWalkModel.standingIn(cell, player.x, player.z, velocity))
 			if (!arrived || abs(player.y - targetY) >= 1.1) break
 			HideonleafDebug.log {
 				val along = walkTurnAlong(player, walkIndex)

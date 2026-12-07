@@ -35,7 +35,10 @@ internal class BenchWalkReplay(private val cells: WarpCells, private val speed: 
 		/** First walk fix (38c41ea): a turn cell is reached only near its centre line; braking on the coast into it. */
 		FIX3,
 
-		/** The walk model as first written (9e995a7): [CURRENT] without the double tap, so a fresh press may sprint unforeseen. */
+		/**
+		 * The walk model as first written (9e995a7): [CURRENT] without the double tap (a fresh press may sprint unforeseen)
+		 * and without the last cell reached standing in its column (a standing run beside its centre may stall).
+		 */
 		MODEL,
 
 		/** [HideonleafWalkModel.forward] and [HideonleafWalkModel.turnReached]: the coast after one more tick of forward stays checked. */
@@ -169,13 +172,17 @@ internal class BenchWalkReplay(private val cells: WarpCells, private val speed: 
 				while (index < path.size) {
 					val cell = path[index]
 					val horizontal = hypot(BlockPos.getX(cell) + 0.5 - x, BlockPos.getZ(cell) + 0.5 - z)
-					val radius = HideonleafWalkModel.arriveRadius(index == path.size - 1, velocity, blocksPerTick)
-					if (horizontal >= radius) break
-					if (rules == Rules.FIX3) {
-						val along = HideonleafWalkModel.turnAlongAt(path, index, start, x, z, scratch)
-						if (!along.isNaN() && along < -OLD_TURN_LEAD) break
+					val last = index == path.size - 1
+					// The current rules take the last cell as reached standing anywhere in its column.
+					if (!(rules == Rules.CURRENT && last && HideonleafWalkModel.standingIn(cell, x, z, velocity))) {
+						if (horizontal >= HideonleafWalkModel.arriveRadius(last, velocity, blocksPerTick)) break
+						if (rules == Rules.FIX3) {
+							val along = HideonleafWalkModel.turnAlongAt(path, index, start, x, z, scratch)
+							if (!along.isNaN() && along < -OLD_TURN_LEAD) break
+						}
+						val model = rules == Rules.MODEL || rules == Rules.CURRENT
+						if (model && !HideonleafWalkModel.turnReached(path, index, start, x, z, velocity, scratch)) break
 					}
-					if ((rules == Rules.MODEL || rules == Rules.CURRENT) && !HideonleafWalkModel.turnReached(path, index, start, x, z, velocity, scratch)) break
 					index++
 					best = Double.MAX_VALUE
 					stall = 0
