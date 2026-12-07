@@ -115,6 +115,8 @@ object AutoTest {
 	private val VARIATION = System.getProperty("xclipsen.autotest.variation")?.toFloatOrNull()?.takeIf { !it.isNaN() }?.coerceIn(0.0f, 1.0f)
 
 	private fun startBot(client: Minecraft, reason: String) {
+		// The bot only runs with its module on; the shared run/ config may have it off (or be fresh), the test needs it on.
+		HideonleafMacroOptions.moduleEnabled = true
 		VARIATION?.let { HideonleafMacroOptions.variation = it }
 		val result = HideonleafBot.start(client)
 		LOGGER.info("[AutoTest t={}] starting bot ({}, variation {}): {}", runTicks, reason, HideonleafMacroOptions.variation, result ?: "ok")

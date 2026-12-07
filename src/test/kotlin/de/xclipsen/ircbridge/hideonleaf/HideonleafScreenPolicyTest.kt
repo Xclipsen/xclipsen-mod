@@ -34,11 +34,11 @@ class HideonleafScreenPolicyTest {
 	}
 
 	@Test
-	fun `a disconnect from the player's own screen is theirs, any other one alerts`() {
-		val own = HideonleafScreenPolicy.disconnectCause(playerScreenOpen = true)
+	fun `a disconnect from the pause menu is theirs, any other one alerts`() {
+		val own = HideonleafScreenPolicy.disconnectCause(pauseMenuOpen = true)
 		assertEquals(HideonleafStopCause.USER, own)
 		assertFalse(own.alerts)
-		val other = HideonleafScreenPolicy.disconnectCause(playerScreenOpen = false)
+		val other = HideonleafScreenPolicy.disconnectCause(pauseMenuOpen = false)
 		assertEquals(HideonleafStopCause.FAILSAFE, other)
 		assertTrue(other.alerts)
 	}

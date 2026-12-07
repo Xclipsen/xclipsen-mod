@@ -26,9 +26,9 @@ internal object HideonleafScreenPolicy {
 	}
 
 	/**
-	 * A disconnect with a screen of the player's own open (the pause menu's Disconnect during the trip) is the player's
-	 * stop; any other one (a kick, a lost connection) is a failsafe.
+	 * A disconnect with the pause menu open (its Disconnect during the trip) is most likely the player's stop; any other
+	 * one (a kick, a lost connection) is a failsafe. The bot decides its alert later, by the screen the disconnect ends on.
 	 */
-	fun disconnectCause(playerScreenOpen: Boolean): HideonleafStopCause =
-		if (playerScreenOpen) HideonleafStopCause.USER else HideonleafStopCause.FAILSAFE
+	fun disconnectCause(pauseMenuOpen: Boolean): HideonleafStopCause =
+		if (pauseMenuOpen) HideonleafStopCause.USER else HideonleafStopCause.FAILSAFE
 }
