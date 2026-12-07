@@ -25,14 +25,16 @@ import kotlin.math.min
 
 class BridgeConfigManager(
 	private val logger: Logger,
+	/** The game's `config` folder; tests pass a temporary folder. */
+	configDir: Path = FabricLoader.getInstance().configDir,
 ) {
-	private val baseDir: Path = FabricLoader.getInstance().configDir.resolve("Xclipsen")
+	private val baseDir: Path = configDir.resolve("Xclipsen")
 	private val sharedPath: Path = baseDir.resolve("config.json")
 	private val playersDir: Path = baseDir.resolve("players")
 	private val backupsDir: Path = baseDir.resolve("backups")
 	private val legacyPaths: List<Path> = listOf(
-		FabricLoader.getInstance().configDir.resolve("xclipsen-mod.json"),
-		FabricLoader.getInstance().configDir.resolve("xclipsen-irc-bridge.json"),
+		configDir.resolve("xclipsen-mod.json"),
+		configDir.resolve("xclipsen-irc-bridge.json"),
 	)
 	private var activeProfileId: UUID? = null
 
@@ -64,7 +66,10 @@ class BridgeConfigManager(
 				val migratedLegacyPestEsp = migrateLegacyPestEsp(settingsJson, merged)
 				val migratedHideonleafMacro = migrateHideonleafMacroToggle(settingsJson, merged)
 				val normalized = normalized(merged)
-				if (resetDraftWaypoints || migratedLegacyPestEsp || migratedHideonleafMacro || Files.notExists(playerPath)) {
+				// The macro migration rewrites both files, so their previous state is kept first. Without that copy the files
+				// stay as they are; the migrated value still applies and the migration runs again on the next load.
+				val backupKept = !migratedHideonleafMacro || backupBeforeMigration(HIDEONLEAF_MACRO_BACKUP, profileId)
+				if (backupKept && (resetDraftWaypoints || migratedLegacyPestEsp || migratedHideonleafMacro || Files.notExists(playerPath))) {
 					writePlayerConfig(profileId, normalized)
 					writeSharedConfig(normalized)
 					if (resetDraftWaypoints) logger.info("Removed incompatible draft waypoint data")
@@ -165,6 +170,25 @@ class BridgeConfigManager(
 		writePlayerConfig(profileId, normalizedConfig)
 		writeSharedConfig(normalizedConfig)
 		logger.info("Migrated config to shared settings from profile {} and preserved backups at {}", profileId, backupDir)
+	}
+
+	/**
+	 * Keeps the files a migration is about to rewrite, once, under `backups/[name]`: the shared settings without the IRC
+	 * token and the account file of [profileId]. The copy is made in a staging folder and then renamed, so an interrupted
+	 * copy is retried instead of passing for the backup. False when the copy could not be made.
+	 */
+	internal fun backupBeforeMigration(name: String, profileId: UUID): Boolean {
+		val backupDir = backupsDir.resolve(name)
+		if (Files.exists(backupDir)) return true
+		return try {
+			val staged = copyConfigFiles(backupsDir.resolve("$name.tmp"), includeAllPlayers = false, profileId = profileId)
+			Files.move(staged, backupDir, StandardCopyOption.ATOMIC_MOVE)
+			logger.info("Preserved the config files before the migration at {}", backupDir)
+			true
+		} catch (exception: IOException) {
+			logger.warn("Could not back up the config files to {}; leaving them unchanged", backupDir, exception)
+			false
+		}
 	}
 
 	/** Keeps one copy of the shared settings per day so a broken or unwanted config can be restored by hand. */
@@ -661,6 +685,8 @@ class BridgeConfigManager(
 		private const val DAILY_BACKUP_LIMIT = 7
 		private val DAILY_BACKUP_PATTERN = Regex("config-\\d{4}-\\d{2}-\\d{2}\\.json")
 		private val BACKUP_TIMESTAMP_FORMAT: DateTimeFormatter = DateTimeFormatter.ofPattern("yyyyMMdd-HHmmss")
+		/** Backup folder of the files as they were before the Hideonleaf Macro toggle was split from the helper. */
+		internal const val HIDEONLEAF_MACRO_BACKUP = "pre-hideonleaf-macro"
 		const val WAYPOINT_FORMAT_VERSION = 1
 		const val ETHERWARP_LOOK_MIN_MS = 40
 		const val ETHERWARP_CLICK_DELAY_MAX_TICKS = 5

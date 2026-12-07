@@ -54,6 +54,8 @@ class XclipsenConfigScreen(
 	private var focusedSettingIndex = -1
 	private val focusableSettingRows = mutableListOf<Bounds>()
 	private val focusableSettingFields = mutableListOf<EditBox?>()
+	/** Parallel to [focusableSettingRows]: true for slider rows, which only the arrow keys change. */
+	private val focusableSettingSliders = mutableListOf<Boolean>()
 	private var mobModelDropdownOpen = false
 	private var mobModelScrollOffset = 0
 	private var mobModelVariantDropdownOpen = false
@@ -199,6 +201,8 @@ class XclipsenConfigScreen(
 				return true
 			}
 			if (handleSettingsClick(section, mouseX, mouseY, button)) {
+				// A click can open or close a dropdown or a group and so change the popup height.
+				layoutWidgets()
 				return true
 			}
 
@@ -263,6 +267,8 @@ class XclipsenConfigScreen(
 				val modules = visibleModuleRows()
 				if (modules.isNotEmpty()) {
 					focusedModuleIndex = cycleIndex(focusedModuleIndex, modules.size, input.modifiers() and InputConstants.MOD_SHIFT != 0)
+					// Focus moves from the search box to the module, so Enter and Space reach the module.
+					setFocused(null)
 				}
 			} else if (focusableSettingRows.isNotEmpty()) {
 				focusedSettingIndex = cycleIndex(focusedSettingIndex, focusableSettingRows.size, input.modifiers() and InputConstants.MOD_SHIFT != 0)
@@ -272,6 +278,11 @@ class XclipsenConfigScreen(
 				ensureFocusedSettingVisible()
 			}
 			return true
+		}
+		// A text field with focus gets its keys first: Space and the arrow keys type into it or move its cursor instead
+		// of toggling or adjusting the module or setting row that still shows keyboard focus.
+		if ((focused as? EditBox)?.canConsumeInput() == true) {
+			return super.keyPressed(input)
 		}
 		if (input.key() == InputConstants.KEY_RETURN || input.key() == InputConstants.KEY_SPACE) {
 			if (openedSection == null) {
@@ -284,8 +295,12 @@ class XclipsenConfigScreen(
 					field.setFocused(true)
 					return true
 				}
+				// Sliders change with the arrow keys; acting like a click at the row centre would jump them to the middle.
+				if (focusableSettingSliders.getOrNull(focusedSettingIndex) == true) {
+					return true
+				}
 				focusableSettingRows.getOrNull(focusedSettingIndex)?.let { row ->
-					return handleSettingsClick(openedSection ?: return false, (row.left + row.right) / 2, (row.top + row.bottom) / 2, LEFT_MOUSE_BUTTON)
+					return activateFocusedSettingRow(openedSection ?: return false, row)
 				}
 			}
 		}
@@ -951,6 +966,8 @@ class XclipsenConfigScreen(
 	}
 
 	private fun layoutWidgets() {
+		// Closing a dropdown or collapsing a group shrinks the popup; an offset from the taller layout would scroll past its end.
+		settingsScrollOffset = settingsScrollOffset.coerceIn(0, maxSettingsScroll())
 		val menu = settingsContentBounds()
 		val body = settingsBodyBounds(settingsBounds())
 		val section = openedSection
@@ -1095,6 +1112,7 @@ class XclipsenConfigScreen(
 		val contentMenu = settingsContentBounds()
 		focusableSettingRows.clear()
 		focusableSettingFields.clear()
+		focusableSettingSliders.clear()
 		context.enableScissor(body.left, body.top, body.right, body.bottom)
 
 		when (section) {
@@ -1718,6 +1736,7 @@ class XclipsenConfigScreen(
 	) {
 		val hovered = enabled && row.contains(mouseX, mouseY)
 		drawSettingBackground(context, row, hovered, enabled, interactive = true)
+		markFocusableSlider(enabled)
 		drawLabelValue(context, row, label, String.format(Locale.ROOT, "%.2f", value), row.top + 4, hovered, enabled)
 
 		val progress = ((value - min) / (max - min)).coerceIn(0.0f, 1.0f)
@@ -1738,6 +1757,7 @@ class XclipsenConfigScreen(
 	) {
 		val hovered = enabled && row.contains(mouseX, mouseY)
 		drawSettingBackground(context, row, hovered, enabled, interactive = true)
+		markFocusableSlider(enabled)
 		drawLabelValue(context, row, label, format(value.coerceIn(min, max)), row.top + 4, hovered, enabled = enabled)
 
 		val progress = ((value.coerceIn(min, max) - min).toFloat() / (max - min).coerceAtLeast(1)).coerceIn(0.0f, 1.0f)
@@ -1876,9 +1896,21 @@ class XclipsenConfigScreen(
 	private fun inlineListRowBounds(list: Bounds, slot: Int): Bounds =
 		Bounds(list.left, list.top + slot * SOUND_ROW_HEIGHT, list.right, list.top + (slot + 1) * SOUND_ROW_HEIGHT)
 
-	/** Mirrors the click handlers, which pick the row by integer division inside the list bounds. */
-	private fun inlineListHoveredSlot(list: Bounds, mouseX: Int, mouseY: Int): Int =
-		if (list.contains(mouseX, mouseY)) (mouseY - list.top) / SOUND_ROW_HEIGHT else -1
+	/**
+	 * The visible row under the pointer, or -1. [Bounds.contains] includes the bottom edge, whose pixel row would
+	 * divide to the slot below the last visible row, so that edge belongs to no row.
+	 */
+	private fun inlineListHoveredSlot(list: Bounds, mouseX: Int, mouseY: Int): Int {
+		if (!list.contains(mouseX, mouseY)) return -1
+		val slot = (mouseY - list.top) / SOUND_ROW_HEIGHT
+		return if (slot < list.height() / SOUND_ROW_HEIGHT) slot else -1
+	}
+
+	/** The option index of the row a click at the pointer selects, or -1 (also for the list's bottom edge). */
+	private fun inlineListIndexAt(list: Bounds, mouseX: Int, mouseY: Int, scrollOffset: Int): Int {
+		val slot = inlineListHoveredSlot(list, mouseX, mouseY)
+		return if (slot < 0) -1 else scrollOffset + slot
+	}
 
 	private fun drawInlineListRow(context: GuiGraphics, row: Bounds, label: String, selected: Boolean, hovered: Boolean) {
 		XclipsenScreenChrome.drawRow(context, row.left, row.top, row.right, row.bottom, selected, hovered)
@@ -2060,6 +2092,7 @@ class XclipsenConfigScreen(
 		if (interactive && enabled) {
 			focusableSettingRows += row
 			focusableSettingFields += null
+			focusableSettingSliders += false
 			focused = focusableSettingRows.lastIndex == focusedSettingIndex
 		}
 		if (hovered && enabled) {
@@ -2070,6 +2103,11 @@ class XclipsenConfigScreen(
 			context.fill(row.left, row.top, row.left + 2, row.bottom, ACCENT)
 			context.outline(row.left, row.top, row.width(), row.height(), ACCENT)
 		}
+	}
+
+	/** Marks the row that [drawSettingBackground] just registered as a slider; disabled rows are not registered. */
+	private fun markFocusableSlider(enabled: Boolean) {
+		if (enabled && focusableSettingSliders.isNotEmpty()) focusableSettingSliders[focusableSettingSliders.lastIndex] = true
 	}
 
 	private fun settingTextColor(hovered: Boolean, enabled: Boolean = true, selected: Boolean = false): Int = when {
@@ -2245,6 +2283,20 @@ class XclipsenConfigScreen(
 		return if (backwards) (current - 1 + size) % size else (current + 1) % size
 	}
 
+	/**
+	 * Enter or Space on a focused row acts like a click at its centre. The keyboard never starts or ends a mouse drag,
+	 * so the drag state is kept, and the click may have resized the popup, so the widgets are laid out again.
+	 */
+	private fun activateFocusedSettingRow(section: ConfigSection, row: Bounds): Boolean {
+		val slider = draggingSlider
+		val colorPicker = draggingColorPicker
+		val handled = handleSettingsClick(section, (row.left + row.right) / 2, (row.top + row.bottom) / 2, LEFT_MOUSE_BUTTON)
+		draggingSlider = slider
+		draggingColorPicker = colorPicker
+		layoutWidgets()
+		return handled
+	}
+
 	private fun ensureFocusedSettingVisible() {
 		val row = focusableSettingRows.getOrNull(focusedSettingIndex) ?: return
 		val body = settingsBodyBounds(settingsBounds())
@@ -2259,7 +2311,10 @@ class XclipsenConfigScreen(
 	private fun adjustFocusedSetting(direction: Int): Boolean {
 		val row = focusableSettingRows.getOrNull(focusedSettingIndex) ?: return false
 		val menu = settingsContentBounds()
+		// Rows sit at the same offsets in popups of the same height, so a row maps to a slider only when it was drawn as
+		// one and belongs to the open popup.
 		val target = when {
+			focusableSettingSliders.getOrNull(focusedSettingIndex) != true -> null
 			openedSection == ConfigSection.HIDEONLEAF_MACRO -> {
 				val layout = hideonleafMacroLayout(menu)
 				val alertEnabled = workingCopy.hideonleafMacroFailsafeAlertEnabled
@@ -2272,7 +2327,6 @@ class XclipsenConfigScreen(
 					else -> null
 				}
 			}
-			// Dailies rows share offsets with the unguarded tracer and Fire Freeze rows below, so they are matched first.
 			openedSection == ConfigSection.DAILIES && (row == dailiesVolumeBounds(menu) || row == dailiesPitchBounds(menu) || row == dailiesHudLinesBounds(menu)) -> when {
 				row == dailiesHudLinesBounds(menu) -> if (workingCopy.dailiesHudEnabled) SliderDragTarget.DAILIES_HUD_LINES else return true
 				!workingCopy.dailiesReminderEnabled -> return true
@@ -2280,26 +2334,26 @@ class XclipsenConfigScreen(
 				else -> SliderDragTarget.DAILIES_PITCH
 			}
 			openedSection == ConfigSection.DAILIES -> null
-			row == tracerLineBounds(menu) -> SliderDragTarget.LINE_MODE
-			row == tracerLineWidthBounds(menu) -> SliderDragTarget.LINE_WIDTH
-			row == mobModelScaleBounds(menu) -> SliderDragTarget.MOB_MODEL_SCALE
-			workingCopy.hideonleafLostFightAlertEnabled && row == lostFightVolumeBounds(menu) -> SliderDragTarget.ALERT_VOLUME
-			workingCopy.hideonleafLostFightAlertEnabled && row == lostFightPitchBounds(menu) -> SliderDragTarget.ALERT_PITCH
-			workingCopy.wormholeDepartureAlertEnabled && row == wormholeVolumeBounds(menu) -> SliderDragTarget.WORMHOLE_VOLUME
-			workingCopy.wormholeDepartureAlertEnabled && row == wormholePitchBounds(menu) -> SliderDragTarget.WORMHOLE_PITCH
-			workingCopy.pickaxeAbilityCooldownAlertEnabled && row == pickaxeAlertVolumeBounds(menu) -> SliderDragTarget.PICKAXE_ALERT_VOLUME
-			workingCopy.pickaxeAbilityCooldownAlertEnabled && row == pickaxeAlertPitchBounds(menu) -> SliderDragTarget.PICKAXE_ALERT_PITCH
-			row == chimeraDropVolumeBounds(menu) -> SliderDragTarget.CHIMERA_DROP_VOLUME
-			row == chimeraDropPitchBounds(menu) -> SliderDragTarget.CHIMERA_DROP_PITCH
+			openedSection == ConfigSection.HIDEONLEAF_HELPER && row == tracerLineBounds(menu) -> SliderDragTarget.LINE_MODE
+			openedSection == ConfigSection.HIDEONLEAF_HELPER && row == tracerLineWidthBounds(menu) -> SliderDragTarget.LINE_WIDTH
+			openedSection == ConfigSection.MOB_MODEL && row == mobModelScaleBounds(menu) -> SliderDragTarget.MOB_MODEL_SCALE
+			openedSection == ConfigSection.HIDEONLEAF_HELPER && workingCopy.hideonleafLostFightAlertEnabled && row == lostFightVolumeBounds(menu) -> SliderDragTarget.ALERT_VOLUME
+			openedSection == ConfigSection.HIDEONLEAF_HELPER && workingCopy.hideonleafLostFightAlertEnabled && row == lostFightPitchBounds(menu) -> SliderDragTarget.ALERT_PITCH
+			openedSection == ConfigSection.WORMHOLE_FINDER && workingCopy.wormholeDepartureAlertEnabled && row == wormholeVolumeBounds(menu) -> SliderDragTarget.WORMHOLE_VOLUME
+			openedSection == ConfigSection.WORMHOLE_FINDER && workingCopy.wormholeDepartureAlertEnabled && row == wormholePitchBounds(menu) -> SliderDragTarget.WORMHOLE_PITCH
+			openedSection == ConfigSection.PICKAXE_COOLDOWN && workingCopy.pickaxeAbilityCooldownAlertEnabled && row == pickaxeAlertVolumeBounds(menu) -> SliderDragTarget.PICKAXE_ALERT_VOLUME
+			openedSection == ConfigSection.PICKAXE_COOLDOWN && workingCopy.pickaxeAbilityCooldownAlertEnabled && row == pickaxeAlertPitchBounds(menu) -> SliderDragTarget.PICKAXE_ALERT_PITCH
+			openedSection == ConfigSection.CHIMERA_DROP && row == chimeraDropVolumeBounds(menu) -> SliderDragTarget.CHIMERA_DROP_VOLUME
+			openedSection == ConfigSection.CHIMERA_DROP && row == chimeraDropPitchBounds(menu) -> SliderDragTarget.CHIMERA_DROP_PITCH
 			openedSection == ConfigSection.PEST_TIMER && row == pestTimerWarnBounds(menu) -> SliderDragTarget.PEST_WARN
 			openedSection == ConfigSection.PEST_TIMER && workingCopy.pestTimerCustomCooldownEnabled && row == pestTimerCooldownBounds(menu) -> SliderDragTarget.PEST_COOLDOWN
 			openedSection == ConfigSection.PEST_TIMER && row == pestTimerVolumeBounds(menu) -> SliderDragTarget.PEST_VOLUME
 			openedSection == ConfigSection.PEST_TIMER && row == pestTimerPitchBounds(menu) -> SliderDragTarget.PEST_PITCH
-			row == fireFreezeLineWidthBounds(menu) -> SliderDragTarget.FIRE_FREEZE_LINE_WIDTH
-			workingCopy.fireFreezeRefreezeAlertEnabled && row == fireFreezeAlertVolumeBounds(menu) -> SliderDragTarget.FIRE_FREEZE_ALERT_VOLUME
-			workingCopy.fireFreezeRefreezeAlertEnabled && row == fireFreezeAlertPitchBounds(menu) -> SliderDragTarget.FIRE_FREEZE_ALERT_PITCH
-			workingCopy.slayerSpawnAnnouncerEnabled && row == slayerAnnouncerVolumeBounds(menu) -> SliderDragTarget.SLAYER_ANNOUNCER_VOLUME
-			workingCopy.slayerSpawnAnnouncerEnabled && row == slayerAnnouncerPitchBounds(menu) -> SliderDragTarget.SLAYER_ANNOUNCER_PITCH
+			openedSection == ConfigSection.FIRE_FREEZE && row == fireFreezeLineWidthBounds(menu) -> SliderDragTarget.FIRE_FREEZE_LINE_WIDTH
+			openedSection == ConfigSection.FIRE_FREEZE && workingCopy.fireFreezeRefreezeAlertEnabled && row == fireFreezeAlertVolumeBounds(menu) -> SliderDragTarget.FIRE_FREEZE_ALERT_VOLUME
+			openedSection == ConfigSection.FIRE_FREEZE && workingCopy.fireFreezeRefreezeAlertEnabled && row == fireFreezeAlertPitchBounds(menu) -> SliderDragTarget.FIRE_FREEZE_ALERT_PITCH
+			openedSection == ConfigSection.SLAYER && workingCopy.slayerSpawnAnnouncerEnabled && row == slayerAnnouncerVolumeBounds(menu) -> SliderDragTarget.SLAYER_ANNOUNCER_VOLUME
+			openedSection == ConfigSection.SLAYER && workingCopy.slayerSpawnAnnouncerEnabled && row == slayerAnnouncerPitchBounds(menu) -> SliderDragTarget.SLAYER_ANNOUNCER_PITCH
 			else -> null
 		}
 		if (target != null) {
@@ -2517,7 +2571,7 @@ class XclipsenConfigScreen(
 			}
 
 			if (workingCopy.hideonleafLostFightAlertEnabled && soundDropdownOpen && soundListBounds(menu).contains(mouseX, mouseY)) {
-				val index = soundScrollOffset + ((mouseY - soundListBounds(menu).top) / SOUND_ROW_HEIGHT)
+				val index = inlineListIndexAt(soundListBounds(menu), mouseX, mouseY, soundScrollOffset)
 				val filtered = SoundCatalog.filtered(lostFightSoundSearchField.text)
 				if (index in filtered.indices) {
 					readWorkingCopyFromFields(updateStatus = false)
@@ -2624,7 +2678,7 @@ class XclipsenConfigScreen(
 				return true
 			}
 			if (soundDropdownOpen && soundListBounds(menu).contains(mouseX, mouseY)) {
-				val index = soundScrollOffset + ((mouseY - soundListBounds(menu).top) / SOUND_ROW_HEIGHT)
+				val index = inlineListIndexAt(soundListBounds(menu), mouseX, mouseY, soundScrollOffset)
 				SoundCatalog.filtered(wormholeSoundSearchField.text).getOrNull(index)?.let { selectAndPreviewSound(it.id) }
 				soundDropdownOpen = false
 				layoutWidgets()
@@ -2820,7 +2874,7 @@ class XclipsenConfigScreen(
 			}
 
 			if (slayerMiscExpanded && soundDropdownOpen && soundListBounds(menu).contains(mouseX, mouseY)) {
-				val index = soundScrollOffset + ((mouseY - soundListBounds(menu).top) / SOUND_ROW_HEIGHT)
+				val index = inlineListIndexAt(soundListBounds(menu), mouseX, mouseY, soundScrollOffset)
 				val filtered = SoundCatalog.filtered(activeSoundSearchField().text)
 				if (index in filtered.indices) {
 					readWorkingCopyFromFields(updateStatus = false)
@@ -2989,7 +3043,7 @@ class XclipsenConfigScreen(
 		}
 
 		if (section == ConfigSection.MOB_MODEL && mobModelDropdownOpen && mobModelListBounds(menu).contains(mouseX, mouseY)) {
-			val index = mobModelScrollOffset + ((mouseY - mobModelListBounds(menu).top) / SOUND_ROW_HEIGHT)
+			val index = inlineListIndexAt(mobModelListBounds(menu), mouseX, mouseY, mobModelScrollOffset)
 			val filtered = filteredMobModelOptions(mobModelEntityTypeField.text)
 			if (index in filtered.indices) {
 				readWorkingCopyFromFields(updateStatus = false)
@@ -3030,7 +3084,7 @@ class XclipsenConfigScreen(
 		}
 
 		if (section == ConfigSection.MOB_MODEL && mobModelVariantDropdownOpen && mobModelVariantListBounds(menu).contains(mouseX, mouseY)) {
-			val index = mobModelVariantScrollOffset + ((mouseY - mobModelVariantListBounds(menu).top) / SOUND_ROW_HEIGHT)
+			val index = inlineListIndexAt(mobModelVariantListBounds(menu), mouseX, mouseY, mobModelVariantScrollOffset)
 			val filtered = filteredMobModelVariantOptions(mobModelVariantField.text)
 			if (index in filtered.indices) {
 				readWorkingCopyFromFields(updateStatus = false)
@@ -3167,7 +3221,7 @@ class XclipsenConfigScreen(
 					layoutWidgets()
 				}
 				dungeonAutoKickFloorDropdownOpen && dungeonAutoKickFloorListBounds(menu).contains(mouseX, mouseY) -> {
-					val index = dungeonAutoKickFloorScrollOffset + ((mouseY - dungeonAutoKickFloorListBounds(menu).top) / SOUND_ROW_HEIGHT)
+					val index = inlineListIndexAt(dungeonAutoKickFloorListBounds(menu), mouseX, mouseY, dungeonAutoKickFloorScrollOffset)
 					val selected = DUNGEON_AUTOKICK_FLOOR_OPTIONS.getOrNull(index)
 					if (selected != null) {
 						workingCopy.dungeonAutoKickMasterMode = selected.startsWith("M")
@@ -3237,7 +3291,7 @@ class XclipsenConfigScreen(
 			}
 
 			if (soundDropdownOpen && soundListBounds(menu).contains(mouseX, mouseY)) {
-				val index = soundScrollOffset + ((mouseY - soundListBounds(menu).top) / SOUND_ROW_HEIGHT)
+				val index = inlineListIndexAt(soundListBounds(menu), mouseX, mouseY, soundScrollOffset)
 				val filtered = SoundCatalog.filtered(activeSoundSearchField().text)
 				if (index in filtered.indices) {
 					readWorkingCopyFromFields(updateStatus = false)
@@ -3322,7 +3376,7 @@ class XclipsenConfigScreen(
 				return true
 			}
 			if (soundDropdownOpen && soundListBounds(menu).contains(mouseX, mouseY)) {
-				val index = soundScrollOffset + ((mouseY - soundListBounds(menu).top) / SOUND_ROW_HEIGHT)
+				val index = inlineListIndexAt(soundListBounds(menu), mouseX, mouseY, soundScrollOffset)
 				val filtered = SoundCatalog.filtered(activeSoundSearchField().text)
 				if (index in filtered.indices) {
 					readWorkingCopyFromFields(updateStatus = false)
@@ -3395,7 +3449,7 @@ class XclipsenConfigScreen(
 					return true
 				}
 				if (soundDropdownOpen && soundListBounds(menu).contains(mouseX, mouseY)) {
-					val index = soundScrollOffset + ((mouseY - soundListBounds(menu).top) / SOUND_ROW_HEIGHT)
+					val index = inlineListIndexAt(soundListBounds(menu), mouseX, mouseY, soundScrollOffset)
 					val filtered = SoundCatalog.filtered(activeSoundSearchField().text)
 					if (index in filtered.indices) {
 						readWorkingCopyFromFields(updateStatus = false)
@@ -3458,7 +3512,7 @@ class XclipsenConfigScreen(
 			}
 
 			if (soundDropdownOpen && soundListBounds(menu).contains(mouseX, mouseY)) {
-				val index = soundScrollOffset + ((mouseY - soundListBounds(menu).top) / SOUND_ROW_HEIGHT)
+				val index = inlineListIndexAt(soundListBounds(menu), mouseX, mouseY, soundScrollOffset)
 				val filtered = SoundCatalog.filtered(activeSoundSearchField().text)
 				if (index in filtered.indices) {
 					readWorkingCopyFromFields(updateStatus = false)
@@ -3528,7 +3582,7 @@ class XclipsenConfigScreen(
 					layoutWidgets()
 				}
 				soundDropdownOpen && soundListBounds(menu).contains(mouseX, mouseY) -> {
-					val index = soundScrollOffset + ((mouseY - soundListBounds(menu).top) / SOUND_ROW_HEIGHT)
+					val index = inlineListIndexAt(soundListBounds(menu), mouseX, mouseY, soundScrollOffset)
 					val filtered = SoundCatalog.filtered(activeSoundSearchField().text)
 					if (index in filtered.indices) {
 						selectAndPreviewSound(filtered[index].id)
@@ -3693,7 +3747,7 @@ class XclipsenConfigScreen(
 			return true
 		}
 		if (alertEnabled && soundDropdownOpen && soundListBounds(menu).contains(mouseX, mouseY)) {
-			val index = soundScrollOffset + ((mouseY - soundListBounds(menu).top) / SOUND_ROW_HEIGHT)
+			val index = inlineListIndexAt(soundListBounds(menu), mouseX, mouseY, soundScrollOffset)
 			SoundCatalog.filtered(hideonleafMacroSoundSearchField.text).getOrNull(index)?.let { sound ->
 				readWorkingCopyFromFields(updateStatus = false)
 				selectAndPreviewSound(sound.id)
