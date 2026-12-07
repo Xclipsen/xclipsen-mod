@@ -248,13 +248,14 @@ internal class HideonleafRouteSearch(
 			if (stageExpansions >= MAX_STAGE_EXPANSIONS || count >= MAX_NODES) break
 			val node = pop()
 			if (node < 0) continue
+			val current = stage[node].toInt()
+			// The incoming etherwarp is confirmed with the bot's aim before the node is expanded or ends the search.
+			if (current == 0 && !verify(node)) continue
 			if (node == goalNode) {
 				reached = node
 				break
 			}
-			val current = stage[node].toInt()
 			if (current == 0) {
-				if (!verify(node)) continue
 				closed[node] = true
 				expanded++
 			}

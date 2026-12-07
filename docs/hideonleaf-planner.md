@@ -1,0 +1,168 @@
+# Hideonleaf route planner
+
+The Hideonleaf bot travels between shulkers on Galatea by walking, etherwarping (sneak + click: teleport onto the
+targeted block) and instant transmission ("AOTV": 12 blocks forward). `HideonleafPathPlanner` plans those trips on
+one background thread (`xclipsen-hideonleaf-planner`) against a snapshot of the world (`HideonleafWorldSnapshot`);
+the bot executes the steps on the client thread. This page describes the search (`HideonleafRouteSearch`), its cost
+model (`HideonleafTiming`), how both are measured offline and in a headless client, and what came out of it.
+
+## Contract with the bot
+
+- `HideonleafPlanRequest` is built on the client thread (`HideonleafBot.buildPlanRequest`) and read-only afterwards:
+  start position and cell, goal (`ETHER_ONTO` a block, `NEAR` a cell, `NEAR_COLUMN`), ranges, shulker cells
+  (`blocked`), banned edges, mana state, route seed and variation, camera rotation, movement speed and look speed.
+- `HideonleafPlan` carries the steps (`WALK` per cell, `ETHER` with target block and click rotation, `AOTV` with
+  rotation and predicted landing), `complete`, `ticks` (planned travel time without the variation's noise share),
+  `expanded`, `millis`, vantage stats and `note` (`direct`, `goal`, `goal(unproven)`, `best-h`, `nearest`, `none`,
+  followed by search counters). `scripts/sim-autotest-report.py` reads the first word as the plan end.
+- Safety: every landing is standable (feet and head passable, support below), dry, outside shulker cells (only the
+  final etherwarp may land on the goal shulker's cell), not reached over a banned edge
+  (`HideonleafPathPlanner.edgeKey`: from-cell plus etherwarp target block or transmission landing cell), and every
+  etherwarp edge is confirmed with the bot's own `EtherwarpRays.aimAt` before a plan can use it. Transmission landings
+  are never beside a void gap and never after a fall of more than 3 blocks.
+- Variation (`HideonleafVariation`): every teleport landing (not the goal shot) costs up to `routeNoiseShare(v)` more,
+  drawn from the request's `routeSeed` only (no shared `Random`); variation 0 is the deterministic optimum per seed,
+  the default 0.5 gives slightly varied near-optimal routes. The heuristic's hop cost rises by the mean noise
+  (`HideonleafRouteSearch.noiseCompensation`), so a higher variation does not make the search less greedy.
+- Budget: `DEFAULT_BUDGET_MS` = 250 ms (scouting legs 200 ms with weight 3). Searches that run out return a partial
+  plan towards the goal; the bot replans from where it ends.
+
+## Search
+
+A* over standing cells in two modes:
+
+- **Rest** nodes: the start and every teleport landing. The camera points where the teleport was clicked, and most
+  of the turn to the next hop happens during the teleport (the bot pre-turns 2 ticks after the click).
+- **Moving** nodes: cells reached by walking. The next teleport waits for the feet to come to rest (8 ticks); the
+  camera turns meanwhile. A moving node is not created where the resting node of the same cell is already cheaper by
+  a walk start-up (dominance).
+
+Each node is expanded in stages and re-queued with a larger key for the next stage, so the expensive edges of most
+nodes never run:
+
+| Stage | Edges | Re-queue delay (start node) |
+|---|---|---|
+| 0 | walks to the 8 neighbours (drops up to 3, jumps up 1), the goal shot, aimed etherwarp rays at the goal's vantage cells and along the goal direction (rest nodes) | - |
+| 1 | etherwarp fan (fine fan at the start, coarse elsewhere); aimed rays of moving nodes. Skipped when a neighbour within one block already cast its fan | +5 ticks (+1) |
+| 2 | instant-transmission fan (129 rays). Skipped where the node's etherwarp rays offered ≥ 24 landings (unless mana runs short) or a neighbour cast it | +12 ticks (+3) |
+
+Etherwarp edges come from cheap rays; the bot's real aim (`aimAt`, face points) is checked only when a node is about
+to be expanded. A failing edge is dropped for the rest of the search and the node falls back to its next-best parent.
+
+**Vantages.** For an etherwarp goal the search first marches rays backwards from the goal's top face and keeps up to
+16 standable, dry cells whose sneaking eye has a verified aim at the goal. Every rest node casts a ray at each
+vantage's ground block.
+
+**Heuristic.** `finalShot + hopRate · max(0, d − 1.5) + 0.02 · goalDistance` (plus the coast to rest for moving
+nodes), where `d` is the distance to the nearest vantage (without vantages: to etherwarp range of the goal) and
+`hopRate` = weight × noise compensation × hop cost ÷ the hop's longest reach. The weight (2 by default, 3 for
+scouting) only scales the hop term, so walking is never over-penalised near the goal. Not admissible in general.
+
+**End.** The search stops when the goal node is popped. Otherwise (budget, 30 000 stage expansions or 400 000 nodes)
+it returns the path to a generated goal node, to the node with the least heuristic, or to the node nearest the goal
+(at least 3 blocks closer than the start), after verifying its etherwarps.
+
+**Memory.** All per-node state lives in primitive arrays and fastutil maps owned by a `HideonleafSearchArena`, one
+per planning thread, reused by every search (cut back to 16 384 nodes / entries after a huge search, about 6 MB at
+most). The snapshot view caches sections in a direct-mapped table; rays, aims and transmission predictions write into
+scratch arrays. A typical plan allocates under 30 KiB.
+
+## Cost model
+
+Every edge is priced in client ticks of wall-clock time, the way the bot executes it (`HideonleafTiming`). The
+benchmark's replay (`bench/BenchTiming`, "Timing model") uses the same measured numbers but simulates the bot
+independently of any planner.
+
+| Item | Ticks | Source |
+|---|---|---|
+| Teleport latency, click to position packet | 4.8 | Hypixel, n = 41 (2026-12-05) |
+| Grounded after the packet | 1.0 | next player tick |
+| Etherwarp / transmission click after the camera settled | 0.89 / 1.89 | bot settle ticks + human extra tick |
+| Sneak before an etherwarp that does not follow one | 1.0 | next movement packet |
+| Camera turn of x degrees | 0 (none), 2.97 (any), 5.0 (45°), 8.0 (90°), 11.5 (180°) | `HumanRotation` at 60 fps, 24 seeds; ÷ look speed |
+| Re-settle on the fresh aim after a pre-turned teleport | 2.97 | shortest precise turn |
+| Walk | distance ÷ (1.3 · 0.98 / 0.454 · speed): ~1 block/tick at Speed 350; ×3 in water | sprint physics |
+| Walk start-up / coast to rest | 2 / 8 | ground physics at speed 0.35 |
+| Jump up / drop down per block | 2 / 0.5 | |
+| Fall after a transmission | gravity ticks (1 block: 5, 3 blocks: 9) | `fallTicks` |
+| Mana | 0.04 per point, plus waits | see below |
+
+Edge costs:
+
+- **Etherwarp** from a rest node: `max(correction, turn(angle) − 3.8)` (the pre-turn hides 3.8 ticks of the turn) +
+  click + latency + ground + mana + route noise. From a moving node the aim waits for rest:
+  `max(8, turn(yaw angle))`. From the start: the full turn from the request's camera rotation (45° when unknown).
+- **Goal shot**: like an etherwarp, but a robust aim (the bot's direct check accepts it from four offsets) needs no
+  re-settle, and it carries no route noise.
+- **Transmission**: aim as above + click + latency + fall + ground + mana + route noise.
+- **Walk**: per cell from the node's position; from a rest node add the start-up and half of any camera turn beyond 50°
+  before forward is held.
+- **Mana**: with known mana, a hop that needs more than is available (mana + regen × elapsed ticks, capped at the
+  maximum) pays the wait; one that dips into the reserve kept for the escape pays the ticks to regenerate the dip.
+
+Known gaps: the cost of correcting into the planned cell after an off-centre landing, aim failures and the
+transmission landing spread are not priced (the replay shows them as "other"); the bot always re-settles on a fresh
+aim after a teleport (about 3 ticks per hop), even when the pre-turned rotation would already hit.
+
+## Offline benchmark
+
+`./gradlew plannerBenchmark` (tag `benchmark`, never part of `test`) replays a travel corpus on a dumped Galatea
+terrain with each planner configuration and writes `summary.txt`, `trips.csv` and `plans.csv` to
+`build/planner-benchmark/<label>/`. On the shared VPS run Gradle under the machine-wide lock
+(`flock $XCLIPSEN_GRADLE_LOCK ./gradlew ...`).
+
+```bash
+./gradlew plannerBenchmark --tests '*replay the travel corpus*' -PbenchConfigs=legacy,new,legacy-v05,new-v05 \
+    -PbenchCases=120 -PbenchPasses=3 -PbenchLabel=final
+./gradlew plannerBenchmark --tests '*trace one case*' -PbenchDebugCase=17 -PbenchConfigs=legacy,new   # hop-by-hop
+./gradlew plannerBenchmark ... -PbenchJfr=build/jfr/bench.jfr     # JFR profile of the benchmark JVM (thread "main")
+```
+
+- **Terrain**: `data/galatea-terrain.hltd` (gitignored; `-PbenchTerrain=<file>`), written by the testmod's
+  `TerrainDump` during a sim run with `XCLIPSEN_SIM_DUMP_TERRAIN=data/galatea-terrain.hltd`. Without it the
+  benchmark is skipped.
+- **Corpus** (`BenchCorpus`, fixed seed): 120 trips by default, hops from a fight position 4.5–6 blocks from one
+  spawn to the etherwarp onto another spawn 10–80 blocks away, trips from the warp landing, and scouting legs; mana
+  levels 1362/900/450/180.
+- **Replay** (`BenchExecutor`): executes each plan like the bot (direct check at rest, fresh aims with per-hop seeds,
+  pre-turn, settle, sneak, latency, falls, walks, mana waits, replans with their planning latency) and checks every
+  landing for safety independently of the planner. Trips are interleaved per configuration so machine load hits all
+  alike; seeds differ per pass.
+- **Configurations** (`PlannerBenchmark.configs`): `legacy` (the planner before this rewrite, kept in
+  `bench/LegacyPathPlanner.kt`, 400 ms, weight 2), `new`, both at variation 0.5 (`-v05`), `new-v1`, unbounded
+  searches with weight 1 (`legacy-w1`, `new-w1`), other weights (`new-w15`, `new-w3`) and budgets (`new-b150`,
+  `new-b400`). `-PbenchStageDelay=5,12` / `-PbenchStartStageDelay=1,3` override the stage delays for experiments.
+
+## Headless in-game test
+
+`scripts/sim-autotest.sh [seconds]` runs the bot unattended in the testmod's fake Hypixel (`runTestmodAuto`: Galatea
+terrain, spawning Hideonleafs, input latency of a Hypixel round trip) on Xvfb with software rendering, then prints the
+run statistics (`scripts/sim-autotest-report.py`). It takes the machine-wide Gradle lock itself (set
+`XCLIPSEN_GRADLE_LOCK`; never wrap it in `flock`), needs 3.5 GB of free RAM and kills only its own Xvfb and client.
+
+```bash
+export XCLIPSEN_GRADLE_LOCK=/path/to/shared/gradle.lock
+XCLIPSEN_SIM_LABEL=new-a XCLIPSEN_SIM_JFR=1 scripts/sim-autotest.sh 300       # macro default variation
+XCLIPSEN_SIM_LABEL=new-v0 XCLIPSEN_SIM_VARIATION=0 scripts/sim-autotest.sh 300
+scripts/sim-autotest-report.py build/sim-autotest/new-a/client.log build/sim-autotest/new-b/client.log
+```
+
+Output goes to `build/sim-autotest/<label>/` (`client.log`, `gradle.log`, `report.txt`, `client.jfr`). The first run
+builds the test world from Galatea region files and saves it as a template for later runs.
+
+**Terrain.** The testmod imports Galatea from one Bobby world cache. On a machine without that cache, merge the
+Bobby folders of several Galatea lobbies (copied from a client) into `data/galatea-region`, which the script then uses:
+
+```bash
+scripts/merge-bobby-regions.py data/galatea-region ~/bobby/lobby-a ~/bobby/lobby-b   # first source wins per chunk
+scripts/merge-bobby-regions.py --box -1041,-376,-159,244 OUT SRC...                   # other block box
+XCLIPSEN_SIM_FRESH_WORLD=1 XCLIPSEN_SIM_DUMP_TERRAIN=data/galatea-terrain.hltd scripts/sim-autotest.sh 60
+```
+
+## Results
+
+RESULTS_PLACEHOLDER
+
+## Open risks and what to test on Hypixel
+
+OPEN_PLACEHOLDER

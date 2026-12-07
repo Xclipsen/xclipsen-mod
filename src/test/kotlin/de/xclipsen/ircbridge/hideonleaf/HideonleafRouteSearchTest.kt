@@ -202,6 +202,30 @@ class HideonleafRouteSearchTest {
 	}
 
 	@Test
+	fun `every planned etherwarp is the bot's own aim from where it stands`() {
+		for (goal in listOf(etherOnto(150, 9), near(130, -20, 2.0))) {
+			val request = request(goal)
+			val plan = HideonleafPathPlanner.plan(request, pond)
+			assertTrue(plan.complete, plan.note)
+			var eyeX = request.startX
+			var eyeY = request.startY + EtherwarpRays.SNEAK_EYE_HEIGHT
+			var eyeZ = request.startZ
+			val aim = FloatArray(2)
+			val look = DoubleArray(3)
+			for (step in plan.steps) {
+				if (step.kind == HideonleafStepKind.ETHER) {
+					assertTrue(EtherwarpRays.aimAtInto(pond, eyeX, eyeY, eyeZ, step.target, ETHER_RANGE, 0L, aim, look), "no aim for $goal")
+					assertEquals(aim[0], step.yaw)
+					assertEquals(aim[1], step.pitch)
+				}
+				eyeX = BlockPos.getX(step.to) + 0.5
+				eyeY = HideonleafRays.feetY(pond, step.to) + EtherwarpRays.SNEAK_EYE_HEIGHT
+				eyeZ = BlockPos.getZ(step.to) + 0.5
+			}
+		}
+	}
+
+	@Test
 	fun `banned edges are never planned again`() {
 		val first = HideonleafPathPlanner.plan(request(etherOnto(150, 9)), pond)
 		val banned = LongOpenHashSet()
