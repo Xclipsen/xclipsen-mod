@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Escapes may land on leaves next to a drop again: the leaves rule from v1.4.2 is removed, leaves count as normal ground (cliff edges only cost, void gaps stay excluded).
+
 ## v1.4.2
 
 - Hold Right-Click now holds for the whole fight, so no bullet slips through between clicks: it starts once the first bullet is Hold Distance (new slider, 0.5–4.0 blocks, default 1.5, replaces Hold Delay) from the shulker centre and stays down until the shulker is dead, also while the bullet flies back and while chasing a bullet aimed at another player. It lets go only for the AOTV or while a player or NPC is under the crosshair, and holds again right after. Every re-engage waits for the distance again.

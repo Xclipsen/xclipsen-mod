@@ -3,7 +3,6 @@ package de.xclipsen.ircbridge.automation
 import net.minecraft.core.BlockPos
 import net.minecraft.core.Direction
 import net.minecraft.core.registries.BuiltInRegistries
-import net.minecraft.tags.BlockTags
 import net.minecraft.tags.FluidTags
 import net.minecraft.world.level.EmptyBlockGetter
 import net.minecraft.world.level.block.AbstractCauldronBlock
@@ -25,7 +24,6 @@ import net.minecraft.world.level.block.FenceGateBlock
 import net.minecraft.world.level.block.FlowerPotBlock
 import net.minecraft.world.level.block.GrindstoneBlock
 import net.minecraft.world.level.block.LadderBlock
-import net.minecraft.world.level.block.LeavesBlock
 import net.minecraft.world.level.block.LeverBlock
 import net.minecraft.world.level.block.LoomBlock
 import net.minecraft.world.level.block.MagmaBlock
@@ -86,8 +84,6 @@ internal object WarpBlocks {
 	const val HARMFUL = 128
 	/** Unknown or unloaded cell; never stored in a section. */
 	const val UNKNOWN = 256
-	/** Leaves (any kind): a Hideonleaf escape may only stand on them away from a drop (see HideonleafEscape). */
-	const val LEAVES = 512
 	const val AIR = PASSABLE or ETHER_PASS
 	private const val MAX_IDS = 32_000
 	private const val SOLID_FALLBACK_ID = 1
@@ -174,7 +170,6 @@ internal object WarpBlocks {
 		if (top > 1.0) flags = flags or TALL
 		if (fluid.`is`(FluidTags.WATER)) flags = flags or WATER
 		if (danger) flags = flags or HARMFUL
-		if (block is LeavesBlock || state.`is`(BlockTags.LEAVES)) flags = flags or LEAVES
 
 		flags = flags or etherFlags(
 			thinTarget = isThinTarget(block),
