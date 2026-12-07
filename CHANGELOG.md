@@ -1,5 +1,13 @@
 # Changelog
 
+## v1.4.1
+
+- Hideonleaf Macro fights at eye level with the shulker: it strongly prefers standing one block below the shulker's floor, so returned bullets no longer go through the shell from above.
+- After a failed rally (the shulker closes after the macro handled a bullet), the macro fights that shulker from another spot next time. If another player was nearby or a bullet flew at someone else, the spot is not blamed.
+- New option Hold Right-Click (Hideonleaf Macro → Behaviour, off by default): holds right-click on an incoming bullet instead of single clicks, starting Hold Delay (default 250 ms) after the shulker throws it, so a bullet still at the shell is never sent through it. Once a use within reach went out, it lets go until a deflect would have shown.
+- Etherwarp and instant transmission never aim through an open fence gate, button or lever within reach (the right-click would toggle it instead of using the AOTV), and the macro and the etherwarp waypoint assist never click while one is under the crosshair.
+- Macro and waypoint-assist AOTV clicks ignore players, NPCs and armor stands under the crosshair, also when standing inside one, so they no longer block the teleport. Manual right-clicks are unchanged.
+
 ## v1.4.0
 
 - New **Hideonleaf Macro** module (Foraging), split off from the Hideonleaf Helper (which keeps the glow, tracers and fight alerts). It starts anywhere in SkyBlock and warps to Galatea by itself (Auto Warp, with retries and a failsafe stop), and has settings for Lobby Hopping, Variation, Look Speed, Look Around, Intercept Bullets, Max Runtime, a Failsafe Alert sound and Show Path.
