@@ -195,6 +195,9 @@ object HideonleafBot {
 	private var walkPitch = Float.NaN
 	/** Walk yaw last given to the camera; NaN before the first of a walk run. */
 	private var walkAimYaw = Float.NaN
+	/** Debug trace of the walk's course: the cell the feet started in and the last column off the path that was logged. */
+	private var walkStartCell = 0L
+	private var walkOffColumn = Long.MIN_VALUE
 
 	// Teleports.
 	private var step: HideonleafStep? = null
@@ -2242,6 +2245,8 @@ object HideonleafBot {
 		walkBestDistance = Double.MAX_VALUE
 		walkStallTicks = 0
 		walkAimYaw = Float.NaN
+		walkStartCell = feetCell(player)
+		walkOffColumn = Long.MIN_VALUE
 		// Without a next teleport the pitch is frozen here: re-reading player.xRot every tick would feed the walk aim's
 		// drift back into its own target and let the pitch creep (up to about a degree per tick, towards ±90°).
 		if (walkPitch.isNaN()) {
@@ -2277,11 +2282,16 @@ object HideonleafBot {
 			// Arrival scales with the real speed: with Speed the player covers about a block per tick.
 			val arriveRadius = if (last) maxOf(0.4, velocity * 0.6) else maxOf(0.55, blocksPerTick * 0.9)
 			if (horizontal >= arriveRadius || abs(player.y - targetY) >= 1.1) break
+			HideonleafDebug.log {
+				"WALK cell ${walkIndex + 1}/${walkCells.size} ${HideonleafDebug.cell(cell)} reached at ${HideonleafDebug.xyz(player.x, player.y, player.z)} " +
+					"dist=${HideonleafDebug.d2(horizontal)} v=${HideonleafDebug.d2(velocity)}"
+			}
 			walkIndex++
 			walkBestDistance = Double.MAX_VALUE
 			walkStallTicks = 0
 			markProgress()
 		}
+		if (HideonleafDebug.enabled) traceWalkOffPath(player, cell, velocity)
 		val targetX = BlockPos.getX(cell) + 0.5
 		val targetZ = BlockPos.getZ(cell) + 0.5
 		val dx = targetX - player.x
@@ -2318,8 +2328,26 @@ object HideonleafBot {
 
 	private fun finishWalk(player: LocalPlayer) {
 		HideonleafInput.releaseMovement()
-		HideonleafDebug.log { "WALK done at ${HideonleafDebug.xyz(player.x, player.y, player.z)}" }
+		HideonleafDebug.log {
+			"WALK done at ${HideonleafDebug.xyz(player.x, player.y, player.z)} (last cell ${HideonleafDebug.cell(walkCells.last())}) " +
+				"v=${HideonleafDebug.d2(player.deltaMovement.horizontalDistance())}"
+		}
 		executeNextStep(player, "walk finished")
+	}
+
+	/** Debug trace: the feet left the walk's columns (a cut corner or a sideways drift), once per column. */
+	private fun traceWalkOffPath(player: LocalPlayer, towards: Long, velocity: Double) {
+		val x = Mth.floor(player.x)
+		val z = Mth.floor(player.z)
+		val column = BlockPos.asLong(x, 0, z)
+		if (column == walkOffColumn) return
+		if (BlockPos.getX(walkStartCell) == x && BlockPos.getZ(walkStartCell) == z) return
+		if (walkCells.any { BlockPos.getX(it) == x && BlockPos.getZ(it) == z }) return
+		walkOffColumn = column
+		HideonleafDebug.log {
+			"WALK off path in column $x,$z at ${HideonleafDebug.xyz(player.x, player.y, player.z)} towards ${HideonleafDebug.cell(towards)} " +
+				"(${walkIndex + 1}/${walkCells.size}) v=${HideonleafDebug.d2(velocity)}"
+		}
 	}
 
 	// ── Teleports ──────────────────────────────────────────────────────
