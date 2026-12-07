@@ -53,6 +53,8 @@ internal class HideonleafSearchArena {
 		private set
 	var surcharge = FloatArray(INITIAL_NODES)
 		private set
+	var balance = DoubleArray(INITIAL_NODES)
+		private set
 
 	// Open-list heap.
 	var heapNode = IntArray(INITIAL_HEAP)
@@ -69,8 +71,8 @@ internal class HideonleafSearchArena {
 	val movingIndex = Long2IntOpenHashMap(INITIAL_NODES)
 	val landings = LongOpenHashSet()
 	val landingCache = Long2LongOpenHashMap()
-	val etherFanned = LongOpenHashSet()
-	val aotvFanned = LongOpenHashSet()
+	val etherFanned = Long2DoubleOpenHashMap()
+	val aotvFanned = Long2DoubleOpenHashMap()
 	val failedEdges = LongOpenHashSet()
 
 	// Vantage search scratch, cleared in [begin].
@@ -187,6 +189,7 @@ internal class HideonleafSearchArena {
 		etherOffers = etherOffers.copyOf(size)
 		spent = spent.copyOf(size)
 		surcharge = surcharge.copyOf(size)
+		balance = balance.copyOf(size)
 	}
 
 	private fun resizeHeap(size: Int) {

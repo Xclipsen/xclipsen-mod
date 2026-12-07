@@ -131,7 +131,7 @@ terrain with each planner configuration and writes `summary.txt`, `trips.csv` an
 - **Configurations** (`PlannerBenchmark.configs`): `legacy` (the planner before this rewrite, kept in
   `bench/LegacyPathPlanner.kt`, 400 ms, weight 2), `new`, both at variation 0.5 (`-v05`), `new-v1`, unbounded
   searches with weight 1 (`legacy-w1`, `new-w1`), other weights (`new-w15`, `new-w3`) and budgets (`new-b150`,
-  `new-b400`). `-PbenchStageDelay=5,12` / `-PbenchStartStageDelay=1,3` override the stage delays for experiments.
+  `new-b400`).
 
 ## Headless in-game test
 

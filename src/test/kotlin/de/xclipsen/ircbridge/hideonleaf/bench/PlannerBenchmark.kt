@@ -2,7 +2,6 @@ package de.xclipsen.ircbridge.hideonleaf.bench
 
 import de.xclipsen.ircbridge.automation.EtherwarpRays
 import de.xclipsen.ircbridge.hideonleaf.HideonleafPathPlanner
-import de.xclipsen.ircbridge.hideonleaf.HideonleafRouteSearch
 import de.xclipsen.ircbridge.hideonleaf.HideonleafStepKind
 import org.junit.jupiter.api.Assumptions.assumeTrue
 import org.junit.jupiter.api.Tag
@@ -59,7 +58,6 @@ class PlannerBenchmark {
 		Files.createDirectories(output)
 
 		val cases = BenchCorpus.build(terrain.view(), terrain.spawns, terrain.landing, caseCount)
-		applyTuning()
 		val executor = BenchExecutor(terrain)
 		val factories = selected.associate { it.name to it.adapt(executor) }
 		val header = buildString {
@@ -139,15 +137,6 @@ class PlannerBenchmark {
 					)
 				}
 			}
-		}
-	}
-
-	/** Experiments: `hideonleaf.bench.stageDelay` / `.startStageDelay` = "fan,aotv" override the search's stage delays. */
-	private fun applyTuning() {
-		for ((property, delays) in listOf("stageDelay" to HideonleafRouteSearch.STAGE_DELAY, "startStageDelay" to HideonleafRouteSearch.START_STAGE_DELAY)) {
-			val values = System.getProperty("hideonleaf.bench.$property")?.split(',')?.map { it.trim().toDouble() } ?: continue
-			values.forEachIndexed { index, value -> delays[index + 1] = value }
-			println("tuning: $property = ${delays.joinToString(",")}")
 		}
 	}
 

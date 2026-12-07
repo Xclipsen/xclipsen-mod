@@ -1823,21 +1823,21 @@ object HideonleafBot {
 			// The first hop's camera turn starts here; walks are priced at the real movement speed, turns at the look speed.
 			cameraYaw = player.yRot,
 			cameraPitch = player.xRot,
-			movementSpeed = movementSpeed(player),
+			movementSpeed = baseMovementSpeed(player),
 			lookSpeed = HumanRotation.speedFactor,
 		)
 	}
 
-	/** Mana state a plan request is priced with: mana, regen, reserve and the per-mana price in ticks at the start. */
+	/** Mana state a plan request is priced with: mana, regen and reserve (waits and reserve dips cost ticks). */
 	private fun manaText(request: HideonleafPlanRequest): String {
 		if (!request.manaAware) return "mana=unknown(flat ${HideonleafPlanRequest.MANA_TICKS}t/mana)"
 		return "mana=${request.mana}/${request.maxMana} regen=${HideonleafDebug.d2(request.manaRegenPerTick)}/t reserve=${request.manaReserve} " +
-			"price=${String.format(Locale.ROOT, "%.3f", request.manaPrice(request.manaHeadroom))}t/mana(flat ${HideonleafPlanRequest.MANA_TICKS})"
+			"(flat ${HideonleafPlanRequest.MANA_TICKS}t/mana + waits and reserve dips)"
 	}
 
 	/**
-	 * Debug: how mana shaped the route. A surcharge means the rising mana price made etherwarps dearer than their
-	 * flat cost, i.e. the instant transmissions in this route were chosen (partly) to save mana.
+	 * Debug: how mana shaped the route. A surcharge means the route waits for mana or dips into the escape reserve, so
+	 * the instant transmissions in it were chosen (partly) to save mana.
 	 */
 	private fun debugPlanMana(plan: HideonleafPlan, request: HideonleafPlanRequest): String {
 		val ethers = plan.steps.count { it.kind == HideonleafStepKind.ETHER }
@@ -5500,6 +5500,10 @@ object HideonleafBot {
 	private fun movementSpeed(player: LocalPlayer): Double =
 		player.getAttributeValue(Attributes.MOVEMENT_SPEED).coerceIn(0.02, 2.0)
 
+	/** [movementSpeed] without the sprint bonus the attribute holds while sprinting (the planner adds sprinting itself). */
+	private fun baseMovementSpeed(player: LocalPlayer): Double =
+		movementSpeed(player) / if (player.isSprinting) SPRINT_SPEED_FACTOR else 1.0
+
 	private fun closeTo(a: DoubleArray, b: DoubleArray, tolerance: Double): Boolean =
 		abs(a[0] - b[0]) <= tolerance && abs(a[1] - b[1]) <= tolerance && abs(a[2] - b[2]) <= tolerance
 
@@ -5588,6 +5592,8 @@ object HideonleafBot {
 	/** Mana surcharge (ticks) above which a plan's route counts as shaped by mana in the debug line. */
 	private const val MANA_PRESSURE_LOG_TICKS = 0.5
 	private const val VANILLA_WALK_SPEED = 0.1
+	/** Minecraft's sprinting modifier on the movement speed attribute (+30 %). */
+	private const val SPRINT_SPEED_FACTOR = 1.3
 	/** Ground blocks per tick per movement-speed point while sprinting (vanilla 0.1 sprints ~0.28 b/t). */
 	private const val GROUND_BLOCKS_PER_SPEED = 2.8
 	/** Ground friction keeps ~0.55 of the velocity per tick, so coasting covers about 1.2× the current speed. */

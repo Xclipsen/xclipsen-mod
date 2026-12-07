@@ -182,14 +182,27 @@ internal object LegacyPathPlanner {
 			)
 
 		/**
+		 * The old request's mana price (ticks per point with [remaining] mana above the reserve): flat while at least
+		 * half the maximum is left, then rising quadratically to the real wait time at the reserve.
+		 */
+		private fun manaPrice(remaining: Double): Double {
+			val wait = max(MANA_TICKS, 1.0 / request.manaRegenPerTick)
+			if (remaining <= 0.0) return wait
+			val soft = 0.5 * (if (request.maxMana > 0) request.maxMana else request.mana).coerceAtLeast(1)
+			if (remaining >= soft) return MANA_TICKS
+			val fraction = (soft - remaining) / soft
+			return MANA_TICKS + (wait - MANA_TICKS) * fraction * fraction
+		}
+
+		/**
 		 * Extra ticks for spending [manaCost] after [node] on top of the flat price already in the base edge cost: the
 		 * price at the midpoint of the spend, with what is left counted after the mana the path spent so far and the
 		 * regeneration during its ticks.
 		 */
 		private fun manaSurcharge(node: Int, manaCost: Int): Double {
 			if (!request.manaAware) return 0.0
-			val remaining = request.manaHeadroom - spent[node] + request.manaRegenPerTick * g[node] - manaCost * 0.5
-			return manaCost * (request.manaPrice(remaining) - MANA_TICKS)
+			val remaining = (request.mana - request.manaReserve).toDouble() - spent[node] + request.manaRegenPerTick * g[node] - manaCost * 0.5
+			return manaCost * (manaPrice(remaining) - MANA_TICKS)
 		}
 
 		/**

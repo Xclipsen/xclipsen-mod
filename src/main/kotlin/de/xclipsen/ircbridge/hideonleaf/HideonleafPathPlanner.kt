@@ -11,7 +11,6 @@ import java.util.concurrent.RejectedExecutionException
 import java.util.concurrent.ThreadPoolExecutor
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
-import kotlin.math.max
 
 internal enum class HideonleafStepKind { WALK, ETHER, AOTV }
 
@@ -61,7 +60,7 @@ internal class HideonleafPlanRequest(
 	val etherwarpManaCost: Int = 90,
 	val transmissionManaCost: Int = 45,
 	val budgetMs: Long = DEFAULT_BUDGET_MS,
-	/** Mana shown on the action bar when the plan was requested, or -1 when unknown (then mana keeps its flat price). */
+	/** Mana shown on the action bar when the plan was requested, or -1 when unknown (then mana only has its flat price). */
 	val mana: Int = -1,
 	val maxMana: Int = -1,
 	/** Estimated mana regenerated per client tick (see [HideonleafItems.manaRegenPerTick]). */
@@ -101,8 +100,8 @@ internal class HideonleafPlanRequest(
 	 * next: one precise camera re-settle on the fresh aim (the rest of the turn happened during the teleport), the
 	 * click, the teleport latency and the grounding tick, plus the flat mana price ([MANA_TICKS] per point) so a single
 	 * instant transmission still beats an etherwarp when it is enough. The search prices each edge exactly (camera
-	 * turns, walk start-up and rest, falls, [manaPrice]'s rise as mana runs low); these flat values are the route noise
-	 * base and the heuristic's per-hop cost.
+	 * turns, walk start-up and rest, falls, waits for mana and dips into [manaReserve]); these flat values are the route
+	 * noise base and the heuristic's per-hop cost.
 	 */
 	val etherwarpCost: Double = HOP_TICKS + HideonleafTiming.ETHER_CLICK + etherwarpManaCost * MANA_TICKS
 	val transmissionCost: Double = HOP_TICKS + HideonleafTiming.AOTV_CLICK + transmissionManaCost * MANA_TICKS
@@ -115,29 +114,9 @@ internal class HideonleafPlanRequest(
 
 	val cancelled = AtomicBoolean(false)
 
-	/** Whether mana is known, so its price rises as it runs low (see [manaPrice]). */
+	/** Whether mana is known, so the planner prices waiting for it and dipping into [manaReserve]. */
 	val manaAware: Boolean
 		get() = mana >= 0 && manaRegenPerTick > 0.0
-
-	/** Mana left above [manaReserve] before anything is spent; NaN when mana is unknown. */
-	val manaHeadroom: Double
-		get() = if (manaAware) (mana - manaReserve).toDouble() else Double.NaN
-
-	/**
-	 * Ticks per mana point with [remaining] mana left above the reserve. The flat [MANA_TICKS] while at least
-	 * [MANA_SOFT_FRACTION] of the maximum is left, then rising quadratically to the real wait time (1 / regen) at the
-	 * reserve, and that wait time below it: every hop is priced by how close it brings the bot to a mana wait, so
-	 * cheaper routes (instant transmission) win before the bot has to stop, not after.
-	 */
-	fun manaPrice(remaining: Double): Double {
-		if (!manaAware) return MANA_TICKS
-		val wait = max(MANA_TICKS, 1.0 / manaRegenPerTick)
-		if (remaining <= 0.0) return wait
-		val soft = MANA_SOFT_FRACTION * (if (maxMana > 0) maxMana else mana).coerceAtLeast(1)
-		if (remaining >= soft) return MANA_TICKS
-		val fraction = (soft - remaining) / soft
-		return MANA_TICKS + (wait - MANA_TICKS) * fraction * fraction
-	}
 
 	companion object {
 		/**
@@ -151,8 +130,6 @@ internal class HideonleafPlanRequest(
 		private const val HOP_TICKS = HideonleafTiming.CORRECTION + HideonleafTiming.TELEPORT_LATENCY + HideonleafTiming.GROUND
 		const val MANA_TICKS = 0.04
 
-		/** Mana price starts rising once less than this share of the maximum is left above the reserve. */
-		private const val MANA_SOFT_FRACTION = 0.5
 		private const val VANILLA_WALK_SPEED = 0.1
 
 		/** Bounds of [lookSpeed], those of HumanRotation.speedFactor. */

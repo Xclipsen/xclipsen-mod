@@ -24,7 +24,7 @@ import de.xclipsen.ircbridge.hideonleaf.HideonleafTiming.WALK_TURN_LIMIT
 import de.xclipsen.ircbridge.hideonleaf.HideonleafTiming.WALK_TURN_SHARE
 import de.xclipsen.ircbridge.hideonleaf.HideonleafTiming.WATER_FACTOR
 import it.unimi.dsi.fastutil.ints.IntArrays
-import it.unimi.dsi.fastutil.longs.LongOpenHashSet
+import it.unimi.dsi.fastutil.longs.Long2DoubleOpenHashMap
 import net.minecraft.core.BlockPos
 import kotlin.math.abs
 import kotlin.math.floor
@@ -73,6 +73,8 @@ internal class HideonleafRouteSearch(
 
 	private val walkPerBlock = request.walkTicksPerBlock
 	private val etherMana = request.etherwarpManaCost * HideonleafPlanRequest.MANA_TICKS
+	private val manaAware = request.manaAware
+	private val manaCap = if (request.maxMana > 0) request.maxMana.toDouble() else Double.MAX_VALUE
 	private val aotvMana = request.transmissionManaCost * HideonleafPlanRequest.MANA_TICKS
 
 	/** The final etherwarp onto the goal at its cheapest: click, teleport, flat mana price (the pre-turn hides the aim). */
@@ -139,6 +141,9 @@ internal class HideonleafRouteSearch(
 	private var spent = arena.spent
 	private var surcharge = arena.surcharge
 
+	/** Mana on arrival at the node (known mana only): regenerated along the way, capped at the maximum, minus spends. */
+	private var balance = arena.balance
+
 	// ── Open list: binary heap of (key, node, g at push, stage at push) with lazy deletion ──
 
 	private var heapSize = 0
@@ -153,7 +158,7 @@ internal class HideonleafRouteSearch(
 	/** Etherwarp target block -> safe landing cell or [EtherwarpRays.NONE]; many rays from many nodes share targets. */
 	private val landingCache = arena.landingCache
 
-	/** Cells whose etherwarp or transmission fan ran (see [covered]). */
+	/** Cells whose etherwarp or transmission fan ran -> the fan's start cost (see [covered]). */
 	private val etherFanned = arena.etherFanned
 	private val aotvFanned = arena.aotvFanned
 	private var skippedFans = 0
@@ -173,11 +178,17 @@ internal class HideonleafRouteSearch(
 
 	private var best = 0
 	private var closest = 0
+
+	/** Like [best] and [closest] among expanded nodes, whose paths are all verified: the fallback partial plans. */
+	private var bestClosed = 0
+	private var closestClosed = 0
 	private var goalNode = -1
 	private var expanded = 0
 	private var stageExpansions = 0
 	private val stageCounts = IntArray(STAGE_COUNT)
 	private var movingExpansions = 0
+	private var verifyChecks = 0
+	private var verifyFails = 0
 	private var note = ""
 
 	/** Runs the search once; the arena is this search's until it returns. */
@@ -189,6 +200,8 @@ internal class HideonleafRouteSearch(
 			restIndex.defaultReturnValue(-1)
 			movingIndex.defaultReturnValue(-1)
 			landingCache.defaultReturnValue(UNCHECKED)
+			etherFanned.defaultReturnValue(Double.MAX_VALUE)
+			aotvFanned.defaultReturnValue(Double.MAX_VALUE)
 			fillAotvFan()
 			return search()
 		} finally {
@@ -240,6 +253,7 @@ internal class HideonleafRouteSearch(
 		g[start] = 0.0
 		parent[start] = -1
 		verified[start] = true
+		balance[start] = if (request.maxMana > 0) min(request.mana, request.maxMana).toDouble() else request.mana.toDouble()
 		push(start, h[start], 0.0, 0)
 		if (isGoalCell(request.start)) goalNode = start
 		var reached = -1
@@ -258,6 +272,8 @@ internal class HideonleafRouteSearch(
 			if (current == 0) {
 				closed[node] = true
 				expanded++
+				if (h[node] < h[bestClosed] || (h[node] == h[bestClosed] && g[node] < g[bestClosed])) bestClosed = node
+				if (goalDistance(pos[node]) < goalDistance(pos[closestClosed])) closestClosed = node
 			}
 			stageExpansions++
 			stageCounts[current]++
@@ -271,24 +287,30 @@ internal class HideonleafRouteSearch(
 		}
 
 		// A generated goal is a valid (if not proven best) complete path; otherwise use the best progress, and when
-		// even that is the start, the node nearest the goal: a partial plan must always move somewhere useful.
+		// even that is the start, the node nearest the goal: a partial plan must always move somewhere useful. Generated
+		// nodes may hold an etherwarp the aim check rejects; expanded ones never do, so they are the fallback.
 		val end = when {
 			reached >= 0 -> reached.also { note = "goal" }
 			goalNode >= 0 && verifyPath(goalNode) -> goalNode.also { note = "goal(unproven)" }
 			best != 0 && verifyPath(best) -> best.also { note = "best-h" }
-			closest != 0 && goalDistance(pos[closest]) < goalDistance(pos[0]) - MIN_PARTIAL_GAIN && verifyPath(closest) ->
-				closest.also { note = "nearest" }
+			bestClosed != 0 -> bestClosed.also { note = "best-h" }
+			closest != 0 && gains(closest) && verifyPath(closest) -> closest.also { note = "nearest" }
+			closestClosed != 0 && gains(closestClosed) -> closestClosed.also { note = "nearest" }
 			else -> 0.also { note = "none" }
 		}
 		val steps = reconstruct(end)
 		return finish(steps, end == goalNode, spent[end], surcharge[end].toDouble(), g[end] - variationNoise(steps))
 	}
 
+	/** Whether a partial plan to [node] gets at least [MIN_PARTIAL_GAIN] blocks closer to the goal. */
+	private fun gains(node: Int): Boolean = goalDistance(pos[node]) < goalDistance(pos[0]) - MIN_PARTIAL_GAIN
+
 	private fun finish(steps: List<HideonleafStep>, complete: Boolean, manaSpent: Int, manaSurcharge: Double, ticks: Double): HideonleafPlan =
 		HideonleafPlan(
 			request.id, steps, complete, expanded, (System.nanoTime() - startedAt) / 1_000_000L, vantageCells.size, vantageMs,
 			if (note == "direct" || note == "none") note else
-				"$note stages=${stageCounts.joinToString("/")} moving=$movingExpansions skipped=$skippedFans nodes=$count",
+				"$note stages=${stageCounts.joinToString("/")} moving=$movingExpansions skipped=$skippedFans nodes=$count " +
+					"aims=$verifyChecks/$verifyFails",
 			manaSpent, manaSurcharge, ticks,
 		)
 
@@ -323,15 +345,15 @@ internal class HideonleafRouteSearch(
 			}
 			STAGE_ETHER_FAN -> {
 				if (moving[node]) expandEtherAimed(node, originX, originY, originZ)
-				if (isStart || !covered(etherFanned, x, y, z)) {
-					etherFanned.add(cell)
+				if (isStart || !covered(etherFanned, node, x, y, z)) {
+					markFanned(etherFanned, node, cell)
 					expandEtherFan(node, originX, originY, originZ, if (isStart) HideonleafRays.FAN else HideonleafRays.COARSE_FAN)
 				} else {
 					skippedFans++
 				}
 			}
-			STAGE_AOTV_FAN -> if (isStart || (etherOffers[node] < AOTV_MAX_ETHER_OFFERS || manaShort(node)) && !covered(aotvFanned, x, y, z)) {
-				aotvFanned.add(cell)
+			STAGE_AOTV_FAN -> if (isStart || (etherOffers[node] < AOTV_MAX_ETHER_OFFERS || manaShort(node)) && !covered(aotvFanned, node, x, y, z)) {
+				markFanned(aotvFanned, node, cell)
 				expandAotv(node, originX, originY, originZ)
 			} else {
 				skippedFans++
@@ -382,8 +404,7 @@ internal class HideonleafRouteSearch(
 	private fun manaSurcharge(node: Int, manaCost: Int): Double {
 		if (!request.manaAware) return 0.0
 		val regen = request.manaRegenPerTick
-		val regenerated = request.mana + regen * g[node]
-		val available = (if (request.maxMana > 0) min(regenerated, request.maxMana.toDouble()) else regenerated) - spent[node]
+		val available = balance[node]
 		val after = available - manaCost
 		val wait = if (after < 0.0) -after / regen else 0.0
 		val reserve = request.manaReserve.toDouble()
@@ -394,8 +415,7 @@ internal class HideonleafRouteSearch(
 	/** Whether mana at [node] would not cover two more etherwarps above the reserve: transmissions may save the wait. */
 	private fun manaShort(node: Int): Boolean {
 		if (!request.manaAware) return false
-		val available = request.mana + request.manaRegenPerTick * g[node] - spent[node]
-		return available < request.manaReserve + 2.0 * request.etherwarpManaCost
+		return balance[node] < request.manaReserve + 2.0 * request.etherwarpManaCost
 	}
 
 	/**
@@ -509,6 +529,7 @@ internal class HideonleafRouteSearch(
 	 */
 	private fun verify(node: Int): Boolean {
 		if (verified[node]) return true
+		verifyChecks++
 		val from = parent[node]
 		val fromCell = pos[from]
 		val eyeX: Double
@@ -529,6 +550,7 @@ internal class HideonleafRouteSearch(
 			pitch[node] = aim[1]
 			return true
 		}
+		verifyFails++
 		failedEdges.add(HideonleafPathPlanner.edgeKey(fromCell, target[node]))
 		g[node] = Double.MAX_VALUE
 		parent[node] = -1
@@ -658,18 +680,29 @@ internal class HideonleafRouteSearch(
 		relax(node, BlockPos.asLong(nx, ny, nz), true, cost, WALK_KIND, EtherwarpRays.NONE, walkYaw, Float.NaN, 0, 0.0, verifiedEdge = true)
 	}
 
+	/** What a fan from [node] costs before its first click: its g, plus the coast to rest for a moving node. */
+	private fun fanBase(node: Int): Double = g[node] + if (moving[node]) WALK_REST else 0.0
+
 	/**
-	 * Whether a fan was already cast from [x], [y], [z] or a cell right beside it: its landings are nearly the same, so
-	 * a neighbour's fan is not worth repeating (the walk between them costs about as much as the different turns save).
+	 * Whether a fan was already cast from [x], [y], [z] or a cell right beside it at about the same start cost
+	 * ([fanBase]): its landings are nearly the same, so a neighbour's fan is not worth repeating (the walk between them
+	 * costs about as much as the different turns save). A clearly dearer fan (one from a still moving node beside a node
+	 * at rest) does not count.
 	 */
-	private fun covered(fanned: LongOpenHashSet, x: Int, y: Int, z: Int): Boolean {
+	private fun covered(fanned: Long2DoubleOpenHashMap, node: Int, x: Int, y: Int, z: Int): Boolean {
 		if (fanned.isEmpty()) return false
+		val limit = fanBase(node) + FAN_COVER_SLACK
 		for (dx in -FAN_COVER..FAN_COVER) {
 			for (dz in -FAN_COVER..FAN_COVER) {
-				if (fanned.contains(BlockPos.asLong(x + dx, y, z + dz))) return true
+				if (fanned.get(BlockPos.asLong(x + dx, y, z + dz)) <= limit) return true
 			}
 		}
 		return false
+	}
+
+	private fun markFanned(fanned: Long2DoubleOpenHashMap, node: Int, cell: Long) {
+		val base = fanBase(node)
+		if (base < fanned.get(cell)) fanned.put(cell, base)
 	}
 
 	/** The rays at the vantages and along the goal direction. */
@@ -924,6 +957,11 @@ internal class HideonleafRouteSearch(
 		verified[node] = verifiedEdge
 		spent[node] = spent[from] + stepMana
 		surcharge[node] = (surcharge[from] + stepSurcharge).toFloat()
+		if (manaAware) {
+			// Spent at the click (after waiting for it if short), regenerated over the edge's real time.
+			val travel = cost - stepSurcharge - stepMana * HideonleafPlanRequest.MANA_TICKS
+			balance[node] = min(manaCap, max(balance[from] - stepMana, 0.0) + request.manaRegenPerTick * travel)
+		}
 		push(node, candidate + h[node], candidate, 0)
 		if (isGoalCell(to) && (goalNode < 0 || goalNode == node || candidate < g[goalNode])) goalNode = node
 		if (h[node] < h[best] || (h[node] == h[best] && candidate < g[best])) best = node
@@ -951,6 +989,7 @@ internal class HideonleafRouteSearch(
 		verified[node] = false
 		spent[node] = 0
 		surcharge[node] = 0.0f
+		balance[node] = 0.0
 		etherOffers[node] = 0
 		(if (isMoving) movingIndex else restIndex).put(cell, node)
 		return node
@@ -979,6 +1018,7 @@ internal class HideonleafRouteSearch(
 		verified = arena.verified
 		spent = arena.spent
 		surcharge = arena.surcharge
+		balance = arena.balance
 		etherOffers = arena.etherOffers
 	}
 
@@ -1159,13 +1199,10 @@ internal class HideonleafRouteSearch(
 		/**
 		 * Key added when a node is re-queued for a stage: its fans run only once the cheap edges of nodes this many ticks
 		 * worse have had their turn; the start's fans (the fine etherwarp fan) come sooner. Benchmark-tuned
-		 * (docs/hideonleaf-planner.md); the benchmark may set them for experiments.
+		 * (docs/hideonleaf-planner.md).
 		 */
-		@JvmField
-		val STAGE_DELAY = doubleArrayOf(0.0, 5.0, 12.0)
-
-		@JvmField
-		val START_STAGE_DELAY = doubleArrayOf(0.0, 1.0, 3.0)
+		private val STAGE_DELAY = doubleArrayOf(0.0, 5.0, 12.0)
+		private val START_STAGE_DELAY = doubleArrayOf(0.0, 1.0, 3.0)
 
 		private val WALK_KIND = HideonleafStepKind.WALK.ordinal.toByte()
 		private val ETHER_KIND = HideonleafStepKind.ETHER.ordinal.toByte()
@@ -1195,8 +1232,9 @@ internal class HideonleafRouteSearch(
 		 */
 		private const val AOTV_MAX_ETHER_OFFERS = 24
 
-		/** Chebyshev radius in which an earlier fan makes a node's own fan redundant. */
+		/** Chebyshev radius in which an earlier fan at most [FAN_COVER_SLACK] ticks dearer makes a node's own fan redundant. */
 		private const val FAN_COVER = 1
+		private const val FAN_COVER_SLACK = 2.0
 		private const val MAX_STAGE_EXPANSIONS = 30_000
 		private const val MAX_NODES = 400_000
 		private const val PRUNE_MIN_DISTANCE = 10.0

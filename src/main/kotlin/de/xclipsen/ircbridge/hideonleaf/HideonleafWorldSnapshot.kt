@@ -218,8 +218,9 @@ internal object HideonleafWorldSnapshot {
 
 /**
  * Single-thread view over the published sections; create one per search. Sections it has looked up stay cached in a
- * small direct-mapped table (primitive keys: no boxed Long per section change, the planner's former main allocation),
- * so one search sees each section as it was at its first read.
+ * small direct-mapped table (primitive keys: a boxed Long only per cache miss, not per section change as before). A
+ * section evicted from the table and read again may come from a newer capture; section arrays are never changed after
+ * they are published, so every read sees a consistent section.
  */
 internal class HideonleafSnapshotView(
 	private val sections: Map<Long, ShortArray>,

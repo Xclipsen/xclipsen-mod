@@ -72,8 +72,6 @@ tasks.register<Test>("plannerBenchmark") {
 		"benchLabel" to "hideonleaf.bench.label",
 		"benchTerrain" to "hideonleaf.bench.terrain",
 		"benchDebugCase" to "hideonleaf.bench.debugCase",
-		"benchStageDelay" to "hideonleaf.bench.stageDelay",
-		"benchStartStageDelay" to "hideonleaf.bench.startStageDelay",
 	).forEach { (gradleProperty, systemProperty) ->
 		providers.gradleProperty(gradleProperty).orNull?.let { systemProperty(systemProperty, it) }
 	}
