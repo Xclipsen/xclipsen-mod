@@ -40,6 +40,20 @@ object HideonleafMacroOptions {
 	@Volatile
 	var interceptBullets = true
 
+	/**
+	 * Hold the use key on an incoming bullet instead of single clicks: vanilla uses the held item at once and again every
+	 * 4 ticks while it stays down, so a use that comes too early is followed by another one.
+	 */
+	@Volatile
+	var holdClick = false
+
+	/**
+	 * With [holdClick]: ms after the shulker throws the bullet before the hold may start. Held right from the throw, the
+	 * first use would hit the bullet still at the shell and send it through the shulker.
+	 */
+	@Volatile
+	var holdDelayMs = DEFAULT_HOLD_DELAY_MS
+
 	/** Stop the macro after this many minutes; 0 runs until it is stopped. */
 	@Volatile
 	var maxRuntimeMinutes = 0
@@ -61,6 +75,8 @@ object HideonleafMacroOptions {
 
 	const val DEFAULT_VARIATION = 0.5f
 	const val DEFAULT_LOOK_SPEED = 1.0f
+	const val DEFAULT_HOLD_DELAY_MS = 250
+	const val MAX_HOLD_DELAY_MS = 1000
 	const val DEFAULT_FAILSAFE_SOUND_ID = "minecraft:block.anvil.land"
 
 	/** Ranges of the module's sliders, which the config stores as whole percent and minutes. */
@@ -78,6 +94,8 @@ object HideonleafMacroOptions {
 		lookSpeed = lookSpeedFromPercent(config.hideonleafMacroLookSpeedPercent)
 		lookAround = config.hideonleafMacroLookAround
 		interceptBullets = config.hideonleafMacroInterceptBullets
+		holdClick = config.hideonleafMacroHoldClick
+		holdDelayMs = config.hideonleafMacroHoldDelayMs.coerceIn(0, MAX_HOLD_DELAY_MS)
 		maxRuntimeMinutes = config.hideonleafMacroMaxRuntimeMinutes.coerceIn(0, MAX_RUNTIME_LIMIT_MINUTES)
 		failsafeAlert = config.hideonleafMacroFailsafeAlertEnabled
 		failsafeSoundId = config.hideonleafMacroFailsafeAlertSoundId
@@ -91,6 +109,9 @@ object HideonleafMacroOptions {
 	/** Look Speed slider percent (50..150) to the factor the macro multiplies its turn speed with. */
 	fun lookSpeedFromPercent(percent: Int): Float =
 		percent.coerceIn(MIN_LOOK_SPEED_PERCENT, MAX_LOOK_SPEED_PERCENT) / 100f
+
+	/** [holdDelayMs] in client ticks (50 ms each), rounded up. */
+	fun holdDelayTicks(): Int = (holdDelayMs + 49) / 50
 
 	/** Plays the configured failsafe sound unless Failsafe Alert is off. Call it on the client thread. */
 	fun playFailsafeAlert() {

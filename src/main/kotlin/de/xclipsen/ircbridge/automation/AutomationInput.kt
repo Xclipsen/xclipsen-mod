@@ -37,6 +37,9 @@ internal object AutomationInput {
 	private var hotbarRequestTick = -1L
 	private var useClickTick = -1L
 	private var droppedUseClickTick = -1L
+	/** Tick of the last [holdUse] renewal, or -1. */
+	private var holdUseTick = -1L
+	private var holdUseGuard: ((HitResult?) -> String?)? = null
 
 	/** [HotbarSwapGuard] tick of the last queued use click, or -1. */
 	val lastUseClickTick: Long
@@ -52,6 +55,7 @@ internal object AutomationInput {
 	fun activate() {
 		pendingUseClicks = 0
 		pendingUseGuard = null
+		releaseUse()
 		droppedUseClickTick = -1L
 		pendingHotbarSlot = -1
 		sneak = false
@@ -62,6 +66,7 @@ internal object AutomationInput {
 	fun deactivate() {
 		pendingUseClicks = 0
 		pendingUseGuard = null
+		releaseUse()
 		pendingHotbarSlot = -1
 		sneak = false
 		keepHeldKeys = false
@@ -85,12 +90,52 @@ internal object AutomationInput {
 	}
 
 	/**
+	 * Holds the use key down for the next tick's key handling, where vanilla uses the held item as soon as its use delay
+	 * allows and again every 4 ticks while the key stays down. Renew it every tick: a hold not renewed lapses after one
+	 * tick by itself, and [releaseUse] ends it at once. [guard] sees the fresh crosshair every time vanilla reads the key
+	 * and keeps it up while it objects. Like a click, a hold needs a held slot that is stable and sent; a hold request
+	 * then blocks hotbar swaps and use clicks until it is released. False when it cannot be held this tick.
+	 */
+	fun holdUse(guard: (HitResult?) -> String?): Boolean {
+		if (!active) return false
+		val tick = HotbarSwapGuard.currentTick()
+		if (pendingHotbarSlot >= 0 || pendingUseClicks > 0 || tick - hotbarRequestTick < 2 || tick - HotbarSwapGuard.lastSlotPacketTick() < 1) {
+			return false
+		}
+		holdUseTick = tick
+		holdUseGuard = guard
+		return true
+	}
+
+	fun releaseUse() {
+		holdUseTick = -1L
+		holdUseGuard = null
+	}
+
+	/** A [holdUse] renewed this tick or the one before. */
+	val isHoldingUse: Boolean
+		get() = holdUseTick >= 0 && HotbarSwapGuard.currentTick() - holdUseTick <= 1
+
+	/** isDown of the use key while active: down only during a [holdUse] whose guard accepts the fresh crosshair. */
+	fun useKeyDown(): Boolean {
+		if (!active || !isHoldingUse) return false
+		val blocked = holdUseGuard?.invoke(Minecraft.getInstance().hitResult) ?: return true
+		AutomationDebug.throttled("useHoldBlocked") { "USE hold kept up: $blocked" }
+		return false
+	}
+
+	/**
 	 * Presses hotbar key [slot] once; true when the slot is already held. At most one slot change per tick and never
-	 * in a tick with a use click.
+	 * in a tick with a use click. A held use key ([holdUse]) is released first and the swap waits a tick, so the held
+	 * key can never use the newly selected item.
 	 */
 	fun selectHotbar(player: LocalPlayer, slot: Int): Boolean {
 		if (player.inventory.selectedSlot == slot) return true
 		if (!active) return false
+		if (isHoldingUse) {
+			releaseUse()
+			return false
+		}
 		val tick = HotbarSwapGuard.currentTick()
 		if (hotbarRequestTick == tick || useClickTick == tick || pendingUseClicks > 0 || pendingHotbarSlot >= 0) return false
 		pendingHotbarSlot = slot
@@ -102,7 +147,7 @@ internal object AutomationInput {
 	/** A use click may be queued once the held slot has been stable and sent for at least one full tick. */
 	fun canClickThisTick(): Boolean {
 		val tick = HotbarSwapGuard.currentTick()
-		return pendingHotbarSlot < 0 && pendingUseClicks == 0 &&
+		return pendingHotbarSlot < 0 && pendingUseClicks == 0 && !isHoldingUse &&
 			tick - hotbarRequestTick >= 2 && tick - HotbarSwapGuard.lastSlotPacketTick() >= 1
 	}
 
@@ -113,7 +158,7 @@ internal object AutomationInput {
 		val options = Minecraft.getInstance().options
 		return when {
 			mapping === options.keyShift -> if (sneak) 1 else if (keepHeldKeys) -1 else 0
-			mapping === options.keyUse -> 0
+			mapping === options.keyUse -> if (useKeyDown()) 1 else 0
 			mapping === options.keyAttack -> if (keepHeldKeys) -1 else 0
 			else -> -1
 		}
