@@ -67,7 +67,8 @@ internal object BenchReport {
 			val preTurned = trips.sumOf { it.preTurnHops }
 			out.appendLine(
 				"   pre-turned hops ${f(preTurned.toDouble() / trips.size, 2)}/trip, kept the pre-turned aim (no second settle) " +
-					"${f(100.0 * trips.sumOf { it.preTurnKept } / preTurned.coerceAtLeast(1))} %",
+					"${f(100.0 * trips.sumOf { it.preTurnKept } / preTurned.coerceAtLeast(1))} %, re-aimed to the same rotation " +
+					"${f(100.0 * trips.sumOf { it.preTurnSame } / preTurned.coerceAtLeast(1))} %",
 			)
 			// Where the walk runs really went (BenchWalkReplay), under each version of the walk rules; all trips.
 			val replay = Array(BenchWalkReplay.Rules.entries.size) { BenchWalkReplay.Totals() }

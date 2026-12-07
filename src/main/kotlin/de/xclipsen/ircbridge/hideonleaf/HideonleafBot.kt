@@ -2546,7 +2546,7 @@ object HideonleafBot {
 				"AIM ${current.kind} target=${HideonleafDebug.cell(current.target)} aim=${HideonleafDebug.rot(aimYaw, aimPitch)} " +
 					"planned=${HideonleafDebug.rot(current.yaw, current.pitch)} from ${HideonleafDebug.xyz(player.x, player.y, player.z)} " +
 					"cam=${HideonleafDebug.rot(player.yRot, player.xRot)} stable=$stable settle=${settleTarget}t " +
-					"preTurn=${if (kept) "kept" else if (preTurnCandidate) "fresh" else "none"} carriedSneak=$carrySneak sentShift=${player.lastSentInput.shift()}"
+					"preTurn=${preTurnOutcome(kept, preTurnCandidate)} carriedSneak=$carrySneak sentShift=${player.lastSentInput.shift()}"
 			}
 			aimValid = true
 			aimFromX = player.x
@@ -2689,15 +2689,38 @@ object HideonleafBot {
 	/**
 	 * The camera already turned to this hop's aim while the teleport before it flew ([preTurnNextHop]): keep that
 	 * rotation when it passes the click's own check from where the feet are now ([aimPasses]), so the camera settles
-	 * once instead of a second time on a fresh aim. Tried once per hop; the click still checks the real camera rotation.
+	 * once instead of a second time on a fresh aim. An etherwarp keeps it only where it also hits robustly from the live
+	 * eye, as [computeAim]'s aims do ([EtherwarpRays.hitsRobustly]): it was aimed from the expected landing, which a
+	 * transmission misses by up to half a block, so an exact hit from here may sit on the block's edge. Tried once per
+	 * hop; the click still checks the real camera rotation.
 	 */
 	private fun adoptPreTurnAim(player: LocalPlayer, current: HideonleafStep, aotv: HideonleafItems.Aotv): Boolean {
 		if (!adoptPreTurn) return false
 		adoptPreTurn = false
-		if (!aimPasses(player, current, aotv, preTurnYaw, preTurnPitch)) return false
+		val keep = if (current.kind == HideonleafStepKind.ETHER) {
+			val level = Minecraft.getInstance().level ?: return false
+			EtherwarpRays.hitsRobustly(
+				EtherwarpRays.levelCells(level), player.x, player.y + EtherwarpRays.SNEAK_EYE_HEIGHT, player.z, preTurnYaw, preTurnPitch,
+				current.target, aotv.etherwarpRange,
+			)
+		} else {
+			aimPasses(player, current, aotv, preTurnYaw, preTurnPitch)
+		}
+		if (!keep) return false
 		aimYaw = preTurnYaw
 		aimPitch = preTurnPitch
 		return true
+	}
+
+	/**
+	 * The AIM line's pre-turn outcome: kept, a fresh aim that is the pre-turned rotation again (an etherwarp without a
+	 * robust aim from here: aimAt falls back to the same exact hit), another fresh aim, or no pre-turn.
+	 */
+	private fun preTurnOutcome(kept: Boolean, preTurned: Boolean): String = when {
+		kept -> "kept"
+		preTurned && aimYaw == preTurnYaw && aimPitch == preTurnPitch -> "same"
+		preTurned -> "fresh"
+		else -> "none"
 	}
 
 	private fun validateCurrentAim(player: LocalPlayer, current: HideonleafStep, aotv: HideonleafItems.Aotv): Boolean =

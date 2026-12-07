@@ -188,8 +188,7 @@ internal object EtherwarpRays {
 		val cz = tz + 0.5 - eyeZ
 		val centerDistance = sqrt(cx * cx + cy * cy + cz * cz)
 		if (centerDistance > range + 1.5) return false
-		val margin = Math.toDegrees(AIM_MARGIN_BLOCKS / centerDistance.coerceAtLeast(1.0)).toFloat()
-			.coerceIn(MIN_AIM_MARGIN_DEG, MAX_AIM_MARGIN_DEG)
+		val margin = aimMargin(centerDistance)
 		if (vary != 0L) {
 			val face = FACES.firstOrNull { facesEye(it, tx, ty, tz, eyeX, eyeY, eyeZ) }
 			if (face != null) {
@@ -307,8 +306,7 @@ internal object EtherwarpRays {
 		if (candidates.isEmpty()) return null
 		candidates.sortByDescending(AimCandidate::score)
 		val best = candidates[0].score
-		val margin = Math.toDegrees(AIM_MARGIN_BLOCKS / centerDistance.coerceAtLeast(1.0)).toFloat()
-			.coerceIn(MIN_AIM_MARGIN_DEG, MAX_AIM_MARGIN_DEG)
+		val margin = aimMargin(centerDistance)
 		fun rotationOf(candidate: AimCandidate, a: Double, b: Double): DoubleArray? {
 			val local = candidate.face.at(a, b)
 			val point = doubleArrayOf(tx + local[0], ty + local[1], tz + local[2])
@@ -344,6 +342,24 @@ internal object EtherwarpRays {
 		val faceCenterZ = tz + 0.5 + face.nz * 0.5
 		return (eyeX - faceCenterX) * face.nx + (eyeY - faceCenterY) * face.ny + (eyeZ - faceCenterZ) * face.nz > 0.0
 	}
+
+	/**
+	 * Whether the rotation's etherwarp from the eye hits [target] as robustly as [aimAt] prefers its aims: exactly, and
+	 * with its neighbours a few centimetres off at the target still hitting it ([robust]). An exact hit alone may sit on
+	 * a face's edge, where a rotation or position a little off on the server misses.
+	 */
+	fun hitsRobustly(cells: WarpCells, eyeX: Double, eyeY: Double, eyeZ: Double, yaw: Float, pitch: Float, target: Long, range: Double): Boolean {
+		val cx = BlockPos.getX(target) + 0.5 - eyeX
+		val cy = BlockPos.getY(target) + 0.5 - eyeY
+		val cz = BlockPos.getZ(target) + 0.5 - eyeZ
+		val look = DoubleArray(3)
+		return hitsTarget(cells, eyeX, eyeY, eyeZ, yaw, pitch, target, range, look) &&
+			robust(cells, eyeX, eyeY, eyeZ, yaw, pitch, aimMargin(sqrt(cx * cx + cy * cy + cz * cz)), target, range, look)
+	}
+
+	/** [robust]'s margin in degrees for a target whose centre is [centerDistance] from the eye: [AIM_MARGIN_BLOCKS] there. */
+	private fun aimMargin(centerDistance: Double): Float =
+		Math.toDegrees(AIM_MARGIN_BLOCKS / centerDistance.coerceAtLeast(1.0)).toFloat().coerceIn(MIN_AIM_MARGIN_DEG, MAX_AIM_MARGIN_DEG)
 
 	/** The rotation's neighbours [margin] degrees off in yaw and pitch still hit [target]. */
 	private fun robust(

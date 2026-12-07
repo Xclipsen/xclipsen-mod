@@ -86,9 +86,13 @@ internal class TripResult(
 	val walkTicks: Double,
 	/** Coast replay of the walk runs per [BenchWalkReplay.Rules] (by ordinal); the timing above does not use it. */
 	val walkReplay: Array<BenchWalkReplay.Totals>,
-	/** Hops whose camera was pre-turned to their own aim in flight, and those of them that kept it (no second settle). */
+	/**
+	 * Hops whose camera was pre-turned to their own aim in flight, those of them that kept it (no second settle), and
+	 * those whose fresh aim came out as the pre-turned rotation again (an etherwarp without a robust aim from there).
+	 */
 	val preTurnHops: Int,
 	val preTurnKept: Int,
+	val preTurnSame: Int,
 	/**
 	 * What the bot's target choice ([HideonleafTargetScore]) would have scored this trip's travel as from its start
 	 * (etherwarp-onto goals only, else NaN): the estimate and its hop count, the direct etherwarp (NaN without a direct
@@ -218,6 +222,7 @@ internal class BenchExecutor(
 		private var preTurnSeed = 1L
 		private var preTurnHops = 0
 		private var preTurnKept = 0
+		private var preTurnSame = 0
 
 		private val banned = LongOpenHashSet()
 		private val edgeFailures = Long2IntOpenHashMap()
@@ -346,11 +351,11 @@ internal class BenchExecutor(
 		private fun tryDirect(): Boolean {
 			directAim(cell, x, y, z) ?: return false
 			// The bot's direct hop (tryDirectEther, then computeAim): it keeps a direct pre-turn's rotation that still hits
-			// the block from here, else it aims at a varied point of its own.
+			// the block robustly from here, else it aims at a varied point of its own.
 			val preTurned = !preTurnStart.isNaN() && preTurnStep == null
 			val aimSeed = if (preTurned) preTurnSeed else random.nextLong() or 1L
-			val aim = keptPreTurn(preTurned) { etherHits(goalGround, preTurnYaw, preTurnPitch) }
-				?: EtherwarpRays.aimAt(cells, x, y + EtherwarpRays.SNEAK_EYE_HEIGHT, z, goalGround, etherRange, aimSeed)
+			val aim = keptPreTurn(preTurned) { etherHitsRobustly(goalGround) }
+				?: EtherwarpRays.aimAt(cells, x, y + EtherwarpRays.SNEAK_EYE_HEIGHT, z, goalGround, etherRange, aimSeed)?.also { sameAsPreTurn(preTurned, it) }
 				?: return false
 			val aimTime = max(now, restAt)
 			var ready = turnDone(aim[0], aim[1], aimTime)
@@ -376,12 +381,15 @@ internal class BenchExecutor(
 
 		private fun teleport(step: HideonleafStep, next: HideonleafStep?): Int {
 			val ether = step.kind == HideonleafStepKind.ETHER
-			// The camera was pre-turned to this hop's own aim: keep it if it passes the click check from here (adoptPreTurnAim).
+			// The camera was pre-turned to this hop's own aim: keep it if it passes the click check from here, an etherwarp's
+			// only if it hits robustly (adoptPreTurnAim).
 			val preTurned = !preTurnStart.isNaN() && preTurnStep === step
 			val aimSeed = if (preTurned) preTurnSeed else random.nextLong() or 1L
 			// The bot aims (and turns the camera) while the feet still coast after a walk; only the click waits for rest.
 			var aimTime = now
-			var aim = keptPreTurn(preTurned) { aimPasses(step, preTurnYaw, preTurnPitch) } ?: computeAim(step, aimSeed)
+			var aim = keptPreTurn(preTurned) {
+				if (ether) etherHitsRobustly(step.target) else aimPasses(step, preTurnYaw, preTurnPitch)
+			} ?: computeAim(step, aimSeed)?.also { sameAsPreTurn(preTurned, it) }
 			if (aim == null) {
 				// correctIntoFromCell: step back into the planned from-cell with sneaking WASD, then aim again.
 				val from = stepFrom
@@ -522,6 +530,18 @@ internal class BenchExecutor(
 		private fun etherHits(target: Long, aimYaw: Float, aimPitch: Float): Boolean {
 			val direction = EtherwarpRays.look(aimYaw, aimPitch)
 			return EtherwarpRays.etherwarpTarget(cells, x, y + EtherwarpRays.SNEAK_EYE_HEIGHT, z, direction[0], direction[1], direction[2], etherRange) == target
+		}
+
+		/** The pre-turned rotation's etherwarp from the feet here hits [target] robustly (the bot's adoptPreTurnAim). */
+		private fun etherHitsRobustly(target: Long): Boolean =
+			EtherwarpRays.hitsRobustly(cells, x, y + EtherwarpRays.SNEAK_EYE_HEIGHT, z, preTurnYaw, preTurnPitch, target, etherRange)
+
+		/**
+		 * A fresh [aim] of a [preTurned] hop that is the pre-turned rotation again: aimAt found no robust aim from here
+		 * and fell back to the same exact hit, so the camera does not move.
+		 */
+		private fun sameAsPreTurn(preTurned: Boolean, aim: FloatArray) {
+			if (preTurned && aim[0] == preTurnYaw && aim[1] == preTurnPitch) preTurnSame++
 		}
 
 		/** The pre-turned rotation when the hop was [preTurned] and it [passes]; counts the outcome. */
@@ -715,7 +735,7 @@ internal class BenchExecutor(
 		private fun finish(success: Boolean, failure: String): TripResult = TripResult(
 			case, success, failure, now, firstPlanTicks, samples, teleports, ethers, transmissions, directs, walks, walkBlocks,
 			aimFailures, offPlan, unsafe, manaWait, planning, partials, aimTicks, clickTicks, flightTicks, walkTicks, replayTotals,
-			preTurnHops, preTurnKept, targetScore[0], targetScore[1].toInt(), targetScore[2], firstPlanTravel, firstPlanLatency,
+			preTurnHops, preTurnKept, preTurnSame, targetScore[0], targetScore[1].toInt(), targetScore[2], firstPlanTravel, firstPlanLatency,
 			targetScore[3], firstPlanSurcharge,
 		)
 
