@@ -34,6 +34,8 @@ object HideonleafScreenshots : ScreenshotProvider {
 		clickWidget { it is EditBox }
 		type("hideonleaf")
 		waitTicks(2)
+		val shown = settings { it.visibleSections() }
+		if (shown.toSet() != setOf(HELPER, MACRO)) throw AssertionError("The search for \"hideonleaf\" shows $shown instead of the two Hideonleaf modules")
 		captureSettings("search", popup = null)
 
 		openPopup(MACRO)
@@ -85,6 +87,10 @@ object HideonleafScreenshots : ScreenshotProvider {
 	private fun ScreenshotDriver.scrollIntoView(what: String, target: (ConfigScreenProbe) -> Box) {
 		repeat(MAX_SCROLL_STEPS) {
 			val (bounds, body) = settings { probe -> target(probe) to probe.body() }
+			// A target taller than the body never fits: scrolling would only swing between its two edges.
+			if (bounds.bottom - bounds.top > body.bottom - body.top) {
+				throw AssertionError("$what (${bounds.bottom - bounds.top} px) is taller than the popup body (${body.bottom - body.top} px)")
+			}
 			val amount = when {
 				bounds.top < body.top -> 1.0
 				bounds.bottom > body.bottom -> -1.0
@@ -156,6 +162,9 @@ private class ConfigScreenProbe(private val screen: XclipsenConfigScreen) {
 
 	/** The scrollable part of the open popup, between its header and footer. */
 	fun body(): Box = box(screen.call("settingsBodyBounds", screen.call("settingsBounds")))
+
+	/** `ConfigSection` names of the module rows the grid shows. */
+	fun visibleSections(): List<String> = (screen.call("visibleModuleRows") as List<*>).map { row -> (row!!.field("section") as Enum<*>).name }
 
 	fun moduleRow(section: String): Box? = (screen.call("visibleModuleRows") as List<*>)
 		.firstOrNull { row -> (row!!.field("section") as Enum<*>).name == section }

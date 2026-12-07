@@ -2,6 +2,7 @@ package de.xclipsen.ircbridge
 
 import com.google.gson.Gson
 import com.google.gson.GsonBuilder
+import com.google.gson.JsonIOException
 import com.google.gson.JsonObject
 import de.xclipsen.ircbridge.hideonleaf.HideonleafMacroOptions
 import de.xclipsen.ircbridge.hideonleaf.HideonleafTargets
@@ -9,10 +10,12 @@ import de.xclipsen.ircbridge.minigame.client.MinigameProgress
 import net.fabricmc.loader.api.FabricLoader
 import org.slf4j.Logger
 import java.io.IOException
+import java.io.Writer
 import java.net.URI
 import java.net.URISyntaxException
 import java.nio.file.AtomicMoveNotSupportedException
 import java.nio.file.Files
+import java.nio.file.LinkOption
 import java.nio.file.Path
 import java.nio.file.StandardCopyOption
 import java.time.LocalDate
@@ -37,9 +40,12 @@ class BridgeConfigManager(
 		configDir.resolve("xclipsen-irc-bridge.json"),
 	)
 	private var activeProfileId: UUID? = null
+	/** The macro migration's backup failed at load: the first save tries it once more before it writes the files. */
+	private var migrationBackupPending = false
 
 	@Synchronized
 	fun load(profileId: UUID): BridgeConfig {
+		migrationBackupPending = false
 		return try {
 			Files.createDirectories(baseDir)
 			Files.createDirectories(playersDir)
@@ -67,8 +73,10 @@ class BridgeConfigManager(
 				val migratedHideonleafMacro = migrateHideonleafMacroToggle(settingsJson, merged)
 				val normalized = normalized(merged)
 				// The macro migration rewrites both files, so their previous state is kept first. Without that copy the files
-				// stay as they are; the migrated value still applies and the migration runs again on the next load.
+				// stay as they are for now and the migrated value only applies in memory; the first save tries the copy once
+				// more and then writes anyway, so a disk that keeps failing never blocks saving.
 				val backupKept = !migratedHideonleafMacro || backupBeforeMigration(HIDEONLEAF_MACRO_BACKUP, profileId)
+				migrationBackupPending = !backupKept
 				if (backupKept && (resetDraftWaypoints || migratedLegacyPestEsp || migratedHideonleafMacro || Files.notExists(playerPath))) {
 					writePlayerConfig(profileId, normalized)
 					writeSharedConfig(normalized)
@@ -90,6 +98,10 @@ class BridgeConfigManager(
 	@Synchronized
 	fun save(config: BridgeConfig) {
 		val profileId = activeProfileId ?: throw IOException("Cannot save account data without an active profile UUID")
+		if (migrationBackupPending) {
+			migrationBackupPending = false
+			backupBeforeMigration(HIDEONLEAF_MACRO_BACKUP, profileId)
+		}
 		val value = normalized(config)
 		writePlayerConfig(profileId, value)
 		writeSharedConfig(value)
@@ -180,15 +192,28 @@ class BridgeConfigManager(
 	internal fun backupBeforeMigration(name: String, profileId: UUID): Boolean {
 		val backupDir = backupsDir.resolve(name)
 		if (Files.exists(backupDir)) return true
+		val staging = backupsDir.resolve("$name.tmp")
 		return try {
-			val staged = copyConfigFiles(backupsDir.resolve("$name.tmp"), includeAllPlayers = false, profileId = profileId)
-			Files.move(staged, backupDir, StandardCopyOption.ATOMIC_MOVE)
+			// A staging folder left by a failed attempt may hold another profile's file: start from an empty one.
+			deleteTree(staging)
+			copyConfigFiles(staging, includeAllPlayers = false, profileId = profileId)
+			Files.move(staging, backupDir, StandardCopyOption.ATOMIC_MOVE)
 			logger.info("Preserved the config files before the migration at {}", backupDir)
 			true
 		} catch (exception: IOException) {
 			logger.warn("Could not back up the config files to {}; leaving them unchanged", backupDir, exception)
+			try {
+				deleteTree(staging)
+			} catch (_: IOException) {
+			}
 			false
 		}
+	}
+
+	/** Deletes [path] and everything below it, if it exists; symbolic links are deleted, never followed. */
+	private fun deleteTree(path: Path) {
+		if (!Files.exists(path, LinkOption.NOFOLLOW_LINKS)) return
+		Files.walk(path).use { paths -> paths.sorted(Comparator.reverseOrder()).toList() }.forEach(Files::deleteIfExists)
 	}
 
 	/** Keeps one copy of the shared settings per day so a broken or unwanted config can be restored by hand. */
@@ -327,7 +352,7 @@ class BridgeConfigManager(
 		Files.createDirectories(path.parent)
 		val temporaryPath = path.resolveSibling("${path.fileName}.tmp")
 		try {
-			Files.newBufferedWriter(temporaryPath).use { writer -> GSON.toJson(value, writer) }
+			Files.newBufferedWriter(temporaryPath).use { writer -> writeJson(writer, value) }
 			try {
 				Files.move(
 					temporaryPath,
@@ -670,6 +695,19 @@ class BridgeConfigManager(
 	}
 
 	companion object {
+		/**
+		 * Writes [value] as JSON to [writer]. Gson wraps the writer's IOException (disk full, I/O error) in an unchecked
+		 * JsonIOException; it is thrown here as the IOException that every caller handles as a failed write.
+		 */
+		@Throws(IOException::class)
+		internal fun writeJson(writer: Writer, value: JsonObject) {
+			try {
+				GSON.toJson(value, writer)
+			} catch (exception: JsonIOException) {
+				throw (exception.cause as? IOException) ?: IOException(exception)
+			}
+		}
+
 		const val MOD_BACKEND_BASE_URL = "https://api.xclipsen.de"
 		const val DEFAULT_DEV_BACKEND_BASE_URL = "http://127.0.0.1:8765"
 		private const val SCHEMA_VERSION_FIELD = "schemaVersion"

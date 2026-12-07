@@ -138,6 +138,8 @@ object AutoTest {
 	private var dumpState = if (DUMP_FILE != null) DumpState.PENDING else DumpState.NONE
 
 	private fun startBot(client: Minecraft, reason: String) {
+		// The bot only runs with its module on; the shared run/ config may have it off (or be fresh), the test needs it on.
+		HideonleafMacroOptions.moduleEnabled = true
 		VARIATION?.let { HideonleafMacroOptions.variation = it }
 		// A fresh run directory (scripts/sim-autotest.sh) has the modules off; enabled for this session only, not saved.
 		XclipsenIrcBridgeClient.instance?.config()?.let { config ->

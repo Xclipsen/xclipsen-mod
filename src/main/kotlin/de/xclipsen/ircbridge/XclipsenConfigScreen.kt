@@ -9,6 +9,7 @@ import net.minecraft.client.gui.GuiGraphicsExtractor
 import net.minecraft.client.gui.GuiGraphicsExtractor as GuiGraphics
 import net.minecraft.client.gui.screens.Screen
 import net.minecraft.client.gui.components.EditBox
+import net.minecraft.client.gui.components.events.GuiEventListener
 import net.minecraft.client.input.KeyEvent
 import net.minecraft.network.chat.Component
 import java.io.IOException
@@ -246,6 +247,21 @@ class XclipsenConfigScreen(
 		}
 
 		return super.mouseClicked(click, doubled)
+	}
+
+	/**
+	 * After a resize or a return from a sub-screen, vanilla focuses the first widget (the main search box) when the last
+	 * input was a key. While a popup is open or a module row has keyboard focus, that would take Enter, Space and the
+	 * arrow keys from the row that still shows the focus, so the focus stays with the row.
+	 */
+	override fun setInitialFocus() {
+		if (openedSection == null && focusedModuleIndex < 0) super.setInitialFocus()
+	}
+
+	/** A text field taking the focus (a click, the arrow-key navigation) takes the keys, so the module outline goes. */
+	override fun setFocused(focused: GuiEventListener?) {
+		super.setFocused(focused)
+		if (focused is EditBox && openedSection == null) focusedModuleIndex = -1
 	}
 
 	override fun keyPressed(input: KeyEvent): Boolean {
@@ -1030,7 +1046,7 @@ class XclipsenConfigScreen(
 	private fun placeInputText(widget: EditBox, box: Bounds, boxWidth: Int, body: Bounds) {
 		val inset = inputTextInset(box)
 		widget.setRectangle((boxWidth - INPUT_TEXT_INSET_X * 2).coerceAtLeast(1), (box.height() - inset).coerceAtLeast(1), box.left + INPUT_TEXT_INSET_X, box.top + inset)
-		setVisible(widget, box.top >= body.top && box.bottom <= body.bottom)
+		setVisible(widget, box.top >= body.top && box.bottom <= body.bottom, keepFocus = true)
 	}
 
 	private fun inputTextInset(box: Bounds): Int = ((box.height() - textRenderer.lineHeight) / 2 + 1).coerceAtLeast(0)
@@ -5004,13 +5020,19 @@ class XclipsenConfigScreen(
 			}
 	}
 
-	private fun setVisible(widget: EditBox, visible: Boolean) {
+	/**
+	 * Shows or hides [widget]. A hidden field loses its focus first (with canLoseFocus off, EditBox.setFocused(false)
+	 * does nothing), so a closed list's search box does not take the keys again when the list reopens. [keepFocus]: the
+	 * field is only scrolled out of the popup body and keeps its focus for when it scrolls back in.
+	 */
+	private fun setVisible(widget: EditBox, visible: Boolean, keepFocus: Boolean = false) {
+		if (!visible && !keepFocus) {
+			widget.setFocused(false)
+			if (focused === widget) setFocused(null)
+		}
 		widget.visible = visible
 		widget.setEditable(visible)
 		widget.setCanLoseFocus(visible)
-		if (!visible) {
-			widget.setFocused(false)
-		}
 	}
 
 	private fun selectAndPreviewSound(soundId: String) {
@@ -5124,7 +5146,7 @@ class XclipsenConfigScreen(
 		IRC_BRIDGE("IRC Bridge", "IRC server, auth, polling, and message format.", ConfigCategory.MODULES, enabledGetter = { it.ircBridgeEnabled }, enabledSetter = { c, v -> c.ircBridgeEnabled = v }),
 		CHAT("Chat", "Client-side chat cleanup and message hiders.", ConfigCategory.MODULES, enabledGetter = { it.chatModuleEnabled }, enabledSetter = { c, v -> c.chatModuleEnabled = v }),
 		HIDEONLEAF_HELPER("Hideonleaf Helper", "Shulker glow, tracers and Hideonleaf fight alerts.", ConfigCategory.FORAGING, enabledGetter = { it.hideonleafHelperEnabled }, enabledSetter = { c, v -> c.hideonleafHelperEnabled = v }),
-		HIDEONLEAF_MACRO("Hideonleaf Macro", "Hunts Hideonleaf shulkers on Galatea: etherwarp routes, bullet fights, lobby hops. Start with the keybind or /xclipsen hideonleaf start.", ConfigCategory.FORAGING, enabledGetter = { it.hideonleafMacroEnabled }, enabledSetter = { c, v -> c.hideonleafMacroEnabled = v }),
+		HIDEONLEAF_MACRO("Hideonleaf Macro", "Bot that hunts Hideonleaf shulkers on Galatea: etherwarp routes, bullet fights, lobby hops. Start with the keybind or /xclipsen hideonleaf start.", ConfigCategory.FORAGING, enabledGetter = { it.hideonleafMacroEnabled }, enabledSetter = { c, v -> c.hideonleafMacroEnabled = v }),
 		PURPLE_TERRACOTTA("Purple Terracotta", "Highlights purple terracotta blocks through walls.", ConfigCategory.FORAGING, enabledGetter = { it.purpleTerracottaHighlightModuleEnabled }, enabledSetter = { c, v -> c.purpleTerracottaHighlightModuleEnabled = v }),
 		FORAGING_CLEANUP("Foraging Cleanup", "Hides campfire smoke particles everywhere and the floating wood and leaf blocks of chopped Galatea and Torrhus Canyon trees (fig, mangrove), like SkyHanni's Clean Tree View.", ConfigCategory.FORAGING, enabledGetter = { it.foragingCleanupModuleEnabled }, enabledSetter = { c, v -> c.foragingCleanupModuleEnabled = v }),
 		FLOOR_DROP_ESP("Floor Drop ESP", "Highlights floor drops made from three grouped string displays on Galatea, Torrhus Canyon, and the Safari.", ConfigCategory.SAFARI, enabledGetter = { it.floorDropEspModuleEnabled }, enabledSetter = { c, v -> c.floorDropEspModuleEnabled = v }),

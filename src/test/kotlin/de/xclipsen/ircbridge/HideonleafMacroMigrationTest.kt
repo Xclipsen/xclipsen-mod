@@ -4,11 +4,14 @@ import com.google.gson.JsonObject
 import com.google.gson.JsonParser
 import org.junit.jupiter.api.io.TempDir
 import org.slf4j.LoggerFactory
+import java.io.IOException
+import java.io.Writer
 import java.nio.file.Files
 import java.nio.file.Path
 import java.util.UUID
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
@@ -39,6 +42,53 @@ class HideonleafMacroMigrationTest {
 		Files.writeString(dir.resolve("config.json"), """{"schemaVersion": 2, "hideonleafHelperEnabled": true, "hideonleafMacroEnabled": true}""")
 		assertTrue(manager.backupBeforeMigration(BridgeConfigManager.HIDEONLEAF_MACRO_BACKUP, profile))
 		assertFalse(settings(Files.readString(backup.resolve("config.json"))).has("hideonleafMacroEnabled"))
+	}
+
+	@Test
+	fun `a failed backup reports it, leaves no staging folder and works on the next try`(@TempDir configDir: Path) {
+		val dir = configDir.resolve("Xclipsen")
+		val profile = UUID.fromString("0f8d2c3e-6a1b-4c5d-9e7f-102132435465")
+		Files.createDirectories(dir.resolve("players"))
+		Files.writeString(dir.resolve("config.json"), """{"schemaVersion": 2, "hideonleafHelperEnabled": true}""")
+		// A file where the backups folder belongs makes the copy fail.
+		Files.writeString(dir.resolve("backups"), "")
+		val manager = BridgeConfigManager(LoggerFactory.getLogger("hideonleaf-macro-migration-test"), configDir)
+
+		assertFalse(manager.backupBeforeMigration(BridgeConfigManager.HIDEONLEAF_MACRO_BACKUP, profile))
+
+		Files.delete(dir.resolve("backups"))
+		assertTrue(manager.backupBeforeMigration(BridgeConfigManager.HIDEONLEAF_MACRO_BACKUP, profile))
+		val backup = dir.resolve("backups").resolve(BridgeConfigManager.HIDEONLEAF_MACRO_BACKUP)
+		assertEquals(true, settings(Files.readString(backup.resolve("config.json"))).get("hideonleafHelperEnabled").asBoolean)
+		assertFalse(Files.exists(dir.resolve("backups").resolve("${BridgeConfigManager.HIDEONLEAF_MACRO_BACKUP}.tmp")))
+	}
+
+	@Test
+	fun `a staging folder left by an earlier attempt does not end up in the backup`(@TempDir configDir: Path) {
+		val dir = configDir.resolve("Xclipsen")
+		val profile = UUID.fromString("0f8d2c3e-6a1b-4c5d-9e7f-102132435465")
+		Files.createDirectories(dir.resolve("players"))
+		Files.writeString(dir.resolve("config.json"), """{"schemaVersion": 2}""")
+		val staleFile = dir.resolve("backups").resolve("${BridgeConfigManager.HIDEONLEAF_MACRO_BACKUP}.tmp").resolve("players").resolve("other.json")
+		Files.createDirectories(staleFile.parent)
+		Files.writeString(staleFile, "{}")
+		val manager = BridgeConfigManager(LoggerFactory.getLogger("hideonleaf-macro-migration-test"), configDir)
+
+		assertTrue(manager.backupBeforeMigration(BridgeConfigManager.HIDEONLEAF_MACRO_BACKUP, profile))
+		val backup = dir.resolve("backups").resolve(BridgeConfigManager.HIDEONLEAF_MACRO_BACKUP)
+		assertFalse(Files.exists(backup.resolve("players").resolve("other.json")))
+		assertTrue(Files.exists(backup.resolve("config.json")))
+	}
+
+	@Test
+	fun `a write error inside the JSON writer is the IOException every caller handles`() {
+		val diskFull = object : Writer() {
+			override fun write(cbuf: CharArray, off: Int, len: Int): Unit = throw IOException("No space left on device")
+			override fun flush() {}
+			override fun close() {}
+		}
+		val error = assertFailsWith<IOException> { BridgeConfigManager.writeJson(diskFull, settings("""{"schemaVersion": 2}""")) }
+		assertEquals("No space left on device", error.message)
 	}
 
 	@Test
