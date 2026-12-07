@@ -158,13 +158,13 @@ internal object HideonleafRays {
 	 * Real feet height of a player standing in feet cell (x, y, z): on the collision top of the block below (a bottom
 	 * slab gives y - 0.5, mud y - 0.125) or on a thin passable layer in the feet cell itself (carpet, snow layer).
 	 * Planner, bot and debug output must all use this instead of the integer cell y, or every eye-based prediction
-	 * from a slab is half a block off.
+	 * from a slab is half a block off. Air and plants in the feet cell have no collision and lift nothing.
 	 */
 	fun feetY(cells: WarpCells, x: Int, y: Int, z: Int): Double {
 		val below = cells.info(x, y - 1, z)
-		val support = if (below.flags and SUPPORT != 0) below.top.coerceIn(0.0, 1.0) else 1.0
-		val layer = cells.info(x, y, z).let { if (it.flags and PASSABLE != 0) it.top.coerceIn(0.0, 1.0) else 0.0 }
-		return max(y - 1 + support, y + layer)
+		val floor = y - 1 + if (below.flags and SUPPORT != 0) below.top.coerceIn(0.0, 1.0) else 1.0
+		val layer = cells.info(x, y, z)
+		return if (layer.flags and PASSABLE != 0 && layer.top > 0.0) max(floor, y + layer.top.coerceAtMost(1.0)) else floor
 	}
 
 	/** [feetY] of a packed feet cell. */
