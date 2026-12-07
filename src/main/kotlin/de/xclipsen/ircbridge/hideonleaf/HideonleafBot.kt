@@ -341,7 +341,7 @@ object HideonleafBot {
 	private var fightReengages = 0
 	/** [fightClicks] when the current engagement began: clicks after it are this engagement's ([onRallyFailed]). */
 	private var engagementStartClicks = 0
-	/** The escape whose landing started the current engagement, and its spot ([onRallyFailed] demotes it). */
+	/** The escape whose landing started the current engagement, and its spot ([onRallyFailed] evicts it). */
 	private var engagementEscape: HideonleafEscapeAim? = null
 	private var engagementEscapeSpot = EtherwarpRays.NONE
 	/** A bullet of this engagement flew at another player ([atOtherTicks]): a failed rally is then not the spot's fault. */
