@@ -195,7 +195,7 @@ object HideonleafBot {
 	private var walkPitch = Float.NaN
 	/** Walk yaw last given to the camera; NaN before the first of a walk run. */
 	private var walkAimYaw = Float.NaN
-	/** Debug trace of the walk's course: the cell the feet started in and the last column off the path that was logged. */
+	/** The cell the feet started the walk in (the direction into its first cell); the last column off the path logged. */
 	private var walkStartCell = 0L
 	private var walkOffColumn = Long.MIN_VALUE
 
@@ -2279,12 +2279,16 @@ object HideonleafBot {
 			horizontal = sqrt(dx * dx + dz * dz)
 			targetY = HideonleafRays.feetY(cells, cell)
 			val last = walkIndex == walkCells.size - 1
-			// Arrival scales with the real speed: with Speed the player covers about a block per tick.
+			// Arrival scales with the real speed: with Speed the player covers about a block per tick. A cell the walk
+			// turns on is reached only within [WALK_TURN_LEAD] of its centre line: heading for the next cell from further
+			// back cuts the inside corner, a cell the planner never checks.
 			val arriveRadius = if (last) maxOf(0.4, velocity * 0.6) else maxOf(0.55, blocksPerTick * 0.9)
-			if (horizontal >= arriveRadius || abs(player.y - targetY) >= 1.1) break
+			val along = walkTurnAlong(player, walkIndex)
+			val arrived = horizontal < arriveRadius && (along.isNaN() || along >= -WALK_TURN_LEAD)
+			if (!arrived || abs(player.y - targetY) >= 1.1) break
 			HideonleafDebug.log {
 				"WALK cell ${walkIndex + 1}/${walkCells.size} ${HideonleafDebug.cell(cell)} reached at ${HideonleafDebug.xyz(player.x, player.y, player.z)} " +
-					"dist=${HideonleafDebug.d2(horizontal)} v=${HideonleafDebug.d2(velocity)}"
+					"dist=${HideonleafDebug.d2(horizontal)} v=${HideonleafDebug.d2(velocity)}${if (along.isNaN()) "" else " turn at ${HideonleafDebug.d2(along)}"}"
 			}
 			walkIndex++
 			walkBestDistance = Double.MAX_VALUE
@@ -2316,8 +2320,15 @@ object HideonleafBot {
 		}
 		val yawError = abs(Mth.wrapDegrees(yaw - player.yRot))
 		val remaining = horizontal + (walkCells.size - walkIndex - 1)
-		val braking = last && horizontal < velocity * BRAKING_FACTOR + 0.2
-		HideonleafInput.sneak = false
+		// Into a turn the run brakes too: the coast from the current speed may carry the feet only [WALK_TURN_OVERSHOOT]
+		// past the turn cell's centre line, or it drifts sideways off the next leg (at Speed 400 it coasts 1.3 blocks).
+		val along = walkTurnAlong(player, walkIndex)
+		val braking = (last && horizontal < velocity * BRAKING_FACTOR + 0.2) ||
+			(!along.isNaN() && velocity * WALK_COAST_FACTOR > WALK_TURN_OVERSHOOT - along)
+		// Coasting into the end of a walk before an etherwarp: sneak once the feet are level with the last cell, so
+		// vanilla's edge protection stops the coast at an edge (sneaking any earlier would also block the step down into
+		// a lower last cell). The server then already sees the sneak for the click.
+		HideonleafInput.sneak = braking && last && etherAfterWalk() && player.onGround() && abs(player.y - targetY) < WALK_LEVEL_EPSILON
 		val turnLimit = if (velocity > 0.5) 30.0f else 50.0f
 		HideonleafInput.forward = yawError < turnLimit && !braking
 		HideonleafInput.sprint = HideonleafInput.forward && !player.isInWater && remaining > 3.0
@@ -2327,12 +2338,44 @@ object HideonleafBot {
 	}
 
 	private fun finishWalk(player: LocalPlayer) {
+		// The sneak of a walk's end before an etherwarp stays down: the edge protection keeps holding the coast, and
+		// TELEPORT_PREPARE carries it into the aim instead of releasing and pressing it again.
+		val keepSneak = HideonleafInput.sneak && etherAfterWalk()
 		HideonleafInput.releaseMovement()
+		if (keepSneak) {
+			HideonleafInput.sneak = true
+			carrySneak = true
+		}
 		HideonleafDebug.log {
 			"WALK done at ${HideonleafDebug.xyz(player.x, player.y, player.z)} (last cell ${HideonleafDebug.cell(walkCells.last())}) " +
-				"v=${HideonleafDebug.d2(player.deltaMovement.horizontalDistance())}"
+				"v=${HideonleafDebug.d2(player.deltaMovement.horizontalDistance())}${if (keepSneak) " sneaking" else ""}"
 		}
 		executeNextStep(player, "walk finished")
+		// No etherwarp follows after all (the route ended or was dropped): the sneak ends with the walk.
+		if (keepSneak && state != State.TELEPORT_PREPARE) {
+			HideonleafInput.sneak = false
+			carrySneak = false
+		}
+	}
+
+	/** The plan step after the running walk is an etherwarp. */
+	private fun etherAfterWalk(): Boolean = planSteps.getOrNull(planIndex)?.kind == HideonleafStepKind.ETHER
+
+	/**
+	 * Where the feet are along the walk's direction into walk cell [index] when the walk turns there (its direction to
+	 * the next cell differs): the signed distance past the cell's centre line, negative before it. NaN where the walk
+	 * goes straight on and at its last cell.
+	 */
+	private fun walkTurnAlong(player: LocalPlayer, index: Int): Double {
+		if (index + 1 >= walkCells.size) return Double.NaN
+		val cell = walkCells[index]
+		val from = if (index == 0) walkStartCell else walkCells[index - 1]
+		val inX = BlockPos.getX(cell) - BlockPos.getX(from)
+		val inZ = BlockPos.getZ(cell) - BlockPos.getZ(from)
+		val next = walkCells[index + 1]
+		if ((inX == 0 && inZ == 0) || (BlockPos.getX(next) - BlockPos.getX(cell) == inX && BlockPos.getZ(next) - BlockPos.getZ(cell) == inZ)) return Double.NaN
+		val length = sqrt((inX * inX + inZ * inZ).toDouble())
+		return ((player.x - BlockPos.getX(cell) - 0.5) * inX + (player.z - BlockPos.getZ(cell) - 0.5) * inZ) / length
 	}
 
 	/** Debug trace: the feet left the walk's columns (a cut corner or a sideways drift), once per column. */
@@ -6081,6 +6124,14 @@ object HideonleafBot {
 	private const val GROUND_BLOCKS_PER_SPEED = 2.8
 	/** Ground friction keeps ~0.55 of the velocity per tick, so coasting covers about 1.2× the current speed. */
 	private const val BRAKING_FACTOR = 1.3
+	/** Coast on the ground from a speed v (blocks per tick, with forward released): v / (1 - 0.546). */
+	private const val WALK_COAST_FACTOR = 1.0 / (1.0 - 0.6 * 0.91)
+	/** A turn cell is reached within this distance before its centre line (below half a block: no inside corner). */
+	private const val WALK_TURN_LEAD = 0.4
+	/** Coast past a turn cell's centre line the braking into the turn allows. */
+	private const val WALK_TURN_OVERSHOOT = 0.3
+	/** Feet within this height of the last walk cell's floor count as level with it. */
+	private const val WALK_LEVEL_EPSILON = 0.1
 	private const val WALK_STALL_TICKS = 40
 	/** The walk direction is passed on to the camera once it changed by more than this (degrees). */
 	private const val WALK_REAIM_ANGLE = 1.5f
