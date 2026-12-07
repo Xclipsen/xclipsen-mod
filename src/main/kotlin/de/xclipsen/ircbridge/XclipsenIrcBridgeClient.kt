@@ -8,6 +8,7 @@ import de.xclipsen.ircbridge.hideonleaf.HideonleafBot
 import de.xclipsen.ircbridge.hideonleaf.HideonleafEscapeCache
 import de.xclipsen.ircbridge.hideonleaf.HideonleafMacroOptions
 import de.xclipsen.ircbridge.hideonleaf.HideonleafRunStats
+import de.xclipsen.ircbridge.hideonleaf.HideonleafStopCause
 import de.xclipsen.ircbridge.hideonleaf.HideonleafTelemetry
 import de.xclipsen.ircbridge.minigame.client.MinigameCommands
 import de.xclipsen.ircbridge.minigame.client.MinigameController
@@ -734,7 +735,7 @@ class XclipsenIrcBridgeClient : ClientModInitializer {
 	/** Hands the Hideonleaf Macro module's settings to the macro and stops a running macro once the module is off. */
 	private fun applyHideonleafMacroConfig() {
 		HideonleafMacroOptions.apply(config)
-		if (!config.hideonleafMacroEnabled) HideonleafBot.stop("Hideonleaf Macro module disabled")
+		if (!config.hideonleafMacroEnabled) HideonleafBot.stop("Hideonleaf Macro module disabled", HideonleafStopCause.USER)
 	}
 
 	@Throws(IOException::class)
@@ -1103,7 +1104,7 @@ class XclipsenIrcBridgeClient : ClientModInitializer {
 			context.source.sendFeedback(Component.literal("Hideonleaf Bot is not running."))
 			return 0
 		}
-		HideonleafBot.stop("stopped by command")
+		HideonleafBot.stop("stopped by command", HideonleafStopCause.USER)
 		return 1
 	}
 

@@ -12,7 +12,8 @@ import kotlin.math.sqrt
  * Looking around while the bot watches from a scouting vantage: a random sequence of sweeps, glances across, returns
  * to the scouted area and small adjustments, with pauses in between. Every watch draws its own style (preferred sweep
  * side, sweep width, turn pace, pause length), so no two watches look alike. Tick-driven; the turns run through
- * [HumanRotation] as loose aims.
+ * [HumanRotation] as loose aims. With Look Around off ([HideonleafMacroOptions.lookAround]) there are no glances: the
+ * camera holds its direction with the idle drift.
  */
 internal object HideonleafLook {
 	private val random = Random()
@@ -57,6 +58,11 @@ internal object HideonleafLook {
 
 	/** Once per tick while watching: starts the next glance when the previous one and its pause are over. */
 	fun tick(player: LocalPlayer) {
+		if (!HideonleafMacroOptions.lookAround) {
+			// A glance already running ends where it was going; after that the camera only drifts.
+			HumanRotation.loosen(player, HumanRotation.IDLE_SLACK)
+			return
+		}
 		if (++ticks < nextGlanceTick) return
 		val previous = offsetYaw
 		val roll = random.nextDouble()
@@ -84,8 +90,8 @@ internal object HideonleafLook {
 		val turnPace = pace * (0.8f + random.nextFloat() * 0.45f)
 		HumanRotation.setTarget(player, anchorYaw + offsetYaw, pitch, slack = HumanRotation.LOOK_SLACK, pace = turnPace)
 		glances++
-		// Turn time (about 60 ms + 1 ms per degree, scaled by the pace) plus a pause to look.
-		val turnTicks = ((60.0 + abs(offsetYaw - previous)) * turnPace / 50.0).toInt()
+		// Turn time (about 60 ms + 1 ms per degree, scaled by the pace and the look speed) plus a pause to look.
+		val turnTicks = ((60.0 + abs(offsetYaw - previous)) * turnPace / (50.0 * HumanRotation.speedFactor)).toInt()
 		nextGlanceTick = ticks + turnTicks + ((4 + random.nextInt(26)) * pauseScale).toInt()
 		HideonleafDebug.log { "LOOK $kind yaw-off=${HideonleafDebug.a1(offsetYaw)} pitch=${HideonleafDebug.a1(pitch)} next in ${nextGlanceTick - ticks}t" }
 	}

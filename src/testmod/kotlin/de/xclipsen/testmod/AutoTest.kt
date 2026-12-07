@@ -5,6 +5,7 @@ import de.xclipsen.ircbridge.LocationTracker
 import de.xclipsen.ircbridge.hideonleaf.HideonleafBot
 import de.xclipsen.ircbridge.hideonleaf.HideonleafMacroOptions
 import de.xclipsen.ircbridge.hideonleaf.HideonleafRunStats
+import de.xclipsen.ircbridge.hideonleaf.HideonleafStopCause
 import net.minecraft.client.Minecraft
 import net.minecraft.client.Screenshot
 import net.minecraft.client.gui.screens.PauseScreen
@@ -95,7 +96,7 @@ object AutoTest {
 		if (runTicks >= total) {
 			finished = true
 			LOGGER.info("[AutoTest t={}] time is up after {} restarts; stopping bot and closing the game", runTicks, restarts)
-			if (HideonleafBot.isRunning) HideonleafBot.stop("auto test finished")
+			if (HideonleafBot.isRunning) HideonleafBot.stop("auto test finished", HideonleafStopCause.END)
 			// Whole-run statistics over every restart (each bot stop also logs its own [HLDBG] RUN summary).
 			HideonleafRunStats.summaryLines(total = true).forEach { LOGGER.info("[AutoTest] RUN {}", it) }
 			player.connection.sendCommand("hlt set inputLatency default")
