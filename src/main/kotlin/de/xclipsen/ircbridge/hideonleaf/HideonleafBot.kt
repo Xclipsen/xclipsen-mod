@@ -360,6 +360,14 @@ object HideonleafBot {
 	/** Ticks the reported server name has differed from the lobby the bot is in, outside of hops. */
 	private var serverMismatchTicks = 0
 
+	// Variation (HideonleafMacroOptions.variation, see HideonleafVariation): a short decision pause before a new target.
+	/** Wall clock of the lobby arrival or kill ([decisionEvent]) whose next target decision may pause (0: none pending). */
+	private var decisionEventMs = 0L
+	private var decisionEvent = ""
+	/** A drawn decision pause holds SELECT for [decisionPauseTargetId] until this wall-clock time (0: none). */
+	private var decisionPauseUntilMs = 0L
+	private var decisionPauseTargetId: UUID? = null
+
 	// Pre-plan for the next target, computed during the last bullet of a fight.
 	private var prePlanRequest: HideonleafPlanRequest? = null
 	private var prePlanTargetId: UUID? = null
@@ -906,11 +914,13 @@ object HideonleafBot {
 			enterRetries = 0
 			targetBestDistance = Double.MAX_VALUE
 			targetProgressTick = runTicks
+			beginDecisionPause(player, current)
 		}
 		if (feetInFootprint(player, current)) {
 			beginEnter(player, "already standing in the shulker")
 			return
 		}
+		if (decisionPaused(player, current)) return
 		// Only from feet at rest (see tryDirectEther); otherwise the plan runs and its first step checks it again.
 		if (isAtRest(player) && tryDirectEther(player, aotv, "select")) return
 		if (usePrePlan(player, current)) return
@@ -920,6 +930,66 @@ object HideonleafBot {
 			HideonleafGoal(HideonleafGoal.Kind.ETHER_ONTO, BlockPos.getX(ground), BlockPos.getY(ground), BlockPos.getZ(ground), 0.0),
 			current.key,
 		)
+	}
+
+	/**
+	 * The first target decision after a lobby arrival or a kill ([decisionEventMs]) sometimes waits a short human
+	 * pause first ([HideonleafVariation.decisionPauseMs]; the time since the event counts, so the arrival warmup is
+	 * never stacked on top). Never with a fight, bullet or fall pending, nor when another player may take the target.
+	 */
+	private fun beginDecisionPause(player: LocalPlayer, current: Target) {
+		val eventMs = decisionEventMs
+		decisionPauseUntilMs = 0L
+		if (eventMs == 0L) return
+		decisionEventMs = 0L
+		val now = System.currentTimeMillis()
+		val pauseMs = HideonleafVariation.decisionPauseMs(HideonleafVariation.current(), now - eventMs, HideonleafVariation.random)
+		if (pauseMs <= 0L) return
+		val problem = decisionPauseProblem(player, current)
+		if (problem != null) {
+			HideonleafDebug.log { "VARY decision pause of $pauseMs ms before ${current.key} after the $decisionEvent dropped: $problem" }
+			return
+		}
+		decisionPauseUntilMs = now + pauseMs
+		decisionPauseTargetId = current.id
+		markProgress()
+		HumanRotation.loosen(player, HumanRotation.IDLE_SLACK)
+		HideonleafDebug.log { "VARY decision pause $pauseMs ms before ${current.key} (${now - eventMs} ms after the $decisionEvent)" }
+	}
+
+	/** True while a drawn decision pause still holds SELECT; it ends early once anything needs the bot to act. */
+	private fun decisionPaused(player: LocalPlayer, current: Target): Boolean {
+		if (decisionPauseUntilMs == 0L) return false
+		if (System.currentTimeMillis() < decisionPauseUntilMs) {
+			val problem = if (current.id != decisionPauseTargetId) "target changed" else decisionPauseProblem(player, current)
+			if (problem == null) {
+				// Standing still on purpose: keep the stuck watchdog quiet.
+				markProgress()
+				return true
+			}
+			HideonleafDebug.log { "VARY decision pause ended early: $problem" }
+		}
+		decisionPauseUntilMs = 0L
+		return false
+	}
+
+	/** Why the bot must not idle before [current] right now, or null. */
+	private fun decisionPauseProblem(player: LocalPlayer, current: Target): String? = when {
+		fightTargetId != null || fightWon -> "fight pending"
+		!player.onGround() || player.isInWater || player.hasEffect(MobEffects.LEVITATION) -> "not standing"
+		nearestBulletDistance(player.eyePosition) <= DECISION_PAUSE_BULLET_DISTANCE -> "bullet nearby"
+		contested(player, current.shulker) -> "another player may take it"
+		else -> null
+	}
+
+	/** Another real player within [CONTEST_RADIUS] of [shulker], or at least as close to it as the bot: it may be taken first. */
+	private fun contested(player: LocalPlayer, shulker: Shulker): Boolean {
+		val level = Minecraft.getInstance().level ?: return false
+		val center = shulker.boundingBox.center
+		val radius = maxOf(CONTEST_RADIUS * CONTEST_RADIUS, player.distanceToSqr(center))
+		return level.players().any {
+			it !== player && it.uuid.version() != NPC_UUID_VERSION && !it.isSpectator && it.isAlive && it.distanceToSqr(center) <= radius
+		}
 	}
 
 	// ── Scouting ───────────────────────────────────────────────────────
@@ -938,13 +1008,30 @@ object HideonleafBot {
 		if (scoutPhase == ScoutPhase.NONE) {
 			val centers = HideonleafTargets.scoutCenters()
 			if (centers.isEmpty()) return finishScout("no known spawn points")
-			// Nearest centre first, then always the nearest remaining one from there.
+			// Nearest centre first, then always the nearest remaining one from there; with variation a centre not much
+			// farther than the nearest one is sometimes taken first.
+			val variation = HideonleafVariation.current()
 			val ordered = ArrayList<DoubleArray>()
 			var fromX = player.x
 			var fromZ = player.z
 			val remaining = centers.toMutableList()
 			while (remaining.isNotEmpty()) {
-				val next = remaining.minBy { (it[0] - fromX) * (it[0] - fromX) + (it[2] - fromZ) * (it[2] - fromZ) }
+				val next = if (variation <= 0.0) {
+					remaining.minBy { (it[0] - fromX) * (it[0] - fromX) + (it[2] - fromZ) * (it[2] - fromZ) }
+				} else {
+					val distances = DoubleArray(remaining.size) { i ->
+						sqrt((remaining[i][0] - fromX) * (remaining[i][0] - fromX) + (remaining[i][2] - fromZ) * (remaining[i][2] - fromZ))
+					}
+					val nearest = HideonleafVariation.bestIndex(distances)
+					val index = HideonleafVariation.pickNearBest(distances, variation, HideonleafVariation.random).takeIf { it >= 0 } ?: nearest
+					if (index != nearest) {
+						HideonleafDebug.log {
+							"VARY scout centre ${ordered.size + 1}/${centers.size}: ${HideonleafDebug.d2(distances[index])} blocks away instead of the " +
+								"nearest at ${HideonleafDebug.d2(distances[nearest])}"
+						}
+					}
+					remaining[index]
+				}
 				remaining.remove(next)
 				ordered += next
 				fromX = next[0]
@@ -1003,7 +1090,11 @@ object HideonleafBot {
 
 	private fun beginScoutLeg(player: LocalPlayer) {
 		val center = scoutCenters[scoutIndex]
-		val vantage = HideonleafTargets.scoutVantage(HideonleafWorldSnapshot.newView(), center)
+		// With variation a slightly lower or farther open spot sometimes wins over the best vantage (per leg).
+		val jitter = HideonleafVariation.scoutVantageJitter(HideonleafVariation.current())
+		val vantage = HideonleafTargets.scoutVantage(
+			HideonleafWorldSnapshot.newView(), center, jitter, if (jitter > 0.0) HideonleafVariation.random.nextLong() else 0L,
+		)
 		scoutGoalIsVantage = vantage != null
 		scoutGoal = vantage ?: BlockPos.asLong(floor(center[0]).toInt(), floor(center[1]).toInt(), floor(center[2]).toInt())
 		scoutStartTick = runTicks
@@ -1105,6 +1196,9 @@ object HideonleafBot {
 		bannedEdges.clear()
 		targetBestDistance = Double.MAX_VALUE
 		targetProgressTick = runTicks
+		decisionEventMs = System.currentTimeMillis()
+		decisionEvent = "lobby arrival"
+		decisionPauseUntilMs = 0L
 	}
 
 	// ── Edge failures ──────────────────────────────────────────────────
@@ -1177,11 +1271,12 @@ object HideonleafBot {
 	/**
 	 * Picks the visible Hideonleaf with the lowest expected time to the next fight ([HideonleafTargetScore]): planned
 	 * or estimated travel, mana wait and earlier failures; done shulkers, spots on a failure cooldown and spots with
-	 * another player at them are skipped. A pre-planned next target is the incumbent of the hysteresis.
+	 * another player at them are skipped. A pre-planned next target is the incumbent of the hysteresis. With the macro's
+	 * variation a near-best one is drawn now and then instead of the best.
 	 */
 	private fun chooseTarget(player: LocalPlayer, aotv: HideonleafItems.Aotv): Target? {
 		val candidates = scoreTargets(player, aotv, exclude = null) ?: return null
-		val (chosen, why) = HideonleafTargetScore.pick(candidates, prePlanTargetId)
+		val (chosen, why) = HideonleafTargetScore.pick(candidates, prePlanTargetId, HideonleafVariation.current(), context = "target")
 		lastTargetEvalTick = runTicks
 		HideonleafDebug.log {
 			"TARGET candidates: shulkers=${candidates.size} mana=${HideonleafItems.currentMana()}/${HideonleafItems.maxMana} " +
@@ -1202,7 +1297,7 @@ object HideonleafBot {
 		) return current
 		lastTargetEvalTick = runTicks
 		val candidates = scoreTargets(player, aotv, exclude = null, incumbent = current.shulker) ?: return current
-		val (chosen, why) = HideonleafTargetScore.pick(candidates, current.id)
+		val (chosen, why) = HideonleafTargetScore.pick(candidates, current.id, HideonleafVariation.current(), context = "switch")
 		if (chosen == null || chosen.shulker === current.shulker) {
 			HideonleafDebug.log { "TARGET re-evaluated, keeping ${current.key}: $why | ${candidates.joinToString(" ") { it.text() }}" }
 			return current
@@ -1409,7 +1504,8 @@ object HideonleafBot {
 				"goal=${goal.kind}[${goal.x},${goal.y},${goal.z}]${if (goal.radius > 0.0) " r=${HideonleafDebug.d2(goal.radius)}" else ""} " +
 				"ether=${request.allowEther}/${HideonleafDebug.d2(request.etherRange)} aotv=${HideonleafDebug.d2(request.aotvRange)} " +
 				"blocked=${request.blocked.size} banned=${request.bannedEdges.size} walkCost=${HideonleafDebug.d2(request.walkCostPerBlock)} " +
-				"budget=${request.budgetMs}ms weight=${HideonleafDebug.d2(request.heuristicWeight)} ${manaText(request)}"
+				"budget=${request.budgetMs}ms weight=${HideonleafDebug.d2(request.heuristicWeight)} " +
+				"noise=${HideonleafDebug.d2(HideonleafVariation.routeNoiseShare(request.routeVariation))} ${manaText(request)}"
 		}
 		setState(State.PLANNING, "plan #${request.id}")
 		val submitted = HideonleafPathPlanner.submit(request, HideonleafWorldSnapshot.newView()) { plan -> onPlan(plan) }
@@ -1449,6 +1545,8 @@ object HideonleafBot {
 			// The escape after the entry needs a teleport too: keep one etherwarp's worth back.
 			manaReserve = if (aotv.etherwarp) aotv.etherwarpManaCost else aotv.transmissionManaCost,
 			heuristicWeight = heuristicWeight,
+			// Read here on the client thread: the planner thread only sees the request.
+			routeVariation = HideonleafVariation.current(),
 		)
 	}
 
@@ -1488,10 +1586,11 @@ object HideonleafBot {
 		if (prePlanTried || fightReturns < PREPLAN_AFTER_RETURNS || approachPhase != ApproachPhase.DONE || !isAtRest(player)) return
 		prePlanTried = true
 		val aotv = HideonleafItems.findAotv(player) ?: return
-		// The best next target by expected time to its fight, scored from the fight position (no incumbent yet).
+		// The best next target by expected time to its fight, scored from the fight position (no incumbent yet). With
+		// variation a near-best one now and then; it is the incumbent of the choice after the fight, so it stays drawn.
 		val candidates = scoreTargets(player, aotv, exclude = current.shulker) ?: return
-		val (best, why) = HideonleafTargetScore.pick(candidates, null)
-		val next = best?.shulker
+		val (chosen, why) = HideonleafTargetScore.pick(candidates, null, HideonleafVariation.current(), context = "pre-plan")
+		val next = chosen?.shulker
 		HideonleafDebug.log {
 			"PREPLAN candidates: ${candidates.joinToString(" ") { it.text() }} -> ${next?.let { "shulker:${it.id} ($why)" } ?: "none ($why)"}"
 		}
@@ -4418,6 +4517,10 @@ object HideonleafBot {
 		target = null
 		HideonleafInput.releaseMovement()
 		markProgress()
+		if (won) {
+			decisionEventMs = System.currentTimeMillis()
+			decisionEvent = "kill"
+		}
 		setState(State.SELECT, if (won) "fight won" else "fight abandoned")
 		// Next target right away (uses the pre-plan when it fits), no idle tick.
 		val player = Minecraft.getInstance().player ?: return
@@ -4948,6 +5051,7 @@ object HideonleafBot {
 	private fun setState(next: State, reason: String) {
 		HideonleafDebug.log { "STATE $state -> $next after ${stateTicks}t ($reason)" }
 		if (next != State.TELEPORT_PREPARE && next != State.ESCAPE) waitingForMana = false
+		if (next != State.SELECT) decisionPauseUntilMs = 0L
 		if (next == State.SELECT || next == State.WARMUP) {
 			HideonleafInput.releaseMovement()
 			escapeSettleRetries = 0
@@ -5229,6 +5333,10 @@ object HideonleafBot {
 	private const val PLAYER_CHECK_INTERVAL_TICKS = 5
 	/** Hypixel NPCs are player entities with version-2 UUIDs. */
 	private const val NPC_UUID_VERSION = 2
+	/** No decision pause while another player is this close to the new target (or closer to it than the bot). */
+	private const val CONTEST_RADIUS = 24.0
+	/** No decision pause while a shulker bullet is this close to the eyes. */
+	private const val DECISION_PAUSE_BULLET_DISTANCE = 16.0
 	private const val SPOT_OBSERVE_INTERVAL_TICKS = 10
 	/** Waiting for an expected respawn beats a lobby hop (about 5 s of warps and settling) only when it is this close. */
 	private const val RESPAWN_WAIT_MAX_MS = 6_000L
