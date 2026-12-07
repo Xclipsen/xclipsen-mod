@@ -1871,11 +1871,12 @@ object HideonleafBot {
 			heuristicWeight = heuristicWeight,
 			// Read here on the client thread: the planner thread only sees the request.
 			routeVariation = HideonleafVariation.current(),
-			// The first hop's camera turn starts here; walks are priced at the real movement speed, turns at the look speed.
+			// The first hop's camera turn starts here; walks are priced at the real movement speed, turns at the look speed
+			// the route will run at (the travel states', not the fall guard's faster one).
 			cameraYaw = player.yRot,
 			cameraPitch = player.xRot,
 			movementSpeed = baseMovementSpeed(player),
-			lookSpeed = HumanRotation.speedFactor,
+			lookSpeed = HideonleafMacroOptions.lookSpeed.toDouble(),
 		)
 	}
 
