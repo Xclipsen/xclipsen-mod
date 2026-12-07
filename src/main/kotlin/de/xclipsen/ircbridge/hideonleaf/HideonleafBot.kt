@@ -112,7 +112,11 @@ object HideonleafBot {
 		),
 	)
 
-	@Volatile
+	/**
+	 * Server position packets the client thread has applied ([onServerPositionApplied]). A teleport counts as observed
+	 * only once its position is on the player: the network thread reads a packet up to a frame before the client applies
+	 * it, and a count taken there let a landing check see the old position as the landing.
+	 */
 	private var positionPackets = 0
 
 	var isRunning = false
@@ -658,8 +662,8 @@ object HideonleafBot {
 		HideonleafWorldSnapshot.onBlockChanged(pos)
 	}
 
-	/** Netty thread: the server moved the player. */
-	fun onServerTeleport() {
+	/** Client thread, right after a server position packet moved the player (`ClientPacketListener.handleMovePlayer`). */
+	fun onServerPositionApplied() {
 		positionPackets++
 	}
 
