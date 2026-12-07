@@ -1,0 +1,130 @@
+package de.xclipsen.ircbridge.hideonleaf.bench
+
+import java.io.Writer
+import java.util.Locale
+import kotlin.math.sqrt
+
+/** One measured trip of one planner configuration in one pass. */
+internal class BenchRow(val pass: Int, val config: String, val trip: TripResult)
+
+/** Summary tables and CSV output of a benchmark run. */
+internal object BenchReport {
+	fun percentile(values: List<Double>, fraction: Double): Double {
+		if (values.isEmpty()) return Double.NaN
+		val sorted = values.sorted()
+		val position = (sorted.size - 1) * fraction
+		val low = position.toInt()
+		val high = minOf(low + 1, sorted.size - 1)
+		return sorted[low] + (sorted[high] - sorted[low]) * (position - low)
+	}
+
+	fun mean(values: List<Double>): Double = if (values.isEmpty()) Double.NaN else values.sum() / values.size
+
+	fun sd(values: List<Double>): Double {
+		if (values.size < 2) return 0.0
+		val mean = mean(values)
+		return sqrt(values.sumOf { (it - mean) * (it - mean) } / (values.size - 1))
+	}
+
+	fun f(value: Double, decimals: Int = 1): String = if (value.isNaN()) "n/a" else String.format(Locale.ROOT, "%.${decimals}f", value)
+
+	/** Per-configuration summary; paired comparisons are against [baseline] on the trips both completed. */
+	fun summary(rows: List<BenchRow>, configs: List<String>, baseline: String, out: Appendable) {
+		val passes = rows.map { it.pass }.distinct().sorted()
+		for (config in configs) {
+			val mine = rows.filter { it.config == config }
+			if (mine.isEmpty()) continue
+			val trips = mine.map { it.trip }
+			val done = trips.filter { it.success }
+			val plans = trips.flatMap { it.plans }
+			out.appendLine("== $config (${trips.size} trips over ${passes.size} passes)")
+			val failures = trips.filter { !it.success }.groupingBy { it.failure }.eachCount()
+			out.appendLine(
+				"   success ${f(100.0 * done.size / trips.size)} %  failures ${failures.entries.joinToString(" ") { "${it.key}=${it.value}" }.ifEmpty { "none" }}" +
+					"  unsafe landings ${trips.sumOf { it.unsafe }}",
+			)
+			val ticks = done.map { it.ticks }
+			val perPass = passes.map { pass -> mean(mine.filter { it.pass == pass && it.trip.success }.map { it.trip.ticks }) }
+			out.appendLine(
+				"   trip ticks mean ${f(mean(ticks))} (sd over passes ${f(sd(perPass))})  p50 ${f(percentile(ticks, 0.5))}  p95 ${f(percentile(ticks, 0.95))}" +
+					"  planning ${f(mean(done.map { it.planningTicks }))} t/trip  mana wait ${f(mean(done.map { it.manaWaitTicks }))} t/trip",
+			)
+			out.appendLine(
+				"   per trip: teleports ${f(mean(done.map { it.teleports.toDouble() }), 2)} (ether ${f(mean(done.map { it.ethers.toDouble() }), 2)}, " +
+					"aotv ${f(mean(done.map { it.transmissions.toDouble() }), 2)}, direct ${f(mean(done.map { it.directs.toDouble() }), 2)})  " +
+					"walks ${f(mean(done.map { it.walks.toDouble() }), 2)} (${f(mean(done.map { it.walkBlocks }), 1)} blocks)  " +
+					"plans ${f(mean(trips.map { it.plans.size.toDouble() }), 2)}  partial plans ${trips.sumOf { it.partialPlans }}",
+			)
+			out.appendLine(
+				"   failures per 100 trips: aim ${f(100.0 * trips.sumOf { it.aimFailures } / trips.size)}  off-plan landing ${f(100.0 * trips.sumOf { it.offPlanLandings } / trips.size)}",
+			)
+			val wall = plans.map { it.wallNs / 1.0E6 }
+			val cpu = plans.map { it.cpuNs / 1.0E6 }
+			val alloc = plans.map { it.allocatedBytes / 1024.0 }
+			val expanded = plans.map { it.plan.expanded.toDouble() }
+			val reads = plans.map { it.cellReads / 1000.0 }
+			out.appendLine(
+				"   planner (${plans.size} calls, complete ${f(100.0 * plans.count { it.plan.complete } / plans.size.coerceAtLeast(1))} %): " +
+					"wall ms p50 ${f(percentile(wall, 0.5))} p95 ${f(percentile(wall, 0.95))} max ${f(wall.maxOrNull() ?: Double.NaN)}  " +
+					"cpu ms p50 ${f(percentile(cpu, 0.5))} p95 ${f(percentile(cpu, 0.95))}",
+			)
+			out.appendLine(
+				"   planner alloc KiB p50 ${f(percentile(alloc, 0.5), 0)} p95 ${f(percentile(alloc, 0.95), 0)} max ${f(alloc.maxOrNull() ?: Double.NaN, 0)}  " +
+					"expanded p50 ${f(percentile(expanded, 0.5), 0)} p95 ${f(percentile(expanded, 0.95), 0)}  " +
+					"cell reads k p50 ${f(percentile(reads, 0.5), 0)} p95 ${f(percentile(reads, 0.95), 0)}",
+			)
+			// Planned cost against the replay for trips that needed one plan: how well the planner's cost model predicts.
+			val single = done.filter { it.plans.size == 1 && it.directs == 0 && it.firstPlanTicks > 0.0 }
+			out.appendLine(
+				"   cost model: planned/replayed ticks median ${f(percentile(single.map { it.firstPlanTicks / it.ticks }, 0.5), 2)} " +
+					"(p10 ${f(percentile(single.map { it.firstPlanTicks / it.ticks }, 0.1), 2)}, p90 ${f(percentile(single.map { it.firstPlanTicks / it.ticks }, 0.9), 2)}, n=${single.size})",
+			)
+			if (config != baseline) {
+				val base = rows.filter { it.config == baseline }.associateBy { it.pass to it.trip.case.index }
+				val paired = mine.mapNotNull { row -> base[row.pass to row.trip.case.index]?.let { row.trip to it.trip } }
+				val both = paired.filter { it.first.success && it.second.success }
+				val ratio = both.map { it.first.ticks / it.second.ticks }
+				val diff = both.map { it.first.ticks - it.second.ticks }
+				out.appendLine(
+					"   vs $baseline on ${both.size} trips both finished: ticks ratio mean ${f(mean(ratio), 3)} median ${f(percentile(ratio, 0.5), 3)}  " +
+						"diff mean ${f(mean(diff))} t  faster ${both.count { it.first.ticks < it.second.ticks - 0.5 }} slower ${both.count { it.first.ticks > it.second.ticks + 0.5 }}  " +
+						"only $config ${paired.count { it.first.success && !it.second.success }} only $baseline ${paired.count { !it.first.success && it.second.success }}",
+				)
+			}
+		}
+	}
+
+	fun tripsCsv(rows: List<BenchRow>, out: Writer) {
+		out.appendLine(
+			"pass,case,kind,distance,config,success,failure,ticks,plans,partials,teleports,ethers,aotvs,directs,walks,walk_blocks," +
+				"aim_failures,off_plan,unsafe,mana_wait,planning,first_plan_ticks,plan_wall_ms,plan_cpu_ms,plan_alloc_kib,expanded,cell_reads",
+		)
+		for (row in rows) {
+			val t = row.trip
+			out.appendLine(
+				listOf(
+					row.pass, t.case.index, t.case.kind, f(t.case.distance), row.config, t.success, t.failure, f(t.ticks, 2), t.plans.size, t.partialPlans,
+					t.teleports, t.ethers, t.transmissions, t.directs, t.walks, f(t.walkBlocks, 2), t.aimFailures, t.offPlanLandings, t.unsafe,
+					f(t.manaWaitTicks, 2), f(t.planningTicks, 2), f(t.firstPlanTicks, 2), f(t.plans.sumOf { it.wallNs } / 1.0E6, 3),
+					f(t.plans.sumOf { it.cpuNs } / 1.0E6, 3), f(t.plans.sumOf { it.allocatedBytes } / 1024.0, 1), t.plans.sumOf { it.plan.expanded },
+					t.plans.sumOf { it.cellReads },
+				).joinToString(","),
+			)
+		}
+	}
+
+	fun plansCsv(rows: List<BenchRow>, out: Writer) {
+		out.appendLine("pass,case,config,call,wall_ms,cpu_ms,alloc_kib,expanded,cell_reads,complete,steps,ticks,note")
+		for (row in rows) {
+			row.trip.plans.forEachIndexed { call, sample ->
+				out.appendLine(
+					listOf(
+						row.pass, row.trip.case.index, row.config, call, f(sample.wallNs / 1.0E6, 3), f(sample.cpuNs / 1.0E6, 3),
+						f(sample.allocatedBytes / 1024.0, 1), sample.plan.expanded, sample.cellReads, sample.plan.complete, sample.plan.steps.size,
+						f(sample.plan.ticks, 2), sample.plan.note.replace(',', ';'),
+					).joinToString(","),
+				)
+			}
+		}
+	}
+}

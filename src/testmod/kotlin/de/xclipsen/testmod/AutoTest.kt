@@ -2,7 +2,9 @@ package de.xclipsen.testmod
 
 import de.xclipsen.ircbridge.IslandType
 import de.xclipsen.ircbridge.LocationTracker
+import de.xclipsen.ircbridge.XclipsenIrcBridgeClient
 import de.xclipsen.ircbridge.hideonleaf.HideonleafBot
+import de.xclipsen.ircbridge.hideonleaf.HideonleafMacroOptions
 import de.xclipsen.ircbridge.hideonleaf.HideonleafRunStats
 import net.minecraft.client.Minecraft
 import net.minecraft.client.Screenshot
@@ -58,6 +60,19 @@ object AutoTest {
 		readyTicks++
 		if (!kitGiven) {
 			if (readyTicks < SETTLE_TICKS) return
+			// The optional terrain dump for the offline planner benchmark runs first; the bot waits for it.
+			if (dumpState == DumpState.PENDING) {
+				dumpState = DumpState.RUNNING
+				LOGGER.info("[AutoTest] dumping the test terrain to {}", DUMP_FILE)
+				TerrainDump.start(client, java.nio.file.Path.of(DUMP_FILE!!)) { ok ->
+					dumpState = DumpState.DONE
+					LOGGER.info("[AutoTest] terrain dump {}", if (ok) "written" else "failed")
+				}
+			}
+			if (dumpState == DumpState.RUNNING) {
+				readyTicks = SETTLE_TICKS
+				return
+			}
 			kitGiven = true
 			// Hypixel-like ping for the run; reset again when the run ends so manual sessions keep their settings.
 			player.connection.sendCommand("hlt set inputLatency $LATENCY_TICKS")
@@ -74,7 +89,9 @@ object AutoTest {
 
 		runTicks++
 		if (runTicks % SCREENSHOT_INTERVAL_TICKS == 0) screenshot(client)
-		if (runTicks % 100 == 0) LOGGER.info("[AutoTest t={}] bot running {} | {}", runTicks, HideonleafBot.isRunning, HideonleafBot.statusLine())
+		if (runTicks % 100 == 0) {
+			LOGGER.info("[AutoTest t={}] bot running {} fps={} | {}", runTicks, HideonleafBot.isRunning, client.fps, HideonleafBot.statusLine())
+		}
 
 		// The bot stops itself on hard errors; restart it a few times so one run covers several attempts.
 		if (!HideonleafBot.isRunning) {
@@ -110,7 +127,25 @@ object AutoTest {
 	private val LATENCY_TICKS = System.getProperty("xclipsen.autotest.latency")?.toIntOrNull()?.coerceIn(0, 40) ?: 3
 	private const val JITTER_TICKS = 1
 
+	/** `-Dxclipsen.autotest.variation=0..1` overrides the macro's route/target variation for the run. */
+	private val VARIATION = System.getProperty("xclipsen.autotest.variation")?.toFloatOrNull()?.coerceIn(0.0f, 1.0f)
+
+	/** `-Dxclipsen.autotest.dumpTerrain=<file>` writes the terrain dump ([TerrainDump]) before the bot starts. */
+	private val DUMP_FILE: String? = System.getProperty("xclipsen.autotest.dumpTerrain")?.takeIf { it.isNotBlank() }
+
+	private enum class DumpState { NONE, PENDING, RUNNING, DONE }
+
+	private var dumpState = if (DUMP_FILE != null) DumpState.PENDING else DumpState.NONE
+
 	private fun startBot(client: Minecraft, reason: String) {
+		VARIATION?.let { HideonleafMacroOptions.variation = it }
+		// A fresh run directory (scripts/sim-autotest.sh) has the module off; enabled for this session only, not saved.
+		XclipsenIrcBridgeClient.instance?.config()?.let { config ->
+			if (!config.hideonleafHelperEnabled) {
+				config.hideonleafHelperEnabled = true
+				LOGGER.info("[AutoTest] enabled the Hideonleaf Helper module for this run")
+			}
+		}
 		val result = HideonleafBot.start(client)
 		LOGGER.info("[AutoTest t={}] starting bot ({}): {}", runTicks, reason, result ?: "ok")
 	}

@@ -234,6 +234,9 @@ object HideonleafSimulation {
 		LocationBridge.publish(island, serverName)
 	}
 
+	/** Server thread: the ground blocks of the current spawn points (terrain dump, see [TerrainDump]). */
+	fun spawnGrounds(): List<BlockPos> = spawns
+
 	private fun spawnsFile(server: MinecraftServer): Path = TestWorld.worldRoot(server).resolve(SPAWNS_FILE)
 
 	private fun loadOrGenerateSpawns(server: MinecraftServer, regenerate: Boolean) {

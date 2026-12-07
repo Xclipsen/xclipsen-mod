@@ -42,9 +42,39 @@ dependencies {
 }
 
 tasks.test {
-	useJUnitPlatform()
+	useJUnitPlatform {
+		excludeTags("benchmark")
+	}
 	testLogging {
 		events("failed")
+		exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL
+	}
+}
+
+// Offline Hideonleaf planner benchmark on a dumped Galatea terrain (docs/hideonleaf-planner.md); never part of `test`.
+// -PbenchCases, -PbenchPasses, -PbenchConfigs, -PbenchLabel and -PbenchTerrain are passed on to the benchmark.
+tasks.register<Test>("plannerBenchmark") {
+	description = "Replays the Hideonleaf travel corpus with each planner and writes build/planner-benchmark/<label>/."
+	group = "verification"
+	testClassesDirs = sourceSets.test.get().output.classesDirs
+	classpath = sourceSets.test.get().runtimeClasspath
+	useJUnitPlatform {
+		includeTags("benchmark")
+	}
+	maxHeapSize = "1g"
+	outputs.upToDateWhen { false }
+	mapOf(
+		"benchCases" to "hideonleaf.bench.cases",
+		"benchPasses" to "hideonleaf.bench.passes",
+		"benchConfigs" to "hideonleaf.bench.configs",
+		"benchLabel" to "hideonleaf.bench.label",
+		"benchTerrain" to "hideonleaf.bench.terrain",
+	).forEach { (gradleProperty, systemProperty) ->
+		providers.gradleProperty(gradleProperty).orNull?.let { systemProperty(systemProperty, it) }
+	}
+	testLogging {
+		events("passed", "skipped", "failed")
+		showStandardStreams = true
 		exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL
 	}
 }
@@ -62,15 +92,17 @@ fabricApi {
 	}
 }
 
+// A reused Gradle daemon keeps the environment it was started with, so the display, the Mesa/Vulkan overrides and
+// the XCLIPSEN_ settings of a headless invocation are forwarded explicitly to the game it starts.
+val headlessEnvironment: List<Map.Entry<String, String>> =
+	listOf("DISPLAY", "XAUTHORITY", "XCLIPSEN_", "LIBGL_", "MESA_", "GALLIUM_", "LP_", "VK_")
+		.flatMap { providers.environmentVariablesPrefixedBy(it).get().entries }
+
 loom {
 	runs.named("clientGameTest") {
 		vmArg("-Xmx${providers.gradleProperty("clientGameTestXmx").getOrElse("2G")}")
 		providers.gradleProperty("clientGameTestGraphicsBackend").orNull?.let { programArgs("--graphicsBackend", it) }
-		// A reused Gradle daemon keeps the environment it was started with, so the display, the Mesa/Vulkan
-		// overrides and the screenshot settings of this invocation are forwarded explicitly.
-		listOf("DISPLAY", "XAUTHORITY", "XCLIPSEN_", "LIBGL_", "MESA_", "GALLIUM_", "LP_", "VK_")
-			.flatMap { providers.environmentVariablesPrefixedBy(it).get().entries }
-			.forEach { (name, value) -> environmentVariable(name, value) }
+		headlessEnvironment.forEach { (name, value) -> environmentVariable(name, value) }
 	}
 }
 
@@ -79,6 +111,11 @@ loom {
 val testmod: SourceSet = sourceSets.create("testmod") {
 	compileClasspath += sourceSets.main.get().compileClasspath + sourceSets.main.get().output
 	runtimeClasspath += sourceSets.main.get().runtimeClasspath + sourceSets.main.get().output
+}
+
+// Dev tooling of the mod itself: the testmod may use the mod's internal API (the planner terrain dump).
+kotlin.target.compilations.named("testmod") {
+	associateWith(kotlin.target.compilations.getByName("main"))
 }
 
 loom {
@@ -99,12 +136,25 @@ loom {
 			runDir("run")
 		}
 		// Unattended Hideonleaf bot run: loads the test world, starts the bot, screenshots, quits after N seconds.
+		// scripts/sim-autotest.sh runs it headless with the -P options below (docs/hideonleaf-planner.md).
 		register("testmodAuto") {
 			client()
 			name("Testmod Auto Bot")
 			source(testmod)
-			runDir("run")
+			runDir(providers.gradleProperty("testmodAutoRunDir").getOrElse("run"))
 			property("xclipsen.autotest", (project.findProperty("autotestSeconds") ?: "240").toString())
+			mapOf(
+				"autotestLatency" to "xclipsen.autotest.latency",
+				"autotestVariation" to "xclipsen.autotest.variation",
+				"autotestDumpTerrain" to "xclipsen.autotest.dumpTerrain",
+				"testmodBobbyRegionDir" to "xclipsen.testmod.bobbyRegionDir",
+			).forEach { (gradleProperty, systemProperty) ->
+				providers.gradleProperty(gradleProperty).orNull?.let { property(systemProperty, it) }
+			}
+			providers.gradleProperty("testmodAutoXmx").orNull?.let { vmArg("-Xmx$it") }
+			providers.gradleProperty("testmodAutoJfr").orNull?.let { vmArg("-XX:StartFlightRecording=filename=$it,settings=profile,dumponexit=true") }
+			providers.gradleProperty("testmodAutoGraphicsBackend").orNull?.let { programArgs("--graphicsBackend", it) }
+			headlessEnvironment.forEach { (name, value) -> environmentVariable(name, value) }
 		}
 	}
 }
