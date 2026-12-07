@@ -6,3 +6,5 @@ out/
 .idea/
 .vscode/
 logs/
+/data/
+.kotlin/

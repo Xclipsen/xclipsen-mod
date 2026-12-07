@@ -30,8 +30,25 @@ internal object HideonleafAotv {
 		dz: Double,
 		distance: Double,
 	): DoubleArray? {
+		val out = DoubleArray(3)
+		return if (predictInto(cells, startX, startY, startZ, eyeHeight, dx, dy, dz, distance, out)) out else null
+	}
+
+	/** [predict] writing the landing feet position into [out]; false where [predict] returns null. Allocates nothing. */
+	fun predictInto(
+		cells: WarpCells,
+		startX: Double,
+		startY: Double,
+		startZ: Double,
+		eyeHeight: Double,
+		dx: Double,
+		dy: Double,
+		dz: Double,
+		distance: Double,
+		out: DoubleArray,
+	): Boolean {
 		val startCell = cells.info(floor(startX).toInt(), floor(startY).toInt(), floor(startZ).toInt())
-		if (startCell.flags and WarpBlocks.UNKNOWN != 0) return null
+		if (startCell.flags and WarpBlocks.UNKNOWN != 0) return false
 
 		val eyeX = startX
 		val eyeY = startY + eyeHeight
@@ -57,7 +74,7 @@ internal object HideonleafAotv {
 				cellY = by
 				cellZ = bz
 				block = cells.info(bx, by, bz)
-				if (block.flags and WarpBlocks.UNKNOWN != 0) return null
+				if (block.flags and WarpBlocks.UNKNOWN != 0) return false
 			}
 			if (block.aotv and PASSABLE != 0 || block.aotv and FULL_CUBE != 0) {
 				// Nothing in this cell can stop the march: jump to the last 0.01 sample still inside it. A cell is
@@ -73,7 +90,10 @@ internal object HideonleafAotv {
 			i++
 		}
 
-		var landing: DoubleArray? = null
+		var landed = false
+		var landingX = 0.0
+		var landingY = 0.0
+		var landingZ = 0.0
 		var closeFloorY = Double.NaN
 		for (step in 1..k) {
 			val px = eyeX + dx * step
@@ -86,34 +106,41 @@ internal object HideonleafAotv {
 			val ty = y.toInt()
 			val tz = floor(z).toInt()
 			when (landingRay(cells, eyeX, eyeY, eyeZ, tx, ty, tz)) {
-				UNKNOWN_RESULT -> return null
+				UNKNOWN_RESULT -> return false
 				BLOCKED -> break
 			}
 			if (!closeFloorY.isNaN() && y < closeFloorY) break
 			val below = cells.info(tx, ty - 1, tz)
-			if (below.flags and WarpBlocks.UNKNOWN != 0) return null
+			if (below.flags and WarpBlocks.UNKNOWN != 0) return false
 			if (below.aotv and PASSABLE == 0 && below.aotv and FULL_CUBE != 0 && py - y < 0.31) {
 				val free = body(cells, x, y, z)
-				if (free == UNKNOWN_RESULT) return null
+				if (free == UNKNOWN_RESULT) return false
 				if (free == FREE) closeFloorY = y
 			}
 			if (below.aotv and PASSABLE != 0) {
 				val lowerFree = body(cells, x, y - 1.0, z)
-				if (lowerFree == UNKNOWN_RESULT) return null
+				if (lowerFree == UNKNOWN_RESULT) return false
 				if (lowerFree == FREE) {
 					when (landingRay(cells, eyeX, eyeY, eyeZ, tx, ty - 1, tz)) {
-						UNKNOWN_RESULT -> return null
+						UNKNOWN_RESULT -> return false
 						FREE -> y -= 1.0
 					}
 				}
 			}
 			when (body(cells, x, y, z)) {
-				UNKNOWN_RESULT -> return null
+				UNKNOWN_RESULT -> return false
 				BLOCKED -> break
 			}
-			landing = doubleArrayOf(x, y, z)
+			landed = true
+			landingX = x
+			landingY = y
+			landingZ = z
 		}
-		return landing
+		if (!landed) return false
+		out[0] = landingX
+		out[1] = landingY
+		out[2] = landingZ
+		return true
 	}
 
 	/**

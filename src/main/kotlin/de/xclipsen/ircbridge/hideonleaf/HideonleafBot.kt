@@ -12,6 +12,7 @@ import de.xclipsen.ircbridge.IslandType
 import de.xclipsen.ircbridge.LocationTracker
 import de.xclipsen.ircbridge.ShulkerTracerRenderer
 import de.xclipsen.ircbridge.XclipsenIrcBridgeClient
+import de.xclipsen.ircbridge.mixin.LocalPlayerSprintAccessor
 import it.unimi.dsi.fastutil.longs.Long2IntOpenHashMap
 import it.unimi.dsi.fastutil.longs.LongOpenHashSet
 import net.fabricmc.fabric.api.client.keymapping.v1.KeyMappingHelper
@@ -112,7 +113,11 @@ object HideonleafBot {
 		),
 	)
 
-	@Volatile
+	/**
+	 * Server position packets the client thread has applied ([onServerPositionApplied]). A teleport counts as observed
+	 * only once its position is on the player: the network thread reads a packet up to a frame before the client applies
+	 * it, and a count taken there let a landing check see the old position as the landing.
+	 */
 	private var positionPackets = 0
 
 	var isRunning = false
@@ -191,6 +196,14 @@ object HideonleafBot {
 	private var walkPitch = Float.NaN
 	/** Walk yaw last given to the camera; NaN before the first of a walk run. */
 	private var walkAimYaw = Float.NaN
+	/** The cell the feet started the walk in (the direction into its first cell); the last column off the path logged. */
+	private var walkStartCell = 0L
+	private val walkTurnScratch = DoubleArray(2)
+	private var walkOffColumn = Long.MIN_VALUE
+	/** The walk's last press was taken for a walk (no sprint key, no sprint, no double tap): debug check of the model. */
+	private var walkPressWalked = false
+	/** The sneak of the walk's end before an etherwarp is down: it stays down until the walk ends ([finishWalk] carries it on). */
+	private var walkEndSneak = false
 
 	// Teleports.
 	private var step: HideonleafStep? = null
@@ -226,6 +239,18 @@ object HideonleafBot {
 	private var carrySneak = false
 	/** Per-hop seed of the varied aim point (etherwarp face point, transmission offset); stable across re-aims of one hop. */
 	private var aimSeed = 1L
+	/**
+	 * The rotation the in-flight pre-turn sent the camera to ([preTurnNextHop]): [preTurnStep]'s own varied aim from the
+	 * expected landing, drawn with [preTurnSeed] (the seed that hop then keeps), or with [preTurnStep] null the direct
+	 * etherwarp aim. The hop keeps it instead of a fresh aim when it passes the click's check ([adoptPreTurnAim]).
+	 */
+	private var preTurnAim = false
+	private var preTurnYaw = 0.0f
+	private var preTurnPitch = 0.0f
+	private var preTurnSeed = 1L
+	private var preTurnStep: HideonleafStep? = null
+	/** This hop's first aim tries the pre-turned rotation before a fresh one ([adoptPreTurnAim]). */
+	private var adoptPreTurn = false
 
 	// Entry and escape.
 	private var enterStartTick = 0L
@@ -290,6 +315,10 @@ object HideonleafBot {
 	private var fallUp = false
 	private var fallUpYaw = Float.NaN
 	private var fallClicks = 0
+	/** Time and re-entry bounds of the fall guard ([HideonleafFallLoops]). */
+	private val fallLoops = HideonleafFallLoops()
+	/** The bound this guard's start exceeded ([HideonleafFallLoops.onStart]): its first tick stops the bot. */
+	private var fallLoopBound: String? = null
 	/** LEVITATION gave up after [LEVITATION_MAX_TICKS] while the effect still runs: do not re-enter it for that effect. */
 	private var levitationGaveUp = false
 	/** Last tick with the levitation effect: falling back from a levitation hit alone is no reason for the guard. */
@@ -684,8 +713,8 @@ object HideonleafBot {
 		HideonleafWorldSnapshot.onBlockChanged(pos)
 	}
 
-	/** Netty thread: the server moved the player. */
-	fun onServerTeleport() {
+	/** Client thread, right after a server position packet moved the player (`ClientPacketListener.handleMovePlayer`). */
+	fun onServerPositionApplied() {
 		positionPackets++
 	}
 
@@ -895,6 +924,7 @@ object HideonleafBot {
 		revisitRejects = 0
 		lobbyWaitAnnounced = false
 		lobbyRecoveries.clear()
+		fallLoops.clear()
 		runStartMs = System.currentTimeMillis()
 		windingDown = false
 		resetLobbyState()
@@ -1812,6 +1842,8 @@ object HideonleafBot {
 			"server change ${SERVER_MISMATCH_TICKS}t", "world change without hop=${if (STOP_ON_EXTERNAL_WORLD_CHANGE) "stop" else "wait"}",
 			"player at target (skip)",
 			"stuck ${STUCK_MS / 1000}s (${if (HideonleafMacroOptions.lobbyHopping) "hop" else "recover in the lobby, stop after ${HideonleafLobbyRecoveries.MAX_RECOVERIES} in ${HideonleafLobbyRecoveries.WINDOW_MS / 60_000L} min"})",
+			"fall loop (stop after ${HideonleafFallLoops.MAX_FALL_TICKS / 20} s of falling or ${HideonleafFallLoops.MAX_STARTS + 1} falls in " +
+				"${HideonleafFallLoops.WINDOW_TICKS / 20} s at one place without standing after them, outside fights)",
 			"failsafe alert=${onOff(HideonleafMacroOptions.failsafeAlert)}",
 		),
 	)
@@ -1886,6 +1918,7 @@ object HideonleafBot {
 	) {
 		discardPrePlan("new plan requested")
 		preTurnedDirect = false
+		preTurnAim = false
 		val request = buildPlanRequest(player, aotv, goal, budgetMs, heuristicWeight)
 		val start = request.start
 		pendingRequest = request
@@ -1939,19 +1972,25 @@ object HideonleafBot {
 			heuristicWeight = heuristicWeight,
 			// Read here on the client thread: the planner thread only sees the request.
 			routeVariation = HideonleafVariation.current(),
+			// The first hop's camera turn starts here; walks are priced at the real movement speed, turns at the look speed
+			// the route will run at (the travel states', not the fall guard's faster one).
+			cameraYaw = player.yRot,
+			cameraPitch = player.xRot,
+			movementSpeed = baseMovementSpeed(player),
+			lookSpeed = HideonleafMacroOptions.lookSpeed.toDouble(),
 		)
 	}
 
-	/** Mana state a plan request is priced with: mana, regen, reserve and the per-mana price in ticks at the start. */
+	/** Mana state a plan request is priced with: mana, regen and reserve (waits and reserve dips cost ticks). */
 	private fun manaText(request: HideonleafPlanRequest): String {
 		if (!request.manaAware) return "mana=unknown(flat ${HideonleafPlanRequest.MANA_TICKS}t/mana)"
 		return "mana=${request.mana}/${request.maxMana} regen=${HideonleafDebug.d2(request.manaRegenPerTick)}/t reserve=${request.manaReserve} " +
-			"price=${String.format(Locale.ROOT, "%.3f", request.manaPrice(request.manaHeadroom))}t/mana(flat ${HideonleafPlanRequest.MANA_TICKS})"
+			"(flat ${HideonleafPlanRequest.MANA_TICKS}t/mana + waits and reserve dips)"
 	}
 
 	/**
-	 * Debug: how mana shaped the route. A surcharge means the rising mana price made etherwarps dearer than their
-	 * flat cost, i.e. the instant transmissions in this route were chosen (partly) to save mana.
+	 * Debug: how mana shaped the route. A surcharge means the route waits for mana or dips into the escape reserve, so
+	 * the instant transmissions in it were chosen (partly) to save mana.
 	 */
 	private fun debugPlanMana(plan: HideonleafPlan, request: HideonleafPlanRequest): String {
 		val ethers = plan.steps.count { it.kind == HideonleafStepKind.ETHER }
@@ -2237,6 +2276,10 @@ object HideonleafBot {
 		walkBestDistance = Double.MAX_VALUE
 		walkStallTicks = 0
 		walkAimYaw = Float.NaN
+		walkStartCell = feetCell(player)
+		walkOffColumn = Long.MIN_VALUE
+		walkPressWalked = false
+		walkEndSneak = false
 		// Without a next teleport the pitch is frozen here: re-reading player.xRot every tick would feed the walk aim's
 		// drift back into its own target and let the pitch creep (up to about a degree per tick, towards ±90°).
 		if (walkPitch.isNaN()) {
@@ -2251,6 +2294,9 @@ object HideonleafBot {
 
 	private fun tickWalk(player: LocalPlayer) {
 		val level = Minecraft.getInstance().level ?: return
+		if (walkPressWalked && player.isSprinting) {
+			HideonleafDebug.log { "WALK sprint the walk model did not foresee at ${HideonleafDebug.xyz(player.x, player.y, player.z)}" }
+		}
 		val cells = EtherwarpRays.levelCells(level)
 		// Advance past every cell already reached before steering, so a reached cell never sets a walk rotation.
 		val velocity = player.deltaMovement.horizontalDistance()
@@ -2269,14 +2315,26 @@ object HideonleafBot {
 			horizontal = sqrt(dx * dx + dz * dz)
 			targetY = HideonleafRays.feetY(cells, cell)
 			val last = walkIndex == walkCells.size - 1
-			// Arrival scales with the real speed: with Speed the player covers about a block per tick.
-			val arriveRadius = if (last) maxOf(0.4, velocity * 0.6) else maxOf(0.55, blocksPerTick * 0.9)
-			if (horizontal >= arriveRadius || abs(player.y - targetY) >= 1.1) break
+			// Arrival scales with the real speed: with Speed the player covers about a block per tick. A cell the walk
+			// turns on is reached only within [HideonleafWalkModel.TURN_LEAD] of its centre line (or standing, where the
+			// straight way on passes no other column): heading for the next cell from further back cuts the inside
+			// corner, a cell the planner never checks. The last cell is also reached standing anywhere in its column.
+			val arriveRadius = HideonleafWalkModel.arriveRadius(last, velocity, blocksPerTick)
+			val arrived = (horizontal < arriveRadius &&
+				HideonleafWalkModel.turnReached(walkCells, walkIndex, walkStartCell, player.x, player.z, velocity, walkTurnScratch)) ||
+				(last && HideonleafWalkModel.standingIn(cell, player.x, player.z, velocity))
+			if (!arrived || abs(player.y - targetY) >= 1.1) break
+			HideonleafDebug.log {
+				val along = walkTurnAlong(player, walkIndex)
+				"WALK cell ${walkIndex + 1}/${walkCells.size} ${HideonleafDebug.cell(cell)} reached at ${HideonleafDebug.xyz(player.x, player.y, player.z)} " +
+					"dist=${HideonleafDebug.d2(horizontal)} v=${HideonleafDebug.d2(velocity)}${if (along.isNaN()) "" else " turn at ${HideonleafDebug.d2(along)}"}"
+			}
 			walkIndex++
 			walkBestDistance = Double.MAX_VALUE
 			walkStallTicks = 0
 			markProgress()
 		}
+		if (HideonleafDebug.enabled) traceWalkOffPath(player, cell, velocity)
 		val targetX = BlockPos.getX(cell) + 0.5
 		val targetZ = BlockPos.getZ(cell) + 0.5
 		val dx = targetX - player.x
@@ -2301,20 +2359,86 @@ object HideonleafBot {
 		}
 		val yawError = abs(Mth.wrapDegrees(yaw - player.yRot))
 		val remaining = horizontal + (walkCells.size - walkIndex - 1)
-		val braking = last && horizontal < velocity * BRAKING_FACTOR + 0.2
-		HideonleafInput.sneak = false
+		val sprint = !player.isInWater && remaining > HideonleafWalkModel.SPRINT_REMAINING
+		// Forward stays released while one more tick of it would carry the run's coast off the columns the planner checked
+		// (at Speed 400 one tick of forward adds about a block of coast): off the leg it is on, off a turn's next leg
+		// towards the old direction, or past the last cell. A run already sprinting keeps sprinting while forward stays down,
+		// and a fresh press within vanilla's double-tap window of the previous one sprints without the sprint key.
+		val motion = player.deltaMovement
+		val doubleTap = HideonleafWalkModel.doubleTap(
+			(player as LocalPlayerSprintAccessor).xclipsenSprintTriggerTime(), player.input.hasForwardImpulse(), player.input.keyPresses.shift(),
+			player.isSprinting,
+		)
+		// Vanilla crouches on last tick's shift key: the next tick moves crouched (at the sneaking speed) after a sneak now.
+		val crouch = if (player.input.keyPresses.shift()) sneakingSpeed(player) else 1.0
+		val decision = HideonleafWalkModel.forward(
+			walkCells, walkIndex, walkStartCell, player.x, player.z, motion.x, motion.z, player.yRot, baseMovementSpeed(player),
+			sprint, player.isSprinting, doubleTap, crouch, walkTurnScratch,
+		)
+		val braking = decision == HideonleafWalkModel.HOLD || decision == HideonleafWalkModel.HOLD_END
+		// Coasting into the end of a walk before an etherwarp: sneak once the feet are level with the last cell, so
+		// vanilla's edge protection stops the coast at an edge (sneaking any earlier would also block the step down into
+		// a lower last cell). The server then already sees the sneak for the click. Once down it stays down until the walk
+		// ends (finishWalk carries it into the aim): released for each step on and pressed again for the next brake it
+		// would flip. Those steps then move crouched, which the walk model takes into account.
+		if (last && decision == HideonleafWalkModel.HOLD_END && etherAfterWalk() && player.onGround() && abs(player.y - targetY) < WALK_LEVEL_EPSILON) {
+			walkEndSneak = true
+		}
+		HideonleafInput.sneak = walkEndSneak
 		val turnLimit = if (velocity > 0.5) 30.0f else 50.0f
 		HideonleafInput.forward = yawError < turnLimit && !braking
-		HideonleafInput.sprint = HideonleafInput.forward && !player.isInWater && remaining > 3.0
+		HideonleafInput.sprint = HideonleafInput.forward && sprint && decision != HideonleafWalkModel.STEP_ON
+		walkPressWalked = HideonleafInput.forward && !HideonleafInput.sprint && !player.isSprinting && !doubleTap
 		HideonleafInput.jump = player.onGround() && (
 			(targetY > player.y + 0.5 && horizontal < 1.6) || (player.horizontalCollision && HideonleafInput.forward)
 			)
 	}
 
 	private fun finishWalk(player: LocalPlayer) {
+		// The sneak of a walk's end before an etherwarp stays down: the edge protection keeps holding the coast, and
+		// TELEPORT_PREPARE carries it into the aim instead of releasing and pressing it again.
+		val keepSneak = HideonleafInput.sneak && etherAfterWalk()
 		HideonleafInput.releaseMovement()
-		HideonleafDebug.log { "WALK done at ${HideonleafDebug.xyz(player.x, player.y, player.z)}" }
+		if (keepSneak) {
+			HideonleafInput.sneak = true
+			carrySneak = true
+		}
+		HideonleafDebug.log {
+			"WALK done at ${HideonleafDebug.xyz(player.x, player.y, player.z)} (last cell ${HideonleafDebug.cell(walkCells.last())}) " +
+				"v=${HideonleafDebug.d2(player.deltaMovement.horizontalDistance())}${if (keepSneak) " sneaking" else ""}"
+		}
 		executeNextStep(player, "walk finished")
+		// No etherwarp follows after all (the route ended or was dropped): the sneak ends with the walk.
+		if (keepSneak && state != State.TELEPORT_PREPARE) {
+			HideonleafInput.sneak = false
+			carrySneak = false
+		}
+	}
+
+	/** The plan step after the running walk is an etherwarp. */
+	private fun etherAfterWalk(): Boolean = planSteps.getOrNull(planIndex)?.kind == HideonleafStepKind.ETHER
+
+	/**
+	 * Where the feet are along the walk's direction into walk cell [index] when the walk turns there (its direction to
+	 * the next cell differs): the signed distance past the cell's centre line, negative before it. NaN where the walk
+	 * goes straight on and at its last cell.
+	 */
+	private fun walkTurnAlong(player: LocalPlayer, index: Int): Double =
+		HideonleafWalkModel.turnAlongAt(walkCells, index, walkStartCell, player.x, player.z, walkTurnScratch)
+
+	/** Debug trace: the feet left the walk's columns (a cut corner or a sideways drift), once per column. */
+	private fun traceWalkOffPath(player: LocalPlayer, towards: Long, velocity: Double) {
+		val x = Mth.floor(player.x)
+		val z = Mth.floor(player.z)
+		val column = BlockPos.asLong(x, 0, z)
+		if (column == walkOffColumn) return
+		if (BlockPos.getX(walkStartCell) == x && BlockPos.getZ(walkStartCell) == z) return
+		if (walkCells.any { BlockPos.getX(it) == x && BlockPos.getZ(it) == z }) return
+		walkOffColumn = column
+		HideonleafDebug.log {
+			"WALK off path in column $x,$z at ${HideonleafDebug.xyz(player.x, player.y, player.z)} towards ${HideonleafDebug.cell(towards)} " +
+				"(${walkIndex + 1}/${walkCells.size}) v=${HideonleafDebug.d2(velocity)}"
+		}
 	}
 
 	// ── Teleports ──────────────────────────────────────────────────────
@@ -2325,7 +2449,10 @@ object HideonleafBot {
 		aimValid = false
 		settledTicks = 0
 		settleTarget = settleTicksFor(next.kind)
-		aimSeed = Random.nextLong() or 1L
+		// The camera already turned to this hop's aim (or to the direct etherwarp) in flight: try that rotation first,
+		// with the seed it was drawn with, so a re-aim from a shifted position varies the same way.
+		adoptPreTurn = preTurnAim && (preTurnStep === next || (preTurnStep == null && after == AfterTeleport.ENTER))
+		aimSeed = if (adoptPreTurn) preTurnSeed else Random.nextLong() or 1L
 		preTurned = false
 		directPending = false
 		directHold = false
@@ -2416,7 +2543,9 @@ object HideonleafBot {
 		// recompute when the position changed since.
 		if (aimValid && (abs(player.x - aimFromX) > 0.05 || abs(player.y - aimFromY) > 0.05 || abs(player.z - aimFromZ) > 0.05)) aimValid = false
 		if (!aimValid) {
-			if (!computeAim(player, current, aotv)) {
+			val preTurnCandidate = adoptPreTurn
+			val kept = adoptPreTurnAim(player, current, aotv)
+			if (!kept && !computeAim(player, current, aotv)) {
 				if (correctIntoFromCell(player)) return
 				if (!stable) return
 				HideonleafDebug.log {
@@ -2438,7 +2567,7 @@ object HideonleafBot {
 				"AIM ${current.kind} target=${HideonleafDebug.cell(current.target)} aim=${HideonleafDebug.rot(aimYaw, aimPitch)} " +
 					"planned=${HideonleafDebug.rot(current.yaw, current.pitch)} from ${HideonleafDebug.xyz(player.x, player.y, player.z)} " +
 					"cam=${HideonleafDebug.rot(player.yRot, player.xRot)} stable=$stable settle=${settleTarget}t " +
-					"preTurned=$preTurned carriedSneak=$carrySneak sentShift=${player.lastSentInput.shift()}"
+					"preTurn=${preTurnOutcome(kept, preTurnCandidate)} carriedSneak=$carrySneak sentShift=${player.lastSentInput.shift()}"
 			}
 			aimValid = true
 			aimFromX = player.x
@@ -2479,6 +2608,7 @@ object HideonleafBot {
 		// The next hop is another etherwarp: keep sneaking through the landing instead of releasing and re-pressing.
 		carrySneak = ether && afterTeleport == AfterTeleport.CONTINUE_PLAN && planSteps.getOrNull(planIndex)?.kind == HideonleafStepKind.ETHER
 		preTurned = false
+		preTurnAim = false
 		setState(State.TELEPORT_WAIT, "clicked ${current.kind} after ${stateTicks}t (settle ${settleTarget}t${if (carrySneak) ", sneak carried" else ""})")
 	}
 
@@ -2548,10 +2678,8 @@ object HideonleafBot {
 		}
 		val expected = current.landing ?: return false
 		// First a small per-hop offset from the planned rotation (no two hops share its exact angles), then the grid.
-		val random = java.util.Random(aimSeed)
-		val jitterYaw = (random.nextFloat() - 0.5f) * 2.0f * AOTV_AIM_JITTER
-		val jitterPitch = (random.nextFloat() - 0.5f) * 2.0f * AOTV_AIM_JITTER * 0.7f
-		if (tryTransmissionAim(cells, player, current.yaw + jitterYaw, current.pitch + jitterPitch, expected, aotv)) return true
+		val varied = variedTransmissionAim(current, aimSeed)
+		if (tryTransmissionAim(cells, player, varied[0], varied[1], expected, aotv)) return true
 		for (yawOffset in AIM_OFFSETS) {
 			for (pitchOffset in AIM_OFFSETS) {
 				if (tryTransmissionAim(cells, player, current.yaw + yawOffset, current.pitch + pitchOffset, expected, aotv)) return true
@@ -2571,18 +2699,67 @@ object HideonleafBot {
 		return true
 	}
 
-	private fun validateCurrentAim(player: LocalPlayer, current: HideonleafStep, aotv: HideonleafItems.Aotv): Boolean {
+	/** The planned transmission rotation plus the small per-hop offset [seed] draws (computeAim's first try). */
+	private fun variedTransmissionAim(current: HideonleafStep, seed: Long): FloatArray {
+		val random = java.util.Random(seed)
+		val jitterYaw = (random.nextFloat() - 0.5f) * 2.0f * AOTV_AIM_JITTER
+		val jitterPitch = (random.nextFloat() - 0.5f) * 2.0f * AOTV_AIM_JITTER * 0.7f
+		return floatArrayOf(current.yaw + jitterYaw, (current.pitch + jitterPitch).coerceIn(-90.0f, 90.0f))
+	}
+
+	/**
+	 * The camera already turned to this hop's aim while the teleport before it flew ([preTurnNextHop]): keep that
+	 * rotation when it passes the click's own check from where the feet are now ([aimPasses]), so the camera settles
+	 * once instead of a second time on a fresh aim. An etherwarp keeps it only where it also hits robustly from the live
+	 * eye, as [computeAim]'s aims do ([EtherwarpRays.hitsRobustly]): it was aimed from the expected landing, which a
+	 * transmission misses by up to half a block, so an exact hit from here may sit on the block's edge. Tried once per
+	 * hop; the click still checks the real camera rotation.
+	 */
+	private fun adoptPreTurnAim(player: LocalPlayer, current: HideonleafStep, aotv: HideonleafItems.Aotv): Boolean {
+		if (!adoptPreTurn) return false
+		adoptPreTurn = false
+		val keep = if (current.kind == HideonleafStepKind.ETHER) {
+			val level = Minecraft.getInstance().level ?: return false
+			EtherwarpRays.hitsRobustly(
+				EtherwarpRays.levelCells(level), player.x, player.y + EtherwarpRays.SNEAK_EYE_HEIGHT, player.z, preTurnYaw, preTurnPitch,
+				current.target, aotv.etherwarpRange,
+			)
+		} else {
+			aimPasses(player, current, aotv, preTurnYaw, preTurnPitch)
+		}
+		if (!keep) return false
+		aimYaw = preTurnYaw
+		aimPitch = preTurnPitch
+		return true
+	}
+
+	/**
+	 * The AIM line's pre-turn outcome: kept, a fresh aim that is the pre-turned rotation again (an etherwarp without a
+	 * robust aim from here: aimAt falls back to the same exact hit), another fresh aim, or no pre-turn.
+	 */
+	private fun preTurnOutcome(kept: Boolean, preTurned: Boolean): String = when {
+		kept -> "kept"
+		preTurned && aimYaw == preTurnYaw && aimPitch == preTurnPitch -> "same"
+		preTurned -> "fresh"
+		else -> "none"
+	}
+
+	private fun validateCurrentAim(player: LocalPlayer, current: HideonleafStep, aotv: HideonleafItems.Aotv): Boolean =
+		aimPasses(player, current, aotv, player.yRot, player.xRot)
+
+	/** The click-time check of [yaw]/[pitch] from the live feet: the etherwarp hits the target block, the transmission lands as planned. */
+	private fun aimPasses(player: LocalPlayer, current: HideonleafStep, aotv: HideonleafItems.Aotv, yaw: Float, pitch: Float): Boolean {
 		val level = Minecraft.getInstance().level ?: return false
 		val cells = EtherwarpRays.levelCells(level)
 		if (current.kind == HideonleafStepKind.ETHER) {
-			val direction = EtherwarpRays.look(player.yRot, player.xRot)
+			val direction = EtherwarpRays.look(yaw, pitch)
 			val hit = EtherwarpRays.etherwarpTarget(
 				cells, player.x, player.y + EtherwarpRays.SNEAK_EYE_HEIGHT, player.z,
 				direction[0], direction[1], direction[2], aotv.etherwarpRange,
 			)
 			return hit == current.target
 		}
-		val landing = predictTransmission(cells, player, player.yRot, player.xRot, aotv) ?: return false
+		val landing = predictTransmission(cells, player, yaw, pitch, aotv) ?: return false
 		val expected = current.landing ?: return true
 		return closeTo(landing, expected, AOTV_LANDING_TOLERANCE)
 	}
@@ -2715,9 +2892,10 @@ object HideonleafBot {
 	}
 
 	/**
-	 * While the clicked teleport is in flight, turns the camera towards the next hop's planned aim, so only a small
-	 * correction is left after the landing. Starts [PRETURN_DELAY_TICKS] after the click left the client (the use
-	 * packet carries the click rotation; the turn reaches the server only in later movement packets).
+	 * While the clicked teleport is in flight, turns the camera to the next hop's own aim (the varied point its landing
+	 * would pick, see [plannedPreTurnAim]), so the landing can keep it ([adoptPreTurnAim]) and click without a second
+	 * settle. Starts [PRETURN_DELAY_TICKS] after the click left the client (the use packet carries the click rotation;
+	 * the turn reaches the server only in later movement packets).
 	 */
 	private fun preTurnNextHop(player: LocalPlayer) {
 		if (preTurned || afterTeleport != AfterTeleport.CONTINUE_PLAN) return
@@ -2725,10 +2903,12 @@ object HideonleafBot {
 		preTurned = true
 		val next = planSteps.getOrNull(planIndex) ?: return
 		if (next.kind == HideonleafStepKind.WALK) return
-		val direct = directPreTurnAim(player)
+		val seed = Random.nextLong() or 1L
+		val direct = directPreTurnAim(player, seed)
 		if (direct != null) {
 			// The landing should see the shulker's block: turn there right away, not to the hop that would follow.
 			preTurnedDirect = true
+			rememberPreTurn(null, direct, seed)
 			HumanRotation.setTarget(player, direct[0], direct[1])
 			HideonleafDebug.log {
 				"PRETURN direct to the shulker's block ${HideonleafDebug.rot(direct[0], direct[1])} instead of hop ${planIndex + 1}/${planSteps.size} " +
@@ -2736,22 +2916,63 @@ object HideonleafBot {
 			}
 			return
 		}
-		HumanRotation.setTarget(player, next.yaw, next.pitch)
+		val aim = plannedPreTurnAim(player, next, seed)
+		rememberPreTurn(next, aim, seed)
+		HumanRotation.setTarget(player, aim[0], aim[1])
 		HideonleafDebug.log {
-			"PRETURN to hop ${planIndex + 1}/${planSteps.size} ${next.kind} planned=${HideonleafDebug.rot(next.yaw, next.pitch)} " +
-				"from cam=${HideonleafDebug.rot(player.yRot, player.xRot)} +${HideonleafDebug.tick - clickTick}t after the click (sneak carried=$carrySneak)"
+			"PRETURN to hop ${planIndex + 1}/${planSteps.size} ${next.kind} aim=${HideonleafDebug.rot(aim[0], aim[1])} " +
+				"planned=${HideonleafDebug.rot(next.yaw, next.pitch)} from cam=${HideonleafDebug.rot(player.yRot, player.xRot)} " +
+				"+${HideonleafDebug.tick - clickTick}t after the click (sneak carried=$carrySneak)"
 		}
 	}
 
-	/** Direct etherwarp aim from the expected landing of the teleport in flight, or null (see [directAim]). */
-	private fun directPreTurnAim(player: LocalPlayer): FloatArray? {
+	private fun rememberPreTurn(next: HideonleafStep?, aim: FloatArray, seed: Long) {
+		preTurnAim = true
+		preTurnStep = next
+		preTurnYaw = aim[0]
+		preTurnPitch = aim[1]
+		preTurnSeed = seed
+	}
+
+	/**
+	 * [next]'s aim as its landing would compute it ([computeAim] with [seed]) from the expected landing of the teleport
+	 * in flight: the varied etherwarp point, or the planned transmission rotation with its per-hop offset; the planned
+	 * rotation where no etherwarp aim is found from there.
+	 */
+	private fun plannedPreTurnAim(player: LocalPlayer, next: HideonleafStep, seed: Long): FloatArray {
+		if (next.kind == HideonleafStepKind.AOTV) return variedTransmissionAim(next, seed)
+		val planned = floatArrayOf(next.yaw, next.pitch)
+		val landing = step ?: return planned
+		val aotv = HideonleafItems.findAotv(player) ?: return planned
+		val level = Minecraft.getInstance().level ?: return planned
+		val cells = EtherwarpRays.levelCells(level)
+		val feet = landingEstimate(cells, landing)
+		return EtherwarpRays.aimAt(cells, feet[0], feet[1] + EtherwarpRays.SNEAK_EYE_HEIGHT, feet[2], next.target, aotv.etherwarpRange, seed) ?: planned
+	}
+
+	/** Feet position [step] should land at: an etherwarp's cell centre, a transmission's planned landing over its settled cell. */
+	private fun landingEstimate(cells: WarpCells, step: HideonleafStep): DoubleArray {
+		val feetY = HideonleafRays.feetY(cells, step.to)
+		val landing = step.landing
+		if (step.kind == HideonleafStepKind.AOTV && landing != null) return doubleArrayOf(landing[0], feetY, landing[2])
+		return doubleArrayOf(BlockPos.getX(step.to) + 0.5, feetY, BlockPos.getZ(step.to) + 0.5)
+	}
+
+	/**
+	 * Direct etherwarp aim from the expected landing of the teleport in flight, or null (see [directAim]): the varied
+	 * point the direct hop's own aim picks with [seed] ([computeAim]), so its landing can keep it.
+	 */
+	private fun directPreTurnAim(player: LocalPlayer, seed: Long): FloatArray? {
 		val current = currentTarget() ?: return null
 		val landing = step ?: return null
 		val aotv = HideonleafItems.findAotv(player) ?: return null
 		val level = Minecraft.getInstance().level ?: return null
 		val cells = EtherwarpRays.levelCells(level)
 		val feetY = HideonleafRays.feetY(cells, landing.to)
-		return directAim(cells, landing.to, BlockPos.getX(landing.to) + 0.5, feetY, BlockPos.getZ(landing.to) + 0.5, current, aotv, "pre-turn")
+		val x = BlockPos.getX(landing.to) + 0.5
+		val z = BlockPos.getZ(landing.to) + 0.5
+		val aim = directAim(cells, landing.to, x, feetY, z, current, aotv, "pre-turn") ?: return null
+		return EtherwarpRays.aimAt(cells, x, feetY + EtherwarpRays.SNEAK_EYE_HEIGHT, z, current.ground, aotv.etherwarpRange, seed) ?: aim
 	}
 
 	/**
@@ -3769,10 +3990,15 @@ object HideonleafBot {
 		fallUp = false
 		fallUpYaw = Float.NaN
 		fallClicks = 0
+		// The re-entry bound counts only falls outside a fight and not right after a levitation hit (those belong to the
+		// fight: a shulker perched high above known ground sends every levitation hit into the guard), and each only until
+		// its guard ends with the player standing ([HideonleafFallLoops.onRecovered]).
+		val counted = !fallResume && HideonleafDebug.tick - lastLevitationTick >= LEVITATION_FALL_GRACE_TICKS
+		fallLoopBound = fallLoops.onStart(HideonleafDebug.tick, player.x, player.z, counted)
 		HideonleafDebug.log {
 			"FALL start in $state: $why at ${HideonleafDebug.xyz(player.x, player.y, player.z)} v=${HideonleafDebug.d2(player.deltaMovement.y)} " +
 				"fallDistance=${HideonleafDebug.d2(player.fallDistance)} target=${target?.key ?: "none"} " +
-				"mana=${HideonleafItems.currentMana()} held slot ${player.inventory.selectedSlot + 1}"
+				"mana=${HideonleafItems.currentMana()} held slot ${player.inventory.selectedSlot + 1}${if (counted) "" else " (not counted: fight or levitation)"}"
 		}
 		LOGGER.info("Hideonleaf bot falling ({}); fall guard engaged", why)
 		HideonleafRunStats.onFall(state.name)
@@ -3813,8 +4039,16 @@ object HideonleafBot {
 			return
 		}
 		val level = client.level ?: return
+		fallLoopBound?.let { bound ->
+			stopFallLoop(player, bound)
+			return
+		}
 		if (player.onGround() || player.isInWater) {
 			finishFallGuard(player, if (player.onGround()) "standing" else "in water")
+			return
+		}
+		fallLoops.onTick(HideonleafDebug.tick)?.let { bound ->
+			stopFallLoop(player, bound)
 			return
 		}
 		if (stateTicks > FALL_MAX_TICKS) {
@@ -3988,6 +4222,7 @@ object HideonleafBot {
 
 	private fun finishFallGuard(player: LocalPlayer, how: String) {
 		HideonleafInput.sneak = false
+		fallLoops.onRecovered()
 		HideonleafDebug.log {
 			"FALL end ($how) at ${HideonleafDebug.xyz(player.x, player.y, player.z)} after ${stateTicks}t, clicks=$fallClicks, " +
 				"dropped ${HideonleafDebug.d2(fallStartY - player.y)} blocks"
@@ -4009,6 +4244,14 @@ object HideonleafBot {
 			resume -> beginFight(player, "fall guard: $how")
 			else -> setState(State.SELECT, "fall guard: $how")
 		}
+	}
+
+	/** A fall guard loop reached a bound ([HideonleafFallLoops]): stop instead of guarding on (a failsafe). */
+	private fun stopFallLoop(player: LocalPlayer, bound: String) {
+		HideonleafInput.sneak = false
+		HideonleafDebug.log { "FALL loop at ${HideonleafDebug.xyz(player.x, player.y, player.z)} after ${stateTicks}t: $bound" }
+		HideonleafFailsafe.record("fall loop", bound, "stop")
+		stop("fall guard loop: $bound", HideonleafStopCause.FAILSAFE)
 	}
 
 	// ── Fight ──────────────────────────────────────────────────────────
@@ -6122,6 +6365,10 @@ object HideonleafBot {
 	private fun movementSpeed(player: LocalPlayer): Double =
 		player.getAttributeValue(Attributes.MOVEMENT_SPEED).coerceIn(0.02, 2.0)
 
+	/** [movementSpeed] without the sprint bonus the attribute holds while sprinting (the planner adds sprinting itself). */
+	private fun baseMovementSpeed(player: LocalPlayer): Double =
+		movementSpeed(player) / if (player.isSprinting) SPRINT_SPEED_FACTOR else 1.0
+
 	private fun closeTo(a: DoubleArray, b: DoubleArray, tolerance: Double): Boolean =
 		abs(a[0] - b[0]) <= tolerance && abs(a[1] - b[1]) <= tolerance && abs(a[2] - b[2]) <= tolerance
 
@@ -6210,10 +6457,12 @@ object HideonleafBot {
 	/** Mana surcharge (ticks) above which a plan's route counts as shaped by mana in the debug line. */
 	private const val MANA_PRESSURE_LOG_TICKS = 0.5
 	private const val VANILLA_WALK_SPEED = 0.1
+	/** Minecraft's sprinting modifier on the movement speed attribute (+30 %). */
+	private const val SPRINT_SPEED_FACTOR = 1.3
 	/** Ground blocks per tick per movement-speed point while sprinting (vanilla 0.1 sprints ~0.28 b/t). */
 	private const val GROUND_BLOCKS_PER_SPEED = 2.8
-	/** Ground friction keeps ~0.55 of the velocity per tick, so coasting covers about 1.2× the current speed. */
-	private const val BRAKING_FACTOR = 1.3
+	/** Feet within this height of the last walk cell's floor count as level with it. */
+	private const val WALK_LEVEL_EPSILON = 0.1
 	private const val WALK_STALL_TICKS = 40
 	/** The walk direction is passed on to the camera once it changed by more than this (degrees). */
 	private const val WALK_REAIM_ANGLE = 1.5f

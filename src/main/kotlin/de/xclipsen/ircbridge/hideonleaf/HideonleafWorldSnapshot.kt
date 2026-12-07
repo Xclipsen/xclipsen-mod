@@ -4,6 +4,8 @@ import de.xclipsen.ircbridge.automation.LoadedChunks
 import de.xclipsen.ircbridge.automation.WarpBlocks
 import de.xclipsen.ircbridge.automation.WarpBlockInfo
 import de.xclipsen.ircbridge.automation.WarpCells
+import it.unimi.dsi.fastutil.HashCommon
+import it.unimi.dsi.fastutil.longs.Long2IntOpenHashMap
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientChunkEvents
 import net.minecraft.client.multiplayer.ClientLevel
 import net.minecraft.core.BlockPos
@@ -21,7 +23,7 @@ internal object HideonleafWorldSnapshot {
 	private val EMPTY_SECTION = ShortArray(0)
 	private val sections = ConcurrentHashMap<Long, ShortArray>()
 	/** Chunk column -> identity of the LevelChunk it was captured from; a replaced chunk is captured again. */
-	private val columns = HashMap<Long, Int>()
+	private val columns = Long2IntOpenHashMap().apply { defaultReturnValue(NO_COLUMN) }
 	private val dirty = LinkedHashSet<Long>()
 	private var level: ClientLevel? = null
 	private var pendingChunk: LevelChunk? = null
@@ -93,7 +95,7 @@ internal object HideonleafWorldSnapshot {
 				iterations++
 			}
 			if (pendingIndex >= level.sectionsCount) {
-				columns[ChunkPos.pack(chunk.pos.x(), chunk.pos.z())] = System.identityHashCode(chunk)
+				columns.put(ChunkPos.pack(chunk.pos.x(), chunk.pos.z()), System.identityHashCode(chunk))
 				pendingChunk = null
 				pendingIndex = 0
 			}
@@ -119,7 +121,7 @@ internal object HideonleafWorldSnapshot {
 	private fun onChunkLoad(loaded: ClientLevel, chunk: LevelChunk) {
 		val current = level ?: return
 		if (loaded !== current) return
-		if (columns.remove(ChunkPos.pack(chunk.pos.x(), chunk.pos.z())) != null) scanCountdown = 0
+		if (columns.remove(ChunkPos.pack(chunk.pos.x(), chunk.pos.z())) != NO_COLUMN) scanCountdown = 0
 		if (pendingChunk === chunk) pendingIndex = 0
 	}
 
@@ -157,7 +159,7 @@ internal object HideonleafWorldSnapshot {
 			val chunkX = centerX + offset.x
 			val chunkZ = centerZ + offset.z
 			val chunk = loadedChunk(level, chunkX, chunkZ) ?: continue
-			if (columns[ChunkPos.pack(chunkX, chunkZ)] != System.identityHashCode(chunk)) return chunk
+			if (columns.get(ChunkPos.pack(chunkX, chunkZ)) != System.identityHashCode(chunk)) return chunk
 		}
 		scanCountdown = IDLE_SCAN_INTERVAL_TICKS
 		return null
@@ -198,6 +200,8 @@ internal object HideonleafWorldSnapshot {
 
 	private class ColumnOffset(val x: Int, val z: Int)
 
+	/** [columns] value for "not captured"; identity hash codes are never negative. */
+	private const val NO_COLUMN = -1
 	const val RADIUS_CHUNKS = 10
 	private const val EVICT_MARGIN_CHUNKS = 6
 	private const val SECTION_BUDGET = 12
@@ -212,7 +216,12 @@ internal object HideonleafWorldSnapshot {
 	}.sortedBy { it.x * it.x + it.z * it.z }
 }
 
-/** Single-thread view over the published sections; cache the last section, so create one per thread. */
+/**
+ * Single-thread view over the published sections; create one per search. Sections it has looked up stay cached in a
+ * small direct-mapped table (primitive keys: a boxed Long only per cache miss, not per section change as before). A
+ * section evicted from the table and read again may come from a newer capture; section arrays are never changed after
+ * they are published, so every read sees a consistent section.
+ */
 internal class HideonleafSnapshotView(
 	private val sections: Map<Long, ShortArray>,
 	private val emptySection: ShortArray,
@@ -221,20 +230,40 @@ internal class HideonleafSnapshotView(
 ) : WarpCells {
 	private var lastKey = Long.MIN_VALUE
 	private var lastSection: ShortArray? = null
+	private val cacheKeys = LongArray(CACHE_SIZE)
+	private val cacheSections = arrayOfNulls<ShortArray>(CACHE_SIZE)
 
 	override fun info(x: Int, y: Int, z: Int): WarpBlockInfo {
 		if (y < minY) return WarpBlocks.UNKNOWN_INFO
 		if (y >= maxY) return WarpBlocks.info(0)
 		val key = SectionPos.asLong(x shr 4, y shr 4, z shr 4)
-		val section = if (key == lastKey) {
-			lastSection
-		} else {
-			val found = sections[key]
-			lastKey = key
-			lastSection = found
-			found
-		} ?: return WarpBlocks.UNKNOWN_INFO
+		val section = if (key == lastKey) lastSection!! else lookup(key)
+		if (section === MISSING) return WarpBlocks.UNKNOWN_INFO
 		if (section === emptySection) return WarpBlocks.info(0)
 		return WarpBlocks.info(section[((y and 15) shl 8) or ((z and 15) shl 4) or (x and 15)].toInt())
+	}
+
+	private fun lookup(key: Long): ShortArray {
+		val slot = (HashCommon.mix(key) and CACHE_MASK).toInt()
+		val cached = cacheSections[slot]
+		val section = if (cached != null && cacheKeys[slot] == key) {
+			cached
+		} else {
+			val found = sections[key] ?: MISSING
+			cacheKeys[slot] = key
+			cacheSections[slot] = found
+			found
+		}
+		lastKey = key
+		lastSection = section
+		return section
+	}
+
+	private companion object {
+		const val CACHE_SIZE = 512
+		const val CACHE_MASK = (CACHE_SIZE - 1).toLong()
+
+		/** Marks a section that is not captured (unknown), distinct from the shared empty (all-air) section. */
+		val MISSING = ShortArray(0)
 	}
 }

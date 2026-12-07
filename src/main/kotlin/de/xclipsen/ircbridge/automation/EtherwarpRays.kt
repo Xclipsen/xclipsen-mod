@@ -32,6 +32,13 @@ internal object EtherwarpRays {
 	 * uses float radians and Mth's 65536-entry sine table, not exact sine.
 	 */
 	fun look(yaw: Float, pitch: Float): DoubleArray {
+		val out = DoubleArray(3)
+		lookInto(yaw, pitch, out)
+		return out
+	}
+
+	/** [look] written into [out] (x, y, z), for hot loops that must not allocate. */
+	fun lookInto(yaw: Float, pitch: Float, out: DoubleArray) {
 		val serverYaw = Mth.wrapDegrees(yaw) % 360.0f
 		val serverPitch = Mth.clamp(Mth.wrapDegrees(pitch), -90.0f, 90.0f) % 360.0f
 		val pitchRad = serverPitch * DEG_TO_RAD
@@ -40,7 +47,9 @@ internal object EtherwarpRays {
 		val yawSin = Mth.sin(yawRad.toDouble())
 		val pitchCos = Mth.cos(pitchRad.toDouble())
 		val pitchSin = Mth.sin(pitchRad.toDouble())
-		return doubleArrayOf((yawSin * pitchCos).toDouble(), (-pitchSin).toDouble(), (yawCos * pitchCos).toDouble())
+		out[0] = (yawSin * pitchCos).toDouble()
+		out[1] = (-pitchSin).toDouble()
+		out[2] = (yawCos * pitchCos).toDouble()
 	}
 
 	/** Absolute yaw (unwrapped range -180..180) and pitch from [fromX..] towards [toX..]. */
@@ -48,10 +57,16 @@ internal object EtherwarpRays {
 		val dx = toX - fromX
 		val dy = toY - fromY
 		val dz = toZ - fromZ
+		return floatArrayOf(yawOf(dx, dz), pitchOf(dx, dy, dz))
+	}
+
+	/** The yaw half of [rotationTo] for the offset ([dx], [dz]). */
+	fun yawOf(dx: Double, dz: Double): Float = Math.toDegrees(atan2(-dx, dz)).toFloat()
+
+	/** The pitch half of [rotationTo] for the offset ([dx], [dy], [dz]). */
+	fun pitchOf(dx: Double, dy: Double, dz: Double): Float {
 		val length = sqrt(dx * dx + dy * dy + dz * dz).coerceAtLeast(1.0E-9)
-		val yaw = Math.toDegrees(atan2(-dx, dz)).toFloat()
-		val pitch = Math.toDegrees(-asin((dy / length).coerceIn(-1.0, 1.0))).toFloat()
-		return floatArrayOf(yaw, pitch)
+		return Math.toDegrees(-asin((dy / length).coerceIn(-1.0, 1.0))).toFloat()
 	}
 
 	/**
@@ -154,6 +169,17 @@ internal object EtherwarpRays {
 	 * Returns yaw/pitch or null.
 	 */
 	fun aimAt(cells: WarpCells, eyeX: Double, eyeY: Double, eyeZ: Double, target: Long, range: Double, vary: Long = 0L): FloatArray? {
+		val out = FloatArray(2)
+		return if (aimAtInto(cells, eyeX, eyeY, eyeZ, target, range, vary, out, DoubleArray(3))) out else null
+	}
+
+	/**
+	 * [aimAt] writing yaw and pitch into [out]; [look] is scratch space for the look vectors. Allocates nothing for
+	 * [vary] 0 (the planner's case). Returns false where [aimAt] returns null.
+	 */
+	fun aimAtInto(
+		cells: WarpCells, eyeX: Double, eyeY: Double, eyeZ: Double, target: Long, range: Double, vary: Long, out: FloatArray, look: DoubleArray,
+	): Boolean {
 		val tx = BlockPos.getX(target)
 		val ty = BlockPos.getY(target)
 		val tz = BlockPos.getZ(target)
@@ -161,10 +187,8 @@ internal object EtherwarpRays {
 		val cy = ty + 0.5 - eyeY
 		val cz = tz + 0.5 - eyeZ
 		val centerDistance = sqrt(cx * cx + cy * cy + cz * cz)
-		if (centerDistance > range + 1.5) return null
-		val margin = Math.toDegrees(AIM_MARGIN_BLOCKS / centerDistance.coerceAtLeast(1.0)).toFloat()
-			.coerceIn(MIN_AIM_MARGIN_DEG, MAX_AIM_MARGIN_DEG)
-		var fallback: FloatArray? = null
+		if (centerDistance > range + 1.5) return false
+		val margin = aimMargin(centerDistance)
 		if (vary != 0L) {
 			val face = FACES.firstOrNull { facesEye(it, tx, ty, tz, eyeX, eyeY, eyeZ) }
 			if (face != null) {
@@ -174,26 +198,53 @@ internal object EtherwarpRays {
 					val a = 0.5 + (random.nextDouble() + random.nextDouble() - 1.0) * VARIED_AIM_SPREAD
 					val b = 0.5 + (random.nextDouble() + random.nextDouble() - 1.0) * VARIED_AIM_SPREAD
 					val point = face.at(a, b)
-					val rotation = rotationTo(eyeX, eyeY, eyeZ, tx + point[0], ty + point[1], tz + point[2])
-					if (hitsTarget(cells, eyeX, eyeY, eyeZ, rotation[0], rotation[1], target, range) &&
-						robust(cells, eyeX, eyeY, eyeZ, rotation[0], rotation[1], margin, target, range)
-					) return rotation
+					val dx = tx + point[0] - eyeX
+					val dy = ty + point[1] - eyeY
+					val dz = tz + point[2] - eyeZ
+					val yaw = yawOf(dx, dz)
+					val pitch = pitchOf(dx, dy, dz)
+					if (hitsTarget(cells, eyeX, eyeY, eyeZ, yaw, pitch, target, range, look) &&
+						robust(cells, eyeX, eyeY, eyeZ, yaw, pitch, margin, target, range, look)
+					) {
+						out[0] = yaw
+						out[1] = pitch
+						return true
+					}
 				}
 			}
 		}
-		for (face in FACES) {
+		var fallback = false
+		var fallbackYaw = 0.0f
+		var fallbackPitch = 0.0f
+		for (faceIndex in FACES.indices) {
+			val face = FACES[faceIndex]
 			// Only faces turned towards the eye can be hit first.
 			if (!facesEye(face, tx, ty, tz, eyeX, eyeY, eyeZ)) continue
-			for (point in face.points) {
-				val rotation = rotationTo(eyeX, eyeY, eyeZ, tx + point[0], ty + point[1], tz + point[2])
-				val yaw = rotation[0]
-				val pitch = rotation[1]
-				if (!hitsTarget(cells, eyeX, eyeY, eyeZ, yaw, pitch, target, range)) continue
-				if (robust(cells, eyeX, eyeY, eyeZ, yaw, pitch, margin, target, range)) return rotation
-				if (fallback == null) fallback = rotation
+			val points = face.pointArray
+			for (pointIndex in points.indices) {
+				val point = points[pointIndex]
+				val dx = tx + point[0] - eyeX
+				val dy = ty + point[1] - eyeY
+				val dz = tz + point[2] - eyeZ
+				val yaw = yawOf(dx, dz)
+				val pitch = pitchOf(dx, dy, dz)
+				if (!hitsTarget(cells, eyeX, eyeY, eyeZ, yaw, pitch, target, range, look)) continue
+				if (robust(cells, eyeX, eyeY, eyeZ, yaw, pitch, margin, target, range, look)) {
+					out[0] = yaw
+					out[1] = pitch
+					return true
+				}
+				if (!fallback) {
+					fallback = true
+					fallbackYaw = yaw
+					fallbackPitch = pitch
+				}
 			}
 		}
-		return fallback
+		if (!fallback) return false
+		out[0] = fallbackYaw
+		out[1] = fallbackPitch
+		return true
 	}
 
 	/**
@@ -255,8 +306,7 @@ internal object EtherwarpRays {
 		if (candidates.isEmpty()) return null
 		candidates.sortByDescending(AimCandidate::score)
 		val best = candidates[0].score
-		val margin = Math.toDegrees(AIM_MARGIN_BLOCKS / centerDistance.coerceAtLeast(1.0)).toFloat()
-			.coerceIn(MIN_AIM_MARGIN_DEG, MAX_AIM_MARGIN_DEG)
+		val margin = aimMargin(centerDistance)
 		fun rotationOf(candidate: AimCandidate, a: Double, b: Double): DoubleArray? {
 			val local = candidate.face.at(a, b)
 			val point = doubleArrayOf(tx + local[0], ty + local[1], tz + local[2])
@@ -293,18 +343,40 @@ internal object EtherwarpRays {
 		return (eyeX - faceCenterX) * face.nx + (eyeY - faceCenterY) * face.ny + (eyeZ - faceCenterZ) * face.nz > 0.0
 	}
 
+	/**
+	 * Whether the rotation's etherwarp from the eye hits [target] as robustly as [aimAt] prefers its aims: exactly, and
+	 * with its neighbours a few centimetres off at the target still hitting it ([robust]). An exact hit alone may sit on
+	 * a face's edge, where a rotation or position a little off on the server misses.
+	 */
+	fun hitsRobustly(cells: WarpCells, eyeX: Double, eyeY: Double, eyeZ: Double, yaw: Float, pitch: Float, target: Long, range: Double): Boolean {
+		val cx = BlockPos.getX(target) + 0.5 - eyeX
+		val cy = BlockPos.getY(target) + 0.5 - eyeY
+		val cz = BlockPos.getZ(target) + 0.5 - eyeZ
+		val look = DoubleArray(3)
+		return hitsTarget(cells, eyeX, eyeY, eyeZ, yaw, pitch, target, range, look) &&
+			robust(cells, eyeX, eyeY, eyeZ, yaw, pitch, aimMargin(sqrt(cx * cx + cy * cy + cz * cz)), target, range, look)
+	}
+
+	/** [robust]'s margin in degrees for a target whose centre is [centerDistance] from the eye: [AIM_MARGIN_BLOCKS] there. */
+	private fun aimMargin(centerDistance: Double): Float =
+		Math.toDegrees(AIM_MARGIN_BLOCKS / centerDistance.coerceAtLeast(1.0)).toFloat().coerceIn(MIN_AIM_MARGIN_DEG, MAX_AIM_MARGIN_DEG)
+
 	/** The rotation's neighbours [margin] degrees off in yaw and pitch still hit [target]. */
 	private fun robust(
 		cells: WarpCells, eyeX: Double, eyeY: Double, eyeZ: Double, yaw: Float, pitch: Float, margin: Float, target: Long, range: Double,
+		look: DoubleArray = DoubleArray(3),
 	): Boolean =
-		hitsTarget(cells, eyeX, eyeY, eyeZ, yaw + margin, pitch, target, range) &&
-			hitsTarget(cells, eyeX, eyeY, eyeZ, yaw - margin, pitch, target, range) &&
-			hitsTarget(cells, eyeX, eyeY, eyeZ, yaw, (pitch + margin).coerceAtMost(90.0f), target, range) &&
-			hitsTarget(cells, eyeX, eyeY, eyeZ, yaw, (pitch - margin).coerceAtLeast(-90.0f), target, range)
+		hitsTarget(cells, eyeX, eyeY, eyeZ, yaw + margin, pitch, target, range, look) &&
+			hitsTarget(cells, eyeX, eyeY, eyeZ, yaw - margin, pitch, target, range, look) &&
+			hitsTarget(cells, eyeX, eyeY, eyeZ, yaw, (pitch + margin).coerceAtMost(90.0f), target, range, look) &&
+			hitsTarget(cells, eyeX, eyeY, eyeZ, yaw, (pitch - margin).coerceAtLeast(-90.0f), target, range, look)
 
-	private fun hitsTarget(cells: WarpCells, eyeX: Double, eyeY: Double, eyeZ: Double, yaw: Float, pitch: Float, target: Long, range: Double): Boolean {
-		val direction = look(yaw, pitch)
-		return etherwarpTarget(cells, eyeX, eyeY, eyeZ, direction[0], direction[1], direction[2], range) == target
+	private fun hitsTarget(
+		cells: WarpCells, eyeX: Double, eyeY: Double, eyeZ: Double, yaw: Float, pitch: Float, target: Long, range: Double,
+		look: DoubleArray = DoubleArray(3),
+	): Boolean {
+		lookInto(yaw, pitch, look)
+		return etherwarpTarget(cells, eyeX, eyeY, eyeZ, look[0], look[1], look[2], range) == target
 	}
 
 	/**
@@ -345,6 +417,9 @@ internal object EtherwarpRays {
 		}
 
 		val points: List<DoubleArray> = listOf(0.5 to 0.5, LOW to LOW, LOW to HIGH, HIGH to LOW, HIGH to HIGH).map { (a, b) -> at(a, b) }
+
+		/** [points] as an array, for index loops without an iterator. */
+		val pointArray: Array<DoubleArray> = points.toTypedArray()
 
 		private companion object {
 			const val LOW = 0.2

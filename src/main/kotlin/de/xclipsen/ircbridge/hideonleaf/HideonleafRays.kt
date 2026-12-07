@@ -1,5 +1,6 @@
 package de.xclipsen.ircbridge.hideonleaf
 
+import de.xclipsen.ircbridge.automation.WarpBlockInfo
 import de.xclipsen.ircbridge.automation.WarpCells
 import de.xclipsen.ircbridge.automation.EtherwarpRays
 import de.xclipsen.ircbridge.automation.WarpBlocks.CLEARANCE_BLOCK
@@ -94,6 +95,24 @@ internal object HideonleafRays {
 		return feet and PASSABLE != 0 && head and PASSABLE != 0 && below and SUPPORT != 0
 	}
 
+	/**
+	 * A collision box of [info] spans the whole cell footprint: feet that step onto the block stand on it wherever they
+	 * are in the cell (slabs, snow layers, stairs, beds), unlike a small block they may pass or slide off (pots, candles).
+	 */
+	fun hasFullFloor(info: WarpBlockInfo): Boolean {
+		val boxes = info.boxes
+		var index = 0
+		while (index + 5 < boxes.size) {
+			if (boxes[index] <= FLOOR_EPSILON && boxes[index + 2] <= FLOOR_EPSILON &&
+				boxes[index + 3] >= 1.0 - FLOOR_EPSILON && boxes[index + 5] >= 1.0 - FLOOR_EPSILON
+			) {
+				return true
+			}
+			index += 6
+		}
+		return false
+	}
+
 	/** Neither the feet nor the head cell holds water (a wet landing makes the player swim and stalls every aim). */
 	fun isDry(cells: WarpCells, x: Int, y: Int, z: Int): Boolean =
 		(cells.flags(x, y, z) or cells.flags(x, y + 1, z)) and WATER == 0
@@ -158,13 +177,13 @@ internal object HideonleafRays {
 	 * Real feet height of a player standing in feet cell (x, y, z): on the collision top of the block below (a bottom
 	 * slab gives y - 0.5, mud y - 0.125) or on a thin passable layer in the feet cell itself (carpet, snow layer).
 	 * Planner, bot and debug output must all use this instead of the integer cell y, or every eye-based prediction
-	 * from a slab is half a block off.
+	 * from a slab is half a block off. Air and plants in the feet cell have no collision and lift nothing.
 	 */
 	fun feetY(cells: WarpCells, x: Int, y: Int, z: Int): Double {
 		val below = cells.info(x, y - 1, z)
-		val support = if (below.flags and SUPPORT != 0) below.top.coerceIn(0.0, 1.0) else 1.0
-		val layer = cells.info(x, y, z).let { if (it.flags and PASSABLE != 0) it.top.coerceIn(0.0, 1.0) else 0.0 }
-		return max(y - 1 + support, y + layer)
+		val floor = y - 1 + if (below.flags and SUPPORT != 0) below.top.coerceIn(0.0, 1.0) else 1.0
+		val layer = cells.info(x, y, z)
+		return if (layer.flags and PASSABLE != 0 && layer.top > 0.0) max(floor, y + layer.top.coerceAtMost(1.0)) else floor
 	}
 
 	/** [feetY] of a packed feet cell. */
@@ -249,6 +268,8 @@ internal object HideonleafRays {
 
 	private const val MAX_SETTLE_FALL = 24
 	private const val FEET_EPSILON = 1.0E-3
+	/** Slack when a box counts as spanning the cell footprint ([hasFullFloor]). */
+	private const val FLOOR_EPSILON = 1.0E-3
 	/** Slightly under the player's 0.3 half width, so a body flush against a wall does not count that wall's column. */
 	private const val BODY_HALF_WIDTH = 0.299
 }

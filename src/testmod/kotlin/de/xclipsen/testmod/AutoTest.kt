@@ -2,6 +2,7 @@ package de.xclipsen.testmod
 
 import de.xclipsen.ircbridge.IslandType
 import de.xclipsen.ircbridge.LocationTracker
+import de.xclipsen.ircbridge.XclipsenIrcBridgeClient
 import de.xclipsen.ircbridge.hideonleaf.HideonleafBot
 import de.xclipsen.ircbridge.hideonleaf.HideonleafMacroOptions
 import de.xclipsen.ircbridge.hideonleaf.HideonleafRunStats
@@ -9,6 +10,10 @@ import de.xclipsen.ircbridge.hideonleaf.HideonleafStopCause
 import net.minecraft.client.Minecraft
 import net.minecraft.client.Screenshot
 import net.minecraft.client.gui.screens.PauseScreen
+import net.minecraft.core.BlockPos
+import net.minecraft.world.level.block.Blocks
+import net.minecraft.world.level.block.state.BlockState
+import net.minecraft.world.phys.Vec3
 import org.slf4j.LoggerFactory
 
 /**
@@ -60,6 +65,19 @@ object AutoTest {
 		readyTicks++
 		if (!kitGiven) {
 			if (readyTicks < SETTLE_TICKS) return
+			// The optional terrain dump for the offline planner benchmark runs first; the bot waits for it.
+			if (dumpState == DumpState.PENDING) {
+				dumpState = DumpState.RUNNING
+				LOGGER.info("[AutoTest] dumping the test terrain to {}", DUMP_FILE)
+				TerrainDump.start(client, java.nio.file.Path.of(DUMP_FILE!!)) { ok ->
+					dumpState = DumpState.DONE
+					LOGGER.info("[AutoTest] terrain dump {}", if (ok) "written" else "failed")
+				}
+			}
+			if (dumpState == DumpState.RUNNING) {
+				readyTicks = SETTLE_TICKS
+				return
+			}
 			kitGiven = true
 			// Hypixel-like ping for the run; reset again when the run ends so manual sessions keep their settings.
 			player.connection.sendCommand("hlt set inputLatency $LATENCY_TICKS")
@@ -70,13 +88,25 @@ object AutoTest {
 		}
 		if (!started) {
 			if (readyTicks < SETTLE_TICKS + KIT_TO_START_TICKS) return
+			// A start position: the player moves there before the bot starts (a running bot stops on a teleport it did
+			// not cause) and stands on a platform until the warmup is over.
+			val startAt = START_AT
+			if (startAt != null && movedAtTicks < 0) {
+				movedAtTicks = readyTicks
+				moveTo(client, player.uuid, startAt)
+				return
+			}
+			if (startAt != null && readyTicks - movedAtTicks < MOVE_SETTLE_TICKS) return
 			started = true
 			startBot(client, "initial start")
 		}
 
 		runTicks++
+		if (runTicks == PLATFORM_TICKS) removePlatform(client, player.uuid)
 		if (runTicks % SCREENSHOT_INTERVAL_TICKS == 0) screenshot(client)
-		if (runTicks % 100 == 0) LOGGER.info("[AutoTest t={}] bot running {} | {}", runTicks, HideonleafBot.isRunning, HideonleafBot.statusLine())
+		if (runTicks % 100 == 0) {
+			LOGGER.info("[AutoTest t={}] bot running {} fps={} | {}", runTicks, HideonleafBot.isRunning, client.fps, HideonleafBot.statusLine())
+		}
 
 		// The bot stops itself on hard errors; restart it a few times so one run covers several attempts.
 		if (!HideonleafBot.isRunning) {
@@ -114,12 +144,66 @@ object AutoTest {
 	/** Macro variation for the run (`-Dxclipsen.autotest.variation=0..1`, e.g. 0 for the unvaried bot); unset keeps the default. */
 	private val VARIATION = System.getProperty("xclipsen.autotest.variation")?.toFloatOrNull()?.takeIf { !it.isNaN() }?.coerceIn(0.0f, 1.0f)
 
+	/**
+	 * `-Dxclipsen.autotest.startAt=x,y,z` puts the player there before the bot first starts (a scenario, e.g. above a
+	 * shaft): on a glass platform under the feet that goes [PLATFORM_TICKS] after the start, in the last ticks of the
+	 * warmup (20 ticks), so the player drops as the bot begins.
+	 */
+	private val START_AT: Vec3? = System.getProperty("xclipsen.autotest.startAt")
+		?.split(',')?.mapNotNull { it.trim().toDoubleOrNull() }?.takeIf { it.size == 3 }?.let { Vec3(it[0], it[1], it[2]) }
+	private const val MOVE_SETTLE_TICKS = 20
+	private const val PLATFORM_TICKS = 18
+	private var movedAtTicks = -1
+	/** Server thread only: the platform block and what it replaced. */
+	private var platform: BlockPos? = null
+	private var replaced: BlockState? = null
+
+	/** `-Dxclipsen.autotest.dumpTerrain=<file>` writes the terrain dump ([TerrainDump]) before the bot starts. */
+	private val DUMP_FILE: String? = System.getProperty("xclipsen.autotest.dumpTerrain")?.takeIf { it.isNotBlank() }
+
+	private enum class DumpState { NONE, PENDING, RUNNING, DONE }
+
+	private var dumpState = if (DUMP_FILE != null) DumpState.PENDING else DumpState.NONE
+
 	private fun startBot(client: Minecraft, reason: String) {
 		// The bot only runs with its module on; the shared run/ config may have it off (or be fresh), the test needs it on.
 		HideonleafMacroOptions.moduleEnabled = true
 		VARIATION?.let { HideonleafMacroOptions.variation = it }
+		// A fresh run directory (scripts/sim-autotest.sh) has the modules off; enabled for this session only, not saved.
+		XclipsenIrcBridgeClient.instance?.config()?.let { config ->
+			if (!config.hideonleafHelperEnabled || !config.hideonleafMacroEnabled || !HideonleafMacroOptions.moduleEnabled) {
+				config.hideonleafHelperEnabled = true
+				config.hideonleafMacroEnabled = true
+				HideonleafMacroOptions.moduleEnabled = true
+				LOGGER.info("[AutoTest] enabled the Hideonleaf Helper and Macro modules for this run")
+			}
+		}
 		val result = HideonleafBot.start(client)
 		LOGGER.info("[AutoTest t={}] starting bot ({}, variation {}): {}", runTicks, reason, HideonleafMacroOptions.variation, result ?: "ok")
+	}
+
+	private fun moveTo(client: Minecraft, playerId: java.util.UUID, destination: Vec3) {
+		val server = client.singleplayerServer ?: return
+		server.execute {
+			val target = server.playerList.getPlayer(playerId) ?: return@execute
+			val floor = BlockPos.containing(destination.x, destination.y - 0.5, destination.z)
+			replaced = target.level().getBlockState(floor)
+			platform = floor
+			target.level().setBlockAndUpdate(floor, Blocks.GLASS.defaultBlockState())
+			AotvSimulation.teleport(target, destination)
+			LOGGER.info("[AutoTest] moved the player to {} on a platform at {} for the start", destination, floor.toShortString())
+		}
+	}
+
+	private fun removePlatform(client: Minecraft, playerId: java.util.UUID) {
+		val server = client.singleplayerServer ?: return
+		server.execute {
+			val floor = platform ?: return@execute
+			val level = server.playerList.getPlayer(playerId)?.level() ?: return@execute
+			level.setBlockAndUpdate(floor, replaced ?: Blocks.AIR.defaultBlockState())
+			platform = null
+			LOGGER.info("[AutoTest t={}] removed the start platform at {}", runTicks, floor.toShortString())
+		}
 	}
 
 	private fun screenshot(client: Minecraft) {

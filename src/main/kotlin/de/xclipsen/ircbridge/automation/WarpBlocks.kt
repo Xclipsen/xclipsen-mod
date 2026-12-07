@@ -77,6 +77,8 @@ internal object WarpBlocks {
 	/** Clicking it would interact (containers, doors, ...): never used as an etherwarp target. */
 	const val NO_TARGET = 32
 	const val WATER = 64
+	/** Hurts or traps a body inside or on it (fire, lava, magma, cactus, berry bushes, cobwebs, powder snow, ...). */
+	const val HARMFUL = 128
 	/** Unknown or unloaded cell; never stored in a section. */
 	const val UNKNOWN = 256
 	const val AIR = PASSABLE or ETHER_PASS
@@ -115,6 +117,20 @@ internal object WarpBlocks {
 	/** Any thread: the classification of an id returned by [id]. */
 	fun info(id: Int): WarpBlockInfo = infos.getOrNull(id) ?: UNKNOWN_INFO
 
+	/**
+	 * Offline tools only (the planner benchmark's terrain dump), never while a client classifies blocks: registers a
+	 * classification read back from a file under a fresh id, so dumped sections can be read through the same id table.
+	 */
+	fun register(info: WarpBlockInfo): Int {
+		if (nextId >= MAX_IDS) return SOLID_FALLBACK_ID
+		val id = nextId++
+		var table = infos
+		if (id >= table.size) table = table.copyOf(table.size * 2)
+		table[id] = info
+		infos = table
+		return id
+	}
+
 	fun flags(state: BlockState): Int = info(id(state)).flags
 
 	fun info(state: BlockState): WarpBlockInfo = info(id(state))
@@ -140,6 +156,7 @@ internal object WarpBlocks {
 		if (!danger && !empty && top >= 0.5 && top <= 1.0) flags = flags or SUPPORT
 		if (top > 1.0) flags = flags or TALL
 		if (fluid.`is`(FluidTags.WATER)) flags = flags or WATER
+		if (danger) flags = flags or HARMFUL
 
 		flags = flags or etherFlags(
 			thinTarget = isThinTarget(block),
