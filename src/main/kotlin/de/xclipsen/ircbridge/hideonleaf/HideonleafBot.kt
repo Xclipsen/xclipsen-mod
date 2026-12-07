@@ -375,11 +375,19 @@ object HideonleafBot {
 	/** Bullet the fight look is watching, or -1: a started watch is kept until that bullet is no longer incoming. */
 	private var watchedBulletId = -1
 	private var bulletClicks = 0
-	/** Tick each tracked bullet was last thrown (seen at the shell, [throws]); none for one never seen there. */
-	private val bulletThrowTick = HashMap<Int, Long>()
-	/** Bullet the use key is held for (Hold Right-Click, [tickBulletHold]), or -1. */
-	private var holdBulletId = -1
-	private var holdStartTick = 0L
+	/**
+	 * Hold Right-Click ([tickBulletHold]): the engagement's hold has latched and the use key stays held until the fight
+	 * ends ([endBulletHold]); reset with every new engagement.
+	 */
+	private var holdLatched = false
+	private var holdLatchTick = 0L
+	/** Why the latched hold keeps the key up right now (AOTV, an entity under the crosshair), or null while it is down. */
+	private var holdPause: String? = null
+	private var holdPauseTick = 0L
+	/** Tick the latched hold was last renewed: a gap means a fight tick did not get to it and the key lapsed. */
+	private var holdRenewTick = -1L
+	/** Uses the held key caused in this engagement. */
+	private var holdUses = 0
 	// Foreign bullets: our shulker shooting at another player closer to it (see [updateIntercept], [tickFightIntercept]).
 	/**
 	 * Throws of the fight's shulker among the tracked bullets: seen within [FOREIGN_BULLET_ORIGIN_RADIUS] of it (Hypixel
@@ -4323,7 +4331,6 @@ object HideonleafBot {
 		bulletClosing.clear()
 		atOtherTicks.clear()
 		watchedBulletId = -1
-		bulletThrowTick.clear()
 		endBulletHold(null, "fight (re)start")
 		clearIntercept()
 		// Walk-in / step-back is decided once the player stands (an instant transmission can land mid-air).
@@ -4735,7 +4742,8 @@ object HideonleafBot {
 	 * [bulletClickWait]). A click that does not deflect it is repeated only once a deflect could have shown (the ping
 	 * plus [BULLET_DEFLECT_SHOW_TICKS], randomised; [bulletReclickLock]), and at most once per approach sooner when the
 	 * bullet would otherwise come too close ([BULLET_URGENT_DISTANCE]). A bullet of the shulker flying to a player closer
-	 * to it is chased and clicked the same way ([updateIntercept]).
+	 * to it is chased and clicked the same way ([updateIntercept]). With Hold Right-Click no single click is queued: the
+	 * use key is held from the engagement's first bullet at the Hold Distance until the fight ends ([tickBulletHold]).
 	 * Leaves only on win, close (re-engage), skip or loss.
 	 */
 	private fun tickFight(client: Minecraft, player: LocalPlayer) {
@@ -4849,12 +4857,12 @@ object HideonleafBot {
 		maybePrePlan(player, current)
 		// Swap to the fight slot before anything else; never click with the AOTV. A held use key is released first.
 		if (!HideonleafInput.selectHotbar(player, FIGHT_SLOT)) return
-		// Hold Right-Click: our own bullets get a held use key instead of clicks; a chase still clicks its bullet.
-		if (HideonleafMacroOptions.holdClick && chase == null) {
-			tickBulletHold(client, player, eye, center, incoming)
+		// Hold Right-Click: the use key is held for the rest of the engagement instead of any single click, a chase too.
+		if (HideonleafMacroOptions.holdClick) {
+			tickBulletHold(client, player, eye, center, chase ?: incoming)
 			return
 		}
-		endBulletHold(player, "chasing a foreign bullet")
+		endBulletHold(player, "Hold Right-Click switched off")
 		// A chased foreign bullet goes through the same click as one coming at us (one coming at us ends the chase first).
 		val clicked = chase ?: incoming ?: return
 		val bulletCenter = clicked.boundingBox.center
@@ -4906,77 +4914,83 @@ object HideonleafBot {
 	}
 
 	/**
-	 * Hold Right-Click ([HideonleafBulletHold]): holds the use key while [incoming] approaches, from the hold delay after
-	 * its throw on, past the shell distance and with no entity under the crosshair; releases it otherwise. Renewed every
-	 * tick, so any tick the fight does not get here lets the hold lapse by itself.
+	 * Hold Right-Click ([HideonleafBulletHold]): latches once [bullet] (the chased bullet, else the incoming one) is the
+	 * Hold Distance from the shulker centre, then holds the use key every fight tick until the fight ends, also while the
+	 * bullet flies back and is thrown again. Vanilla uses the fight item at once and every 4 ticks while it is down. The
+	 * AOTV in hand or a player or NPC under the crosshair keep it up ([bulletHoldGuard], also on every key read); it is
+	 * held again as soon as they are gone. Renewed every tick, so a tick the fight does not get here lets it lapse.
 	 */
-	private fun tickBulletHold(client: Minecraft, player: LocalPlayer, eye: Vec3, center: Vec3, incoming: ShulkerBullet?) {
-		// The held key made vanilla use the fight item in this tick's key handling: that use is the click on the held
-		// bullet. Within reach it locks the bullet like a click ([bulletReclickLock]), so the hold lets go until a deflect
-		// would have shown instead of using the item again at a bullet already flying back.
-		if (holdBulletId != -1 && HideonleafInput.lastHeldUseTick == HotbarSwapGuard.currentTick() && onHeldUse(player, eye)) return
-		if (incoming == null) {
-			endBulletHold(player, "no bullet coming (deflected or gone)")
-			return
-		}
-		val bulletCenter = incoming.boundingBox.center
-		val eyeDistance = eye.distanceTo(bulletCenter)
-		val shulkerDistance = center.distanceTo(bulletCenter)
+	private fun tickBulletHold(client: Minecraft, player: LocalPlayer, eye: Vec3, center: Vec3, bullet: ShulkerBullet?) {
 		val now = HideonleafDebug.tick
-		val sinceThrow = bulletThrowTick[incoming.id]?.let { now - it }
-		val why = when {
-			HideonleafItems.isAotv(player.inventory.getItem(player.inventory.selectedSlot)) -> "AOTV held, never using it on a bullet"
-			else -> HideonleafBulletHold.waitReason(sinceThrow, HideonleafMacroOptions.holdDelayTicks(), shulkerDistance, BULLET_MIN_SHULKER_DISTANCE)
-				?: bulletClickGuard(client.hitResult)
+		// The held key made vanilla use the fight item in this tick's key handling: counted like a click (the vanish win
+		// looks at the last click).
+		if (holdLatched && HideonleafInput.lastHeldUseTick == HotbarSwapGuard.currentTick()) onHeldUse(eye, center, bullet)
+		if (!holdLatched) {
+			val shulkerDistance = bullet?.let { center.distanceTo(it.boundingBox.center) }
+			val why = HideonleafBulletHold.latchReason(shulkerDistance, HideonleafMacroOptions.holdDistance)
+			if (why != null) {
+				HideonleafDebug.throttled("bulletWait") {
+					"HOLD waiting: $why${bullet?.let { " (bullet ${it.id} eye ${HideonleafDebug.d2(eye.distanceTo(it.boundingBox.center))})" } ?: ""}"
+				}
+				return
+			}
+			holdLatched = true
+			holdLatchTick = now
+			holdPause = null
+			holdRenewTick = -1L
+			holdUses = 0
+			HideonleafDebug.log {
+				"BULLET ${bullet?.id} HOLD latched shulker=${HideonleafDebug.d2(shulkerDistance ?: 0.0)} " +
+					"(hold distance ${HideonleafDebug.d2(HideonleafMacroOptions.holdDistance)}) " +
+					"eye=${bullet?.let { HideonleafDebug.d2(eye.distanceTo(it.boundingBox.center)) }} " +
+					"slot=${player.inventory.selectedSlot + 1} held=${heldText(player)} +${now - fightStartTick}t: held until the fight ends"
+			}
 		}
-		if (why != null) {
-			endBulletHold(player, why)
-			HideonleafDebug.throttled("bulletWait") { "BULLET ${incoming.id} hold waiting: $why (eye ${HideonleafDebug.d2(eyeDistance)})" }
-			return
+		// Renewed even while paused: the guard keeps the key up on every read it objects to, and lets it down at once after.
+		val renewed = HideonleafInput.holdUse(bulletHoldGuard)
+		val pause = if (renewed) bulletHoldGuard(client.hitResult) else "use not allowed this tick (slot change pending)"
+		if (renewed && pause == null && holdPause == null && holdRenewTick >= 0 && now - holdRenewTick > 1) {
+			HideonleafDebug.log { "HOLD resumed after a ${now - holdRenewTick}t gap (the fight tick did not get to the hold)" }
 		}
-		if (!HideonleafInput.holdUse(bulletHoldGuard)) {
-			endBulletHold(player, "use not allowed this tick")
-			return
+		if (renewed) holdRenewTick = now
+		val previous = holdPause
+		if (pause == previous) return
+		when {
+			previous == null -> {
+				holdPauseTick = now
+				HideonleafDebug.log { "HOLD paused: $pause +${now - fightStartTick}t" }
+			}
+			pause == null -> HideonleafDebug.log { "HOLD resumed after ${now - holdPauseTick}t paused ($previous)" }
+			else -> HideonleafDebug.throttled("holdPause") { "HOLD still paused: $pause" }
 		}
-		if (holdBulletId == incoming.id) return
-		holdBulletId = incoming.id
-		holdStartTick = now
+		holdPause = pause
+	}
+
+	/** A use of the latched hold went out: counted like a click, logged with the bullet it was meant for. */
+	private fun onHeldUse(eye: Vec3, center: Vec3, bullet: ShulkerBullet?) {
+		bulletClicks++
+		fightClicks++
+		fightLastClickMs = System.currentTimeMillis()
+		holdUses++
 		HideonleafDebug.log {
-			"BULLET ${incoming.id} HOLD start eye=${HideonleafDebug.d2(eyeDistance)} shulker=${HideonleafDebug.d2(shulkerDistance)} " +
-				"${sinceThrow?.let { "${it}t after the throw" } ?: "(no throw seen)"} " +
-				"off=${HideonleafDebug.a1(angleOff(player, eye, bulletCenter))} deg slot=${player.inventory.selectedSlot + 1} held=${heldText(player)} " +
-				"+${now - fightStartTick}t"
+			"BULLET ${bullet?.id ?: "-"} HOLD use #$holdUses " +
+				(bullet?.let { "eye=${HideonleafDebug.d2(eye.distanceTo(it.boundingBox.center))} shulker=${HideonleafDebug.d2(center.distanceTo(it.boundingBox.center))}" }
+					?: "(no bullet coming)") +
+				" +${HideonleafDebug.tick - fightStartTick}t"
 		}
 	}
 
 	/**
-	 * A use of the held key went out at bullet [holdBulletId]: counted like a click. True when it was within
-	 * [BULLET_CLICK_REACH] and the bullet is now locked and the hold released.
+	 * Releases the use key and the engagement's hold latch ([tickBulletHold]) and logs why; [player] null skips the log
+	 * (the caller logs the reset itself).
 	 */
-	private fun onHeldUse(player: LocalPlayer, eye: Vec3): Boolean {
-		val id = holdBulletId
-		bulletClicks++
-		fightClicks++
-		fightLastClickMs = System.currentTimeMillis()
-		val distance = trackedBullet(id)?.let { eye.distanceTo(it.boundingBox.center) }
-		if (distance == null || distance > BULLET_CLICK_REACH) {
-			HideonleafDebug.log { "BULLET $id HOLD use eye=${distance?.let { HideonleafDebug.d2(it) } ?: "gone"} (out of reach, held on)" }
-			return false
-		}
-		val lock = bulletReclickLock(player)
-		reclicks.onClick(id, HideonleafDebug.tick, lock)
-		HideonleafDebug.log { "BULLET $id HOLD use eye=${HideonleafDebug.d2(distance)} within reach: released, reclick lock ${lock}t" }
-		endBulletHold(player, "used within reach")
-		return true
-	}
-
-	/** Releases a held use key ([tickBulletHold]) and logs why; [player] null skips the log. */
 	private fun endBulletHold(player: LocalPlayer?, reason: String) {
 		if (HideonleafInput.isHoldingUse) HideonleafInput.releaseUse()
-		if (holdBulletId == -1) return
-		val id = holdBulletId
-		holdBulletId = -1
-		if (player != null) HideonleafDebug.log { "BULLET $id HOLD end after ${HideonleafDebug.tick - holdStartTick}t: $reason" }
+		if (!holdLatched) return
+		holdLatched = false
+		holdPause = null
+		holdRenewTick = -1L
+		if (player != null) HideonleafDebug.log { "HOLD released after ${HideonleafDebug.tick - holdLatchTick}t and $holdUses uses: $reason" }
 	}
 
 	/**
@@ -5649,7 +5663,9 @@ object HideonleafBot {
 		HideonleafDebug.log { "FIGHT re-engage $fightReengages/$MAX_REENGAGES after $fightReturns returns" }
 		LOGGER.info("Hideonleaf closed mid-fight ({} returns); re-engaging ({}/{})", fightReturns, fightReengages, MAX_REENGAGES)
 		// The same fight continues after the re-entry: only the per-engagement state goes (fightTargetId, clicks and
-		// returns stay, so it is not counted as a new fight and a win message during the re-entry still counts).
+		// returns stay, so it is not counted as a new fight and a win message during the re-entry still counts). The hold
+		// latches anew in the next engagement (its first throw is never hit at the shell).
+		endBulletHold(Minecraft.getInstance().player, "re-engage")
 		clearEngagement()
 		enterRetries = 0
 		markProgress()
@@ -5700,7 +5716,6 @@ object HideonleafBot {
 			atOtherTicks[bullet.id] = if (fliesAtOther(player, bullet)) (atOtherTicks[bullet.id] ?: 0) + 1 else 0
 			if ((atOtherTicks[bullet.id] ?: 0) >= 2) engagementForeign = true
 			if (throws.observe(bullet.id, center.distanceTo(bulletCenter))) {
-				bulletThrowTick[bullet.id] = now
 				// At the shell: a new throw of the shulker (Hypixel reuses the bullet for the whole rally, and one already in
 				// flight at the fight start counts from here), its foreign check starts over.
 				foreignTicks -= bullet.id
@@ -5747,7 +5762,6 @@ object HideonleafBot {
 		atOtherTicks.keys.retainAll(seen)
 		throws.retainAll(seen)
 		foreignTicks.keys.retainAll(seen)
-		bulletThrowTick.keys.retainAll(seen)
 		return nearest
 	}
 
@@ -5841,6 +5855,8 @@ object HideonleafBot {
 			"FIGHT ${if (won) "won" else "abandoned"}${if (reason.isEmpty()) "" else " ($reason)"} after ${System.currentTimeMillis() - fightStartMs} ms, " +
 				"returns=$fightReturns clicks=$bulletClicks"
 		}
+		// Hold Right-Click lets go only here (or at a re-engage): the shulker is dead or the fight is given up.
+		endBulletHold(Minecraft.getInstance().player, "fight ${if (won) "won" else "abandoned"}")
 		clearFight()
 		target = null
 		HideonleafInput.releaseMovement()
@@ -5886,7 +5902,6 @@ object HideonleafBot {
 		bulletClosing.clear()
 		atOtherTicks.clear()
 		watchedBulletId = -1
-		bulletThrowTick.clear()
 		endBulletHold(null, "engagement cleared")
 		clearIntercept()
 	}

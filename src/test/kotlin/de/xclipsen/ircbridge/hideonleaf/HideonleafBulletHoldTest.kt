@@ -4,6 +4,7 @@ import de.xclipsen.ircbridge.HotbarSwapGuard
 import de.xclipsen.ircbridge.automation.AutomationInput
 import kotlin.test.AfterTest
 import kotlin.test.Test
+import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
@@ -16,35 +17,29 @@ class HideonleafBulletHoldTest {
 	}
 
 	@Test
-	fun `a fresh throw waits for the hold delay`() {
-		assertNotNull(HideonleafBulletHold.waitReason(ticksSinceThrow = 2, delayTicks = 5, shulkerDistance = 2.5, minShulkerDistance = 1.5))
-		assertNull(HideonleafBulletHold.waitReason(ticksSinceThrow = 5, delayTicks = 5, shulkerDistance = 2.5, minShulkerDistance = 1.5))
+	fun `no latch without a bullet`() {
+		assertNotNull(HideonleafBulletHold.latchReason(shulkerDistance = null, holdDistance = 1.5))
 	}
 
 	@Test
-	fun `no hold near the shell even after the delay`() {
-		assertNotNull(HideonleafBulletHold.waitReason(ticksSinceThrow = 40, delayTicks = 5, shulkerDistance = 1.4, minShulkerDistance = 1.5))
+	fun `a bullet still near the shell does not latch the hold`() {
+		assertNotNull(HideonleafBulletHold.latchReason(shulkerDistance = 0.4, holdDistance = 1.5))
+		assertNotNull(HideonleafBulletHold.latchReason(shulkerDistance = 1.49, holdDistance = 1.5))
 	}
 
 	@Test
-	fun `a bullet never seen at the shell needs no delay`() {
-		assertNull(HideonleafBulletHold.waitReason(ticksSinceThrow = null, delayTicks = 20, shulkerDistance = 4.0, minShulkerDistance = 1.5))
-		assertNull(HideonleafBulletHold.waitReason(ticksSinceThrow = 0, delayTicks = 0, shulkerDistance = 4.0, minShulkerDistance = 1.5))
+	fun `the hold latches from the hold distance on`() {
+		assertNull(HideonleafBulletHold.latchReason(shulkerDistance = 1.5, holdDistance = 1.5))
+		assertNull(HideonleafBulletHold.latchReason(shulkerDistance = 6.0, holdDistance = 1.5))
+		assertNotNull(HideonleafBulletHold.latchReason(shulkerDistance = 3.0, holdDistance = 4.0))
 	}
 
 	@Test
-	fun `delay ms round up to whole ticks`() {
-		val saved = HideonleafMacroOptions.holdDelayMs
-		try {
-			HideonleafMacroOptions.holdDelayMs = 0
-			assertTrue(HideonleafMacroOptions.holdDelayTicks() == 0)
-			HideonleafMacroOptions.holdDelayMs = 250
-			assertTrue(HideonleafMacroOptions.holdDelayTicks() == 5)
-			HideonleafMacroOptions.holdDelayMs = 260
-			assertTrue(HideonleafMacroOptions.holdDelayTicks() == 6)
-		} finally {
-			HideonleafMacroOptions.holdDelayMs = saved
-		}
+	fun `hold distance is kept within the slider range`() {
+		assertEquals(HideonleafMacroOptions.MIN_HOLD_DISTANCE, HideonleafMacroOptions.holdDistanceOf(0.0))
+		assertEquals(HideonleafMacroOptions.MAX_HOLD_DISTANCE, HideonleafMacroOptions.holdDistanceOf(9.0))
+		assertEquals(2.3, HideonleafMacroOptions.holdDistanceOf(2.3))
+		assertEquals(HideonleafMacroOptions.DEFAULT_HOLD_DISTANCE, HideonleafMacroOptions.holdDistanceOf(Double.NaN))
 	}
 
 	@Test

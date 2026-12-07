@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Hold Right-Click now holds for the whole fight, so no bullet slips through between clicks: it starts once the first bullet is Hold Distance (new slider, 0.5–4.0 blocks, default 1.5, replaces Hold Delay) from the shulker centre and stays down until the shulker is dead, also while the bullet flies back and while chasing a bullet aimed at another player. It lets go only for the AOTV or while a player or NPC is under the crosshair, and holds again right after. Every re-engage waits for the distance again.
+
 ## v1.4.1
 
 - Hideonleaf Macro fights at eye level with the shulker: it strongly prefers standing one block below the shulker's floor, so returned bullets no longer go through the shell from above.

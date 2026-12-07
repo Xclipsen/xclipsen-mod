@@ -394,7 +394,7 @@ class BridgeConfigManager(
 		value.hideonleafMacroLookSpeedPercent = value.hideonleafMacroLookSpeedPercent
 			.coerceIn(HideonleafMacroOptions.MIN_LOOK_SPEED_PERCENT, HideonleafMacroOptions.MAX_LOOK_SPEED_PERCENT)
 		value.hideonleafMacroMaxRuntimeMinutes = value.hideonleafMacroMaxRuntimeMinutes.coerceIn(0, HideonleafMacroOptions.MAX_RUNTIME_LIMIT_MINUTES)
-		value.hideonleafMacroHoldDelayMs = value.hideonleafMacroHoldDelayMs.coerceIn(0, HideonleafMacroOptions.MAX_HOLD_DELAY_MS)
+		value.hideonleafMacroHoldDistance = HideonleafMacroOptions.holdDistanceOf(value.hideonleafMacroHoldDistance)
 		value.hideonleafMacroFailsafeAlertSoundId = SoundCatalog.normalizeSoundId(value.hideonleafMacroFailsafeAlertSoundId)
 		value.hideonleafMacroFailsafeAlertSoundVolume = value.hideonleafMacroFailsafeAlertSoundVolume.takeIf(Float::isFinite)?.coerceIn(0.0f, 2.0f) ?: 1.0f
 		value.hideonleafMacroFailsafeAlertSoundPitch = value.hideonleafMacroFailsafeAlertSoundPitch.takeIf(Float::isFinite)?.coerceIn(0.1f, 2.0f) ?: 1.0f
