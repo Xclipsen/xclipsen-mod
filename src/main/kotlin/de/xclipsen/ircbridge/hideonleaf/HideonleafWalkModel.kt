@@ -18,7 +18,8 @@ import kotlin.math.sqrt
  * ground ([forward]): within [LEG_ALLOWANCE] of the leg the run is on, within [TURN_OVERSHOOT] of a turn's next leg on
  * the side of the old direction (the planner checks the cell a turn overshoots into, not the cells beside the next
  * leg), and within [END_OVERSHOOT] past the last cell's centre. Air time (jumps, drops) is not modelled: the run coasts
- * further while it is off the ground.
+ * further while it is off the ground. A press sprints with the sprint key, while the run sprints, and on vanilla's double
+ * tap ([doubleTap]): a fresh press within the sprint window of the previous fresh one sprints without the key.
  */
 internal object HideonleafWalkModel {
 	/** Ground drag per tick: block friction 0.6 times the air drag 0.91. */
@@ -69,6 +70,16 @@ internal object HideonleafWalkModel {
 
 	/** Acceleration of one tick of forward for the base movement speed [speed] (the attribute without the sprint bonus). */
 	fun acceleration(speed: Double, sprint: Boolean): Double = speed * INPUT_ACCELERATION * if (sprint) SPRINT_FACTOR else 1.0
+
+	/**
+	 * Whether a fresh forward press next tick sprints without the sprint key: vanilla's double tap (LocalPlayer.aiStep).
+	 * Every fresh press (forward up the tick before) arms the sprint trigger for the sprint window (an option, 7 ticks by
+	 * default) unless the trigger still runs; then the press sprints, sprint key or not. [trigger] is the trigger now
+	 * (counted down once at the start of the next tick), [forwardDown] and [shiftDown] the keys of this tick (a pressed
+	 * shift clears the trigger), [sprinting] whether the run sprints now (then no sprint starts, and none needs to).
+	 */
+	fun doubleTap(trigger: Int, forwardDown: Boolean, shiftDown: Boolean, sprinting: Boolean): Boolean =
+		!forwardDown && !shiftDown && !sprinting && trigger > 1
 
 	/**
 	 * The turn a walk makes on [cell], coming from [from] and going on to [next]: writes the unit normal of the next leg
@@ -178,21 +189,22 @@ internal object HideonleafWalkModel {
 	 * carry the coast more than [LEG_ALLOWANCE] off the leg into that cell (either side) or, where the walk turns on that
 	 * cell, more than [TURN_OVERSHOOT] off the next leg towards the old direction; [HOLD_END] while it would carry it
 	 * more than [END_OVERSHOOT] past the last cell's centre (along a straight remainder of the walk); [STEP_ON] when a
-	 * standing run that is held may still take one walking (unsprinted) step whose coast stays within the leg, inside the
-	 * turn cell ([TURN_STEP_LIMIT]) and short of [END_STEP_LIMIT] past the end. The feet at ([x], [z]) move at ([vx],
-	 * [vz]) blocks per tick and face [yaw]; [speed] is the movement speed without the sprint bonus, [sprint] whether
-	 * forward would sprint.
+	 * standing run that is held may still take one step without the sprint key whose coast stays within the leg, inside
+	 * the turn cell ([TURN_STEP_LIMIT]) and short of [END_STEP_LIMIT] past the end. The feet at ([x], [z]) move at ([vx],
+	 * [vz]) blocks per tick and face [yaw]; [speed] is the movement speed without the sprint bonus. A press sprints with
+	 * [sprintKey], while the run is [sprinting] and on a [doubleTap]; the step only on the last two.
 	 */
 	fun forward(
-		path: List<Long>, index: Int, start: Long, x: Double, z: Double, vx: Double, vz: Double, yaw: Float, speed: Double, sprint: Boolean,
-		scratch: DoubleArray,
+		path: List<Long>, index: Int, start: Long, x: Double, z: Double, vx: Double, vz: Double, yaw: Float, speed: Double, sprintKey: Boolean,
+		sprinting: Boolean, doubleTap: Boolean, scratch: DoubleArray,
 	): Int {
 		val radians = Math.toRadians(yaw.toDouble())
 		val facingX = -sin(radians)
 		val facingZ = cos(radians)
-		val held = holds(path, index, start, x, z, vx, vz, facingX, facingZ, acceleration(speed, sprint), TURN_OVERSHOOT, END_OVERSHOOT, scratch)
+		val press = acceleration(speed, sprintKey || sprinting || doubleTap)
+		val held = holds(path, index, start, x, z, vx, vz, facingX, facingZ, press, TURN_OVERSHOOT, END_OVERSHOOT, scratch)
 		if (held == FREE || vx * vx + vz * vz >= STANDING_SPEED * STANDING_SPEED) return held
-		val step = holds(path, index, start, x, z, vx, vz, facingX, facingZ, acceleration(speed, sprint = false), TURN_STEP_LIMIT, END_STEP_LIMIT, scratch)
+		val step = holds(path, index, start, x, z, vx, vz, facingX, facingZ, acceleration(speed, sprinting || doubleTap), TURN_STEP_LIMIT, END_STEP_LIMIT, scratch)
 		return if (step == FREE) STEP_ON else held
 	}
 

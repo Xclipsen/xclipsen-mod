@@ -83,7 +83,7 @@ internal object BenchReport {
 						"turn drift mean ${f(t.driftSum / t.turnRuns.coerceAtLeast(1), 2)} max ${f(t.maxDrift, 2)}  " +
 						"end coast mean ${f(t.endCoastSum / t.runs, 2)} max ${f(t.maxEndCoast, 2)}  " +
 						"${f(t.ticks.toDouble() / t.runs)} t/walk + ${f(t.restTicks.toDouble() / t.runs)} to rest (timed ${f(trips.sumOf { it.walkTicks } / timedWalks.coerceAtLeast(1))})  " +
-						"stalls ${t.stalls}",
+						"stalls ${t.stalls}  unforeseen sprints ${t.unforeseenSprints} ticks in ${t.unforeseenSprintRuns} walks",
 				)
 			}
 			val wall = plans.map { it.wallNs / 1.0E6 }

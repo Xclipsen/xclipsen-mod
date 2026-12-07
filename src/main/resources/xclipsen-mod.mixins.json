@@ -33,6 +33,7 @@
     "LivingEntityRendererMixin",
     "LivingEntitySwingAccessor",
     "LevelChunkMixin",
+    "LocalPlayerSprintAccessor",
     "MinecraftClientMixin",
     "MouseHandlerMixin",
     "MultiPlayerGameModeAccessor",

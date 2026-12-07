@@ -12,6 +12,7 @@ import de.xclipsen.ircbridge.IslandType
 import de.xclipsen.ircbridge.LocationTracker
 import de.xclipsen.ircbridge.ShulkerTracerRenderer
 import de.xclipsen.ircbridge.XclipsenIrcBridgeClient
+import de.xclipsen.ircbridge.mixin.LocalPlayerSprintAccessor
 import it.unimi.dsi.fastutil.longs.Long2IntOpenHashMap
 import it.unimi.dsi.fastutil.longs.LongOpenHashSet
 import net.fabricmc.fabric.api.client.keymapping.v1.KeyMappingHelper
@@ -199,6 +200,8 @@ object HideonleafBot {
 	private var walkStartCell = 0L
 	private val walkTurnScratch = DoubleArray(2)
 	private var walkOffColumn = Long.MIN_VALUE
+	/** The walk's last press was taken for a walk (no sprint key, no sprint, no double tap): debug check of the model. */
+	private var walkPressWalked = false
 
 	// Teleports.
 	private var step: HideonleafStep? = null
@@ -2261,6 +2264,7 @@ object HideonleafBot {
 		walkAimYaw = Float.NaN
 		walkStartCell = feetCell(player)
 		walkOffColumn = Long.MIN_VALUE
+		walkPressWalked = false
 		// Without a next teleport the pitch is frozen here: re-reading player.xRot every tick would feed the walk aim's
 		// drift back into its own target and let the pitch creep (up to about a degree per tick, towards ±90°).
 		if (walkPitch.isNaN()) {
@@ -2275,6 +2279,9 @@ object HideonleafBot {
 
 	private fun tickWalk(player: LocalPlayer) {
 		val level = Minecraft.getInstance().level ?: return
+		if (walkPressWalked && player.isSprinting) {
+			HideonleafDebug.log { "WALK sprint the walk model did not foresee at ${HideonleafDebug.xyz(player.x, player.y, player.z)}" }
+		}
 		val cells = EtherwarpRays.levelCells(level)
 		// Advance past every cell already reached before steering, so a reached cell never sets a walk rotation.
 		val velocity = player.deltaMovement.horizontalDistance()
@@ -2339,11 +2346,16 @@ object HideonleafBot {
 		val sprint = !player.isInWater && remaining > HideonleafWalkModel.SPRINT_REMAINING
 		// Forward stays released while one more tick of it would carry the run's coast off the columns the planner checked
 		// (at Speed 400 one tick of forward adds about a block of coast): off the leg it is on, off a turn's next leg
-		// towards the old direction, or past the last cell. A run already sprinting keeps sprinting while forward stays down.
+		// towards the old direction, or past the last cell. A run already sprinting keeps sprinting while forward stays down,
+		// and a fresh press within vanilla's double-tap window of the previous one sprints without the sprint key.
 		val motion = player.deltaMovement
+		val doubleTap = HideonleafWalkModel.doubleTap(
+			(player as LocalPlayerSprintAccessor).xclipsenSprintTriggerTime(), player.input.hasForwardImpulse(), player.input.keyPresses.shift(),
+			player.isSprinting,
+		)
 		val decision = HideonleafWalkModel.forward(
 			walkCells, walkIndex, walkStartCell, player.x, player.z, motion.x, motion.z, player.yRot, baseMovementSpeed(player),
-			sprint || player.isSprinting, walkTurnScratch,
+			sprint, player.isSprinting, doubleTap, walkTurnScratch,
 		)
 		val braking = decision == HideonleafWalkModel.HOLD || decision == HideonleafWalkModel.HOLD_END
 		// Coasting into the end of a walk before an etherwarp: sneak once the feet are level with the last cell, so
@@ -2354,6 +2366,7 @@ object HideonleafBot {
 		val turnLimit = if (velocity > 0.5) 30.0f else 50.0f
 		HideonleafInput.forward = yawError < turnLimit && !braking
 		HideonleafInput.sprint = HideonleafInput.forward && sprint && decision != HideonleafWalkModel.STEP_ON
+		walkPressWalked = HideonleafInput.forward && !HideonleafInput.sprint && !player.isSprinting && !doubleTap
 		HideonleafInput.jump = player.onGround() && (
 			(targetY > player.y + 0.5 && horizontal < 1.6) || (player.horizontalCollision && HideonleafInput.forward)
 			)
