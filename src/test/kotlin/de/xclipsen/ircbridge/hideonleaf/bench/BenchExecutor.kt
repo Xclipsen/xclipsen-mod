@@ -689,9 +689,10 @@ internal class BenchExecutor(
 		private fun replayWalk(steps: List<HideonleafStep>, from: Int, until: Int) {
 			val path = (from until until).map { steps[it].to }
 			val walkPitch = steps.getOrNull(until)?.takeIf { it.kind != HideonleafStepKind.WALK }?.pitch ?: pitch
+			val etherAfter = steps.getOrNull(until)?.kind == HideonleafStepKind.ETHER
 			val cameraSeed = replaySeeds.nextLong()
 			for (rules in BenchWalkReplay.Rules.entries) {
-				replayTotals[rules.ordinal].add(walkReplay.replay(path, cell, x, z, yaw, pitch, walkPitch, cameraSeed, rules))
+				replayTotals[rules.ordinal].add(walkReplay.replay(path, cell, x, z, yaw, pitch, walkPitch, cameraSeed, rules, etherAfter))
 			}
 		}
 

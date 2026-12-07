@@ -47,10 +47,11 @@ class HideonleafWalkModelTest {
 
 	/**
 	 * Every shape, speed, start facing (along the first leg, across it, against it) and camera seed under [rules], with
-	 * the feet starting at the centre of the start cell or at each of [feet] (x and z within it).
+	 * the feet starting at the centre of the start cell or at each of [feet] (x and z within it); with [etherAfter] an
+	 * etherwarp follows each walk (its end sneaks).
 	 */
 	private fun replayAll(
-		speeds: DoubleArray, rules: Rules, feet: List<DoubleArray> = listOf(doubleArrayOf(0.5, 0.5)), seeds: Long = 4L,
+		speeds: DoubleArray, rules: Rules, feet: List<DoubleArray> = listOf(doubleArrayOf(0.5, 0.5)), seeds: Long = 4L, etherAfter: Boolean = false,
 		check: (String, Double, BenchWalkReplay.Run) -> Unit,
 	) {
 		for ((name, shape) in shapes) {
@@ -59,7 +60,7 @@ class HideonleafWalkModelTest {
 				for (yaw in floatArrayOf(-90.0f, 0.0f, 180.0f)) {
 					for (at in feet) {
 						for (seed in 0L until seeds) {
-							val run = BenchWalkReplay(cells, speed).replay(shape, start, at[0], at[1], yaw, 0.0f, 10.0f, seed, rules)
+							val run = BenchWalkReplay(cells, speed).replay(shape, start, at[0], at[1], yaw, 0.0f, 10.0f, seed, rules, etherAfter)
 							check("$name from ${at[0]},${at[1]} facing $yaw", speed, run)
 						}
 					}
@@ -94,8 +95,8 @@ class HideonleafWalkModelTest {
 		// walking press coasts 0.28 past it, a sprinting one 0.54 (past the 0.4 the planner allows).
 		val turn = shapes.getValue("late turn")
 		val scratch = DoubleArray(2)
-		assertEquals(HideonleafWalkModel.FREE, HideonleafWalkModel.forward(turn, 4, start, 4.7, 0.5, 0.1, 0.0, -90.0f, 0.4, false, false, false, scratch))
-		assertEquals(HideonleafWalkModel.HOLD, HideonleafWalkModel.forward(turn, 4, start, 4.7, 0.5, 0.1, 0.0, -90.0f, 0.4, false, false, true, scratch))
+		assertEquals(HideonleafWalkModel.FREE, HideonleafWalkModel.forward(turn, 4, start, 4.7, 0.5, 0.1, 0.0, -90.0f, 0.4, false, false, false, 1.0, scratch))
+		assertEquals(HideonleafWalkModel.HOLD, HideonleafWalkModel.forward(turn, 4, start, 4.7, 0.5, 0.1, 0.0, -90.0f, 0.4, false, false, true, 1.0, scratch))
 		// The whole run: four sprinting ticks, one braking, then a fresh press within the window. The model without the
 		// double tap takes it for a walk and the coast ends about 0.5 past the turn cell's centre line.
 		val cells = bridge(turn)
@@ -133,7 +134,7 @@ class HideonleafWalkModelTest {
 		val x = 1.2
 		val z = 0.9
 		val yaw = Math.toDegrees(kotlin.math.atan2(-(1.5 - x), 0.5 - z)).toFloat()
-		assertEquals(HideonleafWalkModel.HOLD, HideonleafWalkModel.forward(last, 0, start, x, z, 0.0, 0.0, yaw, 0.5, false, false, false, scratch))
+		assertEquals(HideonleafWalkModel.HOLD, HideonleafWalkModel.forward(last, 0, start, x, z, 0.0, 0.0, yaw, 0.5, false, false, false, 1.0, scratch))
 		assertTrue(HideonleafWalkModel.standingIn(last[0], x, z, 0.0))
 		assertFalse(HideonleafWalkModel.standingIn(last[0], x, z, 0.1), "moving")
 		assertFalse(HideonleafWalkModel.standingIn(last[0], 0.9, z, 0.0), "in the column before")
@@ -145,6 +146,47 @@ class HideonleafWalkModelTest {
 		val current = BenchWalkReplay(cells, 0.5).replay(last, start, x, z, yaw, 0.0f, 10.0f, 0L, Rules.CURRENT)
 		assertFalse(current.stalled, "stalled")
 		assertEquals(0, current.ticks)
+	}
+
+	@Test
+	fun `the end sneak before an etherwarp stays down once pressed and its presses move crouched`() {
+		// Speed 500 on the last cell of a straight walk (centre at x 12.5), facing it. Standing 0.6 before the centre, a
+		// walking press would coast 0.48 past it (held for the end, 0.45) and a walking step is allowed; crouched (the
+		// sneak was down last tick) the press coasts 0.32 and stays short.
+		val straight = shapes.getValue("straight")
+		val end = straight.size - 1
+		val scratch = DoubleArray(2)
+		assertEquals(HideonleafWalkModel.STEP_ON, HideonleafWalkModel.forward(straight, end, start, 11.9, 0.5, 0.0, 0.0, -90.0f, 0.5, false, false, false, 1.0, scratch))
+		assertEquals(HideonleafWalkModel.FREE, HideonleafWalkModel.forward(straight, end, start, 11.9, 0.5, 0.0, 0.0, -90.0f, 0.5, false, false, false, 0.3, scratch))
+		// 1.0 before it at 0.2 blocks per tick: a walking press would coast 0.52 past it, a crouched one stays short.
+		assertEquals(HideonleafWalkModel.HOLD_END, HideonleafWalkModel.forward(straight, end, start, 11.5, 0.5, 0.2, 0.0, -90.0f, 0.5, false, false, false, 1.0, scratch))
+		assertEquals(HideonleafWalkModel.FREE, HideonleafWalkModel.forward(straight, end, start, 11.5, 0.5, 0.2, 0.0, -90.0f, 0.5, false, false, false, 0.3, scratch))
+		// Standing 0.2 past the centre: a walking step would coast 1.28 past it (held), a crouched one 0.52 (a step).
+		assertEquals(HideonleafWalkModel.HOLD_END, HideonleafWalkModel.forward(straight, end, start, 12.7, 0.5, 0.0, 0.0, -90.0f, 0.5, false, false, false, 1.0, scratch))
+		assertEquals(HideonleafWalkModel.STEP_ON, HideonleafWalkModel.forward(straight, end, start, 12.7, 0.5, 0.0, 0.0, -90.0f, 0.5, false, false, false, 0.3, scratch))
+		// Every walk before an etherwarp: the walk model as first written sneaks only on the ticks it holds for the end
+		// and releases the sneak for every press in between; the current rules keep it down once pressed, and the
+		// crouched presses after it stay on the checked columns without stalling.
+		var flips = 0
+		var dropped = 0
+		replayAll(doubleArrayOf(0.35, 0.4, 0.45, 0.5), Rules.MODEL, etherAfter = true) { _, _, run ->
+			flips += run.sneakFlips
+			if (run.sneakDropped) dropped++
+		}
+		assertTrue(flips > 0, "the walk model as first written never released the end sneak")
+		assertTrue(dropped > 0, "the walk model as first written never ended a walk with the sneak released")
+		val feet = listOf(0.2, 0.5, 0.8).flatMap { x -> listOf(0.2, 0.5, 0.8).map { z -> doubleArrayOf(x, z) } }
+		replayAll(doubleArrayOf(0.35, 0.4, 0.45, 0.5), Rules.CURRENT, feet, seeds = 2L, etherAfter = true) { name, speed, run ->
+			val label = "$name at speed $speed before an etherwarp"
+			assertEquals(0, run.sneakFlips, "$label released the end sneak")
+			assertFalse(run.sneakDropped, "$label ended with the sneak up")
+			assertFalse(run.stalled, "$label stalled")
+			assertEquals(0, run.unchecked, "$label entered columns the planner never checked")
+			assertEquals(0, run.unsupportedTicks, "$label left the bridge")
+			assertEquals(0, run.unforeseenSprints, "$label sprinted where the model took the press for a walk")
+			assertTrue(run.drift <= HideonleafWalkModel.TURN_OVERSHOOT + 0.05, "$label drifted ${run.drift} off a turn's next leg")
+			assertTrue(run.endCoast < 1.0, "$label coasted ${run.endCoast} past its last cell")
+		}
 	}
 
 	@Test
@@ -168,16 +210,16 @@ class HideonleafWalkModelTest {
 		assertFalse(HideonleafWalkModel.turnReached(shape, 5, start, 5.9, 0.5, 0.2, scratch))
 		// Standing 0.5 before it at Speed 350, facing it: a sprinting step would coast 0.98 on (past 0.4), a walking one
 		// 0.76 stays inside the turn cell.
-		assertEquals(HideonleafWalkModel.STEP_ON, HideonleafWalkModel.forward(shape, 5, start, 6.0, 0.5, 0.0, 0.0, -90.0f, 0.35, true, false, false, scratch))
+		assertEquals(HideonleafWalkModel.STEP_ON, HideonleafWalkModel.forward(shape, 5, start, 6.0, 0.5, 0.0, 0.0, -90.0f, 0.35, true, false, false, 1.0, scratch))
 		// Within the double-tap window the step sprints too: held.
-		assertEquals(HideonleafWalkModel.HOLD, HideonleafWalkModel.forward(shape, 5, start, 6.0, 0.5, 0.0, 0.0, -90.0f, 0.35, true, false, true, scratch))
+		assertEquals(HideonleafWalkModel.HOLD, HideonleafWalkModel.forward(shape, 5, start, 6.0, 0.5, 0.0, 0.0, -90.0f, 0.35, true, false, true, 1.0, scratch))
 		// Moving there: held.
-		assertEquals(HideonleafWalkModel.HOLD, HideonleafWalkModel.forward(shape, 5, start, 6.0, 0.5, 0.2, 0.0, -90.0f, 0.35, true, false, false, scratch))
+		assertEquals(HideonleafWalkModel.HOLD, HideonleafWalkModel.forward(shape, 5, start, 6.0, 0.5, 0.2, 0.0, -90.0f, 0.35, true, false, false, 1.0, scratch))
 		// Sprinting into the last cell of a straight walk: held for the end.
 		val straight = shapes.getValue("straight")
 		assertEquals(
 			HideonleafWalkModel.HOLD_END,
-			HideonleafWalkModel.forward(straight, straight.size - 1, start, 11.0, 0.5, 0.53, 0.0, -90.0f, 0.35, false, true, false, scratch),
+			HideonleafWalkModel.forward(straight, straight.size - 1, start, 11.0, 0.5, 0.53, 0.0, -90.0f, 0.35, false, true, false, 1.0, scratch),
 		)
 	}
 }

@@ -19,7 +19,8 @@ import kotlin.math.sqrt
  * the side of the old direction (the planner checks the cell a turn overshoots into, not the cells beside the next
  * leg), and within [END_OVERSHOOT] past the last cell's centre. Air time (jumps, drops) is not modelled: the run coasts
  * further while it is off the ground. A press sprints with the sprint key, while the run sprints, and on vanilla's double
- * tap ([doubleTap]): a fresh press within the sprint window of the previous fresh one sprints without the key.
+ * tap ([doubleTap]): a fresh press within the sprint window of the previous fresh one sprints without the key. A crouched
+ * press (the walk's end sneak) moves at the sneaking speed and starts no sprint.
  */
 internal object HideonleafWalkModel {
 	/** Ground drag per tick: block friction 0.6 times the air drag 0.91. */
@@ -201,20 +202,23 @@ internal object HideonleafWalkModel {
 	 * standing run that is held may still take one step without the sprint key whose coast stays within the leg, inside
 	 * the turn cell ([TURN_STEP_LIMIT]) and short of [END_STEP_LIMIT] past the end. The feet at ([x], [z]) move at ([vx],
 	 * [vz]) blocks per tick and face [yaw]; [speed] is the movement speed without the sprint bonus. A press sprints with
-	 * [sprintKey], while the run is [sprinting] and on a [doubleTap]; the step only on the last two.
+	 * [sprintKey], while the run is [sprinting] and on a [doubleTap]; the step only on the last two. [crouch] is the input
+	 * factor when the next tick moves crouched (vanilla crouches on the shift key of the tick before; the sneaking speed,
+	 * 0.3 by default), else 1: a crouched press and step scale by it, and the sprint key starts no sprint then.
 	 */
 	fun forward(
 		path: List<Long>, index: Int, start: Long, x: Double, z: Double, vx: Double, vz: Double, yaw: Float, speed: Double, sprintKey: Boolean,
-		sprinting: Boolean, doubleTap: Boolean, scratch: DoubleArray,
+		sprinting: Boolean, doubleTap: Boolean, crouch: Double, scratch: DoubleArray,
 	): Int {
 		val radians = Math.toRadians(yaw.toDouble())
 		val facingX = -sin(radians)
 		val facingZ = cos(radians)
-		val press = acceleration(speed, sprintKey || sprinting || doubleTap)
+		val crouched = crouch < 1.0
+		val press = acceleration(speed, sprinting || !crouched && (sprintKey || doubleTap)) * crouch
 		val held = holds(path, index, start, x, z, vx, vz, facingX, facingZ, press, TURN_OVERSHOOT, END_OVERSHOOT, scratch)
 		if (held == FREE || vx * vx + vz * vz >= STANDING_SPEED * STANDING_SPEED) return held
-		val step = holds(path, index, start, x, z, vx, vz, facingX, facingZ, acceleration(speed, sprinting || doubleTap), TURN_STEP_LIMIT, END_STEP_LIMIT, scratch)
-		return if (step == FREE) STEP_ON else held
+		val step = acceleration(speed, sprinting || !crouched && doubleTap) * crouch
+		return if (holds(path, index, start, x, z, vx, vz, facingX, facingZ, step, TURN_STEP_LIMIT, END_STEP_LIMIT, scratch) == FREE) STEP_ON else held
 	}
 
 	private fun holds(

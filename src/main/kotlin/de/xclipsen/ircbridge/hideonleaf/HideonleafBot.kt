@@ -202,6 +202,8 @@ object HideonleafBot {
 	private var walkOffColumn = Long.MIN_VALUE
 	/** The walk's last press was taken for a walk (no sprint key, no sprint, no double tap): debug check of the model. */
 	private var walkPressWalked = false
+	/** The sneak of the walk's end before an etherwarp is down: it stays down until the walk ends ([finishWalk] carries it on). */
+	private var walkEndSneak = false
 
 	// Teleports.
 	private var step: HideonleafStep? = null
@@ -2265,6 +2267,7 @@ object HideonleafBot {
 		walkStartCell = feetCell(player)
 		walkOffColumn = Long.MIN_VALUE
 		walkPressWalked = false
+		walkEndSneak = false
 		// Without a next teleport the pitch is frozen here: re-reading player.xRot every tick would feed the walk aim's
 		// drift back into its own target and let the pitch creep (up to about a degree per tick, towards ±90°).
 		if (walkPitch.isNaN()) {
@@ -2354,16 +2357,22 @@ object HideonleafBot {
 			(player as LocalPlayerSprintAccessor).xclipsenSprintTriggerTime(), player.input.hasForwardImpulse(), player.input.keyPresses.shift(),
 			player.isSprinting,
 		)
+		// Vanilla crouches on last tick's shift key: the next tick moves crouched (at the sneaking speed) after a sneak now.
+		val crouch = if (player.input.keyPresses.shift()) sneakingSpeed(player) else 1.0
 		val decision = HideonleafWalkModel.forward(
 			walkCells, walkIndex, walkStartCell, player.x, player.z, motion.x, motion.z, player.yRot, baseMovementSpeed(player),
-			sprint, player.isSprinting, doubleTap, walkTurnScratch,
+			sprint, player.isSprinting, doubleTap, crouch, walkTurnScratch,
 		)
 		val braking = decision == HideonleafWalkModel.HOLD || decision == HideonleafWalkModel.HOLD_END
 		// Coasting into the end of a walk before an etherwarp: sneak once the feet are level with the last cell, so
 		// vanilla's edge protection stops the coast at an edge (sneaking any earlier would also block the step down into
-		// a lower last cell). The server then already sees the sneak for the click.
-		HideonleafInput.sneak = last && decision == HideonleafWalkModel.HOLD_END && etherAfterWalk() && player.onGround() &&
-			abs(player.y - targetY) < WALK_LEVEL_EPSILON
+		// a lower last cell). The server then already sees the sneak for the click. Once down it stays down until the walk
+		// ends (finishWalk carries it into the aim): released for each step on and pressed again for the next brake it
+		// would flip. Those steps then move crouched, which the walk model takes into account.
+		if (last && decision == HideonleafWalkModel.HOLD_END && etherAfterWalk() && player.onGround() && abs(player.y - targetY) < WALK_LEVEL_EPSILON) {
+			walkEndSneak = true
+		}
+		HideonleafInput.sneak = walkEndSneak
 		val turnLimit = if (velocity > 0.5) 30.0f else 50.0f
 		HideonleafInput.forward = yawError < turnLimit && !braking
 		HideonleafInput.sprint = HideonleafInput.forward && sprint && decision != HideonleafWalkModel.STEP_ON

@@ -19,9 +19,11 @@ import kotlin.math.sin
 /**
  * Coast replay of one walk run: the ground physics tick by tick (forward accelerates along the facing, the feet move,
  * the velocity keeps [HideonleafWalkModel.GROUND_DRAG]), vanilla's sprint (the sprint key, the double tap and the
- * stop on release), the camera on [HumanRotation] at 60 fps with the walk's tracking aim, and the bot's walk rules
- * (`HideonleafBot.tickWalk`: arrival, sprint, braking) in four versions ([Rules]). Walls, jumps, drops and water are not
- * modelled: the replay only follows where the feet go.
+ * stop on release) and crouch (on the shift key of the tick before, at the sneaking speed), the camera on
+ * [HumanRotation] at 60 fps with the walk's tracking aim, and the bot's walk rules (`HideonleafBot.tickWalk`: arrival,
+ * sprint, braking, the end sneak before an etherwarp) in four versions ([Rules]). Walls, jumps, drops, water and the
+ * edge protection of a sneak are not modelled, nor the end sneak's wait for the feet to be level with the last cell:
+ * the replay only follows where the feet go.
  *
  * Counts the columns the feet centre enters that the planner never checked (not a walk cell, not a corner of a
  * diagonal step, not a turn's overshoot cell nor the end's coast cells, see [checkedColumns]), the ticks no column
@@ -32,16 +34,24 @@ internal class BenchWalkReplay(private val cells: WarpCells, private val speed: 
 		/** Before the walk fixes: a cell counts as reached within 0.9 × the blocks per tick; braking only at the end. */
 		BEFORE,
 
-		/** First walk fix (38c41ea): a turn cell is reached only near its centre line; braking on the coast into it. */
+		/**
+		 * First walk fix (38c41ea): a turn cell is reached only near its centre line; braking on the coast into it; the end
+		 * sneak on the ticks it brakes on the last cell.
+		 */
 		FIX3,
 
 		/**
-		 * The walk model as first written (9e995a7): [CURRENT] without the double tap (a fresh press may sprint unforeseen)
-		 * and without the last cell reached standing in its column (a standing run beside its centre may stall).
+		 * The walk model as first written (9e995a7): [CURRENT] without the double tap (a fresh press may sprint unforeseen),
+		 * without the last cell reached standing in its column (a standing run beside its centre may stall), and with the
+		 * end sneak down only on the ticks held for the end (it flips on every press between them, which then moves
+		 * crouched unforeseen).
 		 */
 		MODEL,
 
-		/** [HideonleafWalkModel.forward] and [HideonleafWalkModel.turnReached]: the coast after one more tick of forward stays checked. */
+		/**
+		 * [HideonleafWalkModel.forward] and [HideonleafWalkModel.turnReached]: the coast after one more tick of forward stays
+		 * checked; the end sneak stays down once pressed.
+		 */
 		CURRENT,
 	}
 
@@ -61,6 +71,9 @@ internal class BenchWalkReplay(private val cells: WarpCells, private val speed: 
 		val stalled: Boolean,
 		/** Ticks that sprinted although the walk rules took the press for a walk (vanilla's double tap). */
 		val unforeseenSprints: Int,
+		/** Releases of the end sneak before the walk's end, and whether the walk ended with it released after all. */
+		val sneakFlips: Int,
+		val sneakDropped: Boolean,
 	)
 
 	/** Sums of [Run]s under one rule set. */
@@ -82,6 +95,9 @@ internal class BenchWalkReplay(private val cells: WarpCells, private val speed: 
 		var stalls = 0
 		var unforeseenSprints = 0
 		var unforeseenSprintRuns = 0
+		var sneakFlips = 0
+		var sneakFlipRuns = 0
+		var sneakDropped = 0
 
 		fun add(run: Run) {
 			runs++
@@ -103,6 +119,9 @@ internal class BenchWalkReplay(private val cells: WarpCells, private val speed: 
 			if (run.stalled) stalls++
 			unforeseenSprints += run.unforeseenSprints
 			if (run.unforeseenSprints > 0) unforeseenSprintRuns++
+			sneakFlips += run.sneakFlips
+			if (run.sneakFlips > 0) sneakFlipRuns++
+			if (run.sneakDropped) sneakDropped++
 		}
 
 		fun add(other: Totals) {
@@ -123,6 +142,9 @@ internal class BenchWalkReplay(private val cells: WarpCells, private val speed: 
 			stalls += other.stalls
 			unforeseenSprints += other.unforeseenSprints
 			unforeseenSprintRuns += other.unforeseenSprintRuns
+			sneakFlips += other.sneakFlips
+			sneakFlipRuns += other.sneakFlipRuns
+			sneakDropped += other.sneakDropped
 		}
 	}
 
@@ -133,10 +155,12 @@ internal class BenchWalkReplay(private val cells: WarpCells, private val speed: 
 
 	/**
 	 * Replays the walk over [path] from the feet at ([startX], [startZ]) in [start], at rest, the camera at [startYaw] and
-	 * [startPitch] and aimed at [walkPitch] while walking; [seed] seeds the camera's human profile.
+	 * [startPitch] and aimed at [walkPitch] while walking; [seed] seeds the camera's human profile. With [etherAfter] an
+	 * etherwarp follows the walk: its end sneaks.
 	 */
 	fun replay(
 		path: List<Long>, start: Long, startX: Double, startZ: Double, startYaw: Float, startPitch: Float, walkPitch: Float, seed: Long, rules: Rules,
+		etherAfter: Boolean = false,
 	): Run {
 		HumanRotation.clear()
 		HumanRotation.seed(seed)
@@ -154,6 +178,11 @@ internal class BenchWalkReplay(private val cells: WarpCells, private val speed: 
 		var sprintTrigger = 0
 		var forwardDown = false
 		var unforeseenSprints = 0
+		// The shift key of the last tick (the next one crouches on it), the end sneak's latch and its releases.
+		var shiftDown = false
+		var endSneak = false
+		var sneaked = false
+		var sneakFlips = 0
 		var index = 0
 		var ticks = 0
 		var now = START_NS
@@ -214,11 +243,13 @@ internal class BenchWalkReplay(private val cells: WarpCells, private val speed: 
 				val sprintPressed: Boolean
 				// Whether the rules took a press for a sprint: the old rules only knew the sprint key.
 				val foreseen: Boolean
+				val sneak: Boolean
 				when (rules) {
 					Rules.BEFORE -> {
 						forward = yawError < turnLimit && !endBraking
 						sprintPressed = forward && sprintKey
 						foreseen = sprintPressed || sprinting
+						sneak = false
 					}
 					Rules.FIX3 -> {
 						val along = HideonleafWalkModel.turnAlongAt(path, index, start, x, z, scratch)
@@ -226,15 +257,23 @@ internal class BenchWalkReplay(private val cells: WarpCells, private val speed: 
 						forward = yawError < turnLimit && !turnBraking && !endBraking
 						sprintPressed = forward && sprintKey
 						foreseen = sprintPressed || sprinting
+						sneak = etherAfter && last && (turnBraking || endBraking)
 					}
 					Rules.MODEL, Rules.CURRENT -> {
-						val doubleTap = rules == Rules.CURRENT && HideonleafWalkModel.doubleTap(sprintTrigger, forwardDown, false, sprinting)
-						val decision = HideonleafWalkModel.forward(path, index, start, x, z, vx, vz, yaw, speed, sprintKey, sprinting, doubleTap, scratch)
+						val current = rules == Rules.CURRENT
+						val doubleTap = current && HideonleafWalkModel.doubleTap(sprintTrigger, forwardDown, shiftDown, sprinting)
+						val crouch = if (current && shiftDown) SNEAKING_SPEED else 1.0
+						val decision = HideonleafWalkModel.forward(path, index, start, x, z, vx, vz, yaw, speed, sprintKey, sprinting, doubleTap, crouch, scratch)
 						forward = yawError < turnLimit && (decision == HideonleafWalkModel.FREE || decision == HideonleafWalkModel.STEP_ON)
 						sprintPressed = forward && sprintKey && decision != HideonleafWalkModel.STEP_ON
 						foreseen = sprintPressed || sprinting || doubleTap
+						val endHold = etherAfter && last && decision == HideonleafWalkModel.HOLD_END
+						if (current && endHold) endSneak = true
+						sneak = if (current) endSneak else endHold
 					}
 				}
+				if (shiftDown && !sneak) sneakFlips++
+				if (sneak) sneaked = true
 				// The frames until the next player tick turn the camera; that tick moves with the new facing.
 				repeat(FRAMES_PER_TICK) {
 					now += FRAME_NS
@@ -243,11 +282,14 @@ internal class BenchWalkReplay(private val cells: WarpCells, private val speed: 
 						pitch = HumanRotation.outPitch
 					}
 				}
-				// Vanilla (LocalPlayer.aiStep): the sprint trigger counts down; a fresh forward press arms it for the sprint
-				// window or, while it still runs, sprints (the double tap); the sprint key starts a sprint while forward is
-				// held; releasing forward ends it.
+				// Vanilla (LocalPlayer.aiStep): the sprint trigger counts down; last tick's shift key crouches this tick and
+				// clears the trigger; a fresh forward press arms it for the sprint window or, while it still runs, sprints (the
+				// double tap); the sprint key starts a sprint while forward is held; neither starts one crouched; releasing
+				// forward ends it. A crouched press moves at the sneaking speed.
 				if (sprintTrigger > 0) sprintTrigger--
-				if (forward && !sprinting) {
+				val crouched = shiftDown
+				if (crouched) sprintTrigger = 0
+				if (forward && !sprinting && !crouched) {
 					if (!forwardDown) {
 						if (sprintTrigger > 0) sprinting = true else sprintTrigger = SPRINT_WINDOW
 					}
@@ -255,9 +297,10 @@ internal class BenchWalkReplay(private val cells: WarpCells, private val speed: 
 				}
 				if (!forward) sprinting = false
 				forwardDown = forward
+				shiftDown = sneak
 				if (sprinting && !foreseen) unforeseenSprints++
 				if (forward) {
-					val acceleration = HideonleafWalkModel.acceleration(speed, sprinting)
+					val acceleration = HideonleafWalkModel.acceleration(speed, sprinting) * if (crouched) SNEAKING_SPEED else 1.0
 					val radians = Math.toRadians(yaw.toDouble())
 					vx -= sin(radians) * acceleration
 					vz += cos(radians) * acceleration
@@ -269,7 +312,7 @@ internal class BenchWalkReplay(private val cells: WarpCells, private val speed: 
 				ticks++
 				trace?.invoke(
 					"t=$ticks i=$index ${"%.2f".format(x)},${"%.2f".format(z)} v=${"%.3f".format(hypot(vx, vz))} yaw=${"%.1f".format(yaw)} " +
-						"target=${"%.1f".format(targetYaw)} fwd=$forward sprint=$sprinting",
+						"target=${"%.1f".format(targetYaw)} fwd=$forward sprint=$sprinting crouched=$crouched sneak=$sneak",
 				)
 				val from = if (index == 0) start else path[index - 1]
 				val entered = enter(checked, seen, x, z)
@@ -296,7 +339,8 @@ internal class BenchWalkReplay(private val cells: WarpCells, private val speed: 
 		}
 		val end = path.last()
 		val endCoast = hypot(x - BlockPos.getX(end) - 0.5, z - BlockPos.getZ(end) - 0.5)
-		return Run(ticks, rest, path.size, turns, unchecked, unsupported, drift, endCoast, stalled, unforeseenSprints)
+		val dropped = index >= path.size && sneaked && !shiftDown
+		return Run(ticks, rest, path.size, turns, unchecked, unsupported, drift, endCoast, stalled, unforeseenSprints, sneakFlips, dropped)
 	}
 
 	/** Offset off the next leg of the last turn reached (on a walk cell before [index]), or 0 before the first turn. */
@@ -346,6 +390,9 @@ internal class BenchWalkReplay(private val cells: WarpCells, private val speed: 
 
 		/** Vanilla's default sprint window (Options.sprintWindow): ticks a fresh forward press arms the double tap for. */
 		private const val SPRINT_WINDOW = 7
+
+		/** Vanilla's default sneaking speed (Attributes.SNEAKING_SPEED): the share of the input a crouched press keeps. */
+		private const val SNEAKING_SPEED = 0.3
 
 		private fun column(x: Int, z: Int): Long = BlockPos.asLong(x, 0, z)
 
