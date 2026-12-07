@@ -93,6 +93,10 @@ internal object HideonleafInput {
 	val isHoldingUse: Boolean
 		get() = AutomationInput.isHoldingUse
 
+	/** Tick in which the held use key last made vanilla use the held item ([AutomationInput.lastHeldUseTick]), or -1. */
+	val lastHeldUseTick: Long
+		get() = AutomationInput.lastHeldUseTick
+
 	fun overrideIsDown(mapping: KeyMapping): Int {
 		if (!active) return -1
 		val options = Minecraft.getInstance().options

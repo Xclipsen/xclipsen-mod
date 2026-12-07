@@ -1,5 +1,6 @@
 package de.xclipsen.ircbridge.hideonleaf
 
+import de.xclipsen.ircbridge.automation.EtherwarpRays
 import de.xclipsen.ircbridge.automation.WarpBlocks
 import de.xclipsen.ircbridge.automation.WarpCells
 import de.xclipsen.ircbridge.automation.TransmissionFlags.BOTTOM_SLAB
@@ -49,6 +50,8 @@ internal object HideonleafAotv {
 	): Boolean {
 		val startCell = cells.info(floor(startX).toInt(), floor(startY).toInt(), floor(startZ).toInt())
 		if (startCell.flags and WarpBlocks.UNKNOWN != 0) return false
+		// An open fence gate, button or lever under the crosshair would take the click: no transmission from this look.
+		if (EtherwarpRays.interactableInUseReach(cells, startX, startY + eyeHeight, startZ, dx, dy, dz)) return false
 
 		val eyeX = startX
 		val eyeY = startY + eyeHeight
