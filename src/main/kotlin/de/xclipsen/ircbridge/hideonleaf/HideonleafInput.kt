@@ -57,12 +57,13 @@ internal object HideonleafInput {
 
 	/**
 	 * Queues one use-key click through the bound use key; consumed by vanilla's keybind handling next tick, and dropped
-	 * there when [guard] objects to the fresh crosshair ([AutomationInput.clickUse], [lastDroppedClickTick]).
+	 * there when [guard] objects to the fresh crosshair ([AutomationInput.clickUse], [lastDroppedClickTick]). The guard is
+	 * required: no bot click may skip the check for a player or NPC under the crosshair.
 	 */
-	fun clickUse(client: Minecraft, guard: ((HitResult?) -> String?)? = null): Boolean = AutomationInput.clickUse(client, guard)
+	fun clickUse(client: Minecraft, guard: (HitResult?) -> String?): Boolean = AutomationInput.clickUse(client, guard)
 
 	/** [clickUse] with the AOTV held (etherwarp or instant transmission): also marks [lastAotvClickTick]. */
-	fun clickAotv(client: Minecraft, guard: ((HitResult?) -> String?)? = null): Boolean {
+	fun clickAotv(client: Minecraft, guard: (HitResult?) -> String?): Boolean {
 		if (!AutomationInput.clickUse(client, guard)) return false
 		previousAotvClickTick = lastAotvClickTick
 		lastAotvClickTick = AutomationInput.lastUseClickTick
