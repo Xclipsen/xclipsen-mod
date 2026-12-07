@@ -2480,7 +2480,11 @@ object HideonleafBot {
 				}
 				return
 			}
-			// Idle while the mana refills: a loose drift instead of a dead-still camera; the aim is redone afterwards.
+			// Idle while the mana refills: stand up (a crouch held through a wait of up to MANA_WAIT_MAX_MS looks scripted)
+			// and let the camera drift loosely instead of holding it dead still; aim and sneak are redone afterwards. Hanging
+			// on a vine or ladder, the held sneak is what keeps the player in place, so it is held there for the wait.
+			carrySneak = false
+			HideonleafInput.sneak = player.onClimbable() && !player.onGround()
 			aimValid = false
 			HumanRotation.loosen(player, HumanRotation.IDLE_SLACK)
 			markProgress()
@@ -2611,6 +2615,12 @@ object HideonleafBot {
 		movedTicks = -1
 	}
 
+	/**
+	 * The teleport or escape click of [clickTick] was dropped when vanilla consumed it ([aotvClickGuard]: by then a player
+	 * or NPC lay under the fresh crosshair). It never went out: there is no teleport to wait for and no failure to count.
+	 */
+	private fun aotvClickDropped(): Boolean = HideonleafInput.lastDroppedClickTick == clickTick
+
 	/** Position and position-packet count a teleport is detected against. */
 	private fun recordClickPosition(player: LocalPlayer) {
 		clickX = player.x
@@ -2719,6 +2729,16 @@ object HideonleafBot {
 	}
 
 	private fun tickTeleportWait(player: LocalPlayer) {
+		if (aotvClickDropped()) {
+			// No teleport is coming: back to the hop with the aim kept (no failure, no pre-turn). The click follows again
+			// once the crosshair is clear and the camera settled; the sneak is redone there from the step.
+			HideonleafDebug.log { "TP click +${HideonleafDebug.tick - clickTick}t ago dropped when consumed (an entity under the crosshair); clicking again when clear" }
+			sneakReleaseTicks = 0
+			carrySneak = false
+			settledTicks = 0
+			setState(State.TELEPORT_PREPARE, "teleport click dropped by the crosshair check; aim kept")
+			return
+		}
 		if (sneakReleaseTicks > 0) sneakReleaseTicks--
 		if (sneakReleaseTicks == 0 && !carrySneak) HideonleafInput.sneak = false
 		preTurnNextHop(player)
@@ -3705,6 +3725,15 @@ object HideonleafBot {
 	}
 
 	private fun tickEscapeWait(player: LocalPlayer) {
+		if (aotvClickDropped()) {
+			// No teleport is coming: back to the escape with its aim kept, without a retry or a failed outcome for the escape
+			// cache. The click follows again once the crosshair is clear.
+			HideonleafDebug.log { "ESCAPE click +${HideonleafDebug.tick - clickTick}t ago dropped when consumed (an entity under the crosshair); clicking again when clear" }
+			escapeClicked = null
+			sneakReleaseTicks = 0
+			setState(State.ESCAPE, "escape click dropped by the crosshair check; aim kept")
+			return
+		}
 		if (sneakReleaseTicks > 0) sneakReleaseTicks--
 		if (sneakReleaseTicks == 0) HideonleafInput.sneak = false
 		val current = currentTarget() ?: run {
