@@ -109,11 +109,17 @@ internal object HumanRotation {
 	 * caps and its settle times scale together, a pure change of the time scale), while the settle still lands exactly on
 	 * the target (the angle thresholds stay) and the idle drift keeps its own pace. 1 is the normal speed and changes
 	 * nothing. The Hideonleaf macro sets its Look Speed here while it runs and resets it to 1 when it stops, so the
-	 * etherwarp waypoint assist (which never runs at the same time) always turns at 1.
+	 * etherwarp waypoint assist (which never runs at the same time) always turns at 1. A change applies to the running
+	 * move as well (its stiffness and settle cap, fixed when it started, are rescaled); setting the current value again
+	 * changes nothing.
 	 */
 	var speedFactor = 1.0
 		set(value) {
-			field = if (value.isFinite()) value.coerceIn(MIN_SPEED_FACTOR, MAX_SPEED_FACTOR) else 1.0
+			val next = if (value.isFinite()) value.coerceIn(MIN_SPEED_FACTOR, MAX_SPEED_FACTOR) else 1.0
+			if (next == field) return
+			stiffness *= next / field
+			settleCapSeconds *= field / next
+			field = next
 		}
 
 	private val random = java.util.Random()
