@@ -82,6 +82,17 @@ internal object HideonleafInput {
 
 	fun hasPendingClick(): Boolean = AutomationInput.hasPendingClick()
 
+	/**
+	 * Holds the use key for the next tick ([AutomationInput.holdUse]); renew it every tick. The guard is required, as for
+	 * [clickUse]: it also has to refuse the AOTV.
+	 */
+	fun holdUse(guard: (HitResult?) -> String?): Boolean = AutomationInput.holdUse(guard)
+
+	fun releaseUse() = AutomationInput.releaseUse()
+
+	val isHoldingUse: Boolean
+		get() = AutomationInput.isHoldingUse
+
 	fun overrideIsDown(mapping: KeyMapping): Int {
 		if (!active) return -1
 		val options = Minecraft.getInstance().options
@@ -93,7 +104,8 @@ internal object HideonleafInput {
 			mapping === options.keyJump -> jump.toOverride()
 			mapping === options.keyShift -> sneak.toOverride()
 			mapping === options.keySprint -> sprint.toOverride()
-			mapping === options.keyUse || mapping === options.keyAttack -> 0
+			mapping === options.keyUse -> AutomationInput.useKeyDown().toOverride()
+			mapping === options.keyAttack -> 0
 			else -> -1
 		}
 	}
