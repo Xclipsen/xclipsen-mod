@@ -62,20 +62,20 @@ object HideonleafShardTracker {
 	)
 
 	// ── Fallback prices (used before live Bazaar prices arrive) ──────────
-	// Channel: Hypixel Bazaar sell-price, approximate as of 2026-04.
+	// Channel: Hypixel Bazaar sell-price (instant sell), as of 2026-12-07.
 	private val DEFAULT_PRICES: Map<String, Double> = mapOf(
-		"Hideonleaf Shards"  to  68_000.0,   // SHARD_HIDEONLEAF
-		"Hideonbox Shards"   to 1_475_506.0, // SHARD_HIDEONBOX
-		"Hideoncave Shards"  to   124_312.0, // SHARD_HIDEONCAVE
-		"Hideondra Shards"   to   377_313.0, // SHARD_HIDEONDRA
-		"Hideongeon Shards"  to   856_001.0, // SHARD_HIDEONGEON
-		"Hideongift Shards"  to    50_000.0, // SHARD_HIDEONGIFT
-		"Hideonring Shards"  to   914_635.0, // SHARD_HIDEONRING
-		"Hideonsack Shards"  to   959_222.0, // SHARD_HIDEONSACK
+		"Hideonleaf Shards"  to    39_279.0, // SHARD_HIDEONLEAF
+		"Hideonbox Shards"   to   581_247.0, // SHARD_HIDEONBOX
+		"Hideoncave Shards"  to   140_180.0, // SHARD_HIDEONCAVE
+		"Hideondra Shards"   to   233_480.0, // SHARD_HIDEONDRA
+		"Hideongeon Shards"  to   583_342.0, // SHARD_HIDEONGEON
+		"Hideongift Shards"  to    95_220.0, // SHARD_HIDEONGIFT
+		"Hideonring Shards"  to   273_220.0, // SHARD_HIDEONRING
+		"Hideonsack Shards"  to   231_056.0, // SHARD_HIDEONSACK
 	)
 
 	// ── Price refresh ────────────────────────────────────────────────────
-	// Fetches live Bazaar prices from the bot backend every 5 minutes.
+	// Fetches live Bazaar prices from the mod backend every 5 minutes.
 
 	private const val PRICE_REFRESH_INTERVAL_MINUTES = 5L
 
@@ -97,6 +97,9 @@ object HideonleafShardTracker {
 	@Volatile
 	var pricesLastRefreshedAt: Long = 0L
 		private set
+
+	/** Logs a failed price refresh once, not every 5 minutes. Only touched on the price refresher thread. */
+	private var priceFetchFailureLogged = false
 
 	// ── StateHolder ────────────────────────────────────────────────────────────
 
@@ -195,8 +198,25 @@ object HideonleafShardTracker {
 	}
 
 	private fun refreshPrices() {
+		// An exception escaping a scheduleAtFixedRate task cancels every later refresh.
+		try {
+			refreshPricesOnce()
+		} catch (exception: RuntimeException) {
+			LOGGER.warn("Shard tracker price refresh failed", exception)
+		}
+	}
+
+	private fun refreshPricesOnce() {
 		val backend = XclipsenIrcBridgeClient.instance?.backendBridge() ?: return
-		val payload = backend.fetchSkyblockPrices() ?: return
+		val payload = backend.fetchSkyblockPrices()
+		if (payload == null) {
+			if (!priceFetchFailureLogged) {
+				priceFetchFailureLogged = true
+				LOGGER.warn("Shard tracker could not load live Bazaar prices; using fallback prices until a refresh succeeds")
+			}
+			return
+		}
+		priceFetchFailureLogged = false
 
 		val fresh = mutableMapOf<String, Double>()
 		for ((displayName, price) in payload.prices) {

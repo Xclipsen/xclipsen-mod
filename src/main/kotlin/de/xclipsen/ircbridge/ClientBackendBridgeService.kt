@@ -264,24 +264,34 @@ class ClientBackendBridgeService(
 	}
 
 	/**
-	 * Fetches current Bazaar prices from the bot backend.
-	 * Returns null when the backend is unreachable or not configured.
+	 * Fetches current Bazaar prices from the mod backend, falling back to production when the developer-mode backend
+	 * fails (see [skyblockPriceBackendBaseUrls]).
+	 * Returns null when no backend answered with a valid price list.
 	 * Must NOT be called on the main thread — blocks until the HTTP response arrives.
 	 */
 	fun fetchSkyblockPrices(): BackendPricePayload? {
-		if (activeModBackendBaseUrl(config).isBlank()) return null
+		for (baseUrl in skyblockPriceBackendBaseUrls(config)) {
+			fetchSkyblockPricesFrom(baseUrl)?.let { return it }
+			if (Thread.currentThread().isInterrupted) return null
+		}
+		return null
+	}
 
+	private fun fetchSkyblockPricesFrom(baseUrl: String): BackendPricePayload? {
 		return try {
-			val request = modBackendRequestBuilder(modBackendUrl("/api/skyblock/prices")).GET().build()
+			val request = modBackendRequestBuilder("$baseUrl/api/skyblock/prices").GET().build()
 			val response = httpClient.send(request, HttpResponse.BodyHandlers.ofString())
 			if (response.statusCode() != 200) {
-				logger.debug("Price fetch returned HTTP {}", response.statusCode())
+				logger.debug("Price fetch from {} returned HTTP {}", baseUrl, response.statusCode())
 				null
 			} else {
-				GSON.fromJson(response.body(), BackendPricePayload::class.java)
+				GSON.fromJson(response.body(), BackendPricePayload::class.java)?.takeIf { it.prices.isNotEmpty() }
 			}
 		} catch (exception: IOException) {
-			logger.debug("Price fetch failed: {}", exception.message)
+			logger.debug("Price fetch from {} failed: {}", baseUrl, exception.message)
+			null
+		} catch (exception: RuntimeException) {
+			logger.debug("Price fetch from {} returned an invalid response: {}", baseUrl, exception.message)
 			null
 		} catch (exception: InterruptedException) {
 			Thread.currentThread().interrupt()

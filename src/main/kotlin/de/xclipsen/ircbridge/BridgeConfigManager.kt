@@ -796,3 +796,10 @@ fun isValidIrcAuthToken(value: String): Boolean =
 
 fun activeModBackendBaseUrl(config: BridgeConfig): String =
 	if (config.devModeEnabled) config.devBackendBaseUrl else BridgeConfigManager.MOD_BACKEND_BASE_URL
+
+/**
+ * Backends to ask for public Bazaar prices, in order. Prices are public and read-only, so with developer mode on a
+ * missing or broken local backend falls back to production instead of leaving the tracker on its hardcoded prices.
+ */
+fun skyblockPriceBackendBaseUrls(config: BridgeConfig): List<String> =
+	listOf(activeModBackendBaseUrl(config), BridgeConfigManager.MOD_BACKEND_BASE_URL).filter { it.isNotBlank() }.distinct()
