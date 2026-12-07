@@ -4,6 +4,7 @@ import de.xclipsen.ircbridge.automation.AotvItems
 import de.xclipsen.ircbridge.automation.AutomationInput
 import de.xclipsen.ircbridge.automation.EtherwarpRays
 import de.xclipsen.ircbridge.automation.HumanRotation
+import de.xclipsen.ircbridge.automation.WarpBlocks
 import de.xclipsen.ircbridge.hideonleaf.HideonleafBot
 import de.xclipsen.ircbridge.hideonleaf.HideonleafStopCause
 import net.minecraft.ChatFormatting
@@ -231,7 +232,12 @@ object EtherwarpWaypointAssist {
 			if (++aimAttempts >= MAX_AIM_ATTEMPTS) abort("the etherwarp would not land on the waypoint.")
 			return
 		}
-		if (!AutomationInput.clickUse(client)) return
+		// An open fence gate, button or lever under the crosshair would take the click instead of the AOTV.
+		WarpBlocks.useClickTaker(client.level, client.hitResult)?.let {
+			abort("the crosshair is on an interactable block ($it).")
+			return
+		}
+		if (!AutomationInput.clickUse(client) { hit -> WarpBlocks.useClickTaker(client.level, hit) }) return
 		lastResult = "clicked"
 		serverTeleports = 0
 		setState(State.WAIT_LANDING)
