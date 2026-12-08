@@ -2,6 +2,7 @@ package de.xclipsen.ircbridge.hideonleaf
 
 import de.xclipsen.ircbridge.automation.WarpCells
 import de.xclipsen.ircbridge.automation.EtherwarpRays
+import de.xclipsen.ircbridge.automation.travel.TravelStepKind
 import com.google.gson.Gson
 import com.google.gson.GsonBuilder
 import com.mojang.brigadier.builder.LiteralArgumentBuilder
@@ -77,7 +78,7 @@ internal object HideonleafEscapeCache {
 
 	/** One remembered escape; [streak] counts failures since its last success. */
 	class Memory(
-		val kind: HideonleafStepKind,
+		val kind: TravelStepKind,
 		var yaw: Float,
 		var pitch: Float,
 		val target: Long,
@@ -96,7 +97,7 @@ internal object HideonleafEscapeCache {
 			get() = BlockPos.asLong(floor(landingX).toInt(), floor(landingY + 1.0E-6).toInt(), floor(landingZ).toInt())
 
 		fun matches(aim: HideonleafEscapeAim): Boolean =
-			kind == aim.kind && landingCell == cellOf(aim) && (kind != HideonleafStepKind.ETHER || target == aim.target)
+			kind == aim.kind && landingCell == cellOf(aim) && (kind != TravelStepKind.ETHER || target == aim.target)
 
 		fun toAim(): HideonleafEscapeAim = HideonleafEscapeAim(kind, yaw, pitch, landingX, landingY, landingZ, target, band, walkPath)
 
@@ -264,7 +265,7 @@ internal object HideonleafEscapeCache {
 
 	private fun memoryOf(aim: HideonleafEscapeAim, successes: Int, source: String, now: Long): Memory = Memory(
 		aim.kind, Mth.wrapDegrees(aim.yaw), aim.pitch.coerceIn(-90.0f, 90.0f),
-		if (aim.kind == HideonleafStepKind.ETHER) aim.target else EtherwarpRays.NONE,
+		if (aim.kind == TravelStepKind.ETHER) aim.target else EtherwarpRays.NONE,
 		aim.landingX, aim.landingY, aim.landingZ, aim.band, aim.walkPath?.copyOf(), successes, 0, 0, source, now,
 	)
 
@@ -491,8 +492,8 @@ internal object HideonleafEscapeCache {
 	/** A validated, clamped memory from the file; null when it is unusable or implausible for [spot]. */
 	private fun memoryOf(spot: Long, dto: EscapeDto): Memory? {
 		val kind = when (dto.kind) {
-			HideonleafStepKind.AOTV.name -> HideonleafStepKind.AOTV
-			HideonleafStepKind.ETHER.name -> HideonleafStepKind.ETHER
+			TravelStepKind.AOTV.name -> TravelStepKind.AOTV
+			TravelStepKind.ETHER.name -> TravelStepKind.ETHER
 			else -> return null
 		}
 		val band = HideonleafEscape.bandByName(dto.band) ?: return null
@@ -504,7 +505,7 @@ internal object HideonleafEscapeCache {
 		val spotZ = BlockPos.getZ(spot) + 0.5
 		val horizontal = sqrt((landing[0] - spotX) * (landing[0] - spotX) + (landing[2] - spotZ) * (landing[2] - spotZ))
 		if (horizontal > MAX_LANDING_DISTANCE || abs(landing[1] - spotY) > MAX_LANDING_HEIGHT) return null
-		val target = if (kind == HideonleafStepKind.ETHER) {
+		val target = if (kind == TravelStepKind.ETHER) {
 			val cell = cellOf(dto.target) ?: return null
 			if (abs(BlockPos.getX(cell) - spotX) > MAX_LANDING_DISTANCE + 1 || abs(BlockPos.getZ(cell) - spotZ) > MAX_LANDING_DISTANCE + 1) return null
 			cell

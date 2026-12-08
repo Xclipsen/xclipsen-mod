@@ -1,0 +1,486 @@
+package de.xclipsen.ircbridge.automation.travel
+
+import de.xclipsen.ircbridge.HotbarSwapGuard
+import de.xclipsen.ircbridge.automation.AotvClickGuard
+import de.xclipsen.ircbridge.automation.AotvItems
+import de.xclipsen.ircbridge.automation.AutomationDebug
+import de.xclipsen.ircbridge.automation.HumanRotation
+import it.unimi.dsi.fastutil.longs.LongOpenHashSet
+import net.fabricmc.fabric.api.client.rendering.v1.level.LevelRenderContext
+import net.minecraft.client.Minecraft
+import net.minecraft.client.player.LocalPlayer
+import net.minecraft.core.BlockPos
+import net.minecraft.util.Mth
+import net.minecraft.world.phys.HitResult
+import java.util.Locale
+import kotlin.math.max
+import kotlin.math.sqrt
+
+/**
+ * Trips to a goal for a bot without travel states of its own (the farm bot): walks, etherwarps and instant
+ * transmissions through a [TravelExecutor], replanning by itself until the feet are within the goal's radius.
+ *
+ * - [goTo] / [goToColumn] start a trip, or retarget the running one. Cheap to call every tick with a moving goal: a
+ *   goal that moved less than [Options.retargetDistance] (or its radius) from the one the route was planned for keeps
+ *   the route; a larger move replans at most every [Options.minReplanTicks] ticks, never with a plan request in flight
+ *   and never with a clicked teleport in the air. A route that ended, failed or fell replans at once.
+ * - [tick] every client tick while the bot runs, also between trips: the shared [WorldSnapshot] fills around the player.
+ * - [cancel] ends a trip; [reset] also forgets edge bans and the snapshot (bot start, bot stop, world change).
+ *
+ * Teleports need an AOTV in the hotbar ([AotvItems]: ranges, Etherwarp, mana costs); without one, or with
+ * `allowTeleports` off, the trip walks. Before a teleport the executor selects the AOTV's hotbar slot (a genuine hotbar
+ * key); selecting the bot's own item again is the bot's job. The bot owns the inputs while it runs
+ * ([de.xclipsen.ircbridge.automation.AutomationControl.acquire], [MovementInput.activate]) and sets
+ * [HumanRotation.speedFactor] to its [Options.lookSpeed]. An arrival leaves the camera to the bot (it turns to its
+ * mob next); [cancel] and a failure clear the camera target. Traces go to [sink]: the `PLAN#` lines, the executor's
+ * WALK / AIM / TP lines and the trip's own `TRIP` lines.
+ */
+internal class TravelTrip(
+	private val sink: AutomationDebug.Sink,
+	/** Crosshair checks of the AOTV clicks (by default no entity and no interactable block may take the click). */
+	private val guard: AotvClickGuard = AotvClickGuard(),
+) {
+	enum class Status { IDLE, RUNNING, ARRIVED, FAILED }
+
+	/** How the trips plan and how they follow a moving goal; read for every plan request. */
+	class Options(
+		/** Etherwarps (the AOTV needs Etherwarp) and instant transmissions, when the trip may teleport at all. */
+		val allowEther: Boolean = true,
+		val allowAotv: Boolean = true,
+		/** Mana kept back for the bot's own use: spending into it is priced like waiting for it. */
+		val manaReserve: Int = 0,
+		/** Planner search budget: 60–100 ms suit short moves; the default suits a trip across the island. */
+		val budgetMs: Long = TravelPlanRequest.DEFAULT_BUDGET_MS,
+		/** Heuristic weight: higher plans faster and less optimally (3 suits rough goals). */
+		val heuristicWeight: Double = TravelPlanRequest.DEFAULT_HEURISTIC_WEIGHT,
+		/** Ticks added to every teleport (the bot swaps away from its weapon and back), see [TravelPlanRequest.teleportSurchargeTicks]. */
+		val teleportSurchargeTicks: Double = 0.0,
+		/** Route variation 0..1 ([RouteNoise]); 0 takes the cheapest route. */
+		val routeVariation: Double = 0.0,
+		/** The bot's look speed, as set on HumanRotation: the planner prices camera turns with it. */
+		val lookSpeed: Double = 1.0,
+		/** Cells the routes treat as solid (mobs to walk around); copied for every plan request. */
+		val blocked: LongOpenHashSet = LongOpenHashSet(),
+		/** Columns no route may stand in or land on. */
+		val noGo: NoGoColumns = NoGoColumns.NONE,
+		/** A goal that moved less than this (or less than its radius) keeps the running route. */
+		val retargetDistance: Double = DEFAULT_RETARGET_DISTANCE,
+		/** Least ticks between the plan requests of a moved goal or of a new trip. */
+		val minReplanTicks: Int = DEFAULT_MIN_REPLAN_TICKS,
+		/** Failed routes (a stalled walk, an aim that keeps failing, a landing off the plan) before a trip fails. */
+		val maxReplans: Int = DEFAULT_MAX_REPLANS,
+	)
+
+	/** The bot's options; set before [goTo]. */
+	var options = Options()
+
+	var status = Status.IDLE
+		private set
+
+	/** Why the last trip failed, or "". */
+	var failure = ""
+		private set
+
+	val active: Boolean
+		get() = status == Status.RUNNING
+
+	/** Teleport clicks and falls of the current (or last) trip. */
+	var teleports = 0
+		private set
+	var falls = 0
+		private set
+
+	/** Ticks the current (or last) trip has run. */
+	val ticks: Int
+		get() = ((if (status == Status.RUNNING) HotbarSwapGuard.currentTick() else endTick) - startTick).toInt()
+
+	private var label = ""
+	private var goalKind = TravelGoal.Kind.NEAR
+	private var goalX = 0.0
+	private var goalY = 0.0
+	private var goalZ = 0.0
+	private var radius = 0.0
+	private var teleportsAllowed = true
+	/** The goal the running route (or the plan in flight) was requested for. */
+	private var plannedX = 0.0
+	private var plannedY = 0.0
+	private var plannedZ = 0.0
+	private var retargetPending = false
+	private var needsPlan = false
+	/** The next plan request skips the throttle (the route ended, failed or fell). */
+	private var urgentPlan = false
+	private var lastRequestTick = Long.MIN_VALUE / 2
+	private var phaseTicks = 0
+	private var startTick = 0L
+	private var endTick = 0L
+	private var replans = 0
+	/** Plans in a row without a route; a plan with one resets it. */
+	private var planFailures = 0
+	/** A fall ended the route: the next plan waits until the feet stand. */
+	private var awaitingLanding = false
+	private var bestDistance = Double.MAX_VALUE
+	private var progressTick = 0L
+
+	private val host: TravelExecutor.Host = object : TravelExecutor.Host {
+		override val phaseTicks: Int
+			get() = this@TravelTrip.phaseTicks
+
+		override val clock: Int
+			get() = HotbarSwapGuard.currentTick().toInt()
+
+		override fun stateText(): String = "${status.name.lowercase(Locale.ROOT)}/${mover.phase}"
+
+		override fun onPhase(phase: TravelExecutor.Phase, reason: String) {
+			log { "TRIP ${mover.phase} -> $phase after ${this@TravelTrip.phaseTicks}t ($reason)" }
+			this@TravelTrip.phaseTicks = 0
+			if (phase != TravelExecutor.Phase.TELEPORT_PREPARE) mover.waitingForMana = false
+			mover.syncPhase(phase)
+		}
+
+		override fun onEnd(end: TravelExecutor.End, reason: String) = routeEnded(end, reason)
+
+		override fun onPlanReceived(plan: TravelPlan, request: TravelPlanRequest) {
+			if (plan.steps.isNotEmpty()) planFailures = 0
+		}
+
+		override fun clickSafe(client: Minecraft, player: LocalPlayer, intent: String): Boolean {
+			val blocked = guard.blocker(client, player) ?: return true
+			if (sink.enabled && sink.isDue("tripGuard", GUARD_LOG_TICKS)) sink.writeThrottled("tripGuard", GUARD_LOG_TICKS, "GUARD $intent click blocked: $blocked")
+			return false
+		}
+
+		override val clickGuard: (HitResult?) -> String?
+			get() = guard.guard
+
+		override fun onTeleportClick(
+			player: LocalPlayer, aotv: AotvItems.Aotv, step: TravelStep, ether: Boolean, yaw: Float, pitch: Float, final: Boolean,
+			manaBefore: Int, expected: DoubleArray,
+		) {
+			teleports++
+		}
+
+		override fun fallingText(player: LocalPlayer): String? {
+			if (standing(player)) return null
+			val fall = player.fallDistance
+			return if (fall > FALL_DISTANCE) "falling (fall distance ${AutomationDebug.d2(fall)})" else null
+		}
+	}
+
+	private val mover: TravelExecutor = TravelExecutor(host, sink)
+
+	/** Goes to within [radius] blocks of [x]/[y]/[z] (feet); see the class comment. False for an invalid goal. */
+	fun goTo(player: LocalPlayer, x: Double, y: Double, z: Double, radius: Double, allowTeleports: Boolean, label: String): Boolean =
+		start(player, TravelGoal.Kind.NEAR, x, y, z, radius, allowTeleports, label)
+
+	/** Goes to within [radius] blocks horizontally of [x]/[z], at any height. */
+	fun goToColumn(player: LocalPlayer, x: Double, z: Double, radius: Double, allowTeleports: Boolean, label: String): Boolean =
+		start(player, TravelGoal.Kind.NEAR_COLUMN, x, player.y, z, radius, allowTeleports, label)
+
+	/** One client tick; call it every tick while the bot runs. */
+	fun tick(client: Minecraft, player: LocalPlayer): Status {
+		val level = client.level ?: return status
+		WorldSnapshot.tick(level, player.x, player.z)
+		if (Autostep.sample(player.maxUpStep().toDouble(), player.lastSentInput.shift())) {
+			log { "AUTOSTEP ${if (Autostep.available) "on" else "off"}: step height ${AutomationDebug.d2(player.maxUpStep().toDouble())}" }
+		}
+		if (status != Status.RUNNING) return status
+		phaseTicks++
+		val now = HotbarSwapGuard.currentTick()
+		// A clicked teleport is always awaited: its landing decides what comes next.
+		if (mover.phase != TravelExecutor.Phase.TELEPORT_WAIT) {
+			if (awaitingLanding) {
+				if (!standing(player)) return status
+				awaitingLanding = false
+			}
+			if (reached(player)) {
+				arrive(player)
+				return status
+			}
+			if (!watchProgress(player, now)) return status
+			if (retargetPending && mover.phase != TravelExecutor.Phase.PLANNING &&
+				(mover.phase == TravelExecutor.Phase.IDLE || now - lastRequestTick >= options.minReplanTicks)
+			) {
+				if (mover.phase != TravelExecutor.Phase.IDLE) {
+					log { "TRIP route dropped in ${mover.phase} after ${phaseTicks}t: the goal moved to ${goalText()}" }
+					stopRoute()
+				}
+				retargetPending = false
+				needsPlan = true
+			}
+			if (mover.phase == TravelExecutor.Phase.IDLE) {
+				if (needsPlan && (urgentPlan || now - lastRequestTick >= options.minReplanTicks)) request(player)
+				return status
+			}
+		}
+		mover.tick(client, player)
+		return status
+	}
+
+	/** Ends the running trip (status IDLE): its route, plan request, keys and camera target are dropped. */
+	fun cancel(reason: String) {
+		if (status == Status.RUNNING) {
+			log { "TRIP cancelled: $label: $reason after ${ticks}t" }
+			endTick = HotbarSwapGuard.currentTick()
+			HumanRotation.clear()
+		}
+		stopRoute()
+		status = Status.IDLE
+		failure = ""
+	}
+
+	/** [cancel], and forgets edge bans, failures and the shared world snapshot (bot start, bot stop, world change). */
+	fun reset(reason: String) {
+		cancel(reason)
+		mover.clearEdgeBans()
+		mover.teleportFailures = 0
+		lastRequestTick = Long.MIN_VALUE / 2
+		WorldSnapshot.clear()
+		Autostep.reset()
+	}
+
+	/** Draws the running route (cached geometry only); call it from the bot's world render callback. */
+	fun render(context: LevelRenderContext) {
+		if (status == Status.RUNNING) PathRenderer.render(context)
+	}
+
+	fun statusLine(): String =
+		"trip=${status.name.lowercase(Locale.ROOT)}${if (failure.isNotEmpty()) " ($failure)" else ""}, label=${label.ifEmpty { "none" }}, " +
+			"goal=${goalText()}, phase=${mover.phase.name.lowercase(Locale.ROOT)}, ${mover.planStatus()}, teleports=$teleports, falls=$falls, " +
+			"replans=$replans, tpFails=${mover.teleportFailures}, waitingMana=${mover.waitingForMana}, bannedEdges=${mover.bannedEdgeCount}"
+
+	private fun start(
+		player: LocalPlayer, kind: TravelGoal.Kind, x: Double, y: Double, z: Double, radius: Double, allowTeleports: Boolean, label: String,
+	): Boolean {
+		if (!x.isFinite() || !y.isFinite() || !z.isFinite() || !radius.isFinite() || radius < 0.0) return false
+		val r = radius.coerceAtMost(MAX_RADIUS)
+		val now = HotbarSwapGuard.currentTick()
+		if (status == Status.RUNNING && kind == goalKind && allowTeleports == teleportsAllowed) {
+			setGoal(x, y, z, r, label)
+			if (!retargetPending && !keepsRoute(kind, plannedX, plannedY, plannedZ, x, y, z, r, options.retargetDistance)) {
+				retargetPending = true
+				bestDistance = Double.MAX_VALUE
+				progressTick = now
+				log { "TRIP goal of $label moved to ${goalText()}: replanning" }
+			}
+			return true
+		}
+		// Standing there already: no new trip, no trace (a bot may call this every tick).
+		if (status == Status.ARRIVED && kind == goalKind && within(kind, x, y, z, r, player.x, player.y, player.z)) {
+			setGoal(x, y, z, r, label)
+			return true
+		}
+		if (status == Status.RUNNING) stopRoute()
+		goalKind = kind
+		setGoal(x, y, z, r, label)
+		teleportsAllowed = allowTeleports
+		status = Status.RUNNING
+		failure = ""
+		replans = 0
+		planFailures = 0
+		teleports = 0
+		falls = 0
+		startTick = now
+		phaseTicks = 0
+		bestDistance = Double.MAX_VALUE
+		progressTick = now
+		retargetPending = false
+		awaitingLanding = false
+		mover.teleportFailures = 0
+		log {
+			"TRIP start: $label from ${AutomationDebug.xyz(player.x, player.y, player.z)} to ${goalText()} " +
+				"teleports=${if (allowTeleports) "on" else "off"} aotv=${AotvItems.findAotv(player)?.let { "slot${it.slot + 1}" } ?: "none"}"
+		}
+		if (reached(player)) {
+			arrive(player)
+			return true
+		}
+		needsPlan = true
+		urgentPlan = false
+		if (now - lastRequestTick >= options.minReplanTicks) request(player)
+		return true
+	}
+
+	private fun setGoal(x: Double, y: Double, z: Double, radius: Double, label: String) {
+		goalX = x
+		goalY = y
+		goalZ = z
+		this.radius = radius
+		this.label = label
+	}
+
+	private fun request(player: LocalPlayer) {
+		needsPlan = false
+		urgentPlan = false
+		lastRequestTick = HotbarSwapGuard.currentTick()
+		plannedX = goalX
+		plannedY = goalY
+		plannedZ = goalZ
+		// Without an AOTV in the hotbar, or with teleports off, the route only walks.
+		val aotv = if (teleportsAllowed) AotvItems.findAotv(player) else null
+		val goal = TravelGoal(goalKind, Mth.floor(goalX), Mth.floor(goalY), Mth.floor(goalZ), radius)
+		val trip = options
+		mover.requestPlan(
+			player, aotv, goal, label,
+			TravelExecutor.Options(
+				allowEther = trip.allowEther,
+				allowAotv = trip.allowAotv,
+				budgetMs = trip.budgetMs,
+				heuristicWeight = trip.heuristicWeight,
+				manaReserve = trip.manaReserve,
+				routeVariation = trip.routeVariation,
+				lookSpeed = trip.lookSpeed,
+				blocked = LongOpenHashSet(trip.blocked),
+				noGo = trip.noGo,
+				teleportSurchargeTicks = trip.teleportSurchargeTicks,
+			),
+		)
+	}
+
+	/** The executor handed back: plan again, or end the trip. */
+	private fun routeEnded(end: TravelExecutor.End, reason: String) {
+		log { "TRIP ${mover.phase} -> IDLE after ${phaseTicks}t ($end: $reason)" }
+		// The carried sneak goes with the phase ([TravelExecutor.syncPhase]); a fall also forgets the hop, as the
+		// Hideonleaf fall guard does.
+		mover.syncPhase(TravelExecutor.Phase.IDLE)
+		mover.dropRoute(forgetStep = end == TravelExecutor.End.FALLING)
+		mover.waitingForMana = false
+		phaseTicks = 0
+		MovementInput.releaseMovement()
+		if (status != Status.RUNNING) return
+		when (end) {
+			TravelExecutor.End.ROUTE_DONE, TravelExecutor.End.FINAL_LANDED -> planAgain()
+			TravelExecutor.End.REPLAN, TravelExecutor.End.NO_AOTV -> failedRoute(reason)
+			TravelExecutor.End.TELEPORT_FAILED ->
+				if (mover.teleportFailures >= MAX_TELEPORT_FAILURES) fail("repeated teleport failures") else failedRoute(reason)
+			TravelExecutor.End.PLAN_FAILED -> if (++planFailures >= MAX_PLAN_FAILURES) fail("planning failed: $reason") else planAgain()
+			TravelExecutor.End.PLANNER_UNAVAILABLE -> fail(reason)
+			TravelExecutor.End.FALLING -> {
+				falls++
+				awaitingLanding = true
+				planAgain()
+			}
+		}
+	}
+
+	private fun failedRoute(reason: String) {
+		if (++replans > options.maxReplans) fail("$reason (after ${replans - 1} replans)") else planAgain()
+	}
+
+	private fun planAgain() {
+		needsPlan = true
+		urgentPlan = true
+	}
+
+	/**
+	 * The no-progress watchdog: without a block gained on the goal for [NO_PROGRESS_TICKS] (mana waits pause it) the
+	 * trip fails. False when it did.
+	 */
+	private fun watchProgress(player: LocalPlayer, now: Long): Boolean {
+		val distance = distance(goalKind, goalX, goalY, goalZ, player.x, player.y, player.z)
+		if (distance < bestDistance - PROGRESS_BLOCKS || mover.waitingForMana) {
+			if (distance < bestDistance) bestDistance = distance
+			progressTick = now
+			return true
+		}
+		if (now - progressTick <= NO_PROGRESS_TICKS) return true
+		fail("no progress for ${NO_PROGRESS_TICKS / 20} s (${AutomationDebug.d2(distance)} from the goal)")
+		return false
+	}
+
+	/** Within the radius by the exact feet, or by the planner's own goal test on the feet cell (no empty plan for it). */
+	private fun reached(player: LocalPlayer): Boolean {
+		if (within(goalKind, goalX, goalY, goalZ, radius, player.x, player.y, player.z)) return true
+		val cell = PlayerMotion.feetCell(player)
+		return cellWithin(
+			goalKind, Mth.floor(goalX), Mth.floor(goalY), Mth.floor(goalZ), radius, BlockPos.getX(cell), BlockPos.getY(cell), BlockPos.getZ(cell),
+		)
+	}
+
+	private fun arrive(player: LocalPlayer) {
+		endTick = HotbarSwapGuard.currentTick()
+		log {
+			"TRIP arrived: $label at ${AutomationDebug.xyz(player.x, player.y, player.z)} after ${ticks}t " +
+				"($teleports teleports, $falls falls, $replans replans)"
+		}
+		stopRoute()
+		status = Status.ARRIVED
+	}
+
+	private fun fail(reason: String) {
+		endTick = HotbarSwapGuard.currentTick()
+		log { "TRIP failed: $label: $reason after ${ticks}t ($teleports teleports, $falls falls, $replans replans)" }
+		HumanRotation.clear()
+		stopRoute()
+		failure = reason
+		status = Status.FAILED
+	}
+
+	/** Drops the route, the plan request and the movement keys; the executor goes idle. */
+	private fun stopRoute() {
+		mover.cancelRequest()
+		mover.dropRoute(forgetStep = true)
+		mover.syncPhase(TravelExecutor.Phase.IDLE)
+		mover.waitingForMana = false
+		MovementInput.releaseMovement()
+		phaseTicks = 0
+		needsPlan = false
+		urgentPlan = false
+		retargetPending = false
+		awaitingLanding = false
+	}
+
+	private fun standing(player: LocalPlayer): Boolean =
+		player.onGround() || player.isInWater || player.isInLava || player.onClimbable() || player.isPassenger || player.abilities.flying
+
+	private fun goalText(): String =
+		"${if (goalKind == TravelGoal.Kind.NEAR_COLUMN) "column " else ""}${AutomationDebug.xyz(goalX, goalY, goalZ)} r=${AutomationDebug.d2(radius)}"
+
+	private inline fun log(message: () -> String) {
+		if (sink.enabled) sink.write(message())
+	}
+
+	companion object {
+		const val DEFAULT_RETARGET_DISTANCE = 1.5
+		const val DEFAULT_MIN_REPLAN_TICKS = 10
+		const val DEFAULT_MAX_REPLANS = 8
+		/** A short-move search budget (ms) for [Options.budgetMs]. */
+		const val SHORT_BUDGET_MS = 80L
+		/** Teleports in a row that did not move the player before the trip fails. */
+		private const val MAX_TELEPORT_FAILURES = 3
+		/** Plans in a row without a route ("no path", planner timeout) before the trip fails. */
+		private const val MAX_PLAN_FAILURES = 3
+		private const val MAX_RADIUS = 64.0
+		/** A trip fails without gaining [PROGRESS_BLOCKS] on its goal for this long. */
+		private const val NO_PROGRESS_TICKS = 15 * 20
+		private const val PROGRESS_BLOCKS = 1.0
+		/** Still airborne after a teleport with more fall than this: a fall, not a landing. */
+		private const val FALL_DISTANCE = 3.0
+		private const val GUARD_LOG_TICKS = 10
+
+		/** Distance of the feet at [x]/[y]/[z] from the goal point (horizontal for [TravelGoal.Kind.NEAR_COLUMN]). */
+		fun distance(kind: TravelGoal.Kind, goalX: Double, goalY: Double, goalZ: Double, x: Double, y: Double, z: Double): Double {
+			val dx = x - goalX
+			val dy = if (kind == TravelGoal.Kind.NEAR_COLUMN) 0.0 else y - goalY
+			val dz = z - goalZ
+			return sqrt(dx * dx + dy * dy + dz * dz)
+		}
+
+		/** The feet at [x]/[y]/[z] are within [radius] of the goal point. */
+		fun within(kind: TravelGoal.Kind, goalX: Double, goalY: Double, goalZ: Double, radius: Double, x: Double, y: Double, z: Double): Boolean =
+			distance(kind, goalX, goalY, goalZ, x, y, z) <= radius
+
+		/** The planner's goal test ([RouteSearch]): feet cell [cellX]/[cellY]/[cellZ] within [radius] of goal block [goalX]/[goalY]/[goalZ]. */
+		fun cellWithin(kind: TravelGoal.Kind, goalX: Int, goalY: Int, goalZ: Int, radius: Double, cellX: Int, cellY: Int, cellZ: Int): Boolean {
+			val dx = (cellX - goalX).toDouble()
+			val dy = if (kind == TravelGoal.Kind.NEAR_COLUMN) 0.0 else (cellY - goalY).toDouble()
+			val dz = (cellZ - goalZ).toDouble()
+			return sqrt(dx * dx + dy * dy + dz * dz) <= radius
+		}
+
+		/** A goal that moved from the planned [fromX]/[fromY]/[fromZ] to [toX]/[toY]/[toZ] keeps the running route. */
+		fun keepsRoute(
+			kind: TravelGoal.Kind, fromX: Double, fromY: Double, fromZ: Double, toX: Double, toY: Double, toZ: Double, radius: Double,
+			retargetDistance: Double,
+		): Boolean = distance(kind, fromX, fromY, fromZ, toX, toY, toZ) <= max(radius, retargetDistance)
+	}
+}

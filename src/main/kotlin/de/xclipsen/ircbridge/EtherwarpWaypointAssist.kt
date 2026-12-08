@@ -2,12 +2,11 @@ package de.xclipsen.ircbridge
 
 import de.xclipsen.ircbridge.automation.AotvItems
 import de.xclipsen.ircbridge.automation.AotvNoInteract
+import de.xclipsen.ircbridge.automation.AutomationControl
 import de.xclipsen.ircbridge.automation.AutomationInput
 import de.xclipsen.ircbridge.automation.EtherwarpRays
 import de.xclipsen.ircbridge.automation.HumanRotation
 import de.xclipsen.ircbridge.automation.WarpBlocks
-import de.xclipsen.ircbridge.hideonleaf.HideonleafBot
-import de.xclipsen.ircbridge.hideonleaf.HideonleafStopCause
 import net.minecraft.ChatFormatting
 import net.minecraft.client.Minecraft
 import net.minecraft.client.player.LocalPlayer
@@ -24,7 +23,8 @@ import kotlin.math.ceil
  * clicks the use key. After the landing it advances the route and swaps back to the previous slot. No packet is
  * modified or spoofed: vanilla sends the slot, sneak, rotation and use packets from these genuine inputs.
  *
- * A running Hideonleaf bot is stopped first and stays stopped. The mouse is locked from the press until the click.
+ * A running bot (the Hideonleaf bot, [AutomationControl]) is stopped first and stays stopped. The mouse is locked from
+ * the press until the click.
  */
 object EtherwarpWaypointAssist {
 	private val LOGGER = LoggerFactory.getLogger("xclipsen_mod/etherwarp")
@@ -98,9 +98,9 @@ object EtherwarpWaypointAssist {
 			feedback("No Aspect of the Void with Etherwarp in your hotbar.")
 			return
 		}
-		if (HideonleafBot.isRunning) {
-			HideonleafBot.stop("paused by the etherwarp waypoint keybind", HideonleafStopCause.USER)
-			feedback("Hideonleaf bot paused for the etherwarp; start it again when you want.", ChatFormatting.YELLOW)
+		AutomationControl.owner?.let { owner ->
+			owner.yieldTo("paused by the etherwarp waypoint keybind")
+			feedback("${owner.displayName} paused for the etherwarp; start it again when you want.", ChatFormatting.YELLOW)
 		}
 		target = next
 		targetCell = BlockPos.asLong(next.x, next.y, next.z)

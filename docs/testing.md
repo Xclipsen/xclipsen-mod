@@ -182,7 +182,7 @@ lines starting with `E2E:` show the link and each agreed match.
 `scripts/sim-autotest.sh` runs a bot unattended in the testmod's fake Hypixel: the Hideonleaf bot on Galatea, or the
 Spot Farming bot and the travel legs in the Hub with simulated Crypt and Golden Ghouls. Worlds, scenarios, settings,
 the ghoul spots and the travel legs are described in [simulation.md](simulation.md); the Hideonleaf planner and its
-benchmark in [hideonleaf-planner.md](hideonleaf-planner.md).
+benchmark in [travel-planner.md](travel-planner.md).
 
 Every run ends with one performance line of the client, measured only while the scenario runs:
 

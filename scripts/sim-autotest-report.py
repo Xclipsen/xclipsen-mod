@@ -5,7 +5,7 @@
     scripts/sim-autotest-report.py --json LOG ...        # one JSON object per log (for comparisons)
 
 Each log is reported on its own; with several logs a mean +- standard deviation line per metric follows.
-Hideonleaf runs ([AutoTest] and [HLDBG] lines, docs/hideonleaf-planner.md) report as they always did; the hub
+Hideonleaf runs ([AutoTest] and [HLDBG] lines, docs/travel-planner.md) report as they always did; the hub
 scenarios add their own sections when their lines are present: Spot Farming runs ([SpotFarm] lines,
 docs/spot-farming.md), travel legs ([AutoTest] LEG lines) and the ghoul simulation ([MobSim] lines). See
 docs/simulation.md.

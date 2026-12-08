@@ -33,7 +33,7 @@ with the Hideonleaf bot.
 
 | Part | Package / files | What |
 |---|---|---|
-| Travel layer | `automation/travel` | The pathfinder extracted from the Hideonleaf bot: planner (A* over standing cells with walk, etherwarp and instant-transmission edges, `docs/hideonleaf-planner.md`) and the executor that runs a plan tick by tick, plus input ownership for the mixins. Used by both bots. |
+| Travel layer | `automation/travel` | The pathfinder extracted from the Hideonleaf bot: planner (A* over standing cells with walk, etherwarp and instant-transmission edges, `docs/travel-planner.md`) and the executor that runs a plan tick by tick, plus input ownership for the mixins. Used by both bots. |
 | Spot Farming | `spotfarm` | Mob rules and matching, spots, target choice, the bot's state machine, settings, ClickGUI, HUD, commands. |
 | Freecam picker | `freecam` | Client-only freecam that picks the two corners of a box; the player stays where it is ([freecam-picker.md](freecam-picker.md)). |
 | Loot and profit | `loot` | Coins from the purse, drops (RARE DROP, sacks, inventory), shared Bazaar/AH prices, tallies per session / spot / lifetime, generalized from the Hideonleaf profit tracker (PR #30) ([loot-tracking.md](loot-tracking.md)). |

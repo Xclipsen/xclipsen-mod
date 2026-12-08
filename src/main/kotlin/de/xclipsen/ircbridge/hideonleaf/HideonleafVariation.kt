@@ -1,6 +1,6 @@
 package de.xclipsen.ircbridge.hideonleaf
 
-import it.unimi.dsi.fastutil.HashCommon
+import de.xclipsen.ircbridge.automation.travel.RouteNoise
 import java.util.Random
 import kotlin.math.abs
 import kotlin.math.exp
@@ -8,8 +8,8 @@ import kotlin.math.max
 
 /**
  * How far the Hideonleaf macro strays from its best choices ([HideonleafMacroOptions.variation], 0..1): a weighted pick
- * among near-best options, the planner's per-plan route noise, a jitter of the scouting vantage and a short decision
- * pause. Pure and allocation-free (the planner thread uses the route noise). Variation only reorders or weights choices
+ * among near-best options, the planner's per-plan route noise ([RouteNoise], fed through the plan request), a jitter of
+ * the scouting vantage and a short decision pause. Pure and allocation-free. Variation only reorders or weights choices
  * that already passed every check, and variation 0 reproduces the plain best choice without drawing a random number.
  */
 internal object HideonleafVariation {
@@ -19,7 +19,7 @@ internal object HideonleafVariation {
 	/** The macro's variation clamped to 0..1 (NaN counts as 0); read on the client thread whenever a choice is made. */
 	fun current(): Double = clamp(HideonleafMacroOptions.variation.toDouble())
 
-	fun clamp(variation: Double): Double = if (variation.isNaN()) 0.0 else variation.coerceIn(0.0, 1.0)
+	fun clamp(variation: Double): Double = RouteNoise.clamp(variation)
 
 	// ── Weighted pick among near-best options ─────────────────────────
 
@@ -65,26 +65,6 @@ internal object HideonleafVariation {
 
 	private fun scale(bestScore: Double): Double = max(abs(bestScore), MIN_SCALE)
 
-	// ── Route noise of the planner ────────────────────────────────────
-
-	/** Uniform noise in [0, 1) for [key] under [seed]: the same pair always gives the same value. */
-	fun unit(key: Long, seed: Long): Double = (HashCommon.mix(key xor seed) ushr 11) * UNIT_DOUBLE
-
-	/**
-	 * Share of a teleport's base cost a search may add as route noise: the fixed [BASE_ROUTE_NOISE] (near-equal routes
-	 * already alternated between searches before the variation existed) plus [variationNoiseShare].
-	 */
-	fun routeNoiseShare(variation: Double): Double = BASE_ROUTE_NOISE + variationNoiseShare(variation)
-
-	/** The part of [routeNoiseShare] that comes from the variation: up to [VARIATION_ROUTE_NOISE], 0 at variation 0. */
-	fun variationNoiseShare(variation: Double): Double = clamp(variation) * VARIATION_ROUTE_NOISE
-
-	/**
-	 * Noise ticks for the landing [key] of one search ([seed]): in [0, base · share), so the edge costs base · (1 + share
-	 * · u) with u in [0, 1). Never negative, so the planner's lower-bound heuristic stays admissible.
-	 */
-	fun routeNoise(key: Long, seed: Long, base: Double, share: Double): Double = base * share * unit(key, seed)
-
 	// ── Scouting ──────────────────────────────────────────────────────
 
 	/** Score noise of a scouting vantage (blocks of height; distance costs half a block per block): 2 at 0.5. */
@@ -111,13 +91,9 @@ internal object HideonleafVariation {
 	const val TEMPERATURE_SHARE = 0.16
 	/** Smallest score the relative margin and temperature are taken of (a best score near 0 leaves no room to vary). */
 	private const val MIN_SCALE = 1.0
-	/** Route noise share the planner always adds, and the extra share at variation 1 (0.20 in total at 0.5). */
-	const val BASE_ROUTE_NOISE = 0.08
-	const val VARIATION_ROUTE_NOISE = 0.24
 	/** Decision pause at variation 1: chance and longest pause. */
 	const val PAUSE_CHANCE = 0.6
 	const val PAUSE_MAX_MS = 800.0
 	/** Scouting vantage score noise at variation 1. */
 	const val SCOUT_VANTAGE_JITTER = 4.0
-	private const val UNIT_DOUBLE = 1.0 / (1L shl 53)
 }
