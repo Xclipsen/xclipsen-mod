@@ -82,9 +82,11 @@ internal class RouteSearch(
 	private val manaAware = request.manaAware
 	private val manaCap = if (request.maxMana > 0) request.maxMana.toDouble() else Double.MAX_VALUE
 	private val aotvMana = request.transmissionManaCost * TravelPlanRequest.MANA_TICKS
+	/** The host's extra ticks per teleport ([TravelPlanRequest.teleportSurchargeTicks]; 0 for the Hideonleaf bot). */
+	private val teleportSurcharge = request.teleportSurchargeTicks
 
 	/** The final etherwarp onto the goal at its cheapest: click, teleport, flat mana price (the pre-turn hides the aim). */
-	private val finalShot = ETHER_CLICK + TELEPORT_LATENCY + GROUND + etherMana
+	private val finalShot = ETHER_CLICK + TELEPORT_LATENCY + GROUND + etherMana + teleportSurcharge
 
 	private val cameraKnown = !request.cameraYaw.isNaN() && !request.cameraPitch.isNaN()
 	/** Camera turns take 1 / look speed as long ([TravelPlanRequest.lookSpeed] time-scales the whole turn). */
@@ -94,14 +96,15 @@ internal class RouteSearch(
 
 	/**
 	 * Heuristic ticks per block of remaining distance ([hopBound]): the cheapest hop over its farthest feet-to-feet
-	 * reach (etherwarp when allowed, else transmission), times the heuristic weight. The variation's route noise raises
-	 * every hop by half its share on average; the rate rises with it, so the search is as greedy at every variation as
-	 * at 0 (otherwise the noise would lower the effective weight and the search would expand more).
+	 * reach (etherwarp when allowed, else transmission; a walk-only search walks every block), times the heuristic
+	 * weight. The variation's route noise raises every hop by half its share on average; the rate rises with it, so the
+	 * search is as greedy at every variation as at 0 (otherwise the noise would lower the effective weight and the
+	 * search would expand more).
 	 */
-	private val hopRate = weight * noiseCompensation(request.routeVariation) * if (allowEther) {
-		request.etherwarpCost / (request.etherRange + ETHER_REACH_SLACK)
-	} else {
-		request.transmissionCost / (request.aotvRange + AOTV_REACH_SLACK)
+	private val hopRate = weight * noiseCompensation(request.routeVariation) * when {
+		allowEther -> (request.etherwarpCost + teleportSurcharge) / (request.etherRange + ETHER_REACH_SLACK)
+		allowAotv -> (request.transmissionCost + teleportSurcharge) / (request.aotvRange + AOTV_REACH_SLACK)
+		else -> walkPerBlock
 	}
 
 	/** Verified vantage cells (packed) and their feet positions; see [findVantages]. */
@@ -930,7 +933,7 @@ internal class RouteSearch(
 		etherOffers[node]++
 		val extra = manaSurcharge(node, request.etherwarpManaCost)
 		val cost = aimDelay(node, rayYaw, rayPitch, ether = true, final = false) + ETHER_CLICK + TELEPORT_LATENCY + GROUND + etherMana +
-			routeNoise(cell, request.etherwarpCost) + extra
+			routeNoise(cell, request.etherwarpCost) + extra + teleportSurcharge
 		relax(node, cell, false, cost, ETHER_KIND, hit, rayYaw, rayPitch, request.etherwarpManaCost, extra, verifiedEdge = false)
 	}
 
@@ -990,7 +993,7 @@ internal class RouteSearch(
 			if (TravelRays.besideSwimLid(cells, lx, ly, lz)) continue
 			val fall = predicted[1] - TravelRays.feetY(cells, lx, ly, lz)
 			val cost = aimDelay(node, aotvFanYaw[i], aotvFanPitch[i], ether = false, final = false) + AOTV_CLICK + TELEPORT_LATENCY +
-				TravelTiming.fallTicks(fall) + GROUND + aotvMana + routeNoise(cell, request.transmissionCost) + extra
+				TravelTiming.fallTicks(fall) + GROUND + aotvMana + routeNoise(cell, request.transmissionCost) + extra + teleportSurcharge
 			val landed = relax(
 				node, cell, false, cost, AOTV_KIND, EtherwarpRays.NONE, aotvFanYaw[i], aotvFanPitch[i], request.transmissionManaCost, extra,
 				verifiedEdge = true,

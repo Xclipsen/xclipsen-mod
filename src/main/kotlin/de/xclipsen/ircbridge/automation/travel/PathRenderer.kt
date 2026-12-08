@@ -9,7 +9,10 @@ import net.minecraft.client.render.XclipsenRenderLayers
 import net.minecraft.core.BlockPos
 import net.minecraft.world.phys.AABB
 
-/** Draws the current plan; geometry is built once per plan so the frame callback only replays floats. */
+/**
+ * Draws the running plan of the bot that drives the player (one at a time, [de.xclipsen.ircbridge.automation.AutomationControl]);
+ * geometry is built once per plan so the frame callback only replays floats, without allocating.
+ */
 internal object PathRenderer {
 	private val geometryBuffers = XclipsenGeometryBuffers()
 	/** x0, y0, z0, x1, y1, z1, kind per segment. */
@@ -79,8 +82,10 @@ internal object PathRenderer {
 			offset += 7
 		}
 		val ether = KIND_COLORS[TravelStepKind.ETHER.ordinal]
-		for (box in targetBoxes) {
-			XclipsenWorldRenderUtils.drawBox(entry, consumer, box, ether[0], ether[1], ether[2], LINE_ALPHA, LINE_WIDTH)
+		// Indexed: no iterator per frame.
+		val boxes = targetBoxes
+		for (index in boxes.indices) {
+			XclipsenWorldRenderUtils.drawBox(entry, consumer, boxes[index], ether[0], ether[1], ether[2], LINE_ALPHA, LINE_WIDTH)
 		}
 		matrices.popPose()
 	}

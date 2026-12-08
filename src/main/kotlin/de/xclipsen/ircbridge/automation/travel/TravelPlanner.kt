@@ -99,8 +99,16 @@ internal class TravelPlanRequest(
 	val autostep: Boolean = false,
 	/** Columns no route may stand in or land on (the host's no-go zones). */
 	val noGo: NoGoColumns = NoGoColumns.NONE,
+	/**
+	 * Ticks added to the cost of every teleport (a host that first swaps away from the item in its hand and back), so a
+	 * teleport has to save more than that over walking. NaN and negative values count as 0, the most as
+	 * [MAX_TELEPORT_SURCHARGE_TICKS].
+	 */
+	teleportSurchargeTicks: Double = 0.0,
 ) {
 	val lookSpeed: Double = if (lookSpeed.isNaN()) 1.0 else lookSpeed.coerceIn(MIN_LOOK_SPEED, MAX_LOOK_SPEED)
+	val teleportSurchargeTicks: Double =
+		if (teleportSurchargeTicks.isNaN()) 0.0 else teleportSurchargeTicks.coerceIn(0.0, MAX_TELEPORT_SURCHARGE_TICKS)
 
 	/**
 	 * All planner costs are client ticks of wall-clock time ([TravelTiming]). A typical hop from a landing to the
@@ -138,6 +146,8 @@ internal class TravelPlanRequest(
 		const val MANA_TICKS = 0.04
 
 		private const val VANILLA_WALK_SPEED = 0.1
+
+		const val MAX_TELEPORT_SURCHARGE_TICKS = 200.0
 
 		/** Bounds of [lookSpeed], those of HumanRotation.speedFactor. */
 		private const val MIN_LOOK_SPEED = 0.25

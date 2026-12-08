@@ -69,6 +69,7 @@ class RouteSearchTest {
 		movementSpeed: Double = 0.35,
 		lookSpeed: Double = 1.0,
 		startY: Double = 101.0,
+		teleportSurchargeTicks: Double = 0.0,
 	) = TravelPlanRequest(
 		1L,
 		START,
@@ -93,6 +94,7 @@ class RouteSearchTest {
 		cameraPitch = cameraPitch,
 		movementSpeed = movementSpeed,
 		lookSpeed = lookSpeed,
+		teleportSurchargeTicks = teleportSurchargeTicks,
 	)
 
 	/**
@@ -310,6 +312,43 @@ class RouteSearchTest {
 			val landing = step.landing!!
 			assertEquals(3, landing.size)
 		}
+	}
+
+	@Test
+	fun `a teleport surcharge keeps short gains on foot`() {
+		// The same 40 blocks as above: four transmissions at 100 ticks extra each lose to the 140-tick walk.
+		val request = request(near(40, 0, 2.0), allowEther = false, movementSpeed = 0.1, teleportSurchargeTicks = 100.0)
+		val plan = TravelPlanner.plan(request, flat)
+		assertTrue(plan.complete, plan.note)
+		assertSafe(plan, flat, request)
+		assertTrue(plan.steps.all { it.kind == TravelStepKind.WALK }, "${plan.steps.map { it.kind }}")
+		// A far goal still teleports: the surcharge only prices the click.
+		val far = request(near(200, 0, 2.0), allowEther = true, movementSpeed = 0.1, teleportSurchargeTicks = 20.0)
+		assertTrue(TravelPlanner.plan(far, flat).steps.any { it.kind == TravelStepKind.ETHER })
+	}
+
+	@Test
+	fun `the teleport surcharge is never negative or unbounded`() {
+		assertEquals(0.0, request(near(5, 0), teleportSurchargeTicks = Double.NaN).teleportSurchargeTicks)
+		assertEquals(0.0, request(near(5, 0), teleportSurchargeTicks = -4.0).teleportSurchargeTicks)
+		assertEquals(12.5, request(near(5, 0), teleportSurchargeTicks = 12.5).teleportSurchargeTicks)
+		assertEquals(
+			TravelPlanRequest.MAX_TELEPORT_SURCHARGE_TICKS,
+			request(near(5, 0), teleportSurchargeTicks = Double.POSITIVE_INFINITY).teleportSurchargeTicks,
+		)
+	}
+
+	@Test
+	fun `a walk-only search walks the whole way and ends on the goal`() {
+		val request = request(near(60, 25, 2.0), allowEther = false, allowAotv = false)
+		val plan = TravelPlanner.plan(request, flat)
+		assertTrue(plan.complete, plan.note)
+		assertSafe(plan, flat, request)
+		assertTrue(plan.steps.all { it.kind == TravelStepKind.WALK })
+		val end = plan.steps.last().to
+		val dx = (BlockPos.getX(end) - 60).toDouble()
+		val dz = (BlockPos.getZ(end) - 25).toDouble()
+		assertTrue(sqrt(dx * dx + dz * dz) <= 2.0, "ended at ${BlockPos.of(end)}")
 	}
 
 	@Test
