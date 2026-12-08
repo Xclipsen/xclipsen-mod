@@ -172,12 +172,10 @@ Teleports are AOTV teleports the server performed, falls are landings after at l
 Other named points: `village` (-20, 71, -41) and every ghoul spot. All points were picked from the terrain with a walk
 flood fill from the landing (standable, reachable on foot) and live in `HubMap`.
 
-The farm bot lives in the main mod and is built in parallel, so `AutoTestHooks` finds it by the documented contract
-at runtime (`de.xclipsen.ircbridge.spotfarm.SpotFarmBot`, a Kotlin object; numbers are converted to the parameter
-types). Without it `spotfarm` logs `no farm bot hook` and only watches the sim (the camera turns to the nearest ghoul
-before each screenshot). Once it is merged, `AutoTestHooks.farmBot()` may return a direct implementation; the place
-where the farm run should enable the Spot Farming module and select the "Hub Crypt" template is marked `HOOK:` in
-`SpotFarmScenario`.
+The `spotfarm` run applies the "Hub Crypt" template once (`SpotFarmPresets.apply("crypt")`: the Ghoul rules, the crypt
+spot as the active Hub spot and the Spot Farming module on, saved in the run directory's config) and then drives
+`SpotFarmBot` directly through `AutoTestHooks.farmBot()`, restarting it like the Hideonleaf run when it stops on its
+own.
 
 ## Reports
 

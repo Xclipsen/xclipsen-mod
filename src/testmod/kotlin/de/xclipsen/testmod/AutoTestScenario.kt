@@ -6,9 +6,8 @@ import de.xclipsen.ircbridge.hideonleaf.HideonleafBot
 import de.xclipsen.ircbridge.hideonleaf.HideonleafMacroOptions
 import de.xclipsen.ircbridge.hideonleaf.HideonleafRunStats
 import de.xclipsen.ircbridge.hideonleaf.HideonleafStopCause
+import de.xclipsen.ircbridge.spotfarm.SpotFarmPresets
 import net.minecraft.client.Minecraft
-import net.minecraft.commands.arguments.EntityAnchorArgument
-import net.minecraft.world.entity.monster.zombie.Zombie
 import org.slf4j.LoggerFactory
 import java.util.Locale
 
@@ -116,10 +115,9 @@ object HideonleafScenario : AutoTestScenario {
 
 /**
  * The Spot Farming bot in the hub's Graveyard crypts against the sim's Crypt and Golden Ghouls ([MobSimulation]).
- * The bot itself logs `[SpotFarm]` lines (STATE, TARGET, KILL, STOP); this scenario adds the sim's view: ghoul kills,
- * the purse and the bot's running time. Without the bot ([AutoTestHooks.farmBot]) the run only watches the sim until
- * the time is up: spawns, nametags and screenshots still come out, and the camera turns to the nearest ghoul right
- * before each screenshot.
+ * The run applies the "Hub Crypt" template once (the Ghoul rules, the crypt spot as the active Hub spot, the module on;
+ * saved in the run directory's config). The bot itself logs `[SpotFarm]` lines (STATE, TARGET, KILL, STOP); this
+ * scenario adds the sim's view: ghoul kills, the purse and the bot's running time.
  */
 object SpotFarmScenario : AutoTestScenario {
 	private val LOGGER = LoggerFactory.getLogger("xclipsen_testmod/autotest")
@@ -127,13 +125,11 @@ object SpotFarmScenario : AutoTestScenario {
 	override val id = "spotfarm"
 	override val world = TestWorld.Kind.HUB
 
-	private var bot: FarmBotDriver? = null
-	private var hookChecked = false
+	private val bot: FarmBotDriver get() = AutoTestHooks.farmBot()
+	private var presetApplied = false
 	private var botTicks = 0
 	private var startPurse = -1L
 	private var playerId: java.util.UUID? = null
-
-	override val restartsBot: Boolean get() = bot != null
 
 	override fun start(client: Minecraft, reason: String, runTicks: Int) {
 		val player = client.player
@@ -141,21 +137,13 @@ object SpotFarmScenario : AutoTestScenario {
 			playerId = player.uuid
 			startPurse = SimSidebar.purse(player.uuid)
 		}
-		if (!hookChecked) {
-			hookChecked = true
-			bot = AutoTestHooks.farmBot()
-			if (bot == null) {
-				LOGGER.warn(
-					"[AutoTest] spotfarm: no farm bot hook ({}); no bot runs, the run watches the hub sim until the time is up",
-					AutoTestHooks.farmBotProblem,
-				)
-			}
+		if (!presetApplied) {
+			presetApplied = true
+			val problem = SpotFarmPresets.apply(SpotFarmPresets.Preset.CRYPT.id) { LOGGER.info("[AutoTest] spotfarm: {}", it) }
+			if (problem != null) LOGGER.warn("[AutoTest] spotfarm: the Hub Crypt template failed: {}", problem)
 		}
-		val farmBot = bot ?: return
-		// HOOK: enabling the Spot Farming module and selecting the "Hub Crypt" template for the run belongs here once the
-		// bot exists (like the Hideonleaf scenario enables its modules); until then the bot uses its saved settings.
 		val result = try {
-			farmBot.start(client)
+			bot.start(client)
 		} catch (exception: RuntimeException) {
 			LOGGER.warn("[AutoTest] spotfarm: SpotFarmBot.start threw", exception)
 			exception.toString()
@@ -163,34 +151,20 @@ object SpotFarmScenario : AutoTestScenario {
 		LOGGER.info("[AutoTest t={}] starting farm bot ({}): {}", runTicks, reason, result ?: "ok")
 	}
 
-	override val isRunning: Boolean get() = bot?.isRunning ?: false
+	override val isRunning: Boolean get() = bot.isRunning
 
 	override fun statusLine(): String {
 		val sim = "ghouls alive ${MobSimulation.alive(MobSimulation.Kind.CRYPT_GHOUL)}+${MobSimulation.alive(MobSimulation.Kind.GOLDEN_GHOUL)}, " +
 			"kills ${MobSimulation.kills(MobSimulation.Kind.CRYPT_GHOUL)}+${MobSimulation.kills(MobSimulation.Kind.GOLDEN_GHOUL)}"
-		val farmBot = bot ?: return "no farm bot hook; $sim"
-		return "${farmBot.statusLine()} | $sim"
+		return "${bot.statusLine()} | $sim"
 	}
 
 	override fun tick(client: Minecraft, runTicks: Int) {
 		if (isRunning) botTicks++
-		if (bot == null && (runTicks + 1) % AutoTest.SCREENSHOT_INTERVAL_TICKS == 0) lookAtNearestGhoul(client)
 	}
-
-	private fun lookAtNearestGhoul(client: Minecraft) {
-		val player = client.player ?: return
-		val ghoul = client.level?.entitiesForRendering()?.asSequence()
-			?.filterIsInstance<Zombie>()
-			?.filter { it.isAlive && it.distanceToSqr(player) in 4.0..LOOK_RANGE * LOOK_RANGE }
-			?.minByOrNull { it.distanceToSqr(player) } ?: return
-		player.lookAt(EntityAnchorArgument.Anchor.EYES, ghoul.getEyePosition())
-	}
-
-	private const val LOOK_RANGE = 32.0
 
 	override fun stop(reason: String) {
-		val farmBot = bot ?: return
-		if (farmBot.isRunning) farmBot.stop(reason)
+		if (bot.isRunning) bot.stop(reason)
 	}
 
 	override fun summaryLines(): List<String> {
@@ -202,7 +176,7 @@ object SpotFarmScenario : AutoTestScenario {
 		val hours = botTicks / 20.0 / 3600.0
 		val perHour = if (hours > 0) "%.0f".format(Locale.ROOT, credited / hours) else "-"
 		return listOf(
-			"spotfarm: farm bot ${if (bot != null) "hooked" else "missing (${AutoTestHooks.farmBotProblem})"}, bot time ${botTicks / 20} s",
+			"spotfarm: bot time ${botTicks / 20} s",
 			"spotfarm: sim kills Crypt Ghoul $crypt, Golden Ghoul $golden, by the player $credited ($perHour/h over bot time)",
 			"spotfarm: purse ${"%,d".format(Locale.ROOT, purse)} (+${"%,d".format(Locale.ROOT, gained)} coins this run)",
 		)

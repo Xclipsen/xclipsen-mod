@@ -118,7 +118,6 @@ object AutoTest {
 		} else if (!scenario.isRunning) {
 			if (stoppedSince < 0) {
 				stoppedSince = runTicks
-				// Without a bot to restart (spotfarm before the farm bot is merged) the run only watches the sim.
 				LOGGER.info(
 					if (scenario.restartsBot) "[AutoTest t={}] bot stopped on its own: {}" else "[AutoTest t={}] no bot running: {}",
 					runTicks, scenario.statusLine(),
