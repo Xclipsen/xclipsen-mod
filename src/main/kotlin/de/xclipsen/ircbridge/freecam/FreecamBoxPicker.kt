@@ -1,6 +1,7 @@
 package de.xclipsen.ircbridge.freecam
 
 import com.mojang.blaze3d.platform.InputConstants
+import de.xclipsen.ircbridge.XclipsenMotion
 import de.xclipsen.ircbridge.automation.AutomationInput
 import de.xclipsen.ircbridge.hideonleaf.HideonleafBot
 import de.xclipsen.ircbridge.mixin.FreecamCameraAccessor
@@ -126,8 +127,9 @@ object FreecamBoxPicker {
 	private var rayTo: Vec3? = null
 	private val blockProbe = FreecamGeometry.BlockProbe(::isTargetBlock)
 
+	/** A short note in the hint (e.g. "Set both corners first"), shown for [FLASH_MILLIS] on the shared motion clock. */
 	private var flashText: String? = null
-	private var flashTicks = 0
+	private var flashSinceMs = 0L
 	private var controlLines: List<String> = emptyList()
 
 	/** HUD lines, rebuilt once per tick and on every change; read by [FreecamPickerRenderer]. */
@@ -187,7 +189,6 @@ object FreecamBoxPicker {
 		smoothTurnX.reset()
 		smoothTurnY.reset()
 		flashText = null
-		flashTicks = 0
 		controlLines = buildControlLines(client.options)
 		openedAtMs = System.currentTimeMillis()
 		active = true
@@ -453,7 +454,6 @@ object FreecamBoxPicker {
 		val player = checkNotNull(player)
 		lastHealth = player.health
 		lastHurtTime = player.hurtTime
-		if (flashTicks > 0 && --flashTicks == 0) flashText = null
 
 		if (client.gui.screen() != null || !client.isWindowActive) heldMovement = 0
 		if (client.isPaused) {
@@ -652,7 +652,7 @@ object FreecamBoxPicker {
 
 	private fun flash(client: Minecraft, message: String) {
 		flashText = message
-		flashTicks = FLASH_TICKS
+		flashSinceMs = XclipsenMotion.now()
 		rebuildHud(client)
 	}
 
@@ -683,7 +683,8 @@ object FreecamBoxPicker {
 		}
 		hudLines += HudLine("Speed: ${formatSpeed()} blocks/s", FreecamPickerRenderer.MUTED_COLOR)
 		for (line in controlLines) hudLines += HudLine(line, FreecamPickerRenderer.MUTED_COLOR)
-		flashText?.let { hudLines += HudLine(it, FreecamPickerRenderer.ERROR_COLOR) }
+		val flash = flashText
+		if (flash != null && XclipsenMotion.isRunning(flashSinceMs, FLASH_MILLIS)) hudLines += HudLine(flash, FreecamPickerRenderer.ERROR_COLOR)
 		FreecamPickerRenderer.measure(client, hudLines)
 	}
 
@@ -712,7 +713,7 @@ object FreecamBoxPicker {
 	private const val OWN_SCREEN_PACKAGE = "de.xclipsen."
 	private const val TICKS_PER_SECOND = 20.0
 	private const val MAX_TITLE_LENGTH = 64
-	private const val FLASH_TICKS = 60
+	private const val FLASH_MILLIS = 3_000L
 	private const val NO_KEY = Int.MIN_VALUE
 	private const val SWALLOW_MS = 1500L
 	private const val ACTION_TOGGLE_HUD = 1
