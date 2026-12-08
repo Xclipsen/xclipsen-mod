@@ -55,8 +55,15 @@ object SpotFarmSpotEditor {
 	/** Adds a one-block box at [pos] to [island]'s active spot (created when missing) and selects it. */
 	fun addBox(config: BridgeConfig, island: IslandType, pos: BlockPos): String {
 		val spot = SpotFarmSpot.activeOn(config.spotFarmSpots, island) ?: newSpot(config, defaultName(config, island), island)
+		return addBoxAt(spot, pos)
+	}
+
+	/** Adds a one-block box at [pos] to [spot] (whichever island it is on) and selects it. */
+	fun addBoxAt(spot: SpotFarmSpot, pos: BlockPos): String {
 		if (spot.boxes.size >= SpotFarmSpot.MAX_BOXES) throw EditError("spot ${spot.name} already has ${SpotFarmSpot.MAX_BOXES} boxes")
-		spot.boxes += SpotFarmBoxCorners.of(pos.x, pos.y, pos.z, pos.x, pos.y, pos.z)
+		val box = SpotFarmBoxCorners.of(pos.x, pos.y, pos.z, pos.x, pos.y, pos.z)
+		edgeProblem(box)?.let { throw EditError(it) }
+		spot.boxes += box
 		spot.selectedBox = spot.boxes.lastIndex
 		return "added box ${spot.boxes.size} to ${spot.name}; set its corners with pos1 and pos2"
 	}
