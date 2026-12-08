@@ -86,7 +86,7 @@ object SpotFarmBot {
 	var state = State.STOPPED
 		private set
 
-	private val travel = SpotFarmTravel()
+	private val travel = SpotFarmTravel
 	private val islandTravel = SpotFarmIslandTravel()
 	private val crowd = SpotFarmIslandPlan.Crowd()
 	private val blacklist = SpotFarmBlacklist()
@@ -349,7 +349,8 @@ object SpotFarmBot {
 		return null
 	}
 
-	/** Stops a running bot: keys released, camera freed; [cause] FAILSAFE plays the alarm. */
+	/** Stops a running bot: keys released, camera freed; [cause] FAILSAFE plays the alarm. `stop(reason)` is the simulation's call. */
+	@JvmOverloads
 	fun stop(reason: String, cause: HideonleafStopCause = HideonleafStopCause.USER, announce: Boolean = true) {
 		if (!isRunning) return
 		endTravel(reason)

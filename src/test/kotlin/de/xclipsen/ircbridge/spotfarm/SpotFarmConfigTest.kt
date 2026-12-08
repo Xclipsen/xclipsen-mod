@@ -4,6 +4,7 @@ import de.xclipsen.ircbridge.BridgeConfig
 import de.xclipsen.ircbridge.IslandType
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertNotEquals
 import kotlin.test.assertNull
@@ -236,6 +237,17 @@ class SpotFarmConfigTest {
 		assertEquals(SpotFarmPresets.Preset.CRYPT, SpotFarmPresets.Preset.fromId(" CRYPT "))
 		assertEquals(SpotFarmPresets.Preset.GRAVEYARD, SpotFarmPresets.Preset.fromId("graveyard"))
 		assertNull(SpotFarmPresets.Preset.fromId("dragons"))
+	}
+
+	@Test
+	fun `the crypt preset refuses a full spot list and leaves the rules alone`() {
+		val config = BridgeConfig()
+		config.spotFarmSpots = MutableList(SpotFarmSpot.MAX_SPOTS) { index -> spot("Spot $index", IslandType.HUB, index == 0) }
+		val error = assertFailsWith<SpotFarmSpotEditor.EditError> { SpotFarmSpotEditor.applyPreset(config, SpotFarmPresets.Preset.CRYPT) }
+		assertTrue(error.message.orEmpty().contains("Hub Crypt"))
+		assertTrue(config.spotFarmRules.isEmpty(), "no rules added when the spot is refused")
+		assertEquals(SpotFarmSpot.MAX_SPOTS, config.spotFarmSpots.size)
+		assertEquals("", config.spotFarmSelectedSpotId)
 	}
 
 	@Test

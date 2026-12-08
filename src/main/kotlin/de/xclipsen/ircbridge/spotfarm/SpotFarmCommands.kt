@@ -175,8 +175,14 @@ object SpotFarmCommands {
 		}
 	}
 
-	private fun preset(context: CommandContext<FabricClientCommandSource>, preset: SpotFarmPresets.Preset): Int =
-		edit(context) { SpotFarmSpotEditor.applyPreset(it, preset) }
+	/** The same entry point as the simulation: rules, spot and the module switched on, saved at once. */
+	private fun preset(context: CommandContext<FabricClientCommandSource>, preset: SpotFarmPresets.Preset): Int {
+		var summary = ""
+		val failure = SpotFarmPresets.apply(preset.id) { summary = it }
+		return if (failure == null) feedback(context, sentence(summary)) else error(context, sentence(failure))
+	}
+
+	private fun sentence(text: String): String = text.replaceFirstChar { it.uppercase(Locale.ROOT) } + "."
 
 	/** The session tally only lives until the client closes: cleared at once. */
 	private fun statsResetSession(context: CommandContext<FabricClientCommandSource>): Int {
@@ -229,12 +235,12 @@ object SpotFarmCommands {
 		val message = try {
 			change(copy)
 		} catch (exception: SpotFarmSpotEditor.EditError) {
-			return error(context, exception.message.orEmpty().replaceFirstChar { it.uppercase(Locale.ROOT) } + ".")
+			return error(context, sentence(exception.message.orEmpty()))
 		}
 		return try {
 			client.saveAndApplyConfig(copy)
 			SpotFarmRenderer.invalidate()
-			feedback(context, message.replaceFirstChar { it.uppercase(Locale.ROOT) } + ".")
+			feedback(context, sentence(message))
 		} catch (exception: IOException) {
 			LOGGER.warn("Could not save the Spot Farming change", exception)
 			error(context, "Could not save the change.")

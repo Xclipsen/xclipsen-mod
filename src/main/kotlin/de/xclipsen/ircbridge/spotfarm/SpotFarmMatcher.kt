@@ -4,6 +4,9 @@ import de.xclipsen.ircbridge.EspHypixelMobGroup
 import de.xclipsen.ircbridge.EspNameMatchMode
 import de.xclipsen.ircbridge.IslandType
 import de.xclipsen.ircbridge.MobNametag
+import de.xclipsen.ircbridge.XclipsenIrcBridgeClient
+import org.slf4j.LoggerFactory
+import java.io.IOException
 import java.util.Locale
 
 /**
@@ -103,9 +106,42 @@ object SpotFarmMatcher {
 /**
  * Ready-made setups, one data definition each, used by the sub-screen buttons and `/xclipsen spotfarm preset <id>`:
  * Hub Graveyard Ghouls (the two Ghoul rules) and the Hub Crypt test template (the Ghoul rules plus the spot "Hub Crypt"
- * with the crypt boxes, made the active Hub spot). Pure.
+ * with the crypt boxes, made the active Hub spot). Pure, except [apply], which saves the live config.
  */
 object SpotFarmPresets {
+	private val LOGGER = LoggerFactory.getLogger("xclipsen_mod/spotfarm")
+	private const val MAX_ID_LENGTH = 32
+
+	/**
+	 * Applies the preset [id] (`graveyard` or `crypt`) to the live config and saves it: its rules and spot as
+	 * [SpotFarmSpotEditor.applyPreset] adds them, and the Spot Farming module switched on, so [SpotFarmBot.start] works
+	 * right after it in the same tick. Null when applied ([report] gets the summary), else why not. The
+	 * `/xclipsen spotfarm preset` command and the simulation both call it. Client thread.
+	 */
+	@JvmOverloads
+	fun apply(id: String, report: (String) -> Unit = {}): String? {
+		val preset = Preset.fromId(id)
+			?: return "unknown preset ${id.take(MAX_ID_LENGTH)}; use ${Preset.entries.joinToString(" or ") { it.id }}"
+		val mod = XclipsenIrcBridgeClient.instance ?: return "the mod is not initialized"
+		val candidate = mod.config().copy()
+		val summary = try {
+			SpotFarmSpotEditor.applyPreset(candidate, preset)
+		} catch (failure: SpotFarmSpotEditor.EditError) {
+			return failure.message.orEmpty()
+		}
+		val switchedOn = !candidate.spotFarmEnabled
+		candidate.spotFarmEnabled = true
+		try {
+			mod.saveAndApplyConfig(candidate)
+		} catch (exception: IOException) {
+			LOGGER.warn("Could not save the {} preset", preset.label, exception)
+			return "could not save the config"
+		}
+		SpotFarmRenderer.invalidate()
+		report(if (switchedOn) "$summary; Spot Farming is now on" else summary)
+		return null
+	}
+
 	/** A spot template: name, island and named boxes (inclusive block corners). */
 	class SpotTemplate(val name: String, val island: IslandType, val boxes: List<SpotFarmBoxCorners>)
 

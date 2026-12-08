@@ -22,8 +22,14 @@ import net.minecraft.client.player.LocalPlayer
  *   pauses and on stop.
  * Every trip carries the Mana Reserve setting for the plan request's `manaReserve`. After a trip the bot selects its
  * weapon slot again (a genuine hotbar key press) before the first hit.
+ *
+ * It also works without the farm bot: the simulation's travel scenario calls [goTo] and then [tick] every client tick
+ * and reads [active], [status] and [failure] (`AutoTestHooks.TRAVEL_CLASS`, found by reflection: an object with a
+ * seven-argument [goTo]). It registers no tick callback of its own; its owner (the farm bot or the simulation) ticks
+ * it, so it never ticks twice. While a trip runs it owns the movement inputs, taking them in [goTo] without relying on
+ * a running farm bot, and releases them on arrival, failure and [cancel].
  */
-internal class SpotFarmTravel {
+object SpotFarmTravel {
 	enum class Status { IDLE, RUNNING, ARRIVED, FAILED }
 
 	var status: Status = Status.IDLE
@@ -42,10 +48,12 @@ internal class SpotFarmTravel {
 		private set
 
 	/**
-	 * Starts a trip to within [radius] of (x, y, z); false (and [status] FAILED with a [failure]) when it cannot start.
-	 * [allowTeleports] lets the planner use the AOTV/AOTE teleport edges (it still decides by time whether one pays off);
-	 * [manaReserve] is the mana the trip must leave for the weapon's ability (the plan request's `manaReserve`).
+	 * Starts a trip to within [radius] of (x, y, z): true while under way, false (and [status] FAILED with the reason in
+	 * [failure]) when it cannot start. [allowTeleports] lets the planner use the AOTV/AOTE teleport edges (it still
+	 * decides by time whether one pays off); [manaReserve] is the mana the trip must leave for the weapon's ability (the
+	 * plan request's `manaReserve`).
 	 */
+	@JvmOverloads
 	@Suppress("UNUSED_PARAMETER")
 	fun goTo(player: LocalPlayer, x: Double, y: Double, z: Double, radius: Double, allowTeleports: Boolean, label: String, manaReserve: Int = 0): Boolean {
 		releaseChase()
@@ -78,7 +86,5 @@ internal class SpotFarmTravel {
 		chasing = false
 	}
 
-	companion object {
-		const val NOT_WIRED = "travel layer not wired yet"
-	}
+	const val NOT_WIRED = "travel layer not wired yet"
 }

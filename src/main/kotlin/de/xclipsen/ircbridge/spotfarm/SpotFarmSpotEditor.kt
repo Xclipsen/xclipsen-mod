@@ -134,13 +134,18 @@ object SpotFarmSpotEditor {
 
 	/** Applies [preset] (its rules, and its spot made active); returns a summary. */
 	fun applyPreset(config: BridgeConfig, preset: SpotFarmPresets.Preset): String {
+		val template = SpotFarmPresets.spot(preset)
+		val spots = SpotFarmPresets.appliedSpots(config.spotFarmSpots, preset)
+		val spot = template?.let { wanted ->
+			spots.firstOrNull { it.island == wanted.island.name && it.name.equals(wanted.name, ignoreCase = true) }
+				?: throw EditError("at most ${SpotFarmSpot.MAX_SPOTS} spots: delete one to add ${wanted.name}")
+		}
 		val rulesBefore = config.spotFarmRules.size
 		config.spotFarmRules = SpotFarmPresets.appliedRules(config.spotFarmRules, preset)
 		val added = config.spotFarmRules.size - rulesBefore
-		val template = SpotFarmPresets.spot(preset)
-		if (template != null) {
-			config.spotFarmSpots = SpotFarmPresets.appliedSpots(config.spotFarmSpots, preset)
-			SpotFarmSpot.named(config.spotFarmSpots, template.name)?.let { config.spotFarmSelectedSpotId = it.id }
+		if (spot != null) {
+			config.spotFarmSpots = spots
+			config.spotFarmSelectedSpotId = spot.id
 		}
 		return buildString {
 			append(preset.label).append(": ")
