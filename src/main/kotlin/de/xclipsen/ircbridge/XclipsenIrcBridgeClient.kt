@@ -12,6 +12,9 @@ import de.xclipsen.ircbridge.hideonleaf.HideonleafMacroOptions
 import de.xclipsen.ircbridge.hideonleaf.HideonleafRunStats
 import de.xclipsen.ircbridge.hideonleaf.HideonleafStopCause
 import de.xclipsen.ircbridge.hideonleaf.HideonleafTelemetry
+import de.xclipsen.ircbridge.spotfarm.SpotFarmBot
+import de.xclipsen.ircbridge.spotfarm.SpotFarmCommands
+import de.xclipsen.ircbridge.spotfarm.SpotFarmRenderer
 import de.xclipsen.ircbridge.minigame.client.MinigameCommands
 import de.xclipsen.ircbridge.minigame.client.MinigameController
 import de.xclipsen.ircbridge.minigame.client.MinigameProgress
@@ -109,6 +112,7 @@ class XclipsenIrcBridgeClient : ClientModInitializer {
 		minigameController.initialize()
 		HideonleafShardTracker.init()
 		HideonleafBot.init()
+		SpotFarmBot.init()
 		MiningSpreadFeature.initialize()
 		PickobulusLearning.initialize()
 		backendBridge.onCredentialRejected = { used ->
@@ -141,6 +145,7 @@ class XclipsenIrcBridgeClient : ClientModInitializer {
 			CustomEspFeature.onWorldChange()
 			HideonleafShardTracker.shutdown()
 			HideonleafBot.shutdown()
+			SpotFarmBot.shutdown()
 			HideonleafTelemetry.shutdown()
 			HideonleafDebugUpload.shutdown()
 			HighClassDiceTrackerFeature.shutdown()
@@ -194,6 +199,7 @@ class XclipsenIrcBridgeClient : ClientModInitializer {
 			ProfilesFeature.onIncomingGameMessage(message, overlay)
 			DailiesFeature.onIncomingGameMessage(message, overlay)
 			HideonleafBot.onGameMessage(message, overlay)
+			SpotFarmBot.onGameMessage(message, overlay)
 			HideonleafTelemetry.onGameMessage(message, overlay)
 			if (!overlay) WaypointFeature.onChatMessage(message)
 			if (!overlay) ExperimentationTableFeature.onChatMessage(message)
@@ -219,6 +225,7 @@ class XclipsenIrcBridgeClient : ClientModInitializer {
 		XclipsenGeometryBuffers.registerFrameCounter()
 		LevelRenderEvents.COLLECT_SUBMITS.register { context -> ShulkerTracerRenderer.render(context) }
 		LevelRenderEvents.COLLECT_SUBMITS.register { context -> HideonleafBot.render(context) }
+		LevelRenderEvents.COLLECT_SUBMITS.register { context -> SpotFarmRenderer.render(context) }
 		LevelRenderEvents.COLLECT_SUBMITS.register { context -> MortDoorBarrierFeature.onRender(context) }
 		LevelRenderEvents.COLLECT_SUBMITS.register { context -> PurpleTerracottaHighlightFeature.render(context) }
 		LevelRenderEvents.COLLECT_SUBMITS.register { context -> FloorDropEspFeature.render(context) }
@@ -350,6 +357,7 @@ class XclipsenIrcBridgeClient : ClientModInitializer {
 							.then(ClientCommandManager.literal("start").executes(::startHideonleafBot))
 							.then(ClientCommandManager.literal("stop").executes(::stopHideonleafBot)),
 					)
+					.then(SpotFarmCommands.command())
 					.then(
 						ClientCommandManager.literal("shulkerglow")
 							.executes(::showShulkerGlowStatus)
@@ -457,7 +465,8 @@ class XclipsenIrcBridgeClient : ClientModInitializer {
 							.then(devStatusCommand("waypoints", WaypointFeature::statusLine))
 							.then(devStatusCommand("etherwarp", EtherwarpWaypointAssist::statusLine))
 							.then(devStatusCommand("foragingcleanup", ForagingCleanupFeature::statusLine))
-							.then(devStatusCommand("esp", CustomEspFeature::statusLine)),
+							.then(devStatusCommand("esp", CustomEspFeature::statusLine))
+							.then(SpotFarmCommands.devCommand(::requireDevMode)),
 					)
 			)
 		}
@@ -720,6 +729,7 @@ class XclipsenIrcBridgeClient : ClientModInitializer {
 		} catch (exception: IOException) {
 			// The macro follows its module even when the file cannot be written: switching the module off must stop it.
 			applyHideonleafMacroConfig(config)
+			applySpotFarmConfig(config)
 			throw exception
 		}
 		this.config = config
@@ -743,6 +753,13 @@ class XclipsenIrcBridgeClient : ClientModInitializer {
 		VisitorHelperFeature.onConfigChanged()
 		DailiesFeature.onConfigChanged()
 		applyHideonleafMacroConfig()
+		applySpotFarmConfig()
+	}
+
+	/** Stops a running Spot Farming bot once its module is off; the bot reads its other settings live. */
+	private fun applySpotFarmConfig(config: BridgeConfig = this.config) {
+		if (!config.spotFarmEnabled) SpotFarmBot.stop("Spot Farming module disabled", HideonleafStopCause.USER)
+		SpotFarmRenderer.invalidate()
 	}
 
 	/** Hands the Hideonleaf Macro module's settings to the macro and stops a running macro once the module is off. */
@@ -1225,6 +1242,8 @@ class XclipsenIrcBridgeClient : ClientModInitializer {
 		ShulkerTracerRenderer.onTick(client)
 		HideonleafScanner.onEndTick(client)
 		HideonleafBot.onTick(client)
+		SpotFarmBot.onTick(client)
+		SpotFarmRenderer.onTick()
 		HideonleafTelemetry.onTick(client)
 		HideonleafDebugUpload.onTick()
 		WormholeFinderFeature.onTick(client)
@@ -1342,6 +1361,8 @@ class XclipsenIrcBridgeClient : ClientModInitializer {
 		ForagingCleanupFeature.onWorldChange()
 		ShulkerTracerRenderer.onWorldChange()
 		HideonleafBot.onWorldChange(disconnect = playDisconnect)
+		SpotFarmBot.onWorldChange(disconnect = playDisconnect)
+		SpotFarmRenderer.reset()
 		HideonleafTelemetry.onWorldChange(disconnect = playDisconnect)
 		if (playDisconnect) HideonleafDebugUpload.onDisconnect()
 		if (playDisconnect) HideonleafRunStats.onDisconnect()
