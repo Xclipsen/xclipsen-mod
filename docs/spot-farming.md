@@ -153,4 +153,8 @@ The bot must not cost noticeable FPS or cause periodic frame-time spikes (AGENTS
     to targets with 22 teleports inside the area, none failed. Client tick p50 1.9 ms, p99 4.5 ms, one tick of
     68 ms (probably the start tick, which saves the template to the config; the PERF line now names the longest tick),
     plans p50 1 ms, max 80 ms.
+  - On the shared failsafe and island travel (`farm-safety-1`, 600 s): 192 kills (1152/h), no failsafe stop, tick p99
+    4.9 ms. With `main` merged (`farm-final-1`, 300 s): 91 kills (1092/h), the first after 12 s, kill time p50 2.1 s,
+    no failsafe stop, tick p99 5.1 ms. In both the longest tick is the start: 294 ms in `farm-safety-1`, whose world was
+    built fresh, and 36 ms in `farm-final-1`, whose template was already in the config. That confirms the guess above.
 - In game: la tests everything after the automated tests, from the `privat` channel.
