@@ -975,6 +975,7 @@ object HideonleafBot {
 		runTicks = 0
 		lobbyTicks = 0
 		HideonleafRunStats.onStart()
+		HideonleafProfitTracker.onBotStart()
 		screenGraceTicks = SCREEN_GRACE_TICKS
 		pauseScreenOpen = false
 		offIslandTicks = 0
@@ -1016,6 +1017,7 @@ object HideonleafBot {
 		isRunning = false
 		lastStopReason = reason
 		val statsLine = HideonleafRunStats.onStop(reason)
+		HideonleafProfitTracker.onBotStop()
 		pendingRequest?.cancelled?.set(true)
 		pendingRequest = null
 		cancelEscapeSearch()
