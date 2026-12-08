@@ -32,6 +32,8 @@ enum class XclipsenIcon {
 	SHARE,
 	/** A location, e.g. the island a list shows. */
 	PIN,
+	/** A funnel: what a list shows, e.g. the Dailies filter. */
+	FILTER,
 }
 
 /**

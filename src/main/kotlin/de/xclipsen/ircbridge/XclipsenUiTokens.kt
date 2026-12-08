@@ -52,6 +52,10 @@ object XclipsenUiTokens {
 
 	/** Translucent dark-violet wash over the vanilla menu blur, below the glows and stars. */
 	const val NEBULA_BACKDROP = 0x8C0E081E.toInt()
+	/** The faint wash of a full-canvas screen (e.g. the HUD editor), which keeps the game readable below it. */
+	const val NEBULA_CANVAS_DIM = 0x380E081E
+	/** The surface of a HUD element in the HUD editor, so an element without content stays visible and grabbable. */
+	const val NEBULA_HUD_ELEMENT = 0x26A78BFA
 	/** The glass window, rgba(20, 12, 40, 0.78). */
 	const val NEBULA_WINDOW = 0xC7140C28.toInt()
 	/** The category sidebar, darker than the window. */

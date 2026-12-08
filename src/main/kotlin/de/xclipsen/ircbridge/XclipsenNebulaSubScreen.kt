@@ -13,6 +13,7 @@ import net.minecraft.client.input.CharacterEvent
 import net.minecraft.client.input.KeyEvent
 import net.minecraft.client.input.MouseButtonEvent
 import net.minecraft.network.chat.Component
+import net.minecraft.world.item.ItemStack
 import java.util.Locale
 
 /**
@@ -36,6 +37,10 @@ import java.util.Locale
  * [footerActions] and [save]. Optional: tree rows with checkboxes and drag-reorder ([onListCheck], [onListExpand],
  * [onListReorder]), right-click menus in the shared [XclipsenContextMenu] ([onListContextMenu], [openContextMenu]), and a
  * custom-drawn [DetailCanvas] in place of the form (e.g. a map). Screens are local: nothing here sends packets.
+ *
+ * A [fullCanvas] screen (e.g. the HUD editor) has no window and no list: its [DetailCanvas] covers the whole screen over
+ * the game, and the header (back arrow, breadcrumb, title) and the footer (status, actions) float above it as small
+ * glass panels centred at the top and bottom that hide while the canvas is [busy][DetailCanvas.busy], e.g. during a drag.
  */
 abstract class XclipsenNebulaSubScreen internal constructor(
 	protected val parent: Screen?,
@@ -45,7 +50,13 @@ abstract class XclipsenNebulaSubScreen internal constructor(
 	listSearchHint: String? = null,
 	/** False for a screen that shows only the detail form (no list pane). */
 	private val hasList: Boolean = true,
+	/** True for a screen whose [detailCanvas] covers the whole screen (no window, no list; see the class comment). */
+	private val fullCanvas: Boolean = false,
 ) : Screen(Component.literal(title)) {
+	init {
+		require(!fullCanvas || !hasList) { "A full-canvas screen has no list" }
+	}
+
 	/** A footer button; [enabled] and the labels are read on layout and per frame (keep them cheap). */
 	class FooterAction(
 		val label: String,
@@ -97,6 +108,9 @@ abstract class XclipsenNebulaSubScreen internal constructor(
 		fun mouseReleased(click: MouseButtonEvent): Boolean
 
 		fun mouseScrolled(mouseX: Double, mouseY: Double, amount: Double): Boolean
+
+		/** True while the canvas is in the middle of something (e.g. a drag); a [fullCanvas] screen hides its chrome then. */
+		fun busy(): Boolean = false
 	}
 
 	private val breadcrumbSource: String = if (section == null) title else "${section.category.label} › ${section.label}"
@@ -147,6 +161,13 @@ abstract class XclipsenNebulaSubScreen internal constructor(
 	private var layerTitle: String? = null
 	private var layerTitleSource = ""
 	private var canvasArea = XclipsenPickerBounds(0, 0, 0, 0)
+	// The title block's origin and the footer's status/button row; inside the window, or the floating panels of a full canvas.
+	private var headerLeft = 0
+	private var headerTop = 0
+	private var footerLeft = 0
+	private var footerRight = 0
+	private var headerPanel = XclipsenPickerBounds(0, 0, 0, 0)
+	private var footerPanel = XclipsenPickerBounds(0, 0, 0, 0)
 
 	private val openStart = XclipsenMotion.now()
 	private var layerStart = 0L
@@ -225,6 +246,15 @@ abstract class XclipsenNebulaSubScreen internal constructor(
 
 	/** [item] was dragged to [toIndex] among the rows of its [XclipsenNebulaList.Item.dragScope]. */
 	protected open fun onListReorder(item: XclipsenNebulaList.Item, toIndex: Int) {}
+
+	/**
+	 * A [XclipsenNebulaList.Item.freeDrag] row was dropped before the row at [slot] of [XclipsenNebulaList.visibleItems]
+	 * (its size: after the last row); the rows around the slot tell where it landed, e.g. in which category.
+	 */
+	protected open fun onListMove(item: XclipsenNebulaList.Item, slot: Int) {}
+
+	/** The list's search query changed (the rows are already filtered), e.g. to rebuild the rows with every group expanded. */
+	protected open fun onListSearchChanged() {}
 
 	/** The canvas shown in the detail pane instead of the form, or null for the form. Read per frame; keep it cheap. */
 	protected open fun detailCanvas(): DetailCanvas? = null
@@ -343,6 +373,7 @@ abstract class XclipsenNebulaSubScreen internal constructor(
 		if (footer.isEmpty()) {
 			footer = footerActions()
 			tools = listTools()
+			list.onQueryChanged = ::onListSearchChanged
 		}
 		list.searchField?.let { addWidget(it) }
 		panel.popupSearchFields.forEach { addWidget(it) }
@@ -355,6 +386,15 @@ abstract class XclipsenNebulaSubScreen internal constructor(
 	}
 
 	override fun isPauseScreen(): Boolean = false
+
+	/** A full canvas keeps the game visible (no menu blur), only faintly dimmed; other screens keep the vanilla background. */
+	override fun extractBackground(context: GuiGraphicsExtractor, mouseX: Int, mouseY: Int, delta: Float) {
+		if (fullCanvas && minecraft.level != null) {
+			context.fill(0, 0, width, height, XclipsenUiTokens.NEBULA_CANVAS_DIM)
+			return
+		}
+		super.extractBackground(context, mouseX, mouseY, delta)
+	}
 
 	override fun tick() {
 		super.tick()
@@ -393,16 +433,13 @@ abstract class XclipsenNebulaSubScreen internal constructor(
 		list.ensureText(listTextWidth())
 		ensureHeaderText()
 		hover.track(if (contextMenu.isOpen) null else targetAt(mouseX, mouseY), animationsEnabled())
+		if (fullCanvas) {
+			drawFullCanvas(context, accent, mouseX, mouseY, delta)
+			return
+		}
 
 		XclipsenNebulaChrome.beginWindow(context, width, height, window, accent, open)
-		val left = window.left + PAD
-		XclipsenNebulaChrome.drawTitleBlock(context, font, left, window.top + PAD, breadcrumb, titleShown, hover.amount(BACK_TARGET))
-		if (subtitleShown.isNotEmpty()) {
-			context.text(font, subtitleShown, window.right - PAD - font.width(subtitleShown), window.top + PAD + 13, XclipsenUiTokens.NEBULA_TEXT_MUTED, false)
-		}
-		if (keyboardFocus() && focusIndex == BACK_FOCUS) {
-			XclipsenNebulaControls.drawFocus(context, left - 2, window.top + PAD - 3, left + XclipsenIcons.SIZE + 2, window.top + PAD + XclipsenIcons.SIZE + 1, XclipsenUiTokens.RADIUS_CONTROL, accent)
-		}
+		drawHeader(context, accent)
 		if (hasList && (!compact || detailOpen && XclipsenMotion.isRunning(layerStart, XclipsenMotion.STANDARD_MILLIS) || !detailOpen)) {
 			drawList(context, accent, mouseX, mouseY, delta)
 		}
@@ -428,6 +465,41 @@ abstract class XclipsenNebulaSubScreen internal constructor(
 		panel.drawPopups(context, mouseX, mouseY, delta)
 		contextMenu.draw(context, font, popupViewport, mouseX, mouseY, accent)
 		drawTooltip(context, mouseX, mouseY)
+	}
+
+	/** Back arrow, breadcrumb and title at the header origin, the subtitle right-aligned (or after the title on a full canvas). */
+	private fun drawHeader(context: GuiGraphicsExtractor, accent: XclipsenAccentPalette) {
+		XclipsenNebulaChrome.drawTitleBlock(context, font, headerLeft, headerTop, breadcrumb, titleShown, hover.amount(BACK_TARGET))
+		if (subtitleShown.isNotEmpty()) {
+			val subtitleLeft = if (fullCanvas) headerLeft + font.width(titleShown) + PAD else window.right - PAD - font.width(subtitleShown)
+			context.text(font, subtitleShown, subtitleLeft, headerTop + 13, XclipsenUiTokens.NEBULA_TEXT_MUTED, false)
+		}
+		if (keyboardFocus() && focusIndex == BACK_FOCUS) {
+			XclipsenNebulaControls.drawFocus(context, headerLeft - 2, headerTop - 3, headerLeft + XclipsenIcons.SIZE + 2, headerTop + XclipsenIcons.SIZE + 1, XclipsenUiTokens.RADIUS_CONTROL, accent)
+		}
+	}
+
+	/** A full canvas: the canvas over the whole screen, then the header and footer panels unless the canvas is busy. */
+	private fun drawFullCanvas(context: GuiGraphicsExtractor, accent: XclipsenAccentPalette, mouseX: Int, mouseY: Int, delta: Float) {
+		val canvas = detailCanvas()
+		val covered = contextMenu.isOpen || panel.blocksPointer()
+		canvas?.draw(context, canvasArea, accent, if (covered) Int.MIN_VALUE else mouseX, if (covered) Int.MIN_VALUE else mouseY, delta)
+		if (canvas?.busy() != true) {
+			context.nextStratum()
+			drawPanel(context, headerPanel)
+			drawHeader(context, accent)
+			drawPanel(context, footerPanel)
+			drawFooter(context, accent)
+		}
+		context.nextStratum()
+		contextMenu.draw(context, font, popupViewport, mouseX, mouseY, accent)
+		drawTooltip(context, mouseX, mouseY)
+	}
+
+	/** A floating glass panel of a full canvas, drawn like the window. */
+	private fun drawPanel(context: GuiGraphicsExtractor, bounds: XclipsenPickerBounds) {
+		XclipsenShapes.roundedRect(context, bounds.left, bounds.top, bounds.right, bounds.bottom, XclipsenUiTokens.RADIUS_WINDOW, XclipsenUiTokens.NEBULA_WINDOW)
+		XclipsenShapes.roundedFrame(context, bounds.left, bounds.top, bounds.right, bounds.bottom, XclipsenUiTokens.RADIUS_WINDOW, XclipsenUiTokens.NEBULA_BORDER)
 	}
 
 	private fun drawList(context: GuiGraphicsExtractor, accent: XclipsenAccentPalette, mouseX: Int, mouseY: Int, delta: Float) {
@@ -490,10 +562,10 @@ abstract class XclipsenNebulaSubScreen internal constructor(
 	}
 
 	private fun drawFooter(context: GuiGraphicsExtractor, accent: XclipsenAccentPalette) {
-		context.fill(window.left + PAD, footerTop, window.right - PAD, footerTop + 1, XclipsenUiTokens.NEBULA_DIVIDER)
+		if (!fullCanvas) context.fill(footerLeft, footerTop, footerRight, footerTop + 1, XclipsenUiTokens.NEBULA_DIVIDER)
 		val buttonTop = footerTop + (FOOTER_HEIGHT - XclipsenNebulaChrome.BUTTON_HEIGHT) / 2
 		val keyboard = keyboardFocus()
-		var firstLeft = window.right - PAD
+		var firstLeft = footerRight
 		for (index in footer.indices) {
 			val action = footer[index]
 			firstLeft = minOf(firstLeft, action.left)
@@ -510,12 +582,12 @@ abstract class XclipsenNebulaSubScreen internal constructor(
 		}
 		if (statusDirty) {
 			statusDirty = false
-			statusShown = XclipsenNebulaChrome.trim(font, status.ifEmpty { idleStatus }, firstLeft - window.left - PAD * 2)
+			statusShown = XclipsenNebulaChrome.trim(font, status.ifEmpty { idleStatus }, firstLeft - footerLeft - PAD)
 		}
 		if (statusShown.isNotEmpty()) {
 			val error = if (status.isEmpty()) idleStatusError else statusError
 			val color = if (error) XclipsenUiTokens.NEBULA_DANGER else XclipsenUiTokens.NEBULA_TEXT_MUTED
-			context.text(font, statusShown, window.left + PAD, buttonTop + (XclipsenNebulaChrome.BUTTON_HEIGHT - font.lineHeight) / 2 + 1, color, false)
+			context.text(font, statusShown, footerLeft, buttonTop + (XclipsenNebulaChrome.BUTTON_HEIGHT - font.lineHeight) / 2 + 1, color, false)
 		}
 	}
 
@@ -575,7 +647,7 @@ abstract class XclipsenNebulaSubScreen internal constructor(
 		if (click.button() == InputConstants.MOUSE_BUTTON_LEFT) {
 			val dropped = list.release()
 			if (dropped != null) {
-				onListReorder(dropped.first, dropped.second)
+				if (dropped.free) onListMove(dropped.item, dropped.index) else onListReorder(dropped.item, dropped.index)
 				return true
 			}
 		}
@@ -602,10 +674,12 @@ abstract class XclipsenNebulaSubScreen internal constructor(
 		if (panel.keyPressed(input)) return true
 		if (handleKey(input)) return true
 		val key = input.key()
+		if (handleSearchKey(input)) return true
 		if (key == InputConstants.KEY_ESCAPE) {
 			when {
 				armedAction != null -> disarm()
 				compact && detailOpen -> closeDetail()
+				listVisible() && list.searchField?.value?.isNotEmpty() == true -> list.searchField?.value = ""
 				else -> onClose()
 			}
 			return true
@@ -639,6 +713,11 @@ abstract class XclipsenNebulaSubScreen internal constructor(
 				}
 				return true
 			}
+			InputConstants.KEY_PAGEUP, InputConstants.KEY_PAGEDOWN -> if (focusIndex == listFocusIndex() && list.visibleCount() > 0) {
+				val rows = list.pageRows() * if (key == InputConstants.KEY_PAGEUP) -1 else 1
+				list.moveSelection(rows)?.let { selectItem(it, open = false) }
+				return true
+			}
 			InputConstants.KEY_LEFT, InputConstants.KEY_RIGHT -> {
 				panel.focus = panelFocus()
 				panel.adjustFocused(if (key == InputConstants.KEY_LEFT) -1 else 1)
@@ -651,6 +730,40 @@ abstract class XclipsenNebulaSubScreen internal constructor(
 	override fun charTyped(event: CharacterEvent): Boolean {
 		if (panel.isCapturing()) return true
 		return super.charTyped(event)
+	}
+
+	/**
+	 * The list search's keys: Ctrl+F focuses it; in the field Escape clears a query, and Enter or Down hand the focus to
+	 * the list (selecting its first row when the selection was filtered away).
+	 */
+	private fun handleSearchKey(input: KeyEvent): Boolean {
+		val search = list.searchField ?: return false
+		if (!listVisible()) return false
+		val key = input.key()
+		if (key == InputConstants.KEY_F && input.hasControlDown()) {
+			panel.closePopups()
+			setFocused(search)
+			focusIndex = searchFocusIndex()
+			search.moveCursorToEnd(false)
+			search.setHighlightPos(0)
+			return true
+		}
+		if (!search.isFocused) return false
+		when (key) {
+			InputConstants.KEY_ESCAPE -> if (search.value.isNotEmpty()) {
+				search.value = ""
+				return true
+			}
+			InputConstants.KEY_RETURN, InputConstants.KEY_NUMPADENTER, InputConstants.KEY_DOWN -> {
+				setFocused(null)
+				focusIndex = listFocusIndex()
+				val selected = list.selected
+				if (selected == null || list.visibleItems().none { it === selected }) list.firstVisible()?.let { selectItem(it, open = false) }
+				list.ensureSelectedVisible()
+				return true
+			}
+		}
+		return false
 	}
 
 	private fun pressFooter(action: FooterAction) {
@@ -766,8 +879,16 @@ abstract class XclipsenNebulaSubScreen internal constructor(
 	// region Layout
 
 	private fun computeGeometry() {
+		if (fullCanvas) {
+			computeFullCanvasGeometry()
+			return
+		}
 		window = XclipsenNebulaChrome.windowBounds(width, height)
 		popupViewport = XclipsenPickerBounds(window.left + 4, window.top + 4, window.right - 4, window.bottom - 4)
+		headerLeft = window.left + PAD
+		headerTop = window.top + PAD
+		footerLeft = window.left + PAD
+		footerRight = window.right - PAD
 		val windowWidth = window.right - window.left
 		compact = hasList && windowWidth < COMPACT_WIDTH
 		if (!compact) detailOpen = false
@@ -806,14 +927,51 @@ abstract class XclipsenNebulaSubScreen internal constructor(
 	}
 
 	/**
+	 * A full canvas: the canvas is the whole screen; the header panel is centred at the top (sized to its texts in
+	 * [trimSubtitle]), the footer panel centred at the bottom, as wide as its buttons plus room for the status. Centred,
+	 * they keep clear of the corners where HUD elements usually sit.
+	 */
+	private fun computeFullCanvasGeometry() {
+		window = XclipsenPickerBounds(0, 0, width, height)
+		popupViewport = XclipsenPickerBounds(4, 4, width - 4, height - 4)
+		compact = false
+		detailOpen = false
+		headerLeft = PAD + PANEL_PAD
+		headerTop = PAD + PANEL_PAD - 1
+		headerPanel = XclipsenPickerBounds(PAD, PAD, PAD, PAD + XclipsenNebulaChrome.TITLE_BLOCK_HEIGHT + PANEL_PAD - 4)
+		val gaps = XclipsenNebulaChrome.BUTTON_GAP * (footer.size - 1).coerceAtLeast(0)
+		val buttons = footer.sumOf { footerWidth(it, iconOnly = false) } + gaps
+		val panelWidth = (buttons + FULL_CANVAS_STATUS_WIDTH + PANEL_PAD * 2).coerceAtMost(width - PAD * 2)
+		val panelLeft = (width - panelWidth) / 2
+		footerPanel = XclipsenPickerBounds(panelLeft, height - PAD - FOOTER_HEIGHT, panelLeft + panelWidth, height - PAD)
+		footerTop = footerPanel.top
+		footerLeft = footerPanel.left + PANEL_PAD
+		footerRight = footerPanel.right - PANEL_PAD
+		bodyTop = 0
+		bodyBottom = height
+		listLeft = 0
+		listRight = 0
+		detailLeft = 0
+		detailRight = width
+		layoutFooter()
+		canvasArea = XclipsenPickerBounds(0, 0, width, height)
+		panel.setBounds(0, 0, 0, 0, popupViewport)
+		panel.invalidateLayout()
+		subtitleDirty = true
+		statusDirty = true
+		breadcrumb = ""
+		layerTitle = null
+	}
+
+	/**
 	 * Right-aligned footer buttons; each is as wide as its longer label, so arming never moves a button. When they do not
 	 * fit beside a minimal status line, buttons with an icon show only the icon (their tooltip names them).
 	 */
 	private fun layoutFooter() {
-		val room = window.right - window.left - PAD * 2 - STATUS_MIN_WIDTH
+		val room = footerRight - footerLeft - STATUS_MIN_WIDTH
 		val gaps = XclipsenNebulaChrome.BUTTON_GAP * (footer.size - 1).coerceAtLeast(0)
 		val iconOnly = footer.sumOf { footerWidth(it, iconOnly = false) } + gaps > room
-		var right = window.right - PAD
+		var right = footerRight
 		for (index in footer.indices.reversed()) {
 			val action = footer[index]
 			val width = footerWidth(action, iconOnly)
@@ -844,16 +1002,28 @@ abstract class XclipsenNebulaSubScreen internal constructor(
 			if (subtitleDirty) trimSubtitle()
 			return
 		}
-		val left = window.left + PAD
-		breadcrumb = XclipsenNebulaChrome.trim(font, breadcrumbSource, window.right - PAD - left - XclipsenNebulaChrome.BACK_WIDTH)
-		titleShown = XclipsenNebulaChrome.trim(font, titleSource, (window.right - window.left) / 2 - PAD)
+		if (fullCanvas) {
+			breadcrumb = XclipsenNebulaChrome.trim(font, breadcrumbSource, width / 2 - XclipsenNebulaChrome.BACK_WIDTH)
+			titleShown = XclipsenNebulaChrome.trim(font, titleSource, width / 2)
+		} else {
+			breadcrumb = XclipsenNebulaChrome.trim(font, breadcrumbSource, window.right - PAD - headerLeft - XclipsenNebulaChrome.BACK_WIDTH)
+			titleShown = XclipsenNebulaChrome.trim(font, titleSource, (window.right - window.left) / 2 - PAD)
+		}
 		trimSubtitle()
 	}
 
 	private fun trimSubtitle() {
 		subtitleDirty = false
-		val room = window.right - PAD - (window.left + PAD + font.width(titleShown) + PAD * 2)
-		subtitleShown = XclipsenNebulaChrome.trim(font, subtitle, room)
+		if (!fullCanvas) {
+			subtitleShown = XclipsenNebulaChrome.trim(font, subtitle, window.right - PAD - (headerLeft + font.width(titleShown) + PAD * 2))
+			return
+		}
+		// A full canvas sizes its header panel to the texts and centres it.
+		subtitleShown = XclipsenNebulaChrome.trim(font, subtitle, width / 2 - font.width(titleShown) - PAD)
+		val titleLine = font.width(titleShown) + if (subtitleShown.isEmpty()) 0 else PAD + font.width(subtitleShown)
+		val content = maxOf(XclipsenNebulaChrome.BACK_WIDTH + font.width(breadcrumb), titleLine)
+		headerLeft = (width - content) / 2
+		headerPanel = XclipsenPickerBounds(headerLeft - PANEL_PAD, headerPanel.top, headerLeft + content + PANEL_PAD, headerPanel.bottom)
 	}
 
 	private fun listSearchTop(): Int = bodyTop + LIST_HEADER_HEIGHT
@@ -869,7 +1039,8 @@ abstract class XclipsenNebulaSubScreen internal constructor(
 	/** What lies under the pointer: back arrow, list tool, search, list item, footer button, or a panel target. */
 	private fun targetAt(mouseX: Int, mouseY: Int): Any? {
 		if (panel.blocksPointer()) return null
-		if (XclipsenNebulaChrome.backHit(window.left + PAD, window.top + PAD, mouseX, mouseY)) return BACK_TARGET
+		if (fullCanvas) return fullCanvasTargetAt(mouseX, mouseY)
+		if (XclipsenNebulaChrome.backHit(headerLeft, headerTop, mouseX, mouseY)) return BACK_TARGET
 		if (mouseY >= footerTop) {
 			val buttonTop = footerTop + (FOOTER_HEIGHT - XclipsenNebulaChrome.BUTTON_HEIGHT) / 2
 			if (mouseY < buttonTop || mouseY >= buttonTop + XclipsenNebulaChrome.BUTTON_HEIGHT) return null
@@ -887,6 +1058,19 @@ abstract class XclipsenNebulaSubScreen internal constructor(
 		if (detailVisible() && detailCanvas() != null) return if (canvasArea.contains(mouseX, mouseY)) CANVAS_TARGET else null
 		if (detailVisible() && mouseX >= detailLeft && mouseX < detailRight + PAD) return panel.targetAt(mouseX, mouseY)
 		return null
+	}
+
+	/** A full canvas: the back arrow and the footer buttons; the rest of the panels absorbs the pointer, the canvas takes the rest. */
+	private fun fullCanvasTargetAt(mouseX: Int, mouseY: Int): Any? {
+		if (detailCanvas()?.busy() == true) return CANVAS_TARGET
+		if (headerPanel.contains(mouseX, mouseY)) return if (XclipsenNebulaChrome.backHit(headerLeft, headerTop, mouseX, mouseY)) BACK_TARGET else null
+		if (footerPanel.contains(mouseX, mouseY)) {
+			val buttonTop = footerTop + (FOOTER_HEIGHT - XclipsenNebulaChrome.BUTTON_HEIGHT) / 2
+			if (mouseY < buttonTop || mouseY >= buttonTop + XclipsenNebulaChrome.BUTTON_HEIGHT) return null
+			for (action in footer) if (mouseX >= action.left && mouseX < action.right) return action
+			return null
+		}
+		return CANVAS_TARGET
 	}
 
 	// endregion
@@ -913,6 +1097,10 @@ abstract class XclipsenNebulaSubScreen internal constructor(
 		const val STATUS_MIN_WIDTH = 90
 		/** The compact layer's back row above the form. */
 		const val LAYER_BACK_HEIGHT = 16
+		/** The inner padding of a full canvas's floating header and footer panels. */
+		const val PANEL_PAD = 8
+		/** A full canvas's footer panel keeps this much room for the status line beside its buttons. */
+		const val FULL_CANVAS_STATUS_WIDTH = 240
 		private const val BACK_FOCUS = 0
 		private val BACK_TARGET = Any()
 		private val LAYER_BACK_TARGET = Any()
@@ -925,8 +1113,10 @@ abstract class XclipsenNebulaSubScreen internal constructor(
  * The list pane of a Nebula sub-screen: rows with a title, a subtitle (muted, or red when it reports a problem) and an
  * optional marker, an optional search field, selection, scrolling and hover. Rows can form a two-level tree (a
  * [Item.depth], a chevron for [Item.expanded]), carry a checkbox ([Item.check]) and a colour swatch, and rows sharing an
- * [Item.dragScope] can be reordered by dragging. Texts are trimmed once per width or item change ([invalidateText]); the
- * search filters only when its query changes.
+ * [Item.dragScope] can be reordered by dragging; [Item.freeDrag] rows can be dropped between any two rows. A search keeps
+ * the tree readable: a top-level row stays while one of its children matches, and a matching top-level row shows all of
+ * its children. Texts are trimmed once per width or item change ([invalidateText]); the search filters only when its
+ * query changes.
  */
 class XclipsenNebulaList(private val font: Font, searchHint: String?) {
 	/** One row; [key] is the subclass's object (e.g. a profile). Change the texts, then call [invalidateText]. */
@@ -950,6 +1140,15 @@ class XclipsenNebulaList(private val font: Font, searchHint: String?) {
 		var dimmed = false
 		/** Rows with the same non-null scope (e.g. the waypoints of one group) can be reordered among each other by dragging. */
 		var dragScope: Any? = null
+		/**
+		 * A row without a [dragScope] that can be dragged between any two visible rows (e.g. a rule into another
+		 * category); the screen decides what the drop means (see `onListMove`).
+		 */
+		var freeDrag = false
+		/** A 16px item drawn before the texts, e.g. what a rule targets; null for none. */
+		var itemIcon: ItemStack? = null
+		/** Extra text the search matches besides the title and subtitle (e.g. a parent's name); keep it lower case. */
+		var keywords = ""
 		internal var shownTitle = ""
 		internal var shownSubtitle = ""
 	}
@@ -964,9 +1163,18 @@ class XclipsenNebulaList(private val font: Font, searchHint: String?) {
 			setTextShadow(false)
 			setHint(Component.literal(hint))
 			setTextColor(XclipsenUiTokens.NEBULA_TEXT_PRIMARY)
-			setResponder { refilter() }
+			setResponder {
+				refilter()
+				onQueryChanged?.invoke()
+			}
 		}
 	}
+
+	/** Runs after the search query changed (and the rows were filtered), e.g. for the screen to expand every group. */
+	var onQueryChanged: (() -> Unit)? = null
+
+	/** The trimmed, lower-case search query ("" without a search field). */
+	fun query(): String = searchField?.value?.trim()?.lowercase(Locale.ROOT).orEmpty()
 
 	var items: List<Item> = emptyList()
 		private set
@@ -1003,6 +1211,15 @@ class XclipsenNebulaList(private val font: Font, searchHint: String?) {
 	}
 
 	fun visibleCount(): Int = visible.size
+
+	/** The rows the search leaves, in list order; a free drop slot (see [Item.freeDrag]) indexes into them. */
+	fun visibleItems(): List<Item> = visible
+
+	/** The first visible row, e.g. to select it when the search hands focus to the list. */
+	fun firstVisible(): Item? = visible.firstOrNull()
+
+	/** Rows that fit into the list's height, for Page Up and Page Down. */
+	fun pageRows(): Int = (viewHeight / (ROW_HEIGHT + ROW_GAP)).coerceAtLeast(1)
 
 	/** The item [direction] rows away from the selection among the visible ones, or null at the ends. */
 	fun moveSelection(direction: Int): Item? {
@@ -1083,6 +1300,11 @@ class XclipsenNebulaList(private val font: Font, searchHint: String?) {
 				XclipsenNebulaControls.drawCheckbox(context, x, rowTop + (ROW_HEIGHT - XclipsenNebulaControls.CHECKBOX_SIZE) / 2, check, hoverAmount > 0f, true, accent)
 				x += CHECK_SPACE
 			}
+			val icon = item.itemIcon
+			if (icon != null) {
+				context.item(icon, x - 1, rowTop + (ROW_HEIGHT - ITEM_ICON_SIZE) / 2)
+				x += ITEM_ICON_SPACE
+			}
 			val titleColor = when {
 				item.dimmed || item === dragged -> XclipsenUiTokens.NEBULA_TEXT_DISABLED
 				active -> XclipsenUiTokens.NEBULA_TEXT_PRIMARY
@@ -1110,7 +1332,9 @@ class XclipsenNebulaList(private val font: Font, searchHint: String?) {
 		}
 		if (dragged != null && siblingFirst >= 0) {
 			val lineY = top + (siblingFirst + dropSlot) * (ROW_HEIGHT + ROW_GAP) - scroll - ROW_GAP / 2 - 1
-			val lineLeft = left + ROW_TEXT_INSET + dragged.depth * INDENT
+			// A free drop takes the indentation of the row it lands above (a top-level row starts a new block).
+			val below = if (dragged.freeDrag) visible.getOrNull(siblingFirst + dropSlot) else null
+			val lineLeft = left + ROW_TEXT_INSET + (below?.depth ?: dragged.depth) * INDENT
 			context.fill(lineLeft, lineY, rowRight - 2, lineY + 2, accent.hover)
 		}
 		context.disableScissor()
@@ -1139,9 +1363,9 @@ class XclipsenNebulaList(private val font: Font, searchHint: String?) {
 
 	// region Drag to reorder
 
-	/** A left press on [item]: a row with a [Item.dragScope] may become a drag (see [drag]). */
+	/** A left press on [item]: a row with a [Item.dragScope] or [Item.freeDrag] may become a drag (see [drag]). */
 	fun press(item: Item, mouseY: Double) {
-		pressItem = item.takeIf { it.dragScope != null }
+		pressItem = item.takeIf { it.dragScope != null || it.freeDrag }
 		pressY = mouseY
 		dragging = false
 	}
@@ -1155,8 +1379,14 @@ class XclipsenNebulaList(private val font: Font, searchHint: String?) {
 		if (!dragging && kotlin.math.abs(mouseY - pressY) < DRAG_THRESHOLD) return true
 		if (!dragging) {
 			val scope = item.dragScope
-			siblingFirst = visible.indexOfFirst { it.dragScope == scope }
-			siblingCount = visible.count { it.dragScope == scope }
+			if (scope == null) {
+				// A free drag: every gap between the visible rows is a slot.
+				siblingFirst = 0
+				siblingCount = visible.size
+			} else {
+				siblingFirst = visible.indexOfFirst { it.dragScope == scope }
+				siblingCount = visible.count { it.dragScope == scope }
+			}
 			if (siblingFirst < 0 || siblingCount < 2) {
 				pressItem = null
 				return false
@@ -1170,16 +1400,26 @@ class XclipsenNebulaList(private val font: Font, searchHint: String?) {
 		return true
 	}
 
-	/** Ends a press: the dragged row and its new index among its siblings, or null when nothing moved. */
-	fun release(): Pair<Item, Int>? {
+	/**
+	 * Ends a press: the dragged row and its new index among its siblings, or for a free drag ([Drop.free]) the slot in
+	 * [visibleItems] it was dropped before (0..size); null when nothing moved.
+	 */
+	fun release(): Drop? {
 		val item = pressItem
 		val wasDragging = dragging
 		cancelDrag()
 		if (item == null || !wasDragging) return null
+		if (item.dragScope == null) {
+			val from = visible.indexOfFirst { it === item }
+			return if (from < 0 || dropSlot == from || dropSlot == from + 1) null else Drop(item, dropSlot, free = true)
+		}
 		val from = siblingIndex(item)
 		val to = if (dropSlot > from) dropSlot - 1 else dropSlot
-		return if (from < 0 || to == from) null else item to to
+		return if (from < 0 || to == from) null else Drop(item, to, free = false)
 	}
+
+	/** A finished drag: [index] is the new sibling index, or for a [free] drag the slot in [visibleItems]. */
+	class Drop(val item: Item, val index: Int, val free: Boolean)
 
 	fun cancelDrag() {
 		pressItem = null
@@ -1198,13 +1438,41 @@ class XclipsenNebulaList(private val font: Font, searchHint: String?) {
 	// endregion
 
 	private fun textOffset(item: Item): Int =
-		ROW_TEXT_INSET + item.depth * INDENT + (if (item.expanded != null) CHEVRON_SPACE else 0) + (if (item.check != null) CHECK_SPACE else 0)
+		ROW_TEXT_INSET + item.depth * INDENT + (if (item.expanded != null) CHEVRON_SPACE else 0) + (if (item.check != null) CHECK_SPACE else 0) +
+			(if (item.itemIcon != null) ITEM_ICON_SPACE else 0)
 
+	/** Filters on query changes only: a top-level row stays for a matching child, a matching one keeps its children. */
 	private fun refilter() {
-		val query = searchField?.value?.trim()?.lowercase(Locale.ROOT).orEmpty()
-		visible = if (query.isEmpty()) items else items.filter { it.title.lowercase(Locale.ROOT).contains(query) || it.subtitle.lowercase(Locale.ROOT).contains(query) }
+		val query = query()
+		if (query.isEmpty()) {
+			visible = items
+		} else {
+			val shown = ArrayList<Item>()
+			var parent: Item? = null
+			var parentShown = false
+			var parentMatched = false
+			for (item in items) {
+				val matched = matches(item, query)
+				if (item.depth == 0) {
+					parent = item
+					parentMatched = matched
+					parentShown = matched
+					if (matched) shown += item
+				} else if (matched || parentMatched) {
+					if (parent != null && !parentShown) {
+						shown += parent
+						parentShown = true
+					}
+					shown += item
+				}
+			}
+			visible = shown
+		}
 		scroll = scroll.coerceIn(0, maxScroll())
 	}
+
+	private fun matches(item: Item, query: String): Boolean =
+		item.title.lowercase(Locale.ROOT).contains(query) || item.subtitle.lowercase(Locale.ROOT).contains(query) || item.keywords.contains(query)
 
 	private fun contentHeight(): Int = (visible.size * (ROW_HEIGHT + ROW_GAP) - ROW_GAP).coerceAtLeast(0)
 
@@ -1218,6 +1486,8 @@ class XclipsenNebulaList(private val font: Font, searchHint: String?) {
 		const val CHEVRON_SPACE = 11
 		const val INDENT = CHEVRON_SPACE
 		const val CHECK_SPACE = XclipsenNebulaControls.CHECKBOX_SIZE + 4
+		const val ITEM_ICON_SIZE = 16
+		const val ITEM_ICON_SPACE = ITEM_ICON_SIZE + 3
 		const val MAX_QUERY_LENGTH = 64
 		const val NO_MATCHES = "No matches"
 		private const val DRAG_THRESHOLD = 4.0

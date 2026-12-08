@@ -331,8 +331,10 @@ internal class XclipsenSettingsPanel(private val font: Font, private val host: H
 			}
 			is SearchListSetting<*> -> {
 				val value = setting.get(config)
-				if (row.cachedKey != value) {
-					row.cachedKey = value
+				// A null value (e.g. an "add" list without a current pick) still gets its label once.
+				val key = value ?: NO_VALUE
+				if (row.cachedKey != key) {
+					row.cachedKey = key
 					rowLabels[row] = XclipsenControlRenderer.trimToWidth(font, setting.label, labelWidth / 2)
 					row.cachedText = XclipsenControlRenderer.trimToWidth(font, searchListLabel(setting, value), labelWidth - font.width(rowLabels[row].orEmpty()) - 6)
 				}
@@ -620,6 +622,15 @@ internal class XclipsenSettingsPanel(private val font: Font, private val host: H
 		if (input.key() == InputConstants.KEY_ESCAPE && anyPopupOpen()) {
 			closePopups()
 			return true
+		}
+		if (input.key() == InputConstants.KEY_RETURN || input.key() == InputConstants.KEY_NUMPADENTER) {
+			for ((setting, box) in textBoxes) {
+				val submit = setting.onSubmit ?: continue
+				if (!box.isFocused || !box.visible || !setting.isEnabled(config)) continue
+				submit(host.actions)
+				onValueChanged()
+				return true
+			}
 		}
 		return false
 	}
@@ -1027,6 +1038,7 @@ internal class XclipsenSettingsPanel(private val font: Font, private val host: H
 	// endregion
 
 	companion object {
+		private val NO_VALUE = Any()
 		const val ROW_PAD = 6
 		const val ROW_TEXT_HEIGHT = SettingsLayout.ROW_HEIGHT
 		const val COLOR_POPUP_WIDTH = 190

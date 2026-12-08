@@ -4,16 +4,13 @@ import net.minecraft.client.Minecraft
 import net.minecraft.client.gui.Font
 import net.minecraft.client.gui.GuiGraphicsExtractor
 import net.minecraft.client.gui.components.AbstractButton
-import net.minecraft.client.gui.components.AbstractSliderButton
 import net.minecraft.client.gui.components.AbstractWidget
 import net.minecraft.client.gui.components.Tooltip
 import net.minecraft.client.gui.narration.NarrationElementOutput
 import net.minecraft.client.input.InputWithModifiers
-import net.minecraft.client.input.KeyEvent
 import net.minecraft.network.chat.Component
 import net.minecraft.world.item.ItemStack
 import java.util.Locale
-import kotlin.math.roundToInt
 
 /** Shared drawing primitives for Xclipsen controls, used by the ClickGUI and by widget-based screens. */
 object XclipsenControlRenderer {
@@ -278,106 +275,6 @@ class XclipsenChipButton(
 		/** A plain text button whose label is updated through [message], as with vanilla buttons. */
 		fun text(label: String, style: Style = Style.NORMAL, tooltip: String? = null, onPress: () -> Unit): XclipsenChipButton =
 			XclipsenChipButton(null, onPress, style = style, tooltip = tooltip).also { it.message = Component.literal(label) }
-	}
-}
-
-/** A focusable on/off row matching the ClickGUI toggle look. */
-class XclipsenToggleButton(
-	private val label: () -> String,
-	private val value: () -> Boolean,
-	private val onToggle: (Boolean) -> Unit,
-	tooltip: String? = null,
-) : AbstractButton(0, 0, XclipsenUiTokens.BUTTON_WIDTH, XclipsenUiTokens.CONTROL_HEIGHT, Component.empty()) {
-	init {
-		tooltip?.let { setTooltip(Tooltip.create(Component.literal(it))) }
-	}
-
-	override fun onPress(input: InputWithModifiers) {
-		onToggle(!value())
-	}
-
-	override fun extractContents(context: GuiGraphicsExtractor, mouseX: Int, mouseY: Int, delta: Float) {
-		XclipsenControlRenderer.drawSurface(context, this)
-		val font = Minecraft.getInstance().font
-		val switchX = right - XclipsenControlRenderer.SWITCH_WIDTH - 6
-		val textWidth = switchX - x - 10
-		context.text(
-			font,
-			XclipsenControlRenderer.trimToWidth(font, label(), textWidth),
-			x + 6,
-			y + (height - font.lineHeight) / 2 + 1,
-			XclipsenControlRenderer.textColor(this),
-			false,
-		)
-		XclipsenControlRenderer.drawSwitch(context, switchX, y + (height - XclipsenControlRenderer.SWITCH_HEIGHT) / 2, value(), active)
-	}
-
-	override fun updateWidgetNarration(output: NarrationElementOutput) {
-		message = Component.literal("${label()}: ${if (value()) "On" else "Off"}")
-		defaultButtonNarrationText(output)
-	}
-}
-
-/**
- * A focusable slider over a stepped numeric range; arrow keys adjust it after Enter/Space like vanilla sliders.
- * The range is read lazily so one slider can follow a selection whose bounds change; call [syncFromSource] after such changes.
- */
-class XclipsenSlider(
-	private val label: String,
-	private val range: () -> ClosedFloatingPointRange<Double>,
-	private val step: Double,
-	private val getter: () -> Double,
-	private val setter: (Double) -> Unit,
-	private val format: (Double) -> String = { String.format(Locale.ROOT, "%.2f", it) },
-) : AbstractSliderButton(0, 0, XclipsenUiTokens.BUTTON_WIDTH, XclipsenUiTokens.CONTROL_HEIGHT, Component.empty(), 0.0) {
-	init {
-		syncFromSource()
-	}
-
-	private val min: Double get() = range().start
-	private val max: Double get() = range().endInclusive
-
-	fun syncFromSource() {
-		value = ((getter().coerceIn(min, max) - min) / (max - min).coerceAtLeast(1.0E-9)).coerceIn(0.0, 1.0)
-		updateMessage()
-	}
-
-	override fun updateMessage() {
-		message = Component.literal("$label: ${format(currentValue())}")
-	}
-
-	override fun applyValue() {
-		setter(currentValue())
-	}
-
-	override fun extractWidgetRenderState(context: GuiGraphicsExtractor, mouseX: Int, mouseY: Int, delta: Float) {
-		XclipsenControlRenderer.drawSurface(context, this)
-		val font = Minecraft.getInstance().font
-		val valueText = format(currentValue())
-		val valueWidth = font.width(valueText)
-		val color = XclipsenControlRenderer.textColor(this)
-		context.text(font, XclipsenControlRenderer.trimToWidth(font, label, width - valueWidth - 16), x + 6, y + 3, color, false)
-		context.text(font, valueText, right - valueWidth - 6, y + 3, if (active) XclipsenUiTokens.TEXT_MUTED else XclipsenUiTokens.TEXT_DISABLED, false)
-		if (isFocused && canChangeValue && active) context.fill(x, bottom - 1, right, bottom, XclipsenUiTokens.ACCENT)
-		XclipsenControlRenderer.drawSliderBar(context, x + 6, right - 6, bottom - 6, value.toFloat(), active)
-		handleCursor(context)
-	}
-
-	override fun keyPressed(input: KeyEvent): Boolean {
-		if (active && canChangeValue && (input.isLeft || input.isRight)) {
-			val direction = if (input.isLeft) -1 else 1
-			val increment = step.coerceAtLeast((max - min) / 100.0)
-			val next = (currentValue() + direction * increment).coerceIn(min, max)
-			setValue((next - min) / (max - min).coerceAtLeast(1.0E-9))
-			return true
-		}
-		return super.keyPressed(input)
-	}
-
-	private fun currentValue(): Double {
-		val raw = min + value * (max - min)
-		val stepped = if (step > 0.0) min + ((raw - min) / step).roundToInt() * step else raw
-		return stepped.coerceIn(min, max)
 	}
 }
 

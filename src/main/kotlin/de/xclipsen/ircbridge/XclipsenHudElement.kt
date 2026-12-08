@@ -45,7 +45,8 @@ abstract class XclipsenHudElement(
 		clampPlacement(context, placement)
 	}
 
-	fun drawEditor(context: GuiGraphicsExtractor, mouseX: Int, mouseY: Int) {
+	/** Draws the element with its sample data in the HUD editor, framed so it can be grabbed; [selected] frames it in the accent. */
+	fun drawEditor(context: GuiGraphicsExtractor, mouseX: Int, mouseY: Int, selected: Boolean, accent: XclipsenAccentPalette) {
 		val config = XclipsenIrcBridgeClient.instance?.config() ?: return
 		if (!isEnabled(config)) {
 			return
@@ -59,7 +60,7 @@ abstract class XclipsenHudElement(
 			placement.y = (mouseY - dragOffsetY).coerceIn(0f, maxY)
 		}
 
-		drawEditorBackground(context, mouseX, mouseY)
+		drawEditorBackground(context, mouseX, mouseY, selected, accent)
 		renderElement(context, example = true)
 	}
 
@@ -81,7 +82,7 @@ abstract class XclipsenHudElement(
 
 	fun scaleBy(context: GuiGraphicsExtractor, delta: Float) {
 		val placement = placement(context)
-		placement.scale = (placement.scale + delta).coerceIn(0.5f, 4f)
+		placement.scale = (placement.scale + delta).coerceIn(MIN_SCALE, MAX_SCALE)
 		clampPlacement(context, placement)
 	}
 
@@ -95,26 +96,35 @@ abstract class XclipsenHudElement(
 
 	protected fun currentPlacement(context: GuiGraphicsExtractor): HudElementPlacement = placement(context)
 
-	protected abstract fun draw(context: GuiGraphicsExtractor, example: Boolean): Tuple<Float, Float>
+	/** The stored placement (position and scale), for the HUD editor's labels. */
+	fun editorPlacement(context: GuiGraphicsExtractor): HudElementPlacement = placement(context)
 
-	private fun drawEditorBackground(context: GuiGraphicsExtractor, mouseX: Int, mouseY: Int) {
+	/** Sets the scale (clamped to 0.5..4.0), e.g. back to 1.0 from the HUD editor. */
+	fun setScale(context: GuiGraphicsExtractor, scale: Float) {
 		val placement = placement(context)
-		val scaledWidth = (width * placement.scale).toInt()
-		val scaledHeight = (height * placement.scale).toInt()
-		val left = placement.x.toInt()
-		val top = placement.y.toInt()
-		val hovered = isHovered(context, mouseX, mouseY)
-		val borderColor = if (isDragging || hovered) XclipsenUiTokens.ACCENT else XclipsenUiTokens.BORDER_SUBTLE
-		val borderWidth = XclipsenUiTokens.BORDER_WIDTH
-
-		context.fill(left, top, left + scaledWidth, top + scaledHeight, XclipsenUiTokens.SURFACE_HUD_ELEMENT)
-		context.fill(left, top, left + scaledWidth, top + borderWidth, borderColor)
-		context.fill(left, top + scaledHeight - borderWidth, left + scaledWidth, top + scaledHeight, borderColor)
-		context.fill(left, top, left + borderWidth, top + scaledHeight, borderColor)
-		context.fill(left + scaledWidth - borderWidth, top, left + scaledWidth, top + scaledHeight, borderColor)
+		placement.scale = scale.coerceIn(MIN_SCALE, MAX_SCALE)
+		clampPlacement(context, placement)
 	}
 
-	private fun isHovered(context: GuiGraphicsExtractor, mouseX: Int, mouseY: Int): Boolean {
+	protected abstract fun draw(context: GuiGraphicsExtractor, example: Boolean): Tuple<Float, Float>
+
+	/** A faint Nebula surface with a frame: accent while selected or dragged, the selection border while hovered. */
+	private fun drawEditorBackground(context: GuiGraphicsExtractor, mouseX: Int, mouseY: Int, selected: Boolean, accent: XclipsenAccentPalette) {
+		val placement = placement(context)
+		val left = placement.x.toInt() - EDITOR_FRAME_INSET
+		val top = placement.y.toInt() - EDITOR_FRAME_INSET
+		val right = (placement.x + width * placement.scale).toInt() + EDITOR_FRAME_INSET
+		val bottom = (placement.y + height * placement.scale).toInt() + EDITOR_FRAME_INSET
+		val borderColor = when {
+			isDragging || selected -> accent.accent
+			isHovered(context, mouseX, mouseY) -> accent.selectedBorder
+			else -> XclipsenUiTokens.NEBULA_BORDER
+		}
+		XclipsenShapes.roundedRect(context, left, top, right, bottom, EDITOR_RADIUS, if (isDragging || selected) accent.selectedSurface else XclipsenUiTokens.NEBULA_HUD_ELEMENT)
+		XclipsenShapes.roundedFrame(context, left, top, right, bottom, EDITOR_RADIUS, borderColor)
+	}
+
+	fun isHovered(context: GuiGraphicsExtractor, mouseX: Int, mouseY: Int): Boolean {
 		val placement = placement(context)
 		val scaledWidth = width * placement.scale
 		val scaledHeight = height * placement.scale
@@ -148,4 +158,11 @@ abstract class XclipsenHudElement(
 		placement.y = placement.y.takeIf { it.isFinite() }?.coerceIn(0f, maxY) ?: 0f
 	}
 
+	companion object {
+		const val MIN_SCALE = 0.5f
+		const val MAX_SCALE = 4f
+		/** The editor frame sits this far outside the element, so it does not cover the element's own pixels. */
+		private const val EDITOR_FRAME_INSET = 1
+		private const val EDITOR_RADIUS = 3
+	}
 }

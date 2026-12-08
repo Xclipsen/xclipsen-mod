@@ -285,7 +285,9 @@ object PickaxeAbilityReadyAlertHudElement : XclipsenHudElement(
 ```
 
 - Register it in `XclipsenHudManager.elements`. Placement, scale (`0.5..4.0`), clamping and dragging come from the base
-  class; do not add your own.
+  class; do not add your own. The HUD editor (`XclipsenHudEditorScreen`, owner System › Interface, a full-canvas
+  sub-screen) draws every enabled element with `drawEditor(…, selected, accent)` and edits it through `startDragging`,
+  `scaleBy`, `setScale`, `reset` and `editorPlacement`.
 - `isEnabled` decides whether the editor lists it. `shouldDraw` decides whether it renders now. Both run every frame,
   so keep them to field reads.
 - `example = true` is the HUD editor: always draw meaningful sample data.
@@ -399,10 +401,11 @@ button("Manage Profiles", description = "Create, edit and switch the activity pr
 ### 6.3 Building a sub-screen (`XclipsenNebulaSubScreen`)
 
 Every mod screen except HUD rendering extends `XclipsenNebulaSubScreen` (`ircbridge/XclipsenNebulaSubScreen.kt`).
-`ProfilesScreen.kt` is the reference implementation. The base draws the backdrop, window, breadcrumb, back arrow,
-status line and footer bar, and handles scrolling, Tab/Shift-Tab focus, hover/active/disabled states, the compact
-layout (below 420 px the list fills the window and the detail slides in as a layer) and the motion gated by
-`uiAnimationsEnabled`. You supply data, a form and actions:
+`ProfilesScreen.kt` is the reference implementation; `WaypointScreen.kt` and `CustomEspScreen.kt` show trees and
+drag, `DailiesScreens.kt` list modes, `XclipsenHudEditorScreen.kt` the full canvas. The base draws the backdrop,
+window, breadcrumb, back arrow, status line and footer bar, and handles scrolling, Tab/Shift-Tab focus,
+hover/active/disabled states, the compact layout (below 420 px the list fills the window and the detail slides in as
+a layer) and the motion gated by `uiAnimationsEnabled`. You supply data, a form and actions:
 
 ```kotlin
 class ExampleScreen(parent: Screen?, mod: XclipsenIrcBridgeClient) :
@@ -432,13 +435,15 @@ class ExampleScreen(parent: Screen?, mod: XclipsenIrcBridgeClient) :
 
 | Piece | API |
 |---|---|
-| List pane | `list` (`XclipsenNebulaList`): `list.setItems(items)` with `Item(key)` (title, subtitle, `subtitleError`, marker, `markerColor`, tooltip); `selectItem(item, open)`; optional search via `listSearchHint`; `hasList = false` for a form-only screen |
+| List pane | `list` (`XclipsenNebulaList`): `list.setItems(items)` with `Item(key)` (title, subtitle, `subtitleError`, marker, `markerColor`, tooltip, `itemIcon` (a 16px `ItemStack`), `keywords` (extra lower-case search text, e.g. the parent's name)); `selectItem(item, open)`; optional search via `listSearchHint`; `hasList = false` for a form-only screen |
+| Search | Ctrl+F focuses it; in the field Escape clears the query, Enter or Down hand the focus to the list (selecting the first match). A search keeps the tree readable: a parent stays for a matching child, a matching parent keeps its children. `list.query()`, `visibleItems()`, `firstVisible()`; `onListSearchChanged()` runs after a query change, e.g. to rebuild the rows with every group expanded. Page Up/Down move the focused list's selection by a page |
 | Tree rows | `Item.depth` (0/1), `expanded` (chevron), `check` (`XclipsenNebulaControls.Check` ON/OFF/PARTIAL), `swatch` (RGB), `dimmed`; hooks `onListExpand` (chevron, Left/Right), `onListCheck` (checkbox, Space) |
-| Drag to reorder | rows with the same `Item.dragScope` can be dragged (insertion line, edge scrolling); the drop calls `onListReorder(item, toIndex)` |
+| Drag to reorder | rows with the same `Item.dragScope` can be dragged (insertion line, edge scrolling); the drop calls `onListReorder(item, toIndex)`. An `Item.freeDrag` row can be dropped between any two visible rows: `onListMove(item, slot)` gets the slot in `list.visibleItems()` and decides from the rows around it, e.g. which category a rule lands in (`CustomEspScreen`) |
 | Right-click menus | `onListContextMenu(item, x, y)` (the row is selected first) and `openContextMenu(x, y, entries)` with the shared `XclipsenContextMenu` (`Action(label, enabled, danger, checked)`, `Separator`); it takes every click, scroll and key while open and Escape closes it first. `pressFooterAction(action)` arms a two-step footer action from a menu |
-| Canvas | `detailCanvas()` returns a `DetailCanvas` (draw with the accent palette, mouse events) shown in the detail pane instead of the form, e.g. the waypoint map; set the form to null meanwhile. `detailArea()` is its rectangle |
+| Canvas | `detailCanvas()` returns a `DetailCanvas` (draw with the accent palette, mouse events, `busy()`) shown in the detail pane instead of the form, e.g. the waypoint map; set the form to null meanwhile. `detailArea()` is its rectangle |
+| Full canvas | `fullCanvas = true` (with `hasList = false`): no window and no list; the canvas covers the whole screen over the faintly dimmed game, and the header and footer float as glass panels centred at the top and bottom that hide while `DetailCanvas.busy()` (e.g. during a drag). `XclipsenHudEditorScreen` is the user |
 | List header tools | `listTools()`: `ListTool(icon, tooltip, enabled) { … }` (move up/down, add) and `listCaption()` |
-| Detail pane | `panel` (`XclipsenSettingsPanel`, the same renderer as the ClickGUI): `panel.setForm(settingsForm { … }, keepState)`; all setting kinds from §2.5 plus `note` and `caption` |
+| Detail pane | `panel` (`XclipsenSettingsPanel`, the same renderer as the ClickGUI): `panel.setForm(settingsForm { … }, keepState)`; all setting kinds from §2.5 plus `note` and `caption`; `text(…, onSubmit = { … })` runs on Enter in the focused field (e.g. apply a typed duration). `panel.reload()` recreates the text fields after your code rewrote their values (e.g. a kind switch), `panel.focusTextLater(setting)` focuses a field (e.g. the name of a new entry), `panel.onValueChanged()` after a button changed values the form shows |
 | Footer | `footerActions()`: `FooterAction(label, icon, style = PRIMARY / SECONDARY / DESTRUCTIVE, tooltip, confirmLabel, confirmPrompt, enabled, selected) { … }`; destructive actions always get a `confirmLabel` (two-step); `selected` marks a view switch (Map, Share) as active |
 | Status | `setStatus(message, error, prompt)`, `setIdleStatus`, `clearStatus`, `setSubtitle` |
 | Hooks | `onListSelect`, `onListActivate` (Enter / double-click on the same row), `onFormValueChanged`, `handleKey`, `emptyDetailText`, `emptyListText`, `detailTitle` (the compact layer's title), `onDetailClosed` |
@@ -446,7 +451,9 @@ class ExampleScreen(parent: Screen?, mod: XclipsenIrcBridgeClient) :
 
 One screen with views beats a chain of sub-screens: `WaypointScreen.kt` shows the selection's form, the map canvas or
 an import/export form in the same detail pane (footer buttons with `selected` switch them), and module-wide options
-live in the module's ClickGUI settings, not in a separate Options screen.
+live in the module's ClickGUI settings, not in a separate Options screen. `CustomEspScreen.kt` does the same for its
+templates and nearby skins (former sheets), `DailiesScreen` (`DailiesScreens.kt`) switches the list between the
+overview and Choose mode.
 
 Rules (from `AGENTS.md`): no screen-local copies of chrome, buttons, tabs, list rows or popups; if something is
 missing, extend `XclipsenNebulaChrome`, `XclipsenNebulaList`, `XclipsenSettingsPanel` or the settings model. Add a

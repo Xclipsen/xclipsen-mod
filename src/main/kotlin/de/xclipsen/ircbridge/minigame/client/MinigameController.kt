@@ -3,7 +3,6 @@ package de.xclipsen.ircbridge.minigame.client
 import com.google.gson.JsonObject
 import de.xclipsen.ircbridge.XclipsenIrcBridgeClient
 import de.xclipsen.ircbridge.activeModBackendBaseUrl
-import de.xclipsen.ircbridge.minigame.ChestLikeScreen
 import de.xclipsen.ircbridge.minigame.MinigameCatalog
 import de.xclipsen.ircbridge.minigame.core.Difficulty
 import de.xclipsen.ircbridge.minigame.ui.InviteToast
@@ -273,7 +272,7 @@ class MinigameController(private val mod: XclipsenIrcBridgeClient) {
 	fun openFromCommand(gameId: String?): String? {
 		if (gameId != null && MinigameCatalog.find(gameId) == null) return "Unknown game: $gameId."
 		val screen = currentScreen()
-		if (screen is AbstractContainerScreen<*> && screen !is ChestLikeScreen) return "Close the open container before opening the minigames."
+		if (screen is AbstractContainerScreen<*>) return "Close the open container before opening the minigames."
 		pendingOpen = {
 			val parent = currentScreen()?.takeUnless { it is ChatScreen }
 			val match = currentMatch()

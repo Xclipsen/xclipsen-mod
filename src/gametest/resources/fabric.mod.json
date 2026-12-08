@@ -38,6 +38,10 @@
       {
         "adapter": "kotlin",
         "value": "de.xclipsen.ircbridge.gametest.WaypointsScreenshots"
+      },
+      {
+        "adapter": "kotlin",
+        "value": "de.xclipsen.ircbridge.gametest.EditorScreenshots"
       }
     ]
   },

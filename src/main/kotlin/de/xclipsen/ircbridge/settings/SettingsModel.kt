@@ -181,7 +181,8 @@ class SearchListSetting<T>(
 /**
  * A text field. Every edit that passes [validate] (null = valid, otherwise the error shown) is written through [set];
  * trimming and defaults for blank values belong into the module's normalize step, as in the classic ClickGUI. A
- * [masked] field (a secret such as a token) shows every character as `*`.
+ * [masked] field (a secret such as a token) shows every character as `*`. [onSubmit] runs when Enter is pressed in the
+ * focused field, e.g. to apply a typed duration (sub-screen forms; the field keeps its focus).
  */
 open class TextSetting(
 	label: String,
@@ -194,6 +195,7 @@ open class TextSetting(
 	visibleWhen: ConfigCondition? = null,
 	enabledWhen: ConfigCondition? = null,
 	val masked: Boolean = false,
+	val onSubmit: ((SettingsActionContext) -> Unit)? = null,
 ) : Setting(label, description, visibleWhen, enabledWhen) {
 	companion object {
 		const val DEFAULT_MAX_LENGTH = 512
@@ -583,7 +585,8 @@ class SettingGroupBuilder internal constructor() {
 		visibleWhen: ConfigCondition? = null,
 		enabledWhen: ConfigCondition? = null,
 		masked: Boolean = false,
-	): TextSetting = TextSetting(label, get, set, placeholder, maxLength, validate, description, visibleWhen, enabledWhen, masked).also { settings += it }
+		onSubmit: ((SettingsActionContext) -> Unit)? = null,
+	): TextSetting = TextSetting(label, get, set, placeholder, maxLength, validate, description, visibleWhen, enabledWhen, masked, onSubmit).also { settings += it }
 
 	fun keybind(
 		label: String,

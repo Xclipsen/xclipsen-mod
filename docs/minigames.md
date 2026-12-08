@@ -463,7 +463,6 @@ Board coordinates: index = `row * width + col`, row 0 at the top. Seats map to p
 
 ```
 minigame/
-  ChestLikeScreen.kt            keep (used by Dailies + mixin)
   core/                         pure: GameRules, GameAi, Difficulty, AiBudget, GameOutcome, CanonicalJson, GameSearch
   games/<pkg>/logic/            pure rules + AI per game (+ solo logic)
   games/<pkg>/                  MC: <Name>Board.kt (BoardView) + <Name>Game.kt (definition)
@@ -471,7 +470,7 @@ minigame/
   ui/                           MinigameHubScreen, MatchScreen, SoloGameScreen, MinigameUi helpers, InviteToast, MinigameHud
 ```
 Old files `MinigameController.kt`, `MinigameModels.kt`, `MinigameNetworkClient.kt`, `MinigameScreens.kt`,
-`TicTacToe.kt` are deleted.
+`TicTacToe.kt` are deleted. `ChestLikeScreen.kt` went with the Dailies' move to the Nebula sub-screen base (2026-12-08).
 
 Client contracts (MC side, in `minigame/client/MatchApi.kt`):
 ```kotlin

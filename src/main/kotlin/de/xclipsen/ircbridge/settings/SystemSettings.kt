@@ -16,6 +16,10 @@ internal object SystemSettings {
 		group {
 			color("Accent Color", { it.uiAccentColor }, { config, value -> config.uiAccentColor = value })
 			toggle("Animations", { it.uiAnimationsEnabled }, { config, value -> config.uiAnimationsEnabled = value })
+			// The HUD editor belongs to this module (its breadcrumb is System › Interface); the sidebar entry opens it too.
+			button("Open HUD Editor", description = "Move and scale the HUD elements over the game.") { context ->
+				context.saveAndOpen { parent -> context.mod.openHudEditorScreen(parent) }
+			}
 		}
 		normalize { config ->
 			config.uiAccentColor = ClientColor.parseRgb(config.uiAccentColor)?.let(ClientColor::formatRgb) ?: XclipsenUiTokens.DEFAULT_ACCENT_HEX
@@ -41,7 +45,6 @@ internal object SystemSettings {
 					context.showStatus(if (ModUpdateChecker.requestCheckNow()) "Started update check." else "Update check already running or disabled.")
 				}
 			}
-			button("Open HUD Editor") { context -> context.saveAndOpen { parent -> context.mod.openHudEditorScreen(parent) } }
 		}
 	}
 
