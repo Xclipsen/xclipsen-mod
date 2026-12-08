@@ -403,6 +403,21 @@ internal object HideonleafEscape {
 		shulkerY: Double,
 		shulkerZ: Double,
 		blocked: LongOpenHashSet,
+	): LongArray? =
+		// Around sugar cane, tall plants and vines when that reaches a good stand too; through them only otherwise.
+		walkPath(cells, x, standY, z, shulkerX, shulkerY, shulkerZ, blocked, avoidSnag = true)
+			?: walkPath(cells, x, standY, z, shulkerX, shulkerY, shulkerZ, blocked, avoidSnag = false)
+
+	private fun walkPath(
+		cells: WarpCells,
+		x: Int,
+		standY: Int,
+		z: Int,
+		shulkerX: Double,
+		shulkerY: Double,
+		shulkerZ: Double,
+		blocked: LongOpenHashSet,
+		avoidSnag: Boolean,
 	): LongArray? {
 		val start = BlockPos.asLong(x, standY, z)
 		val parent = HashMap<Long, Long>()
@@ -432,7 +447,7 @@ internal object HideonleafEscape {
 				}
 			}
 			if (d >= WALK_MAX_CELLS) continue
-			walkSteps(cells, nx, ny, nz, standY, blocked) { next ->
+			walkSteps(cells, nx, ny, nz, standY, blocked, avoidSnag) { next ->
 				if (next !in depth) {
 					depth[next] = d + 1
 					parent[next] = node
@@ -448,7 +463,16 @@ internal object HideonleafEscape {
 	 * level, or one step down while the walk has not stepped down yet; diagonals only past two passable sides, never
 	 * into a shulker.
 	 */
-	private inline fun walkSteps(cells: WarpCells, nx: Int, ny: Int, nz: Int, standY: Int, blocked: LongOpenHashSet, visit: (Long) -> Unit) {
+	private inline fun walkSteps(
+		cells: WarpCells,
+		nx: Int,
+		ny: Int,
+		nz: Int,
+		standY: Int,
+		blocked: LongOpenHashSet,
+		avoidSnag: Boolean,
+		visit: (Long) -> Unit,
+	) {
 		for (ox in -1..1) {
 			for (oz in -1..1) {
 				if (ox == 0 && oz == 0) continue
@@ -465,6 +489,7 @@ internal object HideonleafEscape {
 				if (ox != 0 && oz != 0 && (!passable(cells, nx + ox, ny, nz) || !passable(cells, nx, ny, nz + oz))) continue
 				val next = BlockPos.asLong(tx, ty, tz)
 				if (blocked.contains(next) || blocked.contains(BlockPos.offset(next, 0, 1, 0))) continue
+				if (avoidSnag && HideonleafRays.isSnagged(cells, tx, ty, tz)) continue
 				visit(next)
 			}
 		}
@@ -479,7 +504,19 @@ internal object HideonleafEscape {
 	 * [MIN_LANDING_DISTANCE] or more: a good stand ([goodStand]) first, else the one nearest Click Distance, shorter walks
 	 * and stands without a drop beside them preferred. Returns the cells after the shell, the fight spot last, or null.
 	 */
-	fun shellWalk(cells: WarpCells, shulkerX: Double, shulkerY: Double, shulkerZ: Double, blocked: LongOpenHashSet): LongArray? {
+	fun shellWalk(cells: WarpCells, shulkerX: Double, shulkerY: Double, shulkerZ: Double, blocked: LongOpenHashSet): LongArray? =
+		// Around sugar cane, tall plants and vines when that reaches a stand too; through them only otherwise.
+		shellWalk(cells, shulkerX, shulkerY, shulkerZ, blocked, avoidSnag = true)
+			?: shellWalk(cells, shulkerX, shulkerY, shulkerZ, blocked, avoidSnag = false)
+
+	private fun shellWalk(
+		cells: WarpCells,
+		shulkerX: Double,
+		shulkerY: Double,
+		shulkerZ: Double,
+		blocked: LongOpenHashSet,
+		avoidSnag: Boolean,
+	): LongArray? {
 		val startX = floor(shulkerX).toInt()
 		val startY = floorY(shulkerY) + 1
 		val startZ = floor(shulkerZ).toInt()
@@ -502,7 +539,7 @@ internal object HideonleafEscape {
 				}
 			}
 			if (d >= SHELL_WALK_MAX_CELLS) continue
-			walkSteps(cells, BlockPos.getX(node), BlockPos.getY(node), BlockPos.getZ(node), startY, blocked) { next ->
+			walkSteps(cells, BlockPos.getX(node), BlockPos.getY(node), BlockPos.getZ(node), startY, blocked, avoidSnag) { next ->
 				if (next !in depth && next != start) {
 					depth[next] = d + 1
 					parent[next] = node

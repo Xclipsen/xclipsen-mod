@@ -554,6 +554,27 @@ class HideonleafRouteSearchTest {
 		assertTrue(second.steps.first().to != walked.to, "walked into ${BlockPos.of(walked.to)} again")
 	}
 
+	private val vineCell = WarpBlockInfo(WarpBlocks.AIR or WarpBlocks.SNAG, TransmissionFlags.PASSABLE, DoubleArray(0), "vine")
+
+	@Test
+	fun `walks go around vines and sugar cane when a short detour exists`() {
+		// A two-high band of vines across z 0 at x 3, with ground all around: straight on walks through it.
+		val vines = WarpCells { x, y, z ->
+			when {
+				y in 90..100 -> stone
+				y in 101..102 && x == 3 && z in -1..1 -> vineCell
+				else -> air
+			}
+		}
+		val walk = request(near(6, 0, 0.5), allowEther = false, allowAotv = false)
+		val plan = HideonleafPathPlanner.plan(walk, vines)
+		assertTrue(plan.complete, plan.note)
+		assertTrue(
+			plan.steps.none { HideonleafRays.isSnagged(vines, BlockPos.getX(it.to), BlockPos.getY(it.to), BlockPos.getZ(it.to)) },
+			"walks through the vines: ${plan.steps.map { BlockPos.of(it.to) }}",
+		)
+	}
+
 	private val fire = WarpBlockInfo(WarpBlocks.ETHER_PASS or WarpBlocks.HARMFUL, TransmissionFlags.PASSABLE, DoubleArray(0), "fire")
 	private val flowerPot = WarpBlockInfo(
 		WarpBlocks.ETHER_PASS or WarpBlocks.CLEARANCE_BLOCK, 0, doubleArrayOf(0.3125, 0.0, 0.3125, 0.6875, 0.375, 0.6875), "flower_pot",

@@ -4810,7 +4810,7 @@ object HideonleafBot {
 			if (!HideonleafRays.isStandable(cells, bx, feetY, bz)) return "no level floor at [$bx,$feetY,$bz]"
 			if ((cells.flags(bx, feetY, bz) or cells.flags(bx, feetY + 1, bz)) and WarpBlocks.WATER != 0) return "water at [$bx,$feetY,$bz]"
 			// Sugar cane or tall grass catches every left click from a stand inside it: the line must stay clear of it.
-			if (HideonleafRays.isSnagged(cells, bx, feetY, bz)) return "sugar cane or tall plant at [$bx,$feetY,$bz]"
+			if (HideonleafRays.isSnagged(cells, bx, feetY, bz)) return "sugar cane, a tall plant or vines at [$bx,$feetY,$bz]"
 			along += FIGHT_LINE_STEP
 		}
 		return null

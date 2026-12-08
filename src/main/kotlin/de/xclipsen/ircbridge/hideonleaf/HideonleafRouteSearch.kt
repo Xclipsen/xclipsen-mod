@@ -23,6 +23,7 @@ import de.xclipsen.ircbridge.hideonleaf.HideonleafTiming.WALK_REST
 import de.xclipsen.ircbridge.hideonleaf.HideonleafTiming.WALK_START
 import de.xclipsen.ircbridge.hideonleaf.HideonleafTiming.WALK_TURN_LIMIT
 import de.xclipsen.ircbridge.hideonleaf.HideonleafTiming.WALK_TURN_SHARE
+import de.xclipsen.ircbridge.hideonleaf.HideonleafTiming.SNAG_WALK
 import de.xclipsen.ircbridge.hideonleaf.HideonleafTiming.WATER_FACTOR
 import it.unimi.dsi.fastutil.ints.IntArrays
 import it.unimi.dsi.fastutil.longs.Long2DoubleOpenHashMap
@@ -682,6 +683,8 @@ internal class HideonleafRouteSearch(
 		val length = sqrt(dx * dx + dz * dz)
 		val water = cells.flags(nx, fromY, nz) and WATER != 0
 		var cost = length * walkPerBlock * (if (water) WATER_FACTOR else 1.0)
+		// Through or into sugar cane, tall plants or vines only when no way around is shorter by a few cells.
+		if (HideonleafRays.isSnagged(cells, nx, ny, nz)) cost += SNAG_WALK
 		cost += if (ny > fromY) (ny - fromY) * JUMP else (fromY - ny) * DROP_PER_BLOCK
 		val walkYaw = EtherwarpRays.yawOf(dx, dz)
 		if (!moving[node]) {

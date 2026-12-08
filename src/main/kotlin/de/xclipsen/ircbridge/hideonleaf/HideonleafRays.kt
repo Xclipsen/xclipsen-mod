@@ -105,7 +105,7 @@ internal object HideonleafRays {
 	}
 
 	/**
-	 * A plant without collision whose outline catches the crosshair ([WarpBlocks.SNAG]: sugar cane, tall grass) fills
+	 * A plant without collision whose outline catches the crosshair ([WarpBlocks.SNAG]: sugar cane, tall grass, vines) fills
 	 * the feet or head cell of a stand at ([x], [y], [z]): every left click from there would hit the plant. Never a fight
 	 * stand.
 	 */
