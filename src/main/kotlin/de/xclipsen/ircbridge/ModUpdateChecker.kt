@@ -149,7 +149,7 @@ object ModUpdateChecker {
 					client,
 					Component.literal("[Update] ").withStyle(ChatFormatting.GREEN)
 						.append(
-							Component.literal("Xclipsen Mod ${latestVersion ?: "?"} wurde heruntergeladen. Bitte Minecraft neu starten.")
+							Component.literal("Xclipsen Mod ${latestVersion ?: "?"} was downloaded. Please restart Minecraft.")
 								.withStyle(ChatFormatting.WHITE),
 						),
 				)
@@ -159,11 +159,11 @@ object ModUpdateChecker {
 				showClientMessage(
 					client,
 					Component.literal("[Update] ").withStyle(ChatFormatting.RED)
-						.append(Component.literal("Auto-Download fehlgeschlagen: $lastError").withStyle(ChatFormatting.WHITE)),
+						.append(Component.literal("Auto-download failed: $lastError").withStyle(ChatFormatting.WHITE)),
 				)
 				showClientMessage(
 					client,
-					clickableLink("Hier manuell herunterladen.", latestReleaseUrl ?: RELEASES_URL),
+					clickableLink("Click here to download it manually.", latestReleaseUrl ?: RELEASES_URL),
 				)
 			}
 			else -> return

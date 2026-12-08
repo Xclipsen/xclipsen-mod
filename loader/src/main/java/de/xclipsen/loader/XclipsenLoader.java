@@ -59,7 +59,7 @@ final class XclipsenLoader {
 			// The game must start even if the loader breaks; the core is then simply missing.
 			LOG.warn("Xclipsen Loader failed; starting without the core mod", error);
 			loader.status.put("mode", "none");
-			loader.status.put("message", "Xclipsen Mod konnte nicht geladen werden: " + error);
+			loader.status.put("message", "Xclipsen Mod could not be loaded: " + error);
 		} finally {
 			loader.publishStatus();
 		}
@@ -112,8 +112,8 @@ final class XclipsenLoader {
 			LOG.warn("No core mod available (%s, nothing valid cached)", settings.updates ? "offline or no build in channel " + channel.name : "updates are off");
 			status.put("mode", "none");
 			status.putIfAbsent("message", settings.updates
-					? "Xclipsen Mod ist noch nicht heruntergeladen (offline?). Beim nächsten Start mit Internet wird er geladen."
-					: "Xclipsen Mod ist nicht im Cache und Updates sind aus (config/Xclipsen/loader.json).");
+					? "Xclipsen Mod has not been downloaded yet (offline?). It will be downloaded on the next start with internet."
+					: "Xclipsen Mod is not cached and updates are off (config/Xclipsen/loader.json).");
 			return;
 		}
 		load(chosen, mods, minecraft);
@@ -131,7 +131,7 @@ final class XclipsenLoader {
 		String credential = readCredential();
 		if (credential != null) return new Channel("privat", credential);
 		LOG.warn("Channel privat needs a mod backend login of this account; using dev for this start");
-		status.put("message", "Kanal privat braucht einen Login beim Mod-Backend (/xclipsen login). Dieser Start nutzt dev.");
+		status.put("message", "The privat channel needs a login to the mod backend (/xclipsen login). This start uses dev.");
 		return new Channel("dev", null);
 	}
 
@@ -159,7 +159,7 @@ final class XclipsenLoader {
 			build = client.manifest(channel.name, minecraft, loaderVersion, channel.credential, MANIFEST_TIMEOUT);
 		} catch (ReleaseClient.PrivateChannelDenied e) {
 			LOG.warn("The backend refused channel privat for this account (%s)", e.getMessage());
-			status.put("message", "Dieses Konto ist nicht für den Kanal privat freigeschaltet.");
+			status.put("message", "This account has no access to the privat channel.");
 			return null;
 		} catch (IOException | RuntimeException e) {
 			LOG.warn("Update check failed, using the cached core: %s", e.toString());
@@ -259,7 +259,7 @@ final class XclipsenLoader {
 		} catch (CoreInjector.IncompatibleCore | IOException e) {
 			LOG.warn("Core %s cannot run here: %s", chosen.version, e.getMessage());
 			status.put("mode", "none");
-			status.put("message", "Xclipsen Mod " + chosen.version + " passt nicht zu dieser Installation: " + e.getMessage());
+			status.put("message", "Xclipsen Mod " + chosen.version + " is not compatible with this installation: " + e.getMessage());
 			return;
 		}
 		try {
@@ -291,10 +291,10 @@ final class XclipsenLoader {
 				files.writeState(state);
 			}
 			status.put("restartRequired", true);
-			status.put("message", "Xclipsen Mod " + chosen.version + " wurde installiert. Bitte Minecraft neu starten.");
+			status.put("message", "Xclipsen Mod " + chosen.version + " was installed. Please restart Minecraft.");
 		} catch (IOException e) {
 			LOG.warn("Copying the core to mods/ failed: %s", e.toString());
-			status.put("message", "Xclipsen Mod konnte nicht geladen werden: " + e.getMessage());
+			status.put("message", "Xclipsen Mod could not be loaded: " + e.getMessage());
 		}
 	}
 
@@ -311,7 +311,7 @@ final class XclipsenLoader {
 			status.put("mode", "direct");
 			if (jar != null && mods.contains(jar)) {
 				mods.deleteAfterExit(List.of(jar));
-				status.put("message", "Xclipsen Mod Core " + version + " lag direkt in mods/ und wird nach diesem Start entfernt; ab dem nächsten Start lädt der Loader ihn.");
+				status.put("message", "Xclipsen Mod Core " + version + " was in mods/ directly and will be removed after this start; from the next start on, the loader loads it.");
 			}
 			// Fill the cache in the background so the next start does not depend on the network.
 			if (settings.updates) prefetch(effectiveChannel(settings.channel), minecraft, loaderVersion);
