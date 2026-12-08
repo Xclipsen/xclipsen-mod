@@ -12,7 +12,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 
 /**
- * Offline planner benchmark (`./gradlew plannerBenchmark`, docs/hideonleaf-planner.md): replays the [BenchCorpus] trips
+ * Offline planner benchmark (`./gradlew plannerBenchmark`, docs/travel-planner.md): replays the [BenchCorpus] trips
  * on the dumped Galatea terrain with every selected planner configuration, interleaved per trip so machine load hits
  * all of them alike, over several passes with different seeds. Writes `summary.txt`, `trips.csv` and `plans.csv` to
  * `build/planner-benchmark/<label>/`. Skipped when the terrain dump is missing.

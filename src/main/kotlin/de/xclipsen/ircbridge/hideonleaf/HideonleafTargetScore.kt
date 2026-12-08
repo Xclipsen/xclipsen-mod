@@ -27,7 +27,7 @@ import kotlin.math.sqrt
  * All three travel sources are wall-clock ticks on one scale, so a planned candidate and an estimated rival compare
  * fairly: the direct etherwarp and the estimate are built from [TravelTiming] (with the real camera turn), the
  * estimate's hop count and per-hop remainder and the plan's share are calibrated on the planner benchmark's replayed
- * trips (docs/hideonleaf-planner.md, "Target choice").
+ * trips (docs/travel-planner.md, "Target choice").
  */
 internal object HideonleafTargetScore {
 	class Candidate(
@@ -269,7 +269,7 @@ internal object HideonleafTargetScore {
 	private const val FAILURE_RISK_TICKS = 60.0
 	/**
 	 * Least gain a switch needs: one estimated etherwarp hop, the step an estimate takes when the straight distance
-	 * crosses a reach boundary. Measured on the benchmark's trips from a common start (docs/hideonleaf-planner.md,
+	 * crosses a reach boundary. Measured on the benchmark's trips from a common start (docs/travel-planner.md,
 	 * "Target choice"): the earlier 40 ticks almost never let a rival replace a pre-planned incumbent.
 	 */
 	const val SWITCH_MIN_GAIN_TICKS = ETHER_SHOT_TICKS + HOP_EXTRA_TICKS

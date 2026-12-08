@@ -7,7 +7,7 @@ import kotlin.math.floor
 /**
  * Hypixel timings the benchmark replays routes with (all in client ticks). They model what the bot does (see
  * `HideonleafBot`: aim, settle, click, teleport wait, walking) with Hypixel's numbers where they were measured
- * (docs/hideonleaf-planner.md, "Timing model"), independent of any planner's own cost model: old and new planner
+ * (docs/travel-planner.md, "Timing model"), independent of any planner's own cost model: old and new planner
  * routes are timed by the same yardstick.
  */
 internal class BenchTiming(

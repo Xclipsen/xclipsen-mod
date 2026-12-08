@@ -1,32 +1,40 @@
-# Hideonleaf route planner
+# Travel planner
 
-The Hideonleaf bot travels between shulkers on Galatea by walking, etherwarping (sneak + click: teleport onto the
-targeted block) and instant transmission ("AOTV": 12 blocks forward). `HideonleafPathPlanner` plans those trips on
-one background thread (`xclipsen-hideonleaf-planner`) against a snapshot of the world (`HideonleafWorldSnapshot`);
-the bot executes the steps on the client thread. This page describes the search (`HideonleafRouteSearch`), its cost
-model (`HideonleafTiming`), how both are measured offline and in a headless client, and what came out of it.
+The travel layer (`automation/travel`) moves a bot's player by walking, etherwarping (sneak + click: teleport onto the
+targeted block) and instant transmission ("AOTV": 12 blocks forward). `TravelPlanner` plans the trips on one
+background thread (`xclipsen-travel-planner`) against one shared, incrementally filled snapshot of the world
+(`WorldSnapshot`); a `TravelExecutor` per bot runs the steps on the client thread. The Hideonleaf bot was the first
+caller and drives its executor through a host; other bots use `TravelTrip` (see "Using the travel layer from another
+bot"). This page describes the search (`RouteSearch`), its cost model (`TravelTiming`), how both are measured offline
+and in a headless client, and what came out of it. Until the extraction (December 2026) these classes lived in
+`hideonleaf/` with a `Hideonleaf` prefix (`HideonleafPathPlanner`, `HideonleafRouteSearch`, `HideonleafTiming`, …);
+the results below name that code by its current names.
 
-## Contract with the bot
+## Contract with the host
 
-- `HideonleafPlanRequest` is built on the client thread (`HideonleafBot.buildPlanRequest`) and read-only afterwards:
-  start position and cell, goal (`ETHER_ONTO` a block, `NEAR` a cell, `NEAR_COLUMN`), ranges, shulker cells
-  (`blocked`), banned edges, mana state, route seed and variation, camera rotation, movement speed (without the
-  sprint modifier: the planner adds sprinting) and the macro's Look Speed.
-- `HideonleafPlan` carries the steps (`WALK` per cell, `ETHER` with target block and click rotation, `AOTV` with
+- `TravelPlanRequest` is built on the client thread (`TravelExecutor.buildRequest`) and read-only afterwards:
+  start position and cell, goal (`ETHER_ONTO` a block, `NEAR` a cell, `NEAR_COLUMN`), ranges, Etherwarp and mana
+  costs of the AOTV in the hotbar (`AotvItems`), cells to avoid (`blocked`: the Hideonleaf bot's shulkers, another
+  bot's mobs), banned edges, mana state (`ActionBarStats`), route seed and variation, camera rotation, movement speed
+  (without the sprint modifier: the planner adds sprinting), the host's look speed, its no-go columns and its
+  teleport surcharge. Without an AOTV (or with both teleport kinds off) the request only walks.
+- `TravelPlan` carries the steps (`WALK` per cell, `ETHER` with target block and click rotation, `AOTV` with
   rotation and predicted landing), `complete`, `ticks` (planned travel time without the variation's noise share),
   `expanded`, `millis`, vantage stats and `note` (`direct`, `goal`, `goal(unproven)`, `best-h`, `nearest`, `none`,
-  followed by search counters). `scripts/sim-autotest-report.py` reads the first word as the plan end.
-- Safety: every landing is standable (feet and head passable, support below), dry, outside shulker cells (only the
-  final etherwarp may land on the goal shulker's cell), not reached over a banned edge
-  (`HideonleafPathPlanner.edgeKey`: from-cell plus etherwarp target block or transmission landing cell), and every
-  etherwarp edge is confirmed with the bot's own `EtherwarpRays.aimAt` before a plan can use it. Transmission landings
-  are never beside a void gap and never after a fall of more than 3 blocks. Walks end (before a teleport or at the
-  end of a plan) and turn only where the run's coast, about a block on in its direction, stays on its feet: a block
-  too high to step onto (collision top above 0.6) or a shulker stops it, or dry ground at most one block lower
-  catches it; water and harmful blocks (fire, lava, magma, cactus, berry bushes, cobwebs, powder snow, campfires,
-  wither roses) never do, and no walk ends in water. A diagonal step needs such ground under both cells it cuts past
-  as well.
-- Walking (bot side, `HideonleafWalkModel`, which the benchmark's coast replay shares): forward is held only while
+  followed by search counters). `scripts/sim-autotest-report.py` reads the first word as the plan end. A start that
+  already is a goal cell plans no step at all; the executor counts an empty plan as "no path", so a host checks
+  arrival first (`TravelTrip` uses the planner's own cell test).
+- Safety: every landing is standable (feet and head passable, support below), dry, outside the blocked cells (only
+  the final etherwarp of an `ETHER_ONTO` goal may land on the goal's cell), not reached over a banned edge
+  (`TravelPlanner.edgeKey`: from-cell plus etherwarp target block or transmission landing cell), and every
+  etherwarp edge is confirmed with the executor's own `EtherwarpRays.aimAt` before a plan can use it. Transmission
+  landings are never beside a void gap and never after a fall of more than 3 blocks. Walks end (before a teleport or
+  at the end of a plan) and turn only where the run's coast, about a block on in its direction, stays on its feet: a
+  block too high to step onto (collision top above 0.6) or a blocked cell stops it, or dry ground at most one block
+  lower catches it; water and harmful blocks (fire, lava, magma, cactus, berry bushes, cobwebs, powder snow,
+  campfires, wither roses) never do, and no walk ends in water. A diagonal step needs such ground under both cells it
+  cuts past as well.
+- Walking (executor side, `WalkModel`, which the benchmark's coast replay shares): forward is held only while
   one more tick of it keeps the run's coast within 0.4 blocks of the leg it is on, within 0.4 blocks of a turn's
   next leg (towards the old direction) and at most 0.45 blocks past the last cell's centre, so the feet stay on the
   columns the planner checked. A press counts as a sprint with the sprint key, while the run sprints and on
@@ -35,12 +43,82 @@ model (`HideonleafTiming`), how both are measured offline and in a headless clie
   sneak then stays down until the walk ends and carries into the aim, and the presses after it are priced crouched
   (the sneaking speed, 0.3). The last cell counts as reached within 0.4 blocks of its centre, or at rest anywhere in
   its column.
-- Variation (`HideonleafVariation`): every teleport landing (not the goal shot) costs up to `routeNoiseShare(v)` more,
-  drawn from the request's `routeSeed` only (no shared `Random`); variation 0 is the deterministic optimum per seed,
-  the default 0.5 gives slightly varied near-optimal routes. The heuristic's hop cost rises by the mean noise
-  (`HideonleafRouteSearch.noiseCompensation`), so a higher variation does not make the search less greedy.
-- Budget: `DEFAULT_BUDGET_MS` = 250 ms (scouting legs 200 ms with weight 3). Searches that run out return a partial
-  plan towards the goal; the bot replans from where it ends.
+- Variation (`routeVariation`, the Hideonleaf bot's `HideonleafVariation`; `RouteNoise`): every teleport landing (not
+  the goal shot) costs up to `routeNoiseShare(v)` more, drawn from the request's `routeSeed` only (no shared
+  `Random`); variation 0 is the deterministic optimum per seed, the macro default 0.5 gives slightly varied
+  near-optimal routes. The heuristic's hop cost rises by the mean noise (`RouteSearch.noiseCompensation`), so a
+  higher variation does not make the search less greedy.
+- Budget: `DEFAULT_BUDGET_MS` = 250 ms (the Hideonleaf bot's scouting legs 200 ms with weight 3; short moves of
+  another bot 60–100 ms, `TravelTrip.SHORT_BUDGET_MS`). Searches that run out return a partial plan towards the goal;
+  the host replans from where it ends.
+- Teleport surcharge (`teleportSurchargeTicks`, default 0, at most 200): ticks added to every etherwarp and
+  transmission edge and to the heuristic's hop rate, so a host that first swaps away from the item in its hand only
+  teleports for a real gain. At 0 every cost is unchanged. A search with both teleport kinds off bounds the rest of
+  the way with the walk rate instead.
+
+## Using the travel layer from another bot
+
+A bot without travel states of its own (the farm bot) runs its trips through a `TravelTrip`; a bot whose own states
+interleave with travel (the Hideonleaf bot: target choice, decision pause, the final etherwarp into a shulker)
+implements `TravelExecutor.Host` itself.
+
+```kotlin
+private val travel = TravelTrip(MyBotDebug.sink)   // AutomationDebug.Sink: the bot's own trace prefix
+// on start: travel.reset("start"); travel.options = TravelTrip.Options(budgetMs = TravelTrip.SHORT_BUDGET_MS, ...)
+// every client tick while the bot runs:
+travel.goTo(player, mob.x, mob.y, mob.z, radius = 3.0, allowTeleports = true, label = "mob ${mob.id}")
+when (travel.tick(client, player)) {
+	TravelTrip.Status.RUNNING -> return
+	TravelTrip.Status.ARRIVED -> fight(mob)
+	TravelTrip.Status.FAILED -> giveUp(travel.failure)
+	TravelTrip.Status.IDLE -> Unit
+}
+```
+
+- **Goals.** `goTo(player, x, y, z, radius, allowTeleports, label)` (feet within `radius` of the point) and
+  `goToColumn(player, x, z, radius, allowTeleports, label)` (horizontally, at any height) start a trip or retarget
+  the running one; false for a non-finite goal or a negative radius.
+- **Moving goals.** `goTo` is cheap every tick: a goal that moved less than its radius or `retargetDistance` (1.5
+  blocks) from the goal the route was planned for keeps the route. A larger move replans with at most one plan
+  request in flight, never while a clicked teleport is in the air, and at most every `minReplanTicks` (10) ticks
+  unless the route ended, failed or the player fell. A goal already reached keeps `ARRIVED` without a new trip.
+- **Status.** `tick(client, player)` every client tick while the bot runs, also between trips (it fills the shared
+  world snapshot around the player and samples the Autostep talisman), returns `RUNNING`, `ARRIVED` or `FAILED`
+  (`failure`: repeated teleport failures, planning failed three times in a row, more than `maxReplans` failed
+  routes, 15 s without a block of progress, or the planner unavailable). It replans by itself after a finished
+  partial route, a stalled walk, a failed aim, a landing off the plan, a lost AOTV (then on foot) and a fall after a
+  teleport (once the feet stand again). Arrival counts by the exact feet and by the planner's own cell test.
+- **Stop.** `cancel(reason)` drops the route, the plan request, the movement keys and the camera target (`IDLE`); a
+  failure does the same, an arrival leaves the camera to the bot. `reset(reason)` also forgets edge bans, the shared
+  snapshot and the Autostep state (bot start and stop, world change).
+- **Teleports.** `allowTeleports` enables etherwarps (when the AOTV has Etherwarp) and transmissions; ranges and mana
+  costs come from the AOTV in the hotbar (`AotvItems`), mana from the action bar. Without an AOTV the trip walks.
+  `Options.allowEther` / `allowAotv` switch one kind off, `manaReserve` keeps mana back for the bot (dipping into it
+  is priced like waiting for it), `teleportSurchargeTicks` prices the swap back to the weapon.
+- **Inputs.** The bot owns the inputs while it runs (`AutomationControl.acquire(owner)` and
+  `MovementInput.activate()`, both released when it stops) and sets `HumanRotation.speedFactor` to
+  `Options.lookSpeed`. The executor presses only what the Hideonleaf bot presses: movement keys through the
+  `KeyMapping` overrides, the hotbar key of the AOTV before a teleport (`AutomationInput.selectHotbar`), the use key
+  behind `AotvClickGuard`, and the camera through `HumanRotation`. After a teleport the AOTV stays selected: the bot
+  selects its weapon again with `AutomationInput.selectHotbar` before it attacks (one slot change per tick, never in
+  the tick of a click).
+- **Performance.** Every caller shares the one planner thread (one waiting request; a newer one replaces it) and the
+  one snapshot, and a trip has at most one request in flight. Short moves take a small budget
+  (`TravelTrip.SHORT_BUDGET_MS`, 80 ms) and may raise `heuristicWeight` (3 for rough goals). `render(context)`, called
+  from the bot's world render callback, only replays the cached path geometry.
+- **Trace.** The sink receives the `PLAN#<id> request …` and `PLAN#<id> complete|partial …` lines (the sim report reads
+  them for plan times and teleports), the executor's WALK, AIM, TP and EDGE lines and the trip's `TRIP` lines (start,
+  phase changes, retarget, arrived, failed, cancelled). `statusLine()` suits a `/xclipsen dev <bot> status` command.
+
+**Own host.** The executor's phases (`PLANNING`, `WALK`, `TELEPORT_PREPARE`, `TELEPORT_WAIT`, `IDLE`) mirror the
+host's travel states. The host supplies its state clock (`phaseTicks`, `clock`), takes the executor's transitions
+(`onPhase`; `onEnd` with `ROUTE_DONE`, `PLAN_FAILED`, `PLANNER_UNAVAILABLE`, `NO_AOTV`, `REPLAN`, `TELEPORT_FAILED`,
+`FALLING`, `FINAL_LANDED`), reports its own state changes back (`syncPhase`) and may veto or extend steps:
+`beforeStep`, `dropsTeleport`, `isFinalHop`, `holdsFirstStep`, a shortcut (`tryShortcut`, `shortcutPreTurnAim`),
+click safety (`clickSafe`, `clickGuard`), telemetry (`onTeleportClick`, `onPlanReceived`) and the fall and mana-wait
+policies. `HideonleafBot.travelHost` is the full example, `TravelTrip` the minimal one. A host may also plan ahead:
+`buildRequest` + `TravelPlanner.submit`, then `adoptRequest` and `onPlan` once it wants the route (the Hideonleaf
+pre-plan, `PREPLAN#<id> ready` in its trace).
 
 ## Search
 
@@ -91,14 +169,14 @@ the node nearest the goal (at least 3 blocks closer than the start), after verif
 holds an etherwarp the aim check rejects, the best or nearest expanded node is used instead: the paths of expanded
 nodes are verified already.
 
-**Memory.** All per-node state lives in primitive arrays and fastutil maps owned by a `HideonleafSearchArena`, one
+**Memory.** All per-node state lives in primitive arrays and fastutil maps owned by a `SearchArena`, one
 per planning thread, reused by every search (cut back to 16 384 nodes / entries after a huge search, about 6 MB at
 most). The snapshot view caches sections in a direct-mapped table; rays, aims and transmission predictions write into
 scratch arrays. A typical plan allocates under 30 KiB.
 
 ## Cost model
 
-Every edge is priced in client ticks of wall-clock time, the way the bot executes it (`HideonleafTiming`). The
+Every edge is priced in client ticks of wall-clock time, the way the bot executes it (`TravelTiming`). The
 benchmark's replay (`bench/BenchTiming`, "Timing model") uses the same measured numbers but simulates the bot
 independently of any planner.
 
@@ -152,7 +230,7 @@ compare fairly:
 | Source | Travel ticks | Numbers from |
 |---|---|---|
 | Complete plan (pre-plan or approach plan, started within 1.5 blocks, at most 15 s old) | (plan ticks − mana surcharge − 0.04 × mana spent) × 0.95 | the plan's own cost without its mana prices; 0.95 calibrated |
-| Direct etherwarp (in range and the bot's aim check finds an aim) | max(turn ÷ Look Speed, sneak 1) + click 0.89 + latency 4.8 + ground 1 | `HideonleafTiming`, with the real turn from the camera to the aim |
+| Direct etherwarp (in range and the bot's aim check finds an aim) | max(turn ÷ Look Speed, sneak 1) + click 0.89 + latency 4.8 + ground 1 | `TravelTiming`, with the real turn from the camera to the aim |
 | Estimate (anything else) | plan latency 5 + the first hop like a direct shot (turn towards the block) + (hops − 1) × (shot 6.69 + 4.4), hops = ⌈distance ÷ (0.37 × range)⌉ | latency: the 250 ms budget; 0.37 and 4.4 calibrated |
 
 Transmission-only routes (no etherwarp) use the transmission's click (1.89), no sneak and 0.6 × its range per hop;
@@ -181,7 +259,7 @@ first-plan latency, which a pre-planned trip hides). Mean error (score − trave
   With the plan latency at the budget (5 ticks; the benchmark's own first plans take 2.3 on average, 1.6 in the median)
   the estimate is unbiased on average. Its spread stays wide (p10 −20, p90 +18 ticks against a 37-tick trip): the
   straight distance says little about how a route winds.
-- **Direct shots** match by construction: the replay times them with the same `HideonleafTiming` and turn table.
+- **Direct shots** match by construction: the replay times them with the same `TravelTiming` and turn table.
 - **Switching** (`pick`): the best candidate replaces the incumbent (the pre-planned target, or the current one during
   the approach) only when it is better by one estimated hop (11.1 ticks, the step an estimate takes when the straight
   distance crosses a reach boundary) or by 25 % of the incumbent's score, whichever is more; it was 40 ticks. Trips
@@ -219,7 +297,7 @@ terrain with each planner configuration and writes `summary.txt`, `trips.csv` an
 - **Coast replay** (`BenchWalkReplay`): every walk run is also replayed tick by tick from the trip's real feet and
   camera (ground physics, vanilla's sprint with its double tap, the crouch of a sneak one tick later, the camera on
   `HumanRotation` at 60 fps) under four rule sets: the bot's walk rules before the walk fixes, after the first fix
-  (38c41ea), the walk model as first written (9e995a7) and now (`HideonleafWalkModel`). The summary's `coast replay`
+  (38c41ea), the walk model as first written (9e995a7) and now (`WalkModel`). The summary's `coast replay`
   lines count the columns the feet entered that the planner never checked, ticks without ground under the body, the
   drift off a turn's next leg, the end coast, the ticks to the last cell and to rest next to the walk's timed ticks,
   stalls, sprints the rules did not foresee and the releases of the end sneak before an etherwarp. The replay draws
@@ -263,7 +341,7 @@ XCLIPSEN_SIM_FRESH_WORLD=1 XCLIPSEN_SIM_DUMP_TERRAIN=data/galatea-terrain.hltd s
 
 Measured on 2026-12-07 on the shared VPS (8 cores; other services running). `legacy` is the planner before this
 rewrite (`bench/LegacyPathPlanner.kt`: its algorithm with the allocation-free ray and aim helpers, 400 ms budget);
-`new` is `HideonleafRouteSearch` with its 250 ms budget.
+`new` is `RouteSearch` with its 250 ms budget.
 
 ### Offline benchmark
 
@@ -312,7 +390,7 @@ code with the follow-up fixes, terrain dump version 2):
 300 s per run (`scripts/sim-autotest.sh 300` with JFR; Speed 400, Look Speed 100 %, 10–14 fps). All runs in the first
 table use the bot code before the follow-up fixes of the next section (`fin3-*` also has the macro branch's last review
 fixes, which touch alerts, disconnects, the trip to Galatea and settings, not travel). For the old planner's runs
-(`oldfin-*`), `bench/LegacyPathPlanner.kt` (400 ms budget) was swapped into `HideonleafPathPlanner` for the run only.
+(`oldfin-*`), `bench/LegacyPathPlanner.kt` (400 ms budget) was swapped into `TravelPlanner` for the run only.
 `fin2-*` ran the new planner before the corner rule, `fin3-*` the code the follow-ups start from. Every run starts at
 the same spot with the same first target; which Hideonleafs spawn after that differs from run to run.
 
@@ -420,13 +498,13 @@ checked turn overshoot or the end coast (`-`: before the walk trace, 4111d8e).
    blocks past the last cell at Speed 500. The walk model (see the contract) replaced it. Coast replay of the
    benchmark's walks (`final6`, `new`, 159 walks over 896 cells): unchecked columns per 100 cells 6.0 before, 7.6 after
    the first fix, 0 now; turn drift max 1.22 → 1.05 → 0.46 blocks; end coast max 1.24 → 1.21 → 0.51. The synthetic walks
-   of `HideonleafWalkModelTest` (turns of 45, 90 and 135°, a U-turn, stairs, a diagonal, a straight; Speed 350–500)
+   of `WalkModelTest` (turns of 45, 90 and 135°, a U-turn, stairs, a diagonal, a straight; Speed 350–500)
    never leave the checked columns or stall. In the sims since (`fin4`, `fix5`, `fix6`): 10 unchecked columns in 132
    walked cells, the feet 0.01–0.10 blocks over the column's edge where the trace logged them, at 0.03–0.31 blocks per
    tick: six on one walk at variation 0 (two columns beside a jump onto a step at (-577, 14–15), in three runs of it),
    three after a step down, one after a 45° turn; no falls. The price: a walk with turns is slower (16.7 ticks to the
    last cell in the replay against 11.0 under the old rules).
-4. **Half-height floors** (0a570f6). `HideonleafRays.feetY` took `max(floor, y + layer)` with the layer of an empty
+4. **Half-height floors** (0a570f6). `TravelRays.feetY` took `max(floor, y + layer)` with the layer of an empty
    feet cell at 0, so a bottom slab or mud under it never counted: every landing on a slab was planned with the eye
    half a block too high, and the bot's aim from the real eye found none. Before: 14 such aim failures in the 17 runs
    before the fix (14 of their 24 aim failures). After: none from a landing on a slab; one walk ended 0.2 blocks off
@@ -521,7 +599,7 @@ The benchmark and the sim share the planner's assumptions about Hypixel; these n
 - **Speed attribute.** Walks are priced from the movement speed attribute without the sprint modifier. If Hypixel's
   Speed stat reaches the client differently (other modifiers, a lagging attribute update), walks are mispriced. Check:
   a few walked legs against their planned ticks with Speed 350+.
-- **Mana.** Waits and reserve dips depend on `HideonleafItems.manaRegenPerTick`; a wrong estimate makes the planner
+- **Mana.** Waits and reserve dips depend on `ActionBarStats.manaRegenPerTick`; a wrong estimate makes the planner
   wait or switch to transmissions too early or too late. The sim never ran short of mana (no mana waits), so this
   path is only covered by unit tests and the benchmark's low-mana trips.
 - **Look Speed.** Turn costs are divided by the Look Speed; whether `HumanRotation` really slows down linearly at 0.5 is
