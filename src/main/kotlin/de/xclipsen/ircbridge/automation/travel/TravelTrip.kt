@@ -359,7 +359,8 @@ internal class TravelTrip(
 		plannedZ = goalZ
 		// Without an AOTV in the hotbar, or with teleports off, the route only walks.
 		val aotv = if (teleportsAllowed) AotvItems.findAotv(player) else null
-		val finalGoal = TravelGoal(goalKind, Mth.floor(goalX), Mth.floor(goalY), Mth.floor(goalZ), radius)
+		// Aimed at cells whose whole column lies within the radius: a walk ends anywhere in its last cell.
+		val finalGoal = TravelGoal(goalKind, Mth.floor(goalX), Mth.floor(goalY), Mth.floor(goalZ), planRadius(goalKind, goalX, goalY, goalZ, radius))
 		if (aotv == null) {
 			// A walk-only search is cheap per node: it may expand far more before settling for a partial route.
 			plan(player, null, finalGoal, label, WALK_MAX_EXPANSIONS)
@@ -503,6 +504,14 @@ internal class TravelTrip(
 			TravelExecutor.End.TELEPORT_FAILED ->
 				if (mover.teleportFailures >= MAX_TELEPORT_FAILURES) fail("repeated teleport failures") else failedRoute(reason)
 			TravelExecutor.End.PLAN_FAILED -> {
+				// No route closer from a cell the full radius takes (the plans' tighter goal cells are out of reach, say
+				// on a ledge): as close as planning gets.
+				val player = Minecraft.getInstance().player
+				if (player != null && onGoalCell(player, radius)) {
+					log { "TRIP no route closer ($reason): the feet cell is within the radius" }
+					arrive(player)
+					return
+				}
 				if (++planFailures >= MAX_PLAN_FAILURES) {
 					fail("planning failed: $reason")
 					return
@@ -559,12 +568,21 @@ internal class TravelTrip(
 		return false
 	}
 
-	/** Within the radius by the exact feet, or by the planner's own goal test on the feet cell (no empty plan for it). */
+	/**
+	 * Within the radius by the exact feet, or standing on a goal cell of the plans ([planRadius]) with no route left to
+	 * walk: no plan gets any closer (and none is requested for it). While a route runs, the walk goes on into its last
+	 * cell: the feet entering a goal cell at its far corner are not within the radius yet.
+	 */
 	private fun reached(player: LocalPlayer): Boolean {
 		if (within(goalKind, goalX, goalY, goalZ, radius, player.x, player.y, player.z)) return true
+		return mover.phase == TravelExecutor.Phase.IDLE && onGoalCell(player, planRadius(goalKind, goalX, goalY, goalZ, radius))
+	}
+
+	/** The feet cell passes the planner's goal test ([cellWithin]) with [cellRadius]. */
+	private fun onGoalCell(player: LocalPlayer, cellRadius: Double): Boolean {
 		val cell = PlayerMotion.feetCell(player)
 		return cellWithin(
-			goalKind, Mth.floor(goalX), Mth.floor(goalY), Mth.floor(goalZ), radius, BlockPos.getX(cell), BlockPos.getY(cell), BlockPos.getZ(cell),
+			goalKind, Mth.floor(goalX), Mth.floor(goalY), Mth.floor(goalZ), cellRadius, BlockPos.getX(cell), BlockPos.getY(cell), BlockPos.getZ(cell),
 		)
 	}
 
@@ -649,6 +667,8 @@ internal class TravelTrip(
 		private const val LEG_RADIUS = 2.0
 		/** A guide stays while the goal is within this distance of its end cell. */
 		private const val GUIDE_KEEP_DISTANCE = 4.0
+		/** Half a block's diagonal: how far the feet may stand from the centre of the cell a walk ended in. */
+		private const val CELL_HALF_DIAGONAL = 0.71
 
 		/** Distance of the feet at [x]/[y]/[z] from the goal point (horizontal for [TravelGoal.Kind.NEAR_COLUMN]). */
 		fun distance(kind: TravelGoal.Kind, goalX: Double, goalY: Double, goalZ: Double, x: Double, y: Double, z: Double): Double {
@@ -656,6 +676,19 @@ internal class TravelTrip(
 			val dy = if (kind == TravelGoal.Kind.NEAR_COLUMN) 0.0 else y - goalY
 			val dz = z - goalZ
 			return sqrt(dx * dx + dy * dy + dz * dz)
+		}
+
+		/**
+		 * The radius of the planner's goal test ([cellWithin], centre to centre) for a goal of [radius] around the point
+		 * [goalX]/[goalY]/[goalZ]: small enough that feet anywhere in the column of a goal cell are within [radius] of the
+		 * point (the walk ends anywhere in its last cell, and the point need not be its cell's centre). 0 (the goal's own
+		 * cell) for radii too small for that.
+		 */
+		fun planRadius(kind: TravelGoal.Kind, goalX: Double, goalY: Double, goalZ: Double, radius: Double): Double {
+			val dx = goalX - Mth.floor(goalX) - 0.5
+			val dy = if (kind == TravelGoal.Kind.NEAR_COLUMN) 0.0 else goalY - Mth.floor(goalY)
+			val dz = goalZ - Mth.floor(goalZ) - 0.5
+			return max(0.0, radius - CELL_HALF_DIAGONAL - sqrt(dx * dx + dy * dy + dz * dz))
 		}
 
 		/** The feet at [x]/[y]/[z] are within [radius] of the goal point. */

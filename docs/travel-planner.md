@@ -87,7 +87,13 @@ when (travel.tick(client, player)) {
   (`failure`: repeated teleport failures, planning failed three times in a row, more than `maxReplans` failed
   routes, 15 s without progress, or the planner unavailable). It replans by itself after a finished partial route, a
   stalled walk, a failed aim, a landing off the plan, a lost AOTV (then on foot) and a fall after a teleport (once the
-  feet stand again). Arrival counts by the exact feet and by the planner's own cell test.
+  feet stand again).
+- **Arrival.** The feet within the radius of the goal point. The plans aim at cells whose whole column lies within the
+  radius (`planRadius`: the radius less half a block's diagonal and the point's offset from its cell centre), because a
+  walk ends anywhere in its last cell; with no route left, standing on such a cell counts too. When no plan gets closer
+  (those cells are out of reach), a feet cell within the full radius by the planner's own cell test counts. Before,
+  the cell test counted while the walk was still entering the cell: in the Hub sim two trips stopped 1.7 and 2.0
+  blocks out instead of within 1.5 and 2.
 - **Progress.** A block gained on the goal is progress. On a complete route, and on a leg of a walking guide, so is
   every walk cell reached and every teleport landed (the executor's `Host.onProgress`), even while the straight
   distance grows: the way into the crypt starts at its entrance, a mountain path winds. On a partial route only gaining

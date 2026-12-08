@@ -92,6 +92,43 @@ class TravelTripTest {
 		assertTrue(TravelTrip.feetDistance(guide[end], 0.5, 70.0, 0.5) > 15.0)
 	}
 
+	@Test
+	fun `plans aim at cells whose whole column lies within the radius`() {
+		// The east dock leg of the Hub sim: radius 2 around a cell centre. The cell two blocks off passes the
+		// planner's test with the full radius, but the feet at its far edge are 2.1 blocks away.
+		val r = TravelTrip.planRadius(near, 161.5, 69.0, -66.5, 2.0)
+		assertEquals(1.29, r, 1e-9)
+		assertTrue(TravelTrip.cellWithin(near, 161, 69, -67, r, 160, 69, -67))
+		assertFalse(TravelTrip.cellWithin(near, 161, 69, -67, r, 159, 69, -67))
+		assertFalse(TravelTrip.cellWithin(near, 161, 69, -67, r, 160, 69, -68))
+		// Too small a radius for any neighbour: the goal's own cell.
+		assertEquals(0.0, TravelTrip.planRadius(near, 0.9, 70.5, 0.1, 0.8))
+		// A column goal ignores the height.
+		assertEquals(
+			TravelTrip.planRadius(column, 3.5, 70.0, 3.5, 3.0),
+			TravelTrip.planRadius(column, 3.5, 75.9, 3.5, 3.0),
+		)
+	}
+
+	@Test
+	fun `feet anywhere in a goal cell of the plans are within the radius`() {
+		val offsets = doubleArrayOf(0.0, 0.2, 0.5, 0.8, 0.99)
+		for (radius in doubleArrayOf(1.0, 1.5, 2.0, 3.0, 4.5)) for (ox in offsets) for (oz in offsets) for (oy in doubleArrayOf(0.0, 0.5)) {
+			val gx = 10 + ox
+			val gy = 70 + oy
+			val gz = -20 + oz
+			val r = TravelTrip.planRadius(near, gx, gy, gz, radius)
+			if (r <= 0.0) continue
+			for (cx in 4..16) for (cy in 66..74) for (cz in -26..-14) {
+				if (!TravelTrip.cellWithin(near, 10, 70, -20, r, cx, cy, cz)) continue
+				for (fx in doubleArrayOf(0.0, 0.999)) for (fz in doubleArrayOf(0.0, 0.999)) {
+					val distance = TravelTrip.distance(near, gx, gy, gz, cx + fx, cy.toDouble(), cz + fz)
+					assertTrue(distance <= radius, "radius $radius goal ($gx, $gy, $gz) cell ($cx, $cy, $cz) corner +$fx/+$fz: $distance")
+				}
+			}
+		}
+	}
+
 	/** [count] cells eastwards from (0, 70, 0). */
 	private fun line(count: Int): LongArray = LongArray(count) { BlockPos.asLong(it, 70, 0) }
 }
