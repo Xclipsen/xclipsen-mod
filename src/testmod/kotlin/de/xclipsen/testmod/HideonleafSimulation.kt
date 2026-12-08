@@ -978,10 +978,28 @@ object HideonleafSimulation {
 		return true
 	}
 
+	/** The server sees the click only when it arrives: reach and look are checked again against the bullet then. */
+	private fun clickReaches(player: ServerPlayer, current: Fight, bullet: Bullet): Boolean {
+		val eye = player.eyePosition
+		if (bullet.position.distanceTo(eye) > SimSettings.CLICK_RANGE.value) return false
+		val toShulker = current.shulker.center.subtract(eye)
+		if (toShulker.lengthSqr() <= 1.0E-6) return true
+		val cos = (player.lookAngle.dot(toShulker.normalize())).coerceIn(-1.0, 1.0)
+		return Math.toDegrees(kotlin.math.acos(cos)) <= SimSettings.CLICK_CONE.value
+	}
+
 	private fun applyBulletClick(player: ServerPlayer, entityId: UUID, held: String, delay: Int) {
 		val current = fight ?: return
 		val bullet = current.bullet ?: return
 		if (bullet.entityId != entityId || bullet.deflected) return
+		if (delay > 0 && !clickReaches(player, current, bullet)) {
+			LOGGER.info(
+				"[HideonleafSim] {} click on bullet #{} arrived after {} ticks out of reach ({} blocks from the eyes, {} from the shulker): ignored",
+				player.plainTextName, current.bulletsFired, delay, "%.2f".format(bullet.position.distanceTo(player.eyePosition)),
+				"%.2f".format(bullet.position.distanceTo(current.shulker.center)),
+			)
+			return
+		}
 		val now = player.level().server.tickCount
 		val center = current.shulker.center
 		val distance = bullet.position.distanceTo(center)

@@ -22,7 +22,7 @@ import kotlin.math.sqrt
 internal class HideonleafEscapeBand(
 	val name: String,
 	val minDistance: Double,
-	val maxDistance: Double,
+	private val baseMaxDistance: Double,
 	val maxRise: Int,
 	val needsSight: Boolean,
 	/** Landing closer than the fight band: it only qualifies when a short walk ([HideonleafEscape.walkPath]) reaches the band. */
@@ -30,7 +30,12 @@ internal class HideonleafEscapeBand(
 	/** Deepest standing cell below the shulker cell floor, and the longest fall after a transmission landing. */
 	val maxDrop: Int = 6,
 	val maxFall: Int = 3,
-)
+	/** The farthest landing grows with Fight Distance: at least [HideonleafMacroOptions.fightDistance] + 1. */
+	private val growsWithFight: Boolean = false,
+) {
+	val maxDistance: Double
+		get() = if (growsWithFight) maxOf(baseMaxDistance, HideonleafMacroOptions.fightDistance + 1.0) else baseMaxDistance
+}
 
 /** kind is AOTV or ETHER; target is the etherwarp target block for ETHER, else EtherwarpRays.NONE. Landing = predicted feet position. */
 internal class HideonleafEscapeAim(
@@ -71,7 +76,7 @@ internal class HideonleafEscapeCheck(val aim: HideonleafEscapeAim, val score: Do
 
 /**
  * Escape teleport out of a Hideonleaf's cell, tried band by band until one works:
- * 1. [STRICT]: 3.3–6.5 blocks, same level or lower, line of sight (a close fight position: every block farther adds about
+ * 1. [STRICT]: 3.3–6.5 blocks (at least Fight Distance + 1), same level or lower, line of sight (a close fight position: every block farther adds about
  *    10 ticks per bullet round trip), instant transmission first, then etherwarp;
  * 2. [WIDE]: 3.2–8 blocks and up to one cell higher (instant transmission), then [ETHER_WIDE]: an etherwarp 3.3–9 blocks;
  * 3. [ANY]: 3.2–10 blocks, up to one cell higher, no line of sight (instant transmission);
@@ -99,7 +104,7 @@ internal class HideonleafEscapeCheck(val aim: HideonleafEscapeAim, val score: Do
  * its robustness check. [revalidate] re-checks a remembered escape cheaply on the client thread.
  */
 internal object HideonleafEscape {
-	val STRICT = HideonleafEscapeBand("strict", 3.3, 6.5, 0, true)
+	val STRICT = HideonleafEscapeBand("strict", 3.3, 6.5, 0, true, growsWithFight = true)
 	val WIDE = HideonleafEscapeBand("wide", 3.2, 8.0, 1, true)
 	val ETHER_WIDE = HideonleafEscapeBand("ether-wide", 3.3, 9.0, 1, true)
 	val ANY = HideonleafEscapeBand("any", 3.2, 10.0, 1, false)
@@ -911,13 +916,14 @@ internal object HideonleafEscape {
 	}
 
 	/**
-	 * Preferred horizontal landing distance: the 5–6 block fight distance (a returned bullet has room before the
-	 * shulker and the click comes well outside the too-early line); a closer landing is fine too, the fight steps back
-	 * sneaking from there as far as the ground allows (a ledge stops it).
+	 * Preferred horizontal landing distance: Fight Distance ([HideonleafMacroOptions.fightDistance], default 6.5; a
+	 * returned bullet has room before the shulker and a bullet still at the shell stays out of click reach); a closer
+	 * landing is fine too, the fight steps back sneaking from there as far as the ground allows (a ledge stops it).
+	 * [CLOSE_MAX_DISTANCE] and the [WALK] goal ([WALK_GOAL_MIN]..[WALK_GOAL_MAX]) sit ±0.5 around it.
 	 */
-	private const val IDEAL_DISTANCE = 5.5
+	private val IDEAL_DISTANCE: Double get() = HideonleafMacroOptions.fightDistance
 	/** Landings farther than this pay [FAR_COST] per block on top of the distance error. */
-	private const val CLOSE_MAX_DISTANCE = 6.0
+	private val CLOSE_MAX_DISTANCE: Double get() = HideonleafMacroOptions.fightDistance + 0.5
 	private const val FAR_COST = 1.0
 	/** Below the smallest Hideonleaf half-height, so floor(centerY - margin) is the cell floor for tiny and full shells. */
 	private const val SHELL_CENTER_MARGIN = 0.05
@@ -983,8 +989,8 @@ internal object HideonleafEscape {
 	private const val WALK_MAX_CELLS = 6
 	/** A walk-path neighbour column whose floor lies deeper than this below the cell is a drop (step-down cells, fight spot). */
 	private const val WALK_EDGE_DEPTH = 1
-	private const val WALK_GOAL_MIN = 5.0
-	private const val WALK_GOAL_MAX = 6.0
+	private val WALK_GOAL_MIN: Double get() = HideonleafMacroOptions.fightDistance - 0.5
+	private val WALK_GOAL_MAX: Double get() = HideonleafMacroOptions.fightDistance + 0.5
 	private const val WALK_BASE_COST = 2.0
 	private const val WALK_COST = 1.0
 	private const val WALK_STEP_DOWN_COST = 1.0

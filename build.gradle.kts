@@ -152,6 +152,7 @@ loom {
 				"autotestDumpTerrain" to "xclipsen.autotest.dumpTerrain",
 				"autotestStartAt" to "xclipsen.autotest.startAt",
 				"autotestHoldClick" to "xclipsen.autotest.holdClick",
+				"autotestFightDistance" to "xclipsen.autotest.fightDistance",
 				"testmodBobbyRegionDir" to "xclipsen.testmod.bobbyRegionDir",
 			).forEach { (gradleProperty, systemProperty) ->
 				providers.gradleProperty(gradleProperty).orNull?.let { property(systemProperty, it) }

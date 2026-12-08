@@ -57,4 +57,12 @@ class HideonleafBulletHoldTest {
 		AutomationInput.releaseUse()
 		assertFalse(AutomationInput.isHoldingUse)
 	}
+
+	@Test
+	fun `fight distance is clamped to its slider range`() {
+		assertEquals(HideonleafMacroOptions.MIN_FIGHT_DISTANCE, HideonleafMacroOptions.fightDistanceOf(1.0))
+		assertEquals(HideonleafMacroOptions.MAX_FIGHT_DISTANCE, HideonleafMacroOptions.fightDistanceOf(20.0))
+		assertEquals(7.2, HideonleafMacroOptions.fightDistanceOf(7.2))
+		assertEquals(HideonleafMacroOptions.DEFAULT_FIGHT_DISTANCE, HideonleafMacroOptions.fightDistanceOf(Double.NaN))
+	}
 }

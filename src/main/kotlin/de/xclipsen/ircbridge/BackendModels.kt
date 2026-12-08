@@ -105,6 +105,8 @@ class BridgeConfig {
 	@JvmField var hideonleafMacroHoldClick: Boolean = false
 	/** With Hold Right-Click: blocks from the shulker centre the first bullet must have flown before the hold starts. */
 	@JvmField var hideonleafMacroHoldDistance: Double = HideonleafMacroOptions.DEFAULT_HOLD_DISTANCE
+	/** Horizontal blocks from the shulker the macro fights from (escape target, walk-in and step-back distance). */
+	@JvmField var hideonleafMacroFightDistance: Double = HideonleafMacroOptions.DEFAULT_FIGHT_DISTANCE
 	/** 0 runs the macro until it is stopped; otherwise it stops itself after this many minutes. */
 	@JvmField var hideonleafMacroMaxRuntimeMinutes: Int = 0
 	@JvmField var hideonleafMacroFailsafeAlertEnabled: Boolean = true
@@ -408,6 +410,7 @@ class BridgeConfig {
 		it.hideonleafMacroInterceptBullets = hideonleafMacroInterceptBullets
 		it.hideonleafMacroHoldClick = hideonleafMacroHoldClick
 		it.hideonleafMacroHoldDistance = hideonleafMacroHoldDistance
+		it.hideonleafMacroFightDistance = hideonleafMacroFightDistance
 		it.hideonleafMacroMaxRuntimeMinutes = hideonleafMacroMaxRuntimeMinutes
 		it.hideonleafMacroFailsafeAlertEnabled = hideonleafMacroFailsafeAlertEnabled
 		it.hideonleafMacroFailsafeAlertSoundId = hideonleafMacroFailsafeAlertSoundId

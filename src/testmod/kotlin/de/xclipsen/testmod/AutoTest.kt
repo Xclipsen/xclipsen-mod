@@ -145,6 +145,8 @@ object AutoTest {
 	private val VARIATION = System.getProperty("xclipsen.autotest.variation")?.toFloatOrNull()?.takeIf { !it.isNaN() }?.coerceIn(0.0f, 1.0f)
 	/** `-Dxclipsen.autotest.holdClick=<blocks>`: Hold Right-Click on, held from this many blocks from the shulker (0 = off). */
 	private val HOLD_DISTANCE = System.getProperty("xclipsen.autotest.holdClick")?.toDoubleOrNull()?.takeIf { it.isFinite() && it > 0.0 }
+	/** `-Dxclipsen.autotest.fightDistance=<blocks>`: Fight Distance for this run (default: the config's). */
+	private val FIGHT_DISTANCE = System.getProperty("xclipsen.autotest.fightDistance")?.toDoubleOrNull()?.takeIf { it.isFinite() }
 
 	/**
 	 * `-Dxclipsen.autotest.startAt=x,y,z` puts the player there before the bot first starts (a scenario, e.g. above a
@@ -180,6 +182,11 @@ object AutoTest {
 			}
 			LOGGER.info("[AutoTest] Hold Right-Click on, Hold Distance {}", HideonleafMacroOptions.holdDistance)
 		}
+		FIGHT_DISTANCE?.let {
+			HideonleafMacroOptions.fightDistance = HideonleafMacroOptions.fightDistanceOf(it)
+			XclipsenIrcBridgeClient.instance?.config()?.hideonleafMacroFightDistance = HideonleafMacroOptions.fightDistance
+		}
+		LOGGER.info("[AutoTest] Fight Distance {}", HideonleafMacroOptions.fightDistance)
 		// A fresh run directory (scripts/sim-autotest.sh) has the modules off; enabled for this session only, not saved.
 		XclipsenIrcBridgeClient.instance?.config()?.let { config ->
 			if (!config.hideonleafHelperEnabled || !config.hideonleafMacroEnabled || !HideonleafMacroOptions.moduleEnabled) {

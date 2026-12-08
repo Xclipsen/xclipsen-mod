@@ -16,7 +16,7 @@ import java.util.Locale
  * `[HLDBG] REC` lines (one per tick, after a `REC dump` summary) when a rally ends badly: the shulker closed after this
  * engagement handled bullets (re-engage), a bullet hit the player ([HideonleafFightRecord.detect]: health drop or
  * levitation with a bullet within [HideonleafFightRecord.HIT_NEAR]), an own bullet passed the player or vanished next to
- * it without a deflect, or the fight was abandoned. At most one dump per rally (engagement), [MAX_DUMPS_PER_FIGHT] per
+ * it without a deflect, a bullet flew through the shulker (used while still at the shell), or the fight was abandoned. At most one dump per rally (engagement), [MAX_DUMPS_PER_FIGHT] per
  * fight and [MAX_DUMPS_PER_MINUTE] per minute; `/xclipsen dev hideonleaf record dump` writes it on demand.
  *
  * Client thread only. Nothing runs while the debug trace is off or outside a fight; a sample reuses its preallocated
@@ -276,6 +276,10 @@ internal class HideonleafFightRecord(val capacity: Int) {
 		var reported = false
 		var receding = 0
 		var seenTick = 0L
+		/** Came within [THROUGH_NEAR] of the shulker centre since it was last beyond [THROUGH_MAX] (at the shell). */
+		var atShell = false
+		var throughTicks = 0
+		var throughReported = false
 	}
 
 	private val ring = Array(capacity) { HideonleafFightSample() }
@@ -314,7 +318,9 @@ internal class HideonleafFightRecord(val capacity: Int) {
 	 * Runs the detectors on the latest sample (call once per sample): a hit on the player (health drop or levitation
 	 * starting while a bullet was within [HIT_NEAR] of the eyes in the last [HIT_WINDOW] samples), an own bullet that
 	 * came within [PASS_NEAR] and now recedes from the eyes for two samples without flying back to the shulker (passed
-	 * the player undeflected), or one that vanished within [VANISH_NEAR] while still approaching.
+	 * the player undeflected), one that vanished within [VANISH_NEAR] while still approaching, or one that went from within
+	 * [THROUGH_NEAR] of the shulker centre away from both the shulker and the eyes for [THROUGH_TICKS] samples (flew
+	 * through the shulker: a use reached it while it was still at the shell).
 	 */
 	fun detect(): Trigger? {
 		val current = latest() ?: return null
@@ -326,6 +332,25 @@ internal class HideonleafFightRecord(val capacity: Int) {
 			val shulker = current.bulletShulker[index]
 			val track = tracks.getOrPut(id) { Track(eye, shulker) }
 			track.seenTick = current.tick
+			// Through the shulker: a use while the bullet was still at the shell (Hypixel sends it on through the shell,
+			// it no longer counts): from the shell it moves away from the shulker and from the eyes at once, unlike a throw
+			// (towards the eyes) or a pass at the player (far from the shell).
+			if (shulker > THROUGH_MAX) {
+				track.atShell = false
+				track.throughTicks = 0
+				track.throughReported = false
+			} else if (shulker <= THROUGH_NEAR) {
+				track.atShell = true
+			}
+			if (track.atShell && eye > track.lastEye + MOTION_EPSILON && shulker > track.lastShulker + MOTION_EPSILON) {
+				track.throughTicks++
+				if (track.throughTicks >= THROUGH_TICKS && !track.throughReported) {
+					track.throughReported = true
+					if (trigger == null) trigger = Trigger("bullet flew through the shulker (used while it was at the shell)", id)
+				}
+			} else if (eye < track.lastEye - MOTION_EPSILON) {
+				track.throughTicks = 0
+			}
 			// Back to the shulker: by its motion, or (a stale or missing velocity) away from the eyes and closer to the shulker.
 			val homing = eye > track.lastEye + MOTION_EPSILON && shulker < track.lastShulker - MOTION_EPSILON
 			if (flags and HideonleafFightSample.RETURNING != 0 || homing) {
@@ -421,6 +446,9 @@ internal class HideonleafFightRecord(val capacity: Int) {
 		const val PASS_MARGIN = 0.3
 		const val PASS_TICKS = 2
 		const val VANISH_NEAR = 2.0
+		const val THROUGH_NEAR = 0.8
+		const val THROUGH_MAX = 2.5
+		const val THROUGH_TICKS = 2
 		const val HIT_NEAR = 1.5
 		const val HIT_WINDOW = 3
 		private const val MOTION_EPSILON = 0.005

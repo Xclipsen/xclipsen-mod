@@ -55,6 +55,15 @@ object HideonleafMacroOptions {
 	@Volatile
 	var holdDistance = DEFAULT_HOLD_DISTANCE
 
+	/**
+	 * Horizontal blocks from the shulker the fight is fought from: escape landings and walks aim for it, and the fight
+	 * steps back to it from closer. Farther keeps the bullet out of click reach while it is still at the shell (a use
+	 * then, e.g. a held one arriving with ping right after a re-throw, sends it through the shulker); each rally takes
+	 * a little longer.
+	 */
+	@Volatile
+	var fightDistance = DEFAULT_FIGHT_DISTANCE
+
 	/** Stop the macro after this many minutes; 0 runs until it is stopped. */
 	@Volatile
 	var maxRuntimeMinutes = 0
@@ -79,6 +88,9 @@ object HideonleafMacroOptions {
 	const val DEFAULT_HOLD_DISTANCE = 1.5
 	const val MIN_HOLD_DISTANCE = 0.5
 	const val MAX_HOLD_DISTANCE = 4.0
+	const val DEFAULT_FIGHT_DISTANCE = 6.5
+	const val MIN_FIGHT_DISTANCE = 4.0
+	const val MAX_FIGHT_DISTANCE = 9.0
 	const val DEFAULT_FAILSAFE_SOUND_ID = "minecraft:block.anvil.land"
 
 	/** Ranges of the module's sliders, which the config stores as whole percent and minutes. */
@@ -98,6 +110,7 @@ object HideonleafMacroOptions {
 		interceptBullets = config.hideonleafMacroInterceptBullets
 		holdClick = config.hideonleafMacroHoldClick
 		holdDistance = holdDistanceOf(config.hideonleafMacroHoldDistance)
+		fightDistance = fightDistanceOf(config.hideonleafMacroFightDistance)
 		maxRuntimeMinutes = config.hideonleafMacroMaxRuntimeMinutes.coerceIn(0, MAX_RUNTIME_LIMIT_MINUTES)
 		failsafeAlert = config.hideonleafMacroFailsafeAlertEnabled
 		failsafeSoundId = config.hideonleafMacroFailsafeAlertSoundId
@@ -115,6 +128,10 @@ object HideonleafMacroOptions {
 	/** Hold Distance as stored in the config, within [MIN_HOLD_DISTANCE]..[MAX_HOLD_DISTANCE] (the default when not finite). */
 	fun holdDistanceOf(blocks: Double): Double =
 		blocks.takeIf(Double::isFinite)?.coerceIn(MIN_HOLD_DISTANCE, MAX_HOLD_DISTANCE) ?: DEFAULT_HOLD_DISTANCE
+
+	/** Fight Distance as stored in the config, within [MIN_FIGHT_DISTANCE]..[MAX_FIGHT_DISTANCE] (the default when not finite). */
+	fun fightDistanceOf(blocks: Double): Double =
+		blocks.takeIf(Double::isFinite)?.coerceIn(MIN_FIGHT_DISTANCE, MAX_FIGHT_DISTANCE) ?: DEFAULT_FIGHT_DISTANCE
 
 	/** Plays the configured failsafe sound unless Failsafe Alert is off. Call it on the client thread. */
 	fun playFailsafeAlert() {
