@@ -366,6 +366,12 @@ class BridgeConfig {
 	@JvmField var minigameInviteToasts: Boolean = true
 	@JvmField var minigameSounds: Boolean = true
 	@JvmField var minigameProgress: MinigameProgress = MinigameProgress()
+	/** Interface module: the Nebula UI accent, canonical uppercase `#RRGGBB`. */
+	@JvmField var uiAccentColor: String = XclipsenUiTokens.DEFAULT_ACCENT_HEX
+	@JvmField var uiAnimationsEnabled: Boolean = true
+	/** The ClickGUI category ([ConfigCategory] name) and module the screen reopens at; empty for the default. */
+	@JvmField var uiLastCategory: String = ""
+	@JvmField var uiLastSection: String = ""
 	@JvmField var hudElements: MutableMap<String, HudElementPlacement> = mutableMapOf()
 
 	fun copy(): BridgeConfig = BridgeConfig().also {
@@ -653,6 +659,10 @@ class BridgeConfig {
 		it.minigameInviteToasts = minigameInviteToasts
 		it.minigameSounds = minigameSounds
 		it.minigameProgress = minigameProgress.copy()
+		it.uiAccentColor = uiAccentColor
+		it.uiAnimationsEnabled = uiAnimationsEnabled
+		it.uiLastCategory = uiLastCategory
+		it.uiLastSection = uiLastSection
 		it.hudElements = hudElements.mapValues { entry -> entry.value.copy() }.toMutableMap()
 	}
 }

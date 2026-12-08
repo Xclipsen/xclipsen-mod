@@ -93,7 +93,7 @@ X..XXX..X   X.......X   X.......X   XXX...XXX   XXXXXXXXX
 
 ## Phases
 
-- [ ] 1. Foundation: Nebula tokens, rounded-rect and backdrop renderers, the icon atlas, the `Interface` module and its config fields, and the new category enum.
+- [x] 1. Foundation: Nebula tokens, rounded-rect and backdrop renderers, the icon atlas, the `Interface` module and its config fields, and the new category enum.
 - [ ] 2. Settings model: setting kinds, layout engine, search index, and all modules migrated from `draw*Settings`/`*Bounds`/`handleSettingsClick`.
 - [ ] 3. Nebula ClickGUI: sidebar, cards, detail column, sub-tabs, search with jump, small-window layout, keyboard focus, and animations.
 - [ ] 4. Sub-screens: Waypoints (all screens), Custom ESP, Profiles, Dailies and the HUD editor in the Nebula chrome.
@@ -102,4 +102,11 @@ X..XXX..X   X.......X   X.......X   XXX...XXX   XXXXXXXXX
 
 ## Validation Notes
 
-- None yet.
+- 2026-12-08, Phase 1: built the Nebula foundation.
+  - `XclipsenUiTokens`: `NEBULA_*` surfaces, borders, text, glow and star colours, `RADIUS_WINDOW`/`CARD`/`CONTROL`/`PILL`, and the accent helpers `accentGradientEnd`, `accentTranslucent`, `accentHover` plus the cached `accentPalette(hex)` (`XclipsenAccentPalette`). The classic tokens are unchanged.
+  - `XclipsenShapes` (shared, moved from `BoardPainter`, which now delegates): `roundedRect`, `roundedRectGradient` (horizontal, per-vertex colours), `roundedFrame`, `disc`, `ring`, `line` and `radialGlow`. Rounded corners are capped at half the pixel size, so translucent shapes never paint a row twice. `BoardShapeSpans` became `XclipsenShapeSpans` with its test, plus a frame test.
+  - `XclipsenNebulaBackdrop.draw` over the vanilla blur: violet wash, three fan glows, 40 one-pixel stars cached per size and GUI scale. Not used by a screen yet (Phase 3).
+  - `XclipsenIcons.draw` blits tinted masks from `assets/xclipsen/textures/gui/nebula_icons.png` (99x9, generated from the masks above).
+  - `ConfigCategory`/`ConfigCategoryGroup` with labels, groups and icons; every module reassigned per the table. The classic ClickGUI shows the ten categories as panels.
+  - `Interface` module (System, no switch) with `uiAccentColor` (`#8B5CF6`, shared colour picker) and `uiAnimationsEnabled`; `uiLastCategory`/`uiLastSection` are stored and normalised but not yet used. All four are shared settings.
+  - `./gradlew test` and `./gradlew jar` pass. In-game checks (icons, glows, stars, gradients, the Interface popup) are pending.

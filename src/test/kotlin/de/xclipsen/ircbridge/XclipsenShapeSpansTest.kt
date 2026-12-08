@@ -1,4 +1,4 @@
-package de.xclipsen.ircbridge.minigame.ui
+package de.xclipsen.ircbridge
 
 import kotlin.math.abs
 import kotlin.math.ceil
@@ -9,10 +9,10 @@ import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
 /**
- * [BoardShapeSpans] must cover exactly the pixels (and overlap counts) of the old painter, which issued one `fill`
+ * [XclipsenShapeSpans] must cover exactly the pixels (and overlap counts) of the old painter, which issued one `fill`
  * per pixel row, while needing far fewer quads. The reference rasterisers below are the pre-batching BoardPainter code.
  */
-class BoardShapeSpansTest {
+class XclipsenShapeSpansTest {
 	@Test
 	fun `discs and rings cover the same pixels as one fill per row`() {
 		for (scale in 1..4) {
@@ -20,7 +20,7 @@ class BoardShapeSpansTest {
 				for (thickness in listOf(radius, 1f, 2.5f)) {
 					val outer = radius * scale
 					val inner = (radius - thickness).coerceAtLeast(0f) * scale
-					val spans = BoardShapeSpans().reset().also { it.ring(cx * scale, cy * scale, outer, inner) }
+					val spans = XclipsenShapeSpans().reset().also { it.ring(cx * scale, cy * scale, outer, inner) }
 					val reference = oldRing(cx * scale, cy * scale, outer, inner)
 					assertSameCoverage(reference, spans, "ring $cx,$cy r=$radius t=$thickness scale $scale")
 					assertEquals(reference.size, spans.rows)
@@ -46,7 +46,7 @@ class BoardShapeSpansTest {
 					val dx = (x1 - x0) / length
 					val dy = (y1 - y0) / length
 					val half = thickness * scale / 2f
-					val spans = BoardShapeSpans().reset().also { it.line(x0 * scale, y0 * scale, dx, dy, half, length * scale) }
+					val spans = XclipsenShapeSpans().reset().also { it.line(x0 * scale, y0 * scale, dx, dy, half, length * scale) }
 					assertSameCoverage(oldLine(x0 * scale, y0 * scale, dx, dy, half, length * scale), spans, "line ${stroke.toList()} t=$thickness scale $scale")
 				}
 			}
@@ -59,7 +59,7 @@ class BoardShapeSpansTest {
 		val cases = listOf(floatArrayOf(0f, 0f, 20f, 5f, 2.5f), floatArrayOf(3f, 4f, 50f, 30f, 6f), floatArrayOf(1.5f, 2.5f, 9.5f, 8f, 0f))
 		for (case in cases) {
 			val (l, t, r, b, corner) = case.toList()
-			val spans = BoardShapeSpans().reset().also { it.roundedRect(l, t, r, b, corner) }
+			val spans = XclipsenShapeSpans().reset().also { it.roundedRect(l, t, r, b, corner) }
 			assertSameCoverage(oldRoundedRect(l, t, r, b, corner), spans, "rounded ${case.toList()}")
 		}
 	}
@@ -67,18 +67,18 @@ class BoardShapeSpansTest {
 	@Test
 	fun `merged spans need far fewer quads than rows`() {
 		// A Reversi disc at GUI scale 3: about 58 pixel rows become a fraction of the quads, all in one element.
-		val disc = BoardShapeSpans().reset().also { it.ring(112.5f, 63f, 28.8f, 0f) }
+		val disc = XclipsenShapeSpans().reset().also { it.ring(112.5f, 63f, 28.8f, 0f) }
 		assertEquals(58, disc.rows)
 		assertTrue(disc.count < disc.rows * 2 / 3, "a disc merges its straight flanks: ${disc.count} quads")
 		assertEquals(Bounds(84, 34, 141, 92), Bounds(disc.minLeft, disc.minTop, disc.maxRight, disc.maxBottom))
 
-		val ring = BoardShapeSpans().reset().also { it.ring(60f, 60f, 30f, 24f) }
+		val ring = XclipsenShapeSpans().reset().also { it.ring(60f, 60f, 30f, 24f) }
 		assertTrue(ring.count < ring.rows, "a ring merges both sides of its hole: ${ring.count} of ${ring.rows}")
 	}
 
 	@Test
 	fun `reversed and empty rectangles behave like fill`() {
-		val spans = BoardShapeSpans().reset()
+		val spans = XclipsenShapeSpans().reset()
 		spans.add(10, 8, 2, 4)
 		spans.add(5, 5, 5, 9)
 		assertEquals(1, spans.count)
@@ -86,9 +86,28 @@ class BoardShapeSpansTest {
 		assertEquals(2, spans.rows)
 	}
 
+	@Test
+	fun `rounded frames cover their rectangle once and leave the hole empty`() {
+		for ((l, t, r, b, corner) in listOf(floatArrayOf(0f, 0f, 40f, 24f, 6f), floatArrayOf(3f, 4f, 50f, 30f, 12f), floatArrayOf(2f, 2f, 30f, 12f, 0f))) {
+			val filled = XclipsenShapeSpans().reset().also { it.roundedRect(l, t, r, b, corner) }
+			// A frame as thick as the shape has no hole, so it must paint exactly the filled rectangle.
+			val solid = XclipsenShapeSpans().reset().also { it.roundedFrame(l, t, r, b, corner, b - t) }
+			assertSameCoverage(spanList(filled), solid, "solid frame $l $t $r $b $corner")
+
+			val frame = XclipsenShapeSpans().reset().also { it.roundedFrame(l, t, r, b, corner, 2f) }
+			val counts = coverage(spanList(frame))
+			assertTrue(counts.values.all { it == 1 }, "a frame paints no pixel twice")
+			val centre = ((l + r) / 2).toLong() shl 32 or ((t + b) / 2).toLong()
+			assertTrue(centre !in counts, "the hole stays empty")
+		}
+	}
+
+	private fun spanList(spans: XclipsenShapeSpans): List<IntArray> =
+		(0 until spans.count).map { intArrayOf(spans.left(it), spans.top(it), spans.right(it), spans.bottom(it)) }
+
 	private data class Bounds(val left: Int, val top: Int, val right: Int, val bottom: Int)
 
-	private fun assertSameCoverage(reference: List<IntArray>, spans: BoardShapeSpans, label: String) {
+	private fun assertSameCoverage(reference: List<IntArray>, spans: XclipsenShapeSpans, label: String) {
 		val expected = coverage(reference)
 		val actual = coverage((0 until spans.count).map { intArrayOf(spans.left(it), spans.top(it), spans.right(it), spans.bottom(it)) })
 		assertEquals(expected, actual, label)

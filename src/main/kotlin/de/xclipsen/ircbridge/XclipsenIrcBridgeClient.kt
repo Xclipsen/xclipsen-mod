@@ -322,7 +322,7 @@ class XclipsenIrcBridgeClient : ClientModInitializer {
 					)
 					.then(ClientCommandManager.literal("visitors").executes { context ->
 						context.source.sendFeedback(Component.literal(VisitorHelperFeature.statusLine()))
-						context.source.sendFeedback(Component.literal("Enable Visitor Helper in MISC, then open every Visitor's Logbook page to sync. ✔ = unlocked, ✘ = missing, ? = unread. ESP and tracers guide to missing NPCs on the current island."))
+						context.source.sendFeedback(Component.literal("Enable Visitor Helper in Garden, then open every Visitor's Logbook page to sync. ✔ = unlocked, ✘ = missing, ? = unread. ESP and tracers guide to missing NPCs on the current island."))
 						1
 					})
 					.then(

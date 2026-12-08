@@ -873,7 +873,7 @@ class MinigameController(private val mod: XclipsenIrcBridgeClient) {
 
 	/** Why online actions cannot work right now, or null when they may (they still fail cleanly when offline). */
 	fun onlineProblem(): String? = when (connectionState) {
-		ConnectionState.DISABLED -> "Online minigames are off. Enable the Minigames module in the ClickGUI (MISC)."
+		ConnectionState.DISABLED -> "Online minigames are off. Enable the Minigames module in the ClickGUI (Social)."
 		ConnectionState.NOT_LINKED -> connectionDetail ?: mod.modBackendLoginHint()
 		else -> null
 	}

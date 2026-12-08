@@ -1,4 +1,4 @@
-package de.xclipsen.ircbridge.minigame.ui
+package de.xclipsen.ircbridge
 
 import kotlin.math.abs
 import kotlin.math.ceil
@@ -6,15 +6,15 @@ import kotlin.math.floor
 import kotlin.math.sqrt
 
 /**
- * The rasterised form of one [BoardPainter] shape: axis-aligned pixel spans (left, top, right, bottom) in the
+ * The rasterised form of one [XclipsenShapes] shape: axis-aligned pixel spans (left, top, right, bottom) in the
  * coordinates the shape was built in (physical pixels when fine). Kept free of Minecraft classes so the geometry is
- * unit tested; [BoardPainter] submits all spans of a shape as one GUI element.
+ * unit tested; [XclipsenShapes] submits all spans of a shape as one GUI element.
  *
  * A span directly below an earlier span with the same left and right edge (the other half of a ring row sits in
  * between at most) grows that span instead of adding one, so a disc needs far fewer quads than it has rows. Spans are
  * normalised like `fill` does, so reversed edges still cover the same pixels; empty spans are dropped.
  */
-internal class BoardShapeSpans {
+internal class XclipsenShapeSpans {
 	private var data = IntArray(INITIAL_SPANS * 4)
 
 	/** Number of spans; span `i` is `data[4i until 4i + 4]` as left, top, right, bottom. */
@@ -34,7 +34,7 @@ internal class BoardShapeSpans {
 	var maxBottom: Int = 0
 		private set
 
-	fun reset(): BoardShapeSpans {
+	fun reset(): XclipsenShapeSpans {
 		count = 0
 		rows = 0
 		minLeft = Int.MAX_VALUE
@@ -54,6 +54,9 @@ internal class BoardShapeSpans {
 
 	/** A copy of the spans, 4 ints each, for a render state that outlives this builder. */
 	fun copyData(): IntArray = data.copyOf(count * 4)
+
+	/** The backing array (4 ints per span, [count] spans) for a builder that is kept and never changed again. */
+	fun data(): IntArray = data
 
 	/** Adds the rectangle between two corners, in either order. */
 	fun add(x0: Int, y0: Int, x1: Int, y1: Int) {
@@ -148,6 +151,38 @@ internal class BoardShapeSpans {
 			add(Math.round(l + inset), rowBottom, Math.round(r - inset), rowBottom + 1)
 		}
 		add(Math.round(l), Math.round(t) + cornerRows, Math.round(r), Math.round(b) - cornerRows)
+	}
+
+	/**
+	 * The border of [roundedRect] with the same corners: [thickness] pixels inside its edge, with an inner corner of
+	 * [corner] minus [thickness]. Rows above and below the hole are full spans; rows beside it get two side spans.
+	 */
+	fun roundedFrame(l: Float, t: Float, r: Float, b: Float, corner: Float, thickness: Float) {
+		val top = Math.round(t)
+		val bottom = Math.round(b)
+		val innerCorner = (corner - thickness).coerceAtLeast(0f)
+		val innerTop = Math.round(t + thickness)
+		val innerBottom = Math.round(b - thickness)
+		for (row in top until bottom) {
+			val outerInset = cornerInset(row - top, bottom - 1 - row, corner)
+			val left = Math.round(l + outerInset)
+			val right = Math.round(r - outerInset)
+			if (row < innerTop || row >= innerBottom) {
+				add(left, row, right, row + 1)
+				continue
+			}
+			val innerInset = cornerInset(row - innerTop, innerBottom - 1 - row, innerCorner)
+			add(left, row, Math.round(l + thickness + innerInset), row + 1)
+			add(Math.round(r - thickness - innerInset), row, right, row + 1)
+		}
+	}
+
+	/** How far a row [fromTop] rows below the top and [fromBottom] above the bottom is inset by a [corner]. */
+	private fun cornerInset(fromTop: Int, fromBottom: Int, corner: Float): Float {
+		val index = minOf(fromTop, fromBottom)
+		if (index >= ceil(corner).toInt()) return 0f
+		val dy = corner - (index + 0.5f)
+		return corner - sqrt((corner * corner - dy * dy).coerceAtLeast(0f))
 	}
 
 	private companion object {

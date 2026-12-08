@@ -552,6 +552,10 @@ class BridgeConfigManager(
 		value.minigameInviteToasts = normalizedBoolean(value.minigameInviteToasts)
 		value.minigameSounds = normalizedBoolean(value.minigameSounds)
 		value.minigameProgress = MinigameProgress.normalize(value.minigameProgress)
+		value.uiAccentColor = normalizedHexColor(value.uiAccentColor, XclipsenUiTokens.DEFAULT_ACCENT_HEX)
+		value.uiAnimationsEnabled = normalizedBoolean(value.uiAnimationsEnabled)
+		value.uiLastCategory = ConfigCategory.fromId(value.uiLastCategory)?.name.orEmpty()
+		value.uiLastSection = XclipsenConfigScreen.ConfigSection.normalizedId(value.uiLastSection)
 		return value
 	}
 

@@ -87,7 +87,7 @@ Umstellung auf geteilte Einstellungen (`pre-shared-config`) und unlesbare Dateie
 
 ## Visitor Helper
 
-Unter `MISC` das Modul `Visitor Helper` aktivieren und danach alle Seiten von `Visitor's Logbook`
+Unter `Garden` das Modul `Visitor Helper` aktivieren und danach alle Seiten von `Visitor's Logbook`
 oeffnen. Die sichtbaren Eintraege werden automatisch gelesen; `✔` bedeutet freigeschaltet,
 `✘` bedeutet noch gesperrt und `?` bedeutet noch unbekannt. Auch freigeschaltete Visitors mit
 null bisherigen Besuchen werden abgehakt. Der Fortschritt wird pro Minecraft-Profil-UUID gespeichert.
