@@ -13,7 +13,7 @@
 #   XCLIPSEN_SIM_FRESH_WORLD    1 = build the test world from the terrain again (default: reuse the saved template)
 #   XCLIPSEN_SIM_DUMP_TERRAIN   write the planner terrain dump (TerrainDump) to this file before the bot starts
 #   XCLIPSEN_SIM_START_AT       x,y,z: put the player there on a platform that goes as the bot starts (e.g. above a shaft)
-#   XCLIPSEN_SIM_AIM            Aim at Bullet for this run: true or false (default: the macro default, true)
+#   XCLIPSEN_SIM_FOLLOW         Follow Bullet for this run: true or false (default: the macro default, false)
 #   XCLIPSEN_SIM_CLICK_DISTANCE Click Distance in blocks for this run (default: the macro default, 2.0)
 #   XCLIPSEN_SIM_SETTINGS       sim settings file ({"version":1,"settings":{...}}, see SimSettings) for this run;
 #                               needs the saved template world (not with XCLIPSEN_SIM_FRESH_WORLD=1)
@@ -141,7 +141,7 @@ gradle_args=(
 [[ -n "${XCLIPSEN_SIM_DUMP_TERRAIN:-}" ]] && gradle_args+=("-PautotestDumpTerrain=$(realpath -m "$XCLIPSEN_SIM_DUMP_TERRAIN")")
 [[ "${XCLIPSEN_SIM_JFR:-0}" == 1 ]] && gradle_args+=("-PtestmodAutoJfr=$out_dir/client.jfr")
 [[ -n "${XCLIPSEN_SIM_START_AT:-}" ]] && gradle_args+=("-PautotestStartAt=$XCLIPSEN_SIM_START_AT")
-[[ -n "${XCLIPSEN_SIM_AIM:-}" ]] && gradle_args+=("-PautotestAimAtBullet=$XCLIPSEN_SIM_AIM")
+[[ -n "${XCLIPSEN_SIM_FOLLOW:-}" ]] && gradle_args+=("-PautotestFollowBullet=$XCLIPSEN_SIM_FOLLOW")
 [[ -n "${XCLIPSEN_SIM_CLICK_DISTANCE:-}" ]] && gradle_args+=("-PautotestClickDistance=$XCLIPSEN_SIM_CLICK_DISTANCE")
 
 export LIBGL_ALWAYS_SOFTWARE="${LIBGL_ALWAYS_SOFTWARE:-1}"

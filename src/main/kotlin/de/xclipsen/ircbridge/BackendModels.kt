@@ -103,8 +103,8 @@ class BridgeConfig {
 	@JvmField var hideonleafMacroInterceptBullets: Boolean = true
 	/** Horizontal blocks from the shulker the macro fights from, spamming left clicks (walk-in and step-back distance). */
 	@JvmField var hideonleafMacroClickDistance: Double = HideonleafMacroOptions.DEFAULT_CLICK_DISTANCE
-	/** The fight look follows an incoming bullet so the left click lands on it; off, it stays on the shulker. */
-	@JvmField var hideonleafMacroAimAtBullet: Boolean = true
+	/** The fight look follows an incoming bullet so the left click lands on it; off (default), it stays on the shulker. */
+	@JvmField var hideonleafMacroFollowBullet: Boolean = false
 	/** 0 runs the macro until it is stopped; otherwise it stops itself after this many minutes. */
 	@JvmField var hideonleafMacroMaxRuntimeMinutes: Int = 0
 	@JvmField var hideonleafMacroFailsafeAlertEnabled: Boolean = true
@@ -407,7 +407,7 @@ class BridgeConfig {
 		it.hideonleafMacroLookAround = hideonleafMacroLookAround
 		it.hideonleafMacroInterceptBullets = hideonleafMacroInterceptBullets
 		it.hideonleafMacroClickDistance = hideonleafMacroClickDistance
-		it.hideonleafMacroAimAtBullet = hideonleafMacroAimAtBullet
+		it.hideonleafMacroFollowBullet = hideonleafMacroFollowBullet
 		it.hideonleafMacroMaxRuntimeMinutes = hideonleafMacroMaxRuntimeMinutes
 		it.hideonleafMacroFailsafeAlertEnabled = hideonleafMacroFailsafeAlertEnabled
 		it.hideonleafMacroFailsafeAlertSoundId = hideonleafMacroFailsafeAlertSoundId

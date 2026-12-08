@@ -7,6 +7,7 @@ import de.xclipsen.ircbridge.automation.WarpBlocks.CLEARANCE_BLOCK
 import de.xclipsen.ircbridge.automation.WarpBlocks.ETHER_PASS
 import de.xclipsen.ircbridge.automation.WarpBlocks.NO_TARGET
 import de.xclipsen.ircbridge.automation.WarpBlocks.PASSABLE
+import de.xclipsen.ircbridge.automation.WarpBlocks.SNAG
 import de.xclipsen.ircbridge.automation.WarpBlocks.SUPPORT
 import de.xclipsen.ircbridge.automation.WarpBlocks.TALL
 import de.xclipsen.ircbridge.automation.WarpBlocks.UNKNOWN
@@ -101,6 +102,14 @@ internal object HideonleafRays {
 		if ((feet or head or below) and UNKNOWN != 0) return false
 		return feet and PASSABLE != 0 && head and PASSABLE != 0 && below and SUPPORT != 0
 	}
+
+	/**
+	 * A plant without collision whose outline catches the crosshair ([WarpBlocks.SNAG]: sugar cane, tall grass) fills
+	 * the feet or head cell of a stand at ([x], [y], [z]): every left click from there would hit the plant. Never a fight
+	 * stand.
+	 */
+	fun isSnagged(cells: WarpCells, x: Int, y: Int, z: Int): Boolean =
+		(cells.flags(x, y, z) or cells.flags(x, y + 1, z)) and SNAG != 0
 
 	/**
 	 * A collision box of [info] spans the whole cell footprint: feet that step onto the block stand on it wherever they

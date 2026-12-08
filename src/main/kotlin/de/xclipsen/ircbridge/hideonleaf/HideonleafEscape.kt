@@ -267,6 +267,8 @@ internal object HideonleafEscape {
 		// A wet landing makes the player swim (the fight then runs underwater); a void gap beside it can swallow the
 		// player on a small landing error. Deep cliff edges only pay, so they win only when nothing else qualifies.
 		if (!HideonleafRays.isDry(cells, bx, standY, bz)) return reject(notes, R_WET)
+		// Sugar cane or tall grass at the feet or head catches every left click (it hits the plant).
+		if (HideonleafRays.isSnagged(cells, bx, standY, bz)) return reject(notes, R_SNAG)
 		val edges = HideonleafRays.edgeColumns(cells, bx, standY, bz, EDGE_DEPTH, VOID_DEPTH)
 		if (edges == HideonleafRays.VOID_EDGE) return reject(notes, R_VOID_EDGE)
 		val eyeY = HideonleafRays.feetY(cells, bx, standY, bz) + EtherwarpRays.STAND_EYE_HEIGHT
@@ -331,7 +333,9 @@ internal object HideonleafEscape {
 				val dz = nz + 0.5 - shulkerZ
 				val distance = sqrt(dx * dx + dz * dz)
 				// The fight spot must not border a drop: the walk may coast a little past it.
-				if (distance in WALK_GOAL_MIN..WALK_GOAL_MAX && HideonleafRays.edgeColumns(cells, nx, ny, nz, WALK_EDGE_DEPTH, VOID_DEPTH) == 0) {
+				if (distance in WALK_GOAL_MIN..WALK_GOAL_MAX && !HideonleafRays.isSnagged(cells, nx, ny, nz) &&
+					HideonleafRays.edgeColumns(cells, nx, ny, nz, WALK_EDGE_DEPTH, VOID_DEPTH) == 0
+				) {
 					val path = ArrayList<Long>()
 					var at = node
 					while (at != start) {
@@ -1024,9 +1028,11 @@ internal object HideonleafEscape {
 	private const val R_UNSAFE = 10
 	private const val R_ETHER_NO_AIM = 11
 	private const val R_NO_WALK = 12
-	private const val R_COUNT = 13
+	private const val R_SNAG = 13
+	private const val R_COUNT = 14
 	private val REJECT_NAMES = arrayOf(
 		"noLanding", "near", "far", "noSettle", "high", "low", "blocked", "wet", "voidEdge", "noSight", "unsafeNeighbour", "etherNoAim", "noWalkOut",
+		"snag",
 	)
 
 	/** Yaw step offsets from the current look: 0, ±1, ±2, then 180°, 90°, 270°, 45°, ... */

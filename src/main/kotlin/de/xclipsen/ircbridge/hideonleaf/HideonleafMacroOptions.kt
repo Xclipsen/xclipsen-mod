@@ -49,11 +49,11 @@ object HideonleafMacroOptions {
 	var clickDistance = DEFAULT_CLICK_DISTANCE
 
 	/**
-	 * While a bullet comes at us, the camera follows the bullet itself so the left click lands on it; off, the camera stays
-	 * on the shulker and the clicks hit the shulker (counts only if Hypixel takes any swing as a deflect).
+	 * While a bullet comes at us, the camera follows the bullet itself so the left click lands on it. Off (the default,
+	 * la 2026-12-08: the bullets need not be followed), the camera stays on the shulker and the clicks hit the shulker.
 	 */
 	@Volatile
-	var aimAtBullet = true
+	var followBullet = false
 
 	/** Stop the macro after this many minutes; 0 runs until it is stopped. */
 	@Volatile
@@ -97,7 +97,7 @@ object HideonleafMacroOptions {
 		lookAround = config.hideonleafMacroLookAround
 		interceptBullets = config.hideonleafMacroInterceptBullets
 		clickDistance = clickDistanceOf(config.hideonleafMacroClickDistance)
-		aimAtBullet = config.hideonleafMacroAimAtBullet
+		followBullet = config.hideonleafMacroFollowBullet
 		maxRuntimeMinutes = config.hideonleafMacroMaxRuntimeMinutes.coerceIn(0, MAX_RUNTIME_LIMIT_MINUTES)
 		failsafeAlert = config.hideonleafMacroFailsafeAlertEnabled
 		failsafeSoundId = config.hideonleafMacroFailsafeAlertSoundId

@@ -567,7 +567,7 @@ class XclipsenConfigScreen(
 			.coerceIn(HideonleafMacroOptions.MIN_LOOK_SPEED_PERCENT, HideonleafMacroOptions.MAX_LOOK_SPEED_PERCENT)
 		candidate.hideonleafMacroLookAround = workingCopy.hideonleafMacroLookAround
 		candidate.hideonleafMacroInterceptBullets = workingCopy.hideonleafMacroInterceptBullets
-		candidate.hideonleafMacroAimAtBullet = workingCopy.hideonleafMacroAimAtBullet
+		candidate.hideonleafMacroFollowBullet = workingCopy.hideonleafMacroFollowBullet
 		candidate.hideonleafMacroClickDistance = HideonleafMacroOptions.clickDistanceOf(workingCopy.hideonleafMacroClickDistance)
 		candidate.hideonleafMacroMaxRuntimeMinutes = workingCopy.hideonleafMacroMaxRuntimeMinutes.coerceIn(0, HideonleafMacroOptions.MAX_RUNTIME_LIMIT_MINUTES)
 		candidate.hideonleafMacroFailsafeAlertEnabled = workingCopy.hideonleafMacroFailsafeAlertEnabled
@@ -1292,7 +1292,7 @@ class XclipsenConfigScreen(
 		)
 		drawToggleSetting(context, layout.lookAround, "Look Around", workingCopy.hideonleafMacroLookAround, mouseX, mouseY)
 		drawToggleSetting(context, layout.interceptBullets, "Intercept Bullets", workingCopy.hideonleafMacroInterceptBullets, mouseX, mouseY)
-		drawToggleSetting(context, layout.aimAtBullet, "Aim at Bullet", workingCopy.hideonleafMacroAimAtBullet, mouseX, mouseY)
+		drawToggleSetting(context, layout.followBullet, "Follow Bullet", workingCopy.hideonleafMacroFollowBullet, mouseX, mouseY)
 		drawSliderSetting(
 			context,
 			layout.clickDistance,
@@ -3816,7 +3816,7 @@ class XclipsenConfigScreen(
 			return true
 		}
 		val toggleRow = listOf(
-			layout.autoWarp, layout.lobbyHopping, layout.lookAround, layout.interceptBullets, layout.aimAtBullet, layout.failsafeAlert, layout.showPath,
+			layout.autoWarp, layout.lobbyHopping, layout.lookAround, layout.interceptBullets, layout.followBullet, layout.failsafeAlert, layout.showPath,
 		)
 			.firstOrNull { it.contains(mouseX, mouseY) } ?: return false
 		readWorkingCopyFromFields(updateStatus = false)
@@ -3826,7 +3826,7 @@ class XclipsenConfigScreen(
 			layout.lobbyHopping -> config.hideonleafMacroLobbyHopping = !config.hideonleafMacroLobbyHopping
 			layout.lookAround -> config.hideonleafMacroLookAround = !config.hideonleafMacroLookAround
 			layout.interceptBullets -> config.hideonleafMacroInterceptBullets = !config.hideonleafMacroInterceptBullets
-			layout.aimAtBullet -> config.hideonleafMacroAimAtBullet = !config.hideonleafMacroAimAtBullet
+			layout.followBullet -> config.hideonleafMacroFollowBullet = !config.hideonleafMacroFollowBullet
 			layout.failsafeAlert -> config.hideonleafMacroFailsafeAlertEnabled = !config.hideonleafMacroFailsafeAlertEnabled
 			layout.showPath -> config.hideonleafBotShowPath = !config.hideonleafBotShowPath
 		}
@@ -4563,8 +4563,8 @@ class XclipsenConfigScreen(
 		val lookSpeed = rowAfter(variation)
 		val lookAround = rowAfter(lookSpeed)
 		val interceptBullets = rowAfter(lookAround)
-		val aimAtBullet = rowAfter(interceptBullets)
-		val clickDistance = rowAfter(aimAtBullet)
+		val followBullet = rowAfter(interceptBullets)
+		val clickDistance = rowAfter(followBullet)
 		val behaviourPane = pane(behaviourTop, clickDistance)
 
 		val safetyTop = behaviourPane.bottom + MACRO_PANE_GAP
@@ -4588,7 +4588,7 @@ class XclipsenConfigScreen(
 			lookSpeed = lookSpeed,
 			lookAround = lookAround,
 			interceptBullets = interceptBullets,
-			aimAtBullet = aimAtBullet,
+			followBullet = followBullet,
 			clickDistance = clickDistance,
 			maxRuntime = maxRuntime,
 			failsafeAlert = failsafeAlert,
@@ -5132,7 +5132,7 @@ class XclipsenConfigScreen(
 		val lookSpeed: Bounds,
 		val lookAround: Bounds,
 		val interceptBullets: Bounds,
-		val aimAtBullet: Bounds,
+		val followBullet: Bounds,
 		val clickDistance: Bounds,
 		val maxRuntime: Bounds,
 		val failsafeAlert: Bounds,

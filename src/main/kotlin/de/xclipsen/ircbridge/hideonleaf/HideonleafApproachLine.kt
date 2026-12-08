@@ -33,6 +33,8 @@ internal object HideonleafApproachLine {
 			val below = cells.flags(bx, feetY - 1, bz)
 			if ((feet or head or below) and WarpBlocks.UNKNOWN != 0) return Result("unknown cells at [$bx,$feetY,$bz]", Double.POSITIVE_INFINITY)
 			if ((feet or head) and WarpBlocks.WATER != 0) return Result("water at [$bx,$feetY,$bz]", Double.POSITIVE_INFINITY)
+			// Sugar cane or tall grass: a stand in it catches every left click, so the walk in never goes into it.
+			if ((feet or head) and WarpBlocks.SNAG != 0) return Result("sugar cane or tall plant at [$bx,$feetY,$bz]", Double.POSITIVE_INFINITY)
 			if (feet and WarpBlocks.PASSABLE == 0 || head and WarpBlocks.PASSABLE == 0) {
 				return Result("blocked at [$bx,$feetY,$bz]", Double.POSITIVE_INFINITY)
 			}
