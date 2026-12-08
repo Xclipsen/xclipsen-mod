@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- New Hideonleaf Macro slider Fight Distance (4–9 blocks, default 6.5, before fixed at about 5.5): escapes, the walk out of a cramped spot and the step back aim for it. Farther away a held or late right-click no longer reaches a bullet that is still at the shell, which sent it straight through the shulker (the main cause of lost rallies with ping). Where a ledge stops the step back the bot stays closer; the short walk out still accepts 5–6 blocks.
+- The fight recorder also dumps a bullet that flew through the shulker, and every dump names the stand distance (horizontal / eye to shulker) and the Fight Distance, so the live uploads show where and why it happens.
+
 ## v1.4.4
 
 - With Hideonleaf debug on (the default, `/xclipsen dev hideonleaf debug`) and the Hideonleaf Macro module enabled, the macro's debug trace (`[HLDBG]`/`[HLTEL]` lines) and the known Hideonleaf spots are uploaded to the mod backend for troubleshooting, so a failed run no longer needs a `latest.log`. Only with a mod backend login; player, private, party, guild, co-op and officer chat in the trace is replaced with `[chat]`. Uploads go out in the background (at most 1000 lines per request, retried with backoff), and `/xclipsen dev hideonleaf upload status` shows the queue and the last result.

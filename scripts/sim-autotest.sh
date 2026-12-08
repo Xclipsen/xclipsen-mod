@@ -14,6 +14,7 @@
 #   XCLIPSEN_SIM_DUMP_TERRAIN   write the planner terrain dump (TerrainDump) to this file before the bot starts
 #   XCLIPSEN_SIM_START_AT       x,y,z: put the player there on a platform that goes as the bot starts (e.g. above a shaft)
 #   XCLIPSEN_SIM_HOLD           Hold Right-Click on, held from this many blocks from the shulker (e.g. 1.5)
+#   XCLIPSEN_SIM_FIGHT_DISTANCE Fight Distance in blocks for this run (default: the macro default)
 #   XCLIPSEN_SIM_SETTINGS       sim settings file ({"version":1,"settings":{...}}, see SimSettings) for this run;
 #                               needs the saved template world (not with XCLIPSEN_SIM_FRESH_WORLD=1)
 #   XCLIPSEN_SIM_JFR            1 = record a JFR profile of the client to <output>/client.jfr
@@ -141,6 +142,7 @@ gradle_args=(
 [[ "${XCLIPSEN_SIM_JFR:-0}" == 1 ]] && gradle_args+=("-PtestmodAutoJfr=$out_dir/client.jfr")
 [[ -n "${XCLIPSEN_SIM_START_AT:-}" ]] && gradle_args+=("-PautotestStartAt=$XCLIPSEN_SIM_START_AT")
 [[ -n "${XCLIPSEN_SIM_HOLD:-}" ]] && gradle_args+=("-PautotestHoldClick=$XCLIPSEN_SIM_HOLD")
+[[ -n "${XCLIPSEN_SIM_FIGHT_DISTANCE:-}" ]] && gradle_args+=("-PautotestFightDistance=$XCLIPSEN_SIM_FIGHT_DISTANCE")
 
 export LIBGL_ALWAYS_SOFTWARE="${LIBGL_ALWAYS_SOFTWARE:-1}"
 export LP_NUM_THREADS="${LP_NUM_THREADS:-4}"

@@ -135,4 +135,27 @@ class HideonleafFightRecordTest {
 			assertNull(record.detect(), "tick $index")
 		}
 	}
+
+	@Test
+	fun `a bullet used at the shell flying on through the shulker triggers, a normal throw does not`() {
+		// eye/shulker distances: a throw from the shell towards the player (eye shrinks) is fine.
+		val throwOut = HideonleafFightRecord(80)
+		for ((index, distances) in listOf(5.3 to 0.0, 5.1 to 0.2, 4.9 to 0.4, 4.7 to 0.6, 4.5 to 0.8, 4.3 to 1.0).withIndex()) {
+			val sample = throwOut.next(index.toLong())
+			sample.health = 20f
+			sample.addBullet(4, 0.0, 70.0, 0.0, 0.0, 0.0, 0.0, distances.first, distances.second, 0.0, 1.0, 0)
+			assertNull(throwOut.detect(), "throw tick $index")
+		}
+		// Deflected at 0.6 from the shulker: back through the centre and on, away from the player.
+		val through = HideonleafFightRecord(80)
+		val path = listOf(4.7 to 0.6, 4.9 to 0.4, 5.1 to 0.2, 5.3 to 0.0, 5.5 to 0.2, 5.7 to 0.4, 5.9 to 0.6)
+		val triggers = path.mapIndexed { index, distances ->
+			val sample = through.next(index.toLong())
+			sample.health = 20f
+			sample.addBullet(4, 0.0, 70.0, 0.0, 0.0, 0.0, 0.0, distances.first, distances.second, 0.0, 1.0, 0)
+			through.detect()
+		}
+		assertEquals(listOf(5), triggers.indices.filter { triggers[it] != null })
+		assertTrue(triggers[5]!!.reason.startsWith("bullet flew through the shulker"), triggers[5]!!.reason)
+	}
 }

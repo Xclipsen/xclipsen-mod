@@ -6563,7 +6563,15 @@ object HideonleafBot {
 		val current = target
 		val player = Minecraft.getInstance().player
 		val ping = player?.connection?.getPlayerInfo(player.uuid)?.latency ?: -1
-		return "fight=+${HideonleafDebug.tick - fightStartTick}t clicks=$fightClicks engagementClicks=${fightClicks - engagementStartClicks} " +
+		val stand = if (player != null && current != null) {
+			val dx = player.x - current.centerX
+			val dz = player.z - current.centerZ
+			"stand=${HideonleafDebug.d2(sqrt(dx * dx + dz * dz))}/${HideonleafDebug.d2(player.eyePosition.distanceTo(Vec3(current.centerX, current.centerY, current.centerZ)))} " +
+				"fightDistance=${HideonleafDebug.d2(HideonleafMacroOptions.fightDistance)} "
+		} else {
+			""
+		}
+		return "fight=+${HideonleafDebug.tick - fightStartTick}t clicks=$fightClicks engagementClicks=${fightClicks - engagementStartClicks} " + stand +
 			"returns=$fightReturns reengages=$fightReengages " +
 			"hold=${if (HideonleafMacroOptions.holdClick) "on/${HideonleafDebug.d2(HideonleafMacroOptions.holdDistance)}" else "off"} latched=$holdLatched " +
 			"shulker=${current?.let { "${it.shulker.id}@${HideonleafDebug.xyz(it.centerX, it.centerY, it.centerZ)}" } ?: "-"} " +
@@ -6963,13 +6971,16 @@ object HideonleafBot {
 	/**
 	 * Fight position: walk in from beyond [FIGHT_APPROACH_START] to [FIGHT_APPROACH_TARGET], never inside
 	 * [FIGHT_APPROACH_MIN]; from closer than [FIGHT_RETREAT_START] step back sneaking towards [FIGHT_RETREAT_TARGET] or
-	 * until a ledge stops it. The fight stands 5–6 blocks away: the bullet passes the 1.5-block too-early line well before
-	 * the eyes, and the click has room for the bullet-line aim (closer than about 3.3 the bullet is only ~1.3 blocks from
-	 * the eyes at that line and 2–3 ticks of ping let it hit: sim run 4: 14 hits at 2.8–3.0; run 6: 4 hits at 3.0). The
-	 * click itself does not limit the distance: it deflects the bullet near the eyes ([BULLET_CLICK_REACH]), wherever
-	 * the shulker is; a farther stand only lengthens each round trip and the return flight to the ~0.3 cube.
+	 * until a ledge stops it. All of them follow Fight Distance ([HideonleafMacroOptions.fightDistance], d): start d+0.9,
+	 * target d+0.1, minimum d−0.3, step back from d−0.6 to d−0.1 (at d 5.5 the former fixed 6.4/5.6/5.2/4.9/5.4). The
+	 * bullet passes the 1.5-block too-early line well before the eyes, and the click has room for the bullet-line aim
+	 * (closer than about 3.3 the bullet is only ~1.3 blocks from the eyes at that line and 2–3 ticks of ping let it hit:
+	 * sim run 4: 14 hits at 2.8–3.0; run 6: 4 hits at 3.0). Farther also keeps a bullet still at the shell out of click
+	 * reach: a use arriving with ping right after a re-throw (a held key) would send it through the shulker. The click
+	 * deflects the bullet near the eyes ([BULLET_CLICK_REACH]) wherever the shulker is; a farther stand only lengthens
+	 * each round trip.
 	 */
-	private const val FIGHT_APPROACH_START = 6.4
+	private val FIGHT_APPROACH_START: Double get() = HideonleafMacroOptions.fightDistance + 0.9
 	/**
 	 * Blocks a walking player still covers after the key is released, per block/tick of speed: the released key still
 	 * acts for a tick, then ground friction. Measured on Hypixel at 0.31 b/t (SkyBlock speed): 0.67 blocks.
@@ -7008,16 +7019,16 @@ object HideonleafBot {
 	private const val FIGHT_EDGE_STILL_VELOCITY = 1.0E-4
 	/** Airborne ticks a step back may spend stepping down one block before it counts as having left the ground. */
 	private const val FIGHT_STEP_DOWN_AIR_TICKS = 8
-	private const val FIGHT_APPROACH_TARGET = 5.6
-	private const val FIGHT_APPROACH_MIN = 5.2
+	private val FIGHT_APPROACH_TARGET: Double get() = HideonleafMacroOptions.fightDistance + 0.1
+	private val FIGHT_APPROACH_MIN: Double get() = HideonleafMacroOptions.fightDistance - 0.3
 	/** The walk-in line is checked up to this distance from the shulker (covers the coast after releasing the key). */
-	private const val FIGHT_APPROACH_CHECK_TO = 5.0
+	private val FIGHT_APPROACH_CHECK_TO: Double get() = HideonleafMacroOptions.fightDistance - 0.5
 	/** Step back from inside [FIGHT_RETREAT_START] to [FIGHT_RETREAT_TARGET]; the line is checked [FIGHT_RETREAT_MARGIN] further. */
-	private const val FIGHT_RETREAT_START = 4.9
-	private const val FIGHT_RETREAT_TARGET = 5.4
+	private val FIGHT_RETREAT_START: Double get() = HideonleafMacroOptions.fightDistance - 0.6
+	private val FIGHT_RETREAT_TARGET: Double get() = HideonleafMacroOptions.fightDistance - 0.1
 	private const val FIGHT_RETREAT_MARGIN = 1.0
 	private const val FIGHT_LINE_STEP = 0.25
-	private const val FIGHT_APPROACH_BULLET_STOP = 6.0
+	private val FIGHT_APPROACH_BULLET_STOP: Double get() = HideonleafMacroOptions.fightDistance + 0.5
 	private const val FIGHT_APPROACH_PENDING_TICKS = 30
 	private const val FIGHT_APPROACH_MAX_TICKS = 50
 	private const val FIGHT_APPROACH_STALL_TICKS = 10
