@@ -1,12 +1,12 @@
-package de.xclipsen.ircbridge.hideonleaf
+package de.xclipsen.ircbridge.automation.island
 
 /**
- * In-lobby recoveries of the Hideonleaf bot with Lobby Hopping off ([HideonleafMacroOptions.lobbyHopping]): only the
- * ones of the last [WINDOW_MS] count (a rolling window), so a quiet lobby that needs a recovery now and then never adds
- * up to a stop; more than [MAX_RECOVERIES] within the window stop the run as a failsafe (the lobby keeps failing). A
- * fight or a new lobby clears them. Pure timing; the caller passes the clock.
+ * In-lobby recoveries of a bot with Lobby Hopping off (the Hideonleaf bot recovers in place instead of hopping): only
+ * the ones of the last [WINDOW_MS] count (a rolling window), so a quiet lobby that needs a recovery now and then never
+ * adds up to a stop; more than [MAX_RECOVERIES] within the window stop the run as a failsafe (the lobby keeps failing).
+ * Progress (a fight) or a new lobby clears them. Pure timing; the caller passes the clock.
  */
-internal class HideonleafLobbyRecoveries {
+internal class LobbyRecoveries {
 	private val times = ArrayDeque<Long>()
 
 	/** Records a recovery at [nowMs]; returns how many lie within the window, this one included. */

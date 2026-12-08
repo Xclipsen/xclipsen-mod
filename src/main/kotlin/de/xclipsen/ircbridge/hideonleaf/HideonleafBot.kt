@@ -11,6 +11,14 @@ import de.xclipsen.ircbridge.automation.WarpBlocks
 import de.xclipsen.ircbridge.automation.WarpCells
 import de.xclipsen.ircbridge.automation.HumanRotation
 import de.xclipsen.ircbridge.automation.EtherwarpRays
+import de.xclipsen.ircbridge.automation.island.IslandTravel
+import de.xclipsen.ircbridge.automation.island.IslandWarps
+import de.xclipsen.ircbridge.automation.island.LobbyRecoveries
+import de.xclipsen.ircbridge.automation.safety.BotFailsafe
+import de.xclipsen.ircbridge.automation.safety.BotFailsafeAlert
+import de.xclipsen.ircbridge.automation.safety.BotMaxRuntime
+import de.xclipsen.ircbridge.automation.safety.BotScreenPolicy
+import de.xclipsen.ircbridge.automation.safety.BotStopCause
 import com.mojang.blaze3d.platform.InputConstants
 import de.xclipsen.ircbridge.HotbarSwapGuard
 import de.xclipsen.ircbridge.IslandType
@@ -41,22 +49,7 @@ import net.fabricmc.fabric.api.client.rendering.v1.level.LevelRenderContext
 import net.minecraft.client.KeyMapping
 import net.minecraft.client.Minecraft
 import net.minecraft.client.gui.screens.ChatScreen
-import net.minecraft.client.gui.screens.ConnectScreen
-import net.minecraft.client.gui.screens.DeathScreen
-import net.minecraft.client.gui.screens.DisconnectedScreen
-import net.minecraft.client.gui.screens.GenericMessageScreen
-import net.minecraft.client.gui.screens.LevelLoadingScreen
 import net.minecraft.client.gui.screens.PauseScreen
-import net.minecraft.client.gui.screens.ProgressScreen
-import net.minecraft.client.gui.screens.Screen
-import net.minecraft.client.gui.screens.dialog.DialogScreen
-import net.minecraft.client.gui.screens.multiplayer.ServerReconfigScreen
-import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen
-import net.minecraft.client.gui.screens.inventory.AbstractSignEditScreen
-import net.minecraft.client.gui.screens.inventory.BookViewScreen
-import net.minecraft.client.gui.screens.inventory.CreativeModeInventoryScreen
-import net.minecraft.client.gui.screens.inventory.InventoryScreen
-import net.minecraft.client.multiplayer.ClientPacketListener
 import net.minecraft.client.player.LocalPlayer
 import net.minecraft.core.BlockPos
 import net.minecraft.core.component.DataComponents
@@ -87,7 +80,7 @@ import kotlin.random.Random
  * wait on top until it opens, instant-transmission about 5.5 blocks aside, swap to hotbar slot 1 and return its bullets until the fight is won.
  * Without a visible Hideonleaf the bot hops lobbies (/warp hub → /warp galatea), or with Lobby Hopping off waits in its
  * lobby for respawns ([HideonleafMacroOptions.lobbyHopping]). Started elsewhere in SkyBlock it first warps to Galatea
- * ([HideonleafGalateaTravel], [HideonleafMacroOptions.autoWarpToGalatea]). Every stop names its [HideonleafStopCause];
+ * ([IslandTravel], [HideonleafMacroOptions.autoWarpToGalatea]). Every stop names its [BotStopCause];
  * a failsafe stop plays the failsafe alert.
  */
 object HideonleafBot {
@@ -141,17 +134,8 @@ object HideonleafBot {
 	private var screenGraceTicks = 0
 	/** The last tick saw the pause menu open (the trip keeps running with it): a disconnect then is likely the player's. */
 	private var pauseScreenOpen = false
-	/**
-	 * A failsafe alert waits ([tickFailsafeAlert]) until the world or connection change that caused the stop has finished:
-	 * completing a disconnect or a world change stops every sound, which would cut an alert played at the stop. The time
-	 * of the request, 0 when none waits; written on whichever thread stopped the bot.
-	 */
-	@Volatile
-	private var alertRequestedMs = 0L
-	/** The waiting alert is for a disconnect: it plays only on the disconnect screen (a kick or a lost connection). */
-	@Volatile
-	private var alertNeedsDisconnectScreen = false
-	private var alertSettledTicks = 0
+	/** The failsafe alert: requested by [stop], played by [onTick] once the stop's world or connection change finished. */
+	private val failsafeAlert = BotFailsafeAlert(HideonleafMacroOptions::failsafeAlertSound)
 	private var offIslandTicks = 0
 	private var lastStopReason = ""
 
@@ -407,7 +391,22 @@ object HideonleafBot {
 	/** Walk in: distance along the line to the first ledge (a drop the sneak stops at), +inf without one; set by [approachLineProblem]. */
 	private var approachLedge = Double.POSITIVE_INFINITY
 
-	// Target scoring and failsafes (see HideonleafTargetScore / HideonleafFailsafe).
+	// Target scoring and failsafes (see HideonleafTargetScore / BotFailsafe).
+	/** Teleport, hotbar, health, foreign-damage and chat guards, checked in [tickFailsafes]. */
+	private val failsafe = BotFailsafe(
+		"Hideonleaf", LOGGER, HideonleafDebug.automationSink,
+		BotFailsafe.Options(
+			requireAotv = true,
+			watchedSlots = intArrayOf(FIGHT_SLOT),
+			weaponSlot = FIGHT_SLOT,
+			weaponProblem = HideonleafItems::fightItemProblem,
+			damage = HideonleafShulkerDamage,
+			// Shards are not inventory drops, so a full inventory only warns, once per run.
+			chatTriggers = listOf(
+				BotFailsafe.ChatTrigger.inventoryFull(stops = false, message = "your inventory is full; item drops may be lost (the bot keeps running)"),
+			),
+		),
+	)
 	/** runTicks of the last scored target choice; re-evaluations of a running approach wait [TARGET_REEVALUATE_TICKS]. */
 	private var lastTargetEvalTick = Int.MIN_VALUE / 2
 	/** Ticks spent waiting for an expected respawn instead of hopping in this lobby. */
@@ -439,44 +438,63 @@ object HideonleafBot {
 	private var prePlanTick = 0
 	private var prePlanTried = false
 
-	// Lobby hops.
-	/** Server -> wall-clock time it was left (0 while in it); forgotten [VISITED_SERVER_TTL_MS] after leaving. */
-	private val visitedServers = LinkedHashMap<String, Long>()
-	private var hopAttempts = 0
-	/** Hops since the last fight began; drives the backoff between hops. */
-	private var hopStreak = 0
-	private var hopBackoffTicks = 0
-	private var revisitRejects = 0
-	private var hopSends = 0
-	/** `/warp galatea` sends of the running hop (a turned-down warp is sent again). */
-	private var galateaSends = 0
-	/** A world change happened since the last hop warp was sent (false: the warp has not taken effect yet). */
-	private var warpWorldChanged = true
-	/** Hypixel's ~3 s transfer cooldown after every world change: a hop warp waits for it. */
-	private val transferCooldown = HideonleafTransferCooldown()
-	private var arrivalTicks = 0
-	/** Randomised settle time of the current hop wait (hub or Galatea arrival). */
-	private var hopSettleTicks = 0
+	// Lobby hops and the trip to Galatea (see IslandTravel): HOP_* and TRAVEL_* are its phases.
+	/** The bot's side of [islandTravel]: its hop and trip states, its stops and chat, and what a new lobby resets. */
+	private val islandHost: IslandTravel.Host = object : IslandTravel.Host {
+		override val phaseTicks: Int
+			get() = stateTicks
+		override val lobbyHopping: Boolean
+			get() = HideonleafMacroOptions.lobbyHopping
+
+		override fun onPhase(phase: IslandTravel.Phase, reason: String) {
+			setState(hopState(phase), reason)
+		}
+
+		override fun stop(reason: String, cause: BotStopCause) {
+			this@HideonleafBot.stop(reason, cause)
+		}
+
+		override fun announce(message: String) {
+			this@HideonleafBot.announce(message)
+		}
+
+		override fun onHopCancelled(reason: String) {
+			markProgress()
+			setState(State.SELECT, reason)
+		}
+
+		override fun onHopCounted(reason: String) {
+			HideonleafRunStats.onHop(reason)
+		}
+
+		/** Last check before leaving: never warp away with a shard line outstanding. */
+		override fun holdsHop(): Boolean {
+			val now = System.currentTimeMillis()
+			expireRewards(now)
+			if (rewardGate.mayLeave(now)) return false
+			HideonleafDebug.throttled("hopReward", 10) { "HOP /warp hub waits ${rewardGate.remainingMs(now)} ms for a shard line" }
+			return true
+		}
+
+		/** Auto Warp switched off on the way: no further /warp galatea (like Lobby Hopping cancels a pending hop). */
+		override fun tripCancelReason(): String? =
+			if (HideonleafMacroOptions.autoWarpToGalatea) null else "Auto Warp to Galatea switched off on the way to Galatea"
+
+		/** The trip let the player use their own screens (the inventory too): check the hotbar like the start did. */
+		override fun tripArrivalProblem(): String? = Minecraft.getInstance().player?.let { hotbarProblem(it) }
+
+		override fun onRevisit(reason: String) {
+			beginHop(reason, revisit = true)
+		}
+
+		override fun onArrived(server: String, newLobby: Boolean, trip: Boolean) {
+			arriveInLobby(server, newLobby, trip)
+		}
+	}
+	/** Lobby hops (/warp hub, then /warp galatea) and the trip to Galatea when the run starts elsewhere in SkyBlock. */
+	private val islandTravel: IslandTravel = IslandTravel(islandHost, "Hideonleaf bot", LOGGER, HideonleafDebug.automationSink, IslandWarps.GALATEA)
 	/** Warmup of the current WARMUP state: full at start, shorter after a lobby hop. */
 	private var warmupTicks = WARMUP_TICKS
-	private var externalArrival = false
-	private var lobbyServer = ""
-
-	// Travel to Galatea: the run was started elsewhere in SkyBlock (see HideonleafGalateaTravel).
-	/** The run is still on its way to Galatea: TRAVEL_* and the arrival HOP_WAIT_GALATEA, until WARMUP. */
-	private var travelling = false
-	/** `/warp galatea` sends of the trip. */
-	private var travelSends = 0
-	/** TRAVEL_SEND_GALATEA waits this long (start pause or retry backoff) before sending. */
-	private var travelDelayTicks = 0
-	/** Island reported last during the trip and for how many ticks unchanged (a landing elsewhere must hold). */
-	private var travelIsland = IslandType.NONE
-	private var travelIslandTicks = 0
-	/** What TRAVEL_SEND_GALATEA waited for last tick and why the last send failed (status line). */
-	private var travelWait = ""
-	/** Ticks TRAVEL_SEND_GALATEA has seen a loading screen in a row; one open longer than [HOP_TIMEOUT_TICKS] is stuck. */
-	private var travelLoadingTicks = 0
-	private var travelLastFailure = ""
 
 	// Rewards: a kill's shard line arrives seconds later; a lobby hop waits for it (REWARD_WAIT).
 	private val rewardGate = HideonleafRewardGate()
@@ -499,9 +517,9 @@ object HideonleafBot {
 	/** The lobby wait was announced since the last fight (one chat line per idle stretch, not per re-scout). */
 	private var lobbyWaitAnnounced = false
 	/** In-lobby recoveries ([recoverInLobby]) of the last minutes, in this lobby and since the last fight. */
-	private val lobbyRecoveries = HideonleafLobbyRecoveries()
+	private val lobbyRecoveries = LobbyRecoveries()
 
-	// Max Runtime (HideonleafMacroOptions.maxRuntimeMinutes, see HideonleafMaxRuntime).
+	// Max Runtime (HideonleafMacroOptions.maxRuntimeMinutes, see BotMaxRuntime).
 	/** Wall clock of the start: the run time counts from here, screens and waits included. */
 	private var runStartMs = 0L
 	/** The max runtime is reached: no new target or route; the bot stops at the next safe moment. */
@@ -519,9 +537,9 @@ object HideonleafBot {
 	// ── Lifecycle hooks ────────────────────────────────────────────────
 
 	fun onTick(client: Minecraft) {
-		tickFailsafeAlert(client)
+		failsafeAlert.tick(client)
 		while (toggleKey.consumeClick()) {
-			if (isRunning) stop("stopped by keybind", HideonleafStopCause.USER) else start(client)
+			if (isRunning) stop("stopped by keybind", BotStopCause.USER) else start(client)
 		}
 		HideonleafEscapeWorker.tick(client, isRunning)
 		if (!isRunning) return
@@ -533,56 +551,56 @@ object HideonleafBot {
 		val player = client.player
 		val level = client.level
 		if (player == null || level == null) {
-			if (!isHopping()) stop("no player", HideonleafStopCause.FAILSAFE)
+			if (!isHopping()) stop("no player", BotStopCause.FAILSAFE)
 			return
 		}
 		HideonleafRunStats.tick(statsPhase(), player.hasEffect(MobEffects.LEVITATION), mover.waitingForMana, target?.cell ?: EtherwarpRays.NONE)
 		val config = XclipsenIrcBridgeClient.instance?.config()
 		if (config == null || !HideonleafMacroOptions.moduleEnabled) {
-			stop("Hideonleaf Macro module disabled", HideonleafStopCause.USER)
+			stop("Hideonleaf Macro module disabled", BotStopCause.USER)
 			return
 		}
 		val screen = client.gui.screen()
-		val kind = screen?.let(::screenKind)
+		val kind = screen?.let(BotScreenPolicy::kindOf)
 		pauseScreenOpen = screen is PauseScreen
 		if (screen != null && kind != null && !(screenGraceTicks > 0 && screen is ChatScreen)) {
 			// The player's own screens (pause menu, chat, inventory, mod screens) stop quietly; one the server shows is a
 			// failsafe. The trip to Galatea keeps running with the player's own and loading screens, a hop with loading screens.
-			val cause = HideonleafScreenPolicy.stopCause(kind, travelling, isHopping())
+			val cause = BotScreenPolicy.stopCause(kind, islandTravel.tripping, isHopping())
 			if (cause != null) {
-				stop(if (cause == HideonleafStopCause.FAILSAFE) "${serverScreen(screen) ?: "a screen"} opened" else "a screen opened", cause)
+				stop(if (cause == BotStopCause.FAILSAFE) "${BotScreenPolicy.serverScreen(screen) ?: "a screen"} opened" else "a screen opened", cause)
 				return
 			}
 		}
 		if (screenGraceTicks > 0) screenGraceTicks--
 		if (HideonleafDebug.enabled) debugTick(player)
 		if (player.isDeadOrDying) {
-			stop("player died", HideonleafStopCause.FAILSAFE)
+			stop("player died", BotStopCause.FAILSAFE)
 			return
 		}
 		// start() refuses Jump Boost: one that appears mid-run is unexpected (a failsafe).
 		if (player.hasEffect(MobEffects.JUMP_BOOST)) {
-			stop(JUMP_BOOST_HINT, HideonleafStopCause.FAILSAFE)
+			stop(JUMP_BOOST_HINT, BotStopCause.FAILSAFE)
 			return
 		}
 		if (tickMaxRuntime(player)) return
 		if (isHopping()) {
-			HideonleafFailsafe.resetPosition()
-			tickHop(client, player)
+			failsafe.resetPosition()
+			tickHop()
 			return
 		}
 		if (LocationTracker.currentIsland != IslandType.GALATEA) {
 			MovementInput.releaseMovement()
-			HideonleafFailsafe.resetPosition()
+			failsafe.resetPosition()
 			if (++offIslandTicks > OFF_ISLAND_GRACE_TICKS) {
-				HideonleafFailsafe.record("island", "off Galatea for ${offIslandTicks}t (${LocationTracker.currentIsland})", "stop")
-				stop("left Galatea", HideonleafStopCause.FAILSAFE)
+				failsafe.record("island", "off Galatea for ${offIslandTicks}t (${LocationTracker.currentIsland})", "stop")
+				stop("left Galatea", BotStopCause.FAILSAFE)
 			}
 			return
 		}
 		offIslandTicks = 0
 		lobbyTicks++
-		if (lobbyServer.isEmpty() && (state == State.WARMUP || state == State.SELECT)) adoptLobbyServer()
+		if (islandTravel.lobbyServer.isEmpty() && (state == State.WARMUP || state == State.SELECT)) islandTravel.adoptLobbyServer()
 		if (tickFailsafes(player)) return
 
 		WorldSnapshot.tick(level, player.x, player.z)
@@ -683,7 +701,7 @@ object HideonleafBot {
 		/** KeyMapping.isDown override: 1/0 while the bot runs, -1 for vanilla. */
 		override fun overrideIsDown(mapping: KeyMapping): Int = MovementInput.overrideIsDown(mapping)
 
-		override fun yieldTo(reason: String) = stop(reason, HideonleafStopCause.USER)
+		override fun yieldTo(reason: String) = stop(reason, BotStopCause.USER)
 	}
 
 	fun onGameMessage(message: Component, overlay: Boolean) {
@@ -694,13 +712,14 @@ object HideonleafBot {
 		}
 		if (!isRunning) return
 		val text = message.string
-		HideonleafFailsafe.onChat(text)?.let(::announce)
-		if (state == State.TRAVEL_WAIT_GALATEA) {
-			HideonleafGalateaTravel.reply(text)?.let { reply ->
-				travelRefused(reply, text)
+		failsafe.onChat(text)?.let {
+			if (it.stops) {
+				stop(it.message, BotStopCause.FAILSAFE)
 				return
 			}
+			announce(it.message)
 		}
+		if (islandTravel.onChat(text)) return
 		val kind = HideonleafFightMessages.parse(text) ?: return
 		if (kind == HideonleafFightMessages.Kind.CAUGHT) {
 			onShardMessage(text)
@@ -779,24 +798,23 @@ object HideonleafBot {
 		cancelEscapeSearch()
 		if (isRunning) resetRewards("world change")
 		// Also while stopped: a bot started right after a world change still has to wait out the transfer cooldown.
-		if (disconnect) transferCooldown.reset() else transferCooldown.start(System.currentTimeMillis())
-		warpWorldChanged = true
+		islandTravel.onWorldChange(disconnect)
 		if (!isRunning) return
 		if (disconnect) {
 			// With the pause menu open (its Disconnect during the trip) the player most likely left; the last tick's screen
 			// counts too, the disconnect may already have replaced it. The alert itself waits for the disconnect to finish and
 			// plays only on the disconnect screen, which a kick or a lost connection shows and the player's own Disconnect not.
 			val own = pauseScreenOpen || Minecraft.getInstance().gui.screen() is PauseScreen
-			stop("disconnected", HideonleafScreenPolicy.disconnectCause(own), disconnectAlert = true)
+			stop("disconnected", BotScreenPolicy.disconnectCause(own), disconnectAlert = true)
 			return
 		}
 		HideonleafDebug.log { "WORLD change in $state (hopping=${isHopping()})" }
-		HideonleafFailsafe.resetPosition()
+		failsafe.resetPosition()
 		// Not caused by a bot hop (the first tick of the arrival warmup still belongs to it): stop instead of continuing
 		// elsewhere. Only that grace tick reaches the wait for Galatea below.
 		if (STOP_ON_EXTERNAL_WORLD_CHANGE && !isHopping() && !inWarmupGrace()) {
-			HideonleafFailsafe.record("world", "world change in $state without a bot hop (server ${lobbyServer.ifEmpty { "unknown" }})", "stop")
-			stop("moved to another world or server without a bot hop", HideonleafStopCause.FAILSAFE)
+			failsafe.record("world", "world change in $state without a bot hop (server ${islandTravel.lobbyServer.ifEmpty { "unknown" }})", "stop")
+			stop("moved to another world or server without a bot hop", BotStopCause.FAILSAFE)
 			return
 		}
 		WorldSnapshot.clear()
@@ -807,17 +825,12 @@ object HideonleafBot {
 		PathRenderer.clear()
 		clearFight()
 		target = null
-		if (!isHopping()) {
-			// Moved by something else (server restart, kick to another lobby): wait for Galatea again, no re-hop.
-			externalArrival = true
-			setState(State.HOP_WAIT_GALATEA, "moved to another world externally")
-		}
-		arrivalTicks = 0
-		travelIslandTicks = 0
+		// Moved by something else (server restart, kick to another lobby): wait for Galatea again, no re-hop.
+		if (!isHopping()) islandTravel.awaitTarget("moved to another world externally")
 	}
 
 	fun shutdown() {
-		stop("client stopping", HideonleafStopCause.USER, announce = false)
+		stop("client stopping", BotStopCause.USER, announce = false)
 		TravelPlanner.shutdown()
 		HideonleafEscapeWorker.shutdown()
 		HideonleafEscapeCache.shutdown()
@@ -849,37 +862,29 @@ object HideonleafBot {
 		val config = XclipsenIrcBridgeClient.instance?.config() ?: return fail("config unavailable")
 		if (!HideonleafMacroOptions.moduleEnabled) return fail("enable the Hideonleaf Macro module first")
 		val island = LocationTracker.currentIsland
-		val startMode = HideonleafGalateaTravel.startMode(
-			island, LocationTracker.isOnHypixelSkyBlock, isDevWorld(), HideonleafMacroOptions.autoWarpToGalatea,
+		val startMode = IslandWarps.startMode(
+			IslandType.GALATEA, island, LocationTracker.isOnHypixelSkyBlock, isDevWorld(), HideonleafMacroOptions.autoWarpToGalatea,
 		)
 		when (startMode) {
-			HideonleafGalateaTravel.StartMode.NOT_SKYBLOCK -> return fail("join SkyBlock first")
-			HideonleafGalateaTravel.StartMode.NOT_GALATEA -> return fail("only works on Galatea")
+			IslandWarps.StartMode.NOT_SKYBLOCK -> return fail("join SkyBlock first")
+			IslandWarps.StartMode.ELSEWHERE -> return fail("only works on Galatea")
 			else -> Unit
 		}
 		// Elsewhere in SkyBlock: warp to Galatea first. Everything below holds anywhere (SkyBlock potion effects and the
 		// hotbar are the same on every island); what belongs to a Galatea lobby is taken on arrival, as after a hop.
-		val travel = startMode == HideonleafGalateaTravel.StartMode.TRAVEL
+		val travel = startMode == IslandWarps.StartMode.TRAVEL
 		if (player.hasEffect(MobEffects.JUMP_BOOST)) return fail(JUMP_BOOST_HINT)
 		hotbarProblem(player)?.let { return fail(it) }
 		HideonleafTargets.load(config, persistent = !isDevWorld())
 		HideonleafTargets.resetLobby()
 		HideonleafTargetScore.clear()
-		HideonleafFailsafe.start(player, FIGHT_SLOT)
+		failsafe.start(player)
 		serverMismatchTicks = 0
 		lastTargetEvalTick = Int.MIN_VALUE / 2
 		scoutInterruptCheckTick = Int.MIN_VALUE / 2
 		levitationGaveUp = false
-		visitedServers.clear()
 		// Travelling, the lobby is taken by HOP_WAIT_GALATEA on arrival (a new lobby, never a revisit).
-		lobbyServer = if (travel) "" else LocationTracker.currentServerName
-		if (lobbyServer.isNotEmpty()) visitedServers[lobbyServer] = 0L
-		externalArrival = false
-		travelling = travel
-		travelSends = 0
-		travelLoadingTicks = 0
-		travelWait = ""
-		travelLastFailure = ""
+		islandTravel.start(lobby = if (travel) "" else LocationTracker.currentServerName)
 		WorldSnapshot.clear()
 		Autostep.reset()
 		AutomationDebug.sink = HideonleafDebug.automationSink
@@ -889,9 +894,6 @@ object HideonleafBot {
 		HumanRotation.speedFactor = HideonleafMacroOptions.lookSpeed.toDouble()
 		consecutivePlanFailures = 0
 		mover.teleportFailures = 0
-		hopAttempts = 0
-		hopStreak = 0
-		revisitRejects = 0
 		lobbyWaitAnnounced = false
 		lobbyRecoveries.clear()
 		fallLoops.clear()
@@ -918,27 +920,23 @@ object HideonleafBot {
 		}
 		val devNote = if (isDevWorld()) " (dev world: learned points stay in memory)" else ""
 		if (travel) {
-			galateaSends = 0
-			travelIsland = island
-			travelIslandTicks = 0
-			travelDelayTicks = jitter(TRAVEL_START_MIN_TICKS, TRAVEL_START_MAX_TICKS)
-			setState(State.TRAVEL_SEND_GALATEA, "start on $island: travel to Galatea")
+			islandTravel.beginTrip("start on $island: travel to Galatea")
 			announce("started$devNote: warping to Galatea…")
 			LOGGER.info("Hideonleaf bot started on {} ({}); warping to Galatea", island, LocationTracker.currentServerName.ifEmpty { "unknown server" })
 			return null
 		}
 		setState(State.WARMUP, "start")
 		announce("started$devNote.")
-		LOGGER.info("Hideonleaf bot started on {}", lobbyServer.ifEmpty { "unknown server" })
+		LOGGER.info("Hideonleaf bot started on {}", islandTravel.lobbyServer.ifEmpty { "unknown server" })
 		return null
 	}
 
 	/**
 	 * Stops the bot for [reason]. [cause] says what kind of stop it is, chosen by the caller: only a
-	 * [HideonleafStopCause.FAILSAFE] plays the failsafe alert, never a stop by the player, a disabled module or a normal
+	 * [BotStopCause.FAILSAFE] plays the failsafe alert, never a stop by the player, a disabled module or a normal
 	 * end like the max runtime.
 	 */
-	fun stop(reason: String, cause: HideonleafStopCause, announce: Boolean = true, disconnectAlert: Boolean = false) {
+	fun stop(reason: String, cause: BotStopCause, announce: Boolean = true, disconnectAlert: Boolean = false) {
 		if (!isRunning) return
 		HideonleafDebug.log { "STOP '$reason' (${cause.name.lowercase(Locale.ROOT)}) in $state after ${stateTicks}t | ${debugContext()} | ${statusLine()}" }
 		isRunning = false
@@ -961,59 +959,29 @@ object HideonleafBot {
 		clearFight()
 		target = null
 		mover.dropRoute(forgetStep = true)
-		travelling = false
+		islandTravel.stop()
 		windingDown = false
 		lobbyWaitSinceMs = 0L
 		saveSpawnPointsThrottled(true)
 		if (announce) announce(cause.announcement(reason))
 		if (announce) announce(statsLine)
-		if (cause.alerts || disconnectAlert) requestFailsafeAlert(disconnectAlert)
+		if (cause.alerts || disconnectAlert) failsafeAlert.request(disconnectAlert)
 		LOGGER.info("Hideonleaf bot stopped ({}): {}", cause.name.lowercase(Locale.ROOT), reason)
-	}
-
-	/** Asks for the failsafe alert ([HideonleafMacroOptions.playFailsafeAlert]); [tickFailsafeAlert] plays it. */
-	private fun requestFailsafeAlert(disconnect: Boolean) {
-		alertNeedsDisconnectScreen = disconnect
-		alertRequestedMs = System.currentTimeMillis()
-	}
-
-	/**
-	 * Plays a requested failsafe alert once the client has settled for [ALERT_SETTLE_TICKS] ticks in a row. Completing a
-	 * disconnect or a world change stops every sound, so an alert played at the stop itself would be cut at once.
-	 * Settled: no loading or connecting screen, and in a world, or out of any world on a menu. A disconnect's alert waits
-	 * until the disconnect has finished (out of the world) and plays only on the disconnect screen, which a kick or a lost
-	 * connection shows; the player's own Disconnect ends on the title screen or the server list and stays silent. At the
-	 * latest [ALERT_MAX_WAIT_MS] after the request it is decided anyway. Runs every client tick, also while stopped.
-	 */
-	private fun tickFailsafeAlert(client: Minecraft) {
-		val requestedMs = alertRequestedMs
-		if (requestedMs == 0L) return
-		val screen = client.gui.screen()
-		val disconnect = alertNeedsDisconnectScreen
-		val changing = screen != null && (isLoadingScreen(screen) || screen is ConnectScreen || screen is ServerReconfigScreen)
-		val outOfWorld = client.level == null
-		val settled = !changing && (if (disconnect) outOfWorld && screen != null else !outOfWorld || screen != null)
-		alertSettledTicks = if (settled) alertSettledTicks + 1 else 0
-		if (alertSettledTicks < ALERT_SETTLE_TICKS && System.currentTimeMillis() - requestedMs < ALERT_MAX_WAIT_MS) return
-		alertRequestedMs = 0L
-		alertSettledTicks = 0
-		if (disconnect && screen !is DisconnectedScreen) return
-		HideonleafMacroOptions.playFailsafeAlert()
 	}
 
 	/**
 	 * Max Runtime ([HideonleafMacroOptions.maxRuntimeMinutes]): once the run time reaches the limit the bot winds down
-	 * ([windingDown]: no new target, route or teleport click) and stops at the next safe moment ([HideonleafMaxRuntime]):
+	 * ([windingDown]: no new target, route or teleport click) and stops at the next safe moment ([BotMaxRuntime]):
 	 * standing still on the ground without the sneak held, outside [MAX_RUNTIME_BUSY_STATES]; at the latest
-	 * [HideonleafMaxRuntime.GRACE_MS] after the limit. True when it stopped.
+	 * [BotMaxRuntime.GRACE_MS] after the limit. True when it stopped.
 	 */
 	private fun tickMaxRuntime(player: LocalPlayer): Boolean {
 		val limit = HideonleafMacroOptions.maxRuntimeMinutes
 		if (limit <= 0 && !windingDown) return false
 		val elapsed = System.currentTimeMillis() - runStartMs
-		val safe = HideonleafMaxRuntime.safeToStop(state in MAX_RUNTIME_BUSY_STATES, isAtRest(player), MovementInput.sneak)
-		when (HideonleafMaxRuntime.decide(elapsed, limit, safe)) {
-			HideonleafMaxRuntime.Decision.RUN -> {
+		val safe = BotMaxRuntime.safeToStop(state in MAX_RUNTIME_BUSY_STATES, isAtRest(player), MovementInput.sneak)
+		when (BotMaxRuntime.decide(elapsed, limit, safe)) {
+			BotMaxRuntime.Decision.RUN -> {
 				// The limit was raised or switched off while winding down: carry on.
 				if (windingDown) {
 					windingDown = false
@@ -1022,7 +990,7 @@ object HideonleafBot {
 				}
 				return false
 			}
-			HideonleafMaxRuntime.Decision.WIND_DOWN -> {
+			BotMaxRuntime.Decision.WIND_DOWN -> {
 				if (!windingDown) {
 					windingDown = true
 					LOGGER.info("Hideonleaf bot reached its max runtime of {} min in {}; stopping at the next safe moment", limit, state)
@@ -1031,9 +999,9 @@ object HideonleafBot {
 				}
 				return false
 			}
-			HideonleafMaxRuntime.Decision.STOP -> stop(HideonleafMaxRuntime.reason(limit), HideonleafStopCause.END)
-			HideonleafMaxRuntime.Decision.FORCE_STOP ->
-				stop("${HideonleafMaxRuntime.reason(limit)}; no safe moment within ${HideonleafMaxRuntime.GRACE_MS / 1000} s (in ${state.name.lowercase(Locale.ROOT)})", HideonleafStopCause.END)
+			BotMaxRuntime.Decision.STOP -> stop(BotMaxRuntime.reason(limit), BotStopCause.END)
+			BotMaxRuntime.Decision.FORCE_STOP ->
+				stop("${BotMaxRuntime.reason(limit)}; no safe moment within ${BotMaxRuntime.GRACE_MS / 1000} s (in ${state.name.lowercase(Locale.ROOT)})", BotStopCause.END)
 		}
 		return true
 	}
@@ -1066,10 +1034,10 @@ object HideonleafBot {
 			"mana=${ActionBarStats.mana}/${ActionBarStats.maxMana}, waitingMana=${mover.waitingForMana}, " +
 			"aotv=${aotv?.let { "slot${it.slot + 1}/ether=${it.etherwarp}/tuned=${it.tuned}" } ?: "missing"}, " +
 			"planFails=$consecutivePlanFailures, tpFails=${mover.teleportFailures}, " +
-			"server=${LocationTracker.currentServerName.ifEmpty { "unknown" }}, visited=${visitedServers.keys.joinToString("/").ifEmpty { "none" }}, " +
-			"hops=$hopAttempts, hopStreak=$hopStreak, scout=${scoutPhase.name.lowercase(Locale.ROOT)}, lobbyWait=${lobbyWaitText()}, " +
-			"lobbyRecoveries=${lobbyRecoveries.count(System.currentTimeMillis())}/${HideonleafLobbyRecoveries.MAX_RECOVERIES} in " +
-			"${HideonleafLobbyRecoveries.WINDOW_MS / 60_000L}min, bannedEdges=${mover.bannedEdgeCount}, " +
+			"server=${LocationTracker.currentServerName.ifEmpty { "unknown" }}, visited=${islandTravel.visitedText()}, " +
+			"hops=${islandTravel.hopAttempts}, hopStreak=${islandTravel.hopStreak}, scout=${scoutPhase.name.lowercase(Locale.ROOT)}, lobbyWait=${lobbyWaitText()}, " +
+			"lobbyRecoveries=${lobbyRecoveries.count(System.currentTimeMillis())}/${LobbyRecoveries.MAX_RECOVERIES} in " +
+			"${LobbyRecoveries.WINDOW_MS / 60_000L}min, bannedEdges=${mover.bannedEdgeCount}, " +
 			"learned=${HideonleafTargets.spawnPointCount}, " +
 			"done=${HideonleafTargets.doneShulkers.size}, returns=$fightReturns, reengages=$fightReengages, bulletClicks=$bulletClicks, " +
 			"rewardPending=${if (rewardGate.outstanding) "${rewardGate.remainingMs(System.currentTimeMillis())}ms" else "no"}, " +
@@ -1080,11 +1048,11 @@ object HideonleafBot {
 	/** The Hideonleaf Macro options in effect, compact, with the run time left for the status line. */
 	private fun optionsText(): String {
 		val limit = HideonleafMacroOptions.maxRuntimeMinutes
-		val left = if (isRunning) HideonleafMaxRuntime.remainingMs(System.currentTimeMillis() - runStartMs, limit) else null
+		val left = if (isRunning) BotMaxRuntime.remainingMs(System.currentTimeMillis() - runStartMs, limit) else null
 		val runtime = when {
 			limit <= 0 -> "off"
 			windingDown -> "${limit}min (reached, stopping at the next safe moment)"
-			left != null -> "${limit}min (${HideonleafMaxRuntime.remainingText(left)} left)"
+			left != null -> "${limit}min (${BotMaxRuntime.remainingText(left)} left)"
 			else -> "${limit}min"
 		}
 		return "hop=${onOff(HideonleafMacroOptions.lobbyHopping)} variation=${Math.round(HideonleafMacroOptions.variation * 100.0f)}% " +
@@ -1118,7 +1086,7 @@ object HideonleafBot {
 			return
 		}
 		val aotv = AotvItems.findAotv(player) ?: run {
-			stop("no Aspect of the Void in the hotbar", HideonleafStopCause.FAILSAFE)
+			stop("no Aspect of the Void in the hotbar", BotStopCause.FAILSAFE)
 			return
 		}
 		val current = currentTarget()?.let { reconsiderTarget(player, aotv, it) } ?: chooseTarget(player, aotv)
@@ -1555,26 +1523,27 @@ object HideonleafBot {
 	private fun inWarmupGrace(): Boolean = state == State.WARMUP && stateTicks <= 1
 
 	/**
-	 * Per-tick failsafes before any state logic: a server name change without a hop, then [HideonleafFailsafe]
+	 * Per-tick failsafes before any state logic: a server name change without a hop, then [failsafe]
 	 * (unexpected teleport, hotbar layout, low health, foreign damage), then another player at the target being
 	 * approached (that only skips the target). True when the bot stopped.
 	 */
 	private fun tickFailsafes(player: LocalPlayer): Boolean {
 		val server = LocationTracker.currentServerName
+		val lobbyServer = islandTravel.lobbyServer
 		if (server.isNotEmpty() && lobbyServer.isNotEmpty() && server != lobbyServer && !inWarmupGrace()) {
 			if (++serverMismatchTicks > SERVER_MISMATCH_TICKS) {
-				HideonleafFailsafe.record("server", "server $lobbyServer -> $server for ${serverMismatchTicks}t without a bot hop", "stop")
+				failsafe.record("server", "server $lobbyServer -> $server for ${serverMismatchTicks}t without a bot hop", "stop")
 				// A stop with Lobby Hopping on or off: the bot did not cause it, so it never recovers from it.
-				stop("server changed from $lobbyServer to $server without a bot hop", HideonleafStopCause.FAILSAFE)
+				stop("server changed from $lobbyServer to $server without a bot hop", BotStopCause.FAILSAFE)
 				return true
 			}
 		} else {
 			serverMismatchTicks = 0
 		}
 		val guardsActive = !inWarmupGrace()
-		val reason = HideonleafFailsafe.check(player, FIGHT_SLOT, guardsActive)
+		val reason = failsafe.check(player, guardsActive)
 		if (reason != null) {
-			stop(reason, HideonleafStopCause.FAILSAFE)
+			stop(reason, BotStopCause.FAILSAFE)
 			return true
 		}
 		val current = target
@@ -1583,7 +1552,7 @@ object HideonleafBot {
 			if (other != null) {
 				val spot = HideonleafTargets.spotKey(current.cell)
 				HideonleafTargets.recordOccupied(spot, other.plainTextName, System.currentTimeMillis())
-				HideonleafFailsafe.record(
+				failsafe.record(
 					"player", "${other.plainTextName} at ${HideonleafDebug.xyz(other.x, other.y, other.z)} next to ${current.key}", "skip target",
 				)
 				mover.cancelRequest()
@@ -1683,7 +1652,7 @@ object HideonleafBot {
 		}
 		if (!lobbyWaitAnnounced) {
 			lobbyWaitAnnounced = true
-			LOGGER.info("Hideonleaf bot waiting in lobby {} for respawns (lobby hopping off)", lobbyServer.ifEmpty { "unknown" })
+			LOGGER.info("Hideonleaf bot waiting in lobby {} for respawns (lobby hopping off)", islandTravel.lobbyServer.ifEmpty { "unknown" })
 			announce("nothing to hunt here right now; lobby hopping is off, waiting for respawns.")
 		}
 	}
@@ -1720,17 +1689,17 @@ object HideonleafBot {
 	 * chooses again from here; with [skip] the target is skipped (on a spot cooldown) or, while scouting, the current
 	 * leg. A target skipped here stays done in this lobby: the lobby wait's re-scout does not release it, so a trapped
 	 * Hideonleaf costs one recovery, not one per retry ([HideonleafTargets.markDone]). More than
-	 * [HideonleafLobbyRecoveries.MAX_RECOVERIES] within the last [HideonleafLobbyRecoveries.WINDOW_MS] (a rolling window,
+	 * [LobbyRecoveries.MAX_RECOVERIES] within the last [LobbyRecoveries.WINDOW_MS] (a rolling window,
 	 * cleared by a fight) stop the run (a failsafe: the lobby keeps failing, and the bot must not loop in it).
 	 */
 	private fun recoverInLobby(player: LocalPlayer, reason: String, skip: Boolean) {
 		val recoveries = lobbyRecoveries.record(System.currentTimeMillis())
-		if (recoveries > HideonleafLobbyRecoveries.MAX_RECOVERIES) {
-			val within = "within ${HideonleafLobbyRecoveries.WINDOW_MS / 60_000L} min"
-			HideonleafFailsafe.record("recovery", "$reason after ${HideonleafLobbyRecoveries.MAX_RECOVERIES} in-lobby recoveries $within without a fight", "stop")
+		if (recoveries > LobbyRecoveries.MAX_RECOVERIES) {
+			val within = "within ${LobbyRecoveries.WINDOW_MS / 60_000L} min"
+			failsafe.record("recovery", "$reason after ${LobbyRecoveries.MAX_RECOVERIES} in-lobby recoveries $within without a fight", "stop")
 			stop(
-				"$reason, and ${HideonleafLobbyRecoveries.MAX_RECOVERIES} recoveries in this lobby $within did not help (lobby hopping is off)",
-				HideonleafStopCause.FAILSAFE,
+				"$reason, and ${LobbyRecoveries.MAX_RECOVERIES} recoveries in this lobby $within did not help (lobby hopping is off)",
+				BotStopCause.FAILSAFE,
 			)
 			return
 		}
@@ -1743,7 +1712,7 @@ object HideonleafBot {
 		mover.teleportFailures = 0
 		manaTimeouts = 0
 		markProgress()
-		LOGGER.info("Hideonleaf bot recovering in the lobby ({}), recovery {}/{}", reason, recoveries, HideonleafLobbyRecoveries.MAX_RECOVERIES)
+		LOGGER.info("Hideonleaf bot recovering in the lobby ({}), recovery {}/{}", reason, recoveries, LobbyRecoveries.MAX_RECOVERIES)
 		HideonleafDebug.log { "RECOVER #$recoveries in the lobby (lobby hopping off): $reason${if (skip) "; skipping ${target?.key ?: if (scouting) "the scout leg" else "nothing"}" else ""}" }
 		announce("$reason: recovering in this lobby (lobby hopping is off).")
 		val current = target
@@ -1761,17 +1730,18 @@ object HideonleafBot {
 	}
 
 	/** `/xclipsen dev hideonleaf failsafe status`. */
-	fun failsafeStatusLine(): String = HideonleafFailsafe.statusLine(
+	fun failsafeStatusLine(): String = failsafe.statusLine(
 		isRunning, isHopping(),
 		listOf(
 			"screen (server screens alert)", "death", "jump boost", "off Galatea ${OFF_ISLAND_GRACE_TICKS}t", "disconnect", "AOTV missing on use",
 			"server change ${SERVER_MISMATCH_TICKS}t", "world change without hop=${if (STOP_ON_EXTERNAL_WORLD_CHANGE) "stop" else "wait"}",
 			"player at target (skip)",
-			"stuck ${STUCK_MS / 1000}s (${if (HideonleafMacroOptions.lobbyHopping) "hop" else "recover in the lobby, stop after ${HideonleafLobbyRecoveries.MAX_RECOVERIES} in ${HideonleafLobbyRecoveries.WINDOW_MS / 60_000L} min"})",
+			"stuck ${STUCK_MS / 1000}s (${if (HideonleafMacroOptions.lobbyHopping) "hop" else "recover in the lobby, stop after ${LobbyRecoveries.MAX_RECOVERIES} in ${LobbyRecoveries.WINDOW_MS / 60_000L} min"})",
 			"fall loop (stop after ${HideonleafFallLoops.MAX_FALL_TICKS / 20} s of falling or ${HideonleafFallLoops.MAX_STARTS + 1} falls in " +
 				"${HideonleafFallLoops.WINDOW_TICKS / 20} s at one place without standing after them, outside fights)",
 			"failsafe alert=${onOff(HideonleafMacroOptions.failsafeAlert)}",
 		),
+		HideonleafTargets.spotStatus(System.currentTimeMillis()),
 	)
 
 	/**
@@ -1979,7 +1949,7 @@ object HideonleafBot {
 	private fun onTravelEnd(end: TravelExecutor.End, reason: String) {
 		when (end) {
 			TravelExecutor.End.PLAN_FAILED -> planFailed(reason)
-			TravelExecutor.End.PLANNER_UNAVAILABLE, TravelExecutor.End.NO_AOTV -> stop(reason, HideonleafStopCause.FAILSAFE)
+			TravelExecutor.End.PLANNER_UNAVAILABLE, TravelExecutor.End.NO_AOTV -> stop(reason, BotStopCause.FAILSAFE)
 			TravelExecutor.End.FALLING -> beginFallGuard(Minecraft.getInstance().player ?: return, reason)
 			TravelExecutor.End.FINAL_LANDED -> enterAfterLanding(Minecraft.getInstance().player ?: return)
 			TravelExecutor.End.TELEPORT_FAILED -> {
@@ -2335,7 +2305,7 @@ object HideonleafBot {
 		}
 		val shulker = current.shulker
 		val aotv = AotvItems.findAotv(player) ?: run {
-			stop("no Aspect of the Void in the hotbar", HideonleafStopCause.FAILSAFE)
+			stop("no Aspect of the Void in the hotbar", BotStopCause.FAILSAFE)
 			return
 		}
 		AutomationInput.selectHotbar(player, aotv.slot)
@@ -2402,7 +2372,7 @@ object HideonleafBot {
 			return
 		}
 		val aotv = AotvItems.findAotv(player) ?: run {
-			stop("no Aspect of the Void in the hotbar", HideonleafStopCause.FAILSAFE)
+			stop("no Aspect of the Void in the hotbar", BotStopCause.FAILSAFE)
 			return
 		}
 		val level = client.level ?: return
@@ -3278,7 +3248,7 @@ object HideonleafBot {
 		MovementInput.jump = false
 		MovementInput.sprint = false
 		val aotv = AotvItems.findAotv(player) ?: run {
-			stop("no Aspect of the Void in the hotbar", HideonleafStopCause.FAILSAFE)
+			stop("no Aspect of the Void in the hotbar", BotStopCause.FAILSAFE)
 			return
 		}
 		val level = client.level ?: return
@@ -3493,8 +3463,8 @@ object HideonleafBot {
 	private fun stopFallLoop(player: LocalPlayer, bound: String) {
 		MovementInput.sneak = false
 		HideonleafDebug.log { "FALL loop at ${HideonleafDebug.xyz(player.x, player.y, player.z)} after ${stateTicks}t: $bound" }
-		HideonleafFailsafe.record("fall loop", bound, "stop")
-		stop("fall guard loop: $bound", HideonleafStopCause.FAILSAFE)
+		failsafe.record("fall loop", bound, "stop")
+		stop("fall guard loop: $bound", BotStopCause.FAILSAFE)
 	}
 
 	// ── Fight ──────────────────────────────────────────────────────────
@@ -3523,7 +3493,7 @@ object HideonleafBot {
 		HideonleafRunStats.onFightStart(continuation)
 		HideonleafFightRecorder.onFightStart(HideonleafDebug.tick, newFight = !continuation)
 		fightTargetId = current?.id
-		hopStreak = 0
+		islandTravel.resetHopStreak()
 		// A fight is progress: the in-lobby recoveries start over, and a later lobby wait is announced again.
 		lobbyRecoveries.clear()
 		lobbyWaitAnnounced = false
@@ -5086,20 +5056,7 @@ object HideonleafBot {
 		clearFight()
 		target = null
 		deferredHopReason = ""
-		// Remember when this lobby was left; it may be revisited once VISITED_SERVER_TTL_MS has passed.
-		if (lobbyServer.isNotEmpty()) visitedServers[lobbyServer] = System.currentTimeMillis()
-		hopAttempts++
-		if (!revisit) hopStreak++
-		hopSends = 0
-		galateaSends = 0
-		externalArrival = false
-		// Hopping never gives up on its own: after a few fruitless hops it only slows down (warp rate limits).
-		hopBackoffTicks = if (hopStreak <= HOP_FREE_STREAK) 0 else minOf(HOP_BACKOFF_MAX_TICKS, HOP_BACKOFF_STEP_TICKS * (hopStreak - HOP_FREE_STREAK))
-		LOGGER.info("Hideonleaf bot hopping lobby ({}), hop {} ({} since the last fight)", reason, hopAttempts, hopStreak)
-		if (!revisit) HideonleafRunStats.onHop(reason)
-		HideonleafDebug.log { "HOP #$hopAttempts streak=$hopStreak backoff=${hopBackoffTicks}t${if (revisit) " (revisit, not counted)" else ""}: $reason" }
-		announce("hopping lobby: $reason${if (hopBackoffTicks > 0) " (waiting ${hopBackoffTicks / 20} s first)" else ""}")
-		setState(State.HOP_SEND_HUB, "hop: $reason")
+		islandTravel.beginHop(reason, revisit)
 	}
 
 	/** A shard line is still outstanding (or just came): hold the hop in REWARD_WAIT. True when deferred. */
@@ -5143,289 +5100,61 @@ object HideonleafBot {
 		beginHop(reason)
 	}
 
-	/** A lobby entered without a known server name: take the name once the tab list reports it. */
-	private fun adoptLobbyServer() {
-		val server = LocationTracker.currentServerName
-		if (server.isEmpty()) return
-		lobbyServer = server
-		visitedServers[server] = 0L
-		HideonleafDebug.log { "LOBBY server name now known: $server" }
-	}
-
-	/** Drops visited servers left more than [VISITED_SERVER_TTL_MS] ago. */
-	private fun pruneVisitedServers() {
-		val now = System.currentTimeMillis()
-		visitedServers.entries.removeIf { (_, leftAt) -> leftAt > 0L && now - leftAt > VISITED_SERVER_TTL_MS }
-	}
-
-	/**
-	 * Whether a lobby we arrived in should be skipped: visited recently, unless it is the least recently left of the
-	 * remembered ones (shulkers respawn) or [MAX_REVISIT_REJECTS] revisits in a row were already skipped.
-	 */
-	private fun shouldSkipRevisit(server: String): Boolean {
-		pruneVisitedServers()
-		val leftAt = visitedServers[server] ?: return false
-		if (revisitRejects >= MAX_REVISIT_REJECTS) return false
-		val oldest = visitedServers.entries.filter { it.value > 0L }.minByOrNull { it.value }
-		return !(visitedServers.size >= 2 && oldest?.key == server && leftAt > 0L)
-	}
-
-	private fun tickHop(client: Minecraft, player: LocalPlayer) {
+	/** Hop and trip states: [islandTravel] drives them (movement released; the failsafe's position check rests). */
+	private fun tickHop() {
 		MovementInput.releaseMovement()
-		val connection = client.connection ?: return
-		when (state) {
-			State.HOP_SEND_HUB -> {
-				// Lobby Hopping switched off before the first /warp hub went out: the bot is still in its lobby, stay there.
-				if (!HideonleafMacroOptions.lobbyHopping && hopSends == 0 && !travelling && LocationTracker.currentIsland == IslandType.GALATEA) {
-					if (lobbyServer.isNotEmpty()) visitedServers[lobbyServer] = 0L
-					markProgress()
-					setState(State.SELECT, "lobby hopping switched off: hop cancelled")
-					return
-				}
-				if (client.gui.screen() != null) return
-				if (stateTicks < hopBackoffTicks || transferCooldownWait("/warp hub")) return
-				// Last check before leaving: never warp away with a shard line outstanding.
-				val now = System.currentTimeMillis()
-				expireRewards(now)
-				if (!rewardGate.mayLeave(now)) {
-					HideonleafDebug.throttled("hopReward", 10) { "HOP /warp hub waits ${rewardGate.remainingMs(now)} ms for a shard line" }
-					return
-				}
-				connection.sendCommand("warp hub")
-				hopSends++
-				warpWorldChanged = false
-				setState(State.HOP_WAIT_HUB, "sent /warp hub")
-			}
-			State.HOP_WAIT_HUB -> {
-				if (LocationTracker.currentIsland == IslandType.HUB) {
-					if (++arrivalTicks >= hopSettleTicks && client.gui.screen() == null && !transferCooldownWait("/warp galatea")) {
-						connection.sendCommand("warp galatea")
-						galateaSends = 1
-						warpWorldChanged = false
-						arrivalTicks = 0
-						setState(State.HOP_WAIT_GALATEA, "sent /warp galatea from hub ${LocationTracker.currentServerName.ifEmpty { "unknown" }}")
-					}
-					return
-				}
-				arrivalTicks = 0
-				// The warp left no world change at all: the server turned it down (transfer cooldown, rate limit), so send it
-				// again instead of waiting out the whole timeout.
-				if (!warpWorldChanged && stateTicks > WARP_RETRY_TICKS && hopSends < MAX_WARP_SENDS) {
-					hopBackoffTicks = 0
-					setState(State.HOP_SEND_HUB, "/warp hub had no effect after ${stateTicks}t")
-					return
-				}
-				if (stateTicks > HOP_TIMEOUT_TICKS) {
-					if (hopSends < MAX_WARP_SENDS) {
-						hopBackoffTicks = 0
-						setState(State.HOP_SEND_HUB, "hub timeout")
-					} else {
-						stop("could not reach the Hub", HideonleafStopCause.FAILSAFE)
-					}
-				}
-			}
-			State.HOP_WAIT_GALATEA -> {
-				if (LocationTracker.currentIsland != IslandType.GALATEA) {
-					arrivalTicks = 0
-					// Off Galatea again before the trip settled in: judge it as a sent warp again (elsewhere is retried).
-					if (travelling) {
-						setState(State.TRAVEL_WAIT_GALATEA, "travel: off Galatea again while settling in (${LocationTracker.currentIsland})")
-						return
-					}
-					if (!externalArrival && galateaSends in 1 until MAX_WARP_SENDS && !warpWorldChanged && stateTicks > WARP_RETRY_TICKS &&
-						LocationTracker.currentIsland == IslandType.HUB && client.gui.screen() == null && !transferCooldownWait("/warp galatea")
-					) {
-						connection.sendCommand("warp galatea")
-						galateaSends++
-						setState(State.HOP_WAIT_GALATEA, "resent /warp galatea (${galateaSends}x): the last one had no effect after ${stateTicks}t")
-						return
-					}
-					if (stateTicks > HOP_TIMEOUT_TICKS) stop(if (externalArrival) "left Galatea" else "could not return to Galatea", HideonleafStopCause.FAILSAFE)
-					return
-				}
-				arrivalTicks++
-				val server = LocationTracker.currentServerName
-				if (arrivalTicks < hopSettleTicks || (server.isEmpty() && arrivalTicks < ARRIVAL_SERVER_WAIT_TICKS)) return
-				// Every arrival waits for a slow world load's loading screen (outside a hop it would be a failsafe), at most
-				// HOP_TIMEOUT_TICKS on Galatea; the trip also for a screen the player opened. The hunt starts once it is closed.
-				val screen = client.gui.screen()
-				if (screen != null) {
-					val loading = isLoadingScreen(screen)
-					if (loading && arrivalTicks > HOP_TIMEOUT_TICKS) {
-						stop("the loading screen did not close within ${HOP_TIMEOUT_TICKS / 20} s of arriving on Galatea", HideonleafStopCause.FAILSAFE)
-						return
-					}
-					HideonleafDebug.throttled("arrivalScreen", 40) { "HOP on Galatea: the hunt waits for the open ${if (loading) "loading" else "player"} screen to close" }
-					return
-				}
-				// The trip let the player use their own screens (the inventory too): check the hotbar like the start did.
-				if (travelling) {
-					hotbarProblem(player)?.let { problem ->
-						stop(problem, HideonleafStopCause.USER)
-						return
-					}
-				}
-				val newLobby = server.isEmpty() || server != lobbyServer
-				// Only after a bot hop (never with Lobby Hopping off; a hop begun before it was switched off stays in this lobby).
-				if (HideonleafMacroOptions.lobbyHopping && !externalArrival && server.isNotEmpty() && shouldSkipRevisit(server)) {
-					revisitRejects++
-					LOGGER.info("Hideonleaf bot landed in recently visited lobby {}", server)
-					lobbyServer = ""
-					beginHop("lobby $server was visited ${(System.currentTimeMillis() - (visitedServers[server] ?: 0L)) / 1000} s ago", revisit = true)
-					return
-				}
-				revisitRejects = 0
-				if (server.isNotEmpty()) visitedServers[server] = 0L
-				lobbyServer = server
-				if (newLobby) HideonleafTargets.resetLobby()
-				externalArrival = false
-				consecutivePlanFailures = 0
-				mover.teleportFailures = 0
-				lobbyTicks = 0
-				resetLobbyState()
-				WorldSnapshot.clear()
-				player.let { markProgress() }
-				warmupTicks = jitter(HOP_WARMUP_MIN_TICKS, HOP_WARMUP_MAX_TICKS)
-				if (travelling) {
-					travelling = false
-					// The failsafe guards the hotbar layout from here, not the one of the start.
-					HideonleafFailsafe.start(player, FIGHT_SLOT)
-					LOGGER.info("Hideonleaf bot reached Galatea ({}) after {} /warp galatea", server.ifEmpty { "unknown server" }, travelSends)
-					announce("on Galatea${if (server.isEmpty()) "" else " ($server)"}: hunting starts.")
-				}
-				setState(State.WARMUP, "warmup ${warmupTicks}t after ${arrivalTicks}t settle; arrived in lobby ${server.ifEmpty { "unknown" }} (remembered ${visitedServers.size}, hop streak $hopStreak)")
-			}
-			State.TRAVEL_SEND_GALATEA -> tickTravelSend(client, connection)
-			State.TRAVEL_WAIT_GALATEA -> tickTravelWait()
-			else -> Unit
-		}
+		islandTravel.tick()
 	}
 
-	// ── Travel to Galatea ──────────────────────────────────────────────
+	/** The [State] of each [IslandTravel.Phase]. */
+	private fun hopState(phase: IslandTravel.Phase): State = when (phase) {
+		IslandTravel.Phase.HOP_SEND_VIA -> State.HOP_SEND_HUB
+		IslandTravel.Phase.HOP_WAIT_VIA -> State.HOP_WAIT_HUB
+		IslandTravel.Phase.WAIT_TARGET -> State.HOP_WAIT_GALATEA
+		IslandTravel.Phase.TRIP_SEND -> State.TRAVEL_SEND_GALATEA
+		IslandTravel.Phase.TRIP_WAIT -> State.TRAVEL_WAIT_GALATEA
+	}
+
+	/** The [IslandTravel.Phase] of [state], null outside the hop and trip states. */
+	private fun islandPhase(state: State): IslandTravel.Phase? = when (state) {
+		State.HOP_SEND_HUB -> IslandTravel.Phase.HOP_SEND_VIA
+		State.HOP_WAIT_HUB -> IslandTravel.Phase.HOP_WAIT_VIA
+		State.HOP_WAIT_GALATEA -> IslandTravel.Phase.WAIT_TARGET
+		State.TRAVEL_SEND_GALATEA -> IslandTravel.Phase.TRIP_SEND
+		State.TRAVEL_WAIT_GALATEA -> IslandTravel.Phase.TRIP_WAIT
+		else -> null
+	}
 
 	/**
-	 * TRAVEL_SEND_GALATEA: `/warp galatea` once no screen is open and the start pause or retry backoff and Hypixel's
-	 * transfer cooldown have passed. Already on Galatea (a late warp, or the player warped): settle in right away.
+	 * Settled in a Galatea lobby after a hop, the trip or an external move ([IslandTravel.Host.onArrived]): the lobby's
+	 * state starts over, and the hunt starts after a short warmup.
 	 */
-	private fun tickTravelSend(client: Minecraft, connection: ClientPacketListener) {
-		trackTravelIsland()
-		if (LocationTracker.currentIsland == IslandType.GALATEA) {
-			setState(State.HOP_WAIT_GALATEA, "travel: on Galatea before the next /warp galatea")
-			return
+	private fun arriveInLobby(server: String, newLobby: Boolean, trip: Boolean) {
+		val player = Minecraft.getInstance().player ?: return
+		if (newLobby) HideonleafTargets.resetLobby()
+		consecutivePlanFailures = 0
+		mover.teleportFailures = 0
+		lobbyTicks = 0
+		resetLobbyState()
+		WorldSnapshot.clear()
+		markProgress()
+		warmupTicks = jitter(HOP_WARMUP_MIN_TICKS, HOP_WARMUP_MAX_TICKS)
+		if (trip) {
+			// The failsafe guards the hotbar layout from here, not the one of the start.
+			failsafe.start(player)
+			LOGGER.info("Hideonleaf bot reached Galatea ({}) after {} /warp galatea", server.ifEmpty { "unknown server" }, islandTravel.tripSends)
+			announce("on Galatea${if (server.isEmpty()) "" else " ($server)"}: hunting starts.")
 		}
-		// Auto Warp switched off on the way: no further /warp galatea (like Lobby Hopping cancels a pending hop).
-		if (!HideonleafMacroOptions.autoWarpToGalatea) {
-			stop("Auto Warp to Galatea switched off on the way to Galatea", HideonleafStopCause.USER)
-			return
-		}
-		// The player's own screens pause the trip for as long as they are open; a loading screen that never closes is stuck.
-		val screen = client.gui.screen()
-		travelLoadingTicks = if (screen != null && isLoadingScreen(screen)) travelLoadingTicks + 1 else 0
-		if (travelLoadingTicks > HOP_TIMEOUT_TICKS) {
-			stop("a loading screen stayed open for ${HOP_TIMEOUT_TICKS / 20} s on the way to Galatea", HideonleafStopCause.FAILSAFE)
-			return
-		}
-		travelWait = when {
-			screen != null -> "the open screen"
-			stateTicks < travelDelayTicks -> if (travelSends == 0) "the start pause" else "the retry backoff"
-			transferCooldownWait("/warp galatea") -> "the transfer cooldown"
-			!onSkyBlock() -> "the SkyBlock location"
-			else -> ""
-		}
-		if (travelWait.isNotEmpty()) {
-			HideonleafDebug.throttled("travelWait", 40) { "TRAVEL /warp galatea waits for $travelWait" }
-			// Out of SkyBlock (lobby, limbo) the warp cannot work; after a world change the location is read within a second.
-			if (!onSkyBlock() && travelIslandTicks > HideonleafGalateaTravel.LOCATION_TIMEOUT_TICKS) stop("left SkyBlock on the way to Galatea", HideonleafStopCause.FAILSAFE)
-			return
-		}
-		connection.sendCommand("warp galatea")
-		travelSends++
-		warpWorldChanged = false
 		setState(
-			State.TRAVEL_WAIT_GALATEA,
-			"sent /warp galatea ($travelSends/${HideonleafGalateaTravel.MAX_SENDS}) from ${LocationTracker.currentIsland} " +
-				LocationTracker.currentServerName.ifEmpty { "unknown" },
+			State.WARMUP,
+			"warmup ${warmupTicks}t after ${islandTravel.arrivalTicks}t settle; arrived in lobby ${server.ifEmpty { "unknown" }} " +
+				"(remembered ${islandTravel.visitedCount}, hop streak ${islandTravel.hopStreak})",
 		)
 	}
-
-	/** TRAVEL_WAIT_GALATEA: the sent `/warp galatea` lands on Galatea (settle in like after a hop), or failed. */
-	private fun tickTravelWait() {
-		trackTravelIsland()
-		val island = LocationTracker.currentIsland
-		val verdict = HideonleafGalateaTravel.waitVerdict(island, onSkyBlock(), warpWorldChanged, stateTicks, travelIslandTicks)
-		when (verdict) {
-			HideonleafGalateaTravel.Wait.WAIT -> Unit
-			HideonleafGalateaTravel.Wait.ARRIVED -> setState(State.HOP_WAIT_GALATEA, "travel: on Galatea ${stateTicks}t after /warp galatea $travelSends")
-			HideonleafGalateaTravel.Wait.NO_EFFECT -> travelFailed(verdict, "had no effect after ${stateTicks / 20} s")
-			HideonleafGalateaTravel.Wait.WRONG_ISLAND -> travelFailed(verdict, "landed on ${island.name.lowercase(Locale.ROOT).replace('_', ' ')} instead")
-			HideonleafGalateaTravel.Wait.UNKNOWN_ISLAND -> travelFailed(verdict, "landed on an unknown island")
-			HideonleafGalateaTravel.Wait.LEFT_SKYBLOCK -> stop("left SkyBlock on the way to Galatea", HideonleafStopCause.FAILSAFE)
-		}
-	}
-
-	/** A `/warp galatea` of the trip failed: send it again after a growing backoff, or stop after the last one. */
-	private fun travelFailed(verdict: HideonleafGalateaTravel.Wait, why: String) {
-		travelLastFailure = why
-		val delay = HideonleafGalateaTravel.retryDelayTicks(travelSends)
-		if (delay == null) {
-			val hint = if (verdict == HideonleafGalateaTravel.Wait.NO_EFFECT) "; is Galatea unlocked as a fast travel destination?" else ""
-			stop("could not warp to Galatea: /warp galatea $why ($travelSends tries$hint)", HideonleafStopCause.FAILSAFE)
-			return
-		}
-		travelDelayTicks = delay
-		setState(
-			State.TRAVEL_SEND_GALATEA,
-			"travel: /warp galatea $why; try ${travelSends + 1}/${HideonleafGalateaTravel.MAX_SENDS} in ${delay}t",
-		)
-	}
-
-	/** Hypixel turned the trip's `/warp galatea` down for good (not unlocked, unknown destination). */
-	private fun travelRefused(reply: HideonleafGalateaTravel.Reply, text: String) {
-		HideonleafDebug.log { "TRAVEL /warp galatea refused ($reply): $text" }
-		// A clear answer from Hypixel about a missing unlock: a normal end of the run, nothing unexpected happened.
-		stop(
-			when (reply) {
-				HideonleafGalateaTravel.Reply.LOCKED -> "Galatea is not unlocked as a fast travel destination (/warp galatea refused)"
-				HideonleafGalateaTravel.Reply.UNKNOWN_DESTINATION -> "Hypixel does not know the /warp galatea destination"
-			},
-			HideonleafStopCause.END,
-		)
-	}
-
-	/** Ticks the reported island has held (the location is reset on every world change and read again). */
-	private fun trackTravelIsland() {
-		val island = LocationTracker.currentIsland
-		if (island != travelIsland) {
-			travelIsland = island
-			travelIslandTicks = 0
-		} else {
-			travelIslandTicks++
-		}
-	}
-
-	/** The testmod world's location override counts as SkyBlock. */
-	private fun onSkyBlock(): Boolean = LocationTracker.isOnHypixelSkyBlock || isDevWorld()
 
 	/** Travel phase for the status line. */
-	private fun travelStatus(): String {
-		if (!travelling) return "no (auto warp to Galatea ${if (HideonleafMacroOptions.autoWarpToGalatea) "on" else "off"})"
-		val max = HideonleafGalateaTravel.MAX_SENDS
-		val phase = when (state) {
-			State.TRAVEL_SEND_GALATEA -> "send ${travelSends + 1}/$max${if (travelWait.isEmpty()) "" else " waits for $travelWait"}"
-			State.TRAVEL_WAIT_GALATEA ->
-				"sent ${travelSends}/$max ${stateTicks / 20} s ago (world changed=$warpWorldChanged, island=${LocationTracker.currentIsland})"
-			else -> "on Galatea, settling in (${arrivalTicks}/${hopSettleTicks}t)"
-		}
-		return if (travelLastFailure.isEmpty()) phase else "$phase, last failure: $travelLastFailure"
-	}
-
-	/** True (and logged, throttled) while the transfer cooldown still blocks [warp]. */
-	private fun transferCooldownWait(warp: String): Boolean {
-		val remaining = transferCooldown.remainingMs(System.currentTimeMillis())
-		if (remaining <= 0L) return false
-		HideonleafDebug.throttled("hopTransferCooldown", 10) { "HOP $warp waits ${remaining} ms for the transfer cooldown" }
-		return true
-	}
+	private fun travelStatus(): String =
+		islandTravel.tripStatus() ?: "no (auto warp to Galatea ${if (HideonleafMacroOptions.autoWarpToGalatea) "on" else "off"})"
 
 	// ── Debug trace ────────────────────────────────────────────────────
 
@@ -5657,11 +5386,8 @@ object HideonleafBot {
 		stateTicks = 0
 		// Ends a held first step and a carried sneak outside the travel states.
 		mover.syncPhase(travelPhase(next))
-		if (next == State.HOP_WAIT_HUB || next == State.HOP_WAIT_GALATEA) {
-			arrivalTicks = 0
-			hopSettleTicks = if (next == State.HOP_WAIT_HUB) jitter(HUB_SETTLE_MIN_TICKS, HUB_SETTLE_MAX_TICKS) else jitter(ARRIVAL_SETTLE_MIN_TICKS, ARRIVAL_SETTLE_MAX_TICKS)
-			HideonleafDebug.log { "HOP settle ${hopSettleTicks}t after arriving (randomised)" }
-		}
+		// Hop and trip states: arrival counters and the randomised settle wait.
+		islandTravel.syncPhase(islandPhase(next))
 		if (next == State.ESCAPE) {
 			escapeSearchTick = -ESCAPE_REAIM_INTERVAL
 			escapeLastFeetY = Double.NaN
@@ -5707,34 +5433,6 @@ object HideonleafBot {
 		"${escape.kind}[${escape.band.name}] ${HideonleafDebug.rot(escape.yaw, escape.pitch)} landing=${HideonleafDebug.xyz(escape.landingX, escape.landingY, escape.landingZ)}" +
 			(target?.let { " ${HideonleafDebug.d2(horizontalDistance(escape.landingX, escape.landingZ, it))} from the shulker" } ?: "") +
 			if (escape.target != EtherwarpRays.NONE) " target=${HideonleafDebug.cell(escape.target)}" else ""
-
-	/** Who opened [screen], told from its type; [HideonleafScreenPolicy] decides what the bot does about it. */
-	private fun screenKind(screen: Screen): HideonleafScreenPolicy.Kind = when {
-		isLoadingScreen(screen) -> HideonleafScreenPolicy.Kind.LOADING
-		serverScreen(screen) != null -> HideonleafScreenPolicy.Kind.SERVER
-		else -> HideonleafScreenPolicy.Kind.PLAYER
-	}
-
-	/** A world or server change in progress: the world loading, progress and generic message screens. */
-	private fun isLoadingScreen(screen: Screen): Boolean =
-		screen is LevelLoadingScreen || screen is ProgressScreen || screen is GenericMessageScreen
-
-	/**
-	 * What a screen is when the server (or the game) showed it: a menu, a book, a sign, a dialog, the death, disconnect or
-	 * loading screen; a stop for one is a failsafe. Null for a screen the player opened (pause menu, chat, inventory, any
-	 * mod screen): a stop by the player.
-	 */
-	private fun serverScreen(screen: Screen): String? = when (screen) {
-		is InventoryScreen, is CreativeModeInventoryScreen -> null
-		is AbstractContainerScreen<*> -> "a server menu"
-		is BookViewScreen -> "a book"
-		is AbstractSignEditScreen -> "a sign editor"
-		is DialogScreen<*> -> "a server dialog"
-		is DeathScreen -> "the death screen"
-		is DisconnectedScreen -> "the disconnect screen"
-		is LevelLoadingScreen, is ProgressScreen, is GenericMessageScreen -> "a loading screen"
-		else -> null
-	}
 
 	private fun isDevWorld(): Boolean = LocationTracker.currentIslandSource == "dev-override"
 
@@ -6167,33 +5865,8 @@ object HideonleafBot {
 	private const val BULLET_TRACK_DISTANCE = 24.0
 	/** No AOTV use click while a Hideonleaf bullet is this close to the eyes. */
 	private const val AOTV_BULLET_GUARD_DISTANCE = 6.0
-	/** A lobby is forgotten (may be revisited) this long after leaving it. */
-	private const val VISITED_SERVER_TTL_MS = 3 * 60_000L
-	/** Recently visited lobbies skipped in a row before one is accepted anyway. */
-	private const val MAX_REVISIT_REJECTS = 3
-	/** Hops without a fight that go out immediately; later ones wait a growing backoff. */
-	private const val HOP_FREE_STREAK = 3
-	private const val HOP_BACKOFF_STEP_TICKS = 5 * 20
-	private const val HOP_BACKOFF_MAX_TICKS = 30 * 20
-	private const val HOP_TIMEOUT_TICKS = 20 * 20
-	/** A failsafe alert plays after this many settled ticks ([tickFailsafeAlert]). */
-	private const val ALERT_SETTLE_TICKS = 2
-	/** Longest wait for a settled client before a failsafe alert plays anyway (a disconnect's is dropped then). */
-	private const val ALERT_MAX_WAIT_MS = 15_000L
-	/** A hop warp without any world change this long after it was sent counts as turned down and is sent again. */
-	private const val WARP_RETRY_TICKS = 8 * 20
-	private const val MAX_WARP_SENDS = 3
-	/** Randomised waits after arriving in the hub / on Galatea (both at least a second). */
-	private const val HUB_SETTLE_MIN_TICKS = 22
-	private const val HUB_SETTLE_MAX_TICKS = 28
-	private const val ARRIVAL_SETTLE_MIN_TICKS = 24
-	private const val ARRIVAL_SETTLE_MAX_TICKS = 32
 	/** Warmup after a lobby hop (the arrival settle already waited); the start keeps [WARMUP_TICKS]. */
 	private const val HOP_WARMUP_MIN_TICKS = 8
 	private const val HOP_WARMUP_MAX_TICKS = 14
-	/** Randomised pause between a start away from Galatea and its first `/warp galatea` (the start line shows first). */
-	private const val TRAVEL_START_MIN_TICKS = 10
-	private const val TRAVEL_START_MAX_TICKS = 20
-	private const val ARRIVAL_SERVER_WAIT_TICKS = 60
 	private const val SAVE_INTERVAL_MS = 30_000L
 }

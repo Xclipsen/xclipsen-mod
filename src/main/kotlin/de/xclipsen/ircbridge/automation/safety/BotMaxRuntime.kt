@@ -1,12 +1,13 @@
-package de.xclipsen.ircbridge.hideonleaf
+package de.xclipsen.ircbridge.automation.safety
 
 /**
- * Max Runtime of the Hideonleaf macro ([HideonleafMacroOptions.maxRuntimeMinutes], 0 = off). The run time is wall-clock
- * time since the start, so screens and waits count too. Once it reaches the limit the bot winds down (no new target
- * or route) and stops at the next safe moment, never mid-air, mid-teleport, mid-escape or with the sneak held; at the
- * latest [GRACE_MS] after the limit it stops anyway. Pure, so the decision is testable.
+ * Max Runtime of a bot: the limit in minutes comes from the bot's own option (0 = off; the Hideonleaf macro's
+ * `HideonleafMacroOptions.maxRuntimeMinutes`). The run time is wall-clock time since the start, so screens and waits
+ * count too. Once it reaches the limit the bot winds down (no new target or route) and stops at the next safe moment,
+ * never mid-air, mid-teleport, mid-fight or with the sneak held; at the latest [GRACE_MS] after the limit it stops
+ * anyway (a [BotStopCause.END]). Pure, so the decision is testable.
  */
-internal object HideonleafMaxRuntime {
+internal object BotMaxRuntime {
 	enum class Decision {
 		/** Below the limit, or no limit. */
 		RUN,
@@ -36,8 +37,9 @@ internal object HideonleafMaxRuntime {
 	}
 
 	/**
-	 * A safe moment to stop: no risky state is running ([busy]: fight, escape, entry, fall guard, levitation, teleport or
-	 * warp), the player stands still on the ground, and the sneak is not held (an edge may need it).
+	 * A safe moment to stop: no risky state of the bot is running ([busy]: a fight, a teleport or warp in flight, the
+	 * Hideonleaf bot's escape, entry, fall guard or levitation), the player stands still on the ground, and the sneak is
+	 * not held (an edge may need it).
 	 */
 	fun safeToStop(busy: Boolean, standingStill: Boolean, sneakHeld: Boolean): Boolean = !busy && standingStill && !sneakHeld
 

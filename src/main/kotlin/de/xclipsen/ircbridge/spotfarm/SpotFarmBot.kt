@@ -13,12 +13,12 @@ import de.xclipsen.ircbridge.automation.AutomationControl
 import de.xclipsen.ircbridge.automation.AutomationInput
 import de.xclipsen.ircbridge.automation.EtherwarpRays
 import de.xclipsen.ircbridge.automation.HumanRotation
+import de.xclipsen.ircbridge.automation.safety.BotMaxRuntime
+import de.xclipsen.ircbridge.automation.safety.BotScreenPolicy
+import de.xclipsen.ircbridge.automation.safety.BotStopCause
 import de.xclipsen.ircbridge.automation.travel.MovementInput
 import de.xclipsen.ircbridge.automation.travel.TravelTrip
 import de.xclipsen.ircbridge.freecam.FreecamBoxPicker
-import de.xclipsen.ircbridge.hideonleaf.HideonleafMaxRuntime
-import de.xclipsen.ircbridge.hideonleaf.HideonleafScreenPolicy
-import de.xclipsen.ircbridge.hideonleaf.HideonleafStopCause
 import de.xclipsen.ircbridge.hideonleaf.HideonleafVariation
 import it.unimi.dsi.fastutil.longs.LongOpenHashSet
 import net.fabricmc.fabric.api.client.keymapping.v1.KeyMappingHelper
@@ -26,19 +26,8 @@ import net.minecraft.ChatFormatting
 import net.minecraft.client.KeyMapping
 import net.minecraft.client.Minecraft
 import net.minecraft.client.gui.screens.ChatScreen
-import net.minecraft.client.gui.screens.DeathScreen
-import net.minecraft.client.gui.screens.DisconnectedScreen
-import net.minecraft.client.gui.screens.GenericMessageScreen
-import net.minecraft.client.gui.screens.LevelLoadingScreen
 import net.minecraft.client.gui.screens.PauseScreen
-import net.minecraft.client.gui.screens.ProgressScreen
 import net.minecraft.client.gui.screens.Screen
-import net.minecraft.client.gui.screens.dialog.DialogScreen
-import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen
-import net.minecraft.client.gui.screens.inventory.AbstractSignEditScreen
-import net.minecraft.client.gui.screens.inventory.BookViewScreen
-import net.minecraft.client.gui.screens.inventory.CreativeModeInventoryScreen
-import net.minecraft.client.gui.screens.inventory.InventoryScreen
 import net.minecraft.client.multiplayer.ClientLevel
 import net.minecraft.client.player.LocalPlayer
 import net.minecraft.core.BlockPos
@@ -172,31 +161,31 @@ object SpotFarmBot {
 	/** Every client tick: the toggle key, then one step of the running bot. */
 	fun onTick(client: Minecraft) {
 		while (toggleKey.consumeClick()) {
-			if (isRunning) stop("stopped with the toggle key", HideonleafStopCause.USER) else start(client)?.let { announce("§cnot started: $it") }
+			if (isRunning) stop("stopped with the toggle key", BotStopCause.USER) else start(client)?.let { announce("§cnot started: $it") }
 		}
 		if (!isRunning) return
 		val player = client.player
 		val level = client.level
 		if (player == null || level == null) {
-			stop("left the world", HideonleafStopCause.FAILSAFE)
+			stop("left the world", BotStopCause.FAILSAFE)
 			return
 		}
 		val config = XclipsenIrcBridgeClient.instance?.config()
 		if (config == null || !config.spotFarmEnabled) {
-			stop("Spot Farming module disabled", HideonleafStopCause.USER)
+			stop("Spot Farming module disabled", BotStopCause.USER)
 			return
 		}
 		val screen = client.gui.screen()
 		pauseScreenOpen = screen is PauseScreen
 		if (screen != null && screen !is ChatScreen) {
-			val cause = HideonleafScreenPolicy.stopCause(screenKind(screen), travelling = false, hopping = state == State.WARP || state == State.HOP)
+			val cause = BotScreenPolicy.stopCause(BotScreenPolicy.kindOf(screen), travelling = false, hopping = state == State.WARP || state == State.HOP)
 			if (cause != null) {
-				stop(if (cause == HideonleafStopCause.FAILSAFE) "${serverScreen(screen) ?: "a screen"} opened" else "a screen opened", cause)
+				stop(if (cause == BotStopCause.FAILSAFE) "${BotScreenPolicy.serverScreen(screen) ?: "a screen"} opened" else "a screen opened", cause)
 				return
 			}
 		}
 		if (player.isDeadOrDying) {
-			stop("you died", HideonleafStopCause.FAILSAFE)
+			stop("you died", BotStopCause.FAILSAFE)
 			return
 		}
 		val now = System.currentTimeMillis()
@@ -207,7 +196,7 @@ object SpotFarmBot {
 		}
 		if (!onSpotIsland(player, config, now)) return
 		failsafeProblem(player, level, config, now, tick)?.let {
-			stop(it, HideonleafStopCause.FAILSAFE)
+			stop(it, BotStopCause.FAILSAFE)
 			return
 		}
 		// Every tick while farming, also between trips: the trip fills the shared world snapshot around the player.
@@ -215,7 +204,7 @@ object SpotFarmBot {
 		travel.tick(client, player)
 		if (tickLimits(player, config, now)) return
 		if (tickBreak(player, config, now)) return
-		val farmSpot = spot ?: return stop("the farm spot is gone", HideonleafStopCause.FAILSAFE)
+		val farmSpot = spot ?: return stop("the farm spot is gone", BotStopCause.FAILSAFE)
 		SpotFarmScanner.tick(level, player, config.spotFarmRules, area, tick)
 		refreshBlockedCells(player)
 		observeContests(level, player, now)
@@ -242,10 +231,10 @@ object SpotFarmBot {
 				resetPosition(player)
 				endTravel("waiting for the island")
 				if (islandWaitSinceMs == 0L) islandWaitSinceMs = now
-				if (now - islandWaitSinceMs > ISLAND_WAIT_MS) stop("the island is unknown for ${ISLAND_WAIT_MS / 1000} s", HideonleafStopCause.FAILSAFE)
+				if (now - islandWaitSinceMs > ISLAND_WAIT_MS) stop("the island is unknown for ${ISLAND_WAIT_MS / 1000} s", BotStopCause.FAILSAFE)
 			}
 			SpotFarmIslandPlan.Action.WARP -> enterWarp("not on ${farmSpot.islandName()}", now)
-			SpotFarmIslandPlan.Action.STOP -> stop("left ${farmSpot.islandName()}", HideonleafStopCause.FAILSAFE)
+			SpotFarmIslandPlan.Action.STOP -> stop("left ${farmSpot.islandName()}", BotStopCause.FAILSAFE)
 		}
 		return false
 	}
@@ -263,7 +252,7 @@ object SpotFarmBot {
 	private fun tickIsland(client: Minecraft, player: LocalPlayer, config: BridgeConfig, now: Long) {
 		resetPosition(player)
 		islandTravel.tick(client, player)
-		val farmSpot = spot ?: return stop("the farm spot is gone", HideonleafStopCause.FAILSAFE)
+		val farmSpot = spot ?: return stop("the farm spot is gone", BotStopCause.FAILSAFE)
 		val spotIsland = farmSpot.islandType()
 		val action = if (devWorld()) SpotFarmIslandPlan.Action.FARM else SpotFarmIslandPlan.decide(currentIsland(), spotIsland, config.spotFarmAutoWarp, islandTravel.busy)
 		when (action) {
@@ -273,18 +262,18 @@ object SpotFarmBot {
 				setState(State.START, "on ${farmSpot.islandName()}")
 			}
 			SpotFarmIslandPlan.Action.WAIT -> if (now - islandWaitSinceMs > ISLAND_WAIT_MS) {
-				stop("no island after ${ISLAND_WAIT_MS / 1000} s", HideonleafStopCause.FAILSAFE)
+				stop("no island after ${ISLAND_WAIT_MS / 1000} s", BotStopCause.FAILSAFE)
 			}
 			SpotFarmIslandPlan.Action.WARP -> if (spotIsland != null && now >= nextWarpAtMs) {
 				if (!islandTravel.warpToIsland(spotIsland)) {
-					stop("cannot warp to ${farmSpot.islandName()}: ${islandTravel.failure}", HideonleafStopCause.FAILSAFE)
+					stop("cannot warp to ${farmSpot.islandName()}: ${islandTravel.failure}", BotStopCause.FAILSAFE)
 					return
 				}
 				LOGGER.info("[SpotFarm] warping to {}", farmSpot.islandName())
 				islandWaitSinceMs = now
 				nextWarpAtMs = now + WARP_RETRY_MS
 			}
-			SpotFarmIslandPlan.Action.STOP -> stop("left ${farmSpot.islandName()}", HideonleafStopCause.FAILSAFE)
+			SpotFarmIslandPlan.Action.STOP -> stop("left ${farmSpot.islandName()}", BotStopCause.FAILSAFE)
 		}
 	}
 
@@ -305,7 +294,7 @@ object SpotFarmBot {
 		/** KeyMapping.isDown override: 1/0 while the bot runs, -1 for vanilla. */
 		override fun overrideIsDown(mapping: KeyMapping): Int = MovementInput.overrideIsDown(mapping)
 
-		override fun yieldTo(reason: String) = stop(reason, HideonleafStopCause.USER)
+		override fun yieldTo(reason: String) = stop(reason, BotStopCause.USER)
 	}
 
 	/**
@@ -384,7 +373,7 @@ object SpotFarmBot {
 
 	/** Stops a running bot: keys released, camera freed; [cause] FAILSAFE plays the alarm. `stop(reason)` is the simulation's call. */
 	@JvmOverloads
-	fun stop(reason: String, cause: HideonleafStopCause = HideonleafStopCause.USER, announce: Boolean = true) {
+	fun stop(reason: String, cause: BotStopCause = BotStopCause.USER, announce: Boolean = true) {
 		if (!isRunning) return
 		travel.reset(reason)
 		// A trip without the bot (the simulation's) plans with the travel layer's defaults, not the last area options.
@@ -418,23 +407,23 @@ object SpotFarmBot {
 		if (!isRunning) return
 		if (disconnect) {
 			val own = pauseScreenOpen || Minecraft.getInstance().gui.screen() is PauseScreen
-			stop("disconnected", HideonleafScreenPolicy.disconnectCause(own))
+			stop("disconnected", BotScreenPolicy.disconnectCause(own))
 		} else if (state == State.WARP || state == State.HOP || XclipsenIrcBridgeClient.instance?.config()?.spotFarmAutoWarp == true) {
 			// A warp or hop of the bot, or a server restart or limbo: back to the spot's island (Auto Warp to Spot Island).
 			if (state != State.WARP && state != State.HOP) enterWarp("world changed", System.currentTimeMillis())
 			else islandWaitSinceMs = System.currentTimeMillis()
 		} else {
-			stop("world changed", HideonleafStopCause.FAILSAFE)
+			stop("world changed", BotStopCause.FAILSAFE)
 		}
 	}
 
-	fun shutdown() = stop("client stopping", HideonleafStopCause.USER, announce = false)
+	fun shutdown() = stop("client stopping", BotStopCause.USER, announce = false)
 
 	/** Chat: Hypixel's full-inventory notice stops the bot (drops would be lost). */
 	fun onGameMessage(message: Component, overlay: Boolean) {
 		if (!isRunning || overlay) return
 		val text = ChatFormatting.stripFormatting(message.string).orEmpty()
-		if (text.contains(INVENTORY_FULL_TEXT, ignoreCase = true)) stop("your inventory is full", HideonleafStopCause.FAILSAFE)
+		if (text.contains(INVENTORY_FULL_TEXT, ignoreCase = true)) stop("your inventory is full", BotStopCause.FAILSAFE)
 	}
 
 	// ── State steps ─────────────────────────────────────────────────
@@ -850,17 +839,17 @@ object SpotFarmBot {
 	private fun tickLimits(player: LocalPlayer, config: BridgeConfig, now: Long): Boolean {
 		val limit = config.spotFarmKillLimit
 		if (limit > 0 && runKills >= limit) {
-			stop("kill limit reached ($limit kills)", HideonleafStopCause.END)
+			stop("kill limit reached ($limit kills)", BotStopCause.END)
 			return true
 		}
 		val minutes = config.spotFarmMaxRuntimeMinutes
 		if (minutes <= 0 && !windingDown) return false
-		val safe = HideonleafMaxRuntime.safeToStop(busy = state == State.ATTACK || travel.active, standingStill = player.onGround(), sneakHeld = false)
-		when (HideonleafMaxRuntime.decide(now - runStartMs, minutes, safe)) {
-			HideonleafMaxRuntime.Decision.RUN -> windingDown = false
-			HideonleafMaxRuntime.Decision.WIND_DOWN -> windingDown = true
-			HideonleafMaxRuntime.Decision.STOP, HideonleafMaxRuntime.Decision.FORCE_STOP -> {
-				stop(HideonleafMaxRuntime.reason(minutes), HideonleafStopCause.END)
+		val safe = BotMaxRuntime.safeToStop(busy = state == State.ATTACK || travel.active, standingStill = player.onGround(), sneakHeld = false)
+		when (BotMaxRuntime.decide(now - runStartMs, minutes, safe)) {
+			BotMaxRuntime.Decision.RUN -> windingDown = false
+			BotMaxRuntime.Decision.WIND_DOWN -> windingDown = true
+			BotMaxRuntime.Decision.STOP, BotMaxRuntime.Decision.FORCE_STOP -> {
+				stop(BotMaxRuntime.reason(minutes), BotStopCause.END)
 				return true
 			}
 		}
@@ -1101,27 +1090,6 @@ object SpotFarmBot {
 		Minecraft.getInstance().player?.sendSystemMessage(Component.literal("§b[Spot Farming] §f$message"))
 	}
 
-	/**
-	 * Stand-in for HideonleafBot's private screen classification (identical rules): loading screens, screens the server
-	 * shows, and the player's own. To be replaced by the shared one once HideonleafBot.screenKind is generalized.
-	 */
-	private fun screenKind(screen: Screen): HideonleafScreenPolicy.Kind = when {
-		screen is LevelLoadingScreen || screen is ProgressScreen || screen is GenericMessageScreen -> HideonleafScreenPolicy.Kind.LOADING
-		serverScreen(screen) != null -> HideonleafScreenPolicy.Kind.SERVER
-		else -> HideonleafScreenPolicy.Kind.PLAYER
-	}
-
-	private fun serverScreen(screen: Screen): String? = when (screen) {
-		is InventoryScreen, is CreativeModeInventoryScreen -> null
-		is AbstractContainerScreen<*> -> "a server menu"
-		is BookViewScreen -> "a book"
-		is AbstractSignEditScreen -> "a sign editor"
-		is DialogScreen<*> -> "a server dialog"
-		is DeathScreen -> "the death screen"
-		is DisconnectedScreen -> "the disconnect screen"
-		else -> null
-	}
-
 	// ── Status ──────────────────────────────────────────────────────
 
 	/** One line for `/xclipsen dev spotfarm status` and the sim. */
@@ -1139,11 +1107,11 @@ object SpotFarmBot {
 			if (travel.chasing) append(", chasing")
 			if (travel.active) append(", teleports=").append(travel.teleports)
 			append(", aotv=").append(if (hasAotv) "yes" else "no")
-			if (isRunning) append(", runtime=").append(HideonleafMaxRuntime.remainingText(now - runStartMs))
+			if (isRunning) append(", runtime=").append(BotMaxRuntime.remainingText(now - runStartMs))
 			if (windingDown) append(", winding down")
-			if (state == State.PAUSE) append(", break ends in ").append(HideonleafMaxRuntime.remainingText(breakEndsAtMs - now))
+			if (state == State.PAUSE) append(", break ends in ").append(BotMaxRuntime.remainingText(breakEndsAtMs - now))
 			if (config != null && config.spotFarmBreaksEnabled && nextBreakAtMs > now && isRunning) {
-				append(", next break in ").append(HideonleafMaxRuntime.remainingText(nextBreakAtMs - now))
+				append(", next break in ").append(BotMaxRuntime.remainingText(nextBreakAtMs - now))
 			}
 			append(", last stop=").append(lastStop)
 		}

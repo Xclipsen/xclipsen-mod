@@ -2,10 +2,10 @@ package de.xclipsen.testmod
 
 import de.xclipsen.ircbridge.IslandType
 import de.xclipsen.ircbridge.XclipsenIrcBridgeClient
+import de.xclipsen.ircbridge.automation.safety.BotStopCause
 import de.xclipsen.ircbridge.hideonleaf.HideonleafBot
 import de.xclipsen.ircbridge.hideonleaf.HideonleafMacroOptions
 import de.xclipsen.ircbridge.hideonleaf.HideonleafRunStats
-import de.xclipsen.ircbridge.hideonleaf.HideonleafStopCause
 import de.xclipsen.ircbridge.spotfarm.SpotFarmPresets
 import net.minecraft.client.Minecraft
 import org.slf4j.LoggerFactory
@@ -106,7 +106,7 @@ object HideonleafScenario : AutoTestScenario {
 	override fun statusLine(): String = HideonleafBot.statusLine()
 
 	override fun stop(reason: String) {
-		if (HideonleafBot.isRunning) HideonleafBot.stop(reason, HideonleafStopCause.END)
+		if (HideonleafBot.isRunning) HideonleafBot.stop(reason, BotStopCause.END)
 	}
 
 	// Whole-run statistics over every restart (each bot stop also logs its own [HLDBG] RUN summary).

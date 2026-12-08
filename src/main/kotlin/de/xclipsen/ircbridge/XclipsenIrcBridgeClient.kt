@@ -4,6 +4,7 @@ import com.mojang.brigadier.arguments.IntegerArgumentType
 import com.mojang.brigadier.arguments.StringArgumentType
 import com.mojang.brigadier.builder.LiteralArgumentBuilder
 import com.mojang.brigadier.context.CommandContext
+import de.xclipsen.ircbridge.automation.safety.BotStopCause
 import de.xclipsen.ircbridge.hideonleaf.HideonleafBot
 import de.xclipsen.ircbridge.hideonleaf.HideonleafDebugUpload
 import de.xclipsen.ircbridge.hideonleaf.HideonleafFightRecorder
@@ -12,7 +13,6 @@ import de.xclipsen.ircbridge.hideonleaf.HideonleafMacroOptions
 import de.xclipsen.ircbridge.hideonleaf.HideonleafRunStats
 import de.xclipsen.ircbridge.hideonleaf.HideonleafProfitTracker
 import de.xclipsen.ircbridge.loot.LootTracker
-import de.xclipsen.ircbridge.hideonleaf.HideonleafStopCause
 import de.xclipsen.ircbridge.hideonleaf.HideonleafTelemetry
 import de.xclipsen.ircbridge.freecam.FreecamBoxPicker
 import de.xclipsen.ircbridge.spotfarm.SpotFarmBot
@@ -778,14 +778,14 @@ class XclipsenIrcBridgeClient : ClientModInitializer {
 
 	/** Stops a running Spot Farming bot once its module is off; the bot reads its other settings live. */
 	private fun applySpotFarmConfig(config: BridgeConfig = this.config) {
-		if (!config.spotFarmEnabled) SpotFarmBot.stop("Spot Farming module disabled", HideonleafStopCause.USER)
+		if (!config.spotFarmEnabled) SpotFarmBot.stop("Spot Farming module disabled", BotStopCause.USER)
 		SpotFarmRenderer.invalidate()
 	}
 
 	/** Hands the Hideonleaf Macro module's settings to the macro and stops a running macro once the module is off. */
 	private fun applyHideonleafMacroConfig(config: BridgeConfig = this.config) {
 		HideonleafMacroOptions.apply(config)
-		if (!config.hideonleafMacroEnabled) HideonleafBot.stop("Hideonleaf Macro module disabled", HideonleafStopCause.USER)
+		if (!config.hideonleafMacroEnabled) HideonleafBot.stop("Hideonleaf Macro module disabled", BotStopCause.USER)
 	}
 
 	@Throws(IOException::class)
@@ -1154,7 +1154,7 @@ class XclipsenIrcBridgeClient : ClientModInitializer {
 			context.source.sendFeedback(Component.literal("Hideonleaf Bot is not running."))
 			return 0
 		}
-		HideonleafBot.stop("stopped by command", HideonleafStopCause.USER)
+		HideonleafBot.stop("stopped by command", BotStopCause.USER)
 		return 1
 	}
 

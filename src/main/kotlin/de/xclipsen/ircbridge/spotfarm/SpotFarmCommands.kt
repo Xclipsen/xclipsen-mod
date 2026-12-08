@@ -11,7 +11,7 @@ import de.xclipsen.ircbridge.DevStatusFormatter
 import de.xclipsen.ircbridge.IslandType
 import de.xclipsen.ircbridge.LocationTracker
 import de.xclipsen.ircbridge.XclipsenIrcBridgeClient
-import de.xclipsen.ircbridge.hideonleaf.HideonleafStopCause
+import de.xclipsen.ircbridge.automation.safety.BotStopCause
 import de.xclipsen.ircbridge.loot.LootScope
 import net.fabricmc.fabric.api.client.command.v2.ClientCommands as ClientCommandManager
 import net.fabricmc.fabric.api.client.command.v2.FabricClientCommandSource
@@ -99,7 +99,7 @@ object SpotFarmCommands {
 
 	private fun stop(context: CommandContext<FabricClientCommandSource>): Int {
 		if (!SpotFarmBot.isRunning) return feedback(context, "Spot Farming is not running.")
-		SpotFarmBot.stop("stopped by command", HideonleafStopCause.USER)
+		SpotFarmBot.stop("stopped by command", BotStopCause.USER)
 		return 1
 	}
 
