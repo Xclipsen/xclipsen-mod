@@ -1,11 +1,14 @@
 #!/usr/bin/env python3
-"""Summarises Hideonleaf bot runs from client logs ([AutoTest] and [HLDBG] lines) of scripts/sim-autotest.sh.
+"""Summarises bot runs from client logs of scripts/sim-autotest.sh.
 
     scripts/sim-autotest-report.py build/sim-autotest/<label>/client.log [more logs ...]
     scripts/sim-autotest-report.py --json LOG ...        # one JSON object per log (for comparisons)
 
 Each log is reported on its own; with several logs a mean +- standard deviation line per metric follows.
-See docs/hideonleaf-planner.md.
+Hideonleaf runs ([AutoTest] and [HLDBG] lines, docs/hideonleaf-planner.md) report as they always did; the hub
+scenarios add their own sections when their lines are present: Spot Farming runs ([SpotFarm] lines,
+docs/spot-farming.md), travel legs ([AutoTest] LEG lines) and the ghoul simulation ([MobSim] lines). See
+docs/simulation.md.
 """
 import json
 import math
@@ -43,6 +46,225 @@ COUNTERS = {
 }
 
 
+# Hub scenarios (docs/spot-farming.md, docs/simulation.md).
+CLOCK = re.compile(r'^\[(\d\d):(\d\d):(\d\d)\]')
+MODE = re.compile(r'\[AutoTest\] mode (\w+) in the (\w+) world')
+FARM_STATE = re.compile(r'\[SpotFarm\] STATE (\S+) -> (\S+) \((.*)\)\s*$')
+FARM_TARGET = re.compile(r'\[SpotFarm\] TARGET (.+?) id=(-?\d+) at ')
+FARM_KILL = re.compile(r'\[SpotFarm\] KILL (.+?) at \S+ after (\d+) ms, (\d+) hits')
+FARM_STOP = re.compile(r'\[SpotFarm\] STOP (.*?)\s*$')
+FARM_BOT_TIME = re.compile(r'\[AutoTest\] RUN spotfarm: farm bot (\S+).*, bot time (\d+) s')
+AUTOTEST_RUN = re.compile(r'\[AutoTest\] RUN ((?:spotfarm|travel): .*?)\s*$')
+LEG = re.compile(r'\[AutoTest\] LEG (\d+)/(\d+) (\S+) -> (\S+): (ARRIVED|FAILED)(?: (.*?))? in (\d+) ticks, (\d+) teleports, (\d+) falls'
+                 r'(?:, teleports (on|off))?')
+PERF = re.compile(r'\[AutoTest\] PERF ticks=(\d+) tickMs p50=(\S+) p99=(\S+) max=(\S+) over50=(\d+) frames=(\d+) frameMs p50=(\S+) p99=(\S+)')
+ANY_PLAN = re.compile(r'\] (PLAN#\d+ (?:complete|partial) .*)')
+MOB_SPAWN = re.compile(r'\[MobSim\] SPAWN (Crypt Ghoul|Golden Ghoul) (\S+) id=')
+MOB_DEATH = re.compile(r'\[MobSim\] DEATH (Crypt Ghoul|Golden Ghoul) (\S+) id=\S+ at .* after (\d+) ticks, (\d+) hits, killer (\S+)')
+MOB_COUNTERS = {
+    'vanished': re.compile(r'\[MobSim\] VANISH '),
+    'put_back': re.compile(r'\[MobSim\] .* put back to its spot'),
+    'spots_skipped': re.compile(r'\[MobSim\] spot .*not standable'),
+}
+MOB_SUPPRESSED = re.compile(r'\[MobSim\] (\d+) SPAWN/DEATH lines suppressed')
+MOB_SPOTS = re.compile(r'\[MobSim\] (\d+) spots \((\d+) Crypt Ghoul, (\d+) Golden Ghoul\)')
+
+
+def clock_seconds(line):
+    match = CLOCK.match(line)
+    if not match:
+        return None
+    return int(match.group(1)) * 3600 + int(match.group(2)) * 60 + int(match.group(3))
+
+
+class HubLog:
+    """Spot Farming, travel and ghoul lines of one log; empty sections stay out of the result."""
+
+    def __init__(self):
+        self.mode = None
+        self.first_clock = None
+        self.last_clock = None
+        self.day_offset = 0
+        self.farm_start = None
+        self.farm_stop = None
+        self.farm_states = {}
+        self.farm_state_time = {}
+        self.farm_state_since = None
+        self.farm_targets = 0
+        self.farm_kills = {}
+        self.farm_kill_ms = []
+        self.farm_kill_hits = []
+        self.farm_first_kill = None
+        self.farm_stops = {}
+        self.farm_bot_seconds = None
+        self.farm_hook = None
+        self.run_lines = []
+        self.legs = []
+        self.mob_spawns = {}
+        self.mob_deaths = {}
+        self.mob_death_ticks = {}
+        self.mob_death_hits = {}
+        self.mob_player_kills = 0
+        self.mob_counters = {key: 0 for key in MOB_COUNTERS}
+        self.mob_suppressed = 0
+        self.mob_spots = None
+        self.perf = None
+
+    def clock(self, line):
+        seconds = clock_seconds(line)
+        if seconds is None:
+            return self.last_clock
+        seconds += self.day_offset
+        if self.last_clock is not None and seconds < self.last_clock - 43200:
+            self.day_offset += 86400
+            seconds += 86400
+        self.last_clock = seconds
+        return seconds
+
+    def feed(self, line):
+        if '[SpotFarm]' not in line and '[AutoTest' not in line and '[MobSim]' not in line:
+            return
+        now = self.clock(line)
+        match = MODE.search(line)
+        if match:
+            self.mode = match.group(1)
+            return
+        if '[SpotFarm]' in line:
+            self.feed_farm(line, now)
+        elif '[MobSim]' in line:
+            self.feed_mobs(line)
+        else:
+            self.feed_autotest(line)
+
+    def feed_farm(self, line, now):
+        if self.farm_start is None:
+            self.farm_start = now
+        match = FARM_STATE.search(line)
+        if match:
+            old, new = match.group(1), match.group(2)
+            self.farm_states[new] = self.farm_states.get(new, 0) + 1
+            if self.farm_state_since is not None and now is not None:
+                state, since = self.farm_state_since
+                self.farm_state_time[state] = self.farm_state_time.get(state, 0) + now - since
+            self.farm_state_since = (new, now) if now is not None else None
+            return
+        if FARM_TARGET.search(line):
+            self.farm_targets += 1
+            return
+        match = FARM_KILL.search(line)
+        if match:
+            label = match.group(1)
+            self.farm_kills[label] = self.farm_kills.get(label, 0) + 1
+            self.farm_kill_ms.append(int(match.group(2)))
+            self.farm_kill_hits.append(int(match.group(3)))
+            if self.farm_first_kill is None and now is not None and self.farm_start is not None:
+                self.farm_first_kill = now - self.farm_start
+            return
+        match = FARM_STOP.search(line)
+        if match:
+            reason = match.group(1) or '-'
+            self.farm_stops[reason] = self.farm_stops.get(reason, 0) + 1
+            self.farm_stop = now
+            if self.farm_state_since is not None and now is not None:
+                state, since = self.farm_state_since
+                self.farm_state_time[state] = self.farm_state_time.get(state, 0) + now - since
+                self.farm_state_since = None
+
+    def feed_mobs(self, line):
+        match = MOB_SPAWN.search(line)
+        if match:
+            self.mob_spawns[match.group(1)] = self.mob_spawns.get(match.group(1), 0) + 1
+            return
+        match = MOB_DEATH.search(line)
+        if match:
+            kind = match.group(1)
+            self.mob_deaths[kind] = self.mob_deaths.get(kind, 0) + 1
+            self.mob_death_ticks.setdefault(kind, []).append(int(match.group(3)))
+            self.mob_death_hits.setdefault(kind, []).append(int(match.group(4)))
+            if match.group(5) != 'none':
+                self.mob_player_kills += 1
+            return
+        match = MOB_SUPPRESSED.search(line)
+        if match:
+            self.mob_suppressed += int(match.group(1))
+            return
+        match = MOB_SPOTS.search(line)
+        if match:
+            self.mob_spots = (int(match.group(1)), int(match.group(2)), int(match.group(3)))
+            return
+        for key, pattern in MOB_COUNTERS.items():
+            if pattern.search(line):
+                self.mob_counters[key] += 1
+
+    def feed_autotest(self, line):
+        match = LEG.search(line)
+        if match:
+            self.legs.append({
+                'leg': int(match.group(1)), 'of': int(match.group(2)), 'from': match.group(3), 'to': match.group(4),
+                'arrived': match.group(5) == 'ARRIVED', 'reason': match.group(6) or '', 'ticks': int(match.group(7)),
+                'teleports': int(match.group(8)), 'falls': int(match.group(9)), 'mode': match.group(10) or '',
+            })
+            return
+        match = PERF.search(line)
+        if match:
+            def value(text):
+                return float('nan') if text == 'n/a' else float(text)
+            self.perf = dict(perf_ticks=int(match.group(1)), tick_ms_p50=value(match.group(2)), tick_ms_p99=value(match.group(3)),
+                             tick_ms_max=value(match.group(4)), ticks_over_50ms=int(match.group(5)), perf_frames=int(match.group(6)),
+                             frame_ms_p50=value(match.group(7)), frame_ms_p99=value(match.group(8)))
+            return
+        match = FARM_BOT_TIME.search(line)
+        if match:
+            self.farm_hook = match.group(1)
+            self.farm_bot_seconds = int(match.group(2))
+        match = AUTOTEST_RUN.search(line)
+        if match:
+            self.run_lines.append(match.group(1))
+
+    def result(self):
+        result = {}
+        if self.mode:
+            result['mode'] = self.mode
+        if self.farm_start is not None or self.farm_bot_seconds is not None:
+            kills = sum(self.farm_kills.values())
+            bot_seconds = self.farm_bot_seconds
+            if bot_seconds is None and self.farm_start is not None and self.farm_stop is not None:
+                bot_seconds = self.farm_stop - self.farm_start
+            result.update(
+                farm_kills=kills, farm_kills_by_mob=dict(self.farm_kills), farm_targets=self.farm_targets,
+                farm_bot_s=bot_seconds if bot_seconds is not None else float('nan'),
+                farm_kills_per_hour=kills * 3600.0 / bot_seconds if bot_seconds else float('nan'),
+                farm_first_kill_s=self.farm_first_kill if self.farm_first_kill is not None else float('nan'),
+                farm_kill_ms_p50=percentile(self.farm_kill_ms, 0.5), farm_kill_hits_mean=statistics.fmean(self.farm_kill_hits) if self.farm_kill_hits else float('nan'),
+                farm_stops=dict(self.farm_stops), farm_states=dict(self.farm_states), farm_state_s=dict(self.farm_state_time),
+            )
+            if self.farm_hook:
+                result['farm_hook'] = self.farm_hook
+        if self.legs:
+            arrived = [leg for leg in self.legs if leg['arrived']]
+            result.update(
+                travel_legs=len(self.legs), travel_arrived=len(arrived),
+                travel_ticks=sum(leg['ticks'] for leg in self.legs), travel_teleports=sum(leg['teleports'] for leg in self.legs),
+                travel_falls=sum(leg['falls'] for leg in self.legs), travel_leg_list=self.legs,
+            )
+        if self.mob_spawns or self.mob_deaths or self.mob_spots:
+            deaths = sum(self.mob_deaths.values())
+            result.update(
+                mob_spawns=sum(self.mob_spawns.values()), mob_deaths=deaths, mob_player_kills=self.mob_player_kills,
+                mob_spawns_by_kind=dict(self.mob_spawns), mob_deaths_by_kind=dict(self.mob_deaths),
+                mob_life_ticks_mean={kind: statistics.fmean(values) for kind, values in self.mob_death_ticks.items()},
+                mob_hits_mean={kind: statistics.fmean(values) for kind, values in self.mob_death_hits.items()},
+                mob_suppressed=self.mob_suppressed, **{'mob_' + key: value for key, value in self.mob_counters.items()},
+            )
+            if self.mob_spots:
+                result['mob_spots'] = self.mob_spots[0]
+        if self.run_lines:
+            result['run_lines'] = list(self.run_lines)
+        if self.perf:
+            result.update(self.perf)
+        return result
+
+
 def percentile(values, fraction):
     if not values:
         return float('nan')
@@ -63,8 +285,15 @@ def parse(path):
     deviations = []
     fps = []
     counters = {key: 0 for key in COUNTERS}
+    hub = HubLog()
     with open(path, encoding='utf-8', errors='replace') as handle:
         for line in handle:
+            hub.feed(line)
+            if hub.mode in ('spotfarm', 'travel') and 'PLAN#' in line and not HLDBG.search(line):
+                # The hub scenarios' travel layer may log its plans under its own tag; count them like the bot's.
+                any_plan = ANY_PLAN.search(line)
+                if any_plan:
+                    line = '[HLDBG t=0] ' + any_plan.group(1)
             match = RUN_TOTAL.search(line)
             if match:
                 result.update(runs=int(match.group(1)), wall=match.group(2), ticks=int(match.group(3)), kills=int(match.group(4)),
@@ -158,6 +387,7 @@ def parse(path):
         landing_deviation_p95=percentile(deviations, 0.95),
         fps_p50=percentile(fps, 0.5), fps_min=min(fps) if fps else float('nan'),
     )
+    result.update(hub.result())
     return result
 
 
@@ -174,6 +404,78 @@ ROWS = [
     ('other cell', 'landed_other_cell'), ('walk stalled', 'walk_stalled'), ('watchdog', 'watchdog'),
     ('mana waits', 'mana_waits'), ('mana wait s', 'mana_wait_s'), ('fps p50', 'fps_p50'), ('fps min', 'fps_min'),
 ]
+
+
+FARM_ROWS = [
+    ('farm kills', 'farm_kills'), ('kills/h', 'farm_kills_per_hour'), ('bot s', 'farm_bot_s'), ('first kill s', 'farm_first_kill_s'),
+    ('targets', 'farm_targets'), ('kill ms p50', 'farm_kill_ms_p50'), ('hits/kill', 'farm_kill_hits_mean'),
+]
+PERF_ROWS = [
+    ('tick ms p50', 'tick_ms_p50'), ('tick ms p99', 'tick_ms_p99'), ('tick ms max', 'tick_ms_max'), ('ticks >50ms', 'ticks_over_50ms'),
+    ('frame ms p50', 'frame_ms_p50'), ('frame ms p99', 'frame_ms_p99'),
+]
+TRAVEL_ROWS = [
+    ('legs', 'travel_legs'), ('arrived', 'travel_arrived'), ('leg ticks', 'travel_ticks'), ('teleports', 'travel_teleports'),
+    ('falls', 'travel_falls'),
+]
+MOB_ROWS = [
+    ('spawns', 'mob_spawns'), ('deaths', 'mob_deaths'), ('player kills', 'mob_player_kills'), ('vanished', 'mob_vanished'),
+    ('put back', 'mob_put_back'), ('suppressed', 'mob_suppressed'),
+]
+
+
+def counts(mapping):
+    return ', '.join('%s=%s' % (key, number(value)) for key, value in sorted(mapping.items(), key=lambda kv: (-kv[1], kv[0]))) or '-'
+
+
+def print_perf(result):
+    """The PERF line next to the planner's own times (PLAN# lines), when the run logged one."""
+    if 'perf_ticks' not in result:
+        return
+    print('   perf: %s  (%d ticks, %d frames)  plan ms p50=%s p95=%s max=%s' % (
+        '  '.join('%s=%s' % (label, number(result.get(key, float('nan')))) for label, key in PERF_ROWS),
+        result['perf_ticks'], result['perf_frames'], number(result.get('plan_ms_p50', float('nan'))),
+        number(result.get('plan_ms_p95', float('nan'))), number(result.get('plan_ms_max', float('nan')))))
+
+
+def print_hub(result):
+    if 'farm_kills' in result:
+        print('   spot farming (%s): %s' % (result.get('farm_hook', 'from [SpotFarm] lines'),
+                                           '  '.join('%s=%s' % (label, number(result.get(key, float('nan')))) for label, key in FARM_ROWS)))
+        print('   kills by mob: %s' % counts(result['farm_kills_by_mob']))
+        print('   stops: %s' % counts(result['farm_stops']))
+        print('   states entered: %s' % counts(result['farm_states']))
+        if result['farm_state_s']:
+            print('   seconds per state: %s' % counts(result['farm_state_s']))
+    if 'travel_legs' in result:
+        print('   travel: ' + '  '.join('%s=%s' % (label, number(result.get(key, float('nan')))) for label, key in TRAVEL_ROWS))
+        for leg in result['travel_leg_list']:
+            outcome = 'ARRIVED' if leg['arrived'] else 'FAILED %s' % leg['reason']
+            mode = ('tp ' + leg['mode']) if leg['mode'] else ''
+            print('     %2d/%d %-15s -> %-15s %-6s %-40s %5d t %3d tp %2d falls' % (
+                leg['leg'], leg['of'], leg['from'], leg['to'], mode, outcome, leg['ticks'], leg['teleports'], leg['falls']))
+        pairs = {}
+        for leg in result['travel_leg_list']:
+            if leg['arrived'] and leg['mode']:
+                pairs.setdefault((leg['from'], leg['to']), {})[leg['mode']] = leg['ticks']
+        for (start, end), ticks in pairs.items():
+            if 'on' in ticks and 'off' in ticks and ticks['off'] > 0:
+                saved = ticks['off'] - ticks['on']
+                print('     shortcut %s -> %s: %d t with teleports vs %d t walking, %d t (%d%%) saved' % (
+                    start, end, ticks['on'], ticks['off'], saved, saved * 100 // ticks['off']))
+    if 'mob_spawns' in result:
+        spots = (' (%d spots)' % result['mob_spots']) if 'mob_spots' in result else ''
+        print('   ghouls%s: %s' % (spots, '  '.join('%s=%s' % (label, number(result.get(key, float('nan')))) for label, key in MOB_ROWS)))
+        print('   spawns by kind: %s; deaths by kind: %s' % (counts(result['mob_spawns_by_kind']), counts(result['mob_deaths_by_kind'])))
+        if result['mob_life_ticks_mean']:
+            print('   mean life ticks: %s; mean hits: %s' % (counts(result['mob_life_ticks_mean']), counts(result['mob_hits_mean'])))
+    for line in result.get('run_lines', []):
+        print('   RUN %s' % line)
+
+
+def hideonleaf_report(result):
+    """Hub scenario logs skip the Hideonleaf rows (all n/a there); every other log reports exactly as before."""
+    return result.get('mode') not in ('spotfarm', 'travel')
 
 
 def number(value):
@@ -195,11 +497,16 @@ def main(argv):
         return 0
     for result in results:
         print('== %s' % result['log'])
-        print('   ' + '  '.join('%s=%s' % (label, number(result.get(key, float('nan')))) for label, key in ROWS))
-        print('   plan ends: %s' % ', '.join('%s=%d' % item for item in sorted(result['plan_ends'].items(), key=lambda kv: -kv[1])))
+        if hideonleaf_report(result):
+            print('   ' + '  '.join('%s=%s' % (label, number(result.get(key, float('nan')))) for label, key in ROWS))
+            print('   plan ends: %s' % ', '.join('%s=%d' % item for item in sorted(result['plan_ends'].items(), key=lambda kv: -kv[1])))
+        print_perf(result)
+        print_hub(result)
     if len(results) > 1:
         print('== mean +- sd over %d runs' % len(results))
-        for label, key in ROWS:
+        hub_rows = [(label, key) for label, key in PERF_ROWS + FARM_ROWS + TRAVEL_ROWS + MOB_ROWS if any(key in r for r in results)]
+        rows = (ROWS if any(hideonleaf_report(r) for r in results) else []) + hub_rows
+        for label, key in rows:
             values = [r.get(key) for r in results if isinstance(r.get(key), (int, float)) and not math.isnan(r.get(key))]
             if not values:
                 continue
