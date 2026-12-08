@@ -63,7 +63,7 @@ internal class TravelPlanRequest(
 	/** Mana shown on the action bar when the plan was requested, or -1 when unknown (then mana only has its flat price). */
 	val mana: Int = -1,
 	val maxMana: Int = -1,
-	/** Estimated mana regenerated per client tick (see [de.xclipsen.ircbridge.automation.ManaTracker.regenPerTick]). */
+	/** Estimated mana regenerated per client tick (see [de.xclipsen.ircbridge.automation.ActionBarStats.manaRegenPerTick]). */
 	val manaRegenPerTick: Double = 1.0,
 	/** Mana kept back for the escape after the entry: spending into it is priced like waiting for it. */
 	val manaReserve: Int = 0,

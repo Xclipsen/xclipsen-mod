@@ -1,5 +1,6 @@
 package de.xclipsen.ircbridge.hideonleaf
 
+import de.xclipsen.ircbridge.automation.AotvItems
 import de.xclipsen.ircbridge.automation.WarpCells
 import de.xclipsen.ircbridge.automation.EtherwarpRays
 import de.xclipsen.ircbridge.ShulkerTracerRenderer
@@ -166,7 +167,7 @@ internal object HideonleafEscapeWorker {
 		val player = client.player ?: return "no player"
 		if (client.level == null) return "no world"
 		if (pending.isNotEmpty() || inFlight > 0) return "already running (${pending.size} waiting, $inFlight searching)"
-		val aotv = HideonleafItems.findAotv(player) ?: return "put an Aspect of the Void in your hotbar first (its tuning sets the ranges)"
+		val aotv = AotvItems.findAotv(player) ?: return "put an Aspect of the Void in your hotbar first (its tuning sets the ranges)"
 		val shulkers = ShulkerTracerRenderer.shulkers().filter {
 			it.isAlive && !it.isRemoved && it.distanceToSqr(player) <= PRECOMPUTE_RADIUS * PRECOMPUTE_RADIUS
 		}.take(MAX_PRECOMPUTE)

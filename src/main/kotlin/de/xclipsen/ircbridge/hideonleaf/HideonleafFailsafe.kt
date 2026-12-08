@@ -1,6 +1,8 @@
 package de.xclipsen.ircbridge.hideonleaf
 
 import de.xclipsen.ircbridge.ShulkerTracerRenderer
+import de.xclipsen.ircbridge.automation.ActionBarStats
+import de.xclipsen.ircbridge.automation.AotvItems
 import net.minecraft.client.player.LocalPlayer
 import net.minecraft.core.component.DataComponents
 import net.minecraft.core.registries.BuiltInRegistries
@@ -48,7 +50,7 @@ internal object HideonleafFailsafe {
 
 	/** Snapshots the hotbar layout and clears all counters; call on start (after the item checks passed). */
 	fun start(player: LocalPlayer, fightSlot: Int) {
-		aotvSlot = HideonleafItems.findAotv(player)?.slot ?: -1
+		aotvSlot = AotvItems.findAotv(player)?.slot ?: -1
 		fightSlotItem = itemId(player, fightSlot)
 		hotbarCheckCountdown = HOTBAR_CHECK_INTERVAL_TICKS
 		lowHealthTicks = 0
@@ -105,7 +107,7 @@ internal object HideonleafFailsafe {
 	private fun hotbarProblem(player: LocalPlayer, fightSlot: Int): String? {
 		if (--hotbarCheckCountdown > 0) return null
 		hotbarCheckCountdown = HOTBAR_CHECK_INTERVAL_TICKS
-		val aotv = HideonleafItems.findAotv(player)
+		val aotv = AotvItems.findAotv(player)
 		if (aotv == null) {
 			return trigger("hotbar", "no AOTV in the hotbar (was slot ${aotvSlot + 1})", "no Aspect of the Void in the hotbar")
 		}
@@ -131,7 +133,7 @@ internal object HideonleafFailsafe {
 
 	/** Health share from the action bar (exact SkyBlock health), else the vanilla health bar Hypixel scales to it. */
 	private fun healthFraction(player: LocalPlayer): Double {
-		val fromActionBar = HideonleafItems.healthFraction()
+		val fromActionBar = ActionBarStats.healthFraction()
 		if (fromActionBar >= 0.0) return fromActionBar
 		val max = player.maxHealth
 		return if (max > 0.0f) (player.health / max).toDouble() else 1.0
@@ -143,7 +145,7 @@ internal object HideonleafFailsafe {
 		if (lowHealthTicks < LOW_HEALTH_TICKS) return null
 		val percent = (fraction * 100.0).toInt()
 		return trigger(
-			"health", "health at $percent % for ${lowHealthTicks}t (action bar ${HideonleafItems.health}/${HideonleafItems.maxHealth}, vanilla ${player.health}/${player.maxHealth})",
+			"health", "health at $percent % for ${lowHealthTicks}t (action bar ${ActionBarStats.health}/${ActionBarStats.maxHealth}, vanilla ${player.health}/${player.maxHealth})",
 			"health is low ($percent %)",
 		)
 	}
