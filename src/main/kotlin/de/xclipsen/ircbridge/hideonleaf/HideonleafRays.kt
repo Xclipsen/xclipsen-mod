@@ -7,7 +7,9 @@ import de.xclipsen.ircbridge.automation.WarpBlocks.CLEARANCE_BLOCK
 import de.xclipsen.ircbridge.automation.WarpBlocks.ETHER_PASS
 import de.xclipsen.ircbridge.automation.WarpBlocks.NO_TARGET
 import de.xclipsen.ircbridge.automation.WarpBlocks.PASSABLE
+import de.xclipsen.ircbridge.automation.WarpBlocks.SNAG
 import de.xclipsen.ircbridge.automation.WarpBlocks.SUPPORT
+import de.xclipsen.ircbridge.automation.WarpBlocks.SWIM_LID
 import de.xclipsen.ircbridge.automation.WarpBlocks.TALL
 import de.xclipsen.ircbridge.automation.WarpBlocks.UNKNOWN
 import de.xclipsen.ircbridge.automation.WarpBlocks.WATER
@@ -100,6 +102,35 @@ internal object HideonleafRays {
 		val below = cells.flags(x, y - 1, z)
 		if ((feet or head or below) and UNKNOWN != 0) return false
 		return feet and PASSABLE != 0 && head and PASSABLE != 0 && below and SUPPORT != 0
+	}
+
+	/**
+	 * A plant without collision whose outline catches the crosshair ([WarpBlocks.SNAG]: sugar cane, tall grass, vines) fills
+	 * the feet or head cell of a stand at ([x], [y], [z]): every left click from there would hit the plant. Never a fight
+	 * stand.
+	 */
+	fun isSnagged(cells: WarpCells, x: Int, y: Int, z: Int): Boolean =
+		(cells.flags(x, y, z) or cells.flags(x, y + 1, z)) and SNAG != 0
+
+	/**
+	 * A lily pad ([SWIM_LID]) one or two cells above the feet cell (x, y, z): a body floating in water there cannot
+	 * swim up or climb out over a bank (live 18:39 at -737,118,3: the swim-out walk stalled under one forever).
+	 */
+	fun swimCapped(cells: WarpCells, x: Int, y: Int, z: Int): Boolean =
+		(cells.flags(x, y + 1, z) or cells.flags(x, y + 2, z)) and SWIM_LID != 0
+
+	/**
+	 * A lily pad ([SWIM_LID]) in a column beside (x, y, z), at the feet's level or one below: a transmission landing
+	 * there, predicted only to about half a block, may come down a block off, through the lily pad into the water.
+	 */
+	fun besideSwimLid(cells: WarpCells, x: Int, y: Int, z: Int): Boolean {
+		for (dx in -1..1) {
+			for (dz in -1..1) {
+				if (dx == 0 && dz == 0) continue
+				if ((cells.flags(x + dx, y, z + dz) or cells.flags(x + dx, y - 1, z + dz)) and SWIM_LID != 0) return true
+			}
+		}
+		return false
 	}
 
 	/**

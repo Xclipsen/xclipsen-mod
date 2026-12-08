@@ -16,6 +16,7 @@ import net.minecraft.world.level.block.BubbleColumnBlock
 import net.minecraft.world.level.block.ButtonBlock
 import net.minecraft.world.level.block.CactusBlock
 import net.minecraft.world.level.block.CampfireBlock
+import net.minecraft.world.level.block.CaveVines
 import net.minecraft.world.level.block.CartographyTableBlock
 import net.minecraft.world.level.block.ComparatorBlock
 import net.minecraft.world.level.block.CraftingTableBlock
@@ -23,10 +24,12 @@ import net.minecraft.world.level.block.DoorBlock
 import net.minecraft.world.level.block.FenceGateBlock
 import net.minecraft.world.level.block.FlowerPotBlock
 import net.minecraft.world.level.block.GrindstoneBlock
+import net.minecraft.world.level.block.HangingRootsBlock
 import net.minecraft.world.level.block.LadderBlock
 import net.minecraft.world.level.block.LeverBlock
 import net.minecraft.world.level.block.LoomBlock
 import net.minecraft.world.level.block.MagmaBlock
+import net.minecraft.world.level.block.MultifaceBlock
 import net.minecraft.world.level.block.NetherWartBlock
 import net.minecraft.world.level.block.NoteBlock
 import net.minecraft.world.level.block.PowderSnowBlock
@@ -41,16 +44,23 @@ import net.minecraft.world.level.block.SnowLayerBlock
 import net.minecraft.world.level.block.SweetBerryBushBlock
 import net.minecraft.world.level.block.TrapDoorBlock
 import net.minecraft.world.level.block.TripWireHookBlock
+import net.minecraft.world.level.block.TwistingVinesBlock
+import net.minecraft.world.level.block.TwistingVinesPlantBlock
 import net.minecraft.world.level.block.VineBlock
 import net.minecraft.world.level.block.WallBannerBlock
 import net.minecraft.world.level.block.WallSkullBlock
 import net.minecraft.world.level.block.WebBlock
+import net.minecraft.world.level.block.WeepingVinesBlock
+import net.minecraft.world.level.block.WeepingVinesPlantBlock
 import net.minecraft.world.level.block.WeightedPressurePlateBlock
 import net.minecraft.world.level.block.WitherRoseBlock
 import net.minecraft.world.level.block.piston.PistonHeadBlock
 import net.minecraft.world.level.block.state.BlockState
 import net.minecraft.world.level.block.state.properties.SlabType
 import net.minecraft.world.level.block.StairBlock
+import net.minecraft.world.level.block.SugarCaneBlock
+import net.minecraft.world.level.block.DoublePlantBlock
+import net.minecraft.world.level.block.BambooSaplingBlock
 import net.minecraft.world.level.block.StainedGlassPaneBlock
 import net.minecraft.world.level.block.SlabBlock
 import net.minecraft.world.level.block.IronBarsBlock
@@ -84,6 +94,17 @@ internal object WarpBlocks {
 	const val HARMFUL = 128
 	/** Unknown or unloaded cell; never stored in a section. */
 	const val UNKNOWN = 256
+	/**
+	 * No collision, but its outline catches the crosshair (sugar cane, tall grass and flowers, bamboo shoots, vines and
+	 * the other hanging or wall plants): a left click from a stand inside it hits the plant instead of the bullet or
+	 * shulker, and the climbable vines also hold the body.
+	 */
+	const val SNAG = 512
+	/**
+	 * A lily pad: passable for walking over it, but a body floating in the water under it cannot rise through it, and
+	 * vanilla's lift out of the water over a bank (the body moved up 0.6 must be free) collides with it.
+	 */
+	const val SWIM_LID = 1024
 	const val AIR = PASSABLE or ETHER_PASS
 	private const val MAX_IDS = 32_000
 	private const val SOLID_FALLBACK_ID = 1
@@ -148,6 +169,20 @@ internal object WarpBlocks {
 
 	fun info(state: BlockState): WarpBlockInfo = info(id(state))
 
+	/**
+	 * Plants without collision whose outline catches the crosshair at head height ([SNAG]): sugar cane, tall plants and
+	 * bamboo shoots, and the thin hanging or wall plants: vines (climbable; live 18:52 at -628,96,65 the bot stood half
+	 * in them, the crosshair on a vine), weeping and twisting vines, cave vines, glow lichen and the other multiface
+	 * blocks, hanging roots. Ladders and scaffolding have collision, so they are never a stand's feet or head cell anyway.
+	 */
+	private fun isSnag(block: net.minecraft.world.level.block.Block): Boolean =
+		block is SugarCaneBlock || block is DoublePlantBlock || block is BambooSaplingBlock || isThinPlant(block)
+
+	/** The thin hanging or wall plants of [isSnag] (without sugar cane and the tall plants), see [isSnag]. */
+	internal fun isThinPlant(block: net.minecraft.world.level.block.Block): Boolean =
+		block is VineBlock || block is WeepingVinesBlock || block is WeepingVinesPlantBlock || block is TwistingVinesBlock ||
+			block is TwistingVinesPlantBlock || block is CaveVines || block is MultifaceBlock || block is HangingRootsBlock
+
 	private fun classify(state: BlockState): WarpBlockInfo {
 		val block = state.block
 		val shape = try {
@@ -180,6 +215,8 @@ internal object WarpBlocks {
 			emptyCollision = empty,
 		)
 		if (isInteractable(block)) flags = flags or NO_TARGET
+		if (flags and PASSABLE != 0 && isSnag(block)) flags = flags or SNAG
+		if (state.`is`(Blocks.LILY_PAD)) flags = flags or SWIM_LID
 
 		// Real collision boxes: the 0.6×1.8 body test collides with carpets like the server's noBlockCollision does.
 		val boxes = when {

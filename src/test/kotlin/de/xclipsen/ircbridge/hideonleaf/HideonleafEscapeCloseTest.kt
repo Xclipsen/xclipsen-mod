@@ -14,8 +14,8 @@ import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 
 /**
- * A shulker on a small floating platform (void all around, nothing at the fight distance and no walk to it) must still
- * get an escape off the shell: the [HideonleafEscape.CLOSE] band.
+ * A shulker on a small floating platform (void all around) gets a near landing beside the shell at about Click
+ * Distance, never on a platform edge cell.
  */
 class HideonleafEscapeCloseTest {
 	private val air = WarpBlockInfo(WarpBlocks.AIR, TransmissionFlags.PASSABLE, DoubleArray(0))
@@ -29,7 +29,7 @@ class HideonleafEscapeCloseTest {
 	}
 
 	@Test
-	fun `a small floating platform falls back to a close landing off the shell`() {
+	fun `a small floating platform gets a near landing beside the shell`() {
 		val blocked = LongOpenHashSet().apply { add(BlockPos.asLong(0, FLOOR_Y + 1, 0)) }
 		val result = HideonleafEscape.find(
 			platform, 0.5, FLOOR_Y + 2.0, 0.5, EYE_HEIGHT, 0.5, FLOOR_Y + 1.5, 0.5, AOTV_RANGE, ETHER_RANGE, blocked,
@@ -37,9 +37,9 @@ class HideonleafEscapeCloseTest {
 			budget = HideonleafEscapeBudget(UNLIMITED_NANOS, UNLIMITED_NANOS, UNLIMITED_NANOS),
 		)
 		val aim = assertNotNull(result.aim, result.stats)
-		assertEquals(HideonleafEscape.CLOSE, aim.band)
+		assertTrue(aim.band in listOf(HideonleafEscape.STRICT, HideonleafEscape.WIDE, HideonleafEscape.ETHER_WIDE, HideonleafEscape.ANY), aim.band.name)
 		val distance = hypot(aim.landingX - 0.5, aim.landingZ - 0.5)
-		assertTrue(distance >= HideonleafEscape.CLOSE.minDistance && distance <= HideonleafEscape.CLOSE.maxDistance, "distance $distance")
+		assertTrue(distance >= aim.band.minDistance && distance <= HideonleafMacroOptions.clickDistance + 1.0, "distance $distance")
 		// Not on a platform edge cell (void beside it).
 		assertTrue(abs(kotlin.math.floor(aim.landingX).toInt()) < PLATFORM_RADIUS && abs(kotlin.math.floor(aim.landingZ).toInt()) < PLATFORM_RADIUS)
 	}

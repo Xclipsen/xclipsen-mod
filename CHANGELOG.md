@@ -1,5 +1,19 @@
 # Changelog
 
+## Unreleased
+
+- Hypixel now deflects a Hideonleaf bullet only with a left click, so the Hideonleaf Macro fights with left clicks only: it spams attack clicks at a random 6–8 CPS while a bullet comes at it, and only with the bullet or the shulker under the crosshair. Clicks on blocks, players, NPCs or into the air are dropped, so there is no mining and no vanilla miss delay. Hold Right-Click, Hold Distance and Fight Distance are gone.
+- New Hideonleaf Macro slider Click Distance (1.5–4 blocks, default 2): escapes land straight at Click Distance (the nearest stand up to 4 blocks away, the former far bands only as a fallback), the fight walks in to it, also while bullets fly, and steps back to it once the player is more than 0.3 blocks too close. Stands at the shulker's level or one lower are preferred, higher ones are only a fallback. Remembered escape spots from the old cache (versions 1–2) are dropped once and learned again.
+- New option Follow Bullet (off by default): the camera aims at the incoming bullet instead of the shulker.
+- In shallow water the macro no longer hops up and down forever before a teleport; it etherwarps out.
+- The Hideonleaf Macro no longer swims against a bank forever under a lily pad: it never plans a walk out of the water under one, avoids transmission landings beside lily pads, and bans any walk that stalls twice towards the same cell, so it teleports or walks out another way.
+- After entering a Hideonleaf in a walled-in pit with no escape teleport out of it, the macro walks off the shell to a stand that sees the shulker instead of fighting bobbing on top of the shell; with no such walk it gives the shulker up (its spot cools down for 90 s), and it remembers the spot so the next visit walks off at once.
+- With nothing left to target after a scout, the Hideonleaf Macro hops as soon as the shard line came instead of idling about 10 s for respawns: it waits only for a killed spot close by that is due within 3 s (without a scout as before for one due within 6 s), decides that wait once instead of sliding from one due spot to the next, and logs the empty target choice at most once a second.
+- Vines, weeping and twisting vines, cave vines, glow lichen and hanging roots now count like sugar cane: escapes, fight stands and walks never end in them (they caught the crosshair and held the body), and walks go around them when a short detour exists.
+- A fight item with a right-click ability on slot 1 no longer blocks the start; only the AOTV, bows and crossbows (shortbows), and items with a LEFT CLICK ability do.
+- Escapes, walks and fight stands never end inside sugar cane, tall plants or bamboo shoots, which caught the crosshair and swallowed every click.
+- The Hideonleaf Macro counts a deflect by the bullet turning back to the shulker after a click with no hit, not by the "throws the bullet back" line, which also follows a hit: the run summary, the chat line and the fight log show `deflects=` and `hits=` apart. The fight recorder no longer reports a returned bullet overshooting the shell as flown through the shulker, and hit dumps have their own budget, so other dumps never crowd them out.
+
 ## v1.4.5
 
 - New Hideonleaf Macro slider Fight Distance (4–9 blocks, default 6.5, before fixed at about 5.5): escapes, the walk out of a cramped spot and the step back aim for it. Farther away a held or late right-click no longer reaches a bullet that is still at the shell, which sent it straight through the shulker (the main cause of lost rallies with ping). Where a ledge stops the step back the bot stays closer; the short walk out still accepts 5–6 blocks.

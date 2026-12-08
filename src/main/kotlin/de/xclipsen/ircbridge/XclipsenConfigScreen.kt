@@ -567,9 +567,8 @@ class XclipsenConfigScreen(
 			.coerceIn(HideonleafMacroOptions.MIN_LOOK_SPEED_PERCENT, HideonleafMacroOptions.MAX_LOOK_SPEED_PERCENT)
 		candidate.hideonleafMacroLookAround = workingCopy.hideonleafMacroLookAround
 		candidate.hideonleafMacroInterceptBullets = workingCopy.hideonleafMacroInterceptBullets
-		candidate.hideonleafMacroHoldClick = workingCopy.hideonleafMacroHoldClick
-		candidate.hideonleafMacroHoldDistance = HideonleafMacroOptions.holdDistanceOf(workingCopy.hideonleafMacroHoldDistance)
-		candidate.hideonleafMacroFightDistance = HideonleafMacroOptions.fightDistanceOf(workingCopy.hideonleafMacroFightDistance)
+		candidate.hideonleafMacroFollowBullet = workingCopy.hideonleafMacroFollowBullet
+		candidate.hideonleafMacroClickDistance = HideonleafMacroOptions.clickDistanceOf(workingCopy.hideonleafMacroClickDistance)
 		candidate.hideonleafMacroMaxRuntimeMinutes = workingCopy.hideonleafMacroMaxRuntimeMinutes.coerceIn(0, HideonleafMacroOptions.MAX_RUNTIME_LIMIT_MINUTES)
 		candidate.hideonleafMacroFailsafeAlertEnabled = workingCopy.hideonleafMacroFailsafeAlertEnabled
 		candidate.hideonleafMacroFailsafeAlertSoundId = SoundCatalog.normalizeSoundId(workingCopy.hideonleafMacroFailsafeAlertSoundId)
@@ -1293,27 +1292,14 @@ class XclipsenConfigScreen(
 		)
 		drawToggleSetting(context, layout.lookAround, "Look Around", workingCopy.hideonleafMacroLookAround, mouseX, mouseY)
 		drawToggleSetting(context, layout.interceptBullets, "Intercept Bullets", workingCopy.hideonleafMacroInterceptBullets, mouseX, mouseY)
-		val holdClick = workingCopy.hideonleafMacroHoldClick
-		drawToggleSetting(context, layout.holdClick, "Hold Right-Click", holdClick, mouseX, mouseY)
+		drawToggleSetting(context, layout.followBullet, "Follow Bullet", workingCopy.hideonleafMacroFollowBullet, mouseX, mouseY)
 		drawSliderSetting(
 			context,
-			layout.holdDistance,
-			"Hold Distance",
-			workingCopy.hideonleafMacroHoldDistance.toFloat(),
-			HideonleafMacroOptions.MIN_HOLD_DISTANCE.toFloat(),
-			HideonleafMacroOptions.MAX_HOLD_DISTANCE.toFloat(),
-			mouseX,
-			mouseY,
-			enabled = holdClick,
-			format = { blocks -> String.format(Locale.ROOT, "%.1f blocks", blocks) },
-		)
-		drawSliderSetting(
-			context,
-			layout.fightDistance,
-			"Fight Distance",
-			workingCopy.hideonleafMacroFightDistance.toFloat(),
-			HideonleafMacroOptions.MIN_FIGHT_DISTANCE.toFloat(),
-			HideonleafMacroOptions.MAX_FIGHT_DISTANCE.toFloat(),
+			layout.clickDistance,
+			"Click Distance",
+			workingCopy.hideonleafMacroClickDistance.toFloat(),
+			HideonleafMacroOptions.MIN_CLICK_DISTANCE.toFloat(),
+			HideonleafMacroOptions.MAX_CLICK_DISTANCE.toFloat(),
 			mouseX,
 			mouseY,
 			format = { blocks -> String.format(Locale.ROOT, "%.1f blocks", blocks) },
@@ -2369,8 +2355,7 @@ class XclipsenConfigScreen(
 				when (row) {
 					layout.variation -> SliderDragTarget.MACRO_VARIATION
 					layout.lookSpeed -> SliderDragTarget.MACRO_LOOK_SPEED
-					layout.holdDistance -> if (workingCopy.hideonleafMacroHoldClick) SliderDragTarget.MACRO_HOLD_DISTANCE else return true
-					layout.fightDistance -> SliderDragTarget.MACRO_FIGHT_DISTANCE
+					layout.clickDistance -> SliderDragTarget.MACRO_CLICK_DISTANCE
 					layout.maxRuntime -> SliderDragTarget.MACRO_MAX_RUNTIME
 					layout.alertVolume -> if (alertEnabled) SliderDragTarget.MACRO_ALERT_VOLUME else return true
 					layout.alertPitch -> if (alertEnabled) SliderDragTarget.MACRO_ALERT_PITCH else return true
@@ -2474,17 +2459,11 @@ class XclipsenConfigScreen(
 				HideonleafMacroOptions.MAX_LOOK_SPEED_PERCENT.toFloat(),
 				MACRO_SLIDER_STEP,
 			)
-			SliderDragTarget.MACRO_HOLD_DISTANCE -> SliderKeyboardValue(
-				workingCopy.hideonleafMacroHoldDistance.toFloat(),
-				HideonleafMacroOptions.MIN_HOLD_DISTANCE.toFloat(),
-				HideonleafMacroOptions.MAX_HOLD_DISTANCE.toFloat(),
-				MACRO_HOLD_DISTANCE_STEP,
-			)
-			SliderDragTarget.MACRO_FIGHT_DISTANCE -> SliderKeyboardValue(
-				workingCopy.hideonleafMacroFightDistance.toFloat(),
-				HideonleafMacroOptions.MIN_FIGHT_DISTANCE.toFloat(),
-				HideonleafMacroOptions.MAX_FIGHT_DISTANCE.toFloat(),
-				MACRO_FIGHT_DISTANCE_STEP,
+			SliderDragTarget.MACRO_CLICK_DISTANCE -> SliderKeyboardValue(
+				workingCopy.hideonleafMacroClickDistance.toFloat(),
+				HideonleafMacroOptions.MIN_CLICK_DISTANCE.toFloat(),
+				HideonleafMacroOptions.MAX_CLICK_DISTANCE.toFloat(),
+				MACRO_CLICK_DISTANCE_STEP,
 			)
 			SliderDragTarget.MACRO_MAX_RUNTIME -> SliderKeyboardValue(
 				workingCopy.hideonleafMacroMaxRuntimeMinutes.toFloat(),
@@ -2519,7 +2498,7 @@ class XclipsenConfigScreen(
 			SliderDragTarget.DAILIES_VOLUME -> dailiesVolumeBounds(settingsContentBounds())
 			SliderDragTarget.DAILIES_PITCH -> dailiesPitchBounds(settingsContentBounds())
 			SliderDragTarget.DAILIES_HUD_LINES -> dailiesHudLinesBounds(settingsContentBounds())
-			SliderDragTarget.MACRO_VARIATION, SliderDragTarget.MACRO_LOOK_SPEED, SliderDragTarget.MACRO_HOLD_DISTANCE, SliderDragTarget.MACRO_FIGHT_DISTANCE, SliderDragTarget.MACRO_MAX_RUNTIME,
+			SliderDragTarget.MACRO_VARIATION, SliderDragTarget.MACRO_LOOK_SPEED, SliderDragTarget.MACRO_CLICK_DISTANCE, SliderDragTarget.MACRO_MAX_RUNTIME,
 			SliderDragTarget.MACRO_ALERT_VOLUME, SliderDragTarget.MACRO_ALERT_PITCH -> hideonleafMacroSliderBounds(settingsContentBounds(), target)
 		}
 		val adjusted = (value + direction * step).coerceIn(min, max)
@@ -3798,8 +3777,7 @@ class XclipsenConfigScreen(
 		val slider = when {
 			layout.variation.contains(mouseX, mouseY) -> SliderDragTarget.MACRO_VARIATION
 			layout.lookSpeed.contains(mouseX, mouseY) -> SliderDragTarget.MACRO_LOOK_SPEED
-			workingCopy.hideonleafMacroHoldClick && layout.holdDistance.contains(mouseX, mouseY) -> SliderDragTarget.MACRO_HOLD_DISTANCE
-			layout.fightDistance.contains(mouseX, mouseY) -> SliderDragTarget.MACRO_FIGHT_DISTANCE
+			layout.clickDistance.contains(mouseX, mouseY) -> SliderDragTarget.MACRO_CLICK_DISTANCE
 			layout.maxRuntime.contains(mouseX, mouseY) -> SliderDragTarget.MACRO_MAX_RUNTIME
 			alertEnabled && layout.alertVolume.contains(mouseX, mouseY) -> SliderDragTarget.MACRO_ALERT_VOLUME
 			alertEnabled && layout.alertPitch.contains(mouseX, mouseY) -> SliderDragTarget.MACRO_ALERT_PITCH
@@ -3838,7 +3816,7 @@ class XclipsenConfigScreen(
 			return true
 		}
 		val toggleRow = listOf(
-			layout.autoWarp, layout.lobbyHopping, layout.lookAround, layout.interceptBullets, layout.holdClick, layout.failsafeAlert, layout.showPath,
+			layout.autoWarp, layout.lobbyHopping, layout.lookAround, layout.interceptBullets, layout.followBullet, layout.failsafeAlert, layout.showPath,
 		)
 			.firstOrNull { it.contains(mouseX, mouseY) } ?: return false
 		readWorkingCopyFromFields(updateStatus = false)
@@ -3848,7 +3826,7 @@ class XclipsenConfigScreen(
 			layout.lobbyHopping -> config.hideonleafMacroLobbyHopping = !config.hideonleafMacroLobbyHopping
 			layout.lookAround -> config.hideonleafMacroLookAround = !config.hideonleafMacroLookAround
 			layout.interceptBullets -> config.hideonleafMacroInterceptBullets = !config.hideonleafMacroInterceptBullets
-			layout.holdClick -> config.hideonleafMacroHoldClick = !config.hideonleafMacroHoldClick
+			layout.followBullet -> config.hideonleafMacroFollowBullet = !config.hideonleafMacroFollowBullet
 			layout.failsafeAlert -> config.hideonleafMacroFailsafeAlertEnabled = !config.hideonleafMacroFailsafeAlertEnabled
 			layout.showPath -> config.hideonleafBotShowPath = !config.hideonleafBotShowPath
 		}
@@ -4034,7 +4012,7 @@ class XclipsenConfigScreen(
 			SliderDragTarget.DAILIES_VOLUME -> dailiesVolumeBounds(menu)
 			SliderDragTarget.DAILIES_PITCH -> dailiesPitchBounds(menu)
 			SliderDragTarget.DAILIES_HUD_LINES -> dailiesHudLinesBounds(menu)
-			SliderDragTarget.MACRO_VARIATION, SliderDragTarget.MACRO_LOOK_SPEED, SliderDragTarget.MACRO_HOLD_DISTANCE, SliderDragTarget.MACRO_FIGHT_DISTANCE, SliderDragTarget.MACRO_MAX_RUNTIME,
+			SliderDragTarget.MACRO_VARIATION, SliderDragTarget.MACRO_LOOK_SPEED, SliderDragTarget.MACRO_CLICK_DISTANCE, SliderDragTarget.MACRO_MAX_RUNTIME,
 			SliderDragTarget.MACRO_ALERT_VOLUME, SliderDragTarget.MACRO_ALERT_PITCH -> hideonleafMacroSliderBounds(menu, target)
 		}
 		val min = when (target) {
@@ -4063,8 +4041,7 @@ class XclipsenConfigScreen(
 			SliderDragTarget.DAILIES_HUD_LINES -> DailiesCatalog.MIN_HUD_LINES.toFloat()
 			SliderDragTarget.MACRO_VARIATION -> 0.0f
 			SliderDragTarget.MACRO_LOOK_SPEED -> HideonleafMacroOptions.MIN_LOOK_SPEED_PERCENT.toFloat()
-			SliderDragTarget.MACRO_HOLD_DISTANCE -> HideonleafMacroOptions.MIN_HOLD_DISTANCE.toFloat()
-			SliderDragTarget.MACRO_FIGHT_DISTANCE -> HideonleafMacroOptions.MIN_FIGHT_DISTANCE.toFloat()
+			SliderDragTarget.MACRO_CLICK_DISTANCE -> HideonleafMacroOptions.MIN_CLICK_DISTANCE.toFloat()
 			SliderDragTarget.MACRO_MAX_RUNTIME -> 0.0f
 			SliderDragTarget.MACRO_ALERT_VOLUME -> 0.0f
 			SliderDragTarget.MACRO_ALERT_PITCH -> 0.1f
@@ -4095,8 +4072,7 @@ class XclipsenConfigScreen(
 			SliderDragTarget.DAILIES_HUD_LINES -> DailiesCatalog.MAX_HUD_LINES.toFloat()
 			SliderDragTarget.MACRO_VARIATION -> HideonleafMacroOptions.MAX_VARIATION_PERCENT.toFloat()
 			SliderDragTarget.MACRO_LOOK_SPEED -> HideonleafMacroOptions.MAX_LOOK_SPEED_PERCENT.toFloat()
-			SliderDragTarget.MACRO_HOLD_DISTANCE -> HideonleafMacroOptions.MAX_HOLD_DISTANCE.toFloat()
-			SliderDragTarget.MACRO_FIGHT_DISTANCE -> HideonleafMacroOptions.MAX_FIGHT_DISTANCE.toFloat()
+			SliderDragTarget.MACRO_CLICK_DISTANCE -> HideonleafMacroOptions.MAX_CLICK_DISTANCE.toFloat()
 			SliderDragTarget.MACRO_MAX_RUNTIME -> HideonleafMacroOptions.MAX_RUNTIME_LIMIT_MINUTES.toFloat()
 			SliderDragTarget.MACRO_ALERT_VOLUME -> 2.0f
 			SliderDragTarget.MACRO_ALERT_PITCH -> 2.0f
@@ -4130,8 +4106,7 @@ class XclipsenConfigScreen(
 			SliderDragTarget.DAILIES_PITCH -> roundToStep(rawValue, 0.05f)
 			SliderDragTarget.DAILIES_HUD_LINES -> roundToStep(rawValue, 1.0f)
 			SliderDragTarget.MACRO_VARIATION, SliderDragTarget.MACRO_LOOK_SPEED, SliderDragTarget.MACRO_MAX_RUNTIME -> roundToStep(rawValue, MACRO_SLIDER_STEP)
-			SliderDragTarget.MACRO_HOLD_DISTANCE -> roundToStep(rawValue, MACRO_HOLD_DISTANCE_STEP)
-			SliderDragTarget.MACRO_FIGHT_DISTANCE -> roundToStep(rawValue, MACRO_FIGHT_DISTANCE_STEP)
+			SliderDragTarget.MACRO_CLICK_DISTANCE -> roundToStep(rawValue, MACRO_CLICK_DISTANCE_STEP)
 			SliderDragTarget.MACRO_ALERT_VOLUME -> roundToStep(rawValue, 0.05f)
 			SliderDragTarget.MACRO_ALERT_PITCH -> roundToStep(rawValue, 0.05f)
 		}.coerceIn(min, max)
@@ -4167,8 +4142,7 @@ class XclipsenConfigScreen(
 			SliderDragTarget.MACRO_VARIATION -> workingCopy.hideonleafMacroVariationPercent = kotlin.math.round(value).toInt()
 			SliderDragTarget.MACRO_LOOK_SPEED -> workingCopy.hideonleafMacroLookSpeedPercent = kotlin.math.round(value).toInt()
 			// Stored to one decimal: the Float step would otherwise land in the config as 1.7000000476837158.
-			SliderDragTarget.MACRO_HOLD_DISTANCE -> workingCopy.hideonleafMacroHoldDistance = kotlin.math.round(value * 10.0) / 10.0
-			SliderDragTarget.MACRO_FIGHT_DISTANCE -> workingCopy.hideonleafMacroFightDistance = kotlin.math.round(value * 10.0) / 10.0
+			SliderDragTarget.MACRO_CLICK_DISTANCE -> workingCopy.hideonleafMacroClickDistance = kotlin.math.round(value * 10.0) / 10.0
 			SliderDragTarget.MACRO_MAX_RUNTIME -> workingCopy.hideonleafMacroMaxRuntimeMinutes = kotlin.math.round(value).toInt()
 			SliderDragTarget.MACRO_ALERT_VOLUME -> workingCopy.hideonleafMacroFailsafeAlertSoundVolume = value
 			SliderDragTarget.MACRO_ALERT_PITCH -> workingCopy.hideonleafMacroFailsafeAlertSoundPitch = value
@@ -4589,10 +4563,9 @@ class XclipsenConfigScreen(
 		val lookSpeed = rowAfter(variation)
 		val lookAround = rowAfter(lookSpeed)
 		val interceptBullets = rowAfter(lookAround)
-		val holdClick = rowAfter(interceptBullets)
-		val holdDistance = rowAfter(holdClick)
-		val fightDistance = rowAfter(holdDistance)
-		val behaviourPane = pane(behaviourTop, fightDistance)
+		val followBullet = rowAfter(interceptBullets)
+		val clickDistance = rowAfter(followBullet)
+		val behaviourPane = pane(behaviourTop, clickDistance)
 
 		val safetyTop = behaviourPane.bottom + MACRO_PANE_GAP
 		val maxRuntime = firstRow(safetyTop)
@@ -4615,9 +4588,8 @@ class XclipsenConfigScreen(
 			lookSpeed = lookSpeed,
 			lookAround = lookAround,
 			interceptBullets = interceptBullets,
-			holdClick = holdClick,
-			holdDistance = holdDistance,
-			fightDistance = fightDistance,
+			followBullet = followBullet,
+			clickDistance = clickDistance,
 			maxRuntime = maxRuntime,
 			failsafeAlert = failsafeAlert,
 			alertSound = alertSound,
@@ -4633,8 +4605,7 @@ class XclipsenConfigScreen(
 		return when (target) {
 			SliderDragTarget.MACRO_VARIATION -> layout.variation
 			SliderDragTarget.MACRO_LOOK_SPEED -> layout.lookSpeed
-			SliderDragTarget.MACRO_HOLD_DISTANCE -> layout.holdDistance
-			SliderDragTarget.MACRO_FIGHT_DISTANCE -> layout.fightDistance
+			SliderDragTarget.MACRO_CLICK_DISTANCE -> layout.clickDistance
 			SliderDragTarget.MACRO_MAX_RUNTIME -> layout.maxRuntime
 			SliderDragTarget.MACRO_ALERT_VOLUME -> layout.alertVolume
 			else -> layout.alertPitch
@@ -5161,9 +5132,8 @@ class XclipsenConfigScreen(
 		val lookSpeed: Bounds,
 		val lookAround: Bounds,
 		val interceptBullets: Bounds,
-		val holdClick: Bounds,
-		val holdDistance: Bounds,
-		val fightDistance: Bounds,
+		val followBullet: Bounds,
+		val clickDistance: Bounds,
 		val maxRuntime: Bounds,
 		val failsafeAlert: Bounds,
 		val alertSound: Bounds,
@@ -5211,8 +5181,7 @@ class XclipsenConfigScreen(
 		SLAYER_ANNOUNCER_PITCH,
 		MACRO_VARIATION,
 		MACRO_LOOK_SPEED,
-		MACRO_HOLD_DISTANCE,
-		MACRO_FIGHT_DISTANCE,
+		MACRO_CLICK_DISTANCE,
 		MACRO_MAX_RUNTIME,
 		MACRO_ALERT_VOLUME,
 		MACRO_ALERT_PITCH,
@@ -5343,8 +5312,7 @@ class XclipsenConfigScreen(
 		private const val MACRO_PANE_GAP = XclipsenUiTokens.SPACING_MD
 		/** Percent and minute steps of the macro sliders; finer steps would be lost to the slider's pixel resolution. */
 		private const val MACRO_SLIDER_STEP = 5.0f
-		private const val MACRO_HOLD_DISTANCE_STEP = 0.1f
-		private const val MACRO_FIGHT_DISTANCE_STEP = 0.1f
+		private const val MACRO_CLICK_DISTANCE_STEP = 0.1f
 		private const val WORMHOLE_POPUP_HEIGHT = 190
 		private const val WORMHOLE_POPUP_WITH_DROPDOWN_HEIGHT = 305
 		private const val PURPLE_TERRACOTTA_POPUP_HEIGHT = 230

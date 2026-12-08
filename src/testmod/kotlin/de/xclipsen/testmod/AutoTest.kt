@@ -143,10 +143,10 @@ object AutoTest {
 	private const val JITTER_TICKS = 1
 	/** Macro variation for the run (`-Dxclipsen.autotest.variation=0..1`, e.g. 0 for the unvaried bot); unset keeps the default. */
 	private val VARIATION = System.getProperty("xclipsen.autotest.variation")?.toFloatOrNull()?.takeIf { !it.isNaN() }?.coerceIn(0.0f, 1.0f)
-	/** `-Dxclipsen.autotest.holdClick=<blocks>`: Hold Right-Click on, held from this many blocks from the shulker (0 = off). */
-	private val HOLD_DISTANCE = System.getProperty("xclipsen.autotest.holdClick")?.toDoubleOrNull()?.takeIf { it.isFinite() && it > 0.0 }
-	/** `-Dxclipsen.autotest.fightDistance=<blocks>`: Fight Distance for this run (default: the config's). */
-	private val FIGHT_DISTANCE = System.getProperty("xclipsen.autotest.fightDistance")?.toDoubleOrNull()?.takeIf { it.isFinite() }
+	/** `-Dxclipsen.autotest.followBullet=true|false`: Follow Bullet for this run (default: the config's). */
+	private val FOLLOW_BULLET = System.getProperty("xclipsen.autotest.followBullet")?.toBooleanStrictOrNull()
+	/** `-Dxclipsen.autotest.clickDistance=<blocks>`: Click Distance for this run (default: the config's). */
+	private val CLICK_DISTANCE = System.getProperty("xclipsen.autotest.clickDistance")?.toDoubleOrNull()?.takeIf { it.isFinite() }
 
 	/**
 	 * `-Dxclipsen.autotest.startAt=x,y,z` puts the player there before the bot first starts (a scenario, e.g. above a
@@ -173,20 +173,15 @@ object AutoTest {
 		// The bot only runs with its module on; the shared run/ config may have it off (or be fresh), the test needs it on.
 		HideonleafMacroOptions.moduleEnabled = true
 		VARIATION?.let { HideonleafMacroOptions.variation = it }
-		HOLD_DISTANCE?.let {
-			HideonleafMacroOptions.holdClick = true
-			HideonleafMacroOptions.holdDistance = HideonleafMacroOptions.holdDistanceOf(it)
-			XclipsenIrcBridgeClient.instance?.config()?.let { config ->
-				config.hideonleafMacroHoldClick = true
-				config.hideonleafMacroHoldDistance = HideonleafMacroOptions.holdDistance
-			}
-			LOGGER.info("[AutoTest] Hold Right-Click on, Hold Distance {}", HideonleafMacroOptions.holdDistance)
+		FOLLOW_BULLET?.let {
+			HideonleafMacroOptions.followBullet = it
+			XclipsenIrcBridgeClient.instance?.config()?.hideonleafMacroFollowBullet = it
 		}
-		FIGHT_DISTANCE?.let {
-			HideonleafMacroOptions.fightDistance = HideonleafMacroOptions.fightDistanceOf(it)
-			XclipsenIrcBridgeClient.instance?.config()?.hideonleafMacroFightDistance = HideonleafMacroOptions.fightDistance
+		CLICK_DISTANCE?.let {
+			HideonleafMacroOptions.clickDistance = HideonleafMacroOptions.clickDistanceOf(it)
+			XclipsenIrcBridgeClient.instance?.config()?.hideonleafMacroClickDistance = HideonleafMacroOptions.clickDistance
 		}
-		LOGGER.info("[AutoTest] Fight Distance {}", HideonleafMacroOptions.fightDistance)
+		LOGGER.info("[AutoTest] Click Distance {}, Follow Bullet {}", HideonleafMacroOptions.clickDistance, HideonleafMacroOptions.followBullet)
 		// A fresh run directory (scripts/sim-autotest.sh) has the modules off; enabled for this session only, not saved.
 		XclipsenIrcBridgeClient.instance?.config()?.let { config ->
 			if (!config.hideonleafHelperEnabled || !config.hideonleafMacroEnabled || !HideonleafMacroOptions.moduleEnabled) {

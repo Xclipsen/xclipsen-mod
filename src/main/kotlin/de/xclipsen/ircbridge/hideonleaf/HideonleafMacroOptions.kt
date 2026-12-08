@@ -41,28 +41,21 @@ object HideonleafMacroOptions {
 	var interceptBullets = true
 
 	/**
-	 * Hold the use key for the whole engagement instead of single clicks: vanilla uses the held item at once and again
-	 * every 4 ticks while it stays down, so no bullet slips through between two clicks. It starts once the first bullet
-	 * is [holdDistance] from the shulker ([HideonleafBulletHold]).
+	 * Blocks (horizontal) from the shulker the fight is fought from, and the least it keeps: escapes land there (any stand
+	 * up to 4 blocks when nothing is free at it), the fight walks in to it, also while bullets come, and steps back to it
+	 * from any closer stand. Hypixel deflects a bullet only with a left click now, and it no longer sends a bullet clicked
+	 * at the shell through the shulker, so the bot stands close and spams left clicks ([HideonleafBulletAttack]). Default 3
+	 * (la, 2026-12-08): bullets first seen within 2.8 blocks hit 7 of 8 times, from 3 blocks 1 of 17.
 	 */
 	@Volatile
-	var holdClick = false
+	var clickDistance = DEFAULT_CLICK_DISTANCE
 
 	/**
-	 * With [holdClick]: blocks from the shulker centre the engagement's first bullet must have flown before the hold
-	 * starts. Held right from the throw, the first use would hit the bullet still at the shell and send it through.
+	 * While a bullet comes at us, the camera follows the bullet itself so the left click lands on it. Off (the default,
+	 * la 2026-12-08: the bullets need not be followed), the camera stays on the shulker and the clicks hit the shulker.
 	 */
 	@Volatile
-	var holdDistance = DEFAULT_HOLD_DISTANCE
-
-	/**
-	 * Horizontal blocks from the shulker the fight is fought from: escape landings and walks aim for it, and the fight
-	 * steps back to it from closer. Farther keeps the bullet out of click reach while it is still at the shell (a use
-	 * then, e.g. a held one arriving with ping right after a re-throw, sends it through the shulker); each rally takes
-	 * a little longer.
-	 */
-	@Volatile
-	var fightDistance = DEFAULT_FIGHT_DISTANCE
+	var followBullet = false
 
 	/** Stop the macro after this many minutes; 0 runs until it is stopped. */
 	@Volatile
@@ -85,12 +78,9 @@ object HideonleafMacroOptions {
 
 	const val DEFAULT_VARIATION = 0.5f
 	const val DEFAULT_LOOK_SPEED = 1.0f
-	const val DEFAULT_HOLD_DISTANCE = 1.5
-	const val MIN_HOLD_DISTANCE = 0.5
-	const val MAX_HOLD_DISTANCE = 4.0
-	const val DEFAULT_FIGHT_DISTANCE = 6.5
-	const val MIN_FIGHT_DISTANCE = 4.0
-	const val MAX_FIGHT_DISTANCE = 9.0
+	const val DEFAULT_CLICK_DISTANCE = 3.0
+	const val MIN_CLICK_DISTANCE = 1.5
+	const val MAX_CLICK_DISTANCE = 4.0
 	const val DEFAULT_FAILSAFE_SOUND_ID = "minecraft:block.anvil.land"
 
 	/** Ranges of the module's sliders, which the config stores as whole percent and minutes. */
@@ -108,9 +98,8 @@ object HideonleafMacroOptions {
 		lookSpeed = lookSpeedFromPercent(config.hideonleafMacroLookSpeedPercent)
 		lookAround = config.hideonleafMacroLookAround
 		interceptBullets = config.hideonleafMacroInterceptBullets
-		holdClick = config.hideonleafMacroHoldClick
-		holdDistance = holdDistanceOf(config.hideonleafMacroHoldDistance)
-		fightDistance = fightDistanceOf(config.hideonleafMacroFightDistance)
+		clickDistance = clickDistanceOf(config.hideonleafMacroClickDistance)
+		followBullet = config.hideonleafMacroFollowBullet
 		maxRuntimeMinutes = config.hideonleafMacroMaxRuntimeMinutes.coerceIn(0, MAX_RUNTIME_LIMIT_MINUTES)
 		failsafeAlert = config.hideonleafMacroFailsafeAlertEnabled
 		failsafeSoundId = config.hideonleafMacroFailsafeAlertSoundId
@@ -125,13 +114,9 @@ object HideonleafMacroOptions {
 	fun lookSpeedFromPercent(percent: Int): Float =
 		percent.coerceIn(MIN_LOOK_SPEED_PERCENT, MAX_LOOK_SPEED_PERCENT) / 100f
 
-	/** Hold Distance as stored in the config, within [MIN_HOLD_DISTANCE]..[MAX_HOLD_DISTANCE] (the default when not finite). */
-	fun holdDistanceOf(blocks: Double): Double =
-		blocks.takeIf(Double::isFinite)?.coerceIn(MIN_HOLD_DISTANCE, MAX_HOLD_DISTANCE) ?: DEFAULT_HOLD_DISTANCE
-
-	/** Fight Distance as stored in the config, within [MIN_FIGHT_DISTANCE]..[MAX_FIGHT_DISTANCE] (the default when not finite). */
-	fun fightDistanceOf(blocks: Double): Double =
-		blocks.takeIf(Double::isFinite)?.coerceIn(MIN_FIGHT_DISTANCE, MAX_FIGHT_DISTANCE) ?: DEFAULT_FIGHT_DISTANCE
+	/** Click Distance as stored in the config, within [MIN_CLICK_DISTANCE]..[MAX_CLICK_DISTANCE] (the default when not finite). */
+	fun clickDistanceOf(blocks: Double): Double =
+		blocks.takeIf(Double::isFinite)?.coerceIn(MIN_CLICK_DISTANCE, MAX_CLICK_DISTANCE) ?: DEFAULT_CLICK_DISTANCE
 
 	/** Plays the configured failsafe sound unless Failsafe Alert is off. Call it on the client thread. */
 	fun playFailsafeAlert() {

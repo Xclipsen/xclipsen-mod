@@ -4,6 +4,7 @@ import de.xclipsen.ircbridge.automation.WarpBlocks
 import de.xclipsen.ircbridge.automation.WarpCells
 import de.xclipsen.ircbridge.BridgeConfig
 import net.minecraft.core.BlockPos
+import kotlin.math.sqrt
 import java.util.UUID
 
 /**
@@ -206,6 +207,22 @@ internal object HideonleafTargets {
 			if (best == null || eta < best) best = eta
 		}
 		return best
+	}
+
+	/**
+	 * The expected respawns of the spots killed in this lobby ([HideonleafRespawnWait.Due]: ms from [nowMs], negative
+	 * when overdue, and the horizontal distance from the player); empty while no respawn delay was observed.
+	 */
+	fun respawnDues(nowMs: Long, playerX: Double, playerZ: Double): List<HideonleafRespawnWait.Due> {
+		if (respawnDelayMs < 0L) return emptyList()
+		val result = ArrayList<HideonleafRespawnWait.Due>()
+		for ((key, spot) in spots) {
+			if (spot.killedMs <= 0L) continue
+			val dx = BlockPos.getX(key) + 0.5 - playerX
+			val dz = BlockPos.getZ(key) + 0.5 - playerZ
+			result += HideonleafRespawnWait.Due(spot.killedMs + respawnDelayMs - nowMs, sqrt(dx * dx + dz * dz))
+		}
+		return result
 	}
 
 	fun spotStatus(nowMs: Long): String {

@@ -16,8 +16,8 @@ import kotlin.math.sqrt
 
 /**
  * Rules an escape landing must meet: feet [minDistance]..[maxDistance] blocks horizontally from the shulker centre,
- * standing at most [maxRise] cells above the shulker cell floor, and (when [needsSight]) a standing eye that sees the
- * shulker centre.
+ * standing at most [maxRise] cells above the shulker cell floor, and (when [needsSight]) the shulker centre in sight
+ * from the landing or from the good stand walked to after it.
  */
 internal class HideonleafEscapeBand(
 	val name: String,
@@ -25,16 +25,16 @@ internal class HideonleafEscapeBand(
 	private val baseMaxDistance: Double,
 	val maxRise: Int,
 	val needsSight: Boolean,
-	/** Landing closer than the fight band: it only qualifies when a short walk ([HideonleafEscape.walkPath]) reaches the band. */
+	/** The landing only qualifies with a short walk ([HideonleafEscape.walkPath]) to a good fight stand. */
 	val walkOut: Boolean = false,
 	/** Deepest standing cell below the shulker cell floor, and the longest fall after a transmission landing. */
 	val maxDrop: Int = 6,
 	val maxFall: Int = 3,
-	/** The farthest landing grows with Fight Distance: at least [HideonleafMacroOptions.fightDistance] + 1. */
+	/** A near band: its farthest landing grows with Click Distance, at least [HideonleafMacroOptions.clickDistance] + 0.5. */
 	private val growsWithFight: Boolean = false,
 ) {
 	val maxDistance: Double
-		get() = if (growsWithFight) maxOf(baseMaxDistance, HideonleafMacroOptions.fightDistance + 1.0) else baseMaxDistance
+		get() = if (growsWithFight) maxOf(baseMaxDistance, HideonleafMacroOptions.clickDistance + 0.5) else baseMaxDistance
 }
 
 /** kind is AOTV or ETHER; target is the etherwarp target block for ETHER, else EtherwarpRays.NONE. Landing = predicted feet position. */
@@ -75,28 +75,31 @@ internal class HideonleafEscapeBudget(val gridNanos: Long, val totalNanos: Long,
 internal class HideonleafEscapeCheck(val aim: HideonleafEscapeAim, val score: Double, val robust: Int, val moved: Boolean, val nudge: Float)
 
 /**
- * Escape teleport out of a Hideonleaf's cell, tried band by band until one works:
- * 1. [STRICT]: 3.3–6.5 blocks (at least Fight Distance + 1), same level or lower, line of sight (a close fight position: every block farther adds about
- *    10 ticks per bullet round trip), instant transmission first, then etherwarp;
- * 2. [WIDE]: 3.2–8 blocks and up to one cell higher (instant transmission), then [ETHER_WIDE]: an etherwarp 3.3–9 blocks;
- * 3. [ANY]: 3.2–10 blocks, up to one cell higher, no line of sight (instant transmission);
- * 4. [WALK]: a closer landing (1.2–3.3 blocks) from which a short dry walk (a few cells, around corners, one step down
- *    allowed) reaches a fight spot; the fight walks it first (instant transmission, after a far [ANY] etherwarp also by
- *    etherwarp);
+ * Escape teleport out of a Hideonleaf's cell, tried band by band until one works, then a short walk to a good fight
+ * stand (la, 2026-12-08: "teleport away from the shulker, up or down does not matter, then walk to a good spot"). The
+ * landing only has to be safe (ground, no fall, at least [MIN_LANDING_DISTANCE] out, never the feet's own column); a
+ * good stand ([goodStand]: at least Click Distance, default 3, dry ground of any kind at any height, no drop or snag
+ * beside it, not a shaft, the shulker in sight) is taken at the landing itself or a few cells' walk away ([walkPath]),
+ * and only when neither exists does a landing count with its flaws. Bands, in order (all take any height up to
+ * [MAX_RISE] above and their drop limit below):
+ * 1. [STRICT], [WIDE]: near (up to [NEAR_MAX_DISTANCE], 4 blocks; more with a Click Distance beyond 3.5), the shulker
+ *    in sight from the landing or the walked stand; instant transmission, then etherwarp ([ETHER_WIDE]);
+ * 2. [ANY]: near, no line of sight needed (instant transmission);
+ * 3. [WALK]: a landing (1.5–3.3 blocks) only with a walk to a good stand;
+ * 4. [FAR] and [ETHER_FAR]: 3.2–10 blocks by instant transmission (no line of sight needed) or 3.3–9 by etherwarp;
  * 5. [LOW]: 3–10 blocks and up to 12 below the shulker floor (a transmission may fall up to 10), for a small ledge or
  *    platform with nothing in reach at its own height;
- * 6. [CLOSE]: 2–3.3 blocks, up to one cell higher, line of sight, no walk: a cramped spot (a shell in a pit on a small
- *    floating cap, walls and void around it) with no fight spot in walking reach. Closer than the fight distance, but
- *    off the shell instead of on it; the fight then backs off sneaking as far as the ground allows. Only when nothing
- *    at all qualifies is there no escape.
+ * 6. [CLOSE]: 2–3.3 blocks, line of sight (kept for remembered escapes). Only when nothing at all qualifies is there
+ *    no escape.
  *
  * The instant-transmission grid (32 yaws × 14 pitches, the yaws next to the current look first) is predicted once per
- * search and scored per band. Candidates score by distance to [IDEAL_DISTANCE] (a close fight position keeps every
- * bullet round trip short; landings beyond [CLOSE_MAX_DISTANCE] pay [FAR_COST] per block extra, so a farther landing
- * only wins when nothing close works), height change, fall, cliff-edge neighbours and rotation from the current look.
+ * search and scored per band: a good stand by its distance to [IDEAL_DISTANCE], a walked one by its walk, a flawed one
+ * by [BAD_STAND_COST], distance, closeness below Click Distance, cliff edges, sight and walls; plus fall and rotation
+ * from the current look.
  * Landings in water or beside a void gap never qualify. The best few are checked for robustness: a ±2° yaw or pitch
  * neighbour without a landing, or one that would not settle within a few blocks above the shulker floor's drop limit
- * (a fall), rejects the aim outright; neighbours that merely leave the band pay per failing neighbour, so a tiny aim
+ * (a fall), rejects the aim outright, and so does an aim (or neighbour) whose teleport would fall if it went one step
+ * past a ledge edge (Hypixel does not always stop on the close floor, see [HideonleafAotv]); neighbours that merely leave the band pay per failing neighbour, so a tiny aim
  * error cannot turn the escape into a full-range teleport. [find] runs on the escape worker thread against a block
  * snapshot under one [HideonleafEscapeBudget]: the grid stops after its grid budget (a fixed order keeps repeated
  * searches from the same spot consistent) and everything after it (band scoring, robustness checks, etherwarp scans and
@@ -104,23 +107,41 @@ internal class HideonleafEscapeCheck(val aim: HideonleafEscapeAim, val score: Do
  * its robustness check. [revalidate] re-checks a remembered escape cheaply on the client thread.
  */
 internal object HideonleafEscape {
-	val STRICT = HideonleafEscapeBand("strict", 3.3, 6.5, 0, true, growsWithFight = true)
-	val WIDE = HideonleafEscapeBand("wide", 3.2, 8.0, 1, true)
-	val ETHER_WIDE = HideonleafEscapeBand("ether-wide", 3.3, 9.0, 1, true)
-	val ANY = HideonleafEscapeBand("any", 3.2, 10.0, 1, false)
-	val WALK = HideonleafEscapeBand("walk", 1.2, 3.3, 1, false, walkOut = true)
+	/**
+	 * Nearest landing (horizontally from the shulker) any band accepts, and the distance from which the bot counts an
+	 * escape as landed at all (closer is "still at the shell" and retried). Both must agree: a diagonal neighbour of the
+	 * shulker cell (1.41) was picked and reached, then taken for a failed escape, and the retries aimed at the bot's own
+	 * feet ("There are blocks in the way!", no teleport, hit at the shell).
+	 */
+	const val MIN_LANDING_DISTANCE = 1.5
+
+	val STRICT = HideonleafEscapeBand("strict", NEAR_MIN_DISTANCE, NEAR_MAX_DISTANCE, MAX_RISE, true, growsWithFight = true)
+	val WIDE = HideonleafEscapeBand("wide", NEAR_MIN_DISTANCE, NEAR_MAX_DISTANCE, MAX_RISE, true, growsWithFight = true)
+	val ETHER_WIDE = HideonleafEscapeBand("ether-wide", NEAR_MIN_DISTANCE, NEAR_MAX_DISTANCE, MAX_RISE, true, growsWithFight = true)
+	val ANY = HideonleafEscapeBand("any", NEAR_MIN_DISTANCE, NEAR_MAX_DISTANCE, MAX_RISE, false, growsWithFight = true)
+	val WALK = HideonleafEscapeBand("walk", MIN_LANDING_DISTANCE, 3.3, MAX_RISE, false, walkOut = true)
+	/** Fallback when nothing near qualifies: the former wide bands; the fight walks in from there. */
+	val FAR = HideonleafEscapeBand("far", 3.2, 10.0, MAX_RISE, false)
+	val ETHER_FAR = HideonleafEscapeBand("ether-far", 3.3, 9.0, MAX_RISE, true)
 	/** Far below (a small ledge or platform with nothing else around): the user fights from lower ground just as well. */
-	val LOW = HideonleafEscapeBand("low", 3.0, 10.0, 1, false, maxDrop = LOW_MAX_DROP, maxFall = LOW_MAX_FALL)
+	val LOW = HideonleafEscapeBand("low", 3.0, 10.0, MAX_RISE, false, maxDrop = LOW_MAX_DROP, maxFall = LOW_MAX_FALL)
 	/**
 	 * Last resort before fighting on the shell: a close landing in sight, when no band above qualifies and no walk
 	 * reaches the fight distance. Standing on the open shell the player is pushed, pinned and hit at point blank.
 	 */
-	val CLOSE = HideonleafEscapeBand("close", CLOSE_MIN_DISTANCE, 3.3, 1, true)
+	val CLOSE = HideonleafEscapeBand("close", CLOSE_MIN_DISTANCE, 3.3, MAX_RISE, true)
 
 	/** All bands, in the order [find] tries them; the index ranks remembered escapes too. */
-	val BANDS: List<HideonleafEscapeBand> = listOf(STRICT, WIDE, ETHER_WIDE, ANY, WALK, LOW, CLOSE)
+	val BANDS: List<HideonleafEscapeBand> = listOf(STRICT, WIDE, ETHER_WIDE, ANY, WALK, FAR, ETHER_FAR, LOW, CLOSE)
 
 	fun bandByName(name: String?): HideonleafEscapeBand? = BANDS.firstOrNull { it.name == name }
+
+	/**
+	 * The transmission landing lies in the feet's own column: no teleport at all (Hypixel answers "There are blocks in
+	 * the way!"), so it is never an escape, whatever its distance from the shulker.
+	 */
+	fun landsAtFeet(landing: DoubleArray, feetX: Double, feetZ: Double): Boolean =
+		floor(landing[0]).toInt() == floor(feetX).toInt() && floor(landing[2]).toInt() == floor(feetZ).toInt()
 
 	/**
 	 * Debug notes of one search: why landings were rejected (see [REJECT_NAMES], summarised in the result's stats when
@@ -130,6 +151,8 @@ internal object HideonleafEscape {
 	private class Notes {
 		val rejects = IntArray(R_COUNT)
 		val walkFails = LinkedHashMap<Long, String>()
+		/** [cachedWalk] results per standing cell (null: no walk reaches a good stand). */
+		val walks = HashMap<Long, LongArray?>()
 	}
 
 	private fun reject(notes: Notes?, reason: Int): Double {
@@ -264,43 +287,112 @@ internal object HideonleafEscape {
 		// A wet landing makes the player swim (the fight then runs underwater); a void gap beside it can swallow the
 		// player on a small landing error. Deep cliff edges only pay, so they win only when nothing else qualifies.
 		if (!HideonleafRays.isDry(cells, bx, standY, bz)) return reject(notes, R_WET)
+		// Sugar cane or tall grass at the feet or head catches every left click (it hits the plant).
+		if (HideonleafRays.isSnagged(cells, bx, standY, bz)) return reject(notes, R_SNAG)
 		val edges = HideonleafRays.edgeColumns(cells, bx, standY, bz, EDGE_DEPTH, VOID_DEPTH)
 		if (edges == HideonleafRays.VOID_EDGE) return reject(notes, R_VOID_EDGE)
 		val eyeY = HideonleafRays.feetY(cells, bx, standY, bz) + EtherwarpRays.STAND_EYE_HEIGHT
 		val sight = HideonleafRays.lineOfSight(cells, x, eyeY, z, shulkerX, shulkerY, shulkerZ)
-		if (band.needsSight && !sight) return reject(notes, R_NO_SIGHT)
-		var walk = 0.0
-		if (band.walkOut) {
-			val path = walkPath(cells, bx, standY, bz, shulkerX, shulkerZ, blocked)
-			if (path == null) {
-				val key = BlockPos.asLong(bx, standY, bz)
-				if (notes != null && notes.walkFails.size < MAX_WALK_FAIL_NOTES && key !in notes.walkFails) notes.walkFails[key] = ""
-				return reject(notes, R_NO_WALK)
-			}
-			walk = pathLength(bx, bz, path) + (standY - BlockPos.getY(path[path.size - 1])) * WALK_STEP_DOWN_COST
+		// The landing only has to be safe: a good fight stand right there wins, else one a short walk away, else the
+		// landing itself pays for every flaw (the fight then steps back from it or fights there).
+		val good = sight && goodStand(cells, bx, standY, bz, shulkerX, shulkerY, shulkerZ)
+		val walk = if (good) null else cachedWalk(cells, bx, standY, bz, shulkerX, shulkerY, shulkerZ, blocked, notes)
+		if (band.walkOut && walk == null) {
+			val key = BlockPos.asLong(bx, standY, bz)
+			if (notes != null && notes.walkFails.size < MAX_WALK_FAIL_NOTES && key !in notes.walkFails) notes.walkFails[key] = ""
+			return reject(notes, R_NO_WALK)
 		}
+		if (band.needsSight && !sight && walk == null) return reject(notes, R_NO_SIGHT)
+		val fall = (by - standY) * FALL_COST
 		val far = if (horizontal > CLOSE_MAX_DISTANCE) (horizontal - CLOSE_MAX_DISTANCE) * FAR_COST else 0.0
-		return abs(horizontal - IDEAL_DISTANCE) + far + heightCost(rise) +
-			(by - standY) * FALL_COST + edges * EDGE_COST + (if (sight) 0.0 else NO_SIGHT_COST) +
-			if (band.walkOut) WALK_BASE_COST + walk * WALK_COST else 0.0
+		if (good) return abs(horizontal - IDEAL_DISTANCE) + far + fall
+		if (walk != null) {
+			val length = pathLength(bx, bz, walk) + (standY - BlockPos.getY(walk[walk.size - 1])) * WALK_STEP_DOWN_COST
+			return WALK_BASE_COST + length * WALK_COST + fall
+		}
+		// Click Distance is a minimum: a closer stand makes the fight step back first (and a ledge may stop it there).
+		val under = if (horizontal < IDEAL_DISTANCE) (IDEAL_DISTANCE - horizontal) * UNDER_COST else 0.0
+		val shaft = (closedSides(cells, bx, standY, bz) - MAX_CLOSED_SIDES).coerceAtLeast(0) * SHAFT_COST
+		return BAD_STAND_COST + abs(horizontal - IDEAL_DISTANCE) + far + under + fall + edges * EDGE_COST +
+			(if (sight) 0.0 else NO_SIGHT_COST) + shaft
 	}
 
 	/**
-	 * Height part of a landing score: a stand [PREFERRED_RISE] (one cell below the shulker floor, eyes about level with
-	 * the shulker) is free, the shulker's own level pays [LEVEL_COST], every cell higher [RISE_COST] more and every cell
-	 * deeper than the preferred one [LOWER_COST]. Only a preference: the band limits and safety checks decide what qualifies.
+	 * A good fight stand for feet cell ([x], [y], [z]): [WALK_GOAL_MIN]..[WALK_GOAL_MAX] from the shulker (Click
+	 * Distance is a minimum), dry ground of any kind (leaves too) at any height, no plant at the feet or head that
+	 * catches the left clicks, no drop deeper than [WALK_EDGE_DEPTH] beside it, not walled in on more than
+	 * [MAX_CLOSED_SIDES] sides (a 1×1 shaft or a dead end), and the standing eye sees the shulker.
 	 */
-	private fun heightCost(rise: Int): Double = when {
-		rise > 0 -> LEVEL_COST + rise * RISE_COST
-		rise == 0 -> LEVEL_COST
-		else -> (PREFERRED_RISE - rise).coerceAtLeast(0) * LOWER_COST
+	private fun goodStand(cells: WarpCells, x: Int, y: Int, z: Int, shulkerX: Double, shulkerY: Double, shulkerZ: Double): Boolean {
+		val dx = x + 0.5 - shulkerX
+		val dz = z + 0.5 - shulkerZ
+		val distance = sqrt(dx * dx + dz * dz)
+		if (distance !in WALK_GOAL_MIN..WALK_GOAL_MAX) return false
+		if (!walkable(cells, x, y, z) || HideonleafRays.isSnagged(cells, x, y, z)) return false
+		if (HideonleafRays.edgeColumns(cells, x, y, z, WALK_EDGE_DEPTH, VOID_DEPTH) != 0) return false
+		if (closedSides(cells, x, y, z) > MAX_CLOSED_SIDES) return false
+		val eyeY = HideonleafRays.feetY(cells, x, y, z) + EtherwarpRays.STAND_EYE_HEIGHT
+		return HideonleafRays.lineOfSight(cells, x + 0.5, eyeY, z + 0.5, shulkerX, shulkerY, shulkerZ)
+	}
+
+	/** The four sides of feet cell ([x], [y], [z]) a body cannot pass through at feet or head height. */
+	private fun closedSides(cells: WarpCells, x: Int, y: Int, z: Int): Int {
+		var closed = 0
+		if (!passable(cells, x + 1, y, z)) closed++
+		if (!passable(cells, x - 1, y, z)) closed++
+		if (!passable(cells, x, y, z + 1)) closed++
+		if (!passable(cells, x, y, z - 1)) closed++
+		return closed
+	}
+
+	/** [walkPath] memoised per standing cell for one search ([Notes]); the grid has many landings in the same few cells. */
+	private fun cachedWalk(
+		cells: WarpCells,
+		x: Int,
+		y: Int,
+		z: Int,
+		shulkerX: Double,
+		shulkerY: Double,
+		shulkerZ: Double,
+		blocked: LongOpenHashSet,
+		notes: Notes?,
+	): LongArray? {
+		val key = BlockPos.asLong(x, y, z)
+		if (notes != null && notes.walks.containsKey(key)) return notes.walks[key]
+		val path = walkPath(cells, x, y, z, shulkerX, shulkerY, shulkerZ, blocked)
+		notes?.walks?.put(key, path)
+		return path
+	}
+
+	/**
+	 * The walk from the stand under [landing] to a good fight stand ([goodStand]) when the stand itself is none, or
+	 * null (a good stand already, no walk reaches one, or the landing does not settle within [maxFall]).
+	 */
+	fun fightWalk(
+		cells: WarpCells,
+		landing: DoubleArray,
+		shulkerX: Double,
+		shulkerY: Double,
+		shulkerZ: Double,
+		maxFall: Int,
+		blocked: LongOpenHashSet,
+	): LongArray? {
+		val bx = floor(landing[0]).toInt()
+		val bz = floor(landing[2]).toInt()
+		val standY = HideonleafRays.settle(cells, bx, floor(landing[1] + 1.0E-6).toInt(), bz, maxFall) ?: return null
+		val eyeY = HideonleafRays.feetY(cells, bx, standY, bz) + EtherwarpRays.STAND_EYE_HEIGHT
+		if (HideonleafRays.lineOfSight(cells, landing[0], eyeY, landing[2], shulkerX, shulkerY, shulkerZ) &&
+			goodStand(cells, bx, standY, bz, shulkerX, shulkerY, shulkerZ)
+		) {
+			return null
+		}
+		return walkPath(cells, bx, standY, bz, shulkerX, shulkerY, shulkerZ, blocked)
 	}
 
 	/**
 	 * Shortest walk (8-neighbour cells, diagonals only past two walkable sides, at most [WALK_MAX_CELLS] cells and one
-	 * step down) from the landing cell ([x], [standY], [z]) to a fight spot: a dry cell whose centre lies
-	 * [WALK_GOAL_MIN]..[WALK_GOAL_MAX] from the shulker and not beside a void gap. Returns the cells after the landing,
-	 * the fight spot last, or null. A few hundred cell lookups at most.
+	 * step down) from the landing cell ([x], [standY], [z]) to a good fight stand ([goodStand]). Returns the cells after
+	 * the landing, the fight spot last, or null. A few hundred cell lookups at most.
 	 */
 	fun walkPath(
 		cells: WarpCells,
@@ -308,8 +400,24 @@ internal object HideonleafEscape {
 		standY: Int,
 		z: Int,
 		shulkerX: Double,
+		shulkerY: Double,
 		shulkerZ: Double,
 		blocked: LongOpenHashSet,
+	): LongArray? =
+		// Around sugar cane, tall plants and vines when that reaches a good stand too; through them only otherwise.
+		walkPath(cells, x, standY, z, shulkerX, shulkerY, shulkerZ, blocked, avoidSnag = true)
+			?: walkPath(cells, x, standY, z, shulkerX, shulkerY, shulkerZ, blocked, avoidSnag = false)
+
+	private fun walkPath(
+		cells: WarpCells,
+		x: Int,
+		standY: Int,
+		z: Int,
+		shulkerX: Double,
+		shulkerY: Double,
+		shulkerZ: Double,
+		blocked: LongOpenHashSet,
+		avoidSnag: Boolean,
 	): LongArray? {
 		val start = BlockPos.asLong(x, standY, z)
 		val parent = HashMap<Long, Long>()
@@ -324,11 +432,8 @@ internal object HideonleafEscape {
 			val ny = BlockPos.getY(node)
 			val nz = BlockPos.getZ(node)
 			if (node != start) {
-				val dx = nx + 0.5 - shulkerX
-				val dz = nz + 0.5 - shulkerZ
-				val distance = sqrt(dx * dx + dz * dz)
-				// The fight spot must not border a drop: the walk may coast a little past it.
-				if (distance in WALK_GOAL_MIN..WALK_GOAL_MAX && HideonleafRays.edgeColumns(cells, nx, ny, nz, WALK_EDGE_DEPTH, VOID_DEPTH) == 0) {
+				// The fight spot must not border a drop either: the walk may coast a little past it.
+				if (goodStand(cells, nx, ny, nz, shulkerX, shulkerY, shulkerZ)) {
 					val path = ArrayList<Long>()
 					var at = node
 					while (at != start) {
@@ -336,26 +441,14 @@ internal object HideonleafEscape {
 						at = parent.getValue(at)
 					}
 					path.reverse()
-					return path.toLongArray()
+					val cellsPath = path.toLongArray()
+					// Only a walk that ends before the first bullet comes ([WALK_MAX_BLOCKS]).
+					if (pathLength(x, z, cellsPath) <= WALK_MAX_BLOCKS + 1.0E-6) return cellsPath
 				}
 			}
 			if (d >= WALK_MAX_CELLS) continue
-			for (ox in -1..1) {
-				for (oz in -1..1) {
-					if (ox == 0 && oz == 0) continue
-					val tx = nx + ox
-					val tz = nz + oz
-					// Same level, or one step down if the walk has not stepped down yet.
-					val ty = when {
-						walkable(cells, tx, ny, tz) -> ny
-						// The step down is walked without sneaking, so the cell it lands on must not border a drop.
-						ny == standY && passable(cells, tx, ny, tz) && walkable(cells, tx, ny - 1, tz) &&
-							HideonleafRays.edgeColumns(cells, tx, ny - 1, tz, WALK_EDGE_DEPTH, VOID_DEPTH) == 0 -> ny - 1
-						else -> continue
-					}
-					if (ox != 0 && oz != 0 && (!passable(cells, nx + ox, ny, nz) || !passable(cells, nx, ny, nz + oz))) continue
-					val next = BlockPos.asLong(tx, ty, tz)
-					if (next in depth || blocked.contains(next) || blocked.contains(BlockPos.offset(next, 0, 1, 0))) continue
+			walkSteps(cells, nx, ny, nz, standY, blocked, avoidSnag) { next ->
+				if (next !in depth) {
 					depth[next] = d + 1
 					parent[next] = node
 					queue.add(next)
@@ -363,6 +456,124 @@ internal object HideonleafEscape {
 			}
 		}
 		return null
+	}
+
+	/**
+	 * The walk steps from cell ([nx], [ny], [nz]) of a walk that started at height [standY]: the 8 neighbours on the same
+	 * level, or one step down while the walk has not stepped down yet; diagonals only past two passable sides, never
+	 * into a shulker.
+	 */
+	private inline fun walkSteps(
+		cells: WarpCells,
+		nx: Int,
+		ny: Int,
+		nz: Int,
+		standY: Int,
+		blocked: LongOpenHashSet,
+		avoidSnag: Boolean,
+		visit: (Long) -> Unit,
+	) {
+		for (ox in -1..1) {
+			for (oz in -1..1) {
+				if (ox == 0 && oz == 0) continue
+				val tx = nx + ox
+				val tz = nz + oz
+				// Same level, or one step down if the walk has not stepped down yet.
+				val ty = when {
+					walkable(cells, tx, ny, tz) -> ny
+					// The step down is walked without sneaking, so the cell it lands on must not border a drop.
+					ny == standY && passable(cells, tx, ny, tz) && walkable(cells, tx, ny - 1, tz) &&
+						HideonleafRays.edgeColumns(cells, tx, ny - 1, tz, WALK_EDGE_DEPTH, VOID_DEPTH) == 0 -> ny - 1
+					else -> continue
+				}
+				if (ox != 0 && oz != 0 && (!passable(cells, nx + ox, ny, nz) || !passable(cells, nx, ny, nz + oz))) continue
+				val next = BlockPos.asLong(tx, ty, tz)
+				if (blocked.contains(next) || blocked.contains(BlockPos.offset(next, 0, 1, 0))) continue
+				if (avoidSnag && HideonleafRays.isSnagged(cells, tx, ty, tz)) continue
+				visit(next)
+			}
+		}
+	}
+
+	/**
+	 * The walk off the open shell when no escape teleport exists from it (live 18:37 and 18:38 at the pit
+	 * [-596,112,-39]: the shell sits at the bottom of a 1×1 shaft walled by mushroom blocks whose only opening is a
+	 * corridor at the feet; every transmission went up the shaft or into a wall, every etherwarp aim was walled off, and
+	 * the bot fought bobbing on the shell and was hit). From the feet's column on the shell, at most
+	 * [SHELL_WALK_MAX_CELLS] cells (the steps of [walkPath]) to the stand that sees the shulker from
+	 * [MIN_LANDING_DISTANCE] or more: a good stand ([goodStand]) first, else the one nearest Click Distance, shorter walks
+	 * and stands without a drop beside them preferred. Returns the cells after the shell, the fight spot last, or null.
+	 */
+	fun shellWalk(cells: WarpCells, shulkerX: Double, shulkerY: Double, shulkerZ: Double, blocked: LongOpenHashSet): LongArray? =
+		// Around sugar cane, tall plants and vines when that reaches a stand too; through them only otherwise.
+		shellWalk(cells, shulkerX, shulkerY, shulkerZ, blocked, avoidSnag = true)
+			?: shellWalk(cells, shulkerX, shulkerY, shulkerZ, blocked, avoidSnag = false)
+
+	private fun shellWalk(
+		cells: WarpCells,
+		shulkerX: Double,
+		shulkerY: Double,
+		shulkerZ: Double,
+		blocked: LongOpenHashSet,
+		avoidSnag: Boolean,
+	): LongArray? {
+		val startX = floor(shulkerX).toInt()
+		val startY = floorY(shulkerY) + 1
+		val startZ = floor(shulkerZ).toInt()
+		val start = BlockPos.asLong(startX, startY, startZ)
+		val parent = HashMap<Long, Long>()
+		val depth = HashMap<Long, Int>()
+		val queue = ArrayDeque<Long>()
+		depth[start] = 0
+		queue.add(start)
+		var best = EtherwarpRays.NONE
+		var bestScore = Double.MAX_VALUE
+		while (queue.isNotEmpty()) {
+			val node = queue.removeFirst()
+			val d = depth.getValue(node)
+			if (node != start) {
+				val score = shellWalkScore(cells, node, shulkerX, shulkerY, shulkerZ, d)
+				if (score < bestScore) {
+					bestScore = score
+					best = node
+				}
+			}
+			if (d >= SHELL_WALK_MAX_CELLS) continue
+			walkSteps(cells, BlockPos.getX(node), BlockPos.getY(node), BlockPos.getZ(node), startY, blocked, avoidSnag) { next ->
+				if (next !in depth && next != start) {
+					depth[next] = d + 1
+					parent[next] = node
+					queue.add(next)
+				}
+			}
+		}
+		if (best == EtherwarpRays.NONE) return null
+		val path = ArrayList<Long>()
+		var at = best
+		while (at != start) {
+			path.add(at)
+			at = parent.getValue(at)
+		}
+		path.reverse()
+		return path.toLongArray()
+	}
+
+	/** [shellWalk]'s score of the stand [cell] reached in [cells] steps (lower is better), or MAX_VALUE when it is none. */
+	private fun shellWalkScore(cells: WarpCells, cell: Long, shulkerX: Double, shulkerY: Double, shulkerZ: Double, steps: Int): Double {
+		val x = BlockPos.getX(cell)
+		val y = BlockPos.getY(cell)
+		val z = BlockPos.getZ(cell)
+		val dx = x + 0.5 - shulkerX
+		val dz = z + 0.5 - shulkerZ
+		val distance = sqrt(dx * dx + dz * dz)
+		if (distance < MIN_LANDING_DISTANCE || HideonleafRays.isSnagged(cells, x, y, z)) return Double.MAX_VALUE
+		val edges = HideonleafRays.edgeColumns(cells, x, y, z, WALK_EDGE_DEPTH, VOID_DEPTH)
+		if (edges == HideonleafRays.VOID_EDGE) return Double.MAX_VALUE
+		val eyeY = HideonleafRays.feetY(cells, x, y, z) + EtherwarpRays.STAND_EYE_HEIGHT
+		if (!HideonleafRays.lineOfSight(cells, x + 0.5, eyeY, z + 0.5, shulkerX, shulkerY, shulkerZ)) return Double.MAX_VALUE
+		val good = goodStand(cells, x, y, z, shulkerX, shulkerY, shulkerZ)
+		return (if (good) 0.0 else BAD_STAND_COST) + abs(distance - IDEAL_DISTANCE) + steps * SHELL_WALK_STEP_COST +
+			(if (edges != 0) EDGE_COST else 0.0)
 	}
 
 	/** A cell the body can pass through at feet level [y] (feet and head free); used for diagonal corners. */
@@ -403,6 +614,29 @@ internal object HideonleafEscape {
 	}
 
 	/**
+	 * Whether the transmission along ([dx], [dy], [dz]) also ends safely (see [safeNeighbour]) when Hypixel ignores the
+	 * close-floor rule (see [HideonleafAotv]): on a ledge edge the real teleport may go one step further, beside the
+	 * ledge into the air, and the player falls. No such landing at all counts as unsafe too.
+	 */
+	private fun overshootSafe(
+		cells: WarpCells,
+		feetX: Double,
+		feetY: Double,
+		feetZ: Double,
+		eyeHeight: Double,
+		dx: Double,
+		dy: Double,
+		dz: Double,
+		aotvRange: Double,
+		floorY: Int,
+		maxFall: Int = MAX_FALL,
+		maxDrop: Int = MAX_DROP,
+	): Boolean {
+		val landing = HideonleafAotv.predict(cells, feetX, feetY, feetZ, eyeHeight, dx, dy, dz, aotvRange, closeFloor = false) ?: return false
+		return safeNeighbour(cells, landing, floorY, maxFall, maxDrop)
+	}
+
+	/**
 	 * Whether the ±2° neighbours of an instant-transmission look all end safely (see [safeNeighbour]); checked before
 	 * the bot adopts a qualifying current look as its escape aim.
 	 */
@@ -418,11 +652,14 @@ internal object HideonleafEscape {
 		pitch: Float,
 	): Boolean {
 		val floorY = floorY(shulkerY)
+		val look = EtherwarpRays.look(yaw, pitch)
+		if (!overshootSafe(cells, feetX, feetY, feetZ, eyeHeight, look[0], look[1], look[2], aotvRange, floorY)) return false
 		for (offset in 0 until NEIGHBOURS) {
 			val direction = EtherwarpRays.look(neighbourYaw(yaw, offset), neighbourPitch(pitch, offset))
 			val landing = HideonleafAotv.predict(cells, feetX, feetY, feetZ, eyeHeight, direction[0], direction[1], direction[2], aotvRange)
 				?: return false
 			if (!safeNeighbour(cells, landing, floorY)) return false
+			if (!overshootSafe(cells, feetX, feetY, feetZ, eyeHeight, direction[0], direction[1], direction[2], aotvRange, floorY)) return false
 		}
 		return true
 	}
@@ -449,6 +686,10 @@ internal object HideonleafEscape {
 		notes: Notes?,
 	): Int {
 		val floorY = floorY(shulkerY)
+		val look = EtherwarpRays.look(yaw, pitch)
+		if (!overshootSafe(cells, feetX, feetY, feetZ, eyeHeight, look[0], look[1], look[2], aotvRange, floorY, band.maxFall, band.maxDrop)) {
+			return UNSAFE
+		}
 		var count = 0
 		for (offset in 0 until NEIGHBOURS) {
 			val direction = EtherwarpRays.look(neighbourYaw(yaw, offset), neighbourPitch(pitch, offset))
@@ -457,6 +698,9 @@ internal object HideonleafEscape {
 			if (!landingScore(cells, landing[0], landing[1], landing[2], shulkerX, shulkerY, shulkerZ, band, blocked, notes).isNaN()) {
 				count++
 			} else if (!safeNeighbour(cells, landing, floorY, band.maxFall, band.maxDrop)) {
+				return UNSAFE
+			}
+			if (!overshootSafe(cells, feetX, feetY, feetZ, eyeHeight, direction[0], direction[1], direction[2], aotvRange, floorY, band.maxFall, band.maxDrop)) {
 				return UNSAFE
 			}
 		}
@@ -499,7 +743,7 @@ internal object HideonleafEscape {
 			val score = landingScore(cached, x + 0.5, y.toDouble(), z + 0.5, shulkerX, shulkerY, shulkerZ, band, blocked, null)
 			if (score.isNaN()) return null
 			val rotation = EtherwarpRays.aimAt(cached, feetX, feetY + EtherwarpRays.SNEAK_EYE_HEIGHT, feetZ, aim.target, etherRange) ?: return null
-			val walk = if (band.walkOut) walkPath(cached, x, y, z, shulkerX, shulkerZ, blocked) else null
+			val walk = fightWalk(cached, doubleArrayOf(x + 0.5, y.toDouble(), z + 0.5), shulkerX, shulkerY, shulkerZ, band.maxFall, blocked)
 			return HideonleafEscapeCheck(
 				HideonleafEscapeAim(HideonleafStepKind.ETHER, rotation[0], rotation[1], x + 0.5, y.toDouble(), z + 0.5, aim.target, band, walk),
 				score, NEIGHBOURS, false, 0.0f,
@@ -520,6 +764,7 @@ internal object HideonleafEscape {
 			val pitch = (aim.pitch + pitchNudge).coerceIn(-90.0f, 90.0f)
 			val direction = EtherwarpRays.look(yaw, pitch)
 			val landing = HideonleafAotv.predict(cached, feetX, feetY, feetZ, eyeHeight, direction[0], direction[1], direction[2], aotvRange) ?: continue
+			if (landsAtFeet(landing, feetX, feetZ)) continue
 			val score = landingScore(cached, landing[0], landing[1], landing[2], shulkerX, shulkerY, shulkerZ, band, blocked, null)
 			if (score.isNaN()) continue
 			val bx = floor(landing[0]).toInt()
@@ -541,13 +786,11 @@ internal object HideonleafEscape {
 			if (!moved && robust == NEIGHBOURS) break
 		}
 		val chosen = best ?: return null
-		if (!band.walkOut) return chosen
-		// The walk band carries its path from the landing actually predicted now (a short BFS for the chosen one only).
+		// The aim carries the walk to a good stand from the landing actually predicted now (a short BFS for the chosen one).
 		val landing = bestLanding ?: return null
-		val bx = floor(landing[0]).toInt()
-		val bz = floor(landing[2]).toInt()
-		val standY = HideonleafRays.settle(cached, bx, floor(landing[1] + 1.0E-6).toInt(), bz, band.maxFall) ?: return null
-		val walk = walkPath(cached, bx, standY, bz, shulkerX, shulkerZ, blocked) ?: return null
+		val walk = fightWalk(cached, landing, shulkerX, shulkerY, shulkerZ, band.maxFall, blocked)
+		if (walk == null && band.walkOut) return null
+		if (walk == null) return chosen
 		val aimed = chosen.aim
 		return HideonleafEscapeCheck(
 			HideonleafEscapeAim(aimed.kind, aimed.yaw, aimed.pitch, aimed.landingX, aimed.landingY, aimed.landingZ, aimed.target, band, walk),
@@ -797,6 +1040,12 @@ internal object HideonleafEscape {
 					// Out of time: only a strict (close, level) landing may be clicked without its neighbour check.
 					if (expired()) {
 						if (band !== STRICT) continue
+						// Still never one whose overshoot (see [overshootSafe]) would fall: a single prediction.
+						val look = EtherwarpRays.look(candidate.yaw, candidate.pitch)
+						if (!overshootSafe(cells, feetX, feetY, feetZ, eyeHeight, look[0], look[1], look[2], aotvRange, floorY, band.maxFall, band.maxDrop)) {
+							notes.rejects[R_UNSAFE]++
+							continue
+						}
 						candidate.robust = 0
 					} else {
 						candidate.robust = robustness(candidate.yaw, candidate.pitch, band)
@@ -865,7 +1114,11 @@ internal object HideonleafEscape {
 		}
 
 		private fun score(landing: DoubleArray, band: HideonleafEscapeBand): Double =
-			landingScore(cells, landing[0], landing[1], landing[2], shulkerX, shulkerY, shulkerZ, band, blocked, notes)
+			if (landsAtFeet(landing, feetX, feetZ)) {
+				reject(notes, R_FEET)
+			} else {
+				landingScore(cells, landing[0], landing[1], landing[2], shulkerX, shulkerY, shulkerZ, band, blocked, notes)
+			}
 
 		private fun robustness(yaw: Float, pitch: Float, band: HideonleafEscapeBand): Int =
 			robustness(cells, feetX, feetY, feetZ, eyeHeight, aotvRange, shulkerX, shulkerY, shulkerZ, band, blocked, yaw, pitch, notes)
@@ -891,14 +1144,9 @@ internal object HideonleafEscape {
 			)
 		}
 
-		/** The [WALK] band's path from the standing cell under [landing] (recomputed for the chosen candidate only). */
-		fun walkPathFor(landing: DoubleArray, band: HideonleafEscapeBand): LongArray? {
-			if (!band.walkOut) return null
-			val bx = floor(landing[0]).toInt()
-			val bz = floor(landing[2]).toInt()
-			val standY = HideonleafRays.settle(cells, bx, floor(landing[1] + 1.0E-6).toInt(), bz, band.maxFall) ?: return null
-			return walkPath(cells, bx, standY, bz, shulkerX, shulkerZ, blocked)
-		}
+		/** The walk from the stand under [landing] to a good fight stand, if it needs one (for the chosen candidate only). */
+		fun walkPathFor(landing: DoubleArray, band: HideonleafEscapeBand): LongArray? =
+			fightWalk(cells, landing, shulkerX, shulkerY, shulkerZ, band.maxFall, blocked)
 	}
 
 	/** Memoises cell lookups for one search; the transmission model reads the same few hundred cells many times. */
@@ -916,15 +1164,22 @@ internal object HideonleafEscape {
 	}
 
 	/**
-	 * Preferred horizontal landing distance: Fight Distance ([HideonleafMacroOptions.fightDistance], default 6.5; a
-	 * returned bullet has room before the shulker and a bullet still at the shell stays out of click reach); a closer
-	 * landing is fine too, the fight steps back sneaking from there as far as the ground allows (a ledge stops it).
-	 * [CLOSE_MAX_DISTANCE] and the [WALK] goal ([WALK_GOAL_MIN]..[WALK_GOAL_MAX]) sit ±0.5 around it.
+	 * Preferred horizontal landing distance: Click Distance ([HideonleafMacroOptions.clickDistance], default 3), where
+	 * the fight is fought and its minimum; a closer landing pays [UNDER_COST] extra (the fight steps back sneaking from
+	 * there). [CLOSE_MAX_DISTANCE] sits 0.5 beyond it, the [WALK] goal is [WALK_GOAL_MIN]..[WALK_GOAL_MAX].
 	 */
-	private val IDEAL_DISTANCE: Double get() = HideonleafMacroOptions.fightDistance
+	private val IDEAL_DISTANCE: Double get() = HideonleafMacroOptions.clickDistance
 	/** Landings farther than this pay [FAR_COST] per block on top of the distance error. */
-	private val CLOSE_MAX_DISTANCE: Double get() = HideonleafMacroOptions.fightDistance + 0.5
+	private val CLOSE_MAX_DISTANCE: Double get() = HideonleafMacroOptions.clickDistance + 0.5
+	/**
+	 * Near bands: any stand from [MIN_LANDING_DISTANCE] up to 4 blocks, the farthest a left click still reaches the
+	 * bullet at the shell from.
+	 */
+	private const val NEAR_MIN_DISTANCE = MIN_LANDING_DISTANCE
+	private const val NEAR_MAX_DISTANCE = 4.0
 	private const val FAR_COST = 1.0
+	/** Per block closer than Click Distance, on top of the distance error. */
+	private const val UNDER_COST = 1.0
 	/** Below the smallest Hideonleaf half-height, so floor(centerY - margin) is the cell floor for tiny and full shells. */
 	private const val SHELL_CENTER_MARGIN = 0.05
 	private const val MAX_FALL = 3
@@ -938,26 +1193,6 @@ internal object HideonleafEscape {
 	/** [CLOSE] band: nearest landing that still takes the player off the shell and out of its push. */
 	private const val CLOSE_MIN_DISTANCE = 2.0
 	private const val MAX_ETHER_AIMS = 12
-	/**
-	 * Preferred stand relative to the shulker cell floor: one cell lower (reported to fail less often). The standing eye
-	 * is then about half a block above the shulker centre instead of about one and a half, so the look and the return
-	 * line run nearly level instead of about 15° down onto the shell.
-	 */
-	private const val PREFERRED_RISE = -1
-	/**
-	 * A landing level with the shulker floor costs this much more than one a cell lower: about 2 blocks of distance
-	 * error, so a stand a step lower wins even a block or so beyond the ideal distance. From the shulker's own level the
-	 * eye is about one and a half blocks above the shell and returned bullets were reported to go through it every time.
-	 * More than [GREAT_SCORE], so a level landing never ends the transmission scan before lower ones are scored.
-	 */
-	private const val LEVEL_COST = 2.0
-	/**
-	 * Per cell deeper than [PREFERRED_RISE]: two cells lower still beats a level stand, three cost as much, deeper loses
-	 * (the eyes then sit well below the shell).
-	 */
-	private const val LOWER_COST = 1.0
-	/** A landing one cell above the shulker floor (fallback bands only) costs about a block of distance error more than a level one. */
-	private const val RISE_COST = 1.0
 	private const val NO_SIGHT_COST = 3.0
 	private const val FALL_COST = 0.25
 	private const val ROTATION_COST = 0.6
@@ -983,20 +1218,48 @@ internal object HideonleafEscape {
 	private const val RESCUE_DEGREES_PER_BLOCK = 30.0
 	private const val GREAT_SCORE = 0.6
 	/**
-	 * [WALK] landings: a walk of at most [WALK_MAX_CELLS] cells to a spot [WALK_GOAL_MIN]..[WALK_GOAL_MAX] from the
-	 * shulker; they pay [WALK_BASE_COST] plus [WALK_COST] per block walked.
+	 * Walks after the landing: at most [WALK_MAX_CELLS] cells to a good stand [WALK_GOAL_MIN]..[WALK_GOAL_MAX] from the
+	 * shulker; such a landing pays [WALK_BASE_COST] plus [WALK_COST] per block walked, less than a landing that is no good
+	 * stand itself ([BAD_STAND_COST] plus its flaws), so a safe landing with a good stand nearby wins over a bad one at
+	 * Click Distance.
 	 */
-	private const val WALK_MAX_CELLS = 6
+	private const val WALK_MAX_CELLS = 3
+	/**
+	 * The walk off the shell ([shellWalk]) may go further than a walk after a landing: it is the only way out, and the
+	 * fight's left clicks run during it.
+	 */
+	private const val SHELL_WALK_MAX_CELLS = 6
+	/** [shellWalk]: every cell walked costs this much (a cell nearer Click Distance is worth about two more cells). */
+	private const val SHELL_WALK_STEP_COST = 0.5
+	/**
+	 * Longest walk after the landing, so the bot stands at its fight spot before the first bullet (being hit means
+	 * levitation): Galatea logs 2026-12-08 show the first bullet thrown [FIRST_BULLET_TICKS] after the shell starts
+	 * opening at the earliest (44–62, mostly 45–47), the escape landing about [ESCAPE_LANDED_TICKS] after it (click median
+	 * +16, landing +4..6), and the sneaking walk at about [SNEAK_WALK_SPEED] blocks a tick (0.10–0.13 measured); minus
+	 * [WALK_SETTLE_TICKS] to stand and turn: (44 − 20 − 4) × 0.12 = 2.4 blocks (two straight cells or one diagonal). The
+	 * bullet still needs about 15 ticks to fly 3 blocks, and the fight's left clicks run during the walk.
+	 */
+	private const val FIRST_BULLET_TICKS = 44
+	private const val ESCAPE_LANDED_TICKS = 20
+	private const val WALK_SETTLE_TICKS = 4
+	private const val SNEAK_WALK_SPEED = 0.12
+	private const val WALK_MAX_BLOCKS = (FIRST_BULLET_TICKS - ESCAPE_LANDED_TICKS - WALK_SETTLE_TICKS) * SNEAK_WALK_SPEED
 	/** A walk-path neighbour column whose floor lies deeper than this below the cell is a drop (step-down cells, fight spot). */
 	private const val WALK_EDGE_DEPTH = 1
-	/**
-	 * The walk goal spans Fight Distance ±0.5 and at least the former 5–6 blocks: a farther setting must not lose the
-	 * short walk out of a cramped spot (it then fell back to a LOW drop); the fight steps back farther from there.
-	 */
-	private val WALK_GOAL_MIN: Double get() = minOf(5.0, HideonleafMacroOptions.fightDistance - 0.5)
-	private val WALK_GOAL_MAX: Double get() = maxOf(6.0, HideonleafMacroOptions.fightDistance + 0.5)
-	private const val WALK_BASE_COST = 2.0
-	private const val WALK_COST = 1.0
+	/** A good stand lies from Click Distance (a minimum) to 0.75 beyond it. */
+	private val WALK_GOAL_MIN: Double get() = maxOf(NEAR_MIN_DISTANCE, HideonleafMacroOptions.clickDistance - GOAL_EPSILON)
+	private val WALK_GOAL_MAX: Double get() = HideonleafMacroOptions.clickDistance + 0.75
+	/** Rounding slack of a cell centre exactly at Click Distance. */
+	private const val GOAL_EPSILON = 1.0E-6
+	private const val WALK_BASE_COST = 1.0
+	private const val WALK_COST = 0.5
+	/** A landing that is no good stand and has no walk to one. */
+	private const val BAD_STAND_COST = 1.0
+	/** A good stand is walled in on at most this many of its four sides (a corridor); per side more, [SHAFT_COST]. */
+	private const val MAX_CLOSED_SIDES = 2
+	private const val SHAFT_COST = 1.5
+	/** Every band takes a landing this many cells above the shulker floor: the height does not matter, only the stand. */
+	private const val MAX_RISE = 4
 	private const val WALK_STEP_DOWN_COST = 1.0
 	private const val MAX_WALK_FAIL_NOTES = 8
 	private const val ROBUST_DEGREES = 2.0f
@@ -1033,9 +1296,12 @@ internal object HideonleafEscape {
 	private const val R_UNSAFE = 10
 	private const val R_ETHER_NO_AIM = 11
 	private const val R_NO_WALK = 12
-	private const val R_COUNT = 13
+	private const val R_SNAG = 13
+	private const val R_FEET = 14
+	private const val R_COUNT = 15
 	private val REJECT_NAMES = arrayOf(
 		"noLanding", "near", "far", "noSettle", "high", "low", "blocked", "wet", "voidEdge", "noSight", "unsafeNeighbour", "etherNoAim", "noWalkOut",
+		"snag", "ownFeet",
 	)
 
 	/** Yaw step offsets from the current look: 0, ±1, ±2, then 180°, 90°, 270°, 45°, ... */

@@ -18,7 +18,8 @@ import net.minecraft.world.phys.HitResult
  *
  * A use click is queued in one tick and consumed in the next one's key handling, after vanilla's fresh crosshair pick,
  * whose result the click then uses. A click queued with a guard ([clickUse]) checks that fresh result again when it is
- * consumed and is dropped (no packet, [lastDroppedUseClickTick]) when the guard objects.
+ * consumed and is dropped (no packet, [lastDroppedUseClickTick]) when the guard objects. Attack (left) clicks
+ * ([clickAttack]) work the same way through the bound attack key.
  */
 internal object AutomationInput {
 	var active = false
@@ -43,6 +44,11 @@ internal object AutomationInput {
 	/** Hotbar slot held when the hold was last renewed: a slot change (also the scroll wheel) keeps the key up. */
 	private var holdUseSlot = -1
 	private var heldUseTick = -1L
+	private var pendingAttackClicks = 0
+	/** Guard of the pending attack click ([clickAttack]), or null. */
+	private var pendingAttackGuard: ((HitResult?) -> String?)? = null
+	private var attackClickTick = -1L
+	private var droppedAttackClickTick = -1L
 
 	/** [HotbarSwapGuard] tick in which the held use key last made vanilla use the held item ([onStartUseItem]), or -1. */
 	val lastHeldUseTick: Long
@@ -59,9 +65,20 @@ internal object AutomationInput {
 	val lastDroppedUseClickTick: Long
 		get() = droppedUseClickTick
 
+	/** [HotbarSwapGuard] tick of the last queued attack click ([clickAttack]), or -1. */
+	val lastAttackClickTick: Long
+		get() = attackClickTick
+
+	/** [HotbarSwapGuard] tick the last dropped attack click was queued in ([clickAttack]), or -1. */
+	val lastDroppedAttackClickTick: Long
+		get() = droppedAttackClickTick
+
 	fun activate() {
 		pendingUseClicks = 0
 		pendingUseGuard = null
+		pendingAttackClicks = 0
+		pendingAttackGuard = null
+		droppedAttackClickTick = -1L
 		releaseUse()
 		droppedUseClickTick = -1L
 		pendingHotbarSlot = -1
@@ -73,6 +90,8 @@ internal object AutomationInput {
 	fun deactivate() {
 		pendingUseClicks = 0
 		pendingUseGuard = null
+		pendingAttackClicks = 0
+		pendingAttackGuard = null
 		releaseUse()
 		pendingHotbarSlot = -1
 		sneak = false
@@ -92,6 +111,22 @@ internal object AutomationInput {
 		pendingUseGuard = guard
 		useClickTick = HotbarSwapGuard.currentTick()
 		val key = KeyMappingHelper.getBoundKeyOf(client.options.keyUse)
+		if (key != InputConstants.UNKNOWN) KeyMapping.click(key)
+		return true
+	}
+
+	/**
+	 * Queues one attack-key (left) click through the bound attack key, like [clickUse]: consumed by vanilla's keybind
+	 * handling next tick, where vanilla attacks the entity under the fresh crosshair (or swings, or starts breaking a
+	 * block). [guard] is required and sees that fresh crosshair: a click it objects to is dropped and never sent
+	 * ([lastDroppedAttackClickTick]). The attack key itself is never reported held, so no block is ever mined on.
+	 */
+	fun clickAttack(client: Minecraft, guard: (HitResult?) -> String?): Boolean {
+		if (!active || !canClickThisTick()) return false
+		pendingAttackClicks = 1
+		pendingAttackGuard = guard
+		attackClickTick = HotbarSwapGuard.currentTick()
+		val key = KeyMappingHelper.getBoundKeyOf(client.options.keyAttack)
 		if (key != InputConstants.UNKNOWN) KeyMapping.click(key)
 		return true
 	}
@@ -155,21 +190,27 @@ internal object AutomationInput {
 			return false
 		}
 		val tick = HotbarSwapGuard.currentTick()
-		if (hotbarRequestTick == tick || useClickTick == tick || pendingUseClicks > 0 || pendingHotbarSlot >= 0) return false
+		if (hotbarRequestTick == tick || useClickTick == tick || attackClickTick == tick || pendingUseClicks > 0 || pendingAttackClicks > 0 ||
+			pendingHotbarSlot >= 0
+		) {
+			return false
+		}
 		pendingHotbarSlot = slot
 		hotbarRequestTick = tick
 		AutomationDebug.log { "HOTBAR swap requested ${player.inventory.selectedSlot + 1} -> ${slot + 1}" }
 		return false
 	}
 
-	/** A use click may be queued once the held slot has been stable and sent for at least one full tick. */
+	/** A use or attack click may be queued once the held slot has been stable and sent for at least one full tick. */
 	fun canClickThisTick(): Boolean {
 		val tick = HotbarSwapGuard.currentTick()
-		return pendingHotbarSlot < 0 && pendingUseClicks == 0 && !isHoldingUse &&
+		return pendingHotbarSlot < 0 && pendingUseClicks == 0 && pendingAttackClicks == 0 && !isHoldingUse &&
 			tick - hotbarRequestTick >= 2 && tick - HotbarSwapGuard.lastSlotPacketTick() >= 1
 	}
 
 	fun hasPendingClick(): Boolean = pendingUseClicks > 0
+
+	fun hasPendingAttack(): Boolean = pendingAttackClicks > 0
 
 	fun overrideIsDown(mapping: KeyMapping): Int {
 		if (!active) return -1
@@ -201,9 +242,19 @@ internal object AutomationInput {
 			return 1
 		}
 		if (mapping === options.keyAttack) {
-			if (keepHeldKeys) return -1
+			if (keepHeldKeys && pendingAttackClicks <= 0) return -1
 			drain(mapping)
-			return 0
+			if (pendingAttackClicks <= 0) return 0
+			pendingAttackClicks--
+			val guard = pendingAttackGuard
+			pendingAttackGuard = null
+			val blocked = guard?.invoke(Minecraft.getInstance().hitResult)
+			if (blocked != null) {
+				droppedAttackClickTick = attackClickTick
+				AutomationDebug.throttled("attackClickDropped") { "ATTACK click of tick $attackClickTick dropped when consumed: $blocked" }
+				return 0
+			}
+			return 1
 		}
 		val hotbar = options.keyHotbarSlots
 		for (index in hotbar.indices) {
