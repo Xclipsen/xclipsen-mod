@@ -92,6 +92,7 @@ object XclipsenNebulaControls {
 	const val SLIDER_RAIL_HEIGHT = 3
 	const val SLIDER_KNOB_RADIUS = 3.5f
 	const val SWATCH_SIZE = 10
+	const val CHECKBOX_SIZE = 11
 	private const val KNOB_INSET = 2
 
 	/**
@@ -175,6 +176,35 @@ object XclipsenNebulaControls {
 			else -> XclipsenUiTokens.NEBULA_BORDER
 		}
 		XclipsenShapes.roundedFrame(context, x, y, right, bottom, radius, border)
+	}
+
+	/** The state of a list checkbox: a group of entries can be partly checked. */
+	enum class Check { ON, OFF, PARTIAL }
+
+	/**
+	 * A [CHECKBOX_SIZE] checkbox at ([x], [y]): checked in the accent gradient with a [XclipsenIcon.CHECK] mark, partly
+	 * checked with a bar, unchecked as an inset box whose border brightens while [hovered]. Disabled boxes are dimmed.
+	 */
+	fun drawCheckbox(context: GuiGraphicsExtractor, x: Int, y: Int, state: Check, hovered: Boolean, enabled: Boolean, accent: XclipsenAccentPalette) {
+		val right = x + CHECKBOX_SIZE
+		val bottom = y + CHECKBOX_SIZE
+		val radius = XclipsenUiTokens.RADIUS_CONTROL / 2
+		if (state == Check.OFF) {
+			XclipsenShapes.roundedRect(context, x, y, right, bottom, radius, XclipsenUiTokens.NEBULA_INPUT)
+			XclipsenShapes.roundedFrame(context, x, y, right, bottom, radius, if (hovered && enabled) accent.selectedBorder else XclipsenUiTokens.NEBULA_BORDER_STRONG)
+			return
+		}
+		when {
+			!enabled -> XclipsenShapes.roundedRect(context, x, y, right, bottom, radius, XclipsenUiTokens.NEBULA_BORDER_STRONG)
+			hovered -> XclipsenShapes.roundedRectGradient(context, x, y, right, bottom, radius, accent.hover, accent.hoverGradientEnd)
+			else -> XclipsenShapes.roundedRectGradient(context, x, y, right, bottom, radius, accent.accent, accent.gradientEnd)
+		}
+		val mark = if (enabled) XclipsenUiTokens.NEBULA_TEXT_ON_ACCENT else XclipsenUiTokens.NEBULA_TEXT_DISABLED
+		if (state == Check.ON) {
+			XclipsenIcons.draw(context, XclipsenIcon.CHECK, x + (CHECKBOX_SIZE - XclipsenIcons.SIZE) / 2, y + (CHECKBOX_SIZE - XclipsenIcons.SIZE) / 2, mark)
+		} else {
+			context.fill(x + 3, y + CHECKBOX_SIZE / 2 - 1, right - 3, y + CHECKBOX_SIZE / 2 + 1, mark)
+		}
 	}
 
 	/** The keyboard-focus ring around a control or row. */

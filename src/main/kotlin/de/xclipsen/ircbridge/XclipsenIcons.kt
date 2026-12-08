@@ -24,6 +24,14 @@ enum class XclipsenIcon {
 	TRASH,
 	CHEVRON_UP,
 	CHEVRON_DOWN,
+	/** A collapsed tree row (its expanded state is [CHEVRON_DOWN]). */
+	CHEVRON_RIGHT,
+	/** The mark of a checked list checkbox. */
+	CHECK,
+	MAP,
+	SHARE,
+	/** A location, e.g. the island a list shows. */
+	PIN,
 }
 
 /**

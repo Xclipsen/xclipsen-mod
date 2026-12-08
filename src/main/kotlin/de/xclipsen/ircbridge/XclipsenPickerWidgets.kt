@@ -101,7 +101,7 @@ data class XclipsenPickerBounds(val left: Int, val top: Int, val right: Int, val
 enum class XclipsenPopupStyle { CLASSIC, NEBULA }
 
 /** Popup frames in the shared window style: popup surface and subtle border, plus a header band with accent edge when titled. */
-private object XclipsenPopupFrame {
+internal object XclipsenPopupFrame {
 	private const val TITLE_BAND_HEIGHT = XclipsenUiTokens.PANEL_HEADER_HEIGHT
 
 	fun draw(context: GuiGraphicsExtractor, bounds: XclipsenPickerBounds, style: XclipsenPopupStyle = XclipsenPopupStyle.CLASSIC) {
@@ -625,9 +625,10 @@ class XclipsenSoundPickerPopup(font: Font) : XclipsenSearchListPopup<SoundEventR
 }
 
 /**
- * Right-click menu in the shared popup style. It opens at the cursor, stays inside the viewport (scrolling when it is
- * taller), and supports hover, keyboard highlight (Up/Down, Enter, Esc), disabled and destructive entries. The owner
- * routes draw, mouse and key events to it before its own handling while [isOpen].
+ * A right-click menu in the Nebula popup style. It opens at the cursor, stays inside the viewport (scrolling when it is
+ * taller), and supports hover, keyboard highlight (Up/Down, Enter/Space, Esc), disabled, destructive and
+ * [Action.checked] entries (e.g. the current choice). Every click is consumed while it is open; a click outside only
+ * closes it. `XclipsenNebulaSubScreen.openContextMenu` routes draw, mouse and key events to it before its own handling.
  */
 class XclipsenContextMenu {
 	sealed interface Entry
@@ -636,6 +637,7 @@ class XclipsenContextMenu {
 		val label: String,
 		val enabled: Boolean = true,
 		val danger: Boolean = false,
+		val checked: Boolean = false,
 		val run: () -> Unit,
 	) : Entry
 
@@ -647,6 +649,12 @@ class XclipsenContextMenu {
 	private var highlighted = -1
 	private var scroll = 0
 	private var lastBounds = XclipsenPickerBounds(0, 0, 0, 0)
+	/** Labels trimmed to the menu width, per entry; rebuilt when the menu opens or its width changes. */
+	private var shownLabels: Array<String> = emptyArray()
+	private var shownWidth = -1
+	/** The widest label and the content height, measured once per [open] so drawing does not allocate. */
+	private var labelWidth = -1
+	private var contentHeight = 0
 	var isOpen: Boolean = false
 		private set
 
@@ -657,6 +665,9 @@ class XclipsenContextMenu {
 		anchorY = y
 		scroll = 0
 		highlighted = -1
+		shownWidth = -1
+		labelWidth = -1
+		contentHeight = offsetOf(entries.size)
 		isOpen = true
 	}
 
@@ -666,32 +677,42 @@ class XclipsenContextMenu {
 		return true
 	}
 
-	fun draw(context: GuiGraphicsExtractor, font: Font, viewport: XclipsenPickerBounds, mouseX: Int, mouseY: Int) {
+	fun draw(context: GuiGraphicsExtractor, font: Font, viewport: XclipsenPickerBounds, mouseX: Int, mouseY: Int, accent: XclipsenAccentPalette) {
 		if (!isOpen) return
 		val popup = bounds(font, viewport).also { lastBounds = it }
-		XclipsenPopupFrame.draw(context, popup)
+		val textWidth = popup.right - popup.left - TEXT_INSET * 2 - 2
+		if (textWidth != shownWidth) {
+			shownWidth = textWidth
+			shownLabels = Array(entries.size) { index -> (entries[index] as? Action)?.let { XclipsenControlRenderer.trimToWidth(font, it.label, textWidth) }.orEmpty() }
+		}
+		XclipsenPopupFrame.draw(context, popup, XclipsenPopupStyle.NEBULA)
 		context.enableScissor(popup.left + 1, popup.top + 1, popup.right - 1, popup.bottom - 1)
 		val keyboard = Minecraft.getInstance().lastInputType.isKeyboard
-		var top = popup.top + 1 - scroll
+		var top = popup.top + PAD - scroll
 		for ((index, entry) in entries.withIndex()) {
 			when (entry) {
 				Separator -> {
-					context.fill(popup.left + 6, top + SEPARATOR_HEIGHT / 2, popup.right - 6, top + SEPARATOR_HEIGHT / 2 + 1, XclipsenUiTokens.BORDER_SUBTLE)
+					context.fill(popup.left + 6, top + SEPARATOR_HEIGHT / 2, popup.right - 6, top + SEPARATOR_HEIGHT / 2 + 1, XclipsenUiTokens.NEBULA_DIVIDER)
 					top += SEPARATOR_HEIGHT
 				}
 				is Action -> {
-					val row = XclipsenPickerBounds(popup.left + 1, top, popup.right - 1, top + ROW_HEIGHT)
-					val hovered = entry.enabled && row.contains(mouseX, mouseY) && popup.contains(mouseX, mouseY)
-					if (hovered || (entry.enabled && index == highlighted)) context.fill(row.left, row.top, row.right, row.bottom, XclipsenUiTokens.SURFACE_SELECTED)
-					if (keyboard && index == highlighted) context.outline(row.left, row.top, row.right - row.left, row.bottom - row.top, XclipsenUiTokens.ACCENT)
-					val color = when {
-						!entry.enabled -> XclipsenUiTokens.TEXT_DISABLED
-						entry.danger -> XclipsenUiTokens.TEXT_ERROR
-						hovered -> XclipsenUiTokens.TEXT_WHITE
-						else -> XclipsenUiTokens.TEXT_PRIMARY
+					val left = popup.left + PAD
+					val right = popup.right - PAD
+					val bottom = top + ROW_HEIGHT
+					val hovered = entry.enabled && mouseX >= left && mouseX < right && mouseY >= top && mouseY < bottom && popup.contains(mouseX, mouseY)
+					if (hovered || (entry.enabled && index == highlighted)) {
+						XclipsenShapes.roundedRect(context, left, top, right, bottom, XclipsenUiTokens.RADIUS_CONTROL, XclipsenUiTokens.NEBULA_CARD_HOVER)
 					}
-					val text = XclipsenControlRenderer.trimToWidth(font, entry.label, row.right - row.left - TEXT_INSET * 2)
-					context.text(font, text, row.left + TEXT_INSET, row.top + (ROW_HEIGHT - font.lineHeight) / 2 + 1, color, false)
+					if (entry.checked) context.fill(left, top + 4, left + 2, bottom - 4, accent.accent)
+					if (keyboard && index == highlighted) XclipsenNebulaControls.drawFocus(context, left, top, right, bottom, XclipsenUiTokens.RADIUS_CONTROL, accent)
+					val color = when {
+						!entry.enabled -> XclipsenUiTokens.NEBULA_TEXT_DISABLED
+						entry.danger -> XclipsenUiTokens.NEBULA_DANGER
+						entry.checked -> accent.hover
+						hovered -> XclipsenUiTokens.NEBULA_TEXT_PRIMARY
+						else -> XclipsenUiTokens.NEBULA_TEXT_MUTED
+					}
+					context.text(font, shownLabels.getOrElse(index) { "" }, left + TEXT_INSET, top + (ROW_HEIGHT - font.lineHeight) / 2 + 1, color, false)
 					top += ROW_HEIGHT
 				}
 			}
@@ -707,7 +728,7 @@ class XclipsenContextMenu {
 			close()
 			return true
 		}
-		val index = entryAt(mouseY - popup.top - 1 + scroll)
+		val index = entryAt(mouseY - popup.top - PAD + scroll)
 		val entry = entries.getOrNull(index) as? Action ?: return true
 		if (!entry.enabled) return true
 		close()
@@ -757,7 +778,7 @@ class XclipsenContextMenu {
 
 	private fun ensureVisible(index: Int) {
 		val top = offsetOf(index)
-		val visible = lastBounds.bottom - lastBounds.top - 2
+		val visible = lastBounds.bottom - lastBounds.top - PAD * 2
 		if (top < scroll) scroll = top
 		if (top + ROW_HEIGHT > scroll + visible) scroll = top + ROW_HEIGHT - visible
 		scroll = scroll.coerceIn(0, maxScroll())
@@ -773,16 +794,18 @@ class XclipsenContextMenu {
 		return -1
 	}
 
-	private fun offsetOf(index: Int): Int = entries.take(index).sumOf { if (it is Separator) SEPARATOR_HEIGHT else ROW_HEIGHT }
+	private fun offsetOf(index: Int): Int {
+		var offset = 0
+		for (position in 0 until index.coerceAtMost(entries.size)) offset += if (entries[position] is Separator) SEPARATOR_HEIGHT else ROW_HEIGHT
+		return offset
+	}
 
-	private fun contentHeight(): Int = offsetOf(entries.size)
-
-	private fun maxScroll(): Int = (contentHeight() - (lastBounds.bottom - lastBounds.top - 2)).coerceAtLeast(0)
+	private fun maxScroll(): Int = (contentHeight - (lastBounds.bottom - lastBounds.top - PAD * 2)).coerceAtLeast(0)
 
 	private fun bounds(font: Font, viewport: XclipsenPickerBounds): XclipsenPickerBounds {
-		val labelWidth = entries.maxOfOrNull { if (it is Action) font.width(it.label) else 0 } ?: 0
-		val width = (labelWidth + TEXT_INSET * 2 + 2).coerceAtLeast(MIN_WIDTH).coerceAtMost((viewport.right - viewport.left).coerceAtLeast(1))
-		val height = (contentHeight() + 2).coerceAtMost((viewport.bottom - viewport.top).coerceAtLeast(1))
+		if (labelWidth < 0) labelWidth = entries.maxOfOrNull { if (it is Action) font.width(it.label) else 0 } ?: 0
+		val width = (labelWidth + TEXT_INSET * 2 + PAD * 2).coerceAtLeast(MIN_WIDTH).coerceAtMost((viewport.right - viewport.left).coerceAtLeast(1))
+		val height = (contentHeight + PAD * 2).coerceAtMost((viewport.bottom - viewport.top).coerceAtLeast(1))
 		val left = (if (anchorX + width <= viewport.right) anchorX else anchorX - width).coerceIn(viewport.left, (viewport.right - width).coerceAtLeast(viewport.left))
 		val top = (if (anchorY + height <= viewport.bottom) anchorY else anchorY - height).coerceIn(viewport.top, (viewport.bottom - height).coerceAtLeast(viewport.top))
 		return XclipsenPickerBounds(left, top, left + width, top + height)
@@ -790,8 +813,10 @@ class XclipsenContextMenu {
 
 	private companion object {
 		const val ROW_HEIGHT = 16
-		const val SEPARATOR_HEIGHT = 5
+		const val SEPARATOR_HEIGHT = 7
 		const val TEXT_INSET = 8
+		/** Inner padding between the rounded frame and the rows. */
+		const val PAD = 3
 		const val MIN_WIDTH = 120
 	}
 }

@@ -1,11 +1,13 @@
 package de.xclipsen.ircbridge.settings
 
 import de.xclipsen.ircbridge.BridgeConfig
+import de.xclipsen.ircbridge.BridgeConfigManager
 import de.xclipsen.ircbridge.ClientTimeChanger
 import de.xclipsen.ircbridge.CustomCrosshairFeature
 import de.xclipsen.ircbridge.MobModelCatalog
 import de.xclipsen.ircbridge.MobModelVariantCatalog
 import de.xclipsen.ircbridge.XclipsenConfigScreen.ConfigSection
+import de.xclipsen.ircbridge.XclipsenWaypointType
 import java.util.Locale
 
 /** Settings of the Visuals category modules. */
@@ -32,11 +34,190 @@ internal object VisualsSettings {
 		return decodedCells
 	}
 
+	/** Turn time ranges (ms) of the etherwarp look, fastest first; [CUSTOM] stands for any other range. */
+	private enum class TurnSpeed(val title: String, val minMs: Int, val maxMs: Int) {
+		VERY_FAST("Very fast", 50, 90),
+		FAST("Fast", 90, 150),
+		NORMAL("Normal", 150, 250),
+		RELAXED("Relaxed", 250, 400),
+		CUSTOM("Custom", -1, -1),
+		;
+
+		val label: String = if (minMs < 0) title else "$title · $minMs-$maxMs ms"
+
+		companion object {
+			val PRESETS: List<TurnSpeed> = entries.filter { it != CUSTOM }
+
+			fun of(config: BridgeConfig): TurnSpeed =
+				PRESETS.firstOrNull { it.minMs == config.waypointEtherwarpLookMinMs && it.maxMs == config.waypointEtherwarpLookMaxMs } ?: CUSTOM
+		}
+	}
+
+	private const val TICK_MS = 50
+
+	private fun clickDelayText(ticks: Int): String = when (ticks) {
+		0 -> "None"
+		1 -> "1 tick · $TICK_MS ms"
+		else -> "$ticks ticks · ${ticks * TICK_MS} ms"
+	}
+
+	private fun chainPauseText(ticks: Int): String =
+		if (ticks == 0) "0-1 tick" else "$ticks-${ticks + 1} ticks"
+
+	private fun blocksText(value: Double): String = if (value % 1.0 == 0.0) "${value.toInt()} blocks" else String.format(Locale.ROOT, "%.1f blocks", value)
+
 	private val waypoints = moduleSettings(ConfigSection.WAYPOINTS) {
-		group {
-			button("Open editor", description = "Groups, routes, etherwarp waypoints, imports and options.") { context ->
+		group("General") {
+			button("Open editor", description = "Groups, ordered routes, etherwarp waypoints, the map, imports and exports.") { context ->
 				context.saveAndOpen { parent -> context.mod.openWaypointEditorScreen(parent) }
 			}
+			dropdown(
+				"Default Type",
+				XclipsenWaypointType.entries,
+				XclipsenWaypointType::displayName,
+				{ XclipsenWaypointType.from(it.waypointDefaultType) },
+				{ config, value -> config.waypointDefaultType = value.serializedName },
+				description = "The waypoint type of new groups.",
+			)
+			toggle(
+				"Chat Waypoints",
+				{ it.waypointChatEnabled },
+				{ config, value -> config.waypointChatEnabled = value },
+				description = "Offer a waypoint when coordinates are posted in chat.",
+			)
+		}
+		group("Routes") {
+			toggle(
+				"Allow Skipping",
+				{ it.waypointAllowSkipping },
+				{ config, value -> config.waypointAllowSkipping = value },
+				description = "Reaching a later waypoint moves the route there, skipping the ones in between.",
+			)
+			toggle(
+				"Allow Backwards",
+				{ it.waypointAllowGoingBackwards },
+				{ config, value -> config.waypointAllowGoingBackwards = value },
+				description = "Reaching an earlier waypoint moves the route back to it.",
+			)
+			slider(
+				"Reach Radius", 1.0, 10.0, 0.5,
+				{ it.waypointActivationRadius.toDouble() }, { config, value -> config.waypointActivationRadius = value.toFloat() },
+				format = ::blocksText,
+				description = "How close you must get for a route waypoint to count as reached.",
+			)
+			toggle(
+				"Show Line",
+				{ it.waypointRenderLine },
+				{ config, value -> config.waypointRenderLine = value },
+				description = "Draw a line from your crosshair to the next waypoint of each ordered route.",
+			)
+			color("Line Color", { it.waypointLineColorHex }, { config, value -> config.waypointLineColorHex = value }, visibleWhen = { it.waypointRenderLine })
+			slider(
+				"Line Opacity", 0.0, 1.0, 0.05,
+				{ it.waypointLineAlpha.toDouble() }, { config, value -> config.waypointLineAlpha = value.toFloat() },
+				visibleWhen = { it.waypointRenderLine },
+			)
+			slider(
+				"Line Width", 1.0, 15.0, 0.5,
+				{ it.waypointLineWidth.toDouble() }, { config, value -> config.waypointLineWidth = value.toFloat() },
+				format = { String.format(Locale.ROOT, "%.1f", it) },
+				visibleWhen = { it.waypointRenderLine },
+			)
+		}
+		group("Etherwarp") {
+			toggle(
+				"Etherwarp Assist",
+				{ it.waypointEtherwarpEnabled },
+				{ config, value -> config.waypointEtherwarpEnabled = value },
+				description = "The Etherwarp waypoint keybind in Profiles looks at the next etherwarp waypoint, sneaks and warps there.",
+			)
+			val assist: (BridgeConfig) -> Boolean = { it.waypointEtherwarpEnabled }
+			color("Waypoint Color", { it.waypointEtherwarpColorHex }, { config, value -> config.waypointEtherwarpColorHex = value }, visibleWhen = assist)
+			dropdown(
+				"Turn Speed",
+				TurnSpeed.PRESETS,
+				TurnSpeed::label,
+				{ TurnSpeed.of(it) },
+				{ config, value ->
+					config.waypointEtherwarpLookMinMs = value.minMs
+					config.waypointEtherwarpLookMaxMs = value.maxMs
+				},
+				description = "How fast the camera turns to the waypoint. Each warp picks a random time in the range.",
+				visibleWhen = assist,
+			)
+			intSlider(
+				"Fastest Turn", BridgeConfigManager.ETHERWARP_LOOK_MIN_MS, BridgeConfigManager.ETHERWARP_LOOK_MAX_MS, 10,
+				{ it.waypointEtherwarpLookMinMs },
+				{ config, value ->
+					config.waypointEtherwarpLookMinMs = value
+					if (config.waypointEtherwarpLookMaxMs < value) config.waypointEtherwarpLookMaxMs = value
+				},
+				{ "$it ms" },
+				visibleWhen = assist,
+			)
+			intSlider(
+				"Slowest Turn", BridgeConfigManager.ETHERWARP_LOOK_MIN_MS, BridgeConfigManager.ETHERWARP_LOOK_MAX_MS, 10,
+				{ it.waypointEtherwarpLookMaxMs },
+				{ config, value ->
+					config.waypointEtherwarpLookMaxMs = value
+					if (config.waypointEtherwarpLookMinMs > value) config.waypointEtherwarpLookMinMs = value
+				},
+				{ "$it ms" },
+				visibleWhen = assist,
+			)
+			toggle(
+				"Overshoot",
+				{ it.waypointEtherwarpOvershoot },
+				{ config, value -> config.waypointEtherwarpOvershoot = value },
+				description = "Now and then the camera swings slightly past the target and corrects, like a real flick. Off is a little faster.",
+				visibleWhen = assist,
+			)
+			intSlider(
+				"Wait Before Click", 0, BridgeConfigManager.ETHERWARP_CLICK_DELAY_MAX_TICKS, 1,
+				{ it.waypointEtherwarpClickDelayTicks }, { config, value -> config.waypointEtherwarpClickDelayTicks = value },
+				::clickDelayText,
+				visibleWhen = assist,
+			)
+			toggle(
+				"Switch Slot Back",
+				{ it.waypointEtherwarpRestoreSlot },
+				{ config, value -> config.waypointEtherwarpRestoreSlot = value },
+				description = "After the warp, switch back to the item you held before.",
+				visibleWhen = assist,
+			)
+			toggle(
+				"Keep Held Keys",
+				{ it.waypointEtherwarpKeepHeldKeys },
+				{ config, value -> config.waypointEtherwarpKeepHeldKeys = value },
+				description = "Keys you hold (left click, sneak) stay pressed during the warp instead of being let go. Right click stays " +
+					"blocked so it cannot warp early or twice.",
+				visibleWhen = assist,
+			)
+			toggle(
+				"Look Back After",
+				{ it.waypointEtherwarpLookBack },
+				{ config, value -> config.waypointEtherwarpLookBack = value },
+				description = "After the warp, turn the camera back to where you looked before pressing the key (same turn speed).",
+				visibleWhen = assist,
+			)
+			intSlider(
+				"Chain Pause", 0, BridgeConfigManager.ETHERWARP_CHAIN_PAUSE_MAX_TICKS, 1,
+				{ it.waypointEtherwarpChainPauseTicks }, { config, value -> config.waypointEtherwarpChainPauseTicks = value },
+				::chainPauseText,
+				description = "The pause between two warps of an etherwarp chain.",
+				visibleWhen = assist,
+			)
+			slider(
+				"Counts As Reached", 1.0, 10.0, 0.5,
+				{ it.waypointEtherwarpReachRadius.toDouble() }, { config, value -> config.waypointEtherwarpReachRadius = value.toFloat() },
+				format = ::blocksText,
+				description = "How close a warp must land for the etherwarp waypoint to count as reached.",
+				visibleWhen = assist,
+			)
+		}
+		normalize { config ->
+			config.waypointEtherwarpLookMinMs = config.waypointEtherwarpLookMinMs.coerceIn(BridgeConfigManager.ETHERWARP_LOOK_MIN_MS, BridgeConfigManager.ETHERWARP_LOOK_MAX_MS)
+			config.waypointEtherwarpLookMaxMs = config.waypointEtherwarpLookMaxMs.coerceIn(config.waypointEtherwarpLookMinMs, BridgeConfigManager.ETHERWARP_LOOK_MAX_MS)
 		}
 	}
 

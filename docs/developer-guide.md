@@ -364,7 +364,7 @@ executor.execute {
 - **Sizes:** `SPACING_XS..XL`, `RADIUS_WINDOW/CARD/CONTROL/PILL`, `CONTROL_HEIGHT`.
 - **Shapes:** `XclipsenShapes.roundedRect`, `roundedRectGradient`, `roundedFrame`, `disc`, `ring`, `line`,
   `radialGlow` (allocation-free). Backdrop: `XclipsenNebulaBackdrop.draw(context, width, height, accent)`.
-- **Controls:** `XclipsenNebulaControls.drawSwitch/drawSlider/drawSwatch/drawCell/drawFocus`. Popups in
+- **Controls:** `XclipsenNebulaControls.drawSwitch/drawSlider/drawSwatch/drawCell/drawCheckbox/drawFocus`. Popups in
   `XclipsenPickerWidgets` (`XclipsenColorPickerPopup`, `XclipsenSoundPickerPopup`, `XclipsenDropdownPopup`,
   `XclipsenSearchListPopup`) with `XclipsenPopupStyle.NEBULA`. Text fitting: `XclipsenControlRenderer.trimToWidth`.
 - **Icons:** `XclipsenIcons.draw(graphics, XclipsenIcon.MINING, x, y, tint)`. These are 9×9 masks in
@@ -432,13 +432,21 @@ class ExampleScreen(parent: Screen?, mod: XclipsenIrcBridgeClient) :
 
 | Piece | API |
 |---|---|
-| List pane | `list` (`XclipsenNebulaList`): `list.setItems(items)` with `Item(key)` (title, subtitle, `subtitleError`, marker, tooltip); `selectItem(item, open)`; optional search via `listSearchHint`; `hasList = false` for a form-only screen |
+| List pane | `list` (`XclipsenNebulaList`): `list.setItems(items)` with `Item(key)` (title, subtitle, `subtitleError`, marker, `markerColor`, tooltip); `selectItem(item, open)`; optional search via `listSearchHint`; `hasList = false` for a form-only screen |
+| Tree rows | `Item.depth` (0/1), `expanded` (chevron), `check` (`XclipsenNebulaControls.Check` ON/OFF/PARTIAL), `swatch` (RGB), `dimmed`; hooks `onListExpand` (chevron, Left/Right), `onListCheck` (checkbox, Space) |
+| Drag to reorder | rows with the same `Item.dragScope` can be dragged (insertion line, edge scrolling); the drop calls `onListReorder(item, toIndex)` |
+| Right-click menus | `onListContextMenu(item, x, y)` (the row is selected first) and `openContextMenu(x, y, entries)` with the shared `XclipsenContextMenu` (`Action(label, enabled, danger, checked)`, `Separator`); it takes every click, scroll and key while open and Escape closes it first. `pressFooterAction(action)` arms a two-step footer action from a menu |
+| Canvas | `detailCanvas()` returns a `DetailCanvas` (draw with the accent palette, mouse events) shown in the detail pane instead of the form, e.g. the waypoint map; set the form to null meanwhile. `detailArea()` is its rectangle |
 | List header tools | `listTools()`: `ListTool(icon, tooltip, enabled) { … }` (move up/down, add) and `listCaption()` |
 | Detail pane | `panel` (`XclipsenSettingsPanel`, the same renderer as the ClickGUI): `panel.setForm(settingsForm { … }, keepState)`; all setting kinds from §2.5 plus `note` and `caption` |
-| Footer | `footerActions()`: `FooterAction(label, icon, style = PRIMARY / SECONDARY / DESTRUCTIVE, tooltip, confirmLabel, confirmPrompt, enabled) { … }`; destructive actions always get a `confirmLabel` (two-step) |
+| Footer | `footerActions()`: `FooterAction(label, icon, style = PRIMARY / SECONDARY / DESTRUCTIVE, tooltip, confirmLabel, confirmPrompt, enabled, selected) { … }`; destructive actions always get a `confirmLabel` (two-step); `selected` marks a view switch (Map, Share) as active |
 | Status | `setStatus(message, error, prompt)`, `setIdleStatus`, `clearStatus`, `setSubtitle` |
-| Hooks | `onListSelect`, `onListActivate` (Enter / double-click), `onFormValueChanged`, `handleKey`, `emptyDetailText`, `emptyListText` |
-| Layout | `openDetail()`, `closeDetail()`, `isCompact()` |
+| Hooks | `onListSelect`, `onListActivate` (Enter / double-click on the same row), `onFormValueChanged`, `handleKey`, `emptyDetailText`, `emptyListText`, `detailTitle` (the compact layer's title), `onDetailClosed` |
+| Layout | `openDetail()`, `closeDetail()`, `isCompact()`, `isDetailOpen()`, `hasKeyboardFocus()`; Escape closes the compact layer before the screen |
+
+One screen with views beats a chain of sub-screens: `WaypointScreen.kt` shows the selection's form, the map canvas or
+an import/export form in the same detail pane (footer buttons with `selected` switch them), and module-wide options
+live in the module's ClickGUI settings, not in a separate Options screen.
 
 Rules (from `AGENTS.md`): no screen-local copies of chrome, buttons, tabs, list rows or popups; if something is
 missing, extend `XclipsenNebulaChrome`, `XclipsenNebulaList`, `XclipsenSettingsPanel` or the settings model. Add a

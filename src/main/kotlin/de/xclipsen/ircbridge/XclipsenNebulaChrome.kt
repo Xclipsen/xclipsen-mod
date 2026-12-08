@@ -129,7 +129,8 @@ object XclipsenNebulaChrome {
 
 	/**
 	 * A footer or toolbar button in [style]. [hover] (0..1) fades in the hover state; [armed] shows a destructive button's
-	 * confirm state (filled red); a disabled button is dimmed. An empty [label] with an [icon] draws an icon-only button.
+	 * confirm state (filled red); [selected] marks a toggle that is on (e.g. a view that is shown) with the accent surface;
+	 * a disabled button is dimmed. An empty [label] with an [icon] draws an icon-only button.
 	 */
 	fun drawButton(
 		context: GuiGraphicsExtractor,
@@ -145,6 +146,7 @@ object XclipsenNebulaChrome {
 		enabled: Boolean,
 		armed: Boolean,
 		accent: XclipsenAccentPalette,
+		selected: Boolean = false,
 	) {
 		val radius = XclipsenUiTokens.RADIUS_CONTROL
 		val textColor: Int
@@ -163,6 +165,11 @@ object XclipsenNebulaChrome {
 			style == ButtonStyle.DESTRUCTIVE && armed -> {
 				XclipsenShapes.roundedRect(context, left, top, right, bottom, radius, XclipsenUiTokens.NEBULA_DANGER_SURFACE)
 				XclipsenShapes.roundedFrame(context, left, top, right, bottom, radius, XclipsenUiTokens.NEBULA_DANGER)
+				textColor = XclipsenUiTokens.NEBULA_TEXT_PRIMARY
+			}
+			selected -> {
+				XclipsenShapes.roundedRect(context, left, top, right, bottom, radius, accent.selectedSurface)
+				XclipsenShapes.roundedFrame(context, left, top, right, bottom, radius, if (hover > 0f) accent.hover else accent.selectedBorder)
 				textColor = XclipsenUiTokens.NEBULA_TEXT_PRIMARY
 			}
 			else -> {
