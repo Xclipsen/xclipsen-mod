@@ -81,8 +81,23 @@ enum class EspHypixelMobGroup(
 	),
 	;
 
+	/** The first of [mobNames] that [name] contains as a whole word (case-insensitive), or null. */
+	fun matchedName(name: String): String? = mobNames.firstOrNull { containsBoundedName(name, it) }
+
 	companion object {
 		fun fromId(raw: String): EspHypixelMobGroup? = entries.firstOrNull { it.id == raw.trim().lowercase(Locale.ROOT) }
+
+		private fun containsBoundedName(value: String, candidate: String): Boolean {
+			var start = value.indexOf(candidate, ignoreCase = true)
+			while (start >= 0) {
+				val end = start + candidate.length
+				val startsAtBoundary = start == 0 || !value[start - 1].isLetterOrDigit()
+				val endsAtBoundary = end == value.length || !value[end].isLetterOrDigit()
+				if (startsAtBoundary && endsAtBoundary) return true
+				start = value.indexOf(candidate, startIndex = start + 1, ignoreCase = true)
+			}
+			return false
+		}
 	}
 }
 
@@ -90,6 +105,14 @@ enum class EspNameMatchMode {
 	CONTAINS,
 	EXACT,
 	STARTS_WITH,
+	;
+
+	/** Whether [value] matches [filter] in this mode; both are compared as given (callers lowercase them for case-insensitive rules). */
+	fun matches(value: String, filter: String): Boolean = when (this) {
+		CONTAINS -> value.contains(filter)
+		EXACT -> value == filter
+		STARTS_WITH -> value.startsWith(filter)
+	}
 }
 
 enum class EspRenderMode {

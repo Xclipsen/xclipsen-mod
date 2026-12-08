@@ -3,6 +3,10 @@ package de.xclipsen.ircbridge
 import com.mojang.blaze3d.platform.InputConstants
 import de.xclipsen.ircbridge.hideonleaf.HideonleafBot
 import de.xclipsen.ircbridge.hideonleaf.HideonleafMacroOptions
+import de.xclipsen.ircbridge.spotfarm.SpotFarmAttackMode
+import de.xclipsen.ircbridge.spotfarm.SpotFarmOptions
+import de.xclipsen.ircbridge.spotfarm.SpotFarmScreen
+import de.xclipsen.ircbridge.spotfarm.SpotFarmSlider
 import net.minecraft.client.input.MouseButtonEvent
 import net.minecraft.client.gui.Font
 import net.minecraft.client.gui.GuiGraphicsExtractor
@@ -14,6 +18,7 @@ import net.minecraft.client.input.KeyEvent
 import net.minecraft.network.chat.Component
 import java.io.IOException
 import java.util.Locale
+import kotlin.reflect.KMutableProperty1
 
 class XclipsenConfigScreen(
 	private val parent: Screen?,
@@ -108,6 +113,10 @@ class XclipsenConfigScreen(
 	private lateinit var pestTimerSoundSearchField: EditBox
 	private lateinit var dailiesSoundSearchField: EditBox
 	private lateinit var slayerAnnouncerSoundSearchField: EditBox
+	private lateinit var spotFarmRequiredItemField: EditBox
+	private lateinit var spotFarmSoundSearchField: EditBox
+	/** The Spot Farming slider row the mouse drags, kept apart from [draggingSlider] as its sliders are data-driven. */
+	private var draggingSpotFarmRow: SpotFarmRow? = null
 
 	private val fields = mutableMapOf<ConfigField, EditBox>()
 	private val sectionRows = ConfigCategory.entries.map { category ->
@@ -152,6 +161,9 @@ class XclipsenConfigScreen(
 		pestTimerSoundSearchField = addField(0, 0, 150, "", "Search sound...")
 		dailiesSoundSearchField = addField(0, 0, 150, "", "Search sound...")
 		slayerAnnouncerSoundSearchField = addField(0, 0, 150, "", "Search sound...")
+		spotFarmRequiredItemField = registerField(ConfigField.SPOT_FARM_REQUIRED_ITEM, workingCopy.spotFarmRequiredItem, "any item")
+			.also { it.setMaxLength(SpotFarmOptions.MAX_REQUIRED_ITEM_LENGTH) }
+		spotFarmSoundSearchField = addField(0, 0, 150, "", "Search sound...")
 		layoutWidgets()
 	}
 
@@ -334,6 +346,11 @@ class XclipsenConfigScreen(
 
 		val dragTarget = draggingColorPicker
 		val sliderTarget = draggingSlider
+		val spotFarmRow = draggingSpotFarmRow
+		if (openedSection == ConfigSection.SPOT_FARMING && spotFarmRow != null) {
+			dragSpotFarmSlider(click.x().toInt(), spotFarmRow)
+			return true
+		}
 		if ((openedSection == ConfigSection.HIDEONLEAF_HELPER || openedSection == ConfigSection.HIDEONLEAF_MACRO || openedSection == ConfigSection.WORMHOLE_FINDER || openedSection == ConfigSection.PICKAXE_COOLDOWN || openedSection == ConfigSection.FIRE_FREEZE || openedSection == ConfigSection.MOB_MODEL || openedSection == ConfigSection.CHIMERA_DROP || openedSection == ConfigSection.SLAYER || openedSection == ConfigSection.PEST_TIMER || openedSection == ConfigSection.DAILIES) && sliderTarget != null) {
 			updateSliderFromMouse(click.x().toInt(), sliderTarget)
 			return true
@@ -350,6 +367,7 @@ class XclipsenConfigScreen(
 	override fun mouseReleased(click: MouseButtonEvent): Boolean {
 		draggingColorPicker = null
 		draggingSlider = null
+		draggingSpotFarmRow = null
 		if (click.button() < 0) {
 			return false
 		}
@@ -359,7 +377,7 @@ class XclipsenConfigScreen(
 	override fun mouseScrolled(mouseX: Double, mouseY: Double, horizontalAmount: Double, verticalAmount: Double): Boolean {
 		val contentMenu = settingsContentBounds()
 		val settingsBody = settingsBodyBounds(settingsBounds())
-		if ((openedSection == ConfigSection.HIDEONLEAF_HELPER || openedSection == ConfigSection.HIDEONLEAF_MACRO || openedSection == ConfigSection.WORMHOLE_FINDER || openedSection == ConfigSection.PICKAXE_COOLDOWN || openedSection == ConfigSection.FIRE_FREEZE || openedSection == ConfigSection.CHIMERA_DROP || openedSection == ConfigSection.SLAYER || openedSection == ConfigSection.PEST_TIMER || openedSection == ConfigSection.DAILIES) && soundDropdownOpen) {
+		if ((openedSection == ConfigSection.HIDEONLEAF_HELPER || openedSection == ConfigSection.HIDEONLEAF_MACRO || openedSection == ConfigSection.WORMHOLE_FINDER || openedSection == ConfigSection.PICKAXE_COOLDOWN || openedSection == ConfigSection.FIRE_FREEZE || openedSection == ConfigSection.CHIMERA_DROP || openedSection == ConfigSection.SLAYER || openedSection == ConfigSection.PEST_TIMER || openedSection == ConfigSection.DAILIES || openedSection == ConfigSection.SPOT_FARMING) && soundDropdownOpen) {
 			val list = soundListBounds(contentMenu)
 			if (settingsBody.contains(mouseX.toInt(), mouseY.toInt()) && list.contains(mouseX.toInt(), mouseY.toInt())) {
 				val filtered = SoundCatalog.filtered(activeSoundSearchField().text)
@@ -470,6 +488,7 @@ class XclipsenConfigScreen(
 		dungeonAutoKickFloorDropdownOpen = false
 		draggingColorPicker = null
 		draggingSlider = null
+		draggingSpotFarmRow = null
 	}
 
 	private fun closeOpenedSection() {
@@ -575,6 +594,42 @@ class XclipsenConfigScreen(
 		candidate.hideonleafMacroFailsafeAlertSoundPitch = workingCopy.hideonleafMacroFailsafeAlertSoundPitch
 		candidate.hideonleafMacroProfitHudEnabled = workingCopy.hideonleafMacroProfitHudEnabled
 		candidate.hideonleafMacroProfitSellOffer = workingCopy.hideonleafMacroProfitSellOffer
+		// Spot Farming; its rules and spots come from the editor screen, which saves them itself. Clamped on save.
+		candidate.spotFarmEnabled = workingCopy.spotFarmEnabled
+		candidate.spotFarmAutoWarp = workingCopy.spotFarmAutoWarp
+		candidate.spotFarmReturnToSpot = workingCopy.spotFarmReturnToSpot
+		candidate.spotFarmLookAround = workingCopy.spotFarmLookAround
+		candidate.spotFarmTeleports = workingCopy.spotFarmTeleports
+		candidate.spotFarmTeleportMinDistance = workingCopy.spotFarmTeleportMinDistance
+		candidate.spotFarmManaReserve = workingCopy.spotFarmManaReserve
+		candidate.spotFarmWeaponSlot = workingCopy.spotFarmWeaponSlot
+		candidate.spotFarmAttackMode = workingCopy.spotFarmAttackMode
+		candidate.spotFarmRequiredItem = spotFarmRequiredItemField.text.trim()
+		candidate.spotFarmMinCps = workingCopy.spotFarmMinCps
+		candidate.spotFarmMaxCps = workingCopy.spotFarmMaxCps
+		candidate.spotFarmAttackRange = workingCopy.spotFarmAttackRange
+		candidate.spotFarmSkipContested = workingCopy.spotFarmSkipContested
+		candidate.spotFarmLookSpeedPercent = workingCopy.spotFarmLookSpeedPercent
+		candidate.spotFarmVariationPercent = workingCopy.spotFarmVariationPercent
+		candidate.spotFarmBreaksEnabled = workingCopy.spotFarmBreaksEnabled
+		candidate.spotFarmBreakEveryMinMinutes = workingCopy.spotFarmBreakEveryMinMinutes
+		candidate.spotFarmBreakEveryMaxMinutes = workingCopy.spotFarmBreakEveryMaxMinutes
+		candidate.spotFarmBreakMinSeconds = workingCopy.spotFarmBreakMinSeconds
+		candidate.spotFarmBreakMaxSeconds = workingCopy.spotFarmBreakMaxSeconds
+		candidate.spotFarmLobbyHop = workingCopy.spotFarmLobbyHop
+		candidate.spotFarmCrowdPlayers = workingCopy.spotFarmCrowdPlayers
+		candidate.spotFarmCrowdMinutes = workingCopy.spotFarmCrowdMinutes
+		candidate.spotFarmMaxRuntimeMinutes = workingCopy.spotFarmMaxRuntimeMinutes
+		candidate.spotFarmKillLimit = workingCopy.spotFarmKillLimit
+		candidate.spotFarmPlayerNearbyStop = workingCopy.spotFarmPlayerNearbyStop
+		candidate.spotFarmPlayerNearbySeconds = workingCopy.spotFarmPlayerNearbySeconds
+		candidate.spotFarmFailsafeAlertEnabled = workingCopy.spotFarmFailsafeAlertEnabled
+		candidate.spotFarmFailsafeAlertSoundId = SoundCatalog.normalizeSoundId(workingCopy.spotFarmFailsafeAlertSoundId)
+		candidate.spotFarmFailsafeAlertSoundVolume = workingCopy.spotFarmFailsafeAlertSoundVolume
+		candidate.spotFarmFailsafeAlertSoundPitch = workingCopy.spotFarmFailsafeAlertSoundPitch
+		candidate.spotFarmHudEnabled = workingCopy.spotFarmHudEnabled
+		candidate.spotFarmSellOfferPrices = workingCopy.spotFarmSellOfferPrices
+		candidate.spotFarmRenderEnabled = workingCopy.spotFarmRenderEnabled
 		candidate.timeChangerEnabled = workingCopy.timeChangerEnabled
 		candidate.purpleTerracottaHighlightModuleEnabled = workingCopy.purpleTerracottaHighlightModuleEnabled
 		candidate.foragingCleanupModuleEnabled = workingCopy.foragingCleanupModuleEnabled
@@ -1004,7 +1059,7 @@ class XclipsenConfigScreen(
 		}
 
 		val slayerSoundDropdownVisible = section == ConfigSection.SLAYER && slayerMiscExpanded
-		if ((section == ConfigSection.HIDEONLEAF_HELPER || section == ConfigSection.HIDEONLEAF_MACRO || section == ConfigSection.WORMHOLE_FINDER || section == ConfigSection.PICKAXE_COOLDOWN || section == ConfigSection.FIRE_FREEZE || section == ConfigSection.CHIMERA_DROP || section == ConfigSection.PEST_TIMER || section == ConfigSection.DAILIES || slayerSoundDropdownVisible) && soundDropdownOpen) {
+		if ((section == ConfigSection.HIDEONLEAF_HELPER || section == ConfigSection.HIDEONLEAF_MACRO || section == ConfigSection.WORMHOLE_FINDER || section == ConfigSection.PICKAXE_COOLDOWN || section == ConfigSection.FIRE_FREEZE || section == ConfigSection.CHIMERA_DROP || section == ConfigSection.PEST_TIMER || section == ConfigSection.DAILIES || section == ConfigSection.SPOT_FARMING || slayerSoundDropdownVisible) && soundDropdownOpen) {
 			val search = soundSearchBounds(menu)
 			placeInputText(activeSoundSearchField(), search, search.width(), body)
 		} else {
@@ -1017,6 +1072,7 @@ class XclipsenConfigScreen(
 			setVisible(pestTimerSoundSearchField, false)
 			setVisible(dailiesSoundSearchField, false)
 			setVisible(slayerAnnouncerSoundSearchField, false)
+			setVisible(spotFarmSoundSearchField, false)
 		}
 
 		if (section == ConfigSection.MOB_MODEL && mobModelDropdownOpen) {
@@ -1141,6 +1197,7 @@ class XclipsenConfigScreen(
 			ConfigSection.CHAT -> drawChatSettings(context, contentMenu, mouseX, mouseY)
 			ConfigSection.HIDEONLEAF_HELPER -> drawHideonleafHelperSettings(context, contentMenu, mouseX, mouseY)
 			ConfigSection.HIDEONLEAF_MACRO -> drawHideonleafMacroSettings(context, contentMenu, mouseX, mouseY)
+			ConfigSection.SPOT_FARMING -> drawSpotFarmSettings(context, contentMenu, mouseX, mouseY)
 			ConfigSection.PURPLE_TERRACOTTA -> drawPurpleTerracottaSettings(context, contentMenu, mouseX, mouseY)
 			ConfigSection.FLOOR_DROP_ESP -> drawFloorDropEspSettings(context, contentMenu, mouseX, mouseY)
 			ConfigSection.DUPLICO_ESP, ConfigSection.HIDEYHO_ESP -> drawSafariEspSettings(context, contentMenu, mouseX, mouseY)
@@ -1339,6 +1396,39 @@ class XclipsenConfigScreen(
 	}
 
 	private fun percentLabel(percent: Int): String = "$percent %"
+
+	private fun drawSpotFarmSettings(context: GuiGraphics, menu: Bounds, mouseX: Int, mouseY: Int) {
+		val layout = spotFarmLayout(menu)
+		for ((caption, pane) in layout.panes) {
+			XclipsenScreenChrome.drawPane(context, textRenderer, pane.left, pane.top, pane.right, pane.bottom, caption)
+		}
+		val config = workingCopy
+		for (row in SpotFarmRow.entries) {
+			val bounds = layout[row]
+			val enabled = spotFarmRowEnabled(row, config)
+			val slider = row.slider
+			when (row.kind) {
+				SpotFarmRowKind.BUTTON -> drawButtonSetting(context, bounds, row.label, mouseX, mouseY, enabled)
+				SpotFarmRowKind.TOGGLE -> drawToggleSetting(context, bounds, row.label, row.toggle?.get(config) == true, mouseX, mouseY, enabled)
+				SpotFarmRowKind.SLIDER -> if (slider != null) {
+					drawIntSliderSetting(context, bounds, row.label, slider.get(config), slider.min, slider.max, mouseX, mouseY, enabled) { slider.text(config, it) }
+				}
+				SpotFarmRowKind.OPTION -> drawOptionSetting(context, bounds, row.label, (config.spotFarmAttackMode ?: SpotFarmAttackMode.LEFT_CLICK).label, mouseX, mouseY)
+				SpotFarmRowKind.TEXT -> drawTextInputSetting(context, bounds, row.label, spotFarmRequiredItemField, mouseX, mouseY, enabled)
+				SpotFarmRowKind.SOUND -> {
+					drawSoundSetting(context, bounds, row.label, config.spotFarmFailsafeAlertSoundId, mouseX, mouseY, enabled)
+					if (soundDropdownOpen && enabled) drawSoundDropdown(context, menu, mouseX, mouseY)
+				}
+			}
+		}
+	}
+
+	/** Whether a Spot Farming row can be changed: its slider's options are on, and the sound rows follow the alert. */
+	private fun spotFarmRowEnabled(row: SpotFarmRow, config: BridgeConfig): Boolean = when (row) {
+		SpotFarmRow.ALERT_SOUND, SpotFarmRow.PLAY_SOUND -> config.spotFarmFailsafeAlertEnabled
+		SpotFarmRow.SELL_OFFER -> config.spotFarmHudEnabled
+		else -> row.slider?.enabled(config) ?: true
+	}
 
 	private fun drawPurpleTerracottaSettings(context: GuiGraphics, menu: Bounds, mouseX: Int, mouseY: Int) {
 		drawColorSetting(context, purpleTerracottaColorBounds(menu), "Outline Color", ConfigField.PURPLE_TERRACOTTA_HIGHLIGHT_COLOR, mouseX, mouseY)
@@ -2237,6 +2327,7 @@ class XclipsenConfigScreen(
 			ConfigSection.CHAT -> CHAT_POPUP_HEIGHT
 			ConfigSection.HIDEONLEAF_HELPER -> HIDEONLEAF_POPUP_HEIGHT
 			ConfigSection.HIDEONLEAF_MACRO -> hideonleafMacroPopupHeight()
+			ConfigSection.SPOT_FARMING -> spotFarmPopupHeight()
 			ConfigSection.PURPLE_TERRACOTTA -> PURPLE_TERRACOTTA_POPUP_HEIGHT
 			ConfigSection.FLOOR_DROP_ESP -> 120
 			ConfigSection.DUPLICO_ESP, ConfigSection.HIDEYHO_ESP -> 120
@@ -2332,9 +2423,11 @@ class XclipsenConfigScreen(
 	 */
 	private fun activateFocusedSettingRow(section: ConfigSection, row: Bounds): Boolean {
 		val slider = draggingSlider
+		val spotFarmRow = draggingSpotFarmRow
 		val colorPicker = draggingColorPicker
 		val handled = handleSettingsClick(section, (row.left + row.right) / 2, (row.top + row.bottom) / 2, LEFT_MOUSE_BUTTON)
 		draggingSlider = slider
+		draggingSpotFarmRow = spotFarmRow
 		draggingColorPicker = colorPicker
 		layoutWidgets()
 		return handled
@@ -2354,6 +2447,7 @@ class XclipsenConfigScreen(
 	private fun adjustFocusedSetting(direction: Int): Boolean {
 		val row = focusableSettingRows.getOrNull(focusedSettingIndex) ?: return false
 		val menu = settingsContentBounds()
+		if (openedSection == ConfigSection.SPOT_FARMING) return adjustSpotFarmSetting(menu, row, direction)
 		// Rows sit at the same offsets in popups of the same height, so a row maps to a slider only when it was drawn as
 		// one and belongs to the open popup.
 		val target = when {
@@ -2535,6 +2629,10 @@ class XclipsenConfigScreen(
 		return hideonleafMacroLayout(Bounds(0, 0, POPUP_WIDTH, 0)).panes.last().second.bottom + SETTINGS_FOOTER_HEIGHT + XclipsenUiTokens.SPACING_LG
 	}
 
+	private fun spotFarmPopupHeight(): Int {
+		return spotFarmLayout(Bounds(0, 0, POPUP_WIDTH, 0)).panes.last().second.bottom + SETTINGS_FOOTER_HEIGHT + XclipsenUiTokens.SPACING_LG
+	}
+
 	private fun slayerPopupHeight(): Int {
 		val menu = Bounds(0, 0, POPUP_WIDTH, 0)
 		val lastRow = if (slayerMiscExpanded) slayerAnnouncerPreviewBounds(menu) else slayerMiscHeaderBounds(menu)
@@ -2710,6 +2808,10 @@ class XclipsenConfigScreen(
 
 		if (section == ConfigSection.HIDEONLEAF_MACRO) {
 			return handleHideonleafMacroClick(menu, mouseX, mouseY)
+		}
+
+		if (section == ConfigSection.SPOT_FARMING) {
+			return handleSpotFarmClick(menu, mouseX, mouseY)
 		}
 
 		if (section == ConfigSection.WORMHOLE_FINDER) {
@@ -3842,6 +3944,82 @@ class XclipsenConfigScreen(
 		return true
 	}
 
+	/** Clicks inside the Spot Farming popup; false lets the required item field and the open sound search box take the click. */
+	private fun handleSpotFarmClick(menu: Bounds, mouseX: Int, mouseY: Int): Boolean {
+		if (workingCopy.spotFarmFailsafeAlertEnabled && soundDropdownOpen && soundListBounds(menu).contains(mouseX, mouseY)) {
+			val index = inlineListIndexAt(soundListBounds(menu), mouseX, mouseY, soundScrollOffset)
+			SoundCatalog.filtered(spotFarmSoundSearchField.text).getOrNull(index)?.let { sound ->
+				readWorkingCopyFromFields(updateStatus = false)
+				selectAndPreviewSound(sound.id)
+			}
+			soundDropdownOpen = false
+			layoutWidgets()
+			return true
+		}
+		val row = spotFarmLayout(menu).rowAt(mouseX, mouseY) ?: return false
+		if (row.kind == SpotFarmRowKind.TEXT) return false
+		if (!spotFarmRowEnabled(row, workingCopy)) return true
+		if (row == SpotFarmRow.EDITOR) {
+			openSpotFarmEditor()
+			return true
+		}
+		readWorkingCopyFromFields(updateStatus = false)
+		val config = workingCopy
+		val toggle = row.toggle
+		when {
+			row.slider != null -> {
+				draggingSpotFarmRow = row
+				dragSpotFarmSlider(mouseX, row)
+			}
+			toggle != null -> toggle.set(config, !toggle.get(config))
+			row == SpotFarmRow.ATTACK_MODE -> config.spotFarmAttackMode = (config.spotFarmAttackMode ?: SpotFarmAttackMode.LEFT_CLICK).next()
+			row == SpotFarmRow.ALERT_SOUND -> {
+				soundDropdownOpen = !soundDropdownOpen
+				soundScrollOffset = 0
+			}
+			row == SpotFarmRow.PLAY_SOUND -> previewSound(
+				config.spotFarmFailsafeAlertSoundId,
+				config.spotFarmFailsafeAlertSoundVolume,
+				config.spotFarmFailsafeAlertSoundPitch,
+			)
+		}
+		if (!config.spotFarmFailsafeAlertEnabled) soundDropdownOpen = false
+		layoutWidgets()
+		return true
+	}
+
+	/** Arrow keys on a focused Spot Farming row: a slider moves one step, the click option cycles. */
+	private fun adjustSpotFarmSetting(menu: Bounds, focused: Bounds, direction: Int): Boolean {
+		val row = spotFarmLayout(menu).rowOf(focused) ?: return false
+		val slider = row.slider
+		val config = workingCopy
+		when {
+			slider != null -> if (slider.enabled(config)) slider.step(config, direction)
+			row == SpotFarmRow.ATTACK_MODE -> config.spotFarmAttackMode = (config.spotFarmAttackMode ?: SpotFarmAttackMode.LEFT_CLICK).next()
+			else -> return false
+		}
+		return true
+	}
+
+	private fun dragSpotFarmSlider(mouseX: Int, row: SpotFarmRow) {
+		val slider = row.slider ?: return
+		if (!slider.enabled(workingCopy)) return
+		val bounds = spotFarmLayout(settingsContentBounds())[row]
+		slider.set(workingCopy, slider.valueAt(sliderProgressAt(bounds, mouseX)))
+	}
+
+	/** Saves the settings, then opens the mob rule and spot editor; it returns here on Done, Escape or Close. */
+	private fun openSpotFarmEditor() {
+		if (readWorkingCopyFromFields(updateStatus = true) == null) return
+		try {
+			mod.saveAndApplyConfig(workingCopy)
+		} catch (_: IOException) {
+			statusMessage = Component.literal("Failed to save module state.")
+			return
+		}
+		minecraft.execute { minecraft.gui.setScreen(SpotFarmScreen(this)) }
+	}
+
 	private fun textFieldBounds(section: ConfigSection, field: ConfigField, menu: Bounds): Bounds? {
 		return when (section) {
 			ConfigSection.SETUP -> when (field) {
@@ -3858,6 +4036,11 @@ class XclipsenConfigScreen(
 
 			ConfigSection.SLAYER -> when (field) {
 				ConfigField.SLAYER_ANNOUNCER_TEXT -> if (slayerMiscExpanded) slayerAnnouncerTextBounds(menu) else null
+				else -> null
+			}
+
+			ConfigSection.SPOT_FARMING -> when (field) {
+				ConfigField.SPOT_FARM_REQUIRED_ITEM -> spotFarmLayout(menu)[SpotFarmRow.REQUIRED_ITEM]
 				else -> null
 			}
 
@@ -4082,9 +4265,7 @@ class XclipsenConfigScreen(
 			SliderDragTarget.MACRO_ALERT_VOLUME -> 2.0f
 			SliderDragTarget.MACRO_ALERT_PITCH -> 2.0f
 		}
-		val barLeft = bounds.left + 8
-		val barRight = bounds.right - 8
-		val progress = ((mouseX - barLeft).toFloat() / (barRight - barLeft).coerceAtLeast(1)).coerceIn(0.0f, 1.0f)
+		val progress = sliderProgressAt(bounds, mouseX)
 		val rawValue = min + ((max - min) * progress)
 		val value = when (target) {
 			SliderDragTarget.LINE_MODE -> roundToStep(rawValue, 1.0f)
@@ -4152,6 +4333,13 @@ class XclipsenConfigScreen(
 			SliderDragTarget.MACRO_ALERT_VOLUME -> workingCopy.hideonleafMacroFailsafeAlertSoundVolume = value
 			SliderDragTarget.MACRO_ALERT_PITCH -> workingCopy.hideonleafMacroFailsafeAlertSoundPitch = value
 		}
+	}
+
+	/** Where [mouseX] lies along the slider bar of [bounds] (drawn from 8 px inside either edge), 0..1. */
+	private fun sliderProgressAt(bounds: Bounds, mouseX: Int): Float {
+		val barLeft = bounds.left + 8
+		val barRight = bounds.right - 8
+		return ((mouseX - barLeft).toFloat() / (barRight - barLeft).coerceAtLeast(1)).coerceIn(0.0f, 1.0f)
 	}
 
 	private fun roundToStep(value: Float, step: Float): Float {
@@ -4530,6 +4718,7 @@ class XclipsenConfigScreen(
 	private fun activeSoundAnchorBounds(menu: Bounds): Bounds {
 		return when (openedSection) {
 			ConfigSection.HIDEONLEAF_MACRO -> hideonleafMacroLayout(menu).alertSound
+			ConfigSection.SPOT_FARMING -> spotFarmLayout(menu)[SpotFarmRow.ALERT_SOUND]
 			ConfigSection.WORMHOLE_FINDER -> wormholeSoundBounds(menu)
 			ConfigSection.PICKAXE_COOLDOWN -> pickaxeAlertSoundBounds(menu)
 			ConfigSection.CHIMERA_DROP -> chimeraDropSoundBounds(menu)
@@ -4546,17 +4735,10 @@ class XclipsenConfigScreen(
 	 * failsafe sound list pushes the rows below the sound row down, like every other sound picker.
 	 */
 	private fun hideonleafMacroLayout(menu: Bounds): HideonleafMacroLayout {
-		val paneLeft = menu.left + 10
-		val paneRight = menu.right - 10
-		fun firstRow(paneTop: Int): Bounds {
-			val top = paneTop + MACRO_PANE_CAPTION_HEIGHT
-			return Bounds(paneLeft + MACRO_PANE_INSET, top, paneRight - MACRO_PANE_INSET, top + SETTING_HEIGHT)
-		}
-		fun rowAfter(previous: Bounds): Bounds {
-			val top = previous.bottom + SETTING_GAP
-			return Bounds(paneLeft + MACRO_PANE_INSET, top, paneRight - MACRO_PANE_INSET, top + SETTING_HEIGHT)
-		}
-		fun pane(top: Int, lastRow: Bounds) = Bounds(paneLeft, top, paneRight, lastRow.bottom + MACRO_PANE_INSET)
+		val stack = SettingsPaneStack(menu)
+		fun firstRow(paneTop: Int) = stack.firstRow(paneTop)
+		fun rowAfter(previous: Bounds) = stack.rowAfter(previous)
+		fun pane(top: Int, lastRow: Bounds) = stack.pane(top, lastRow)
 
 		val startTop = menu.top + SETTINGS_CONTENT_TOP
 		val autoWarp = firstRow(startTop)
@@ -4607,6 +4789,31 @@ class XclipsenConfigScreen(
 			profitHud = profitHud,
 			profitSellOffer = profitSellOffer,
 		)
+	}
+
+	/**
+	 * Rows of the Spot Farming popup in [SpotFarmRow] order, one captioned pane per [SpotFarmPane]. The open failsafe
+	 * sound list pushes the rows below the sound row down, like every other sound picker.
+	 */
+	private fun spotFarmLayout(menu: Bounds): SpotFarmLayout {
+		val stack = SettingsPaneStack(menu)
+		val rows = arrayOfNulls<Bounds>(SpotFarmRow.entries.size)
+		val panes = ArrayList<Pair<String, Bounds>>(SpotFarmPane.entries.size)
+		var paneTop = menu.top + SETTINGS_CONTENT_TOP
+		var previous: Bounds? = null
+		for (row in SpotFarmRow.entries) {
+			val height = if (row.kind == SpotFarmRowKind.TEXT) TEXT_INPUT_SETTING_HEIGHT else SETTING_HEIGHT
+			val bounds = previous?.let { stack.rowAfter(it, height) } ?: stack.firstRow(paneTop, height)
+			rows[row.ordinal] = bounds
+			previous = if (row == SpotFarmRow.ALERT_SOUND && soundDropdownOpen) soundListBounds(menu, bounds) else bounds
+			if (row.ordinal == SpotFarmRow.entries.lastIndex || SpotFarmRow.entries[row.ordinal + 1].pane != row.pane) {
+				val pane = stack.pane(paneTop, bounds)
+				panes += row.pane.caption to pane
+				paneTop = pane.bottom + MACRO_PANE_GAP
+				previous = null
+			}
+		}
+		return SpotFarmLayout(panes, rows.requireNoNulls())
 	}
 
 	private fun hideonleafMacroSliderBounds(menu: Bounds, target: SliderDragTarget): Bounds {
@@ -5033,6 +5240,7 @@ class XclipsenConfigScreen(
 	private fun activeSoundSearchField(): EditBox {
 		return when (openedSection) {
 			ConfigSection.HIDEONLEAF_MACRO -> hideonleafMacroSoundSearchField
+			ConfigSection.SPOT_FARMING -> spotFarmSoundSearchField
 			ConfigSection.WORMHOLE_FINDER -> wormholeSoundSearchField
 			ConfigSection.PICKAXE_COOLDOWN -> pickaxeAlertSoundSearchField
 			ConfigSection.CHIMERA_DROP -> chimeraDropSoundSearchField
@@ -5047,6 +5255,7 @@ class XclipsenConfigScreen(
 	private fun activeSelectedSoundId(): String {
 		return when (openedSection) {
 			ConfigSection.HIDEONLEAF_MACRO -> workingCopy.hideonleafMacroFailsafeAlertSoundId
+			ConfigSection.SPOT_FARMING -> workingCopy.spotFarmFailsafeAlertSoundId
 			ConfigSection.WORMHOLE_FINDER -> workingCopy.wormholeDepartureAlertSoundId
 			ConfigSection.PICKAXE_COOLDOWN -> workingCopy.pickaxeAbilityCooldownAlertSoundId
 			ConfigSection.CHIMERA_DROP -> workingCopy.chimeraBookDropEffectsSoundId
@@ -5095,6 +5304,7 @@ class XclipsenConfigScreen(
 		when (openedSection) {
 			ConfigSection.HIDEONLEAF_HELPER -> workingCopy.hideonleafLostFightAlertSoundId = soundId
 			ConfigSection.HIDEONLEAF_MACRO -> workingCopy.hideonleafMacroFailsafeAlertSoundId = soundId
+			ConfigSection.SPOT_FARMING -> workingCopy.spotFarmFailsafeAlertSoundId = soundId
 			ConfigSection.WORMHOLE_FINDER -> workingCopy.wormholeDepartureAlertSoundId = soundId
 			ConfigSection.PICKAXE_COOLDOWN -> workingCopy.pickaxeAbilityCooldownAlertSoundId = soundId
 			ConfigSection.CHIMERA_DROP -> workingCopy.chimeraBookDropEffectsSoundId = soundId
@@ -5107,6 +5317,7 @@ class XclipsenConfigScreen(
 		val (volume, pitch) = when (openedSection) {
 			ConfigSection.HIDEONLEAF_HELPER -> workingCopy.hideonleafLostFightAlertSoundVolume to workingCopy.hideonleafLostFightAlertSoundPitch
 			ConfigSection.HIDEONLEAF_MACRO -> workingCopy.hideonleafMacroFailsafeAlertSoundVolume to workingCopy.hideonleafMacroFailsafeAlertSoundPitch
+			ConfigSection.SPOT_FARMING -> workingCopy.spotFarmFailsafeAlertSoundVolume to workingCopy.spotFarmFailsafeAlertSoundPitch
 			ConfigSection.WORMHOLE_FINDER -> workingCopy.wormholeDepartureAlertSoundVolume to workingCopy.wormholeDepartureAlertSoundPitch
 			ConfigSection.PICKAXE_COOLDOWN -> workingCopy.pickaxeAbilityCooldownAlertSoundVolume to workingCopy.pickaxeAbilityCooldownAlertSoundPitch
 			ConfigSection.CHIMERA_DROP -> workingCopy.chimeraBookDropEffectsSoundVolume to workingCopy.chimeraBookDropEffectsSoundPitch
@@ -5148,6 +5359,87 @@ class XclipsenConfigScreen(
 		val profitHud: Bounds,
 		val profitSellOffer: Bounds,
 	)
+
+	/** Stacks captioned panes of setting rows down a settings popup (the Hideonleaf Macro and Spot Farming popups). */
+	private class SettingsPaneStack(menu: Bounds) {
+		private val paneLeft = menu.left + 10
+		private val paneRight = menu.right - 10
+
+		fun firstRow(paneTop: Int, height: Int = SETTING_HEIGHT): Bounds = row(paneTop + MACRO_PANE_CAPTION_HEIGHT, height)
+
+		fun rowAfter(previous: Bounds, height: Int = SETTING_HEIGHT): Bounds = row(previous.bottom + SETTING_GAP, height)
+
+		fun pane(top: Int, lastRow: Bounds) = Bounds(paneLeft, top, paneRight, lastRow.bottom + MACRO_PANE_INSET)
+
+		private fun row(top: Int, height: Int) = Bounds(paneLeft + MACRO_PANE_INSET, top, paneRight - MACRO_PANE_INSET, top + height)
+	}
+
+	/** The panes of the Spot Farming popup, top to bottom. */
+	private enum class SpotFarmPane(val caption: String) { FARMING("Farming"), TRAVEL("Travel"), COMBAT("Combat"), BEHAVIOUR("Behaviour"), LOBBY("Lobby"), SAFETY("Safety"), DISPLAY("Display") }
+
+	private enum class SpotFarmRowKind { BUTTON, TOGGLE, SLIDER, OPTION, TEXT, SOUND }
+
+	/**
+	 * The rows of the Spot Farming popup in drawing order: switches name their config field, sliders their
+	 * [SpotFarmSlider]; the other rows are handled by name.
+	 */
+	private enum class SpotFarmRow(
+		val pane: SpotFarmPane,
+		val label: String,
+		val kind: SpotFarmRowKind,
+		val toggle: KMutableProperty1<BridgeConfig, Boolean>? = null,
+		val slider: SpotFarmSlider? = null,
+	) {
+		EDITOR(SpotFarmPane.FARMING, "Mob Rules & Spots...", SpotFarmRowKind.BUTTON),
+		AUTO_WARP(SpotFarmPane.FARMING, "Auto Warp to Spot Island", SpotFarmRowKind.TOGGLE, BridgeConfig::spotFarmAutoWarp),
+		RETURN_TO_SPOT(SpotFarmPane.FARMING, "Return to Spot", SpotFarmRowKind.TOGGLE, BridgeConfig::spotFarmReturnToSpot),
+		LOOK_AROUND(SpotFarmPane.FARMING, "Look Around", SpotFarmRowKind.TOGGLE, BridgeConfig::spotFarmLookAround),
+		TELEPORTS(SpotFarmPane.TRAVEL, "Teleport Shortcuts", SpotFarmRowKind.TOGGLE, BridgeConfig::spotFarmTeleports),
+		TELEPORT_MIN_DISTANCE(SpotFarmPane.TRAVEL, SpotFarmSlider.TELEPORT_MIN_DISTANCE),
+		MANA_RESERVE(SpotFarmPane.TRAVEL, SpotFarmSlider.MANA_RESERVE),
+		WEAPON_SLOT(SpotFarmPane.COMBAT, SpotFarmSlider.WEAPON_SLOT),
+		ATTACK_MODE(SpotFarmPane.COMBAT, "Click", SpotFarmRowKind.OPTION),
+		REQUIRED_ITEM(SpotFarmPane.COMBAT, "Required Item", SpotFarmRowKind.TEXT),
+		MIN_CPS(SpotFarmPane.COMBAT, SpotFarmSlider.MIN_CPS),
+		MAX_CPS(SpotFarmPane.COMBAT, SpotFarmSlider.MAX_CPS),
+		ATTACK_RANGE(SpotFarmPane.COMBAT, SpotFarmSlider.ATTACK_RANGE),
+		SKIP_CONTESTED(SpotFarmPane.COMBAT, "Skip Others' Mobs", SpotFarmRowKind.TOGGLE, BridgeConfig::spotFarmSkipContested),
+		LOOK_SPEED(SpotFarmPane.BEHAVIOUR, SpotFarmSlider.LOOK_SPEED),
+		VARIATION(SpotFarmPane.BEHAVIOUR, SpotFarmSlider.VARIATION),
+		BREAKS(SpotFarmPane.BEHAVIOUR, "Random Breaks", SpotFarmRowKind.TOGGLE, BridgeConfig::spotFarmBreaksEnabled),
+		BREAK_EVERY_MIN(SpotFarmPane.BEHAVIOUR, SpotFarmSlider.BREAK_EVERY_MIN),
+		BREAK_EVERY_MAX(SpotFarmPane.BEHAVIOUR, SpotFarmSlider.BREAK_EVERY_MAX),
+		BREAK_MIN(SpotFarmPane.BEHAVIOUR, SpotFarmSlider.BREAK_MIN),
+		BREAK_MAX(SpotFarmPane.BEHAVIOUR, SpotFarmSlider.BREAK_MAX),
+		LOBBY_HOP(SpotFarmPane.LOBBY, "Lobby Hop When Crowded", SpotFarmRowKind.TOGGLE, BridgeConfig::spotFarmLobbyHop),
+		CROWD_PLAYERS(SpotFarmPane.LOBBY, SpotFarmSlider.CROWD_PLAYERS),
+		CROWD_MINUTES(SpotFarmPane.LOBBY, SpotFarmSlider.CROWD_MINUTES),
+		MAX_RUNTIME(SpotFarmPane.SAFETY, SpotFarmSlider.MAX_RUNTIME),
+		KILL_LIMIT(SpotFarmPane.SAFETY, SpotFarmSlider.KILL_LIMIT),
+		PLAYER_STOP(SpotFarmPane.SAFETY, "Stop on Nearby Player", SpotFarmRowKind.TOGGLE, BridgeConfig::spotFarmPlayerNearbyStop),
+		NEARBY_SECONDS(SpotFarmPane.SAFETY, SpotFarmSlider.NEARBY_SECONDS),
+		FAILSAFE_ALERT(SpotFarmPane.SAFETY, "Failsafe Alert", SpotFarmRowKind.TOGGLE, BridgeConfig::spotFarmFailsafeAlertEnabled),
+		ALERT_SOUND(SpotFarmPane.SAFETY, "Alert Sound", SpotFarmRowKind.SOUND),
+		ALERT_VOLUME(SpotFarmPane.SAFETY, SpotFarmSlider.ALERT_VOLUME),
+		ALERT_PITCH(SpotFarmPane.SAFETY, SpotFarmSlider.ALERT_PITCH),
+		PLAY_SOUND(SpotFarmPane.SAFETY, "Play Sound", SpotFarmRowKind.BUTTON),
+		PROFIT_HUD(SpotFarmPane.DISPLAY, "Profit HUD", SpotFarmRowKind.TOGGLE, BridgeConfig::spotFarmHudEnabled),
+		SELL_OFFER(SpotFarmPane.DISPLAY, "Sell Offer Prices", SpotFarmRowKind.TOGGLE, BridgeConfig::spotFarmSellOfferPrices),
+		SHOW_AREA(SpotFarmPane.DISPLAY, "Show Area, Target, Path", SpotFarmRowKind.TOGGLE, BridgeConfig::spotFarmRenderEnabled),
+		;
+
+		constructor(pane: SpotFarmPane, slider: SpotFarmSlider) : this(pane, slider.label, SpotFarmRowKind.SLIDER, slider = slider)
+	}
+
+	private class SpotFarmLayout(val panes: List<Pair<String, Bounds>>, private val rows: Array<Bounds>) {
+		operator fun get(row: SpotFarmRow): Bounds = rows[row.ordinal]
+
+		/** The row under the point, or null. */
+		fun rowAt(x: Int, y: Int): SpotFarmRow? = SpotFarmRow.entries.firstOrNull { rows[it.ordinal].contains(x, y) }
+
+		/** The row with exactly these bounds (a focused row), or null. */
+		fun rowOf(bounds: Bounds): SpotFarmRow? = SpotFarmRow.entries.firstOrNull { rows[it.ordinal] == bounds }
+	}
 
 	private data class Bounds(val left: Int, val top: Int, val right: Int, val bottom: Int) {
 		fun contains(x: Int, y: Int): Boolean = x in left..right && y in top..bottom
@@ -5218,6 +5510,7 @@ class XclipsenConfigScreen(
 		TIME_CHANGER("Time Changer", "Client-side world time presets.", ConfigCategory.MODULES, enabledGetter = { it.timeChangerEnabled }, enabledSetter = { c, v -> c.timeChangerEnabled = v }),
 		AUCTION_HOUSE("Auction House", "Copies BIN underbids and tracks High Class Dice LBIN sell signals.", ConfigCategory.MODULES, enabledGetter = { it.auctionHouseModuleEnabled }, enabledSetter = { c, v -> c.auctionHouseModuleEnabled = v }),
 		SLAYER("Slayer", "Slayer helpers including Blaze boss phase displays and Autopet spawn announcements.", ConfigCategory.MODULES, enabledGetter = { it.slayerModuleEnabled }, enabledSetter = { c, v -> c.slayerModuleEnabled = v }),
+		SPOT_FARMING("Spot Farming", "Bot that farms mobs in spots you mark with boxes, on any island: mob rules by name, type, armor or Hypixel group (Custom ESP import, Ghoul presets), AOTV teleport shortcuts, human-like aim and clicks, random breaks, lobby hops when crowded, failsafes and a profit HUD (kills, coins, drops). Right-click for settings and the mob rule and spot editor; start with the keybind or /xclipsen spotfarm start.", ConfigCategory.MODULES, enabledGetter = { it.spotFarmEnabled }, enabledSetter = { c, v -> c.spotFarmEnabled = v }),
 		MOUSEMAT("Mousemat", "Locks camera rotation after a Squeaky Mousemat snap in your own Garden and again after warping back into it; unlocks on leaving the ground, Plot or Barn teleports, or optionally changing the hotbar slot after the first three seconds. Optional Farming Keybinds remap attack, use item, movement, jump and sneak keys in the Garden while holding a farming tool, Squeaky Mousemat or empty hand with Sun's Grasp, like SkyHanni's custom keybinds.", ConfigCategory.MISC, enabledGetter = { it.mousematModuleEnabled }, enabledSetter = { c, v -> c.mousematModuleEnabled = v }),
 		PEST_TIMER("Pest Timer", "Pings shortly before pests can spawn again in your own Garden with a PEST SWAP title countdown, alerts with sound and title when pests spawn, and shows a pest cooldown HUD, with a custom cooldown, a Finnegan toggle, and an optional repeat until you open the Loadouts menu.", ConfigCategory.MISC, enabledGetter = { it.pestTimerModuleEnabled }, enabledSetter = { c, v -> c.pestTimerModuleEnabled = v }),
 		DAILIES("Dailies", "Track SkyBlock dailies and cooldown tasks (Fetchur, Puzzler, commissions, Crimson quests, Garden timers, Honeyhives): enable the ones you do, see what is open, get ready reminders and a HUD.", ConfigCategory.MISC, enabledGetter = { it.dailiesModuleEnabled }, enabledSetter = { c, v -> c.dailiesModuleEnabled = v }),
@@ -5279,6 +5572,7 @@ class XclipsenConfigScreen(
 		DUNGEON_AUTOKICK_MAX_PB(ConfigSection.DUNGEON_AUTOKICK),
 		DUNGEON_AUTOKICK_MIN_SECRETS(ConfigSection.DUNGEON_AUTOKICK),
 		DUNGEON_AUTOKICK_MIN_MP(ConfigSection.DUNGEON_AUTOKICK),
+		SPOT_FARM_REQUIRED_ITEM(ConfigSection.SPOT_FARMING),
 	}
 
 	companion object {
