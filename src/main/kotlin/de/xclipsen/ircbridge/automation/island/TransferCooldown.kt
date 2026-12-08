@@ -1,13 +1,14 @@
-package de.xclipsen.ircbridge.hideonleaf
+package de.xclipsen.ircbridge.automation.island
 
 import java.util.Random
 
 /**
  * Hypixel's player transfer cooldown: for about three seconds after every world or server change a `/warp` fails. The
- * lobby hop asks [remainingMs] before each warp and waits until the cooldown (plus a small random margin drawn per
- * world change, so the warps do not leave on a fixed beat) has run out. Pure timing; the caller passes the clock.
+ * island travel ([IslandTravel]) asks [remainingMs] before each warp and waits until the cooldown (plus a small random
+ * margin drawn per world change, so the warps do not leave on a fixed beat) has run out. Pure timing; the caller passes
+ * the clock.
  */
-internal class HideonleafTransferCooldown(private val random: Random = Random()) {
+internal class TransferCooldown(private val random: Random = Random()) {
 	private var readyAtMs = 0L
 
 	/** A world change (or a warp the server turned down) at [nowMs] starts the cooldown again. */
