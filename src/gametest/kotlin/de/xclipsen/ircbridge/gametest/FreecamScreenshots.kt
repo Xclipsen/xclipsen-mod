@@ -185,12 +185,14 @@ object FreecamScreenshots : ScreenshotProvider {
 			expect(unexpected.isEmpty()) { "the picker sent packets not sent while standing still: $unexpected" }
 
 			// Automatic closes, after the packet check (they make the server send and the client answer): a server
-			// teleport, then damage.
-			expectAutoClose("a server teleport", expectedCancels = 2, "tp @a ~ ~ ~")
+			// teleport, another screen, then damage.
+			expectAutoClose("a server teleport", expectedCancels = 2) { serverCommand("tp @a ~ ~ ~") }
+			expectAutoClose("another screen", expectedCancels = 3) { context.setScreen { LauncherScreen() } }
+			context.setScreen { null }
 			val gameMode = onClient { it.gameMode!!.playerMode.serializedName }
 			if (gameMode != "survival") serverCommand("gamemode survival @a")
 			waitTicks(3)
-			expectAutoClose("damage", expectedCancels = 3, "damage @a[limit=1] 1")
+			expectAutoClose("damage", expectedCancels = 4) { serverCommand("damage @a[limit=1] 1") }
 			if (gameMode != "survival") serverCommand("gamemode $gameMode @a")
 			waitTicks(3)
 			LOGGER.info("Freecam test: passed, box {} .. {} ({} blocks)", expected.min, expected.max, expected.volume)
@@ -202,11 +204,11 @@ object FreecamScreenshots : ScreenshotProvider {
 		}
 	}
 
-	/** Reopens the picker, runs [command] on the server and expects the picker to cancel by itself. */
-	private fun ScreenshotDriver.expectAutoClose(what: String, expectedCancels: Int, command: String) {
+	/** Reopens the picker, runs [trigger] and expects the picker to cancel by itself. */
+	private fun ScreenshotDriver.expectAutoClose(what: String, expectedCancels: Int, trigger: ScreenshotDriver.() -> Unit) {
 		expect(onClient { launch() }) { "the picker did not reopen before $what" }
 		waitTicks(2)
-		serverCommand(command)
+		trigger()
 		waitTicks(10)
 		onClient {
 			expect(!FreecamBoxPicker.active) { "$what did not close the picker" }

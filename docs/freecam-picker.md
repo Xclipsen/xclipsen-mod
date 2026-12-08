@@ -127,7 +127,7 @@ The tick, disconnect, world-render and HUD callbacks are registered on the first
   records 60 ticks of standing still, opens the picker through a launcher button, flies back and up, sets corner 1 on
   the ground and corner 2 in air mode, presses hotbar, drop, swap, inventory, perspective and the wheel, confirms with
   Enter, checks that Enter without corners only warns and that Esc cancels without a pause menu, and that a server
-  teleport and damage close it. It fails when the player moved or turned on client or server, or when the client sent
+  teleport, another screen and damage close it. It fails when the player moved or turned on client or server, or when the client sent
   a packet while the picker was open that it did not send while standing still (movement, rotation, input, hotbar,
   action, use, swing, interact, pick, container or chat packets are listed explicitly). Shots:
   `freecam-picker` (launcher), `-moved` (camera behind and above the player, target outline), `-corner1` (preview
