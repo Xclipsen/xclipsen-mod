@@ -59,7 +59,8 @@ class HideonleafEscapeEyeLevelTest {
 		const val FLOOR_Y = 63
 		const val SHULKER_X = 100.5
 		const val SHULKER_Z = 100.5
-		const val TERRACE_START = 6.3
+		/** 0.8 beyond the preferred landing distance (it was 6.3 at the former fixed 5.5). */
+		val TERRACE_START = HideonleafMacroOptions.landingDistance + 0.8
 		const val OUTER_RADIUS = 11.0
 		const val EYE_HEIGHT = 1.62
 		const val AOTV_RANGE = 12.0

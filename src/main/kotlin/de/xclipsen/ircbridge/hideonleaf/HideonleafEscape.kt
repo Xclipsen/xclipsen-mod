@@ -30,11 +30,11 @@ internal class HideonleafEscapeBand(
 	/** Deepest standing cell below the shulker cell floor, and the longest fall after a transmission landing. */
 	val maxDrop: Int = 6,
 	val maxFall: Int = 3,
-	/** The farthest landing grows with Fight Distance: at least [HideonleafMacroOptions.fightDistance] + 1. */
+	/** The farthest landing grows with the landing distance: at least [HideonleafMacroOptions.landingDistance] + 1. */
 	private val growsWithFight: Boolean = false,
 ) {
 	val maxDistance: Double
-		get() = if (growsWithFight) maxOf(baseMaxDistance, HideonleafMacroOptions.fightDistance + 1.0) else baseMaxDistance
+		get() = if (growsWithFight) maxOf(baseMaxDistance, HideonleafMacroOptions.landingDistance + 1.0) else baseMaxDistance
 }
 
 /** kind is AOTV or ETHER; target is the etherwarp target block for ETHER, else EtherwarpRays.NONE. Landing = predicted feet position. */
@@ -76,7 +76,7 @@ internal class HideonleafEscapeCheck(val aim: HideonleafEscapeAim, val score: Do
 
 /**
  * Escape teleport out of a Hideonleaf's cell, tried band by band until one works:
- * 1. [STRICT]: 3.3–6.5 blocks (at least Fight Distance + 1), same level or lower, line of sight (a close fight position: every block farther adds about
+ * 1. [STRICT]: 3.3–6.5 blocks (at least the landing distance + 1), same level or lower, line of sight (a close fight position: every block farther adds about
  *    10 ticks per bullet round trip), instant transmission first, then etherwarp;
  * 2. [WIDE]: 3.2–8 blocks and up to one cell higher (instant transmission), then [ETHER_WIDE]: an etherwarp 3.3–9 blocks;
  * 3. [ANY]: 3.2–10 blocks, up to one cell higher, no line of sight (instant transmission);
@@ -916,14 +916,14 @@ internal object HideonleafEscape {
 	}
 
 	/**
-	 * Preferred horizontal landing distance: Fight Distance ([HideonleafMacroOptions.fightDistance], default 6.5; a
+	 * Preferred horizontal landing distance ([HideonleafMacroOptions.landingDistance], Click Distance + 3.5, default 5.5; a
 	 * returned bullet has room before the shulker and a bullet still at the shell stays out of click reach); a closer
 	 * landing is fine too, the fight steps back sneaking from there as far as the ground allows (a ledge stops it).
 	 * [CLOSE_MAX_DISTANCE] and the [WALK] goal ([WALK_GOAL_MIN]..[WALK_GOAL_MAX]) sit ±0.5 around it.
 	 */
-	private val IDEAL_DISTANCE: Double get() = HideonleafMacroOptions.fightDistance
+	private val IDEAL_DISTANCE: Double get() = HideonleafMacroOptions.landingDistance
 	/** Landings farther than this pay [FAR_COST] per block on top of the distance error. */
-	private val CLOSE_MAX_DISTANCE: Double get() = HideonleafMacroOptions.fightDistance + 0.5
+	private val CLOSE_MAX_DISTANCE: Double get() = HideonleafMacroOptions.landingDistance + 0.5
 	private const val FAR_COST = 1.0
 	/** Below the smallest Hideonleaf half-height, so floor(centerY - margin) is the cell floor for tiny and full shells. */
 	private const val SHELL_CENTER_MARGIN = 0.05
@@ -990,11 +990,11 @@ internal object HideonleafEscape {
 	/** A walk-path neighbour column whose floor lies deeper than this below the cell is a drop (step-down cells, fight spot). */
 	private const val WALK_EDGE_DEPTH = 1
 	/**
-	 * The walk goal spans Fight Distance ±0.5 and at least the former 5–6 blocks: a farther setting must not lose the
+	 * The walk goal spans the landing distance ±0.5 and at least the former 5–6 blocks: a farther setting must not lose the
 	 * short walk out of a cramped spot (it then fell back to a LOW drop); the fight steps back farther from there.
 	 */
-	private val WALK_GOAL_MIN: Double get() = minOf(5.0, HideonleafMacroOptions.fightDistance - 0.5)
-	private val WALK_GOAL_MAX: Double get() = maxOf(6.0, HideonleafMacroOptions.fightDistance + 0.5)
+	private val WALK_GOAL_MIN: Double get() = minOf(5.0, HideonleafMacroOptions.landingDistance - 0.5)
+	private val WALK_GOAL_MAX: Double get() = maxOf(6.0, HideonleafMacroOptions.landingDistance + 0.5)
 	private const val WALK_BASE_COST = 2.0
 	private const val WALK_COST = 1.0
 	private const val WALK_STEP_DOWN_COST = 1.0

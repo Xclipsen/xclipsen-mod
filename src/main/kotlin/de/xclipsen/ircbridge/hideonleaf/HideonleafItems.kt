@@ -5,11 +5,9 @@ import net.minecraft.ChatFormatting
 import net.minecraft.client.player.LocalPlayer
 import net.minecraft.core.component.DataComponents
 import net.minecraft.network.chat.Component
-import net.minecraft.world.item.BlockItem
-import net.minecraft.world.item.EnderpearlItem
-import net.minecraft.world.item.FishingRodItem
+import net.minecraft.world.item.BowItem
+import net.minecraft.world.item.CrossbowItem
 import net.minecraft.world.item.ItemStack
-import net.minecraft.world.item.ProjectileItem
 
 /** Aspect of the Void detection in the hotbar and action-bar mana parsing. */
 internal object HideonleafItems {
@@ -127,26 +125,27 @@ internal object HideonleafItems {
 	fun isAotv(stack: ItemStack): Boolean = AotvItems.isAotv(stack)
 
 	/**
-	 * Why [stack] cannot return bullets from the fight slot, or null when it can. An empty hand sends no use packet at all
-	 * (the bullets are never returned and the fight runs into its timeout); the click must also never teleport, place a
-	 * block, throw something or fire a right-click ability.
+	 * Why [stack] cannot return bullets from the fight slot, or null when it can. Bullets are returned with left clicks,
+	 * so anything goes (an empty hand too) except the AOTV, a bow (a shortbow shoots on a left click) and an item with a
+	 * left-click ability (every click would fire it). Right-click abilities no longer matter.
 	 */
 	fun fightItemProblem(stack: ItemStack): String? {
 		val item = stack.item
 		return when {
-			stack.isEmpty -> "is empty (an empty hand sends no click, so the bullets would never be returned)"
 			isAotv(stack) -> "holds the Aspect of the Void (the bot never clicks bullets with it)"
-			item is BlockItem -> "holds a block (a click would try to place it)"
-			item is ProjectileItem || item is EnderpearlItem || item is FishingRodItem -> "holds a throwable item or rod (a click would use it)"
-			hasRightClickAbility(stack) -> "holds an item with a right-click ability (every bullet click would fire it)"
+			item is BowItem || item is CrossbowItem -> "holds a bow (a left click may shoot it)"
+			hasLeftClickAbility(stack) -> "holds an item with a left-click ability (every bullet click would fire it)"
 			else -> null
 		}
 	}
 
-	/** SkyBlock ability lore ("Ability: Wither Impact RIGHT CLICK", also "SNEAK RIGHT CLICK"). */
-	private fun hasRightClickAbility(stack: ItemStack): Boolean {
+	/** SkyBlock ability lore ("Ability: ... LEFT CLICK"), or a shortbow ("Shortbow: Instantly shoots!"). */
+	private fun hasLeftClickAbility(stack: ItemStack): Boolean {
 		val lines = stack.get(DataComponents.LORE)?.lines() ?: return false
-		return lines.any { ChatFormatting.stripFormatting(it.string).orEmpty().contains(RIGHT_CLICK_ABILITY) }
+		return lines.any {
+			val text = ChatFormatting.stripFormatting(it.string).orEmpty()
+			text.contains(LEFT_CLICK_ABILITY) || text.startsWith(SHORTBOW)
+		}
 	}
 
 	/** The hotbar AOTV, preferring one with Etherwarp merged. */
@@ -190,7 +189,8 @@ internal object HideonleafItems {
 	private val MANA_PATTERN = Regex("([\\d,]+)/([\\d,]+)✎")
 	private val HEALTH_PATTERN = Regex("([\\d,]+)/([\\d,]+)❤")
 	private val MANA_COST_PATTERN = Regex("Mana Cost: ([\\d,]+)")
-	private const val RIGHT_CLICK_ABILITY = "RIGHT CLICK"
+	private const val LEFT_CLICK_ABILITY = "LEFT CLICK"
+	private const val SHORTBOW = "Shortbow:"
 	private const val MANA_STALE_MS = 4_000L
 	private const val TRANSMISSION_BASE_RANGE = 8.0
 	// Measured on Hypixel with mana-cost reductions; lore or learned drops take precedence.
