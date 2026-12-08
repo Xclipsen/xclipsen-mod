@@ -60,9 +60,12 @@ Aktuelle Version: `1.4.5`
 
 ## Einrichtung
 
-1. `./gradlew jar`
-2. Die erzeugte Jar aus `build/libs/` in den `mods/`-Ordner des Clients legen.
-3. Minecraft mit Fabric starten.
+1. Den Loader `xclipsen-mod-X.Y.Z.jar` aus dem neuesten GitHub-Release (oder `loader/build/libs/`
+   nach `./gradlew jar`) zusammen mit Fabric API und Fabric Language Kotlin in den `mods/`-Ordner legen.
+2. Minecraft mit Fabric starten. Der Loader laedt die eigentliche Mod (Core) beim Start aus dem
+   Mod-Backend, prueft ihre Signatur und startet sie ohne Extra-Neustart.
+3. Den Update-Kanal (`stable`, `dev`, `privat`) waehlt man in der ClickGUI unter `SYSTEM` > `Status`;
+   er wirkt ab dem naechsten Start. Details: `docs/loader-plan.md`.
 4. `/xclipsen` oeffnen und die gewuenschten Module aktivieren.
 5. Optional `config/Xclipsen/config.json` bearbeiten oder `/irc reload` zum Neuladen ausfuehren.
 
@@ -73,9 +76,11 @@ unter `config/Xclipsen/players/<uuid>.json`.
 Unter `config/Xclipsen/backups/` liegen taegliche Sicherungen der letzten sieben Tage, die Dateien vor der
 Umstellung auf geteilte Einstellungen (`pre-shared-config`) und unlesbare Dateien (`unreadable-*`).
 
-`./gradlew build` und `./gradlew copyPrismMods` sind lokale Deployment-Befehle. Sie koennen
-vorhandene Xclipsen-Mod-JARs in externen PrismLauncher-Instanzen loeschen und ersetzen und sind
-nicht fuer die normale Validierung vorgesehen.
+`./gradlew jar` baut die Core-Mod (`build/libs/xclipsen-mod-core-X.Y.Z-dev.jar`) und den Loader
+(`loader/build/libs/xclipsen-mod-X.Y.Z.jar`) und laedt die Core-Mod danach signiert in den Kanal
+`privat` hoch, sofern auf dem Rechner Signaturschluessel und Upload-Token liegen
+(`~/.config/xclipsen-release/`, nur lab und ionos). Der Upload geht direkt an das Backend auf ionos
+(dort lokal, von lab per SSH-Tunnel). `-PskipUpload` ueberspringt den Upload.
 
 ## Visitor Helper
 
