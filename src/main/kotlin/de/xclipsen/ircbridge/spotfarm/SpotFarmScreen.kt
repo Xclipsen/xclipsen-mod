@@ -733,7 +733,6 @@ class SpotFarmScreen(
 		}
 		savedSnapshot = snapshot
 		liveSnapshot = snapshotOf(mod.config())
-		SpotFarmRenderer.invalidate()
 		return true
 	}
 

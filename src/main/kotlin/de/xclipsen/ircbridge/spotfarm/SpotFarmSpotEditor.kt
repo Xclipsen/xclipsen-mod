@@ -43,7 +43,6 @@ object SpotFarmSpotEditor {
 		}
 		return try {
 			mod.saveAndApplyConfig(copy)
-			SpotFarmRenderer.invalidate()
 			Outcome(text, failed = false)
 		} catch (exception: IOException) {
 			LOGGER.warn("Could not save the Spot Farming change", exception)
