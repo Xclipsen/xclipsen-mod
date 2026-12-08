@@ -34,6 +34,7 @@ with the Hideonleaf bot.
 | Part | Package / files | What |
 |---|---|---|
 | Travel layer | `automation/travel` | The pathfinder extracted from the Hideonleaf bot: planner (A* over standing cells with walk, etherwarp and instant-transmission edges, `docs/travel-planner.md`) and the executor that runs a plan tick by tick, plus input ownership for the mixins. Used by both bots. |
+| Safety and island travel | `automation/safety`, `automation/island` | The Hideonleaf bot's failsafe, alarm, screen policy, max runtime, warps and lobby hops, generalized ([bot-safety.md](bot-safety.md)). Used by both bots; see [Safety and island travel](#safety-and-island-travel) for the farm bot's settings. |
 | Spot Farming | `spotfarm` | Mob rules and matching, spots, target choice, the bot's state machine, settings, ClickGUI, HUD, commands. |
 | Freecam picker | `freecam` | Client-only freecam that picks the two corners of a box; the player stays where it is ([freecam-picker.md](freecam-picker.md)). |
 | Loot and profit | `loot` | Coins from the purse, drops (RARE DROP, sacks, inventory), shared Bazaar/AH prices, tallies per session / spot / lifetime, generalized from the Hideonleaf profit tracker (PR #30) ([loot-tracking.md](loot-tracking.md)). |
@@ -73,7 +74,7 @@ through these adapters in `spotfarm/`:
 | Adapter | Wired to | Calls |
 |---|---|---|
 | `SpotFarmTravel` | the travel executor | `goTo(player, x, y, z, radius, allowTeleports, label)`, `tick(client, player)`, `cancel(reason)`, `status`, `failure`, `active` |
-| `SpotFarmIslandTravel` | the generalized warp / lobby hop of the Hideonleaf bot | `warpToIsland(island)`, `hopLobby(reason)`, `tick(...)`, `busy` |
+| none: `IslandTrip` directly | the shared warps and lobby hops ([bot-safety.md](bot-safety.md#island-travel)) | `reset()`, `warpToIsland(island)`, `hopLobby(reason)`, `tick()`, `busy`, `status`, `failure`, `failureCause`, `cancel()` |
 | `SpotFarmStats` | the loot layer | `onRunStart(spotId, spotName)`, `onRunStop()`, `onKill(label)`, `snapshot()` |
 | `SpotFarmSpotEditor.openFreecam(...)` | `FreecamBoxPicker.open(title, initialCorners, onConfirm, onCancel)` | picks a box |
 
@@ -86,9 +87,34 @@ The simulation drives the bot through `SpotFarmBot.start(client): String?` (null
 | `[SpotFarm] TARGET <label> id=<entity id> at <x,y,z> d=<distance> (<why>)` | target chosen |
 | `[SpotFarm] KILL <label> at <x,y,z> after <ms> ms, <hits> hits` | kill counted |
 | `[SpotFarm] STOP <reason>` | bot stopped |
+| `[SpotFarm] FAILSAFE <guard> triggered (<action>): <detail>` | a failsafe guard fired; a stop is also logged as `Spot Farming failsafe <guard>: <detail>` |
+| `[SpotFarm] ISLAND …`, `[SpotFarm] HOP …`, `[SpotFarm] TRAVEL …` | a warp or lobby hop: phase changes, sends, arrival, end or refusal |
 | `[AutoTest] LEG <i>/<n> <from> -> <to>: <ARRIVED or FAILED reason> in <ticks> ticks, <teleports> teleports, <falls> falls, teleports <on or off>` | travel test leg |
 | `[AutoTest] PERF ticks=<n> tickMs p50=<x> p99=<x> max=<x> over50=<n> frames=<n> frameMs p50=<x> p99=<x> maxAt=<t> firstMs=<x>` | client tick and frame times of a sim scenario; `maxAt` is the run tick of the longest tick |
 | `PLAN#<id> complete/partial hops=<n> ms=<ms> expanded=<n> …` (debug) | one route search of the travel layer, as in the Hideonleaf bot |
+
+## Safety and island travel
+
+The farm bot uses the shared pieces of [bot-safety.md](bot-safety.md); this lists only its own choices.
+
+- Failsafe (`BotFailsafe`, armed at the start): an unexpected teleport, a forced camera turn of more than 25° in one
+  tick (the bot locks the mouse), the weapon slots (the global slot and the overrides of the enabled rules keep their
+  items; an item landing in an empty one is no change), the Required Item in the weapon slot, and Hypixel's
+  full-inventory notice, which stops the bot (drops would be lost). Following decision 8 there is no low-health and no
+  foreign-damage guard. The bot's trips and its right-click weapon's uses count as its own moves.
+- The bot's own guards: server screens (a failsafe) and the player's own screens (a quiet stop), death, a world change
+  without Auto Warp, being off the spot's island without Auto Warp, Stop on Nearby Player (recorded as the failsafe's
+  `player` guard) and a disconnect.
+- While it warps or hops (states WARP and HOP) the failsafe rests, as on the Hideonleaf bot's hops: positions jump,
+  and Hypixel sends the inventory again after each server change.
+- Alarm (`BotFailsafeAlert`): the module's Failsafe Alert sound after a failsafe stop, once the client has settled; after
+  a disconnect only on the disconnect screen.
+- Island travel (`IslandTrip`): Auto Warp to Spot Island sends `/warp <island>` when the bot starts on another island
+  and after a world change it did not cause; Lobby Hop When Crowded hops out to the via island and back (from the Hub:
+  `/warp home`). Retries, backoffs, Hypixel's transfer cooldown and timeouts are the shared ones; a kill resets the hop
+  backoff. A failed warp or hop stops the bot (a normal end when Hypixel refuses a locked warp, else a failsafe).
+- `/xclipsen dev spotfarm status` shows the bot, its trip, the island trip and the failsafe's guards with the last
+  trigger.
 
 ## Performance
 
