@@ -1,7 +1,7 @@
 package de.xclipsen.ircbridge
 
 import com.mojang.blaze3d.platform.InputConstants
-import de.xclipsen.ircbridge.hideonleaf.HideonleafItems
+import de.xclipsen.ircbridge.automation.AotvItems
 import de.xclipsen.ircbridge.mixin.HandledScreenAccessor
 import net.fabricmc.fabric.api.client.keymapping.v1.KeyMappingHelper
 import net.fabricmc.fabric.api.client.screen.v1.ScreenEvents
@@ -24,10 +24,14 @@ import net.minecraft.world.entity.player.Inventory
 import net.minecraft.world.inventory.AbstractContainerMenu
 import net.minecraft.world.inventory.ContainerInput
 import net.minecraft.world.inventory.Slot
+import net.minecraft.world.item.BlockItem
 import net.minecraft.world.item.DyeItem
+import net.minecraft.world.item.EnderpearlItem
+import net.minecraft.world.item.FishingRodItem
 import net.minecraft.world.item.Item
 import net.minecraft.world.item.ItemStack
 import net.minecraft.world.item.Items
+import net.minecraft.world.item.ProjectileItem
 import net.minecraft.world.phys.BlockHitResult
 import net.minecraft.world.phys.EntityHitResult
 import net.minecraft.world.phys.HitResult
@@ -815,9 +819,21 @@ object ExperimentationTableFeature {
 			anchor == null -> "Experimentation Table not found nearby"
 			!nearTable(Vec3.atCenterOf(hit.blockPos), anchor) -> "look at your Experimentation Table"
 			// A block click falls through to the held item when the server ignores it: never fire an ability that way.
-			else -> player.mainHandItem.takeUnless { it.isEmpty }?.let(HideonleafItems::useClickHazard)?.let { "hold an empty hand or a plain tool, not $it" }
+			else -> player.mainHandItem.takeUnless { it.isEmpty }?.let(::useClickHazard)?.let { "hold an empty hand or a plain tool, not $it" }
 		}
 		else -> "look at your Experimentation Table"
+	}
+
+	/** What a use click with [stack] could trigger besides the table (teleport, placement, a throw or an ability), or null. */
+	private fun useClickHazard(stack: ItemStack): String? {
+		val item = stack.item
+		return when {
+			AotvItems.isAotv(stack) -> "the Aspect of the Void (a click would teleport)"
+			item is BlockItem -> "a block (a click would try to place it)"
+			item is ProjectileItem || item is EnderpearlItem || item is FishingRodItem -> "a throwable item or rod (a click would use it)"
+			loreLines(stack).any { it.contains("RIGHT CLICK") } -> "an item with a right-click ability (a click would fire it)"
+			else -> null
+		}
 	}
 
 	private fun nearTable(position: Vec3, anchor: Entity): Boolean {

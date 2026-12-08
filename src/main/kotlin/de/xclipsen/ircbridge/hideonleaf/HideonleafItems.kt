@@ -131,23 +131,14 @@ internal object HideonleafItems {
 	 * (the bullets are never returned and the fight runs into its timeout); the click must also never teleport, place a
 	 * block, throw something or fire a right-click ability.
 	 */
-	fun fightItemProblem(stack: ItemStack): String? = when {
-		stack.isEmpty -> "is empty (an empty hand sends no click, so the bullets would never be returned)"
-		isAotv(stack) -> "holds the Aspect of the Void (the bot never clicks bullets with it)"
-		else -> useClickHazard(stack)?.let { "holds $it" }
-	}
-
-	/**
-	 * What a use click with [stack] could trigger besides the clicked target (teleport, block placement, a throw or a
-	 * right-click ability), or null when the click is harmless.
-	 */
-	fun useClickHazard(stack: ItemStack): String? {
+	fun fightItemProblem(stack: ItemStack): String? {
 		val item = stack.item
 		return when {
-			isAotv(stack) -> "the Aspect of the Void (a click would teleport)"
-			item is BlockItem -> "a block (a click would try to place it)"
-			item is ProjectileItem || item is EnderpearlItem || item is FishingRodItem -> "a throwable item or rod (a click would use it)"
-			hasRightClickAbility(stack) -> "an item with a right-click ability (a click would fire it)"
+			stack.isEmpty -> "is empty (an empty hand sends no click, so the bullets would never be returned)"
+			isAotv(stack) -> "holds the Aspect of the Void (the bot never clicks bullets with it)"
+			item is BlockItem -> "holds a block (a click would try to place it)"
+			item is ProjectileItem || item is EnderpearlItem || item is FishingRodItem -> "holds a throwable item or rod (a click would use it)"
+			hasRightClickAbility(stack) -> "holds an item with a right-click ability (every bullet click would fire it)"
 			else -> null
 		}
 	}
