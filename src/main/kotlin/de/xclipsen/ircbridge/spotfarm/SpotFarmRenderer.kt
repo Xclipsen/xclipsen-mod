@@ -13,14 +13,16 @@ import net.minecraft.world.entity.LivingEntity
 import net.minecraft.world.phys.AABB
 
 /**
- * Draws the farm spot's boxes (the running spot, else the active spot of the current island while the module is on)
- * and a box around the bot's target. The boxes are rebuilt on a tick interval ([onTick]), never per frame; the target
- * box is the interpolated entity box, computed without allocations.
+ * Draws the farm spot's boxes (the running spot, else the active spot of the current island while the module is on),
+ * a box around the bot's target and the route of a running trip ([SpotFarmTravel.render]). The boxes are rebuilt on a
+ * tick interval ([onTick]), never per frame; the target box is the interpolated entity box, computed without
+ * allocations, and the route replays the travel layer's cached geometry.
  */
 internal object SpotFarmRenderer {
 	private val geometryBuffers = XclipsenGeometryBuffers()
 	private var boxes: List<AABB> = emptyList()
 	private var selectedBox: AABB? = null
+	private var showRoute = false
 	private var countdown = 0
 
 	/** Every client tick: refreshes the cached spot boxes every [REFRESH_TICKS]. */
@@ -28,6 +30,8 @@ internal object SpotFarmRenderer {
 		if (--countdown > 0) return
 		countdown = REFRESH_TICKS
 		val config = XclipsenIrcBridgeClient.instance?.config()
+		// A trip runs only while the bot or the simulation drives one, so the route follows the display option alone.
+		showRoute = config?.spotFarmRenderEnabled == true
 		if (config == null || !config.spotFarmEnabled || !config.spotFarmRenderEnabled) {
 			boxes = emptyList()
 			selectedBox = null
@@ -46,6 +50,7 @@ internal object SpotFarmRenderer {
 	}
 
 	fun render(context: LevelRenderContext) {
+		if (showRoute) SpotFarmTravel.render(context)
 		val client = Minecraft.getInstance()
 		val targetId = SpotFarmBot.targetEntityId()
 		if (boxes.isEmpty() && targetId < 0) return

@@ -85,6 +85,7 @@ object SpotFarmCommands {
 			ClientCommandManager.literal("status").executes { context ->
 				if (!requireDevMode(context)) return@executes 0
 				DevStatusFormatter.format("spotfarm", SpotFarmBot.statusLine()).forEach(context.source::sendFeedback)
+				DevStatusFormatter.format("spotfarm trip", SpotFarmTravel.statusLine()).forEach(context.source::sendFeedback)
 				candidateLines().forEach { context.source.sendFeedback(Component.literal(it)) }
 				1
 			},

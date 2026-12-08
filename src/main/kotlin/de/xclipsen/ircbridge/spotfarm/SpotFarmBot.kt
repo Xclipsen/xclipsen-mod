@@ -9,15 +9,18 @@ import de.xclipsen.ircbridge.LocationTracker
 import de.xclipsen.ircbridge.SkyblockItemIds
 import de.xclipsen.ircbridge.XclipsenIrcBridgeClient
 import de.xclipsen.ircbridge.automation.AotvItems
+import de.xclipsen.ircbridge.automation.AutomationControl
 import de.xclipsen.ircbridge.automation.AutomationInput
 import de.xclipsen.ircbridge.automation.EtherwarpRays
 import de.xclipsen.ircbridge.automation.HumanRotation
+import de.xclipsen.ircbridge.automation.travel.MovementInput
+import de.xclipsen.ircbridge.automation.travel.TravelTrip
 import de.xclipsen.ircbridge.freecam.FreecamBoxPicker
-import de.xclipsen.ircbridge.hideonleaf.HideonleafBot
 import de.xclipsen.ircbridge.hideonleaf.HideonleafMaxRuntime
 import de.xclipsen.ircbridge.hideonleaf.HideonleafScreenPolicy
 import de.xclipsen.ircbridge.hideonleaf.HideonleafStopCause
 import de.xclipsen.ircbridge.hideonleaf.HideonleafVariation
+import it.unimi.dsi.fastutil.longs.LongOpenHashSet
 import net.fabricmc.fabric.api.client.keymapping.v1.KeyMappingHelper
 import net.minecraft.ChatFormatting
 import net.minecraft.client.KeyMapping
@@ -59,10 +62,11 @@ import kotlin.math.sqrt
 /**
  * The Spot Farming bot: kills the mobs its rules match inside the active farm spot of the current island, one after
  * another. A client-thread state machine (START → TRAVEL_TO_SPOT → SEARCH → APPROACH → ATTACK → SEARCH, PAUSE for
- * breaks, STOPPED) that only presses keys through [AutomationInput] and turns the camera through [HumanRotation]; all
- * movement goes through [SpotFarmTravel]: trips (with AOTV/AOTE teleports when Teleport Shortcuts allows them and one
- * is in the hotbar, else walking only) and the direct chase of a close target ([SpotFarmMovement]). It finishes the
- * current kill before priority picks the next target, never
+ * breaks, STOPPED) that only presses keys through [AutomationInput] and [MovementInput] and turns the camera through
+ * [HumanRotation], holding them through [AutomationControl] while it runs; all movement goes through [SpotFarmTravel]:
+ * trips of the travel layer (with AOTV teleports when Teleport Shortcuts allows them and one is in the hotbar, else
+ * walking only) and the direct chase of a close target ([SpotFarmMovement]). It finishes the current kill before
+ * priority picks the next target, never
  * attacks a mob another player fights, and stops on every failsafe (screens the server opens, world change, an
  * unexpected teleport, death, a changed weapon slot, a player staying close, a full inventory) with the alarm sound.
  * Log lines follow docs/spot-farming.md ("[SpotFarm] STATE/TARGET/KILL/STOP").
@@ -130,11 +134,15 @@ object SpotFarmBot {
 	private val countedKills = LinkedHashSet<Int>()
 	/** An AOTV/AOTE in the hotbar (refreshed with the slot checks): without one the bot walks only. */
 	private var hasAotv = false
-	/** The last plan request of the approach (at most one per [SpotFarmMovement.REPLAN_INTERVAL_MS]) and its goal. */
-	private var lastPlanAtMs = 0L
-	private var planGoalX = 0.0
-	private var planGoalY = 0.0
-	private var planGoalZ = 0.0
+	/** Whether the running approach trip may teleport: decided when it starts, kept while it follows the target. */
+	private var approachTeleports = false
+	/** Trip options for the way to the spot and for moves inside the area, rebuilt when the config object changes. */
+	private var spotOptions = TravelTrip.Options()
+	private var areaOptions = TravelTrip.Options()
+	private var optionsConfig: BridgeConfig? = null
+	/** Cells of the other mobs of the last scan ([blockedSource]): routes walk around them. Shared by both options. */
+	private val blockedCells = LongOpenHashSet()
+	private var blockedSource: List<SpotFarmScanner.Seen>? = null
 	/** The straight-line check of the target (direct chase), refreshed every scan interval. */
 	private var straightTargetId = -1
 	private var straightCheckedTick = Long.MIN_VALUE / 2
@@ -202,15 +210,19 @@ object SpotFarmBot {
 			stop(it, HideonleafStopCause.FAILSAFE)
 			return
 		}
+		// Every tick while farming, also between trips: the trip fills the shared world snapshot around the player.
+		updateTravelOptions(config)
+		travel.tick(client, player)
 		if (tickLimits(player, config, now)) return
 		if (tickBreak(player, config, now)) return
 		val farmSpot = spot ?: return stop("the farm spot is gone", HideonleafStopCause.FAILSAFE)
 		SpotFarmScanner.tick(level, player, config.spotFarmRules, area, tick)
+		refreshBlockedCells(player)
 		observeContests(level, player, now)
 		tickClickResult()
 		when (state) {
 			State.START -> setState(if (insideArea(player, START_AREA_MARGIN)) State.SEARCH else State.TRAVEL_TO_SPOT, "run started")
-			State.TRAVEL_TO_SPOT -> tickTravelToSpot(client, player, config, farmSpot, now)
+			State.TRAVEL_TO_SPOT -> tickTravelToSpot(player, config, farmSpot, now)
 			State.SEARCH -> tickSearch(client, player, config, now)
 			State.APPROACH, State.ATTACK -> tickFight(client, player, level, config, now)
 			State.PAUSE, State.STOPPED, State.WARP, State.HOP -> Unit
@@ -276,15 +288,25 @@ object SpotFarmBot {
 		}
 	}
 
-	/** Every rendered frame while running: the camera pursuit (no entity scans here). */
-	fun onFrame() {
-		if (!isRunning) return
-		val player = Minecraft.getInstance().player ?: return
-		HumanRotation.onFrame(player)
-	}
+	/** The bot's hold on the movement keys, the mouse lock and the camera frames while it runs ([AutomationControl]). */
+	private val inputOwner = object : AutomationControl.Owner {
+		override val displayName = "Spot Farming bot"
 
-	/** True while the bot owns the camera: the mixins keep mouse turns off it. */
-	fun locksMouse(): Boolean = isRunning
+		/** User mouse turning is ignored while the bot steers the camera; a warp or lobby hop leaves it to the player. */
+		override fun locksMouse(): Boolean = isRunning && state != State.WARP && state != State.HOP
+
+		/** Every rendered frame, before mouse turning: the camera pursuit (no entity scans here). */
+		override fun onFrame() {
+			if (!isRunning) return
+			val player = Minecraft.getInstance().player ?: return
+			HumanRotation.onFrame(player)
+		}
+
+		/** KeyMapping.isDown override: 1/0 while the bot runs, -1 for vanilla. */
+		override fun overrideIsDown(mapping: KeyMapping): Int = MovementInput.overrideIsDown(mapping)
+
+		override fun yieldTo(reason: String) = stop(reason, HideonleafStopCause.USER)
+	}
 
 	/**
 	 * Starts the bot on the active spot of the current island. Null when it started, else why not (also announced to
@@ -292,7 +314,7 @@ object SpotFarmBot {
 	 */
 	fun start(client: Minecraft): String? {
 		if (isRunning) return "already running"
-		if (HideonleafBot.isRunning) return "the Hideonleaf bot is running; stop it first"
+		AutomationControl.owner?.takeIf { it !== inputOwner }?.let { return "wait until the ${it.displayName} has stopped" }
 		if (EtherwarpWaypointAssist.isActive) return "wait until the etherwarp waypoint assist has finished"
 		if (FreecamBoxPicker.active) return "close the freecam area picker first"
 		val config = XclipsenIrcBridgeClient.instance?.config() ?: return "the config is not loaded"
@@ -337,7 +359,6 @@ object SpotFarmBot {
 		nextGlanceAtMs = now + 1_500L
 		reactionUntilMs = 0L
 		travelRetryAtMs = 0L
-		lastPlanAtMs = 0L
 		straightTargetId = -1
 		breakEndsAtMs = 0L
 		nextBreakAtMs = scheduleBreak(config, now)
@@ -347,9 +368,14 @@ object SpotFarmBot {
 		contest.clear()
 		SpotFarmScanner.reset()
 		resetFailsafes(player, config)
-		AutomationInput.activate()
+		travel.reset("start")
+		blockedCells.clear()
+		blockedSource = null
+		optionsConfig = null
+		MovementInput.activate()
+		AutomationControl.acquire(inputOwner)
 		HumanRotation.clear()
-		HumanRotation.speedFactor = SpotFarmOptions.lookSpeedFactor(config.spotFarmLookSpeedPercent)
+		updateTravelOptions(config)
 		AutomationInput.selectHotbar(player, config.spotFarmWeaponSlot.coerceIn(1, 9) - 1)
 		SpotFarmStats.onRunStart(farmSpot.id, farmSpot.name)
 		announce("started on §e${farmSpot.name}§f (${farmSpot.islandName()}, ${rules.size} mob rule${if (rules.size == 1) "" else "s"}).")
@@ -360,12 +386,16 @@ object SpotFarmBot {
 	@JvmOverloads
 	fun stop(reason: String, cause: HideonleafStopCause = HideonleafStopCause.USER, announce: Boolean = true) {
 		if (!isRunning) return
-		endTravel(reason)
+		travel.reset(reason)
 		islandTravel.cancel()
 		crowd.reset()
-		AutomationInput.deactivate()
+		MovementInput.deactivate()
+		AutomationControl.release(inputOwner)
 		HumanRotation.clear()
 		HumanRotation.speedFactor = 1.0
+		blockedCells.clear()
+		blockedSource = null
+		optionsConfig = null
 		SpotFarmStats.onRunStop()
 		LOGGER.info("[SpotFarm] STOP {}", reason)
 		setState(State.STOPPED, reason)
@@ -382,6 +412,7 @@ object SpotFarmBot {
 	/** World change or disconnect: a running bot stops (a failsafe unless the player left through the pause menu). */
 	fun onWorldChange(disconnect: Boolean) {
 		SpotFarmScanner.reset()
+		if (isRunning || travel.active) travel.reset(if (disconnect) "disconnected" else "world changed")
 		if (!isRunning) return
 		if (disconnect) {
 			val own = pauseScreenOpen || Minecraft.getInstance().gui.screen() is PauseScreen
@@ -406,37 +437,35 @@ object SpotFarmBot {
 
 	// ── State steps ─────────────────────────────────────────────────
 
-	private fun tickTravelToSpot(client: Minecraft, player: LocalPlayer, config: BridgeConfig, farmSpot: SpotFarmSpot, now: Long) {
+	/** The trip back to the farm area: to the centre of the nearest box, with the travel layer's default search budget. */
+	private fun tickTravelToSpot(player: LocalPlayer, config: BridgeConfig, farmSpot: SpotFarmSpot, now: Long) {
 		val farmArea = area ?: return
 		if (inRangeCandidate(player, config, now) != null) {
 			endTravel("a farm mob is in range")
 			setState(State.SEARCH, "a farm mob is in range")
 			return
 		}
-		if (!travel.active) {
-			val box = farmArea.travelBox(player.x, player.y, player.z) ?: return
-			val teleports = SpotFarmMovement.teleportsToSpot(config.spotFarmTeleports, hasAotv)
-			val started = travel.goTo(
-				player, box.centerX, box.floorY, box.centerZ, box.innerRadius().coerceAtLeast(1.0), teleports, "spot ${farmSpot.name}", config.spotFarmManaReserve,
-			)
-			if (!started) {
-				travelRetryAtMs = now + TRAVEL_RETRY_MS
-				setState(State.SEARCH, "cannot travel to the spot: ${travel.failure.ifEmpty { "no route" }}")
-			}
-			return
-		}
-		when (travel.tick(client, player)) {
-			SpotFarmTravel.Status.ARRIVED -> {
+		when (travel.status) {
+			TravelTrip.Status.RUNNING -> Unit
+			TravelTrip.Status.ARRIVED -> {
 				endTravel("arrived")
 				setState(State.SEARCH, "arrived at the spot")
 			}
-			SpotFarmTravel.Status.FAILED -> {
+			TravelTrip.Status.FAILED -> {
 				val why = travel.failure.ifEmpty { "no route" }
 				travelRetryAtMs = now + TRAVEL_RETRY_MS
 				endTravel("failed")
 				setState(State.SEARCH, "travel to the spot failed: $why")
 			}
-			else -> Unit
+			TravelTrip.Status.IDLE -> {
+				val box = farmArea.travelBox(player.x, player.y, player.z) ?: return
+				val teleports = SpotFarmMovement.teleportsToSpot(config.spotFarmTeleports, hasAotv)
+				travel.options = spotOptions
+				if (!travel.goTo(player, box.centerX, box.floorY, box.centerZ, box.innerRadius().coerceAtLeast(1.0), teleports, "spot ${farmSpot.name}")) {
+					travelRetryAtMs = now + TRAVEL_RETRY_MS
+					setState(State.SEARCH, "cannot travel to the spot: ${travel.failure.ifEmpty { "no route" }}")
+				}
+			}
 		}
 	}
 
@@ -499,7 +528,7 @@ object SpotFarmBot {
 		val distance = eyeDistance(player, entity)
 		if (distance > range + if (state == State.ATTACK) RANGE_HYSTERESIS else 0.0) {
 			if (state == State.ATTACK) setState(State.APPROACH, "target out of range")
-			approach(client, player, level, config, current, entity, weapon, distance, range, now)
+			approach(player, level, config, current, entity, weapon, distance, range, now)
 			return
 		}
 		if (travel.active || travel.chasing) endTravel("target in range")
@@ -524,14 +553,13 @@ object SpotFarmBot {
 
 	/**
 	 * Out of attack range. A close target in a straight line: the direct chase (movement keys, the camera on the target,
-	 * the weapon ready), no plan. Else a trip of the travel layer, requested again only when the target moved more than
-	 * [SpotFarmMovement.REPLAN_DISTANCE] from the plan's goal or the plan ended, at most once per
-	 * [SpotFarmMovement.REPLAN_INTERVAL_MS]; while a trip runs, the travel layer owns the camera and the hotbar. Without
-	 * a trip the bot watches the mob with the weapon ready (aggressive mobs come close) and gives it up after
-	 * [APPROACH_WAIT_MS].
+	 * the weapon ready), no plan. Else a trip of the travel layer that follows the target: [SpotFarmTravel.goTo] every
+	 * tick keeps the route while the target stays near the planned goal and replans at most every few ticks; while it
+	 * runs, the travel layer owns the camera and the hotbar. Arrived or without a trip, the bot watches the mob with the
+	 * weapon ready (aggressive mobs come close) and gives it up after [APPROACH_WAIT_MS].
 	 */
 	private fun approach(
-		client: Minecraft, player: LocalPlayer, level: ClientLevel, config: BridgeConfig, current: Target, entity: LivingEntity,
+		player: LocalPlayer, level: ClientLevel, config: BridgeConfig, current: Target, entity: LivingEntity,
 		weapon: SpotFarmWeapon.Choice, distance: Double, range: Double, now: Long,
 	) {
 		val straight = straightLineTo(level, player, entity)
@@ -548,22 +576,17 @@ object SpotFarmBot {
 		} else if (travel.chasing) {
 			travel.releaseChase()
 		}
-		if (travel.active) {
-			when (travel.tick(client, player)) {
-				SpotFarmTravel.Status.FAILED -> {
-					val why = travel.failure.ifEmpty { "no route" }
-					endTravel("failed")
-					dropTarget(current, "unreachable: $why", now, blacklistIt = true)
-					return
-				}
-				SpotFarmTravel.Status.ARRIVED -> endTravel("arrived near the target")
-				else -> Unit
-			}
+		if (travel.status == TravelTrip.Status.FAILED) {
+			val why = travel.failure.ifEmpty { "no route" }
+			endTravel("failed")
+			dropTarget(current, "unreachable: $why", now, blacklistIt = true)
+			return
 		}
-		val goalShift = if (travel.active) distanceBetween(planGoalX, planGoalY, planGoalZ, entity.x, entity.y, entity.z) else Double.POSITIVE_INFINITY
-		if (SpotFarmMovement.replanDue(travel.active, goalShift, now - lastPlanAtMs)) {
-			requestApproachPlan(player, level, config, current, entity, distance, range, now)
-		}
+		// A new trip decides once whether it may teleport; the running one keeps its choice while it follows the target
+		// (another choice would restart it). An arrived trip stays arrived while the target stays within its radius.
+		if (!travel.active) approachTeleports = approachTeleports(level, player, config, entity, distance)
+		travel.options = areaOptions
+		travel.goTo(player, entity.x, entity.y, entity.z, (range - APPROACH_MARGIN).coerceAtLeast(1.0), approachTeleports, "target ${current.label}")
 		if (travel.active) {
 			current.waitingSinceMs = 0L
 			return
@@ -578,33 +601,15 @@ object SpotFarmBot {
 	}
 
 	/**
-	 * A trip toward the target: teleport edges only with Teleport Shortcuts, an AOTV/AOTE in the hotbar, and the target
-	 * at least the Min Teleport Distance away, on another level or behind an obstacle ([SpotFarmMovement.teleportsInArea]).
+	 * Whether a trip toward the target may teleport: Teleport Shortcuts on, an AOTV in the hotbar, and the target at least
+	 * the Teleport From distance away, on another level or behind an obstacle ([SpotFarmMovement.teleportsInArea]).
 	 */
-	private fun requestApproachPlan(
-		player: LocalPlayer, level: ClientLevel, config: BridgeConfig, current: Target, entity: LivingEntity, distance: Double, range: Double, now: Long,
-	) {
-		lastPlanAtMs = now
+	private fun approachTeleports(level: ClientLevel, player: LocalPlayer, config: BridgeConfig, entity: LivingEntity, distance: Double): Boolean {
 		val otherLevel = SpotFarmMovement.otherLevel(player.y, entity.y)
 		val teleportsPossible = SpotFarmMovement.teleportsToSpot(config.spotFarmTeleports, hasAotv)
 		// The obstacle ray only decides when nothing else does: closer than the minimum, on the same level, teleports possible.
 		val obstructed = teleportsPossible && !otherLevel && distance < config.spotFarmTeleportMinDistance && !lineOfSight(level, player, entity)
-		val teleports = SpotFarmMovement.teleportsInArea(
-			config.spotFarmTeleports, hasAotv, distance, config.spotFarmTeleportMinDistance, otherLevel, obstructed,
-		)
-		if (travel.active) endTravel("target moved")
-		val started = travel.goTo(
-			player, entity.x, entity.y, entity.z, (range - APPROACH_MARGIN).coerceAtLeast(1.0), teleports, "target ${current.label}", config.spotFarmManaReserve,
-		)
-		planGoalX = entity.x
-		planGoalY = entity.y
-		planGoalZ = entity.z
-		if (LOGGER.isDebugEnabled) {
-			LOGGER.debug(
-				"[SpotFarm] approach plan to {} d={} teleports={} started={} {}",
-				current.label, String.format(Locale.ROOT, "%.1f", distance), teleports, started, travel.failure,
-			)
-		}
+		return SpotFarmMovement.teleportsInArea(config.spotFarmTeleports, hasAotv, distance, config.spotFarmTeleportMinDistance, otherLevel, obstructed)
 	}
 
 	/** Whether the bot can walk straight to [entity] ([walkableLine]), checked again every scan interval. */
@@ -985,9 +990,55 @@ object SpotFarmBot {
 
 	/** Ends a trip or a direct chase: keys released (the teleport failsafe still forgives the trip's last moves). */
 	private fun endTravel(reason: String) {
-		if (travel.active) travelEndedTick = HotbarSwapGuard.currentTick()
-		travel.releaseChase()
+		if (travel.status != TravelTrip.Status.IDLE) travelEndedTick = HotbarSwapGuard.currentTick()
 		travel.cancel(reason)
+	}
+
+	/**
+	 * The trip options follow the config: rebuilt when a save replaced the config object (an identity check per tick).
+	 * The way to the spot gets the default search budget, moves inside the area the short one; teleports are priced with
+	 * the swap back to the weapon.
+	 */
+	private fun updateTravelOptions(config: BridgeConfig) {
+		if (config === optionsConfig) return
+		optionsConfig = config
+		val teleports = config.spotFarmTeleports
+		val lookSpeed = SpotFarmOptions.lookSpeedFactor(config.spotFarmLookSpeedPercent)
+		val variation = SpotFarmOptions.variation(config.spotFarmVariationPercent)
+		spotOptions = TravelTrip.Options(
+			allowEther = teleports, allowAotv = teleports, manaReserve = config.spotFarmManaReserve, teleportSurchargeTicks = WEAPON_SWAP_TICKS,
+			routeVariation = variation, lookSpeed = lookSpeed, blocked = blockedCells,
+		)
+		areaOptions = TravelTrip.Options(
+			allowEther = teleports, allowAotv = teleports, manaReserve = config.spotFarmManaReserve, budgetMs = TravelTrip.SHORT_BUDGET_MS,
+			heuristicWeight = AREA_HEURISTIC_WEIGHT, teleportSurchargeTicks = WEAPON_SWAP_TICKS, routeVariation = variation, lookSpeed = lookSpeed,
+			blocked = blockedCells,
+		)
+		travel.options = if (state == State.TRAVEL_TO_SPOT) spotOptions else areaOptions
+		HumanRotation.speedFactor = lookSpeed
+	}
+
+	/**
+	 * The cells of the mobs and players of the last scan, except the target and anyone close to the player: the routes
+	 * walk around them. Rebuilt once per scan, not per tick.
+	 */
+	private fun refreshBlockedCells(player: LocalPlayer) {
+		val seen = SpotFarmScanner.seen
+		if (seen === blockedSource) return
+		blockedSource = seen
+		blockedCells.clear()
+		val targetId = target?.id ?: -1
+		var count = 0
+		for (index in seen.indices) {
+			val entity = seen[index].entity
+			if (entity.id == targetId || entity.distanceToSqr(player) < BLOCKED_SKIP_DISTANCE_SQ) continue
+			if (++count > MAX_BLOCKED_MOBS) break
+			val x = Mth.floor(entity.x)
+			val y = Mth.floor(entity.y)
+			val z = Mth.floor(entity.z)
+			blockedCells.add(BlockPos.asLong(x, y, z))
+			blockedCells.add(BlockPos.asLong(x, y + 1, z))
+		}
 	}
 
 	/** Whether an AOTV/AOTE lies in the hotbar. */
@@ -1010,12 +1061,6 @@ object SpotFarmBot {
 
 	private fun insideArea(player: LocalPlayer, margin: Double): Boolean = area?.contains(player.x, player.y, player.z, margin) == true
 
-	private fun distanceBetween(x1: Double, y1: Double, z1: Double, x2: Double, y2: Double, z2: Double): Double {
-		val dx = x2 - x1
-		val dy = y2 - y1
-		val dz = z2 - z1
-		return sqrt(dx * dx + dy * dy + dz * dz)
-	}
 
 	/** Blocks from the eyes to the nearest point of the entity's box. */
 	private fun eyeDistance(player: LocalPlayer, entity: LivingEntity): Double {
@@ -1090,6 +1135,7 @@ object SpotFarmBot {
 			append(", blacklisted=").append(blacklist.size(now))
 			append(", travel=").append(travel.status).append(travel.failure.takeIf(String::isNotEmpty)?.let { " ($it)" } ?: "")
 			if (travel.chasing) append(", chasing")
+			if (travel.active) append(", teleports=").append(travel.teleports)
 			append(", aotv=").append(if (hasAotv) "yes" else "no")
 			if (isRunning) append(", runtime=").append(HideonleafMaxRuntime.remainingText(now - runStartMs))
 			if (windingDown) append(", winding down")
@@ -1115,6 +1161,13 @@ object SpotFarmBot {
 	private const val RETURN_AREA_MARGIN = 1.0
 	private const val TRAVEL_RETRY_MS = 15_000L
 	private const val APPROACH_MARGIN = 0.6
+	/** Ticks a teleport costs on top of its flight: the swap away from the weapon and back. */
+	private const val WEAPON_SWAP_TICKS = 5.0
+	/** Moves inside the area plan with a greedier search (rough goals, short budget). */
+	private const val AREA_HEURISTIC_WEIGHT = 3.0
+	private const val MAX_BLOCKED_MOBS = 48
+	/** Mobs this close (squared blocks) stay out of the blocked cells, so the route's start is never blocked. */
+	private const val BLOCKED_SKIP_DISTANCE_SQ = 2.25
 	private const val APPROACH_WAIT_MS = 6_000L
 	private const val RANGE_HYSTERESIS = 0.75
 	private const val LEAVE_GRACE_MS = 3_000L

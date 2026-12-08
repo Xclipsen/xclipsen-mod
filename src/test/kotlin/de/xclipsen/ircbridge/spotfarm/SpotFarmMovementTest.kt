@@ -49,15 +49,6 @@ class SpotFarmMovementTest {
 	}
 
 	@Test
-	fun `plans are requested again only when the target moved or the plan ended, at most once a second`() {
-		assertTrue(SpotFarmMovement.replanDue(planActive = false, goalToTarget = 0.0, sinceLastRequestMs = 5_000L), "no plan runs")
-		assertFalse(SpotFarmMovement.replanDue(planActive = false, goalToTarget = 0.0, sinceLastRequestMs = 999L), "never twice within a second")
-		assertFalse(SpotFarmMovement.replanDue(planActive = true, goalToTarget = 2.9, sinceLastRequestMs = 5_000L), "the target is still near the goal")
-		assertTrue(SpotFarmMovement.replanDue(planActive = true, goalToTarget = 3.5, sinceLastRequestMs = 1_000L), "the target moved away from the goal")
-		assertFalse(SpotFarmMovement.replanDue(planActive = true, goalToTarget = 30.0, sinceLastRequestMs = 50L))
-	}
-
-	@Test
 	fun `the direct chase walks toward the target and strafes when it lies to the side`() {
 		// Yaw 0 looks along +Z; yaw grows clockwise seen from above (yaw 90 looks along -X).
 		val ahead = SpotFarmMovement.chaseKeys(0f, 0.0, 4.5, blocked = false, onGround = true)

@@ -5425,7 +5425,7 @@ class XclipsenConfigScreen(
 		PLAY_SOUND(SpotFarmPane.SAFETY, "Play Sound", SpotFarmRowKind.BUTTON),
 		PROFIT_HUD(SpotFarmPane.DISPLAY, "Profit HUD", SpotFarmRowKind.TOGGLE, BridgeConfig::spotFarmHudEnabled),
 		SELL_OFFER(SpotFarmPane.DISPLAY, "Sell Offer Prices", SpotFarmRowKind.TOGGLE, BridgeConfig::spotFarmSellOfferPrices),
-		SHOW_AREA(SpotFarmPane.DISPLAY, "Show Area and Target", SpotFarmRowKind.TOGGLE, BridgeConfig::spotFarmRenderEnabled),
+		SHOW_AREA(SpotFarmPane.DISPLAY, "Show Area, Target, Path", SpotFarmRowKind.TOGGLE, BridgeConfig::spotFarmRenderEnabled),
 		;
 
 		constructor(pane: SpotFarmPane, slider: SpotFarmSlider) : this(pane, slider.label, SpotFarmRowKind.SLIDER, slider = slider)

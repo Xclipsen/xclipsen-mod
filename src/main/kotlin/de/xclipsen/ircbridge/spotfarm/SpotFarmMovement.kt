@@ -5,17 +5,13 @@ import kotlin.math.atan2
 import kotlin.math.sqrt
 
 /**
- * How the farm bot moves: when it may use the AOTV/AOTE teleport edges of the travel layer, when it chases a close
- * target directly instead of asking the planner (and with which keys), and when a new plan request is due (never one
- * per tick). Pure.
+ * How the farm bot moves: when it may use the AOTV teleports of the travel layer, and when it chases a close target
+ * directly instead of asking the planner (and with which keys). Following a moving target is the travel layer's job
+ * (`TravelTrip.goTo` every tick keeps the route and throttles the replans). Pure.
  */
 object SpotFarmMovement {
 	/** A target this close (blocks from the eyes) and in a straight line is chased with the movement keys, no plan. */
 	const val DIRECT_CHASE_DISTANCE = 5.0
-	/** A running plan is replaced once the target stands this far from the plan's goal. */
-	const val REPLAN_DISTANCE = 3.0
-	/** At most one plan request per this many milliseconds. */
-	const val REPLAN_INTERVAL_MS = 1_000L
 	/** A target this much higher or lower than the player stands on another level. */
 	const val OTHER_LEVEL_HEIGHT = 2.0
 	/** The direct chase walks straight on within this angle between the view and the target. */
@@ -75,13 +71,6 @@ object SpotFarmMovement {
 	/** Direct chase for a close target in a straight line, else a plan. */
 	fun approach(distance: Double, straightLine: Boolean): Approach =
 		if (distance <= DIRECT_CHASE_DISTANCE && straightLine) Approach.DIRECT else Approach.PLAN
-
-	/**
-	 * Whether to request a plan now: never within [REPLAN_INTERVAL_MS] of the last request; otherwise when no plan runs,
-	 * or when the target stands more than [REPLAN_DISTANCE] from the running plan's goal.
-	 */
-	fun replanDue(planActive: Boolean, goalToTarget: Double, sinceLastRequestMs: Long): Boolean =
-		sinceLastRequestMs >= REPLAN_INTERVAL_MS && (!planActive || goalToTarget > REPLAN_DISTANCE)
 
 	/**
 	 * The direct chase's keys for a target [dx], [dz] blocks away (horizontal) seen with view yaw [yawDegrees]

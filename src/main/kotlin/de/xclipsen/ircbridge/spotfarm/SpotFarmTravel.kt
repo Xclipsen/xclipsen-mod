@@ -1,90 +1,152 @@
 package de.xclipsen.ircbridge.spotfarm
 
+import de.xclipsen.ircbridge.automation.AutomationControl
+import de.xclipsen.ircbridge.automation.HumanRotation
+import de.xclipsen.ircbridge.automation.travel.MovementInput
+import de.xclipsen.ircbridge.automation.travel.TravelTrip
+import net.fabricmc.fabric.api.client.rendering.v1.level.LevelRenderContext
+import net.minecraft.client.KeyMapping
 import net.minecraft.client.Minecraft
 import net.minecraft.client.player.LocalPlayer
 
 /**
- * The farm bot's only way to move (docs/spot-farming.md, "Contracts"): trips of the travel layer (walking, jumping and,
- * with [goTo]'s `allowTeleports`, the AOTV/AOTE teleport edges) and the direct chase of a close target ([chase]).
- * STUB until the travel layer (`automation/travel`) is wired in: [goTo] refuses every trip with [NOT_WIRED] and [chase]
- * holds no keys, so the bot only fights mobs that come into attack range. The coordinator replaces the bodies with the
- * adapter to the travel layer; the API stays as it is.
+ * The farm bot's movement (docs/spot-farming.md, "Contracts"): a thin wrapper over the travel layer's [TravelTrip]
+ * (walking, jumping and, with `allowTeleports`, the etherwarps and instant transmissions of the AOTV in the hotbar),
+ * plus the direct chase of a close target ([chase]) on the shared [MovementInput]. Traces go to [SpotFarmTrace].
  *
- * Call sites in [SpotFarmBot]:
- * - the trip back to the farm area (`TRAVEL_TO_SPOT`; goal: the centre of the nearest box, radius: half its shorter
- *   edge; teleports when Teleport Shortcuts is on and an AOTV/AOTE is in the hotbar),
- * - the approach to a target out of attack range (`APPROACH`; goal: the mob, radius: the attack range minus a margin;
- *   teleports only for a target at least the Min Teleport Distance away, on another level or behind an obstacle). A
- *   new plan is requested only when the target moved more than [SpotFarmMovement.REPLAN_DISTANCE] from the running
- *   plan's goal or the plan ended, at most once per [SpotFarmMovement.REPLAN_INTERVAL_MS],
- * - the direct chase ([chase]) of a target within [SpotFarmMovement.DIRECT_CHASE_DISTANCE] in a straight line, no plan,
- * - [tick] every client tick while [active]; [cancel] (and [releaseChase]) on every state change away from a trip, on
- *   pauses and on stop.
- * Every trip carries the Mana Reserve setting for the plan request's `manaReserve`. After a trip the bot selects its
- * weapon slot again (a genuine hotbar key press) before the first hit.
- *
- * It also works without the farm bot: the simulation's travel scenario calls [goTo] and then [tick] every client tick
- * and reads [active], [status] and [failure] (`AutoTestHooks.TRAVEL_CLASS`, found by reflection: an object with a
- * seven-argument [goTo]). It registers no tick callback of its own; its owner (the farm bot or the simulation) ticks
- * it, so it never ticks twice. While a trip runs it owns the movement inputs, taking them in [goTo] without relying on
- * a running farm bot, and releases them on arrival, failure and [cancel].
+ * The farm bot holds the inputs for its whole run ([SpotFarmBot] acquires [AutomationControl] and activates
+ * [MovementInput]), sets [options] per kind of trip and calls [tick] every client tick while it runs, also between
+ * trips. It also works without the farm bot: the simulation's travel scenario calls [goTo] and then [tick] every
+ * client tick and reads [active], [status] and [failure] (`AutoTestHooks.TRAVEL_CLASS`, found by reflection: an object
+ * with a seven-argument [goTo]). A trip that starts while nobody holds the inputs takes them itself and releases them
+ * on arrival, failure, [cancel] and [reset]. There is no tick callback of its own: the owner ticks it, so it never
+ * ticks twice.
  */
-object SpotFarmTravel {
-	enum class Status { IDLE, RUNNING, ARRIVED, FAILED }
+internal object SpotFarmTravel {
+	private val trip = TravelTrip(SpotFarmTrace)
 
-	var status: Status = Status.IDLE
-		private set
+	/** How the trips plan; read for every plan request. The farm bot sets them per kind of trip. */
+	var options: TravelTrip.Options
+		get() = trip.options
+		set(value) {
+			trip.options = value
+		}
+
+	val status: TravelTrip.Status
+		get() = trip.status
 
 	/** Why the last trip failed; empty otherwise. */
-	var failure: String = ""
-		private set
+	val failure: String
+		get() = trip.failure
 
 	/** True while a trip runs (the travel layer drives the movement keys and the camera). */
 	val active: Boolean
-		get() = status == Status.RUNNING
+		get() = trip.active
+
+	/** Teleport clicks of the current (or last) trip. */
+	val teleports: Int
+		get() = trip.teleports
 
 	/** True while [chase] holds movement keys. */
-	var chasing: Boolean = false
+	var chasing = false
 		private set
 
+	/** True while a trip holds the inputs itself, without a running farm bot (the simulation's travel scenario). */
+	private var ownsInputs = false
+
+	private val tripOwner = object : AutomationControl.Owner {
+		override val displayName = "Spot Farming trip"
+
+		override fun locksMouse(): Boolean = ownsInputs
+
+		override fun onFrame() {
+			if (!ownsInputs) return
+			val player = Minecraft.getInstance().player ?: return
+			HumanRotation.onFrame(player)
+		}
+
+		override fun overrideIsDown(mapping: KeyMapping): Int = MovementInput.overrideIsDown(mapping)
+
+		override fun yieldTo(reason: String) = cancel(reason)
+	}
+
 	/**
-	 * Starts a trip to within [radius] of (x, y, z): true while under way, false (and [status] FAILED with the reason in
-	 * [failure]) when it cannot start. [allowTeleports] lets the planner use the AOTV/AOTE teleport edges (it still
-	 * decides by time whether one pays off); [manaReserve] is the mana the trip must leave for the weapon's ability (the
-	 * plan request's `manaReserve`).
+	 * Goes to within [radius] blocks of (x, y, z) (feet), or retargets the running trip: cheap to call every tick with a
+	 * moving goal ([TravelTrip.goTo]). [allowTeleports] lets the planner use the AOTV's teleports, which it takes only
+	 * when they pay off. False when the trip cannot start: an invalid goal, or another bot drives the player.
 	 */
-	@JvmOverloads
-	@Suppress("UNUSED_PARAMETER")
-	fun goTo(player: LocalPlayer, x: Double, y: Double, z: Double, radius: Double, allowTeleports: Boolean, label: String, manaReserve: Int = 0): Boolean {
+	fun goTo(player: LocalPlayer, x: Double, y: Double, z: Double, radius: Double, allowTeleports: Boolean, label: String): Boolean {
 		releaseChase()
-		status = Status.FAILED
-		failure = NOT_WIRED
+		if (!holdInputs()) return false
+		if (trip.goTo(player, x, y, z, radius, allowTeleports, label)) return true
+		releaseInputs()
 		return false
 	}
 
-	/** Advances a running trip by one client tick and returns its status. */
-	@Suppress("UNUSED_PARAMETER")
-	fun tick(client: Minecraft, player: LocalPlayer): Status = status
-
-	/** Stops a running trip and releases its keys. */
-	@Suppress("UNUSED_PARAMETER")
-	fun cancel(reason: String) {
-		status = Status.IDLE
-		failure = ""
+	/** One client tick of the trip (and of the shared world snapshot around the player); returns its status. */
+	fun tick(client: Minecraft, player: LocalPlayer): TravelTrip.Status {
+		val result = trip.tick(client, player)
+		if (result != TravelTrip.Status.RUNNING) releaseInputs()
+		return result
 	}
 
+	/** Ends the running trip and the direct chase: route, plan request, keys and camera target are dropped. */
+	fun cancel(reason: String) {
+		releaseChase()
+		trip.cancel(reason)
+		releaseInputs()
+	}
+
+	/** [cancel], and forgets edge bans and the shared world snapshot: bot start and stop, world change. */
+	fun reset(reason: String) {
+		releaseChase()
+		trip.reset(reason)
+		releaseInputs()
+	}
+
+	/** Draws the running route from the world render callback (cached geometry only). */
+	fun render(context: LevelRenderContext) = trip.render(context)
+
+	fun statusLine(): String = trip.statusLine() + if (chasing) ", chasing" else ""
+
 	/**
-	 * Direct chase without a plan: holds [keys] for this tick (the bot turns the camera toward the target itself). STUB:
-	 * the coordinator wires this to the travel layer's movement input (`automation/travel/MovementInput`: forward, left,
-	 * right, jump, sprint, held while the bot owns the inputs); false until then, and the bot plans the approach instead.
+	 * Direct chase without a plan: holds [keys] for this tick (the bot turns the camera toward the target itself). False
+	 * while a trip runs or nobody activated the movement input, and the bot plans the approach instead.
 	 */
-	@Suppress("UNUSED_PARAMETER")
-	fun chase(keys: SpotFarmMovement.ChaseKeys): Boolean = false
+	fun chase(keys: SpotFarmMovement.ChaseKeys): Boolean {
+		if (trip.active || !MovementInput.active) return false
+		MovementInput.forward = keys.forward
+		MovementInput.left = keys.left
+		MovementInput.right = keys.right
+		MovementInput.sprint = keys.sprint
+		MovementInput.jump = keys.jump
+		chasing = !keys.none
+		return true
+	}
 
 	/** Releases the keys [chase] holds. */
 	fun releaseChase() {
+		if (!chasing) return
 		chasing = false
+		MovementInput.releaseMovement()
 	}
 
-	const val NOT_WIRED = "travel layer not wired yet"
+	/** The running farm bot holds the inputs; without it the trip takes them while no other bot drives the player. */
+	private fun holdInputs(): Boolean {
+		if (ownsInputs || SpotFarmBot.isRunning) return true
+		if (!AutomationControl.acquire(tripOwner)) return false
+		MovementInput.activate()
+		HumanRotation.speedFactor = trip.options.lookSpeed
+		ownsInputs = true
+		return true
+	}
+
+	private fun releaseInputs() {
+		if (!ownsInputs) return
+		ownsInputs = false
+		MovementInput.deactivate()
+		AutomationControl.release(tripOwner)
+		HumanRotation.clear()
+		HumanRotation.speedFactor = 1.0
+	}
 }
