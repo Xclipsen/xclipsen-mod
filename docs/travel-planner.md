@@ -610,6 +610,34 @@ re-aimed to the same rotation, so none moved the camera again. No aim failures, 
 unchecked walk columns (21 walked cells) or unforeseen sprints; 4 of 7 walks ended with the sneak carried into the
 aim.
 
+### Hub travel legs (spot farming)
+
+`XCLIPSEN_SIM_WORLD=hub XCLIPSEN_SIM_MODE=travel XCLIPSEN_SIM_LEG_MODES=both scripts/sim-autotest.sh 1800` on
+2026-12-08: the seven Hub legs of `docs/simulation.md`, each once with teleports and once walking, through a
+`TravelTrip` like the farm bot's. Three runs, each fixing what the one before showed:
+
+| Run | Code | Arrived | Teleports | Falls | Failures |
+|---|---|---|---|---|---|
+| `hub-travel-1` | `207bfcc` | 10/14 | 54 | 1 | legs 1, 3 (teleports): planning failed, the teleport search found nothing from above and beside the crypt; legs 4, 14 (walking): 15 s without progress on complete routes that first lead away from the goal |
+| `hub-travel-2` | `a7d896f`: walking guide, progress along routes | 12/14 | 59 | 3 | legs 5, 10 stopped 1.7 and 2.0 blocks out (radius 1.5 and 2): arrival by the planner's cell test at the far corner of a goal cell |
+| `hub-travel-3` | `ea9c67f`: exact arrival | 14/14 | 60 | 0 | none |
+
+Run 1 already had the early arrival on leg 10 (reported at 2.45 blocks for radius 2), but the run coasted into the
+radius before the scenario looked. What the teleports save in run 3 (ticks with teleports vs walking):
+
+| Leg | With teleports | Walking | Saved |
+|---|---|---|---|
+| Hub spawn → crypt entrance | 245 | 707 | 65 % |
+| Hub spawn → Golden Ghoul A (into the crypt) | 288 | 750 | 61 % |
+| Golden Ghoul A → B (through the tunnels) | 66 | 217 | 69 % |
+| Golden Ghoul B → Graveyard | 141 | 403 | 65 % |
+| West hills → east dock (460 blocks) | 258 | 2198 | 88 % |
+| North edge → south edge (390 blocks) | 212 | 1547 | 86 % |
+| South edge → mountain top (107 blocks up) | 56 | 1896 | 97 % |
+
+Performance in run 3 (software rendering on the VPS): client tick p50 1.9 ms, p99 4.6 ms, max 30.5 ms, no tick over
+50 ms; plans p50 40 ms, p95 and max 250 ms (the long-trip budget).
+
 ## Open risks and what to test on Hypixel
 
 The benchmark and the sim share the planner's assumptions about Hypixel; these need real runs:

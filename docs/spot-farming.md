@@ -120,4 +120,6 @@ The bot must not cost noticeable FPS or cause periodic frame-time spikes (AGENTS
     once with teleports and once walking only, to show what the AOTV shortcuts save.
   - The report adds search, tick and frame times. Frame times on the server come from software rendering; compare them
     only between runs on the same machine.
+  - Result 2026-12-08: all 14 trips arrive, the teleports save 61–97 % of the walking time, no client tick over 50 ms
+    (details and the fixes that got there: [travel-planner.md](travel-planner.md#hub-travel-legs-spot-farming)).
 - In game: la tests everything after the automated tests, from the `privat` channel.
