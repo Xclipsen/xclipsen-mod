@@ -35,14 +35,17 @@ jobs:
       - name: Package download bundle
         run: |
           mkdir -p build/distributions
-          mod_version="$(cut -d= -f2- < <(grep '^mod_version=' gradle.properties))"
-          archive_base="$(cut -d= -f2- < <(grep '^archives_base_name=' gradle.properties))"
-          jar_file="build/libs/${archive_base}-${mod_version}.jar"
-          if [ ! -f "$jar_file" ]; then
-            echo "Expected remapped jar not found: $jar_file"
+          shopt -s nullglob
+          core_jars=(build/libs/xclipsen-mod-core-*.jar)
+          loader_jars=(loader/build/libs/xclipsen-mod-*.jar)
+          core_jars=("${core_jars[@]/*-sources.jar}")
+          if [ "${#core_jars[@]}" -eq 0 ] || [ "${#loader_jars[@]}" -eq 0 ]; then
+            echo "Expected core and loader jars not found"
             exit 1
           fi
-          cp "$jar_file" "build/distributions/"
+          for jar in "${core_jars[@]}" "${loader_jars[@]}"; do
+            [ -n "$jar" ] && cp "$jar" build/distributions/
+          done
           python3 - <<'PY'
           import os
           import zipfile

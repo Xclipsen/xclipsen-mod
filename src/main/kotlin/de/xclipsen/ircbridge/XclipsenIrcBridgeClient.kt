@@ -446,6 +446,7 @@ class XclipsenIrcBridgeClient : ClientModInitializer {
 							.then(devStatusCommand("mobmodel", MobModelFeature::statusLine))
 							.then(devStatusCommand("silentdisconnect") { SilentDisconnectFeature.statusLine(config) })
 							.then(devStatusCommand("updater", ModUpdateChecker::statusLine))
+							.then(devStatusCommand("loader") { "${LoaderBridge.statusTitle()}: ${LoaderBridge.statusLine()}" })
 							.then(devStatusCommand("slayer") { SlayerFeature.statusLine(config) })
 							.then(devStatusCommand("chimera", ChimeraBookDropEffectsFeature::statusLine))
 							.then(devStatusCommand("shulkerglow") { if (config.shulkerGlowEnabled) "Enabled" else "Disabled" })
@@ -761,6 +762,7 @@ class XclipsenIrcBridgeClient : ClientModInitializer {
 		applyBackendBridgeConfig()
 		minigameController.onConfigChanged()
 		ModUpdateChecker.onConfigChanged()
+		LoaderBridge.setUpdatesEnabled(config.checkForUpdatesEnabled)
 		MobModelFeature.onConfigChanged()
 		HighClassDiceTrackerFeature.onConfigChanged()
 		CustomEspFeature.onConfigChanged()
@@ -1212,7 +1214,7 @@ class XclipsenIrcBridgeClient : ClientModInitializer {
 			showDevModeStatus(context)
 		} catch (_: IOException) {
 			config.devModeEnabled = previous
-			context.source.sendError(Component.literal("Dev-Modus konnte nicht gespeichert werden."))
+			context.source.sendError(Component.literal("Could not save dev mode."))
 			0
 		}
 	}
@@ -1285,6 +1287,7 @@ class XclipsenIrcBridgeClient : ClientModInitializer {
 		CorpseEspFeature.onTick(client)
 		MobModelFeature.onTick(client)
 		ModUpdateChecker.onTick(client)
+		LoaderBridge.onTick(client)
 		ExperimentationTableFeature.onTick(client)
 		DeploybleFeature.onTick(client)
 		ProfilesFeature.onTick(client)

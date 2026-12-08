@@ -18,3 +18,5 @@ plugins {
 }
 
 rootProject.name = "Xclipsen Mod"
+
+include("loader")

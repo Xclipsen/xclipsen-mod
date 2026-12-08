@@ -41,6 +41,6 @@
     "fabricloader": "*",
     "fabric-api": "*",
     "fabric-language-kotlin": "*",
-    "xclipsen_mod": "*"
+    "xclipsen_mod_core": "*"
   }
 }

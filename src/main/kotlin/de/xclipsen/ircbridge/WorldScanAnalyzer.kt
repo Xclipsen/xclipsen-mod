@@ -704,7 +704,7 @@ object WorldScanAnalyzer {
 
 	private const val SCHEMA_VERSION = 1
 	private const val GUI_SCHEMA_VERSION = 1
-	private const val MOD_ID = "xclipsen_mod"
+	private const val MOD_ID = "xclipsen_mod_core"
 	const val DEFAULT_RADIUS = 16
 	const val MIN_RADIUS = 1
 	const val MAX_RADIUS = 32

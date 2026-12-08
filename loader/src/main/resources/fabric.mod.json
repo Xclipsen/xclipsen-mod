@@ -1,0 +1,29 @@
+{
+  "schemaVersion": 1,
+  "id": "xclipsen_mod",
+  "version": "${version}",
+  "name": "Xclipsen Mod",
+  "description": "Loads and updates the Xclipsen Mod for Fabric ${minecraft_version}.",
+  "authors": [
+    "Xclipsen"
+  ],
+  "contact": {
+    "sources": "https://github.com/Xclipsen/xclipsen-mod"
+  },
+  "license": "MIT",
+  "environment": "client",
+  "languageAdapters": {
+    "xclipsen_loader": "de.xclipsen.loader.XclipsenLoaderAdapter"
+  },
+  "jars": [${nested_jars}],
+  "depends": {
+    "fabricloader": ">=${loader_version}",
+    "minecraft": "${minecraft_version}",
+    "java": ">=25",
+    "fabric-api": "*",
+    "fabric-language-kotlin": "*"
+  },
+  "breaks": {
+    "xclipsen_irc_bridge": "*"
+  }
+}

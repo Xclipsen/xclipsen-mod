@@ -36,7 +36,7 @@ internal object HideonleafDebugUpload {
 	private const val FLUSH_INTERVAL_MS = 30_000L
 	private const val BACKOFF_MIN_MS = 30_000L
 	private const val BACKOFF_MAX_MS = 300_000L
-	private const val MOD_ID = "xclipsen_mod"
+	private const val MOD_ID = "xclipsen_mod_core"
 
 	private val TIME = DateTimeFormatter.ofPattern("HH:mm:ss.SSS", Locale.ROOT)
 

@@ -1073,7 +1073,7 @@ class MinigameController(private val mod: XclipsenIrcBridgeClient) {
 
 	companion object {
 		private val LOGGER = LoggerFactory.getLogger("xclipsen_minigames")
-		private const val MOD_ID = "xclipsen_mod"
+		private const val MOD_ID = "xclipsen_mod_core"
 		private const val INVITE_SWEEP_INTERVAL_MILLIS = 1_000L
 		private const val CLOSED_MATCH_MEMORY = 8
 		private const val SHUTDOWN_SAVE_WAIT_MILLIS = 2_000L

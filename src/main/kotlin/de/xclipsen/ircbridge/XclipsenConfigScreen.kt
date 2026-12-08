@@ -77,6 +77,7 @@ class XclipsenConfigScreen(
 	private var farmingKeyCapture: FarmingKeySlot? = null
 	private val farmingKeyLabelCache = mutableMapOf<String, String>()
 	private var statusMessage: Component = Component.empty()
+	private var loaderChannel: LoaderBridge.Channel = LoaderBridge.channel()
 	private val colorPickerOpen: Boolean
 		get() = openColorField != null
 
@@ -1487,8 +1488,10 @@ class XclipsenConfigScreen(
 	private fun drawStatusSettings(context: GuiGraphics, menu: Bounds, mouseX: Int, mouseY: Int) {
 		drawToggleSetting(context, settingRowBounds(menu, 0, SETTING_HEIGHT), "Check for Updates", workingCopy.checkForUpdatesEnabled, mouseX, mouseY)
 		drawToggleSetting(context, settingRowBounds(menu, 1, SETTING_HEIGHT), "Auto-Update", workingCopy.autoUpdateEnabled, mouseX, mouseY, workingCopy.checkForUpdatesEnabled)
+		drawOptionSetting(context, settingRowBounds(menu, 2, SETTING_HEIGHT), "Update Channel", loaderChannel.label, mouseX, mouseY)
 		drawButtonSetting(context, updateCheckNowBounds(menu), "Check Now", mouseX, mouseY)
-		drawInfoSetting(context, updaterInfoBounds(menu), "Updater", ModUpdateChecker.statusLine())
+		drawInfoSetting(context, loaderInfoBounds(menu), LoaderBridge.statusTitle(), LoaderBridge.statusLine())
+		drawInfoSetting(context, updaterInfoBounds(menu), "Loader-Updater", ModUpdateChecker.statusLine())
 		drawButtonSetting(context, hudEditorBounds(menu), "Open HUD Editor", mouseX, mouseY)
 	}
 
@@ -3859,6 +3862,14 @@ class XclipsenConfigScreen(
 			return true
 		}
 
+		// The channel belongs to the loader (loader.json), not to BridgeConfig; it takes effect on the next start.
+		if (section == ConfigSection.STATUS && settingRowBounds(menu, 2, SETTING_HEIGHT).contains(mouseX, mouseY)) {
+			loaderChannel = loaderChannel.next()
+			LoaderBridge.setChannel(loaderChannel)
+			statusMessage = Component.literal("Update channel: ${loaderChannel.label} (applies on next start)")
+			return true
+		}
+
 		if (section == ConfigSection.STATUS && updateCheckNowBounds(menu).contains(mouseX, mouseY)) {
 			checkForUpdatesNow()
 			return true
@@ -4904,13 +4915,18 @@ class XclipsenConfigScreen(
 	}
 
 	private fun updateCheckNowBounds(menu: Bounds): Bounds {
-		val rowTop = menu.top + SETTINGS_CONTENT_TOP + (2 * (SETTING_HEIGHT + SETTING_GAP))
+		val rowTop = menu.top + SETTINGS_CONTENT_TOP + (3 * (SETTING_HEIGHT + SETTING_GAP))
 		val rowLeft = menu.left + 10
 		return Bounds(rowLeft, rowTop, rowLeft + SETTING_WIDTH, rowTop + SETTING_HEIGHT)
 	}
 
-	private fun updaterInfoBounds(menu: Bounds): Bounds {
+	private fun loaderInfoBounds(menu: Bounds): Bounds {
 		val top = updateCheckNowBounds(menu).bottom + SETTING_GAP
+		return Bounds(menu.left + 10, top, menu.right - 10, top + TEXT_INPUT_SETTING_HEIGHT)
+	}
+
+	private fun updaterInfoBounds(menu: Bounds): Bounds {
+		val top = loaderInfoBounds(menu).bottom + SETTING_GAP
 		return Bounds(menu.left + 10, top, menu.right - 10, top + TEXT_INPUT_SETTING_HEIGHT)
 	}
 
@@ -5540,7 +5556,7 @@ class XclipsenConfigScreen(
 		EXPERIMENTS("Experimentation", "Taunahi-style auto experiments: Chronomatron, Ultrasequencer and Superpairs solvers plus a table macro (/xclipsen experiments start). Private Island only.", ConfigCategory.DUNGEON, enabledGetter = { it.experimentationTableModuleEnabled }, enabledSetter = { c, v -> c.experimentationTableModuleEnabled = v }),
 		DOOR("Door", "Turns the disappearing blocks behind Mort into local barrier blocks using relative offsets.", ConfigCategory.DUNGEON, enabledGetter = { it.dungeonDoorModuleEnabled }, enabledSetter = { c, v -> c.dungeonDoorModuleEnabled = v }),
 		RED_VIGNETTE("Red Vignette", "Matches Devonian's client-side click fix for the red vignette.", ConfigCategory.DUNGEON, enabledGetter = { it.dungeonRedVignetteModuleEnabled }, enabledSetter = { c, v -> c.dungeonRedVignetteModuleEnabled = v }),
-		STATUS("Status", "Current config path and backend state.", ConfigCategory.SYSTEM),
+		STATUS("Status", "Updates, update channel (stable, dev, privat), config path and backend state.", ConfigCategory.SYSTEM),
 		;
 
 		val toggleable: Boolean get() = enabledGetter != null
@@ -5635,7 +5651,7 @@ class XclipsenConfigScreen(
 		private const val M5_POPUP_HEIGHT = 190
 		private const val DUNGEON_AUTOKICK_POPUP_HEIGHT = 610
 		private const val DUNGEON_AUTOKICK_POPUP_WITH_DROPDOWN_HEIGHT = 690
-		private const val STATUS_POPUP_HEIGHT = 255
+		private const val STATUS_POPUP_HEIGHT = 323
 		private const val PICKAXE_COOLDOWN_POPUP_COLLAPSED_HEIGHT = 170
 		private const val PICKAXE_COOLDOWN_POPUP_EXPANDED_HEIGHT = 345
 		private const val PICKAXE_COOLDOWN_POPUP_EXPANDED_WITH_DROPDOWN_HEIGHT = 445
