@@ -14,6 +14,8 @@
 #   XCLIPSEN_SIM_DUMP_TERRAIN   write the planner terrain dump (TerrainDump) to this file before the bot starts
 #   XCLIPSEN_SIM_START_AT       x,y,z: put the player there on a platform that goes as the bot starts (e.g. above a shaft)
 #   XCLIPSEN_SIM_HOLD           Hold Right-Click on, held from this many blocks from the shulker (e.g. 1.5)
+#   XCLIPSEN_SIM_SETTINGS       sim settings file ({"version":1,"settings":{...}}, see SimSettings) for this run;
+#                               needs the saved template world (not with XCLIPSEN_SIM_FRESH_WORLD=1)
 #   XCLIPSEN_SIM_JFR            1 = record a JFR profile of the client to <output>/client.jfr
 #   XCLIPSEN_CLIENT_XMX         client heap (default 2G)
 #   XCLIPSEN_WINDOW_SIZE        WIDTHxHEIGHT (default 854x480)
@@ -86,7 +88,13 @@ case "$world" in "$base"/run/saves/galatea_test) ;; *) echo "Unexpected world pa
 rm -rf -- "$world"
 if (( fresh == 0 )); then
 	cp -a -- "$template" "$world"
-	rm -f -- "$world/session.lock"
+	rm -f -- "$world/session.lock" "$world/xclipsen_testmod_settings.json"
+	if [[ -n "${XCLIPSEN_SIM_SETTINGS:-}" ]]; then
+		cp -- "$XCLIPSEN_SIM_SETTINGS" "$world/xclipsen_testmod_settings.json"
+	fi
+elif [[ -n "${XCLIPSEN_SIM_SETTINGS:-}" ]]; then
+	echo "XCLIPSEN_SIM_SETTINGS needs the saved template world; run once without it first." >&2
+	exit 2
 fi
 
 terrain="${XCLIPSEN_SIM_TERRAIN:-}"
@@ -160,7 +168,7 @@ fi
 if (( status == 0 && fresh == 1 )) && [[ -d "$world" ]]; then
 	rm -rf -- "$template"
 	cp -a -- "$world" "$template"
-	rm -f -- "$template/session.lock"
+	rm -f -- "$template/session.lock" "$template/xclipsen_testmod_settings.json"
 	echo "Saved the world as template $template"
 fi
 if (( status != 0 )); then

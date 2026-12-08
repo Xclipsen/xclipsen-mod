@@ -217,6 +217,7 @@ internal object HideonleafTargets {
 
 	/** Records a seen shulker position; returns true when it is new. */
 	fun learn(pos: BlockPos, config: BridgeConfig?): Boolean {
+		if (HideonleafNoGoZones.contains(pos.x, pos.z)) return false
 		for (point in spawnPoints) {
 			val dx = BlockPos.getX(point) - pos.x
 			val dy = BlockPos.getY(point) - pos.y
@@ -268,6 +269,8 @@ internal object HideonleafTargets {
 		val y = parts[1].trim().toIntOrNull() ?: return null
 		val z = parts[2].trim().toIntOrNull() ?: return null
 		if (x !in -30_000_000..30_000_000 || y !in -2048..2048 || z !in -30_000_000..30_000_000) return null
+		// A point learned in a no-go zone before the zone existed is dropped (no Hideonleaf spawns there).
+		if (HideonleafNoGoZones.contains(x, z)) return null
 		return BlockPos.asLong(x, y, z)
 	}
 

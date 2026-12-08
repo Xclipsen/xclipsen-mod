@@ -6,6 +6,9 @@ import de.xclipsen.ircbridge.automation.WarpCells
 import net.minecraft.core.BlockPos
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
 
 class HideonleafRaysTest {
 	private val air = WarpBlockInfo(WarpBlocks.AIR, 0, DoubleArray(0))
@@ -45,5 +48,18 @@ class HideonleafRaysTest {
 		val cells = column(bottomSlab)
 		assertEquals(BlockPos.asLong(0, 64, 0), HideonleafRays.feetCell(cells, 0.5, 63.5, 0.5))
 		assertEquals(63.5, HideonleafRays.feetY(cells, HideonleafRays.feetCell(cells, 0.5, 63.5, 0.5)))
+	}
+
+	@Test
+	fun `nothing is standable or a landing on the Taurus island, the main island edge still is`() {
+		// Stone up to y 119 everywhere: the feet stand at y 120.
+		val floor = WarpCells { _, y, _ -> if (y <= 119) stone else air }
+		assertTrue(HideonleafRays.isStandable(floor, -660, 120, 105))
+		assertEquals(120, HideonleafRays.settle(floor, -660, 124, 105))
+		assertFalse(HideonleafRays.isStandable(floor, -660, 120, 140))
+		assertNull(HideonleafRays.settle(floor, -660, 124, 140))
+		assertTrue(HideonleafNoGoZones.contains(-700, 127))
+		assertFalse(HideonleafNoGoZones.contains(-698, 31))
+		assertFalse(HideonleafNoGoZones.contains(-592, 96))
 	}
 }
