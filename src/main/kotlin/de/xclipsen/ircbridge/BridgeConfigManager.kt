@@ -5,6 +5,7 @@ import com.google.gson.GsonBuilder
 import com.google.gson.JsonIOException
 import com.google.gson.JsonObject
 import de.xclipsen.ircbridge.hideonleaf.HideonleafMacroOptions
+import de.xclipsen.ircbridge.spotfarm.SpotFarmOptions
 import de.xclipsen.ircbridge.hideonleaf.HideonleafTargets
 import de.xclipsen.ircbridge.minigame.client.MinigameProgress
 import net.fabricmc.loader.api.FabricLoader
@@ -398,6 +399,7 @@ class BridgeConfigManager(
 		value.hideonleafMacroFailsafeAlertSoundId = SoundCatalog.normalizeSoundId(value.hideonleafMacroFailsafeAlertSoundId)
 		value.hideonleafMacroFailsafeAlertSoundVolume = value.hideonleafMacroFailsafeAlertSoundVolume.takeIf(Float::isFinite)?.coerceIn(0.0f, 2.0f) ?: 1.0f
 		value.hideonleafMacroFailsafeAlertSoundPitch = value.hideonleafMacroFailsafeAlertSoundPitch.takeIf(Float::isFinite)?.coerceIn(0.1f, 2.0f) ?: 1.0f
+		SpotFarmOptions.normalize(value)
 		value.purpleTerracottaHighlightColorHex = normalizedHexColor(value.purpleTerracottaHighlightColorHex, "#B06CFF")
 		value.duplicoEspModuleEnabled = normalizedBoolean(value.duplicoEspModuleEnabled)
 		value.hideyhoEspModuleEnabled = normalizedBoolean(value.hideyhoEspModuleEnabled)
