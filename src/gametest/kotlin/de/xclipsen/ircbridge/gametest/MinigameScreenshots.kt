@@ -766,10 +766,13 @@ private object MinigameFixtures {
 }
 
 /** Reads private fields and calls private methods of the mod, which the gametest source set cannot see otherwise. */
-private object Reflect {
+internal object Reflect {
 	fun get(target: Any, name: String): Any? = field(target.javaClass, name).get(target)
 
 	fun int(target: Any, name: String): Int = get(target, name) as Int
+
+	/** A static field, e.g. a `private const val` of a companion object, which Kotlin stores on the outer class. */
+	fun constant(type: Class<*>, name: String): Any? = field(type, name).get(null)
 
 	fun call(target: Any, name: String, vararg args: Any?): Any? = method(target.javaClass, name, args.size).invoke(target, *args)
 

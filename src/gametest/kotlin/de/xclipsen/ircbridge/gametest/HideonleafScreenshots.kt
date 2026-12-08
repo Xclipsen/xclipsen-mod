@@ -132,8 +132,8 @@ object HideonleafScreenshots : ScreenshotProvider {
 	}
 }
 
-/** A GUI-scaled rectangle of the settings screen's layout. */
-private data class Box(val left: Int, val top: Int, val right: Int, val bottom: Int) {
+/** A GUI-scaled rectangle of a screen's layout (settings screen, Nebula ClickGUI). */
+internal data class Box(val left: Int, val top: Int, val right: Int, val bottom: Int) {
 	val centerX: Double get() = (left + right) / 2.0
 	val centerY: Double get() = (top + bottom) / 2.0
 
