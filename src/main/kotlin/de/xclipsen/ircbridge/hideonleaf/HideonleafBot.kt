@@ -171,6 +171,8 @@ object HideonleafBot {
 	private val edgeFailures = Long2IntOpenHashMap()
 	/** Edge key -> run tick at which the ban expires. */
 	private val bannedEdges = Long2IntOpenHashMap()
+	/** Walks that stalled towards a cell: the second stall bans that walk edge like a failing teleport edge. */
+	private val walkStalls = HideonleafWalkStalls()
 	private var stepFromCell = EtherwarpRays.NONE
 	private var targetBestDistance = Double.MAX_VALUE
 	private var targetProgressTick = 0
@@ -1499,6 +1501,7 @@ object HideonleafBot {
 		scoutGoal = EtherwarpRays.NONE
 		edgeFailures.clear()
 		bannedEdges.clear()
+		walkStalls.clear()
 		failedStands.clear()
 		failedEscapeLandings.clear()
 		targetBestDistance = Double.MAX_VALUE
@@ -2380,6 +2383,11 @@ object HideonleafBot {
 		} else if (++walkStallTicks > WALK_STALL_TICKS) {
 			HideonleafInput.releaseMovement()
 			HideonleafDebug.log { "WALK stalled at ${HideonleafDebug.xyz(player.x, player.y, player.z)} towards ${HideonleafDebug.cell(cell)} (${walkIndex + 1}/${walkCells.size})" }
+			val bans = walkStalls.stalled(walkStartCell, walkCells, walkIndex, feetCell(player))
+			for (index in 0 until bans.size) bannedEdges.put(bans.getLong(index), runTicks + EDGE_BAN_TICKS)
+			if (!bans.isEmpty) {
+				HideonleafDebug.log { "EDGE banned for ${EDGE_BAN_TICKS / 20} s: WALK towards ${HideonleafDebug.cell(cell)} stalled again (${bans.size} edges)" }
+			}
 			consecutiveTeleportFailures++
 			setState(State.SELECT, "walk stalled")
 			return

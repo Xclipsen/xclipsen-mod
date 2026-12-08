@@ -92,6 +92,11 @@ internal object WarpBlocks {
 	 * click from a stand inside it hits the plant instead of the bullet or shulker.
 	 */
 	const val SNAG = 512
+	/**
+	 * A lily pad: passable for walking over it, but a body floating in the water under it cannot rise through it, and
+	 * vanilla's lift out of the water over a bank (the body moved up 0.6 must be free) collides with it.
+	 */
+	const val SWIM_LID = 1024
 	const val AIR = PASSABLE or ETHER_PASS
 	private const val MAX_IDS = 32_000
 	private const val SOLID_FALLBACK_ID = 1
@@ -193,6 +198,7 @@ internal object WarpBlocks {
 		)
 		if (isInteractable(block)) flags = flags or NO_TARGET
 		if (flags and PASSABLE != 0 && isSnag(block)) flags = flags or SNAG
+		if (state.`is`(Blocks.LILY_PAD)) flags = flags or SWIM_LID
 
 		// Real collision boxes: the 0.6×1.8 body test collides with carpets like the server's noBlockCollision does.
 		val boxes = when {
