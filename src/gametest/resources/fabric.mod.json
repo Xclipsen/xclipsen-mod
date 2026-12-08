@@ -26,6 +26,10 @@
       {
         "adapter": "kotlin",
         "value": "de.xclipsen.ircbridge.gametest.HideonleafScreenshots"
+      },
+      {
+        "adapter": "kotlin",
+        "value": "de.xclipsen.ircbridge.gametest.FreecamScreenshots"
       }
     ]
   },
