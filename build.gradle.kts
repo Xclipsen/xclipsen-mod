@@ -69,6 +69,9 @@ tasks.test {
 	useJUnitPlatform {
 		excludeTags("benchmark")
 	}
+	// EnglishMessagesTest reads these sources directly, so changes there must rerun the tests.
+	inputs.dir("src/main").withPathSensitivity(PathSensitivity.RELATIVE).withPropertyName("mainSources")
+	inputs.dir("loader/src/main").withPathSensitivity(PathSensitivity.RELATIVE).withPropertyName("loaderSources")
 	testLogging {
 		events("failed")
 		exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL

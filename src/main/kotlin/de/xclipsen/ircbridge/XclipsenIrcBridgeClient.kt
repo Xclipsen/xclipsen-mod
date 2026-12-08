@@ -1190,7 +1190,7 @@ class XclipsenIrcBridgeClient : ClientModInitializer {
 			showDevModeStatus(context)
 		} catch (_: IOException) {
 			config.devModeEnabled = previous
-			context.source.sendError(Component.literal("Dev-Modus konnte nicht gespeichert werden."))
+			context.source.sendError(Component.literal("Could not save dev mode."))
 			0
 		}
 	}
