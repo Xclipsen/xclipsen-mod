@@ -18,6 +18,11 @@ import kotlin.math.floor
  * needs a landing ray from the eye to the cell centre, may drop one block onto the floor below, needs a free 0.6×1.8
  * body, and the march stops at the first obstruction. Shortened teleports are normal. Any unknown cell aborts (null)
  * instead of guessing.
+ *
+ * The close-floor rule (a step just above a full-cube floor stops the march from going lower afterwards) does not
+ * always hold on Hypixel: a steep look down along a ledge edge was predicted on the ledge but landed one step further,
+ * beside it in the air (twice, at the same aim). [predict] with `closeFloor = false` gives that other outcome, so the
+ * escape checks can require both to be safe.
  */
 internal object HideonleafAotv {
 	fun predict(
@@ -30,9 +35,10 @@ internal object HideonleafAotv {
 		dy: Double,
 		dz: Double,
 		distance: Double,
+		closeFloor: Boolean = true,
 	): DoubleArray? {
 		val out = DoubleArray(3)
-		return if (predictInto(cells, startX, startY, startZ, eyeHeight, dx, dy, dz, distance, out)) out else null
+		return if (predictInto(cells, startX, startY, startZ, eyeHeight, dx, dy, dz, distance, out, closeFloor)) out else null
 	}
 
 	/** [predict] writing the landing feet position into [out]; false where [predict] returns null. Allocates nothing. */
@@ -47,6 +53,7 @@ internal object HideonleafAotv {
 		dz: Double,
 		distance: Double,
 		out: DoubleArray,
+		closeFloor: Boolean = true,
 	): Boolean {
 		val startCell = cells.info(floor(startX).toInt(), floor(startY).toInt(), floor(startZ).toInt())
 		if (startCell.flags and WarpBlocks.UNKNOWN != 0) return false
@@ -112,7 +119,7 @@ internal object HideonleafAotv {
 				UNKNOWN_RESULT -> return false
 				BLOCKED -> break
 			}
-			if (!closeFloorY.isNaN() && y < closeFloorY) break
+			if (closeFloor && !closeFloorY.isNaN() && y < closeFloorY) break
 			val below = cells.info(tx, ty - 1, tz)
 			if (below.flags and WarpBlocks.UNKNOWN != 0) return false
 			if (below.aotv and PASSABLE == 0 && below.aotv and FULL_CUBE != 0 && py - y < 0.31) {

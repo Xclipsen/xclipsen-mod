@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased
+
+- Hypixel now deflects a Hideonleaf bullet only with a left click, so the Hideonleaf Macro fights with left clicks only: it spams attack clicks at a random 6–8 CPS while a bullet comes at it, and only with the bullet or the shulker under the crosshair. Clicks on blocks, players, NPCs or into the air are dropped, so there is no mining and no vanilla miss delay. Hold Right-Click, Hold Distance and Fight Distance are gone.
+- New Hideonleaf Macro slider Click Distance (1.5–4 blocks, default 2): escapes land straight at Click Distance (the nearest stand up to 4 blocks away, the former far bands only as a fallback), the fight walks in to it, also while bullets fly, and steps back to it once the player is more than 0.3 blocks too close. Stands at the shulker's level or one lower are preferred, higher ones are only a fallback. Remembered escape spots from the old cache (versions 1–2) are dropped once and learned again.
+- New option Follow Bullet (off by default): the camera aims at the incoming bullet instead of the shulker.
+- In shallow water the macro no longer hops up and down forever before a teleport; it etherwarps out.
+- A fight item with a right-click ability on slot 1 no longer blocks the start; only the AOTV, bows and crossbows (shortbows), and items with a LEFT CLICK ability do.
+- Escapes, walks and fight stands never end inside sugar cane, tall plants or bamboo shoots, which caught the crosshair and swallowed every click.
+
 ## v1.4.5
 
 - New Hideonleaf Macro slider Fight Distance (4–9 blocks, default 6.5, before fixed at about 5.5): escapes, the walk out of a cramped spot and the step back aim for it. Farther away a held or late right-click no longer reaches a bullet that is still at the shell, which sent it straight through the shulker (the main cause of lost rallies with ping). Where a ledge stops the step back the bot stays closer; the short walk out still accepts 5–6 blocks.
