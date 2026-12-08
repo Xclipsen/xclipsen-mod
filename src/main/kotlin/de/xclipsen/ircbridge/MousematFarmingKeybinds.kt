@@ -379,6 +379,5 @@ object MousematFarmingKeybinds {
 		return cachedItemId
 	}
 
-	private fun readSkyBlockId(data: CustomData?): String =
-		data?.copyTag()?.getString("id")?.orElse("")?.trim().orEmpty()
+	private fun readSkyBlockId(data: CustomData?): String = SkyblockItemIds.of(data)
 }

@@ -252,6 +252,16 @@ object LocationTracker {
 		} == true
 	}
 
+	/** The sidebar's lines (team prefix + suffix), cleaned of formatting codes and control characters; blank lines left out. */
+	fun sidebarLines(client: Minecraft): List<String> {
+		val scoreboard = client.level?.scoreboard ?: return emptyList()
+		val objective = scoreboard.getDisplayObjective(net.minecraft.world.scores.DisplaySlot.SIDEBAR) ?: return emptyList()
+		return scoreboard.listPlayerScores(objective).mapNotNull { entry ->
+			val team = scoreboard.getPlayersTeam(entry.owner) ?: return@mapNotNull null
+			EspRule.cleanText(team.playerPrefix.string + team.playerSuffix.string, 160).takeIf(String::isNotBlank)
+		}
+	}
+
 	private fun readScoreboardTitle(client: Minecraft): String? {
 		val scoreboard = client.level?.scoreboard ?: return null
 		val objective = scoreboard.getDisplayObjective(net.minecraft.world.scores.DisplaySlot.SIDEBAR) ?: return null

@@ -587,15 +587,8 @@ object BlazeSlayerFeature {
 	private fun resolveVisibleHealth(names: List<String>): Long? {
 		for (name in names) {
 			val match = HEALTH_PATTERN.find(name) ?: continue
-			val value = match.groupValues[1].replace(",", "").toDoubleOrNull() ?: continue
-			val suffix = match.groupValues[2].lowercase(Locale.ROOT)
-			val multiplier = when (suffix) {
-				"k" -> 1_000.0
-				"m" -> 1_000_000.0
-				"b" -> 1_000_000_000.0
-				else -> 1.0
-			}
-			return (value * multiplier).roundToLong()
+			val value = MobNametag.compactNumber(match.groupValues[1], match.groupValues[2]) ?: continue
+			return value.roundToLong()
 		}
 		return null
 	}
