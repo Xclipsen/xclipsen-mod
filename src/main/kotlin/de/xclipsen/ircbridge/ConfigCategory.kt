@@ -2,8 +2,8 @@ package de.xclipsen.ircbridge
 
 /** The two sidebar groups of the ClickGUI categories. */
 enum class ConfigCategoryGroup(val label: String) {
-	ISLANDS("Inseln"),
-	GENERAL("Allgemein"),
+	ISLANDS("Islands"),
+	GENERAL("General"),
 }
 
 /**
@@ -18,7 +18,7 @@ enum class ConfigCategory(val label: String, val group: ConfigCategoryGroup, val
 	DUNGEON("Dungeon", ConfigCategoryGroup.ISLANDS, XclipsenIcon.DUNGEON),
 	SKYBLOCK("SkyBlock", ConfigCategoryGroup.GENERAL, XclipsenIcon.SKYBLOCK),
 	VISUALS("Visuals", ConfigCategoryGroup.GENERAL, XclipsenIcon.VISUALS),
-	CONTROLS("Steuerung", ConfigCategoryGroup.GENERAL, XclipsenIcon.CONTROLS),
+	CONTROLS("Controls", ConfigCategoryGroup.GENERAL, XclipsenIcon.CONTROLS),
 	SOCIAL("Social", ConfigCategoryGroup.GENERAL, XclipsenIcon.SOCIAL),
 	SYSTEM("System", ConfigCategoryGroup.GENERAL, XclipsenIcon.SYSTEM),
 	;

@@ -24,7 +24,7 @@ Status markers: `[ ]` pending, `[-]` in progress, `[x]` completed, `[!]` blocked
 - **Sub-tabs:** each module declares setting groups. A module with about 8 or more settings shows its groups as tabs; a smaller one shows them as captions.
 - **Animation:** subtle, 120–220 ms, only through `XclipsenMotion`. It covers window open, category change, switch knob, hover, the detail-layer slide and the search-jump highlight. The `Interface` module has a switch that turns animations off.
 - **Persistence:** the last selected category and module are shared settings in `config.json`, and the screen reopens there.
-- **Sub-screens:** they stay separate screens, but use the same Nebula window chrome with a breadcrumb (`Visuals › Waypoints`) and a back arrow. Back, Close and Escape return to the explicit parent.
+- **Sub-screens:** they stay separate screens, but use the same Nebula window chrome with a breadcrumb (`Category › Module`, e.g. `Visuals › Waypoints`) and a back arrow. Escape first closes an open popup; otherwise Back, Done and Escape return to the Nebula ClickGUI with the owning module selected, also when a command opened the screen without a parent (la, 2026-12-08).
 - **Search:** it runs across all categories and matches module names, descriptions and individual setting labels.
   - Setting matches are listed under the module card, e.g. `Alert › Sound`.
   - Clicking a match selects the module, switches to the right tab, scrolls to the setting and flashes it briefly.
@@ -34,16 +34,16 @@ Status markers: `[ ]` pending, `[-]` in progress, `[x]` completed, `[!]` blocked
 
 | Group | Category | Modules |
 |---|---|---|
-| Inseln | Mining | Pickaxe Cooldown, Commissions, Mining Spread, Corpse ESP, Mineshaft AutoWarp |
-| Inseln | Garden | Pest Timer, Visitor Helper, Mousemat, Auto Set Spawn |
-| Inseln | Galatea | Hideonleaf Helper, Hideonleaf Macro, Purple Terracotta, Foraging Cleanup |
-| Inseln | Safari | Floor Drop ESP, Duplico ESP, Hideyho ESP |
-| Inseln | Dungeon | M5, Dungeon AutoKick, Door, Red Vignette |
-| Allgemein | SkyBlock | Slayer, Fire Freeze, Dailies, Experimentation, Auction House, Chimera Drop, Deployble, Item Update Fix |
-| Allgemein | Visuals | Custom ESP, Waypoints, Crosshair, Inventory Preview, Mob Model, Time Changer |
-| Allgemein | Steuerung | Profiles, Auto Sprint |
-| Allgemein | Social | IRC Bridge, Chat, Minigames, Silent Disconnect |
-| Allgemein | System | Interface (new), Status, GUI Scanner, Shizo Pack Compatibility (Setup removed 2026-12-08: nothing left to change) |
+| Islands | Mining | Pickaxe Cooldown, Commissions, Mining Spread, Corpse ESP, Mineshaft AutoWarp |
+| Islands | Garden | Pest Timer, Visitor Helper, Mousemat, Auto Set Spawn |
+| Islands | Galatea | Hideonleaf Helper, Hideonleaf Macro, Purple Terracotta, Foraging Cleanup |
+| Islands | Safari | Floor Drop ESP, Duplico ESP, Hideyho ESP |
+| Islands | Dungeon | M5, Dungeon AutoKick, Door, Red Vignette |
+| General | SkyBlock | Slayer, Fire Freeze, Dailies, Experimentation, Auction House, Chimera Drop, Deployble, Item Update Fix |
+| General | Visuals | Custom ESP, Waypoints, Crosshair, Inventory Preview, Mob Model, Time Changer |
+| General | Controls | Profiles, Auto Sprint |
+| General | Social | IRC Bridge, Chat, Minigames, Silent Disconnect |
+| General | System | Interface (new), Status, GUI Scanner, Shizo Pack Compatibility (Setup removed 2026-12-08: nothing left to change) |
 
 ## Architecture
 
@@ -63,6 +63,11 @@ Status markers: `[ ]` pending, `[-]` in progress, `[x]` completed, `[!]` blocked
   - The render path never allocates lists or `Component`s and never formats strings.
   - Slider labels, trimmed texts and tooltips are cached per layout or value change.
   - The sound list is filtered only when its query changes.
+- **Sub-screen base (`XclipsenNebulaSubScreen`):** every mod screen except HUD rendering builds on it instead of drawing its own chrome.
+  - Constructor: `(parent, mod, ConfigSection, title, listSearchHint = null, hasList = true)`. The section gives the breadcrumb and the Back target.
+  - The subclass supplies `footerActions()` (`FooterAction(label, icon, style = PRIMARY|SECONDARY|DESTRUCTIVE, confirmLabel, confirmPrompt, enabled) { … }`; a `confirmLabel` makes it two-step), optional `listTools()` (`ListTool(icon, tooltip, enabled) { … }`), `listCaption()`, `save(closing)`, `onListSelect`/`onListActivate`, `onFormValueChanged` and `handleKey`.
+  - The list pane is `list` (`XclipsenNebulaList`: `Item(key)` with title, subtitle, `subtitleError`, marker and tooltip; optional search). The detail pane is `panel` (`XclipsenSettingsPanel`, the same one the ClickGUI uses): `panel.setForm(settingsForm { group("General") { text(…); toggle(…); note(…) } })`. Forms use the declarative kinds plus `note` (a one-line hint, red on error) and `caption`; the setters edit the subclass's own objects, not `BridgeConfig`.
+  - Status line, idle status, subtitle, scroll, Tab/Shift-Tab focus (back, tools, search, list, form rows, footer), hover/active/disabled states, the compact layout (below 420 px the list fills the window and the detail slides in as a layer with its own back row) and the `uiAnimationsEnabled` motion come from the base.
 - **Lifecycle:** the screen keeps working-copy semantics (save on close, as today). Config fields for the `Interface` module and for the last category and module follow the `BridgeConfig` checklist in `AGENTS.md`.
 
 ## Icon Masks (9×9, `X` = pixel)
@@ -79,7 +84,7 @@ X...X...X   .XXX.XXX.   ...XXXX.X   XX.....XX   XXXXXXXXX   ..XXXXX..
 ....X....   .XXXXXXX.   .XXX.....   ..XX.XX..   ..X.X.X..   ...XXX...
 ....X....   ..XXXXX..   X........   .........   ..XXXXX..   ....X....
 
-Visuals     Steuerung   Social      System      HUD Editor
+Visuals     Controls    Social      System      HUD Editor
 .........   .........   .........   ....X....   ....X....
 ...XXX...   XXXXXXXXX   XXXXXXXXX   .X.XXX.X.   ...XXX...
 .XX...XX.   X.......X   X.......X   ..XXXXX..   ....X....
@@ -102,7 +107,9 @@ X..XXX..X   X.......X   X.......X   XXX...XXX   XXXXXXXXX
 - [-] 3. Nebula ClickGUI: sidebar, cards, detail column, sub-tabs, search with jump, small-window layout, keyboard focus, and animations.
   - Done: `XclipsenNebulaScreen`, opened with `/xclipsen dev nebula` (developer mode); the classic screen stays the default. Backdrop, sidebar with group captions, icons, counts and the HUD editor entry; search plus 2-column cards (1 column when narrow); detail column with breadcrumb, switch, tabs or captions, scissored scrolling and scrollbar; cross-category search with setting matches that jump, switch tab, scroll and flash the row; compact layout (icon sidebar with tooltips, 1 column, detail as a sliding layer with a back arrow); keyboard focus (Tab/Shift-Tab or Up/Down, Enter/Space, Left/Right for sliders and dropdowns); the shared `XclipsenSoundPickerPopup`, the colour and dropdown popups in `XclipsenPopupStyle.NEBULA`, the shared `XclipsenNebulaControls` (switch, slider, swatch, focus ring); window, hover, switch and layer animations gated by `uiAnimationsEnabled`; `uiLastCategory`/`uiLastSection` are restored.
   - Missing: no category-change animation yet; the dropdown popup rows still use the classic row colours. Every module is migrated, so the next step makes the screen the default and deletes the classic one.
-- [ ] 4. Sub-screens: Waypoints (all screens), Custom ESP, Profiles, Dailies and the HUD editor in the Nebula chrome.
+- [-] 4. Sub-screens: Waypoints (all screens), Custom ESP, Profiles, Dailies and the HUD editor in the Nebula chrome.
+  - Done: the shared base (`XclipsenNebulaSubScreen`, `XclipsenNebulaList`, `XclipsenNebulaChrome`, `XclipsenSettingsPanel`) and Profiles.
+  - Next: Waypoints (all screens); then Custom ESP, Dailies and the HUD editor. Each one subclasses the base, moves its fields into a `settingsForm`, and gets screenshot targets next to `SubScreenScreenshots.profiles`.
 - [ ] 5. Minigames: lobby, boards and pieces in Purple Sky colours.
 - [ ] 6. Cleanup and validation: remove dead code, run `./gradlew build`, and update README/CHANGELOG. In-game checks at GUI scales 1–4 and in small windows are manual and done by la.
 
@@ -128,7 +135,7 @@ X..XXX..X   X.......X   X.......X   XXX...XXX   XXXXXXXXX
   - The global Safari ESP mode is one field shown in both Duplico ESP and Hideyho ESP ("Shared by Duplico ESP and Hideyho ESP.").
   - Deviations: invalid text and number edits no longer block the whole save, they are just not stored; Commissions "Advisor Goal" and Door "Mode" are dropdowns instead of click-to-cycle rows; Dungeon AutoKick "Clear Cache" is a button; the floor list uses the shared dropdown popup.
   - `./gradlew build` passes with the new `SettingsModelTest` and extended `SettingsLayoutTest`. In-game checks of these modules are pending and manual.
-- 2026-12-08, Phase 2 (remaining modules): SkyBlock, Visuals, Steuerung, Social and System are fully declarative (`SkyBlockSettings`, `VisualsSettings`, `ControlsSettings`, `SocialSettings`, `SystemSettings`); no module shows "Open legacy settings" any more, and a test checks that every module with settings declares them.
+- 2026-12-08, Phase 2 (remaining modules): SkyBlock, Visuals, Controls, Social and System are fully declarative (`SkyBlockSettings`, `VisualsSettings`, `ControlsSettings`, `SocialSettings`, `SystemSettings`); no module shows "Open legacy settings" any more, and a test checks that every module with settings declares them.
   - Tabs: Slayer (Blaze, RNG Meter, Announcer; the old collapsible Blaze/Misc groups), Fire Freeze (Display, Circle, Alert), Dailies (Tasks, Reminders, HUD), Experimentation (Solvers, Macro, Timing). All others are single groups in the old order.
   - New kinds and model extensions: `SearchListSetting` (a searchable list for the Mob Model mob and variant; options may depend on the working copy, filtered only when the query changes, an empty list shows its message as status), drawn by the shared `XclipsenSearchListPopup`, which the sound picker (`XclipsenSoundPickerPopup`) now extends; `TextSetting.masked` (the IRC Auth Token shows `*`); `DropdownSetting.onChange` (Update Channel reports the change); `SettingsActionContext.save()` (Check Now). The crosshair grid uses `CellGridSetting` with a cached decode.
   - Status info rows: dropped from the panel, as AGENTS.md allows only changeable options. Their content stays available through the existing diagnostics `/xclipsen dev loader status`, `/xclipsen dev updater status` and `/xclipsen dev status` (backend URL); no new commands. Setup (its only row was the fixed Mod API URL) is now a module without settings (`hasSettings = false`).
@@ -137,3 +144,10 @@ X..XXX..X   X.......X   X.......X   XXX...XXX   XXXXXXXXX
 - 2026-12-08, Phase 3 (headless screenshots): `NebulaScreenshots` (gametest) shoots every category, a second tab (Hideonleaf Macro "Safety", Dungeon AutoKick "Limits"), the search for "sound" and the jump to a match, the colour and sound pickers, a hovered card, a keyboard-focused row, and the compact layout with an icon tooltip and the detail layer (`nebula-compact` needs a compact window, e.g. GUI scale 3 at 1280x720).
   - Fixes from the shots: text fields showed their value scrolled (first characters cut off) until focused; tabs that did not fit at full padding were trimmed to equal widths ("Behavio...") instead of narrowing the padding first; popups were slightly translucent, so rows below showed through the sound list (`NEBULA_POPUP` is opaque now); the colour popup was narrower than its row, so the next row's switch peeked out (popups are now at least as wide as their row); in the compact detail layer every row label was empty, because labels were trimmed and cached while the layer was still sliding in (the layer now slides through the pose, laid out at its final position).
 - 2026-12-08: the Nebula screen is now the default ClickGUI (`openConfigScreen`). la decided to remove the Setup module (no switch, no settings left); the mod API URL stays visible through `/xclipsen dev status`. Card clicks stay as they are: select on click, toggle with the switch or right-click.
+- 2026-12-08, Phase 4 (base and Profiles): the sub-screen foundation and the restyled Profiles screen.
+  - Extracted from `XclipsenNebulaScreen` so the ClickGUI and every sub-screen share it: `XclipsenNebulaChrome` (window bounds and open slide, title block with breadcrumb and back arrow, search box, nav rows, scrollbar, footer buttons), `XclipsenNebulaTabs` (pill tabs), `XclipsenSettingsPanel` (the whole detail column: layout cache, rows, popups, key capture, focus, scroll and jump flash) and `XclipsenMotionSlot` (one running animation per target). The ClickGUI looks the same; its compact back arrow is now the `BACK` icon.
+  - Model: `SettingsForm`/`settingsForm { }` is the public base of `ModuleSettings`; new `NoteSetting` and `CaptionSetting`; `KeybindSetting` gained `acceptsMouse`, `rejectMessage` and `onAssigned`; the visibility mask is tab-aware. Right-click on a keybind row unbinds it everywhere. New icons: `BACK`, `PLUS`, `TRASH`, `CHEVRON_UP`, `CHEVRON_DOWN`; new tokens `NEBULA_DANGER`/`NEBULA_DANGER_SURFACE`.
+  - Labels: the sidebar group and category names are English now (Islands, General, Controls).
+  - Profiles: list with ACTIVE marker and key counts, move up/down tools; tabs General, Commands, Loadouts, Actions, Islands; footer Delete (two-step), Duplicate, New, Done; Ctrl+S saves. CRUD, keybinds, loadouts, island auto-swap, normalisation, the skipped-profile report and the parent refresh are unchanged; nothing is sent to the server. Deviations: Copy is called Duplicate; "Remove keybind N" is a full-width row button; Enter on the list opens the detail (double-click or the Active switch activates a profile); a click elsewhere cancels a key capture and still acts.
+  - Screenshots: `profiles` (list and General, Commands, key capture, Islands, armed Delete, list focus, Escape back to the ClickGUI on Profiles), `profiles-empty`, and `profiles-compact` (GUI scale 3). Fixes from the shots: the selected row's subtitle had too little contrast; the Commands hint was cut off.
+  - `./gradlew build` passes. In-game checks (key capture, island auto-swap, small windows) are pending and manual.

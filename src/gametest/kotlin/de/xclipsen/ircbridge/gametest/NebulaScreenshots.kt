@@ -4,7 +4,7 @@ import com.mojang.blaze3d.platform.InputConstants
 import de.xclipsen.ircbridge.BridgeConfig
 import de.xclipsen.ircbridge.XclipsenIrcBridgeClient
 import de.xclipsen.ircbridge.XclipsenNebulaScreen
-import de.xclipsen.ircbridge.settings.Setting
+import de.xclipsen.ircbridge.XclipsenNebulaTabs
 import de.xclipsen.ircbridge.settings.SettingsRow
 import net.minecraft.client.Minecraft
 import net.minecraft.client.gui.components.EditBox
@@ -132,7 +132,7 @@ object NebulaScreenshots : ScreenshotProvider {
 		val box = nebula { it.rowBox(label) }
 		click(box.centerX, box.centerY)
 		waitTicks(3)
-		if (nebula { it.field(popupField) } == null) throw AssertionError("Clicking \"$label\" opened no popup ($popupField is null)")
+		if (nebula { it.panelField(popupField) } == null) throw AssertionError("Clicking \"$label\" opened no popup ($popupField is null)")
 		parkAndCapture(captureLabel)
 	}
 
@@ -146,7 +146,7 @@ object NebulaScreenshots : ScreenshotProvider {
 		click(line.centerX, line.centerY)
 		waitTicks(FLASH_CAPTURE_TICKS)
 		context.input.setCursorPos(-1.0, -1.0)
-		if (nebula { it.field("flashSetting") } == null) throw AssertionError("Clicking a setting match started no flash")
+		if (nebula { it.panelField("flashSetting") } == null) throw AssertionError("Clicking a setting match started no flash")
 		capture("jump")
 	}
 
@@ -197,13 +197,17 @@ object NebulaScreenshots : ScreenshotProvider {
 }
 
 /**
- * Reads the cached layout of a [XclipsenNebulaScreen] through [Reflect]: the gametest source set cannot see its
- * private members. Client thread only; a renamed member fails the target with the missing name.
+ * Reads the cached layout of a [XclipsenNebulaScreen] (and of its shared settings panel) through [Reflect]: the
+ * gametest source set cannot see their private members. Client thread only; a renamed member fails the target with the
+ * missing name.
  */
 private class NebulaProbe(private val screen: XclipsenNebulaScreen) {
 	private val pad = constant("PAD")
+	private val panel: Any = Reflect.get(screen, "panel")!!
 
 	fun field(name: String): Any? = Reflect.get(screen, name)
+
+	fun panelField(name: String): Any? = Reflect.get(panel, name)
 
 	private fun int(name: String): Int = Reflect.int(screen, name)
 
@@ -248,30 +252,41 @@ private class NebulaProbe(private val screen: XclipsenNebulaScreen) {
 		return Box(int("winLeft") + 4, top, int("sideRight") - 4, top + int("categoryRowHeight"))
 	}
 
-	@Suppress("UNCHECKED_CAST")
+	fun tabBox(label: String): Box = PanelProbe(panel).tabBox(label)
+
+	fun activeTabLabel(): String? = PanelProbe(panel).activeTabLabel()
+
+	fun rowBox(label: String): Box = PanelProbe(panel).rowBox(label)
+
+	fun focusedRowLabel(): String? = PanelProbe(panel).focusedRowLabel()
+}
+
+/** Reads the shared settings panel (`XclipsenSettingsPanel`) of a Nebula screen or sub-screen through [Reflect]. */
+internal class PanelProbe(private val panel: Any) {
+	private fun tabs(): XclipsenNebulaTabs = Reflect.get(panel, "tabs") as XclipsenNebulaTabs
+
+	/** The on-screen box of the tab labelled [label]. */
 	fun tabBox(label: String): Box {
-		val labels = field("tabLabels") as Array<String>
-		val index = labels.indexOf(label)
-		if (index < 0) throw AssertionError("No tab \"$label\" (tabs: ${labels.joinToString()})")
-		val left = Reflect.call(screen, "detailRectLeft") as Int
-		val top = int("winTop") + pad + constant("TITLE_BLOCK_HEIGHT")
-		val lefts = field("tabLefts") as IntArray
-		val rights = field("tabRights") as IntArray
-		return Box(left + lefts[index], top, left + rights[index], top + constant("TAB_HEIGHT"))
+		val tabs = tabs()
+		val index = tabs.labels.indexOf(label)
+		if (index < 0) throw AssertionError("No tab \"$label\" (tabs: ${tabs.labels.joinToString()})")
+		val left = Reflect.int(panel, "left")
+		val top = Reflect.int(panel, "top")
+		return Box(left + tabs.left(index), top, left + tabs.right(index), top + XclipsenNebulaTabs.HEIGHT)
 	}
 
-	@Suppress("UNCHECKED_CAST")
-	fun activeTabLabel(): String? = (field("tabLabels") as Array<String>).getOrNull(int("tab"))
+	fun activeTabLabel(): String? = tabs().labels.getOrNull(Reflect.int(panel, "tab"))
 
-	/** The box of the visible settings row labelled [label]. */
-	fun rowBox(label: String): Box {
-		val layout = field("layout") ?: throw AssertionError("No settings layout")
+	/** The box of the visible settings row labelled [label] (the [occurrence]-th one, counting from 0). */
+	fun rowBox(label: String, occurrence: Int = 0): Box {
+		val layout = Reflect.get(panel, "layout") ?: throw AssertionError("No settings layout")
 		val row = (Reflect.call(layout, "getRows") as List<*>).filterIsInstance<SettingsRow>()
-			.firstOrNull { it.setting?.label == label }
-			?: throw AssertionError("No settings row \"$label\"")
-		val bounds = Reflect.call(screen, "rowBounds", row)!!
+			.filter { it.setting?.label == label }
+			.getOrNull(occurrence)
+			?: throw AssertionError("No settings row \"$label\" #$occurrence")
+		val bounds = Reflect.call(panel, "rowBounds", row)!!
 		return Box(Reflect.int(bounds, "left"), Reflect.int(bounds, "top"), Reflect.int(bounds, "right"), Reflect.int(bounds, "bottom"))
 	}
 
-	fun focusedRowLabel(): String? = ((Reflect.call(screen, "focusedRow") as SettingsRow?)?.setting as Setting?)?.label
+	fun focusedRowLabel(): String? = (Reflect.call(panel, "focusedRow") as SettingsRow?)?.setting?.label
 }

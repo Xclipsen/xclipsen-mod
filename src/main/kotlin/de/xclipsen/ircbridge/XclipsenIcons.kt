@@ -17,6 +17,13 @@ enum class XclipsenIcon {
 	SOCIAL,
 	SYSTEM,
 	HUD_EDITOR,
+
+	// Control masks of the Nebula sub-screens (header, list and footer buttons).
+	BACK,
+	PLUS,
+	TRASH,
+	CHEVRON_UP,
+	CHEVRON_DOWN,
 }
 
 /**

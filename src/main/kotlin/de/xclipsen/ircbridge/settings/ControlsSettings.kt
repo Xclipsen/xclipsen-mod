@@ -2,7 +2,7 @@ package de.xclipsen.ircbridge.settings
 
 import de.xclipsen.ircbridge.XclipsenConfigScreen.ConfigSection
 
-/** Settings of the Steuerung (controls) category modules. */
+/** Settings of the Controls category modules. */
 internal object ControlsSettings {
 	private val profiles = moduleSettings(ConfigSection.PROFILES) {
 		group {

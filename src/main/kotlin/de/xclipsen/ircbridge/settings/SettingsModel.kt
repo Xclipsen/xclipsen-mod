@@ -16,6 +16,10 @@ typealias ConfigCondition = (BridgeConfig) -> Boolean
  * One declarative ClickGUI setting. Getters and setters work on the screen's working copy of [BridgeConfig]; the
  * screen saves that copy on close. [description] is searchable and shown as a tooltip. A setting hidden by
  * [isVisible] takes no space; one disabled by [isEnabled] is dimmed and ignores input.
+ *
+ * A sub-screen form ([settingsForm]) is built for the object it edits (e.g. one profile): its getters and setters
+ * capture that object and ignore the [BridgeConfig] argument, which is then only the screen's working copy for
+ * conditions.
  */
 sealed class Setting(
 	val label: String,
@@ -237,7 +241,9 @@ class NumberSetting(
 
 /**
  * A key binding captured from the next key or mouse button. [fromKey] turns the pressed key into the stored name (null
- * rejects it), [displayName] renders a stored name, and Backspace or Delete stores [unboundValue].
+ * rejects it with [rejectMessage]), [displayName] renders a stored name, and Backspace, Delete or a right-click on the
+ * row store [unboundValue]. Without [acceptsMouse] a mouse click cancels the capture instead of binding the button.
+ * [onAssigned] runs after a capture stored a new name, e.g. to show a follow-up hint.
  */
 class KeybindSetting(
 	label: String,
@@ -249,7 +255,31 @@ class KeybindSetting(
 	description: String? = null,
 	visibleWhen: ConfigCondition? = null,
 	enabledWhen: ConfigCondition? = null,
-) : Setting(label, description, visibleWhen, enabledWhen)
+	val acceptsMouse: Boolean = true,
+	val rejectMessage: String = DEFAULT_REJECT_MESSAGE,
+	val onAssigned: ((SettingsActionContext, String) -> Unit)? = null,
+) : Setting(label, description, visibleWhen, enabledWhen) {
+	companion object {
+		const val DEFAULT_REJECT_MESSAGE = "Failed: use a keyboard key or mouse button. Esc cancels."
+	}
+}
+
+/**
+ * A one-line, non-interactive note below the row before it, e.g. a validation message or a hint about a shared key.
+ * Only for sub-screen forms: module settings panels show nothing but changeable options. [text] is read every frame
+ * and must return a cached string (the screen derives it once per value change); null hides the row. [error] draws it
+ * in the error colour.
+ */
+class NoteSetting internal constructor(
+	val text: (BridgeConfig) -> String?,
+	val error: (BridgeConfig) -> Boolean = { false },
+) : Setting("", null, { text(it) != null }, null)
+
+/**
+ * A caption inside a group, e.g. "Keybind 2" above the rows of one entry of a list in a form; laid out like a group
+ * caption. Only for sub-screen forms (a module's groups already have captions or tabs).
+ */
+class CaptionSetting internal constructor(label: String) : Setting(label, null, null, null)
 
 /**
  * A push button, e.g. a preview or an "Open editor" that opens a sub-screen through [SettingsActionContext]. With a
@@ -330,7 +360,7 @@ class CellGridSetting(
 	}
 }
 
-/** What a [ButtonSetting] may do; implemented by the ClickGUI screen. */
+/** What a [ButtonSetting] may do; implemented by the ClickGUI screen and the Nebula sub-screens. */
 interface SettingsActionContext {
 	/** The working copy, already normalized for the module (like the classic screen's field read before an action). */
 	val config: BridgeConfig
@@ -345,12 +375,14 @@ interface SettingsActionContext {
 	fun showStatus(message: String, error: Boolean = false)
 }
 
-/** A named group of settings: a caption in small modules, a tab in large ones ([ModuleSettings.usesTabs]). */
+/** A named group of settings: a caption in small modules, a tab in large ones ([SettingsForm.usesTabs]). */
 class SettingGroup(val label: String, val settings: List<Setting>)
 
-/** The settings of one ClickGUI module, declared outside the screen per category. */
-internal class ModuleSettings(
-	val section: ConfigSection,
+/**
+ * A declared list of settings in groups: a module's settings panel ([ModuleSettings]) or the form of a Nebula sub-screen
+ * ([settingsForm]). Both are laid out by [SettingsLayout] and drawn by the shared settings panel.
+ */
+open class SettingsForm(
 	val groups: List<SettingGroup>,
 	private val normalizer: ((BridgeConfig) -> Unit)? = null,
 ) {
@@ -359,8 +391,8 @@ internal class ModuleSettings(
 
 	val settingCount: Int get() = settings.size
 
-	/** Groups become tabs once a module has [TAB_THRESHOLD] or more settings; otherwise they are captions. */
-	val usesTabs: Boolean = usesTabs(groups.size, settings.size)
+	/** Groups become tabs once a form has [TAB_THRESHOLD] or more settings; otherwise they are captions. */
+	val usesTabs: Boolean = usesTabs(groups.size, settings.count { it !is NoteSetting && it !is CaptionSetting })
 
 	/** Normalizes the module's values before a save or an action: sound ids, then the module's own rules. */
 	fun normalize(config: BridgeConfig) {
@@ -377,6 +409,13 @@ internal class ModuleSettings(
 		fun usesTabs(groupCount: Int, settingCount: Int): Boolean = groupCount > 1 && settingCount >= TAB_THRESHOLD
 	}
 }
+
+/** The settings of one ClickGUI module, declared outside the screen per category. */
+internal class ModuleSettings(
+	val section: ConfigSection,
+	groups: List<SettingGroup>,
+	normalizer: ((BridgeConfig) -> Unit)? = null,
+) : SettingsForm(groups, normalizer)
 
 fun formatTwoDecimals(value: Double): String = String.format(Locale.ROOT, "%.2f", value)
 
@@ -397,12 +436,24 @@ fun parseDurationSeconds(raw: String): Int? {
 }
 
 /** Declares a module's settings: `moduleSettings(section) { group("Alert") { toggle(...) } }`. */
-internal fun moduleSettings(section: ConfigSection, build: ModuleSettingsBuilder.() -> Unit): ModuleSettings =
-	ModuleSettingsBuilder(section).apply(build).build()
+internal fun moduleSettings(section: ConfigSection, build: SettingsFormBuilder.() -> Unit): ModuleSettings {
+	val builder = SettingsFormBuilder().apply(build)
+	return ModuleSettings(section, builder.groups.toList(), builder.normalizer)
+}
 
-internal class ModuleSettingsBuilder(private val section: ConfigSection) {
-	private val groups = mutableListOf<SettingGroup>()
-	private var normalizer: ((BridgeConfig) -> Unit)? = null
+/**
+ * Declares the form of a Nebula sub-screen for the object it edits, with the same kinds as a module:
+ * `settingsForm { group("General") { text("Name", { profile.name }, { _, value -> profile.name = value }) } }`.
+ * Build it again when the edited object or its structure changes (another selection, a row added or removed).
+ */
+fun settingsForm(build: SettingsFormBuilder.() -> Unit): SettingsForm {
+	val builder = SettingsFormBuilder().apply(build)
+	return SettingsForm(builder.groups.toList(), builder.normalizer)
+}
+
+class SettingsFormBuilder internal constructor() {
+	internal val groups = mutableListOf<SettingGroup>()
+	internal var normalizer: ((BridgeConfig) -> Unit)? = null
 
 	/** A group without [label] gets no caption (and must be the only group of a module). */
 	fun group(label: String = "", build: SettingGroupBuilder.() -> Unit) {
@@ -413,8 +464,6 @@ internal class ModuleSettingsBuilder(private val section: ConfigSection) {
 	fun normalize(block: (BridgeConfig) -> Unit) {
 		normalizer = block
 	}
-
-	internal fun build(): ModuleSettings = ModuleSettings(section, groups.toList(), normalizer)
 }
 
 class SettingGroupBuilder internal constructor() {
@@ -534,9 +583,7 @@ class SettingGroupBuilder internal constructor() {
 		visibleWhen: ConfigCondition? = null,
 		enabledWhen: ConfigCondition? = null,
 		masked: Boolean = false,
-	) {
-		settings += TextSetting(label, get, set, placeholder, maxLength, validate, description, visibleWhen, enabledWhen, masked)
-	}
+	): TextSetting = TextSetting(label, get, set, placeholder, maxLength, validate, description, visibleWhen, enabledWhen, masked).also { settings += it }
 
 	fun keybind(
 		label: String,
@@ -548,8 +595,21 @@ class SettingGroupBuilder internal constructor() {
 		description: String? = null,
 		visibleWhen: ConfigCondition? = null,
 		enabledWhen: ConfigCondition? = null,
-	) {
-		settings += KeybindSetting(label, get, set, displayName, fromKey, unboundValue, description, visibleWhen, enabledWhen)
+		acceptsMouse: Boolean = true,
+		rejectMessage: String = KeybindSetting.DEFAULT_REJECT_MESSAGE,
+		onAssigned: ((SettingsActionContext, String) -> Unit)? = null,
+	): KeybindSetting = KeybindSetting(
+		label, get, set, displayName, fromKey, unboundValue, description, visibleWhen, enabledWhen, acceptsMouse, rejectMessage, onAssigned,
+	).also { settings += it }
+
+	/** A note below the previous row (sub-screen forms only, see [NoteSetting]). */
+	fun note(text: (BridgeConfig) -> String?, error: (BridgeConfig) -> Boolean = { false }) {
+		settings += NoteSetting(text, error)
+	}
+
+	/** A caption between rows of one group (sub-screen forms only, see [CaptionSetting]). */
+	fun caption(label: String) {
+		settings += CaptionSetting(label)
 	}
 
 	fun number(

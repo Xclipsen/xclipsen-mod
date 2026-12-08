@@ -76,6 +76,10 @@ object XclipsenUiTokens {
 	const val NEBULA_TEXT_MUTED = 0xFF9D94BD.toInt()
 	const val NEBULA_TEXT_DISABLED = 0xFF5E5878.toInt()
 	const val NEBULA_TEXT_ON_ACCENT = 0xFFFFFFFF.toInt()
+	/** Destructive actions and errors: the shared error red. */
+	const val NEBULA_DANGER = TEXT_ERROR
+	/** A destructive button armed for its confirming click. */
+	const val NEBULA_DANGER_SURFACE = 0x59E07A7A
 
 	/** The third backdrop glow keeps the Purple Sky hue; the other two follow the accent ([XclipsenAccentPalette]). */
 	const val NEBULA_GLOW_DEEP = 0x2E4C1D95
