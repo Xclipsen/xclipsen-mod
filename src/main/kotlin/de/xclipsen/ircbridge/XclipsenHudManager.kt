@@ -3,6 +3,7 @@ package de.xclipsen.ircbridge
 import de.xclipsen.ircbridge.spotfarm.SpotFarmHudElement
 
 import com.mojang.blaze3d.platform.InputConstants
+import de.xclipsen.ircbridge.hideonleaf.HideonleafProfitHudElement
 import de.xclipsen.ircbridge.minigame.ui.MinigameMatchHudElement
 import net.minecraft.client.Minecraft
 import net.minecraft.client.gui.GuiGraphicsExtractor
@@ -16,6 +17,7 @@ object XclipsenHudManager {
 		InventoryPreviewHudElement,
 		HideonleafLostFightHudElement,
 		HideonleafShardTrackerHudElement,
+		HideonleafProfitHudElement,
 		M5IceSprayHudElement,
 		M5AlertHudElement,
 		FireFreezeTimersHudElement,

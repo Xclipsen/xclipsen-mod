@@ -156,6 +156,10 @@ class BridgeConfig {
 	@JvmField var spotFarmFailsafeAlertSoundId: String = SpotFarmOptions.DEFAULT_FAILSAFE_SOUND_ID
 	@JvmField var spotFarmFailsafeAlertSoundVolume: Float = 1.0f
 	@JvmField var spotFarmFailsafeAlertSoundPitch: Float = 1.0f
+	/** The macro's profit HUD (shards, coins, kills, Hunting XP per hour), shown while the macro runs. */
+	@JvmField var hideonleafMacroProfitHudEnabled: Boolean = true
+	/** Profit HUD values at the Bazaar sell-offer price instead of the instant-sell price. */
+	@JvmField var hideonleafMacroProfitSellOffer: Boolean = false
 	/** Learned Hideonleaf spawn points as "x,y,z", shared by every account. */
 	@JvmField var hideonleafSpawnPoints: MutableList<String> = mutableListOf()
 	@JvmField var shardTrackerEnabled: Boolean = true
@@ -496,6 +500,8 @@ class BridgeConfig {
 		it.spotFarmFailsafeAlertSoundId = spotFarmFailsafeAlertSoundId
 		it.spotFarmFailsafeAlertSoundVolume = spotFarmFailsafeAlertSoundVolume
 		it.spotFarmFailsafeAlertSoundPitch = spotFarmFailsafeAlertSoundPitch
+		it.hideonleafMacroProfitHudEnabled = hideonleafMacroProfitHudEnabled
+		it.hideonleafMacroProfitSellOffer = hideonleafMacroProfitSellOffer
 		it.hideonleafSpawnPoints = hideonleafSpawnPoints.toMutableList()
 		it.shardTrackerEnabled = shardTrackerEnabled
 		it.purpleTerracottaHighlightModuleEnabled = purpleTerracottaHighlightModuleEnabled

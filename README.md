@@ -23,6 +23,7 @@ Aktuelle Version: `1.4.5`
 - `Experimentation`: Auto Experiments nach Taunahi-Vorbild auf der eigenen Private Island: Chronomatron-, Ultrasequencer- und Superpairs-Solver sowie ein Tisch-Macro (`/xclipsen experiments start`) mit optionalem Guardian-Pet und Bonus Charges.
 - `Profiles`: Befehls- und Loadout-Keybind-Sets in einem Screen unter `/xclipsen profiles` verwalten; Tasten per Klick und Tastendruck setzen, doppelte Tasten und Befehle sind erlaubt; Profile per Doppelklick aktivieren oder beim Betreten ausgewaehlter Inseln automatisch wechseln.
 - `Shard Tracker`: Hideonleaf-Shards und Drops tracken, Session/Total-HUD anzeigen, Profit pro Stunde berechnen und Bazaar-Preise vom Backend aktualisieren.
+- `Hideonleaf Macro Profit HUD`: Solange das Hideonleaf-Macro laeuft (und 2 Minuten nach dem Stopp auf Galatea), zeigt ein farbiges HUD Shards, Profit (Live-Bazaar-Preis, Instant Sell oder Sell Offer), Kills, Shards pro Kill, Hunting XP, Hits und Laufzeit, jeweils pro Stunde nur ueber die Laufzeit des Macros. Ersetzt dabei das Shard-Tracker-HUD; Lifetime-Summen pro Account in `config/Xclipsen/hideonleaf-tracker/<uuid>.macro.json`. Schalter `Profit HUD` und `Sell Offer Prices` im Display-Bereich des Hideonleaf-Macro-Moduls.
 - `HUD Editor`: HUD-Elemente verschieben, skalieren und zuruecksetzen ueber `/xclipsen hud` oder `/irc hud`.
 - `Time Changer`: clientseitige Zeit-Presets wie Day, Noon, Sunset, Night, Midnight, Sunrise und Real Time.
 - `Minigames`: Minigame Hub unter `/xclipsen game` mit neun Versus-Spielen (Tic-Tac-Toe, Connect Four, Ultimate Tic-Tac-Toe, Reversi, Checkers, Battleship, Dots and Boxes, Rock Paper Scissors, Memory) gegen den Computer (Easy, Normal, Hard) oder online per Einladung oder Lobby-Code ueber Servergrenzen hinweg, dazu drei Solo-Spiele (Minesweeper, 2048, Snake) mit Bestwerten pro Account. Online-Matches laufen autoritativ ueber das Mod-Backend (`/api/minigames/v2`) mit Statistiken und Elo; es werden keine Pakete an den Minecraft-Server gesendet. HUD-Zeile `minigame_match` fuer ein laufendes Online-Match.
@@ -49,6 +50,8 @@ Aktuelle Version: `1.4.5`
 - `/xclipsen shulkerglow on|off|toggle` - Shulker Glow schnell umschalten.
 - `/xclipsen tracker shard [status|toggle|on|off]` - Shard-Tracker anzeigen und steuern.
 - `/xclipsen tracker shard reset session|total confirm` - Shard-Daten nach ausdruecklicher Bestaetigung zuruecksetzen.
+- `/xclipsen tracker macro reset confirm` - Session des Hideonleaf-Macro-Profit-HUDs zuruecksetzen (Lifetime bleibt).
+- `/xclipsen dev macroprofit status` - Zaehler, Laufzeit und Preisquelle des Macro-Profit-HUDs anzeigen (Dev-Modus erforderlich).
 - `/xclipsen game` - Minigame Hub oder laufendes Match oeffnen.
 - `/xclipsen game <spiel>` - Minigame Hub mit ausgewaehltem Spiel oeffnen (z. B. `connectfour`, `2048`).
 - `/xclipsen game invite <spieler> <spiel>` - Spieler zu einem Online-Match einladen (Einladung gilt 60 Sekunden).
