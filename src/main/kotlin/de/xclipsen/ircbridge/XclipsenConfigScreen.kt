@@ -102,7 +102,6 @@ class XclipsenConfigScreen(
 	private lateinit var dungeonAutoKickMinMpField: EditBox
 	private lateinit var lostFightSoundSearchField: EditBox
 	private lateinit var hideonleafMacroSoundSearchField: EditBox
-	private lateinit var wormholeSoundSearchField: EditBox
 	private lateinit var pickaxeAlertSoundSearchField: EditBox
 	private lateinit var fireFreezeAlertSoundSearchField: EditBox
 	private lateinit var chimeraDropSoundSearchField: EditBox
@@ -146,7 +145,6 @@ class XclipsenConfigScreen(
 		dungeonAutoKickMinMpField = registerField(ConfigField.DUNGEON_AUTOKICK_MIN_MP, workingCopy.dungeonAutoKickMinMagicalPower.toString(), "1300")
 		lostFightSoundSearchField = addField(0, 0, 150, "", "Search sound...")
 		hideonleafMacroSoundSearchField = addField(0, 0, 150, "", "Search sound...")
-		wormholeSoundSearchField = addField(0, 0, 150, "", "Search sound...")
 		pickaxeAlertSoundSearchField = addField(0, 0, 150, "", "Search sound...")
 		fireFreezeAlertSoundSearchField = addField(0, 0, 150, "", "Search sound...")
 		chimeraDropSoundSearchField = addField(0, 0, 150, "", "Search sound...")
@@ -335,7 +333,7 @@ class XclipsenConfigScreen(
 
 		val dragTarget = draggingColorPicker
 		val sliderTarget = draggingSlider
-		if ((openedSection == ConfigSection.HIDEONLEAF_HELPER || openedSection == ConfigSection.HIDEONLEAF_MACRO || openedSection == ConfigSection.WORMHOLE_FINDER || openedSection == ConfigSection.PICKAXE_COOLDOWN || openedSection == ConfigSection.FIRE_FREEZE || openedSection == ConfigSection.MOB_MODEL || openedSection == ConfigSection.CHIMERA_DROP || openedSection == ConfigSection.SLAYER || openedSection == ConfigSection.PEST_TIMER || openedSection == ConfigSection.DAILIES) && sliderTarget != null) {
+		if ((openedSection == ConfigSection.HIDEONLEAF_HELPER || openedSection == ConfigSection.HIDEONLEAF_MACRO || openedSection == ConfigSection.PICKAXE_COOLDOWN || openedSection == ConfigSection.FIRE_FREEZE || openedSection == ConfigSection.MOB_MODEL || openedSection == ConfigSection.CHIMERA_DROP || openedSection == ConfigSection.SLAYER || openedSection == ConfigSection.PEST_TIMER || openedSection == ConfigSection.DAILIES) && sliderTarget != null) {
 			updateSliderFromMouse(click.x().toInt(), sliderTarget)
 			return true
 		}
@@ -360,7 +358,7 @@ class XclipsenConfigScreen(
 	override fun mouseScrolled(mouseX: Double, mouseY: Double, horizontalAmount: Double, verticalAmount: Double): Boolean {
 		val contentMenu = settingsContentBounds()
 		val settingsBody = settingsBodyBounds(settingsBounds())
-		if ((openedSection == ConfigSection.HIDEONLEAF_HELPER || openedSection == ConfigSection.HIDEONLEAF_MACRO || openedSection == ConfigSection.WORMHOLE_FINDER || openedSection == ConfigSection.PICKAXE_COOLDOWN || openedSection == ConfigSection.FIRE_FREEZE || openedSection == ConfigSection.CHIMERA_DROP || openedSection == ConfigSection.SLAYER || openedSection == ConfigSection.PEST_TIMER || openedSection == ConfigSection.DAILIES) && soundDropdownOpen) {
+		if ((openedSection == ConfigSection.HIDEONLEAF_HELPER || openedSection == ConfigSection.HIDEONLEAF_MACRO || openedSection == ConfigSection.PICKAXE_COOLDOWN || openedSection == ConfigSection.FIRE_FREEZE || openedSection == ConfigSection.CHIMERA_DROP || openedSection == ConfigSection.SLAYER || openedSection == ConfigSection.PEST_TIMER || openedSection == ConfigSection.DAILIES) && soundDropdownOpen) {
 			val list = soundListBounds(contentMenu)
 			if (settingsBody.contains(mouseX.toInt(), mouseY.toInt()) && list.contains(mouseX.toInt(), mouseY.toInt())) {
 				val filtered = SoundCatalog.filtered(activeSoundSearchField().text)
@@ -581,11 +579,6 @@ class XclipsenConfigScreen(
 		candidate.foragingCleanupModuleEnabled = workingCopy.foragingCleanupModuleEnabled
 		candidate.foragingHideCampfireSmoke = workingCopy.foragingHideCampfireSmoke
 		candidate.foragingHideTreeBlocks = workingCopy.foragingHideTreeBlocks
-		candidate.wormholeFinderModuleEnabled = workingCopy.wormholeFinderModuleEnabled
-		candidate.wormholeDepartureAlertEnabled = workingCopy.wormholeDepartureAlertEnabled
-		candidate.wormholeDepartureAlertSoundId = SoundCatalog.normalizeSoundId(workingCopy.wormholeDepartureAlertSoundId)
-		candidate.wormholeDepartureAlertSoundVolume = workingCopy.wormholeDepartureAlertSoundVolume
-		candidate.wormholeDepartureAlertSoundPitch = workingCopy.wormholeDepartureAlertSoundPitch
 		candidate.autoSprintModuleEnabled = workingCopy.autoSprintModuleEnabled
 		candidate.autoSprintDisableWhenFullySubmerged = workingCopy.autoSprintDisableWhenFullySubmerged
 		candidate.timeChangerMode = workingCopy.timeChangerMode.coerceIn(0, ClientTimeChanger.modeCount - 1)
@@ -1005,13 +998,12 @@ class XclipsenConfigScreen(
 		}
 
 		val slayerSoundDropdownVisible = section == ConfigSection.SLAYER && slayerMiscExpanded
-		if ((section == ConfigSection.HIDEONLEAF_HELPER || section == ConfigSection.HIDEONLEAF_MACRO || section == ConfigSection.WORMHOLE_FINDER || section == ConfigSection.PICKAXE_COOLDOWN || section == ConfigSection.FIRE_FREEZE || section == ConfigSection.CHIMERA_DROP || section == ConfigSection.PEST_TIMER || section == ConfigSection.DAILIES || slayerSoundDropdownVisible) && soundDropdownOpen) {
+		if ((section == ConfigSection.HIDEONLEAF_HELPER || section == ConfigSection.HIDEONLEAF_MACRO || section == ConfigSection.PICKAXE_COOLDOWN || section == ConfigSection.FIRE_FREEZE || section == ConfigSection.CHIMERA_DROP || section == ConfigSection.PEST_TIMER || section == ConfigSection.DAILIES || slayerSoundDropdownVisible) && soundDropdownOpen) {
 			val search = soundSearchBounds(menu)
 			placeInputText(activeSoundSearchField(), search, search.width(), body)
 		} else {
 			setVisible(lostFightSoundSearchField, false)
 			setVisible(hideonleafMacroSoundSearchField, false)
-			setVisible(wormholeSoundSearchField, false)
 			setVisible(pickaxeAlertSoundSearchField, false)
 			setVisible(fireFreezeAlertSoundSearchField, false)
 			setVisible(chimeraDropSoundSearchField, false)
@@ -1145,7 +1137,6 @@ class XclipsenConfigScreen(
 			ConfigSection.PURPLE_TERRACOTTA -> drawPurpleTerracottaSettings(context, contentMenu, mouseX, mouseY)
 			ConfigSection.FLOOR_DROP_ESP -> drawFloorDropEspSettings(context, contentMenu, mouseX, mouseY)
 			ConfigSection.DUPLICO_ESP, ConfigSection.HIDEYHO_ESP -> drawSafariEspSettings(context, contentMenu, mouseX, mouseY)
-			ConfigSection.WORMHOLE_FINDER -> drawWormholeFinderSettings(context, contentMenu, mouseX, mouseY)
 			ConfigSection.AUTO_SPRINT -> drawAutoSprintSettings(context, contentMenu, mouseX, mouseY)
 			ConfigSection.TIME_CHANGER -> drawTimeChangerSettings(context, contentMenu, mouseX, mouseY)
 			ConfigSection.AUCTION_HOUSE -> drawAuctionHouseSettings(context, contentMenu, mouseX, mouseY)
@@ -1346,15 +1337,6 @@ class XclipsenConfigScreen(
 		if (colorPickerOpen) {
 			drawColorPicker(context, menu, mouseX, mouseY)
 		}
-	}
-
-	private fun drawWormholeFinderSettings(context: GuiGraphics, menu: Bounds, mouseX: Int, mouseY: Int) {
-		drawToggleSetting(context, settingRowBounds(menu, 0, SETTING_HEIGHT), "Departure Alert", workingCopy.wormholeDepartureAlertEnabled, mouseX, mouseY)
-		drawSoundSetting(context, wormholeSoundBounds(menu), "Alert Sound", workingCopy.wormholeDepartureAlertSoundId, mouseX, mouseY, workingCopy.wormholeDepartureAlertEnabled)
-		if (soundDropdownOpen && workingCopy.wormholeDepartureAlertEnabled) drawSoundDropdown(context, menu, mouseX, mouseY)
-		drawSliderSetting(context, wormholeVolumeBounds(menu), "Volume", workingCopy.wormholeDepartureAlertSoundVolume, 0.0f, 2.0f, mouseX, mouseY, workingCopy.wormholeDepartureAlertEnabled)
-		drawSliderSetting(context, wormholePitchBounds(menu), "Pitch", workingCopy.wormholeDepartureAlertSoundPitch, 0.1f, 2.0f, mouseX, mouseY, workingCopy.wormholeDepartureAlertEnabled)
-		drawButtonSetting(context, wormholePreviewBounds(menu), "Preview Alert", mouseX, mouseY, workingCopy.wormholeDepartureAlertEnabled)
 	}
 
 	private fun drawAutoSprintSettings(context: GuiGraphics, menu: Bounds, mouseX: Int, mouseY: Int) {
@@ -2243,7 +2225,6 @@ class XclipsenConfigScreen(
 			ConfigSection.PURPLE_TERRACOTTA -> PURPLE_TERRACOTTA_POPUP_HEIGHT
 			ConfigSection.FLOOR_DROP_ESP -> 120
 			ConfigSection.DUPLICO_ESP, ConfigSection.HIDEYHO_ESP -> 120
-			ConfigSection.WORMHOLE_FINDER -> if (soundDropdownOpen) WORMHOLE_POPUP_WITH_DROPDOWN_HEIGHT else WORMHOLE_POPUP_HEIGHT
 			ConfigSection.AUTO_SPRINT -> 160
 			ConfigSection.TIME_CHANGER -> TIME_CHANGER_POPUP_HEIGHT
 			ConfigSection.AUCTION_HOUSE -> AUCTION_HOUSE_POPUP_HEIGHT
@@ -2386,8 +2367,6 @@ class XclipsenConfigScreen(
 			openedSection == ConfigSection.MOB_MODEL && row == mobModelScaleBounds(menu) -> SliderDragTarget.MOB_MODEL_SCALE
 			openedSection == ConfigSection.HIDEONLEAF_HELPER && workingCopy.hideonleafLostFightAlertEnabled && row == lostFightVolumeBounds(menu) -> SliderDragTarget.ALERT_VOLUME
 			openedSection == ConfigSection.HIDEONLEAF_HELPER && workingCopy.hideonleafLostFightAlertEnabled && row == lostFightPitchBounds(menu) -> SliderDragTarget.ALERT_PITCH
-			openedSection == ConfigSection.WORMHOLE_FINDER && workingCopy.wormholeDepartureAlertEnabled && row == wormholeVolumeBounds(menu) -> SliderDragTarget.WORMHOLE_VOLUME
-			openedSection == ConfigSection.WORMHOLE_FINDER && workingCopy.wormholeDepartureAlertEnabled && row == wormholePitchBounds(menu) -> SliderDragTarget.WORMHOLE_PITCH
 			openedSection == ConfigSection.PICKAXE_COOLDOWN && workingCopy.pickaxeAbilityCooldownAlertEnabled && row == pickaxeAlertVolumeBounds(menu) -> SliderDragTarget.PICKAXE_ALERT_VOLUME
 			openedSection == ConfigSection.PICKAXE_COOLDOWN && workingCopy.pickaxeAbilityCooldownAlertEnabled && row == pickaxeAlertPitchBounds(menu) -> SliderDragTarget.PICKAXE_ALERT_PITCH
 			openedSection == ConfigSection.CHIMERA_DROP && row == chimeraDropVolumeBounds(menu) -> SliderDragTarget.CHIMERA_DROP_VOLUME
@@ -2431,8 +2410,6 @@ class XclipsenConfigScreen(
 			SliderDragTarget.MOB_MODEL_SCALE -> SliderKeyboardValue(workingCopy.mobModelScale, 0.25f, 4.0f, 0.05f)
 			SliderDragTarget.ALERT_VOLUME -> SliderKeyboardValue(workingCopy.hideonleafLostFightAlertSoundVolume, 0.0f, 2.0f, 0.05f)
 			SliderDragTarget.ALERT_PITCH -> SliderKeyboardValue(workingCopy.hideonleafLostFightAlertSoundPitch, 0.1f, 2.0f, 0.05f)
-			SliderDragTarget.WORMHOLE_VOLUME -> SliderKeyboardValue(workingCopy.wormholeDepartureAlertSoundVolume, 0.0f, 2.0f, 0.05f)
-			SliderDragTarget.WORMHOLE_PITCH -> SliderKeyboardValue(workingCopy.wormholeDepartureAlertSoundPitch, 0.1f, 2.0f, 0.05f)
 			SliderDragTarget.PICKAXE_ALERT_VOLUME -> SliderKeyboardValue(workingCopy.pickaxeAbilityCooldownAlertSoundVolume, 0.0f, 2.0f, 0.05f)
 			SliderDragTarget.PICKAXE_ALERT_PITCH -> SliderKeyboardValue(workingCopy.pickaxeAbilityCooldownAlertSoundPitch, 0.1f, 2.0f, 0.05f)
 			SliderDragTarget.CHIMERA_DROP_VOLUME -> SliderKeyboardValue(workingCopy.chimeraBookDropEffectsSoundVolume, 0.0f, 2.0f, 0.05f)
@@ -2492,8 +2469,6 @@ class XclipsenConfigScreen(
 			SliderDragTarget.MOB_MODEL_SCALE -> mobModelScaleBounds(settingsContentBounds())
 			SliderDragTarget.ALERT_VOLUME -> lostFightVolumeBounds(settingsContentBounds())
 			SliderDragTarget.ALERT_PITCH -> lostFightPitchBounds(settingsContentBounds())
-			SliderDragTarget.WORMHOLE_VOLUME -> wormholeVolumeBounds(settingsContentBounds())
-			SliderDragTarget.WORMHOLE_PITCH -> wormholePitchBounds(settingsContentBounds())
 			SliderDragTarget.PICKAXE_ALERT_VOLUME -> pickaxeAlertVolumeBounds(settingsContentBounds())
 			SliderDragTarget.PICKAXE_ALERT_PITCH -> pickaxeAlertPitchBounds(settingsContentBounds())
 			SliderDragTarget.CHIMERA_DROP_VOLUME -> chimeraDropVolumeBounds(settingsContentBounds())
@@ -2713,45 +2688,6 @@ class XclipsenConfigScreen(
 
 		if (section == ConfigSection.HIDEONLEAF_MACRO) {
 			return handleHideonleafMacroClick(menu, mouseX, mouseY)
-		}
-
-		if (section == ConfigSection.WORMHOLE_FINDER) {
-			if (settingRowBounds(menu, 0, SETTING_HEIGHT).contains(mouseX, mouseY)) {
-				readWorkingCopyFromFields(updateStatus = false)
-				workingCopy.wormholeDepartureAlertEnabled = !workingCopy.wormholeDepartureAlertEnabled
-				if (!workingCopy.wormholeDepartureAlertEnabled) soundDropdownOpen = false
-				return true
-			}
-
-			if (!workingCopy.wormholeDepartureAlertEnabled) return false
-			if (wormholeSoundBounds(menu).contains(mouseX, mouseY)) {
-				soundDropdownOpen = !soundDropdownOpen
-				soundScrollOffset = 0
-				layoutWidgets()
-				return true
-			}
-			if (soundDropdownOpen && soundListBounds(menu).contains(mouseX, mouseY)) {
-				val index = inlineListIndexAt(soundListBounds(menu), mouseX, mouseY, soundScrollOffset)
-				SoundCatalog.filtered(wormholeSoundSearchField.text).getOrNull(index)?.let { selectAndPreviewSound(it.id) }
-				soundDropdownOpen = false
-				layoutWidgets()
-				return true
-			}
-			if (wormholeVolumeBounds(menu).contains(mouseX, mouseY)) {
-				draggingSlider = SliderDragTarget.WORMHOLE_VOLUME
-				updateSliderFromMouse(mouseX, SliderDragTarget.WORMHOLE_VOLUME)
-				return true
-			}
-			if (wormholePitchBounds(menu).contains(mouseX, mouseY)) {
-				draggingSlider = SliderDragTarget.WORMHOLE_PITCH
-				updateSliderFromMouse(mouseX, SliderDragTarget.WORMHOLE_PITCH)
-				return true
-			}
-			if (wormholePreviewBounds(menu).contains(mouseX, mouseY)) {
-				readWorkingCopyFromFields(updateStatus = false)
-				previewSound(workingCopy.wormholeDepartureAlertSoundId, workingCopy.wormholeDepartureAlertSoundVolume, workingCopy.wormholeDepartureAlertSoundPitch)
-				return true
-			}
 		}
 
 		if (section == ConfigSection.AUTO_SPRINT) {
@@ -4010,8 +3946,6 @@ class XclipsenConfigScreen(
 			SliderDragTarget.MOB_MODEL_SCALE -> mobModelScaleBounds(menu)
 			SliderDragTarget.ALERT_VOLUME -> lostFightVolumeBounds(menu)
 			SliderDragTarget.ALERT_PITCH -> lostFightPitchBounds(menu)
-			SliderDragTarget.WORMHOLE_VOLUME -> wormholeVolumeBounds(menu)
-			SliderDragTarget.WORMHOLE_PITCH -> wormholePitchBounds(menu)
 			SliderDragTarget.PICKAXE_ALERT_VOLUME -> pickaxeAlertVolumeBounds(menu)
 			SliderDragTarget.PICKAXE_ALERT_PITCH -> pickaxeAlertPitchBounds(menu)
 			SliderDragTarget.CHIMERA_DROP_VOLUME -> chimeraDropVolumeBounds(menu)
@@ -4037,8 +3971,6 @@ class XclipsenConfigScreen(
 			SliderDragTarget.MOB_MODEL_SCALE -> 0.25f
 			SliderDragTarget.ALERT_VOLUME -> 0.0f
 			SliderDragTarget.ALERT_PITCH -> 0.1f
-			SliderDragTarget.WORMHOLE_VOLUME -> 0.0f
-			SliderDragTarget.WORMHOLE_PITCH -> 0.1f
 			SliderDragTarget.PICKAXE_ALERT_VOLUME -> 0.0f
 			SliderDragTarget.PICKAXE_ALERT_PITCH -> 0.1f
 			SliderDragTarget.CHIMERA_DROP_VOLUME -> 0.0f
@@ -4068,8 +4000,6 @@ class XclipsenConfigScreen(
 			SliderDragTarget.MOB_MODEL_SCALE -> 4.0f
 			SliderDragTarget.ALERT_VOLUME -> 2.0f
 			SliderDragTarget.ALERT_PITCH -> 2.0f
-			SliderDragTarget.WORMHOLE_VOLUME -> 2.0f
-			SliderDragTarget.WORMHOLE_PITCH -> 2.0f
 			SliderDragTarget.PICKAXE_ALERT_VOLUME -> 2.0f
 			SliderDragTarget.PICKAXE_ALERT_PITCH -> 2.0f
 			SliderDragTarget.CHIMERA_DROP_VOLUME -> 2.0f
@@ -4103,8 +4033,6 @@ class XclipsenConfigScreen(
 			SliderDragTarget.MOB_MODEL_SCALE -> roundToStep(rawValue, 0.05f)
 			SliderDragTarget.ALERT_VOLUME -> roundToStep(rawValue, 0.05f)
 			SliderDragTarget.ALERT_PITCH -> roundToStep(rawValue, 0.05f)
-			SliderDragTarget.WORMHOLE_VOLUME -> roundToStep(rawValue, 0.05f)
-			SliderDragTarget.WORMHOLE_PITCH -> roundToStep(rawValue, 0.05f)
 			SliderDragTarget.PICKAXE_ALERT_VOLUME -> roundToStep(rawValue, 0.05f)
 			SliderDragTarget.PICKAXE_ALERT_PITCH -> roundToStep(rawValue, 0.05f)
 			SliderDragTarget.CHIMERA_DROP_VOLUME -> roundToStep(rawValue, 0.05f)
@@ -4136,8 +4064,6 @@ class XclipsenConfigScreen(
 			SliderDragTarget.MOB_MODEL_SCALE -> workingCopy.mobModelScale = value
 			SliderDragTarget.ALERT_VOLUME -> workingCopy.hideonleafLostFightAlertSoundVolume = value
 			SliderDragTarget.ALERT_PITCH -> workingCopy.hideonleafLostFightAlertSoundPitch = value
-			SliderDragTarget.WORMHOLE_VOLUME -> workingCopy.wormholeDepartureAlertSoundVolume = value
-			SliderDragTarget.WORMHOLE_PITCH -> workingCopy.wormholeDepartureAlertSoundPitch = value
 			SliderDragTarget.PICKAXE_ALERT_VOLUME -> workingCopy.pickaxeAbilityCooldownAlertSoundVolume = value
 			SliderDragTarget.PICKAXE_ALERT_PITCH -> workingCopy.pickaxeAbilityCooldownAlertSoundPitch = value
 			SliderDragTarget.CHIMERA_DROP_VOLUME -> workingCopy.chimeraBookDropEffectsSoundVolume = value
@@ -4339,17 +4265,6 @@ class XclipsenConfigScreen(
 		return Bounds(menu.left + 10, top, menu.right - 10, top + SETTING_HEIGHT)
 	}
 
-	private fun wormholeSoundBounds(menu: Bounds): Bounds = settingRowBounds(menu, 1, SETTING_HEIGHT)
-
-	private fun wormholeVolumeBounds(menu: Bounds): Bounds {
-		val top = if (soundDropdownOpen) soundListBounds(menu).bottom + SETTING_GAP else wormholeSoundBounds(menu).bottom + SETTING_GAP
-		return Bounds(menu.left + 10, top, menu.right - 10, top + SETTING_HEIGHT)
-	}
-
-	private fun wormholePitchBounds(menu: Bounds): Bounds = slayerRowAfter(wormholeVolumeBounds(menu), SETTING_HEIGHT)
-
-	private fun wormholePreviewBounds(menu: Bounds): Bounds = slayerRowAfter(wormholePitchBounds(menu), SETTING_HEIGHT)
-
 	private fun pickaxeShowReadyBounds(menu: Bounds): Bounds {
 		return Bounds(menu.left + 10, menu.top + SETTINGS_CONTENT_TOP, menu.right - 10, menu.top + SETTINGS_CONTENT_TOP + SETTING_HEIGHT)
 	}
@@ -4541,7 +4456,6 @@ class XclipsenConfigScreen(
 	private fun activeSoundAnchorBounds(menu: Bounds): Bounds {
 		return when (openedSection) {
 			ConfigSection.HIDEONLEAF_MACRO -> hideonleafMacroLayout(menu).alertSound
-			ConfigSection.WORMHOLE_FINDER -> wormholeSoundBounds(menu)
 			ConfigSection.PICKAXE_COOLDOWN -> pickaxeAlertSoundBounds(menu)
 			ConfigSection.CHIMERA_DROP -> chimeraDropSoundBounds(menu)
 			ConfigSection.PEST_TIMER -> pestTimerSoundBounds(menu)
@@ -5049,7 +4963,6 @@ class XclipsenConfigScreen(
 	private fun activeSoundSearchField(): EditBox {
 		return when (openedSection) {
 			ConfigSection.HIDEONLEAF_MACRO -> hideonleafMacroSoundSearchField
-			ConfigSection.WORMHOLE_FINDER -> wormholeSoundSearchField
 			ConfigSection.PICKAXE_COOLDOWN -> pickaxeAlertSoundSearchField
 			ConfigSection.CHIMERA_DROP -> chimeraDropSoundSearchField
 			ConfigSection.PEST_TIMER -> pestTimerSoundSearchField
@@ -5063,7 +4976,6 @@ class XclipsenConfigScreen(
 	private fun activeSelectedSoundId(): String {
 		return when (openedSection) {
 			ConfigSection.HIDEONLEAF_MACRO -> workingCopy.hideonleafMacroFailsafeAlertSoundId
-			ConfigSection.WORMHOLE_FINDER -> workingCopy.wormholeDepartureAlertSoundId
 			ConfigSection.PICKAXE_COOLDOWN -> workingCopy.pickaxeAbilityCooldownAlertSoundId
 			ConfigSection.CHIMERA_DROP -> workingCopy.chimeraBookDropEffectsSoundId
 			ConfigSection.PEST_TIMER -> workingCopy.pestTimerSoundId
@@ -5111,7 +5023,6 @@ class XclipsenConfigScreen(
 		when (openedSection) {
 			ConfigSection.HIDEONLEAF_HELPER -> workingCopy.hideonleafLostFightAlertSoundId = soundId
 			ConfigSection.HIDEONLEAF_MACRO -> workingCopy.hideonleafMacroFailsafeAlertSoundId = soundId
-			ConfigSection.WORMHOLE_FINDER -> workingCopy.wormholeDepartureAlertSoundId = soundId
 			ConfigSection.PICKAXE_COOLDOWN -> workingCopy.pickaxeAbilityCooldownAlertSoundId = soundId
 			ConfigSection.CHIMERA_DROP -> workingCopy.chimeraBookDropEffectsSoundId = soundId
 			ConfigSection.PEST_TIMER -> workingCopy.pestTimerSoundId = soundId
@@ -5123,7 +5034,6 @@ class XclipsenConfigScreen(
 		val (volume, pitch) = when (openedSection) {
 			ConfigSection.HIDEONLEAF_HELPER -> workingCopy.hideonleafLostFightAlertSoundVolume to workingCopy.hideonleafLostFightAlertSoundPitch
 			ConfigSection.HIDEONLEAF_MACRO -> workingCopy.hideonleafMacroFailsafeAlertSoundVolume to workingCopy.hideonleafMacroFailsafeAlertSoundPitch
-			ConfigSection.WORMHOLE_FINDER -> workingCopy.wormholeDepartureAlertSoundVolume to workingCopy.wormholeDepartureAlertSoundPitch
 			ConfigSection.PICKAXE_COOLDOWN -> workingCopy.pickaxeAbilityCooldownAlertSoundVolume to workingCopy.pickaxeAbilityCooldownAlertSoundPitch
 			ConfigSection.CHIMERA_DROP -> workingCopy.chimeraBookDropEffectsSoundVolume to workingCopy.chimeraBookDropEffectsSoundPitch
 			ConfigSection.PEST_TIMER -> workingCopy.pestTimerSoundVolume to workingCopy.pestTimerSoundPitch
@@ -5183,8 +5093,6 @@ class XclipsenConfigScreen(
 		MOB_MODEL_SCALE,
 		ALERT_VOLUME,
 		ALERT_PITCH,
-		WORMHOLE_VOLUME,
-		WORMHOLE_PITCH,
 		PICKAXE_ALERT_VOLUME,
 		PICKAXE_ALERT_PITCH,
 		CHIMERA_DROP_VOLUME,
@@ -5229,7 +5137,6 @@ class XclipsenConfigScreen(
 		FLOOR_DROP_ESP("Floor Drop ESP", "Highlights floor drops made from three grouped string displays on Galatea, Torrhus Canyon, and the Safari.", ConfigCategory.SAFARI, enabledGetter = { it.floorDropEspModuleEnabled }, enabledSetter = { c, v -> c.floorDropEspModuleEnabled = v }),
 		DUPLICO_ESP("Duplico ESP", "Highlights disguised Duplicos in Safari using the global Safari ESP mode.", ConfigCategory.SAFARI, enabledGetter = { it.duplicoEspModuleEnabled }, enabledSetter = { c, v -> c.duplicoEspModuleEnabled = v }),
 		HIDEYHO_ESP("Hideyho ESP", "Highlights named Hideyho player entities in Safari using the global Safari ESP mode.", ConfigCategory.SAFARI, enabledGetter = { it.hideyhoEspModuleEnabled }, enabledSetter = { c, v -> c.hideyhoEspModuleEnabled = v }),
-		WORMHOLE_FINDER("Wormhole Finder", "Shows a water-surface ring and tracer for the active wormhole.", ConfigCategory.MISC, enabledGetter = { it.wormholeFinderModuleEnabled }, enabledSetter = { c, v -> c.wormholeFinderModuleEnabled = v }),
 		AUTO_SPRINT("Auto Sprint", "Automatically starts sprinting while moving forward.", ConfigCategory.MISC, enabledGetter = { it.autoSprintModuleEnabled }, enabledSetter = { c, v -> c.autoSprintModuleEnabled = v }),
 		TIME_CHANGER("Time Changer", "Client-side world time presets.", ConfigCategory.MODULES, enabledGetter = { it.timeChangerEnabled }, enabledSetter = { c, v -> c.timeChangerEnabled = v }),
 		AUCTION_HOUSE("Auction House", "Copies BIN underbids and tracks High Class Dice LBIN sell signals.", ConfigCategory.MODULES, enabledGetter = { it.auctionHouseModuleEnabled }, enabledSetter = { c, v -> c.auctionHouseModuleEnabled = v }),
@@ -5335,8 +5242,6 @@ class XclipsenConfigScreen(
 		/** Percent and minute steps of the macro sliders; finer steps would be lost to the slider's pixel resolution. */
 		private const val MACRO_SLIDER_STEP = 5.0f
 		private const val MACRO_CLICK_DISTANCE_STEP = 0.1f
-		private const val WORMHOLE_POPUP_HEIGHT = 190
-		private const val WORMHOLE_POPUP_WITH_DROPDOWN_HEIGHT = 305
 		private const val PURPLE_TERRACOTTA_POPUP_HEIGHT = 230
 		private const val TIME_CHANGER_POPUP_HEIGHT = 100
 		private const val AUCTION_HOUSE_POPUP_HEIGHT = 150
