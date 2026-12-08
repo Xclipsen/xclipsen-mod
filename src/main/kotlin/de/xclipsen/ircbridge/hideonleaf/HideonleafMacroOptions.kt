@@ -41,8 +41,8 @@ object HideonleafMacroOptions {
 	var interceptBullets = true
 
 	/**
-	 * Blocks (horizontal) from the shulker the fight is fought from: the fight walks in to it and steps back to it from
-	 * closer. Hypixel deflects a bullet only with a left click now, and it no longer sends a bullet clicked at the shell
+	 * Blocks (horizontal) from the shulker the fight is fought from: escapes land there (any stand up to 4 blocks when
+	 * nothing is free at it), the fight walks in to it, also while bullets come, and steps back to it from closer. Hypixel deflects a bullet only with a left click now, and it no longer sends a bullet clicked at the shell
 	 * through the shulker, so the bot stands close and spams left clicks ([HideonleafBulletAttack]).
 	 */
 	@Volatile
@@ -54,13 +54,6 @@ object HideonleafMacroOptions {
 	 */
 	@Volatile
 	var aimAtBullet = true
-
-	/**
-	 * Escape landings and walks aim this far out: [LANDING_MARGIN] beyond [clickDistance] (5.5 at the default, the
-	 * landing distance the escape search was tuned and tested at before 1.4.5); the fight then walks in the rest.
-	 */
-	val landingDistance: Double
-		get() = clickDistance + LANDING_MARGIN
 
 	/** Stop the macro after this many minutes; 0 runs until it is stopped. */
 	@Volatile
@@ -86,7 +79,6 @@ object HideonleafMacroOptions {
 	const val DEFAULT_CLICK_DISTANCE = 2.0
 	const val MIN_CLICK_DISTANCE = 1.5
 	const val MAX_CLICK_DISTANCE = 4.0
-	const val LANDING_MARGIN = 3.5
 	const val DEFAULT_FAILSAFE_SOUND_ID = "minecraft:block.anvil.land"
 
 	/** Ranges of the module's sliders, which the config stores as whole percent and minutes. */

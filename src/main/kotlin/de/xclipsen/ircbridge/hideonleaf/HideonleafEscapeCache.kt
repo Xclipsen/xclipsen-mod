@@ -337,7 +337,7 @@ internal object HideonleafEscapeCache {
 		LOGGER.info("Loaded {} remembered Hideonleaf escapes for {} spots", added, spots.size)
 		HideonleafDebug.log {
 			"ESCAPE cache loaded $added entries, ${spots.size} spots from config/Xclipsen/$FILE_NAME" +
-				if (result.dropped > 0) " (dropped ${result.dropped} version-1 entries at or above the shulker level)" else ""
+				if (result.dropped > 0) " (dropped ${result.dropped} entries of an older version)" else ""
 		}
 	}
 
@@ -448,7 +448,7 @@ internal object HideonleafEscapeCache {
 		}
 		if (decoded.dropped > 0) {
 			LOGGER.info(
-				"Dropped {} remembered Hideonleaf escapes at or above the shulker level from version-{} cache {} (re-learned with the current scoring)",
+				"Dropped {} remembered Hideonleaf escapes from version-{} cache {} (re-learned at Click Distance)",
 				decoded.dropped, file.version, PATH,
 			)
 		}
@@ -459,15 +459,15 @@ internal object HideonleafEscapeCache {
 	internal class Decoded(val spots: List<Spot>, val dropped: Int)
 
 	/**
-	 * Any thread, no IO: the validated, clamped spots of [file], or null for an unknown version. Version 1 was written
-	 * while a stand at the shulker's own level cost about as little as one a cell lower, so its learned level stands keep
-	 * winning the ranking in [lookup] and the eye-level preference never gets a chance: its entries landing at or above
-	 * the spot cell (floor of the landing y >= the cell y) are dropped, so the full search scores those spots afresh;
-	 * lower ones are kept.
+	 * Any thread, no IO: the validated, clamped spots of [file], or null for an unknown version. Versions 1 and 2 were
+	 * learned for the right-click fight 5.5–6.5 blocks out: all their entries are dropped (counted in [Decoded.dropped]),
+	 * so every spot is searched afresh for a landing at Click Distance.
 	 */
 	internal fun decode(file: FileDto): Decoded? {
-		if (file.version != FILE_VERSION && file.version != LEVEL_SCORING_VERSION) return null
-		val levelScoring = file.version == LEVEL_SCORING_VERSION
+		if (file.version < FILE_VERSION && file.version >= LEVEL_SCORING_VERSION) {
+			return Decoded(emptyList(), file.spots.orEmpty().sumOf { it?.escapes.orEmpty().size })
+		}
+		if (file.version != FILE_VERSION) return null
 		val result = ArrayList<Spot>()
 		val seen = HashSet<Long>()
 		var dropped = 0
@@ -479,10 +479,6 @@ internal object HideonleafEscapeCache {
 			for (escape in dto?.escapes.orEmpty()) {
 				if (spot.escapes.size >= MAX_PER_SPOT) break
 				val memory = memoryOf(cell, escape ?: continue) ?: continue
-				if (levelScoring && BlockPos.getY(memory.landingCell) >= BlockPos.getY(cell)) {
-					dropped++
-					continue
-				}
 				if (spot.escapes.none { it.kind == memory.kind && it.landingCell == memory.landingCell && it.target == memory.target }) {
 					spot.escapes += memory
 				}
@@ -636,9 +632,14 @@ internal object HideonleafEscapeCache {
 	}
 
 	/** 2: written since a stand at the shulker's own level pays its level cost ([decode] migrates version 1). */
-	private const val FILE_VERSION = 2
+	/**
+	 * Version 3: escapes land at Click Distance (default 2 blocks) for the left-click fight; every remembered escape of
+	 * version 2 (5.5–6.5 blocks) or 1 is discarded and the spots are learned again.
+	 */
+	private const val FILE_VERSION = 3
 	private const val FILE_NAME = "hideonleaf-escapes.json"
 	/** Files of this version were learned under the old height scoring; [decode] drops their level stands. */
+	/** Oldest known version; versions from it up to [FILE_VERSION] − 1 are discarded on load. */
 	private const val LEVEL_SCORING_VERSION = 1
 	private const val MAX_SPOTS = 256
 	private const val MAX_PER_SPOT = 4

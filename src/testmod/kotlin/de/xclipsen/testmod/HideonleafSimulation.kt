@@ -956,7 +956,7 @@ object HideonleafSimulation {
 	}
 
 	/**
-	 * Like Hypixel: any right-click (not with the AOTV, which teleports) deflects the incoming bullet while it is within
+	 * Like Hypixel: a left click on the bullet (a right click only with rightClickDeflects; never the AOTV) deflects the incoming bullet while it is within
 	 * [SimSettings.CLICK_RANGE] of the eyes and the player looks within [SimSettings.CLICK_CONE] of the shulker.
 	 * Returns true when the click was taken as a deflect.
 	 */
@@ -1011,7 +1011,7 @@ object HideonleafSimulation {
 			strayBullets.add(StrayBullet(bullet.entityId, bullet.position, direction, distance + STRAY_OVERSHOOT))
 			current.bullet = null
 			LOGGER.info(
-				"[HideonleafSim] {} right-clicked bullet #{} too early ({} < {} blocks from the shulker, held {}{})",
+				"[HideonleafSim] {} clicked bullet #{} too early ({} < {} blocks from the shulker, held {}{})",
 				player.plainTextName, current.bulletsFired, "%.2f".format(distance), tooEarly, held, lag,
 			)
 			resolveMiss(player.level() as ServerLevel, current, now, "deflected too early, flew through the shulker")

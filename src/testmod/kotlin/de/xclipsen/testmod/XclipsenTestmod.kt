@@ -54,13 +54,17 @@ class XclipsenTestmod : ModInitializer {
 		UseBlockCallback.EVENT.register { player, level, hand, _ -> useAspectOfTheVoid(player, level, hand) }
 		UseEntityCallback.EVENT.register { player, level, _, entity, _ ->
 			if (level.isClientSide() || !TestWorld.active || player !is ServerPlayer) return@register InteractionResult.PASS
-			if (HideonleafSimulation.onBulletInteract(player, entity)) InteractionResult.SUCCESS else InteractionResult.PASS
+			if (SimSettings.RIGHT_CLICK_DEFLECTS.value && HideonleafSimulation.onBulletInteract(player, entity)) InteractionResult.SUCCESS else InteractionResult.PASS
 		}
-		// Hypixel also takes a left-click on the bullet as a deflect (same range/cone rules); nothing ever takes damage.
+		// Hypixel takes a left click on the bullet as a deflect (same range/cone rules); a left click on the shulker only
+		// with shulkerHitDeflects. Nothing ever takes damage.
 		AttackEntityCallback.EVENT.register { player, level, _, entity, _ ->
 			if (level.isClientSide() || !TestWorld.active) return@register InteractionResult.PASS
 			val tags = entity.entityTags()
 			if (HideonleafSimulation.BULLET_TAG in tags && player is ServerPlayer) HideonleafSimulation.onUseClick(player)
+			if (HideonleafSimulation.SHULKER_TAG in tags && player is ServerPlayer && SimSettings.SHULKER_HIT_DEFLECTS.value) {
+				HideonleafSimulation.onUseClick(player)
+			}
 			if (HideonleafSimulation.BULLET_TAG in tags || HideonleafSimulation.SHULKER_TAG in tags) InteractionResult.FAIL else InteractionResult.PASS
 		}
 	}
@@ -69,7 +73,8 @@ class XclipsenTestmod : ModInitializer {
 		if (level.isClientSide() || !TestWorld.active || player !is ServerPlayer) return InteractionResult.PASS
 		val stack = player.getItemInHand(hand)
 		if (SkyblockItems.skyblockId(stack) != SkyblockItems.ASPECT_OF_THE_VOID) {
-			return if (hand == InteractionHand.MAIN_HAND && HideonleafSimulation.onUseClick(player)) InteractionResult.SUCCESS else InteractionResult.PASS
+			val deflects = SimSettings.RIGHT_CLICK_DEFLECTS.value && hand == InteractionHand.MAIN_HAND && HideonleafSimulation.onUseClick(player)
+			return if (deflects) InteractionResult.SUCCESS else InteractionResult.PASS
 		}
 		AotvSimulation.use(player, stack)
 		return InteractionResult.SUCCESS

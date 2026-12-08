@@ -245,14 +245,23 @@ object SimSettings {
 	/** Sim value: a bullet that never resolves is dropped after 10 s. */
 	val BULLET_LIFETIME = int("bulletLifetime", Category.FIGHT, 200, 20, 2400, "ticks", "Ticks until an unresolved bullet counts as a miss.")
 
-	/** Measured on Hypixel: a click while the bullet is within 1.5 blocks of the shulker sends it through the shell. */
-	val TOO_EARLY_DISTANCE = double("tooEarlyDistance", Category.FIGHT, 1.5, 0.0, 8.0, "blocks", "Clicks closer than this to the shulker are too early.")
+	/**
+	 * Measured on Hypixel until 2026-12: a click while the bullet was within 1.5 blocks of the shulker sent it through
+	 * the shell. Since Hypixel's change (left click only, reported 2026-12-08) none: 0. Set 1.5 for the old behaviour.
+	 */
+	val TOO_EARLY_DISTANCE = double("tooEarlyDistance", Category.FIGHT, 0.0, 0.0, 8.0, "blocks", "Clicks closer than this to the shulker are too early.")
+
+	/** Hypixel since 2026-12-08 (reported): only a left click deflects; a right click does nothing. On: the old behaviour. */
+	val RIGHT_CLICK_DEFLECTS = bool("rightClickDeflects", Category.FIGHT, false, "A right-click deflects the bullet too (the behaviour before Hypixel's left-click change).")
+
+	/** Unknown on Hypixel: whether a left click on the shulker (not the bullet) deflects an incoming bullet in reach. */
+	val SHULKER_HIT_DEFLECTS = bool("shulkerHitDeflects", Category.FIGHT, false, "A left click on the shulker deflects an incoming bullet in click range (models Aim at Bullet off).")
 
 	/** Hypixel accepts a plain right-click while the bullet is near; the recorded deflects were 0.5–2.4 blocks from the eyes. */
-	val CLICK_RANGE = double("clickRange", Category.FIGHT, 3.0, 0.5, 16.0, "blocks", "A right-click deflects the bullet while it is this close to the eyes.")
+	val CLICK_RANGE = double("clickRange", Category.FIGHT, 3.0, 0.5, 16.0, "blocks", "A click deflects the bullet while it is this close to the eyes.")
 
 	/** The player only has to look roughly toward the shulker, not at the bullet. */
-	val CLICK_CONE = double("clickCone", Category.FIGHT, 60.0, 1.0, 180.0, "degrees", "Maximum angle between the look and the shulker for a right-click to count.")
+	val CLICK_CONE = double("clickCone", Category.FIGHT, 60.0, 1.0, 180.0, "degrees", "Maximum angle between the look and the shulker for a click to count.")
 
 	/**
 	 * Measured on Hypixel ([HLTEL] OPEN/PUSH, 16 openings, 2026-12-05): while the shell is open the client falls into

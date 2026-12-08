@@ -11,11 +11,12 @@ import kotlin.math.hypot
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
+import kotlin.test.assertTrue
+import kotlin.math.abs
 
 /**
- * The fight position prefers a stand one cell below the shulker floor (eyes level with the shulker; bullets returned
- * from above go through the shell): a terrace a step lower wins over the shulker's own level even when it lies a little
- * beyond the ideal distance.
+ * With left clicks from close by only the distance counts: the shulker's own level is as good as a terrace a step
+ * lower, so the landing goes to Click Distance on the shulker's level instead of out to the lower terrace.
  */
 class HideonleafEscapeEyeLevelTest {
 	private val air = WarpBlockInfo(WarpBlocks.AIR, TransmissionFlags.PASSABLE, DoubleArray(0))
@@ -39,7 +40,7 @@ class HideonleafEscapeEyeLevelTest {
 	// Its own coordinates: [HideonleafEscape.find] reuses a short-lived grid cache keyed by the feet, and another escape
 	// test searches from (0.5, 65, 0.5) in a different world.
 	@Test
-	fun `a terrace one step lower beats the shulker's own level`() {
+	fun `the landing goes to Click Distance whatever the level`() {
 		val blocked = LongOpenHashSet().apply { add(BlockPos.asLong(100, FLOOR_Y + 1, 100)) }
 		val result = HideonleafEscape.find(
 			terrace, SHULKER_X, FLOOR_Y + 2.0, SHULKER_Z, EYE_HEIGHT, SHULKER_X, FLOOR_Y + 1.5, SHULKER_Z, AOTV_RANGE, ETHER_RANGE, blocked,
@@ -52,7 +53,8 @@ class HideonleafEscapeEyeLevelTest {
 		val bz = floor(aim.landingZ).toInt()
 		var standY = floor(aim.landingY + 1.0E-6).toInt()
 		while (terrace.info(bx, standY - 1, bz) === air) standY--
-		assertEquals(FLOOR_Y, standY, "feet one cell below the shulker cell, landing at d=$distance (${result.stats})")
+		assertEquals(FLOOR_Y + 1, standY, "feet on the shulker's level, landing at d=$distance (${result.stats})")
+		assertTrue(abs(distance - HideonleafMacroOptions.clickDistance) <= 0.75, "landing at d=$distance (${result.stats})")
 	}
 
 	private companion object {
@@ -60,7 +62,7 @@ class HideonleafEscapeEyeLevelTest {
 		const val SHULKER_X = 100.5
 		const val SHULKER_Z = 100.5
 		/** 0.8 beyond the preferred landing distance (it was 6.3 at the former fixed 5.5). */
-		val TERRACE_START = HideonleafMacroOptions.landingDistance + 0.8
+		val TERRACE_START = HideonleafMacroOptions.clickDistance + 0.8
 		const val OUTER_RADIUS = 11.0
 		const val EYE_HEIGHT = 1.62
 		const val AOTV_RANGE = 12.0
