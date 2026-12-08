@@ -176,3 +176,26 @@ which a Battleship hit streak would otherwise reach. Screenshots are named `onli
 
 All variables of `client-screenshots.sh` apply too. The client log is `build/client-screenshots-run/client.log`;
 lines starting with `E2E:` show the link and each agreed match.
+
+## Simulation runs (fake Hypixel)
+
+`scripts/sim-autotest.sh` runs a bot unattended in the testmod's fake Hypixel: the Hideonleaf bot on Galatea, or the
+Spot Farming bot and the travel legs in the Hub with simulated Crypt and Golden Ghouls. Worlds, scenarios, settings,
+the ghoul spots and the travel legs are described in [simulation.md](simulation.md); the Hideonleaf planner and its
+benchmark in [hideonleaf-planner.md](hideonleaf-planner.md).
+
+Every run ends with one performance line of the client, measured only while the scenario runs:
+
+```
+[AutoTest] PERF ticks=<n> tickMs p50=<x> p99=<x> max=<x> over50=<n> frames=<n> frameMs p50=<x> p99=<x>
+```
+
+| Field | Meaning |
+|---|---|
+| `ticks`, `tickMs` | client ticks and their duration from the first to the last tick listener (every mod's tick work and vanilla's), nearest-rank p50/p99 and the maximum |
+| `over50` | ticks longer than the 50 ms budget of a tick |
+| `frames`, `frameMs` | frames and the client's own frame time (`Minecraft.getFrameTimeNs`: ticks and render, without the frame limiter's wait), sampled once per frame |
+
+`scripts/sim-autotest-report.py` prints it as `perf:` next to the planner's own plan times (`plan ms p50/p95/max` from
+the `PLAN#` lines). Software rendering under Xvfb makes frames slow, so compare frame times only between runs on the
+same machine; tick times are the better measure of what a bot costs.

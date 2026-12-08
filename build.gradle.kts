@@ -121,6 +121,12 @@ kotlin.target.compilations.named("testmod") {
 	associateWith(kotlin.target.compilations.getByName("main"))
 }
 
+// Test world of the testmod runs: -PtestmodWorld=galatea (default) or hub. The hub's terrain is imported from
+// data/hub-region (merged Bobby regions, gitignored) unless -PtestmodBobbyRegionDir names another folder.
+val testmodWorld: String? = providers.gradleProperty("testmodWorld").orNull
+val testmodBobbyRegionDir: String? = providers.gradleProperty("testmodBobbyRegionDir").orNull
+	?: file("data/hub-region").absolutePath.takeIf { testmodWorld == "hub" }
+
 loom {
 	mods {
 		register("xclipsen_mod") {
@@ -137,9 +143,12 @@ loom {
 			name("Testmod Client")
 			source(testmod)
 			runDir("run")
+			testmodWorld?.let { property("xclipsen.testmod.world", it) }
+			testmodBobbyRegionDir?.let { property("xclipsen.testmod.bobbyRegionDir", it) }
 		}
-		// Unattended Hideonleaf bot run: loads the test world, starts the bot, screenshots, quits after N seconds.
-		// scripts/sim-autotest.sh runs it headless with the -P options below (docs/hideonleaf-planner.md).
+		// Unattended bot run (-PautotestMode=hideonleaf|spotfarm|travel): loads the test world, starts the scenario's bot,
+		// screenshots, quits after N seconds. scripts/sim-autotest.sh runs it headless with the -P options below
+		// (docs/simulation.md).
 		register("testmodAuto") {
 			client()
 			name("Testmod Auto Bot")
@@ -153,10 +162,15 @@ loom {
 				"autotestStartAt" to "xclipsen.autotest.startAt",
 				"autotestFollowBullet" to "xclipsen.autotest.followBullet",
 				"autotestClickDistance" to "xclipsen.autotest.clickDistance",
-				"testmodBobbyRegionDir" to "xclipsen.testmod.bobbyRegionDir",
+				"autotestMode" to "xclipsen.autotest.mode",
+				"autotestLegs" to "xclipsen.autotest.legs",
+				"autotestLegTimeout" to "xclipsen.autotest.legTimeout",
+				"autotestLegModes" to "xclipsen.autotest.legModes",
 			).forEach { (gradleProperty, systemProperty) ->
 				providers.gradleProperty(gradleProperty).orNull?.let { property(systemProperty, it) }
 			}
+			testmodWorld?.let { property("xclipsen.testmod.world", it) }
+			testmodBobbyRegionDir?.let { property("xclipsen.testmod.bobbyRegionDir", it) }
 			providers.gradleProperty("testmodAutoXmx").orNull?.let { vmArg("-Xmx$it") }
 			providers.gradleProperty("testmodAutoJfr").orNull?.let { vmArg("-XX:StartFlightRecording=filename=$it,settings=profile,dumponexit=true") }
 			providers.gradleProperty("testmodAutoGraphicsBackend").orNull?.let { programArgs("--graphicsBackend", it) }
