@@ -74,7 +74,9 @@ internal object HideonleafTelemetry {
 		get() = HotbarSwapGuard.currentTick()
 
 	private fun log(message: String) {
-		LOGGER.info("[HLTEL t={}] {}", tick, message)
+		val now = tick
+		LOGGER.info("[HLTEL t={}] {}", now, message)
+		HideonleafDebugUpload.capture("HLTEL", now, message)
 	}
 
 	// ── Server position packets (netty thread) ─────────────────────────

@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- With Hideonleaf debug on (the default, `/xclipsen dev hideonleaf debug`) and the Hideonleaf Macro module enabled, the macro's debug trace (`[HLDBG]`/`[HLTEL]` lines) and the known Hideonleaf spots are uploaded to the mod backend for troubleshooting, so a failed run no longer needs a `latest.log`. Only with a mod backend login; player, private, party, guild, co-op and officer chat in the trace is replaced with `[chat]`. Uploads go out in the background (at most 1000 lines per request, retried with backoff), and `/xclipsen dev hideonleaf upload status` shows the queue and the last result.
+
 ## v1.4.3
 
 - Escapes may land on leaves next to a drop again: the leaves rule from v1.4.2 is removed, leaves count as normal ground (cliff edges only cost, void gaps stay excluded).
