@@ -115,6 +115,7 @@ These rules apply to the entire repository.
 
 - Users install only the loader (`loader/`, pure Java, mod id `xclipsen_mod`, JAR `xclipsen-mod-X.Y.Z.jar`, version `loader_mod_version`). On every start it fetches the core mod (the root project, mod id `xclipsen_mod_core`) of its channel from the mod backend, verifies the Ed25519 signature and adds it to Fabric's mod list before Mixin starts. Design and facts: `docs/loader-plan.md`; backend side: `docs/releases.md` in the backend repository.
 - Channels: `privat` (every `./gradlew jar` build, only for allowlisted accounts) → `dev` (opt-in) → `stable` (default). Builds are promoted on the backend admin page `https://api.xclipsen.de/admin/releases`; promoting never rebuilds, the same signed JAR moves on.
+- New work always goes into `privat` first. Agents upload there on their own, without asking (every `./gradlew jar` does it). A build moves on to `dev` only when la explicitly says so for that build, and from `dev` to `stable` likewise; never promote on your own.
 - `./gradlew jar` builds the core as `X.Y.Z-dev.<UTC date>.<UTC time>` of the next release `X.Y.Z` (`mod_version`); `./gradlew jar -Prelease` builds `X.Y.Z` itself. Only release versions can reach `stable`.
 - The signing key and the upload token live only in `~/.config/xclipsen-release/` (chmod 600) on lab and ionos. Never commit, log or print them; the loader contains only the public key.
 - The loader runs before the game's logging and Gson exist: keep it free of Minecraft, Kotlin and Gson dependencies, and never let it crash the game (fall back to the cached core or start without it).
@@ -122,7 +123,7 @@ These rules apply to the entire repository.
 
 ## Releases
 
-- A core release: set `mod_version` in `gradle.properties`, the version in `README.md` and the top entry in `CHANGELOG.md` in sync, build with `./gradlew jar -Prelease` (uploads into `privat`), promote to `dev` and then `stable` on the admin page, and tag the commit `core-vX.Y.Z`. Core versions get no GitHub release asset.
+- A core release: set `mod_version` in `gradle.properties`, the version in `README.md` and the top entry in `CHANGELOG.md` in sync, build with `./gradlew jar -Prelease` (uploads into `privat`), promote to `dev` and then `stable` on the admin page (each step only on la's word), and tag the commit `core-vX.Y.Z`. Core versions get no GitHub release asset.
 - A loader release: raise `loader_mod_version`, and publish `loader/build/libs/xclipsen-mod-X.Y.Z.jar` as the GitHub `latest` release with tag `vX.Y.Z`. Only publish it while `stable` has a core build, because the loader starts with nothing else.
 - Preserve the artifact naming schemes `xclipsen-mod-X.Y.Z.jar` (loader) and `xclipsen-mod-core-*.jar` (core) and keep release JARs clearly distinguishable from `-sources.jar`.
 - Keep changes to the loader, the auto-updater, download logic, file names, deletion patterns, or Windows installation scripts small and explicitly test them manually.
