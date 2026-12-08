@@ -95,7 +95,6 @@ class XclipsenConfigScreen(
 	private lateinit var shulkerGlowColorHexField: EditBox
 	private lateinit var shulkerProjectileGlowColorHexField: EditBox
 	private lateinit var shulkerTracerLineColorHexField: EditBox
-	private lateinit var purpleTerracottaHighlightColorHexField: EditBox
 	private lateinit var fireFreezeCircleColorHexField: EditBox
 	private lateinit var uiAccentColorField: EditBox
 	private lateinit var mobModelEntityTypeField: EditBox
@@ -139,7 +138,6 @@ class XclipsenConfigScreen(
 		shulkerGlowColorHexField = registerField(ConfigField.SHULKER_GLOW_COLOR, workingCopy.shulkerGlowColorHex, "#36C5F0")
 		shulkerProjectileGlowColorHexField = registerField(ConfigField.SHULKER_PROJECTILE_GLOW_COLOR, workingCopy.shulkerProjectileGlowColorHex, "#FF4D4D")
 		shulkerTracerLineColorHexField = registerField(ConfigField.SHULKER_TRACER_LINE_COLOR, workingCopy.shulkerTracerLineColorHex, "#36C5F0")
-		purpleTerracottaHighlightColorHexField = registerField(ConfigField.PURPLE_TERRACOTTA_HIGHLIGHT_COLOR, workingCopy.purpleTerracottaHighlightColorHex, "#B06CFF")
 		fireFreezeCircleColorHexField = registerField(ConfigField.FIRE_FREEZE_CIRCLE_COLOR, workingCopy.fireFreezeCircleColorHex, "#00F5FF")
 		uiAccentColorField = registerField(ConfigField.UI_ACCENT_COLOR, workingCopy.uiAccentColor, XclipsenUiTokens.DEFAULT_ACCENT_HEX)
 		mobModelEntityTypeField = registerField(ConfigField.MOB_MODEL_ENTITY_TYPE, "", "Search mobs...")
@@ -347,7 +345,7 @@ class XclipsenConfigScreen(
 			return true
 		}
 
-		if ((openedSection == ConfigSection.HIDEONLEAF_HELPER || openedSection == ConfigSection.PURPLE_TERRACOTTA || openedSection == ConfigSection.FIRE_FREEZE || openedSection == ConfigSection.INTERFACE) && dragTarget != null) {
+		if ((openedSection == ConfigSection.HIDEONLEAF_HELPER || openedSection == ConfigSection.FIRE_FREEZE || openedSection == ConfigSection.INTERFACE) && dragTarget != null) {
 			updateColorFromPicker(click.x().toInt(), click.y().toInt(), dragTarget)
 			return true
 		}
@@ -584,7 +582,6 @@ class XclipsenConfigScreen(
 		candidate.hideonleafMacroProfitHudEnabled = workingCopy.hideonleafMacroProfitHudEnabled
 		candidate.hideonleafMacroProfitSellOffer = workingCopy.hideonleafMacroProfitSellOffer
 		candidate.timeChangerEnabled = workingCopy.timeChangerEnabled
-		candidate.purpleTerracottaHighlightModuleEnabled = workingCopy.purpleTerracottaHighlightModuleEnabled
 		candidate.foragingCleanupModuleEnabled = workingCopy.foragingCleanupModuleEnabled
 		candidate.foragingHideCampfireSmoke = workingCopy.foragingHideCampfireSmoke
 		candidate.foragingHideTreeBlocks = workingCopy.foragingHideTreeBlocks
@@ -806,10 +803,6 @@ class XclipsenConfigScreen(
 		}
 		candidate.shulkerTracerLineColorHex = normalizedColor(shulkerTracerLineColorHexField.text) ?: run {
 			if (updateStatus) statusMessage = Component.literal("Line color must be #RRGGBB.")
-			return null
-		}
-		candidate.purpleTerracottaHighlightColorHex = normalizedColor(purpleTerracottaHighlightColorHexField.text) ?: run {
-			if (updateStatus) statusMessage = Component.literal("Purple terracotta color must be #RRGGBB.")
 			return null
 		}
 		candidate.fireFreezeCircleColorHex = normalizedColor(fireFreezeCircleColorHexField.text) ?: run {
@@ -1139,7 +1132,6 @@ class XclipsenConfigScreen(
 			ConfigSection.CHAT -> drawChatSettings(context, contentMenu, mouseX, mouseY)
 			ConfigSection.HIDEONLEAF_HELPER -> drawHideonleafHelperSettings(context, contentMenu, mouseX, mouseY)
 			ConfigSection.HIDEONLEAF_MACRO -> drawHideonleafMacroSettings(context, contentMenu, mouseX, mouseY)
-			ConfigSection.PURPLE_TERRACOTTA -> drawPurpleTerracottaSettings(context, contentMenu, mouseX, mouseY)
 			ConfigSection.INTERFACE -> drawInterfaceSettings(context, contentMenu, mouseX, mouseY)
 			ConfigSection.FLOOR_DROP_ESP -> drawFloorDropEspSettings(context, contentMenu, mouseX, mouseY)
 			ConfigSection.DUPLICO_ESP, ConfigSection.HIDEYHO_ESP -> drawSafariEspSettings(context, contentMenu, mouseX, mouseY)
@@ -1333,13 +1325,6 @@ class XclipsenConfigScreen(
 	}
 
 	private fun percentLabel(percent: Int): String = "$percent %"
-
-	private fun drawPurpleTerracottaSettings(context: GuiGraphics, menu: Bounds, mouseX: Int, mouseY: Int) {
-		drawColorSetting(context, purpleTerracottaColorBounds(menu), "Outline Color", ConfigField.PURPLE_TERRACOTTA_HIGHLIGHT_COLOR, mouseX, mouseY)
-		if (colorPickerOpen) {
-			drawColorPicker(context, menu, mouseX, mouseY)
-		}
-	}
 
 	private fun drawInterfaceSettings(context: GuiGraphics, menu: Bounds, mouseX: Int, mouseY: Int) {
 		drawColorSetting(context, interfaceAccentColorBounds(menu), "Accent Color", ConfigField.UI_ACCENT_COLOR, mouseX, mouseY)
@@ -2054,7 +2039,6 @@ class XclipsenConfigScreen(
 			ConfigField.SHULKER_GLOW_COLOR -> shulkerGlowColorHexField
 			ConfigField.SHULKER_PROJECTILE_GLOW_COLOR -> shulkerProjectileGlowColorHexField
 			ConfigField.SHULKER_TRACER_LINE_COLOR -> shulkerTracerLineColorHexField
-			ConfigField.PURPLE_TERRACOTTA_HIGHLIGHT_COLOR -> purpleTerracottaHighlightColorHexField
 			ConfigField.FIRE_FREEZE_CIRCLE_COLOR -> fireFreezeCircleColorHexField
 			ConfigField.UI_ACCENT_COLOR -> uiAccentColorField
 			else -> shulkerGlowColorHexField
@@ -2232,7 +2216,6 @@ class XclipsenConfigScreen(
 			ConfigSection.CHAT -> CHAT_POPUP_HEIGHT
 			ConfigSection.HIDEONLEAF_HELPER -> HIDEONLEAF_POPUP_HEIGHT
 			ConfigSection.HIDEONLEAF_MACRO -> hideonleafMacroPopupHeight()
-			ConfigSection.PURPLE_TERRACOTTA -> PURPLE_TERRACOTTA_POPUP_HEIGHT
 			ConfigSection.INTERFACE -> INTERFACE_POPUP_HEIGHT + colorPickerSpaceAfter(ConfigField.UI_ACCENT_COLOR)
 			ConfigSection.FLOOR_DROP_ESP -> 120
 			ConfigSection.DUPLICO_ESP, ConfigSection.HIDEYHO_ESP -> 120
@@ -2652,31 +2635,6 @@ class XclipsenConfigScreen(
 					HideonleafShardTracker.resetTotal()
 					statusMessage = Component.literal("Hideonleaf total data reset.")
 				}
-				return true
-			}
-
-			if (!colorPickerOpen) {
-				return false
-			}
-
-			val target = when {
-				colorSvBounds(menu).contains(mouseX, mouseY) -> ColorPickerDragTarget.SATURATION_BRIGHTNESS
-				colorHueBounds(menu).contains(mouseX, mouseY) -> ColorPickerDragTarget.HUE
-				else -> null
-			}
-
-			if (target != null) {
-				draggingColorPicker = target
-				updateColorFromPicker(mouseX, mouseY, target)
-				return true
-			}
-		}
-
-		if (section == ConfigSection.PURPLE_TERRACOTTA) {
-			if (purpleTerracottaColorBounds(menu).contains(mouseX, mouseY)) {
-				openColorField = if (openColorField == ConfigField.PURPLE_TERRACOTTA_HIGHLIGHT_COLOR) null else ConfigField.PURPLE_TERRACOTTA_HIGHLIGHT_COLOR
-				soundDropdownOpen = false
-				draggingColorPicker = null
 				return true
 			}
 
@@ -4127,10 +4085,6 @@ class XclipsenConfigScreen(
 		return settingRowBounds(menu, 1, SETTING_HEIGHT)
 	}
 
-	private fun purpleTerracottaColorBounds(menu: Bounds): Bounds {
-		return settingRowBounds(menu, 0, SETTING_HEIGHT)
-	}
-
 	private fun interfaceAccentColorBounds(menu: Bounds): Bounds {
 		return settingRowBounds(menu, 0, SETTING_HEIGHT)
 	}
@@ -4139,11 +4093,6 @@ class XclipsenConfigScreen(
 	private fun interfaceAnimationsBounds(menu: Bounds): Bounds {
 		val top = interfaceAccentColorBounds(menu).bottom + SETTING_GAP + colorPickerSpaceAfter(ConfigField.UI_ACCENT_COLOR)
 		return Bounds(menu.left + 10, top, menu.right - 10, top + SETTING_HEIGHT)
-	}
-
-	private fun purpleTerracottaBlockIdBounds(menu: Bounds): Bounds {
-		val top = purpleTerracottaColorBounds(menu).bottom + SETTING_GAP + colorPickerSpaceAfter(ConfigField.PURPLE_TERRACOTTA_HIGHLIGHT_COLOR)
-		return Bounds(menu.left + 10, top, menu.right - 10, top + TEXT_INPUT_SETTING_HEIGHT)
 	}
 
 	private fun floorDropEspTracerBounds(menu: Bounds): Bounds {
@@ -4221,7 +4170,6 @@ class XclipsenConfigScreen(
 	private fun colorPickerTop(menu: Bounds): Int {
 		val field = openColorField ?: return menu.top + SETTINGS_CONTENT_TOP + 50
 		return when (field) {
-			ConfigField.PURPLE_TERRACOTTA_HIGHLIGHT_COLOR -> purpleTerracottaColorBounds(menu).bottom + SETTING_GAP
 			ConfigField.FIRE_FREEZE_CIRCLE_COLOR -> fireFreezeCircleColorBounds(menu).bottom + SETTING_GAP
 			ConfigField.UI_ACCENT_COLOR -> interfaceAccentColorBounds(menu).bottom + SETTING_GAP
 			ConfigField.SHULKER_GLOW_COLOR -> shulkerGlowColorBounds(menu).bottom + SETTING_GAP
@@ -5156,7 +5104,6 @@ class XclipsenConfigScreen(
 		CHAT("Chat", "Client-side chat cleanup and message hiders.", ConfigCategory.SOCIAL, enabledGetter = { it.chatModuleEnabled }, enabledSetter = { c, v -> c.chatModuleEnabled = v }),
 		HIDEONLEAF_HELPER("Hideonleaf Helper", "Shulker glow, tracers and Hideonleaf fight alerts.", ConfigCategory.GALATEA, enabledGetter = { it.hideonleafHelperEnabled }, enabledSetter = { c, v -> c.hideonleafHelperEnabled = v }),
 		HIDEONLEAF_MACRO("Hideonleaf Macro", "Bot that hunts Hideonleaf shulkers on Galatea: etherwarp routes, bullet fights, lobby hops, and a profit HUD (shards, coins, kills and Hunting XP per hour). Start with the keybind or /xclipsen hideonleaf start.", ConfigCategory.GALATEA, enabledGetter = { it.hideonleafMacroEnabled }, enabledSetter = { c, v -> c.hideonleafMacroEnabled = v }),
-		PURPLE_TERRACOTTA("Purple Terracotta", "Highlights purple terracotta blocks through walls.", ConfigCategory.GALATEA, enabledGetter = { it.purpleTerracottaHighlightModuleEnabled }, enabledSetter = { c, v -> c.purpleTerracottaHighlightModuleEnabled = v }),
 		FORAGING_CLEANUP("Foraging Cleanup", "Hides campfire smoke particles everywhere and the floating wood and leaf blocks of chopped Galatea and Torrhus Canyon trees (fig, mangrove), like SkyHanni's Clean Tree View.", ConfigCategory.GALATEA, enabledGetter = { it.foragingCleanupModuleEnabled }, enabledSetter = { c, v -> c.foragingCleanupModuleEnabled = v }),
 		FLOOR_DROP_ESP("Floor Drop ESP", "Highlights floor drops made from three grouped string displays on Galatea, Torrhus Canyon, and the Safari.", ConfigCategory.SAFARI, enabledGetter = { it.floorDropEspModuleEnabled }, enabledSetter = { c, v -> c.floorDropEspModuleEnabled = v }),
 		DUPLICO_ESP("Duplico ESP", "Highlights disguised Duplicos in Safari using the global Safari ESP mode.", ConfigCategory.SAFARI, enabledGetter = { it.duplicoEspModuleEnabled }, enabledSetter = { c, v -> c.duplicoEspModuleEnabled = v }),
@@ -5173,8 +5120,8 @@ class XclipsenConfigScreen(
 		COMMISSIONS("Commissions", "On the mining islands: a HUD with your commissions, their progress and the Mithril or Titanium still missing, outlines of the blocks the active Mithril/Titanium commissions need, the Next Block Advisor following those commissions, and an optional auto-claim of finished commissions while /commissions is open.", ConfigCategory.MINING, enabledGetter = { it.commissionsModuleEnabled }, enabledSetter = { c, v -> c.commissionsModuleEnabled = v }),
 		MINING_SPREAD("Mining Spread", "Records which blocks Mining Spread breaks around the mined block on the mining islands, briefly marks the last spread, and highlights the neighbours most likely to break at your Mining Spread, and can recommend the next ore block that breaks the most blocks. /xclipsen miningspread stats shows the analysis.", ConfigCategory.MINING, enabledGetter = { it.miningSpreadModuleEnabled }, enabledSetter = { c, v -> c.miningSpreadModuleEnabled = v }),
 		CORPSE_ESP("Corpse ESP", "Highlights Glacite Mineshaft corpses by armor-stand helmet ID.", ConfigCategory.MINING, enabledGetter = { it.corpseEspModuleEnabled }, enabledSetter = { c, v -> c.corpseEspModuleEnabled = v }),
-		WAYPOINTS("Waypoints", "Manages Skyblocker-compatible island waypoints, ordered routes, etherwarp waypoints, imports, and chat waypoints. Right-click to configure.", ConfigCategory.VISUALS, enabledGetter = { it.waypointsModuleEnabled }, enabledSetter = { c, v -> c.waypointsModuleEnabled = v }),
-		CUSTOM_ESP("Custom ESP", "Highlights Hypixel mobs, names, mobs, players, dropped items, blocks, and displays with simple island-aware rules. Right-click to edit rules.", ConfigCategory.VISUALS, enabledGetter = { it.espModuleEnabled }, enabledSetter = { c, v -> c.espModuleEnabled = v }),
+		WAYPOINTS("Waypoints", "Manages Skyblocker-compatible island waypoints, ordered routes, etherwarp waypoints, imports, and chat waypoints. Open the editor from its settings.", ConfigCategory.VISUALS, enabledGetter = { it.waypointsModuleEnabled }, enabledSetter = { c, v -> c.waypointsModuleEnabled = v }),
+		CUSTOM_ESP("Custom ESP", "Highlights Hypixel mobs, names, mobs, players, dropped items, blocks, and displays with simple island-aware rules. Open the rule editor from its settings.", ConfigCategory.VISUALS, enabledGetter = { it.espModuleEnabled }, enabledSetter = { c, v -> c.espModuleEnabled = v }),
 		MOB_MODEL("Mob Model", "Replaces the player model client-side with any living mob model and syncs it through the backend.", ConfigCategory.VISUALS, enabledGetter = { it.mobModelModuleEnabled }, enabledSetter = { c, v -> c.mobModelModuleEnabled = v }),
 		CROSSHAIR("Crosshair", "Overrides the vanilla or texturepack crosshair with a custom editable grid.", ConfigCategory.VISUALS, enabledGetter = { it.customCrosshairModuleEnabled }, enabledSetter = { c, v -> c.customCrosshairModuleEnabled = v }),
 		INVENTORY_PREVIEW("Inventory Preview", "Shows your inventory as a HUD element with optional armor slot rendering.", ConfigCategory.VISUALS, enabledGetter = { it.inventoryPreviewModuleEnabled }, enabledSetter = { c, v -> c.inventoryPreviewModuleEnabled = v }),
@@ -5223,7 +5170,6 @@ class XclipsenConfigScreen(
 		SHULKER_GLOW_COLOR(ConfigSection.HIDEONLEAF_HELPER),
 		SHULKER_PROJECTILE_GLOW_COLOR(ConfigSection.HIDEONLEAF_HELPER),
 		SHULKER_TRACER_LINE_COLOR(ConfigSection.HIDEONLEAF_HELPER),
-		PURPLE_TERRACOTTA_HIGHLIGHT_COLOR(ConfigSection.PURPLE_TERRACOTTA),
 		FIRE_FREEZE_CIRCLE_COLOR(ConfigSection.FIRE_FREEZE),
 		UI_ACCENT_COLOR(ConfigSection.INTERFACE),
 		MOB_MODEL_ENTITY_TYPE(ConfigSection.MOB_MODEL),
@@ -5275,7 +5221,6 @@ class XclipsenConfigScreen(
 		/** Percent and minute steps of the macro sliders; finer steps would be lost to the slider's pixel resolution. */
 		private const val MACRO_SLIDER_STEP = 5.0f
 		private const val MACRO_CLICK_DISTANCE_STEP = 0.1f
-		private const val PURPLE_TERRACOTTA_POPUP_HEIGHT = 230
 		/** Header, the accent color and animations rows, and the footer; the open color picker adds its block. */
 		private const val INTERFACE_POPUP_HEIGHT = 120
 		private const val TIME_CHANGER_POPUP_HEIGHT = 100

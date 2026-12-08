@@ -118,11 +118,9 @@ class BridgeConfig {
 	/** Learned Hideonleaf spawn points as "x,y,z", shared by every account. */
 	@JvmField var hideonleafSpawnPoints: MutableList<String> = mutableListOf()
 	@JvmField var shardTrackerEnabled: Boolean = true
-	@JvmField var purpleTerracottaHighlightModuleEnabled: Boolean = false
 	@JvmField var foragingCleanupModuleEnabled: Boolean = false
 	@JvmField var foragingHideCampfireSmoke: Boolean = true
 	@JvmField var foragingHideTreeBlocks: Boolean = true
-	@JvmField var purpleTerracottaHighlightColorHex: String = "#B06CFF"
 	@JvmField var floorDropEspModuleEnabled: Boolean = true
 	@JvmField var floorDropEspTracerEnabled: Boolean = true
 	@JvmField var duplicoEspModuleEnabled: Boolean = false
@@ -422,11 +420,9 @@ class BridgeConfig {
 		it.hideonleafMacroProfitSellOffer = hideonleafMacroProfitSellOffer
 		it.hideonleafSpawnPoints = hideonleafSpawnPoints.toMutableList()
 		it.shardTrackerEnabled = shardTrackerEnabled
-		it.purpleTerracottaHighlightModuleEnabled = purpleTerracottaHighlightModuleEnabled
 		it.foragingCleanupModuleEnabled = foragingCleanupModuleEnabled
 		it.foragingHideCampfireSmoke = foragingHideCampfireSmoke
 		it.foragingHideTreeBlocks = foragingHideTreeBlocks
-		it.purpleTerracottaHighlightColorHex = purpleTerracottaHighlightColorHex
 		it.floorDropEspModuleEnabled = floorDropEspModuleEnabled
 		it.floorDropEspTracerEnabled = floorDropEspTracerEnabled
 		it.duplicoEspModuleEnabled = duplicoEspModuleEnabled

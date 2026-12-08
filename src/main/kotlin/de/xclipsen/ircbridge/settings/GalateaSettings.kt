@@ -142,12 +142,6 @@ internal object GalateaSettings {
 		}
 	}
 
-	private val purpleTerracotta = moduleSettings(ConfigSection.PURPLE_TERRACOTTA) {
-		group {
-			color("Outline Color", { it.purpleTerracottaHighlightColorHex }, { config, value -> config.purpleTerracottaHighlightColorHex = value })
-		}
-	}
-
 	private val foragingCleanup = moduleSettings(ConfigSection.FORAGING_CLEANUP) {
 		group {
 			toggle("Hide Campfire Smoke", { it.foragingHideCampfireSmoke }, { config, value -> config.foragingHideCampfireSmoke = value })
@@ -155,5 +149,5 @@ internal object GalateaSettings {
 		}
 	}
 
-	val modules: List<ModuleSettings> = listOf(hideonleafHelper, hideonleafMacro, purpleTerracotta, foragingCleanup)
+	val modules: List<ModuleSettings> = listOf(hideonleafHelper, hideonleafMacro, foragingCleanup)
 }

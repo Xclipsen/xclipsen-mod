@@ -36,7 +36,7 @@ Status markers: `[ ]` pending, `[-]` in progress, `[x]` completed, `[!]` blocked
 |---|---|---|
 | Islands | Mining | Pickaxe Cooldown, Commissions, Mining Spread, Corpse ESP, Mineshaft AutoWarp |
 | Islands | Garden | Pest Timer, Visitor Helper, Mousemat, Auto Set Spawn |
-| Islands | Galatea | Hideonleaf Helper, Hideonleaf Macro, Purple Terracotta, Foraging Cleanup |
+| Islands | Galatea | Hideonleaf Helper, Hideonleaf Macro, Foraging Cleanup (Purple Terracotta removed 2026-12-08, PR #42) |
 | Islands | Safari | Floor Drop ESP, Duplico ESP, Hideyho ESP |
 | Islands | Dungeon | M5, Dungeon AutoKick, Door, Red Vignette |
 | General | SkyBlock | Slayer, Fire Freeze, Dailies, Experimentation, Auction House, Chimera Drop, Deployble, Item Update Fix |

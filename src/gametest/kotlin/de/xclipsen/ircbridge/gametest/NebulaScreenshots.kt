@@ -105,7 +105,6 @@ object NebulaScreenshots : ScreenshotProvider {
 		config.corpseEspModuleEnabled = true
 		config.pestTimerModuleEnabled = true
 		config.visitorHelperModuleEnabled = true
-		config.purpleTerracottaHighlightModuleEnabled = true
 		config.duplicoEspModuleEnabled = true
 		config.m5ModuleEnabled = true
 		config.slayerModuleEnabled = true

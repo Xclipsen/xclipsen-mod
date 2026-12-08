@@ -14,6 +14,7 @@
 - Escapes, walks and fight stands never end inside sugar cane, tall plants or bamboo shoots, which caught the crosshair and swallowed every click.
 - The Hideonleaf Macro counts a deflect by the bullet turning back to the shulker after a click with no hit, not by the "throws the bullet back" line, which also follows a hit: the run summary, the chat line and the fight log show `deflects=` and `hits=` apart. The fight recorder no longer reports a returned bullet overshooting the shell as flown through the shulker, and hit dumps have their own budget, so other dumps never crowd them out.
 - The Wormhole Finder is removed, as it no longer worked: its module, the Wormhole Closed Alert HUD element and `/xclipsen dev wormhole status` are gone. Its settings in old configs are ignored.
+- Removed the outdated Purple Terracotta highlight from the Foraging category, together with its Outline Color setting and `/xclipsen dev terracotta status`. Its old config values are ignored and dropped on the next save.
 
 ## v1.4.5
 
