@@ -85,9 +85,22 @@ when (travel.tick(client, player)) {
 - **Status.** `tick(client, player)` every client tick while the bot runs, also between trips (it fills the shared
   world snapshot around the player and samples the Autostep talisman), returns `RUNNING`, `ARRIVED` or `FAILED`
   (`failure`: repeated teleport failures, planning failed three times in a row, more than `maxReplans` failed
-  routes, 15 s without a block of progress, or the planner unavailable). It replans by itself after a finished
-  partial route, a stalled walk, a failed aim, a landing off the plan, a lost AOTV (then on foot) and a fall after a
-  teleport (once the feet stand again). Arrival counts by the exact feet and by the planner's own cell test.
+  routes, 15 s without progress, or the planner unavailable). It replans by itself after a finished partial route, a
+  stalled walk, a failed aim, a landing off the plan, a lost AOTV (then on foot) and a fall after a teleport (once the
+  feet stand again). Arrival counts by the exact feet and by the planner's own cell test.
+- **Progress.** A block gained on the goal is progress. On a complete route, and on a leg of a walking guide, so is
+  every walk cell reached and every teleport landed (the executor's `Host.onProgress`), even while the straight
+  distance grows: the way into the crypt starts at its entrance, a mountain path winds. On a partial route only gaining
+  on the goal counts.
+- **Walking guide.** A teleport search straight at a far goal can end in a local minimum (above or beside the crypt)
+  and find nothing better than standing still. After such a failed plan, or after 5 s without a block gained on the
+  goal, the trip plans a complete walking route to the goal (the guide; 400 ms budget, 150 000 expansions) and
+  teleports along it leg by leg. A leg ends at the farthest guide cell within etherwarp range (48 blocks) whose way
+  there is about straight (walked at most 1.4 times the straight line plus 4 blocks), so a route straight at it falls
+  into no trap; the last leg goes to the goal itself. A leg whose teleport route fails is walked. A player more than
+  6 blocks off the guide gets a new one, so does a goal that moved more than 4 blocks from its end; an incomplete
+  guide, or none within 2 s, sends the trip straight at the goal again. Trips whose direct teleport routes work never
+  plan a guide.
 - **Stop.** `cancel(reason)` drops the route, the plan request, the movement keys and the camera target (`IDLE`); a
   failure does the same, an arrival leaves the camera to the bot. `reset(reason)` also forgets edge bans, the shared
   snapshot and the Autostep state (bot start and stop, world change).
@@ -105,20 +118,23 @@ when (travel.tick(client, player)) {
 - **Performance.** Every caller shares the one planner thread (one waiting request; a newer one replaces it) and the
   one snapshot, and a trip has at most one request in flight. Short moves take a small budget
   (`TravelTrip.SHORT_BUDGET_MS`, 80 ms) and may raise `heuristicWeight` (3 for rough goals). `render(context)`, called
-  from the bot's world render callback, only replays the cached path geometry.
+  from the bot's world render callback, only replays the cached path geometry. Walk-only searches (no AOTV, teleports
+  off, guides) may expand 150 000 nodes instead of 30 000 (`TravelPlanRequest.maxExpansions`): they are cheap per node
+  and otherwise end partial on long winding routes.
 - **Trace.** The sink receives the `PLAN#<id> request …` and `PLAN#<id> complete|partial …` lines (the sim report reads
-  them for plan times and teleports), the executor's WALK, AIM, TP and EDGE lines and the trip's `TRIP` lines (start,
-  phase changes, retarget, arrived, failed, cancelled). `statusLine()` suits a `/xclipsen dev <bot> status` command.
+  them for plan times and teleports; a guide's line ends `guide=walk`), the executor's WALK, AIM, TP and EDGE lines and
+  the trip's `TRIP` lines (start, phase changes, retarget, guide request and legs, arrived, failed, cancelled).
+  `statusLine()` suits a `/xclipsen dev <bot> status` command; its `guide=` field shows the guide cell and leg.
 
 **Own host.** The executor's phases (`PLANNING`, `WALK`, `TELEPORT_PREPARE`, `TELEPORT_WAIT`, `IDLE`) mirror the
 host's travel states. The host supplies its state clock (`phaseTicks`, `clock`), takes the executor's transitions
 (`onPhase`; `onEnd` with `ROUTE_DONE`, `PLAN_FAILED`, `PLANNER_UNAVAILABLE`, `NO_AOTV`, `REPLAN`, `TELEPORT_FAILED`,
 `FALLING`, `FINAL_LANDED`), reports its own state changes back (`syncPhase`) and may veto or extend steps:
 `beforeStep`, `dropsTeleport`, `isFinalHop`, `holdsFirstStep`, a shortcut (`tryShortcut`, `shortcutPreTurnAim`),
-click safety (`clickSafe`, `clickGuard`), telemetry (`onTeleportClick`, `onPlanReceived`) and the fall and mana-wait
-policies. `HideonleafBot.travelHost` is the full example, `TravelTrip` the minimal one. A host may also plan ahead:
-`buildRequest` + `TravelPlanner.submit`, then `adoptRequest` and `onPlan` once it wants the route (the Hideonleaf
-pre-plan, `PREPLAN#<id> ready` in its trace).
+click safety (`clickSafe`, `clickGuard`), telemetry (`onTeleportClick`, `onPlanReceived`, `onProgress`) and the
+fall and mana-wait policies. `HideonleafBot.travelHost` is the full example, `TravelTrip` the minimal one. A host may
+also plan ahead: `buildRequest` + `TravelPlanner.submit`, then `adoptRequest` and `onPlan` once it wants the route
+(the Hideonleaf pre-plan, `PREPLAN#<id> ready` in its trace).
 
 ## Search
 
@@ -163,11 +179,11 @@ nodes), where `d` is the distance to the nearest vantage (without vantages: to e
 scouting) only scales the hop term, so walking is never over-penalised near the goal. Not admissible in general.
 
 **End.** The search stops when the goal node is popped (its etherwarp verified); a goal node whose aim check fails
-is dropped, and the next goal cell where the feet rest ends the search. Otherwise (budget, 30 000 stage
-expansions or 400 000 nodes) it returns the path to a generated goal node, to the node with the least heuristic, or to
-the node nearest the goal (at least 3 blocks closer than the start), after verifying its etherwarps. When such a path
-holds an etherwarp the aim check rejects, the best or nearest expanded node is used instead: the paths of expanded
-nodes are verified already.
+is dropped, and the next goal cell where the feet rest ends the search. Otherwise (budget, the request's
+`maxExpansions` stage expansions, 30 000 by default, or 400 000 nodes) it returns the path to a generated goal node,
+to the node with the least heuristic, or to the node nearest the goal (at least 3 blocks closer than the start), after
+verifying its etherwarps. When such a path holds an etherwarp the aim check rejects, the best or nearest expanded node
+is used instead: the paths of expanded nodes are verified already.
 
 **Memory.** All per-node state lives in primitive arrays and fastutil maps owned by a `SearchArena`, one
 per planning thread, reused by every search (cut back to 16 384 nodes / entries after a huge search, about 6 MB at
