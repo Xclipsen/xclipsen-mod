@@ -7,8 +7,8 @@ import de.xclipsen.ircbridge.XclipsenConfigScreen.ConfigSection
 import de.xclipsen.ircbridge.XclipsenUiTokens
 
 /**
- * Settings of the System category modules. Setup has no changeable options (the mod API is fixed), so it has no panel;
- * the former Status info rows are diagnostics: `/xclipsen dev status` (backend), `/xclipsen dev loader status` and
+ * Settings of the System category modules. The former Setup module (only the fixed mod API URL) was removed; the former
+ * Status info rows are diagnostics: `/xclipsen dev status` (backend), `/xclipsen dev loader status` and
  * `/xclipsen dev updater status`.
  */
 internal object SystemSettings {

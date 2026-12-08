@@ -43,7 +43,7 @@ Status markers: `[ ]` pending, `[-]` in progress, `[x]` completed, `[!]` blocked
 | Allgemein | Visuals | Custom ESP, Waypoints, Crosshair, Inventory Preview, Mob Model, Time Changer |
 | Allgemein | Steuerung | Profiles, Auto Sprint |
 | Allgemein | Social | IRC Bridge, Chat, Minigames, Silent Disconnect |
-| Allgemein | System | Setup, Interface (new), Status, GUI Scanner, Shizo Pack Compatibility |
+| Allgemein | System | Interface (new), Status, GUI Scanner, Shizo Pack Compatibility (Setup removed 2026-12-08: nothing left to change) |
 
 ## Architecture
 
@@ -136,3 +136,4 @@ X..XXX..X   X.......X   X.......X   XXX...XXX   XXXXXXXXX
   - `./gradlew build` passes. In-game checks of these modules (search lists, masked token, Update Channel, Check Now, Dailies/Profiles sub-screens) are pending and manual.
 - 2026-12-08, Phase 3 (headless screenshots): `NebulaScreenshots` (gametest) shoots every category, a second tab (Hideonleaf Macro "Safety", Dungeon AutoKick "Limits"), the search for "sound" and the jump to a match, the colour and sound pickers, a hovered card, a keyboard-focused row, and the compact layout with an icon tooltip and the detail layer (`nebula-compact` needs a compact window, e.g. GUI scale 3 at 1280x720).
   - Fixes from the shots: text fields showed their value scrolled (first characters cut off) until focused; tabs that did not fit at full padding were trimmed to equal widths ("Behavio...") instead of narrowing the padding first; popups were slightly translucent, so rows below showed through the sound list (`NEBULA_POPUP` is opaque now); the colour popup was narrower than its row, so the next row's switch peeked out (popups are now at least as wide as their row); in the compact detail layer every row label was empty, because labels were trimmed and cached while the layer was still sliding in (the layer now slides through the pose, laid out at its final position).
+- 2026-12-08: the Nebula screen is now the default ClickGUI (`openConfigScreen`). la decided to remove the Setup module (no switch, no settings left); the mod API URL stays visible through `/xclipsen dev status`. Card clicks stay as they are: select on click, toggle with the switch or right-click.

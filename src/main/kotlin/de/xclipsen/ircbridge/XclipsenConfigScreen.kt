@@ -50,7 +50,7 @@ class XclipsenConfigScreen(
 	}
 
 	private var workingCopy: BridgeConfig = copyOf(mod.config())
-	private var selectedSection = ConfigSection.SETUP
+	private var selectedSection = ConfigSection.STATUS
 	private var openedSection: ConfigSection? = null
 	private var openColorField: ConfigField? = null
 	private val colorHueMemory = XclipsenHueMemory()
@@ -1135,7 +1135,6 @@ class XclipsenConfigScreen(
 		context.enableScissor(body.left, body.top, body.right, body.bottom)
 
 		when (section) {
-			ConfigSection.SETUP -> drawSetupSettings(context, contentMenu, mouseX, mouseY)
 			ConfigSection.IRC_BRIDGE -> drawIrcBridgeSettings(context, contentMenu, mouseX, mouseY)
 			ConfigSection.CHAT -> drawChatSettings(context, contentMenu, mouseX, mouseY)
 			ConfigSection.HIDEONLEAF_HELPER -> drawHideonleafHelperSettings(context, contentMenu, mouseX, mouseY)
@@ -1208,10 +1207,6 @@ class XclipsenConfigScreen(
 		val title = trimToWidth(section.label.uppercase(Locale.ROOT), menu.width() - 20)
 		val available = menu.width() - textRenderer.width(title) - 28
 		return section.description.takeIf { textRenderer.width(it) <= available }
-	}
-
-	private fun drawSetupSettings(context: GuiGraphics, menu: Bounds, mouseX: Int, mouseY: Int) {
-		drawInfoSetting(context, settingRowBounds(menu, 0, TEXT_INPUT_SETTING_HEIGHT), "Mod API", BridgeConfigManager.MOD_BACKEND_BASE_URL)
 	}
 
 	private fun drawFloorDropEspSettings(context: GuiGraphics, menu: Bounds, mouseX: Int, mouseY: Int) {
@@ -2233,7 +2228,6 @@ class XclipsenConfigScreen(
 
 	private fun settingsContentHeight(): Int {
 		return when (openedSection) {
-			ConfigSection.SETUP -> SETUP_POPUP_HEIGHT
 			ConfigSection.IRC_BRIDGE -> IRC_POPUP_HEIGHT
 			ConfigSection.CHAT -> CHAT_POPUP_HEIGHT
 			ConfigSection.HIDEONLEAF_HELPER -> HIDEONLEAF_POPUP_HEIGHT
@@ -3838,10 +3832,6 @@ class XclipsenConfigScreen(
 
 	private fun textFieldBounds(section: ConfigSection, field: ConfigField, menu: Bounds): Bounds? {
 		return when (section) {
-			ConfigSection.SETUP -> when (field) {
-				else -> null
-			}
-
 			ConfigSection.IRC_BRIDGE -> when (field) {
 				ConfigField.IRC_SERVER_URL -> settingRowBounds(menu, 0, TEXT_INPUT_SETTING_HEIGHT)
 				ConfigField.AUTH_TOKEN -> settingRowBounds(menu, 1, TEXT_INPUT_SETTING_HEIGHT)
@@ -5161,7 +5151,6 @@ class XclipsenConfigScreen(
 		private val enabledGetter: ((BridgeConfig) -> Boolean)? = null,
 		private val enabledSetter: ((BridgeConfig, Boolean) -> Unit)? = null,
 	) {
-		SETUP("Setup", "Fixed mod API endpoint and global status.", ConfigCategory.SYSTEM, hasSettings = false),
 		INTERFACE("Interface", "Accent color and animations of the Xclipsen screens.", ConfigCategory.SYSTEM),
 		IRC_BRIDGE("IRC Bridge", "IRC server, auth, polling, and message format.", ConfigCategory.SOCIAL, enabledGetter = { it.ircBridgeEnabled }, enabledSetter = { c, v -> c.ircBridgeEnabled = v }),
 		CHAT("Chat", "Client-side chat cleanup and message hiders.", ConfigCategory.SOCIAL, enabledGetter = { it.chatModuleEnabled }, enabledSetter = { c, v -> c.chatModuleEnabled = v }),
@@ -5276,7 +5265,6 @@ class XclipsenConfigScreen(
 		private const val SETTINGS_CONTENT_TOP = SETTINGS_HEADER_HEIGHT + XclipsenUiTokens.SPACING_MD
 		private const val SETTINGS_FOOTER_HEIGHT = 26
 		private const val SETTINGS_SCROLL_STEP = 18
-		private const val SETUP_POPUP_HEIGHT = 120
 		private const val IRC_POPUP_HEIGHT = 330
 		private const val CHAT_POPUP_HEIGHT = 145
 		private const val HIDEONLEAF_POPUP_HEIGHT = 505

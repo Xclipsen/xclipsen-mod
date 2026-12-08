@@ -114,7 +114,6 @@ class SettingsLayoutTest {
 		assertEquals(listOf("Start", "Behaviour", "Safety", "Display"), macro.groups.map { it.label })
 		assertFalse(assertNotNull(ModuleSettingsRegistry.of(ConfigSection.PICKAXE_COOLDOWN)).usesTabs)
 		assertNull(ModuleSettingsRegistry.of(ConfigSection.GUI_SCANNER), "modules without settings get no detail panel")
-		assertNull(ModuleSettingsRegistry.of(ConfigSection.SETUP), "Setup has nothing to change")
 	}
 
 	@Test
