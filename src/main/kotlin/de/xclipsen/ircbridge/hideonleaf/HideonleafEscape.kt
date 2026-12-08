@@ -432,22 +432,8 @@ internal object HideonleafEscape {
 				}
 			}
 			if (d >= WALK_MAX_CELLS) continue
-			for (ox in -1..1) {
-				for (oz in -1..1) {
-					if (ox == 0 && oz == 0) continue
-					val tx = nx + ox
-					val tz = nz + oz
-					// Same level, or one step down if the walk has not stepped down yet.
-					val ty = when {
-						walkable(cells, tx, ny, tz) -> ny
-						// The step down is walked without sneaking, so the cell it lands on must not border a drop.
-						ny == standY && passable(cells, tx, ny, tz) && walkable(cells, tx, ny - 1, tz) &&
-							HideonleafRays.edgeColumns(cells, tx, ny - 1, tz, WALK_EDGE_DEPTH, VOID_DEPTH) == 0 -> ny - 1
-						else -> continue
-					}
-					if (ox != 0 && oz != 0 && (!passable(cells, nx + ox, ny, nz) || !passable(cells, nx, ny, nz + oz))) continue
-					val next = BlockPos.asLong(tx, ty, tz)
-					if (next in depth || blocked.contains(next) || blocked.contains(BlockPos.offset(next, 0, 1, 0))) continue
+			walkSteps(cells, nx, ny, nz, standY, blocked) { next ->
+				if (next !in depth) {
 					depth[next] = d + 1
 					parent[next] = node
 					queue.add(next)
@@ -455,6 +441,102 @@ internal object HideonleafEscape {
 			}
 		}
 		return null
+	}
+
+	/**
+	 * The walk steps from cell ([nx], [ny], [nz]) of a walk that started at height [standY]: the 8 neighbours on the same
+	 * level, or one step down while the walk has not stepped down yet; diagonals only past two passable sides, never
+	 * into a shulker.
+	 */
+	private inline fun walkSteps(cells: WarpCells, nx: Int, ny: Int, nz: Int, standY: Int, blocked: LongOpenHashSet, visit: (Long) -> Unit) {
+		for (ox in -1..1) {
+			for (oz in -1..1) {
+				if (ox == 0 && oz == 0) continue
+				val tx = nx + ox
+				val tz = nz + oz
+				// Same level, or one step down if the walk has not stepped down yet.
+				val ty = when {
+					walkable(cells, tx, ny, tz) -> ny
+					// The step down is walked without sneaking, so the cell it lands on must not border a drop.
+					ny == standY && passable(cells, tx, ny, tz) && walkable(cells, tx, ny - 1, tz) &&
+						HideonleafRays.edgeColumns(cells, tx, ny - 1, tz, WALK_EDGE_DEPTH, VOID_DEPTH) == 0 -> ny - 1
+					else -> continue
+				}
+				if (ox != 0 && oz != 0 && (!passable(cells, nx + ox, ny, nz) || !passable(cells, nx, ny, nz + oz))) continue
+				val next = BlockPos.asLong(tx, ty, tz)
+				if (blocked.contains(next) || blocked.contains(BlockPos.offset(next, 0, 1, 0))) continue
+				visit(next)
+			}
+		}
+	}
+
+	/**
+	 * The walk off the open shell when no escape teleport exists from it (live 18:37 and 18:38 at the pit
+	 * [-596,112,-39]: the shell sits at the bottom of a 1×1 shaft walled by mushroom blocks whose only opening is a
+	 * corridor at the feet; every transmission went up the shaft or into a wall, every etherwarp aim was walled off, and
+	 * the bot fought bobbing on the shell and was hit). From the feet's column on the shell, at most
+	 * [SHELL_WALK_MAX_CELLS] cells (the steps of [walkPath]) to the stand that sees the shulker from
+	 * [MIN_LANDING_DISTANCE] or more: a good stand ([goodStand]) first, else the one nearest Click Distance, shorter walks
+	 * and stands without a drop beside them preferred. Returns the cells after the shell, the fight spot last, or null.
+	 */
+	fun shellWalk(cells: WarpCells, shulkerX: Double, shulkerY: Double, shulkerZ: Double, blocked: LongOpenHashSet): LongArray? {
+		val startX = floor(shulkerX).toInt()
+		val startY = floorY(shulkerY) + 1
+		val startZ = floor(shulkerZ).toInt()
+		val start = BlockPos.asLong(startX, startY, startZ)
+		val parent = HashMap<Long, Long>()
+		val depth = HashMap<Long, Int>()
+		val queue = ArrayDeque<Long>()
+		depth[start] = 0
+		queue.add(start)
+		var best = EtherwarpRays.NONE
+		var bestScore = Double.MAX_VALUE
+		while (queue.isNotEmpty()) {
+			val node = queue.removeFirst()
+			val d = depth.getValue(node)
+			if (node != start) {
+				val score = shellWalkScore(cells, node, shulkerX, shulkerY, shulkerZ, d)
+				if (score < bestScore) {
+					bestScore = score
+					best = node
+				}
+			}
+			if (d >= SHELL_WALK_MAX_CELLS) continue
+			walkSteps(cells, BlockPos.getX(node), BlockPos.getY(node), BlockPos.getZ(node), startY, blocked) { next ->
+				if (next !in depth && next != start) {
+					depth[next] = d + 1
+					parent[next] = node
+					queue.add(next)
+				}
+			}
+		}
+		if (best == EtherwarpRays.NONE) return null
+		val path = ArrayList<Long>()
+		var at = best
+		while (at != start) {
+			path.add(at)
+			at = parent.getValue(at)
+		}
+		path.reverse()
+		return path.toLongArray()
+	}
+
+	/** [shellWalk]'s score of the stand [cell] reached in [cells] steps (lower is better), or MAX_VALUE when it is none. */
+	private fun shellWalkScore(cells: WarpCells, cell: Long, shulkerX: Double, shulkerY: Double, shulkerZ: Double, steps: Int): Double {
+		val x = BlockPos.getX(cell)
+		val y = BlockPos.getY(cell)
+		val z = BlockPos.getZ(cell)
+		val dx = x + 0.5 - shulkerX
+		val dz = z + 0.5 - shulkerZ
+		val distance = sqrt(dx * dx + dz * dz)
+		if (distance < MIN_LANDING_DISTANCE || HideonleafRays.isSnagged(cells, x, y, z)) return Double.MAX_VALUE
+		val edges = HideonleafRays.edgeColumns(cells, x, y, z, WALK_EDGE_DEPTH, VOID_DEPTH)
+		if (edges == HideonleafRays.VOID_EDGE) return Double.MAX_VALUE
+		val eyeY = HideonleafRays.feetY(cells, x, y, z) + EtherwarpRays.STAND_EYE_HEIGHT
+		if (!HideonleafRays.lineOfSight(cells, x + 0.5, eyeY, z + 0.5, shulkerX, shulkerY, shulkerZ)) return Double.MAX_VALUE
+		val good = goodStand(cells, x, y, z, shulkerX, shulkerY, shulkerZ)
+		return (if (good) 0.0 else BAD_STAND_COST) + abs(distance - IDEAL_DISTANCE) + steps * SHELL_WALK_STEP_COST +
+			(if (edges != 0) EDGE_COST else 0.0)
 	}
 
 	/** A cell the body can pass through at feet level [y] (feet and head free); used for diagonal corners. */
@@ -1105,6 +1187,13 @@ internal object HideonleafEscape {
 	 * Click Distance.
 	 */
 	private const val WALK_MAX_CELLS = 3
+	/**
+	 * The walk off the shell ([shellWalk]) may go further than a walk after a landing: it is the only way out, and the
+	 * fight's left clicks run during it.
+	 */
+	private const val SHELL_WALK_MAX_CELLS = 6
+	/** [shellWalk]: every cell walked costs this much (a cell nearer Click Distance is worth about two more cells). */
+	private const val SHELL_WALK_STEP_COST = 0.5
 	/**
 	 * Longest walk after the landing, so the bot stands at its fight spot before the first bullet (being hit means
 	 * levitation): Galatea logs 2026-12-08 show the first bullet thrown [FIRST_BULLET_TICKS] after the shell starts
