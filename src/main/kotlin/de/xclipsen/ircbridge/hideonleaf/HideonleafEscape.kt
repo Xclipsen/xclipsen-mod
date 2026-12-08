@@ -989,8 +989,12 @@ internal object HideonleafEscape {
 	private const val WALK_MAX_CELLS = 6
 	/** A walk-path neighbour column whose floor lies deeper than this below the cell is a drop (step-down cells, fight spot). */
 	private const val WALK_EDGE_DEPTH = 1
-	private val WALK_GOAL_MIN: Double get() = HideonleafMacroOptions.fightDistance - 0.5
-	private val WALK_GOAL_MAX: Double get() = HideonleafMacroOptions.fightDistance + 0.5
+	/**
+	 * The walk goal spans Fight Distance ±0.5 and at least the former 5–6 blocks: a farther setting must not lose the
+	 * short walk out of a cramped spot (it then fell back to a LOW drop); the fight steps back farther from there.
+	 */
+	private val WALK_GOAL_MIN: Double get() = minOf(5.0, HideonleafMacroOptions.fightDistance - 0.5)
+	private val WALK_GOAL_MAX: Double get() = maxOf(6.0, HideonleafMacroOptions.fightDistance + 0.5)
 	private const val WALK_BASE_COST = 2.0
 	private const val WALK_COST = 1.0
 	private const val WALK_STEP_DOWN_COST = 1.0
