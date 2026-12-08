@@ -254,8 +254,8 @@ object SimSettings {
 	/** Hypixel since 2026-12-08 (reported): only a left click deflects; a right click does nothing. On: the old behaviour. */
 	val RIGHT_CLICK_DEFLECTS = bool("rightClickDeflects", Category.FIGHT, false, "A right-click deflects the bullet too (the behaviour before Hypixel's left-click change).")
 
-	/** Unknown on Hypixel: whether a left click on the shulker (not the bullet) deflects an incoming bullet in reach. */
-	val SHULKER_HIT_DEFLECTS = bool("shulkerHitDeflects", Category.FIGHT, false, "A left click on the shulker deflects an incoming bullet in click range (models Aim at Bullet off).")
+	/** Hypixel (la, 2026-12-08): a left click on the shulker deflects an incoming bullet in reach, it need not be followed. */
+	val SHULKER_HIT_DEFLECTS = bool("shulkerHitDeflects", Category.FIGHT, true, "A left click on the shulker deflects an incoming bullet in click range (models Follow Bullet off).")
 
 	/** Hypixel accepts a plain right-click while the bullet is near; the recorded deflects were 0.5–2.4 blocks from the eyes. */
 	val CLICK_RANGE = double("clickRange", Category.FIGHT, 3.0, 0.5, 16.0, "blocks", "A click deflects the bullet while it is this close to the eyes.")

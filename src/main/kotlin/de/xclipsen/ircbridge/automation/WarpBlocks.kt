@@ -51,6 +51,9 @@ import net.minecraft.world.level.block.piston.PistonHeadBlock
 import net.minecraft.world.level.block.state.BlockState
 import net.minecraft.world.level.block.state.properties.SlabType
 import net.minecraft.world.level.block.StairBlock
+import net.minecraft.world.level.block.SugarCaneBlock
+import net.minecraft.world.level.block.DoublePlantBlock
+import net.minecraft.world.level.block.BambooSaplingBlock
 import net.minecraft.world.level.block.StainedGlassPaneBlock
 import net.minecraft.world.level.block.SlabBlock
 import net.minecraft.world.level.block.IronBarsBlock
@@ -84,6 +87,11 @@ internal object WarpBlocks {
 	const val HARMFUL = 128
 	/** Unknown or unloaded cell; never stored in a section. */
 	const val UNKNOWN = 256
+	/**
+	 * No collision, but its outline catches the crosshair (sugar cane, tall grass and flowers, bamboo shoots): a left
+	 * click from a stand inside it hits the plant instead of the bullet or shulker.
+	 */
+	const val SNAG = 512
 	const val AIR = PASSABLE or ETHER_PASS
 	private const val MAX_IDS = 32_000
 	private const val SOLID_FALLBACK_ID = 1
@@ -148,6 +156,10 @@ internal object WarpBlocks {
 
 	fun info(state: BlockState): WarpBlockInfo = info(id(state))
 
+	/** Plants without collision whose outline catches the crosshair at head height ([SNAG]). */
+	private fun isSnag(block: net.minecraft.world.level.block.Block): Boolean =
+		block is SugarCaneBlock || block is DoublePlantBlock || block is BambooSaplingBlock
+
 	private fun classify(state: BlockState): WarpBlockInfo {
 		val block = state.block
 		val shape = try {
@@ -180,6 +192,7 @@ internal object WarpBlocks {
 			emptyCollision = empty,
 		)
 		if (isInteractable(block)) flags = flags or NO_TARGET
+		if (flags and PASSABLE != 0 && isSnag(block)) flags = flags or SNAG
 
 		// Real collision boxes: the 0.6×1.8 body test collides with carpets like the server's noBlockCollision does.
 		val boxes = when {

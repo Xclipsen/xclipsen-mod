@@ -4700,6 +4700,8 @@ object HideonleafBot {
 			}
 			if (!HideonleafRays.isStandable(cells, bx, feetY, bz)) return "no level floor at [$bx,$feetY,$bz]"
 			if ((cells.flags(bx, feetY, bz) or cells.flags(bx, feetY + 1, bz)) and WarpBlocks.WATER != 0) return "water at [$bx,$feetY,$bz]"
+			// Sugar cane or tall grass catches every left click from a stand inside it: the line must stay clear of it.
+			if (HideonleafRays.isSnagged(cells, bx, feetY, bz)) return "sugar cane or tall plant at [$bx,$feetY,$bz]"
 			along += FIGHT_LINE_STEP
 		}
 		return null
@@ -4762,7 +4764,7 @@ object HideonleafBot {
 	 * Holds the position (no planner, no teleports): swaps to hotbar slot 1 first and spams left clicks while a bullet
 	 * comes at us ([tickBulletAttack], 6–8 clicks a second). Hypixel now deflects a bullet only with a left click, and a
 	 * click near the shell no longer sends it through the shulker, so the fight stands close (Click Distance, default 2
-	 * blocks). With Aim at Bullet the camera follows the incoming bullet so the clicks land on it; otherwise it stays on
+	 * blocks). With Follow Bullet the camera follows the incoming bullet so the clicks land on it; otherwise it stays on
 	 * the shulker. A bullet of the shulker flying to a player closer to it is chased and clicked the same way
 	 * ([updateIntercept]). Leaves only on win, close (re-engage), skip or loss.
 	 */
@@ -4835,12 +4837,12 @@ object HideonleafBot {
 			reengage(current)
 			return
 		}
-		// The camera rests loosely on the shulker. With Aim at Bullet it follows an incoming bullet within
+		// The camera rests loosely on the shulker. With Follow Bullet it follows an incoming bullet within
 		// [FIGHT_AIM_BULLET_FROM] of the eyes directly (one tick ahead of its motion: the click goes out next tick with that
 		// tick's crosshair), so the left click lands on the bullet; a chase follows its bullet the same way. Without it the
 		// camera stays on the shulker and the clicks hit the shulker.
 		val shulkerRotation = EtherwarpRays.rotationTo(eye.x, eye.y, eye.z, current.centerX, current.centerY, current.centerZ)
-		val aimed = if (!HideonleafMacroOptions.aimAtBullet) null else (chase ?: incoming)?.takeIf {
+		val aimed = if (!HideonleafMacroOptions.followBullet) null else (chase ?: incoming)?.takeIf {
 			eye.distanceTo(it.boundingBox.center) <= FIGHT_AIM_BULLET_FROM || it === chase
 		}
 		watchedBulletId = aimed?.id ?: -1
@@ -6432,7 +6434,7 @@ object HideonleafBot {
 		}
 		return "fight=+${HideonleafDebug.tick - fightStartTick}t clicks=$fightClicks engagementClicks=${fightClicks - engagementStartClicks} " + stand +
 			"returns=$fightReturns reengages=$fightReengages " +
-			"aim=${if (HideonleafMacroOptions.aimAtBullet) "bullet" else "shulker"} " +
+			"aim=${if (HideonleafMacroOptions.followBullet) "bullet" else "shulker"} " +
 			"shulker=${current?.let { "${it.shulker.id}@${HideonleafDebug.xyz(it.centerX, it.centerY, it.centerZ)}" } ?: "-"} " +
 			"ping=${if (ping >= 0) "${ping}ms" else "n/a"} state=${state.name.lowercase(Locale.ROOT)}"
 	}
@@ -6996,7 +6998,7 @@ object HideonleafBot {
 	private const val FIGHT_SHADOW_REPLAN_TICKS = 10
 	/** The walk to beside them gives up (for this fight) when not there after this long (sneaking around a platform is slow). */
 	private const val FIGHT_SHADOW_MAX_WALK_TICKS = 240
-	/** With Aim at Bullet, the camera follows an incoming bullet from this close to the eyes on. */
+	/** With Follow Bullet, the camera follows an incoming bullet from this close to the eyes on. */
 	private const val FIGHT_AIM_BULLET_FROM = 5.0
 	/**
 	 * Left clicks are spammed while the bullet is within this of the eyes: the attack reach (3 blocks to its hitbox)

@@ -143,8 +143,8 @@ object AutoTest {
 	private const val JITTER_TICKS = 1
 	/** Macro variation for the run (`-Dxclipsen.autotest.variation=0..1`, e.g. 0 for the unvaried bot); unset keeps the default. */
 	private val VARIATION = System.getProperty("xclipsen.autotest.variation")?.toFloatOrNull()?.takeIf { !it.isNaN() }?.coerceIn(0.0f, 1.0f)
-	/** `-Dxclipsen.autotest.aimAtBullet=true|false`: Aim at Bullet for this run (default: the config's). */
-	private val AIM_AT_BULLET = System.getProperty("xclipsen.autotest.aimAtBullet")?.toBooleanStrictOrNull()
+	/** `-Dxclipsen.autotest.followBullet=true|false`: Follow Bullet for this run (default: the config's). */
+	private val FOLLOW_BULLET = System.getProperty("xclipsen.autotest.followBullet")?.toBooleanStrictOrNull()
 	/** `-Dxclipsen.autotest.clickDistance=<blocks>`: Click Distance for this run (default: the config's). */
 	private val CLICK_DISTANCE = System.getProperty("xclipsen.autotest.clickDistance")?.toDoubleOrNull()?.takeIf { it.isFinite() }
 
@@ -173,15 +173,15 @@ object AutoTest {
 		// The bot only runs with its module on; the shared run/ config may have it off (or be fresh), the test needs it on.
 		HideonleafMacroOptions.moduleEnabled = true
 		VARIATION?.let { HideonleafMacroOptions.variation = it }
-		AIM_AT_BULLET?.let {
-			HideonleafMacroOptions.aimAtBullet = it
-			XclipsenIrcBridgeClient.instance?.config()?.hideonleafMacroAimAtBullet = it
+		FOLLOW_BULLET?.let {
+			HideonleafMacroOptions.followBullet = it
+			XclipsenIrcBridgeClient.instance?.config()?.hideonleafMacroFollowBullet = it
 		}
 		CLICK_DISTANCE?.let {
 			HideonleafMacroOptions.clickDistance = HideonleafMacroOptions.clickDistanceOf(it)
 			XclipsenIrcBridgeClient.instance?.config()?.hideonleafMacroClickDistance = HideonleafMacroOptions.clickDistance
 		}
-		LOGGER.info("[AutoTest] Click Distance {}, Aim at Bullet {}", HideonleafMacroOptions.clickDistance, HideonleafMacroOptions.aimAtBullet)
+		LOGGER.info("[AutoTest] Click Distance {}, Follow Bullet {}", HideonleafMacroOptions.clickDistance, HideonleafMacroOptions.followBullet)
 		// A fresh run directory (scripts/sim-autotest.sh) has the modules off; enabled for this session only, not saved.
 		XclipsenIrcBridgeClient.instance?.config()?.let { config ->
 			if (!config.hideonleafHelperEnabled || !config.hideonleafMacroEnabled || !HideonleafMacroOptions.moduleEnabled) {
