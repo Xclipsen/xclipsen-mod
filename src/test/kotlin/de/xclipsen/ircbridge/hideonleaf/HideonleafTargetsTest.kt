@@ -75,4 +75,9 @@ class HideonleafTargetsTest {
 		assertNotEquals(newLobby.map { it.toList() }, learned.map { it.toList() })
 		assertSame(learned, HideonleafTargets.scoutCenters())
 	}
+
+	@Test
+	fun `spawn points on the Taurus island are dropped`() {
+		assertEquals(listOf("-592,95,83"), HideonleafTargets.normalize(listOf("-650,120,140", "-592,95,83")))
+	}
 }

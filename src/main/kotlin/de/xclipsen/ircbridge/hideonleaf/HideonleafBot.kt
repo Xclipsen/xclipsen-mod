@@ -1631,6 +1631,7 @@ object HideonleafBot {
 					!shulker.isAlive || shulker.isRemoved -> "gone"
 					shulker === exclude -> "current"
 					shulker.uuid in HideonleafTargets.doneShulkers -> "done"
+					HideonleafNoGoZones.contains(shulker.x, shulker.z) -> "no-go zone"
 					shulker === incumbent -> null
 					else -> HideonleafTargets.spotCooldown(spot, now)?.let { "cooldown: $it" }
 						?: otherPlayerAt(player, shulker)?.let { "player ${it.plainTextName} there" }
@@ -6672,7 +6673,7 @@ object HideonleafBot {
 	private fun learnSpawnPoints(config: de.xclipsen.ircbridge.BridgeConfig) {
 		val persistentConfig = if (isDevWorld()) null else config
 		for (shulker in ShulkerTracerRenderer.shulkers()) {
-			if (!shulker.isAlive || shulker.isRemoved) continue
+			if (!shulker.isAlive || shulker.isRemoved || HideonleafNoGoZones.contains(shulker.x, shulker.z)) continue
 			if (HideonleafTargets.learn(shulker.blockPosition(), persistentConfig)) {
 				LOGGER.info("Learned Hideonleaf spawn point {}", shulker.blockPosition().toShortString())
 			}

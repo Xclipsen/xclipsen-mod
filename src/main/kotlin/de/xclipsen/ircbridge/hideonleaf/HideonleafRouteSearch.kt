@@ -981,6 +981,7 @@ internal class HideonleafRouteSearch(
 
 	/** [HideonleafRays.settle] without boxing: the standing y after falling at most [MAX_TELEPORT_FALL], or [NO_SETTLE]. */
 	private fun settle(x: Int, y: Int, z: Int): Int {
+		if (HideonleafNoGoZones.contains(x, z)) return NO_SETTLE
 		var feetY = y
 		for (fall in 0..MAX_TELEPORT_FALL) {
 			val feet = cells.flags(x, feetY, z)
