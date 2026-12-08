@@ -32,7 +32,8 @@ XCLIPSEN_SIM_WORLD=hub XCLIPSEN_SIM_DUMP_TERRAIN=data/hub-terrain.hltd scripts/s
 Output goes to `build/sim-autotest/<label>/` (`client.log`, `gradle.log`, `report.txt`); screenshots land in
 `build/sim-autotest/run/screenshots/`. The first run of a world builds it from its terrain and saves it as the
 template (`build/sim-autotest/world-template` for Galatea, `world-template-hub` for the hub); later runs copy the
-template, `XCLIPSEN_SIM_FRESH_WORLD=1` builds it again.
+template, `XCLIPSEN_SIM_FRESH_WORLD=1` builds it again. `runTestmodAuto` also builds the core JAR; the script passes
+`-PskipUpload`, so a sim never uploads its build into the `privat` channel.
 
 | Variable | Gradle property | System property | Meaning |
 |---|---|---|---|

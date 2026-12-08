@@ -162,8 +162,9 @@ fi
 
 width="${window_size%x*}"
 height="${window_size#*x}"
+# runTestmodAuto builds the core JAR too: -PskipUpload keeps that test build out of the privat release channel.
 gradle_args=(
-	runTestmodAuto --console=plain
+	runTestmodAuto --console=plain -PskipUpload
 	"-PautotestSeconds=$seconds"
 	"-PautotestLatency=${XCLIPSEN_SIM_LATENCY:-3}"
 	"-PtestmodAutoRunDir=$run_dir"
