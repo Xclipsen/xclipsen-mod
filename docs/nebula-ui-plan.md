@@ -48,7 +48,7 @@ Status markers: `[ ]` pending, `[-]` in progress, `[x]` completed, `[!]` blocked
 ## Architecture
 
 - **Declarative settings model:** each module describes its settings as data.
-  - Kinds: `Toggle`, `Slider` (range, step, formatter), `Color`, `Sound` (id, volume, pitch), `Dropdown`, `Text`, `Keybind`, `Button` (action) and `Group`/tab.
+  - Kinds: `Toggle`, `Slider` (range, step, formatter), `Color`, `Sound` (id, volume, pitch), `Dropdown`, `Text`, `Number` (a text field with a parsed, range-checked whole number), `Keybind`, `Button` (action, optionally two-step with a confirm label), `ActionValue` (a live value with a click action), `CellGrid` (a grid of toggle cells) and `Group`/tab.
   - Each setting has getters and setters on the working-copy `BridgeConfig` and an optional `visibleWhen`/`enabledWhen` condition.
   - The settings live next to the module definitions, not in the screen.
 - **Layout:**
@@ -95,9 +95,9 @@ X..XXX..X   X.......X   X.......X   XXX...XXX   XXXXXXXXX
 
 - [x] 1. Foundation: Nebula tokens, rounded-rect and backdrop renderers, the icon atlas, the `Interface` module and its config fields, and the new category enum.
 - [-] 2. Settings model: setting kinds, layout engine, search index, and all modules migrated from `draw*Settings`/`*Bounds`/`handleSettingsClick`.
-  - Done: `settings/SettingsModel.kt` (kinds, `moduleSettings { group { … } }` DSL, `normalize` hook), `SettingsLayout.kt`, `SettingsSearchIndex.kt`, `ModuleSettingsRegistry.kt`, per-category files `SystemSettings`, `MiningSettings`, `GalateaSettings`, `VisualsSettings`.
-  - Migrated: Interface, Pickaxe Cooldown, Hideonleaf Macro (tabs), Waypoints and Custom ESP ("Open editor" buttons), and the modules without settings (Item Update Fix, GUI Scanner, Shizo Pack Compatibility, Silent Disconnect, Deployble).
-  - Pending: Setup, Status, IRC Bridge, Chat, Minigames, Hideonleaf Helper, Purple Terracotta, Foraging Cleanup, Floor Drop ESP, Duplico ESP, Hideyho ESP, Auto Sprint, Profiles, Mousemat, Pest Timer, Visitor Helper, Auto Set Spawn, Commissions, Mining Spread, Corpse ESP, Mineshaft AutoWarp, M5, Dungeon AutoKick, Door, Red Vignette, Slayer, Fire Freeze, Dailies, Experimentation, Auction House, Chimera Drop, Mob Model, Crosshair, Inventory Preview, Time Changer. Special rows still to model: the crosshair and plot cell grids, the Mob Model entity and variant search lists, Status info rows.
+  - Done: `settings/SettingsModel.kt` (kinds, `moduleSettings { group { … } }` DSL, `normalize` hook), `SettingsLayout.kt`, `SettingsSearchIndex.kt`, `ModuleSettingsRegistry.kt`, per-category files `SystemSettings`, `MiningSettings`, `GardenSettings`, `GalateaSettings`, `SafariSettings`, `DungeonSettings`, `VisualsSettings`.
+  - Migrated: Interface, Pickaxe Cooldown, Hideonleaf Macro (tabs), Waypoints and Custom ESP ("Open editor" buttons), the modules without settings (Item Update Fix, GUI Scanner, Shizo Pack Compatibility, Silent Disconnect, Deployble), and every module of the island categories: Commissions (tabs), Mining Spread, Corpse ESP, Mineshaft AutoWarp, Pest Timer (tabs), Visitor Helper, Mousemat (tabs), Auto Set Spawn, Hideonleaf Helper (tabs), Purple Terracotta, Foraging Cleanup, Floor Drop ESP, Duplico ESP, Hideyho ESP, M5, Dungeon AutoKick (tabs), Door, Red Vignette.
+  - Pending: Setup, Status, IRC Bridge, Chat, Minigames, Auto Sprint, Profiles, Slayer, Fire Freeze, Dailies, Experimentation, Auction House, Chimera Drop, Mob Model, Crosshair, Inventory Preview, Time Changer. Special rows still to model: the Mob Model entity and variant search lists, Status info rows. The crosshair grid can use `CellGridSetting`.
   - Account for PR #37 when migrating EXPERIMENTS (Profit Tracker HUD toggle, description); rebase if #37 merges first.
   - Temporary, remove in phase 6: the legacy placeholder ("Open legacy settings") in `ModuleSettingsRegistry`, which opens the classic `XclipsenConfigScreen` on the module through its `initialSection` parameter.
 - [-] 3. Nebula ClickGUI: sidebar, cards, detail column, sub-tabs, search with jump, small-window layout, keyboard focus, and animations.
@@ -123,3 +123,9 @@ X..XXX..X   X.......X   X.......X   XXX...XXX   XXXXXXXXX
   - Saving matches the classic screen: module switches save at once, everything else on close, after `adoptLiveRuntimeState` and each migrated module's `normalize`. Sub-screens (legacy settings, Waypoints, Custom ESP, HUD editor) save first and the screen reloads the config when it is shown again (`XclipsenConfigRefreshable`).
   - Deviation: the Pickaxe Cooldown "Alert" group is a caption instead of the old collapsible disclosure.
   - `./gradlew build` passes, including the new `SettingsLayoutTest` and `SettingsSearchIndexTest`. In-game checks (GUI scales 1–4, small windows, keyboard focus, pickers, animations) are pending and manual.
+- 2026-12-08, Phase 2 (island categories): Mining, Garden, Galatea, Safari and Dungeon are fully declarative; their classic-screen code stays until phase 6.
+  - New kinds: `NumberSetting` (a `TextSetting` with parser, range and the classic error messages; invalid edits turn red and keep the last valid value), `ActionValueSetting` (Auto Set Spawn heights), `CellGridSetting` (the plot picker, cells shrink to fit, keyboard cursor with Left/Right and Enter), and two-step `ButtonSetting`s (`confirmLabel`/`confirmPrompt`, Hideonleaf "Reset Total"). `XclipsenNebulaControls.drawCell` renders grid cells; `parseDurationSeconds` moved into the model and the classic screen uses it.
+  - Tabs: Commissions (General, Highlight, Advisor), Pest Timer (Timer, Alerts), Mousemat (Lock, Keybinds, Keys), Hideonleaf Helper (Glow, Tracer, Alert, Tracker), Dungeon AutoKick (Kick, Limits, Party Finder). Captions: Mining Spread, Visitor Helper, Auto Set Spawn.
+  - The global Safari ESP mode is one field shown in both Duplico ESP and Hideyho ESP ("Shared by Duplico ESP and Hideyho ESP.").
+  - Deviations: invalid text and number edits no longer block the whole save, they are just not stored; Commissions "Advisor Goal" and Door "Mode" are dropdowns instead of click-to-cycle rows; Dungeon AutoKick "Clear Cache" is a button; the floor list uses the shared dropdown popup.
+  - `./gradlew build` passes with the new `SettingsModelTest` and extended `SettingsLayoutTest`. In-game checks of these modules are pending and manual.

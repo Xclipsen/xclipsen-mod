@@ -1,0 +1,55 @@
+package de.xclipsen.ircbridge.settings
+
+import de.xclipsen.ircbridge.BridgeConfig
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertNull
+
+class SettingsModelTest {
+	@Test
+	fun `number settings store only parsed values in range`() {
+		var stored = 3_500L
+		val setting = NumberSetting(
+			"Warp Delay (ms)", 500L, 30_000L, { stored }, { _, value -> stored = value },
+			invalidMessage = "not a number", rangeMessage = "out of range",
+		)
+		val config = BridgeConfig()
+		assertEquals("3500", setting.get(config))
+		assertNull(setting.validate?.invoke(" 1,200 "))
+		setting.set(config, " 1,200 ")
+		assertEquals(1_200L, stored)
+		assertEquals("not a number", setting.validate?.invoke("12a"))
+		assertEquals("out of range", setting.validate?.invoke("400"))
+		setting.set(config, "400")
+		setting.set(config, "abc")
+		assertEquals(1_200L, stored, "invalid edits keep the last valid value")
+	}
+
+	@Test
+	fun `number settings use their parser and default messages`() {
+		var stored = 400L
+		val setting = NumberSetting("PB", 60L, 900L, { stored }, { _, value -> stored = value }, parse = { parseDurationSeconds(it)?.toLong() })
+		setting.set(BridgeConfig(), "5:30")
+		assertEquals(330L, stored)
+		assertEquals("PB must be a number.", setting.validate?.invoke("5:75"))
+		assertEquals("PB must be between 60 and 900.", setting.validate?.invoke("20:00"))
+	}
+
+	@Test
+	fun `durations parse seconds and m-ss`() {
+		assertEquals(90, parseDurationSeconds("90"))
+		assertEquals(90, parseDurationSeconds(" 1:30 "))
+		assertEquals(1_000, parseDurationSeconds("1_000"))
+		assertNull(parseDurationSeconds(""))
+		assertNull(parseDurationSeconds("-5"))
+		assertNull(parseDurationSeconds("1:60"))
+		assertNull(parseDurationSeconds("1:2:3"))
+	}
+
+	@Test
+	fun `whole numbers accept separators`() {
+		assertEquals(55_000L, parseWholeNumber("55,000"))
+		assertEquals(7L, parseWholeNumber(" 7 "))
+		assertNull(parseWholeNumber("7.5"))
+	}
+}

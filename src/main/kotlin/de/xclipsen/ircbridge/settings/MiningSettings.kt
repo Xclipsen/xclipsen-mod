@@ -1,5 +1,6 @@
 package de.xclipsen.ircbridge.settings
 
+import de.xclipsen.ircbridge.MineshaftAutoWarpFeature
 import de.xclipsen.ircbridge.PickaxeAbilityCooldownFeature
 import de.xclipsen.ircbridge.XclipsenConfigScreen.ConfigSection
 
@@ -36,5 +37,99 @@ internal object MiningSettings {
 		}
 	}
 
-	val modules: List<ModuleSettings> = listOf(pickaxeCooldown)
+	/** The Next Block Advisor's goal: true follows the commissions, false Mithril Powder. */
+	private val ADVISOR_GOALS = listOf(true, false)
+
+	private val commissionsHud: ConfigCondition = { it.commissionsHudEnabled }
+	private val commissionsHighlight: ConfigCondition = { it.commissionsHighlightEnabled }
+	private val miningSpreadAdvisor: ConfigCondition = { it.miningSpreadAdvisorEnabled }
+
+	private val commissions = moduleSettings(ConfigSection.COMMISSIONS) {
+		group("General") {
+			toggle("Commissions HUD", { it.commissionsHudEnabled }, { config, value -> config.commissionsHudEnabled = value })
+			toggle("Show Blocks Left", { it.commissionsHudShowLeft }, { config, value -> config.commissionsHudShowLeft = value }, enabledWhen = commissionsHud)
+			toggle("Hide Finished Commissions", { it.commissionsHudHideDone }, { config, value -> config.commissionsHudHideDone = value }, enabledWhen = commissionsHud)
+			toggle("Auto Claim (in /commissions)", { it.commissionsAutoClaimEnabled }, { config, value -> config.commissionsAutoClaimEnabled = value })
+		}
+		group("Highlight") {
+			toggle("Highlight Commission Blocks", { it.commissionsHighlightEnabled }, { config, value -> config.commissionsHighlightEnabled = value })
+			toggle("Highlight Mithril", { it.commissionsHighlightMithril }, { config, value -> config.commissionsHighlightMithril = value }, enabledWhen = commissionsHighlight)
+			toggle("Highlight Titanium", { it.commissionsHighlightTitanium }, { config, value -> config.commissionsHighlightTitanium = value }, enabledWhen = commissionsHighlight)
+			toggle("Visible Faces Only", { it.commissionsFaceOverlay }, { config, value -> config.commissionsFaceOverlay = value }, enabledWhen = commissionsHighlight)
+		}
+		group("Advisor") {
+			dropdown(
+				"Advisor Goal",
+				ADVISOR_GOALS,
+				{ followCommissions -> if (followCommissions) "Commissions" else "Powder" },
+				{ it.commissionsAdvisorEnabled },
+				{ config, value -> config.commissionsAdvisorEnabled = value },
+				description = "The Next Block Advisor's goal: finish the commissions that count here as fast as possible, or Mithril Powder.",
+			)
+			toggle("Wait For Titanium Clusters", { it.commissionsTitaniumWait }, { config, value -> config.commissionsTitaniumWait = value }, enabledWhen = { it.commissionsAdvisorEnabled })
+		}
+	}
+
+	private val miningSpread = moduleSettings(ConfigSection.MINING_SPREAD) {
+		group("Spread") {
+			toggle("Record Spreads", { it.miningSpreadRecordEnabled }, { config, value -> config.miningSpreadRecordEnabled = value })
+			toggle("Show Last Spread", { it.miningSpreadShowLastEnabled }, { config, value -> config.miningSpreadShowLastEnabled = value })
+			toggle("Likely Blocks Preview", { it.miningSpreadPreviewEnabled }, { config, value -> config.miningSpreadPreviewEnabled = value })
+		}
+		group("Advisor") {
+			toggle("Next Block Advisor", { it.miningSpreadAdvisorEnabled }, { config, value -> config.miningSpreadAdvisorEnabled = value })
+			toggle("Advisor Tracer", { it.miningSpreadAdvisorTracer }, { config, value -> config.miningSpreadAdvisorTracer = value }, enabledWhen = miningSpreadAdvisor)
+			toggle("Show Follow-up (Then)", { it.miningSpreadAdvisorFollowUp }, { config, value -> config.miningSpreadAdvisorFollowUp = value }, enabledWhen = miningSpreadAdvisor)
+			toggle("Advisor: Visible Faces Only", { it.miningSpreadAdvisorFaceOverlay }, { config, value -> config.miningSpreadAdvisorFaceOverlay = value }, enabledWhen = miningSpreadAdvisor)
+		}
+	}
+
+	private val corpseEsp = moduleSettings(ConfigSection.CORPSE_ESP) {
+		group {
+			toggle("Lapis ESP", { it.corpseEspLapisEnabled }, { config, value -> config.corpseEspLapisEnabled = value })
+			toggle("Tungsten ESP", { it.corpseEspTungstenEnabled }, { config, value -> config.corpseEspTungstenEnabled = value })
+			toggle("Umber ESP", { it.corpseEspUmberEnabled }, { config, value -> config.corpseEspUmberEnabled = value })
+			toggle("Vanguard ESP", { it.corpseEspVanguardEnabled }, { config, value -> config.corpseEspVanguardEnabled = value })
+		}
+	}
+
+	private val mineshaftAutoWarp = moduleSettings(ConfigSection.MINESHAFT_AUTOWARP) {
+		group {
+			text(
+				"Corpse Rule",
+				{ it.mineshaftAutoWarpCorpseRule },
+				{ config, value -> config.mineshaftAutoWarpCorpseRule = value.trim() },
+				placeholder = "lapis 2; vanguard 1",
+				validate = MineshaftAutoWarpFeature::validateCorpseRule,
+			)
+			number(
+				"Warp Delay (ms)", MIN_WARP_DELAY_MS, Long.MAX_VALUE,
+				{ it.mineshaftAutoWarpDelayMs }, { config, value -> config.mineshaftAutoWarpDelayMs = value },
+				placeholder = "3500",
+				invalidMessage = "Mineshaft AutoWarp delay must be a number.",
+				rangeMessage = "Mineshaft AutoWarp delay must be at least 500 ms.",
+				parse = ::parseTrimmedLong,
+			)
+			number(
+				"Warp Window (ms)", MIN_WARP_WINDOW_MS, MAX_WARP_WINDOW_MS,
+				{ it.mineshaftAutoWarpWindowMs }, { config, value -> config.mineshaftAutoWarpWindowMs = value },
+				placeholder = "55000",
+				invalidMessage = "Mineshaft AutoWarp window must be a number.",
+				rangeMessage = "Mineshaft AutoWarp window must be between 5000 and 60000 ms.",
+				parse = ::parseTrimmedLong,
+			)
+		}
+		normalize { config ->
+			config.mineshaftAutoWarpCorpseRule = config.mineshaftAutoWarpCorpseRule.trim()
+		}
+	}
+
+	val modules: List<ModuleSettings> = listOf(pickaxeCooldown, commissions, miningSpread, corpseEsp, mineshaftAutoWarp)
+
+	/** Like the classic ClickGUI's `text.trim().toLong()`: no separators. */
+	private fun parseTrimmedLong(raw: String): Long? = raw.trim().toLongOrNull()
+
+	private const val MIN_WARP_DELAY_MS = 500L
+	private const val MIN_WARP_WINDOW_MS = 5_000L
+	private const val MAX_WARP_WINDOW_MS = 60_000L
 }

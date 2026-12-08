@@ -3,6 +3,7 @@ package de.xclipsen.ircbridge
 import com.mojang.blaze3d.platform.InputConstants
 import de.xclipsen.ircbridge.hideonleaf.HideonleafBot
 import de.xclipsen.ircbridge.hideonleaf.HideonleafMacroOptions
+import de.xclipsen.ircbridge.settings.parseDurationSeconds
 import net.minecraft.client.input.MouseButtonEvent
 import net.minecraft.client.gui.Font
 import net.minecraft.client.gui.GuiGraphicsExtractor
@@ -3906,29 +3907,6 @@ class XclipsenConfigScreen internal constructor(
 			return null
 		}
 		return normalized.toLongOrNull()?.takeIf { it >= 0L }
-	}
-
-	private fun parseDurationSeconds(raw: String): Int? {
-		val normalized = raw.trim()
-			.replace(",", "")
-			.replace("_", "")
-		if (normalized.isBlank()) {
-			return null
-		}
-		if (!normalized.contains(':')) {
-			return normalized.toIntOrNull()?.takeIf { it >= 0 }
-		}
-
-		val parts = normalized.split(":")
-		if (parts.size != 2) {
-			return null
-		}
-		val minutes = parts[0].toIntOrNull() ?: return null
-		val seconds = parts[1].toIntOrNull() ?: return null
-		if (minutes < 0 || seconds !in 0..59) {
-			return null
-		}
-		return minutes * 60 + seconds
 	}
 
 	private fun normalizeMobModelEntityType(value: String): String? {

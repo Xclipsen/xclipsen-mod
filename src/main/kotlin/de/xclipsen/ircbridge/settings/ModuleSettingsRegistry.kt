@@ -11,7 +11,10 @@ import net.minecraft.client.Minecraft
  */
 internal object ModuleSettingsRegistry {
 	private val declared: Map<ConfigSection, ModuleSettings> =
-		(SystemSettings.modules + MiningSettings.modules + GalateaSettings.modules + VisualsSettings.modules).associateBy { it.section }
+		(
+			SystemSettings.modules + MiningSettings.modules + GardenSettings.modules + GalateaSettings.modules + SafariSettings.modules +
+				DungeonSettings.modules + VisualsSettings.modules
+		).associateBy { it.section }
 
 	private val legacy = HashMap<ConfigSection, ModuleSettings>()
 

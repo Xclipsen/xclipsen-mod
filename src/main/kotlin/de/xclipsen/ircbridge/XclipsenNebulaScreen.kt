@@ -2,7 +2,9 @@ package de.xclipsen.ircbridge
 
 import com.mojang.blaze3d.platform.InputConstants
 import de.xclipsen.ircbridge.XclipsenConfigScreen.ConfigSection
+import de.xclipsen.ircbridge.settings.ActionValueSetting
 import de.xclipsen.ircbridge.settings.ButtonSetting
+import de.xclipsen.ircbridge.settings.CellGridSetting
 import de.xclipsen.ircbridge.settings.ColorSetting
 import de.xclipsen.ircbridge.settings.DropdownSetting
 import de.xclipsen.ircbridge.settings.KeybindSetting
@@ -67,6 +69,10 @@ class XclipsenNebulaScreen(
 	private var dropdownRow: SettingsRow? = null
 	private var dragRow: SettingsRow? = null
 	private var captureRow: SettingsRow? = null
+	/** The two-step button waiting for its confirming click; any other click disarms it. */
+	private var armedButton: ButtonSetting? = null
+	/** The keyboard cursor cell of a focused [CellGridSetting] (Left/Right move it, Enter toggles it). */
+	private var gridCursor = 0
 	private val textBoxes = IdentityHashMap<TextSetting, EditBox>()
 	/** Trimmed row labels per laid-out row, cleared with every new layout. */
 	private val rowLabels = IdentityHashMap<SettingsRow, String>()
@@ -514,14 +520,83 @@ class XclipsenNebulaScreen(
 			}
 			is ButtonSetting -> {
 				XclipsenShapes.roundedFrame(context, left, top, right, bottom, XclipsenUiTokens.RADIUS_CONTROL, if (enabled) XclipsenUiTokens.NEBULA_BORDER_STRONG else XclipsenUiTokens.NEBULA_BORDER)
-				val text = label(row, setting.label, labelWidth)
+				val armed = setting === armedButton
+				val source = if (armed) setting.confirmLabel ?: setting.label else setting.label
+				if (row.cachedKey !== source) {
+					row.cachedKey = source
+					row.cachedText = XclipsenControlRenderer.trimToWidth(font, source, labelWidth)
+				}
+				val text = row.cachedText
 				val color = when {
 					!enabled -> XclipsenUiTokens.NEBULA_TEXT_DISABLED
-					setting.danger -> XclipsenUiTokens.TEXT_ERROR
+					setting.danger || armed -> XclipsenUiTokens.TEXT_ERROR
 					else -> labelColor
 				}
 				context.text(font, text, (left + right - font.width(text)) / 2, textY, color, false)
 			}
+			is ActionValueSetting -> {
+				val stamp = setting.stateKey(workingCopy)
+				if (row.cachedStamp != stamp || row.cachedKey !== setting) {
+					row.cachedStamp = stamp
+					row.cachedKey = setting
+					rowLabels[row] = XclipsenControlRenderer.trimToWidth(font, setting.label, labelWidth / 2)
+					row.cachedText = XclipsenControlRenderer.trimToWidth(font, setting.valueText(workingCopy), labelWidth - font.width(rowLabels[row].orEmpty()) - 6)
+				}
+				val selectedValue = enabled && setting.selected(workingCopy)
+				context.text(font, rowLabels[row] ?: setting.label, labelX, textY, labelColor, false)
+				context.text(font, row.cachedText, valueRight - font.width(row.cachedText), textY, if (selectedValue) accent.hover else valueColor, false)
+			}
+			is CellGridSetting -> drawCellGrid(context, accent, row, setting, left, top, right, mouseX, mouseY, enabled, labelColor, valueColor)
+		}
+	}
+
+	private fun drawCellGrid(
+		context: GuiGraphicsExtractor,
+		accent: XclipsenAccentPalette,
+		row: SettingsRow,
+		setting: CellGridSetting,
+		left: Int,
+		top: Int,
+		right: Int,
+		mouseX: Int,
+		mouseY: Int,
+		enabled: Boolean,
+		labelColor: Int,
+		valueColor: Int,
+	) {
+		val width = right - left
+		val labelX = left + ROW_PAD
+		val hintKey = setting.hintKey(workingCopy)
+		if (row.cachedStamp != hintKey || row.cachedKey !== setting) {
+			row.cachedStamp = hintKey
+			row.cachedKey = setting
+			rowLabels[row] = XclipsenControlRenderer.trimToWidth(font, setting.label, (width - ROW_PAD * 2) / 2)
+			row.cachedText = XclipsenControlRenderer.trimToWidth(font, setting.hint(workingCopy), width - ROW_PAD * 2 - font.width(rowLabels[row].orEmpty()) - 6)
+		}
+		context.text(font, rowLabels[row] ?: setting.label, labelX, top + 3, labelColor, false)
+		context.text(font, row.cachedText, right - ROW_PAD - font.width(row.cachedText), top + 3, valueColor, false)
+		val size = setting.cellSize(width)
+		val gridLeft = left + setting.gridLeft(width)
+		val gridTop = top + CellGridSetting.LABEL_HEIGHT
+		val hoveredCell = if (enabled && hoverTarget === row) setting.cellAt(mouseX - left, mouseY - top, width) else -1
+		val markedCell = setting.markedCell()
+		val cursorCell = if (minecraft.lastInputType.isKeyboard && row === focusedRow()) gridCursor else -1
+		for (index in 0 until setting.cellCount) {
+			val x = gridLeft + (index % setting.gridSize) * size
+			val y = gridTop + (index / setting.gridSize) * size
+			val active = setting.isActive(workingCopy, index)
+			val hovered = index == hoveredCell
+			XclipsenNebulaControls.drawCell(context, x, y, size, active, hovered, index == markedCell, enabled, accent)
+			val cellLabel = setting.cellLabels[index]
+			if (cellLabel != null) {
+				val color = when {
+					!enabled -> XclipsenUiTokens.NEBULA_TEXT_DISABLED
+					active || hovered -> XclipsenUiTokens.NEBULA_TEXT_PRIMARY
+					else -> XclipsenUiTokens.NEBULA_TEXT_MUTED
+				}
+				context.text(font, cellLabel, x + (size - font.width(cellLabel)) / 2 + 1, y + (size - font.lineHeight) / 2 + 1, color, false)
+			}
+			if (index == cursorCell) XclipsenNebulaControls.drawFocus(context, x, y, x + size - 1, y + size - 1, XclipsenUiTokens.RADIUS_CONTROL / 2, accent)
 		}
 	}
 
@@ -571,6 +646,7 @@ class XclipsenNebulaScreen(
 		}
 		if (handlePopupClick(click, mouseX, mouseY)) return true
 		val target = targetAt(mouseX, mouseY)
+		if (armedButton != null && (target as? SettingsRow)?.setting !== armedButton) armedButton = null
 		// A click elsewhere leaves a text field; a text row takes the focus back in activateRow.
 		if (target !== SEARCH_TARGET) setFocused(null)
 		when (target) {
@@ -741,6 +817,7 @@ class XclipsenNebulaScreen(
 
 	private fun activateRow(row: SettingsRow, click: MouseButtonEvent?, doubled: Boolean) {
 		val setting = row.setting ?: return
+		if (setting !== armedButton) armedButton = null
 		if (!setting.isEnabled(workingCopy)) return
 		when (setting) {
 			is ToggleSetting -> {
@@ -782,11 +859,35 @@ class XclipsenNebulaScreen(
 				setStatus("Press a key or mouse button. Esc cancels, Backspace unbinds.", false)
 			}
 			is ButtonSetting -> {
+				if (setting.confirmLabel != null && armedButton !== setting) {
+					armedButton = setting
+					setting.confirmPrompt?.let { setStatus(it, false) }
+					return
+				}
+				armedButton = null
 				currentModule()?.normalize(workingCopy)
 				setting.action(actions)
 			}
+			is ActionValueSetting -> {
+				currentModule()?.normalize(workingCopy)
+				setting.action(actions)
+				onValueChanged()
+			}
+			is CellGridSetting -> {
+				val cell = if (click != null) {
+					setting.cellAt(click.x().toInt() - (detailRectLeft() + PAD), click.y().toInt() - (detailBodyTop() + row.top - detailScroll), rowWidth())
+				} else {
+					gridCursor.coerceIn(0, setting.cellCount - 1)
+				}
+				if (cell < 0) return
+				setting.toggle(workingCopy, cell)
+				onValueChanged()
+			}
 		}
 	}
+
+	/** The width of a settings row, as the layout was built for. */
+	private fun rowWidth(): Int = winRight - PAD - SCROLLBAR_SPACE - (detailRectLeft() + PAD)
 
 	private fun <T> openDropdown(row: SettingsRow, setting: DropdownSetting<T>) {
 		closePopups()
@@ -918,6 +1019,10 @@ class XclipsenNebulaScreen(
 		when (setting) {
 			is SliderSetting -> setting.stepBy(workingCopy, direction)
 			is DropdownSetting<*> -> setting.cycle(workingCopy, direction)
+			is CellGridSetting -> {
+				gridCursor = Math.floorMod(gridCursor + direction, setting.cellCount)
+				return
+			}
 			else -> return
 		}
 		onValueChanged()
@@ -945,6 +1050,8 @@ class XclipsenNebulaScreen(
 			selected = section
 			tab = 0
 			detailScroll = 0
+			gridCursor = 0
+			armedButton = null
 			statusText = ""
 			refreshLayoutMask()
 		}
@@ -960,6 +1067,8 @@ class XclipsenNebulaScreen(
 		cancelCaptureSilently()
 		tab = index
 		detailScroll = 0
+		gridCursor = 0
+		armedButton = null
 	}
 
 	private fun jumpTo(section: ConfigSection, entry: SettingsSearchIndex.Entry) {
@@ -1148,7 +1257,7 @@ class XclipsenNebulaScreen(
 			return null
 		}
 		val left = detailRectLeft()
-		val width = winRight - PAD - SCROLLBAR_SPACE - (left + PAD)
+		val width = rowWidth()
 		val cached = layout
 		if (cached != null && cached.matches(module, tab, width, layoutMask)) return cached
 		val built = SettingsLayout.build(module, tab, width, workingCopy)

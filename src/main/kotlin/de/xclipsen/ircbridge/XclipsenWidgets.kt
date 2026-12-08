@@ -154,6 +154,29 @@ object XclipsenNebulaControls {
 		XclipsenShapes.roundedFrame(context, x, y, x + SWATCH_SIZE, y + SWATCH_SIZE, XclipsenUiTokens.RADIUS_CONTROL / 2, XclipsenUiTokens.NEBULA_BORDER_STRONG)
 	}
 
+	/**
+	 * One cell of a toggle grid at ([x], [y]), [size] wide with a 1px gap: active cells in the accent (the gradient while
+	 * hovered), [marked] cells outlined in the accent (e.g. the plot you stand in). Disabled grids are dimmed.
+	 */
+	fun drawCell(context: GuiGraphicsExtractor, x: Int, y: Int, size: Int, active: Boolean, hovered: Boolean, marked: Boolean, enabled: Boolean, accent: XclipsenAccentPalette) {
+		val right = x + size - 1
+		val bottom = y + size - 1
+		val radius = XclipsenUiTokens.RADIUS_CONTROL / 2
+		XclipsenShapes.roundedRect(context, x, y, right, bottom, radius, XclipsenUiTokens.NEBULA_INPUT)
+		when {
+			active && !enabled -> XclipsenShapes.roundedRect(context, x, y, right, bottom, radius, XclipsenUiTokens.NEBULA_BORDER_STRONG)
+			active && hovered -> XclipsenShapes.roundedRectGradient(context, x, y, right, bottom, radius, accent.hover, accent.hoverGradientEnd)
+			active -> XclipsenShapes.roundedRect(context, x, y, right, bottom, radius, accent.translucent)
+			hovered -> XclipsenShapes.roundedRect(context, x, y, right, bottom, radius, XclipsenUiTokens.NEBULA_CARD_HOVER)
+		}
+		val border = when {
+			marked && enabled -> accent.hover
+			marked -> XclipsenUiTokens.NEBULA_BORDER_STRONG
+			else -> XclipsenUiTokens.NEBULA_BORDER
+		}
+		XclipsenShapes.roundedFrame(context, x, y, right, bottom, radius, border)
+	}
+
 	/** The keyboard-focus ring around a control or row. */
 	fun drawFocus(context: GuiGraphicsExtractor, left: Int, top: Int, right: Int, bottom: Int, radius: Int, accent: XclipsenAccentPalette) {
 		XclipsenShapes.roundedFrame(context, left, top, right, bottom, radius, accent.focus)

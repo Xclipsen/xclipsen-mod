@@ -1,6 +1,7 @@
 package de.xclipsen.ircbridge.settings
 
 import de.xclipsen.ircbridge.BridgeConfig
+import de.xclipsen.ircbridge.ConfigCategory
 import de.xclipsen.ircbridge.XclipsenConfigScreen.ConfigSection
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -115,5 +116,36 @@ class SettingsLayoutTest {
 		assertFalse(assertNotNull(ModuleSettingsRegistry.of(ConfigSection.INTERFACE)).legacy)
 		assertTrue(assertNotNull(ModuleSettingsRegistry.of(ConfigSection.SLAYER)).legacy)
 		assertNull(ModuleSettingsRegistry.of(ConfigSection.GUI_SCANNER), "modules without settings get no detail panel")
+	}
+
+	@Test
+	fun `the island categories are fully migrated`() {
+		val island = setOf(ConfigCategory.MINING, ConfigCategory.GARDEN, ConfigCategory.GALATEA, ConfigCategory.SAFARI, ConfigCategory.DUNGEON)
+		for (section in ConfigSection.entries.filter { it.category in island }) {
+			assertTrue(ModuleSettingsRegistry.isMigrated(section), "${section.name} is migrated")
+			assertFalse(ModuleSettingsRegistry.of(section)?.legacy ?: false, "${section.name} has no legacy placeholder")
+		}
+		val autoKick = assertNotNull(ModuleSettingsRegistry.of(ConfigSection.DUNGEON_AUTOKICK))
+		assertEquals(listOf("Kick", "Limits", "Party Finder"), autoKick.groups.map { it.label })
+		assertTrue(autoKick.usesTabs)
+		assertTrue(assertNotNull(ModuleSettingsRegistry.of(ConfigSection.HIDEONLEAF_HELPER)).usesTabs)
+		assertFalse(assertNotNull(ModuleSettingsRegistry.of(ConfigSection.MINING_SPREAD)).usesTabs)
+	}
+
+	@Test
+	fun `cell grids size their row from the cell size that fits`() {
+		val grid = CellGridSetting("Plots", 5, 22, { it.toString() }, { _, _ -> false }, { _, _ -> })
+		val module = moduleSettings(ConfigSection.CHAT) { group { cellGrid("Plots", 5, 22, { it.toString() }, { _, _ -> false }, { _, _ -> }) } }
+		assertEquals(CellGridSetting.LABEL_HEIGHT + 5 * 22 + CellGridSetting.GRID_PAD, SettingsLayout.build(module, 0, 200, BridgeConfig()).rows.single().height)
+		assertEquals(18, grid.cellSize(102), "narrow rows shrink the cells to fit")
+		assertEquals(CellGridSetting.MIN_CELL_SIZE, grid.cellSize(10))
+		assertEquals("24", grid.cellLabels[24])
+		val left = grid.gridLeft(200)
+		assertEquals((200 - 110) / 2, left)
+		assertEquals(0, grid.cellAt(left, CellGridSetting.LABEL_HEIGHT, 200))
+		assertEquals(7, grid.cellAt(left + 2 * 22 + 1, CellGridSetting.LABEL_HEIGHT + 22 + 1, 200))
+		assertEquals(-1, grid.cellAt(left - 1, CellGridSetting.LABEL_HEIGHT, 200), "left of the grid")
+		assertEquals(-1, grid.cellAt(left, CellGridSetting.LABEL_HEIGHT - 1, 200), "on the label line")
+		assertEquals(-1, grid.cellAt(left + 5 * 22, CellGridSetting.LABEL_HEIGHT, 200), "right of the grid")
 	}
 }

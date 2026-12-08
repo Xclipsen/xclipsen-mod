@@ -21,6 +21,7 @@ class SettingsRow internal constructor(
 
 	var cachedValue: Double = Double.NaN
 	var cachedKey: Any? = null
+	var cachedStamp: Long = Long.MIN_VALUE
 	var cachedText: String = ""
 }
 
@@ -72,7 +73,7 @@ internal class SettingsLayout private constructor(
 				if (visible.isEmpty()) continue
 				if (!module.usesTabs && group.label.isNotBlank()) add(null, group.label, CAPTION_HEIGHT)
 				for (setting in visible) {
-					add(setting, null, heightOf(setting))
+					add(setting, null, heightOf(setting, width))
 					if (setting is SoundSetting) {
 						add(setting.volume, null, SLIDER_HEIGHT)
 						add(setting.pitch, null, SLIDER_HEIGHT)
@@ -82,9 +83,10 @@ internal class SettingsLayout private constructor(
 			return SettingsLayout(module, tab, width, visibilityMask(module, config), rows, y)
 		}
 
-		fun heightOf(setting: Setting): Int = when (setting) {
+		fun heightOf(setting: Setting, width: Int): Int = when (setting) {
 			is SliderSetting -> SLIDER_HEIGHT
 			is TextSetting -> TEXT_HEIGHT
+			is CellGridSetting -> setting.height(width)
 			else -> ROW_HEIGHT
 		}
 

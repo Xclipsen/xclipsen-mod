@@ -138,7 +138,7 @@ class DropdownSetting<T>(
  * A text field. Every edit that passes [validate] (null = valid, otherwise the error shown) is written through [set];
  * trimming and defaults for blank values belong into the module's normalize step, as in the classic ClickGUI.
  */
-class TextSetting(
+open class TextSetting(
 	label: String,
 	val get: (BridgeConfig) -> String,
 	val set: (BridgeConfig, String) -> Unit,
@@ -153,6 +153,45 @@ class TextSetting(
 		const val DEFAULT_MAX_LENGTH = 512
 	}
 }
+
+/**
+ * A whole number typed into a text field, e.g. a delay in milliseconds. The field shows [format] of the stored value;
+ * an edit that [parse]s to a value in [min]..[max] is stored, anything else is shown as [invalidMessage] (not a
+ * number) or [rangeMessage] (out of range) and keeps the last valid value.
+ */
+class NumberSetting(
+	label: String,
+	val min: Long,
+	val max: Long,
+	val getValue: (BridgeConfig) -> Long,
+	val setValue: (BridgeConfig, Long) -> Unit,
+	val parse: (String) -> Long? = ::parseWholeNumber,
+	val format: (Long) -> String = Long::toString,
+	invalidMessage: String = "$label must be a number.",
+	rangeMessage: String = "$label must be between $min and $max.",
+	placeholder: String = "",
+	maxLength: Int = DEFAULT_MAX_LENGTH,
+	description: String? = null,
+	visibleWhen: ConfigCondition? = null,
+	enabledWhen: ConfigCondition? = null,
+) : TextSetting(
+	label,
+	{ format(getValue(it)) },
+	{ config, text -> parse(text)?.takeIf { it in min..max }?.let { setValue(config, it) } },
+	placeholder,
+	maxLength,
+	{ text ->
+		val value = parse(text)
+		when {
+			value == null -> invalidMessage
+			value !in min..max -> rangeMessage
+			else -> null
+		}
+	},
+	description,
+	visibleWhen,
+	enabledWhen,
+)
 
 /**
  * A key binding captured from the next key or mouse button. [fromKey] turns the pressed key into the stored name (null
@@ -170,7 +209,12 @@ class KeybindSetting(
 	enabledWhen: ConfigCondition? = null,
 ) : Setting(label, description, visibleWhen, enabledWhen)
 
-/** A push button, e.g. a preview or an "Open editor" that opens a sub-screen through [SettingsActionContext]. */
+/**
+ * A push button, e.g. a preview or an "Open editor" that opens a sub-screen through [SettingsActionContext]. With a
+ * [confirmLabel] the button is two-step, for irreversible actions: the first click arms it (it then reads
+ * [confirmLabel] in the danger colour and [confirmPrompt] is shown), a second click runs [action], and any other click
+ * disarms it.
+ */
 class ButtonSetting(
 	label: String,
 	val danger: Boolean = false,
@@ -178,7 +222,71 @@ class ButtonSetting(
 	description: String? = null,
 	visibleWhen: ConfigCondition? = null,
 	enabledWhen: ConfigCondition? = null,
+	val confirmLabel: String? = null,
+	val confirmPrompt: String? = null,
 ) : Setting(label, description, visibleWhen, enabledWhen)
+
+/**
+ * A row that shows a live value and runs [action] when clicked, e.g. "Height 1: Off (click: Y 72)". [valueText] is
+ * formatted only when [stateKey] changes, so the key must cover everything the text depends on; [selected] marks the
+ * value as set.
+ */
+class ActionValueSetting(
+	label: String,
+	val stateKey: (BridgeConfig) -> Long,
+	val valueText: (BridgeConfig) -> String,
+	val selected: ConfigCondition,
+	val action: (SettingsActionContext) -> Unit,
+	description: String? = null,
+	visibleWhen: ConfigCondition? = null,
+	enabledWhen: ConfigCondition? = null,
+) : Setting(label, description, visibleWhen, enabledWhen)
+
+/**
+ * A square grid of toggle cells, e.g. the Garden plot picker. Cells are addressed by index (`row * gridSize + column`);
+ * their labels are computed once. [markedCell] returns the outlined cell (or -1) and runs once per frame, [hint] (shown
+ * beside the label) is formatted only when [hintKey] changes. Cells shrink below [maxCellSize] to fit narrow rows.
+ */
+class CellGridSetting(
+	label: String,
+	val gridSize: Int,
+	val maxCellSize: Int,
+	cellLabel: (index: Int) -> String?,
+	val isActive: (BridgeConfig, Int) -> Boolean,
+	val toggle: (BridgeConfig, Int) -> Unit,
+	val markedCell: () -> Int = { -1 },
+	val hintKey: (BridgeConfig) -> Long = { 0L },
+	val hint: (BridgeConfig) -> String = { "" },
+	description: String? = null,
+	visibleWhen: ConfigCondition? = null,
+	enabledWhen: ConfigCondition? = null,
+) : Setting(label, description, visibleWhen, enabledWhen) {
+	val cellCount: Int = gridSize * gridSize
+	val cellLabels: Array<String?> = Array(cellCount, cellLabel)
+
+	/** The cell size in a row of [width]: [maxCellSize], or less so the grid fits with its padding. */
+	fun cellSize(width: Int): Int = ((width - GRID_PAD * 2) / gridSize).coerceIn(MIN_CELL_SIZE, maxCellSize)
+
+	/** The row height: the label line, the grid and a bottom padding. */
+	fun height(width: Int): Int = LABEL_HEIGHT + gridSize * cellSize(width) + GRID_PAD
+
+	/** The grid's left edge relative to the row (the grid is centred). */
+	fun gridLeft(width: Int): Int = (width - gridSize * cellSize(width)) / 2
+
+	/** The cell at ([x], [y]) relative to the row's top-left corner, or -1 outside the cells. */
+	fun cellAt(x: Int, y: Int, width: Int): Int {
+		val size = cellSize(width)
+		val column = Math.floorDiv(x - gridLeft(width), size)
+		val row = Math.floorDiv(y - LABEL_HEIGHT, size)
+		return if (row in 0 until gridSize && column in 0 until gridSize) row * gridSize + column else -1
+	}
+
+	companion object {
+		const val LABEL_HEIGHT = 16
+		const val GRID_PAD = 6
+		const val MIN_CELL_SIZE = 8
+	}
+}
 
 /** What a [ButtonSetting] may do; implemented by the ClickGUI screen. */
 interface SettingsActionContext {
@@ -230,6 +338,22 @@ internal class ModuleSettings(
 }
 
 fun formatTwoDecimals(value: Double): String = String.format(Locale.ROOT, "%.2f", value)
+
+/** A whole number with optional `,` or `_` separators, e.g. `3,500`; null when the text is not one. */
+fun parseWholeNumber(raw: String): Long? = raw.trim().replace(",", "").replace("_", "").toLongOrNull()
+
+/** Seconds typed as `90` or `1:30` (with optional `,`/`_` separators); null when the text is neither. */
+fun parseDurationSeconds(raw: String): Int? {
+	val normalized = raw.trim().replace(",", "").replace("_", "")
+	if (normalized.isBlank()) return null
+	if (!normalized.contains(':')) return normalized.toIntOrNull()?.takeIf { it >= 0 }
+	val parts = normalized.split(":")
+	if (parts.size != 2) return null
+	val minutes = parts[0].toIntOrNull() ?: return null
+	val seconds = parts[1].toIntOrNull() ?: return null
+	if (minutes < 0 || seconds !in 0..59) return null
+	return minutes * 60 + seconds
+}
 
 /** Declares a module's settings: `moduleSettings(section) { group("Alert") { toggle(...) } }`. */
 internal fun moduleSettings(section: ConfigSection, build: ModuleSettingsBuilder.() -> Unit): ModuleSettings =
@@ -369,14 +493,67 @@ class SettingGroupBuilder internal constructor() {
 		settings += KeybindSetting(label, get, set, displayName, fromKey, unboundValue, description, visibleWhen, enabledWhen)
 	}
 
+	fun number(
+		label: String,
+		min: Long,
+		max: Long,
+		get: (BridgeConfig) -> Long,
+		set: (BridgeConfig, Long) -> Unit,
+		placeholder: String = "",
+		invalidMessage: String = "$label must be a number.",
+		rangeMessage: String = "$label must be between $min and $max.",
+		parse: (String) -> Long? = ::parseWholeNumber,
+		format: (Long) -> String = Long::toString,
+		description: String? = null,
+		visibleWhen: ConfigCondition? = null,
+		enabledWhen: ConfigCondition? = null,
+	) {
+		settings += NumberSetting(
+			label, min, max, get, set, parse, format, invalidMessage, rangeMessage, placeholder,
+			description = description, visibleWhen = visibleWhen, enabledWhen = enabledWhen,
+		)
+	}
+
 	fun button(
 		label: String,
 		danger: Boolean = false,
 		description: String? = null,
 		visibleWhen: ConfigCondition? = null,
 		enabledWhen: ConfigCondition? = null,
+		confirmLabel: String? = null,
+		confirmPrompt: String? = null,
 		action: (SettingsActionContext) -> Unit,
 	) {
-		settings += ButtonSetting(label, danger, action, description, visibleWhen, enabledWhen)
+		settings += ButtonSetting(label, danger, action, description, visibleWhen, enabledWhen, confirmLabel, confirmPrompt)
+	}
+
+	fun actionValue(
+		label: String,
+		stateKey: (BridgeConfig) -> Long,
+		valueText: (BridgeConfig) -> String,
+		selected: ConfigCondition,
+		description: String? = null,
+		visibleWhen: ConfigCondition? = null,
+		enabledWhen: ConfigCondition? = null,
+		action: (SettingsActionContext) -> Unit,
+	) {
+		settings += ActionValueSetting(label, stateKey, valueText, selected, action, description, visibleWhen, enabledWhen)
+	}
+
+	fun cellGrid(
+		label: String,
+		gridSize: Int,
+		maxCellSize: Int,
+		cellLabel: (index: Int) -> String?,
+		isActive: (BridgeConfig, Int) -> Boolean,
+		toggle: (BridgeConfig, Int) -> Unit,
+		markedCell: () -> Int = { -1 },
+		hintKey: (BridgeConfig) -> Long = { 0L },
+		hint: (BridgeConfig) -> String = { "" },
+		description: String? = null,
+		visibleWhen: ConfigCondition? = null,
+		enabledWhen: ConfigCondition? = null,
+	) {
+		settings += CellGridSetting(label, gridSize, maxCellSize, cellLabel, isActive, toggle, markedCell, hintKey, hint, description, visibleWhen, enabledWhen)
 	}
 }
