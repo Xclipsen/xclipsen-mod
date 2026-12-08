@@ -22,6 +22,8 @@ grows with the implementation; nothing here is final until la has tested it in g
 | 11 | Reuse | The Hideonleaf macro's pathfinder, failsafes, warp/lobby hop, price refresher and profit tracker are generalized and shared instead of copied. |
 | 12 | Tests | Unit tests (matching, target choice, slot/item, click timing, stats); simulation in the Hub with Crypt and Golden Ghouls and pathfinder legs across the island; then a build in the `privat` channel. |
 | 13 | Preset | A test template "Hub Crypt": the spot below plus the Ghoul mob list, created by a button/command and freely editable afterwards. |
+| 14 | AOTV shortcuts | With an AOTV/AOTE in the hotbar the bot teleports wherever it saves time: instant transmission, and etherwarp when merged, on the way to the spot, to far targets inside the area and between its levels (option "Teleport Shortcuts", on; inside the area only beyond a minimum distance, default 10 blocks; mana reserve option for ability weapons). The planner decides by time; without an AOTV the bot walks. |
+| 15 | Performance | No noticeable FPS cost and no periodic frame-time spikes; see [Performance](#performance). |
 
 Only genuine inputs: key presses through the existing KeyMapping overrides (`AutomationInput`, the movement input of the
 travel layer) and the camera through `HumanRotation`; no extra or unusual packets. The farm bot never runs together
@@ -85,11 +87,30 @@ The simulation drives the bot through `SpotFarmBot.start(client): String?` (null
 | `[SpotFarm] KILL <label> at <x,y,z> after <ms> ms, <hits> hits` | kill counted |
 | `[SpotFarm] STOP <reason>` | bot stopped |
 | `[AutoTest] LEG <i>/<n> <from> -> <to>: <ARRIVED or FAILED reason> in <ticks> ticks, <teleports> teleports, <falls> falls` | travel test leg |
+| `[AutoTest] PERF ticks=<n> tickMs p50=<x> p99=<x> max=<x> over50=<n> frames=<n> frameMs p50=<x> p99=<x>` | client tick and frame times of a sim scenario |
+| `PLAN#<id> complete/partial hops=<n> ms=<ms> expanded=<n> …` (debug) | one route search of the travel layer, as in the Hideonleaf bot |
+
+## Performance
+
+The bot must not cost noticeable FPS or cause periodic frame-time spikes (AGENTS.md, Code Style):
+
+- Route searches run on the travel layer's single bounded background thread with a time budget (250 ms for long
+  ways, less for short moves inside the area) against the shared incremental world snapshot. Both bots share the
+  thread and the snapshot.
+- `goTo` is cheap to repeat for a moving target: a running plan is kept while the goal stays within the arrival
+  radius, at most one search is in flight and re-plans are throttled.
+- Close targets (about 5 blocks, straight line) are chased directly, without a search.
+- Mobs are scanned every 4–5 ticks, only inside the spot's boxes plus a margin, with the nametag association shared
+  with Custom ESP; match results are cached per entity.
+- Render and HUD callbacks only draw cached values; prices and stats are fetched off the client thread.
+- The simulation measures it: search times from the `PLAN#` lines (p50/p95/max) and client tick and frame times from
+  the `[AutoTest] PERF` line.
 
 ## Testing
 
 - Unit tests (`src/test`): mob matching (name, type, armor), target choice, spots, slot and item checks, click timing,
-  loot parsing and stats.
+  teleport gating, loot parsing and stats.
 - Simulation: `XCLIPSEN_SIM_WORLD=hub scripts/sim-autotest.sh` with the farm and travel scenarios (see
-  `docs/testing.md`).
+  `docs/testing.md`). Every Hub travel leg runs once with teleports and once walking only, to show what the AOTV
+  shortcuts save; the report adds search, tick and frame times.
 - In game: la tests everything after the automated tests, from the `privat` channel.
