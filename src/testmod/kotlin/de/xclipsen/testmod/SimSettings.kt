@@ -394,7 +394,7 @@ object SimSettings {
 	val MOBS = bool("mobs", Category.MOBS, true, "Spawn Crypt and Golden Ghouls in the hub world's Graveyard crypts.")
 
 	/** Sim value: most Crypt Ghouls alive at once; each crypt spot (HubMap.CRYPT_GHOUL_SPOTS) holds at most one. */
-	val CRYPT_GHOUL_CAP = int("cryptGhoulCap", Category.MOBS, 8, 0, 12, "", "Most Crypt Ghouls alive at once (one per spot, 12 spots).")
+	val CRYPT_GHOUL_CAP = int("cryptGhoulCap", Category.MOBS, 10, 0, 17, "", "Most Crypt Ghouls alive at once (one per spot, 17 spots).")
 
 	/** Sim value: Hypixel refills the crypts within seconds. */
 	val CRYPT_GHOUL_RESPAWN_DELAY = int("cryptGhoulRespawnDelay", Category.MOBS, 100, 0, 12_000, "ticks", "Ticks until a dead Crypt Ghoul's spot can spawn again.")

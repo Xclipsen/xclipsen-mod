@@ -12,7 +12,8 @@ import org.slf4j.LoggerFactory
 
 /**
  * Unattended bot run for `./gradlew runTestmodAuto`: once the test world is loaded it gives the kit, starts the bot of
- * the run's scenario ([AutoTestScenario], `-Dxclipsen.autotest.mode=hideonleaf|spotfarm|travel`, default hideonleaf),
+ * the run's scenario ([AutoTestScenario], `-Dxclipsen.autotest.mode=hideonleaf|spotfarm|travel`, default hideonleaf on
+ * Galatea and spotfarm in the hub),
  * takes a screenshot every [SCREENSHOT_INTERVAL_TICKS] and closes the game after the configured number of seconds
  * (`-Dxclipsen.autotest=<seconds>`) or when the scenario is complete. Everything else is read from latest.log afterwards.
  */
@@ -22,7 +23,7 @@ object AutoTest {
 	private const val PROPERTY = "xclipsen.autotest"
 	private const val SETTLE_TICKS = 60
 	private const val KIT_TO_START_TICKS = 40
-	private const val SCREENSHOT_INTERVAL_TICKS = 300
+	const val SCREENSHOT_INTERVAL_TICKS = 300
 	private const val RESTART_DELAY_TICKS = 100
 	private const val MAX_SECONDS = 1800
 

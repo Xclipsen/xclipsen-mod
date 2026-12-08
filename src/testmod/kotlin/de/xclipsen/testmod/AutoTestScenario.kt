@@ -7,6 +7,8 @@ import de.xclipsen.ircbridge.hideonleaf.HideonleafMacroOptions
 import de.xclipsen.ircbridge.hideonleaf.HideonleafRunStats
 import de.xclipsen.ircbridge.hideonleaf.HideonleafStopCause
 import net.minecraft.client.Minecraft
+import net.minecraft.commands.arguments.EntityAnchorArgument
+import net.minecraft.world.entity.monster.zombie.Zombie
 import org.slf4j.LoggerFactory
 import java.util.Locale
 
@@ -52,8 +54,10 @@ object AutoTestScenarios {
 
 	val all: List<AutoTestScenario> = listOf(HideonleafScenario, SpotFarmScenario, TravelScenario)
 
+	/** The scenario [id]; without one the first scenario of the selected world (Galatea: hideonleaf, hub: spotfarm). */
 	fun byId(id: String?): AutoTestScenario? {
-		val wanted = id?.trim()?.lowercase(Locale.ROOT)?.takeIf { it.isNotEmpty() } ?: DEFAULT
+		val wanted = id?.trim()?.lowercase(Locale.ROOT)?.takeIf { it.isNotEmpty() }
+			?: return all.firstOrNull { it.world == TestWorld.selected }
 		return all.firstOrNull { it.id == wanted }
 	}
 }
@@ -114,7 +118,8 @@ object HideonleafScenario : AutoTestScenario {
  * The Spot Farming bot in the hub's Graveyard crypts against the sim's Crypt and Golden Ghouls ([MobSimulation]).
  * The bot itself logs `[SpotFarm]` lines (STATE, TARGET, KILL, STOP); this scenario adds the sim's view: ghoul kills,
  * the purse and the bot's running time. Without the bot ([AutoTestHooks.farmBot]) the run only watches the sim until
- * the time is up (spawns, nametags and screenshots still come out).
+ * the time is up: spawns, nametags and screenshots still come out, and the camera turns to the nearest ghoul right
+ * before each screenshot.
  */
 object SpotFarmScenario : AutoTestScenario {
 	private val LOGGER = LoggerFactory.getLogger("xclipsen_testmod/autotest")
@@ -169,7 +174,19 @@ object SpotFarmScenario : AutoTestScenario {
 
 	override fun tick(client: Minecraft, runTicks: Int) {
 		if (isRunning) botTicks++
+		if (bot == null && (runTicks + 1) % AutoTest.SCREENSHOT_INTERVAL_TICKS == 0) lookAtNearestGhoul(client)
 	}
+
+	private fun lookAtNearestGhoul(client: Minecraft) {
+		val player = client.player ?: return
+		val ghoul = client.level?.entitiesForRendering()?.asSequence()
+			?.filterIsInstance<Zombie>()
+			?.filter { it.isAlive && it.distanceToSqr(player) in 4.0..LOOK_RANGE * LOOK_RANGE }
+			?.minByOrNull { it.distanceToSqr(player) } ?: return
+		player.lookAt(EntityAnchorArgument.Anchor.EYES, ghoul.getEyePosition())
+	}
+
+	private const val LOOK_RANGE = 32.0
 
 	override fun stop(reason: String) {
 		val farmBot = bot ?: return

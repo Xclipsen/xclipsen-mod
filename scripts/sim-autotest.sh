@@ -7,7 +7,7 @@
 # Environment (all optional):
 #   XCLIPSEN_SIM_LABEL          name of the run; output in build/sim-autotest/<label>/ (default: sim-<unix time>)
 #   XCLIPSEN_SIM_WORLD          test world: galatea (default) or hub
-#   XCLIPSEN_SIM_MODE           scenario: hideonleaf (default, Galatea), spotfarm or travel (both hub)
+#   XCLIPSEN_SIM_MODE           scenario: hideonleaf (Galatea), spotfarm or travel (both hub); default: the world's first
 #   XCLIPSEN_SIM_LEGS           travel: legs to run, 1-based, e.g. 1,3,5-7 (default: all)
 #   XCLIPSEN_SIM_LEG_MODES      travel: both (default: each leg with teleports, then walking only), teleport or walk
 #   XCLIPSEN_SIM_LEG_TIMEOUT    travel: seconds per trip before it fails (default 180)
@@ -190,7 +190,7 @@ export VK_DRIVER_FILES="${VK_DRIVER_FILES:-/usr/share/vulkan/icd.d/lvp_icd.json}
 log_file="$out_dir/gradle.log"
 world_note=""
 if [[ "$sim_world" != galatea || -n "$sim_mode" ]]; then
-	world_note=" ($sim_world world, mode ${sim_mode:-hideonleaf})"
+	world_note=" ($sim_world world, mode ${sim_mode:-default})"
 fi
 echo "Sim run '$label': ${seconds}s bot time, latency ${XCLIPSEN_SIM_LATENCY:-3}, variation ${XCLIPSEN_SIM_VARIATION:-default}," \
 	"$( (( fresh )) && echo "fresh world from ${terrain:-the testmod default}" || echo "template world")$world_note"
