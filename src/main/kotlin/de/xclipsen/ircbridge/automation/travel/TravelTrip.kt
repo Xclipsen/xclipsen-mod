@@ -121,6 +121,27 @@ internal class TravelTrip(
 	private var bestDistance = Double.MAX_VALUE
 	private var progressTick = 0L
 
+	/**
+	 * Walking guide of a trip whose teleport routes got stuck: the feet cells of a complete walking route to the goal
+	 * (start first); the trip then teleports along it leg by leg ([legEnd]). Null without one.
+	 */
+	private var guide: LongArray? = null
+	/** Walked blocks from each guide cell to the goal. */
+	private var guideRemaining = DoubleArray(0)
+	/** The guide cell the player stood nearest at the last request, and the end cell of the leg planned from there. */
+	private var guideIndex = 0
+	private var guideLeg = -1
+	/** The trip follows a guide: teleport routes straight at the goal failed or stopped gaining on it. */
+	private var guideWanted = false
+	/** The guide for this goal came back incomplete: the trip plans straight at the goal again. */
+	private var guideUnavailable = false
+	/** The teleport route to the current leg failed: the leg is walked. */
+	private var legWalk = false
+	private var guideRequest: TravelPlanRequest? = null
+	private var guideRequestTick = 0L
+	/** The plan in flight (or the route) may teleport. */
+	private var planTeleports = false
+
 	private val host: TravelExecutor.Host = object : TravelExecutor.Host {
 		override val phaseTicks: Int
 			get() = this@TravelTrip.phaseTicks
@@ -141,6 +162,15 @@ internal class TravelTrip(
 
 		override fun onPlanReceived(plan: TravelPlan, request: TravelPlanRequest) {
 			if (plan.steps.isNotEmpty()) planFailures = 0
+		}
+
+		/**
+		 * A walk cell reached or a teleport landed. On a complete route, or on a leg of a complete walking guide, that is
+		 * progress even while the straight distance grows (the way down into a crypt starts at its entrance, a mountain
+		 * path winds); on a partial route only gaining on the goal counts.
+		 */
+		override fun onProgress() {
+			if (mover.lastPlanComplete || guide != null) progressTick = HotbarSwapGuard.currentTick()
 		}
 
 		override fun clickSafe(client: Minecraft, player: LocalPlayer, intent: String): Boolean {
@@ -208,6 +238,14 @@ internal class TravelTrip(
 				needsPlan = true
 			}
 			if (mover.phase == TravelExecutor.Phase.IDLE) {
+				guideRequest?.let { pending ->
+					if (now - guideRequestTick <= GUIDE_TIMEOUT_TICKS) return status
+					pending.cancelled.set(true)
+					guideRequest = null
+					guideUnavailable = true
+					log { "TRIP guide #${pending.id} timed out: planning straight at the goal" }
+					planAgain()
+				}
 				if (needsPlan && (urgentPlan || now - lastRequestTick >= options.minReplanTicks)) request(player)
 				return status
 			}
@@ -246,7 +284,8 @@ internal class TravelTrip(
 	fun statusLine(): String =
 		"trip=${status.name.lowercase(Locale.ROOT)}${if (failure.isNotEmpty()) " ($failure)" else ""}, label=${label.ifEmpty { "none" }}, " +
 			"goal=${goalText()}, phase=${mover.phase.name.lowercase(Locale.ROOT)}, ${mover.planStatus()}, teleports=$teleports, falls=$falls, " +
-			"replans=$replans, tpFails=${mover.teleportFailures}, waitingMana=${mover.waitingForMana}, bannedEdges=${mover.bannedEdgeCount}"
+			"replans=$replans, tpFails=${mover.teleportFailures}, waitingMana=${mover.waitingForMana}, bannedEdges=${mover.bannedEdgeCount}, " +
+			"guide=${guide?.let { "${guideIndex + 1}/${it.size}${if (guideLeg >= 0) " leg ${guideLeg + 1}" else ""}" } ?: if (guideRequest != null) "planning" else "none"}"
 
 	private fun start(
 		player: LocalPlayer, kind: TravelGoal.Kind, x: Double, y: Double, z: Double, radius: Double, allowTeleports: Boolean, label: String,
@@ -286,6 +325,9 @@ internal class TravelTrip(
 		retargetPending = false
 		awaitingLanding = false
 		mover.teleportFailures = 0
+		dropGuide()
+		guideWanted = false
+		guideUnavailable = false
 		log {
 			"TRIP start: $label from ${AutomationDebug.xyz(player.x, player.y, player.z)} to ${goalText()} " +
 				"teleports=${if (allowTeleports) "on" else "off"} aotv=${AotvItems.findAotv(player)?.let { "slot${it.slot + 1}" } ?: "none"}"
@@ -317,8 +359,32 @@ internal class TravelTrip(
 		plannedZ = goalZ
 		// Without an AOTV in the hotbar, or with teleports off, the route only walks.
 		val aotv = if (teleportsAllowed) AotvItems.findAotv(player) else null
-		val goal = TravelGoal(goalKind, Mth.floor(goalX), Mth.floor(goalY), Mth.floor(goalZ), radius)
+		val finalGoal = TravelGoal(goalKind, Mth.floor(goalX), Mth.floor(goalY), Mth.floor(goalZ), radius)
+		if (aotv == null) {
+			// A walk-only search is cheap per node: it may expand far more before settling for a partial route.
+			plan(player, null, finalGoal, label, WALK_MAX_EXPANSIONS)
+			return
+		}
+		guide?.let { cells ->
+			// The goal moved away from the guide's end (a retarget): the next guide is planned for the new goal.
+			if (feetDistance(cells[cells.size - 1], goalX, goalY, goalZ) > GUIDE_KEEP_DISTANCE) {
+				log { "TRIP the goal left the guide's end: a new guide" }
+				dropGuide()
+				guideUnavailable = false
+			}
+		}
+		if (guideWanted && !guideUnavailable) {
+			val leg = guidedGoal(player, finalGoal) ?: return
+			val text = if (leg === finalGoal) "$label, last guide leg" else "$label, guide leg to cell ${guideLeg + 1}/${guide!!.size}"
+			plan(player, if (legWalk) null else aotv, leg, text, WALK_MAX_EXPANSIONS)
+			return
+		}
+		plan(player, aotv, finalGoal, label, TravelPlanRequest.DEFAULT_MAX_EXPANSIONS)
+	}
+
+	private fun plan(player: LocalPlayer, aotv: AotvItems.Aotv?, goal: TravelGoal, label: String, maxExpansions: Int) {
 		val trip = options
+		planTeleports = aotv != null
 		mover.requestPlan(
 			player, aotv, goal, label,
 			TravelExecutor.Options(
@@ -332,8 +398,92 @@ internal class TravelTrip(
 				blocked = LongOpenHashSet(trip.blocked),
 				noGo = trip.noGo,
 				teleportSurchargeTicks = trip.teleportSurchargeTicks,
+				maxExpansions = if (aotv == null) maxExpansions else TravelPlanRequest.DEFAULT_MAX_EXPANSIONS,
 			),
 		)
+	}
+
+	/**
+	 * The goal of the next plan of a guided trip: the end of the next leg along the [guide], or [finalGoal] once the
+	 * rest of the guide is about as straight as the line to the goal. Null while the guide is being planned (it is
+	 * requested here when missing, or when the player left it).
+	 */
+	private fun guidedGoal(player: LocalPlayer, finalGoal: TravelGoal): TravelGoal? {
+		val cells = guide
+		val at = if (cells == null) -1 else attachIndex(cells, player.x, player.y, player.z, GUIDE_ATTACH_DISTANCE)
+		if (cells == null || at < 0) {
+			if (cells != null) log { "TRIP left the guide at ${AutomationDebug.xyz(player.x, player.y, player.z)}: planning a new one" }
+			requestGuide(player)
+			return null
+		}
+		guideIndex = at
+		val leg = legEnd(cells, guideRemaining, at, player.x, player.y, player.z, LEG_RANGE)
+		val next = if (leg >= cells.size - 1) -1 else leg
+		if (next != guideLeg) legWalk = false
+		guideLeg = next
+		if (next < 0) return finalGoal
+		val cell = cells[leg]
+		return TravelGoal(TravelGoal.Kind.NEAR, BlockPos.getX(cell), BlockPos.getY(cell), BlockPos.getZ(cell), LEG_RADIUS)
+	}
+
+	/** Plans the walking guide (planner thread); [onGuide] takes it. The trip waits idle meanwhile. */
+	private fun requestGuide(player: LocalPlayer) {
+		dropGuide()
+		val goal = TravelGoal(goalKind, Mth.floor(goalX), Mth.floor(goalY), Mth.floor(goalZ), radius)
+		val request = mover.buildRequest(
+			player, null, goal,
+			TravelExecutor.Options(
+				budgetMs = GUIDE_BUDGET_MS,
+				blocked = LongOpenHashSet(options.blocked),
+				noGo = options.noGo,
+				maxExpansions = WALK_MAX_EXPANSIONS,
+			),
+		)
+		guideRequest = request
+		guideRequestTick = HotbarSwapGuard.currentTick()
+		log { "TRIP guide #${request.id} request: walking route from ${AutomationDebug.cell(request.start)} to ${goalText()}" }
+		if (!TravelPlanner.submit(request, WorldSnapshot.newView()) { plan -> onGuide(plan, request) }) {
+			guideRequest = null
+			guideUnavailable = true
+			planAgain()
+		}
+	}
+
+	/** The walking guide arrived (client thread): follow it when complete, else plan straight at the goal again. */
+	private fun onGuide(plan: TravelPlan, request: TravelPlanRequest) {
+		if (request !== guideRequest) return
+		guideRequest = null
+		if (status != Status.RUNNING) return
+		// Same shape as the executor's plan line, so the report counts the guide's search time too.
+		log {
+			"PLAN#${plan.id} ${if (plan.complete) "complete" else "partial"} hops=${plan.steps.size} ms=${plan.millis} expanded=${plan.expanded} " +
+				"guide=walk vantages=0 (0 ms)"
+		}
+		if (plan.complete && plan.steps.isNotEmpty()) {
+			val cells = LongArray(plan.steps.size + 1)
+			cells[0] = request.start
+			for ((i, step) in plan.steps.withIndex()) cells[i + 1] = step.to
+			guide = cells
+			guideRemaining = remainingLengths(cells)
+			guideIndex = 0
+			guideLeg = -1
+			legWalk = false
+			log { "TRIP guide #${plan.id}: ${cells.size} cells, ${AutomationDebug.d2(guideRemaining[0])} blocks on foot" }
+		} else {
+			guideUnavailable = true
+			log { "TRIP guide #${plan.id} incomplete: planning straight at the goal" }
+		}
+		planAgain()
+	}
+
+	private fun dropGuide() {
+		guideRequest?.cancelled?.set(true)
+		guideRequest = null
+		guide = null
+		guideRemaining = DoubleArray(0)
+		guideIndex = 0
+		guideLeg = -1
+		legWalk = false
 	}
 
 	/** The executor handed back: plan again, or end the trip. */
@@ -352,7 +502,25 @@ internal class TravelTrip(
 			TravelExecutor.End.REPLAN, TravelExecutor.End.NO_AOTV -> failedRoute(reason)
 			TravelExecutor.End.TELEPORT_FAILED ->
 				if (mover.teleportFailures >= MAX_TELEPORT_FAILURES) fail("repeated teleport failures") else failedRoute(reason)
-			TravelExecutor.End.PLAN_FAILED -> if (++planFailures >= MAX_PLAN_FAILURES) fail("planning failed: $reason") else planAgain()
+			TravelExecutor.End.PLAN_FAILED -> {
+				if (++planFailures >= MAX_PLAN_FAILURES) {
+					fail("planning failed: $reason")
+					return
+				}
+				when {
+					// Teleport routes straight at the goal found nothing better than standing here (above a crypt, on a
+					// ledge): follow a walking route instead, with teleports along it.
+					!guideWanted && planTeleports -> {
+						guideWanted = true
+						log { "TRIP no teleport route to the goal from here ($reason): following a walking guide" }
+					}
+					guide != null && planTeleports && !legWalk -> {
+						legWalk = true
+						log { "TRIP no teleport route along the guide's ${if (guideLeg >= 0) "leg to cell ${guideLeg + 1}" else "last leg"} ($reason): walking it" }
+					}
+				}
+				planAgain()
+			}
 			TravelExecutor.End.PLANNER_UNAVAILABLE -> fail(reason)
 			TravelExecutor.End.FALLING -> {
 				falls++
@@ -381,6 +549,10 @@ internal class TravelTrip(
 			if (distance < bestDistance) bestDistance = distance
 			progressTick = now
 			return true
+		}
+		if (!guideWanted && teleportsAllowed && now - progressTick > GUIDE_STALL_TICKS) {
+			guideWanted = true
+			log { "TRIP no gain on the goal for ${GUIDE_STALL_TICKS / 20} s: following a walking guide from the next plan on" }
 		}
 		if (now - progressTick <= NO_PROGRESS_TICKS) return true
 		fail("no progress for ${NO_PROGRESS_TICKS / 20} s (${AutomationDebug.d2(distance)} from the goal)")
@@ -417,6 +589,8 @@ internal class TravelTrip(
 
 	/** Drops the route, the plan request and the movement keys; the executor goes idle. */
 	private fun stopRoute() {
+		guideRequest?.cancelled?.set(true)
+		guideRequest = null
 		mover.cancelRequest()
 		mover.dropRoute(forgetStep = true)
 		mover.syncPhase(TravelExecutor.Phase.IDLE)
@@ -457,6 +631,25 @@ internal class TravelTrip(
 		private const val FALL_DISTANCE = 3.0
 		private const val GUARD_LOG_TICKS = 10
 
+		/** Expansions of walk-only searches (guides, trips without teleports): cheap per node, so many more. */
+		const val WALK_MAX_EXPANSIONS = 150_000
+		/** Search budget of a walking guide. */
+		private const val GUIDE_BUDGET_MS = 400L
+		/** A guide request without an answer for this long is given up. */
+		private const val GUIDE_TIMEOUT_TICKS = 40
+		/** Without a block gained on the goal for this long, a trip with teleports follows a walking guide. */
+		private const val GUIDE_STALL_TICKS = 5 * 20
+		/** The player counts as on the guide within this distance of one of its cells. */
+		const val GUIDE_ATTACH_DISTANCE = 6.0
+		/** A leg ends at most this far from the player: within etherwarp range. */
+		const val LEG_RANGE = 48.0
+		/** A leg is about straight: its walked length at most this factor of its straight length, plus [LEG_SLACK]. */
+		const val LEG_DETOUR_FACTOR = 1.4
+		const val LEG_SLACK = 4.0
+		private const val LEG_RADIUS = 2.0
+		/** A guide stays while the goal is within this distance of its end cell. */
+		private const val GUIDE_KEEP_DISTANCE = 4.0
+
 		/** Distance of the feet at [x]/[y]/[z] from the goal point (horizontal for [TravelGoal.Kind.NEAR_COLUMN]). */
 		fun distance(kind: TravelGoal.Kind, goalX: Double, goalY: Double, goalZ: Double, x: Double, y: Double, z: Double): Double {
 			val dx = x - goalX
@@ -475,6 +668,56 @@ internal class TravelTrip(
 			val dy = if (kind == TravelGoal.Kind.NEAR_COLUMN) 0.0 else (cellY - goalY).toDouble()
 			val dz = (cellZ - goalZ).toDouble()
 			return sqrt(dx * dx + dy * dy + dz * dz) <= radius
+		}
+
+		/** Walked blocks from every cell of [cells] to its last (cell centres, consecutive cells). */
+		fun remainingLengths(cells: LongArray): DoubleArray {
+			val remaining = DoubleArray(cells.size)
+			for (i in cells.size - 2 downTo 0) remaining[i] = remaining[i + 1] + cellDistance(cells[i], cells[i + 1])
+			return remaining
+		}
+
+		/** The cell of [cells] nearest to the feet at [x]/[y]/[z] within [maxDistance] (the later one on a tie); -1 when none. */
+		fun attachIndex(cells: LongArray, x: Double, y: Double, z: Double, maxDistance: Double): Int {
+			var best = -1
+			var bestDistance = maxDistance
+			for (i in cells.indices) {
+				val distance = feetDistance(cells[i], x, y, z)
+				if (distance <= bestDistance) {
+					best = i
+					bestDistance = distance
+				}
+			}
+			return best
+		}
+
+		/**
+		 * End of the leg from guide cell [from]: the farthest cell within [range] of the feet whose walked way from
+		 * [from] is about straight ([LEG_DETOUR_FACTOR], [LEG_SLACK]), so a route straight at it falls into no trap and a
+		 * teleport can take it in one go. At least the next cell.
+		 */
+		fun legEnd(cells: LongArray, remaining: DoubleArray, from: Int, x: Double, y: Double, z: Double, range: Double): Int {
+			var end = minOf(from + 1, cells.size - 1)
+			for (i in from + 1 until cells.size) {
+				val straight = feetDistance(cells[i], x, y, z)
+				if (straight > range) break
+				if (remaining[from] - remaining[i] <= straight * LEG_DETOUR_FACTOR + LEG_SLACK) end = i
+			}
+			return end
+		}
+
+		private fun cellDistance(a: Long, b: Long): Double {
+			val dx = (BlockPos.getX(a) - BlockPos.getX(b)).toDouble()
+			val dy = (BlockPos.getY(a) - BlockPos.getY(b)).toDouble()
+			val dz = (BlockPos.getZ(a) - BlockPos.getZ(b)).toDouble()
+			return sqrt(dx * dx + dy * dy + dz * dz)
+		}
+
+		fun feetDistance(cell: Long, x: Double, y: Double, z: Double): Double {
+			val dx = BlockPos.getX(cell) + 0.5 - x
+			val dy = BlockPos.getY(cell) - y
+			val dz = BlockPos.getZ(cell) + 0.5 - z
+			return sqrt(dx * dx + dy * dy + dz * dz)
 		}
 
 		/** A goal that moved from the planned [fromX]/[fromY]/[fromZ] to [toX]/[toY]/[toZ] keeps the running route. */

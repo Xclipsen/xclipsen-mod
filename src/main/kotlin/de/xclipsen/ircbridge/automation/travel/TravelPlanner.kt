@@ -105,10 +105,16 @@ internal class TravelPlanRequest(
 	 * [MAX_TELEPORT_SURCHARGE_TICKS].
 	 */
 	teleportSurchargeTicks: Double = 0.0,
+	/**
+	 * Most node expansions before the search stops with the best partial route. Walk-only searches are cheap per node
+	 * and may take more ([TravelTrip] walking guides); kept within [MIN_EXPANSIONS]..[MAX_EXPANSIONS].
+	 */
+	maxExpansions: Int = DEFAULT_MAX_EXPANSIONS,
 ) {
 	val lookSpeed: Double = if (lookSpeed.isNaN()) 1.0 else lookSpeed.coerceIn(MIN_LOOK_SPEED, MAX_LOOK_SPEED)
 	val teleportSurchargeTicks: Double =
 		if (teleportSurchargeTicks.isNaN()) 0.0 else teleportSurchargeTicks.coerceIn(0.0, MAX_TELEPORT_SURCHARGE_TICKS)
+	val maxExpansions: Int = maxExpansions.coerceIn(MIN_EXPANSIONS, MAX_EXPANSIONS)
 
 	/**
 	 * All planner costs are client ticks of wall-clock time ([TravelTiming]). A typical hop from a landing to the
@@ -140,6 +146,11 @@ internal class TravelPlanRequest(
 		 */
 		const val DEFAULT_BUDGET_MS = 250L
 		const val DEFAULT_HEURISTIC_WEIGHT = 2.0
+
+		/** Node expansions of a search, see [maxExpansions]; the default is the one every search had before. */
+		const val DEFAULT_MAX_EXPANSIONS = 30_000
+		const val MIN_EXPANSIONS = 1_000
+		const val MAX_EXPANSIONS = 200_000
 
 		/** A hop without its click: the camera re-settle, the teleport latency and the grounding tick. */
 		private const val HOP_TICKS = TravelTiming.CORRECTION + TravelTiming.TELEPORT_LATENCY + TravelTiming.GROUND

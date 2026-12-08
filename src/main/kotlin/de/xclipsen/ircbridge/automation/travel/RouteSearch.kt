@@ -268,7 +268,7 @@ internal class RouteSearch(
 		var reached = -1
 		while (heapSize > 0) {
 			if (System.nanoTime() > deadline || request.cancelled.get()) break
-			if (stageExpansions >= MAX_STAGE_EXPANSIONS || count >= MAX_NODES) break
+			if (stageExpansions >= request.maxExpansions || count >= MAX_NODES) break
 			val node = pop()
 			if (node < 0) continue
 			val current = stage[node].toInt()
@@ -1353,7 +1353,6 @@ internal class RouteSearch(
 		/** Chebyshev radius in which an earlier fan at most [FAN_COVER_SLACK] ticks dearer makes a node's own fan redundant. */
 		private const val FAN_COVER = 1
 		private const val FAN_COVER_SLACK = 2.0
-		private const val MAX_STAGE_EXPANSIONS = 30_000
 		private const val MAX_NODES = 400_000
 		private const val PRUNE_MIN_DISTANCE = 10.0
 		/** A player steps onto collision up to this high without jumping. */

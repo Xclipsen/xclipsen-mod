@@ -169,6 +169,8 @@ internal class TravelExecutor(private val host: Host, private val sink: Automati
 		val blocked: LongOpenHashSet = LongOpenHashSet(),
 		val noGo: NoGoColumns = NoGoColumns.NONE,
 		val teleportSurchargeTicks: Double = 0.0,
+		/** Node expansions of the search ([TravelPlanRequest.maxExpansions]). */
+		val maxExpansions: Int = TravelPlanRequest.DEFAULT_MAX_EXPANSIONS,
 	)
 
 	var phase = Phase.IDLE
@@ -439,6 +441,7 @@ internal class TravelExecutor(private val host: Host, private val sink: Automati
 			autostep = Autostep.available,
 			noGo = options.noGo,
 			teleportSurchargeTicks = options.teleportSurchargeTicks,
+			maxExpansions = options.maxExpansions,
 		)
 	}
 
