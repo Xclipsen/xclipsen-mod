@@ -183,6 +183,16 @@ object FreecamScreenshots : ScreenshotProvider {
 			LOGGER.info("Freecam test: {} packets while the picker was open: {}", during.size, during.groupingBy { it }.eachCount())
 			expect(forbidden.isEmpty()) { "the picker sent $forbidden" }
 			expect(unexpected.isEmpty()) { "the picker sent packets not sent while standing still: $unexpected" }
+
+			// Automatic closes, after the packet check (they make the server send and the client answer): a server
+			// teleport, then damage.
+			expectAutoClose("a server teleport", expectedCancels = 2, "tp @a ~ ~ ~")
+			val gameMode = onClient { it.gameMode!!.playerMode.serializedName }
+			if (gameMode != "survival") serverCommand("gamemode survival @a")
+			waitTicks(3)
+			expectAutoClose("damage", expectedCancels = 3, "damage @a[limit=1] 1")
+			if (gameMode != "survival") serverCommand("gamemode $gameMode @a")
+			waitTicks(3)
 			LOGGER.info("Freecam test: passed, box {} .. {} ({} blocks)", expected.min, expected.max, expected.volume)
 		} finally {
 			onClient {
@@ -190,6 +200,24 @@ object FreecamScreenshots : ScreenshotProvider {
 				probe.remove()
 			}
 		}
+	}
+
+	/** Reopens the picker, runs [command] on the server and expects the picker to cancel by itself. */
+	private fun ScreenshotDriver.expectAutoClose(what: String, expectedCancels: Int, command: String) {
+		expect(onClient { launch() }) { "the picker did not reopen before $what" }
+		waitTicks(2)
+		serverCommand(command)
+		waitTicks(10)
+		onClient {
+			expect(!FreecamBoxPicker.active) { "$what did not close the picker" }
+			expect(cancelCount == expectedCancels) { "onCancel ran $cancelCount times after $what, expected $expectedCancels" }
+		}
+	}
+
+	/** Runs [command] with full permissions on the integrated server's thread. */
+	private fun ScreenshotDriver.serverCommand(command: String) = onClient { client ->
+		val server = checkNotNull(client.singleplayerServer) { "no integrated server" }
+		server.execute { server.commands.performPrefixedCommand(server.createCommandSourceStack(), command) }
 	}
 
 	/** Opens the picker as the spot editor would; client thread. */
