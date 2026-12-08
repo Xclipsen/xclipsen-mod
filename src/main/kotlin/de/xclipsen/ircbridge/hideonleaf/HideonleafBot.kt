@@ -12,6 +12,7 @@ import de.xclipsen.ircbridge.automation.WarpCells
 import de.xclipsen.ircbridge.automation.HumanRotation
 import de.xclipsen.ircbridge.automation.EtherwarpRays
 import de.xclipsen.ircbridge.automation.safety.BotFailsafe
+import de.xclipsen.ircbridge.automation.safety.BotFailsafeAlert
 import de.xclipsen.ircbridge.automation.safety.BotMaxRuntime
 import de.xclipsen.ircbridge.automation.safety.BotScreenPolicy
 import de.xclipsen.ircbridge.automation.safety.BotStopCause
@@ -45,7 +46,6 @@ import net.fabricmc.fabric.api.client.rendering.v1.level.LevelRenderContext
 import net.minecraft.client.KeyMapping
 import net.minecraft.client.Minecraft
 import net.minecraft.client.gui.screens.ChatScreen
-import net.minecraft.client.gui.screens.DisconnectedScreen
 import net.minecraft.client.gui.screens.PauseScreen
 import net.minecraft.client.multiplayer.ClientPacketListener
 import net.minecraft.client.player.LocalPlayer
@@ -132,17 +132,8 @@ object HideonleafBot {
 	private var screenGraceTicks = 0
 	/** The last tick saw the pause menu open (the trip keeps running with it): a disconnect then is likely the player's. */
 	private var pauseScreenOpen = false
-	/**
-	 * A failsafe alert waits ([tickFailsafeAlert]) until the world or connection change that caused the stop has finished:
-	 * completing a disconnect or a world change stops every sound, which would cut an alert played at the stop. The time
-	 * of the request, 0 when none waits; written on whichever thread stopped the bot.
-	 */
-	@Volatile
-	private var alertRequestedMs = 0L
-	/** The waiting alert is for a disconnect: it plays only on the disconnect screen (a kick or a lost connection). */
-	@Volatile
-	private var alertNeedsDisconnectScreen = false
-	private var alertSettledTicks = 0
+	/** The failsafe alert: requested by [stop], played by [onTick] once the stop's world or connection change finished. */
+	private val failsafeAlert = BotFailsafeAlert(HideonleafMacroOptions::failsafeAlertSound)
 	private var offIslandTicks = 0
 	private var lastStopReason = ""
 
@@ -525,7 +516,7 @@ object HideonleafBot {
 	// ── Lifecycle hooks ────────────────────────────────────────────────
 
 	fun onTick(client: Minecraft) {
-		tickFailsafeAlert(client)
+		failsafeAlert.tick(client)
 		while (toggleKey.consumeClick()) {
 			if (isRunning) stop("stopped by keybind", BotStopCause.USER) else start(client)
 		}
@@ -979,38 +970,8 @@ object HideonleafBot {
 		saveSpawnPointsThrottled(true)
 		if (announce) announce(cause.announcement(reason))
 		if (announce) announce(statsLine)
-		if (cause.alerts || disconnectAlert) requestFailsafeAlert(disconnectAlert)
+		if (cause.alerts || disconnectAlert) failsafeAlert.request(disconnectAlert)
 		LOGGER.info("Hideonleaf bot stopped ({}): {}", cause.name.lowercase(Locale.ROOT), reason)
-	}
-
-	/** Asks for the failsafe alert ([HideonleafMacroOptions.playFailsafeAlert]); [tickFailsafeAlert] plays it. */
-	private fun requestFailsafeAlert(disconnect: Boolean) {
-		alertNeedsDisconnectScreen = disconnect
-		alertRequestedMs = System.currentTimeMillis()
-	}
-
-	/**
-	 * Plays a requested failsafe alert once the client has settled for [ALERT_SETTLE_TICKS] ticks in a row. Completing a
-	 * disconnect or a world change stops every sound, so an alert played at the stop itself would be cut at once.
-	 * Settled: no loading or connecting screen, and in a world, or out of any world on a menu. A disconnect's alert waits
-	 * until the disconnect has finished (out of the world) and plays only on the disconnect screen, which a kick or a lost
-	 * connection shows; the player's own Disconnect ends on the title screen or the server list and stays silent. At the
-	 * latest [ALERT_MAX_WAIT_MS] after the request it is decided anyway. Runs every client tick, also while stopped.
-	 */
-	private fun tickFailsafeAlert(client: Minecraft) {
-		val requestedMs = alertRequestedMs
-		if (requestedMs == 0L) return
-		val screen = client.gui.screen()
-		val disconnect = alertNeedsDisconnectScreen
-		val changing = screen != null && BotScreenPolicy.isChanging(screen)
-		val outOfWorld = client.level == null
-		val settled = !changing && (if (disconnect) outOfWorld && screen != null else !outOfWorld || screen != null)
-		alertSettledTicks = if (settled) alertSettledTicks + 1 else 0
-		if (alertSettledTicks < ALERT_SETTLE_TICKS && System.currentTimeMillis() - requestedMs < ALERT_MAX_WAIT_MS) return
-		alertRequestedMs = 0L
-		alertSettledTicks = 0
-		if (disconnect && screen !is DisconnectedScreen) return
-		HideonleafMacroOptions.playFailsafeAlert()
 	}
 
 	/**
@@ -6161,10 +6122,6 @@ object HideonleafBot {
 	private const val HOP_BACKOFF_STEP_TICKS = 5 * 20
 	private const val HOP_BACKOFF_MAX_TICKS = 30 * 20
 	private const val HOP_TIMEOUT_TICKS = 20 * 20
-	/** A failsafe alert plays after this many settled ticks ([tickFailsafeAlert]). */
-	private const val ALERT_SETTLE_TICKS = 2
-	/** Longest wait for a settled client before a failsafe alert plays anyway (a disconnect's is dropped then). */
-	private const val ALERT_MAX_WAIT_MS = 15_000L
 	/** A hop warp without any world change this long after it was sent counts as turned down and is sent again. */
 	private const val WARP_RETRY_TICKS = 8 * 20
 	private const val MAX_WARP_SENDS = 3
