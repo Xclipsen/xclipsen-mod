@@ -30,11 +30,11 @@ internal class HideonleafEscapeBand(
 	/** Deepest standing cell below the shulker cell floor, and the longest fall after a transmission landing. */
 	val maxDrop: Int = 6,
 	val maxFall: Int = 3,
-	/** The farthest landing grows with the landing distance: at least [HideonleafMacroOptions.landingDistance] + 1. */
+	/** A near band: its farthest landing grows with Click Distance, at least [HideonleafMacroOptions.clickDistance] + 0.5. */
 	private val growsWithFight: Boolean = false,
 ) {
 	val maxDistance: Double
-		get() = if (growsWithFight) maxOf(baseMaxDistance, HideonleafMacroOptions.landingDistance + 1.0) else baseMaxDistance
+		get() = if (growsWithFight) maxOf(baseMaxDistance, HideonleafMacroOptions.clickDistance + 0.5) else baseMaxDistance
 }
 
 /** kind is AOTV or ETHER; target is the etherwarp target block for ETHER, else EtherwarpRays.NONE. Landing = predicted feet position. */
@@ -75,20 +75,20 @@ internal class HideonleafEscapeBudget(val gridNanos: Long, val totalNanos: Long,
 internal class HideonleafEscapeCheck(val aim: HideonleafEscapeAim, val score: Double, val robust: Int, val moved: Boolean, val nudge: Float)
 
 /**
- * Escape teleport out of a Hideonleaf's cell, tried band by band until one works:
- * 1. [STRICT]: 3.3–6.5 blocks (at least the landing distance + 1), same level or lower, line of sight (a close fight position: every block farther adds about
- *    10 ticks per bullet round trip), instant transmission first, then etherwarp;
- * 2. [WIDE]: 3.2–8 blocks and up to one cell higher (instant transmission), then [ETHER_WIDE]: an etherwarp 3.3–9 blocks;
- * 3. [ANY]: 3.2–10 blocks, up to one cell higher, no line of sight (instant transmission);
- * 4. [WALK]: a closer landing (1.2–3.3 blocks) from which a short dry walk (a few cells, around corners, one step down
- *    allowed) reaches a fight spot; the fight walks it first (instant transmission, after a far [ANY] etherwarp also by
- *    etherwarp);
- * 5. [LOW]: 3–10 blocks and up to 12 below the shulker floor (a transmission may fall up to 10), for a small ledge or
+ * Escape teleport out of a Hideonleaf's cell, tried band by band until one works. The fight is fought with left
+ * clicks from Click Distance (default 2 blocks), so the landing goes straight there: the near bands take any stand
+ * beside the shulker block up to [NEAR_MAX_DISTANCE] (4 blocks; more with a Click Distance beyond 3.5), the far ones are
+ * the fallback when nothing near qualifies (the fight then walks in):
+ * 1. [STRICT]: near, same level or lower, line of sight, instant transmission first, then etherwarp;
+ * 2. [WIDE]: near and up to one cell higher (instant transmission), then [ETHER_WIDE]: a near etherwarp;
+ * 3. [ANY]: near, up to one cell higher, no line of sight (instant transmission);
+ * 4. [WALK]: a landing (1.2–3.3 blocks) from which a short dry walk (a few cells, around corners, one step down
+ *    allowed) reaches a fight spot at Click Distance; the fight walks it first;
+ * 5. [FAR] and [ETHER_FAR]: 3.2–10 blocks by instant transmission (no line of sight needed) or 3.3–9 by etherwarp;
+ * 6. [LOW]: 3–10 blocks and up to 12 below the shulker floor (a transmission may fall up to 10), for a small ledge or
  *    platform with nothing in reach at its own height;
- * 6. [CLOSE]: 2–3.3 blocks, up to one cell higher, line of sight, no walk: a cramped spot (a shell in a pit on a small
- *    floating cap, walls and void around it) with no fight spot in walking reach. Closer than the fight distance, but
- *    off the shell instead of on it; the fight then backs off sneaking as far as the ground allows. Only when nothing
- *    at all qualifies is there no escape.
+ * 7. [CLOSE]: 2–3.3 blocks, up to one cell higher, line of sight (covered by the near bands now; kept for remembered
+ *    escapes). Only when nothing at all qualifies is there no escape.
  *
  * The instant-transmission grid (32 yaws × 14 pitches, the yaws next to the current look first) is predicted once per
  * search and scored per band. Candidates score by distance to [IDEAL_DISTANCE] (a close fight position keeps every
@@ -104,11 +104,14 @@ internal class HideonleafEscapeCheck(val aim: HideonleafEscapeAim, val score: Do
  * its robustness check. [revalidate] re-checks a remembered escape cheaply on the client thread.
  */
 internal object HideonleafEscape {
-	val STRICT = HideonleafEscapeBand("strict", 3.3, 6.5, 0, true, growsWithFight = true)
-	val WIDE = HideonleafEscapeBand("wide", 3.2, 8.0, 1, true)
-	val ETHER_WIDE = HideonleafEscapeBand("ether-wide", 3.3, 9.0, 1, true)
-	val ANY = HideonleafEscapeBand("any", 3.2, 10.0, 1, false)
+	val STRICT = HideonleafEscapeBand("strict", NEAR_MIN_DISTANCE, NEAR_MAX_DISTANCE, 0, true, growsWithFight = true)
+	val WIDE = HideonleafEscapeBand("wide", NEAR_MIN_DISTANCE, NEAR_MAX_DISTANCE, 1, true, growsWithFight = true)
+	val ETHER_WIDE = HideonleafEscapeBand("ether-wide", NEAR_MIN_DISTANCE, NEAR_MAX_DISTANCE, 1, true, growsWithFight = true)
+	val ANY = HideonleafEscapeBand("any", NEAR_MIN_DISTANCE, NEAR_MAX_DISTANCE, 1, false, growsWithFight = true)
 	val WALK = HideonleafEscapeBand("walk", 1.2, 3.3, 1, false, walkOut = true)
+	/** Fallback when nothing near qualifies: the former wide bands; the fight walks in from there. */
+	val FAR = HideonleafEscapeBand("far", 3.2, 10.0, 1, false)
+	val ETHER_FAR = HideonleafEscapeBand("ether-far", 3.3, 9.0, 1, true)
 	/** Far below (a small ledge or platform with nothing else around): the user fights from lower ground just as well. */
 	val LOW = HideonleafEscapeBand("low", 3.0, 10.0, 1, false, maxDrop = LOW_MAX_DROP, maxFall = LOW_MAX_FALL)
 	/**
@@ -118,7 +121,7 @@ internal object HideonleafEscape {
 	val CLOSE = HideonleafEscapeBand("close", CLOSE_MIN_DISTANCE, 3.3, 1, true)
 
 	/** All bands, in the order [find] tries them; the index ranks remembered escapes too. */
-	val BANDS: List<HideonleafEscapeBand> = listOf(STRICT, WIDE, ETHER_WIDE, ANY, WALK, LOW, CLOSE)
+	val BANDS: List<HideonleafEscapeBand> = listOf(STRICT, WIDE, ETHER_WIDE, ANY, WALK, FAR, ETHER_FAR, LOW, CLOSE)
 
 	fun bandByName(name: String?): HideonleafEscapeBand? = BANDS.firstOrNull { it.name == name }
 
@@ -286,14 +289,14 @@ internal object HideonleafEscape {
 	}
 
 	/**
-	 * Height part of a landing score: a stand [PREFERRED_RISE] (one cell below the shulker floor, eyes about level with
-	 * the shulker) is free, the shulker's own level pays [LEVEL_COST], every cell higher [RISE_COST] more and every cell
-	 * deeper than the preferred one [LOWER_COST]. Only a preference: the band limits and safety checks decide what qualifies.
+	 * Height part of a landing score: with left clicks from close by only the distance counts, so the shulker's own
+	 * level and one cell below are free; every cell deeper than that pays [LOWER_COST] and every cell higher than the
+	 * shulker floor [RISE_COST] (a higher stand is a fallback). Only a preference: the band limits and safety checks
+	 * decide what qualifies.
 	 */
 	private fun heightCost(rise: Int): Double = when {
-		rise > 0 -> LEVEL_COST + rise * RISE_COST
-		rise == 0 -> LEVEL_COST
-		else -> (PREFERRED_RISE - rise).coerceAtLeast(0) * LOWER_COST
+		rise > 0 -> rise * RISE_COST
+		else -> (LOWEST_FREE_RISE - rise).coerceAtLeast(0) * LOWER_COST
 	}
 
 	/**
@@ -916,14 +919,19 @@ internal object HideonleafEscape {
 	}
 
 	/**
-	 * Preferred horizontal landing distance ([HideonleafMacroOptions.landingDistance], Click Distance + 3.5, default 5.5; a
-	 * returned bullet has room before the shulker and a bullet still at the shell stays out of click reach); a closer
-	 * landing is fine too, the fight steps back sneaking from there as far as the ground allows (a ledge stops it).
+	 * Preferred horizontal landing distance: Click Distance ([HideonleafMacroOptions.clickDistance], default 2), where
+	 * the fight is fought; a closer landing beside the shell is fine too (the fight steps back sneaking from there).
 	 * [CLOSE_MAX_DISTANCE] and the [WALK] goal ([WALK_GOAL_MIN]..[WALK_GOAL_MAX]) sit ±0.5 around it.
 	 */
-	private val IDEAL_DISTANCE: Double get() = HideonleafMacroOptions.landingDistance
+	private val IDEAL_DISTANCE: Double get() = HideonleafMacroOptions.clickDistance
 	/** Landings farther than this pay [FAR_COST] per block on top of the distance error. */
-	private val CLOSE_MAX_DISTANCE: Double get() = HideonleafMacroOptions.landingDistance + 0.5
+	private val CLOSE_MAX_DISTANCE: Double get() = HideonleafMacroOptions.clickDistance + 0.5
+	/**
+	 * Near bands: any stand beside the shulker block (the shell opening does not push the player; only the shulker cell
+	 * itself is excluded) up to 4 blocks, the farthest a left click still reaches the bullet at the shell from.
+	 */
+	private const val NEAR_MIN_DISTANCE = 0.9
+	private const val NEAR_MAX_DISTANCE = 4.0
 	private const val FAR_COST = 1.0
 	/** Below the smallest Hideonleaf half-height, so floor(centerY - margin) is the cell floor for tiny and full shells. */
 	private const val SHELL_CENTER_MARGIN = 0.05
@@ -938,26 +946,12 @@ internal object HideonleafEscape {
 	/** [CLOSE] band: nearest landing that still takes the player off the shell and out of its push. */
 	private const val CLOSE_MIN_DISTANCE = 2.0
 	private const val MAX_ETHER_AIMS = 12
-	/**
-	 * Preferred stand relative to the shulker cell floor: one cell lower (reported to fail less often). The standing eye
-	 * is then about half a block above the shulker centre instead of about one and a half, so the look and the return
-	 * line run nearly level instead of about 15° down onto the shell.
-	 */
-	private const val PREFERRED_RISE = -1
-	/**
-	 * A landing level with the shulker floor costs this much more than one a cell lower: about 2 blocks of distance
-	 * error, so a stand a step lower wins even a block or so beyond the ideal distance. From the shulker's own level the
-	 * eye is about one and a half blocks above the shell and returned bullets were reported to go through it every time.
-	 * More than [GREAT_SCORE], so a level landing never ends the transmission scan before lower ones are scored.
-	 */
-	private const val LEVEL_COST = 2.0
-	/**
-	 * Per cell deeper than [PREFERRED_RISE]: two cells lower still beats a level stand, three cost as much, deeper loses
-	 * (the eyes then sit well below the shell).
-	 */
+	/** Lowest stand relative to the shulker cell floor that costs nothing ([heightCost]): one cell below. */
+	private const val LOWEST_FREE_RISE = -1
+	/** Per cell deeper than [LOWEST_FREE_RISE] (the eyes then sit below the shell). */
 	private const val LOWER_COST = 1.0
-	/** A landing one cell above the shulker floor (fallback bands only) costs about a block of distance error more than a level one. */
-	private const val RISE_COST = 1.0
+	/** Per cell above the shulker floor: about two blocks of distance error, so a higher stand is only a fallback. */
+	private const val RISE_COST = 2.0
 	private const val NO_SIGHT_COST = 3.0
 	private const val FALL_COST = 0.25
 	private const val ROTATION_COST = 0.6
@@ -989,12 +983,9 @@ internal object HideonleafEscape {
 	private const val WALK_MAX_CELLS = 6
 	/** A walk-path neighbour column whose floor lies deeper than this below the cell is a drop (step-down cells, fight spot). */
 	private const val WALK_EDGE_DEPTH = 1
-	/**
-	 * The walk goal spans the landing distance ±0.5 and at least the former 5–6 blocks: a farther setting must not lose the
-	 * short walk out of a cramped spot (it then fell back to a LOW drop); the fight steps back farther from there.
-	 */
-	private val WALK_GOAL_MIN: Double get() = minOf(5.0, HideonleafMacroOptions.landingDistance - 0.5)
-	private val WALK_GOAL_MAX: Double get() = maxOf(6.0, HideonleafMacroOptions.landingDistance + 0.5)
+	/** The walk goal spans Click Distance ±0.5 (not into the shulker cell). */
+	private val WALK_GOAL_MIN: Double get() = maxOf(NEAR_MIN_DISTANCE, HideonleafMacroOptions.clickDistance - 0.5)
+	private val WALK_GOAL_MAX: Double get() = HideonleafMacroOptions.clickDistance + 0.5
 	private const val WALK_BASE_COST = 2.0
 	private const val WALK_COST = 1.0
 	private const val WALK_STEP_DOWN_COST = 1.0

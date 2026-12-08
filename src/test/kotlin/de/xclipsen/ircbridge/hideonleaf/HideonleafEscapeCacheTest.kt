@@ -9,8 +9,8 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 /**
- * The escape cache file: version 1 entries learned at or above the shulker level are dropped on load (they were ranked
- * under the old height scoring), lower ones and version 2 files load as they are; a failed rally forgets its entry.
+ * The escape cache file: entries of versions 1 and 2 (learned for the right-click fight 5.5–6.5 blocks out) are all
+ * dropped on load, version 3 loads as it is; a failed rally forgets its entry.
  */
 class HideonleafEscapeCacheTest {
 	private fun escape(landingY: Double, landingZ: Double = SPOT_Z + 5.5): HideonleafEscapeCache.EscapeDto =
@@ -36,34 +36,24 @@ class HideonleafEscapeCacheTest {
 	}
 
 	@Test
-	fun `version 1 drops level entries and keeps lower ones`() {
-		// The reported spot: the learned level stand [-590.5, 113.0, 43.5] goes, a stand a cell lower stays.
-		val decoded = assertNotNull(
-			HideonleafEscapeCache.decode(file(1, intArrayOf(SPOT_X, SPOT_Y, SPOT_Z), escape(SPOT_Y.toDouble()), escape(SPOT_Y - 1.0, SPOT_Z + 4.5))),
-		)
-		assertEquals(1, decoded.dropped)
-		val escapes = decoded.spots.single().escapes
-		assertEquals(1, escapes.size)
-		assertEquals(SPOT_Y - 1.0, escapes.single().landingY)
+	fun `versions 1 and 2 drop every entry`() {
+		for (version in 1..2) {
+			val decoded = assertNotNull(
+				HideonleafEscapeCache.decode(file(version, intArrayOf(SPOT_X, SPOT_Y, SPOT_Z), escape(SPOT_Y.toDouble()), escape(SPOT_Y - 1.0, SPOT_Z + 4.5))),
+			)
+			assertEquals(2, decoded.dropped)
+			assertTrue(decoded.spots.isEmpty())
+		}
 	}
 
 	@Test
-	fun `version 1 drops a spot whose entries were all level or higher`() {
+	fun `version 3 keeps its entries and unknown versions are ignored`() {
 		val decoded = assertNotNull(
-			HideonleafEscapeCache.decode(file(1, intArrayOf(SPOT_X, SPOT_Y, SPOT_Z), escape(SPOT_Y.toDouble()), escape(SPOT_Y + 1.0, SPOT_Z + 4.5))),
-		)
-		assertEquals(2, decoded.dropped)
-		assertTrue(decoded.spots.isEmpty())
-	}
-
-	@Test
-	fun `version 2 keeps level entries and unknown versions are ignored`() {
-		val decoded = assertNotNull(
-			HideonleafEscapeCache.decode(file(2, intArrayOf(SPOT_X, SPOT_Y, SPOT_Z), escape(SPOT_Y.toDouble()), escape(SPOT_Y - 1.0, SPOT_Z + 4.5))),
+			HideonleafEscapeCache.decode(file(3, intArrayOf(SPOT_X, SPOT_Y, SPOT_Z), escape(SPOT_Y.toDouble(), SPOT_Z + 2.5), escape(SPOT_Y - 1.0, SPOT_Z + 3.5))),
 		)
 		assertEquals(0, decoded.dropped)
 		assertEquals(2, decoded.spots.single().escapes.size)
-		assertNull(HideonleafEscapeCache.decode(file(3, intArrayOf(SPOT_X, SPOT_Y, SPOT_Z), escape(SPOT_Y - 1.0))))
+		assertNull(HideonleafEscapeCache.decode(file(4, intArrayOf(SPOT_X, SPOT_Y, SPOT_Z), escape(SPOT_Y - 1.0))))
 	}
 
 	@Test
@@ -71,7 +61,7 @@ class HideonleafEscapeCacheTest {
 		// Its own spot: the cache is one shared object for the whole test JVM.
 		val spot = BlockPos.asLong(FORGET_X, SPOT_Y, FORGET_Z)
 		val dto = escape(SPOT_Y - 1.0).apply { landing = doubleArrayOf(FORGET_X + 1.5, SPOT_Y - 1.0, FORGET_Z + 5.5) }
-		HideonleafEscapeCache.onLoaded(HideonleafEscapeCache.decode(file(2, intArrayOf(FORGET_X, SPOT_Y, FORGET_Z), dto)))
+		HideonleafEscapeCache.onLoaded(HideonleafEscapeCache.decode(file(3, intArrayOf(FORGET_X, SPOT_Y, FORGET_Z), dto)))
 		val aim = HideonleafEscapeAim(
 			HideonleafStepKind.AOTV, 12.0f, 40.0f, FORGET_X + 1.5, SPOT_Y - 1.0, FORGET_Z + 5.5, EtherwarpRays.NONE, HideonleafEscape.ANY,
 		)

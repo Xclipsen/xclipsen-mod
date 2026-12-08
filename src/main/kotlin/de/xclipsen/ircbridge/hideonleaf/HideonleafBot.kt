@@ -4379,15 +4379,15 @@ object HideonleafBot {
 	}
 
 	/**
-	 * Fight position correction before the first bullet: from farther than [FIGHT_APPROACH_START] walk towards the
+	 * Fight position correction at the start of the fight: from farther than [FIGHT_APPROACH_START] walk towards the
 	 * shulker to about [FIGHT_APPROACH_TARGET] (never inside [FIGHT_APPROACH_MIN]); from closer than
 	 * [FIGHT_RETREAT_START] step back to about [FIGHT_RETREAT_TARGET]. Forward/back keys with the camera on the shulker:
 	 * the walk in needs a dry, unblocked line at the feet level ([HideonleafApproachLine]); it sneaks for the last bit,
 	 * and from [FIGHT_LEDGE_SNEAK_DISTANCE] before a ledge on the line (the forward key waits until the sneak is sent),
 	 * so the ledge stops it like the step back. The step back sneaks all the way (a ledge stops it by itself) and goes
-	 * as far as it can, only water behind stops it. Either stops for good as soon as a bullet flying at us comes within
-	 * [FIGHT_APPROACH_BULLET_STOP] of the eyes ([incomingBulletDistance]: not the foreign bullets of a rally with a
-	 * closer player, so the step back after a chase is not held up by them).
+	 * as far as it can, only water behind stops it. Bullets do not stop either: the bot keeps spamming left clicks on
+	 * the way (the camera may follow a bullet; the keys only press while it looks within [FIGHT_APPROACH_MAX_YAW_ERROR]
+	 * of the shulker).
 	 */
 	private fun tickFightApproach(player: LocalPlayer, current: Target, eye: Vec3, yaw: Float) {
 		val horizontal = horizontalDistance(player.x, player.z, current)
@@ -4402,11 +4402,7 @@ object HideonleafBot {
 			}
 			return
 		}
-		val bullet = incomingBulletDistance(eye)
-		if (bullet <= FIGHT_APPROACH_BULLET_STOP) {
-			endApproach(player, horizontal, "bullet ${HideonleafDebug.d2(bullet)} from the eyes")
-			return
-		}
+		// Bullets do not stop it: the walk in and the step back go on while the left clicks are spammed.
 		if (approachPhase == ApproachPhase.PENDING) {
 			if (!player.onGround()) {
 				if (HideonleafDebug.tick - fightStartTick > FIGHT_APPROACH_PENDING_TICKS) endApproach(player, horizontal, "not standing after ${FIGHT_APPROACH_PENDING_TICKS}t")
@@ -6832,18 +6828,13 @@ object HideonleafBot {
 	private const val CORRECT_AXIS_DEADZONE = 0.1
 	private const val FIGHT_SLOT = 0
 	/**
-	 * Fight position: walk in from beyond [FIGHT_APPROACH_START] to [FIGHT_APPROACH_TARGET], never inside
-	 * [FIGHT_APPROACH_MIN]; from closer than [FIGHT_RETREAT_START] step back sneaking towards [FIGHT_RETREAT_TARGET] or
-	 * until a ledge stops it. All of them follow Fight Distance ([HideonleafMacroOptions.clickDistance], d): start d+0.9,
-	 * target d+0.1, minimum d−0.3, step back from d−0.6 to d−0.1 (at d 5.5 the former fixed 6.4/5.6/5.2/4.9/5.4). The
-	 * bullet passes the 1.5-block too-early line well before the eyes, and the click has room for the bullet-line aim
-	 * (closer than about 3.3 the bullet is only ~1.3 blocks from the eyes at that line and 2–3 ticks of ping let it hit:
-	 * sim run 4: 14 hits at 2.8–3.0; run 6: 4 hits at 3.0). Farther also keeps a bullet still at the shell out of click
-	 * reach: a use arriving with ping right after a re-throw (a held key) would send it through the shulker. The click
-	 * deflects the bullet near the eyes ([BULLET_CLICK_REACH]) wherever the shulker is; a farther stand only lengthens
-	 * each round trip.
+	 * Fight position: Click Distance ([HideonleafMacroOptions.clickDistance], d, default 2). Walk in from beyond
+	 * [FIGHT_APPROACH_START] (d+0.4) to [FIGHT_APPROACH_TARGET] (d+0.1), never inside [FIGHT_APPROACH_MIN] (d−0.2); from
+	 * closer than [FIGHT_RETREAT_START] (d−0.3) step back sneaking to [FIGHT_RETREAT_TARGET] (d) or until a ledge stops it.
+	 * Hypixel deflects a bullet only with a left click now and a click near the shell no longer sends it through the
+	 * shulker, so the fight stands close and every rally is short.
 	 */
-	private val FIGHT_APPROACH_START: Double get() = HideonleafMacroOptions.clickDistance + 0.9
+	private val FIGHT_APPROACH_START: Double get() = HideonleafMacroOptions.clickDistance + 0.4
 	/**
 	 * Blocks a walking player still covers after the key is released, per block/tick of speed: the released key still
 	 * acts for a tick, then ground friction. Measured on Hypixel at 0.31 b/t (SkyBlock speed): 0.67 blocks.
@@ -6883,12 +6874,12 @@ object HideonleafBot {
 	/** Airborne ticks a step back may spend stepping down one block before it counts as having left the ground. */
 	private const val FIGHT_STEP_DOWN_AIR_TICKS = 8
 	private val FIGHT_APPROACH_TARGET: Double get() = HideonleafMacroOptions.clickDistance + 0.1
-	private val FIGHT_APPROACH_MIN: Double get() = HideonleafMacroOptions.clickDistance - 0.3
+	private val FIGHT_APPROACH_MIN: Double get() = HideonleafMacroOptions.clickDistance - 0.2
 	/** The walk-in line is checked up to this distance from the shulker (covers the coast after releasing the key). */
 	private val FIGHT_APPROACH_CHECK_TO: Double get() = HideonleafMacroOptions.clickDistance - 0.5
 	/** Step back from inside [FIGHT_RETREAT_START] to [FIGHT_RETREAT_TARGET]; the line is checked [FIGHT_RETREAT_MARGIN] further. */
-	private val FIGHT_RETREAT_START: Double get() = HideonleafMacroOptions.clickDistance - 0.6
-	private val FIGHT_RETREAT_TARGET: Double get() = HideonleafMacroOptions.clickDistance - 0.1
+	private val FIGHT_RETREAT_START: Double get() = HideonleafMacroOptions.clickDistance - 0.3
+	private val FIGHT_RETREAT_TARGET: Double get() = HideonleafMacroOptions.clickDistance
 	private const val FIGHT_RETREAT_MARGIN = 1.0
 	private const val FIGHT_LINE_STEP = 0.25
 	private val FIGHT_APPROACH_BULLET_STOP: Double get() = HideonleafMacroOptions.clickDistance + 0.5
