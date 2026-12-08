@@ -11,6 +11,7 @@ import de.xclipsen.ircbridge.automation.WarpBlocks
 import de.xclipsen.ircbridge.automation.WarpCells
 import de.xclipsen.ircbridge.automation.HumanRotation
 import de.xclipsen.ircbridge.automation.EtherwarpRays
+import de.xclipsen.ircbridge.automation.safety.BotFailsafe
 import de.xclipsen.ircbridge.automation.safety.BotMaxRuntime
 import de.xclipsen.ircbridge.automation.safety.BotScreenPolicy
 import de.xclipsen.ircbridge.automation.safety.BotStopCause
@@ -397,7 +398,22 @@ object HideonleafBot {
 	/** Walk in: distance along the line to the first ledge (a drop the sneak stops at), +inf without one; set by [approachLineProblem]. */
 	private var approachLedge = Double.POSITIVE_INFINITY
 
-	// Target scoring and failsafes (see HideonleafTargetScore / HideonleafFailsafe).
+	// Target scoring and failsafes (see HideonleafTargetScore / BotFailsafe).
+	/** Teleport, hotbar, health, foreign-damage and chat guards, checked in [tickFailsafes]. */
+	private val failsafe = BotFailsafe(
+		"Hideonleaf", LOGGER, HideonleafDebug.automationSink,
+		BotFailsafe.Options(
+			requireAotv = true,
+			watchedSlots = intArrayOf(FIGHT_SLOT),
+			weaponSlot = FIGHT_SLOT,
+			weaponProblem = HideonleafItems::fightItemProblem,
+			damage = HideonleafShulkerDamage,
+			// Shards are not inventory drops, so a full inventory only warns, once per run.
+			chatTriggers = listOf(
+				BotFailsafe.ChatTrigger.inventoryFull(stops = false, message = "your inventory is full; item drops may be lost (the bot keeps running)"),
+			),
+		),
+	)
 	/** runTicks of the last scored target choice; re-evaluations of a running approach wait [TARGET_REEVALUATE_TICKS]. */
 	private var lastTargetEvalTick = Int.MIN_VALUE / 2
 	/** Ticks spent waiting for an expected respawn instead of hopping in this lobby. */
@@ -557,15 +573,15 @@ object HideonleafBot {
 		}
 		if (tickMaxRuntime(player)) return
 		if (isHopping()) {
-			HideonleafFailsafe.resetPosition()
+			failsafe.resetPosition()
 			tickHop(client, player)
 			return
 		}
 		if (LocationTracker.currentIsland != IslandType.GALATEA) {
 			MovementInput.releaseMovement()
-			HideonleafFailsafe.resetPosition()
+			failsafe.resetPosition()
 			if (++offIslandTicks > OFF_ISLAND_GRACE_TICKS) {
-				HideonleafFailsafe.record("island", "off Galatea for ${offIslandTicks}t (${LocationTracker.currentIsland})", "stop")
+				failsafe.record("island", "off Galatea for ${offIslandTicks}t (${LocationTracker.currentIsland})", "stop")
 				stop("left Galatea", BotStopCause.FAILSAFE)
 			}
 			return
@@ -684,7 +700,13 @@ object HideonleafBot {
 		}
 		if (!isRunning) return
 		val text = message.string
-		HideonleafFailsafe.onChat(text)?.let(::announce)
+		failsafe.onChat(text)?.let {
+			if (it.stops) {
+				stop(it.message, BotStopCause.FAILSAFE)
+				return
+			}
+			announce(it.message)
+		}
 		if (state == State.TRAVEL_WAIT_GALATEA) {
 			HideonleafGalateaTravel.reply(text)?.let { reply ->
 				travelRefused(reply, text)
@@ -781,11 +803,11 @@ object HideonleafBot {
 			return
 		}
 		HideonleafDebug.log { "WORLD change in $state (hopping=${isHopping()})" }
-		HideonleafFailsafe.resetPosition()
+		failsafe.resetPosition()
 		// Not caused by a bot hop (the first tick of the arrival warmup still belongs to it): stop instead of continuing
 		// elsewhere. Only that grace tick reaches the wait for Galatea below.
 		if (STOP_ON_EXTERNAL_WORLD_CHANGE && !isHopping() && !inWarmupGrace()) {
-			HideonleafFailsafe.record("world", "world change in $state without a bot hop (server ${lobbyServer.ifEmpty { "unknown" }})", "stop")
+			failsafe.record("world", "world change in $state without a bot hop (server ${lobbyServer.ifEmpty { "unknown" }})", "stop")
 			stop("moved to another world or server without a bot hop", BotStopCause.FAILSAFE)
 			return
 		}
@@ -855,7 +877,7 @@ object HideonleafBot {
 		HideonleafTargets.load(config, persistent = !isDevWorld())
 		HideonleafTargets.resetLobby()
 		HideonleafTargetScore.clear()
-		HideonleafFailsafe.start(player, FIGHT_SLOT)
+		failsafe.start(player)
 		serverMismatchTicks = 0
 		lastTargetEvalTick = Int.MIN_VALUE / 2
 		scoutInterruptCheckTick = Int.MIN_VALUE / 2
@@ -1545,7 +1567,7 @@ object HideonleafBot {
 	private fun inWarmupGrace(): Boolean = state == State.WARMUP && stateTicks <= 1
 
 	/**
-	 * Per-tick failsafes before any state logic: a server name change without a hop, then [HideonleafFailsafe]
+	 * Per-tick failsafes before any state logic: a server name change without a hop, then [failsafe]
 	 * (unexpected teleport, hotbar layout, low health, foreign damage), then another player at the target being
 	 * approached (that only skips the target). True when the bot stopped.
 	 */
@@ -1553,7 +1575,7 @@ object HideonleafBot {
 		val server = LocationTracker.currentServerName
 		if (server.isNotEmpty() && lobbyServer.isNotEmpty() && server != lobbyServer && !inWarmupGrace()) {
 			if (++serverMismatchTicks > SERVER_MISMATCH_TICKS) {
-				HideonleafFailsafe.record("server", "server $lobbyServer -> $server for ${serverMismatchTicks}t without a bot hop", "stop")
+				failsafe.record("server", "server $lobbyServer -> $server for ${serverMismatchTicks}t without a bot hop", "stop")
 				// A stop with Lobby Hopping on or off: the bot did not cause it, so it never recovers from it.
 				stop("server changed from $lobbyServer to $server without a bot hop", BotStopCause.FAILSAFE)
 				return true
@@ -1562,7 +1584,7 @@ object HideonleafBot {
 			serverMismatchTicks = 0
 		}
 		val guardsActive = !inWarmupGrace()
-		val reason = HideonleafFailsafe.check(player, FIGHT_SLOT, guardsActive)
+		val reason = failsafe.check(player, guardsActive)
 		if (reason != null) {
 			stop(reason, BotStopCause.FAILSAFE)
 			return true
@@ -1573,7 +1595,7 @@ object HideonleafBot {
 			if (other != null) {
 				val spot = HideonleafTargets.spotKey(current.cell)
 				HideonleafTargets.recordOccupied(spot, other.plainTextName, System.currentTimeMillis())
-				HideonleafFailsafe.record(
+				failsafe.record(
 					"player", "${other.plainTextName} at ${HideonleafDebug.xyz(other.x, other.y, other.z)} next to ${current.key}", "skip target",
 				)
 				mover.cancelRequest()
@@ -1717,7 +1739,7 @@ object HideonleafBot {
 		val recoveries = lobbyRecoveries.record(System.currentTimeMillis())
 		if (recoveries > HideonleafLobbyRecoveries.MAX_RECOVERIES) {
 			val within = "within ${HideonleafLobbyRecoveries.WINDOW_MS / 60_000L} min"
-			HideonleafFailsafe.record("recovery", "$reason after ${HideonleafLobbyRecoveries.MAX_RECOVERIES} in-lobby recoveries $within without a fight", "stop")
+			failsafe.record("recovery", "$reason after ${HideonleafLobbyRecoveries.MAX_RECOVERIES} in-lobby recoveries $within without a fight", "stop")
 			stop(
 				"$reason, and ${HideonleafLobbyRecoveries.MAX_RECOVERIES} recoveries in this lobby $within did not help (lobby hopping is off)",
 				BotStopCause.FAILSAFE,
@@ -1751,7 +1773,7 @@ object HideonleafBot {
 	}
 
 	/** `/xclipsen dev hideonleaf failsafe status`. */
-	fun failsafeStatusLine(): String = HideonleafFailsafe.statusLine(
+	fun failsafeStatusLine(): String = failsafe.statusLine(
 		isRunning, isHopping(),
 		listOf(
 			"screen (server screens alert)", "death", "jump boost", "off Galatea ${OFF_ISLAND_GRACE_TICKS}t", "disconnect", "AOTV missing on use",
@@ -1762,6 +1784,7 @@ object HideonleafBot {
 				"${HideonleafFallLoops.WINDOW_TICKS / 20} s at one place without standing after them, outside fights)",
 			"failsafe alert=${onOff(HideonleafMacroOptions.failsafeAlert)}",
 		),
+		HideonleafTargets.spotStatus(System.currentTimeMillis()),
 	)
 
 	/**
@@ -3483,7 +3506,7 @@ object HideonleafBot {
 	private fun stopFallLoop(player: LocalPlayer, bound: String) {
 		MovementInput.sneak = false
 		HideonleafDebug.log { "FALL loop at ${HideonleafDebug.xyz(player.x, player.y, player.z)} after ${stateTicks}t: $bound" }
-		HideonleafFailsafe.record("fall loop", bound, "stop")
+		failsafe.record("fall loop", bound, "stop")
 		stop("fall guard loop: $bound", BotStopCause.FAILSAFE)
 	}
 
@@ -5279,7 +5302,7 @@ object HideonleafBot {
 				if (travelling) {
 					travelling = false
 					// The failsafe guards the hotbar layout from here, not the one of the start.
-					HideonleafFailsafe.start(player, FIGHT_SLOT)
+					failsafe.start(player)
 					LOGGER.info("Hideonleaf bot reached Galatea ({}) after {} /warp galatea", server.ifEmpty { "unknown server" }, travelSends)
 					announce("on Galatea${if (server.isEmpty()) "" else " ($server)"}: hunting starts.")
 				}
