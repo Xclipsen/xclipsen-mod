@@ -3,6 +3,8 @@ package de.xclipsen.ircbridge.hideonleaf
 import de.xclipsen.ircbridge.automation.WarpBlocks
 import de.xclipsen.ircbridge.automation.WarpCells
 import de.xclipsen.ircbridge.BridgeConfig
+import de.xclipsen.ircbridge.automation.travel.RouteNoise
+import de.xclipsen.ircbridge.automation.travel.TravelRays
 import net.minecraft.core.BlockPos
 import kotlin.math.sqrt
 import java.util.UUID
@@ -378,7 +380,7 @@ internal object HideonleafTargets {
 				val z = centerZ + dz
 				// Highest standable surface of the column within the scan band.
 				for (y in baseY + SCOUT_SCAN_UP downTo baseY - SCOUT_SCAN_DOWN) {
-					if (!HideonleafRays.isStandable(cells, x, y, z)) continue
+					if (!TravelRays.isStandable(cells, x, y, z, HideonleafNoGoZones)) continue
 					val water = (cells.flags(x, y, z) or cells.flags(x, y + 1, z)) and WarpBlocks.WATER != 0
 					var open = !water
 					for (up in 2..SCOUT_SKY_CHECK) {
@@ -393,7 +395,7 @@ internal object HideonleafTargets {
 							plainScore = score
 							plain = cell
 						}
-						val varied = if (jitter > 0.0) score + jitter * HideonleafVariation.unit(cell, seed) else score
+						val varied = if (jitter > 0.0) score + jitter * RouteNoise.unit(cell, seed) else score
 						if (varied > bestScore) {
 							bestScore = varied
 							bestPlainScore = score

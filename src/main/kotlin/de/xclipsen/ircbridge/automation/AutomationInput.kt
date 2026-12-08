@@ -73,6 +73,16 @@ internal object AutomationInput {
 	val lastDroppedAttackClickTick: Long
 		get() = droppedAttackClickTick
 
+	/**
+	 * [HotbarSwapGuard] tick of the last queued AOTV click ([clickAotv]), or -1. Other use clicks (a bot's bullet returns)
+	 * never teleport, so they do not count for a bot's unexpected-teleport check. A click dropped when it was consumed
+	 * ([lastDroppedUseClickTick]) never went out and does not count either.
+	 */
+	var lastAotvClickTick = -1L
+		get() = if (field >= 0 && field == droppedUseClickTick) previousAotvClickTick else field
+		private set
+	private var previousAotvClickTick = -1L
+
 	fun activate() {
 		pendingUseClicks = 0
 		pendingUseGuard = null
@@ -84,6 +94,8 @@ internal object AutomationInput {
 		pendingHotbarSlot = -1
 		sneak = false
 		keepHeldKeys = false
+		lastAotvClickTick = -1L
+		previousAotvClickTick = -1L
 		active = true
 	}
 
@@ -97,6 +109,14 @@ internal object AutomationInput {
 		sneak = false
 		keepHeldKeys = false
 		active = false
+	}
+
+	/** [clickUse] with the AOTV held (etherwarp or instant transmission): also marks [lastAotvClickTick]. */
+	fun clickAotv(client: Minecraft, guard: (HitResult?) -> String?): Boolean {
+		if (!clickUse(client, guard)) return false
+		previousAotvClickTick = lastAotvClickTick
+		lastAotvClickTick = useClickTick
+		return true
 	}
 
 	/**

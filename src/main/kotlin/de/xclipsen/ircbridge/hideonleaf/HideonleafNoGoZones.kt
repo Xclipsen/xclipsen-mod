@@ -1,5 +1,6 @@
 package de.xclipsen.ircbridge.hideonleaf
 
+import de.xclipsen.ircbridge.automation.travel.NoGoColumns
 import net.minecraft.core.BlockPos
 
 /**
@@ -9,8 +10,10 @@ import net.minecraft.core.BlockPos
  *
  * Taurus island: the separate island south of the main island (its north edge at z 127, the main island ends at
  * z 110, every known spawn lies at z 96 or less), measured from a Bobby capture of Galatea.
+ *
+ * Passed to the travel layer as its [NoGoColumns] (plan requests, settle and standable checks).
  */
-internal object HideonleafNoGoZones {
+internal object HideonleafNoGoZones : NoGoColumns {
 	private class Zone(val name: String, val minX: Int, val maxX: Int, val minZ: Int, val maxZ: Int)
 
 	private val ZONES = arrayOf(
@@ -18,7 +21,7 @@ internal object HideonleafNoGoZones {
 	)
 
 	/** Whether column (x, z) lies in a no-go zone (zones span every height). */
-	fun contains(x: Int, z: Int): Boolean = zoneAt(x, z) != null
+	override fun contains(x: Int, z: Int): Boolean = zoneAt(x, z) != null
 
 	fun contains(cell: Long): Boolean = contains(BlockPos.getX(cell), BlockPos.getZ(cell))
 
