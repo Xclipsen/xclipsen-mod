@@ -11,14 +11,14 @@ import net.minecraft.network.chat.MutableComponent
 /**
  * The layout of the profit HUDs: a title, then plain shadowed text in three aligned columns (label, value, extra), no
  * background. The layout is rebuilt at most every [refreshMs] (and when the editor's example flag changes), never per
- * frame. Used by the Hideonleaf macro HUD and the loot HUDs ([LootHud]).
+ * frame, and a frame draws it without allocations. Used by the Hideonleaf macro HUD and the loot HUDs ([LootHud]).
  */
 class ProfitHudTable(private val refreshMs: Long = 250L) {
 	class Row(val label: Component, val value: Component, val extra: Component?)
 
 	class Content(val title: Component, val rows: List<Row>)
 
-	private class Layout(val content: Content, val valueX: Int, val extraX: Int, val width: Int)
+	private class Layout(val content: Content, val valueX: Int, val extraX: Int, val size: Tuple<Float, Float>)
 
 	private var cached: Layout? = null
 	private var cachedExample = false
@@ -37,13 +37,16 @@ class ProfitHudTable(private val refreshMs: Long = 250L) {
 		val lineHeight = font.lineHeight + 1
 		context.text(font, layout.content.title, 0, 0, TEXT_COLOR, true)
 		var y = lineHeight + 2
-		for (row in layout.content.rows) {
+		val rows = layout.content.rows
+		for (i in rows.indices) {
+			val row = rows[i]
 			context.text(font, row.label, 0, y, TEXT_COLOR, true)
 			context.text(font, row.value, layout.valueX, y, TEXT_COLOR, true)
-			row.extra?.let { context.text(font, it, layout.extraX, y, TEXT_COLOR, true) }
+			val extra = row.extra
+			if (extra != null) context.text(font, extra, layout.extraX, y, TEXT_COLOR, true)
 			y += lineHeight
 		}
-		return layout.width.toFloat() to (y - 1).toFloat()
+		return layout.size
 	}
 
 	/** Forces a rebuild on the next draw (e.g. after a reset). */
@@ -59,7 +62,10 @@ class ProfitHudTable(private val refreshMs: Long = 250L) {
 		val extraX = valueX + valueWidth + COLUMN_GAP
 		val extraWidth = rows.maxOfOrNull { row -> row.extra?.let(font::width) ?: 0 } ?: 0
 		val width = maxOf(font.width(content.title), extraX + extraWidth)
-		return Layout(content, valueX, extraX, width)
+		// The height draw() reaches: the title, a gap of 2, one line per row, minus the last line's spacing.
+		val lineHeight = font.lineHeight + 1
+		val height = lineHeight + 2 + rows.size * lineHeight - 1
+		return Layout(content, valueX, extraX, width.toFloat() to height.toFloat())
 	}
 
 	companion object {

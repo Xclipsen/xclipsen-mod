@@ -12,6 +12,7 @@ import de.xclipsen.ircbridge.IslandType
 import de.xclipsen.ircbridge.LocationTracker
 import de.xclipsen.ircbridge.XclipsenIrcBridgeClient
 import de.xclipsen.ircbridge.hideonleaf.HideonleafStopCause
+import de.xclipsen.ircbridge.loot.LootScope
 import net.fabricmc.fabric.api.client.command.v2.ClientCommands as ClientCommandManager
 import net.fabricmc.fabric.api.client.command.v2.FabricClientCommandSource
 import net.minecraft.client.Minecraft
@@ -29,6 +30,7 @@ object SpotFarmCommands {
 	private val LOGGER = LoggerFactory.getLogger("xclipsen_mod/spotfarm")
 	private const val MAX_NAME_ARGUMENT = 48
 	private const val STATUS_CANDIDATES = 12
+	private const val NO_STATS_SPOT = "No farm spot here: go to the spot's island or select it with /xclipsen spotfarm spot select <name>."
 
 	fun command(): LiteralArgumentBuilder<FabricClientCommandSource> = ClientCommandManager.literal("spotfarm")
 		.then(ClientCommandManager.literal("start").executes(::start))
@@ -63,8 +65,17 @@ object SpotFarmCommands {
 		.then(
 			ClientCommandManager.literal("stats").then(
 				ClientCommandManager.literal("reset")
-					.executes { feedback(it, "This clears the Spot Farming session statistics. Run /xclipsen spotfarm stats reset confirm to do it.") }
-					.then(ClientCommandManager.literal("confirm").executes(::statsReset)),
+					.then(ClientCommandManager.literal("session").executes(::statsResetSession))
+					.then(
+						ClientCommandManager.literal("spot")
+							.executes { statsResetWarning(it, lifetime = false) }
+							.then(ClientCommandManager.literal("confirm").executes { statsReset(it, lifetime = false) }),
+					)
+					.then(
+						ClientCommandManager.literal("lifetime")
+							.executes { statsResetWarning(it, lifetime = true) }
+							.then(ClientCommandManager.literal("confirm").executes { statsReset(it, lifetime = true) }),
+					),
 			),
 		)
 
@@ -167,9 +178,48 @@ object SpotFarmCommands {
 	private fun preset(context: CommandContext<FabricClientCommandSource>, preset: SpotFarmPresets.Preset): Int =
 		edit(context) { SpotFarmSpotEditor.applyPreset(it, preset) }
 
-	private fun statsReset(context: CommandContext<FabricClientCommandSource>): Int {
-		SpotFarmStats.reset()
+	/** The session tally only lives until the client closes: cleared at once. */
+	private fun statsResetSession(context: CommandContext<FabricClientCommandSource>): Int {
+		SpotFarmStats.reset(LootScope.Session)
+		SpotFarmHudElement.invalidate()
 		return feedback(context, "Spot Farming session statistics cleared.")
+	}
+
+	/** Spot and lifetime tallies are saved per account and cannot be restored: the first call only warns. */
+	private fun statsResetWarning(context: CommandContext<FabricClientCommandSource>, lifetime: Boolean): Int {
+		if (lifetime) {
+			return error(
+				context,
+				"This deletes the lifetime Spot Farming statistics of this account (kills, coins, drops) and cannot be undone. " +
+					"Run /xclipsen spotfarm stats reset lifetime confirm to do it.",
+			)
+		}
+		val spot = statsSpot() ?: return error(context, NO_STATS_SPOT)
+		return error(
+			context,
+			"This deletes all Spot Farming statistics of spot ${spot.name} on this account and cannot be undone. " +
+				"Run /xclipsen spotfarm stats reset spot confirm to do it.",
+		)
+	}
+
+	private fun statsReset(context: CommandContext<FabricClientCommandSource>, lifetime: Boolean): Int {
+		if (lifetime) {
+			SpotFarmStats.reset(LootScope.Lifetime)
+			SpotFarmHudElement.invalidate()
+			return feedback(context, "Lifetime Spot Farming statistics deleted.")
+		}
+		val spot = statsSpot() ?: return error(context, NO_STATS_SPOT)
+		val id = LootScope.spotId(spot.id) ?: return error(context, "Spot ${spot.name} has no usable id.")
+		SpotFarmStats.reset(LootScope.Spot(id))
+		SpotFarmHudElement.invalidate()
+		return feedback(context, "Spot Farming statistics of ${spot.name} deleted.")
+	}
+
+	/** The spot a spot reset applies to: the running bot's, else the one the bot would farm here. */
+	private fun statsSpot(): SpotFarmSpot? {
+		SpotFarmBot.runningSpot()?.let { return it }
+		val config = config() ?: return null
+		return SpotFarmOptions.spotFor(config, LocationTracker.currentIsland)
 	}
 
 	/** Runs [change] on a config copy and saves it; the chat line is its result, or the error. */

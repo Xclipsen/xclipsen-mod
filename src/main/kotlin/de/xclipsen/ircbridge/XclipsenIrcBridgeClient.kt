@@ -11,6 +11,7 @@ import de.xclipsen.ircbridge.hideonleaf.HideonleafEscapeCache
 import de.xclipsen.ircbridge.hideonleaf.HideonleafMacroOptions
 import de.xclipsen.ircbridge.hideonleaf.HideonleafRunStats
 import de.xclipsen.ircbridge.hideonleaf.HideonleafProfitTracker
+import de.xclipsen.ircbridge.loot.LootTracker
 import de.xclipsen.ircbridge.hideonleaf.HideonleafStopCause
 import de.xclipsen.ircbridge.hideonleaf.HideonleafTelemetry
 import de.xclipsen.ircbridge.spotfarm.SpotFarmBot
@@ -112,6 +113,7 @@ class XclipsenIrcBridgeClient : ClientModInitializer {
 		LocationTracker.init()
 		minigameController.initialize()
 		HideonleafShardTracker.init()
+		LootTracker.init()
 		HideonleafProfitTracker.init()
 		HideonleafBot.init()
 		SpotFarmBot.init()
@@ -149,6 +151,7 @@ class XclipsenIrcBridgeClient : ClientModInitializer {
 			HideonleafBot.shutdown()
 			SpotFarmBot.shutdown()
 			HideonleafProfitTracker.shutdown()
+			LootTracker.shutdown()
 			HideonleafTelemetry.shutdown()
 			HideonleafDebugUpload.shutdown()
 			HighClassDiceTrackerFeature.shutdown()
@@ -204,6 +207,7 @@ class XclipsenIrcBridgeClient : ClientModInitializer {
 			HideonleafBot.onGameMessage(message, overlay)
 			SpotFarmBot.onGameMessage(message, overlay)
 			HideonleafProfitTracker.onGameMessage(message, overlay)
+			LootTracker.onGameMessage(message, overlay)
 			HideonleafTelemetry.onGameMessage(message, overlay)
 			if (!overlay) WaypointFeature.onChatMessage(message)
 			if (!overlay) ExperimentationTableFeature.onChatMessage(message)
@@ -446,6 +450,7 @@ class XclipsenIrcBridgeClient : ClientModInitializer {
 							.then(devStatusCommand("shulkerglow") { if (config.shulkerGlowEnabled) "Enabled" else "Disabled" })
 							.then(devStatusCommand("shardtracker", ::shardTrackerDiagnosticLine))
 							.then(devStatusCommand("macroprofit", HideonleafProfitTracker::statusLine))
+							.then(devStatusCommand("loot", LootTracker::statusLine))
 							.then(
 								devStatusCommand("hideonleaf", HideonleafBot::statusLine).then(
 									ClientCommandManager.literal("debug")
@@ -1249,6 +1254,7 @@ class XclipsenIrcBridgeClient : ClientModInitializer {
 		HideyhoEspFeature.onTick(client, safariEntities)
 		HideonleafShardTracker.onTick()
 		HideonleafProfitTracker.onTick()
+		LootTracker.onTick(client)
 		AuctionHouseUnderbidFeature.onTick(client)
 		MortDoorBarrierFeature.onTick(client)
 		PurpleTerracottaHighlightFeature.onTick(client)
@@ -1398,6 +1404,7 @@ class XclipsenIrcBridgeClient : ClientModInitializer {
 		MineshaftAutoWarpFeature.onDisconnect()
 		HideonleafShardTracker.onWorldChange()
 		HideonleafProfitTracker.onWorldChange()
+		LootTracker.onWorldChange()
 		DungeonAutoKickFeature.onDisconnect()
 		PartyFinderFeature.onDisconnect()
 		DeploybleFeature.onWorldChange()
