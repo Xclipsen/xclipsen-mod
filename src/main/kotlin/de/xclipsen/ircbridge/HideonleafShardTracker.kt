@@ -3,6 +3,7 @@ package de.xclipsen.ircbridge
 import com.google.gson.Gson
 import com.google.gson.GsonBuilder
 import com.google.gson.JsonParser
+import de.xclipsen.ircbridge.hideonleaf.HideonleafProfitHudElement
 import net.fabricmc.loader.api.FabricLoader
 import net.minecraft.client.Minecraft
 import net.minecraft.client.gui.GuiGraphicsExtractor
@@ -92,6 +93,10 @@ object HideonleafShardTracker {
 	/** Last successful prices from the backend (display name → sell price). Updated on background thread. */
 	@Volatile
 	private var livePrices: Map<String, Double> = emptyMap()
+
+	/** Last live Bazaar prices with both sides (display name → price), read by the macro profit HUD. */
+	@Volatile
+	private var liveBazaarPrices: Map<String, ItemPrice> = emptyMap()
 
 	/** Timestamp of the last successful price refresh (epoch ms). */
 	@Volatile
@@ -219,6 +224,7 @@ object HideonleafShardTracker {
 		priceFetchFailureLogged = false
 
 		val fresh = mutableMapOf<String, Double>()
+		val bazaar = payload.prices.filterValues { it.buyPrice.isFinite() && it.sellPrice.isFinite() }
 		for ((displayName, price) in payload.prices) {
 			// Use sell-price (what you get when you sell instantly on the Bazaar)
 			val value = price.sellPrice
@@ -229,10 +235,26 @@ object HideonleafShardTracker {
 		Minecraft.getInstance().execute {
 			if (!ClientSessionLifecycle.isCurrent(generation)) return@execute
 			livePrices = fresh
+			liveBazaarPrices = bazaar
 			pricesLastRefreshedAt = System.currentTimeMillis()
 			applyPriceChanges(fresh)
 			LOGGER.debug("Shard tracker prices refreshed: {}", fresh)
 		}
+	}
+
+	/** A Bazaar price per unit; [live] is false for the hardcoded fallback (instant-sell only). */
+	data class ShardPrice(val perUnit: Double, val live: Boolean)
+
+	/**
+	 * Price of [displayName] (e.g. "Hideonleaf Shards"): the instant-sell price (top buy order), or with [sellOffer] the
+	 * lowest sell offer. Before the first live refresh the hardcoded instant-sell fallback; null when neither is known.
+	 */
+	fun bazaarPrice(displayName: String, sellOffer: Boolean): ShardPrice? {
+		liveBazaarPrices[displayName]?.let { price ->
+			val value = if (sellOffer) price.buyPrice else price.sellPrice
+			if (value > 0.0) return ShardPrice(value, live = true)
+		}
+		return DEFAULT_PRICES[displayName]?.let { ShardPrice(it, live = false) }
 	}
 
 	// ── Chat processing ──────────────────────────────────────────────────
@@ -1215,8 +1237,9 @@ object HideonleafShardTrackerHudElement : XclipsenHudElement(
 	override fun isEnabled(config: BridgeConfig): Boolean =
 		config.hideonleafHelperEnabled && config.shardTrackerEnabled
 
+	/** Hidden while the macro's profit HUD shows: it replaces this one during a macro session. */
 	override fun shouldDraw(config: BridgeConfig): Boolean =
-		isEnabled(config) && LocationTracker.isOnGalatea
+		isEnabled(config) && LocationTracker.isOnGalatea && !HideonleafProfitHudElement.shouldDraw(config)
 
 	override fun defaultX(context: GuiGraphicsExtractor): Float = 4f
 	override fun defaultY(context: GuiGraphicsExtractor): Float = 80f
