@@ -121,4 +121,18 @@ class HideonleafFightRecordTest {
 		assertTrue(lines[2].startsWith("REC +41t "), lines[2])
 		assertTrue(lines[2].contains(" lev=80t ") && lines[2].contains(" use=click ") && lines[2].endsWith(" bullets=-"), lines[2])
 	}
+
+	@Test
+	fun `a bullet flying back to the shulker without a usable velocity is no pass`() {
+		// The sim (and a stale client interpolation) reports no motion: eye 3.64 -> 2.44 -> 4.44 while the shulker
+		// distance grows on the way in and shrinks on the way back, as in a deflected throw.
+		val record = HideonleafFightRecord(80)
+		val path = listOf(4.24 to 1.2, 3.64 to 1.8, 3.04 to 2.4, 2.44 to 3.0, 2.64 to 2.8, 3.24 to 2.2, 3.84 to 1.6, 4.44 to 1.0)
+		for ((index, distances) in path.withIndex()) {
+			val sample = record.next(index.toLong())
+			sample.health = 20f
+			sample.addBullet(9, 0.0, 70.0, 0.0, 0.0, 0.0, 0.0, distances.first, distances.second, 0.0, 1.0, 0)
+			assertNull(record.detect(), "tick $index")
+		}
+	}
 }

@@ -268,7 +268,7 @@ internal class HideonleafFightSample {
 internal class HideonleafFightRecord(val capacity: Int) {
 	data class Trigger(val reason: String, val bulletId: Int)
 
-	private class Track(var lastEye: Double) {
+	private class Track(var lastEye: Double, var lastShulker: Double) {
 		var minEye = lastEye
 		var approached = false
 		var approaching = false
@@ -323,9 +323,12 @@ internal class HideonleafFightRecord(val capacity: Int) {
 			val id = current.bulletId[index]
 			val eye = current.bulletEye[index]
 			val flags = current.bulletFlags[index]
-			val track = tracks.getOrPut(id) { Track(eye) }
+			val shulker = current.bulletShulker[index]
+			val track = tracks.getOrPut(id) { Track(eye, shulker) }
 			track.seenTick = current.tick
-			if (flags and HideonleafFightSample.RETURNING != 0) {
+			// Back to the shulker: by its motion, or (a stale or missing velocity) away from the eyes and closer to the shulker.
+			val homing = eye > track.lastEye + MOTION_EPSILON && shulker < track.lastShulker - MOTION_EPSILON
+			if (flags and HideonleafFightSample.RETURNING != 0 || homing) {
 				track.deflected = true
 				track.approaching = false
 				track.receding = 0
@@ -354,6 +357,7 @@ internal class HideonleafFightRecord(val capacity: Int) {
 				}
 			}
 			track.lastEye = eye
+			track.lastShulker = shulker
 		}
 		val iterator = tracks.entries.iterator()
 		while (iterator.hasNext()) {
