@@ -41,6 +41,12 @@ internal object Transmission {
 		return if (predictInto(cells, startX, startY, startZ, eyeHeight, dx, dy, dz, distance, out, closeFloor)) out else null
 	}
 
+	/** [predict] for a standing player at [x]/[y]/[z] looking [yaw]/[pitch] (a bot's click-time check). */
+	fun predictLook(cells: WarpCells, x: Double, y: Double, z: Double, yaw: Float, pitch: Float, distance: Double): DoubleArray? {
+		val direction = EtherwarpRays.look(yaw, pitch)
+		return predict(cells, x, y, z, EtherwarpRays.STAND_EYE_HEIGHT, direction[0], direction[1], direction[2], distance)
+	}
+
 	/** [predict] writing the landing feet position into [out]; false where [predict] returns null. Allocates nothing. */
 	fun predictInto(
 		cells: WarpCells,
