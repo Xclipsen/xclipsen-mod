@@ -8,13 +8,14 @@ import de.xclipsen.ircbridge.XclipsenWorldRenderUtils
 import net.fabricmc.fabric.api.client.rendering.v1.level.LevelRenderContext
 import net.minecraft.client.Minecraft
 import net.minecraft.client.render.XclipsenRenderLayers
+import net.minecraft.util.Mth
 import net.minecraft.world.entity.LivingEntity
 import net.minecraft.world.phys.AABB
 
 /**
  * Draws the farm spot's boxes (the running spot, else the active spot of the current island while the module is on)
  * and a box around the bot's target. The boxes are rebuilt on a tick interval ([onTick]), never per frame; the target
- * box uses the interpolated entity box.
+ * box is the interpolated entity box, computed without allocations.
  */
 internal object SpotFarmRenderer {
 	private val geometryBuffers = XclipsenGeometryBuffers()
@@ -46,8 +47,8 @@ internal object SpotFarmRenderer {
 
 	fun render(context: LevelRenderContext) {
 		val client = Minecraft.getInstance()
-		val targetId = SpotFarmBot.targetId()
-		if (boxes.isEmpty() && targetId == null) return
+		val targetId = SpotFarmBot.targetEntityId()
+		if (boxes.isEmpty() && targetId < 0) return
 		if (client.player == null || client.gui.hud.isHidden()) return
 		val cameraPos = context.levelState().cameraRenderState.pos
 		val matrices = context.poseStack()
@@ -55,12 +56,25 @@ internal object SpotFarmRenderer {
 		matrices.translate(-cameraPos.x, -cameraPos.y, -cameraPos.z)
 		val entry = matrices.last()
 		val consumer = geometryBuffers.begin(context).getBuffer(XclipsenRenderLayers.getXrayLine(LINE_WIDTH.toDouble()))
-		for (box in boxes) XclipsenWorldRenderUtils.drawBox(entry, consumer, box, AREA_COLOR[0], AREA_COLOR[1], AREA_COLOR[2], AREA_ALPHA, LINE_WIDTH)
+		val areaBoxes = boxes
+		for (i in areaBoxes.indices) {
+			XclipsenWorldRenderUtils.drawBox(entry, consumer, areaBoxes[i], AREA_COLOR[0], AREA_COLOR[1], AREA_COLOR[2], AREA_ALPHA, LINE_WIDTH)
+		}
 		selectedBox?.let { XclipsenWorldRenderUtils.drawBox(entry, consumer, it, SELECTED_COLOR[0], SELECTED_COLOR[1], SELECTED_COLOR[2], AREA_ALPHA, LINE_WIDTH) }
-		val target = targetId?.let { client.level?.getEntity(it) as? LivingEntity }
+		val target = if (targetId >= 0) client.level?.getEntity(targetId) as? LivingEntity else null
 		if (target != null) {
-			val box = XclipsenWorldRenderUtils.interpolatedBoundingBox(target, XclipsenWorldRenderUtils.partialTick(client)).inflate(TARGET_INFLATE)
-			XclipsenWorldRenderUtils.drawBox(entry, consumer, box, TARGET_COLOR[0], TARGET_COLOR[1], TARGET_COLOR[2], TARGET_ALPHA, LINE_WIDTH)
+			// The entity box moved to the interpolated position (as XclipsenWorldRenderUtils.interpolatedBoundingBox), grown a little.
+			val partialTick = XclipsenWorldRenderUtils.partialTick(client).toDouble()
+			val dx = Mth.lerp(partialTick, target.xo, target.x) - target.x
+			val dy = Mth.lerp(partialTick, target.yo, target.y) - target.y
+			val dz = Mth.lerp(partialTick, target.zo, target.z) - target.z
+			val box = target.boundingBox
+			XclipsenWorldRenderUtils.drawBox(
+				entry, consumer,
+				box.minX + dx - TARGET_INFLATE, box.minY + dy - TARGET_INFLATE, box.minZ + dz - TARGET_INFLATE,
+				box.maxX + dx + TARGET_INFLATE, box.maxY + dy + TARGET_INFLATE, box.maxZ + dz + TARGET_INFLATE,
+				TARGET_COLOR[0], TARGET_COLOR[1], TARGET_COLOR[2], TARGET_ALPHA, LINE_WIDTH,
+			)
 		}
 		matrices.popPose()
 	}

@@ -11,8 +11,10 @@ import net.minecraft.network.chat.MutableComponent
 
 /**
  * The Spot Farming HUD: plain shadowed text in aligned columns (label, value, per hour), styled like the macro profit
- * HUD: the state, the spot, the current target, bot time, kills in total and per mob. Rebuilt at most every
- * [REFRESH_MS], never per frame. [lootRows] is where the loot layer's rows (coins, drops, prices) go.
+ * HUD: the state, the spot, the current target, bot time, kills in total and per mob. The rows are rebuilt when the
+ * state, target or kills change (at most every [MIN_REBUILD_MS]) and otherwise every [REFRESH_MS] for the clock; a
+ * frame only draws the cached rows, without allocations. [lootRows] is where the loot layer's rows (coins, drops,
+ * prices) go.
  */
 object SpotFarmHudElement : XclipsenHudElement(
 	id = "spot_farm_stats",
@@ -21,16 +23,21 @@ object SpotFarmHudElement : XclipsenHudElement(
 	/** One HUD row: label, value and an optional per-hour column. */
 	class Row(val label: Component, val value: Component, val extra: Component? = null)
 
-	private class Layout(val title: Component, val rows: List<Row>, val valueX: Int, val extraX: Int, val width: Int)
+	private class Layout(val title: Component, val rows: List<Row>, val valueX: Int, val extraX: Int, val size: Tuple<Float, Float>)
 
 	private var cached: Layout? = null
 	private var cachedExample = false
 	private var cachedAtMs = 0L
+	// What the cached layout shows; a change rebuilds it before REFRESH_MS is over.
+	private var cachedRunning = false
+	private var cachedState = SpotFarmBot.State.STOPPED
+	private var cachedTarget = ""
+	private var cachedKills = 0
 
 	override fun isEnabled(config: BridgeConfig): Boolean = config.spotFarmEnabled && config.spotFarmHudEnabled
 
 	/** Shown while the bot runs and after a run until the session stats are reset (bot time > 0). */
-	override fun shouldDraw(config: BridgeConfig): Boolean = isEnabled(config) && (SpotFarmBot.isRunning || SpotFarmStats.snapshot().botTimeMs > 0L)
+	override fun shouldDraw(config: BridgeConfig): Boolean = isEnabled(config) && (SpotFarmBot.isRunning || SpotFarmStats.hasData())
 
 	override fun defaultX(context: GuiGraphicsExtractor): Float = 4f
 
@@ -38,23 +45,43 @@ object SpotFarmHudElement : XclipsenHudElement(
 
 	override fun draw(context: GuiGraphicsExtractor, example: Boolean): Tuple<Float, Float> {
 		val font = Minecraft.getInstance().font
-		val now = System.currentTimeMillis()
-		val layout = cached?.takeIf { cachedExample == example && now - cachedAtMs < REFRESH_MS }
-			?: buildLayout(example).also {
-				cached = it
-				cachedExample = example
-				cachedAtMs = now
-			}
+		val layout = layout(example, System.currentTimeMillis())
 		val lineHeight = font.lineHeight + 1
 		context.text(font, layout.title, 0, 0, TEXT_COLOR, true)
 		var y = lineHeight + 2
-		for (row in layout.rows) {
+		val rows = layout.rows
+		for (i in rows.indices) {
+			val row = rows[i]
 			context.text(font, row.label, 0, y, TEXT_COLOR, true)
 			context.text(font, row.value, layout.valueX, y, TEXT_COLOR, true)
-			row.extra?.let { context.text(font, it, layout.extraX, y, TEXT_COLOR, true) }
+			val extra = row.extra
+			if (extra != null) context.text(font, extra, layout.extraX, y, TEXT_COLOR, true)
 			y += lineHeight
 		}
-		return layout.width.toFloat() to (y - 1).toFloat()
+		return layout.size
+	}
+
+	/** The cached layout, rebuilt when what it shows changed or [REFRESH_MS] passed. */
+	private fun layout(example: Boolean, now: Long): Layout {
+		val running = SpotFarmBot.isRunning
+		val state = SpotFarmBot.state
+		val target = SpotFarmBot.targetLabel()
+		val kills = SpotFarmStats.kills()
+		val current = cached
+		if (current != null && cachedExample == example) {
+			val age = now - cachedAtMs
+			val changed = !example && (running != cachedRunning || state != cachedState || target !== cachedTarget || kills != cachedKills)
+			if (age < REFRESH_MS && !(changed && age >= MIN_REBUILD_MS)) return current
+		}
+		return buildLayout(example).also {
+			cached = it
+			cachedExample = example
+			cachedAtMs = now
+			cachedRunning = running
+			cachedState = state
+			cachedTarget = target
+			cachedKills = kills
+		}
 	}
 
 	/**
@@ -101,7 +128,9 @@ object SpotFarmHudElement : XclipsenHudElement(
 		val extraX = valueX + valueWidth + COLUMN_GAP
 		val extraWidth = rows.maxOfOrNull { it.extra?.let(font::width) ?: 0 } ?: 0
 		val width = maxOf(font.width(title), if (extraWidth > 0) extraX + extraWidth else valueX + valueWidth)
-		return Layout(title, rows, valueX, extraX, width)
+		val lineHeight = font.lineHeight + 1
+		val height = lineHeight + 2 + rows.size * lineHeight - 1
+		return Layout(title, rows, valueX, extraX, width.toFloat() to height.toFloat())
 	}
 
 	private fun current(): Data {
@@ -132,7 +161,10 @@ object SpotFarmHudElement : XclipsenHudElement(
 
 	private fun text(value: String, color: ChatFormatting): MutableComponent = Component.literal(value).withStyle(color)
 
-	private const val REFRESH_MS = 250L
+	/** The clock and rates refresh once a second. */
+	private const val REFRESH_MS = 1_000L
+	/** Changes (state, target, kills) show at once, but rebuild the rows at most this often. */
+	private const val MIN_REBUILD_MS = 100L
 	private const val COLUMN_GAP = 6
 	private const val MAX_MOB_ROWS = 6
 	private const val TEXT_COLOR = 0xFFFFFFFF.toInt()

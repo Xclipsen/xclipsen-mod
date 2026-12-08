@@ -8,6 +8,7 @@ import de.xclipsen.ircbridge.IslandType
 import de.xclipsen.ircbridge.LocationTracker
 import de.xclipsen.ircbridge.SkyblockItemIds
 import de.xclipsen.ircbridge.XclipsenIrcBridgeClient
+import de.xclipsen.ircbridge.automation.AotvItems
 import de.xclipsen.ircbridge.automation.AutomationInput
 import de.xclipsen.ircbridge.automation.EtherwarpRays
 import de.xclipsen.ircbridge.automation.HumanRotation
@@ -36,11 +37,14 @@ import net.minecraft.client.gui.screens.inventory.CreativeModeInventoryScreen
 import net.minecraft.client.gui.screens.inventory.InventoryScreen
 import net.minecraft.client.multiplayer.ClientLevel
 import net.minecraft.client.player.LocalPlayer
+import net.minecraft.core.BlockPos
 import net.minecraft.core.registries.BuiltInRegistries
 import net.minecraft.network.chat.Component
 import net.minecraft.resources.Identifier
+import net.minecraft.util.Mth
 import net.minecraft.world.entity.LivingEntity
 import net.minecraft.world.entity.player.Player
+import net.minecraft.world.level.ClipContext
 import net.minecraft.world.phys.EntityHitResult
 import net.minecraft.world.phys.HitResult
 import net.minecraft.world.phys.Vec3
@@ -48,13 +52,16 @@ import org.slf4j.LoggerFactory
 import java.util.Locale
 import java.util.Random
 import kotlin.math.acos
+import kotlin.math.ceil
 import kotlin.math.sqrt
 
 /**
  * The Spot Farming bot: kills the mobs its rules match inside the active farm spot of the current island, one after
  * another. A client-thread state machine (START → TRAVEL_TO_SPOT → SEARCH → APPROACH → ATTACK → SEARCH, PAUSE for
  * breaks, STOPPED) that only presses keys through [AutomationInput] and turns the camera through [HumanRotation]; all
- * movement goes through [SpotFarmTravel]. It finishes the current kill before priority picks the next target, never
+ * movement goes through [SpotFarmTravel]: trips (with AOTV/AOTE teleports when Teleport Shortcuts allows them and one
+ * is in the hotbar, else walking only) and the direct chase of a close target ([SpotFarmMovement]). It finishes the
+ * current kill before priority picks the next target, never
  * attacks a mob another player fights, and stops on every failsafe (screens the server opens, world change, an
  * unexpected teleport, death, a changed weapon slot, a player staying close, a full inventory) with the alarm sound.
  * Log lines follow docs/spot-farming.md ("[SpotFarm] STATE/TARGET/KILL/STOP").
@@ -120,6 +127,17 @@ object SpotFarmBot {
 	private var nextWarpAtMs = 0L
 	private val lastOurClickMs = HashMap<Int, Long>()
 	private val countedKills = LinkedHashSet<Int>()
+	/** An AOTV/AOTE in the hotbar (refreshed with the slot checks): without one the bot walks only. */
+	private var hasAotv = false
+	/** The last plan request of the approach (at most one per [SpotFarmMovement.REPLAN_INTERVAL_MS]) and its goal. */
+	private var lastPlanAtMs = 0L
+	private var planGoalX = 0.0
+	private var planGoalY = 0.0
+	private var planGoalZ = 0.0
+	/** The straight-line check of the target (direct chase), refreshed every scan interval. */
+	private var straightTargetId = -1
+	private var straightCheckedTick = Long.MIN_VALUE / 2
+	private var straightLine = false
 
 	// Failsafe bookkeeping.
 	private var lastX = Double.NaN
@@ -204,6 +222,7 @@ object SpotFarmBot {
 			}
 			SpotFarmIslandPlan.Action.WAIT -> {
 				resetPosition(player)
+				endTravel("waiting for the island")
 				if (islandWaitSinceMs == 0L) islandWaitSinceMs = now
 				if (now - islandWaitSinceMs > ISLAND_WAIT_MS) stop("the island is unknown for ${ISLAND_WAIT_MS / 1000} s", HideonleafStopCause.FAILSAFE)
 			}
@@ -311,6 +330,8 @@ object SpotFarmBot {
 		nextGlanceAtMs = now + 1_500L
 		reactionUntilMs = 0L
 		travelRetryAtMs = 0L
+		lastPlanAtMs = 0L
+		straightTargetId = -1
 		breakEndsAtMs = 0L
 		nextBreakAtMs = scheduleBreak(config, now)
 		lastOurClickMs.clear()
@@ -331,7 +352,7 @@ object SpotFarmBot {
 	/** Stops a running bot: keys released, camera freed; [cause] FAILSAFE plays the alarm. */
 	fun stop(reason: String, cause: HideonleafStopCause = HideonleafStopCause.USER, announce: Boolean = true) {
 		if (!isRunning) return
-		travel.cancel(reason)
+		endTravel(reason)
 		islandTravel.cancel()
 		crowd.reset()
 		AutomationInput.deactivate()
@@ -386,7 +407,10 @@ object SpotFarmBot {
 		}
 		if (!travel.active) {
 			val box = farmArea.travelBox(player.x, player.y, player.z) ?: return
-			val started = travel.goTo(player, box.centerX, box.floorY, box.centerZ, box.innerRadius().coerceAtLeast(1.0), config.spotFarmTeleports, "spot ${farmSpot.name}")
+			val teleports = SpotFarmMovement.teleportsToSpot(config.spotFarmTeleports, hasAotv)
+			val started = travel.goTo(
+				player, box.centerX, box.floorY, box.centerZ, box.innerRadius().coerceAtLeast(1.0), teleports, "spot ${farmSpot.name}", config.spotFarmManaReserve,
+			)
 			if (!started) {
 				travelRetryAtMs = now + TRAVEL_RETRY_MS
 				setState(State.SEARCH, "cannot travel to the spot: ${travel.failure.ifEmpty { "no route" }}")
@@ -399,9 +423,10 @@ object SpotFarmBot {
 				setState(State.SEARCH, "arrived at the spot")
 			}
 			SpotFarmTravel.Status.FAILED -> {
+				val why = travel.failure.ifEmpty { "no route" }
 				travelRetryAtMs = now + TRAVEL_RETRY_MS
 				endTravel("failed")
-				setState(State.SEARCH, "travel to the spot failed: ${travel.failure.ifEmpty { "no route" }}")
+				setState(State.SEARCH, "travel to the spot failed: $why")
 			}
 			else -> Unit
 		}
@@ -464,16 +489,17 @@ object SpotFarmBot {
 		val weapon = weaponFor(current.rule, config)
 		val range = SpotFarmOptions.effectiveRange(config.spotFarmAttackRange, weapon.mode)
 		val distance = eyeDistance(player, entity)
-		aimAt(player, entity)
-		val held = AutomationInput.selectHotbar(player, weapon.slot)
 		if (distance > range + if (state == State.ATTACK) RANGE_HYSTERESIS else 0.0) {
 			if (state == State.ATTACK) setState(State.APPROACH, "target out of range")
-			approach(client, player, config, current, entity, range, now)
+			approach(client, player, level, config, current, entity, weapon, distance, range, now)
 			return
 		}
-		if (travel.active) endTravel("target in range")
+		if (travel.active || travel.chasing) endTravel("target in range")
 		if (state != State.ATTACK) setState(State.ATTACK, "target in range")
 		current.waitingSinceMs = 0L
+		aimAt(player, entity)
+		// After a trip (a teleport leaves the AOTV in hand) the weapon slot comes back first: no hit before it is held.
+		val held = AutomationInput.selectHotbar(player, weapon.slot)
 		if (!held || now < nextClickAtMs || !aimedAt(player, entity, range + 1.0)) return
 		val guard = attackGuard(current.id, weapon.mode, range)
 		val clicked = if (weapon.mode == SpotFarmAttackMode.LEFT_CLICK) {
@@ -488,30 +514,136 @@ object SpotFarmBot {
 		nextClickAtMs = now + SpotFarmClicks.intervalMs(config.spotFarmMinCps, config.spotFarmMaxCps, random)
 	}
 
-	/** Out of range: a trip there through the travel layer, else wait for the mob to come close (aggressive mobs do). */
-	private fun approach(client: Minecraft, player: LocalPlayer, config: BridgeConfig, current: Target, entity: LivingEntity, range: Double, now: Long) {
+	/**
+	 * Out of attack range. A close target in a straight line: the direct chase (movement keys, the camera on the target,
+	 * the weapon ready), no plan. Else a trip of the travel layer, requested again only when the target moved more than
+	 * [SpotFarmMovement.REPLAN_DISTANCE] from the plan's goal or the plan ended, at most once per
+	 * [SpotFarmMovement.REPLAN_INTERVAL_MS]; while a trip runs, the travel layer owns the camera and the hotbar. Without
+	 * a trip the bot watches the mob with the weapon ready (aggressive mobs come close) and gives it up after
+	 * [APPROACH_WAIT_MS].
+	 */
+	private fun approach(
+		client: Minecraft, player: LocalPlayer, level: ClientLevel, config: BridgeConfig, current: Target, entity: LivingEntity,
+		weapon: SpotFarmWeapon.Choice, distance: Double, range: Double, now: Long,
+	) {
+		val straight = straightLineTo(level, player, entity)
+		if (SpotFarmMovement.approach(distance, straight) == SpotFarmMovement.Approach.DIRECT) {
+			if (travel.active) endTravel("close target: direct chase")
+			aimAt(player, entity)
+			AutomationInput.selectHotbar(player, weapon.slot)
+			val keys = SpotFarmMovement.chaseKeys(player.yRot, entity.x - player.x, entity.z - player.z, player.horizontalCollision, player.onGround())
+			if (travel.chase(keys)) {
+				current.waitingSinceMs = 0L
+				return
+			}
+			// No direct chase without the travel layer's movement input: the approach is planned instead.
+		} else if (travel.chasing) {
+			travel.releaseChase()
+		}
 		if (travel.active) {
 			when (travel.tick(client, player)) {
 				SpotFarmTravel.Status.FAILED -> {
+					val why = travel.failure.ifEmpty { "no route" }
 					endTravel("failed")
-					dropTarget(current, "unreachable: ${travel.failure.ifEmpty { "no route" }}", now, blacklistIt = true)
+					dropTarget(current, "unreachable: $why", now, blacklistIt = true)
+					return
 				}
 				SpotFarmTravel.Status.ARRIVED -> endTravel("arrived near the target")
 				else -> Unit
 			}
+		}
+		val goalShift = if (travel.active) distanceBetween(planGoalX, planGoalY, planGoalZ, entity.x, entity.y, entity.z) else Double.POSITIVE_INFINITY
+		if (SpotFarmMovement.replanDue(travel.active, goalShift, now - lastPlanAtMs)) {
+			requestApproachPlan(player, level, config, current, entity, distance, range, now)
+		}
+		if (travel.active) {
+			current.waitingSinceMs = 0L
 			return
 		}
+		aimAt(player, entity)
+		AutomationInput.selectHotbar(player, weapon.slot)
 		if (current.waitingSinceMs == 0L) {
-			val started = travel.goTo(
-				player, entity.x, entity.y, entity.z, (range - APPROACH_MARGIN).coerceAtLeast(1.0), config.spotFarmTeleports, "target ${current.label}",
-			)
-			current.waitingSinceMs = if (started) 0L else now
-			return
-		}
-		if (now - current.waitingSinceMs > APPROACH_WAIT_MS) {
+			current.waitingSinceMs = now
+		} else if (now - current.waitingSinceMs > APPROACH_WAIT_MS) {
 			dropTarget(current, "stayed out of range for ${APPROACH_WAIT_MS / 1000} s (${travel.failure.ifEmpty { "no trip" }})", now, blacklistIt = true)
 		}
 	}
+
+	/**
+	 * A trip toward the target: teleport edges only with Teleport Shortcuts, an AOTV/AOTE in the hotbar, and the target
+	 * at least the Min Teleport Distance away, on another level or behind an obstacle ([SpotFarmMovement.teleportsInArea]).
+	 */
+	private fun requestApproachPlan(
+		player: LocalPlayer, level: ClientLevel, config: BridgeConfig, current: Target, entity: LivingEntity, distance: Double, range: Double, now: Long,
+	) {
+		lastPlanAtMs = now
+		val otherLevel = SpotFarmMovement.otherLevel(player.y, entity.y)
+		val teleportsPossible = SpotFarmMovement.teleportsToSpot(config.spotFarmTeleports, hasAotv)
+		// The obstacle ray only decides when nothing else does: closer than the minimum, on the same level, teleports possible.
+		val obstructed = teleportsPossible && !otherLevel && distance < config.spotFarmTeleportMinDistance && !lineOfSight(level, player, entity)
+		val teleports = SpotFarmMovement.teleportsInArea(
+			config.spotFarmTeleports, hasAotv, distance, config.spotFarmTeleportMinDistance, otherLevel, obstructed,
+		)
+		if (travel.active) endTravel("target moved")
+		val started = travel.goTo(
+			player, entity.x, entity.y, entity.z, (range - APPROACH_MARGIN).coerceAtLeast(1.0), teleports, "target ${current.label}", config.spotFarmManaReserve,
+		)
+		planGoalX = entity.x
+		planGoalY = entity.y
+		planGoalZ = entity.z
+		if (LOGGER.isDebugEnabled) {
+			LOGGER.debug(
+				"[SpotFarm] approach plan to {} d={} teleports={} started={} {}",
+				current.label, String.format(Locale.ROOT, "%.1f", distance), teleports, started, travel.failure,
+			)
+		}
+	}
+
+	/** Whether the bot can walk straight to [entity] ([walkableLine]), checked again every scan interval. */
+	private fun straightLineTo(level: ClientLevel, player: LocalPlayer, entity: LivingEntity): Boolean {
+		val tick = HotbarSwapGuard.currentTick()
+		if (entity.id == straightTargetId && tick - straightCheckedTick < SpotFarmScanner.SCAN_INTERVAL_TICKS) return straightLine
+		straightTargetId = entity.id
+		straightCheckedTick = tick
+		straightLine = walkableLine(level, player, entity)
+		return straightLine
+	}
+
+	/**
+	 * A straight walk to [entity]: the same level, clear rays at knee and eye height (only blocks with a collision shape
+	 * count), and ground under every block of the way (a step down of one block at most). Only called for close targets.
+	 */
+	private fun walkableLine(level: ClientLevel, player: LocalPlayer, entity: LivingEntity): Boolean {
+		if (SpotFarmMovement.otherLevel(player.y, entity.y)) return false
+		if (!clearRay(level, player, player.x, player.y + KNEE_HEIGHT, player.z, entity.x, entity.y + KNEE_HEIGHT, entity.z)) return false
+		if (!lineOfSight(level, player, entity)) return false
+		val dx = entity.x - player.x
+		val dz = entity.z - player.z
+		val samples = ceil(sqrt(dx * dx + dz * dz)).toInt().coerceIn(1, MAX_GROUND_SAMPLES)
+		val pos = BlockPos.MutableBlockPos()
+		for (i in 1..samples) {
+			val t = i.toDouble() / samples
+			if (!groundAt(level, pos, player.x + dx * t, player.y, player.z + dz * t)) return false
+		}
+		return true
+	}
+
+	/** A block to stand on below feet height [feetY] at (x, z), or one block lower. */
+	private fun groundAt(level: ClientLevel, pos: BlockPos.MutableBlockPos, x: Double, feetY: Double, z: Double): Boolean {
+		val below = Mth.floor(feetY - 0.5)
+		for (drop in 0..1) {
+			pos.set(Mth.floor(x), below - drop, Mth.floor(z))
+			if (!level.getBlockState(pos).getCollisionShape(level, pos).isEmpty) return true
+		}
+		return false
+	}
+
+	/** No block between the eyes of the player and of [entity]: false means it stands behind an obstacle. */
+	private fun lineOfSight(level: ClientLevel, player: LocalPlayer, entity: LivingEntity): Boolean =
+		clearRay(level, player, player.x, player.eyeY, player.z, entity.x, entity.eyeY, entity.z)
+
+	private fun clearRay(level: ClientLevel, player: LocalPlayer, x1: Double, y1: Double, z1: Double, x2: Double, y2: Double, z2: Double): Boolean =
+		level.clip(ClipContext(Vec3(x1, y1, z1), Vec3(x2, y2, z2), ClipContext.Block.COLLIDER, ClipContext.Fluid.NONE, player)).type == HitResult.Type.MISS
 
 	/** Why the current target must be given up now, or null: blacklisted, taken by another player, gone from the area. */
 	private fun dropReason(current: Target, now: Long, config: BridgeConfig): String? = when {
@@ -753,6 +885,7 @@ object SpotFarmBot {
 		rotationProblem(player)?.let { return it }
 		if (--slotCheckCountdown <= 0) {
 			slotCheckCountdown = SLOT_CHECK_INTERVAL_TICKS
+			hasAotv = hotbarHasAotv(player)
 			weaponChange(player)?.let { return it }
 			weaponProblem(player, config)?.let { return it }
 		}
@@ -825,6 +958,7 @@ object SpotFarmBot {
 		travelEndedTick = Long.MIN_VALUE / 2
 		playerCloseSinceMs = 0L
 		slotCheckCountdown = SLOT_CHECK_INTERVAL_TICKS
+		hasAotv = hotbarHasAotv(player)
 		val slots = buildSet {
 			add(config.spotFarmWeaponSlot.coerceIn(1, 9) - 1)
 			config.spotFarmRules.filter { it.enabled && it.weaponOverride }.forEach { add(it.weaponSlot.coerceIn(1, 9) - 1) }
@@ -841,9 +975,17 @@ object SpotFarmBot {
 		lastPitch = player.xRot
 	}
 
+	/** Ends a trip or a direct chase: keys released (the teleport failsafe still forgives the trip's last moves). */
 	private fun endTravel(reason: String) {
 		if (travel.active) travelEndedTick = HotbarSwapGuard.currentTick()
+		travel.releaseChase()
 		travel.cancel(reason)
+	}
+
+	/** Whether an AOTV/AOTE lies in the hotbar. */
+	private fun hotbarHasAotv(player: LocalPlayer): Boolean {
+		for (slot in 0 until 9) if (AotvItems.isAotv(player.inventory.getItem(slot))) return true
+		return false
 	}
 
 	// ── Helpers ─────────────────────────────────────────────────────
@@ -859,6 +1001,13 @@ object SpotFarmBot {
 		SpotFarmWeapon.choice(rule, config.spotFarmWeaponSlot, config.spotFarmAttackMode ?: SpotFarmAttackMode.LEFT_CLICK)
 
 	private fun insideArea(player: LocalPlayer, margin: Double): Boolean = area?.contains(player.x, player.y, player.z, margin) == true
+
+	private fun distanceBetween(x1: Double, y1: Double, z1: Double, x2: Double, y2: Double, z2: Double): Double {
+		val dx = x2 - x1
+		val dy = y2 - y1
+		val dz = z2 - z1
+		return sqrt(dx * dx + dy * dy + dz * dz)
+	}
 
 	/** Blocks from the eyes to the nearest point of the entity's box. */
 	private fun eyeDistance(player: LocalPlayer, entity: LivingEntity): Double {
@@ -932,6 +1081,8 @@ object SpotFarmBot {
 			append(", kills=").append(runKills)
 			append(", blacklisted=").append(blacklist.size(now))
 			append(", travel=").append(travel.status).append(travel.failure.takeIf(String::isNotEmpty)?.let { " ($it)" } ?: "")
+			if (travel.chasing) append(", chasing")
+			append(", aotv=").append(if (hasAotv) "yes" else "no")
 			if (isRunning) append(", runtime=").append(HideonleafMaxRuntime.remainingText(now - runStartMs))
 			if (windingDown) append(", winding down")
 			if (state == State.PAUSE) append(", break ends in ").append(HideonleafMaxRuntime.remainingText(breakEndsAtMs - now))
@@ -945,8 +1096,8 @@ object SpotFarmBot {
 	/** The HUD's current-target text: the target's label, or empty. */
 	fun targetLabel(): String = target?.label.orEmpty()
 
-	/** The current target's entity id, or null (for the renderer). */
-	fun targetId(): Int? = target?.id
+	/** The current target's entity id, or -1 (for the renderer: no boxing per frame). */
+	fun targetEntityId(): Int = target?.id ?: -1
 
 	/** The spot the running bot farms, or null. */
 	fun runningSpot(): SpotFarmSpot? = if (isRunning) spot else null
@@ -964,6 +1115,10 @@ object SpotFarmBot {
 	private const val MAX_DROPPED_CLICKS = 12
 	private const val AIM_HEIGHT = 0.6
 	private const val AIM_TOLERANCE = 0.3
+	/** The direct chase's lower ray: above a slab or carpet, below a full block's top. */
+	private const val KNEE_HEIGHT = 0.6
+	/** Ground checks along a direct chase (one per block, the chase is at most this long). */
+	private const val MAX_GROUND_SAMPLES = 6
 	private const val HURT_FRESH_TICKS = 7
 	private const val GLANCE_YAW_DEGREES = 45.0
 	private const val GLANCE_PITCH_MIN = -5.0

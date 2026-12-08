@@ -29,6 +29,13 @@ object SpotFarmOptions {
 	const val MAX_REQUIRED_ITEM_LENGTH = 64
 	const val MAX_CROWD_PLAYERS = 20
 	const val MAX_CROWD_MINUTES = 30
+	/** Inside the area, a target closer than this is walked to (unless on another level or behind an obstacle). */
+	const val DEFAULT_TELEPORT_MIN_DISTANCE = 10
+	const val MIN_TELEPORT_MIN_DISTANCE = 4
+	const val MAX_TELEPORT_MIN_DISTANCE = 40
+	/** Mana the travel layer keeps for right-click-ability weapons (its plan request's manaReserve). */
+	const val MAX_MANA_RESERVE = 5_000
+	const val MANA_RESERVE_STEP = 50
 
 	/** Clamps every Spot Farming field of [config] in place (called by the config manager's normalization). */
 	fun normalize(config: BridgeConfig) {
@@ -52,6 +59,8 @@ object SpotFarmOptions {
 		config.spotFarmAttackRange = attackRangeOf(config.spotFarmAttackRange)
 		config.spotFarmLookSpeedPercent = config.spotFarmLookSpeedPercent.coerceIn(MIN_LOOK_SPEED_PERCENT, MAX_LOOK_SPEED_PERCENT)
 		config.spotFarmVariationPercent = config.spotFarmVariationPercent.coerceIn(0, MAX_VARIATION_PERCENT)
+		config.spotFarmTeleportMinDistance = config.spotFarmTeleportMinDistance.coerceIn(MIN_TELEPORT_MIN_DISTANCE, MAX_TELEPORT_MIN_DISTANCE)
+		config.spotFarmManaReserve = config.spotFarmManaReserve.coerceIn(0, MAX_MANA_RESERVE)
 		val every = ordered(config.spotFarmBreakEveryMinMinutes, config.spotFarmBreakEveryMaxMinutes, 1, MAX_BREAK_EVERY_MINUTES)
 		config.spotFarmBreakEveryMinMinutes = every.first
 		config.spotFarmBreakEveryMaxMinutes = every.last

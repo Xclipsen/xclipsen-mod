@@ -134,6 +134,8 @@ class BridgeConfig {
 	@JvmField var spotFarmLookSpeedPercent: Int = 100
 	@JvmField var spotFarmVariationPercent: Int = 50
 	@JvmField var spotFarmTeleports: Boolean = true
+	@JvmField var spotFarmTeleportMinDistance: Int = SpotFarmOptions.DEFAULT_TELEPORT_MIN_DISTANCE
+	@JvmField var spotFarmManaReserve: Int = 0
 	@JvmField var spotFarmReturnToSpot: Boolean = true
 	@JvmField var spotFarmLookAround: Boolean = true
 	@JvmField var spotFarmSkipContested: Boolean = true
@@ -473,6 +475,8 @@ class BridgeConfig {
 		it.spotFarmLookSpeedPercent = spotFarmLookSpeedPercent
 		it.spotFarmVariationPercent = spotFarmVariationPercent
 		it.spotFarmTeleports = spotFarmTeleports
+		it.spotFarmTeleportMinDistance = spotFarmTeleportMinDistance
+		it.spotFarmManaReserve = spotFarmManaReserve
 		it.spotFarmReturnToSpot = spotFarmReturnToSpot
 		it.spotFarmLookAround = spotFarmLookAround
 		it.spotFarmSkipContested = spotFarmSkipContested

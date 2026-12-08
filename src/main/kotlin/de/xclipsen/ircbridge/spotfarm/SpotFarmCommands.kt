@@ -223,7 +223,7 @@ object SpotFarmCommands {
 		val config = config() ?: return emptyList()
 		if (!SpotFarmBot.isRunning) {
 			val area = SpotFarmOptions.spotFor(config, LocationTracker.currentIsland)?.area()
-			SpotFarmScanner.tick(level, player, config.spotFarmRules, area, 0L, force = true)
+			SpotFarmScanner.tick(level, player, config.spotFarmRules, area, 0L, force = true, aroundPlayer = true)
 		}
 		val seen = SpotFarmScanner.seen.sortedBy { it.entity.distanceToSqr(player) }.take(STATUS_CANDIDATES)
 		if (seen.isEmpty()) return listOf("§7no living entities scanned nearby")

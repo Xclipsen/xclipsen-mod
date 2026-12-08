@@ -141,13 +141,30 @@ object XclipsenWorldRenderUtils {
 		blue: Float,
 		alpha: Float,
 		lineWidth: Float = 2.0f,
+	) = drawBox(entry, consumer, box.minX, box.minY, box.minZ, box.maxX, box.maxY, box.maxZ, red, green, blue, alpha, lineWidth)
+
+	/** [drawBox] from corner coordinates, for boxes computed every frame without allocating an [AABB]. */
+	fun drawBox(
+		entry: PoseStack.Pose,
+		consumer: VertexConsumer,
+		boxMinX: Double,
+		boxMinY: Double,
+		boxMinZ: Double,
+		boxMaxX: Double,
+		boxMaxY: Double,
+		boxMaxZ: Double,
+		red: Float,
+		green: Float,
+		blue: Float,
+		alpha: Float,
+		lineWidth: Float = 2.0f,
 	) {
-		val minX = box.minX.toFloat()
-		val minY = box.minY.toFloat()
-		val minZ = box.minZ.toFloat()
-		val maxX = box.maxX.toFloat()
-		val maxY = box.maxY.toFloat()
-		val maxZ = box.maxZ.toFloat()
+		val minX = boxMinX.toFloat()
+		val minY = boxMinY.toFloat()
+		val minZ = boxMinZ.toFloat()
+		val maxX = boxMaxX.toFloat()
+		val maxY = boxMaxY.toFloat()
+		val maxZ = boxMaxZ.toFloat()
 		line(consumer, entry, minX, minY, minZ, maxX, minY, minZ, red, green, blue, alpha, lineWidth)
 		line(consumer, entry, maxX, minY, minZ, maxX, minY, maxZ, red, green, blue, alpha, lineWidth)
 		line(consumer, entry, maxX, minY, maxZ, minX, minY, maxZ, red, green, blue, alpha, lineWidth)

@@ -39,6 +39,9 @@ class SpotFarmConfigTest {
 		assertTrue(config.spotFarmFailsafeAlertEnabled)
 		assertEquals(SpotFarmAttackMode.LEFT_CLICK, config.spotFarmAttackMode)
 		assertEquals(3.0, config.spotFarmAttackRange)
+		assertTrue(config.spotFarmTeleports, "Teleport Shortcuts is on by default")
+		assertEquals(10, config.spotFarmTeleportMinDistance)
+		assertEquals(0, config.spotFarmManaReserve)
 	}
 
 	@Test
@@ -64,6 +67,8 @@ class SpotFarmConfigTest {
 			it.spotFarmFailsafeAlertSoundVolume = Float.NaN
 			it.spotFarmFailsafeAlertSoundPitch = 0f
 			it.spotFarmSelectedSpotId = "missing"
+			it.spotFarmTeleportMinDistance = 1
+			it.spotFarmManaReserve = 99_999
 		}
 		SpotFarmOptions.clampValues(config)
 		assertEquals(5, config.spotFarmMinCps)
@@ -86,12 +91,27 @@ class SpotFarmConfigTest {
 		assertEquals(1.0f, config.spotFarmFailsafeAlertSoundVolume)
 		assertEquals(0.1f, config.spotFarmFailsafeAlertSoundPitch)
 		assertEquals("", config.spotFarmSelectedSpotId)
+		assertEquals(SpotFarmOptions.MIN_TELEPORT_MIN_DISTANCE, config.spotFarmTeleportMinDistance)
+		assertEquals(SpotFarmOptions.MAX_MANA_RESERVE, config.spotFarmManaReserve)
+		config.spotFarmTeleportMinDistance = 99
+		config.spotFarmManaReserve = -1
+		SpotFarmOptions.clampValues(config)
+		assertEquals(SpotFarmOptions.MAX_TELEPORT_MIN_DISTANCE, config.spotFarmTeleportMinDistance)
+		assertEquals(0, config.spotFarmManaReserve)
 	}
 
 	@Test
 	fun `a config copy owns its rules and spots`() {
-		val config = BridgeConfig().also { SpotFarmSpotEditorFree.applyCrypt(it) }
+		val config = BridgeConfig().also {
+			SpotFarmSpotEditorFree.applyCrypt(it)
+			it.spotFarmTeleports = false
+			it.spotFarmTeleportMinDistance = 17
+			it.spotFarmManaReserve = 300
+		}
 		val copy = config.copy()
+		assertFalse(copy.spotFarmTeleports)
+		assertEquals(17, copy.spotFarmTeleportMinDistance)
+		assertEquals(300, copy.spotFarmManaReserve)
 		copy.spotFarmRules[0].label = "changed"
 		copy.spotFarmSpots[0].boxes[0].x1 = 0
 		assertNotEquals("changed", config.spotFarmRules[0].label)

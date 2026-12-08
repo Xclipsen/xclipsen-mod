@@ -61,6 +61,12 @@ object SpotFarmStats {
 	/** A kill of a mob of rule [label] was confirmed. */
 	fun onKill(label: String) = session.recordKill(label)
 
+	/** Whether the HUD has anything to show: a run since the last reset (allocation-free, asked every frame). */
+	fun hasData(): Boolean = session.running || session.runs > 0
+
+	/** Kills of the session (allocation-free, for the HUD's change check). */
+	fun kills(): Int = session.kills
+
 	fun snapshot(): Snapshot {
 		val now = System.currentTimeMillis()
 		return Snapshot(session.running, spotName, session.activeMs(now), session.kills, session.killsPerHour(now), session.killsByLabel())
