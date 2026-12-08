@@ -1,55 +1,79 @@
 # Spot Farming
 
-A bot mode that farms chosen mobs at a chosen spot: it travels to the spot (walking, etherwarp, instant
-transmission), picks the best matching mob there, walks into reach, kills it with the configured item and repeats.
-This page is the design and the contract between its parts; it grows with the implementation.
+A bot mode that farms chosen mobs in a chosen area: it travels to the area (walking, etherwarp, instant
+transmission), picks the best matching mob there, gets into reach, kills it with the configured item and repeats.
+This page is the agreed plan (decisions with la on 2026-12-08), the design and the contracts between its parts. It
+grows with the implementation; nothing here is final until la has tested it in game.
 
-## Scope
+## Decisions
 
-- Works on every SkyBlock island. A spot remembers the island it was set on; the bot only farms on that island
-  (and in the testmod's dev world, `LocationTracker.currentIslandSource == "dev-override"`).
-- Several mob kinds at once, e.g. Golden Ghouls and Crypt Ghouls in the Hub Graveyard crypts.
-- Only genuine inputs: key presses through the existing KeyMapping overrides (`AutomationInput`, the movement input of
-  the travel layer) and the camera through `HumanRotation`. No extra or unusual packets.
-- Never runs together with the Hideonleaf bot.
+| # | Topic | Decision |
+|---|---|---|
+| 1 | Islands | Every SkyBlock island. A spot belongs to the island it was set on; the bot only farms there (plus the testmod's dev world). |
+| 2 | Mob list | Own farm list (name/nametag, entity type, armor, priority), matched with the same detection code as Custom ESP, plus "Import from Custom ESP" to turn an ESP rule into a farm rule. |
+| 3 | Spots | A spot is a named area of one or more boxes (two corners each); the bot farms in their union. Several spots per island, one active per island. Corners are picked in a freecam editor (freecam only there, no general freecam feature); fallback commands `pos1`/`pos2`. |
+| 4 | Weapon | One global hotbar slot and click mode (left-click melee or right-click ability), optionally overridden per mob rule; optional required item name or id in the slot. |
+| 5 | Combat | 8–12 CPS by default (configurable). The current kill is finished first; priority only picks the next target. Mobs another player is fighting are left alone. |
+| 6 | Movement | The pathfinder shared with the Hideonleaf macro (walking, etherwarp, AOTV); teleports also inside the area when faster, can be turned off. Auto warp to the spot's island (option, on). Lobby hop when the area stays crowded (option, off; e.g. 3+ players for 2 min). |
+| 7 | Empty area | Wait in the area and look around naturally, no time limit. |
+| 8 | Safety | Failsafe = stop + alarm sound (server teleport, forced rotation, item gone, death), like the Hideonleaf macro. Random pauses on by default: every 20–40 min for 1–3 min. |
+| 9 | HUD and stats | Kills (total, per mob, per hour), coins from the purse, drops valued with Bazaar/AH prices (Instant Sell by default, Sell Offer option). Kept per session, per spot and lifetime, per Minecraft account. |
+| 10 | Settings | Own module in the ClickGUI (category Modules); its values are separate from the Hideonleaf macro, the code underneath is shared. |
+| 11 | Reuse | The Hideonleaf macro's pathfinder, failsafes, warp/lobby hop, price refresher and profit tracker are generalized and shared instead of copied. |
+| 12 | Tests | Unit tests (matching, target choice, slot/item, click timing, stats); simulation in the Hub with Crypt and Golden Ghouls and pathfinder legs across the island; then a build in the `privat` channel. |
+| 13 | Preset | A test template "Hub Crypt": the spot below plus the Ghoul mob list, created by a button/command and freely editable afterwards. |
+
+Only genuine inputs: key presses through the existing KeyMapping overrides (`AutomationInput`, the movement input of the
+travel layer) and the camera through `HumanRotation`; no extra or unusual packets. The farm bot never runs together
+with the Hideonleaf bot.
 
 ## Parts
 
 | Part | Package / files | What |
 |---|---|---|
-| Travel layer | `automation/travel` | The pathfinder extracted from the Hideonleaf bot: planner (A* over standing cells with walk, etherwarp and instant-transmission edges, `docs/hideonleaf-planner.md`) and the executor that runs a plan tick by tick. Used by both bots. |
-| Spot Farming | `spotfarm` | Mob rules and matching, target choice, the bot's state machine, settings, ClickGUI, HUD, commands. |
-| Simulation | `src/testmod` | The Hub as a second test world (from la's Bobby cache), simulated Crypt Ghouls and Golden Ghouls, unattended runs of the farm bot and of travel legs. |
+| Travel layer | `automation/travel` | The pathfinder extracted from the Hideonleaf bot: planner (A* over standing cells with walk, etherwarp and instant-transmission edges, `docs/hideonleaf-planner.md`) and the executor that runs a plan tick by tick, plus input ownership for the mixins. Used by both bots. |
+| Spot Farming | `spotfarm` | Mob rules and matching, spots, target choice, the bot's state machine, settings, ClickGUI, HUD, commands. |
+| Freecam picker | `freecam` | Client-only freecam that picks the two corners of a box; the player stays where it is. |
+| Loot and profit | `loot` | Coins from the purse, drops (RARE DROP, sacks, inventory), shared Bazaar/AH prices, tallies per session / spot / lifetime, generalized from the Hideonleaf profit tracker (PR #30). |
+| Simulation | `src/testmod` | The Hub as a second test world (from la's Bobby cache), simulated Crypt and Golden Ghouls with Hypixel nametags and armor, a purse in the sidebar, unattended farm and travel runs. |
 
 ## Mob detection
 
 Hypixel shows a SkyBlock mob's name on a separate invisible armor stand above the mob, e.g.
 `[Lv30] Crypt Ghoul 2,000/2,000❤` or `[Lv60] Golden Ghoul 45k/45k❤`. A mob rule matches on any combination of:
 
-- **Name**: the associated nametag (shared label association with Custom ESP), formatting codes, level prefix and
-  health suffix stripped; contains / exact / starts with, case-insensitive.
-- **Look**: the entity type id (`minecraft:zombie`); blank matches any living mob (never players or armor stands).
+- **Name**: the associated nametag (label association shared with Custom ESP), formatting codes, level prefix,
+  mob-type symbols and health suffix stripped; contains / exact / starts with, case-insensitive.
+- **Look**: the entity type id (`minecraft:zombie`); blank matches any living mob (never players, NPCs or armor stands).
 - **Armor**: the worn armor's material (leather, chainmail, iron, golden, diamond, netherite), "none", or an item id
   part, with a minimum number of matching pieces.
 
-Each rule has a priority. Preset *Hub Graveyard Ghouls*: Golden Ghoul (zombie, golden armor, higher priority) and
-Crypt Ghoul (zombie, chainmail armor).
+Each rule has a priority and an optional weapon override. Ghoul preset: Golden Ghoul (zombie, golden armor, higher
+priority) and Crypt Ghoul (zombie, chainmail armor).
+
+## Test template "Hub Crypt"
+
+The Graveyard crypts are one connected tunnel system under the Graveyard (3186 standable cells in the Bobby terrain,
+x -158..-44, y 39..60, z -149..-74). Both Golden Ghoul spawns (SkyHanni: (-99, 39, -86) and (-128, 42, -138)) lie in its
+lower chambers. The template spot (island Hub) has three boxes (block corners, inclusive):
+
+| Box | Corner 1 | Corner 2 | Covers |
+|---|---|---|---|
+| Crypt east | -120, 39, -100 | -78, 48, -74 | lower chamber around the Golden Ghoul spawn (-99, 39, -86) |
+| Crypt west | -138, 42, -149 | -107, 48, -119 | lower chamber around the Golden Ghoul spawn (-128, 42, -138) |
+| Crypt tunnels | -138, 47, -135 | -50, 56, -86 | the tunnels between them (feet at y 47..54) |
 
 ## Contracts between the parts
 
-Spot Farming moves only through `spotfarm/SpotFarmTravel`, an adapter onto the travel layer's executor:
+The parts are built in parallel and wired together afterwards. Until then the farm bot talks to the other parts only
+through these adapters in `spotfarm/`:
 
-```kotlin
-internal class SpotFarmTravel {
-	enum class Status { IDLE, RUNNING, ARRIVED, FAILED }
-	val status: Status
-	val failure: String
-	val active: Boolean
-	fun goTo(player: LocalPlayer, x: Double, y: Double, z: Double, radius: Double, allowTeleports: Boolean, label: String): Boolean
-	fun tick(client: Minecraft, player: LocalPlayer): Status
-	fun cancel(reason: String)
-}
-```
+| Adapter | Wired to | Calls |
+|---|---|---|
+| `SpotFarmTravel` | the travel executor | `goTo(player, x, y, z, radius, allowTeleports, label)`, `tick(client, player)`, `cancel(reason)`, `status`, `failure`, `active` |
+| `SpotFarmIslandTravel` | the generalized warp / lobby hop of the Hideonleaf bot | `warpToIsland(island)`, `hopLobby(reason)`, `tick(...)`, `busy` |
+| `SpotFarmStats` | the loot layer | `onRunStart(spotId, spotName)`, `onRunStop()`, `onKill(label)`, `snapshot()` |
+| `SpotFarmSpotEditor.openFreecam(...)` | `FreecamBoxPicker.open(title, initialCorners, onConfirm, onCancel)` | picks a box |
 
 The simulation drives the bot through `SpotFarmBot.start(client): String?` (null when started, else the reason),
 `SpotFarmBot.stop(reason)`, `SpotFarmBot.isRunning` and `SpotFarmBot.statusLine()`, and reads its log lines:
@@ -64,6 +88,8 @@ The simulation drives the bot through `SpotFarmBot.start(client): String?` (null
 
 ## Testing
 
-- Unit tests (`src/test`): mob matching (name, type, armor), target choice, slot and item checks, click timing, stats.
+- Unit tests (`src/test`): mob matching (name, type, armor), target choice, spots, slot and item checks, click timing,
+  loot parsing and stats.
 - Simulation: `XCLIPSEN_SIM_WORLD=hub scripts/sim-autotest.sh` with the farm and travel scenarios (see
   `docs/testing.md`).
+- In game: la tests everything after the automated tests, from the `privat` channel.
