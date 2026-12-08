@@ -137,7 +137,10 @@ object HideonleafRunStats {
 			}
 		}
 		lastTargetCell = targetCell
-		if (levitating && !wasLevitating) both { it.hits++ }
+		if (levitating && !wasLevitating) {
+			both { it.hits++ }
+			HideonleafProfitTracker.onHit()
+		}
 		wasLevitating = levitating
 		if (waitingMana) {
 			if (!wasWaitingMana) both { it.manaWaits++ }
