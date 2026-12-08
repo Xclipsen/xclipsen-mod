@@ -79,7 +79,8 @@ Umstellung auf geteilte Einstellungen (`pre-shared-config`) und unlesbare Dateie
 `./gradlew jar` baut die Core-Mod (`build/libs/xclipsen-mod-core-X.Y.Z-dev.jar`) und den Loader
 (`loader/build/libs/xclipsen-mod-X.Y.Z.jar`) und laedt die Core-Mod danach signiert in den Kanal
 `privat` hoch, sofern auf dem Rechner Signaturschluessel und Upload-Token liegen
-(`~/.config/xclipsen-release/`, nur lab und ionos). `-PskipUpload` ueberspringt den Upload.
+(`~/.config/xclipsen-release/`, nur lab und ionos). Der Upload geht direkt an das Backend auf ionos
+(dort lokal, von lab per SSH-Tunnel). `-PskipUpload` ueberspringt den Upload.
 
 ## Visitor Helper
 

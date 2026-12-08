@@ -138,6 +138,10 @@ wird entfernt.
 - Windows: Aufräumskript für gesperrte JARs, Fallback-Kopie nach `mods/`.
 - Chat-Hinweis „Aktualisiert auf X“ und die neue Zeile „Update Channel“ in der ClickGUI (SYSTEM > Status).
 
-**Reihenfolge beim Ausrollen:** Backend deployen (Env-Variablen, nginx `client_max_body_size` für den Upload),
-einen Core-Release `1.5.0` hochladen und bis `stable` befördern, erst dann den Loader `v2.0.0` als GitHub
-`latest` veröffentlichen.
+**Upload:** nginx begrenzt öffentliche Requests auf 1 MiB, die Core-JAR hat ~4,5 MB. `uploadPrivateBuild` lädt
+deshalb direkt zum Backend auf ionos hoch: auf ionos an `127.0.0.1:8765`, sonst über `ssh -L` zum SSH-Host `ionos`
+(`-PreleaseUploadSshHost`, `-PreleaseUploadUrl` zum Überschreiben). nginx bleibt unverändert.
+
+**Rollout:** Backend ist seit 2026-12-08 live (Backend-PR #8, Env-Variablen gesetzt, privat-Allowlist: DrPP).
+Offen: einen Core-Release `1.5.0` (`./gradlew jar -Prelease`) hochladen und bis `stable` befördern, erst dann den
+Loader `v2.0.0` als GitHub `latest` veröffentlichen.

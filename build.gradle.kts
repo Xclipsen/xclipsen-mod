@@ -1,6 +1,7 @@
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 import org.jetbrains.kotlin.gradle.tasks.KotlinJvmCompile
 import java.io.IOException
+import java.net.ServerSocket
 import java.net.URI
 import java.net.URLEncoder
 import java.net.http.HttpClient
@@ -241,7 +242,10 @@ val uploadPrivateBuild = tasks.register("uploadPrivateBuild") {
 	val jarFile = tasks.jar.flatMap { it.archiveFile }
 	val minecraftVersion = project.property("minecraft_version").toString()
 	val skip = providers.gradleProperty("skipUpload").isPresent || providers.environmentVariable("CI").isPresent
-	val uploadUrl = providers.gradleProperty("releaseUploadUrl").orElse("https://api.xclipsen.de")
+	// The public nginx limits bodies to 1 MiB, so the upload goes straight to the backend on ionos (127.0.0.1:8765):
+	// directly when it runs on this machine, otherwise through `ssh -L` to the SSH host `ionos`.
+	val uploadUrl = providers.gradleProperty("releaseUploadUrl")
+	val sshHost = providers.gradleProperty("releaseUploadSshHost").orElse("ionos")
 	val note = providers.exec {
 		commandLine("git", "log", "-1", "--format=%h %s")
 		isIgnoreExitValue = true
@@ -280,17 +284,37 @@ val uploadPrivateBuild = tasks.register("uploadPrivateBuild") {
 		val buildNote = (note.getOrElse("") + if (dirty.getOrElse(false)) " (+local changes)" else "").trim()
 		fun encode(value: String) = URLEncoder.encode(value, Charsets.UTF_8)
 		val query = "minecraft=${encode(minecraftVersion)}&version=${encode(coreVersion)}&signature=$signature&note=${encode(buildNote)}"
-		val request = HttpRequest.newBuilder(URI.create("${uploadUrl.get()}/api/releases/upload?$query"))
-			.timeout(Duration.ofSeconds(60))
-			.header("Authorization", "Bearer ${tokenFile.readText().trim()}")
-			.header("Content-Type", "application/java-archive")
-			.POST(HttpRequest.BodyPublishers.ofByteArray(bytes))
-			.build()
+		val client = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(5)).build()
+		fun backendUp(base: String): Boolean = try {
+			val health = HttpRequest.newBuilder(URI.create("$base/health")).timeout(Duration.ofSeconds(3)).GET().build()
+			client.send(health, HttpResponse.BodyHandlers.ofString()).let { it.statusCode() == 200 && it.body().contains("ok") }
+		} catch (_: IOException) {
+			false
+		}
+
+		var tunnel: Process? = null
 		try {
-			val response = HttpClient.newBuilder()
-				.connectTimeout(Duration.ofSeconds(10))
+			val base = uploadUrl.orNull ?: "http://127.0.0.1:8765".takeIf(::backendUp) ?: run {
+				val port = ServerSocket(0).use { it.localPort }
+				tunnel = ProcessBuilder(
+					"ssh", "-N", "-o", "BatchMode=yes", "-o", "ExitOnForwardFailure=yes",
+					"-L", "127.0.0.1:$port:127.0.0.1:8765", sshHost.get(),
+				).redirectErrorStream(true).redirectOutput(ProcessBuilder.Redirect.DISCARD).start()
+				val local = "http://127.0.0.1:$port"
+				val deadline = System.nanoTime() + Duration.ofSeconds(15).toNanos()
+				while (!backendUp(local)) {
+					if (!tunnel!!.isAlive || System.nanoTime() > deadline) throw IOException("SSH tunnel to ${sshHost.get()} failed")
+					Thread.sleep(250)
+				}
+				local
+			}
+			val request = HttpRequest.newBuilder(URI.create("$base/api/releases/upload?$query"))
+				.timeout(Duration.ofSeconds(60))
+				.header("Authorization", "Bearer ${tokenFile.readText().trim()}")
+				.header("Content-Type", "application/java-archive")
+				.POST(HttpRequest.BodyPublishers.ofByteArray(bytes))
 				.build()
-				.send(request, HttpResponse.BodyHandlers.ofString())
+			val response = client.send(request, HttpResponse.BodyHandlers.ofString())
 			if (response.statusCode() == 200) {
 				logger.lifecycle("Uploaded ${jar.name} ($coreVersion) into the privat channel.")
 			} else {
@@ -298,6 +322,8 @@ val uploadPrivateBuild = tasks.register("uploadPrivateBuild") {
 			}
 		} catch (exception: IOException) {
 			logger.warn("Privat upload of $coreVersion skipped: ${exception.message ?: exception.javaClass.simpleName}")
+		} finally {
+			tunnel?.destroy()
 		}
 	}
 }
