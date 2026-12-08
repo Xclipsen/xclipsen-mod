@@ -13,8 +13,7 @@ commands through the normal chat command path and nothing else.
 `BotStopCause` names why a bot stopped: `USER` (the player: key, command, own screen, own disconnect), `END` (a normal
 end: max runtime, kill limit, Hypixel refusing a locked warp) and `FAILSAFE` (something unexpected: server screen,
 teleport, damage, kick). Only `FAILSAFE` has `alerts` set. `announcement(reason)` gives the chat line
-("stopped by a failsafe: …" or "stopped: …"). `HideonleafStopCause` is a type alias for it until its last caller is
-switched.
+("stopped by a failsafe: …" or "stopped: …").
 
 ## Failsafe
 
