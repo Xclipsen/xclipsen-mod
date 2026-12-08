@@ -480,6 +480,11 @@ object HideonleafBot {
 	private var lastTargetEvalTick = Int.MIN_VALUE / 2
 	/** Ticks spent waiting for an expected respawn instead of hopping in this lobby. */
 	private var respawnWaitTicks = 0
+	/**
+	 * Deadline (ms) of the respawn wait of the current spell without a target ([waitForRespawn]): 0 before one was
+	 * decided, -1 when none was worth it. Reset once a target is found and in every lobby.
+	 */
+	private var respawnWaitUntilMs = 0L
 	/** Ticks the reported server name has differed from the lobby the bot is in, outside of hops. */
 	private var serverMismatchTicks = 0
 
@@ -1199,11 +1204,12 @@ object HideonleafBot {
 					tickLobbyWait(player)
 					return
 				}
-				if (waitForRespawn()) return
+				if (waitForRespawn(player)) return
 				beginHop("no Hideonleaf visible${if (scoutPhase == ScoutPhase.DONE) " after scouting" else ""}")
 			}
 			return
 		}
+		respawnWaitUntilMs = 0L
 		if (lobbyWaitSinceMs != 0L) {
 			endLobbyWait("Hideonleaf ${current.key} visible")
 			// Noticing a respawn after a wait takes a moment, like the first decision in a new lobby.
@@ -1501,6 +1507,7 @@ object HideonleafBot {
 		resetRewards("new lobby")
 		manaTimeouts = 0
 		respawnWaitTicks = 0
+		respawnWaitUntilMs = 0L
 		lobbyWaitSinceMs = 0L
 		lobbyWaitAnnounced = false
 		lobbyRecoveries.clear()
@@ -1599,6 +1606,9 @@ object HideonleafBot {
 		// at most every LOBBY_WAIT_LOG_TICKS. A choice is always logged.
 		if (chosen == null && lobbyWaitSinceMs != 0L) {
 			HideonleafDebug.throttled("lobbyWaitCandidates", LOBBY_WAIT_LOG_TICKS) { candidatesText(candidates, chosen, why) }
+		} else if (chosen == null) {
+			// Idle without a target (a respawn wait, the hop's settle): only a changed text, at most every NO_TARGET_LOG_TICKS.
+			HideonleafDebug.throttled("noTargetCandidates", NO_TARGET_LOG_TICKS) { candidatesText(candidates, chosen, why) }
 		} else {
 			HideonleafDebug.log { candidatesText(candidates, chosen, why) }
 		}
@@ -1733,14 +1743,25 @@ object HideonleafBot {
 	}
 
 	/**
-	 * No Hideonleaf to target: stays in the lobby instead of hopping while a killed spot is expected to respawn within
-	 * [RESPAWN_WAIT_MAX_MS] (only once a respawn delay was observed), at most [RESPAWN_WAIT_MAX_TICKS] per lobby.
+	 * No Hideonleaf to target: stays in the lobby instead of hopping while a killed spot is expected to respawn soon
+	 * ([HideonleafRespawnWait]: only once a respawn delay was observed; after a scout only for a close spot due within a
+	 * few seconds). The wait is decided once per spell without a target and ends at its deadline, at most
+	 * [RESPAWN_WAIT_MAX_TICKS] per lobby; the hop after it still waits for an outstanding shard line (REWARD_WAIT).
 	 */
-	private fun waitForRespawn(): Boolean {
-		// Just overdue (within the grace HideonleafTargets allows) counts as due now.
-		val eta = HideonleafTargets.nextRespawnEtaMs(System.currentTimeMillis())?.coerceAtLeast(0L) ?: return false
-		if (eta !in 0..RESPAWN_WAIT_MAX_MS || respawnWaitTicks >= RESPAWN_WAIT_MAX_TICKS) return false
-		if (respawnWaitTicks == 0) HideonleafDebug.log { "RESPAWN wait: a killed spot should respawn in ${eta / 1000.0} s; waiting instead of hopping" }
+	private fun waitForRespawn(player: LocalPlayer): Boolean {
+		val now = System.currentTimeMillis()
+		if (respawnWaitUntilMs == 0L) {
+			val scouted = scoutPhase == ScoutPhase.DONE
+			val wait = if (respawnWaitTicks >= RESPAWN_WAIT_MAX_TICKS) 0L else {
+				HideonleafRespawnWait.waitMs(HideonleafTargets.respawnDues(now, player.x, player.z), scouted)
+			}
+			respawnWaitUntilMs = if (wait > 0L) now + wait else -1L
+			HideonleafDebug.log {
+				if (wait > 0L) "RESPAWN wait ${wait / 1000.0} s for a killed spot${if (scouted) " close by (area scouted)" else ""}; waiting instead of hopping"
+				else "RESPAWN no wait: no killed spot due soon${if (scouted) " close by (area scouted)" else ""}"
+			}
+		}
+		if (respawnWaitUntilMs < 0L || now >= respawnWaitUntilMs || respawnWaitTicks >= RESPAWN_WAIT_MAX_TICKS) return false
 		respawnWaitTicks++
 		markProgress()
 		return true
@@ -6904,9 +6925,10 @@ object HideonleafBot {
 	/** No decision pause while a shulker bullet is this close to the eyes. */
 	private const val DECISION_PAUSE_BULLET_DISTANCE = 16.0
 	private const val SPOT_OBSERVE_INTERVAL_TICKS = 10
-	/** Waiting for an expected respawn beats a lobby hop (about 5 s of warps and settling) only when it is this close. */
-	private const val RESPAWN_WAIT_MAX_MS = 6_000L
+	/** Respawn waits ([HideonleafRespawnWait]) take at most this long per lobby. */
 	private const val RESPAWN_WAIT_MAX_TICKS = 10 * 20
+	/** An idle target choice that finds nothing is logged only when its text changed, at most this often. */
+	private const val NO_TARGET_LOG_TICKS = 20
 	/** Lobby wait (Lobby Hopping off): a respawned Hideonleaf is looked for this often (a target choice logs every time). */
 	private const val LOBBY_WAIT_CHECK_TICKS = 10
 	/** A lobby wait's look that chooses nothing is logged only when its text changed, at most this often. */
