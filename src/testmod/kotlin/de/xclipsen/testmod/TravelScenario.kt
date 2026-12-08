@@ -6,7 +6,7 @@ import org.slf4j.LoggerFactory
 import java.util.Locale
 
 /**
- * Travel legs across the hub ([HubMap.LEGS]) with the travel layer the bots share ([AutoTestHooks.travel]). Each leg
+ * Travel legs across the hub ([HubMap.LEGS]) with the travel layer the bots share ([TravelTripDriver]). Each leg
  * is one trip with teleport shortcuts (AOTV etherwarp and instant transmission) and one walking only, so the report
  * shows what the shortcuts save. The player is put on the trip's start first (a server teleport, outside the trip);
  * the scenario judges arrival itself (within the leg's radius of the target's feet) and logs one line per trip:
@@ -68,14 +68,7 @@ object TravelScenario : AutoTestScenario {
 
 	override fun start(client: Minecraft, reason: String, runTicks: Int) {
 		if (phase != Phase.IDLE) return
-		val travel = AutoTestHooks.travel()
-		if (travel == null) {
-			LOGGER.warn("[AutoTest] travel: no travel hook ({}); every trip fails", AutoTestHooks.travelProblem)
-			for ((i, trip) in trips.withIndex()) record(i, Result(trip, false, "no travel hook", 0, 0, 0))
-			phase = Phase.DONE
-			return
-		}
-		driver = travel
+		driver = AutoTestHooks.travel()
 		LOGGER.info(
 			"[AutoTest t={}] travel: {} trips over {} legs, at most {} s each ({})",
 			runTicks, trips.size, trips.map { it.leg }.distinct().size, legTimeoutTicks / 20, reason,
@@ -88,8 +81,15 @@ object TravelScenario : AutoTestScenario {
 		val travel = driver ?: return
 		phaseTicks++
 		when (phase) {
-			Phase.MOVING -> if (phaseTicks >= MOVE_SETTLE_TICKS) enter(Phase.PAUSE)
-			Phase.PAUSE -> if (phaseTicks >= LEG_PAUSE_TICKS) startTrip(client, player, travel)
+			// Between trips too: the travel layer fills its world snapshot around the new start.
+			Phase.MOVING -> {
+				travel.tick(client, player)
+				if (phaseTicks >= MOVE_SETTLE_TICKS) enter(Phase.PAUSE)
+			}
+			Phase.PAUSE -> {
+				travel.tick(client, player)
+				if (phaseTicks >= LEG_PAUSE_TICKS) startTrip(client, player, travel)
+			}
 			Phase.TRAVELLING -> {
 				tripTicks++
 				val problem = try {

@@ -147,10 +147,11 @@ the run time or when the scenario is complete, logging `[AutoTest] RUN ...` summ
 - `spotfarm`: `SpotFarmBot.start(client)` / `stop(reason)` / `isRunning` / `statusLine()` against the ghouls; the bot
   logs its `[SpotFarm]` lines (`docs/spot-farming.md`), the scenario adds the sim's kills, purse gain and bot time.
   Start in the crypt with `XCLIPSEN_SIM_START_AT=golden-ghoul-a` (or any point), or from the spawn to include the trip.
-- `travel`: every leg below once with teleports (AOTV) and once walking only, through
-  `SpotFarmTravel.goTo(player, x, y, z, radius, allowTeleports, label)`, `tick(client, player)`, `cancel(reason)`,
-  `active`, `failure`, `status`. The player is moved to each trip's start first; arrival means being within the leg's
-  radius of the target's feet.
+- `travel`: every leg below once with teleports (AOTV) and once walking only, through the shared travel layer itself
+  (`TravelTripDriver`: one `TravelTrip`, `goTo(player, x, y, z, radius, allowTeleports, label)` and `tick(client,
+  player)` every tick, also between trips; the inputs are owned while a trip runs). Its trace goes to the log as
+  `[Travel] ...` lines (`TRIP`, `PLAN#`, `WALK`, `AIM`, `TP`). The player is moved to each trip's start first; arrival
+  means being within the leg's radius of the target's feet.
 
 ```
 [AutoTest] LEG <i>/<n> <from> -> <to>: <ARRIVED or FAILED reason> in <ticks> ticks, <teleports> teleports, <falls> falls, teleports <on|off>
@@ -171,12 +172,12 @@ Teleports are AOTV teleports the server performed, falls are landings after at l
 Other named points: `village` (-20, 71, -41) and every ghoul spot. All points were picked from the terrain with a walk
 flood fill from the landing (standable, reachable on foot) and live in `HubMap`.
 
-The bots live in the main mod and are built in parallel, so `AutoTestHooks` finds them by the documented contract at
-runtime (`de.xclipsen.ircbridge.spotfarm.SpotFarmBot` and `...SpotFarmTravel`, Kotlin objects; numbers are converted
-to the parameter types). Without them `spotfarm` logs `no farm bot hook` and only watches the sim (the camera turns to
-the nearest ghoul before each screenshot), and `travel` logs every trip as `FAILED no travel hook` and ends. Once they
-are merged, `AutoTestHooks.farmBot()` and `travel()` may return direct implementations; the place where the farm run
-should enable the Spot Farming module and select the "Hub Crypt" template is marked `HOOK:` in `SpotFarmScenario`.
+The farm bot lives in the main mod and is built in parallel, so `AutoTestHooks` finds it by the documented contract
+at runtime (`de.xclipsen.ircbridge.spotfarm.SpotFarmBot`, a Kotlin object; numbers are converted to the parameter
+types). Without it `spotfarm` logs `no farm bot hook` and only watches the sim (the camera turns to the nearest ghoul
+before each screenshot). Once it is merged, `AutoTestHooks.farmBot()` may return a direct implementation; the place
+where the farm run should enable the Spot Farming module and select the "Hub Crypt" template is marked `HOOK:` in
+`SpotFarmScenario`.
 
 ## Reports
 
