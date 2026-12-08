@@ -1,6 +1,7 @@
 package de.xclipsen.ircbridge
 
 import com.mojang.blaze3d.platform.InputConstants
+import de.xclipsen.ircbridge.hideonleaf.HideonleafItems
 import de.xclipsen.ircbridge.mixin.HandledScreenAccessor
 import net.fabricmc.fabric.api.client.keymapping.v1.KeyMappingHelper
 import net.fabricmc.fabric.api.client.screen.v1.ScreenEvents
@@ -14,7 +15,10 @@ import net.minecraft.client.gui.screens.inventory.ContainerScreen
 import net.minecraft.client.player.LocalPlayer
 import net.minecraft.core.component.DataComponents
 import net.minecraft.network.chat.Component
+import net.minecraft.world.entity.Display
+import net.minecraft.world.entity.Entity
 import net.minecraft.world.entity.EquipmentSlot
+import net.minecraft.world.entity.Interaction
 import net.minecraft.world.entity.decoration.ArmorStand
 import net.minecraft.world.entity.player.Inventory
 import net.minecraft.world.inventory.AbstractContainerMenu
@@ -46,6 +50,9 @@ object ExperimentationTableFeature {
 	private const val STAKES_SUFFIX = "➜ Stakes"
 	private const val TABLE_TEXTURE_HASH = "e529abc8830953f4d91edfff24695a9f62758fa4c51b29ac246c3749eaae89b3"
 	private const val TABLE_SEARCH_RADIUS = 6.0
+	// The new table model is display entities with a title label above it and Interaction hitboxes around it.
+	private const val TABLE_HORIZONTAL_REACH = 2.0
+	private const val TABLE_VERTICAL_REACH = 5.0
 	private const val BOARD_SLOTS_START = 10
 	private const val BOARD_SLOTS_END = 43
 	private const val REMAINING_CLICKS_SLOT = 4
@@ -73,7 +80,8 @@ object ExperimentationTableFeature {
 	private const val MAX_REFILL_BOTTLES = 10
 	private const val REFILL_TIMEOUT_MS = 30_000L
 	private const val BOTTLE_RESPONSE_GAP_MS = 500L
-	private val BOTTLE_XP_PATTERN = Regex("""Grants ([\d,]+) experience orbs\.""")
+	// Hypixel shows "Grants 1,050,000 XP Orbs."; older menus said "experience orbs".
+	private val BOTTLE_XP_PATTERN = Regex("""Grants ([\d,]+) (?:XP|experience) orbs\b""", RegexOption.IGNORE_CASE)
 	private val BOTTLE_PRICE_PATTERN = Regex("""^([\d,]+(?:\.\d+)?) Coins$""")
 	private val BOTTLE_APPLIED_PATTERN = Regex("""^Level When Applied: (\d+)$""")
 	private val BOTTLE_LEVEL_PATTERN = Regex("""^Your Exp Level: (\d+)$""")
@@ -443,7 +451,9 @@ object ExperimentationTableFeature {
 		for (game in Game.entries) {
 			if (game in session.doneGames) continue
 			val slot = slots.firstOrNull { cleanName(it.raw) == game.displayName } ?: continue
-			if (!gameAvailable(loreLines(slot.raw))) {
+			val lore = loreLines(slot.raw)
+			// Superpairs has several charges; replay it while the menu counts charges, otherwise play it once.
+			if (!gameAvailable(lore) || (game == Game.SUPERPAIRS && session.superpairsPlayed && chargesLeft(lore) == null)) {
 				session.doneGames += game
 				continue
 			}
@@ -498,9 +508,12 @@ object ExperimentationTableFeature {
 
 	private fun gameAvailable(lore: List<String>): Boolean {
 		if (lore.any { it.contains("cooldown", ignoreCase = true) }) return false
-		val charges = lore.firstNotNullOfOrNull { CHARGES_PATTERN.find(it)?.groupValues?.get(1)?.toIntOrNull() }
+		val charges = chargesLeft(lore)
 		return charges == null || charges > 0
 	}
+
+	private fun chargesLeft(lore: List<String>): Int? =
+		lore.firstNotNullOfOrNull { CHARGES_PATTERN.find(it)?.groupValues?.get(1)?.toIntOrNull() }
 
 	private fun handleStakes(client: Minecraft, session: MacroSession, screen: ContainerScreen, game: Game, now: Long) {
 		session.pendingGame = null
@@ -765,13 +778,15 @@ object ExperimentationTableFeature {
 
 	private fun tickOpenTable(client: Minecraft, session: MacroSession, now: Long) {
 		val player = client.player ?: return
-		val stand = session.tableStand?.takeIf { it.isAlive && it.distanceTo(player) <= TABLE_SEARCH_RADIUS } ?: findTableStand(client)
-		session.tableStand = stand
+		val anchor = session.tableAnchor?.takeIf { it.isAlive && it.distanceTo(player) <= TABLE_SEARCH_RADIUS } ?: findTableAnchor(client)
+		session.tableAnchor = anchor
 		// The player aims at the table; the macro never turns the camera and only presses the use key on the table.
-		if (!isAimingAtTable(client, player, stand)) {
+		val problem = aimProblem(client, player, anchor)
+		if (problem != null) {
 			if (now - session.lastAimHintAt >= AIM_HINT_INTERVAL_MS) {
 				session.lastAimHintAt = now
-				client.gui.hud.setOverlayMessage(Component.literal("Auto Experiments: look at your Experimentation Table").withStyle(ChatFormatting.GRAY), false)
+				client.gui.hud.setOverlayMessage(Component.literal("Auto Experiments: $problem").withStyle(ChatFormatting.GRAY), false)
+				GuiRecorder.note("experiments") { "not opening the table: $problem (hit=${client.hitResult?.let(::describeHit)}, anchor=${anchor?.let(::describeEntity)})" }
 			}
 			return
 		}
@@ -785,26 +800,61 @@ object ExperimentationTableFeature {
 		session.lastOpenClickAt = now
 	}
 
-	private fun isAimingAtTable(client: Minecraft, player: LocalPlayer, stand: ArmorStand?): Boolean = when (val hit = client.hitResult) {
-		is EntityHitResult -> hit.entity is ArmorStand && (stand == null || hit.entity.distanceTo(stand) < 1.5f)
-		is BlockHitResult -> stand != null && hit.type == HitResult.Type.BLOCK && player.mainHandItem.isEmpty &&
-			Vec3.atCenterOf(hit.blockPos).distanceTo(stand.position()) < 1.5
-		else -> false
+	/** Why the use key would not hit the table right now, or null when it would. */
+	private fun aimProblem(client: Minecraft, player: LocalPlayer, anchor: Entity?): String? = when (val hit = client.hitResult) {
+		// Interaction hitboxes and armor stands answer the click themselves; the held item is never used.
+		is EntityHitResult -> when {
+			hit.entity !is ArmorStand && hit.entity !is Interaction -> "look at your Experimentation Table"
+			anchor != null && nearTable(hit.entity.position(), anchor) -> null
+			anchor == null && hit.entity is ArmorStand -> null
+			anchor == null -> "Experimentation Table not found nearby"
+			else -> "look at your Experimentation Table"
+		}
+		is BlockHitResult -> when {
+			hit.type != HitResult.Type.BLOCK -> "look at your Experimentation Table"
+			anchor == null -> "Experimentation Table not found nearby"
+			!nearTable(Vec3.atCenterOf(hit.blockPos), anchor) -> "look at your Experimentation Table"
+			// A block click falls through to the held item when the server ignores it: never fire an ability that way.
+			else -> player.mainHandItem.takeUnless { it.isEmpty }?.let(HideonleafItems::useClickHazard)?.let { "hold an empty hand or a plain tool, not $it" }
+		}
+		else -> "look at your Experimentation Table"
 	}
 
-	private fun findTableStand(client: Minecraft): ArmorStand? {
+	private fun nearTable(position: Vec3, anchor: Entity): Boolean {
+		val dx = position.x - anchor.x
+		val dz = position.z - anchor.z
+		return dx * dx + dz * dz <= TABLE_HORIZONTAL_REACH * TABLE_HORIZONTAL_REACH && kotlin.math.abs(position.y - anchor.y) <= TABLE_VERTICAL_REACH
+	}
+
+	/** The table's textured head stand, or the "Experimentation Table" title label of the newer table model. */
+	private fun findTableAnchor(client: Minecraft): Entity? {
 		val player = client.player ?: return null
 		val level = client.level ?: return null
-		return level.getEntitiesOfClass(ArmorStand::class.java, player.boundingBox.inflate(TABLE_SEARCH_RADIUS)) { isTableStand(it) }
-			.minByOrNull { it.distanceToSqr(player) }
+		val nearby = level.getEntities(player, player.boundingBox.inflate(TABLE_SEARCH_RADIUS)) { it is ArmorStand || it is Display.TextDisplay }
+		return nearby.filter(::isTableStand).minByOrNull { it.distanceToSqr(player) }
+			?: nearby.filter(::isTableLabel).minByOrNull { it.distanceToSqr(player) }
 	}
 
-	private fun isTableStand(stand: ArmorStand): Boolean = runCatching {
+	private fun isTableStand(stand: Entity): Boolean = stand is ArmorStand && runCatching {
 		val profile = stand.getItemBySlot(EquipmentSlot.HEAD).get(DataComponents.PROFILE) ?: return false
 		val value = profile.partialProfile().properties().get("textures").firstOrNull()?.value() ?: return false
 		if (value.length > 8192) return false
 		String(Base64.getDecoder().decode(value), Charsets.UTF_8).contains(TABLE_TEXTURE_HASH)
 	}.getOrDefault(false)
+
+	private fun isTableLabel(entity: Entity): Boolean {
+		val names = listOfNotNull(entity.customName?.string, (entity as? Display.TextDisplay)?.text?.string)
+		return names.any { cleanText(it).lineSequence().any { line -> line.trim().equals(TABLE_TITLE, ignoreCase = true) } }
+	}
+
+	private fun describeEntity(entity: Entity): String =
+		"${entity.type.descriptionId}@${"%.1f %.1f %.1f".format(entity.x, entity.y, entity.z)}"
+
+	private fun describeHit(hit: HitResult): String = when (hit) {
+		is EntityHitResult -> describeEntity(hit.entity)
+		is BlockHitResult -> "${hit.type} ${hit.blockPos.toShortString()}"
+		else -> hit.type.toString()
+	}
 
 	private fun closeScreen(client: Minecraft, session: MacroSession, now: Long) {
 		client.player?.closeContainer()
@@ -1231,6 +1281,7 @@ object ExperimentationTableFeature {
 		var bottlesRequestedAt = 0L
 		var bottleClickedAt = 0L
 		var bottleLevelBefore = 0.0
+		var superpairsPlayed = false
 		var renewalsBought = 0
 		var renewalsExhausted = false
 		var renewClickedAt = 0L
@@ -1243,7 +1294,7 @@ object ExperimentationTableFeature {
 		var guardianAttempts = 0
 		var petsRequestedAt = 0L
 		var petsRequests = 0
-		var tableStand: ArmorStand? = null
+		var tableAnchor: Entity? = null
 		var openAttempts = 0
 		var lastOpenClickAt = 0L
 		var lastAimHintAt = 0L
@@ -1251,8 +1302,10 @@ object ExperimentationTableFeature {
 
 		fun markDone(game: Game) {
 			if (game == Game.SUPERPAIRS) {
-				// Superpairs spends the charge; the add-ons unlock again with the next bonus charge.
-				doneGames += Game.entries
+				// Superpairs spends one charge. The reopened menu decides what is left: Superpairs while it shows
+				// charges, the add-ons once they are off cooldown again (they give the next Superpairs bonus clicks).
+				superpairsPlayed = true
+				doneGames.clear()
 			} else {
 				doneGames += game
 			}
@@ -1286,7 +1339,7 @@ object ExperimentationTableFeature {
 		}
 
 		fun debugLine(): String =
-			"done=$doneGames, current=$currentGame, pending=${pendingGame ?: pendingTier ?: "none"}, awaitingClaim=$awaitingClaim, renewals=$renewalsBought, " +
+			"done=$doneGames, superpairsPlayed=$superpairsPlayed, current=$currentGame, pending=${pendingGame ?: pendingTier ?: "none"}, awaitingClaim=$awaitingClaim, renewals=$renewalsBought, " +
 				"guardianPending=$guardianPending, openAttempts=$openAttempts, refillTarget=$refillTargetLevels, bottles=$refillPurchases/$MAX_REFILL_BOTTLES, bottlePending=${bottleClickedAt > 0L}"
 	}
 }
