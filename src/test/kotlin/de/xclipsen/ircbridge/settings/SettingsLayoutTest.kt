@@ -108,28 +108,44 @@ class SettingsLayoutTest {
 	}
 
 	@Test
-	fun `declared modules follow the tab rule and unmigrated modules get the legacy placeholder`() {
+	fun `declared modules follow the tab rule`() {
 		val macro = assertNotNull(ModuleSettingsRegistry.of(ConfigSection.HIDEONLEAF_MACRO))
 		assertTrue(macro.usesTabs)
 		assertEquals(listOf("Start", "Behaviour", "Safety", "Display"), macro.groups.map { it.label })
 		assertFalse(assertNotNull(ModuleSettingsRegistry.of(ConfigSection.PICKAXE_COOLDOWN)).usesTabs)
-		assertFalse(assertNotNull(ModuleSettingsRegistry.of(ConfigSection.INTERFACE)).legacy)
-		assertTrue(assertNotNull(ModuleSettingsRegistry.of(ConfigSection.SLAYER)).legacy)
 		assertNull(ModuleSettingsRegistry.of(ConfigSection.GUI_SCANNER), "modules without settings get no detail panel")
+		assertNull(ModuleSettingsRegistry.of(ConfigSection.SETUP), "Setup has nothing to change")
 	}
 
 	@Test
-	fun `the island categories are fully migrated`() {
-		val island = setOf(ConfigCategory.MINING, ConfigCategory.GARDEN, ConfigCategory.GALATEA, ConfigCategory.SAFARI, ConfigCategory.DUNGEON)
-		for (section in ConfigSection.entries.filter { it.category in island }) {
+	fun `every module with settings is migrated`() {
+		for (section in ConfigSection.entries) {
 			assertTrue(ModuleSettingsRegistry.isMigrated(section), "${section.name} is migrated")
-			assertFalse(ModuleSettingsRegistry.of(section)?.legacy ?: false, "${section.name} has no legacy placeholder")
+			assertEquals(section.hasSettings, ModuleSettingsRegistry.of(section) != null, "${section.name} declares settings exactly when it has some")
 		}
 		val autoKick = assertNotNull(ModuleSettingsRegistry.of(ConfigSection.DUNGEON_AUTOKICK))
 		assertEquals(listOf("Kick", "Limits", "Party Finder"), autoKick.groups.map { it.label })
 		assertTrue(autoKick.usesTabs)
 		assertTrue(assertNotNull(ModuleSettingsRegistry.of(ConfigSection.HIDEONLEAF_HELPER)).usesTabs)
 		assertFalse(assertNotNull(ModuleSettingsRegistry.of(ConfigSection.MINING_SPREAD)).usesTabs)
+		val slayer = assertNotNull(ModuleSettingsRegistry.of(ConfigSection.SLAYER))
+		assertEquals(listOf("Blaze", "RNG Meter", "Announcer"), slayer.groups.map { it.label })
+		assertTrue(slayer.usesTabs)
+		val experiments = assertNotNull(ModuleSettingsRegistry.of(ConfigSection.EXPERIMENTS))
+		assertEquals(listOf("Solvers", "Macro", "Timing"), experiments.groups.map { it.label })
+		assertTrue(experiments.usesTabs)
+		assertTrue(assertNotNull(ModuleSettingsRegistry.of(ConfigSection.FIRE_FREEZE)).usesTabs)
+		assertTrue(assertNotNull(ModuleSettingsRegistry.of(ConfigSection.DAILIES)).usesTabs)
+		assertFalse(assertNotNull(ModuleSettingsRegistry.of(ConfigSection.MOB_MODEL)).usesTabs)
+		assertFalse(assertNotNull(ModuleSettingsRegistry.of(ConfigSection.IRC_BRIDGE)).usesTabs)
+	}
+
+	@Test
+	fun `the IRC auth token field is masked`() {
+		val irc = assertNotNull(ModuleSettingsRegistry.of(ConfigSection.IRC_BRIDGE))
+		val token = irc.settings.filterIsInstance<TextSetting>().single { it.label == "IRC Auth Token" }
+		assertTrue(token.masked)
+		assertFalse(irc.settings.filterIsInstance<TextSetting>().single { it.label == "IRC Server URL" }.masked)
 	}
 
 	@Test

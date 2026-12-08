@@ -21,14 +21,10 @@ interface XclipsenConfigRefreshable {
 	fun refreshAfterExternalConfigChange()
 }
 
-/**
- * The classic ClickGUI. [initialSection] opens that module's settings right away; the Nebula ClickGUI uses it for
- * modules not migrated yet (temporary, see `docs/nebula-ui-plan.md`).
- */
-class XclipsenConfigScreen internal constructor(
+/** The classic ClickGUI; it is replaced by [XclipsenNebulaScreen] (see `docs/nebula-ui-plan.md`). */
+class XclipsenConfigScreen(
 	private val parent: Screen?,
 	private val mod: XclipsenIrcBridgeClient,
-	private var initialSection: ConfigSection? = null,
 ) : Screen(Component.literal("Xclipsen Settings")), XclipsenConfigRefreshable {
 	private val textRenderer: Font
 		get() = font
@@ -164,11 +160,6 @@ class XclipsenConfigScreen internal constructor(
 		pestTimerSoundSearchField = addField(0, 0, 150, "", "Search sound...")
 		dailiesSoundSearchField = addField(0, 0, 150, "", "Search sound...")
 		slayerAnnouncerSoundSearchField = addField(0, 0, 150, "", "Search sound...")
-		initialSection?.let { section ->
-			initialSection = null
-			selectedSection = section
-			openSection(section)
-		}
 		layoutWidgets()
 	}
 
@@ -5170,7 +5161,7 @@ class XclipsenConfigScreen internal constructor(
 		private val enabledGetter: ((BridgeConfig) -> Boolean)? = null,
 		private val enabledSetter: ((BridgeConfig, Boolean) -> Unit)? = null,
 	) {
-		SETUP("Setup", "Fixed mod API endpoint and global status.", ConfigCategory.SYSTEM),
+		SETUP("Setup", "Fixed mod API endpoint and global status.", ConfigCategory.SYSTEM, hasSettings = false),
 		INTERFACE("Interface", "Accent color and animations of the Xclipsen screens.", ConfigCategory.SYSTEM),
 		IRC_BRIDGE("IRC Bridge", "IRC server, auth, polling, and message format.", ConfigCategory.SOCIAL, enabledGetter = { it.ircBridgeEnabled }, enabledSetter = { c, v -> c.ircBridgeEnabled = v }),
 		CHAT("Chat", "Client-side chat cleanup and message hiders.", ConfigCategory.SOCIAL, enabledGetter = { it.chatModuleEnabled }, enabledSetter = { c, v -> c.chatModuleEnabled = v }),
@@ -5360,12 +5351,21 @@ class XclipsenConfigScreen internal constructor(
 
 		/**
 		 * Runtime state written while a ClickGUI is open must not be reverted: the Dailies screen edits task selection,
-		 * muted reminders, cooldowns, custom tasks and progress on the live config, and the macro learns Hideonleaf spawn
-		 * points, so a save from a ClickGUI takes them from there instead of writing back its stale copy.
+		 * muted reminders, cooldowns, custom tasks and progress on the live config, the macro learns Hideonleaf spawn
+		 * points, and the features keep Visitor Logbook progress, minigame progress, the Silent Disconnect status and the
+		 * HUD layout there, so a save from a ClickGUI takes them from there instead of writing back its stale copy.
 		 */
 		internal fun adoptLiveRuntimeState(target: BridgeConfig) {
 			DailiesFeature.adoptLiveState(target)
 			HideonleafBot.adoptLiveState(target)
+			val live = XclipsenIrcBridgeClient.instance?.config() ?: return
+			if (live === target) return
+			target.visitorLogbookProgress = live.visitorLogbookProgress.toMutableMap()
+			target.visitorSpokenTo = live.visitorSpokenTo.toMutableList()
+			target.minigameProgress = live.minigameProgress.copy()
+			target.silentDisconnectLastStatus = live.silentDisconnectLastStatus
+			target.silentDisconnectRestorePending = live.silentDisconnectRestorePending
+			target.hudElements = live.hudElements.mapValues { entry -> entry.value.copy() }.toMutableMap()
 		}
 	}
 }

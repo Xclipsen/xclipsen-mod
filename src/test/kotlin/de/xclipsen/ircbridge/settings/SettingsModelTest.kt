@@ -52,4 +52,26 @@ class SettingsModelTest {
 		assertEquals(7L, parseWholeNumber(" 7 "))
 		assertNull(parseWholeNumber("7.5"))
 	}
+
+	@Test
+	fun `search lists filter with the trimmed lower-case query`() {
+		var stored = "b"
+		val setting = SearchListSetting(
+			"Mob", { listOf("Allay", "Bat", "Blaze") }, { it }, { option, query -> option.lowercase().contains(query) },
+			{ stored }, { _, value -> stored = value },
+		)
+		val config = BridgeConfig()
+		assertEquals(listOf("Allay", "Bat", "Blaze"), setting.filter(config, "  "))
+		assertEquals(listOf("Bat", "Blaze"), setting.filter(config, " B "))
+		assertEquals(emptyList(), setting.filter(config, "zombie"))
+	}
+
+	@Test
+	fun `dropdowns cycle with wrap-around and return the new value`() {
+		var stored = 2
+		val setting = DropdownSetting("Mode", listOf(0, 1, 2), Int::toString, { stored }, { _, value -> stored = value })
+		assertEquals(0, setting.cycle(BridgeConfig(), 1))
+		assertEquals(0, stored)
+		assertEquals(2, setting.cycle(BridgeConfig(), -1))
+	}
 }

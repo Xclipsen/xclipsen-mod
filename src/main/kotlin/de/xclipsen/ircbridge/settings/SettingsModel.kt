@@ -116,6 +116,10 @@ class SoundSetting(
 	}
 }
 
+/**
+ * One of a few fixed [options]. [onChange] runs after the user picked a value, e.g. to report a change that is not part
+ * of the working copy; it is not called by [cycle] itself, the screen calls it with its [SettingsActionContext].
+ */
 class DropdownSetting<T>(
 	label: String,
 	val options: List<T>,
@@ -125,18 +129,55 @@ class DropdownSetting<T>(
 	description: String? = null,
 	visibleWhen: ConfigCondition? = null,
 	enabledWhen: ConfigCondition? = null,
+	val onChange: ((SettingsActionContext, T) -> Unit)? = null,
 ) : Setting(label, description, visibleWhen, enabledWhen) {
-	/** Selects the option [direction] steps away, wrapping around, as the arrow keys do. */
-	fun cycle(config: BridgeConfig, direction: Int) {
-		if (options.isEmpty()) return
+	/** Selects the option [direction] steps away, wrapping around, as the arrow keys do; returns it (null without options). */
+	fun cycle(config: BridgeConfig, direction: Int): T? {
+		if (options.isEmpty()) return null
 		val index = options.indexOf(get(config)).coerceAtLeast(0)
-		set(config, options[Math.floorMod(index + direction, options.size)])
+		val value = options[Math.floorMod(index + direction, options.size)]
+		set(config, value)
+		return value
+	}
+
+	/** Stores [value] and runs [onChange], as a pick in the dropdown or an arrow key does. */
+	fun select(context: SettingsActionContext, value: T) {
+		set(context.config, value)
+		onChange?.invoke(context, value)
+	}
+}
+
+/**
+ * A value picked from a searchable list, for lists too long for a [DropdownSetting] (e.g. every mob). [options] may
+ * depend on the working copy (e.g. the variants of the picked mob) and is read only when the list opens or its query
+ * changes; [matches] gets the trimmed, lower-case query. [optionLabel] is formatted only when the value changes. With no
+ * options the row shows [emptyMessage] as a status instead of opening.
+ */
+class SearchListSetting<T>(
+	label: String,
+	val options: (BridgeConfig) -> List<T>,
+	val optionLabel: (T) -> String,
+	val matches: (option: T, query: String) -> Boolean,
+	val get: (BridgeConfig) -> T,
+	val set: (BridgeConfig, T) -> Unit,
+	val searchHint: String = "Search...",
+	val emptyMessage: String = "Nothing to choose from.",
+	description: String? = null,
+	visibleWhen: ConfigCondition? = null,
+	enabledWhen: ConfigCondition? = null,
+) : Setting(label, description, visibleWhen, enabledWhen) {
+	/** The options matching [query] (all for a blank one), in their declared order. */
+	fun filter(config: BridgeConfig, query: String): List<T> {
+		val needle = query.trim().lowercase(Locale.ROOT)
+		val all = options(config)
+		return if (needle.isEmpty()) all else all.filter { matches(it, needle) }
 	}
 }
 
 /**
  * A text field. Every edit that passes [validate] (null = valid, otherwise the error shown) is written through [set];
- * trimming and defaults for blank values belong into the module's normalize step, as in the classic ClickGUI.
+ * trimming and defaults for blank values belong into the module's normalize step, as in the classic ClickGUI. A
+ * [masked] field (a secret such as a token) shows every character as `*`.
  */
 open class TextSetting(
 	label: String,
@@ -148,6 +189,7 @@ open class TextSetting(
 	description: String? = null,
 	visibleWhen: ConfigCondition? = null,
 	enabledWhen: ConfigCondition? = null,
+	val masked: Boolean = false,
 ) : Setting(label, description, visibleWhen, enabledWhen) {
 	companion object {
 		const val DEFAULT_MAX_LENGTH = 512
@@ -297,21 +339,20 @@ interface SettingsActionContext {
 	/** Saves the working copy, then lets [open] show a child screen with this screen as its parent. */
 	fun saveAndOpen(open: (parent: Screen) -> Unit)
 
+	/** Saves the working copy now (normalized, like on close); false and a status message when that failed. */
+	fun save(): Boolean
+
 	fun showStatus(message: String, error: Boolean = false)
 }
 
 /** A named group of settings: a caption in small modules, a tab in large ones ([ModuleSettings.usesTabs]). */
 class SettingGroup(val label: String, val settings: List<Setting>)
 
-/**
- * The settings of one ClickGUI module, declared outside the screen per category. [legacy] marks the temporary
- * placeholder of a module whose settings still live in the classic ClickGUI.
- */
+/** The settings of one ClickGUI module, declared outside the screen per category. */
 internal class ModuleSettings(
 	val section: ConfigSection,
 	val groups: List<SettingGroup>,
 	private val normalizer: ((BridgeConfig) -> Unit)? = null,
-	val legacy: Boolean = false,
 ) {
 	/** Every declared setting in order, independent of visibility. */
 	val settings: List<Setting> = groups.flatMap { it.settings }
@@ -461,8 +502,25 @@ class SettingGroupBuilder internal constructor() {
 		description: String? = null,
 		visibleWhen: ConfigCondition? = null,
 		enabledWhen: ConfigCondition? = null,
+		onChange: ((SettingsActionContext, T) -> Unit)? = null,
 	) {
-		settings += DropdownSetting(label, options, optionLabel, get, set, description, visibleWhen, enabledWhen)
+		settings += DropdownSetting(label, options, optionLabel, get, set, description, visibleWhen, enabledWhen, onChange)
+	}
+
+	fun <T> searchList(
+		label: String,
+		options: (BridgeConfig) -> List<T>,
+		optionLabel: (T) -> String,
+		matches: (option: T, query: String) -> Boolean,
+		get: (BridgeConfig) -> T,
+		set: (BridgeConfig, T) -> Unit,
+		searchHint: String = "Search...",
+		emptyMessage: String = "Nothing to choose from.",
+		description: String? = null,
+		visibleWhen: ConfigCondition? = null,
+		enabledWhen: ConfigCondition? = null,
+	) {
+		settings += SearchListSetting(label, options, optionLabel, matches, get, set, searchHint, emptyMessage, description, visibleWhen, enabledWhen)
 	}
 
 	fun text(
@@ -475,8 +533,9 @@ class SettingGroupBuilder internal constructor() {
 		description: String? = null,
 		visibleWhen: ConfigCondition? = null,
 		enabledWhen: ConfigCondition? = null,
+		masked: Boolean = false,
 	) {
-		settings += TextSetting(label, get, set, placeholder, maxLength, validate, description, visibleWhen, enabledWhen)
+		settings += TextSetting(label, get, set, placeholder, maxLength, validate, description, visibleWhen, enabledWhen, masked)
 	}
 
 	fun keybind(

@@ -422,41 +422,57 @@ object XclipsenSoundPickerRenderer {
 }
 
 /**
- * The shared sound picker popup: a search field over a scrollable list of every [SoundCatalog] sound. The list is
- * filtered only when the query changes, and row names are trimmed once per popup width. The owner registers
- * [searchField] with `addWidget` (the popup draws it), focuses it on [open], and routes draw, click, scroll and key
- * events to the popup first while it [isOpen]. Choosing a sound calls the owner's callback, which stores and previews it.
+ * The shared searchable list popup: a search field over a scrollable list, e.g. every [SoundCatalog] sound or every
+ * mob. The list is filtered only when the query changes, and row labels are trimmed once per item and popup width. The
+ * owner registers [searchField] with `addWidget` (the popup draws it), focuses it on [open], and routes draw, click,
+ * scroll and key events to the popup first while it [isOpen]. Choosing an entry calls the owner's callback.
  */
-class XclipsenSoundPickerPopup(private val font: Font) {
+open class XclipsenSearchListPopup<T>(private val font: Font, hint: String, private val noMatches: String) {
 	val searchField: EditBox = EditBox(font, 0, 0, 100, font.lineHeight + 1, Component.empty()).apply {
 		setMaxLength(MAX_QUERY_LENGTH)
 		setBordered(false)
 		setTextShadow(false)
-		setHint(Component.literal("Search sound..."))
+		setHint(Component.literal(hint))
 		setTextColor(XclipsenUiTokens.NEBULA_TEXT_PRIMARY)
 		visible = false
 		setResponder { refilter(it) }
 	}
-	private var filtered: List<SoundEventRegistration> = emptyList()
+	private var filtered: List<T> = emptyList()
 	private var scroll = 0
 	private var highlighted = 0
-	private var selectedId: () -> String = { "" }
-	private var onSelect: (String) -> Unit = {}
-	private val trimmedNames = HashMap<SoundEventRegistration, String>()
+	private var filter: (String) -> List<T> = { emptyList() }
+	private var label: (T) -> String = { it.toString() }
+	private var keyOf: (T) -> Any? = { it }
+	private var selectedKey: () -> Any? = { null }
+	private var onSelect: (T) -> Unit = {}
+	private val trimmedLabels = HashMap<T, String>()
 	private var trimmedWidth = -1
 	var isOpen: Boolean = false
 		private set
 
-	/** Opens the list on the sound [selected] returns; [onSelected] receives the chosen sound id. */
-	fun open(selected: () -> String, onSelected: (String) -> Unit) {
-		selectedId = selected
+	/**
+	 * Opens the list: [filter] returns the entries for a query, [label] names one, and an entry whose [keyOf] equals
+	 * [selectedKey] is marked as chosen; the highlight starts on the entry with [initialKey]. [onSelected] gets the pick.
+	 */
+	fun open(
+		filter: (String) -> List<T>,
+		label: (T) -> String,
+		keyOf: (T) -> Any?,
+		selectedKey: () -> Any?,
+		onSelected: (T) -> Unit,
+		initialKey: Any? = selectedKey(),
+	) {
+		this.filter = filter
+		this.label = label
+		this.keyOf = keyOf
+		this.selectedKey = selectedKey
 		onSelect = onSelected
+		trimmedLabels.clear()
 		isOpen = true
 		searchField.visible = true
 		searchField.value = ""
 		refilter("")
-		val current = SoundCatalog.normalizeSoundId(selected())
-		highlighted = filtered.indexOfFirst { it.id == current }.coerceAtLeast(0)
+		highlighted = filtered.indexOfFirst { keyOf(it) == initialKey }.coerceAtLeast(0)
 		scroll = (highlighted - VISIBLE_ROWS / 2).coerceIn(0, maxScroll())
 	}
 
@@ -482,23 +498,24 @@ class XclipsenSoundPickerPopup(private val font: Font) {
 		val list = listBounds(popup)
 		val rowWidth = list.right - list.left - SCROLLBAR_SPACE
 		if (rowWidth != trimmedWidth) {
-			trimmedNames.clear()
+			trimmedLabels.clear()
 			trimmedWidth = rowWidth
 		}
-		val current = selectedId()
+		val current = selectedKey()
 		val keyboard = Minecraft.getInstance().lastInputType.isKeyboard
 		context.enableScissor(list.left, list.top, list.right, list.bottom)
 		for (slot in 0 until VISIBLE_ROWS) {
 			val index = scroll + slot
-			val sound = filtered.getOrNull(index) ?: break
+			if (index >= filtered.size) break
+			val entry = filtered[index]
 			val top = list.top + slot * ROW_HEIGHT
 			val hovered = mouseX >= list.left && mouseX < list.left + rowWidth && mouseY >= top && mouseY < top + ROW_HEIGHT
-			val selected = sound.id == current
+			val selected = keyOf(entry) == current
 			if (selected || hovered || (keyboard && index == highlighted)) {
 				val surface = if (selected) XclipsenUiTokens.NEBULA_BORDER_STRONG else XclipsenUiTokens.NEBULA_CARD_HOVER
 				XclipsenShapes.roundedRect(context, list.left, top, list.left + rowWidth, top + ROW_HEIGHT, XclipsenUiTokens.RADIUS_CONTROL, surface)
 			}
-			val name = trimmedNames.getOrPut(sound) { XclipsenControlRenderer.trimToWidth(font, sound.name, rowWidth - 10) }
+			val name = trimmedLabels.getOrPut(entry) { XclipsenControlRenderer.trimToWidth(font, label(entry), rowWidth - 10) }
 			val color = if (selected || hovered) XclipsenUiTokens.NEBULA_TEXT_PRIMARY else XclipsenUiTokens.NEBULA_TEXT_MUTED
 			context.text(font, name, list.left + 5, top + (ROW_HEIGHT - font.lineHeight) / 2 + 1, color, false)
 		}
@@ -512,11 +529,11 @@ class XclipsenSoundPickerPopup(private val font: Font) {
 			context.fill(list.right - 2, thumbTop, list.right, thumbTop + thumb, XclipsenUiTokens.NEBULA_BORDER_STRONG)
 		}
 		if (filtered.isEmpty()) {
-			context.text(font, NO_MATCHES, list.left + 5, list.top + 4, XclipsenUiTokens.NEBULA_TEXT_DISABLED, false)
+			context.text(font, noMatches, list.left + 5, list.top + 4, XclipsenUiTokens.NEBULA_TEXT_DISABLED, false)
 		}
 	}
 
-	/** Consumes every click while open: a row picks its sound, the search field takes focus, outside closes. */
+	/** Consumes every click while open: a row picks its entry, the search field takes focus, outside closes. */
 	fun mouseClicked(mouseX: Int, mouseY: Int, popup: XclipsenPickerBounds): Boolean {
 		if (!isOpen) return false
 		if (!popup.contains(mouseX, mouseY)) {
@@ -525,8 +542,8 @@ class XclipsenSoundPickerPopup(private val font: Font) {
 		}
 		val list = listBounds(popup)
 		if (!list.contains(mouseX, mouseY)) return true
-		val sound = filtered.getOrNull(scroll + (mouseY - list.top) / ROW_HEIGHT) ?: return true
-		choose(sound)
+		val index = scroll + (mouseY - list.top) / ROW_HEIGHT
+		if (index in filtered.indices) choose(filtered[index])
 		return true
 	}
 
@@ -550,19 +567,19 @@ class XclipsenSoundPickerPopup(private val font: Font) {
 			InputConstants.KEY_DOWN -> moveHighlight(1)
 			InputConstants.KEY_PAGEUP -> moveHighlight(-VISIBLE_ROWS)
 			InputConstants.KEY_PAGEDOWN -> moveHighlight(VISIBLE_ROWS)
-			InputConstants.KEY_RETURN, InputConstants.KEY_NUMPADENTER -> filtered.getOrNull(highlighted)?.let(::choose)
+			InputConstants.KEY_RETURN, InputConstants.KEY_NUMPADENTER -> if (highlighted in filtered.indices) choose(filtered[highlighted])
 			else -> return false
 		}
 		return true
 	}
 
-	private fun choose(sound: SoundEventRegistration) {
+	private fun choose(entry: T) {
 		close()
-		onSelect(sound.id)
+		onSelect(entry)
 	}
 
 	private fun refilter(query: String) {
-		filtered = SoundCatalog.filtered(query)
+		filtered = filter(query)
 		highlighted = 0
 		scroll = 0
 	}
@@ -593,10 +610,17 @@ class XclipsenSoundPickerPopup(private val font: Font) {
 		private const val SCROLLBAR_SPACE = 4
 		private const val MIN_THUMB = 8
 		private const val MAX_QUERY_LENGTH = 64
-		private const val NO_MATCHES = "No sounds found"
 
 		/** The popup height that shows the search field and [VISIBLE_ROWS] rows. */
 		const val PREFERRED_HEIGHT = PADDING * 3 + SEARCH_HEIGHT + VISIBLE_ROWS * ROW_HEIGHT
+	}
+}
+
+/** The shared sound picker: the [XclipsenSearchListPopup] over every [SoundCatalog] sound, searched by name and id. */
+class XclipsenSoundPickerPopup(font: Font) : XclipsenSearchListPopup<SoundEventRegistration>(font, "Search sound...", "No sounds found") {
+	/** Opens the list on the sound [selected] returns; [onSelected] receives the chosen sound id. */
+	fun open(selected: () -> String, onSelected: (String) -> Unit) {
+		open(SoundCatalog::filtered, SoundEventRegistration::name, SoundEventRegistration::id, selected, { onSelected(it.id) }, SoundCatalog.normalizeSoundId(selected()))
 	}
 }
 

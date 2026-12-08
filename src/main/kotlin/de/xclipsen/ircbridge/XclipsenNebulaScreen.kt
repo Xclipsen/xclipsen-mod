@@ -8,6 +8,7 @@ import de.xclipsen.ircbridge.settings.CellGridSetting
 import de.xclipsen.ircbridge.settings.ColorSetting
 import de.xclipsen.ircbridge.settings.DropdownSetting
 import de.xclipsen.ircbridge.settings.KeybindSetting
+import de.xclipsen.ircbridge.settings.SearchListSetting
 import de.xclipsen.ircbridge.settings.ModuleSettings
 import de.xclipsen.ircbridge.settings.ModuleSettingsRegistry
 import de.xclipsen.ircbridge.settings.Setting
@@ -25,6 +26,8 @@ import net.minecraft.client.gui.screens.Screen
 import net.minecraft.client.input.KeyEvent
 import net.minecraft.client.input.MouseButtonEvent
 import net.minecraft.network.chat.Component
+import net.minecraft.network.chat.Style
+import net.minecraft.util.FormattedCharSequence
 import java.io.IOException
 import java.util.IdentityHashMap
 import java.util.Locale
@@ -63,6 +66,9 @@ class XclipsenNebulaScreen(
 	}
 	private val soundPopup = XclipsenSoundPickerPopup(font)
 	private var soundRow: SettingsRow? = null
+	/** The searchable list of a [SearchListSetting]; typed per opened setting. */
+	private val listPopup = XclipsenSearchListPopup<Any?>(font, "Search...", "No matches")
+	private var listRow: SettingsRow? = null
 	private var colorPopup: XclipsenColorPickerPopup? = null
 	private var colorRow: SettingsRow? = null
 	private var dropdownPopup: XclipsenDropdownPopup<*>? = null
@@ -80,7 +86,7 @@ class XclipsenNebulaScreen(
 
 	private val searchIndex = SettingsSearchIndex(
 		ConfigSection.entries.map { section ->
-			val module = ModuleSettingsRegistry.of(section)?.takeUnless { it.legacy }
+			val module = ModuleSettingsRegistry.of(section)
 			SettingsSearchIndex.Module(section, section.label, section.description, module?.let(SettingsSearchIndex.Companion::entriesOf).orEmpty())
 		},
 	)
@@ -135,6 +141,8 @@ class XclipsenNebulaScreen(
 			open(this@XclipsenNebulaScreen)
 		}
 
+		override fun save(): Boolean = saveWorkingCopy("Failed to save config.")
+
 		override fun showStatus(message: String, error: Boolean) = setStatus(message, error)
 	}
 
@@ -151,6 +159,7 @@ class XclipsenNebulaScreen(
 	override fun init() {
 		addWidget(searchField)
 		addWidget(soundPopup.searchField)
+		addWidget(listPopup.searchField)
 		textBoxes.values.forEach { addWidget(it) }
 		computeGeometry()
 	}
@@ -427,7 +436,7 @@ class XclipsenNebulaScreen(
 		val enabled = setting.isEnabled(workingCopy)
 		val bottom = top + row.height
 		val hover = if (enabled) hoverAmount(row) else 0f
-		val active = row === colorRow || row === soundRow || row === dropdownRow || row === captureRow
+		val active = row === colorRow || row === soundRow || row === listRow || row === dropdownRow || row === captureRow
 		if (active) {
 			XclipsenShapes.roundedRect(context, left, top, right, bottom, XclipsenUiTokens.RADIUS_CONTROL, accent.selectedSurface)
 		} else if (hover > 0f) {
@@ -489,6 +498,16 @@ class XclipsenNebulaScreen(
 					row.cachedKey = value
 					rowLabels[row] = XclipsenControlRenderer.trimToWidth(font, setting.label, labelWidth / 2)
 					row.cachedText = XclipsenControlRenderer.trimToWidth(font, value, labelWidth - font.width(rowLabels[row].orEmpty()) - 6)
+				}
+				context.text(font, rowLabels[row] ?: setting.label, labelX, textY, labelColor, false)
+				context.text(font, row.cachedText, valueRight - font.width(row.cachedText), textY, valueColor, false)
+			}
+			is SearchListSetting<*> -> {
+				val value = setting.get(workingCopy)
+				if (row.cachedKey != value) {
+					row.cachedKey = value
+					rowLabels[row] = XclipsenControlRenderer.trimToWidth(font, setting.label, labelWidth / 2)
+					row.cachedText = XclipsenControlRenderer.trimToWidth(font, searchListLabel(setting, value), labelWidth - font.width(rowLabels[row].orEmpty()) - 6)
 				}
 				context.text(font, rowLabels[row] ?: setting.label, labelX, textY, labelColor, false)
 				context.text(font, row.cachedText, valueRight - font.width(row.cachedText), textY, valueColor, false)
@@ -602,7 +621,8 @@ class XclipsenNebulaScreen(
 
 	private fun drawPopups(context: GuiGraphicsExtractor, accent: XclipsenAccentPalette, mouseX: Int, mouseY: Int, delta: Float) {
 		colorRow?.let { row -> colorPopup?.draw(context, font, popupBounds(row, COLOR_POPUP_WIDTH, COLOR_POPUP_HEIGHT), XclipsenPopupStyle.NEBULA) }
-		soundRow?.let { row -> soundPopup.draw(context, popupBounds(row, SOUND_POPUP_WIDTH, XclipsenSoundPickerPopup.PREFERRED_HEIGHT), mouseX, mouseY, delta) }
+		soundRow?.let { row -> soundPopup.draw(context, popupBounds(row, SOUND_POPUP_WIDTH, XclipsenSearchListPopup.PREFERRED_HEIGHT), mouseX, mouseY, delta) }
+		listRow?.let { row -> listPopup.draw(context, popupBounds(row, SOUND_POPUP_WIDTH, XclipsenSearchListPopup.PREFERRED_HEIGHT), mouseX, mouseY, delta) }
 		dropdownRow?.let { row -> dropdownPopup?.draw(context, font, rowBounds(row), windowBounds(), mouseX, mouseY, XclipsenPopupStyle.NEBULA) }
 	}
 
@@ -695,7 +715,10 @@ class XclipsenNebulaScreen(
 		val x = mouseX.toInt()
 		val y = mouseY.toInt()
 		soundRow?.let { row ->
-			if (soundPopup.mouseScrolled(x, y, verticalAmount, popupBounds(row, SOUND_POPUP_WIDTH, XclipsenSoundPickerPopup.PREFERRED_HEIGHT))) return true
+			if (soundPopup.mouseScrolled(x, y, verticalAmount, popupBounds(row, SOUND_POPUP_WIDTH, XclipsenSearchListPopup.PREFERRED_HEIGHT))) return true
+		}
+		listRow?.let { row ->
+			if (listPopup.mouseScrolled(x, y, verticalAmount, popupBounds(row, SOUND_POPUP_WIDTH, XclipsenSearchListPopup.PREFERRED_HEIGHT))) return true
 		}
 		dropdownRow?.let { row ->
 			if (dropdownPopup?.mouseScrolled(x, y, verticalAmount, rowBounds(row), windowBounds()) == true) return true
@@ -726,6 +749,10 @@ class XclipsenNebulaScreen(
 		}
 		if (soundPopup.isOpen && soundPopup.keyPressed(input)) {
 			if (!soundPopup.isOpen) closePopups()
+			return true
+		}
+		if (listPopup.isOpen && listPopup.keyPressed(input)) {
+			if (!listPopup.isOpen) closePopups()
 			return true
 		}
 		if (dropdownPopup?.isOpen == true && dropdownPopup?.keyPressed(input) == true) {
@@ -774,19 +801,8 @@ class XclipsenNebulaScreen(
 				return true
 			}
 		}
-		soundRow?.let { row ->
-			val bounds = popupBounds(row, SOUND_POPUP_WIDTH, XclipsenSoundPickerPopup.PREFERRED_HEIGHT)
-			if (soundPopup.isOpen) {
-				if (bounds.contains(mouseX, mouseY) && soundPopup.searchField.isMouseOver(click.x(), click.y())) {
-					setFocused(soundPopup.searchField)
-					soundPopup.searchField.mouseClicked(click, false)
-					return true
-				}
-				soundPopup.mouseClicked(mouseX, mouseY, bounds)
-				if (!soundPopup.isOpen) closePopups()
-				return true
-			}
-		}
+		soundRow?.let { row -> if (handleListPopupClick(soundPopup, row, click, mouseX, mouseY)) return true }
+		listRow?.let { row -> if (handleListPopupClick(listPopup, row, click, mouseX, mouseY)) return true }
 		dropdownRow?.let { row ->
 			val popup = dropdownPopup
 			if (popup != null && popup.isOpen) {
@@ -797,6 +813,20 @@ class XclipsenNebulaScreen(
 			}
 		}
 		return false
+	}
+
+	/** A click while a searchable list (sound or [SearchListSetting]) is open: its search field, a row, or outside to close. */
+	private fun handleListPopupClick(popup: XclipsenSearchListPopup<*>, row: SettingsRow, click: MouseButtonEvent, mouseX: Int, mouseY: Int): Boolean {
+		if (!popup.isOpen) return false
+		val bounds = popupBounds(row, SOUND_POPUP_WIDTH, XclipsenSearchListPopup.PREFERRED_HEIGHT)
+		if (bounds.contains(mouseX, mouseY) && popup.searchField.isMouseOver(click.x(), click.y())) {
+			setFocused(popup.searchField)
+			popup.searchField.mouseClicked(click, false)
+			return true
+		}
+		popup.mouseClicked(mouseX, mouseY, bounds)
+		if (!popup.isOpen) closePopups()
+		return true
 	}
 
 	private fun clickCard(card: CardSlot, mouseX: Int, mouseY: Int, button: Int) {
@@ -846,6 +876,7 @@ class XclipsenNebulaScreen(
 				setFocused(soundPopup.searchField)
 			}
 			is DropdownSetting<*> -> openDropdown(row, setting)
+			is SearchListSetting<*> -> openSearchList(row, setting)
 			is TextSetting -> {
 				val box = textBoxes[setting] ?: return
 				setFocused(box)
@@ -893,9 +924,32 @@ class XclipsenNebulaScreen(
 		closePopups()
 		dropdownRow = row
 		dropdownPopup = XclipsenDropdownPopup(setting.options, setting.optionLabel, { setting.get(workingCopy) }, { value ->
-			setting.set(workingCopy, value)
+			setting.select(actions, value)
 			onValueChanged()
 		}).also { it.toggle() }
+	}
+
+	private fun <T> cycleDropdown(setting: DropdownSetting<T>, direction: Int) {
+		val value = setting.cycle(workingCopy, direction) ?: return
+		setting.onChange?.invoke(actions, value)
+	}
+
+	private fun <T> openSearchList(row: SettingsRow, setting: SearchListSetting<T>) {
+		closePopups()
+		if (setting.options(workingCopy).isEmpty()) {
+			setStatus(setting.emptyMessage, false)
+			return
+		}
+		listRow = row
+		@Suppress("UNCHECKED_CAST")
+		val popup = listPopup as XclipsenSearchListPopup<T>
+		popup.searchField.setHint(Component.literal(setting.searchHint))
+		popup.open({ query -> setting.filter(workingCopy, query) }, setting.optionLabel, { it }, { setting.get(workingCopy) }, { value ->
+			setting.set(workingCopy, value)
+			closePopups()
+			onValueChanged()
+		})
+		setFocused(popup.searchField)
 	}
 
 	private fun setSliderFromMouse(setting: SliderSetting, mouseX: Int) {
@@ -1018,7 +1072,7 @@ class XclipsenNebulaScreen(
 		if (!setting.isEnabled(workingCopy)) return
 		when (setting) {
 			is SliderSetting -> setting.stepBy(workingCopy, direction)
-			is DropdownSetting<*> -> setting.cycle(workingCopy, direction)
+			is DropdownSetting<*> -> cycleDropdown(setting, direction)
 			is CellGridSetting -> {
 				gridCursor = Math.floorMod(gridCursor + direction, setting.cellCount)
 				return
@@ -1127,6 +1181,7 @@ class XclipsenNebulaScreen(
 		if (mask != layoutMask) layoutMask = mask
 		colorRow?.setting?.let { if (!it.isEnabled(workingCopy)) closePopups() }
 		soundRow?.setting?.let { if (!it.isEnabled(workingCopy)) closePopups() }
+		listRow?.setting?.let { if (!it.isEnabled(workingCopy)) closePopups() }
 		dropdownRow?.setting?.let { if (!it.isEnabled(workingCopy)) closePopups() }
 	}
 
@@ -1136,12 +1191,14 @@ class XclipsenNebulaScreen(
 		colorRow = null
 		if (soundPopup.close() && focused === soundPopup.searchField) setFocused(null)
 		soundRow = null
+		if (listPopup.close() && focused === listPopup.searchField) setFocused(null)
+		listRow = null
 		dropdownPopup?.close()
 		dropdownPopup = null
 		dropdownRow = null
 	}
 
-	private fun anyPopupOpen(): Boolean = colorRow != null || soundRow != null || dropdownRow != null
+	private fun anyPopupOpen(): Boolean = colorRow != null || soundRow != null || listRow != null || dropdownRow != null
 
 	private fun cancelCaptureSilently() {
 		captureRow?.cachedKey = null
@@ -1156,7 +1213,7 @@ class XclipsenNebulaScreen(
 	/** Normalizes every migrated module, adopts live runtime state and saves; on success the copy is detached again. */
 	private fun saveWorkingCopy(failure: String?): Boolean {
 		XclipsenConfigScreen.adoptLiveRuntimeState(workingCopy)
-		for (section in ConfigSection.entries) ModuleSettingsRegistry.of(section)?.takeUnless { it.legacy }?.normalize(workingCopy)
+		for (section in ConfigSection.entries) ModuleSettingsRegistry.of(section)?.normalize(workingCopy)
 		return try {
 			mod.saveAndApplyConfig(workingCopy)
 			// The saved object is now the live config; further edits go to a copy until the next save.
@@ -1308,6 +1365,7 @@ class XclipsenNebulaScreen(
 		box.setTextColor(XclipsenUiTokens.NEBULA_TEXT_PRIMARY)
 		box.setTextColorUneditable(XclipsenUiTokens.NEBULA_TEXT_DISABLED)
 		if (setting.placeholder.isNotEmpty()) box.setHint(Component.literal(setting.placeholder))
+		if (setting.masked) box.addFormatter(MASKED_TEXT)
 		box.value = setting.get(workingCopy)
 		box.setResponder { text ->
 			val error = setting.validate?.invoke(text)
@@ -1524,6 +1582,9 @@ class XclipsenNebulaScreen(
 		return typed.optionLabel(typed.get(workingCopy))
 	}
 
+	@Suppress("UNCHECKED_CAST")
+	private fun searchListLabel(setting: SearchListSetting<*>, value: Any?): String = (setting as SearchListSetting<Any?>).optionLabel(value)
+
 	// endregion
 
 	/** One card (or, without [section], a category caption in search results); positions are relative to the card area. */
@@ -1558,6 +1619,8 @@ class XclipsenNebulaScreen(
 		const val NO_SELECTION = "Select a module"
 		const val CAPTURE_PROMPT = "Press a key..."
 		const val BACK_ARROW = "<"
+		/** Shows a secret field's text as `*`, so a token never appears on screen. */
+		val MASKED_TEXT = EditBox.TextFormatter { text, _ -> FormattedCharSequence.forward(text, Style.EMPTY) { '*'.code } }
 
 		val GROUP_CAPTIONS: Array<String> = ConfigCategoryGroup.entries.map { it.label.uppercase(Locale.ROOT) }.toTypedArray()
 		val CATEGORY_COUNTS: Array<String> = ConfigCategory.entries.map { category -> ConfigSection.entries.count { it.category == category }.toString() }.toTypedArray()
