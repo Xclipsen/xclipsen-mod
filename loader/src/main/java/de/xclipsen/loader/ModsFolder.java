@@ -23,7 +23,7 @@ final class ModsFolder {
 	private final Path scriptDir;
 
 	ModsFolder(Path modsDir, Path scriptDir) {
-		this.modsDir = modsDir.toAbsolutePath().normalize();
+		this.modsDir = real(modsDir);
 		this.scriptDir = scriptDir;
 	}
 
@@ -32,19 +32,19 @@ final class ModsFolder {
 	}
 
 	boolean contains(Path path) {
-		Path normalized = path.toAbsolutePath().normalize();
-		return modsDir.equals(normalized.getParent());
+		Path parent = path.toAbsolutePath().normalize().getParent();
+		return parent != null && modsDir.equals(real(parent));
 	}
 
 	/** Xclipsen JARs in mods/ that Fabric did not load (old full mods next to the loader), except [keep]. */
 	List<Path> staleXclipsenJars(Path keep) {
 		List<Path> stale = new ArrayList<>();
-		Path normalizedKeep = keep == null ? null : keep.toAbsolutePath().normalize();
+		Path normalizedKeep = keep == null ? null : real(keep);
 		try (var files = Files.list(modsDir)) {
 			for (Path path : (Iterable<Path>) files::iterator) {
 				String name = path.getFileName().toString().toLowerCase(Locale.ROOT);
 				if (!name.startsWith("xclipsen-mod-") || !name.endsWith(".jar") || !Files.isRegularFile(path)) continue;
-				if (path.toAbsolutePath().normalize().equals(normalizedKeep)) continue;
+				if (real(path).equals(normalizedKeep)) continue;
 				String id = modId(path);
 				if ("xclipsen_mod".equals(id) || CoreInjector.CORE_ID.equals(id)) stale.add(path);
 			}
@@ -116,6 +116,19 @@ final class ModsFolder {
 				.redirectOutput(ProcessBuilder.Redirect.DISCARD)
 				.redirectError(ProcessBuilder.Redirect.DISCARD)
 				.start();
+	}
+
+	/**
+	 * The path with symlinks resolved, as Fabric records mod origins (`LoaderUtil.normalizeExistingPath`): on iOS the game
+	 * directory is under `/var`, a symlink to `/private/var`, so a merely normalized path never equals the loader's own
+	 * origin and the loader would delete itself as a stale JAR. Falls back to the normalized path when it does not exist.
+	 */
+	static Path real(Path path) {
+		try {
+			return path.toRealPath();
+		} catch (IOException | SecurityException e) {
+			return path.toAbsolutePath().normalize();
+		}
 	}
 
 	private static String modId(Path jar) {
