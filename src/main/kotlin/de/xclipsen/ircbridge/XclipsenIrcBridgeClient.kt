@@ -1411,7 +1411,7 @@ class XclipsenIrcBridgeClient : ClientModInitializer {
 		}
 
 		client.execute {
-			client.gui.setScreen(XclipsenConfigScreen(client.gui.screen(), this))
+			client.gui.setScreen(XclipsenNebulaScreen(client.gui.screen(), this))
 		}
 	}
 
