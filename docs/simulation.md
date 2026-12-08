@@ -1,0 +1,199 @@
+# Simulation (testmod)
+
+The dev-only testmod (`src/testmod`, mod id `xclipsen_testmod`) is a fake Hypixel SkyBlock server inside a
+singleplayer world: the integrated server plays Hypixel, the main mod runs unchanged on the client. It is never
+packaged into the release jar. Two test worlds exist:
+
+| World | Folder | Terrain | Landing | Scenarios |
+|---|---|---|---|---|
+| Galatea (default) | `galatea_test` | la's Bobby cache, `data/galatea-region` | Galatea spawn | `hideonleaf` (see `docs/hideonleaf-planner.md`) |
+| Hub | `hub_test` | la's merged Bobby regions, `data/hub-region` (5 region files) | `/hub` spawn (-1.5, 69, -69.5) | `spotfarm`, `travel` |
+
+Both worlds are void flat worlds whose terrain is copied in from the region files on first start, with the same game
+rules (no natural mob spawning, keep inventory, no drowning or random ticks; time, weather and fall damage follow the
+sim settings); the hub additionally has no vanilla mob drops. The
+fake server session (server id, `/warp`, joins, island for the mod's `LocationTracker`) is owned by
+`HideonleafSimulation`; the hub session reports `IslandType.HUB` on server `mega7B` or `mega12C`.
+
+## Running
+
+Manually: `./gradlew runTestmodClient` (Galatea) or `./gradlew runTestmodClient -PtestmodWorld=hub`. The world opens
+from the title screen by itself (`-Dxclipsen.testmod.autoOpen=false` keeps the title screen).
+
+Unattended (headless on the VPS, Xvfb and Mesa, see [testing.md](testing.md)):
+
+```bash
+scripts/sim-autotest.sh 300                                                   # Hideonleaf bot on Galatea
+XCLIPSEN_SIM_WORLD=hub XCLIPSEN_SIM_MODE=spotfarm scripts/sim-autotest.sh 600   # farm bot in the crypts
+XCLIPSEN_SIM_WORLD=hub XCLIPSEN_SIM_MODE=travel scripts/sim-autotest.sh 1800    # travel legs
+XCLIPSEN_SIM_WORLD=hub XCLIPSEN_SIM_DUMP_TERRAIN=data/hub-terrain.hltd scripts/sim-autotest.sh 30
+```
+
+Output goes to `build/sim-autotest/<label>/` (`client.log`, `gradle.log`, `report.txt`); screenshots land in
+`build/sim-autotest/run/screenshots/`. The first run of a world builds it from its terrain and saves it as the
+template (`build/sim-autotest/world-template` for Galatea, `world-template-hub` for the hub); later runs copy the
+template, `XCLIPSEN_SIM_FRESH_WORLD=1` builds it again.
+
+| Variable | Gradle property | System property | Meaning |
+|---|---|---|---|
+| `XCLIPSEN_SIM_WORLD` | `-PtestmodWorld` | `xclipsen.testmod.world` | `galatea` (default) or `hub` |
+| `XCLIPSEN_SIM_MODE` | `-PautotestMode` | `xclipsen.autotest.mode` | `hideonleaf` (Galatea's default), `spotfarm` (the hub's default), `travel` |
+| `XCLIPSEN_SIM_LEGS` | `-PautotestLegs` | `xclipsen.autotest.legs` | travel legs to run, 1-based: `1,3,5-7` (default all) |
+| `XCLIPSEN_SIM_LEG_MODES` | `-PautotestLegModes` | `xclipsen.autotest.legModes` | `both` (default), `teleport` or `walk` |
+| `XCLIPSEN_SIM_LEG_TIMEOUT` | `-PautotestLegTimeout` | `xclipsen.autotest.legTimeout` | seconds per travel trip (default 180) |
+| `XCLIPSEN_SIM_START_AT` | `-PautotestStartAt` | `xclipsen.autotest.startAt` | `x,y,z` or, in the hub, a point name (below) |
+| `XCLIPSEN_SIM_TERRAIN` | `-PtestmodBobbyRegionDir` | `xclipsen.testmod.bobbyRegionDir` | region folder of a fresh world (default `data/<world>-region`) |
+| `XCLIPSEN_SIM_DUMP_TERRAIN` | `-PautotestDumpTerrain` | `xclipsen.autotest.dumpTerrain` | write the planner terrain dump first |
+
+The other variables (latency, variation, settings file, JFR, heap, window, lock) are listed at the top of
+`scripts/sim-autotest.sh`. The mode must fit the world: `hideonleaf` needs Galatea, `spotfarm` and `travel` the hub;
+otherwise the run logs why and closes.
+
+## Hub ghouls
+
+`MobSimulation` keeps Crypt Ghouls and Golden Ghouls in the Graveyard crypts, a connected tunnel system under the
+Graveyard (x -158..-44, y 39..60, z -149..-74). Every spot lies in the farm test template "Hub Crypt" of
+`docs/spot-farming.md`, whose boxes are in `HubMap.CRYPT_BOXES`:
+
+| Box | Corner 1 | Corner 2 |
+|---|---|---|
+| crypt-east | -120, 39, -100 | -78, 48, -74 |
+| crypt-west | -138, 42, -149 | -107, 48, -119 |
+| crypt-tunnels | -138, 47, -135 | -50, 56, -86 |
+
+Spots (feet cells, checked against the terrain at server start and logged; a spot whose cell is not standable moves
+to the nearest standable cell within 3 blocks):
+
+| Kind | Spots |
+|---|---|
+| Golden Ghoul | golden-ghoul-a (-99, 39, -86), golden-ghoul-b (-128, 42, -138) (SkyHanni's spawns) |
+| Crypt Ghoul, east chamber | crypt-a1 (-104, 39, -86), a2 (-96, 39, -90), a3 (-96, 39, -82), a4 (-103, 40, -95), a5 (-100, 39, -75), a6 (-88, 43, -86) |
+| Crypt Ghoul, west chamber | crypt-b1 (-133, 42, -138), b2 (-125, 42, -142), b3 (-127, 42, -132), b4 (-119, 42, -136) |
+| Crypt Ghoul, tunnels | crypt-t1 (-106, 47, -129), t2 (-134, 49, -113), t3 (-113, 47, -103), t4 (-97, 49, -115), t5 (-83, 47, -105), t6 (-67, 51, -122), t7 (-59, 53, -128) |
+
+How they look and behave:
+
+- Persistent zombies without a name of their own. Crypt Ghoul: chainmail armor and an iron sword; Golden Ghoul:
+  golden armor and a golden sword. The gear has no armor value and never drops.
+- The name is on a separate invisible marker armor stand spawned right after the mob (entity id + 1) and moved
+  0.35 above its head every tick, like Hypixel's: `§8[§7Lv30§8]  §cCrypt Ghoul §a2,000§f/§a2,000§c❤` (plain:
+  `[Lv30]  Crypt Ghoul 2,000/2,000❤`, the empty mob-type slot leaves two spaces) and
+  `[Lv60] Golden Ghoul 45,000/45,000❤`. The shown health is the real health scaled to the nametag maximum, updated on
+  every change; the stand goes with the mob's death.
+- Real health is hits times the farm sword's 10 damage: a Crypt Ghoul dies after 3 full hits, a Golden Ghoul after 12;
+  vanilla's half-second hurt cooldown stays. Only players, `/kill` and the void hurt ghouls.
+- At most one mob per spot, at most 10 Crypt Ghouls and 1 Golden Ghoul at once. A Crypt Ghoul spot spawns again 5 s
+  after its mob died; Golden Ghouls roll every 11 s with a 50 % chance (the first spawns with the server start).
+- Ghouls chase players (damage off by default), roam at most 12 blocks from their spot and walk back when they stray
+  farther or out of the template boxes; one lost far away (or below) is put back.
+- The crypt chunks are force-loaded while the server runs; ghouls, nametags, the board and the forced chunks are
+  removed before the world is saved, so templates stay clean.
+
+Settings (`/hlt settings mobs`, `/hlt set <key> <value>`, saved per world): `mobs`, `cryptGhoulCap`,
+`cryptGhoulRespawnDelay`, `goldenGhoulCap`, `goldenGhoulRespawnDelay`, `goldenGhoulChance`, `cryptGhoulHits`,
+`goldenGhoulHits`, `cryptGhoulHealth`, `goldenGhoulHealth`, `shortHealth` (45k/45k), `mobTypeIcon`, `mobsAggressive`,
+`mobDamage`, `mobLeash`, `cryptGhoulCoins`, `goldenGhoulCoins`.
+
+Commands (hub world only): `/hlt mobs` (status), `/hlt mobs respawn` (all ghouls anew, delays skipped),
+`/hlt mobs clear`, `/hlt mobs spawn crypt|golden` (at the free spot nearest to you), `/hlt goto <point>` (any named
+hub point), `/hlt status`. `/warp hub` returns to the spawn; `/warp galatea` only works in the Galatea world.
+
+Log lines (`[MobSim]`, at most 12 SPAWN/DEATH lines per second, the rest counted):
+
+```
+[MobSim] spot #3 Crypt Ghoul crypt-a3 at -96, 39, -82: east chamber, north-east of the Golden Ghoul spot
+[MobSim] SPAWN Crypt Ghoul crypt-a3 id=412 at (-95.50, 39.00, -81.50) health 30/30 shown 2,000
+[MobSim] DEATH Crypt Ghoul crypt-a3 id=412 at (-97.12, 39.00, -84.30) after 640 ticks, 3 hits, killer Player512, +20 coins, purse 1,250,020
+[MobSim] STATUS alive Crypt Ghoul 10/10 Golden Ghoul 1/1, kills Crypt Ghoul 3 Golden Ghoul 0, credited 3, purse 1,250,060
+```
+
+## Sidebar and purse
+
+`SimSidebar` builds Hypixel's board in the hub the way Hypixel does (a `SIDEBAR` objective whose lines are team
+prefixes of invisible score holders), so the mod's sidebar readers see what they see on Hypixel:
+
+```
+SKYBLOCK
+12/08/26 mega7B
+ Late Winter 8th
+ 8:40pm ☽
+ ⏣ Graveyard
+Purse: 1,250,180 (+20)
+Bits: 0
+www.hypixel.net
+```
+
+The purse starts at 1,250,000 coins and grows by 20 per Crypt Ghoul and 150 per Golden Ghoul killed by a player
+(`cryptGhoulCoins`, `goldenGhoulCoins`); `(+N)` shows the gain for 3 seconds. Date and clock follow Hypixel's real-time
+SkyBlock calendar; the area line is Graveyard, Mountain, Village or Wilderness by position.
+
+## Kits
+
+| Kit | Hotbar slot 1 (index 0) | Slot 3 (index 2) | Helmet |
+|---|---|---|---|
+| Hideonleaf (`/hlt kit` on Galatea, `/hlt kit hideonleaf`) | Moonglade Helix Chopper `MOONGLADE_HELIX_CHOPPER` | Aspect of the Void `ASPECT_OF_THE_VOID` | Cow Helmet `COW_HELMET` |
+| Farm (`/hlt kit` in the hub, `/hlt kit farm`) | Undead Sword `UNDEAD_SWORD` (iron sword, 10 damage, no attack cooldown) | Aspect of the Void `ASPECT_OF_THE_VOID` | unchanged |
+
+The AOTV is the same in both kits (Etherwarp merged, Tuned Transmission 4); `AotvSimulation` performs etherwarp and
+instant transmission in both worlds. The auto kit gives the world's kit on join and respawn.
+
+## AutoTest scenarios
+
+`AutoTest` runs the unattended part: it waits for the world, gives the kit, sets the Hypixel-like ping, applies the
+start position, takes a screenshot every 15 s, restarts a bot that stopped on its own (up to 5 times) and ends after
+the run time or when the scenario is complete, logging `[AutoTest] RUN ...` summary lines and one `PERF` line.
+
+- `hideonleaf`: the Hideonleaf bot on Galatea, unchanged.
+- `spotfarm`: `SpotFarmBot.start(client)` / `stop(reason)` / `isRunning` / `statusLine()` against the ghouls; the bot
+  logs its `[SpotFarm]` lines (`docs/spot-farming.md`), the scenario adds the sim's kills, purse gain and bot time.
+  Start in the crypt with `XCLIPSEN_SIM_START_AT=golden-ghoul-a` (or any point), or from the spawn to include the trip.
+- `travel`: every leg below once with teleports (AOTV) and once walking only, through
+  `SpotFarmTravel.goTo(player, x, y, z, radius, allowTeleports, label)`, `tick(client, player)`, `cancel(reason)`,
+  `active`, `failure`, `status`. The player is moved to each trip's start first; arrival means being within the leg's
+  radius of the target's feet.
+
+```
+[AutoTest] LEG <i>/<n> <from> -> <to>: <ARRIVED or FAILED reason> in <ticks> ticks, <teleports> teleports, <falls> falls, teleports <on|off>
+```
+
+Teleports are AOTV teleports the server performed, falls are landings after at least 4 blocks.
+
+| Leg | From | To | Radius | What |
+|---|---|---|---|---|
+| 1 | hub-spawn (-2, 69, -70) | crypt-entrance (-163, 63, -110) | 1.5 | spawn to the crypt entrance |
+| 2 | hub-spawn | golden-ghoul-a (-99, 39, -86) | 1.5 | into the crypt's east chamber |
+| 3 | golden-ghoul-a | golden-ghoul-b (-128, 42, -138) | 1.5 | east to west chamber through the tunnels |
+| 4 | golden-ghoul-b | graveyard (-148, 72, -103) | 2.0 | out of the crypt |
+| 5 | west-hills (-282, 90, 68) | east-dock (161, 69, -67) | 2.0 | across the island, 460 blocks |
+| 6 | north-edge (-26, 69, -205) | south-edge (75, 70, 176) | 2.0 | north to south through the village, 390 blocks |
+| 7 | south-edge | mountain-top (-30, 177, 67) | 2.0 | up the hub mountain, 107 blocks up |
+
+Other named points: `village` (-20, 71, -41) and every ghoul spot. All points were picked from the terrain with a walk
+flood fill from the landing (standable, reachable on foot) and live in `HubMap`.
+
+The bots live in the main mod and are built in parallel, so `AutoTestHooks` finds them by the documented contract at
+runtime (`de.xclipsen.ircbridge.spotfarm.SpotFarmBot` and `...SpotFarmTravel`, Kotlin objects; numbers are converted
+to the parameter types). Without them `spotfarm` logs `no farm bot hook` and only watches the sim (the camera turns to
+the nearest ghoul before each screenshot), and `travel` logs every trip as `FAILED no travel hook` and ends. Once they
+are merged, `AutoTestHooks.farmBot()` and `travel()` may return direct implementations; the place where the farm run
+should enable the Spot Farming module and select the "Hub Crypt" template is marked `HOOK:` in `SpotFarmScenario`.
+
+## Reports
+
+`scripts/sim-autotest-report.py <client.log> ...` (run by `sim-autotest.sh`) reports Hideonleaf runs as before and adds,
+when the lines are present: Spot Farming (kills per mob, kills/h over bot time, time to first kill, stops with reasons,
+states entered and seconds per state), travel legs with what the teleport shortcuts save, the ghoul simulation
+(spawns, deaths, lifetimes, hits) and the `PERF` line next to the planner's plan times (see [testing.md](testing.md)).
+
+## Terrain dump
+
+`XCLIPSEN_SIM_DUMP_TERRAIN=<file>` writes the planner benchmark's terrain dump (`TerrainDump`, format in its KDoc)
+before the bot starts. In the hub it covers every named point plus 64 blocks (the whole walkable hub) with the hub
+landing, and its target list is the floors of the named points.
+
+## Limitations
+
+- The terrain comes from la's Bobby cache: no NPCs, holograms or other players, and chunks la never loaded are void.
+- Crypt Ghoul and Golden Ghoul numbers (cap, respawn, coins) are estimates, not measurements; the nametag icons Hypixel
+  puts in its font are not reproduced (`mobTypeIcon` only marks the slot).
+- No other players fight the ghouls yet (a simulated second player is an open point).
