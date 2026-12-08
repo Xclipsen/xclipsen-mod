@@ -459,9 +459,9 @@ internal object HideonleafEscapeCache {
 	internal class Decoded(val spots: List<Spot>, val dropped: Int)
 
 	/**
-	 * Any thread, no IO: the validated, clamped spots of [file], or null for an unknown version. Versions 1 and 2 were
-	 * learned for the right-click fight 5.5–6.5 blocks out: all their entries are dropped (counted in [Decoded.dropped]),
-	 * so every spot is searched afresh for a landing at Click Distance.
+	 * Any thread, no IO: the validated, clamped spots of [file], or null for an unknown version. Versions 1 to 3 were
+	 * learned under older landing rules (the right-click fight 5.5–6.5 blocks out, then Click Distance 2 without the
+	 * walk): all their entries are dropped (counted in [Decoded.dropped]), so every spot is searched afresh.
 	 */
 	internal fun decode(file: FileDto): Decoded? {
 		if (file.version < FILE_VERSION && file.version >= LEVEL_SCORING_VERSION) {
@@ -633,10 +633,12 @@ internal object HideonleafEscapeCache {
 
 	/** 2: written since a stand at the shulker's own level pays its level cost ([decode] migrates version 1). */
 	/**
-	 * Version 3: escapes land at Click Distance (default 2 blocks) for the left-click fight; every remembered escape of
-	 * version 2 (5.5–6.5 blocks) or 1 is discarded and the spots are learned again.
+	 * Version 4 (2026-12-08): escapes teleport to any safe landing at least 1.5 out and walk to a good stand at Click
+	 * Distance (default 3, a minimum), with no height preference; every remembered escape of versions 1–3 (version 3:
+	 * landings at the former Click Distance 2, diagonal neighbours at 1.41 included) is discarded and the spots are
+	 * learned again.
 	 */
-	private const val FILE_VERSION = 3
+	private const val FILE_VERSION = 4
 	private const val FILE_NAME = "hideonleaf-escapes.json"
 	/** Files of this version were learned under the old height scoring; [decode] drops their level stands. */
 	/** Oldest known version; versions from it up to [FILE_VERSION] − 1 are discarded on load. */

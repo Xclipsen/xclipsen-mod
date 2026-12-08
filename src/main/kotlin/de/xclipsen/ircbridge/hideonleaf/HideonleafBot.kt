@@ -339,6 +339,8 @@ object HideonleafBot {
 	private var fightReturns = 0
 	private var fightClosedTicks = 0
 	private var fightReengages = 0
+	/** Feet cell the last re-engaged engagement of this shulker was fought from (no bullet there), or [EtherwarpRays.NONE]. */
+	private var reengageStand = EtherwarpRays.NONE
 	/** [fightClicks] when the current engagement began: clicks after it are this engagement's ([onRallyFailed]). */
 	private var engagementStartClicks = 0
 	/** The escape whose landing started the current engagement, and its spot ([onRallyFailed] evicts it). */
@@ -351,6 +353,12 @@ object HideonleafBot {
 	 * most [MAX_FAILED_STANDS]): the escape avoids landing on or next to them ([escapeBlocked]).
 	 */
 	private val failedStands = HashMap<Long, ArrayDeque<Long>>()
+	/**
+	 * Per spawn spot, the landing cells of escapes that failed in this run (no teleport, or still at the shell; oldest
+	 * first, at most [MAX_FAILED_ESCAPE_LANDINGS]): searched escapes are not cached until they work, so without this a
+	 * retry or the next visit picked the very same aim again. The escape no longer lands there ([escapeBlocked]).
+	 */
+	private val failedEscapeLandings = HashMap<Long, ArrayDeque<Long>>()
 	private var reengageShulkerId: UUID? = null
 	/** Shulker of the running fight (null once it is cleared): a beginFight for another one starts a new fight. */
 	private var fightTargetId: UUID? = null
@@ -1190,6 +1198,7 @@ object HideonleafBot {
 		if (current !== target) {
 			target = current
 			fightReengages = if (current.id == reengageShulkerId) fightReengages else 0
+			if (fightReengages == 0) reengageStand = EtherwarpRays.NONE
 			reengageShulkerId = current.id
 			enterRetries = 0
 			targetBestDistance = Double.MAX_VALUE
@@ -1484,6 +1493,7 @@ object HideonleafBot {
 		edgeFailures.clear()
 		bannedEdges.clear()
 		failedStands.clear()
+		failedEscapeLandings.clear()
 		targetBestDistance = Double.MAX_VALUE
 		targetProgressTick = runTicks
 		decisionEventMs = System.currentTimeMillis()
@@ -3613,11 +3623,17 @@ object HideonleafBot {
 			val result = HideonleafEscapeCache.learn(spot, clicked)
 			HideonleafDebug.log { "ESCAPE cache learn ${HideonleafDebug.cell(spot)} from $escapeClickedSource ($why): $result" }
 		} else {
-			// The retry must not pick the failed search result again unchecked by a fresh search.
+			// The retry must not pick the failed search result again unchecked by a fresh search, nor its landing.
 			escapeSearchedAim = null
+			val landing = BlockPos.asLong(Mth.floor(clicked.landingX), Mth.floor(clicked.landingY + 1.0E-6), Mth.floor(clicked.landingZ))
+			val landings = failedEscapeLandings.getOrPut(spot) { ArrayDeque() }
+			landings.remove(landing)
+			landings.addLast(landing)
+			while (landings.size > MAX_FAILED_ESCAPE_LANDINGS) landings.removeFirst()
 			val result = HideonleafEscapeCache.fail(spot, clicked)
 			HideonleafDebug.log {
-				"ESCAPE cache ${result ?: "no entry to demote"} at ${HideonleafDebug.cell(spot)} (from $escapeClickedSource): $why"
+				"ESCAPE cache ${result ?: "no entry to demote"} at ${HideonleafDebug.cell(spot)} (from $escapeClickedSource): $why; " +
+					"landing ${HideonleafDebug.cell(landing)} avoided at this spot (${landings.size} failed)"
 			}
 		}
 	}
@@ -3784,6 +3800,8 @@ object HideonleafBot {
 				direction[0], direction[1], direction[2], aotv.transmissionRange,
 			) ?: return null
 		}
+		// A transmission into the feet's own column does not teleport ("There are blocks in the way!").
+		if (!ether && HideonleafEscape.landsAtFeet(landing, feet.x, feet.z)) return null
 		// The band of the chosen aim decides (a fallback aim is only clicked within its own, wider rules).
 		val band = escapeAim?.band ?: HideonleafEscape.STRICT
 		val ok = HideonleafEscape.qualifies(cells, landing, current.centerX, current.centerY, current.centerZ, band, escapeBlocked(current))
@@ -4610,7 +4628,19 @@ object HideonleafBot {
 		val walking = HideonleafInput.forward || HideonleafInput.back || HideonleafInput.left || HideonleafInput.right
 		var stepping = false
 		if (exposed && !walking && approachPhase == ApproachPhase.DONE && edgeStepTicks < FIGHT_EDGE_STEP_MAX_TICKS) {
-			val to = HideonleafEdgeGuard.stepInTarget(cells, player.x, player.y, player.z)
+			var to = HideonleafEdgeGuard.stepInTarget(cells, player.x, player.y, player.z)
+			// Click Distance is a minimum: never step in closer than the step back would accept; the sneak held at the edge
+			// keeps the player on it instead.
+			val current = currentTarget()
+			if (to != null && current != null) {
+				val toDistance = horizontalDistance(to[0], to[1], current)
+				if (toDistance < FIGHT_RETREAT_START && toDistance < horizontalDistance(player.x, player.z, current)) {
+					HideonleafDebug.throttled("fightEdgeStepClose", 20) {
+						"FIGHT edge guard: no step in to ${HideonleafDebug.d2(toDistance)} from the shulker (below Click Distance); sneaking at the edge"
+					}
+					to = null
+				}
+			}
 			// The step in waits until the server has the sneak, like every sneaking walk.
 			if (to != null && player.lastSentInput.shift()) {
 				pressToward(player, to[0], to[1], FIGHT_EDGE_STEP_DEADZONE)
@@ -4763,7 +4793,7 @@ object HideonleafBot {
 	/**
 	 * Holds the position (no planner, no teleports): swaps to hotbar slot 1 first and spams left clicks while a bullet
 	 * comes at us ([tickBulletAttack], 6–8 clicks a second). Hypixel now deflects a bullet only with a left click, and a
-	 * click near the shell no longer sends it through the shulker, so the fight stands close (Click Distance, default 2
+	 * click near the shell no longer sends it through the shulker, so the fight stands close (Click Distance, default 3
 	 * blocks). With Follow Bullet the camera follows the incoming bullet so the clicks land on it; otherwise it stays on
 	 * the shulker. A bullet of the shulker flying to a player closer to it is chased and clicked the same way
 	 * ([updateIntercept]). Leaves only on win, close (re-engage), skip or loss.
@@ -5540,11 +5570,16 @@ object HideonleafBot {
 	}
 
 	/**
-	 * Cells an escape of [current] must not land in: the shulkers' own cells and, around every fight position whose rally
-	 * failed at this spot ([failedStands]), the feet and head cells of its column and the eight around it.
+	 * Cells an escape of [current] must not land in: the shulkers' own cells, the landing cells (feet and head) of escapes
+	 * that failed at this spot ([failedEscapeLandings]) and, around every fight position whose rally failed at this spot
+	 * ([failedStands]), the feet and head cells of its column and the eight around it.
 	 */
 	private fun escapeBlocked(current: Target): LongOpenHashSet {
 		val cells = shulkerCells()
+		failedEscapeLandings[current.cell]?.forEach { landing ->
+			cells.add(landing)
+			cells.add(BlockPos.offset(landing, 0, 1, 0))
+		}
 		val stands = failedStands[current.cell] ?: return cells
 		for (stand in stands) {
 			val x = BlockPos.getX(stand)
@@ -5569,6 +5604,17 @@ object HideonleafBot {
 			finishFight(false, "closed again after $fightReengages re-engages")
 			return
 		}
+		// A shulker that closed without one bullet clicked, again at the stand of the last re-engage, would only close
+		// again: give up after this one retry (the spot then rests [HideonleafTargets.recordFailure], 90 s at first).
+		val player = Minecraft.getInstance().player
+		val stand = player?.let { feetCell(it) } ?: EtherwarpRays.NONE
+		val quiet = fightClicks <= engagementStartClicks
+		if (quiet && fightReengages >= 1 && stand != EtherwarpRays.NONE && stand == reengageStand) {
+			LOGGER.info("Hideonleaf closed again without a bullet at the same stand; skipping it")
+			finishFight(false, "closed again without a bullet at the same stand ${HideonleafDebug.cell(stand)}")
+			return
+		}
+		reengageStand = if (quiet) stand else EtherwarpRays.NONE
 		fightReengages++
 		HideonleafDebug.log { "FIGHT re-engage $fightReengages/$MAX_REENGAGES after $fightReturns returns" }
 		LOGGER.info("Hideonleaf closed mid-fight ({} returns); re-engaging ({}/{})", fightReturns, fightReengages, MAX_REENGAGES)
@@ -6696,8 +6742,8 @@ object HideonleafBot {
 	private const val ESCAPE_RECHECK_BUDGET_NANOS = 1_000_000L
 	/** Escape searches per ENTER_TOP / ESCAPE entry; beyond that the open-shulker fallbacks take over. */
 	private const val ESCAPE_MAX_SEARCHES = 10
-	/** An escape that ends closer than this (horizontally) to the shulker failed and is retried. */
-	private const val ESCAPE_MIN_LANDED_DISTANCE = 1.5
+	/** An escape that ends closer than this (horizontally) to the shulker failed and is retried; no band lands closer. */
+	private const val ESCAPE_MIN_LANDED_DISTANCE = HideonleafEscape.MIN_LANDING_DISTANCE
 	/** Ticks a near-shell "landing" waits for a real teleport before the escape is retried. */
 	private const val ESCAPE_NEAR_GRACE_TICKS = 4
 	/** Feet more than this below the shell top count as inside it. */
@@ -6830,11 +6876,12 @@ object HideonleafBot {
 	private const val CORRECT_AXIS_DEADZONE = 0.1
 	private const val FIGHT_SLOT = 0
 	/**
-	 * Fight position: Click Distance ([HideonleafMacroOptions.clickDistance], d, default 2). Walk in from beyond
-	 * [FIGHT_APPROACH_START] (d+0.4) to [FIGHT_APPROACH_TARGET] (d+0.1), never inside [FIGHT_APPROACH_MIN] (d−0.2); from
-	 * closer than [FIGHT_RETREAT_START] (d−0.3) step back sneaking to [FIGHT_RETREAT_TARGET] (d) or until a ledge stops it.
-	 * Hypixel deflects a bullet only with a left click now and a click near the shell no longer sends it through the
-	 * shulker, so the fight stands close and every rally is short.
+	 * Fight position: Click Distance ([HideonleafMacroOptions.clickDistance], d, default 3) is a minimum. Walk in from
+	 * beyond [FIGHT_APPROACH_START] (d+0.4) to [FIGHT_APPROACH_TARGET] (d+0.2), never inside [FIGHT_APPROACH_MIN] (d); from
+	 * closer than [FIGHT_RETREAT_START] (d−0.05, so a stand at 2.83 or 2.24 with d=3 is not kept) step back sneaking to
+	 * [FIGHT_RETREAT_TARGET] (d+0.1) or until a ledge stops it. Hypixel deflects a bullet only with a left click now, and
+	 * bullets first seen within 2.8 blocks hit 7 of 8 times against 1 of 17 from 3 blocks (la, 2026-12-08), so the fight
+	 * stands at least that far out before the first throw.
 	 */
 	private val FIGHT_APPROACH_START: Double get() = HideonleafMacroOptions.clickDistance + 0.4
 	/**
@@ -6875,13 +6922,13 @@ object HideonleafBot {
 	private const val FIGHT_EDGE_STILL_VELOCITY = 1.0E-4
 	/** Airborne ticks a step back may spend stepping down one block before it counts as having left the ground. */
 	private const val FIGHT_STEP_DOWN_AIR_TICKS = 8
-	private val FIGHT_APPROACH_TARGET: Double get() = HideonleafMacroOptions.clickDistance + 0.1
-	private val FIGHT_APPROACH_MIN: Double get() = HideonleafMacroOptions.clickDistance - 0.2
+	private val FIGHT_APPROACH_TARGET: Double get() = HideonleafMacroOptions.clickDistance + 0.2
+	private val FIGHT_APPROACH_MIN: Double get() = HideonleafMacroOptions.clickDistance
 	/** The walk-in line is checked up to this distance from the shulker (covers the coast after releasing the key). */
 	private val FIGHT_APPROACH_CHECK_TO: Double get() = HideonleafMacroOptions.clickDistance - 0.5
 	/** Step back from inside [FIGHT_RETREAT_START] to [FIGHT_RETREAT_TARGET]; the line is checked [FIGHT_RETREAT_MARGIN] further. */
-	private val FIGHT_RETREAT_START: Double get() = HideonleafMacroOptions.clickDistance - 0.3
-	private val FIGHT_RETREAT_TARGET: Double get() = HideonleafMacroOptions.clickDistance
+	private val FIGHT_RETREAT_START: Double get() = HideonleafMacroOptions.clickDistance - 0.05
+	private val FIGHT_RETREAT_TARGET: Double get() = HideonleafMacroOptions.clickDistance + 0.1
 	private const val FIGHT_RETREAT_MARGIN = 1.0
 	private const val FIGHT_LINE_STEP = 0.25
 	private val FIGHT_APPROACH_BULLET_STOP: Double get() = HideonleafMacroOptions.clickDistance + 0.5
@@ -6900,6 +6947,7 @@ object HideonleafBot {
 	private const val BULLET_MIN_SHULKER_DISTANCE = 1.5
 	/** Failed fight positions remembered per spawn spot; older ones are tried again (a cramped spot may have few others). */
 	private const val MAX_FAILED_STANDS = 3
+	private const val MAX_FAILED_ESCAPE_LANDINGS = 4
 	/** Another real player this close to the shulker (body centre) when a rally fails: the spot is not blamed. */
 	private const val RALLY_OTHER_PLAYER_DISTANCE = 8.0
 	/**
