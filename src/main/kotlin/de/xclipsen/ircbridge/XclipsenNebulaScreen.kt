@@ -205,9 +205,16 @@ class XclipsenNebulaScreen(
 			context.fill(detailLeft, winTop + PAD, detailLeft + 1, winBottom - PAD, XclipsenUiTokens.NEBULA_DIVIDER)
 			drawDetail(context, accent, currentLayout, detailLeft, mouseX, mouseY, delta)
 		} else if (overlayOpen) {
-			val slide = ((1f - eased(overlayStart, XclipsenMotion.STANDARD_MILLIS)) * (winRight - midLeft)).toInt()
-			XclipsenShapes.roundedRect(context, midLeft + slide, winTop + 4, winRight - 4, winBottom - 4, XclipsenUiTokens.RADIUS_CARD, XclipsenUiTokens.NEBULA_POPUP)
-			drawDetail(context, accent, currentLayout, midLeft + slide, mouseX, mouseY, delta)
+			// The layer slides in through the pose: the rows are laid out (and their trimmed labels cached) at their final
+			// position, so a label is never cached at the narrow width of a half-open layer.
+			val slide = (1f - eased(overlayStart, XclipsenMotion.STANDARD_MILLIS)) * (winRight - midLeft)
+			context.enableScissor(midLeft, winTop, winRight, winBottom)
+			pose.pushMatrix()
+			pose.translate(slide, 0f)
+			XclipsenShapes.roundedRect(context, midLeft, winTop + 4, winRight - 4, winBottom - 4, XclipsenUiTokens.RADIUS_CARD, XclipsenUiTokens.NEBULA_POPUP)
+			drawDetail(context, accent, currentLayout, midLeft, mouseX, mouseY, delta)
+			pose.popMatrix()
+			context.disableScissor()
 		}
 		pose.popMatrix()
 
@@ -1342,14 +1349,18 @@ class XclipsenNebulaScreen(
 			tabRights = IntArray(0)
 			return
 		}
-		val natural = labels.sumOf { font.width(it) + TAB_TEXT_PAD * 2 } + TAB_GAP * (labels.size - 1)
-		val equalWidth = (available - TAB_GAP * (labels.size - 1)) / labels.size
+		val gaps = TAB_GAP * (labels.size - 1)
+		val textWidth = labels.sumOf { font.width(it) }
+		// Too wide with the full padding: narrow the padding first, so every label stays whole; trim only below the minimum.
+		val textPad = ((available - gaps - textWidth) / (labels.size * 2)).coerceAtMost(TAB_TEXT_PAD)
+		val fits = textPad >= MIN_TAB_TEXT_PAD
+		val equalWidth = (available - gaps) / labels.size
 		tabLefts = IntArray(labels.size)
 		tabRights = IntArray(labels.size)
 		tabLabels = Array(labels.size) { "" }
 		var x = PAD
 		for ((index, label) in labels.withIndex()) {
-			val tabWidth = if (natural <= available) font.width(label) + TAB_TEXT_PAD * 2 else equalWidth
+			val tabWidth = if (fits) font.width(label) + textPad * 2 else equalWidth
 			tabLefts[index] = x
 			tabRights[index] = x + tabWidth
 			tabLabels[index] = XclipsenControlRenderer.trimToWidth(font, label, tabWidth - 4)
@@ -1367,6 +1378,8 @@ class XclipsenNebulaScreen(
 		if (setting.placeholder.isNotEmpty()) box.setHint(Component.literal(setting.placeholder))
 		if (setting.masked) box.addFormatter(MASKED_TEXT)
 		box.value = setting.get(workingCopy)
+		// setValue leaves the cursor at the end and scrolls for the 100px start width; show the beginning instead.
+		box.moveCursorToStart(false)
 		box.setResponder { text ->
 			val error = setting.validate?.invoke(text)
 			if (error == null) {
@@ -1475,7 +1488,8 @@ class XclipsenNebulaScreen(
 
 	private fun popupBounds(row: SettingsRow, preferredWidth: Int, height: Int): XclipsenPickerBounds {
 		val rowBounds = rowBounds(row)
-		val width = preferredWidth.coerceAtMost(winRight - winLeft - 8)
+		// At least as wide as its row, so no control of the rows below peeks out beside the popup.
+		val width = maxOf(preferredWidth, rowBounds.right - rowBounds.left).coerceAtMost(winRight - winLeft - 8)
 		val left = rowBounds.left.coerceIn(winLeft + 4, (winRight - 4 - width).coerceAtLeast(winLeft + 4))
 		val below = rowBounds.bottom + 2
 		val top = if (below + height <= winBottom - 4) below else (rowBounds.top - 2 - height).coerceAtLeast(winTop + 4)
@@ -1658,6 +1672,7 @@ class XclipsenNebulaScreen(
 		const val TAB_HEIGHT = 16
 		const val TAB_GAP = 4
 		const val TAB_TEXT_PAD = 8
+		const val MIN_TAB_TEXT_PAD = 3
 		const val BACK_WIDTH = 12
 		const val ROW_PAD = 6
 		const val ROW_TEXT_HEIGHT = SettingsLayout.ROW_HEIGHT

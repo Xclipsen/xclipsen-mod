@@ -61,8 +61,8 @@ object XclipsenUiTokens {
 	const val NEBULA_CARD_HOVER = 0x14FFFFFF
 	/** Text fields, dropdown lists and other inset surfaces. */
 	const val NEBULA_INPUT = 0xB30A0616.toInt()
-	/** Popups and the detail layer over the cards in small windows. */
-	const val NEBULA_POPUP = 0xF0120A24.toInt()
+	/** Popups and the detail layer over the cards in small windows; opaque, so rows below never show through a list. */
+	const val NEBULA_POPUP = 0xFF120A24.toInt()
 	/** Switch track and slider rail when off or empty. */
 	const val NEBULA_TRACK = 0x33A78BFA
 	const val NEBULA_KNOB = 0xFFECE9F5.toInt()
