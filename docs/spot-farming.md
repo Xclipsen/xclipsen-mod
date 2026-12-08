@@ -123,8 +123,8 @@ The bot must not cost noticeable FPS or cause periodic frame-time spikes (AGENTS
   - Result 2026-12-08: all 14 trips arrive, the teleports save 61–97 % of the walking time, no client tick over 50 ms
     (details and the fixes that got there: [travel-planner.md](travel-planner.md#hub-travel-legs-spot-farming)).
   - Farm run 2026-12-08 (`hub-farm-2`, 600 s of bot time in the "Hub Crypt" template): 165 kills (147 Crypt Ghouls,
-    18 Golden Ghouls; 990/h), the first after 9 s, kill time p50 2.3 s, no stop before the end, +5,640 coins. 67 trips
-    to targets, 21 of them with a teleport inside the area, none failed. Client tick p50 1.9 ms, p99 4.5 ms, one tick of
+    18 Golden Ghouls; 990/h), the first after 9 s, kill time p50 2.3 s, no stop before the end, +5,640 coins. 100 trips
+    to targets with 22 teleports inside the area, none failed. Client tick p50 1.9 ms, p99 4.5 ms, one tick of
     68 ms (probably the start tick, which saves the template to the config; the PERF line now names the longest tick),
     plans p50 1 ms, max 80 ms.
 - In game: la tests everything after the automated tests, from the `privat` channel.
