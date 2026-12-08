@@ -15,10 +15,20 @@ import net.minecraft.network.chat.Component
 import java.io.IOException
 import java.util.Locale
 
-class XclipsenConfigScreen(
+/** A ClickGUI screen that reloads its working copy when a sub-screen saved the config behind its back. */
+interface XclipsenConfigRefreshable {
+	fun refreshAfterExternalConfigChange()
+}
+
+/**
+ * The classic ClickGUI. [initialSection] opens that module's settings right away; the Nebula ClickGUI uses it for
+ * modules not migrated yet (temporary, see `docs/nebula-ui-plan.md`).
+ */
+class XclipsenConfigScreen internal constructor(
 	private val parent: Screen?,
 	private val mod: XclipsenIrcBridgeClient,
-) : Screen(Component.literal("Xclipsen Settings")) {
+	private var initialSection: ConfigSection? = null,
+) : Screen(Component.literal("Xclipsen Settings")), XclipsenConfigRefreshable {
 	private val textRenderer: Font
 		get() = font
 	private var EditBox.text: String
@@ -153,6 +163,11 @@ class XclipsenConfigScreen(
 		pestTimerSoundSearchField = addField(0, 0, 150, "", "Search sound...")
 		dailiesSoundSearchField = addField(0, 0, 150, "", "Search sound...")
 		slayerAnnouncerSoundSearchField = addField(0, 0, 150, "", "Search sound...")
+		initialSection?.let { section ->
+			initialSection = null
+			selectedSection = section
+			openSection(section)
+		}
 		layoutWidgets()
 	}
 
@@ -445,7 +460,7 @@ class XclipsenConfigScreen(
 	}
 
 	private fun saveModuleState() {
-		adoptLiveDailiesState(workingCopy)
+		adoptLiveRuntimeState(workingCopy)
 		try {
 			mod.saveAndApplyConfig(workingCopy)
 		} catch (_: IOException) {
@@ -453,7 +468,7 @@ class XclipsenConfigScreen(
 		}
 	}
 
-	fun refreshAfterExternalConfigChange() {
+	override fun refreshAfterExternalConfigChange() {
 		workingCopy = copyOf(mod.config())
 		statusMessage = Component.empty()
 		layoutWidgets()
@@ -739,7 +754,7 @@ class XclipsenConfigScreen(
 		candidate.dailiesHudMaxLines = workingCopy.dailiesHudMaxLines.coerceIn(DailiesCatalog.MIN_HUD_LINES, DailiesCatalog.MAX_HUD_LINES)
 		candidate.dailiesHudHideWhenDone = workingCopy.dailiesHudHideWhenDone
 		candidate.dailiesHudShowTimers = workingCopy.dailiesHudShowTimers
-		adoptLiveDailiesState(candidate)
+		adoptLiveRuntimeState(candidate)
 		candidate.autoSetSpawnModuleEnabled = workingCopy.autoSetSpawnModuleEnabled
 		candidate.autoSetSpawnPlots = AutoSetSpawnFeature.normalizePlots(workingCopy.autoSetSpawnPlots)
 		candidate.autoSetSpawnHeights = AutoSetSpawnFeature.normalizeHeights(workingCopy.autoSetSpawnHeights)
@@ -957,16 +972,6 @@ class XclipsenConfigScreen(
 
 		workingCopy = candidate
 		return candidate
-	}
-
-	/**
-	 * The Dailies screen edits task selection, muted reminders, cooldowns, custom tasks and progress on the live config,
-	 * so a save from this screen always takes them from there instead of writing back this screen's stale copy.
-	 */
-	/** Runtime state written while the screen is open (dailies, learned Hideonleaf spawn points) must not be reverted. */
-	private fun adoptLiveDailiesState(target: BridgeConfig) {
-		DailiesFeature.adoptLiveState(target)
-		HideonleafBot.adoptLiveState(target)
 	}
 
 	private fun registerField(field: ConfigField, value: String, placeholder: String): EditBox {
@@ -3446,7 +3451,7 @@ class XclipsenConfigScreen(
 		if (section == ConfigSection.DAILIES) {
 			if (dailiesOpenBounds(menu).contains(mouseX, mouseY)) {
 				readWorkingCopyFromFields(updateStatus = false)
-				adoptLiveDailiesState(workingCopy)
+				adoptLiveRuntimeState(workingCopy)
 				if (!workingCopy.dailiesModuleEnabled) {
 					statusMessage = Component.literal("Enable the Dailies module first (left-click it).")
 					return true
@@ -5374,5 +5379,15 @@ class XclipsenConfigScreen(
 		private const val DEFAULT_GLOW_COLOR = XclipsenUiTokens.ACCENT and 0xFFFFFF
 		private const val COLOR_PICKER_BLOCK_HEIGHT = 122
 		private fun copyOf(source: BridgeConfig): BridgeConfig = source.copy()
+
+		/**
+		 * Runtime state written while a ClickGUI is open must not be reverted: the Dailies screen edits task selection,
+		 * muted reminders, cooldowns, custom tasks and progress on the live config, and the macro learns Hideonleaf spawn
+		 * points, so a save from a ClickGUI takes them from there instead of writing back its stale copy.
+		 */
+		internal fun adoptLiveRuntimeState(target: BridgeConfig) {
+			DailiesFeature.adoptLiveState(target)
+			HideonleafBot.adoptLiveState(target)
+		}
 	}
 }

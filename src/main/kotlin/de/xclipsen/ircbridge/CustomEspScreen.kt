@@ -1337,7 +1337,7 @@ class CustomEspScreen(
 			return false
 		}
 		savedSnapshot = snapshot()
-		(parent as? XclipsenConfigScreen)?.refreshAfterExternalConfigChange()
+		(parent as? XclipsenConfigRefreshable)?.refreshAfterExternalConfigChange()
 		if (notes.isNotEmpty()) {
 			if (closing) {
 				notes.forEach { minecraft.player?.sendSystemMessage(Component.literal("Custom ESP: $it").withStyle(ChatFormatting.YELLOW)) }

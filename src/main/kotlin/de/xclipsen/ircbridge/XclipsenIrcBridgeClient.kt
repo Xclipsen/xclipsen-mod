@@ -92,6 +92,7 @@ class XclipsenIrcBridgeClient : ClientModInitializer {
 	@Volatile
 	private var connectionEpoch = 0L
 	private var pendingConfigScreenOpen = false
+	private var pendingNebulaScreenOpen = false
 	private var pendingEspScreenOpen = false
 	private var pendingWaypointScreenOpen = false
 	private var pendingProfilesScreenOpen = false
@@ -406,6 +407,7 @@ class XclipsenIrcBridgeClient : ClientModInitializer {
 							.then(ClientCommandManager.literal("on").executes { setDevMode(it, true) })
 							.then(ClientCommandManager.literal("off").executes { setDevMode(it, false) })
 							.then(ClientCommandManager.literal("status").executes(::showDevModeStatus))
+							.then(ClientCommandManager.literal("nebula").executes(::openNebulaScreen))
 							.then(ClientCommandManager.literal("entities").executes(::logNearbyEntities))
 							.then(HideonleafScanner.devCommand(::requireDevMode))
 							.then(HideonleafTelemetry.devCommand(::requireDevMode))
@@ -771,6 +773,13 @@ class XclipsenIrcBridgeClient : ClientModInitializer {
 
 	private fun openConfigScreen(context: CommandContext<FabricClientCommandSource>): Int {
 		pendingConfigScreenOpen = true
+		return 1
+	}
+
+	/** Opens the Nebula ClickGUI preview while it replaces the classic one module by module (developer mode only). */
+	private fun openNebulaScreen(context: CommandContext<FabricClientCommandSource>): Int {
+		if (!requireDevMode(context)) return 0
+		pendingNebulaScreenOpen = true
 		return 1
 	}
 
@@ -1270,6 +1279,11 @@ class XclipsenIrcBridgeClient : ClientModInitializer {
 		if (ircChatModeExpiresAt > 0L && System.currentTimeMillis() > ircChatModeExpiresAt) {
 			ircChatModeExpiresAt = 0L
 			sendClientFeedback("IRC chat mode expired.")
+		}
+
+		if (pendingNebulaScreenOpen) {
+			pendingNebulaScreenOpen = false
+			client.gui.setScreen(XclipsenNebulaScreen(client.gui.screen(), this))
 		}
 
 		if (pendingConfigScreenOpen) {

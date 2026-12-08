@@ -901,7 +901,7 @@ class ProfilesScreen(
 			return false
 		}
 		savedSnapshot = snapshot()
-		(parent as? XclipsenConfigScreen)?.refreshAfterExternalConfigChange()
+		(parent as? XclipsenConfigRefreshable)?.refreshAfterExternalConfigChange()
 		if (skipped != null) {
 			if (closing) {
 				minecraft.player?.sendSystemMessage(Component.literal("Profiles: saved, but skipped $skipped").withStyle(ChatFormatting.YELLOW))

@@ -931,7 +931,7 @@ class WaypointScreen(
 		working.waypointGroups = WaypointFeature.normalizeGroups(groups)
 		try {
 			mod.saveAndApplyConfig(working.copy().also(DailiesFeature::adoptLiveState))
-			(parent as? XclipsenConfigScreen)?.refreshAfterExternalConfigChange()
+			(parent as? XclipsenConfigRefreshable)?.refreshAfterExternalConfigChange()
 			minecraft.gui.setScreen(parent)
 		} catch (_: IOException) {
 			status = "Failed to save waypoint settings."

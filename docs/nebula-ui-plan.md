@@ -94,8 +94,15 @@ X..XXX..X   X.......X   X.......X   XXX...XXX   XXXXXXXXX
 ## Phases
 
 - [x] 1. Foundation: Nebula tokens, rounded-rect and backdrop renderers, the icon atlas, the `Interface` module and its config fields, and the new category enum.
-- [ ] 2. Settings model: setting kinds, layout engine, search index, and all modules migrated from `draw*Settings`/`*Bounds`/`handleSettingsClick`.
-- [ ] 3. Nebula ClickGUI: sidebar, cards, detail column, sub-tabs, search with jump, small-window layout, keyboard focus, and animations.
+- [-] 2. Settings model: setting kinds, layout engine, search index, and all modules migrated from `draw*Settings`/`*Bounds`/`handleSettingsClick`.
+  - Done: `settings/SettingsModel.kt` (kinds, `moduleSettings { group { … } }` DSL, `normalize` hook), `SettingsLayout.kt`, `SettingsSearchIndex.kt`, `ModuleSettingsRegistry.kt`, per-category files `SystemSettings`, `MiningSettings`, `GalateaSettings`, `VisualsSettings`.
+  - Migrated: Interface, Pickaxe Cooldown, Hideonleaf Macro (tabs), Waypoints and Custom ESP ("Open editor" buttons), and the modules without settings (Item Update Fix, GUI Scanner, Shizo Pack Compatibility, Silent Disconnect, Deployble).
+  - Pending: Setup, Status, IRC Bridge, Chat, Minigames, Hideonleaf Helper, Purple Terracotta, Foraging Cleanup, Floor Drop ESP, Duplico ESP, Hideyho ESP, Auto Sprint, Profiles, Mousemat, Pest Timer, Visitor Helper, Auto Set Spawn, Commissions, Mining Spread, Corpse ESP, Mineshaft AutoWarp, M5, Dungeon AutoKick, Door, Red Vignette, Slayer, Fire Freeze, Dailies, Experimentation, Auction House, Chimera Drop, Mob Model, Crosshair, Inventory Preview, Time Changer. Special rows still to model: the crosshair and plot cell grids, the Mob Model entity and variant search lists, Status info rows.
+  - Account for PR #37 when migrating EXPERIMENTS (Profit Tracker HUD toggle, description); rebase if #37 merges first.
+  - Temporary, remove in phase 6: the legacy placeholder ("Open legacy settings") in `ModuleSettingsRegistry`, which opens the classic `XclipsenConfigScreen` on the module through its `initialSection` parameter.
+- [-] 3. Nebula ClickGUI: sidebar, cards, detail column, sub-tabs, search with jump, small-window layout, keyboard focus, and animations.
+  - Done: `XclipsenNebulaScreen`, opened with `/xclipsen dev nebula` (developer mode); the classic screen stays the default. Backdrop, sidebar with group captions, icons, counts and the HUD editor entry; search plus 2-column cards (1 column when narrow); detail column with breadcrumb, switch, tabs or captions, scissored scrolling and scrollbar; cross-category search with setting matches that jump, switch tab, scroll and flash the row; compact layout (icon sidebar with tooltips, 1 column, detail as a sliding layer with a back arrow); keyboard focus (Tab/Shift-Tab or Up/Down, Enter/Space, Left/Right for sliders and dropdowns); the shared `XclipsenSoundPickerPopup`, the colour and dropdown popups in `XclipsenPopupStyle.NEBULA`, the shared `XclipsenNebulaControls` (switch, slider, swatch, focus ring); window, hover, switch and layer animations gated by `uiAnimationsEnabled`; `uiLastCategory`/`uiLastSection` are restored.
+  - Missing: no category-change animation yet; the dropdown popup rows still use the classic row colours; the screen becomes the default only when every module is migrated.
 - [ ] 4. Sub-screens: Waypoints (all screens), Custom ESP, Profiles, Dailies and the HUD editor in the Nebula chrome.
 - [ ] 5. Minigames: lobby, boards and pieces in Purple Sky colours.
 - [ ] 6. Cleanup and validation: remove dead code, run `./gradlew build`, and update README/CHANGELOG. In-game checks at GUI scales 1–4 and in small windows are manual and done by la.
@@ -110,3 +117,9 @@ X..XXX..X   X.......X   X.......X   XXX...XXX   XXXXXXXXX
   - `ConfigCategory`/`ConfigCategoryGroup` with labels, groups and icons; every module reassigned per the table. The classic ClickGUI shows the ten categories as panels.
   - `Interface` module (System, no switch) with `uiAccentColor` (`#8B5CF6`, shared colour picker) and `uiAnimationsEnabled`; `uiLastCategory`/`uiLastSection` are stored and normalised but not yet used. All four are shared settings.
   - `./gradlew test` and `./gradlew jar` pass. In-game checks (icons, glows, stars, gradients, the Interface popup) are pending.
+- 2026-12-08, Phases 2 and 3 (first batch): declarative settings model, layout engine, search index and the Nebula screen.
+  - Tabs rule: groups become tabs when a module has 8 or more declared settings (a sound with its volume and pitch counts as one) and more than one group.
+  - The layout is rebuilt only when the module, tab, width or the visibility mask of `visibleWhen` settings changes; slider labels and sound names are cached on their rows per value, card names and 2-line descriptions per card layout.
+  - Saving matches the classic screen: module switches save at once, everything else on close, after `adoptLiveRuntimeState` and each migrated module's `normalize`. Sub-screens (legacy settings, Waypoints, Custom ESP, HUD editor) save first and the screen reloads the config when it is shown again (`XclipsenConfigRefreshable`).
+  - Deviation: the Pickaxe Cooldown "Alert" group is a caption instead of the old collapsible disclosure.
+  - `./gradlew build` passes, including the new `SettingsLayoutTest` and `SettingsSearchIndexTest`. In-game checks (GUI scales 1–4, small windows, keyboard focus, pickers, animations) are pending and manual.

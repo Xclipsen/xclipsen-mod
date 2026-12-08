@@ -4,6 +4,8 @@ import com.mojang.blaze3d.platform.InputConstants
 import net.minecraft.client.Minecraft
 import net.minecraft.client.gui.GuiGraphicsExtractor
 import net.minecraft.client.gui.Font
+import net.minecraft.client.gui.components.EditBox
+import net.minecraft.network.chat.Component
 import net.minecraft.client.input.KeyEvent
 import java.util.Locale
 
@@ -95,16 +97,29 @@ data class XclipsenPickerBounds(val left: Int, val top: Int, val right: Int, val
 	fun contains(x: Int, y: Int): Boolean = x in left until right && y in top until bottom
 }
 
+/** The look of the shared popups: [CLASSIC] for the classic screens, [NEBULA] for the Nebula ClickGUI and its screens. */
+enum class XclipsenPopupStyle { CLASSIC, NEBULA }
+
 /** Popup frames in the shared window style: popup surface and subtle border, plus a header band with accent edge when titled. */
 private object XclipsenPopupFrame {
 	private const val TITLE_BAND_HEIGHT = XclipsenUiTokens.PANEL_HEADER_HEIGHT
 
-	fun draw(context: GuiGraphicsExtractor, bounds: XclipsenPickerBounds) {
+	fun draw(context: GuiGraphicsExtractor, bounds: XclipsenPickerBounds, style: XclipsenPopupStyle = XclipsenPopupStyle.CLASSIC) {
+		if (style == XclipsenPopupStyle.NEBULA) {
+			drawNebula(context, bounds)
+			return
+		}
 		context.fill(bounds.left, bounds.top, bounds.right, bounds.bottom, XclipsenUiTokens.SURFACE_POPUP)
 		drawBorder(context, bounds)
 	}
 
-	fun drawTitled(context: GuiGraphicsExtractor, font: Font, bounds: XclipsenPickerBounds, title: String) {
+	fun drawTitled(context: GuiGraphicsExtractor, font: Font, bounds: XclipsenPickerBounds, title: String, style: XclipsenPopupStyle = XclipsenPopupStyle.CLASSIC) {
+		if (style == XclipsenPopupStyle.NEBULA) {
+			drawNebula(context, bounds)
+			val titleText = XclipsenControlRenderer.trimToWidth(font, title.uppercase(Locale.ROOT), bounds.right - bounds.left - 16)
+			context.text(font, titleText, bounds.left + 8, bounds.top + 8, XclipsenUiTokens.NEBULA_TEXT_MUTED, false)
+			return
+		}
 		context.fill(bounds.left, bounds.top, bounds.right, bounds.bottom, XclipsenUiTokens.SURFACE_POPUP)
 		val bandBottom = (bounds.top + TITLE_BAND_HEIGHT).coerceAtMost(bounds.bottom)
 		context.fill(bounds.left, bounds.top, bounds.right, bandBottom, XclipsenUiTokens.SURFACE_PANEL_HEADER)
@@ -117,6 +132,11 @@ private object XclipsenPopupFrame {
 
 	private fun drawBorder(context: GuiGraphicsExtractor, bounds: XclipsenPickerBounds) {
 		context.outline(bounds.left, bounds.top, bounds.right - bounds.left, bounds.bottom - bounds.top, XclipsenUiTokens.BORDER_SUBTLE)
+	}
+
+	private fun drawNebula(context: GuiGraphicsExtractor, bounds: XclipsenPickerBounds) {
+		XclipsenShapes.roundedRect(context, bounds.left, bounds.top, bounds.right, bounds.bottom, XclipsenUiTokens.RADIUS_CARD, XclipsenUiTokens.NEBULA_POPUP)
+		XclipsenShapes.roundedFrame(context, bounds.left, bounds.top, bounds.right, bounds.bottom, XclipsenUiTokens.RADIUS_CARD, XclipsenUiTokens.NEBULA_BORDER_STRONG)
 	}
 }
 
@@ -158,10 +178,11 @@ class XclipsenDropdownPopup<T>(
 		viewport: XclipsenPickerBounds,
 		mouseX: Int,
 		mouseY: Int,
+		style: XclipsenPopupStyle = XclipsenPopupStyle.CLASSIC,
 	) {
 		if (!isOpen || values.isEmpty()) return
 		val popup = popupBounds(anchor, viewport)
-		XclipsenPopupFrame.draw(context, popup)
+		XclipsenPopupFrame.draw(context, popup, style)
 		val keyboardHighlight = Minecraft.getInstance().lastInputType.isKeyboard
 		val hasScrollbar = values.size > visibleRows()
 		val textRightInset = if (hasScrollbar) 10 else 6
@@ -309,12 +330,12 @@ class XclipsenColorPickerPopup(
 		return true
 	}
 
-	fun draw(context: GuiGraphicsExtractor, font: Font, popup: XclipsenPickerBounds) {
+	fun draw(context: GuiGraphicsExtractor, font: Font, popup: XclipsenPickerBounds, style: XclipsenPopupStyle = XclipsenPopupStyle.CLASSIC) {
 		if (!isOpen) return
 		val rgb = ClientColor.parseRgb(colorGetter()) ?: DEFAULT_PICKER_COLOR
 		val hsb = ClientColor.rgbToHsb(rgb)
 		val hue = hueMemory.hueFor(rgb)
-		XclipsenPopupFrame.drawTitled(context, font, popup, title)
+		XclipsenPopupFrame.drawTitled(context, font, popup, title, style)
 		val saturationBrightness = saturationBrightnessBounds(popup)
 		val hueBar = hueBounds(popup)
 		XclipsenColorPickerRenderer.drawSaturationBrightness(
@@ -396,8 +417,186 @@ object XclipsenSoundPickerRenderer {
 	fun suggestions(query: String, limit: Int = 8): List<SoundEventRegistration> = SoundCatalog.filtered(query).take(limit)
 
 	fun preview(soundId: String, volume: Float, pitch: Float) {
-		val client = net.minecraft.client.Minecraft.getInstance()
 		SoundCatalog.playMaster(soundId, pitch.coerceIn(0.1f, 2.0f), volume.coerceIn(0.0f, 2.0f))
+	}
+}
+
+/**
+ * The shared sound picker popup: a search field over a scrollable list of every [SoundCatalog] sound. The list is
+ * filtered only when the query changes, and row names are trimmed once per popup width. The owner registers
+ * [searchField] with `addWidget` (the popup draws it), focuses it on [open], and routes draw, click, scroll and key
+ * events to the popup first while it [isOpen]. Choosing a sound calls the owner's callback, which stores and previews it.
+ */
+class XclipsenSoundPickerPopup(private val font: Font) {
+	val searchField: EditBox = EditBox(font, 0, 0, 100, font.lineHeight + 1, Component.empty()).apply {
+		setMaxLength(MAX_QUERY_LENGTH)
+		setBordered(false)
+		setTextShadow(false)
+		setHint(Component.literal("Search sound..."))
+		setTextColor(XclipsenUiTokens.NEBULA_TEXT_PRIMARY)
+		visible = false
+		setResponder { refilter(it) }
+	}
+	private var filtered: List<SoundEventRegistration> = emptyList()
+	private var scroll = 0
+	private var highlighted = 0
+	private var selectedId: () -> String = { "" }
+	private var onSelect: (String) -> Unit = {}
+	private val trimmedNames = HashMap<SoundEventRegistration, String>()
+	private var trimmedWidth = -1
+	var isOpen: Boolean = false
+		private set
+
+	/** Opens the list on the sound [selected] returns; [onSelected] receives the chosen sound id. */
+	fun open(selected: () -> String, onSelected: (String) -> Unit) {
+		selectedId = selected
+		onSelect = onSelected
+		isOpen = true
+		searchField.visible = true
+		searchField.value = ""
+		refilter("")
+		val current = SoundCatalog.normalizeSoundId(selected())
+		highlighted = filtered.indexOfFirst { it.id == current }.coerceAtLeast(0)
+		scroll = (highlighted - VISIBLE_ROWS / 2).coerceIn(0, maxScroll())
+	}
+
+	fun close(): Boolean {
+		if (!isOpen) return false
+		isOpen = false
+		searchField.visible = false
+		searchField.isFocused = false
+		return true
+	}
+
+	fun draw(context: GuiGraphicsExtractor, popup: XclipsenPickerBounds, mouseX: Int, mouseY: Int, delta: Float, style: XclipsenPopupStyle = XclipsenPopupStyle.NEBULA) {
+		if (!isOpen) return
+		XclipsenPopupFrame.draw(context, popup, style)
+		val search = searchBounds(popup)
+		XclipsenShapes.roundedRect(context, search.left, search.top, search.right, search.bottom, XclipsenUiTokens.RADIUS_CONTROL, XclipsenUiTokens.NEBULA_INPUT)
+		if (searchField.isFocused) {
+			XclipsenShapes.roundedFrame(context, search.left, search.top, search.right, search.bottom, XclipsenUiTokens.RADIUS_CONTROL, XclipsenUiTokens.NEBULA_BORDER_STRONG)
+		}
+		searchField.setRectangle(search.right - search.left - 8, font.lineHeight + 1, search.left + 4, search.top + (SEARCH_HEIGHT - font.lineHeight) / 2 + 1)
+		searchField.extractRenderState(context, mouseX, mouseY, delta)
+
+		val list = listBounds(popup)
+		val rowWidth = list.right - list.left - SCROLLBAR_SPACE
+		if (rowWidth != trimmedWidth) {
+			trimmedNames.clear()
+			trimmedWidth = rowWidth
+		}
+		val current = selectedId()
+		val keyboard = Minecraft.getInstance().lastInputType.isKeyboard
+		context.enableScissor(list.left, list.top, list.right, list.bottom)
+		for (slot in 0 until VISIBLE_ROWS) {
+			val index = scroll + slot
+			val sound = filtered.getOrNull(index) ?: break
+			val top = list.top + slot * ROW_HEIGHT
+			val hovered = mouseX >= list.left && mouseX < list.left + rowWidth && mouseY >= top && mouseY < top + ROW_HEIGHT
+			val selected = sound.id == current
+			if (selected || hovered || (keyboard && index == highlighted)) {
+				val surface = if (selected) XclipsenUiTokens.NEBULA_BORDER_STRONG else XclipsenUiTokens.NEBULA_CARD_HOVER
+				XclipsenShapes.roundedRect(context, list.left, top, list.left + rowWidth, top + ROW_HEIGHT, XclipsenUiTokens.RADIUS_CONTROL, surface)
+			}
+			val name = trimmedNames.getOrPut(sound) { XclipsenControlRenderer.trimToWidth(font, sound.name, rowWidth - 10) }
+			val color = if (selected || hovered) XclipsenUiTokens.NEBULA_TEXT_PRIMARY else XclipsenUiTokens.NEBULA_TEXT_MUTED
+			context.text(font, name, list.left + 5, top + (ROW_HEIGHT - font.lineHeight) / 2 + 1, color, false)
+		}
+		context.disableScissor()
+		val maxScroll = maxScroll()
+		if (maxScroll > 0) {
+			val track = list.bottom - list.top
+			val thumb = (track * VISIBLE_ROWS / filtered.size).coerceIn(MIN_THUMB, track)
+			val thumbTop = list.top + (track - thumb) * scroll / maxScroll
+			context.fill(list.right - 2, list.top, list.right, list.bottom, XclipsenUiTokens.NEBULA_TRACK)
+			context.fill(list.right - 2, thumbTop, list.right, thumbTop + thumb, XclipsenUiTokens.NEBULA_BORDER_STRONG)
+		}
+		if (filtered.isEmpty()) {
+			context.text(font, NO_MATCHES, list.left + 5, list.top + 4, XclipsenUiTokens.NEBULA_TEXT_DISABLED, false)
+		}
+	}
+
+	/** Consumes every click while open: a row picks its sound, the search field takes focus, outside closes. */
+	fun mouseClicked(mouseX: Int, mouseY: Int, popup: XclipsenPickerBounds): Boolean {
+		if (!isOpen) return false
+		if (!popup.contains(mouseX, mouseY)) {
+			close()
+			return true
+		}
+		val list = listBounds(popup)
+		if (!list.contains(mouseX, mouseY)) return true
+		val sound = filtered.getOrNull(scroll + (mouseY - list.top) / ROW_HEIGHT) ?: return true
+		choose(sound)
+		return true
+	}
+
+	fun mouseScrolled(mouseX: Int, mouseY: Int, verticalAmount: Double, popup: XclipsenPickerBounds): Boolean {
+		if (!isOpen || !popup.contains(mouseX, mouseY)) return false
+		val direction = when {
+			verticalAmount > 0.0 -> -1
+			verticalAmount < 0.0 -> 1
+			else -> 0
+		}
+		scroll = (scroll + direction).coerceIn(0, maxScroll())
+		return true
+	}
+
+	/** Escape closes, Up/Down/Page keys move the highlight, Enter picks it; other keys go to the search field. */
+	fun keyPressed(input: KeyEvent): Boolean {
+		if (!isOpen) return false
+		when (input.key()) {
+			InputConstants.KEY_ESCAPE -> close()
+			InputConstants.KEY_UP -> moveHighlight(-1)
+			InputConstants.KEY_DOWN -> moveHighlight(1)
+			InputConstants.KEY_PAGEUP -> moveHighlight(-VISIBLE_ROWS)
+			InputConstants.KEY_PAGEDOWN -> moveHighlight(VISIBLE_ROWS)
+			InputConstants.KEY_RETURN, InputConstants.KEY_NUMPADENTER -> filtered.getOrNull(highlighted)?.let(::choose)
+			else -> return false
+		}
+		return true
+	}
+
+	private fun choose(sound: SoundEventRegistration) {
+		close()
+		onSelect(sound.id)
+	}
+
+	private fun refilter(query: String) {
+		filtered = SoundCatalog.filtered(query)
+		highlighted = 0
+		scroll = 0
+	}
+
+	private fun moveHighlight(direction: Int) {
+		if (filtered.isEmpty()) return
+		highlighted = (highlighted + direction).coerceIn(0, filtered.lastIndex)
+		if (highlighted < scroll) scroll = highlighted
+		if (highlighted >= scroll + VISIBLE_ROWS) scroll = highlighted - VISIBLE_ROWS + 1
+		scroll = scroll.coerceIn(0, maxScroll())
+	}
+
+	private fun maxScroll(): Int = (filtered.size - VISIBLE_ROWS).coerceAtLeast(0)
+
+	private fun searchBounds(popup: XclipsenPickerBounds) =
+		XclipsenPickerBounds(popup.left + PADDING, popup.top + PADDING, popup.right - PADDING, popup.top + PADDING + SEARCH_HEIGHT)
+
+	private fun listBounds(popup: XclipsenPickerBounds): XclipsenPickerBounds {
+		val top = popup.top + PADDING + SEARCH_HEIGHT + PADDING
+		return XclipsenPickerBounds(popup.left + PADDING, top, popup.right - PADDING, (top + VISIBLE_ROWS * ROW_HEIGHT).coerceAtMost(popup.bottom - PADDING))
+	}
+
+	companion object {
+		const val ROW_HEIGHT = 14
+		const val VISIBLE_ROWS = 8
+		private const val SEARCH_HEIGHT = 16
+		private const val PADDING = XclipsenUiTokens.SPACING_XS
+		private const val SCROLLBAR_SPACE = 4
+		private const val MIN_THUMB = 8
+		private const val MAX_QUERY_LENGTH = 64
+		private const val NO_MATCHES = "No sounds found"
+
+		/** The popup height that shows the search field and [VISIBLE_ROWS] rows. */
+		const val PREFERRED_HEIGHT = PADDING * 3 + SEARCH_HEIGHT + VISIBLE_ROWS * ROW_HEIGHT
 	}
 }
 

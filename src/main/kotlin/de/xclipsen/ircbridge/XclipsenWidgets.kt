@@ -83,6 +83,84 @@ object XclipsenControlRenderer {
 }
 
 /**
+ * Shared Nebula control renderers in the accent gradient: the pill switch, the slider rail and the colour swatch. The
+ * Nebula ClickGUI draws its controls through them; the Nebula sub-screens will too.
+ */
+object XclipsenNebulaControls {
+	const val SWITCH_WIDTH = XclipsenUiTokens.NEBULA_SWITCH_WIDTH
+	const val SWITCH_HEIGHT = XclipsenUiTokens.NEBULA_SWITCH_HEIGHT
+	const val SLIDER_RAIL_HEIGHT = 3
+	const val SLIDER_KNOB_RADIUS = 3.5f
+	const val SWATCH_SIZE = 10
+	private const val KNOB_INSET = 2
+
+	/**
+	 * A pill switch at ([x], [y]). [knob] runs from 0 (off, knob left) to 1 (on, knob right) so callers can animate the
+	 * slide; the accent fill fades in with it. Disabled switches are dimmed.
+	 */
+	fun drawSwitch(context: GuiGraphicsExtractor, x: Int, y: Int, knob: Float, enabled: Boolean, hovered: Boolean, accent: XclipsenAccentPalette) {
+		val right = x + SWITCH_WIDTH
+		val bottom = y + SWITCH_HEIGHT
+		val amount = knob.coerceIn(0f, 1f)
+		XclipsenShapes.roundedRect(context, x, y, right, bottom, XclipsenUiTokens.RADIUS_PILL, XclipsenUiTokens.NEBULA_TRACK)
+		if (amount > 0f) {
+			if (enabled) {
+				val start = if (hovered) accent.hover else accent.accent
+				val end = if (hovered) accent.hoverGradientEnd else accent.gradientEnd
+				XclipsenShapes.roundedRectGradient(context, x, y, right, bottom, XclipsenUiTokens.RADIUS_PILL, XclipsenMotion.fade(start, amount), XclipsenMotion.fade(end, amount))
+			} else {
+				XclipsenShapes.roundedRect(context, x, y, right, bottom, XclipsenUiTokens.RADIUS_PILL, XclipsenMotion.fade(XclipsenUiTokens.NEBULA_BORDER_STRONG, amount))
+			}
+		}
+		val radius = (SWITCH_HEIGHT - KNOB_INSET * 2) / 2f
+		val travel = SWITCH_WIDTH - KNOB_INSET * 2 - radius * 2f
+		XclipsenShapes.disc(
+			context,
+			x + KNOB_INSET + radius + travel * amount,
+			y + SWITCH_HEIGHT / 2f,
+			radius,
+			if (enabled) XclipsenUiTokens.NEBULA_KNOB else XclipsenUiTokens.NEBULA_KNOB_DISABLED,
+		)
+	}
+
+	/** A slider rail from [left] to [right] centred on [centerY], filled to [progress] (0..1) with a round knob. */
+	fun drawSlider(context: GuiGraphicsExtractor, left: Int, right: Int, centerY: Int, progress: Float, enabled: Boolean, hovered: Boolean, accent: XclipsenAccentPalette) {
+		if (right <= left) return
+		val top = centerY - SLIDER_RAIL_HEIGHT / 2
+		val bottom = top + SLIDER_RAIL_HEIGHT
+		val fillRight = left + ((right - left) * progress.coerceIn(0f, 1f)).toInt()
+		XclipsenShapes.roundedRect(context, left, top, right, bottom, XclipsenUiTokens.RADIUS_PILL, XclipsenUiTokens.NEBULA_TRACK)
+		if (fillRight > left) {
+			if (enabled) {
+				val start = if (hovered) accent.hover else accent.accent
+				XclipsenShapes.roundedRectGradient(context, left, top, fillRight, bottom, XclipsenUiTokens.RADIUS_PILL, start, if (hovered) accent.hoverGradientEnd else accent.gradientEnd)
+			} else {
+				XclipsenShapes.roundedRect(context, left, top, fillRight, bottom, XclipsenUiTokens.RADIUS_PILL, XclipsenUiTokens.NEBULA_BORDER_STRONG)
+			}
+		}
+		XclipsenShapes.disc(
+			context,
+			fillRight.toFloat(),
+			centerY + 0.5f,
+			SLIDER_KNOB_RADIUS,
+			if (enabled) XclipsenUiTokens.NEBULA_KNOB else XclipsenUiTokens.NEBULA_KNOB_DISABLED,
+		)
+	}
+
+	/** A rounded colour swatch of [rgb] with a subtle border. */
+	fun drawSwatch(context: GuiGraphicsExtractor, x: Int, y: Int, rgb: Int, enabled: Boolean) {
+		val color = ClientColor.argb(rgb, if (enabled) 255 else 0x60)
+		XclipsenShapes.roundedRect(context, x, y, x + SWATCH_SIZE, y + SWATCH_SIZE, XclipsenUiTokens.RADIUS_CONTROL / 2, color)
+		XclipsenShapes.roundedFrame(context, x, y, x + SWATCH_SIZE, y + SWATCH_SIZE, XclipsenUiTokens.RADIUS_CONTROL / 2, XclipsenUiTokens.NEBULA_BORDER_STRONG)
+	}
+
+	/** The keyboard-focus ring around a control or row. */
+	fun drawFocus(context: GuiGraphicsExtractor, left: Int, top: Int, right: Int, bottom: Int, radius: Int, accent: XclipsenAccentPalette) {
+		XclipsenShapes.roundedFrame(context, left, top, right, bottom, radius, accent.focus)
+	}
+}
+
+/**
  * A flat, focusable push button that can also act as a selectable chip with an optional item icon or color swatch.
  * Without a [label] lambda the button shows its [message], so callers can update the text like a vanilla button.
  */
