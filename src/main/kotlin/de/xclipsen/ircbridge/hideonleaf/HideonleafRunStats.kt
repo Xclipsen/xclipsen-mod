@@ -44,6 +44,9 @@ object HideonleafRunStats {
 		val killTicks = ArrayList<Int>()
 		var fights = 0
 		var fightsLost = 0
+		/** Clean deflects: the bullet turned back after a click with no hit ([HideonleafDeflects]). */
+		var deflects = 0
+		/** Levitation starts (bullet hits; also outside the fight state). */
 		var hits = 0
 		var falls = 0
 		var fallbacks = 0
@@ -152,6 +155,9 @@ object HideonleafRunStats {
 	internal fun onFightStart(continuation: Boolean) {
 		if (!continuation) both { it.fights++ }
 	}
+
+	/** A clean deflect ([HideonleafDeflects.Kind.DEFLECT]). */
+	internal fun onDeflect() = both { it.deflects++ }
 
 	internal fun onFightFallback(reason: String) {
 		val key = reasonKey(reason)
@@ -263,13 +269,13 @@ object HideonleafRunStats {
 	}
 
 	private fun chatLine(tally: Tally): String =
-		"run: ${tally.kills} kills in ${clock(tally.wallMs)} (${perHour(tally)}/h), ${tally.hits} hits, ${tally.falls} falls, " +
+		"run: ${tally.kills} kills in ${clock(tally.wallMs)} (${perHour(tally)}/h), ${tally.deflects} deflects, ${tally.hits} hits, ${tally.falls} falls, " +
 			"${tally.fallbacks} fallbacks, ${tally.hops} hops - /xclipsen dev hideonleaf stats"
 
 	private fun summaryLines(tally: Tally, label: String): List<String> {
 		val lines = ArrayList<String>()
 		lines += "$label runs=${tally.runs} time=${clock(tally.wallMs)} (${tally.ticks}t) kills=${tally.kills} kills/h=${perHour(tally)} " +
-			"fights=${tally.fights} lost=${tally.fightsLost} hits=${tally.hits} falls=${tally.falls} fallbacks=${tally.fallbacks} " +
+			"fights=${tally.fights} lost=${tally.fightsLost} deflects=${tally.deflects} hits=${tally.hits} falls=${tally.falls} fallbacks=${tally.fallbacks} " +
 			"hops=${tally.hops} skips=${tally.skips}"
 		lines += "$label phases ${phaseText(tally.phaseTicks, tally.ticks)}"
 		if (tally.kills > 0) {

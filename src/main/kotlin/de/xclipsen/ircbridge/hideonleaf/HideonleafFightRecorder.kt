@@ -16,40 +16,36 @@ import java.util.Locale
  * `[HLDBG] REC` lines (one per tick, after a `REC dump` summary) when a rally ends badly: the shulker closed after this
  * engagement handled bullets (re-engage), a bullet hit the player ([HideonleafFightRecord.detect]: health drop or
  * levitation with a bullet within [HideonleafFightRecord.HIT_NEAR]), an own bullet passed the player or vanished next to
- * it without a deflect, a bullet flew through the shulker (used while still at the shell), or the fight was abandoned. At most one dump per rally (engagement), [MAX_DUMPS_PER_FIGHT] per
- * fight and [MAX_DUMPS_PER_MINUTE] per minute; `/xclipsen dev hideonleaf record dump` writes it on demand.
+ * it without a deflect, a bullet flew through the shulker (used while still at the shell), or the fight was abandoned.
+ * Hit dumps and the other dumps have separate budgets ([HideonleafDumpBudget]): at most one of each per rally
+ * (engagement), [HideonleafDumpBudget.MAX_PER_FIGHT] per fight and [HideonleafDumpBudget.MAX_PER_MINUTE] per minute, so
+ * other triggers never use up the dumps of a hit; `/xclipsen dev hideonleaf record dump` writes it on demand.
  *
  * Client thread only. Nothing runs while the debug trace is off or outside a fight; a sample reuses its preallocated
  * slot and only stores numbers and references, the text is built only for a dump.
  */
 internal object HideonleafFightRecorder {
 	const val CAPACITY = 80
-	private const val MAX_DUMPS_PER_FIGHT = 3
-	private const val MAX_DUMPS_PER_MINUTE = 4
 	/** A detector trigger dumps a few ticks later, so the ring also shows what followed. */
 	private const val TRIGGER_DELAY_TICKS = 5
 
 	private val record = HideonleafFightRecord(CAPACITY)
 	private var fightStartTick = 0L
-	private var dumpsThisFight = 0
-	private var rallyDumped = false
+	private val budget = HideonleafDumpBudget()
 	private var pending: HideonleafFightRecord.Trigger? = null
 	private var pendingDueTick = 0L
 	private var lastDroppedClickTick = -1L
-	private var capWarned = false
-	private val dumpTimesMs = ArrayDeque<Long>()
 
 	/** Fight start or re-entry ([newFight] false): a new rally; a new fight also starts a new ring and dump budget. */
 	fun onFightStart(tick: Long, newFight: Boolean) {
 		pending?.let { dump(it) }
 		pending = null
-		rallyDumped = false
+		budget.newRally()
 		record.resetTracks()
 		if (newFight) {
 			record.clearSamples()
 			fightStartTick = tick
-			dumpsThisFight = 0
-			capWarned = false
+			budget.newFight()
 		}
 	}
 
@@ -65,10 +61,14 @@ internal object HideonleafFightRecorder {
 		return sample
 	}
 
-	/** After the sample of [tick] is filled: runs the detectors and writes a dump that is due. */
+	/**
+	 * After the sample of [tick] is filled: runs the detectors and writes a dump that is due. A hit replaces a pending
+	 * trigger of another kind (the hit's ring is the one worth keeping).
+	 */
 	fun afterSample(tick: Long) {
 		val trigger = record.detect()
-		if (trigger != null && pending == null && !rallyDumped) {
+		val replaces = trigger != null && trigger.hit && pending?.hit == false
+		if (trigger != null && (pending == null || replaces) && !budget.rallyDumped(trigger.hit)) {
 			pending = trigger
 			pendingDueTick = tick + TRIGGER_DELAY_TICKS
 			HideonleafDebug.write("REC trigger ${trigger.reason} bullet=${trigger.bulletId}: dump in ${TRIGGER_DELAY_TICKS}t")
@@ -114,25 +114,26 @@ internal object HideonleafFightRecorder {
 		record.clearSamples()
 		record.resetTracks()
 		pending = null
-		rallyDumped = false
-		dumpsThisFight = 0
+		budget.newRally()
+		budget.newFight()
 		lastDroppedClickTick = -1L
 	}
 
 	private fun dump(trigger: HideonleafFightRecord.Trigger, manual: Boolean = false): Boolean {
 		if (record.size == 0) return false
 		if (!manual) {
-			if (rallyDumped) return false
-			val now = System.currentTimeMillis()
-			while (dumpTimesMs.isNotEmpty() && now - dumpTimesMs.first() > 60_000L) dumpTimesMs.removeFirst()
-			if (dumpsThisFight >= MAX_DUMPS_PER_FIGHT || dumpTimesMs.size >= MAX_DUMPS_PER_MINUTE) {
-				if (!capWarned) HideonleafDebug.write("REC dump skipped (${trigger.reason}): at most $MAX_DUMPS_PER_FIGHT per fight and $MAX_DUMPS_PER_MINUTE per minute")
-				capWarned = true
-				return false
+			when (budget.take(trigger.hit, System.currentTimeMillis())) {
+				HideonleafDumpBudget.Result.TAKEN -> Unit
+				HideonleafDumpBudget.Result.RALLY_DONE -> return false
+				HideonleafDumpBudget.Result.CAPPED -> {
+					HideonleafDebug.write(
+						"REC dump skipped (${trigger.reason}): at most ${HideonleafDumpBudget.MAX_PER_FIGHT} ${if (trigger.hit) "hit" else "other"} dumps " +
+							"per fight and ${HideonleafDumpBudget.MAX_PER_MINUTE} per minute",
+					)
+					return false
+				}
+				HideonleafDumpBudget.Result.CAPPED_QUIET -> return false
 			}
-			dumpTimesMs.addLast(now)
-			dumpsThisFight++
-			rallyDumped = true
 		}
 		val context = try {
 			HideonleafBot.recordContext()
@@ -161,6 +162,71 @@ internal object HideonleafFightRecorder {
 				},
 			),
 		)
+}
+
+/**
+ * Dump budget of [HideonleafFightRecorder] (pure, unit-tested): hit dumps and the other dumps (pass, vanish, flew
+ * through, rally failed, fight abandoned) are counted apart, each at most once per rally, [MAX_PER_FIGHT] per fight and
+ * [MAX_PER_MINUTE] per rolling minute, so a burst of other triggers never costs a hit its dump.
+ */
+internal class HideonleafDumpBudget {
+	enum class Result {
+		TAKEN,
+		/** This rally already has a dump of this kind. */
+		RALLY_DONE,
+		/** Over the fight or minute cap, first time this fight for the kind: worth a log line. */
+		CAPPED,
+		/** Over the cap again. */
+		CAPPED_QUIET,
+	}
+
+	private class Kind {
+		var rallyDumped = false
+		var thisFight = 0
+		var capWarned = false
+		val timesMs = ArrayDeque<Long>()
+	}
+
+	private val hit = Kind()
+	private val other = Kind()
+
+	fun newRally() {
+		hit.rallyDumped = false
+		other.rallyDumped = false
+	}
+
+	fun newFight() {
+		for (kind in arrayOf(hit, other)) {
+			kind.thisFight = 0
+			kind.capWarned = false
+		}
+	}
+
+	fun rallyDumped(hit: Boolean): Boolean = kind(hit).rallyDumped
+
+	/** Takes one dump of the kind at [nowMs] when the budget allows it. */
+	fun take(hit: Boolean, nowMs: Long): Result {
+		val kind = kind(hit)
+		if (kind.rallyDumped) return Result.RALLY_DONE
+		while (kind.timesMs.isNotEmpty() && nowMs - kind.timesMs.first() > MINUTE_MS) kind.timesMs.removeFirst()
+		if (kind.thisFight >= MAX_PER_FIGHT || kind.timesMs.size >= MAX_PER_MINUTE) {
+			if (kind.capWarned) return Result.CAPPED_QUIET
+			kind.capWarned = true
+			return Result.CAPPED
+		}
+		kind.timesMs.addLast(nowMs)
+		kind.thisFight++
+		kind.rallyDumped = true
+		return Result.TAKEN
+	}
+
+	private fun kind(hit: Boolean): Kind = if (hit) this.hit else other
+
+	companion object {
+		const val MAX_PER_FIGHT = 3
+		const val MAX_PER_MINUTE = 4
+		private const val MINUTE_MS = 60_000L
+	}
 }
 
 /** One fight tick; reused in the ring ([reset]), numbers only plus registry ids (formatted at dump time). */
@@ -266,7 +332,8 @@ internal class HideonleafFightSample {
 
 /** Ring of [HideonleafFightSample]s, the bad-rally detectors and the dump text (pure, unit-tested). */
 internal class HideonleafFightRecord(val capacity: Int) {
-	data class Trigger(val reason: String, val bulletId: Int)
+	/** [hit]: a bullet hit the player (its own dump budget, [HideonleafDumpBudget]). */
+	data class Trigger(val reason: String, val bulletId: Int, val hit: Boolean = false)
 
 	private class Track(var lastEye: Double, var lastShulker: Double) {
 		var minEye = lastEye
@@ -276,6 +343,8 @@ internal class HideonleafFightRecord(val capacity: Int) {
 		var reported = false
 		var receding = 0
 		var seenTick = 0L
+		/** Shulker distance where the bullet last turned back to the shulker ([deflected]). */
+		var turnShulker = 0.0
 		/** Came within [THROUGH_NEAR] of the shulker centre since it was last beyond [THROUGH_MAX] (at the shell). */
 		var atShell = false
 		var throughTicks = 0
@@ -320,7 +389,8 @@ internal class HideonleafFightRecord(val capacity: Int) {
 	 * came within [PASS_NEAR] and now recedes from the eyes for two samples without flying back to the shulker (passed
 	 * the player undeflected), one that vanished within [VANISH_NEAR] while still approaching, or one that went from within
 	 * [THROUGH_NEAR] of the shulker centre away from both the shulker and the eyes for [THROUGH_TICKS] samples (flew
-	 * through the shulker: a use reached it while it was still at the shell).
+	 * through the shulker: a use reached it while it was still at the shell; not when it came back from farther than
+	 * [THROUGH_TURN_MAX], the overshoot of a returned bullet before its next throw). A hit wins over the other triggers.
 	 */
 	fun detect(): Trigger? {
 		val current = latest() ?: return null
@@ -342,7 +412,10 @@ internal class HideonleafFightRecord(val capacity: Int) {
 			} else if (shulker <= THROUGH_NEAR) {
 				track.atShell = true
 			}
-			if (track.atShell && eye > track.lastEye + MOTION_EPSILON && shulker > track.lastShulker + MOTION_EPSILON) {
+			// A bullet returned from farther than THROUGH_TURN_MAX (a deflect or a hit at the player) overshoots the shell the
+			// same way before the shulker throws it again (Hypixel reuses it): no use at the shell, not this trigger.
+			val homeFromFar = track.deflected && track.turnShulker > THROUGH_TURN_MAX
+			if (track.atShell && !homeFromFar && eye > track.lastEye + MOTION_EPSILON && shulker > track.lastShulker + MOTION_EPSILON) {
 				track.throughTicks++
 				if (track.throughTicks >= THROUGH_TICKS && !track.throughReported) {
 					track.throughReported = true
@@ -354,6 +427,7 @@ internal class HideonleafFightRecord(val capacity: Int) {
 			// Back to the shulker: by its motion, or (a stale or missing velocity) away from the eyes and closer to the shulker.
 			val homing = eye > track.lastEye + MOTION_EPSILON && shulker < track.lastShulker - MOTION_EPSILON
 			if (flags and HideonleafFightSample.RETURNING != 0 || homing) {
+				if (!track.deflected) track.turnShulker = track.lastShulker
 				track.deflected = true
 				track.approaching = false
 				track.receding = 0
@@ -393,7 +467,8 @@ internal class HideonleafFightRecord(val capacity: Int) {
 			}
 			iterator.remove()
 		}
-		if (trigger == null && size >= 2) {
+		// A hit wins over any other trigger of the same tick.
+		if (size >= 2) {
 			val previous = get(size - 2)
 			val damaged = current.health < previous.health - 0.01f
 			val levitated = current.levitation && !previous.levitation
@@ -411,7 +486,7 @@ internal class HideonleafFightRecord(val capacity: Int) {
 				}
 				if (nearest <= HIT_NEAR) {
 					val what = if (damaged) "health ${f2(previous.health.toDouble())}->${f2(current.health.toDouble())}" else "levitation"
-					trigger = Trigger("bullet hit the player ($what, bullet ${f2(nearest)} from the eyes)", nearestId)
+					trigger = Trigger("bullet hit the player ($what, bullet ${f2(nearest)} from the eyes)", nearestId, hit = true)
 				}
 			}
 		}
@@ -449,6 +524,8 @@ internal class HideonleafFightRecord(val capacity: Int) {
 		const val THROUGH_NEAR = 0.8
 		const val THROUGH_MAX = 2.5
 		const val THROUGH_TICKS = 2
+		/** A bullet that turned back farther than this from the shulker was returned at the player, not used at the shell. */
+		const val THROUGH_TURN_MAX = 1.5
 		const val HIT_NEAR = 1.5
 		const val HIT_WINDOW = 3
 		private const val MOTION_EPSILON = 0.005
