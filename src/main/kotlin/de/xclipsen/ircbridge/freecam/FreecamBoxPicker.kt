@@ -140,7 +140,8 @@ object FreecamBoxPicker {
 	 * it closes, on the client thread: [onConfirm] with the normalized min and max corner when Enter confirms both
 	 * corners, otherwise [onCancel] (Esc, or an automatic close such as damage or a world change). Returns false, with a
 	 * chat note, when it cannot start: no world or player, dead, a bot running, riding, using an item, gliding, a menu
-	 * or other screen open that must stay, or already open. An open Xclipsen screen, the chat or the pause menu is closed.
+	 * or other screen open that must stay, or already open. An open Xclipsen screen (not a container menu) or the pause
+	 * menu is closed; a chat screen that ran the opening command closes itself. Reopen your screen in the callbacks.
 	 */
 	fun open(
 		title: String,
@@ -218,14 +219,14 @@ object FreecamBoxPicker {
 		guards += guard
 	}
 
-	/** One line for `/xclipsen dev freecam status`. */
+	/** `/xclipsen dev freecam status`: one `key=value, ...` line for DevStatusFormatter. */
 	fun statusLine(): String {
-		if (!active) return "Freecam picker: closed, speed ${formatSpeed()} blocks/s"
-		val target = if (hasTarget) "$targetX, $targetY, $targetZ" else "none"
-		return "Freecam picker: open '$title' for ${(System.currentTimeMillis() - openedAtMs) / 1000} s, " +
-			"camera ${formatVec(cameraPosition)}, corner 1 ${corner1?.toShortString() ?: "-"}, " +
-			"corner 2 ${corner2?.toShortString() ?: "-"}, target $target${if (airMode) " (air $airDistance)" else ""}, " +
-			"speed ${formatSpeed()} blocks/s"
+		if (!active) return "active=false, speed=${formatSpeed()}, guards=${guards.size}"
+		val target = if (hasTarget) "$targetX $targetY $targetZ" else "none"
+		return "active=true, title=$title, open=${(System.currentTimeMillis() - openedAtMs) / 1000}s, " +
+			"camera=${String.format(Locale.ROOT, "%.1f %.1f %.1f", camera.x, camera.y, camera.z)}, " +
+			"corner1=${corner1?.let { "${it.x} ${it.y} ${it.z}" } ?: "none"}, corner2=${corner2?.let { "${it.x} ${it.y} ${it.z}" } ?: "none"}, " +
+			"target=$target, airMode=$airMode, airDistance=$airDistance, speed=${formatSpeed()}, guards=${guards.size}"
 	}
 
 	/** The box of both corners, or null while one is missing. */
