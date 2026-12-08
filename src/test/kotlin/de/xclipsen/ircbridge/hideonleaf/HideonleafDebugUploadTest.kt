@@ -92,4 +92,25 @@ class HideonleafDebugUploadTest {
 		assertEquals(listOf("1,70,-3", "-200,80,40"), HideonleafDebugFormat.spawnPoints(listOf("1,70,-3", "bad", null, "-200, 80, 40", "1,2")))
 		assertEquals(HideonleafDebugFormat.MAX_SPAWN_POINTS, HideonleafDebugFormat.spawnPoints(List(1500) { "$it,70,0" }).size)
 	}
+
+	@Test
+	fun `an account change drops the old account's lines and starts a new session`() {
+		val wasEnabled = HideonleafMacroOptions.moduleEnabled
+		HideonleafMacroOptions.moduleEnabled = true
+		try {
+			HideonleafDebugUpload.onAccountChanged()
+			HideonleafDebugUpload.capture("HLDBG", 1, "line under the old account")
+			HideonleafDebugUpload.capture("HLTEL", 2, "another one")
+			assertTrue(HideonleafDebugUpload.statusLines()[1].startsWith("queued=2/"))
+			val oldSession = HideonleafDebugUpload.sessionId
+			HideonleafDebugUpload.onAccountChanged()
+			assertTrue(HideonleafDebugUpload.statusLines()[1].startsWith("queued=0/"))
+			assertTrue(HideonleafDebugUpload.statusLines()[2].contains("nextSeq=1"))
+			assertTrue(oldSession != HideonleafDebugUpload.sessionId)
+			assertTrue(Regex("[A-Za-z0-9_-]{8,40}").matches(HideonleafDebugUpload.sessionId))
+		} finally {
+			HideonleafMacroOptions.moduleEnabled = wasEnabled
+			HideonleafDebugUpload.onAccountChanged()
+		}
+	}
 }

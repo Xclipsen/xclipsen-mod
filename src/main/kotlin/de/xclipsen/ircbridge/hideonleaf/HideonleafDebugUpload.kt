@@ -40,8 +40,14 @@ internal object HideonleafDebugUpload {
 
 	private val TIME = DateTimeFormatter.ofPattern("HH:mm:ss.SSS", Locale.ROOT)
 
-	/** Random per client start; names the upload session on the backend (not a secret). */
-	val sessionId: String = UUID.randomUUID().toString().replace("-", "").take(16)
+	/** Random per client start and account; names the upload session on the backend (not a secret). */
+	var sessionId: String = newSessionId()
+		private set
+
+	/** Bumped on an account change: a result of the old account's request only frees [inFlight]. */
+	private var epoch = 0
+
+	private fun newSessionId(): String = UUID.randomUUID().toString().replace("-", "").take(16)
 
 	private val modVersion: String by lazy {
 		FabricLoader.getInstance().getModContainer(MOD_ID)
@@ -101,6 +107,27 @@ internal object HideonleafDebugUpload {
 		if (!inFlight && (retry != null || queue.size > 0)) flush(System.currentTimeMillis(), detached = false)
 	}
 
+	/**
+	 * The active Minecraft account changed (after its disconnect reset): drops what the old account captured and starts
+	 * a new session (id, seq, spawn upload state, backoff, counters). A request still in flight finishes unseen.
+	 */
+	fun onAccountChanged() {
+		epoch++
+		queue.clear()
+		retry = null
+		sessionId = newSessionId()
+		seq = 0
+		sentRequests = 0
+		sentLines = 0L
+		droppedChunks = 0
+		lastResult = "none"
+		lastResultAtMs = 0L
+		lastFlushAtMs = 0L
+		backoffMs = 0L
+		nextAttemptAtMs = 0L
+		uploadedSpawnPoints = null
+	}
+
 	/** Client stop: one last chunk without waiting for it, then everything is dropped. */
 	fun shutdown() {
 		if (!inFlight && (retry != null || queue.size > 0)) flush(System.currentTimeMillis(), detached = true)
@@ -118,8 +145,9 @@ internal object HideonleafDebugUpload {
 			return
 		}
 		inFlight = true
+		val requestEpoch = epoch
 		val queued = bridge.postHideonleafDebug(pending.body) { status ->
-			Minecraft.getInstance().execute { onResult(pending, status) }
+			Minecraft.getInstance().execute { onResult(pending, status, requestEpoch) }
 		}
 		if (!queued) {
 			// No backend, no credential or no executor: keep the request and look again at the next interval.
@@ -139,8 +167,9 @@ internal object HideonleafDebugUpload {
 		return Pending(nextSeq, lines, spawnPoints, body)
 	}
 
-	private fun onResult(pending: Pending, status: Int) {
+	private fun onResult(pending: Pending, status: Int, requestEpoch: Int) {
 		inFlight = false
+		if (requestEpoch != epoch) return
 		val now = System.currentTimeMillis()
 		lastResultAtMs = now
 		lastResult = if (status < 0) "no answer" else "HTTP $status"
@@ -324,5 +353,6 @@ internal class HideonleafDebugQueue(private val maxLines: Int) {
 	fun clear() {
 		lines.clear()
 		dropped = 0
+		droppedTotal = 0
 	}
 }

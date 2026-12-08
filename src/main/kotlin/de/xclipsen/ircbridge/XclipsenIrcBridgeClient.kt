@@ -1303,6 +1303,7 @@ class XclipsenIrcBridgeClient : ClientModInitializer {
 			configManager.activeProfileId()?.let { configManager.save(config) }
 			ClientSessionLifecycle.invalidate()
 			resetPlayerRuntimeState(playDisconnect = true)
+			HideonleafDebugUpload.onAccountChanged()
 			minigameController.onAccountChanged()
 			backendBridge.stop()
 			resetModBackendLogin()
