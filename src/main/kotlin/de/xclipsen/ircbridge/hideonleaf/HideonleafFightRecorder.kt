@@ -184,7 +184,7 @@ internal class HideonleafFightSample {
 	var levitationTicks = 0
 	var slot = 0
 	var item: Any? = null
-	/** The use key is held (Hold Right-Click). */
+	/** The use key is held (no longer used by the fight: bullets are left-clicked). */
 	var holding = false
 	/** The held key made vanilla use the item this tick. */
 	var heldUse = false

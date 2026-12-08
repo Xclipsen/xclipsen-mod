@@ -62,6 +62,19 @@ internal object HideonleafInput {
 	 */
 	fun clickUse(client: Minecraft, guard: (HitResult?) -> String?): Boolean = AutomationInput.clickUse(client, guard)
 
+	/**
+	 * Queues one attack-key (left) click, consumed by vanilla next tick and dropped there when [guard] objects to the
+	 * fresh crosshair ([AutomationInput.clickAttack]). Bullets are returned with these: Hypixel no longer takes a right
+	 * click for that.
+	 */
+	fun clickAttack(client: Minecraft, guard: (HitResult?) -> String?): Boolean = AutomationInput.clickAttack(client, guard)
+
+	/** Tick the last dropped attack click was queued in ([AutomationInput.lastDroppedAttackClickTick]), or -1. */
+	val lastDroppedAttackTick: Long
+		get() = AutomationInput.lastDroppedAttackClickTick
+
+	fun hasPendingAttack(): Boolean = AutomationInput.hasPendingAttack()
+
 	/** [clickUse] with the AOTV held (etherwarp or instant transmission): also marks [lastAotvClickTick]. */
 	fun clickAotv(client: Minecraft, guard: (HitResult?) -> String?): Boolean {
 		if (!AutomationInput.clickUse(client, guard)) return false
