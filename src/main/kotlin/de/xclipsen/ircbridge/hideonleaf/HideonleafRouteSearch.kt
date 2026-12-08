@@ -637,6 +637,7 @@ internal class HideonleafRouteSearch(
 	}
 
 	private fun expandWalk(node: Int, x: Int, y: Int, z: Int, originX: Double, originZ: Double) {
+		val swimCapped = cells.flags(x, y, z) and WATER != 0 && HideonleafRays.swimCapped(cells, x, y, z)
 		for (direction in DIRECTIONS) {
 			val nx = x + direction[0]
 			val nz = z + direction[1]
@@ -660,8 +661,9 @@ internal class HideonleafRouteSearch(
 				}
 				continue
 			}
-			// Jump up one block, orthogonal only, with head room above the start.
-			if (!diagonal && standable(nx, y + 1, nz) && cells.flags(x, y + 2, z) and PASSABLE != 0) {
+			// Jump up one block, orthogonal only, with head room above the start. Never out of water under a lily pad:
+			// the body cannot rise through it.
+			if (!diagonal && standable(nx, y + 1, nz) && cells.flags(x, y + 2, z) and PASSABLE != 0 && !swimCapped) {
 				walkEdge(node, nx, y + 1, nz, y, originX, originZ)
 			}
 		}
@@ -673,6 +675,8 @@ internal class HideonleafRouteSearch(
 	 */
 	private fun walkEdge(node: Int, nx: Int, ny: Int, nz: Int, fromY: Int, originX: Double, originZ: Double) {
 		if (!turnHolds(node, nx, nz)) return
+		// A walked cell whose walk stalled there twice in the bot (see HideonleafWalkStalls) is banned like a teleport edge.
+		if (isBanned(pos[node], BlockPos.asLong(nx, ny, nz))) return
 		val dx = nx + 0.5 - originX
 		val dz = nz + 0.5 - originZ
 		val length = sqrt(dx * dx + dz * dz)
@@ -964,6 +968,8 @@ internal class HideonleafRouteSearch(
 			if (blocked.contains(cell) || blocked.contains(BlockPos.offset(cell, 0, 1, 0)) || !dry(lx, ly, lz)) continue
 			// A transmission landing is only predicted to about half a block: never beside a void gap (or unknown cells).
 			if (HideonleafRays.edgeColumns(cells, lx, ly, lz, AOTV_EDGE_DEPTH, AOTV_VOID_DEPTH) == HideonleafRays.VOID_EDGE) continue
+			// Nor beside a lily pad: a block off, it drops into the water under the pad, where no swim gets out.
+			if (HideonleafRays.besideSwimLid(cells, lx, ly, lz)) continue
 			val fall = predicted[1] - HideonleafRays.feetY(cells, lx, ly, lz)
 			val cost = aimDelay(node, aotvFanYaw[i], aotvFanPitch[i], ether = false, final = false) + AOTV_CLICK + TELEPORT_LATENCY +
 				HideonleafTiming.fallTicks(fall) + GROUND + aotvMana + routeNoise(cell, request.transmissionCost) + extra

@@ -68,11 +68,12 @@ class HideonleafRouteSearchTest {
 		seed: Long = 7L,
 		movementSpeed: Double = 0.35,
 		lookSpeed: Double = 1.0,
+		startY: Double = 101.0,
 	) = HideonleafPlanRequest(
 		1L,
 		START,
 		0.5,
-		101.0,
+		startY,
 		0.5,
 		goal,
 		ETHER_RANGE,
@@ -496,6 +497,61 @@ class HideonleafRouteSearchTest {
 		val before = shorePlan.steps.getOrNull(shorePlan.steps.size - 2)?.to ?: START
 		assertEquals(BlockPos.asLong(10, 101, 0), last.to)
 		assertFalse(last.kind == HideonleafStepKind.WALK && BlockPos.getX(last.to) > BlockPos.getX(before), "walks on into the water from ${BlockPos.of(before)}")
+	}
+
+	private val lilyPad = WarpBlockInfo(
+		WarpBlocks.PASSABLE or WarpBlocks.CLEARANCE_BLOCK or WarpBlocks.SWIM_LID, 0, doubleArrayOf(0.0, 0.0, 0.0, 1.0, 0.09375, 1.0), "lily_pad",
+	)
+
+	/**
+	 * The start floats in a one-cell pool (water at its feet, y 101) sunk into stone ground whose stands are at y 102,
+	 * with a lily pad over it when [lid] (live 18:39 at -737,118,3).
+	 */
+	private fun pool(lid: Boolean) = WarpCells { x, y, z ->
+		val pool = x == 0 && z == 0
+		when {
+			y in 90..100 -> stone
+			y == 101 -> if (pool) water else stone
+			y == 102 && pool && lid -> lilyPad
+			else -> air
+		}
+	}
+
+	private fun nearPoolBank() = HideonleafGoal(HideonleafGoal.Kind.NEAR, 5, 102, 0, 1.0)
+
+	@Test
+	fun `no walk climbs out of the water under a lily pad, a teleport gets out instead`() {
+		// Without the lily pad the bank is one jump away.
+		val open = HideonleafPathPlanner.plan(request(nearPoolBank(), allowEther = false, allowAotv = false), pool(lid = false))
+		assertTrue(open.complete, open.note)
+		assertEquals(HideonleafStepKind.WALK, open.steps.first().kind)
+		// Under it no walk leads out of the pool.
+		val capped = HideonleafPathPlanner.plan(request(nearPoolBank(), allowEther = false, allowAotv = false), pool(lid = true))
+		assertFalse(capped.complete, "walked out under the lily pad: ${capped.steps.map { BlockPos.of(it.to) }}")
+		assertTrue(capped.steps.none { it.kind == HideonleafStepKind.WALK })
+		// With the teleports the way out starts with one: from the feet floating at 101.4 (live 118.4) a transmission
+		// from the standing eye clears the lily pad (an etherwarp's sneaking eye is inside its cell, the ray stops on it).
+		val out = HideonleafPathPlanner.plan(request(nearPoolBank(), startY = 101.4), pool(lid = true))
+		assertTrue(out.complete, out.note)
+		assertTrue(out.steps.first().kind != HideonleafStepKind.WALK, "steps ${out.steps.map { it.kind to BlockPos.of(it.to) }}")
+		// No transmission lands beside the lily pad, where one a block off would drop back under it.
+		for (step in out.steps.filter { it.kind == HideonleafStepKind.AOTV }) {
+			assertFalse(HideonleafRays.besideSwimLid(pool(lid = true), BlockPos.getX(step.to), BlockPos.getY(step.to), BlockPos.getZ(step.to)))
+		}
+	}
+
+	@Test
+	fun `a walk edge banned after its walk stalled is not planned again`() {
+		val goal = near(5, 0)
+		val first = HideonleafPathPlanner.plan(request(goal, allowEther = false, allowAotv = false), flat)
+		assertTrue(first.complete, first.note)
+		val walked = first.steps.first()
+		assertEquals(HideonleafStepKind.WALK, walked.kind)
+		val banned = LongOpenHashSet()
+		banned.add(HideonleafPathPlanner.edgeKey(START, walked.to))
+		val second = HideonleafPathPlanner.plan(request(goal, allowEther = false, allowAotv = false, banned = banned), flat)
+		assertTrue(second.complete, second.note)
+		assertTrue(second.steps.first().to != walked.to, "walked into ${BlockPos.of(walked.to)} again")
 	}
 
 	private val fire = WarpBlockInfo(WarpBlocks.ETHER_PASS or WarpBlocks.HARMFUL, TransmissionFlags.PASSABLE, DoubleArray(0), "fire")
