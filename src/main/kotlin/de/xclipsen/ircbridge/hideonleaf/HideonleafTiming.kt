@@ -56,6 +56,12 @@ internal object HideonleafTiming {
 	/** Walking through water is roughly this much slower. */
 	const val WATER_FACTOR = 3.0
 
+	/**
+	 * Extra ticks for walking into a cell whose feet or head is a plant that catches the crosshair or holds the body
+	 * (sugar cane, tall plants, vines: [de.xclipsen.ircbridge.automation.WarpBlocks.SNAG]): a few cells' detour is cheaper.
+	 */
+	const val SNAG_WALK = 6.0
+
 	/** Forward is held only once the camera is within this many degrees of the walk direction; about half the turn is lost. */
 	const val WALK_TURN_LIMIT = 50.0
 	const val WALK_TURN_SHARE = 0.5
