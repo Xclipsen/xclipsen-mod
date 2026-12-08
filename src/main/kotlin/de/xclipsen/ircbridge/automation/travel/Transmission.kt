@@ -1,4 +1,4 @@
-package de.xclipsen.ircbridge.hideonleaf
+package de.xclipsen.ircbridge.automation.travel
 
 import de.xclipsen.ircbridge.automation.EtherwarpRays
 import de.xclipsen.ircbridge.automation.WarpBlocks
@@ -24,7 +24,7 @@ import kotlin.math.floor
  * beside it in the air (twice, at the same aim). [predict] with `closeFloor = false` gives that other outcome, so the
  * escape checks can require both to be safe.
  */
-internal object HideonleafAotv {
+internal object Transmission {
 	fun predict(
 		cells: WarpCells,
 		startX: Double,

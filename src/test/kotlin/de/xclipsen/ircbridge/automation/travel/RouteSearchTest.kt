@@ -1,4 +1,4 @@
-package de.xclipsen.ircbridge.hideonleaf
+package de.xclipsen.ircbridge.automation.travel
 
 import de.xclipsen.ircbridge.automation.EtherwarpRays
 import de.xclipsen.ircbridge.automation.TransmissionFlags
@@ -15,11 +15,11 @@ import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 /**
- * [HideonleafRouteSearch] on synthetic terrain: the cheapest way by the cost model (walk, etherwarp, transmission),
+ * [RouteSearch] on synthetic terrain: the cheapest way by the cost model (walk, etherwarp, transmission),
  * every landing safe, banned edges and mana respected, partial plans that still make progress, and an arena reused
  * between searches that changes nothing.
  */
-class HideonleafRouteSearchTest {
+class RouteSearchTest {
 	private val air = WarpBlockInfo(WarpBlocks.AIR, TransmissionFlags.PASSABLE, DoubleArray(0), "air")
 	private val water = WarpBlockInfo(WarpBlocks.AIR or WarpBlocks.WATER, TransmissionFlags.PASSABLE, DoubleArray(0), "water")
 	private val stone = WarpBlockInfo(
@@ -52,12 +52,12 @@ class HideonleafRouteSearchTest {
 	/** The flat ground with one bottomless 1×1 hole at x 1, z 0, beside the start. */
 	private val hole = WarpCells { x, y, z -> if (y in 90..100 && (x != 1 || z != 0)) stone else air }
 
-	private fun etherOnto(x: Int, z: Int) = HideonleafGoal(HideonleafGoal.Kind.ETHER_ONTO, x, 100, z, 0.0)
+	private fun etherOnto(x: Int, z: Int) = TravelGoal(TravelGoal.Kind.ETHER_ONTO, x, 100, z, 0.0)
 
-	private fun near(x: Int, z: Int, radius: Double = 1.0) = HideonleafGoal(HideonleafGoal.Kind.NEAR, x, 101, z, radius)
+	private fun near(x: Int, z: Int, radius: Double = 1.0) = TravelGoal(TravelGoal.Kind.NEAR, x, 101, z, radius)
 
 	private fun request(
-		goal: HideonleafGoal,
+		goal: TravelGoal,
 		allowEther: Boolean = true,
 		allowAotv: Boolean = true,
 		blocked: LongOpenHashSet = LongOpenHashSet(),
@@ -69,7 +69,7 @@ class HideonleafRouteSearchTest {
 		movementSpeed: Double = 0.35,
 		lookSpeed: Double = 1.0,
 		startY: Double = 101.0,
-	) = HideonleafPlanRequest(
+	) = TravelPlanRequest(
 		1L,
 		START,
 		0.5,
@@ -81,7 +81,7 @@ class HideonleafRouteSearchTest {
 		allowEther = allowEther,
 		allowAotv = allowAotv,
 		// The goal of an etherwarp is a shulker's cell.
-		blocked = blocked.apply { if (goal.kind == HideonleafGoal.Kind.ETHER_ONTO) add(BlockPos.asLong(goal.x, goal.y + 1, goal.z)) },
+		blocked = blocked.apply { if (goal.kind == TravelGoal.Kind.ETHER_ONTO) add(BlockPos.asLong(goal.x, goal.y + 1, goal.z)) },
 		bannedEdges = banned,
 		// No time cut on a busy machine: the expansion cap keeps every search deterministic.
 		budgetMs = 60_000L,
@@ -99,8 +99,8 @@ class HideonleafRouteSearchTest {
 	 * Every step ends standing (feet and head open, support below) and off the shulkers but for the goal shot, every
 	 * teleport lands dry, and every etherwarp lands where its target block puts the player.
 	 */
-	private fun assertSafe(plan: HideonleafPlan, cells: WarpCells, request: HideonleafPlanRequest) {
-		val goalCell = if (request.goal.kind == HideonleafGoal.Kind.ETHER_ONTO) {
+	private fun assertSafe(plan: TravelPlan, cells: WarpCells, request: TravelPlanRequest) {
+		val goalCell = if (request.goal.kind == TravelGoal.Kind.ETHER_ONTO) {
 			BlockPos.asLong(request.goal.x, request.goal.y + 1, request.goal.z)
 		} else {
 			EtherwarpRays.NONE
@@ -110,12 +110,12 @@ class HideonleafRouteSearchTest {
 			val y = BlockPos.getY(step.to)
 			val z = BlockPos.getZ(step.to)
 			val where = "${step.kind} to $x,$y,$z"
-			assertTrue(HideonleafRays.isStandable(cells, x, y, z), "not standable: $where")
+			assertTrue(TravelRays.isStandable(cells, x, y, z, request.noGo), "not standable: $where")
 			if (step.to != goalCell) {
 				assertFalse(request.blocked.contains(step.to) || request.blocked.contains(BlockPos.offset(step.to, 0, 1, 0)), "on a shulker: $where")
 			}
-			if (step.kind != HideonleafStepKind.WALK) assertTrue(HideonleafRays.isDry(cells, x, y, z), "wet landing: $where")
-			if (step.kind == HideonleafStepKind.ETHER) assertEquals(step.to, EtherwarpRays.etherwarpLanding(cells, step.target), where)
+			if (step.kind != TravelStepKind.WALK) assertTrue(TravelRays.isDry(cells, x, y, z), "wet landing: $where")
+			if (step.kind == TravelStepKind.ETHER) assertEquals(step.to, EtherwarpRays.etherwarpLanding(cells, step.target), where)
 		}
 		assertCoastsSafely(plan, cells, request)
 	}
@@ -125,10 +125,10 @@ class HideonleafRouteSearchTest {
 	 * direction, stays on its feet, and cut no corner it would drift off; a walk that starts at rest may set off in any
 	 * direction.
 	 */
-	private fun assertCoastsSafely(plan: HideonleafPlan, cells: WarpCells, request: HideonleafPlanRequest) {
+	private fun assertCoastsSafely(plan: TravelPlan, cells: WarpCells, request: TravelPlanRequest) {
 		var from = request.start
 		for ((index, step) in plan.steps.withIndex()) {
-			if (step.kind != HideonleafStepKind.WALK) {
+			if (step.kind != TravelStepKind.WALK) {
 				from = step.to
 				continue
 			}
@@ -145,7 +145,7 @@ class HideonleafRouteSearchTest {
 				val fromZ = BlockPos.getZ(from)
 				assertTrue(coastHolds(cells, request, fromX + dx, fromY, fromZ) && coastHolds(cells, request, fromX, fromY, fromZ + dz), "cuts a corner over an edge: $where")
 			}
-			if (next == null || next.kind != HideonleafStepKind.WALK) {
+			if (next == null || next.kind != TravelStepKind.WALK) {
 				assertTrue(coastHolds(cells, request, x + dx, y, z + dz), "stops at an edge: $where")
 				if (dx != 0 && dz != 0) {
 					assertTrue(coastHolds(cells, request, x + dx, y, z) && coastHolds(cells, request, x, y, z + dz), "stops at an edge: $where")
@@ -163,7 +163,7 @@ class HideonleafRouteSearchTest {
 	 * step stops the body, a low block over the whole cell is stepped onto, or solid ground holds them there or, through
 	 * an open cell, one block lower. Nothing that hurts may be in the cell or under it, and in water the run floats on.
 	 */
-	private fun coastHolds(cells: WarpCells, request: HideonleafPlanRequest, x: Int, y: Int, z: Int): Boolean {
+	private fun coastHolds(cells: WarpCells, request: TravelPlanRequest, x: Int, y: Int, z: Int): Boolean {
 		val feet = cells.info(x, y, z)
 		val head = cells.info(x, y + 1, z)
 		val below = cells.info(x, y - 1, z)
@@ -188,22 +188,22 @@ class HideonleafRouteSearchTest {
 	private fun spansCell(info: WarpBlockInfo): Boolean =
 		info.boxes.toList().chunked(6).any { it[0] <= 0.0 && it[2] <= 0.0 && it[3] >= 1.0 && it[5] >= 1.0 }
 
-	/** The banned-edge keys ([HideonleafPathPlanner.edgeKey]) of the plan's teleports. */
-	private fun edgeKeys(plan: HideonleafPlan): List<Long> {
+	/** The banned-edge keys ([TravelPlanner.edgeKey]) of the plan's teleports. */
+	private fun edgeKeys(plan: TravelPlan): List<Long> {
 		var from = START
 		val keys = ArrayList<Long>()
 		for (step in plan.steps) {
 			when (step.kind) {
-				HideonleafStepKind.ETHER -> keys += HideonleafPathPlanner.edgeKey(from, step.target)
-				HideonleafStepKind.AOTV -> keys += HideonleafPathPlanner.edgeKey(from, step.to)
-				HideonleafStepKind.WALK -> {}
+				TravelStepKind.ETHER -> keys += TravelPlanner.edgeKey(from, step.target)
+				TravelStepKind.AOTV -> keys += TravelPlanner.edgeKey(from, step.to)
+				TravelStepKind.WALK -> {}
 			}
 			from = step.to
 		}
 		return keys
 	}
 
-	private fun teleports(plan: HideonleafPlan) = plan.steps.count { it.kind != HideonleafStepKind.WALK }
+	private fun teleports(plan: TravelPlan) = plan.steps.count { it.kind != TravelStepKind.WALK }
 
 	private fun distance(cell: Long, x: Int, z: Int): Double {
 		val dx = (BlockPos.getX(cell) - x).toDouble()
@@ -211,31 +211,31 @@ class HideonleafRouteSearchTest {
 		return sqrt(dx * dx + dz * dz)
 	}
 
-	private fun route(plan: HideonleafPlan): List<Long> = plan.steps.flatMap { listOf(it.kind.ordinal.toLong(), it.to, it.target) }
+	private fun route(plan: TravelPlan): List<Long> = plan.steps.flatMap { listOf(it.kind.ordinal.toLong(), it.to, it.target) }
 
 	@Test
 	fun `a goal in view is one etherwarp, and the camera turn to it is priced`() {
 		val goal = etherOnto(20, 0)
-		val facing = HideonleafPathPlanner.plan(request(goal, cameraYaw = -90.0f, cameraPitch = 4.0f), flat)
+		val facing = TravelPlanner.plan(request(goal, cameraYaw = -90.0f, cameraPitch = 4.0f), flat)
 		assertTrue(facing.complete)
 		assertEquals(1, facing.steps.size)
-		assertEquals(HideonleafStepKind.ETHER, facing.steps[0].kind)
+		assertEquals(TravelStepKind.ETHER, facing.steps[0].kind)
 		assertEquals(BlockPos.asLong(20, 100, 0), facing.steps[0].target)
 		assertEquals("direct", facing.note)
-		val away = HideonleafPathPlanner.plan(request(goal, cameraYaw = 90.0f, cameraPitch = 4.0f), flat)
+		val away = TravelPlanner.plan(request(goal, cameraYaw = 90.0f, cameraPitch = 4.0f), flat)
 		assertEquals(route(facing), route(away))
 		// A half turn takes about 8.5 ticks longer than a glance, and twice as long at half the look speed.
 		assertTrue(away.ticks > facing.ticks + 5.0, "facing ${facing.ticks}, away ${away.ticks}")
-		val slow = HideonleafPathPlanner.plan(request(goal, cameraYaw = 90.0f, cameraPitch = 4.0f, lookSpeed = 0.5), flat)
-		assertEquals(HideonleafTiming.turnTicks(180.0), slow.ticks - away.ticks, 0.5)
+		val slow = TravelPlanner.plan(request(goal, cameraYaw = 90.0f, cameraPitch = 4.0f, lookSpeed = 0.5), flat)
+		assertEquals(TravelTiming.turnTicks(180.0), slow.ticks - away.ticks, 0.5)
 	}
 
 	@Test
 	fun `a few blocks are walked, not teleported`() {
-		val plan = HideonleafPathPlanner.plan(request(near(5, 0)), flat)
+		val plan = TravelPlanner.plan(request(near(5, 0)), flat)
 		assertTrue(plan.complete, plan.note)
 		assertTrue(plan.steps.isNotEmpty())
-		assertTrue(plan.steps.all { it.kind == HideonleafStepKind.WALK }, "steps ${plan.steps.map { it.kind }}")
+		assertTrue(plan.steps.all { it.kind == TravelStepKind.WALK }, "steps ${plan.steps.map { it.kind }}")
 	}
 
 	@Test
@@ -244,18 +244,18 @@ class HideonleafRouteSearchTest {
 		// with a teleport (the feet are at rest after one), or by walking along the rim, never by walking onto it.
 		for (goal in listOf(near(10, 0, 0.5), etherOnto(10, 0))) {
 			val request = request(goal, cameraYaw = -90.0f, cameraPitch = 0.0f)
-			val plan = HideonleafPathPlanner.plan(request, trench)
+			val plan = TravelPlanner.plan(request, trench)
 			assertTrue(plan.complete, "$goal: ${plan.note}")
 			assertSafe(plan, trench, request)
 			assertEquals(BlockPos.asLong(10, 101, 0), plan.steps.last().to)
 		}
 		// Walking only, the rim is out of reach: the best the search finds stops short of it.
 		val walking = request(near(10, 0, 0.5), allowEther = false, allowAotv = false)
-		val plan = HideonleafPathPlanner.plan(walking, trench)
+		val plan = TravelPlanner.plan(walking, trench)
 		assertFalse(plan.complete)
 		assertSafe(plan, trench, walking)
 		// On flat ground the same walk ends right on the cell.
-		val flatPlan = HideonleafPathPlanner.plan(request(near(10, 0, 0.5), allowEther = false, allowAotv = false), flat)
+		val flatPlan = TravelPlanner.plan(request(near(10, 0, 0.5), allowEther = false, allowAotv = false), flat)
 		assertTrue(flatPlan.complete, flatPlan.note)
 	}
 
@@ -264,10 +264,10 @@ class HideonleafRouteSearchTest {
 		// On flat ground the walk to (3, 3) sets off along the diagonal; with a hole at (1, 0) that first step would cut
 		// the hole's corner, and the run drifts into a corner it cuts, so the walk goes around it.
 		val request = request(near(3, 3, 0.5), allowEther = false, allowAotv = false)
-		val flatPlan = HideonleafPathPlanner.plan(request, flat)
+		val flatPlan = TravelPlanner.plan(request, flat)
 		assertTrue(flatPlan.complete, flatPlan.note)
 		assertEquals(BlockPos.asLong(1, 101, 1), flatPlan.steps.first().to)
-		val plan = HideonleafPathPlanner.plan(request, hole)
+		val plan = TravelPlanner.plan(request, hole)
 		assertTrue(plan.complete, plan.note)
 		assertSafe(plan, hole, request)
 		assertTrue(plan.steps.first().to != BlockPos.asLong(1, 101, 1), "cut the hole's corner: ${plan.steps.map { BlockPos.of(it.to) }}")
@@ -278,7 +278,7 @@ class HideonleafRouteSearchTest {
 		val blocked = LongOpenHashSet()
 		for (z in -2..2) blocked.add(BlockPos.asLong(3, 101, z))
 		val request = request(near(6, 0), allowEther = false, allowAotv = false, blocked = blocked)
-		val plan = HideonleafPathPlanner.plan(request, flat)
+		val plan = TravelPlanner.plan(request, flat)
 		assertTrue(plan.complete, plan.note)
 		assertSafe(plan, flat, request)
 	}
@@ -286,11 +286,11 @@ class HideonleafRouteSearchTest {
 	@Test
 	fun `a long way is a few etherwarps ending on the goal, every landing safe`() {
 		val request = request(etherOnto(150, 9))
-		val plan = HideonleafPathPlanner.plan(request, pond)
+		val plan = TravelPlanner.plan(request, pond)
 		assertTrue(plan.complete, plan.note)
 		assertSafe(plan, pond, request)
 		val last = plan.steps.last()
-		assertEquals(HideonleafStepKind.ETHER, last.kind)
+		assertEquals(TravelStepKind.ETHER, last.kind)
 		assertEquals(BlockPos.asLong(150, 100, 9), last.target)
 		assertTrue(teleports(plan) in 3..5, "teleports ${teleports(plan)}")
 		// The water band is flown over: nothing lands in it, not even a walk.
@@ -301,12 +301,12 @@ class HideonleafRouteSearchTest {
 	fun `without etherwarp the way is made with transmissions`() {
 		// At vanilla speed 40 blocks take about 140 ticks to walk, four transmissions about 55.
 		val request = request(near(40, 0, 2.0), allowEther = false, movementSpeed = 0.1)
-		val plan = HideonleafPathPlanner.plan(request, flat)
+		val plan = TravelPlanner.plan(request, flat)
 		assertTrue(plan.complete, plan.note)
 		assertSafe(plan, flat, request)
-		assertTrue(plan.steps.none { it.kind == HideonleafStepKind.ETHER })
-		assertTrue(plan.steps.any { it.kind == HideonleafStepKind.AOTV })
-		for (step in plan.steps.filter { it.kind == HideonleafStepKind.AOTV }) {
+		assertTrue(plan.steps.none { it.kind == TravelStepKind.ETHER })
+		assertTrue(plan.steps.any { it.kind == TravelStepKind.AOTV })
+		for (step in plan.steps.filter { it.kind == TravelStepKind.AOTV }) {
 			val landing = step.landing!!
 			assertEquals(3, landing.size)
 		}
@@ -316,7 +316,7 @@ class HideonleafRouteSearchTest {
 	fun `every planned etherwarp is the bot's own aim from where it stands`() {
 		for (goal in listOf(etherOnto(150, 9), near(130, -20, 2.0))) {
 			val request = request(goal)
-			val plan = HideonleafPathPlanner.plan(request, pond)
+			val plan = TravelPlanner.plan(request, pond)
 			assertTrue(plan.complete, plan.note)
 			var eyeX = request.startX
 			var eyeY = request.startY + EtherwarpRays.SNEAK_EYE_HEIGHT
@@ -324,13 +324,13 @@ class HideonleafRouteSearchTest {
 			val aim = FloatArray(2)
 			val look = DoubleArray(3)
 			for (step in plan.steps) {
-				if (step.kind == HideonleafStepKind.ETHER) {
+				if (step.kind == TravelStepKind.ETHER) {
 					assertTrue(EtherwarpRays.aimAtInto(pond, eyeX, eyeY, eyeZ, step.target, ETHER_RANGE, 0L, aim, look), "no aim for $goal")
 					assertEquals(aim[0], step.yaw)
 					assertEquals(aim[1], step.pitch)
 				}
 				eyeX = BlockPos.getX(step.to) + 0.5
-				eyeY = HideonleafRays.feetY(pond, step.to) + EtherwarpRays.SNEAK_EYE_HEIGHT
+				eyeY = TravelRays.feetY(pond, step.to) + EtherwarpRays.SNEAK_EYE_HEIGHT
 				eyeZ = BlockPos.getZ(step.to) + 0.5
 			}
 		}
@@ -338,15 +338,15 @@ class HideonleafRouteSearchTest {
 
 	@Test
 	fun `banned edges are never planned again`() {
-		val first = HideonleafPathPlanner.plan(request(etherOnto(150, 9)), pond)
+		val first = TravelPlanner.plan(request(etherOnto(150, 9)), pond)
 		val banned = LongOpenHashSet()
 		banned.add(edgeKeys(first).first())
-		val second = HideonleafPathPlanner.plan(request(etherOnto(150, 9), banned = banned), pond)
+		val second = TravelPlanner.plan(request(etherOnto(150, 9), banned = banned), pond)
 		assertTrue(second.complete, second.note)
 		assertTrue(edgeKeys(second).none { banned.contains(it) })
 		// Banning every edge of the route still leaves another one.
 		val all = LongOpenHashSet(edgeKeys(first))
-		val third = HideonleafPathPlanner.plan(request(etherOnto(150, 9), banned = all), pond)
+		val third = TravelPlanner.plan(request(etherOnto(150, 9), banned = all), pond)
 		assertTrue(third.complete, third.note)
 		assertTrue(edgeKeys(third).none { all.contains(it) })
 	}
@@ -354,10 +354,10 @@ class HideonleafRouteSearchTest {
 	@Test
 	fun `out of mana, walking beats waiting for it`() {
 		// 20 blocks: an etherwarp (about 15 ticks) beats the walk (about 22) with mana, but not after a 90-tick wait.
-		val rich = HideonleafPathPlanner.plan(request(near(20, 0), mana = 1_000), flat)
+		val rich = TravelPlanner.plan(request(near(20, 0), mana = 1_000), flat)
 		assertTrue(rich.complete, rich.note)
 		assertTrue(teleports(rich) >= 1, "steps ${rich.steps.map { it.kind }}")
-		val broke = HideonleafPathPlanner.plan(request(near(20, 0), mana = 0), flat)
+		val broke = TravelPlanner.plan(request(near(20, 0), mana = 0), flat)
 		assertTrue(broke.complete, broke.note)
 		assertEquals(0, teleports(broke), "steps ${broke.steps.map { it.kind }}")
 		assertTrue(broke.ticks > rich.ticks)
@@ -366,7 +366,7 @@ class HideonleafRouteSearchTest {
 	@Test
 	fun `an unreachable goal gives a partial plan that still gets closer`() {
 		val request = request(etherOnto(150, 0))
-		val plan = HideonleafPathPlanner.plan(request, islands)
+		val plan = TravelPlanner.plan(request, islands)
 		assertFalse(plan.complete)
 		assertTrue(plan.steps.isNotEmpty(), plan.note)
 		assertSafe(plan, islands, request)
@@ -384,8 +384,8 @@ class HideonleafRouteSearchTest {
 
 	@Test
 	fun `the variation's route noise does not make the search less greedy`() {
-		assertEquals(1.0, HideonleafRouteSearch.noiseCompensation(0.0))
-		assertTrue(HideonleafRouteSearch.noiseCompensation(1.0) > HideonleafRouteSearch.noiseCompensation(0.5))
+		assertEquals(1.0, RouteSearch.noiseCompensation(0.0))
+		assertTrue(RouteSearch.noiseCompensation(1.0) > RouteSearch.noiseCompensation(0.5))
 		// Around the barrier the search expands thousands of nodes, as many as the heuristic's weight against the edge
 		// costs lets it. At variation 1 the noise raises every hop by 12 % more on average than at 0: without the
 		// compensation (emulated by lowering the weight by it) the search grows by about 8 % (2026-12-07); with it, it
@@ -393,19 +393,19 @@ class HideonleafRouteSearchTest {
 		fun meanExpanded(variation: Double, weight: Double): Double = (1L..8L).sumOf { seed ->
 			val goal = etherOnto(150 + (seed % 4).toInt() * 7, (seed % 5).toInt() * 6 - 12)
 			val base = request(goal, seed = seed)
-			val varied = HideonleafPlanRequest(
+			val varied = TravelPlanRequest(
 				base.id, base.start, base.startX, base.startY, base.startZ, base.goal, base.etherRange, base.aotvRange,
 				allowEther = true, allowAotv = true, blocked = base.blocked, budgetMs = base.budgetMs, routeSeed = seed,
 				routeVariation = variation, heuristicWeight = weight, movementSpeed = base.movementSpeed,
 			)
-			val plan = HideonleafPathPlanner.plan(varied, barrier)
+			val plan = TravelPlanner.plan(varied, barrier)
 			assertTrue(plan.complete, "seed $seed variation $variation weight $weight: ${plan.note}")
 			plan.expanded.toDouble()
 		} / 8.0
-		val weight = HideonleafPlanRequest.DEFAULT_HEURISTIC_WEIGHT
+		val weight = TravelPlanRequest.DEFAULT_HEURISTIC_WEIGHT
 		val unvaried = meanExpanded(0.0, weight)
 		val compensated = meanExpanded(1.0, weight)
-		val uncompensated = meanExpanded(1.0, weight / HideonleafRouteSearch.noiseCompensation(1.0))
+		val uncompensated = meanExpanded(1.0, weight / RouteSearch.noiseCompensation(1.0))
 		val sizes = "mean expansions at variation 0 / 1 / 1 uncompensated: $unvaried / $compensated / $uncompensated"
 		assertTrue(uncompensated > unvaried * 1.04, "the field no longer shows the noise: $sizes")
 		assertTrue(compensated < unvaried * 1.02, sizes)
@@ -415,11 +415,11 @@ class HideonleafRouteSearchTest {
 	fun `a reused arena plans exactly like a fresh one`() {
 		val long = request(etherOnto(150, 9), seed = 3L)
 		val short = request(near(30, -12), seed = 4L)
-		val fresh = HideonleafRouteSearch(long, pond, System.nanoTime(), HideonleafSearchArena()).run()
-		val arena = HideonleafSearchArena()
-		val other = HideonleafRouteSearch(short, pond, System.nanoTime(), arena).run()
+		val fresh = RouteSearch(long, pond, System.nanoTime(), SearchArena()).run()
+		val arena = SearchArena()
+		val other = RouteSearch(short, pond, System.nanoTime(), arena).run()
 		assertTrue(other.complete, other.note)
-		val reused = HideonleafRouteSearch(long, pond, System.nanoTime(), arena).run()
+		val reused = RouteSearch(long, pond, System.nanoTime(), arena).run()
 		assertEquals(route(fresh), route(reused))
 		assertEquals(fresh.ticks, reused.ticks)
 		assertEquals(fresh.expanded, reused.expanded)
@@ -428,7 +428,7 @@ class HideonleafRouteSearchTest {
 
 	@Test
 	fun `an arena serves one search at a time`() {
-		val arena = HideonleafSearchArena()
+		val arena = SearchArena()
 		arena.begin()
 		assertFailsWith<IllegalStateException> { arena.begin() }
 		arena.end()
@@ -441,24 +441,24 @@ class HideonleafRouteSearchTest {
 
 	@Test
 	fun `an arena outlives a search that throws and one that outgrew what it keeps`() {
-		val arena = HideonleafSearchArena()
+		val arena = SearchArena()
 		// A terrain read that fails mid-search hands the arena back all the same.
 		var reads = 0
 		val failing = WarpCells { x, y, z -> if (++reads > 2_000) throw IllegalStateException("terrain gone") else flat.info(x, y, z) }
 		assertFailsWith<IllegalStateException> {
-			HideonleafRouteSearch(request(near(40, 0), allowEther = false, allowAotv = false), failing, System.nanoTime(), arena).run()
+			RouteSearch(request(near(40, 0), allowEther = false, allowAotv = false), failing, System.nanoTime(), arena).run()
 		}
 		// Walking only towards a goal off the platform, the search floods all of it: the node arrays grow past what the
 		// arena keeps and are cut back to it.
 		val flood = request(near(300, 0), allowEther = false, allowAotv = false)
-		val flooded = HideonleafRouteSearch(flood, platform, System.nanoTime(), arena).run()
+		val flooded = RouteSearch(flood, platform, System.nanoTime(), arena).run()
 		assertFalse(flooded.complete)
-		assertTrue(flooded.expanded > HideonleafSearchArena.RETAIN_NODES, "expanded ${flooded.expanded}")
-		assertEquals(HideonleafSearchArena.RETAIN_NODES, arena.pos.size)
+		assertTrue(flooded.expanded > SearchArena.RETAIN_NODES, "expanded ${flooded.expanded}")
+		assertEquals(SearchArena.RETAIN_NODES, arena.pos.size)
 		// After both it plans like a fresh arena, the flood that grows it again included.
 		for ((request, cells) in listOf(request(etherOnto(150, 9), seed = 3L) to pond, flood to platform)) {
-			val fresh = HideonleafRouteSearch(request, cells, System.nanoTime(), HideonleafSearchArena()).run()
-			val reused = HideonleafRouteSearch(request, cells, System.nanoTime(), arena).run()
+			val fresh = RouteSearch(request, cells, System.nanoTime(), SearchArena()).run()
+			val reused = RouteSearch(request, cells, System.nanoTime(), arena).run()
 			assertEquals(route(fresh), route(reused))
 			assertEquals(fresh.ticks, reused.ticks)
 			assertEquals(fresh.expanded, reused.expanded)
@@ -479,24 +479,24 @@ class HideonleafRouteSearchTest {
 	fun `walks wade through water but never stop in it or coast into it`() {
 		// Walking only, the way over the strip leads through it.
 		val across = request(near(16, 0, 0.5), allowEther = false, allowAotv = false)
-		val acrossPlan = HideonleafPathPlanner.plan(across, wetStrip)
+		val acrossPlan = TravelPlanner.plan(across, wetStrip)
 		assertTrue(acrossPlan.complete, acrossPlan.note)
 		assertSafe(acrossPlan, wetStrip, across)
 		assertTrue(acrossPlan.steps.any { BlockPos.getX(it.to) in 11..12 }, "steps ${acrossPlan.steps.map { BlockPos.of(it.to) }}")
 		// A walk never ends in the water: the feet would float on.
 		val wet = request(near(11, 0, 0.5), allowEther = false, allowAotv = false)
-		val wetPlan = HideonleafPathPlanner.plan(wet, wetStrip)
+		val wetPlan = TravelPlanner.plan(wet, wetStrip)
 		assertFalse(wetPlan.complete, "ended in the water: ${wetPlan.steps.map { BlockPos.of(it.to) }}")
 		assertSafe(wetPlan, wetStrip, wet)
 		// Nor on the shore heading into it, where the run coasts on into the water: the shore cell is reached at rest.
 		val shore = request(near(10, 0, 0.5), allowAotv = false, cameraYaw = -90.0f, cameraPitch = 0.0f)
-		val shorePlan = HideonleafPathPlanner.plan(shore, wetStrip)
+		val shorePlan = TravelPlanner.plan(shore, wetStrip)
 		assertTrue(shorePlan.complete, shorePlan.note)
 		assertSafe(shorePlan, wetStrip, shore)
 		val last = shorePlan.steps.last()
 		val before = shorePlan.steps.getOrNull(shorePlan.steps.size - 2)?.to ?: START
 		assertEquals(BlockPos.asLong(10, 101, 0), last.to)
-		assertFalse(last.kind == HideonleafStepKind.WALK && BlockPos.getX(last.to) > BlockPos.getX(before), "walks on into the water from ${BlockPos.of(before)}")
+		assertFalse(last.kind == TravelStepKind.WALK && BlockPos.getX(last.to) > BlockPos.getX(before), "walks on into the water from ${BlockPos.of(before)}")
 	}
 
 	private val lilyPad = WarpBlockInfo(
@@ -517,39 +517,39 @@ class HideonleafRouteSearchTest {
 		}
 	}
 
-	private fun nearPoolBank() = HideonleafGoal(HideonleafGoal.Kind.NEAR, 5, 102, 0, 1.0)
+	private fun nearPoolBank() = TravelGoal(TravelGoal.Kind.NEAR, 5, 102, 0, 1.0)
 
 	@Test
 	fun `no walk climbs out of the water under a lily pad, a teleport gets out instead`() {
 		// Without the lily pad the bank is one jump away.
-		val open = HideonleafPathPlanner.plan(request(nearPoolBank(), allowEther = false, allowAotv = false), pool(lid = false))
+		val open = TravelPlanner.plan(request(nearPoolBank(), allowEther = false, allowAotv = false), pool(lid = false))
 		assertTrue(open.complete, open.note)
-		assertEquals(HideonleafStepKind.WALK, open.steps.first().kind)
+		assertEquals(TravelStepKind.WALK, open.steps.first().kind)
 		// Under it no walk leads out of the pool.
-		val capped = HideonleafPathPlanner.plan(request(nearPoolBank(), allowEther = false, allowAotv = false), pool(lid = true))
+		val capped = TravelPlanner.plan(request(nearPoolBank(), allowEther = false, allowAotv = false), pool(lid = true))
 		assertFalse(capped.complete, "walked out under the lily pad: ${capped.steps.map { BlockPos.of(it.to) }}")
-		assertTrue(capped.steps.none { it.kind == HideonleafStepKind.WALK })
+		assertTrue(capped.steps.none { it.kind == TravelStepKind.WALK })
 		// With the teleports the way out starts with one: from the feet floating at 101.4 (live 118.4) a transmission
 		// from the standing eye clears the lily pad (an etherwarp's sneaking eye is inside its cell, the ray stops on it).
-		val out = HideonleafPathPlanner.plan(request(nearPoolBank(), startY = 101.4), pool(lid = true))
+		val out = TravelPlanner.plan(request(nearPoolBank(), startY = 101.4), pool(lid = true))
 		assertTrue(out.complete, out.note)
-		assertTrue(out.steps.first().kind != HideonleafStepKind.WALK, "steps ${out.steps.map { it.kind to BlockPos.of(it.to) }}")
+		assertTrue(out.steps.first().kind != TravelStepKind.WALK, "steps ${out.steps.map { it.kind to BlockPos.of(it.to) }}")
 		// No transmission lands beside the lily pad, where one a block off would drop back under it.
-		for (step in out.steps.filter { it.kind == HideonleafStepKind.AOTV }) {
-			assertFalse(HideonleafRays.besideSwimLid(pool(lid = true), BlockPos.getX(step.to), BlockPos.getY(step.to), BlockPos.getZ(step.to)))
+		for (step in out.steps.filter { it.kind == TravelStepKind.AOTV }) {
+			assertFalse(TravelRays.besideSwimLid(pool(lid = true), BlockPos.getX(step.to), BlockPos.getY(step.to), BlockPos.getZ(step.to)))
 		}
 	}
 
 	@Test
 	fun `a walk edge banned after its walk stalled is not planned again`() {
 		val goal = near(5, 0)
-		val first = HideonleafPathPlanner.plan(request(goal, allowEther = false, allowAotv = false), flat)
+		val first = TravelPlanner.plan(request(goal, allowEther = false, allowAotv = false), flat)
 		assertTrue(first.complete, first.note)
 		val walked = first.steps.first()
-		assertEquals(HideonleafStepKind.WALK, walked.kind)
+		assertEquals(TravelStepKind.WALK, walked.kind)
 		val banned = LongOpenHashSet()
-		banned.add(HideonleafPathPlanner.edgeKey(START, walked.to))
-		val second = HideonleafPathPlanner.plan(request(goal, allowEther = false, allowAotv = false, banned = banned), flat)
+		banned.add(TravelPlanner.edgeKey(START, walked.to))
+		val second = TravelPlanner.plan(request(goal, allowEther = false, allowAotv = false, banned = banned), flat)
 		assertTrue(second.complete, second.note)
 		assertTrue(second.steps.first().to != walked.to, "walked into ${BlockPos.of(walked.to)} again")
 	}
@@ -567,10 +567,10 @@ class HideonleafRouteSearchTest {
 			}
 		}
 		val walk = request(near(6, 0, 0.5), allowEther = false, allowAotv = false)
-		val plan = HideonleafPathPlanner.plan(walk, vines)
+		val plan = TravelPlanner.plan(walk, vines)
 		assertTrue(plan.complete, plan.note)
 		assertTrue(
-			plan.steps.none { HideonleafRays.isSnagged(vines, BlockPos.getX(it.to), BlockPos.getY(it.to), BlockPos.getZ(it.to)) },
+			plan.steps.none { TravelRays.isSnagged(vines, BlockPos.getX(it.to), BlockPos.getY(it.to), BlockPos.getZ(it.to)) },
 			"walks through the vines: ${plan.steps.map { BlockPos.of(it.to) }}",
 		)
 	}
@@ -603,12 +603,12 @@ class HideonleafRouteSearchTest {
 		for ((name, cells) in listOf("fire" to ahead(fire), "pot over a hole" to ahead(flowerPot, hole = true))) {
 			// Walking only, the cell before it is out of reach: every walk there heads on into it.
 			val walking = request(near(10, 0, 0.5), allowEther = false, allowAotv = false)
-			val walked = HideonleafPathPlanner.plan(walking, cells)
+			val walked = TravelPlanner.plan(walking, cells)
 			assertFalse(walked.complete, "$name: ${walked.steps.map { BlockPos.of(it.to) }}")
 			assertSafe(walked, cells, walking)
 			// With teleports it is reached at rest.
 			val request = request(near(10, 0, 0.5), cameraYaw = -90.0f, cameraPitch = 0.0f)
-			val plan = HideonleafPathPlanner.plan(request, cells)
+			val plan = TravelPlanner.plan(request, cells)
 			assertTrue(plan.complete, "$name: ${plan.note}")
 			assertSafe(plan, cells, request)
 			assertEquals(BlockPos.asLong(10, 101, 0), plan.steps.last().to)
@@ -616,7 +616,7 @@ class HideonleafRouteSearchTest {
 		// A slab, or a stair from its low side, is a floor the run steps onto: the walk ends right before it.
 		for ((name, block) in listOf("slab" to bottomSlab, "stair" to stair)) {
 			val request = request(near(10, 0, 0.5), allowEther = false, allowAotv = false)
-			val plan = HideonleafPathPlanner.plan(request, ahead(block))
+			val plan = TravelPlanner.plan(request, ahead(block))
 			assertTrue(plan.complete, "$name: ${plan.note}")
 			assertSafe(plan, ahead(block), request)
 		}
@@ -630,18 +630,18 @@ class HideonleafRouteSearchTest {
 	 * top in [row] + 1 stops a run coasting there.
 	 */
 	private class Ledge(
-		val cells: WarpCells, val x: Int, val top: Int, val row: Int, val hidden: HideonleafRays.FanRay, val open: HideonleafRays.FanRay,
+		val cells: WarpCells, val x: Int, val top: Int, val row: Int, val hidden: TravelRays.FanRay, val open: TravelRays.FanRay,
 	) {
 		val hiddenTarget: Long = BlockPos.asLong(x, top - 1, row)
 		val openTarget: Long = BlockPos.asLong(x, top - 1, row - 1)
 		val blocked: LongOpenHashSet get() = LongOpenHashSet().apply { add(BlockPos.asLong(x, top, row + 1)) }
 
-		fun goal(radius: Double) = HideonleafGoal(HideonleafGoal.Kind.NEAR, x, top, row, radius)
+		fun goal(radius: Double) = TravelGoal(TravelGoal.Kind.NEAR, x, top, row, radius)
 	}
 
 	private fun ledge(): Ledge {
 		val eyeY = 101.0 + EtherwarpRays.SNEAK_EYE_HEIGHT
-		val pitched = HideonleafRays.FAN.filter { kotlin.math.abs(it.pitch + 41.0f) < 0.01f }
+		val pitched = TravelRays.FAN.filter { kotlin.math.abs(it.pitch + 41.0f) < 0.01f }
 		val hidden = pitched.filter { it.dx > 0.0 && it.dz >= 0.0 }.minBy { it.dz }
 		val open = pitched.filter { it.dx > 0.0 && it.dz < 0.0 }.maxBy { it.dz }
 		val table = WarpBlockInfo(
@@ -685,7 +685,7 @@ class HideonleafRouteSearchTest {
 	}
 
 	/** Failed etherwarp aim checks of the search, from its note ("aims=checks/fails"). */
-	private fun aimFails(plan: HideonleafPlan): Int = Regex("aims=\\d+/(\\d+)").find(plan.note)?.groupValues?.get(1)?.toInt() ?: 0
+	private fun aimFails(plan: TravelPlan): Int = Regex("aims=\\d+/(\\d+)").find(plan.note)?.groupValues?.get(1)?.toInt() ?: 0
 
 	@Test
 	fun `a goal node whose etherwarp fails its aim check does not hide the next one`() {
@@ -696,11 +696,11 @@ class HideonleafRouteSearchTest {
 		val request = request(
 			ledge.goal(1.5), allowAotv = false, blocked = ledge.blocked, cameraYaw = ledge.hidden.yaw, cameraPitch = ledge.hidden.pitch,
 		)
-		val plan = HideonleafPathPlanner.plan(request, ledge.cells)
+		val plan = TravelPlanner.plan(request, ledge.cells)
 		assertTrue(plan.complete, plan.note)
 		assertTrue(plan.note.startsWith("goal "), plan.note)
 		assertTrue(aimFails(plan) >= 1, "no failed aim check: ${plan.note}")
-		assertEquals(listOf(HideonleafStepKind.ETHER to BlockPos.asLong(ledge.x, ledge.top, ledge.row - 1)), plan.steps.map { it.kind to it.to })
+		assertEquals(listOf(TravelStepKind.ETHER to BlockPos.asLong(ledge.x, ledge.top, ledge.row - 1)), plan.steps.map { it.kind to it.to })
 	}
 
 	@Test
@@ -712,13 +712,13 @@ class HideonleafRouteSearchTest {
 		val request = request(
 			ledge.goal(0.5), allowAotv = false, blocked = ledge.blocked, cameraYaw = ledge.open.yaw, cameraPitch = ledge.open.pitch,
 		)
-		val plan = HideonleafPathPlanner.plan(request, ledge.cells)
+		val plan = TravelPlanner.plan(request, ledge.cells)
 		assertTrue(plan.complete, plan.note)
 		assertTrue(aimFails(plan) >= 1, "no failed aim check: ${plan.note}")
 		assertEquals(
 			listOf(
-				HideonleafStepKind.ETHER to BlockPos.asLong(ledge.x, ledge.top, ledge.row - 1),
-				HideonleafStepKind.WALK to BlockPos.asLong(ledge.x, ledge.top, ledge.row),
+				TravelStepKind.ETHER to BlockPos.asLong(ledge.x, ledge.top, ledge.row - 1),
+				TravelStepKind.WALK to BlockPos.asLong(ledge.x, ledge.top, ledge.row),
 			),
 			plan.steps.map { it.kind to it.to },
 		)

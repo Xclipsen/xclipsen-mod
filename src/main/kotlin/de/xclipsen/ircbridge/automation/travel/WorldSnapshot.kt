@@ -1,4 +1,4 @@
-package de.xclipsen.ircbridge.hideonleaf
+package de.xclipsen.ircbridge.automation.travel
 
 import de.xclipsen.ircbridge.automation.LoadedChunks
 import de.xclipsen.ircbridge.automation.WarpBlocks
@@ -19,7 +19,7 @@ import java.util.concurrent.ConcurrentHashMap
  * per-tick budget. The planner thread only reads the published byte arrays; it never touches the client level.
  * Unknown (not yet captured or unloaded) sections read as [WarpBlocks.UNKNOWN].
  */
-internal object HideonleafWorldSnapshot {
+internal object WorldSnapshot {
 	private val EMPTY_SECTION = ShortArray(0)
 	private val sections = ConcurrentHashMap<Long, ShortArray>()
 	/** Chunk column -> identity of the LevelChunk it was captured from; a replaced chunk is captured again. */
@@ -43,7 +43,7 @@ internal object HideonleafWorldSnapshot {
 	val columnCount: Int
 		get() = columns.size
 
-	fun newView(): HideonleafSnapshotView = HideonleafSnapshotView(sections, EMPTY_SECTION, minY, maxY)
+	fun newView(): SnapshotView = SnapshotView(sections, EMPTY_SECTION, minY, maxY)
 
 	/** Client thread: every chunk column within [radius] blocks of ([x], [z]) has been captured. */
 	fun covers(x: Int, z: Int, radius: Int): Boolean {
@@ -222,7 +222,7 @@ internal object HideonleafWorldSnapshot {
  * section evicted from the table and read again may come from a newer capture; section arrays are never changed after
  * they are published, so every read sees a consistent section.
  */
-internal class HideonleafSnapshotView(
+internal class SnapshotView(
 	private val sections: Map<Long, ShortArray>,
 	private val emptySection: ShortArray,
 	private val minY: Int,

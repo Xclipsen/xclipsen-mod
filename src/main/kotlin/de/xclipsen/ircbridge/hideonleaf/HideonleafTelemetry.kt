@@ -6,6 +6,7 @@ import com.mojang.brigadier.context.CommandContext
 import de.xclipsen.ircbridge.HotbarSwapGuard
 import de.xclipsen.ircbridge.LocationTracker
 import de.xclipsen.ircbridge.ServerTickTracker
+import de.xclipsen.ircbridge.automation.travel.Transmission
 import net.fabricmc.fabric.api.client.command.v2.ClientCommands as ClientCommandManager
 import net.fabricmc.fabric.api.client.command.v2.FabricClientCommandSource
 import net.minecraft.client.Minecraft
@@ -205,7 +206,7 @@ internal object HideonleafTelemetry {
 			}
 		} else {
 			eyeY = player.y + EtherwarpRays.STAND_EYE_HEIGHT
-			predicted = HideonleafAotv.predict(
+			predicted = Transmission.predict(
 				cells, player.x, player.y, player.z, EtherwarpRays.STAND_EYE_HEIGHT,
 				direction[0], direction[1], direction[2], aotv.transmissionRange,
 			)

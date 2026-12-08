@@ -1,9 +1,9 @@
-package de.xclipsen.ircbridge.hideonleaf.bench
+package de.xclipsen.ircbridge.automation.travel.bench
 
 import de.xclipsen.ircbridge.automation.HumanRotation
 import de.xclipsen.ircbridge.automation.WarpBlocks
 import de.xclipsen.ircbridge.automation.WarpCells
-import de.xclipsen.ircbridge.hideonleaf.HideonleafWalkModel
+import de.xclipsen.ircbridge.automation.travel.WalkModel
 import it.unimi.dsi.fastutil.longs.LongOpenHashSet
 import net.minecraft.core.BlockPos
 import net.minecraft.util.Mth
@@ -18,7 +18,7 @@ import kotlin.math.sin
 
 /**
  * Coast replay of one walk run: the ground physics tick by tick (forward accelerates along the facing, the feet move,
- * the velocity keeps [HideonleafWalkModel.GROUND_DRAG]), vanilla's sprint (the sprint key, the double tap and the
+ * the velocity keeps [WalkModel.GROUND_DRAG]), vanilla's sprint (the sprint key, the double tap and the
  * stop on release) and crouch (on the shift key of the tick before, at the sneaking speed), the camera on
  * [HumanRotation] at 60 fps with the walk's tracking aim, and the bot's walk rules (`HideonleafBot.tickWalk`: arrival,
  * sprint, braking, the end sneak before an etherwarp) in four versions ([Rules]). Walls, jumps, drops, water and the
@@ -49,7 +49,7 @@ internal class BenchWalkReplay(private val cells: WarpCells, private val speed: 
 		MODEL,
 
 		/**
-		 * [HideonleafWalkModel.forward] and [HideonleafWalkModel.turnReached]: the coast after one more tick of forward stays
+		 * [WalkModel.forward] and [WalkModel.turnReached]: the coast after one more tick of forward stays
 		 * checked; the end sneak stays down once pressed.
 		 */
 		CURRENT,
@@ -167,7 +167,7 @@ internal class BenchWalkReplay(private val cells: WarpCells, private val speed: 
 		val checked = checkedColumns(path, start)
 		val seen = LongOpenHashSet()
 		var turns = 0
-		for (index in path.indices) if (HideonleafWalkModel.turnNormalAt(path, index, start, scratch)) turns++
+		for (index in path.indices) if (WalkModel.turnNormalAt(path, index, start, scratch)) turns++
 		var x = startX
 		var z = startZ
 		var vx = 0.0
@@ -197,20 +197,20 @@ internal class BenchWalkReplay(private val cells: WarpCells, private val speed: 
 		try {
 			while (ticks < MAX_TICKS) {
 				val velocity = hypot(vx, vz)
-				val blocksPerTick = speed * (if (sprinting) HideonleafWalkModel.SPRINT_FACTOR else 1.0) * GROUND_BLOCKS_PER_SPEED
+				val blocksPerTick = speed * (if (sprinting) WalkModel.SPRINT_FACTOR else 1.0) * GROUND_BLOCKS_PER_SPEED
 				while (index < path.size) {
 					val cell = path[index]
 					val horizontal = hypot(BlockPos.getX(cell) + 0.5 - x, BlockPos.getZ(cell) + 0.5 - z)
 					val last = index == path.size - 1
 					// The current rules take the last cell as reached standing anywhere in its column.
-					if (!(rules == Rules.CURRENT && last && HideonleafWalkModel.standingIn(cell, x, z, velocity))) {
-						if (horizontal >= HideonleafWalkModel.arriveRadius(last, velocity, blocksPerTick)) break
+					if (!(rules == Rules.CURRENT && last && WalkModel.standingIn(cell, x, z, velocity))) {
+						if (horizontal >= WalkModel.arriveRadius(last, velocity, blocksPerTick)) break
 						if (rules == Rules.FIX3) {
-							val along = HideonleafWalkModel.turnAlongAt(path, index, start, x, z, scratch)
+							val along = WalkModel.turnAlongAt(path, index, start, x, z, scratch)
 							if (!along.isNaN() && along < -OLD_TURN_LEAD) break
 						}
 						val model = rules == Rules.MODEL || rules == Rules.CURRENT
-						if (model && !HideonleafWalkModel.turnReached(path, index, start, x, z, velocity, scratch)) break
+						if (model && !WalkModel.turnReached(path, index, start, x, z, velocity, scratch)) break
 					}
 					index++
 					best = Double.MAX_VALUE
@@ -235,7 +235,7 @@ internal class BenchWalkReplay(private val cells: WarpCells, private val speed: 
 					HumanRotation.aim(yaw, pitch, targetYaw, walkPitch, now, track = true, slack = HumanRotation.WALK_SLACK)
 				}
 				val yawError = abs(Mth.wrapDegrees(targetYaw - yaw))
-				val sprintKey = horizontal + (path.size - index - 1) > HideonleafWalkModel.SPRINT_REMAINING
+				val sprintKey = horizontal + (path.size - index - 1) > WalkModel.SPRINT_REMAINING
 				// Before the walk fixes the run braked for its end once the feet were within 1.3 × the speed + 0.2 of it.
 				val endBraking = last && horizontal < velocity * OLD_BRAKING_FACTOR + 0.2
 				val turnLimit = if (velocity > 0.5) 30.0f else 50.0f
@@ -252,8 +252,8 @@ internal class BenchWalkReplay(private val cells: WarpCells, private val speed: 
 						sneak = false
 					}
 					Rules.FIX3 -> {
-						val along = HideonleafWalkModel.turnAlongAt(path, index, start, x, z, scratch)
-						val turnBraking = !along.isNaN() && velocity * HideonleafWalkModel.COAST_FACTOR > OLD_TURN_OVERSHOOT - along
+						val along = WalkModel.turnAlongAt(path, index, start, x, z, scratch)
+						val turnBraking = !along.isNaN() && velocity * WalkModel.COAST_FACTOR > OLD_TURN_OVERSHOOT - along
 						forward = yawError < turnLimit && !turnBraking && !endBraking
 						sprintPressed = forward && sprintKey
 						foreseen = sprintPressed || sprinting
@@ -261,13 +261,13 @@ internal class BenchWalkReplay(private val cells: WarpCells, private val speed: 
 					}
 					Rules.MODEL, Rules.CURRENT -> {
 						val current = rules == Rules.CURRENT
-						val doubleTap = current && HideonleafWalkModel.doubleTap(sprintTrigger, forwardDown, shiftDown, sprinting)
+						val doubleTap = current && WalkModel.doubleTap(sprintTrigger, forwardDown, shiftDown, sprinting)
 						val crouch = if (current && shiftDown) SNEAKING_SPEED else 1.0
-						val decision = HideonleafWalkModel.forward(path, index, start, x, z, vx, vz, yaw, speed, sprintKey, sprinting, doubleTap, crouch, scratch)
-						forward = yawError < turnLimit && (decision == HideonleafWalkModel.FREE || decision == HideonleafWalkModel.STEP_ON)
-						sprintPressed = forward && sprintKey && decision != HideonleafWalkModel.STEP_ON
+						val decision = WalkModel.forward(path, index, start, x, z, vx, vz, yaw, speed, sprintKey, sprinting, doubleTap, crouch, scratch)
+						forward = yawError < turnLimit && (decision == WalkModel.FREE || decision == WalkModel.STEP_ON)
+						sprintPressed = forward && sprintKey && decision != WalkModel.STEP_ON
 						foreseen = sprintPressed || sprinting || doubleTap
-						val endHold = etherAfter && last && decision == HideonleafWalkModel.HOLD_END
+						val endHold = etherAfter && last && decision == WalkModel.HOLD_END
 						if (current && endHold) endSneak = true
 						sneak = if (current) endSneak else endHold
 					}
@@ -300,15 +300,15 @@ internal class BenchWalkReplay(private val cells: WarpCells, private val speed: 
 				shiftDown = sneak
 				if (sprinting && !foreseen) unforeseenSprints++
 				if (forward) {
-					val acceleration = HideonleafWalkModel.acceleration(speed, sprinting) * if (crouched) SNEAKING_SPEED else 1.0
+					val acceleration = WalkModel.acceleration(speed, sprinting) * if (crouched) SNEAKING_SPEED else 1.0
 					val radians = Math.toRadians(yaw.toDouble())
 					vx -= sin(radians) * acceleration
 					vz += cos(radians) * acceleration
 				}
 				x += vx
 				z += vz
-				vx *= HideonleafWalkModel.GROUND_DRAG
-				vz *= HideonleafWalkModel.GROUND_DRAG
+				vx *= WalkModel.GROUND_DRAG
+				vz *= WalkModel.GROUND_DRAG
 				ticks++
 				trace?.invoke(
 					"t=$ticks i=$index ${"%.2f".format(x)},${"%.2f".format(z)} v=${"%.3f".format(hypot(vx, vz))} yaw=${"%.1f".format(yaw)} " +
@@ -326,8 +326,8 @@ internal class BenchWalkReplay(private val cells: WarpCells, private val speed: 
 			while (hypot(vx, vz) >= REST_MOTION && rest < MAX_TICKS) {
 				x += vx
 				z += vz
-				vx *= HideonleafWalkModel.GROUND_DRAG
-				vz *= HideonleafWalkModel.GROUND_DRAG
+				vx *= WalkModel.GROUND_DRAG
+				vz *= WalkModel.GROUND_DRAG
 				rest++
 				val entered = enter(checked, seen, x, z)
 				if (entered > 0) trace?.invoke("  UNCHECKED column ${floor(x).toInt()},${floor(z).toInt()} while coasting to rest at ${"%.2f".format(x)},${"%.2f".format(z)}")
@@ -346,7 +346,7 @@ internal class BenchWalkReplay(private val cells: WarpCells, private val speed: 
 	/** Offset off the next leg of the last turn reached (on a walk cell before [index]), or 0 before the first turn. */
 	private fun legOffset(path: List<Long>, index: Int, start: Long, x: Double, z: Double): Double {
 		var turnIndex = index - 1
-		while (turnIndex >= 0 && !HideonleafWalkModel.turnNormalAt(path, turnIndex, start, scratch)) turnIndex--
+		while (turnIndex >= 0 && !WalkModel.turnNormalAt(path, turnIndex, start, scratch)) turnIndex--
 		if (turnIndex < 0) return 0.0
 		val cell = path[turnIndex]
 		return (x - BlockPos.getX(cell) - 0.5) * scratch[0] + (z - BlockPos.getZ(cell) - 0.5) * scratch[1]
@@ -397,7 +397,7 @@ internal class BenchWalkReplay(private val cells: WarpCells, private val speed: 
 		private fun column(x: Int, z: Int): Long = BlockPos.asLong(x, 0, z)
 
 		/**
-		 * The columns the planner checks for a walk over [path] from [start] (HideonleafRouteSearch): the start and the
+		 * The columns the planner checks for a walk over [path] from [start] (RouteSearch): the start and the
 		 * walk cells, the corners a diagonal step passes (cornerHolds), the cell a turn overshoots into (turnHolds) and
 		 * the end's coast cells (comesToRest).
 		 */

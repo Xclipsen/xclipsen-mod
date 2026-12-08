@@ -1,4 +1,4 @@
-package de.xclipsen.ircbridge.hideonleaf
+package de.xclipsen.ircbridge.automation.travel
 
 import de.xclipsen.ircbridge.automation.TransmissionFlags
 import de.xclipsen.ircbridge.automation.WarpBlockInfo
@@ -14,7 +14,7 @@ import kotlin.test.assertTrue
  * The planner with the macro's variation on a synthetic field: plans stay complete, deterministic per seed, about as
  * cheap to search and about as fast to fly as without variation, while the routes differ between searches.
  */
-class HideonleafPlannerVariationTest {
+class PlannerVariationTest {
 	private val air = WarpBlockInfo(WarpBlocks.AIR, TransmissionFlags.PASSABLE, DoubleArray(0))
 	private val stone = WarpBlockInfo(
 		WarpBlocks.SUPPORT or WarpBlocks.CLEARANCE_BLOCK, TransmissionFlags.FULL_CUBE, doubleArrayOf(0.0, 0.0, 0.0, 1.0, 1.0, 1.0),
@@ -33,13 +33,13 @@ class HideonleafPlannerVariationTest {
 	private val goalX = 140
 	private val goalZ = 9
 
-	private fun request(seed: Long, variation: Double) = HideonleafPlanRequest(
+	private fun request(seed: Long, variation: Double) = TravelPlanRequest(
 		1L,
 		BlockPos.asLong(0, 101, 0),
 		0.5,
 		101.0,
 		0.5,
-		HideonleafGoal(HideonleafGoal.Kind.ETHER_ONTO, goalX, 100, goalZ, 0.0),
+		TravelGoal(TravelGoal.Kind.ETHER_ONTO, goalX, 100, goalZ, 0.0),
 		57.0,
 		12.0,
 		allowEther = true,
@@ -51,13 +51,13 @@ class HideonleafPlannerVariationTest {
 		routeVariation = variation,
 	)
 
-	private fun route(plan: HideonleafPlan): List<Long> = plan.steps.flatMap { listOf(it.kind.ordinal.toLong(), it.to, it.target) }
+	private fun route(plan: TravelPlan): List<Long> = plan.steps.flatMap { listOf(it.kind.ordinal.toLong(), it.to, it.target) }
 
 	@Test
 	fun `a search is deterministic for its seed and variation`() {
 		for (variation in doubleArrayOf(0.0, 0.5, 1.0)) {
-			val first = HideonleafPathPlanner.plan(request(77L, variation), field)
-			val second = HideonleafPathPlanner.plan(request(77L, variation), field)
+			val first = TravelPlanner.plan(request(77L, variation), field)
+			val second = TravelPlanner.plan(request(77L, variation), field)
 			assertEquals(route(first), route(second))
 			assertEquals(first.ticks, second.ticks)
 			assertEquals(first.expanded, second.expanded)
@@ -75,7 +75,7 @@ class HideonleafPlannerVariationTest {
 			var ticksSum = 0.0
 			val distinct = HashSet<List<Long>>()
 			for (seed in seeds) {
-				val plan = HideonleafPathPlanner.plan(request(seed, variation), field)
+				val plan = TravelPlanner.plan(request(seed, variation), field)
 				assertTrue(plan.complete, "seed $seed variation $variation: ${plan.note}, ${plan.steps.size} steps")
 				assertTrue(plan.ticks > 0.0)
 				expandedSum += plan.expanded

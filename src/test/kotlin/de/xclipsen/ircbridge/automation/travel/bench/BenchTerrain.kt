@@ -1,9 +1,9 @@
-package de.xclipsen.ircbridge.hideonleaf.bench
+package de.xclipsen.ircbridge.automation.travel.bench
 
 import de.xclipsen.ircbridge.automation.WarpBlockInfo
 import de.xclipsen.ircbridge.automation.WarpBlocks
 import de.xclipsen.ircbridge.automation.WarpCells
-import de.xclipsen.ircbridge.hideonleaf.HideonleafSnapshotView
+import de.xclipsen.ircbridge.automation.travel.SnapshotView
 import net.minecraft.core.BlockPos
 import net.minecraft.core.SectionPos
 import java.io.BufferedInputStream
@@ -16,7 +16,7 @@ import java.util.zip.GZIPInputStream
 /**
  * Galatea terrain from the testmod's terrain dump (`TerrainDump`, written by `scripts/sim-autotest.sh` with
  * `XCLIPSEN_SIM_DUMP_TERRAIN`), classified exactly like the bot's snapshot and read through the bot's own
- * [HideonleafSnapshotView]. Inside the dumped box missing sections are air; outside it, and below the world, cells are
+ * [SnapshotView]. Inside the dumped box missing sections are air; outside it, and below the world, cells are
  * unknown (like unloaded chunks in game).
  */
 internal class BenchTerrain private constructor(
@@ -35,11 +35,11 @@ internal class BenchTerrain private constructor(
 	val sectionCount: Int
 		get() = sections.size
 
-	/** A single-thread view: the bot's [HideonleafSnapshotView] over these sections, counting cell reads. */
+	/** A single-thread view: the bot's [SnapshotView] over these sections, counting cell reads. */
 	fun view(): View = View()
 
 	inner class View : WarpCells {
-		private var view = HideonleafSnapshotView(sections, EMPTY, minY, maxY)
+		private var view = SnapshotView(sections, EMPTY, minY, maxY)
 
 		/** Cell reads since creation or the last [resetReads]. */
 		var reads = 0L
@@ -48,7 +48,7 @@ internal class BenchTerrain private constructor(
 		/** Starts counting from zero with a fresh snapshot view (one per search, like the bot). */
 		fun resetReads() {
 			reads = 0L
-			view = HideonleafSnapshotView(sections, EMPTY, minY, maxY)
+			view = SnapshotView(sections, EMPTY, minY, maxY)
 		}
 
 		override fun info(x: Int, y: Int, z: Int): WarpBlockInfo {

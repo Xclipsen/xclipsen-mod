@@ -1,4 +1,4 @@
-package de.xclipsen.ircbridge.hideonleaf
+package de.xclipsen.ircbridge.automation.travel
 
 import de.xclipsen.ircbridge.automation.WarpBlockInfo
 import de.xclipsen.ircbridge.automation.WarpCells
@@ -27,7 +27,7 @@ import kotlin.math.sign
 import kotlin.math.sqrt
 
 /** Block-based ray models for etherwarp, instant transmission, line of sight and standing checks. */
-internal object HideonleafRays {
+internal object TravelRays {
 	/** [edgeColumns] result: a neighbour column without any known block to stop a fall. */
 	const val VOID_EDGE = -1
 
@@ -76,9 +76,9 @@ internal object HideonleafRays {
 		return "$outcome | $context"
 	}
 
-	/** Standing y after falling from (x, y, z), or null when the fall hits something odd or unknown or in a no-go zone. */
-	fun settle(cells: WarpCells, x: Int, y: Int, z: Int, maxFall: Int = MAX_SETTLE_FALL): Int? {
-		if (HideonleafNoGoZones.contains(x, z)) return null
+	/** Standing y after falling from (x, y, z), or null when the fall hits something odd or unknown or in a [noGo] column. */
+	fun settle(cells: WarpCells, x: Int, y: Int, z: Int, maxFall: Int = MAX_SETTLE_FALL, noGo: NoGoColumns): Int? {
+		if (noGo.contains(x, z)) return null
 		var feetY = y
 		repeat(maxFall + 1) {
 			val feet = cells.flags(x, feetY, z)
@@ -94,9 +94,9 @@ internal object HideonleafRays {
 		return null
 	}
 
-	/** Feet (x, y, z) stand on support with room for the head, outside every [HideonleafNoGoZones] zone. */
-	fun isStandable(cells: WarpCells, x: Int, y: Int, z: Int): Boolean {
-		if (HideonleafNoGoZones.contains(x, z)) return false
+	/** Feet (x, y, z) stand on support with room for the head, outside every [noGo] column. */
+	fun isStandable(cells: WarpCells, x: Int, y: Int, z: Int, noGo: NoGoColumns): Boolean {
+		if (noGo.contains(x, z)) return false
 		val feet = cells.flags(x, y, z)
 		val head = cells.flags(x, y + 1, z)
 		val below = cells.flags(x, y - 1, z)

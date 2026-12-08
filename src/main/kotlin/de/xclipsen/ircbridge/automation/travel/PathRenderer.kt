@@ -1,4 +1,4 @@
-package de.xclipsen.ircbridge.hideonleaf
+package de.xclipsen.ircbridge.automation.travel
 
 import de.xclipsen.ircbridge.automation.EtherwarpRays
 import de.xclipsen.ircbridge.XclipsenGeometryBuffers
@@ -10,13 +10,13 @@ import net.minecraft.core.BlockPos
 import net.minecraft.world.phys.AABB
 
 /** Draws the current plan; geometry is built once per plan so the frame callback only replays floats. */
-internal object HideonleafPathRenderer {
+internal object PathRenderer {
 	private val geometryBuffers = XclipsenGeometryBuffers()
 	/** x0, y0, z0, x1, y1, z1, kind per segment. */
 	private var segments = FloatArray(0)
 	private var targetBoxes: List<AABB> = emptyList()
 
-	fun setPlan(startX: Double, startY: Double, startZ: Double, steps: List<HideonleafStep>) {
+	fun setPlan(startX: Double, startY: Double, startZ: Double, steps: List<TravelStep>) {
 		val values = FloatArray(steps.size * 7)
 		var previousX = startX
 		var previousY = startY + LINE_OFFSET
@@ -34,7 +34,7 @@ internal object HideonleafPathRenderer {
 			values[offset + 4] = y.toFloat()
 			values[offset + 5] = z.toFloat()
 			values[offset + 6] = step.kind.ordinal.toFloat()
-			if (step.kind == HideonleafStepKind.ETHER && step.target != EtherwarpRays.NONE) boxes += AABB(BlockPos.of(step.target)).inflate(0.002)
+			if (step.kind == TravelStepKind.ETHER && step.target != EtherwarpRays.NONE) boxes += AABB(BlockPos.of(step.target)).inflate(0.002)
 			previousX = x
 			previousY = y
 			previousZ = z
@@ -78,7 +78,7 @@ internal object HideonleafPathRenderer {
 			)
 			offset += 7
 		}
-		val ether = KIND_COLORS[HideonleafStepKind.ETHER.ordinal]
+		val ether = KIND_COLORS[TravelStepKind.ETHER.ordinal]
 		for (box in targetBoxes) {
 			XclipsenWorldRenderUtils.drawBox(entry, consumer, box, ether[0], ether[1], ether[2], LINE_ALPHA, LINE_WIDTH)
 		}

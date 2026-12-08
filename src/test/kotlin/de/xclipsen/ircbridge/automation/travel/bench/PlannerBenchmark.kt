@@ -1,8 +1,8 @@
-package de.xclipsen.ircbridge.hideonleaf.bench
+package de.xclipsen.ircbridge.automation.travel.bench
 
 import de.xclipsen.ircbridge.automation.EtherwarpRays
-import de.xclipsen.ircbridge.hideonleaf.HideonleafPathPlanner
-import de.xclipsen.ircbridge.hideonleaf.HideonleafStepKind
+import de.xclipsen.ircbridge.automation.travel.TravelPlanner
+import de.xclipsen.ircbridge.automation.travel.TravelStepKind
 import org.junit.jupiter.api.Assumptions.assumeTrue
 import org.junit.jupiter.api.Tag
 import net.minecraft.core.BlockPos
@@ -25,7 +25,7 @@ class PlannerBenchmark {
 	/** A planner and how the bot's request is adapted for it. */
 	internal class BenchConfig(val name: String, val planner: BenchPlanner, val adapt: (BenchExecutor) -> BenchRequestFactory = { it.botRequest })
 
-	private val current = BenchPlanner { request, cells -> HideonleafPathPlanner.plan(request, cells) }
+	private val current = BenchPlanner { request, cells -> TravelPlanner.plan(request, cells) }
 	private val legacy = BenchPlanner { request, cells -> LegacyPathPlanner.plan(request, cells) }
 
 	private val configs: List<BenchConfig> = listOf(
@@ -131,7 +131,7 @@ class PlannerBenchmark {
 				for (step in plan.steps) {
 					val to = "${BlockPos.getX(step.to)},${BlockPos.getY(step.to)},${BlockPos.getZ(step.to)}"
 					println(
-						"    ${step.kind} -> $to" + if (step.kind == HideonleafStepKind.WALK) "" else
+						"    ${step.kind} -> $to" + if (step.kind == TravelStepKind.WALK) "" else
 							" rot ${BenchReport.f(step.yaw.toDouble())}/${BenchReport.f(step.pitch.toDouble())}" +
 								if (step.target != EtherwarpRays.NONE) " target ${BlockPos.getX(step.target)},${BlockPos.getY(step.target)},${BlockPos.getZ(step.target)}" else "",
 					)

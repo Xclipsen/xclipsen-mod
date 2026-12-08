@@ -1,4 +1,4 @@
-package de.xclipsen.ircbridge.hideonleaf
+package de.xclipsen.ircbridge.automation.travel
 
 import it.unimi.dsi.fastutil.longs.Long2DoubleOpenHashMap
 import it.unimi.dsi.fastutil.longs.Long2IntOpenHashMap
@@ -7,7 +7,7 @@ import it.unimi.dsi.fastutil.longs.LongArrayList
 import it.unimi.dsi.fastutil.longs.LongOpenHashSet
 
 /**
- * Storage of [HideonleafRouteSearch] kept from one search to the next on the same thread ([HideonleafPathPlanner]
+ * Storage of [RouteSearch] kept from one search to the next on the same thread ([TravelPlanner]
  * keeps one per planning thread): node arrays, the open-list heap, the per-search hash sets and scratch buffers. A
  * search takes it over in [begin], grows it through [growNodes] and [growHeap] and hands it back in [end], so a plan
  * allocates little more than its steps. A search that grew it past [RETAIN_NODES] (or its share for the sets) cuts it
@@ -15,7 +15,7 @@ import it.unimi.dsi.fastutil.longs.LongOpenHashSet
  *
  * Not thread-safe: one arena per thread, one search at a time (checked).
  */
-internal class HideonleafSearchArena {
+internal class SearchArena {
 	// Node arrays: every field of a node is written when the node is added, so nothing needs clearing between searches.
 	var pos = LongArray(INITIAL_NODES)
 		private set
@@ -86,15 +86,15 @@ internal class HideonleafSearchArena {
 		private set
 
 	// The search's transmission fan (filled per search from its route seed).
-	val aotvFanYaw = FloatArray(HideonleafRouteSearch.AOTV_FAN_RAYS)
-	val aotvFanPitch = FloatArray(HideonleafRouteSearch.AOTV_FAN_RAYS)
-	val aotvFanDir = DoubleArray(HideonleafRouteSearch.AOTV_FAN_RAYS * 3)
+	val aotvFanYaw = FloatArray(RouteSearch.AOTV_FAN_RAYS)
+	val aotvFanPitch = FloatArray(RouteSearch.AOTV_FAN_RAYS)
+	val aotvFanDir = DoubleArray(RouteSearch.AOTV_FAN_RAYS * 3)
 
 	private var inUse = false
 
 	/** Takes the arena over for a search: clears the sets and maps; fails if another search still holds it. */
 	fun begin() {
-		check(!inUse) { "Hideonleaf search arena already in use" }
+		check(!inUse) { "Travel search arena already in use" }
 		inUse = true
 		restIndex.clear()
 		movingIndex.clear()

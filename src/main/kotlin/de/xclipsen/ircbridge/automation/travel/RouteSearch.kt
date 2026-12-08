@@ -1,4 +1,4 @@
-package de.xclipsen.ircbridge.hideonleaf
+package de.xclipsen.ircbridge.automation.travel
 
 import de.xclipsen.ircbridge.automation.EtherwarpRays
 import de.xclipsen.ircbridge.automation.WarpBlocks.CLEARANCE_BLOCK
@@ -10,21 +10,21 @@ import de.xclipsen.ircbridge.automation.WarpBlocks.SUPPORT
 import de.xclipsen.ircbridge.automation.WarpBlocks.UNKNOWN
 import de.xclipsen.ircbridge.automation.WarpBlocks.WATER
 import de.xclipsen.ircbridge.automation.WarpCells
-import de.xclipsen.ircbridge.hideonleaf.HideonleafTiming.AOTV_CLICK
-import de.xclipsen.ircbridge.hideonleaf.HideonleafTiming.CORRECTION
-import de.xclipsen.ircbridge.hideonleaf.HideonleafTiming.DROP_PER_BLOCK
-import de.xclipsen.ircbridge.hideonleaf.HideonleafTiming.ETHER_CLICK
-import de.xclipsen.ircbridge.hideonleaf.HideonleafTiming.GROUND
-import de.xclipsen.ircbridge.hideonleaf.HideonleafTiming.JUMP
-import de.xclipsen.ircbridge.hideonleaf.HideonleafTiming.PRETURN_OVERLAP
-import de.xclipsen.ircbridge.hideonleaf.HideonleafTiming.SNEAK
-import de.xclipsen.ircbridge.hideonleaf.HideonleafTiming.TELEPORT_LATENCY
-import de.xclipsen.ircbridge.hideonleaf.HideonleafTiming.WALK_REST
-import de.xclipsen.ircbridge.hideonleaf.HideonleafTiming.WALK_START
-import de.xclipsen.ircbridge.hideonleaf.HideonleafTiming.WALK_TURN_LIMIT
-import de.xclipsen.ircbridge.hideonleaf.HideonleafTiming.WALK_TURN_SHARE
-import de.xclipsen.ircbridge.hideonleaf.HideonleafTiming.SNAG_WALK
-import de.xclipsen.ircbridge.hideonleaf.HideonleafTiming.WATER_FACTOR
+import de.xclipsen.ircbridge.automation.travel.TravelTiming.AOTV_CLICK
+import de.xclipsen.ircbridge.automation.travel.TravelTiming.CORRECTION
+import de.xclipsen.ircbridge.automation.travel.TravelTiming.DROP_PER_BLOCK
+import de.xclipsen.ircbridge.automation.travel.TravelTiming.ETHER_CLICK
+import de.xclipsen.ircbridge.automation.travel.TravelTiming.GROUND
+import de.xclipsen.ircbridge.automation.travel.TravelTiming.JUMP
+import de.xclipsen.ircbridge.automation.travel.TravelTiming.PRETURN_OVERLAP
+import de.xclipsen.ircbridge.automation.travel.TravelTiming.SNEAK
+import de.xclipsen.ircbridge.automation.travel.TravelTiming.TELEPORT_LATENCY
+import de.xclipsen.ircbridge.automation.travel.TravelTiming.WALK_REST
+import de.xclipsen.ircbridge.automation.travel.TravelTiming.WALK_START
+import de.xclipsen.ircbridge.automation.travel.TravelTiming.WALK_TURN_LIMIT
+import de.xclipsen.ircbridge.automation.travel.TravelTiming.WALK_TURN_SHARE
+import de.xclipsen.ircbridge.automation.travel.TravelTiming.SNAG_WALK
+import de.xclipsen.ircbridge.automation.travel.TravelTiming.WATER_FACTOR
 import it.unimi.dsi.fastutil.ints.IntArrays
 import it.unimi.dsi.fastutil.longs.Long2DoubleOpenHashMap
 import net.minecraft.core.BlockPos
@@ -35,9 +35,9 @@ import kotlin.math.min
 import kotlin.math.sqrt
 
 /**
- * One planner search (see [HideonleafPathPlanner]; docs/hideonleaf-planner.md). A* over standing cells in two modes:
+ * One planner search (see [TravelPlanner]; docs/travel-planner.md). A* over standing cells in two modes:
  * at rest (the start, teleport landings) and moving (reached by walking, the feet still coasting). Edges are walks,
- * etherwarps and instant transmissions, priced in ticks by [HideonleafTiming] the way the bot executes them: a hop's
+ * etherwarps and instant transmissions, priced in ticks by [TravelTiming] the way the bot executes them: a hop's
  * aim waits for the camera turn from the rotation the node was reached with (pre-turned during the previous teleport,
  * or the walk direction), a walk run pays its start-up and its coast to rest, a transmission its fall.
  *
@@ -50,20 +50,20 @@ import kotlin.math.sqrt
  *
  * Single-threaded; all state lives in primitive arrays and fastutil maps, so the hot loops do not allocate.
  */
-internal class HideonleafRouteSearch(
-	private val request: HideonleafPlanRequest,
+internal class RouteSearch(
+	private val request: TravelPlanRequest,
 	private val cells: WarpCells,
 	private val startedAt: Long,
 	/** Reused storage; [run] takes it over for the search (one search at a time per arena). */
-	private val arena: HideonleafSearchArena = HideonleafSearchArena(),
+	private val arena: SearchArena = SearchArena(),
 ) {
 	private val goal = request.goal
 	private val blocked = request.blocked
 
 	/** Collision a coasting body steps onto without a jump: a full block with the Autostep Talisman. */
-	private val stepHeight = if (request.autostep) HideonleafAutostep.AUTOSTEP_HEIGHT else STEP_HEIGHT
+	private val stepHeight = if (request.autostep) Autostep.AUTOSTEP_HEIGHT else STEP_HEIGHT
 	private val banned = request.bannedEdges
-	private val etherOnto = goal.kind == HideonleafGoal.Kind.ETHER_ONTO
+	private val etherOnto = goal.kind == TravelGoal.Kind.ETHER_ONTO
 	private val goalTarget = if (etherOnto) BlockPos.asLong(goal.x, goal.y, goal.z) else EtherwarpRays.NONE
 	private val goalCell = if (etherOnto) EtherwarpRays.etherwarpLanding(cells, goalTarget) else EtherwarpRays.NONE
 	private val goalCenterX = goal.x + 0.5
@@ -72,24 +72,25 @@ internal class HideonleafRouteSearch(
 	private val allowAotv = request.allowAotv
 	private val weight = request.heuristicWeight
 
-	/** Route noise share of this search ([routeNoise]) and the part of it the macro's variation adds. */
-	private val noiseShare = HideonleafVariation.routeNoiseShare(request.routeVariation)
-	private val variationNoiseShare = HideonleafVariation.variationNoiseShare(request.routeVariation)
+	/** Route noise share of this search ([routeNoise]) and the part of it the host's variation adds. */
+	private val noiseShare = RouteNoise.routeNoiseShare(request.routeVariation)
+	private val variationNoiseShare = RouteNoise.variationNoiseShare(request.routeVariation)
+	private val noGo = request.noGo
 
 	private val walkPerBlock = request.walkTicksPerBlock
-	private val etherMana = request.etherwarpManaCost * HideonleafPlanRequest.MANA_TICKS
+	private val etherMana = request.etherwarpManaCost * TravelPlanRequest.MANA_TICKS
 	private val manaAware = request.manaAware
 	private val manaCap = if (request.maxMana > 0) request.maxMana.toDouble() else Double.MAX_VALUE
-	private val aotvMana = request.transmissionManaCost * HideonleafPlanRequest.MANA_TICKS
+	private val aotvMana = request.transmissionManaCost * TravelPlanRequest.MANA_TICKS
 
 	/** The final etherwarp onto the goal at its cheapest: click, teleport, flat mana price (the pre-turn hides the aim). */
 	private val finalShot = ETHER_CLICK + TELEPORT_LATENCY + GROUND + etherMana
 
 	private val cameraKnown = !request.cameraYaw.isNaN() && !request.cameraPitch.isNaN()
-	/** Camera turns take 1 / look speed as long ([HideonleafPlanRequest.lookSpeed] time-scales the whole turn). */
+	/** Camera turns take 1 / look speed as long ([TravelPlanRequest.lookSpeed] time-scales the whole turn). */
 	private val turnScale = 1.0 / request.lookSpeed
 	private val correction = CORRECTION * turnScale
-	private val unknownTurn = turn(HideonleafTiming.UNKNOWN_TURN_DEGREES)
+	private val unknownTurn = turn(TravelTiming.UNKNOWN_TURN_DEGREES)
 
 	/**
 	 * Heuristic ticks per block of remaining distance ([hopBound]): the cheapest hop over its farthest feet-to-feet
@@ -168,7 +169,7 @@ internal class HideonleafRouteSearch(
 	private val aotvFanned = arena.aotvFanned
 	private var skippedFans = 0
 
-	/** Teleport edges that failed verification in this search (see [HideonleafPathPlanner.edgeKey]). */
+	/** Teleport edges that failed verification in this search (see [TravelPlanner.edgeKey]). */
 	private val failedEdges = arena.failedEdges
 
 	/** This search's instant-transmission fan (yaw phase and pitch nudge from the route seed); filled in [run]. */
@@ -197,7 +198,7 @@ internal class HideonleafRouteSearch(
 	private var note = ""
 
 	/** Runs the search once; the arena is this search's until it returns. */
-	fun run(): HideonleafPlan {
+	fun run(): TravelPlan {
 		arena.begin()
 		try {
 			bindNodes()
@@ -238,7 +239,7 @@ internal class HideonleafRouteSearch(
 		}
 	}
 
-	private fun search(): HideonleafPlan {
+	private fun search(): TravelPlan {
 		// A direct shot from the exact start eye needs no search at all.
 		if (etherOnto && allowEther && !isBanned(request.start, goalTarget) &&
 			EtherwarpRays.aimAtInto(
@@ -248,7 +249,7 @@ internal class HideonleafRouteSearch(
 			note = "direct"
 			val ticks = startAimDelay(aim[0], aim[1], ether = true) + finalShot
 			return finish(
-				listOf(HideonleafStep(HideonleafStepKind.ETHER, goalCell, goalTarget, aim[0], aim[1])), true, request.etherwarpManaCost, 0.0, ticks,
+				listOf(TravelStep(TravelStepKind.ETHER, goalCell, goalTarget, aim[0], aim[1])), true, request.etherwarpManaCost, 0.0, ticks,
 			)
 		}
 		if (etherOnto && allowEther) findVantages()
@@ -317,8 +318,8 @@ internal class HideonleafRouteSearch(
 	/** Whether a partial plan to [node] gets at least [MIN_PARTIAL_GAIN] blocks closer to the goal. */
 	private fun gains(node: Int): Boolean = goalDistance(pos[node]) < goalDistance(pos[0]) - MIN_PARTIAL_GAIN
 
-	private fun finish(steps: List<HideonleafStep>, complete: Boolean, manaSpent: Int, manaSurcharge: Double, ticks: Double): HideonleafPlan =
-		HideonleafPlan(
+	private fun finish(steps: List<TravelStep>, complete: Boolean, manaSpent: Int, manaSurcharge: Double, ticks: Double): TravelPlan =
+		TravelPlan(
 			request.id, steps, complete, expanded, (System.nanoTime() - startedAt) / 1_000_000L, vantageCells.size, vantageMs,
 			if (note == "direct" || note == "none") note else
 				"$note stages=${stageCounts.joinToString("/")} moving=$movingExpansions skipped=$skippedFans nodes=$count " +
@@ -345,7 +346,7 @@ internal class HideonleafRouteSearch(
 		val z = BlockPos.getZ(cell)
 		val isStart = node == 0
 		val originX = if (isStart) request.startX else x + 0.5
-		val originY = if (isStart) request.startY else HideonleafRays.feetY(cells, x, y, z)
+		val originY = if (isStart) request.startY else TravelRays.feetY(cells, x, y, z)
 		val originZ = if (isStart) request.startZ else z + 0.5
 		landings.clear()
 		when (current) {
@@ -360,7 +361,7 @@ internal class HideonleafRouteSearch(
 				if (moving[node]) expandEtherAimed(node, originX, originY, originZ)
 				if (isStart || !covered(etherFanned, node, x, y, z)) {
 					markFanned(etherFanned, node, cell)
-					expandEtherFan(node, originX, originY, originZ, if (isStart) HideonleafRays.FAN else HideonleafRays.COARSE_FAN)
+					expandEtherFan(node, originX, originY, originZ, if (isStart) TravelRays.FAN else TravelRays.COARSE_FAN)
 				} else {
 					skippedFans++
 				}
@@ -386,9 +387,9 @@ internal class HideonleafRouteSearch(
 	private fun aimDelay(node: Int, aimYaw: Float, aimPitch: Float, ether: Boolean, final: Boolean): Double {
 		val delay = when {
 			node == 0 -> return startAimDelay(aimYaw, aimPitch, ether)
-			moving[node] -> max(WALK_REST, turn(HideonleafTiming.yawAngle(yaw[node], aimYaw)))
+			moving[node] -> max(WALK_REST, turn(TravelTiming.yawAngle(yaw[node], aimYaw)))
 			else -> {
-				val left = turn(HideonleafTiming.angle(yaw[node], pitch[node], aimYaw, aimPitch)) - PRETURN_OVERLAP
+				val left = turn(TravelTiming.angle(yaw[node], pitch[node], aimYaw, aimPitch)) - PRETURN_OVERLAP
 				if (final) max(0.0, left) else max(correction, left)
 			}
 		}
@@ -396,11 +397,11 @@ internal class HideonleafRouteSearch(
 	}
 
 	/** Ticks until a precise camera turn of [degrees] has settled at this search's look speed. */
-	private fun turn(degrees: Double): Double = HideonleafTiming.turnTicks(degrees) * turnScale
+	private fun turn(degrees: Double): Double = TravelTiming.turnTicks(degrees) * turnScale
 
 	private fun startAimDelay(aimYaw: Float, aimPitch: Float, ether: Boolean): Double {
 		val turn = if (cameraKnown) {
-			turn(HideonleafTiming.angle(request.cameraYaw, request.cameraPitch, aimYaw, aimPitch))
+			turn(TravelTiming.angle(request.cameraYaw, request.cameraPitch, aimYaw, aimPitch))
 		} else {
 			unknownTurn
 		}
@@ -411,7 +412,7 @@ internal class HideonleafRouteSearch(
 	 * Extra ticks for spending [manaCost] after [node] on top of the flat price already in the edge cost: the real wait
 	 * when the path has not got that much mana by then (the start's mana plus the regeneration during the path's ticks,
 	 * minus what it spent), and every point it takes out of the reserve kept for the escape priced like waiting for it
-	 * ([HideonleafPlanRequest.manaReserve]). Above the reserve mana is only the flat price: between fights the bot
+	 * ([TravelPlanRequest.manaReserve]). Above the reserve mana is only the flat price: between fights the bot
 	 * regenerates more than it spends, so a route that keeps mana it would not have waited for is not faster.
 	 */
 	private fun manaSurcharge(node: Int, manaCost: Int): Double {
@@ -433,29 +434,29 @@ internal class HideonleafRouteSearch(
 
 	/**
 	 * Small positive per-landing noise on teleport costs: near-equal routes alternate between searches, more so with
-	 * the macro's variation ([HideonleafVariation.routeNoise], deterministic per search seed and landing cell).
+	 * the host's variation ([RouteNoise.routeNoise], deterministic per search seed and landing cell).
 	 */
-	private fun routeNoise(cell: Long, base: Double): Double = HideonleafVariation.routeNoise(cell, request.routeSeed, base, noiseShare)
+	private fun routeNoise(cell: Long, base: Double): Double = RouteNoise.routeNoise(cell, request.routeSeed, base, noiseShare)
 
 	/** Ticks the variation's share of [routeNoise] added along [steps]: no travel time, so the plan's cost leaves it out. */
-	private fun variationNoise(steps: List<HideonleafStep>): Double {
+	private fun variationNoise(steps: List<TravelStep>): Double {
 		if (variationNoiseShare == 0.0) return 0.0
 		var total = 0.0
 		for (step in steps) {
 			// Every transmission and every etherwarp except the goal shot carries the noise of its landing cell.
 			val base = when {
-				step.kind == HideonleafStepKind.AOTV -> request.transmissionCost
-				step.kind == HideonleafStepKind.ETHER && step.target != goalTarget -> request.etherwarpCost
+				step.kind == TravelStepKind.AOTV -> request.transmissionCost
+				step.kind == TravelStepKind.ETHER && step.target != goalTarget -> request.etherwarpCost
 				else -> continue
 			}
-			total += HideonleafVariation.routeNoise(step.to, request.routeSeed, base, variationNoiseShare)
+			total += RouteNoise.routeNoise(step.to, request.routeSeed, base, variationNoiseShare)
 		}
 		return total
 	}
 
 	private fun isBanned(from: Long, to: Long): Boolean {
 		if (banned.isEmpty() && failedEdges.isEmpty()) return false
-		val key = HideonleafPathPlanner.edgeKey(from, to)
+		val key = TravelPlanner.edgeKey(from, to)
 		return banned.contains(key) || failedEdges.contains(key)
 	}
 
@@ -501,7 +502,7 @@ internal class HideonleafRouteSearch(
 					if (!seen.add(cell) || cell == goalCell || !standable(bx, feetCellY, bz) || !dry(bx, feetCellY, bz)) continue
 					if (isBanned(cell, goalTarget)) continue
 					candidates.add(cell)
-					candidateFeet.put(cell, HideonleafRays.feetY(cells, bx, feetCellY, bz))
+					candidateFeet.put(cell, TravelRays.feetY(cells, bx, feetCellY, bz))
 				}
 			}
 			if (candidates.size >= MAX_VANTAGE_CANDIDATES) break
@@ -554,7 +555,7 @@ internal class HideonleafRouteSearch(
 			eyeZ = request.startZ
 		} else {
 			eyeX = BlockPos.getX(fromCell) + 0.5
-			eyeY = HideonleafRays.feetY(cells, fromCell) + EtherwarpRays.SNEAK_EYE_HEIGHT
+			eyeY = TravelRays.feetY(cells, fromCell) + EtherwarpRays.SNEAK_EYE_HEIGHT
 			eyeZ = BlockPos.getZ(fromCell) + 0.5
 		}
 		if (EtherwarpRays.aimAtInto(cells, eyeX, eyeY, eyeZ, target[node], request.etherRange, 0L, aim, look)) {
@@ -564,7 +565,7 @@ internal class HideonleafRouteSearch(
 			return true
 		}
 		verifyFails++
-		failedEdges.add(HideonleafPathPlanner.edgeKey(fromCell, target[node]))
+		failedEdges.add(TravelPlanner.edgeKey(fromCell, target[node]))
 		g[node] = Double.MAX_VALUE
 		parent[node] = -1
 		if (best == node) best = 0
@@ -584,16 +585,16 @@ internal class HideonleafRouteSearch(
 		return true
 	}
 
-	private fun reconstruct(end: Int): List<HideonleafStep> {
-		val steps = ArrayList<HideonleafStep>()
+	private fun reconstruct(end: Int): List<TravelStep> {
+		val steps = ArrayList<TravelStep>()
 		var cursor = end
 		while (parent[cursor] >= 0 && steps.size < count) {
 			val stepKind = STEP_KINDS[kind[cursor].toInt()]
-			steps += HideonleafStep(
+			steps += TravelStep(
 				stepKind, pos[cursor], target[cursor],
-				if (stepKind == HideonleafStepKind.WALK) 0.0f else yaw[cursor],
-				if (stepKind == HideonleafStepKind.WALK) 0.0f else pitch[cursor],
-				if (stepKind == HideonleafStepKind.AOTV) doubleArrayOf(landX[cursor], landY[cursor], landZ[cursor]) else null,
+				if (stepKind == TravelStepKind.WALK) 0.0f else yaw[cursor],
+				if (stepKind == TravelStepKind.WALK) 0.0f else pitch[cursor],
+				if (stepKind == TravelStepKind.AOTV) doubleArrayOf(landX[cursor], landY[cursor], landZ[cursor]) else null,
 			)
 			cursor = parent[cursor]
 		}
@@ -605,7 +606,7 @@ internal class HideonleafRouteSearch(
 
 	/**
 	 * The final hop: a cheap distance check, then the same face-point aim the bot uses before clicking. The goal cell
-	 * is a shulker and therefore in [blocked]; this is the only edge that may land there. A robust aim (the bot's
+	 * may be an occupied cell in [blocked] (a mob standing on the goal block); this is the only edge that may land there. A robust aim (the bot's
 	 * direct check accepts it) is pre-turned to during the previous teleport and needs no re-settle.
 	 */
 	private fun tryGoalShot(node: Int, originX: Double, originY: Double, originZ: Double) {
@@ -641,7 +642,7 @@ internal class HideonleafRouteSearch(
 	}
 
 	private fun expandWalk(node: Int, x: Int, y: Int, z: Int, originX: Double, originZ: Double) {
-		val swimCapped = cells.flags(x, y, z) and WATER != 0 && HideonleafRays.swimCapped(cells, x, y, z)
+		val swimCapped = cells.flags(x, y, z) and WATER != 0 && TravelRays.swimCapped(cells, x, y, z)
 		for (direction in DIRECTIONS) {
 			val nx = x + direction[0]
 			val nz = z + direction[1]
@@ -680,7 +681,7 @@ internal class HideonleafRouteSearch(
 	 */
 	private fun walkEdge(node: Int, nx: Int, ny: Int, nz: Int, fromY: Int, originX: Double, originZ: Double, stepUp: Boolean = false) {
 		if (!turnHolds(node, nx, nz)) return
-		// A walked cell whose walk stalled there twice in the bot (see HideonleafWalkStalls) is banned like a teleport edge.
+		// A walked cell whose walk stalled there twice in the bot (see WalkStalls) is banned like a teleport edge.
 		if (isBanned(pos[node], BlockPos.asLong(nx, ny, nz))) return
 		val dx = nx + 0.5 - originX
 		val dz = nz + 0.5 - originZ
@@ -688,14 +689,14 @@ internal class HideonleafRouteSearch(
 		val water = cells.flags(nx, fromY, nz) and WATER != 0
 		var cost = length * walkPerBlock * (if (water) WATER_FACTOR else 1.0)
 		// Through or into sugar cane, tall plants or vines only when no way around is shorter by a few cells.
-		if (HideonleafRays.isSnagged(cells, nx, ny, nz)) cost += SNAG_WALK
-		cost += if (ny > fromY) (if (stepUp) HideonleafAutostep.STEP_UP_TICKS else (ny - fromY) * JUMP) else (fromY - ny) * DROP_PER_BLOCK
+		if (TravelRays.isSnagged(cells, nx, ny, nz)) cost += SNAG_WALK
+		cost += if (ny > fromY) (if (stepUp) Autostep.STEP_UP_TICKS else (ny - fromY) * JUMP) else (fromY - ny) * DROP_PER_BLOCK
 		val walkYaw = EtherwarpRays.yawOf(dx, dz)
 		if (!moving[node]) {
 			cost += WALK_START
 			val cameraYaw = if (node == 0) (if (cameraKnown) request.cameraYaw else Float.NaN) else yaw[node]
 			if (!cameraYaw.isNaN()) {
-				val turn = HideonleafTiming.yawAngle(cameraYaw, walkYaw)
+				val turn = TravelTiming.yawAngle(cameraYaw, walkYaw)
 				if (turn > WALK_TURN_LIMIT) cost += turn(turn) * WALK_TURN_SHARE
 			}
 		}
@@ -703,13 +704,13 @@ internal class HideonleafRouteSearch(
 	}
 
 	/**
-	 * Whether the walk up from [node] at (x, y, z) into (nx, y + 1, nz) is an autostep ([HideonleafAutostep.plannedStepUp]):
+	 * Whether the walk up from [node] at (x, y, z) into (nx, y + 1, nz) is an autostep ([Autostep.plannedStepUp]):
 	 * the rise between the two standing heights (slabs, snow and carpets included) is at most a full block.
 	 */
 	private fun autostepUp(node: Int, x: Int, y: Int, z: Int, nx: Int, nz: Int): Boolean {
 		if (!request.autostep) return false
-		val rise = HideonleafRays.feetY(cells, nx, y + 1, nz) - HideonleafRays.feetY(cells, x, y, z)
-		return HideonleafAutostep.plannedStepUp(true, rise, dry(x, y, z), kind[node] == ETHER_KIND)
+		val rise = TravelRays.feetY(cells, nx, y + 1, nz) - TravelRays.feetY(cells, x, y, z)
+		return Autostep.plannedStepUp(true, rise, dry(x, y, z), kind[node] == ETHER_KIND)
 	}
 
 	/**
@@ -751,7 +752,7 @@ internal class HideonleafRouteSearch(
 	}
 
 	/**
-	 * Whether coasting feet that reach (x, y, z) stay up: a wall or a shulker stops them, a low block with a full floor
+	 * Whether coasting feet that reach (x, y, z) stay up: a wall or a [blocked] cell stops them, a low block with a full floor
 	 * (a slab, snow layers, a stair from its low side) is stepped onto and holds them, or dry ground at most one block
 	 * lower catches them (in water they would float on). Nothing harmful may be there: fire or a berry bush is no wall
 	 * but walked into. An unknown cell counts as an edge.
@@ -767,11 +768,11 @@ internal class HideonleafRouteSearch(
 		if (feet and PASSABLE == 0) {
 			// Too high to step onto (or a stair, whose high half is), or a floor the body steps onto: either holds. A
 			// small low block (a pot, a candle) is stepped over or passed: only the ground under it holds the feet.
-			if (info.top > stepHeight || HideonleafRays.hasFullFloor(info)) return true
+			if (info.top > stepHeight || TravelRays.hasFullFloor(info)) return true
 			return cells.flags(x, y - 1, z) and SUPPORT != 0 && dry(x, y, z)
 		}
-		return (HideonleafRays.isStandable(cells, x, y, z) && dry(x, y, z)) ||
-			(HideonleafRays.isStandable(cells, x, y - 1, z) && dry(x, y - 1, z))
+		return (TravelRays.isStandable(cells, x, y, z, noGo) && dry(x, y, z)) ||
+			(TravelRays.isStandable(cells, x, y - 1, z, noGo) && dry(x, y - 1, z))
 	}
 
 	/**
@@ -827,7 +828,7 @@ internal class HideonleafRouteSearch(
 		}
 	}
 
-	private fun expandEtherFan(node: Int, originX: Double, originY: Double, originZ: Double, fan: List<HideonleafRays.FanRay>) {
+	private fun expandEtherFan(node: Int, originX: Double, originY: Double, originZ: Double, fan: List<TravelRays.FanRay>) {
 		val eyeY = originY + EtherwarpRays.SNEAK_EYE_HEIGHT
 		val goalDx = goalCenterX - originX
 		val goalDz = goalCenterZ - originZ
@@ -935,7 +936,7 @@ internal class HideonleafRouteSearch(
 
 	/**
 	 * Landing cell of an etherwarp onto [hit], or NONE when the bot would not stand there safely: no support (tall
-	 * blocks drop the player), water at feet or head (swimming stalls the next aim), shulkers, or the goal cell.
+	 * blocks drop the player), water at feet or head (swimming stalls the next aim), [blocked] cells, or the goal cell.
 	 */
 	private fun safeLanding(hit: Long): Long {
 		val cached = landingCache.get(hit)
@@ -972,7 +973,7 @@ internal class HideonleafRouteSearch(
 				val horizontal = sqrt(dx * dx + dz * dz)
 				if (horizontal > 1.0E-6 && (dx * gx + dz * gz) / horizontal < minDot) continue
 			}
-			if (!HideonleafAotv.predictInto(cells, originX, originY, originZ, EtherwarpRays.STAND_EYE_HEIGHT, dx, dy, dz, request.aotvRange, predicted)) {
+			if (!Transmission.predictInto(cells, originX, originY, originZ, EtherwarpRays.STAND_EYE_HEIGHT, dx, dy, dz, request.aotvRange, predicted)) {
 				continue
 			}
 			val lx = floor(predicted[0]).toInt()
@@ -984,12 +985,12 @@ internal class HideonleafRouteSearch(
 			if (cell == pos[node] || cell == goalCell || isBanned(pos[node], cell) || !landings.add(cell)) continue
 			if (blocked.contains(cell) || blocked.contains(BlockPos.offset(cell, 0, 1, 0)) || !dry(lx, ly, lz)) continue
 			// A transmission landing is only predicted to about half a block: never beside a void gap (or unknown cells).
-			if (HideonleafRays.edgeColumns(cells, lx, ly, lz, AOTV_EDGE_DEPTH, AOTV_VOID_DEPTH) == HideonleafRays.VOID_EDGE) continue
+			if (TravelRays.edgeColumns(cells, lx, ly, lz, AOTV_EDGE_DEPTH, AOTV_VOID_DEPTH) == TravelRays.VOID_EDGE) continue
 			// Nor beside a lily pad: a block off, it drops into the water under the pad, where no swim gets out.
-			if (HideonleafRays.besideSwimLid(cells, lx, ly, lz)) continue
-			val fall = predicted[1] - HideonleafRays.feetY(cells, lx, ly, lz)
+			if (TravelRays.besideSwimLid(cells, lx, ly, lz)) continue
+			val fall = predicted[1] - TravelRays.feetY(cells, lx, ly, lz)
 			val cost = aimDelay(node, aotvFanYaw[i], aotvFanPitch[i], ether = false, final = false) + AOTV_CLICK + TELEPORT_LATENCY +
-				HideonleafTiming.fallTicks(fall) + GROUND + aotvMana + routeNoise(cell, request.transmissionCost) + extra
+				TravelTiming.fallTicks(fall) + GROUND + aotvMana + routeNoise(cell, request.transmissionCost) + extra
 			val landed = relax(
 				node, cell, false, cost, AOTV_KIND, EtherwarpRays.NONE, aotvFanYaw[i], aotvFanPitch[i], request.transmissionManaCost, extra,
 				verifiedEdge = true,
@@ -1002,9 +1003,9 @@ internal class HideonleafRouteSearch(
 		}
 	}
 
-	/** [HideonleafRays.settle] without boxing: the standing y after falling at most [MAX_TELEPORT_FALL], or [NO_SETTLE]. */
+	/** [TravelRays.settle] without boxing: the standing y after falling at most [MAX_TELEPORT_FALL], or [NO_SETTLE]. */
 	private fun settle(x: Int, y: Int, z: Int): Int {
-		if (HideonleafNoGoZones.contains(x, z)) return NO_SETTLE
+		if (noGo.contains(x, z)) return NO_SETTLE
 		var feetY = y
 		for (fall in 0..MAX_TELEPORT_FALL) {
 			val feet = cells.flags(x, feetY, z)
@@ -1063,7 +1064,7 @@ internal class HideonleafRouteSearch(
 		surcharge[node] = (surcharge[from] + stepSurcharge).toFloat()
 		if (manaAware) {
 			// Spent at the click (after waiting for it if short), regenerated over the edge's real time.
-			val travel = cost - stepSurcharge - stepMana * HideonleafPlanRequest.MANA_TICKS
+			val travel = cost - stepSurcharge - stepMana * TravelPlanRequest.MANA_TICKS
 			balance[node] = min(manaCap, max(balance[from] - stepMana, 0.0) + request.manaRegenPerTick * travel)
 		}
 		push(node, candidate + h[node], candidate, 0)
@@ -1209,16 +1210,16 @@ internal class HideonleafRouteSearch(
 	}
 
 	private fun standable(x: Int, y: Int, z: Int): Boolean =
-		HideonleafRays.isStandable(cells, x, y, z) &&
+		TravelRays.isStandable(cells, x, y, z, noGo) &&
 			!blocked.contains(BlockPos.asLong(x, y, z)) &&
 			!blocked.contains(BlockPos.asLong(x, y + 1, z))
 
 	private fun dry(x: Int, y: Int, z: Int): Boolean = (cells.flags(x, y, z) or cells.flags(x, y + 1, z)) and WATER == 0
 
 	private fun isGoalCell(cell: Long): Boolean = when (goal.kind) {
-		HideonleafGoal.Kind.ETHER_ONTO -> cell == goalCell
-		HideonleafGoal.Kind.NEAR -> distanceTo(cell, horizontal = false) <= goal.radius
-		HideonleafGoal.Kind.NEAR_COLUMN -> distanceTo(cell, horizontal = true) <= goal.radius
+		TravelGoal.Kind.ETHER_ONTO -> cell == goalCell
+		TravelGoal.Kind.NEAR -> distanceTo(cell, horizontal = false) <= goal.radius
+		TravelGoal.Kind.NEAR_COLUMN -> distanceTo(cell, horizontal = true) <= goal.radius
 	}
 
 	// ── Heuristic ────────────────────────────────────────────────────────
@@ -1236,7 +1237,7 @@ internal class HideonleafRouteSearch(
 	}
 
 	private fun estimate(cell: Long): Double = when (goal.kind) {
-		HideonleafGoal.Kind.ETHER_ONTO -> if (cell == goalCell) {
+		TravelGoal.Kind.ETHER_ONTO -> if (cell == goalCell) {
 			0.0
 		} else {
 			val remaining = goalDistance(cell)
@@ -1248,14 +1249,14 @@ internal class HideonleafRouteSearch(
 				finalShot + hopBound(remaining - request.etherRange - GOAL_REACH_SLACK) + remaining * TIE_TICKS_PER_BLOCK
 			}
 		}
-		HideonleafGoal.Kind.NEAR -> hopBound(distanceTo(cell, horizontal = false) - goal.radius)
-		HideonleafGoal.Kind.NEAR_COLUMN -> hopBound(distanceTo(cell, horizontal = true) - goal.radius)
+		TravelGoal.Kind.NEAR -> hopBound(distanceTo(cell, horizontal = false) - goal.radius)
+		TravelGoal.Kind.NEAR_COLUMN -> hopBound(distanceTo(cell, horizontal = true) - goal.radius)
 	}
 
 	/**
 	 * Ticks to cover [distance] blocks: a hop's cost per hop reach, linear so that every hop towards the goal lowers
 	 * the estimate (a step-shaped hop count is flat within a ring and turns the search into a breadth-first flood over
-	 * all landings), inflated by [HideonleafPlanRequest.heuristicWeight]. Its slope stays well below the walking cost
+	 * all landings), inflated by [TravelPlanRequest.heuristicWeight]. Its slope stays well below the walking cost
 	 * per block, so a weighted search never walks greedily instead of looking for hops.
 	 */
 	private fun hopBound(distance: Double): Double = if (distance <= 0.0) 0.0 else distance * hopRate
@@ -1303,7 +1304,7 @@ internal class HideonleafRouteSearch(
 		 * route noise of [variation] over that at variation 0 (1 at 0, 1.06 at 0.5, 1.12 at 1).
 		 */
 		fun noiseCompensation(variation: Double): Double =
-			(1.0 + HideonleafVariation.routeNoiseShare(variation) / 2.0) / (1.0 + HideonleafVariation.routeNoiseShare(0.0) / 2.0)
+			(1.0 + RouteNoise.routeNoiseShare(variation) / 2.0) / (1.0 + RouteNoise.routeNoiseShare(0.0) / 2.0)
 
 		const val STAGE_NEAR = 0
 		const val STAGE_ETHER_FAN = 1
@@ -1313,15 +1314,15 @@ internal class HideonleafRouteSearch(
 		/**
 		 * Key added when a node is re-queued for a stage: its fans run only once the cheap edges of nodes this many ticks
 		 * worse have had their turn; the start's fans (the fine etherwarp fan) come sooner. Benchmark-tuned
-		 * (docs/hideonleaf-planner.md).
+		 * (docs/travel-planner.md).
 		 */
 		private val STAGE_DELAY = doubleArrayOf(0.0, 5.0, 12.0)
 		private val START_STAGE_DELAY = doubleArrayOf(0.0, 1.0, 3.0)
 
-		private val WALK_KIND = HideonleafStepKind.WALK.ordinal.toByte()
-		private val ETHER_KIND = HideonleafStepKind.ETHER.ordinal.toByte()
-		private val AOTV_KIND = HideonleafStepKind.AOTV.ordinal.toByte()
-		private val STEP_KINDS = HideonleafStepKind.entries.toTypedArray()
+		private val WALK_KIND = TravelStepKind.WALK.ordinal.toByte()
+		private val ETHER_KIND = TravelStepKind.ETHER.ordinal.toByte()
+		private val AOTV_KIND = TravelStepKind.AOTV.ordinal.toByte()
+		private val STEP_KINDS = TravelStepKind.entries.toTypedArray()
 
 		/** Max feet-to-feet distance of one etherwarp beyond its range: eye height, block extent, start offset. */
 		private const val ETHER_REACH_SLACK = 5.0
@@ -1335,7 +1336,7 @@ internal class HideonleafRouteSearch(
 		/** Eye-to-goal-centre distance beyond range at which aiming at the goal block is still worth trying. */
 		private const val GOAL_AIM_SLACK = 0.9
 
-		/** The bot's direct check (HideonleafBot.directAim): looks this far off at the goal block must still hit it. */
+		/** A host's direct-shot check (the Hideonleaf bot's directAim): looks this far off at the goal block must still hit it. */
 		private const val DIRECT_ROBUST_BLOCKS = 0.2
 		private const val DIRECT_ROBUST_MAX_DEG = 0.5f
 		private const val MAX_DROP = 3
@@ -1365,7 +1366,7 @@ internal class HideonleafRouteSearch(
 		private const val MAX_TELEPORT_FALL = 3
 		private const val NO_SETTLE = Int.MIN_VALUE
 
-		/** Void-gap check around transmission landings (see [HideonleafRays.edgeColumns]); only the void result is used. */
+		/** Void-gap check around transmission landings (see [TravelRays.edgeColumns]); only the void result is used. */
 		private const val AOTV_EDGE_DEPTH = 6
 		private const val AOTV_VOID_DEPTH = 24
 

@@ -1,17 +1,18 @@
-package de.xclipsen.ircbridge.hideonleaf.bench
+package de.xclipsen.ircbridge.automation.travel.bench
 
 import de.xclipsen.ircbridge.automation.EtherwarpRays
 import de.xclipsen.ircbridge.automation.WarpCells
-import de.xclipsen.ircbridge.hideonleaf.HideonleafAotv
-import de.xclipsen.ircbridge.hideonleaf.HideonleafGoal
-import de.xclipsen.ircbridge.hideonleaf.HideonleafPathPlanner
-import de.xclipsen.ircbridge.hideonleaf.HideonleafPlan
-import de.xclipsen.ircbridge.hideonleaf.HideonleafPlanRequest
-import de.xclipsen.ircbridge.hideonleaf.HideonleafRays
-import de.xclipsen.ircbridge.hideonleaf.HideonleafStep
-import de.xclipsen.ircbridge.hideonleaf.HideonleafStepKind
+import de.xclipsen.ircbridge.automation.travel.Transmission
+import de.xclipsen.ircbridge.automation.travel.TravelGoal
+import de.xclipsen.ircbridge.automation.travel.TravelPlanner
+import de.xclipsen.ircbridge.automation.travel.TravelPlan
+import de.xclipsen.ircbridge.automation.travel.TravelPlanRequest
+import de.xclipsen.ircbridge.automation.travel.TravelRays
+import de.xclipsen.ircbridge.automation.travel.TravelStep
+import de.xclipsen.ircbridge.automation.travel.TravelStepKind
+import de.xclipsen.ircbridge.hideonleaf.HideonleafNoGoZones
 import de.xclipsen.ircbridge.hideonleaf.HideonleafTargetScore
-import de.xclipsen.ircbridge.hideonleaf.HideonleafTiming
+import de.xclipsen.ircbridge.automation.travel.TravelTiming
 import it.unimi.dsi.fastutil.longs.Long2IntOpenHashMap
 import it.unimi.dsi.fastutil.longs.LongOpenHashSet
 import net.minecraft.core.BlockPos
@@ -24,9 +25,9 @@ import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.sqrt
 
-/** A planner under test: the same entry point as [HideonleafPathPlanner.plan]. */
+/** A planner under test: the same entry point as [TravelPlanner.plan]. */
 internal fun interface BenchPlanner {
-	fun plan(request: HideonleafPlanRequest, cells: WarpCells): HideonleafPlan
+	fun plan(request: TravelPlanRequest, cells: WarpCells): TravelPlan
 }
 
 /** The state a plan is requested from; a [BenchRequestFactory] turns it into the request the bot would send. */
@@ -36,7 +37,7 @@ internal class BenchRequestState(
 	val x: Double,
 	val y: Double,
 	val z: Double,
-	val goal: HideonleafGoal,
+	val goal: TravelGoal,
 	val blocked: LongOpenHashSet,
 	val banned: LongOpenHashSet,
 	val mana: Int,
@@ -47,12 +48,12 @@ internal class BenchRequestState(
 )
 
 internal fun interface BenchRequestFactory {
-	fun create(state: BenchRequestState): HideonleafPlanRequest
+	fun create(state: BenchRequestState): TravelPlanRequest
 }
 
 /** One planner call: the plan and what it cost on the calling thread. */
 internal class PlanSample(
-	val plan: HideonleafPlan,
+	val plan: TravelPlan,
 	val wallNs: Long,
 	val cpuNs: Long,
 	val allocatedBytes: Long,
@@ -135,11 +136,11 @@ internal class BenchExecutor(
 
 	/** [botRequest] with another budget, heuristic weight or macro variation (experiments). */
 	fun botRequest(
-		budgetMs: Long = HideonleafPlanRequest.DEFAULT_BUDGET_MS,
-		heuristicWeight: Double = HideonleafPlanRequest.DEFAULT_HEURISTIC_WEIGHT,
+		budgetMs: Long = TravelPlanRequest.DEFAULT_BUDGET_MS,
+		heuristicWeight: Double = TravelPlanRequest.DEFAULT_HEURISTIC_WEIGHT,
 		variation: Double = 0.0,
 	) = BenchRequestFactory { state ->
-		HideonleafPlanRequest(
+		TravelPlanRequest(
 			state.id, state.start, state.x, state.y, state.z, state.goal, etherRange, aotvRange,
 			allowEther = true,
 			allowAotv = true,
@@ -159,11 +160,12 @@ internal class BenchExecutor(
 			cameraYaw = state.cameraYaw,
 			cameraPitch = state.cameraPitch,
 			movementSpeed = timing.movementSpeed,
+			noGo = HideonleafNoGoZones,
 		)
 	}
 
 	/** Calls [planner] on this thread and measures its wall and CPU time, allocations and cell reads. */
-	fun measure(planner: BenchPlanner, request: HideonleafPlanRequest): PlanSample {
+	fun measure(planner: BenchPlanner, request: TravelPlanRequest): PlanSample {
 		plannerCells.resetReads()
 		val threadId = Thread.currentThread().threadId()
 		val allocatedBefore = threads.getThreadAllocatedBytes(threadId)
@@ -195,7 +197,7 @@ internal class BenchExecutor(
 		private val replaySeeds = java.util.Random(seed xor REPLAY_SEED_SALT)
 		private val replayTotals = Array(BenchWalkReplay.Rules.entries.size) { BenchWalkReplay.Totals() }
 		private val goal = case.goal
-		private val etherOnto = goal.kind == HideonleafGoal.Kind.ETHER_ONTO
+		private val etherOnto = goal.kind == TravelGoal.Kind.ETHER_ONTO
 		private val goalGround = case.goalGround
 
 		private var x = case.startX
@@ -218,7 +220,7 @@ internal class BenchExecutor(
 		private var preTurnYaw = 0.0f
 		private var preTurnPitch = 0.0f
 		/** The hop the pre-turn aimed for (null: the direct etherwarp) and the aim seed that hop keeps. */
-		private var preTurnStep: HideonleafStep? = null
+		private var preTurnStep: TravelStep? = null
 		private var preTurnSeed = 1L
 		private var preTurnHops = 0
 		private var preTurnKept = 0
@@ -287,14 +289,14 @@ internal class BenchExecutor(
 		}
 
 		/** Executes the steps; returns [GOAL], [UNSAFE] or [REPLAN] (plan done or abandoned). */
-		private fun follow(steps: List<HideonleafStep>): Int {
+		private fun follow(steps: List<TravelStep>): Int {
 			var index = 0
 			while (index < steps.size) {
 				if (now > MAX_TRIP_TICKS) return REPLAN
 				val step = steps[index]
-				if (step.kind == HideonleafStepKind.WALK) {
+				if (step.kind == TravelStepKind.WALK) {
 					var end = index
-					while (end < steps.size && steps[end].kind == HideonleafStepKind.WALK) end++
+					while (end < steps.size && steps[end].kind == TravelStepKind.WALK) end++
 					if (!walk(steps, index, end)) return UNSAFE
 					index = end
 					if (reachedGoal()) return GOAL
@@ -302,7 +304,7 @@ internal class BenchExecutor(
 				}
 				// The bot checks the direct etherwarp at rest before every hop (executeNextStep / directPending); right after
 				// a walk the plan's own goal shot goes ahead without waiting for the rest first.
-				val goalShot = etherOnto && step.kind == HideonleafStepKind.ETHER && step.target == goalGround
+				val goalShot = etherOnto && step.kind == TravelStepKind.ETHER && step.target == goalGround
 				if ((!goalShot || now >= restAt) && tryDirect()) return GOAL
 				val outcome = teleport(step, steps.getOrNull(index + 1))
 				if (outcome != CONTINUE) return outcome
@@ -313,14 +315,14 @@ internal class BenchExecutor(
 		}
 
 		private fun reachedGoal(): Boolean = when (goal.kind) {
-			HideonleafGoal.Kind.ETHER_ONTO -> false
-			HideonleafGoal.Kind.NEAR -> {
+			TravelGoal.Kind.ETHER_ONTO -> false
+			TravelGoal.Kind.NEAR -> {
 				val dx = BlockPos.getX(cell) - goal.x
 				val dy = BlockPos.getY(cell) - goal.y
 				val dz = BlockPos.getZ(cell) - goal.z
 				sqrt((dx * dx + dy * dy + dz * dz).toDouble()) <= goal.radius
 			}
-			HideonleafGoal.Kind.NEAR_COLUMN -> {
+			TravelGoal.Kind.NEAR_COLUMN -> {
 				val dx = BlockPos.getX(cell) - goal.x
 				val dz = BlockPos.getZ(cell) - goal.z
 				sqrt((dx * dx + dz * dz).toDouble()) <= goal.radius
@@ -331,7 +333,7 @@ internal class BenchExecutor(
 
 		/** The bot's directAim from feet at x/y/z: an aimAt whose looks [DIRECT_ROBUST_BLOCKS] off still hit. */
 		private fun directAim(fromCell: Long, feetX: Double, feetY: Double, feetZ: Double): FloatArray? {
-			if (!etherOnto || banned.contains(HideonleafPathPlanner.edgeKey(fromCell, goalGround))) return null
+			if (!etherOnto || banned.contains(TravelPlanner.edgeKey(fromCell, goalGround))) return null
 			val eyeY = feetY + EtherwarpRays.SNEAK_EYE_HEIGHT
 			val aim = EtherwarpRays.aimAt(cells, feetX, eyeY, feetZ, goalGround, etherRange) ?: return null
 			val dx = BlockPos.getX(goalGround) + 0.5 - feetX
@@ -379,8 +381,8 @@ internal class BenchExecutor(
 
 		// ── Teleports ──────────────────────────────────────────────────
 
-		private fun teleport(step: HideonleafStep, next: HideonleafStep?): Int {
-			val ether = step.kind == HideonleafStepKind.ETHER
+		private fun teleport(step: TravelStep, next: TravelStep?): Int {
+			val ether = step.kind == TravelStepKind.ETHER
 			// The camera was pre-turned to this hop's own aim: keep it if it passes the click check from here, an etherwarp's
 			// only if it hits robustly (adoptPreTurnAim).
 			val preTurned = !preTurnStart.isNaN() && preTurnStep === step
@@ -424,7 +426,7 @@ internal class BenchExecutor(
 			pitch = aim[1]
 			teleports++
 			if (ether) ethers++ else transmissions++
-			carrySneak = ether && next != null && next.kind == HideonleafStepKind.ETHER
+			carrySneak = ether && next != null && next.kind == TravelStepKind.ETHER
 
 			if (ether) {
 				val direction = EtherwarpRays.look(aim[0], aim[1])
@@ -452,7 +454,7 @@ internal class BenchExecutor(
 				}
 			} else {
 				val direction = EtherwarpRays.look(aim[0], aim[1].coerceIn(-90.0f, 90.0f))
-				val predicted = HideonleafAotv.predict(
+				val predicted = Transmission.predict(
 					cells, x, y, z, EtherwarpRays.STAND_EYE_HEIGHT, direction[0], direction[1], direction[2], aotvRange,
 				)
 				if (predicted == null) {
@@ -463,13 +465,13 @@ internal class BenchExecutor(
 				}
 				val lx = floor(predicted[0]).toInt()
 				val lz = floor(predicted[2]).toInt()
-				val settled = HideonleafRays.settle(cells, lx, floor(predicted[1]).toInt(), lz, DEEP_FALL)
+				val settled = TravelRays.settle(cells, lx, floor(predicted[1]).toInt(), lz, DEEP_FALL, HideonleafNoGoZones)
 				if (settled == null) {
 					unsafe++
 					return UNSAFE
 				}
 				val landingCell = BlockPos.asLong(lx, settled, lz)
-				val feet = HideonleafRays.feetY(cells, landingCell)
+				val feet = TravelRays.feetY(cells, landingCell)
 				val fall = predicted[1] - feet
 				now = click + timing.teleportLatency + timing.fallTicks(fall) + timing.groundTicks
 				flightTicks += timing.teleportLatency + timing.fallTicks(fall) + timing.groundTicks
@@ -483,7 +485,7 @@ internal class BenchExecutor(
 					unsafe++
 					return UNSAFE
 				}
-				val expectedFeet = HideonleafRays.feetY(cells, step.to)
+				val expectedFeet = TravelRays.feetY(cells, step.to)
 				val ex = x - (BlockPos.getX(step.to) + 0.5)
 				val ey = y - expectedFeet
 				val ez = z - (BlockPos.getZ(step.to) + 0.5)
@@ -497,8 +499,8 @@ internal class BenchExecutor(
 		}
 
 		/** The bot's computeAim from the real position; null when no aim reproduces the planned hop. */
-		private fun computeAim(step: HideonleafStep, aimSeed: Long): FloatArray? {
-			if (step.kind == HideonleafStepKind.ETHER) {
+		private fun computeAim(step: TravelStep, aimSeed: Long): FloatArray? {
+			if (step.kind == TravelStepKind.ETHER) {
 				return EtherwarpRays.aimAt(cells, x, y + EtherwarpRays.SNEAK_EYE_HEIGHT, z, step.target, etherRange, aimSeed)
 			}
 			val expected = step.landing ?: return null
@@ -513,7 +515,7 @@ internal class BenchExecutor(
 		}
 
 		/** The bot's variedTransmissionAim: the planned rotation plus the per-hop offset [seed] draws. */
-		private fun variedTransmissionAim(step: HideonleafStep, seed: Long): FloatArray {
+		private fun variedTransmissionAim(step: TravelStep, seed: Long): FloatArray {
 			val jitter = java.util.Random(seed)
 			val jitterYaw = (jitter.nextFloat() - 0.5f) * 2.0f * AOTV_AIM_JITTER
 			val jitterPitch = (jitter.nextFloat() - 0.5f) * 2.0f * AOTV_AIM_JITTER * 0.7f
@@ -521,8 +523,8 @@ internal class BenchExecutor(
 		}
 
 		/** The bot's click-time check (aimPasses) of [aimYaw]/[aimPitch] from the feet here. */
-		private fun aimPasses(step: HideonleafStep, aimYaw: Float, aimPitch: Float): Boolean {
-			if (step.kind == HideonleafStepKind.ETHER) return etherHits(step.target, aimYaw, aimPitch)
+		private fun aimPasses(step: TravelStep, aimYaw: Float, aimPitch: Float): Boolean {
+			if (step.kind == TravelStepKind.ETHER) return etherHits(step.target, aimYaw, aimPitch)
 			val expected = step.landing ?: return true
 			return transmissionAim(aimYaw, aimPitch, expected) != null
 		}
@@ -556,7 +558,7 @@ internal class BenchExecutor(
 		private fun transmissionAim(aimYaw: Float, rawPitch: Float, expected: DoubleArray): FloatArray? {
 			val aimPitch = rawPitch.coerceIn(-90.0f, 90.0f)
 			val direction = EtherwarpRays.look(aimYaw, aimPitch)
-			val landing = HideonleafAotv.predict(
+			val landing = Transmission.predict(
 				cells, x, y, z, EtherwarpRays.STAND_EYE_HEIGHT, direction[0], direction[1], direction[2], aotvRange,
 			) ?: return null
 			if (abs(landing[0] - expected[0]) > AOTV_LANDING_TOLERANCE || abs(landing[1] - expected[1]) > AOTV_LANDING_TOLERANCE ||
@@ -565,11 +567,11 @@ internal class BenchExecutor(
 			return floatArrayOf(aimYaw, aimPitch)
 		}
 
-		private fun recordEdgeFailure(step: HideonleafStep) {
-			val to = if (step.kind == HideonleafStepKind.ETHER) step.target else step.to
+		private fun recordEdgeFailure(step: TravelStep) {
+			val to = if (step.kind == TravelStepKind.ETHER) step.target else step.to
 			for (from in longArrayOf(stepFrom, cell).distinct()) {
 				if (from == EtherwarpRays.NONE) continue
-				val key = HideonleafPathPlanner.edgeKey(from, to)
+				val key = TravelPlanner.edgeKey(from, to)
 				val failures = edgeFailures.addTo(key, 1) + 1
 				if (failures >= EDGE_BAN_FAILURES) banned.add(key)
 			}
@@ -580,11 +582,11 @@ internal class BenchExecutor(
 		 * the expected landing (plannedPreTurnAim, with the seed that hop keeps), or straight to a varied direct
 		 * etherwarp aim when the landing will see the shulker's block.
 		 */
-		private fun preTurn(click: Double, next: HideonleafStep?, step: HideonleafStep) {
+		private fun preTurn(click: Double, next: TravelStep?, step: TravelStep) {
 			clearPreTurn()
-			if (next == null || next.kind == HideonleafStepKind.WALK) return
+			if (next == null || next.kind == TravelStepKind.WALK) return
 			val seed = random.nextLong() or 1L
-			val feet = HideonleafRays.feetY(cells, step.to)
+			val feet = TravelRays.feetY(cells, step.to)
 			val centerX = BlockPos.getX(step.to) + 0.5
 			val centerZ = BlockPos.getZ(step.to) + 0.5
 			val direct = directAim(step.to, centerX, feet, centerZ)?.let {
@@ -601,9 +603,9 @@ internal class BenchExecutor(
 		}
 
 		/** The bot's plannedPreTurnAim: [next]'s aim with [seed] from where [step] should land (feet at [feetY]). */
-		private fun plannedPreTurnAim(step: HideonleafStep, next: HideonleafStep, feetY: Double, seed: Long): FloatArray {
-			if (next.kind == HideonleafStepKind.AOTV) return variedTransmissionAim(next, seed)
-			val landing = step.landing?.takeIf { step.kind == HideonleafStepKind.AOTV }
+		private fun plannedPreTurnAim(step: TravelStep, next: TravelStep, feetY: Double, seed: Long): FloatArray {
+			if (next.kind == TravelStepKind.AOTV) return variedTransmissionAim(next, seed)
+			val landing = step.landing?.takeIf { step.kind == TravelStepKind.AOTV }
 			val landX = landing?.get(0) ?: (BlockPos.getX(step.to) + 0.5)
 			val landZ = landing?.get(2) ?: (BlockPos.getZ(step.to) + 0.5)
 			return EtherwarpRays.aimAt(cells, landX, feetY + EtherwarpRays.SNEAK_EYE_HEIGHT, landZ, next.target, etherRange, seed)
@@ -634,7 +636,7 @@ internal class BenchExecutor(
 		// ── Walking ────────────────────────────────────────────────────
 
 		/** Walk run over steps [from] until [until]; false when a walked cell is unsafe. */
-		private fun walk(steps: List<HideonleafStep>, from: Int, until: Int): Boolean {
+		private fun walk(steps: List<TravelStep>, from: Int, until: Int): Boolean {
 			val walkStart = now
 			var length = 0.0
 			var ups = 0
@@ -648,7 +650,7 @@ internal class BenchExecutor(
 				val tx = BlockPos.getX(target)
 				val ty = BlockPos.getY(target)
 				val tz = BlockPos.getZ(target)
-				if (!HideonleafRays.isStandable(cells, tx, ty, tz) || blockedCell(target) || blockedCell(BlockPos.offset(target, 0, 1, 0))) {
+				if (!TravelRays.isStandable(cells, tx, ty, tz, HideonleafNoGoZones) || blockedCell(target) || blockedCell(BlockPos.offset(target, 0, 1, 0))) {
 					unsafe++
 					return false
 				}
@@ -679,17 +681,17 @@ internal class BenchExecutor(
 			clearPreTurn()
 			yaw = lastYaw
 			// The pitch is held at the next teleport's planned pitch while walking.
-			steps.getOrNull(until)?.let { if (it.kind != HideonleafStepKind.WALK) pitch = it.pitch }
+			steps.getOrNull(until)?.let { if (it.kind != TravelStepKind.WALK) pitch = it.pitch }
 			stepFrom = steps[until - 1].to
 			moveToCell(steps[until - 1].to)
 			return true
 		}
 
 		/** [BenchWalkReplay] of the walk run over steps [from] until [until] from the current feet, once per rule set. */
-		private fun replayWalk(steps: List<HideonleafStep>, from: Int, until: Int) {
+		private fun replayWalk(steps: List<TravelStep>, from: Int, until: Int) {
 			val path = (from until until).map { steps[it].to }
-			val walkPitch = steps.getOrNull(until)?.takeIf { it.kind != HideonleafStepKind.WALK }?.pitch ?: pitch
-			val etherAfter = steps.getOrNull(until)?.kind == HideonleafStepKind.ETHER
+			val walkPitch = steps.getOrNull(until)?.takeIf { it.kind != TravelStepKind.WALK }?.pitch ?: pitch
+			val etherAfter = steps.getOrNull(until)?.kind == TravelStepKind.ETHER
 			val cameraSeed = replaySeeds.nextLong()
 			for (rules in BenchWalkReplay.Rules.entries) {
 				replayTotals[rules.ordinal].add(walkReplay.replay(path, cell, x, z, yaw, pitch, walkPitch, cameraSeed, rules, etherAfter))
@@ -701,7 +703,7 @@ internal class BenchExecutor(
 		private fun moveToCell(target: Long) {
 			cell = target
 			x = BlockPos.getX(target) + 0.5
-			y = HideonleafRays.feetY(cells, target)
+			y = TravelRays.feetY(cells, target)
 			z = BlockPos.getZ(target) + 0.5
 			restAt = max(restAt, now)
 		}
@@ -728,9 +730,9 @@ internal class BenchExecutor(
 			val tx = BlockPos.getX(target)
 			val ty = BlockPos.getY(target)
 			val tz = BlockPos.getZ(target)
-			if (!HideonleafRays.isStandable(cells, tx, ty, tz) || !HideonleafRays.isDry(cells, tx, ty, tz)) return false
+			if (!TravelRays.isStandable(cells, tx, ty, tz, HideonleafNoGoZones) || !TravelRays.isDry(cells, tx, ty, tz)) return false
 			if (blockedCell(target) || blockedCell(BlockPos.offset(target, 0, 1, 0))) return false
-			return !transmission || HideonleafRays.edgeColumns(cells, tx, ty, tz, 6, 24) != HideonleafRays.VOID_EDGE
+			return !transmission || TravelRays.edgeColumns(cells, tx, ty, tz, 6, 24) != TravelRays.VOID_EDGE
 		}
 
 		private fun finish(success: Boolean, failure: String): TripResult = TripResult(
@@ -753,10 +755,10 @@ internal class BenchExecutor(
 			val distance = sqrt((x - gx) * (x - gx) + (y - gy) * (y - gy) + (z - gz) * (z - gz))
 			val eyeY = y + EtherwarpRays.SNEAK_EYE_HEIGHT
 			val towards = EtherwarpRays.rotationTo(x, eyeY, z, gx, gy, gz)
-			val estimate = HideonleafTargetScore.estimateTicks(distance, HideonleafTiming.angle(yaw, pitch, towards[0], towards[1]), 1.0, true, etherRange)
+			val estimate = HideonleafTargetScore.estimateTicks(distance, TravelTiming.angle(yaw, pitch, towards[0], towards[1]), 1.0, true, etherRange)
 			val hops = HideonleafTargetScore.estimatedHops(distance, etherRange, true).toDouble()
 			val aim = if (distance <= etherRange + DIRECT_RANGE_SLACK) EtherwarpRays.aimAt(cells, x, eyeY, z, goalGround, etherRange) else null
-			val direct = aim?.let { HideonleafTargetScore.directTicks(HideonleafTiming.angle(yaw, pitch, it[0], it[1]), 1.0) } ?: Double.NaN
+			val direct = aim?.let { HideonleafTargetScore.directTicks(TravelTiming.angle(yaw, pitch, it[0], it[1]), 1.0) } ?: Double.NaN
 			doubleArrayOf(estimate, hops, direct, distance)
 		}
 	}
@@ -788,7 +790,7 @@ internal class BenchExecutor(
 		private const val WALK_TURN_SHARE = 0.5
 		private const val REPLAY_SEED_SALT = 0x5741_4C4B_5245_504CL
 
-		/** Longest fall the planner may plan after a teleport (HideonleafPathPlanner MAX_TELEPORT_FALL). */
+		/** Longest fall the planner may plan after a teleport (TravelPlanner MAX_TELEPORT_FALL). */
 		private const val MAX_FALL = 3
 		private const val DEEP_FALL = 64
 

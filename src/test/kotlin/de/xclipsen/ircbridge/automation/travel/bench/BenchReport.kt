@@ -1,4 +1,4 @@
-package de.xclipsen.ircbridge.hideonleaf.bench
+package de.xclipsen.ircbridge.automation.travel.bench
 
 import java.io.Writer
 import java.util.Locale

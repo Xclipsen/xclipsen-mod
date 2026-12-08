@@ -1,4 +1,4 @@
-package de.xclipsen.ircbridge.hideonleaf
+package de.xclipsen.ircbridge.automation.travel
 
 import net.minecraft.util.Mth
 import kotlin.math.abs
@@ -6,10 +6,10 @@ import kotlin.math.hypot
 
 /**
  * The planner's cost model: client ticks of wall-clock time for each thing the bot does on a route, measured on
- * Hypixel where it could be and on the bot's own camera model ([HumanRotation]) otherwise (docs/hideonleaf-planner.md,
+ * Hypixel where it could be and on the bot's own camera model ([HumanRotation]) otherwise (docs/travel-planner.md,
  * "Cost model"). Pure numbers and functions; safe on any thread.
  */
-internal object HideonleafTiming {
+internal object TravelTiming {
 	/** Click to the landing position packet: Hypixel mean 4.8 ticks (n = 41, 2026-12-05). */
 	const val TELEPORT_LATENCY = 4.8
 

@@ -1,9 +1,10 @@
-package de.xclipsen.ircbridge.hideonleaf.bench
+package de.xclipsen.ircbridge.automation.travel.bench
 
 import de.xclipsen.ircbridge.automation.EtherwarpRays
 import de.xclipsen.ircbridge.automation.WarpCells
-import de.xclipsen.ircbridge.hideonleaf.HideonleafGoal
-import de.xclipsen.ircbridge.hideonleaf.HideonleafRays
+import de.xclipsen.ircbridge.automation.travel.TravelGoal
+import de.xclipsen.ircbridge.automation.travel.TravelRays
+import de.xclipsen.ircbridge.hideonleaf.HideonleafNoGoZones
 import it.unimi.dsi.fastutil.longs.LongOpenHashSet
 import net.minecraft.core.BlockPos
 import kotlin.math.atan2
@@ -25,7 +26,7 @@ internal class BenchCase(
 	val startY: Double,
 	val startZ: Double,
 	val startCell: Long,
-	val goal: HideonleafGoal,
+	val goal: TravelGoal,
 	/** Ground block of the target shulker (ETHER_ONTO goals); the planner's blocked set holds its cell. */
 	val goalGround: Long,
 	val blocked: LongOpenHashSet,
@@ -84,7 +85,7 @@ internal object BenchCorpus {
 			if (from >= 0) {
 				startCell = fights[from]
 				startX = BlockPos.getX(startCell) + 0.5
-				startY = HideonleafRays.feetY(cells, startCell)
+				startY = TravelRays.feetY(cells, startCell)
 				startZ = BlockPos.getZ(startCell) + 0.5
 				// After a fight the camera is on the shulker just caught.
 				val previous = spawns[from]
@@ -95,7 +96,7 @@ internal object BenchCorpus {
 				cameraYaw = rotation[0]
 				cameraPitch = rotation[1]
 			} else {
-				startCell = HideonleafRays.feetCell(cells, landing[0], landing[1], landing[2])
+				startCell = TravelRays.feetCell(cells, landing[0], landing[1], landing[2])
 				startX = landing[0]
 				startY = landing[1]
 				startZ = landing[2]
@@ -111,9 +112,9 @@ internal object BenchCorpus {
 			}
 			val scout = kind == "hop" && index % 8 == 7
 			val goal = if (scout) {
-				HideonleafGoal(HideonleafGoal.Kind.NEAR_COLUMN, BlockPos.getX(ground), BlockPos.getY(ground) + 1, BlockPos.getZ(ground), SCOUT_RADIUS)
+				TravelGoal(TravelGoal.Kind.NEAR_COLUMN, BlockPos.getX(ground), BlockPos.getY(ground) + 1, BlockPos.getZ(ground), SCOUT_RADIUS)
 			} else {
-				HideonleafGoal(HideonleafGoal.Kind.ETHER_ONTO, BlockPos.getX(ground), BlockPos.getY(ground), BlockPos.getZ(ground), 0.0)
+				TravelGoal(TravelGoal.Kind.ETHER_ONTO, BlockPos.getX(ground), BlockPos.getY(ground), BlockPos.getZ(ground), 0.0)
 			}
 			cases += BenchCase(
 				index, if (scout) "scout" else kind, startX, startY, startZ, startCell, goal, ground, blocked,
@@ -140,7 +141,7 @@ internal object BenchCorpus {
 				if (distance < FIGHT_MIN || distance > FIGHT_MAX) continue
 				for (dy in intArrayOf(0, -1, 1, -2, 2)) {
 					val y = cy + dy
-					if (HideonleafRays.isStandable(cells, x, y, z) && HideonleafRays.isDry(cells, x, y, z)) return BlockPos.asLong(x, y, z)
+					if (TravelRays.isStandable(cells, x, y, z, HideonleafNoGoZones) && TravelRays.isDry(cells, x, y, z)) return BlockPos.asLong(x, y, z)
 				}
 			}
 		}

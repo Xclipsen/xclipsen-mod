@@ -1,4 +1,4 @@
-package de.xclipsen.ircbridge.hideonleaf
+package de.xclipsen.ircbridge.automation.travel
 
 import de.xclipsen.ircbridge.automation.EtherwarpRays
 import it.unimi.dsi.fastutil.longs.Long2IntOpenHashMap
@@ -11,12 +11,12 @@ import it.unimi.dsi.fastutil.longs.LongArrayList
  * that stalls [BAN_AFTER] times is returned for a ban, so the planner takes another way (a teleport out, another walk).
  * Pure bookkeeping; the bot owns the bans and their expiry.
  */
-internal class HideonleafWalkStalls {
+internal class WalkStalls {
 	private val stalls = Long2IntOpenHashMap()
 
 	/**
 	 * Counts a stall towards walk cell [walkIndex] of [walkCells] (the walk set off from [walkStart]); [feet] is the
-	 * feet's cell now. Returns the planner edge keys ([HideonleafPathPlanner.edgeKey]) to ban now, each once.
+	 * feet's cell now. Returns the planner edge keys ([TravelPlanner.edgeKey]) to ban now, each once.
 	 */
 	fun stalled(walkStart: Long, walkCells: List<Long>, walkIndex: Int, feet: Long): LongArrayList {
 		val towards = walkCells[walkIndex]
@@ -24,7 +24,7 @@ internal class HideonleafWalkStalls {
 		val result = LongArrayList()
 		for (from in longArrayOf(before, feet).distinct()) {
 			if (from == EtherwarpRays.NONE || from == towards) continue
-			val key = HideonleafPathPlanner.edgeKey(from, towards)
+			val key = TravelPlanner.edgeKey(from, towards)
 			if (stalls.addTo(key, 1) + 1 >= BAN_AFTER) {
 				stalls.remove(key)
 				result.add(key)
@@ -34,7 +34,7 @@ internal class HideonleafWalkStalls {
 	}
 
 	/** Stalls counted for [from] -> [to] so far (tests and debug). */
-	fun count(from: Long, to: Long): Int = stalls.get(HideonleafPathPlanner.edgeKey(from, to))
+	fun count(from: Long, to: Long): Int = stalls.get(TravelPlanner.edgeKey(from, to))
 
 	fun clear() {
 		stalls.clear()

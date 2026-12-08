@@ -1,4 +1,4 @@
-package de.xclipsen.ircbridge.hideonleaf
+package de.xclipsen.ircbridge.automation.travel
 
 import de.xclipsen.ircbridge.automation.TransmissionFlags
 import de.xclipsen.ircbridge.automation.WarpBlockInfo
@@ -11,24 +11,24 @@ import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 /** A walk that keeps stalling towards the same cell is banned on its second stall; lily pads cap the water under them. */
-class HideonleafWalkStallsTest {
+class WalkStallsTest {
 	private val start = BlockPos.asLong(-737, 118, 3)
 	private val bank = BlockPos.asLong(-737, 119, 4)
 
 	@Test
 	fun `the first stall is forgiven, the repeat from the same cell bans the walk edge`() {
-		val stalls = HideonleafWalkStalls()
+		val stalls = WalkStalls()
 		assertTrue(stalls.stalled(start, listOf(bank), 0, start).isEmpty)
 		assertEquals(1, stalls.count(start, bank))
 		val bans = stalls.stalled(start, listOf(bank), 0, start)
-		assertEquals(listOf(HideonleafPathPlanner.edgeKey(start, bank)), bans.toList())
+		assertEquals(listOf(TravelPlanner.edgeKey(start, bank)), bans.toList())
 		// Banned once, the count starts over for when the ban runs out.
 		assertEquals(0, stalls.count(start, bank))
 	}
 
 	@Test
 	fun `a stall counts for the walk's cell before it and for the feet's cell now`() {
-		val stalls = HideonleafWalkStalls()
+		val stalls = WalkStalls()
 		val a = BlockPos.asLong(0, 101, 0)
 		val b = BlockPos.asLong(1, 101, 0)
 		val c = BlockPos.asLong(2, 102, 0)
@@ -38,7 +38,7 @@ class HideonleafWalkStallsTest {
 		assertEquals(1, stalls.count(drifted, c))
 		assertEquals(0, stalls.count(a, c))
 		val bans = stalls.stalled(a, listOf(b, c), 1, b)
-		assertEquals(listOf(HideonleafPathPlanner.edgeKey(b, c)), bans.toList())
+		assertEquals(listOf(TravelPlanner.edgeKey(b, c)), bans.toList())
 		// Another target from the same cell is counted on its own.
 		assertTrue(stalls.stalled(a, listOf(b), 0, a).isEmpty)
 		stalls.clear()
@@ -62,19 +62,19 @@ class HideonleafWalkStallsTest {
 
 	@Test
 	fun `a lily pad one or two cells above the feet caps the swim`() {
-		assertTrue(HideonleafRays.swimCapped(pond(119), 0, 118, 0))
-		assertTrue(HideonleafRays.swimCapped(pond(120), 0, 118, 0))
-		assertFalse(HideonleafRays.swimCapped(pond(121), 0, 118, 0))
-		assertFalse(HideonleafRays.swimCapped(pond(120), 1, 118, 0))
+		assertTrue(TravelRays.swimCapped(pond(119), 0, 118, 0))
+		assertTrue(TravelRays.swimCapped(pond(120), 0, 118, 0))
+		assertFalse(TravelRays.swimCapped(pond(121), 0, 118, 0))
+		assertFalse(TravelRays.swimCapped(pond(120), 1, 118, 0))
 	}
 
 	@Test
 	fun `a landing beside a lily pad at its feet level or one lower is flagged`() {
 		val world = pond(119)
-		assertTrue(HideonleafRays.besideSwimLid(world, -1, 119, 0))
-		assertTrue(HideonleafRays.besideSwimLid(world, 1, 120, 1))
-		assertFalse(HideonleafRays.besideSwimLid(world, 2, 119, 0))
-		assertFalse(HideonleafRays.besideSwimLid(world, 1, 121, 0))
-		assertFalse(HideonleafRays.besideSwimLid(world, 0, 119, 0), "the lily pad's own column is not beside it")
+		assertTrue(TravelRays.besideSwimLid(world, -1, 119, 0))
+		assertTrue(TravelRays.besideSwimLid(world, 1, 120, 1))
+		assertFalse(TravelRays.besideSwimLid(world, 2, 119, 0))
+		assertFalse(TravelRays.besideSwimLid(world, 1, 121, 0))
+		assertFalse(TravelRays.besideSwimLid(world, 0, 119, 0), "the lily pad's own column is not beside it")
 	}
 }

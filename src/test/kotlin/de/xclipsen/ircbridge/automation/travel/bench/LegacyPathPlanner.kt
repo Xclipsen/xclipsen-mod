@@ -1,4 +1,4 @@
-package de.xclipsen.ircbridge.hideonleaf.bench
+package de.xclipsen.ircbridge.automation.travel.bench
 
 import de.xclipsen.ircbridge.automation.WarpCells
 import de.xclipsen.ircbridge.automation.EtherwarpRays
@@ -9,15 +9,16 @@ import de.xclipsen.ircbridge.automation.WarpBlocks.PASSABLE
 import de.xclipsen.ircbridge.automation.WarpBlocks.SUPPORT
 import de.xclipsen.ircbridge.automation.WarpBlocks.UNKNOWN
 import de.xclipsen.ircbridge.automation.WarpBlocks.WATER
-import de.xclipsen.ircbridge.hideonleaf.HideonleafAotv
-import de.xclipsen.ircbridge.hideonleaf.HideonleafGoal
-import de.xclipsen.ircbridge.hideonleaf.HideonleafPathPlanner.edgeKey
-import de.xclipsen.ircbridge.hideonleaf.HideonleafPlan
-import de.xclipsen.ircbridge.hideonleaf.HideonleafPlanRequest
-import de.xclipsen.ircbridge.hideonleaf.HideonleafRays
-import de.xclipsen.ircbridge.hideonleaf.HideonleafStep
-import de.xclipsen.ircbridge.hideonleaf.HideonleafStepKind
-import de.xclipsen.ircbridge.hideonleaf.HideonleafVariation
+import de.xclipsen.ircbridge.automation.travel.RouteNoise
+import de.xclipsen.ircbridge.automation.travel.Transmission
+import de.xclipsen.ircbridge.automation.travel.TravelGoal
+import de.xclipsen.ircbridge.automation.travel.TravelPlanner.edgeKey
+import de.xclipsen.ircbridge.automation.travel.TravelPlan
+import de.xclipsen.ircbridge.automation.travel.TravelPlanRequest
+import de.xclipsen.ircbridge.automation.travel.TravelRays
+import de.xclipsen.ircbridge.automation.travel.TravelStep
+import de.xclipsen.ircbridge.automation.travel.TravelStepKind
+import de.xclipsen.ircbridge.hideonleaf.HideonleafNoGoZones
 import it.unimi.dsi.fastutil.longs.Long2DoubleOpenHashMap
 import it.unimi.dsi.fastutil.longs.Long2IntOpenHashMap
 import it.unimi.dsi.fastutil.longs.Long2LongOpenHashMap
@@ -37,20 +38,20 @@ import kotlin.math.sqrt
  * on the same trips (config "legacy"). Not used by the mod.
  */
 internal object LegacyPathPlanner {
-	fun plan(request: HideonleafPlanRequest, cells: WarpCells): HideonleafPlan = Search(request, cells, System.nanoTime()).run()
+	fun plan(request: TravelPlanRequest, cells: WarpCells): TravelPlan = Search(request, cells, System.nanoTime()).run()
 
 	/**
 	 * One search. Nodes live in parallel primitive arrays indexed by an int id; the open list is a binary heap of
 	 * (f, node, g-at-push) with lazy deletion, so the hot loop allocates nothing per node.
 	 */
-	private class Search(private val request: HideonleafPlanRequest, private val cells: WarpCells, private val startedAt: Long) {
+	private class Search(private val request: TravelPlanRequest, private val cells: WarpCells, private val startedAt: Long) {
 		private val goal = request.goal
-		/** The old cost model (HideonleafPlanRequest before the new planner): flat tick costs per hop and walked block. */
+		/** The old cost model (TravelPlanRequest before the new planner): flat tick costs per hop and walked block. */
 		private val etherwarpCost: Double = ETHER_BASE_TICKS + request.etherwarpManaCost * MANA_TICKS
 		private val transmissionCost: Double = AOTV_BASE_TICKS + request.transmissionManaCost * MANA_TICKS
 		private val walkTicksPerBlock: Double = request.walkCostPerBlock * WALK_TICKS_PER_COST
 		private val blocked = request.blocked
-		private val etherOnto = goal.kind == HideonleafGoal.Kind.ETHER_ONTO
+		private val etherOnto = goal.kind == TravelGoal.Kind.ETHER_ONTO
 		private val goalTarget = if (etherOnto) BlockPos.asLong(goal.x, goal.y, goal.z) else EtherwarpRays.NONE
 		private val goalCell = if (etherOnto) EtherwarpRays.etherwarpLanding(cells, goalTarget) else EtherwarpRays.NONE
 		private val goalCenterX = goal.x + 0.5
@@ -58,8 +59,8 @@ internal object LegacyPathPlanner {
 		private val banned = request.bannedEdges
 		private val weight = request.heuristicWeight
 		/** Route noise share of this search ([routeNoise]) and the part of it the variation adds. */
-		private val noiseShare = HideonleafVariation.routeNoiseShare(request.routeVariation)
-		private val variationNoiseShare = HideonleafVariation.variationNoiseShare(request.routeVariation)
+		private val noiseShare = RouteNoise.routeNoiseShare(request.routeVariation)
+		private val variationNoiseShare = RouteNoise.variationNoiseShare(request.routeVariation)
 
 		/** Verified vantage cells (packed) and their feet positions; see [findVantages]. */
 		private var vantageCells = LongArray(0)
@@ -102,7 +103,7 @@ internal object LegacyPathPlanner {
 		 * This search's instant-transmission fan: the shared layout turned by a random yaw phase and nudged in pitch, so
 		 * planned transmission aims are not the same 22.5° grid angles every time.
 		 */
-		private val aotvFan: List<HideonleafRays.FanRay> = run {
+		private val aotvFan: List<TravelRays.FanRay> = run {
 			val random = java.util.Random(request.routeSeed)
 			buildAotvFan(random.nextFloat() * AOTV_FAN_YAW_STEP, (random.nextFloat() - 0.5f) * 2.0f * AOTV_FAN_PITCH_JITTER, random)
 		}
@@ -125,7 +126,7 @@ internal object LegacyPathPlanner {
 		private var expanded = 0
 		private var note = ""
 
-		fun run(): HideonleafPlan {
+		fun run(): TravelPlan {
 			// A direct shot from the exact start eye needs no search at all.
 			if (etherOnto && request.allowEther && !isBanned(request.start, goalTarget)) {
 				val aim = EtherwarpRays.aimAt(
@@ -134,7 +135,7 @@ internal object LegacyPathPlanner {
 				if (aim != null) {
 					note = "direct"
 					return finish(
-						listOf(HideonleafStep(HideonleafStepKind.ETHER, goalCell, goalTarget, aim[0], aim[1])), true, request.etherwarpManaCost, 0.0,
+						listOf(TravelStep(TravelStepKind.ETHER, goalCell, goalTarget, aim[0], aim[1])), true, request.etherwarpManaCost, 0.0,
 						etherwarpCost,
 					)
 				}
@@ -175,8 +176,8 @@ internal object LegacyPathPlanner {
 			return finish(steps, end == goalNode, spent[end], surcharge[end].toDouble(), g[end] - variationNoise(steps))
 		}
 
-		private fun finish(steps: List<HideonleafStep>, complete: Boolean, manaSpent: Int, manaSurcharge: Double, ticks: Double): HideonleafPlan =
-			HideonleafPlan(
+		private fun finish(steps: List<TravelStep>, complete: Boolean, manaSpent: Int, manaSurcharge: Double, ticks: Double): TravelPlan =
+			TravelPlan(
 				request.id, steps, complete, expanded, (System.nanoTime() - startedAt) / 1_000_000L, vantageCells.size, vantageMs, note,
 				manaSpent, manaSurcharge, ticks,
 			)
@@ -207,22 +208,22 @@ internal object LegacyPathPlanner {
 
 		/**
 		 * Small positive per-landing noise on teleport base costs: near-equal routes alternate between searches, more so
-		 * with the macro's variation ([HideonleafVariation.routeNoise], deterministic per search seed and landing cell).
+		 * with the macro's variation ([RouteNoise.routeNoise], deterministic per search seed and landing cell).
 		 */
-		private fun routeNoise(cell: Long, base: Double): Double = HideonleafVariation.routeNoise(cell, request.routeSeed, base, noiseShare)
+		private fun routeNoise(cell: Long, base: Double): Double = RouteNoise.routeNoise(cell, request.routeSeed, base, noiseShare)
 
 		/** Ticks the variation's share of [routeNoise] added along [steps]: no travel time, so the plan's cost leaves it out. */
-		private fun variationNoise(steps: List<HideonleafStep>): Double {
+		private fun variationNoise(steps: List<TravelStep>): Double {
 			if (variationNoiseShare == 0.0) return 0.0
 			var total = 0.0
 			for (step in steps) {
 				// Every transmission and every etherwarp except the goal shot carries the noise of its landing cell.
 				val base = when {
-					step.kind == HideonleafStepKind.AOTV -> transmissionCost
-					step.kind == HideonleafStepKind.ETHER && step.target != goalTarget -> etherwarpCost
+					step.kind == TravelStepKind.AOTV -> transmissionCost
+					step.kind == TravelStepKind.ETHER && step.target != goalTarget -> etherwarpCost
 					else -> continue
 				}
-				total += HideonleafVariation.routeNoise(step.to, request.routeSeed, base, variationNoiseShare)
+				total += RouteNoise.routeNoise(step.to, request.routeSeed, base, variationNoiseShare)
 			}
 			return total
 		}
@@ -269,7 +270,7 @@ internal object LegacyPathPlanner {
 						if (!seen.add(cell) || cell == goalCell || !standable(bx, feetCellY, bz) || !dry(bx, feetCellY, bz)) continue
 						if (isBanned(cell, goalTarget)) continue
 						candidates += cell
-						candidateFeet.put(cell, HideonleafRays.feetY(cells, bx, feetCellY, bz))
+						candidateFeet.put(cell, TravelRays.feetY(cells, bx, feetCellY, bz))
 					}
 				}
 				if (candidates.size >= MAX_VANTAGE_CANDIDATES) break
@@ -292,11 +293,11 @@ internal object LegacyPathPlanner {
 			vantageMs = (System.nanoTime() - began) / 1_000_000L
 		}
 
-		private fun reconstruct(end: Int): List<HideonleafStep> {
-			val steps = ArrayList<HideonleafStep>()
+		private fun reconstruct(end: Int): List<TravelStep> {
+			val steps = ArrayList<TravelStep>()
 			var cursor = end
 			while (parent[cursor] >= 0 && steps.size < count) {
-				steps += HideonleafStep(
+				steps += TravelStep(
 					STEP_KINDS[kind[cursor].toInt()], pos[cursor], target[cursor], yaw[cursor], pitch[cursor], landing[cursor],
 				)
 				cursor = parent[cursor]
@@ -312,7 +313,7 @@ internal object LegacyPathPlanner {
 			val z = BlockPos.getZ(cell)
 			val isStart = node == 0
 			val originX = if (isStart) request.startX else x + 0.5
-			val originY = if (isStart) request.startY else HideonleafRays.feetY(cells, x, y, z)
+			val originY = if (isStart) request.startY else TravelRays.feetY(cells, x, y, z)
 			val originZ = if (isStart) request.startZ else z + 0.5
 			// A cell one or two walked blocks from a fanned cell sees nearly the same landings: walk on instead.
 			val fans = isStart || kind[node] != WALK_KIND || walked[node] >= FAN_WALK_SPACING
@@ -324,7 +325,7 @@ internal object LegacyPathPlanner {
 			if (request.allowEther) {
 				landings.clear()
 				expandEtherVantages(node, originX, originY, originZ)
-				expandEtherFan(node, originX, originY, originZ, if (isStart) HideonleafRays.FAN else HideonleafRays.COARSE_FAN)
+				expandEtherFan(node, originX, originY, originZ, if (isStart) TravelRays.FAN else TravelRays.COARSE_FAN)
 				expandEtherDirected(node, originX, originY, originZ)
 			}
 			if (request.allowAotv) {
@@ -347,7 +348,7 @@ internal object LegacyPathPlanner {
 			if (isBanned(pos[node], goalTarget)) return
 			val aim = EtherwarpRays.aimAt(cells, originX, eyeY, originZ, goalTarget, request.etherRange) ?: return
 			val extra = manaSurcharge(node, request.etherwarpManaCost)
-			relax(node, goalCell, etherwarpCost + extra, HideonleafStepKind.ETHER, goalTarget, aim[0], aim[1], null, request.etherwarpManaCost, extra)
+			relax(node, goalCell, etherwarpCost + extra, TravelStepKind.ETHER, goalTarget, aim[0], aim[1], null, request.etherwarpManaCost, extra)
 		}
 
 		private fun expandWalk(node: Int, x: Int, y: Int, z: Int) {
@@ -359,7 +360,7 @@ internal object LegacyPathPlanner {
 				val length = if (diagonal) DIAGONAL else 1.0
 				if (diagonal && (!isOpen(x + direction[0], y, z) || !isOpen(x, y, z + direction[1]))) continue
 				if (standable(nx, y, nz)) {
-					relax(node, BlockPos.asLong(nx, y, nz), walkCost(nx, y, nz, length, perBlock), HideonleafStepKind.WALK)
+					relax(node, BlockPos.asLong(nx, y, nz), walkCost(nx, y, nz, length, perBlock), TravelStepKind.WALK)
 					continue
 				}
 				if (isOpen(nx, y, nz)) {
@@ -369,7 +370,7 @@ internal object LegacyPathPlanner {
 						val feet = cells.flags(nx, y - drop, nz)
 						if (feet and UNKNOWN != 0 || feet and PASSABLE == 0 || blocked.contains(BlockPos.asLong(nx, y - drop, nz))) break
 						if (standable(nx, y - drop, nz)) {
-							relax(node, BlockPos.asLong(nx, y - drop, nz), walkCost(nx, y, nz, length, perBlock) + drop * DROP_TICKS, HideonleafStepKind.WALK)
+							relax(node, BlockPos.asLong(nx, y - drop, nz), walkCost(nx, y, nz, length, perBlock) + drop * DROP_TICKS, TravelStepKind.WALK)
 							break
 						}
 						drop++
@@ -378,7 +379,7 @@ internal object LegacyPathPlanner {
 				}
 				// Jump up one block, orthogonal only, with head room above the start.
 				if (!diagonal && standable(nx, y + 1, nz) && cells.flags(x, y + 2, z) and PASSABLE != 0) {
-					relax(node, BlockPos.asLong(nx, y + 1, nz), walkCost(nx, y, nz, length, perBlock) + JUMP_TICKS, HideonleafStepKind.WALK)
+					relax(node, BlockPos.asLong(nx, y + 1, nz), walkCost(nx, y, nz, length, perBlock) + JUMP_TICKS, TravelStepKind.WALK)
 				}
 			}
 		}
@@ -399,7 +400,7 @@ internal object LegacyPathPlanner {
 			}
 		}
 
-		private fun expandEtherFan(node: Int, originX: Double, originY: Double, originZ: Double, fan: List<HideonleafRays.FanRay>) {
+		private fun expandEtherFan(node: Int, originX: Double, originY: Double, originZ: Double, fan: List<TravelRays.FanRay>) {
 			val eyeY = originY + EtherwarpRays.SNEAK_EYE_HEIGHT
 			val goalDx = goalCenterX - originX
 			val goalDz = goalCenterZ - originZ
@@ -510,7 +511,7 @@ internal object LegacyPathPlanner {
 			}
 			val extra = manaSurcharge(node, request.etherwarpManaCost)
 			val cost = etherwarpCost + distance(pos[node], cell) * ETHER_DISTANCE_TICKS + routeNoise(cell, etherwarpCost) + extra
-			relax(node, cell, cost, HideonleafStepKind.ETHER, hit, edgeYaw, edgePitch, null, request.etherwarpManaCost, extra)
+			relax(node, cell, cost, TravelStepKind.ETHER, hit, edgeYaw, edgePitch, null, request.etherwarpManaCost, extra)
 		}
 
 		/**
@@ -549,20 +550,20 @@ internal object LegacyPathPlanner {
 			for (i in aotvFan.indices) {
 				val ray = aotvFan[i]
 				if (prune && abs(ray.pitch) < PRUNE_MAX_PITCH && ray.hx * gx + ray.hz * gz < minDot) continue
-				val predicted = HideonleafAotv.predict(
+				val predicted = Transmission.predict(
 					cells, originX, originY, originZ, EtherwarpRays.STAND_EYE_HEIGHT, ray.dx, ray.dy, ray.dz, request.aotvRange,
 				) ?: continue
 				val lx = floor(predicted[0]).toInt()
 				val lz = floor(predicted[2]).toInt()
 				val fromY = floor(predicted[1]).toInt()
-				val ly = HideonleafRays.settle(cells, lx, fromY, lz, MAX_TELEPORT_FALL) ?: continue
+				val ly = TravelRays.settle(cells, lx, fromY, lz, MAX_TELEPORT_FALL, HideonleafNoGoZones) ?: continue
 				val cell = BlockPos.asLong(lx, ly, lz)
 				if (cell == pos[node] || cell == goalCell || isBanned(pos[node], cell) || !landings.add(cell)) continue
 				if (blocked.contains(cell) || blocked.contains(BlockPos.offset(cell, 0, 1, 0)) || !dry(lx, ly, lz)) continue
 				// A transmission landing is only predicted to about half a block: never beside a void gap (or unknown cells).
-				if (HideonleafRays.edgeColumns(cells, lx, ly, lz, AOTV_EDGE_DEPTH, AOTV_VOID_DEPTH) == HideonleafRays.VOID_EDGE) continue
+				if (TravelRays.edgeColumns(cells, lx, ly, lz, AOTV_EDGE_DEPTH, AOTV_VOID_DEPTH) == TravelRays.VOID_EDGE) continue
 				val cost = transmissionCost + (fromY - ly) * DROP_TICKS + routeNoise(cell, transmissionCost) + extra
-				relax(node, cell, cost, HideonleafStepKind.AOTV, EtherwarpRays.NONE, ray.yaw, ray.pitch, predicted, request.transmissionManaCost, extra)
+				relax(node, cell, cost, TravelStepKind.AOTV, EtherwarpRays.NONE, ray.yaw, ray.pitch, predicted, request.transmissionManaCost, extra)
 			}
 		}
 
@@ -570,7 +571,7 @@ internal object LegacyPathPlanner {
 			from: Int,
 			to: Long,
 			cost: Double,
-			stepKind: HideonleafStepKind,
+			stepKind: TravelStepKind,
 			stepTarget: Long = EtherwarpRays.NONE,
 			stepYaw: Float = 0.0f,
 			stepPitch: Float = 0.0f,
@@ -594,7 +595,7 @@ internal object LegacyPathPlanner {
 			landing[node] = stepLanding
 			spent[node] = spent[from] + stepMana
 			surcharge[node] = (surcharge[from] + stepSurcharge).toFloat()
-			walked[node] = if (stepKind == HideonleafStepKind.WALK) walked[from] + distance(pos[from], to).toFloat() else 0.0f
+			walked[node] = if (stepKind == TravelStepKind.WALK) walked[from] + distance(pos[from], to).toFloat() else 0.0f
 			push(node, candidate + weight * h[node], candidate)
 			if (isGoalCell(to) && (goalNode < 0 || goalNode == node || candidate < g[goalNode])) goalNode = node
 			if (h[node] < h[best] || (h[node] == h[best] && candidate < g[best])) best = node
@@ -694,7 +695,7 @@ internal object LegacyPathPlanner {
 		}
 
 		private fun standable(x: Int, y: Int, z: Int): Boolean =
-			HideonleafRays.isStandable(cells, x, y, z) &&
+			TravelRays.isStandable(cells, x, y, z, HideonleafNoGoZones) &&
 				!blocked.contains(BlockPos.asLong(x, y, z)) &&
 				!blocked.contains(BlockPos.asLong(x, y + 1, z))
 
@@ -704,9 +705,9 @@ internal object LegacyPathPlanner {
 		}
 
 		private fun isGoalCell(cell: Long): Boolean = when (goal.kind) {
-			HideonleafGoal.Kind.ETHER_ONTO -> cell == goalCell
-			HideonleafGoal.Kind.NEAR -> distanceTo(cell, horizontal = false) <= goal.radius
-			HideonleafGoal.Kind.NEAR_COLUMN -> distanceTo(cell, horizontal = true) <= goal.radius
+			TravelGoal.Kind.ETHER_ONTO -> cell == goalCell
+			TravelGoal.Kind.NEAR -> distanceTo(cell, horizontal = false) <= goal.radius
+			TravelGoal.Kind.NEAR_COLUMN -> distanceTo(cell, horizontal = true) <= goal.radius
 		}
 
 		/**
@@ -714,7 +715,7 @@ internal object LegacyPathPlanner {
 		 * start up to range + [GOAL_REACH_SLACK] from the goal block; the rest costs at least [minRate] per block.
 		 */
 		private fun heuristic(cell: Long): Double = when (goal.kind) {
-			HideonleafGoal.Kind.ETHER_ONTO -> if (cell == goalCell) {
+			TravelGoal.Kind.ETHER_ONTO -> if (cell == goalCell) {
 				0.0
 			} else {
 				val remaining = goalDistance(cell)
@@ -729,8 +730,8 @@ internal object LegacyPathPlanner {
 					etherwarpCost + bound(remaining - request.etherRange - GOAL_REACH_SLACK) + remaining * TIE_TICKS_PER_BLOCK
 				}
 			}
-			HideonleafGoal.Kind.NEAR -> bound(distanceTo(cell, horizontal = false) - goal.radius)
-			HideonleafGoal.Kind.NEAR_COLUMN -> bound(distanceTo(cell, horizontal = true) - goal.radius)
+			TravelGoal.Kind.NEAR -> bound(distanceTo(cell, horizontal = false) - goal.radius)
+			TravelGoal.Kind.NEAR_COLUMN -> bound(distanceTo(cell, horizontal = true) - goal.radius)
 		}
 
 		private fun bound(remaining: Double): Double = if (remaining <= 0.0) 0.0 else remaining * minRate
@@ -783,7 +784,7 @@ internal object LegacyPathPlanner {
 
 	/** Walked blocks between cells that cast teleport fans; cells in between only get walk and goal-shot edges. */
 	private const val FAN_WALK_SPACING = 3.0f
-	private val WALK_KIND = HideonleafStepKind.WALK.ordinal.toByte()
+	private val WALK_KIND = TravelStepKind.WALK.ordinal.toByte()
 
 	/** Max feet-to-feet distance of one etherwarp beyond its range: eye height, block extent, start offset. */
 	private const val ETHER_REACH_SLACK = 5.0
@@ -817,7 +818,7 @@ internal object LegacyPathPlanner {
 	/** Longest fall accepted after a teleport; deeper drops are slow and often end somewhere unplanned. */
 	private const val MAX_TELEPORT_FALL = 3
 
-	/** Void-gap check around transmission landings (see [HideonleafRays.edgeColumns]); only the void result is used. */
+	/** Void-gap check around transmission landings (see [TravelRays.edgeColumns]); only the void result is used. */
 	private const val AOTV_EDGE_DEPTH = 6
 	private const val AOTV_VOID_DEPTH = 24
 
@@ -863,7 +864,7 @@ internal object LegacyPathPlanner {
 
 	/** Sideways offsets as a fraction of the distance along the goal direction (about ±8.5° and ±17°). */
 	private val DIRECTED_LATERALS = doubleArrayOf(0.0, -0.15, 0.15, -0.3, 0.3)
-	private val STEP_KINDS = HideonleafStepKind.entries.toTypedArray()
+	private val STEP_KINDS = TravelStepKind.entries.toTypedArray()
 	private val DIRECTIONS = arrayOf(
 		intArrayOf(1, 0), intArrayOf(-1, 0), intArrayOf(0, 1), intArrayOf(0, -1),
 		intArrayOf(1, 1), intArrayOf(1, -1), intArrayOf(-1, 1), intArrayOf(-1, -1),
@@ -875,18 +876,18 @@ internal object LegacyPathPlanner {
 	private const val AOTV_UP_PITCH_MAX = -87.5f
 	private val AOTV_FAN_PITCHES = floatArrayOf(-70.0f, -50.0f, -32.0f, -16.0f, -4.0f, 10.0f, 28.0f, 50.0f)
 
-	private fun buildAotvFan(yawPhase: Float, pitchOffset: Float, random: java.util.Random): List<HideonleafRays.FanRay> = buildList {
+	private fun buildAotvFan(yawPhase: Float, pitchOffset: Float, random: java.util.Random): List<TravelRays.FanRay> = buildList {
 		// Never exactly straight up: a hand does not stop on -90.0.
 		val upYaw = random.nextFloat() * 360.0f - 180.0f
 		val upPitch = AOTV_UP_PITCH_MIN + random.nextFloat() * (AOTV_UP_PITCH_MAX - AOTV_UP_PITCH_MIN)
 		val straightUp = EtherwarpRays.look(upYaw, upPitch)
-		add(HideonleafRays.FanRay(upYaw, upPitch, straightUp[0], straightUp[1], straightUp[2]))
+		add(TravelRays.FanRay(upYaw, upPitch, straightUp[0], straightUp[1], straightUp[2]))
 		for (basePitch in AOTV_FAN_PITCHES) {
 			val pitch = basePitch + pitchOffset
 			var yaw = -180.0f + yawPhase
 			while (yaw < 180.0f + yawPhase) {
 				val direction = EtherwarpRays.look(yaw, pitch)
-				add(HideonleafRays.FanRay(yaw, pitch, direction[0], direction[1], direction[2]))
+				add(TravelRays.FanRay(yaw, pitch, direction[0], direction[1], direction[2]))
 				yaw += AOTV_FAN_YAW_STEP
 			}
 		}

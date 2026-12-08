@@ -3,6 +3,9 @@ package de.xclipsen.ircbridge.hideonleaf
 import de.xclipsen.ircbridge.automation.WarpCells
 import de.xclipsen.ircbridge.automation.EtherwarpRays
 import de.xclipsen.ircbridge.automation.HumanRotation
+import de.xclipsen.ircbridge.automation.travel.TravelPlan
+import de.xclipsen.ircbridge.automation.travel.TravelPlanRequest
+import de.xclipsen.ircbridge.automation.travel.TravelTiming
 import net.minecraft.client.player.LocalPlayer
 import net.minecraft.core.BlockPos
 import net.minecraft.world.entity.monster.Shulker
@@ -20,7 +23,7 @@ import kotlin.math.sqrt
  * (a handful of raycasts per candidate within etherwarp range), never per frame.
  *
  * All three travel sources are wall-clock ticks on one scale, so a planned candidate and an estimated rival compare
- * fairly: the direct etherwarp and the estimate are built from [HideonleafTiming] (with the real camera turn), the
+ * fairly: the direct etherwarp and the estimate are built from [TravelTiming] (with the real camera turn), the
  * estimate's hop count and per-hop remainder and the plan's share are calibrated on the planner benchmark's replayed
  * trips (docs/hideonleaf-planner.md, "Target choice").
  */
@@ -57,7 +60,7 @@ internal object HideonleafTargetScore {
 		shulker.boundingBox.let { BlockPos.containing(it.center.x, it.minY + 1.0E-4, it.center.z).asLong() }
 
 	/** Remembers a complete plan's cost for [id] (pre-plans and approach plans), so the next choice can use it. */
-	fun rememberPlan(id: UUID, startX: Double, startY: Double, startZ: Double, plan: HideonleafPlan) {
+	fun rememberPlan(id: UUID, startX: Double, startY: Double, startZ: Double, plan: TravelPlan) {
 		if (!plan.complete || plan.steps.isEmpty()) return
 		plannedCosts[id] = PlannedCost(startX, startY, startZ, planTravel(plan), plan.manaSpent, System.currentTimeMillis())
 		if (plannedCosts.size > MAX_PLANNED_COSTS) {
@@ -74,15 +77,15 @@ internal object HideonleafTargetScore {
 	 * Travel ticks of a complete [plan]: its cost without the mana prices (the flat price per point and the surcharge
 	 * for waits and reserve dips are no travel time; the mana wait is scored on its own), times [PLAN_TRAVEL_SHARE].
 	 */
-	fun planTravel(plan: HideonleafPlan): Double =
-		((plan.ticks - plan.manaSurchargeTicks - plan.manaSpent * HideonleafPlanRequest.MANA_TICKS) * PLAN_TRAVEL_SHARE).coerceAtLeast(0.0)
+	fun planTravel(plan: TravelPlan): Double =
+		((plan.ticks - plan.manaSurchargeTicks - plan.manaSpent * TravelPlanRequest.MANA_TICKS) * PLAN_TRAVEL_SHARE).coerceAtLeast(0.0)
 
 	/**
 	 * Travel ticks of a direct etherwarp from rest with the camera [turnDegrees] off its aim at [lookSpeed]: the turn
 	 * (at least the sneak), the click, the teleport latency and the grounding tick, as the planner prices it.
 	 */
 	fun directTicks(turnDegrees: Double, lookSpeed: Double): Double =
-		maxOf(HideonleafTiming.turnTicks(turnDegrees) / lookSpeed, HideonleafTiming.SNEAK) + ETHER_SHOT_TICKS
+		maxOf(TravelTiming.turnTicks(turnDegrees) / lookSpeed, TravelTiming.SNEAK) + ETHER_SHOT_TICKS
 
 	/** Hops an unplanned route of [distance] blocks is estimated to take: routes wind around terrain, so a hop covers a share of the [range]. */
 	fun estimatedHops(distance: Double, range: Double, etherwarp: Boolean): Int =
@@ -94,7 +97,7 @@ internal object HideonleafTargetScore {
 	 */
 	fun estimateTicks(distance: Double, turnDegrees: Double, lookSpeed: Double, etherwarp: Boolean, range: Double): Double {
 		val shot = if (etherwarp) ETHER_SHOT_TICKS else AOTV_SHOT_TICKS
-		val turn = maxOf(HideonleafTiming.turnTicks(turnDegrees) / lookSpeed, if (etherwarp) HideonleafTiming.SNEAK else 0.0)
+		val turn = maxOf(TravelTiming.turnTicks(turnDegrees) / lookSpeed, if (etherwarp) TravelTiming.SNEAK else 0.0)
 		return PLAN_LATENCY_TICKS + turn + shot + (estimatedHops(distance, range, etherwarp) - 1) * (shot + HOP_EXTRA_TICKS)
 	}
 
@@ -147,14 +150,14 @@ internal object HideonleafTargetScore {
 				manaSpend = planned.manaSpent
 				source = "plan"
 			} else if (directAim != null) {
-				travel = directTicks(HideonleafTiming.angle(player.yRot, player.xRot, directAim[0], directAim[1]), lookSpeed)
+				travel = directTicks(TravelTiming.angle(player.yRot, player.xRot, directAim[0], directAim[1]), lookSpeed)
 				manaSpend = aotv.etherwarpManaCost
 				source = "direct"
 			} else {
 				val range = if (aotv.etherwarp) aotv.etherwarpRange else aotv.transmissionRange
 				val hops = estimatedHops(distance, range, aotv.etherwarp)
 				val towards = EtherwarpRays.rotationTo(player.x, eyeY, player.z, gx, gy, gz)
-				travel = estimateTicks(distance, HideonleafTiming.angle(player.yRot, player.xRot, towards[0], towards[1]), lookSpeed, aotv.etherwarp, range)
+				travel = estimateTicks(distance, TravelTiming.angle(player.yRot, player.xRot, towards[0], towards[1]), lookSpeed, aotv.etherwarp, range)
 				manaSpend = hops * (if (aotv.etherwarp) aotv.etherwarpManaCost else aotv.transmissionManaCost)
 				source = "estimate(${hops}h)"
 			}
@@ -236,9 +239,9 @@ internal object HideonleafTargetScore {
 	private fun percent(gap: Double, base: Double): String = String.format(Locale.ROOT, "%.0f", gap * 100.0 / maxOf(base, 1.0))
 
 	private const val DIRECT_RANGE_SLACK = 1.5
-	/** Click, teleport latency and grounding tick of one etherwarp or transmission ([HideonleafTiming]). */
-	private const val ETHER_SHOT_TICKS = HideonleafTiming.ETHER_CLICK + HideonleafTiming.TELEPORT_LATENCY + HideonleafTiming.GROUND
-	private const val AOTV_SHOT_TICKS = HideonleafTiming.AOTV_CLICK + HideonleafTiming.TELEPORT_LATENCY + HideonleafTiming.GROUND
+	/** Click, teleport latency and grounding tick of one etherwarp or transmission ([TravelTiming]). */
+	private const val ETHER_SHOT_TICKS = TravelTiming.ETHER_CLICK + TravelTiming.TELEPORT_LATENCY + TravelTiming.GROUND
+	private const val AOTV_SHOT_TICKS = TravelTiming.AOTV_CLICK + TravelTiming.TELEPORT_LATENCY + TravelTiming.GROUND
 	/**
 	 * Estimated hops: straight distance (feet to the block's top) over this share of the hop range. On the planner
 	 * benchmark's trips onto a shulker's block (698 per configuration, 18 blocks per etherwarp in the median at range
@@ -253,7 +256,7 @@ internal object HideonleafTargetScore {
 	 */
 	private const val HOP_EXTRA_TICKS = 4.4
 	/** Planning latency before an estimated route starts: the planner's search budget (250 ms = 5 ticks), its worst case. */
-	private const val PLAN_LATENCY_TICKS = HideonleafPlanRequest.DEFAULT_BUDGET_MS / 50.0
+	private const val PLAN_LATENCY_TICKS = TravelPlanRequest.DEFAULT_BUDGET_MS / 50.0
 	/**
 	 * Share of a plan's cost (without mana prices) the bot's trip takes: the plan carries a settle allowance per hop
 	 * and the route noise. On the benchmark's trips with one complete plan the plan's travel is then 0.1 ticks below

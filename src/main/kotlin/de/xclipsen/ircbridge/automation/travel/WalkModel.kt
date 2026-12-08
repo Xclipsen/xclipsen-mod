@@ -1,4 +1,4 @@
-package de.xclipsen.ircbridge.hideonleaf
+package de.xclipsen.ircbridge.automation.travel
 
 import net.minecraft.core.BlockPos
 import kotlin.math.cos
@@ -9,7 +9,7 @@ import kotlin.math.sqrt
 
 /**
  * How the bot's walk run moves on the ground and when it must stop pressing forward (pure, safe on any thread): shared
- * by [HideonleafBot]'s walk and the planner benchmark's coast replay, so the replay checks the bot's own rules.
+ * by [TravelExecutor]'s walk and the planner benchmark's coast replay, so the replay checks the bot's own rules.
  *
  * Ground physics per tick: forward adds its acceleration along the facing, the feet move by the velocity, then the
  * velocity keeps [GROUND_DRAG] of itself. Released, a run of speed v therefore coasts v · [COAST_FACTOR] (about 2.2 v)
@@ -22,7 +22,7 @@ import kotlin.math.sqrt
  * tap ([doubleTap]): a fresh press within the sprint window of the previous fresh one sprints without the key. A crouched
  * press (the walk's end sneak) moves at the sneaking speed and starts no sprint.
  */
-internal object HideonleafWalkModel {
+internal object WalkModel {
 	/** Ground drag per tick: block friction 0.6 times the air drag 0.91. */
 	const val GROUND_DRAG = 0.6 * 0.91
 
