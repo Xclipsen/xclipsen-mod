@@ -6,7 +6,7 @@ packaged into the release jar. Two test worlds exist:
 
 | World | Folder | Terrain | Landing | Scenarios |
 |---|---|---|---|---|
-| Galatea (default) | `galatea_test` | la's Bobby cache, `data/galatea-region` | Galatea spawn | `hideonleaf` (see `docs/hideonleaf-planner.md`) |
+| Galatea (default) | `galatea_test` | la's Bobby cache, `data/galatea-region` | Galatea spawn | `hideonleaf` (see `docs/travel-planner.md`) |
 | Hub | `hub_test` | la's merged Bobby regions, `data/hub-region` (5 region files) | `/hub` spawn (-1.5, 69, -69.5) | `spotfarm`, `travel` |
 
 Both worlds are void flat worlds whose terrain is copied in from the region files on first start, with the same game

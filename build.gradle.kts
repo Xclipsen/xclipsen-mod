@@ -51,7 +51,7 @@ tasks.test {
 	}
 }
 
-// Offline Hideonleaf planner benchmark on a dumped Galatea terrain (docs/hideonleaf-planner.md); never part of `test`.
+// Offline Hideonleaf planner benchmark on a dumped Galatea terrain (docs/travel-planner.md); never part of `test`.
 // -PbenchCases, -PbenchPasses, -PbenchConfigs, -PbenchLabel and -PbenchTerrain are passed on to the benchmark;
 // -PbenchJfr=<file> records a JFR profile of the benchmark JVM.
 tasks.register<Test>("plannerBenchmark") {

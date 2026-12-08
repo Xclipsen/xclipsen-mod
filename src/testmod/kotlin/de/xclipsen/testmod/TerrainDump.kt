@@ -17,7 +17,7 @@ import java.util.zip.GZIPOutputStream
 
 /**
  * Dev-only dump of the test terrain exactly as the Hideonleaf planner classifies it, for the offline planner
- * benchmark (`./gradlew plannerBenchmark`, see docs/hideonleaf-planner.md). AutoTest runs it once per launch when
+ * benchmark (`./gradlew plannerBenchmark`, see docs/travel-planner.md). AutoTest runs it once per launch when
  * `-Dxclipsen.autotest.dumpTerrain=<file>` is set, before the bot starts.
  *
  * Three steps on the threads that own the data: the server thread copies the block states of every section within
