@@ -172,7 +172,7 @@ object ModUpdateChecker {
 
 	fun statusLine(): String {
 		return when (state) {
-			UpdateState.DISABLED -> "Disabled"
+			UpdateState.DISABLED -> if (FabricLoader.getInstance().isModLoaded(MOD_ID)) "Disabled" else "Off (no loader installed)"
 			UpdateState.IDLE -> "Waiting for startup check"
 			UpdateState.CHECKING -> "Checking GitHub releases..."
 			UpdateState.UP_TO_DATE -> "Up to date (${currentVersion()})"
@@ -551,8 +551,14 @@ object ModUpdateChecker {
 		return normalized.takeIf(VERSION_PATTERN::matches)
 	}
 
+	/**
+	 * The checker updates the loader JAR (`xclipsen_mod`, GitHub `latest`). Without an installed loader (dev runs, a
+	 * core JAR placed in mods/ by hand) it stays off, so it never installs a second mod next to the core.
+	 */
 	private fun isEnabled(): Boolean {
-		return XclipsenIrcBridgeClient.instance?.config()?.checkForUpdatesEnabled == true
+		val loader = FabricLoader.getInstance()
+		return !loader.isDevelopmentEnvironment && loader.isModLoaded(MOD_ID) &&
+			XclipsenIrcBridgeClient.instance?.config()?.checkForUpdatesEnabled == true
 	}
 
 	private fun isAutoUpdateEnabled(): Boolean {

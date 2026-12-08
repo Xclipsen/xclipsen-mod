@@ -1,9 +1,20 @@
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 import org.jetbrains.kotlin.gradle.tasks.KotlinJvmCompile
-import java.nio.file.AtomicMoveNotSupportedException
-import java.nio.file.Files
-import java.nio.file.StandardCopyOption
+import java.io.IOException
+import java.net.URI
+import java.net.URLEncoder
+import java.net.http.HttpClient
+import java.net.http.HttpRequest
+import java.net.http.HttpResponse
+import java.security.KeyFactory
+import java.security.Signature
+import java.security.spec.PKCS8EncodedKeySpec
+import java.time.Duration
+import java.util.Base64
+import java.time.ZoneOffset
 import java.util.jar.JarFile
+import java.time.ZonedDateTime
+import java.time.format.DateTimeFormatter
 
 plugins {
 	id("net.fabricmc.fabric-loom")
@@ -11,11 +22,23 @@ plugins {
 	`maven-publish`
 }
 
-version = property("mod_version").toString()
+// The core mod (`xclipsen_mod_core`), loaded by the loader in loader/. `./gradlew jar` builds a dev version
+// `X.Y.Z-dev.<UTC date>.<UTC time>` of the next release X.Y.Z (mod_version); `-Prelease` builds X.Y.Z itself.
+val coreReleaseVersion = property("mod_version").toString()
+version = if (providers.gradleProperty("release").isPresent) {
+	coreReleaseVersion
+} else {
+	"$coreReleaseVersion-dev." + ZonedDateTime.now(ZoneOffset.UTC).format(DateTimeFormatter.ofPattern("yyyyMMdd.HHmmss"))
+}
 group = property("maven_group").toString()
 
 base {
-	archivesName.set(property("archives_base_name").toString())
+	archivesName.set("${property("archives_base_name")}-core")
+}
+
+// One file name per release line, so dev builds do not pile up in build/libs.
+tasks.withType<Jar>().configureEach {
+	archiveVersion.set(if (providers.gradleProperty("release").isPresent) coreReleaseVersion else "$coreReleaseVersion-dev")
 }
 
 repositories {
@@ -33,7 +56,7 @@ dependencies {
 	val hypixelModApi = "maven.modrinth:hypixel-mod-api:${property("hypixel_mod_api_version")}"
 	implementation(hypixelModApi)
 	compileOnly("net.hypixel:mod-api:${property("hypixel_mod_api_core_version")}")
-	include(hypixelModApi)
+	// hypixel-mod-api ships nested in the loader JAR (loader/build.gradle.kts), not in the core.
 
 	testImplementation(platform("org.junit:junit-bom:${property("junit_version")}"))
 	testImplementation("org.junit.jupiter:junit-jupiter")
@@ -123,7 +146,7 @@ kotlin.target.compilations.named("testmod") {
 
 loom {
 	mods {
-		register("xclipsen_mod") {
+		register("xclipsen_mod_core") {
 			sourceSet(sourceSets.main.get())
 		}
 		register("xclipsen_testmod") {
@@ -207,89 +230,80 @@ java {
 	targetCompatibility = JavaVersion.VERSION_25
 }
 
-val prismTargetDirs: List<String> = listOf(
-	// """C:\Users\leon.arning\AppData\Roaming\PrismLauncher\instances\26.1.2""",
-	"/home/la/.local/share/PrismLauncher/instances/26.3 Normal für clippy/minecraft/mods",
-)
+// Every `./gradlew jar` uploads the core JAR, signed, into the `privat` release channel of the mod backend
+// (docs/loader-plan.md). The signing key and upload token live only on lab and ionos in ~/.config/xclipsen-release/
+// (signing-key.pem, upload-token); without them, or offline, the upload is skipped with a note.
+val releaseSecretsDir: File = File(System.getProperty("user.home"), ".config/xclipsen-release")
 
-fun Project.findRemappedModJar(): File {
-	val jarName = "${base.archivesName.get()}-${project.version}.jar"
-	return layout.buildDirectory.dir("libs").get().file(jarName).asFile
-		.also { if (!it.exists()) throw GradleException("Remapped mod jar not found: ${it.path}") }
-}
-
-fun Project.resolvePrismModsDir(targetDir: String): File? {
-	val root = file(targetDir)
-	val candidates = listOf(
-		root.resolve("minecraft/mods"),
-		root.resolve(".minecraft/mods"),
-		root,
-	)
-
-	return candidates.firstOrNull(File::isDirectory)
-}
-
-fun Project.copyRemappedModToPrismTargets() {
-	val modJar = findRemappedModJar()
-	var copiedAny = false
-
-	prismTargetDirs.forEach { targetDir ->
-		val target = resolvePrismModsDir(targetDir)
-		if (target == null) {
-			println("Skipping Prism deploy; no mods directory found for: $targetDir")
-			return@forEach
-		}
-
-		val destination = target.resolve(modJar.name)
-		val temporary = target.resolve(".${modJar.name}.tmp")
-		try {
-			Files.copy(modJar.toPath(), temporary.toPath(), StandardCopyOption.REPLACE_EXISTING)
-			JarFile(temporary).use { jar ->
-				require(jar.getJarEntry("fabric.mod.json") != null) { "Staged Prism mod is not a valid Fabric JAR" }
-			}
-			try {
-				Files.move(
-					temporary.toPath(),
-					destination.toPath(),
-					StandardCopyOption.ATOMIC_MOVE,
-					StandardCopyOption.REPLACE_EXISTING,
-				)
-			} catch (_: AtomicMoveNotSupportedException) {
-				Files.move(temporary.toPath(), destination.toPath(), StandardCopyOption.REPLACE_EXISTING)
-			}
-		} finally {
-			Files.deleteIfExists(temporary.toPath())
-		}
-
-		val root = file(targetDir)
-		val cleanupRoots = if (target != root && root.isDirectory) listOf(root, target) else listOf(target)
-		cleanupRoots.flatMap { cleanupRoot ->
-			fileTree(cleanupRoot) {
-				include("xclipsen-irc-bridge-*.jar", "xclipsen-mod-*.jar")
-			}.files
-		}.filter { it != destination }.forEach(File::delete)
-
-		copiedAny = true
-		println("Deployed ${modJar.name} to ${target.path}")
-	}
-
-	if (!copiedAny) {
-		println("Skipped Prism deploy; no configured target directories were available.")
-	}
-}
-
-tasks.register("copyPrismMods") {
+val uploadPrivateBuild = tasks.register("uploadPrivateBuild") {
 	group = "distribution"
-	description = "Copies the mod jar to the configured PrismLauncher test instances."
-	dependsOn("jar")
+	description = "Signs the core JAR and uploads it into the privat release channel."
+	val jarFile = tasks.jar.flatMap { it.archiveFile }
+	val minecraftVersion = project.property("minecraft_version").toString()
+	val skip = providers.gradleProperty("skipUpload").isPresent || providers.environmentVariable("CI").isPresent
+	val uploadUrl = providers.gradleProperty("releaseUploadUrl").orElse("https://api.xclipsen.de")
+	val note = providers.exec {
+		commandLine("git", "log", "-1", "--format=%h %s")
+		isIgnoreExitValue = true
+	}.standardOutput.asText.map { it.trim().take(200) }
+	val dirty = providers.exec {
+		commandLine("git", "status", "--porcelain", "--untracked-files=no")
+		isIgnoreExitValue = true
+	}.standardOutput.asText.map { it.isNotBlank() }
+	onlyIf { !skip }
 
 	doLast {
-		copyRemappedModToPrismTargets()
+		val keyFile = releaseSecretsDir.resolve("signing-key.pem")
+		val tokenFile = releaseSecretsDir.resolve("upload-token")
+		if (!keyFile.isFile || !tokenFile.isFile) {
+			logger.lifecycle("Skipping privat upload: ${releaseSecretsDir.path}/signing-key.pem or upload-token is missing.")
+			return@doLast
+		}
+		val jar = jarFile.get().asFile
+		val bytes = jar.readBytes()
+		// The version inside the JAR, not project.version: a later standalone run computes a new dev version.
+		val coreVersion = JarFile(jar).use { file ->
+			val metadata = file.getInputStream(file.getJarEntry("fabric.mod.json")).use { it.readBytes().toString(Charsets.UTF_8) }
+			Regex("\"version\"\\s*:\\s*\"([^\"]+)\"").find(metadata)?.groupValues?.get(1)
+				?: throw GradleException("No version in ${jar.name}")
+		}
+		val keyDer = Base64.getMimeDecoder().decode(
+			keyFile.readText().replace(Regex("-----[A-Z ]+-----"), "").trim(),
+		)
+		val privateKey = KeyFactory.getInstance("Ed25519")
+			.generatePrivate(PKCS8EncodedKeySpec(keyDer))
+		val signature = Signature.getInstance("Ed25519").run {
+			initSign(privateKey)
+			update(bytes)
+			Base64.getUrlEncoder().withoutPadding().encodeToString(sign())
+		}
+		val buildNote = (note.getOrElse("") + if (dirty.getOrElse(false)) " (+local changes)" else "").trim()
+		fun encode(value: String) = URLEncoder.encode(value, Charsets.UTF_8)
+		val query = "minecraft=${encode(minecraftVersion)}&version=${encode(coreVersion)}&signature=$signature&note=${encode(buildNote)}"
+		val request = HttpRequest.newBuilder(URI.create("${uploadUrl.get()}/api/releases/upload?$query"))
+			.timeout(Duration.ofSeconds(60))
+			.header("Authorization", "Bearer ${tokenFile.readText().trim()}")
+			.header("Content-Type", "application/java-archive")
+			.POST(HttpRequest.BodyPublishers.ofByteArray(bytes))
+			.build()
+		try {
+			val response = HttpClient.newBuilder()
+				.connectTimeout(Duration.ofSeconds(10))
+				.build()
+				.send(request, HttpResponse.BodyHandlers.ofString())
+			if (response.statusCode() == 200) {
+				logger.lifecycle("Uploaded ${jar.name} ($coreVersion) into the privat channel.")
+			} else {
+				logger.warn("Privat upload of $coreVersion failed: HTTP ${response.statusCode()} ${response.body().take(200)}")
+			}
+		} catch (exception: IOException) {
+			logger.warn("Privat upload of $coreVersion skipped: ${exception.message ?: exception.javaClass.simpleName}")
+		}
 	}
 }
 
-tasks.named("build") {
-	finalizedBy("copyPrismMods")
+tasks.jar {
+	finalizedBy(uploadPrivateBuild)
 }
 
 publishing {

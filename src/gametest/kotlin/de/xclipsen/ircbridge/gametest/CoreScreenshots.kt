@@ -24,5 +24,26 @@ object CoreScreenshots : ScreenshotProvider {
 		) {
 			XclipsenConfigScreen(null, checkNotNull(XclipsenIrcBridgeClient.instance) { "Xclipsen client is not initialized" })
 		}
+
+		screens.register(
+			name = "config-status",
+			description = "SYSTEM > Status settings: updates, update channel of the loader, versions",
+			needsWorld = true,
+			script = {
+				onClient { client ->
+					// The settings panel of a module opens through a private method; reflection keeps the screen API unchanged.
+					val screen = client.gui.screen() as XclipsenConfigScreen
+					val sectionClass = Class.forName("de.xclipsen.ircbridge.XclipsenConfigScreen\$ConfigSection")
+					val status = sectionClass.enumConstants.first { (it as Enum<*>).name == "STATUS" }
+					XclipsenConfigScreen::class.java.getDeclaredMethod("openSection", sectionClass)
+						.apply { isAccessible = true }
+						.invoke(screen, status)
+				}
+				waitTicks(2)
+				capture("panel")
+			},
+		) {
+			XclipsenConfigScreen(null, checkNotNull(XclipsenIrcBridgeClient.instance) { "Xclipsen client is not initialized" })
+		}
 	}
 }

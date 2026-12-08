@@ -1,6 +1,6 @@
 # Xclipsen Loader – Plan
 
-Status: Design abgestimmt mit la (2026-12-08), Umsetzung offen.
+Status: Design abgestimmt mit la (2026-12-08), umgesetzt in PR #28 (Mod) und im Backend-Branch `feat/mod-loader`. Abweichungen und Stand: Abschnitt „Umsetzung“ am Ende.
 
 ## Ziel
 
@@ -99,12 +99,45 @@ Nutzer installieren einmal den Loader. Jede neue Mod-Version ist beim nächsten 
   - Ein neuer Abschnitt zu Loader, Kanälen, Signatur und Secrets kommt dazu.
   - Der Hinweis zu `./gradlew build` (PrismLauncher-JARs) wird angepasst.
 
-## Offene Umsetzungsfragen
+## Umsetzung (2026-12-08)
 
-- Auf welchem Branch die Umsetzung startet: Der aktuelle Code liegt in `release/26.3` und im PR-Stack, `main` ist noch auf v0.5.22.
-- Die Reflection-Pfade müssen gegen Fabric Loader 0.20.1 getestet werden, die Mixin-Registrierung vor der ersten Mixin-Anwendung.
-- In-game manuell zu testen:
-  - Injektion
-  - Fallback
-  - Konfliktbereinigung
-  - Umstieg von 1.2.0 (Linux und Windows)
+Basis ist `release/26.3` (v1.4.5). Loader `2.0.0`, Core `1.5.0`.
+
+**Einstieg:** Der Loader deklariert einen LanguageAdapter (`xclipsen_loader`). Fabric instanziiert ihn in
+`FabricLoaderImpl.freeze()` → `setupLanguageAdapters()`, also nach der Mod-Auflösung, aber vor `setupMods()`
+(Entrypoints) und vor `FabricMixinBootstrap.init()` (Mixin-Configs). Dort ersetzt `CoreInjector` die Liste
+`FabricLoaderImpl.mods` durch eine Kopie mit dem Core-Container (die alte Liste wird gerade iteriert),
+trägt ihn in `modMap` ein und legt die JAR auf den Classpath. Entrypoints und Mixin-Config des Cores laufen
+danach über Fabrics normalen Weg. Der Kandidat entsteht über `ModCandidateImpl.createPlain` (package-private,
+per Reflection), die Metadaten über `ModMetadataParser.parseMetadata`. Die `depends` des Cores prüft der Loader
+selbst, weil Fabrics Resolver ihn nie sieht.
+
+**Abweichungen vom Design:**
+- Dev-Versionen heißen `X.Y.Z-dev.<UTC-Datum>.<UTC-Zeit>` (z. B. `1.5.0-dev.20261208.131734`) statt eines
+  vom Backend gezählten N. So baut Gradle offline und ohne Rückfrage beim Backend; die Reihenfolge stimmt trotzdem.
+- `privat` nutzt den vorhandenen Mod-Backend-Login (Mojang-Join über `/api/auth/minecraft/*`, gespeichert in
+  `config/Xclipsen/credentials.json`). Der Loader liest diesen Login, statt selbst einen Join zu machen; ohne
+  Login nutzt der Start `dev` und zeigt einen Hinweis.
+- Loader-Updates: Die Core-Mod nutzt den bestehenden `ModUpdateChecker` weiter. Er vergleicht GitHub `latest`
+  mit der installierten `xclipsen_mod` (= dem Loader) und tauscht die Loader-JAR aus. Ein Manifest-Feld dafür
+  ist nicht nötig.
+- Cache: `.xclipsen/loader/` im Spielordner (`state.json`, `cache/<mc>/<version>.jar`); `loader.json` liegt wie
+  geplant in `config/Xclipsen/`. Die ClickGUI schreibt Kanal und „Check for Updates“ dorthin.
+- Für Tests zeigt `-Dxclipsen.loader.backend=<url>` den Loader auf ein anderes Backend; die Signaturprüfung
+  gegen den eingebauten Schlüssel bleibt.
+
+**Getestet (ionos, headless, produktionsnaher Knot-Start mit Fabric API und FLK aus `mods/`):**
+Download und Injektion aus `dev`, Mixin-Config des Cores aktiv, Core-Entrypoint läuft; zweiter Start ohne
+Download; offline aus dem Cache; `privat` ohne Login → `dev`; `privat` mit Login und neuerem Build;
+Kanalwechsel zurück auf `dev` (ein Schritt zurück); „Updates aus“; manipulierte Cache-JAR wird verworfen;
+Core-JAR direkt in `mods/` läuft einmal und wird danach entfernt; alte `xclipsen-mod-1.4.5.jar` neben dem Loader
+wird entfernt.
+
+**Noch manuell zu testen:**
+- Umstieg über den Updater der 1.4.5 (GitHub `latest` = Loader 2.0.0), Linux und Windows.
+- Windows: Aufräumskript für gesperrte JARs, Fallback-Kopie nach `mods/`.
+- Chat-Hinweis „Aktualisiert auf X“ und die neue Zeile „Update Channel“ in der ClickGUI (SYSTEM > Status).
+
+**Reihenfolge beim Ausrollen:** Backend deployen (Env-Variablen, nginx `client_max_body_size` für den Upload),
+einen Core-Release `1.5.0` hochladen und bis `stable` befördern, erst dann den Loader `v2.0.0` als GitHub
+`latest` veröffentlichen.

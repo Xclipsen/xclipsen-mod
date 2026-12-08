@@ -1,8 +1,8 @@
 {
   "schemaVersion": 1,
-  "id": "xclipsen_mod",
+  "id": "xclipsen_mod_core",
   "version": "${version}",
-  "name": "Xclipsen Mod",
+  "name": "Xclipsen Mod Core",
   "description": "Modular client utilities for Fabric ${minecraft_version}.",
   "authors": [
     "OpenAI"

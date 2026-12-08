@@ -1,0 +1,125 @@
+package de.xclipsen.ircbridge
+
+import com.google.gson.GsonBuilder
+import com.google.gson.JsonObject
+import net.fabricmc.loader.api.FabricLoader
+import net.minecraft.ChatFormatting
+import net.minecraft.client.Minecraft
+import net.minecraft.network.chat.Component
+import org.slf4j.LoggerFactory
+import java.nio.file.AtomicMoveNotSupportedException
+import java.nio.file.Files
+import java.nio.file.Path
+import java.nio.file.StandardCopyOption
+
+/**
+ * The core's side of the Xclipsen Loader (loader/, docs/loader-plan.md): the start result the loader publishes in
+ * Fabric's ObjectShare, the chat notice about it, and the loader settings in `config/Xclipsen/loader.json`
+ * (release channel and updates on/off) that the loader reads on the next start.
+ */
+object LoaderBridge {
+	enum class Channel(val id: String, val label: String) {
+		STABLE("stable", "Stable"),
+		DEV("dev", "Dev"),
+		PRIVAT("privat", "Privat"),
+		;
+
+		fun next(): Channel = entries[(ordinal + 1) % entries.size]
+
+		companion object {
+			fun fromId(id: String?): Channel = entries.firstOrNull { it.id == id } ?: STABLE
+		}
+	}
+
+	private const val STATUS_KEY = "xclipsen_loader:status"
+	private val logger = LoggerFactory.getLogger("xclipsen_mod")
+	private val gson = GsonBuilder().setPrettyPrinting().create()
+	private val settingsPath: Path = FabricLoader.getInstance().configDir.resolve("Xclipsen").resolve("loader.json")
+
+	@Volatile
+	private var noticeShown = false
+
+	/** True when this core was started by the loader (not from mods/ or a dev run). */
+	val isLoaded: Boolean get() = status() != null
+
+	private fun status(): Map<*, *>? = FabricLoader.getInstance().objectShare.get(STATUS_KEY) as? Map<*, *>
+
+	private fun statusString(key: String): String? = status()?.get(key) as? String
+
+	fun coreVersion(): String = FabricLoader.getInstance().getModContainer("xclipsen_mod_core")
+		.map { it.metadata.version.friendlyString }
+		.orElse("?")
+
+	/** Channel stored in loader.json (what the next start uses). */
+	fun channel(): Channel = Channel.fromId(readSettings()?.get("channel")?.takeIf { it.isJsonPrimitive }?.asString)
+
+	fun setChannel(channel: Channel) = updateSettings { it.addProperty("channel", channel.id) }
+
+	/** Mirrors the ClickGUI "Check for Updates" toggle into loader.json; the loader then starts only its cache. */
+	fun setUpdatesEnabled(enabled: Boolean) {
+		val current = readSettings()?.get("updates")?.takeIf { it.isJsonPrimitive }?.asBoolean
+		if (current != enabled) updateSettings { it.addProperty("updates", enabled) }
+	}
+
+	/** Title of the ClickGUI info row: the channel the running core came from. */
+	fun statusTitle(): String {
+		if (statusString("loaderVersion") == null) return "Core (without loader)"
+		val running = statusString("effectiveChannel") ?: statusString("channel") ?: "?"
+		val next = channel().id
+		return if (statusString("channel") != next) "Core · channel $running → $next next start" else "Core · channel $running"
+	}
+
+	/** Value of the ClickGUI info row: the running core version and a build waiting for the next start. */
+	fun statusLine(): String = coreVersion() + statusString("pendingVersion")?.let { " → $it next start" }.orEmpty()
+
+	fun onTick(client: Minecraft) {
+		if (noticeShown || client.player == null) return
+		noticeShown = true
+		val status = status() ?: return
+		val prefix = Component.literal("[Xclipsen] ").withStyle(ChatFormatting.AQUA)
+		(status["previousVersion"] as? String)?.let { previous ->
+			val note = (status["note"] as? String)?.let { " – $it" }.orEmpty()
+			client.player?.sendSystemMessage(
+				prefix.copy().append(
+					Component.literal("Aktualisiert auf ${coreVersion()} (vorher $previous, Kanal ${status["effectiveChannel"] ?: status["channel"]})$note")
+						.withStyle(ChatFormatting.WHITE),
+				),
+			)
+		}
+		(status["message"] as? String)?.let { message ->
+			client.player?.sendSystemMessage(prefix.copy().append(Component.literal(message).withStyle(ChatFormatting.YELLOW)))
+		}
+	}
+
+	private fun readSettings(): JsonObject? = try {
+		if (Files.isRegularFile(settingsPath)) {
+			Files.newBufferedReader(settingsPath).use { gson.fromJson(it, JsonObject::class.java) }
+		} else {
+			null
+		}
+	} catch (exception: Exception) {
+		logger.warn("Failed to read {}", settingsPath, exception)
+		null
+	}
+
+	@Synchronized
+	private fun updateSettings(change: (JsonObject) -> Unit) {
+		val settings = readSettings() ?: JsonObject().apply {
+			addProperty("channel", Channel.STABLE.id)
+			addProperty("updates", true)
+		}
+		change(settings)
+		try {
+			Files.createDirectories(settingsPath.parent)
+			val temporary = settingsPath.resolveSibling("${settingsPath.fileName}.tmp")
+			Files.writeString(temporary, gson.toJson(settings))
+			try {
+				Files.move(temporary, settingsPath, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
+			} catch (_: AtomicMoveNotSupportedException) {
+				Files.move(temporary, settingsPath, StandardCopyOption.REPLACE_EXISTING)
+			}
+		} catch (exception: Exception) {
+			logger.warn("Failed to write {}", settingsPath, exception)
+		}
+	}
+}
