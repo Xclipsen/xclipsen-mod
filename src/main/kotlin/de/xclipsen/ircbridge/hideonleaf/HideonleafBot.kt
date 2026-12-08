@@ -361,6 +361,12 @@ object HideonleafBot {
 	 * retry or the next visit picked the very same aim again. The escape no longer lands there ([escapeBlocked]).
 	 */
 	private val failedEscapeLandings = HashMap<Long, ArrayDeque<Long>>()
+	/**
+	 * Spawn spots (see [HideonleafTargets.spotKey]) whose escape search from the shell found no teleport in this run (a
+	 * pit walled in, like [-596,112,-39]): the next visit walks off the shell right away ([fightFromHere]) instead of
+	 * searching again while the shulker shoots. Terrain does not change, so it is kept across lobbies.
+	 */
+	private val noEscapeSpots = HashSet<Long>()
 	private var reengageShulkerId: UUID? = null
 	/** Shulker of the running fight (null once it is cleared): a beginFight for another one starts a new fight. */
 	private var fightTargetId: UUID? = null
@@ -458,6 +464,8 @@ object HideonleafBot {
 	private var edgeStepTicks = 0
 	/** Walk after a [HideonleafEscape.WALK] escape landing: cells to pass, the fight spot last (null = none). */
 	private var fightWalkPath: LongArray? = null
+	/** The walk path starts on the open shell ([HideonleafEscape.shellWalk]): it may start, and run, airborne there. */
+	private var fightWalkOffShell = false
 	private var fightWalkIndex = 0
 	private var fightWalkStartTick = 0L
 	private var fightWalkBest = Double.MAX_VALUE
@@ -955,6 +963,7 @@ object HideonleafBot {
 		lobbyWaitAnnounced = false
 		lobbyRecoveries.clear()
 		fallLoops.clear()
+		noEscapeSpots.clear()
 		runStartMs = System.currentTimeMillis()
 		windingDown = false
 		resetLobbyState()
@@ -3353,7 +3362,12 @@ object HideonleafBot {
 		}
 		// A search cut short by its time budget continues where it stopped (HideonleafEscape caches it): give it a few
 		// more ticks before fighting from the shell.
-		val noneTicks = if (escapeSearchBudgetHit) ESCAPE_NONE_FIGHT_BUDGET_TICKS else ESCAPE_NONE_FIGHT_TICKS
+		// A spot whose search found nothing before walks off the shell at once: the same terrain gives the same answer.
+		val noneTicks = when {
+			HideonleafTargets.spotKey(current.cell) in noEscapeSpots -> 0
+			escapeSearchBudgetHit -> ESCAPE_NONE_FIGHT_BUDGET_TICKS
+			else -> ESCAPE_NONE_FIGHT_TICKS
+		}
 		if (escapeAim == null && stateTicks >= noneTicks && isOpen(current.shulker)) {
 			fightFromHere(player, current, "no escape aim found within ${stateTicks}t")
 			return
@@ -3780,15 +3794,39 @@ object HideonleafBot {
 		setState(State.ESCAPE, "shulker open: $reason")
 	}
 
-	/** No usable escape: fight from the current spot (swap to slot 1, return bullets; the fight may step back first). */
+	/**
+	 * No usable escape: fight from the current spot (swap to slot 1, return bullets; the fight may step back first). On
+	 * the shell itself the fight walks off it first ([HideonleafEscape.shellWalk]) to a stand that sees the shulker; with
+	 * no such walk either the shulker is given up (its spot cools down for 90 s) instead of fighting bobbing on the open
+	 * shell, looking straight down, where the first bullet hit every time (live 18:37 and 18:38 at [-596,112,-39]).
+	 */
 	private fun fightFromHere(player: LocalPlayer, current: Target, reason: String) {
+		val distance = horizontalDistance(player.x, player.z, current)
+		escapeAim = null
+		var walk: LongArray? = null
+		if (distance < HideonleafEscape.MIN_LANDING_DISTANCE) {
+			val spot = HideonleafTargets.spotKey(current.cell)
+			if (noEscapeSpots.add(spot)) HideonleafDebug.log { "ESCAPE spot ${HideonleafDebug.cell(spot)} remembered: no escape teleport from its shell" }
+			val level = Minecraft.getInstance().level
+			walk = level?.let {
+				HideonleafEscape.shellWalk(EtherwarpRays.levelCells(it), current.centerX, current.centerY, current.centerZ, escapeBlocked(current))
+			}
+			if (walk == null) {
+				HideonleafDebug.log {
+					"FIGHT fallback: $reason; no walk off the shell at ${HideonleafDebug.xyz(player.x, player.y, player.z)} either: giving the shulker up"
+				}
+				HideonleafRunStats.onFightFallback(reason)
+				skipTarget(current, "no escape from its shell")
+				return
+			}
+		}
 		HideonleafDebug.log {
 			"FIGHT fallback: $reason; fighting from ${HideonleafDebug.xyz(player.x, player.y, player.z)} " +
-				"${HideonleafDebug.d2(horizontalDistance(player.x, player.z, current))} from the shulker (onGround=${player.onGround()})"
+				"${HideonleafDebug.d2(distance)} from the shulker (onGround=${player.onGround()})" +
+				(walk?.let { path -> ", walking off the shell: ${path.joinToString(" ") { HideonleafDebug.cell(it) }}" } ?: "")
 		}
-		escapeAim = null
 		HideonleafRunStats.onFightFallback(reason)
-		beginFight(player, "fallback: $reason")
+		beginFight(player, "fallback: $reason", walk, offShell = walk != null)
 	}
 
 	/** Predicted landing of an escape click with the current camera rotation, or null when it does not qualify. */
@@ -4353,7 +4391,7 @@ object HideonleafBot {
 
 	// ── Fight ──────────────────────────────────────────────────────────
 
-	private fun beginFight(player: LocalPlayer, reason: String, walkPath: LongArray? = null) {
+	private fun beginFight(player: LocalPlayer, reason: String, walkPath: LongArray? = null, offShell: Boolean = false) {
 		HideonleafInput.releaseMovement()
 		// A new fight (not the running one of the same shulker) starts clean: returns or a win left from an earlier fight
 		// (the escapeNow path never passes beginEnter) would fire the pre-plan at once or mark this shulker as won.
@@ -4404,6 +4442,7 @@ object HideonleafBot {
 		approachDirection = 0
 		approachLedge = Double.POSITIVE_INFINITY
 		fightWalkPath = walkPath
+		fightWalkOffShell = offShell && walkPath != null
 		fightWalkIndex = 0
 		markProgress()
 		HideonleafDebug.log {
@@ -4439,7 +4478,8 @@ object HideonleafBot {
 		}
 		// Bullets do not stop it: the walk in and the step back go on while the left clicks are spammed.
 		if (approachPhase == ApproachPhase.PENDING) {
-			if (!player.onGround()) {
+			// On the open shell the player never stands (it bobs on it): the walk off it starts airborne.
+			if (!player.onGround() && !(fightWalkOffShell && fightWalkPath != null)) {
 				if (HideonleafDebug.tick - fightStartTick > FIGHT_APPROACH_PENDING_TICKS) endApproach(player, horizontal, "not standing after ${FIGHT_APPROACH_PENDING_TICKS}t")
 				return
 			}
@@ -4579,7 +4619,9 @@ object HideonleafBot {
 			last && player.onGround() && BlockPos.getY(feetCell(player)) == BlockPos.getY(cell) &&
 				(gap < FIGHT_WALK_ARRIVE_RADIUS || gap - velocity * FIGHT_COAST_FACTOR < FIGHT_WALK_ARRIVE_RADIUS) -> "reached the fight spot"
 			HideonleafDebug.tick - fightWalkStartTick > FIGHT_WALK_MAX_TICKS -> "timeout"
-			!player.onGround() && ++approachAirTicks > FIGHT_STEP_DOWN_AIR_TICKS -> "left the ground"
+			// Bobbing on the shell is no fall: airborne ticks count only once the walk is off it.
+			!player.onGround() && !(fightWalkOffShell && horizontal < HideonleafEscape.MIN_LANDING_DISTANCE) &&
+				++approachAirTicks > FIGHT_STEP_DOWN_AIR_TICKS -> "left the ground"
 			else -> null
 		}
 		if (why != null) {
@@ -4702,6 +4744,7 @@ object HideonleafBot {
 			HideonleafInput.sneak = walked
 		}
 		fightWalkPath = null
+		fightWalkOffShell = false
 		approachPhase = ApproachPhase.DONE
 		approachCoastPending = walked
 		approachForward = false
@@ -5881,6 +5924,7 @@ object HideonleafBot {
 		engagementForeign = false
 		approachPhase = ApproachPhase.DONE
 		fightWalkPath = null
+		fightWalkOffShell = false
 		approachForward = false
 		fightClosedTicks = 0
 		bulletDistances.clear()
