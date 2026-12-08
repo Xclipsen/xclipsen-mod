@@ -86,7 +86,7 @@ The simulation drives the bot through `SpotFarmBot.start(client): String?` (null
 | `[SpotFarm] TARGET <label> id=<entity id> at <x,y,z> d=<distance> (<why>)` | target chosen |
 | `[SpotFarm] KILL <label> at <x,y,z> after <ms> ms, <hits> hits` | kill counted |
 | `[SpotFarm] STOP <reason>` | bot stopped |
-| `[AutoTest] LEG <i>/<n> <from> -> <to>: <ARRIVED or FAILED reason> in <ticks> ticks, <teleports> teleports, <falls> falls` | travel test leg |
+| `[AutoTest] LEG <i>/<n> <from> -> <to>: <ARRIVED or FAILED reason> in <ticks> ticks, <teleports> teleports, <falls> falls, teleports <on or off>` | travel test leg |
 | `[AutoTest] PERF ticks=<n> tickMs p50=<x> p99=<x> max=<x> over50=<n> frames=<n> frameMs p50=<x> p99=<x>` | client tick and frame times of a sim scenario |
 | `PLAN#<id> complete/partial hops=<n> ms=<ms> expanded=<n> …` (debug) | one route search of the travel layer, as in the Hideonleaf bot |
 
@@ -110,7 +110,14 @@ The bot must not cost noticeable FPS or cause periodic frame-time spikes (AGENTS
 
 - Unit tests (`src/test`): mob matching (name, type, armor), target choice, spots, slot and item checks, click timing,
   teleport gating, loot parsing and stats.
-- Simulation: `XCLIPSEN_SIM_WORLD=hub scripts/sim-autotest.sh` with the farm and travel scenarios (see
-  `docs/testing.md`). Every Hub travel leg runs once with teleports and once walking only, to show what the AOTV
-  shortcuts save; the report adds search, tick and frame times.
+- Simulation (`docs/simulation.md`): the Hub world has 17 Crypt Ghoul spots and the two Golden Ghoul spots, all inside
+  the template's boxes, a Hypixel-like sidebar with a purse, and a farm kit (weapon in hotbar slot 1, AOTV with
+  etherwarp in slot 3).
+  - Farm run: `XCLIPSEN_SIM_WORLD=hub XCLIPSEN_SIM_MODE=spotfarm XCLIPSEN_SIM_START_AT=golden-ghoul-a scripts/sim-autotest.sh 600`
+  - Travel legs: `XCLIPSEN_SIM_WORLD=hub XCLIPSEN_SIM_MODE=travel XCLIPSEN_SIM_LEG_MODES=both scripts/sim-autotest.sh 1800`.
+    Seven legs: spawn to the crypt entrance and into the east chamber, east to west chamber through the tunnels, west
+    chamber up to the Graveyard, two surface crossings of 390 and 460 blocks and a climb of 107 blocks. Each leg runs
+    once with teleports and once walking only, to show what the AOTV shortcuts save.
+  - The report adds search, tick and frame times. Frame times on the server come from software rendering; compare them
+    only between runs on the same machine.
 - In game: la tests everything after the automated tests, from the `privat` channel.
