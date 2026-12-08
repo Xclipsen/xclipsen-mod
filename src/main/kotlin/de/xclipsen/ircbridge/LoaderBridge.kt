@@ -81,7 +81,7 @@ object LoaderBridge {
 			val note = (status["note"] as? String)?.let { " – $it" }.orEmpty()
 			client.player?.sendSystemMessage(
 				prefix.copy().append(
-					Component.literal("Aktualisiert auf ${coreVersion()} (vorher $previous, Kanal ${status["effectiveChannel"] ?: status["channel"]})$note")
+					Component.literal("Updated to ${coreVersion()} (was $previous, channel ${status["effectiveChannel"] ?: status["channel"]})$note")
 						.withStyle(ChatFormatting.WHITE),
 				),
 			)

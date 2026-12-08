@@ -43,7 +43,7 @@ Nutzer installieren einmal den Loader. Jede neue Mod-Version ist beim nächsten 
    - Dauert es länger, startet die gecachte Version. Der Download läuft im Hintergrund weiter und wirkt beim nächsten Start.
 5. Signatur und SHA-256 prüfen, dann die JAR im Cache ablegen.
 6. Offline oder bei einem Fehler: die gecachte Version starten. Ohne Cache startet nur der Loader mit einem Hinweis.
-7. Kein Fenster während des Wartens: Fortschritt und Fehler stehen im Log, danach kommt ein Chat-Hinweis wie „Aktualisiert auf X“.
+7. Kein Fenster während des Wartens: Fortschritt und Fehler stehen im Log, danach kommt ein Chat-Hinweis wie „Updated to X“.
 
 **Versionsregel:** Versionen gehen nur aufwärts, und zwar innerhalb eines Kanals. Nach einem Kanalwechsel ist einmal ein Rückschritt auf die Version des neuen Kanals erlaubt.
 
@@ -136,7 +136,7 @@ wird entfernt.
 **Noch manuell zu testen:**
 - Umstieg über den Updater der 1.4.5 (GitHub `latest` = Loader 2.0.0), Linux und Windows.
 - Windows: Aufräumskript für gesperrte JARs, Fallback-Kopie nach `mods/`.
-- Chat-Hinweis „Aktualisiert auf X“ und die neue Zeile „Update Channel“ in der ClickGUI (SYSTEM > Status).
+- Chat-Hinweis „Updated to X“ und die neue Zeile „Update Channel“ in der ClickGUI (SYSTEM > Status).
 
 **Upload:** nginx begrenzt öffentliche Requests auf 1 MiB, die Core-JAR hat ~4,5 MB. `uploadPrivateBuild` lädt
 deshalb direkt zum Backend auf ionos hoch: auf ionos an `127.0.0.1:8765`, sonst über `ssh -L` zum SSH-Host `ionos`
