@@ -655,6 +655,9 @@ object HideonleafBot {
 		if (tickFailsafes(player)) return
 
 		HideonleafWorldSnapshot.tick(level, player.x, player.z)
+		if (HideonleafAutostep.sample(player.maxUpStep().toDouble(), player.lastSentInput.shift())) {
+			HideonleafDebug.log { "AUTOSTEP ${if (HideonleafAutostep.available) "on" else "off"}: step height ${HideonleafDebug.d2(player.maxUpStep().toDouble())}" }
+		}
 		if (runTicks % SPOT_OBSERVE_INTERVAL_TICKS == 0) {
 			learnSpawnPoints(config)
 			observeSpots(player)
@@ -956,6 +959,7 @@ object HideonleafBot {
 		travelWait = ""
 		travelLastFailure = ""
 		HideonleafWorldSnapshot.clear()
+		HideonleafAutostep.reset()
 		AutomationDebug.sink = HideonleafDebug.automationSink
 		HideonleafInput.activate()
 		HumanRotation.clear()
@@ -2045,6 +2049,7 @@ object HideonleafBot {
 			cameraPitch = player.xRot,
 			movementSpeed = baseMovementSpeed(player),
 			lookSpeed = HideonleafMacroOptions.lookSpeed.toDouble(),
+			autostep = HideonleafAutostep.available,
 		)
 	}
 
@@ -2470,8 +2475,16 @@ object HideonleafBot {
 			"WALK ${if (swimOut) "swimming out of the water" else "swim-out jump released"} at ${HideonleafDebug.xyz(player.x, player.y, player.z)} " +
 				"towards ${HideonleafDebug.cell(cell)} (feet y ${HideonleafDebug.d2(targetY)})"
 		}
+		// A rise the Autostep Talisman's step height covers is walked up without the jump key (the walk holds no sneak
+		// before it: the end sneak waits for the last cell's level). Walking into it still collides when the server has not
+		// given the step height back yet: then the jump goes as before.
+		val autostep = HideonleafAutostep.stepsUpNow(player.maxUpStep().toDouble(), targetY - player.y, HideonleafInput.sneak || player.lastSentInput.shift())
+		HideonleafDebug.changed("walkAutostep", autostep) {
+			"WALK ${if (autostep) "stepping up" else "step-up over"} at ${HideonleafDebug.xyz(player.x, player.y, player.z)} towards ${HideonleafDebug.cell(cell)} " +
+				"(feet y ${HideonleafDebug.d2(targetY)}, step height ${HideonleafDebug.d2(player.maxUpStep().toDouble())})"
+		}
 		HideonleafInput.jump = swimOut || player.onGround() && (
-			(targetY > player.y + 0.5 && horizontal < 1.6) || (player.horizontalCollision && HideonleafInput.forward)
+			(targetY > player.y + 0.5 && horizontal < 1.6 && !autostep) || (player.horizontalCollision && HideonleafInput.forward)
 			)
 	}
 

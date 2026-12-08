@@ -59,6 +59,9 @@ internal class HideonleafRouteSearch(
 ) {
 	private val goal = request.goal
 	private val blocked = request.blocked
+
+	/** Collision a coasting body steps onto without a jump: a full block with the Autostep Talisman. */
+	private val stepHeight = if (request.autostep) HideonleafAutostep.AUTOSTEP_HEIGHT else STEP_HEIGHT
 	private val banned = request.bannedEdges
 	private val etherOnto = goal.kind == HideonleafGoal.Kind.ETHER_ONTO
 	private val goalTarget = if (etherOnto) BlockPos.asLong(goal.x, goal.y, goal.z) else EtherwarpRays.NONE
@@ -663,9 +666,10 @@ internal class HideonleafRouteSearch(
 				continue
 			}
 			// Jump up one block, orthogonal only, with head room above the start. Never out of water under a lily pad:
-			// the body cannot rise through it.
+			// the body cannot rise through it. With the Autostep Talisman a rise of up to a full block is walked up
+			// unsneaked instead, the same edge at a step's price.
 			if (!diagonal && standable(nx, y + 1, nz) && cells.flags(x, y + 2, z) and PASSABLE != 0 && !swimCapped) {
-				walkEdge(node, nx, y + 1, nz, y, originX, originZ)
+				walkEdge(node, nx, y + 1, nz, y, originX, originZ, autostepUp(node, x, y, z, nx, nz))
 			}
 		}
 	}
@@ -674,7 +678,7 @@ internal class HideonleafRouteSearch(
 	 * One walked cell from [node] to (nx, ny, nz): sprinting ticks for the distance (water slows it), jumps and drops,
 	 * and from a node at rest the run's start-up plus half of a turn the camera must make first.
 	 */
-	private fun walkEdge(node: Int, nx: Int, ny: Int, nz: Int, fromY: Int, originX: Double, originZ: Double) {
+	private fun walkEdge(node: Int, nx: Int, ny: Int, nz: Int, fromY: Int, originX: Double, originZ: Double, stepUp: Boolean = false) {
 		if (!turnHolds(node, nx, nz)) return
 		// A walked cell whose walk stalled there twice in the bot (see HideonleafWalkStalls) is banned like a teleport edge.
 		if (isBanned(pos[node], BlockPos.asLong(nx, ny, nz))) return
@@ -685,7 +689,7 @@ internal class HideonleafRouteSearch(
 		var cost = length * walkPerBlock * (if (water) WATER_FACTOR else 1.0)
 		// Through or into sugar cane, tall plants or vines only when no way around is shorter by a few cells.
 		if (HideonleafRays.isSnagged(cells, nx, ny, nz)) cost += SNAG_WALK
-		cost += if (ny > fromY) (ny - fromY) * JUMP else (fromY - ny) * DROP_PER_BLOCK
+		cost += if (ny > fromY) (if (stepUp) HideonleafAutostep.STEP_UP_TICKS else (ny - fromY) * JUMP) else (fromY - ny) * DROP_PER_BLOCK
 		val walkYaw = EtherwarpRays.yawOf(dx, dz)
 		if (!moving[node]) {
 			cost += WALK_START
@@ -696,6 +700,16 @@ internal class HideonleafRouteSearch(
 			}
 		}
 		relax(node, BlockPos.asLong(nx, ny, nz), true, cost, WALK_KIND, EtherwarpRays.NONE, walkYaw, Float.NaN, 0, 0.0, verifiedEdge = true)
+	}
+
+	/**
+	 * Whether the walk up from [node] at (x, y, z) into (nx, y + 1, nz) is an autostep ([HideonleafAutostep.plannedStepUp]):
+	 * the rise between the two standing heights (slabs, snow and carpets included) is at most a full block.
+	 */
+	private fun autostepUp(node: Int, x: Int, y: Int, z: Int, nx: Int, nz: Int): Boolean {
+		if (!request.autostep) return false
+		val rise = HideonleafRays.feetY(cells, nx, y + 1, nz) - HideonleafRays.feetY(cells, x, y, z)
+		return HideonleafAutostep.plannedStepUp(true, rise, dry(x, y, z), kind[node] == ETHER_KIND)
 	}
 
 	/**
@@ -753,7 +767,7 @@ internal class HideonleafRouteSearch(
 		if (feet and PASSABLE == 0) {
 			// Too high to step onto (or a stair, whose high half is), or a floor the body steps onto: either holds. A
 			// small low block (a pot, a candle) is stepped over or passed: only the ground under it holds the feet.
-			if (info.top > STEP_HEIGHT || HideonleafRays.hasFullFloor(info)) return true
+			if (info.top > stepHeight || HideonleafRays.hasFullFloor(info)) return true
 			return cells.flags(x, y - 1, z) and SUPPORT != 0 && dry(x, y, z)
 		}
 		return (HideonleafRays.isStandable(cells, x, y, z) && dry(x, y, z)) ||

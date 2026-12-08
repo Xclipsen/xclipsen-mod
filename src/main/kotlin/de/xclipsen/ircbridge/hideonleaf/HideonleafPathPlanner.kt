@@ -92,6 +92,11 @@ internal class HideonleafPlanRequest(
 	 * every turn the planner prices takes 1 / this as long. Out-of-range values fall back to its bounds, NaN to 1.
 	 */
 	lookSpeed: Double = 1.0,
+	/**
+	 * The Autostep Talisman is on ([HideonleafAutostep.available]): walks step up a rise of up to a full block instead of
+	 * jumping it ([HideonleafAutostep.plannedStepUp]), and coasting feet step onto a block up to that high.
+	 */
+	val autostep: Boolean = false,
 ) {
 	val lookSpeed: Double = if (lookSpeed.isNaN()) 1.0 else lookSpeed.coerceIn(MIN_LOOK_SPEED, MAX_LOOK_SPEED)
 
