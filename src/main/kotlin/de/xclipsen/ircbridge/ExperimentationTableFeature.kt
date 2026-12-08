@@ -594,11 +594,13 @@ object ExperimentationTableFeature {
 
 	/** Estimate between server level previews: SkyBlock's XP curve differs from vanilla Minecraft.
 	 * Recalculate after each confirmed bottle and stop as soon as the actual target is reached.
+	 * Above the largest preview the last segment is extended; that underestimates, and the next round buys the rest.
 	 */
 	private fun estimateMissingXp(offers: List<BottleOffer>, currentLevel: Double, targetLevel: Int): Long? {
 		val points = (listOf(currentLevel to 0L) + offers.filter { it.appliedLevel > currentLevel }
 			.map { it.appliedLevel.toDouble() to it.xp }).sortedBy { it.first }
-		val upper = points.indexOfFirst { it.first >= targetLevel }
+		var upper = points.indexOfFirst { it.first >= targetLevel }
+		if (upper < 0 && points.size >= 2) upper = points.lastIndex
 		if (upper <= 0) return null
 		val (lowLevel, lowXp) = points[upper - 1]
 		val (highLevel, highXp) = points[upper]
@@ -679,7 +681,11 @@ object ExperimentationTableFeature {
 		}
 		val missing = estimateMissingXp(quotes, currentXpLevel(player), session.refillTargetLevels)
 		if (missing == null) {
-			stopMacro("Could not estimate XP from the bottle level previews")
+			val previews = quotes.joinToString { "${it.name.removeSuffix(" Experience Bottle").removeSuffix(" Bottle")} ${it.appliedLevel}" }
+			LOGGER.info("XP estimate failed: level {} -> target {}, readable previews [{}]", "%.2f".format(currentXpLevel(player)), session.refillTargetLevels, previews)
+			for (slot in bottleSlots) LOGGER.info("  bottle slot {} '{}': {}", slot.index, cleanName(slot.raw), loreLines(slot.raw).joinToString(" | "))
+			GuiRecorder.note("experiments") { "XP estimate failed: level ${player.experienceLevel} -> ${session.refillTargetLevels}, previews [$previews]" }
+			stopMacro("Could not estimate XP to level ${session.refillTargetLevels} (level ${player.experienceLevel}, previews: ${previews.ifEmpty { "none readable" }})")
 			return
 		}
 		val offers = quotes.filter { it.purchasable }
