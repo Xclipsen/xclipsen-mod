@@ -146,8 +146,9 @@ loom {
 			testmodWorld?.let { property("xclipsen.testmod.world", it) }
 			testmodBobbyRegionDir?.let { property("xclipsen.testmod.bobbyRegionDir", it) }
 		}
-		// Unattended Hideonleaf bot run: loads the test world, starts the bot, screenshots, quits after N seconds.
-		// scripts/sim-autotest.sh runs it headless with the -P options below (docs/hideonleaf-planner.md).
+		// Unattended bot run (-PautotestMode=hideonleaf|spotfarm|travel): loads the test world, starts the scenario's bot,
+		// screenshots, quits after N seconds. scripts/sim-autotest.sh runs it headless with the -P options below
+		// (docs/simulation.md).
 		register("testmodAuto") {
 			client()
 			name("Testmod Auto Bot")
@@ -161,6 +162,10 @@ loom {
 				"autotestStartAt" to "xclipsen.autotest.startAt",
 				"autotestFollowBullet" to "xclipsen.autotest.followBullet",
 				"autotestClickDistance" to "xclipsen.autotest.clickDistance",
+				"autotestMode" to "xclipsen.autotest.mode",
+				"autotestLegs" to "xclipsen.autotest.legs",
+				"autotestLegTimeout" to "xclipsen.autotest.legTimeout",
+				"autotestLegModes" to "xclipsen.autotest.legModes",
 			).forEach { (gradleProperty, systemProperty) ->
 				providers.gradleProperty(gradleProperty).orNull?.let { property(systemProperty, it) }
 			}

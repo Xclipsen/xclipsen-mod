@@ -38,6 +38,7 @@ class XclipsenTestmodClient : ClientModInitializer {
 			}
 		}
 		ClientTickEvents.END_CLIENT_TICK.register(::onEndTick)
+		if (AutoTest.enabled) AutoTestPerf.register()
 		ClientPlayConnectionEvents.DISCONNECT.register { _, _ -> desired = null }
 	}
 
