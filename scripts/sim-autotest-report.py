@@ -18,7 +18,7 @@ import sys
 
 HLDBG = re.compile(r'\[HLDBG t=(-?\d+)\] (.*)')
 RUN_TOTAL = re.compile(r'\[AutoTest\] RUN total runs=(\d+) time=(\S+) \((\d+)t\) kills=(\d+) kills/h=([\d.na/]+) '
-                       r'fights=(\d+) lost=(\d+) hits=(\d+) falls=(\d+) fallbacks=(\d+) hops=(\d+) skips=(\d+)')
+                       r'fights=(\d+) lost=(\d+) (?:deflects=\d+ )?hits=(\d+) falls=(\d+) fallbacks=(\d+) hops=(\d+) skips=(\d+)')
 RUN_PHASES = re.compile(r'\[AutoTest\] RUN total phases (.*)')
 RUN_PER_KILL = re.compile(r'\[AutoTest\] RUN total per kill avg ([\d.]+)s: (.*)')
 RUN_PLANS = re.compile(r'\[AutoTest\] RUN total plans=(\d+) partial=(\d+) empty=(\d+) manaWaits=(\d+) \(([\d.]+)s\)')
