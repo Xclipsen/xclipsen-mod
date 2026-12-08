@@ -1137,7 +1137,10 @@ class ClientBackendBridgeService(
 		private const val MAX_INCOMING_MESSAGE_LENGTH = 2048
 		private const val MAX_NAME_LENGTH = 32
 		private const val MAX_BATCH_DUNGEON_PLAYERS = 45
-		private const val MAX_AUCTION_PRICE_ITEMS = 32
+		/** Most item ids one [fetchAuctionHousePrices] request may carry. */
+		internal const val MAX_AUCTION_PRICE_ITEMS = 32
+		/** Longest item id the backend accepts. */
+		private const val MAX_AUCTION_ITEM_ID_LENGTH = 96
 		private const val MAX_AUCTION_PRICE_RESPONSE_BYTES = 256 * 1024
 		private const val MAX_AUCTION_UNIT_PRICE = 1_000_000_000_000_000.0
 		private const val MAX_CLOCK_SKEW_MS = 5 * 60 * 1000L
@@ -1146,6 +1149,10 @@ class ClientBackendBridgeService(
 		private const val MAX_LOCAL_ECHOES = 32
 		private const val MAX_PAUSED_INCOMING_MESSAGES = 100
 		private const val POLL_WARNING_INTERVAL_MS = 30_000L
+
+		/** An item id [fetchAuctionHousePrices] and the backend accept; one invalid id fails a whole batched request. */
+		internal fun isValidAuctionItemId(itemId: String): Boolean =
+			itemId.length <= MAX_AUCTION_ITEM_ID_LENGTH && AUCTION_ITEM_ID_PATTERN.matches(itemId)
 
 		private fun safe(value: String?): String = value ?: ""
 

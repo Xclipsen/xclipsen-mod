@@ -573,6 +573,8 @@ class XclipsenConfigScreen(
 		candidate.hideonleafMacroFailsafeAlertSoundId = SoundCatalog.normalizeSoundId(workingCopy.hideonleafMacroFailsafeAlertSoundId)
 		candidate.hideonleafMacroFailsafeAlertSoundVolume = workingCopy.hideonleafMacroFailsafeAlertSoundVolume
 		candidate.hideonleafMacroFailsafeAlertSoundPitch = workingCopy.hideonleafMacroFailsafeAlertSoundPitch
+		candidate.hideonleafMacroProfitHudEnabled = workingCopy.hideonleafMacroProfitHudEnabled
+		candidate.hideonleafMacroProfitSellOffer = workingCopy.hideonleafMacroProfitSellOffer
 		candidate.timeChangerEnabled = workingCopy.timeChangerEnabled
 		candidate.purpleTerracottaHighlightModuleEnabled = workingCopy.purpleTerracottaHighlightModuleEnabled
 		candidate.foragingCleanupModuleEnabled = workingCopy.foragingCleanupModuleEnabled
@@ -1324,6 +1326,16 @@ class XclipsenConfigScreen(
 		drawSliderSetting(context, layout.alertPitch, "Pitch", workingCopy.hideonleafMacroFailsafeAlertSoundPitch, 0.1f, 2.0f, mouseX, mouseY, alertEnabled)
 		drawButtonSetting(context, layout.playSound, "Play Sound", mouseX, mouseY, alertEnabled)
 		drawToggleSetting(context, layout.showPath, "Show Path", workingCopy.hideonleafBotShowPath, mouseX, mouseY)
+		drawToggleSetting(context, layout.profitHud, "Profit HUD", workingCopy.hideonleafMacroProfitHudEnabled, mouseX, mouseY)
+		drawToggleSetting(
+			context,
+			layout.profitSellOffer,
+			"Sell Offer Prices",
+			workingCopy.hideonleafMacroProfitSellOffer,
+			mouseX,
+			mouseY,
+			enabled = workingCopy.hideonleafMacroProfitHudEnabled,
+		)
 	}
 
 	private fun percentLabel(percent: Int): String = "$percent %"
@@ -3806,8 +3818,10 @@ class XclipsenConfigScreen(
 		}
 		val toggleRow = listOf(
 			layout.autoWarp, layout.lobbyHopping, layout.lookAround, layout.interceptBullets, layout.followBullet, layout.failsafeAlert, layout.showPath,
+			layout.profitHud, layout.profitSellOffer,
 		)
 			.firstOrNull { it.contains(mouseX, mouseY) } ?: return false
+		if (toggleRow == layout.profitSellOffer && !workingCopy.hideonleafMacroProfitHudEnabled) return true
 		readWorkingCopyFromFields(updateStatus = false)
 		val config = workingCopy
 		when (toggleRow) {
@@ -3818,6 +3832,8 @@ class XclipsenConfigScreen(
 			layout.followBullet -> config.hideonleafMacroFollowBullet = !config.hideonleafMacroFollowBullet
 			layout.failsafeAlert -> config.hideonleafMacroFailsafeAlertEnabled = !config.hideonleafMacroFailsafeAlertEnabled
 			layout.showPath -> config.hideonleafBotShowPath = !config.hideonleafBotShowPath
+			layout.profitHud -> config.hideonleafMacroProfitHudEnabled = !config.hideonleafMacroProfitHudEnabled
+			layout.profitSellOffer -> config.hideonleafMacroProfitSellOffer = !config.hideonleafMacroProfitSellOffer
 		}
 		if (!config.hideonleafMacroFailsafeAlertEnabled && soundDropdownOpen) {
 			soundDropdownOpen = false
@@ -4567,7 +4583,9 @@ class XclipsenConfigScreen(
 
 		val displayTop = safetyPane.bottom + MACRO_PANE_GAP
 		val showPath = firstRow(displayTop)
-		val displayPane = pane(displayTop, showPath)
+		val profitHud = rowAfter(showPath)
+		val profitSellOffer = rowAfter(profitHud)
+		val displayPane = pane(displayTop, profitSellOffer)
 
 		return HideonleafMacroLayout(
 			panes = listOf("Start" to startPane, "Behaviour" to behaviourPane, "Safety" to safetyPane, "Display" to displayPane),
@@ -4586,6 +4604,8 @@ class XclipsenConfigScreen(
 			alertPitch = alertPitch,
 			playSound = playSound,
 			showPath = showPath,
+			profitHud = profitHud,
+			profitSellOffer = profitSellOffer,
 		)
 	}
 
@@ -5125,6 +5145,8 @@ class XclipsenConfigScreen(
 		val alertPitch: Bounds,
 		val playSound: Bounds,
 		val showPath: Bounds,
+		val profitHud: Bounds,
+		val profitSellOffer: Bounds,
 	)
 
 	private data class Bounds(val left: Int, val top: Int, val right: Int, val bottom: Int) {
@@ -5185,7 +5207,7 @@ class XclipsenConfigScreen(
 		IRC_BRIDGE("IRC Bridge", "IRC server, auth, polling, and message format.", ConfigCategory.MODULES, enabledGetter = { it.ircBridgeEnabled }, enabledSetter = { c, v -> c.ircBridgeEnabled = v }),
 		CHAT("Chat", "Client-side chat cleanup and message hiders.", ConfigCategory.MODULES, enabledGetter = { it.chatModuleEnabled }, enabledSetter = { c, v -> c.chatModuleEnabled = v }),
 		HIDEONLEAF_HELPER("Hideonleaf Helper", "Shulker glow, tracers and Hideonleaf fight alerts.", ConfigCategory.FORAGING, enabledGetter = { it.hideonleafHelperEnabled }, enabledSetter = { c, v -> c.hideonleafHelperEnabled = v }),
-		HIDEONLEAF_MACRO("Hideonleaf Macro", "Bot that hunts Hideonleaf shulkers on Galatea: etherwarp routes, bullet fights, lobby hops. Start with the keybind or /xclipsen hideonleaf start.", ConfigCategory.FORAGING, enabledGetter = { it.hideonleafMacroEnabled }, enabledSetter = { c, v -> c.hideonleafMacroEnabled = v }),
+		HIDEONLEAF_MACRO("Hideonleaf Macro", "Bot that hunts Hideonleaf shulkers on Galatea: etherwarp routes, bullet fights, lobby hops, and a profit HUD (shards, coins, kills and Hunting XP per hour). Start with the keybind or /xclipsen hideonleaf start.", ConfigCategory.FORAGING, enabledGetter = { it.hideonleafMacroEnabled }, enabledSetter = { c, v -> c.hideonleafMacroEnabled = v }),
 		PURPLE_TERRACOTTA("Purple Terracotta", "Highlights purple terracotta blocks through walls.", ConfigCategory.FORAGING, enabledGetter = { it.purpleTerracottaHighlightModuleEnabled }, enabledSetter = { c, v -> c.purpleTerracottaHighlightModuleEnabled = v }),
 		FORAGING_CLEANUP("Foraging Cleanup", "Hides campfire smoke particles everywhere and the floating wood and leaf blocks of chopped Galatea and Torrhus Canyon trees (fig, mangrove), like SkyHanni's Clean Tree View.", ConfigCategory.FORAGING, enabledGetter = { it.foragingCleanupModuleEnabled }, enabledSetter = { c, v -> c.foragingCleanupModuleEnabled = v }),
 		FLOOR_DROP_ESP("Floor Drop ESP", "Highlights floor drops made from three grouped string displays on Galatea, Torrhus Canyon, and the Safari.", ConfigCategory.SAFARI, enabledGetter = { it.floorDropEspModuleEnabled }, enabledSetter = { c, v -> c.floorDropEspModuleEnabled = v }),
