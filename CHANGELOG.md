@@ -3,6 +3,7 @@
 ## Unreleased
 
 - With Hideonleaf debug on (the default, `/xclipsen dev hideonleaf debug`) and the Hideonleaf Macro module enabled, the macro's debug trace (`[HLDBG]`/`[HLTEL]` lines) and the known Hideonleaf spots are uploaded to the mod backend for troubleshooting, so a failed run no longer needs a `latest.log`. Only with a mod backend login; player, private, party, guild, co-op and officer chat in the trace is replaced with `[chat]`. Uploads go out in the background (at most 1000 lines per request, retried with backoff), and `/xclipsen dev hideonleaf upload status` shows the queue and the last result.
+- With Hideonleaf debug on, a fight recorder keeps the last 80 fight ticks (player, look, shulker, bullets, crosshair, use key, levitation, health) and writes them to the trace as `REC` lines when a rally goes wrong (a bullet passes or hits the player, the shulker closes after bullets, the fight is abandoned) or on `/xclipsen dev hideonleaf record dump`.
 
 ## v1.4.3
 

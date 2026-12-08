@@ -6,6 +6,7 @@ import com.mojang.brigadier.builder.LiteralArgumentBuilder
 import com.mojang.brigadier.context.CommandContext
 import de.xclipsen.ircbridge.hideonleaf.HideonleafBot
 import de.xclipsen.ircbridge.hideonleaf.HideonleafDebugUpload
+import de.xclipsen.ircbridge.hideonleaf.HideonleafFightRecorder
 import de.xclipsen.ircbridge.hideonleaf.HideonleafEscapeCache
 import de.xclipsen.ircbridge.hideonleaf.HideonleafMacroOptions
 import de.xclipsen.ircbridge.hideonleaf.HideonleafRunStats
@@ -398,6 +399,7 @@ class XclipsenIrcBridgeClient : ClientModInitializer {
 							.then(HideonleafScanner.devCommand(::requireDevMode))
 							.then(HideonleafTelemetry.devCommand(::requireDevMode))
 							.then(HideonleafDebugUpload.devCommand(::requireDevMode))
+							.then(HideonleafFightRecorder.devCommand(::requireDevMode))
 							.then(HideonleafEscapeCache.devCommand(::requireDevMode))
 							.then(worldScanCommand())
 							.then(guiRecordCommand())
