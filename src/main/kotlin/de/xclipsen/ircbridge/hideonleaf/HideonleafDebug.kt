@@ -54,7 +54,9 @@ internal object HideonleafDebug {
 
 	@PublishedApi
 	internal fun write(message: String) {
-		LOGGER.info("[HLDBG t={}] {}", HotbarSwapGuard.currentTick(), message)
+		val tick = HotbarSwapGuard.currentTick()
+		LOGGER.info("[HLDBG t={}] {}", tick, message)
+		HideonleafDebugUpload.capture("HLDBG", tick, message)
 	}
 
 	// ── Rate limiting for continuous values ───────────────────────────

@@ -5,6 +5,8 @@ import com.mojang.brigadier.arguments.StringArgumentType
 import com.mojang.brigadier.builder.LiteralArgumentBuilder
 import com.mojang.brigadier.context.CommandContext
 import de.xclipsen.ircbridge.hideonleaf.HideonleafBot
+import de.xclipsen.ircbridge.hideonleaf.HideonleafDebugUpload
+import de.xclipsen.ircbridge.hideonleaf.HideonleafFightRecorder
 import de.xclipsen.ircbridge.hideonleaf.HideonleafEscapeCache
 import de.xclipsen.ircbridge.hideonleaf.HideonleafMacroOptions
 import de.xclipsen.ircbridge.hideonleaf.HideonleafRunStats
@@ -140,6 +142,7 @@ class XclipsenIrcBridgeClient : ClientModInitializer {
 			HideonleafShardTracker.shutdown()
 			HideonleafBot.shutdown()
 			HideonleafTelemetry.shutdown()
+			HideonleafDebugUpload.shutdown()
 			HighClassDiceTrackerFeature.shutdown()
 			MortDoorBarrierFeature.onWorldChange()
 			backendBridge.shutdown()
@@ -395,6 +398,8 @@ class XclipsenIrcBridgeClient : ClientModInitializer {
 							.then(ClientCommandManager.literal("entities").executes(::logNearbyEntities))
 							.then(HideonleafScanner.devCommand(::requireDevMode))
 							.then(HideonleafTelemetry.devCommand(::requireDevMode))
+							.then(HideonleafDebugUpload.devCommand(::requireDevMode))
+							.then(HideonleafFightRecorder.devCommand(::requireDevMode))
 							.then(HideonleafEscapeCache.devCommand(::requireDevMode))
 							.then(worldScanCommand())
 							.then(guiRecordCommand())
@@ -1221,6 +1226,7 @@ class XclipsenIrcBridgeClient : ClientModInitializer {
 		HideonleafScanner.onEndTick(client)
 		HideonleafBot.onTick(client)
 		HideonleafTelemetry.onTick(client)
+		HideonleafDebugUpload.onTick()
 		WormholeFinderFeature.onTick(client)
 		AutoSprintFeature.onTick(client)
 		M5Feature.onTick(client)
@@ -1299,6 +1305,7 @@ class XclipsenIrcBridgeClient : ClientModInitializer {
 			configManager.activeProfileId()?.let { configManager.save(config) }
 			ClientSessionLifecycle.invalidate()
 			resetPlayerRuntimeState(playDisconnect = true)
+			HideonleafDebugUpload.onAccountChanged()
 			minigameController.onAccountChanged()
 			backendBridge.stop()
 			resetModBackendLogin()
@@ -1336,6 +1343,7 @@ class XclipsenIrcBridgeClient : ClientModInitializer {
 		ShulkerTracerRenderer.onWorldChange()
 		HideonleafBot.onWorldChange(disconnect = playDisconnect)
 		HideonleafTelemetry.onWorldChange(disconnect = playDisconnect)
+		if (playDisconnect) HideonleafDebugUpload.onDisconnect()
 		if (playDisconnect) HideonleafRunStats.onDisconnect()
 		FloorDropEspFeature.onWorldChange()
 		DuplicoEspFeature.onWorldChange()

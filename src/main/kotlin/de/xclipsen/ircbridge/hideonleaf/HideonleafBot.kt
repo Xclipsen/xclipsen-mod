@@ -4343,6 +4343,7 @@ object HideonleafBot {
 			prePlanTried = false
 		}
 		HideonleafRunStats.onFightStart(continuation)
+		HideonleafFightRecorder.onFightStart(HideonleafDebug.tick, newFight = !continuation)
 		fightTargetId = current?.id
 		hopStreak = 0
 		// A fight is progress: the in-lobby recoveries start over, and a later lobby wait is announced again.
@@ -4834,6 +4835,7 @@ object HideonleafBot {
 		val chase = updateIntercept(player, current, eye, center)
 		// A bullet a chase just lost (the other player deflected it) is not clicked either, unless it flies at us.
 		if (incoming != null && lostToChase(incoming, center, eye)) incoming = null
+		if (HideonleafDebug.enabled) recordFightTick(client, player, current, eye, center, open)
 		// A hit on the player or a bullet missed from too far away closes the shulker and resets the rally. A chase keeps
 		// the fight open as well (its bullet may leave the tracking range on the way to the other player).
 		if (open || bulletDistances.isNotEmpty() || chase != null) fightClosedTicks = 0 else fightClosedTicks++
@@ -4927,6 +4929,7 @@ object HideonleafBot {
 			bulletClicks++
 			fightClicks++
 			fightLastClickMs = System.currentTimeMillis()
+			HideonleafFightRecorder.markUse(HideonleafDebug.tick, clicked = true)
 			HideonleafDebug.log {
 				"BULLET ${clicked.id} CLICK eye=${HideonleafDebug.d2(eyeDistance)} shulker=${HideonleafDebug.d2(shulkerDistance)} " +
 					"off=${HideonleafDebug.a1(angleOff(player, eye, bulletCenter))} deg (look-bullet) " +
@@ -5000,6 +5003,7 @@ object HideonleafBot {
 		fightClicks++
 		fightLastClickMs = System.currentTimeMillis()
 		holdUses++
+		HideonleafFightRecorder.markUse(HideonleafDebug.tick, clicked = false)
 		HideonleafDebug.log {
 			"BULLET ${bullet?.id ?: "-"} HOLD use #$holdUses " +
 				(bullet?.let { "eye=${HideonleafDebug.d2(eye.distanceTo(it.boundingBox.center))} shulker=${HideonleafDebug.d2(center.distanceTo(it.boundingBox.center))}" }
@@ -5682,6 +5686,9 @@ object HideonleafBot {
 
 	/** The shulker closed mid-fight: etherwarp back onto its block and repeat the entry, at most [MAX_REENGAGES] times. */
 	private fun reengage(current: Target) {
+		HideonleafFightRecorder.onRallyEnd(
+			if (fightClicks > engagementStartClicks) "rally failed: shulker closed after ${fightClicks - engagementStartClicks} clicks this engagement" else null,
+		)
 		onRallyFailed(current)
 		if (fightReengages >= MAX_REENGAGES) {
 			LOGGER.info("Hideonleaf closed again after {} re-engages; skipping it", fightReengages)
@@ -5862,6 +5869,7 @@ object HideonleafBot {
 	 * reward: the bot may go on to the next visible Hideonleaf, but a lobby hop waits for the shard line ([beginHop]).
 	 */
 	private fun finishFight(won: Boolean, reason: String = "", rewardWindow: Boolean = won) {
+		HideonleafFightRecorder.onFightEnd(won, reason)
 		val current = target
 		// An abandoned fight's shulker gets another try at the lobby wait's re-scout; a won one despawns.
 		current?.id?.let { HideonleafTargets.markDone(it, releasable = !won) }
@@ -5906,6 +5914,7 @@ object HideonleafBot {
 
 	/** Ends the fight: the next beginFight on any shulker is a new fight; late win/return messages are stale. */
 	private fun clearFight() {
+		HideonleafFightRecorder.reset()
 		fightTargetId = null
 		fightWon = false
 		fightClicks = 0
@@ -6484,6 +6493,80 @@ object HideonleafBot {
 		val look = player.getViewVector(1.0f)
 		val to = point.subtract(eye).normalize()
 		return Math.toDegrees(kotlin.math.acos(look.dot(to).coerceIn(-1.0, 1.0))).toFloat()
+	}
+
+	/**
+	 * One fight tick for [HideonleafFightRecorder] (debug trace on only): numbers and registry ids, no text. Bullets as
+	 * [updateBullets] tracks them (within [BULLET_TRACK_DISTANCE]), at most [HideonleafFightSample.MAX_BULLETS].
+	 */
+	private fun recordFightTick(client: Minecraft, player: LocalPlayer, current: Target, eye: Vec3, center: Vec3, open: Boolean) {
+		val now = HideonleafDebug.tick
+		val sample = HideonleafFightRecorder.sample(now, HideonleafInput.lastDroppedClickTick) ?: return
+		sample.x = player.x
+		sample.y = player.y
+		sample.z = player.z
+		sample.onGround = player.onGround()
+		sample.inWater = player.isInWater
+		sample.eyeX = eye.x
+		sample.eyeY = eye.y
+		sample.eyeZ = eye.z
+		sample.yaw = player.yRot
+		sample.pitch = player.xRot
+		sample.peek = peek(current.shulker)
+		sample.open = open
+		sample.health = player.health
+		val levitation = player.getEffect(MobEffects.LEVITATION)
+		sample.levitation = levitation != null
+		sample.levitationTicks = levitation?.duration ?: 0
+		sample.slot = player.inventory.selectedSlot
+		sample.item = BuiltInRegistries.ITEM.getKey(player.inventory.getItem(sample.slot).item)
+		sample.holding = HideonleafInput.isHoldingUse
+		sample.heldUse = HideonleafInput.lastHeldUseTick == now
+		sample.clickPending = HideonleafInput.hasPendingClick()
+		when (val hit = client.hitResult) {
+			is EntityHitResult -> {
+				sample.crosshair = 2
+				sample.crosshairEntityId = hit.entity.id
+				sample.crosshairType = BuiltInRegistries.ENTITY_TYPE.getKey(hit.entity.type)
+			}
+			is net.minecraft.world.phys.BlockHitResult -> if (hit.type != net.minecraft.world.phys.HitResult.Type.MISS) {
+				sample.crosshair = 1
+				sample.crosshairBlock = hit.blockPos.asLong()
+			}
+			else -> Unit
+		}
+		var nearestOther = Double.MAX_VALUE
+		for (other in client.level?.players().orEmpty()) {
+			if (!isOtherRealPlayer(player, other)) continue
+			nearestOther = minOf(nearestOther, player.distanceToSqr(other))
+		}
+		sample.nearestOther = if (nearestOther == Double.MAX_VALUE) Double.NaN else sqrt(nearestOther)
+		for (bullet in ShulkerTracerRenderer.bullets()) {
+			if (bullet.isRemoved) continue
+			val c = bullet.boundingBox.center
+			val eyeDistance = eye.distanceTo(c)
+			if (eyeDistance > BULLET_TRACK_DISTANCE) continue
+			var flags = 0
+			if (returningToShulker(bullet, center, eye)) flags = flags or HideonleafFightSample.RETURNING
+			if ((atOtherTicks[bullet.id] ?: 0) > 0) flags = flags or HideonleafFightSample.AT_OTHER
+			sample.addBullet(
+				bullet.id, c.x, c.y, c.z, bullet.x - bullet.xo, bullet.y - bullet.yo, bullet.z - bullet.zo,
+				eyeDistance, center.distanceTo(c), bulletClosing[bullet.id] ?: 0.0, angleOff(player, eye, c).toDouble(), flags,
+			)
+		}
+		HideonleafFightRecorder.afterSample(now)
+	}
+
+	/** The fight state for a [HideonleafFightRecorder] dump summary. */
+	internal fun recordContext(): String {
+		val current = target
+		val player = Minecraft.getInstance().player
+		val ping = player?.connection?.getPlayerInfo(player.uuid)?.latency ?: -1
+		return "fight=+${HideonleafDebug.tick - fightStartTick}t clicks=$fightClicks engagementClicks=${fightClicks - engagementStartClicks} " +
+			"returns=$fightReturns reengages=$fightReengages " +
+			"hold=${if (HideonleafMacroOptions.holdClick) "on/${HideonleafDebug.d2(HideonleafMacroOptions.holdDistance)}" else "off"} latched=$holdLatched " +
+			"shulker=${current?.let { "${it.shulker.id}@${HideonleafDebug.xyz(it.centerX, it.centerY, it.centerZ)}" } ?: "-"} " +
+			"ping=${if (ping >= 0) "${ping}ms" else "n/a"} state=${state.name.lowercase(Locale.ROOT)}"
 	}
 
 	// ── Helpers ────────────────────────────────────────────────────────

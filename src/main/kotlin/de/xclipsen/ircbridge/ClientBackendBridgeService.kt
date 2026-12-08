@@ -22,6 +22,7 @@ import java.util.Deque
 import java.util.UUID
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
+import java.util.concurrent.RejectedExecutionException
 import java.util.concurrent.ScheduledExecutorService
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicLong
@@ -522,6 +523,41 @@ class ClientBackendBridgeService(
 		} catch (exception: InterruptedException) {
 			Thread.currentThread().interrupt()
 			null
+		}
+	}
+
+	/**
+	 * Posts one Hideonleaf debug-trace chunk ([body], JSON) to `/api/hideonleaf/debug` on the send executor. The
+	 * credential is taken now (on the caller's thread), so a later account switch does not re-sign the chunk. Returns
+	 * false without sending when no mod backend or credential is configured or the executor is gone; otherwise
+	 * [onDone] gets the HTTP status (-1 when no answer arrived) on the executor thread. With [detached] (client stop) the
+	 * request goes out on the HTTP client's own threads and nobody waits for it.
+	 */
+	fun postHideonleafDebug(body: String, detached: Boolean = false, onDone: (Int) -> Unit = {}): Boolean {
+		if (activeModBackendBaseUrl(config).isBlank()) return false
+		val authenticated = authenticatedModBackendRequest(modBackendUrl("/api/hideonleaf/debug")) ?: return false
+		val request = authenticated.builder.POST(HttpRequest.BodyPublishers.ofString(body)).build()
+		if (detached) {
+			httpClient.sendAsync(request, HttpResponse.BodyHandlers.discarding())
+			return true
+		}
+		return try {
+			outboundExecutor.execute {
+				val status = try {
+					httpClient.send(request, HttpResponse.BodyHandlers.discarding()).statusCode()
+				} catch (exception: IOException) {
+					logger.debug("Hideonleaf debug upload failed", exception)
+					-1
+				} catch (_: InterruptedException) {
+					Thread.currentThread().interrupt()
+					-1
+				}
+				reportIfCredentialRejected(status, authenticated.credential)
+				onDone(status)
+			}
+			true
+		} catch (_: RejectedExecutionException) {
+			false
 		}
 	}
 
