@@ -352,6 +352,17 @@ class RouteSearchTest {
 	}
 
 	@Test
+	fun `the trip's arrival test is the planner's goal test`() {
+		// From the start cell (0, 101, 0): a goal the trip counts as reached plans no step at all, any other one does.
+		for ((goal, reached) in listOf(near(2, 0, 2.0) to true, near(3, 0, 2.0) to false, near(1, 1, 1.5) to true, near(1, 1, 1.4) to false)) {
+			assertEquals(reached, TravelTrip.cellWithin(goal.kind, goal.x, goal.y, goal.z, goal.radius, 0, 101, 0), "goal ${goal.x},${goal.z} r=${goal.radius}")
+			val plan = TravelPlanner.plan(request(goal, allowEther = false, allowAotv = false), flat)
+			assertTrue(plan.complete, plan.note)
+			assertEquals(reached, plan.steps.isEmpty(), "goal ${goal.x},${goal.z} r=${goal.radius}: ${plan.steps.size} steps")
+		}
+	}
+
+	@Test
 	fun `every planned etherwarp is the bot's own aim from where it stands`() {
 		for (goal in listOf(etherOnto(150, 9), near(130, -20, 2.0))) {
 			val request = request(goal)
