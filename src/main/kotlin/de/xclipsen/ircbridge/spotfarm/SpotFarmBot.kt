@@ -387,6 +387,8 @@ object SpotFarmBot {
 	fun stop(reason: String, cause: HideonleafStopCause = HideonleafStopCause.USER, announce: Boolean = true) {
 		if (!isRunning) return
 		travel.reset(reason)
+		// A trip without the bot (the simulation's) plans with the travel layer's defaults, not the last area options.
+		travel.options = TravelTrip.Options()
 		islandTravel.cancel()
 		crowd.reset()
 		MovementInput.deactivate()
