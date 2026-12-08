@@ -23,8 +23,9 @@ import org.slf4j.Logger
 import org.slf4j.LoggerFactory
 
 /**
- * Client side of the testmod: opens (or creates) the Galatea test world once per launch and keeps the
- * main mod's [LocationTracker] pinned to the island/server the fake server last announced.
+ * Client side of the testmod: opens (or creates) the selected test world ([TestWorld.selected], Galatea unless
+ * `-Dxclipsen.testmod.world=hub`) once per launch and keeps the main mod's [LocationTracker] pinned to the
+ * island/server the fake server last announced.
  */
 class XclipsenTestmodClient : ClientModInitializer {
 	private var autoOpenHandled = false
@@ -67,27 +68,28 @@ class XclipsenTestmodClient : ClientModInitializer {
 			return
 		}
 		LocationTracker.applyDevOverride(island, want.serverName)
-		LOGGER.info("[HideonleafSim] Client location override -> {} on {}", island, want.serverName)
+		LOGGER.info("[{}] Client location override -> {} on {}", TestWorld.selected.logTag, island, want.serverName)
 	}
 
 	private fun openOrCreateTestWorld(client: Minecraft, titleScreen: Screen) {
 		val flows = client.createWorldOpenFlows()
-		if (client.levelSource.levelExists(TestWorld.LEVEL_ID)) {
-			LOGGER.info("[HideonleafSim] Opening existing test world '{}'", TestWorld.LEVEL_ID)
-			flows.openWorld(TestWorld.LEVEL_ID) { client.gui.setScreen(titleScreen) }
+		val world = TestWorld.selected
+		if (client.levelSource.levelExists(world.levelId)) {
+			LOGGER.info("[{}] Opening existing test world '{}'", world.logTag, world.levelId)
+			flows.openWorld(world.levelId) { client.gui.setScreen(titleScreen) }
 			return
 		}
 
-		LOGGER.info("[HideonleafSim] Creating test world '{}' (void flat, seed {})", TestWorld.LEVEL_ID, TestWorld.SEED)
+		LOGGER.info("[{}] Creating test world '{}' (void flat, seed {})", world.logTag, world.levelId, TestWorld.SEED)
 		val settings = LevelSettings(
-			TestWorld.LEVEL_NAME,
+			world.levelName,
 			GameType.SURVIVAL,
 			LevelSettings.DifficultySettings.DEFAULT,
 			true,
 			WorldDataConfiguration.DEFAULT,
 		)
 		flows.createFreshLevel(
-			TestWorld.LEVEL_ID,
+			world.levelId,
 			settings,
 			WorldOptions(TestWorld.SEED, false, false),
 			::voidOverworldDimensions,

@@ -16,16 +16,18 @@ import java.util.IdentityHashMap
 import java.util.zip.GZIPOutputStream
 
 /**
- * Dev-only dump of the Galatea test terrain exactly as the Hideonleaf planner classifies it, for the offline planner
+ * Dev-only dump of the test terrain exactly as the Hideonleaf planner classifies it, for the offline planner
  * benchmark (`./gradlew plannerBenchmark`, see docs/hideonleaf-planner.md). AutoTest runs it once per launch when
  * `-Dxclipsen.autotest.dumpTerrain=<file>` is set, before the bot starts.
  *
  * Three steps on the threads that own the data: the server thread copies the block states of every section within
- * [MARGIN] blocks of the sim's spawn points into palette indices, the client thread classifies the palette with
- * [WarpBlocks] (its ids are client-thread only), and a background thread writes the gzip file.
+ * [MARGIN] blocks of the world's targets into palette indices, the client thread classifies the palette with
+ * [WarpBlocks] (its ids are client-thread only), and a background thread writes the gzip file. Targets: on Galatea
+ * the sim's Hideonleaf spawn grounds, in the hub the floors of every named point ([HubMap.POINTS]: travel points and
+ * ghoul spots), which spans the whole walkable hub.
  *
  * Format (big endian): magic `HLTD`, version, block box minX maxX minZ maxZ (chunk aligned, inclusive), world minY
- * and maxY (exclusive), the Galatea landing (3 doubles), spawn grounds (count, x y z each), block infos (count, then
+ * and maxY (exclusive), the world's landing (3 doubles), target grounds (count, x y z each), block infos (count, then
  * flags, aotv, box double count, the doubles and the block name each) and sections (count, then the packed section
  * position and 4096 shorts of info indices in y-z-x order each). Sections not in the file but inside the box are air.
  */
@@ -79,10 +81,10 @@ object TerrainDump {
 		val spawns: List<BlockPos>, val palette: List<BlockState>, val sections: LinkedHashMap<Long, ShortArray>,
 	)
 
-	/** Server thread: palette indices of every non-empty section in the box around the spawn points. */
+	/** Server thread: palette indices of every non-empty section in the box around the targets. */
 	private fun capture(server: MinecraftServer): Capture? {
 		val level = server.overworld()
-		val spawns = HideonleafSimulation.spawnGrounds()
+		val spawns = if (TestWorld.isHub) HubMap.POINTS.map { it.cell.below() } else HideonleafSimulation.spawnGrounds()
 		if (spawns.isEmpty()) {
 			LOGGER.warn("[TerrainDump] the sim has no spawn points; nothing dumped")
 			return null
@@ -123,7 +125,7 @@ object TerrainDump {
 			"[TerrainDump] captured {} sections, {} block states in chunks x {}..{} z {}..{} in {} ms",
 			sections.size, palette.size, minChunkX, maxChunkX, minChunkZ, maxChunkZ, (System.nanoTime() - started) / 1_000_000L,
 		)
-		val landing = TestWorld.galateaLanding
+		val landing = TestWorld.landing
 		return Capture(
 			minChunkX shl 4, (maxChunkX shl 4) + 15, minChunkZ shl 4, (maxChunkZ shl 4) + 15, level.minY, level.maxY + 1,
 			landing.x, landing.y, landing.z, spawns.toList(), palette, sections,
