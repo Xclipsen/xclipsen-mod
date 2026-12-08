@@ -4,6 +4,7 @@ import com.google.gson.Gson
 import com.google.gson.GsonBuilder
 import com.google.gson.JsonParser
 import de.xclipsen.ircbridge.hideonleaf.HideonleafProfitHudElement
+import de.xclipsen.ircbridge.loot.ItemPrices
 import net.fabricmc.loader.api.FabricLoader
 import net.minecraft.client.Minecraft
 import net.minecraft.client.gui.GuiGraphicsExtractor
@@ -19,8 +20,6 @@ import java.util.UUID
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
 import java.util.concurrent.RejectedExecutionException
-import java.util.concurrent.ScheduledExecutorService
-import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicReference
 
 /**
@@ -62,23 +61,8 @@ object HideonleafShardTracker {
 		"shard", "hideonleaf", "fragment", "essence", "crystal",
 	)
 
-	// ── Fallback prices (used before live Bazaar prices arrive) ──────────
-	// Channel: Hypixel Bazaar sell-price (instant sell), as of 2026-12-07.
-	private val DEFAULT_PRICES: Map<String, Double> = mapOf(
-		"Hideonleaf Shards"  to    39_279.0, // SHARD_HIDEONLEAF
-		"Hideonbox Shards"   to   581_247.0, // SHARD_HIDEONBOX
-		"Hideoncave Shards"  to   140_180.0, // SHARD_HIDEONCAVE
-		"Hideondra Shards"   to   233_480.0, // SHARD_HIDEONDRA
-		"Hideongeon Shards"  to   583_342.0, // SHARD_HIDEONGEON
-		"Hideongift Shards"  to    95_220.0, // SHARD_HIDEONGIFT
-		"Hideonring Shards"  to   273_220.0, // SHARD_HIDEONRING
-		"Hideonsack Shards"  to   231_056.0, // SHARD_HIDEONSACK
-	)
-
-	// ── Price refresh ────────────────────────────────────────────────────
-	// Fetches live Bazaar prices from the mod backend every 5 minutes.
-
-	private const val PRICE_REFRESH_INTERVAL_MINUTES = 5L
+	// ── Prices ───────────────────────────────────────────────────────────
+	// Live Bazaar prices (refreshed every 5 minutes) and the hardcoded fallbacks come from the shared ItemPrices cache.
 
 	// ── AFK detection ────────────────────────────────────────────────────
 	// TimerQueue pauses after this many ms without any drop or kill.
@@ -88,23 +72,9 @@ object HideonleafShardTracker {
 	private const val CAUGHT_PATTERN_COUNT = 2
 	/** A kill's chat lines are still accepted this long after leaving Galatea (they can arrive after a lobby warp). */
 	private const val GALATEA_LEAVE_GRACE_MS = 10_000L
-	private var priceScheduler: ScheduledExecutorService? = null
-
-	/** Last successful prices from the backend (display name → sell price). Updated on background thread. */
-	@Volatile
-	private var livePrices: Map<String, Double> = emptyMap()
-
-	/** Last live Bazaar prices with both sides (display name → price), read by the macro profit HUD. */
-	@Volatile
-	private var liveBazaarPrices: Map<String, ItemPrice> = emptyMap()
 
 	/** Timestamp of the last successful price refresh (epoch ms). */
-	@Volatile
-	var pricesLastRefreshedAt: Long = 0L
-		private set
-
-	/** Logs a failed price refresh once, not every 5 minutes. Only touched on the price refresher thread. */
-	private var priceFetchFailureLogged = false
+	val pricesLastRefreshedAt: Long get() = ItemPrices.listRefreshedAtMs
 
 	// ── StateHolder ────────────────────────────────────────────────────────────
 
@@ -185,76 +155,9 @@ object HideonleafShardTracker {
 		resetActiveTrackerState()
 		ensureActivePlayerLoaded()
 		resetSession()
-		startPriceRefresher()
-	}
-
-	private fun startPriceRefresher() {
-		priceScheduler?.shutdownNow()
-		priceScheduler = Executors.newSingleThreadScheduledExecutor { runnable ->
-			Thread(runnable, "xclipsen-price-refresher").apply { isDaemon = true }
-		}
-		// First fetch after 5 s so the mod finishes loading; then every 5 min.
-		priceScheduler?.scheduleAtFixedRate(
-			::refreshPrices,
-			5L,
-			PRICE_REFRESH_INTERVAL_MINUTES * 60L,
-			TimeUnit.SECONDS,
-		)
-	}
-
-	private fun refreshPrices() {
-		// An exception escaping a scheduleAtFixedRate task cancels every later refresh.
-		try {
-			refreshPricesOnce()
-		} catch (exception: RuntimeException) {
-			LOGGER.warn("Shard tracker price refresh failed", exception)
-		}
-	}
-
-	private fun refreshPricesOnce() {
-		val backend = XclipsenIrcBridgeClient.instance?.backendBridge() ?: return
-		val payload = backend.fetchSkyblockPrices()
-		if (payload == null) {
-			if (!priceFetchFailureLogged) {
-				priceFetchFailureLogged = true
-				LOGGER.warn("Shard tracker could not load live Bazaar prices; using fallback prices until a refresh succeeds")
-			}
-			return
-		}
-		priceFetchFailureLogged = false
-
-		val fresh = mutableMapOf<String, Double>()
-		val bazaar = payload.prices.filterValues { it.buyPrice.isFinite() && it.sellPrice.isFinite() }
-		for ((displayName, price) in payload.prices) {
-			// Use sell-price (what you get when you sell instantly on the Bazaar)
-			val value = price.sellPrice
-			if (value > 0) fresh[displayName] = value
-		}
-
-		val generation = ClientSessionLifecycle.snapshot()
-		Minecraft.getInstance().execute {
-			if (!ClientSessionLifecycle.isCurrent(generation)) return@execute
-			livePrices = fresh
-			liveBazaarPrices = bazaar
-			pricesLastRefreshedAt = System.currentTimeMillis()
-			applyPriceChanges(fresh)
-			LOGGER.debug("Shard tracker prices refreshed: {}", fresh)
-		}
-	}
-
-	/** A Bazaar price per unit; [live] is false for the hardcoded fallback (instant-sell only). */
-	data class ShardPrice(val perUnit: Double, val live: Boolean)
-
-	/**
-	 * Price of [displayName] (e.g. "Hideonleaf Shards"): the instant-sell price (top buy order), or with [sellOffer] the
-	 * lowest sell offer. Before the first live refresh the hardcoded instant-sell fallback; null when neither is known.
-	 */
-	fun bazaarPrice(displayName: String, sellOffer: Boolean): ShardPrice? {
-		liveBazaarPrices[displayName]?.let { price ->
-			val value = if (sellOffer) price.buyPrice else price.sellPrice
-			if (value > 0.0) return ShardPrice(value, live = true)
-		}
-		return DEFAULT_PRICES[displayName]?.let { ShardPrice(it, live = false) }
+		// Live prices: the shared refresher (first fetch after 5 s, then every 5 min) re-prices the tracked items.
+		ItemPrices.addListListener(::applyPriceChanges)
+		ItemPrices.start()
 	}
 
 	// ── Chat processing ──────────────────────────────────────────────────
@@ -358,8 +261,7 @@ object HideonleafShardTracker {
 
 	fun shutdown() {
 		flushCurrentPlayerState()
-		priceScheduler?.shutdownNow()
-		priceScheduler = null
+		ItemPrices.shutdown()
 		syncExecutor.shutdownNow()
 	}
 
@@ -721,8 +623,8 @@ object HideonleafShardTracker {
 
 	private fun addToData(data: TrackerData, itemName: String, amount: Long) {
 		val item = data.items.getOrPut(itemName) {
-			// Prefer live price from Hypixel, fall back to hardcoded default
-			val price = livePrices[itemName] ?: DEFAULT_PRICES[itemName] ?: 0.0
+			// Prefer the live Bazaar price, fall back to the hardcoded default
+			val price = ItemPrices.instantSellByName(itemName) ?: 0.0
 			TrackedItem(pricePerUnit = price)
 		}
 		item.amount += amount
@@ -865,13 +767,13 @@ object HideonleafShardTracker {
 	}
 
 	private fun normalizeKnownItemName(name: String): String {
-		if (livePrices.containsKey(name) || DEFAULT_PRICES.containsKey(name)) {
+		if (ItemPrices.knowsBazaarName(name)) {
 			return name
 		}
 
 		if (name.endsWith(" Shard")) {
 			val plural = "${name}s"
-			if (livePrices.containsKey(plural) || DEFAULT_PRICES.containsKey(plural)) {
+			if (ItemPrices.knowsBazaarName(plural)) {
 				return plural
 			}
 		}

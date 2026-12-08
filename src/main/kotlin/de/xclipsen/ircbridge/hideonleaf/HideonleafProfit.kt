@@ -1,16 +1,17 @@
 package de.xclipsen.ircbridge.hideonleaf
 
-import java.util.Locale
+import de.xclipsen.ircbridge.loot.ActiveClock
+import de.xclipsen.ircbridge.loot.LootText
+import de.xclipsen.ircbridge.loot.ProfitMath
 
 /**
- * Pure parts of the Hideonleaf macro profit tracker ([HideonleafProfitTracker]): chat and action-bar parsing, the
- * bot-time clock and the rate maths. Nothing here touches Minecraft, so it is unit tested.
+ * Pure parts of the Hideonleaf macro profit tracker ([HideonleafProfitTracker]): chat and action-bar parsing and the
+ * shard tallies. The bot-time clock ([ActiveClock]) and the rate maths ([ProfitMath]) are the loot layer's. Nothing
+ * here touches Minecraft, so it is unit tested.
  */
 internal object HideonleafProfitChat {
 	private val CAUGHT = Regex("^You caught (?:x(\\d{1,5}) |an? )?Hideonleaf Shards?!?$")
 	private val HUNTING_XP = Regex("\\+(\\d[\\d,]*(?:\\.\\d+)?) Hunting \\(([^)]{1,40})\\)")
-	private val FORMATTING = Regex("§.")
-	private val WHITESPACE = Regex("\\s+")
 
 	/** Shards of a "You caught x3 Hideonleaf Shards!" / "You caught a Hideonleaf Shard!" line, else null. */
 	fun caughtShards(raw: String): Int? {
@@ -30,7 +31,7 @@ internal object HideonleafProfitChat {
 		return HuntingXp(xp, match.value)
 	}
 
-	private fun clean(raw: String): String = FORMATTING.replace(raw, "").replace(WHITESPACE, " ").trim()
+	private fun clean(raw: String): String = LootText.clean(raw, Int.MAX_VALUE)
 
 	data class HuntingXp(val xp: Double, val key: String)
 }
@@ -65,51 +66,36 @@ internal class HideonleafProfitSession(lifetime: HideonleafProfitTotals = Hideon
 		private set
 	var lifetime = lifetime.sanitized()
 		private set
-	var running = false
-		private set
-	/** Start of the not yet booked running time (the run start or the last [checkpoint]). */
-	private var openSinceMs = 0L
-	private var runStartMs = 0L
-	private var lastStopMs = 0L
+	private val clock = ActiveClock(LATE_GRACE_MS)
+	val running: Boolean get() = clock.running
 	private var lastXpKey: String? = null
 
 	fun start(nowMs: Long) {
-		if (running) return
-		running = true
-		runStartMs = nowMs
-		openSinceMs = nowMs
+		if (!clock.start(nowMs)) return
 		session.runs++
 		lifetime.runs++
 	}
 
 	fun stop(nowMs: Long) {
-		if (!running) return
-		checkpoint(nowMs)
-		running = false
-		lastStopMs = nowMs
+		book(clock.stop(nowMs))
 	}
 
 	/** Books the running time so far into both tallies (before saving the lifetime). */
 	fun checkpoint(nowMs: Long) {
-		if (!running) return
-		val elapsed = (nowMs - openSinceMs).coerceAtLeast(0L)
-		session.activeMs += elapsed
-		lifetime.activeMs += elapsed
-		openSinceMs = maxOf(openSinceMs, nowMs)
+		book(clock.checkpoint(nowMs))
 	}
 
-	fun sessionActiveMs(nowMs: Long): Long = session.activeMs + openMs(nowMs)
+	fun sessionActiveMs(nowMs: Long): Long = session.activeMs + clock.openMs(nowMs)
 
-	fun lifetimeActiveMs(nowMs: Long): Long = lifetime.activeMs + openMs(nowMs)
+	fun lifetimeActiveMs(nowMs: Long): Long = lifetime.activeMs + clock.openMs(nowMs)
 
 	/** Time of the current run, or 0 while stopped. */
-	fun currentRunMs(nowMs: Long): Long = if (running) (nowMs - runStartMs).coerceAtLeast(0L) else 0L
+	fun currentRunMs(nowMs: Long): Long = clock.currentRunMs(nowMs)
 
 	/** Epoch ms of the last stop, 0 before the first. */
-	fun lastStopMs(): Long = lastStopMs
+	fun lastStopMs(): Long = clock.lastStopMs()
 
-	fun acceptsEvents(nowMs: Long): Boolean =
-		running || (lastStopMs > 0L && nowMs - lastStopMs in 0L..LATE_GRACE_MS)
+	fun acceptsEvents(nowMs: Long): Boolean = clock.acceptsEvents(nowMs)
 
 	fun onShards(amount: Int, nowMs: Long): Boolean {
 		if (amount <= 0 || !acceptsEvents(nowMs)) return false
@@ -151,11 +137,8 @@ internal class HideonleafProfitSession(lifetime: HideonleafProfitTotals = Hideon
 	fun resetSession(nowMs: Long) {
 		checkpoint(nowMs)
 		session = HideonleafProfitTotals()
-		if (running) {
-			session.runs = 1
-			runStartMs = nowMs
-		}
-		lastStopMs = 0L
+		if (running) session.runs = 1
+		clock.restartTally(nowMs)
 	}
 
 	/** Replaces the lifetime (loaded from disk for a new account); time already running is booked from now on. */
@@ -164,46 +147,29 @@ internal class HideonleafProfitSession(lifetime: HideonleafProfitTotals = Hideon
 		lifetime = loaded.sanitized()
 	}
 
-	private fun openMs(nowMs: Long): Long = if (running) (nowMs - openSinceMs).coerceAtLeast(0L) else 0L
+	private fun book(elapsedMs: Long) {
+		session.activeMs += elapsedMs
+		lifetime.activeMs += elapsedMs
+	}
 
 	companion object {
-		const val LATE_GRACE_MS = 15_000L
+		const val LATE_GRACE_MS = ActiveClock.LATE_GRACE_MS
 	}
 }
 
+/** The macro HUD's names for the shared [ProfitMath]. */
 internal object HideonleafProfitMath {
-	/** Below this much bot time rates are not shown: one early kill would read as hundreds per hour. */
-	const val MIN_RATE_MS = 60_000L
+	const val MIN_RATE_MS = ProfitMath.MIN_RATE_MS
 
-	fun perHour(amount: Double, activeMs: Long): Double? =
-		if (activeMs < MIN_RATE_MS) null else amount * 3_600_000.0 / activeMs
+	fun perHour(amount: Double, activeMs: Long): Double? = ProfitMath.perHour(amount, activeMs)
 
-	fun perKill(amount: Double, kills: Long): Double? = if (kills <= 0L) null else amount / kills
+	fun perKill(amount: Double, kills: Long): Double? = ProfitMath.perKill(amount, kills)
 
 	/** 412, 36.6K, 5.12M, 1.25B. */
-	fun compact(value: Double): String {
-		if (!value.isFinite()) return "?"
-		val sign = if (value < 0.0) "-" else ""
-		val abs = kotlin.math.abs(value)
-		return sign + when {
-			abs < 999.5 -> String.format(Locale.ROOT, "%.0f", abs)
-			abs < 999_950.0 -> String.format(Locale.ROOT, "%.1fK", abs / 1_000.0)
-			abs < 999_995_000.0 -> String.format(Locale.ROOT, "%.2fM", abs / 1_000_000.0)
-			else -> String.format(Locale.ROOT, "%.2fB", abs / 1_000_000_000.0)
-		}
-	}
+	fun compact(value: Double): String = ProfitMath.compact(value)
 
-	fun count(value: Long): String = String.format(Locale.ROOT, "%,d", value)
+	fun count(value: Long): String = ProfitMath.count(value)
 
 	/** 42s, 18m 42s, 3h 05m. */
-	fun duration(ms: Long): String {
-		val seconds = ms.coerceAtLeast(0L) / 1000L
-		val hours = seconds / 3600L
-		val minutes = (seconds % 3600L) / 60L
-		return when {
-			hours > 0L -> String.format(Locale.ROOT, "%dh %02dm", hours, minutes)
-			minutes > 0L -> String.format(Locale.ROOT, "%dm %02ds", minutes, seconds % 60L)
-			else -> "${seconds}s"
-		}
-	}
+	fun duration(ms: Long): String = ProfitMath.duration(ms)
 }
