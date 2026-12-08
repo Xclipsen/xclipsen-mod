@@ -14,6 +14,7 @@ import de.xclipsen.ircbridge.hideonleaf.HideonleafProfitTracker
 import de.xclipsen.ircbridge.loot.LootTracker
 import de.xclipsen.ircbridge.hideonleaf.HideonleafStopCause
 import de.xclipsen.ircbridge.hideonleaf.HideonleafTelemetry
+import de.xclipsen.ircbridge.freecam.FreecamBoxPicker
 import de.xclipsen.ircbridge.spotfarm.SpotFarmBot
 import de.xclipsen.ircbridge.spotfarm.SpotFarmCommands
 import de.xclipsen.ircbridge.spotfarm.SpotFarmRenderer
@@ -484,7 +485,8 @@ class XclipsenIrcBridgeClient : ClientModInitializer {
 							.then(devStatusCommand("etherwarp", EtherwarpWaypointAssist::statusLine))
 							.then(devStatusCommand("foragingcleanup", ForagingCleanupFeature::statusLine))
 							.then(devStatusCommand("esp", CustomEspFeature::statusLine))
-							.then(SpotFarmCommands.devCommand(::requireDevMode)),
+							.then(SpotFarmCommands.devCommand(::requireDevMode))
+							.then(devStatusCommand("freecam", FreecamBoxPicker::statusLine)),
 					)
 			)
 		}

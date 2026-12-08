@@ -3,22 +3,56 @@ package de.xclipsen.ircbridge.spotfarm
 import de.xclipsen.ircbridge.BridgeConfig
 import de.xclipsen.ircbridge.EspRule
 import de.xclipsen.ircbridge.IslandType
+import de.xclipsen.ircbridge.LocationTracker
 import de.xclipsen.ircbridge.WaypointFeature
+import de.xclipsen.ircbridge.XclipsenIrcBridgeClient
+import de.xclipsen.ircbridge.freecam.FreecamBoxPicker
 import net.minecraft.client.Minecraft
 import net.minecraft.client.gui.screens.Screen
 import net.minecraft.core.BlockPos
-import net.minecraft.network.chat.Component
 import net.minecraft.world.phys.BlockHitResult
 import net.minecraft.world.phys.HitResult
+import org.slf4j.LoggerFactory
+import java.io.IOException
 
 /**
- * Spot and box edits shared by the `/xclipsen spotfarm` commands and the Spot Farming editor screen. Every edit works
- * on a config copy the caller saves; each returns the chat/status text describing what changed. Plus the freecam
- * box picker entry point ([openFreecam], a stub until the coordinator wires `FreecamBoxPicker`).
+ * Spot and box edits shared by the `/xclipsen spotfarm` commands, the presets and the Spot Farming editor screen. Every
+ * edit works on a config copy; each returns the chat/status text describing what changed. [saveLive] runs one on a copy
+ * of the live config and saves it. Plus the entry point of the freecam area picker ([openFreecam]).
  */
 object SpotFarmSpotEditor {
+	private val LOGGER = LoggerFactory.getLogger("xclipsen_mod/spotfarm")
+
 	/** The edit failed: [message] says why; the config copy is unchanged. */
 	class EditError(message: String) : Exception(message)
+
+	/** What [saveLive] did: the edit's text, or why nothing was saved ([failed]). */
+	class Outcome(val text: String, val failed: Boolean)
+
+	/**
+	 * Runs [change] on a copy of the live config and saves it as a whole, so a refused edit or a failed save changes
+	 * nothing. The commands, the presets and the area picker save this way. Client thread.
+	 */
+	fun saveLive(change: (BridgeConfig) -> String): Outcome {
+		val mod = XclipsenIrcBridgeClient.instance ?: return Outcome("the mod is not initialized", failed = true)
+		val copy = mod.config().copy()
+		val text = try {
+			change(copy)
+		} catch (failure: EditError) {
+			return Outcome(failure.message.orEmpty(), failed = true)
+		}
+		return try {
+			mod.saveAndApplyConfig(copy)
+			SpotFarmRenderer.invalidate()
+			Outcome(text, failed = false)
+		} catch (exception: IOException) {
+			LOGGER.warn("Could not save the Spot Farming change", exception)
+			Outcome("could not save the change", failed = true)
+		}
+	}
+
+	/** Whether the player stands on [spot]'s island (anywhere in the dev world), so positions there belong to it. */
+	fun onSpotIsland(spot: SpotFarmSpot): Boolean = LocationTracker.isDevOverride || LocationTracker.currentIsland.name == spot.island
 
 	/** The block a corner command uses: the block under the crosshair, else the block at the player's feet. */
 	fun cornerBlock(client: Minecraft): BlockPos? {
@@ -172,14 +206,37 @@ object SpotFarmSpotEditor {
 	}
 
 	/**
-	 * Opens the freecam box picker for box [boxIndex] of [spot] (a new box when out of range), returning to [parent].
-	 * STUB: the coordinator wires it to `FreecamBoxPicker.open(title, initialCorners, onConfirm, onCancel)`; until then
-	 * it says so in chat and returns false.
+	 * Opens the freecam area picker (`FreecamBoxPicker`) on box [boxIndex] of [spot], starting from its corners; an index
+	 * past the last box picks a new one. Enter stores the picked corners in that box of the live config (the spot found
+	 * again by id; a box edge stays within [SpotFarmSpot.MAX_EDGE]) and saves; Esc or an automatic close changes nothing.
+	 * The picker closes the calling screen, so both outcomes show [returnTo] again (null stays in the game) before [done]
+	 * gets the text and whether it is an error. False when the picker refused to open: it says why in chat. Client thread.
 	 */
-	@Suppress("UNUSED_PARAMETER")
-	fun openFreecam(parent: Screen?, spot: SpotFarmSpot, boxIndex: Int): Boolean {
-		Minecraft.getInstance().player?.sendSystemMessage(Component.literal("§b[Spot Farming] §ffreecam editor not wired yet; use /xclipsen spotfarm pos1 and pos2."))
-		return false
+	fun openFreecam(returnTo: Screen?, spot: SpotFarmSpot, boxIndex: Int, done: (String, Boolean) -> Unit): Boolean {
+		val corners = spot.boxes.getOrNull(boxIndex)?.box()
+		val initial = corners?.let { BlockPos(it.minX, it.minY, it.minZ) to BlockPos(it.maxX, it.maxY, it.maxZ) }
+		val spotId = spot.id
+		val title = "${spot.name}: ${if (corners != null) boxName(spot, boxIndex) else "new box"}"
+		return FreecamBoxPicker.open(
+			title,
+			initial,
+			{ min, max ->
+				val outcome = saveLive { config ->
+					val target = config.spotFarmSpots.firstOrNull { it.id == spotId } ?: throw EditError("the spot was deleted meanwhile")
+					setBox(target, boxIndex, min, max)
+				}
+				reopen(returnTo)
+				done(outcome.text, outcome.failed)
+			},
+			{
+				reopen(returnTo)
+				done("area picking cancelled; the box is unchanged", false)
+			},
+		)
+	}
+
+	private fun reopen(screen: Screen?) {
+		if (screen != null) Minecraft.getInstance().gui.setScreen(screen)
 	}
 
 	private fun edgeProblem(box: SpotFarmBoxCorners): String? {

@@ -4,9 +4,6 @@ import de.xclipsen.ircbridge.EspHypixelMobGroup
 import de.xclipsen.ircbridge.EspNameMatchMode
 import de.xclipsen.ircbridge.IslandType
 import de.xclipsen.ircbridge.MobNametag
-import de.xclipsen.ircbridge.XclipsenIrcBridgeClient
-import org.slf4j.LoggerFactory
-import java.io.IOException
 import java.util.Locale
 
 /**
@@ -109,7 +106,6 @@ object SpotFarmMatcher {
  * with the crypt boxes, made the active Hub spot). Pure, except [apply], which saves the live config.
  */
 object SpotFarmPresets {
-	private val LOGGER = LoggerFactory.getLogger("xclipsen_mod/spotfarm")
 	private const val MAX_ID_LENGTH = 32
 
 	/**
@@ -122,23 +118,14 @@ object SpotFarmPresets {
 	fun apply(id: String, report: (String) -> Unit = {}): String? {
 		val preset = Preset.fromId(id)
 			?: return "unknown preset ${id.take(MAX_ID_LENGTH)}; use ${Preset.entries.joinToString(" or ") { it.id }}"
-		val mod = XclipsenIrcBridgeClient.instance ?: return "the mod is not initialized"
-		val candidate = mod.config().copy()
-		val summary = try {
-			SpotFarmSpotEditor.applyPreset(candidate, preset)
-		} catch (failure: SpotFarmSpotEditor.EditError) {
-			return failure.message.orEmpty()
+		val outcome = SpotFarmSpotEditor.saveLive { config ->
+			val summary = SpotFarmSpotEditor.applyPreset(config, preset)
+			val switchedOn = !config.spotFarmEnabled
+			config.spotFarmEnabled = true
+			if (switchedOn) "$summary; Spot Farming is now on" else summary
 		}
-		val switchedOn = !candidate.spotFarmEnabled
-		candidate.spotFarmEnabled = true
-		try {
-			mod.saveAndApplyConfig(candidate)
-		} catch (exception: IOException) {
-			LOGGER.warn("Could not save the {} preset", preset.label, exception)
-			return "could not save the config"
-		}
-		SpotFarmRenderer.invalidate()
-		report(if (switchedOn) "$summary; Spot Farming is now on" else summary)
+		if (outcome.failed) return outcome.text
+		report(outcome.text)
 		return null
 	}
 

@@ -660,14 +660,23 @@ class SpotFarmScreen(
 			layoutAll()
 			return
 		}
+		if (SpotFarmBot.isRunning) {
+			setStatus("Stop the farm bot before picking an area in freecam.", error = true)
+			layoutAll()
+			return
+		}
 		if (!persist()) {
 			layoutAll()
 			return
 		}
 		val saved = selectedSpot() ?: return
 		val index = if (saved.boxes.isEmpty()) 0 else saved.selectedBox.coerceIn(0, saved.boxes.lastIndex)
-		if (!SpotFarmSpotEditor.openFreecam(this, saved, index)) {
-			setStatus("Freecam selection is not available yet: use /xclipsen spotfarm pos1 and pos2.", error = true)
+		val opened = SpotFarmSpotEditor.openFreecam(this, saved, index) { text, failed ->
+			setStatus(sentence(text), error = failed)
+			layoutAll()
+		}
+		if (!opened) {
+			setStatus("The freecam picker did not open; the chat says why. /xclipsen spotfarm pos1 and pos2 still work.", error = true)
 			layoutAll()
 		}
 	}
@@ -678,10 +687,10 @@ class SpotFarmScreen(
 		else -> "/xclipsen spotfarm pos1 and pos2 set the selected box's corners to the block you look at."
 	}
 
-	private fun devWorld(): Boolean = LocationTracker.currentIslandSource == "dev-override"
+	private fun devWorld(): Boolean = LocationTracker.isDevOverride
 
 	/** Whether the player stands on [spot]'s island (anywhere in the dev world), so boxes can be placed at their position. */
-	private fun onSpotIsland(spot: SpotFarmSpot): Boolean = devWorld() || LocationTracker.currentIsland.name == spot.island
+	private fun onSpotIsland(spot: SpotFarmSpot): Boolean = SpotFarmSpotEditor.onSpotIsland(spot)
 
 	// ---- Saving ----
 

@@ -12,6 +12,7 @@ import de.xclipsen.ircbridge.automation.AotvItems
 import de.xclipsen.ircbridge.automation.AutomationInput
 import de.xclipsen.ircbridge.automation.EtherwarpRays
 import de.xclipsen.ircbridge.automation.HumanRotation
+import de.xclipsen.ircbridge.freecam.FreecamBoxPicker
 import de.xclipsen.ircbridge.hideonleaf.HideonleafBot
 import de.xclipsen.ircbridge.hideonleaf.HideonleafMaxRuntime
 import de.xclipsen.ircbridge.hideonleaf.HideonleafScreenPolicy
@@ -152,8 +153,13 @@ object SpotFarmBot {
 	private var pauseScreenOpen = false
 	private var lastStop = "never started"
 
-	/** Forces the key registration at client start (the object initializer registers the keybind). */
-	fun init() = Unit
+	/**
+	 * At client start: registers the keybind (the object initializer does) and keeps the freecam area picker closed
+	 * while the bot runs (the picker checks its guards when opening and every tick).
+	 */
+	fun init() {
+		FreecamBoxPicker.addGuard { if (isRunning) "the farm bot is running" else null }
+	}
 
 	/** Every client tick: the toggle key, then one step of the running bot. */
 	fun onTick(client: Minecraft) {
@@ -288,6 +294,7 @@ object SpotFarmBot {
 		if (isRunning) return "already running"
 		if (HideonleafBot.isRunning) return "the Hideonleaf bot is running; stop it first"
 		if (EtherwarpWaypointAssist.isActive) return "wait until the etherwarp waypoint assist has finished"
+		if (FreecamBoxPicker.active) return "close the freecam area picker first"
 		val config = XclipsenIrcBridgeClient.instance?.config() ?: return "the config is not loaded"
 		if (!config.spotFarmEnabled) return "enable the Spot Farming module in /xclipsen first"
 		val player = client.player ?: return "not in a world"
@@ -1037,7 +1044,7 @@ object SpotFarmBot {
 		return island.takeIf { it != IslandType.NONE && it != IslandType.UNKNOWN && it != IslandType.ANY }
 	}
 
-	private fun devWorld(): Boolean = LocationTracker.currentIslandSource == "dev-override"
+	private fun devWorld(): Boolean = LocationTracker.isDevOverride
 
 	private fun islandLabel(island: IslandType): String = de.xclipsen.ircbridge.WaypointFeature.islandDisplayName(island)
 

@@ -17,8 +17,6 @@ import net.fabricmc.fabric.api.client.command.v2.ClientCommands as ClientCommand
 import net.fabricmc.fabric.api.client.command.v2.FabricClientCommandSource
 import net.minecraft.client.Minecraft
 import net.minecraft.network.chat.Component
-import org.slf4j.LoggerFactory
-import java.io.IOException
 import java.util.Locale
 import java.util.concurrent.CompletableFuture
 
@@ -27,7 +25,6 @@ import java.util.concurrent.CompletableFuture
  * work on a config copy that is saved and applied as a whole, so a failed save changes nothing.
  */
 object SpotFarmCommands {
-	private val LOGGER = LoggerFactory.getLogger("xclipsen_mod/spotfarm")
 	private const val MAX_NAME_ARGUMENT = 48
 	private const val STATUS_CANDIDATES = 12
 	private const val NO_STATS_SPOT = "No farm spot here: go to the spot's island or select it with /xclipsen spotfarm spot select <name>."
@@ -50,6 +47,9 @@ object SpotFarmCommands {
 							.then(ClientCommandManager.literal("confirm").executes(::spotDelete)),
 					),
 				),
+		)
+		.then(
+			ClientCommandManager.literal("editspot").then(spotArgument().then(boxArgument().executes(::editSpot))),
 		)
 		.then(
 			ClientCommandManager.literal("box")
@@ -228,23 +228,31 @@ object SpotFarmCommands {
 		return SpotFarmOptions.spotFor(config, LocationTracker.currentIsland)
 	}
 
-	/** Runs [change] on a config copy and saves it; the chat line is its result, or the error. */
+	/** Runs [change] on a copy of the live config and saves it; the chat line is its result, or the error. */
 	private fun edit(context: CommandContext<FabricClientCommandSource>, change: (BridgeConfig) -> String): Int {
-		val client = XclipsenIrcBridgeClient.instance ?: return error(context, "The mod is not initialized.")
-		val copy = client.config().copy()
-		val message = try {
-			change(copy)
-		} catch (exception: SpotFarmSpotEditor.EditError) {
-			return error(context, sentence(exception.message.orEmpty()))
+		val outcome = SpotFarmSpotEditor.saveLive(change)
+		return if (outcome.failed) error(context, sentence(outcome.text)) else feedback(context, sentence(outcome.text))
+	}
+
+	/**
+	 * `/xclipsen spotfarm editspot <spot> <box>`: picks the corners of a box in freecam (box count + 1 adds one). The
+	 * picker closes the chat; its outcome comes back as a chat line. pos1 and pos2 stay the fallback.
+	 */
+	private fun editSpot(context: CommandContext<FabricClientCommandSource>): Int {
+		val config = XclipsenIrcBridgeClient.instance?.config() ?: return error(context, "The mod is not initialized.")
+		val name = StringArgumentType.getString(context, "name").take(MAX_NAME_ARGUMENT)
+		val spot = SpotFarmSpot.named(config.spotFarmSpots, name) ?: return error(context, "No spot named $name.")
+		val index = IntegerArgumentType.getInteger(context, "box") - 1
+		if (index > spot.boxes.size) {
+			return error(context, "${spot.name} has ${spot.boxes.size} boxes: pick 1 to ${spot.boxes.size + 1} (the last adds a box).")
 		}
-		return try {
-			client.saveAndApplyConfig(copy)
-			SpotFarmRenderer.invalidate()
-			feedback(context, sentence(message))
-		} catch (exception: IOException) {
-			LOGGER.warn("Could not save the Spot Farming change", exception)
-			error(context, "Could not save the change.")
+		if (!SpotFarmSpotEditor.onSpotIsland(spot)) return error(context, "Go to ${spot.islandName()} to pick the area of ${spot.name}.")
+		if (SpotFarmBot.isRunning) return error(context, "Stop the farm bot before picking an area.")
+		val source = context.source
+		val opened = SpotFarmSpotEditor.openFreecam(null, spot, index) { text, failed ->
+			if (failed) source.sendError(Component.literal(sentence(text))) else source.sendFeedback(Component.literal("§b[Spot Farming] §f${sentence(text)}"))
 		}
+		return if (opened) 1 else 0
 	}
 
 	private fun island(context: CommandContext<FabricClientCommandSource>): IslandType? {

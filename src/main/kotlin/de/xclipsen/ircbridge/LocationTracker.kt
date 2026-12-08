@@ -32,6 +32,10 @@ object LocationTracker {
 	var currentIslandSource: String = "none"
 		private set
 
+	/** True while `/xclipsen dev island` overrides the location (the dev test world): every island check passes there. */
+	val isDevOverride: Boolean
+		get() = currentIslandSource == DEV_OVERRIDE_SOURCE
+
 	/** Hypixel server name from the Mod API location packet, e.g. "mini65AS". Empty when unknown. */
 	@Volatile
 	var currentServerName: String = ""
@@ -102,6 +106,7 @@ object LocationTracker {
 
 	private var tickCounter = 0
 	private const val CHECK_INTERVAL = 20   // re-read tab list once per second
+	private const val DEV_OVERRIDE_SOURCE = "dev-override"
 
 	fun init() {
 		if (initialized) return
@@ -151,7 +156,7 @@ object LocationTracker {
 		modApiSkyBlock = true
 		currentModeIdentifier = override.island.modeIdentifier.orEmpty()
 		currentIsland = override.island
-		currentIslandSource = "dev-override"
+		currentIslandSource = DEV_OVERRIDE_SOURCE
 		currentServerName = override.serverName
 		currentArea = ""
 		currentZone = ""
