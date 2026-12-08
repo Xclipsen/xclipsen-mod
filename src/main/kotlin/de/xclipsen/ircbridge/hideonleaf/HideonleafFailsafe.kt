@@ -3,6 +3,7 @@ package de.xclipsen.ircbridge.hideonleaf
 import de.xclipsen.ircbridge.ShulkerTracerRenderer
 import de.xclipsen.ircbridge.automation.ActionBarStats
 import de.xclipsen.ircbridge.automation.AotvItems
+import de.xclipsen.ircbridge.automation.AutomationInput
 import net.minecraft.client.player.LocalPlayer
 import net.minecraft.core.component.DataComponents
 import net.minecraft.core.registries.BuiltInRegistries
@@ -93,12 +94,12 @@ internal object HideonleafFailsafe {
 		val dz = player.z - previousZ
 		val jump = sqrt(dx * dx + dy * dy + dz * dz)
 		if (jump <= UNEXPECTED_TELEPORT_DISTANCE) return null
-		val sinceClick = tick - HideonleafInput.lastAotvClickTick
-		if (HideonleafInput.lastAotvClickTick >= 0 && sinceClick <= BOT_TELEPORT_WINDOW_TICKS) return null
+		val sinceClick = tick - AutomationInput.lastAotvClickTick
+		if (AutomationInput.lastAotvClickTick >= 0 && sinceClick <= BOT_TELEPORT_WINDOW_TICKS) return null
 		return trigger(
 			"teleport",
 			"moved ${HideonleafDebug.d2(jump)} blocks in one tick without a bot teleport " +
-				"(last bot AOTV click ${if (HideonleafInput.lastAotvClickTick < 0) "never" else "${sinceClick}t ago"}) " +
+				"(last bot AOTV click ${if (AutomationInput.lastAotvClickTick < 0) "never" else "${sinceClick}t ago"}) " +
 				"from ${HideonleafDebug.xyz(previousX, previousY, previousZ)} to ${HideonleafDebug.xyz(player.x, player.y, player.z)}",
 			"unexpected teleport (${HideonleafDebug.d2(jump)} blocks) not caused by the bot",
 		)

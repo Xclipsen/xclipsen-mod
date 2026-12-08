@@ -5,7 +5,7 @@ import de.xclipsen.ircbridge.CustomEspFeature
 import de.xclipsen.ircbridge.MiningSpreadFeature
 import de.xclipsen.ircbridge.PickobulusLearning
 import de.xclipsen.ircbridge.PurpleTerracottaHighlightFeature
-import de.xclipsen.ircbridge.hideonleaf.HideonleafBot
+import de.xclipsen.ircbridge.automation.travel.WorldSnapshot
 import net.minecraft.core.BlockPos
 import net.minecraft.world.level.block.state.BlockState
 import net.minecraft.world.level.chunk.LevelChunk
@@ -31,6 +31,7 @@ abstract class LevelChunkMixin {
 		MiningSpreadFeature.onBlockStateChanged(pos, oldState, newState)
 		PickobulusLearning.onBlockStateChanged(pos, oldState, newState)
 		CommissionsFeature.onBlockStateChanged(pos, oldState, newState)
-		HideonleafBot.onBlockChanged(pos)
+		// Refreshes the travel snapshot's section when one is captured (the escape precompute also uses it while no bot runs).
+		WorldSnapshot.onBlockChanged(pos)
 	}
 }

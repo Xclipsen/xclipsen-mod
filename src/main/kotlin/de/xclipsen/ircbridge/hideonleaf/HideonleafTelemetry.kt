@@ -1,6 +1,7 @@
 package de.xclipsen.ircbridge.hideonleaf
 
 import de.xclipsen.ircbridge.automation.AotvItems
+import de.xclipsen.ircbridge.automation.AutomationInput
 import de.xclipsen.ircbridge.automation.EtherwarpRays
 import com.mojang.brigadier.builder.LiteralArgumentBuilder
 import com.mojang.brigadier.context.CommandContext
@@ -237,7 +238,7 @@ internal object HideonleafTelemetry {
 	private fun tickTeleport(level: ClientLevel, player: LocalPlayer, packets: List<PositionPacket>): List<PositionPacket> {
 		val record = pending ?: return packets
 		val now = tick
-		if (record.sentTick < 0 && !HideonleafInput.hasPendingClick()) {
+		if (record.sentTick < 0 && !AutomationInput.hasPendingClick()) {
 			// The queued click was consumed by vanilla's key handling this tick: the use packet carried this rotation.
 			record.sentTick = now
 			record.sentYaw = player.yRot
