@@ -392,6 +392,11 @@ object HideonleafBot {
 	 * [FOREIGN_BULLET_LEAVE_RADIUS]), chased or lost in this throw.
 	 */
 	private val throws = HideonleafIntercept.Throws(FOREIGN_BULLET_ORIGIN_RADIUS, FOREIGN_BULLET_LEAVE_RADIUS)
+	/**
+	 * Clean deflects and hits of the running fight, counted by the bullet turning back to the shulker ([updateBullets]),
+	 * not by the "throws the bullet back" line ([fightReturns]), which also follows a hit.
+	 */
+	private val deflects = HideonleafDeflects()
 	/** Consecutive ticks each bullet has looked foreign ([HideonleafIntercept.foreignMotion]). */
 	private val foreignTicks = HashMap<Int, Int>()
 	/** The foreign bullet being chased, or -1; the player it flies to (entity id) and when the chase began. */
@@ -4350,6 +4355,7 @@ object HideonleafBot {
 					"pre-plan=${prePlanRequest?.let { "#${it.id}" } ?: "none"} tried=$prePlanTried"
 			}
 			fightReturns = 0
+			deflects.resetFight()
 			fightWon = false
 			fightClicks = 0
 			engagementStartClicks = 0
@@ -4371,6 +4377,7 @@ object HideonleafBot {
 		fightClosedTicks = 0
 		bulletDistances.clear()
 		bulletReceding.clear()
+		deflects.resetTracks()
 		reclicks.clear()
 		attackSpam.reset()
 		attackQueuedTick = -1L
@@ -4935,6 +4942,7 @@ object HideonleafBot {
 		bulletClicks++
 		fightClicks++
 		fightLastClickMs = System.currentTimeMillis()
+		deflects.onClick(bullet.id)
 		HideonleafFightRecorder.markUse(now, clicked = true)
 		val hit = client.hitResult
 		HideonleafDebug.log {
@@ -5663,6 +5671,7 @@ object HideonleafBot {
 			val distance = eye.distanceTo(bulletCenter)
 			if (distance > BULLET_TRACK_DISTANCE) continue
 			seen += bullet.id
+			deflects.observe(now, bullet.id, distance, returningToShulker(bullet, center, eye))
 			val previous = bulletDistances[bullet.id]
 			val closing = if (previous != null) previous - distance else 0.0
 			bulletDistances[bullet.id] = distance
@@ -5709,6 +5718,7 @@ object HideonleafBot {
 				nearest = bullet
 			}
 		}
+		onDeflectEvents(deflects.observeTick(now, player.health, player.hasEffect(MobEffects.LEVITATION)))
 		bulletDistances.keys.retainAll(seen)
 		bulletReceding.keys.retainAll(seen)
 		reclicks.retainAll(seen)
@@ -5717,6 +5727,24 @@ object HideonleafBot {
 		throws.retainAll(seen)
 		foreignTicks.keys.retainAll(seen)
 		return nearest
+	}
+
+	/** Logs the deflect counter's events ([HideonleafDeflects]) and feeds the run stats with the clean deflects. */
+	private fun onDeflectEvents(events: List<HideonleafDeflects.Event>) {
+		for (event in events) {
+			if (event.kind == HideonleafDeflects.Kind.DEFLECT) HideonleafRunStats.onDeflect()
+			HideonleafDebug.log {
+				val into = "+${event.tick - fightStartTick}t into the fight"
+				val turn = "REVERSE eye ${HideonleafDebug.d2(event.eyeFrom)}->${HideonleafDebug.d2(event.eyeTo)} (closest ${HideonleafDebug.d2(event.closest)})"
+				when (event.kind) {
+					HideonleafDeflects.Kind.DEFLECT -> "FIGHT deflect #${deflects.deflects}: bullet ${event.bulletId} $turn, no hit, $into"
+					HideonleafDeflects.Kind.HIT_RETURN -> "FIGHT bullet ${event.bulletId} $turn after a hit: no deflect, $into"
+					HideonleafDeflects.Kind.UNCLICKED -> "FIGHT bullet ${event.bulletId} $turn without a click of ours: not counted, $into"
+					HideonleafDeflects.Kind.HIT -> "FIGHT hit #${deflects.hits}: bullet ${event.bulletId} ${HideonleafDebug.d2(event.closest)} from the eyes " +
+						"(${if (event.levitation) "levitation" else "health ${HideonleafDebug.d2(event.healthFrom.toDouble())}->${HideonleafDebug.d2(event.healthTo.toDouble())}"}), $into"
+				}
+			}
+		}
 	}
 
 	/**
@@ -5796,10 +5824,14 @@ object HideonleafBot {
 				}
 			}
 		}
-		LOGGER.info("Hideonleaf fight {} after {} ms ({} returns)", if (won) "won" else "abandoned", System.currentTimeMillis() - fightStartMs, fightReturns)
+		onDeflectEvents(deflects.flush())
+		LOGGER.info(
+			"Hideonleaf fight {} after {} ms ({} returns, {} deflects, {} hits)",
+			if (won) "won" else "abandoned", System.currentTimeMillis() - fightStartMs, fightReturns, deflects.deflects, deflects.hits,
+		)
 		HideonleafDebug.log {
 			"FIGHT ${if (won) "won" else "abandoned"}${if (reason.isEmpty()) "" else " ($reason)"} after ${System.currentTimeMillis() - fightStartMs} ms, " +
-				"returns=$fightReturns clicks=$bulletClicks"
+				"returns=$fightReturns deflects=${deflects.deflects} hits=${deflects.hits} clicks=$bulletClicks"
 		}
 		// Hold Right-Click lets go only here (or at a re-engage): the shulker is dead or the fight is given up.
 		clearFight()
@@ -5843,6 +5875,7 @@ object HideonleafBot {
 		fightClosedTicks = 0
 		bulletDistances.clear()
 		bulletReceding.clear()
+		deflects.resetTracks()
 		reclicks.clear()
 		attackSpam.reset()
 		attackQueuedTick = -1L
@@ -6479,7 +6512,7 @@ object HideonleafBot {
 			""
 		}
 		return "fight=+${HideonleafDebug.tick - fightStartTick}t clicks=$fightClicks engagementClicks=${fightClicks - engagementStartClicks} " + stand +
-			"returns=$fightReturns reengages=$fightReengages " +
+			"returns=$fightReturns deflects=${deflects.deflects} hits=${deflects.hits} reengages=$fightReengages " +
 			"aim=${if (HideonleafMacroOptions.followBullet) "bullet" else "shulker"} " +
 			"shulker=${current?.let { "${it.shulker.id}@${HideonleafDebug.xyz(it.centerX, it.centerY, it.centerZ)}" } ?: "-"} " +
 			"ping=${if (ping >= 0) "${ping}ms" else "n/a"} state=${state.name.lowercase(Locale.ROOT)}"

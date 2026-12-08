@@ -2,6 +2,7 @@ package de.xclipsen.ircbridge.hideonleaf
 
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
@@ -157,5 +158,65 @@ class HideonleafFightRecordTest {
 		}
 		assertEquals(listOf(5), triggers.indices.filter { triggers[it] != null })
 		assertTrue(triggers[5]!!.reason.startsWith("bullet flew through the shulker"), triggers[5]!!.reason)
+	}
+
+	@Test
+	fun `a bullet returned at the player overshooting the shell before its next throw is no flew-through`() {
+		// Live log t=1791 (eye, shulker): deflected at 0.67 from the eyes, home, on past the shell, thrown again.
+		val record = HideonleafFightRecord(80)
+		val approach = listOf(
+			2.99 to 0.22, 2.80 to 0.42, 2.60 to 0.62, 2.21 to 1.02, 2.02 to 1.22, 1.82 to 1.42, 1.63 to 1.62, 1.66 to 1.59,
+			1.47 to 1.79, 1.16 to 2.12, 0.99 to 2.32, 0.82 to 2.52, 0.67 to 2.72,
+		).map { Triple(it.first, it.second, 0) }
+		val home = listOf(2.06 to 1.15, 2.24 to 0.96, 2.62 to 0.58, 2.81 to 0.42, 3.00 to 0.29).map { Triple(it.first, it.second, HideonleafFightSample.RETURNING) }
+		val overshoot = listOf(3.21 to 0.27, 3.39 to 0.37, 3.59 to 0.53, 3.78 to 0.71).map { Triple(it.first, it.second, HideonleafFightSample.AT_OTHER) }
+		val next = listOf(3.00 to 0.39, 2.81 to 0.53, 2.41 to 0.90, 2.22 to 1.08).map { Triple(it.first, it.second, 0) }
+		for ((index, step) in (approach + home + overshoot + next).withIndex()) {
+			val sample = record.next(index.toLong())
+			sample.health = 40f
+			sample.addBullet(5, 0.0, 70.0, 0.0, 0.0, 0.0, 0.0, step.first, step.second, 0.0, 1.0, step.third)
+			assertNull(record.detect(), "tick $index")
+		}
+	}
+
+	@Test
+	fun `a hit wins over another trigger of the same tick and is marked as a hit`() {
+		val record = HideonleafFightRecord(80)
+		// Passes at 1.2 and recedes; on the second receding tick the player also takes damage.
+		val path = listOf(6.0, 4.0, 2.0, 1.2, 1.6)
+		for ((index, eye) in path.withIndex()) assertNull(record.tick(index.toLong(), 20f, bullet(eye)))
+		val trigger = assertNotNull(record.tick(5, 17f, bullet(2.0)))
+		assertTrue(trigger.hit)
+		assertTrue(trigger.reason.startsWith("bullet hit the player (health 20.00->17.00"), trigger.reason)
+		assertFalse(HideonleafFightRecord.Trigger("x", 1).hit)
+	}
+
+	@Test
+	fun `hit dumps have their own budget, other triggers never use it up`() {
+		val budget = HideonleafDumpBudget()
+		var now = 0L
+		for (rally in 0 until HideonleafDumpBudget.MAX_PER_FIGHT) {
+			budget.newRally()
+			assertEquals(HideonleafDumpBudget.Result.TAKEN, budget.take(hit = false, nowMs = now++))
+			assertEquals(HideonleafDumpBudget.Result.RALLY_DONE, budget.take(hit = false, nowMs = now++), "one per rally")
+		}
+		budget.newRally()
+		assertEquals(HideonleafDumpBudget.Result.CAPPED, budget.take(hit = false, nowMs = now++))
+		assertEquals(HideonleafDumpBudget.Result.CAPPED_QUIET, budget.take(hit = false, nowMs = now++))
+		assertFalse(budget.rallyDumped(hit = true))
+		assertEquals(HideonleafDumpBudget.Result.TAKEN, budget.take(hit = true, nowMs = now++), "a hit after three other dumps")
+		assertTrue(budget.rallyDumped(hit = true))
+
+		// The per-minute cap rolls: a new fight with the minute full waits until the oldest dump is a minute old.
+		val minute = HideonleafDumpBudget()
+		for (fight in 0 until HideonleafDumpBudget.MAX_PER_MINUTE) {
+			minute.newFight()
+			minute.newRally()
+			assertEquals(HideonleafDumpBudget.Result.TAKEN, minute.take(hit = true, nowMs = fight * 1000L))
+		}
+		minute.newFight()
+		minute.newRally()
+		assertEquals(HideonleafDumpBudget.Result.CAPPED, minute.take(hit = true, nowMs = 10_000L))
+		assertEquals(HideonleafDumpBudget.Result.TAKEN, minute.take(hit = true, nowMs = 60_001L))
 	}
 }
