@@ -153,6 +153,7 @@ object AotvSimulation {
 				spend(player, ETHERWARP_COST)
 				val destination = Vec3(result.hit.x + 0.5, result.feetY.toDouble(), result.hit.z + 0.5)
 				teleport(player, destination)
+				SimPlayers.countTeleport(player)
 				TestWorld.LOGGER.info(
 					"[HideonleafSim] Etherwarp {} -> {} (hit {} {} at {} blocks) | {}",
 					player.plainTextName, destination, blockText(result.hit), result.block, "%.2f".format(result.distance), context,
@@ -290,6 +291,7 @@ object AotvSimulation {
 		}
 		spend(player, TRANSMISSION_COST)
 		teleport(player, landing)
+		SimPlayers.countTeleport(player)
 		TestWorld.LOGGER.info(
 			"[HideonleafSim] Instant Transmission {} -> {} ({} of {} blocks{}) | {}",
 			player.plainTextName, vec(landing), result.steps, range, if (result.shortened) ", shortened" else "", context,
@@ -405,5 +407,6 @@ object AotvSimulation {
 	fun teleport(player: ServerPlayer, destination: Vec3) {
 		player.teleportTo(player.level(), destination.x, destination.y, destination.z, Relative.ROTATION, 0f, 0f, false)
 		player.resetFallDistance()
+		SimPlayers.onTeleported(player)
 	}
 }

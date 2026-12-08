@@ -141,30 +141,40 @@ object XclipsenWorldRenderUtils {
 		blue: Float,
 		alpha: Float,
 		lineWidth: Float = 2.0f,
-	) = drawBox(entry, consumer, box.minX, box.minY, box.minZ, box.maxX, box.maxY, box.maxZ, red, green, blue, alpha, lineWidth)
+	) {
+		drawBox(
+			entry,
+			consumer,
+			box.minX.toFloat(),
+			box.minY.toFloat(),
+			box.minZ.toFloat(),
+			box.maxX.toFloat(),
+			box.maxY.toFloat(),
+			box.maxZ.toFloat(),
+			red,
+			green,
+			blue,
+			alpha,
+			lineWidth,
+		)
+	}
 
-	/** [drawBox] from corner coordinates, for boxes computed every frame without allocating an [AABB]. */
+	/** The 12 edges of a box given by its corners; for callers that draw every frame without building an [AABB]. */
 	fun drawBox(
 		entry: PoseStack.Pose,
 		consumer: VertexConsumer,
-		boxMinX: Double,
-		boxMinY: Double,
-		boxMinZ: Double,
-		boxMaxX: Double,
-		boxMaxY: Double,
-		boxMaxZ: Double,
+		minX: Float,
+		minY: Float,
+		minZ: Float,
+		maxX: Float,
+		maxY: Float,
+		maxZ: Float,
 		red: Float,
 		green: Float,
 		blue: Float,
 		alpha: Float,
 		lineWidth: Float = 2.0f,
 	) {
-		val minX = boxMinX.toFloat()
-		val minY = boxMinY.toFloat()
-		val minZ = boxMinZ.toFloat()
-		val maxX = boxMaxX.toFloat()
-		val maxY = boxMaxY.toFloat()
-		val maxZ = boxMaxZ.toFloat()
 		line(consumer, entry, minX, minY, minZ, maxX, minY, minZ, red, green, blue, alpha, lineWidth)
 		line(consumer, entry, maxX, minY, minZ, maxX, minY, maxZ, red, green, blue, alpha, lineWidth)
 		line(consumer, entry, maxX, minY, maxZ, minX, minY, maxZ, red, green, blue, alpha, lineWidth)
@@ -226,6 +236,7 @@ object XclipsenWorldRenderUtils {
 		line(consumer, entry, startX, startY, startZ, endX, endY, endZ, red, green, blue, alpha, lineWidth)
 	}
 
+	/** One quad of four corners; explicit parameters instead of a vararg, so filled boxes allocate nothing per frame. */
 	private fun face(
 		consumer: VertexConsumer,
 		entry: PoseStack.Pose,
@@ -233,13 +244,23 @@ object XclipsenWorldRenderUtils {
 		green: Float,
 		blue: Float,
 		alpha: Float,
-		vararg xyz: Float,
+		x1: Float,
+		y1: Float,
+		z1: Float,
+		x2: Float,
+		y2: Float,
+		z2: Float,
+		x3: Float,
+		y3: Float,
+		z3: Float,
+		x4: Float,
+		y4: Float,
+		z4: Float,
 	) {
-		var index = 0
-		while (index + 2 < xyz.size) {
-			consumer.addVertex(entry, xyz[index], xyz[index + 1], xyz[index + 2]).setColor(red, green, blue, alpha)
-			index += 3
-		}
+		consumer.addVertex(entry, x1, y1, z1).setColor(red, green, blue, alpha)
+		consumer.addVertex(entry, x2, y2, z2).setColor(red, green, blue, alpha)
+		consumer.addVertex(entry, x3, y3, z3).setColor(red, green, blue, alpha)
+		consumer.addVertex(entry, x4, y4, z4).setColor(red, green, blue, alpha)
 	}
 
 	private fun line(

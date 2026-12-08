@@ -34,6 +34,9 @@ import kotlin.random.Random
 /**
  * Server-side Hideonleaf simulation: spawn points, lobbies (fake server names), the shulker fight with its
  * hand-moved bullets, and the delayed `/warp` lobby hops. Everything runs on the server thread.
+ *
+ * It also owns the fake server session of both test worlds (island, server name, `/warp hub`, joins); in the Hub
+ * world ([TestWorld.isHub]) there is no Galatea, so no spawn points or lobbies exist and the session stays on the hub.
  */
 object HideonleafSimulation {
 	const val SHULKER_TAG = "xclipsen_hideonleaf"
@@ -146,6 +149,9 @@ object HideonleafSimulation {
 	private var fight: Fight? = null
 	private var serverName = ""
 	private var island: LocationBridge.Island = LocationBridge.Island.GALATEA
+
+	/** The server id of the current session or lobby (hub sidebar, see [SimSidebar]). */
+	val currentServer: String get() = serverName
 	private var lobbyCounter = 0
 	private var random = Random(TestWorld.SEED)
 	private val strayBullets = mutableListOf<StrayBullet>()
@@ -157,15 +163,20 @@ object HideonleafSimulation {
 	/** Galatea server names handed out this session, in order; fresh names never repeat one of them. */
 	private val visitedServers = LinkedHashSet<String>()
 
-	/** UUIDs of tagged entities this session spawned; anything else tagged that loads is a leftover. */
-	private val knownEntities = HashSet<UUID>()
-	private val staleEntities = mutableListOf<UUID>()
+	/** Tagged entities this session spawned; anything else tagged that loads is a leftover. */
+	private val entities = SimEntities("HideonleafSim", SHULKER_TAG, BULLET_TAG)
 
 	// ── Lifecycle ───────────────────────────────────────────────────────
 
 	fun onServerStarted(server: MinecraftServer) {
 		if (!TestWorld.active) return
 		random = Random(TestWorld.SEED)
+		if (TestWorld.isHub) {
+			island = LocationBridge.Island.HUB
+			serverName = HUB_SERVERS[random.nextInt(HUB_SERVERS.size)]
+			LOGGER.info("[HubSim] Hub session on {}", serverName)
+			return
+		}
 		loadOrGenerateSpawns(server, regenerate = false)
 		startNewLobby(server, "server start")
 	}
@@ -184,32 +195,37 @@ object HideonleafSimulation {
 		pendingMessages.clear()
 		pendingRespawns.clear()
 		visitedServers.clear()
-		knownEntities.clear()
-		staleEntities.clear()
+		entities.clear()
 	}
 
 	fun onPlayerJoin(player: ServerPlayer) {
 		if (!TestWorld.active) return
+		if (TestWorld.isHub) {
+			SimPlayers.onJoin(player)
+			AotvSimulation.teleport(player, TestWorld.landing)
+			LocationBridge.publish(LocationBridge.Island.HUB, serverName)
+			LOGGER.info("[HubSim] {} joined the hub on {}", player.plainTextName, serverName)
+			return
+		}
 		val server = player.level().server
 		if (lobby == null || island != LocationBridge.Island.GALATEA) startNewLobby(server, "player join")
 		SimPlayers.onJoin(player)
-		AotvSimulation.teleport(player, TestWorld.galateaLanding)
+		AotvSimulation.teleport(player, TestWorld.landing)
 		LocationBridge.publish(LocationBridge.Island.GALATEA, serverName)
 		LOGGER.info("[HideonleafSim] {} joined Galatea on {}", player.plainTextName, serverName)
 	}
 
 	/** Leftover Hideonleaf entities from earlier sessions/lobbies are discarded on the next tick. */
 	fun onEntityLoad(entity: Entity) {
-		if (!TestWorld.active || entity.uuid in knownEntities) return
-		val tags = entity.entityTags()
-		if (SHULKER_TAG in tags || BULLET_TAG in tags) staleEntities.add(entity.uuid)
+		if (!TestWorld.active) return
+		entities.onLoad(entity)
 	}
 
 	fun tick(server: MinecraftServer) {
 		if (!TestWorld.active) return
 		val level = server.overworld()
 		val now = server.tickCount
-		discardStaleEntities(level)
+		entities.discardStale(level)
 		processWarps(server, now)
 		// Delayed inputs act like packets: before the fight moves the bullet this tick.
 		InputLatency.tick(server)
@@ -433,7 +449,7 @@ object HideonleafSimulation {
 				WarpTarget.GALATEA -> {
 					startNewLobby(server, "/warp galatea")
 					player.sendSystemMessage(Component.literal("§7Sending to server $serverName..."))
-					AotvSimulation.teleport(player, TestWorld.galateaLanding)
+					AotvSimulation.teleport(player, TestWorld.landing)
 					LocationBridge.publish(LocationBridge.Island.GALATEA, serverName)
 				}
 				WarpTarget.HUB -> {
@@ -562,7 +578,7 @@ object HideonleafSimulation {
 		}
 		for (active in vanished) {
 			current.shulkers.remove(active)
-			knownEntities.remove(active.entityId)
+			entities.untrack(active.entityId)
 			LOGGER.info("[HideonleafSim] Hideonleaf #{} at {} vanished", active.spawnIndex, active.ground.above().toShortString())
 			scheduleRespawn(current, active.spawnIndex, now)
 		}
@@ -653,9 +669,9 @@ object HideonleafSimulation {
 		shulker.setPersistenceRequired()
 		shulker.setSilent(true)
 		shulker.addTag(SHULKER_TAG)
-		knownEntities.add(shulker.uuid)
+		entities.track(shulker.uuid)
 		if (!level.addFreshEntity(shulker)) {
-			knownEntities.remove(shulker.uuid)
+			entities.untrack(shulker.uuid)
 			LOGGER.warn("[HideonleafSim] Could not spawn Hideonleaf at {}", cell.toShortString())
 			return null
 		}
@@ -853,9 +869,9 @@ object HideonleafSimulation {
 		entity.setDeltaMovement(Vec3.ZERO)
 		entity.snapTo(start.x, start.y - entity.bbHeight / 2.0, start.z, 0f, 0f)
 		entity.addTag(BULLET_TAG)
-		knownEntities.add(entity.uuid)
+		entities.track(entity.uuid)
 		if (!level.addFreshEntity(entity)) {
-			knownEntities.remove(entity.uuid)
+			entities.untrack(entity.uuid)
 			current.nextBulletTick = now + SimSettings.NEXT_BULLET_DELAY.value
 			LOGGER.warn("[HideonleafSim] Could not spawn a bullet; retrying in {} ticks", SimSettings.NEXT_BULLET_DELAY.value)
 			return
@@ -909,7 +925,7 @@ object HideonleafSimulation {
 			return
 		}
 		entity.discard()
-		knownEntities.remove(entity.uuid)
+		entities.untrack(entity.uuid)
 		current.bullet = null
 		player.sendSystemMessage(Component.literal("§7Hideonleaf lost the fight..."))
 		// Own random source: the seeded lobby random keeps its sequence (same lobbies as before for a seed).
@@ -1037,7 +1053,7 @@ object HideonleafSimulation {
 			val entity = level.getEntity(stray.entityId)
 			if (entity == null || stray.remaining <= 0.0) {
 				entity?.discard()
-				knownEntities.remove(stray.entityId)
+				entities.untrack(stray.entityId)
 				iterator.remove()
 				continue
 			}
@@ -1116,22 +1132,8 @@ object HideonleafSimulation {
 		}
 	}
 
-	private fun discardStaleEntities(level: ServerLevel) {
-		if (staleEntities.isEmpty()) return
-		for (id in staleEntities) {
-			level.getEntity(id)?.let {
-				it.discard()
-				LOGGER.info("[HideonleafSim] Discarded leftover {} at {}", it.type.toShortString(), it.blockPosition().toShortString())
-			}
-		}
-		staleEntities.clear()
-	}
-
 	/** Discards a loaded entity; an unloaded one becomes unknown and is discarded when it loads again. */
-	private fun discardEntity(level: ServerLevel, id: UUID) {
-		level.getEntity(id)?.discard()
-		knownEntities.remove(id)
-	}
+	private fun discardEntity(level: ServerLevel, id: UUID) = entities.discard(level, id)
 
 	// ── Status ──────────────────────────────────────────────────────────
 

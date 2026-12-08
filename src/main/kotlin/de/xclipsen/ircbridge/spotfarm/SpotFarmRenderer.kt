@@ -71,8 +71,8 @@ internal object SpotFarmRenderer {
 			val box = target.boundingBox
 			XclipsenWorldRenderUtils.drawBox(
 				entry, consumer,
-				box.minX + dx - TARGET_INFLATE, box.minY + dy - TARGET_INFLATE, box.minZ + dz - TARGET_INFLATE,
-				box.maxX + dx + TARGET_INFLATE, box.maxY + dy + TARGET_INFLATE, box.maxZ + dz + TARGET_INFLATE,
+				(box.minX + dx - TARGET_INFLATE).toFloat(), (box.minY + dy - TARGET_INFLATE).toFloat(), (box.minZ + dz - TARGET_INFLATE).toFloat(),
+				(box.maxX + dx + TARGET_INFLATE).toFloat(), (box.maxY + dy + TARGET_INFLATE).toFloat(), (box.maxZ + dz + TARGET_INFLATE).toFloat(),
 				TARGET_COLOR[0], TARGET_COLOR[1], TARGET_COLOR[2], TARGET_ALPHA, LINE_WIDTH,
 			)
 		}

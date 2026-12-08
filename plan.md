@@ -446,6 +446,17 @@ This draft implementation is retained as history and superseded by the Skyblocke
   - Validation: backend `npm run check` and `npm test`, mod `./gradlew jar` and `./gradlew test` (JS/Kotlin conformance fixtures, protocol transcript, AI and UI-logic tests) passed on ionos. `copyPrismMods` is lab-only and was skipped.
   - Manual checks outstanding: every board and solo screen in game (GUI scale 1-4, small windows, keyboard), online matches between two clients, invite toasts and chat buttons, the HUD line and shutdown during a running match.
 
+## Spot Farming
+
+- [-] Spot Farming mode (user request 2026-12-08; all SkyBlock islands, a spot belongs to the island it was set on; decisions, parts and contracts in `docs/spot-farming.md`): farm chosen mobs (name, entity type, armor; several rules with priorities, import from Custom ESP) inside a named spot of one or more boxes, with the shared pathfinder, AOTV shortcuts, failsafes, random pauses and a kills/coins/drops HUD. Only genuine inputs (KeyMapping overrides, `HumanRotation`), no extra packets.
+  - [-] Travel layer (`automation/travel`): the Hideonleaf pathfinder and walk/etherwarp/instant-transmission execution extracted for both bots, Hideonleaf behaviour unchanged.
+  - [-] Farm bot, settings, ClickGUI, HUD and `/xclipsen spotfarm` commands (`spotfarm`), "Hub Crypt" test template.
+  - [x] Freecam box picker (`freecam`, `docs/freecam-picker.md`): client-only, blocks every movement, attack, use and hotbar input while open, closes on damage, death, server teleport, world change or another screen. Validation: `./gradlew jar`, its unit tests and the headless gametest `freecam-picker`, whose packet recorder saw only the packets of standing still.
+  - [x] Loot and profit layer (`loot`, `docs/loot-tracking.md`): purse, drop and sack parsing, one shared price cache for the shard tracker, the Hideonleaf macro tracker and Spot Farming, tallies per session, spot and lifetime in `config/Xclipsen/loot/<uuid>.<source>.json`. Validation: 47 new unit tests; `HideonleafProfitTest` unchanged and green.
+  - [x] Simulation (`docs/simulation.md`): Hub test world from the Bobby cache, Crypt and Golden Ghouls with Hypixel nametags and armor, sidebar with purse, AutoTest modes `spotfarm` and `travel` (seven Hub legs, with and without teleports) and the `[AutoTest] PERF` probe; the Galatea Hideonleaf run is unchanged.
+  - Validation so far: the merged loot and simulation tree passed `./gradlew jar test compileTestmodKotlin compileGametestKotlin` (831 tests) on ionos. `copyPrismMods` is lab-only and was skipped.
+  - Manual checks outstanding: everything in game on Hypixel (la tests from the `privat` channel): mob detection on real nametags, the freecam picker, the farm loop, failsafes, loot parsing (sidebar, RARE DROP lines, sacks, Personal Compactor).
+
 ## Validation Log
 
 - 2026-11-12: Auto Set Spawn height limit. `./gradlew jar` passed with Temurin JDK 25 and `./gradlew copyPrismMods` deployed `xclipsen-mod-1.1.0.jar` to `26.1.2 Normal für clippy`. Picking and clearing heights and the block outside them remain manual in-game checks.

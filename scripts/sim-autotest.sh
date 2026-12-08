@@ -1,18 +1,24 @@
 #!/usr/bin/env bash
-# Runs the Hideonleaf bot unattended in the testmod's fake Hypixel (`runTestmodAuto`) on a virtual X display (Xvfb,
-# Mesa software rendering) and prints its run statistics. See docs/hideonleaf-planner.md.
+# Runs a bot unattended in the testmod's fake Hypixel (`runTestmodAuto`) on a virtual X display (Xvfb, Mesa software
+# rendering) and prints its run statistics. See docs/simulation.md.
 #
 # Usage: scripts/sim-autotest.sh [seconds]      (bot run time, default 300)
 #
 # Environment (all optional):
 #   XCLIPSEN_SIM_LABEL          name of the run; output in build/sim-autotest/<label>/ (default: sim-<unix time>)
+#   XCLIPSEN_SIM_WORLD          test world: galatea (default) or hub
+#   XCLIPSEN_SIM_MODE           scenario: hideonleaf (Galatea), spotfarm or travel (both hub); default: the world's first
+#   XCLIPSEN_SIM_LEGS           travel: legs to run, 1-based, e.g. 1,3,5-7 (default: all)
+#   XCLIPSEN_SIM_LEG_MODES      travel: both (default: each leg with teleports, then walking only), teleport or walk
+#   XCLIPSEN_SIM_LEG_TIMEOUT    travel: seconds per trip before it fails (default 180)
 #   XCLIPSEN_SIM_LATENCY        input latency in ticks; AutoTest adds a jitter of 0-1 (default 3: the Hypixel round trip)
 #   XCLIPSEN_SIM_VARIATION      macro route/target variation 0..1 (default: the macro default)
-#   XCLIPSEN_SIM_TERRAIN        Bobby world folder with the Galatea regions for a fresh world
-#                               (default: data/galatea-region when it exists, else the testmod default on lab)
+#   XCLIPSEN_SIM_TERRAIN        Bobby world folder with the world's regions for a fresh world (default: data/galatea-region
+#                               or data/hub-region when it exists, else the testmod default on lab for Galatea)
 #   XCLIPSEN_SIM_FRESH_WORLD    1 = build the test world from the terrain again (default: reuse the saved template)
 #   XCLIPSEN_SIM_DUMP_TERRAIN   write the planner terrain dump (TerrainDump) to this file before the bot starts
-#   XCLIPSEN_SIM_START_AT       x,y,z: put the player there on a platform that goes as the bot starts (e.g. above a shaft)
+#   XCLIPSEN_SIM_START_AT       x,y,z: put the player there on a platform that goes as the bot starts (e.g. above a shaft);
+#                               in the hub also a named point such as golden-ghoul-a (src/testmod/.../HubMap.kt)
 #   XCLIPSEN_SIM_FOLLOW         Follow Bullet for this run: true or false (default: the macro default, false)
 #   XCLIPSEN_SIM_CLICK_DISTANCE Click Distance in blocks for this run (default: the macro default, 2.0)
 #   XCLIPSEN_SIM_SETTINGS       sim settings file ({"version":1,"settings":{...}}, see SimSettings) for this run;
@@ -44,6 +50,30 @@ if (( available_mb < min_available_mb )); then
 	exit 3
 fi
 
+sim_world="${XCLIPSEN_SIM_WORLD:-galatea}"
+case "$sim_world" in
+	galatea) level_id=galatea_test; template_name=world-template ;;
+	hub) level_id=hub_test; template_name=world-template-hub ;;
+	*) echo "XCLIPSEN_SIM_WORLD must be galatea or hub, got '$sim_world'." >&2; exit 2 ;;
+esac
+sim_mode="${XCLIPSEN_SIM_MODE:-}"
+if [[ -n "$sim_mode" && ! "$sim_mode" =~ ^(hideonleaf|spotfarm|travel)$ ]]; then
+	echo "XCLIPSEN_SIM_MODE must be hideonleaf, spotfarm or travel, got '$sim_mode'." >&2
+	exit 2
+fi
+if [[ -n "${XCLIPSEN_SIM_LEGS:-}" && ! "$XCLIPSEN_SIM_LEGS" =~ ^[0-9,-]+$ ]]; then
+	echo "XCLIPSEN_SIM_LEGS takes leg numbers and ranges such as 1,3,7-9, got '$XCLIPSEN_SIM_LEGS'." >&2
+	exit 2
+fi
+if [[ -n "${XCLIPSEN_SIM_LEG_MODES:-}" && ! "$XCLIPSEN_SIM_LEG_MODES" =~ ^(both|teleport|walk)$ ]]; then
+	echo "XCLIPSEN_SIM_LEG_MODES must be both, teleport or walk, got '$XCLIPSEN_SIM_LEG_MODES'." >&2
+	exit 2
+fi
+if [[ -n "${XCLIPSEN_SIM_LEG_TIMEOUT:-}" && ! "$XCLIPSEN_SIM_LEG_TIMEOUT" =~ ^[0-9]+$ ]]; then
+	echo "XCLIPSEN_SIM_LEG_TIMEOUT takes seconds, got '$XCLIPSEN_SIM_LEG_TIMEOUT'." >&2
+	exit 2
+fi
+
 seconds="${1:-300}"
 if ! [[ "$seconds" =~ ^[0-9]+$ ]] || (( seconds < 10 || seconds > 1800 )); then
 	echo "Run time must be 10..1800 seconds, got '$seconds'." >&2
@@ -57,8 +87,8 @@ fi
 
 base="$root/build/sim-autotest"
 run_dir="$base/run"
-world="$run_dir/saves/galatea_test"
-template="$base/world-template"
+world="$run_dir/saves/$level_id"
+template="$base/$template_name"
 out_dir="$base/$label"
 auth_file="$base/Xauthority"
 window_size="${XCLIPSEN_WINDOW_SIZE:-854x480}"
@@ -85,7 +115,7 @@ if [[ "${XCLIPSEN_SIM_FRESH_WORLD:-0}" == 1 || ! -d "$template" ]]; then
 else
 	fresh=0
 fi
-case "$world" in "$base"/run/saves/galatea_test) ;; *) echo "Unexpected world path $world" >&2; exit 2 ;; esac
+case "$world" in "$base"/run/saves/galatea_test | "$base"/run/saves/hub_test) ;; *) echo "Unexpected world path $world" >&2; exit 2 ;; esac
 rm -rf -- "$world"
 if (( fresh == 0 )); then
 	cp -a -- "$template" "$world"
@@ -99,8 +129,12 @@ elif [[ -n "${XCLIPSEN_SIM_SETTINGS:-}" ]]; then
 fi
 
 terrain="${XCLIPSEN_SIM_TERRAIN:-}"
-if [[ -z "$terrain" && -d "$root/data/galatea-region" ]]; then
-	terrain="$root/data/galatea-region"
+if [[ -z "$terrain" && -d "$root/data/$sim_world-region" ]]; then
+	terrain="$root/data/$sim_world-region"
+fi
+if [[ "$sim_world" == hub && -z "$terrain" ]] && (( fresh == 1 )); then
+	echo "The hub world needs its terrain: put the merged Bobby regions in data/hub-region or set XCLIPSEN_SIM_TERRAIN." >&2
+	exit 2
 fi
 
 # Light client settings for software rendering; no first-launch screens that would keep the title screen away.
@@ -136,6 +170,11 @@ gradle_args=(
 	"-PtestmodAutoXmx=${XCLIPSEN_CLIENT_XMX:-2G}"
 	"-PtestmodAutoGraphicsBackend=${XCLIPSEN_GRAPHICS_BACKEND:-OPENGL}"
 )
+[[ "$sim_world" != galatea ]] && gradle_args+=("-PtestmodWorld=$sim_world")
+[[ -n "$sim_mode" ]] && gradle_args+=("-PautotestMode=$sim_mode")
+[[ -n "${XCLIPSEN_SIM_LEGS:-}" ]] && gradle_args+=("-PautotestLegs=$XCLIPSEN_SIM_LEGS")
+[[ -n "${XCLIPSEN_SIM_LEG_MODES:-}" ]] && gradle_args+=("-PautotestLegModes=$XCLIPSEN_SIM_LEG_MODES")
+[[ -n "${XCLIPSEN_SIM_LEG_TIMEOUT:-}" ]] && gradle_args+=("-PautotestLegTimeout=$XCLIPSEN_SIM_LEG_TIMEOUT")
 [[ -n "${XCLIPSEN_SIM_VARIATION:-}" ]] && gradle_args+=("-PautotestVariation=$XCLIPSEN_SIM_VARIATION")
 [[ -n "$terrain" ]] && gradle_args+=("-PtestmodBobbyRegionDir=$terrain")
 [[ -n "${XCLIPSEN_SIM_DUMP_TERRAIN:-}" ]] && gradle_args+=("-PautotestDumpTerrain=$(realpath -m "$XCLIPSEN_SIM_DUMP_TERRAIN")")
@@ -149,8 +188,12 @@ export LP_NUM_THREADS="${LP_NUM_THREADS:-4}"
 export VK_DRIVER_FILES="${VK_DRIVER_FILES:-/usr/share/vulkan/icd.d/lvp_icd.json}"
 
 log_file="$out_dir/gradle.log"
+world_note=""
+if [[ "$sim_world" != galatea || -n "$sim_mode" ]]; then
+	world_note=" ($sim_world world, mode ${sim_mode:-default})"
+fi
 echo "Sim run '$label': ${seconds}s bot time, latency ${XCLIPSEN_SIM_LATENCY:-3}, variation ${XCLIPSEN_SIM_VARIATION:-default}," \
-	"$( (( fresh )) && echo "fresh world from ${terrain:-the testmod default}" || echo "template world")"
+	"$( (( fresh )) && echo "fresh world from ${terrain:-the testmod default}" || echo "template world")$world_note"
 start_s=$SECONDS
 set +e
 xvfb-run --auto-servernum --auth-file="$auth_file" --server-args="-screen 0 ${width}x${height}x24" \
@@ -158,7 +201,7 @@ xvfb-run --auto-servernum --auth-file="$auth_file" --server-args="-screen 0 ${wi
 	> "$log_file" 2>&1 &
 run_pid=$!
 tail -n +1 --pid="$run_pid" -f "$log_file" 2>/dev/null \
-	| grep --line-buffered -E '\[AutoTest|\[TerrainDump\]|BUILD (SUCCESSFUL|FAILED)|What went wrong' || true
+	| grep --line-buffered -E '\[AutoTest|\[TerrainDump\]|\[SpotFarm\] STOP|BUILD (SUCCESSFUL|FAILED)|What went wrong' || true
 wait "$run_pid"
 status=$?
 set -e

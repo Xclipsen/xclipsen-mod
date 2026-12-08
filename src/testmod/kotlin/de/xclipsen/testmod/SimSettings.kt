@@ -49,6 +49,7 @@ object SimSettings {
 		LAG("Lag"),
 		DEBUG("Debug"),
 		WORLD("World"),
+		MOBS("Hub mobs"),
 	}
 
 	/** One typed setting; [value] only changes through [set], which rejects values outside the bounds. */
@@ -387,6 +388,59 @@ object SimSettings {
 	/** Frozen: the weather cycle is stopped, as the test world always did. */
 	val WEATHER_LOCK = choice("weatherLock", Category.WORLD, WeatherLock.FROZEN, "Fixed weather, frozen weather or normal cycle.")
 
+	// ── Hub mobs (MobSimulation, hub world only) ────────────────────────
+
+	/** On: the hub world's Graveyard crypts hold Crypt Ghouls and Golden Ghouls. Off despawns them. */
+	val MOBS = bool("mobs", Category.MOBS, true, "Spawn Crypt and Golden Ghouls in the hub world's Graveyard crypts.")
+
+	/** Sim value: most Crypt Ghouls alive at once; each crypt spot (HubMap.CRYPT_GHOUL_SPOTS) holds at most one. */
+	val CRYPT_GHOUL_CAP = int("cryptGhoulCap", Category.MOBS, 10, 0, 17, "", "Most Crypt Ghouls alive at once (one per spot, 17 spots).")
+
+	/** Sim value: Hypixel refills the crypts within seconds. */
+	val CRYPT_GHOUL_RESPAWN_DELAY = int("cryptGhoulRespawnDelay", Category.MOBS, 100, 0, 12_000, "ticks", "Ticks until a dead Crypt Ghoul's spot can spawn again.")
+
+	/** Hypixel: one Golden Ghoul at a time, at one of its two spawn spots (SkyHanni's area mini boss data). */
+	val GOLDEN_GHOUL_CAP = int("goldenGhoulCap", Category.MOBS, 1, 0, 2, "", "Most Golden Ghouls alive at once (one per spot, 2 spots).")
+
+	/** SkyHanni's default estimate of an area mini boss's respawn cooldown is 11 s. */
+	val GOLDEN_GHOUL_RESPAWN_DELAY = int("goldenGhoulRespawnDelay", Category.MOBS, 220, 0, 72_000, "ticks", "Ticks between Golden Ghoul spawn rolls after one died or a roll missed.")
+
+	/** Sim value: on top of the delay, a roll only spawns one with this chance. The first spawns with the server start. */
+	val GOLDEN_GHOUL_CHANCE = double("goldenGhoulChance", Category.MOBS, 0.5, 0.0, 1.0, "", "Chance that a Golden Ghoul spawn roll spawns one; the first one always spawns at server start.")
+
+	/** Sim value: a Crypt Ghoul dies after a few full sword hits (the farm kit's sword does 10 damage, no cooldown). */
+	val CRYPT_GHOUL_HITS = int("cryptGhoulHits", Category.MOBS, 3, 1, 100, "hits", "Full Undead Sword hits (farm kit) that kill a Crypt Ghoul.")
+
+	/** Sim value: a Golden Ghoul takes clearly longer. */
+	val GOLDEN_GHOUL_HITS = int("goldenGhoulHits", Category.MOBS, 12, 1, 100, "hits", "Full Undead Sword hits (farm kit) that kill a Golden Ghoul.")
+
+	/** Hypixel nametag: `[Lv30]  Crypt Ghoul 2,000/2,000❤`. */
+	val CRYPT_GHOUL_HEALTH = int("cryptGhoulHealth", Category.MOBS, 2_000, 1, 100_000_000, "", "Max health on a Crypt Ghoul's nametag (scaled from its real health).")
+
+	/** Hypixel nametag: `[Lv60] Golden Ghoul 45,000/45,000❤`. */
+	val GOLDEN_GHOUL_HEALTH = int("goldenGhoulHealth", Category.MOBS, 45_000, 1, 100_000_000, "", "Max health on a Golden Ghoul's nametag (scaled from its real health).")
+
+	/** Off: full numbers with thousands separators; on: the short form some Hypixel nametags use (45k/45k). */
+	val SHORT_HEALTH = bool("shortHealth", Category.MOBS, false, "Nametag health in short form (45k/45k) instead of 45,000/45,000.")
+
+	/** Off: an empty mob-type slot (two spaces), as in SkyHanni's sample; on: a private-use glyph there. */
+	val MOB_TYPE_ICON = bool("mobTypeIcon", Category.MOBS, false, "Put a mob-type glyph between the level and the name, like some Hypixel nametags.")
+
+	/** Hypixel: ghouls attack players on sight. */
+	val MOBS_AGGRESSIVE = bool("mobsAggressive", Category.MOBS, true, "Ghouls target and chase players.")
+
+	/** Off: ghoul attacks never hurt, so a long unattended run cannot die to them. */
+	val MOB_DAMAGE = bool("mobDamage", Category.MOBS, false, "Ghoul attacks damage players.")
+
+	/** Sim value: Hypixel mobs stay around their spawn area. */
+	val MOB_LEASH = int("mobLeash", Category.MOBS, 12, 2, 64, "blocks", "Ghouls roam at most this far from their spot; farther ones walk back, lost ones are put back.")
+
+	/** Sim value (not measured): purse gain per Crypt Ghoul kill credited to a player. */
+	val CRYPT_GHOUL_COINS = int("cryptGhoulCoins", Category.MOBS, 20, 0, 1_000_000, "coins", "Purse gain per Crypt Ghoul kill credited to a player.")
+
+	/** Sim value (not measured): purse gain per Golden Ghoul kill credited to a player. */
+	val GOLDEN_GHOUL_COINS = int("goldenGhoulCoins", Category.MOBS, 150, 0, 1_000_000, "coins", "Purse gain per Golden Ghoul kill credited to a player.")
+
 	// ── Presets ─────────────────────────────────────────────────────────
 
 	class Assignment<T : Any>(val setting: Setting<T>, val value: T) {
@@ -527,5 +581,6 @@ object SimSettings {
 	fun applyLive(server: MinecraftServer) {
 		TestWorld.applySettings(server)
 		SimPlayers.applySettings(server)
+		MobSimulation.applySettings(server)
 	}
 }
