@@ -4,10 +4,11 @@ import de.xclipsen.ircbridge.automation.AutomationDebug
 import org.slf4j.LoggerFactory
 
 /**
- * The farm bot's trace for the travel layer: the trip's `TRIP` lines, the planner's `PLAN#<id>` lines (the simulation
- * report reads them) and the executor's WALK / AIM / TP / EDGE events go to the log as `[SpotFarm] …` lines, next to
- * the bot's own STATE / TARGET / KILL / STOP lines. It keeps no throttle state, so the lines the executor writes only on
- * a change or at most every few ticks (swim-out, autostep, mana wait, a blocked click) are left out.
+ * The farm bot's trace for the shared automation: the trip's `TRIP` lines, the planner's `PLAN#<id>` lines (the
+ * simulation report reads them), the executor's WALK / AIM / TP / EDGE events, the failsafe's `FAILSAFE` lines and the
+ * island trip's `ISLAND` / `HOP` / `TRAVEL` lines go to the log as `[SpotFarm] …` lines, next to the bot's own
+ * STATE / TARGET / KILL / STOP lines. It keeps no throttle state, so the lines written only on a change or at most every
+ * few ticks (swim-out, autostep, mana wait, a blocked click, a warp waiting for the transfer cooldown) are left out.
  */
 internal object SpotFarmTrace : AutomationDebug.Sink {
 	private val LOGGER = LoggerFactory.getLogger("xclipsen_mod/spotfarm")

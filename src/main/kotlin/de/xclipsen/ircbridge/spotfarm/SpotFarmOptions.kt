@@ -3,6 +3,8 @@ package de.xclipsen.ircbridge.spotfarm
 import de.xclipsen.ircbridge.BridgeConfig
 import de.xclipsen.ircbridge.EspRule
 import de.xclipsen.ircbridge.SoundCatalog
+import de.xclipsen.ircbridge.XclipsenIrcBridgeClient
+import de.xclipsen.ircbridge.automation.safety.BotFailsafeAlert
 
 /**
  * Limits, defaults and normalization of the Spot Farming settings (all shared in config.json, none account-scoped).
@@ -101,11 +103,16 @@ object SpotFarmOptions {
 		return config.spotFarmSpots.filter { it.active }.singleOrNull()
 	}
 
-	/** Plays the failsafe alarm of [config] unless it is off. Client thread only. */
-	fun playFailsafeAlert(config: BridgeConfig) {
-		if (!config.spotFarmFailsafeAlertEnabled) return
-		SoundCatalog.playMaster(config.spotFarmFailsafeAlertSoundId, config.spotFarmFailsafeAlertSoundPitch, config.spotFarmFailsafeAlertSoundVolume)
-	}
+	/** The configured failsafe sound for the bot's [BotFailsafeAlert] (read when it plays), or null while Failsafe Alert is off. */
+	internal fun failsafeAlertSound(): BotFailsafeAlert.Sound? = XclipsenIrcBridgeClient.instance?.config()?.let { failsafeAlertSound(it) }
+
+	/** [config]'s failsafe sound, or null while its Failsafe Alert is off. */
+	internal fun failsafeAlertSound(config: BridgeConfig): BotFailsafeAlert.Sound? =
+		if (config.spotFarmFailsafeAlertEnabled) {
+			BotFailsafeAlert.Sound(config.spotFarmFailsafeAlertSoundId, config.spotFarmFailsafeAlertSoundVolume, config.spotFarmFailsafeAlertSoundPitch)
+		} else {
+			null
+		}
 
 	private fun ordered(first: Int, second: Int, min: Int, max: Int): IntRange {
 		val a = first.coerceIn(min, max)

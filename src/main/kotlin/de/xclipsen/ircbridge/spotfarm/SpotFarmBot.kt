@@ -13,6 +13,9 @@ import de.xclipsen.ircbridge.automation.AutomationControl
 import de.xclipsen.ircbridge.automation.AutomationInput
 import de.xclipsen.ircbridge.automation.EtherwarpRays
 import de.xclipsen.ircbridge.automation.HumanRotation
+import de.xclipsen.ircbridge.automation.island.IslandTrip
+import de.xclipsen.ircbridge.automation.safety.BotFailsafe
+import de.xclipsen.ircbridge.automation.safety.BotFailsafeAlert
 import de.xclipsen.ircbridge.automation.safety.BotMaxRuntime
 import de.xclipsen.ircbridge.automation.safety.BotScreenPolicy
 import de.xclipsen.ircbridge.automation.safety.BotStopCause
@@ -27,7 +30,6 @@ import net.minecraft.client.KeyMapping
 import net.minecraft.client.Minecraft
 import net.minecraft.client.gui.screens.ChatScreen
 import net.minecraft.client.gui.screens.PauseScreen
-import net.minecraft.client.gui.screens.Screen
 import net.minecraft.client.multiplayer.ClientLevel
 import net.minecraft.client.player.LocalPlayer
 import net.minecraft.core.BlockPos
@@ -37,6 +39,7 @@ import net.minecraft.resources.Identifier
 import net.minecraft.util.Mth
 import net.minecraft.world.entity.LivingEntity
 import net.minecraft.world.entity.player.Player
+import net.minecraft.world.item.ItemStack
 import net.minecraft.world.level.ClipContext
 import net.minecraft.world.phys.EntityHitResult
 import net.minecraft.world.phys.HitResult
@@ -55,10 +58,11 @@ import kotlin.math.sqrt
  * [HumanRotation], holding them through [AutomationControl] while it runs; all movement goes through [SpotFarmTravel]:
  * trips of the travel layer (with AOTV teleports when Teleport Shortcuts allows them and one is in the hotbar, else
  * walking only) and the direct chase of a close target ([SpotFarmMovement]). It finishes the current kill before
- * priority picks the next target, never
- * attacks a mob another player fights, and stops on every failsafe (screens the server opens, world change, an
- * unexpected teleport, death, a changed weapon slot, a player staying close, a full inventory) with the alarm sound.
- * Log lines follow docs/spot-farming.md ("[SpotFarm] STATE/TARGET/KILL/STOP").
+ * priority picks the next target, never attacks a mob another player fights, and warps to the spot's island and hops
+ * lobbies through the shared [IslandTrip]. It stops on every failsafe with the alarm sound ([BotFailsafeAlert]): the
+ * shared [BotFailsafe] (an unexpected teleport, a forced camera turn, a changed weapon slot, a full inventory) and its
+ * own checks (screens the server opens, a world change without Auto Warp, death, a player staying close); see
+ * docs/bot-safety.md. Log lines follow docs/spot-farming.md ("[SpotFarm] STATE/TARGET/KILL/STOP").
  */
 object SpotFarmBot {
 	enum class State { STOPPED, START, WARP, HOP, TRAVEL_TO_SPOT, SEARCH, APPROACH, ATTACK, PAUSE }
@@ -81,7 +85,15 @@ object SpotFarmBot {
 		private set
 
 	private val travel = SpotFarmTravel
-	private val islandTravel = SpotFarmIslandTravel()
+	/** Warps to the spot's island and lobby hops: sends, retries, timeouts and settling in (docs/bot-safety.md). */
+	private val islandTrip = IslandTrip(
+		"Spot Farming bot", LOGGER, SpotFarmTrace,
+		lobbyHopping = { XclipsenIrcBridgeClient.instance?.config()?.spotFarmLobbyHop == true }, announce = ::announce,
+	)
+	/** Server teleport, forced camera turn, the weapon slots and a full inventory; armed by [start] ([failsafeOptions]). */
+	private val failsafe = BotFailsafe("Spot Farming", LOGGER, SpotFarmTrace)
+	/** The failsafe alarm: requested by [stop], played by [onTick] once the stop's world or connection change finished. */
+	private val alert = BotFailsafeAlert(SpotFarmOptions::failsafeAlertSound)
 	private val crowd = SpotFarmIslandPlan.Crowd()
 	private val blacklist = SpotFarmBlacklist()
 	private val contest = SpotFarmContest()
@@ -118,10 +130,9 @@ object SpotFarmBot {
 	private var breakEndsAtMs = 0L
 	private var lastKillMs = 0L
 	private var islandWaitSinceMs = 0L
-	private var nextWarpAtMs = 0L
 	private val lastOurClickMs = HashMap<Int, Long>()
 	private val countedKills = LinkedHashSet<Int>()
-	/** An AOTV/AOTE in the hotbar (refreshed with the slot checks): without one the bot walks only. */
+	/** An AOTV/AOTE in the hotbar (refreshed every [AOTV_CHECK_INTERVAL_TICKS]): without one the bot walks only. */
 	private var hasAotv = false
 	/** Whether the running approach trip may teleport: decided when it starts, kept while it follows the target. */
 	private var approachTeleports = false
@@ -137,15 +148,7 @@ object SpotFarmBot {
 	private var straightCheckedTick = Long.MIN_VALUE / 2
 	private var straightLine = false
 
-	// Failsafe bookkeeping.
-	private var lastX = Double.NaN
-	private var lastY = Double.NaN
-	private var lastZ = Double.NaN
-	private var lastYaw = Float.NaN
-	private var lastPitch = Float.NaN
-	private var travelEndedTick = Long.MIN_VALUE / 2
-	private var slotSnapshot: Map<Int, String> = emptyMap()
-	private var slotCheckCountdown = 0
+	// The bot's own guards (the others are the shared failsafe's).
 	private var playerCloseSinceMs = 0L
 	private var pauseScreenOpen = false
 	private var lastStop = "never started"
@@ -158,16 +161,19 @@ object SpotFarmBot {
 		FreecamBoxPicker.addGuard { if (isRunning) "the farm bot is running" else null }
 	}
 
-	/** Every client tick: the toggle key, then one step of the running bot. */
+	/** Every client tick: the failsafe alarm (also while stopped), the toggle key, then one step of the running bot. */
 	fun onTick(client: Minecraft) {
+		alert.tick(client)
 		while (toggleKey.consumeClick()) {
 			if (isRunning) stop("stopped with the toggle key", BotStopCause.USER) else start(client)?.let { announce("§cnot started: $it") }
 		}
 		if (!isRunning) return
+		islandTrip.tick()
 		val player = client.player
 		val level = client.level
 		if (player == null || level == null) {
-			stop("left the world", BotStopCause.FAILSAFE)
+			// A warp or lobby hop passes through server changes without a world (the server's configuration phase).
+			if (!changingIsland()) stop("left the world", BotStopCause.FAILSAFE)
 			return
 		}
 		val config = XclipsenIrcBridgeClient.instance?.config()
@@ -178,7 +184,7 @@ object SpotFarmBot {
 		val screen = client.gui.screen()
 		pauseScreenOpen = screen is PauseScreen
 		if (screen != null && screen !is ChatScreen) {
-			val cause = BotScreenPolicy.stopCause(BotScreenPolicy.kindOf(screen), travelling = false, hopping = state == State.WARP || state == State.HOP)
+			val cause = BotScreenPolicy.stopCause(BotScreenPolicy.kindOf(screen), travelling = false, hopping = changingIsland())
 			if (cause != null) {
 				stop(if (cause == BotStopCause.FAILSAFE) "${BotScreenPolicy.serverScreen(screen) ?: "a screen"} opened" else "a screen opened", cause)
 				return
@@ -190,20 +196,26 @@ object SpotFarmBot {
 		}
 		val now = System.currentTimeMillis()
 		val tick = HotbarSwapGuard.currentTick()
-		if (state == State.WARP || state == State.HOP) {
-			tickIsland(client, player, config, now)
+		if (changingIsland()) {
+			// Positions jump and the server sends the inventory again with every world change: the failsafe rests until
+			// the bot farms again, as on the Hideonleaf bot's hops (the island trip has its own timeouts).
+			failsafe.resetPosition()
+			tickIsland(config, now)
 			return
 		}
-		if (!onSpotIsland(player, config, now)) return
-		failsafeProblem(player, level, config, now, tick)?.let {
+		if (!onSpotIsland(config, now)) return
+		// Trips move the player themselves: their jumps (and late server confirmations) are the bot's own.
+		if (travel.active) failsafe.allowTeleports()
+		(failsafe.check(player, moveGuards = true) ?: playerNearbyProblem(player, level, config, now, tick))?.let {
 			stop(it, BotStopCause.FAILSAFE)
 			return
 		}
+		if (tick % AOTV_CHECK_INTERVAL_TICKS == 0L) hasAotv = hotbarHasAotv(player)
 		// Every tick while farming, also between trips: the trip fills the shared world snapshot around the player.
 		updateTravelOptions(config)
 		travel.tick(client, player)
 		if (tickLimits(player, config, now)) return
-		if (tickBreak(player, config, now)) return
+		if (tickBreak(config, now)) return
 		val farmSpot = spot ?: return stop("the farm spot is gone", BotStopCause.FAILSAFE)
 		SpotFarmScanner.tick(level, player, config.spotFarmRules, area, tick)
 		refreshBlockedCells(player)
@@ -219,42 +231,62 @@ object SpotFarmBot {
 	}
 
 	/** Checks the island while farming: false when the bot left for a warp, waits for the island, or stopped. */
-	private fun onSpotIsland(player: LocalPlayer, config: BridgeConfig, now: Long): Boolean {
+	private fun onSpotIsland(config: BridgeConfig, now: Long): Boolean {
 		if (devWorld()) return true
 		val farmSpot = spot ?: return true
-		when (SpotFarmIslandPlan.decide(currentIsland(), farmSpot.islandType(), config.spotFarmAutoWarp, islandTravel.busy)) {
+		when (SpotFarmIslandPlan.decide(currentIsland(), farmSpot.islandType(), config.spotFarmAutoWarp, islandTrip.busy)) {
 			SpotFarmIslandPlan.Action.FARM -> {
 				islandWaitSinceMs = 0L
 				return true
 			}
 			SpotFarmIslandPlan.Action.WAIT -> {
-				resetPosition(player)
+				failsafe.resetPosition()
 				endTravel("waiting for the island")
 				if (islandWaitSinceMs == 0L) islandWaitSinceMs = now
 				if (now - islandWaitSinceMs > ISLAND_WAIT_MS) stop("the island is unknown for ${ISLAND_WAIT_MS / 1000} s", BotStopCause.FAILSAFE)
 			}
 			SpotFarmIslandPlan.Action.WARP -> enterWarp("not on ${farmSpot.islandName()}", now)
-			SpotFarmIslandPlan.Action.STOP -> stop("left ${farmSpot.islandName()}", BotStopCause.FAILSAFE)
+			SpotFarmIslandPlan.Action.STOP -> {
+				failsafe.record("island", "on ${currentIsland()} instead of ${farmSpot.islandName()} with Auto Warp to Spot Island off", "stop")
+				stop("left ${farmSpot.islandName()}", BotStopCause.FAILSAFE)
+			}
 		}
 		return false
 	}
 
-	/** Leaves farming for a warp back to the spot's island (Auto Warp to Spot Island). */
+	/** Leaves farming for a warp back to the spot's island (Auto Warp to Spot Island); [tickIsland] sends it. */
 	private fun enterWarp(reason: String, now: Long) {
 		endTravel("island change")
 		target = null
 		islandWaitSinceMs = now
-		nextWarpAtMs = now + WARP_SETTLE_MS
 		setState(State.WARP, reason)
 	}
 
-	/** WARP and HOP: waits for the island travel, warps when on another island, and resumes on the spot's island. */
-	private fun tickIsland(client: Minecraft, player: LocalPlayer, config: BridgeConfig, now: Long) {
-		resetPosition(player)
-		islandTravel.tick(client, player)
+	/** WARP and HOP: the bot changes islands or lobbies and steers nothing (no keys, no camera, no mouse lock). */
+	private fun changingIsland(): Boolean = state == State.WARP || state == State.HOP
+
+	/**
+	 * WARP and HOP. While the island trip runs ([IslandTrip]: the warps, their retries and timeouts, settling in) the bot
+	 * waits; a failed one stops it with the trip's cause. Then on the spot's island it farms again (a hop that Lobby
+	 * Hopping called off stays in its lobby); after a world change of something else (no trip yet) it waits for the island
+	 * and warps there.
+	 */
+	private fun tickIsland(config: BridgeConfig, now: Long) {
 		val farmSpot = spot ?: return stop("the farm spot is gone", BotStopCause.FAILSAFE)
+		when (islandTrip.status) {
+			IslandTrip.Status.RUNNING -> {
+				// The settle time on the island counts from the end of the trip.
+				islandWaitSinceMs = now
+				return
+			}
+			IslandTrip.Status.FAILED -> {
+				stop(islandTrip.failure.ifEmpty { "the warp failed" }, islandTrip.failureCause ?: BotStopCause.FAILSAFE)
+				return
+			}
+			IslandTrip.Status.IDLE, IslandTrip.Status.ARRIVED -> Unit
+		}
 		val spotIsland = farmSpot.islandType()
-		val action = if (devWorld()) SpotFarmIslandPlan.Action.FARM else SpotFarmIslandPlan.decide(currentIsland(), spotIsland, config.spotFarmAutoWarp, islandTravel.busy)
+		val action = if (devWorld()) SpotFarmIslandPlan.Action.FARM else SpotFarmIslandPlan.decide(currentIsland(), spotIsland, config.spotFarmAutoWarp, islandTrip.busy)
 		when (action) {
 			SpotFarmIslandPlan.Action.FARM -> if (now - islandWaitSinceMs >= ARRIVAL_SETTLE_MS) {
 				crowd.reset()
@@ -264,14 +296,13 @@ object SpotFarmBot {
 			SpotFarmIslandPlan.Action.WAIT -> if (now - islandWaitSinceMs > ISLAND_WAIT_MS) {
 				stop("no island after ${ISLAND_WAIT_MS / 1000} s", BotStopCause.FAILSAFE)
 			}
-			SpotFarmIslandPlan.Action.WARP -> if (spotIsland != null && now >= nextWarpAtMs) {
-				if (!islandTravel.warpToIsland(spotIsland)) {
-					stop("cannot warp to ${farmSpot.islandName()}: ${islandTravel.failure}", BotStopCause.FAILSAFE)
+			SpotFarmIslandPlan.Action.WARP -> if (spotIsland != null) {
+				if (!islandTrip.warpToIsland(spotIsland)) {
+					stop("cannot warp to ${farmSpot.islandName()}: ${islandTrip.failure}", BotStopCause.FAILSAFE)
 					return
 				}
 				LOGGER.info("[SpotFarm] warping to {}", farmSpot.islandName())
 				islandWaitSinceMs = now
-				nextWarpAtMs = now + WARP_RETRY_MS
 			}
 			SpotFarmIslandPlan.Action.STOP -> stop("left ${farmSpot.islandName()}", BotStopCause.FAILSAFE)
 		}
@@ -282,7 +313,7 @@ object SpotFarmBot {
 		override val displayName = "Spot Farming bot"
 
 		/** User mouse turning is ignored while the bot steers the camera; a warp or lobby hop leaves it to the player. */
-		override fun locksMouse(): Boolean = isRunning && state != State.WARP && state != State.HOP
+		override fun locksMouse(): Boolean = isRunning && !changingIsland()
 
 		/** Every rendered frame, before mouse turning: the camera pursuit (no entity scans here). */
 		override fun onFrame() {
@@ -318,15 +349,18 @@ object SpotFarmBot {
 		if (farmArea.isEmpty) return "spot ${farmSpot.name} has no box yet; set one with /xclipsen spotfarm pos1 and pos2"
 		val rules = config.spotFarmRules.filter { it.enabled && it.hasFilter() }
 		if (rules.isEmpty()) return "no enabled mob rule; add one in the Spot Farming editor or /xclipsen spotfarm preset graveyard"
-		weaponProblem(player, config)?.let { return it }
+		val weaponSlot = config.spotFarmWeaponSlot.coerceIn(1, 9) - 1
+		requiredWeaponProblem(config.spotFarmRequiredItem, player.inventory.getItem(weaponSlot))?.let { return "hotbar slot ${weaponSlot + 1} $it" }
+		// A new run: the lobbies of the last one are forgotten, it starts in the current server.
+		islandTrip.reset()
 		val spotIsland = farmSpot.islandType()
-		val plan = if (devWorld()) SpotFarmIslandPlan.Action.FARM else SpotFarmIslandPlan.decide(island, spotIsland, config.spotFarmAutoWarp, islandTravel.busy)
+		val plan = if (devWorld()) SpotFarmIslandPlan.Action.FARM else SpotFarmIslandPlan.decide(island, spotIsland, config.spotFarmAutoWarp, islandTrip.busy)
 		when (plan) {
 			SpotFarmIslandPlan.Action.FARM -> Unit
 			SpotFarmIslandPlan.Action.WAIT -> return "not on a SkyBlock island"
 			SpotFarmIslandPlan.Action.STOP -> return "spot ${farmSpot.name} is on ${farmSpot.islandName()}; go there or turn Auto Warp to Spot Island on"
-			SpotFarmIslandPlan.Action.WARP -> if (spotIsland == null || !islandTravel.warpToIsland(spotIsland)) {
-				return "cannot warp to ${farmSpot.islandName()}: ${islandTravel.failure.ifEmpty { "unknown island" }}"
+			SpotFarmIslandPlan.Action.WARP -> if (spotIsland == null || !islandTrip.warpToIsland(spotIsland)) {
+				return "cannot warp to ${farmSpot.islandName()}: ${islandTrip.failure.ifEmpty { "unknown island" }}"
 			}
 		}
 
@@ -337,7 +371,6 @@ object SpotFarmBot {
 		state = State.STOPPED
 		setState(if (plan == SpotFarmIslandPlan.Action.WARP) State.WARP else State.START, "started on ${farmSpot.name}")
 		islandWaitSinceMs = now
-		nextWarpAtMs = now + WARP_RETRY_MS
 		crowd.reset()
 		runStartMs = now
 		runKills = 0
@@ -356,7 +389,9 @@ object SpotFarmBot {
 		blacklist.clear()
 		contest.clear()
 		SpotFarmScanner.reset()
-		resetFailsafes(player, config)
+		playerCloseSinceMs = 0L
+		hasAotv = hotbarHasAotv(player)
+		failsafe.start(player, failsafeOptions(config))
 		travel.reset("start")
 		blockedCells.clear()
 		blockedSource = null
@@ -365,20 +400,24 @@ object SpotFarmBot {
 		AutomationControl.acquire(inputOwner)
 		HumanRotation.clear()
 		updateTravelOptions(config)
-		AutomationInput.selectHotbar(player, config.spotFarmWeaponSlot.coerceIn(1, 9) - 1)
+		AutomationInput.selectHotbar(player, weaponSlot)
 		SpotFarmStats.onRunStart(farmSpot.id, farmSpot.name)
 		announce("started on §e${farmSpot.name}§f (${farmSpot.islandName()}, ${rules.size} mob rule${if (rules.size == 1) "" else "s"}).")
 		return null
 	}
 
-	/** Stops a running bot: keys released, camera freed; [cause] FAILSAFE plays the alarm. `stop(reason)` is the simulation's call. */
+	/**
+	 * Stops a running bot: keys released, camera freed, a running warp or hop ended. A [cause] that alerts (a failsafe) or
+	 * a [disconnect] requests the alarm, which plays once the client has settled ([BotFailsafeAlert]; a disconnect's only
+	 * on the disconnect screen). `stop(reason)` is the simulation's call.
+	 */
 	@JvmOverloads
-	fun stop(reason: String, cause: BotStopCause = BotStopCause.USER, announce: Boolean = true) {
+	fun stop(reason: String, cause: BotStopCause = BotStopCause.USER, announce: Boolean = true, disconnect: Boolean = false) {
 		if (!isRunning) return
 		travel.reset(reason)
 		// A trip without the bot (the simulation's) plans with the travel layer's defaults, not the last area options.
 		travel.options = TravelTrip.Options()
-		islandTravel.cancel()
+		islandTrip.cancel()
 		crowd.reset()
 		MovementInput.deactivate()
 		AutomationControl.release(inputOwner)
@@ -397,33 +436,48 @@ object SpotFarmBot {
 		contest.clear()
 		lastOurClickMs.clear()
 		if (announce) announce(cause.announcement(reason))
-		if (cause.alerts) XclipsenIrcBridgeClient.instance?.config()?.let(SpotFarmOptions::playFailsafeAlert)
+		if (cause.alerts || disconnect) alert.request(disconnect)
 	}
 
-	/** World change or disconnect: a running bot stops (a failsafe unless the player left through the pause menu). */
+	/**
+	 * World change or disconnect; the island trip hears of every one, also while the bot is stopped (a start right after
+	 * one waits out the transfer cooldown too). A disconnect stops a running bot (a failsafe unless the player left through
+	 * the pause menu). A world change of the bot's own warp or hop is expected; any other one leads back to the spot's
+	 * island with Auto Warp to Spot Island and stops the bot without it.
+	 */
 	fun onWorldChange(disconnect: Boolean) {
 		SpotFarmScanner.reset()
+		islandTrip.onWorldChange(disconnect)
 		if (isRunning || travel.active) travel.reset(if (disconnect) "disconnected" else "world changed")
 		if (!isRunning) return
+		failsafe.resetPosition()
 		if (disconnect) {
 			val own = pauseScreenOpen || Minecraft.getInstance().gui.screen() is PauseScreen
-			stop("disconnected", BotScreenPolicy.disconnectCause(own))
-		} else if (state == State.WARP || state == State.HOP || XclipsenIrcBridgeClient.instance?.config()?.spotFarmAutoWarp == true) {
+			stop("disconnected", BotScreenPolicy.disconnectCause(own), disconnect = true)
+		} else if (changingIsland() || XclipsenIrcBridgeClient.instance?.config()?.spotFarmAutoWarp == true) {
 			// A warp or hop of the bot, or a server restart or limbo: back to the spot's island (Auto Warp to Spot Island).
-			if (state != State.WARP && state != State.HOP) enterWarp("world changed", System.currentTimeMillis())
+			if (!changingIsland()) enterWarp("world changed", System.currentTimeMillis())
 			else islandWaitSinceMs = System.currentTimeMillis()
 		} else {
+			failsafe.record("world", "world change in $state without a warp or hop of the bot", "stop")
 			stop("world changed", BotStopCause.FAILSAFE)
 		}
 	}
 
 	fun shutdown() = stop("client stopping", BotStopCause.USER, announce = false)
 
-	/** Chat: Hypixel's full-inventory notice stops the bot (drops would be lost). */
+	/** Chat: the failsafe's lines (Hypixel's full-inventory notice stops the bot: drops would be lost) and refused warps. */
 	fun onGameMessage(message: Component, overlay: Boolean) {
 		if (!isRunning || overlay) return
 		val text = ChatFormatting.stripFormatting(message.string).orEmpty()
-		if (text.contains(INVENTORY_FULL_TEXT, ignoreCase = true)) stop("your inventory is full", BotStopCause.FAILSAFE)
+		failsafe.onChat(text)?.let {
+			if (it.stops) {
+				stop(it.message, BotStopCause.FAILSAFE)
+				return
+			}
+			announce(it.message)
+		}
+		islandTrip.onChat(text)
 	}
 
 	// ── State steps ─────────────────────────────────────────────────
@@ -533,7 +587,8 @@ object SpotFarmBot {
 		val clicked = if (weapon.mode == SpotFarmAttackMode.LEFT_CLICK) {
 			AutomationInput.clickAttack(client, guard)
 		} else {
-			AutomationInput.clickUse(client, guard)
+			// A right-click weapon's ability may move the player: that jump is the bot's own.
+			AutomationInput.clickUse(client, guard).also { if (it) failsafe.allowTeleports() }
 		}
 		if (!clicked) return
 		current.clicks++
@@ -673,6 +728,8 @@ object SpotFarmBot {
 			while (countedKills.size > MAX_COUNTED_KILLS) countedKills.remove(countedKills.first())
 			runKills++
 			lastKillMs = now
+			// Progress: the next lobby hops go out without a backoff again.
+			islandTrip.resetHopStreak()
 			SpotFarmStats.onKill(current.label)
 			LOGGER.info(
 				"[SpotFarm] KILL {} at {} after {} ms, {} hits",
@@ -761,7 +818,7 @@ object SpotFarmBot {
 		}
 	}
 
-	/** Lobby Hopping: hops once enough players stood in the area for long enough (refusals only log). */
+	/** Lobby Hop When Crowded: hops once enough players stood in the area for long enough (refusals only log). */
 	private fun tickCrowd(others: List<Player>, now: Long) {
 		val config = XclipsenIrcBridgeClient.instance?.config() ?: return
 		val farmArea = area
@@ -773,8 +830,8 @@ object SpotFarmBot {
 		if (!crowd.observe(inside, now, config.spotFarmCrowdPlayers, config.spotFarmCrowdMinutes)) return
 		crowd.reset()
 		val reason = "$inside players in the area for ${config.spotFarmCrowdMinutes} min"
-		if (!islandTravel.hopLobby(reason)) {
-			LOGGER.info("[SpotFarm] lobby hop refused ({}): {}", reason, islandTravel.failure)
+		if (!islandTrip.hopLobby(reason)) {
+			LOGGER.info("[SpotFarm] lobby hop refused ({}): {}", reason, islandTrip.failure)
 			return
 		}
 		endTravel("lobby hop")
@@ -857,12 +914,9 @@ object SpotFarmBot {
 	}
 
 	/** Random breaks: keys released, camera idle, then back to searching. True while on a break. */
-	private fun tickBreak(player: LocalPlayer, config: BridgeConfig, now: Long): Boolean {
+	private fun tickBreak(config: BridgeConfig, now: Long): Boolean {
 		if (state == State.PAUSE) {
-			if (now < breakEndsAtMs) {
-				resetPosition(player)
-				return true
-			}
+			if (now < breakEndsAtMs) return true
 			nextBreakAtMs = scheduleBreak(config, now)
 			setState(State.SEARCH, "break over")
 			return false
@@ -883,105 +937,56 @@ object SpotFarmBot {
 		return now + minutes * 60_000L - random.nextInt(60_000)
 	}
 
-	/** Per-tick failsafes; returns a stop reason. */
-	private fun failsafeProblem(player: LocalPlayer, level: ClientLevel, config: BridgeConfig, now: Long, tick: Long): String? {
-		teleportProblem(player, tick)?.let { return it }
-		rotationProblem(player)?.let { return it }
-		if (--slotCheckCountdown <= 0) {
-			slotCheckCountdown = SLOT_CHECK_INTERVAL_TICKS
-			hasAotv = hotbarHasAotv(player)
-			weaponChange(player)?.let { return it }
-			weaponProblem(player, config)?.let { return it }
-		}
-		if (config.spotFarmPlayerNearbyStop && tick % PLAYER_CHECK_INTERVAL_TICKS == 0L) {
-			val close = level.players().any { it !== player && isRealPlayer(it) && !it.isSpectator && it.distanceTo(player) <= PLAYER_CLOSE_RADIUS }
-			playerCloseSinceMs = if (close) playerCloseSinceMs.takeIf { it > 0L } ?: now else 0L
-			val seconds = config.spotFarmPlayerNearbySeconds
-			if (playerCloseSinceMs > 0L && now - playerCloseSinceMs >= seconds * 1000L) {
-				return "a player stayed within ${PLAYER_CLOSE_RADIUS.toInt()} blocks for $seconds s"
-			}
-		}
-		return null
-	}
-
-	/** A position jump no trip or use click of the bot explains: a server teleport (an anti-macro check, say). */
-	private fun teleportProblem(player: LocalPlayer, tick: Long): String? {
-		val previousX = lastX
-		val previousY = lastY
-		val previousZ = lastZ
-		lastX = player.x
-		lastY = player.y
-		lastZ = player.z
-		if (previousX.isNaN() || travel.active || tick - travelEndedTick <= BOT_TELEPORT_WINDOW_TICKS) return null
-		val dx = player.x - previousX
-		val dy = player.y - previousY
-		val dz = player.z - previousZ
-		val jump = sqrt(dx * dx + dy * dy + dz * dz)
-		if (jump <= UNEXPECTED_TELEPORT_DISTANCE) return null
-		val sinceUse = tick - AutomationInput.lastUseClickTick
-		if (AutomationInput.lastUseClickTick >= 0 && sinceUse <= BOT_TELEPORT_WINDOW_TICKS) return null
-		return String.format(Locale.ROOT, "unexpected teleport (%.1f blocks) not caused by the bot", jump)
-	}
-
-	/** A camera jump while the bot's camera rests: the server turned the player (an anti-macro check). */
-	private fun rotationProblem(player: LocalPlayer): String? {
-		val previousYaw = lastYaw
-		val previousPitch = lastPitch
-		lastYaw = player.yRot
-		lastPitch = player.xRot
-		if (previousYaw.isNaN() || HumanRotation.isActive) return null
-		val turned = kotlin.math.abs(net.minecraft.util.Mth.wrapDegrees(player.yRot - previousYaw)) + kotlin.math.abs(player.xRot - previousPitch)
-		return if (turned > FORCED_ROTATION_DEGREES) String.format(Locale.ROOT, "the camera was turned by %.0f° without the bot", turned) else null
-	}
-
-	/** The weapon slots changed since the start (an item moved, dropped or swapped). */
-	private fun weaponChange(player: LocalPlayer): String? {
-		for ((slot, id) in slotSnapshot) {
-			val now = SkyblockItemIds.orRegistryId(player.inventory.getItem(slot))
-			if (now != id) return "weapon slot ${slot + 1} changed (was $id, now ${now.ifEmpty { "empty" }})"
-		}
-		return null
-	}
-
-	/** The global weapon slot lacks the required item. */
-	private fun weaponProblem(player: LocalPlayer, config: BridgeConfig): String? {
+	/**
+	 * The shared failsafe's guards for a run (docs/bot-safety.md): the weapon slots keep their items (an item landing in
+	 * an empty one is no change), the weapon slot holds the Required Item, and a server teleport, a forced camera turn or
+	 * Hypixel's full-inventory notice stop the bot (drops would be lost). Decision 8 of docs/spot-farming.md names server
+	 * teleports, forced rotations, items gone and death: no low-health and no foreign-damage guard.
+	 */
+	private fun failsafeOptions(config: BridgeConfig): BotFailsafe.Options {
 		val required = config.spotFarmRequiredItem
+		return BotFailsafe.Options(
+			watchedSlots = SpotFarmWeapon.slots(config.spotFarmRules, config.spotFarmWeaponSlot),
+			watchEmptySlots = false,
+			weaponSlot = config.spotFarmWeaponSlot.coerceIn(1, 9) - 1,
+			weaponProblem = if (required.isBlank()) null else { stack -> requiredWeaponProblem(required, stack) },
+			lowHealthFraction = 0.0,
+			damage = null,
+			forcedRotationDegrees = BotFailsafe.DEFAULT_FORCED_ROTATION_DEGREES,
+			chatTriggers = listOf(BotFailsafe.ChatTrigger.inventoryFull(stops = true, message = "your inventory is full")),
+		)
+	}
+
+	/** Why [stack] cannot serve as the weapon while Required Item is [required], or null; reads after "hotbar slot N". */
+	private fun requiredWeaponProblem(required: String, stack: ItemStack): String? {
 		if (required.isBlank()) return null
-		val slot = config.spotFarmWeaponSlot.coerceIn(1, 9) - 1
-		val stack = player.inventory.getItem(slot)
-		val ok = !stack.isEmpty && SpotFarmWeapon.matches(
+		val fits = !stack.isEmpty && SpotFarmWeapon.matches(
 			required, SkyblockItemIds.of(stack), BuiltInRegistries.ITEM.getKey(stack.item).toString(), ChatFormatting.stripFormatting(stack.hoverName.string).orEmpty(),
 		)
-		return if (ok) null else "hotbar slot ${slot + 1} does not hold the required weapon '$required'"
+		return if (fits) null else "does not hold the required weapon '$required'"
 	}
 
-	private fun resetFailsafes(player: LocalPlayer, config: BridgeConfig) {
-		resetPosition(player)
-		lastYaw = Float.NaN
-		lastPitch = Float.NaN
-		travelEndedTick = Long.MIN_VALUE / 2
-		playerCloseSinceMs = 0L
-		slotCheckCountdown = SLOT_CHECK_INTERVAL_TICKS
-		hasAotv = hotbarHasAotv(player)
-		val slots = buildSet {
-			add(config.spotFarmWeaponSlot.coerceIn(1, 9) - 1)
-			config.spotFarmRules.filter { it.enabled && it.weaponOverride }.forEach { add(it.weaponSlot.coerceIn(1, 9) - 1) }
+	/**
+	 * Stop on Nearby Player, the bot's own guard: a real player within [PLAYER_CLOSE_RADIUS] blocks for the set time
+	 * (checked every [PLAYER_CHECK_INTERVAL_TICKS]). Recorded in the failsafe's status and trace like its own guards.
+	 */
+	private fun playerNearbyProblem(player: LocalPlayer, level: ClientLevel, config: BridgeConfig, now: Long, tick: Long): String? {
+		if (!config.spotFarmPlayerNearbyStop || tick % PLAYER_CHECK_INTERVAL_TICKS != 0L) return null
+		val close = level.players().firstOrNull { it !== player && isRealPlayer(it) && !it.isSpectator && it.distanceTo(player) <= PLAYER_CLOSE_RADIUS }
+		if (close == null) {
+			playerCloseSinceMs = 0L
+			return null
 		}
-		// Empty slots are left out: a drop landing in one is no weapon change.
-		slotSnapshot = slots.associateWith { SkyblockItemIds.orRegistryId(player.inventory.getItem(it)) }.filterValues { it.isNotEmpty() }
+		if (playerCloseSinceMs == 0L) playerCloseSinceMs = now
+		val seconds = config.spotFarmPlayerNearbySeconds
+		if (now - playerCloseSinceMs < seconds * 1000L) return null
+		val radius = PLAYER_CLOSE_RADIUS.toInt()
+		failsafe.record("player", "${close.plainTextName} stayed within $radius blocks for $seconds s", "stop")
+		return "a player stayed within $radius blocks for $seconds s"
 	}
 
-	private fun resetPosition(player: LocalPlayer) {
-		lastX = player.x
-		lastY = player.y
-		lastZ = player.z
-		lastYaw = player.yRot
-		lastPitch = player.xRot
-	}
-
-	/** Ends a trip or a direct chase: keys released (the teleport failsafe still forgives the trip's last moves). */
+	/** Ends a trip or a direct chase: keys released (the failsafe still forgives the trip's last moves, [onTick]). */
 	private fun endTravel(reason: String) {
-		if (travel.status != TravelTrip.Status.IDLE) travelEndedTick = HotbarSwapGuard.currentTick()
 		travel.cancel(reason)
 	}
 
@@ -1117,6 +1122,26 @@ object SpotFarmBot {
 		}
 	}
 
+	/** The island trip for `/xclipsen dev spotfarm status`: warp or hop phase, lobbies, hops, last failure. */
+	fun islandStatusLine(): String = islandTrip.statusLine()
+
+	/** The failsafe for `/xclipsen dev spotfarm status`: the shared guards, the bot's own ones and the last trigger. */
+	fun failsafeStatusLine(): String {
+		val config = XclipsenIrcBridgeClient.instance?.config()
+		val nearby = if (config?.spotFarmPlayerNearbyStop == true) {
+			"player within ${PLAYER_CLOSE_RADIUS.toInt()} blocks for ${config.spotFarmPlayerNearbySeconds} s"
+		} else {
+			"player nearby off"
+		}
+		val alarm = if (config?.spotFarmFailsafeAlertEnabled == true) "on" else "off"
+		return failsafe.statusLine(
+			running = isRunning,
+			hopping = changingIsland(),
+			botGuards = listOf("screen (server screens alert)", "death", "world change without Auto Warp", "off the spot's island", nearby, "disconnect"),
+			extra = "alert=$alarm${if (alert.pending) " (pending)" else ""}",
+		)
+	}
+
 	/** The HUD's current-target text: the target's label, or empty. */
 	fun targetLabel(): String = target?.label.orEmpty()
 
@@ -1126,7 +1151,6 @@ object SpotFarmBot {
 	/** The spot the running bot farms, or null. */
 	fun runningSpot(): SpotFarmSpot? = if (isRunning) spot else null
 
-	private const val INVENTORY_FULL_TEXT = "inventory is full"
 	private const val START_AREA_MARGIN = 1.0
 	private const val RETURN_AREA_MARGIN = 1.0
 	private const val TRAVEL_RETRY_MS = 15_000L
@@ -1156,19 +1180,12 @@ object SpotFarmBot {
 	private const val GLANCE_PITCH_MAX = 25.0
 	private const val GLANCE_MIN_MS = 1_800L
 	private const val GLANCE_SPREAD_MS = 4_000.0
-	private const val SLOT_CHECK_INTERVAL_TICKS = 10
+	/** How often the hotbar is searched for an AOTV (it decides whether trips may teleport). */
+	private const val AOTV_CHECK_INTERVAL_TICKS = 10L
 	private const val PLAYER_CHECK_INTERVAL_TICKS = 10L
 	private const val PLAYER_CLOSE_RADIUS = 5.0
-	/** One-tick position jump that counts as a teleport (terminal falling speed is about 3.9 blocks per tick). */
-	private const val UNEXPECTED_TELEPORT_DISTANCE = 6.0
-	private const val BOT_TELEPORT_WINDOW_TICKS = 40L
-	private const val FORCED_ROTATION_DEGREES = 25.0f
-	/** How long the bot waits for an unknown island (loading, limbo) before it gives up. */
+	/** How long the bot waits for an unknown island (loading, limbo) before it gives up; not while a warp or hop runs. */
 	private const val ISLAND_WAIT_MS = 120_000L
-	/** A warp is repeated this long after the last one when the island did not change. */
-	private const val WARP_RETRY_MS = 20_000L
-	/** Wait after a world change before the first warp (the server needs a moment). */
-	private const val WARP_SETTLE_MS = 3_000L
 	/** Wait on the spot's island after a warp or hop before farming (chunks and mobs load). */
 	private const val ARRIVAL_SETTLE_MS = 2_000L
 }

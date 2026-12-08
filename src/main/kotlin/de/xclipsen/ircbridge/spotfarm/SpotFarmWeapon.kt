@@ -15,6 +15,14 @@ object SpotFarmWeapon {
 			Choice(globalSlot.coerceIn(1, 9) - 1, globalMode)
 		}
 
+	/** The hotbar slots (0..8) a run fights with, each once: the global slot (1..9), then the enabled rules' overrides. */
+	fun slots(rules: List<SpotFarmMobRule>, globalSlot: Int): IntArray {
+		val slots = LinkedHashSet<Int>()
+		slots += globalSlot.coerceIn(1, 9) - 1
+		for (rule in rules) if (rule.enabled && rule.weaponOverride) slots += rule.weaponSlot.coerceIn(1, 9) - 1
+		return slots.toIntArray()
+	}
+
 	/**
 	 * Whether an item fits [required] (blank: anything, an empty hand too): its SkyBlock id or registry id equals it
 	 * (case-insensitive, `minecraft:` optional), or its display name contains it.

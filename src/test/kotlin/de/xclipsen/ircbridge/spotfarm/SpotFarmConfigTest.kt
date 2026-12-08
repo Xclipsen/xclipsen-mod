@@ -7,6 +7,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertNotEquals
+import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertSame
 import kotlin.test.assertTrue
@@ -150,6 +151,34 @@ class SpotFarmConfigTest {
 		assertEquals(SpotFarmWeapon.Choice(0, SpotFarmAttackMode.LEFT_CLICK), SpotFarmWeapon.choice(rule, 0, SpotFarmAttackMode.LEFT_CLICK))
 		rule.weaponOverride = true
 		assertEquals(SpotFarmWeapon.Choice(6, SpotFarmAttackMode.RIGHT_CLICK), SpotFarmWeapon.choice(rule, 1, SpotFarmAttackMode.LEFT_CLICK))
+	}
+
+	@Test
+	fun `a run watches the global weapon slot and the enabled rules' overrides once each`() {
+		fun rule(slot: Int, override: Boolean, enabled: Boolean = true) = SpotFarmMobRule().also {
+			it.weaponSlot = slot
+			it.weaponOverride = override
+			it.enabled = enabled
+		}
+		assertEquals(listOf(0), SpotFarmWeapon.slots(emptyList(), 1).toList())
+		val rules = listOf(rule(3, override = true), rule(5, override = false), rule(7, override = true, enabled = false), rule(1, override = true), rule(3, override = true))
+		assertEquals(listOf(1, 2, 0), SpotFarmWeapon.slots(rules, 2).toList(), "global slot first, overrides of enabled rules, no repeats")
+		assertEquals(listOf(8, 0), SpotFarmWeapon.slots(listOf(rule(0, override = true)), 12).toList(), "slots clamped to 1..9")
+	}
+
+	@Test
+	fun `the failsafe alarm sound follows the alert setting`() {
+		val config = BridgeConfig()
+		config.spotFarmFailsafeAlertEnabled = false
+		assertNull(SpotFarmOptions.failsafeAlertSound(config))
+		config.spotFarmFailsafeAlertEnabled = true
+		config.spotFarmFailsafeAlertSoundId = "minecraft:block.note_block.bell"
+		config.spotFarmFailsafeAlertSoundVolume = 1.5f
+		config.spotFarmFailsafeAlertSoundPitch = 0.5f
+		val sound = assertNotNull(SpotFarmOptions.failsafeAlertSound(config))
+		assertEquals("minecraft:block.note_block.bell", sound.id)
+		assertEquals(1.5f, sound.volume)
+		assertEquals(0.5f, sound.pitch)
 	}
 
 	@Test
