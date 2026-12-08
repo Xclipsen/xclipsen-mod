@@ -19,7 +19,7 @@ enum class SpotFarmSlider(val label: String, val min: Int, val max: Int, val ste
 	MIN_CPS("Min CPS", SpotFarmClicks.MIN_CPS, SpotFarmClicks.MAX_CPS, 1),
 	MAX_CPS("Max CPS", SpotFarmClicks.MIN_CPS, SpotFarmClicks.MAX_CPS, 1),
 	ATTACK_RANGE("Attack Range", (SpotFarmOptions.MIN_ATTACK_RANGE * TENTHS).roundToInt(), (SpotFarmOptions.MAX_ATTACK_RANGE * TENTHS).roundToInt(), 1),
-	TELEPORT_MIN_DISTANCE("Min Teleport Distance", SpotFarmOptions.MIN_TELEPORT_MIN_DISTANCE, SpotFarmOptions.MAX_TELEPORT_MIN_DISTANCE, 1),
+	TELEPORT_MIN_DISTANCE("Teleport From", SpotFarmOptions.MIN_TELEPORT_MIN_DISTANCE, SpotFarmOptions.MAX_TELEPORT_MIN_DISTANCE, 1),
 	MANA_RESERVE("Mana Reserve", 0, SpotFarmOptions.MAX_MANA_RESERVE, SpotFarmOptions.MANA_RESERVE_STEP),
 	LOOK_SPEED("Look Speed", SpotFarmOptions.MIN_LOOK_SPEED_PERCENT, SpotFarmOptions.MAX_LOOK_SPEED_PERCENT, 5),
 	VARIATION("Variation", 0, SpotFarmOptions.MAX_VARIATION_PERCENT, 5),
