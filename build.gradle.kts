@@ -25,11 +25,14 @@ plugins {
 
 // The core mod (`xclipsen_mod_core`), loaded by the loader in loader/. `./gradlew jar` builds a dev version
 // `X.Y.Z-dev.<UTC date>.<UTC time>` of the next release X.Y.Z (mod_version); `-Prelease` builds X.Y.Z itself.
+// The time is written without leading zeros (00:36:38 -> 3638): SemVer forbids leading zeros in numeric pre-release
+// identifiers, and the backend rejects such versions. Numeric identifiers still compare numerically, so order holds.
 val coreReleaseVersion = property("mod_version").toString()
 version = if (providers.gradleProperty("release").isPresent) {
 	coreReleaseVersion
 } else {
-	"$coreReleaseVersion-dev." + ZonedDateTime.now(ZoneOffset.UTC).format(DateTimeFormatter.ofPattern("yyyyMMdd.HHmmss"))
+	val now = ZonedDateTime.now(ZoneOffset.UTC)
+	"$coreReleaseVersion-dev." + now.format(DateTimeFormatter.ofPattern("yyyyMMdd")) + "." + (now.hour * 10000 + now.minute * 100 + now.second)
 }
 group = property("maven_group").toString()
 
