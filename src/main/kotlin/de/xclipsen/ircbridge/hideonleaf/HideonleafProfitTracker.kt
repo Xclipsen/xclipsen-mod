@@ -2,7 +2,7 @@ package de.xclipsen.ircbridge.hideonleaf
 
 import de.xclipsen.ircbridge.BridgeConfig
 import de.xclipsen.ircbridge.LocationTracker
-import de.xclipsen.ircbridge.TrackerFileStore
+import de.xclipsen.ircbridge.TrackerBackendSync
 import de.xclipsen.ircbridge.TrackerHud
 import de.xclipsen.ircbridge.TrackerHud.Row
 import de.xclipsen.ircbridge.Tuple
@@ -16,7 +16,6 @@ import net.minecraft.client.gui.GuiGraphicsExtractor
 import net.minecraft.network.chat.MutableComponent
 import net.minecraft.network.chat.Component
 import org.slf4j.LoggerFactory
-import java.nio.file.Path
 import java.util.Locale
 import java.util.UUID
 
@@ -25,7 +24,8 @@ import java.util.UUID
  * bot runs ([HideonleafProfitSession], time only while it runs) and shows them with per-hour rates and the coin value at
  * the live Bazaar price in [HideonleafProfitHudElement]. Prices come from the shared price cache
  * ([ItemPrices.bazaarPrice]). The session lasts until the client closes (or a reset); the lifetime totals are kept per
- * account in `config/Xclipsen/hideonleaf-tracker/<uuid>.macro.json`.
+ * account in the mod backend ([TrackerBackendSync], kind `hideonleaf-profit`), so every device of the account shows
+ * the same totals.
  */
 object HideonleafProfitTracker {
 	private val LOGGER = LoggerFactory.getLogger("xclipsen_hideonleaf_profit")
@@ -34,11 +34,22 @@ object HideonleafProfitTracker {
 	/** After a stop the HUD stays this long on Galatea, so the result of the run can still be read. */
 	private const val LINGER_MS = 120_000L
 
-	private val store = TrackerFileStore(HideonleafProfitTotals::class.java, LOGGER, "xclipsen-hideonleaf-profit-save", "Hideonleaf profit lifetime")
+	private val sync = TrackerBackendSync(
+		kind = "hideonleaf-profit",
+		label = "Hideonleaf profit lifetime",
+		logger = LOGGER,
+		legacyType = HideonleafProfitTotals::class.java,
+		toCounts = HideonleafProfitTotals::toCounts,
+		fromCounts = HideonleafProfitTotals::fromCounts,
+		current = {
+			session.checkpoint(System.currentTimeMillis())
+			session.lifetime
+		},
+		apply = { session.adoptLifetime(it, System.currentTimeMillis()) },
+	)
 
 	internal val session = HideonleafProfitSession()
 	private var profileId: UUID? = null
-	private var dataPath: Path? = null
 	private var dirty = false
 	private var lastSaveMs = 0L
 
@@ -84,6 +95,7 @@ object HideonleafProfitTracker {
 
 	/** Once per client tick: saves the lifetime now and then while there is something new (or the bot runs). */
 	fun onTick() {
+		sync.tick(hudVisible())
 		if (!dirty && !session.running) return
 		if (System.currentTimeMillis() - lastSaveMs >= SAVE_INTERVAL_MS) save()
 	}
@@ -95,12 +107,19 @@ object HideonleafProfitTracker {
 	fun shutdown() {
 		session.stop(System.currentTimeMillis())
 		save(sync = true)
-		store.shutdown()
+		sync.shutdown()
 	}
 
 	fun resetSession() {
 		session.resetSession(System.currentTimeMillis())
 		save()
+	}
+
+	/** Sets the lifetime back to zero, in the mod backend too (every device of the account). */
+	fun resetLifetime() {
+		ensureProfile()
+		save()
+		session.adoptLifetime(sync.resetLifetime(), System.currentTimeMillis())
 	}
 
 	/** While the bot runs, and [LINGER_MS] after a stop on Galatea. */
@@ -127,7 +146,7 @@ object HideonleafProfitTracker {
 			"xp=${HideonleafProfitMath.compact(totals.huntingXp)} active=${HideonleafProfitMath.duration(session.sessionActiveMs(now))} runs=${totals.runs}, " +
 			"lifetime shards=${lifetime.shards} kills=${lifetime.kills} active=${HideonleafProfitMath.duration(session.lifetimeActiveMs(now))}, " +
 			"price=${price?.let { HideonleafProfitMath.compact(it.perUnit) } ?: "none"} (${priceLabel(sellOfferPrices())}, " +
-			"${if (price?.live == true) "live" else "fallback"}), file=${dataPath?.fileName ?: "none"}"
+			"${if (price?.live == true) "live" else "fallback"}), ${sync.statusLine()}"
 	}
 
 	// ── Persistence ────────────────────────────────────────────────────
@@ -137,22 +156,20 @@ object HideonleafProfitTracker {
 		if (id == profileId) return
 		if (profileId != null) save(sync = true)
 		profileId = id
-		val path = FabricLoader.getInstance().configDir.resolve("Xclipsen").resolve("hideonleaf-tracker")
+		val legacyPath = FabricLoader.getInstance().configDir.resolve("Xclipsen").resolve("hideonleaf-tracker")
 			.resolve("${id.toString().lowercase(Locale.ROOT)}.macro.json")
-		dataPath = path
-		session.adoptLifetime(store.load(path) ?: HideonleafProfitTotals(), System.currentTimeMillis())
+		session.adoptLifetime(sync.load(id, legacyPath), System.currentTimeMillis())
 		session.resetSession(System.currentTimeMillis())
 		dirty = false
 	}
 
-	/** Books the running time, then writes the lifetime off the client thread (or here with [sync]). */
+	/** Books the running time, then the lifetime's growth for the backend, and writes the cache (off the client thread unless [sync]). */
 	private fun save(sync: Boolean = false) {
-		val path = dataPath ?: return
 		val now = System.currentTimeMillis()
 		session.checkpoint(now)
 		dirty = false
 		lastSaveMs = now
-		store.save(path, session.lifetime, sync)
+		this.sync.commit(session.lifetime, sync)
 	}
 }
 

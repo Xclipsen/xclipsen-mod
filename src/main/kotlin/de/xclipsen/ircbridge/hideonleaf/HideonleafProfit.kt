@@ -1,5 +1,7 @@
 package de.xclipsen.ircbridge.hideonleaf
 
+import de.xclipsen.ircbridge.TrackerCounts
+
 import de.xclipsen.ircbridge.TrackerFormat
 import de.xclipsen.ircbridge.loot.ActiveClock
 import de.xclipsen.ircbridge.loot.LootText
@@ -54,6 +56,27 @@ class HideonleafProfitTotals {
 		it.huntingXp = huntingXp.takeIf(Double::isFinite)?.coerceAtLeast(0.0) ?: 0.0
 		it.activeMs = activeMs.coerceAtLeast(0L)
 		it.runs = runs.coerceAtLeast(0L)
+	}
+
+	/** The backend shape (`/api/trackers/hideonleaf-profit`): one counter per total. */
+	fun toCounts(): TrackerCounts = TrackerCounts().also {
+		it.counters["shards"] = shards.toDouble()
+		it.counters["kills"] = kills.toDouble()
+		it.counters["hits"] = hits.toDouble()
+		it.counters["huntingXp"] = huntingXp
+		it.counters["activeMs"] = activeMs.toDouble()
+		it.counters["runs"] = runs.toDouble()
+	}
+
+	companion object {
+		fun fromCounts(counts: TrackerCounts): HideonleafProfitTotals = HideonleafProfitTotals().also {
+			it.shards = counts.count("shards")
+			it.kills = counts.count("kills")
+			it.hits = counts.count("hits")
+			it.huntingXp = counts.counter("huntingXp")
+			it.activeMs = counts.count("activeMs")
+			it.runs = counts.count("runs")
+		}.sanitized()
 	}
 }
 

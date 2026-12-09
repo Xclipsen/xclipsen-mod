@@ -184,4 +184,29 @@ class ExperimentsProfitTotals {
 		it.bitsSpent = bitsSpent.coerceAtLeast(0L)
 		it.bonusCharges = bonusCharges.coerceAtLeast(0L)
 	}
+
+	/** The backend shape (`/api/trackers/experiments`): one counter per total, the drops as items. */
+	fun toCounts(): TrackerCounts = TrackerCounts().also {
+		it.counters["superpairs"] = superpairs.toDouble()
+		it.counters["chronomatron"] = chronomatron.toDouble()
+		it.counters["ultrasequencer"] = ultrasequencer.toDouble()
+		it.counters["enchantingXp"] = enchantingXp.toDouble()
+		it.counters["coinsSpent"] = coinsSpent
+		it.counters["bitsSpent"] = bitsSpent.toDouble()
+		it.counters["bonusCharges"] = bonusCharges.toDouble()
+		it.items.putAll(drops)
+	}
+
+	companion object {
+		fun fromCounts(counts: TrackerCounts): ExperimentsProfitTotals = ExperimentsProfitTotals().also {
+			it.superpairs = counts.count("superpairs")
+			it.chronomatron = counts.count("chronomatron")
+			it.ultrasequencer = counts.count("ultrasequencer")
+			it.enchantingXp = counts.count("enchantingXp")
+			it.coinsSpent = counts.counter("coinsSpent")
+			it.bitsSpent = counts.count("bitsSpent")
+			it.bonusCharges = counts.count("bonusCharges")
+			it.drops.putAll(counts.items)
+		}.sanitized()
+	}
 }

@@ -8,7 +8,6 @@ import net.minecraft.client.gui.GuiGraphicsExtractor
 import net.minecraft.network.chat.Component
 import net.minecraft.network.chat.MutableComponent
 import org.slf4j.LoggerFactory
-import java.nio.file.Path
 import java.util.Locale
 import java.util.UUID
 import java.util.concurrent.ExecutorService
@@ -21,7 +20,8 @@ import java.util.concurrent.atomic.AtomicBoolean
  * Profit tracker of the Experimentation Table (Private Island only): counts played experiments, Enchanting Exp and the
  * drops from the claim messages, and the coins paid for XP bottles plus the Bits for bonus charges. Drops are valued at
  * the live instant-sell Bazaar price from the mod backend (`/api/skyblock/bazaar/prices`). The session lasts until
- * the client closes (or a reset); the lifetime is kept per account in `config/Xclipsen/experiments-tracker/<uuid>.json`.
+ * the client closes (or a reset); the lifetime is kept per account in the mod backend ([TrackerBackendSync], kind
+ * `experiments`), so every device of the account shows the same totals.
  */
 object ExperimentsProfitTracker {
 	private val LOGGER = LoggerFactory.getLogger("xclipsen_experiments_profit")
@@ -32,7 +32,16 @@ object ExperimentsProfitTracker {
 	/** A drop without a known price triggers an early refresh, but not more often than this. */
 	private const val NEW_ID_REFRESH_MS = 15_000L
 
-	private val store = TrackerFileStore(ExperimentsProfitTotals::class.java, LOGGER, "xclipsen-experiments-profit-save", "experiments profit lifetime")
+	private val sync = TrackerBackendSync(
+		kind = "experiments",
+		label = "experiments profit lifetime",
+		logger = LOGGER,
+		legacyType = ExperimentsProfitTotals::class.java,
+		toCounts = ExperimentsProfitTotals::toCounts,
+		fromCounts = ExperimentsProfitTotals::fromCounts,
+		current = { lifetime },
+		apply = { lifetime = it },
+	)
 	private val priceExecutor: ExecutorService = Executors.newSingleThreadExecutor { runnable ->
 		Thread(runnable, "xclipsen-experiments-prices").apply { isDaemon = true }
 	}
@@ -43,7 +52,6 @@ object ExperimentsProfitTracker {
 	internal var lifetime = ExperimentsProfitTotals()
 		private set
 	private var profileId: UUID? = null
-	private var dataPath: Path? = null
 	private var dirty = false
 	private var lastSaveMs = 0L
 	private var rewardWindowUntil = 0L
@@ -113,6 +121,7 @@ object ExperimentsProfitTracker {
 		if (trackingEnabled()) ensureProfile()
 		if (dirty && now - lastSaveMs >= SAVE_INTERVAL_MS) save()
 		if (now >= nextPriceFetchAt && trackingEnabled()) requestPrices(now)
+		sync.tick(trackingActive())
 	}
 
 	fun onWorldChange() {
@@ -121,7 +130,7 @@ object ExperimentsProfitTracker {
 
 	fun shutdown() {
 		if (dirty) save(sync = true)
-		store.shutdown()
+		sync.shutdown()
 		priceExecutor.shutdownNow()
 		try {
 			priceExecutor.awaitTermination(1, TimeUnit.SECONDS)
@@ -132,6 +141,13 @@ object ExperimentsProfitTracker {
 
 	fun resetSession() {
 		session = ExperimentsProfitTotals()
+	}
+
+	/** Sets the lifetime back to zero, in the mod backend too (every device of the account). */
+	fun resetLifetime() {
+		ensureProfile()
+		if (dirty) save()
+		lifetime = sync.resetLifetime()
 	}
 
 	/** Instant-sell price per unit of a drop name, or null when unknown. */
@@ -146,7 +162,7 @@ object ExperimentsProfitTracker {
 			"unpriced=$sessionUnpriced coins=${TrackerFormat.compact(session.coinsSpent)} bits=${session.bitsSpent}, " +
 			"lifetime superpairs=${lifetime.superpairs} drops=${lifetime.drops.size}, prices=${prices.size} " +
 			"(${if (pricesLive()) "updated ${TrackerFormat.duration(System.currentTimeMillis() - pricesUpdatedAt)} ago" else "none"}), " +
-			"file=${dataPath?.fileName ?: "none"}"
+			sync.statusLine()
 	}
 
 	internal fun trackingEnabled(config: BridgeConfig? = XclipsenIrcBridgeClient.instance?.config()): Boolean =
@@ -198,20 +214,19 @@ object ExperimentsProfitTracker {
 		if (id == profileId) return
 		if (profileId != null && dirty) save(sync = true)
 		profileId = id
-		val path = FabricLoader.getInstance().configDir.resolve("Xclipsen").resolve("experiments-tracker")
+		val legacyPath = FabricLoader.getInstance().configDir.resolve("Xclipsen").resolve("experiments-tracker")
 			.resolve("${id.toString().lowercase(Locale.ROOT)}.json")
-		dataPath = path
-		lifetime = (store.load(path) ?: ExperimentsProfitTotals()).sanitized()
+		lifetime = sync.load(id, legacyPath)
 		session = ExperimentsProfitTotals()
 		dirty = false
 		nextPriceFetchAt = 0L
 	}
 
+	/** Books the lifetime's growth for the backend and writes the local cache (off the client thread unless [sync]). */
 	private fun save(sync: Boolean = false) {
-		val path = dataPath ?: return
 		dirty = false
 		lastSaveMs = System.currentTimeMillis()
-		store.save(path, lifetime, sync)
+		this.sync.commit(lifetime, sync)
 	}
 }
 
