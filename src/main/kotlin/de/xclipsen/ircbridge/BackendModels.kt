@@ -806,6 +806,46 @@ data class BackendHideonleafMutationResult(
 	val response: BackendHideonleafMutationResponse?,
 )
 
+/** One profit tracker's lifetime record of `/api/trackers/<kind>` (backend README "Profit trackers"). */
+class BackendTrackerState {
+	@JvmField var kind: String = ""
+	@JvmField var revision: Long = 0L
+	@JvmField var updatedAt: Long = 0L
+	@JvmField var counters: LinkedHashMap<String, Double> = LinkedHashMap()
+	@JvmField var items: LinkedHashMap<String, Long> = LinkedHashMap()
+}
+
+sealed class BackendTrackerMutation {
+	abstract val type: String
+}
+
+class BackendTrackerIncrementMutation : BackendTrackerMutation() {
+	override val type: String = "increment"
+	@JvmField var counters: Map<String, Double> = emptyMap()
+	@JvmField var items: Map<String, Long> = emptyMap()
+}
+
+class BackendTrackerResetMutation : BackendTrackerMutation() {
+	override val type: String = "reset"
+}
+
+class BackendTrackerMutationRequest {
+	@JvmField var requestId: String = ""
+	@JvmField var expectedRevision: Long = 0L
+	@JvmField var mutation: BackendTrackerMutation = BackendTrackerResetMutation()
+}
+
+class BackendTrackerMutationResponse {
+	@JvmField var replayed: Boolean = false
+	@JvmField var state: BackendTrackerState? = null
+	@JvmField var error: String = ""
+}
+
+data class BackendTrackerMutationResult(
+	val httpStatus: Int,
+	val response: BackendTrackerMutationResponse?,
+)
+
 class BackendMobModelState {
 	@JvmField var minecraftUsername: String = ""
 	@JvmField var enabled: Boolean = false
