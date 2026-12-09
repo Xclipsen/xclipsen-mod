@@ -463,15 +463,15 @@ Board coordinates: index = `row * width + col`, row 0 at the top. Seats map to p
 
 ```
 minigame/
-  ChestLikeScreen.kt            keep (used by Dailies + mixin)
   core/                         pure: GameRules, GameAi, Difficulty, AiBudget, GameOutcome, CanonicalJson, GameSearch
   games/<pkg>/logic/            pure rules + AI per game (+ solo logic)
   games/<pkg>/                  MC: <Name>Board.kt (BoardView) + <Name>Game.kt (definition)
   client/                       MinigameController, MinigameNetwork (long poll), LocalMatch, OnlineMatch, stats
-  ui/                           MinigameHubScreen, MatchScreen, SoloGameScreen, MinigameUi helpers, InviteToast, MinigameHud
+  ui/                           MinigameHubScreen, MinigameInvitesScreen, MatchScreen, SoloGameScreen, BoardPainter,
+                                MatchPlayerBar, MinigameUi helpers, InviteToast, MinigameMatchHudElement
 ```
 Old files `MinigameController.kt`, `MinigameModels.kt`, `MinigameNetworkClient.kt`, `MinigameScreens.kt`,
-`TicTacToe.kt` are deleted.
+`TicTacToe.kt` are deleted. `ChestLikeScreen.kt` went with the Dailies' move to the Nebula sub-screen base (2026-12-08).
 
 Client contracts (MC side, in `minigame/client/MatchApi.kt`):
 ```kotlin
@@ -533,7 +533,8 @@ object MinigameCatalog { val all: List<MinigameDefinition> }   // registration o
 - Connection states shown in the hub: `NOT_LINKED` (no mod credential yet; the mod signs in through the Minecraft
   session login by itself, `/xclipsen login` retries and signs the account's other installations out),
   `CONNECTING`, `ONLINE`, `OFFLINE` (backend unreachable, retrying), `DISABLED`.
-- Config (shared, `BridgeConfig`, full ClickGUI integration as a module "Minigames" in category MISC):
+- Config (shared, `BridgeConfig`, full ClickGUI integration as a module "Minigames" in category SOCIAL, whose
+  settings also open the hub):
   `minigamesOnline` (bool, default true: register online + accept invites), `minigameInviteToasts`
   (default true), `minigameSounds` (default true). Account-scoped progress (`players/<uuid>.json`, add to
   `ACCOUNT_FIELDS`): `minigameProgress` = per game local results vs computer per difficulty, solo best
@@ -565,19 +566,38 @@ object MinigameCatalog { val all: List<MinigameDefinition> }   // registration o
 
 ## 8. UI design language
 
-- Match the existing monochrome Xclipsen look (`XclipsenUiTokens`, `XclipsenScreenChrome`,
-  `XclipsenChipButton`): near-black window, grey panes, light-grey accent. Game boards may use named,
-  justified accent colours per game (seat colours), defined as constants in the game's file.
-- Hub: window ~ 440×270 (scaled down on small screens). Left pane "GAMES" list (icon, name, tagline;
-  sections VERSUS / SOLO), right pane details (title, rules lines, "VS COMPUTER" difficulty chips + Play,
-  "ONLINE" name field + Invite, Create code / code field + Join, stats line), header subtitle shows
-  connection state and pending invites; footer: Invites (n), Close.
-- Match screen: header = game name + subtitle (vs name, round); player bar with both names, seat colour
-  swatches, score, active seat highlighted; turn clock bar (online); board centred in the remaining space;
-  status line (your turn / thinking… / waiting for X / won / lost / draw + reason); footer:
-  Resign (or Back when finished), Rematch / Play again, Hub.
+- Nebula look (since 2026-12-08): every minigame screen is an `XclipsenNebulaSubScreen` with the breadcrumb
+  "Social › Minigames", the `XclipsenUiTokens.NEBULA_*` neutrals and the accent from `XclipsenAccentPalette`;
+  buttons, list, forms, status line and footer are the shared Nebula pieces (docs/developer-guide.md).
+- Boards: `BoardPainter` holds the shared board tokens (board well `NEBULA_INPUT`, cells `NEBULA_CARD_HOVER`,
+  grid lines, the result veil `NEBULA_BACKDROP`, result panels `NEBULA_POPUP`; hover, selection and markers from
+  the accent). Seat and piece colours stay named constants in each game's files, chosen to be clearly distinct
+  from each other and from the violet accent (coral and sky blue marks, red and amber discs, teal felt for
+  Reversi, ruby and ivory checkers, sky blue and amber fleets); not everything is violet.
+- Hub: list and detail. Left: the games (icon, name, tagline; "Running" or "Solo" marker). Right: the selected
+  game's form. A versus game has the tabs Game (rules, Difficulty, option dropdowns, record against the computer,
+  Play or Resume) and Online (connection status and hint, Retry now, Invite player + Invite, Recent opponent, the
+  outgoing invite + Cancel invite, Lobby code (click copies) + Close lobby, Create lobby code, Join with code +
+  Join lobby, online stats); a solo game shows its rules, Play and its best results. The subtitle names the
+  connection state, the status line a running match or the last notice; footer: Invites (n), Continue (while a
+  match runs). Playing while another computer game runs asks first (Play turns into Confirm?).
+- Invites screen: the pending invites (the other player, the game and its countdown; marker Incoming or Sent),
+  the selected one's details, and Decline, Withdraw or Accept in the footer; Back returns to the hub.
+- Match screen: no list; the detail canvas holds the player bar (names, seat colour swatches, score; the acting
+  seat highlighted in the accent with a breathing underline in its seat colour), the turn clock bar (online;
+  danger colour when time runs out), the board and the status line (your turn / thinking… / waiting for X /
+  won / lost / draw + reason). Footer: Hub and Resign while running (Resign is destructive and two-step:
+  "Confirm?", ignored for 400 ms, disarmed after 3 s or by Escape), Leave and Rematch / Play again when finished.
+  Back, Escape and Hub return to the hub and keep the match running (Continue reopens it); only Resign ends it.
+  The board gets keys first; Tab reaches the footer.
+- Solo screens: the same canvas with a stats row, the board and the status line; footer: the variants (the
+  current one selected), game actions (2048: Undo), Hub, New game (primary).
+- HUD element `minigame_match`: plain text with shadow in `NEBULA_TEXT_PRIMARY`. The invite toast keeps its
+  panel (a toast, not a HUD element) in Nebula popup colours with an accent strip.
 - Animations only through the shared helper `XclipsenMotion` (to be added in `de.xclipsen.ircbridge`:
   durations + `progress(startMillis, durationMillis)` + easing functions), never ad-hoc per feature.
 - Sounds: hard-coded vanilla UI sounds (click, place, win, lose, invite), intentionally not configurable
   except the single `minigameSounds` toggle.
-- Every screen: Escape/back returns to its parent; no server packets; works at GUI scale 1-4 and small windows.
+- Every screen: Back and Escape follow the sub-screen rules (the hub returns to the ClickGUI on Minigames, the
+  invites, match and solo screens to the hub); no server packets; works at GUI scale 1-4 and in small windows
+  (compact layout: the list first, the form as a detail layer).

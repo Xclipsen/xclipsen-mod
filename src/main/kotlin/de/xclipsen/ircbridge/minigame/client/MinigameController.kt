@@ -3,7 +3,6 @@ package de.xclipsen.ircbridge.minigame.client
 import com.google.gson.JsonObject
 import de.xclipsen.ircbridge.XclipsenIrcBridgeClient
 import de.xclipsen.ircbridge.activeModBackendBaseUrl
-import de.xclipsen.ircbridge.minigame.ChestLikeScreen
 import de.xclipsen.ircbridge.minigame.MinigameCatalog
 import de.xclipsen.ircbridge.minigame.core.Difficulty
 import de.xclipsen.ircbridge.minigame.ui.InviteToast
@@ -39,7 +38,7 @@ import java.util.concurrent.TimeUnit
  * Every method must be called on the client thread; callbacks and [Listener] events arrive there too (callbacks
  * of rejected calls may run before the method returns).
  */
-class MinigameController(private val mod: XclipsenIrcBridgeClient) {
+class MinigameController(internal val mod: XclipsenIrcBridgeClient) {
 	enum class ConnectionState(val label: String) {
 		NOT_LINKED("Not signed in"),
 		CONNECTING("Connecting…"),
@@ -273,7 +272,7 @@ class MinigameController(private val mod: XclipsenIrcBridgeClient) {
 	fun openFromCommand(gameId: String?): String? {
 		if (gameId != null && MinigameCatalog.find(gameId) == null) return "Unknown game: $gameId."
 		val screen = currentScreen()
-		if (screen is AbstractContainerScreen<*> && screen !is ChestLikeScreen) return "Close the open container before opening the minigames."
+		if (screen is AbstractContainerScreen<*>) return "Close the open container before opening the minigames."
 		pendingOpen = {
 			val parent = currentScreen()?.takeUnless { it is ChatScreen }
 			val match = currentMatch()
@@ -873,7 +872,7 @@ class MinigameController(private val mod: XclipsenIrcBridgeClient) {
 
 	/** Why online actions cannot work right now, or null when they may (they still fail cleanly when offline). */
 	fun onlineProblem(): String? = when (connectionState) {
-		ConnectionState.DISABLED -> "Online minigames are off. Enable the Minigames module in the ClickGUI (MISC)."
+		ConnectionState.DISABLED -> "Online minigames are off. Enable the Minigames module in the ClickGUI (Social)."
 		ConnectionState.NOT_LINKED -> connectionDetail ?: mod.modBackendLoginHint()
 		else -> null
 	}

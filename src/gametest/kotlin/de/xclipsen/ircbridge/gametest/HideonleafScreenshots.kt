@@ -1,139 +1,105 @@
 package de.xclipsen.ircbridge.gametest
 
 import com.mojang.blaze3d.platform.InputConstants
-import de.xclipsen.ircbridge.BridgeConfig
-import de.xclipsen.ircbridge.XclipsenConfigScreen
 import de.xclipsen.ircbridge.XclipsenIrcBridgeClient
+import de.xclipsen.ircbridge.XclipsenNebulaScreen
+import net.minecraft.client.Minecraft
 import net.minecraft.client.gui.components.EditBox
 
 /**
- * The Hideonleaf Helper and Hideonleaf Macro modules in the settings screen, found by the search, and their popups: the
- * macro popup at its top, scrolled to its end (Safety and Display panes) and with the failsafe alert's sound list open,
- * then the helper popup. Click and scroll positions come from the screen's own layout at the current GUI scale, and
- * every shot first checks that the settings screen is still open with the expected popup, so a missed click fails the
- * target instead of capturing (or Escape-closing) the wrong screen.
+ * The Hideonleaf Helper and Hideonleaf Macro modules in the ClickGUI, found by the search: the macro's tabs, the
+ * failsafe alert's sound picker, then the helper. Click positions come from the screen's own layout at the current GUI
+ * scale, and every shot first checks that the ClickGUI shows the expected module, tab or popup, so a missed click fails
+ * the target instead of capturing (or Escape-closing) the wrong screen.
  */
 object HideonleafScreenshots : ScreenshotProvider {
 	private const val MACRO = "HIDEONLEAF_MACRO"
 	private const val HELPER = "HIDEONLEAF_HELPER"
-	private const val MAX_SCROLL_STEPS = 40
+	private const val SETTLE_TICKS = 3
 
 	override fun registerScreenshots(screens: ScreenshotScreens) {
 		screens.register(
 			name = "config-hideonleaf",
-			description = "Settings searched for \"hideonleaf\"; the macro popup at its top, at its end (Safety and Display) " +
-				"and with the failsafe sound list open; the helper popup",
+			description = "ClickGUI searched for \"hideonleaf\"; the macro with its Behaviour, Safety and Display tabs and " +
+				"the failsafe sound picker; the helper",
 			needsWorld = true,
-			script = { hideonleafPopups() },
-		) {
-			XclipsenConfigScreen(null, checkNotNull(XclipsenIrcBridgeClient.instance) { "Xclipsen client is not initialized" })
-		}
+			script = { hideonleafTour() },
+		) { client -> open(client) }
 	}
 
-	private fun ScreenshotDriver.hideonleafPopups() {
+	/** Opens the ClickGUI on Foraging; the failsafe alert is switched on (local config only) so its sound row is usable. */
+	private fun open(client: Minecraft): XclipsenNebulaScreen {
+		val mod = checkNotNull(XclipsenIrcBridgeClient.instance) { "Xclipsen client is not initialized" }
+		val config = mod.config().copy()
+		config.uiLastCategory = "GALATEA"
+		config.uiLastSection = HELPER
+		config.hideonleafMacroFailsafeAlertEnabled = true
+		mod.saveAndApplyConfig(config)
+		return XclipsenNebulaScreen(client.gui.screen(), mod)
+	}
+
+	private fun ScreenshotDriver.hideonleafTour() {
 		clickWidget { it is EditBox }
 		type("hideonleaf")
-		waitTicks(2)
-		val shown = settings { it.visibleSections() }
+		waitTicks(SETTLE_TICKS)
+		val shown = nebula { it.cardSections() }
 		if (shown.toSet() != setOf(HELPER, MACRO)) throw AssertionError("The search for \"hideonleaf\" shows $shown instead of the two Hideonleaf modules")
-		captureSettings("search", popup = null)
+		parkAndCapture("search")
 
-		openPopup(MACRO)
-		captureSettings("macro", popup = MACRO)
-
-		// One long scroll ends at the bottom of the popup, where the Safety and Display panes are.
-		val body = settings { it.body() }
-		hover(body.centerX, body.centerY)
-		context.input.scroll(-100.0)
-		waitTicks(2)
-		if (!settings { it.macroRow("showPath") in it.body() }) throw AssertionError("The macro popup did not scroll to its Display pane")
-		captureSettings("macro-end", popup = MACRO)
-
-		if (!settings { it.config().hideonleafMacroFailsafeAlertEnabled }) {
-			scrollIntoView("the Failsafe Alert row") { it.macroRow("failsafeAlert") }
-			clickCenter(settings { it.macroRow("failsafeAlert") })
+		selectCard(MACRO)
+		parkAndCapture("macro")
+		for (tab in listOf("Behaviour", "Safety", "Display")) {
+			clickTab(tab)
+			parkAndCapture("macro-${tab.lowercase()}")
 		}
-		scrollIntoView("the Alert Sound row") { it.macroRow("alertSound") }
-		clickCenter(settings { it.macroRow("alertSound") })
-		expectSettings(popup = MACRO, soundListOpen = true)
-		// The list opens below its row and makes the popup taller; scroll until the row and the whole list are visible.
-		scrollIntoView("the failsafe sound list") { it.macroRow("alertSound").spanTo(it.macroSoundList()) }
-		captureSettings("macro-sound", popup = MACRO, soundListOpen = true)
 
+		clickTab("Safety")
+		val sound = nebula { it.rowBox("Alert Sound") }
+		click(sound.centerX, sound.centerY)
+		waitTicks(SETTLE_TICKS)
+		if (nebula { it.panelField("soundRow") } == null) throw AssertionError("Clicking \"Alert Sound\" opened no sound picker")
+		parkAndCapture("macro-sound")
 		pressKey(InputConstants.KEY_ESCAPE)
 		waitTicks(2)
-		expectSettings(popup = null)
+		if (nebula { it.panelField("soundRow") } != null) throw AssertionError("Escape did not close the sound picker")
 
-		openPopup(HELPER)
-		captureSettings("helper", popup = HELPER)
+		selectCard(HELPER)
+		parkAndCapture("helper")
 	}
 
-	/** Right-clicks the module row of [section] (a `ConfigSection` name), which opens its settings popup. */
-	private fun ScreenshotDriver.openPopup(section: String) {
-		val (row, screen) = settings { it.moduleRow(section) to it.screenBounds() }
-		if (row == null) throw AssertionError("The search shows no $section module row")
-		if (row !in screen) throw AssertionError("The $section module row $row lies outside the ${screen.right}x${screen.bottom} screen")
-		click(row.centerX, row.centerY, InputConstants.MOUSE_BUTTON_RIGHT)
-		waitTicks(3)
-		expectSettings(popup = section)
+	/** Clicks the text of the module card [section] (not its switch), which shows the module's settings. */
+	private fun ScreenshotDriver.selectCard(section: String) {
+		val card = nebula { it.cardBox(section) }
+		click(card.left + 12.0, card.centerY + 6.0)
+		waitTicks(SETTLE_TICKS)
+		val selected = nebula { (it.field("selected") as Enum<*>?)?.name }
+		if (selected != section) throw AssertionError("Clicking the $section card selected $selected")
 	}
 
-	private fun ScreenshotDriver.clickCenter(row: Box) {
-		click(row.centerX, row.centerY)
+	private fun ScreenshotDriver.clickTab(label: String) {
+		val box = nebula { it.tabBox(label) }
+		click(box.centerX, box.centerY)
 		waitTicks(2)
+		val active = nebula { it.activeTabLabel() }
+		if (active != label) throw AssertionError("Expected the \"$label\" tab, found \"$active\"")
 	}
 
-	/** Scrolls the open popup step by step until [target] lies inside its body, with the cursor beside any open list. */
-	private fun ScreenshotDriver.scrollIntoView(what: String, target: (ConfigScreenProbe) -> Box) {
-		repeat(MAX_SCROLL_STEPS) {
-			val (bounds, body) = settings { probe -> target(probe) to probe.body() }
-			// A target taller than the body never fits: scrolling would only swing between its two edges.
-			if (bounds.bottom - bounds.top > body.bottom - body.top) {
-				throw AssertionError("$what (${bounds.bottom - bounds.top} px) is taller than the popup body (${body.bottom - body.top} px)")
-			}
-			val amount = when {
-				bounds.top < body.top -> 1.0
-				bounds.bottom > body.bottom -> -1.0
-				else -> return
-			}
-			// Inline lists are inset from the popup edge, so the left edge of the body scrolls the popup, not a list.
-			hover(body.left + 4.0, body.centerY)
-			context.input.scroll(amount)
-			waitTicks(1)
-		}
-		throw AssertionError("Could not scroll $what into the popup")
-	}
-
-	private fun ScreenshotDriver.captureSettings(label: String, popup: String?, soundListOpen: Boolean = false) {
-		// No hover states in the shots: the cursor leaves the window first.
+	private fun ScreenshotDriver.parkAndCapture(label: String) {
 		context.input.setCursorPos(-1.0, -1.0)
-		waitTicks(1)
-		expectSettings(popup, soundListOpen)
+		waitTicks(2)
 		capture(label)
 	}
 
-	private fun ScreenshotDriver.expectSettings(popup: String?, soundListOpen: Boolean = false) {
-		val (openPopup, listOpen) = settings { it.popup to it.soundListOpen }
-		if (openPopup != popup) throw AssertionError("Expected the ${popup ?: "no"} popup, found ${openPopup ?: "none"}")
-		if (listOpen != soundListOpen) throw AssertionError("Expected the sound list to be ${if (soundListOpen) "open" else "closed"}")
-	}
-
-	/** Runs [read] on the client thread against the settings screen; fails the target when another screen is shown. */
-	private fun <T> ScreenshotDriver.settings(read: (ConfigScreenProbe) -> T): T {
-		val (otherScreen, value) = onClient { client ->
-			when (val screen = client.gui.screen()) {
-				is XclipsenConfigScreen -> null to read(ConfigScreenProbe(screen))
-				else -> (screen?.javaClass?.simpleName ?: "no screen") to null
-			}
-		}
-		if (otherScreen != null) throw AssertionError("Expected the Xclipsen settings screen, found $otherScreen")
-		@Suppress("UNCHECKED_CAST")
-		return value as T
+	/** Runs [read] on the client thread against the ClickGUI; fails the target when another screen is shown. */
+	private fun <T> ScreenshotDriver.nebula(read: (NebulaProbe) -> T): T = onClient { client ->
+		val screen = client.gui.screen() as? XclipsenNebulaScreen
+			?: throw AssertionError("Expected the ClickGUI, found ${client.gui.screen()?.javaClass?.simpleName ?: "no screen"}")
+		read(NebulaProbe(screen))
 	}
 }
 
-/** A GUI-scaled rectangle of the settings screen's layout. */
-private data class Box(val left: Int, val top: Int, val right: Int, val bottom: Int) {
+/** A GUI-scaled rectangle of a screen's layout (ClickGUI, sub-screens). */
+internal data class Box(val left: Int, val top: Int, val right: Int, val bottom: Int) {
 	val centerX: Double get() = (left + right) / 2.0
 	val centerY: Double get() = (top + bottom) / 2.0
 
@@ -141,59 +107,4 @@ private data class Box(val left: Int, val top: Int, val right: Int, val bottom: 
 		other.left >= left && other.right <= right && other.top >= top && other.bottom <= bottom
 
 	fun spanTo(other: Box) = Box(minOf(left, other.left), minOf(top, other.top), maxOf(right, other.right), maxOf(bottom, other.bottom))
-}
-
-/**
- * Reads the private state and layout of a [XclipsenConfigScreen] through reflection, because the gametest source set
- * cannot see the mod's private members; positions taken from the screen itself stay right at every GUI scale. Client
- * thread only. A renamed member fails the target with the missing name.
- */
-private class ConfigScreenProbe(private val screen: XclipsenConfigScreen) {
-	/** Name of the open popup's `ConfigSection`, or null. */
-	val popup: String?
-		get() = (screen.field("openedSection") as Enum<*>?)?.name
-
-	val soundListOpen: Boolean
-		get() = screen.field("soundDropdownOpen") as Boolean
-
-	fun config(): BridgeConfig = screen.field("workingCopy") as BridgeConfig
-
-	fun screenBounds(): Box = Box(0, 0, screen.width, screen.height)
-
-	/** The scrollable part of the open popup, between its header and footer. */
-	fun body(): Box = box(screen.call("settingsBodyBounds", screen.call("settingsBounds")))
-
-	/** `ConfigSection` names of the module rows the grid shows. */
-	fun visibleSections(): List<String> = (screen.call("visibleModuleRows") as List<*>).map { row -> (row!!.field("section") as Enum<*>).name }
-
-	fun moduleRow(section: String): Box? = (screen.call("visibleModuleRows") as List<*>)
-		.firstOrNull { row -> (row!!.field("section") as Enum<*>).name == section }
-		?.let { row -> box(row.field("bounds")) }
-
-	/** A row of the Hideonleaf Macro popup by its `HideonleafMacroLayout` property, e.g. `alertSound`. */
-	fun macroRow(name: String): Box = box(macroLayout().field(name))
-
-	fun macroSoundList(): Box =
-		box(screen.call("soundListBounds", screen.call("settingsContentBounds"), macroLayout().field("alertSound")))
-
-	private fun macroLayout(): Any = screen.call("hideonleafMacroLayout", screen.call("settingsContentBounds"))!!
-
-	private fun box(bounds: Any?): Box {
-		checkNotNull(bounds) { "Missing bounds" }
-		return Box(bounds.field("left") as Int, bounds.field("top") as Int, bounds.field("right") as Int, bounds.field("bottom") as Int)
-	}
-
-	private fun Any.field(name: String): Any? {
-		val field = javaClass.declaredFields.firstOrNull { it.name == name }
-			?: throw AssertionError("${javaClass.name} has no field '$name'")
-		field.isAccessible = true
-		return field.get(this)
-	}
-
-	private fun Any.call(name: String, vararg args: Any?): Any? {
-		val method = javaClass.declaredMethods.firstOrNull { it.name == name && it.parameterCount == args.size }
-			?: throw AssertionError("${javaClass.name} has no method '$name' with ${args.size} parameter(s)")
-		method.isAccessible = true
-		return method.invoke(this, *args)
-	}
 }

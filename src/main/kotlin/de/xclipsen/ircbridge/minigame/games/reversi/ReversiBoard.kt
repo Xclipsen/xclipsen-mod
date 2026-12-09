@@ -2,8 +2,8 @@ package de.xclipsen.ircbridge.minigame.games.reversi
 
 import com.google.gson.JsonObject
 import com.mojang.blaze3d.platform.InputConstants
-import de.xclipsen.ircbridge.XclipsenControlRenderer
 import de.xclipsen.ircbridge.XclipsenMotion
+import de.xclipsen.ircbridge.XclipsenNebulaChrome
 import de.xclipsen.ircbridge.XclipsenUiTokens
 import de.xclipsen.ircbridge.minigame.client.BoardView
 import de.xclipsen.ircbridge.minigame.client.MatchResult
@@ -18,7 +18,7 @@ import net.minecraft.client.gui.GuiGraphicsExtractor
 import kotlin.math.abs
 
 /**
- * The Reversi [BoardView]: an 8×8 felt board with flat black and white discs. On your turn every legal square
+ * The Reversi [BoardView]: an 8×8 teal felt board with flat night and pearl discs. On your turn every legal square
  * carries a dot; pointing at one (mouse or keyboard cursor) shows a ghost disc with the number of discs it turns
  * and marks each of them. Placed discs pop in and turned discs flip over in a wave; passes and an early end are
  * announced in a short banner, and the winner's discs glow once the game is decided on the board.
@@ -205,7 +205,7 @@ class ReversiBoard : BoardView {
 
 	private fun centerY(cell: Int): Float = grid.cellTopOf(cell) + grid.cellSize / 2f
 
-	/** A dark tray around green felt with grid lines; the cell gaps of the [grid] are the lines. */
+	/** A dark tray around teal felt with grid lines; the cell gaps of the [grid] are the lines. */
 	private fun drawFelt(context: GuiGraphicsExtractor) {
 		BoardPainter.frame(context, grid, padding = FRAME_PADDING + LINE)
 		context.fill(grid.left - LINE, grid.top - LINE, grid.right + LINE, grid.bottom + LINE, ReversiGame.FELT_LINE)
@@ -306,7 +306,8 @@ class ReversiBoard : BoardView {
 		}
 		if (showCount && flips != 0L && grid.cellSize >= COUNT_MIN_CELL) {
 			val text = COUNT_TEXTS[flips.countOneBits()]
-			val textColor = if (seat == 0) XclipsenUiTokens.TEXT_WHITE else XclipsenUiTokens.TEXT_ON_ACCENT
+			// The other disc's colour: pearl ink on the night ghost, night ink on the pearl one.
+			val textColor = ReversiGame.discColor(1 - seat)
 			val x = grid.cellLeftOf(cell) + (grid.cellSize - font.width(text) + 1) / 2
 			val y = grid.cellTopOf(cell) + (grid.cellSize - font.lineHeight) / 2 + 1
 			context.text(font, text, x, y, textColor, false)
@@ -316,7 +317,7 @@ class ReversiBoard : BoardView {
 	private fun drawCursor(context: GuiGraphicsExtractor, snapshot: MatchSnapshot, now: Long) {
 		if (cursorVisible && snapshot.status == MatchStatus.ACTIVE) outlineCell(context, cursor, BoardPainter.MARKER)
 		val rejected = XclipsenMotion.progress(rejectedAt, XclipsenMotion.SLOW_MILLIS, now)
-		if (rejectedCell >= 0 && rejected < 1f) outlineCell(context, rejectedCell, XclipsenMotion.fade(XclipsenUiTokens.TEXT_ERROR, 1f - rejected))
+		if (rejectedCell >= 0 && rejected < 1f) outlineCell(context, rejectedCell, XclipsenMotion.fade(XclipsenUiTokens.NEBULA_DANGER, 1f - rejected))
 	}
 
 	/** An outline on the grid lines around [cell]. */
@@ -351,14 +352,13 @@ class ReversiBoard : BoardView {
 		val fadeOut = 1f - XclipsenMotion.progress(bannerAt + BANNER_MILLIS - XclipsenMotion.STANDARD_MILLIS, XclipsenMotion.STANDARD_MILLIS, now)
 		val alpha = minOf(fadeIn, fadeOut)
 		if (alpha < MIN_TEXT_ALPHA) return
-		val fitted = bannerFitted ?: XclipsenControlRenderer.trimToWidth(font, text, grid.width - BANNER_PADDING_X * 2).also { bannerFitted = it }
+		val fitted = bannerFitted ?: XclipsenNebulaChrome.trim(font, text, grid.width - BANNER_PADDING_X * 2).also { bannerFitted = it }
 		val width = font.width(fitted) + BANNER_PADDING_X * 2
 		val height = font.lineHeight + BANNER_PADDING_Y * 2
 		val left = (grid.left + grid.right - width) / 2
 		val top = (grid.top + grid.bottom - height) / 2
-		context.fill(left, top, left + width, top + height, XclipsenMotion.fade(XclipsenUiTokens.SURFACE_POPUP, alpha))
-		BoardPainter.outline(context, left, top, left + width, top + height, XclipsenMotion.fade(XclipsenUiTokens.BORDER_SUBTLE, alpha))
-		context.text(font, fitted, left + BANNER_PADDING_X, top + BANNER_PADDING_Y + 1, XclipsenMotion.fade(XclipsenUiTokens.TEXT_PRIMARY, alpha), false)
+		BoardPainter.panel(context, left, top, left + width, top + height, alpha)
+		context.text(font, fitted, left + BANNER_PADDING_X, top + BANNER_PADDING_Y + 1, XclipsenMotion.fade(XclipsenUiTokens.NEBULA_TEXT_PRIMARY, alpha), false)
 	}
 
 	private companion object {

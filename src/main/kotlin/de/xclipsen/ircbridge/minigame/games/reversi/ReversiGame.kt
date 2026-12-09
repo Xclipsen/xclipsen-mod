@@ -15,22 +15,22 @@ import net.minecraft.world.item.Items
  * them on the classic squares); whoever starts moves first regardless of colour, and the start swaps every game.
  */
 object ReversiGame : VersusGameDefinition<ReversiState, ReversiAction> {
-	/** The classic disc colours, kept just off pure black and white so both still read on the green felt. */
-	const val BLACK_DISC = 0xFF1B1B1B.toInt()
-	const val WHITE_DISC = 0xFFF0F0F0.toInt()
+	/** Night and pearl discs, the Purple Sky take on black and white; both keep their full contrast on the teal felt. */
+	const val BLACK_DISC = 0xFF16112A.toInt()
+	const val WHITE_DISC = 0xFFF2EEFA.toInt()
 
-	/** Black's player-bar swatch is lifted to graphite: a true black square would vanish on the near-black window. */
-	const val BLACK_SWATCH = 0xFF5A5A5A.toInt()
+	/** Black's player-bar swatch is lifted to a dusky violet: a night-black square would vanish on the dark card. */
+	const val BLACK_SWATCH = 0xFF4D4670.toInt()
 
-	/** The felt of a real Othello board, muted to sit inside the monochrome window; lines are the same green, darker. */
-	const val FELT = 0xFF2E6B4D.toInt()
-	const val FELT_LINE = 0xFF1B4432.toInt()
+	/** A deep teal felt, so the board is not yet another violet surface; lines are the same teal, darker. */
+	const val FELT = 0xFF1C4E4B.toInt()
+	const val FELT_LINE = 0xFF10332F.toInt()
 
-	/** The usual red dot on the last placed disc; it reads on black and on white discs alike. */
-	const val LAST_MOVE_MARK = 0xFFE5604C.toInt()
+	/** A coral dot on the last placed disc; it reads on night and pearl discs and stands apart from the teal felt. */
+	const val LAST_MOVE_MARK = 0xFFFF7A6B.toInt()
 
-	/** The felt green lifted so the hub's thin accent bar stays visible on the dark window. */
-	private const val ACCENT = 0xFF57A97E.toInt()
+	/** The felt teal lifted so the hub's thin accent bar stays visible on the dark window. */
+	private const val ACCENT = 0xFF3FB8A8.toInt()
 
 	override val id: String = ReversiRules.id
 	override val displayName: String = "Reversi"

@@ -1,0 +1,272 @@
+package de.xclipsen.ircbridge.gametest
+
+import com.mojang.blaze3d.platform.InputConstants
+import de.xclipsen.ircbridge.BridgeConfigManager
+import de.xclipsen.ircbridge.IslandType
+import de.xclipsen.ircbridge.WaypointScreen
+import de.xclipsen.ircbridge.XclipsenIrcBridgeClient
+import de.xclipsen.ircbridge.XclipsenNebulaScreen
+import de.xclipsen.ircbridge.XclipsenNebulaSubScreen
+import de.xclipsen.ircbridge.XclipsenWaypoint
+import de.xclipsen.ircbridge.XclipsenWaypointGroup
+import net.minecraft.client.Minecraft
+import net.minecraft.client.gui.screens.Screen
+
+/**
+ * The Waypoints editor on the Nebula sub-screen base: the group tree with a group form, the Route tab, order picking
+ * on the map, the map with its menu, a waypoint form and its right-click menu, the share view (Import and Export), an
+ * armed Delete and Escape back to the ClickGUI; the compact layout (GUI scale 3 at 1280x720); and the module's options
+ * in the ClickGUI. Waypoint groups are seeded into the local config only; nothing is sent.
+ */
+object WaypointsScreenshots : ScreenshotProvider {
+	private const val SETTLE_TICKS = 3
+	private const val LAYER_TICKS = 8
+
+	override fun registerScreenshots(screens: ScreenshotScreens) {
+		screens.register(
+			name = "waypoints",
+			description = "Waypoints: group form and Route tab, order picking, the map and its menu, a waypoint form and menu, " +
+				"Import and Export, an armed Delete and Escape back to the ClickGUI",
+			script = { waypointsTour() },
+		) { client -> openWaypoints(client) }
+
+		screens.register(
+			name = "waypoints-compact",
+			description = "Waypoints in the compact layout (run at GUI scale 3 at 1280x720): the list, a waypoint's detail layer and the map layer",
+			script = { compactTour() },
+		) { client -> openWaypoints(client) }
+
+		screens.register(
+			name = "waypoints-options",
+			description = "The Waypoints module's options in the Nebula ClickGUI: the General and Etherwarp tabs",
+			needsWorld = true,
+			script = { optionsTour() },
+		) { client -> openOptions(client) }
+	}
+
+	/** Replaces the local waypoint groups with showcase groups and opens the editor without a parent, as the command does. */
+	private fun openWaypoints(client: Minecraft): Screen {
+		val mod = seed()
+		return WaypointScreen(null, mod)
+	}
+
+	private fun openOptions(client: Minecraft): Screen {
+		val mod = seed()
+		val config = mod.config().copy()
+		config.uiLastCategory = "VISUALS"
+		config.uiLastSection = "WAYPOINTS"
+		config.waypointEtherwarpEnabled = true
+		mod.saveAndApplyConfig(config)
+		return XclipsenNebulaScreen(client.gui.screen(), mod)
+	}
+
+	private fun seed(): XclipsenIrcBridgeClient {
+		val mod = checkNotNull(XclipsenIrcBridgeClient.instance) { "Xclipsen client is not initialized" }
+		val config = mod.config().copy()
+		config.waypointsModuleEnabled = true
+		config.waypointFormatVersion = BridgeConfigManager.WAYPOINT_FORMAT_VERSION
+		config.waypointGroups = showcaseGroups()
+		mod.saveAndApplyConfig(config)
+		return mod
+	}
+
+	private fun showcaseGroups(): MutableList<XclipsenWaypointGroup> = mutableListOf(
+		group("Wheat route", IslandType.HUB, ordered = true).also { group ->
+			group.waypoints = mutableListOf(
+				waypoint("Start", -3, 70, -69, "#55FF55"),
+				waypoint("Barn", 22, 72, -40, "#55FF55", kind = XclipsenWaypoint.EtherwarpKind.CHAIN),
+				waypoint("Field edge", 46, 75, -8, "#55FF55", kind = XclipsenWaypoint.EtherwarpKind.TARGET),
+				waypoint("Hill", 61, 80, 25, "#FFAA00"),
+				waypoint("Pond", 31, 78, 56, "#55FFFF", enabled = false),
+				waypoint("Back gate", -12, 74, 41, "#FFAA00"),
+			)
+		},
+		group("Shops", IslandType.HUB, ordered = false).also { group ->
+			group.waypoints = mutableListOf(
+				waypoint("Builder", -40, 70, -82, "#FF55FF"),
+				waypoint("Builder roof", -40, 92, -82, "#FF55FF"),
+				waypoint("Farm merchant", -58, 70, -96, "#FFFF55", enabled = false),
+			)
+		},
+		group("Commissions", IslandType.DWARVEN_MINES, ordered = false).also { group ->
+			group.waypoints = mutableListOf(waypoint("Forge", 0, 149, -69, "#FF5555"))
+		},
+	)
+
+	private fun group(name: String, island: IslandType, ordered: Boolean): XclipsenWaypointGroup = XclipsenWaypointGroup().also {
+		it.name = name
+		it.island = island.name
+		it.ordered = ordered
+	}
+
+	private fun waypoint(
+		name: String,
+		x: Int,
+		y: Int,
+		z: Int,
+		color: String,
+		enabled: Boolean = true,
+		kind: XclipsenWaypoint.EtherwarpKind = XclipsenWaypoint.EtherwarpKind.NONE,
+	): XclipsenWaypoint = XclipsenWaypoint().also {
+		it.name = name
+		it.x = x
+		it.y = y
+		it.z = z
+		it.colorHex = color
+		it.enabled = enabled
+		it.etherwarpKind = kind
+	}
+
+	// ── Scripts ─────────────────────────────────────────────────────────────
+
+	private fun ScreenshotDriver.waypointsTour() {
+		if (view() != "DETAILS") throw AssertionError("The editor opened on ${view()}, not the form")
+		parkAndCapture("list")
+
+		clickTab("Route")
+		parkAndCapture("group-route")
+
+		val setOrder = sub { it.panel().rowBox("Set order on the map") }
+		click(setOrder.centerX, setOrder.centerY)
+		waitTicks(SETTLE_TICKS)
+		if (field("orderGroup") == null || view() != "MAP") throw AssertionError("Set order on the map started no order pick")
+		onClient { client ->
+			val screen = client.gui.screen()!!
+			val mapView = Reflect.get(screen, "mapView")!!
+			val group = Reflect.get(screen, "orderGroup") as XclipsenWaypointGroup
+			Reflect.call(mapView, "pickWaypoint", group, group.waypoints[2])
+			Reflect.call(mapView, "pickWaypoint", group, group.waypoints[0])
+		}
+		parkAndCapture("order-pick")
+		pressKey(InputConstants.KEY_ESCAPE)
+		waitTicks(1)
+		if (field("orderGroup") != null || view() != "MAP") throw AssertionError("Escape did not cancel the order pick (or left the map)")
+		parkAndCapture("map")
+
+		val area = sub { it.canvasBox() }
+		click(area.left + 24.0, area.bottom - 34.0, InputConstants.MOUSE_BUTTON_RIGHT)
+		waitTicks(SETTLE_TICKS)
+		if (!menuOpen()) throw AssertionError("Right-clicking the map opened no menu")
+		capture("map-menu")
+		pressKey(InputConstants.KEY_ESCAPE)
+		waitTicks(1)
+		if (menuOpen()) throw AssertionError("Escape did not close the map menu")
+
+		val row = sub { it.listItemBox(2) }
+		click(row.centerX, row.centerY)
+		waitTicks(SETTLE_TICKS)
+		clickFooter("Map")
+		if (view() != "DETAILS") throw AssertionError("Map did not switch back to the form")
+		parkAndCapture("waypoint-form")
+
+		click(row.centerX, row.centerY, InputConstants.MOUSE_BUTTON_RIGHT)
+		waitTicks(SETTLE_TICKS)
+		if (!menuOpen()) throw AssertionError("Right-clicking a waypoint opened no menu")
+		capture("context-menu")
+		pressKey(InputConstants.KEY_ESCAPE)
+		waitTicks(1)
+		if (menuOpen()) throw AssertionError("Escape did not close the waypoint menu")
+
+		clickFooter("Share")
+		if (view() != "SHARE") throw AssertionError("Share did not open the share view")
+		parkAndCapture("share")
+		clickTab("Export")
+		parkAndCapture("share-export")
+		clickFooter("Share")
+
+		clickFooter("Delete")
+		if (field("armedAction") == null) throw AssertionError("Delete did not arm")
+		parkAndCapture("delete-armed")
+		pressKey(InputConstants.KEY_ESCAPE)
+		waitTicks(1)
+		if (field("armedAction") != null) throw AssertionError("Escape did not disarm Delete")
+
+		pressKey(InputConstants.KEY_ESCAPE)
+		waitTicks(LAYER_TICKS)
+		val back = onClient { client -> client.gui.screen() }
+		if (back !is XclipsenNebulaScreen) throw AssertionError("Escape went to ${back?.javaClass?.name}, not the ClickGUI")
+		val selected = onClient { (Reflect.get(back, "selected") as Enum<*>?)?.name }
+		if (selected != "WAYPOINTS") throw AssertionError("The ClickGUI opened on $selected, not on Waypoints")
+		parkAndCapture("back")
+	}
+
+	private fun ScreenshotDriver.compactTour() {
+		if (sub { Reflect.get(it.screen, "compact") } != true) throw AssertionError("The window is not compact; run this target at a larger GUI scale")
+		parkAndCapture("list")
+		val row = sub { it.listItemBox(2) }
+		click(row.centerX, row.centerY)
+		waitTicks(LAYER_TICKS)
+		if (sub { Reflect.get(it.screen, "detailOpen") } != true) throw AssertionError("Clicking a waypoint opened no detail layer")
+		parkAndCapture("detail")
+		pressKey(InputConstants.KEY_ESCAPE)
+		waitTicks(LAYER_TICKS)
+		if (sub { Reflect.get(it.screen, "detailOpen") } != false) throw AssertionError("Escape did not close the detail layer")
+		clickFooter("Map")
+		waitTicks(LAYER_TICKS)
+		if (view() != "MAP" || sub { Reflect.get(it.screen, "detailOpen") } != true) throw AssertionError("Map opened no map layer")
+		parkAndCapture("map")
+	}
+
+	private fun ScreenshotDriver.optionsTour() {
+		val screen = onClient { it.gui.screen() } as? XclipsenNebulaScreen ?: throw AssertionError("Expected the Nebula ClickGUI")
+		val selected = onClient { (Reflect.get(screen, "selected") as Enum<*>?)?.name }
+		if (selected != "WAYPOINTS") throw AssertionError("The ClickGUI opened on $selected, not on Waypoints")
+		parkAndCapture("general")
+		val panel = onClient { PanelProbe(Reflect.get(screen, "panel")!!) }
+		val tab = onClient { panel.tabBox("Etherwarp") }
+		click(tab.centerX, tab.centerY)
+		waitTicks(2)
+		if (onClient { panel.activeTabLabel() } != "Etherwarp") throw AssertionError("The Etherwarp tab did not open")
+		parkAndCapture("etherwarp")
+	}
+
+	// ── Helpers ─────────────────────────────────────────────────────────────
+
+	private fun ScreenshotDriver.clickTab(label: String) {
+		val box = sub { it.panel().tabBox(label) }
+		click(box.centerX, box.centerY)
+		waitTicks(2)
+		val active = sub { it.panel().activeTabLabel() }
+		if (active != label) throw AssertionError("Expected the \"$label\" tab, found \"$active\"")
+	}
+
+	private fun ScreenshotDriver.clickFooter(label: String) {
+		val box = sub { it.footerBox(label) }
+		click(box.centerX, box.centerY)
+		waitTicks(SETTLE_TICKS)
+	}
+
+	private fun ScreenshotDriver.view(): String = sub { (Reflect.get(it.screen, "view") as Enum<*>).name }
+
+	private fun ScreenshotDriver.field(name: String): Any? = sub { Reflect.get(it.screen, name) }
+
+	private fun ScreenshotDriver.menuOpen(): Boolean = sub { Reflect.get(Reflect.get(it.screen, "contextMenu")!!, "isOpen") == true }
+
+	private fun ScreenshotDriver.parkAndCapture(label: String) {
+		context.input.setCursorPos(-1.0, -1.0)
+		waitTicks(2)
+		capture(label)
+	}
+
+	private fun <T> ScreenshotDriver.sub(block: (WaypointsProbe) -> T): T = onClient { client ->
+		val screen = client.gui.screen() as? XclipsenNebulaSubScreen
+			?: throw AssertionError("Expected a Nebula sub-screen, found ${client.gui.screen()?.javaClass?.name}")
+		block(WaypointsProbe(screen))
+	}
+}
+
+/** [SubScreenProbe] plus the detail canvas (the map) of the Waypoints screen. Client thread only. */
+private class WaypointsProbe(val screen: XclipsenNebulaSubScreen) {
+	private val base = SubScreenProbe(screen)
+
+	fun panel(): PanelProbe = base.panel()
+
+	fun footerBox(label: String): Box = base.footerBox(label)
+
+	fun listItemBox(index: Int): Box = base.listItemBox(index)
+
+	fun canvasBox(): Box {
+		val area = Reflect.get(screen, "canvasArea")!!
+		return Box(Reflect.int(area, "left"), Reflect.int(area, "top"), Reflect.int(area, "right"), Reflect.int(area, "bottom"))
+	}
+}

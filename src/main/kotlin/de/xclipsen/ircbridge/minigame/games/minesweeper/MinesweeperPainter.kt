@@ -73,7 +73,7 @@ internal class MinesweeperPainter {
 	}
 
 	fun exploded(context: GuiGraphicsExtractor, left: Int, top: Int, flash: Float) {
-		val color = XclipsenMotion.lerpColor(XclipsenUiTokens.TEXT_WHITE, MinesweeperGame.EXPLODED_COLOR, XclipsenMotion.easeOutCubic(flash))
+		val color = XclipsenMotion.lerpColor(XclipsenUiTokens.NEBULA_TEXT_PRIMARY, MinesweeperGame.EXPLODED_COLOR, XclipsenMotion.easeOutCubic(flash))
 		context.fill(left, top, left + size, top + size, color)
 	}
 
@@ -173,11 +173,13 @@ internal class MinesweeperPainter {
 	private companion object {
 		val DIGITS = Array(9) { it.toString() }
 
-		/** Closed cells use the raised primary surface, clearly lighter than the open cells. */
-		const val COVER = XclipsenUiTokens.SURFACE_PRIMARY
-		val BEVEL_LIGHT = XclipsenMotion.fade(XclipsenUiTokens.TEXT_WHITE, 0.12f)
-		val BEVEL_SHADE = XclipsenMotion.fade(XclipsenUiTokens.SURFACE_EDITOR_OVERLAY, 0.55f)
-		val SCROLL_THUMB = XclipsenMotion.fade(BoardPainter.MARKER, 0.55f)
+		/** Closed cells are a raised Purple Sky violet tile, clearly lighter than the faint open cells on the dark well. */
+		const val COVER = 0xFF342A5C.toInt()
+		val BEVEL_LIGHT = XclipsenMotion.fade(XclipsenUiTokens.NEBULA_TEXT_PRIMARY, 0.12f)
+		val BEVEL_SHADE = XclipsenMotion.fade(BoardPainter.VEIL, 0.65f)
+
+		/** The scroll thumbs follow the configured accent. */
+		val SCROLL_THUMB: Int get() = XclipsenMotion.fade(BoardPainter.MARKER, 0.55f)
 
 		const val BEVEL_MIN_CELL = 6
 		const val DIGIT_HEIGHT = 7

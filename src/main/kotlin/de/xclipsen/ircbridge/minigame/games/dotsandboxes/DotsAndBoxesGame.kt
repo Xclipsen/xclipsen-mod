@@ -18,9 +18,9 @@ import net.minecraft.world.item.Items
  * red), like two pens on paper, so both players see the same board; claimed boxes carry the seat's gem.
  */
 object DotsAndBoxesGame : VersusGameDefinition<DotsAndBoxesState, DotsAndBoxesAction> {
-	/** Two ink colours that differ in hue for every common colour blindness and match the lapis and redstone gems. */
-	const val BLUE = 0xFF5B9DF0.toInt()
-	const val RED = 0xFFEB5E55.toInt()
+	/** Cyan and coral inks: they differ in hue for every common colour blindness, stay off the violet board and match the lapis and redstone gems. */
+	const val BLUE = 0xFF5CC8F5.toInt()
+	const val RED = 0xFFFF6B6B.toInt()
 
 	override val id: String = DotsAndBoxesRules.id
 	override val displayName: String = "Dots and Boxes"

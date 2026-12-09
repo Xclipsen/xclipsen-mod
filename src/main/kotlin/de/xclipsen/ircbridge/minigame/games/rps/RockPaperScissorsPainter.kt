@@ -55,7 +55,7 @@ internal class CardBox {
 }
 
 /**
- * Draws the Rock Paper Scissors pieces: paper-faced cards with the choice's item, slate card backs with a "?" or a
+ * Draws the Rock Paper Scissors pieces: pearl-faced cards with the choice's item, indigo card backs with a "?" or a
  * ready check, your empty slot, halos, the centre arrow and item icons snapped to physical pixels. Fills and items
  * share a GUI stratum in which items always land on top, so fading an item needs a veil in a later stratum: [dim]
  * queues veils and [flushOverlays] draws them all after one [GuiGraphicsExtractor.nextStratum].
@@ -221,17 +221,17 @@ internal class RockPaperScissorsPainter {
 	private fun snap(value: Float): Float = floor(value * guiScale + 0.5f) / guiScale
 
 	companion object {
-		/** The arena's near-black; veils of it fade ghost and pending cards, round losers and unusable tiles. */
+		/** The arena's opaque night violet; veils of it fade ghost and pending cards, round losers and unusable tiles. */
 		const val VEIL: Int = BoardPainter.BOARD_BACKGROUND or (0xFF shl 24)
 
 		/** Side 0 is you, side 1 the opponent. */
 		fun sideColor(side: Int): Int = if (side == 0) RockPaperScissorsGame.YOU_COLOR else RockPaperScissorsGame.RIVAL_COLOR
 
-		/** The colour of whoever scored a round; a tie is neutral grey. */
+		/** The colour of whoever scored a round; a tie is the neutral muted text colour. */
 		fun outcomeColor(outcome: RockPaperScissorsView.Outcome): Int = when (outcome) {
 			RockPaperScissorsView.Outcome.WON -> RockPaperScissorsGame.YOU_COLOR
 			RockPaperScissorsView.Outcome.LOST -> RockPaperScissorsGame.RIVAL_COLOR
-			RockPaperScissorsView.Outcome.TIE -> XclipsenUiTokens.TEXT_MUTED
+			RockPaperScissorsView.Outcome.TIE -> XclipsenUiTokens.NEBULA_TEXT_MUTED
 		}
 
 		private const val MAX_OVERLAYS = 8

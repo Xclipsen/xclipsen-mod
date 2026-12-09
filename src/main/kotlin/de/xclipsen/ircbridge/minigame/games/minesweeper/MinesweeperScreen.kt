@@ -149,7 +149,7 @@ internal class MinesweeperScreen(parent: Screen?, controller: MinigameController
 		// Overlays start a new stratum so they reliably cover the numbers and mine icons.
 		if (paused) {
 			context.nextStratum()
-			context.fill(boardLeft, boardTop, boardLeft + boardWidth, boardTop + boardHeight, BoardPainter.BOARD_BACKGROUND)
+			fillBoardArea(context, BoardPainter.BOARD_BACKGROUND)
 			drawOverlay(context, PAUSED_TITLE, PAUSED_SUBTITLE, pausedSince)
 		} else if (resultShown(now)) {
 			context.nextStratum()
@@ -164,7 +164,7 @@ internal class MinesweeperScreen(parent: Screen?, controller: MinigameController
 		val bottom = layout.viewBottom + FRAME_PADDING
 		BoardPainter.frame(context, left, top, right, bottom)
 		val result = when {
-			game.isWon -> XclipsenMotion.fade(XclipsenUiTokens.TEXT_SUCCESS, XclipsenMotion.lerp(0.35f, 0.9f, XclipsenMotion.pulse(now)))
+			game.isWon -> XclipsenMotion.fade(XclipsenUiTokens.NEBULA_SUCCESS, XclipsenMotion.lerp(0.35f, 0.9f, XclipsenMotion.pulse(now)))
 			game.isLost -> XclipsenMotion.fade(MinesweeperGame.EXPLODED_COLOR, 0.85f)
 			else -> return
 		}
@@ -306,8 +306,8 @@ internal class MinesweeperScreen(parent: Screen?, controller: MinigameController
 		}
 		if (!layout.viewContains(mouseX, mouseY)) return false
 		keyboard = false
-		// A button clicked earlier keeps the focus otherwise, and Space or Enter would press it again ("New game").
-		setFocused(null)
+		// A footer button reached with Tab keeps the focus otherwise, and Space or Enter would press it ("New game").
+		clearKeyboardFocus()
 		when (button) {
 			InputConstants.MOUSE_BUTTON_RIGHT -> {
 				val cell = layout.cellAt(mouseX, mouseY)
@@ -381,7 +381,7 @@ internal class MinesweeperScreen(parent: Screen?, controller: MinigameController
 		}
 		keyboard = true
 		// Space and Enter now belong to the field, not to a button focused earlier.
-		setFocused(null)
+		clearKeyboardFocus()
 		layout.ensureVisible(cursor)
 		return true
 	}
@@ -501,7 +501,7 @@ internal class MinesweeperScreen(parent: Screen?, controller: MinigameController
 	private fun isPaused(): Boolean = game.status == MinesweeperStatus.PLAYING && !minecraft.isWindowActive
 
 	/** The keyboard cursor is shown and owns Space, Enter and F; once Tab focuses a button, those keys go to the button. */
-	private fun cursorActive(): Boolean = keyboard && cursor >= 0 && focused == null
+	private fun cursorActive(): Boolean = keyboard && cursor >= 0 && !hasKeyboardFocus()
 
 	/** The result veil is up: the end animations have played and the player has not clicked it away yet. */
 	private fun resultShown(now: Long): Boolean = game.isOver && !overlayDismissed && motion.overlayAt > 0L && now >= motion.overlayAt

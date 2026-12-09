@@ -19,7 +19,7 @@ internal class CheckersTrays {
 	private val newFrom = IntArray(2)
 	private val newAt = LongArray(2)
 	private var quietLines: Array<String>? = null
-	private var quietColor = XclipsenUiTokens.TEXT_MUTED
+	private var quietColor = XclipsenUiTokens.NEBULA_TEXT_MUTED
 
 	/**
 	 * Takes the captured counts of [view]. New trophies pop in at [arrivalMillis] (when the capture has visibly
@@ -43,7 +43,7 @@ internal class CheckersTrays {
 		} else {
 			null
 		}
-		quietColor = if (remaining <= QUIET_URGENT_MOVES) XclipsenUiTokens.TEXT_ERROR else XclipsenUiTokens.TEXT_MUTED
+		quietColor = if (remaining <= QUIET_URGENT_MOVES) XclipsenUiTokens.NEBULA_DANGER else XclipsenUiTokens.NEBULA_TEXT_MUTED
 	}
 
 	/** Draws both trays around [grid] inside the area [areaLeft]..[areaRight]; [framePadding] is the board frame. */

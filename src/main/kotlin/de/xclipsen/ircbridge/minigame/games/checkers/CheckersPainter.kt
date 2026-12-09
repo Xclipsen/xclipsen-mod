@@ -1,7 +1,6 @@
 package de.xclipsen.ircbridge.minigame.games.checkers
 
 import de.xclipsen.ircbridge.XclipsenMotion
-import de.xclipsen.ircbridge.XclipsenUiTokens
 import de.xclipsen.ircbridge.minigame.ui.BoardPainter
 import net.minecraft.client.Minecraft
 import net.minecraft.client.gui.GuiGraphicsExtractor
@@ -14,15 +13,15 @@ import kotlin.math.floor
  * square colour instead of alpha, which keeps the stacked shapes opaque and clean; only ghosts are translucent.
  */
 internal object CheckersPainter {
-	/** The two-tone board: a warm hint in the greys suggests wood while staying within the monochrome UI. */
-	const val LIGHT_SQUARE = 0xFF383532.toInt()
-	const val DARK_SQUARE = 0xFF1C1B19.toInt()
+	/** The two-tone board in Purple Sky indigo: light enough apart to read the pattern, dark enough for ruby and ivory pieces. */
+	const val LIGHT_SQUARE = 0xFF3A3160.toInt()
+	const val DARK_SQUARE = 0xFF1B1533.toInt()
 
 	/** Shadow under a lifted piece. */
 	private const val LIFT_SHADOW = 0x70000000
 
-	/** Marks a piece that the previewed move would capture: dark, so it reads on red and on white pieces. */
-	private const val CAPTURE_MARK = XclipsenUiTokens.TEXT_ON_ACCENT
+	/** Marks a piece that the previewed move would capture: a night-violet ink, dark so it reads on ruby and on ivory pieces. */
+	private const val CAPTURE_MARK = 0xFF16112A.toInt()
 
 	private const val DEPTH_SHARE = 0.2f
 	private const val GROOVE_SHARE = 0.64f

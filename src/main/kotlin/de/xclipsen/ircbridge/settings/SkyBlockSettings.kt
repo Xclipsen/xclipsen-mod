@@ -1,0 +1,215 @@
+package de.xclipsen.ircbridge.settings
+
+import de.xclipsen.ircbridge.ChimeraBookDropEffectsFeature
+import de.xclipsen.ircbridge.ConfigSection
+import de.xclipsen.ircbridge.DailiesCatalog
+import de.xclipsen.ircbridge.FireFreezeFeature
+import de.xclipsen.ircbridge.SlayerFeature
+import de.xclipsen.ircbridge.XclipsenSoundPickerRenderer
+import net.minecraft.client.Minecraft
+
+/** Settings of the SkyBlock category modules. */
+internal object SkyBlockSettings {
+	private const val MAX_MAGIC_FIND = 900
+	private const val MAGIC_FIND_STEP = 25
+	private const val MIN_CIRCLE_WIDTH = 1.0
+	private const val MAX_CIRCLE_WIDTH = 8.0
+	private const val CIRCLE_WIDTH_STEP = 0.1
+
+	/** Like the classic ClickGUI's `text.trim().toInt()`: no separators. */
+	private fun parseTrimmedInt(raw: String): Long? = raw.trim().toIntOrNull()?.toLong()
+
+	private val announcerEnabled: ConfigCondition = { it.slayerSpawnAnnouncerEnabled }
+	private val refreezeAlertEnabled: ConfigCondition = { it.fireFreezeRefreezeAlertEnabled }
+	private val dailiesReminders: ConfigCondition = { it.dailiesReminderEnabled }
+	private val dailiesHud: ConfigCondition = { it.dailiesHudEnabled }
+
+	private val slayer = moduleSettings(ConfigSection.SLAYER) {
+		group("Blaze") {
+			toggle("Phase Display", { it.slayerBlazePhaseDisplayEnabled }, { config, value -> config.slayerBlazePhaseDisplayEnabled = value })
+			toggle("Colored Mobs", { it.slayerBlazeColoredMobsEnabled }, { config, value -> config.slayerBlazeColoredMobsEnabled = value })
+		}
+		group("RNG Meter") {
+			toggle("RNG Meter Display", { it.slayerRngMeterDisplayEnabled }, { config, value -> config.slayerRngMeterDisplayEnabled = value })
+			toggle("Optimal Removal Hint", { it.slayerRngMeterOptimalRemovalEnabled }, { config, value -> config.slayerRngMeterOptimalRemovalEnabled = value })
+			toggle("Compact Mode", { it.slayerRngMeterCompactMode }, { config, value -> config.slayerRngMeterCompactMode = value })
+			toggle("Use Magic Find", { it.slayerRngMeterUseMagicFind }, { config, value -> config.slayerRngMeterUseMagicFind = value })
+			intSlider(
+				"Magic Find", 0, MAX_MAGIC_FIND, MAGIC_FIND_STEP,
+				{ it.slayerRngMeterMagicFind.coerceIn(0, MAX_MAGIC_FIND) }, { config, value -> config.slayerRngMeterMagicFind = value },
+			)
+		}
+		group("Announcer") {
+			toggle("Spawn Announcer", { it.slayerSpawnAnnouncerEnabled }, { config, value -> config.slayerSpawnAnnouncerEnabled = value })
+			text(
+				"Announcer Text",
+				{ it.slayerSpawnAnnouncerText },
+				{ config, value -> config.slayerSpawnAnnouncerText = value.trim() },
+				placeholder = SlayerFeature.DEFAULT_ANNOUNCER_TEXT,
+				enabledWhen = announcerEnabled,
+			)
+			sound(
+				"Announcer Sound",
+				{ it.slayerSpawnAnnouncerSoundId }, { config, value -> config.slayerSpawnAnnouncerSoundId = value },
+				{ it.slayerSpawnAnnouncerSoundVolume }, { config, value -> config.slayerSpawnAnnouncerSoundVolume = value },
+				{ it.slayerSpawnAnnouncerSoundPitch }, { config, value -> config.slayerSpawnAnnouncerSoundPitch = value },
+				enabledWhen = announcerEnabled,
+			)
+			button("Preview Announcer", enabledWhen = announcerEnabled) { context -> SlayerFeature.playPreview(context.config) }
+		}
+		normalize { config ->
+			config.slayerRngMeterMagicFind = config.slayerRngMeterMagicFind.coerceIn(0, MAX_MAGIC_FIND)
+			config.slayerSpawnAnnouncerText = config.slayerSpawnAnnouncerText.trim().ifBlank { SlayerFeature.DEFAULT_ANNOUNCER_TEXT }
+		}
+	}
+
+	private val fireFreeze = moduleSettings(ConfigSection.FIRE_FREEZE) {
+		group("Display") {
+			toggle("Mob Timer", { it.fireFreezeMobTimerEnabled }, { config, value -> config.fireFreezeMobTimerEnabled = value })
+			toggle("Freeze Timer", { it.fireFreezeFreezeTimerEnabled }, { config, value -> config.fireFreezeFreezeTimerEnabled = value })
+			toggle("Strong Mobs Only", { it.fireFreezeStrongMobsOnly }, { config, value -> config.fireFreezeStrongMobsOnly = value })
+			toggle("Box Frozen Mobs", { it.fireFreezeBoxFrozenMobsEnabled }, { config, value -> config.fireFreezeBoxFrozenMobsEnabled = value })
+		}
+		group("Circle") {
+			toggle("Custom Circle", { it.fireFreezeCustomCircleEnabled }, { config, value -> config.fireFreezeCustomCircleEnabled = value })
+			color("Circle Color", { it.fireFreezeCircleColorHex }, { config, value -> config.fireFreezeCircleColorHex = value })
+			slider(
+				"Radius Thickness", MIN_CIRCLE_WIDTH, MAX_CIRCLE_WIDTH, CIRCLE_WIDTH_STEP,
+				{ it.fireFreezeCircleLineWidth.toDouble() }, { config, value -> config.fireFreezeCircleLineWidth = value.toFloat() },
+			)
+		}
+		group("Alert") {
+			toggle("Refreeze Alert", { it.fireFreezeRefreezeAlertEnabled }, { config, value -> config.fireFreezeRefreezeAlertEnabled = value })
+			sound(
+				"Alert Sound",
+				{ it.fireFreezeRefreezeAlertSoundId }, { config, value -> config.fireFreezeRefreezeAlertSoundId = value },
+				{ it.fireFreezeRefreezeAlertSoundVolume }, { config, value -> config.fireFreezeRefreezeAlertSoundVolume = value },
+				{ it.fireFreezeRefreezeAlertSoundPitch }, { config, value -> config.fireFreezeRefreezeAlertSoundPitch = value },
+				enabledWhen = refreezeAlertEnabled,
+			)
+			button("Preview Alert", enabledWhen = refreezeAlertEnabled) { context -> FireFreezeFeature.playAlertPreview(context.config) }
+		}
+		normalize { config ->
+			config.fireFreezeCircleLineWidth = config.fireFreezeCircleLineWidth.coerceIn(MIN_CIRCLE_WIDTH.toFloat(), MAX_CIRCLE_WIDTH.toFloat())
+		}
+	}
+
+	private val dailies = moduleSettings(ConfigSection.DAILIES) {
+		group("Tasks") {
+			button("Open Dailies", description = "Pick the dailies you do, see what is open and edit cooldowns.") { context ->
+				when {
+					!context.config.dailiesModuleEnabled -> context.showStatus("Enable the Dailies module first.")
+					Minecraft.getInstance().player == null -> context.showStatus("Join a world to open the Dailies.")
+					// saveAndOpen adopts the live Dailies state before saving, so nothing edited in the Dailies screen is reverted.
+					else -> context.saveAndOpen { parent -> context.mod.openDailiesScreen(parent) }
+				}
+			}
+		}
+		group("Reminders") {
+			toggle("Ready reminders", { it.dailiesReminderEnabled }, { config, value -> config.dailiesReminderEnabled = value })
+			toggle("Reminder title", { it.dailiesReminderTitleEnabled }, { config, value -> config.dailiesReminderTitleEnabled = value }, enabledWhen = dailiesReminders)
+			sound(
+				"Reminder sound",
+				{ it.dailiesReminderSoundId }, { config, value -> config.dailiesReminderSoundId = value },
+				{ it.dailiesReminderSoundVolume }, { config, value -> config.dailiesReminderSoundVolume = value },
+				{ it.dailiesReminderSoundPitch }, { config, value -> config.dailiesReminderSoundPitch = value },
+				enabledWhen = dailiesReminders,
+			)
+			button("Test Sound", enabledWhen = dailiesReminders) { context ->
+				val config = context.config
+				XclipsenSoundPickerRenderer.preview(config.dailiesReminderSoundId, config.dailiesReminderSoundVolume, config.dailiesReminderSoundPitch)
+			}
+		}
+		group("HUD") {
+			toggle("HUD", { it.dailiesHudEnabled }, { config, value -> config.dailiesHudEnabled = value })
+			intSlider(
+				"HUD lines", DailiesCatalog.MIN_HUD_LINES, DailiesCatalog.MAX_HUD_LINES, 1,
+				{ it.dailiesHudMaxLines.coerceIn(DailiesCatalog.MIN_HUD_LINES, DailiesCatalog.MAX_HUD_LINES) },
+				{ config, value -> config.dailiesHudMaxLines = value },
+				enabledWhen = dailiesHud,
+			)
+			toggle("Hide HUD when all done", { it.dailiesHudHideWhenDone }, { config, value -> config.dailiesHudHideWhenDone = value }, enabledWhen = dailiesHud)
+			toggle("Show running cooldowns", { it.dailiesHudShowTimers }, { config, value -> config.dailiesHudShowTimers = value }, enabledWhen = dailiesHud)
+		}
+		normalize { config ->
+			config.dailiesReminderSoundVolume = config.dailiesReminderSoundVolume.coerceIn(SoundSetting.MIN_VOLUME.toFloat(), SoundSetting.MAX_VOLUME.toFloat())
+			config.dailiesReminderSoundPitch = config.dailiesReminderSoundPitch.coerceIn(SoundSetting.MIN_PITCH.toFloat(), SoundSetting.MAX_PITCH.toFloat())
+			config.dailiesHudMaxLines = config.dailiesHudMaxLines.coerceIn(DailiesCatalog.MIN_HUD_LINES, DailiesCatalog.MAX_HUD_LINES)
+		}
+	}
+
+	private val experiments = moduleSettings(ConfigSection.EXPERIMENTS) {
+		group("Solvers") {
+			toggle("Keep Items Visible", { it.autoExperimentsAutoPairs }, { config, value -> config.autoExperimentsAutoPairs = value })
+			toggle("Auto Superpairs", { it.autoExperimentsAutoSuperpairs }, { config, value -> config.autoExperimentsAutoSuperpairs = value })
+			toggle("Avoid XP Pairs", { it.autoExperimentsAvoidXpPairs }, { config, value -> config.autoExperimentsAvoidXpPairs = value })
+			toggle("Auto Close", { it.autoExperimentsAutoClose }, { config, value -> config.autoExperimentsAutoClose = value })
+			toggle("Get Max XP", { it.autoExperimentsGetMaxXp }, { config, value -> config.autoExperimentsGetMaxXp = value })
+			toggle("Profit Tracker HUD", { it.autoExperimentsProfitTrackerEnabled }, { config, value -> config.autoExperimentsProfitTrackerEnabled = value })
+		}
+		group("Macro") {
+			toggle("Macro: Guardian Pet", { it.autoExperimentsUseGuardianPet }, { config, value -> config.autoExperimentsUseGuardianPet = value })
+			toggle("Macro: Buy Bonus Charges", { it.autoExperimentsBuyRenewals }, { config, value -> config.autoExperimentsBuyRenewals = value })
+			number(
+				"Serum Count", 0L, 3L,
+				{ it.autoExperimentsSerumCount.toLong() }, { config, value -> config.autoExperimentsSerumCount = value.toInt() },
+				placeholder = "0",
+				invalidMessage = "Auto Experiments serum count must be a number.",
+				rangeMessage = "Auto Experiments serum count must be between 0 and 3.",
+				parse = ::parseTrimmedInt,
+			)
+			number(
+				"Bonus Charges per Day (0-3)", 0L, 3L,
+				{ it.autoExperimentsRenewalCount.toLong() }, { config, value -> config.autoExperimentsRenewalCount = value.toInt() },
+				placeholder = "1",
+				invalidMessage = "Auto Experiments bonus charges per day must be a number.",
+				rangeMessage = "Auto Experiments bonus charges per day must be between 0 and 3.",
+				parse = ::parseTrimmedInt,
+				enabledWhen = { it.autoExperimentsBuyRenewals },
+			)
+		}
+		group("Timing") {
+			number(
+				"Click Delay (ms)", 50L, Int.MAX_VALUE.toLong(),
+				{ it.autoExperimentsClickDelayMs.toLong() }, { config, value -> config.autoExperimentsClickDelayMs = value.toInt() },
+				placeholder = "200",
+				invalidMessage = "Auto Experiments click delay must be a number.",
+				rangeMessage = "Auto Experiments click delay must be at least 50 ms.",
+				parse = ::parseTrimmedInt,
+			)
+			number(
+				"Delay Variety (ms)", 0L, Int.MAX_VALUE.toLong(),
+				{ it.autoExperimentsDelayVarietyMs.toLong() }, { config, value -> config.autoExperimentsDelayVarietyMs = value.toInt() },
+				placeholder = "50",
+				invalidMessage = "Auto Experiments delay variety must be a number.",
+				rangeMessage = "Auto Experiments delay variety must be at least 0 ms.",
+				parse = ::parseTrimmedInt,
+			)
+		}
+	}
+
+	private val auctionHouse = moduleSettings(ConfigSection.AUCTION_HOUSE) {
+		group {
+			toggle("Auto Copy Underbid", { it.auctionHouseAutoCopyUnderbidEnabled }, { config, value -> config.auctionHouseAutoCopyUnderbidEnabled = value })
+			toggle("High Class Dice Sell Tracker", { it.highClassDiceTrackerEnabled }, { config, value -> config.highClassDiceTrackerEnabled = value })
+		}
+	}
+
+	private val chimeraDrop = moduleSettings(ConfigSection.CHIMERA_DROP) {
+		group {
+			sound(
+				"Sound",
+				{ it.chimeraBookDropEffectsSoundId }, { config, value -> config.chimeraBookDropEffectsSoundId = value },
+				{ it.chimeraBookDropEffectsSoundVolume }, { config, value -> config.chimeraBookDropEffectsSoundVolume = value },
+				{ it.chimeraBookDropEffectsSoundPitch }, { config, value -> config.chimeraBookDropEffectsSoundPitch = value },
+			)
+			button("Test Effect") { context ->
+				context.showStatus(
+					if (ChimeraBookDropEffectsFeature.runTest(context.config)) "Triggered Chimera book effect test." else "Developer mode and the module must be enabled.",
+				)
+			}
+		}
+	}
+
+	val modules: List<ModuleSettings> = listOf(auctionHouse, slayer, dailies, chimeraDrop, fireFreeze, experiments)
+}

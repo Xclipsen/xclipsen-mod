@@ -8,7 +8,7 @@ import net.minecraft.network.chat.Component
 
 /**
  * The strip of past rounds under the arena: one chip per round (your choice | theirs) tinted and underlined in the
- * colour of who scored, grey for a tie, newest on the right. A new chip waits for the reveal's flip, then pops in
+ * colour of who scored, muted for a tie, newest on the right. A new chip waits for the reveal's flip, then pops in
  * while the older chips slide aside. Hovering a chip explains that round in a tooltip.
  */
 internal class RockPaperScissorsHistory(private val layout: RockPaperScissorsLayout, private val painter: RockPaperScissorsPainter) {

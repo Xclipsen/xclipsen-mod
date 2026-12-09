@@ -227,7 +227,6 @@ class XclipsenIrcBridgeClient : ClientModInitializer {
 		LevelRenderEvents.COLLECT_SUBMITS.register { context -> ShulkerTracerRenderer.render(context) }
 		LevelRenderEvents.COLLECT_SUBMITS.register { context -> HideonleafBot.render(context) }
 		LevelRenderEvents.COLLECT_SUBMITS.register { context -> MortDoorBarrierFeature.onRender(context) }
-		LevelRenderEvents.COLLECT_SUBMITS.register { context -> PurpleTerracottaHighlightFeature.render(context) }
 		LevelRenderEvents.COLLECT_SUBMITS.register { context -> FloorDropEspFeature.render(context) }
 		LevelRenderEvents.COLLECT_SUBMITS.register { context -> DuplicoEspFeature.render(context) }
 		LevelRenderEvents.COLLECT_SUBMITS.register { context -> HideyhoEspFeature.render(context) }
@@ -325,7 +324,7 @@ class XclipsenIrcBridgeClient : ClientModInitializer {
 					)
 					.then(ClientCommandManager.literal("visitors").executes { context ->
 						context.source.sendFeedback(Component.literal(VisitorHelperFeature.statusLine()))
-						context.source.sendFeedback(Component.literal("Enable Visitor Helper in MISC, then open every Visitor's Logbook page to sync. ✔ = unlocked, ✘ = missing, ? = unread. ESP and tracers guide to missing NPCs on the current island."))
+						context.source.sendFeedback(Component.literal("Enable Visitor Helper in Garden, then open every Visitor's Logbook page to sync. ✔ = unlocked, ✘ = missing, ? = unread. ESP and tracers guide to missing NPCs on the current island."))
 						1
 					})
 					.then(
@@ -459,7 +458,6 @@ class XclipsenIrcBridgeClient : ClientModInitializer {
 							)
 							.then(devStatusCommand("auctionunderbid", AuctionHouseUnderbidFeature::statusLine))
 							.then(devStatusCommand("mortdoor", MortDoorBarrierFeature::statusLine))
-							.then(devStatusCommand("terracotta", PurpleTerracottaHighlightFeature::statusLine))
 							.then(devStatusCommand("partyfinder", PartyFinderFeature::statusLine))
 							.then(devStatusCommand("blaze", BlazeSlayerFeature::statusLine))
 							.then(devStatusCommand("firefreeze", FireFreezeFeature::statusLine))
@@ -1247,7 +1245,6 @@ class XclipsenIrcBridgeClient : ClientModInitializer {
 		ExperimentsProfitTracker.onTick()
 		AuctionHouseUnderbidFeature.onTick(client)
 		MortDoorBarrierFeature.onTick(client)
-		PurpleTerracottaHighlightFeature.onTick(client)
 		ForagingCleanupFeature.onTick(client)
 		ShulkerTracerRenderer.onTick(client)
 		HideonleafScanner.onEndTick(client)
@@ -1365,7 +1362,6 @@ class XclipsenIrcBridgeClient : ClientModInitializer {
 		M5Feature.onWorldChange()
 		MobModelFeature.onDisconnect()
 		MortDoorBarrierFeature.onWorldChange()
-		PurpleTerracottaHighlightFeature.onWorldChange()
 		ForagingCleanupFeature.onWorldChange()
 		ShulkerTracerRenderer.onWorldChange()
 		HideonleafBot.onWorldChange(disconnect = playDisconnect)
@@ -1411,7 +1407,7 @@ class XclipsenIrcBridgeClient : ClientModInitializer {
 		}
 
 		client.execute {
-			client.gui.setScreen(XclipsenConfigScreen(client.gui.screen(), this))
+			client.gui.setScreen(XclipsenNebulaScreen(client.gui.screen(), this))
 		}
 	}
 

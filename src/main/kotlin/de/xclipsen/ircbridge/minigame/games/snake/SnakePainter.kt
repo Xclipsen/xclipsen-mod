@@ -1,6 +1,7 @@
 package de.xclipsen.ircbridge.minigame.games.snake
 
 import de.xclipsen.ircbridge.XclipsenMotion
+import de.xclipsen.ircbridge.XclipsenShapes
 import de.xclipsen.ircbridge.XclipsenUiTokens
 import de.xclipsen.ircbridge.minigame.games.snake.logic.SnakeBoard
 import de.xclipsen.ircbridge.minigame.games.snake.logic.SnakeDeath
@@ -74,7 +75,7 @@ internal class SnakePainter {
 
 	/** A coloured border around the whole field, e.g. a pulsing gold one after a win. */
 	fun drawFieldOutline(context: GuiGraphicsExtractor, color: Int) {
-		BoardPainter.outline(context, grid.left - PADDING, grid.top - PADDING, grid.right + PADDING, grid.bottom + PADDING, color)
+		XclipsenShapes.roundedFrame(context, grid.left - PADDING, grid.top - PADDING, grid.right + PADDING, grid.bottom + PADDING, BoardPainter.FRAME_RADIUS, color)
 	}
 
 	/** Lights up what the snake crashed into: the strip of wall in front of the head, or the bitten body cell. */
@@ -231,15 +232,15 @@ internal class SnakePainter {
 			(centerX + halfWidth).toFloat(),
 			(top + font.lineHeight + HINT_PADDING_Y - 1).toFloat(),
 			HINT_RADIUS,
-			XclipsenMotion.fade(XclipsenUiTokens.SURFACE_EDITOR_OVERLAY, alpha),
+			XclipsenMotion.fade(BoardPainter.VEIL, alpha),
 		)
-		context.centeredText(font, text, centerX, top, XclipsenMotion.fade(XclipsenUiTokens.TEXT_PRIMARY, alpha))
+		context.centeredText(font, text, centerX, top, XclipsenMotion.fade(XclipsenUiTokens.NEBULA_TEXT_PRIMARY, alpha))
 	}
 
 	/** A label popping in near the top of the field, e.g. "Faster! Level 4". */
 	fun drawBanner(context: GuiGraphicsExtractor, font: Font, text: String, scale: Float, alpha: Float) {
 		if (alpha <= 0f) return
-		MinigameUi.drawScaledCentered(context, font, text, (grid.left + grid.right) / 2, grid.top + BANNER_TOP, scale, XclipsenMotion.fade(XclipsenUiTokens.TEXT_WHITE, alpha), shadow = true)
+		MinigameUi.drawScaledCentered(context, font, text, (grid.left + grid.right) / 2, grid.top + BANNER_TOP, scale, XclipsenMotion.fade(XclipsenUiTokens.NEBULA_TEXT_PRIMARY, alpha), shadow = true)
 	}
 
 	// ── Pixel helpers ────────────────────────────────────────────────────────
@@ -327,9 +328,11 @@ internal class SnakePainter {
 		private const val BANNER_TOP = 6
 
 		/** Every other cell is lifted by a faint white wash, a calm checkerboard that still shows the grid. */
-		private val CHECKER = XclipsenMotion.fade(XclipsenUiTokens.TEXT_WHITE, 0.035f)
+		private val CHECKER = XclipsenMotion.fade(XclipsenUiTokens.NEBULA_TEXT_PRIMARY, 0.035f)
 
-		private const val EYE_WHITE = XclipsenUiTokens.TEXT_WHITE
-		private const val PUPIL = XclipsenUiTokens.TEXT_ON_ACCENT
+		private const val EYE_WHITE = XclipsenUiTokens.NEBULA_TEXT_PRIMARY
+
+		/** Pupils and lids: a Purple Sky night ink, dark on the light eye and on the green head. */
+		private const val PUPIL = 0xFF16112A.toInt()
 	}
 }
