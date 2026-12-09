@@ -1,12 +1,18 @@
 package de.xclipsen.ircbridge.settings
 
+import de.xclipsen.ircbridge.BridgeConfig
 import de.xclipsen.ircbridge.ChimeraBookDropEffectsFeature
 import de.xclipsen.ircbridge.ConfigSection
 import de.xclipsen.ircbridge.DailiesCatalog
 import de.xclipsen.ircbridge.FireFreezeFeature
 import de.xclipsen.ircbridge.SlayerFeature
 import de.xclipsen.ircbridge.XclipsenSoundPickerRenderer
+import de.xclipsen.ircbridge.spotfarm.SpotFarmAttackMode
+import de.xclipsen.ircbridge.spotfarm.SpotFarmClicks
+import de.xclipsen.ircbridge.spotfarm.SpotFarmOptions
 import net.minecraft.client.Minecraft
+import java.util.Locale
+import kotlin.math.round
 
 /** Settings of the SkyBlock category modules. */
 internal object SkyBlockSettings {
@@ -61,6 +67,206 @@ internal object SkyBlockSettings {
 			config.slayerRngMeterMagicFind = config.slayerRngMeterMagicFind.coerceIn(0, MAX_MAGIC_FIND)
 			config.slayerSpawnAnnouncerText = config.slayerSpawnAnnouncerText.trim().ifBlank { SlayerFeature.DEFAULT_ANNOUNCER_TEXT }
 		}
+	}
+
+	/** Steps of the Spot Farming sliders: percent, seconds and minutes in fives, the attack range in tenths of a block. */
+	private const val SPOT_FARM_STEP = 5
+	private const val SPOT_FARM_RANGE_STEP = 0.1
+	private const val SPOT_FARM_KILL_LIMIT_STEP = 10
+
+	private val spotFarmTeleports: ConfigCondition = { it.spotFarmTeleports }
+	private val spotFarmBreaks: ConfigCondition = { it.spotFarmBreaksEnabled }
+	private val spotFarmLobbyHop: ConfigCondition = { it.spotFarmLobbyHop }
+	private val spotFarmNearbyStop: ConfigCondition = { it.spotFarmPlayerNearbyStop }
+	private val spotFarmFailsafeAlert: ConfigCondition = { it.spotFarmFailsafeAlertEnabled }
+
+	private fun spotFarmAttackMode(config: BridgeConfig): SpotFarmAttackMode = config.spotFarmAttackMode ?: SpotFarmAttackMode.LEFT_CLICK
+
+	/** The Attack Range label: a left click never hits beyond the melee reach, which the label then names. */
+	private fun spotFarmRangeText(config: BridgeConfig, blocks: Double): String =
+		if (spotFarmAttackMode(config) == SpotFarmAttackMode.LEFT_CLICK && round(blocks * 10.0) > round(SpotFarmOptions.MELEE_REACH * 10.0)) {
+			String.format(Locale.ROOT, "%.1f (melee %.1f)", blocks, SpotFarmOptions.MELEE_REACH)
+		} else {
+			String.format(Locale.ROOT, "%.1f blocks", blocks)
+		}
+
+	private val spotFarming = moduleSettings(ConfigSection.SPOT_FARMING) {
+		group("Farming") {
+			button("Open editor", description = "The mob rules and spots: name, type, armor and group filters, presets, the Custom ESP import, spot boxes and the freecam picker.") { context ->
+				context.saveAndOpen { parent -> context.mod.openSpotFarmEditorScreen(parent) }
+			}
+			toggle("Auto Warp to Spot Island", { it.spotFarmAutoWarp }, { config, value -> config.spotFarmAutoWarp = value })
+			toggle("Return to Spot", { it.spotFarmReturnToSpot }, { config, value -> config.spotFarmReturnToSpot = value })
+			toggle("Look Around", { it.spotFarmLookAround }, { config, value -> config.spotFarmLookAround = value })
+			toggle("Teleport Shortcuts", { it.spotFarmTeleports }, { config, value -> config.spotFarmTeleports = value })
+			intSlider(
+				"Teleport From", SpotFarmOptions.MIN_TELEPORT_MIN_DISTANCE, SpotFarmOptions.MAX_TELEPORT_MIN_DISTANCE, 1,
+				{ it.spotFarmTeleportMinDistance.coerceIn(SpotFarmOptions.MIN_TELEPORT_MIN_DISTANCE, SpotFarmOptions.MAX_TELEPORT_MIN_DISTANCE) },
+				{ config, value -> config.spotFarmTeleportMinDistance = value },
+				{ blocks -> "$blocks blocks" },
+				description = "Inside the area, a closer target is walked to unless it is on another level or behind an obstacle.",
+				enabledWhen = spotFarmTeleports,
+			)
+			intSlider(
+				"Mana Reserve", 0, SpotFarmOptions.MAX_MANA_RESERVE, SpotFarmOptions.MANA_RESERVE_STEP,
+				{ it.spotFarmManaReserve.coerceIn(0, SpotFarmOptions.MAX_MANA_RESERVE) }, { config, value -> config.spotFarmManaReserve = value },
+				{ mana -> if (mana == 0) "None" else "$mana mana" },
+				description = "Mana the teleports leave for a right-click ability weapon.",
+				enabledWhen = spotFarmTeleports,
+			)
+			toggle("Profit HUD", { it.spotFarmHudEnabled }, { config, value -> config.spotFarmHudEnabled = value })
+			toggle(
+				"Sell Offer Prices",
+				{ it.spotFarmSellOfferPrices },
+				{ config, value -> config.spotFarmSellOfferPrices = value },
+				enabledWhen = { it.spotFarmHudEnabled },
+			)
+			toggle("Show Area, Target, Path", { it.spotFarmRenderEnabled }, { config, value -> config.spotFarmRenderEnabled = value })
+		}
+		group("Combat") {
+			intSlider(
+				"Weapon Slot", 1, 9, 1,
+				{ it.spotFarmWeaponSlot.coerceIn(1, 9) }, { config, value -> config.spotFarmWeaponSlot = value },
+				{ slot -> "Slot $slot" },
+			)
+			dropdown("Click", SpotFarmAttackMode.entries, SpotFarmAttackMode::label, ::spotFarmAttackMode, { config, value -> config.spotFarmAttackMode = value })
+			text(
+				"Required Item",
+				{ it.spotFarmRequiredItem },
+				{ config, value -> config.spotFarmRequiredItem = value },
+				placeholder = "any item",
+				maxLength = SpotFarmOptions.MAX_REQUIRED_ITEM_LENGTH,
+				description = "The weapon slot must hold this item: its SkyBlock or item ID, or part of its name. Empty allows any item.",
+			)
+			intSlider(
+				"Min CPS", SpotFarmClicks.MIN_CPS, SpotFarmClicks.MAX_CPS, 1,
+				{ it.spotFarmMinCps.coerceIn(SpotFarmClicks.MIN_CPS, SpotFarmClicks.MAX_CPS) },
+				{ config, value ->
+					config.spotFarmMinCps = value
+					if (config.spotFarmMaxCps < value) config.spotFarmMaxCps = value
+				},
+				{ cps -> "$cps CPS" },
+			)
+			intSlider(
+				"Max CPS", SpotFarmClicks.MIN_CPS, SpotFarmClicks.MAX_CPS, 1,
+				{ it.spotFarmMaxCps.coerceIn(SpotFarmClicks.MIN_CPS, SpotFarmClicks.MAX_CPS) },
+				{ config, value ->
+					config.spotFarmMaxCps = value
+					if (config.spotFarmMinCps > value) config.spotFarmMinCps = value
+				},
+				{ cps -> "$cps CPS" },
+			)
+			slider(
+				"Attack Range", SpotFarmOptions.MIN_ATTACK_RANGE, SpotFarmOptions.MAX_ATTACK_RANGE, SPOT_FARM_RANGE_STEP,
+				{ SpotFarmOptions.attackRangeOf(it.spotFarmAttackRange) },
+				// Stored to one decimal: the stepped value would otherwise land in the config as 3.1000000000000005.
+				{ config, value -> config.spotFarmAttackRange = round(value * 10.0) / 10.0 },
+				formatKey = { spotFarmAttackMode(it).ordinal.toLong() },
+				formatIn = ::spotFarmRangeText,
+			)
+			toggle("Skip Others' Mobs", { it.spotFarmSkipContested }, { config, value -> config.spotFarmSkipContested = value })
+		}
+		group("Behaviour") {
+			intSlider(
+				"Look Speed", SpotFarmOptions.MIN_LOOK_SPEED_PERCENT, SpotFarmOptions.MAX_LOOK_SPEED_PERCENT, SPOT_FARM_STEP,
+				{ it.spotFarmLookSpeedPercent.coerceIn(SpotFarmOptions.MIN_LOOK_SPEED_PERCENT, SpotFarmOptions.MAX_LOOK_SPEED_PERCENT) },
+				{ config, value -> config.spotFarmLookSpeedPercent = value },
+				{ percent -> "$percent %" },
+			)
+			intSlider(
+				"Variation", 0, SpotFarmOptions.MAX_VARIATION_PERCENT, SPOT_FARM_STEP,
+				{ it.spotFarmVariationPercent.coerceIn(0, SpotFarmOptions.MAX_VARIATION_PERCENT) }, { config, value -> config.spotFarmVariationPercent = value },
+				{ percent -> "$percent %" },
+			)
+			toggle("Random Breaks", { it.spotFarmBreaksEnabled }, { config, value -> config.spotFarmBreaksEnabled = value })
+			intSlider(
+				"Break Interval Min", 1, SpotFarmOptions.MAX_BREAK_EVERY_MINUTES, 1,
+				{ it.spotFarmBreakEveryMinMinutes.coerceIn(1, SpotFarmOptions.MAX_BREAK_EVERY_MINUTES) },
+				{ config, value ->
+					config.spotFarmBreakEveryMinMinutes = value
+					if (config.spotFarmBreakEveryMaxMinutes < value) config.spotFarmBreakEveryMaxMinutes = value
+				},
+				{ minutes -> "$minutes min" },
+				enabledWhen = spotFarmBreaks,
+			)
+			intSlider(
+				"Break Interval Max", 1, SpotFarmOptions.MAX_BREAK_EVERY_MINUTES, 1,
+				{ it.spotFarmBreakEveryMaxMinutes.coerceIn(1, SpotFarmOptions.MAX_BREAK_EVERY_MINUTES) },
+				{ config, value ->
+					config.spotFarmBreakEveryMaxMinutes = value
+					if (config.spotFarmBreakEveryMinMinutes > value) config.spotFarmBreakEveryMinMinutes = value
+				},
+				{ minutes -> "$minutes min" },
+				enabledWhen = spotFarmBreaks,
+			)
+			intSlider(
+				"Break Length Min", 1, SpotFarmOptions.MAX_BREAK_SECONDS, SPOT_FARM_STEP,
+				{ it.spotFarmBreakMinSeconds.coerceIn(1, SpotFarmOptions.MAX_BREAK_SECONDS) },
+				{ config, value ->
+					config.spotFarmBreakMinSeconds = value
+					if (config.spotFarmBreakMaxSeconds < value) config.spotFarmBreakMaxSeconds = value
+				},
+				{ seconds -> "$seconds s" },
+				enabledWhen = spotFarmBreaks,
+			)
+			intSlider(
+				"Break Length Max", 1, SpotFarmOptions.MAX_BREAK_SECONDS, SPOT_FARM_STEP,
+				{ it.spotFarmBreakMaxSeconds.coerceIn(1, SpotFarmOptions.MAX_BREAK_SECONDS) },
+				{ config, value ->
+					config.spotFarmBreakMaxSeconds = value
+					if (config.spotFarmBreakMinSeconds > value) config.spotFarmBreakMinSeconds = value
+				},
+				{ seconds -> "$seconds s" },
+				enabledWhen = spotFarmBreaks,
+			)
+		}
+		group("Safety") {
+			intSlider(
+				"Max Runtime", 0, SpotFarmOptions.MAX_RUNTIME_MINUTES, SPOT_FARM_STEP,
+				{ it.spotFarmMaxRuntimeMinutes.coerceIn(0, SpotFarmOptions.MAX_RUNTIME_MINUTES) }, { config, value -> config.spotFarmMaxRuntimeMinutes = value },
+				{ minutes -> if (minutes == 0) "Off" else "$minutes min" },
+			)
+			intSlider(
+				"Kill Limit", 0, SpotFarmOptions.MAX_KILL_LIMIT, SPOT_FARM_KILL_LIMIT_STEP,
+				{ it.spotFarmKillLimit.coerceIn(0, SpotFarmOptions.MAX_KILL_LIMIT) }, { config, value -> config.spotFarmKillLimit = value },
+				{ kills -> if (kills == 0) "Off" else "$kills kills" },
+			)
+			toggle("Lobby Hop When Crowded", { it.spotFarmLobbyHop }, { config, value -> config.spotFarmLobbyHop = value })
+			intSlider(
+				"Crowd Size", 1, SpotFarmOptions.MAX_CROWD_PLAYERS, 1,
+				{ it.spotFarmCrowdPlayers.coerceIn(1, SpotFarmOptions.MAX_CROWD_PLAYERS) }, { config, value -> config.spotFarmCrowdPlayers = value },
+				{ players -> if (players == 1) "1 player" else "$players players" },
+				enabledWhen = spotFarmLobbyHop,
+			)
+			intSlider(
+				"Crowd Time", 1, SpotFarmOptions.MAX_CROWD_MINUTES, 1,
+				{ it.spotFarmCrowdMinutes.coerceIn(1, SpotFarmOptions.MAX_CROWD_MINUTES) }, { config, value -> config.spotFarmCrowdMinutes = value },
+				{ minutes -> "$minutes min" },
+				enabledWhen = spotFarmLobbyHop,
+			)
+			toggle("Stop on Nearby Player", { it.spotFarmPlayerNearbyStop }, { config, value -> config.spotFarmPlayerNearbyStop = value })
+			intSlider(
+				"Nearby For", SpotFarmOptions.MIN_PLAYER_NEARBY_SECONDS, SpotFarmOptions.MAX_PLAYER_NEARBY_SECONDS, SPOT_FARM_STEP,
+				{ it.spotFarmPlayerNearbySeconds.coerceIn(SpotFarmOptions.MIN_PLAYER_NEARBY_SECONDS, SpotFarmOptions.MAX_PLAYER_NEARBY_SECONDS) },
+				{ config, value -> config.spotFarmPlayerNearbySeconds = value },
+				{ seconds -> "$seconds s" },
+				enabledWhen = spotFarmNearbyStop,
+			)
+			toggle("Failsafe Alert", { it.spotFarmFailsafeAlertEnabled }, { config, value -> config.spotFarmFailsafeAlertEnabled = value })
+			sound(
+				"Alert Sound",
+				{ it.spotFarmFailsafeAlertSoundId }, { config, value -> config.spotFarmFailsafeAlertSoundId = value },
+				{ it.spotFarmFailsafeAlertSoundVolume }, { config, value -> config.spotFarmFailsafeAlertSoundVolume = value },
+				{ it.spotFarmFailsafeAlertSoundPitch }, { config, value -> config.spotFarmFailsafeAlertSoundPitch = value },
+				enabledWhen = spotFarmFailsafeAlert,
+			)
+			button("Play Sound", enabledWhen = spotFarmFailsafeAlert) { context ->
+				val config = context.config
+				XclipsenSoundPickerRenderer.preview(config.spotFarmFailsafeAlertSoundId, config.spotFarmFailsafeAlertSoundVolume, config.spotFarmFailsafeAlertSoundPitch)
+			}
+		}
+		// The same clamping as the config manager's: ranges, the ordered min/max pairs, rules, spots and the sound id.
+		normalize(SpotFarmOptions::normalize)
 	}
 
 	private val fireFreeze = moduleSettings(ConfigSection.FIRE_FREEZE) {
@@ -211,5 +417,5 @@ internal object SkyBlockSettings {
 		}
 	}
 
-	val modules: List<ModuleSettings> = listOf(auctionHouse, slayer, dailies, chimeraDrop, fireFreeze, experiments)
+	val modules: List<ModuleSettings> = listOf(auctionHouse, slayer, spotFarming, dailies, chimeraDrop, fireFreeze, experiments)
 }

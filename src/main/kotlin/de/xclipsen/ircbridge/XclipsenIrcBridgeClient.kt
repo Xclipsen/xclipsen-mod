@@ -18,6 +18,7 @@ import de.xclipsen.ircbridge.freecam.FreecamBoxPicker
 import de.xclipsen.ircbridge.spotfarm.SpotFarmBot
 import de.xclipsen.ircbridge.spotfarm.SpotFarmCommands
 import de.xclipsen.ircbridge.spotfarm.SpotFarmRenderer
+import de.xclipsen.ircbridge.spotfarm.SpotFarmScreen
 import de.xclipsen.ircbridge.minigame.client.MinigameCommands
 import de.xclipsen.ircbridge.minigame.client.MinigameController
 import de.xclipsen.ircbridge.minigame.client.MinigameProgress
@@ -1448,6 +1449,15 @@ class XclipsenIrcBridgeClient : ClientModInitializer {
 	private fun openEspScreen(client: Minecraft?, parent: Screen?) {
 		if (client == null) return
 		client.execute { client.gui.setScreen(CustomEspScreen(parent, this)) }
+	}
+
+	fun openSpotFarmEditorScreen(parent: Screen?) {
+		openSpotFarmScreen(Minecraft.getInstance(), parent)
+	}
+
+	private fun openSpotFarmScreen(client: Minecraft?, parent: Screen?) {
+		if (client == null) return
+		client.execute { client.gui.setScreen(SpotFarmScreen(parent, this)) }
 	}
 
 	fun openWaypointEditorScreen(parent: Screen?) {

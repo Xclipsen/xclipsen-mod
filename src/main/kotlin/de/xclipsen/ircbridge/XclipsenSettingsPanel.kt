@@ -292,10 +292,12 @@ internal class XclipsenSettingsPanel(private val font: Font, private val host: H
 			}
 			is SliderSetting -> {
 				val value = setting.get(config)
-				if (value != row.cachedValue || row.cachedKey !== setting) {
+				val formatKey = setting.formatKey(config)
+				if (value != row.cachedValue || row.cachedStamp != formatKey || row.cachedKey !== setting) {
 					row.cachedValue = value
+					row.cachedStamp = formatKey
 					row.cachedKey = setting
-					val valueText = setting.format(value)
+					val valueText = setting.valueText(config, value)
 					val labelText = XclipsenNebulaChrome.trim(font, setting.label, labelWidth - font.width(valueText) - 6)
 					row.cachedText = valueText
 					rowLabels[row] = labelText

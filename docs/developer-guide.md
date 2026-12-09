@@ -227,7 +227,7 @@ Builders on `SettingGroupBuilder` (all take `description`, `visibleWhen`, `enabl
 | Builder | Use | Notes |
 |---|---|---|
 | `toggle` | on/off | |
-| `slider` / `intSlider` | stepped number | `format` is cached per value |
+| `slider` / `intSlider` | stepped number | `format` is cached per value; `slider(…, formatKey, formatIn)` for a label that also names another option (Spot Farming's Attack Range shows the melee cap of a left click) |
 | `color` | `#RRGGBB` | always the shared colour picker |
 | `sound` | id + volume + pitch | shared sound picker; id normalised automatically |
 | `dropdown` | a few fixed options | `onChange` for values outside `BridgeConfig` (`LoaderBridge.setChannel`) |
