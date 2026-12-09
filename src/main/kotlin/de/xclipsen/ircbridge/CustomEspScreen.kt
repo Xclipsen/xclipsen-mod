@@ -2,7 +2,6 @@ package de.xclipsen.ircbridge
 
 import com.google.gson.Gson
 import com.mojang.blaze3d.platform.InputConstants
-import de.xclipsen.ircbridge.XclipsenConfigScreen.ConfigSection
 import de.xclipsen.ircbridge.settings.SettingsForm
 import de.xclipsen.ircbridge.settings.TextSetting
 import de.xclipsen.ircbridge.settings.settingsForm

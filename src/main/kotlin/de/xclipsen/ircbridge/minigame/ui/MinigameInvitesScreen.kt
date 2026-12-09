@@ -1,6 +1,6 @@
 package de.xclipsen.ircbridge.minigame.ui
 
-import de.xclipsen.ircbridge.XclipsenConfigScreen.ConfigSection
+import de.xclipsen.ircbridge.ConfigSection
 import de.xclipsen.ircbridge.XclipsenMotion
 import de.xclipsen.ircbridge.XclipsenNebulaChrome
 import de.xclipsen.ircbridge.XclipsenNebulaList

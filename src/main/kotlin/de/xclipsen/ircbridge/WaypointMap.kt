@@ -1167,7 +1167,7 @@ internal class WaypointMapView(private val host: Host) {
 			x = (mouseX + 10).coerceAtMost(area.right - width).coerceAtLeast(area.left)
 			y = (mouseY - height - 4).let { if (it < area.top) mouseY + 12 else it }.coerceAtMost(area.bottom - height)
 		}
-		XclipsenPopupFrame.draw(context, XclipsenPickerBounds(x, y, x + width, y + height), XclipsenPopupStyle.NEBULA)
+		XclipsenPopupFrame.draw(context, XclipsenPickerBounds(x, y, x + width, y + height))
 		for (index in lines.indices) {
 			context.text(font, lines[index], x + 4, y + 4 + index * (font.lineHeight + 1), if (index == 0) XclipsenUiTokens.NEBULA_TEXT_PRIMARY else XclipsenUiTokens.NEBULA_TEXT_MUTED, false)
 		}

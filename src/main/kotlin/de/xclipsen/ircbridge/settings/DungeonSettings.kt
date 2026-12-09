@@ -1,9 +1,9 @@
 package de.xclipsen.ircbridge.settings
 
 import de.xclipsen.ircbridge.BridgeConfig
+import de.xclipsen.ircbridge.ConfigSection
 import de.xclipsen.ircbridge.DungeonAutoKickFeature
 import de.xclipsen.ircbridge.MortDoorBarrierFeature
-import de.xclipsen.ircbridge.XclipsenConfigScreen.ConfigSection
 
 /** Settings of the Dungeon category modules migrated to the declarative model. */
 internal object DungeonSettings {

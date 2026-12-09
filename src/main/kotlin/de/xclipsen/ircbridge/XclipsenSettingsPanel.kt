@@ -296,7 +296,7 @@ internal class XclipsenSettingsPanel(private val font: Font, private val host: H
 					row.cachedValue = value
 					row.cachedKey = setting
 					val valueText = setting.format(value)
-					val labelText = XclipsenControlRenderer.trimToWidth(font, setting.label, labelWidth - font.width(valueText) - 6)
+					val labelText = XclipsenNebulaChrome.trim(font, setting.label, labelWidth - font.width(valueText) - 6)
 					row.cachedText = valueText
 					rowLabels[row] = labelText
 				}
@@ -314,8 +314,8 @@ internal class XclipsenSettingsPanel(private val font: Font, private val host: H
 				if (row.cachedKey != id) {
 					row.cachedKey = id
 					row.cachedText = SoundCatalog.displayName(id)
-					rowLabels[row] = XclipsenControlRenderer.trimToWidth(font, setting.label, labelWidth / 2)
-					row.cachedText = XclipsenControlRenderer.trimToWidth(font, row.cachedText, labelWidth - font.width(rowLabels[row].orEmpty()) - 6)
+					rowLabels[row] = XclipsenNebulaChrome.trim(font, setting.label, labelWidth / 2)
+					row.cachedText = XclipsenNebulaChrome.trim(font, row.cachedText, labelWidth - font.width(rowLabels[row].orEmpty()) - 6)
 				}
 				context.text(font, rowLabels[row] ?: setting.label, labelX, textY, labelColor, false)
 				context.text(font, row.cachedText, valueRight - font.width(row.cachedText), textY, valueColor, false)
@@ -324,8 +324,8 @@ internal class XclipsenSettingsPanel(private val font: Font, private val host: H
 				val value = currentOptionLabel(setting)
 				if (row.cachedKey != value) {
 					row.cachedKey = value
-					rowLabels[row] = XclipsenControlRenderer.trimToWidth(font, setting.label, labelWidth / 2)
-					row.cachedText = XclipsenControlRenderer.trimToWidth(font, value, labelWidth - font.width(rowLabels[row].orEmpty()) - 6)
+					rowLabels[row] = XclipsenNebulaChrome.trim(font, setting.label, labelWidth / 2)
+					row.cachedText = XclipsenNebulaChrome.trim(font, value, labelWidth - font.width(rowLabels[row].orEmpty()) - 6)
 				}
 				context.text(font, rowLabels[row] ?: setting.label, labelX, textY, labelColor, false)
 				context.text(font, row.cachedText, valueRight - font.width(row.cachedText), textY, valueColor, false)
@@ -336,8 +336,8 @@ internal class XclipsenSettingsPanel(private val font: Font, private val host: H
 				val key = value ?: NO_VALUE
 				if (row.cachedKey != key) {
 					row.cachedKey = key
-					rowLabels[row] = XclipsenControlRenderer.trimToWidth(font, setting.label, labelWidth / 2)
-					row.cachedText = XclipsenControlRenderer.trimToWidth(font, searchListLabel(setting, value), labelWidth - font.width(rowLabels[row].orEmpty()) - 6)
+					rowLabels[row] = XclipsenNebulaChrome.trim(font, setting.label, labelWidth / 2)
+					row.cachedText = XclipsenNebulaChrome.trim(font, searchListLabel(setting, value), labelWidth - font.width(rowLabels[row].orEmpty()) - 6)
 				}
 				context.text(font, rowLabels[row] ?: setting.label, labelX, textY, labelColor, false)
 				context.text(font, row.cachedText, valueRight - font.width(row.cachedText), textY, valueColor, false)
@@ -373,7 +373,7 @@ internal class XclipsenSettingsPanel(private val font: Font, private val host: H
 				val source = if (armed) setting.confirmLabel ?: setting.label else setting.label
 				if (row.cachedKey !== source) {
 					row.cachedKey = source
-					row.cachedText = XclipsenControlRenderer.trimToWidth(font, source, labelWidth)
+					row.cachedText = XclipsenNebulaChrome.trim(font, source, labelWidth)
 				}
 				val text = row.cachedText
 				val color = when {
@@ -388,8 +388,8 @@ internal class XclipsenSettingsPanel(private val font: Font, private val host: H
 				if (row.cachedStamp != stamp || row.cachedKey !== setting) {
 					row.cachedStamp = stamp
 					row.cachedKey = setting
-					rowLabels[row] = XclipsenControlRenderer.trimToWidth(font, setting.label, labelWidth / 2)
-					row.cachedText = XclipsenControlRenderer.trimToWidth(font, setting.valueText(config), labelWidth - font.width(rowLabels[row].orEmpty()) - 6)
+					rowLabels[row] = XclipsenNebulaChrome.trim(font, setting.label, labelWidth / 2)
+					row.cachedText = XclipsenNebulaChrome.trim(font, setting.valueText(config), labelWidth - font.width(rowLabels[row].orEmpty()) - 6)
 				}
 				val selectedValue = enabled && setting.selected(config)
 				context.text(font, rowLabels[row] ?: setting.label, labelX, textY, labelColor, false)
@@ -404,7 +404,7 @@ internal class XclipsenSettingsPanel(private val font: Font, private val host: H
 		val text = setting.text(config) ?: return
 		if (row.cachedKey !== text) {
 			row.cachedKey = text
-			row.cachedText = XclipsenControlRenderer.trimToWidth(font, text, right - left - ROW_PAD * 2)
+			row.cachedText = XclipsenNebulaChrome.trim(font, text, right - left - ROW_PAD * 2)
 		}
 		val color = if (setting.error(config)) XclipsenUiTokens.NEBULA_DANGER else XclipsenUiTokens.NEBULA_TEXT_MUTED
 		context.text(font, row.cachedText, left + ROW_PAD, top + 1, color, false)
@@ -431,8 +431,8 @@ internal class XclipsenSettingsPanel(private val font: Font, private val host: H
 		if (row.cachedStamp != hintKey || row.cachedKey !== setting) {
 			row.cachedStamp = hintKey
 			row.cachedKey = setting
-			rowLabels[row] = XclipsenControlRenderer.trimToWidth(font, setting.label, (width - ROW_PAD * 2) / 2)
-			row.cachedText = XclipsenControlRenderer.trimToWidth(font, setting.hint(config), width - ROW_PAD * 2 - font.width(rowLabels[row].orEmpty()) - 6)
+			rowLabels[row] = XclipsenNebulaChrome.trim(font, setting.label, (width - ROW_PAD * 2) / 2)
+			row.cachedText = XclipsenNebulaChrome.trim(font, setting.hint(config), width - ROW_PAD * 2 - font.width(rowLabels[row].orEmpty()) - 6)
 		}
 		context.text(font, rowLabels[row] ?: setting.label, labelX, top + 3, labelColor, false)
 		context.text(font, row.cachedText, right - ROW_PAD - font.width(row.cachedText), top + 3, valueColor, false)
@@ -463,10 +463,10 @@ internal class XclipsenSettingsPanel(private val font: Font, private val host: H
 
 	/** Draws the open popup; call after `nextStratum`, so it covers everything else. */
 	fun drawPopups(context: GuiGraphicsExtractor, mouseX: Int, mouseY: Int, delta: Float) {
-		colorRow?.let { row -> colorPopup?.draw(context, font, popupBounds(row, COLOR_POPUP_WIDTH, COLOR_POPUP_HEIGHT), XclipsenPopupStyle.NEBULA) }
+		colorRow?.let { row -> colorPopup?.draw(context, font, popupBounds(row, COLOR_POPUP_WIDTH, COLOR_POPUP_HEIGHT)) }
 		soundRow?.let { row -> soundPopup.draw(context, popupBounds(row, SOUND_POPUP_WIDTH, XclipsenSearchListPopup.PREFERRED_HEIGHT), mouseX, mouseY, delta) }
 		listRow?.let { row -> listPopup.draw(context, popupBounds(row, SOUND_POPUP_WIDTH, XclipsenSearchListPopup.PREFERRED_HEIGHT), mouseX, mouseY, delta) }
-		dropdownRow?.let { row -> dropdownPopup?.draw(context, font, rowBounds(row), viewport, mouseX, mouseY, XclipsenPopupStyle.NEBULA) }
+		dropdownRow?.let { row -> dropdownPopup?.draw(context, font, rowBounds(row), viewport, mouseX, mouseY) }
 	}
 
 	/** The tooltip of a hovered row (its setting's description), cached per setting; null for anything else. */
@@ -1029,7 +1029,7 @@ internal class XclipsenSettingsPanel(private val font: Font, private val host: H
 
 	/** The row label trimmed to [maxWidth], cached on the row for the first width it is drawn at. */
 	private fun label(row: SettingsRow, text: String, maxWidth: Int): String =
-		rowLabels.getOrPut(row) { XclipsenControlRenderer.trimToWidth(font, text, maxWidth) }
+		rowLabels.getOrPut(row) { XclipsenNebulaChrome.trim(font, text, maxWidth) }
 
 	private fun captionText(row: SettingsRow, caption: String): String =
 		rowLabels.getOrPut(row) { caption.uppercase(Locale.ROOT) }

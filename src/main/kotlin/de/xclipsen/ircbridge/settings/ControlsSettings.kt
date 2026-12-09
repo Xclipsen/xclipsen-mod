@@ -1,6 +1,6 @@
 package de.xclipsen.ircbridge.settings
 
-import de.xclipsen.ircbridge.XclipsenConfigScreen.ConfigSection
+import de.xclipsen.ircbridge.ConfigSection
 
 /** Settings of the Controls category modules. */
 internal object ControlsSettings {

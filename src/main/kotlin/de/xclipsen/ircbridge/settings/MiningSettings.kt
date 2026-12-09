@@ -1,8 +1,8 @@
 package de.xclipsen.ircbridge.settings
 
+import de.xclipsen.ircbridge.ConfigSection
 import de.xclipsen.ircbridge.MineshaftAutoWarpFeature
 import de.xclipsen.ircbridge.PickaxeAbilityCooldownFeature
-import de.xclipsen.ircbridge.XclipsenConfigScreen.ConfigSection
 
 /** Settings of the Mining category modules migrated to the declarative model. */
 internal object MiningSettings {

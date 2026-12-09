@@ -1,7 +1,7 @@
 package de.xclipsen.ircbridge.settings
 
+import de.xclipsen.ircbridge.ConfigSection
 import de.xclipsen.ircbridge.SafariEspMode
-import de.xclipsen.ircbridge.XclipsenConfigScreen.ConfigSection
 
 /** Settings of the Safari category modules migrated to the declarative model. */
 internal object SafariSettings {

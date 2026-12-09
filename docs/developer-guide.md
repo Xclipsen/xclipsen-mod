@@ -88,9 +88,9 @@ its name to `ACCOUNT_FIELDS` in `BridgeConfigManager.kt`. Today that set holds `
 | Features | `ircbridge/*Feature.kt`: one Kotlin `object` per feature, plus helpers (`*Tracker`, `*Detector`, `*Catalog`) |
 | Settings model | `ircbridge/settings/`: `SettingsModel.kt` (kinds + DSL), `SettingsLayout.kt`, `SettingsSearchIndex.kt`, `ModuleSettingsRegistry.kt`, one `<Category>Settings.kt` per category |
 | Config | `BackendModels.kt` (`BridgeConfig` and nested models), `BridgeConfigManager.kt` (load, merge, normalise, migrate, save) |
-| Module list | `XclipsenConfigScreen.ConfigSection` (enum inside the classic screen file, which is otherwise dead code until phase 6 of `docs/nebula-ui-plan.md`) |
+| Module list | `ConfigSection.kt` (enum `ConfigSection`) |
 | ClickGUI | `XclipsenNebulaScreen.kt` (opened by `/xclipsen`) |
-| UI building blocks | `XclipsenUiTokens`, `XclipsenShapes`, `XclipsenIcons`, `XclipsenMotion`, `XclipsenWidgets` (`XclipsenNebulaControls`, `XclipsenControlRenderer`), `XclipsenPickerWidgets` (popups), `XclipsenNebulaBackdrop`, `ClientColor`, `SoundCatalog` |
+| UI building blocks | `XclipsenUiTokens`, `XclipsenShapes`, `XclipsenIcons`, `XclipsenMotion`, `XclipsenWidgets` (`XclipsenNebulaControls`), `XclipsenPickerWidgets` (popups), `XclipsenNebulaBackdrop`, `ClientColor`, `SoundCatalog` |
 | HUD | `XclipsenHudElement.kt`, `XclipsenHudManager.kt`, `XclipsenHudEditorScreen.kt` |
 | World rendering | `XclipsenWorldRenderUtils`, `XclipsenGeometryBuffers` |
 | Network | `ClientBackendBridgeService.kt` (mod backend + IRC bridge), `ModBackendSessionLogin.kt`, `minigame/client/MinigameNetwork.kt` |
@@ -181,11 +181,11 @@ value.uiAccentColor = normalizedHexColor(value.uiAccentColor, XclipsenUiTokens.D
   `backupBeforeMigration` (atomic, backup under `config/Xclipsen/backups/`).
 - **Working copy.** Screens edit `mod.config().copy()` and save it with `mod.saveAndApplyConfig(copy)`. If your feature
   changes a field **at runtime** (progress, counters), an open ClickGUI would overwrite it on close. Add it to
-  `XclipsenConfigScreen.adoptLiveRuntimeState` (or give the feature an `adoptLiveState(target)` like `DailiesFeature`).
+  `adoptLiveRuntimeState` in `ConfigRuntimeState.kt` (or give the feature an `adoptLiveState(target)` like `DailiesFeature`).
 - Colours: canonical `#RRGGBB` through `ClientColor.normalize`. Sounds: id/volume/pitch triple, limits `0.0..2.0` /
   `0.1..2.0`.
 
-### 2.4 `ConfigSection` entry (`XclipsenConfigScreen.kt`, enum `ConfigSection`)
+### 2.4 `ConfigSection` entry (`ConfigSection.kt`)
 
 ```kotlin
 CORPSE_ESP("Corpse ESP", "Highlights Glacite Mineshaft corpses by armor-stand helmet ID.", ConfigCategory.MINING,
@@ -195,8 +195,6 @@ CORPSE_ESP("Corpse ESP", "Highlights Glacite Mineshaft corpses by armor-stand he
 - `label` must be unique. `description` is searchable and shown as the 2-line card text, so write it for players.
 - Without `enabledGetter`/`enabledSetter` the module has no switch (`INTERFACE`, `STATUS`).
 - `hasSettings = false`: no detail panel, and a click on the card toggles it (`ITEM_UPDATE_FIX`, `GUI_SCANNER`).
-- Transitional: the dead classic screen still has an exhaustive `when (section)` in its settings drawing. Add the new
-  constant to its `-> Unit` branch until phase 6 deletes the file (the compiler points you there).
 
 ### 2.5 Declare the settings (`settings/<Category>Settings.kt`)
 
@@ -363,12 +361,12 @@ executor.execute {
   `XclipsenUiTokens.accentPalette(config.uiAccentColor)` (cached, safe per frame): `.accent`, `.gradientEnd`, `.hover`,
   `.focus`, `.selectedSurface`, `.selectedBorder`. Never hard-code `#8B5CF6`. No raw ARGB neutrals; a feature accent
   is a named, commented constant.
-- **Sizes:** `SPACING_XS..XL`, `RADIUS_WINDOW/CARD/CONTROL/PILL`, `CONTROL_HEIGHT`.
+- **Sizes:** `SPACING_XS..XL`, `RADIUS_WINDOW/CARD/CONTROL/PILL`.
 - **Shapes:** `XclipsenShapes.roundedRect`, `roundedRectGradient`, `roundedFrame`, `disc`, `ring`, `line`,
   `radialGlow` (allocation-free). Backdrop: `XclipsenNebulaBackdrop.draw(context, width, height, accent)`.
 - **Controls:** `XclipsenNebulaControls.drawSwitch/drawSlider/drawSwatch/drawCell/drawCheckbox/drawFocus`. Popups in
   `XclipsenPickerWidgets` (`XclipsenColorPickerPopup`, `XclipsenSoundPickerPopup`, `XclipsenDropdownPopup`,
-  `XclipsenSearchListPopup`) with `XclipsenPopupStyle.NEBULA`. Text fitting: `XclipsenControlRenderer.trimToWidth`.
+  `XclipsenSearchListPopup`) framed by `XclipsenPopupFrame`. Text fitting: `XclipsenNebulaChrome.trim`.
 - **Icons:** `XclipsenIcons.draw(graphics, XclipsenIcon.MINING, x, y, tint)`. These are 9×9 masks in
   `assets/xclipsen/textures/gui/nebula_icons.png`, in enum order. A new icon is a new enum entry plus its mask in the
   atlas. No emojis or Unicode glyphs as icons.
@@ -512,7 +510,7 @@ item copies, world or entity scans.
 - [ ] Every new `BridgeConfig` field: default, `copy()` (deep), `BridgeConfigManager.normalized()`, shared or
       `ACCOUNT_FIELDS`, `adoptLiveRuntimeState` if changed at runtime, migration + backup if renamed.
 - [ ] `ConfigSection`: unique label, player-facing searchable description, category, enabled getter/setter,
-      `hasSettings`; classic-screen `when` branch (until phase 6).
+      `hasSettings`.
 - [ ] Settings declared in `settings/<Category>Settings.kt`, in its `modules` list; only changeable options;
       `normalize { }` where needed.
 - [ ] HUD element: stable id, `isEnabled`/`shouldDraw`, sample data, plain text with shadow, in `XclipsenHudManager.elements`.
@@ -530,5 +528,3 @@ item copies, world or entity scans.
 
 - Most features own an unbounded `Executors.newSingleThreadExecutor`. There is no shared bounded executor yet; use the
   bounded pattern from §5 for new code.
-- `adoptLiveRuntimeState` and `ConfigSection` still live in the classic `XclipsenConfigScreen.kt`. They will move
-  when phase 6 of `docs/nebula-ui-plan.md` deletes it; update the paths here then.

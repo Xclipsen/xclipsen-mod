@@ -1,10 +1,10 @@
 package de.xclipsen.ircbridge.settings
 
 import de.xclipsen.ircbridge.ChimeraBookDropEffectsFeature
+import de.xclipsen.ircbridge.ConfigSection
 import de.xclipsen.ircbridge.DailiesCatalog
 import de.xclipsen.ircbridge.FireFreezeFeature
 import de.xclipsen.ircbridge.SlayerFeature
-import de.xclipsen.ircbridge.XclipsenConfigScreen.ConfigSection
 import de.xclipsen.ircbridge.XclipsenSoundPickerRenderer
 import net.minecraft.client.Minecraft
 

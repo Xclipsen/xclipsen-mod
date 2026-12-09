@@ -1,7 +1,6 @@
 package de.xclipsen.ircbridge
 
 import com.mojang.blaze3d.platform.InputConstants
-import de.xclipsen.ircbridge.XclipsenConfigScreen.ConfigSection
 import de.xclipsen.ircbridge.settings.KeybindSetting
 import de.xclipsen.ircbridge.settings.SettingsForm
 import de.xclipsen.ircbridge.settings.TextSetting

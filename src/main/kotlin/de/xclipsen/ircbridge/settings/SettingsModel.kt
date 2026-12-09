@@ -2,8 +2,8 @@ package de.xclipsen.ircbridge.settings
 
 import com.mojang.blaze3d.platform.InputConstants
 import de.xclipsen.ircbridge.BridgeConfig
+import de.xclipsen.ircbridge.ConfigSection
 import de.xclipsen.ircbridge.SoundCatalog
-import de.xclipsen.ircbridge.XclipsenConfigScreen.ConfigSection
 import de.xclipsen.ircbridge.XclipsenIrcBridgeClient
 import net.minecraft.client.gui.screens.Screen
 import java.util.Locale

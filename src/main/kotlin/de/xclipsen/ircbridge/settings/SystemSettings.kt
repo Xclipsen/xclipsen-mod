@@ -1,9 +1,9 @@
 package de.xclipsen.ircbridge.settings
 
 import de.xclipsen.ircbridge.ClientColor
+import de.xclipsen.ircbridge.ConfigSection
 import de.xclipsen.ircbridge.LoaderBridge
 import de.xclipsen.ircbridge.ModUpdateChecker
-import de.xclipsen.ircbridge.XclipsenConfigScreen.ConfigSection
 import de.xclipsen.ircbridge.XclipsenUiTokens
 
 /**

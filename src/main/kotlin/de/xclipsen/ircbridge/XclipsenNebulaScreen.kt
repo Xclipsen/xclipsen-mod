@@ -1,7 +1,6 @@
 package de.xclipsen.ircbridge
 
 import com.mojang.blaze3d.platform.InputConstants
-import de.xclipsen.ircbridge.XclipsenConfigScreen.ConfigSection
 import de.xclipsen.ircbridge.settings.ModuleSettings
 import de.xclipsen.ircbridge.settings.ModuleSettingsRegistry
 import de.xclipsen.ircbridge.settings.SettingsActionContext
@@ -599,13 +598,13 @@ class XclipsenNebulaScreen(
 	}
 
 	private fun setStatus(message: String, error: Boolean) {
-		statusText = XclipsenControlRenderer.trimToWidth(font, message, (winRight - detailRectLeft() - PAD * 2).coerceAtLeast(0))
+		statusText = XclipsenNebulaChrome.trim(font, message, (winRight - detailRectLeft() - PAD * 2).coerceAtLeast(0))
 		statusError = error
 	}
 
 	/** Normalizes every migrated module, adopts live runtime state and saves; on success the copy is detached again. */
 	private fun saveWorkingCopy(failure: String?): Boolean {
-		XclipsenConfigScreen.adoptLiveRuntimeState(workingCopy)
+		adoptLiveRuntimeState(workingCopy)
 		for (section in ConfigSection.entries) ModuleSettingsRegistry.of(section)?.normalize(workingCopy)
 		return try {
 			mod.saveAndApplyConfig(workingCopy)
@@ -668,9 +667,9 @@ class XclipsenNebulaScreen(
 		headerFor = section
 		headerLeft = left
 		val titleWidth = winRight - PAD - left - PAD - (if (section.toggleable) XclipsenNebulaControls.SWITCH_WIDTH + 6 else 0)
-		detailTitle = XclipsenControlRenderer.trimToWidth(font, section.label, titleWidth)
+		detailTitle = XclipsenNebulaChrome.trim(font, section.label, titleWidth)
 		val crumbWidth = winRight - PAD - left - PAD - (if (compact) XclipsenNebulaChrome.BACK_WIDTH else 0)
-		breadcrumb = XclipsenControlRenderer.trimToWidth(font, "${section.category.label} › ${section.label}", crumbWidth)
+		breadcrumb = XclipsenNebulaChrome.trim(font, "${section.category.label} › ${section.label}", crumbWidth)
 	}
 
 	private fun categoriesTop(): Int = winTop + PAD + BRAND_HEIGHT
@@ -744,11 +743,11 @@ class XclipsenNebulaScreen(
 	private fun buildCard(section: ConfigSection, match: SettingsSearchIndex.Match<ConfigSection>?, x: Int, y: Int, width: Int): CardSlot {
 		val textWidth = width - CARD_PAD * 2
 		val nameWidth = textWidth - if (section.toggleable) XclipsenNebulaControls.SWITCH_WIDTH + 6 else 0
-		val name = XclipsenControlRenderer.trimToWidth(font, section.label, nameWidth)
+		val name = XclipsenNebulaChrome.trim(font, section.label, nameWidth)
 		val lines = font.splitIgnoringLanguage(Component.literal(section.description), textWidth.coerceAtLeast(1))
 		val line1 = lines.getOrNull(0)?.string.orEmpty()
 		val line2 = when {
-			lines.size > 2 -> XclipsenControlRenderer.trimToWidth(font, lines[1].string + " " + lines[2].string, textWidth)
+			lines.size > 2 -> XclipsenNebulaChrome.trim(font, lines[1].string + " " + lines[2].string, textWidth)
 			else -> lines.getOrNull(1)?.string.orEmpty()
 		}
 		val matchLines = ArrayList<MatchLine>()
@@ -757,7 +756,7 @@ class XclipsenNebulaScreen(
 			height += 2
 			val shown = match.settings.take(MAX_MATCH_LINES)
 			for (entry in shown) {
-				matchLines += MatchLine(section, entry, XclipsenControlRenderer.trimToWidth(font, entry.path, textWidth), height)
+				matchLines += MatchLine(section, entry, XclipsenNebulaChrome.trim(font, entry.path, textWidth), height)
 				height += MATCH_LINE_HEIGHT
 			}
 			val more = match.settings.size - shown.size

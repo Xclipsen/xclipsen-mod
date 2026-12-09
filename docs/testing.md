@@ -80,13 +80,14 @@ The same settings work as system properties when the run is started from an IDE
 ### Registering a screen
 
 Targets come from `ScreenshotProvider`s listed under the `xclipsen-screenshots` entrypoint in
-`src/gametest/resources/fabric.mod.json`. `CoreScreenshots` (title and `/xclipsen` settings) is the example.
-To add, say, the minigame hub, create `src/gametest/kotlin/de/xclipsen/ircbridge/gametest/MinigameScreenshots.kt`:
+`src/gametest/resources/fabric.mod.json`. `CoreScreenshots` (title and the `/xclipsen` ClickGUI) is the example.
+A provider for the minigame hub looks like this (the real `MinigameScreenshots.kt` also scripts the hub's tabs,
+every match board, the solo games and the Invites screen):
 
 ```kotlin
 object MinigameScreenshots : ScreenshotProvider {
 	override fun registerScreenshots(screens: ScreenshotScreens) {
-		screens.register("hub", "Minigame hub") { MinigameHubScreen(parent = null) }
+		screens.register("hub", "Minigame hub") { MinigameHubScreen(null, MinigameFixtures.controller(), null) }
 		screens.register(
 			name = "hub-tictactoe",
 			description = "Hub after picking Tic-Tac-Toe",
@@ -95,7 +96,7 @@ object MinigameScreenshots : ScreenshotProvider {
 				waitTicks(2)
 				capture("selected")     // saves hub-tictactoe-selected_gui2.png
 			},
-		) { MinigameHubScreen(parent = null) }
+		) { MinigameHubScreen(null, MinigameFixtures.controller(), null) }
 	}
 }
 ```

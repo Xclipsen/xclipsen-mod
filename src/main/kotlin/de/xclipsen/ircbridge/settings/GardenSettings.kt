@@ -2,10 +2,10 @@ package de.xclipsen.ircbridge.settings
 
 import de.xclipsen.ircbridge.AutoSetSpawnFeature
 import de.xclipsen.ircbridge.BridgeConfig
+import de.xclipsen.ircbridge.ConfigSection
 import de.xclipsen.ircbridge.FarmingKeySlot
 import de.xclipsen.ircbridge.MousematFarmingKeybinds
 import de.xclipsen.ircbridge.PestTimerFeature
-import de.xclipsen.ircbridge.XclipsenConfigScreen.ConfigSection
 
 /** Settings of the Garden category modules migrated to the declarative model. */
 internal object GardenSettings {

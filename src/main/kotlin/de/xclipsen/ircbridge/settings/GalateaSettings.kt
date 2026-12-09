@@ -1,7 +1,7 @@
 package de.xclipsen.ircbridge.settings
 
+import de.xclipsen.ircbridge.ConfigSection
 import de.xclipsen.ircbridge.HideonleafShardTracker
-import de.xclipsen.ircbridge.XclipsenConfigScreen.ConfigSection
 import de.xclipsen.ircbridge.XclipsenSoundPickerRenderer
 import de.xclipsen.ircbridge.hideonleaf.HideonleafMacroOptions
 import java.util.Locale

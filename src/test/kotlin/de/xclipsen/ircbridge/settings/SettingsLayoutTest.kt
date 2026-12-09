@@ -2,7 +2,7 @@ package de.xclipsen.ircbridge.settings
 
 import de.xclipsen.ircbridge.BridgeConfig
 import de.xclipsen.ircbridge.ConfigCategory
-import de.xclipsen.ircbridge.XclipsenConfigScreen.ConfigSection
+import de.xclipsen.ircbridge.ConfigSection
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse

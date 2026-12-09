@@ -554,7 +554,7 @@ class BridgeConfigManager(
 		value.uiAccentColor = normalizedHexColor(value.uiAccentColor, XclipsenUiTokens.DEFAULT_ACCENT_HEX)
 		value.uiAnimationsEnabled = normalizedBoolean(value.uiAnimationsEnabled)
 		value.uiLastCategory = ConfigCategory.fromId(value.uiLastCategory)?.name.orEmpty()
-		value.uiLastSection = XclipsenConfigScreen.ConfigSection.normalizedId(value.uiLastSection)
+		value.uiLastSection = ConfigSection.normalizedId(value.uiLastSection)
 		return value
 	}
 

@@ -33,6 +33,7 @@ object XclipsenNebulaChrome {
 	const val BUTTON_MIN_WIDTH = 52
 	const val BUTTON_TEXT_PAD = 10
 	const val BUTTON_GAP = 6
+	private const val ELLIPSIS = "..."
 
 	enum class ButtonStyle {
 		/** The main action (Done, Save): accent gradient. */
@@ -185,7 +186,11 @@ object XclipsenNebulaChrome {
 	}
 
 	/** [text] trimmed with an ellipsis to [maxWidth]; call on layout changes only, never per frame. */
-	fun trim(font: Font, text: String, maxWidth: Int): String = XclipsenControlRenderer.trimToWidth(font, text, maxWidth)
+	fun trim(font: Font, text: String, maxWidth: Int): String {
+		if (maxWidth <= 0) return ""
+		if (font.width(text) <= maxWidth) return text
+		return font.plainSubstrByWidth(text, (maxWidth - font.width(ELLIPSIS)).coerceAtLeast(0)) + ELLIPSIS
+	}
 }
 
 /**
@@ -228,7 +233,7 @@ class XclipsenNebulaTabs {
 			val tabWidth = if (fits) font.width(label) + textPad * 2 else equalWidth
 			lefts[index] = x
 			rights[index] = x + tabWidth
-			labels[index] = XclipsenControlRenderer.trimToWidth(font, label, tabWidth - 4)
+			labels[index] = XclipsenNebulaChrome.trim(font, label, tabWidth - 4)
 			x += tabWidth + GAP
 		}
 	}

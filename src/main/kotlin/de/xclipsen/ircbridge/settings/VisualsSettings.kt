@@ -3,10 +3,10 @@ package de.xclipsen.ircbridge.settings
 import de.xclipsen.ircbridge.BridgeConfig
 import de.xclipsen.ircbridge.BridgeConfigManager
 import de.xclipsen.ircbridge.ClientTimeChanger
+import de.xclipsen.ircbridge.ConfigSection
 import de.xclipsen.ircbridge.CustomCrosshairFeature
 import de.xclipsen.ircbridge.MobModelCatalog
 import de.xclipsen.ircbridge.MobModelVariantCatalog
-import de.xclipsen.ircbridge.XclipsenConfigScreen.ConfigSection
 import de.xclipsen.ircbridge.XclipsenWaypointType
 import java.util.Locale
 

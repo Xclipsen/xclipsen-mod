@@ -1,7 +1,7 @@
 package de.xclipsen.ircbridge.minigame.ui
 
 import com.google.gson.JsonObject
-import de.xclipsen.ircbridge.XclipsenConfigScreen.ConfigSection
+import de.xclipsen.ircbridge.ConfigSection
 import de.xclipsen.ircbridge.XclipsenIcon
 import de.xclipsen.ircbridge.XclipsenMotion
 import de.xclipsen.ircbridge.XclipsenNebulaChrome
