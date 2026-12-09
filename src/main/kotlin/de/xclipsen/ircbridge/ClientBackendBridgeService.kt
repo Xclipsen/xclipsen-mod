@@ -270,17 +270,26 @@ class ClientBackendBridgeService(
 	 * Returns null when no backend answered with a valid price list.
 	 * Must NOT be called on the main thread — blocks until the HTTP response arrives.
 	 */
-	fun fetchSkyblockPrices(): BackendPricePayload? {
+	fun fetchSkyblockPrices(): BackendPricePayload? = fetchPricePayload("/api/skyblock/prices")
+
+	/** Bazaar prices by product id (e.g. ENCHANTMENT_BUTCHER_6), at most 100 ids; ids the Bazaar lacks are missing. */
+	fun fetchBazaarPrices(ids: Collection<String>): BackendPricePayload? {
+		val valid = ids.filter { BAZAAR_ID.matches(it) }.distinct().take(MAX_BAZAAR_IDS)
+		if (valid.isEmpty()) return BackendPricePayload()
+		return fetchPricePayload("/api/skyblock/bazaar/prices?ids=" + URLEncoder.encode(valid.joinToString(","), StandardCharsets.UTF_8))
+	}
+
+	private fun fetchPricePayload(pathAndQuery: String): BackendPricePayload? {
 		for (baseUrl in skyblockPriceBackendBaseUrls(config)) {
-			fetchSkyblockPricesFrom(baseUrl)?.let { return it }
+			fetchPricePayloadFrom(baseUrl, pathAndQuery)?.let { return it }
 			if (Thread.currentThread().isInterrupted) return null
 		}
 		return null
 	}
 
-	private fun fetchSkyblockPricesFrom(baseUrl: String): BackendPricePayload? {
+	private fun fetchPricePayloadFrom(baseUrl: String, pathAndQuery: String): BackendPricePayload? {
 		return try {
-			val request = modBackendRequestBuilder("$baseUrl/api/skyblock/prices").GET().build()
+			val request = modBackendRequestBuilder("$baseUrl$pathAndQuery").GET().build()
 			val response = httpClient.send(request, HttpResponse.BodyHandlers.ofString())
 			if (response.statusCode() != 200) {
 				logger.debug("Price fetch from {} returned HTTP {}", baseUrl, response.statusCode())
@@ -1138,6 +1147,8 @@ class ClientBackendBridgeService(
 		private const val MAX_NAME_LENGTH = 32
 		private const val MAX_BATCH_DUNGEON_PLAYERS = 45
 		private const val MAX_AUCTION_PRICE_ITEMS = 32
+		private const val MAX_BAZAAR_IDS = 100
+		private val BAZAAR_ID = Regex("[A-Z0-9_:;-]{1,80}")
 		private const val MAX_AUCTION_PRICE_RESPONSE_BYTES = 256 * 1024
 		private const val MAX_AUCTION_UNIT_PRICE = 1_000_000_000_000_000.0
 		private const val MAX_CLOCK_SKEW_MS = 5 * 60 * 1000L

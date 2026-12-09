@@ -145,6 +145,7 @@ class BridgeConfig {
 	@JvmField var autoExperimentsUseGuardianPet: Boolean = false
 	@JvmField var autoExperimentsBuyRenewals: Boolean = false
 	@JvmField var autoExperimentsRenewalCount: Int = 1
+	@JvmField var autoExperimentsProfitTrackerEnabled: Boolean = true
 	@JvmField var dungeonDoorModuleEnabled: Boolean = false
 	@JvmField var dungeonDoorEnabled: Boolean = false
 	@JvmField var dungeonDoorDebugEnabled: Boolean = false
@@ -447,6 +448,7 @@ class BridgeConfig {
 		it.autoExperimentsUseGuardianPet = autoExperimentsUseGuardianPet
 		it.autoExperimentsBuyRenewals = autoExperimentsBuyRenewals
 		it.autoExperimentsRenewalCount = autoExperimentsRenewalCount
+		it.autoExperimentsProfitTrackerEnabled = autoExperimentsProfitTrackerEnabled
 		it.dungeonDoorModuleEnabled = dungeonDoorModuleEnabled
 		it.dungeonDoorEnabled = dungeonDoorEnabled
 		it.dungeonDoorDebugEnabled = dungeonDoorDebugEnabled

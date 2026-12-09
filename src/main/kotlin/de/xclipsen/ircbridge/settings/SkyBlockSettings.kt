@@ -145,7 +145,7 @@ internal object SkyBlockSettings {
 			toggle("Avoid XP Pairs", { it.autoExperimentsAvoidXpPairs }, { config, value -> config.autoExperimentsAvoidXpPairs = value })
 			toggle("Auto Close", { it.autoExperimentsAutoClose }, { config, value -> config.autoExperimentsAutoClose = value })
 			toggle("Get Max XP", { it.autoExperimentsGetMaxXp }, { config, value -> config.autoExperimentsGetMaxXp = value })
-			// PR #37: the toggle "Profit Tracker HUD" (autoExperimentsProfitTrackerEnabled, default true) goes here, between "Get Max XP" and "Macro: Guardian Pet".
+			toggle("Profit Tracker HUD", { it.autoExperimentsProfitTrackerEnabled }, { config, value -> config.autoExperimentsProfitTrackerEnabled = value })
 		}
 		group("Macro") {
 			toggle("Macro: Guardian Pet", { it.autoExperimentsUseGuardianPet }, { config, value -> config.autoExperimentsUseGuardianPet = value })

@@ -1,6 +1,6 @@
 package de.xclipsen.ircbridge.hideonleaf
 
-import java.util.Locale
+import de.xclipsen.ircbridge.TrackerFormat
 
 /**
  * Pure parts of the Hideonleaf macro profit tracker ([HideonleafProfitTracker]): chat and action-bar parsing, the
@@ -180,30 +180,9 @@ internal object HideonleafProfitMath {
 
 	fun perKill(amount: Double, kills: Long): Double? = if (kills <= 0L) null else amount / kills
 
-	/** 412, 36.6K, 5.12M, 1.25B. */
-	fun compact(value: Double): String {
-		if (!value.isFinite()) return "?"
-		val sign = if (value < 0.0) "-" else ""
-		val abs = kotlin.math.abs(value)
-		return sign + when {
-			abs < 999.5 -> String.format(Locale.ROOT, "%.0f", abs)
-			abs < 999_950.0 -> String.format(Locale.ROOT, "%.1fK", abs / 1_000.0)
-			abs < 999_995_000.0 -> String.format(Locale.ROOT, "%.2fM", abs / 1_000_000.0)
-			else -> String.format(Locale.ROOT, "%.2fB", abs / 1_000_000_000.0)
-		}
-	}
+	fun compact(value: Double): String = TrackerFormat.compact(value)
 
-	fun count(value: Long): String = String.format(Locale.ROOT, "%,d", value)
+	fun count(value: Long): String = TrackerFormat.count(value)
 
-	/** 42s, 18m 42s, 3h 05m. */
-	fun duration(ms: Long): String {
-		val seconds = ms.coerceAtLeast(0L) / 1000L
-		val hours = seconds / 3600L
-		val minutes = (seconds % 3600L) / 60L
-		return when {
-			hours > 0L -> String.format(Locale.ROOT, "%dh %02dm", hours, minutes)
-			minutes > 0L -> String.format(Locale.ROOT, "%dm %02ds", minutes, seconds % 60L)
-			else -> "${seconds}s"
-		}
-	}
+	fun duration(ms: Long): String = TrackerFormat.duration(ms)
 }

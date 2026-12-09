@@ -1,10 +1,11 @@
 package de.xclipsen.ircbridge.hideonleaf
 
-import com.google.gson.Gson
-import com.google.gson.GsonBuilder
 import de.xclipsen.ircbridge.BridgeConfig
 import de.xclipsen.ircbridge.HideonleafShardTracker
 import de.xclipsen.ircbridge.LocationTracker
+import de.xclipsen.ircbridge.TrackerFileStore
+import de.xclipsen.ircbridge.TrackerHud
+import de.xclipsen.ircbridge.TrackerHud.Row
 import de.xclipsen.ircbridge.Tuple
 import de.xclipsen.ircbridge.XclipsenHudElement
 import de.xclipsen.ircbridge.XclipsenIrcBridgeClient
@@ -12,20 +13,12 @@ import net.fabricmc.loader.api.FabricLoader
 import net.minecraft.ChatFormatting
 import net.minecraft.client.Minecraft
 import net.minecraft.client.gui.GuiGraphicsExtractor
-import net.minecraft.network.chat.Component
 import net.minecraft.network.chat.MutableComponent
+import net.minecraft.network.chat.Component
 import org.slf4j.LoggerFactory
-import java.io.IOException
-import java.nio.file.AtomicMoveNotSupportedException
-import java.nio.file.Files
 import java.nio.file.Path
-import java.nio.file.StandardCopyOption
 import java.util.Locale
 import java.util.UUID
-import java.util.concurrent.ExecutorService
-import java.util.concurrent.Executors
-import java.util.concurrent.RejectedExecutionException
-import java.util.concurrent.TimeUnit
 
 /**
  * Profit tracker of the Hideonleaf macro: counts caught Hideonleaf Shards, kills, hits taken and Hunting XP while the
@@ -36,15 +29,12 @@ import java.util.concurrent.TimeUnit
  */
 object HideonleafProfitTracker {
 	private val LOGGER = LoggerFactory.getLogger("xclipsen_hideonleaf_profit")
-	private val GSON: Gson = GsonBuilder().setPrettyPrinting().create()
 	const val SHARD_NAME = "Hideonleaf Shards"
 	private const val SAVE_INTERVAL_MS = 60_000L
 	/** After a stop the HUD stays this long on Galatea, so the result of the run can still be read. */
 	private const val LINGER_MS = 120_000L
 
-	private val saveExecutor: ExecutorService = Executors.newSingleThreadExecutor { runnable ->
-		Thread(runnable, "xclipsen-hideonleaf-profit-save").apply { isDaemon = true }
-	}
+	private val store = TrackerFileStore(HideonleafProfitTotals::class.java, LOGGER, "xclipsen-hideonleaf-profit-save", "Hideonleaf profit lifetime")
 
 	internal val session = HideonleafProfitSession()
 	private var profileId: UUID? = null
@@ -105,12 +95,7 @@ object HideonleafProfitTracker {
 	fun shutdown() {
 		session.stop(System.currentTimeMillis())
 		save(sync = true)
-		saveExecutor.shutdown()
-		try {
-			saveExecutor.awaitTermination(2, TimeUnit.SECONDS)
-		} catch (_: InterruptedException) {
-			Thread.currentThread().interrupt()
-		}
+		store.shutdown()
 	}
 
 	fun resetSession() {
@@ -155,23 +140,9 @@ object HideonleafProfitTracker {
 		val path = FabricLoader.getInstance().configDir.resolve("Xclipsen").resolve("hideonleaf-tracker")
 			.resolve("${id.toString().lowercase(Locale.ROOT)}.macro.json")
 		dataPath = path
-		session.adoptLifetime(load(path) ?: HideonleafProfitTotals(), System.currentTimeMillis())
+		session.adoptLifetime(store.load(path) ?: HideonleafProfitTotals(), System.currentTimeMillis())
 		session.resetSession(System.currentTimeMillis())
 		dirty = false
-	}
-
-	private fun load(path: Path): HideonleafProfitTotals? {
-		if (!Files.isRegularFile(path)) return null
-		return try {
-			Files.newBufferedReader(path).use { GSON.fromJson(it, HideonleafProfitTotals::class.java) }
-		} catch (exception: Exception) {
-			LOGGER.warn("Hideonleaf profit lifetime in {} is unreadable; starting from zero and keeping a .broken copy", path, exception)
-			try {
-				Files.copy(path, path.resolveSibling("${path.fileName}.broken"), StandardCopyOption.REPLACE_EXISTING)
-			} catch (_: IOException) {
-			}
-			null
-		}
 	}
 
 	/** Books the running time, then writes the lifetime off the client thread (or here with [sync]). */
@@ -179,35 +150,9 @@ object HideonleafProfitTracker {
 		val path = dataPath ?: return
 		val now = System.currentTimeMillis()
 		session.checkpoint(now)
-		val json = GSON.toJson(session.lifetime)
 		dirty = false
 		lastSaveMs = now
-		val write = Runnable { write(path, json) }
-		if (sync) {
-			write.run()
-			return
-		}
-		try {
-			saveExecutor.execute(write)
-		} catch (_: RejectedExecutionException) {
-			write.run()
-		}
-	}
-
-	@Synchronized
-	private fun write(path: Path, json: String) {
-		try {
-			Files.createDirectories(path.parent)
-			val temporary = path.resolveSibling("${path.fileName}.tmp")
-			Files.writeString(temporary, json)
-			try {
-				Files.move(temporary, path, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
-			} catch (_: AtomicMoveNotSupportedException) {
-				Files.move(temporary, path, StandardCopyOption.REPLACE_EXISTING)
-			}
-		} catch (exception: IOException) {
-			LOGGER.warn("Failed to save the Hideonleaf profit lifetime to {}", path, exception)
-		}
+		store.save(path, session.lifetime, sync)
 	}
 }
 
@@ -220,14 +165,8 @@ object HideonleafProfitHudElement : XclipsenHudElement(
 	displayName = "Hideonleaf Macro Profit",
 ) {
 	private const val REFRESH_MS = 250L
-	private const val COLUMN_GAP = 6
-	private const val TEXT_COLOR = 0xFFFFFFFF.toInt()
 
-	private class Row(val label: Component, val value: Component, val extra: Component?)
-
-	private class Layout(val title: Component, val rows: List<Row>, val valueX: Int, val extraX: Int, val width: Int)
-
-	private var cached: Layout? = null
+	private var cached: TrackerHud.Layout? = null
 	private var cachedExample = false
 	private var cachedAtMs = 0L
 
@@ -241,7 +180,6 @@ object HideonleafProfitHudElement : XclipsenHudElement(
 	override fun defaultY(context: GuiGraphicsExtractor): Float = 80f
 
 	override fun draw(context: GuiGraphicsExtractor, example: Boolean): Tuple<Float, Float> {
-		val font = Minecraft.getInstance().font
 		val now = System.currentTimeMillis()
 		val layout = cached?.takeIf { cachedExample == example && now - cachedAtMs < REFRESH_MS }
 			?: buildLayout(example, now).also {
@@ -249,34 +187,17 @@ object HideonleafProfitHudElement : XclipsenHudElement(
 				cachedExample = example
 				cachedAtMs = now
 			}
-		val lineHeight = font.lineHeight + 1
-		context.text(font, layout.title, 0, 0, TEXT_COLOR, true)
-		var y = lineHeight + 2
-		for (row in layout.rows) {
-			context.text(font, row.label, 0, y, TEXT_COLOR, true)
-			context.text(font, row.value, layout.valueX, y, TEXT_COLOR, true)
-			row.extra?.let { context.text(font, it, layout.extraX, y, TEXT_COLOR, true) }
-			y += lineHeight
-		}
-		return layout.width.toFloat() to (y - 1).toFloat()
+		return TrackerHud.draw(context, layout)
 	}
 
-	private fun buildLayout(example: Boolean, now: Long): Layout {
+	private fun buildLayout(example: Boolean, now: Long): TrackerHud.Layout {
 		val data = if (example) EXAMPLE else snapshot(now)
 		// Siblings inherit their parent's style, so the bold title is a sibling of an empty root, not the parent.
 		val title = Component.empty()
 			.append(text("Hideonleaf Profit", ChatFormatting.GOLD).withStyle(ChatFormatting.BOLD))
 			.append(text("  ", ChatFormatting.WHITE))
 			.append(if (data.running) text("● Running", ChatFormatting.GREEN) else text("■ Stopped", ChatFormatting.RED))
-		val rows = rows(data)
-		val font = Minecraft.getInstance().font
-		val labelWidth = rows.maxOf { font.width(it.label) }
-		val valueX = labelWidth + COLUMN_GAP
-		val valueWidth = rows.maxOf { font.width(it.value) }
-		val extraX = valueX + valueWidth + COLUMN_GAP
-		val extraWidth = rows.maxOf { row -> row.extra?.let(font::width) ?: 0 }
-		val width = maxOf(font.width(title), extraX + extraWidth)
-		return Layout(title, rows, valueX, extraX, width)
+		return TrackerHud.layout(title, rows(data))
 	}
 
 	private fun rows(data: Snapshot): List<Row> {
@@ -335,9 +256,9 @@ object HideonleafProfitHudElement : XclipsenHudElement(
 		return text(HideonleafProfitMath.compact(perHour), color).append(text("/h", ChatFormatting.GRAY))
 	}
 
-	private fun label(name: String): MutableComponent = text(name, ChatFormatting.GRAY)
+	private fun label(name: String): MutableComponent = TrackerHud.label(name)
 
-	private fun text(value: String, color: ChatFormatting): MutableComponent = Component.literal(value).withStyle(color)
+	private fun text(value: String, color: ChatFormatting): MutableComponent = TrackerHud.text(value, color)
 
 	private class Snapshot(
 		val running: Boolean,
