@@ -598,6 +598,60 @@ class ClientBackendBridgeService(
 		}
 	}
 
+	/** The lifetime record of profit tracker [kind] of the signed-in account; null without an answer or credential. */
+	fun fetchTracker(kind: String, sessionGeneration: Long = ClientSessionLifecycle.snapshot()): BackendTrackerState? {
+		if (activeModBackendBaseUrl(config).isBlank() || !TRACKER_KIND_PATTERN.matches(kind)) return null
+		return try {
+			val authenticated = authenticatedModBackendRequest(modBackendUrl("/api/trackers/$kind"), sessionGeneration) ?: return null
+			val response = httpClient.send(authenticated.builder.GET().build(), HttpResponse.BodyHandlers.ofString())
+			lastHttpStatus = response.statusCode()
+			reportIfCredentialRejected(response.statusCode(), authenticated.credential)
+			if (response.statusCode() != 200) null else GSON.fromJson(response.body(), BackendTrackerState::class.java)
+		} catch (exception: IOException) {
+			logger.debug("Tracker {} fetch failed", kind, exception)
+			null
+		} catch (exception: RuntimeException) {
+			logger.warn("Tracker {} response could not be parsed", kind, exception)
+			null
+		} catch (exception: InterruptedException) {
+			Thread.currentThread().interrupt()
+			null
+		}
+	}
+
+	/** Sends one revisioned mutation of profit tracker [kind]; the body is parsed for 200 and 409 (which carry the state). */
+	fun mutateTracker(
+		kind: String,
+		mutationRequest: BackendTrackerMutationRequest,
+		sessionGeneration: Long = ClientSessionLifecycle.snapshot(),
+	): BackendTrackerMutationResult? {
+		if (activeModBackendBaseUrl(config).isBlank() || !TRACKER_KIND_PATTERN.matches(kind)) return null
+		return try {
+			val authenticated = authenticatedModBackendRequest(modBackendUrl("/api/trackers/$kind"), sessionGeneration) ?: return null
+			val request = authenticated.builder
+				.POST(HttpRequest.BodyPublishers.ofString(GSON.toJson(mutationRequest)))
+				.build()
+			val response = httpClient.send(request, HttpResponse.BodyHandlers.ofString())
+			lastHttpStatus = response.statusCode()
+			reportIfCredentialRejected(response.statusCode(), authenticated.credential)
+			val payload = if (response.statusCode() == 200 || response.statusCode() == 409) {
+				GSON.fromJson(response.body(), BackendTrackerMutationResponse::class.java)
+			} else {
+				null
+			}
+			BackendTrackerMutationResult(response.statusCode(), payload)
+		} catch (exception: IOException) {
+			logger.debug("Tracker {} mutation failed", kind, exception)
+			null
+		} catch (exception: RuntimeException) {
+			logger.warn("Tracker {} mutation response could not be parsed", kind, exception)
+			null
+		} catch (exception: InterruptedException) {
+			Thread.currentThread().interrupt()
+			null
+		}
+	}
+
 	fun fetchAuctionHousePrices(itemIds: List<String>): BackendAuctionHousePriceResponse? {
 		val requested = itemIds.distinct()
 		if (requested.isEmpty() || requested.size > MAX_AUCTION_PRICE_ITEMS || requested.any { !AUCTION_ITEM_ID_PATTERN.matches(it) }) {
@@ -1153,6 +1207,7 @@ class ClientBackendBridgeService(
 		private const val MAX_AUCTION_UNIT_PRICE = 1_000_000_000_000_000.0
 		private const val MAX_CLOCK_SKEW_MS = 5 * 60 * 1000L
 		private val AUCTION_ITEM_ID_PATTERN = Regex("^[A-Z0-9_:-]+(?:;[0-9]{1,2})?(?:\\+[A-Z0-9_:-]+)?$")
+		private val TRACKER_KIND_PATTERN = Regex("^[a-z0-9-]{1,32}$")
 		private const val LOCAL_ECHO_TTL_MS = 10_000L
 		private const val MAX_LOCAL_ECHOES = 32
 		private const val MAX_PAUSED_INCOMING_MESSAGES = 100

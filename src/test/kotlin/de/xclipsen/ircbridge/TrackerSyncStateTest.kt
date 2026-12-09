@@ -1,0 +1,204 @@
+package de.xclipsen.ircbridge
+
+import com.google.gson.Gson
+import com.google.gson.JsonParser
+import de.xclipsen.ircbridge.hideonleaf.HideonleafProfitTotals
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+
+class TrackerSyncStateTest {
+	private var nextId = 0
+
+	private fun state(file: TrackerSyncFile? = null) = TrackerSyncState(file) { "request-${nextId++}" }
+
+	private fun counts(vararg counters: Pair<String, Double>, items: Map<String, Long> = emptyMap()) = TrackerCounts().also {
+		it.counters.putAll(counters)
+		it.items.putAll(items)
+	}
+
+	@Test
+	fun `commits book only the growth since the last commit`() {
+		val sync = state()
+		assertTrue(sync.commit(counts("kills" to 2.0, items = mapOf("Book" to 1L))))
+		assertFalse(sync.commit(counts("kills" to 2.0, items = mapOf("Book" to 1L))))
+		assertTrue(sync.commit(counts("kills" to 5.0, items = mapOf("Book" to 1L, "Bottle" to 3L))))
+
+		// Never sent yet, so the growth is merged into one increment.
+		assertEquals(1, sync.pending.size)
+		assertEquals(5.0, sync.pending[0].counts.counter("kills"))
+		assertEquals(mapOf("Book" to 1L, "Bottle" to 3L), sync.pending[0].counts.items)
+	}
+
+	@Test
+	fun `nothing is sent before the backend answered once`() {
+		val sync = state()
+		sync.commit(counts("kills" to 1.0))
+		assertNull(sync.nextToSend())
+		sync.adopt(0L, TrackerCounts())
+		assertEquals("request-0", sync.nextToSend()?.requestId)
+		assertNull(sync.nextToSend(), "one mutation at a time")
+	}
+
+	@Test
+	fun `a sent increment is never changed, new growth gets its own`() {
+		val sync = state()
+		sync.adopt(0L, TrackerCounts())
+		sync.commit(counts("kills" to 1.0))
+		val head = sync.nextToSend()!!
+		sync.commit(counts("kills" to 3.0))
+
+		assertEquals(2, sync.pending.size)
+		assertEquals(1.0, head.counts.counter("kills"))
+		assertEquals(2.0, sync.pending[1].counts.counter("kills"))
+	}
+
+	@Test
+	fun `adopting another device's record keeps the unsent counts on top`() {
+		val sync = state()
+		sync.adopt(3L, counts("kills" to 10.0))
+		sync.commit(counts("kills" to 12.0))
+
+		// Another device added 5 kills; this one still owes its 2.
+		val shown = sync.adopt(4L, counts("kills" to 15.0))
+		assertEquals(17.0, shown.counter("kills"))
+		assertEquals(4L, sync.revision)
+	}
+
+	@Test
+	fun `an applied head is dropped and the answer becomes the record`() {
+		val sync = state()
+		sync.adopt(0L, TrackerCounts())
+		sync.commit(counts("kills" to 2.0))
+		val head = sync.nextToSend()!!
+		val shown = sync.onApplied(head.requestId, 1L, counts("kills" to 2.0))
+
+		assertTrue(sync.pending.isEmpty())
+		assertNull(sync.sending)
+		assertEquals(2.0, shown.counter("kills"))
+		assertFalse(sync.commit(counts("kills" to 2.0)))
+	}
+
+	@Test
+	fun `a revision mismatch re-bases and retries the same request`() {
+		val sync = state()
+		sync.adopt(0L, TrackerCounts())
+		sync.commit(counts("kills" to 2.0))
+		val head = sync.nextToSend()!!
+		sync.onRetry()
+		sync.adopt(1L, counts("kills" to 7.0))
+
+		val retry = sync.nextToSend()!!
+		assertEquals(head.requestId, retry.requestId)
+		assertEquals(1L, sync.revision)
+		assertEquals(9.0, sync.projected().counter("kills"))
+	}
+
+	@Test
+	fun `a reset drops unsent increments but keeps one that may have been applied`() {
+		val sync = state()
+		sync.adopt(0L, counts("kills" to 4.0))
+		sync.commit(counts("kills" to 5.0))
+		sync.nextToSend()
+		sync.onRetry() // no answer: it may have been applied
+		sync.commit(counts("kills" to 8.0))
+		sync.reset()
+
+		assertEquals(listOf(false, true), sync.pending.map { it.reset })
+		assertTrue(sync.projected().isEmpty())
+		assertTrue(sync.commit(counts("kills" to 1.0)))
+		assertEquals(1.0, sync.projected().counter("kills"))
+	}
+
+	@Test
+	fun `the cache file round trips with its pending mutations`() {
+		val sync = state()
+		sync.adopt(2L, counts("kills" to 1.0))
+		sync.commit(counts("kills" to 4.0, items = mapOf("Book" to 2L)))
+		sync.nextToSend()
+
+		val reloaded = state(sync.toFile())
+		assertEquals(2L, reloaded.revision)
+		assertEquals(1, reloaded.pending.size)
+		assertTrue(reloaded.pending[0].attempted)
+		assertFalse(reloaded.fetched)
+		assertEquals(4.0, reloaded.projected().counter("kills"))
+		assertEquals(2L, reloaded.projected().item("Book"))
+	}
+
+	@Test
+	fun `counts are kept within the backend's bounds`() {
+		val clean = TrackerCounts().also {
+			it.counters["kills"] = 1.0
+			it.counters["Bad Key"] = 1.0
+			it.counters["negative"] = -1.0
+			it.counters["huge"] = 1e16
+			it.counters["nan"] = Double.NaN
+			it.items["  Book\u0007 "] = 2L
+			it.items[""] = 1L
+			it.items["x".repeat(97)] = 1L
+			it.items["Bottle"] = -3L
+		}.sanitized()
+		assertEquals(mapOf("kills" to 1.0), clean.counters)
+		assertEquals(mapOf("Book" to 2L), clean.items)
+	}
+
+	@Test
+	fun `a growth with many items is split into mutations the backend accepts`() {
+		val sync = state()
+		val items = (1..600).associate { "Item $it" to 1L }
+		sync.commit(counts("kills" to 1.0, items = items))
+		assertEquals(listOf(256, 256, 88), sync.pending.map { it.counts.items.size })
+		assertEquals(1.0, sync.projected().counter("kills"))
+		assertEquals(600, sync.projected().items.size)
+	}
+
+	@Test
+	fun `mutation requests serialize to the backend's shape`() {
+		val increment = BackendTrackerMutationRequest().also {
+			it.requestId = "request-1"
+			it.expectedRevision = 4
+			it.mutation = BackendTrackerIncrementMutation().also { mutation ->
+				mutation.counters = mapOf("kills" to 2.0)
+				mutation.items = mapOf("Book" to 1L)
+			}
+		}
+		assertEquals(
+			JsonParser.parseString("""{"requestId":"request-1","expectedRevision":4,"mutation":{"type":"increment","counters":{"kills":2.0},"items":{"Book":1}}}"""),
+			JsonParser.parseString(Gson().toJson(increment)),
+		)
+		val reset = BackendTrackerMutationRequest().also { it.requestId = "request-2" }
+		assertEquals(
+			JsonParser.parseString("""{"requestId":"request-2","expectedRevision":0,"mutation":{"type":"reset"}}"""),
+			JsonParser.parseString(Gson().toJson(reset)),
+		)
+	}
+
+	@Test
+	fun `tracker totals map to counts and back`() {
+		val experiments = ExperimentsProfitTotals().also {
+			it.superpairs = 3
+			it.chronomatron = 1
+			it.enchantingXp = 400_000
+			it.coinsSpent = 1234.5
+			it.bitsSpent = 250
+			it.bonusCharges = 1
+			it.drops["Butcher VI"] = 2
+		}
+		val experimentsBack = ExperimentsProfitTotals.fromCounts(experiments.toCounts())
+		assertEquals(experiments.toCounts().counters, experimentsBack.toCounts().counters)
+		assertEquals(mapOf("Butcher VI" to 2L), experimentsBack.drops)
+
+		val macro = HideonleafProfitTotals().also {
+			it.shards = 40
+			it.kills = 12
+			it.hits = 3
+			it.huntingXp = 1520.5
+			it.activeMs = 3_600_000
+			it.runs = 2
+		}
+		assertEquals(macro.toCounts().counters, HideonleafProfitTotals.fromCounts(macro.toCounts()).toCounts().counters)
+	}
+}
