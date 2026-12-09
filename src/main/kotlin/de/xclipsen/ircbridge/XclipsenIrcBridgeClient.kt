@@ -232,7 +232,6 @@ class XclipsenIrcBridgeClient : ClientModInitializer {
 		LevelRenderEvents.COLLECT_SUBMITS.register { context -> DuplicoEspFeature.render(context) }
 		LevelRenderEvents.COLLECT_SUBMITS.register { context -> HideyhoEspFeature.render(context) }
 		LevelRenderEvents.COLLECT_SUBMITS.register { context -> VisitorHelperFeature.render(context) }
-		LevelRenderEvents.COLLECT_SUBMITS.register { context -> WormholeFinderFeature.render(context) }
 		LevelRenderEvents.COLLECT_SUBMITS.register { context -> CorpseEspFeature.render(context) }
 		LevelRenderEvents.COLLECT_SUBMITS.register { context -> M5Feature.render(context) }
 		LevelRenderEvents.COLLECT_SUBMITS.register { context -> PickobulusHelperFeature.render(context) }
@@ -461,7 +460,6 @@ class XclipsenIrcBridgeClient : ClientModInitializer {
 							.then(devStatusCommand("auctionunderbid", AuctionHouseUnderbidFeature::statusLine))
 							.then(devStatusCommand("mortdoor", MortDoorBarrierFeature::statusLine))
 							.then(devStatusCommand("terracotta", PurpleTerracottaHighlightFeature::statusLine))
-							.then(devStatusCommand("wormhole", WormholeFinderFeature::statusLine))
 							.then(devStatusCommand("partyfinder", PartyFinderFeature::statusLine))
 							.then(devStatusCommand("blaze", BlazeSlayerFeature::statusLine))
 							.then(devStatusCommand("firefreeze", FireFreezeFeature::statusLine))
@@ -1256,7 +1254,6 @@ class XclipsenIrcBridgeClient : ClientModInitializer {
 		HideonleafBot.onTick(client)
 		HideonleafTelemetry.onTick(client)
 		HideonleafDebugUpload.onTick()
-		WormholeFinderFeature.onTick(client)
 		AutoSprintFeature.onTick(client)
 		M5Feature.onTick(client)
 		PickaxeAbilityCooldownFeature.onTick(client)
@@ -1383,7 +1380,6 @@ class XclipsenIrcBridgeClient : ClientModInitializer {
 		WaypointFeature.onWorldChange()
 		WaypointMapTerrain.reset()
 		ProfilesFeature.resetRuntimeState()
-		WormholeFinderFeature.onWorldChange()
 		PickaxeAbilityCooldownFeature.onWorldChange()
 		PickobulusHelperFeature.onWorldChange()
 		MiningSpreadFeature.onWorldChange()
@@ -1689,7 +1685,6 @@ class XclipsenIrcBridgeClient : ClientModInitializer {
 		DungeonAutoKickFeature.onIncomingMessage(message)
 		DeploybleFeature.onIncomingMessage(message)
 		SlayerFeature.onIncomingMessage(message)
-		WormholeFinderFeature.onIncomingMessage(message)
 		handleHideonleafLostFightAlert(message)
 		HideonleafShardTracker.processChat(message)
 		handleIncomingCoopChat(message)

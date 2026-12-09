@@ -24,7 +24,6 @@ object XclipsenHudManager {
 		DeploybleAlertHudElement,
 		SlayerSpawnAnnouncerHudElement,
 		SlayerRngMeterHudElement,
-		WormholeDepartureAlertHudElement,
 		PickaxeAbilityCooldownHudElement,
 		PickaxeAbilityReadyAlertHudElement,
 		PestTimerHudElement,
