@@ -31,7 +31,7 @@ object UltimateTicTacToeGame : VersusGameDefinition<UltimateTicTacToeState, Ulti
 		"X always moves first; the first move swaps every game.",
 	)
 
-	/** O's blue, while Tic-Tac-Toe shows X's colour, so the two related games sit side by side as a pair in the hub. */
+	/** O's cyan, while Tic-Tac-Toe shows X's colour, so the two related games sit side by side as a pair in the hub. */
 	override val accent: Int = O_COLOR
 	override val rules = UltimateTicTacToeRules
 	override val ai = UltimateTicTacToeAi

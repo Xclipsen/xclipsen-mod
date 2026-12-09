@@ -1,0 +1,697 @@
+package de.xclipsen.ircbridge.settings
+
+import com.mojang.blaze3d.platform.InputConstants
+import de.xclipsen.ircbridge.BridgeConfig
+import de.xclipsen.ircbridge.ConfigSection
+import de.xclipsen.ircbridge.SoundCatalog
+import de.xclipsen.ircbridge.XclipsenIrcBridgeClient
+import net.minecraft.client.gui.screens.Screen
+import java.util.Locale
+import kotlin.math.round
+
+/** A condition on the working copy, e.g. "the alert is on". */
+typealias ConfigCondition = (BridgeConfig) -> Boolean
+
+/**
+ * One declarative ClickGUI setting. Getters and setters work on the screen's working copy of [BridgeConfig]; the
+ * screen saves that copy on close. [description] is searchable and shown as a tooltip. A setting hidden by
+ * [isVisible] takes no space; one disabled by [isEnabled] is dimmed and ignores input.
+ *
+ * A sub-screen form ([settingsForm]) is built for the object it edits (e.g. one profile): its getters and setters
+ * capture that object and ignore the [BridgeConfig] argument, which is then only the screen's working copy for
+ * conditions.
+ */
+sealed class Setting(
+	val label: String,
+	val description: String?,
+	private val visibleWhen: ConfigCondition?,
+	private val enabledWhen: ConfigCondition?,
+) {
+	fun isVisible(config: BridgeConfig): Boolean = visibleWhen?.invoke(config) ?: true
+
+	fun isEnabled(config: BridgeConfig): Boolean = enabledWhen?.invoke(config) ?: true
+
+	internal val hasVisibilityCondition: Boolean get() = visibleWhen != null
+}
+
+class ToggleSetting(
+	label: String,
+	val get: (BridgeConfig) -> Boolean,
+	val set: (BridgeConfig, Boolean) -> Unit,
+	description: String? = null,
+	visibleWhen: ConfigCondition? = null,
+	enabledWhen: ConfigCondition? = null,
+) : Setting(label, description, visibleWhen, enabledWhen)
+
+/**
+ * A stepped numeric value in [min]..[max]; [format] renders the value label (the screen caches it per value). A label
+ * that also names something else of the working copy (e.g. a limit set by another option) uses [formatIn] instead; the
+ * screen formats it again when the value or [formatKey] changes, so the key must cover everything else it reads.
+ */
+class SliderSetting(
+	label: String,
+	val min: Double,
+	val max: Double,
+	val step: Double,
+	val get: (BridgeConfig) -> Double,
+	val set: (BridgeConfig, Double) -> Unit,
+	val format: (Double) -> String = ::formatTwoDecimals,
+	description: String? = null,
+	visibleWhen: ConfigCondition? = null,
+	enabledWhen: ConfigCondition? = null,
+	val formatKey: (BridgeConfig) -> Long = { 0L },
+	val formatIn: ((BridgeConfig, Double) -> String)? = null,
+) : Setting(label, description, visibleWhen, enabledWhen) {
+	/** The value label of [value]: [formatIn] with [config] when declared, otherwise [format]. */
+	fun valueText(config: BridgeConfig, value: Double): String = formatIn?.invoke(config, value) ?: format(value)
+
+	/** The current value as 0..1 along the rail. */
+	fun progress(config: BridgeConfig): Float =
+		if (max <= min) 0f else ((get(config).coerceIn(min, max) - min) / (max - min)).toFloat()
+
+	/** Rounds [raw] to a multiple of [step] (like the classic ClickGUI) and clamps it into the range. */
+	fun snap(raw: Double): Double = (if (step > 0.0) round(raw / step) * step else raw).coerceIn(min, max)
+
+	fun valueAt(progress: Double): Double = snap(min + (max - min) * progress.coerceIn(0.0, 1.0))
+
+	/** Sets the value at [progress] (0..1) along the rail. */
+	fun setProgress(config: BridgeConfig, progress: Double) = set(config, valueAt(progress))
+
+	/** Moves the value one [step] in [direction] (-1 or 1), as the arrow keys do. */
+	fun stepBy(config: BridgeConfig, direction: Int) = set(config, snap(get(config) + direction * step))
+}
+
+/** A colour stored canonically as uppercase `#RRGGBB`, edited only through the shared colour picker. */
+class ColorSetting(
+	label: String,
+	val get: (BridgeConfig) -> String,
+	val set: (BridgeConfig, String) -> Unit,
+	description: String? = null,
+	visibleWhen: ConfigCondition? = null,
+	enabledWhen: ConfigCondition? = null,
+) : Setting(label, description, visibleWhen, enabledWhen)
+
+/**
+ * A configurable sound: id, volume (0.0..2.0) and pitch (0.1..2.0). The id is picked through the shared sound picker
+ * (search and preview through [SoundCatalog]); volume and pitch are its two [SliderSetting]s, laid out below it.
+ */
+class SoundSetting(
+	label: String,
+	val getId: (BridgeConfig) -> String,
+	val setId: (BridgeConfig, String) -> Unit,
+	getVolume: (BridgeConfig) -> Float,
+	setVolume: (BridgeConfig, Float) -> Unit,
+	getPitch: (BridgeConfig) -> Float,
+	setPitch: (BridgeConfig, Float) -> Unit,
+	description: String? = null,
+	visibleWhen: ConfigCondition? = null,
+	enabledWhen: ConfigCondition? = null,
+) : Setting(label, description, visibleWhen, enabledWhen) {
+	val volume = SliderSetting(
+		"Volume", MIN_VOLUME, MAX_VOLUME, SOUND_STEP,
+		{ getVolume(it).toDouble() }, { config, value -> setVolume(config, value.toFloat()) },
+		visibleWhen = visibleWhen, enabledWhen = enabledWhen,
+	)
+	val pitch = SliderSetting(
+		"Pitch", MIN_PITCH, MAX_PITCH, SOUND_STEP,
+		{ getPitch(it).toDouble() }, { config, value -> setPitch(config, value.toFloat()) },
+		visibleWhen = visibleWhen, enabledWhen = enabledWhen,
+	)
+
+	fun normalize(config: BridgeConfig) = setId(config, SoundCatalog.normalizeSoundId(getId(config)))
+
+	companion object {
+		const val MIN_VOLUME = 0.0
+		const val MAX_VOLUME = 2.0
+		const val MIN_PITCH = 0.1
+		const val MAX_PITCH = 2.0
+		const val SOUND_STEP = 0.05
+	}
+}
+
+/**
+ * One of a few fixed [options]. [onChange] runs after the user picked a value, e.g. to report a change that is not part
+ * of the working copy; it is not called by [cycle] itself, the screen calls it with its [SettingsActionContext].
+ */
+class DropdownSetting<T>(
+	label: String,
+	val options: List<T>,
+	val optionLabel: (T) -> String,
+	val get: (BridgeConfig) -> T,
+	val set: (BridgeConfig, T) -> Unit,
+	description: String? = null,
+	visibleWhen: ConfigCondition? = null,
+	enabledWhen: ConfigCondition? = null,
+	val onChange: ((SettingsActionContext, T) -> Unit)? = null,
+) : Setting(label, description, visibleWhen, enabledWhen) {
+	/** Selects the option [direction] steps away, wrapping around, as the arrow keys do; returns it (null without options). */
+	fun cycle(config: BridgeConfig, direction: Int): T? {
+		if (options.isEmpty()) return null
+		val index = options.indexOf(get(config)).coerceAtLeast(0)
+		val value = options[Math.floorMod(index + direction, options.size)]
+		set(config, value)
+		return value
+	}
+
+	/** Stores [value] and runs [onChange], as a pick in the dropdown or an arrow key does. */
+	fun select(context: SettingsActionContext, value: T) {
+		set(context.config, value)
+		onChange?.invoke(context, value)
+	}
+}
+
+/**
+ * A value picked from a searchable list, for lists too long for a [DropdownSetting] (e.g. every mob). [options] may
+ * depend on the working copy (e.g. the variants of the picked mob) and is read only when the list opens or its query
+ * changes; [matches] gets the trimmed, lower-case query. [optionLabel] is formatted only when the value changes. With no
+ * options the row shows [emptyMessage] as a status instead of opening.
+ */
+class SearchListSetting<T>(
+	label: String,
+	val options: (BridgeConfig) -> List<T>,
+	val optionLabel: (T) -> String,
+	val matches: (option: T, query: String) -> Boolean,
+	val get: (BridgeConfig) -> T,
+	val set: (BridgeConfig, T) -> Unit,
+	val searchHint: String = "Search...",
+	val emptyMessage: String = "Nothing to choose from.",
+	description: String? = null,
+	visibleWhen: ConfigCondition? = null,
+	enabledWhen: ConfigCondition? = null,
+) : Setting(label, description, visibleWhen, enabledWhen) {
+	/** The options matching [query] (all for a blank one), in their declared order. */
+	fun filter(config: BridgeConfig, query: String): List<T> {
+		val needle = query.trim().lowercase(Locale.ROOT)
+		val all = options(config)
+		return if (needle.isEmpty()) all else all.filter { matches(it, needle) }
+	}
+}
+
+/**
+ * A text field. Every edit that passes [validate] (null = valid, otherwise the error shown) is written through [set];
+ * trimming and defaults for blank values belong into the module's normalize step, as in the classic ClickGUI. A
+ * [masked] field (a secret such as a token) shows every character as `*`. [onSubmit] runs when Enter is pressed in the
+ * focused field, e.g. to apply a typed duration (sub-screen forms; the field keeps its focus).
+ */
+open class TextSetting(
+	label: String,
+	val get: (BridgeConfig) -> String,
+	val set: (BridgeConfig, String) -> Unit,
+	val placeholder: String = "",
+	val maxLength: Int = DEFAULT_MAX_LENGTH,
+	val validate: ((String) -> String?)? = null,
+	description: String? = null,
+	visibleWhen: ConfigCondition? = null,
+	enabledWhen: ConfigCondition? = null,
+	val masked: Boolean = false,
+	val onSubmit: ((SettingsActionContext) -> Unit)? = null,
+) : Setting(label, description, visibleWhen, enabledWhen) {
+	companion object {
+		const val DEFAULT_MAX_LENGTH = 512
+	}
+}
+
+/**
+ * A whole number typed into a text field, e.g. a delay in milliseconds. The field shows [format] of the stored value;
+ * an edit that [parse]s to a value in [min]..[max] is stored, anything else is shown as [invalidMessage] (not a
+ * number) or [rangeMessage] (out of range) and keeps the last valid value.
+ */
+class NumberSetting(
+	label: String,
+	val min: Long,
+	val max: Long,
+	val getValue: (BridgeConfig) -> Long,
+	val setValue: (BridgeConfig, Long) -> Unit,
+	val parse: (String) -> Long? = ::parseWholeNumber,
+	val format: (Long) -> String = Long::toString,
+	invalidMessage: String = "$label must be a number.",
+	rangeMessage: String = "$label must be between $min and $max.",
+	placeholder: String = "",
+	maxLength: Int = DEFAULT_MAX_LENGTH,
+	description: String? = null,
+	visibleWhen: ConfigCondition? = null,
+	enabledWhen: ConfigCondition? = null,
+) : TextSetting(
+	label,
+	{ format(getValue(it)) },
+	{ config, text -> parse(text)?.takeIf { it in min..max }?.let { setValue(config, it) } },
+	placeholder,
+	maxLength,
+	{ text ->
+		val value = parse(text)
+		when {
+			value == null -> invalidMessage
+			value !in min..max -> rangeMessage
+			else -> null
+		}
+	},
+	description,
+	visibleWhen,
+	enabledWhen,
+)
+
+/**
+ * A key binding captured from the next key or mouse button. [fromKey] turns the pressed key into the stored name (null
+ * rejects it with [rejectMessage]), [displayName] renders a stored name, and Backspace, Delete or a right-click on the
+ * row store [unboundValue]. Without [acceptsMouse] a mouse click cancels the capture instead of binding the button.
+ * [onAssigned] runs after a capture stored a new name, e.g. to show a follow-up hint.
+ */
+class KeybindSetting(
+	label: String,
+	val get: (BridgeConfig) -> String,
+	val set: (BridgeConfig, String) -> Unit,
+	val displayName: (String) -> String,
+	val fromKey: (InputConstants.Key) -> String?,
+	val unboundValue: String,
+	description: String? = null,
+	visibleWhen: ConfigCondition? = null,
+	enabledWhen: ConfigCondition? = null,
+	val acceptsMouse: Boolean = true,
+	val rejectMessage: String = DEFAULT_REJECT_MESSAGE,
+	val onAssigned: ((SettingsActionContext, String) -> Unit)? = null,
+) : Setting(label, description, visibleWhen, enabledWhen) {
+	companion object {
+		const val DEFAULT_REJECT_MESSAGE = "Failed: use a keyboard key or mouse button. Esc cancels."
+	}
+}
+
+/**
+ * A one-line, non-interactive note below the row before it, e.g. a validation message or a hint about a shared key.
+ * Only for sub-screen forms: module settings panels show nothing but changeable options. [text] is read every frame
+ * and must return a cached string (the screen derives it once per value change); null hides the row. [error] draws it
+ * in the error colour.
+ */
+class NoteSetting internal constructor(
+	val text: (BridgeConfig) -> String?,
+	val error: (BridgeConfig) -> Boolean = { false },
+) : Setting("", null, { text(it) != null }, null)
+
+/**
+ * A caption inside a group, e.g. "Keybind 2" above the rows of one entry of a list in a form; laid out like a group
+ * caption. Only for sub-screen forms (a module's groups already have captions or tabs).
+ */
+class CaptionSetting internal constructor(label: String) : Setting(label, null, null, null)
+
+/**
+ * A push button, e.g. a preview or an "Open editor" that opens a sub-screen through [SettingsActionContext]. With a
+ * [confirmLabel] the button is two-step, for irreversible actions: the first click arms it (it then reads
+ * [confirmLabel] in the danger colour and [confirmPrompt] is shown), a second click runs [action], and any other click
+ * disarms it. A second click within [confirmGuardMillis] of arming is ignored (a double click is no decision), and
+ * with [confirmTimeoutMillis] the button disarms by itself after that long (0 for neither).
+ */
+class ButtonSetting(
+	label: String,
+	val danger: Boolean = false,
+	val action: (SettingsActionContext) -> Unit,
+	description: String? = null,
+	visibleWhen: ConfigCondition? = null,
+	enabledWhen: ConfigCondition? = null,
+	val confirmLabel: String? = null,
+	val confirmPrompt: String? = null,
+	val confirmGuardMillis: Long = 0L,
+	val confirmTimeoutMillis: Long = 0L,
+) : Setting(label, description, visibleWhen, enabledWhen)
+
+/**
+ * A row that shows a live value and runs [action] when clicked, e.g. "Height 1: Off (click: Y 72)". [valueText] is
+ * formatted only when [stateKey] changes, so the key must cover everything the text depends on; [selected] marks the
+ * value as set.
+ */
+class ActionValueSetting(
+	label: String,
+	val stateKey: (BridgeConfig) -> Long,
+	val valueText: (BridgeConfig) -> String,
+	val selected: ConfigCondition,
+	val action: (SettingsActionContext) -> Unit,
+	description: String? = null,
+	visibleWhen: ConfigCondition? = null,
+	enabledWhen: ConfigCondition? = null,
+) : Setting(label, description, visibleWhen, enabledWhen)
+
+/**
+ * A square grid of toggle cells, e.g. the Garden plot picker. Cells are addressed by index (`row * gridSize + column`);
+ * their labels are computed once. [markedCell] returns the outlined cell (or -1) and runs once per frame, [hint] (shown
+ * beside the label) is formatted only when [hintKey] changes. Cells shrink below [maxCellSize] to fit narrow rows.
+ */
+class CellGridSetting(
+	label: String,
+	val gridSize: Int,
+	val maxCellSize: Int,
+	cellLabel: (index: Int) -> String?,
+	val isActive: (BridgeConfig, Int) -> Boolean,
+	val toggle: (BridgeConfig, Int) -> Unit,
+	val markedCell: () -> Int = { -1 },
+	val hintKey: (BridgeConfig) -> Long = { 0L },
+	val hint: (BridgeConfig) -> String = { "" },
+	description: String? = null,
+	visibleWhen: ConfigCondition? = null,
+	enabledWhen: ConfigCondition? = null,
+) : Setting(label, description, visibleWhen, enabledWhen) {
+	val cellCount: Int = gridSize * gridSize
+	val cellLabels: Array<String?> = Array(cellCount, cellLabel)
+
+	/** The cell size in a row of [width]: [maxCellSize], or less so the grid fits with its padding. */
+	fun cellSize(width: Int): Int = ((width - GRID_PAD * 2) / gridSize).coerceIn(MIN_CELL_SIZE, maxCellSize)
+
+	/** The row height: the label line, the grid and a bottom padding. */
+	fun height(width: Int): Int = LABEL_HEIGHT + gridSize * cellSize(width) + GRID_PAD
+
+	/** The grid's left edge relative to the row (the grid is centred). */
+	fun gridLeft(width: Int): Int = (width - gridSize * cellSize(width)) / 2
+
+	/** The cell at ([x], [y]) relative to the row's top-left corner, or -1 outside the cells. */
+	fun cellAt(x: Int, y: Int, width: Int): Int {
+		val size = cellSize(width)
+		val column = Math.floorDiv(x - gridLeft(width), size)
+		val row = Math.floorDiv(y - LABEL_HEIGHT, size)
+		return if (row in 0 until gridSize && column in 0 until gridSize) row * gridSize + column else -1
+	}
+
+	companion object {
+		const val LABEL_HEIGHT = 16
+		const val GRID_PAD = 6
+		const val MIN_CELL_SIZE = 8
+	}
+}
+
+/** What a [ButtonSetting] may do; implemented by the ClickGUI screen and the Nebula sub-screens. */
+interface SettingsActionContext {
+	/** The working copy, already normalized for the module (like the classic screen's field read before an action). */
+	val config: BridgeConfig
+	val mod: XclipsenIrcBridgeClient
+
+	/** Saves the working copy, then lets [open] show a child screen with this screen as its parent. */
+	fun saveAndOpen(open: (parent: Screen) -> Unit)
+
+	/** Saves the working copy now (normalized, like on close); false and a status message when that failed. */
+	fun save(): Boolean
+
+	fun showStatus(message: String, error: Boolean = false)
+}
+
+/** A named group of settings: a caption in small modules, a tab in large ones ([SettingsForm.usesTabs]). */
+class SettingGroup(val label: String, val settings: List<Setting>)
+
+/**
+ * A declared list of settings in groups: a module's settings panel ([ModuleSettings]) or the form of a Nebula sub-screen
+ * ([settingsForm]). Both are laid out by [SettingsLayout] and drawn by the shared settings panel.
+ */
+open class SettingsForm(
+	val groups: List<SettingGroup>,
+	private val normalizer: ((BridgeConfig) -> Unit)? = null,
+) {
+	/** Every declared setting in order, independent of visibility. */
+	val settings: List<Setting> = groups.flatMap { it.settings }
+
+	val settingCount: Int get() = settings.size
+
+	/** Groups become tabs once a form has [TAB_THRESHOLD] or more settings; otherwise they are captions. */
+	val usesTabs: Boolean = usesTabs(groups.size, settings.count { it !is NoteSetting && it !is CaptionSetting })
+
+	/** Normalizes the module's values before a save or an action: sound ids, then the module's own rules. */
+	fun normalize(config: BridgeConfig) {
+		for (setting in settings) if (setting is SoundSetting) setting.normalize(config)
+		normalizer?.invoke(config)
+	}
+
+	/** The group (and so the tab) that holds [setting], or -1. */
+	fun groupIndexOf(setting: Setting): Int = groups.indexOfFirst { group -> group.settings.any { it === setting || (it is SoundSetting && (it.volume === setting || it.pitch === setting)) } }
+
+	companion object {
+		const val TAB_THRESHOLD = 8
+
+		fun usesTabs(groupCount: Int, settingCount: Int): Boolean = groupCount > 1 && settingCount >= TAB_THRESHOLD
+	}
+}
+
+/** The settings of one ClickGUI module, declared outside the screen per category. */
+internal class ModuleSettings(
+	val section: ConfigSection,
+	groups: List<SettingGroup>,
+	normalizer: ((BridgeConfig) -> Unit)? = null,
+) : SettingsForm(groups, normalizer)
+
+fun formatTwoDecimals(value: Double): String = String.format(Locale.ROOT, "%.2f", value)
+
+/** A whole number with optional `,` or `_` separators, e.g. `3,500`; null when the text is not one. */
+fun parseWholeNumber(raw: String): Long? = raw.trim().replace(",", "").replace("_", "").toLongOrNull()
+
+/** Seconds typed as `90` or `1:30` (with optional `,`/`_` separators); null when the text is neither. */
+fun parseDurationSeconds(raw: String): Int? {
+	val normalized = raw.trim().replace(",", "").replace("_", "")
+	if (normalized.isBlank()) return null
+	if (!normalized.contains(':')) return normalized.toIntOrNull()?.takeIf { it >= 0 }
+	val parts = normalized.split(":")
+	if (parts.size != 2) return null
+	val minutes = parts[0].toIntOrNull() ?: return null
+	val seconds = parts[1].toIntOrNull() ?: return null
+	if (minutes < 0 || seconds !in 0..59) return null
+	return minutes * 60 + seconds
+}
+
+/** Declares a module's settings: `moduleSettings(section) { group("Alert") { toggle(...) } }`. */
+internal fun moduleSettings(section: ConfigSection, build: SettingsFormBuilder.() -> Unit): ModuleSettings {
+	val builder = SettingsFormBuilder().apply(build)
+	return ModuleSettings(section, builder.groups.toList(), builder.normalizer)
+}
+
+/**
+ * Declares the form of a Nebula sub-screen for the object it edits, with the same kinds as a module:
+ * `settingsForm { group("General") { text("Name", { profile.name }, { _, value -> profile.name = value }) } }`.
+ * Build it again when the edited object or its structure changes (another selection, a row added or removed).
+ */
+fun settingsForm(build: SettingsFormBuilder.() -> Unit): SettingsForm {
+	val builder = SettingsFormBuilder().apply(build)
+	return SettingsForm(builder.groups.toList(), builder.normalizer)
+}
+
+class SettingsFormBuilder internal constructor() {
+	internal val groups = mutableListOf<SettingGroup>()
+	internal var normalizer: ((BridgeConfig) -> Unit)? = null
+
+	/** A group without [label] gets no caption (and must be the only group of a module). */
+	fun group(label: String = "", build: SettingGroupBuilder.() -> Unit) {
+		groups += SettingGroup(label, SettingGroupBuilder().apply(build).settings)
+	}
+
+	/** Runs before every save and button action, e.g. to trim text or replace blank values with their default. */
+	fun normalize(block: (BridgeConfig) -> Unit) {
+		normalizer = block
+	}
+}
+
+class SettingGroupBuilder internal constructor() {
+	internal val settings = mutableListOf<Setting>()
+
+	fun toggle(
+		label: String,
+		get: (BridgeConfig) -> Boolean,
+		set: (BridgeConfig, Boolean) -> Unit,
+		description: String? = null,
+		visibleWhen: ConfigCondition? = null,
+		enabledWhen: ConfigCondition? = null,
+	) {
+		settings += ToggleSetting(label, get, set, description, visibleWhen, enabledWhen)
+	}
+
+	fun slider(
+		label: String,
+		min: Double,
+		max: Double,
+		step: Double,
+		get: (BridgeConfig) -> Double,
+		set: (BridgeConfig, Double) -> Unit,
+		format: (Double) -> String = ::formatTwoDecimals,
+		description: String? = null,
+		visibleWhen: ConfigCondition? = null,
+		enabledWhen: ConfigCondition? = null,
+		formatKey: (BridgeConfig) -> Long = { 0L },
+		formatIn: ((BridgeConfig, Double) -> String)? = null,
+	) {
+		settings += SliderSetting(label, min, max, step, get, set, format, description, visibleWhen, enabledWhen, formatKey, formatIn)
+	}
+
+	/** An integer slider; the stepped value is rounded to the nearest whole number before [set]. */
+	fun intSlider(
+		label: String,
+		min: Int,
+		max: Int,
+		step: Int,
+		get: (BridgeConfig) -> Int,
+		set: (BridgeConfig, Int) -> Unit,
+		format: (Int) -> String = Int::toString,
+		description: String? = null,
+		visibleWhen: ConfigCondition? = null,
+		enabledWhen: ConfigCondition? = null,
+	) {
+		settings += SliderSetting(
+			label, min.toDouble(), max.toDouble(), step.toDouble(),
+			{ get(it).toDouble() }, { config, value -> set(config, round(value).toInt()) },
+			{ format(round(it).toInt().coerceIn(min, max)) },
+			description, visibleWhen, enabledWhen,
+		)
+	}
+
+	fun color(
+		label: String,
+		get: (BridgeConfig) -> String,
+		set: (BridgeConfig, String) -> Unit,
+		description: String? = null,
+		visibleWhen: ConfigCondition? = null,
+		enabledWhen: ConfigCondition? = null,
+	) {
+		settings += ColorSetting(label, get, set, description, visibleWhen, enabledWhen)
+	}
+
+	fun sound(
+		label: String,
+		getId: (BridgeConfig) -> String,
+		setId: (BridgeConfig, String) -> Unit,
+		getVolume: (BridgeConfig) -> Float,
+		setVolume: (BridgeConfig, Float) -> Unit,
+		getPitch: (BridgeConfig) -> Float,
+		setPitch: (BridgeConfig, Float) -> Unit,
+		description: String? = null,
+		visibleWhen: ConfigCondition? = null,
+		enabledWhen: ConfigCondition? = null,
+	) {
+		settings += SoundSetting(label, getId, setId, getVolume, setVolume, getPitch, setPitch, description, visibleWhen, enabledWhen)
+	}
+
+	fun <T> dropdown(
+		label: String,
+		options: List<T>,
+		optionLabel: (T) -> String,
+		get: (BridgeConfig) -> T,
+		set: (BridgeConfig, T) -> Unit,
+		description: String? = null,
+		visibleWhen: ConfigCondition? = null,
+		enabledWhen: ConfigCondition? = null,
+		onChange: ((SettingsActionContext, T) -> Unit)? = null,
+	) {
+		settings += DropdownSetting(label, options, optionLabel, get, set, description, visibleWhen, enabledWhen, onChange)
+	}
+
+	fun <T> searchList(
+		label: String,
+		options: (BridgeConfig) -> List<T>,
+		optionLabel: (T) -> String,
+		matches: (option: T, query: String) -> Boolean,
+		get: (BridgeConfig) -> T,
+		set: (BridgeConfig, T) -> Unit,
+		searchHint: String = "Search...",
+		emptyMessage: String = "Nothing to choose from.",
+		description: String? = null,
+		visibleWhen: ConfigCondition? = null,
+		enabledWhen: ConfigCondition? = null,
+	) {
+		settings += SearchListSetting(label, options, optionLabel, matches, get, set, searchHint, emptyMessage, description, visibleWhen, enabledWhen)
+	}
+
+	fun text(
+		label: String,
+		get: (BridgeConfig) -> String,
+		set: (BridgeConfig, String) -> Unit,
+		placeholder: String = "",
+		maxLength: Int = TextSetting.DEFAULT_MAX_LENGTH,
+		validate: ((String) -> String?)? = null,
+		description: String? = null,
+		visibleWhen: ConfigCondition? = null,
+		enabledWhen: ConfigCondition? = null,
+		masked: Boolean = false,
+		onSubmit: ((SettingsActionContext) -> Unit)? = null,
+	): TextSetting = TextSetting(label, get, set, placeholder, maxLength, validate, description, visibleWhen, enabledWhen, masked, onSubmit).also { settings += it }
+
+	fun keybind(
+		label: String,
+		get: (BridgeConfig) -> String,
+		set: (BridgeConfig, String) -> Unit,
+		displayName: (String) -> String,
+		fromKey: (InputConstants.Key) -> String?,
+		unboundValue: String,
+		description: String? = null,
+		visibleWhen: ConfigCondition? = null,
+		enabledWhen: ConfigCondition? = null,
+		acceptsMouse: Boolean = true,
+		rejectMessage: String = KeybindSetting.DEFAULT_REJECT_MESSAGE,
+		onAssigned: ((SettingsActionContext, String) -> Unit)? = null,
+	): KeybindSetting = KeybindSetting(
+		label, get, set, displayName, fromKey, unboundValue, description, visibleWhen, enabledWhen, acceptsMouse, rejectMessage, onAssigned,
+	).also { settings += it }
+
+	/** A note below the previous row (sub-screen forms only, see [NoteSetting]). */
+	fun note(text: (BridgeConfig) -> String?, error: (BridgeConfig) -> Boolean = { false }) {
+		settings += NoteSetting(text, error)
+	}
+
+	/** A caption between rows of one group (sub-screen forms only, see [CaptionSetting]). */
+	fun caption(label: String) {
+		settings += CaptionSetting(label)
+	}
+
+	fun number(
+		label: String,
+		min: Long,
+		max: Long,
+		get: (BridgeConfig) -> Long,
+		set: (BridgeConfig, Long) -> Unit,
+		placeholder: String = "",
+		invalidMessage: String = "$label must be a number.",
+		rangeMessage: String = "$label must be between $min and $max.",
+		parse: (String) -> Long? = ::parseWholeNumber,
+		format: (Long) -> String = Long::toString,
+		description: String? = null,
+		visibleWhen: ConfigCondition? = null,
+		enabledWhen: ConfigCondition? = null,
+	) {
+		settings += NumberSetting(
+			label, min, max, get, set, parse, format, invalidMessage, rangeMessage, placeholder,
+			description = description, visibleWhen = visibleWhen, enabledWhen = enabledWhen,
+		)
+	}
+
+	fun button(
+		label: String,
+		danger: Boolean = false,
+		description: String? = null,
+		visibleWhen: ConfigCondition? = null,
+		enabledWhen: ConfigCondition? = null,
+		confirmLabel: String? = null,
+		confirmPrompt: String? = null,
+		confirmGuardMillis: Long = 0L,
+		confirmTimeoutMillis: Long = 0L,
+		action: (SettingsActionContext) -> Unit,
+	) {
+		settings += ButtonSetting(label, danger, action, description, visibleWhen, enabledWhen, confirmLabel, confirmPrompt, confirmGuardMillis, confirmTimeoutMillis)
+	}
+
+	fun actionValue(
+		label: String,
+		stateKey: (BridgeConfig) -> Long,
+		valueText: (BridgeConfig) -> String,
+		selected: ConfigCondition,
+		description: String? = null,
+		visibleWhen: ConfigCondition? = null,
+		enabledWhen: ConfigCondition? = null,
+		action: (SettingsActionContext) -> Unit,
+	) {
+		settings += ActionValueSetting(label, stateKey, valueText, selected, action, description, visibleWhen, enabledWhen)
+	}
+
+	fun cellGrid(
+		label: String,
+		gridSize: Int,
+		maxCellSize: Int,
+		cellLabel: (index: Int) -> String?,
+		isActive: (BridgeConfig, Int) -> Boolean,
+		toggle: (BridgeConfig, Int) -> Unit,
+		markedCell: () -> Int = { -1 },
+		hintKey: (BridgeConfig) -> Long = { 0L },
+		hint: (BridgeConfig) -> String = { "" },
+		description: String? = null,
+		visibleWhen: ConfigCondition? = null,
+		enabledWhen: ConfigCondition? = null,
+	) {
+		settings += CellGridSetting(label, gridSize, maxCellSize, cellLabel, isActive, toggle, markedCell, hintKey, hint, description, visibleWhen, enabledWhen)
+	}
+}

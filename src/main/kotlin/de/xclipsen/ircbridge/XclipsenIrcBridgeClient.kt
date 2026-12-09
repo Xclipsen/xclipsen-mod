@@ -18,6 +18,7 @@ import de.xclipsen.ircbridge.freecam.FreecamBoxPicker
 import de.xclipsen.ircbridge.spotfarm.SpotFarmBot
 import de.xclipsen.ircbridge.spotfarm.SpotFarmCommands
 import de.xclipsen.ircbridge.spotfarm.SpotFarmRenderer
+import de.xclipsen.ircbridge.spotfarm.SpotFarmScreen
 import de.xclipsen.ircbridge.minigame.client.MinigameCommands
 import de.xclipsen.ircbridge.minigame.client.MinigameController
 import de.xclipsen.ircbridge.minigame.client.MinigameProgress
@@ -116,6 +117,7 @@ class XclipsenIrcBridgeClient : ClientModInitializer {
 		HideonleafShardTracker.init()
 		LootTracker.init()
 		HideonleafProfitTracker.init()
+		ExperimentsProfitTracker.init()
 		HideonleafBot.init()
 		SpotFarmBot.init()
 		MiningSpreadFeature.initialize()
@@ -153,6 +155,7 @@ class XclipsenIrcBridgeClient : ClientModInitializer {
 			SpotFarmBot.shutdown()
 			HideonleafProfitTracker.shutdown()
 			LootTracker.shutdown()
+			ExperimentsProfitTracker.shutdown()
 			HideonleafTelemetry.shutdown()
 			HideonleafDebugUpload.shutdown()
 			HighClassDiceTrackerFeature.shutdown()
@@ -209,6 +212,7 @@ class XclipsenIrcBridgeClient : ClientModInitializer {
 			SpotFarmBot.onGameMessage(message, overlay)
 			HideonleafProfitTracker.onGameMessage(message, overlay)
 			LootTracker.onGameMessage(message, overlay)
+			ExperimentsProfitTracker.onGameMessage(message, overlay)
 			HideonleafTelemetry.onGameMessage(message, overlay)
 			if (!overlay) WaypointFeature.onChatMessage(message)
 			if (!overlay) ExperimentationTableFeature.onChatMessage(message)
@@ -236,12 +240,10 @@ class XclipsenIrcBridgeClient : ClientModInitializer {
 		LevelRenderEvents.COLLECT_SUBMITS.register { context -> HideonleafBot.render(context) }
 		LevelRenderEvents.COLLECT_SUBMITS.register { context -> SpotFarmRenderer.render(context) }
 		LevelRenderEvents.COLLECT_SUBMITS.register { context -> MortDoorBarrierFeature.onRender(context) }
-		LevelRenderEvents.COLLECT_SUBMITS.register { context -> PurpleTerracottaHighlightFeature.render(context) }
 		LevelRenderEvents.COLLECT_SUBMITS.register { context -> FloorDropEspFeature.render(context) }
 		LevelRenderEvents.COLLECT_SUBMITS.register { context -> DuplicoEspFeature.render(context) }
 		LevelRenderEvents.COLLECT_SUBMITS.register { context -> HideyhoEspFeature.render(context) }
 		LevelRenderEvents.COLLECT_SUBMITS.register { context -> VisitorHelperFeature.render(context) }
-		LevelRenderEvents.COLLECT_SUBMITS.register { context -> WormholeFinderFeature.render(context) }
 		LevelRenderEvents.COLLECT_SUBMITS.register { context -> CorpseEspFeature.render(context) }
 		LevelRenderEvents.COLLECT_SUBMITS.register { context -> M5Feature.render(context) }
 		LevelRenderEvents.COLLECT_SUBMITS.register { context -> PickobulusHelperFeature.render(context) }
@@ -335,7 +337,7 @@ class XclipsenIrcBridgeClient : ClientModInitializer {
 					)
 					.then(ClientCommandManager.literal("visitors").executes { context ->
 						context.source.sendFeedback(Component.literal(VisitorHelperFeature.statusLine()))
-						context.source.sendFeedback(Component.literal("Enable Visitor Helper in MISC, then open every Visitor's Logbook page to sync. ✔ = unlocked, ✘ = missing, ? = unread. ESP and tracers guide to missing NPCs on the current island."))
+						context.source.sendFeedback(Component.literal("Enable Visitor Helper in Garden, then open every Visitor's Logbook page to sync. ✔ = unlocked, ✘ = missing, ? = unread. ESP and tracers guide to missing NPCs on the current island."))
 						1
 					})
 					.then(
@@ -410,7 +412,25 @@ class XclipsenIrcBridgeClient : ClientModInitializer {
 									.then(
 										ClientCommandManager.literal("reset")
 											.executes(::warnMacroProfitSessionReset)
-											.then(ClientCommandManager.literal("confirm").executes(::resetMacroProfitSession)),
+											.then(ClientCommandManager.literal("confirm").executes(::resetMacroProfitSession))
+											.then(
+												ClientCommandManager.literal("lifetime")
+													.executes(::warnMacroProfitLifetimeReset)
+													.then(ClientCommandManager.literal("confirm").executes(::resetMacroProfitLifetime)),
+											),
+									),
+							)
+							.then(
+								ClientCommandManager.literal("experiments")
+									.then(
+										ClientCommandManager.literal("reset")
+											.executes(::warnExperimentsProfitSessionReset)
+											.then(ClientCommandManager.literal("confirm").executes(::resetExperimentsProfitSession))
+											.then(
+												ClientCommandManager.literal("lifetime")
+													.executes(::warnExperimentsProfitLifetimeReset)
+													.then(ClientCommandManager.literal("confirm").executes(::resetExperimentsProfitLifetime)),
+											),
 									),
 							),
 					)
@@ -453,6 +473,7 @@ class XclipsenIrcBridgeClient : ClientModInitializer {
 							.then(devStatusCommand("shardtracker", ::shardTrackerDiagnosticLine))
 							.then(devStatusCommand("macroprofit", HideonleafProfitTracker::statusLine))
 							.then(devStatusCommand("loot", LootTracker::statusLine))
+							.then(devStatusCommand("experimentsprofit", ExperimentsProfitTracker::statusLine))
 							.then(
 								devStatusCommand("hideonleaf", HideonleafBot::statusLine).then(
 									ClientCommandManager.literal("debug")
@@ -462,8 +483,6 @@ class XclipsenIrcBridgeClient : ClientModInitializer {
 							)
 							.then(devStatusCommand("auctionunderbid", AuctionHouseUnderbidFeature::statusLine))
 							.then(devStatusCommand("mortdoor", MortDoorBarrierFeature::statusLine))
-							.then(devStatusCommand("terracotta", PurpleTerracottaHighlightFeature::statusLine))
-							.then(devStatusCommand("wormhole", WormholeFinderFeature::statusLine))
 							.then(devStatusCommand("partyfinder", PartyFinderFeature::statusLine))
 							.then(devStatusCommand("blaze", BlazeSlayerFeature::statusLine))
 							.then(devStatusCommand("firefreeze", FireFreezeFeature::statusLine))
@@ -1259,9 +1278,9 @@ class XclipsenIrcBridgeClient : ClientModInitializer {
 		HideonleafShardTracker.onTick()
 		HideonleafProfitTracker.onTick()
 		LootTracker.onTick(client)
+		ExperimentsProfitTracker.onTick()
 		AuctionHouseUnderbidFeature.onTick(client)
 		MortDoorBarrierFeature.onTick(client)
-		PurpleTerracottaHighlightFeature.onTick(client)
 		ForagingCleanupFeature.onTick(client)
 		ShulkerTracerRenderer.onTick(client)
 		HideonleafScanner.onEndTick(client)
@@ -1270,7 +1289,6 @@ class XclipsenIrcBridgeClient : ClientModInitializer {
 		SpotFarmRenderer.onTick()
 		HideonleafTelemetry.onTick(client)
 		HideonleafDebugUpload.onTick()
-		WormholeFinderFeature.onTick(client)
 		AutoSprintFeature.onTick(client)
 		M5Feature.onTick(client)
 		PickaxeAbilityCooldownFeature.onTick(client)
@@ -1382,7 +1400,6 @@ class XclipsenIrcBridgeClient : ClientModInitializer {
 		M5Feature.onWorldChange()
 		MobModelFeature.onDisconnect()
 		MortDoorBarrierFeature.onWorldChange()
-		PurpleTerracottaHighlightFeature.onWorldChange()
 		ForagingCleanupFeature.onWorldChange()
 		ShulkerTracerRenderer.onWorldChange()
 		HideonleafBot.onWorldChange(disconnect = playDisconnect)
@@ -1399,7 +1416,6 @@ class XclipsenIrcBridgeClient : ClientModInitializer {
 		WaypointFeature.onWorldChange()
 		WaypointMapTerrain.reset()
 		ProfilesFeature.resetRuntimeState()
-		WormholeFinderFeature.onWorldChange()
 		PickaxeAbilityCooldownFeature.onWorldChange()
 		PickobulusHelperFeature.onWorldChange()
 		MiningSpreadFeature.onWorldChange()
@@ -1410,6 +1426,7 @@ class XclipsenIrcBridgeClient : ClientModInitializer {
 		HideonleafShardTracker.onWorldChange()
 		HideonleafProfitTracker.onWorldChange()
 		LootTracker.onWorldChange()
+		ExperimentsProfitTracker.onWorldChange()
 		DungeonAutoKickFeature.onDisconnect()
 		PartyFinderFeature.onDisconnect()
 		DeploybleFeature.onWorldChange()
@@ -1431,7 +1448,7 @@ class XclipsenIrcBridgeClient : ClientModInitializer {
 		}
 
 		client.execute {
-			client.gui.setScreen(XclipsenConfigScreen(client.gui.screen(), this))
+			client.gui.setScreen(XclipsenNebulaScreen(client.gui.screen(), this))
 		}
 	}
 
@@ -1442,6 +1459,15 @@ class XclipsenIrcBridgeClient : ClientModInitializer {
 	private fun openEspScreen(client: Minecraft?, parent: Screen?) {
 		if (client == null) return
 		client.execute { client.gui.setScreen(CustomEspScreen(parent, this)) }
+	}
+
+	fun openSpotFarmEditorScreen(parent: Screen?) {
+		openSpotFarmScreen(Minecraft.getInstance(), parent)
+	}
+
+	private fun openSpotFarmScreen(client: Minecraft?, parent: Screen?) {
+		if (client == null) return
+		client.execute { client.gui.setScreen(SpotFarmScreen(parent, this)) }
 	}
 
 	fun openWaypointEditorScreen(parent: Screen?) {
@@ -1705,7 +1731,6 @@ class XclipsenIrcBridgeClient : ClientModInitializer {
 		DungeonAutoKickFeature.onIncomingMessage(message)
 		DeploybleFeature.onIncomingMessage(message)
 		SlayerFeature.onIncomingMessage(message)
-		WormholeFinderFeature.onIncomingMessage(message)
 		handleHideonleafLostFightAlert(message)
 		HideonleafShardTracker.processChat(message)
 		handleIncomingCoopChat(message)
@@ -2006,6 +2031,39 @@ class XclipsenIrcBridgeClient : ClientModInitializer {
 	private fun resetMacroProfitSession(context: CommandContext<FabricClientCommandSource>): Int {
 		HideonleafProfitTracker.resetSession()
 		context.source.sendFeedback(Component.literal("§aHideonleaf macro profit session reset."))
+		return 1
+	}
+
+	private fun warnMacroProfitLifetimeReset(context: CommandContext<FabricClientCommandSource>): Int {
+		context.source.sendError(Component.literal("This permanently clears the Hideonleaf macro profit lifetime on every device of this account. Confirm with /xclipsen tracker macro reset lifetime confirm."))
+		return 0
+	}
+
+	private fun resetMacroProfitLifetime(context: CommandContext<FabricClientCommandSource>): Int {
+		HideonleafProfitTracker.resetLifetime()
+		context.source.sendFeedback(Component.literal("§aHideonleaf macro profit lifetime reset."))
+		return 1
+	}
+
+	private fun warnExperimentsProfitSessionReset(context: CommandContext<FabricClientCommandSource>): Int {
+		context.source.sendError(Component.literal("This clears the experiments profit session (the lifetime stays). Confirm with /xclipsen tracker experiments reset confirm."))
+		return 0
+	}
+
+	private fun resetExperimentsProfitSession(context: CommandContext<FabricClientCommandSource>): Int {
+		ExperimentsProfitTracker.resetSession()
+		context.source.sendFeedback(Component.literal("§aExperiments profit session reset."))
+		return 1
+	}
+
+	private fun warnExperimentsProfitLifetimeReset(context: CommandContext<FabricClientCommandSource>): Int {
+		context.source.sendError(Component.literal("This permanently clears the experiments profit lifetime on every device of this account. Confirm with /xclipsen tracker experiments reset lifetime confirm."))
+		return 0
+	}
+
+	private fun resetExperimentsProfitLifetime(context: CommandContext<FabricClientCommandSource>): Int {
+		ExperimentsProfitTracker.resetLifetime()
+		context.source.sendFeedback(Component.literal("§aExperiments profit lifetime reset."))
 		return 1
 	}
 

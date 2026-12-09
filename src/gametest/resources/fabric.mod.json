@@ -29,6 +29,22 @@
       },
       {
         "adapter": "kotlin",
+        "value": "de.xclipsen.ircbridge.gametest.NebulaScreenshots"
+      },
+      {
+        "adapter": "kotlin",
+        "value": "de.xclipsen.ircbridge.gametest.SubScreenScreenshots"
+      },
+      {
+        "adapter": "kotlin",
+        "value": "de.xclipsen.ircbridge.gametest.WaypointsScreenshots"
+      },
+      {
+        "adapter": "kotlin",
+        "value": "de.xclipsen.ircbridge.gametest.EditorScreenshots"
+      },
+      {
+        "adapter": "kotlin",
         "value": "de.xclipsen.ircbridge.gametest.FreecamScreenshots"
       },
       {

@@ -141,11 +141,26 @@ object AutoSetSpawnFeature {
 		return plotIds[row][column]
 	}
 
+	/** The grid cell (`row * PLOT_GRID_SIZE + column`) of [currentPlotId], or -1; allocation-free for per-frame callers. */
+	fun currentPlotCell(): Int {
+		if (!LocationTracker.isOnOwnGarden) return -1
+		val player = Minecraft.getInstance().player ?: return -1
+		val column = plotIndex(player.x) ?: return -1
+		val row = plotIndex(player.z) ?: return -1
+		return row * PLOT_GRID_SIZE + column
+	}
+
 	fun normalizePlots(plots: List<Int?>?): MutableList<Int> =
 		plots.orEmpty().filterNotNull().filter { it in BARN_PLOT_ID..24 }.distinct().sorted().toMutableList()
 
 	/** The Y level the player stands at, rounded so farmland and soul sand count as the block level above them. */
 	fun currentHeight(): Int? = Minecraft.getInstance().player?.let { floor(it.y + 0.5).toInt() }
+
+	/** [currentHeight] without boxing, or [fallback] without a player; for per-frame callers. */
+	fun currentHeightOr(fallback: Int): Int {
+		val player = Minecraft.getInstance().player ?: return fallback
+		return floor(player.y + 0.5).toInt()
+	}
 
 	fun normalizeHeights(heights: List<Int?>?): MutableList<Int> =
 		heights.orEmpty().filterNotNull().filter { it in heightRange }.distinct().sorted().take(MAX_HEIGHTS).toMutableList()

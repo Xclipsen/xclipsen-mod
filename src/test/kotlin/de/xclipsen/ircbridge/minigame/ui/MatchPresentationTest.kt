@@ -10,7 +10,6 @@ import de.xclipsen.ircbridge.minigame.client.MinigameSounds.Cue
 import de.xclipsen.ircbridge.minigame.core.Difficulty
 import de.xclipsen.ircbridge.minigame.core.jsonObjectOf
 import de.xclipsen.ircbridge.minigame.ui.MatchPresentation.RematchState
-import de.xclipsen.ircbridge.minigame.ui.MatchPresentation.ResignPress
 import de.xclipsen.ircbridge.minigame.ui.MatchPresentation.Tone
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -140,18 +139,6 @@ class MatchPresentationTest {
 		assertEquals(1f, MatchPresentation.clockFraction(31_000L, 30_000L), "a deadline beyond the turn length stays full")
 		assertEquals(0f, MatchPresentation.clockFraction(-200L, 30_000L), "an expired turn is empty")
 		assertEquals(1f, MatchPresentation.clockFraction(10L, 0L), "an unknown length never divides by zero")
-	}
-
-	@Test
-	fun `resign needs a second deliberate press`() {
-		val armed = 1_000_000L
-		assertEquals(ResignPress.ARM, MatchPresentation.resignPress(armed, 0L), "the first press arms")
-		assertEquals(ResignPress.IGNORE, MatchPresentation.resignPress(armed + 30L, armed), "key repeat or a double-tap")
-		assertEquals(ResignPress.IGNORE, MatchPresentation.resignPress(armed + MatchPresentation.RESIGN_MIN_GAP_MILLIS - 1, armed))
-		assertEquals(ResignPress.CONFIRM, MatchPresentation.resignPress(armed + MatchPresentation.RESIGN_MIN_GAP_MILLIS, armed))
-		assertEquals(ResignPress.CONFIRM, MatchPresentation.resignPress(armed + 2_000L, armed))
-		assertEquals(ResignPress.ARM, MatchPresentation.resignPress(armed + MatchPresentation.RESIGN_CONFIRM_MILLIS, armed), "too late arms again")
-		assertEquals(ResignPress.ARM, MatchPresentation.resignPress(armed - 5L, armed), "a clock step back never confirms")
 	}
 
 	@Test

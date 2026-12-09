@@ -50,10 +50,17 @@ object LoaderBridge {
 		.map { it.metadata.version.friendlyString }
 		.orElse("?")
 
-	/** Channel stored in loader.json (what the next start uses). */
-	fun channel(): Channel = Channel.fromId(readSettings()?.get("channel")?.takeIf { it.isJsonPrimitive }?.asString)
+	/** The channel last read from or written to loader.json; only this core writes it while the game runs. */
+	@Volatile
+	private var cachedChannel: Channel? = null
 
-	fun setChannel(channel: Channel) = updateSettings { it.addProperty("channel", channel.id) }
+	/** Channel stored in loader.json (what the next start uses); the file is read once, so the ClickGUI may call this per frame. */
+	fun channel(): Channel = cachedChannel ?: Channel.fromId(readSettings()?.get("channel")?.takeIf { it.isJsonPrimitive }?.asString).also { cachedChannel = it }
+
+	fun setChannel(channel: Channel) {
+		cachedChannel = channel
+		updateSettings { it.addProperty("channel", channel.id) }
+	}
 
 	/** Mirrors the ClickGUI "Check for Updates" toggle into loader.json; the loader then starts only its cache. */
 	fun setUpdatesEnabled(enabled: Boolean) {
@@ -61,7 +68,7 @@ object LoaderBridge {
 		if (current != enabled) updateSettings { it.addProperty("updates", enabled) }
 	}
 
-	/** Title of the ClickGUI info row: the channel the running core came from. */
+	/** Title of the loader status (`/xclipsen dev loader status`): the channel the running core came from. */
 	fun statusTitle(): String {
 		if (statusString("loaderVersion") == null) return "Core (without loader)"
 		val running = statusString("effectiveChannel") ?: statusString("channel") ?: "?"
@@ -69,7 +76,7 @@ object LoaderBridge {
 		return if (statusString("channel") != next) "Core · channel $running → $next next start" else "Core · channel $running"
 	}
 
-	/** Value of the ClickGUI info row: the running core version and a build waiting for the next start. */
+	/** Value of the loader status: the running core version and a build waiting for the next start. */
 	fun statusLine(): String = coreVersion() + statusString("pendingVersion")?.let { " → $it next start" }.orEmpty()
 
 	fun onTick(client: Minecraft) {

@@ -1,13 +1,16 @@
 package de.xclipsen.ircbridge.hideonleaf
 
+import de.xclipsen.ircbridge.TrackerCounts
+
+import de.xclipsen.ircbridge.TrackerFormat
 import de.xclipsen.ircbridge.loot.ActiveClock
 import de.xclipsen.ircbridge.loot.LootText
 import de.xclipsen.ircbridge.loot.ProfitMath
 
 /**
  * Pure parts of the Hideonleaf macro profit tracker ([HideonleafProfitTracker]): chat and action-bar parsing and the
- * shard tallies. The bot-time clock ([ActiveClock]) and the rate maths ([ProfitMath]) are the loot layer's. Nothing
- * here touches Minecraft, so it is unit tested.
+ * shard tallies. The bot-time clock ([ActiveClock]) and the rate maths ([ProfitMath]) are the loot layer's, the number
+ * formats [TrackerFormat]'s. Nothing here touches Minecraft, so it is unit tested.
  */
 internal object HideonleafProfitChat {
 	private val CAUGHT = Regex("^You caught (?:x(\\d{1,5}) |an? )?Hideonleaf Shards?!?$")
@@ -53,6 +56,27 @@ class HideonleafProfitTotals {
 		it.huntingXp = huntingXp.takeIf(Double::isFinite)?.coerceAtLeast(0.0) ?: 0.0
 		it.activeMs = activeMs.coerceAtLeast(0L)
 		it.runs = runs.coerceAtLeast(0L)
+	}
+
+	/** The backend shape (`/api/trackers/hideonleaf-profit`): one counter per total. */
+	fun toCounts(): TrackerCounts = TrackerCounts().also {
+		it.counters["shards"] = shards.toDouble()
+		it.counters["kills"] = kills.toDouble()
+		it.counters["hits"] = hits.toDouble()
+		it.counters["huntingXp"] = huntingXp
+		it.counters["activeMs"] = activeMs.toDouble()
+		it.counters["runs"] = runs.toDouble()
+	}
+
+	companion object {
+		fun fromCounts(counts: TrackerCounts): HideonleafProfitTotals = HideonleafProfitTotals().also {
+			it.shards = counts.count("shards")
+			it.kills = counts.count("kills")
+			it.hits = counts.count("hits")
+			it.huntingXp = counts.counter("huntingXp")
+			it.activeMs = counts.count("activeMs")
+			it.runs = counts.count("runs")
+		}.sanitized()
 	}
 }
 
@@ -157,7 +181,7 @@ internal class HideonleafProfitSession(lifetime: HideonleafProfitTotals = Hideon
 	}
 }
 
-/** The macro HUD's names for the shared [ProfitMath]. */
+/** The macro HUD's names for the shared rates ([ProfitMath]) and number formats ([TrackerFormat]). */
 internal object HideonleafProfitMath {
 	const val MIN_RATE_MS = ProfitMath.MIN_RATE_MS
 
@@ -165,11 +189,9 @@ internal object HideonleafProfitMath {
 
 	fun perKill(amount: Double, kills: Long): Double? = ProfitMath.perKill(amount, kills)
 
-	/** 412, 36.6K, 5.12M, 1.25B. */
-	fun compact(value: Double): String = ProfitMath.compact(value)
+	fun compact(value: Double): String = TrackerFormat.compact(value)
 
-	fun count(value: Long): String = ProfitMath.count(value)
+	fun count(value: Long): String = TrackerFormat.count(value)
 
-	/** 42s, 18m 42s, 3h 05m. */
-	fun duration(ms: Long): String = ProfitMath.duration(ms)
+	fun duration(ms: Long): String = TrackerFormat.duration(ms)
 }

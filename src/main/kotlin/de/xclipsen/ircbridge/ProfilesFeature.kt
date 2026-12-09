@@ -443,8 +443,8 @@ object ProfilesFeature {
 		if (config == null || !config.profilesModuleEnabled || !LocationTracker.isOnHypixelSkyBlock) return
 		val island = LocationTracker.currentIsland
 		if (island == IslandType.NONE || island == IslandType.UNKNOWN || island == lastAutoSwapIsland) return
-		// Both editors hold a working copy whose Save would undo the swap, so wait until they are closed.
-		if (client.gui.screen() is ProfilesScreen || client.gui.screen() is XclipsenConfigScreen) return
+		// The Profiles screen and the ClickGUI hold a working copy whose Save would undo the swap, so wait until they are closed.
+		if (client.gui.screen() is ProfilesScreen || client.gui.screen() is XclipsenNebulaScreen) return
 		lastAutoSwapIsland = island
 		var changed = false
 		if (config.activityProfileAutoId.isNotEmpty() && config.activityProfileAutoId != config.activeActivityProfileId) {

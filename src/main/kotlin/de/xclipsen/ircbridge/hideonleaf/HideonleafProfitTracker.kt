@@ -1,24 +1,21 @@
 package de.xclipsen.ircbridge.hideonleaf
 
-import com.google.gson.Gson
-import com.google.gson.GsonBuilder
 import de.xclipsen.ircbridge.BridgeConfig
 import de.xclipsen.ircbridge.LocationTracker
+import de.xclipsen.ircbridge.TrackerBackendSync
+import de.xclipsen.ircbridge.TrackerHud
+import de.xclipsen.ircbridge.TrackerHud.Row
 import de.xclipsen.ircbridge.Tuple
 import de.xclipsen.ircbridge.XclipsenHudElement
 import de.xclipsen.ircbridge.XclipsenIrcBridgeClient
 import de.xclipsen.ircbridge.loot.ItemPrices
-import de.xclipsen.ircbridge.loot.ProfitHudTable
-import de.xclipsen.ircbridge.loot.ProfitHudTable.Companion.label
-import de.xclipsen.ircbridge.loot.ProfitHudTable.Companion.text
-import de.xclipsen.ircbridge.loot.TrackerFiles
 import net.fabricmc.loader.api.FabricLoader
 import net.minecraft.ChatFormatting
 import net.minecraft.client.Minecraft
 import net.minecraft.client.gui.GuiGraphicsExtractor
-import net.minecraft.network.chat.Component
 import net.minecraft.network.chat.MutableComponent
-import java.nio.file.Path
+import net.minecraft.network.chat.Component
+import org.slf4j.LoggerFactory
 import java.util.Locale
 import java.util.UUID
 
@@ -27,18 +24,32 @@ import java.util.UUID
  * bot runs ([HideonleafProfitSession], time only while it runs) and shows them with per-hour rates and the coin value at
  * the live Bazaar price in [HideonleafProfitHudElement]. Prices come from the shared price cache
  * ([ItemPrices.bazaarPrice]). The session lasts until the client closes (or a reset); the lifetime totals are kept per
- * account in `config/Xclipsen/hideonleaf-tracker/<uuid>.macro.json`, written by [TrackerFiles].
+ * account in the mod backend ([TrackerBackendSync], kind `hideonleaf-profit`), so every device of the account shows
+ * the same totals.
  */
 object HideonleafProfitTracker {
-	private val GSON: Gson = GsonBuilder().setPrettyPrinting().create()
+	private val LOGGER = LoggerFactory.getLogger("xclipsen_hideonleaf_profit")
 	const val SHARD_NAME = "Hideonleaf Shards"
 	private const val SAVE_INTERVAL_MS = 60_000L
 	/** After a stop the HUD stays this long on Galatea, so the result of the run can still be read. */
 	private const val LINGER_MS = 120_000L
 
+	private val sync = TrackerBackendSync(
+		kind = "hideonleaf-profit",
+		label = "Hideonleaf profit lifetime",
+		logger = LOGGER,
+		legacyType = HideonleafProfitTotals::class.java,
+		toCounts = HideonleafProfitTotals::toCounts,
+		fromCounts = HideonleafProfitTotals::fromCounts,
+		current = {
+			session.checkpoint(System.currentTimeMillis())
+			session.lifetime
+		},
+		apply = { session.adoptLifetime(it, System.currentTimeMillis()) },
+	)
+
 	internal val session = HideonleafProfitSession()
 	private var profileId: UUID? = null
-	private var dataPath: Path? = null
 	private var dirty = false
 	private var lastSaveMs = 0L
 
@@ -84,6 +95,7 @@ object HideonleafProfitTracker {
 
 	/** Once per client tick: saves the lifetime now and then while there is something new (or the bot runs). */
 	fun onTick() {
+		sync.tick(hudVisible())
 		if (!dirty && !session.running) return
 		if (System.currentTimeMillis() - lastSaveMs >= SAVE_INTERVAL_MS) save()
 	}
@@ -95,12 +107,19 @@ object HideonleafProfitTracker {
 	fun shutdown() {
 		session.stop(System.currentTimeMillis())
 		save(sync = true)
-		TrackerFiles.shutdown()
+		sync.shutdown()
 	}
 
 	fun resetSession() {
 		session.resetSession(System.currentTimeMillis())
 		save()
+	}
+
+	/** Sets the lifetime back to zero, in the mod backend too (every device of the account). */
+	fun resetLifetime() {
+		ensureProfile()
+		save()
+		session.adoptLifetime(sync.resetLifetime(), System.currentTimeMillis())
 	}
 
 	/** While the bot runs, and [LINGER_MS] after a stop on Galatea. */
@@ -127,7 +146,7 @@ object HideonleafProfitTracker {
 			"xp=${HideonleafProfitMath.compact(totals.huntingXp)} active=${HideonleafProfitMath.duration(session.sessionActiveMs(now))} runs=${totals.runs}, " +
 			"lifetime shards=${lifetime.shards} kills=${lifetime.kills} active=${HideonleafProfitMath.duration(session.lifetimeActiveMs(now))}, " +
 			"price=${price?.let { HideonleafProfitMath.compact(it.perUnit) } ?: "none"} (${priceLabel(sellOfferPrices())}, " +
-			"${if (price?.live == true) "live" else "fallback"}), file=${dataPath?.fileName ?: "none"}"
+			"${if (price?.live == true) "live" else "fallback"}), ${sync.statusLine()}"
 	}
 
 	// ── Persistence ────────────────────────────────────────────────────
@@ -137,37 +156,34 @@ object HideonleafProfitTracker {
 		if (id == profileId) return
 		if (profileId != null) save(sync = true)
 		profileId = id
-		val path = FabricLoader.getInstance().configDir.resolve("Xclipsen").resolve("hideonleaf-tracker")
+		val legacyPath = FabricLoader.getInstance().configDir.resolve("Xclipsen").resolve("hideonleaf-tracker")
 			.resolve("${id.toString().lowercase(Locale.ROOT)}.macro.json")
-		dataPath = path
-		val loaded = TrackerFiles.load(path, GSON, HideonleafProfitTotals::class.java, "Hideonleaf profit lifetime")
-		session.adoptLifetime(loaded ?: HideonleafProfitTotals(), System.currentTimeMillis())
+		session.adoptLifetime(sync.load(id, legacyPath), System.currentTimeMillis())
 		session.resetSession(System.currentTimeMillis())
 		dirty = false
 	}
 
-	/** Books the running time, then writes the lifetime off the client thread (or here with [sync]). */
+	/** Books the running time, then the lifetime's growth for the backend, and writes the cache (off the client thread unless [sync]). */
 	private fun save(sync: Boolean = false) {
-		val path = dataPath ?: return
 		val now = System.currentTimeMillis()
 		session.checkpoint(now)
-		val json = GSON.toJson(session.lifetime)
 		dirty = false
 		lastSaveMs = now
-		TrackerFiles.save(path, json, sync)
+		this.sync.commit(session.lifetime, sync)
 	}
 }
 
 /**
- * The macro profit HUD: plain shadowed text in three aligned columns (label, total, per hour, [ProfitHudTable]) with
- * SkyBlock colours: coins gold, shards aqua, kills green, Hunting XP dark aqua, hits red. Rebuilt at most every 250 ms,
- * not per frame.
+ * The macro profit HUD: plain shadowed text in three aligned columns (label, total, per hour) with SkyBlock colours:
+ * coins gold, shards aqua, kills green, Hunting XP dark aqua, hits red. Rebuilt at most every [REFRESH_MS], not per frame.
  */
 object HideonleafProfitHudElement : XclipsenHudElement(
 	id = "hideonleaf_macro_profit",
 	displayName = "Hideonleaf Macro Profit",
 ) {
-	private val table = ProfitHudTable()
+	private const val REFRESH_MS = 250L
+
+	private val hud = TrackerHud.Cache(REFRESH_MS, ::buildLayout)
 
 	override fun isEnabled(config: BridgeConfig): Boolean =
 		config.hideonleafMacroEnabled && config.hideonleafMacroProfitHudEnabled
@@ -178,37 +194,38 @@ object HideonleafProfitHudElement : XclipsenHudElement(
 
 	override fun defaultY(context: GuiGraphicsExtractor): Float = 80f
 
-	override fun draw(context: GuiGraphicsExtractor, example: Boolean): Tuple<Float, Float> =
-		table.draw(context, example) { isExample ->
-			val data = if (isExample) EXAMPLE else snapshot(System.currentTimeMillis())
-			ProfitHudTable.Content(ProfitHudTable.title("Hideonleaf Profit", data.running), rows(data))
-		}
+	override fun draw(context: GuiGraphicsExtractor, example: Boolean): Tuple<Float, Float> = hud.draw(context, example)
 
-	private fun rows(data: Snapshot): List<ProfitHudTable.Row> {
+	private fun buildLayout(example: Boolean): TrackerHud.Layout {
+		val data = if (example) EXAMPLE else snapshot(System.currentTimeMillis())
+		return TrackerHud.layout(TrackerHud.title("Hideonleaf Profit", data.running), rows(data))
+	}
+
+	private fun rows(data: Snapshot): List<Row> {
 		val price = data.price
 		val coins = price?.let { data.shards * it }
-		val rows = ArrayList<ProfitHudTable.Row>(9)
-		rows += ProfitHudTable.Row(label("Shards"), text(HideonleafProfitMath.count(data.shards), ChatFormatting.AQUA), rate(data.shards.toDouble(), data.activeMs, ChatFormatting.AQUA))
-		rows += ProfitHudTable.Row(
+		val rows = ArrayList<Row>(9)
+		rows += Row(label("Shards"), text(HideonleafProfitMath.count(data.shards), ChatFormatting.AQUA), rate(data.shards.toDouble(), data.activeMs, ChatFormatting.AQUA))
+		rows += Row(
 			label("Profit"),
 			coins?.let { text(HideonleafProfitMath.compact(it), ChatFormatting.GOLD) } ?: text("?", ChatFormatting.DARK_GRAY),
 			coins?.let { rate(it, data.activeMs, ChatFormatting.GOLD) },
 		)
-		rows += ProfitHudTable.Row(label("Kills"), text(HideonleafProfitMath.count(data.kills), ChatFormatting.GREEN), rate(data.kills.toDouble(), data.activeMs, ChatFormatting.GREEN))
-		rows += ProfitHudTable.Row(
+		rows += Row(label("Kills"), text(HideonleafProfitMath.count(data.kills), ChatFormatting.GREEN), rate(data.kills.toDouble(), data.activeMs, ChatFormatting.GREEN))
+		rows += Row(
 			label("Per Kill"),
 			HideonleafProfitMath.perKill(data.shards.toDouble(), data.kills)
 				?.let { text(String.format(Locale.ROOT, "%.2f", it), ChatFormatting.AQUA) } ?: text("-", ChatFormatting.DARK_GRAY),
 			text("shards", ChatFormatting.GRAY),
 		)
-		rows += ProfitHudTable.Row(label("Hunting XP"), text(HideonleafProfitMath.compact(data.huntingXp), ChatFormatting.DARK_AQUA), rate(data.huntingXp, data.activeMs, ChatFormatting.DARK_AQUA))
-		rows += ProfitHudTable.Row(
+		rows += Row(label("Hunting XP"), text(HideonleafProfitMath.compact(data.huntingXp), ChatFormatting.DARK_AQUA), rate(data.huntingXp, data.activeMs, ChatFormatting.DARK_AQUA))
+		rows += Row(
 			label("Hits Taken"),
 			text(HideonleafProfitMath.count(data.hits), ChatFormatting.RED),
 			HideonleafProfitMath.perKill(data.hits.toDouble(), data.kills)
 				?.let { text(String.format(Locale.ROOT, "%.2f", it), ChatFormatting.RED).append(text("/kill", ChatFormatting.GRAY)) },
 		)
-		rows += ProfitHudTable.Row(
+		rows += Row(
 			label("Uptime"),
 			text(HideonleafProfitMath.duration(data.activeMs), ChatFormatting.WHITE),
 			when {
@@ -217,14 +234,14 @@ object HideonleafProfitHudElement : XclipsenHudElement(
 				else -> null
 			},
 		)
-		rows += ProfitHudTable.Row(
+		rows += Row(
 			label("Price"),
 			price?.let { text(HideonleafProfitMath.compact(it), ChatFormatting.GOLD) } ?: text("?", ChatFormatting.DARK_GRAY),
 			text(HideonleafProfitTracker.priceLabel(data.sellOffer), ChatFormatting.YELLOW).also { label ->
 				if (!data.priceLive) label.append(text(" (offline)", ChatFormatting.DARK_GRAY))
 			},
 		)
-		rows += ProfitHudTable.Row(
+		rows += Row(
 			label("Lifetime"),
 			price?.let { text(HideonleafProfitMath.compact(data.lifetimeShards * it), ChatFormatting.GOLD) }
 				?: text(HideonleafProfitMath.count(data.lifetimeShards), ChatFormatting.AQUA),
@@ -236,7 +253,11 @@ object HideonleafProfitHudElement : XclipsenHudElement(
 	}
 
 	private fun rate(amount: Double, activeMs: Long, color: ChatFormatting): MutableComponent =
-		ProfitHudTable.rate(HideonleafProfitMath.perHour(amount, activeMs), color)
+		TrackerHud.rate(HideonleafProfitMath.perHour(amount, activeMs), color)
+
+	private fun label(name: String): MutableComponent = TrackerHud.label(name)
+
+	private fun text(value: String, color: ChatFormatting): MutableComponent = TrackerHud.text(value, color)
 
 	private class Snapshot(
 		val running: Boolean,

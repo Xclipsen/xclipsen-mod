@@ -2,12 +2,13 @@ package de.xclipsen.ircbridge.gametest
 
 import com.google.gson.JsonObject
 import com.mojang.blaze3d.platform.InputConstants
-import de.xclipsen.ircbridge.XclipsenChipButton
 import de.xclipsen.ircbridge.XclipsenIrcBridgeClient
+import de.xclipsen.ircbridge.XclipsenNebulaSubScreen
 import de.xclipsen.ircbridge.minigame.MinigameCatalog
 import de.xclipsen.ircbridge.minigame.client.CallResult
 import de.xclipsen.ircbridge.minigame.client.Invite
 import de.xclipsen.ircbridge.minigame.client.LocalMatch
+import de.xclipsen.ircbridge.minigame.client.Lobby
 import de.xclipsen.ircbridge.minigame.client.MatchPlayer
 import de.xclipsen.ircbridge.minigame.client.MatchSnapshot
 import de.xclipsen.ircbridge.minigame.client.MinigameController
@@ -32,7 +33,6 @@ import de.xclipsen.ircbridge.minigame.ui.MinigameHubScreen
 import de.xclipsen.ircbridge.minigame.ui.MinigameInvitesScreen
 import de.xclipsen.ircbridge.minigame.ui.MinigameScreens
 import net.minecraft.client.Minecraft
-import net.minecraft.client.gui.components.AbstractWidget
 import net.minecraft.client.gui.screens.Screen
 import org.slf4j.LoggerFactory
 import java.lang.reflect.Field
@@ -41,8 +41,8 @@ import kotlin.math.hypot
 import kotlin.random.Random
 
 /**
- * Every minigame screen: the hub (with scripted states), the invites screen, each versus game against the computer
- * (start, mid-game, hover, result) and the three solo games. All targets run in the shared world, as the minigames
+ * Every minigame screen: the hub (with scripted states, and in the compact layout), the invites screen, each versus
+ * game against the computer (start, mid-game, hover, result) and the three solo games. All targets run in the shared world, as the minigames
  * are only reachable in game (`/xclipsen game`).
  *
  * Matches are played by the script itself: it reads the [LocalMatch]'s private state through reflection, picks a
@@ -56,13 +56,24 @@ object MinigameScreenshots : ScreenshotProvider {
 	override fun registerScreenshots(screens: ScreenshotScreens) {
 		screens.register(
 			name = "hub",
-			description = "Minigame hub with the default selection; scripted: difficulty chips, option chips, a solo game, " +
-				"the online section (connection state), the Continue banner and the invites screen",
+			description = "Minigame hub with the default selection; scripted: the Difficulty dropdown, Hard with its tooltip, " +
+				"option values, a solo game, the Online tab (connection state), a fake lobby and invite, the Continue banner " +
+				"and the invites screen",
 			needsWorld = true,
 			script = { hubScript() },
 		) {
 			MinigameFixtures.reset()
 			MinigameHubScreen(null, MinigameFixtures.controller(), null)
+		}
+
+		screens.register(
+			name = "hub-compact",
+			description = "Minigame hub in the compact layout (run at GUI scale 3 at 1280x720): the game list, then a game's detail layer",
+			needsWorld = true,
+			script = { hubCompactScript() },
+		) {
+			MinigameFixtures.reset()
+			MinigameHubScreen(null, MinigameFixtures.controller(), "connectfour")
 		}
 
 		for (definition in MinigameCatalog.versusGames) {
@@ -114,54 +125,75 @@ object MinigameScreenshots : ScreenshotProvider {
 	// ── Hub ──────────────────────────────────────────────────────────────────
 
 	private fun ScreenshotDriver.hubScript() {
-		// A versus game with a non-default difficulty; once without and once with the chip's tooltip.
+		// A versus game: the Difficulty dropdown open, then Hard picked, once without and once with the row's tooltip.
 		selectInHub("connectfour")
-		clickChip("Hard")
+		val difficulty = hub { it.panel().revealRow("Difficulty") }
+		click(difficulty.centerX, difficulty.centerY)
 		parkCursor()
 		waitMillis(SHORT_MILLIS)
+		capture("difficulty-open")
+		pressKey(InputConstants.KEY_ESCAPE)
+		waitTicks(2)
+		if (onClient { it.gui.screen() } !is MinigameHubScreen) throw AssertionError("Escape on the open dropdown left the hub")
+		setHubChoice { session -> Reflect.call(session, "setDifficulty", Difficulty.HARD) }
+		waitMillis(SHORT_MILLIS)
 		capture("versus-hard")
-		hoverChip("Hard")
+		val row = hub { it.panel().revealRow("Difficulty") }
+		hover(row.centerX, row.centerY)
 		waitMillis(TOOLTIP_MILLIS)
 		capture("versus-hard-tooltip")
-		clickChip("Normal")
+		parkCursor()
+		setHubChoice { session -> Reflect.call(session, "setDifficulty", Difficulty.NORMAL) }
 
-		// Games with option chips, each with its last non-default value picked.
+		// Games with options, each with its last non-default value picked.
 		for (gameId in listOf("dotsandboxes", "memory")) {
 			val definition = checkNotNull(MinigameCatalog.versus(gameId))
-			val choice = definition.optionChoices().first()
-			val index = choice.values.indices.last { it != choice.defaultIndex }
+			val choices = definition.optionChoices()
+			val choice = choices.first()
+			val indexes = choices.map { it.defaultIndex }.toIntArray()
+			indexes[0] = choice.values.indices.last { it != choice.defaultIndex }
+			setHubChoice { session ->
+				@Suppress("UNCHECKED_CAST")
+				(Reflect.call(session, "getOptionIndexes") as MutableMap<String, IntArray>)[gameId] = indexes
+			}
 			selectInHub(gameId)
-			clickChip(choice.values[index].label)
-			parkCursor()
 			waitMillis(SHORT_MILLIS)
 			capture("options-$gameId")
 		}
 
 		selectInHub("minesweeper")
-		parkCursor()
 		waitMillis(SHORT_MILLIS)
 		capture("solo-minesweeper")
 
-		// The ONLINE section of a versus game, scrolled into view; the label names the real connection state.
+		// The Online tab of a versus game; the label names the real connection state.
 		selectInHub("tictactoe")
+		clickTab("Online")
 		val state = onClient { MinigameFixtures.controller().connectionState }
-		scrollHubDetails(-1.0, 12)
-		parkCursor()
 		waitMillis(SHORT_MILLIS)
 		capture("online-" + state.name.lowercase().replace('_', '-'))
-		scrollHubDetails(1.0, 12)
 
-		// A running computer game: Continue banner, running mark in the list and Resume in the details.
+		// An open lobby and an outgoing invite, as the backend would report them; nothing is sent.
+		try {
+			onClient { MinigameFixtures.injectFakeLobby("tictactoe") }
+			refreshHub()
+			waitMillis(SHORT_MILLIS)
+			capture("online-lobby")
+		} finally {
+			onClient { MinigameFixtures.clearInvites() }
+			refreshHub()
+		}
+
+		// A running computer game: Continue in the footer, the running mark in the list and Resume in the form.
 		onClient { MinigameFixtures.controller().startVsComputer("reversi", Difficulty.NORMAL) }
 		selectInHub("reversi")
-		parkCursor()
+		clickTab("Game")
 		waitMillis(SHORT_MILLIS)
 		capture("continue-banner")
 		onClient { MinigameFixtures.controller().localMatch?.close() }
 		waitTicks(2)
 
 		// Invites through the footer button (no backend: the list is empty).
-		clickChip("Invites") { it.startsWith("Invites") }
+		clickFooter("Invites") { it.startsWith("Invites") }
 		val screen = onClient { it.gui.screen() }
 		if (screen !is MinigameInvitesScreen) throw AssertionError("The Invites button opened ${screen?.javaClass?.name}")
 		parkCursor()
@@ -169,36 +201,64 @@ object MinigameScreenshots : ScreenshotProvider {
 		capture("invites")
 	}
 
+	private fun ScreenshotDriver.hubCompactScript() {
+		if (hub { Reflect.get(it.screen, "compact") } != true) throw AssertionError("The window is not compact; run this target at GUI scale 3")
+		val item = hub { it.listItemBox(2) }
+		click(item.centerX, item.centerY)
+		waitTicks(8)
+		if (hub { Reflect.get(it.screen, "detailOpen") } != true) throw AssertionError("Clicking a game opened no detail layer")
+		parkCursor()
+		waitMillis(SHORT_MILLIS)
+		capture("detail")
+		clickTab("Online")
+		waitMillis(SHORT_MILLIS)
+		capture("detail-online")
+	}
+
 	private fun ScreenshotDriver.selectInHub(gameId: String) {
 		onClient { client ->
 			val hub = client.gui.screen() as? MinigameHubScreen ?: throw AssertionError("The hub is not open")
 			hub.select(gameId)
 		}
+		parkCursor()
 		waitTicks(2)
 	}
 
-	/** Scrolls the hub's details pane with the real mouse wheel, [notches] times by [amount]. */
-	private fun ScreenshotDriver.scrollHubDetails(amount: Double, notches: Int) {
-		val center = onClient { client ->
-			val hub = client.gui.screen() ?: throw AssertionError("No screen is open")
-			val x = (Reflect.int(hub, "detailsLeft") + Reflect.int(hub, "detailsRight")) / 2.0
-			val y = (Reflect.int(hub, "panesTop") + Reflect.int(hub, "panesBottom")) / 2.0
-			Pair(x, y)
-		}
-		hover(center.first, center.second)
-		repeat(notches) {
-			context.input.scroll(amount)
-			waitTicks(1)
-		}
+	/** Changes the hub's session choices (difficulty, options) as its dropdowns do, then refreshes the hub's texts. */
+	private fun ScreenshotDriver.setHubChoice(change: (Any) -> Unit) {
+		onClient { change(Reflect.objectInstance("de.xclipsen.ircbridge.minigame.ui.HubSession")) }
+		refreshHub()
 	}
+
+	private fun ScreenshotDriver.refreshHub() {
+		onClient { client -> Reflect.call(client.gui.screen() as? MinigameHubScreen ?: throw AssertionError("The hub is not open"), "refresh") }
+		waitTicks(2)
+	}
+
+	private fun ScreenshotDriver.clickTab(label: String) {
+		val box = hub { it.panel().tabBox(label) }
+		click(box.centerX, box.centerY)
+		parkCursor()
+		waitTicks(2)
+		val active = hub { it.panel().activeTabLabel() }
+		if (active != label) throw AssertionError("Expected the \"$label\" tab, found \"$active\"")
+	}
+
+	private fun <T> ScreenshotDriver.hub(block: (SubScreenProbe) -> T): T = subScreen(block)
 
 	// ── Invites sample ───────────────────────────────────────────────────────
 
 	private fun ScreenshotDriver.invitesSampleScript() {
 		try {
-			hoverChip("Accept")
+			val accept = subScreen { it.footerBox("Accept") }
+			hover(accept.centerX, accept.centerY)
 			waitMillis(SHORT_MILLIS)
 			capture("hover")
+			val outgoing = subScreen { it.listItemBox(2) }
+			click(outgoing.centerX, outgoing.centerY)
+			parkCursor()
+			waitMillis(SHORT_MILLIS)
+			capture("outgoing")
 		} finally {
 			onClient { MinigameFixtures.clearInvites() }
 		}
@@ -258,7 +318,7 @@ object MinigameScreenshots : ScreenshotProvider {
 		val end = state()
 		capture(if (end.isWon) "won" else if (end.isLost) "game-over" else "unfinished")
 
-		clickChip("Expert")
+		clickFooter("Expert")
 		parkCursor()
 		waitMillis(ANIMATION_MILLIS)
 		capture("expert")
@@ -374,36 +434,18 @@ object MinigameScreenshots : ScreenshotProvider {
 
 	internal fun ScreenshotDriver.parkCursor() = context.input.setCursorPos(-1.0, -1.0)
 
-	/** Clicks the visible chip button labelled [label] (custom chips have no vanilla message), scrolling it into view. */
-	private fun ScreenshotDriver.clickChip(label: String, matches: (String) -> Boolean = { it == label }) {
-		val center = chipCenter(label, matches)
-		click(center.first, center.second)
+	/** Clicks the shown footer button labelled [label] (or whose label [matches]) of a Nebula sub-screen. */
+	private fun ScreenshotDriver.clickFooter(label: String, matches: (String) -> Boolean = { it == label }) {
+		val box = subScreen { it.footerBox(label, matches) }
+		click(box.centerX, box.centerY)
 		waitTicks(2)
 	}
 
-	private fun ScreenshotDriver.hoverChip(label: String) {
-		val center = chipCenter(label) { it == label }
-		hover(center.first, center.second)
+	internal fun <T> ScreenshotDriver.subScreen(block: (SubScreenProbe) -> T): T = onClient { client ->
+		val screen = client.gui.screen() as? XclipsenNebulaSubScreen
+			?: throw AssertionError("Expected a Nebula sub-screen, found ${client.gui.screen()?.javaClass?.name}")
+		block(SubScreenProbe(screen))
 	}
-
-	private fun ScreenshotDriver.chipCenter(label: String, matches: (String) -> Boolean): Pair<Double, Double> = onClient { client ->
-		val screen = screenOrFail(client)
-		val chip = screen.children().filterIsInstance<XclipsenChipButton>().firstOrNull { it.visible && matches(chipText(it)) }
-			?: throw AssertionError("No visible chip '$label' on ${screen.javaClass.simpleName}")
-		revealInHub(screen, chip)
-		Pair(chip.x + chip.width / 2.0, chip.y + chip.height / 2.0)
-	}
-
-	/** Scrolls the hub's details pane so [widget] is fully visible (clicks outside its viewport are ignored). */
-	private fun revealInHub(screen: Screen, widget: AbstractWidget) {
-		if (screen !is MinigameHubScreen) return
-		val details = Reflect.get(screen, "details") ?: return
-		val area = Reflect.get(details, "area") ?: return
-		if (Reflect.call(area, "owns", widget) != true) return
-		if (Reflect.call(area, "reveal", widget, 4) == true) Reflect.call(screen, "layoutAll")
-	}
-
-	private fun chipText(chip: XclipsenChipButton): String = Reflect.call(chip, "text") as String
 
 	internal fun screenOrFail(client: Minecraft): Screen = client.gui.screen() ?: throw AssertionError("No screen is open")
 
@@ -756,9 +798,20 @@ private object MinigameFixtures {
 		invitesMap("outgoing").apply { clear(); put(outgoing.inviteId, outgoing) }
 	}
 
+	/** An open lobby for [gameId] and one outgoing invite, as the backend would report them; never sent anywhere. */
+	fun injectFakeLobby(gameId: String) {
+		val now = System.currentTimeMillis()
+		val me = PlayerRef("player-self", controller().ownName(), MatchPlayer.KIND_MINECRAFT)
+		val outgoing = Invite("fake-out-2", gameId, JsonObject(), me, PlayerRef("player-notch", "Notch", MatchPlayer.KIND_MINECRAFT), now - 8_000L, now + 52_000L, Invite.STATUS_PENDING)
+		invitesMap("outgoing").apply { clear(); put(outgoing.inviteId, outgoing) }
+		Reflect.set(controller(), "lobby", Lobby("K7QF2M", gameId, JsonObject(), me, now + 9 * 60_000L, Lobby.STATUS_OPEN))
+	}
+
+	/** Removes every fake invite and the fake lobby again. */
 	fun clearInvites() {
 		invitesMap("incoming").clear()
 		invitesMap("outgoing").clear()
+		Reflect.set(controller(), "lobby", null)
 	}
 
 	@Suppress("UNCHECKED_CAST")
@@ -766,10 +819,15 @@ private object MinigameFixtures {
 }
 
 /** Reads private fields and calls private methods of the mod, which the gametest source set cannot see otherwise. */
-private object Reflect {
+internal object Reflect {
 	fun get(target: Any, name: String): Any? = field(target.javaClass, name).get(target)
 
 	fun int(target: Any, name: String): Int = get(target, name) as Int
+
+	fun set(target: Any, name: String, value: Any?) = field(target.javaClass, name).set(target, value)
+
+	/** A static field, e.g. a `private const val` of a companion object, which Kotlin stores on the outer class. */
+	fun constant(type: Class<*>, name: String): Any? = field(type, name).get(null)
 
 	fun call(target: Any, name: String, vararg args: Any?): Any? = method(target.javaClass, name, args.size).invoke(target, *args)
 

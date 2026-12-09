@@ -15,23 +15,24 @@ import net.minecraft.client.gui.GuiGraphicsExtractor
  * shapes snap to whole GUI pixels or go through [BoardPainter]'s physical-pixel rasteriser, so they stay crisp.
  */
 internal object BattleshipPainter {
-	/** A faint sea tint for grid cells: the grids read as water without leaving the monochrome frame. */
-	const val WATER = 0xD0142230.toInt()
+	/** A night-blue sea tint for grid cells: the grids read as water within the Purple Sky frame. */
+	const val WATER = 0xD0141A3A.toInt()
 
 	/** Hit markers: a red-orange fire with a hot core, the classic red peg. */
 	const val HIT = 0xFFE5533D.toInt()
 	const val HIT_CORE = 0xFFFFC36B.toInt()
 
-	/** Water where a hit landed on a ship that is not sunk yet; the dark red marks "damaged, keep firing here". */
-	const val HIT_WATER = 0xD0401C1A.toInt()
+	/** Water where a hit landed on a ship that is not sunk yet; the dark wine red marks "damaged, keep firing here". */
+	const val HIT_WATER = 0xD03A1830.toInt()
 
-	/** Misses: a pale splash, the classic white peg. */
-	const val MISS = 0xFFAFC3D1.toInt()
+	/** Misses: a pale blue-white splash, the classic white peg, light enough on the night water. */
+	const val MISS = 0xFFB4C3E0.toInt()
 
 	/** Embers glowing on sunk wrecks. */
 	const val EMBER = 0xFFB8432F.toInt()
 
-	private const val WRECK = 0xFF262626.toInt()
+	/** The burnt-out tone a sunk hull is mixed towards: a dark violet-grey that sits on the night water. */
+	private const val WRECK = 0xFF241D38.toInt()
 	private const val HULL_SHADE = 0.82f
 	private const val TURRET_SHADE = 0.55f
 	private const val WRECK_MIX = 0.68f
@@ -67,13 +68,13 @@ internal object BattleshipPainter {
 		for (col in 0 until SIZE) {
 			val text = COLUMN_NAMES[col]
 			val x = grid.cellLeft(col) + (size - font.width(text) + 1) / 2
-			context.text(font, text, x, labelY, if (col == focusCol) XclipsenUiTokens.TEXT_WHITE else BoardPainter.HINT_TEXT, false)
+			context.text(font, text, x, labelY, if (col == focusCol) XclipsenUiTokens.NEBULA_TEXT_PRIMARY else BoardPainter.HINT_TEXT, false)
 		}
 		for (row in 0 until SIZE) {
 			val text = ROW_NAMES[row]
 			val y = grid.cellTop(row) + (size - BattleshipLayout.GLYPH_HEIGHT) / 2
 			val x = grid.left - BattleshipLayout.FRAME - LABEL_GAP - font.width(text) + 1
-			context.text(font, text, x, y, if (row == focusRow) XclipsenUiTokens.TEXT_WHITE else BoardPainter.HINT_TEXT, false)
+			context.text(font, text, x, y, if (row == focusRow) XclipsenUiTokens.NEBULA_TEXT_PRIMARY else BoardPainter.HINT_TEXT, false)
 		}
 	}
 
@@ -85,7 +86,7 @@ internal object BattleshipPainter {
 		val left = grid.left - BattleshipLayout.FRAME
 		val right = grid.right + BattleshipLayout.FRAME
 		val y = grid.top - chrome.above
-		context.text(font, text, left, y, if (active) XclipsenUiTokens.TEXT_WHITE else XclipsenUiTokens.TEXT_MUTED, false)
+		context.text(font, text, left, y, if (active) XclipsenUiTokens.NEBULA_TEXT_PRIMARY else XclipsenUiTokens.NEBULA_TEXT_MUTED, false)
 		if (sunk == null) return
 		val unit = (grid.cellSize / 4).coerceIn(2, 4)
 		val gap = unit - 1

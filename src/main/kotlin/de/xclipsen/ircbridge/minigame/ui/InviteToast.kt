@@ -1,6 +1,6 @@
 package de.xclipsen.ircbridge.minigame.ui
 
-import de.xclipsen.ircbridge.XclipsenControlRenderer
+import de.xclipsen.ircbridge.XclipsenNebulaChrome
 import de.xclipsen.ircbridge.XclipsenUiTokens
 import de.xclipsen.ircbridge.minigame.MinigameCatalog
 import de.xclipsen.ircbridge.minigame.client.Invite
@@ -14,7 +14,7 @@ import net.minecraft.client.gui.components.toasts.ToastManager
 import net.minecraft.world.item.ItemStack
 
 /**
- * A vanilla toast for an incoming invite in the Xclipsen look: game icon, who challenges you, how to answer and
+ * A vanilla toast for an incoming invite in the Nebula colours (popup surface, accent strip and bar): game icon, who challenges you, how to answer and
  * a bar for the time left. It hides after [DISPLAY_MILLIS] or as soon as the invite is answered or expires. The
  * controller shows it next to the chat line when `minigameInviteToasts` is on; it plays no sound of its own
  * (the invite cue already did, gated by `minigameSounds`). [showMatch] uses the same toast to announce an online
@@ -50,17 +50,18 @@ class InviteToast private constructor(
 	override fun extractRenderState(context: GuiGraphicsExtractor, font: Font, fullyVisibleForMillis: Long) {
 		if (trimmedFor !== font) {
 			trimmedFor = font
-			titleText = XclipsenControlRenderer.trimToWidth(font, title, WIDTH - TEXT_LEFT - PADDING)
-			detailText = XclipsenControlRenderer.trimToWidth(font, detail, WIDTH - TEXT_LEFT - PADDING)
+			titleText = XclipsenNebulaChrome.trim(font, title, WIDTH - TEXT_LEFT - PADDING)
+			detailText = XclipsenNebulaChrome.trim(font, detail, WIDTH - TEXT_LEFT - PADDING)
 		}
-		context.fill(0, 0, WIDTH, HEIGHT, XclipsenUiTokens.SURFACE_POPUP)
-		context.fill(0, 0, WIDTH, 2, XclipsenUiTokens.ACCENT)
-		BoardPainter.outline(context, 0, 0, WIDTH, HEIGHT, XclipsenUiTokens.BORDER_SUBTLE)
+		val accent = BoardPainter.accent()
+		context.fill(0, 0, WIDTH, HEIGHT, XclipsenUiTokens.NEBULA_POPUP)
+		context.fill(0, 0, WIDTH, 2, accent.accent)
+		BoardPainter.outline(context, 0, 0, WIDTH, HEIGHT, XclipsenUiTokens.NEBULA_BORDER_STRONG)
 		icon?.let { context.item(it, PADDING, (HEIGHT - 16) / 2) }
-		context.text(font, titleText, TEXT_LEFT, 7, XclipsenUiTokens.TEXT_WHITE, false)
-		context.text(font, detailText, TEXT_LEFT, 18, XclipsenUiTokens.TEXT_MUTED, false)
+		context.text(font, titleText, TEXT_LEFT, 7, XclipsenUiTokens.NEBULA_TEXT_PRIMARY, false)
+		context.text(font, detailText, TEXT_LEFT, 18, XclipsenUiTokens.NEBULA_TEXT_MUTED, false)
 		val remaining = (expiresAtLocal - System.currentTimeMillis()).toFloat() / lifetimeMillis
-		MinigameUi.drawProgressBar(context, 1, HEIGHT - 3, WIDTH - 1, 2, remaining, XclipsenUiTokens.ACCENT_TRANSLUCENT)
+		MinigameUi.drawProgressBar(context, 1, HEIGHT - 3, WIDTH - 1, 2, remaining, accent.translucent)
 	}
 
 	companion object {

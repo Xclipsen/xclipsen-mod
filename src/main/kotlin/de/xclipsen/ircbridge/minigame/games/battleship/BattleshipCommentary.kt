@@ -18,7 +18,7 @@ internal class BattleshipCommentary(private val editor: BattleshipFleetEditor) {
 	/** The shot log, e.g. "Computer hit your Battleship at D4"; empty during setup. */
 	var log: String = ""
 		private set
-	var logColor: Int = XclipsenUiTokens.TEXT_MUTED
+	var logColor: Int = XclipsenUiTokens.NEBULA_TEXT_MUTED
 		private set
 
 	/** Shown in the setup panel once the local fleet is placed. */
@@ -42,8 +42,8 @@ internal class BattleshipCommentary(private val editor: BattleshipFleetEditor) {
 		val shot = view.lastShot
 		when {
 			result != null && result.reason == MatchResult.REASON_WIN -> describeResult(view, result.winnerSeat == snapshot.mySeat)
-			!view.battle -> setLog("", XclipsenUiTokens.TEXT_MUTED)
-			shot == null -> setLog(if (view.turn == snapshot.mySeat) "Battle stations! You fire first." else "Battle stations! $opponent fires first.", XclipsenUiTokens.TEXT_PRIMARY)
+			!view.battle -> setLog("", XclipsenUiTokens.NEBULA_TEXT_MUTED)
+			shot == null -> setLog(if (view.turn == snapshot.mySeat) "Battle stations! You fire first." else "Battle stations! $opponent fires first.", XclipsenUiTokens.NEBULA_TEXT_PRIMARY)
 			else -> describeShot(view, shot, opponent)
 		}
 	}
@@ -65,10 +65,10 @@ internal class BattleshipCommentary(private val editor: BattleshipFleetEditor) {
 	private fun describeResult(view: BattleshipView, won: Boolean) {
 		if (won) {
 			val accuracy = if (view.myShots > 0) view.myHits * 100 / view.myShots else 0
-			setLog("Enemy fleet sunk in ${view.myShots} shots · $accuracy% accuracy", XclipsenUiTokens.TEXT_SUCCESS)
+			setLog("Enemy fleet sunk in ${view.myShots} shots · $accuracy% accuracy", XclipsenUiTokens.NEBULA_SUCCESS)
 		} else {
 			val left = view.revealed.size
-			setLog("Your fleet was sunk · $left enemy ${if (left == 1) "ship" else "ships"} left afloat", XclipsenUiTokens.TEXT_ERROR)
+			setLog("Your fleet was sunk · $left enemy ${if (left == 1) "ship" else "ships"} left afloat", XclipsenUiTokens.NEBULA_DANGER)
 		}
 	}
 
@@ -76,12 +76,12 @@ internal class BattleshipCommentary(private val editor: BattleshipFleetEditor) {
 		val target = cell(shot.x, shot.y)
 		val where = BattleshipPainter.coordinate(target)
 		when {
-			view.lastShotMine && shot.sunk -> setLog("You sank their ${enemyShipName(view, target)} at $where!", XclipsenUiTokens.TEXT_WHITE)
-			view.lastShotMine && shot.hit -> setLog("You hit a ship at $where", XclipsenUiTokens.TEXT_WHITE)
-			view.lastShotMine -> setLog("You missed at $where", XclipsenUiTokens.TEXT_MUTED)
-			shot.sunk -> setLog("$opponent sank your ${ownShipName(view, target)}!", XclipsenUiTokens.TEXT_ERROR)
-			shot.hit -> setLog("$opponent hit your ${ownShipName(view, target)} at $where", XclipsenUiTokens.TEXT_ERROR)
-			else -> setLog("$opponent missed at $where", XclipsenUiTokens.TEXT_MUTED)
+			view.lastShotMine && shot.sunk -> setLog("You sank their ${enemyShipName(view, target)} at $where!", XclipsenUiTokens.NEBULA_TEXT_PRIMARY)
+			view.lastShotMine && shot.hit -> setLog("You hit a ship at $where", XclipsenUiTokens.NEBULA_TEXT_PRIMARY)
+			view.lastShotMine -> setLog("You missed at $where", XclipsenUiTokens.NEBULA_TEXT_MUTED)
+			shot.sunk -> setLog("$opponent sank your ${ownShipName(view, target)}!", XclipsenUiTokens.NEBULA_DANGER)
+			shot.hit -> setLog("$opponent hit your ${ownShipName(view, target)} at $where", XclipsenUiTokens.NEBULA_DANGER)
+			else -> setLog("$opponent missed at $where", XclipsenUiTokens.NEBULA_TEXT_MUTED)
 		}
 	}
 
