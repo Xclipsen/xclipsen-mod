@@ -1,9 +1,7 @@
 package de.xclipsen.ircbridge.minigame.games.game2048
 
 import com.mojang.blaze3d.platform.InputConstants
-import de.xclipsen.ircbridge.XclipsenChipButton
 import de.xclipsen.ircbridge.XclipsenMotion
-import de.xclipsen.ircbridge.XclipsenScreenChrome
 import de.xclipsen.ircbridge.XclipsenUiTokens
 import de.xclipsen.ircbridge.minigame.client.MinigameController
 import de.xclipsen.ircbridge.minigame.client.MinigameSounds
@@ -38,7 +36,6 @@ internal class Game2048Screen(parent: Screen?, controller: MinigameController) :
 	private var grid = BoardGrid(variant.size, variant.size)
 	private var padding = MIN_GAP
 	private lateinit var game: Game2048State
-	private var undoButton: XclipsenChipButton? = null
 	private var resumeChecked = false
 	private var lastTickAt = 0L
 	private var savedAt = 0L
@@ -58,20 +55,10 @@ internal class Game2048Screen(parent: Screen?, controller: MinigameController) :
 
 	// ── Screen ───────────────────────────────────────────────────────────────
 
-	override fun init() {
-		super.init()
-		val button = XclipsenChipButton.text("Undo", tooltip = "Take back the last move (U, Backspace or Ctrl+Z).") { undo() }
-		// Added after SoloGameScreen's New game and Hub but shown left of them, so Tab must reach it first.
-		button.setTabOrderGroup(-1)
-		undoButton = addRenderableWidget(button)
-		layoutUndo()
-		syncUndo()
-	}
-
-	override fun repositionElements() {
-		super.repositionElements()
-		layoutUndo()
-	}
+	/** Undo sits in the footer before Hub and New game, so Tab reaches it first. */
+	override fun extraFooterActions(): List<FooterAction> = listOf(
+		FooterAction("Undo", tooltip = "Take back the last move (U, Backspace or Ctrl+Z).", enabled = { ::game.isInitialized && game.canUndo }) { undo() },
+	)
 
 	override fun removed() {
 		saveBest()
@@ -224,18 +211,18 @@ internal class Game2048Screen(parent: Screen?, controller: MinigameController) :
 		val left = boardLeft
 		val right = boardLeft + boardWidth
 		val gold = XclipsenMotion.fade(Game2048Game.GOAL_COLOR, alpha)
-		context.fill(left, centerY - half, right, centerY + half, XclipsenMotion.fade(XclipsenUiTokens.SURFACE_EDITOR_OVERLAY, alpha))
+		context.fill(left, centerY - half, right, centerY + half, XclipsenMotion.fade(BoardPainter.VEIL, alpha))
 		context.fill(left, centerY - half, right, centerY - half + 1, gold)
 		context.fill(left, centerY + half - 1, right, centerY + half, gold)
 		if (alpha < MIN_TEXT_ALPHA) return
 		val scale = GOAL_TITLE_SCALE * XclipsenMotion.lerp(GOAL_POP_FROM, 1f, XclipsenMotion.easeOutBack(motion.goalPop(now)))
 		val titleTop = centerY - XclipsenUiTokens.SPACING_XS - Math.round(font.lineHeight * scale / 2f)
 		MinigameUi.drawScaledCentered(context, font, Game2048Texts.GOAL_TITLE, centerX, titleTop, scale, gold, shadow = true)
-		MinigameUi.drawScaledCentered(context, font, Game2048Texts.GOAL_SUBTITLE, centerX, centerY + XclipsenUiTokens.SPACING_SM, 1f, XclipsenMotion.fade(XclipsenUiTokens.TEXT_PRIMARY, alpha))
+		MinigameUi.drawScaledCentered(context, font, Game2048Texts.GOAL_SUBTITLE, centerX, centerY + XclipsenUiTokens.SPACING_SM, 1f, XclipsenMotion.fade(XclipsenUiTokens.NEBULA_TEXT_PRIMARY, alpha))
 	}
 
 	private fun frameOutline(): Int = when {
-		game.isOver -> XclipsenMotion.fade(XclipsenUiTokens.TEXT_ERROR, RESULT_OUTLINE_ALPHA)
+		game.isOver -> XclipsenMotion.fade(XclipsenUiTokens.NEBULA_DANGER, RESULT_OUTLINE_ALPHA)
 		game.hasWon -> XclipsenMotion.fade(Game2048Game.GOAL_COLOR, RESULT_OUTLINE_ALPHA)
 		else -> 0
 	}
@@ -245,7 +232,7 @@ internal class Game2048Screen(parent: Screen?, controller: MinigameController) :
 		if (game.canMove(direction)) {
 			XclipsenMotion.fade(BoardPainter.MARKER, XclipsenMotion.lerp(WALL_MIN_ALPHA, 1f, XclipsenMotion.pulse(now)))
 		} else {
-			XclipsenMotion.fade(XclipsenUiTokens.TEXT_DISABLED, WALL_MIN_ALPHA)
+			XclipsenMotion.fade(XclipsenUiTokens.NEBULA_TEXT_DISABLED, WALL_MIN_ALPHA)
 		}
 
 	// ── Input ────────────────────────────────────────────────────────────────
@@ -295,13 +282,13 @@ internal class Game2048Screen(parent: Screen?, controller: MinigameController) :
 		if (direction != null) {
 			pointerIdle = true
 			// Enter now belongs to the board (new game after game over), not to a button focused earlier.
-			setFocused(null)
+			clearKeyboardFocus()
 			applyMove(direction)
 			return true
 		}
 		val isEnter = keyCode == InputConstants.KEY_RETURN || keyCode == InputConstants.KEY_NUMPADENTER
 		// After game over Enter plays again, unless a focused button should get it.
-		if (isEnter && game.isOver && focused == null) {
+		if (isEnter && game.isOver && !hasKeyboardFocus()) {
 			newGame()
 			return true
 		}
@@ -362,7 +349,6 @@ internal class Game2048Screen(parent: Screen?, controller: MinigameController) :
 			}
 			moved != null && moved.merges.isNotEmpty() -> play(MinigameSounds.Cue.PLACE)
 		}
-		syncUndo()
 	}
 
 	private fun undo() {
@@ -374,7 +360,6 @@ internal class Game2048Screen(parent: Screen?, controller: MinigameController) :
 		confirmAt = 0L
 		overlayDismissed = false
 		motion.onChange(after, now)
-		syncUndo()
 		refreshTexts()
 	}
 
@@ -409,7 +394,6 @@ internal class Game2048Screen(parent: Screen?, controller: MinigameController) :
 		overlayDismissed = false
 		pressing = false
 		lastTickAt = now
-		syncUndo()
 	}
 
 	private fun setGame(state: Game2048State) {
@@ -448,24 +432,6 @@ internal class Game2048Screen(parent: Screen?, controller: MinigameController) :
 
 	private fun isConfirming(now: Long): Boolean = confirmAt > 0L && now - confirmAt < CONFIRM_MILLIS
 
-	// ── Undo button ──────────────────────────────────────────────────────────
-
-	/** Undo sits in the footer in front of SoloGameScreen's right-aligned New game and Hub buttons. */
-	private fun layoutUndo() {
-		val button = undoButton ?: return
-		val box = MinigameUi.window(width, height, MinigameUi.HUB_WIDTH, MinigameUi.MATCH_HEIGHT)
-		val step = XclipsenScreenChrome.FOOTER_BUTTON_WIDTH + XclipsenScreenChrome.FOOTER_BUTTON_GAP
-		val right = box.right - FOOTER_EDGE - step * 2
-		val left = maxOf(right - XclipsenScreenChrome.FOOTER_BUTTON_WIDTH, box.left + FOOTER_EDGE)
-		button.setRectangle((right - left).coerceAtLeast(0), XclipsenUiTokens.CONTROL_HEIGHT, left, XclipsenScreenChrome.footerButtonY(box.bottom))
-		// In a very narrow window the keys still undo.
-		button.visible = right - left >= MIN_UNDO_WIDTH
-	}
-
-	private fun syncUndo() {
-		undoButton?.active = game.canUndo
-	}
-
 	private companion object {
 		/** Gaps between tiles (and the frame padding) as a share of the board, like the original's proportions. */
 		const val GAP_SHARE = 0.025f
@@ -494,9 +460,5 @@ internal class Game2048Screen(parent: Screen?, controller: MinigameController) :
 		const val CONFIRM_MILLIS = 3_000L
 		const val MAX_TICK_GAP_MILLIS = 1_000L
 		const val AUTOSAVE_MILLIS = 30_000L
-
-		/** SoloGameScreen's footer starts this far from the window's right edge (XclipsenScreenChrome.layoutFooter). */
-		const val FOOTER_EDGE = 8
-		const val MIN_UNDO_WIDTH = 34
 	}
 }

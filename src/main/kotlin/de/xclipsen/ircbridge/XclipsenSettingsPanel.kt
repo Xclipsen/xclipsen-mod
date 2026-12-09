@@ -96,6 +96,7 @@ internal class XclipsenSettingsPanel(private val font: Font, private val host: H
 	private var captureRow: SettingsRow? = null
 	/** The two-step button waiting for its confirming click; any other click disarms it. */
 	private var armedButton: ButtonSetting? = null
+	private var armedAt = 0L
 	/** The keyboard cursor cell of a focused [CellGridSetting] (Left/Right move it, Enter toggles it). */
 	private var gridCursor = 0
 	private val textBoxes = IdentityHashMap<TextSetting, EditBox>()
@@ -688,10 +689,15 @@ internal class XclipsenSettingsPanel(private val font: Font, private val host: H
 			}
 			is KeybindSetting -> startCapture(row)
 			is ButtonSetting -> {
-				if (setting.confirmLabel != null && armedButton !== setting) {
-					armedButton = setting
-					setting.confirmPrompt?.let { host.showStatus(it, false) }
-					return
+				if (setting.confirmLabel != null) {
+					val now = XclipsenMotion.now()
+					if (armedButton !== setting) {
+						armedButton = setting
+						armedAt = now
+						setting.confirmPrompt?.let { host.showStatus(it, false) }
+						return
+					}
+					if (now - armedAt < setting.confirmGuardMillis) return
 				}
 				armedButton = null
 				form?.normalize(config)
@@ -929,6 +935,8 @@ internal class XclipsenSettingsPanel(private val font: Font, private val host: H
 	}
 
 	fun tick() {
+		val armed = armedButton
+		if (armed != null && armed.confirmTimeoutMillis > 0L && XclipsenMotion.now() - armedAt >= armed.confirmTimeoutMillis) armedButton = null
 		val setting = pendingTextFocus ?: return
 		pendingTextFocus = null
 		if (captureRow != null) return

@@ -133,8 +133,7 @@ internal class RockPaperScissorsTiles(private val layout: RockPaperScissorsLayou
 			painter.icon(context, RockPaperScissorsGame.choiceIcon(choice), l + RockPaperScissorsLayout.TILE_PADDING + icon / 2f, centerY, icon)
 			if (layout.showTileLabel) {
 				val labelX = tileLeft + RockPaperScissorsLayout.TILE_PADDING * 2 + Math.round(layout.tileIcon)
-				val labelColor = if (selected || hovered) XclipsenUiTokens.TEXT_WHITE else XclipsenUiTokens.TEXT_PRIMARY
-				context.text(font, choice.label, labelX, textY, labelColor, false)
+				context.text(font, choice.label, labelX, textY, XclipsenUiTokens.NEBULA_TEXT_PRIMARY, false)
 			}
 			if (layout.showTileKey) {
 				val keyX = tileLeft + layout.tileWidth - RockPaperScissorsLayout.TILE_PADDING - keyWidth

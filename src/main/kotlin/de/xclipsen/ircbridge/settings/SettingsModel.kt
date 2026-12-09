@@ -287,7 +287,8 @@ class CaptionSetting internal constructor(label: String) : Setting(label, null, 
  * A push button, e.g. a preview or an "Open editor" that opens a sub-screen through [SettingsActionContext]. With a
  * [confirmLabel] the button is two-step, for irreversible actions: the first click arms it (it then reads
  * [confirmLabel] in the danger colour and [confirmPrompt] is shown), a second click runs [action], and any other click
- * disarms it.
+ * disarms it. A second click within [confirmGuardMillis] of arming is ignored (a double click is no decision), and
+ * with [confirmTimeoutMillis] the button disarms by itself after that long (0 for neither).
  */
 class ButtonSetting(
 	label: String,
@@ -298,6 +299,8 @@ class ButtonSetting(
 	enabledWhen: ConfigCondition? = null,
 	val confirmLabel: String? = null,
 	val confirmPrompt: String? = null,
+	val confirmGuardMillis: Long = 0L,
+	val confirmTimeoutMillis: Long = 0L,
 ) : Setting(label, description, visibleWhen, enabledWhen)
 
 /**
@@ -644,9 +647,11 @@ class SettingGroupBuilder internal constructor() {
 		enabledWhen: ConfigCondition? = null,
 		confirmLabel: String? = null,
 		confirmPrompt: String? = null,
+		confirmGuardMillis: Long = 0L,
+		confirmTimeoutMillis: Long = 0L,
 		action: (SettingsActionContext) -> Unit,
 	) {
-		settings += ButtonSetting(label, danger, action, description, visibleWhen, enabledWhen, confirmLabel, confirmPrompt)
+		settings += ButtonSetting(label, danger, action, description, visibleWhen, enabledWhen, confirmLabel, confirmPrompt, confirmGuardMillis, confirmTimeoutMillis)
 	}
 
 	fun actionValue(

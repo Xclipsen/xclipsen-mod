@@ -442,8 +442,9 @@ class CheckersBoard : BoardView {
 		/** The hint warns about the 40-move draw for its last few moves; the side column counts down earlier. */
 		const val QUIET_HINT_MOVES = 6
 
-		val LAST_MOVE_TINT = XclipsenMotion.fade(BoardPainter.MARKER, 0.12f)
-		val SELECTION_PATH_TINT = XclipsenMotion.fade(BoardPainter.MARKER, 0.1f)
-		val TARGET_COLOR = XclipsenMotion.fade(BoardPainter.MARKER, 0.55f)
+		// Accent-derived, so read per use (cheap integer maths) to follow a changed accent colour.
+		val LAST_MOVE_TINT: Int get() = XclipsenMotion.fade(BoardPainter.MARKER, 0.12f)
+		val SELECTION_PATH_TINT: Int get() = XclipsenMotion.fade(BoardPainter.MARKER, 0.1f)
+		val TARGET_COLOR: Int get() = XclipsenMotion.fade(BoardPainter.MARKER, 0.55f)
 	}
 }

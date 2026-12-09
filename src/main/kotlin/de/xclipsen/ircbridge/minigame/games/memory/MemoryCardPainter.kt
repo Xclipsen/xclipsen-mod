@@ -7,7 +7,7 @@ import kotlin.math.floor
 import kotlin.math.sqrt
 
 /**
- * Draws single Memory cards at a cell's top-left corner: violet backs with a framed diamond emblem, paper faces
+ * Draws single Memory cards at a cell's top-left corner: violet backs with a framed diamond emblem, pearl faces
  * showing the value's item, and coloured edges. Sizes are derived once per layout in [resize]. Item icons are scaled
  * so every icon texel covers whole physical pixels, which keeps them crisp at every GUI scale.
  */

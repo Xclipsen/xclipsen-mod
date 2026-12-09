@@ -200,7 +200,7 @@ object NebulaScreenshots : ScreenshotProvider {
  * gametest source set cannot see their private members. Client thread only; a renamed member fails the target with the
  * missing name.
  */
-private class NebulaProbe(private val screen: XclipsenNebulaScreen) {
+internal class NebulaProbe(private val screen: XclipsenNebulaScreen) {
 	private val pad = constant("PAD")
 	private val panel: Any = Reflect.get(screen, "panel")!!
 
@@ -213,6 +213,9 @@ private class NebulaProbe(private val screen: XclipsenNebulaScreen) {
 	private fun constant(name: String): Int = Reflect.constant(XclipsenNebulaScreen::class.java, name) as Int
 
 	private fun cards(): List<Any> = (field("cards") as List<*>).filterNotNull()
+
+	/** `ConfigSection` names of the module cards shown (e.g. the search results). */
+	fun cardSections(): List<String> = cards().mapNotNull { (Reflect.get(it, "section") as Enum<*>?)?.name }
 
 	/** The on-screen box of the card of the module [section] (a `ConfigSection` name). */
 	fun cardBox(section: String): Box {
@@ -278,13 +281,22 @@ internal class PanelProbe(private val panel: Any) {
 
 	/** The box of the visible settings row labelled [label] (the [occurrence]-th one, counting from 0). */
 	fun rowBox(label: String, occurrence: Int = 0): Box {
-		val layout = Reflect.get(panel, "layout") ?: throw AssertionError("No settings layout")
-		val row = (Reflect.call(layout, "getRows") as List<*>).filterIsInstance<SettingsRow>()
+		val bounds = Reflect.call(panel, "rowBounds", row(label, occurrence))!!
+		return Box(Reflect.int(bounds, "left"), Reflect.int(bounds, "top"), Reflect.int(bounds, "right"), Reflect.int(bounds, "bottom"))
+	}
+
+	/** Scrolls the row labelled [label] fully into view (as keyboard focus does) and returns its box. */
+	fun revealRow(label: String, occurrence: Int = 0): Box {
+		Reflect.call(panel, "ensureVisible", row(label, occurrence))
+		return rowBox(label, occurrence)
+	}
+
+	private fun row(label: String, occurrence: Int): SettingsRow {
+		val layout = Reflect.call(panel, "ensureLayout") ?: throw AssertionError("No settings layout")
+		return (Reflect.call(layout, "getRows") as List<*>).filterIsInstance<SettingsRow>()
 			.filter { it.setting?.label == label }
 			.getOrNull(occurrence)
-			?: throw AssertionError("No settings row \"$label\" #$occurrence")
-		val bounds = Reflect.call(panel, "rowBounds", row)!!
-		return Box(Reflect.int(bounds, "left"), Reflect.int(bounds, "top"), Reflect.int(bounds, "right"), Reflect.int(bounds, "bottom"))
+			?: throw AssertionError("No visible settings row \"$label\" #$occurrence")
 	}
 
 	fun focusedRowLabel(): String? = (Reflect.call(panel, "focusedRow") as SettingsRow?)?.setting?.label

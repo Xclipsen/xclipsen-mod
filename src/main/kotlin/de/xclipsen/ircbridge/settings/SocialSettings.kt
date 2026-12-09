@@ -63,6 +63,9 @@ internal object SocialSettings {
 		group {
 			toggle("Invite Toasts", { it.minigameInviteToasts }, { config, value -> config.minigameInviteToasts = value })
 			toggle("Sounds", { it.minigameSounds }, { config, value -> config.minigameSounds = value })
+			button("Open Minigame Hub", description = "The game list: play against the computer, invite players, open or join lobbies.") { context ->
+				context.saveAndOpen { parent -> context.mod.minigames().openHub(parent) }
+			}
 		}
 	}
 

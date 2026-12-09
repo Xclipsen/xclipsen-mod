@@ -1,6 +1,7 @@
 package de.xclipsen.ircbridge.minigame.games.game2048
 
 import de.xclipsen.ircbridge.XclipsenMotion
+import de.xclipsen.ircbridge.XclipsenShapes
 import de.xclipsen.ircbridge.XclipsenUiTokens
 import de.xclipsen.ircbridge.minigame.games.game2048.logic.Game2048Direction
 import de.xclipsen.ircbridge.minigame.ui.BoardGrid
@@ -52,7 +53,7 @@ internal class Game2048Painter {
 	/** The board backdrop with its border, tinted by [outline] (won or lost) when that is not 0. */
 	fun frame(context: GuiGraphicsExtractor, grid: BoardGrid, padding: Int, outline: Int) {
 		BoardPainter.frame(context, grid, padding)
-		if (outline != 0) BoardPainter.outline(context, grid.left - padding, grid.top - padding, grid.right + padding, grid.bottom + padding, outline)
+		if (outline != 0) XclipsenShapes.roundedFrame(context, grid.left - padding, grid.top - padding, grid.right + padding, grid.bottom + padding, BoardPainter.FRAME_RADIUS, outline)
 	}
 
 	fun slot(context: GuiGraphicsExtractor, left: Int, top: Int) {
@@ -89,7 +90,7 @@ internal class Game2048Painter {
 			BoardPainter.roundedRect(context, x - glow, y - glow, x + size + glow, y + size + glow, radius * scale + glow,XclipsenMotion.fade(color, strength * alpha))
 		}
 		BoardPainter.roundedRect(context, x, y, x + size, y + size, radius * scale, XclipsenMotion.fade(color, alpha))
-		if (highlight > 0f) BoardPainter.roundedRect(context, x, y, x + size, y + size, radius * scale, XclipsenMotion.fade(XclipsenUiTokens.TEXT_WHITE, highlight))
+		if (highlight > 0f) BoardPainter.roundedRect(context, x, y, x + size, y + size, radius * scale, XclipsenMotion.fade(XclipsenUiTokens.NEBULA_TEXT_PRIMARY, highlight))
 		// Minecraft draws nearly transparent text fully opaque, so a fading number is left out at the very end.
 		if (alpha >= MIN_TEXT_ALPHA) label(context, font, exponent, left, top, scale, XclipsenMotion.fade(Game2048Game.digitColor(exponent), alpha))
 	}

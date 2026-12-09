@@ -22,8 +22,8 @@ object SnakeGame : SoloGameDefinition {
 	/** The wall or body part the snake crashed into; brighter than the apple so it reads as an alarm. */
 	const val CRASH_COLOR = 0xFFFF5A4E.toInt()
 
-	/** A crashed snake fades to this washed-out green. */
-	const val DEAD_COLOR = 0xFF66706A.toInt()
+	/** A crashed snake fades to this dusky grey-violet, the Nebula disabled tone, so it reads as switched off. */
+	const val DEAD_COLOR = 0xFF5E5878.toInt()
 
 	/** A snake that fills the whole field shimmers in gold. */
 	const val GOLD_COLOR = 0xFFF2C94C.toInt()

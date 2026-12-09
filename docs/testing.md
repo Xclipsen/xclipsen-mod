@@ -158,8 +158,8 @@ It needs a backend checkout with `node_modules` (`npm ci`) that contains `script
 |---|---|
 | `online-link` | Points the client at the local backend (dev mode: `devModeEnabled` + `devBackendBaseUrl`), runs `/xclipsen link <code>` and waits until online play connects |
 | `online-tictactoe` | The guest invites; accept on the Invites screen; play to the end by clicking the board; both sides must agree on revision, status, result and the whole view, and the result must match the board; Rematch (the guest follows) starts round 2 with the other seat first; Resign + Confirm ends it with reason `resign` on both sides; Leave |
-| `online-connectfour` | Invite the guest by typing its name in the hub; play to the end; full agreement as above |
-| `online-battleship` | The guest opens a lobby; join with the code (typed in lower case); the guest's fleet placement must not reach the client; random fleet (X) and Ready (Enter); play to the end. Every few turns both views are compared: neither side sees more of the enemy than shots and sunk ships, and both agree on every shot. At the end the revealed fleets must equal the fleets both sides placed |
+| `online-connectfour` | Invite the guest by typing its name on the hub's Online tab; play to the end; full agreement as above |
+| `online-battleship` | The guest opens a lobby; join with the code (typed in lower case on the hub's Online tab); the guest's fleet placement must not reach the client; random fleet (X) and Ready (Enter); play to the end. Every few turns both views are compared: neither side sees more of the enemy than shots and sunk ships, and both agree on every shot. At the end the revealed fleets must equal the fleets both sides placed |
 
 Moves are real clicks: a hidden copy of the board is probed to find where each legal action is, so the test does not
 duplicate board geometry. The client clicks at most 8 moves per 3.5 s, below the backend's action limit (10 per 3 s),

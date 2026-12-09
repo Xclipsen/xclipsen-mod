@@ -38,7 +38,7 @@ import java.util.concurrent.TimeUnit
  * Every method must be called on the client thread; callbacks and [Listener] events arrive there too (callbacks
  * of rejected calls may run before the method returns).
  */
-class MinigameController(private val mod: XclipsenIrcBridgeClient) {
+class MinigameController(internal val mod: XclipsenIrcBridgeClient) {
 	enum class ConnectionState(val label: String) {
 		NOT_LINKED("Not signed in"),
 		CONNECTING("Connecting…"),

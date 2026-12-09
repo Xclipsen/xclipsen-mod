@@ -82,6 +82,8 @@ object XclipsenUiTokens {
 	const val NEBULA_TEXT_ON_ACCENT = 0xFFFFFFFF.toInt()
 	/** Destructive actions and errors: the shared error red. */
 	const val NEBULA_DANGER = TEXT_ERROR
+	/** Wins and confirmations (e.g. "You won!", "Online"): a soft mint that reads on the violet surfaces. */
+	const val NEBULA_SUCCESS = 0xFF86E3B0.toInt()
 	/** A destructive button armed for its confirming click. */
 	const val NEBULA_DANGER_SURFACE = 0x59E07A7A
 

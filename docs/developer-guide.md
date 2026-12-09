@@ -402,7 +402,8 @@ button("Manage Profiles", description = "Create, edit and switch the activity pr
 
 Every mod screen except HUD rendering extends `XclipsenNebulaSubScreen` (`ircbridge/XclipsenNebulaSubScreen.kt`).
 `ProfilesScreen.kt` is the reference implementation; `WaypointScreen.kt` and `CustomEspScreen.kt` show trees and
-drag, `DailiesScreens.kt` list modes, `XclipsenHudEditorScreen.kt` the full canvas. The base draws the backdrop,
+drag, `DailiesScreens.kt` list modes, `XclipsenHudEditorScreen.kt` the full canvas, `minigame/ui/MatchScreen.kt` a
+detail canvas without a list (game board, footer actions that appear by state). The base draws the backdrop,
 window, breadcrumb, back arrow, status line and footer bar, and handles scrolling, Tab/Shift-Tab focus,
 hover/active/disabled states, the compact layout (below 420 px the list fills the window and the detail slides in as
 a layer) and the motion gated by `uiAnimationsEnabled`. You supply data, a form and actions:
@@ -444,10 +445,10 @@ class ExampleScreen(parent: Screen?, mod: XclipsenIrcBridgeClient) :
 | Full canvas | `fullCanvas = true` (with `hasList = false`): no window and no list; the canvas covers the whole screen over the faintly dimmed game, and the header and footer float as glass panels centred at the top and bottom that hide while `DetailCanvas.busy()` (e.g. during a drag). `XclipsenHudEditorScreen` is the user |
 | List header tools | `listTools()`: `ListTool(icon, tooltip, enabled) { … }` (move up/down, add) and `listCaption()` |
 | Detail pane | `panel` (`XclipsenSettingsPanel`, the same renderer as the ClickGUI): `panel.setForm(settingsForm { … }, keepState)`; all setting kinds from §2.5 plus `note` and `caption`; `text(…, onSubmit = { … })` runs on Enter in the focused field (e.g. apply a typed duration). `panel.reload()` recreates the text fields after your code rewrote their values (e.g. a kind switch), `panel.focusTextLater(setting)` focuses a field (e.g. the name of a new entry), `panel.onValueChanged()` after a button changed values the form shows |
-| Footer | `footerActions()`: `FooterAction(label, icon, style = PRIMARY / SECONDARY / DESTRUCTIVE, tooltip, confirmLabel, confirmPrompt, enabled, selected) { … }`; destructive actions always get a `confirmLabel` (two-step); `selected` marks a view switch (Map, Share) as active |
+| Footer | `footerActions()`: `FooterAction(label, icon, style = PRIMARY / SECONDARY / DESTRUCTIVE, tooltip, confirmLabel, confirmPrompt, enabled, selected, visible, confirmGuardMillis, confirmTimeoutMillis) { … }`; destructive actions always get a `confirmLabel` (two-step); `selected` marks a view switch (Map, Share) as active; `visible` hides a button that does not apply (the footer lays out again when it changes); `confirmGuardMillis` ignores the confirming press that soon after arming (a double click), `confirmTimeoutMillis` disarms by itself (the match screen's Resign). `label` may change, e.g. "Invites (2)"; `disarmFooterAction()` drops an armed action when the situation changed. Settings buttons (`button(…)`) take the same `confirmGuardMillis` and `confirmTimeoutMillis` |
 | Status | `setStatus(message, error, prompt)`, `setIdleStatus`, `clearStatus`, `setSubtitle` |
-| Hooks | `onListSelect`, `onListActivate` (Enter / double-click on the same row), `onFormValueChanged`, `handleKey`, `emptyDetailText`, `emptyListText`, `detailTitle` (the compact layer's title), `onDetailClosed` |
-| Layout | `openDetail()`, `closeDetail()`, `isCompact()`, `isDetailOpen()`, `hasKeyboardFocus()`; Escape closes the compact layer before the screen |
+| Hooks | `onListSelect`, `onListActivate` (Enter / double-click on the same row), `onFormValueChanged`, `handleKey`, `emptyDetailText`, `emptyListText`, `detailTitle` (the compact layer's title), `onDetailClosed`, `backScreen()` (where Back and Escape lead; the minigame screens return to the hub) |
+| Layout | `openDetail()`, `closeDetail()`, `isCompact()`, `isDetailOpen()`, `hasKeyboardFocus()`, `clearKeyboardFocus()`; Escape closes the compact layer before the screen |
 
 One screen with views beats a chain of sub-screens: `WaypointScreen.kt` shows the selection's form, the map canvas or
 an import/export form in the same detail pane (footer buttons with `selected` switch them), and module-wide options

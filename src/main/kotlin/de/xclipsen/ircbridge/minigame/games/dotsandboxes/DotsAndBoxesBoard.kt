@@ -296,7 +296,8 @@ class DotsAndBoxesBoard : BoardView {
 	/** Every dot, then the two dots of the aimed line a little larger and brighter. */
 	private fun drawDots(context: GuiGraphicsExtractor, view: DotsAndBoxesView, target: Int) {
 		val size = view.size
-		for (row in 0..size) for (col in 0..size) painter.dot(context, row, col, DOT)
+		val dot = DOT
+		for (row in 0..size) for (col in 0..size) painter.dot(context, row, col, dot)
 		if (target < 0) return
 		val row = view.geometry.lineRow(target)
 		val col = view.geometry.lineCol(target)
@@ -341,16 +342,16 @@ class DotsAndBoxesBoard : BoardView {
 	private companion object {
 		val MAX_BOXES = DotsAndBoxesGeometry.SIZES.max().let { it * it }
 
-		/** Open boxes and pencil guides use the shared board tokens; dots sit between muted and accent grey. */
+		/** Open boxes and pencil guides use the shared board tokens; dots sit between muted text and the accent marker. */
 		const val TILE = BoardPainter.CELL
 		const val GUIDE = BoardPainter.GRID_LINE
-		val DOT = XclipsenMotion.lerpColor(XclipsenUiTokens.TEXT_MUTED, XclipsenUiTokens.ACCENT, 0.5f)
-		const val DOT_LIT = XclipsenUiTokens.TEXT_WHITE
-		const val SELECTION = BoardPainter.MARKER
-		val LAST_HALO = XclipsenMotion.fade(XclipsenUiTokens.TEXT_WHITE, 0.55f)
-		val TURN_HALO = XclipsenMotion.fade(XclipsenUiTokens.TEXT_WHITE, 0.22f)
+		val DOT: Int get() = XclipsenMotion.lerpColor(XclipsenUiTokens.NEBULA_TEXT_MUTED, BoardPainter.MARKER, 0.5f)
+		const val DOT_LIT = XclipsenUiTokens.NEBULA_TEXT_PRIMARY
+		val SELECTION: Int get() = BoardPainter.MARKER
+		val LAST_HALO = XclipsenMotion.fade(XclipsenUiTokens.NEBULA_TEXT_PRIMARY, 0.55f)
+		val TURN_HALO = XclipsenMotion.fade(XclipsenUiTokens.NEBULA_TEXT_PRIMARY, 0.22f)
 
-		/** The board's near-black, opaque, to veil the loser's boxes. */
+		/** The board well's night violet, opaque, to veil the loser's boxes. */
 		const val VEIL = BoardPainter.BOARD_BACKGROUND or (0xFF shl 24)
 
 		const val CLAIM_MIX = 0.36f

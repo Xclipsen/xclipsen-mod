@@ -57,9 +57,9 @@ abstract class XclipsenNebulaSubScreen internal constructor(
 		require(!fullCanvas || !hasList) { "A full-canvas screen has no list" }
 	}
 
-	/** A footer button; [enabled] and the labels are read on layout and per frame (keep them cheap). */
+	/** A footer button; [enabled], [visible] and the labels are read on layout and per frame (keep them cheap). */
 	class FooterAction(
-		val label: String,
+		label: String,
 		val icon: XclipsenIcon? = null,
 		val style: XclipsenNebulaChrome.ButtonStyle = XclipsenNebulaChrome.ButtonStyle.SECONDARY,
 		val tooltip: String? = null,
@@ -69,13 +69,24 @@ abstract class XclipsenNebulaSubScreen internal constructor(
 		val enabled: () -> Boolean = { true },
 		/** Draws the button as the current choice, e.g. the view it switched to. */
 		val selected: () -> Boolean = { false },
+		/** A hidden action takes no room, focus or clicks; the footer lays out again when this changes. */
+		val visible: () -> Boolean = { true },
+		/** A confirming press this soon after arming is ignored, so a double click is no decision; 0 for none. */
+		val confirmGuardMillis: Long = 0L,
+		/** An armed action disarms by itself after this long; 0 keeps it armed until the next other click. */
+		val confirmTimeoutMillis: Long = 0L,
 		val action: () -> Unit,
 	) {
+		/** The button text; assign another (cached) string to change it, and the footer lays out again. */
+		var label: String = label
 		internal val tooltipComponent: Component? = tooltip?.let(Component::literal)
 		internal var left = 0
 		internal var right = 0
 		internal var shownLabel = label
 		internal var shownConfirm = confirmLabel.orEmpty()
+		/** The [label] and [visible] state of the last footer layout; a change lays the footer out again. */
+		internal var laidOutLabel = label
+		internal var shown = true
 	}
 
 	/** A small icon button in the list pane's header, e.g. move up or down. */
@@ -122,8 +133,11 @@ abstract class XclipsenNebulaSubScreen internal constructor(
 	/** The list pane; its items come from the subclass. */
 	protected val list = XclipsenNebulaList(font, listSearchHint)
 	private var footer: List<FooterAction> = emptyList()
+	/** The [footer] actions that are [FooterAction.visible], in order; rebuilt with every footer layout. */
+	private val shownFooter = ArrayList<FooterAction>()
 	private var tools: List<ListTool> = emptyList()
 	private var armedAction: FooterAction? = null
+	private var armedAt = 0L
 	private val contextMenu = XclipsenContextMenu()
 	/** The row of the previous left click; Minecraft's double-click flag ignores where the first click landed. */
 	private var lastClickedItem: XclipsenNebulaList.Item? = null
@@ -362,6 +376,16 @@ abstract class XclipsenNebulaSubScreen internal constructor(
 		pressFooter(action)
 	}
 
+	/** Disarms an armed two-step footer action, e.g. when the state it would act on changed. */
+	protected fun disarmFooterAction() {
+		disarm()
+	}
+
+	/** Drops the keyboard focus (Tab), e.g. when keys go to a canvas so Enter must not press a focused button. */
+	protected fun clearKeyboardFocus() {
+		focusIndex = -1
+	}
+
 	/** The detail pane's area (below the compact layer's back row), e.g. for a canvas that fits its view to it. */
 	protected fun detailArea(): XclipsenPickerBounds = canvasArea
 
@@ -399,6 +423,8 @@ abstract class XclipsenNebulaSubScreen internal constructor(
 	override fun tick() {
 		super.tick()
 		panel.tick()
+		val armed = armedAction
+		if (armed != null && armed.confirmTimeoutMillis > 0L && XclipsenMotion.now() - armedAt >= armed.confirmTimeoutMillis) disarm()
 	}
 
 	/** Back, Close and Escape: save, then return to the Nebula ClickGUI on the owning module (see the class comment). */
@@ -408,7 +434,8 @@ abstract class XclipsenNebulaSubScreen internal constructor(
 		minecraft.gui.setScreen(backScreen())
 	}
 
-	private fun backScreen(): Screen? {
+	/** Where Back leads; a screen inside a flow of its own (e.g. a match opened from its hub) returns to its parent. */
+	protected open fun backScreen(): Screen? {
 		val owner = section ?: return parent
 		if (parent is XclipsenNebulaScreen) return parent
 		return XclipsenNebulaScreen(parent, mod, owner)
@@ -431,6 +458,7 @@ abstract class XclipsenNebulaSubScreen internal constructor(
 		panel.ensureLayout()
 		panel.focus = panelFocus()
 		list.ensureText(listTextWidth())
+		if (footerChanged()) relayoutFooter()
 		ensureHeaderText()
 		hover.track(if (contextMenu.isOpen) null else targetAt(mouseX, mouseY), animationsEnabled())
 		if (fullCanvas) {
@@ -566,8 +594,8 @@ abstract class XclipsenNebulaSubScreen internal constructor(
 		val buttonTop = footerTop + (FOOTER_HEIGHT - XclipsenNebulaChrome.BUTTON_HEIGHT) / 2
 		val keyboard = keyboardFocus()
 		var firstLeft = footerRight
-		for (index in footer.indices) {
-			val action = footer[index]
+		for (index in shownFooter.indices) {
+			val action = shownFooter[index]
 			firstLeft = minOf(firstLeft, action.left)
 			val enabled = action.enabled()
 			val armed = action === armedAction
@@ -767,11 +795,16 @@ abstract class XclipsenNebulaSubScreen internal constructor(
 	}
 
 	private fun pressFooter(action: FooterAction) {
-		if (!action.enabled()) return
-		if (action.confirmLabel != null && armedAction !== action) {
-			armedAction = action
-			setStatus(action.confirmPrompt?.invoke() ?: "Press ${action.confirmLabel} to confirm.", error = true, prompt = true)
-			return
+		if (!action.enabled() || !action.shown) return
+		if (action.confirmLabel != null) {
+			val now = XclipsenMotion.now()
+			if (armedAction !== action) {
+				armedAction = action
+				armedAt = now
+				setStatus(action.confirmPrompt?.invoke() ?: "Press ${action.confirmLabel} to confirm.", error = true, prompt = true)
+				return
+			}
+			if (now - armedAt < action.confirmGuardMillis) return
 		}
 		disarm()
 		action.action()
@@ -839,7 +872,7 @@ abstract class XclipsenNebulaSubScreen internal constructor(
 
 	private fun footerFocusStart(): Int = panelFocusStart() + panelFocusCount()
 
-	private fun focusCount(): Int = footerFocusStart() + footer.size
+	private fun focusCount(): Int = footerFocusStart() + shownFooter.size
 
 	private fun panelFocus(): Int {
 		val local = focusIndex - panelFocusStart()
@@ -865,7 +898,7 @@ abstract class XclipsenNebulaSubScreen internal constructor(
 			toolIndex in 0 until toolFocusCount() -> tools[toolIndex].let { if (it.enabled()) it.action() }
 			// Enter on the list opens the selection's detail (the compact layer); activating is a double-click.
 			focusIndex == listFocusIndex() -> list.selected?.let { selectItem(it, open = true) }
-			footerIndex in footer.indices -> pressFooter(footer[footerIndex])
+			footerIndex in shownFooter.indices -> pressFooter(shownFooter[footerIndex])
 			else -> {
 				panel.focus = panelFocus()
 				return panel.activateFocused()
@@ -939,8 +972,9 @@ abstract class XclipsenNebulaSubScreen internal constructor(
 		headerLeft = PAD + PANEL_PAD
 		headerTop = PAD + PANEL_PAD - 1
 		headerPanel = XclipsenPickerBounds(PAD, PAD, PAD, PAD + XclipsenNebulaChrome.TITLE_BLOCK_HEIGHT + PANEL_PAD - 4)
-		val gaps = XclipsenNebulaChrome.BUTTON_GAP * (footer.size - 1).coerceAtLeast(0)
-		val buttons = footer.sumOf { footerWidth(it, iconOnly = false) } + gaps
+		refreshShownFooter()
+		val gaps = XclipsenNebulaChrome.BUTTON_GAP * (shownFooter.size - 1).coerceAtLeast(0)
+		val buttons = shownFooter.sumOf { footerWidth(it, iconOnly = false) } + gaps
 		val panelWidth = (buttons + FULL_CANVAS_STATUS_WIDTH + PANEL_PAD * 2).coerceAtMost(width - PAD * 2)
 		val panelLeft = (width - panelWidth) / 2
 		footerPanel = XclipsenPickerBounds(panelLeft, height - PAD - FOOTER_HEIGHT, panelLeft + panelWidth, height - PAD)
@@ -968,17 +1002,46 @@ abstract class XclipsenNebulaSubScreen internal constructor(
 	 * fit beside a minimal status line, buttons with an icon show only the icon (their tooltip names them).
 	 */
 	private fun layoutFooter() {
+		refreshShownFooter()
 		val room = footerRight - footerLeft - STATUS_MIN_WIDTH
-		val gaps = XclipsenNebulaChrome.BUTTON_GAP * (footer.size - 1).coerceAtLeast(0)
-		val iconOnly = footer.sumOf { footerWidth(it, iconOnly = false) } + gaps > room
+		val gaps = XclipsenNebulaChrome.BUTTON_GAP * (shownFooter.size - 1).coerceAtLeast(0)
+		val iconOnly = shownFooter.sumOf { footerWidth(it, iconOnly = false) } + gaps > room
 		var right = footerRight
-		for (index in footer.indices.reversed()) {
-			val action = footer[index]
+		for (index in shownFooter.indices.reversed()) {
+			val action = shownFooter[index]
 			val width = footerWidth(action, iconOnly)
 			action.right = right
 			action.left = right - width
 			right = action.left - XclipsenNebulaChrome.BUTTON_GAP
 		}
+	}
+
+	/** Takes the current [FooterAction.visible] states and labels; [footerChanged] compares against them. */
+	private fun refreshShownFooter() {
+		shownFooter.clear()
+		for (action in footer) {
+			action.laidOutLabel = action.label
+			action.shown = action.visible()
+			if (action.shown) shownFooter += action
+		}
+	}
+
+	/** True when a footer action's label or visibility changed since the last layout (checked per frame, no allocation). */
+	private fun footerChanged(): Boolean {
+		for (index in footer.indices) {
+			val action = footer[index]
+			if (action.label !== action.laidOutLabel || action.visible() != action.shown) return true
+		}
+		return false
+	}
+
+	/** Lays the footer out again after [footerChanged]; a hidden action loses its armed state and the keyboard focus. */
+	private fun relayoutFooter() {
+		val focusedAction = shownFooter.getOrNull(focusIndex - footerFocusStart())
+		if (fullCanvas) computeFullCanvasGeometry() else layoutFooter()
+		statusDirty = true
+		armedAction?.let { if (!it.shown) disarm() }
+		if (focusedAction != null) focusIndex = shownFooter.indexOf(focusedAction).let { if (it < 0) -1 else footerFocusStart() + it }
 	}
 
 	private fun footerWidth(action: FooterAction, iconOnly: Boolean): Int {
@@ -1044,7 +1107,7 @@ abstract class XclipsenNebulaSubScreen internal constructor(
 		if (mouseY >= footerTop) {
 			val buttonTop = footerTop + (FOOTER_HEIGHT - XclipsenNebulaChrome.BUTTON_HEIGHT) / 2
 			if (mouseY < buttonTop || mouseY >= buttonTop + XclipsenNebulaChrome.BUTTON_HEIGHT) return null
-			for (action in footer) if (mouseX >= action.left && mouseX < action.right) return action
+			for (action in shownFooter) if (mouseX >= action.left && mouseX < action.right) return action
 			return null
 		}
 		if (listVisible() && mouseX >= listLeft && mouseX < listRight && mouseY >= bodyTop && mouseY < bodyBottom) {
@@ -1067,7 +1130,7 @@ abstract class XclipsenNebulaSubScreen internal constructor(
 		if (footerPanel.contains(mouseX, mouseY)) {
 			val buttonTop = footerTop + (FOOTER_HEIGHT - XclipsenNebulaChrome.BUTTON_HEIGHT) / 2
 			if (mouseY < buttonTop || mouseY >= buttonTop + XclipsenNebulaChrome.BUTTON_HEIGHT) return null
-			for (action in footer) if (mouseX >= action.left && mouseX < action.right) return action
+			for (action in shownFooter) if (mouseX >= action.left && mouseX < action.right) return action
 			return null
 		}
 		return CANVAS_TARGET

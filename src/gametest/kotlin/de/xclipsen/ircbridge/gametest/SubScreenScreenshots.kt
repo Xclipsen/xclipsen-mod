@@ -149,13 +149,21 @@ internal class SubScreenProbe(val screen: XclipsenNebulaSubScreen) {
 
 	fun panel(): PanelProbe = PanelProbe(panelObject)
 
-	/** The on-screen box of the footer button labelled [label]. */
-	fun footerBox(label: String): Box {
-		val action = (Reflect.get(screen, "footer") as List<*>).filterNotNull().firstOrNull { Reflect.get(it, "label") == label }
-			?: throw AssertionError("No footer button \"$label\"")
+	/** The on-screen box of the shown footer button labelled [label] (or whose label [matches]). */
+	fun footerBox(label: String, matches: (String) -> Boolean = { it == label }): Box {
+		val action = footerAction(label, matches)
 		val top = Reflect.int(screen, "footerTop") + (Reflect.constant(XclipsenNebulaSubScreen::class.java, "FOOTER_HEIGHT") as Int - 18) / 2
 		return Box(Reflect.int(action, "left"), top, Reflect.int(action, "right"), top + 18)
 	}
+
+	/** Whether the shown footer button labelled [label] accepts input. */
+	fun footerEnabled(label: String, matches: (String) -> Boolean = { it == label }): Boolean =
+		(Reflect.get(footerAction(label, matches), "enabled") as Function0<*>).invoke() == true
+
+	private fun footerAction(label: String, matches: (String) -> Boolean): Any =
+		(Reflect.get(screen, "footer") as List<*>).filterNotNull()
+			.firstOrNull { Reflect.get(it, "shown") == true && matches(Reflect.get(it, "label") as String) }
+			?: throw AssertionError("No shown footer button \"$label\" on ${screen.javaClass.simpleName}")
 
 	/** The on-screen box of the [index]-th visible list row. */
 	fun listItemBox(index: Int): Box {
