@@ -18,7 +18,7 @@ grows with the implementation; nothing here is final until la has tested it in g
 | 7 | Empty area | Wait in the area and look around naturally, no time limit. |
 | 8 | Safety | Failsafe = stop + alarm sound (server teleport, forced rotation, item gone, death), like the Hideonleaf macro. Random pauses on by default: every 20–40 min for 1–3 min. |
 | 9 | HUD and stats | Kills (total, per mob, per hour), coins from the purse, drops valued with Bazaar/AH prices (Instant Sell by default, Sell Offer option). Kept per session, per spot and lifetime, per Minecraft account. |
-| 10 | Settings | Own module in the ClickGUI (category Modules); its values are separate from the Hideonleaf macro, the code underneath is shared. |
+| 10 | Settings | Own module in the ClickGUI (category SkyBlock); its values are separate from the Hideonleaf macro, the code underneath is shared. |
 | 11 | Reuse | The Hideonleaf macro's pathfinder, failsafes, warp/lobby hop, price refresher and profit tracker are generalized and shared instead of copied. |
 | 12 | Tests | Unit tests (matching, target choice, slot/item, click timing, stats); simulation in the Hub with Crypt and Golden Ghouls and pathfinder legs across the island; then a build in the `privat` channel. |
 | 13 | Preset | A test template "Hub Crypt": the spot below plus the Ghoul mob list, created by a button/command and freely editable afterwards. |
@@ -35,7 +35,7 @@ with the Hideonleaf bot.
 |---|---|---|
 | Travel layer | `automation/travel` | The pathfinder extracted from the Hideonleaf bot: planner (A* over standing cells with walk, etherwarp and instant-transmission edges, `docs/travel-planner.md`) and the executor that runs a plan tick by tick, plus input ownership for the mixins. Used by both bots. |
 | Safety and island travel | `automation/safety`, `automation/island` | The Hideonleaf bot's failsafe, alarm, screen policy, max runtime, warps and lobby hops, generalized ([bot-safety.md](bot-safety.md)). Used by both bots; see [Safety and island travel](#safety-and-island-travel) for the farm bot's settings. |
-| Spot Farming | `spotfarm` | Mob rules and matching, spots, target choice, the bot's state machine, settings, ClickGUI, HUD, commands. |
+| Spot Farming | `spotfarm` | Mob rules and matching, spots, target choice, the bot's state machine, the rule and spot editor (`SpotFarmScreen`, a Nebula sub-screen), HUD, commands. The module's options are declared in `settings/SkyBlockSettings.kt`. |
 | Freecam picker | `freecam` | Client-only freecam that picks the two corners of a box; the player stays where it is ([freecam-picker.md](freecam-picker.md)). |
 | Loot and profit | `loot` | Coins from the purse, drops (RARE DROP, sacks, inventory), shared Bazaar/AH prices, tallies per session / spot / lifetime, generalized from the Hideonleaf profit tracker (PR #30) ([loot-tracking.md](loot-tracking.md)). |
 | Simulation | `src/testmod` | The Hub as a second test world (from la's Bobby cache), simulated Crypt and Golden Ghouls with Hypixel nametags and armor, a purse in the sidebar, unattended farm and travel runs ([simulation.md](simulation.md)). |
