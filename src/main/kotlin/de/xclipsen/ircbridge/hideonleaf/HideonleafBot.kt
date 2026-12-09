@@ -605,6 +605,8 @@ object HideonleafBot {
 			if (!isHopping()) stop("no player", HideonleafStopCause.FAILSAFE)
 			return
 		}
+		// Below 20 fps several ticks pass per frame: catch the camera up so this tick's aim checks see it current.
+		HumanRotation.onTick(player)
 		HideonleafRunStats.tick(statsPhase(), player.hasEffect(MobEffects.LEVITATION), waitingForMana, target?.cell ?: EtherwarpRays.NONE)
 		val config = XclipsenIrcBridgeClient.instance?.config()
 		if (config == null || !HideonleafMacroOptions.moduleEnabled) {

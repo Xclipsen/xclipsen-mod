@@ -57,8 +57,13 @@ internal object HumanRotation {
 	private const val MAX_ACCEL = 16_000.0
 	/** Frames are integrated in steps of at most this (seconds), so the motion does not depend on the frame rate. */
 	private const val STEP_SECONDS = 0.002
-	/** Longest frame integrated (a stalled frame must not fling the camera). */
-	private const val MAX_FRAME_SECONDS = 0.05
+	/**
+	 * Longest frame integrated: down to 4 fps the camera turns in real time (the fixed [STEP_SECONDS] keeps the motion
+	 * the same), only a real stall (loading, a GC pause) is cut short so it does not fling the camera.
+	 */
+	private const val MAX_FRAME_SECONDS = 0.25
+	/** A client tick (ns): when no frame stepped the rotation for this long, [onTick] steps it (frames slower than ticks). */
+	private const val TICK_NS = 50L * MS
 	/**
 	 * Stiffness (1/s) of a move of D degrees: sqrt(STIFFNESS_BUDGET / D) within [MIN_STIFFNESS]..[MAX_STIFFNESS]. Peak
 	 * acceleration (about 0.23·D·ω²) then stays near the cap and peak speed (about 0.27·D·ω) below it: a 90° turn takes
@@ -398,6 +403,17 @@ internal object HumanRotation {
 			player.xRotO += deltaPitch
 		}
 	}
+
+	/**
+	 * Per client tick, before the tick's aim checks: when frames come slower than ticks (below 20 fps), steps the
+	 * rotation here as well, so [isSettledPrecise] and the clicks after it see the camera as of now and not as of the
+	 * last frame. At normal frame rates a frame stepped it within the tick and this does nothing.
+	 */
+	fun onTick(player: LocalPlayer) {
+		if (needsTickStep(System.nanoTime())) onFrame(player)
+	}
+
+	internal fun needsTickStep(now: Long): Boolean = active && now - lastFrameNs >= TICK_NS
 
 	/** One frame at [now] for a camera at [currentYaw]/[currentPitch]: the new camera is in [outYaw]/[outPitch]; false when inactive. */
 	internal fun step(currentYaw: Float, currentPitch: Float, now: Long): Boolean {

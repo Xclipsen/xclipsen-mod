@@ -471,6 +471,13 @@ object ExperimentationTableFeature {
 
 		val config = config()
 		val renewal = slots.firstOrNull { it.raw.`is`(Items.BLAZE_POWDER) }
+		// Why no bonus charge is bought, so the finish message does not read as if nothing could be renewed.
+		var renewalNote = when {
+			renewal == null -> null
+			config?.autoExperimentsBuyRenewals != true -> "buying bonus charges is off"
+			session.renewalsExhausted -> "no bonus charge left to buy"
+			else -> null
+		}
 		if (config?.autoExperimentsBuyRenewals == true && renewal != null && !session.renewalsExhausted) {
 			val lore = loreLines(renewal.raw)
 			val renewed = lore.firstNotNullOfOrNull { RENEWED_PATTERN.find(it) }?.groupValues
@@ -498,11 +505,17 @@ object ExperimentationTableFeature {
 				}
 				return
 			}
+			renewalNote = if (renewedToday >= dailyCap) {
+				"all $dailyCap bonus charges bought today"
+			} else {
+				"bonus charge limit reached ($renewedToday/${config.autoExperimentsRenewalCount} per day, setting \"Bonus Charges per Day\")"
+			}
 		}
 
 		val nextCharge = slots.firstOrNull { cleanName(it.raw) == Game.SUPERPAIRS.displayName }
 			?.let { loreLines(it.raw).firstNotNullOfOrNull { line -> NEXT_CHARGE_PATTERN.find(line)?.groupValues?.get(1) } }
-		finishMacro(client, if (nextCharge != null) "no charges left, next charge in $nextCharge" else "all experiments done")
+		val done = if (nextCharge != null) "no charges left, next charge in $nextCharge" else "all experiments done"
+		finishMacro(client, renewalNote?.let { "$done; $it" } ?: done)
 	}
 
 	private fun finishMacro(client: Minecraft, reason: String) {
@@ -594,11 +607,13 @@ object ExperimentationTableFeature {
 
 	/** Estimate between server level previews: SkyBlock's XP curve differs from vanilla Minecraft.
 	 * Recalculate after each confirmed bottle and stop as soon as the actual target is reached.
+	 * Above the largest preview the last segment is extended; that underestimates, and the next round buys the rest.
 	 */
 	private fun estimateMissingXp(offers: List<BottleOffer>, currentLevel: Double, targetLevel: Int): Long? {
 		val points = (listOf(currentLevel to 0L) + offers.filter { it.appliedLevel > currentLevel }
 			.map { it.appliedLevel.toDouble() to it.xp }).sortedBy { it.first }
-		val upper = points.indexOfFirst { it.first >= targetLevel }
+		var upper = points.indexOfFirst { it.first >= targetLevel }
+		if (upper < 0 && points.size >= 2) upper = points.lastIndex
 		if (upper <= 0) return null
 		val (lowLevel, lowXp) = points[upper - 1]
 		val (highLevel, highXp) = points[upper]
@@ -679,7 +694,11 @@ object ExperimentationTableFeature {
 		}
 		val missing = estimateMissingXp(quotes, currentXpLevel(player), session.refillTargetLevels)
 		if (missing == null) {
-			stopMacro("Could not estimate XP from the bottle level previews")
+			val previews = quotes.joinToString { "${it.name.removeSuffix(" Experience Bottle").removeSuffix(" Bottle")} ${it.appliedLevel}" }
+			LOGGER.info("XP estimate failed: level {} -> target {}, readable previews [{}]", "%.2f".format(currentXpLevel(player)), session.refillTargetLevels, previews)
+			for (slot in bottleSlots) LOGGER.info("  bottle slot {} '{}': {}", slot.index, cleanName(slot.raw), loreLines(slot.raw).joinToString(" | "))
+			GuiRecorder.note("experiments") { "XP estimate failed: level ${player.experienceLevel} -> ${session.refillTargetLevels}, previews [$previews]" }
+			stopMacro("Could not estimate XP to level ${session.refillTargetLevels} (level ${player.experienceLevel}, previews: ${previews.ifEmpty { "none readable" }})")
 			return
 		}
 		val offers = quotes.filter { it.purchasable }
