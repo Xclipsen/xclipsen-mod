@@ -1,7 +1,7 @@
 package de.xclipsen.ircbridge.loot
 
-import com.google.gson.Gson
-import com.google.gson.GsonBuilder
+import de.xclipsen.ircbridge.TrackerFileStore
+import de.xclipsen.ircbridge.TrackerFormat
 import net.fabricmc.loader.api.FabricLoader
 import net.minecraft.client.Minecraft
 import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen
@@ -78,14 +78,13 @@ data class LootSnapshot(
  * the sidebar), drops ("… DROP!" chat lines, "[Sacks]" summaries and inventory gains, each counted once, see
  * [DropLedger]) valued with [ItemPrices]. Tallies: this launch's session, every farm spot and the lifetime, the latter two
  * persisted per Minecraft account in `config/Xclipsen/loot/<uuid>.<source>.json`. Everything runs on the client thread;
- * files are written on [TrackerFiles]' thread.
+ * files are written on the thread of a [TrackerFileStore].
  *
  * Hooks (the client calls them): [init], [onGameMessage] (every game message), [onTick] (every client tick),
  * [onWorldChange] (world change and disconnect), [shutdown] (client stop).
  */
 object LootTracker {
 	private val LOGGER = LoggerFactory.getLogger("xclipsen_loot")
-	private val GSON: Gson = GsonBuilder().setPrettyPrinting().create()
 	const val DEFAULT_SOURCE = "spotfarm"
 	private const val SAVE_INTERVAL_MS = 60_000L
 	private const val INVENTORY_INTERVAL_TICKS = 5L
@@ -99,6 +98,8 @@ object LootTracker {
 	private val SOURCE_PATTERN = Regex("^[a-z0-9_-]{1,32}$")
 	/** How long [hudVisible] stays true after a stop, so the result of the run can still be read. */
 	const val HUD_LINGER_MS = 120_000L
+
+	private val store = TrackerFileStore(LootFile::class.java, LOGGER, "xclipsen-loot-save", "loot tallies")
 
 	internal val tally = ProfitTally()
 	private val ledger = DropLedger(tally)
@@ -255,7 +256,7 @@ object LootTracker {
 	fun shutdown() {
 		tally.stop(System.currentTimeMillis())
 		save(sync = true)
-		TrackerFiles.shutdown()
+		store.shutdown()
 	}
 
 	// ── Snapshots ──────────────────────────────────────────────────────
@@ -341,10 +342,10 @@ object LootTracker {
 		val lifetime = tally.lifetime
 		val spot = tally.spotId?.let(tally::spot)
 		return "running=${tally.running}, source=$source, spot=${spot?.let { "${it.id} (${it.name})" } ?: "none"}, " +
-			"session kills=${session.totalKills} coins=${ProfitMath.compact(session.coins)} drops=${session.items.values.sumOf { it.count }} " +
-			"kinds=${session.items.size} active=${ProfitMath.duration(tally.activeMs(LootScope.Session, now))} runs=${session.runs}, " +
-			"lifetime kills=${lifetime.totalKills} coins=${ProfitMath.compact(lifetime.coins)} active=${ProfitMath.duration(tally.activeMs(LootScope.Lifetime, now))}, " +
-			"spots=${tally.spotList().size}, purse=${purse.baseline?.let(ProfitMath::compact) ?: "none"} (${lastPurse.outcome.name.lowercase(Locale.ROOT)}), " +
+			"session kills=${session.totalKills} coins=${TrackerFormat.compact(session.coins)} drops=${session.items.values.sumOf { it.count }} " +
+			"kinds=${session.items.size} active=${TrackerFormat.duration(tally.activeMs(LootScope.Session, now))} runs=${session.runs}, " +
+			"lifetime kills=${lifetime.totalKills} coins=${TrackerFormat.compact(lifetime.coins)} active=${TrackerFormat.duration(tally.activeMs(LootScope.Lifetime, now))}, " +
+			"spots=${tally.spotList().size}, purse=${purse.baseline?.let(TrackerFormat::compact) ?: "none"} (${lastPurse.outcome.name.lowercase(Locale.ROOT)}), " +
 			"inventory=${if (inventory.hasBaseline) "tracking" else "waiting"}, credits=${ledger.openCredits}, " +
 			"skippedSackAdds=$skippedSackAdditions, lastDrop=${lastDrop.ifBlank { "none" }}, prices: ${ItemPrices.statusLine()}, " +
 			"file=${dataPath?.fileName ?: "none"}"
@@ -387,8 +388,7 @@ object LootTracker {
 		val path = FabricLoader.getInstance().configDir.resolve("Xclipsen").resolve("loot")
 			.resolve("${id.toString().lowercase(Locale.ROOT)}.$wanted.json")
 		dataPath = path
-		val file = TrackerFiles.load(path, GSON, LootFile::class.java, "Loot tallies")
-		LootFiles.adopt(file, tally, now)
+		LootFiles.adopt(store.load(path), tally, now)
 		tally.reset(LootScope.Session, now)
 		ledger.clear()
 		inventory.rebaseline()
@@ -402,10 +402,9 @@ object LootTracker {
 		val path = dataPath ?: return
 		val now = System.currentTimeMillis()
 		tally.checkpoint(now)
-		val json = GSON.toJson(LootFiles.toFile(tally))
 		dirty = false
 		lastSaveMs = now
-		TrackerFiles.save(path, json, sync)
+		store.save(path, LootFiles.toFile(tally), sync)
 	}
 }
 

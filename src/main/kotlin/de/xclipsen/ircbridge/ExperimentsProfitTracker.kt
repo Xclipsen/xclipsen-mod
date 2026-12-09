@@ -226,9 +226,7 @@ object ExperimentsProfitHudElement : XclipsenHudElement(
 	private const val REFRESH_MS = 500L
 	private const val MAX_DROP_ROWS = 8
 
-	private var cached: TrackerHud.Layout? = null
-	private var cachedExample = false
-	private var cachedAtMs = 0L
+	private val hud = TrackerHud.Cache(REFRESH_MS, ::buildLayout)
 
 	override fun isEnabled(config: BridgeConfig): Boolean = ExperimentsProfitTracker.trackingEnabled(config)
 
@@ -240,16 +238,7 @@ object ExperimentsProfitHudElement : XclipsenHudElement(
 
 	override fun defaultY(context: GuiGraphicsExtractor): Float = 80f
 
-	override fun draw(context: GuiGraphicsExtractor, example: Boolean): Tuple<Float, Float> {
-		val now = System.currentTimeMillis()
-		val layout = cached?.takeIf { cachedExample == example && now - cachedAtMs < REFRESH_MS }
-			?: buildLayout(example).also {
-				cached = it
-				cachedExample = example
-				cachedAtMs = now
-			}
-		return TrackerHud.draw(context, layout)
-	}
+	override fun draw(context: GuiGraphicsExtractor, example: Boolean): Tuple<Float, Float> = hud.draw(context, example)
 
 	private fun buildLayout(example: Boolean): TrackerHud.Layout {
 		val session = if (example) EXAMPLE_SESSION else ExperimentsProfitTracker.session

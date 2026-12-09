@@ -24,9 +24,13 @@ Everything runs on the client thread; network lookups and file writes run on bou
 | `LootReaders.kt` | Small Minecraft readers: `LootSidebar` (sidebar lines), `LootHover` (hover texts), `SkyBlockItems` (inventory by SkyBlock id). |
 | `LootText.kt` | Cleaning of formatting codes and control characters, bounded number parsing, name keys and id guesses. |
 | `ItemPrices.kt` | The shared price cache (`PriceBook` + the `ItemPrices` refresher), also used by the Hideonleaf shard tracker and the macro HUD. |
-| `TrackerFiles.kt` | Atomic, ordered writes of the per-account JSON files of the profit trackers (also the Hideonleaf macro file). |
-| `ProfitMath.kt` | `ActiveClock` (bot time with a late grace) and the rates and number formats of the profit HUDs. |
-| `ProfitHudTable.kt`, `LootHud.kt` | The three-column plain-text HUD layout (also the Hideonleaf macro HUD) and the loot rows built from a snapshot. |
+| `ProfitMath.kt` | `ActiveClock` (bot time with a late grace) and the rates of the profit HUDs. |
+| `LootHud.kt` | The loot rows built from a snapshot. |
+
+The layer builds on the helpers all profit trackers share (also the Hideonleaf macro and the Experiments profit
+tracker), in `TrackerSupport.kt` of the package `de.xclipsen.ircbridge`: `TrackerFormat` (number and time formats),
+`TrackerFileStore` (atomic, ordered writes of a per-account JSON file) and `TrackerHud` (the three-column plain-text HUD
+layout and its refresh cache).
 
 ## API for a bot
 
@@ -92,22 +96,23 @@ sealed class LootScope {
 | `LootTracker.shutdown()` | `ClientLifecycleEvents.CLIENT_STOPPING`, next to `HideonleafProfitTracker.shutdown()` |
 | `devStatusCommand("loot", LootTracker::statusLine)` | the `/xclipsen dev` tree: `/xclipsen dev loot status` |
 
-The order of the shutdown calls does not matter: `TrackerFiles.shutdown()` and `ItemPrices.shutdown()` may run more
-than once, and a save after them is written synchronously.
+The order of the shutdown calls does not matter: `LootTracker.shutdown()` stops only its own file store,
+`ItemPrices.shutdown()` may run more than once, and a save after a shutdown is written synchronously.
 
 ### HUD
 
-`LootHud` turns a snapshot into the rows of a `ProfitHudTable` (plain text with shadow, no background). The bot's HUD
-element picks the scope and the price side and is registered in `XclipsenHudManager.elements` by its owner:
+`LootHud` turns a snapshot into `TrackerHud` rows (plain text with shadow, no background); `LootHud.layout` puts the
+title with the run state above them. The bot's HUD element picks the scope and the price side, keeps the layout in a
+`TrackerHud.Cache` (rebuilt at most every 250 ms by default, never per frame) and is registered in
+`XclipsenHudManager.elements` by its owner:
 
 ```kotlin
 object SpotFarmProfitHudElement : XclipsenHudElement(id = "spotfarm_profit", displayName = "Spot Farming Profit") {
-	private val table = ProfitHudTable()
+	private val hud = TrackerHud.Cache { example ->
+		LootHud.layout("Spot Farming", if (example) LootHud.EXAMPLE else LootTracker.snapshot(LootScope.Session, sellOffer))
+	}
 	override fun shouldDraw(config: BridgeConfig): Boolean = isEnabled(config) && LootTracker.hudVisible()
-	override fun draw(context: GuiGraphicsExtractor, example: Boolean): Tuple<Float, Float> =
-		table.draw(context, example) { isExample ->
-			LootHud.content("Spot Farming", if (isExample) LootHud.EXAMPLE else LootTracker.snapshot(LootScope.Session, sellOffer))
-		}
+	override fun draw(context: GuiGraphicsExtractor, example: Boolean): Tuple<Float, Float> = hud.draw(context, example)
 }
 ```
 
@@ -211,14 +216,15 @@ File: `config/Xclipsen/loot/<profile-uuid>.<source>.json`, e.g. `â€¦/loot/0f1eâ€
 - The session is never written. Spots: at most 64, the least recently used one goes first.
 - Written every 60 s while a run counts or something changed, on stop, on a spot or lifetime reset, on an account or
   source change and at client stop (the last two synchronously). Writes are atomic (temporary file, then a move) on the
-  `xclipsen-tracker-save` thread, and a write older than the last one written to that file is dropped, so a queued
-  periodic save never overwrites the save of a shutdown.
+  `xclipsen-loot-save` thread (`TrackerFileStore`), and a write older than the last one written to that file is
+  dropped, so a queued periodic save never overwrites the save of a shutdown.
 - An unreadable file is kept as `<name>.broken` and the tallies start from zero; hand-edited values are sanitized
   (negative or non-finite numbers, bad ids, blank labels).
 - On an account change the old account's tallies are saved and the run stopped before the new account's file is read.
 
 The Hideonleaf macro keeps its file and format (`config/Xclipsen/hideonleaf-tracker/<uuid>.macro.json`); it shares
-the clock, number formats, file writer, price cache and HUD layout with this layer.
+the clock and the price cache with this layer, and the number formats, file writer and HUD layout (`TrackerSupport.kt`)
+with this layer and the Experiments profit tracker.
 
 ## Defaults
 

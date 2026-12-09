@@ -1,7 +1,5 @@
 package de.xclipsen.ircbridge.loot
 
-import java.util.Locale
-
 /**
  * The run clock of a profit tracker: only time while a bot runs counts, and events still count for [lateGraceMs] after a
  * stop (the chat line of the last kill can arrive after it). Callers book the elapsed time it hands back into their
@@ -64,7 +62,7 @@ internal class ActiveClock(private val lateGraceMs: Long = LATE_GRACE_MS) {
 	}
 }
 
-/** Rates and number formats of the profit HUDs. */
+/** Rates of the profit HUDs; their number formats are [de.xclipsen.ircbridge.TrackerFormat]'s. */
 internal object ProfitMath {
 	/** Below this much bot time rates are not shown: one early kill would read as hundreds per hour. */
 	const val MIN_RATE_MS = 60_000L
@@ -73,31 +71,4 @@ internal object ProfitMath {
 		if (activeMs < MIN_RATE_MS) null else amount * 3_600_000.0 / activeMs
 
 	fun perKill(amount: Double, kills: Long): Double? = if (kills <= 0L) null else amount / kills
-
-	/** 412, 36.6K, 5.12M, 1.25B. */
-	fun compact(value: Double): String {
-		if (!value.isFinite()) return "?"
-		val sign = if (value < 0.0) "-" else ""
-		val abs = kotlin.math.abs(value)
-		return sign + when {
-			abs < 999.5 -> String.format(Locale.ROOT, "%.0f", abs)
-			abs < 999_950.0 -> String.format(Locale.ROOT, "%.1fK", abs / 1_000.0)
-			abs < 999_995_000.0 -> String.format(Locale.ROOT, "%.2fM", abs / 1_000_000.0)
-			else -> String.format(Locale.ROOT, "%.2fB", abs / 1_000_000_000.0)
-		}
-	}
-
-	fun count(value: Long): String = String.format(Locale.ROOT, "%,d", value)
-
-	/** 42s, 18m 42s, 3h 05m. */
-	fun duration(ms: Long): String {
-		val seconds = ms.coerceAtLeast(0L) / 1000L
-		val hours = seconds / 3600L
-		val minutes = (seconds % 3600L) / 60L
-		return when {
-			hours > 0L -> String.format(Locale.ROOT, "%dh %02dm", hours, minutes)
-			minutes > 0L -> String.format(Locale.ROOT, "%dm %02ds", minutes, seconds % 60L)
-			else -> "${seconds}s"
-		}
-	}
 }

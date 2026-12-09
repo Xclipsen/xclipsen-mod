@@ -5,6 +5,7 @@ import de.xclipsen.ircbridge.BackendPricePayload
 import de.xclipsen.ircbridge.ClientBackendBridgeService
 import de.xclipsen.ircbridge.ClientSessionLifecycle
 import de.xclipsen.ircbridge.ItemPrice
+import de.xclipsen.ircbridge.TrackerFormat
 import de.xclipsen.ircbridge.XclipsenIrcBridgeClient
 import de.xclipsen.ircbridge.activeModBackendBaseUrl
 import net.minecraft.client.Minecraft
@@ -361,7 +362,7 @@ object ItemPrices {
 
 	fun statusLine(): String {
 		val now = System.currentTimeMillis()
-		val listAge = book.listRefreshedMs.takeIf { it > 0L }?.let { ProfitMath.duration(now - it) + " ago" } ?: "never"
+		val listAge = book.listRefreshedMs.takeIf { it > 0L }?.let { TrackerFormat.duration(now - it) + " ago" } ?: "never"
 		return "bazaarList=${book.listSides.size} (refreshed $listAge), lookups cached=${book.cachedCount} " +
 			"unpriced=${book.unpricedCount} pending=${book.pendingCount} inFlight=${book.inFlightCount} " +
 			"done=${book.lookups} failed=${book.failedLookups}${if (lookupError.isBlank()) "" else ", last=$lookupError"}"

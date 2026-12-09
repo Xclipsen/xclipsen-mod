@@ -1,6 +1,8 @@
 package de.xclipsen.ircbridge.loot
 
 import com.google.gson.GsonBuilder
+import de.xclipsen.ircbridge.TrackerFileStore
+import org.slf4j.LoggerFactory
 import java.nio.file.Files
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -13,6 +15,8 @@ class ProfitTallyTest {
 	private val minute = 60_000L
 	private val hour = 3_600_000L
 	private val gson = GsonBuilder().setPrettyPrinting().create()
+	private val logger = LoggerFactory.getLogger(ProfitTallyTest::class.java)
+	private val store = TrackerFileStore(LootFile::class.java, logger, "loot-test-save", "test")
 
 	// ── Scopes and time ────────────────────────────────────────────────
 
@@ -148,8 +152,9 @@ class ProfitTallyTest {
 
 		val directory = Files.createTempDirectory("loot-test")
 		val path = directory.resolve("loot").resolve("00000000-0000-0000-0000-000000000001.spotfarm.json")
-		TrackerFiles.save(path, gson.toJson(LootFiles.toFile(tally)), sync = true)
-		val loaded = assertNotNull(TrackerFiles.load(path, gson, LootFile::class.java, "test"))
+		store.save(path, LootFiles.toFile(tally), sync = true)
+		assertEquals(gson.toJson(LootFiles.toFile(tally)), Files.readString(path))
+		val loaded = assertNotNull(store.load(path))
 
 		val restored = ProfitTally()
 		LootFiles.adopt(loaded, restored, 30 * minute)
@@ -168,8 +173,9 @@ class ProfitTallyTest {
 	fun `a newer synchronous save wins over an older queued one`() {
 		val directory = Files.createTempDirectory("loot-test")
 		val path = directory.resolve("order.json")
-		TrackerFiles.save(path, "\"old\"")
-		TrackerFiles.save(path, "\"new\"", sync = true)
+		val strings = TrackerFileStore(String::class.java, logger, "loot-test-order", "test")
+		strings.save(path, "old")
+		strings.save(path, "new", sync = true)
 		Thread.sleep(200)
 		assertEquals("\"new\"", Files.readString(path))
 	}
@@ -179,7 +185,7 @@ class ProfitTallyTest {
 		val directory = Files.createTempDirectory("loot-test")
 		val path = directory.resolve("broken.json")
 		Files.writeString(path, "{ not json")
-		assertNull(TrackerFiles.load(path, gson, LootFile::class.java, "test"))
+		assertNull(store.load(path))
 		assertTrue(Files.exists(directory.resolve("broken.json.broken")))
 		val tally = ProfitTally()
 		LootFiles.adopt(null, tally, 0L)

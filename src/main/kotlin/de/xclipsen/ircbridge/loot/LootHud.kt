@@ -1,21 +1,23 @@
 package de.xclipsen.ircbridge.loot
 
-import de.xclipsen.ircbridge.loot.ProfitHudTable.Companion.label
-import de.xclipsen.ircbridge.loot.ProfitHudTable.Companion.text
+import de.xclipsen.ircbridge.TrackerFormat
+import de.xclipsen.ircbridge.TrackerHud
+import de.xclipsen.ircbridge.TrackerHud.label
+import de.xclipsen.ircbridge.TrackerHud.text
 import net.minecraft.ChatFormatting
 import net.minecraft.network.chat.Component
 import net.minecraft.network.chat.MutableComponent
 
 /**
- * The rows of a bot's loot profit HUD, built from a [LootSnapshot] for [ProfitHudTable]: spot, kills, coins, the most
- * valuable drops (unpriced ones with "?", lookups still running with "…", approximations with "~"), profit, bot time and
- * the price side. A bot's HUD element only picks the scope and the price side:
+ * The rows of a bot's loot profit HUD, built from a [LootSnapshot] for the shared [TrackerHud] layout: spot, kills,
+ * coins, the most valuable drops (unpriced ones with "?", lookups still running with "…", approximations with "~"),
+ * profit, bot time and the price side. A bot's HUD element only picks the scope and the price side:
  *
  * ```
- * private val table = ProfitHudTable()
- * override fun draw(context: GuiGraphicsExtractor, example: Boolean) = table.draw(context, example) { isExample ->
- *     LootHud.content("Spot Farming", if (isExample) LootHud.EXAMPLE else LootTracker.snapshot(LootScope.Session, sellOffer))
+ * private val hud = TrackerHud.Cache { example ->
+ *     LootHud.layout("Spot Farming", if (example) LootHud.EXAMPLE else LootTracker.snapshot(LootScope.Session, sellOffer))
  * }
+ * override fun draw(context: GuiGraphicsExtractor, example: Boolean) = hud.draw(context, example)
  * ```
  */
 object LootHud {
@@ -23,41 +25,42 @@ object LootHud {
 	private const val MAX_LABEL_ROWS = 3
 	private const val MAX_NAME_CHARS = 24
 
-	fun content(title: String, data: LootSnapshot): ProfitHudTable.Content =
-		ProfitHudTable.Content(ProfitHudTable.title(title, data.running), rows(data))
+	/** The whole HUD: [title] with the run state, then the [rows]. */
+	fun layout(title: String, data: LootSnapshot): TrackerHud.Layout =
+		TrackerHud.layout(TrackerHud.title(title, data.running), rows(data))
 
-	fun rows(data: LootSnapshot): List<ProfitHudTable.Row> {
-		val rows = ArrayList<ProfitHudTable.Row>(12 + data.drops.size)
+	fun rows(data: LootSnapshot): List<TrackerHud.Row> {
+		val rows = ArrayList<TrackerHud.Row>(12 + data.drops.size)
 		if (data.scope !is LootScope.Lifetime) {
-			data.spotName?.takeIf(String::isNotBlank)?.let { rows += ProfitHudTable.Row(label("Spot"), text(short(it), ChatFormatting.WHITE), null) }
+			data.spotName?.takeIf(String::isNotBlank)?.let { rows += TrackerHud.Row(label("Spot"), text(short(it), ChatFormatting.WHITE), null) }
 		}
-		rows += ProfitHudTable.Row(label("Kills"), text(ProfitMath.count(data.kills), ChatFormatting.GREEN), ProfitHudTable.rate(data.killsPerHour, ChatFormatting.GREEN))
+		rows += TrackerHud.Row(label("Kills"), text(TrackerFormat.count(data.kills), ChatFormatting.GREEN), TrackerHud.rate(data.killsPerHour, ChatFormatting.GREEN))
 		if (data.killRows.size > 1) {
-			for (row in data.killRows.take(MAX_LABEL_ROWS)) rows += subRow(row.label, text(ProfitMath.count(row.count), ChatFormatting.GREEN), ProfitHudTable.rate(row.perHour, ChatFormatting.GREEN))
+			for (row in data.killRows.take(MAX_LABEL_ROWS)) rows += subRow(row.label, text(TrackerFormat.count(row.count), ChatFormatting.GREEN), TrackerHud.rate(row.perHour, ChatFormatting.GREEN))
 		}
 		for (row in data.counterRows.take(MAX_LABEL_ROWS)) {
-			rows += ProfitHudTable.Row(label(short(row.label)), text(ProfitMath.count(row.count), ChatFormatting.WHITE), ProfitHudTable.rate(row.perHour, ChatFormatting.WHITE))
+			rows += TrackerHud.Row(label(short(row.label)), text(TrackerFormat.count(row.count), ChatFormatting.WHITE), TrackerHud.rate(row.perHour, ChatFormatting.WHITE))
 		}
-		rows += ProfitHudTable.Row(label("Coins"), text(ProfitMath.compact(data.coins), ChatFormatting.GOLD), ProfitHudTable.rate(data.coinsPerHour, ChatFormatting.GOLD))
-		rows += ProfitHudTable.Row(label("Drops"), text(ProfitMath.compact(data.dropsValue), ChatFormatting.GOLD), ProfitHudTable.rate(data.dropsValuePerHour, ChatFormatting.GOLD))
-		for (drop in data.drops) rows += subRow(drop.name, text(ProfitMath.count(drop.count), ChatFormatting.AQUA), dropValue(drop))
+		rows += TrackerHud.Row(label("Coins"), text(TrackerFormat.compact(data.coins), ChatFormatting.GOLD), TrackerHud.rate(data.coinsPerHour, ChatFormatting.GOLD))
+		rows += TrackerHud.Row(label("Drops"), text(TrackerFormat.compact(data.dropsValue), ChatFormatting.GOLD), TrackerHud.rate(data.dropsValuePerHour, ChatFormatting.GOLD))
+		for (drop in data.drops) rows += subRow(drop.name, text(TrackerFormat.count(drop.count), ChatFormatting.AQUA), dropValue(drop))
 		if (data.otherDrops > 0L) {
 			rows += subRow(
 				"+${data.dropKinds - data.drops.size} more",
-				text(ProfitMath.count(data.otherDrops), ChatFormatting.AQUA),
-				if (data.otherDropsValue > 0.0) text(ProfitMath.compact(data.otherDropsValue), ChatFormatting.GOLD) else null,
+				text(TrackerFormat.count(data.otherDrops), ChatFormatting.AQUA),
+				if (data.otherDropsValue > 0.0) text(TrackerFormat.compact(data.otherDropsValue), ChatFormatting.GOLD) else null,
 			)
 		}
-		rows += ProfitHudTable.Row(
+		rows += TrackerHud.Row(
 			label("Profit"),
-			text(ProfitMath.compact(data.profit), ChatFormatting.GOLD).withStyle(ChatFormatting.BOLD),
-			ProfitHudTable.rate(data.profitPerHour, ChatFormatting.GOLD),
+			text(TrackerFormat.compact(data.profit), ChatFormatting.GOLD).withStyle(ChatFormatting.BOLD),
+			TrackerHud.rate(data.profitPerHour, ChatFormatting.GOLD),
 		)
-		rows += ProfitHudTable.Row(
+		rows += TrackerHud.Row(
 			label("Uptime"),
-			text(ProfitMath.duration(data.activeMs), ChatFormatting.WHITE),
+			text(TrackerFormat.duration(data.activeMs), ChatFormatting.WHITE),
 			when {
-				data.running && data.runs > 1 -> text("run ", ChatFormatting.GRAY).append(text(ProfitMath.duration(data.runMs), ChatFormatting.WHITE))
+				data.running && data.runs > 1 -> text("run ", ChatFormatting.GRAY).append(text(TrackerFormat.duration(data.runMs), ChatFormatting.WHITE))
 				data.runs > 1 -> text("${data.runs} runs", ChatFormatting.GRAY)
 				else -> null
 			},
@@ -67,7 +70,7 @@ object LootHud {
 			data.unpricedKinds.takeIf { it > 0 }?.let { "$it unpriced" },
 			data.pendingKinds.takeIf { it > 0 }?.let { "$it pending" },
 		)
-		rows += ProfitHudTable.Row(
+		rows += TrackerHud.Row(
 			label("Price"),
 			text(data.priceLabel, ChatFormatting.YELLOW),
 			notes.takeIf { it.isNotEmpty() }?.let { text(it.joinToString(", "), ChatFormatting.DARK_GRAY) },
@@ -78,14 +81,14 @@ object LootHud {
 	/** Sample data for the HUD editor. */
 	val EXAMPLE: LootSnapshot by lazy { example() }
 
-	private fun subRow(name: String, value: Component, extra: Component?): ProfitHudTable.Row =
-		ProfitHudTable.Row(text("  ${short(name)}", ChatFormatting.WHITE), value, extra)
+	private fun subRow(name: String, value: Component, extra: Component?): TrackerHud.Row =
+		TrackerHud.Row(text("  ${short(name)}", ChatFormatting.WHITE), value, extra)
 
 	private fun dropValue(drop: LootDropRow): MutableComponent {
 		val value = drop.value
 		return when {
-			value != null && drop.approximate -> text("~", ChatFormatting.DARK_GRAY).append(text(ProfitMath.compact(value), ChatFormatting.GOLD))
-			value != null -> text(ProfitMath.compact(value), ChatFormatting.GOLD)
+			value != null && drop.approximate -> text("~", ChatFormatting.DARK_GRAY).append(text(TrackerFormat.compact(value), ChatFormatting.GOLD))
+			value != null -> text(TrackerFormat.compact(value), ChatFormatting.GOLD)
 			drop.pending -> text("…", ChatFormatting.DARK_GRAY)
 			else -> text("?", ChatFormatting.DARK_GRAY)
 		}
