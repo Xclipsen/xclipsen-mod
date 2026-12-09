@@ -5,6 +5,7 @@ import de.xclipsen.ircbridge.minigame.client.MinigameController
 import de.xclipsen.ircbridge.minigame.client.SoloGameDefinition
 import de.xclipsen.ircbridge.minigame.games.game2048.logic.Game2048State
 import de.xclipsen.ircbridge.minigame.games.game2048.logic.Game2048Variant
+import de.xclipsen.ircbridge.minigame.ui.BoardPainter
 import net.minecraft.client.gui.screens.Screen
 import net.minecraft.world.item.ItemStack
 import net.minecraft.world.item.Items
@@ -16,18 +17,19 @@ object Game2048Game : SoloGameDefinition {
 	/** The gold of the 2048 tile; also the hub accent, the win banner and the frame of a won board. */
 	const val GOAL_COLOR = 0xFFEDC22E.toInt()
 
-	/** The classic warm grey-brown digits on the cream 2 and 4 tiles; every bigger tile uses white digits. */
-	const val DARK_DIGIT_COLOR = 0xFF776E65.toInt()
+	/** A dusky violet ink for the digits on the pearl 2 and 4 tiles; every bigger tile uses light digits. */
+	const val DARK_DIGIT_COLOR = 0xFF4A4166.toInt()
 
 	/**
-	 * Tile colours by exponent (2 = 2¹ … 131072 = 2¹⁷, the largest tile a 4×4 board can hold): the classic palette
-	 * every player knows, cream to orange to gold. The classic near-black beyond 2048 would vanish on the dark
-	 * board, so bigger tiles continue in violet, blue and teal.
+	 * Tile colours by exponent (2 = 2¹ … 131072 = 2¹⁷, the largest tile a 4×4 board can hold): pearl and lavender
+	 * for 2 and 4 so the small tiles sit in the Purple Sky family, then the classic orange-to-gold ramp every player
+	 * knows. The classic near-black beyond 2048 would vanish on the dark board, so bigger tiles continue in violet,
+	 * blue and teal. Exponent 0 (no tile) is the empty slot.
 	 */
 	private val TILE_COLORS = intArrayOf(
-		XclipsenUiTokens.SURFACE_PRIMARY,
-		0xFFEEE4DA.toInt(),
-		0xFFEDE0C8.toInt(),
+		BoardPainter.CELL,
+		0xFFEDE8F7.toInt(),
+		0xFFE2D8F5.toInt(),
 		0xFFF2B179.toInt(),
 		0xFFF59563.toInt(),
 		0xFFF67C5F.toInt(),
@@ -81,7 +83,7 @@ object Game2048Game : SoloGameDefinition {
 
 	fun tileColor(exponent: Int): Int = TILE_COLORS[exponent.coerceIn(0, MAX_EXPONENT)]
 
-	fun digitColor(exponent: Int): Int = if (exponent <= 2) DARK_DIGIT_COLOR else XclipsenUiTokens.TEXT_WHITE
+	fun digitColor(exponent: Int): Int = if (exponent <= 2) DARK_DIGIT_COLOR else XclipsenUiTokens.NEBULA_TEXT_PRIMARY
 }
 
 /**

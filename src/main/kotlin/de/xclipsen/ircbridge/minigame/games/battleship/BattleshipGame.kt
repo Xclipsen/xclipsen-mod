@@ -12,14 +12,14 @@ import net.minecraft.world.item.Items
 
 /**
  * Battleship in the hub and the match screen. Colours follow the local player's perspective: your fleet is always
- * blue and the enemy's gold, whichever seat you play, so the two grids read the same in every match.
+ * cyan and the enemy's amber, whichever seat you play, so the two grids read the same in every match.
  */
 object BattleshipGame : VersusGameDefinition<BattleshipState, BattleshipAction> {
-	/** Your own fleet: a cool sea blue that stays readable on the dark water tint. */
-	const val FRIENDLY_COLOR = 0xFF4F9BD9.toInt()
+	/** Your own fleet: a cool cyan that stays readable on the night-blue water and is never mistaken for the violet UI. */
+	const val FRIENDLY_COLOR = 0xFF4FB6E8.toInt()
 
-	/** The enemy fleet: warm gold, far from both the blue fleet and the red hit markers. */
-	const val ENEMY_COLOR = 0xFFD9A441.toInt()
+	/** The enemy fleet: warm amber, far from both the cyan fleet and the red hit markers. */
+	const val ENEMY_COLOR = 0xFFF0A93E.toInt()
 
 	override val id: String = BattleshipRules.id
 	override val displayName: String = "Battleship"

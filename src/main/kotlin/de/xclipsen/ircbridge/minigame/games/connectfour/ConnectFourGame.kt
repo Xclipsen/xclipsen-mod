@@ -14,9 +14,9 @@ import net.minecraft.world.item.Items
  * yellow) while the starting seat swaps every game, so players keep their colour across rematches.
  */
 object ConnectFourGame : VersusGameDefinition<ConnectFourState, ConnectFourAction> {
-	/** The classic disc colours; they also differ strongly in lightness, so they stay apart for most colour blindness. */
-	const val RED = 0xFFE0524A.toInt()
-	const val YELLOW = 0xFFF2C14E.toInt()
+	/** The classic disc colours, saturated to glow on the indigo rack; they also differ strongly in lightness, so they stay apart for most colour blindness. */
+	const val RED = 0xFFEF4B5E.toInt()
+	const val YELLOW = 0xFFFFC94A.toInt()
 
 	override val id: String = ConnectFourRules.id
 	override val displayName: String = "Connect Four"

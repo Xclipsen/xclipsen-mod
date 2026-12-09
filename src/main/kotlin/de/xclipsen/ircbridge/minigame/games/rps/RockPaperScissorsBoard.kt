@@ -2,8 +2,8 @@ package de.xclipsen.ircbridge.minigame.games.rps
 
 import com.google.gson.JsonObject
 import com.mojang.blaze3d.platform.InputConstants
-import de.xclipsen.ircbridge.XclipsenControlRenderer
 import de.xclipsen.ircbridge.XclipsenMotion
+import de.xclipsen.ircbridge.XclipsenNebulaChrome
 import de.xclipsen.ircbridge.XclipsenUiTokens
 import de.xclipsen.ircbridge.minigame.client.BoardView
 import de.xclipsen.ircbridge.minigame.client.MatchSnapshot
@@ -19,7 +19,7 @@ import net.minecraft.client.gui.GuiGraphicsExtractor
 import kotlin.math.abs
 
 /**
- * The Rock Paper Scissors [BoardView]. An arena shows your card (left, blue) and the opponent's (right, coral) with
+ * The Rock Paper Scissors [BoardView]. An arena shows your card (left, cyan) and the opponent's (right, coral) with
  * score pips and a caption; below it the [history][RockPaperScissorsHistory] of past rounds and the three choice
  * [tiles][RockPaperScissorsTiles]. Your card previews the tile you point at as a ghost, the opponent's face-down card
  * shows a check once they have locked in, and every resolved round plays out as a reveal ([RockPaperScissorsMotion]).
@@ -215,7 +215,7 @@ class RockPaperScissorsBoard : BoardView {
 	private fun drawCenterMark(context: GuiGraphicsExtractor, font: Font, view: RockPaperScissorsView) {
 		val last = view.last
 		if (last == null || !motion.showsResult) {
-			context.text(font, VERSUS, layout.centerX - versusWidth / 2, layout.cardCenterY - font.lineHeight / 2, XclipsenUiTokens.TEXT_MUTED, false)
+			context.text(font, VERSUS, layout.centerX - versusWidth / 2, layout.cardCenterY - font.lineHeight / 2, XclipsenUiTokens.NEBULA_TEXT_MUTED, false)
 			return
 		}
 		val centerX = layout.centerX.toFloat()
@@ -237,7 +237,7 @@ class RockPaperScissorsBoard : BoardView {
 	private fun drawCaption(context: GuiGraphicsExtractor, font: Font, snapshot: MatchSnapshot, view: RockPaperScissorsView) {
 		val last = view.last
 		val text: String
-		var color = XclipsenUiTokens.TEXT_MUTED
+		var color = XclipsenUiTokens.NEBULA_TEXT_MUTED
 		when {
 			last != null && motion.hidesNewest -> text = last.heading
 			last != null && motion.showsResult -> {
@@ -271,7 +271,7 @@ class RockPaperScissorsBoard : BoardView {
 			if (source !== this.source || maxWidth != this.maxWidth) {
 				this.source = source
 				this.maxWidth = maxWidth
-				text = XclipsenControlRenderer.trimToWidth(font, source, maxWidth)
+				text = XclipsenNebulaChrome.trim(font, source, maxWidth)
 				width = font.width(text)
 			}
 			return text

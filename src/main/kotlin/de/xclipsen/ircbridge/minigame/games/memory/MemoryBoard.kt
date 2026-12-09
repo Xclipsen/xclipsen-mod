@@ -270,7 +270,7 @@ class MemoryBoard : BoardView {
 	private fun haloColor(snapshot: MatchSnapshot, view: MemoryView, card: Int, target: Int, hover: Float, pending: Boolean, pulse: Float, now: Long): Int {
 		if (card == rejectedCard) {
 			val rejected = XclipsenMotion.progress(rejectedAt, XclipsenMotion.SLOW_MILLIS, now)
-			if (rejected < 1f) return XclipsenMotion.fade(XclipsenUiTokens.TEXT_ERROR, 1f - rejected)
+			if (rejected < 1f) return XclipsenMotion.fade(XclipsenUiTokens.NEBULA_DANGER, 1f - rejected)
 		}
 		if (cursorVisible && card == cursor && snapshot.status == MatchStatus.ACTIVE) return BoardPainter.MARKER
 		if (pending) return XclipsenMotion.fade(BoardPainter.MARKER, XclipsenMotion.lerp(PENDING_MIN_ALPHA, 1f, pulse))
@@ -321,11 +321,11 @@ class MemoryBoard : BoardView {
 		const val SCORE_FADE_FROM = 0.45f
 		const val MIN_TEXT_ALPHA = 0.05f
 
-		/** Mismatches use the shared error red, so they read like every other "no" in the UI. */
-		const val MISMATCH = XclipsenUiTokens.TEXT_ERROR
+		/** Mismatches use the shared Nebula danger red, so they read like every other "no" in the UI. */
+		const val MISMATCH = XclipsenUiTokens.NEBULA_DANGER
 
-		/** The newest pair's dot, light enough for the dark matched tiles. */
-		val NEWEST_PAIR_DOT = XclipsenMotion.fade(BoardPainter.MARKER, 0.8f)
+		/** The newest pair's dot, light enough for the dark matched tiles; follows the configured accent. */
+		val NEWEST_PAIR_DOT: Int get() = XclipsenMotion.fade(BoardPainter.MARKER, 0.8f)
 
 		/** Matched tiles: the dark base with a fifth of the taker's colour. */
 		val MATCHED_FILL = IntArray(2) { seat -> XclipsenMotion.lerpColor(MemoryGame.MATCHED_FACE, MemoryGame.seatColor(seat), 0.22f) }

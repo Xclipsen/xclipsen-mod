@@ -158,7 +158,7 @@ internal class SnakeScreen(parent: Screen?, controller: MinigameController) : So
 		val direction = directionFor(keyCode)
 		if (direction != null) {
 			// Arrow keys belong to the snake, never to widget focus.
-			setFocused(null)
+			clearKeyboardFocus()
 			advanceClock()
 			if (!game.isOver) setGame(game.turn(direction))
 			return true
@@ -192,15 +192,12 @@ internal class SnakeScreen(parent: Screen?, controller: MinigameController) : So
 		return true
 	}
 
-	/**
-	 * Space and Enter still press a button reached with Tab. A button keeps the focus after a mouse click too (e.g.
-	 * "New game"); then the keys belong to the snake.
-	 */
-	private fun buttonFocusedByKeyboard(): Boolean = focused != null && minecraft.lastInputType.isKeyboard
+	/** Space and Enter still press a footer button reached with Tab; after a mouse click the keys belong to the snake. */
+	private fun buttonFocusedByKeyboard(): Boolean = hasKeyboardFocus() && minecraft.lastInputType.isKeyboard
 
 	/** Space, Enter or a click: start or resume, pause (Space only) or begin the next game once this one is over. */
 	private fun confirm(pauseWhenRunning: Boolean) {
-		setFocused(null)
+		clearKeyboardFocus()
 		advanceClock()
 		when (game.status) {
 			SnakeStatus.READY, SnakeStatus.PAUSED -> setGame(game.start())

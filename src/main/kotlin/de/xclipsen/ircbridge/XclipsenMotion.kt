@@ -94,3 +94,46 @@ object XclipsenMotion {
 	private const val BACK_C1 = 1.70158f
 	private const val BACK_C3 = BACK_C1 + 1f
 }
+
+/**
+ * One animation keyed by its target, e.g. the hovered row or the switch toggled last: the Nebula screens keep one slot
+ * per kind instead of their own start-time fields. A start of 0 (animations off) counts as finished, so [amount] is then
+ * 1 for the target at once. Allocation-free; targets are compared with `equals`.
+ */
+class XclipsenMotionSlot(private val durationMillis: Long) {
+	var target: Any? = null
+		private set
+	private var start = 0L
+
+	/** Restarts the animation for [target]; [animate] false (animations off) makes it finish at once. */
+	fun start(target: Any?, animate: Boolean) {
+		this.target = target
+		start = if (animate) XclipsenMotion.now() else 0L
+	}
+
+	/** Hover-style: restarts only when the target changed. */
+	fun track(target: Any?, animate: Boolean) {
+		if (target !== this.target) start(target, animate)
+	}
+
+	fun clear() {
+		target = null
+		start = 0L
+	}
+
+	/** The eased progress (0..1) for [target]; 0 for any other target. */
+	fun amount(target: Any): Float {
+		if (target != this.target) return 0f
+		return XclipsenMotion.easeOutCubic(XclipsenMotion.progress(start, durationMillis))
+	}
+
+	fun isRunning(target: Any): Boolean = target == this.target && XclipsenMotion.isRunning(start, durationMillis)
+
+	/** The knob position of a switch (0 off, 1 on), sliding while [target] is the slot's running target. */
+	fun knob(target: Any, on: Boolean): Float {
+		val end = if (on) 1f else 0f
+		if (!isRunning(target)) return end
+		val progress = XclipsenMotion.easeOutCubic(XclipsenMotion.progress(start, durationMillis))
+		return if (on) progress else 1f - progress
+	}
+}

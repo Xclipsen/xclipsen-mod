@@ -31,7 +31,7 @@ object MinigameMatchHudElement : XclipsenHudElement(id = "minigame_match", displ
 	override fun draw(context: GuiGraphicsExtractor, example: Boolean): Tuple<Float, Float> {
 		val font = Minecraft.getInstance().font
 		val text = if (example) SAMPLE else activeSnapshot()?.let(::textFor) ?: SAMPLE
-		context.text(font, text, 0, 0, XclipsenUiTokens.TEXT_PRIMARY, true)
+		context.text(font, text, 0, 0, XclipsenUiTokens.NEBULA_TEXT_PRIMARY, true)
 		return font.width(text).toFloat() to font.lineHeight.toFloat()
 	}
 

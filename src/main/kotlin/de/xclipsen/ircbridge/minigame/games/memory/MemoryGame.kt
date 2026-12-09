@@ -18,22 +18,25 @@ import net.minecraft.world.item.Items
  * players see the same table; card values are shown as Minecraft items.
  */
 object MemoryGame : VersusGameDefinition<MemoryState, MemoryAction> {
-	/** Seat colours: blue and orange stay apart for the common colour blindnesses and differ from the violet backs. */
-	const val BLUE = 0xFF5AA9E6.toInt()
-	const val ORANGE = 0xFFEF9D4A.toInt()
+	/**
+	 * Seat colours: a cool sky cyan against a warm orange, apart for the common colour blindnesses and clearly off the
+	 * violet card backs and the Purple Sky board.
+	 */
+	const val BLUE = 0xFF5CC8F5.toInt()
+	const val ORANGE = 0xFFFFA24A.toInt()
 
-	/** Face-down cards are a calm enchanting-table violet, so the unknown cards read as one surface. */
-	const val CARD_BACK = 0xFF41387A.toInt()
-	const val CARD_BACK_HOVER = 0xFF574B9F.toInt()
+	/** Face-down cards are a deep Purple Sky violet, so the unknown cards read as one surface on the dark well. */
+	const val CARD_BACK = 0xFF3B2F78.toInt()
+	const val CARD_BACK_HOVER = 0xFF4E3F9C.toInt()
 
-	/** The inner frame and diamond emblem of a card back. */
-	const val CARD_BACK_TRIM = 0xFF7465BD.toInt()
+	/** The inner frame and diamond emblem of a card back: a lighter violet of the same hue. */
+	const val CARD_BACK_TRIM = 0xFF7B68D0.toInt()
 
-	/** Face-up cards are warm paper: item icons are drawn for light slots, and these are the cards to memorise. */
-	const val CARD_FACE = 0xFFE4DFD3.toInt()
+	/** Face-up cards are a violet-tinted pearl: items are drawn for light slots, and these are the cards to memorise. */
+	const val CARD_FACE = 0xFFEDE8F7.toInt()
 
-	/** Matched cards sink to a dark tile tinted with the taker's colour, so the cards still in play stand out. */
-	const val MATCHED_FACE = 0xFF242424.toInt()
+	/** Matched cards sink to a night-violet tile tinted with the taker's colour, so the cards still in play stand out. */
+	const val MATCHED_FACE = 0xFF1E1934.toInt()
 
 	/** The violet lifted so the hub's thin accent bar stays visible on the dark window. */
 	private const val ACCENT = 0xFF8C7DDB.toInt()
@@ -112,6 +115,6 @@ object MemoryGame : VersusGameDefinition<MemoryState, MemoryAction> {
 
 	fun faceColor(value: Int): Int = faceColors.getOrElse(value) { UNKNOWN_FACE }
 
-	/** A neutral grey for values a newer server might send; the card still shows as face-up. */
-	private const val UNKNOWN_FACE = 0xFF8A8A8A.toInt()
+	/** A muted lavender grey for values a newer server might send; the card still shows as face-up. */
+	private const val UNKNOWN_FACE = 0xFF6E6690.toInt()
 }
