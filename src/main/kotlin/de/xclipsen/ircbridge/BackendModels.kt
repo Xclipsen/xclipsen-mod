@@ -128,11 +128,6 @@ class BridgeConfig {
 	@JvmField var duplicoEspModuleEnabled: Boolean = false
 	@JvmField var hideyhoEspModuleEnabled: Boolean = false
 	@JvmField var safariEspMode: Int = SafariEspMode.BOX_TRACER
-	@JvmField var wormholeFinderModuleEnabled: Boolean = false
-	@JvmField var wormholeDepartureAlertEnabled: Boolean = true
-	@JvmField var wormholeDepartureAlertSoundId: String = "minecraft:entity.enderman.teleport"
-	@JvmField var wormholeDepartureAlertSoundVolume: Float = 2.0f
-	@JvmField var wormholeDepartureAlertSoundPitch: Float = 0.7f
 	@JvmField var autoSprintModuleEnabled: Boolean = false
 	@JvmField var autoSprintDisableWhenFullySubmerged: Boolean = true
 	@JvmField var timeChangerEnabled: Boolean = false
@@ -432,11 +427,6 @@ class BridgeConfig {
 		it.duplicoEspModuleEnabled = duplicoEspModuleEnabled
 		it.hideyhoEspModuleEnabled = hideyhoEspModuleEnabled
 		it.safariEspMode = safariEspMode
-		it.wormholeFinderModuleEnabled = wormholeFinderModuleEnabled
-		it.wormholeDepartureAlertEnabled = wormholeDepartureAlertEnabled
-		it.wormholeDepartureAlertSoundId = wormholeDepartureAlertSoundId
-		it.wormholeDepartureAlertSoundVolume = wormholeDepartureAlertSoundVolume
-		it.wormholeDepartureAlertSoundPitch = wormholeDepartureAlertSoundPitch
 		it.autoSprintModuleEnabled = autoSprintModuleEnabled
 		it.autoSprintDisableWhenFullySubmerged = autoSprintDisableWhenFullySubmerged
 		it.timeChangerEnabled = timeChangerEnabled
