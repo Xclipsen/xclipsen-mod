@@ -192,6 +192,32 @@ class HumanRotationMotionTest {
 	}
 
 	@Test
+	fun `a turn at 5 fps takes the same real time as at 144 fps`() {
+		aim(90.0f, 20.0f, overshoot = false)
+		run(2.0) { settled() }
+		val fast = elapsed
+		reset()
+		fps = 5
+		aim(90.0f, 20.0f, overshoot = false)
+		run(2.0) { settled() }
+		assertTrue(settled(), "settled at 5 fps")
+		assertEquals(90.0f, yaw)
+		// Two 200 ms frames of rounding at most (the turn's end and the settle each wait for a frame): before, each frame
+		// counted only 50 ms and the turn took about four times as long.
+		assertTrue(elapsed <= fast + 0.4 + 1.0E-9, "5 fps took $elapsed s, 144 fps $fast s")
+	}
+
+	@Test
+	fun `ticks step the rotation only when no frame did for a tick`() {
+		aim(40.0f, 0.0f)
+		run(0.01)
+		assertTrue(!HumanRotation.needsTickStep(now + 49_000_000L), "a frame stepped it within the tick")
+		assertTrue(HumanRotation.needsTickStep(now + 50_000_000L), "no frame for a whole tick")
+		HumanRotation.clear()
+		assertTrue(!HumanRotation.needsTickStep(now + 1_000_000_000L), "inactive")
+	}
+
+	@Test
 	fun `loosening a running move keeps it going`() {
 		aim(60.0f, 0.0f, overshoot = false)
 		run(0.08)
