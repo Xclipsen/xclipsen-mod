@@ -616,6 +616,7 @@ class XclipsenConfigScreen(
 		candidate.autoExperimentsAutoSuperpairs = workingCopy.autoExperimentsAutoSuperpairs
 		candidate.autoExperimentsAvoidXpPairs = workingCopy.autoExperimentsAvoidXpPairs
 		candidate.autoExperimentsUseGuardianPet = workingCopy.autoExperimentsUseGuardianPet
+		candidate.autoExperimentsProfitTrackerEnabled = workingCopy.autoExperimentsProfitTrackerEnabled
 		candidate.autoExperimentsBuyRenewals = workingCopy.autoExperimentsBuyRenewals
 		candidate.dungeonDoorModuleEnabled = workingCopy.dungeonDoorModuleEnabled
 		candidate.dungeonDoorEnabled = workingCopy.dungeonDoorEnabled
@@ -1697,6 +1698,7 @@ class XclipsenConfigScreen(
 		drawToggleSetting(context, autoExperimentsAvoidXpPairsBounds(menu), "Avoid XP Pairs", workingCopy.autoExperimentsAvoidXpPairs, mouseX, mouseY)
 		drawToggleSetting(context, autoExperimentsAutoCloseBounds(menu), "Auto Close", workingCopy.autoExperimentsAutoClose, mouseX, mouseY)
 		drawToggleSetting(context, autoExperimentsGetMaxXpBounds(menu), "Get Max XP", workingCopy.autoExperimentsGetMaxXp, mouseX, mouseY)
+		drawToggleSetting(context, autoExperimentsProfitTrackerBounds(menu), "Profit Tracker HUD", workingCopy.autoExperimentsProfitTrackerEnabled, mouseX, mouseY)
 		drawToggleSetting(context, autoExperimentsUseGuardianPetBounds(menu), "Macro: Guardian Pet", workingCopy.autoExperimentsUseGuardianPet, mouseX, mouseY)
 		drawToggleSetting(context, autoExperimentsBuyRenewalsBounds(menu), "Macro: Buy Bonus Charges", workingCopy.autoExperimentsBuyRenewals, mouseX, mouseY)
 		drawTextInputSetting(context, autoExperimentsClickDelayBounds(menu), "Click Delay (ms)", autoExperimentsClickDelayField, mouseX, mouseY)
@@ -3688,6 +3690,12 @@ class XclipsenConfigScreen(
 			return true
 		}
 
+		if (section == ConfigSection.EXPERIMENTS && autoExperimentsProfitTrackerBounds(menu).contains(mouseX, mouseY)) {
+			readWorkingCopyFromFields(updateStatus = false)
+			workingCopy.autoExperimentsProfitTrackerEnabled = !workingCopy.autoExperimentsProfitTrackerEnabled
+			return true
+		}
+
 		if (section == ConfigSection.EXPERIMENTS && autoExperimentsUseGuardianPetBounds(menu).contains(mouseX, mouseY)) {
 			readWorkingCopyFromFields(updateStatus = false)
 			workingCopy.autoExperimentsUseGuardianPet = !workingCopy.autoExperimentsUseGuardianPet
@@ -4667,6 +4675,7 @@ class XclipsenConfigScreen(
 			SETTING_HEIGHT,
 			SETTING_HEIGHT,
 			SETTING_HEIGHT,
+			SETTING_HEIGHT,
 			TEXT_INPUT_SETTING_HEIGHT,
 			TEXT_INPUT_SETTING_HEIGHT,
 			TEXT_INPUT_SETTING_HEIGHT,
@@ -5020,8 +5029,12 @@ class XclipsenConfigScreen(
 		return experimentationRowBounds(menu, 4, SETTING_HEIGHT)
 	}
 
-	private fun autoExperimentsUseGuardianPetBounds(menu: Bounds): Bounds {
+	private fun autoExperimentsProfitTrackerBounds(menu: Bounds): Bounds {
 		return experimentationRowBounds(menu, 5, SETTING_HEIGHT)
+	}
+
+	private fun autoExperimentsUseGuardianPetBounds(menu: Bounds): Bounds {
+		return experimentationRowBounds(menu, 6, SETTING_HEIGHT)
 	}
 
 	private fun autoExperimentsBuyRenewalsBounds(menu: Bounds): Bounds {
@@ -5029,19 +5042,19 @@ class XclipsenConfigScreen(
 	}
 
 	private fun autoExperimentsClickDelayBounds(menu: Bounds): Bounds {
-		return experimentationRowBounds(menu, 7, TEXT_INPUT_SETTING_HEIGHT)
-	}
-
-	private fun autoExperimentsDelayVarietyBounds(menu: Bounds): Bounds {
 		return experimentationRowBounds(menu, 8, TEXT_INPUT_SETTING_HEIGHT)
 	}
 
-	private fun autoExperimentsSerumCountBounds(menu: Bounds): Bounds {
+	private fun autoExperimentsDelayVarietyBounds(menu: Bounds): Bounds {
 		return experimentationRowBounds(menu, 9, TEXT_INPUT_SETTING_HEIGHT)
 	}
 
-	private fun autoExperimentsRenewalCountBounds(menu: Bounds): Bounds {
+	private fun autoExperimentsSerumCountBounds(menu: Bounds): Bounds {
 		return experimentationRowBounds(menu, 10, TEXT_INPUT_SETTING_HEIGHT)
+	}
+
+	private fun autoExperimentsRenewalCountBounds(menu: Bounds): Bounds {
+		return experimentationRowBounds(menu, 11, TEXT_INPUT_SETTING_HEIGHT)
 	}
 
 	private fun trimToWidth(value: String, maxWidth: Int): String = XclipsenControlRenderer.trimToWidth(textRenderer, value, maxWidth)
@@ -5260,7 +5273,7 @@ class XclipsenConfigScreen(
 		FIRE_FREEZE("Fire Freeze", "SkyHanni-style Fire Freeze timers, circle, mob boxes, and refreeze alert.", ConfigCategory.MISC, enabledGetter = { it.fireFreezeModuleEnabled }, enabledSetter = { c, v -> c.fireFreezeModuleEnabled = v }),
 		MINESHAFT_AUTOWARP("Mineshaft AutoWarp", "Auto-requests lead and party-warps when configured corpse counts are found.", ConfigCategory.MISC, enabledGetter = { it.mineshaftAutoWarpModuleEnabled }, enabledSetter = { c, v -> c.mineshaftAutoWarpModuleEnabled = v }),
 		DEPLOYBLE("Deployble", "Alerts when your deployable items are about to expire.", ConfigCategory.MISC, hasSettings = false, enabledGetter = { it.deploybleModuleEnabled }, enabledSetter = { c, v -> c.deploybleModuleEnabled = v }),
-		EXPERIMENTS("Experimentation", "Taunahi-style auto experiments: Chronomatron, Ultrasequencer and Superpairs solvers plus a table macro (/xclipsen experiments start). Private Island only.", ConfigCategory.DUNGEON, enabledGetter = { it.experimentationTableModuleEnabled }, enabledSetter = { c, v -> c.experimentationTableModuleEnabled = v }),
+		EXPERIMENTS("Experimentation", "Taunahi-style auto experiments: Chronomatron, Ultrasequencer and Superpairs solvers plus a table macro (/xclipsen experiments start) and a profit tracker HUD (drops, Enchanting Exp, costs). Private Island only.", ConfigCategory.DUNGEON, enabledGetter = { it.experimentationTableModuleEnabled }, enabledSetter = { c, v -> c.experimentationTableModuleEnabled = v }),
 		DOOR("Door", "Turns the disappearing blocks behind Mort into local barrier blocks using relative offsets.", ConfigCategory.DUNGEON, enabledGetter = { it.dungeonDoorModuleEnabled }, enabledSetter = { c, v -> c.dungeonDoorModuleEnabled = v }),
 		RED_VIGNETTE("Red Vignette", "Matches Devonian's client-side click fix for the red vignette.", ConfigCategory.DUNGEON, enabledGetter = { it.dungeonRedVignetteModuleEnabled }, enabledSetter = { c, v -> c.dungeonRedVignetteModuleEnabled = v }),
 		STATUS("Status", "Updates, update channel (stable, dev, privat), config path and backend state.", ConfigCategory.SYSTEM),
@@ -5375,7 +5388,7 @@ class XclipsenConfigScreen(
 		private const val COLOR_INPUT_WIDTH = 134
 		private const val SETTING_GAP = XclipsenUiTokens.SPACING_SM
 		private const val EXPERIMENTS_SECTION_GAP = XclipsenUiTokens.SPACING_LG
-		private const val EXPERIMENTS_LAST_TOGGLE_ROW = 6
+		private const val EXPERIMENTS_LAST_TOGGLE_ROW = 7
 		private const val SEARCH_WIDTH = 150
 		private const val SEARCH_HEIGHT = 22
 		private const val INPUT_TEXT_INSET_X = XclipsenUiTokens.SPACING_XS

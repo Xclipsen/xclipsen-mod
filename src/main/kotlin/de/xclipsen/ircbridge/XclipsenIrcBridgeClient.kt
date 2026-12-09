@@ -110,6 +110,7 @@ class XclipsenIrcBridgeClient : ClientModInitializer {
 		minigameController.initialize()
 		HideonleafShardTracker.init()
 		HideonleafProfitTracker.init()
+		ExperimentsProfitTracker.init()
 		HideonleafBot.init()
 		MiningSpreadFeature.initialize()
 		PickobulusLearning.initialize()
@@ -144,6 +145,7 @@ class XclipsenIrcBridgeClient : ClientModInitializer {
 			HideonleafShardTracker.shutdown()
 			HideonleafBot.shutdown()
 			HideonleafProfitTracker.shutdown()
+			ExperimentsProfitTracker.shutdown()
 			HideonleafTelemetry.shutdown()
 			HideonleafDebugUpload.shutdown()
 			HighClassDiceTrackerFeature.shutdown()
@@ -198,6 +200,7 @@ class XclipsenIrcBridgeClient : ClientModInitializer {
 			DailiesFeature.onIncomingGameMessage(message, overlay)
 			HideonleafBot.onGameMessage(message, overlay)
 			HideonleafProfitTracker.onGameMessage(message, overlay)
+			ExperimentsProfitTracker.onGameMessage(message, overlay)
 			HideonleafTelemetry.onGameMessage(message, overlay)
 			if (!overlay) WaypointFeature.onChatMessage(message)
 			if (!overlay) ExperimentationTableFeature.onChatMessage(message)
@@ -399,6 +402,14 @@ class XclipsenIrcBridgeClient : ClientModInitializer {
 											.executes(::warnMacroProfitSessionReset)
 											.then(ClientCommandManager.literal("confirm").executes(::resetMacroProfitSession)),
 									),
+							)
+							.then(
+								ClientCommandManager.literal("experiments")
+									.then(
+										ClientCommandManager.literal("reset")
+											.executes(::warnExperimentsProfitSessionReset)
+											.then(ClientCommandManager.literal("confirm").executes(::resetExperimentsProfitSession)),
+									),
 							),
 					)
 					.then(
@@ -439,6 +450,7 @@ class XclipsenIrcBridgeClient : ClientModInitializer {
 							.then(devStatusCommand("shulkerglow") { if (config.shulkerGlowEnabled) "Enabled" else "Disabled" })
 							.then(devStatusCommand("shardtracker", ::shardTrackerDiagnosticLine))
 							.then(devStatusCommand("macroprofit", HideonleafProfitTracker::statusLine))
+							.then(devStatusCommand("experimentsprofit", ExperimentsProfitTracker::statusLine))
 							.then(
 								devStatusCommand("hideonleaf", HideonleafBot::statusLine).then(
 									ClientCommandManager.literal("debug")
@@ -1234,6 +1246,7 @@ class XclipsenIrcBridgeClient : ClientModInitializer {
 		HideyhoEspFeature.onTick(client, safariEntities)
 		HideonleafShardTracker.onTick()
 		HideonleafProfitTracker.onTick()
+		ExperimentsProfitTracker.onTick()
 		AuctionHouseUnderbidFeature.onTick(client)
 		MortDoorBarrierFeature.onTick(client)
 		PurpleTerracottaHighlightFeature.onTick(client)
@@ -1380,6 +1393,7 @@ class XclipsenIrcBridgeClient : ClientModInitializer {
 		MineshaftAutoWarpFeature.onDisconnect()
 		HideonleafShardTracker.onWorldChange()
 		HideonleafProfitTracker.onWorldChange()
+		ExperimentsProfitTracker.onWorldChange()
 		DungeonAutoKickFeature.onDisconnect()
 		PartyFinderFeature.onDisconnect()
 		DeploybleFeature.onWorldChange()
@@ -1976,6 +1990,17 @@ class XclipsenIrcBridgeClient : ClientModInitializer {
 	private fun resetMacroProfitSession(context: CommandContext<FabricClientCommandSource>): Int {
 		HideonleafProfitTracker.resetSession()
 		context.source.sendFeedback(Component.literal("§aHideonleaf macro profit session reset."))
+		return 1
+	}
+
+	private fun warnExperimentsProfitSessionReset(context: CommandContext<FabricClientCommandSource>): Int {
+		context.source.sendError(Component.literal("This clears the experiments profit session (the lifetime stays). Confirm with /xclipsen tracker experiments reset confirm."))
+		return 0
+	}
+
+	private fun resetExperimentsProfitSession(context: CommandContext<FabricClientCommandSource>): Int {
+		ExperimentsProfitTracker.resetSession()
+		context.source.sendFeedback(Component.literal("§aExperiments profit session reset."))
 		return 1
 	}
 
