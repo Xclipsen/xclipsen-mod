@@ -1,64 +1,24 @@
 package de.xclipsen.ircbridge.minigame.ui
 
-import de.xclipsen.ircbridge.XclipsenScreenChrome
+import de.xclipsen.ircbridge.XclipsenNebulaChrome
 import de.xclipsen.ircbridge.XclipsenUiTokens
 import net.minecraft.client.gui.Font
 import net.minecraft.client.gui.GuiGraphicsExtractor
 
-/** A centred window of a minigame screen in GUI pixels. */
-data class WindowBox(val left: Int, val top: Int, val right: Int, val bottom: Int) {
-	val width: Int get() = right - left
-	val height: Int get() = bottom - top
-	val bodyTop: Int get() = top + XclipsenScreenChrome.HEADER_HEIGHT
-	val footerTop: Int get() = bottom - XclipsenScreenChrome.FOOTER_HEIGHT
-	val innerLeft: Int get() = left + XclipsenUiTokens.SPACING_MD
-	val innerRight: Int get() = right - XclipsenUiTokens.SPACING_MD
-}
-
-/** Layout and drawing pieces shared by the hub, match, invite and solo screens. */
+/** Drawing and text pieces shared by the hub, match, invite and solo screens (all on the Nebula sub-screen base). */
 object MinigameUi {
 	/** How long a notice stays in a footer status line. */
 	const val NOTICE_MILLIS = 4_500L
 
-	/** The window size the hub and the solo screens aim for; smaller screens shrink it. */
-	const val HUB_WIDTH = 440
-	const val HUB_HEIGHT = 270
-
-	/** Board screens get a little more room so 8×8 and two-board games stay readable. */
-	const val MATCH_WIDTH = 480
-	const val MATCH_HEIGHT = 320
-
-	/** Centres a window of at most [maxWidth] × [maxHeight] and shrinks it to fit the screen with a margin. */
-	fun window(screenWidth: Int, screenHeight: Int, maxWidth: Int, maxHeight: Int): WindowBox {
-		val margin = XclipsenUiTokens.SCREEN_MARGIN
-		val width = maxWidth.coerceAtMost(screenWidth - margin * 2).coerceAtLeast(MIN_WIDTH.coerceAtMost(screenWidth))
-		val height = maxHeight.coerceAtMost(screenHeight - margin * 2).coerceAtLeast(MIN_HEIGHT.coerceAtMost(screenHeight))
-		val left = (screenWidth - width) / 2
-		val top = (screenHeight - height) / 2
-		return WindowBox(left, top, left + width, top + height)
-	}
-
-	/** Backdrop, window, header and the footer divider; returns the header bottom. */
-	fun drawFrame(context: GuiGraphicsExtractor, font: Font, screenWidth: Int, screenHeight: Int, box: WindowBox, title: String, subtitle: String?): Int {
-		XclipsenScreenChrome.drawBackdrop(context, screenWidth, screenHeight)
-		val headerBottom = XclipsenScreenChrome.drawWindow(context, font, box.left, box.top, box.right, box.bottom, title, subtitle)
-		XclipsenScreenChrome.drawFooterDivider(context, box.left, box.right, box.footerTop)
-		return headerBottom
-	}
-
-	/** The text baseline of the footer status, aligned with the footer buttons. */
-	fun footerTextY(font: Font, box: WindowBox): Int =
-		XclipsenScreenChrome.footerButtonY(box.bottom) + (XclipsenUiTokens.CONTROL_HEIGHT - font.lineHeight) / 2 + 1
-
 	fun toneColor(tone: MatchPresentation.Tone): Int = when (tone) {
-		MatchPresentation.Tone.ACTIVE -> XclipsenUiTokens.TEXT_WHITE
-		MatchPresentation.Tone.WAITING -> XclipsenUiTokens.TEXT_MUTED
-		MatchPresentation.Tone.SUCCESS -> XclipsenUiTokens.TEXT_SUCCESS
-		MatchPresentation.Tone.FAILURE -> XclipsenUiTokens.TEXT_ERROR
-		MatchPresentation.Tone.NEUTRAL -> XclipsenUiTokens.TEXT_PRIMARY
+		MatchPresentation.Tone.ACTIVE -> XclipsenUiTokens.NEBULA_TEXT_PRIMARY
+		MatchPresentation.Tone.WAITING -> XclipsenUiTokens.NEBULA_TEXT_MUTED
+		MatchPresentation.Tone.SUCCESS -> XclipsenUiTokens.NEBULA_SUCCESS
+		MatchPresentation.Tone.FAILURE -> XclipsenUiTokens.NEBULA_DANGER
+		MatchPresentation.Tone.NEUTRAL -> XclipsenUiTokens.NEBULA_TEXT_PRIMARY
 	}
 
-	/** Draws [text] centred on [centerX] at [scale] (e.g. 2 for a lobby code); [y] is the top edge. */
+	/** Draws [text] centred on [centerX] at [scale] (e.g. 2 for a result title); [y] is the top edge. */
 	fun drawScaledCentered(context: GuiGraphicsExtractor, font: Font, text: String, centerX: Int, y: Int, scale: Float, color: Int, shadow: Boolean = false) {
 		val pose = context.pose()
 		pose.pushMatrix()
@@ -68,13 +28,60 @@ object MinigameUi {
 		pose.popMatrix()
 	}
 
-	/** A thin horizontal progress bar, e.g. a turn clock or an invite countdown. */
+	/** A thin horizontal progress bar on the Nebula track, e.g. a turn clock or an invite countdown. */
 	fun drawProgressBar(context: GuiGraphicsExtractor, left: Int, top: Int, right: Int, height: Int, fraction: Float, color: Int) {
-		context.fill(left, top, right, top + height, XclipsenUiTokens.SWITCH_TRACK_OFF)
+		context.fill(left, top, right, top + height, XclipsenUiTokens.NEBULA_TRACK)
 		val filled = left + ((right - left) * fraction.coerceIn(0f, 1f)).toInt()
 		if (filled > left) context.fill(left, top, filled, top + height, color)
 	}
 
-	private const val MIN_WIDTH = 240
-	private const val MIN_HEIGHT = 160
+	/**
+	 * Wraps [paragraphs] at word boundaries into lines of at most [width] pixels; a word longer than a line is trimmed.
+	 * Allocates, so call it once per text or width change, never per frame.
+	 */
+	fun wrap(font: Font, paragraphs: List<String>, width: Int): List<String> {
+		if (width <= 0) return emptyList()
+		val lines = ArrayList<String>()
+		for (paragraph in paragraphs) {
+			val current = StringBuilder()
+			for (word in paragraph.split(' ')) {
+				if (current.isNotEmpty() && font.width(current.toString() + " " + word) > width) {
+					lines += XclipsenNebulaChrome.trim(font, current.toString(), width)
+					current.setLength(0)
+				}
+				if (current.isNotEmpty()) current.append(' ')
+				current.append(word)
+			}
+			if (current.isNotEmpty()) lines += XclipsenNebulaChrome.trim(font, current.toString(), width)
+		}
+		return lines
+	}
+}
+
+/**
+ * Text shown over a fixed number of one-line form notes (a settings form's note is one line): the lines are wrapped
+ * once per text or width change, and each slot returns the same string instance until then, as notes require. A text
+ * longer than the slots ends in the last slot, trimmed.
+ */
+internal class WrappedNotes(val slots: Int) {
+	private val lines = arrayOfNulls<String>(slots)
+	private var source: List<String>? = null
+	private var width = -1
+
+	fun line(index: Int): String? = lines.getOrNull(index)
+
+	/** Re-wraps when [paragraphs] (compared by identity) or [width] changed; true when the lines changed. */
+	fun update(font: Font, paragraphs: List<String>, width: Int): Boolean {
+		if (paragraphs === source && width == this.width) return false
+		source = paragraphs
+		this.width = width
+		val wrapped = MinigameUi.wrap(font, paragraphs, width)
+		for (index in 0 until slots) {
+			lines[index] = when {
+				index < slots - 1 || wrapped.size <= slots -> wrapped.getOrNull(index)
+				else -> XclipsenNebulaChrome.trim(font, wrapped.subList(index, wrapped.size).joinToString(" "), width)
+			}
+		}
+		return true
+	}
 }

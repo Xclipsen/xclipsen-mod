@@ -2,8 +2,8 @@ package de.xclipsen.ircbridge.minigame.games.battleship
 
 import com.google.gson.JsonObject
 import com.mojang.blaze3d.platform.InputConstants
-import de.xclipsen.ircbridge.XclipsenControlRenderer
 import de.xclipsen.ircbridge.XclipsenMotion
+import de.xclipsen.ircbridge.XclipsenNebulaChrome
 import de.xclipsen.ircbridge.XclipsenUiTokens
 import de.xclipsen.ircbridge.minigame.client.BoardView
 import de.xclipsen.ircbridge.minigame.client.MatchSnapshot
@@ -93,7 +93,7 @@ class BattleshipBoard : BoardView {
 		trackMouse(mouseX, mouseY)
 		val view = BattleshipView.of(snapshot)
 		val now = XclipsenMotion.now()
-		if (view.battle) renderBattle(context, font, snapshot, view, now) else renderSetup(context, font, snapshot, view, partialTick, now)
+		if (view.battle) renderBattle(context, font, snapshot, view, now) else renderSetup(context, font, snapshot, view, now)
 	}
 
 	override fun mouseClicked(mouseX: Double, mouseY: Double, button: Int, snapshot: MatchSnapshot): JsonObject? {
@@ -164,7 +164,7 @@ class BattleshipBoard : BoardView {
 
 	// ---- Setup ----
 
-	private fun renderSetup(context: GuiGraphicsExtractor, font: Font, snapshot: MatchSnapshot, view: BattleshipView, partialTick: Float, now: Long) {
+	private fun renderSetup(context: GuiGraphicsExtractor, font: Font, snapshot: MatchSnapshot, view: BattleshipView, now: Long) {
 		val grid = layout.setupGrid
 		val chrome = layout.setupChrome
 		val mode = when {
@@ -185,7 +185,7 @@ class BattleshipBoard : BoardView {
 		}
 		if (editing) drawGhost(context, grid, pointer)
 		if (editing && keyboard) BattleshipPainter.brackets(context, grid, setupCursor, BoardPainter.MARKER)
-		panel.render(context, font, mode, commentary.waiting, mouseX, mouseY, partialTick)
+		panel.render(context, font, mode, commentary.waiting, mouseX, mouseY)
 	}
 
 	private fun drawEditedFleet(context: GuiGraphicsExtractor, grid: BoardGrid, pointer: Int, editing: Boolean, now: Long) {
@@ -292,13 +292,13 @@ class BattleshipBoard : BoardView {
 		if (keyboard && active) BattleshipPainter.brackets(context, enemy, battleCursor, BoardPainter.MARKER)
 
 		if (chrome.log && commentary.log.isNotEmpty()) {
-			val text = XclipsenControlRenderer.trimToWidth(font, commentary.log, layout.battleWidth)
+			val text = XclipsenNebulaChrome.trim(font, commentary.log, layout.battleWidth)
 			context.text(font, text, layout.battleCenterX - font.width(text) / 2, layout.logY, commentary.logColor, false)
 		}
 		// The enemy waters fade in when the battle begins.
 		val intro = XclipsenMotion.progress(battleAt, XclipsenMotion.SLOW_MILLIS, now)
 		if (intro < 1f) {
-			val veil = XclipsenMotion.fade(XclipsenUiTokens.SURFACE_PANEL_BODY, 1f - XclipsenMotion.easeOutCubic(intro))
+			val veil = XclipsenMotion.fade(XclipsenUiTokens.NEBULA_WINDOW, 1f - XclipsenMotion.easeOutCubic(intro))
 			context.fill(enemy.left - chrome.side, enemy.top - chrome.above, enemy.right + BattleshipLayout.FRAME, enemy.bottom + BattleshipLayout.FRAME, veil)
 		}
 	}
@@ -333,7 +333,7 @@ class BattleshipBoard : BoardView {
 		drawShots(context, grid, view.outgoing, view.enemyWreckCells, onEnemy = true, now)
 		if (view.pendingFire >= 0) {
 			val strength = XclipsenMotion.lerp(PENDING_PULSE_MIN, 1f, XclipsenMotion.pulse(now, PENDING_PULSE_MILLIS))
-			BattleshipPainter.reticle(context, grid, view.pendingFire, XclipsenMotion.fade(XclipsenUiTokens.TEXT_WHITE, strength))
+			BattleshipPainter.reticle(context, grid, view.pendingFire, XclipsenMotion.fade(XclipsenUiTokens.NEBULA_TEXT_PRIMARY, strength))
 		}
 		if (aim >= 0) BattleshipPainter.reticle(context, grid, aim, AIM_RETICLE)
 		view.lastShot?.takeIf { view.lastShotMine }?.let { BattleshipPainter.brackets(context, grid, cell(it.x, it.y), if (it.hit) LAST_HIT else LAST_MISS) }
@@ -451,13 +451,13 @@ class BattleshipBoard : BoardView {
 		val OWN_WRECK = BattleshipPainter.OWN_WRECK
 		val ENEMY_HULL = BattleshipPainter.ENEMY_HULL
 		val ENEMY_WRECK = BattleshipPainter.ENEMY_WRECK
-		val OWN_HULL_HOVER = XclipsenMotion.lerpColor(OWN_HULL, XclipsenUiTokens.TEXT_WHITE, 0.25f)
+		val OWN_HULL_HOVER = XclipsenMotion.lerpColor(OWN_HULL, XclipsenUiTokens.NEBULA_TEXT_PRIMARY, 0.25f)
 		val GHOST_HULL = BattleshipPainter.withAlpha(BattleshipGame.FRIENDLY_COLOR, 0.5f)
 		val BLOCKED_HULL = BattleshipPainter.withAlpha(BattleshipPainter.HIT, 0.45f)
 		val PENDING_HULL = BattleshipPainter.withAlpha(OWN_HULL, 0.6f)
 		val REVEALED_HULL = BattleshipPainter.withAlpha(ENEMY_HULL, 0.55f)
-		val AIM_RETICLE = BattleshipPainter.withAlpha(XclipsenUiTokens.TEXT_WHITE, 0.85f)
-		const val AIM_BAND = XclipsenUiTokens.SURFACE_HOVER
+		val AIM_RETICLE = BattleshipPainter.withAlpha(XclipsenUiTokens.NEBULA_TEXT_PRIMARY, 0.85f)
+		const val AIM_BAND = XclipsenUiTokens.NEBULA_CARD_HOVER
 		// The last shot is framed in its own colour, so it never looks like the white keyboard cursor.
 		val LAST_HIT = BattleshipPainter.withAlpha(BattleshipPainter.HIT, 0.9f)
 		val LAST_MISS = BattleshipPainter.withAlpha(BattleshipPainter.MISS, 0.8f)

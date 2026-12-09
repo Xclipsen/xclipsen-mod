@@ -1,5 +1,6 @@
 package de.xclipsen.ircbridge.minigame.games.snake
 
+import de.xclipsen.ircbridge.XclipsenShapes
 import de.xclipsen.ircbridge.XclipsenUiTokens
 import de.xclipsen.ircbridge.minigame.games.snake.logic.SnakeSpeed
 import de.xclipsen.ircbridge.minigame.games.snake.logic.SnakeState
@@ -77,8 +78,8 @@ internal class SnakeSidebar {
 
 	/** A muted caption with its value below; returns the top of the next block. */
 	private fun drawPair(context: GuiGraphicsExtractor, font: Font, label: String, value: String, top: Int): Int {
-		context.text(font, label, infoLeft, top, XclipsenUiTokens.TEXT_MUTED, false)
-		context.text(font, value, infoLeft, top + font.lineHeight + LINE_GAP, XclipsenUiTokens.TEXT_WHITE, false)
+		context.text(font, label, infoLeft, top, XclipsenUiTokens.NEBULA_TEXT_MUTED, false)
+		context.text(font, value, infoLeft, top + font.lineHeight + LINE_GAP, XclipsenUiTokens.NEBULA_TEXT_PRIMARY, false)
 		return top + (font.lineHeight + LINE_GAP) * 2 + LINE_GAP
 	}
 
@@ -86,7 +87,7 @@ internal class SnakeSidebar {
 		var y = top
 		var cap = 0
 		for (group in KEY_GROUPS.indices) {
-			context.text(font, KEY_LABELS[group], keysLeft, y, XclipsenUiTokens.TEXT_MUTED, false)
+			context.text(font, KEY_LABELS[group], keysLeft, y, XclipsenUiTokens.NEBULA_TEXT_MUTED, false)
 			y += font.lineHeight + LINE_GAP
 			repeat(KEY_GROUPS[group]) {
 				drawKeyCap(context, font, KEY_CAPS[cap++], y)
@@ -99,9 +100,9 @@ internal class SnakeSidebar {
 	private fun drawKeyCap(context: GuiGraphicsExtractor, font: Font, key: String, top: Int) {
 		val right = keysLeft + keyCapWidth(font, key)
 		val bottom = top + keyCapHeight(font)
-		context.fill(keysLeft, top, right, bottom, XclipsenUiTokens.SURFACE_SETTING)
-		BoardPainter.outline(context, keysLeft, top, right, bottom, XclipsenUiTokens.BORDER_SUBTLE)
-		context.text(font, key, keysLeft + KEY_PADDING, top + KEY_PADDING_Y, XclipsenUiTokens.TEXT_PRIMARY, false)
+		XclipsenShapes.roundedRect(context, keysLeft, top, right, bottom, XclipsenUiTokens.RADIUS_CONTROL, XclipsenUiTokens.NEBULA_CARD)
+		XclipsenShapes.roundedFrame(context, keysLeft, top, right, bottom, XclipsenUiTokens.RADIUS_CONTROL, XclipsenUiTokens.NEBULA_BORDER)
+		context.text(font, key, keysLeft + KEY_PADDING, top + KEY_PADDING_Y, XclipsenUiTokens.NEBULA_TEXT_PRIMARY, false)
 	}
 
 	private fun keyCapWidth(font: Font, key: String): Int = font.width(key) + KEY_PADDING * 2

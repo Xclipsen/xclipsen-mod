@@ -324,16 +324,15 @@ class UltimateTicTacToeBoard : BoardView {
 		val height = font.lineHeight + BADGE_PADDING
 		val left = Math.round(layout.boardCenterX(board) - width / 2f)
 		val top = Math.round(layout.boardCenterY(board) - height / 2f)
-		context.fill(left, top, left + width, top + height, XclipsenUiTokens.SURFACE_POPUP)
-		BoardPainter.outline(context, left, top, left + width, top + height, XclipsenUiTokens.BORDER_SUBTLE)
-		context.text(font, text, left + BADGE_PADDING, top + BADGE_PADDING / 2 + 1, XclipsenUiTokens.TEXT_PRIMARY, false)
+		BoardPainter.panel(context, left, top, left + width, top + height)
+		context.text(font, text, left + BADGE_PADDING, top + BADGE_PADDING / 2 + 1, XclipsenUiTokens.NEBULA_TEXT_PRIMARY, false)
 	}
 
 	/** A short red flash on a cell or board the player tried to use but may not. */
 	private fun drawRejected(context: GuiGraphicsExtractor, now: Long) {
 		val fade = 1f - XclipsenMotion.progress(input.rejectedAt, XclipsenMotion.SLOW_MILLIS, now)
 		if (fade <= 0f) return
-		val color = XclipsenMotion.fade(XclipsenUiTokens.TEXT_ERROR, fade)
+		val color = XclipsenMotion.fade(XclipsenUiTokens.NEBULA_DANGER, fade)
 		if (input.rejectedIndex >= 0) outlineCell(context, input.rejectedIndex, color)
 		if (input.rejectedBoard >= 0) outlineBoard(context, input.rejectedBoard, color)
 	}
@@ -349,7 +348,7 @@ class UltimateTicTacToeBoard : BoardView {
 		val y0 = layout.boardCenterY(view.lineStart)
 		val x1 = XclipsenMotion.lerp(x0, layout.boardCenterX(view.lineEnd), reach)
 		val y1 = XclipsenMotion.lerp(y0, layout.boardCenterY(view.lineEnd), reach)
-		val color = XclipsenMotion.fade(XclipsenMotion.lerpColor(view.colorOf(view.winnerSeat), XclipsenUiTokens.TEXT_WHITE, LINE_LIGHTEN), LINE_ALPHA)
+		val color = XclipsenMotion.fade(XclipsenMotion.lerpColor(view.colorOf(view.winnerSeat), XclipsenUiTokens.NEBULA_TEXT_PRIMARY, LINE_LIGHTEN), LINE_ALPHA)
 		BoardPainter.line(context, x0, y0, x1, y1, (layout.boardSize * LINE_SHARE).coerceAtLeast(MIN_STROKE), color)
 	}
 
@@ -377,8 +376,8 @@ class UltimateTicTacToeBoard : BoardView {
 	}
 
 	private companion object {
-		/** Dims boards you may not play in and greys out drawn ones: the board backdrop laid over them. */
-		const val VEIL = BoardPainter.BOARD_BACKGROUND
+		/** Dims boards you may not play in and greys out drawn ones: the board well's colour, opaque (the well itself is translucent). */
+		const val VEIL = BoardPainter.BOARD_BACKGROUND or (0xFF shl 24)
 
 		const val SMALL_STROKE_SHARE = 0.13f
 		const val BIG_STROKE_SHARE = 0.1f

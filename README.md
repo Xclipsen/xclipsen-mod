@@ -16,7 +16,7 @@ Aktuelle Version: `1.4.5`
 - `Custom ESP`: Eigene ESP-Regeln fuer Hypixel-Mobs, Namen, Mobs, Spieler, Items, Bloecke, Displays und Skins (NPC-/Mob-Skins aus der Naehe mit Kopf-Vorschau waehlen); Regeln durchsuchen, per Drag & Drop sortieren und in an- und abschaltbare Kategorien einordnen, Inseln im Inselfilter per Tippen auswaehlen.
 - `Visitor Helper`: Freigeschaltete Garden-Visitors im Logbuch abhaken und fehlende NPCs auf ihren SkyBlock-Inseln mit ESP und Tracern finden.
 - `Pest Timer`: Im eigenen Garden kurz vor dem naechsten moeglichen Pest-Spawn einen Ping spielen, mit eigenem Pest-Cooldown (130-300 s, mit Finnegan-Schalter 70-240 s) oder dem Cooldown aus dem Pests-Tab-Widget optionaler Wiederholung, bis das Loadouts-Menue geoeffnet wird, und einer HUD-Anzeige fuer letzten Spawn, Cooldown und Durchschnitt; dazu ein grosser PEST-SWAP-Titel mit Sekunden-Countdown und beim Spawn ein PESTS!-Titel mit Anzahl und Plot samt Sound.
-- `Dailies`: SkyBlock-Dailies und Cooldown-Aufgaben unter `/xclipsen dailies` verfolgen. Alle Aufgaben sind zuerst aus und werden per Suche aktiviert. Die Uebersicht zeigt eine Zeile pro Insel-Gruppe mit farbigen Lores; Linksklick hakt ab, Rechtsklick oeffnet die Einstellungen. Zeiten werden als `1h 41m`, `101m`, `1:41` oder `2d` eingetippt. Commissions, Fetchur, Puzzler, Fraktions-Quests, Superpairs, Starlyn-Contests, Pest Traps und Honeyhives (immer die am laengsten dauernde Hive) werden automatisch erkannt. Honey Trees melden sich nur, wenn sich Einschmieren fuer den laufenden Starlyn-Contest lohnt: alle Baeume frei, genug Restzeit und das Ziel (Standard Uncommon) noch nicht erreicht. Lore und HUD schaetzen den naechsten gebuendelten Trip und fuer welchen Contest er zaehlt. Dazu kommen optionale Ready-Erinnerungen und ein HUD.
+- `Dailies`: SkyBlock-Dailies und Cooldown-Aufgaben unter `/xclipsen dailies` verfolgen. Alle Aufgaben sind zuerst aus und werden per Suche aktiviert. Die Uebersicht listet die Aufgaben nach Insel-Gruppen; ein Klick zeigt die Einstellungen der Aufgabe, Haken oder Doppelklick hakt ab, Rechtsklick oeffnet ein Menue. Zeiten werden als `1h 41m`, `101m`, `1:41` oder `2d` eingetippt. Commissions, Fetchur, Puzzler, Fraktions-Quests, Superpairs, Starlyn-Contests, Pest Traps und Honeyhives (immer die am laengsten dauernde Hive) werden automatisch erkannt. Honey Trees melden sich nur, wenn sich Einschmieren fuer den laufenden Starlyn-Contest lohnt: alle Baeume frei, genug Restzeit und das Ziel (Standard Uncommon) noch nicht erreicht. Aufgabenansicht und HUD schaetzen den naechsten gebuendelten Trip und fuer welchen Contest er zaehlt. Dazu kommen optionale Ready-Erinnerungen und ein HUD.
 - `Auto Set Spawn`: Im eigenen Garden vor Befehlen wie `/warp hub`, `/hub`, `/is`, `/visit` oder `/lobby` erst `/setspawn` senden und den Befehl nach Hypixels Antwort ausfuehren; bei einer angekuendigten Server-Restart den Spawn sofort und kurz vor der Evakuierung (Sidebar-Countdown) noch einmal setzen, damit `/warp garden` dorthin zurueckfuehrt.
 - `Mining Spread`: Auf allen Mining-Inseln (Dwarven Mines mit Glacite Tunnels, Mineshafts, Crystal Hollows, Gold Mine, Deep Caverns) aufzeichnen, welche Nachbarbloecke Mining Spread mit abbaut (JSONL-Log unter `config/Xclipsen/mining-spread/`), den letzten Spread kurz markieren aus der erkannten Spread-Regel die wahrscheinlichsten Nachbarbloecke um das Fadenkreuz einfaerben und optional den naechsten besten Block samt Folgeblock empfehlen.
 - `Commissions`: Auf den Mining-Inseln eine HUD-Liste der Commissions mit Prozent und fehlenden Mithril-/Titanium-Bloecken, Highlights (Umrandung oder nur sichtbare Seiten) fuer die benoetigten Bloecke, Titanium-Cluster-Ziele fuer den Next Block Advisor und optionales Auto-Claim im /commissions-Menue.
@@ -78,7 +78,7 @@ Aktuelle Version: `1.4.5`
    nach `./gradlew jar`) zusammen mit Fabric API und Fabric Language Kotlin in den `mods/`-Ordner legen.
 2. Minecraft mit Fabric starten. Der Loader laedt die eigentliche Mod (Core) beim Start aus dem
    Mod-Backend, prueft ihre Signatur und startet sie ohne Extra-Neustart.
-3. Den Update-Kanal (`stable`, `dev`, `privat`) waehlt man in der ClickGUI unter `SYSTEM` > `Status`;
+3. Den Update-Kanal (`stable`, `dev`, `privat`) waehlt man in der ClickGUI unter `System` > `Status`;
    er wirkt ab dem naechsten Start. Details: `docs/loader-plan.md`.
 4. `/xclipsen` oeffnen und die gewuenschten Module aktivieren.
 5. Optional `config/Xclipsen/config.json` bearbeiten oder `/irc reload` zum Neuladen ausfuehren.
@@ -98,12 +98,12 @@ Umstellung auf geteilte Einstellungen (`pre-shared-config`) und unlesbare Dateie
 
 ## Visitor Helper
 
-Unter `MISC` das Modul `Visitor Helper` aktivieren und danach alle Seiten von `Visitor's Logbook`
+Unter `Garden` das Modul `Visitor Helper` aktivieren und danach alle Seiten von `Visitor's Logbook`
 oeffnen. Die sichtbaren Eintraege werden automatisch gelesen; `✔` bedeutet freigeschaltet,
 `✘` bedeutet noch gesperrt und `?` bedeutet noch unbekannt. Auch freigeschaltete Visitors mit
 null bisherigen Besuchen werden abgehakt. Der Fortschritt wird pro Minecraft-Profil-UUID gespeichert.
 
-Per Rechtsklick lassen sich ESP, Tracer, nur der naechste Tracer, Logbuch-Haken und die Anzeige
+In den Einstellungen des Moduls lassen sich ESP, Tracer, nur der naechste Tracer, Logbuch-Haken und die Anzeige
 noch ungelesener Visitors getrennt einstellen. Ungelesene Eintraege werden standardmaessig
 nicht als fehlend behandelt. Bekannte feste NPC-Positionen werden auch ausserhalb der geladenen
 Sichtweite angezeigt; NPCs mit variablen Positionen in den Crystal Hollows brauchen eine geladene
@@ -118,7 +118,7 @@ wiederholt werden kann.
 
 Die gebuendelten NPC-Daten stammen aus [SkyHanni-REPO](https://github.com/hannibal002/SkyHanni-REPO/blob/0c31cc286f653605bf12f423beb90424eeee31cd/constants/Garden.json).
 Die MIT-Lizenz und Herkunft sind im JAR enthalten. Zur Fehlersuche kann der `GUI Scanner` unter
-`SYSTEM` mit aktiviertem Dev-Modus das offene Logbuch ueber `Scan GUI` nach
+`System` mit aktiviertem Dev-Modus das offene Logbuch ueber `Scan GUI` nach
 `config/Xclipsen/gui-scans/` exportieren.
 
 ## Backend- und IRC-Modus

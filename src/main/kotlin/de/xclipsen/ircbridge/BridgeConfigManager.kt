@@ -400,13 +400,9 @@ class BridgeConfigManager(
 		value.hideonleafMacroFailsafeAlertSoundVolume = value.hideonleafMacroFailsafeAlertSoundVolume.takeIf(Float::isFinite)?.coerceIn(0.0f, 2.0f) ?: 1.0f
 		value.hideonleafMacroFailsafeAlertSoundPitch = value.hideonleafMacroFailsafeAlertSoundPitch.takeIf(Float::isFinite)?.coerceIn(0.1f, 2.0f) ?: 1.0f
 		SpotFarmOptions.normalize(value)
-		value.purpleTerracottaHighlightColorHex = normalizedHexColor(value.purpleTerracottaHighlightColorHex, "#B06CFF")
 		value.duplicoEspModuleEnabled = normalizedBoolean(value.duplicoEspModuleEnabled)
 		value.hideyhoEspModuleEnabled = normalizedBoolean(value.hideyhoEspModuleEnabled)
 		value.safariEspMode = SafariEspMode.normalize(value.safariEspMode)
-		value.wormholeDepartureAlertSoundId = SoundCatalog.normalizeSoundId(value.wormholeDepartureAlertSoundId)
-		value.wormholeDepartureAlertSoundVolume = value.wormholeDepartureAlertSoundVolume.coerceIn(0.0f, 2.0f)
-		value.wormholeDepartureAlertSoundPitch = value.wormholeDepartureAlertSoundPitch.coerceIn(0.1f, 2.0f)
 		value.timeChangerMode = value.timeChangerMode.coerceIn(0, ClientTimeChanger.modeCount - 1)
 		value.autoExperimentsClickDelayMs = value.autoExperimentsClickDelayMs.coerceIn(50, 5_000)
 		value.autoExperimentsDelayVarietyMs = value.autoExperimentsDelayVarietyMs.coerceIn(0, 5_000)
@@ -557,6 +553,10 @@ class BridgeConfigManager(
 		value.minigameInviteToasts = normalizedBoolean(value.minigameInviteToasts)
 		value.minigameSounds = normalizedBoolean(value.minigameSounds)
 		value.minigameProgress = MinigameProgress.normalize(value.minigameProgress)
+		value.uiAccentColor = normalizedHexColor(value.uiAccentColor, XclipsenUiTokens.DEFAULT_ACCENT_HEX)
+		value.uiAnimationsEnabled = normalizedBoolean(value.uiAnimationsEnabled)
+		value.uiLastCategory = ConfigCategory.fromId(value.uiLastCategory)?.name.orEmpty()
+		value.uiLastSection = ConfigSection.normalizedId(value.uiLastSection)
 		return value
 	}
 

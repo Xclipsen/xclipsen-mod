@@ -26,17 +26,14 @@ object MatchPresentation {
 		UNAVAILABLE("Rematch", false, false),
 	}
 
-	/** What a press of Resign does during a game; see [resignPress]. */
-	enum class ResignPress { ARM, CONFIRM, IGNORE }
-
 	const val COMPUTER_NAME = "Computer"
 
 	const val UNRATED = "Unrated"
 
-	/** How long an armed Resign ("Confirm?") waits for the confirming press. */
+	/** How long an armed Resign ("Confirm?") waits for the confirming press (the footer action's confirm timeout). */
 	const val RESIGN_CONFIRM_MILLIS = 3_000L
 
-	/** A confirming press sooner than this after arming is ignored: a double-tap or a held key is not a decision. */
+	/** A confirming press sooner than this after arming is ignored: a double-tap or a held key is not a decision (the confirm guard). */
 	const val RESIGN_MIN_GAP_MILLIS = 400L
 
 	fun opponentName(snapshot: MatchSnapshot): String = snapshot.opponent?.name?.takeIf { it.isNotBlank() } ?: "Opponent"
@@ -193,19 +190,6 @@ object MatchPresentation {
 	 */
 	fun clockFraction(remainingMillis: Long, totalMillis: Long): Float =
 		(remainingMillis.toFloat() / totalMillis.coerceAtLeast(1L)).coerceIn(0f, 1f)
-
-	/**
-	 * Resign takes two presses: the first arms it, a second one between [RESIGN_MIN_GAP_MILLIS] and
-	 * [RESIGN_CONFIRM_MILLIS] later resigns. [armedAtMillis] is 0 while not armed.
-	 */
-	fun resignPress(nowMillis: Long, armedAtMillis: Long): ResignPress {
-		val sinceArmed = nowMillis - armedAtMillis
-		return when {
-			sinceArmed < 0L || sinceArmed >= RESIGN_CONFIRM_MILLIS -> ResignPress.ARM
-			sinceArmed < RESIGN_MIN_GAP_MILLIS -> ResignPress.IGNORE
-			else -> ResignPress.CONFIRM
-		}
-	}
 
 	/** "1:05" for 65 000 ms; never negative. */
 	fun clock(millis: Long): String {

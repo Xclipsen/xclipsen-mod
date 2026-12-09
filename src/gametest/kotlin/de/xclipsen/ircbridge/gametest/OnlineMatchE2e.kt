@@ -5,8 +5,8 @@ import com.google.gson.JsonElement
 import com.google.gson.JsonObject
 import com.google.gson.JsonParser
 import com.mojang.blaze3d.platform.InputConstants
-import de.xclipsen.ircbridge.XclipsenChipButton
 import de.xclipsen.ircbridge.XclipsenIrcBridgeClient
+import de.xclipsen.ircbridge.XclipsenNebulaSubScreen
 import de.xclipsen.ircbridge.minigame.MinigameCatalog
 import de.xclipsen.ircbridge.minigame.client.BoardView
 import de.xclipsen.ircbridge.minigame.client.MatchSnapshot
@@ -19,8 +19,6 @@ import de.xclipsen.ircbridge.minigame.ui.MinigameInvitesScreen
 import net.fabricmc.fabric.api.client.command.v2.ClientCommands
 import net.fabricmc.fabric.api.client.command.v2.FabricClientCommandSource
 import net.minecraft.client.Minecraft
-import net.minecraft.client.gui.components.AbstractWidget
-import net.minecraft.client.gui.components.EditBox
 import net.minecraft.client.gui.screens.Screen
 import org.slf4j.LoggerFactory
 import java.lang.reflect.Field
@@ -42,7 +40,7 @@ import kotlin.random.Random
  * Registered only when `XCLIPSEN_E2E_BACKEND` is set, so normal screenshot runs never go online. The client is
  * linked with the real `/xclipsen link <code>` command against the dev backend (`devModeEnabled` +
  * `devBackendBaseUrl`, the existing config mechanism). Everything else goes through the real UI: the invites screen,
- * the hub's name and lobby code fields, board clicks (found by probing a hidden copy of the board), Rematch, Resign
+ * the hub's Online tab (name and lobby code fields), board clicks (found by probing a hidden copy of the board), Rematch, Resign
  * and Leave. After every game the bot's copy of the match must agree with the client's: revision, status, result
  * and, without hidden information, the whole view. Battleship checks instead that neither side ever sees the
  * other's unsunk ships, and that the fleets revealed at the end match.
@@ -154,7 +152,7 @@ private class OnlineScenario(private val driver: ScreenshotDriver, private val s
 		ensureLinked()
 		val player = driver.onClient { controller().player } ?: throw AssertionError("Online, but the controller has no player")
 		LOGGER.info("E2E: online as {} ({}, {})", player.name, player.id, player.kind)
-		revealInHub("nameField")
+		openOnlineTab()
 		settle()
 		driver.capture("online")
 	}
@@ -168,11 +166,11 @@ private class OnlineScenario(private val driver: ScreenshotDriver, private val s
 		awaitTrue("the web guest's invite to arrive", EVENT_MILLIS) { controller().hasIncomingInvite(inviteId) }
 		settle()
 		driver.capture("invite")
-		clickChip("Invites") { it.startsWith("Invites") }
+		clickFooter("Invites") { it.startsWith("Invites") }
 		awaitTrue("the invites screen to open", SCREEN_MILLIS) { it.gui.screen() is MinigameInvitesScreen }
 		settle()
 		driver.capture("invites")
-		clickChip("Accept")
+		clickFooter("Accept")
 
 		val start = awaitMatchScreen("tictactoe")
 		val opponent = start.opponent ?: throw AssertionError("The match has no opponent: $start")
@@ -188,7 +186,7 @@ private class OnlineScenario(private val driver: ScreenshotDriver, private val s
 		assertTicTacToeResult(agreed)
 
 		// Rematch from the footer; the bot votes as soon as it sees this player's vote.
-		clickChip("Rematch")
+		clickFooter("Rematch")
 		val round2 = awaitSnapshot("the rematch to start", EVENT_MILLIS) { it.round == 2 && it.status == MatchStatus.ACTIVE }
 		check(round2.matchId != agreed.matchId) { "The rematch must be a new match" }
 		check(round2.view.getAsJsonArray("marks") != agreed.view.getAsJsonArray("marks")) {
@@ -197,10 +195,10 @@ private class OnlineScenario(private val driver: ScreenshotDriver, private val s
 		settle()
 		driver.capture("rematch")
 
-		// Resign takes two presses: arm, then confirm after the minimum gap.
-		clickChip("Resign")
+		// Resign takes two presses: arm (the button then reads "Confirm?"), then confirm after the minimum gap.
+		clickFooter("Resign")
 		driver.waitMillis(RESIGN_GAP_MILLIS)
-		clickChip("Confirm?")
+		clickFooter("Resign")
 		val resigned = awaitSnapshot("the resignation to end round 2", EVENT_MILLIS) { it.round == 2 && it.finished }
 		val result = resigned.result ?: throw AssertionError("A resigned match has no result: $resigned")
 		check(result.reason == "resign" && result.winnerSeat == resigned.opponentSeat && !result.draw) { "Resigning must hand the win to the web guest: $result" }
@@ -215,12 +213,13 @@ private class OnlineScenario(private val driver: ScreenshotDriver, private val s
 		leaveOnlineMatch()
 
 		// This player challenges the web guest from the hub; the bot accepts and the match screen opens.
-		clickField("nameField")
+		openOnlineTab()
+		clickRow("Invite player")
 		driver.type(settings.botName)
 		driver.waitTicks(2)
 		settle()
 		driver.capture("invite-typed")
-		clickChip("Invite")
+		clickRow("Invite")
 		awaitMatchScreen("connectfour")
 		settle()
 		driver.capture("start")
@@ -239,12 +238,13 @@ private class OnlineScenario(private val driver: ScreenshotDriver, private val s
 
 		// The web guest opens a lobby; this player joins it with the code (typed in lower case on purpose).
 		val code = bot.createLobby("battleship").get("code").asString
-		clickField("codeField")
+		openOnlineTab()
+		clickRow("Join with code")
 		driver.type(code.lowercase(Locale.ROOT))
 		driver.waitTicks(2)
 		settle()
 		driver.capture("code-typed")
-		clickChip("Join")
+		clickRow("Join lobby")
 		val start = awaitMatchScreen("battleship")
 		check(start.view.get("phase").asString == "setup") { "Battleship must start with the fleet setup: ${start.view}" }
 
@@ -554,55 +554,47 @@ private class OnlineScenario(private val driver: ScreenshotDriver, private val s
 	// ── UI helpers ───────────────────────────────────────────────────────────
 
 	private fun leaveThroughUi() {
-		clickChip("Leave")
+		clickFooter("Leave")
 		awaitTrue("the hub after leaving the match", SCREEN_MILLIS) { it.gui.screen() is MinigameHubScreen }
 		awaitTrue("the match to be closed", SCREEN_MILLIS) { controller().onlineMatch == null }
 	}
 
-	/** Clicks the visible chip button labelled [label], scrolling the hub's details pane to it first. */
-	private fun clickChip(label: String, matches: (String) -> Boolean = { it == label }) {
-		val center = driver.onClient { client ->
-			val screen = client.gui.screen() ?: throw AssertionError("No screen is open")
-			val chip = screen.children().filterIsInstance<XclipsenChipButton>().firstOrNull { it.visible && it.active && matches(E2eReflect.call(it, "text") as String) }
-				?: throw AssertionError("No visible, active chip '$label' on ${screen.javaClass.simpleName}")
-			reveal(screen, chip)
-			Pair(chip.x + chip.width / 2.0, chip.y + chip.height / 2.0)
+	/** Clicks the shown, enabled footer button labelled [label] (or whose label [matches]). */
+	private fun clickFooter(label: String, matches: (String) -> Boolean = { it == label }) {
+		val box = subScreen { probe ->
+			if (!probe.footerEnabled(label, matches)) throw AssertionError("The footer button '$label' on ${probe.screen.javaClass.simpleName} is disabled")
+			probe.footerBox(label, matches)
 		}
-		driver.click(center.first, center.second)
+		driver.click(box.centerX, box.centerY)
 		driver.parkCursor()
 		driver.waitTicks(2)
 	}
 
-	/** Clicks into one of the hub's text fields (`nameField`, `codeField`) after scrolling it into view. */
-	private fun clickField(name: String) {
-		val center = driver.onClient { client ->
-			val hub = client.gui.screen() as? MinigameHubScreen ?: throw AssertionError("The hub is not open")
-			val field = hubField(hub, name)
-			if (!field.visible || E2eReflect.get(field, "isEditable") != true) throw AssertionError("The hub's $name is not usable (online play connected?)")
-			reveal(hub, field)
-			Pair(field.x + field.width / 2.0, field.y + field.height / 2.0)
+	/** Clicks the hub form's row labelled [label] (a button, or a text field to type into) after scrolling it into view. */
+	private fun clickRow(label: String) {
+		val box = subScreen { probe ->
+			if (probe.screen !is MinigameHubScreen) throw AssertionError("The hub is not open")
+			probe.panel().revealRow(label)
 		}
-		driver.click(center.first, center.second)
+		driver.click(box.centerX, box.centerY)
 		driver.waitTicks(2)
 	}
 
-	private fun revealInHub(name: String) {
-		driver.onClient { client ->
-			val hub = client.gui.screen() as? MinigameHubScreen ?: throw AssertionError("The hub is not open")
-			reveal(hub, hubField(hub, name))
+	/** Shows the hub form's Online tab (invites by name, lobby codes). */
+	private fun openOnlineTab() {
+		val box = subScreen { probe ->
+			if (probe.screen !is MinigameHubScreen) throw AssertionError("The hub is not open")
+			probe.panel().tabBox("Online")
 		}
+		driver.click(box.centerX, box.centerY)
+		driver.parkCursor()
 		driver.waitTicks(2)
 	}
 
-	private fun hubField(hub: MinigameHubScreen, name: String): EditBox =
-		E2eReflect.get(E2eReflect.get(hub, "details")!!, name) as EditBox
-
-	/** Scrolls the hub's details pane so [widget] is fully visible (clicks outside its viewport are ignored). */
-	private fun reveal(screen: Screen, widget: AbstractWidget) {
-		if (screen !is MinigameHubScreen) return
-		val area = E2eReflect.get(E2eReflect.get(screen, "details")!!, "area") ?: return
-		if (E2eReflect.call(area, "owns", widget) != true) return
-		if (E2eReflect.call(area, "reveal", widget, 4) == true) E2eReflect.call(screen, "layoutAll")
+	private fun <T> subScreen(block: (SubScreenProbe) -> T): T = driver.onClient { client ->
+		val screen = client.gui.screen() as? XclipsenNebulaSubScreen
+			?: throw AssertionError("Expected a Nebula sub-screen, found ${client.gui.screen()?.javaClass?.name}")
+		block(SubScreenProbe(screen))
 	}
 
 	private fun settle(millis: Long = SETTLE_MILLIS) {

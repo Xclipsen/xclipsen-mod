@@ -19,7 +19,7 @@ import kotlin.math.floor
 import kotlin.math.sqrt
 
 /**
- * Connect Four's [BoardView]: a blue rack of 7 × 6 holes with a drop lane above it. On your turn the column under the
+ * Connect Four's [BoardView]: an indigo rack of 7 × 6 holes with a drop lane above it. On your turn the column under the
  * cursor lights up, your disc hovers in the lane and a ghost shows where it would land. Discs fall with gravity and a
  * small bounce, the newest disc wears a halo, and a win dims every other disc while the winning ones light up along
  * their line. Keys: 1-7 drop into a column; arrows or A/D aim, then Enter, Space, Down or S drop.
@@ -348,18 +348,20 @@ class ConnectFourBoard : BoardView {
 	private fun haloWidth(): Float = (grid.cellSize * HALO_WIDTH_SHARE).coerceAtLeast(1f)
 
 	private companion object {
-		/** The classic blue rack, muted so it sits calmly in the monochrome window; its edge is a shade lighter. */
-		const val RACK = 0xFF1F3762.toInt()
-		const val RACK_EDGE = 0xFF2F4E85.toInt()
+		/** The classic rack in Purple Sky indigo, so the red and yellow discs glow on it; its edge is a shade lighter. */
+		const val RACK = 0xFF2A2060.toInt()
+		const val RACK_EDGE = 0xFF4A3B94.toInt()
 
-		/** Empty holes are near-black with a hint of the rack's blue, as if looking through the board. */
-		const val HOLE = 0xFF0A0F19.toInt()
+		/** Empty holes are night-black with a hint of the rack's indigo, as if looking through the board. */
+		const val HOLE = 0xFF0C0818.toInt()
 
 		/** Holes of the aimed column, a little lighter so the landing path reads at a glance. */
-		const val HOLE_LIT = 0xFF19263F.toInt()
-		const val COLUMN_LIGHT = BoardPainter.CELL_HOVER
-		const val WIN_HALO = XclipsenUiTokens.TEXT_WHITE
-		val LAST_MOVE_HALO = XclipsenMotion.fade(BoardPainter.MARKER, 0.75f)
+		const val HOLE_LIT = 0xFF1F1747.toInt()
+
+		/** The aimed column's glow on the rack: the accent's selected surface (follows the configured accent). */
+		val COLUMN_LIGHT: Int get() = BoardPainter.CELL_HOVER
+		const val WIN_HALO = XclipsenUiTokens.NEBULA_TEXT_PRIMARY
+		val LAST_MOVE_HALO: Int get() = XclipsenMotion.fade(BoardPainter.MARKER, 0.75f)
 
 		/** The darker face of each seat's disc. */
 		val FACES = intArrayOf(shade(ConnectFourGame.RED), shade(ConnectFourGame.YELLOW))

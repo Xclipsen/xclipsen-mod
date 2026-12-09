@@ -12,15 +12,15 @@ import net.minecraft.world.item.Items
 
 /** English draughts in the hub and the match screen. Seat 0 plays Red from the bottom, seat 1 White from the top. */
 object CheckersGame : VersusGameDefinition<CheckersState, CheckersAction> {
-	/** The classic red against white: they differ in hue and in brightness, so they stay apart for colour blindness too. */
-	const val RED = 0xFFD9503F.toInt()
+	/** Warm ruby against cool ivory: they differ in hue and in brightness, so they stay apart for colour blindness too. */
+	const val RED = 0xFFE04A5A.toInt()
 
-	/** Ivory rather than pure white, so White's pieces never read as the UI's light-grey accent. */
-	const val WHITE = 0xFFEDE5D3.toInt()
+	/** Ivory with a violet tint rather than pure white, so White's pieces sit in the Purple Sky light without glaring. */
+	const val WHITE = 0xFFF1EAF8.toInt()
 
 	/** Darker sides of the pieces that give them visible thickness on the board. */
-	const val RED_EDGE = 0xFF8C2A20.toInt()
-	const val WHITE_EDGE = 0xFF9E937C.toInt()
+	const val RED_EDGE = 0xFF8A2433.toInt()
+	const val WHITE_EDGE = 0xFF9A90B4.toInt()
 
 	/** Crowns in bright gold on Red and in deeper gold on White, so a king stands out on both. */
 	const val CROWN_ON_RED = 0xFFF6C945.toInt()

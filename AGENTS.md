@@ -21,23 +21,24 @@ These rules apply to the entire repository.
 - `./gradlew build` additionally runs the unit tests; like `jar`, it uploads the core build into `privat`.
 - Every successful `./gradlew jar` automatically signs the core JAR and uploads it into the `privat` release channel (task `uploadPrivateBuild`, finalizer of `jar`). The user has granted standing consent for this upload; it is how builds reach the user's game. On a machine without the release secrets, or offline, the task skips the upload with a note. `-PskipUpload` skips it on purpose.
 - Maintain target and dependency versions centrally in `gradle.properties` and do not duplicate them unnecessarily in the source code.
-- There is currently no automated test structure. Do not present a successful JAR build as an in-game test; mixins, rendering, screens, and runtime behavior must be checked manually as needed.
+- Unit tests live in `src/test` (pure logic, run by `./gradlew test` and `build`); headless client screenshots of screens run through `scripts/client-screenshots.sh` (`docs/testing.md`). Add tests for new parsing, rules, and state logic, and screenshot targets for new or changed screens. Neither replaces an in-game test: do not present a successful build or screenshot as one; mixins, rendering, Hypixel detection, and runtime behavior must be checked manually as needed.
+- How new features, settings, HUD elements, commands, and screens plug into the mod is described in `docs/developer-guide.md`. Keep it current when you change one of those integration points.
 
 ## Reference Mods
 
-- Local source checkouts of SkyHanni, NoammAddons, and Skyblocker are available under `/home/la/workspace/mods` for implementation reference.
+- Local source checkouts of SkyHanni, NoammAddons, and Skyblocker are available on `lab` under `/home/la/workspace/mods` for implementation reference. They do not exist on `ionos`.
 - Treat these repositories as read-only unless the user explicitly requests changes there. Adapt relevant concepts to this project's architecture and compliance rules instead of copying implementations blindly.
 
 ## Backend
 
-- The local mod backend is located at `/home/la/workspace/xclipsen-mod-backend` and is the authoritative local source for backend work.
-- Production backend access and the safe Docker Compose update procedure are documented in `/home/la/workspace/xclipsen-mod-backend/AGENTS.md`; follow those rules before any production inspection or deployment.
-- Make changes to the backend, backend endpoints, or its server-side behavior exclusively in `/home/la/workspace/xclipsen-mod-backend`; do not recreate them in this mod repository.
+- The local mod backend is located at `~/workspace/xclipsen-mod-backend` (`/home/la/workspace/…` on `lab`, `/root/workspace/…` on `ionos`) and is the authoritative local source for backend work.
+- Production backend access and the safe Docker Compose update procedure are documented in `~/workspace/xclipsen-mod-backend/AGENTS.md`; follow those rules before any production inspection or deployment.
+- Make changes to the backend, backend endpoints, or its server-side behavior exclusively in `~/workspace/xclipsen-mod-backend`; do not recreate them in this mod repository.
 - Always check changes to API paths, JSON fields, minigame events, sessions, or revision semantics on both sides of the contract and implement required backend adjustments in the backend repository.
 - Keep the mod feature backend and IRC/bot backend strictly separate. `ircServerBaseUrl` and `backendAuthToken` apply only to the IRC/bot bridge; never send the bearer token to the mod feature backend.
 - Do not commit or log tokens or other secrets, or include them in chat and error messages.
 - Validate and limit network inputs, remove control characters, URL-encode query parameters, and handle HTTP/JSON errors defensively.
-- Never perform blocking network calls on the Minecraft client thread. Use existing bounded executors and return UI, chat, and Minecraft access to the client thread via `Minecraft.getInstance().execute { ... }`.
+- Never perform blocking network calls on the Minecraft client thread. Run them on the feature's own executor; new executors use a named daemon thread with a bounded queue (see `docs/developer-guide.md`). Return UI, chat, and Minecraft access to the client thread via `Minecraft.getInstance().execute { ... }`.
 - Appropriately terminate or reset executors, schedulers, and network sessions on client stop, disconnect, and world change.
 
 ## Code Style
@@ -73,13 +74,21 @@ These rules apply to the entire repository.
 - Implement recurring UI components such as panels, alerts, toggles, sliders, dropdowns, search fields, and text-field borders through shared renderers or widgets. Do not create a copy of an existing renderer; parameterize or extend the shared component.
 - Interactive controls must have consistent normal, hover, active/selected, disabled, and keyboard-focus states. Disabled controls must not accept input and must be visibly dimmed.
 - Prefer native Minecraft widgets or shared focusable widget abstractions. Do not represent focus exclusively through hover.
-- A new configurable module is considered integrated only when all applicable locations have been maintained together: config default, `copy()`, normalization, working copy, `ConfigSection`, category, toggle/enabled mapping, settings renderer, click handling, bounds, searchable description, runtime lifecycle, and HUD registration where applicable.
-- Assign new modules to exactly one existing category: `MODULES`, `MISC`, `DUNGEON`, `GALATEA`, `SAFARI`, or `SYSTEM`. A new category requires a deliberate UI decision beforehand.
+- A new configurable module is considered integrated only when all applicable locations have been maintained together: config default, `copy()`, normalization, working copy, `ConfigSection`, category, toggle/enabled mapping, its settings declaration, searchable description, runtime lifecycle, and HUD registration where applicable.
+- Declare module settings only through the declarative settings model, in the module's category file under `settings/` (for example `settings/MiningSettings.kt`). Do not add per-module draw, bounds, or click code to the ClickGUI; add a new setting kind to the shared model when an existing one does not fit.
+- Assign new modules to exactly one existing category. Islands group: `MINING`, `GARDEN`, `GALATEA`, `SAFARI`, `DUNGEON`. General group: `SKYBLOCK`, `VISUALS`, `CONTROLS`, `SOCIAL`, `SYSTEM`. A new category requires a deliberate UI decision beforehand.
+- Use the Nebula tokens in `XclipsenUiTokens` and derive accent colors through `accentPalette(...)` from the configured `uiAccentColor`; do not hard-code the accent.
+- Do not use emojis or Unicode symbols as icons. Use the pixel icons in `XclipsenIcons` or plain text.
 - Every module requires a unique label and a searchable description. Interactions such as toggling and opening settings must remain visually understandable.
-- Right-click settings may contain only genuinely changeable options such as toggles, sliders, selection fields, colors, or sounds. Do not display status-only, scope, type, or description cards in settings panels.
-- If a module has no configurable options, it must not have a right-click action or an empty or purely informational settings panel.
+- Module settings (the ClickGUI detail column) may contain only genuinely changeable options such as toggles, sliders, selection fields, colors, or sounds. Do not display status-only, scope, type, or description cards in settings panels.
+- If a module has no configurable options, it must not have an empty or purely informational settings panel; a click on its card only toggles it.
 - Constrain settings panels, popups, and overlays to the current screen size, keep them within the window, and make larger content scissored and scrollable. All controls must remain accessible even in small windows.
 - Sub-screens receive their parent explicitly and return consistently on Back, Close, or Escape. Purely local screens must not trigger unintended server packets or server-side container actions.
+- Every mod screen except HUD rendering builds on `XclipsenNebulaSubScreen`: shared chrome, `Category › Module` breadcrumb, back arrow, and footer action bar. Back, Done, and Escape return to the ClickGUI with the owning module selected, also when the screen was opened by a command; Escape closes an open popup first.
+- Sub-screen forms use the declarative settings kinds (`settingsForm { }`, drawn by `XclipsenSettingsPanel`); extend the model generically instead of drawing form rows by hand.
+- Lists use `XclipsenNebulaList` with the shared rows, search, and scrolling.
+- Destructive actions use the two-step confirm (a `DESTRUCTIVE` `FooterAction` or a `ButtonSetting` with a confirm label).
+- Do not create screen-local copies of chrome, buttons, tabs, list rows, or popups; extend the shared pieces.
 - Do not improvise new animations and timed UI states locally within a feature using custom time- or tick-based interpolation. Either preserve the existing immediate state change or use shared duration, delta, and easing helpers.
 
 ## Colors and Sounds
@@ -106,7 +115,7 @@ These rules apply to the entire repository.
 - For every feature with status or detection logic, provide a suitable diagnostic command under `/xclipsen dev <feature> status`, for example `/xclipsen dev pickaxecd status`.
 - Register new subcommands with the Fabric Client Command API and Brigadier on the existing `xclipsen` command tree. Do not manually parse new command namespaces through `ClientSendMessageEvents.ALLOW_COMMAND`.
 - Use appropriate Brigadier argument types with explicit bounds. Offer limited values as literals or with suggestions, and additionally validate player, ID, and code arguments semantically.
-- Do not perform synchronous HTTP calls, long file access, sleeps, or extensive processing on the client thread in command handlers. Perform background work through bounded executors and return Minecraft, UI, and chat access to the client thread.
+- Do not perform synchronous HTTP calls, long file access, sleeps, or extensive processing on the client thread in command handlers. Perform background work through the feature's executor and return Minecraft, UI, and chat access to the client thread.
 - Validate and length-limit command inputs before file, network, or server use, and encode them when used in URLs. Do not output secrets, sensitive response bodies, or stack traces in chat.
 - Check feature, connection, and dev gates before backend calls, configuration changes, or other side effects. A `dev` namespace alone does not constitute authorization.
 - Clearly name destructive or irreversible subcommands and warn beforehand. Require explicit confirmation or a `confirm` subcommand when substantial data loss is possible.

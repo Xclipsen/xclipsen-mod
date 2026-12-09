@@ -163,21 +163,14 @@ class BridgeConfig {
 	/** Learned Hideonleaf spawn points as "x,y,z", shared by every account. */
 	@JvmField var hideonleafSpawnPoints: MutableList<String> = mutableListOf()
 	@JvmField var shardTrackerEnabled: Boolean = true
-	@JvmField var purpleTerracottaHighlightModuleEnabled: Boolean = false
 	@JvmField var foragingCleanupModuleEnabled: Boolean = false
 	@JvmField var foragingHideCampfireSmoke: Boolean = true
 	@JvmField var foragingHideTreeBlocks: Boolean = true
-	@JvmField var purpleTerracottaHighlightColorHex: String = "#B06CFF"
 	@JvmField var floorDropEspModuleEnabled: Boolean = true
 	@JvmField var floorDropEspTracerEnabled: Boolean = true
 	@JvmField var duplicoEspModuleEnabled: Boolean = false
 	@JvmField var hideyhoEspModuleEnabled: Boolean = false
 	@JvmField var safariEspMode: Int = SafariEspMode.BOX_TRACER
-	@JvmField var wormholeFinderModuleEnabled: Boolean = false
-	@JvmField var wormholeDepartureAlertEnabled: Boolean = true
-	@JvmField var wormholeDepartureAlertSoundId: String = "minecraft:entity.enderman.teleport"
-	@JvmField var wormholeDepartureAlertSoundVolume: Float = 2.0f
-	@JvmField var wormholeDepartureAlertSoundPitch: Float = 0.7f
 	@JvmField var autoSprintModuleEnabled: Boolean = false
 	@JvmField var autoSprintDisableWhenFullySubmerged: Boolean = true
 	@JvmField var timeChangerEnabled: Boolean = false
@@ -417,6 +410,12 @@ class BridgeConfig {
 	@JvmField var minigameInviteToasts: Boolean = true
 	@JvmField var minigameSounds: Boolean = true
 	@JvmField var minigameProgress: MinigameProgress = MinigameProgress()
+	/** Interface module: the Nebula UI accent, canonical uppercase `#RRGGBB`. */
+	@JvmField var uiAccentColor: String = XclipsenUiTokens.DEFAULT_ACCENT_HEX
+	@JvmField var uiAnimationsEnabled: Boolean = true
+	/** The ClickGUI category ([ConfigCategory] name) and module the screen reopens at; empty for the default. */
+	@JvmField var uiLastCategory: String = ""
+	@JvmField var uiLastSection: String = ""
 	@JvmField var hudElements: MutableMap<String, HudElementPlacement> = mutableMapOf()
 
 	fun copy(): BridgeConfig = BridgeConfig().also {
@@ -505,21 +504,14 @@ class BridgeConfig {
 		it.hideonleafMacroProfitSellOffer = hideonleafMacroProfitSellOffer
 		it.hideonleafSpawnPoints = hideonleafSpawnPoints.toMutableList()
 		it.shardTrackerEnabled = shardTrackerEnabled
-		it.purpleTerracottaHighlightModuleEnabled = purpleTerracottaHighlightModuleEnabled
 		it.foragingCleanupModuleEnabled = foragingCleanupModuleEnabled
 		it.foragingHideCampfireSmoke = foragingHideCampfireSmoke
 		it.foragingHideTreeBlocks = foragingHideTreeBlocks
-		it.purpleTerracottaHighlightColorHex = purpleTerracottaHighlightColorHex
 		it.floorDropEspModuleEnabled = floorDropEspModuleEnabled
 		it.floorDropEspTracerEnabled = floorDropEspTracerEnabled
 		it.duplicoEspModuleEnabled = duplicoEspModuleEnabled
 		it.hideyhoEspModuleEnabled = hideyhoEspModuleEnabled
 		it.safariEspMode = safariEspMode
-		it.wormholeFinderModuleEnabled = wormholeFinderModuleEnabled
-		it.wormholeDepartureAlertEnabled = wormholeDepartureAlertEnabled
-		it.wormholeDepartureAlertSoundId = wormholeDepartureAlertSoundId
-		it.wormholeDepartureAlertSoundVolume = wormholeDepartureAlertSoundVolume
-		it.wormholeDepartureAlertSoundPitch = wormholeDepartureAlertSoundPitch
 		it.autoSprintModuleEnabled = autoSprintModuleEnabled
 		it.autoSprintDisableWhenFullySubmerged = autoSprintDisableWhenFullySubmerged
 		it.timeChangerEnabled = timeChangerEnabled
@@ -748,6 +740,10 @@ class BridgeConfig {
 		it.minigameInviteToasts = minigameInviteToasts
 		it.minigameSounds = minigameSounds
 		it.minigameProgress = minigameProgress.copy()
+		it.uiAccentColor = uiAccentColor
+		it.uiAnimationsEnabled = uiAnimationsEnabled
+		it.uiLastCategory = uiLastCategory
+		it.uiLastSection = uiLastSection
 		it.hudElements = hudElements.mapValues { entry -> entry.value.copy() }.toMutableMap()
 	}
 }

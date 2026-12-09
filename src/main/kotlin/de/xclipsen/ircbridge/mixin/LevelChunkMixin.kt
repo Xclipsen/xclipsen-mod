@@ -4,7 +4,6 @@ import de.xclipsen.ircbridge.CommissionsFeature
 import de.xclipsen.ircbridge.CustomEspFeature
 import de.xclipsen.ircbridge.MiningSpreadFeature
 import de.xclipsen.ircbridge.PickobulusLearning
-import de.xclipsen.ircbridge.PurpleTerracottaHighlightFeature
 import de.xclipsen.ircbridge.automation.travel.WorldSnapshot
 import net.minecraft.core.BlockPos
 import net.minecraft.world.level.block.state.BlockState
@@ -27,7 +26,6 @@ abstract class LevelChunkMixin {
 		if (!((this as Any) as LevelChunk).level.isClientSide) return
 		val oldState = cir.returnValue ?: return
 		CustomEspFeature.onBlockStateChanged(pos, oldState, newState)
-		PurpleTerracottaHighlightFeature.onBlockStateChanged(pos, oldState, newState)
 		MiningSpreadFeature.onBlockStateChanged(pos, oldState, newState)
 		PickobulusLearning.onBlockStateChanged(pos, oldState, newState)
 		CommissionsFeature.onBlockStateChanged(pos, oldState, newState)

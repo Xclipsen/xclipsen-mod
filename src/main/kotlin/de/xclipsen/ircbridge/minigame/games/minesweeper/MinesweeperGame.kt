@@ -20,23 +20,23 @@ object MinesweeperGame : SoloGameDefinition {
 	/** The cross over a flag that sat on a safe cell after a loss; brighter than the flag so it reads on top of it. */
 	const val WRONG_FLAG_COLOR = 0xFFFF6B5E.toInt()
 
-	/** Mines are light so they stand out on the near-black open cells and on the red explosion. */
-	const val MINE_COLOR = XclipsenUiTokens.TEXT_PRIMARY
+	/** Mines use the light Nebula text colour, so they stand out on the dark open cells and on the red explosion. */
+	const val MINE_COLOR = XclipsenUiTokens.NEBULA_TEXT_PRIMARY
 
 	/**
 	 * Colours of the numbers 1-8: the classic Minesweeper hues (blue, green, red, navy, maroon, teal, black, grey),
 	 * brightened for the dark board so every number keeps its familiar colour and stays readable.
 	 */
 	private val NUMBER_COLORS = intArrayOf(
-		XclipsenUiTokens.TEXT_PRIMARY,
+		XclipsenUiTokens.NEBULA_TEXT_PRIMARY,
 		0xFF6FAEFF.toInt(),
 		0xFF79D279.toInt(),
 		0xFFFF7468.toInt(),
 		0xFFA98CFF.toInt(),
 		0xFFF0A24E.toInt(),
 		0xFF4FD1C5.toInt(),
-		XclipsenUiTokens.TEXT_PRIMARY,
-		XclipsenUiTokens.TEXT_MUTED,
+		XclipsenUiTokens.NEBULA_TEXT_PRIMARY,
+		XclipsenUiTokens.NEBULA_TEXT_MUTED,
 	)
 
 	const val ID = "minesweeper"

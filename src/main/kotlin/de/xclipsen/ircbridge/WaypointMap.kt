@@ -1,5 +1,6 @@
 package de.xclipsen.ircbridge
 
+import com.mojang.blaze3d.platform.InputConstants
 import com.mojang.blaze3d.platform.NativeImage
 import net.minecraft.client.Minecraft
 import net.minecraft.client.gui.Font
@@ -271,7 +272,9 @@ internal object WaypointMapTerrain {
  * Interactive top-down map of the waypoint groups of one island: terrain (when the island is the one you are on),
  * route lines, numbered points, your position and heading. Click selects, double-click edits, dragging the selected
  * point moves it on X/Z, any other drag pans, the wheel zooms around the cursor and right-click opens the host's menus.
- * In order-pick mode, clicking the points of one group in turn numbers them; right-click takes the last one back.
+ * In order-pick mode, clicking the points of one group in turn numbers them; right-click takes the last one back, and
+ * Finish and Cancel buttons sit in the map's top-right corner. It is drawn as the Waypoints screen's detail canvas in
+ * the Nebula tokens: the accent colours the active route, the rest stays neutral.
  */
 internal class WaypointMapView(private val host: Host) {
 	interface Host {
@@ -292,8 +295,12 @@ internal class WaypointMapView(private val host: Host) {
 
 		/** The waypoint the etherwarp keybind would warp to next in that group's live route (it skips missing blocks), or null. */
 		fun nextEtherwarpIndex(groupIndex: Int): Int?
-		/** Order-pick mode: every point of the group has been clicked. */
+		/** Order-pick mode: every point of the group has been clicked, or Finish was pressed. */
 		fun onOrderPickComplete()
+		/** Order-pick mode: Cancel was pressed. */
+		fun onOrderPickCancel()
+		/** Order-pick mode: a point was picked or taken back. */
+		fun onOrderPickChanged()
 		/** Opens a list to choose one of several stacked points. */
 		fun openChooser(items: List<XclipsenContextMenu.Entry>, mouseX: Int, mouseY: Int)
 	}
@@ -315,6 +322,19 @@ internal class WaypointMapView(private val host: Host) {
 	private var lastWheelZoomMs = 0L
 	private var lastClickHit: Hit? = null
 	private val rgbCache = HashMap<String, Int>()
+	// The hover tooltip and the cursor coordinates, formatted only when what they show changes.
+	private var tooltipKey = Long.MIN_VALUE
+	private var tooltipState = 0L
+	private val tooltipLines = ArrayList<String>()
+	private var cursorBlockX = Int.MIN_VALUE
+	private var cursorBlockZ = Int.MIN_VALUE
+	private var cursorText = ""
+	// Order-pick overlay buttons (top-right of the map), laid out per draw.
+	private var finishLeft = 0
+	private var cancelLeft = 0
+	private var overlayTop = 0
+	private var finishWidth = 0
+	private var cancelWidth = 0
 	/** Group whose order is being picked by clicking its points, or -1. */
 	var orderGroupIndex = -1
 		private set
@@ -352,6 +372,7 @@ internal class WaypointMapView(private val host: Host) {
 	fun undoOrderPick(): Boolean {
 		if (orderPicked.isEmpty()) return false
 		orderPosition.remove(orderPicked.removeAt(orderPicked.lastIndex))
+		host.onOrderPickChanged()
 		return true
 	}
 
@@ -385,7 +406,7 @@ internal class WaypointMapView(private val host: Host) {
 		scale = (min(width, height) / span).coerceIn(MIN_SCALE, MAX_SCALE)
 	}
 
-	fun draw(context: GuiGraphicsExtractor, font: Font, area: XclipsenPickerBounds, mouseX: Int, mouseY: Int) {
+	fun draw(context: GuiGraphicsExtractor, font: Font, area: XclipsenPickerBounds, accent: XclipsenAccentPalette, mouseX: Int, mouseY: Int) {
 		bounds = area
 		if (!initialized && area.right > area.left) {
 			initialized = true
@@ -395,8 +416,11 @@ internal class WaypointMapView(private val host: Host) {
 		val top = area.top
 		val right = area.right
 		val bottom = area.bottom
-		context.fill(left, top, right, bottom, MAP_BACKGROUND)
-		context.enableScissor(left, top, right, bottom)
+		// The active route takes the accent; inactive routes and loop steps stay neutral.
+		val routeActive = (ROUTE_ACTIVE_ALPHA shl 24) or (accent.hover and RGB_MASK)
+		val routeLoopActive = (ROUTE_LOOP_ACTIVE_ALPHA shl 24) or (accent.hover and RGB_MASK)
+		XclipsenShapes.roundedRect(context, left, top, right, bottom, XclipsenUiTokens.RADIUS_CARD, XclipsenUiTokens.NEBULA_INPUT)
+		context.enableScissor(left + 1, top + 1, right - 1, bottom - 1)
 		val minX = centerX - (right - left) / 2.0 / scale
 		val minZ = centerZ - (bottom - top) / 2.0 / scale
 		val maxX = minX + (right - left) / scale
@@ -428,7 +452,7 @@ internal class WaypointMapView(private val host: Host) {
 					context,
 					screenX(from.x + 0.5, minX), screenY(from.z + 0.5, minZ),
 					screenX(to.x + 0.5, minX), screenY(to.z + 0.5, minZ),
-					ROUTE_ACTIVE, MAX_LINE_DOTS,
+					routeActive, MAX_LINE_DOTS,
 				)
 			}
 		}
@@ -436,7 +460,7 @@ internal class WaypointMapView(private val host: Host) {
 			if (!group.ordered || group.waypoints.size < 2) continue
 			if (isPickingOrder && groupIndex == orderGroupIndex) continue
 			val active = groupIndex == selectedGroup && !isPickingOrder
-			val color = if (active) ROUTE_ACTIVE else ROUTE_INACTIVE
+			val color = if (active) routeActive else ROUTE_INACTIVE
 			// A hop between two etherwarp points is one warp of a chain: drawn denser and in the etherwarp color.
 			fun segmentColor(base: Int, from: XclipsenWaypoint, to: XclipsenWaypoint): Int =
 				if (from.etherwarpChain && to.etherwarp) (base and ALPHA_MASK) or (etherwarpRgb and 0xFFFFFF) else base
@@ -469,7 +493,7 @@ internal class WaypointMapView(private val host: Host) {
 					context,
 					screenX(pointX(groupIndex, previous, from), minX), screenY(pointZ(groupIndex, previous, from), minZ),
 					screenX(pointX(groupIndex, first, to), minX), screenY(pointZ(groupIndex, first, to), minZ),
-					segmentColor(if (active) ROUTE_LOOP_ACTIVE else ROUTE_LOOP_INACTIVE, from, to), budget, spacing(from, to),
+					segmentColor(if (active) routeLoopActive else ROUTE_LOOP_INACTIVE, from, to), budget, spacing(from, to),
 				)
 				if (active) activeDots += drawn else otherDots += drawn
 			}
@@ -517,12 +541,12 @@ internal class WaypointMapView(private val host: Host) {
 				if (index == nextEtherwarp && progress != index) {
 					context.outline(x - size - 3, y - size - 3, size * 2 + 6, size * 2 + 6, (0xFF shl 24) or (etherwarpRgb and 0xFFFFFF))
 				}
-				if (selected) context.outline(x - size - 2, y - size - 2, size * 2 + 4, size * 2 + 4, XclipsenUiTokens.TEXT_WHITE)
+				if (selected) context.outline(x - size - 2, y - size - 2, size * 2 + 4, size * 2 + 4, XclipsenUiTokens.NEBULA_TEXT_PRIMARY)
 				if (group.ordered && progress == index) context.outline(x - size - 3, y - size - 3, size * 2 + 6, size * 2 + 6, CURRENT_MARKER)
 				if (picking) {
 					if (pickedAt != null) context.text(font, (pickedAt + 1).toString(), x + size + 2, y - font.lineHeight / 2, CURRENT_MARKER, true)
 				} else if (group.ordered && !isPickingOrder && (active || scale >= LABEL_SCALE)) {
-					context.text(font, (index + 1).toString(), x + size + 2, y - font.lineHeight / 2, (alpha shl 24) or 0xFFFFFF, true)
+					context.text(font, (index + 1).toString(), x + size + 2, y - font.lineHeight / 2, (alpha shl 24) or (XclipsenUiTokens.NEBULA_TEXT_PRIMARY and RGB_MASK), true)
 				}
 				if (isPickingOrder && (!picking || pickedAt != null)) continue
 				// A collapsed stack is reached through its centre (fan out or list), not its topmost point.
@@ -538,52 +562,118 @@ internal class WaypointMapView(private val host: Host) {
 		drawStackBadges(context, font, minX, minZ)
 		if (terrain) drawPlayer(context, minX, minZ)
 		context.disableScissor()
+		XclipsenShapes.roundedFrame(context, left, top, right, bottom, XclipsenUiTokens.RADIUS_CARD, XclipsenUiTokens.NEBULA_BORDER)
 
-		val caption = "${blockText(minX + (mouseX - left) / scale)}, ${blockText(minZ + (mouseY - top) / scale)}"
-		if (area.contains(mouseX, mouseY)) {
-			context.text(font, caption, left + 4, bottom - font.lineHeight - 3, XclipsenUiTokens.TEXT_MUTED, true)
+		val inside = area.contains(mouseX, mouseY)
+		if (inside) {
+			val blockX = floor(minX + (mouseX - left) / scale).toInt()
+			val blockZ = floor(minZ + (mouseY - top) / scale).toInt()
+			if (blockX != cursorBlockX || blockZ != cursorBlockZ) {
+				cursorBlockX = blockX
+				cursorBlockZ = blockZ
+				cursorText = "$blockX, $blockZ"
+			}
+			context.text(font, cursorText, left + 5, bottom - font.lineHeight - 4, XclipsenUiTokens.NEBULA_TEXT_MUTED, true)
 		}
 		if (!terrain) {
-			val note = if (level == null) "No world loaded" else "Terrain shows on the island you are on"
-			context.text(font, note, left + 4, top + 4, XclipsenUiTokens.TEXT_DISABLED, true)
+			// Bottom right, clear of the grid labels along the top and left edges and of the cursor coordinates.
+			val note = if (level == null) NO_WORLD_NOTE else OTHER_ISLAND_NOTE
+			context.text(font, note, right - 5 - font.width(note), bottom - font.lineHeight - 4, XclipsenUiTokens.NEBULA_TEXT_DISABLED, false)
 		}
+		val overlayHovered = drawOrderButtons(context, font, accent, area, mouseX, mouseY)
 		val hit = hovered
-		val hoveredStack = if (hit == null && !draggingPoint && area.contains(mouseX, mouseY)) stackAt(mouseX.toDouble(), mouseY.toDouble()) else null
+		val hoveredStack = if (hit == null && !draggingPoint && inside && !overlayHovered) stackAt(mouseX.toDouble(), mouseY.toDouble()) else null
 		if (hoveredStack != null) {
-			val members = stacks[hoveredStack].orEmpty()
-			val lines = ArrayList<String>()
-			lines += "${members.size} waypoints at ${columnX(hoveredStack)}, ${columnZ(hoveredStack)}"
-			for (member in members.take(MAX_TOOLTIP_MEMBERS)) {
-				val group = groups.firstOrNull { it.first == member.groupIndex }?.second ?: continue
-				val waypoint = group.waypoints.getOrNull(member.waypointIndex) ?: continue
-				lines += memberLabel(group, member.waypointIndex, waypoint, groups.size > 1)
+			if (refreshTooltip(hoveredStack, 1)) {
+				val members = stacks[hoveredStack].orEmpty()
+				tooltipLines += "${members.size} waypoints at ${columnX(hoveredStack)}, ${columnZ(hoveredStack)}"
+				for (member in members.take(MAX_TOOLTIP_MEMBERS)) {
+					val group = groups.firstOrNull { it.first == member.groupIndex }?.second ?: continue
+					val waypoint = group.waypoints.getOrNull(member.waypointIndex) ?: continue
+					tooltipLines += memberLabel(group, member.waypointIndex, waypoint, groups.size > 1)
+				}
+				if (members.size > MAX_TOOLTIP_MEMBERS) tooltipLines += "... ${members.size - MAX_TOOLTIP_MEMBERS} more"
+				tooltipLines += "Click for a list · hover the fan to pick one"
 			}
-			if (members.size > MAX_TOOLTIP_MEMBERS) lines += "… ${members.size - MAX_TOOLTIP_MEMBERS} more"
-			lines += "Click for a list · hover the fan to pick one"
-			drawTooltip(context, font, lines, mouseX, mouseY, area, fanBounds(minX, minZ))
+			drawTooltip(context, font, tooltipLines, mouseX, mouseY, area, fanBounds(minX, minZ))
 		}
-		if (hit != null && !draggingPoint && area.contains(mouseX, mouseY)) {
+		if (hit != null && !draggingPoint && inside && !overlayHovered) {
 			val group = groups.firstOrNull { it.first == hit.groupIndex }?.second
 			val waypoint = group?.waypoints?.getOrNull(hit.waypointIndex)
 			if (group != null && waypoint != null) {
-				val number = if (group.ordered && !isPickingOrder) "#${hit.waypointIndex + 1} " else ""
-				val label = "$number${waypoint.name.ifEmpty { "(unnamed)" }}${when { waypoint.etherwarpChain -> " · Etherwarp chain"; waypoint.etherwarp -> " · Etherwarp"; else -> "" }}"
-				val lines = arrayListOf(label, "${waypoint.x}, ${waypoint.y}, ${waypoint.z} · ${group.name}")
-				if (!isPickingOrder) {
-					chainLabel(group, hit.waypointIndex)?.let(lines::add)
-					val progress = if (group.ordered) host.routeProgress(hit.groupIndex) else null
-					if (progress != null && progress != hit.waypointIndex && host.nextEtherwarpIndex(hit.groupIndex) == hit.waypointIndex) {
-						lines += "Next etherwarp (keybind)"
+				if (refreshTooltip(pointKey(hit.groupIndex, hit.waypointIndex), 2)) {
+					val number = if (group.ordered && !isPickingOrder) "#${hit.waypointIndex + 1} " else ""
+					val kind = when {
+						waypoint.etherwarpChain -> " · Etherwarp chain"
+						waypoint.etherwarp -> " · Etherwarp"
+						else -> ""
+					}
+					tooltipLines += "$number${waypoint.name.ifEmpty { "(unnamed)" }}$kind"
+					tooltipLines += "${waypoint.x}, ${waypoint.y}, ${waypoint.z} · ${group.name}"
+					if (!isPickingOrder) {
+						chainLabel(group, hit.waypointIndex)?.let(tooltipLines::add)
+						val progress = if (group.ordered) host.routeProgress(hit.groupIndex) else null
+						if (progress != null && progress != hit.waypointIndex && host.nextEtherwarpIndex(hit.groupIndex) == hit.waypointIndex) {
+							tooltipLines += "Next etherwarp (keybind)"
+						}
+					}
+					tooltipLines += when {
+						isPickingOrder -> "Click to make it #${orderPicked.size + 1}"
+						hit.groupIndex == selectedGroup && hit.waypointIndex == selectedWaypoint -> "Drag to move · double-click to edit"
+						else -> "Click to select · double-click to edit"
 					}
 				}
-				when {
-					isPickingOrder -> lines += "Click to make it #${orderPicked.size + 1}"
-					hit.groupIndex == selectedGroup && hit.waypointIndex == selectedWaypoint -> lines += "Drag to move · double-click to edit"
-					else -> lines += "Click to select · double-click to edit"
-				}
-				drawTooltip(context, font, lines, mouseX, mouseY, area, fanBounds(minX, minZ))
+				drawTooltip(context, font, tooltipLines, mouseX, mouseY, area, fanBounds(minX, minZ))
 			}
 		}
+	}
+
+	/**
+	 * True when the tooltip lines must be built again for [key] of [kind]: the hovered thing, the selection, the pick
+	 * count or a point changed. Clears the lines then.
+	 */
+	private fun refreshTooltip(key: Long, kind: Int): Boolean {
+		val state = ((stackSignature * 31 + host.selectedGroupIndex()) * 31 + host.selectedWaypointIndex()) * 31 + orderPicked.size * 4 + kind
+		if (key == tooltipKey && state == tooltipState && tooltipLines.isNotEmpty()) return false
+		tooltipKey = key
+		tooltipState = state
+		tooltipLines.clear()
+		return true
+	}
+
+	/** Finish and Cancel in the top-right corner while an order is picked; true when the pointer is on one of them. */
+	private fun drawOrderButtons(context: GuiGraphicsExtractor, font: Font, accent: XclipsenAccentPalette, area: XclipsenPickerBounds, mouseX: Int, mouseY: Int): Boolean {
+		if (!isPickingOrder) return false
+		if (finishWidth == 0) {
+			finishWidth = XclipsenNebulaChrome.buttonWidth(font, FINISH_LABEL, null)
+			cancelWidth = XclipsenNebulaChrome.buttonWidth(font, CANCEL_LABEL, null)
+		}
+		overlayTop = area.top + OVERLAY_INSET
+		cancelLeft = area.right - OVERLAY_INSET - cancelWidth
+		finishLeft = cancelLeft - XclipsenNebulaChrome.BUTTON_GAP - finishWidth
+		val bottom = overlayTop + XclipsenNebulaChrome.BUTTON_HEIGHT
+		val onCancel = mouseY in overlayTop until bottom && mouseX in cancelLeft until cancelLeft + cancelWidth
+		val onFinish = mouseY in overlayTop until bottom && mouseX in finishLeft until finishLeft + finishWidth
+		XclipsenNebulaChrome.drawButton(
+			context, font, finishLeft, overlayTop, finishLeft + finishWidth, bottom, FINISH_LABEL, null, XclipsenNebulaChrome.ButtonStyle.PRIMARY,
+			if (onFinish) 1f else 0f, true, false, accent,
+		)
+		XclipsenNebulaChrome.drawButton(
+			context, font, cancelLeft, overlayTop, cancelLeft + cancelWidth, bottom, CANCEL_LABEL, null, XclipsenNebulaChrome.ButtonStyle.SECONDARY,
+			if (onCancel) 1f else 0f, true, false, accent,
+		)
+		return onCancel || onFinish
+	}
+
+	/** A click on the order-pick buttons; false when the click was elsewhere. */
+	private fun clickOrderButtons(mouseX: Int, mouseY: Int): Boolean {
+		if (!isPickingOrder || finishWidth == 0 || mouseY !in overlayTop until overlayTop + XclipsenNebulaChrome.BUTTON_HEIGHT) return false
+		when (mouseX) {
+			in finishLeft until finishLeft + finishWidth -> host.onOrderPickComplete()
+			in cancelLeft until cancelLeft + cancelWidth -> host.onOrderPickCancel()
+			else -> return false
+		}
+		return true
 	}
 
 	/** Drops a press, pan or point drag in progress, for example when a menu opens over the map. */
@@ -595,6 +685,7 @@ internal class WaypointMapView(private val host: Host) {
 
 	fun mouseClicked(mouseX: Double, mouseY: Double, button: Int, doubled: Boolean): Boolean {
 		if (!bounds.contains(mouseX.toInt(), mouseY.toInt())) return false
+		if (button == LEFT_BUTTON && clickOrderButtons(mouseX.toInt(), mouseY.toInt())) return true
 		if (isPickingOrder) return pickClick(mouseX, mouseY, button)
 		val hit = hitAt(mouseX, mouseY)
 		// Minecraft's double-click flag ignores where the first click landed; require the same point.
@@ -676,6 +767,7 @@ internal class WaypointMapView(private val host: Host) {
 		if (orderPosition.containsKey(waypoint)) return
 		orderPosition[waypoint] = orderPicked.size
 		orderPicked += waypoint
+		host.onOrderPickChanged()
 		if (orderPicked.size >= group.waypoints.size) host.onOrderPickComplete()
 	}
 
@@ -699,7 +791,7 @@ internal class WaypointMapView(private val host: Host) {
 
 	private fun memberLabel(group: XclipsenWaypointGroup, index: Int, waypoint: XclipsenWaypoint, withGroup: Boolean): String {
 		val number = if (group.ordered && !isPickingOrder) "#${index + 1} " else ""
-		val picked = if (isPickingOrder) orderPosition[waypoint]?.let { "→ #${it + 1} " }.orEmpty() else ""
+		val picked = if (isPickingOrder) orderPosition[waypoint]?.let { "as #${it + 1} " }.orEmpty() else ""
 		val name = waypoint.name.ifEmpty { "(unnamed)" }
 		return "$picked$number$name · Y ${waypoint.y}${if (withGroup) " · ${group.name}" else ""}"
 	}
@@ -778,8 +870,9 @@ internal class WaypointMapView(private val host: Host) {
 			val x = screenX(columnX(column) + 0.5, minX).roundToInt()
 			val y = screenY(columnZ(column) + 0.5, minZ).roundToInt()
 			if (x < bounds.left - 16 || x > bounds.right + 16 || y < bounds.top - 16 || y > bounds.bottom + 16) continue
-			if (column == expandedColumn) context.outline(x - 3, y - 3, 6, 6, XclipsenUiTokens.TEXT_WHITE)
-			context.text(font, "×${members.size}", x - 5 - font.width("×${members.size}"), y - font.lineHeight - 1, STACK_BADGE, true)
+			if (column == expandedColumn) context.outline(x - 3, y - 3, 6, 6, XclipsenUiTokens.NEBULA_TEXT_PRIMARY)
+			val badge = stackBadge(members.size)
+			context.text(font, badge, x - 5 - font.width(badge), y - font.lineHeight - 1, STACK_BADGE, true)
 		}
 	}
 
@@ -937,7 +1030,7 @@ internal class WaypointMapView(private val host: Host) {
 	}
 
 	/**
-	 * "Chain of N warps: #a → #b" for an etherwarp point inside a chain: runs of enabled points where each chain point is
+	 * "Chain of N warps: #a to #b" for an etherwarp point inside a chain: runs of enabled points where each chain point is
 	 * followed by an etherwarp point, the way the keybind warps on.
 	 */
 	private fun chainLabel(group: XclipsenWaypointGroup, index: Int): String? {
@@ -955,7 +1048,7 @@ internal class WaypointMapView(private val host: Host) {
 		if (length < 2) return if (group.waypoints[index].etherwarpChain) "Chain point (the next point is no etherwarp)" else null
 		val first = enabled[((position - back) % count + count) % count]
 		val last = enabled[(position + forward) % count]
-		return "Chain of $length points: #${first + 1} → #${last + 1}"
+		return "Chain of $length points: #${first + 1} to #${last + 1}"
 	}
 
 	private fun drawDiamond(context: GuiGraphicsExtractor, x: Int, y: Int, radius: Int, color: Int) {
@@ -1031,19 +1124,20 @@ internal class WaypointMapView(private val host: Host) {
 	) {
 		var spacing = 16
 		while (spacing * scale < GRID_MIN_PIXELS) spacing *= 2
-		val color = if (faint) GRID_FAINT else GRID_COLOR
+		val color = if (faint) XclipsenUiTokens.NEBULA_DIVIDER else XclipsenUiTokens.NEBULA_BORDER
 		var gx = ceil(minX / spacing).toInt() * spacing
 		while (gx <= maxX) {
 			val x = screenX(gx.toDouble(), minX).roundToInt()
 			context.fill(x, top, x + 1, bottom, color)
-			if (!faint) context.text(font, gx.toString(), x + 2, top + 2, XclipsenUiTokens.TEXT_DISABLED, false)
+			if (!faint) context.text(font, gridLabel(gx), x + 2, top + 2, XclipsenUiTokens.NEBULA_TEXT_DISABLED, false)
 			gx += spacing
 		}
 		var gz = ceil(minZ / spacing).toInt() * spacing
 		while (gz <= maxZ) {
 			val y = screenY(gz.toDouble(), minZ).roundToInt()
 			context.fill(left, y, right, y + 1, color)
-			if (!faint) context.text(font, gz.toString(), left + 2, y + 2, XclipsenUiTokens.TEXT_DISABLED, false)
+			// A label that would be cut by the bottom edge is left out.
+			if (!faint && y + 2 + font.lineHeight < bottom) context.text(font, gridLabel(gz), left + 2, y + 2, XclipsenUiTokens.NEBULA_TEXT_DISABLED, false)
 			gz += spacing
 		}
 	}
@@ -1073,10 +1167,9 @@ internal class WaypointMapView(private val host: Host) {
 			x = (mouseX + 10).coerceAtMost(area.right - width).coerceAtLeast(area.left)
 			y = (mouseY - height - 4).let { if (it < area.top) mouseY + 12 else it }.coerceAtMost(area.bottom - height)
 		}
-		context.fill(x, y, x + width, y + height, XclipsenUiTokens.SURFACE_POPUP)
-		context.outline(x, y, width, height, XclipsenUiTokens.BORDER_SUBTLE)
-		lines.forEachIndexed { index, line ->
-			context.text(font, line, x + 4, y + 4 + index * (font.lineHeight + 1), if (index == 0) XclipsenUiTokens.TEXT_WHITE else XclipsenUiTokens.TEXT_MUTED, false)
+		XclipsenPopupFrame.draw(context, XclipsenPickerBounds(x, y, x + width, y + height))
+		for (index in lines.indices) {
+			context.text(font, lines[index], x + 4, y + 4 + index * (font.lineHeight + 1), if (index == 0) XclipsenUiTokens.NEBULA_TEXT_PRIMARY else XclipsenUiTokens.NEBULA_TEXT_MUTED, false)
 		}
 	}
 
@@ -1089,53 +1182,74 @@ internal class WaypointMapView(private val host: Host) {
 		return rgb
 	}
 
-	private fun blockText(value: Double): String = floor(value).toInt().toString()
+	/** Grid labels and stack badges, cached per value so drawing does not format numbers every frame. */
+	private val gridLabels = HashMap<Int, String>()
+	private val stackBadges = HashMap<Int, String>()
 
-	private companion object {
-		const val LEFT_BUTTON = 0
-		const val RIGHT_BUTTON = 1
-		const val MIN_SCALE = 0.125
-		const val MAX_SCALE = 8.0
-		const val ZOOM_STEP = 1.25
-		const val WHEEL_COOLDOWN_MS = 25L
-		const val HIT_RADIUS = 6.0
-		const val DRAG_THRESHOLD = 4.0
-		const val DOT_SPACING = 4.0
+	private fun gridLabel(value: Int): String {
+		if (gridLabels.size >= MAX_CACHED_LABELS) gridLabels.clear()
+		return gridLabels.getOrPut(value) { value.toString() }
+	}
+
+	private fun stackBadge(count: Int): String = stackBadges.getOrPut(count) { "x$count" }
+
+	companion object {
+		/**
+		 * The live route position (list and map ring) and the map's stack badges: one warm "you are here" colour that
+		 * stays readable on terrain and never collides with the accent.
+		 */
+		const val ROUTE_CURRENT = 0xFFFFD24A.toInt()
+		// Mouse buttons are SDL numbers since 26.x (left 1, right 3), not GLFW's 0 and 1.
+		private const val LEFT_BUTTON = InputConstants.MOUSE_BUTTON_LEFT
+		private const val RIGHT_BUTTON = InputConstants.MOUSE_BUTTON_RIGHT
+		private const val MIN_SCALE = 0.125
+		private const val MAX_SCALE = 8.0
+		private const val ZOOM_STEP = 1.25
+		private const val WHEEL_COOLDOWN_MS = 25L
+		private const val HIT_RADIUS = 6.0
+		private const val DRAG_THRESHOLD = 4.0
+		private const val DOT_SPACING = 4.0
 		/** Etherwarp chain hops: dots twice as dense, almost a solid line. */
-		const val CHAIN_DOT_SPACING = 2.0
-		const val ALPHA_MASK = 0xFF000000.toInt()
-		const val MAX_LINE_DOTS = 6000
-		const val MAX_CACHED_COLORS = 256
-		const val NO_COLUMN = Long.MIN_VALUE
-		const val FAN_BASE_RADIUS = 12.0
-		const val FAN_RADIUS_PER_POINT = 3.0
-		const val FAN_MAX_RADIUS = 48.0
-		const val FAN_KEEP_MARGIN = 10.0
-		const val FAN_LINE_DOTS = 24
-		const val MAX_TOOLTIP_MEMBERS = 8
+		private const val CHAIN_DOT_SPACING = 2.0
+		private const val ALPHA_MASK = 0xFF000000.toInt()
+		private const val MAX_LINE_DOTS = 6000
+		private const val MAX_CACHED_COLORS = 256
+		private const val NO_COLUMN = Long.MIN_VALUE
+		private const val FAN_BASE_RADIUS = 12.0
+		private const val FAN_RADIUS_PER_POINT = 3.0
+		private const val FAN_MAX_RADIUS = 48.0
+		private const val FAN_KEEP_MARGIN = 10.0
+		private const val FAN_LINE_DOTS = 24
+		private const val MAX_TOOLTIP_MEMBERS = 8
 		/** Room around fanned points for their size, outline and number labels. */
-		const val FAN_POINT_MARGIN = 12
-		const val TOOLTIP_GAP = 4
-		/** Stack count badge and the thin lines from a fanned point to its real position. */
-		const val STACK_BADGE = WaypointScreenUi.ROUTE_CURRENT
-		const val FAN_LINE = 0x99FFFFFF.toInt()
-		const val DEFAULT_POINT_RGB = 0x00FF00
+		private const val FAN_POINT_MARGIN = 12
+		private const val TOOLTIP_GAP = 4
+		private const val RGB_MASK = 0xFFFFFF
+		private const val MAX_CACHED_LABELS = 512
+		/** Stack count badge (the "you are here" colour) and the thin lines from a fanned point to its real position. */
+		private const val STACK_BADGE = ROUTE_CURRENT
+		private const val FAN_LINE = (0x99 shl 24) or (XclipsenUiTokens.NEBULA_TEXT_MUTED and RGB_MASK)
+		/** The default waypoint colour of the waypoint model, for a colour that does not parse. */
+		private const val DEFAULT_POINT_RGB = 0x00FF00
 		/** Dark ring around points and the player marker so they stay readable on bright terrain. */
-		const val MARKER_OUTLINE_RGB = XclipsenUiTokens.TEXT_ON_ACCENT and 0xFFFFFF
-		const val LABEL_SCALE = 1.5
-		const val GRID_MIN_PIXELS = 48.0
-		const val MIN_FIT_SIZE = 64
-		const val FIT_PADDING_BLOCKS = 24
-		/** Map-only colors: the dark map base, grid, route lines, the live route position and the player marker. */
-		const val MAP_BACKGROUND = XclipsenUiTokens.SURFACE_PANEL_HEADER
-		const val GRID_COLOR = 0x22FFFFFF
-		const val GRID_FAINT = 0x14FFFFFF
-		const val ROUTE_ACTIVE = 0xE6FFFFFF.toInt()
-		const val ROUTE_INACTIVE = 0x66FFFFFF
+		private const val MARKER_OUTLINE_RGB = XclipsenUiTokens.NEBULA_POPUP and RGB_MASK
+		private const val LABEL_SCALE = 1.5
+		private const val GRID_MIN_PIXELS = 48.0
+		private const val MIN_FIT_SIZE = 64
+		private const val FIT_PADDING_BLOCKS = 24
+		/** The selected route takes the accent at these alphas; other routes are the muted text colour. */
+		private const val ROUTE_ACTIVE_ALPHA = 0xE6
+		private const val ROUTE_LOOP_ACTIVE_ALPHA = 0x80
+		private const val ROUTE_INACTIVE = (0x66 shl 24) or (XclipsenUiTokens.NEBULA_TEXT_MUTED and RGB_MASK)
 		/** The closing step from the last point back to the first. */
-		const val ROUTE_LOOP_ACTIVE = 0x80FFFFFF.toInt()
-		const val ROUTE_LOOP_INACTIVE = 0x33FFFFFF
-		const val CURRENT_MARKER = WaypointScreenUi.ROUTE_CURRENT
-		const val PLAYER_COLOR = 0xFF4AD0FF.toInt()
+		private const val ROUTE_LOOP_INACTIVE = (0x33 shl 24) or (XclipsenUiTokens.NEBULA_TEXT_MUTED and RGB_MASK)
+		private const val CURRENT_MARKER = ROUTE_CURRENT
+		/** The player marker: a light blue that reads on terrain and differs from every route colour. */
+		private const val PLAYER_COLOR = 0xFF4AD0FF.toInt()
+		private const val OVERLAY_INSET = 6
+		private const val FINISH_LABEL = "Finish"
+		private const val CANCEL_LABEL = "Cancel"
+		private const val NO_WORLD_NOTE = "No world loaded"
+		private const val OTHER_ISLAND_NOTE = "Terrain shows on the island you are on"
 	}
 }

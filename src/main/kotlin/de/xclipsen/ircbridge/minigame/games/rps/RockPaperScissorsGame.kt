@@ -17,23 +17,23 @@ import net.minecraft.world.item.Items
 
 /**
  * Rock Paper Scissors in the hub and the match screen. The game has no pieces, so the board is drawn from the local
- * seat's side: you are always blue on the left, the opponent coral on the right. Choices are shown as Minecraft
+ * seat's side: you are always sky cyan on the left, the opponent coral on the right. Choices are shown as Minecraft
  * items: cobblestone, paper and shears.
  */
 object RockPaperScissorsGame : VersusGameDefinition<RockPaperScissorsState, RockPaperScissorsAction> {
-	/** Your side and the opponent's; blue and coral stay apart for the common colour blindnesses. */
-	const val YOU_COLOR = 0xFF5CB4E8.toInt()
-	const val RIVAL_COLOR = 0xFFE8775C.toInt()
+	/** Your side and the opponent's: cool sky cyan against warm coral, apart for the common colour blindnesses. */
+	const val YOU_COLOR = 0xFF5CC8F5.toInt()
+	const val RIVAL_COLOR = 0xFFFF8A65.toInt()
 
-	/** Face-up cards are warm paper, so the item icons read clearly on the dark window. */
-	const val CARD_FACE = 0xFFE7E1D3.toInt()
+	/** Face-up cards are pearl, so the item icons read clearly on the dark violet window. */
+	const val CARD_FACE = 0xFFEDE8F7.toInt()
 
-	/** The choice's name printed on a face-up card. */
-	const val CARD_INK = 0xFF4A4539.toInt()
+	/** The choice's name printed on a face-up card: a dark violet-grey ink on the pearl face. */
+	const val CARD_INK = 0xFF3A3354.toInt()
 
-	/** Face-down cards are dark slate with a lighter trim, clearly apart from the empty slot of your own card. */
-	const val CARD_BACK = 0xFF2C323E.toInt()
-	const val CARD_BACK_TRIM = 0xFF56607A.toInt()
+	/** Face-down cards are deep indigo with a lighter violet trim, clearly apart from the empty slot of your own card. */
+	const val CARD_BACK = 0xFF2A2350.toInt()
+	const val CARD_BACK_TRIM = 0xFF5A4C9A.toInt()
 
 	/** Trophy gold: a match is a short best-of race; it also keeps the hub accent apart from the other games. */
 	private const val ACCENT = 0xFFE2B44F.toInt()

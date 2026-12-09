@@ -176,6 +176,8 @@ object SpotFarmBot {
 			if (!changingIsland()) stop("left the world", BotStopCause.FAILSAFE)
 			return
 		}
+		// Below 20 fps several ticks pass per frame: catch the camera up so this tick's aim checks see it current.
+		HumanRotation.onTick(player)
 		val config = XclipsenIrcBridgeClient.instance?.config()
 		if (config == null || !config.spotFarmEnabled) {
 			stop("Spot Farming module disabled", BotStopCause.USER)

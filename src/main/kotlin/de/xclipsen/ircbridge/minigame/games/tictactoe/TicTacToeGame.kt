@@ -12,9 +12,9 @@ import net.minecraft.world.item.Items
 
 /** Tic-Tac-Toe in the hub and the match screen. The starting seat plays X, so labels follow the view's `marks`. */
 object TicTacToeGame : VersusGameDefinition<TicTacToeState, TicTacToeAction> {
-	/** X is warm and O cool, so the two marks stay distinct on the monochrome board (also for most colour blindness). */
-	const val X_COLOR = 0xFFE8836B.toInt()
-	const val O_COLOR = 0xFF6FB3E8.toInt()
+	/** X is a warm rose and O a cool sky cyan: both stay off the violet board and apart from each other (also for most colour blindness). */
+	const val X_COLOR = 0xFFFF7A90.toInt()
+	const val O_COLOR = 0xFF5CC8F5.toInt()
 
 	override val id: String = TicTacToeRules.id
 	override val displayName: String = "Tic-Tac-Toe"
