@@ -18,6 +18,7 @@ object XclipsenHudManager {
 		HideonleafLostFightHudElement,
 		HideonleafShardTrackerHudElement,
 		HideonleafProfitHudElement,
+		ExperimentsProfitHudElement,
 		M5IceSprayHudElement,
 		M5AlertHudElement,
 		FireFreezeTimersHudElement,
