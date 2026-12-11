@@ -137,9 +137,13 @@ internal object SpotFarmSpacing {
 	const val RIGHT = SteerKeys.RIGHT
 	const val BACK = 32
 	const val SNEAK = 64
-	/** The band below the reach: back off closer than reach minus this, walk in farther than reach minus [FAR_MARGIN]. */
-	const val NEAR_MARGIN = 0.55
-	const val FAR_MARGIN = 0.1
+	/**
+	 * The band below the reach: back off closer than reach minus this, walk in farther than reach minus [FAR_MARGIN].
+	 * The distance is to the nearest point of the mob's box; the crosshair's ray meets the box farther away, so the
+	 * band keeps clear of the reach itself (at 2.45–2.9 for reach 3 the sim's clicks missed more often than not).
+	 */
+	const val NEAR_MARGIN = 0.9
+	const val FAR_MARGIN = 0.45
 	/** The closest band edge whatever the reach. */
 	const val MIN_NEAR = 1.5
 	/** A step is checked this far ahead at least (blocks; a sneak step moves about 0.07 per tick). */

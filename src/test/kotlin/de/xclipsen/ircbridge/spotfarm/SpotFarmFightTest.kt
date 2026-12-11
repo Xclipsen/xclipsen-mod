@@ -117,12 +117,12 @@ class SpotFarmFightTest {
 	fun `spacing walks in out of reach, backs off sneaking when the mob closes in, strafes in between`() {
 		val all = { _: Int -> true }
 		// The mob straight ahead (+Z) at yaw 0.
-		assertEquals(SpotFarmSpacing.FORWARD or SpotFarmSpacing.RIGHT, SpotFarmSpacing.keys(3.2, 3.0, 0f, 0.0, 3.5, strafeRight = true, safe = all))
+		assertEquals(SpotFarmSpacing.FORWARD or SpotFarmSpacing.RIGHT, SpotFarmSpacing.keys(2.8, 3.0, 0f, 0.0, 3.5, strafeRight = true, safe = all))
 		assertEquals(SpotFarmSpacing.BACK or SpotFarmSpacing.SNEAK or SpotFarmSpacing.LEFT, SpotFarmSpacing.keys(1.6, 3.0, 0f, 0.0, 2.0, false, all))
-		assertEquals(SpotFarmSpacing.LEFT, SpotFarmSpacing.keys(2.7, 3.0, 0f, 0.0, 3.0, false, all))
+		assertEquals(SpotFarmSpacing.LEFT, SpotFarmSpacing.keys(2.3, 3.0, 0f, 0.0, 3.0, false, all))
 		// A blocked strafe side: the other one; nothing safe: stand.
-		assertEquals(SpotFarmSpacing.RIGHT, SpotFarmSpacing.keys(2.7, 3.0, 0f, 0.0, 3.0, false) { it == SpotFarmSpacing.RIGHT })
-		assertEquals(0, SpotFarmSpacing.keys(2.7, 3.0, 0f, 0.0, 3.0, false) { false })
+		assertEquals(SpotFarmSpacing.RIGHT, SpotFarmSpacing.keys(2.3, 3.0, 0f, 0.0, 3.0, false) { it == SpotFarmSpacing.RIGHT })
+		assertEquals(0, SpotFarmSpacing.keys(2.3, 3.0, 0f, 0.0, 3.0, false) { false })
 		// Backing off without the strafe when only that is safe.
 		assertEquals(SpotFarmSpacing.BACK or SpotFarmSpacing.SNEAK, SpotFarmSpacing.keys(1.6, 3.0, 0f, 0.0, 2.0, true) { it == SpotFarmSpacing.BACK or SpotFarmSpacing.SNEAK })
 	}
@@ -160,8 +160,8 @@ class SpotFarmFightTest {
 
 	@Test
 	fun `the spacing band sits at the edge of the reach`() {
-		assertEquals(2.45, SpotFarmSpacing.near(3.0), 1.0E-9)
-		assertEquals(2.9, SpotFarmSpacing.far(3.0), 1.0E-9)
+		assertEquals(2.1, SpotFarmSpacing.near(3.0), 1.0E-9)
+		assertEquals(2.55, SpotFarmSpacing.far(3.0), 1.0E-9)
 		assertEquals(SpotFarmSpacing.MIN_NEAR, SpotFarmSpacing.near(1.5), 1.0E-9)
 		assertTrue(SpotFarmSpacing.far(1.5) > SpotFarmSpacing.near(1.5))
 	}

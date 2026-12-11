@@ -176,9 +176,14 @@ class SpotFarmPendingHits {
 		}
 
 	companion object {
-		/** The hit window: this plus [PING_FACTOR] times the ping, within [MIN_WINDOW_MS]..[MAX_WINDOW_MS]. */
+		/**
+		 * The hit window: this plus [PING_FACTOR] times the ping and [FRAME_FACTOR] times the frame time, within
+		 * [MIN_WINDOW_MS]..[MAX_WINDOW_MS].
+		 */
 		const val BASE_WINDOW_MS = 150L
 		const val PING_FACTOR = 2.0
+		/** The client reads packets once per frame: at low frame rates a death notice waits up to a frame or two. */
+		const val FRAME_FACTOR = 2.0
 		const val MIN_WINDOW_MS = 250L
 		const val MAX_WINDOW_MS = 1_500L
 		/** A mob dying this long after our latest hit on it is still our kill (a death notice may come late). */
@@ -188,9 +193,13 @@ class SpotFarmPendingHits {
 		private const val MAX_QUEUED = 8
 		private const val MAX_MOBS = 64
 
-		/** How long a hit waits for its answer at [pingMs] (the server's death notice: a round trip and a tick or two). */
-		fun windowMs(pingMs: Int): Long =
-			(BASE_WINDOW_MS + PING_FACTOR * pingMs.coerceAtLeast(0)).toLong().coerceIn(MIN_WINDOW_MS, MAX_WINDOW_MS)
+		/**
+		 * How long a hit waits for its answer at [pingMs] and a frame time of [frameMs] (the server's death notice: a
+		 * round trip, a tick or two, and the frame that reads it).
+		 */
+		fun windowMs(pingMs: Int, frameMs: Int = 0): Long =
+			(BASE_WINDOW_MS + PING_FACTOR * pingMs.coerceAtLeast(0) + FRAME_FACTOR * frameMs.coerceAtLeast(0)).toLong()
+				.coerceIn(MIN_WINDOW_MS, MAX_WINDOW_MS)
 	}
 }
 

@@ -159,7 +159,7 @@ object SpotFarmBot {
 	private var islandWaitSinceMs = 0L
 	private val lastOurClickMs = HashMap<Int, Long>()
 	private val countedKills = LinkedHashSet<Int>()
-	/** The hit window for the current ping ([SpotFarmPendingHits.windowMs]), refreshed every scan interval. */
+	/** The hit window for the current ping and frame rate ([SpotFarmPendingHits.windowMs]), refreshed every scan interval. */
 	private var hitWindowMs = SpotFarmPendingHits.MIN_WINDOW_MS
 	/** The guard's answer to the click of [guardTick]: the mob it landed on, or -1 when it was dropped. */
 	private var guardTick = -1L
@@ -656,8 +656,8 @@ object SpotFarmBot {
 		val candidate = choice.candidate
 		val seen = SpotFarmScanner.find(candidate.id) ?: return
 		val rule = seen.rule ?: return
-		// A patrol walk hands its keys to the fight: the run goes on toward the target.
-		if (patrolling) endPatrol("target found", handOver = true)
+		// A patrol walk hands its keys to the fight: the run goes on toward the target (a fidget's keys are let go).
+		endPatrol("target found", handOver = true)
 		idleSinceMs = 0L
 		acquiredMs.remove(candidate.id)
 		acquiredMs[candidate.id] = now
@@ -717,6 +717,16 @@ object SpotFarmBot {
 		// After a trip (a teleport leaves the AOTV in hand) the weapon slot comes back first: no hit before it is held.
 		val held = AutomationInput.selectHotbar(player, weapon.slot)
 		if (!held || pendingClickTick >= 0L || !aimedAt(player, entity, range + 1.0)) return
+		// A left click only while the crosshair is on the target: one off it would be dropped by the guard anyway (the
+		// guard checks the fresh crosshair again when the click goes out). A held-back click still counts as dropped at
+		// the click rate, so a mob the crosshair never reaches (behind a block or another mob) is let go as before.
+		if (weapon.mode == SpotFarmAttackMode.LEFT_CLICK && (client.hitResult as? EntityHitResult)?.entity?.id != current.id) {
+			if (now >= nextClickAtMs) {
+				nextClickAtMs = now + SpotFarmClicks.intervalMs(config.spotFarmMinCps, config.spotFarmMaxCps, random)
+				countDropped(current, now)
+			}
+			return
+		}
 		// The first hit on a one-hit mob goes out as soon as the crosshair is on it; every other at the set CPS.
 		if (!(oneHitFight && current.clicks == 0) && now < nextClickAtMs) return
 		hits.click(tick, now, current.id, current.rule.id, current.rule.label)
@@ -1007,12 +1017,7 @@ object SpotFarmBot {
 		val landedOn = guardHitId
 		val current = target ?: return
 		if (landedOn < 0) {
-			if (pendingClickPassing) return
-			current.droppedInRow++
-			if (current.droppedInRow >= MAX_DROPPED_CLICKS) {
-				current.droppedInRow = 0
-				dropTarget(current, "the crosshair never reached it", now, blacklistIt = true)
-			}
+			if (!pendingClickPassing) countDropped(current, now)
 			return
 		}
 		current.droppedInRow = 0
@@ -1020,6 +1025,14 @@ object SpotFarmBot {
 		current.hits++
 		current.lastHitMs = now
 		if (oneHit.isOneHit(current.rule.id)) preTurn(current, player, config, now)
+	}
+
+	/** A click on [current] that never reached it; after [MAX_DROPPED_CLICKS] in a row the target is let go. */
+	private fun countDropped(current: Target, now: Long) {
+		current.droppedInRow++
+		if (current.droppedInRow < MAX_DROPPED_CLICKS) return
+		current.droppedInRow = 0
+		dropTarget(current, "the crosshair never reached it", now, blacklistIt = true)
 	}
 
 	/**
@@ -1048,7 +1061,10 @@ object SpotFarmBot {
 	 */
 	private fun tickHits(client: Minecraft, level: ClientLevel, player: LocalPlayer, now: Long, tick: Long) {
 		if (tick % SpotFarmScanner.SCAN_INTERVAL_TICKS == 0L) {
-			hitWindowMs = SpotFarmPendingHits.windowMs(client.connection?.getPlayerInfo(player.uuid)?.latency ?: 0)
+			hitWindowMs = SpotFarmPendingHits.windowMs(
+				client.connection?.getPlayerInfo(player.uuid)?.latency ?: 0,
+				1_000 / client.fps.coerceAtLeast(1),
+			)
 		}
 		for (resolution in hits.resolve(now, hitWindowMs, hitMobs)) {
 			when (resolution.outcome) {

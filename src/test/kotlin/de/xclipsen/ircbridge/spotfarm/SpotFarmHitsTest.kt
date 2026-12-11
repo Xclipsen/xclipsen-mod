@@ -118,9 +118,11 @@ class SpotFarmHitsTest {
 	}
 
 	@Test
-	fun `the window scales with the ping within its bounds`() {
+	fun `the window scales with the ping and the frame time within its bounds`() {
 		assertEquals(SpotFarmPendingHits.MIN_WINDOW_MS, SpotFarmPendingHits.windowMs(0))
 		assertEquals(350L, SpotFarmPendingHits.windowMs(100))
+		assertEquals(390L, SpotFarmPendingHits.windowMs(100, frameMs = 20))
+		assertEquals(SpotFarmPendingHits.MAX_WINDOW_MS, SpotFarmPendingHits.windowMs(50, frameMs = 1_000))
 		assertEquals(SpotFarmPendingHits.MAX_WINDOW_MS, SpotFarmPendingHits.windowMs(5_000))
 	}
 
