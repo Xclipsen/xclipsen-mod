@@ -22,6 +22,13 @@ object SimPlayers {
 	/** A landing after falling at least this far counts as a fall (fall damage starts above 3 blocks). */
 	private const val FALL_COUNT_DISTANCE = 4.0
 
+	/** Step heights of [SimSettings.AUTOSTEP]: vanilla's and the talisman's full block. */
+	private const val VANILLA_STEP_HEIGHT = 0.6
+	private const val AUTOSTEP_HEIGHT = 1.0
+
+	/** Server ticks after a sneak ends until the talisman's step height is back (the attribute's round trip on Hypixel). */
+	const val AUTOSTEP_RESTORE_TICKS = 3
+
 	/**
 	 * Counts the client's AutoTest reads from its own thread, hence atomic: AOTV teleports the server performed
 	 * ([AotvSimulation]) and falls ([FALL_COUNT_DISTANCE]). They only grow during a session.
@@ -35,6 +42,9 @@ object SimPlayers {
 
 	/** Server thread: the highest fall distance of each airborne player since they last stood or teleported. */
 	private val airbornePeak = HashMap<UUID, Double>()
+
+	/** Server thread: ticks each player has been unsneaked ([applyStepHeights]). */
+	private val unsneakedTicks = HashMap<UUID, Int>()
 
 	/** Any thread. */
 	fun counters(playerId: UUID): Counters = counters.computeIfAbsent(playerId) { Counters() }
@@ -55,6 +65,7 @@ object SimPlayers {
 
 	fun tick(server: MinecraftServer) {
 		trackFalls(server)
+		applyStepHeights(server)
 		if (!SimSettings.AUTO_HELMET.value || server.tickCount % HELMET_CHECK_INTERVAL != 0) return
 		for (player in server.playerList.players) {
 			if (player.isSpectator || SkyblockItems.hasCowHelmet(player)) continue
@@ -111,8 +122,24 @@ object SimPlayers {
 		player.getAttribute(Attributes.MOVEMENT_SPEED)?.baseValue = SimSettings.SPEED.value / SPEED_PER_ATTRIBUTE
 	}
 
+	/**
+	 * The Autostep Talisman ([SimSettings.AUTOSTEP]): the step height the server gives each player, synced to the client
+	 * like Hypixel's. A sneak drops it at once; it comes back [AUTOSTEP_RESTORE_TICKS] after the sneak ends.
+	 */
+	private fun applyStepHeights(server: MinecraftServer) {
+		for (player in server.playerList.players) {
+			val attribute = player.getAttribute(Attributes.STEP_HEIGHT) ?: continue
+			val id = player.uuid
+			val unsneaked = if (player.isShiftKeyDown) 0 else (unsneakedTicks[id] ?: AUTOSTEP_RESTORE_TICKS) + 1
+			unsneakedTicks[id] = unsneaked
+			val wanted = if (SimSettings.AUTOSTEP.value && unsneaked >= AUTOSTEP_RESTORE_TICKS) AUTOSTEP_HEIGHT else VANILLA_STEP_HEIGHT
+			if (attribute.baseValue != wanted) attribute.baseValue = wanted
+		}
+	}
+
 	fun reset() {
 		counters.clear()
 		airbornePeak.clear()
+		unsneakedTicks.clear()
 	}
 }

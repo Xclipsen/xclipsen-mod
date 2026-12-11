@@ -21,6 +21,9 @@
 #                               in the hub also a named point such as golden-ghoul-a (src/testmod/.../HubMap.kt)
 #   XCLIPSEN_SIM_FOLLOW         Follow Bullet for this run: true or false (default: the macro default, false)
 #   XCLIPSEN_SIM_CLICK_DISTANCE Click Distance in blocks for this run (default: the macro default, 2.0)
+#   XCLIPSEN_SIM_WALK_PROFILE   walk profile of the travel layer: careful or follow (default: each bot's own; the travel
+#                               scenario's is follow, the Hideonleaf bot's careful)
+#   XCLIPSEN_SIM_AUTOSTEP       Autostep Talisman (sim setting autostep) for this run: true or false (default: the setting, off)
 #   XCLIPSEN_SIM_SETTINGS       sim settings file ({"version":1,"settings":{...}}, see SimSettings) for this run;
 #                               needs the saved template world (not with XCLIPSEN_SIM_FRESH_WORLD=1)
 #   XCLIPSEN_SIM_JFR            1 = record a JFR profile of the client to <output>/client.jfr
@@ -183,6 +186,8 @@ gradle_args=(
 [[ -n "${XCLIPSEN_SIM_START_AT:-}" ]] && gradle_args+=("-PautotestStartAt=$XCLIPSEN_SIM_START_AT")
 [[ -n "${XCLIPSEN_SIM_FOLLOW:-}" ]] && gradle_args+=("-PautotestFollowBullet=$XCLIPSEN_SIM_FOLLOW")
 [[ -n "${XCLIPSEN_SIM_CLICK_DISTANCE:-}" ]] && gradle_args+=("-PautotestClickDistance=$XCLIPSEN_SIM_CLICK_DISTANCE")
+[[ -n "${XCLIPSEN_SIM_WALK_PROFILE:-}" ]] && gradle_args+=("-PautotestWalkProfile=$XCLIPSEN_SIM_WALK_PROFILE")
+[[ -n "${XCLIPSEN_SIM_AUTOSTEP:-}" ]] && gradle_args+=("-PautotestAutostep=$XCLIPSEN_SIM_AUTOSTEP")
 
 export LIBGL_ALWAYS_SOFTWARE="${LIBGL_ALWAYS_SOFTWARE:-1}"
 export LP_NUM_THREADS="${LP_NUM_THREADS:-4}"

@@ -56,7 +56,11 @@ FARM_STOP = re.compile(r'\[SpotFarm\] STOP (.*?)\s*$')
 FARM_BOT_TIME = re.compile(r'\[AutoTest\] RUN spotfarm: farm bot (\S+).*, bot time (\d+) s')
 AUTOTEST_RUN = re.compile(r'\[AutoTest\] RUN ((?:spotfarm|travel): .*?)\s*$')
 LEG = re.compile(r'\[AutoTest\] LEG (\d+)/(\d+) (\S+) -> (\S+): (ARRIVED|FAILED)(?: (.*?))? in (\d+) ticks, (\d+) teleports, (\d+) falls'
-                 r'(?:, teleports (on|off))?')
+                 r'(?:, teleports (on|off))?(?:, walk (\d+) moving (\d+) released (\d+) brakes)?')
+# Walk smoothness (AutoTestWalk) and the executor's walk events: off-path columns and unplanned drops, under any tag.
+WALK_RUN = re.compile(r'\[AutoTest\] WALK moving=(\d+) released=(\d+) brakes=(\d+) falls=(\d+)')
+WALK_OFF_PATH = re.compile(r'\] WALK off path in column')
+WALK_DROP = re.compile(r'\] WALK unplanned drop')
 PERF = re.compile(r'\[AutoTest\] PERF ticks=(\d+) tickMs p50=(\S+) p99=(\S+) max=(\S+) over50=(\d+) frames=(\d+) frameMs p50=(\S+) p99=(\S+)')
 ANY_PLAN = re.compile(r'\] (PLAN#\d+ (?:complete|partial) .*)')
 MOB_SPAWN = re.compile(r'\[MobSim\] SPAWN (Crypt Ghoul|Golden Ghoul) (\S+) id=')
@@ -109,6 +113,11 @@ class HubLog:
         self.mob_suppressed = 0
         self.mob_spots = None
         self.perf = None
+        self.walk = None
+        self.walk_off_path = 0
+        self.walk_drops = 0
+        self.leg_off_path = 0
+        self.leg_drops = 0
 
     def clock(self, line):
         seconds = clock_seconds(line)
@@ -122,6 +131,13 @@ class HubLog:
         return seconds
 
     def feed(self, line):
+        if 'WALK ' in line:
+            if WALK_OFF_PATH.search(line):
+                self.walk_off_path += 1
+                self.leg_off_path += 1
+            elif WALK_DROP.search(line):
+                self.walk_drops += 1
+                self.leg_drops += 1
         if '[SpotFarm]' not in line and '[AutoTest' not in line and '[MobSim]' not in line:
             return
         now = self.clock(line)
@@ -203,7 +219,15 @@ class HubLog:
                 'leg': int(match.group(1)), 'of': int(match.group(2)), 'from': match.group(3), 'to': match.group(4),
                 'arrived': match.group(5) == 'ARRIVED', 'reason': match.group(6) or '', 'ticks': int(match.group(7)),
                 'teleports': int(match.group(8)), 'falls': int(match.group(9)), 'mode': match.group(10) or '',
+                'moving': int(match.group(11) or 0), 'released': int(match.group(12) or 0), 'brakes': int(match.group(13) or 0),
+                'off_path': self.leg_off_path, 'drops': self.leg_drops,
             })
+            self.leg_off_path = self.leg_drops = 0
+            return
+        match = WALK_RUN.search(line)
+        if match:
+            self.walk = dict(walk_moving=int(match.group(1)), walk_released=int(match.group(2)), walk_brakes=int(match.group(3)),
+                             walk_falls=int(match.group(4)))
             return
         match = PERF.search(line)
         if match:
@@ -225,6 +249,10 @@ class HubLog:
         result = {}
         if self.mode:
             result['mode'] = self.mode
+        if self.walk:
+            result.update(self.walk)
+            result['walk_released_share'] = self.walk['walk_released'] * 100.0 / self.walk['walk_moving'] if self.walk['walk_moving'] else float('nan')
+        result.update(walk_off_path=self.walk_off_path, walk_drops=self.walk_drops)
         if self.farm_start is not None or self.farm_bot_seconds is not None:
             kills = sum(self.farm_kills.values())
             bot_seconds = self.farm_bot_seconds
@@ -410,6 +438,10 @@ FARM_ROWS = [
     ('farm kills', 'farm_kills'), ('kills/h', 'farm_kills_per_hour'), ('bot s', 'farm_bot_s'), ('first kill s', 'farm_first_kill_s'),
     ('targets', 'farm_targets'), ('kill ms p50', 'farm_kill_ms_p50'), ('hits/kill', 'farm_kill_hits_mean'),
 ]
+WALK_ROWS = [
+    ('moving ticks', 'walk_moving'), ('fwd released', 'walk_released'), ('released %', 'walk_released_share'), ('brakes', 'walk_brakes'),
+    ('off path', 'walk_off_path'), ('unplanned drops', 'walk_drops'), ('falls', 'walk_falls'),
+]
 PERF_ROWS = [
     ('tick ms p50', 'tick_ms_p50'), ('tick ms p99', 'tick_ms_p99'), ('tick ms max', 'tick_ms_max'), ('ticks >50ms', 'ticks_over_50ms'),
     ('frame ms p50', 'frame_ms_p50'), ('frame ms p99', 'frame_ms_p99'),
@@ -438,6 +470,13 @@ def print_perf(result):
         number(result.get('plan_ms_p95', float('nan'))), number(result.get('plan_ms_max', float('nan')))))
 
 
+def print_walk(result):
+    """The walk's smoothness and safety (AutoTestWalk's WALK line, the executor's off-path and drop events)."""
+    if 'walk_moving' not in result and not result.get('walk_off_path') and not result.get('walk_drops'):
+        return
+    print('   walk: ' + '  '.join('%s=%s' % (label, number(result.get(key, float('nan')))) for label, key in WALK_ROWS))
+
+
 def print_hub(result):
     if 'farm_kills' in result:
         print('   spot farming (%s): %s' % (result.get('farm_hook', 'from [SpotFarm] lines'),
@@ -452,8 +491,9 @@ def print_hub(result):
         for leg in result['travel_leg_list']:
             outcome = 'ARRIVED' if leg['arrived'] else 'FAILED %s' % leg['reason']
             mode = ('tp ' + leg['mode']) if leg['mode'] else ''
-            print('     %2d/%d %-15s -> %-15s %-6s %-40s %5d t %3d tp %2d falls' % (
-                leg['leg'], leg['of'], leg['from'], leg['to'], mode, outcome, leg['ticks'], leg['teleports'], leg['falls']))
+            print('     %2d/%d %-15s -> %-15s %-6s %-40s %5d t %3d tp %2d falls  %4d moving %4d released %3d brakes %3d off %2d drops' % (
+                leg['leg'], leg['of'], leg['from'], leg['to'], mode, outcome, leg['ticks'], leg['teleports'], leg['falls'],
+                leg['moving'], leg['released'], leg['brakes'], leg['off_path'], leg['drops']))
         pairs = {}
         for leg in result['travel_leg_list']:
             if leg['arrived'] and leg['mode']:
@@ -501,10 +541,11 @@ def main(argv):
             print('   ' + '  '.join('%s=%s' % (label, number(result.get(key, float('nan')))) for label, key in ROWS))
             print('   plan ends: %s' % ', '.join('%s=%d' % item for item in sorted(result['plan_ends'].items(), key=lambda kv: -kv[1])))
         print_perf(result)
+        print_walk(result)
         print_hub(result)
     if len(results) > 1:
         print('== mean +- sd over %d runs' % len(results))
-        hub_rows = [(label, key) for label, key in PERF_ROWS + FARM_ROWS + TRAVEL_ROWS + MOB_ROWS if any(key in r for r in results)]
+        hub_rows = [(label, key) for label, key in PERF_ROWS + WALK_ROWS + FARM_ROWS + TRAVEL_ROWS + MOB_ROWS if any(key in r for r in results)]
         rows = (ROWS if any(hideonleaf_report(r) for r in results) else []) + hub_rows
         for label, key in rows:
             values = [r.get(key) for r in results if isinstance(r.get(key), (int, float)) and not math.isnan(r.get(key))]

@@ -11,9 +11,10 @@ import java.util.Locale
  * shows what the shortcuts save. The player is put on the trip's start first (a server teleport, outside the trip);
  * the scenario judges arrival itself (within the leg's radius of the target's feet) and logs one line per trip:
  *
- * `[AutoTest] LEG <i>/<n> <from> -> <to>: <ARRIVED or FAILED reason> in <ticks> ticks, <teleports> teleports, <falls> falls, teleports <on|off>`
+ * `[AutoTest] LEG <i>/<n> <from> -> <to>: <ARRIVED or FAILED reason> in <ticks> ticks, <teleports> teleports, <falls> falls, teleports <on|off>, walk <n> moving <n> released <n> brakes`
  *
- * Teleports are the AOTV teleports the server performed, falls the landings after 4+ blocks ([SimPlayers.Counters]).
+ * Teleports are the AOTV teleports the server performed, falls the landings after 4+ blocks ([SimPlayers.Counters]),
+ * the walk counts [AutoTestWalk]'s during the trip.
  * `-Dxclipsen.autotest.legs=1,3,5-7` picks legs (1-based, default all), `-Dxclipsen.autotest.legModes=both|teleport|walk`
  * the trips per leg (default both), `-Dxclipsen.autotest.legTimeout=<seconds>` limits each trip (default
  * [DEFAULT_LEG_TIMEOUT_SECONDS]). The run ends after the last trip.
@@ -37,7 +38,10 @@ object TravelScenario : AutoTestScenario {
 		val mode: String get() = if (teleports) "on" else "off"
 	}
 
-	private class Result(val trip: Trip, val arrived: Boolean, val reason: String, val ticks: Int, val teleports: Int, val falls: Int)
+	private class Result(
+		val trip: Trip, val arrived: Boolean, val reason: String, val ticks: Int, val teleports: Int, val falls: Int,
+		val walk: AutoTestWalk.Counts,
+	)
 
 	private val trips: List<Trip> = run {
 		val modes = when (System.getProperty("xclipsen.autotest.legModes")?.trim()?.lowercase(Locale.ROOT)) {
@@ -60,6 +64,7 @@ object TravelScenario : AutoTestScenario {
 	private var stoppedTicks = 0
 	private var baseTeleports = 0
 	private var baseFalls = 0
+	private var baseWalk = AutoTestWalk.Counts()
 	private val results = mutableListOf<Result>()
 
 	override val complete: Boolean get() = phase == Phase.DONE
@@ -126,7 +131,7 @@ object TravelScenario : AutoTestScenario {
 			val counters = Minecraft.getInstance().player?.let { SimPlayers.counters(it.uuid) }
 			val teleports = (counters?.teleports?.get() ?: baseTeleports) - baseTeleports
 			val falls = (counters?.falls?.get() ?: baseFalls) - baseFalls
-			record(index, Result(trips[index], false, "run ended", tripTicks, teleports, falls))
+			record(index, Result(trips[index], false, "run ended", tripTicks, teleports, falls, AutoTestWalk.snapshot() - baseWalk))
 		}
 		phase = Phase.DONE
 	}
@@ -177,6 +182,7 @@ object TravelScenario : AutoTestScenario {
 		val counters = SimPlayers.counters(player.uuid)
 		baseTeleports = counters.teleports.get()
 		baseFalls = counters.falls.get()
+		baseWalk = AutoTestWalk.snapshot()
 		tripTicks = 0
 		stoppedTicks = 0
 		LOGGER.info(
@@ -200,7 +206,13 @@ object TravelScenario : AutoTestScenario {
 		val travel = driver
 		if (travel != null && travel.active) travel.cancel(if (arrived) "arrived" else reason)
 		val counters = SimPlayers.counters(player.uuid)
-		record(index, Result(trips[index], arrived, reason, tripTicks, counters.teleports.get() - baseTeleports, counters.falls.get() - baseFalls))
+		record(
+			index,
+			Result(
+				trips[index], arrived, reason, tripTicks, counters.teleports.get() - baseTeleports, counters.falls.get() - baseFalls,
+				AutoTestWalk.snapshot() - baseWalk,
+			),
+		)
 		if (!arrived) AutoTest.screenshot(client)
 		begin(client, index + 1)
 	}
@@ -209,9 +221,9 @@ object TravelScenario : AutoTestScenario {
 		results += result
 		val leg = result.trip.leg
 		LOGGER.info(
-			"[AutoTest] LEG {}/{} {} -> {}: {} in {} ticks, {} teleports, {} falls, teleports {}",
+			"[AutoTest] LEG {}/{} {} -> {}: {} in {} ticks, {} teleports, {} falls, teleports {}, walk {} moving {} released {} brakes",
 			i + 1, trips.size, leg.from.name, leg.to.name, if (result.arrived) "ARRIVED" else "FAILED ${result.reason}",
-			result.ticks, result.teleports, result.falls, result.trip.mode,
+			result.ticks, result.teleports, result.falls, result.trip.mode, result.walk.moving, result.walk.released, result.walk.brakes,
 		)
 	}
 

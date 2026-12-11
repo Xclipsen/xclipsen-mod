@@ -84,6 +84,7 @@ object AutoTest {
 			// Hypixel-like ping for the run; reset again when the run ends so manual sessions keep their settings.
 			player.connection.sendCommand("hlt set inputLatency $LATENCY_TICKS")
 			player.connection.sendCommand("hlt set inputJitter $JITTER_TICKS")
+			AUTOSTEP?.let { player.connection.sendCommand("hlt set autostep $it") }
 			player.connection.sendCommand("hlt kit")
 			LOGGER.info("[AutoTest] kit requested; bot starts in {} ticks, run lasts {} s", KIT_TO_START_TICKS, total / 20)
 			return
@@ -107,6 +108,7 @@ object AutoTest {
 		runTicks++
 		if (runTicks == PLATFORM_TICKS) removePlatform(client, player.uuid)
 		scenario.tick(client, runTicks)
+		AutoTestWalk.sample(player)
 		if (runTicks % SCREENSHOT_INTERVAL_TICKS == 0) screenshot(client)
 		if (runTicks % 100 == 0) {
 			LOGGER.info("[AutoTest t={}] bot running {} fps={} | {}", runTicks, scenario.isRunning, client.fps, scenario.statusLine())
@@ -143,8 +145,10 @@ object AutoTest {
 			scenario.summaryLines().forEach { LOGGER.info("[AutoTest] RUN {}", it) }
 			AutoTestPerf.stop()
 			LOGGER.info("[AutoTest] {}", AutoTestPerf.line())
+			LOGGER.info("[AutoTest] {}", AutoTestWalk.line(SimPlayers.counters(player.uuid).falls.get()))
 			player.connection.sendCommand("hlt set inputLatency default")
 			player.connection.sendCommand("hlt set inputJitter default")
+			if (AUTOSTEP != null) player.connection.sendCommand("hlt set autostep default")
 			screenshot(client)
 		}
 	}
@@ -182,6 +186,9 @@ object AutoTest {
 	private var closeTicks = 0
 	/** Measured Hypixel round trip (see [SimSettings.INPUT_LATENCY]): 3 + up to 1 tick jitter. */
 	private val LATENCY_TICKS = System.getProperty("xclipsen.autotest.latency")?.toIntOrNull()?.coerceIn(0, 40) ?: 3
+
+	/** `-Dxclipsen.autotest.autostep=true|false`: the Autostep Talisman for this run ([SimSettings.AUTOSTEP]); unset keeps the setting. */
+	private val AUTOSTEP = System.getProperty("xclipsen.autotest.autostep")?.toBooleanStrictOrNull()
 	private const val JITTER_TICKS = 1
 
 	/**

@@ -396,38 +396,7 @@ internal class BenchWalkReplay(private val cells: WarpCells, private val speed: 
 
 		private fun column(x: Int, z: Int): Long = BlockPos.asLong(x, 0, z)
 
-		/**
-		 * The columns the planner checks for a walk over [path] from [start] (RouteSearch): the start and the
-		 * walk cells, the corners a diagonal step passes (cornerHolds), the cell a turn overshoots into (turnHolds) and
-		 * the end's coast cells (comesToRest).
-		 */
-		fun checkedColumns(path: List<Long>, start: Long): LongOpenHashSet {
-			val checked = LongOpenHashSet()
-			checked.add(column(BlockPos.getX(start), BlockPos.getZ(start)))
-			var from = start
-			for ((index, cell) in path.withIndex()) {
-				val x = BlockPos.getX(cell)
-				val z = BlockPos.getZ(cell)
-				checked.add(column(x, z))
-				val dx = Integer.signum(x - BlockPos.getX(from))
-				val dz = Integer.signum(z - BlockPos.getZ(from))
-				if (dx != 0 && dz != 0) {
-					checked.add(column(BlockPos.getX(from) + dx, BlockPos.getZ(from)))
-					checked.add(column(BlockPos.getX(from), BlockPos.getZ(from) + dz))
-				}
-				val next = path.getOrNull(index + 1)
-				if (next == null) {
-					checked.add(column(x + dx, z + dz))
-					if (dx != 0 && dz != 0) {
-						checked.add(column(x + dx, z))
-						checked.add(column(x, z + dz))
-					}
-				} else if (Integer.signum(BlockPos.getX(next) - x) != dx || Integer.signum(BlockPos.getZ(next) - z) != dz) {
-					checked.add(column(x + dx, z + dz))
-				}
-				from = cell
-			}
-			return checked
-		}
+		/** The columns the planner checks for a walk over [path] from [start]: [WalkModel.checkedColumns]. */
+		fun checkedColumns(path: List<Long>, start: Long): LongOpenHashSet = WalkModel.checkedColumns(path, start)
 	}
 }

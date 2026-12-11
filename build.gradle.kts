@@ -196,6 +196,8 @@ loom {
 				"autotestLegs" to "xclipsen.autotest.legs",
 				"autotestLegTimeout" to "xclipsen.autotest.legTimeout",
 				"autotestLegModes" to "xclipsen.autotest.legModes",
+				"autotestWalkProfile" to "xclipsen.autotest.walkProfile",
+				"autotestAutostep" to "xclipsen.autotest.autostep",
 			).forEach { (gradleProperty, systemProperty) ->
 				providers.gradleProperty(gradleProperty).orNull?.let { property(systemProperty, it) }
 			}

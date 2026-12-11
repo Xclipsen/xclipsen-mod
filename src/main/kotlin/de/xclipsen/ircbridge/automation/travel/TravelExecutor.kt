@@ -235,6 +235,10 @@ internal class TravelExecutor(private val host: Host, private val sink: Automati
 	private var walkStartCell = 0L
 	private val walkTurnScratch = DoubleArray(2)
 	private var walkOffColumn = Long.MIN_VALUE
+	/** Debug trace only: the columns the planner checked for this walk ([WalkModel.checkedColumns]), null without a trace. */
+	private var walkChecked: LongOpenHashSet? = null
+	/** Debug trace only: feet height when the walk last stood on the ground (NaN before), for unplanned drops. */
+	private var walkGroundY = Double.NaN
 	/** The walk's last press was taken for a walk (no sprint key, no sprint, no double tap): debug check of the model. */
 	private var walkPressWalked = false
 	/** The sneak of the walk's end before an etherwarp is down: it stays down until the walk ends ([finishWalk] carries it on). */
@@ -663,6 +667,8 @@ internal class TravelExecutor(private val host: Host, private val sink: Automati
 		walkAimYaw = Float.NaN
 		walkStartCell = PlayerMotion.feetCell(player)
 		walkOffColumn = Long.MIN_VALUE
+		walkChecked = if (sink.enabled) WalkModel.checkedColumns(cells, walkStartCell) else null
+		walkGroundY = Double.NaN
 		walkPressWalked = false
 		walkEndSneak = false
 		// Without a next teleport the pitch is frozen here: re-reading player.xRot every tick would feed the walk aim's
@@ -719,7 +725,10 @@ internal class TravelExecutor(private val host: Host, private val sink: Automati
 			walkStallTicks = 0
 			host.onProgress()
 		}
-		if (sink.enabled) traceWalkOffPath(player, cell, velocity)
+		if (sink.enabled) {
+			traceWalkOffPath(player, cell, velocity)
+			traceWalkDrop(player)
+		}
 		val targetX = BlockPos.getX(cell) + 0.5
 		val targetZ = BlockPos.getZ(cell) + 0.5
 		val dx = targetX - player.x
@@ -833,19 +842,36 @@ internal class TravelExecutor(private val host: Host, private val sink: Automati
 	private fun walkTurnAlong(player: LocalPlayer, index: Int): Double =
 		WalkModel.turnAlongAt(walkCells, index, walkStartCell, player.x, player.z, walkTurnScratch)
 
-	/** Debug trace: the feet left the walk's columns (a cut corner or a sideways drift), once per column. */
+	/**
+	 * Debug trace: the feet centre entered a column the planner did not check for this walk ([walkChecked]: the walk
+	 * cells, a diagonal's corners, a turn's overshoot cell, the end's coast cells), once per column.
+	 */
 	private fun traceWalkOffPath(player: LocalPlayer, towards: Long, velocity: Double) {
 		val x = Mth.floor(player.x)
 		val z = Mth.floor(player.z)
-		val column = BlockPos.asLong(x, 0, z)
+		val column = WalkModel.column(x, z)
 		if (column == walkOffColumn) return
-		if (BlockPos.getX(walkStartCell) == x && BlockPos.getZ(walkStartCell) == z) return
-		if (walkCells.any { BlockPos.getX(it) == x && BlockPos.getZ(it) == z }) return
+		if (walkChecked?.contains(column) != false) return
 		walkOffColumn = column
 		log {
 			"WALK off path in column $x,$z at ${AutomationDebug.xyz(player.x, player.y, player.z)} towards ${AutomationDebug.cell(towards)} " +
 				"(${walkIndex + 1}/${walkCells.size}) v=${AutomationDebug.d2(velocity)}"
 		}
+	}
+
+	/**
+	 * Debug trace: the feet landed more than [UNPLANNED_DROP] lower than they last stood, in a column that is no walk
+	 * cell (the planner's drops end in one).
+	 */
+	private fun traceWalkDrop(player: LocalPlayer) {
+		if (!player.onGround()) return
+		val drop = walkGroundY - player.y
+		walkGroundY = player.y
+		if (drop.isNaN() || drop <= UNPLANNED_DROP) return
+		val x = Mth.floor(player.x)
+		val z = Mth.floor(player.z)
+		if (walkCells.any { BlockPos.getX(it) == x && BlockPos.getZ(it) == z }) return
+		log { "WALK unplanned drop of ${AutomationDebug.d2(drop)} blocks in column $x,$z at ${AutomationDebug.xyz(player.x, player.y, player.z)}" }
 	}
 
 	// ── Teleports ──────────────────────────────────────────────────────
@@ -1367,6 +1393,8 @@ internal class TravelExecutor(private val host: Host, private val sink: Automati
 		private const val GROUND_BLOCKS_PER_SPEED = 2.8
 		/** Feet within this height of the last walk cell's floor count as level with it. */
 		private const val WALK_LEVEL_EPSILON = 0.1
+		/** Debug trace: a landing this much lower than the walk last stood, outside its cells, is an unplanned drop. */
+		private const val UNPLANNED_DROP = 1.2
 		private const val WALK_STALL_TICKS = 40
 		/** Walk in water: the jump key stays down while the next cell's feet lie this much above the floating feet. */
 		private const val WALK_SWIM_OUT_RISE = 0.2

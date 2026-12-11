@@ -354,6 +354,12 @@ object SimSettings {
 	/** The user's Hypixel Speed stat: 400 = attribute 0.4, four times vanilla walking speed. */
 	val SPEED = int("speed", Category.PLAYER, 400, 100, 500, "", "Hypixel Speed stat given with the kit (100 = vanilla).")
 
+	/**
+	 * Off, as the sim always ran. On: Hypixel's Autostep Talisman, the step height attribute 1.0 while the server sees no
+	 * sneak and vanilla's 0.6 while it does, restored [SimPlayers.AUTOSTEP_RESTORE_TICKS] after the sneak ends.
+	 */
+	val AUTOSTEP = bool("autostep", Category.PLAYER, false, "Autostep Talisman: step height 1.0 unsneaked (0.6 while sneaking).")
+
 	// ── Lag ─────────────────────────────────────────────────────────────
 
 	/**
