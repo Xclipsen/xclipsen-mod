@@ -236,6 +236,12 @@ class FollowWalkTest {
 	}
 
 	@Test
+	fun descentGuardWithoutHeightsYet() {
+		// The careful end can start on a follow walk's first tick, before the cells' heights are read.
+		assertTrue(WalkModel.descentSafe(doubleArrayOf(1.0, 2.0), DoubleArray(0), 100.0, 0, 2.0, 0.0, 100.0, 0.0, 1.0, true, 0.0, 0.5))
+	}
+
+	@Test
 	fun descentGuardTakesAPlannedDropOfThreeBlocks() {
 		val drop = doubleArrayOf(100.0, 100.0, 100.0, 97.0, 97.0, 97.0, 97.0, 97.0)
 		assertTrue(descent(drop, 100.0, 3.3, 100.0, 0.0, 0.5))

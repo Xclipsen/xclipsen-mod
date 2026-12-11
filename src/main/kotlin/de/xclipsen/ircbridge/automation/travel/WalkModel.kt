@@ -340,7 +340,7 @@ internal object WalkModel {
 			if (onGround && move < FLIGHT_STOP) return true
 			val drag = if (onGround) GROUND_DRAG else AIR_DRAG
 			arc += move
-			if (cellArc.isEmpty() || (onGround && arc >= length)) return true
+			if (cellArc.isEmpty() || cellY.size < cellArc.size || (onGround && arc >= length)) return true
 			if (arc > length + END_MARGIN) return false
 			while (index < cellArc.size - 1 && arc > (cellArc[index] + cellArc[index + 1]) * 0.5) index++
 			val ground = if (index == 0 && arc < cellArc[0] - 0.5) startY else cellY[index]

@@ -911,6 +911,7 @@ internal class TravelExecutor(private val host: Host, private val sink: Automati
 		// The careful end of a follow walk starts at the follow walk's speed: its descents stay guarded.
 		val tail = followTail
 		if (tail != null && MovementInput.forward && player.onGround() && velocity >= FOLLOW_DESCENT_CREEP) {
+			readFollowHeights(level)
 			val push = WalkModel.acceleration(PlayerMotion.baseMovementSpeed(player), sprint || player.isSprinting)
 			if (!followFlightSafe(tail, player, followProgress(tail, player.x, player.z), velocity, push)) {
 				MovementInput.forward = false
@@ -980,6 +981,7 @@ internal class TravelExecutor(private val host: Host, private val sink: Automati
 		val velocity = motion.horizontalDistance()
 		val previousLeg = followLeg
 		val progress = followProgress(legs, x, z)
+		readFollowHeights(level)
 		if (followLeg != previousLeg) {
 			log { "WALK leg ${followLeg + 1}/${legs.size - 1} at ${AutomationDebug.xyz(x, player.y, z)} v=${AutomationDebug.d2(velocity)}" }
 		}
@@ -1062,10 +1064,6 @@ internal class TravelExecutor(private val host: Host, private val sink: Automati
 		// Down steps at speed: the run flies over them, and a flight over several lands as one long fall. Forward only
 		// while every flight ahead lands safely; when even a released run would not, the sneak holds it at the edge.
 		val cells = EtherwarpRays.levelCells(level)
-		if (followCellY.size != walkCells.size) {
-			followCellY = DoubleArray(walkCells.size) { TravelRays.feetY(cells, walkCells[it]) }
-			followStartY = TravelRays.feetY(cells, walkStartCell)
-		}
 		// A nearly standing run always gets its press: no slower start exists, and holding still would stall the trip.
 		if (keys != 0 && !(player.onGround() && velocity < FOLLOW_DESCENT_CREEP)) {
 			val push = if (keys and SteerKeys.FORWARD != 0) acceleration else acceleration / WalkModel.SPRINT_FACTOR
@@ -1115,6 +1113,14 @@ internal class TravelExecutor(private val host: Host, private val sink: Automati
 			if (WalkModel.coastStays(legs, x, z, vx + followDirection[0] * push, vz + followDirection[1] * push)) return keys
 		}
 		return 0
+	}
+
+	/** The feet heights of the walk's cells and start cell for the descent guard, read once per walk. */
+	private fun readFollowHeights(level: net.minecraft.client.multiplayer.ClientLevel) {
+		if (followCellY.size == walkCells.size) return
+		val cells = EtherwarpRays.levelCells(level)
+		followCellY = DoubleArray(walkCells.size) { TravelRays.feetY(cells, walkCells[it]) }
+		followStartY = TravelRays.feetY(cells, walkStartCell)
 	}
 
 	/** [WalkModel.descentSafe] for the running follow walk from the feet of [player], [progress] along [legs]. */
