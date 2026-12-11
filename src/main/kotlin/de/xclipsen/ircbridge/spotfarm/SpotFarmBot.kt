@@ -194,6 +194,9 @@ object SpotFarmBot {
 	/** The multi-hit spacing's strafe side and when it changes; the world view its steps are checked against. */
 	private var strafeRight = false
 	private var strafeFlipTick = 0L
+	/** Ticks the crosshair has missed the target the camera is aimed at ([SpotFarmSpacing.spacingDistance]), and that target. */
+	private var crosshairShortTicks = 0
+	private var crosshairShortId = -1
 	private var spacingView: SnapshotView? = null
 	private var spacingViewTick = Long.MIN_VALUE / 2
 	private val spacingDirection = DoubleArray(2)
@@ -711,7 +714,15 @@ object SpotFarmBot {
 		val tick = HotbarSwapGuard.currentTick()
 		// A one-hit mob is hit in passing: the run goes on and turns to the next mob once the hit is out
 		// ([tickClickResult]). A multi-hit mob is kept at the edge of the reach ([space]).
-		if (oneHitFight) settleMovement(player, entity.x, entity.z, straightLineTo(level, player, entity)) else space(player, entity, range, distance, tick)
+		if (current.id != crosshairShortId) {
+			crosshairShortId = current.id
+			crosshairShortTicks = 0
+		}
+		if (oneHitFight) {
+			settleMovement(player, entity.x, entity.z, straightLineTo(level, player, entity))
+		} else {
+			space(player, entity, range, SpotFarmSpacing.spacingDistance(distance, range, crosshairShortTicks), tick)
+		}
 		current.waitingSinceMs = 0L
 		aimAt(player, entity)
 		// After a trip (a teleport leaves the AOTV in hand) the weapon slot comes back first: no hit before it is held.
@@ -719,13 +730,18 @@ object SpotFarmBot {
 		if (!held || pendingClickTick >= 0L || !aimedAt(player, entity, range + 1.0)) return
 		// A left click only while the crosshair is on the target: one off it would be dropped by the guard anyway (the
 		// guard checks the fresh crosshair again when the click goes out). A matching one-hit mob in the way is hit in
-		// passing, which clears the line. Any other held-back click still counts as dropped at the click rate, so a mob
-		// the crosshair never reaches (behind a block or a mob it may not hit) is let go as before.
-		if (weapon.mode == SpotFarmAttackMode.LEFT_CLICK && (client.hitResult as? EntityHitResult)?.entity?.id != current.id) {
+		// passing, which clears the line. A crosshair on nothing while aimed at the target falls short of it: the
+		// spacing walks in ([SpotFarmSpacing.spacingDistance]). A held-back click on a block or a mob it may not hit
+		// counts as dropped at the click rate, so a mob the crosshair never reaches is let go as before.
+		val crosshair = client.hitResult
+		val onTarget = (crosshair as? EntityHitResult)?.entity?.id == current.id
+		val missed = crosshair == null || crosshair.type == HitResult.Type.MISS
+		crosshairShortTicks = if (missed && weapon.mode == SpotFarmAttackMode.LEFT_CLICK) crosshairShortTicks + 1 else 0
+		if (weapon.mode == SpotFarmAttackMode.LEFT_CLICK && !onTarget) {
 			if (passingHit(client, player, config, now)) return
 			if (now >= nextClickAtMs) {
 				nextClickAtMs = now + SpotFarmClicks.intervalMs(config.spotFarmMinCps, config.spotFarmMaxCps, random)
-				countDropped(current, now)
+				if (SpotFarmSpacing.heldBackCounts(missed, crosshairShortTicks)) countDropped(current, now)
 			}
 			return
 		}

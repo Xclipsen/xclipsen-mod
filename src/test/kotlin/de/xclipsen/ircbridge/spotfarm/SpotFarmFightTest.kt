@@ -166,6 +166,25 @@ class SpotFarmFightTest {
 		assertTrue(SpotFarmSpacing.far(1.5) > SpotFarmSpacing.near(1.5))
 	}
 
+	@Test
+	fun `a crosshair that keeps missing the aimed-at target walks the spacing in`() {
+		val inBand = 2.3
+		assertEquals(inBand, SpotFarmSpacing.spacingDistance(inBand, 3.0, shortTicks = 1), 1.0E-9)
+		val short = SpotFarmSpacing.spacingDistance(inBand, 3.0, shortTicks = SpotFarmSpacing.SHORT_TICKS)
+		assertTrue(short > SpotFarmSpacing.far(3.0))
+		val keys = SpotFarmSpacing.keys(short, 3.0, 0f, 0.0, 2.0, strafeRight = true) { true }
+		assertTrue(keys and SpotFarmSpacing.FORWARD != 0, "walks in")
+		// Out of reach anyway: the distance stays.
+		assertEquals(2.9, SpotFarmSpacing.spacingDistance(2.9, 3.0, shortTicks = 10), 1.0E-9)
+	}
+
+	@Test
+	fun `a held-back click counts as dropped on a block or another mob, on nothing only after a while`() {
+		assertTrue(SpotFarmSpacing.heldBackCounts(missed = false, shortTicks = 0))
+		assertFalse(SpotFarmSpacing.heldBackCounts(missed = true, shortTicks = 5))
+		assertTrue(SpotFarmSpacing.heldBackCounts(missed = true, shortTicks = SpotFarmSpacing.SHORT_COUNT_TICKS))
+	}
+
 	// ── Patrol ──────────────────────────────────────────────────
 
 	@Test

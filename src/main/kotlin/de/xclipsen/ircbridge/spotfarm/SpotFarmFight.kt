@@ -157,6 +157,25 @@ internal object SpotFarmSpacing {
 
 	fun far(range: Double): Double = (range - FAR_MARGIN).coerceAtLeast(near(range) + 0.2)
 
+	/** After this many ticks of the crosshair missing the aimed-at target, the target counts as out of reach. */
+	const val SHORT_TICKS = 2
+	/** After this many ticks of missing, a held-back click counts as dropped again (a mob the bot cannot close in on). */
+	const val SHORT_COUNT_TICKS = 60
+
+	/**
+	 * The distance the spacing works with: the box distance, unless the crosshair has missed the target it is aimed at
+	 * for [shortTicks] (the view ray meets the box beyond the pick range, as from above or below): then it is out of
+	 * reach whatever the box distance says and the spacing walks in.
+	 */
+	fun spacingDistance(distance: Double, range: Double, shortTicks: Int): Double =
+		if (shortTicks >= SHORT_TICKS) kotlin.math.max(distance, far(range) + 0.05) else distance
+
+	/**
+	 * Whether a click held back because the crosshair is off the target counts as dropped: on a block or a mob it may
+	 * not hit at once; on nothing ([missed], the spacing walks in) only after [SHORT_COUNT_TICKS].
+	 */
+	fun heldBackCounts(missed: Boolean, shortTicks: Int): Boolean = !missed || shortTicks >= SHORT_COUNT_TICKS
+
 	/**
 	 * The keys for one tick: [distance] from the eyes to the mob's box, the mob at [dx], [dz] (horizontal) from the feet,
 	 * the view along [yawDegrees], [strafeRight] the current strafe side. [safe] answers whether a step with the given
