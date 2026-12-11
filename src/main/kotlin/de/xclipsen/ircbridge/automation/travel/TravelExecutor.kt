@@ -1108,9 +1108,11 @@ internal class TravelExecutor(private val host: Host, private val sink: Automati
 
 	/**
 	 * Whether the run, pushed by [push] this tick and released after, lands every flight off the steps ahead within
-	 * [FOLLOW_SAFE_FALL]: on the ground it keeps [WalkModel.GROUND_DRAG] of its speed per tick, in the air 0.91 while
-	 * gravity pulls the feet down; the ground along the legs is the feet height of the walk cell nearest each point.
-	 * Followed until the run stands, the walk's end, or [FOLLOW_FLIGHT_TICKS].
+	 * [FOLLOW_SAFE_FALL], or within the drop the plan itself makes into the landing cell (at most
+	 * [FOLLOW_PLANNED_FALL_MAX], still harmless): on the ground it keeps [WalkModel.GROUND_DRAG] of its speed per tick,
+	 * in the air 0.91 while gravity pulls the feet down; the ground along the legs is the feet height of the walk cell
+	 * nearest each point. Followed until the run stands (a standing run flies off nothing), the walk's end, or
+	 * [FOLLOW_FLIGHT_TICKS].
 	 */
 	private fun followFlightSafe(legs: FollowWalk, player: LocalPlayer, progress: Double, velocity: Double, push: Double): Boolean {
 		var arc = progress
@@ -1122,6 +1124,7 @@ internal class TravelExecutor(private val host: Host, private val sink: Automati
 		var index = max(0, walkIndex - 1)
 		for (tick in 0 until FOLLOW_FLIGHT_TICKS) {
 			val move = vh + if (tick == 0) push else 0.0
+			if (grounded && move < FOLLOW_FLIGHT_STOP) return true
 			arc += move
 			if (arc >= legs.length) return true
 			while (index < walkCells.size - 1 && arc > (followCellArc[index] + followCellArc[index + 1]) * 0.5) index++
@@ -1138,7 +1141,8 @@ internal class TravelExecutor(private val host: Host, private val sink: Automati
 			if (!grounded) {
 				y += vy
 				if (y <= ground) {
-					if (top - ground > FOLLOW_SAFE_FALL) return false
+					val planned = (if (index == 0) followStartY else followCellY[index - 1]) - followCellY[index]
+					if (top - ground > max(FOLLOW_SAFE_FALL, min(planned + FOLLOW_PLANNED_FALL_TOLERANCE, FOLLOW_PLANNED_FALL_MAX))) return false
 					grounded = true
 					y = ground
 					vy = 0.0
@@ -1800,6 +1804,9 @@ internal class TravelExecutor(private val host: Host, private val sink: Automati
 		private const val FOLLOW_END_ABOVE = 0.55
 		/** Follow walk: the longest fall a flight off the steps ahead may end in (fall damage starts above 3 blocks). */
 		private const val FOLLOW_SAFE_FALL = 2.5
+		/** Follow walk: a planned drop of up to 3 blocks lands without damage; the flight may match it this closely. */
+		private const val FOLLOW_PLANNED_FALL_MAX = 3.0
+		private const val FOLLOW_PLANNED_FALL_TOLERANCE = 0.1
 		/** Follow walk: ticks of a run (and its flights) [followFlightSafe] follows ahead. */
 		private const val FOLLOW_FLIGHT_TICKS = 40
 		/** Follow walk: below this speed (blocks per tick) on the ground the run counts as standing. */
