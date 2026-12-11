@@ -93,7 +93,8 @@ How they look and behave:
 Settings (`/hlt settings mobs`, `/hlt set <key> <value>`, saved per world): `mobs`, `cryptGhoulCap`,
 `cryptGhoulRespawnDelay`, `goldenGhoulCap`, `goldenGhoulRespawnDelay`, `goldenGhoulChance`, `cryptGhoulHits`,
 `goldenGhoulHits`, `cryptGhoulHealth`, `goldenGhoulHealth`, `shortHealth` (45k/45k), `mobTypeIcon`, `mobsAggressive`,
-`mobDamage`, `mobLeash`, `cryptGhoulCoins`, `goldenGhoulCoins`.
+`mobDamage`, `mobLeash`, `cryptGhoulCoins`, `goldenGhoulCoins`, `cleaveRadius` (blocks, 0 = off: a player's hit on a
+Crypt Ghoul also hits the Crypt Ghouls within it, with the full damage; logged as `[MobSim] CLEAVE`).
 
 Commands (hub world only): `/hlt mobs` (status), `/hlt mobs respawn` (all ghouls anew, delays skipped),
 `/hlt mobs clear`, `/hlt mobs spawn crypt|golden` (at the free spot nearest to you), `/hlt goto <point>` (any named

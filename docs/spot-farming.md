@@ -93,6 +93,56 @@ lower chambers. The template spot (island Hub) has three boxes (block corners, i
 | Crypt west | -138, 42, -149 | -107, 48, -119 | lower chamber around the Golden Ghoul spawn (-128, 42, -138) |
 | Crypt tunnels | -138, 47, -135 | -50, 56, -86 | the tunnels between them (feet at y 47..54) |
 
+## Fight and idle time (decisions 16–23)
+
+As built in part 2 of [spot-farming-one-hit.md](spot-farming-one-hit.md); everything here waits for la's test in game.
+
+- **Pending hits** (`SpotFarmPendingHits`): every click goes into a list until the server has answered it. The attack
+  guard records, on the fresh crosshair when the click is sent, the mob actually under it (it may be another matching
+  mob than the target) or that the click was dropped (no packet). A mob with a sent hit that dies within the hit window
+  (150 ms plus twice the ping and twice the frame time, as packets are read once per frame; 250–1500 ms) of our first
+  hit is a one-hit kill; one that outlives the window survived; one that dies up to 3 s after our latest hit is still
+  ours. Kill credit, the hop backoff reset, the kill limit, the
+  stats and the patrol's death points all follow these answers, so a kill counts after the bot has turned away, a hit
+  that landed on another mob is that mob's, and a dropped click counts for nothing.
+- **One-hit detection** (`SpotFarmOneHit`, no setting): every rule starts as one-hit. Two first hits that the mobs
+  survived among the rule's last six turn it multi-hit; three one-hit kills in a row turn it back. Reset on stop and
+  world change. `[SpotFarm] RULE <label> fought as one-hit|multi-hit now (…)` logs each change.
+- **One-hit fight**: in reach the run keeps going (forward stays down while the coast still ends short of the mob), the
+  first click goes out as soon as the crosshair is on the mob, and once the guard has sent it the bot chooses the next
+  mob at once (pre-turn) while the answer is pending. A mob with a pending hit is not chosen again; a survivor becomes a
+  candidate again when its window ran out (the follow-up hit). The CPS applies to multi-hit rules only.
+- **Passing hits**: a matching one-hit mob under the crosshair within reach that is not the target gets a click with the
+  weapon in hand (at most one per 150 ms); the guard applies the target choice's exclusions to every mob other than the
+  target (`SpotFarmGuard`: blacklisted, contested with Skip Contested Mobs, outside the area).
+- **Multi-hit fight** (`SpotFarmSpacing`): the mob is kept near the reach edge, between the reach minus 0.9 and minus
+  0.45 blocks from the eyes to its box (2.1–2.55 at reach 3; a band at 2.45–2.9 missed most clicks in the sim, the
+  crosshair's ray meets the box farther away): forward when it is farther, back and sneak when it comes closer,
+  strafing in between with the side changing every 8–20 ticks. A left click goes out only while the crosshair is on
+  the target. Every step is checked against the world snapshot first:
+  a standable cell at the feet's level or one lower, room for the head, inside the area (0.5 blocks of slack), and a
+  rise only while the step height walks it up unsneaked. Sneaking turns the Autostep Talisman off: no step-up is
+  planned or chased within `Autostep.SETTLE_TICKS` after a sneak.
+- **Target choice** (`SpotFarmTargeting`, `SpotFarmPathTimes`, `SpotFarmChain`): once per scan interval a path-time
+  request on the travel planner's thread floods the standable cells of the area (the boxes plus 4 blocks) from the
+  player's feet and from the best four candidates (4000 cells per flood, 15 ms per request). The queue never lets it
+  displace a route request: it is skipped while one waits or runs, and a newer one only replaces a waiting path-time
+  request (`PlannerQueue`). A candidate's score uses its walking time to reach instead of the straight distance, and
+  the look-ahead chain orders the next three of the best five by walking plus turning time (`TravelTiming.turnTicks`),
+  priority first; its first mob is taken while it is eligible and of the top priority. Without a fresh result (three
+  scan intervals) the straight line decides as before.
+- **Cleave** (`SpotFarmCleave`): a candidate gets 1.5 blocks of bonus per matching mob within 3.3 blocks (at most
+  three). Each sent hit opens a zone of 4.5 blocks around the mob it landed on for the hit window plus 400 ms: a
+  matching mob that the scanner saw there at its last scan and that is now dead or gone counts as our kill
+  (`KILL … (cleave)`), and mobs inside a zone give `SpotFarmContest` no evidence, so a cleaved neighbour is never
+  marked contested. Without Cleave a neighbour dying in that window by someone else's hit would be counted too.
+- **Patrol When Idle** (`SpotFarmPatrol`, on by default; off stands and waits): the bot remembers per spot (8 spots,
+  24 points each, for the session) where matching mobs were first seen inside the area and where they died. After
+  1.5–3 s without a target it walks to one of these points at least 4 blocks away (recent and busy points weigh
+  more; the follow profile, no teleports, braking into the point), stands 2–5 s there looking around, and now and
+  then sneaks or strafes for a few ticks while standing (a strafe only where the step is safe). A target found on the
+  way takes the run over. Return to Spot, breaks, warps and hops end a patrol walk.
+
 ## Contracts between the parts
 
 The parts are built in parallel and wired together afterwards. Until then the farm bot talks to the other parts only
@@ -112,7 +162,12 @@ The simulation drives the bot through `SpotFarmBot.start(client): String?` (null
 |---|---|
 | `[SpotFarm] STATE <from> -> <to> (<reason>)` | state change |
 | `[SpotFarm] TARGET <label> id=<entity id> at <x,y,z> d=<distance> (<why>)` | target chosen |
-| `[SpotFarm] KILL <label> at <x,y,z> after <ms> ms, <hits> hits` | kill counted |
+| `[SpotFarm] KILL <label> at <x,y,z> after <ms> ms, <hits> hits[ (cleave)][; gap <ms> ms]` | kill counted (from the pending hits; `(cleave)`: a neighbour of our hit; `gap`: since the run's previous kill) |
+| `[SpotFarm] PASSING HIT <label> id=<id> d=<distance>` | a click on a matching mob passing through reach |
+| `[SpotFarm] RULE <label> fought as one-hit or multi-hit now (<why>)` | the one-hit detection changed a rule |
+| `[SpotFarm] PATROL to <x,y,z> (<spawn or death> point, seen <n>x)` | a patrol walk started |
+| `[SpotFarm] PLANNER routes=… superseded=… displacedByPathTime=… pathTimes=… skipped=… pathSuperseded=… pathRun=… requests=… results=… chainPicks=…` | at stop: the planner queue's counts during the run (`displacedByPathTime` is 0 by design) and the path-time requests |
+| `[SpotFarm] HITS sent=… dropped=… oneHitKills=… cleaveKills=… passing=… preTurns=…` | at stop: the run's hits |
 | `[SpotFarm] STOP <reason>` | bot stopped |
 | `[SpotFarm] FAILSAFE <guard> triggered (<action>): <detail>` | a failsafe guard fired; a stop is also logged as `Spot Farming failsafe <guard>: <detail>` |
 | `[SpotFarm] ISLAND …`, `[SpotFarm] HOP …`, `[SpotFarm] TRAVEL …` | a warp or lobby hop: phase changes, sends, arrival, end or refusal |
@@ -140,8 +195,9 @@ The farm bot uses the shared pieces of [bot-safety.md](bot-safety.md); this list
   and after a world change it did not cause; Lobby Hop When Crowded hops out to the via island and back (from the Hub:
   `/warp home`). Retries, backoffs, Hypixel's transfer cooldown and timeouts are the shared ones; a kill resets the hop
   backoff. A failed warp or hop stops the bot (a normal end when Hypixel refuses a locked warp, else a failsafe).
-- `/xclipsen dev spotfarm status` shows the bot, its trip, the island trip and the failsafe's guards with the last
-  trigger.
+- `/xclipsen dev spotfarm status` shows the bot, the fight (one-hit state per rule, the chain, pending hits, the hit
+  window, the patrol target, path times and the planner queue), its trip, the island trip and the failsafe's guards
+  with the last trigger.
 
 ## Performance
 
@@ -153,6 +209,9 @@ The bot must not cost noticeable FPS or cause periodic frame-time spikes (AGENTS
 - `goTo` is cheap to repeat for a moving target: a running plan is kept while the goal stays within the arrival
   radius, at most one search is in flight and re-plans are throttled.
 - Close targets (about 5 blocks, straight line) are chased directly, without a search.
+- Path times for the target choice run on the same planner thread as their own request kind, at most one per scan
+  interval, with their own budget (15 ms, 4000 cells per flood) and never ahead of or instead of a route request. The
+  fight's step checks read the snapshot through one view renewed per scan interval.
 - Mobs are scanned every 4–5 ticks, only inside the spot's boxes plus a margin, with the nametag association shared
   with Custom ESP; match results are cached per entity.
 - Render and HUD callbacks only draw cached values; prices and stats are fetched off the client thread.
@@ -161,8 +220,11 @@ The bot must not cost noticeable FPS or cause periodic frame-time spikes (AGENTS
 
 ## Testing
 
-- Unit tests (`src/test`): mob matching (name, type, armor), target choice, spots, slot and item checks, click timing,
-  teleport gating, loot parsing and stats.
+- Unit tests (`src/test`): mob matching (name, type, armor), target choice (path times, Cleave bonus, pending hits,
+  the chain's head), spots, slot and item checks, click timing, teleport gating, loot parsing and stats; pending hits
+  (kills after turning away, hits on another mob, dropped and unseen clicks, the credit time), one-hit detection, Cleave
+  credit against `SpotFarmContest`, guard exclusions, chain order, path times around walls, spacing keys and ground
+  checks, patrol memory, the planner queue and the Look Around migration.
 - Simulation (`docs/simulation.md`): the Hub world has 17 Crypt Ghoul spots and the two Golden Ghoul spots, all inside
   the template's boxes, a Hypixel-like sidebar with a purse, and a farm kit (weapon in hotbar slot 1, AOTV with
   etherwarp in slot 3).
@@ -171,7 +233,9 @@ The bot must not cost noticeable FPS or cause periodic frame-time spikes (AGENTS
     Seven legs: spawn to the crypt entrance and into the east chamber, east to west chamber through the tunnels, west
     chamber up to the Graveyard, two surface crossings of 390 and 460 blocks and a climb of 107 blocks. Each leg runs
     once with teleports and once walking only, to show what the AOTV shortcuts save.
-  - The report adds search, tick and frame times. Frame times on the server come from software rendering; compare them
+  - One-hit ghouls and Cleave: a sim settings file (`XCLIPSEN_SIM_SETTINGS`) with `"cryptGhoulHits": 1` and, for
+    Cleave, `"cleaveRadius": 3.5` (a player's hit on a Crypt Ghoul hits the Crypt Ghouls within that radius too).
+  - The report adds search, tick and frame times, the time between kills, Cleave kills and the `PLANNER`/`HITS` lines. Frame times on the server come from software rendering; compare them
     only between runs on the same machine.
   - Result 2026-12-08: all 14 trips arrive, the teleports save 61–97 % of the walking time, no client tick over 50 ms
     (details and the fixes that got there: [travel-planner.md](travel-planner.md#hub-travel-legs-spot-farming)).

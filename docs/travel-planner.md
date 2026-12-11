@@ -121,8 +121,11 @@ when (travel.tick(client, player)) {
   behind `AotvClickGuard`, and the camera through `HumanRotation`. After a teleport the AOTV stays selected: the bot
   selects its weapon again with `AutomationInput.selectHotbar` before it attacks (one slot change per tick, never in
   the tick of a click).
-- **Performance.** Every caller shares the one planner thread (one waiting request; a newer one replaces it) and the
-  one snapshot, and a trip has at most one request in flight. Short moves take a small budget
+- **Performance.** Every caller shares the one planner thread and the one snapshot, and a trip has at most one
+  request in flight. The thread's queue (`PlannerQueue`) holds one waiting route request (a newer one replaces it)
+  and one waiting path-time request of the farm bot's target choice (`TravelPlanner.submitPathTimes`, a `PathTimes`
+  flood over the farm area): a path-time request is skipped while a route request waits or runs, never displaces one,
+  and runs only when no route request waits. `TravelPlanner.queueCounts()` counts both kinds. Short moves take a small budget
   (`TravelTrip.SHORT_BUDGET_MS`, 80 ms) and may raise `heuristicWeight` (3 for rough goals). `render(context)`, called
   from the bot's world render callback, only replays the cached path geometry. Walk-only searches (no AOTV, teleports
   off, guides) may expand 150 000 nodes instead of 30 000 (`TravelPlanRequest.maxExpansions`): they are cheap per node
@@ -183,8 +186,11 @@ it) pick how a route's walk runs are planned and walked (decision 24 in `docs/sp
     A run below 0.1 blocks per tick on the ground always gets its press: no slower start exists, and holding still
     stalled the walk at the top of planned 2- and 3-block drops.
   - *Ends.* A run that ends in a teleport, or ends the route with `Options.endBrake` (the default), hands its last
-    stretch, once the coast of the run reaches it, to the careful rules: rest on the cell, `HOLD_END`, the end sneak
-    before an etherwarp. `TravelTrip.Options.followsMob` turns `endBrake` off: an arrived trip leaves the keys held
+    stretch to the careful rules: rest on the cell, `HOLD_END`, the end sneak before an etherwarp. It slows first
+    (`FollowSteer.end`): once the run's coast with one more press would reach that stretch, forward is let go while
+    the pursuit keeps steering, and the careful rules take over only at 0.3 blocks per tick or less, or on the last
+    cell (`WALK slowing for the careful end`, `WALK slowed to …`). Handing over at 0.5 blocks per tick overshot the
+    careful rules sideways off the path (the Galatea fall of part 1). `TravelTrip.Options.followsMob` turns `endBrake` off: an arrived trip leaves the keys held
     for the bot's fight, which settles without letting go at full speed.
   - *Moving goals.* With `FOLLOW` a retarget does not stop the route: the trip keeps walking the old legs while the
     new plan computes (`TravelExecutor.requestSplice`) and splices it in at the current cell (`onSplice`); a
