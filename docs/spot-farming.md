@@ -2,7 +2,9 @@
 
 A bot mode that farms chosen mobs in a chosen area: it travels to the area (walking, etherwarp, instant
 transmission), picks the best matching mob there, gets into reach, kills it with the configured item and repeats.
-This page is the agreed plan (decisions with la on 2026-12-08), the design and the contracts between its parts. It
+This page is the agreed plan (decisions with la on 2026-12-08, 16–37 on 2026-12-11), the design and the contracts
+between its parts. Fluid walking, one-hit farming and the Revenant slayer (decisions 16–37) are planned in
+[spot-farming-one-hit.md](spot-farming-one-hit.md). It
 grows with the implementation; nothing here is final until la has tested it in game.
 
 ## Decisions
@@ -13,9 +15,9 @@ grows with the implementation; nothing here is final until la has tested it in g
 | 2 | Mob list | Own farm list (name/nametag, entity type, armor, priority), matched with the same detection code as Custom ESP, plus "Import from Custom ESP" to turn an ESP rule into a farm rule. |
 | 3 | Spots | A spot is a named area of one or more boxes (two corners each); the bot farms in their union. Several spots per island, one active per island. Corners are picked in a freecam editor (freecam only there, no general freecam feature); fallback commands `pos1`/`pos2`. |
 | 4 | Weapon | One global hotbar slot and click mode (left-click melee or right-click ability), optionally overridden per mob rule; optional required item name or id in the slot. |
-| 5 | Combat | 8–12 CPS by default (configurable). The current kill is finished first; priority only picks the next target. Mobs another player is fighting are left alone. |
+| 5 | Combat | 8–12 CPS by default (configurable). The current kill is finished first; priority only picks the next target. Mobs another player is fighting are left alone. For one-hit rules decision 19 replaces the CPS and the finish-first rule. |
 | 6 | Movement | The pathfinder shared with the Hideonleaf macro (walking, etherwarp, AOTV); teleports also inside the area when faster, can be turned off. Auto warp to the spot's island (option, on). Lobby hop when the area stays crowded (option, off; e.g. 3+ players for 2 min). |
-| 7 | Empty area | Wait in the area and look around naturally, no time limit. |
+| 7 | Empty area | Wait in the area and look around naturally, no time limit. Replaced by the patrol of decision 21. |
 | 8 | Safety | Failsafe = stop + alarm sound (server teleport, forced rotation, item gone, death), like the Hideonleaf macro. Random pauses on by default: every 20–40 min for 1–3 min. |
 | 9 | HUD and stats | Kills (total, per mob, per hour), coins from the purse, drops valued with Bazaar/AH prices (Instant Sell by default, Sell Offer option). Kept per session, per spot and lifetime, per Minecraft account. |
 | 10 | Settings | Own module in the ClickGUI (category SkyBlock); its values are separate from the Hideonleaf macro, the code underneath is shared. |
@@ -24,9 +26,32 @@ grows with the implementation; nothing here is final until la has tested it in g
 | 13 | Preset | A test template "Hub Crypt": the spot below plus the Ghoul mob list, created by a button/command and freely editable afterwards. |
 | 14 | AOTV shortcuts | With an AOTV/AOTE in the hotbar the bot teleports wherever it saves time: instant transmission, and etherwarp when merged, on the way to the spot, to far targets inside the area and between its levels (option "Teleport Shortcuts", on; inside the area only beyond a minimum distance, default 10 blocks; mana reserve option for ability weapons). The planner decides by time; without an AOTV the bot walks. |
 | 15 | Performance | No noticeable FPS cost and no periodic frame-time spikes; see [Performance](#performance). |
+| 16 | Weapon style | The main case is a melee (left-click) weapon that kills a mob with one hit. |
+| 17 | One-hit detection | Automatic per mob rule, no setting: start in one-hit behaviour; a rule whose mobs repeatedly survive the first hit (e.g. Golden Ghoul) is fought to the death as a multi-hit rule. |
+| 18 | Timing | Like a good player: the camera turns to the next mob while the hit lands, a short jittered reaction (about 150–300 ms) while moving, which replaces today's post-kill decision pause; turns through `HumanRotation`; Variation, breaks and look speed stay. |
+| 19 | One-hit fight | Hit while walking past, never stop; turn to the next mob at once; a follow-up hit only when the mob survived. Supersedes decision 5's "finish the current kill" and the CPS for one-hit rules (one click, then the death check); CPS stays for multi-hit rules. |
+| 20 | Multi-hit fight | Spacing at the reach edge (about 2.5–3 blocks): sneak backwards when the mob comes closer, step forward when it is out of reach, a little strafing. Automatic for every multi-hit mob (Golden Ghoul, minibosses, the boss). |
+| 21 | No target | Patrol the spot: walk to points where mobs recently spawned or died, sneak in short pauses (never while walking: sneaking turns the Autostep Talisman off), strafe briefly, look around; never stand still for long. The setting "Look Around" becomes "Patrol When Idle" (on by default; off = stand and wait). |
+| 22 | Target choice | Real path time (walking and turning, walls and levels) plus a look-ahead chain over the next 2–3 mobs; priority still comes first. |
+| 23 | Cleave | A bonus for mobs with matching mobs close beside them; matching mobs that die near the hit target shortly after our hit count as our kills (stats, kills per hour, kill limit). |
+| 24 | Edges | Walk fluidly and cut corners; brake only before a harmful drop: a fall of more than 3 blocks, lava or void. Stepping down is fine. |
+| 25 | Hideonleaf | The fluid walk is a profile of the shared travel layer. Hideonleaf gets it only if the Galatea sim keeps 0 falls and at least the same kills per hour; until then it keeps the careful profile unchanged. |
+| 26 | Slayer scope | Zombie slayer (Revenant Horror) only, tiers T1–T5 including dodging the T5 (Atoned Horror) TNT. Islands: wherever the active spot is; tuned and simulated in the Hub. Other slayers are out of scope. |
+| 27 | Quest restart | After the boss dies, wait a few seconds for Auto-Slayer's restart. Without it, send `/call maddox`, then pick Revenant and the tier in Maddox's menu and confirm. When the call fails, farm on and say so once. |
+| 28 | Quest tier | The tier of the quest that just ended (from the scoreboard); no quest at the start: start one with the configured tier. |
+| 29 | Minibosses | During a quest, Revenant minibosses get a high priority without an own rule and are fought with spacing; the own boss always comes first. |
+| 30 | Low health | No protection (decision 8 holds); a death triggers the normal failsafe. |
+| 31 | Weapons | New setting "Miniboss Weapon" (hotbar slot, la's combat-XP weapon), used automatically for minibosses when it holds an item. Boss: the bot measures the damage of the normal and the miniboss weapon over a window of hits (boss nametag health) and keeps the stronger one. |
+| 32 | Menu clicks | Exception to "only genuine inputs", only for Maddox's menus: clicks with human gaps, only within a short window after the bot's own `/call maddox`, only on the expected menu titles and verified slots; any other screen or a timeout is still a failsafe; documented in `docs/spot-farming.md` and `docs/bot-safety.md`. |
+| 33 | Quest cost | New setting "Minimum Purse": below it no quest is started (farm on without); quest costs are booked in the profit HUD. |
+| 34 | Quest failure | Restart once; two failed quests in a row stop the bot with the alarm. |
+| 35 | Boss priority | While the own boss lives or the bot drives Maddox's menu, breaks, max runtime, kill limit and the crowd lobby hop wait; Stop on Nearby Player and every failsafe act at once. |
+| 36 | PR | Everything goes into PR #34 (la's explicit choice). |
+| 37 | Sim terrain | `data/hub-region` and `data/galatea-region` are on netcup (copied from ionos on 2026-12-11, SHA-256 checked). |
 
 Only genuine inputs: key presses through the existing KeyMapping overrides (`AutomationInput`, the movement input of the
-travel layer) and the camera through `HumanRotation`; no extra or unusual packets. The farm bot never runs together
+travel layer) and the camera through `HumanRotation`; no extra or unusual packets. The one exception (decision 32): the Revenant quest
+restart clicks Maddox's menus after the bot's own `/call maddox`, only there, with human gaps and verified slots. The farm bot never runs together
 with the Hideonleaf bot.
 
 ## Parts
