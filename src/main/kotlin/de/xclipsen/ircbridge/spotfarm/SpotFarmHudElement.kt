@@ -64,6 +64,7 @@ object SpotFarmHudElement : XclipsenHudElement(
 		SpotFarmBot.State.APPROACH -> "Approaching"
 		SpotFarmBot.State.ATTACK -> "Attacking"
 		SpotFarmBot.State.PAUSE -> "On a break"
+		SpotFarmBot.State.SLAYER -> "Starting a slayer quest"
 	}
 
 	private const val TITLE = "Spot Farming"

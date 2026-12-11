@@ -5,6 +5,7 @@ import de.xclipsen.ircbridge.EspRule
 import de.xclipsen.ircbridge.SoundCatalog
 import de.xclipsen.ircbridge.XclipsenIrcBridgeClient
 import de.xclipsen.ircbridge.automation.safety.BotFailsafeAlert
+import de.xclipsen.ircbridge.slayer.SlayerTiers
 
 /**
  * Limits, defaults and normalization of the Spot Farming settings (all shared in config.json, none account-scoped).
@@ -38,6 +39,9 @@ object SpotFarmOptions {
 	/** Mana the travel layer keeps for right-click-ability weapons (its plan request's manaReserve). */
 	const val MAX_MANA_RESERVE = 5_000
 	const val MANA_RESERVE_STEP = 50
+	/** Minimum Purse of the Revenant slayer: up to this many coins, in steps of [MIN_PURSE_STEP]. */
+	const val MAX_SLAYER_MIN_PURSE = 50_000_000
+	const val MIN_PURSE_STEP = 100_000
 
 	/** Clamps every Spot Farming field of [config] in place (called by the config manager's normalization). */
 	fun normalize(config: BridgeConfig) {
@@ -72,6 +76,9 @@ object SpotFarmOptions {
 		config.spotFarmMaxRuntimeMinutes = config.spotFarmMaxRuntimeMinutes.coerceIn(0, MAX_RUNTIME_MINUTES)
 		config.spotFarmKillLimit = config.spotFarmKillLimit.coerceIn(0, MAX_KILL_LIMIT)
 		config.spotFarmPlayerNearbySeconds = config.spotFarmPlayerNearbySeconds.coerceIn(MIN_PLAYER_NEARBY_SECONDS, MAX_PLAYER_NEARBY_SECONDS)
+		config.spotFarmSlayerTier = config.spotFarmSlayerTier.coerceIn(SlayerTiers.MIN, SlayerTiers.MAX)
+		config.spotFarmMinibossWeaponSlot = config.spotFarmMinibossWeaponSlot.coerceIn(0, 9)
+		config.spotFarmSlayerMinPurse = config.spotFarmSlayerMinPurse.coerceIn(0, MAX_SLAYER_MIN_PURSE)
 		config.spotFarmFailsafeAlertSoundVolume = config.spotFarmFailsafeAlertSoundVolume.takeIf(Float::isFinite)?.coerceIn(0.0f, 2.0f) ?: 1.0f
 		config.spotFarmFailsafeAlertSoundPitch = config.spotFarmFailsafeAlertSoundPitch.takeIf(Float::isFinite)?.coerceIn(0.1f, 2.0f) ?: 1.0f
 	}

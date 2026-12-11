@@ -7,6 +7,7 @@ import de.xclipsen.ircbridge.DailiesCatalog
 import de.xclipsen.ircbridge.FireFreezeFeature
 import de.xclipsen.ircbridge.SlayerFeature
 import de.xclipsen.ircbridge.XclipsenSoundPickerRenderer
+import de.xclipsen.ircbridge.slayer.SlayerTiers
 import de.xclipsen.ircbridge.spotfarm.SpotFarmAttackMode
 import de.xclipsen.ircbridge.spotfarm.SpotFarmClicks
 import de.xclipsen.ircbridge.spotfarm.SpotFarmOptions
@@ -79,6 +80,7 @@ internal object SkyBlockSettings {
 	private val spotFarmLobbyHop: ConfigCondition = { it.spotFarmLobbyHop }
 	private val spotFarmNearbyStop: ConfigCondition = { it.spotFarmPlayerNearbyStop }
 	private val spotFarmFailsafeAlert: ConfigCondition = { it.spotFarmFailsafeAlertEnabled }
+	private val spotFarmSlayer: ConfigCondition = { it.spotFarmSlayerEnabled }
 
 	private fun spotFarmAttackMode(config: BridgeConfig): SpotFarmAttackMode = config.spotFarmAttackMode ?: SpotFarmAttackMode.LEFT_CLICK
 
@@ -89,6 +91,12 @@ internal object SkyBlockSettings {
 		} else {
 			String.format(Locale.ROOT, "%.1f blocks", blocks)
 		}
+
+	private fun spotFarmPurseText(coins: Int): String = when {
+		coins <= 0 -> "None"
+		coins >= 1_000_000 -> String.format(Locale.ROOT, "%.1fM coins", coins / 1_000_000.0)
+		else -> "${coins / 1_000}k coins"
+	}
 
 	private val spotFarming = moduleSettings(ConfigSection.SPOT_FARMING) {
 		group("Farming") {
@@ -168,6 +176,34 @@ internal object SkyBlockSettings {
 				formatIn = ::spotFarmRangeText,
 			)
 			toggle("Skip Others' Mobs", { it.spotFarmSkipContested }, { config, value -> config.spotFarmSkipContested = value })
+		}
+		group("Slayer") {
+			toggle(
+				"Revenant Slayer", { it.spotFarmSlayerEnabled }, { config, value -> config.spotFarmSlayerEnabled = value },
+				description = "Runs Revenant Horror quests while farming: your own boss and minibosses first, chased up to 64 blocks from the spot, " +
+					"then back; T5 TNT and Thermonuclear dodged. The next quest comes from Auto-Slayer or a call to Maddox (Abiphone).",
+			)
+			intSlider(
+				"Quest Tier", SlayerTiers.MIN, SlayerTiers.MAX, 1,
+				{ it.spotFarmSlayerTier.coerceIn(SlayerTiers.MIN, SlayerTiers.MAX) }, { config, value -> config.spotFarmSlayerTier = value },
+				{ tier -> "Tier ${SlayerTiers.roman(tier)}" },
+				description = "The tier of a fresh Revenant quest; after a quest the bot starts the tier that just ended.",
+				enabledWhen = spotFarmSlayer,
+			)
+			intSlider(
+				"Miniboss Weapon", 0, 9, 1,
+				{ it.spotFarmMinibossWeaponSlot.coerceIn(0, 9) }, { config, value -> config.spotFarmMinibossWeaponSlot = value },
+				{ slot -> if (slot == 0) "Weapon Slot" else "Slot $slot" },
+				description = "Hotbar slot for Revenant minibosses. The boss gets whichever of this and the weapon slot deals more damage per hit.",
+				enabledWhen = spotFarmSlayer,
+			)
+			intSlider(
+				"Minimum Purse", 0, SpotFarmOptions.MAX_SLAYER_MIN_PURSE, SpotFarmOptions.MIN_PURSE_STEP,
+				{ it.spotFarmSlayerMinPurse.coerceIn(0, SpotFarmOptions.MAX_SLAYER_MIN_PURSE) }, { config, value -> config.spotFarmSlayerMinPurse = value },
+				::spotFarmPurseText,
+				description = "Coins the purse keeps: no new quest when its cost would take the purse below this.",
+				enabledWhen = spotFarmSlayer,
+			)
 		}
 		group("Behaviour") {
 			intSlider(

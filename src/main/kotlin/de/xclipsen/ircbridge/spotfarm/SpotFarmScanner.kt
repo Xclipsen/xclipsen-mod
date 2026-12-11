@@ -50,6 +50,17 @@ internal object SpotFarmScanner {
 		val label: String get() = rule?.label ?: SpotFarmMatcher.displayName(facts)
 	}
 
+	/**
+	 * The Revenant slayer's say over a scan ([SpotFarmSlayer]): its own boss and minibosses come in even outside the
+	 * query boxes ([extra]), get their synthetic rule and count as inside the area wherever they stand (the bot chases
+	 * them up to its own limit); other players' slayer mobs get no rule at all, whatever the farm rules say.
+	 */
+	interface Override {
+		fun extra(): Collection<LivingEntity>
+		fun ruleFor(id: Int): SpotFarmMobRule?
+		fun excluded(id: Int): Boolean
+	}
+
 	/** Where a matched mob stood at the last scan that saw it ([gone]: Cleave credit, patrol death points). */
 	class Last(val id: Int, val rule: SpotFarmMobRule, val x: Double, val y: Double, val z: Double, val inArea: Boolean)
 
@@ -96,6 +107,7 @@ internal object SpotFarmScanner {
 		tick: Long,
 		force: Boolean = false,
 		aroundPlayer: Boolean = false,
+		override: Override? = null,
 	) {
 		if (!force && tick - lastScanTick < SCAN_INTERVAL_TICKS) return
 		lastScanTick = tick
@@ -103,7 +115,7 @@ internal object SpotFarmScanner {
 			matches.clear()
 			matchedRules = rules
 		}
-		val entities = query(level, player, area, aroundPlayer)
+		val entities = query(level, player, area, aroundPlayer, override)
 		val labels = EntityLabels.associate(entities)
 		val result = ArrayList<Seen>()
 		val index = Int2ObjectOpenHashMap<Seen>()
@@ -112,7 +124,12 @@ internal object SpotFarmScanner {
 			val match = match(entity, labels[entity.id], rules)
 			val inArea = area?.contains(entity.x, entity.y, entity.z, AREA_TOLERANCE) == true
 			val inChase = inArea || area?.contains(entity.x, entity.y, entity.z, CHASE_MARGIN) == true
-			val entry = Seen(entity, match.facts, match.rule, match.why, inArea, inChase)
+			val own = override?.ruleFor(entity.id)
+			val entry = when {
+				own != null -> Seen(entity, match.facts, own, "", inArea = true, inChaseArea = true)
+				override?.excluded(entity.id) == true -> Seen(entity, match.facts, null, "another player's slayer mob", inArea, inChase)
+				else -> Seen(entity, match.facts, match.rule, match.why, inArea, inChase)
+			}
 			result += entry
 			index.put(entity.id, entry)
 		}
@@ -151,11 +168,12 @@ internal object SpotFarmScanner {
 	}
 
 	/** Living entities and label entities in the query boxes, each once (the boxes may overlap); never the player. */
-	private fun query(level: ClientLevel, player: LocalPlayer, area: SpotFarmArea?, aroundPlayer: Boolean): List<Entity> {
+	private fun query(level: ClientLevel, player: LocalPlayer, area: SpotFarmArea?, aroundPlayer: Boolean, override: Override?): List<Entity> {
 		val found = ArrayList<Entity>()
 		val ids = IntOpenHashSet()
 		for (box in boxesOf(area)) collect(level, player, box, found, ids)
 		if (area == null || aroundPlayer) collect(level, player, player.boundingBox.inflate(PLAYER_SCAN_RADIUS), found, ids)
+		if (override != null) for (entity in override.extra()) if (entity.isAlive && ids.add(entity.id)) found += entity
 		return found
 	}
 

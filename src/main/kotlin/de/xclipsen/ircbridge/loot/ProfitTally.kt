@@ -49,6 +49,8 @@ class LootTotals {
 	@JvmField var runs: Long = 0L
 	/** Coins gained in the purse (see [PurseWatcher]). */
 	@JvmField var coins: Double = 0.0
+	/** Coins the run spent on its own (slayer quest costs); taken off the profit. */
+	@JvmField var costs: Double = 0.0
 	/** Kills by mob label. */
 	@JvmField var kills: MutableMap<String, Long> = LinkedHashMap()
 	/** Other counters by label. */
@@ -63,6 +65,7 @@ class LootTotals {
 		copy.activeMs = activeMs.coerceAtLeast(0L)
 		copy.runs = runs.coerceAtLeast(0L)
 		copy.coins = coins.takeIf(Double::isFinite)?.coerceIn(0.0, MAX_COINS) ?: 0.0
+		copy.costs = costs.takeIf(Double::isFinite)?.coerceIn(0.0, MAX_COINS) ?: 0.0
 		copy.kills = sanitizedCounts(kills)
 		copy.counters = sanitizedCounts(counters)
 		val rawItems: Map<*, *>? = items
@@ -167,6 +170,13 @@ internal class ProfitTally(private val maxSpots: Int = MAX_SPOTS) : ItemSink {
 	fun addCoins(amount: Double, nowMs: Long): Boolean {
 		if (!amount.isFinite() || amount <= 0.0 || !acceptsEvents(nowMs)) return false
 		for (totals in targets()) totals.coins = (totals.coins + amount).coerceAtMost(LootTotals.MAX_COINS)
+		return true
+	}
+
+	/** Coins the run paid (a slayer quest's cost): booked as costs, taken off the profit. */
+	fun addCost(amount: Double, nowMs: Long): Boolean {
+		if (!amount.isFinite() || amount <= 0.0 || !acceptsEvents(nowMs)) return false
+		for (totals in targets()) totals.costs = (totals.costs + amount).coerceAtMost(LootTotals.MAX_COINS)
 		return true
 	}
 

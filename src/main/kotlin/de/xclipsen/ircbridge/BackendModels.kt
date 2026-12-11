@@ -160,6 +160,14 @@ class BridgeConfig {
 	@JvmField var spotFarmFailsafeAlertSoundId: String = SpotFarmOptions.DEFAULT_FAILSAFE_SOUND_ID
 	@JvmField var spotFarmFailsafeAlertSoundVolume: Float = 1.0f
 	@JvmField var spotFarmFailsafeAlertSoundPitch: Float = 1.0f
+	/** Revenant Slayer of the Spot Farming bot (decisions 26–35 of docs/spot-farming.md). */
+	@JvmField var spotFarmSlayerEnabled: Boolean = false
+	/** The tier of a fresh Revenant quest (1..5); after a quest the bot starts the tier that just ended. */
+	@JvmField var spotFarmSlayerTier: Int = 1
+	/** Hotbar slot (1..9) for minibosses and the boss's weapon measurement, 0 for none. */
+	@JvmField var spotFarmMinibossWeaponSlot: Int = 0
+	/** Coins the purse keeps: no new quest when its cost would take the purse below this. */
+	@JvmField var spotFarmSlayerMinPurse: Int = 0
 	/** The macro's profit HUD (shards, coins, kills, Hunting XP per hour), shown while the macro runs. */
 	@JvmField var hideonleafMacroProfitHudEnabled: Boolean = true
 	/** Profit HUD values at the Bazaar sell-offer price instead of the instant-sell price. */
@@ -504,6 +512,10 @@ class BridgeConfig {
 		it.spotFarmFailsafeAlertSoundId = spotFarmFailsafeAlertSoundId
 		it.spotFarmFailsafeAlertSoundVolume = spotFarmFailsafeAlertSoundVolume
 		it.spotFarmFailsafeAlertSoundPitch = spotFarmFailsafeAlertSoundPitch
+		it.spotFarmSlayerEnabled = spotFarmSlayerEnabled
+		it.spotFarmSlayerTier = spotFarmSlayerTier
+		it.spotFarmMinibossWeaponSlot = spotFarmMinibossWeaponSlot
+		it.spotFarmSlayerMinPurse = spotFarmSlayerMinPurse
 		it.hideonleafMacroProfitHudEnabled = hideonleafMacroProfitHudEnabled
 		it.hideonleafMacroProfitSellOffer = hideonleafMacroProfitSellOffer
 		it.hideonleafSpawnPoints = hideonleafSpawnPoints.toMutableList()

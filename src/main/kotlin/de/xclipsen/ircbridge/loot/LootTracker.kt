@@ -35,7 +35,7 @@ data class LootDropRow(
 /**
  * Everything a profit HUD shows for one [scope], valued at the prices of the moment ([priceLabel] side). [drops] are the
  * top drops (most valuable first, then unpriced ones by count); [otherDrops]/[otherDropsValue] sum up the rest.
- * [profit] = coins + the value of all priced drops. Rates are null during the first minute of bot time.
+ * [profit] = coins + the value of all priced drops − [costs]. Rates are null during the first minute of bot time.
  */
 data class LootSnapshot(
 	val scope: LootScope,
@@ -71,6 +71,8 @@ data class LootSnapshot(
 	val approximate: Boolean,
 	/** A short note for the price row: "offline", "~ Sell Offer ref" or null. */
 	val priceNote: String?,
+	/** Coins the run paid itself (slayer quests). */
+	val costs: Double = 0.0,
 )
 
 /**
@@ -166,6 +168,13 @@ object LootTracker {
 		val counted = tally.countKill(label, System.currentTimeMillis())
 		if (counted) dirty = true
 		return counted
+	}
+
+	/** Books [coins] the run paid (a slayer quest's cost); false when no run counts. */
+	fun bookCost(coins: Double): Boolean {
+		val booked = tally.addCost(coins, System.currentTimeMillis())
+		if (booked) dirty = true
+		return booked
 	}
 
 	/** Adds [amount] to the counter [label] (e.g. "Deaths"); false when no run counts. */
@@ -295,7 +304,7 @@ object LootTracker {
 		val pricedQuotes = priced.mapNotNull { quotes[it.id] }
 		val live = pricedQuotes.all { it.live }
 		val approximate = pricedQuotes.any { it.approximate }
-		val profit = totals.coins + dropsValue
+		val profit = totals.coins + dropsValue - totals.costs
 		return LootSnapshot(
 			scope = scope,
 			source = source,
@@ -330,6 +339,7 @@ object LootTracker {
 				approximate -> "~ Sell Offer ref"
 				else -> null
 			},
+			costs = totals.costs,
 		)
 	}
 

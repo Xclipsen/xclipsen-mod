@@ -96,6 +96,15 @@ object SpotFarmCommands {
 				candidateLines().forEach { context.source.sendFeedback(Component.literal(it)) }
 				1
 			},
+		).then(
+			// The Revenant slayer: quest state, own boss with its label stack and ids, minis, weapon measurement, restart.
+			ClientCommandManager.literal("slayer").then(
+				ClientCommandManager.literal("status").executes { context ->
+					if (!requireDevMode(context)) return@executes 0
+					DevStatusFormatter.format("spotfarm slayer", SpotFarmBot.slayerStatusLine()).forEach(context.source::sendFeedback)
+					1
+				},
+			),
 		)
 
 	private fun start(context: CommandContext<FabricClientCommandSource>): Int {

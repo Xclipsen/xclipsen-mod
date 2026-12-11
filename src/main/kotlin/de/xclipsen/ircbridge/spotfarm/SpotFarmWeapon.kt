@@ -15,11 +15,15 @@ object SpotFarmWeapon {
 			Choice(globalSlot.coerceIn(1, 9) - 1, globalMode)
 		}
 
-	/** The hotbar slots (0..8) a run fights with, each once: the global slot (1..9), then the enabled rules' overrides. */
-	fun slots(rules: List<SpotFarmMobRule>, globalSlot: Int): IntArray {
+	/**
+	 * The hotbar slots (0..8) a run fights with, each once: the global slot (1..9), the enabled rules' overrides, then the
+	 * slayer's Miniboss Weapon ([minibossSlot] 1..9, 0 for none).
+	 */
+	fun slots(rules: List<SpotFarmMobRule>, globalSlot: Int, minibossSlot: Int = 0): IntArray {
 		val slots = LinkedHashSet<Int>()
 		slots += globalSlot.coerceIn(1, 9) - 1
 		for (rule in rules) if (rule.enabled && rule.weaponOverride) slots += rule.weaponSlot.coerceIn(1, 9) - 1
+		if (minibossSlot in 1..9) slots += minibossSlot - 1
 		return slots.toIntArray()
 	}
 

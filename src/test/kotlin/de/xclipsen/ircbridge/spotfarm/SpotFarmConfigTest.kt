@@ -103,6 +103,39 @@ class SpotFarmConfigTest {
 	}
 
 	@Test
+	fun `the slayer settings default off, clamp and survive a copy`() {
+		val defaults = BridgeConfig()
+		assertFalse(defaults.spotFarmSlayerEnabled)
+		assertEquals(1, defaults.spotFarmSlayerTier)
+		assertEquals(0, defaults.spotFarmMinibossWeaponSlot)
+		assertEquals(0, defaults.spotFarmSlayerMinPurse)
+		val config = BridgeConfig().also {
+			it.spotFarmSlayerEnabled = true
+			it.spotFarmSlayerTier = 9
+			it.spotFarmMinibossWeaponSlot = 12
+			it.spotFarmSlayerMinPurse = -5
+		}
+		SpotFarmOptions.clampValues(config)
+		assertEquals(5, config.spotFarmSlayerTier)
+		assertEquals(9, config.spotFarmMinibossWeaponSlot)
+		assertEquals(0, config.spotFarmSlayerMinPurse)
+		config.spotFarmSlayerTier = 0
+		config.spotFarmMinibossWeaponSlot = -1
+		config.spotFarmSlayerMinPurse = Int.MAX_VALUE
+		SpotFarmOptions.clampValues(config)
+		assertEquals(1, config.spotFarmSlayerTier)
+		assertEquals(0, config.spotFarmMinibossWeaponSlot)
+		assertEquals(SpotFarmOptions.MAX_SLAYER_MIN_PURSE, config.spotFarmSlayerMinPurse)
+		config.spotFarmMinibossWeaponSlot = 4
+		config.spotFarmSlayerTier = 3
+		val copy = config.copy()
+		assertTrue(copy.spotFarmSlayerEnabled)
+		assertEquals(3, copy.spotFarmSlayerTier)
+		assertEquals(4, copy.spotFarmMinibossWeaponSlot)
+		assertEquals(SpotFarmOptions.MAX_SLAYER_MIN_PURSE, copy.spotFarmSlayerMinPurse)
+	}
+
+	@Test
 	fun `a config copy owns its rules and spots`() {
 		val config = BridgeConfig().also {
 			SpotFarmSpotEditorFree.applyCrypt(it)

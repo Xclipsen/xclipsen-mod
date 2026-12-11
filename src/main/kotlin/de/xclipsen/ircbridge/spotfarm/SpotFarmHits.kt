@@ -241,14 +241,18 @@ class SpotFarmOneHit(
 
 	private val rules = HashMap<String, Rule>()
 
-	/** Whether mobs of rule [ruleId] are fought as one-hit kills (every unknown rule is). */
-	fun isOneHit(ruleId: String): Boolean = rules[ruleId]?.oneHit ?: true
+	/**
+	 * Whether mobs of rule [ruleId] are fought as one-hit kills (every unknown rule is); the slayer's own boss and
+	 * minibosses ([MULTI_HIT_PREFIX]) never are.
+	 */
+	fun isOneHit(ruleId: String): Boolean = !ruleId.startsWith(MULTI_HIT_PREFIX) && (rules[ruleId]?.oneHit ?: true)
 
 	/**
 	 * Records our first hit on a mob of rule [ruleId]: [oneHitKill] true when it died of it, false when it survived.
 	 * Returns true when the rule changed between one-hit and multi-hit.
 	 */
 	fun record(ruleId: String, oneHitKill: Boolean): Boolean {
+		if (ruleId.startsWith(MULTI_HIT_PREFIX)) return false
 		val rule = rules.getOrPut(ruleId, ::Rule)
 		if (oneHitKill) rule.kills++ else rule.survivals++
 		rule.outcomes.addLast(oneHitKill)
@@ -282,6 +286,8 @@ class SpotFarmOneHit(
 	companion object {
 		const val SURVIVALS_TO_MULTI = 2
 		const val KILLS_TO_ONE_HIT = 3
+		/** Rule ids of the slayer's synthetic rules ([SpotFarmSlayer]): always multi-hit fights with spacing. */
+		const val MULTI_HIT_PREFIX = "slayer:"
 		const val WINDOW = 6
 	}
 }

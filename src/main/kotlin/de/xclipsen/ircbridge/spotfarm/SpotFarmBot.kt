@@ -74,7 +74,8 @@ import kotlin.math.sqrt
  * docs/bot-safety.md. Log lines follow docs/spot-farming.md ("[SpotFarm] STATE/TARGET/KILL/STOP").
  */
 object SpotFarmBot {
-	enum class State { STOPPED, START, WARP, HOP, TRAVEL_TO_SPOT, SEARCH, APPROACH, ATTACK, PAUSE }
+	/** SLAYER: the Revenant slayer's restart holds the player still and drives Maddox's menus ([SpotFarmSlayer]). */
+	enum class State { STOPPED, START, WARP, HOP, TRAVEL_TO_SPOT, SEARCH, APPROACH, ATTACK, PAUSE, SLAYER }
 
 	private val LOGGER = LoggerFactory.getLogger("xclipsen_mod/spotfarm")
 
@@ -115,6 +116,10 @@ object SpotFarmBot {
 	private val cleave = SpotFarmCleave()
 	/** Spawn and death points per spot for Patrol When Idle (decision 21); kept for the client session. */
 	private val patrol = SpotFarmPatrol()
+	/** The Revenant slayer (decisions 26–35): own boss and minis, dodges, boss weapon, quest restarts. */
+	private val slayer = SpotFarmSlayer()
+	/** An own slayer mob was fought outside the area: back to the spot afterwards, whatever Return to Spot says. */
+	private var returnAfterSlayer = false
 
 	private class Target(val id: Int, val label: String, val rule: SpotFarmMobRule, val sinceMs: Long) {
 		var clicks = 0
@@ -269,7 +274,8 @@ object SpotFarmBot {
 		val screen = client.gui.screen()
 		pauseScreenOpen = screen is PauseScreen
 		if (screen != null && screen !is ChatScreen) {
-			val cause = BotScreenPolicy.stopCause(BotScreenPolicy.kindOf(screen), travelling = false, hopping = changingIsland())
+			val expected = slayer.acceptsScreen(screen, System.currentTimeMillis())
+			val cause = BotScreenPolicy.stopCause(BotScreenPolicy.kindOf(screen), travelling = false, hopping = changingIsland(), expectedMenu = expected)
 			if (cause != null) {
 				stop(if (cause == BotStopCause.FAILSAFE) "${BotScreenPolicy.serverScreen(screen) ?: "a screen"} opened" else "a screen opened", cause)
 				return
@@ -299,10 +305,17 @@ object SpotFarmBot {
 		// Every tick while farming, also between trips: the trip fills the shared world snapshot around the player.
 		updateTravelOptions(config)
 		travel.tick(client, player)
+		val motion = player.deltaMovement
+		val standing = player.onGround() && motion.x * motion.x + motion.z * motion.z < STANDING_SPEED_SQ
+		slayer.tick(client, level, player, config, tick, now, standing, ::announce)?.let {
+			stop(it, BotStopCause.FAILSAFE)
+			return
+		}
+		tickSlayerHold()
 		if (tickLimits(player, config, now)) return
 		if (tickBreak(config, now)) return
 		val farmSpot = spot ?: return stop("the farm spot is gone", BotStopCause.FAILSAFE)
-		SpotFarmScanner.tick(level, player, config.spotFarmRules, area, tick)
+		SpotFarmScanner.tick(level, player, config.spotFarmRules, area, tick, override = slayer.override)
 		refreshBlockedCells(player)
 		observeContests(level, player, now)
 		tickClickResult(player, config, now)
@@ -313,7 +326,24 @@ object SpotFarmBot {
 			State.TRAVEL_TO_SPOT -> tickTravelToSpot(player, config, farmSpot, now)
 			State.SEARCH -> tickSearch(client, player, config, now)
 			State.APPROACH, State.ATTACK -> tickFight(client, player, level, config, now)
-			State.PAUSE, State.STOPPED, State.WARP, State.HOP -> Unit
+			State.PAUSE, State.STOPPED, State.WARP, State.HOP, State.SLAYER -> Unit
+		}
+	}
+
+	/**
+	 * The slayer's restart (decision 33) holds the player: no target, trip, patrol or keys while it stands to call Maddox
+	 * and clicks his menus; farming goes on once it is over. A running break keeps its state (the player stands anyway).
+	 */
+	private fun tickSlayerHold() {
+		if (slayer.holdsPlayer()) {
+			if (state == State.SLAYER || state == State.PAUSE) return
+			endTravel("slayer restart")
+			endPatrolState()
+			target = null
+			HumanRotation.clear()
+			setState(State.SLAYER, "slayer restart: ${slayer.flow.detail}")
+		} else if (state == State.SLAYER) {
+			setState(State.SEARCH, "slayer restart over (${slayer.flow.phase.name.lowercase(Locale.ROOT)})")
 		}
 	}
 
@@ -439,6 +469,10 @@ object SpotFarmBot {
 		if (rules.isEmpty()) return "no enabled mob rule; add one in the Spot Farming editor or /xclipsen spotfarm preset graveyard"
 		val weaponSlot = config.spotFarmWeaponSlot.coerceIn(1, 9) - 1
 		requiredWeaponProblem(config.spotFarmRequiredItem, player.inventory.getItem(weaponSlot))?.let { return "hotbar slot ${weaponSlot + 1} $it" }
+		val minibossSlot = config.spotFarmMinibossWeaponSlot
+		if (config.spotFarmSlayerEnabled && minibossSlot in 1..9 && player.inventory.getItem(minibossSlot - 1).isEmpty) {
+			return "hotbar slot $minibossSlot (Miniboss Weapon) is empty"
+		}
 		// A new run: the lobbies of the last one are forgotten, it starts in the current server.
 		islandTrip.reset()
 		val spotIsland = farmSpot.islandType()
@@ -507,6 +541,8 @@ object SpotFarmBot {
 		AutomationInput.selectHotbar(player, weaponSlot)
 		SpotFarmStats.onRunStart(farmSpot.id, farmSpot.name)
 		announce("started on §e${farmSpot.name}§f (${farmSpot.islandName()}, ${rules.size} mob rule${if (rules.size == 1) "" else "s"}).")
+		returnAfterSlayer = false
+		slayer.start(config, now)?.let(::announce)
 		return null
 	}
 
@@ -518,6 +554,7 @@ object SpotFarmBot {
 	@JvmOverloads
 	fun stop(reason: String, cause: BotStopCause = BotStopCause.USER, announce: Boolean = true, disconnect: Boolean = false) {
 		if (!isRunning) return
+		slayer.abort(reason, System.currentTimeMillis())
 		travel.reset(reason)
 		// A trip without the bot (the simulation's) plans with the travel layer's defaults, not the last area options.
 		travel.options = TravelTrip.Options()
@@ -557,6 +594,8 @@ object SpotFarmBot {
 		goneScan = SpotFarmScanner.scans
 		// New entity ids in the new world: hits, zones and the one-hit states start over (decision 17).
 		resetFight()
+		// The boss, minis, dodges and a running restart start over too; the quest itself is the server's (decision 35).
+		slayer.abort("world changed", System.currentTimeMillis())
 		islandTrip.onWorldChange(disconnect)
 		if (isRunning || travel.active) travel.reset(if (disconnect) "disconnected" else "world changed")
 		if (!isRunning) return
@@ -588,6 +627,7 @@ object SpotFarmBot {
 			announce(it.message)
 		}
 		islandTrip.onChat(text)
+		slayer.onChat(message, text, System.currentTimeMillis(), ::announce)
 	}
 
 	// ── State steps ─────────────────────────────────────────────────
@@ -636,7 +676,8 @@ object SpotFarmBot {
 			}
 		}
 		passingHit(client, player, config, now)
-		if (config.spotFarmReturnToSpot && !windingDown && now >= travelRetryAtMs && !insideArea(player, RETURN_AREA_MARGIN)) {
+		if (returnAfterSlayer && insideArea(player, RETURN_AREA_MARGIN)) returnAfterSlayer = false
+		if ((config.spotFarmReturnToSpot || returnAfterSlayer) && !windingDown && now >= travelRetryAtMs && !insideArea(player, RETURN_AREA_MARGIN)) {
 			endPatrol("outside the spot")
 			setState(State.TRAVEL_TO_SPOT, "no target and outside the spot")
 			return
@@ -693,6 +734,7 @@ object SpotFarmBot {
 		current.x = entity.x
 		current.y = entity.y
 		current.z = entity.z
+		if (preemptForBoss(current, player, config, now)) return
 		val farmArea = area
 		val inChase = farmArea?.contains(entity.x, entity.y, entity.z, SpotFarmScanner.CHASE_MARGIN) == true
 		current.outsideSinceMs = if (inChase) 0L else current.outsideSinceMs.takeIf { it > 0L } ?: now
@@ -703,7 +745,15 @@ object SpotFarmBot {
 		val weapon = weaponFor(current.rule, config)
 		val range = SpotFarmOptions.effectiveRange(config.spotFarmAttackRange, weapon.mode)
 		val distance = eyeDistance(player, entity)
+		val dodge = slayerDodge(current, player, now)
 		if (distance > range + if (state == State.ATTACK) RANGE_HYSTERESIS else 0.0) {
+			if (dodge != null) {
+				// The T5 boss's TNT circle or Thermonuclear: the dodge first, the approach after it.
+				if (travel.active) travel.handOver("slayer dodge")
+				travel.chase(dodge)
+				aimAt(player, entity)
+				return
+			}
 			if (!oneHit.isOneHit(current.rule.id)) gateTicks[GATE_OUT_OF_RANGE]++
 			if (state == State.ATTACK) setState(State.APPROACH, "target out of range")
 			approach(player, level, config, current, entity, weapon, distance, range, now)
@@ -722,10 +772,12 @@ object SpotFarmBot {
 			crosshairShortId = current.id
 			crosshairShortTicks = 0
 		}
-		if (oneHitFight) {
+		if (dodge != null) {
+			travel.chase(dodge)
+		} else if (oneHitFight) {
 			settleMovement(player, entity.x, entity.z, straightLineTo(level, player, entity))
 		} else {
-			space(player, entity, range, SpotFarmSpacing.spacingDistance(distance, range, crosshairShortTicks), tick)
+			space(player, entity, range, SpotFarmSpacing.spacingDistance(distance, range, crosshairShortTicks), tick, wide = slayer.isSlayerRule(current.rule))
 		}
 		current.waitingSinceMs = 0L
 		aimAt(player, entity)
@@ -824,7 +876,7 @@ object SpotFarmBot {
 	 * ([SpotFarmSpacing.safeStep]: ground, no drop over a block, inside the area, a rise only while the step height walks
 	 * it up after the last sneak).
 	 */
-	private fun space(player: LocalPlayer, entity: LivingEntity, range: Double, distance: Double, tick: Long) {
+	private fun space(player: LocalPlayer, entity: LivingEntity, range: Double, distance: Double, tick: Long, wide: Boolean = false) {
 		if (!MovementInput.active) return
 		if (tick >= strafeFlipTick) {
 			strafeRight = !strafeRight
@@ -834,21 +886,54 @@ object SpotFarmBot {
 		val motion = player.deltaMovement
 		val speed = sqrt(motion.x * motion.x + motion.z * motion.z)
 		val keys = SpotFarmSpacing.keys(distance, range, player.yRot, entity.x - player.x, entity.z - player.z, strafeRight) { bits ->
-			safeStep(view, player, bits, speed)
+			safeStep(view, player, bits, speed, wide)
 		}
 		travel.chase(SpotFarmMovement.ChaseKeys(keys))
 	}
 
-	/** Whether a step with the spacing or fidget [bits] is safe from where the player stands ([SpotFarmSpacing.safeStep]). */
-	private fun safeStep(view: SnapshotView, player: LocalPlayer, bits: Int, speed: Double): Boolean {
+	/**
+	 * Whether a step with the spacing or fidget [bits] is safe from where the player stands ([SpotFarmSpacing.safeStep]);
+	 * [wide]: the fight with an own slayer mob, which may lead up to [SpotFarmSlayer.CHASE_LIMIT] blocks from the spot.
+	 */
+	private fun safeStep(view: SnapshotView, player: LocalPlayer, bits: Int, speed: Double, wide: Boolean = false): Boolean {
 		if (!SpotFarmSpacing.direction(bits, player.yRot, spacingDirection)) return true
 		val sneak = bits and SpotFarmSpacing.SNEAK != 0
 		val lookahead = if (sneak) SpotFarmSpacing.MIN_LOOKAHEAD else speed * WalkModel.COAST_FACTOR + SPACING_STEP_MARGIN
 		val farmArea = area
+		val margin = if (wide) SpotFarmSlayer.CHASE_LIMIT else SPACING_AREA_MARGIN
 		return SpotFarmSpacing.safeStep(
 			view, player.x, player.y, player.z, spacingDirection[0], spacingDirection[1], lookahead, mayRise = !sneak && stepsUp(player),
-			inArea = { x, y, z -> farmArea?.contains(x, y, z, SPACING_AREA_MARGIN) == true },
+			inArea = { x, y, z -> farmArea?.contains(x, y, z, margin) == true },
 		)
+	}
+
+	/**
+	 * The own boss comes first (decision 27): a fight with anything else gives way to it as soon as it is seen and may be
+	 * chosen. True when the target changed.
+	 */
+	private fun preemptForBoss(current: Target, player: LocalPlayer, config: BridgeConfig, now: Long): Boolean {
+		val bossId = slayer.ownBossId()
+		if (bossId < 0 || current.id == bossId || blacklist.isBlacklisted(bossId, now)) return false
+		val candidate = candidates(player, now).firstOrNull { it.id == bossId } ?: return false
+		LOGGER.info("[SpotFarm] TARGET {} gives way to the own slayer boss", current.label)
+		endTravel("own slayer boss")
+		target = null
+		acquire(SpotFarmTargeting.Choice(candidate, Double.MAX_VALUE, "own slayer boss first"), player, config, now)
+		return true
+	}
+
+	/**
+	 * The dodge keys while fighting an own slayer mob next to the T5 boss: off the TNT circle's blocks, out of the
+	 * Thermonuclear blast ([SpotFarmSlayer.dodgeKeys]); forward sprints. Null without a dodge.
+	 */
+	private fun slayerDodge(current: Target, player: LocalPlayer, now: Long): SpotFarmMovement.ChaseKeys? {
+		if (!slayer.isSlayerRule(current.rule) || !MovementInput.active) return null
+		val view = spacingView(HotbarSwapGuard.currentTick())
+		val motion = player.deltaMovement
+		val speed = sqrt(motion.x * motion.x + motion.z * motion.z)
+		val bits = slayer.dodgeKeys(player, now) { keys -> safeStep(view, player, keys, speed, wide = true) } ?: return null
+		val sprint = if (bits and SpotFarmSpacing.FORWARD != 0) SpotFarmMovement.ChaseKeys.SPRINT else 0
+		return SpotFarmMovement.ChaseKeys(bits or sprint)
 	}
 
 	/** A view of the shared world snapshot for the fight's step checks, renewed every scan interval. */
@@ -1019,9 +1104,14 @@ object SpotFarmBot {
 	private fun clearRay(level: ClientLevel, player: LocalPlayer, x1: Double, y1: Double, z1: Double, x2: Double, y2: Double, z2: Double): Boolean =
 		level.clip(ClipContext(Vec3(x1, y1, z1), Vec3(x2, y2, z2), ClipContext.Block.COLLIDER, ClipContext.Fluid.NONE, player)).type == HitResult.Type.MISS
 
-	/** Why the current target must be given up now, or null: blacklisted, taken by another player, gone from the area. */
+	/**
+	 * Why the current target must be given up now, or null: blacklisted, taken by another player, gone from the area. An
+	 * own slayer mob is never contested and is chased up to [SpotFarmSlayer.CHASE_LIMIT] blocks from the spot instead.
+	 */
 	private fun dropReason(current: Target, now: Long, config: BridgeConfig): String? = when {
 		blacklist.isBlacklisted(current.id, now) -> "blacklisted"
+		slayer.isSlayerRule(current.rule) ->
+			if (slayer.beyondChaseLimit(area, current.x, current.y, current.z)) "more than ${SpotFarmSlayer.CHASE_LIMIT.toInt()} blocks from the spot" else null
 		config.spotFarmSkipContested && contest.isContested(current.id, now) -> "another player is fighting it"
 		current.outsideSinceMs > 0L && now - current.outsideSinceMs > LEAVE_GRACE_MS -> "left the farm area"
 		else -> null
@@ -1040,6 +1130,7 @@ object SpotFarmBot {
 	 */
 	private fun finishTarget(current: Target, now: Long) {
 		target = null
+		if (slayer.isSlayerRule(current.rule) && !insideAreaAt(current.x, current.y, current.z)) returnAfterSlayer = true
 		if (travel.active) travel.handOver("target gone")
 		settleX = current.x
 		settleZ = current.z
@@ -1074,6 +1165,7 @@ object SpotFarmBot {
 		current.droppedInRow = 0
 		if (landedOn != current.id) return
 		current.hits++
+		slayer.onHitLanded(current.id)
 		current.lastHitMs = now
 		if (oneHit.isOneHit(current.rule.id)) preTurn(current, player, config, now)
 	}
@@ -1124,6 +1216,7 @@ object SpotFarmBot {
 						oneHitKills++
 						recordFirstHit(resolution, oneHitKill = true)
 					}
+					slayer.onKill(resolution.ruleId)
 					val since = acquiredMs[resolution.id] ?: resolution.firstHitMs
 					credit(resolution.id, resolution.label, resolution.x, resolution.y, resolution.z, now - since, resolution.hits, viaCleave = false, now)
 				}
@@ -1242,7 +1335,7 @@ object SpotFarmBot {
 				healthFraction = seen.facts.bestNametag?.healthFraction,
 				inArea = seen.inArea,
 				inChaseArea = seen.inChaseArea,
-				contested = contest.isContested(entity.id, now),
+				contested = !slayer.isSlayerRule(rule) && contest.isContested(entity.id, now),
 				travelBlocks = paths?.let { (it.ticksTo(entity.id)?.div(pathTicksPerBlock)) ?: (distance - pathReach).coerceAtLeast(0.0) },
 				cleaveNeighbours = cleaveNeighbours(seenList, seen),
 				pendingHit = hits.pending(entity.id),
@@ -1362,6 +1455,8 @@ object SpotFarmBot {
 		}
 		val inside = others.count { farmArea.contains(it.x, it.y, it.z, SpotFarmScanner.AREA_TOLERANCE) }
 		if (!crowd.observe(inside, now, config.spotFarmCrowdPlayers, config.spotFarmCrowdMinutes)) return
+		// Decision 35: the hop waits while the own boss lives or the slayer's restart runs.
+		if (slayer.busy()) return
 		crowd.reset()
 		val reason = "$inside players in the area for ${config.spotFarmCrowdMinutes} min"
 		if (!islandTrip.hopLobby(reason)) {
@@ -1407,7 +1502,7 @@ object SpotFarmBot {
 				val seen = SpotFarmScanner.find(hitEntity.id)
 				SpotFarmGuard.exclusion(
 					isTarget = hitEntity.id == targetId, matched = seen?.rule != null, inArea = seen?.inArea == true,
-					contested = contest.isContested(hitEntity.id, now), blacklisted = blacklist.isBlacklisted(hitEntity.id, now),
+					contested = !slayer.isSlayerRule(seen?.rule) && contest.isContested(hitEntity.id, now), blacklisted = blacklist.isBlacklisted(hitEntity.id, now),
 					skipContested = XclipsenIrcBridgeClient.instance?.config()?.spotFarmSkipContested != false,
 				)
 			}
@@ -1560,13 +1655,15 @@ object SpotFarmBot {
 	/** Max runtime and kill limit; true when the bot stopped. */
 	private fun tickLimits(player: LocalPlayer, config: BridgeConfig, now: Long): Boolean {
 		val limit = config.spotFarmKillLimit
-		if (limit > 0 && runKills >= limit) {
+		// Decision 35: the limits wait while the own boss lives or the slayer's restart runs.
+		val slayerBusy = slayer.busy()
+		if (limit > 0 && runKills >= limit && !slayerBusy) {
 			stop("kill limit reached ($limit kills)", BotStopCause.END)
 			return true
 		}
 		val minutes = config.spotFarmMaxRuntimeMinutes
 		if (minutes <= 0 && !windingDown) return false
-		val safe = BotMaxRuntime.safeToStop(busy = state == State.ATTACK || travel.active, standingStill = player.onGround(), sneakHeld = false)
+		val safe = BotMaxRuntime.safeToStop(busy = state == State.ATTACK || travel.active || slayerBusy, standingStill = player.onGround(), sneakHeld = false)
 		when (BotMaxRuntime.decide(now - runStartMs, minutes, safe)) {
 			BotMaxRuntime.Decision.RUN -> windingDown = false
 			BotMaxRuntime.Decision.WIND_DOWN -> windingDown = true
@@ -1586,7 +1683,7 @@ object SpotFarmBot {
 			setState(State.SEARCH, "break over")
 			return false
 		}
-		if (!config.spotFarmBreaksEnabled || nextBreakAtMs == 0L || now < nextBreakAtMs || state == State.ATTACK) return false
+		if (!config.spotFarmBreaksEnabled || nextBreakAtMs == 0L || now < nextBreakAtMs || state == State.ATTACK || slayer.busy()) return false
 		val seconds = config.spotFarmBreakMinSeconds + random.nextInt(config.spotFarmBreakMaxSeconds - config.spotFarmBreakMinSeconds + 1)
 		breakEndsAtMs = now + seconds * 1000L
 		endTravel("break")
@@ -1612,7 +1709,7 @@ object SpotFarmBot {
 	private fun failsafeOptions(config: BridgeConfig): BotFailsafe.Options {
 		val required = config.spotFarmRequiredItem
 		return BotFailsafe.Options(
-			watchedSlots = SpotFarmWeapon.slots(config.spotFarmRules, config.spotFarmWeaponSlot),
+			watchedSlots = SpotFarmWeapon.slots(config.spotFarmRules, config.spotFarmWeaponSlot, if (config.spotFarmSlayerEnabled) config.spotFarmMinibossWeaponSlot else 0),
 			watchEmptySlots = false,
 			weaponSlot = config.spotFarmWeaponSlot.coerceIn(1, 9) - 1,
 			weaponProblem = if (required.isBlank()) null else { stack -> requiredWeaponProblem(required, stack) },
@@ -1729,10 +1826,14 @@ object SpotFarmBot {
 		stateSinceMs = System.currentTimeMillis()
 	}
 
-	private fun weaponFor(rule: SpotFarmMobRule?, config: BridgeConfig): SpotFarmWeapon.Choice =
-		SpotFarmWeapon.choice(rule, config.spotFarmWeaponSlot, config.spotFarmAttackMode ?: SpotFarmAttackMode.LEFT_CLICK)
+	private fun weaponFor(rule: SpotFarmMobRule?, config: BridgeConfig): SpotFarmWeapon.Choice {
+		val mode = config.spotFarmAttackMode ?: SpotFarmAttackMode.LEFT_CLICK
+		return if (rule != null && slayer.isSlayerRule(rule)) slayer.weapon(rule, config, mode) else SpotFarmWeapon.choice(rule, config.spotFarmWeaponSlot, mode)
+	}
 
 	private fun insideArea(player: LocalPlayer, margin: Double): Boolean = area?.contains(player.x, player.y, player.z, margin) == true
+
+	private fun insideAreaAt(x: Double, y: Double, z: Double): Boolean = area?.contains(x, y, z, RETURN_AREA_MARGIN) == true
 
 
 	/** Blocks from the eyes to the nearest point of the entity's box. */
@@ -1830,6 +1931,9 @@ object SpotFarmBot {
 			append(passingHits).append(" passing hits, ").append(preTurns).append(" pre-turns")
 		}
 	}
+
+	/** The Revenant slayer for `/xclipsen dev spotfarm slayer status`. */
+	fun slayerStatusLine(): String = slayer.statusLine(System.currentTimeMillis())
 
 	/** The island trip for `/xclipsen dev spotfarm status`: warp or hop phase, lobbies, hops, last failure. */
 	fun islandStatusLine(): String = islandTrip.statusLine()

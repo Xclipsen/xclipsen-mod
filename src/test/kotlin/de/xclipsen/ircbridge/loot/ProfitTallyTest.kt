@@ -21,6 +21,19 @@ class ProfitTallyTest {
 	// ── Scopes and time ────────────────────────────────────────────────
 
 	@Test
+	fun `quest costs are booked like coins, bounded, and only while a run counts`() {
+		val tally = ProfitTally()
+		assertFalse(tally.addCost(50_000.0, 0L))
+		tally.start("graveyard", "Hub Graveyard", 0L)
+		assertTrue(tally.addCost(50_000.0, minute))
+		assertFalse(tally.addCost(Double.NaN, minute))
+		assertFalse(tally.addCost(-1.0, minute))
+		for (totals in listOf(tally.session, assertNotNull(tally.spot("graveyard")).totals, tally.lifetime)) assertEquals(50_000.0, totals.costs)
+		val broken = LootTotals().also { it.costs = Double.POSITIVE_INFINITY }.sanitized()
+		assertEquals(0.0, broken.costs)
+	}
+
+	@Test
 	fun `a run books into the session, its spot and the lifetime`() {
 		val tally = ProfitTally()
 		assertTrue(tally.start("graveyard", "Hub Graveyard", 0L))
