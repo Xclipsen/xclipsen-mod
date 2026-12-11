@@ -234,7 +234,7 @@ object TravelScenario : AutoTestScenario {
 
 	private fun blocks(distance: Double): String = "%.1f".format(Locale.ROOT, distance)
 
-	/** `1,3,5-7` (1-based) picks legs in that order; blank or `all` runs every leg. */
+	/** `1,3,5-7` (1-based, [HubMap.NUMBERED_LEGS]) picks legs in that order, repeats included; blank or `all` runs [HubMap.LEGS]. */
 	private fun selectLegs(spec: String?): List<HubMap.Leg> {
 		val text = spec?.trim().orEmpty()
 		if (text.isEmpty() || text.equals("all", ignoreCase = true)) return HubMap.LEGS
@@ -243,11 +243,11 @@ object TravelScenario : AutoTestScenario {
 			val range = token.split('-', limit = 2).map { it.trim().toIntOrNull() }
 			val first = range.getOrNull(0)
 			val last = if (range.size == 2) range[1] else first
-			if (first == null || last == null || first < 1 || last > HubMap.LEGS.size || first > last) {
-				LOGGER.warn("[AutoTest] travel: ignoring leg selection '{}' (legs are 1..{})", token, HubMap.LEGS.size)
+			if (first == null || last == null || first < 1 || last > HubMap.NUMBERED_LEGS.size || first > last) {
+				LOGGER.warn("[AutoTest] travel: ignoring leg selection '{}' (legs are 1..{})", token, HubMap.NUMBERED_LEGS.size)
 				continue
 			}
-			for (number in first..last) picked += HubMap.LEGS[number - 1]
+			for (number in first..last) picked += HubMap.NUMBERED_LEGS[number - 1]
 		}
 		return picked.ifEmpty { HubMap.LEGS }
 	}

@@ -1073,10 +1073,27 @@ internal class TravelExecutor(private val host: Host, private val sink: Automati
 		// Down steps at speed: the run flies over them, and a flight over several lands as one long fall. Forward only
 		// while every flight ahead lands safely; when even a released run would not, the sneak holds it at the edge.
 		val cells = EtherwarpRays.levelCells(level)
-		// A nearly standing run always gets its press: no slower start exists, and holding still would stall the trip.
-		if (keys != 0 && !(player.onGround() && velocity < FOLLOW_DESCENT_CREEP)) {
+		// A nearly standing run has no slower start than a walking one (at Speed 400 even that carries far): it walks when
+		// a sprinting start would fly over a landing, and when the walking start flies over one too, it still goes if
+		// that flight lands without damage (a planned chain of drops); otherwise it holds and the stalled walk replans.
+		// A press within vanilla's double-tap window would sprint anyway: the walking start waits for it to pass.
+		var walkOnly = false
+		if (keys != 0) {
 			val push = if (keys and SteerKeys.FORWARD != 0) acceleration else acceleration / WalkModel.SPRINT_FACTOR
-			if (!followFlightSafe(legs, player, progress, velocity, push)) keys = 0
+			if (!followFlightSafe(legs, player, progress, velocity, push)) {
+				walkOnly = player.onGround() && velocity < FOLLOW_DESCENT_CREEP && !player.isSprinting && !WalkModel.doubleTap(
+					(player as LocalPlayerSprintAccessor).xclipsenSprintTriggerTime(), player.input.hasForwardImpulse(), player.input.keyPresses.shift(),
+					player.isSprinting,
+				)
+				val walking = WalkModel.acceleration(speed, false)
+				val walkPush = if (keys and SteerKeys.FORWARD != 0) walking else walking / WalkModel.SPRINT_FACTOR
+				if (!walkOnly || (!followFlightSafe(legs, player, progress, velocity, walkPush) &&
+						!followFlightSafe(legs, player, progress, velocity, walkPush, WalkModel.PLANNED_FALL_MAX))
+				) {
+					walkOnly = false
+					keys = 0
+				}
+			}
 		}
 		val edgeSneak = keys == 0 && player.onGround() && velocity >= FOLLOW_DESCENT_CREEP &&
 			!followFlightSafe(legs, player, progress, velocity, 0.0)
@@ -1091,7 +1108,7 @@ internal class TravelExecutor(private val host: Host, private val sink: Automati
 		MovementInput.forward = keys and SteerKeys.FORWARD != 0
 		MovementInput.left = keys and SteerKeys.LEFT != 0
 		MovementInput.right = keys and SteerKeys.RIGHT != 0
-		MovementInput.sprint = MovementInput.forward && sprint
+		MovementInput.sprint = MovementInput.forward && sprint && !walkOnly
 		// Rises: the next cell's feet height, as on the cell path (a step-up with the talisman needs no jump).
 		val targetY = TravelRays.feetY(cells, cell)
 		val cellDx = BlockPos.getX(cell) + 0.5 - x
@@ -1133,10 +1150,12 @@ internal class TravelExecutor(private val host: Host, private val sink: Automati
 	}
 
 	/** [WalkModel.descentSafe] for the running follow walk from the feet of [player], [progress] along [legs]. */
-	private fun followFlightSafe(legs: FollowWalk, player: LocalPlayer, progress: Double, velocity: Double, push: Double): Boolean =
+	private fun followFlightSafe(
+		legs: FollowWalk, player: LocalPlayer, progress: Double, velocity: Double, push: Double, safeFall: Double = WalkModel.SAFE_FALL,
+	): Boolean =
 		WalkModel.descentSafe(
 			followCellArc, followCellY, followStartY, max(0, walkIndex - 1), legs.length, progress,
-			player.y, player.deltaMovement.y, velocity, player.onGround(), player.fallDistance.toDouble(), push,
+			player.y, player.deltaMovement.y, velocity, player.onGround(), player.fallDistance.toDouble(), push, safeFall,
 		)
 
 	/** The walk made no progress towards [cell] for [WALK_STALL_TICKS]: ban its edge on a repeat and replan. */
@@ -1757,7 +1776,7 @@ internal class TravelExecutor(private val host: Host, private val sink: Automati
 		private const val FOLLOW_PROGRESS = 0.05
 		/** Follow walk: feet more than this above a lower last cell still stand on the edge above it. */
 		private const val FOLLOW_END_ABOVE = 0.55
-		/** Follow walk: below this speed on the ground (blocks per tick) the descent guard lets the press through. */
+		/** Follow walk: below this speed on the ground (blocks per tick) the descent guard tries a walking start. */
 		private const val FOLLOW_DESCENT_CREEP = 0.1
 		private const val WALK_STALL_TICKS = 40
 		/** Walk in water: the jump key stays down while the next cell's feet lie this much above the floating feet. */

@@ -321,11 +321,12 @@ internal object WalkModel {
 	 * whose stretch of the legs holds it (from [cellArc], the cells' positions along the legs; before the first cell's,
 	 * [startY]); the scan starts at cell [from]. Followed until the run stands (a standing run flies off nothing), reaches
 	 * the legs' end [length] on the ground, or [FLIGHT_TICKS] ticks; a flight still in the air half a block past the end
-	 * would land on ground no plan checked. Pure.
+	 * would land on ground no plan checked. [safeFall] replaces [SAFE_FALL] (a standing run's start, which has no slower
+	 * one, may fly over a planned chain of drops as far as [PLANNED_FALL_MAX]). Pure.
 	 */
 	fun descentSafe(
 		cellArc: DoubleArray, cellY: DoubleArray, startY: Double, from: Int, length: Double, progress: Double,
-		y: Double, vy: Double, speed: Double, grounded: Boolean, fallen: Double, push: Double,
+		y: Double, vy: Double, speed: Double, grounded: Boolean, fallen: Double, push: Double, safeFall: Double = SAFE_FALL,
 	): Boolean {
 		var arc = progress
 		var feet = y
@@ -359,7 +360,7 @@ internal object WalkModel {
 				if (feet <= ground) {
 					var planned = 0.0
 					for (k in takeoff..index) planned = max(planned, (if (k == 0) startY else cellY[k - 1]) - cellY[k])
-					if (top - ground > max(SAFE_FALL, kotlin.math.min(planned + PLANNED_FALL_TOLERANCE, PLANNED_FALL_MAX))) return false
+					if (top - ground > max(safeFall, kotlin.math.min(planned + PLANNED_FALL_TOLERANCE, PLANNED_FALL_MAX))) return false
 					onGround = true
 					feet = ground
 					vertical = 0.0

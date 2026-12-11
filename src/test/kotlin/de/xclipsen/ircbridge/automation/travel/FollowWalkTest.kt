@@ -197,6 +197,90 @@ class FollowWalkTest {
 	}
 
 	@Test
+	fun followDropsLandWithinThreeBlocksOfTheTakeOff() {
+		// A 3-block drop onto a one-wide ledge (x 3, top 97) and 2 more onto the floor (top 95); beside it (z 2..4) a
+		// staircase of single steps down to the same floor. A run dropping onto the ledge flies over it and falls five
+		// blocks: the follow plan takes the stairs, the careful one walks cell by cell.
+		val course = course { x, z ->
+			when {
+				x !in -5..12 || z !in -2..4 -> VOID
+				x <= 2 -> 100
+				z <= 1 -> if (x == 3) 97 else 95
+				else -> maxOf(95, 102 - x)
+			}
+		}
+		val follow = plan(course, 0, 0, 8, 0, WalkProfile.FOLLOW)
+		assertTrue(follow.complete, follow.note)
+		assertFalse(dropsOntoLedge(follow), "follow plan ${follow.steps.map { BlockPos.of(it.to) }}")
+		assertTrue(follow.steps.any { BlockPos.getZ(it.to) >= 2 && BlockPos.getY(it.to) in 97..99 }, "the staircase's single steps stay walkable")
+		val careful = plan(course, 0, 0, 8, 0, WalkProfile.CAREFUL)
+		assertTrue(careful.complete, careful.note)
+		assertTrue(dropsOntoLedge(careful), "the careful profile keeps its way over the ledge")
+	}
+
+	@Test
+	fun followDropsCountTheGroundTheFlightCarriesOnTo() {
+		// Two, one and one more down (the crypt tunnel's other way, x 3..5) beside a staircase of single steps (z 2..4):
+		// from the edge of the two a run flies over both one-wide steps and falls four.
+		val course = course { x, z ->
+			when {
+				x !in -5..12 || z !in -2..4 -> VOID
+				x <= 2 -> 100
+				z <= 1 -> when (x) { 3 -> 98; 4 -> 97; else -> 96 }
+				else -> maxOf(96, 102 - x)
+			}
+		}
+		val follow = plan(course, 0, 0, 8, 0, WalkProfile.FOLLOW)
+		assertTrue(follow.complete, follow.note)
+		assertFalse(dropsOntoLedge(follow), "follow plan ${follow.steps.map { BlockPos.of(it.to) }}")
+		val careful = plan(course, 0, 0, 8, 0, WalkProfile.CAREFUL)
+		assertTrue(dropsOntoLedge(careful), "the careful profile keeps its way down the steps")
+	}
+
+	@Test
+	fun followDropChainsCountSlabs() {
+		// Two down onto a one-wide ledge (x 3, feet 99), then one cell down onto bottom slabs (feet 97.5): three cells in
+		// whole blocks, three and a half for the feet. Beside it (z 2..4) single steps down to the same slab floor.
+		val slab = WarpBlockInfo(
+			WarpBlocks.SUPPORT or WarpBlocks.CLEARANCE_BLOCK, TransmissionFlags.FULL_CUBE, doubleArrayOf(0.0, 0.0, 0.0, 1.0, 0.5, 1.0), "slab",
+		)
+		val top = { x: Int, z: Int ->
+			when {
+				x !in -5..12 || z !in -2..4 -> VOID
+				x <= 2 -> 100
+				z <= 1 -> if (x == 3) 98 else 96
+				else -> if (x <= 5) 102 - x else 96
+			}
+		}
+		val slabFloor = { x: Int, z: Int -> x >= 4 && (z <= 1 || x >= 6) }
+		val cells = WarpCells { x, y, z ->
+			val t = top(x, z)
+			when {
+				t == VOID -> air
+				y in 90..t -> stone
+				y == t + 1 && slabFloor(x, z) -> slab
+				else -> air
+			}
+		}
+		val start = cell(0, 101, 0)
+		fun plan(profile: WalkProfile): TravelPlan {
+			val request = TravelPlanRequest(
+				1L, start, 0.5, 101.0, 0.5, TravelGoal(TravelGoal.Kind.NEAR, 8, 98, 0, 0.5), 57.0, 12.0,
+				allowEther = false, allowAotv = false, blocked = LongOpenHashSet(), budgetMs = 60_000L, mana = -1, maxMana = -1,
+				manaRegenPerTick = 1.0, routeSeed = 11L, movementSpeed = 0.4, walkProfile = profile,
+			)
+			return RouteSearch(request, cells, System.nanoTime()).run()
+		}
+		// From the ledge itself the step down onto the slabs is harmless; from the top the flight carries on over them.
+		val follow = plan(WalkProfile.FOLLOW)
+		assertTrue(follow.complete, follow.note)
+		assertFalse(dropsOntoLedge(follow), "follow plan ${follow.steps.map { BlockPos.of(it.to) }}")
+		val careful = plan(WalkProfile.CAREFUL)
+		assertTrue(careful.complete, careful.note)
+		assertTrue(dropsOntoLedge(careful), "the careful plan drops onto the ledge")
+	}
+
+	@Test
 	fun followRoutesTurnLessOnOpenGround() {
 		val course = course { x, z -> if (x in -5..20 && z in -6..12) 100 else VOID }
 		var careful = 0
@@ -211,10 +295,30 @@ class FollowWalkTest {
 	// ── The descent guard ────────────────────────────────────────────────
 
 	/** Walk cells one block apart along the legs (cell i at arc i + 1), the start at arc 0. */
-	private fun descent(cellY: DoubleArray, startY: Double, progress: Double, y: Double, speed: Double, push: Double): Boolean =
+	private fun descent(
+		cellY: DoubleArray, startY: Double, progress: Double, y: Double, speed: Double, push: Double, safeFall: Double = WalkModel.SAFE_FALL,
+	): Boolean =
 		WalkModel.descentSafe(
-			DoubleArray(cellY.size) { it + 1.0 }, cellY, startY, 0, cellY.size.toDouble(), progress, y, 0.0, speed, true, 0.0, push,
+			DoubleArray(cellY.size) { it + 1.0 }, cellY, startY, 0, cellY.size.toDouble(), progress, y, 0.0, speed, true, 0.0, push, safeFall,
 		)
+
+	@Test
+	fun descentGuardOnAStandingStartAtSpeed400() {
+		// Speed 400: a sprinting press from rest pushes 0.51 blocks per tick, a walking one 0.39.
+		val sprint = WalkModel.acceleration(0.4, true)
+		val walk = WalkModel.acceleration(0.4, false)
+		// One step then two (a chain the planner allows): close to the edge even the walking start flies over both
+		// steps, three blocks in all, which still lands without damage.
+		val chain = doubleArrayOf(100.0, 100.0, 99.0, 97.0, 97.0, 97.0, 97.0)
+		assertTrue(descent(chain, 100.0, 2.0, 100.0, 0.0, walk))
+		assertFalse(descent(chain, 100.0, 2.2, 100.0, 0.0, sprint), "the sprinting start flies over both steps")
+		assertTrue(descent(chain, 100.0, 2.2, 100.0, 0.0, walk), "the walking start lands on the first")
+		assertFalse(descent(chain, 100.0, 2.4, 100.0, 0.0, walk))
+		assertTrue(descent(chain, 100.0, 2.4, 100.0, 0.0, walk, WalkModel.PLANNED_FALL_MAX), "three blocks in all land without damage")
+		// Two then two more (the crypt ledge's shape, no longer planned): no start from the edge lands safely.
+		val ledge = doubleArrayOf(100.0, 100.0, 98.0, 96.0, 96.0, 96.0, 96.0)
+		assertFalse(descent(ledge, 100.0, 2.2, 100.0, 0.0, walk, WalkModel.PLANNED_FALL_MAX))
+	}
 
 	@Test
 	fun descentGuardOnFlatGround() {
@@ -400,6 +504,16 @@ class FollowWalkTest {
 			previous = step.to
 		}
 		return count
+	}
+
+	/** Whether the plan's walk (from the start (0, 101, 0)) drops from the top straight onto the ledge at x 3, z ≤ 1. */
+	private fun dropsOntoLedge(plan: TravelPlan): Boolean {
+		var previous = cell(0, 101, 0)
+		for (step in plan.steps) {
+			if (step.kind == TravelStepKind.WALK && BlockPos.getY(previous) == 101 && BlockPos.getX(step.to) == 3 && BlockPos.getZ(step.to) <= 1) return true
+			previous = step.to
+		}
+		return false
 	}
 
 	/** Direction changes along the plan's walk from [start]. */

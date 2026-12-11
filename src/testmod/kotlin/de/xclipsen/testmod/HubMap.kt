@@ -93,8 +93,22 @@ object HubMap {
 	val GRAVEYARD = Point("graveyard", -148, 72, -103, "Graveyard surface above the crypts")
 	val CRYPT_ENTRANCE = Point("crypt-entrance", -163, 63, -110, "inside the crypt tunnel, a few blocks below where it opens to the surface")
 
+	/**
+	 * The tunnel level west of `crypt-t1` (feet at y 52..54) and the floor below it (y 48..49): routes down from there
+	 * chain drops of 2 and 3 blocks over ledges one block wide (y 50 and 51 at x -108), where a fast follow walk once
+	 * flew over the ledge and fell 5 blocks. The ledge legs ([LEDGE_LEGS]) walk down there from several starts.
+	 */
+	val LEDGE_A = Point("ledge-a", -113, 53, -124, "tunnel level west of the ledges above crypt-t1")
+	val LEDGE_B = Point("ledge-b", -114, 54, -126, "tunnel level west of the ledges, one block higher")
+	val LEDGE_C = Point("ledge-c", -112, 53, -125, "tunnel level right behind the 3-block drop onto the y 50 ledge")
+	val LEDGE_D = Point("ledge-d", -111, 52, -122, "tunnel level north of the ledges")
+	val BELOW_E = Point("below-e", -103, 48, -125, "floor below the ledges")
+	val BELOW_F = Point("below-f", -104, 49, -122, "floor below the ledges, north")
+
+	val LEDGE_POINTS = listOf(LEDGE_A, LEDGE_B, LEDGE_C, LEDGE_D, BELOW_E, BELOW_F)
+
 	val POINTS: List<Point> = listOf(SPAWN, VILLAGE, WEST_HILLS, EAST_DOCK, NORTH_EDGE, SOUTH_EDGE, MOUNTAIN_TOP, GRAVEYARD, CRYPT_ENTRANCE) +
-		GOLDEN_GHOUL_SPOTS + CRYPT_GHOUL_SPOTS
+		GOLDEN_GHOUL_SPOTS + CRYPT_GHOUL_SPOTS + LEDGE_POINTS
 
 	fun point(name: String): Point? = POINTS.firstOrNull { it.name == name }
 
@@ -116,6 +130,24 @@ object HubMap {
 		Leg(NORTH_EDGE, SOUTH_EDGE, 2.0, "north to south across the island through the village (390 blocks)"),
 		Leg(SOUTH_EDGE, MOUNTAIN_TOP, 2.0, "up the hub mountain (150 blocks, 107 up)"),
 	)
+
+	private val CRYPT_T1 = CRYPT_GHOUL_SPOTS.first { it.name == "crypt-t1" }
+
+	/**
+	 * Short legs down the chained drops west of `crypt-t1` ([LEDGE_POINTS]), numbered after [LEGS] (8..13) and not part
+	 * of a run of all legs: `XCLIPSEN_SIM_LEGS=8-13,8-13` walks each twice.
+	 */
+	val LEDGE_LEGS = listOf(
+		Leg(LEDGE_A, CRYPT_T1, 1.5, "down the chained drops to crypt-t1"),
+		Leg(LEDGE_B, BELOW_E, 1.5, "down the chained drops to the floor below"),
+		Leg(LEDGE_C, CRYPT_T1, 1.5, "from right behind the drops to crypt-t1"),
+		Leg(LEDGE_A, BELOW_E, 1.5, "down the chained drops to the floor below"),
+		Leg(LEDGE_B, CRYPT_T1, 1.5, "down the chained drops to crypt-t1"),
+		Leg(LEDGE_D, BELOW_E, 1.5, "from the north down to the floor below"),
+	)
+
+	/** Every leg by its number: [LEGS] first, then [LEDGE_LEGS]. */
+	val NUMBERED_LEGS = LEGS + LEDGE_LEGS
 
 	/** The Graveyard and its crypts, for the sidebar's location line. */
 	fun inGraveyard(x: Double, z: Double): Boolean = x in -190.0..-60.0 && z in -165.0..-50.0

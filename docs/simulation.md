@@ -39,7 +39,7 @@ template, `XCLIPSEN_SIM_FRESH_WORLD=1` builds it again. `runTestmodAuto` also bu
 |---|---|---|---|
 | `XCLIPSEN_SIM_WORLD` | `-PtestmodWorld` | `xclipsen.testmod.world` | `galatea` (default) or `hub` |
 | `XCLIPSEN_SIM_MODE` | `-PautotestMode` | `xclipsen.autotest.mode` | `hideonleaf` (Galatea's default), `spotfarm` (the hub's default), `travel` |
-| `XCLIPSEN_SIM_LEGS` | `-PautotestLegs` | `xclipsen.autotest.legs` | travel legs to run, 1-based: `1,3,5-7` (default all) |
+| `XCLIPSEN_SIM_LEGS` | `-PautotestLegs` | `xclipsen.autotest.legs` | travel legs to run, 1-based: `1,3,5-7`, repeats allowed (default all: legs 1–7). Legs 8–13 walk down the chained drops above Crypt Ghoul `crypt-t1` (`HubMap.LEDGE_LEGS`, `8-13,8-13,8-13` with `XCLIPSEN_SIM_LEG_MODES=walk`) |
 | `XCLIPSEN_SIM_LEG_MODES` | `-PautotestLegModes` | `xclipsen.autotest.legModes` | `both` (default), `teleport` or `walk` |
 | `XCLIPSEN_SIM_LEG_TIMEOUT` | `-PautotestLegTimeout` | `xclipsen.autotest.legTimeout` | seconds per travel trip (default 180) |
 | `XCLIPSEN_SIM_START_AT` | `-PautotestStartAt` | `xclipsen.autotest.startAt` | `x,y,z` or, in the hub, a point name (below) |

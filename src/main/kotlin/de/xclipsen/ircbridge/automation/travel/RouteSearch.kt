@@ -683,7 +683,7 @@ internal class RouteSearch(
 					val feet = cells.flags(nx, y - drop, nz)
 					if (feet and UNKNOWN != 0 || feet and PASSABLE == 0 || blocked.contains(BlockPos.asLong(nx, y - drop, nz))) break
 					if (standable(nx, y - drop, nz)) {
-						walkEdge(node, nx, y - drop, nz, y, originX, originZ)
+						if (!follow || flightLands(x, y, z, nx, y - drop, nz)) walkEdge(node, nx, y - drop, nz, y, originX, originZ)
 						break
 					}
 					drop++
@@ -697,6 +697,49 @@ internal class RouteSearch(
 				walkEdge(node, nx, y + 1, nz, y, originX, originZ, autostepUp(node, x, y, z, nx, nz))
 			}
 		}
+	}
+
+	/**
+	 * Follow profile: whether the flight off the edge of (x, y, z) down into (nx, ny, nz) lands within [MAX_DROP] of the
+	 * take-off's feet (slabs and stairs count). A run cannot step down slowly: at Speed 400 even a walking start from
+	 * the edge flies about two blocks while it falls two, so the flight passes a narrow landing and comes down where
+	 * the ground under its way ([RUN_OUT_CELLS] cells on in the drop's direction, for a diagonal also beside it) is.
+	 * Each of those columns must catch it within the limit, unless a wall at the landing's height stops the flight
+	 * first. A staircase of single steps keeps its path; the careful profile walks cell by cell and is not limited.
+	 */
+	private fun flightLands(x: Int, y: Int, z: Int, nx: Int, ny: Int, nz: Int): Boolean {
+		val takeoff = TravelRays.feetY(cells, x, y, z)
+		if (takeoff - TravelRays.feetY(cells, nx, ny, nz) > MAX_DROP) return false
+		val dx = nx - x
+		val dz = nz - z
+		for (k in 1..RUN_OUT_CELLS) {
+			val catch = runOutCatch(nx + dx * k, ny, nz + dz * k, takeoff)
+			if (catch == RUN_OUT_FALLS) return false
+			if (catch == RUN_OUT_WALL) break
+		}
+		if (dx != 0 && dz != 0) {
+			if (runOutCatch(nx + dx, ny, nz, takeoff) == RUN_OUT_FALLS || runOutCatch(nx, ny, nz + dz, takeoff) == RUN_OUT_FALLS) return false
+		}
+		return true
+	}
+
+	/**
+	 * A flight's run-out column (cx, cz) below a landing at cell height [landing]: [RUN_OUT_WALL] when a block at the
+	 * landing's height stops the flight, [RUN_OUT_LANDS] when ground lies within [MAX_DROP] of the [takeoff] feet,
+	 * else [RUN_OUT_FALLS] (also for unknown cells).
+	 */
+	private fun runOutCatch(cx: Int, landing: Int, cz: Int, takeoff: Double): Int {
+		var feetY = landing
+		while (takeoff - feetY < MAX_DROP + 1) {
+			val feet = cells.flags(cx, feetY, cz)
+			if (feet and UNKNOWN != 0) return RUN_OUT_FALLS
+			if (feet and PASSABLE == 0) return if (feetY == landing) RUN_OUT_WALL else if (takeoff - feetY - 1 <= MAX_DROP) RUN_OUT_LANDS else RUN_OUT_FALLS
+			val below = cells.flags(cx, feetY - 1, cz)
+			if (below and UNKNOWN != 0) return RUN_OUT_FALLS
+			if (below and SUPPORT != 0) return if (takeoff - TravelRays.feetY(cells, cx, feetY, cz) <= MAX_DROP) RUN_OUT_LANDS else RUN_OUT_FALLS
+			feetY--
+		}
+		return RUN_OUT_FALLS
 	}
 
 	/**
@@ -1399,6 +1442,11 @@ internal class RouteSearch(
 		private const val DIRECT_ROBUST_BLOCKS = 0.2
 		private const val DIRECT_ROBUST_MAX_DEG = 0.5f
 		private const val MAX_DROP = 3
+		/** Follow profile: the cells past a drop's landing its flight may carry to ([flightLands]). */
+		private const val RUN_OUT_CELLS = 2
+		private const val RUN_OUT_WALL = 0
+		private const val RUN_OUT_LANDS = 1
+		private const val RUN_OUT_FALLS = 2
 
 		/**
 		 * A node whose etherwarp rays offered this many landings casts no transmission fan (unless mana runs short):
