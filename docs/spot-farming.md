@@ -2,8 +2,8 @@
 
 A bot mode that farms chosen mobs in a chosen area: it travels to the area (walking, etherwarp, instant
 transmission), picks the best matching mob there, gets into reach, kills it with the configured item and repeats.
-This page is the agreed plan (decisions with la on 2026-12-08, 16–37 on 2026-12-11), the design and the contracts
-between its parts. Fluid walking, one-hit farming and the Revenant slayer (decisions 16–37) are planned in
+This page is the agreed plan (decisions with la on 2026-12-08, 16–38 on 2026-12-11), the design and the contracts
+between its parts. Fluid walking, one-hit farming and the Revenant slayer (decisions 16–38) are planned in
 [spot-farming-one-hit.md](spot-farming-one-hit.md). It
 grows with the implementation; nothing here is final until la has tested it in game.
 
@@ -42,16 +42,18 @@ grows with the implementation; nothing here is final until la has tested it in g
 | 29 | Minibosses | During a quest, Revenant minibosses get a high priority without an own rule and are fought with spacing; the own boss always comes first. |
 | 30 | Low health | No protection (decision 8 holds); a death triggers the normal failsafe. |
 | 31 | Weapons | New setting "Miniboss Weapon" (hotbar slot, la's combat-XP weapon), used automatically for minibosses when it holds an item. Boss: the bot measures the damage of the normal and the miniboss weapon over a window of hits (boss nametag health) and keeps the stronger one. |
-| 32 | Menu clicks | Exception to "only genuine inputs", only for Maddox's menus: clicks with human gaps, only within a short window after the bot's own `/call maddox`, only on the expected menu titles and verified slots; any other screen or a timeout is still a failsafe; documented in `docs/spot-farming.md` and `docs/bot-safety.md`. |
+| 32 | Menu clicks | Exception to "only genuine inputs", only for Maddox: the `[OPEN MENU]` chat link of the `/call maddox` answer and Maddox's menus (`Slayer`, `Revenant Horror`, `Confirm`); clicks with human gaps, only within a short window after the bot's own `/call maddox`, only on the expected menu titles and on items verified by name and lore; any other screen or a timeout is still a failsafe; documented in `docs/spot-farming.md` and `docs/bot-safety.md`. |
 | 33 | Quest cost | New setting "Minimum Purse": below it no quest is started (farm on without); quest costs are booked in the profit HUD. |
 | 34 | Quest failure | Restart once; two failed quests in a row stop the bot with the alarm. |
 | 35 | Boss priority | While the own boss lives or the bot drives Maddox's menu, breaks, max runtime, kill limit and the crowd lobby hop wait; Stop on Nearby Player and every failsafe act at once. |
 | 36 | PR | Everything goes into PR #34 (la's explicit choice). |
 | 37 | Sim terrain | `data/hub-region` and `data/galatea-region` are on netcup (copied from ionos on 2026-12-11, SHA-256 checked). |
+| 38 | Blaze slayer | The shared boss-owner tracker of the Revenant part also serves `BlazeSlayerFeature`, with Hypixel's `<name>'s SLAYER BOSS` owner nametag (since 2026-10; the old `Spawned by:` pattern no longer matches). |
 
 Only genuine inputs: key presses through the existing KeyMapping overrides (`AutomationInput`, the movement input of the
 travel layer) and the camera through `HumanRotation`; no extra or unusual packets. The one exception (decision 32): the Revenant quest
-restart clicks Maddox's menus after the bot's own `/call maddox`, only there, with human gaps and verified slots. The farm bot never runs together
+restart clicks the `[OPEN MENU]` chat link and Maddox's menus after the bot's own `/call maddox`, only there, with human
+gaps and verified items. The farm bot never runs together
 with the Hideonleaf bot.
 
 ## Parts

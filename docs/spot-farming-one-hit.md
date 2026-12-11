@@ -1,7 +1,7 @@
 # Spot Farming: fluid walking, one-hits and the Revenant slayer
 
 The agreed plan of 2026-12-11 (grilling session with la, checked against the code by a review agent). Its decisions
-are 16–37 in [spot-farming.md](spot-farming.md#decisions); this page holds the findings, the design, the tests and the
+are 16–38 in [spot-farming.md](spot-farming.md#decisions); this page holds the findings, the design, the tests and the
 order of work. It grows with the implementation; `plan.md` tracks the status.
 
 ## What la observed in game (Hub Crypt, Crypt Ghouls, high Speed stat, Autostep Talisman)
@@ -142,7 +142,7 @@ Hypixel SkyBlock wiki.
 
 ### Docs to update
 
-`docs/spot-farming.md` (decisions 16–37; rewrite decisions 5 and 7, the "only genuine inputs" paragraph, safety and
+`docs/spot-farming.md` (decisions 16–38; rewrite decisions 5 and 7, the "only genuine inputs" paragraph, safety and
 performance), `docs/bot-safety.md` (screen exemption), `docs/travel-planner.md` (follow profile),
 `docs/developer-guide.md` where integration points change, `plan.md` status markers, README (settings, commands).
 
