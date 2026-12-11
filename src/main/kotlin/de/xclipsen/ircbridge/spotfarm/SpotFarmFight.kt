@@ -179,8 +179,9 @@ internal object SpotFarmSpacing {
 	/**
 	 * The keys for one tick: [distance] from the eyes to the mob's box, the mob at [dx], [dz] (horizontal) from the feet,
 	 * the view along [yawDegrees], [strafeRight] the current strafe side. [safe] answers whether a step with the given
-	 * keys is safe; the first safe choice of the preferred keys, the same without the strafe, the other strafe side and
-	 * the strafe alone wins; 0 (stand) only when none is.
+	 * keys is safe. Walking in and backing off go straight (the mob's bearing stays put, so the crosshair stays on it),
+	 * then with the strafe, then the strafe alone; within the band the strafe sneaks (a walking strafe at this distance
+	 * turns the bearing faster than the camera follows). 0 (stand) only when nothing is safe.
 	 */
 	fun keys(distance: Double, range: Double, yawDegrees: Float, dx: Double, dz: Double, strafeRight: Boolean, safe: (Int) -> Boolean): Int {
 		val side = if (strafeRight) RIGHT else LEFT
@@ -193,10 +194,12 @@ internal object SpotFarmSpacing {
 			distance < near(range) -> BACK or SNEAK
 			else -> 0
 		}
+		val sneakSide = side or SNEAK
+		val sneakOther = other or SNEAK
 		val choices = if (base == 0) {
-			intArrayOf(side, other)
+			intArrayOf(sneakSide, sneakOther)
 		} else {
-			intArrayOf(base or side, base, base or other, side, other)
+			intArrayOf(base, base or side, base or other, sneakSide, sneakOther)
 		}
 		for (choice in choices) if (safe(choice)) return choice
 		return 0

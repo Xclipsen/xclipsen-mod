@@ -116,15 +116,17 @@ class SpotFarmFightTest {
 	@Test
 	fun `spacing walks in out of reach, backs off sneaking when the mob closes in, strafes in between`() {
 		val all = { _: Int -> true }
-		// The mob straight ahead (+Z) at yaw 0.
-		assertEquals(SpotFarmSpacing.FORWARD or SpotFarmSpacing.RIGHT, SpotFarmSpacing.keys(2.8, 3.0, 0f, 0.0, 3.5, strafeRight = true, safe = all))
-		assertEquals(SpotFarmSpacing.BACK or SpotFarmSpacing.SNEAK or SpotFarmSpacing.LEFT, SpotFarmSpacing.keys(1.6, 3.0, 0f, 0.0, 2.0, false, all))
-		assertEquals(SpotFarmSpacing.LEFT, SpotFarmSpacing.keys(2.3, 3.0, 0f, 0.0, 3.0, false, all))
+		val sneak = SpotFarmSpacing.SNEAK
+		// The mob straight ahead (+Z) at yaw 0: in and back straight, a sneaking strafe in the band.
+		assertEquals(SpotFarmSpacing.FORWARD, SpotFarmSpacing.keys(2.8, 3.0, 0f, 0.0, 3.5, strafeRight = true, safe = all))
+		assertEquals(SpotFarmSpacing.BACK or sneak, SpotFarmSpacing.keys(1.6, 3.0, 0f, 0.0, 2.0, false, all))
+		assertEquals(SpotFarmSpacing.LEFT or sneak, SpotFarmSpacing.keys(2.3, 3.0, 0f, 0.0, 3.0, false, all))
 		// A blocked strafe side: the other one; nothing safe: stand.
-		assertEquals(SpotFarmSpacing.RIGHT, SpotFarmSpacing.keys(2.3, 3.0, 0f, 0.0, 3.0, false) { it == SpotFarmSpacing.RIGHT })
+		assertEquals(SpotFarmSpacing.RIGHT or sneak, SpotFarmSpacing.keys(2.3, 3.0, 0f, 0.0, 3.0, false) { it == SpotFarmSpacing.RIGHT or sneak })
 		assertEquals(0, SpotFarmSpacing.keys(2.3, 3.0, 0f, 0.0, 3.0, false) { false })
-		// Backing off without the strafe when only that is safe.
-		assertEquals(SpotFarmSpacing.BACK or SpotFarmSpacing.SNEAK, SpotFarmSpacing.keys(1.6, 3.0, 0f, 0.0, 2.0, true) { it == SpotFarmSpacing.BACK or SpotFarmSpacing.SNEAK })
+		// Straight back blocked: back off with the strafe, else the strafe alone.
+		assertEquals(SpotFarmSpacing.BACK or sneak or SpotFarmSpacing.RIGHT, SpotFarmSpacing.keys(1.6, 3.0, 0f, 0.0, 2.0, true) { it != (SpotFarmSpacing.BACK or sneak) })
+		assertEquals(SpotFarmSpacing.LEFT or sneak, SpotFarmSpacing.keys(1.6, 3.0, 0f, 0.0, 2.0, false) { it and SpotFarmSpacing.BACK == 0 })
 	}
 
 	@Test
