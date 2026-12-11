@@ -53,6 +53,8 @@ class SlayerQuestState {
 	var lastChatMs = 0L
 		private set
 	private var missingReads = 0
+	/** False from an end until a new quest shows (its start line, or the sidebar's grinding or boss block later on). */
+	private var questSinceEnd = true
 
 	/** The type of the running quest: the sidebar's, else a fresh start's from the chat (null before its objective line). */
 	fun activeType(nowMs: Long): SlayerType? {
@@ -82,6 +84,9 @@ class SlayerQuestState {
 			missingReads = 0
 			sidebar = quest
 			if (quest.type == SlayerType.REVENANT && quest.tier != null) lastRevenantTier = quest.tier
+			// The board lags the chat by about a second: right after an end it may still show the ended quest's block.
+			val running = quest.phase == SidebarQuest.Phase.GRINDING || quest.phase == SidebarQuest.Phase.BOSS
+			if (running && (endedAtMs == 0L || nowMs - endedAtMs > END_PAIR_MS)) questSinceEnd = true
 			return
 		}
 		if (++missingReads >= MISSING_READS_TO_CLEAR) sidebar = null
@@ -95,12 +100,13 @@ class SlayerQuestState {
 				startedAtMs = nowMs
 				chatType = null
 				end = null
+				questSinceEnd = true
 				starts++
 			}
 			SlayerChatLine.Kind.OBJECTIVE -> chatType = line.type
 			SlayerChatLine.Kind.BOSS_SPAWNED -> bossSpawnedAtMs = nowMs
 			SlayerChatLine.Kind.QUEST_COMPLETE -> ended(End.COMPLETE, nowMs)
-			SlayerChatLine.Kind.BOSS_SLAIN -> if (end != End.COMPLETE || nowMs - endedAtMs > END_PAIR_MS) ended(End.SLAIN, nowMs)
+			SlayerChatLine.Kind.BOSS_SLAIN -> ended(End.SLAIN, nowMs)
 			SlayerChatLine.Kind.QUEST_FAILED -> ended(End.FAILED, nowMs)
 			SlayerChatLine.Kind.QUEST_CANCELLED -> ended(End.CANCELLED, nowMs)
 			SlayerChatLine.Kind.AUTO_SLAYER_BANK -> {
@@ -112,8 +118,13 @@ class SlayerQuestState {
 	}
 
 	private fun ended(kind: End, nowMs: Long) {
-		// The second line of the same end ("» Talk to Maddox …" after "NICE! SLAYER BOSS SLAIN!") is no new end.
-		if (end == kind && nowMs - endedAtMs <= END_PAIR_MS) return
+		// One end per quest: a second end line of the same quest ("» Talk to Maddox …" after "NICE! SLAYER BOSS SLAIN!",
+		// a `SLAYER QUEST COMPLETE!` with it or when Maddox takes the XP) is no new end. COMPLETE still wins over SLAIN.
+		if (!questSinceEnd) {
+			if (kind == End.COMPLETE && end == End.SLAIN) end = End.COMPLETE
+			return
+		}
+		questSinceEnd = false
 		val type = sidebar?.type ?: chatType
 		if (type == SlayerType.REVENANT || type == null) sidebar?.tier?.let { lastRevenantTier = it }
 		end = kind
@@ -145,12 +156,13 @@ class SlayerQuestState {
 		lastChat = ""
 		lastChatMs = 0L
 		missingReads = 0
+		questSinceEnd = true
 	}
 
 	companion object {
 		/** A start line counts as a running quest this long before the sidebar shows the block. */
 		const val START_GRACE_MS = 5_000L
-		/** Lines of one end come within this time ("NICE! SLAYER BOSS SLAIN!", "» Talk to Maddox …"). */
+		/** The sidebar may show an ended quest's block this long after its end line. */
 		const val END_PAIR_MS = 2_000L
 		const val MISSING_READS_TO_CLEAR = 2
 		private const val MAX_CHAT_TEXT = 80

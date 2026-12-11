@@ -47,8 +47,29 @@ class SlayerQuestStateTest {
 		chat(state, "  SLAYER QUEST FAILED!", 200_000)
 		assertEquals(1, state.failures)
 		assertEquals(SlayerQuestState.End.FAILED, state.end)
+		chat(state, "SLAYER QUEST STARTED!", 250_000)
 		chat(state, "SLAYER QUEST COMPLETE!", 300_000)
 		assertEquals(2, state.completes)
+	}
+
+	@Test
+	fun `a quest ends once, the XP claim and a paired complete line are no second end`() {
+		val state = SlayerQuestState()
+		state.onSidebar(SidebarQuest(SlayerType.REVENANT, 2, SidebarQuest.Phase.BOSS), 1_000)
+		chat(state, "  NICE! SLAYER BOSS SLAIN!", 2_000)
+		// The board still shows the boss block for a moment, then the slain block until Maddox takes the XP.
+		state.onSidebar(SidebarQuest(SlayerType.REVENANT, 2, SidebarQuest.Phase.BOSS), 2_500)
+		state.onSidebar(SidebarQuest(SlayerType.REVENANT, 2, SidebarQuest.Phase.SLAIN), 5_000)
+		chat(state, "  SLAYER QUEST COMPLETE!", 30_000)
+		assertEquals(1, state.completes)
+		assertEquals(SlayerQuestState.End.COMPLETE, state.end)
+		assertEquals(2_000L, state.endedAtMs)
+		// Auto-Slayer: the next quest shows on the board (with or without a start line), and its end counts.
+		state.onSidebar(SidebarQuest(SlayerType.REVENANT, 2, SidebarQuest.Phase.GRINDING), 40_000)
+		chat(state, "  SLAYER QUEST COMPLETE!", 90_000)
+		assertEquals(2, state.completes)
+		chat(state, "  SLAYER QUEST FAILED!", 90_100)
+		assertEquals(0, state.failures)
 	}
 
 	@Test

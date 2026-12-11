@@ -12,6 +12,8 @@ import de.xclipsen.ircbridge.settings.SliderSetting
 import de.xclipsen.ircbridge.settings.SoundSetting
 import de.xclipsen.ircbridge.settings.TextSetting
 import de.xclipsen.ircbridge.settings.ToggleSetting
+import net.minecraft.SharedConstants
+import net.minecraft.server.Bootstrap
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -22,6 +24,12 @@ import kotlin.test.assertTrue
 
 /** The Spot Farming module as declared for the ClickGUI in `settings/SkyBlockSettings.kt`. */
 class SpotFarmSettingsTest {
+	init {
+		// The registry builds every module's settings; some read block classes, which need a bootstrapped registry.
+		SharedConstants.tryDetectVersion()
+		Bootstrap.bootStrap()
+	}
+
 	private val module = assertNotNull(ModuleSettingsRegistry.of(ConfigSection.SPOT_FARMING))
 	private val sound = module.settings.filterIsInstance<SoundSetting>().single()
 
@@ -33,19 +41,20 @@ class SpotFarmSettingsTest {
 	private fun setting(label: String): Setting = module.settings.single { it.label == label }
 
 	@Test
-	fun `the module declares every option of the classic panel in four tabs`() {
+	fun `the module declares every option of the classic panel and the slayer in five tabs`() {
 		assertEquals(ConfigCategory.SKYBLOCK, ConfigSection.SPOT_FARMING.category)
 		val config = BridgeConfig()
 		assertFalse(ConfigSection.SPOT_FARMING.isEnabled(config), "off by default")
 		ConfigSection.SPOT_FARMING.toggle(config)
 		assertTrue(config.spotFarmEnabled, "the module switch is spotFarmEnabled")
 		assertTrue(module.usesTabs)
-		assertEquals(listOf("Farming", "Combat", "Behaviour", "Safety"), module.groups.map { it.label })
+		assertEquals(listOf("Farming", "Combat", "Slayer", "Behaviour", "Safety"), module.groups.map { it.label })
 		assertEquals(
 			listOf(
 				"Open editor", "Auto Warp to Spot Island", "Return to Spot", "Patrol When Idle", "Teleport Shortcuts", "Teleport From", "Mana Reserve",
 				"Profit HUD", "Sell Offer Prices", "Show Area, Target, Path",
 				"Weapon Slot", "Click", "Required Item", "Min CPS", "Max CPS", "Attack Range", "Skip Others' Mobs",
+				"Revenant Slayer", "Quest Tier", "Miniboss Weapon", "Minimum Purse",
 				"Look Speed", "Variation", "Random Breaks", "Break Interval Min", "Break Interval Max", "Break Length Min", "Break Length Max",
 				"Max Runtime", "Kill Limit", "Lobby Hop When Crowded", "Crowd Size", "Crowd Time", "Stop on Nearby Player", "Nearby For",
 				"Failsafe Alert", "Alert Sound", "Play Sound",
@@ -55,8 +64,8 @@ class SpotFarmSettingsTest {
 		assertIs<ButtonSetting>(setting("Open editor"))
 		assertIs<ButtonSetting>(setting("Play Sound"))
 		assertIs<DropdownSetting<*>>(setting("Click"))
-		assertEquals(12, module.settings.count { it is ToggleSetting })
-		assertEquals(19, sliders.size, "17 sliders plus the alert's volume and pitch")
+		assertEquals(13, module.settings.count { it is ToggleSetting })
+		assertEquals(22, sliders.size, "20 sliders plus the alert's volume and pitch")
 		val requiredItem = assertIs<TextSetting>(setting("Required Item"))
 		assertEquals(SpotFarmOptions.MAX_REQUIRED_ITEM_LENGTH, requiredItem.maxLength)
 		assertEquals("any item", requiredItem.placeholder)
