@@ -169,3 +169,62 @@ performance), `docs/bot-safety.md` (screen exemption), `docs/travel-planner.md` 
    in-range handover (B), sims, Galatea comparison, privat build: la tests walking first. Research H runs in parallel.
 2. One-hit fight, pending hits, target choice with path times, Cleave, patrol (B–F), sims, privat build.
 3. Revenant slayer (G), sims, privat build.
+
+## Status
+
+### Part 1: fluid walk and in-range hand-over (2026-12-11)
+
+- **Done (A):** the follow walk profile as designed (`docs/travel-planner.md`, "Walk profiles"): string-pulled legs
+  with the body corridor, coast classification and brake marks on the planner thread, turn cost, diagonal step-ups
+  and no step-up right after a sneak; pure-pursuit steering with `HumanRotation.follow` and `SteerKeys`; route splices
+  for moving goals; no end brake while following a mob; the trip's request throttle reset per trip. The sims added a
+  **descent guard**: at Speed 400 a run down a staircase flew over several steps and landed as one fall of 4 blocks.
+- **Done (B, part 1 share):** chase/plan hysteresis (1 block), the chase keeps forward plus a strafe below 80° and walks
+  a 1-block rise without jumping while the step height covers it; in range the trip hands its keys to the fight, which
+  settles without letting go at full speed; the trip radius sits 0.2 inside the attack range; after a kill a reaction
+  of 150–300 ms (scaled by Variation) while the bot keeps moving replaces the `reactionUntilMs` pause.
+- **Tests:** `CarefulProfileGoldenTest` (14 plans and 5 walk-decision grids of the careful profile, fingerprinted
+  before the change and unchanged after it), `FollowWalkTest` (string pull, corridor, walls and holes, coast
+  classification, brake marks, diagonal step-ups follow-only, no step-up after a sneak, turn cost, steering keys, the
+  descent guard), `SpotFarmMovementTest` (hysteresis, trip radius, closing in range, reaction bounds). The executor's
+  look-ahead and the route splice need a client and are covered by the sims only; `BenchWalkReplay` got no follow
+  entry, the sim covers the follow walk.
+
+Sims on netcup with Speed 400 and the Autostep Talisman (`XCLIPSEN_SIM_AUTOSTEP=true`), careful baseline on `188ac5c`
+against the follow profile on `58b6295`:
+
+| Hub farm, 300 s from Golden Ghoul A | Careful (`base2-farm`) | Follow (`follow6-farm`) |
+|---|---|---|
+| Kills (per hour) | 72 (864) | 95 (1140) |
+| Kill time p50 | 2362 ms | 1983 ms |
+| Forward released while moving | 1217 of 2009 ticks (60.6 %) | 432 of 1332 ticks (32.4 %) |
+| Brakes (forward let go above 0.3 b/t) | 386 | 124 |
+| Off-path columns / unplanned drops / falls | 1 / 3 / 2 | 0 / 0 / 0 |
+| Client tick p50 / p99 | 2.5 / 6.6 ms | 2.6 / 6.6 ms |
+
+The farm counts include the fight's moves in range (the walk metrics sample every tick the bot holds the inputs).
+Hub travel legs: the walking legs take 37 % fewer ticks, falls 2 → 0, released 52.4 % → 14.2 % (table in `docs/travel-planner.md`, "Follow
+walk profile").
+
+Galatea Hideonleaf comparison (decision 25), 1200 s each with the same settings, `gal-careful` (careful, `d6b8c5e`; the
+careful path is the same on `58b6295`) against `gal-follow6` (follow through the dev-only
+`HideonleafMacroOptions.devWalkProfile`, `XCLIPSEN_SIM_WALK_PROFILE=follow`, `58b6295`):
+
+| Galatea, 1200 s | Careful | Follow |
+|---|---|---|
+| Kills (per hour) | 101 (284.3) | 105 (297.0) |
+| Lost fights / failed teleports | 0 / 2 | 0 / 1 |
+| Falls (bot / sim counter) | 0 / 0 | 1 / 2 |
+| Forward released while moving | 80.9 % | 63.9 % |
+| Client tick p50 / p99 | 2.6 / 8.3 ms | 2.5 / 6.3 ms |
+
+**Decision: Hideonleaf keeps the careful profile.** The follow run made more kills per hour but fell once: a walk of
+seven cells right after an etherwarp landing handed its last cells to the careful rules at 0.52 blocks per tick
+(`WALK careful end from cell 5/7`), overshot cell 5 into the column -579,21 beside the path (`WALK off path`) and fell
+4 blocks there (`FALL start in WALK` at t=908). The descent guard predicts flights only over the walk's own cells, so
+an overshoot off the path at that speed is not covered. `devWalkProfile` stays at its careful default.
+
+Open: a follow walk that reaches its careful end at about 0.5 blocks per tick can overshoot sideways off the path
+(the Galatea fall above); everything in game on Hypixel (real latency, the real Autostep
+Talisman, ghouls that walk), which la tests from the `privat` channel. Three non-JFR Hub travel runs during the work had 30 to 41 client ticks over 50 ms that the final
+run and the JFR runs did not show.

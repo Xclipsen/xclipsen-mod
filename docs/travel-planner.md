@@ -142,6 +142,58 @@ fall and mana-wait policies. `HideonleafBot.travelHost` is the full example, `Tr
 also plan ahead: `buildRequest` + `TravelPlanner.submit`, then `adoptRequest` and `onPlan` once it wants the route
 (the Hideonleaf pre-plan, `PREPLAN#<id> ready` in its trace).
 
+## Walk profiles
+
+`TravelExecutor.Options.walkProfile` and `TravelPlanRequest.walkProfile` (`TravelTrip.Options.walkProfile` forwards
+it) pick how a route's walk runs are planned and walked (decision 24 in `docs/spot-farming.md`).
+
+- **`CAREFUL`** (the default): the walk follows the cells one by one and lets go of forward wherever its coast could
+  leave the cells the planner checked (`WalkModel.forward`). The Hideonleaf bot and the planner benchmark use it, and
+  it plans and walks byte for byte as before the follow profile: `CarefulProfileGoldenTest` holds fingerprints of 14
+  plans on a synthetic course (terraces, drops, cliffs, holes, walls, water, lava; with and without teleports and the
+  Autostep Talisman) and of `WalkModel.forward`'s decisions over a grid of walk states.
+- **`FOLLOW`** (Spot Farming): the run is walked along long straight legs instead of cells.
+  - *Planner thread* (`FollowWalks.build`, shipped in `TravelPlan.followWalks`). Each walk run is string-pulled into
+    the longest legs (up to 24 blocks) whose body corridor, 0.35 to each side and sampled every 0.2 blocks, stays on
+    standable dry columns: level, or one block down where the whole body has left the upper column. Rises, longer
+    drops and water are legs of their own. A corner is cut (up to 3 blocks before and after it) only where every chord
+    of the cut passes the same corridor test. The columns beside the corridor and within the coast distance of each
+    corner and of the end (`FollowWalks.coastReach`: the coast of a sprinting run plus one more press and half a
+    block, about 3 blocks at Speed 400) are classified: walls and ground at most a block lower *hold*, falls of at
+    most 3 blocks and water are *harmless*, longer falls, lava, void and unknown cells are *harmful*. Harmful columns
+    stay out of the walk's coast set, and one in the overshoot past a corner marks that corner's brake.
+  - *Search.* For a moving run each 45° turn costs 0.25 ticks (straighter routes; in `FollowWalkTest` the follow
+    routes turn 36 times where the careful ones turn 92 over 24 open-ground routes). With the Autostep Talisman a
+    diagonal step-up is an edge when both corners are open with head room or are steps themselves. No step-up is
+    planned while the sneak may still hold the step height down (`TravelPlanRequest.sinceSneakTicks`, from
+    `Autostep.unsneakedTicks`; the planned arrival must lie `Autostep.SETTLE_TICKS` after the last sneak).
+  - *Executor.* Pure pursuit: the camera aims at a point `1.0 + 1.6 × speed` blocks (0.5..3.5) ahead along the
+    legs, never further past a corner than its cut and only as far as the straight way there stays in the corridor;
+    `HumanRotation.follow` keeps one continuous pursuit (a new goal only for course changes above 0.5°, no per-cell
+    re-aims). The keys come from `SteerKeys`: forward alone within 20° of the course, forward and a strafe up to 80°,
+    the strafe alone up to 120°. A key is dropped only when the predicted coast after one more press
+    (`WalkModel.coastStays`) would leave the walk's coast set; then forward alone, the strafe alone or nothing is
+    tried. Sprint, jumps, swimming out and Autostep step-ups follow the next walk cell as on the cell path.
+  - *Descent guard* (`WalkModel.descentSafe`). At Speed 400 a run down a staircase flies over several steps and
+    lands as one long fall (two falls of 4 blocks in the first Hub sim). Each tick the walk predicts the run's
+    flights over the walk cells' feet heights ahead (one more press, then released; ground drag 0.546, air drag
+    0.91, gravity; a tick keeps the drag of where it started) and holds the keys only while every landing stays
+    within 2.5 blocks, or within the largest drop the plan itself makes between take-off and landing (at most 3,
+    still without damage). When even a released run would fall further it sneaks at the edge (edge protection).
+    A run below 0.1 blocks per tick on the ground always gets its press: no slower start exists, and holding still
+    stalled the walk at the top of planned 2- and 3-block drops.
+  - *Ends.* A run that ends in a teleport, or ends the route with `Options.endBrake` (the default), hands its last
+    stretch, once the coast of the run reaches it, to the careful rules: rest on the cell, `HOLD_END`, the end sneak
+    before an etherwarp. `TravelTrip.Options.followsMob` turns `endBrake` off: an arrived trip leaves the keys held
+    for the bot's fight, which settles without letting go at full speed.
+  - *Moving goals.* With `FOLLOW` a retarget does not stop the route: the trip keeps walking the old legs while the
+    new plan computes (`TravelExecutor.requestSplice`) and splices it in at the current cell (`onSplice`); a
+    `followsMob` trip also replans ahead once fewer than 3 blocks of the route are left. A new trip resets the request
+    throttle, so its first plan is requested at once.
+  - *Diagnostics.* `WALK leg <n>/<m>`, `WALK careful end`, `WALK brake … (a harmful drop ahead)`; the executor's
+    `WALK off path in column` and `WALK unplanned drop of … blocks` lines (both profiles) read the walk's coast set or
+    checked cells. The sim reports moving / released / brake ticks per leg and run (`AutoTestWalk`).
+
 ## Search
 
 A* over standing cells in two modes:
@@ -637,6 +689,34 @@ radius before the scenario looked. What the teleports save in run 3 (ticks with 
 
 Performance in run 3 (software rendering on the VPS): client tick p50 1.9 ms, p99 4.6 ms, max 30.5 ms, no tick over
 50 ms; plans p50 40 ms, p95 and max 250 ms (the long-trip budget).
+
+### Follow walk profile (Hub, Speed 400, Autostep Talisman)
+
+2026-12-11 on netcup, `XCLIPSEN_SIM_AUTOSTEP=true` (step height 1.0) and Speed 400, the same 14 legs through a
+`TravelTrip`: `base2-travel` on `188ac5c` (careful profile, the walk metrics already in) against `follow6-travel` on
+`58b6295` (follow profile). Ticks per leg (teleports on / walking):
+
+| Leg | Careful on | Follow on | Careful walking | Follow walking |
+|---|---|---|---|---|
+| Hub spawn → crypt entrance | failed (no path) | 195 | 597 | 373 |
+| Hub spawn → Golden Ghoul A | 283 | 273 | 698 | 512 |
+| Golden Ghoul A → B | 60 | 42 | 221 | 132 |
+| Golden Ghoul B → Graveyard | 130 | 146 | 396 | 218 |
+| West hills → east dock | 261 | 253 | 1718 | 1048 |
+| North edge → south edge | 180 | 188 | 1294 | 849 |
+| South edge → mountain top | 57 | 55 | 1263 | 790 |
+
+The walking legs take 37 % fewer ticks (6187 → 3922), the teleport legs about the same (971 → 957 without leg 1).
+Over the run: forward released in 14.2 % of the moving ticks (52.4 %), 186 brakes (938), 0 columns off the checked
+ones (20), 11 unplanned drops (16; all of at most 3 blocks, the careful run had drops of 4, 5 and 7) and 0 falls (2);
+14/14 legs arrived (13/14). Client tick p50 2.7 ms, p99 8.3 ms, no tick over 50 ms (careful 2.6 / 8.1 / 0).
+
+Five follow runs before it each showed something to fix: a strafe key left down by the careful end (the player
+circled its last cell), a last cell below the feet counted as reached on the edge above (15 replans in a row), two
+staircase flights of 4 blocks (the descent guard), the guard stalling at the top of planned drops (standing runs,
+planned drops), a 5.7-block fall past the end of a walk (flights past the end, the careful end guarded) and an
+exception when the careful end started on the walk's first tick. Three of the non-JFR runs also had 30 to 41 client
+ticks over 50 ms (p99 34 to 40 ms) that neither the JFR runs nor the final run showed; their cause is open.
 
 ## Open risks and what to test on Hypixel
 
