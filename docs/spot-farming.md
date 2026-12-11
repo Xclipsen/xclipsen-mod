@@ -117,9 +117,12 @@ As built in part 2 of [spot-farming-one-hit.md](spot-farming-one-hit.md); everyt
   target (`SpotFarmGuard`: blacklisted, contested with Skip Contested Mobs, outside the area).
 - **Multi-hit fight** (`SpotFarmSpacing`): the mob is kept near the reach edge, between the reach minus 0.9 and minus
   0.45 blocks from the eyes to its box (2.1–2.55 at reach 3; a band at 2.45–2.9 missed most clicks in the sim, the
-  crosshair's ray meets the box farther away): forward when it is farther, back and sneak when it comes closer,
-  strafing in between with the side changing every 8–20 ticks. A left click goes out only while the crosshair is on
-  the target. Every step is checked against the world snapshot first:
+  crosshair's ray meets the box farther away): straight forward when it is farther, straight back and sneaking when it
+  comes closer, a sneaking strafe in between with the side changing every 8–20 ticks (a walking strafe turned the
+  mob's bearing faster than the camera follows; the sim's fight was then mostly not aimed). A left click goes out only
+  while the crosshair is on the target; a matching one-hit mob in the way is hit in passing, a crosshair on nothing
+  while aimed at the target counts it out of reach (the spacing walks in), and only a block or a mob it may not hit
+  counts the held-back click as dropped (on nothing after 3 s). Every step is checked against the world snapshot first:
   a standable cell at the feet's level or one lower, room for the head, inside the area (0.5 blocks of slack), and a
   rise only while the step height walks it up unsneaked. Sneaking turns the Autostep Talisman off: no step-up is
   planned or chased within `Autostep.SETTLE_TICKS` after a sneak.

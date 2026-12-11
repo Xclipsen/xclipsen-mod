@@ -228,3 +228,35 @@ Open: a follow walk that reaches its careful end at about 0.5 blocks per tick ca
 (the Galatea fall above); everything in game on Hypixel (real latency, the real Autostep
 Talisman, ghouls that walk), which la tests from the `privat` channel. Three non-JFR Hub travel runs during the work had 30 to 41 client ticks over 50 ms that the final
 run and the JFR runs did not show.
+
+### Part 2: one-hit farming (2026-12-11)
+
+- **Leftovers of part 1:** a follow walk that would reach its careful end faster than 0.3 blocks per tick lets go of
+  forward before it (`FollowSteer.end`, log `WALK slowing for the careful end`), so the careful rules take over at a
+  speed they can stop from (the Galatea overshoot). The executor's follow steering and the moving-goal splice are
+  unit-tested (`FollowSteerTest`).
+- **Done (D, B, decisions 16–20):** `SpotFarmPendingHits` books every click on the mob the attack guard found under the
+  fresh crosshair, drops clicks that never went out and answers kills and survivals within a hit window of 150 ms plus
+  twice the ping and twice the frame time (250–1500 ms); kill credit, the hop backoff reset, the kill limit, the stats
+  and the patrol's death points follow it. `SpotFarmOneHit` turns a rule multi-hit after 2 survivals of a first hit
+  among its last 6 first hits and back after 3 one-hit kills in a row. One-hit fight: the run goes on, the first hit goes
+  out as soon as the crosshair is on the mob, the camera turns to the next mob once the hit is out, a survivor becomes a
+  candidate again. Multi-hit fight: `SpotFarmSpacing` keeps 2.1–2.55 blocks at reach 3 (walks in and sneaks back
+  straight, strafes sneaking, never stands), every step off a route checked on the snapshot; a left click waits for
+  the crosshair on the target, a crosshair falling short walks the spacing in, a one-hit mob in the way is hit. Passing hits on matching one-hit mobs under the crosshair use the target choice's exclusions
+  (`SpotFarmGuard`).
+- **Done (C, decision 22):** path-time requests (`SpotFarmPathTimes`, `PathTimes`) run on the planner thread through
+  `PlannerQueue` (one route slot, one path-time slot; a path-time request waits while a route waits or runs and never
+  displaces one), with a 15 ms budget and 4000 expansions, once per scan; `SpotFarmChain` orders the next 3 candidates
+  by walk plus turn time, priority first; the straight line stands in without a fresh result.
+- **Done (E, F, decisions 21, 23):** `SpotFarmCleave` gives a bonus for matching neighbours within 3.3 blocks and books
+  a matching mob that vanishes within 4.5 blocks of our hit target while its zone lasts as our kill (`KILL … (cleave)`);
+  the contest tracker never marks it contested meanwhile. `SpotFarmPatrol` keeps up to 24 spawn and death points per
+  spot (8 spots) and the bot walks between them with the follow profile, fidgets only while standing and glances
+  around; "Look Around" became "Patrol When Idle" (`spotFarmLookAround` is read as an alternate name).
+- **Diagnostics:** `/xclipsen dev spotfarm status` prints a `spotfarm fight` line: one-hit state per rule, the chain,
+  the pending hits, the hit window, Cleave zones, the patrol target, path-time results and the planner queue counts.
+- **Tests:** `SpotFarmHitsTest` (pending hits incl. misattributed, dropped and unseen clicks, one-hit detection, Cleave
+  credit and contest), `SpotFarmFightTest` (guard exclusions, chain order, path times around a wall, spacing keys and
+  ground checks, patrol memory), `PlannerQueueTest`, `PathTimesTest`, `FollowSteerTest`, `SpotFarmPatrolMigrationTest`
+  (old configs keep their Look Around choice), new cases in `SpotFarmTargetingTest`.

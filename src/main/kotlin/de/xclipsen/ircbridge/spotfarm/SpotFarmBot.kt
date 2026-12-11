@@ -978,6 +978,20 @@ object SpotFarmBot {
 		val dz = z - player.z
 		val distance = sqrt(dx * dx + dz * dz)
 		val motion = player.deltaMovement
+		// The run's coast would carry it off an edge (more than a block down or out of the snapshot's ground): the sneak
+		// holds it at the edge instead (a hand-over at speed next to a drop fell 4 blocks in the sim).
+		val speed = sqrt(motion.x * motion.x + motion.z * motion.z)
+		val coastSafe = !player.onGround() || speed < SETTLE_EDGE_SPEED || SpotFarmSpacing.safeStep(
+			spacingView(HotbarSwapGuard.currentTick()), player.x, player.y, player.z, motion.x / speed, motion.z / speed,
+			speed * WalkModel.COAST_FACTOR + SPACING_STEP_MARGIN, mayRise = false, inArea = { _, _, _ -> true },
+		)
+		if (!coastSafe) {
+			if (!MovementInput.sneak) {
+				LOGGER.info("[SpotFarm] SETTLE sneaking at an edge at {} v={}", xyz(player.x, player.y, player.z), String.format(Locale.ROOT, "%.2f", speed))
+			}
+			travel.chase(SpotFarmMovement.ChaseKeys(SpotFarmMovement.ChaseKeys.SNEAK))
+			return
+		}
 		val closing = if (distance > 1.0E-6) (motion.x * dx + motion.z * dz) / distance else 0.0
 		val push = WalkModel.acceleration(PlayerMotion.baseMovementSpeed(player), player.isSprinting)
 		if (straight && player.onGround() && SpotFarmMovement.keepsClosing(distance, closing, push)) {
@@ -1866,6 +1880,8 @@ object SpotFarmBot {
 	private const val PASSING_CLICK_MS = 150L
 	/** The spacing checks a walked step this much beyond its coast. */
 	private const val SPACING_STEP_MARGIN = 0.4
+	/** Below this speed (blocks per tick) a settling run's coast is not checked for edges. */
+	private const val SETTLE_EDGE_SPEED = 0.1
 	/** The spacing and fidget steps stay within the area grown by this much. */
 	private const val SPACING_AREA_MARGIN = 0.5
 	/** Path-time requests while the player stands within the area grown by this much. */
