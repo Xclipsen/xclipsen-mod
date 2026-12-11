@@ -137,9 +137,12 @@ class SpotFarmContest {
 
 	private val lastEvidence = HashMap<Int, Long>()
 
-	/** Records one sample of mob [id]; true when it is contested now. */
-	fun observe(id: Int, nowMs: Long, hurtNow: Boolean, msSinceOurHit: Long, players: List<PlayerView>): Boolean {
-		if (evidence(hurtNow, msSinceOurHit, players)) lastEvidence[id] = nowMs
+	/**
+	 * Records one sample of mob [id]; true when it is contested now. A mob that is [ours] (within the Cleave zone of our
+	 * latest hit, [SpotFarmCleave]) gives no evidence: its damage is ours, whoever stands beside it.
+	 */
+	fun observe(id: Int, nowMs: Long, hurtNow: Boolean, msSinceOurHit: Long, players: List<PlayerView>, ours: Boolean = false): Boolean {
+		if (!ours && evidence(hurtNow, msSinceOurHit, players)) lastEvidence[id] = nowMs
 		return isContested(id, nowMs)
 	}
 
