@@ -6,10 +6,6 @@ import it.unimi.dsi.fastutil.HashCommon
 import it.unimi.dsi.fastutil.longs.LongOpenHashSet
 import net.minecraft.client.Minecraft
 import org.slf4j.LoggerFactory
-import java.util.concurrent.ArrayBlockingQueue
-import java.util.concurrent.RejectedExecutionException
-import java.util.concurrent.ThreadPoolExecutor
-import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 
 internal enum class TravelStepKind { WALK, ETHER, AOTV }
@@ -215,37 +211,75 @@ internal class TravelPlan(
  */
 internal object TravelPlanner {
 	private val LOGGER = LoggerFactory.getLogger("xclipsen_mod/travel")
-	private val executor = ThreadPoolExecutor(
-		1,
-		1,
-		0L,
-		TimeUnit.MILLISECONDS,
-		ArrayBlockingQueue(1),
-		{ runnable -> Thread(runnable, "xclipsen-travel-planner").apply { isDaemon = true } },
-		ThreadPoolExecutor.DiscardOldestPolicy(),
-	)
 
-	/** Queues the request; the callback runs on the client thread. Returns false when the executor is shut down. */
-	fun submit(request: TravelPlanRequest, view: SnapshotView, callback: (TravelPlan) -> Unit): Boolean {
-		return try {
-			executor.execute {
-				if (request.cancelled.get()) return@execute
-				val plan = try {
-					plan(request, view)
-				} catch (exception: Exception) {
-					LOGGER.warn("Travel planner failed", exception)
-					TravelPlan(request.id, emptyList(), false, 0, 0L)
-				}
-				Minecraft.getInstance().execute { callback(plan) }
-			}
-			true
-		} catch (_: RejectedExecutionException) {
-			false
+	/** Route requests and the farm bot's path-time requests ([PlannerQueue]: a path-time request never displaces a route). */
+	private val queue = PlannerQueue()
+
+	/** The one planner thread, started with the first request. */
+	private val worker: Thread by lazy {
+		Thread(::work, "xclipsen-travel-planner").apply {
+			isDaemon = true
+			start()
 		}
 	}
 
+	private fun work() {
+		while (true) {
+			val work = queue.take() ?: return
+			try {
+				work.task.run()
+			} catch (exception: Exception) {
+				LOGGER.warn("Travel planner work failed", exception)
+			} finally {
+				queue.done()
+			}
+		}
+	}
+
+	/** Queues the request; the callback runs on the client thread. Returns false when the planner is shut down. */
+	fun submit(request: TravelPlanRequest, view: SnapshotView, callback: (TravelPlan) -> Unit): Boolean {
+		val queued = queue.offerRoute {
+			if (request.cancelled.get()) return@offerRoute
+			val plan = try {
+				plan(request, view)
+			} catch (exception: Exception) {
+				LOGGER.warn("Travel planner failed", exception)
+				TravelPlan(request.id, emptyList(), false, 0, 0L)
+			}
+			Minecraft.getInstance().execute { callback(plan) }
+		}
+		if (queued) worker
+		return queued
+	}
+
+	/**
+	 * Queues a path-time request ([PathTimes], the farm bot's target choice): [work] runs on the planner thread and
+	 * [callback] gets its result on the client thread. False when it was skipped because a route request waits or runs
+	 * (the caller keeps its last result and tries again on its next interval), or the planner is shut down.
+	 */
+	fun <T> submitPathTimes(work: () -> T, callback: (T) -> Unit): Boolean {
+		val queued = queue.offerPathTime {
+			val result = try {
+				work()
+			} catch (exception: Exception) {
+				LOGGER.warn("Path-time request failed", exception)
+				return@offerPathTime
+			}
+			Minecraft.getInstance().execute { callback(result) }
+		}
+		if (queued) worker
+		return queued
+	}
+
+	/** Whether a route request waits or runs (a path-time request would be skipped now). */
+	val routeBusy: Boolean
+		get() = queue.routeBusy
+
+	/** What the queue has seen (routes, path-time requests, skips; none displaced a route). */
+	fun queueCounts(): PlannerQueue.Counts = queue.counts()
+
 	fun shutdown() {
-		executor.shutdownNow()
+		queue.shutdown()
 	}
 
 	/** Identity of a teleport edge: the from-cell and the etherwarp target block (or the transmission landing cell). */
