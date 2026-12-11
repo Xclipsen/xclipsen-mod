@@ -177,8 +177,10 @@ marked uncertain there are listed at the end of this section.
   spot afterwards.
 - **Tier 5**: the TNT circle is read from client block changes (quartz and acacia slabs and stairs, white, light gray
   and red terracotta, bedrock) within 24 blocks of the own T5 boss, kept 6 s per block; a marked column under the bot
-  makes it step to the nearest unmarked, ground-checked cell in one of 8 directions. A `Boom!` stand above the own boss
-  (Thermonuclear) makes it leave to 9 blocks for 6.5 s, ground-checked as well.
+  makes it step to the nearest unmarked, ground-checked cell in one of 8 directions (looked for up to 6.4 blocks away:
+  the circle appears under the feet). A `Boom!` stand above the own boss (Thermonuclear) makes it leave to 9 blocks
+  for 6.5 s, ground-checked as well; where no direction leads away (the crypt's walls) it walks, without teleports, to a
+  standable cell 10.5 blocks from the blast and stays there until the blast is over.
 - **Weapons** (decision 31): the Miniboss Weapon slot (0: the Weapon Slot) is used for minibosses. For the boss the
   weapon slot and the miniboss slot each get a window of 10 hits; the damage per hit is read from the boss's nametag
   health (the T5 regeneration of 0.1 % per second is added back, heal jumps are dropped) and the stronger slot stays.

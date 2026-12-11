@@ -21,10 +21,12 @@ import de.xclipsen.ircbridge.automation.safety.BotScreenPolicy
 import de.xclipsen.ircbridge.automation.safety.BotStopCause
 import de.xclipsen.ircbridge.automation.travel.Autostep
 import de.xclipsen.ircbridge.automation.travel.MovementInput
+import de.xclipsen.ircbridge.automation.travel.NoGoColumns
 import de.xclipsen.ircbridge.automation.travel.PlannerQueue
 import de.xclipsen.ircbridge.automation.travel.PlayerMotion
 import de.xclipsen.ircbridge.automation.travel.SnapshotView
 import de.xclipsen.ircbridge.automation.travel.TravelPlanner
+import de.xclipsen.ircbridge.automation.travel.TravelRays
 import de.xclipsen.ircbridge.automation.travel.TravelTiming
 import de.xclipsen.ircbridge.automation.travel.TravelTrip
 import de.xclipsen.ircbridge.automation.travel.WalkModel
@@ -120,6 +122,8 @@ object SpotFarmBot {
 	private val slayer = SpotFarmSlayer()
 	/** An own slayer mob was fought outside the area: back to the spot afterwards, whatever Return to Spot says. */
 	private var returnAfterSlayer = false
+	/** The cell of a walked flight from the T5 boss's Thermonuclear ([slayerFleeRoute]); null without one. */
+	private var fleeGoal: IntArray? = null
 
 	private class Target(val id: Int, val label: String, val rule: SpotFarmMobRule, val sinceMs: Long) {
 		var clicks = 0
@@ -542,6 +546,7 @@ object SpotFarmBot {
 		SpotFarmStats.onRunStart(farmSpot.id, farmSpot.name)
 		announce("started on §e${farmSpot.name}§f (${farmSpot.islandName()}, ${rules.size} mob rule${if (rules.size == 1) "" else "s"}).")
 		returnAfterSlayer = false
+		fleeGoal = null
 		slayer.start(config, now)?.let(::announce)
 		return null
 	}
@@ -555,6 +560,7 @@ object SpotFarmBot {
 	fun stop(reason: String, cause: BotStopCause = BotStopCause.USER, announce: Boolean = true, disconnect: Boolean = false) {
 		if (!isRunning) return
 		slayer.abort(reason, System.currentTimeMillis())
+		fleeGoal = null
 		travel.reset(reason)
 		// A trip without the bot (the simulation's) plans with the travel layer's defaults, not the last area options.
 		travel.options = TravelTrip.Options()
@@ -596,6 +602,7 @@ object SpotFarmBot {
 		resetFight()
 		// The boss, minis, dodges and a running restart start over too; the quest itself is the server's (decision 35).
 		slayer.abort("world changed", System.currentTimeMillis())
+		fleeGoal = null
 		islandTrip.onWorldChange(disconnect)
 		if (isRunning || travel.active) travel.reset(if (disconnect) "disconnected" else "world changed")
 		if (!isRunning) return
@@ -746,6 +753,7 @@ object SpotFarmBot {
 		val range = SpotFarmOptions.effectiveRange(config.spotFarmAttackRange, weapon.mode)
 		val distance = eyeDistance(player, entity)
 		val dodge = slayerDodge(current, player, now)
+		if (slayerFleeRoute(current, player, dodge, now)) return
 		if (distance > range + if (state == State.ATTACK) RANGE_HYSTERESIS else 0.0) {
 			if (dodge != null) {
 				// The T5 boss's TNT circle or Thermonuclear: the dodge first, the approach after it.
@@ -934,6 +942,32 @@ object SpotFarmBot {
 		val bits = slayer.dodgeKeys(player, now) { keys -> safeStep(view, player, keys, speed, wide = true) } ?: return null
 		val sprint = if (bits and SpotFarmSpacing.FORWARD != 0) SpotFarmMovement.ChaseKeys.SPRINT else 0
 		return SpotFarmMovement.ChaseKeys(bits or sprint)
+	}
+
+	/**
+	 * The walked flight from the T5 boss's Thermonuclear where no key leads away (walls of the crypt): a trip without
+	 * teleports to a standable cell past the blast radius ([SpotFarmSlayer.fleePoint]), kept until the blast is over;
+	 * the travel layer owns the camera meanwhile. True while it runs.
+	 */
+	private fun slayerFleeRoute(current: Target, player: LocalPlayer, dodge: SpotFarmMovement.ChaseKeys?, now: Long): Boolean {
+		val goal = fleeGoal
+		if (goal == null && (dodge != null || !slayer.isSlayerRule(current.rule) || !slayer.fleeing(player, now))) return false
+		if (goal != null && !slayer.blastPending(now)) {
+			fleeGoal = null
+			return false
+		}
+		val cell = goal ?: run {
+			val view = spacingView(HotbarSwapGuard.currentTick())
+			slayer.fleePoint(player, now) { x, y, z -> TravelRays.isStandable(view, x, y, z, NoGoColumns.NONE) }?.also {
+				LOGGER.info("[SpotFarm] SLAYER fleeing the Thermonuclear blast to {} (no key leads away)", xyz(it[0] + 0.5, it[1].toDouble(), it[2] + 0.5))
+			}
+		} ?: return false
+		if (!travel.goTo(player, cell[0] + 0.5, cell[1].toDouble(), cell[2] + 0.5, FLEE_ARRIVAL, false, "slayer flee")) {
+			fleeGoal = null
+			return false
+		}
+		fleeGoal = cell
+		return true
 	}
 
 	/** A view of the shared world snapshot for the fight's step checks, renewed every scan interval. */
@@ -1976,6 +2010,8 @@ object SpotFarmBot {
 	private const val BLOCKED_SKIP_DISTANCE_SQ = 2.25
 	private const val APPROACH_WAIT_MS = 6_000L
 	private const val RANGE_HYSTERESIS = 0.75
+	/** A walked flight from the Thermonuclear blast arrives this close to its cell. */
+	private const val FLEE_ARRIVAL = 1.5
 	private const val LEAVE_GRACE_MS = 3_000L
 	private const val MAX_COUNTED_KILLS = 256
 	private const val MAX_ACQUIRED = 64

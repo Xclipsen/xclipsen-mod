@@ -121,7 +121,12 @@ internal object SpotFarmSlayerDodge {
 	const val FLEE_RADIUS = 9.0
 	/** The player's box half-width: every corner must stand clear of the marks. */
 	const val HALF_WIDTH = 0.3
-	private val ESCAPE_DISTANCES = doubleArrayOf(0.8, 1.6, 2.4, 3.2)
+	/** A walked flight ends this far from the blast's centre: past the radius, with room for the boss's moves. */
+	const val FLEE_ROUTE_RADIUS = 10.5
+	/** The circle appears under the player's feet: from its centre the edge can lie several blocks away. */
+	private val ESCAPE_DISTANCES = doubleArrayOf(0.8, 1.6, 2.4, 3.2, 4.0, 4.8, 5.6, 6.4)
+	private const val FLEE_POINTS = 16
+	private const val FLEE_MAX_DY = 4
 	val DIRECTIONS = intArrayOf(
 		SpotFarmSpacing.FORWARD, SpotFarmSpacing.BACK, SpotFarmSpacing.LEFT, SpotFarmSpacing.RIGHT,
 		SpotFarmSpacing.FORWARD or SpotFarmSpacing.LEFT, SpotFarmSpacing.FORWARD or SpotFarmSpacing.RIGHT,
@@ -180,6 +185,37 @@ internal object SpotFarmSlayerDodge {
 			if (dot > bestDot && safe(keys)) {
 				bestDot = dot
 				best = keys
+			}
+		}
+		return best
+	}
+
+	/**
+	 * The feet cell a walked flight from a blast at ([centerX], [centerZ]) heads for when no key leads away (walls): one
+	 * of [FLEE_POINTS] points [FLEE_ROUTE_RADIUS] blocks from the centre whose column is [standable] within
+	 * [FLEE_MAX_DY] of the feet at [y], the nearest to the player at ([x], [z]) (a height difference counts double).
+	 * The travel planner finds the way there. Null when none is standable.
+	 */
+	fun fleePoint(x: Double, y: Double, z: Double, centerX: Double, centerZ: Double, standable: (Int, Int, Int) -> Boolean): IntArray? {
+		val feet = floor(y + 0.5).toInt()
+		var best: IntArray? = null
+		var bestCost = Double.MAX_VALUE
+		for (index in 0 until FLEE_POINTS) {
+			val angle = index * 2.0 * Math.PI / FLEE_POINTS
+			val cx = floor(centerX + kotlin.math.cos(angle) * FLEE_ROUTE_RADIUS).toInt()
+			val cz = floor(centerZ + kotlin.math.sin(angle) * FLEE_ROUTE_RADIUS).toInt()
+			var cy: Int? = null
+			for (dy in 0..FLEE_MAX_DY) {
+				cy = listOf(feet - dy, feet + dy).firstOrNull { standable(cx, it, cz) } ?: continue
+				break
+			}
+			val cellY = cy ?: continue
+			val dx = cx + 0.5 - x
+			val dz = cz + 0.5 - z
+			val cost = sqrt(dx * dx + dz * dz) + 2.0 * kotlin.math.abs(cellY - feet)
+			if (cost < bestCost) {
+				bestCost = cost
+				best = intArrayOf(cx, cellY, cz)
 			}
 		}
 		return best

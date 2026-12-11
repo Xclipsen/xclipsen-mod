@@ -250,6 +250,26 @@ internal class SpotFarmSlayer {
 		return SpotFarmSlayerDodge.escape(player.x, player.z, player.yRot, { x, z -> RevenantTracker.TntMarks.marked(x, z, feetY) }, safe)
 	}
 
+	/**
+	 * Where a walked flight from the own T5 boss's Thermonuclear goes: null unless the blast is pending and the player
+	 * stands within [SpotFarmSlayerDodge.FLEE_RADIUS] of it ([SpotFarmSlayerDodge.fleePoint]).
+	 */
+	fun fleePoint(player: LocalPlayer, nowMs: Long, standable: (Int, Int, Int) -> Boolean): IntArray? {
+		if (!fleeing(player, nowMs)) return null
+		return SpotFarmSlayerDodge.fleePoint(player.x, player.y, player.z, tracker.blastX, tracker.blastZ, standable)
+	}
+
+	/** Whether the own T5 boss's Thermonuclear is pending and the player stands within its flight radius. */
+	fun fleeing(player: LocalPlayer, nowMs: Long): Boolean {
+		if (!enabled || !tracker.blastPending(nowMs)) return false
+		val dx = player.x - tracker.blastX
+		val dz = player.z - tracker.blastZ
+		return dx * dx + dz * dz < SpotFarmSlayerDodge.FLEE_RADIUS * SpotFarmSlayerDodge.FLEE_RADIUS
+	}
+
+	/** Whether the own T5 boss's Thermonuclear is pending (a walked flight runs until it is over). */
+	fun blastPending(nowMs: Long): Boolean = enabled && tracker.blastPending(nowMs)
+
 	/** One line for `/xclipsen dev spotfarm slayer status` (key=value fields). */
 	fun statusLine(nowMs: Long): String {
 		val result = tracker.attribution.last

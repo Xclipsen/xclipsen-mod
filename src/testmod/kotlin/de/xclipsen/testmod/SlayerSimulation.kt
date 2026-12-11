@@ -65,7 +65,7 @@ import kotlin.random.Random
  *   A full bar spawns the boss beside the player: a zombie with three marker stands (name with tier and scaled
  *   health, `MM:SS` timer, `<name>'s SLAYER BOSS`). It chases the player; when the timer runs out the quest fails.
  * - **Tier 5**: every [SimSettings.SLAYER_TNT_INTERVAL] ticks a circle of terracotta replaces the floor under the
- *   player and "explodes" after [SimSettings.SLAYER_TNT_FUSE] ticks (a hit when the player still stands in it); every
+ *   player and "explodes" after [SimSettings.SLAYER_TNT_FUSE] ticks (a hit when the player still stands on it); every
  *   [SimSettings.SLAYER_BOOM_INTERVAL] ticks the boss stops with a `Boom!` stand above it and "explodes" 5 s later
  *   (a hit within [BOOM_RADIUS] blocks). Hits only count; they do no damage.
  * - **Another player's quest** ([SimSettings.SLAYER_FOREIGN]): with each quest of the player a boss owned by [RIVAL]
@@ -332,12 +332,17 @@ object SlayerSimulation {
 		val player = level.server.playerList.getPlayer(done.playerId)
 		if (player != null) {
 			val distance = hypot(player.x - (done.center.x + 0.5), player.z - (done.center.z + 0.5))
-			val inside = distance <= done.radius + 0.5 && abs(player.y - (done.center.y + 1)) < 2.5
+			// In the circle: the player's box stands over one of its blocks (where it could be drawn), not much above it.
+			val columns = done.placed.keys.mapTo(HashSet()) { it.x to it.z }
+			val onCircle = listOf(-0.3, 0.3).any { dx -> listOf(-0.3, 0.3).any { dz -> (floorInt(player.x + dx) to floorInt(player.z + dz)) in columns } }
+			val inside = onCircle && abs(player.y - (done.center.y + 1)) < 2.5
 			if (inside) bump(Stat.TNT_HITS)
 			LOGGER.info("[{}] TNT {} the player {} blocks from the centre", LOG, if (inside) "HIT" else "missed", "%.1f".format(Locale.ROOT, distance))
 		}
 		restoreCircle(level)
 	}
+
+	private fun floorInt(value: Double): Int = kotlin.math.floor(value).toInt()
 
 	/** Puts the floor back wherever the circle's block is still there. */
 	private fun restoreCircle(level: ServerLevel) {

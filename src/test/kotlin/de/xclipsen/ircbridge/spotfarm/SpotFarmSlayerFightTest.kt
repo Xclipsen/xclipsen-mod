@@ -86,6 +86,31 @@ class SpotFarmSlayerFightTest {
 	}
 
 	@Test
+	fun `from the centre of a circle under the feet the escape still finds its edge`() {
+		// A disc of radius 3 around column (0, 0), where the player stands: the edge lies past 3 blocks in every direction.
+		val disc = HashSet<Pair<Int, Int>>()
+		for (x in -3..3) for (z in -3..3) if (x * x + z * z <= 9) disc += x to z
+		val marked: (Int, Int) -> Boolean = { x, z -> (x to z) in disc }
+		val keys = assertNotNull(SpotFarmSlayerDodge.escape(0.5, 0.5, 0f, marked) { true })
+		val direction = dir(keys)
+		assertTrue((1..8).any { step -> !SpotFarmSlayerDodge.onMarks(0.5 + direction[0] * step * 0.8, 0.5 + direction[1] * step * 0.8, marked) })
+	}
+
+	@Test
+	fun `a walked flight heads for the nearest standable point past the radius`() {
+		// Standable only on the floor y = 64 and only east of x = 5 (a wall of the crypt west of it).
+		val standable: (Int, Int, Int) -> Boolean = { x, y, _ -> y == 64 && x >= 5 }
+		val cell = assertNotNull(SpotFarmSlayerDodge.fleePoint(2.0, 64.0, 0.0, 0.0, 0.0, standable))
+		assertEquals(64, cell[1])
+		assertTrue(cell[0] >= 5)
+		val distance = sqrt((cell[0] + 0.5) * (cell[0] + 0.5) + (cell[2] + 0.5) * (cell[2] + 0.5))
+		assertTrue(distance > SpotFarmSlayerDodge.FLEE_RADIUS, "flight ends at $distance")
+		// The nearest of the points for a player east of the centre: straight east.
+		assertEquals(10, cell[0])
+		assertNull(SpotFarmSlayerDodge.fleePoint(2.0, 64.0, 0.0, 0.0, 0.0) { _, _, _ -> false })
+	}
+
+	@Test
 	fun `the escape never takes an unsafe step`() {
 		val marked = marks(0 to 0)
 		val keys = SpotFarmSlayerDodge.escape(0.5, 0.5, 0f, marked) { it != SpotFarmSpacing.FORWARD && it != SpotFarmSpacing.BACK }
