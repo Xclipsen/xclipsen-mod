@@ -417,6 +417,12 @@ object SimSettings {
 	/** Sim value: a Crypt Ghoul dies after a few full sword hits (the farm kit's sword does 10 damage, no cooldown). */
 	val CRYPT_GHOUL_HITS = int("cryptGhoulHits", Category.MOBS, 3, 1, 100, "hits", "Full Undead Sword hits (farm kit) that kill a Crypt Ghoul.")
 
+	/** Hypixel's Cleave enchantment hurts mobs beside the one hit; off by default (0). */
+	val CLEAVE_RADIUS = double(
+		"cleaveRadius", Category.MOBS, 0.0, 0.0, 8.0, "blocks",
+		"A player's hit on a Crypt Ghoul also hits the Crypt Ghouls within this radius (Cleave); 0 turns it off.",
+	)
+
 	/** Sim value: a Golden Ghoul takes clearly longer. */
 	val GOLDEN_GHOUL_HITS = int("goldenGhoulHits", Category.MOBS, 12, 1, 100, "hits", "Full Undead Sword hits (farm kit) that kill a Golden Ghoul.")
 

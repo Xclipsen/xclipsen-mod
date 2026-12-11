@@ -63,7 +63,9 @@ class XclipsenTestmod : ModInitializer {
 		}
 		ServerPlayConnectionEvents.JOIN.register { handler, _, _ -> HideonleafSimulation.onPlayerJoin(handler.player) }
 		ServerPlayerEvents.AFTER_RESPAWN.register { _, newPlayer, alive -> SimPlayers.onRespawn(newPlayer, alive) }
-		ServerLivingEntityEvents.ALLOW_DAMAGE.register { entity, source, _ -> SimPlayers.allowDamage(entity, source) }
+		ServerLivingEntityEvents.ALLOW_DAMAGE.register { entity, source, amount ->
+			SimPlayers.allowDamage(entity, source).also { if (it) MobSimulation.onAllowedDamage(entity, source, amount) }
+		}
 		ServerLivingEntityEvents.AFTER_DAMAGE.register { entity, source, _, _, _ -> MobSimulation.onDamaged(entity, source) }
 		ServerLivingEntityEvents.AFTER_DEATH.register { entity, source -> MobSimulation.onDeath(entity, source) }
 		CommandRegistrationCallback.EVENT.register { dispatcher, _, _ -> TestCommands.register(dispatcher) }

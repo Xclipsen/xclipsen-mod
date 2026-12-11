@@ -53,6 +53,10 @@ FARM_STATE = re.compile(r'\[SpotFarm\] STATE (\S+) -> (\S+) \((.*)\)\s*$')
 FARM_TARGET = re.compile(r'\[SpotFarm\] TARGET (.+?) id=(-?\d+) at ')
 FARM_KILL = re.compile(r'\[SpotFarm\] KILL (.+?) at \S+ after (\d+) ms, (\d+) hits')
 FARM_STOP = re.compile(r'\[SpotFarm\] STOP (.*?)\s*$')
+FARM_KILL_GAP = re.compile(r'; gap (\d+) ms')
+FARM_PLANNER = re.compile(r'\[SpotFarm\] PLANNER routes=(\d+) superseded=(\d+) displacedByPathTime=(\d+) pathTimes=(\d+) skipped=(\d+) '
+                          r'pathSuperseded=(\d+) pathRun=(\d+) requests=(\d+) results=(\d+) chainPicks=(\d+)')
+FARM_HITS = re.compile(r'\[SpotFarm\] HITS sent=(\d+) dropped=(\d+) oneHitKills=(\d+) cleaveKills=(\d+) passing=(\d+) preTurns=(\d+)')
 FARM_BOT_TIME = re.compile(r'\[AutoTest\] RUN spotfarm: farm bot (\S+).*, bot time (\d+) s')
 AUTOTEST_RUN = re.compile(r'\[AutoTest\] RUN ((?:spotfarm|travel): .*?)\s*$')
 LEG = re.compile(r'\[AutoTest\] LEG (\d+)/(\d+) (\S+) -> (\S+): (ARRIVED|FAILED)(?: (.*?))? in (\d+) ticks, (\d+) teleports, (\d+) falls'
@@ -98,6 +102,11 @@ class HubLog:
         self.farm_kills = {}
         self.farm_kill_ms = []
         self.farm_kill_hits = []
+        self.farm_kill_gaps_ms = []
+        self.farm_kill_clock = []
+        self.farm_cleave_kills = 0
+        self.farm_planner = None
+        self.farm_hits = None
         self.farm_first_kill = None
         self.farm_stops = {}
         self.farm_bot_seconds = None
@@ -173,8 +182,25 @@ class HubLog:
             self.farm_kills[label] = self.farm_kills.get(label, 0) + 1
             self.farm_kill_ms.append(int(match.group(2)))
             self.farm_kill_hits.append(int(match.group(3)))
+            if '(cleave)' in line:
+                self.farm_cleave_kills += 1
+            gap = FARM_KILL_GAP.search(line)
+            if gap:
+                self.farm_kill_gaps_ms.append(int(gap.group(1)))
+            if now is not None:
+                self.farm_kill_clock.append(now)
             if self.farm_first_kill is None and now is not None and self.farm_start is not None:
                 self.farm_first_kill = now - self.farm_start
+            return
+        match = FARM_PLANNER.search(line)
+        if match:
+            keys = ('routes', 'superseded', 'displaced', 'path_times', 'skipped', 'path_superseded', 'path_run', 'requests', 'results', 'chain_picks')
+            self.farm_planner = dict(zip(keys, (int(value) for value in match.groups())))
+            return
+        match = FARM_HITS.search(line)
+        if match:
+            keys = ('sent', 'dropped', 'one_hit_kills', 'cleave_kills', 'passing', 'pre_turns')
+            self.farm_hits = dict(zip(keys, (int(value) for value in match.groups())))
             return
         match = FARM_STOP.search(line)
         if match:
@@ -265,7 +291,15 @@ class HubLog:
                 farm_first_kill_s=self.farm_first_kill if self.farm_first_kill is not None else float('nan'),
                 farm_kill_ms_p50=percentile(self.farm_kill_ms, 0.5), farm_kill_hits_mean=statistics.fmean(self.farm_kill_hits) if self.farm_kill_hits else float('nan'),
                 farm_stops=dict(self.farm_stops), farm_states=dict(self.farm_states), farm_state_s=dict(self.farm_state_time),
+                farm_cleave_kills=self.farm_cleave_kills,
+                farm_gap_ms_p50=percentile(self.farm_kill_gaps_ms, 0.5),
+                # Time between kills from the log clock (whole seconds): comparable with runs older than the gap field.
+                farm_gap_s_p50=percentile([b - a for a, b in zip(self.farm_kill_clock, self.farm_kill_clock[1:])], 0.5),
             )
+            if self.farm_planner:
+                result['farm_planner'] = self.farm_planner
+            if self.farm_hits:
+                result['farm_hits'] = self.farm_hits
             if self.farm_hook:
                 result['farm_hook'] = self.farm_hook
         if self.legs:
@@ -437,6 +471,7 @@ ROWS = [
 FARM_ROWS = [
     ('farm kills', 'farm_kills'), ('kills/h', 'farm_kills_per_hour'), ('bot s', 'farm_bot_s'), ('first kill s', 'farm_first_kill_s'),
     ('targets', 'farm_targets'), ('kill ms p50', 'farm_kill_ms_p50'), ('hits/kill', 'farm_kill_hits_mean'),
+    ('gap ms p50', 'farm_gap_ms_p50'), ('gap s p50 (clock)', 'farm_gap_s_p50'), ('cleave kills', 'farm_cleave_kills'),
 ]
 WALK_ROWS = [
     ('moving ticks', 'walk_moving'), ('fwd released', 'walk_released'), ('released %', 'walk_released_share'), ('brakes', 'walk_brakes'),
@@ -482,6 +517,10 @@ def print_hub(result):
         print('   spot farming (%s): %s' % (result.get('farm_hook', 'from [SpotFarm] lines'),
                                            '  '.join('%s=%s' % (label, number(result.get(key, float('nan')))) for label, key in FARM_ROWS)))
         print('   kills by mob: %s' % counts(result['farm_kills_by_mob']))
+        if 'farm_planner' in result:
+            print('   planner: %s' % ', '.join('%s=%d' % item for item in result['farm_planner'].items()))
+        if 'farm_hits' in result:
+            print('   hits: %s' % ', '.join('%s=%d' % item for item in result['farm_hits'].items()))
         print('   stops: %s' % counts(result['farm_stops']))
         print('   states entered: %s' % counts(result['farm_states']))
         if result['farm_state_s']:

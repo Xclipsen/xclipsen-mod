@@ -456,6 +456,34 @@ object MobSimulation {
 		return true
 	}
 
+	/** True while a Cleave hit goes out ([onAllowedDamage]): its own hits cleave nothing. */
+	private var cleaving = false
+
+	/**
+	 * After the sim's `ALLOW_DAMAGE` let a hit through: with [SimSettings.CLEAVE_RADIUS] a player's hit on a Crypt Ghoul
+	 * (one its hurt cooldown lets in) hits every other Crypt Ghoul within the radius with the same damage, like Hypixel's
+	 * Cleave (its share of the damage is simplified to the full hit). Golden Ghouls are neither cleaved nor cleave.
+	 */
+	fun onAllowedDamage(entity: Entity, source: DamageSource, amount: Float) {
+		val radius = SimSettings.CLEAVE_RADIUS.value
+		if (!started || cleaving || radius <= 0.0 || source.entity !is ServerPlayer) return
+		val hit = active[entity.uuid] ?: return
+		if (hit.spot.kind != Kind.CRYPT_GHOUL || (entity as? LivingEntity)?.let { it.invulnerableTime > 10 } == true) return
+		val level = entity.level() as? ServerLevel ?: return
+		val neighbours = active.values.mapNotNull { mob ->
+			if (mob === hit || mob.spot.kind != Kind.CRYPT_GHOUL) return@mapNotNull null
+			(level.getEntity(mob.mobId) as? LivingEntity)?.takeIf { it.isAlive && it.distanceTo(entity) <= radius }
+		}
+		if (neighbours.isEmpty()) return
+		cleaving = true
+		try {
+			neighbours.forEach { it.hurtServer(level, source, amount) }
+		} finally {
+			cleaving = false
+		}
+		logEvent("CLEAVE {} id={} hit {} neighbour(s) within {} blocks", hit.spot.kind.label, hit.entityId, neighbours.size, radius)
+	}
+
 	/** `ServerLivingEntityEvents.AFTER_DAMAGE` (not called for the killing hit). */
 	fun onDamaged(entity: LivingEntity, source: DamageSource) {
 		if (!started) return
