@@ -21,11 +21,17 @@ import de.xclipsen.ircbridge.automation.safety.BotScreenPolicy
 import de.xclipsen.ircbridge.automation.safety.BotStopCause
 import de.xclipsen.ircbridge.automation.travel.Autostep
 import de.xclipsen.ircbridge.automation.travel.MovementInput
+import de.xclipsen.ircbridge.automation.travel.PlannerQueue
 import de.xclipsen.ircbridge.automation.travel.PlayerMotion
+import de.xclipsen.ircbridge.automation.travel.SnapshotView
+import de.xclipsen.ircbridge.automation.travel.TravelPlanner
+import de.xclipsen.ircbridge.automation.travel.TravelTiming
 import de.xclipsen.ircbridge.automation.travel.TravelTrip
 import de.xclipsen.ircbridge.automation.travel.WalkModel
 import de.xclipsen.ircbridge.automation.travel.WalkProfile
+import de.xclipsen.ircbridge.automation.travel.WorldSnapshot
 import de.xclipsen.ircbridge.freecam.FreecamBoxPicker
+import it.unimi.dsi.fastutil.ints.IntOpenHashSet
 import it.unimi.dsi.fastutil.longs.LongOpenHashSet
 import net.fabricmc.fabric.api.client.keymapping.v1.KeyMappingHelper
 import net.minecraft.ChatFormatting
@@ -101,6 +107,14 @@ object SpotFarmBot {
 	private val blacklist = SpotFarmBlacklist()
 	private val contest = SpotFarmContest()
 	private val random = Random()
+	/** Our clicks until the server answered them: every kill, survival and dropped click (docs/spot-farming-one-hit.md, B). */
+	private val hits = SpotFarmPendingHits()
+	/** One-hit or multi-hit per mob rule (decision 17), learned from the answers to our first hits. */
+	private val oneHit = SpotFarmOneHit()
+	/** Zones around our hits: matching mobs dying there are Cleave kills, and never contested (decision 23). */
+	private val cleave = SpotFarmCleave()
+	/** Spawn and death points per spot for Patrol When Idle (decision 21); kept for the client session. */
+	private val patrol = SpotFarmPatrol()
 
 	private class Target(val id: Int, val label: String, val rule: SpotFarmMobRule, val sinceMs: Long) {
 		var clicks = 0
@@ -115,6 +129,16 @@ object SpotFarmBot {
 		var waitingSinceMs = 0L
 		/** Clicks the guard dropped in a row (the crosshair was not on a farm mob). */
 		var droppedInRow = 0
+	}
+
+	/** The pending hits ask the level whether a hit mob is dead, with the same test as the fight ([isDead]). */
+	private val hitMobs = SpotFarmPendingHits.Mobs { id, out ->
+		val entity = Minecraft.getInstance().level?.getEntity(id) as? LivingEntity ?: return@Mobs false
+		if (isDead(entity, SpotFarmScanner.find(id))) return@Mobs false
+		out[0] = entity.x
+		out[1] = entity.y
+		out[2] = entity.z
+		true
 	}
 
 	private var target: Target? = null
@@ -135,6 +159,53 @@ object SpotFarmBot {
 	private var islandWaitSinceMs = 0L
 	private val lastOurClickMs = HashMap<Int, Long>()
 	private val countedKills = LinkedHashSet<Int>()
+	/** The hit window for the current ping ([SpotFarmPendingHits.windowMs]), refreshed every scan interval. */
+	private var hitWindowMs = SpotFarmPendingHits.MIN_WINDOW_MS
+	/** The guard's answer to the click of [guardTick]: the mob it landed on, or -1 when it was dropped. */
+	private var guardTick = -1L
+	private var guardHitId = -1
+	private var lastHitSentMs = 0L
+	/** Whether the queued click ([pendingClickTick]) is a passing hit on another mob than the target. */
+	private var pendingClickPassing = false
+	private var nextPassingClickMs = 0L
+	/** When each target was chosen (its KILL line counts from there). */
+	private val acquiredMs = LinkedHashMap<Int, Long>()
+	/** Mobs seen in the area this run (their first sighting is a spawn point of [patrol]). */
+	private val spawnSeen = IntOpenHashSet()
+	private var goneScan = 0L
+	/** The last path-time result ([SpotFarmPathTimes]) and the request in flight; [runGeneration] drops a stale answer. */
+	private var pathResult: SpotFarmPathTimes.Result? = null
+	private var pathRequestTick = Long.MIN_VALUE / 2
+	private var pathInFlight = false
+	private var pathTicksPerBlock = 1.0
+	private var pathReach = SpotFarmOptions.DEFAULT_ATTACK_RANGE
+	private var runGeneration = 0
+	private var plannerAtStart: PlannerQueue.Counts? = null
+	// Run counters for the STOP lines (docs/spot-farming.md, "Logs") and the status.
+	private var pathRequests = 0
+	private var pathResults = 0
+	private var chainPicks = 0
+	private var hitsSent = 0
+	private var hitsDropped = 0
+	private var oneHitKills = 0
+	private var cleaveKills = 0
+	private var passingHits = 0
+	private var preTurns = 0
+	/** The multi-hit spacing's strafe side and when it changes; the world view its steps are checked against. */
+	private var strafeRight = false
+	private var strafeFlipTick = 0L
+	private var spacingView: SnapshotView? = null
+	private var spacingViewTick = Long.MIN_VALUE / 2
+	private val spacingDirection = DoubleArray(2)
+	/** Patrol When Idle: the trip options, the point walked to, and the pauses between points. */
+	private var patrolOptions = TravelTrip.Options()
+	private var patrolPoint: SpotFarmPatrol.Point? = null
+	private var patrolling = false
+	private var idleSinceMs = 0L
+	private var patrolNextAtMs = 0L
+	private var fidgetAtMs = 0L
+	private var fidgetUntilMs = 0L
+	private var fidgetKeys = 0
 	/** An AOTV/AOTE in the hotbar (refreshed every [AOTV_CHECK_INTERVAL_TICKS]): without one the bot walks only. */
 	private var hasAotv = false
 	/** Whether the running approach trip may teleport: decided when it starts, kept while it follows the target. */
@@ -229,7 +300,9 @@ object SpotFarmBot {
 		SpotFarmScanner.tick(level, player, config.spotFarmRules, area, tick)
 		refreshBlockedCells(player)
 		observeContests(level, player, now)
-		tickClickResult()
+		tickClickResult(player, config, now)
+		tickHits(client, level, player, now, tick)
+		requestPathTimes(player, config, tick)
 		when (state) {
 			State.START -> setState(if (insideArea(player, START_AREA_MARGIN)) State.SEARCH else State.TRAVEL_TO_SPOT, "run started")
 			State.TRAVEL_TO_SPOT -> tickTravelToSpot(player, config, farmSpot, now)
@@ -266,6 +339,7 @@ object SpotFarmBot {
 	/** Leaves farming for a warp back to the spot's island (Auto Warp to Spot Island); [tickIsland] sends it. */
 	private fun enterWarp(reason: String, now: Long) {
 		endTravel("island change")
+		endPatrolState()
 		target = null
 		islandWaitSinceMs = now
 		setState(State.WARP, reason)
@@ -383,6 +457,7 @@ object SpotFarmBot {
 		crowd.reset()
 		runStartMs = now
 		runKills = 0
+		lastKillMs = 0L
 		windingDown = false
 		target = null
 		nextClickAtMs = 0L
@@ -397,7 +472,21 @@ object SpotFarmBot {
 		countedKills.clear()
 		blacklist.clear()
 		contest.clear()
+		resetFight()
+		plannerAtStart = TravelPlanner.queueCounts()
+		pathRequests = 0
+		pathResults = 0
+		chainPicks = 0
+		hitsSent = 0
+		hitsDropped = 0
+		oneHitKills = 0
+		cleaveKills = 0
+		passingHits = 0
+		preTurns = 0
+		spawnSeen.clear()
+		endPatrolState()
 		SpotFarmScanner.reset()
+		goneScan = SpotFarmScanner.scans
 		playerCloseSinceMs = 0L
 		hasAotv = hotbarHasAotv(player)
 		failsafe.start(player, failsafeOptions(config))
@@ -436,6 +525,7 @@ object SpotFarmBot {
 		blockedSource = null
 		optionsConfig = null
 		SpotFarmStats.onRunStop()
+		logRunCounts()
 		LOGGER.info("[SpotFarm] STOP {}", reason)
 		setState(State.STOPPED, reason)
 		isRunning = false
@@ -444,6 +534,8 @@ object SpotFarmBot {
 		blacklist.clear()
 		contest.clear()
 		lastOurClickMs.clear()
+		resetFight()
+		endPatrolState()
 		if (announce) announce(cause.announcement(reason))
 		if (cause.alerts || disconnect) alert.request(disconnect)
 	}
@@ -456,6 +548,9 @@ object SpotFarmBot {
 	 */
 	fun onWorldChange(disconnect: Boolean) {
 		SpotFarmScanner.reset()
+		goneScan = SpotFarmScanner.scans
+		// New entity ids in the new world: hits, zones and the one-hit states start over (decision 17).
+		resetFight()
 		islandTrip.onWorldChange(disconnect)
 		if (isRunning || travel.active) travel.reset(if (disconnect) "disconnected" else "world changed")
 		if (!isRunning) return
@@ -528,24 +623,45 @@ object SpotFarmBot {
 		// allows) instead of standing for a decision pause; a new target takes the keys over.
 		if (now < reactionUntilMs) settleMovement(player, settleX, settleZ, settleStraight)
 		if (!windingDown && now >= reactionUntilMs) {
-			val choice = SpotFarmTargeting.choose(candidates(player, now), null, config.spotFarmSkipContested) { blacklist.isBlacklisted(it, now) }
+			val choice = chooseTarget(player, config, now)
 			if (choice != null) {
 				acquire(choice, player, config, now)
 				return
 			}
 		}
-		if (now >= reactionUntilMs) travel.releaseChase()
+		passingHit(client, player, config, now)
 		if (config.spotFarmReturnToSpot && !windingDown && now >= travelRetryAtMs && !insideArea(player, RETURN_AREA_MARGIN)) {
+			endPatrol("outside the spot")
 			setState(State.TRAVEL_TO_SPOT, "no target and outside the spot")
 			return
 		}
-		if (config.spotFarmLookAround) idleGlance(player, config, now)
+		if (now < reactionUntilMs) return
+		if (config.spotFarmPatrolWhenIdle && !windingDown) {
+			tickPatrol(player, config, now)
+		} else {
+			endPatrol("patrol off")
+			travel.releaseChase()
+		}
+	}
+
+	/** The target choice over the scanned candidates, with the chain's first mob of a fresh path-time result. */
+	private fun chooseTarget(player: LocalPlayer, config: BridgeConfig, now: Long): SpotFarmTargeting.Choice? {
+		val chainFirst = freshPathResult()?.chain?.first
+		val choice = SpotFarmTargeting.choose(candidates(player, now), null, config.spotFarmSkipContested, { blacklist.isBlacklisted(it, now) }, chainFirst)
+		if (choice != null && chainFirst != null && choice.candidate.id == chainFirst) chainPicks++
+		return choice
 	}
 
 	private fun acquire(choice: SpotFarmTargeting.Choice, player: LocalPlayer, config: BridgeConfig, now: Long) {
 		val candidate = choice.candidate
 		val seen = SpotFarmScanner.find(candidate.id) ?: return
 		val rule = seen.rule ?: return
+		// A patrol walk hands its keys to the fight: the run goes on toward the target.
+		if (patrolling) endPatrol("target found", handOver = true)
+		idleSinceMs = 0L
+		acquiredMs.remove(candidate.id)
+		acquiredMs[candidate.id] = now
+		while (acquiredMs.size > MAX_ACQUIRED) acquiredMs.remove(acquiredMs.keys.first())
 		target = Target(candidate.id, rule.label, rule, now).also {
 			it.x = candidate.x
 			it.y = candidate.y
@@ -564,10 +680,7 @@ object SpotFarmBot {
 	private fun tickFight(client: Minecraft, player: LocalPlayer, level: ClientLevel, config: BridgeConfig, now: Long) {
 		val current = target ?: return setState(State.SEARCH, "no target")
 		val entity = level.getEntity(current.id) as? LivingEntity
-		val seen = SpotFarmScanner.find(current.id)
-		val dead = entity == null || entity.isRemoved || entity.isDeadOrDying || entity.health <= 0.0f ||
-			seen?.facts?.bestNametag?.health == 0.0
-		if (dead) {
+		if (entity == null || isDead(entity, SpotFarmScanner.find(current.id))) {
 			finishTarget(current, now)
 			return
 		}
@@ -587,30 +700,116 @@ object SpotFarmBot {
 		if (distance > range + if (state == State.ATTACK) RANGE_HYSTERESIS else 0.0) {
 			if (state == State.ATTACK) setState(State.APPROACH, "target out of range")
 			approach(player, level, config, current, entity, weapon, distance, range, now)
+			passingHit(client, player, config, now)
 			return
 		}
 		// The trip hands over at speed: its keys stay down until the coast would end close to the target (no release at
 		// full speed into a standstill short of it, no jolt of the camera).
 		if (travel.active) travel.handOver("target in range")
 		if (state != State.ATTACK) setState(State.ATTACK, "target in range")
-		settleMovement(player, entity.x, entity.z, straightLineTo(level, player, entity))
+		val oneHitFight = oneHit.isOneHit(current.rule.id)
+		val tick = HotbarSwapGuard.currentTick()
+		// A one-hit mob is hit in passing: the run goes on and turns to the next mob once the hit is out
+		// ([tickClickResult]). A multi-hit mob is kept at the edge of the reach ([space]).
+		if (oneHitFight) settleMovement(player, entity.x, entity.z, straightLineTo(level, player, entity)) else space(player, entity, range, distance, tick)
 		current.waitingSinceMs = 0L
 		aimAt(player, entity)
 		// After a trip (a teleport leaves the AOTV in hand) the weapon slot comes back first: no hit before it is held.
 		val held = AutomationInput.selectHotbar(player, weapon.slot)
-		if (!held || now < nextClickAtMs || !aimedAt(player, entity, range + 1.0)) return
-		val guard = attackGuard(current.id, weapon.mode, range)
+		if (!held || pendingClickTick >= 0L || !aimedAt(player, entity, range + 1.0)) return
+		// The first hit on a one-hit mob goes out as soon as the crosshair is on it; every other at the set CPS.
+		if (!(oneHitFight && current.clicks == 0) && now < nextClickAtMs) return
+		hits.click(tick, now, current.id, current.rule.id, current.rule.label)
+		val guard = attackGuard(current.id, weapon.mode, range, tick)
 		val clicked = if (weapon.mode == SpotFarmAttackMode.LEFT_CLICK) {
 			AutomationInput.clickAttack(client, guard)
 		} else {
 			// A right-click weapon's ability may move the player: that jump is the bot's own.
 			AutomationInput.clickUse(client, guard).also { if (it) failsafe.allowTeleports() }
 		}
-		if (!clicked) return
+		if (!clicked) {
+			hits.dropped(tick, "not queued")
+			return
+		}
 		current.clicks++
-		pendingClickTick = HotbarSwapGuard.currentTick()
-		lastOurClickMs[current.id] = now
+		pendingClickTick = tick
+		pendingClickPassing = false
 		nextClickAtMs = now + SpotFarmClicks.intervalMs(config.spotFarmMinCps, config.spotFarmMaxCps, random)
+	}
+
+	/**
+	 * A matching one-hit mob under the crosshair within reach that is not the target (decision 19): hit it in passing,
+	 * with the weapon in hand, under the same exclusions as the target choice ([SpotFarmGuard]); the guard checks them
+	 * again on the fresh crosshair.
+	 */
+	private fun passingHit(client: Minecraft, player: LocalPlayer, config: BridgeConfig, now: Long) {
+		if (pendingClickTick >= 0L || now < nextPassingClickMs) return
+		val entity = (client.hitResult as? EntityHitResult)?.entity as? LivingEntity ?: return
+		if (entity.id == target?.id || hits.pending(entity.id) || countedKills.contains(entity.id)) return
+		val seen = SpotFarmScanner.find(entity.id) ?: return
+		val rule = seen.rule ?: return
+		if (!oneHit.isOneHit(rule.id) || isDead(entity, seen)) return
+		val weapon = weaponFor(rule, config)
+		if (weapon.mode != SpotFarmAttackMode.LEFT_CLICK || player.inventory.selectedSlot != weapon.slot) return
+		val range = SpotFarmOptions.effectiveRange(config.spotFarmAttackRange, weapon.mode)
+		if (eyeDistance(player, entity) > range) return
+		val excluded = SpotFarmGuard.exclusion(
+			isTarget = false, matched = true, inArea = seen.inArea, contested = contest.isContested(entity.id, now),
+			blacklisted = blacklist.isBlacklisted(entity.id, now), skipContested = config.spotFarmSkipContested,
+		)
+		if (excluded != null) return
+		val tick = HotbarSwapGuard.currentTick()
+		hits.click(tick, now, entity.id, rule.id, rule.label)
+		if (!AutomationInput.clickAttack(client, attackGuard(target?.id ?: -1, SpotFarmAttackMode.LEFT_CLICK, range, tick))) {
+			hits.dropped(tick, "not queued")
+			return
+		}
+		pendingClickTick = tick
+		pendingClickPassing = true
+		passingHits++
+		nextPassingClickMs = now + PASSING_CLICK_MS
+		LOGGER.info("[SpotFarm] PASSING HIT {} id={} d={}", rule.label, entity.id, String.format(Locale.ROOT, "%.1f", eyeDistance(player, entity)))
+	}
+
+	/**
+	 * The multi-hit fight's spacing (decision 20): walk in out of reach, sneak backwards when the mob comes too close, and
+	 * strafe in between, the side changing every few ticks; every step checked against the world snapshot
+	 * ([SpotFarmSpacing.safeStep]: ground, no drop over a block, inside the area, a rise only while the step height walks
+	 * it up after the last sneak).
+	 */
+	private fun space(player: LocalPlayer, entity: LivingEntity, range: Double, distance: Double, tick: Long) {
+		if (!MovementInput.active) return
+		if (tick >= strafeFlipTick) {
+			strafeRight = !strafeRight
+			strafeFlipTick = tick + SpotFarmSpacing.STRAFE_MIN_TICKS + random.nextInt(SpotFarmSpacing.STRAFE_SPREAD_TICKS + 1)
+		}
+		val view = spacingView(tick)
+		val motion = player.deltaMovement
+		val speed = sqrt(motion.x * motion.x + motion.z * motion.z)
+		val keys = SpotFarmSpacing.keys(distance, range, player.yRot, entity.x - player.x, entity.z - player.z, strafeRight) { bits ->
+			safeStep(view, player, bits, speed)
+		}
+		travel.chase(SpotFarmMovement.ChaseKeys(keys))
+	}
+
+	/** Whether a step with the spacing or fidget [bits] is safe from where the player stands ([SpotFarmSpacing.safeStep]). */
+	private fun safeStep(view: SnapshotView, player: LocalPlayer, bits: Int, speed: Double): Boolean {
+		if (!SpotFarmSpacing.direction(bits, player.yRot, spacingDirection)) return true
+		val sneak = bits and SpotFarmSpacing.SNEAK != 0
+		val lookahead = if (sneak) SpotFarmSpacing.MIN_LOOKAHEAD else speed * WalkModel.COAST_FACTOR + SPACING_STEP_MARGIN
+		val farmArea = area
+		return SpotFarmSpacing.safeStep(
+			view, player.x, player.y, player.z, spacingDirection[0], spacingDirection[1], lookahead, mayRise = !sneak && stepsUp(player),
+			inArea = { x, y, z -> farmArea?.contains(x, y, z, SPACING_AREA_MARGIN) == true },
+		)
+	}
+
+	/** A view of the shared world snapshot for the fight's step checks, renewed every scan interval. */
+	private fun spacingView(tick: Long): SnapshotView {
+		val current = spacingView
+		if (current != null && tick - spacingViewTick < SpotFarmScanner.SCAN_INTERVAL_TICKS) return current
+		spacingViewTick = tick
+		return WorldSnapshot.newView().also { spacingView = it }
 	}
 
 	/**
@@ -710,9 +909,15 @@ object SpotFarmBot {
 		return true
 	}
 
-	/** The step height in force walks up a full block now: the Autostep Talisman, no sneak down or still at the server. */
+	/**
+	 * The step height in force walks up a full block now: the Autostep Talisman, no sneak down or still at the server,
+	 * and none within [Autostep.SETTLE_TICKS] (sneaking turns the talisman off; the planner waits as long).
+	 */
 	private fun stepsUp(player: LocalPlayer): Boolean =
-		Autostep.stepsUpNow(player.maxUpStep().toDouble(), Autostep.AUTOSTEP_HEIGHT, MovementInput.sneak || player.lastSentInput.shift())
+		Autostep.stepsUpNow(
+			player.maxUpStep().toDouble(), Autostep.AUTOSTEP_HEIGHT,
+			MovementInput.sneak || player.lastSentInput.shift() || Autostep.unsneakedTicks < Autostep.SETTLE_TICKS,
+		)
 
 	/**
 	 * The keys a trip or a chase left down ([SpotFarmTravel.chasing]) once the bot is in range, or reacting after a
@@ -768,26 +973,17 @@ object SpotFarmBot {
 		setState(State.SEARCH, "dropped ${current.label}: $reason")
 	}
 
-	/** The target died or vanished: a kill when our hits landed shortly before. */
+	/**
+	 * The target died or vanished. Its kill was credited by the pending hits already ([tickHits] runs first); after one
+	 * the run goes on into the reaction toward its last place while the coast allows ([tickSearch]).
+	 */
 	private fun finishTarget(current: Target, now: Long) {
 		target = null
-		// The run goes on into the reaction ([tickSearch]): toward the target's last place while its coast allows.
 		if (travel.active) travel.handOver("target gone")
 		settleX = current.x
 		settleZ = current.z
 		settleStraight = current.id == straightTargetId && straightLine
-		val ours = current.clicks > 0 && now - current.lastHitMs.coerceAtLeast(lastOurClickMs[current.id] ?: 0L) <= KILL_CREDIT_MS
-		if (ours && countedKills.add(current.id)) {
-			while (countedKills.size > MAX_COUNTED_KILLS) countedKills.remove(countedKills.first())
-			runKills++
-			lastKillMs = now
-			// Progress: the next lobby hops go out without a backoff again.
-			islandTrip.resetHopStreak()
-			SpotFarmStats.onKill(current.label)
-			LOGGER.info(
-				"[SpotFarm] KILL {} at {} after {} ms, {} hits",
-				current.label, xyz(current.x, current.y, current.z), now - current.sinceMs, current.hits.coerceAtLeast(1),
-			)
+		if (countedKills.contains(current.id)) {
 			val config = XclipsenIrcBridgeClient.instance?.config()
 			val variation = SpotFarmOptions.variation(config?.spotFarmVariationPercent ?: 0)
 			reactionUntilMs = now + SpotFarmMovement.reactionMs(variation, random)
@@ -797,46 +993,261 @@ object SpotFarmBot {
 		}
 	}
 
-	/** A queued click is decided by the guard one tick later: count it as a hit or a dropped click. */
-	private fun tickClickResult() {
+	/**
+	 * A queued click is decided by the guard one tick later: a dropped click counts against the target, a hit on it
+	 * counts for it (a hit that landed on another mob is that mob's, [SpotFarmPendingHits]). Once a hit on a one-hit
+	 * target is out, the bot turns to the next mob at once ([preTurn]); the pending hits answer for the kill.
+	 */
+	private fun tickClickResult(player: LocalPlayer, config: BridgeConfig, now: Long) {
 		val clickTick = pendingClickTick
 		if (clickTick < 0L || HotbarSwapGuard.currentTick() <= clickTick) return
 		pendingClickTick = -1L
+		// The guard never saw the click (not consumed): neither a hit nor a dropped click; the pending hits time it out.
+		if (guardTick != clickTick) return
+		val landedOn = guardHitId
 		val current = target ?: return
-		val dropped = AutomationInput.lastDroppedAttackClickTick == clickTick || AutomationInput.lastDroppedUseClickTick == clickTick
-		if (dropped) {
+		if (landedOn < 0) {
+			if (pendingClickPassing) return
 			current.droppedInRow++
 			if (current.droppedInRow >= MAX_DROPPED_CLICKS) {
 				current.droppedInRow = 0
-				dropTarget(current, "the crosshair never reached it", System.currentTimeMillis(), blacklistIt = true)
+				dropTarget(current, "the crosshair never reached it", now, blacklistIt = true)
 			}
-		} else {
-			current.droppedInRow = 0
-			current.hits++
-			current.lastHitMs = System.currentTimeMillis()
+			return
 		}
+		current.droppedInRow = 0
+		if (landedOn != current.id) return
+		current.hits++
+		current.lastHitMs = now
+		if (oneHit.isOneHit(current.rule.id)) preTurn(current, player, config, now)
+	}
+
+	/**
+	 * The hit on a one-hit target is out (decision 19): the camera turns to the next mob right away while the hit's
+	 * answer is pending. A survivor becomes a candidate again once its window ran out (a follow-up hit).
+	 */
+	private fun preTurn(current: Target, player: LocalPlayer, config: BridgeConfig, now: Long) {
+		target = null
+		preTurns++
+		val next = if (windingDown) null else chooseTarget(player, config, now)
+		if (next != null) {
+			acquire(next, player, config, now)
+		} else {
+			// Nothing else to turn to: the run goes on like after a kill while the answer comes.
+			settleX = current.x
+			settleZ = current.z
+			settleStraight = current.id == straightTargetId && straightLine
+			reactionUntilMs = now + SpotFarmMovement.reactionMs(SpotFarmOptions.variation(config.spotFarmVariationPercent), random)
+			setState(State.SEARCH, "hit ${current.label}, waiting for the answer")
+		}
+	}
+
+	/**
+	 * Every tick: the pending hits' answers (kills, survivals for the one-hit detection), then once per scan the Cleave
+	 * kills among the matching mobs that vanished since the last scan and the spawn points of [patrol].
+	 */
+	private fun tickHits(client: Minecraft, level: ClientLevel, player: LocalPlayer, now: Long, tick: Long) {
+		if (tick % SpotFarmScanner.SCAN_INTERVAL_TICKS == 0L) {
+			hitWindowMs = SpotFarmPendingHits.windowMs(client.connection?.getPlayerInfo(player.uuid)?.latency ?: 0)
+		}
+		for (resolution in hits.resolve(now, hitWindowMs, hitMobs)) {
+			when (resolution.outcome) {
+				SpotFarmPendingHits.Outcome.KILL -> {
+					if (resolution.firstHitKill) {
+						oneHitKills++
+						recordFirstHit(resolution, oneHitKill = true)
+					}
+					val since = acquiredMs[resolution.id] ?: resolution.firstHitMs
+					credit(resolution.id, resolution.label, resolution.x, resolution.y, resolution.z, now - since, resolution.hits, viaCleave = false, now)
+				}
+				SpotFarmPendingHits.Outcome.FIRST_SURVIVED -> recordFirstHit(resolution, oneHitKill = false)
+				SpotFarmPendingHits.Outcome.SURVIVED, SpotFarmPendingHits.Outcome.DROPPED -> Unit
+			}
+		}
+		val scans = SpotFarmScanner.scans
+		if (scans == goneScan) return
+		goneScan = scans
+		cleave.prune(now)
+		for (last in SpotFarmScanner.gone) {
+			if (countedKills.contains(last.id) || hits.knows(last.id)) continue
+			// Still alive: it walked out of the scanned boxes.
+			val entity = level.getEntity(last.id) as? LivingEntity
+			if (entity != null && !isDead(entity, null)) continue
+			if (!cleave.claims(last.id, last.x, last.y, last.z, now)) continue
+			credit(last.id, last.rule.label, last.x, last.y, last.z, now - lastHitSentMs, 0, viaCleave = true, now)
+		}
+		recordSpawns(now)
+	}
+
+	/** One answer to a first hit for the one-hit detection; a rule that changes between one-hit and multi-hit is logged. */
+	private fun recordFirstHit(resolution: SpotFarmPendingHits.Resolution, oneHitKill: Boolean) {
+		if (!oneHit.record(resolution.ruleId, oneHitKill)) return
+		LOGGER.info(
+			"[SpotFarm] RULE {} fought as {} now ({})", resolution.label,
+			if (oneHit.isOneHit(resolution.ruleId)) "one-hit" else "multi-hit", if (oneHitKill) "clean one-hit kills" else "it survived first hits",
+		)
+	}
+
+	/**
+	 * One kill of ours (decision 18): counted once per mob, for the kill limit, the stats, the hop backoff and the
+	 * patrol's death points. [viaCleave]: a matching mob that died beside our hit (decision 23).
+	 */
+	private fun credit(id: Int, label: String, x: Double, y: Double, z: Double, afterMs: Long, hitCount: Int, viaCleave: Boolean, now: Long) {
+		if (!countedKills.add(id)) return
+		while (countedKills.size > MAX_COUNTED_KILLS) countedKills.remove(countedKills.first())
+		val gap = if (lastKillMs > 0L) "; gap ${now - lastKillMs} ms" else ""
+		runKills++
+		lastKillMs = now
+		if (viaCleave) cleaveKills++
+		// Progress: the next lobby hops go out without a backoff again.
+		islandTrip.resetHopStreak()
+		SpotFarmStats.onKill(label)
+		spot?.let { patrol.record(it.id, SpotFarmPatrol.Kind.DEATH, x, y, z, now) }
+		LOGGER.info("[SpotFarm] KILL {} at {} after {} ms, {} hits{}{}", label, xyz(x, y, z), afterMs, hitCount, if (viaCleave) " (cleave)" else "", gap)
+	}
+
+	/** First sightings of matching mobs inside the area this run: the patrol's spawn points. */
+	private fun recordSpawns(now: Long) {
+		val farmSpot = spot ?: return
+		if (spawnSeen.size > MAX_SPAWN_SEEN) spawnSeen.clear()
+		for (seen in SpotFarmScanner.seen) {
+			if (seen.rule == null || !seen.inArea) continue
+			val entity = seen.entity
+			if (spawnSeen.add(entity.id)) patrol.record(farmSpot.id, SpotFarmPatrol.Kind.SPAWN, entity.x, entity.y, entity.z, now)
+		}
+	}
+
+	/** Hits, zones, one-hit states and path times start over: bot start and stop, world change. */
+	private fun resetFight() {
+		hits.clear()
+		oneHit.clear()
+		cleave.clear()
+		acquiredMs.clear()
+		pathResult = null
+		pathInFlight = false
+		runGeneration++
+		guardTick = -1L
+		guardHitId = -1
+		pendingClickTick = -1L
+		spacingView = null
+	}
+
+	/** The STOP lines of a run: the planner queue's counts since the start and the fight's counters. */
+	private fun logRunCounts() {
+		val now = TravelPlanner.queueCounts()
+		val start = plannerAtStart ?: now
+		LOGGER.info(
+			"[SpotFarm] PLANNER routes={} superseded={} displacedByPathTime={} pathTimes={} skipped={} pathSuperseded={} pathRun={} requests={} results={} chainPicks={}",
+			now.routes - start.routes, now.routesSuperseded - start.routesSuperseded, now.routesDisplacedByPathTime - start.routesDisplacedByPathTime,
+			now.pathTimes - start.pathTimes, now.pathTimesSkipped - start.pathTimesSkipped, now.pathTimesSuperseded - start.pathTimesSuperseded,
+			now.pathTimesRun - start.pathTimesRun, pathRequests, pathResults, chainPicks,
+		)
+		LOGGER.info(
+			"[SpotFarm] HITS sent={} dropped={} oneHitKills={} cleaveKills={} passing={} preTurns={}",
+			hitsSent, hitsDropped, oneHitKills, cleaveKills, passingHits, preTurns,
+		)
 	}
 
 	// ── Targets ─────────────────────────────────────────────────────
 
-	/** The scanned farm mobs as target candidates; the current target keeps a short grace outside the chase area. */
-	private fun candidates(player: LocalPlayer, now: Long): List<SpotFarmCandidate> = SpotFarmScanner.seen.mapNotNull { seen ->
-		val rule = seen.rule ?: return@mapNotNull null
-		val entity = seen.entity
-		if (entity.isRemoved || entity.isDeadOrDying) return@mapNotNull null
-		SpotFarmCandidate(
-			id = entity.id,
-			label = rule.label,
-			priority = rule.priority,
-			x = entity.x,
-			y = entity.y,
-			z = entity.z,
-			distance = eyeDistance(player, entity),
-			healthFraction = seen.facts.bestNametag?.healthFraction,
-			inArea = seen.inArea,
-			inChaseArea = seen.inChaseArea,
-			contested = contest.isContested(entity.id, now),
+	/**
+	 * The scanned farm mobs as target candidates; the current target keeps a short grace outside the chase area. With a
+	 * fresh path-time result each carries its walk to reach (the straight line beyond reach for one the result lacks),
+	 * its Cleave neighbours and whether a hit of ours on it is pending.
+	 */
+	private fun candidates(player: LocalPlayer, now: Long): List<SpotFarmCandidate> {
+		val paths = freshPathResult()
+		val seenList = SpotFarmScanner.seen
+		return seenList.mapNotNull { seen ->
+			val rule = seen.rule ?: return@mapNotNull null
+			val entity = seen.entity
+			if (entity.isRemoved || entity.isDeadOrDying) return@mapNotNull null
+			val distance = eyeDistance(player, entity)
+			SpotFarmCandidate(
+				id = entity.id,
+				label = rule.label,
+				priority = rule.priority,
+				x = entity.x,
+				y = entity.y,
+				z = entity.z,
+				distance = distance,
+				healthFraction = seen.facts.bestNametag?.healthFraction,
+				inArea = seen.inArea,
+				inChaseArea = seen.inChaseArea,
+				contested = contest.isContested(entity.id, now),
+				travelBlocks = paths?.let { (it.ticksTo(entity.id)?.div(pathTicksPerBlock)) ?: (distance - pathReach).coerceAtLeast(0.0) },
+				cleaveNeighbours = cleaveNeighbours(seenList, seen),
+				pendingHit = hits.pending(entity.id),
+			)
+		}
+	}
+
+	/** Matching mobs within [SpotFarmCleave.BONUS_RADIUS] of [of] (the Cleave bonus), from the last scan. */
+	private fun cleaveNeighbours(seenList: List<SpotFarmScanner.Seen>, of: SpotFarmScanner.Seen): Int {
+		var count = 0
+		val entity = of.entity
+		for (other in seenList) {
+			if (other === of || other.rule == null || !other.inArea) continue
+			if (other.entity.distanceToSqr(entity) <= SpotFarmCleave.BONUS_RADIUS * SpotFarmCleave.BONUS_RADIUS) count++
+			if (count >= SpotFarmCleave.MAX_BONUS_NEIGHBOURS) break
+		}
+		return count
+	}
+
+	/** The last path-time result while it is fresh ([SpotFarmPathTimes.FRESH_SCANS] scan intervals), else null. */
+	private fun freshPathResult(): SpotFarmPathTimes.Result? {
+		val result = pathResult ?: return null
+		val age = HotbarSwapGuard.currentTick() - result.scanTick
+		return result.takeIf { age <= SpotFarmPathTimes.FRESH_SCANS * SpotFarmScanner.SCAN_INTERVAL_TICKS }
+	}
+
+	/**
+	 * Once per scan interval while farming inside the area: a path-time request (decision 22) for the eligible
+	 * candidates, run on the travel planner's thread. The planner skips it while a route request waits or runs (routes
+	 * are never displaced); the last result then ages out and the straight line stands in.
+	 */
+	private fun requestPathTimes(player: LocalPlayer, config: BridgeConfig, tick: Long) {
+		if (tick % SpotFarmScanner.SCAN_INTERVAL_TICKS != 0L) return
+		if (state != State.SEARCH && state != State.APPROACH && state != State.ATTACK) return
+		val farmArea = area ?: return
+		if (!insideArea(player, PATH_AREA_MARGIN)) return
+		if (pathInFlight && tick - pathRequestTick < PATH_REQUEST_TIMEOUT_TICKS) return
+		val now = System.currentTimeMillis()
+		val eligible = candidates(player, now).filter {
+			SpotFarmTargeting.exclusion(it, target?.id, blacklist.isBlacklisted(it.id, now), config.spotFarmSkipContested) == null
+		}
+		if (eligible.isEmpty()) return
+		val weapon = weaponFor(null, config)
+		val reach = SpotFarmOptions.effectiveRange(config.spotFarmAttackRange, weapon.mode)
+		val blocksPerTick = TravelTiming.sprintBlocksPerTick(PlayerMotion.baseMovementSpeed(player)).coerceAtLeast(MIN_BLOCKS_PER_TICK)
+		val ticksPerBlock = 1.0 / blocksPerTick
+		val mobs = eligible
+			.sortedWith(compareByDescending<SpotFarmCandidate> { it.priority }.thenBy { it.distance })
+			.take(MAX_PATH_MOBS)
+			.map {
+				val health = it.healthFraction
+				val lowHealth = if (health == null) 0.0 else ((0.5 - health) / 0.5).coerceIn(0.0, 1.0) * SpotFarmTargeting.LOW_HEALTH_BONUS
+				SpotFarmPathTimes.Mob(it.id, it.priority, it.x, it.y, it.z, (lowHealth + SpotFarmCleave.bonus(it.cleaveNeighbours)) * ticksPerBlock)
+			}
+		val request = SpotFarmPathTimes.Request(
+			tick, player.x, player.y, player.z, player.yRot, mobs,
+			SpotFarmPathTimes.bounds(farmArea, Mth.floor(player.x), Mth.floor(player.y + 0.5), Mth.floor(player.z)),
+			ticksPerBlock, reach, Autostep.available,
 		)
+		val view = WorldSnapshot.newView()
+		val generation = runGeneration
+		val queued = TravelPlanner.submitPathTimes({ SpotFarmPathTimes.compute(request, view) }) { result ->
+			if (generation != runGeneration) return@submitPathTimes
+			pathInFlight = false
+			pathResult = result
+			pathResults++
+		}
+		if (!queued) return
+		pathInFlight = true
+		pathRequestTick = tick
+		pathTicksPerBlock = ticksPerBlock
+		pathReach = reach
+		pathRequests++
 	}
 
 	/** A farm mob in the area within attack range (for cutting a trip short), or null. */
@@ -867,7 +1278,9 @@ object SpotFarmBot {
 			}
 			if (views.isEmpty()) continue
 			val since = lastOurClickMs[mob.id]?.let { now - it } ?: Long.MAX_VALUE
-			contest.observe(mob.id, now, mob.hurtTime >= HURT_FRESH_TICKS, since, views)
+			// Within the Cleave zone of our hit its damage is ours: never contested for it (decision 23).
+			val ours = cleave.claims(mob.id, mob.x, mob.y, mob.z, now)
+			contest.observe(mob.id, now, mob.hurtTime >= HURT_FRESH_TICKS, since, views, ours)
 		}
 	}
 
@@ -888,6 +1301,7 @@ object SpotFarmBot {
 			return
 		}
 		endTravel("lobby hop")
+		endPatrolState()
 		target = null
 		islandWaitSinceMs = now
 		setState(State.HOP, reason)
@@ -910,16 +1324,24 @@ object SpotFarmBot {
 	}
 
 	/**
-	 * Checks the fresh crosshair right before the click is sent: a left click only on the target or another farm mob;
-	 * a right click never on a player or NPC (that would interact with it) and only while still aimed at the target.
+	 * Checks the fresh crosshair right before the click of [clickTick] is sent: a left click only on the target, or on
+	 * another matching mob the target choice could choose too ([SpotFarmGuard]: not blacklisted, not contested, inside
+	 * the area); a right click never on a player or NPC (that would interact with it) and only while still aimed at the
+	 * target. Its answer goes into the pending hits: sent with the mob actually under the crosshair, or dropped.
 	 */
-	private fun attackGuard(targetId: Int, mode: SpotFarmAttackMode, range: Double): (HitResult?) -> String? = { hit ->
+	private fun attackGuard(targetId: Int, mode: SpotFarmAttackMode, range: Double, clickTick: Long): (HitResult?) -> String? = { hit ->
 		val hitEntity = (hit as? EntityHitResult)?.entity
-		when (mode) {
-			SpotFarmAttackMode.LEFT_CLICK -> when {
-				hitEntity == null -> "the crosshair is on no entity"
-				hitEntity.id == targetId || SpotFarmScanner.find(hitEntity.id)?.rule != null -> null
-				else -> "the crosshair is on another entity"
+		val now = System.currentTimeMillis()
+		val reason = when (mode) {
+			SpotFarmAttackMode.LEFT_CLICK -> if (hitEntity == null) {
+				"the crosshair is on no entity"
+			} else {
+				val seen = SpotFarmScanner.find(hitEntity.id)
+				SpotFarmGuard.exclusion(
+					isTarget = hitEntity.id == targetId, matched = seen?.rule != null, inArea = seen?.inArea == true,
+					contested = contest.isContested(hitEntity.id, now), blacklisted = blacklist.isBlacklisted(hitEntity.id, now),
+					skipContested = XclipsenIrcBridgeClient.instance?.config()?.spotFarmSkipContested != false,
+				)
 			}
 			SpotFarmAttackMode.RIGHT_CLICK -> {
 				val player = Minecraft.getInstance().player
@@ -932,6 +1354,128 @@ object SpotFarmBot {
 				}
 			}
 		}
+		guardTick = clickTick
+		if (reason != null) {
+			guardHitId = -1
+			hitsDropped++
+			hits.dropped(clickTick, reason)
+		} else {
+			// A left click lands on the mob under the crosshair; a right-click ability on the target it is aimed at.
+			val landed = (if (mode == SpotFarmAttackMode.LEFT_CLICK) hitEntity else null)
+				?: Minecraft.getInstance().level?.getEntity(targetId)
+			val landedId = landed?.id ?: targetId
+			val rule = SpotFarmScanner.find(landedId)?.rule ?: target?.takeIf { it.id == landedId }?.rule
+			guardHitId = landedId
+			hitsSent++
+			lastHitSentMs = now
+			lastOurClickMs[landedId] = now
+			if (landed != null && rule != null) {
+				hits.sent(clickTick, now, landedId, rule.id, rule.label, landed.x, landed.y, landed.z)
+				cleave.onHit(landedId, landed.x, landed.y, landed.z, now, hitWindowMs + SpotFarmCleave.SCAN_SLACK_MS)
+			} else {
+				hits.dropped(clickTick, "landed on an unknown mob")
+			}
+		}
+		reason
+	}
+
+	/** Dead or dying: removed, no health left, or a health label of 0 (Hypixel's mobs). */
+	private fun isDead(entity: LivingEntity, seen: SpotFarmScanner.Seen?): Boolean =
+		entity.isRemoved || entity.isDeadOrDying || entity.health <= 0.0f || seen?.facts?.bestNametag?.health == 0.0
+
+	/**
+	 * Patrol When Idle (decision 21): after a short wait without a target, walk (the follow profile, no teleports) to a
+	 * point where the spot's mobs recently spawned or died ([SpotFarmPatrol]); between walks stand a few seconds, look
+	 * around and now and then sneak or strafe briefly, only while standing (sneaking turns the Autostep Talisman off).
+	 */
+	private fun tickPatrol(player: LocalPlayer, config: BridgeConfig, now: Long) {
+		val farmSpot = spot ?: return
+		if (idleSinceMs == 0L) {
+			idleSinceMs = now
+			patrolNextAtMs = now + PATROL_START_MS + random.nextInt(PATROL_START_SPREAD_MS)
+		}
+		if (patrolling) {
+			when (travel.status) {
+				TravelTrip.Status.RUNNING -> return
+				TravelTrip.Status.ARRIVED -> endPatrol("arrived")
+				TravelTrip.Status.FAILED -> endPatrol("failed: ${travel.failure.ifEmpty { "no route" }}")
+				TravelTrip.Status.IDLE -> endPatrol("ended")
+			}
+			patrolNextAtMs = now + PATROL_DWELL_MS + random.nextInt(PATROL_DWELL_SPREAD_MS)
+			fidgetAtMs = now + FIDGET_MIN_MS + random.nextInt(FIDGET_SPREAD_MS)
+		}
+		if (tickFidget(player, now)) return
+		travel.releaseChase()
+		idleGlance(player, config, now)
+		if (now < patrolNextAtMs) return
+		val point = patrol.next(farmSpot.id, player.x, player.z, now, random, avoid = patrolPoint)
+		if (point == null) {
+			patrolNextAtMs = now + PATROL_DWELL_MS
+			return
+		}
+		travel.options = patrolOptions
+		if (!travel.goTo(player, point.x, point.y, point.z, PATROL_RADIUS, false, "patrol")) {
+			patrolNextAtMs = now + PATROL_DWELL_MS
+			return
+		}
+		patrolPoint = point
+		patrolling = true
+		LOGGER.info("[SpotFarm] PATROL to {} ({} point, seen {}x)", xyz(point.x, point.y, point.z), point.kind.name.lowercase(Locale.ROOT), point.count)
+	}
+
+	/**
+	 * Standing between patrol walks: now and then a short sneak or a strafe of a few ticks (a strafe only where the step is
+	 * safe). True while one runs (it holds the keys).
+	 */
+	private fun tickFidget(player: LocalPlayer, now: Long): Boolean {
+		if (fidgetKeys != 0) {
+			if (now < fidgetUntilMs) {
+				travel.chase(SpotFarmMovement.ChaseKeys(fidgetKeys))
+				return true
+			}
+			fidgetKeys = 0
+			travel.releaseChase()
+			fidgetAtMs = now + FIDGET_MIN_MS + random.nextInt(FIDGET_SPREAD_MS)
+			return false
+		}
+		if (now < fidgetAtMs || fidgetAtMs == 0L) return false
+		val motion = player.deltaMovement
+		if (!player.onGround() || motion.x * motion.x + motion.z * motion.z > STANDING_SPEED_SQ) return false
+		val keys = when (random.nextInt(3)) {
+			0 -> SpotFarmSpacing.SNEAK
+			1 -> SpotFarmSpacing.LEFT
+			else -> SpotFarmSpacing.RIGHT
+		}
+		val tick = HotbarSwapGuard.currentTick()
+		if (keys != SpotFarmSpacing.SNEAK && !safeStep(spacingView(tick), player, keys, 0.0)) {
+			fidgetAtMs = now + FIDGET_MIN_MS
+			return false
+		}
+		fidgetKeys = keys
+		fidgetUntilMs = now + FIDGET_HOLD_MIN_MS + random.nextInt(FIDGET_HOLD_SPREAD_MS)
+		travel.chase(SpotFarmMovement.ChaseKeys(keys))
+		return true
+	}
+
+	/** Ends a patrol walk; [handOver] leaves its keys down for the fight that takes over. */
+	private fun endPatrol(reason: String, handOver: Boolean = false) {
+		if (fidgetKeys != 0) {
+			fidgetKeys = 0
+			travel.releaseChase()
+		}
+		if (!patrolling) return
+		patrolling = false
+		if (handOver) travel.handOver("patrol: $reason") else endTravel("patrol: $reason")
+	}
+
+	/** Forgets the patrol walk and the pauses (start, stop, breaks): the next idle time starts over. */
+	private fun endPatrolState() {
+		patrolling = false
+		patrolPoint = null
+		idleSinceMs = 0L
+		patrolNextAtMs = 0L
+		fidgetAtMs = 0L
+		fidgetKeys = 0
 	}
 
 	private fun idleGlance(player: LocalPlayer, config: BridgeConfig, now: Long) {
@@ -978,6 +1522,7 @@ object SpotFarmBot {
 		val seconds = config.spotFarmBreakMinSeconds + random.nextInt(config.spotFarmBreakMaxSeconds - config.spotFarmBreakMinSeconds + 1)
 		breakEndsAtMs = now + seconds * 1000L
 		endTravel("break")
+		endPatrolState()
 		target = null
 		HumanRotation.clear()
 		setState(State.PAUSE, "break for ${seconds}s")
@@ -1064,7 +1609,17 @@ object SpotFarmBot {
 			heuristicWeight = AREA_HEURISTIC_WEIGHT, teleportSurchargeTicks = WEAPON_SWAP_TICKS, routeVariation = variation, lookSpeed = lookSpeed,
 			blocked = blockedCells, walkProfile = WalkProfile.FOLLOW, followsMob = true,
 		)
-		travel.options = if (state == State.TRAVEL_TO_SPOT) spotOptions else areaOptions
+		// Patrol walks: the follow profile without teleports, braking into the point (not a mob it follows).
+		patrolOptions = TravelTrip.Options(
+			allowEther = false, allowAotv = false, manaReserve = config.spotFarmManaReserve, budgetMs = TravelTrip.SHORT_BUDGET_MS,
+			heuristicWeight = AREA_HEURISTIC_WEIGHT, routeVariation = variation, lookSpeed = lookSpeed, blocked = blockedCells,
+			walkProfile = WalkProfile.FOLLOW,
+		)
+		travel.options = when {
+			state == State.TRAVEL_TO_SPOT -> spotOptions
+			patrolling -> patrolOptions
+			else -> areaOptions
+		}
 		HumanRotation.speedFactor = lookSpeed
 	}
 
@@ -1176,6 +1731,38 @@ object SpotFarmBot {
 		}
 	}
 
+	/**
+	 * The fight for `/xclipsen dev spotfarm status`: one-hit state per rule, the look-ahead chain, the pending hits, the
+	 * patrol target, the path times and the planner queue.
+	 */
+	fun fightStatusLine(): String {
+		val now = System.currentTimeMillis()
+		val config = XclipsenIrcBridgeClient.instance?.config()
+		val labels = config?.spotFarmRules.orEmpty().associate { it.id to it.label }
+		val paths = freshPathResult()
+		return buildString {
+			append("rules=").append(oneHit.statusText { labels[it] ?: it })
+			append(", chain=").append(paths?.chain?.text { id -> SpotFarmScanner.find(id)?.label?.let { "$it id=$id" } ?: "id=$id" } ?: "none (straight lines)")
+			append(", pending hits=").append(hits.statusText(now))
+			append(", hit window=").append(hitWindowMs).append(" ms")
+			append(", cleave zones=").append(cleave.size)
+			append(", patrol=").append(
+				when {
+					patrolling -> patrolPoint?.let { "walking to ${xyz(it.x, it.y, it.z)} (${it.kind.name.lowercase(Locale.ROOT)})" } ?: "walking"
+					config?.spotFarmPatrolWhenIdle == false -> "off"
+					else -> "${spot?.let { patrol.points(it.id).size } ?: 0} points"
+				},
+			)
+			append(", path times=").append(pathResults).append('/').append(pathRequests)
+			pathResult?.let {
+				append(String.format(Locale.ROOT, " (last %d us, %d cells%s, %d straight)", it.micros, it.expanded, if (it.truncated) " truncated" else "", it.fallbacks))
+			}
+			append(", planner=").append(TravelPlanner.queueCounts().text())
+			append(", kills: ").append(oneHitKills).append(" one-hit, ").append(cleaveKills).append(" cleave, ")
+			append(passingHits).append(" passing hits, ").append(preTurns).append(" pre-turns")
+		}
+	}
+
 	/** The island trip for `/xclipsen dev spotfarm status`: warp or hop phase, lobbies, hops, last failure. */
 	fun islandStatusLine(): String = islandTrip.statusLine()
 
@@ -1218,8 +1805,35 @@ object SpotFarmBot {
 	private const val APPROACH_WAIT_MS = 6_000L
 	private const val RANGE_HYSTERESIS = 0.75
 	private const val LEAVE_GRACE_MS = 3_000L
-	private const val KILL_CREDIT_MS = 3_000L
 	private const val MAX_COUNTED_KILLS = 256
+	private const val MAX_ACQUIRED = 64
+	private const val MAX_SPAWN_SEEN = 4_096
+	/** Passing hits on mobs other than the target: at most one per this many ms. */
+	private const val PASSING_CLICK_MS = 150L
+	/** The spacing checks a walked step this much beyond its coast. */
+	private const val SPACING_STEP_MARGIN = 0.4
+	/** The spacing and fidget steps stay within the area grown by this much. */
+	private const val SPACING_AREA_MARGIN = 0.5
+	/** Path-time requests while the player stands within the area grown by this much. */
+	private const val PATH_AREA_MARGIN = 6.0
+	/** A request without an answer for this long is given up (the planner skipped or dropped it). */
+	private const val PATH_REQUEST_TIMEOUT_TICKS = 40L
+	private const val MAX_PATH_MOBS = 8
+	/** Walking speed floor for the path times (a slowed player still gets finite times). */
+	private const val MIN_BLOCKS_PER_TICK = 0.05
+	/** Patrol When Idle: the first walk after this idle time plus a spread, then pauses of [PATROL_DWELL_MS] and more. */
+	private const val PATROL_START_MS = 1_500L
+	private const val PATROL_START_SPREAD_MS = 1_500
+	private const val PATROL_DWELL_MS = 2_000L
+	private const val PATROL_DWELL_SPREAD_MS = 3_000
+	private const val PATROL_RADIUS = 1.5
+	/** Fidgets while standing: one every [FIDGET_MIN_MS] plus a spread, held a few ticks. */
+	private const val FIDGET_MIN_MS = 3_000L
+	private const val FIDGET_SPREAD_MS = 4_000
+	private const val FIDGET_HOLD_MIN_MS = 150L
+	private const val FIDGET_HOLD_SPREAD_MS = 250
+	/** Standing: slower than this (squared blocks per tick). */
+	private const val STANDING_SPEED_SQ = 0.0025
 	private const val MAX_DROPPED_CLICKS = 12
 	private const val AIM_HEIGHT = 0.6
 	private const val AIM_TOLERANCE = 0.3

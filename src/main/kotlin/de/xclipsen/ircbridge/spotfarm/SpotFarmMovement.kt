@@ -49,6 +49,8 @@ object SpotFarmMovement {
 		val right: Boolean get() = bits and RIGHT != 0
 		val sprint: Boolean get() = bits and SPRINT != 0
 		val jump: Boolean get() = bits and JUMP != 0
+		val back: Boolean get() = bits and BACK != 0
+		val sneak: Boolean get() = bits and SNEAK != 0
 		val none: Boolean get() = bits == 0
 
 		override fun toString(): String = buildString {
@@ -57,6 +59,8 @@ object SpotFarmMovement {
 			if (right) append("right ")
 			if (sprint) append("sprint ")
 			if (jump) append("jump ")
+			if (back) append("back ")
+			if (sneak) append("sneak ")
 		}.trim().ifEmpty { "none" }
 
 		companion object {
@@ -65,6 +69,9 @@ object SpotFarmMovement {
 			const val RIGHT = 4
 			const val SPRINT = 8
 			const val JUMP = 16
+			/** The multi-hit fight's spacing ([SpotFarmSpacing]): back off sneaking. */
+			const val BACK = SpotFarmSpacing.BACK
+			const val SNEAK = SpotFarmSpacing.SNEAK
 			val NONE = ChaseKeys(0)
 		}
 	}

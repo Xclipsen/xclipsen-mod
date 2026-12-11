@@ -80,14 +80,16 @@ object SpotFarmCommands {
 		)
 
 	/**
-	 * `/xclipsen dev spotfarm status`: state, target, the running trip, warp or lobby hop, the failsafe's guards and the
-	 * scanned mobs with why they match or not.
+	 * `/xclipsen dev spotfarm status`: state, target, the fight (one-hit state per rule, the look-ahead chain, pending
+	 * hits, the patrol target, path times), the running trip, warp or lobby hop, the failsafe's guards and the scanned
+	 * mobs with why they match or not.
 	 */
 	fun devCommand(requireDevMode: (CommandContext<FabricClientCommandSource>) -> Boolean): LiteralArgumentBuilder<FabricClientCommandSource> =
 		ClientCommandManager.literal("spotfarm").then(
 			ClientCommandManager.literal("status").executes { context ->
 				if (!requireDevMode(context)) return@executes 0
 				DevStatusFormatter.format("spotfarm", SpotFarmBot.statusLine()).forEach(context.source::sendFeedback)
+				DevStatusFormatter.format("spotfarm fight", SpotFarmBot.fightStatusLine()).forEach(context.source::sendFeedback)
 				DevStatusFormatter.format("spotfarm trip", SpotFarmTravel.statusLine()).forEach(context.source::sendFeedback)
 				DevStatusFormatter.format("spotfarm island", SpotFarmBot.islandStatusLine()).forEach(context.source::sendFeedback)
 				DevStatusFormatter.format("spotfarm failsafe", SpotFarmBot.failsafeStatusLine()).forEach(context.source::sendFeedback)

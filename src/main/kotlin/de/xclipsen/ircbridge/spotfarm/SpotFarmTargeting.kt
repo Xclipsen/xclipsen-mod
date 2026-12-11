@@ -18,13 +18,21 @@ data class SpotFarmCandidate(
 	val inChaseArea: Boolean,
 	/** Another real player is fighting it ([SpotFarmContest]). */
 	val contested: Boolean = false,
+	/** Blocks of walking until it is in reach, from the path times ([SpotFarmPathTimes]); null: [distance] decides. */
+	val travelBlocks: Double? = null,
+	/** Matching mobs close beside it ([SpotFarmCleave.BONUS_RADIUS]): one hit with Cleave reaches them too. */
+	val cleaveNeighbours: Int = 0,
+	/** A hit of ours on it awaits its answer ([SpotFarmPendingHits]): the bot has turned to the next mob. */
+	val pendingHit: Boolean = false,
 )
 
 /**
  * The target choice. The current target is finished first: it stays the target while it is eligible (inside the area
  * grown by the chase margin, not taken by another player, not blacklisted), whatever else appears. Only without one
- * the best matched mob inside the area is chosen by priority, then distance, with a small bonus for low health.
- * Pure.
+ * the best matched mob inside the area is chosen by priority, then the walking time to its reach (the path times,
+ * else the straight distance), with small bonuses for low health and for Cleave neighbours. A look-ahead chain
+ * ([SpotFarmChain]) names its first mob when it has one: it is taken while it is eligible and of the highest eligible
+ * priority. A mob with a pending hit of ours is not chosen again until its answer came. Pure.
  */
 object SpotFarmTargeting {
 	/** Score points per priority step: one step outweighs [PRIORITY_WEIGHT] blocks of distance. */
@@ -39,6 +47,7 @@ object SpotFarmTargeting {
 		skipContested && candidate.contested -> "another player is fighting it"
 		candidate.id == currentId && candidate.inChaseArea -> null
 		!candidate.inArea -> "outside the farm area"
+		candidate.pendingHit && candidate.id != currentId -> "our hit on it is pending"
 		else -> null
 	}
 
@@ -46,18 +55,20 @@ object SpotFarmTargeting {
 	fun score(candidate: SpotFarmCandidate): Double {
 		val health = candidate.healthFraction
 		val lowHealth = if (health == null) 0.0 else ((0.5 - health) / 0.5).coerceIn(0.0, 1.0) * LOW_HEALTH_BONUS
-		return candidate.priority * PRIORITY_WEIGHT - candidate.distance + lowHealth
+		return candidate.priority * PRIORITY_WEIGHT - (candidate.travelBlocks ?: candidate.distance) + lowHealth +
+			SpotFarmCleave.bonus(candidate.cleaveNeighbours)
 	}
 
 	/**
-	 * The current target while it is eligible, else the best eligible candidate, or null. [isBlacklisted] answers per
-	 * entity id.
+	 * The current target while it is eligible, else the chain's first mob ([chainFirst]) while it is eligible and of the
+	 * highest eligible priority, else the best eligible candidate, or null. [isBlacklisted] answers per entity id.
 	 */
 	fun choose(
 		candidates: List<SpotFarmCandidate>,
 		currentId: Int?,
 		skipContested: Boolean,
 		isBlacklisted: (Int) -> Boolean,
+		chainFirst: Int? = null,
 	): Choice? {
 		val current = candidates.firstOrNull { it.id == currentId }
 		if (current != null && exclusion(current, currentId, isBlacklisted(current.id), skipContested) == null) {
@@ -65,21 +76,28 @@ object SpotFarmTargeting {
 		}
 		var best: SpotFarmCandidate? = null
 		var bestScore = Double.NEGATIVE_INFINITY
+		var chained: SpotFarmCandidate? = null
+		var topPriority = Int.MIN_VALUE
 		for (candidate in candidates) {
 			if (exclusion(candidate, currentId, isBlacklisted(candidate.id), skipContested) != null) continue
+			if (candidate.id == chainFirst) chained = candidate
+			if (candidate.priority > topPriority) topPriority = candidate.priority
 			val score = score(candidate)
 			if (score > bestScore) {
 				best = candidate
 				bestScore = score
 			}
 		}
-		val chosen = best ?: return null
+		val chosen = chained?.takeIf { it.priority == topPriority } ?: best ?: return null
 		val why = buildList {
+			if (chosen === chained) add("first of the chain")
 			add("priority ${chosen.priority}")
 			add(String.format(Locale.ROOT, "%.1f blocks", chosen.distance))
+			chosen.travelBlocks?.let { add(String.format(Locale.ROOT, "%.1f to walk", it)) }
 			chosen.healthFraction?.let { add("${(it * 100).toInt()}% health") }
+			if (chosen.cleaveNeighbours > 0) add("${chosen.cleaveNeighbours} beside it")
 		}.joinToString(", ")
-		return Choice(chosen, bestScore, why)
+		return Choice(chosen, score(chosen), why)
 	}
 }
 

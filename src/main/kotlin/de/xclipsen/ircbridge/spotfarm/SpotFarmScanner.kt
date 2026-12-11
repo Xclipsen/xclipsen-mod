@@ -50,6 +50,9 @@ internal object SpotFarmScanner {
 		val label: String get() = rule?.label ?: SpotFarmMatcher.displayName(facts)
 	}
 
+	/** Where a matched mob stood at the last scan that saw it ([gone]: Cleave credit, patrol death points). */
+	class Last(val id: Int, val rule: SpotFarmMobRule, val x: Double, val y: Double, val z: Double, val inArea: Boolean)
+
 	/** One cached match: reused while [type], [armorIds] and the raw names (else the bare names) are unchanged. */
 	private class Match(
 		val type: EntityType<*>,
@@ -63,6 +66,16 @@ internal object SpotFarmScanner {
 
 	var seen: List<Seen> = emptyList()
 		private set
+	/** Scans so far (a new value: [seen] and [gone] are fresh). */
+	var scans = 0L
+		private set
+	/**
+	 * The matched mobs of the previous scan that this one no longer sees alive, at their positions of the previous scan
+	 * (dead, removed, or walked out of the query boxes; the bot tells these apart).
+	 */
+	var gone: List<Last> = emptyList()
+		private set
+	private var lastMatched = Int2ObjectOpenHashMap<Last>()
 	private var byId = Int2ObjectOpenHashMap<Seen>()
 	private val matches = Int2ObjectOpenHashMap<Match>()
 	private var matchedRules: List<SpotFarmMobRule>? = null
@@ -104,8 +117,22 @@ internal object SpotFarmScanner {
 			index.put(entity.id, entry)
 		}
 		matches.keys.retainAll(index.keys)
+		val matched = Int2ObjectOpenHashMap<Last>()
+		for (entry in result) {
+			val rule = entry.rule ?: continue
+			val entity = entry.entity
+			matched.put(entity.id, Last(entity.id, rule, entity.x, entity.y, entity.z, entry.inArea))
+		}
+		var vanished: ArrayList<Last>? = null
+		for (last in lastMatched.values) {
+			if (matched.containsKey(last.id)) continue
+			(vanished ?: ArrayList<Last>(4).also { vanished = it }).add(last)
+		}
+		gone = vanished ?: emptyList()
+		lastMatched = matched
 		seen = result
 		byId = index
+		scans++
 	}
 
 	/** The scanned entry of entity [id], or null. */
@@ -113,6 +140,8 @@ internal object SpotFarmScanner {
 
 	fun reset() {
 		seen = emptyList()
+		gone = emptyList()
+		lastMatched = Int2ObjectOpenHashMap()
 		byId = Int2ObjectOpenHashMap()
 		matches.clear()
 		matchedRules = null

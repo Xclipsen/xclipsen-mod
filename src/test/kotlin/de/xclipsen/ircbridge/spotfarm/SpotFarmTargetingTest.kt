@@ -16,10 +16,40 @@ class SpotFarmTargetingTest {
 		inArea: Boolean = true,
 		inChase: Boolean = inArea,
 		contested: Boolean = false,
-	) = SpotFarmCandidate(id, "Mob $id", priority, 0.0, 0.0, 0.0, distance, health, inArea, inChase, contested)
+		travel: Double? = null,
+		neighbours: Int = 0,
+		pending: Boolean = false,
+	) = SpotFarmCandidate(id, "Mob $id", priority, 0.0, 0.0, 0.0, distance, health, inArea, inChase, contested, travel, neighbours, pending)
 
-	private fun choose(vararg mobs: SpotFarmCandidate, current: Int? = null, skipContested: Boolean = true, blacklisted: Set<Int> = emptySet()) =
-		SpotFarmTargeting.choose(mobs.toList(), current, skipContested) { it in blacklisted }
+	private fun choose(
+		vararg mobs: SpotFarmCandidate, current: Int? = null, skipContested: Boolean = true, blacklisted: Set<Int> = emptySet(), chain: Int? = null,
+	) = SpotFarmTargeting.choose(mobs.toList(), current, skipContested, { it in blacklisted }, chain)
+
+	@Test
+	fun `the walking time beats the straight line`() {
+		// Mob 1 is nearer in a straight line but behind a wall; mob 2 is a short walk.
+		assertEquals(2, choose(mob(1, distance = 3.0, travel = 14.0), mob(2, distance = 6.0, travel = 3.0))?.candidate?.id)
+	}
+
+	@Test
+	fun `a pending hit keeps a mob from being chosen again until its answer`() {
+		assertEquals(2, choose(mob(1, distance = 2.0, pending = true), mob(2, distance = 8.0))?.candidate?.id)
+		assertNull(choose(mob(1, pending = true)))
+		assertEquals(1, choose(mob(1, pending = true), current = 1)?.candidate?.id, "the current target is not dropped for it")
+	}
+
+	@Test
+	fun `cleave neighbours earn a bonus`() {
+		assertEquals(2, choose(mob(1, distance = 4.0), mob(2, distance = 6.0, neighbours = 2))?.candidate?.id)
+	}
+
+	@Test
+	fun `the chain's first mob is taken while it is eligible and of the top priority`() {
+		assertEquals(3, choose(mob(1, distance = 2.0), mob(3, distance = 7.0), chain = 3)?.candidate?.id)
+		assertEquals(2, choose(mob(2, priority = 9, distance = 9.0), mob(3, distance = 7.0), chain = 3)?.candidate?.id, "priority first")
+		assertEquals(1, choose(mob(1, distance = 2.0), mob(3, distance = 7.0, contested = true), chain = 3)?.candidate?.id, "an excluded chain head")
+		assertTrue(choose(mob(3, distance = 7.0), chain = 3)!!.why.contains("chain"))
+	}
 
 	@Test
 	fun `priority outweighs distance`() {

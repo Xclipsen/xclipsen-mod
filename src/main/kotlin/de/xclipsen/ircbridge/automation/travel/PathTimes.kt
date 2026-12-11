@@ -172,7 +172,8 @@ internal class PathTimes(
 		 */
 		fun feetCell(cells: WarpCells, x: Double, y: Double, z: Double, noGo: NoGoColumns = NoGoColumns.NONE): Long? {
 			val bx = floor(x).toInt()
-			val by = floor(y + 1.0E-3).toInt()
+			// Feet half a block up stand in the cell above a bottom slab ([TravelRays.feetY]).
+			val by = floor(y + 0.5).toInt()
 			val bz = floor(z).toInt()
 			for (drop in 0..MAX_DROP) if (TravelRays.isStandable(cells, bx, by - drop, bz, noGo)) return BlockPos.asLong(bx, by - drop, bz)
 			for (dx in -1..1) for (dz in -1..1) {

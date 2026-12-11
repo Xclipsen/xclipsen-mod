@@ -88,7 +88,7 @@ internal object SpotFarmTravel {
 		val wasActive = trip.active
 		val result = trip.tick(client, player)
 		// A trip that follows a mob leaves its keys down on arrival: they are the bot's now, like a chase's.
-		if (wasActive && result == TravelTrip.Status.ARRIVED && !ownsInputs && (MovementInput.forward || MovementInput.left || MovementInput.right)) {
+		if (wasActive && result == TravelTrip.Status.ARRIVED && !ownsInputs && moving()) {
 			chasing = true
 		}
 		if (result != TravelTrip.Status.RUNNING) releaseInputs()
@@ -112,7 +112,7 @@ internal object SpotFarmTravel {
 			cancel(reason)
 			return
 		}
-		val moving = MovementInput.forward || MovementInput.left || MovementInput.right
+		val moving = moving()
 		trip.cancel(reason, handOver = true)
 		chasing = chasing || moving
 	}
@@ -140,9 +140,13 @@ internal object SpotFarmTravel {
 		MovementInput.right = keys.right
 		MovementInput.sprint = keys.sprint
 		MovementInput.jump = keys.jump
+		MovementInput.back = keys.back
+		MovementInput.sneak = keys.sneak
 		chasing = !keys.none
 		return true
 	}
+
+	private fun moving(): Boolean = MovementInput.forward || MovementInput.left || MovementInput.right || MovementInput.back
 
 	/** Releases the keys [chase] holds. */
 	fun releaseChase() {

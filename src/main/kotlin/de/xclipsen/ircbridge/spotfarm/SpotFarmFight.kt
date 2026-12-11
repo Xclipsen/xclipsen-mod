@@ -221,7 +221,8 @@ internal object SpotFarmSpacing {
 		noGo: NoGoColumns = NoGoColumns.NONE,
 	): Boolean {
 		val length = distance.coerceAtLeast(MIN_LOOKAHEAD)
-		val feet = floor(y + 1.0E-3).toInt()
+		// Feet on a bottom slab (half a block up) stand in the cell above it ([TravelRays.feetY]).
+		val feet = floor(y + 0.5).toInt()
 		for (fraction in SAMPLES) {
 			val px = x + dirX * length * fraction
 			val pz = z + dirZ * length * fraction
