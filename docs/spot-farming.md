@@ -167,7 +167,8 @@ marked uncertain there are listed at the end of this section.
   blocks around the player (16 up and down), independent of the spot's boxes, with the nametag pairing shared with the
   scanner. A boss is the player's by its owner stand (paired, or a stand within 1 block sideways and 0–3.5 above its
   feet) or by the memory. A miniboss (no owner stand on Hypixel) is the player's when it is first seen within 15
-  blocks during the player's quest and within 3 s of the own `SLAYER MINIBOSS!` line; anything undecided counts as
+  blocks during the player's quest and within 3 s of the own `SLAYER MINIBOSS!` line; one line claims one mini, the
+  one first seen nearest (another player's mini may spawn close by in the same second). Anything undecided counts as
   another player's. Decisions stick per entity. Other players' slayer mobs are excluded from every rule (`another
   player's slayer mob` in the target's why).
 - **Fight** (`spotfarm/SpotFarmSlayer.kt`, `SpotFarmSlayerFight.kt`): two synthetic rules through the scanner's
@@ -176,11 +177,14 @@ marked uncertain there are listed at the end of this section.
   are chased outside the area up to 64 blocks from the spot (no leave grace, no contest); the bot walks back to the
   spot afterwards.
 - **Tier 5**: the TNT circle is read from client block changes (quartz and acacia slabs and stairs, white, light gray
-  and red terracotta, bedrock) within 24 blocks of the own T5 boss, kept 6 s per block; a marked column under the bot
-  makes it step to the nearest unmarked, ground-checked cell in one of 8 directions (looked for up to 6.4 blocks away:
-  the circle appears under the feet). A `Boom!` stand above the own boss (Thermonuclear) makes it leave to 9 blocks
-  for 6.5 s, ground-checked as well; where no direction leads away (the crypt's walls) it walks, without teleports, to a
-  standable cell 10.5 blocks from the blast and stays there until the blast is over.
+  and red terracotta, bedrock) within 24 blocks of the own T5 boss, kept 6 s per block; it counts under the feet and up
+  to two blocks below them. A marked column under the bot makes it step to the nearest unmarked, ground-checked cell in
+  one of 8 directions (looked for up to 6.4 blocks away: the circle appears under the feet). Clear of it, the spacing
+  takes no step onto it, and an approach with the circle within 2.5 blocks ahead waits at its edge (the boss comes, the
+  TNT goes off). A `Boom!` stand above the own boss (Thermonuclear) makes it leave to 9 blocks, ground-checked as well,
+  for 6.5 s from the stand's first sighting (longer while it stays); where no direction leads away (the crypt's walls)
+  it walks, without teleports, to a standable cell 10.5 blocks from the blast. Out of the blast it waits, the camera on
+  the boss, until the blast is over; a TNT circle there is still dodged, never back into the blast.
 - **Weapons** (decision 31): the Miniboss Weapon slot (0: the Weapon Slot) is used for minibosses. For the boss the
   weapon slot and the miniboss slot each get a window of 10 hits; the damage per hit is read from the boss's nametag
   health (the T5 regeneration of 0.1 % per second is added back, heal jumps are dropped) and the stronger slot stays.
@@ -204,11 +208,11 @@ marked uncertain there are listed at the end of this section.
 - **Gate** (decision 35): while the own boss lives or the restart runs, breaks, Max Runtime, the Kill Limit and the
   crowd lobby hop wait; Stop on Nearby Player and every failsafe act at once. While the restart calls and clicks the
   bot stands in state `SLAYER` (HUD: "Starting a slayer quest").
-- **Settings**, tab "Slayer" of the module: Revenant Slayer (off), Quest Tier (I–V, for a fresh quest), Miniboss
+- **Settings**, at the end of the module's Combat tab: Revenant Slayer (off), Quest Tier (I–V, for a fresh quest), Miniboss
   Weapon (0 = the Weapon Slot), Minimum Purse (coins, in steps of 100k).
 - **Diagnostics**: `/xclipsen dev spotfarm slayer status` prints the quest (sidebar, ends, last chat line), the own
-  boss with its labels, own minis, other players' slayer mobs, the weapon measurement, TNT marks, Thermonuclear and
-  the restart step; the log has `[SpotFarm] SLAYER …` lines for quests, bosses, costs, commands and menu steps.
+  boss with its labels, own minis, other players' slayer mobs, the weapon measurement, TNT marks, Thermonuclear, the
+  ticks it stood still for a circle or a blast (`hold ticks`) and the restart step; the log has `[SpotFarm] SLAYER …` lines for quests, bosses, costs, commands and menu steps.
 - **Uncertain until la's test**: the `/call` answers (Abiphone vs. `/call` texts, refusal texts: a missing answer
   falls back by timeout), whether opening Maddox's menu after `Boss slain!` claims the XP with `SLAYER QUEST
   COMPLETE!`, the slots, titles and lore of the three menus (only `Slayer` is verified), the owner stand's height
@@ -330,4 +334,11 @@ The bot must not cost noticeable FPS or cause periodic frame-time spikes (AGENTS
   - On `main` with the Nebula UI and the backend tracker lifetimes (`farm-nebula-1`, 300 s): 87 kills (1044/h), the
     first after 12 s, kill time p50 2.0 s, no failsafe stop, tick p99 5.3 ms; the only tick over 50 ms is the first
     (61.6 ms).
+  - Revenant slayer: `XCLIPSEN_SIM_WORLD=hub XCLIPSEN_SIM_MODE=spotfarm XCLIPSEN_SIM_AUTOSTEP=true
+    XCLIPSEN_SIM_SLAYER=<tier> XCLIPSEN_SIM_SETTINGS=<file> scripts/sim-autotest.sh 300` (the sim's slayer settings in
+    [simulation.md](simulation.md#revenant-slayer)). Results 2026-12-11 (300 s each): T5 with every fix: 3 quests, 2
+    bosses and 1 miniboss killed, TNT circles hit 9 of 53, Thermonuclear 0 of 7, no hit on another player's mob; T3
+    with Auto-Slayer and minis: 10 quests, 9 of 9 bosses, 9 minis, 200,000 coins booked as spent, no hit on another
+    player's mob; T1 through Maddox: 9 quests, 8 boss kills. No failed quest, wrong menu click or fall; client tick p99
+    about 11 ms. The runs and the fixes they led to: [spot-farming-one-hit.md](spot-farming-one-hit.md) part 3.
 - In game: la tests everything after the automated tests, from the `privat` channel.

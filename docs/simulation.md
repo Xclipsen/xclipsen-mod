@@ -125,9 +125,65 @@ Bits: 0
 www.hypixel.net
 ```
 
+During a slayer quest the board adds `Slayer Quest`, the boss line and the progress before the last line
+([Revenant slayer](#revenant-slayer)); a quest's cost leaves the purse without a `(+N)`.
+
 The purse starts at 1,250,000 coins and grows by 20 per Crypt Ghoul and 150 per Golden Ghoul killed by a player
 (`cryptGhoulCoins`, `goldenGhoulCoins`); `(+N)` shows the gain for 3 seconds. Date and clock follow Hypixel's real-time
 SkyBlock calendar; the area line is Graveyard, Mountain, Village or Wilderness by position.
+
+## Revenant slayer
+
+`SlayerSimulation` (hub world) plays Hypixel's side of the Spot Farming slayer (`docs/spot-farming.md`, "Revenant
+slayer"), with the texts the mod expects. What the research could not verify is simulated the way the mod handles it
+and listed below.
+
+- **Maddox**: `/call maddox` and `/call slayer` ring twice and answer `✆ Hey what do you need? [OPEN MENU]`; the link's
+  click event runs `/cb <uuid>` (valid 30 s, once). It opens `Slayer` (4 rows: Revenant Horror at slot 10 with "Click to
+  view boss!", the other bosses, Auto-Slayer at 28, Close at 31), then `Revenant Horror` (6 rows: `Revenant Horror I`
+  to `V` at 11–15 with "Cost to start: N coins" and "Click to slay!", or "Requires Combat Level N!" above
+  `slayerMaxTier`), then `Confirm` (3 rows: Confirm at 11 with "Click to start quest!", Cancel at 15). The menus are
+  buttons: a click moves nothing. Confirm takes the cost from the purse (2k/7.5k/20k/50k/100k) and sends `SLAYER QUEST
+  STARTED!` and `» Slay N Combat XP worth of Zombies.`. A slain boss's XP is claimed when the link opens the menu
+  (`SLAYER QUEST COMPLETE!`). Clicks on anything else (Auto-Slayer, Cancel, a locked tier) are counted as wrong clicks.
+- **Quest**: credited ghoul kills fill the Combat XP (`slayerKills` kills per quest); the sidebar shows `Slayer Quest`,
+  `Revenant Horror <numeral>` and `(x/y) Combat XP`, then `Slay the boss!` and `Boss slain!`. A full bar spawns the
+  boss beside the player with `SLAYER BOSS! The Revenant Horror spawned!`: a zombie in diamond armour with three marker
+  stands (`[Lv217] ☠ Revenant Horror IV 1.5M/1.5M❤` with the health scaled from its real health, an `MM:SS` timer,
+  `<name>'s SLAYER BOSS`), `slayerBossHits` full sword hits per tier. It chases the player; when its timer
+  (`slayerBossTime`) runs out the quest fails (`SLAYER QUEST FAILED!`). The kill sends `NICE! SLAYER BOSS SLAIN!` and
+  `» Talk to Maddox to claim your Zombie Slayer XP!`; with `slayerAuto` instead `SLAYER QUEST COMPLETE!` and, 2 s
+  later, `Took N coins from your bank for auto-slayer...` and the next quest.
+- **Minibosses** (tier 3–5): each credited kill spawns one with `slayerMiniChance` beside the player (Revenant
+  Sycophant; Revenant Champion or Deformed Revenant; Atoned Champion or Atoned Revenant) with `SLAYER MINIBOSS! The
+  <name> spawned!`; 4 hits, worth 3 kills of XP, gone after 2 minutes.
+- **Another player's quest** (`slayerForeign`): once the player is near the crypt spots during a quest, a boss owned
+  by `SimRival` and a miniboss without a chat line stand still at crypt spots 6–20 blocks away. A player's hit on them
+  does nothing and is logged as `FOREIGN HIT` and counted. Vanilla's sword sweep (the farm sword is an iron sword;
+  Hypixel has no sweep) never hurts a slayer mob and is counted apart (`sweep hits ignored`).
+- **Tier 5**: every `slayerTntInterval` ticks the floor under the player turns into a circle of terracotta (red centre,
+  white, light gray edge; radius `slayerTntRadius`; only full blocks under open air are replaced), which "explodes"
+  after `slayerTntFuse` ticks: a hit when the player still stands on its blocks; the floor comes back. Every `slayerBoomInterval` ticks the boss stops with a `Boom!` stand
+  3 blocks above it and "explodes" after 5 s: a hit within 7 blocks. Hits are counted, they do no damage.
+- `/hlt slayer status` prints the quest and the counters, `/hlt slayer boss` spawns the running quest's boss now.
+- `slayerMaddoxName` off leaves `/call maddox` unanswered (the mod then falls back to `/call slayer`).
+
+Log lines (`[SlayerSim]`): `CALL`, `MENU <title> opened`, `QUEST tier <n> started|FAILED`, `CLAIM`, `BOSS`, `BOSS KILL`,
+`MINI`, `MINI KILL`, `FOREIGN`, `FOREIGN HIT`, `TNT circle`, `TNT HIT|missed`, `BOOM armed`, `BOOM HIT|missed`,
+`UNEXPECTED click`. Run it with `XCLIPSEN_SIM_SLAYER=<tier>` on the `spotfarm` scenario (the slayer settings switch on
+for that run; the sim's slayer settings come from `XCLIPSEN_SIM_SETTINGS`); the summary adds `RUN slayer sim: ...`
+(the counters) and `RUN slayer bot: ...` (`/xclipsen dev spotfarm slayer status`).
+
+```
+XCLIPSEN_SIM_WORLD=hub XCLIPSEN_SIM_MODE=spotfarm XCLIPSEN_SIM_AUTOSTEP=true XCLIPSEN_SIM_SLAYER=5 \
+  XCLIPSEN_SIM_SETTINGS=slayer.json scripts/sim-autotest.sh 300
+```
+
+Not covered: the real Hypixel texts and menus where the research is uncertain (the `/call` answers and refusals, the
+claim, the menu slots and lore, the T5 sidebar line), the TNT's real fuse, radius and blocks (slabs and stairs), Slam
+Dunk and the bosses' other attacks and damage, the T5 regeneration and heal ticks, a miniboss's real owner (the sim's
+own minibosses always come with their chat line), other players hitting the player's boss, Abiphone or Cookie Buff
+being missing, and real latency for the menu clicks.
 
 ## Kits
 
@@ -197,4 +253,5 @@ landing, and its target list is the floors of the named points.
 - The terrain comes from la's Bobby cache: no NPCs, holograms or other players, and chunks la never loaded are void.
 - Crypt Ghoul and Golden Ghoul numbers (cap, respawn, coins) are estimates, not measurements; the nametag icons Hypixel
   puts in its font are not reproduced (`mobTypeIcon` only marks the slot).
-- No other players fight the ghouls yet (a simulated second player is an open point).
+- No other players fight the ghouls yet (a simulated second player is an open point). The other player's slayer boss
+  and miniboss only stand there.

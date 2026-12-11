@@ -124,8 +124,9 @@ breaks and the area.
 - Lifecycle: a "boss alive or menu open" gate for breaks, wind-down, kill limit, max runtime and the crowd hop
   (decision 35); quest state survives lobby hops; reset of all new state (one-hit windows, pending hits, patrol memory,
   path-time cache, quest state, weapon measurement, restart phase) on start, stop, world change, warp and hop.
-- Settings in the Spot Farming module, new tab "Slayer" in `settings/SkyBlockSettings.kt`: Revenant on/off, tier for a
-  fresh quest, miniboss weapon slot, minimum purse; "Patrol When Idle" replaces "Look Around". Shared settings in
+- Settings in the Spot Farming module, new tab "Slayer" in `settings/SkyBlockSettings.kt` (built at the end of the
+  Combat tab instead: a fifth tab cut the tab labels short at GUI scale 2): Revenant on/off, tier for a fresh quest,
+  miniboss weapon slot, minimum purse; "Patrol When Idle" replaces "Look Around". Shared settings in
   `BridgeConfig` with default, `copy()`, normalization, working copy, settings declaration and searchable descriptions
   together.
 - `/xclipsen dev spotfarm status` gains one-hit state, chain and patrol; `/xclipsen dev spotfarm slayer status` shows
@@ -160,7 +161,7 @@ performance), `docs/bot-safety.md` (screen exemption), `docs/travel-planner.md` 
   minibosses and T5 TNT; a fake Maddox menu. `BenchWalkReplay` gets a follow-profile entry with walls and drops, or the
   sim covers it (say which).
 - Galatea Hideonleaf comparison right after part 1 (decision 25).
-- Headless screenshots for the Slayer tab and the renamed setting.
+- Headless screenshots for the slayer settings and the renamed setting.
 - In game: la tests every part from the `privat` channel (every `./gradlew jar` uploads there).
 
 ## Order
@@ -303,11 +304,71 @@ What the sims changed on the way:
 - A one-hit fight that took a hand-over at 0.37 b/t next to a drop fell 4 blocks: a settling run whose coast would
   leave the ground sneaks at the edge (`SETTLE sneaking at an edge`, 12 and 14 times in the last runs).
 
-Open: two runs (`after4-*`, before the fixes above, on the same travel code) fell 4.8 and 6.6 blocks walking down from
-the ledge at Crypt Ghoul `crypt-t1` (y 53): the route chains a 2- or 3-block drop onto a 1-block ledge and another
-3-block drop below it, the follow walk's descent guard predicted a landing on the ledge and did not brake, and the run
-overshot it. Four baseline and later runs walked down from there without falling; the guard's flight model (take-off
-and landing with the player's 0.6-block box, air control while forward stays down) needs a look in the travel layer.
-The simulated second player who fights mobs (contest) was not built: the sim has no fake connection for another
+Fixed before part 3 (step 0, commit `e536de1`): two runs (`after4-*`) fell 4.8 and 6.6 blocks walking down from the
+ledge at Crypt Ghoul `crypt-t1` (y 53). The follow plan dropped 2–3 blocks onto a one-wide post and on below it; at
+Speed 400 even a walking start from the edge flies about two blocks while it falls two, so the run passed the post.
+The follow planner now offers a walk drop only when every column its flight can reach (two cells on, beside a
+diagonal) catches it within 3 blocks of the take-off's feet (slabs count) or a wall stops it, and a nearly standing run
+whose sprinting start would fly over a landing starts walking (or holds and replans). The careful profile is
+unchanged (golden test). Sim results: the new ledge legs 8–13 (three runs each, walking, Autostep on) went from 6
+falls to 18 of 18 arrived, 745 ticks, no fall, no stall; the 14 Hub travel trips (`hub-travel-fix`) all arrive with no
+fall (7 walk stalls, most on leg 14 from the south edge up to the mountain top, 951 ticks; no baseline to compare);
+the farm run `hub-farm-fix` (300 s, Autostep): 100 kills (1200/h), the first after 4 s, no fall, 3 unplanned drops,
+nothing off the path, tick p50 2.8 ms, p99 8.0 ms.
+
+Open: the simulated second player who fights mobs (contest) was not built: the sim has no fake connection for another
 player. Everything in game on Hypixel (real latency, real Cleave, ghouls that walk, the hit window at real frame rates),
 which la tests from the `privat` channel.
+
+### Part 3: Revenant slayer (2026-12-11)
+
+- **Done (G, decisions 26–35, 38):** as described in [spot-farming.md](spot-farming.md#revenant-slayer-decisions-2635-38).
+  Shared pieces in `slayer/`: `SlayerTexts` (sidebar and chat parsers, owner tag, Revenant names, Maddox texts),
+  `SlayerQuestTracker` (one quest state for every slayer type, one end per quest), `OwnBossMemory` and
+  `SlayerOwnerTag` (also `BlazeSlayerFeature` now, decision 38), `RevenantAttribution` and `RevenantTracker` (own scan,
+  boss and miniboss ownership, TNT marks from client block changes, `Boom!`), `MaddoxFlow` (the restart as a pure state
+  machine). In `spotfarm/`: `SpotFarmSlayer` (synthetic rules through the scanner's new override, the restart's
+  commands, link and clicks, costs, status), `SpotFarmSlayerFight` (boss weapon window, TNT and Thermonuclear escape,
+  the decision-35 gate). `automation/MenuClicks` is the click helper the Experimentation Table now shares.
+  `BotScreenPolicy.stopCause` takes `expectedMenu`. The profit HUD shows a Costs row.
+- **Diagnostics:** `/xclipsen dev spotfarm slayer status`; `[SpotFarm] SLAYER …` log lines.
+- **Tests:** `SlayerTextsTest`, `RevenantAttributionTest` (with the boss memory), `SlayerQuestStateTest`,
+  `MaddoxFlowTest`, `ThermonuclearBlastTest`, `SpotFarmSlayerFightTest` (weapon window, TNT and flee geometry, the
+  circle ahead, gate, multi-hit slayer rules, watched slots), new cases in `BotScreenPolicyTest`, `SpotFarmConfigTest`,
+  `SpotFarmSettingsTest`, `TravelTripTest` and `ProfitTallyTest`. All 1161 unit tests green.
+- **Simulation** (`SlayerSimulation`, [simulation.md](simulation.md#revenant-slayer); hub, Autostep, 300 s each):
+
+  | Run | Setup | Quests | Bosses killed | Minis killed | TNT hits | Thermonuclear hits | Other player's mobs hit |
+  |---|---|---|---|---|---|---|---|
+  | `slayer-t1` | T1, Maddox | 9 | 8 of 9 | – | – | – | 3 (sweeps, see below) |
+  | `slayer-t5` | T5, Maddox (`/call maddox` unanswered) | 3 | 2 of 3 | 1 of 1 | 45 of 64 | 2 of 9 | 0 |
+  | `slayer-t5b` | same, after the first fixes | 4 | 3 of 3 | 2 of 3 | 34 of 65 | 0 of 9 | 29 |
+  | `slayer-t5c` | same, after the second fixes | 3 | 2 of 3 | 1 of 1 | 9 of 53 | 0 of 7 | 0 |
+  | `slayer-t3b` | T3, Auto-Slayer, minis 50 % | 10 | 9 of 9 | 9 of 10 | – | – | 0 |
+
+  In every run: 0 failed quests, 0 wrong menu clicks, 0 falls, client tick p99 10.0–11.2 ms. The `/call slayer`
+  fallback took over when `/call maddox` stayed unanswered and was remembered. The costs booked equal the coins the sim
+  took (`slayer-t3b`: 10 × 20,000, 9 of them Auto-Slayer bank payments). Found and fixed on the way:
+  - The other player's mobs took hits in `slayer-t1`: vanilla's sweep of the iron farm sword (Hypixel has none). The
+    sim now ignores sweeps on slayer mobs and counts them apart (`sweep hits ignored`).
+  - TNT: the escape looked only 3.2 blocks for a clear point, too short from the centre of a radius-3 circle under the
+    feet (now 6.4). After the escape the approach walked straight back onto the circle (the boss stood on it): clear
+    of it, the spacing takes no step onto it and the approach waits at its edge. A circle counts up to two blocks
+    below the feet.
+  - Thermonuclear: where no key led away (crypt walls) the approach walked back toward the boss; a blocked flight now
+    walks to a standable cell 10.5 blocks away and waits there. The blast stayed pending 6.5 s after its stand was
+    last seen; now 6.5 s from its first sighting.
+  - A foreign miniboss spawned 12 blocks away in the same second as the own one: one `SLAYER MINIBOSS!` line claimed
+    both (29 hits). A line now claims one mini, the nearest.
+  - The restart at the run's start interrupts the trip to the spot and went on in SEARCH (a ghoul 100 blocks away
+    chased for 72 s); it now goes on with the trip.
+  - Travel: a walking guide to a wide goal (the spot, radius 25) was dropped and planned again every tick, because its
+    end lay more than 4 blocks from the goal; the trip gave up after 15 s. It is now kept while its goal stays.
+  - The remaining TNT hits: where Thermonuclear wins (no escape into the blast) and outside the crypt where every step
+    off the circle was refused as unsafe. The real circle comes every second, the sim's every 3 s.
+- **Screenshots:** `config-spotfarm` with the slayer on. A fifth tab "Slayer" cut "Farming" and "Behaviour" short at
+  GUI scale 2, so the four slayer options close the Combat tab instead.
+- **Not covered by the sim:** the real texts, menus and timings where the research is uncertain (listed in
+  [spot-farming.md](spot-farming.md#revenant-slayer-decisions-2635-38)), Slam Dunk and the bosses' damage, the TNT's
+  real fuse, radius and blocks, the real owner of a miniboss, other players hitting the own boss.
+
