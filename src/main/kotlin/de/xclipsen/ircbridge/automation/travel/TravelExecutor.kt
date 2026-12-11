@@ -267,6 +267,8 @@ internal class TravelExecutor(private val host: Host, private val sink: Automati
 	private var followTeleportAfter = false
 	/** The running walk started as a follow walk (it stays one after handing its end to the careful rules). */
 	private var walkFollowed = false
+	/** The legs of a follow walk that handed its end to the careful rules: the descent guard keeps watching them. */
+	private var followTail: FollowWalk? = null
 	/** The follow walk's corridor (also after its careful end), for the unplanned-drop trace; null for a careful walk. */
 	private var followCorridor: LongOpenHashSet? = null
 	private val followPoint = DoubleArray(2)
@@ -906,6 +908,15 @@ internal class TravelExecutor(private val host: Host, private val sink: Automati
 		MovementInput.sneak = walkEndSneak
 		val turnLimit = if (velocity > 0.5) 30.0f else 50.0f
 		MovementInput.forward = yawError < turnLimit && !braking
+		// The careful end of a follow walk starts at the follow walk's speed: its descents stay guarded.
+		val tail = followTail
+		if (tail != null && MovementInput.forward && player.onGround() && velocity >= FOLLOW_DESCENT_CREEP) {
+			val push = WalkModel.acceleration(PlayerMotion.baseMovementSpeed(player), sprint || player.isSprinting)
+			if (!followFlightSafe(tail, player, followProgress(tail, player.x, player.z), velocity, push)) {
+				MovementInput.forward = false
+				log { "WALK descent brake in the careful end at ${AutomationDebug.xyz(player.x, player.y, player.z)} v=${AutomationDebug.d2(velocity)}" }
+			}
+		}
 		MovementInput.sprint = MovementInput.forward && sprint && decision != WalkModel.STEP_ON
 		walkPressWalked = MovementInput.forward && !MovementInput.sprint && !player.isSprinting && !doubleTap
 		// In water the jump key swims up and, against a bank, lifts the body out: it stays down for as long as the next
@@ -940,6 +951,7 @@ internal class TravelExecutor(private val host: Host, private val sink: Automati
 		followYaw = Float.NaN
 		followTeleportAfter = teleportAfter
 		walkFollowed = legs != null
+		followTail = null
 		followCorridor = legs?.corridor
 		followCellY = DoubleArray(0)
 		if (legs == null) return
@@ -967,11 +979,7 @@ internal class TravelExecutor(private val host: Host, private val sink: Automati
 		val motion = player.deltaMovement
 		val velocity = motion.horizontalDistance()
 		val previousLeg = followLeg
-		while (followLeg < legs.size - 2) {
-			val t = legParameter(legs, followLeg, x, z)
-			if (t >= 1.0 || segmentDistance(legs, followLeg + 1, x, z) < segmentDistance(legs, followLeg, x, z)) followLeg++ else break
-		}
-		val progress = legs.arc[followLeg] + legParameter(legs, followLeg, x, z).coerceIn(0.0, 1.0) * legLength(legs, followLeg)
+		val progress = followProgress(legs, x, z)
 		if (followLeg != previousLeg) {
 			log { "WALK leg ${followLeg + 1}/${legs.size - 1} at ${AutomationDebug.xyz(x, player.y, z)} v=${AutomationDebug.d2(velocity)}" }
 		}
@@ -987,6 +995,7 @@ internal class TravelExecutor(private val host: Host, private val sink: Automati
 			while (walkIndex < walkCells.size - 1 && followCellArc[walkIndex] < progress) walkIndex++
 			log { "WALK careful end from cell ${walkIndex + 1}/${walkCells.size} at ${AutomationDebug.xyz(x, player.y, z)} v=${AutomationDebug.d2(velocity)}" }
 			follow = null
+			followTail = legs
 			walkBestDistance = Double.MAX_VALUE
 			walkStallTicks = 0
 			walkAimYaw = Float.NaN
@@ -1114,6 +1123,15 @@ internal class TravelExecutor(private val host: Host, private val sink: Automati
 			followCellArc, followCellY, followStartY, max(0, walkIndex - 1), legs.length, progress,
 			player.y, player.deltaMovement.y, velocity, player.onGround(), player.fallDistance.toDouble(), push,
 		)
+
+	/** The feet's position along [legs] (arc length), advancing [followLeg] to the leg they are on. */
+	private fun followProgress(legs: FollowWalk, x: Double, z: Double): Double {
+		while (followLeg < legs.size - 2) {
+			val t = legParameter(legs, followLeg, x, z)
+			if (t >= 1.0 || segmentDistance(legs, followLeg + 1, x, z) < segmentDistance(legs, followLeg, x, z)) followLeg++ else break
+		}
+		return legs.arc[followLeg] + legParameter(legs, followLeg, x, z).coerceIn(0.0, 1.0) * legLength(legs, followLeg)
+	}
 
 	private fun legLength(legs: FollowWalk, leg: Int): Double = legs.arc[leg + 1] - legs.arc[leg]
 

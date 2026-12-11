@@ -319,8 +319,9 @@ internal object WalkModel {
 	 * speed per tick, in the air [AIR_DRAG] while gravity pulls the feet down; a tick keeps the drag of where it started
 	 * (the tick that walks off an edge, the ground's). The ground at an arc is the feet height [cellY] of the walk cell
 	 * whose stretch of the legs holds it (from [cellArc], the cells' positions along the legs; before the first cell's,
-	 * [startY]); the scan starts at cell [from]. Followed until the run stands (a standing run flies off nothing), the
-	 * legs' end [length], or [FLIGHT_TICKS] ticks. Pure.
+	 * [startY]); the scan starts at cell [from]. Followed until the run stands (a standing run flies off nothing), reaches
+	 * the legs' end [length] on the ground, or [FLIGHT_TICKS] ticks; a flight still in the air half a block past the end
+	 * would land on ground no plan checked. Pure.
 	 */
 	fun descentSafe(
 		cellArc: DoubleArray, cellY: DoubleArray, startY: Double, from: Int, length: Double, progress: Double,
@@ -339,7 +340,8 @@ internal object WalkModel {
 			if (onGround && move < FLIGHT_STOP) return true
 			val drag = if (onGround) GROUND_DRAG else AIR_DRAG
 			arc += move
-			if (arc >= length || cellArc.isEmpty()) return true
+			if (cellArc.isEmpty() || (onGround && arc >= length)) return true
+			if (arc > length + END_MARGIN) return false
 			while (index < cellArc.size - 1 && arc > (cellArc[index] + cellArc[index + 1]) * 0.5) index++
 			val ground = if (index == 0 && arc < cellArc[0] - 0.5) startY else cellY[index]
 			if (onGround) {
@@ -377,6 +379,9 @@ internal object WalkModel {
 	/** Descent guard: a planned drop of up to 3 blocks lands without damage; a flight may match it this closely. */
 	const val PLANNED_FALL_MAX = 3.0
 	private const val PLANNED_FALL_TOLERANCE = 0.1
+
+	/** Descent guard: a flight may land this far past the end of the legs (the last cell's half). */
+	private const val END_MARGIN = 0.5
 
 	/** Descent guard: ticks of a run (and its flights) followed ahead. */
 	private const val FLIGHT_TICKS = 40

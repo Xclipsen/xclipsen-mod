@@ -229,6 +229,13 @@ class FollowWalkTest {
 	}
 
 	@Test
+	fun descentGuardKeepsFlightsWithinTheWalk() {
+		val endDrop = doubleArrayOf(100.0, 100.0, 100.0, 100.0, 98.0, 98.0)
+		assertFalse(descent(endDrop, 100.0, 3.0, 100.0, 1.0, 0.5), "a fast flight off the drop lands past the walk's end")
+		assertTrue(descent(endDrop, 100.0, 4.4, 100.0, 0.0, 0.5), "a press from standing at its edge lands in the walk's last cell")
+	}
+
+	@Test
 	fun descentGuardTakesAPlannedDropOfThreeBlocks() {
 		val drop = doubleArrayOf(100.0, 100.0, 100.0, 97.0, 97.0, 97.0, 97.0, 97.0)
 		assertTrue(descent(drop, 100.0, 3.3, 100.0, 0.0, 0.5))
