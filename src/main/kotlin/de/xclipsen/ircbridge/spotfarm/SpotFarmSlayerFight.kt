@@ -141,9 +141,13 @@ internal object SpotFarmSlayerDodge {
 
 	/**
 	 * Keys that carry the player at ([x], [z]) facing [yawDegrees] off the marked columns: the direction whose first
-	 * clear point lies closest, among those [safe] allows. Null when the player stands clear or no safe way leads off.
+	 * clear point lies closest, among those [safe] allows and whose clear point is not [forbidden] (a pending
+	 * Thermonuclear blast). Null when the player stands clear or no safe way leads off.
 	 */
-	fun escape(x: Double, z: Double, yawDegrees: Float, marked: (Int, Int) -> Boolean, safe: (Int) -> Boolean): Int? {
+	fun escape(
+		x: Double, z: Double, yawDegrees: Float, marked: (Int, Int) -> Boolean,
+		forbidden: (Double, Double) -> Boolean = { _, _ -> false }, safe: (Int) -> Boolean,
+	): Int? {
 		if (!onMarks(x, z, marked)) return null
 		val direction = DoubleArray(2)
 		var best: Int? = null
@@ -151,6 +155,7 @@ internal object SpotFarmSlayerDodge {
 		for (keys in DIRECTIONS) {
 			if (!SpotFarmSpacing.direction(keys, yawDegrees, direction)) continue
 			val clearAt = ESCAPE_DISTANCES.firstOrNull { !onMarks(x + direction[0] * it, z + direction[1] * it, marked) } ?: continue
+			if (forbidden(x + direction[0] * clearAt, z + direction[1] * clearAt)) continue
 			if (clearAt < bestDistance && safe(keys)) {
 				bestDistance = clearAt
 				best = keys
@@ -221,6 +226,36 @@ internal object SpotFarmSlayerDodge {
 		return best
 	}
 
+	/**
+	 * Whether the player at ([x], [z]), clear of the marked columns, would step onto them within [length] blocks along
+	 * the unit direction ([dx], [dz]): the spacing and the approach stop short of a TNT circle instead of walking in.
+	 */
+	fun stepsOnto(x: Double, z: Double, dx: Double, dz: Double, length: Double, marked: (Int, Int) -> Boolean): Boolean {
+		if (onMarks(x, z, marked)) return false
+		var along = STEP_SAMPLE
+		while (along < length + STEP_SAMPLE) {
+			val at = kotlin.math.min(along, length)
+			if (onMarks(x + dx * at, z + dz * at, marked)) return true
+			along += STEP_SAMPLE
+		}
+		return false
+	}
+
+	/**
+	 * Whether the way from the player at ([x], [z]) to a target at ([targetX], [targetZ]) crosses marked columns
+	 * within [AHEAD] blocks: the approach waits at the circle's edge (the boss comes, the TNT goes off).
+	 */
+	fun marksAhead(x: Double, z: Double, targetX: Double, targetZ: Double, marked: (Int, Int) -> Boolean): Boolean {
+		val dx = targetX - x
+		val dz = targetZ - z
+		val distance = sqrt(dx * dx + dz * dz)
+		if (distance < 1.0E-3) return false
+		return stepsOnto(x, z, dx / distance, dz / distance, kotlin.math.min(AHEAD, distance), marked)
+	}
+
+	/** How far ahead the approach looks for the circle's blocks. */
+	const val AHEAD = 2.5
+	private const val STEP_SAMPLE = 0.5
 	private val CORNERS = doubleArrayOf(-HALF_WIDTH, HALF_WIDTH)
 	/** A flight direction must lead at least this much away (cos of about 72 degrees). */
 	private const val MIN_AWAY_DOT = 0.3

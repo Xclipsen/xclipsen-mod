@@ -753,13 +753,18 @@ object SpotFarmBot {
 		val range = SpotFarmOptions.effectiveRange(config.spotFarmAttackRange, weapon.mode)
 		val distance = eyeDistance(player, entity)
 		val dodge = slayerDodge(current, player, now)
-		if (slayerFleeRoute(current, player, dodge, now)) return
+		if (slayerFleeRoute(current, player, entity, dodge, now)) return
 		if (distance > range + if (state == State.ATTACK) RANGE_HYSTERESIS else 0.0) {
 			if (dodge != null) {
 				// The T5 boss's TNT circle or Thermonuclear: the dodge first, the approach after it.
 				if (travel.active) travel.handOver("slayer dodge")
 				travel.chase(dodge)
 				aimAt(player, entity)
+				return
+			}
+			if (slayer.isSlayerRule(current.rule) && slayer.marksAhead(player, entity)) {
+				// The TNT circle lies on the way: wait at its edge (the boss comes, the TNT goes off), no walk across.
+				slayerHold(player, entity, "slayer: TNT circle ahead")
 				return
 			}
 			if (!oneHit.isOneHit(current.rule.id)) gateTicks[GATE_OUT_OF_RANGE]++
@@ -909,6 +914,8 @@ object SpotFarmBot {
 		val lookahead = if (sneak) SpotFarmSpacing.MIN_LOOKAHEAD else speed * WalkModel.COAST_FACTOR + SPACING_STEP_MARGIN
 		val farmArea = area
 		val margin = if (wide) SpotFarmSlayer.CHASE_LIMIT else SPACING_AREA_MARGIN
+		// Next to the T5 boss: no step onto its TNT circle (the dodge carries the player off it).
+		if (wide && slayer.stepsOntoMarks(player, spacingDirection[0], spacingDirection[1], lookahead)) return false
 		return SpotFarmSpacing.safeStep(
 			view, player.x, player.y, player.z, spacingDirection[0], spacingDirection[1], lookahead, mayRise = !sneak && stepsUp(player),
 			inArea = { x, y, z -> farmArea?.contains(x, y, z, margin) == true },
@@ -949,25 +956,47 @@ object SpotFarmBot {
 	 * teleports to a standable cell past the blast radius ([SpotFarmSlayer.fleePoint]), kept until the blast is over;
 	 * the travel layer owns the camera meanwhile. True while it runs.
 	 */
-	private fun slayerFleeRoute(current: Target, player: LocalPlayer, dodge: SpotFarmMovement.ChaseKeys?, now: Long): Boolean {
-		val goal = fleeGoal
-		if (goal == null && (dodge != null || !slayer.isSlayerRule(current.rule) || !slayer.fleeing(player, now))) return false
-		if (goal != null && !slayer.blastPending(now)) {
+	private fun slayerFleeRoute(current: Target, player: LocalPlayer, entity: LivingEntity, dodge: SpotFarmMovement.ChaseKeys?, now: Long): Boolean {
+		if (!slayer.isSlayerRule(current.rule) || !slayer.blastPending(now)) {
 			fleeGoal = null
 			return false
 		}
+		val goal = fleeGoal
+		if (!slayer.fleeing(player, now)) {
+			// Out of the blast: a walked flight goes on to its cell, then the bot waits there until the blast is over (no
+			// approach back in); a TNT circle under the feet is still dodged, never back into the blast.
+			if (goal != null && travel.active && dodge == null) return walkFlee(player, goal)
+			fleeGoal = null
+			if (dodge != null) return false
+			slayerHold(player, entity, "slayer: waiting out the Thermonuclear blast")
+			return true
+		}
+		if (goal == null && dodge != null) return false
 		val cell = goal ?: run {
 			val view = spacingView(HotbarSwapGuard.currentTick())
 			slayer.fleePoint(player, now) { x, y, z -> TravelRays.isStandable(view, x, y, z, NoGoColumns.NONE) }?.also {
 				LOGGER.info("[SpotFarm] SLAYER fleeing the Thermonuclear blast to {} (no key leads away)", xyz(it[0] + 0.5, it[1].toDouble(), it[2] + 0.5))
 			}
 		} ?: return false
+		return walkFlee(player, cell)
+	}
+
+	/** The walked flight's trip to [cell] (feet); false when it cannot run. */
+	private fun walkFlee(player: LocalPlayer, cell: IntArray): Boolean {
 		if (!travel.goTo(player, cell[0] + 0.5, cell[1].toDouble(), cell[2] + 0.5, FLEE_ARRIVAL, false, "slayer flee")) {
 			fleeGoal = null
 			return false
 		}
 		fleeGoal = cell
 		return true
+	}
+
+	/** Stands still with the camera on [entity], the weapon ready: a T5 boss's TNT circle or blast is waited out. */
+	private fun slayerHold(player: LocalPlayer, entity: LivingEntity, reason: String) {
+		if (travel.active) travel.handOver(reason)
+		travel.releaseChase()
+		aimAt(player, entity)
+		slayer.onHold()
 	}
 
 	/** A view of the shared world snapshot for the fight's step checks, renewed every scan interval. */

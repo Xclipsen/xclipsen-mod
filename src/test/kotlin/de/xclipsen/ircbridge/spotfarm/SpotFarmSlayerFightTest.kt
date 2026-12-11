@@ -120,6 +120,35 @@ class SpotFarmSlayerFightTest {
 	}
 
 	@Test
+	fun `the escape never leads into a pending blast`() {
+		// Marks on column (0, 0) only: every direction clears it, but nothing west of x = 0.5 may be reached.
+		val marked = marks(0 to 0)
+		val keys = assertNotNull(SpotFarmSlayerDodge.escape(0.5, 0.5, 0f, marked, { x, _ -> x < 0.5 }) { true })
+		assertTrue(dir(keys)[0] >= 0.0)
+		assertNull(SpotFarmSlayerDodge.escape(0.5, 0.5, 0f, marked, { _, _ -> true }) { true })
+	}
+
+	@Test
+	fun `a step from clear ground onto the circle is seen, a step off it is not`() {
+		// The circle covers x >= 2; the player stands clear at x = 0.5.
+		val marked: (Int, Int) -> Boolean = { x, _ -> x >= 2 }
+		assertTrue(SpotFarmSlayerDodge.stepsOnto(0.5, 0.5, 1.0, 0.0, 1.5, marked))
+		assertFalse(SpotFarmSlayerDodge.stepsOnto(0.5, 0.5, 1.0, 0.0, 0.8, marked))
+		assertFalse(SpotFarmSlayerDodge.stepsOnto(0.5, 0.5, -1.0, 0.0, 3.0, marked))
+		// Already on it: the escape's business, never blocked here.
+		assertFalse(SpotFarmSlayerDodge.stepsOnto(2.5, 0.5, 1.0, 0.0, 3.0, marked))
+	}
+
+	@Test
+	fun `the approach waits at the circle's edge, not for a circle far down the way`() {
+		val marked: (Int, Int) -> Boolean = { x, _ -> x in 2..4 }
+		assertTrue(SpotFarmSlayerDodge.marksAhead(0.5, 0.5, 8.5, 0.5, marked))
+		assertFalse(SpotFarmSlayerDodge.marksAhead(-3.5, 0.5, 8.5, 0.5, marked))
+		assertFalse(SpotFarmSlayerDodge.marksAhead(0.5, 0.5, -8.5, 0.5, marked))
+		assertFalse(SpotFarmSlayerDodge.marksAhead(0.5, 0.5, 0.5, 0.5, marked))
+	}
+
+	@Test
 	fun `the box corners count, not only the feet column`() {
 		assertTrue(SpotFarmSlayerDodge.onMarks(0.9, 0.5, marks(1 to 0)))
 		assertFalse(SpotFarmSlayerDodge.onMarks(0.5, 0.5, marks(1 to 0)))

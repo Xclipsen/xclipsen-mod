@@ -69,6 +69,9 @@ internal class SpotFarmSlayer {
 		private set
 	var miniKills = 0
 		private set
+	/** Ticks the bot stood still to wait out a TNT circle in its way or a Thermonuclear blast ([onHold]). */
+	var holdTicks = 0
+		private set
 	private var seenStarts = 0
 	private var seenCompletes = 0
 	private var seenFailures = 0
@@ -108,6 +111,7 @@ internal class SpotFarmSlayer {
 		failStreak = 0
 		bossKills = 0
 		miniKills = 0
+		holdTicks = 0
 		lastAnnounced = ""
 		if (!config.spotFarmSlayerEnabled) {
 			enabled = false
@@ -227,6 +231,11 @@ internal class SpotFarmSlayer {
 		if (ruleId == MINI_RULE_ID) miniKills++
 	}
 
+	/** The bot stood still this tick to wait out a TNT circle in its way or a Thermonuclear blast. */
+	fun onHold() {
+		holdTicks++
+	}
+
 	/** A hit of ours landed on [id]: counts for the boss weapon measurement. */
 	fun onHitLanded(id: Int) {
 		if (id == ownBossId()) weapons.onHit()
@@ -242,12 +251,40 @@ internal class SpotFarmSlayer {
 	 */
 	fun dodgeKeys(player: LocalPlayer, nowMs: Long, safe: (Int) -> Boolean): Int? {
 		if (!enabled || tracker.attribution.last.ownBoss == null) return null
-		if (tracker.blastPending(nowMs)) {
+		val blast = tracker.blastPending(nowMs)
+		if (blast) {
 			SpotFarmSlayerDodge.flee(player.x, player.z, player.yRot, tracker.blastX, tracker.blastZ, SpotFarmSlayerDodge.FLEE_RADIUS, safe)?.let { return it }
 		}
 		if (RevenantTracker.TntMarks.size == 0) return null
+		val marked = marked(player)
+		// Off the circle, never into a pending blast: the lightning kills, the TNT takes a share of the health.
+		return SpotFarmSlayerDodge.escape(player.x, player.z, player.yRot, marked, { x, z -> blast && inBlast(x, z) }, safe)
+	}
+
+	/**
+	 * Whether a step of [length] blocks along the unit direction ([dx], [dz]) carries the player, clear of the T5 boss's
+	 * TNT circle, onto its blocks ([SpotFarmSlayerDodge.stepsOnto]).
+	 */
+	fun stepsOntoMarks(player: LocalPlayer, dx: Double, dz: Double, length: Double): Boolean {
+		if (!enabled || RevenantTracker.TntMarks.size == 0) return false
+		return SpotFarmSlayerDodge.stepsOnto(player.x, player.z, dx, dz, length, marked(player))
+	}
+
+	/** Whether the TNT circle's blocks lie on the way to [target] ([SpotFarmSlayerDodge.marksAhead]). */
+	fun marksAhead(player: LocalPlayer, target: LivingEntity): Boolean {
+		if (!enabled || RevenantTracker.TntMarks.size == 0) return false
+		return SpotFarmSlayerDodge.marksAhead(player.x, player.z, target.x, target.z, marked(player))
+	}
+
+	private fun marked(player: LocalPlayer): (Int, Int) -> Boolean {
 		val feetY = Mth.floor(player.y + 0.01)
-		return SpotFarmSlayerDodge.escape(player.x, player.z, player.yRot, { x, z -> RevenantTracker.TntMarks.marked(x, z, feetY) }, safe)
+		return { x, z -> RevenantTracker.TntMarks.marked(x, z, feetY) }
+	}
+
+	private fun inBlast(x: Double, z: Double): Boolean {
+		val dx = x - tracker.blastX
+		val dz = z - tracker.blastZ
+		return dx * dx + dz * dz < SpotFarmSlayerDodge.FLEE_RADIUS * SpotFarmSlayerDodge.FLEE_RADIUS
 	}
 
 	/**
@@ -261,10 +298,7 @@ internal class SpotFarmSlayer {
 
 	/** Whether the own T5 boss's Thermonuclear is pending and the player stands within its flight radius. */
 	fun fleeing(player: LocalPlayer, nowMs: Long): Boolean {
-		if (!enabled || !tracker.blastPending(nowMs)) return false
-		val dx = player.x - tracker.blastX
-		val dz = player.z - tracker.blastZ
-		return dx * dx + dz * dz < SpotFarmSlayerDodge.FLEE_RADIUS * SpotFarmSlayerDodge.FLEE_RADIUS
+		return enabled && tracker.blastPending(nowMs) && inBlast(player.x, player.z)
 	}
 
 	/** Whether the own T5 boss's Thermonuclear is pending (a walked flight runs until it is over). */
@@ -291,6 +325,7 @@ internal class SpotFarmSlayer {
 			append(", weapon=").append(weapons.statusText().replace(",", ";"))
 			append(", tnt marks=").append(RevenantTracker.TntMarks.size)
 			append(", thermonuclear=").append(if (tracker.blastPending(nowMs)) "pending" else "none")
+			append(", hold ticks=").append(holdTicks)
 			append(", restart=").append(flow.phase.name.lowercase(Locale.ROOT))
 			append(", restart step=").append(flow.detail.ifEmpty { "none" }.replace(",", ";"))
 			if (flow.problem.isNotEmpty()) append(", restart problem=").append(flow.problem.replace(",", ";"))

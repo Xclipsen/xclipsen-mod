@@ -31,7 +31,8 @@ internal class RevenantTracker {
 	/** Entities of the last scan by id (only the bosses and minis). */
 	private val entities = HashMap<Int, LivingEntity>()
 	private var lastScanTick = Long.MIN_VALUE / 2
-	/** When the last `Boom!` stand above the own boss was seen, and where the boss stood then. */
+	/** When the current `Boom!` stand above the own boss was first and last seen, and where the boss stood then. */
+	private var blastStartMs = 0L
 	var blastSeenMs = 0L
 		private set
 	var blastX = 0.0
@@ -46,8 +47,8 @@ internal class RevenantTracker {
 
 	fun entity(id: Int): LivingEntity? = entities[id]
 
-	/** Whether a Thermonuclear blast may still come down ([BLAST_MS] after its stand was last seen). */
-	fun blastPending(nowMs: Long): Boolean = blastSeenMs > 0L && nowMs - blastSeenMs <= BLAST_MS
+	/** Whether a Thermonuclear blast may still come down ([ThermonuclearBlast.pending]). */
+	fun blastPending(nowMs: Long): Boolean = ThermonuclearBlast.pending(blastStartMs, blastSeenMs, nowMs)
 
 	fun tick(level: ClientLevel, player: LocalPlayer, playerName: String, questActive: Boolean, tick: Long, nowMs: Long) {
 		if (tick - lastScanTick < SCAN_INTERVAL_TICKS) return
@@ -81,6 +82,7 @@ internal class RevenantTracker {
 			for (stand in stands) {
 				if (EspRule.cleanText(stand.customName?.string, 16) != BOOM_TEXT) continue
 				if (abs(stand.x - boss.x) <= BOOM_XZ && abs(stand.z - boss.z) <= BOOM_XZ && stand.y - boss.y in BOOM_BELOW..BOOM_ABOVE) {
+					if (ThermonuclearBlast.newStand(blastSeenMs, nowMs)) blastStartMs = nowMs
 					blastSeenMs = nowMs
 					blastX = boss.x
 					blastZ = boss.z
@@ -97,6 +99,7 @@ internal class RevenantTracker {
 		attribution.reset()
 		entities.clear()
 		lastScanTick = Long.MIN_VALUE / 2
+		blastStartMs = 0L
 		blastSeenMs = 0L
 		TntMarks.clear()
 	}
@@ -128,10 +131,14 @@ internal class RevenantTracker {
 			marks.put(key, System.currentTimeMillis())
 		}
 
-		/** Whether a mark lies in column ([x], [z]) at feet level [feetY] or the block below it. */
+		/**
+		 * Whether a mark lies in column ([x], [z]) at feet level [feetY] or up to two blocks below it (a step or slab
+		 * beside the circle lifts the feet over its blocks; the blast still reaches them).
+		 */
 		fun marked(x: Int, z: Int, feetY: Int): Boolean {
 			if (marks.isEmpty()) return false
-			return marks.containsKey(BlockPos.asLong(x, feetY, z)) || marks.containsKey(BlockPos.asLong(x, feetY - 1, z))
+			for (y in feetY - 2..feetY) if (marks.containsKey(BlockPos.asLong(x, y, z))) return true
+			return false
 		}
 
 		val size: Int get() = marks.size
@@ -167,7 +174,24 @@ internal class RevenantTracker {
 		const val BOOM_XZ = 1.6
 		const val BOOM_BELOW = 1.5
 		const val BOOM_ABOVE = 4.5
-		/** Lightning follows the stand after about 5 s. */
-		const val BLAST_MS = 6_500L
 	}
+}
+
+/** The window of a Thermonuclear blast around its `Boom!` stand. Pure, so it is unit tested. */
+object ThermonuclearBlast {
+	/** Lightning follows the stand after about 5 s. */
+	const val BLAST_MS = 6_500L
+	/** A stand still seen keeps the blast pending this long past its last sighting (a scan may miss it). */
+	const val GRACE_MS = 1_500L
+
+	/**
+	 * Whether the blast of a `Boom!` stand first seen at [startMs] and last seen at [seenMs] may still come down:
+	 * [BLAST_MS] from its first sighting, longer while the stand stays. Not from the last sighting: the stand stays up
+	 * to the lightning, and the bot would keep away for a whole countdown after it.
+	 */
+	fun pending(startMs: Long, seenMs: Long, nowMs: Long): Boolean =
+		startMs > 0L && (nowMs - startMs <= BLAST_MS || nowMs - seenMs <= GRACE_MS)
+
+	/** Whether a sighting at [nowMs] belongs to a new stand, the last one seen at [seenMs] (0: none yet). */
+	fun newStand(seenMs: Long, nowMs: Long): Boolean = seenMs == 0L || nowMs - seenMs > GRACE_MS
 }
