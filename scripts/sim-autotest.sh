@@ -24,6 +24,8 @@
 #   XCLIPSEN_SIM_WALK_PROFILE   walk profile of the travel layer: careful or follow (default: each bot's own; the travel
 #                               scenario's is follow, the Hideonleaf bot's careful)
 #   XCLIPSEN_SIM_AUTOSTEP       Autostep Talisman (sim setting autostep) for this run: true or false (default: the setting, off)
+#   XCLIPSEN_SIM_SLAYER         spotfarm: farm with Revenant slayer quests of this tier, 1-5 (default: off); the sim's
+#                               slayer settings (slayerKills, slayerAuto, ...) come from XCLIPSEN_SIM_SETTINGS
 #   XCLIPSEN_SIM_SETTINGS       sim settings file ({"version":1,"settings":{...}}, see SimSettings) for this run;
 #                               needs the saved template world (not with XCLIPSEN_SIM_FRESH_WORLD=1)
 #   XCLIPSEN_SIM_JFR            1 = record a JFR profile of the client to <output>/client.jfr
@@ -70,6 +72,10 @@ if [[ -n "${XCLIPSEN_SIM_LEGS:-}" && ! "$XCLIPSEN_SIM_LEGS" =~ ^[0-9,-]+$ ]]; th
 fi
 if [[ -n "${XCLIPSEN_SIM_LEG_MODES:-}" && ! "$XCLIPSEN_SIM_LEG_MODES" =~ ^(both|teleport|walk)$ ]]; then
 	echo "XCLIPSEN_SIM_LEG_MODES must be both, teleport or walk, got '$XCLIPSEN_SIM_LEG_MODES'." >&2
+	exit 2
+fi
+if [[ -n "${XCLIPSEN_SIM_SLAYER:-}" && ! "$XCLIPSEN_SIM_SLAYER" =~ ^[1-5]$ ]]; then
+	echo "XCLIPSEN_SIM_SLAYER takes a Revenant tier 1-5, got '$XCLIPSEN_SIM_SLAYER'." >&2
 	exit 2
 fi
 if [[ -n "${XCLIPSEN_SIM_LEG_TIMEOUT:-}" && ! "$XCLIPSEN_SIM_LEG_TIMEOUT" =~ ^[0-9]+$ ]]; then
@@ -188,6 +194,7 @@ gradle_args=(
 [[ -n "${XCLIPSEN_SIM_CLICK_DISTANCE:-}" ]] && gradle_args+=("-PautotestClickDistance=$XCLIPSEN_SIM_CLICK_DISTANCE")
 [[ -n "${XCLIPSEN_SIM_WALK_PROFILE:-}" ]] && gradle_args+=("-PautotestWalkProfile=$XCLIPSEN_SIM_WALK_PROFILE")
 [[ -n "${XCLIPSEN_SIM_AUTOSTEP:-}" ]] && gradle_args+=("-PautotestAutostep=$XCLIPSEN_SIM_AUTOSTEP")
+[[ -n "${XCLIPSEN_SIM_SLAYER:-}" ]] && gradle_args+=("-PautotestSlayer=$XCLIPSEN_SIM_SLAYER")
 
 export LIBGL_ALWAYS_SOFTWARE="${LIBGL_ALWAYS_SOFTWARE:-1}"
 export LP_NUM_THREADS="${LP_NUM_THREADS:-4}"

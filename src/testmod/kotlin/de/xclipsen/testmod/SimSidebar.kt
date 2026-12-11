@@ -34,7 +34,8 @@ import java.util.concurrent.atomic.AtomicLong
  * ```
  *
  * The purse starts at [START_PURSE] and grows by the coins of every ghoul kill credited to a player
- * ([MobSimulation.onDeath]); `(+N)` follows it for [GAIN_TICKS] like on Hypixel. The board shows the first player's
+ * ([MobSimulation.onDeath]); `(+N)` follows it for [GAIN_TICKS] like on Hypixel. Slayer quests cost coins
+ * ([spend]) and add their block (`Slayer Quest`, boss, progress) before the last line ([SlayerSimulation]). The board shows the first player's
  * purse (the dev world has one). Calendar and clock follow Hypixel's real-time SkyBlock calendar. Server thread,
  * except [purse] which any thread may read. Removed before the world is saved.
  */
@@ -64,6 +65,13 @@ object SimSidebar {
 
 	/** Any thread: the purse of [playerId] this session. */
 	fun purse(playerId: UUID): Long = purses[playerId]?.get() ?: START_PURSE
+
+	/** Server thread: takes [coins] from the purse of [player] (a slayer quest's cost); no `(+N)` follows. */
+	fun spend(player: ServerPlayer, coins: Long): Long {
+		val purse = purses.computeIfAbsent(player.uuid) { AtomicLong(START_PURSE) }.addAndGet(-coins)
+		refresh(player.level().server)
+		return purse
+	}
 
 	/** Server thread: adds [coins] to the purse of [player] and returns the new purse. */
 	fun addCoins(player: ServerPlayer, coins: Int): Long {
@@ -108,15 +116,17 @@ object SimSidebar {
 		val lines = lines(server)
 		if (lines == shown) return
 		val scoreboard = server.scoreboard
+		// The slayer quest block comes and goes: a new line count renumbers every score and drops the extra lines.
+		val resized = lines.size != shown.size
 		for ((index, text) in lines.withIndex()) {
 			val holder = holder(index)
 			val team = scoreboard.getPlayerTeam(TEAM_PREFIX + index) ?: scoreboard.addPlayerTeam(TEAM_PREFIX + index).also {
 				scoreboard.addPlayerToTeam(holder, it)
 			}
 			if (shown.getOrNull(index) != text) team.setPlayerPrefix(Component.literal(text))
-			if (index >= shown.size) scoreboard.getOrCreatePlayerScore(ScoreHolder.forNameOnly(holder), board).set(lines.size - index)
+			if (resized) scoreboard.getOrCreatePlayerScore(ScoreHolder.forNameOnly(holder), board).set(lines.size - index)
 		}
-		// The line count never changes while the board is up, so scores never need renumbering.
+		for (index in lines.size until shown.size) scoreboard.resetSinglePlayerScore(ScoreHolder.forNameOnly(holder(index)), board)
 		shown = lines
 	}
 
@@ -135,8 +145,13 @@ object SimSidebar {
 			"Purse: §6${"%,d".format(Locale.ROOT, purse)}" + (gain?.let { " §e(+${"%,d".format(Locale.ROOT, it.coins)})" } ?: ""),
 			"Bits: §b0",
 			"",
-			"§ewww.hypixel.net",
-		)
+		) + slayer(player) + "§ewww.hypixel.net"
+	}
+
+	/** The player's slayer quest block ([SlayerSimulation]) and a blank line after it, or nothing. */
+	private fun slayer(player: ServerPlayer?): List<String> {
+		val lines = player?.let { SlayerSimulation.sidebarLines(it.uuid) }.orEmpty()
+		return if (lines.isEmpty()) lines else lines + ""
 	}
 
 	/** A rough Hypixel area name for the sidebar's location line. */

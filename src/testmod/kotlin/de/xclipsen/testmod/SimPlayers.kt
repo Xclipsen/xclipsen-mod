@@ -110,7 +110,7 @@ object SimPlayers {
 	fun allowDamage(entity: Entity, source: DamageSource): Boolean {
 		if (!TestWorld.active) return true
 		if (source.directEntity?.let { HideonleafSimulation.BULLET_TAG in it.entityTags() } == true) return false
-		if (!MobSimulation.allowDamage(entity, source)) return false
+		if (!MobSimulation.allowDamage(entity, source) || !SlayerSimulation.allowDamage(entity, source)) return false
 		return !(SimSettings.GOD_MODE.value && entity is ServerPlayer)
 	}
 

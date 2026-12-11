@@ -7,6 +7,7 @@ import de.xclipsen.ircbridge.automation.travel.WalkProfile
 import de.xclipsen.ircbridge.hideonleaf.HideonleafBot
 import de.xclipsen.ircbridge.hideonleaf.HideonleafMacroOptions
 import de.xclipsen.ircbridge.hideonleaf.HideonleafRunStats
+import de.xclipsen.ircbridge.spotfarm.SpotFarmBot
 import de.xclipsen.ircbridge.spotfarm.SpotFarmPresets
 import net.minecraft.client.Minecraft
 import org.slf4j.LoggerFactory
@@ -131,6 +132,8 @@ object SpotFarmScenario : AutoTestScenario {
 	override val world = TestWorld.Kind.HUB
 
 	private val bot: FarmBotDriver get() = AutoTestHooks.farmBot()
+	/** `-Dxclipsen.autotest.slayer=<tier 1-5>`: the run farms with Revenant slayer quests of that tier ([SlayerSimulation]). */
+	private val SLAYER_TIER = System.getProperty("xclipsen.autotest.slayer")?.toIntOrNull()?.takeIf { it in 1..5 }
 	private var presetApplied = false
 	private var botTicks = 0
 	private var startPurse = -1L
@@ -146,6 +149,14 @@ object SpotFarmScenario : AutoTestScenario {
 			presetApplied = true
 			val problem = SpotFarmPresets.apply(SpotFarmPresets.Preset.CRYPT.id) { LOGGER.info("[AutoTest] spotfarm: {}", it) }
 			if (problem != null) LOGGER.warn("[AutoTest] spotfarm: the Hub Crypt template failed: {}", problem)
+			// The slayer settings for this session only (the run directory's config is thrown away).
+			SLAYER_TIER?.let { tier ->
+				XclipsenIrcBridgeClient.instance?.config()?.let { config ->
+					config.spotFarmSlayerEnabled = true
+					config.spotFarmSlayerTier = tier
+				}
+				LOGGER.info("[AutoTest] spotfarm: Revenant slayer on, tier {}", tier)
+			}
 		}
 		val result = try {
 			bot.start(client)
@@ -184,6 +195,9 @@ object SpotFarmScenario : AutoTestScenario {
 			"spotfarm: bot time ${botTicks / 20} s",
 			"spotfarm: sim kills Crypt Ghoul $crypt, Golden Ghoul $golden, by the player $credited ($perHour/h over bot time)",
 			"spotfarm: purse ${"%,d".format(Locale.ROOT, purse)} (+${"%,d".format(Locale.ROOT, gained)} coins this run)",
+		) + if (SLAYER_TIER == null) emptyList() else listOf(
+			"slayer sim: ${SlayerSimulation.summary()}",
+			"slayer bot: ${SpotFarmBot.slayerStatusLine()}",
 		)
 	}
 }

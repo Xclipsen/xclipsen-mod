@@ -50,6 +50,7 @@ object SimSettings {
 		DEBUG("Debug"),
 		WORLD("World"),
 		MOBS("Hub mobs"),
+		SLAYER("Slayer"),
 	}
 
 	/** One typed setting; [value] only changes through [set], which rejects values outside the bounds. */
@@ -452,6 +453,42 @@ object SimSettings {
 
 	/** Sim value (not measured): purse gain per Golden Ghoul kill credited to a player. */
 	val GOLDEN_GHOUL_COINS = int("goldenGhoulCoins", Category.MOBS, 150, 0, 1_000_000, "coins", "Purse gain per Golden Ghoul kill credited to a player.")
+
+	// ── Slayer (SlayerSimulation, hub world only) ───────────────────────
+
+	/** Sim value: kills (credited Crypt or Golden Ghouls) that fill a quest's Combat XP bar; Hypixel needs far more. */
+	val SLAYER_KILLS = int("slayerKills", Category.SLAYER, 6, 1, 500, "kills", "Ghoul kills that fill a Revenant quest's Combat XP and spawn the boss.")
+
+	/** Sim value: the boss takes this many full sword hits per tier (tier 5: five times as many). */
+	val SLAYER_BOSS_HITS = int("slayerBossHits", Category.SLAYER, 5, 1, 200, "hits", "Full Undead Sword hits per tier that kill the Revenant Horror.")
+
+	/** Hypixel: a slayer boss has 3 minutes. */
+	val SLAYER_BOSS_TIME = int("slayerBossTime", Category.SLAYER, 180, 10, 600, "s", "Boss timer; the quest fails when it runs out.")
+
+	/** Sim value: chance per credited kill of a tier 3+ quest to spawn the player's miniboss. */
+	val SLAYER_MINI_CHANCE = double("slayerMiniChance", Category.SLAYER, 0.35, 0.0, 1.0, "", "Chance that a kill during a tier 3-5 quest spawns a miniboss.")
+
+	/** Another player's boss and miniboss stand near the player during each quest. */
+	val SLAYER_FOREIGN = bool("slayerForeign", Category.SLAYER, true, "Another player's boss (owner tag) and miniboss stand at crypt spots during the player's quest.")
+
+	/** Off: the quest's XP waits at Maddox; on: Auto-Slayer completes it and starts the next one. */
+	val SLAYER_AUTO = bool("slayerAuto", Category.SLAYER, false, "Auto-Slayer: a killed boss completes the quest and the next one starts, paid from the bank.")
+
+	/** Off: `/call maddox` gets no answer, only `/call slayer` does (tests the bot's fallback). */
+	val SLAYER_MADDOX_NAME = bool("slayerMaddoxName", Category.SLAYER, true, "/call maddox answers; off: only /call slayer answers.")
+
+	/** Highest tier the Revenant Horror menu offers; higher tiers read "Requires Combat Level". */
+	val SLAYER_MAX_TIER = int("slayerMaxTier", Category.SLAYER, 5, 1, 5, "", "Highest unlocked Revenant tier in Maddox's menu.")
+
+	/** Sim value: Hypixel draws a circle every second; the sim spaces them so each one can be checked. */
+	val SLAYER_TNT_INTERVAL = int("slayerTntInterval", Category.SLAYER, 60, 10, 1_200, "ticks", "Tier 5: ticks between TNT circles under the player.")
+
+	val SLAYER_TNT_FUSE = int("slayerTntFuse", Category.SLAYER, 30, 5, 200, "ticks", "Tier 5: ticks from a TNT circle appearing to its blast.")
+
+	val SLAYER_TNT_RADIUS = int("slayerTntRadius", Category.SLAYER, 3, 1, 6, "blocks", "Tier 5: radius of the TNT circle.")
+
+	/** Hypixel: Thermonuclear every 30 s; the sim uses 20 s to see more of them. */
+	val SLAYER_BOOM_INTERVAL = int("slayerBoomInterval", Category.SLAYER, 400, 100, 2_400, "ticks", "Tier 5: ticks between Thermonuclear blasts (Boom! stand, 5 s fuse, 7 blocks).")
 
 	// ── Presets ─────────────────────────────────────────────────────────
 

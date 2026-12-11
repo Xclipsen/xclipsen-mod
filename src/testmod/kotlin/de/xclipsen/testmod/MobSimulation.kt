@@ -510,6 +510,7 @@ object MobSimulation {
 			val coins = kind.coins
 			val purse = SimSidebar.addCoins(killer, coins)
 			reward = ", +$coins coins, purse ${grouped(purse)}"
+			SlayerSimulation.onCreditedKill(killer)
 		}
 		logEvent(
 			"DEATH {} {} id={} at {} after {} ticks, {} hits, killer {}{}",

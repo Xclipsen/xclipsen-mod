@@ -34,17 +34,20 @@ class XclipsenTestmod : ModInitializer {
 			}
 			HideonleafSimulation.onServerStarted(server)
 			MobSimulation.onServerStarted(server)
+			SlayerSimulation.onServerStarted(server)
 			SimSidebar.onServerStarted(server)
 		}
 		// Before the final save: the world (and a template made from it) keeps no ghouls, board or forced chunks.
 		ServerLifecycleEvents.SERVER_STOPPING.register { server ->
 			MobSimulation.onServerStopping(server)
+			SlayerSimulation.onServerStopping(server)
 			SimSidebar.onServerStopping(server)
 		}
 		ServerLifecycleEvents.SERVER_STOPPED.register { _ ->
 			if (TestWorld.active) LocationBridge.publish(null, "")
 			HideonleafSimulation.onServerStopped()
 			MobSimulation.onServerStopped()
+			SlayerSimulation.onServerStopped()
 			SimSidebar.onServerStopped()
 			AotvSimulation.reset()
 			InputLatency.reset()
@@ -55,11 +58,13 @@ class XclipsenTestmod : ModInitializer {
 		ServerTickEvents.END_SERVER_TICK.register { server ->
 			HideonleafSimulation.tick(server)
 			MobSimulation.tick(server)
+			SlayerSimulation.tick(server)
 			SimSidebar.tick(server)
 		}
 		ServerEntityEvents.ENTITY_LOAD.register { entity, _ ->
 			HideonleafSimulation.onEntityLoad(entity)
 			MobSimulation.onEntityLoad(entity)
+			SlayerSimulation.onEntityLoad(entity)
 		}
 		ServerPlayConnectionEvents.JOIN.register { handler, _, _ -> HideonleafSimulation.onPlayerJoin(handler.player) }
 		ServerPlayerEvents.AFTER_RESPAWN.register { _, newPlayer, alive -> SimPlayers.onRespawn(newPlayer, alive) }
@@ -67,8 +72,14 @@ class XclipsenTestmod : ModInitializer {
 			SimPlayers.allowDamage(entity, source).also { if (it) MobSimulation.onAllowedDamage(entity, source, amount) }
 		}
 		ServerLivingEntityEvents.AFTER_DAMAGE.register { entity, source, _, _, _ -> MobSimulation.onDamaged(entity, source) }
-		ServerLivingEntityEvents.AFTER_DEATH.register { entity, source -> MobSimulation.onDeath(entity, source) }
-		CommandRegistrationCallback.EVENT.register { dispatcher, _, _ -> TestCommands.register(dispatcher) }
+		ServerLivingEntityEvents.AFTER_DEATH.register { entity, source ->
+			MobSimulation.onDeath(entity, source)
+			SlayerSimulation.onDeath(entity, source)
+		}
+		CommandRegistrationCallback.EVENT.register { dispatcher, _, _ ->
+			TestCommands.register(dispatcher)
+			SlayerSimulation.register(dispatcher)
+		}
 
 		UseItemCallback.EVENT.register { player, level, hand -> useAspectOfTheVoid(player, level, hand) }
 		// Right-clicking a block with the AOTV (a shovel) must teleport too and never make dirt paths.
