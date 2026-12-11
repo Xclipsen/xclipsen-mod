@@ -260,3 +260,54 @@ run and the JFR runs did not show.
   credit and contest), `SpotFarmFightTest` (guard exclusions, chain order, path times around a wall, spacing keys and
   ground checks, patrol memory), `PlannerQueueTest`, `PathTimesTest`, `FollowSteerTest`, `SpotFarmPatrolMigrationTest`
   (old configs keep their Look Around choice), new cases in `SpotFarmTargetingTest`.
+
+Sims on netcup with Speed 400, the Autostep Talisman and one-hit Crypt Ghouls (`cryptGhoulHits: 1`; Golden Ghouls
+stay at 12 hits), 300 s from Golden Ghoul A. Before: `39a3292` (end of part 1), two runs; after: `4887850`.
+
+| Hub farm, 300 s | Before (`base-onehit` / `base2-onehit`) | After (`after8-onehit`) |
+|---|---|---|
+| Kills (per hour) | 155 (1860) / 139 (1668) | 197 (2364) |
+| Golden Ghouls killed of spawned, mean life | 9 of 9, 232 ticks / 8 of 8, 272 ticks | 9 of 10, 271 ticks |
+| Time between kills | 1.9 / 2.2 s mean | 1.5 s mean, p50 1174 ms |
+| Forward released while moving | 989 of 2614 (37.8 %) / 925 of 2766 (33.4 %) | 1997 of 4794 (41.7 %) |
+| Brakes | 250 / 238 | 389 |
+| Off-path columns / unplanned drops / falls | 1 / 4 / 0, 2 / 5 / 0 | 1 / 7 / 0 |
+| Client tick p50 / p99 | 2.9 / 7.6 ms, 2.8 / 16.9 ms | 3.0 / 7.7 ms |
+| Path-time requests / results / skipped behind a route | – | 1488 / 1487 / 12 |
+| Route requests displaced or superseded | 0 | 0 |
+
+The after run moves almost all the time (4794 moving ticks against about 2700): the fight's spacing and strafes count
+as moving ticks, and the sneaking strafe holds no forward, so "released" and the brakes are not comparable one to one.
+The Crypt Ghoul rule stayed one-hit throughout (188 one-hit kills, 188 pre-turns); the Golden Ghoul rule turned
+multi-hit after its first survivals. With `cleaveRadius: 3.5` (`after8-cleave`): 182 kills (2184/h), 26 of them Cleave
+kills credited to our hits, 9 of 9 Golden Ghouls, 0 falls; the sim counted 183 player kills, so no foreign death was
+booked as ours.
+
+Hub travel legs on `bb2c697` (the travel layer is unchanged since) against part 1's `follow6-travel`: 14/14 arrived,
+0 falls, walking legs 3542 ticks (3922), forward released 14.6 % (14.2 %), 191 brakes (186), 0 off-path columns,
+12 unplanned drops (11), client tick p50 2.8 ms, p99 9.7 ms (2.7 / 8.3), 2 ticks over 50 ms (0). The teleport legs took
+1305 ticks (1152); all of it is leg 1, spawn to the crypt entrance, at 360 ticks with 15 teleports against 195 (the
+other six: 945 against 957).
+
+What the sims changed on the way:
+
+- At 1–2 fps (the machine under another job's load) death notices came after the ping-only hit window, and the Crypt
+  Ghoul rule turned multi-hit: the window now adds twice the frame time.
+- A spacing band at 2.45–2.9 blocks missed most clicks; the band moved to 2.1–2.55 and a left click waits for the
+  crosshair on the target. Then Crypt Ghouls beside a Golden Ghoul held the crosshair (it was dropped and
+  blacklisted): a one-hit mob in the way is hit in passing. Then the crosshair fell short of the box at the band's
+  distance: a crosshair on nothing walks the spacing in and no longer counts as a dropped click. Then the fight was
+  mostly not aimed (`multiHitTicks`: 1408 ticks not aimed against 605 on target): a walking strafe at 2.3 blocks turns
+  the mob's bearing faster than the camera follows, so the spacing walks in and backs off straight and strafes
+  sneaking (51 not aimed against 822 on target; Golden Ghoul life 632 → 282 ticks).
+- A one-hit fight that took a hand-over at 0.37 b/t next to a drop fell 4 blocks: a settling run whose coast would
+  leave the ground sneaks at the edge (`SETTLE sneaking at an edge`, 12 and 14 times in the last runs).
+
+Open: two runs (`after4-*`, before the fixes above, on the same travel code) fell 4.8 and 6.6 blocks walking down from
+the ledge at Crypt Ghoul `crypt-t1` (y 53): the route chains a 2- or 3-block drop onto a 1-block ledge and another
+3-block drop below it, the follow walk's descent guard predicted a landing on the ledge and did not brake, and the run
+overshot it. Four baseline and later runs walked down from there without falling; the guard's flight model (take-off
+and landing with the player's 0.6-block box, air control while forward stays down) needs a look in the travel layer.
+The simulated second player who fights mobs (contest) was not built: the sim has no fake connection for another
+player. Everything in game on Hypixel (real latency, real Cleave, ghouls that walk, the hit window at real frame rates),
+which la tests from the `privat` channel.

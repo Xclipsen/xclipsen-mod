@@ -170,7 +170,8 @@ The simulation drives the bot through `SpotFarmBot.start(client): String?` (null
 | `[SpotFarm] RULE <label> fought as one-hit or multi-hit now (<why>)` | the one-hit detection changed a rule |
 | `[SpotFarm] PATROL to <x,y,z> (<spawn or death> point, seen <n>x)` | a patrol walk started |
 | `[SpotFarm] PLANNER routes=… superseded=… displacedByPathTime=… pathTimes=… skipped=… pathSuperseded=… pathRun=… requests=… results=… chainPicks=…` | at stop: the planner queue's counts during the run (`displacedByPathTime` is 0 by design) and the path-time requests |
-| `[SpotFarm] HITS sent=… dropped=… oneHitKills=… cleaveKills=… passing=… preTurns=…` | at stop: the run's hits |
+| `[SpotFarm] SETTLE sneaking at an edge at <x,y,z> v=<speed>` | a settling run's coast would carry it off an edge: the sneak holds it |
+| `[SpotFarm] HITS sent=… dropped=… oneHitKills=… cleaveKills=… passing=… preTurns=… multiHitTicks: …` | at stop: the run's hits; multi-hit fight ticks out of range, not aimed, and by what the crosshair was on |
 | `[SpotFarm] STOP <reason>` | bot stopped |
 | `[SpotFarm] FAILSAFE <guard> triggered (<action>): <detail>` | a failsafe guard fired; a stop is also logged as `Spot Farming failsafe <guard>: <detail>` |
 | `[SpotFarm] ISLAND …`, `[SpotFarm] HOP …`, `[SpotFarm] TRAVEL …` | a warp or lobby hop: phase changes, sends, arrival, end or refusal |
