@@ -69,6 +69,14 @@ internal class TravelTrip(
 		val minReplanTicks: Int = DEFAULT_MIN_REPLAN_TICKS,
 		/** Failed routes (a stalled walk, an aim that keeps failing, a landing off the plan) before a trip fails. */
 		val maxReplans: Int = DEFAULT_MAX_REPLANS,
+		/** How the routes walk ([WalkProfile]); passed on to the executor and the planner. */
+		val walkProfile: WalkProfile = WalkProfile.CAREFUL,
+		/**
+		 * Follow profile: the goal is a mob the bot follows. The walk runs into its last cell without braking, a moved
+		 * goal's route is spliced into the running walk instead of stopping it, a walk about to end short of the goal plans
+		 * on ahead, and an arrival leaves the movement keys to the bot (it takes over at speed).
+		 */
+		val followsMob: Boolean = false,
 	)
 
 	/** The bot's options; set before [goTo]. */
@@ -227,7 +235,12 @@ internal class TravelTrip(
 				return status
 			}
 			if (!watchProgress(player, now)) return status
-			if (retargetPending && mover.phase != TravelExecutor.Phase.PLANNING &&
+			if (spliceWanted(player, now)) {
+				retargetPending = false
+				requestSplice(player)
+			} else if (retargetPending && mover.phase != TravelExecutor.Phase.PLANNING &&
+				// A follow walk keeps going: the moved goal's route is spliced into it once the throttle allows.
+				!(options.walkProfile == WalkProfile.FOLLOW && mover.canSplice) &&
 				(mover.phase == TravelExecutor.Phase.IDLE || now - lastRequestTick >= options.minReplanTicks)
 			) {
 				if (mover.phase != TravelExecutor.Phase.IDLE) {
@@ -254,14 +267,17 @@ internal class TravelTrip(
 		return status
 	}
 
-	/** Ends the running trip (status IDLE): its route, plan request, keys and camera target are dropped. */
-	fun cancel(reason: String) {
+	/**
+	 * Ends the running trip (status IDLE): its route, plan request, keys and camera target are dropped. With [handOver]
+	 * the bot takes over at speed: the movement keys and the camera's pursuit stay as they are for it to steer on.
+	 */
+	fun cancel(reason: String, handOver: Boolean = false) {
 		if (status == Status.RUNNING) {
-			log { "TRIP cancelled: $label: $reason after ${ticks}t" }
+			log { "TRIP ${if (handOver) "handed over" else "cancelled"}: $label: $reason after ${ticks}t" }
 			endTick = HotbarSwapGuard.currentTick()
-			HumanRotation.clear()
+			if (!handOver) HumanRotation.clear()
 		}
-		stopRoute()
+		stopRoute(releaseKeys = !handOver)
 		status = Status.IDLE
 		failure = ""
 	}
@@ -338,7 +354,9 @@ internal class TravelTrip(
 		}
 		needsPlan = true
 		urgentPlan = false
-		if (now - lastRequestTick >= options.minReplanTicks) request(player)
+		// A new trip plans at once: the throttle is for a moving goal's replans, not for the bot's next target.
+		lastRequestTick = Long.MIN_VALUE / 2
+		request(player)
 		return true
 	}
 
@@ -400,6 +418,42 @@ internal class TravelTrip(
 				noGo = trip.noGo,
 				teleportSurchargeTicks = trip.teleportSurchargeTicks,
 				maxExpansions = if (aotv == null) maxExpansions else TravelPlanRequest.DEFAULT_MAX_EXPANSIONS,
+				walkProfile = trip.walkProfile,
+				endBrake = !trip.followsMob,
+			),
+		)
+	}
+
+	/**
+	 * Follow profile: whether to splice a new route into the running walk now ([TravelExecutor.requestSplice]): the goal
+	 * moved ([retargetPending]), or, following a mob, the walk is about to end short of it; at most every
+	 * [Options.minReplanTicks] and never while one is in flight.
+	 */
+	private fun spliceWanted(player: LocalPlayer, now: Long): Boolean {
+		if (options.walkProfile != WalkProfile.FOLLOW || !mover.canSplice || mover.splicing) return false
+		if (now - lastRequestTick < options.minReplanTicks) return false
+		if (retargetPending) return true
+		return options.followsMob && mover.followRemaining < SPLICE_AHEAD_BLOCKS && !reached(player)
+	}
+
+	/** Plans the moved goal's route while the walk goes on; the walk takes it over where the feet are when it arrives. */
+	private fun requestSplice(player: LocalPlayer) {
+		lastRequestTick = HotbarSwapGuard.currentTick()
+		plannedX = goalX
+		plannedY = goalY
+		plannedZ = goalZ
+		val aotv = if (teleportsAllowed && !guideWanted) AotvItems.findAotv(player) else null
+		val goal = TravelGoal(goalKind, Mth.floor(goalX), Mth.floor(goalY), Mth.floor(goalZ), planRadius(goalKind, goalX, goalY, goalZ, radius))
+		val trip = options
+		log { "TRIP splicing a new route into the walk: the goal is at ${goalText()}" }
+		mover.requestSplice(
+			player, aotv, goal, label,
+			TravelExecutor.Options(
+				allowEther = trip.allowEther, allowAotv = trip.allowAotv, budgetMs = trip.budgetMs, heuristicWeight = trip.heuristicWeight,
+				manaReserve = trip.manaReserve, routeVariation = trip.routeVariation, lookSpeed = trip.lookSpeed,
+				blocked = LongOpenHashSet(trip.blocked), noGo = trip.noGo, teleportSurchargeTicks = trip.teleportSurchargeTicks,
+				maxExpansions = if (aotv == null) WALK_MAX_EXPANSIONS else TravelPlanRequest.DEFAULT_MAX_EXPANSIONS,
+				walkProfile = trip.walkProfile, endBrake = !trip.followsMob,
 			),
 		)
 	}
@@ -592,7 +646,8 @@ internal class TravelTrip(
 			"TRIP arrived: $label at ${AutomationDebug.xyz(player.x, player.y, player.z)} after ${ticks}t " +
 				"($teleports teleports, $falls falls, $replans replans)"
 		}
-		stopRoute()
+		// A followed mob: the bot takes over the keys at speed (no release into a standstill first).
+		stopRoute(releaseKeys = !options.followsMob)
 		status = Status.ARRIVED
 	}
 
@@ -605,15 +660,15 @@ internal class TravelTrip(
 		status = Status.FAILED
 	}
 
-	/** Drops the route, the plan request and the movement keys; the executor goes idle. */
-	private fun stopRoute() {
+	/** Drops the route, the plan request and (unless not [releaseKeys]) the movement keys; the executor goes idle. */
+	private fun stopRoute(releaseKeys: Boolean = true) {
 		guideRequest?.cancelled?.set(true)
 		guideRequest = null
 		mover.cancelRequest()
 		mover.dropRoute(forgetStep = true)
 		mover.syncPhase(TravelExecutor.Phase.IDLE)
 		mover.waitingForMana = false
-		MovementInput.releaseMovement()
+		if (releaseKeys) MovementInput.releaseMovement()
 		phaseTicks = 0
 		needsPlan = false
 		urgentPlan = false
@@ -637,6 +692,8 @@ internal class TravelTrip(
 		const val DEFAULT_MAX_REPLANS = 8
 		/** A short-move search budget (ms) for [Options.budgetMs]. */
 		const val SHORT_BUDGET_MS = 80L
+		/** Following a mob: a walk with fewer blocks left than this, short of the goal, plans on ahead ([spliceWanted]). */
+		private const val SPLICE_AHEAD_BLOCKS = 3.0
 		/** Teleports in a row that did not move the player before the trip fails. */
 		private const val MAX_TELEPORT_FAILURES = 3
 		/** Plans in a row without a route ("no path", planner timeout) before the trip fails. */
