@@ -429,12 +429,11 @@ internal class TravelTrip(
 	 * moved ([retargetPending]), or, following a mob, the walk is about to end short of it; at most every
 	 * [Options.minReplanTicks] and never while one is in flight.
 	 */
-	private fun spliceWanted(player: LocalPlayer, now: Long): Boolean {
-		if (options.walkProfile != WalkProfile.FOLLOW || !mover.canSplice || mover.splicing) return false
-		if (now - lastRequestTick < options.minReplanTicks) return false
-		if (retargetPending) return true
-		return options.followsMob && mover.followRemaining < SPLICE_AHEAD_BLOCKS && !reached(player)
-	}
+	private fun spliceWanted(player: LocalPlayer, now: Long): Boolean =
+		spliceDue(
+			options.walkProfile == WalkProfile.FOLLOW && mover.canSplice, mover.splicing, now - lastRequestTick, options.minReplanTicks,
+			retargetPending, options.followsMob, mover.followRemaining,
+		) && (retargetPending || !reached(player))
 
 	/** Plans the moved goal's route while the walk goes on; the walk takes it over where the feet are when it arrives. */
 	private fun requestSplice(player: LocalPlayer) {
@@ -693,7 +692,7 @@ internal class TravelTrip(
 		/** A short-move search budget (ms) for [Options.budgetMs]. */
 		const val SHORT_BUDGET_MS = 80L
 		/** Following a mob: a walk with fewer blocks left than this, short of the goal, plans on ahead ([spliceWanted]). */
-		private const val SPLICE_AHEAD_BLOCKS = 3.0
+		const val SPLICE_AHEAD_BLOCKS = 3.0
 		/** Teleports in a row that did not move the player before the trip fails. */
 		private const val MAX_TELEPORT_FAILURES = 3
 		/** Plans in a row without a route ("no path", planner timeout) before the trip fails. */
@@ -726,6 +725,20 @@ internal class TravelTrip(
 		private const val GUIDE_KEEP_DISTANCE = 4.0
 		/** Half a block's diagonal: how far the feet may stand from the centre of the cell a walk ended in. */
 		private const val CELL_HALF_DIAGONAL = 0.71
+
+		/**
+		 * Follow profile: whether a new route is spliced into the running walk now. Only into a follow walk that can take
+		 * one ([canSplice]) with none in flight ([splicing]), at most every [minReplanTicks] ([ticksSinceRequest] since the
+		 * last request); then for a moved goal ([retargetPending]), or, following a mob ([followsMob]), when fewer than
+		 * [SPLICE_AHEAD_BLOCKS] of the walk's legs are left ([followRemaining]; the caller also checks the goal is not reached).
+		 */
+		fun spliceDue(
+			canSplice: Boolean, splicing: Boolean, ticksSinceRequest: Long, minReplanTicks: Int, retargetPending: Boolean, followsMob: Boolean,
+			followRemaining: Double,
+		): Boolean {
+			if (!canSplice || splicing || ticksSinceRequest < minReplanTicks) return false
+			return retargetPending || (followsMob && followRemaining < SPLICE_AHEAD_BLOCKS)
+		}
 
 		/** Distance of the feet at [x]/[y]/[z] from the goal point (horizontal for [TravelGoal.Kind.NEAR_COLUMN]). */
 		fun distance(kind: TravelGoal.Kind, goalX: Double, goalY: Double, goalZ: Double, x: Double, y: Double, z: Double): Double {

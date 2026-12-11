@@ -257,14 +257,16 @@ internal class TravelExecutor(private val host: Host, private val sink: Automati
 	// Follow walk ([WalkProfile.FOLLOW]).
 	/** The running walk's legs, or null for a careful walk (also once a follow walk handed its end to the careful rules). */
 	private var follow: FollowWalk? = null
-	/** The leg the feet are on, the best progress along the legs so far and the arc position of each walk cell. */
-	private var followLeg = 0
+	/** Where the feet are on the running walk's legs ([FollowCursor]; kept through the careful end), the best progress along the legs so far and the arc position of each walk cell. */
+	private var followCursor: FollowCursor? = null
 	private var followBest = 0.0
 	private var followCellArc = DoubleArray(0)
 	/** Yaw last given to the camera by the follow walk (NaN before the first). */
 	private var followYaw = Float.NaN
 	/** A teleport follows the walk run: its end keeps the careful rest rules. */
 	private var followTeleportAfter = false
+	/** The run slows for its careful end ([FollowSteer.End.SLOW]): it keeps slowing until the careful rules take it. */
+	private var followSlowing = false
 	/** The running walk started as a follow walk (it stays one after handing its end to the careful rules). */
 	private var walkFollowed = false
 	/** The legs of a follow walk that handed its end to the careful rules: the descent guard keeps watching them. */
@@ -564,16 +566,17 @@ internal class TravelExecutor(private val host: Host, private val sink: Automati
 	/** The splice plan arrived (client thread): the walk takes the new route from where the feet are now. */
 	private fun onSplice(plan: TravelPlan) {
 		val request = spliceRequest
-		if (request == null || plan.id != request.id) return
+		val verdict = spliceVerdict(request?.id, plan.id, phase == Phase.WALK, plan.steps.isEmpty())
+		if (verdict == Splice.STALE || request == null) return
 		spliceRequest = null
 		val player = Minecraft.getInstance().player ?: return
-		if (phase != Phase.WALK) {
+		if (verdict == Splice.WALK_ENDED) {
 			log { "PLAN#${plan.id} splice dropped: the walk ended (state=${host.stateText()})" }
 			return
 		}
 		host.onPlanReceived(plan, request)
 		log { debugPlan(plan, request) }
-		if (plan.steps.isEmpty()) {
+		if (verdict == Splice.EMPTY) {
 			log { "PLAN#${plan.id} splice found nothing: the walk keeps its route" }
 			return
 		}
@@ -592,6 +595,18 @@ internal class TravelExecutor(private val host: Host, private val sink: Automati
 		PathRenderer.setPlan(player.x, player.y, player.z, plan.steps)
 		log { "WALK spliced plan #${plan.id} in at ${AutomationDebug.xyz(player.x, player.y, player.z)} v=${AutomationDebug.d2(player.deltaMovement.horizontalDistance())}" }
 		executeNextStep(player, "plan #${plan.id} spliced")
+	}
+
+	/** What a splice plan that arrived does ([spliceVerdict]). */
+	enum class Splice {
+		/** Not the splice request in flight (cancelled or replaced): ignored. */
+		STALE,
+		/** The walk it was meant for ended meanwhile: dropped. */
+		WALK_ENDED,
+		/** The search found nothing: the walk keeps its route. */
+		EMPTY,
+		/** The walk takes the new route over from where the feet are now. */
+		TAKE,
 	}
 
 	/**
@@ -913,7 +928,8 @@ internal class TravelExecutor(private val host: Host, private val sink: Automati
 		if (tail != null && MovementInput.forward && player.onGround() && velocity >= FOLLOW_DESCENT_CREEP) {
 			readFollowHeights(level)
 			val push = WalkModel.acceleration(PlayerMotion.baseMovementSpeed(player), sprint || player.isSprinting)
-			if (!followFlightSafe(tail, player, followProgress(tail, player.x, player.z), velocity, push)) {
+			val progress = followCursor?.progress(player.x, player.z) ?: 0.0
+			if (!followFlightSafe(tail, player, progress, velocity, push)) {
 				MovementInput.forward = false
 				log { "WALK descent brake in the careful end at ${AutomationDebug.xyz(player.x, player.y, player.z)} v=${AutomationDebug.d2(velocity)}" }
 			}
@@ -947,7 +963,8 @@ internal class TravelExecutor(private val host: Host, private val sink: Automati
 	/** Starts the follow walk over [legs] (null: a careful walk); [teleportAfter]: a teleport follows the run. */
 	private fun beginFollow(legs: FollowWalk?, teleportAfter: Boolean) {
 		follow = legs
-		followLeg = 0
+		followCursor = legs?.let(::FollowCursor)
+		followSlowing = false
 		followBest = 0.0
 		followYaw = Float.NaN
 		followTeleportAfter = teleportAfter
@@ -957,13 +974,7 @@ internal class TravelExecutor(private val host: Host, private val sink: Automati
 		followCellY = DoubleArray(0)
 		if (legs == null) return
 		// Each walk cell's position along the legs: its centre projected onto the leg it belongs to.
-		followCellArc = DoubleArray(walkCells.size)
-		var leg = 0
-		for (i in walkCells.indices) {
-			while (leg < legs.size - 2 && legs.cellIndex[leg + 1] < i) leg++
-			val cell = walkCells[i]
-			followCellArc[i] = legs.arc[leg] + legParameter(legs, leg, BlockPos.getX(cell) + 0.5, BlockPos.getZ(cell) + 0.5).coerceIn(0.0, 1.0) * legLength(legs, leg)
-		}
+		followCellArc = followCursor!!.cellArcs(walkCells)
 	}
 
 	/**
@@ -979,11 +990,12 @@ internal class TravelExecutor(private val host: Host, private val sink: Automati
 		val z = player.z
 		val motion = player.deltaMovement
 		val velocity = motion.horizontalDistance()
-		val previousLeg = followLeg
-		val progress = followProgress(legs, x, z)
+		val cursor = followCursor ?: FollowCursor(legs).also { followCursor = it }
+		val previousLeg = cursor.leg
+		val progress = cursor.progress(x, z)
 		readFollowHeights(level)
-		if (followLeg != previousLeg) {
-			log { "WALK leg ${followLeg + 1}/${legs.size - 1} at ${AutomationDebug.xyz(x, player.y, z)} v=${AutomationDebug.d2(velocity)}" }
+		if (cursor.leg != previousLeg) {
+			log { "WALK leg ${cursor.leg + 1}/${legs.size - 1} at ${AutomationDebug.xyz(x, player.y, z)} v=${AutomationDebug.d2(velocity)}" }
 		}
 		while (walkIndex < walkCells.size - 1 && followCellArc[walkIndex] <= progress) {
 			walkIndex++
@@ -992,8 +1004,18 @@ internal class TravelExecutor(private val host: Host, private val sink: Automati
 		val remaining = legs.length - progress
 		val speed = PlayerMotion.baseMovementSpeed(player)
 		val press = WalkModel.acceleration(speed, sprint = true)
-		// The careful end: rest for the teleport (end sneak included) or at the route's end, once the run's coast reaches it.
-		if ((followTeleportAfter || routeEndBrake) && remaining <= (velocity + press) * WalkModel.COAST_FACTOR + FOLLOW_TAIL_MARGIN) {
+		// The careful end: rest for the teleport (end sneak included) or at the route's end, once the run's coast reaches it
+		// and the run is slow enough for the careful rules; a faster run slows down first on the follow walk's own course.
+		val end = FollowSteer.end(followTeleportAfter || routeEndBrake, remaining, velocity, press, followSlowing)
+		followSlowing = end == FollowSteer.End.SLOW
+		changed("followSlow", end == FollowSteer.End.SLOW) {
+			if (end == FollowSteer.End.SLOW) {
+				"WALK slowing for the careful end at ${AutomationDebug.xyz(x, player.y, z)} v=${AutomationDebug.d2(velocity)} remaining=${AutomationDebug.d2(remaining)}"
+			} else {
+				"WALK slowed to ${AutomationDebug.d2(velocity)} at ${AutomationDebug.xyz(x, player.y, z)}"
+			}
+		}
+		if (end == FollowSteer.End.CAREFUL) {
 			while (walkIndex < walkCells.size - 1 && followCellArc[walkIndex] < progress) walkIndex++
 			log { "WALK careful end from cell ${walkIndex + 1}/${walkCells.size} at ${AutomationDebug.xyz(x, player.y, z)} v=${AutomationDebug.d2(velocity)}" }
 			follow = null
@@ -1006,7 +1028,7 @@ internal class TravelExecutor(private val host: Host, private val sink: Automati
 			MovementInput.right = false
 			return false
 		}
-		if (remaining <= max(FOLLOW_ARRIVE, velocity)) {
+		if (end == FollowSteer.End.FOLLOW && remaining <= max(FollowSteer.ARRIVE, velocity)) {
 			finishWalk(player)
 			return true
 		}
@@ -1024,22 +1046,7 @@ internal class TravelExecutor(private val host: Host, private val sink: Automati
 		}
 		// The look-ahead point: scaled with the speed, never past a corner by more than its cut (nor into it from
 		// further back than the cut), and only as far as the straight way there stays in the corridor.
-		var targetArc = min(progress + (FOLLOW_LOOKAHEAD_BASE + FOLLOW_LOOKAHEAD_PER_SPEED * velocity).coerceAtMost(FOLLOW_LOOKAHEAD_MAX), legs.length)
-		for (w in followLeg + 1 until legs.size - 1) {
-			val before = legs.arc[w] - progress
-			if (legs.arc[w] >= targetArc) break
-			val cap = if (before > legs.cut[w]) legs.arc[w] else legs.arc[w] + legs.cut[w]
-			if (cap < targetArc) targetArc = cap
-		}
-		pointAt(legs, targetArc, followPoint)
-		while (targetArc - progress > FOLLOW_LOOKAHEAD_MIN && !legs.corridorClear(x, z, followPoint[0], followPoint[1])) {
-			targetArc = progress + (targetArc - progress) * 0.5
-			pointAt(legs, targetArc, followPoint)
-		}
-		if (targetArc - progress < FOLLOW_LOOKAHEAD_MIN) {
-			targetArc = min(progress + FOLLOW_LOOKAHEAD_MIN, legs.length)
-			pointAt(legs, targetArc, followPoint)
-		}
+		cursor.lookAhead(x, z, progress, velocity, followPoint)
 		val dx = followPoint[0] - x
 		val dz = followPoint[1] - z
 		val yaw = Math.toDegrees(kotlin.math.atan2(-dx, dz)).toFloat()
@@ -1051,12 +1058,14 @@ internal class TravelExecutor(private val host: Host, private val sink: Automati
 		val sprint = !player.isInWater && remaining > WalkModel.SPRINT_REMAINING
 		val sprinting = player.isSprinting || sprint
 		val acceleration = WalkModel.acceleration(speed, sprinting)
-		val wanted = SteerKeys.keys(Mth.wrapDegrees(yaw - player.yRot).toDouble())
+		// Slowing for the careful end: no forward (the strafe alone still corrects the course).
+		val steer = SteerKeys.keys(Mth.wrapDegrees(yaw - player.yRot).toDouble())
+		val wanted = if (end == FollowSteer.End.SLOW) steer and SteerKeys.FORWARD.inv() else steer
 		var keys = safeKeys(legs, player, wanted, x, z, motion.x, motion.z, acceleration)
 		changed("followBrake", keys != wanted) {
 			if (keys != wanted) {
 				"WALK brake at ${AutomationDebug.xyz(x, player.y, z)} v=${AutomationDebug.d2(velocity)}: the coast would leave the checked columns" +
-					if (legs.brake.getOrElse(followLeg + 1) { false }) " (a harmful drop ahead)" else ""
+					if (legs.brake.getOrElse(cursor.leg + 1) { false }) " (a harmful drop ahead)" else ""
 			} else {
 				"WALK brake over at ${AutomationDebug.xyz(x, player.y, z)}"
 			}
@@ -1129,45 +1138,6 @@ internal class TravelExecutor(private val host: Host, private val sink: Automati
 			followCellArc, followCellY, followStartY, max(0, walkIndex - 1), legs.length, progress,
 			player.y, player.deltaMovement.y, velocity, player.onGround(), player.fallDistance.toDouble(), push,
 		)
-
-	/** The feet's position along [legs] (arc length), advancing [followLeg] to the leg they are on. */
-	private fun followProgress(legs: FollowWalk, x: Double, z: Double): Double {
-		while (followLeg < legs.size - 2) {
-			val t = legParameter(legs, followLeg, x, z)
-			if (t >= 1.0 || segmentDistance(legs, followLeg + 1, x, z) < segmentDistance(legs, followLeg, x, z)) followLeg++ else break
-		}
-		return legs.arc[followLeg] + legParameter(legs, followLeg, x, z).coerceIn(0.0, 1.0) * legLength(legs, followLeg)
-	}
-
-	private fun legLength(legs: FollowWalk, leg: Int): Double = legs.arc[leg + 1] - legs.arc[leg]
-
-	/** The position of the feet at ([x], [z]) along leg [leg] (0 at its start, 1 at its end; unclamped). */
-	private fun legParameter(legs: FollowWalk, leg: Int, x: Double, z: Double): Double {
-		val ax = legs.xs[leg]
-		val az = legs.zs[leg]
-		val ex = legs.xs[leg + 1] - ax
-		val ez = legs.zs[leg + 1] - az
-		val lengthSq = ex * ex + ez * ez
-		if (lengthSq < 1.0E-9) return 1.0
-		return ((x - ax) * ex + (z - az) * ez) / lengthSq
-	}
-
-	private fun segmentDistance(legs: FollowWalk, leg: Int, x: Double, z: Double): Double {
-		val t = legParameter(legs, leg, x, z).coerceIn(0.0, 1.0)
-		val px = legs.xs[leg] + (legs.xs[leg + 1] - legs.xs[leg]) * t
-		val pz = legs.zs[leg] + (legs.zs[leg + 1] - legs.zs[leg]) * t
-		return FollowWalk.distance(x, z, px, pz)
-	}
-
-	/** The point at arc length [arc] along the legs into [out]. */
-	private fun pointAt(legs: FollowWalk, arc: Double, out: DoubleArray) {
-		var leg = followLeg
-		while (leg < legs.size - 2 && legs.arc[leg + 1] < arc) leg++
-		val length = legLength(legs, leg)
-		val t = if (length < 1.0E-9) 1.0 else ((arc - legs.arc[leg]) / length).coerceIn(0.0, 1.0)
-		out[0] = legs.xs[leg] + (legs.xs[leg + 1] - legs.xs[leg]) * t
-		out[1] = legs.zs[leg] + (legs.zs[leg + 1] - legs.zs[leg]) * t
-	}
 
 	/** The walk made no progress towards [cell] for [WALK_STALL_TICKS]: ban its edge on a repeat and replan. */
 	private fun walkStalled(player: LocalPlayer, cell: Long) {
@@ -1763,6 +1733,17 @@ internal class TravelExecutor(private val host: Host, private val sink: Automati
 		/** Mana surcharge (ticks) above which a plan's route counts as shaped by mana in the debug line. */
 		private const val MANA_PRESSURE_LOG_TICKS = 0.5
 		private const val VANILLA_WALK_SPEED = 0.1
+		/**
+		 * A splice plan [planId] arrived for the splice request [requestId] in flight (null: none): ignored unless it is that
+		 * request's; dropped when the walk ended ([walking] false); kept out when [empty]; else taken.
+		 */
+		fun spliceVerdict(requestId: Long?, planId: Long, walking: Boolean, empty: Boolean): Splice = when {
+			requestId == null || requestId != planId -> Splice.STALE
+			!walking -> Splice.WALK_ENDED
+			empty -> Splice.EMPTY
+			else -> Splice.TAKE
+		}
+
 		/** Ground blocks per tick per movement-speed point while sprinting (vanilla 0.1 sprints ~0.28 b/t). */
 		private const val GROUND_BLOCKS_PER_SPEED = 2.8
 		/** Feet within this height of the last walk cell's floor count as level with it. */
@@ -1770,19 +1751,10 @@ internal class TravelExecutor(private val host: Host, private val sink: Automati
 		/** Debug trace: a landing this much lower than the walk last stood, outside its cells, is an unplanned drop. */
 		private const val UNPLANNED_DROP = 1.2
 
-		/** Follow walk: look-ahead of the pure pursuit, base plus per block per tick of speed, its cap and its floor (blocks). */
-		private const val FOLLOW_LOOKAHEAD_BASE = 1.0
-		private const val FOLLOW_LOOKAHEAD_PER_SPEED = 1.6
-		private const val FOLLOW_LOOKAHEAD_MAX = 3.5
-		private const val FOLLOW_LOOKAHEAD_MIN = 0.5
 		/** Follow walk: the camera follows a course change larger than this (degrees). */
 		private const val FOLLOW_REAIM_ANGLE = 0.5f
 		/** Follow walk: progress along the legs that counts against a stall (blocks). */
 		private const val FOLLOW_PROGRESS = 0.05
-		/** Follow walk: the run ends this close to the end of its legs (or within a tick's travel). */
-		private const val FOLLOW_ARRIVE = 0.4
-		/** Follow walk: the careful end starts this much before the run's coast reaches the end (blocks). */
-		private const val FOLLOW_TAIL_MARGIN = 1.0
 		/** Follow walk: feet more than this above a lower last cell still stand on the edge above it. */
 		private const val FOLLOW_END_ABOVE = 0.55
 		/** Follow walk: below this speed on the ground (blocks per tick) the descent guard lets the press through. */
