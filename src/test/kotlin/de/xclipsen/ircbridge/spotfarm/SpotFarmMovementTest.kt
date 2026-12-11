@@ -66,10 +66,63 @@ class SpotFarmMovementTest {
 	@Test
 	fun `the direct chase turns first, jumps steps and stops on the target`() {
 		assertTrue(SpotFarmMovement.chaseKeys(0f, 0.0, -3.0, blocked = false, onGround = true).none, "behind: turn first")
-		assertTrue(SpotFarmMovement.chaseKeys(0f, -3.0, 0.0, blocked = false, onGround = true).none, "90 degrees off: turn first")
+		val beside = SpotFarmMovement.chaseKeys(0f, -3.0, 0.0, blocked = false, onGround = true)
+		assertTrue(beside.right && !beside.forward && !beside.left, "90 degrees off: strafe while the camera turns: $beside")
+		val wide = SpotFarmMovement.chaseKeys(0f, -3.0, 1.0, blocked = false, onGround = true)
+		assertTrue(wide.forward && wide.right, "72 degrees off: forward stays down while turning: $wide")
 		assertTrue(SpotFarmMovement.chaseKeys(0f, 0.0, 0.0, blocked = false, onGround = true).none, "on the target")
 		assertTrue(SpotFarmMovement.chaseKeys(0f, 0.0, 3.0, blocked = true, onGround = true).jump, "a step ahead")
 		assertFalse(SpotFarmMovement.chaseKeys(0f, 0.0, 3.0, blocked = true, onGround = false).jump, "no jump in the air")
 		assertTrue(SpotFarmMovement.chaseKeys(350f, 0.0, 3.0, blocked = false, onGround = true).forward, "yaw wraps around")
+		assertFalse(
+			SpotFarmMovement.chaseKeys(0f, 0.0, 3.0, blocked = true, onGround = true, stepsUp = true).jump,
+			"the Autostep Talisman walks up the step: no jump",
+		)
+	}
+
+	@Test
+	fun `the choice between chase and trip has hysteresis`() {
+		val limit = SpotFarmMovement.DIRECT_CHASE_DISTANCE
+		val band = SpotFarmMovement.CHASE_HYSTERESIS
+		assertEquals(SpotFarmMovement.Approach.DIRECT, SpotFarmMovement.approach(limit + band * 0.5, straightLine = true, chasing = true))
+		assertEquals(SpotFarmMovement.Approach.PLAN, SpotFarmMovement.approach(limit + band * 1.5, straightLine = true, chasing = true))
+		assertEquals(SpotFarmMovement.Approach.PLAN, SpotFarmMovement.approach(limit - band * 0.5, straightLine = true, tripRunning = true))
+		assertEquals(SpotFarmMovement.Approach.DIRECT, SpotFarmMovement.approach(limit - band * 1.5, straightLine = true, tripRunning = true))
+		assertEquals(SpotFarmMovement.Approach.PLAN, SpotFarmMovement.approach(1.0, straightLine = false, chasing = true))
+	}
+
+	@Test
+	fun `a trip toward a target ends in attack range`() {
+		// The fight measures from the eyes (1.62 above the feet) to the target's box (0.6 wide, 1.95 high); the trip
+		// from feet to feet. On the same level, feet at the trip radius are in range from every side.
+		for (range in doubleArrayOf(2.5, 3.0, 3.5, 4.5)) {
+			val radius = SpotFarmMovement.tripRadius(range)
+			for (degrees in 0 until 360 step 15) {
+				val x = radius * kotlin.math.cos(Math.toRadians(degrees.toDouble()))
+				val z = radius * kotlin.math.sin(Math.toRadians(degrees.toDouble()))
+				val bx = x.coerceIn(-0.3, 0.3)
+				val bz = z.coerceIn(-0.3, 0.3)
+				val eyeToBox = kotlin.math.sqrt((x - bx) * (x - bx) + (z - bz) * (z - bz))
+				assertTrue(eyeToBox <= range, "range $range at $degrees degrees: $eyeToBox")
+			}
+			assertTrue(radius < range, "the fight takes over before the trip would end")
+		}
+	}
+
+	@Test
+	fun `in range forward is let go so the coast ends near the target`() {
+		// Sprinting at Speed 400 (about 0.6 blocks per tick after drag, 0.51 push) the coast with one more press is ~2.5.
+		assertFalse(SpotFarmMovement.keepsClosing(3.3, 0.6, 0.51), "at the edge of range the coast already reaches the target")
+		assertTrue(SpotFarmMovement.keepsClosing(5.0, 0.6, 0.51))
+		assertTrue(SpotFarmMovement.keepsClosing(2.5, 0.0, 0.0), "standing: nothing to let go")
+	}
+
+	@Test
+	fun `the reaction after a kill is short and jittered by the variation`() {
+		val random = java.util.Random(5)
+		val calm = (0 until 200).map { SpotFarmMovement.reactionMs(0.0, random) }
+		val varied = (0 until 200).map { SpotFarmMovement.reactionMs(1.0, random) }
+		assertTrue(calm.all { it in 150L..190L }, "variation 0: ${calm.min()}..${calm.max()}")
+		assertTrue(varied.all { it in 150L..300L } && varied.max() > 260L, "variation 1: ${varied.min()}..${varied.max()}")
 	}
 }

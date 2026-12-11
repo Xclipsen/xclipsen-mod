@@ -19,10 +19,13 @@ import de.xclipsen.ircbridge.automation.safety.BotFailsafeAlert
 import de.xclipsen.ircbridge.automation.safety.BotMaxRuntime
 import de.xclipsen.ircbridge.automation.safety.BotScreenPolicy
 import de.xclipsen.ircbridge.automation.safety.BotStopCause
+import de.xclipsen.ircbridge.automation.travel.Autostep
 import de.xclipsen.ircbridge.automation.travel.MovementInput
+import de.xclipsen.ircbridge.automation.travel.PlayerMotion
 import de.xclipsen.ircbridge.automation.travel.TravelTrip
+import de.xclipsen.ircbridge.automation.travel.WalkModel
+import de.xclipsen.ircbridge.automation.travel.WalkProfile
 import de.xclipsen.ircbridge.freecam.FreecamBoxPicker
-import de.xclipsen.ircbridge.hideonleaf.HideonleafVariation
 import it.unimi.dsi.fastutil.longs.LongOpenHashSet
 import net.fabricmc.fabric.api.client.keymapping.v1.KeyMappingHelper
 import net.minecraft.ChatFormatting
@@ -147,6 +150,10 @@ object SpotFarmBot {
 	private var straightTargetId = -1
 	private var straightCheckedTick = Long.MIN_VALUE / 2
 	private var straightLine = false
+	/** Where the run settles toward during the reaction after a target ([settleMovement]), and whether the way there is straight. */
+	private var settleX = 0.0
+	private var settleZ = 0.0
+	private var settleStraight = false
 
 	// The bot's own guards (the others are the shared failsafe's).
 	private var playerCloseSinceMs = 0L
@@ -517,6 +524,9 @@ object SpotFarmBot {
 	}
 
 	private fun tickSearch(client: Minecraft, player: LocalPlayer, config: BridgeConfig, now: Long) {
+		// The short reaction after a kill: the run goes on (it coasts, or closes in on the kill's place while its coast
+		// allows) instead of standing for a decision pause; a new target takes the keys over.
+		if (now < reactionUntilMs) settleMovement(player, settleX, settleZ, settleStraight)
 		if (!windingDown && now >= reactionUntilMs) {
 			val choice = SpotFarmTargeting.choose(candidates(player, now), null, config.spotFarmSkipContested) { blacklist.isBlacklisted(it, now) }
 			if (choice != null) {
@@ -524,6 +534,7 @@ object SpotFarmBot {
 				return
 			}
 		}
+		if (now >= reactionUntilMs) travel.releaseChase()
 		if (config.spotFarmReturnToSpot && !windingDown && now >= travelRetryAtMs && !insideArea(player, RETURN_AREA_MARGIN)) {
 			setState(State.TRAVEL_TO_SPOT, "no target and outside the spot")
 			return
@@ -578,8 +589,11 @@ object SpotFarmBot {
 			approach(player, level, config, current, entity, weapon, distance, range, now)
 			return
 		}
-		if (travel.active || travel.chasing) endTravel("target in range")
+		// The trip hands over at speed: its keys stay down until the coast would end close to the target (no release at
+		// full speed into a standstill short of it, no jolt of the camera).
+		if (travel.active) travel.handOver("target in range")
 		if (state != State.ATTACK) setState(State.ATTACK, "target in range")
+		settleMovement(player, entity.x, entity.z, straightLineTo(level, player, entity))
 		current.waitingSinceMs = 0L
 		aimAt(player, entity)
 		// After a trip (a teleport leaves the AOTV in hand) the weapon slot comes back first: no hit before it is held.
@@ -611,11 +625,14 @@ object SpotFarmBot {
 		weapon: SpotFarmWeapon.Choice, distance: Double, range: Double, now: Long,
 	) {
 		val straight = straightLineTo(level, player, entity)
-		if (SpotFarmMovement.approach(distance, straight) == SpotFarmMovement.Approach.DIRECT) {
-			if (travel.active) endTravel("close target: direct chase")
+		val choice = SpotFarmMovement.approach(distance, straight, chasing = travel.chasing && !travel.active, tripRunning = travel.active)
+		if (choice == SpotFarmMovement.Approach.DIRECT) {
+			if (travel.active) travel.handOver("close target: direct chase")
 			aimAt(player, entity)
 			AutomationInput.selectHotbar(player, weapon.slot)
-			val keys = SpotFarmMovement.chaseKeys(player.yRot, entity.x - player.x, entity.z - player.z, player.horizontalCollision, player.onGround())
+			val keys = SpotFarmMovement.chaseKeys(
+				player.yRot, entity.x - player.x, entity.z - player.z, player.horizontalCollision, player.onGround(), stepsUp(player),
+			)
 			if (travel.chase(keys)) {
 				current.waitingSinceMs = 0L
 				return
@@ -634,11 +651,13 @@ object SpotFarmBot {
 		// (another choice would restart it). An arrived trip stays arrived while the target stays within its radius.
 		if (!travel.active) approachTeleports = approachTeleports(level, player, config, entity, distance)
 		travel.options = areaOptions
-		travel.goTo(player, entity.x, entity.y, entity.z, (range - APPROACH_MARGIN).coerceAtLeast(1.0), approachTeleports, "target ${current.label}")
+		travel.goTo(player, entity.x, entity.y, entity.z, SpotFarmMovement.tripRadius(range), approachTeleports, "target ${current.label}")
 		if (travel.active) {
 			current.waitingSinceMs = 0L
 			return
 		}
+		// An arrived trip left its keys to the bot: let them go as the coast allows.
+		settleMovement(player, entity.x, entity.z, straight)
 		aimAt(player, entity)
 		AutomationInput.selectHotbar(player, weapon.slot)
 		if (current.waitingSinceMs == 0L) {
@@ -676,7 +695,9 @@ object SpotFarmBot {
 	 */
 	private fun walkableLine(level: ClientLevel, player: LocalPlayer, entity: LivingEntity): Boolean {
 		if (SpotFarmMovement.otherLevel(player.y, entity.y)) return false
-		if (!clearRay(level, player, player.x, player.y + KNEE_HEIGHT, player.z, entity.x, entity.y + KNEE_HEIGHT, entity.z)) return false
+		// With the Autostep Talisman's step height in force a one-block rise is walked up: the knee ray goes above it.
+		val knee = if (stepsUp(player)) AUTOSTEP_KNEE_HEIGHT else KNEE_HEIGHT
+		if (!clearRay(level, player, player.x, player.y + knee, player.z, entity.x, entity.y + knee, entity.z)) return false
 		if (!lineOfSight(level, player, entity)) return false
 		val dx = entity.x - player.x
 		val dz = entity.z - player.z
@@ -687,6 +708,32 @@ object SpotFarmBot {
 			if (!groundAt(level, pos, player.x + dx * t, player.y, player.z + dz * t)) return false
 		}
 		return true
+	}
+
+	/** The step height in force walks up a full block now: the Autostep Talisman, no sneak down or still at the server. */
+	private fun stepsUp(player: LocalPlayer): Boolean =
+		Autostep.stepsUpNow(player.maxUpStep().toDouble(), Autostep.AUTOSTEP_HEIGHT, MovementInput.sneak || player.lastSentInput.shift())
+
+	/**
+	 * The keys a trip or a chase left down ([SpotFarmTravel.chasing]) once the bot is in range, or reacting after a
+	 * kill: forward (no sprint) stays down toward ([x], [z]) on a walkable straight line ([straight]) while the run's coast
+	 * would still end [SpotFarmMovement.STAND_DISTANCE] away ([SpotFarmMovement.keepsClosing]); then every key is let go
+	 * and the run coasts on. Nothing while no key is down.
+	 */
+	private fun settleMovement(player: LocalPlayer, x: Double, z: Double, straight: Boolean) {
+		if (!travel.chasing) return
+		val dx = x - player.x
+		val dz = z - player.z
+		val distance = sqrt(dx * dx + dz * dz)
+		val motion = player.deltaMovement
+		val closing = if (distance > 1.0E-6) (motion.x * dx + motion.z * dz) / distance else 0.0
+		val push = WalkModel.acceleration(PlayerMotion.baseMovementSpeed(player), player.isSprinting)
+		if (straight && player.onGround() && SpotFarmMovement.keepsClosing(distance, closing, push)) {
+			val keys = SpotFarmMovement.chaseKeys(player.yRot, dx, dz, player.horizontalCollision, player.onGround(), stepsUp(player))
+			travel.chase(SpotFarmMovement.ChaseKeys(keys.bits and SpotFarmMovement.ChaseKeys.SPRINT.inv()))
+		} else {
+			travel.releaseChase()
+		}
 	}
 
 	/** A block to stand on below feet height [feetY] at (x, z), or one block lower. */
@@ -724,7 +771,11 @@ object SpotFarmBot {
 	/** The target died or vanished: a kill when our hits landed shortly before. */
 	private fun finishTarget(current: Target, now: Long) {
 		target = null
-		endTravel("target gone")
+		// The run goes on into the reaction ([tickSearch]): toward the target's last place while its coast allows.
+		if (travel.active) travel.handOver("target gone")
+		settleX = current.x
+		settleZ = current.z
+		settleStraight = current.id == straightTargetId && straightLine
 		val ours = current.clicks > 0 && now - current.lastHitMs.coerceAtLeast(lastOurClickMs[current.id] ?: 0L) <= KILL_CREDIT_MS
 		if (ours && countedKills.add(current.id)) {
 			while (countedKills.size > MAX_COUNTED_KILLS) countedKills.remove(countedKills.first())
@@ -739,7 +790,7 @@ object SpotFarmBot {
 			)
 			val config = XclipsenIrcBridgeClient.instance?.config()
 			val variation = SpotFarmOptions.variation(config?.spotFarmVariationPercent ?: 0)
-			reactionUntilMs = now + HideonleafVariation.decisionPauseMs(variation, 0L, random)
+			reactionUntilMs = now + SpotFarmMovement.reactionMs(variation, random)
 			setState(State.SEARCH, "killed ${current.label}")
 		} else {
 			setState(State.SEARCH, "${current.label} is gone")
@@ -1003,14 +1054,15 @@ object SpotFarmBot {
 		val teleports = config.spotFarmTeleports
 		val lookSpeed = SpotFarmOptions.lookSpeedFactor(config.spotFarmLookSpeedPercent)
 		val variation = SpotFarmOptions.variation(config.spotFarmVariationPercent)
+		// Every farm trip walks the follow profile (docs/spot-farming-one-hit.md, part A); moves toward a mob follow it.
 		spotOptions = TravelTrip.Options(
 			allowEther = teleports, allowAotv = teleports, manaReserve = config.spotFarmManaReserve, teleportSurchargeTicks = WEAPON_SWAP_TICKS,
-			routeVariation = variation, lookSpeed = lookSpeed, blocked = blockedCells,
+			routeVariation = variation, lookSpeed = lookSpeed, blocked = blockedCells, walkProfile = WalkProfile.FOLLOW,
 		)
 		areaOptions = TravelTrip.Options(
 			allowEther = teleports, allowAotv = teleports, manaReserve = config.spotFarmManaReserve, budgetMs = TravelTrip.SHORT_BUDGET_MS,
 			heuristicWeight = AREA_HEURISTIC_WEIGHT, teleportSurchargeTicks = WEAPON_SWAP_TICKS, routeVariation = variation, lookSpeed = lookSpeed,
-			blocked = blockedCells,
+			blocked = blockedCells, walkProfile = WalkProfile.FOLLOW, followsMob = true,
 		)
 		travel.options = if (state == State.TRAVEL_TO_SPOT) spotOptions else areaOptions
 		HumanRotation.speedFactor = lookSpeed
@@ -1156,7 +1208,6 @@ object SpotFarmBot {
 	private const val START_AREA_MARGIN = 1.0
 	private const val RETURN_AREA_MARGIN = 1.0
 	private const val TRAVEL_RETRY_MS = 15_000L
-	private const val APPROACH_MARGIN = 0.6
 	/** Ticks a teleport costs on top of its flight: the swap away from the weapon and back. */
 	private const val WEAPON_SWAP_TICKS = 5.0
 	/** Moves inside the area plan with a greedier search (rough goals, short budget). */
@@ -1174,6 +1225,8 @@ object SpotFarmBot {
 	private const val AIM_TOLERANCE = 0.3
 	/** The direct chase's lower ray: above a slab or carpet, below a full block's top. */
 	private const val KNEE_HEIGHT = 0.6
+	/** The knee ray's height while the Autostep Talisman walks up a full block: just above it. */
+	private const val AUTOSTEP_KNEE_HEIGHT = 1.1
 	/** Ground checks along a direct chase (one per block, the chase is at most this long). */
 	private const val MAX_GROUND_SAMPLES = 6
 	private const val HURT_FRESH_TICKS = 7

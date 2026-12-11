@@ -85,7 +85,12 @@ internal object SpotFarmTravel {
 
 	/** One client tick of the trip (and of the shared world snapshot around the player); returns its status. */
 	fun tick(client: Minecraft, player: LocalPlayer): TravelTrip.Status {
+		val wasActive = trip.active
 		val result = trip.tick(client, player)
+		// A trip that follows a mob leaves its keys down on arrival: they are the bot's now, like a chase's.
+		if (wasActive && result == TravelTrip.Status.ARRIVED && !ownsInputs && (MovementInput.forward || MovementInput.left || MovementInput.right)) {
+			chasing = true
+		}
 		if (result != TravelTrip.Status.RUNNING) releaseInputs()
 		return result
 	}
@@ -95,6 +100,21 @@ internal object SpotFarmTravel {
 		releaseChase()
 		trip.cancel(reason)
 		releaseInputs()
+	}
+
+	/**
+	 * Ends the running trip and hands its movement to the bot ([TravelTrip.cancel] with handOver): the keys stay down and
+	 * count as the bot's chase ([chasing]) until it sets or releases them ([chase], [releaseChase]); the camera keeps its
+	 * pursuit. Without a farm bot holding the inputs this is [cancel].
+	 */
+	fun handOver(reason: String) {
+		if (ownsInputs) {
+			cancel(reason)
+			return
+		}
+		val moving = MovementInput.forward || MovementInput.left || MovementInput.right
+		trip.cancel(reason, handOver = true)
+		chasing = chasing || moving
 	}
 
 	/** [cancel], and forgets edge bans and the shared world snapshot: bot start and stop, world change. */
