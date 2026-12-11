@@ -70,7 +70,8 @@ import kotlin.random.Random
  *   (a hit within [BOOM_RADIUS] blocks). Hits only count; they do no damage.
  * - **Another player's quest** ([SimSettings.SLAYER_FOREIGN]): with each quest of the player a boss owned by [RIVAL]
  *   and a miniboss without a chat line stand still at crypt spots nearby. Player hits on them are counted (the bot
- *   must have none) and do nothing.
+ *   must have none) and do nothing. Vanilla's sword sweep (Hypixel has none) never hurts a slayer mob; it is counted
+ *   apart.
  * - **Auto-Slayer** ([SimSettings.SLAYER_AUTO]): a killed boss completes the quest and the next one starts after 2 s,
  *   paid from the "bank" (`Took … coins from your bank for auto-slayer...`).
  */
@@ -116,7 +117,7 @@ object SlayerSimulation {
 		CALLS("calls"), ANSWERS("answers"), LINKS("menu links"), STALE_LINKS("stale links"), MENUS("menus"),
 		WRONG_CLICKS("wrong clicks"), AUTO_SLAYER_CLICKS("auto-slayer clicks"), QUESTS("quests"), CLAIMS("claims"),
 		BOSSES("bosses"), BOSS_KILLS("boss kills"), FAILS("failed"), MINIS("minis"), MINI_KILLS("mini kills"),
-		FOREIGN_HITS("hits on the other player's mobs"), TNT("tnt circles"), TNT_HITS("tnt hits"), BOOMS("booms"),
+		FOREIGN_HITS("hits on the other player's mobs"), SWEEPS("sweep hits ignored"), TNT("tnt circles"), TNT_HITS("tnt hits"), BOOMS("booms"),
 		BOOM_HITS("boom hits"),
 	}
 
@@ -139,6 +140,8 @@ object SlayerSimulation {
 
 	private class Quest(val playerId: UUID, val tier: Int, val startTick: Int) {
 		var phase = Phase.GRINDING
+		/** The other player's mobs for this quest are still to come (once the player is near the crypt spots). */
+		var foreignPending = SimSettings.SLAYER_FOREIGN.value
 		var xp = 0L
 		var boss: SlayerMob? = null
 		val total: Long get() = TIER_XP[tier - 1]
@@ -154,6 +157,8 @@ object SlayerSimulation {
 	private val mobs = LinkedHashMap<UUID, SlayerMob>()
 	private val quests = HashMap<UUID, Quest>()
 	private val links = HashMap<String, Link>()
+	/** The entity each player attacked directly, and in which server tick ([onAttack]). */
+	private val directAttacks = HashMap<UUID, Pair<UUID, Int>>()
 	private val scheduled = mutableListOf<Scheduled>()
 	private var circle: Circle? = null
 	private var random = Random(TestWorld.SEED + 5)
@@ -188,6 +193,7 @@ object SlayerSimulation {
 		mobs.clear()
 		quests.clear()
 		links.clear()
+		directAttacks.clear()
 		scheduled.clear()
 		circle = null
 		entities.clear()
@@ -213,6 +219,13 @@ object SlayerSimulation {
 			due.forEach { it.action(server) }
 		}
 		links.entries.removeIf { it.value.untilTick < now }
+		if (now % 20 == 0) {
+			for (quest in quests.values) {
+				if (!quest.foreignPending) continue
+				val player = server.playerList.getPlayer(quest.playerId) ?: continue
+				if (spawnForeign(level, player, quest.tier, now)) quest.foreignPending = false
+			}
+		}
 		for (mob in mobs.values.toList()) tickMob(level, mob, now)
 		circle?.takeIf { now >= it.explodeTick }?.let { explodeCircle(level, it) }
 	}
@@ -360,7 +373,6 @@ object SlayerSimulation {
 		LOGGER.info("[{}] QUEST tier {} started for {} ({})", LOG, tier, player.plainTextName, paid)
 		player.sendSystemMessage(Component.literal("  §5§lSLAYER QUEST STARTED!"))
 		player.sendSystemMessage(Component.literal("   §5§l» §7Slay §c${compact(TIER_XP[tier - 1])} Combat XP §7worth of Zombies§7."))
-		if (SimSettings.SLAYER_FOREIGN.value) spawnForeign(level, player, tier, now)
 	}
 
 	private fun failQuest(level: ServerLevel, player: ServerPlayer, why: String) {
@@ -408,22 +420,23 @@ object SlayerSimulation {
 		LOGGER.info("[{}] MINI {} id={} at {}", LOG, kind.name, mini.entityId, cell.toShortString())
 	}
 
-	/** Another player's boss and miniboss at crypt spots 6–20 blocks from the player; they never move. */
-	private fun spawnForeign(level: ServerLevel, player: ServerPlayer, tier: Int, now: Int) {
+	/**
+	 * Another player's boss and miniboss at crypt spots 6–20 blocks from the player; they never move. False while the
+	 * player is not near the crypt spots yet.
+	 */
+	private fun spawnForeign(level: ServerLevel, player: ServerPlayer, tier: Int, now: Int): Boolean {
 		val spots = HubMap.CRYPT_GHOUL_SPOTS
 			.map { it.cell }
 			.filter { it.distToCenterSqr(player.position()) in 36.0..400.0 }
 			.sortedBy { it.distToCenterSqr(player.position()) }
-		if (spots.size < 2) {
-			LOGGER.info("[{}] no crypt spots 6-20 blocks from the player for the other player's mobs", LOG)
-			return
-		}
+		if (spots.size < 2) return false
 		val bossCell = spots[0]
 		val miniCell = spots[spots.size / 2]
 		val boss = spawnMob(level, bossCell, bossLabel(tier), TIER_LEVELS[tier - 1], true, null, RIVAL, tier, 1_000, TIER_HEALTH[tier - 1], now)
 		val miniKind = MINIS.getValue(maxOf(3, tier)).first()
 		val mini = spawnMob(level, miniCell, miniKind.name, miniKind.level, false, null, null, tier, 1_000, miniKind.health, now)
 		LOGGER.info("[{}] FOREIGN boss id={} at {}, mini id={} at {}", LOG, boss?.entityId, bossCell.toShortString(), mini?.entityId, miniCell.toShortString())
+		return true
 	}
 
 	private fun bossLabel(tier: Int): String = if (tier == 5) "Atoned Horror" else "Revenant Horror ${NUMERALS[tier - 1]}"
@@ -549,6 +562,12 @@ object SlayerSimulation {
 		if (MOB_TAG in entity.entityTags()) {
 			val attacker = source.entity as? ServerPlayer
 			val mob = mobs[entity.uuid]
+			val direct = attacker?.let { directAttacks[it.uuid] }
+			if (attacker != null && direct != null && direct.second == attacker.level().server.tickCount && direct.first != entity.uuid) {
+				// Vanilla's sword sweep beside the mob the player hit; Hypixel has none, and it is no click of the bot.
+				bump(Stat.SWEEPS)
+				return false
+			}
 			if (attacker != null && mob != null && mob.ownerId != attacker.uuid) {
 				bump(Stat.FOREIGN_HITS)
 				LOGGER.warn("[{}] FOREIGN HIT {} hit {} id={} owned by {}", LOG, attacker.plainTextName, mob.label, mob.entityId, mob.ownerId ?: RIVAL)
@@ -558,6 +577,11 @@ object SlayerSimulation {
 		}
 		if (entity is ServerPlayer && source.entity?.let { MOB_TAG in it.entityTags() } == true) return SimSettings.MOB_DAMAGE.value
 		return true
+	}
+
+	/** `AttackEntityCallback`: [player] attacks [entity] directly (any damage to another entity in this tick is a sweep). */
+	fun onAttack(player: ServerPlayer, entity: Entity) {
+		if (started) directAttacks[player.uuid] = entity.uuid to player.level().server.tickCount
 	}
 
 	/** `ServerLivingEntityEvents.AFTER_DEATH`: a boss kill ends the quest's fight, a miniboss kill adds XP. */

@@ -92,6 +92,7 @@ class XclipsenTestmod : ModInitializer {
 		// with shulkerHitDeflects. Nothing ever takes damage.
 		AttackEntityCallback.EVENT.register { player, level, _, entity, _ ->
 			if (level.isClientSide() || !TestWorld.active) return@register InteractionResult.PASS
+			if (player is ServerPlayer) SlayerSimulation.onAttack(player, entity)
 			val tags = entity.entityTags()
 			if (HideonleafSimulation.BULLET_TAG in tags && player is ServerPlayer) HideonleafSimulation.onUseClick(player)
 			if (HideonleafSimulation.SHULKER_TAG in tags && player is ServerPlayer && SimSettings.SHULKER_HIT_DEFLECTS.value) {
