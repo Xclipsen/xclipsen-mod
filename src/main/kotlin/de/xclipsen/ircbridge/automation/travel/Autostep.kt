@@ -41,6 +41,10 @@ internal object Autostep {
 
 	private val tracker = Tracker()
 
+	/** Ticks the server has seen no sneak, up to [SETTLE_TICKS] (from the bot's tracker); read by follow plan requests. */
+	val unsneakedTicks: Int
+		get() = tracker.unsneakedTicks
+
 	/** Feeds one client tick's step height and the sneak the server has into the bot's tracker; true when [available] changed. */
 	fun sample(stepHeight: Double, shiftSent: Boolean): Boolean {
 		val changed = tracker.sample(stepHeight, shiftSent)
@@ -84,7 +88,8 @@ internal object Autostep {
 	class Tracker {
 		var available = false
 			private set
-		private var unsneakedTicks = 0
+		var unsneakedTicks = 0
+			private set
 
 		/** One tick's [stepHeight] with the sneak the server has ([shiftSent]); true when [available] changed. */
 		fun sample(stepHeight: Double, shiftSent: Boolean): Boolean {

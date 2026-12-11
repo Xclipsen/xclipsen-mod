@@ -77,6 +77,9 @@ internal class RouteSearch(
 	private val variationNoiseShare = RouteNoise.variationNoiseShare(request.routeVariation)
 	private val noGo = request.noGo
 
+	/** [WalkProfile.FOLLOW]: turn cost for moving runs, diagonal step-ups, string-pulled legs in the plan. */
+	private val follow = request.walkProfile == WalkProfile.FOLLOW
+
 	private val walkPerBlock = request.walkTicksPerBlock
 	private val etherMana = request.etherwarpManaCost * TravelPlanRequest.MANA_TICKS
 	private val manaAware = request.manaAware
@@ -321,14 +324,31 @@ internal class RouteSearch(
 	/** Whether a partial plan to [node] gets at least [MIN_PARTIAL_GAIN] blocks closer to the goal. */
 	private fun gains(node: Int): Boolean = goalDistance(pos[node]) < goalDistance(pos[0]) - MIN_PARTIAL_GAIN
 
-	private fun finish(steps: List<TravelStep>, complete: Boolean, manaSpent: Int, manaSurcharge: Double, ticks: Double): TravelPlan =
-		TravelPlan(
+	private fun finish(steps: List<TravelStep>, complete: Boolean, manaSpent: Int, manaSurcharge: Double, ticks: Double): TravelPlan {
+		val followWalks = if (follow && steps.any { it.kind == TravelStepKind.WALK }) {
+			FollowWalks.build(followTerrain, steps, request.start, request.startX, request.startZ, FollowWalks.coastReach(request.walkSpeed))
+		} else {
+			emptyList()
+		}
+		return TravelPlan(
 			request.id, steps, complete, expanded, (System.nanoTime() - startedAt) / 1_000_000L, vantageCells.size, vantageMs,
 			if (note == "direct" || note == "none") note else
 				"$note stages=${stageCounts.joinToString("/")} moving=$movingExpansions skipped=$skippedFans nodes=$count " +
 					"aims=$verifyChecks/$verifyFails",
-			manaSpent, manaSurcharge, ticks,
+			manaSpent, manaSurcharge, ticks, followWalks,
 		)
+	}
+
+	/** The search's own cell rules for the follow walks' corridors and coasts ([FollowWalks]). */
+	internal val followTerrain: FollowTerrain = object : FollowTerrain {
+		override fun standable(x: Int, y: Int, z: Int): Boolean = this@RouteSearch.standable(x, y, z)
+
+		override fun dry(x: Int, y: Int, z: Int): Boolean = this@RouteSearch.dry(x, y, z)
+
+		override fun coastHolds(x: Int, y: Int, z: Int): Boolean = this@RouteSearch.coastHolds(x, y, z)
+
+		override fun flags(x: Int, y: Int, z: Int): Int = cells.flags(x, y, z)
+	}
 
 	/** The stage after [current] that this search runs, or -1. */
 	private fun nextStage(current: Int): Int {
@@ -650,6 +670,7 @@ internal class RouteSearch(
 			val nx = x + direction[0]
 			val nz = z + direction[1]
 			val diagonal = direction[0] != 0 && direction[1] != 0
+			if (diagonal && follow && diagonalStepUp(node, x, y, z, nx, nz, swimCapped, originX, originZ)) continue
 			if (diagonal && (!cornerHolds(x + direction[0], y, z) || !cornerHolds(x, y, z + direction[1]))) continue
 			if (standable(nx, y, nz)) {
 				walkEdge(node, nx, y, nz, y, originX, originZ)
@@ -679,6 +700,25 @@ internal class RouteSearch(
 	}
 
 	/**
+	 * Follow profile: the diagonal walk up from [node] at (x, y, z) onto (nx, y + 1, nz) with the Autostep Talisman
+	 * ([autostepUp]), where that cell is a step (not open at the walk level): head room above the start, and the body
+	 * passes both corners, each open at the walk level with room for the head as it rises ([cornerHolds]) or itself a
+	 * step it walks up. True when the edge was offered (the diagonal needs no other rule then).
+	 */
+	private fun diagonalStepUp(node: Int, x: Int, y: Int, z: Int, nx: Int, nz: Int, swimCapped: Boolean, originX: Double, originZ: Double): Boolean {
+		if (!request.autostep || swimCapped || isOpen(nx, y, nz) || !standable(nx, y + 1, nz)) return false
+		if (cells.flags(x, y + 2, z) and PASSABLE == 0) return false
+		if (!stepCorner(nx, y, z) || !stepCorner(x, y, nz)) return false
+		if (!autostepUp(node, x, y, z, nx, nz)) return false
+		walkEdge(node, nx, y + 1, nz, y, originX, originZ, stepUp = true)
+		return true
+	}
+
+	/** A corner a diagonal step-up passes: open and holding at the walk level with head room above, or a step itself. */
+	private fun stepCorner(x: Int, y: Int, z: Int): Boolean =
+		(cornerHolds(x, y, z) && cells.flags(x, y + 2, z) and PASSABLE != 0) || standable(x, y + 1, z)
+
+	/**
 	 * One walked cell from [node] to (nx, ny, nz): sprinting ticks for the distance (water slows it), jumps and drops,
 	 * and from a node at rest the run's start-up plus half of a turn the camera must make first.
 	 */
@@ -695,6 +735,7 @@ internal class RouteSearch(
 		if (TravelRays.isSnagged(cells, nx, ny, nz)) cost += SNAG_WALK
 		cost += if (ny > fromY) (if (stepUp) Autostep.STEP_UP_TICKS else (ny - fromY) * JUMP) else (fromY - ny) * DROP_PER_BLOCK
 		val walkYaw = EtherwarpRays.yawOf(dx, dz)
+		if (follow && moving[node] && parent[node] >= 0) cost += turnSteps(node, nx, nz) * FOLLOW_TURN_TICKS
 		if (!moving[node]) {
 			cost += WALK_START
 			val cameraYaw = if (node == 0) (if (cameraKnown) request.cameraYaw else Float.NaN) else yaw[node]
@@ -706,12 +747,27 @@ internal class RouteSearch(
 		relax(node, BlockPos.asLong(nx, ny, nz), true, cost, WALK_KIND, EtherwarpRays.NONE, walkYaw, Float.NaN, 0, 0.0, verifiedEdge = true)
 	}
 
+	/** Follow profile: the 45° steps between the run's direction into [node] and its step on to (nx, nz) (0..4). */
+	private fun turnSteps(node: Int, nx: Int, nz: Int): Int {
+		val cell = pos[node]
+		val from = pos[parent[node]]
+		val inX = Integer.signum(BlockPos.getX(cell) - BlockPos.getX(from))
+		val inZ = Integer.signum(BlockPos.getZ(cell) - BlockPos.getZ(from))
+		val outX = Integer.signum(nx - BlockPos.getX(cell))
+		val outZ = Integer.signum(nz - BlockPos.getZ(cell))
+		if ((inX == 0 && inZ == 0) || (outX == 0 && outZ == 0)) return 0
+		val difference = abs(OCTANT[(inX + 1) * 3 + inZ + 1] - OCTANT[(outX + 1) * 3 + outZ + 1])
+		return min(difference, 8 - difference)
+	}
+
 	/**
 	 * Whether the walk up from [node] at (x, y, z) into (nx, y + 1, nz) is an autostep ([Autostep.plannedStepUp]):
-	 * the rise between the two standing heights (slabs, snow and carpets included) is at most a full block.
+	 * the rise between the two standing heights (slabs, snow and carpets included) is at most a full block. The follow
+	 * profile plans none while the sneak may still hold the step height down ([TravelPlanRequest.sinceSneakTicks]).
 	 */
 	private fun autostepUp(node: Int, x: Int, y: Int, z: Int, nx: Int, nz: Int): Boolean {
 		if (!request.autostep) return false
+		if (follow && request.sinceSneakTicks < Autostep.SETTLE_TICKS && g[node] + request.sinceSneakTicks < Autostep.SETTLE_TICKS) return false
 		val rise = TravelRays.feetY(cells, nx, y + 1, nz) - TravelRays.feetY(cells, x, y, z)
 		return Autostep.plannedStepUp(true, rise, dry(x, y, z), kind[node] == ETHER_KIND)
 	}
@@ -760,7 +816,7 @@ internal class RouteSearch(
 	 * lower catches them (in water they would float on). Nothing harmful may be there: fire or a berry bush is no wall
 	 * but walked into. An unknown cell counts as an edge.
 	 */
-	private fun coastHolds(x: Int, y: Int, z: Int): Boolean {
+	internal fun coastHolds(x: Int, y: Int, z: Int): Boolean {
 		val info = cells.info(x, y, z)
 		val feet = info.flags
 		val head = cells.flags(x, y + 1, z)
@@ -1357,6 +1413,12 @@ internal class RouteSearch(
 		private const val PRUNE_MIN_DISTANCE = 10.0
 		/** A player steps onto collision up to this high without jumping. */
 		private const val STEP_HEIGHT = 0.6
+
+		/** Follow profile: ticks a moving run's walk costs per 45° it turns (prefers straight runs among equal ones). */
+		private const val FOLLOW_TURN_TICKS = 0.25
+
+		/** Octant (0..7, 45° each, around the compass) of a step direction, indexed by (dx + 1) * 3 + dz + 1. */
+		private val OCTANT = intArrayOf(5, 6, 7, 4, 0, 0, 3, 2, 1)
 		private const val PRUNE_MAX_PITCH = 65.0f
 		private const val PRUNE_MIN_DOT = 0.17
 

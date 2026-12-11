@@ -110,6 +110,18 @@ internal class TravelPlanRequest(
 	 * and may take more ([TravelTrip] walking guides); kept within [MIN_EXPANSIONS]..[MAX_EXPANSIONS].
 	 */
 	maxExpansions: Int = DEFAULT_MAX_EXPANSIONS,
+	/**
+	 * How the walk runs are planned and walked ([WalkProfile]): the default [WalkProfile.CAREFUL] plans exactly as
+	 * before; [WalkProfile.FOLLOW] adds a turn cost for a moving run and diagonal step-ups with the Autostep Talisman,
+	 * and ships the runs' string-pulled legs ([TravelPlan.followWalks]).
+	 */
+	val walkProfile: WalkProfile = WalkProfile.CAREFUL,
+	/**
+	 * Follow profile: ticks since the server last saw the sneak ([Autostep.unsneakedTicks]). Until [Autostep.SETTLE_TICKS]
+	 * have passed (counted on along the route's planned ticks) the step height may still be vanilla's: no step-up is
+	 * planned there, the walk jumps.
+	 */
+	val sinceSneakTicks: Int = Int.MAX_VALUE,
 ) {
 	val lookSpeed: Double = if (lookSpeed.isNaN()) 1.0 else lookSpeed.coerceIn(MIN_LOOK_SPEED, MAX_LOOK_SPEED)
 	val teleportSurchargeTicks: Double =
@@ -184,6 +196,8 @@ internal class TravelPlan(
 	 * the route noise, which is no travel time); 0 for an empty plan.
 	 */
 	val ticks: Double = 0.0,
+	/** [WalkProfile.FOLLOW]: the string-pulled legs of each walk run, in step order (empty for the careful profile). */
+	val followWalks: List<FollowWalk> = emptyList(),
 )
 
 /**

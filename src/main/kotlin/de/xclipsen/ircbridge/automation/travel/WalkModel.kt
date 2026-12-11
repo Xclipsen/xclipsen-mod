@@ -296,6 +296,21 @@ internal object WalkModel {
 		return checked
 	}
 
+	/**
+	 * Follow walk: whether the run at ([x], [z]) with the velocity ([vx], [vz]) after this tick's push coasts (straight on,
+	 * [COAST_FACTOR] times it) only through columns [legs] lets it coast into ([FollowWalk.coasts]).
+	 */
+	fun coastStays(legs: FollowWalk, x: Double, z: Double, vx: Double, vz: Double): Boolean {
+		val ex = vx * COAST_FACTOR
+		val ez = vz * COAST_FACTOR
+		val samples = max(1, Math.ceil(sqrt(ex * ex + ez * ez) / FollowWalks.SAMPLE).toInt())
+		for (i in 1..samples) {
+			val t = i.toDouble() / samples
+			if (!legs.coasts(x + ex * t, z + ez * t)) return false
+		}
+		return true
+	}
+
 	/** A column key for (x, z): the block position at y 0. */
 	fun column(x: Int, z: Int): Long = BlockPos.asLong(x, 0, z)
 
