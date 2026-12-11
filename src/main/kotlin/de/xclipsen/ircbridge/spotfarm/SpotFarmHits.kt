@@ -69,6 +69,8 @@ class SpotFarmPendingHits {
 
 	private val queued = ArrayDeque<Queued>()
 	private val mobs = LinkedHashMap<Int, MobHits>()
+	/** Mobs whose entry the credit time ended, with their hits: hit again, their next hit is no first hit. */
+	private val earlier = LinkedHashMap<Int, Int>()
 	private val position = DoubleArray(3)
 
 	/** Mobs with hits of ours awaiting an answer or still within the credit time. */
@@ -91,7 +93,14 @@ class SpotFarmPendingHits {
 	 */
 	fun sent(tick: Long, nowMs: Long, hitId: Int, ruleId: String, label: String, x: Double, y: Double, z: Double): Boolean {
 		queued.firstOrNull { it.tick == tick }?.let(queued::remove) ?: return false
-		val mob = mobs.getOrPut(hitId) { MobHits(hitId, ruleId, label, nowMs) }
+		val mob = mobs.getOrPut(hitId) {
+			MobHits(hitId, ruleId, label, nowMs).also { fresh ->
+				earlier.remove(hitId)?.let { hits ->
+					fresh.hits = hits
+					fresh.firstResolved = true
+				}
+			}
+		}
 		mob.ruleId = ruleId
 		mob.label = label
 		mob.hits++
@@ -154,7 +163,12 @@ class SpotFarmPendingHits {
 				mob.lastResolved = true
 				add(Resolution(Outcome.SURVIVED, mob.id, mob.ruleId, mob.label, hits = mob.hits, firstHitMs = mob.firstMs, x = mob.x, y = mob.y, z = mob.z))
 			}
-			if (nowMs - mob.lastMs > CREDIT_MS) iterator.remove()
+			if (nowMs - mob.lastMs > CREDIT_MS) {
+				iterator.remove()
+				earlier.remove(mob.id)
+				earlier[mob.id] = mob.hits
+				while (earlier.size > MAX_EARLIER) earlier.remove(earlier.keys.first())
+			}
 		}
 		return out ?: emptyList()
 	}
@@ -162,6 +176,7 @@ class SpotFarmPendingHits {
 	fun clear() {
 		queued.clear()
 		mobs.clear()
+		earlier.clear()
 	}
 
 	/** For `/xclipsen dev spotfarm status`: the mobs with pending or recent hits. */
@@ -192,6 +207,7 @@ class SpotFarmPendingHits {
 		const val QUEUE_TIMEOUT_MS = 400L
 		private const val MAX_QUEUED = 8
 		private const val MAX_MOBS = 64
+		private const val MAX_EARLIER = 256
 
 		/**
 		 * How long a hit waits for its answer at [pingMs] and a frame time of [frameMs] (the server's death notice: a

@@ -718,9 +718,11 @@ object SpotFarmBot {
 		val held = AutomationInput.selectHotbar(player, weapon.slot)
 		if (!held || pendingClickTick >= 0L || !aimedAt(player, entity, range + 1.0)) return
 		// A left click only while the crosshair is on the target: one off it would be dropped by the guard anyway (the
-		// guard checks the fresh crosshair again when the click goes out). A held-back click still counts as dropped at
-		// the click rate, so a mob the crosshair never reaches (behind a block or another mob) is let go as before.
+		// guard checks the fresh crosshair again when the click goes out). A matching one-hit mob in the way is hit in
+		// passing, which clears the line. Any other held-back click still counts as dropped at the click rate, so a mob
+		// the crosshair never reaches (behind a block or a mob it may not hit) is let go as before.
 		if (weapon.mode == SpotFarmAttackMode.LEFT_CLICK && (client.hitResult as? EntityHitResult)?.entity?.id != current.id) {
+			if (passingHit(client, player, config, now)) return
 			if (now >= nextClickAtMs) {
 				nextClickAtMs = now + SpotFarmClicks.intervalMs(config.spotFarmMinCps, config.spotFarmMaxCps, random)
 				countDropped(current, now)
@@ -750,35 +752,36 @@ object SpotFarmBot {
 	/**
 	 * A matching one-hit mob under the crosshair within reach that is not the target (decision 19): hit it in passing,
 	 * with the weapon in hand, under the same exclusions as the target choice ([SpotFarmGuard]); the guard checks them
-	 * again on the fresh crosshair.
+	 * again on the fresh crosshair. Also clears the line to a multi-hit target. True when the hit went out.
 	 */
-	private fun passingHit(client: Minecraft, player: LocalPlayer, config: BridgeConfig, now: Long) {
-		if (pendingClickTick >= 0L || now < nextPassingClickMs) return
-		val entity = (client.hitResult as? EntityHitResult)?.entity as? LivingEntity ?: return
-		if (entity.id == target?.id || hits.pending(entity.id) || countedKills.contains(entity.id)) return
-		val seen = SpotFarmScanner.find(entity.id) ?: return
-		val rule = seen.rule ?: return
-		if (!oneHit.isOneHit(rule.id) || isDead(entity, seen)) return
+	private fun passingHit(client: Minecraft, player: LocalPlayer, config: BridgeConfig, now: Long): Boolean {
+		if (pendingClickTick >= 0L || now < nextPassingClickMs) return false
+		val entity = (client.hitResult as? EntityHitResult)?.entity as? LivingEntity ?: return false
+		if (entity.id == target?.id || hits.pending(entity.id) || countedKills.contains(entity.id)) return false
+		val seen = SpotFarmScanner.find(entity.id) ?: return false
+		val rule = seen.rule ?: return false
+		if (!oneHit.isOneHit(rule.id) || isDead(entity, seen)) return false
 		val weapon = weaponFor(rule, config)
-		if (weapon.mode != SpotFarmAttackMode.LEFT_CLICK || player.inventory.selectedSlot != weapon.slot) return
+		if (weapon.mode != SpotFarmAttackMode.LEFT_CLICK || player.inventory.selectedSlot != weapon.slot) return false
 		val range = SpotFarmOptions.effectiveRange(config.spotFarmAttackRange, weapon.mode)
-		if (eyeDistance(player, entity) > range) return
+		if (eyeDistance(player, entity) > range) return false
 		val excluded = SpotFarmGuard.exclusion(
 			isTarget = false, matched = true, inArea = seen.inArea, contested = contest.isContested(entity.id, now),
 			blacklisted = blacklist.isBlacklisted(entity.id, now), skipContested = config.spotFarmSkipContested,
 		)
-		if (excluded != null) return
+		if (excluded != null) return false
 		val tick = HotbarSwapGuard.currentTick()
 		hits.click(tick, now, entity.id, rule.id, rule.label)
 		if (!AutomationInput.clickAttack(client, attackGuard(target?.id ?: -1, SpotFarmAttackMode.LEFT_CLICK, range, tick))) {
 			hits.dropped(tick, "not queued")
-			return
+			return false
 		}
 		pendingClickTick = tick
 		pendingClickPassing = true
 		passingHits++
 		nextPassingClickMs = now + PASSING_CLICK_MS
 		LOGGER.info("[SpotFarm] PASSING HIT {} id={} d={}", rule.label, entity.id, String.format(Locale.ROOT, "%.1f", eyeDistance(player, entity)))
+		return true
 	}
 
 	/**

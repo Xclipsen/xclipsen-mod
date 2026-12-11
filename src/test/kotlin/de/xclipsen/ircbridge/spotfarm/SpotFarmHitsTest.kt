@@ -118,6 +118,28 @@ class SpotFarmHitsTest {
 	}
 
 	@Test
+	fun `a mob hit again after the credit time keeps its hits and gets no second first hit`() {
+		val hits = SpotFarmPendingHits()
+		val world = World()
+		hits.click(1, 0, 1, "golden", "Golden")
+		hits.sent(1, 0, 1, "golden", "Golden", 1.0, 70.0, 0.0)
+		hits.click(2, 100, 1, "golden", "Golden")
+		hits.sent(2, 100, 1, "golden", "Golden", 1.0, 70.0, 0.0)
+		val first = hits.resolve(window + 200, window, world.mobs)
+		assertEquals(listOf(Outcome.FIRST_SURVIVED, Outcome.SURVIVED), first.map { it.outcome })
+		hits.resolve(SpotFarmPendingHits.CREDIT_MS + 200, window, world.mobs)
+		assertFalse(hits.knows(1))
+		// The bot comes back to the mob much later; it dies of the next hit.
+		hits.click(3, 10_000, 1, "golden", "Golden")
+		hits.sent(3, 10_000, 1, "golden", "Golden", 1.0, 70.0, 0.0)
+		world.dead += 1
+		val kill = hits.resolve(10_100, window, world.mobs).single()
+		assertEquals(Outcome.KILL, kill.outcome)
+		assertFalse(kill.firstHitKill, "the mob survived our first hit long ago")
+		assertEquals(3, kill.hits)
+	}
+
+	@Test
 	fun `the window scales with the ping and the frame time within its bounds`() {
 		assertEquals(SpotFarmPendingHits.MIN_WINDOW_MS, SpotFarmPendingHits.windowMs(0))
 		assertEquals(350L, SpotFarmPendingHits.windowMs(100))
