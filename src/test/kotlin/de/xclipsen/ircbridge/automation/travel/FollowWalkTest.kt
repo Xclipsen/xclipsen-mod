@@ -208,6 +208,34 @@ class FollowWalkTest {
 		assertTrue(follow < careful, "follow routes turn $follow times, careful ones $careful")
 	}
 
+	// ── The descent guard ────────────────────────────────────────────────
+
+	/** Walk cells one block apart along the legs (cell i at arc i + 1), the start at arc 0. */
+	private fun descent(cellY: DoubleArray, startY: Double, progress: Double, y: Double, speed: Double, push: Double): Boolean =
+		WalkModel.descentSafe(
+			DoubleArray(cellY.size) { it + 1.0 }, cellY, startY, 0, cellY.size.toDouble(), progress, y, 0.0, speed, true, 0.0, push,
+		)
+
+	@Test
+	fun descentGuardOnFlatGround() {
+		assertTrue(descent(DoubleArray(10) { 100.0 }, 100.0, 0.0, 100.0, 1.0, 0.5))
+	}
+
+	@Test
+	fun descentGuardStopsAFastRunDownAStaircase() {
+		val stairs = DoubleArray(10) { 99.0 - it }
+		assertFalse(descent(stairs, 100.0, 0.3, 100.0, 0.6, 0.5), "a fast run flies over several steps")
+		assertTrue(descent(stairs, 100.0, 0.3, 100.0, 0.0, 0.0), "a standing run flies off nothing")
+	}
+
+	@Test
+	fun descentGuardTakesAPlannedDropOfThreeBlocks() {
+		val drop = doubleArrayOf(100.0, 100.0, 100.0, 97.0, 97.0, 97.0, 97.0, 97.0)
+		assertTrue(descent(drop, 100.0, 3.3, 100.0, 0.0, 0.5))
+		val deep = doubleArrayOf(100.0, 100.0, 100.0, 96.0, 96.0, 96.0, 96.0, 96.0)
+		assertFalse(descent(deep, 100.0, 3.3, 100.0, 0.0, 0.5), "a fall of four blocks hurts, planned or not")
+	}
+
 	// ── Steering ─────────────────────────────────────────────────────────
 
 	@Test

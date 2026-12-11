@@ -311,6 +311,87 @@ internal object WalkModel {
 		return true
 	}
 
+	/**
+	 * Follow walk, descent guard: whether a run [speed] blocks per tick fast at arc [progress] along the legs (feet at
+	 * [y], vertical motion [vy], on the ground or [fallen] blocks into a fall), pushed by [push] this tick and released
+	 * after, lands every flight off the steps ahead within [SAFE_FALL], or within the largest single drop the plan itself
+	 * makes between the take-off and the landing cell (at most [PLANNED_FALL_MAX], still without damage). On the ground the run keeps [GROUND_DRAG] of its
+	 * speed per tick, in the air [AIR_DRAG] while gravity pulls the feet down; a tick keeps the drag of where it started
+	 * (the tick that walks off an edge, the ground's). The ground at an arc is the feet height [cellY] of the walk cell
+	 * whose stretch of the legs holds it (from [cellArc], the cells' positions along the legs; before the first cell's,
+	 * [startY]); the scan starts at cell [from]. Followed until the run stands (a standing run flies off nothing), the
+	 * legs' end [length], or [FLIGHT_TICKS] ticks. Pure.
+	 */
+	fun descentSafe(
+		cellArc: DoubleArray, cellY: DoubleArray, startY: Double, from: Int, length: Double, progress: Double,
+		y: Double, vy: Double, speed: Double, grounded: Boolean, fallen: Double, push: Double,
+	): Boolean {
+		var arc = progress
+		var feet = y
+		var vertical = vy
+		var horizontal = speed
+		var onGround = grounded
+		var top = if (grounded) y else y + fallen
+		var index = from.coerceIn(0, max(0, cellArc.size - 1))
+		var takeoff = index
+		for (tick in 0 until FLIGHT_TICKS) {
+			val move = horizontal + if (tick == 0) push else 0.0
+			if (onGround && move < FLIGHT_STOP) return true
+			val drag = if (onGround) GROUND_DRAG else AIR_DRAG
+			arc += move
+			if (arc >= length || cellArc.isEmpty()) return true
+			while (index < cellArc.size - 1 && arc > (cellArc[index] + cellArc[index + 1]) * 0.5) index++
+			val ground = if (index == 0 && arc < cellArc[0] - 0.5) startY else cellY[index]
+			if (onGround) {
+				if (ground < feet - STEP_EPSILON) {
+					onGround = false
+					top = feet
+					takeoff = index
+					vertical = -GRAVITY * VERTICAL_DRAG
+				} else {
+					feet = max(feet, ground)
+				}
+			}
+			if (!onGround) {
+				feet += vertical
+				if (feet <= ground) {
+					var planned = 0.0
+					for (k in takeoff..index) planned = max(planned, (if (k == 0) startY else cellY[k - 1]) - cellY[k])
+					if (top - ground > max(SAFE_FALL, kotlin.math.min(planned + PLANNED_FALL_TOLERANCE, PLANNED_FALL_MAX))) return false
+					onGround = true
+					feet = ground
+					vertical = 0.0
+				} else {
+					vertical = (vertical - GRAVITY) * VERTICAL_DRAG
+				}
+			}
+			horizontal = move * drag
+			if (onGround && horizontal < FLIGHT_STOP) return true
+		}
+		return true
+	}
+
+	/** Descent guard: the longest fall a flight over several steps may end in (fall damage starts above 3 blocks). */
+	const val SAFE_FALL = 2.5
+
+	/** Descent guard: a planned drop of up to 3 blocks lands without damage; a flight may match it this closely. */
+	const val PLANNED_FALL_MAX = 3.0
+	private const val PLANNED_FALL_TOLERANCE = 0.1
+
+	/** Descent guard: ticks of a run (and its flights) followed ahead. */
+	private const val FLIGHT_TICKS = 40
+
+	/** Descent guard: below this speed (blocks per tick) on the ground the run stands. */
+	private const val FLIGHT_STOP = 0.03
+
+	/** Descent guard: ground lower than the feet by more than this is a step down the run flies off. */
+	private const val STEP_EPSILON = 0.05
+
+	/** Vanilla free fall per tick: gravity, then the vertical drag; horizontally the air keeps [AIR_DRAG] per tick. */
+	private const val GRAVITY = 0.08
+	private const val VERTICAL_DRAG = 0.98
+	const val AIR_DRAG = 0.91
+
 	/** A column key for (x, z): the block position at y 0. */
 	fun column(x: Int, z: Int): Long = BlockPos.asLong(x, 0, z)
 
