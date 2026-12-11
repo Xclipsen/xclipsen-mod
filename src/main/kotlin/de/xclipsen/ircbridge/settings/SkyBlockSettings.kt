@@ -97,7 +97,10 @@ internal object SkyBlockSettings {
 			}
 			toggle("Auto Warp to Spot Island", { it.spotFarmAutoWarp }, { config, value -> config.spotFarmAutoWarp = value })
 			toggle("Return to Spot", { it.spotFarmReturnToSpot }, { config, value -> config.spotFarmReturnToSpot = value })
-			toggle("Look Around", { it.spotFarmLookAround }, { config, value -> config.spotFarmLookAround = value })
+			toggle(
+				"Patrol When Idle", { it.spotFarmPatrolWhenIdle }, { config, value -> config.spotFarmPatrolWhenIdle = value },
+				description = "Without a target, walk between the places where mobs recently spawned or died and look around; off stands and waits.",
+			)
 			toggle("Teleport Shortcuts", { it.spotFarmTeleports }, { config, value -> config.spotFarmTeleports = value })
 			intSlider(
 				"Teleport From", SpotFarmOptions.MIN_TELEPORT_MIN_DISTANCE, SpotFarmOptions.MAX_TELEPORT_MIN_DISTANCE, 1,

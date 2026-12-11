@@ -43,7 +43,7 @@ class SpotFarmSettingsTest {
 		assertEquals(listOf("Farming", "Combat", "Behaviour", "Safety"), module.groups.map { it.label })
 		assertEquals(
 			listOf(
-				"Open editor", "Auto Warp to Spot Island", "Return to Spot", "Look Around", "Teleport Shortcuts", "Teleport From", "Mana Reserve",
+				"Open editor", "Auto Warp to Spot Island", "Return to Spot", "Patrol When Idle", "Teleport Shortcuts", "Teleport From", "Mana Reserve",
 				"Profit HUD", "Sell Offer Prices", "Show Area, Target, Path",
 				"Weapon Slot", "Click", "Required Item", "Min CPS", "Max CPS", "Attack Range", "Skip Others' Mobs",
 				"Look Speed", "Variation", "Random Breaks", "Break Interval Min", "Break Interval Max", "Break Length Min", "Break Length Max",

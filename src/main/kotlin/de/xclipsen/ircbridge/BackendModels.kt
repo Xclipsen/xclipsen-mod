@@ -1,5 +1,6 @@
 package de.xclipsen.ircbridge
 
+import com.google.gson.annotations.SerializedName
 import de.xclipsen.ircbridge.hideonleaf.HideonleafMacroOptions
 import de.xclipsen.ircbridge.minigame.client.MinigameProgress
 import de.xclipsen.ircbridge.spotfarm.SpotFarmAttackMode
@@ -137,7 +138,10 @@ class BridgeConfig {
 	@JvmField var spotFarmTeleportMinDistance: Int = SpotFarmOptions.DEFAULT_TELEPORT_MIN_DISTANCE
 	@JvmField var spotFarmManaReserve: Int = 0
 	@JvmField var spotFarmReturnToSpot: Boolean = true
-	@JvmField var spotFarmLookAround: Boolean = true
+	/** Patrol When Idle (decision 21 of docs/spot-farming.md); configs saved before it was renamed name it `spotFarmLookAround`. */
+	@JvmField
+	@SerializedName(value = "spotFarmPatrolWhenIdle", alternate = ["spotFarmLookAround"])
+	var spotFarmPatrolWhenIdle: Boolean = true
 	@JvmField var spotFarmSkipContested: Boolean = true
 	@JvmField var spotFarmBreaksEnabled: Boolean = true
 	@JvmField var spotFarmBreakEveryMinMinutes: Int = 20
@@ -482,7 +486,7 @@ class BridgeConfig {
 		it.spotFarmTeleportMinDistance = spotFarmTeleportMinDistance
 		it.spotFarmManaReserve = spotFarmManaReserve
 		it.spotFarmReturnToSpot = spotFarmReturnToSpot
-		it.spotFarmLookAround = spotFarmLookAround
+		it.spotFarmPatrolWhenIdle = spotFarmPatrolWhenIdle
 		it.spotFarmSkipContested = spotFarmSkipContested
 		it.spotFarmBreaksEnabled = spotFarmBreaksEnabled
 		it.spotFarmBreakEveryMinMinutes = spotFarmBreakEveryMinMinutes
