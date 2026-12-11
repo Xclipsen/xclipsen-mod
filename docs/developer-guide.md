@@ -94,7 +94,7 @@ its name to `ACCOUNT_FIELDS` in `BridgeConfigManager.kt`. Today that set holds `
 | HUD | `XclipsenHudElement.kt`, `XclipsenHudManager.kt`, `XclipsenHudEditorScreen.kt` |
 | World rendering | `XclipsenWorldRenderUtils`, `XclipsenGeometryBuffers` |
 | Network | `ClientBackendBridgeService.kt` (mod backend + IRC bridge), `ModBackendSessionLogin.kt`, `minigame/client/MinigameNetwork.kt` |
-| Sub-packages | `mixin/` (Kotlin mixins, listed in `src/main/resources/xclipsen-mod.mixins.json`), `minigame/{core,games,client,ui}` (`docs/minigames.md`), `hideonleaf/`, `automation/` (shared input, rotation and etherwarp helpers) |
+| Sub-packages | `mixin/` (Kotlin mixins, listed in `src/main/resources/xclipsen-mod.mixins.json`), `minigame/{core,games,client,ui}` (`docs/minigames.md`), `hideonleaf/`, `automation/` (shared input, rotation and etherwarp helpers; `MenuClicks.leftClick` is the one automated container click, used by the Experimentation Table and the slayer restart), `slayer/` (shared slayer quest state, owner tag and boss attribution for every slayer feature) |
 | Java | only `src/main/java/net/minecraft/...` for package-private helpers |
 | Tests | `src/test` (JUnit), `src/gametest` (headless client screenshots), `src/testmod` (dev-only fake Hypixel) |
 

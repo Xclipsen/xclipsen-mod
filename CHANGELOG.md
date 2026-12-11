@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- The Blaze slayer features recognise the player's own boss again by Hypixel's new owner nametag `<name>'s SLAYER BOSS` (the old `Spawned by:` line still works).
+- Spot Farming can run Revenant Horror slayer quests (new Slayer tab): it fights its own boss and minibosses first, never another player's, dodges the tier 5 TNT circles and Thermonuclear, and restarts the quest after Auto-Slayer or through `/call maddox` and Maddox's menu, with a Minimum Purse, a Miniboss Weapon slot and the quest costs in the profit HUD.
 - Hypixel now deflects a Hideonleaf bullet only with a left click, so the Hideonleaf Macro fights with left clicks only: it spams attack clicks at a random 6–8 CPS while a bullet comes at it, and only with the bullet or the shulker under the crosshair. Clicks on blocks, players, NPCs or into the air are dropped, so there is no mining and no vanilla miss delay. Hold Right-Click, Hold Distance and Fight Distance are gone.
 - New Hideonleaf Macro slider Click Distance (1.5–4 blocks, default 2): escapes land straight at Click Distance (the nearest stand up to 4 blocks away, the former far bands only as a fallback), the fight walks in to it, also while bullets fly, and steps back to it once the player is more than 0.3 blocks too close. Stands at the shulker's level or one lower are preferred, higher ones are only a fallback. Remembered escape spots from the old cache (versions 1–2) are dropped once and learned again.
 - New option Follow Bullet (off by default): the camera aims at the incoming bullet instead of the shulker.

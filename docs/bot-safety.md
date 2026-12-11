@@ -58,9 +58,13 @@ provider is read when the alert plays, so a changed setting counts; null keeps i
 
 `BotScreenPolicy.kindOf(screen)` sorts an open screen into `PLAYER` (pause menu, chat, inventory, mod screens),
 `LOADING` (world loading, progress, generic message) and `SERVER` (menus, books, signs, dialogs, death and disconnect
-screens). `stopCause(kind, travelling, hopping)` is the stop it causes, or null to keep running: a server screen is
-always a failsafe, a loading screen only outside hops and trips, a player screen stops quietly (`USER`) except on a trip
-that only waits for warps. `serverScreen(screen)` names the screen for the stop reason, `disconnectCause(pauseMenuOpen)`
+screens). `stopCause(kind, travelling, hopping, expectedMenu)` is the stop it causes, or null to keep running: a server
+screen is a failsafe, a loading screen only outside hops and trips, a player screen stops quietly (`USER`) except on a
+trip that only waits for warps. The one exception to the server-screen rule is `expectedMenu`: the farm bot passes true
+only for the Maddox menu its slayer restart is waiting for (`MaddoxFlow.acceptsScreen`: the title of the current step,
+or of the previous one right after its click, within 30 s of the bot's own `/call`; decision 32 of
+[spot-farming.md](spot-farming.md#revenant-slayer-decisions-2635-38)). Any other screen during the restart, or the
+right title outside that window, stays a failsafe. `serverScreen(screen)` names the screen for the stop reason, `disconnectCause(pauseMenuOpen)`
 is `USER` for a Disconnect from the pause menu and `FAILSAFE` otherwise; `isLoading` and `isChanging` serve the arrival
 waits and the alert.
 

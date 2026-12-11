@@ -146,6 +146,73 @@ As built in part 2 of [spot-farming-one-hit.md](spot-farming-one-hit.md); everyt
   then sneaks or strafes for a few ticks while standing (a strafe only where the step is safe). A target found on the
   way takes the run over. Return to Spot, breaks, warps and hops end a patrol walk.
 
+## Revenant slayer (decisions 26–35, 38)
+
+As built in part 3 of [spot-farming-one-hit.md](spot-farming-one-hit.md); everything here waits for la's test in game.
+The Hypixel texts come from the research notes (SkyHanni, Skyblocker, NoFrills and other mods, the wiki); the ones
+marked uncertain there are listed at the end of this section.
+
+- **Quest state** (`slayer/SlayerQuest.kt`, `SlayerTexts.kt`): one shared tracker for every slayer type reads the
+  sidebar every 10 ticks on SkyBlock (`Slayer Quest`, the boss line with its numeral, `(x/y) Combat XP`, `Slay the
+  boss!`, `Boss slain!`; the order of the lines does not matter) and the chat (start, objective, boss and miniboss
+  spawn, complete, slain with its `» Talk to Maddox …` line, failed, cancelled, Auto-Slayer's bank payment). A quest
+  ends once: a second end line of the same quest (the claim's `SLAYER QUEST COMPLETE!`, a paired line) does not count
+  until a new start line or a grinding or boss block on the board. The state survives lobby hops and world changes;
+  the quest is the server's.
+- **Owner** (`SlayerOwnerTag`, decision 38): Hypixel's `<name>'s SLAYER BOSS` stand (`<name>' SLAYER BOSS` for names
+  ending in s; the old `Spawned by: <name>` still matches), anchored, compared with the account name; never a name
+  merely contained in a line. `OwnBossMemory` keeps the boss's UUID and position for 20 s when the stand flickers.
+  `BlazeSlayerFeature` uses the same two pieces instead of its own pattern.
+- **Boss and minibosses** (`slayer/RevenantTracker.kt`, `RevenantAttribution.kt`): an own scan every 4 ticks in 32
+  blocks around the player (16 up and down), independent of the spot's boxes, with the nametag pairing shared with the
+  scanner. A boss is the player's by its owner stand (paired, or a stand within 1 block sideways and 0–3.5 above its
+  feet) or by the memory. A miniboss (no owner stand on Hypixel) is the player's when it is first seen within 15
+  blocks during the player's quest and within 3 s of the own `SLAYER MINIBOSS!` line; anything undecided counts as
+  another player's. Decisions stick per entity. Other players' slayer mobs are excluded from every rule (`another
+  player's slayer mob` in the target's why).
+- **Fight** (`spotfarm/SpotFarmSlayer.kt`, `SpotFarmSlayerFight.kt`): two synthetic rules through the scanner's
+  override, "Revenant Horror" (priority 30) and "Revenant Miniboss" (priority 20), fought multi-hit with the spacing
+  (the strafe keeps the bot moving against Slam Dunk). The own boss takes over any other target at once. Slayer mobs
+  are chased outside the area up to 64 blocks from the spot (no leave grace, no contest); the bot walks back to the
+  spot afterwards.
+- **Tier 5**: the TNT circle is read from client block changes (quartz and acacia slabs and stairs, white, light gray
+  and red terracotta, bedrock) within 24 blocks of the own T5 boss, kept 6 s per block; a marked column under the bot
+  makes it step to the nearest unmarked, ground-checked cell in one of 8 directions. A `Boom!` stand above the own boss
+  (Thermonuclear) makes it leave to 9 blocks for 6.5 s, ground-checked as well.
+- **Weapons** (decision 31): the Miniboss Weapon slot (0: the Weapon Slot) is used for minibosses. For the boss the
+  weapon slot and the miniboss slot each get a window of 10 hits; the damage per hit is read from the boss's nametag
+  health (the T5 regeneration of 0.1 % per second is added back, heal jumps are dropped) and the stronger slot stays.
+  The miniboss slot joins the failsafe's watched slots; a start with an empty miniboss slot is refused.
+- **Restart** (`slayer/MaddoxFlow.kt`, decisions 27, 28, 32, 33): after `SLAYER QUEST COMPLETE!` (Auto-Slayer) it
+  waits 6 s for the next start line. Otherwise, and after a failed quest, it stops moving (at most 3 s), sends
+  `/call maddox`, and without an answer within 4 s `/call slayer` once (the log says which one answered). The first
+  `✆` answer's `[OPEN MENU]` link: its `run_command` value is sent as a command when it is exactly `/cb <id>`, as
+  vanilla does on a click. Then `Slayer` (the Revenant Horror item: name plus "Click to view boss!"), `Revenant Horror`
+  (`Revenant Horror <numeral>`; a `Requires …` line or no "Click to slay!" ends the restart) and `Confirm` ("Click to
+  start quest!"), each click 250–650 ms after the menu shows, through `MenuClicks.leftClick` (shared with the
+  Experimentation Table). Auto-Slayer and Cancel are never clicked. A start line within 5 s finishes it; its cost is
+  booked as a cost in the profit HUD (also Auto-Slayer's bank payments). The tier is the one of the quest that just
+  ended, else the configured one. A purse below the cost plus Minimum Purse starts nothing and tries again after 60 s.
+  No answer to either call means no Abiphone, no Maddox contact or no Cookie Buff: the bot says so once and farms on
+  without quests. Two failed quests in a row stop the bot with the alarm (decision 34). A quest of another slayer type
+  at the start: the bot farms without the slayer logic and says so once.
+- **Screens** (decision 32): a server screen still stops the bot, except the menu the restart expects: its title for
+  the current step (or the previous one right after a click) within 30 s of the bot's own call. On a stop, an abort or
+  a world change the bot closes its Maddox menu.
+- **Gate** (decision 35): while the own boss lives or the restart runs, breaks, Max Runtime, the Kill Limit and the
+  crowd lobby hop wait; Stop on Nearby Player and every failsafe act at once. While the restart calls and clicks the
+  bot stands in state `SLAYER` (HUD: "Starting a slayer quest").
+- **Settings**, tab "Slayer" of the module: Revenant Slayer (off), Quest Tier (I–V, for a fresh quest), Miniboss
+  Weapon (0 = the Weapon Slot), Minimum Purse (coins, in steps of 100k).
+- **Diagnostics**: `/xclipsen dev spotfarm slayer status` prints the quest (sidebar, ends, last chat line), the own
+  boss with its labels, own minis, other players' slayer mobs, the weapon measurement, TNT marks, Thermonuclear and
+  the restart step; the log has `[SpotFarm] SLAYER …` lines for quests, bosses, costs, commands and menu steps.
+- **Uncertain until la's test**: the `/call` answers (Abiphone vs. `/call` texts, refusal texts: a missing answer
+  falls back by timeout), whether opening Maddox's menu after `Boss slain!` claims the XP with `SLAYER QUEST
+  COMPLETE!`, the slots, titles and lore of the three menus (only `Slayer` is verified), the owner stand's height
+  above the boss, the T5 sidebar line, the miniboss attribution (Hypixel gives minis no owner), whether Auto-Slayer
+  also pays from the purse (only the bank line is booked), the TNT circle's blocks and radius.
+
 ## Contracts between the parts
 
 The parts are built in parallel and wired together afterwards. Until then the farm bot talks to the other parts only
@@ -172,6 +239,7 @@ The simulation drives the bot through `SpotFarmBot.start(client): String?` (null
 | `[SpotFarm] PLANNER routes=… superseded=… displacedByPathTime=… pathTimes=… skipped=… pathSuperseded=… pathRun=… requests=… results=… chainPicks=…` | at stop: the planner queue's counts during the run (`displacedByPathTime` is 0 by design) and the path-time requests |
 | `[SpotFarm] SETTLE sneaking at an edge at <x,y,z> v=<speed>` | a settling run's coast would carry it off an edge: the sneak holds it |
 | `[SpotFarm] HITS sent=… dropped=… oneHitKills=… cleaveKills=… passing=… preTurns=… multiHitTicks: …` | at stop: the run's hits; multi-hit fight ticks out of range, not aimed, and by what the crosshair was on |
+| `[SpotFarm] SLAYER <what>` | the Revenant slayer: on or off at the start, own boss seen, quest started, ended or failed, cost booked, command sent (`/call maddox`, `/cb <menu id>`), menu step |
 | `[SpotFarm] STOP <reason>` | bot stopped |
 | `[SpotFarm] FAILSAFE <guard> triggered (<action>): <detail>` | a failsafe guard fired; a stop is also logged as `Spot Farming failsafe <guard>: <detail>` |
 | `[SpotFarm] ISLAND …`, `[SpotFarm] HOP …`, `[SpotFarm] TRAVEL …` | a warp or lobby hop: phase changes, sends, arrival, end or refusal |
@@ -185,10 +253,12 @@ The farm bot uses the shared pieces of [bot-safety.md](bot-safety.md); this list
 
 - Failsafe (`BotFailsafe`, armed at the start): an unexpected teleport, a forced camera turn of more than 25° in one
   tick (the bot locks the mouse), the weapon slots (the global slot and the overrides of the enabled rules keep their
-  items; an item landing in an empty one is no change), the Required Item in the weapon slot, and Hypixel's
+  items; an item landing in an empty one is no change; with the slayer on, the Miniboss Weapon slot too), the Required
+  Item in the weapon slot, and Hypixel's
   full-inventory notice, which stops the bot (drops would be lost). Following decision 8 there is no low-health and no
   foreign-damage guard. The bot's trips and its right-click weapon's uses count as its own moves.
-- The bot's own guards: server screens (a failsafe) and the player's own screens (a quiet stop), death, a world change
+- The bot's own guards: server screens (a failsafe; the one exception is the menu the slayer restart expects, see
+  [Revenant slayer](#revenant-slayer-decisions-2635-38)) and the player's own screens (a quiet stop), death, a world change
   without Auto Warp, being off the spot's island without Auto Warp, Stop on Nearby Player (recorded as the failsafe's
   `player` guard) and a disconnect.
 - While it warps or hops (states WARP and HOP) the failsafe rests, as on the Hideonleaf bot's hops: positions jump,
@@ -228,7 +298,10 @@ The bot must not cost noticeable FPS or cause periodic frame-time spikes (AGENTS
   the chain's head), spots, slot and item checks, click timing, teleport gating, loot parsing and stats; pending hits
   (kills after turning away, hits on another mob, dropped and unseen clicks, the credit time), one-hit detection, Cleave
   credit against `SpotFarmContest`, guard exclusions, chain order, path times around walls, spacing keys and ground
-  checks, patrol memory, the planner queue and the Look Around migration.
+  checks, patrol memory, the planner queue and the Look Around migration; for the slayer the sidebar and chat
+  parsers, the owner tag (also Blaze's), the quest state (one end per quest), boss and miniboss attribution, the
+  weapon window, the TNT and Thermonuclear escape geometry, the Maddox flow as a state machine, the screen-policy
+  exemption and the decision-35 gate.
 - Simulation (`docs/simulation.md`): the Hub world has 17 Crypt Ghoul spots and the two Golden Ghoul spots, all inside
   the template's boxes, a Hypixel-like sidebar with a purse, and a farm kit (weapon in hotbar slot 1, AOTV with
   etherwarp in slot 3).
