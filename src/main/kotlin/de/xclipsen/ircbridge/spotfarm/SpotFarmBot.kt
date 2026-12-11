@@ -315,7 +315,7 @@ object SpotFarmBot {
 			stop(it, BotStopCause.FAILSAFE)
 			return
 		}
-		tickSlayerHold()
+		tickSlayerHold(player)
 		if (tickLimits(player, config, now)) return
 		if (tickBreak(config, now)) return
 		val farmSpot = spot ?: return stop("the farm spot is gone", BotStopCause.FAILSAFE)
@@ -336,9 +336,10 @@ object SpotFarmBot {
 
 	/**
 	 * The slayer's restart (decision 33) holds the player: no target, trip, patrol or keys while it stands to call Maddox
-	 * and clicks his menus; farming goes on once it is over. A running break keeps its state (the player stands anyway).
+	 * and clicks his menus; farming goes on once it is over, as at the start: from outside the spot (a restart on the way
+	 * there) the trip to the spot comes first. A running break keeps its state (the player stands anyway).
 	 */
-	private fun tickSlayerHold() {
+	private fun tickSlayerHold(player: LocalPlayer) {
 		if (slayer.holdsPlayer()) {
 			if (state == State.SLAYER || state == State.PAUSE) return
 			endTravel("slayer restart")
@@ -347,7 +348,8 @@ object SpotFarmBot {
 			HumanRotation.clear()
 			setState(State.SLAYER, "slayer restart: ${slayer.flow.detail}")
 		} else if (state == State.SLAYER) {
-			setState(State.SEARCH, "slayer restart over (${slayer.flow.phase.name.lowercase(Locale.ROOT)})")
+			val next = if (insideArea(player, START_AREA_MARGIN)) State.SEARCH else State.TRAVEL_TO_SPOT
+			setState(next, "slayer restart over (${slayer.flow.phase.name.lowercase(Locale.ROOT)})")
 		}
 	}
 
