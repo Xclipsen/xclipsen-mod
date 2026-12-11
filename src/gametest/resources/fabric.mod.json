@@ -42,6 +42,14 @@
       {
         "adapter": "kotlin",
         "value": "de.xclipsen.ircbridge.gametest.EditorScreenshots"
+      },
+      {
+        "adapter": "kotlin",
+        "value": "de.xclipsen.ircbridge.gametest.FreecamScreenshots"
+      },
+      {
+        "adapter": "kotlin",
+        "value": "de.xclipsen.ircbridge.gametest.SpotFarmScreenshots"
       }
     ]
   },

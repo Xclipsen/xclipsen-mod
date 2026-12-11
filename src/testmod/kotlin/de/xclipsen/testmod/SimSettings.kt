@@ -49,6 +49,8 @@ object SimSettings {
 		LAG("Lag"),
 		DEBUG("Debug"),
 		WORLD("World"),
+		MOBS("Hub mobs"),
+		SLAYER("Slayer"),
 	}
 
 	/** One typed setting; [value] only changes through [set], which rejects values outside the bounds. */
@@ -353,6 +355,12 @@ object SimSettings {
 	/** The user's Hypixel Speed stat: 400 = attribute 0.4, four times vanilla walking speed. */
 	val SPEED = int("speed", Category.PLAYER, 400, 100, 500, "", "Hypixel Speed stat given with the kit (100 = vanilla).")
 
+	/**
+	 * Off, as the sim always ran. On: Hypixel's Autostep Talisman, the step height attribute 1.0 while the server sees no
+	 * sneak and vanilla's 0.6 while it does, restored [SimPlayers.AUTOSTEP_RESTORE_TICKS] after the sneak ends.
+	 */
+	val AUTOSTEP = bool("autostep", Category.PLAYER, false, "Autostep Talisman: step height 1.0 unsneaked (0.6 while sneaking).")
+
 	// ── Lag ─────────────────────────────────────────────────────────────
 
 	/**
@@ -386,6 +394,101 @@ object SimSettings {
 
 	/** Frozen: the weather cycle is stopped, as the test world always did. */
 	val WEATHER_LOCK = choice("weatherLock", Category.WORLD, WeatherLock.FROZEN, "Fixed weather, frozen weather or normal cycle.")
+
+	// ── Hub mobs (MobSimulation, hub world only) ────────────────────────
+
+	/** On: the hub world's Graveyard crypts hold Crypt Ghouls and Golden Ghouls. Off despawns them. */
+	val MOBS = bool("mobs", Category.MOBS, true, "Spawn Crypt and Golden Ghouls in the hub world's Graveyard crypts.")
+
+	/** Sim value: most Crypt Ghouls alive at once; each crypt spot (HubMap.CRYPT_GHOUL_SPOTS) holds at most one. */
+	val CRYPT_GHOUL_CAP = int("cryptGhoulCap", Category.MOBS, 10, 0, 17, "", "Most Crypt Ghouls alive at once (one per spot, 17 spots).")
+
+	/** Sim value: Hypixel refills the crypts within seconds. */
+	val CRYPT_GHOUL_RESPAWN_DELAY = int("cryptGhoulRespawnDelay", Category.MOBS, 100, 0, 12_000, "ticks", "Ticks until a dead Crypt Ghoul's spot can spawn again.")
+
+	/** Hypixel: one Golden Ghoul at a time, at one of its two spawn spots (SkyHanni's area mini boss data). */
+	val GOLDEN_GHOUL_CAP = int("goldenGhoulCap", Category.MOBS, 1, 0, 2, "", "Most Golden Ghouls alive at once (one per spot, 2 spots).")
+
+	/** SkyHanni's default estimate of an area mini boss's respawn cooldown is 11 s. */
+	val GOLDEN_GHOUL_RESPAWN_DELAY = int("goldenGhoulRespawnDelay", Category.MOBS, 220, 0, 72_000, "ticks", "Ticks between Golden Ghoul spawn rolls after one died or a roll missed.")
+
+	/** Sim value: on top of the delay, a roll only spawns one with this chance. The first spawns with the server start. */
+	val GOLDEN_GHOUL_CHANCE = double("goldenGhoulChance", Category.MOBS, 0.5, 0.0, 1.0, "", "Chance that a Golden Ghoul spawn roll spawns one; the first one always spawns at server start.")
+
+	/** Sim value: a Crypt Ghoul dies after a few full sword hits (the farm kit's sword does 10 damage, no cooldown). */
+	val CRYPT_GHOUL_HITS = int("cryptGhoulHits", Category.MOBS, 3, 1, 100, "hits", "Full Undead Sword hits (farm kit) that kill a Crypt Ghoul.")
+
+	/** Hypixel's Cleave enchantment hurts mobs beside the one hit; off by default (0). */
+	val CLEAVE_RADIUS = double(
+		"cleaveRadius", Category.MOBS, 0.0, 0.0, 8.0, "blocks",
+		"A player's hit on a Crypt Ghoul also hits the Crypt Ghouls within this radius (Cleave); 0 turns it off.",
+	)
+
+	/** Sim value: a Golden Ghoul takes clearly longer. */
+	val GOLDEN_GHOUL_HITS = int("goldenGhoulHits", Category.MOBS, 12, 1, 100, "hits", "Full Undead Sword hits (farm kit) that kill a Golden Ghoul.")
+
+	/** Hypixel nametag: `[Lv30]  Crypt Ghoul 2,000/2,000❤`. */
+	val CRYPT_GHOUL_HEALTH = int("cryptGhoulHealth", Category.MOBS, 2_000, 1, 100_000_000, "", "Max health on a Crypt Ghoul's nametag (scaled from its real health).")
+
+	/** Hypixel nametag: `[Lv60] Golden Ghoul 45,000/45,000❤`. */
+	val GOLDEN_GHOUL_HEALTH = int("goldenGhoulHealth", Category.MOBS, 45_000, 1, 100_000_000, "", "Max health on a Golden Ghoul's nametag (scaled from its real health).")
+
+	/** Off: full numbers with thousands separators; on: the short form some Hypixel nametags use (45k/45k). */
+	val SHORT_HEALTH = bool("shortHealth", Category.MOBS, false, "Nametag health in short form (45k/45k) instead of 45,000/45,000.")
+
+	/** Off: an empty mob-type slot (two spaces), as in SkyHanni's sample; on: a private-use glyph there. */
+	val MOB_TYPE_ICON = bool("mobTypeIcon", Category.MOBS, false, "Put a mob-type glyph between the level and the name, like some Hypixel nametags.")
+
+	/** Hypixel: ghouls attack players on sight. */
+	val MOBS_AGGRESSIVE = bool("mobsAggressive", Category.MOBS, true, "Ghouls target and chase players.")
+
+	/** Off: ghoul attacks never hurt, so a long unattended run cannot die to them. */
+	val MOB_DAMAGE = bool("mobDamage", Category.MOBS, false, "Ghoul attacks damage players.")
+
+	/** Sim value: Hypixel mobs stay around their spawn area. */
+	val MOB_LEASH = int("mobLeash", Category.MOBS, 12, 2, 64, "blocks", "Ghouls roam at most this far from their spot; farther ones walk back, lost ones are put back.")
+
+	/** Sim value (not measured): purse gain per Crypt Ghoul kill credited to a player. */
+	val CRYPT_GHOUL_COINS = int("cryptGhoulCoins", Category.MOBS, 20, 0, 1_000_000, "coins", "Purse gain per Crypt Ghoul kill credited to a player.")
+
+	/** Sim value (not measured): purse gain per Golden Ghoul kill credited to a player. */
+	val GOLDEN_GHOUL_COINS = int("goldenGhoulCoins", Category.MOBS, 150, 0, 1_000_000, "coins", "Purse gain per Golden Ghoul kill credited to a player.")
+
+	// ── Slayer (SlayerSimulation, hub world only) ───────────────────────
+
+	/** Sim value: kills (credited Crypt or Golden Ghouls) that fill a quest's Combat XP bar; Hypixel needs far more. */
+	val SLAYER_KILLS = int("slayerKills", Category.SLAYER, 6, 1, 500, "kills", "Ghoul kills that fill a Revenant quest's Combat XP and spawn the boss.")
+
+	/** Sim value: the boss takes this many full sword hits per tier (tier 5: five times as many). */
+	val SLAYER_BOSS_HITS = int("slayerBossHits", Category.SLAYER, 5, 1, 200, "hits", "Full Undead Sword hits per tier that kill the Revenant Horror.")
+
+	/** Hypixel: a slayer boss has 3 minutes. */
+	val SLAYER_BOSS_TIME = int("slayerBossTime", Category.SLAYER, 180, 10, 600, "s", "Boss timer; the quest fails when it runs out.")
+
+	/** Sim value: chance per credited kill of a tier 3+ quest to spawn the player's miniboss. */
+	val SLAYER_MINI_CHANCE = double("slayerMiniChance", Category.SLAYER, 0.35, 0.0, 1.0, "", "Chance that a kill during a tier 3-5 quest spawns a miniboss.")
+
+	/** Another player's boss and miniboss stand near the player during each quest. */
+	val SLAYER_FOREIGN = bool("slayerForeign", Category.SLAYER, true, "Another player's boss (owner tag) and miniboss stand at crypt spots during the player's quest.")
+
+	/** Off: the quest's XP waits at Maddox; on: Auto-Slayer completes it and starts the next one. */
+	val SLAYER_AUTO = bool("slayerAuto", Category.SLAYER, false, "Auto-Slayer: a killed boss completes the quest and the next one starts, paid from the bank.")
+
+	/** Off: `/call maddox` gets no answer, only `/call slayer` does (tests the bot's fallback). */
+	val SLAYER_MADDOX_NAME = bool("slayerMaddoxName", Category.SLAYER, true, "/call maddox answers; off: only /call slayer answers.")
+
+	/** Highest tier the Revenant Horror menu offers; higher tiers read "Requires Combat Level". */
+	val SLAYER_MAX_TIER = int("slayerMaxTier", Category.SLAYER, 5, 1, 5, "", "Highest unlocked Revenant tier in Maddox's menu.")
+
+	/** Sim value: Hypixel draws a circle every second; the sim spaces them so each one can be checked. */
+	val SLAYER_TNT_INTERVAL = int("slayerTntInterval", Category.SLAYER, 60, 10, 1_200, "ticks", "Tier 5: ticks between TNT circles under the player.")
+
+	val SLAYER_TNT_FUSE = int("slayerTntFuse", Category.SLAYER, 30, 5, 200, "ticks", "Tier 5: ticks from a TNT circle appearing to its blast.")
+
+	val SLAYER_TNT_RADIUS = int("slayerTntRadius", Category.SLAYER, 3, 1, 6, "blocks", "Tier 5: radius of the TNT circle.")
+
+	/** Hypixel: Thermonuclear every 30 s; the sim uses 20 s to see more of them. */
+	val SLAYER_BOOM_INTERVAL = int("slayerBoomInterval", Category.SLAYER, 400, 100, 2_400, "ticks", "Tier 5: ticks between Thermonuclear blasts (Boom! stand, 5 s fuse, 7 blocks).")
 
 	// ── Presets ─────────────────────────────────────────────────────────
 
@@ -527,5 +630,6 @@ object SimSettings {
 	fun applyLive(server: MinecraftServer) {
 		TestWorld.applySettings(server)
 		SimPlayers.applySettings(server)
+		MobSimulation.applySettings(server)
 	}
 }

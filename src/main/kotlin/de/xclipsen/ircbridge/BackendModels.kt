@@ -1,7 +1,12 @@
 package de.xclipsen.ircbridge
 
+import com.google.gson.annotations.SerializedName
 import de.xclipsen.ircbridge.hideonleaf.HideonleafMacroOptions
 import de.xclipsen.ircbridge.minigame.client.MinigameProgress
+import de.xclipsen.ircbridge.spotfarm.SpotFarmAttackMode
+import de.xclipsen.ircbridge.spotfarm.SpotFarmMobRule
+import de.xclipsen.ircbridge.spotfarm.SpotFarmOptions
+import de.xclipsen.ircbridge.spotfarm.SpotFarmSpot
 
 class BackendLinkCompleteRequest {
 	@JvmField var code: String = ""
@@ -111,6 +116,58 @@ class BridgeConfig {
 	@JvmField var hideonleafMacroFailsafeAlertSoundId: String = HideonleafMacroOptions.DEFAULT_FAILSAFE_SOUND_ID
 	@JvmField var hideonleafMacroFailsafeAlertSoundVolume: Float = 1.0f
 	@JvmField var hideonleafMacroFailsafeAlertSoundPitch: Float = 1.0f
+	// Spot Farming (shared by every account; see docs/spot-farming.md).
+	@JvmField var spotFarmEnabled: Boolean = false
+	@JvmField var spotFarmRules: MutableList<SpotFarmMobRule> = mutableListOf()
+	@JvmField var spotFarmSpots: MutableList<SpotFarmSpot> = mutableListOf()
+	/** The spot a start on another island warps to (the last one selected); its island's active spot. */
+	@JvmField var spotFarmSelectedSpotId: String = ""
+	@JvmField var spotFarmAutoWarp: Boolean = true
+	@JvmField var spotFarmLobbyHop: Boolean = false
+	@JvmField var spotFarmCrowdPlayers: Int = 3
+	@JvmField var spotFarmCrowdMinutes: Int = 2
+	@JvmField var spotFarmWeaponSlot: Int = 1
+	@JvmField var spotFarmAttackMode: SpotFarmAttackMode? = SpotFarmAttackMode.LEFT_CLICK
+	@JvmField var spotFarmRequiredItem: String = ""
+	@JvmField var spotFarmMinCps: Int = SpotFarmOptions.DEFAULT_MIN_CPS
+	@JvmField var spotFarmMaxCps: Int = SpotFarmOptions.DEFAULT_MAX_CPS
+	@JvmField var spotFarmAttackRange: Double = SpotFarmOptions.DEFAULT_ATTACK_RANGE
+	@JvmField var spotFarmLookSpeedPercent: Int = 100
+	@JvmField var spotFarmVariationPercent: Int = 50
+	@JvmField var spotFarmTeleports: Boolean = true
+	@JvmField var spotFarmTeleportMinDistance: Int = SpotFarmOptions.DEFAULT_TELEPORT_MIN_DISTANCE
+	@JvmField var spotFarmManaReserve: Int = 0
+	@JvmField var spotFarmReturnToSpot: Boolean = true
+	/** Patrol When Idle (decision 21 of docs/spot-farming.md); configs saved before it was renamed name it `spotFarmLookAround`. */
+	@JvmField
+	@SerializedName(value = "spotFarmPatrolWhenIdle", alternate = ["spotFarmLookAround"])
+	var spotFarmPatrolWhenIdle: Boolean = true
+	@JvmField var spotFarmSkipContested: Boolean = true
+	@JvmField var spotFarmBreaksEnabled: Boolean = true
+	@JvmField var spotFarmBreakEveryMinMinutes: Int = 20
+	@JvmField var spotFarmBreakEveryMaxMinutes: Int = 40
+	@JvmField var spotFarmBreakMinSeconds: Int = 60
+	@JvmField var spotFarmBreakMaxSeconds: Int = 180
+	@JvmField var spotFarmMaxRuntimeMinutes: Int = 0
+	@JvmField var spotFarmKillLimit: Int = 0
+	@JvmField var spotFarmPlayerNearbyStop: Boolean = false
+	@JvmField var spotFarmPlayerNearbySeconds: Int = 20
+	@JvmField var spotFarmHudEnabled: Boolean = true
+	/** Value farmed items at Bazaar sell-offer prices instead of instant-sell (read by the loot layer). */
+	@JvmField var spotFarmSellOfferPrices: Boolean = false
+	@JvmField var spotFarmRenderEnabled: Boolean = true
+	@JvmField var spotFarmFailsafeAlertEnabled: Boolean = true
+	@JvmField var spotFarmFailsafeAlertSoundId: String = SpotFarmOptions.DEFAULT_FAILSAFE_SOUND_ID
+	@JvmField var spotFarmFailsafeAlertSoundVolume: Float = 1.0f
+	@JvmField var spotFarmFailsafeAlertSoundPitch: Float = 1.0f
+	/** Revenant Slayer of the Spot Farming bot (decisions 26–35 of docs/spot-farming.md). */
+	@JvmField var spotFarmSlayerEnabled: Boolean = false
+	/** The tier of a fresh Revenant quest (1..5); after a quest the bot starts the tier that just ended. */
+	@JvmField var spotFarmSlayerTier: Int = 1
+	/** Hotbar slot (1..9) for minibosses and the boss's weapon measurement, 0 for none. */
+	@JvmField var spotFarmMinibossWeaponSlot: Int = 0
+	/** Coins the purse keeps: no new quest when its cost would take the purse below this. */
+	@JvmField var spotFarmSlayerMinPurse: Int = 0
 	/** The macro's profit HUD (shards, coins, kills, Hunting XP per hour), shown while the macro runs. */
 	@JvmField var hideonleafMacroProfitHudEnabled: Boolean = true
 	/** Profit HUD values at the Bazaar sell-offer price instead of the instant-sell price. */
@@ -417,6 +474,48 @@ class BridgeConfig {
 		it.hideonleafMacroFailsafeAlertSoundId = hideonleafMacroFailsafeAlertSoundId
 		it.hideonleafMacroFailsafeAlertSoundVolume = hideonleafMacroFailsafeAlertSoundVolume
 		it.hideonleafMacroFailsafeAlertSoundPitch = hideonleafMacroFailsafeAlertSoundPitch
+		it.spotFarmEnabled = spotFarmEnabled
+		it.spotFarmRules = spotFarmRules.orEmpty().filterNotNull().map(SpotFarmMobRule::copy).toMutableList()
+		it.spotFarmSpots = spotFarmSpots.orEmpty().filterNotNull().map(SpotFarmSpot::copy).toMutableList()
+		it.spotFarmSelectedSpotId = spotFarmSelectedSpotId
+		it.spotFarmAutoWarp = spotFarmAutoWarp
+		it.spotFarmLobbyHop = spotFarmLobbyHop
+		it.spotFarmCrowdPlayers = spotFarmCrowdPlayers
+		it.spotFarmCrowdMinutes = spotFarmCrowdMinutes
+		it.spotFarmWeaponSlot = spotFarmWeaponSlot
+		it.spotFarmAttackMode = spotFarmAttackMode
+		it.spotFarmRequiredItem = spotFarmRequiredItem
+		it.spotFarmMinCps = spotFarmMinCps
+		it.spotFarmMaxCps = spotFarmMaxCps
+		it.spotFarmAttackRange = spotFarmAttackRange
+		it.spotFarmLookSpeedPercent = spotFarmLookSpeedPercent
+		it.spotFarmVariationPercent = spotFarmVariationPercent
+		it.spotFarmTeleports = spotFarmTeleports
+		it.spotFarmTeleportMinDistance = spotFarmTeleportMinDistance
+		it.spotFarmManaReserve = spotFarmManaReserve
+		it.spotFarmReturnToSpot = spotFarmReturnToSpot
+		it.spotFarmPatrolWhenIdle = spotFarmPatrolWhenIdle
+		it.spotFarmSkipContested = spotFarmSkipContested
+		it.spotFarmBreaksEnabled = spotFarmBreaksEnabled
+		it.spotFarmBreakEveryMinMinutes = spotFarmBreakEveryMinMinutes
+		it.spotFarmBreakEveryMaxMinutes = spotFarmBreakEveryMaxMinutes
+		it.spotFarmBreakMinSeconds = spotFarmBreakMinSeconds
+		it.spotFarmBreakMaxSeconds = spotFarmBreakMaxSeconds
+		it.spotFarmMaxRuntimeMinutes = spotFarmMaxRuntimeMinutes
+		it.spotFarmKillLimit = spotFarmKillLimit
+		it.spotFarmPlayerNearbyStop = spotFarmPlayerNearbyStop
+		it.spotFarmPlayerNearbySeconds = spotFarmPlayerNearbySeconds
+		it.spotFarmHudEnabled = spotFarmHudEnabled
+		it.spotFarmSellOfferPrices = spotFarmSellOfferPrices
+		it.spotFarmRenderEnabled = spotFarmRenderEnabled
+		it.spotFarmFailsafeAlertEnabled = spotFarmFailsafeAlertEnabled
+		it.spotFarmFailsafeAlertSoundId = spotFarmFailsafeAlertSoundId
+		it.spotFarmFailsafeAlertSoundVolume = spotFarmFailsafeAlertSoundVolume
+		it.spotFarmFailsafeAlertSoundPitch = spotFarmFailsafeAlertSoundPitch
+		it.spotFarmSlayerEnabled = spotFarmSlayerEnabled
+		it.spotFarmSlayerTier = spotFarmSlayerTier
+		it.spotFarmMinibossWeaponSlot = spotFarmMinibossWeaponSlot
+		it.spotFarmSlayerMinPurse = spotFarmSlayerMinPurse
 		it.hideonleafMacroProfitHudEnabled = hideonleafMacroProfitHudEnabled
 		it.hideonleafMacroProfitSellOffer = hideonleafMacroProfitSellOffer
 		it.hideonleafSpawnPoints = hideonleafSpawnPoints.toMutableList()

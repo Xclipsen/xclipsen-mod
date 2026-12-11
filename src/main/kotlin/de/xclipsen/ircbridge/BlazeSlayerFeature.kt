@@ -1,5 +1,7 @@
 package de.xclipsen.ircbridge
 
+import de.xclipsen.ircbridge.slayer.OwnBossMemory
+import de.xclipsen.ircbridge.slayer.SlayerOwnerTag
 import net.fabricmc.fabric.api.client.rendering.v1.level.LevelRenderContext
 import net.minecraft.client.gui.Font
 import net.minecraft.client.gui.Font.DisplayMode
@@ -25,14 +27,13 @@ object BlazeSlayerFeature {
 	private var tickCounter = 0
 	private var trackedBosses: Map<UUID, BlazeBossInfo> = emptyMap()
 	private var trackedShields: Map<UUID, HellionShieldInfo> = emptyMap()
-	private var ownBlazeBossUuid: UUID? = null
-	private var ownBlazeBossLastPosition: Vec3? = null
-	private var ownBlazeBossLastSeenTick = 0
+	/** The own Demonlord by its owner tag, shared with the Spot Farming bot's slayer ([OwnBossMemory], decision 38). */
+	private val ownBlazeBoss = OwnBossMemory()
 
 	fun statusLine(): String {
 		val config = XclipsenIrcBridgeClient.instance?.config() ?: return "Unavailable"
 		return "enabled=${config.slayerModuleEnabled && (config.slayerBlazePhaseDisplayEnabled || config.slayerBlazeColoredMobsEnabled)}, " +
-			"skyblock=${LocationTracker.isOnHypixelSkyBlock}, bosses=${trackedBosses.size}, shields=${trackedShields.size}, ownBoss=${ownBlazeBossUuid != null}"
+			"skyblock=${LocationTracker.isOnHypixelSkyBlock}, bosses=${trackedBosses.size}, shields=${trackedShields.size}, ownBoss=${ownBlazeBoss.uuid != null}"
 	}
 
 	fun onTick(client: Minecraft) {
@@ -175,9 +176,8 @@ object BlazeSlayerFeature {
 			.minByOrNull { info -> info.entity.distanceToSqr(player) }
 
 		if (ownDemonlord != null) {
-			ownBlazeBossUuid = ownDemonlord.entity.uuid
-			ownBlazeBossLastPosition = entityPosition(ownDemonlord.entity)
-			ownBlazeBossLastSeenTick = featureTickCounter
+			val entity = ownDemonlord.entity
+			ownBlazeBoss.remember(entity.uuid, entity.x, entity.y, entity.z, featureTickCounter.toLong())
 		} else {
 			expireOwnBlazeBossMemory()
 		}
@@ -187,18 +187,18 @@ object BlazeSlayerFeature {
 			.filter { info ->
 				info.kind == InfernoKind.DEMONLORD &&
 					(isSpawnedByPlayer(info.spawnedByPlayer, playerName) ||
-						(info.entity.uuid == ownBlazeBossUuid && isOwnBlazeBossMemoryFresh()))
+						ownBlazeBoss.isOwn(info.entity.uuid, featureTickCounter.toLong()))
 			}
 			.map { info -> entityPosition(info.entity) }
 			.toMutableList()
-		if (ownBossPositions.isEmpty() && isOwnBlazeBossMemoryFresh()) {
-			ownBlazeBossLastPosition?.let { ownBossPositions += it }
+		if (ownBossPositions.isEmpty() && ownBlazeBoss.isFresh(featureTickCounter.toLong())) {
+			ownBossPositions += Vec3(ownBlazeBoss.x, ownBlazeBoss.y, ownBlazeBoss.z)
 		}
 
 		return candidates.filter { info ->
 			when {
 				isSpawnedByPlayer(info.spawnedByPlayer, playerName) -> true
-				info.kind == InfernoKind.DEMONLORD -> info.entity.uuid == ownBlazeBossUuid && isOwnBlazeBossMemoryFresh()
+				info.kind == InfernoKind.DEMONLORD -> ownBlazeBoss.isOwn(info.entity.uuid, featureTickCounter.toLong())
 				else -> ownBossPositions.any { position ->
 					squaredDistanceTo(info.entity, position) <= DEMON_BOSS_DISTANCE_SQUARED
 				}
@@ -206,35 +206,14 @@ object BlazeSlayerFeature {
 		}
 	}
 
-	private fun isSpawnedByPlayer(spawnedBy: String?, playerName: String): Boolean {
-		return spawnedBy != null && spawnedBy.equals(playerName, ignoreCase = true)
-	}
+	private fun isSpawnedByPlayer(spawnedBy: String?, playerName: String): Boolean = SlayerOwnerTag.isPlayer(spawnedBy, playerName)
 
-	private fun resolveSpawnedByPlayer(names: List<String>): String? {
-		for (name in names) {
-			val match = SPAWNED_BY_PATTERN.find(name) ?: continue
-			return match.groupValues[1].trim().takeIf { it.isNotEmpty() }
-		}
-		return null
-	}
+	/** The owner of the boss from its stands: `<name>'s SLAYER BOSS` since 2026-10, or the older `Spawned by: <name>`. */
+	private fun resolveSpawnedByPlayer(names: List<String>): String? = SlayerOwnerTag.ownerOf(names)
 
-	private fun isOwnBlazeBossMemoryFresh(): Boolean {
-		return ownBlazeBossLastSeenTick > 0 &&
-			featureTickCounter - ownBlazeBossLastSeenTick <= OWN_BLAZE_BOSS_MEMORY_TICKS
-	}
+	private fun expireOwnBlazeBossMemory() = ownBlazeBoss.expire(featureTickCounter.toLong())
 
-	private fun expireOwnBlazeBossMemory() {
-		if (ownBlazeBossLastSeenTick == 0 || isOwnBlazeBossMemoryFresh()) {
-			return
-		}
-		clearOwnBlazeBossMemory()
-	}
-
-	private fun clearOwnBlazeBossMemory() {
-		ownBlazeBossUuid = null
-		ownBlazeBossLastPosition = null
-		ownBlazeBossLastSeenTick = 0
-	}
+	private fun clearOwnBlazeBossMemory() = ownBlazeBoss.clear()
 
 	private fun entityPosition(entity: LivingEntity): Vec3 = Vec3(entity.x, entity.y, entity.z)
 
@@ -587,15 +566,8 @@ object BlazeSlayerFeature {
 	private fun resolveVisibleHealth(names: List<String>): Long? {
 		for (name in names) {
 			val match = HEALTH_PATTERN.find(name) ?: continue
-			val value = match.groupValues[1].replace(",", "").toDoubleOrNull() ?: continue
-			val suffix = match.groupValues[2].lowercase(Locale.ROOT)
-			val multiplier = when (suffix) {
-				"k" -> 1_000.0
-				"m" -> 1_000_000.0
-				"b" -> 1_000_000_000.0
-				else -> 1.0
-			}
-			return (value * multiplier).roundToLong()
+			val value = MobNametag.compactNumber(match.groupValues[1], match.groupValues[2]) ?: continue
+			return value.roundToLong()
 		}
 		return null
 	}
@@ -736,9 +708,7 @@ object BlazeSlayerFeature {
 		TYPHOEUS("Inferno Typhoeus"),
 	}
 
-	private val SPAWNED_BY_PATTERN = Regex("(?i)\\bSpawned by:\\s*(?:\\[[^\\]]+\\]\\s*)?([A-Za-z0-9_]{1,16})\\b")
 	private const val SCAN_INTERVAL_TICKS = 5
-	private const val OWN_BLAZE_BOSS_MEMORY_TICKS = 400
 	private const val NAME_SEARCH_DISTANCE_SQUARED = 25.0
 	private const val DEMON_PAIR_DISTANCE_SQUARED = 256.0
 	private const val DEMON_BOSS_DISTANCE_SQUARED = 400.0

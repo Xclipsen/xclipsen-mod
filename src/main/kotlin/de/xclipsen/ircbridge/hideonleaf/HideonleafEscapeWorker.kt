@@ -1,8 +1,10 @@
 package de.xclipsen.ircbridge.hideonleaf
 
+import de.xclipsen.ircbridge.automation.AotvItems
 import de.xclipsen.ircbridge.automation.WarpCells
 import de.xclipsen.ircbridge.automation.EtherwarpRays
 import de.xclipsen.ircbridge.ShulkerTracerRenderer
+import de.xclipsen.ircbridge.automation.travel.WorldSnapshot
 import it.unimi.dsi.fastutil.longs.LongOpenHashSet
 import net.minecraft.client.Minecraft
 import net.minecraft.network.chat.Component
@@ -45,7 +47,7 @@ internal class HideonleafEscapeOutcome(val request: HideonleafEscapeRequest, val
 
 /**
  * Runs full escape searches off the client thread: one daemon worker, bot requests before precompute jobs, each search
- * against an immutable [HideonleafWorldSnapshot] view (like the path planner). Results return on the client thread via
+ * against an immutable [WorldSnapshot] view (like the path planner). Results return on the client thread via
  * [Minecraft.execute]; the caller discards them when its spot or state changed. A world change bumps the generation, so
  * nothing from the previous world is delivered.
  *
@@ -128,7 +130,7 @@ internal object HideonleafEscapeWorker {
 		inFlight = 0
 		run = null
 		if (ownsSnapshot) {
-			HideonleafWorldSnapshot.clear()
+			WorldSnapshot.clear()
 			ownsSnapshot = false
 		}
 	}
@@ -165,7 +167,7 @@ internal object HideonleafEscapeWorker {
 		val player = client.player ?: return "no player"
 		if (client.level == null) return "no world"
 		if (pending.isNotEmpty() || inFlight > 0) return "already running (${pending.size} waiting, $inFlight searching)"
-		val aotv = HideonleafItems.findAotv(player) ?: return "put an Aspect of the Void in your hotbar first (its tuning sets the ranges)"
+		val aotv = AotvItems.findAotv(player) ?: return "put an Aspect of the Void in your hotbar first (its tuning sets the ranges)"
 		val shulkers = ShulkerTracerRenderer.shulkers().filter {
 			it.isAlive && !it.isRemoved && it.distanceToSqr(player) <= PRECOMPUTE_RADIUS * PRECOMPUTE_RADIUS
 		}.take(MAX_PRECOMPUTE)
@@ -193,7 +195,7 @@ internal object HideonleafEscapeWorker {
 		HideonleafEscapeCache.tick()
 		if (pending.isEmpty()) {
 			if (ownsSnapshot && inFlight == 0 && !botRunning) {
-				HideonleafWorldSnapshot.clear()
+				WorldSnapshot.clear()
 				ownsSnapshot = false
 			}
 			return
@@ -210,15 +212,15 @@ internal object HideonleafEscapeWorker {
 			// The running bot ticks (and on stop clears) the snapshot itself.
 			ownsSnapshot = false
 		} else {
-			HideonleafWorldSnapshot.tick(level, player.x, player.z)
+			WorldSnapshot.tick(level, player.x, player.z)
 			ownsSnapshot = true
 		}
 		val iterator = pending.iterator()
 		while (iterator.hasNext()) {
 			val job = iterator.next()
-			if (HideonleafWorldSnapshot.covers(job.x, job.z, COVER_RADIUS)) {
+			if (WorldSnapshot.covers(job.x, job.z, COVER_RADIUS)) {
 				iterator.remove()
-				if (submit(job.request, HideonleafWorldSnapshot.newView(), ::onPrecomputed)) inFlight++ else run?.let { it.dropped++ }
+				if (submit(job.request, WorldSnapshot.newView(), ::onPrecomputed)) inFlight++ else run?.let { it.dropped++ }
 			} else if (++job.waited > MAX_WAIT_TICKS) {
 				iterator.remove()
 				run?.let { it.dropped++ }

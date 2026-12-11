@@ -19,8 +19,8 @@ import net.minecraft.world.entity.player.Player
 import net.minecraft.world.level.Level
 
 /**
- * Server side of the dev testmod: a fake Hypixel SkyBlock server inside the `galatea_test` singleplayer world.
- * Every handler is a no-op in other worlds.
+ * Server side of the dev testmod: a fake Hypixel SkyBlock server inside the `galatea_test` or `hub_test` singleplayer
+ * world ([TestWorld]). Every handler is a no-op in other worlds.
  */
 class XclipsenTestmod : ModInitializer {
 	override fun onInitialize() {
@@ -33,21 +33,53 @@ class XclipsenTestmod : ModInitializer {
 				SimSettings.applyLive(server)
 			}
 			HideonleafSimulation.onServerStarted(server)
+			MobSimulation.onServerStarted(server)
+			SlayerSimulation.onServerStarted(server)
+			SimSidebar.onServerStarted(server)
+		}
+		// Before the final save: the world (and a template made from it) keeps no ghouls, board or forced chunks.
+		ServerLifecycleEvents.SERVER_STOPPING.register { server ->
+			MobSimulation.onServerStopping(server)
+			SlayerSimulation.onServerStopping(server)
+			SimSidebar.onServerStopping(server)
 		}
 		ServerLifecycleEvents.SERVER_STOPPED.register { _ ->
 			if (TestWorld.active) LocationBridge.publish(null, "")
 			HideonleafSimulation.onServerStopped()
+			MobSimulation.onServerStopped()
+			SlayerSimulation.onServerStopped()
+			SimSidebar.onServerStopped()
 			AotvSimulation.reset()
 			InputLatency.reset()
+			SimPlayers.reset()
 			SimSettings.onServerStopped()
 			TestWorld.onServerStopped()
 		}
-		ServerTickEvents.END_SERVER_TICK.register { server -> HideonleafSimulation.tick(server) }
-		ServerEntityEvents.ENTITY_LOAD.register { entity, _ -> HideonleafSimulation.onEntityLoad(entity) }
+		ServerTickEvents.END_SERVER_TICK.register { server ->
+			HideonleafSimulation.tick(server)
+			MobSimulation.tick(server)
+			SlayerSimulation.tick(server)
+			SimSidebar.tick(server)
+		}
+		ServerEntityEvents.ENTITY_LOAD.register { entity, _ ->
+			HideonleafSimulation.onEntityLoad(entity)
+			MobSimulation.onEntityLoad(entity)
+			SlayerSimulation.onEntityLoad(entity)
+		}
 		ServerPlayConnectionEvents.JOIN.register { handler, _, _ -> HideonleafSimulation.onPlayerJoin(handler.player) }
 		ServerPlayerEvents.AFTER_RESPAWN.register { _, newPlayer, alive -> SimPlayers.onRespawn(newPlayer, alive) }
-		ServerLivingEntityEvents.ALLOW_DAMAGE.register { entity, source, _ -> SimPlayers.allowDamage(entity, source) }
-		CommandRegistrationCallback.EVENT.register { dispatcher, _, _ -> TestCommands.register(dispatcher) }
+		ServerLivingEntityEvents.ALLOW_DAMAGE.register { entity, source, amount ->
+			SimPlayers.allowDamage(entity, source).also { if (it) MobSimulation.onAllowedDamage(entity, source, amount) }
+		}
+		ServerLivingEntityEvents.AFTER_DAMAGE.register { entity, source, _, _, _ -> MobSimulation.onDamaged(entity, source) }
+		ServerLivingEntityEvents.AFTER_DEATH.register { entity, source ->
+			MobSimulation.onDeath(entity, source)
+			SlayerSimulation.onDeath(entity, source)
+		}
+		CommandRegistrationCallback.EVENT.register { dispatcher, _, _ ->
+			TestCommands.register(dispatcher)
+			SlayerSimulation.register(dispatcher)
+		}
 
 		UseItemCallback.EVENT.register { player, level, hand -> useAspectOfTheVoid(player, level, hand) }
 		// Right-clicking a block with the AOTV (a shovel) must teleport too and never make dirt paths.
@@ -60,6 +92,7 @@ class XclipsenTestmod : ModInitializer {
 		// with shulkerHitDeflects. Nothing ever takes damage.
 		AttackEntityCallback.EVENT.register { player, level, _, entity, _ ->
 			if (level.isClientSide() || !TestWorld.active) return@register InteractionResult.PASS
+			if (player is ServerPlayer) SlayerSimulation.onAttack(player, entity)
 			val tags = entity.entityTags()
 			if (HideonleafSimulation.BULLET_TAG in tags && player is ServerPlayer) HideonleafSimulation.onUseClick(player)
 			if (HideonleafSimulation.SHULKER_TAG in tags && player is ServerPlayer && SimSettings.SHULKER_HIT_DEFLECTS.value) {

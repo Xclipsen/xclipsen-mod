@@ -43,7 +43,11 @@ class ToggleSetting(
 	enabledWhen: ConfigCondition? = null,
 ) : Setting(label, description, visibleWhen, enabledWhen)
 
-/** A stepped numeric value in [min]..[max]; [format] renders the value label (the screen caches it per value). */
+/**
+ * A stepped numeric value in [min]..[max]; [format] renders the value label (the screen caches it per value). A label
+ * that also names something else of the working copy (e.g. a limit set by another option) uses [formatIn] instead; the
+ * screen formats it again when the value or [formatKey] changes, so the key must cover everything else it reads.
+ */
 class SliderSetting(
 	label: String,
 	val min: Double,
@@ -55,7 +59,12 @@ class SliderSetting(
 	description: String? = null,
 	visibleWhen: ConfigCondition? = null,
 	enabledWhen: ConfigCondition? = null,
+	val formatKey: (BridgeConfig) -> Long = { 0L },
+	val formatIn: ((BridgeConfig, Double) -> String)? = null,
 ) : Setting(label, description, visibleWhen, enabledWhen) {
+	/** The value label of [value]: [formatIn] with [config] when declared, otherwise [format]. */
+	fun valueText(config: BridgeConfig, value: Double): String = formatIn?.invoke(config, value) ?: format(value)
+
 	/** The current value as 0..1 along the rail. */
 	fun progress(config: BridgeConfig): Float =
 		if (max <= min) 0f else ((get(config).coerceIn(min, max) - min) / (max - min)).toFloat()
@@ -496,8 +505,10 @@ class SettingGroupBuilder internal constructor() {
 		description: String? = null,
 		visibleWhen: ConfigCondition? = null,
 		enabledWhen: ConfigCondition? = null,
+		formatKey: (BridgeConfig) -> Long = { 0L },
+		formatIn: ((BridgeConfig, Double) -> String)? = null,
 	) {
-		settings += SliderSetting(label, min, max, step, get, set, format, description, visibleWhen, enabledWhen)
+		settings += SliderSetting(label, min, max, step, get, set, format, description, visibleWhen, enabledWhen, formatKey, formatIn)
 	}
 
 	/** An integer slider; the stepped value is rounded to the nearest whole number before [set]. */

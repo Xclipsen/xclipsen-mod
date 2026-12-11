@@ -94,7 +94,7 @@ its name to `ACCOUNT_FIELDS` in `BridgeConfigManager.kt`. Today that set holds `
 | HUD | `XclipsenHudElement.kt`, `XclipsenHudManager.kt`, `XclipsenHudEditorScreen.kt` |
 | World rendering | `XclipsenWorldRenderUtils`, `XclipsenGeometryBuffers` |
 | Network | `ClientBackendBridgeService.kt` (mod backend + IRC bridge), `ModBackendSessionLogin.kt`, `minigame/client/MinigameNetwork.kt` |
-| Sub-packages | `mixin/` (Kotlin mixins, listed in `src/main/resources/xclipsen-mod.mixins.json`), `minigame/{core,games,client,ui}` (`docs/minigames.md`), `hideonleaf/`, `automation/` (shared input, rotation and etherwarp helpers) |
+| Sub-packages | `mixin/` (Kotlin mixins, listed in `src/main/resources/xclipsen-mod.mixins.json`), `minigame/{core,games,client,ui}` (`docs/minigames.md`), `hideonleaf/`, `automation/` (shared input, rotation and etherwarp helpers; `MenuClicks.leftClick` is the one automated container click, used by the Experimentation Table and the slayer restart), `slayer/` (shared slayer quest state, owner tag and boss attribution for every slayer feature) |
 | Java | only `src/main/java/net/minecraft/...` for package-private helpers |
 | Tests | `src/test` (JUnit), `src/gametest` (headless client screenshots), `src/testmod` (dev-only fake Hypixel) |
 
@@ -227,7 +227,7 @@ Builders on `SettingGroupBuilder` (all take `description`, `visibleWhen`, `enabl
 | Builder | Use | Notes |
 |---|---|---|
 | `toggle` | on/off | |
-| `slider` / `intSlider` | stepped number | `format` is cached per value |
+| `slider` / `intSlider` | stepped number | `format` is cached per value; `slider(…, formatKey, formatIn)` for a label that also names another option (Spot Farming's Attack Range shows the melee cap of a left click) |
 | `color` | `#RRGGBB` | always the shared colour picker |
 | `sound` | id + volume + pitch | shared sound picker; id normalised automatically |
 | `dropdown` | a few fixed options | `onChange` for values outside `BridgeConfig` (`LoaderBridge.setChannel`) |
