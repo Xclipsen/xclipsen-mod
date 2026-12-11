@@ -252,7 +252,7 @@ java {
 }
 
 // Every `./gradlew jar` uploads the core JAR, signed, into the `privat` release channel of the mod backend
-// (docs/loader-plan.md). The signing key and upload token live only on lab and ionos in ~/.config/xclipsen-release/
+// (docs/loader-plan.md). The signing key and upload token live only on lab, ionos and netcup in ~/.config/xclipsen-release/
 // (signing-key.pem, upload-token); without them, or offline, the upload is skipped with a note.
 val releaseSecretsDir: File = File(System.getProperty("user.home"), ".config/xclipsen-release")
 
