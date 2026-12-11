@@ -20,6 +20,15 @@ class BotScreenPolicyTest {
 	}
 
 	@Test
+	fun `only the menu the bot asked for keeps it running, every other server screen stays a failsafe`() {
+		assertNull(BotScreenPolicy.stopCause(Kind.SERVER, travelling = false, hopping = false, expectedMenu = true))
+		assertEquals(BotStopCause.FAILSAFE, BotScreenPolicy.stopCause(Kind.SERVER, travelling = false, hopping = false, expectedMenu = false))
+		// The exemption is for server menus only: the player's screens and loading screens keep their causes.
+		assertEquals(BotStopCause.USER, BotScreenPolicy.stopCause(Kind.PLAYER, travelling = false, hopping = false, expectedMenu = true))
+		assertEquals(BotStopCause.FAILSAFE, BotScreenPolicy.stopCause(Kind.LOADING, travelling = false, hopping = false, expectedMenu = true))
+	}
+
+	@Test
 	fun `the player's own screens stop the hunt and hops quietly, the trip keeps running`() {
 		assertEquals(BotStopCause.USER, cause(Kind.PLAYER))
 		assertEquals(BotStopCause.USER, cause(Kind.PLAYER, hopping = true))

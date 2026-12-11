@@ -32,10 +32,12 @@ internal object BotScreenPolicy {
 	/**
 	 * The stop an open screen of [kind] causes, or null while the bot keeps running. [travelling]: a trip to another
 	 * island that only waits for warps and steers nothing, so the player may use their own screens meanwhile; [hopping]:
-	 * a lobby hop or such a trip, whose world changes show loading screens. A screen the server shows is always a failsafe.
+	 * a lobby hop or such a trip, whose world changes show loading screens. A screen the server shows is a failsafe,
+	 * except the one menu the bot itself asked for ([expectedMenu]: the Spot Farming slayer's Maddox menus, by state,
+	 * title and time window after its own call; [de.xclipsen.ircbridge.slayer.MaddoxFlow.acceptsScreen]).
 	 */
-	fun stopCause(kind: Kind, travelling: Boolean, hopping: Boolean): BotStopCause? = when (kind) {
-		Kind.SERVER -> BotStopCause.FAILSAFE
+	fun stopCause(kind: Kind, travelling: Boolean, hopping: Boolean, expectedMenu: Boolean = false): BotStopCause? = when (kind) {
+		Kind.SERVER -> if (expectedMenu) null else BotStopCause.FAILSAFE
 		Kind.LOADING -> if (hopping || travelling) null else BotStopCause.FAILSAFE
 		Kind.PLAYER -> if (travelling) null else BotStopCause.USER
 	}

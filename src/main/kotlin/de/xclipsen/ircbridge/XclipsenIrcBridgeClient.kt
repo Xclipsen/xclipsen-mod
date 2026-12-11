@@ -15,6 +15,7 @@ import de.xclipsen.ircbridge.hideonleaf.HideonleafProfitTracker
 import de.xclipsen.ircbridge.loot.LootTracker
 import de.xclipsen.ircbridge.hideonleaf.HideonleafTelemetry
 import de.xclipsen.ircbridge.freecam.FreecamBoxPicker
+import de.xclipsen.ircbridge.slayer.SlayerQuestTracker
 import de.xclipsen.ircbridge.spotfarm.SpotFarmBot
 import de.xclipsen.ircbridge.spotfarm.SpotFarmCommands
 import de.xclipsen.ircbridge.spotfarm.SpotFarmRenderer
@@ -209,6 +210,8 @@ class XclipsenIrcBridgeClient : ClientModInitializer {
 			ProfilesFeature.onIncomingGameMessage(message, overlay)
 			DailiesFeature.onIncomingGameMessage(message, overlay)
 			HideonleafBot.onGameMessage(message, overlay)
+			// Before the bot: its slayer reads the quest events of this line.
+			if (!overlay) SlayerQuestTracker.onChat(message.string)
 			SpotFarmBot.onGameMessage(message, overlay)
 			HideonleafProfitTracker.onGameMessage(message, overlay)
 			LootTracker.onGameMessage(message, overlay)
@@ -1285,6 +1288,7 @@ class XclipsenIrcBridgeClient : ClientModInitializer {
 		ShulkerTracerRenderer.onTick(client)
 		HideonleafScanner.onEndTick(client)
 		HideonleafBot.onTick(client)
+		SlayerQuestTracker.onTick(client)
 		SpotFarmBot.onTick(client)
 		SpotFarmRenderer.onTick()
 		HideonleafTelemetry.onTick(client)

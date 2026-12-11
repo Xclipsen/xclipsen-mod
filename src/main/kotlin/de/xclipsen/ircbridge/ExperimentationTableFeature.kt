@@ -2,6 +2,7 @@ package de.xclipsen.ircbridge
 
 import com.mojang.blaze3d.platform.InputConstants
 import de.xclipsen.ircbridge.automation.AotvItems
+import de.xclipsen.ircbridge.automation.MenuClicks
 import de.xclipsen.ircbridge.mixin.HandledScreenAccessor
 import net.fabricmc.fabric.api.client.keymapping.v1.KeyMappingHelper
 import net.fabricmc.fabric.api.client.screen.v1.ScreenEvents
@@ -22,7 +23,6 @@ import net.minecraft.world.entity.Interaction
 import net.minecraft.world.entity.decoration.ArmorStand
 import net.minecraft.world.entity.player.Inventory
 import net.minecraft.world.inventory.AbstractContainerMenu
-import net.minecraft.world.inventory.ContainerInput
 import net.minecraft.world.inventory.Slot
 import net.minecraft.world.item.BlockItem
 import net.minecraft.world.item.DyeItem
@@ -899,14 +899,10 @@ object ExperimentationTableFeature {
 	private fun menuLoaded(menu: AbstractContainerMenu): Boolean = containerSlots(menu).lastOrNull()?.hasRawItem() == true
 
 	private fun clickSlot(client: Minecraft, menu: AbstractContainerMenu, slotId: Int): Boolean {
-		val player = client.player ?: return false
-		val gameMode = client.gameMode ?: return false
 		val now = System.currentTimeMillis()
-		if (player.containerMenu !== menu || slotId !in menu.slots.indices) return false
 		if (now - lastClickAt < MIN_CLICK_GAP_MS || !serverResponsive(now)) return false
 		// Taunahi clicks experiment slots with a plain left click (PICKUP, button 0).
-		GuiRecorder.noteAutomatedClick()
-		gameMode.handleContainerInput(menu.containerId, slotId, 0, ContainerInput.PICKUP, player)
+		if (!MenuClicks.leftClick(client, menu, slotId)) return false
 		lastClickAt = now
 		return true
 	}
