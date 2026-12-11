@@ -11,8 +11,9 @@ import java.util.UUID
  *   also one without an owner tag (never attacked).
  * - A miniboss is ours when the player's quest runs, Hypixel announced `SLAYER MINIBOSS!` within [MINI_CHAT_WINDOW_MS]
  *   of its first sighting, and it first stood within [MINI_OWN_RADIUS] blocks of the player (Hypixel spawns them next
- *   to the player who earned them). One seen longer than the window without such a line is foreign; the decision
- *   sticks to its entity id.
+ *   to the player who earned them). One line claims one mini: of several candidates (another player's mini spawned
+ *   nearby at the same time) the one first seen nearest. One seen longer than the window without an unclaimed line is
+ *   foreign; the decision sticks to its entity id.
  */
 class RevenantAttribution(private val memory: OwnBossMemory = OwnBossMemory()) {
 	/** One scanned mob: entity [id], its bare nametag [name] (no level, symbols, health) and every text above it. */
@@ -48,7 +49,7 @@ class RevenantAttribution(private val memory: OwnBossMemory = OwnBossMemory()) {
 	var last: Result = EMPTY
 		private set
 
-	/** Hypixel's `SLAYER MINIBOSS!` line at [nowMs]: minis seen around it become the player's. */
+	/** Hypixel's `SLAYER MINIBOSS!` line at [nowMs]: the nearest mini seen around it becomes the player's. */
 	fun onMinibossChat(nowMs: Long) {
 		minibossChatsMs.addLast(nowMs)
 		while (minibossChatsMs.size > MAX_CHATS) minibossChatsMs.removeFirst()
@@ -64,6 +65,7 @@ class RevenantAttribution(private val memory: OwnBossMemory = OwnBossMemory()) {
 		var ownTier: Int? = null
 		var ownDistance = Double.MAX_VALUE
 		val minis = ArrayList<Mob>()
+		val miniCandidates = ArrayList<Mob>()
 		val present = HashSet<Int>(mobs.size * 2)
 		for (mob in mobs) {
 			present += mob.id
@@ -85,7 +87,13 @@ class RevenantAttribution(private val memory: OwnBossMemory = OwnBossMemory()) {
 				continue
 			}
 			if (!RevenantNames.isMiniboss(mob.name)) continue
-			when (decideMini(mob, distance, questActive, nowMs)) {
+			sightings.getOrPut(mob.id) { Sighting(nowMs, distance, questActive) }
+			miniCandidates += mob
+		}
+		// The nearest first sighting claims a chat line first.
+		miniCandidates.sortBy { sightings.getValue(it.id).distance }
+		for (mob in miniCandidates) {
+			when (decideMini(mob, nowMs)) {
 				true -> minis += mob
 				false, null -> foreign += mob.id
 			}
@@ -101,14 +109,17 @@ class RevenantAttribution(private val memory: OwnBossMemory = OwnBossMemory()) {
 	}
 
 	/** True: ours; false: another player's; null: not decided yet (treated as foreign until it is). */
-	private fun decideMini(mob: Mob, distance: Double, questActive: Boolean, nowMs: Long): Boolean? {
+	private fun decideMini(mob: Mob, nowMs: Long): Boolean? {
 		if (mob.id in ownMinis) return true
 		if (mob.id in foreignMinis) return false
-		val sighting = sightings.getOrPut(mob.id) { Sighting(nowMs, distance, questActive) }
-		val chat = minibossChatsMs.any { kotlin.math.abs(it - sighting.firstMs) <= MINI_CHAT_WINDOW_MS }
-		if (chat && sighting.questActive && sighting.distance <= MINI_OWN_RADIUS) {
-			ownMinis += mob.id
-			return true
+		val sighting = sightings.getValue(mob.id)
+		if (sighting.questActive && sighting.distance <= MINI_OWN_RADIUS) {
+			val chat = minibossChatsMs.indexOfFirst { kotlin.math.abs(it - sighting.firstMs) <= MINI_CHAT_WINDOW_MS }
+			if (chat >= 0) {
+				minibossChatsMs.removeAt(chat)
+				ownMinis += mob.id
+				return true
+			}
 		}
 		if (nowMs - sighting.firstMs > MINI_CHAT_WINDOW_MS || !sighting.questActive || sighting.distance > MINI_OWN_RADIUS) {
 			foreignMinis += mob.id

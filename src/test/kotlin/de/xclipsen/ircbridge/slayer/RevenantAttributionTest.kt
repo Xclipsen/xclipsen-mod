@@ -74,6 +74,24 @@ class RevenantAttributionTest {
 	}
 
 	@Test
+	fun `one chat line claims one mini, the nearest of those spawned with it`() {
+		val attribution = RevenantAttribution()
+		attribution.onMinibossChat(1_000)
+		// Another player's mini spawned 12 blocks away in the same second: it waits, then becomes foreign.
+		val result = attribution.update(listOf(mini(9, 12.0), mini(7, 2.0)), me, 0.0, 70.0, 0.0, true, 1, 1_100)
+		assertEquals(listOf(7), result.ownMinis.map { it.id })
+		assertEquals(setOf(9), result.foreign)
+		val late = attribution.update(listOf(mini(9, 12.0), mini(7, 2.0)), me, 0.0, 70.0, 0.0, true, 2, 1_100 + RevenantAttribution.MINI_CHAT_WINDOW_MS + 1)
+		assertEquals(listOf(7), late.ownMinis.map { it.id })
+		assertEquals(setOf(9), late.foreign)
+		// Two lines: two minis of ours.
+		val twice = RevenantAttribution()
+		twice.onMinibossChat(1_000)
+		twice.onMinibossChat(1_050)
+		assertEquals(listOf(7, 9), twice.update(listOf(mini(9, 12.0), mini(7, 2.0)), me, 0.0, 70.0, 0.0, true, 1, 1_100).ownMinis.map { it.id })
+	}
+
+	@Test
 	fun `without our quest a mini is never ours`() {
 		val attribution = RevenantAttribution()
 		attribution.onMinibossChat(1_000)
