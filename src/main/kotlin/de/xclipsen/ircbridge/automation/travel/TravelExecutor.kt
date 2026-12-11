@@ -265,8 +265,15 @@ internal class TravelExecutor(private val host: Host, private val sink: Automati
 	private var followYaw = Float.NaN
 	/** A teleport follows the walk run: its end keeps the careful rest rules. */
 	private var followTeleportAfter = false
+	/** The running walk started as a follow walk (it stays one after handing its end to the careful rules). */
+	private var walkFollowed = false
+	/** The follow walk's corridor (also after its careful end), for the unplanned-drop trace; null for a careful walk. */
+	private var followCorridor: LongOpenHashSet? = null
 	private val followPoint = DoubleArray(2)
 	private val followDirection = DoubleArray(2)
+	/** Feet height of each walk cell and of the walk's start cell, read on the walk's first tick ([followFlightSafe]). */
+	private var followCellY = DoubleArray(0)
+	private var followStartY = Double.NaN
 	/** The walk's last press was taken for a walk (no sprint key, no sprint, no double tap): debug check of the model. */
 	private var walkPressWalked = false
 	/** The sneak of the walk's end before an etherwarp is down: it stays down until the walk ends ([finishWalk] carries it on). */
@@ -833,6 +840,9 @@ internal class TravelExecutor(private val host: Host, private val sink: Automati
 				WalkModel.turnReached(walkCells, walkIndex, walkStartCell, player.x, player.z, velocity, walkTurnScratch)) ||
 				(last && WalkModel.standingIn(cell, player.x, player.z, velocity))
 			if (!arrived || abs(player.y - targetY) >= 1.1) break
+			// The end of a follow walk: feet still on the edge above a lower last cell have not stepped down into it (a
+			// replan from there would plan the same step again).
+			if (last && walkFollowed && player.y - targetY > FOLLOW_END_ABOVE) break
 			log {
 				val along = walkTurnAlong(player, walkIndex)
 				"WALK cell ${walkIndex + 1}/${walkCells.size} ${AutomationDebug.cell(cell)} reached at ${AutomationDebug.xyz(player.x, player.y, player.z)} " +
@@ -929,6 +939,9 @@ internal class TravelExecutor(private val host: Host, private val sink: Automati
 		followBest = 0.0
 		followYaw = Float.NaN
 		followTeleportAfter = teleportAfter
+		walkFollowed = legs != null
+		followCorridor = legs?.corridor
+		followCellY = DoubleArray(0)
 		if (legs == null) return
 		// Each walk cell's position along the legs: its centre projected onto the leg it belongs to.
 		followCellArc = DoubleArray(walkCells.size)
@@ -977,6 +990,9 @@ internal class TravelExecutor(private val host: Host, private val sink: Automati
 			walkBestDistance = Double.MAX_VALUE
 			walkStallTicks = 0
 			walkAimYaw = Float.NaN
+			// The careful rules steer with forward alone: a strafe of the follow walk would carry the feet off the cells.
+			MovementInput.left = false
+			MovementInput.right = false
 			return false
 		}
 		if (remaining <= max(FOLLOW_ARRIVE, velocity)) {
@@ -1023,8 +1039,9 @@ internal class TravelExecutor(private val host: Host, private val sink: Automati
 		}
 		val sprint = !player.isInWater && remaining > WalkModel.SPRINT_REMAINING
 		val sprinting = player.isSprinting || sprint
+		val acceleration = WalkModel.acceleration(speed, sprinting)
 		val wanted = SteerKeys.keys(Mth.wrapDegrees(yaw - player.yRot).toDouble())
-		val keys = safeKeys(legs, player, wanted, x, z, motion.x, motion.z, WalkModel.acceleration(speed, sprinting))
+		var keys = safeKeys(legs, player, wanted, x, z, motion.x, motion.z, acceleration)
 		changed("followBrake", keys != wanted) {
 			if (keys != wanted) {
 				"WALK brake at ${AutomationDebug.xyz(x, player.y, z)} v=${AutomationDebug.d2(velocity)}: the coast would leave the checked columns" +
@@ -1033,13 +1050,31 @@ internal class TravelExecutor(private val host: Host, private val sink: Automati
 				"WALK brake over at ${AutomationDebug.xyz(x, player.y, z)}"
 			}
 		}
-		MovementInput.sneak = false
+		// Down steps at speed: the run flies over them, and a flight over several lands as one long fall. Forward only
+		// while every flight ahead lands safely; when even a released run would not, the sneak holds it at the edge.
+		val cells = EtherwarpRays.levelCells(level)
+		if (followCellY.size != walkCells.size) {
+			followCellY = DoubleArray(walkCells.size) { TravelRays.feetY(cells, walkCells[it]) }
+			followStartY = TravelRays.feetY(cells, walkStartCell)
+		}
+		if (keys != 0) {
+			val push = if (keys and SteerKeys.FORWARD != 0) acceleration else acceleration / WalkModel.SPRINT_FACTOR
+			if (!followFlightSafe(legs, player, progress, velocity, push)) keys = 0
+		}
+		val edgeSneak = keys == 0 && player.onGround() && !followFlightSafe(legs, player, progress, velocity, 0.0)
+		changed("followDescent", keys == 0 && wanted != 0) {
+			if (keys == 0 && wanted != 0) {
+				"WALK descent brake at ${AutomationDebug.xyz(x, player.y, z)} v=${AutomationDebug.d2(velocity)}${if (edgeSneak) " (sneaking at the edge)" else ""}"
+			} else {
+				"WALK descent brake over at ${AutomationDebug.xyz(x, player.y, z)} v=${AutomationDebug.d2(velocity)}"
+			}
+		}
+		MovementInput.sneak = edgeSneak
 		MovementInput.forward = keys and SteerKeys.FORWARD != 0
 		MovementInput.left = keys and SteerKeys.LEFT != 0
 		MovementInput.right = keys and SteerKeys.RIGHT != 0
 		MovementInput.sprint = MovementInput.forward && sprint
 		// Rises: the next cell's feet height, as on the cell path (a step-up with the talisman needs no jump).
-		val cells = EtherwarpRays.levelCells(level)
 		val targetY = TravelRays.feetY(cells, cell)
 		val cellDx = BlockPos.getX(cell) + 0.5 - x
 		val cellDz = BlockPos.getZ(cell) + 0.5 - z
@@ -1069,6 +1104,52 @@ internal class TravelExecutor(private val host: Host, private val sink: Automati
 			if (WalkModel.coastStays(legs, x, z, vx + followDirection[0] * push, vz + followDirection[1] * push)) return keys
 		}
 		return 0
+	}
+
+	/**
+	 * Whether the run, pushed by [push] this tick and released after, lands every flight off the steps ahead within
+	 * [FOLLOW_SAFE_FALL]: on the ground it keeps [WalkModel.GROUND_DRAG] of its speed per tick, in the air 0.91 while
+	 * gravity pulls the feet down; the ground along the legs is the feet height of the walk cell nearest each point.
+	 * Followed until the run stands, the walk's end, or [FOLLOW_FLIGHT_TICKS].
+	 */
+	private fun followFlightSafe(legs: FollowWalk, player: LocalPlayer, progress: Double, velocity: Double, push: Double): Boolean {
+		var arc = progress
+		var y = player.y
+		var vy = player.deltaMovement.y
+		var vh = velocity
+		var grounded = player.onGround()
+		var top = if (grounded) y else y + player.fallDistance
+		var index = max(0, walkIndex - 1)
+		for (tick in 0 until FOLLOW_FLIGHT_TICKS) {
+			val move = vh + if (tick == 0) push else 0.0
+			arc += move
+			if (arc >= legs.length) return true
+			while (index < walkCells.size - 1 && arc > (followCellArc[index] + followCellArc[index + 1]) * 0.5) index++
+			val ground = if (index == 0 && arc < followCellArc[0] - 0.5) followStartY else followCellY[index]
+			if (grounded) {
+				if (ground < y - FOLLOW_STEP_EPSILON) {
+					grounded = false
+					top = y
+					vy = -FLIGHT_GRAVITY * FLIGHT_VERTICAL_DRAG
+				} else {
+					y = max(y, ground)
+				}
+			}
+			if (!grounded) {
+				y += vy
+				if (y <= ground) {
+					if (top - ground > FOLLOW_SAFE_FALL) return false
+					grounded = true
+					y = ground
+					vy = 0.0
+				} else {
+					vy = (vy - FLIGHT_GRAVITY) * FLIGHT_VERTICAL_DRAG
+				}
+			}
+			vh = move * if (grounded) WalkModel.GROUND_DRAG else FLIGHT_AIR_DRAG
+			if (grounded && vh < FOLLOW_FLIGHT_STOP) return true
+		}
+		return true
 	}
 
 	private fun legLength(legs: FollowWalk, leg: Int): Double = legs.arc[leg + 1] - legs.arc[leg]
@@ -1165,7 +1246,7 @@ internal class TravelExecutor(private val host: Host, private val sink: Automati
 
 	/**
 	 * Debug trace: the feet landed more than [UNPLANNED_DROP] lower than they last stood, in a column that is no walk
-	 * cell (the planner's drops end in one).
+	 * cell (the planner's drops end in one) nor, on a follow walk, in its corridor.
 	 */
 	private fun traceWalkDrop(player: LocalPlayer) {
 		if (!player.onGround()) return
@@ -1175,6 +1256,8 @@ internal class TravelExecutor(private val host: Host, private val sink: Automati
 		val x = Mth.floor(player.x)
 		val z = Mth.floor(player.z)
 		if (walkCells.any { BlockPos.getX(it) == x && BlockPos.getZ(it) == z }) return
+		// A follow walk's legs cross the columns of their corridor, not only the cells.
+		if (followCorridor?.contains(WalkModel.column(x, z)) == true) return
 		log { "WALK unplanned drop of ${AutomationDebug.d2(drop)} blocks in column $x,$z at ${AutomationDebug.xyz(player.x, player.y, player.z)}" }
 	}
 
@@ -1713,6 +1796,20 @@ internal class TravelExecutor(private val host: Host, private val sink: Automati
 		private const val FOLLOW_ARRIVE = 0.4
 		/** Follow walk: the careful end starts this much before the run's coast reaches the end (blocks). */
 		private const val FOLLOW_TAIL_MARGIN = 1.0
+		/** Follow walk: feet more than this above a lower last cell still stand on the edge above it. */
+		private const val FOLLOW_END_ABOVE = 0.55
+		/** Follow walk: the longest fall a flight off the steps ahead may end in (fall damage starts above 3 blocks). */
+		private const val FOLLOW_SAFE_FALL = 2.5
+		/** Follow walk: ticks of a run (and its flights) [followFlightSafe] follows ahead. */
+		private const val FOLLOW_FLIGHT_TICKS = 40
+		/** Follow walk: below this speed (blocks per tick) on the ground the run counts as standing. */
+		private const val FOLLOW_FLIGHT_STOP = 0.03
+		/** Follow walk: ground lower than the feet by more than this is a step down the run flies off. */
+		private const val FOLLOW_STEP_EPSILON = 0.05
+		/** Vanilla free fall per tick: gravity, then the vertical drag; horizontally the air keeps 0.91 per tick. */
+		private const val FLIGHT_GRAVITY = 0.08
+		private const val FLIGHT_VERTICAL_DRAG = 0.98
+		private const val FLIGHT_AIR_DRAG = 0.91
 		private const val WALK_STALL_TICKS = 40
 		/** Walk in water: the jump key stays down while the next cell's feet lie this much above the floating feet. */
 		private const val WALK_SWIM_OUT_RISE = 0.2
