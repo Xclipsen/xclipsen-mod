@@ -176,8 +176,7 @@ internal object SkyBlockSettings {
 				formatIn = ::spotFarmRangeText,
 			)
 			toggle("Skip Others' Mobs", { it.spotFarmSkipContested }, { config, value -> config.spotFarmSkipContested = value })
-		}
-		group("Slayer") {
+			// The Revenant slayer's options close the Combat tab: a fifth tab would cut the tab labels short.
 			toggle(
 				"Revenant Slayer", { it.spotFarmSlayerEnabled }, { config, value -> config.spotFarmSlayerEnabled = value },
 				description = "Runs Revenant Horror quests while farming: your own boss and minibosses first, chased up to 64 blocks from the spot, " +

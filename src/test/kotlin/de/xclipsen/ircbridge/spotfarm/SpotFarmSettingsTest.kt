@@ -41,14 +41,15 @@ class SpotFarmSettingsTest {
 	private fun setting(label: String): Setting = module.settings.single { it.label == label }
 
 	@Test
-	fun `the module declares every option of the classic panel and the slayer in five tabs`() {
+	fun `the module declares every option of the classic panel and the slayer in four tabs`() {
 		assertEquals(ConfigCategory.SKYBLOCK, ConfigSection.SPOT_FARMING.category)
 		val config = BridgeConfig()
 		assertFalse(ConfigSection.SPOT_FARMING.isEnabled(config), "off by default")
 		ConfigSection.SPOT_FARMING.toggle(config)
 		assertTrue(config.spotFarmEnabled, "the module switch is spotFarmEnabled")
 		assertTrue(module.usesTabs)
-		assertEquals(listOf("Farming", "Combat", "Slayer", "Behaviour", "Safety"), module.groups.map { it.label })
+		// The slayer closes the Combat tab: five tabs would cut the labels short in the detail column.
+		assertEquals(listOf("Farming", "Combat", "Behaviour", "Safety"), module.groups.map { it.label })
 		assertEquals(
 			listOf(
 				"Open editor", "Auto Warp to Spot Island", "Return to Spot", "Patrol When Idle", "Teleport Shortcuts", "Teleport From", "Mana Reserve",

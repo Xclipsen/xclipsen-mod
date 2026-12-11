@@ -18,7 +18,7 @@ import net.minecraft.client.Minecraft
 import net.minecraft.client.gui.screens.Screen
 
 /**
- * Spot Farming. Its module in the Nebula ClickGUI (SkyBlock): the Farming tab, Combat, Behaviour and Safety, the
+ * Spot Farming. Its module in the Nebula ClickGUI (SkyBlock): the Farming tab, Combat (with the slayer), Behaviour and Safety, the
  * failsafe sound picker, and Open editor, whose Escape returns to the module. Then the mob rule and spot editor after
  * the Hub Crypt preset: a rule's Match and Armor tabs with the Armor dropdown open, the add view (blank rule, presets,
  * Custom ESP import), the Spots page with the spot's boxes below it, a box, the right-click menu of the spot, and on the
@@ -40,7 +40,7 @@ object SpotFarmScreenshots : ScreenshotProvider {
 	override fun registerScreenshots(screens: ScreenshotScreens) {
 		screens.register(
 			name = "config-spotfarm",
-			description = "Spot Farming in the Nebula ClickGUI (SkyBlock): the Farming tab, then Combat, Behaviour and Safety, " +
+			description = "Spot Farming in the Nebula ClickGUI (SkyBlock): the Farming tab, then Combat (slayer on), Behaviour and Safety, " +
 				"the failsafe sound picker, and Open editor with Escape back to the module",
 			needsWorld = true,
 			script = { optionsTour() },
@@ -57,7 +57,7 @@ object SpotFarmScreenshots : ScreenshotProvider {
 
 	// ── Opening ─────────────────────────────────────────────────────────────
 
-	/** Client thread: keeps the config, then opens the ClickGUI on SkyBlock with Spot Farming selected (failsafe alert on). */
+	/** Client thread: keeps the config, then opens the ClickGUI on SkyBlock with Spot Farming selected (failsafe alert and slayer on). */
 	private fun openOptions(client: Minecraft): Screen {
 		val mod = mod()
 		configBefore = mod.config().copy()
@@ -65,6 +65,7 @@ object SpotFarmScreenshots : ScreenshotProvider {
 		config.uiLastCategory = "SKYBLOCK"
 		config.uiLastSection = SECTION
 		config.spotFarmFailsafeAlertEnabled = true
+		config.spotFarmSlayerEnabled = true
 		mod.saveAndApplyConfig(config)
 		return XclipsenNebulaScreen(client.gui.screen(), mod)
 	}
