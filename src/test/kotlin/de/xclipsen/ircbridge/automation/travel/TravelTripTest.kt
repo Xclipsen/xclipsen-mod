@@ -49,6 +49,14 @@ class TravelTripTest {
 	}
 
 	@Test
+	fun `a guide is kept while its goal stays, however far its end lies from it`() {
+		// The spot's goal (radius 25): the guide ends 24 blocks from it, and the goal has not moved.
+		assertTrue(TravelTrip.keepsGuide(-93.5, 47.0, -110.0, -93.5, 47.0, -110.0))
+		assertTrue(TravelTrip.keepsGuide(-93.5, 47.0, -110.0, -91.0, 47.0, -108.0))
+		assertFalse(TravelTrip.keepsGuide(-93.5, 47.0, -110.0, -80.0, 47.0, -110.0))
+	}
+
+	@Test
 	fun `a guide knows the walked blocks left from every cell`() {
 		val cells = line(5)
 		val remaining = TravelTrip.remainingLengths(cells)

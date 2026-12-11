@@ -136,6 +136,10 @@ internal class TravelTrip(
 	private var guide: LongArray? = null
 	/** Walked blocks from each guide cell to the goal. */
 	private var guideRemaining = DoubleArray(0)
+	/** The goal the guide was planned for (its end lies anywhere within the goal's radius). */
+	private var guideGoalX = 0.0
+	private var guideGoalY = 0.0
+	private var guideGoalZ = 0.0
 	/** The guide cell the player stood nearest at the last request, and the end cell of the leg planned from there. */
 	private var guideIndex = 0
 	private var guideLeg = -1
@@ -384,9 +388,9 @@ internal class TravelTrip(
 			plan(player, null, finalGoal, label, WALK_MAX_EXPANSIONS)
 			return
 		}
-		guide?.let { cells ->
-			// The goal moved away from the guide's end (a retarget): the next guide is planned for the new goal.
-			if (feetDistance(cells[cells.size - 1], goalX, goalY, goalZ) > GUIDE_KEEP_DISTANCE) {
+		guide?.let {
+			// The goal moved away from the one the guide was planned for (a retarget): the next guide is for the new goal.
+			if (!keepsGuide(guideGoalX, guideGoalY, guideGoalZ, goalX, goalY, goalZ)) {
 				log { "TRIP the goal left the guide's end: a new guide" }
 				dropGuide()
 				guideUnavailable = false
@@ -483,6 +487,9 @@ internal class TravelTrip(
 	/** Plans the walking guide (planner thread); [onGuide] takes it. The trip waits idle meanwhile. */
 	private fun requestGuide(player: LocalPlayer) {
 		dropGuide()
+		guideGoalX = goalX
+		guideGoalY = goalY
+		guideGoalZ = goalZ
 		val goal = TravelGoal(goalKind, Mth.floor(goalX), Mth.floor(goalY), Mth.floor(goalZ), radius)
 		val request = mover.buildRequest(
 			player, null, goal,
@@ -821,6 +828,17 @@ internal class TravelTrip(
 			val dy = BlockPos.getY(cell) - y
 			val dz = BlockPos.getZ(cell) + 0.5 - z
 			return sqrt(dx * dx + dy * dy + dz * dz)
+		}
+
+		/**
+		 * A goal that moved from [fromX]/[fromY]/[fromZ], the one the walking guide was planned for, to [toX]/[toY]/[toZ]
+		 * keeps the guide. Not the guide's end: a guide stops anywhere within a wide goal's radius.
+		 */
+		fun keepsGuide(fromX: Double, fromY: Double, fromZ: Double, toX: Double, toY: Double, toZ: Double): Boolean {
+			val dx = toX - fromX
+			val dy = toY - fromY
+			val dz = toZ - fromZ
+			return sqrt(dx * dx + dy * dy + dz * dz) <= GUIDE_KEEP_DISTANCE
 		}
 
 		/** A goal that moved from the planned [fromX]/[fromY]/[fromZ] to [toX]/[toY]/[toZ] keeps the running route. */
