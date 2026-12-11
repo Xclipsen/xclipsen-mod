@@ -3,6 +3,7 @@ package de.xclipsen.testmod
 import de.xclipsen.ircbridge.IslandType
 import de.xclipsen.ircbridge.XclipsenIrcBridgeClient
 import de.xclipsen.ircbridge.automation.safety.BotStopCause
+import de.xclipsen.ircbridge.automation.travel.WalkProfile
 import de.xclipsen.ircbridge.hideonleaf.HideonleafBot
 import de.xclipsen.ircbridge.hideonleaf.HideonleafMacroOptions
 import de.xclipsen.ircbridge.hideonleaf.HideonleafRunStats
@@ -78,6 +79,7 @@ object HideonleafScenario : AutoTestScenario {
 	override fun start(client: Minecraft, reason: String, runTicks: Int) {
 		// The bot only runs with its module on; the shared run/ config may have it off (or be fresh), the test needs it on.
 		HideonleafMacroOptions.moduleEnabled = true
+		HideonleafMacroOptions.devWalkProfile = AutoTestWalk.profile(WalkProfile.CAREFUL)
 		VARIATION?.let { HideonleafMacroOptions.variation = it }
 		FOLLOW_BULLET?.let {
 			HideonleafMacroOptions.followBullet = it
@@ -98,7 +100,10 @@ object HideonleafScenario : AutoTestScenario {
 			}
 		}
 		val result = HideonleafBot.start(client)
-		LOGGER.info("[AutoTest t={}] starting bot ({}, variation {}): {}", runTicks, reason, HideonleafMacroOptions.variation, result ?: "ok")
+		LOGGER.info(
+			"[AutoTest t={}] starting bot ({}, variation {}, walk profile {}): {}",
+			runTicks, reason, HideonleafMacroOptions.variation, HideonleafMacroOptions.devWalkProfile, result ?: "ok",
+		)
 	}
 
 	override val isRunning: Boolean get() = HideonleafBot.isRunning

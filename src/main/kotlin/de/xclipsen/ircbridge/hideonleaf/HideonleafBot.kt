@@ -1945,6 +1945,7 @@ object HideonleafBot {
 		lookSpeed = HideonleafMacroOptions.lookSpeed.toDouble(),
 		blocked = shulkerCells(),
 		noGo = HideonleafNoGoZones,
+		walkProfile = HideonleafMacroOptions.devWalkProfile,
 	)
 
 	/** The executor handed control back ([TravelExecutor.End]): the bot's next state. */

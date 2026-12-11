@@ -1,6 +1,7 @@
 package de.xclipsen.testmod
 
 import de.xclipsen.ircbridge.automation.travel.MovementInput
+import de.xclipsen.ircbridge.automation.travel.WalkProfile
 import net.minecraft.client.player.LocalPlayer
 import kotlin.math.sqrt
 
@@ -54,6 +55,14 @@ object AutoTestWalk {
 
 	/** The counts so far (a travel leg takes one at its start and reports the difference). */
 	fun snapshot(): Counts = total.copy()
+
+	/** `-Dxclipsen.autotest.walkProfile=careful|follow`: the walk profile for this run, or [default] when unset. */
+	internal fun profile(default: WalkProfile): WalkProfile =
+		when (System.getProperty("xclipsen.autotest.walkProfile")?.trim()?.lowercase()) {
+			"careful" -> WalkProfile.CAREFUL
+			"follow" -> WalkProfile.FOLLOW
+			else -> default
+		}
 
 	fun line(falls: Int): String = "WALK moving=${total.moving} released=${total.released} brakes=${total.brakes} falls=$falls"
 }

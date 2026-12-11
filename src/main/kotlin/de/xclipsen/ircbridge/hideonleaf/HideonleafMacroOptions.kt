@@ -32,6 +32,14 @@ object HideonleafMacroOptions {
 	@Volatile
 	var lookSpeed = DEFAULT_LOOK_SPEED
 
+	/**
+	 * Dev and simulation only, no setting: the walk profile of the macro's routes. It stays careful until the Galatea
+	 * sim shows the follow profile with no falls and at least as many kills per hour (decision 25 in
+	 * docs/spot-farming.md); the simulation sets it with `-Dxclipsen.autotest.walkProfile`.
+	 */
+	@Volatile
+	internal var devWalkProfile = de.xclipsen.ircbridge.automation.travel.WalkProfile.CAREFUL
+
 	/** Occasional glances around while waiting or scouting. */
 	@Volatile
 	var lookAround = true

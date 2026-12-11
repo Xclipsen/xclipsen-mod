@@ -6,6 +6,7 @@ import de.xclipsen.ircbridge.automation.AutomationDebug
 import de.xclipsen.ircbridge.automation.HumanRotation
 import de.xclipsen.ircbridge.automation.travel.MovementInput
 import de.xclipsen.ircbridge.automation.travel.TravelTrip
+import de.xclipsen.ircbridge.automation.travel.WalkProfile
 import net.minecraft.client.KeyMapping
 import net.minecraft.client.Minecraft
 import net.minecraft.client.player.LocalPlayer
@@ -48,6 +49,9 @@ internal class TravelTripDriver : TravelDriver {
 		}
 		if (!started) {
 			trip.reset("start")
+			// The travel layer as the farm bot drives it: the follow profile (unless the run asks for the careful one).
+			trip.options = TravelTrip.Options(walkProfile = AutoTestWalk.profile(WalkProfile.FOLLOW))
+			Trace.write("walk profile ${trip.options.walkProfile}")
 			started = true
 		}
 		return if (trip.goTo(player, target.x, target.y, target.z, radius, allowTeleports, label)) null else "goTo refused the trip"
