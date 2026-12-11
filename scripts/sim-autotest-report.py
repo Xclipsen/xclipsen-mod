@@ -57,6 +57,8 @@ FARM_KILL_GAP = re.compile(r'; gap (\d+) ms')
 FARM_PLANNER = re.compile(r'\[SpotFarm\] PLANNER routes=(\d+) superseded=(\d+) displacedByPathTime=(\d+) pathTimes=(\d+) skipped=(\d+) '
                           r'pathSuperseded=(\d+) pathRun=(\d+) requests=(\d+) results=(\d+) chainPicks=(\d+)')
 FARM_HITS = re.compile(r'\[SpotFarm\] HITS sent=(\d+) dropped=(\d+) oneHitKills=(\d+) cleaveKills=(\d+) passing=(\d+) preTurns=(\d+)')
+FARM_GATE = re.compile(r'multiHitTicks: (.*)$')
+FARM_GATE_ITEM = re.compile(r'(\w+)=(\d+)')
 FARM_BOT_TIME = re.compile(r'\[AutoTest\] RUN spotfarm: farm bot (\S+).*, bot time (\d+) s')
 AUTOTEST_RUN = re.compile(r'\[AutoTest\] RUN ((?:spotfarm|travel): .*?)\s*$')
 LEG = re.compile(r'\[AutoTest\] LEG (\d+)/(\d+) (\S+) -> (\S+): (ARRIVED|FAILED)(?: (.*?))? in (\d+) ticks, (\d+) teleports, (\d+) falls'
@@ -201,6 +203,9 @@ class HubLog:
         if match:
             keys = ('sent', 'dropped', 'one_hit_kills', 'cleave_kills', 'passing', 'pre_turns')
             self.farm_hits = dict(zip(keys, (int(value) for value in match.groups())))
+            gate = FARM_GATE.search(line)
+            if gate:
+                self.farm_hits.update(('multi_' + name, int(value)) for name, value in FARM_GATE_ITEM.findall(gate.group(1)))
             return
         match = FARM_STOP.search(line)
         if match:

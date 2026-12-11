@@ -191,6 +191,8 @@ object SpotFarmBot {
 	private var cleaveKills = 0
 	private var passingHits = 0
 	private var preTurns = 0
+	/** Ticks of multi-hit fights by what the crosshair did ([GATE_LABELS]), for the run's HITS line. */
+	private val gateTicks = IntArray(GATE_COUNT)
 	/** The multi-hit spacing's strafe side and when it changes; the world view its steps are checked against. */
 	private var strafeRight = false
 	private var strafeFlipTick = 0L
@@ -486,6 +488,7 @@ object SpotFarmBot {
 		cleaveKills = 0
 		passingHits = 0
 		preTurns = 0
+		gateTicks.fill(0)
 		spawnSeen.clear()
 		endPatrolState()
 		SpotFarmScanner.reset()
@@ -701,6 +704,7 @@ object SpotFarmBot {
 		val range = SpotFarmOptions.effectiveRange(config.spotFarmAttackRange, weapon.mode)
 		val distance = eyeDistance(player, entity)
 		if (distance > range + if (state == State.ATTACK) RANGE_HYSTERESIS else 0.0) {
+			if (!oneHit.isOneHit(current.rule.id)) gateTicks[GATE_OUT_OF_RANGE]++
 			if (state == State.ATTACK) setState(State.APPROACH, "target out of range")
 			approach(player, level, config, current, entity, weapon, distance, range, now)
 			passingHit(client, player, config, now)
@@ -727,7 +731,11 @@ object SpotFarmBot {
 		aimAt(player, entity)
 		// After a trip (a teleport leaves the AOTV in hand) the weapon slot comes back first: no hit before it is held.
 		val held = AutomationInput.selectHotbar(player, weapon.slot)
-		if (!held || pendingClickTick >= 0L || !aimedAt(player, entity, range + 1.0)) return
+		if (!held || pendingClickTick >= 0L) return
+		if (!aimedAt(player, entity, range + 1.0)) {
+			if (!oneHitFight) gateTicks[GATE_NOT_AIMED]++
+			return
+		}
 		// A left click only while the crosshair is on the target: one off it would be dropped by the guard anyway (the
 		// guard checks the fresh crosshair again when the click goes out). A matching one-hit mob in the way is hit in
 		// passing, which clears the line. A crosshair on nothing while aimed at the target falls short of it: the
@@ -737,6 +745,16 @@ object SpotFarmBot {
 		val onTarget = (crosshair as? EntityHitResult)?.entity?.id == current.id
 		val missed = crosshair == null || crosshair.type == HitResult.Type.MISS
 		crosshairShortTicks = if (missed && weapon.mode == SpotFarmAttackMode.LEFT_CLICK) crosshairShortTicks + 1 else 0
+		if (!oneHitFight) {
+			gateTicks[
+				when {
+					onTarget -> GATE_ON_TARGET
+					missed -> GATE_MISSED
+					crosshair is EntityHitResult -> GATE_OTHER_MOB
+					else -> GATE_BLOCK
+				},
+			]++
+		}
 		if (weapon.mode == SpotFarmAttackMode.LEFT_CLICK && !onTarget) {
 			if (passingHit(client, player, config, now)) return
 			if (now >= nextClickAtMs) {
@@ -1178,8 +1196,9 @@ object SpotFarmBot {
 			now.pathTimesRun - start.pathTimesRun, pathRequests, pathResults, chainPicks,
 		)
 		LOGGER.info(
-			"[SpotFarm] HITS sent={} dropped={} oneHitKills={} cleaveKills={} passing={} preTurns={}",
+			"[SpotFarm] HITS sent={} dropped={} oneHitKills={} cleaveKills={} passing={} preTurns={} multiHitTicks: {}",
 			hitsSent, hitsDropped, oneHitKills, cleaveKills, passingHits, preTurns,
+			GATE_LABELS.indices.joinToString(" ") { "${GATE_LABELS[it]}=${gateTicks[it]}" },
 		)
 	}
 
@@ -1871,6 +1890,15 @@ object SpotFarmBot {
 	private const val STANDING_SPEED_SQ = 0.0025
 	private const val MAX_DROPPED_CLICKS = 12
 	private const val AIM_HEIGHT = 0.6
+	/** The run's HITS line: multi-hit fight ticks out of range, not aimed, and by what the crosshair was on. */
+	private val GATE_LABELS = arrayOf("outOfRange", "notAimed", "onTarget", "missed", "block", "otherMob")
+	private const val GATE_OUT_OF_RANGE = 0
+	private const val GATE_NOT_AIMED = 1
+	private const val GATE_ON_TARGET = 2
+	private const val GATE_MISSED = 3
+	private const val GATE_BLOCK = 4
+	private const val GATE_OTHER_MOB = 5
+	private const val GATE_COUNT = 6
 	private const val AIM_TOLERANCE = 0.3
 	/** The direct chase's lower ray: above a slab or carpet, below a full block's top. */
 	private const val KNEE_HEIGHT = 0.6
