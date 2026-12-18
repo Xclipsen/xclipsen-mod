@@ -121,6 +121,13 @@ class BridgeConfig {
 	@JvmField var foragingCleanupModuleEnabled: Boolean = false
 	@JvmField var foragingHideCampfireSmoke: Boolean = true
 	@JvmField var foragingHideTreeBlocks: Boolean = true
+	@JvmField var svenSolverModuleEnabled: Boolean = false
+	@JvmField var svenSolverHighlightEnabled: Boolean = true
+	@JvmField var svenSolverBoxEnabled: Boolean = true
+	@JvmField var svenSolverTracerEnabled: Boolean = true
+	@JvmField var svenSolverColorHex: String = SvenSolverFeature.DEFAULT_COLOR_HEX
+	/** [EspBoxStyle.serializedName] of the target's box. */
+	@JvmField var svenSolverBoxStyle: String = EspBoxStyle.BOX.serializedName
 	@JvmField var floorDropEspModuleEnabled: Boolean = true
 	@JvmField var floorDropEspTracerEnabled: Boolean = true
 	@JvmField var duplicoEspModuleEnabled: Boolean = false
@@ -424,6 +431,12 @@ class BridgeConfig {
 		it.foragingCleanupModuleEnabled = foragingCleanupModuleEnabled
 		it.foragingHideCampfireSmoke = foragingHideCampfireSmoke
 		it.foragingHideTreeBlocks = foragingHideTreeBlocks
+		it.svenSolverModuleEnabled = svenSolverModuleEnabled
+		it.svenSolverHighlightEnabled = svenSolverHighlightEnabled
+		it.svenSolverBoxEnabled = svenSolverBoxEnabled
+		it.svenSolverTracerEnabled = svenSolverTracerEnabled
+		it.svenSolverColorHex = svenSolverColorHex
+		it.svenSolverBoxStyle = svenSolverBoxStyle
 		it.floorDropEspModuleEnabled = floorDropEspModuleEnabled
 		it.floorDropEspTracerEnabled = floorDropEspTracerEnabled
 		it.duplicoEspModuleEnabled = duplicoEspModuleEnabled
