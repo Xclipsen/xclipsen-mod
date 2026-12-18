@@ -55,9 +55,10 @@ object DailiesHoneyTrees {
 
 	/**
 	 * A tree or hive hologram; [readyAt] is when its critter arrives or the hive has refilled, now or earlier when free.
-	 * [freeReads] counts the reads in a row that showed the title without a countdown.
+	 * [freeReads] counts the reads in a row that showed the title without a countdown; [latheredAt] is when its running
+	 * countdown replaced a free title, 0 when that was not watched.
 	 */
-	private data class Spot(val x: Int, val y: Int, val z: Int, var readyAt: Long, var seenAt: Long, var freeReads: Int = 0)
+	private data class Spot(val x: Int, val y: Int, val z: Int, var readyAt: Long, var seenAt: Long, var freeReads: Int = 0, var latheredAt: Long = 0L)
 
 	/** Position of a hologram armor stand. */
 	internal data class Hologram(val x: Double, val y: Double, val z: Double)
@@ -77,6 +78,10 @@ object DailiesHoneyTrees {
 	private const val FREE_CONFIRM_READS = 2
 	/** A contest whose start was watched shows nearly a full contest; less is a late or lagging read. */
 	private const val MIN_WATCHED_START_MS = 10L * 60_000L
+	/** A free tree counts as one still to lather on a running trip only while it is in range or was a moment ago. */
+	private const val NEARBY_MS = 60_000L
+	/** The attract time is learned only from a countdown that appears this soon after the "You lathered" message. */
+	private const val LATHER_MESSAGE_WINDOW_MS = 5_000L
 	private const val SCAN_RADIUS = 96.0
 	private const val CONTEST_STALE_MS = 5_000L
 	/** Honey Trees grow on Torrhus Canyon, so their critters count for Miria's contest. */
@@ -123,8 +128,15 @@ object DailiesHoneyTrees {
 
 	/** Countdown of a tree seen free a moment before, i.e. the pot's attract time; consumed by [takeLearnedAttractMs]. */
 	private var learnedAttractMs: Long? = null
+	/** Last "You lathered the Helix Tree with Honeycomb!" chat message. */
+	private var latherMessageAt = 0L
 
 	fun takeLearnedAttractMs(): Long? = learnedAttractMs.also { learnedAttractMs = null }
+
+	/** The player lathered a tree; its countdown, read a moment later, is the pot's attract time. */
+	fun onLathered(now: Long) {
+		latherMessageAt = now
+	}
 
 	/** Once per second while on Galatea or Torrhus Canyon. */
 	fun update(client: Minecraft, now: Long, trackTrees: Boolean, trackHives: Boolean) {
@@ -159,6 +171,7 @@ object DailiesHoneyTrees {
 		newTrees.clear()
 		newHives.clear()
 		learnedAttractMs = null
+		latherMessageAt = 0L
 	}
 
 	fun goal(config: BridgeConfig): Bracket = Bracket.parse(config.dailiesHoneyGoal).takeIf { it != Bracket.NONE } ?: Bracket.UNCOMMON
@@ -171,10 +184,11 @@ object DailiesHoneyTrees {
 		if (current.bracket >= goal(config)) return Advice.GOAL_REACHED
 		val remaining = current.endsAt - now
 		// Bundled: one trip for every tree, so a tree still waiting for an older critter holds the others back. A tree
-		// lathered a moment ago on this trip does not, so the trees still free keep their deadline.
+		// lathered a moment ago on this trip does not, so the trees still free around the player keep their deadline.
+		// A tree whose lather was not watched is dated back from the attract time.
 		val pending = trees.values.filter { it.readyAt > now }
-		val heldBack = pending.any { it.readyAt < now + attractMs - TRIP_SPREAD_MS }
-		val anyFree = trees.isEmpty() || pending.size < trees.size
+		val heldBack = pending.any { (it.latheredAt.takeIf { at -> at > 0L } ?: (it.readyAt - attractMs)) < now - TRIP_SPREAD_MS }
+		val anyFree = pending.isEmpty() || trees.values.any { it.readyAt <= now && now - it.seenAt <= NEARBY_MS }
 		if (anyFree && !heldBack && remaining >= attractMs + KILL_MARGIN_MS) return Advice.LATHER_NOW
 		if (pending.any { it.readyAt <= current.endsAt }) return Advice.WAITING
 		return Advice.TOO_LATE
@@ -414,7 +428,9 @@ object DailiesHoneyTrees {
 
 	/** One read of the tree holograms in range. */
 	internal fun readTrees(titles: List<Hologram>, countdowns: List<Pair<Hologram, Long>>, now: Long) {
-		updateSpots(trees, newTrees, titles, countdowns, now) { learnedAttractMs = it }
+		// Only a lather the chat confirmed teaches the attract time: a countdown that loads late after the title passes
+		// for a fresh one otherwise, and the time left would replace the attract time in the settings.
+		updateSpots(trees, newTrees, titles, countdowns, now) { if (now - latherMessageAt <= LATHER_MESSAGE_WINDOW_MS) learnedAttractMs = it }
 	}
 
 	/**
@@ -444,11 +460,15 @@ object DailiesHoneyTrees {
 				abs(stand.x - title.x) <= COUNTDOWN_MATCH_DISTANCE && abs(stand.z - title.z) <= COUNTDOWN_MATCH_DISTANCE && stand.y <= title.y
 			}?.second
 			if (countdown != null) {
-				if (wasFreeJustNow) onStarted(countdown + START_WINDOW_MS / 2)
+				if (wasFreeJustNow) {
+					spot.latheredAt = now
+					onStarted(countdown + START_WINDOW_MS / 2)
+				}
 				spot.readyAt = now + countdown
 				spot.freeReads = 0
 			} else if (++spot.freeReads >= FREE_CONFIRM_READS) {
 				spot.readyAt = minOf(spot.readyAt, now)
+				spot.latheredAt = 0L
 			}
 			if (known == null && (countdown != null || spot.freeReads >= FREE_CONFIRM_READS)) {
 				candidates.remove(key)

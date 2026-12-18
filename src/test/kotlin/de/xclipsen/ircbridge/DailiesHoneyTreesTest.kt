@@ -84,12 +84,23 @@ class DailiesHoneyTreesTest {
 	}
 
 	@Test
-	fun `a countdown that replaces a free tree is the attract time`() {
+	fun `a countdown that replaces a free tree after the lather message is the attract time`() {
 		DailiesHoneyTrees.readTrees(listOf(treeA), emptyList(), T)
 		DailiesHoneyTrees.readTrees(listOf(treeA), emptyList(), T + SECOND)
+		DailiesHoneyTrees.onLathered(T + 1_500L)
 		DailiesHoneyTrees.readTrees(listOf(treeA), listOf(countdownA to ATTRACT - SECOND), T + 2 * SECOND)
 
 		assertEquals(ATTRACT - SECOND + 1_500L, DailiesHoneyTrees.takeLearnedAttractMs())
+	}
+
+	@Test
+	fun `a countdown that loads late without a lather message teaches nothing`() {
+		DailiesHoneyTrees.readTrees(listOf(treeA), emptyList(), T)
+		DailiesHoneyTrees.readTrees(listOf(treeA), emptyList(), T + SECOND)
+		DailiesHoneyTrees.readTrees(listOf(treeA), listOf(countdownA to 9 * MINUTE), T + 2 * SECOND)
+
+		assertNull(DailiesHoneyTrees.takeLearnedAttractMs())
+		assertEquals(T + 2 * SECOND + 9 * MINUTE, DailiesHoneyTrees.treeReadyTimes().values.single())
 	}
 
 	@Test
@@ -117,6 +128,19 @@ class DailiesHoneyTreesTest {
 
 		DailiesHoneyTrees.readTrees(listOf(treeA, treeB), listOf(countdownA to ATTRACT - SECOND), T + 2 * SECOND)
 		assertEquals(Advice.LATHER_NOW, DailiesHoneyTrees.advice(config, ATTRACT, T + 2 * SECOND))
+	}
+
+	@Test
+	fun `a free tree out of range does not keep the lather advice after the trip`() {
+		// Tree B was passed free ten minutes ago and is out of range now.
+		DailiesHoneyTrees.readTrees(listOf(treeB), emptyList(), T - 10 * MINUTE)
+		DailiesHoneyTrees.readTrees(listOf(treeB), emptyList(), T - 10 * MINUTE + SECOND)
+		DailiesHoneyTrees.readContestLines(listOf("Miria's Contest 19m0s", "COMMON with 60", "Uncommon requires +190"), T)
+		DailiesHoneyTrees.readTrees(listOf(treeA), emptyList(), T)
+		DailiesHoneyTrees.readTrees(listOf(treeA), emptyList(), T + SECOND)
+		DailiesHoneyTrees.readTrees(listOf(treeA), listOf(countdownA to ATTRACT - SECOND), T + 2 * SECOND)
+
+		assertEquals(Advice.WAITING, DailiesHoneyTrees.advice(config, ATTRACT, T + 2 * SECOND))
 	}
 
 	@Test

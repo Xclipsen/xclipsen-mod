@@ -48,6 +48,7 @@ object DailiesFeature {
 	private const val PEST_TRAP_OVERDUE_MS = 10 * MINUTE_MS
 	private const val PEST_TRAP_RECHECK_MS = MINUTE_MS
 	private val pestTrapReleasePattern = Regex("""^You released all Pests from Trap #\d{1,2}!$""")
+	private val honeyTreeLatherPattern = Regex("""^You lathered the [A-Za-z ]{1,24} with Honeycomb!$""")
 	const val OPEN_COMMAND = "/xclipsen dailies"
 
 	private val starlynResultPattern = Regex("""^\[NPC] (?:Agatha|Miria): .*You earned a total of [\d,]+ points!.*$""")
@@ -344,6 +345,10 @@ object DailiesFeature {
 		val config = config() ?: return
 		if (!config.dailiesModuleEnabled || !LocationTracker.isOnHypixelSkyBlock) return
 		val text = plainText(message.string).take(MAX_MESSAGE_LENGTH)
+		if (honeyTreeLatherPattern.matches(text)) {
+			Minecraft.getInstance().execute { DailiesHoneyTrees.onLathered(System.currentTimeMillis()) }
+			return
+		}
 		val id = when {
 			text == "You claimed the Superpairs rewards!" -> DailiesCatalog.EXPERIMENT
 			commissionCompletePattern.matches(text) -> DailiesCatalog.COMMISSIONS
