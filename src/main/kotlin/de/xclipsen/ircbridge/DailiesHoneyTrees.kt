@@ -78,10 +78,15 @@ object DailiesHoneyTrees {
 	private const val FREE_CONFIRM_READS = 2
 	/** A contest whose start was watched shows nearly a full contest; less is a late or lagging read. */
 	private const val MIN_WATCHED_START_MS = 10L * 60_000L
-	/** A free tree counts as one still to lather on a running trip only while it is in range or was a moment ago. */
-	private const val NEARBY_MS = 60_000L
-	/** The attract time is learned only from a countdown that appears this soon after the "You lathered" message. */
+	/**
+	 * A free tree counts as one still to lather on a running trip only while it is in range or was during the last few
+	 * minutes (the walk or warp to the next tree), not when it was passed long ago.
+	 */
+	private const val NEARBY_MS = 3L * 60_000L
+	/** The attract time is learned only from a countdown that appears this close to the "You lathered" message. */
 	private const val LATHER_MESSAGE_WINDOW_MS = 5_000L
+	/** A lathered tree is within the player's reach; protected trees stand dozens of blocks apart. */
+	private const val LATHER_REACH = 12.0
 	private const val SCAN_RADIUS = 96.0
 	private const val CONTEST_STALE_MS = 5_000L
 	/** Honey Trees grow on Torrhus Canyon, so their critters count for Miria's contest. */
@@ -150,7 +155,9 @@ object DailiesHoneyTrees {
 	private fun confirmLather() {
 		val spot = startedSpot ?: return
 		if (abs(startedReadAt - latherMessageAt) > LATHER_MESSAGE_WINDOW_MS) return
+		// One message confirms one tree.
 		startedSpot = null
+		latherMessageAt = 0L
 		spot.latheredAt = startedReadAt
 		learnedAttractMs = startedAttractMs
 	}
@@ -172,6 +179,8 @@ object DailiesHoneyTrees {
 	/** The remembered contest and spots stay: points only change on Torrhus, where the sidebar is read again. */
 	fun onWorldChange() {
 		learnedAttractMs = null
+		latherMessageAt = 0L
+		startedSpot = null
 	}
 
 	/** Forgets every contest, schedule and spot; for unit tests. */
@@ -443,13 +452,15 @@ object DailiesHoneyTrees {
 				trackHives && text == HIVE_TITLE -> hiveTitles += hologram
 			}
 		}
-		if (trackTrees) readTrees(treeTitles, treeCountdowns, now)
+		if (trackTrees) readTrees(treeTitles, treeCountdowns, now, Hologram(player.x, player.y, player.z))
 		if (trackHives) updateSpots(hives, newHives, hiveTitles, hiveCountdowns, now) { _, _ -> }
 	}
 
-	/** One read of the tree holograms in range. */
-	internal fun readTrees(titles: List<Hologram>, countdowns: List<Pair<Hologram, Long>>, now: Long) {
+	/** One read of the tree holograms in range of the [player]. */
+	internal fun readTrees(titles: List<Hologram>, countdowns: List<Pair<Hologram, Long>>, now: Long, player: Hologram) {
 		updateSpots(trees, newTrees, titles, countdowns, now) { spot, attractMs ->
+			// Only the tree the player stands at can be the one just lathered, not one that comes into range meanwhile.
+			if (abs(spot.x + 0.5 - player.x) > LATHER_REACH || abs(spot.z + 0.5 - player.z) > LATHER_REACH) return@updateSpots
 			startedSpot = spot
 			startedAttractMs = attractMs
 			startedReadAt = now
@@ -476,6 +487,8 @@ object DailiesHoneyTrees {
 			val key = "$x,$y,$z"
 			val known = spots[key]
 			val spot = known ?: candidates.getOrPut(key) { Spot(x, y, z, 0L, now) }
+			// Free reads only count in a row: a spot back in range after a gap starts counting again.
+			if (now - spot.seenAt > START_WINDOW_MS) spot.freeReads = 0
 			// A countdown that replaces the free title of the read before may be a fresh lather; [onStarted] decides,
 			// since a countdown that loads a read after its title looks the same. A tree first seen with a running
 			// countdown never started now.

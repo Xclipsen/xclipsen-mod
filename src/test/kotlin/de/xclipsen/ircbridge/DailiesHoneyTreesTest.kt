@@ -19,6 +19,23 @@ class DailiesHoneyTreesTest {
 	@BeforeTest
 	fun reset() = DailiesHoneyTrees.reset()
 
+	/** One read of the tree holograms with the player standing at tree A. */
+	private fun read(titles: List<Hologram>, countdowns: List<Pair<Hologram, Long>>, now: Long) =
+		DailiesHoneyTrees.readTrees(titles, countdowns, now, Hologram(12.0, 100.0, 12.0))
+
+	@Test
+	fun `another tree coming into range after a lather teaches nothing`() {
+		read(listOf(treeA), emptyList(), T)
+		read(listOf(treeA), emptyList(), T + SECOND)
+		DailiesHoneyTrees.onLathered(T + 1_500L)
+		read(listOf(treeA, treeB), listOf(countdownA to ATTRACT - SECOND), T + 2 * SECOND)
+		assertEquals(ATTRACT - SECOND + 1_500L, DailiesHoneyTrees.takeLearnedAttractMs())
+
+		// Tree B, still waiting for its critter, loads its countdown a read after its title.
+		read(listOf(treeA, treeB), listOf(countdownA to ATTRACT - 2 * SECOND, countdownB to 7 * MINUTE), T + 3 * SECOND)
+		assertNull(DailiesHoneyTrees.takeLearnedAttractMs())
+	}
+
 	@Test
 	fun `parses abbreviated sidebar points`() {
 		assertEquals(907, DailiesHoneyTrees.parsePoints("907"))
@@ -63,21 +80,21 @@ class DailiesHoneyTreesTest {
 	@Test
 	fun `a new tree whose countdown loads a read late never counts as free`() {
 		DailiesHoneyTrees.readContestLines(listOf("Miria's Contest 19m0s", "COMMON with 60", "Uncommon requires +190"), T)
-		DailiesHoneyTrees.readTrees(listOf(treeA), listOf(countdownA to ATTRACT - SECOND), T)
+		read(listOf(treeA), listOf(countdownA to ATTRACT - SECOND), T)
 
 		// Tree B's title arrives before its countdown.
-		DailiesHoneyTrees.readTrees(listOf(treeA, treeB), listOf(countdownA to ATTRACT - 2 * SECOND), T + SECOND)
+		read(listOf(treeA, treeB), listOf(countdownA to ATTRACT - 2 * SECOND), T + SECOND)
 		assertEquals(1, DailiesHoneyTrees.treeReadyTimes().size)
 		assertEquals(Advice.WAITING, DailiesHoneyTrees.advice(config, ATTRACT, T + SECOND))
 
-		DailiesHoneyTrees.readTrees(listOf(treeA, treeB), listOf(countdownA to ATTRACT - 3 * SECOND, countdownB to 9 * MINUTE), T + 2 * SECOND)
+		read(listOf(treeA, treeB), listOf(countdownA to ATTRACT - 3 * SECOND, countdownB to 9 * MINUTE), T + 2 * SECOND)
 		assertEquals(2, DailiesHoneyTrees.treeReadyTimes().size)
 		assertNull(DailiesHoneyTrees.takeLearnedAttractMs())
 	}
 
 	@Test
 	fun `a tree first seen with a running countdown does not teach the attract time`() {
-		DailiesHoneyTrees.readTrees(listOf(treeA), listOf(countdownA to 5 * MINUTE), T)
+		read(listOf(treeA), listOf(countdownA to 5 * MINUTE), T)
 
 		assertNull(DailiesHoneyTrees.takeLearnedAttractMs())
 		assertEquals(T + 5 * MINUTE, DailiesHoneyTrees.treeReadyTimes().values.single())
@@ -85,18 +102,18 @@ class DailiesHoneyTreesTest {
 
 	@Test
 	fun `a countdown that replaces a free tree after the lather message is the attract time`() {
-		DailiesHoneyTrees.readTrees(listOf(treeA), emptyList(), T)
-		DailiesHoneyTrees.readTrees(listOf(treeA), emptyList(), T + SECOND)
+		read(listOf(treeA), emptyList(), T)
+		read(listOf(treeA), emptyList(), T + SECOND)
 		DailiesHoneyTrees.onLathered(T + 1_500L)
-		DailiesHoneyTrees.readTrees(listOf(treeA), listOf(countdownA to ATTRACT - SECOND), T + 2 * SECOND)
+		read(listOf(treeA), listOf(countdownA to ATTRACT - SECOND), T + 2 * SECOND)
 
 		assertEquals(ATTRACT - SECOND + 1_500L, DailiesHoneyTrees.takeLearnedAttractMs())
 	}
 
 	@Test
 	fun `a lather message right after the countdown still counts`() {
-		DailiesHoneyTrees.readTrees(listOf(treeA), emptyList(), T)
-		DailiesHoneyTrees.readTrees(listOf(treeA), listOf(countdownA to ATTRACT - SECOND), T + SECOND)
+		read(listOf(treeA), emptyList(), T)
+		read(listOf(treeA), listOf(countdownA to ATTRACT - SECOND), T + SECOND)
 		assertNull(DailiesHoneyTrees.takeLearnedAttractMs())
 
 		// The tree came into range a moment before the lather, and the chat line arrives after the hologram.
@@ -106,9 +123,9 @@ class DailiesHoneyTreesTest {
 
 	@Test
 	fun `a countdown that loads late without a lather message teaches nothing`() {
-		DailiesHoneyTrees.readTrees(listOf(treeA), emptyList(), T)
-		DailiesHoneyTrees.readTrees(listOf(treeA), emptyList(), T + SECOND)
-		DailiesHoneyTrees.readTrees(listOf(treeA), listOf(countdownA to 9 * MINUTE), T + 2 * SECOND)
+		read(listOf(treeA), emptyList(), T)
+		read(listOf(treeA), emptyList(), T + SECOND)
+		read(listOf(treeA), listOf(countdownA to 9 * MINUTE), T + 2 * SECOND)
 
 		assertNull(DailiesHoneyTrees.takeLearnedAttractMs())
 		assertEquals(T + 2 * SECOND + 9 * MINUTE, DailiesHoneyTrees.treeReadyTimes().values.single())
@@ -116,40 +133,40 @@ class DailiesHoneyTreesTest {
 
 	@Test
 	fun `a countdown missing for one read keeps the tree waiting`() {
-		DailiesHoneyTrees.readTrees(listOf(treeA), listOf(countdownA to 10 * MINUTE), T)
-		DailiesHoneyTrees.readTrees(listOf(treeA), emptyList(), T + SECOND)
+		read(listOf(treeA), listOf(countdownA to 10 * MINUTE), T)
+		read(listOf(treeA), emptyList(), T + SECOND)
 		assertTrue(DailiesHoneyTrees.treeReadyTimes().values.single() > T + SECOND)
 
 		// Back a read later: still the old countdown, not a fresh lather.
-		DailiesHoneyTrees.readTrees(listOf(treeA), listOf(countdownA to 10 * MINUTE - 2 * SECOND), T + 2 * SECOND)
+		read(listOf(treeA), listOf(countdownA to 10 * MINUTE - 2 * SECOND), T + 2 * SECOND)
 		assertNull(DailiesHoneyTrees.takeLearnedAttractMs())
 
 		// Missing twice in a row: the critter is here.
-		DailiesHoneyTrees.readTrees(listOf(treeA), emptyList(), T + 3 * SECOND)
-		DailiesHoneyTrees.readTrees(listOf(treeA), emptyList(), T + 4 * SECOND)
+		read(listOf(treeA), emptyList(), T + 3 * SECOND)
+		read(listOf(treeA), emptyList(), T + 4 * SECOND)
 		assertTrue(DailiesHoneyTrees.treeReadyTimes().values.single() <= T + 4 * SECOND)
 	}
 
 	@Test
 	fun `lathering the first tree of a trip keeps the advice for the others`() {
 		DailiesHoneyTrees.readContestLines(listOf("Miria's Contest 19m0s", "COMMON with 60", "Uncommon requires +190"), T)
-		DailiesHoneyTrees.readTrees(listOf(treeA, treeB), emptyList(), T)
-		DailiesHoneyTrees.readTrees(listOf(treeA, treeB), emptyList(), T + SECOND)
+		read(listOf(treeA, treeB), emptyList(), T)
+		read(listOf(treeA, treeB), emptyList(), T + SECOND)
 		assertEquals(Advice.LATHER_NOW, DailiesHoneyTrees.advice(config, ATTRACT, T + SECOND))
 
-		DailiesHoneyTrees.readTrees(listOf(treeA, treeB), listOf(countdownA to ATTRACT - SECOND), T + 2 * SECOND)
+		read(listOf(treeA, treeB), listOf(countdownA to ATTRACT - SECOND), T + 2 * SECOND)
 		assertEquals(Advice.LATHER_NOW, DailiesHoneyTrees.advice(config, ATTRACT, T + 2 * SECOND))
 	}
 
 	@Test
 	fun `a free tree out of range does not keep the lather advice after the trip`() {
 		// Tree B was passed free ten minutes ago and is out of range now.
-		DailiesHoneyTrees.readTrees(listOf(treeB), emptyList(), T - 10 * MINUTE)
-		DailiesHoneyTrees.readTrees(listOf(treeB), emptyList(), T - 10 * MINUTE + SECOND)
+		read(listOf(treeB), emptyList(), T - 10 * MINUTE)
+		read(listOf(treeB), emptyList(), T - 10 * MINUTE + SECOND)
 		DailiesHoneyTrees.readContestLines(listOf("Miria's Contest 19m0s", "COMMON with 60", "Uncommon requires +190"), T)
-		DailiesHoneyTrees.readTrees(listOf(treeA), emptyList(), T)
-		DailiesHoneyTrees.readTrees(listOf(treeA), emptyList(), T + SECOND)
-		DailiesHoneyTrees.readTrees(listOf(treeA), listOf(countdownA to ATTRACT - SECOND), T + 2 * SECOND)
+		read(listOf(treeA), emptyList(), T)
+		read(listOf(treeA), emptyList(), T + SECOND)
+		read(listOf(treeA), listOf(countdownA to ATTRACT - SECOND), T + 2 * SECOND)
 
 		assertEquals(Advice.WAITING, DailiesHoneyTrees.advice(config, ATTRACT, T + 2 * SECOND))
 	}
@@ -157,8 +174,8 @@ class DailiesHoneyTreesTest {
 	@Test
 	fun `a slower pot arriving after a fresh lather does not hold the others back`() {
 		DailiesHoneyTrees.readContestLines(listOf("Miria's Contest 19m0s", "COMMON with 60", "Uncommon requires +190"), T)
-		DailiesHoneyTrees.readTrees(listOf(treeA, treeB), listOf(countdownB to 45 * MINUTE), T)
-		DailiesHoneyTrees.readTrees(listOf(treeA, treeB), listOf(countdownB to 45 * MINUTE - SECOND), T + SECOND)
+		read(listOf(treeA, treeB), listOf(countdownB to 45 * MINUTE), T)
+		read(listOf(treeA, treeB), listOf(countdownB to 45 * MINUTE - SECOND), T + SECOND)
 
 		assertEquals(Advice.LATHER_NOW, DailiesHoneyTrees.advice(config, ATTRACT, T + SECOND))
 	}
@@ -166,8 +183,8 @@ class DailiesHoneyTreesTest {
 	@Test
 	fun `a tree still waiting for an older critter holds the others back`() {
 		DailiesHoneyTrees.readContestLines(listOf("Miria's Contest 19m0s", "COMMON with 60", "Uncommon requires +190"), T)
-		DailiesHoneyTrees.readTrees(listOf(treeA, treeB), listOf(countdownB to 6 * MINUTE), T)
-		DailiesHoneyTrees.readTrees(listOf(treeA, treeB), listOf(countdownB to 6 * MINUTE - SECOND), T + SECOND)
+		read(listOf(treeA, treeB), listOf(countdownB to 6 * MINUTE), T)
+		read(listOf(treeA, treeB), listOf(countdownB to 6 * MINUTE - SECOND), T + SECOND)
 
 		assertEquals(Advice.WAITING, DailiesHoneyTrees.advice(config, ATTRACT, T + SECOND))
 	}
