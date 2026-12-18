@@ -79,14 +79,16 @@ object DailiesHoneyTrees {
 	/** A contest whose start was watched shows nearly a full contest; less is a late or lagging read. */
 	private const val MIN_WATCHED_START_MS = 10L * 60_000L
 	/**
-	 * A free tree counts as one still to lather on a running trip only while it is in range or was during the last few
-	 * minutes (the walk or warp to the next tree), not when it was passed long ago.
+	 * A free tree counts as one still to lather on a running trip while it is in range or was during the last few
+	 * minutes (the walk or warp to the next tree), or while its last critter arrived within [ROTATION_MS]; a tree passed
+	 * free long ago and never lathered does not.
 	 */
 	private const val NEARBY_MS = 3L * 60_000L
+	private const val ROTATION_MS = 60L * 60_000L
 	/** The attract time is learned only from a countdown that appears this close to the "You lathered" message. */
 	private const val LATHER_MESSAGE_WINDOW_MS = 5_000L
 	/** A lathered tree is within the player's reach; protected trees stand dozens of blocks apart. */
-	private const val LATHER_REACH = 12.0
+	private const val LATHER_REACH = 16.0
 	private const val SCAN_RADIUS = 96.0
 	private const val CONTEST_STALE_MS = 5_000L
 	/** Honey Trees grow on Torrhus Canyon, so their critters count for Miria's contest. */
@@ -218,7 +220,8 @@ object DailiesHoneyTrees {
 		val heldBack = pending.any {
 			it.readyAt < now + attractMs && (it.latheredAt.takeIf { at -> at > 0L } ?: (it.readyAt - attractMs)) < now - TRIP_SPREAD_MS
 		}
-		val anyFree = pending.isEmpty() || trees.values.any { it.readyAt <= now && now - it.seenAt <= NEARBY_MS }
+		val anyFree = pending.isEmpty() ||
+			trees.values.any { it.readyAt <= now && (now - it.seenAt <= NEARBY_MS || (it.readyAt > 0L && now - it.readyAt <= ROTATION_MS)) }
 		if (anyFree && !heldBack && remaining >= attractMs + KILL_MARGIN_MS) return Advice.LATHER_NOW
 		if (pending.any { it.readyAt <= current.endsAt }) return Advice.WAITING
 		return Advice.TOO_LATE
@@ -416,7 +419,7 @@ object DailiesHoneyTrees {
 		// A read without the bracket line keeps the bracket this contest showed before; a missing line is no drop. Two
 		// reads of one contest differ by seconds at most, two contests by a whole period.
 		val kept = previous?.takeIf { bracket == null && it.host == name && abs(it.endsAt - stableEnd) < CONTEST_PERIOD_MS / 2 }
-			?.let { if (nextBracket.isNotEmpty()) it.copy(endsAt = stableEnd, nextBracket = nextBracket, nextNeed = nextNeed) else it.copy(endsAt = stableEnd) }
+			?.copy(endsAt = stableEnd)
 		contest = kept ?: Contest(name, stableEnd, bracket ?: Bracket.NONE, points, nextBracket, nextNeed)
 		contestSeenAt = now
 		contestPhaseMs = Math.floorMod(stableEnd, CONTEST_PERIOD_MS)
@@ -458,6 +461,7 @@ object DailiesHoneyTrees {
 
 	/** One read of the tree holograms in range of the [player]. */
 	internal fun readTrees(titles: List<Hologram>, countdowns: List<Pair<Hologram, Long>>, now: Long, player: Hologram) {
+		if (startedSpot != null && now - startedReadAt > LATHER_MESSAGE_WINDOW_MS) startedSpot = null
 		updateSpots(trees, newTrees, titles, countdowns, now) { spot, attractMs ->
 			// Only the tree the player stands at can be the one just lathered, not one that comes into range meanwhile.
 			if (abs(spot.x + 0.5 - player.x) > LATHER_REACH || abs(spot.z + 0.5 - player.z) > LATHER_REACH) return@updateSpots
@@ -489,10 +493,10 @@ object DailiesHoneyTrees {
 			val spot = known ?: candidates.getOrPut(key) { Spot(x, y, z, 0L, now) }
 			// Free reads only count in a row: a spot back in range after a gap starts counting again.
 			if (now - spot.seenAt > START_WINDOW_MS) spot.freeReads = 0
-			// A countdown that replaces the free title of the read before may be a fresh lather; [onStarted] decides,
-			// since a countdown that loads a read after its title looks the same. A tree first seen with a running
-			// countdown never started now.
-			val wasFreeJustNow = spot.freeReads >= 1 && now - spot.seenAt <= START_WINDOW_MS
+			// A countdown that replaces the free title of the read before, on a tree that was free or is new, may be a
+			// fresh lather; [onStarted] decides, since a countdown that loads a read after its title looks the same. A
+			// tree first seen with a running countdown never started now, nor one waiting whose countdown missed a read.
+			val wasFreeJustNow = spot.freeReads >= 1 && now - spot.seenAt <= START_WINDOW_MS && (known == null || spot.readyAt <= now)
 			spot.seenAt = now
 			val countdown = countdowns.firstOrNull { (stand, _) ->
 				abs(stand.x - title.x) <= COUNTDOWN_MATCH_DISTANCE && abs(stand.z - title.z) <= COUNTDOWN_MATCH_DISTANCE && stand.y <= title.y
