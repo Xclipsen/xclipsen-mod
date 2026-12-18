@@ -238,6 +238,7 @@ class XclipsenIrcBridgeClient : ClientModInitializer {
 		LevelRenderEvents.COLLECT_SUBMITS.register { context -> CommissionsFeature.render(context) }
 		LevelRenderEvents.COLLECT_SUBMITS.register { context -> FireFreezeFeature.render(context) }
 		LevelRenderEvents.COLLECT_SUBMITS.register { context -> BlazeSlayerFeature.render(context) }
+		LevelRenderEvents.COLLECT_SUBMITS.register { context -> SvenSolverFeature.render(context) }
 		LevelRenderEvents.COLLECT_SUBMITS.register { context -> CustomEspFeature.render(context) }
 		LevelRenderEvents.COLLECT_SUBMITS.register { context -> WaypointFeature.render(context) }
 
@@ -470,6 +471,7 @@ class XclipsenIrcBridgeClient : ClientModInitializer {
 							.then(devStatusCommand("mortdoor", MortDoorBarrierFeature::statusLine))
 							.then(devStatusCommand("partyfinder", PartyFinderFeature::statusLine))
 							.then(devStatusCommand("blaze", BlazeSlayerFeature::statusLine))
+							.then(devStatusCommand("sven", SvenSolverFeature::statusLine))
 							.then(devStatusCommand("firefreeze", FireFreezeFeature::statusLine))
 							.then(devStatusCommand("corpse", CorpseEspFeature::statusLine))
 							.then(devStatusCommand("floordrop", FloorDropEspFeature::statusLine))
@@ -1270,6 +1272,7 @@ class XclipsenIrcBridgeClient : ClientModInitializer {
 		MiningSpreadFeature.onTick(client)
 		SlayerFeature.onTick(client)
 		BlazeSlayerFeature.onTick(client)
+		SvenSolverFeature.onTick(client)
 		FireFreezeFeature.onTick(client)
 		MineshaftAutoWarpFeature.onTick(client)
 		DungeonAutoKickFeature.onTick(client)
@@ -1405,6 +1408,7 @@ class XclipsenIrcBridgeClient : ClientModInitializer {
 		AutoSprintFeature.onWorldChange()
 		ExperimentationTableFeature.onWorldChange()
 		BlazeSlayerFeature.onWorldChange()
+		SvenSolverFeature.onWorldChange()
 		ImagePreviewManager.reset()
 		if (playDisconnect) {
 			SilentDisconnectFeature.onPlayDisconnect()
@@ -1691,6 +1695,7 @@ class XclipsenIrcBridgeClient : ClientModInitializer {
 		DungeonAutoKickFeature.onIncomingMessage(message)
 		DeploybleFeature.onIncomingMessage(message)
 		SlayerFeature.onIncomingMessage(message)
+		SvenSolverFeature.onIncomingMessage(message)
 		handleHideonleafLostFightAlert(message)
 		HideonleafShardTracker.processChat(message)
 		handleIncomingCoopChat(message)

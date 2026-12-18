@@ -73,6 +73,12 @@ object NebulaScreenshots : ScreenshotProvider {
 		) { client -> openNebula(client, "MINING", "PICKAXE_COOLDOWN") }
 
 		screens.register(
+			name = "nebula-sven",
+			description = "Galatea with Sven 5 Solver selected: its toggles, box style and colour",
+			needsWorld = true,
+		) { client -> openNebula(client, "GALATEA", "SVEN_SOLVER") }
+
+		screens.register(
 			name = "nebula-compact",
 			description = "Compact Nebula layout (icon sidebar, one card column): an icon tooltip and the detail overlay",
 			needsWorld = true,

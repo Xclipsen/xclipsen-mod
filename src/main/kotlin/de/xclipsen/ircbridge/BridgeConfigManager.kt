@@ -401,6 +401,8 @@ class BridgeConfigManager(
 		value.duplicoEspModuleEnabled = normalizedBoolean(value.duplicoEspModuleEnabled)
 		value.hideyhoEspModuleEnabled = normalizedBoolean(value.hideyhoEspModuleEnabled)
 		value.safariEspMode = SafariEspMode.normalize(value.safariEspMode)
+		value.svenSolverColorHex = normalizedHexColor(value.svenSolverColorHex, SvenSolverFeature.DEFAULT_COLOR_HEX)
+		value.svenSolverBoxStyle = EspBoxStyle.from(value.svenSolverBoxStyle).serializedName
 		value.timeChangerMode = value.timeChangerMode.coerceIn(0, ClientTimeChanger.modeCount - 1)
 		value.autoExperimentsClickDelayMs = value.autoExperimentsClickDelayMs.coerceIn(50, 5_000)
 		value.autoExperimentsDelayVarietyMs = value.autoExperimentsDelayVarietyMs.coerceIn(0, 5_000)

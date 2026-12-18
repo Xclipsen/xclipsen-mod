@@ -9,19 +9,56 @@ import net.minecraft.world.phys.AABB
 import net.minecraft.world.phys.Vec3
 import kotlin.math.sqrt
 
+/** How [SafariEspRenderer.renderBox] draws a box: translucent fill, wireframe outline, or both. Stored by [serializedName]. */
+enum class EspBoxStyle(val serializedName: String, val displayName: String, val fill: Boolean, val outline: Boolean) {
+	BOX("box", "Box", fill = true, outline = false),
+	WIREFRAME("wireframe", "Wireframe", fill = false, outline = true),
+	BOTH("both", "Both", fill = true, outline = true),
+	;
+
+	companion object {
+		fun from(value: String?): EspBoxStyle = entries.firstOrNull {
+			it.serializedName.equals(value, ignoreCase = true) || it.name.equals(value, ignoreCase = true)
+		} ?: BOX
+	}
+}
+
+/**
+ * The shared x-ray ESP renderer: boxes seen through walls and tracers from the crosshair. Used by the Safari ESPs,
+ * Visitor Helper and Sven 5 Solver.
+ */
 object SafariEspRenderer {
 	private val geometryBuffers = XclipsenGeometryBuffers()
 	fun renderBoxes(context: LevelRenderContext, boxes: List<AABB>, color: Int, showBoxes: Boolean = true, tracerEnabled: Boolean = true) {
 		if (boxes.isEmpty()) {
 			return
 		}
+		val (red, green, blue) = ClientColor.rgbFloatChannels(color)
+		draw(context) { entry, lineConsumer, fillConsumer, tracerStart ->
+			for (box in boxes) {
+				drawTarget(entry, lineConsumer, fillConsumer, tracerStart, box, color, red, green, blue, showBoxes, showBoxes, tracerEnabled)
+			}
+		}
+	}
+
+	/** One box in [color]: a translucent [fill], a wireframe [outline] and a [tracer] from the crosshair to its centre. */
+	fun renderBox(context: LevelRenderContext, box: AABB, color: Int, fill: Boolean, outline: Boolean, tracer: Boolean) {
+		if (!fill && !outline && !tracer) {
+			return
+		}
+		val (red, green, blue) = ClientColor.rgbFloatChannels(color)
+		draw(context) { entry, lineConsumer, fillConsumer, tracerStart ->
+			drawTarget(entry, lineConsumer, fillConsumer, tracerStart, box, color, red, green, blue, fill, outline, tracer)
+		}
+	}
+
+	private inline fun draw(context: LevelRenderContext, drawTargets: (PoseStack.Pose, VertexConsumer, VertexConsumer, Vec3) -> Unit) {
 		val client = Minecraft.getInstance()
 		if (client.player == null) return
 		if (client.gui.hud.isHidden()) {
 			return
 		}
 
-		val (red, green, blue) = ClientColor.rgbFloatChannels(color)
 		val cameraPos = context.levelState().cameraRenderState.pos
 		val matrices = context.poseStack()
 		val consumers = geometryBuffers.begin(context)
@@ -35,28 +72,43 @@ object SafariEspRenderer {
 		val fillConsumer = consumers.getBuffer(fillLayer)
 		val tracerStart = XclipsenWorldRenderUtils.crosshairStart(context, cameraPos, TRACER_START_OFFSET)
 
-		for (box in boxes) {
-			if (showBoxes) {
-				XclipsenWorldRenderUtils.drawFilledBox(
-					entry,
-					fillConsumer,
-					box.minX.toFloat(),
-					box.minY.toFloat(),
-					box.minZ.toFloat(),
-					box.maxX.toFloat(),
-					box.maxY.toFloat(),
-					box.maxZ.toFloat(),
-					red,
-					green,
-					blue,
-					FILL_ALPHA,
-				)
-				XclipsenWorldRenderUtils.drawBox(entry, lineConsumer, box, red, green, blue, OUTLINE_ALPHA, OUTLINE_WIDTH.toFloat())
-			}
-			if (tracerEnabled) drawTracer(lineConsumer, entry, tracerStart, box.center, color)
-		}
+		drawTargets(entry, lineConsumer, fillConsumer, tracerStart)
 
 		matrices.popPose()
+	}
+
+	private fun drawTarget(
+		entry: PoseStack.Pose,
+		lineConsumer: VertexConsumer,
+		fillConsumer: VertexConsumer,
+		tracerStart: Vec3,
+		box: AABB,
+		color: Int,
+		red: Float,
+		green: Float,
+		blue: Float,
+		fill: Boolean,
+		outline: Boolean,
+		tracer: Boolean,
+	) {
+		if (fill) {
+			XclipsenWorldRenderUtils.drawFilledBox(
+				entry,
+				fillConsumer,
+				box.minX.toFloat(),
+				box.minY.toFloat(),
+				box.minZ.toFloat(),
+				box.maxX.toFloat(),
+				box.maxY.toFloat(),
+				box.maxZ.toFloat(),
+				red,
+				green,
+				blue,
+				FILL_ALPHA,
+			)
+		}
+		if (outline) XclipsenWorldRenderUtils.drawBox(entry, lineConsumer, box, red, green, blue, OUTLINE_ALPHA, OUTLINE_WIDTH.toFloat())
+		if (tracer) drawTracer(lineConsumer, entry, tracerStart, box.center, color)
 	}
 
 	private fun drawTracer(consumer: VertexConsumer, entry: PoseStack.Pose, start: Vec3, end: Vec3, color: Int) {

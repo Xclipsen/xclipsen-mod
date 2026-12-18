@@ -12,6 +12,7 @@ Aktuelle Version: `1.4.5`
 - `Hypixel Co-op Relay`: Hypixel-Co-op-Chat automatisch ins Backend weiterleiten, wenn die Bridge aktiv und der Account gelinkt ist.
 - `Image Preview`: Discord-/Chat-Bildlinks als Hover-Preview im Chat anzeigen, inklusive Shift-Grossansicht.
 - `Hideonleaf Helper`: Shulker Glow, Projektil-Glow, Tracer-Linie, Lost-Fight-Alert und konfigurierbarer Alert-Sound.
+- `Sven 5 Solver`: Im eigenen Sven-Packmaster-V-Kampf auf Galatea den Wolf markieren, den man schlagen muss: den Boss, solange er sichtbar ist, danach den Alpha Chief, den er besetzt (erkannt an den Soul-Partikeln und am Namensschild des Bosses). Glow-Umrandung, Box (Box, Wireframe oder beides) und Tracer einzeln schaltbar, eine gemeinsame Farbe.
 - `Safari ESP`: Separate Floor-Drop-, Duplico- und Hideyho-Module mit gemeinsamem Box-/Tracer- oder X-Ray-Glow-Modus.
 - `Custom ESP`: Eigene ESP-Regeln fuer Hypixel-Mobs, Namen, Mobs, Spieler, Items, Bloecke, Displays und Skins (NPC-/Mob-Skins aus der Naehe mit Kopf-Vorschau waehlen); Regeln durchsuchen, per Drag & Drop sortieren und in an- und abschaltbare Kategorien einordnen, Inseln im Inselfilter per Tippen auswaehlen.
 - `Visitor Helper`: Freigeschaltete Garden-Visitors im Logbuch abhaken und fehlende NPCs auf ihren SkyBlock-Inseln mit ESP und Tracern finden.
@@ -41,6 +42,7 @@ Aktuelle Version: `1.4.5`
 - `/xclipsen dev dailies status` - Dailies-Erkennung diagnostizieren (Dev-Modus erforderlich).
 - `/xclipsen dev guirecord start|stop|status` - GUI-Aufnahme starten/stoppen: speichert jede Slot-Aenderung, jeden Klick (Spieler oder Mod), Chat und Feature-Notizen menueuebergreifend als JSON unter `config/Xclipsen/gui-scans/` (Dev-Modus und GUI Scanner erforderlich; alternativ der `Record`-Button neben `Scan GUI`).
 - `/xclipsen dev pesttimer status` - Pest-Timer-Zustand diagnostizieren (Dev-Modus erforderlich).
+- `/xclipsen dev sven status` - Sven-5-Solver-Erkennung anzeigen: Boss, Unsichtbarkeit, Alpha Chiefs, Punkte und Ziel (Dev-Modus erforderlich).
 - `/xclipsen dev [on|off|status]` - Lokales Mod-Backend umschalten oder Status anzeigen.
 - `/irc <nachricht>` oder `/i <nachricht>` - Nachricht ans Backend senden.
 - `/irc on|off|status|reload` - Bridge lokal steuern und Status anzeigen.
