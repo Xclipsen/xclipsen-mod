@@ -25,6 +25,7 @@ Create a new module only when its purpose is clearly distinct. Before writing a 
 | Commissions, mining speed | `CommissionTracker`, `MiningSpeedTracker` |
 | Glacite corpses | `FrozenCorpseDetector` |
 | World/session changed, stale async results | `ClientSessionLifecycle` |
+| X-ray box (fill, wireframe or both) and tracer around an entity or block | `SafariEspRenderer.renderBoxes` / `renderBox` with `EspBoxStyle` (Safari ESPs, Visitor Helper, Sven 5 Solver) |
 
 Examples in the code: Pickobulus Helper is a toggle inside Pickaxe Cooldown. Duplico ESP and Hideyho ESP share one
 `safariEspMode` field (`settings/SafariSettings.kt`).
@@ -37,7 +38,7 @@ There are exactly ten categories (`ConfigCategory.kt`), in two sidebar groups. A
 |---|---|---|---|
 | Islands | `MINING` | it only works on mining islands | Pickaxe Cooldown, Commissions, Mining Spread, Corpse ESP, Mineshaft AutoWarp |
 | Islands | `GARDEN` | it only works in the Garden | Pest Timer, Visitor Helper, Mousemat, Auto Set Spawn |
-| Islands | `GALATEA` | it only works on Galatea / Torrhus Canyon | Hideonleaf Helper, Hideonleaf Macro, Foraging Cleanup |
+| Islands | `GALATEA` | it only works on Galatea / Torrhus Canyon | Hideonleaf Helper, Hideonleaf Macro, Foraging Cleanup, Sven 5 Solver |
 | Islands | `SAFARI` | it only works in the Safari | Floor Drop ESP, Duplico ESP, Hideyho ESP |
 | Islands | `DUNGEON` | it only works in dungeons / Party Finder | M5, Dungeon AutoKick, Door, Red Vignette |
 | General | `SKYBLOCK` | SkyBlock gameplay that is not tied to one of the island categories | Slayer, Fire Freeze, Dailies, Experimentation (Private Island), Auction House, Chimera Drop, Deployble, Item Update Fix |
@@ -145,6 +146,8 @@ Wire it in `XclipsenIrcBridgeClient.kt`. There is no plugin registry; you add a 
 | World change, disconnect, account switch | `resetPlayerRuntimeState(playDisconnect)` | `PickaxeAbilityCooldownFeature.onWorldChange()` |
 | Client stop (executors!) | `ClientLifecycleEvents.CLIENT_STOPPING` | `DungeonAutoKickFeature.shutdown()` |
 | HUD | not here: `XclipsenHudManager.elements` (§3) | |
+| Glowing outline | not here: `mixin/EntityGlowMixin.kt`, `shouldGlow(entity)` in the `isCurrentlyGlowing` and `shouldRenderAtSqrDistance` checks, `colorValue(entity)` in the `getTeamColor` chain; they run per entity per frame, so read cached state only | `SvenSolverFeature.shouldGlow(entity)` |
+| Particle packets (count and centre, before they spread into particles) | not here: `mixin/ClientPacketListenerMixin.kt` → `handleParticleEvent`, after `ensureRunningOnSameThread` (client thread); forward only while the feature needs them, never cancel or send | `if (SvenSolverFeature.collectingSouls) SvenSolverFeature.onLevelParticles(packet)` |
 
 `resetPlayerRuntimeState` runs on level change (`playDisconnect = false`), on disconnect (`true`) and on account
 switch (`true`). Fabric fires `DISCONNECT` on the network thread, so the client re-posts it with `client.execute`; your
