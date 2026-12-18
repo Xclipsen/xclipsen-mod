@@ -502,6 +502,8 @@ object DailiesHoneyTrees {
 				abs(stand.x - title.x) <= COUNTDOWN_MATCH_DISTANCE && abs(stand.z - title.z) <= COUNTDOWN_MATCH_DISTANCE && stand.y <= title.y
 			}?.second
 			if (countdown != null) {
+				// A countdown after a free or expired state is a new lather, dated only once the message confirms it.
+				if (wasFreeJustNow || spot.readyAt <= now) spot.latheredAt = 0L
 				if (wasFreeJustNow) onStarted(spot, countdown + START_WINDOW_MS / 2)
 				spot.readyAt = now + countdown
 				spot.freeReads = 0

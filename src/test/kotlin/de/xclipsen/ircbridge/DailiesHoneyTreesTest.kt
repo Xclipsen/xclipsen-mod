@@ -24,6 +24,21 @@ class DailiesHoneyTreesTest {
 		DailiesHoneyTrees.readTrees(titles, countdowns, now, Hologram(12.0, 100.0, 12.0))
 
 	@Test
+	fun `an unconfirmed new lather drops the date of the last trip`() {
+		DailiesHoneyTrees.readContestLines(listOf("Miria's Contest 19m0s", "COMMON with 60", "Uncommon requires +190"), T)
+		// Last trip: tree A lathered and confirmed 40 minutes ago; its critter arrived while out of range.
+		read(listOf(treeA), emptyList(), T - 40 * MINUTE)
+		read(listOf(treeA), emptyList(), T - 40 * MINUTE + SECOND)
+		DailiesHoneyTrees.onLathered(T - 40 * MINUTE + 1_500L)
+		read(listOf(treeA), listOf(countdownA to ATTRACT - SECOND), T - 40 * MINUTE + 2 * SECOND)
+		// Back now with tree B free nearby: A lathered again after one free read, without a confirming message.
+		read(listOf(treeA, treeB), emptyList(), T)
+		read(listOf(treeA, treeB), listOf(countdownA to ATTRACT - SECOND), T + SECOND)
+
+		assertEquals(Advice.LATHER_NOW, DailiesHoneyTrees.advice(config, ATTRACT, T + SECOND))
+	}
+
+	@Test
 	fun `a waiting tree whose countdown misses a read is not taken for a lather`() {
 		read(listOf(treeA), listOf(countdownA to 6 * MINUTE), T)
 		read(listOf(treeA), emptyList(), T + SECOND)
