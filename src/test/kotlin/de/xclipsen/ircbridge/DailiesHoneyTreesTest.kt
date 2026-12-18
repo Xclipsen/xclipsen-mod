@@ -63,6 +63,20 @@ class DailiesHoneyTreesTest {
 	}
 
 	@Test
+	fun `a lather message never confirms a tree that came into view after it`() {
+		// Tree A was lathered before its first read, so the message matches no start.
+		DailiesHoneyTrees.onLathered(T)
+		read(listOf(treeA), listOf(countdownA to ATTRACT - SECOND), T + SECOND)
+		// Right after, a new tree within reach loads its countdown a read after its title.
+		val treeC = Hologram(20.5, 100.0, 20.5)
+		val countdownC = Hologram(20.5, 99.7, 20.5)
+		read(listOf(treeA, treeC), listOf(countdownA to ATTRACT - 2 * SECOND), T + 2 * SECOND)
+		read(listOf(treeA, treeC), listOf(countdownA to ATTRACT - 3 * SECOND, countdownC to 9 * MINUTE), T + 3 * SECOND)
+
+		assertNull(DailiesHoneyTrees.takeLearnedAttractMs())
+	}
+
+	@Test
 	fun `another tree coming into range after a lather teaches nothing`() {
 		read(listOf(treeA), emptyList(), T)
 		read(listOf(treeA), emptyList(), T + SECOND)

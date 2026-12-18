@@ -58,7 +58,7 @@ object DailiesHoneyTrees {
 	 * [freeReads] counts the reads in a row that showed the title without a countdown; [latheredAt] is when its running
 	 * countdown replaced a free title, 0 when that was not watched.
 	 */
-	private data class Spot(val x: Int, val y: Int, val z: Int, var readyAt: Long, var seenAt: Long, var freeReads: Int = 0, var latheredAt: Long = 0L)
+	private data class Spot(val x: Int, val y: Int, val z: Int, var readyAt: Long, var seenAt: Long, var freeReads: Int = 0, var latheredAt: Long = 0L, var freeSince: Long = 0L)
 
 	/** Position of a hologram armor stand. */
 	internal data class Hologram(val x: Double, val y: Double, val z: Double)
@@ -141,6 +141,8 @@ object DailiesHoneyTrees {
 	private var startedSpot: Spot? = null
 	private var startedAttractMs = 0L
 	private var startedReadAt = 0L
+	/** First read of the free run that ended with the start. */
+	private var startedFreeSince = 0L
 
 	fun takeLearnedAttractMs(): Long? = learnedAttractMs.also { learnedAttractMs = null }
 
@@ -157,6 +159,9 @@ object DailiesHoneyTrees {
 	private fun confirmLather() {
 		val spot = startedSpot ?: return
 		if (abs(startedReadAt - latherMessageAt) > LATHER_MESSAGE_WINDOW_MS) return
+		// The lathered tree was in view and free before the message; one that only came into range after it is
+		// another tree whose countdown loaded late.
+		if (startedFreeSince > latherMessageAt) return
 		// One message confirms one tree.
 		startedSpot = null
 		latherMessageAt = 0L
@@ -468,6 +473,7 @@ object DailiesHoneyTrees {
 			startedSpot = spot
 			startedAttractMs = attractMs
 			startedReadAt = now
+			startedFreeSince = spot.freeSince
 			confirmLather()
 		}
 	}
@@ -507,9 +513,12 @@ object DailiesHoneyTrees {
 				if (wasFreeJustNow) onStarted(spot, countdown + START_WINDOW_MS / 2)
 				spot.readyAt = now + countdown
 				spot.freeReads = 0
-			} else if (++spot.freeReads >= FREE_CONFIRM_READS) {
-				spot.readyAt = minOf(spot.readyAt, now)
-				spot.latheredAt = 0L
+			} else {
+				if (spot.freeReads++ == 0) spot.freeSince = now
+				if (spot.freeReads >= FREE_CONFIRM_READS) {
+					spot.readyAt = minOf(spot.readyAt, now)
+					spot.latheredAt = 0L
+				}
 			}
 			if (known == null && (countdown != null || spot.freeReads >= FREE_CONFIRM_READS)) {
 				candidates.remove(key)

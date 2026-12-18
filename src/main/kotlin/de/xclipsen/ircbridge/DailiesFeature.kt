@@ -48,7 +48,7 @@ object DailiesFeature {
 	private const val PEST_TRAP_OVERDUE_MS = 10 * MINUTE_MS
 	private const val PEST_TRAP_RECHECK_MS = MINUTE_MS
 	private val pestTrapReleasePattern = Regex("""^You released all Pests from Trap #\d{1,2}!$""")
-	private val honeyTreeLatherPattern = Regex("""^You lathered the .{1,40} with .{0,40}Honeycomb!$""")
+	private val honeyTreeLatherPattern = Regex("""^You lathered the .{1,40} with .{0,40}Honeycomb!.{0,80}$""")
 	const val OPEN_COMMAND = "/xclipsen dailies"
 
 	private val starlynResultPattern = Regex("""^\[NPC] (?:Agatha|Miria): .*You earned a total of [\d,]+ points!.*$""")
