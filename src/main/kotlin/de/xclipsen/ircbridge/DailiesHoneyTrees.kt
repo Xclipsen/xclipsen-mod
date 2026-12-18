@@ -130,12 +130,29 @@ object DailiesHoneyTrees {
 	private var learnedAttractMs: Long? = null
 	/** Last "You lathered the Helix Tree with Honeycomb!" chat message. */
 	private var latherMessageAt = 0L
+	/** Tree whose countdown just replaced its free title, with that countdown, until the lather message confirms it. */
+	private var startedSpot: Spot? = null
+	private var startedAttractMs = 0L
+	private var startedReadAt = 0L
 
 	fun takeLearnedAttractMs(): Long? = learnedAttractMs.also { learnedAttractMs = null }
 
-	/** The player lathered a tree; its countdown, read a moment later, is the pot's attract time. */
+	/** The player lathered a tree; the countdown that replaces its free title is the pot's attract time. */
 	fun onLathered(now: Long) {
 		latherMessageAt = now
+		confirmLather()
+	}
+
+	/**
+	 * Only a lather the chat confirmed counts, whichever of message and countdown comes first: a countdown that loads
+	 * late after its title passes for a fresh one otherwise, and its time left would replace the attract time.
+	 */
+	private fun confirmLather() {
+		val spot = startedSpot ?: return
+		if (abs(startedReadAt - latherMessageAt) > LATHER_MESSAGE_WINDOW_MS) return
+		startedSpot = null
+		spot.latheredAt = startedReadAt
+		learnedAttractMs = startedAttractMs
 	}
 
 	/** Once per second while on Galatea or Torrhus Canyon. */
@@ -172,6 +189,7 @@ object DailiesHoneyTrees {
 		newHives.clear()
 		learnedAttractMs = null
 		latherMessageAt = 0L
+		startedSpot = null
 	}
 
 	fun goal(config: BridgeConfig): Bracket = Bracket.parse(config.dailiesHoneyGoal).takeIf { it != Bracket.NONE } ?: Bracket.UNCOMMON
@@ -187,7 +205,10 @@ object DailiesHoneyTrees {
 		// lathered a moment ago on this trip does not, so the trees still free around the player keep their deadline.
 		// A tree whose lather was not watched is dated back from the attract time.
 		val pending = trees.values.filter { it.readyAt > now }
-		val heldBack = pending.any { (it.latheredAt.takeIf { at -> at > 0L } ?: (it.readyAt - attractMs)) < now - TRIP_SPREAD_MS }
+		// A critter arriving after a fresh lather would (a longer pot) cannot make this trip any later, so it never holds back.
+		val heldBack = pending.any {
+			it.readyAt < now + attractMs && (it.latheredAt.takeIf { at -> at > 0L } ?: (it.readyAt - attractMs)) < now - TRIP_SPREAD_MS
+		}
 		val anyFree = pending.isEmpty() || trees.values.any { it.readyAt <= now && now - it.seenAt <= NEARBY_MS }
 		if (anyFree && !heldBack && remaining >= attractMs + KILL_MARGIN_MS) return Advice.LATHER_NOW
 		if (pending.any { it.readyAt <= current.endsAt }) return Advice.WAITING
@@ -383,10 +404,10 @@ object DailiesHoneyTrees {
 			contestSeenAt >= previous.endsAt - READ_GAP_MS && now - readBefore <= READ_GAP_MS &&
 			(hostBefore == null || hostBefore == HONEY_HOST) && roundedRemaining >= MIN_WATCHED_START_MS
 		if (watchedStart || roundedRemaining > contestLengthMs) contestLengthMs = roundedRemaining.coerceIn(60_000L, CONTEST_PERIOD_MS)
-		// A read without the bracket line keeps what this contest showed before; within a contest it only rises. Two
+		// A read without the bracket line keeps the bracket this contest showed before; a missing line is no drop. Two
 		// reads of one contest differ by seconds at most, two contests by a whole period.
 		val kept = previous?.takeIf { bracket == null && it.host == name && abs(it.endsAt - stableEnd) < CONTEST_PERIOD_MS / 2 }
-			?.copy(endsAt = stableEnd)
+			?.let { if (nextBracket.isNotEmpty()) it.copy(endsAt = stableEnd, nextBracket = nextBracket, nextNeed = nextNeed) else it.copy(endsAt = stableEnd) }
 		contest = kept ?: Contest(name, stableEnd, bracket ?: Bracket.NONE, points, nextBracket, nextNeed)
 		contestSeenAt = now
 		contestPhaseMs = Math.floorMod(stableEnd, CONTEST_PERIOD_MS)
@@ -423,14 +444,17 @@ object DailiesHoneyTrees {
 			}
 		}
 		if (trackTrees) readTrees(treeTitles, treeCountdowns, now)
-		if (trackHives) updateSpots(hives, newHives, hiveTitles, hiveCountdowns, now) {}
+		if (trackHives) updateSpots(hives, newHives, hiveTitles, hiveCountdowns, now) { _, _ -> }
 	}
 
 	/** One read of the tree holograms in range. */
 	internal fun readTrees(titles: List<Hologram>, countdowns: List<Pair<Hologram, Long>>, now: Long) {
-		// Only a lather the chat confirmed teaches the attract time: a countdown that loads late after the title passes
-		// for a fresh one otherwise, and the time left would replace the attract time in the settings.
-		updateSpots(trees, newTrees, titles, countdowns, now) { if (now - latherMessageAt <= LATHER_MESSAGE_WINDOW_MS) learnedAttractMs = it }
+		updateSpots(trees, newTrees, titles, countdowns, now) { spot, attractMs ->
+			startedSpot = spot
+			startedAttractMs = attractMs
+			startedReadAt = now
+			confirmLather()
+		}
 	}
 
 	/**
@@ -443,7 +467,7 @@ object DailiesHoneyTrees {
 		titles: List<Hologram>,
 		countdowns: List<Pair<Hologram, Long>>,
 		now: Long,
-		onStarted: (Long) -> Unit,
+		onStarted: (Spot, Long) -> Unit,
 	) {
 		for (title in titles) {
 			val x = floor(title.x).toInt()
@@ -452,18 +476,16 @@ object DailiesHoneyTrees {
 			val key = "$x,$y,$z"
 			val known = spots[key]
 			val spot = known ?: candidates.getOrPut(key) { Spot(x, y, z, 0L, now) }
-			// Only a countdown that replaces a confirmed free title was started right now. A tree first seen with a
-			// running countdown, or one whose countdown loaded a read late, would teach the time that was left.
-			val wasFreeJustNow = spot.freeReads >= FREE_CONFIRM_READS && now - spot.seenAt <= START_WINDOW_MS
+			// A countdown that replaces the free title of the read before may be a fresh lather; [onStarted] decides,
+			// since a countdown that loads a read after its title looks the same. A tree first seen with a running
+			// countdown never started now.
+			val wasFreeJustNow = spot.freeReads >= 1 && now - spot.seenAt <= START_WINDOW_MS
 			spot.seenAt = now
 			val countdown = countdowns.firstOrNull { (stand, _) ->
 				abs(stand.x - title.x) <= COUNTDOWN_MATCH_DISTANCE && abs(stand.z - title.z) <= COUNTDOWN_MATCH_DISTANCE && stand.y <= title.y
 			}?.second
 			if (countdown != null) {
-				if (wasFreeJustNow) {
-					spot.latheredAt = now
-					onStarted(countdown + START_WINDOW_MS / 2)
-				}
+				if (wasFreeJustNow) onStarted(spot, countdown + START_WINDOW_MS / 2)
 				spot.readyAt = now + countdown
 				spot.freeReads = 0
 			} else if (++spot.freeReads >= FREE_CONFIRM_READS) {

@@ -48,7 +48,7 @@ object DailiesFeature {
 	private const val PEST_TRAP_OVERDUE_MS = 10 * MINUTE_MS
 	private const val PEST_TRAP_RECHECK_MS = MINUTE_MS
 	private val pestTrapReleasePattern = Regex("""^You released all Pests from Trap #\d{1,2}!$""")
-	private val honeyTreeLatherPattern = Regex("""^You lathered the [A-Za-z ]{1,24} with Honeycomb!$""")
+	private val honeyTreeLatherPattern = Regex("""^You lathered the .{1,40} with .{0,40}Honeycomb!$""")
 	const val OPEN_COMMAND = "/xclipsen dailies"
 
 	private val starlynResultPattern = Regex("""^\[NPC] (?:Agatha|Miria): .*You earned a total of [\d,]+ points!.*$""")
@@ -403,11 +403,12 @@ object DailiesFeature {
 		if (!trees && !hives) return
 		DailiesHoneyTrees.update(client, now, trees, hives)
 		if (trees) {
-			// The countdown right after lathering is the pot's attract time (12m with the Beekeeper buff, 15m Jumbo,
-			// 60m Fun-Sized); setCooldown rounds it to the nearest minute.
+			// The countdown right after lathering is the pot's attract time (12m with the Beekeeper buff, 15m Jumbo);
+			// setCooldown rounds it to the nearest minute. A pot slower than a contest (30m Family, 60m Fun-Sized) can
+			// never land a critter in the running one, so it would only switch the advice off: set those by hand.
 			DailiesHoneyTrees.takeLearnedAttractMs()?.let { learned ->
 				val task = task(DailiesCatalog.HONEY_TREES)
-				if (task != null && learned in MINUTE_MS..61 * MINUTE_MS && kotlin.math.abs(learned - cooldownMs(task)) > MINUTE_MS / 2) {
+				if (task != null && learned in MINUTE_MS..20 * MINUTE_MS && kotlin.math.abs(learned - cooldownMs(task)) > MINUTE_MS / 2) {
 					setCooldown(task, learned)
 					lastEvent = "learned-attract:${DurationText.formatMinutes(learned)}"
 				}

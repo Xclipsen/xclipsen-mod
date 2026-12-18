@@ -94,6 +94,17 @@ class DailiesHoneyTreesTest {
 	}
 
 	@Test
+	fun `a lather message right after the countdown still counts`() {
+		DailiesHoneyTrees.readTrees(listOf(treeA), emptyList(), T)
+		DailiesHoneyTrees.readTrees(listOf(treeA), listOf(countdownA to ATTRACT - SECOND), T + SECOND)
+		assertNull(DailiesHoneyTrees.takeLearnedAttractMs())
+
+		// The tree came into range a moment before the lather, and the chat line arrives after the hologram.
+		DailiesHoneyTrees.onLathered(T + 1_200L)
+		assertEquals(ATTRACT - SECOND + 1_500L, DailiesHoneyTrees.takeLearnedAttractMs())
+	}
+
+	@Test
 	fun `a countdown that loads late without a lather message teaches nothing`() {
 		DailiesHoneyTrees.readTrees(listOf(treeA), emptyList(), T)
 		DailiesHoneyTrees.readTrees(listOf(treeA), emptyList(), T + SECOND)
@@ -141,6 +152,15 @@ class DailiesHoneyTreesTest {
 		DailiesHoneyTrees.readTrees(listOf(treeA), listOf(countdownA to ATTRACT - SECOND), T + 2 * SECOND)
 
 		assertEquals(Advice.WAITING, DailiesHoneyTrees.advice(config, ATTRACT, T + 2 * SECOND))
+	}
+
+	@Test
+	fun `a slower pot arriving after a fresh lather does not hold the others back`() {
+		DailiesHoneyTrees.readContestLines(listOf("Miria's Contest 19m0s", "COMMON with 60", "Uncommon requires +190"), T)
+		DailiesHoneyTrees.readTrees(listOf(treeA, treeB), listOf(countdownB to 45 * MINUTE), T)
+		DailiesHoneyTrees.readTrees(listOf(treeA, treeB), listOf(countdownB to 45 * MINUTE - SECOND), T + SECOND)
+
+		assertEquals(Advice.LATHER_NOW, DailiesHoneyTrees.advice(config, ATTRACT, T + SECOND))
 	}
 
 	@Test
