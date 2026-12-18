@@ -88,8 +88,8 @@ object SvenSolverFeature {
 			}
 			tag = findBossTag(level, player, owner)
 			boss = tag?.let { found ->
-				val chiefs = activeChiefs(level, player, owner, NO_ENTITY)
-				wolfAt(level, found) { wolf -> chiefs.none { it.id == wolf.id } }
+				val chiefIds = chiefWolfIds(level, player)
+				wolfAt(level, found) { wolf -> wolf.id !in chiefIds }
 			}
 			chiefKinds.clear()
 			if (tag == null || boss == null) {
@@ -210,6 +210,12 @@ object SvenSolverFeature {
 		}
 		return chiefs
 	}
+
+	/** Every wolf under an Alpha Chief tag in the scan radius, stunned or not: none of them is the boss itself. */
+	private fun chiefWolfIds(level: ClientLevel, player: Player): Set<Int> =
+		level.getEntitiesOfClass(ArmorStand::class.java, player.boundingBox.inflate(SCAN_RADIUS)) { stand ->
+			SvenSolverRules.isChiefTag(label(stand))
+		}.mapNotNullTo(HashSet()) { stand -> wolfAt(level, stand) { true }?.id }
 
 	/** The wolf a name tag belongs to: Hypixel spawns the mob right before its tag, else the nearest wolf under it. */
 	private fun wolfAt(level: ClientLevel, tag: ArmorStand, match: (Wolf) -> Boolean): Wolf? {

@@ -7,8 +7,8 @@ internal object SvenSolverRules {
 	/** The four Alpha Chief wolves the invisible Sven Packmaster V can possess. */
 	val CHIEF_NAMES = listOf("Warrior Wolf", "Ranger Wolf", "Howling Wolf", "Explosive Wolf")
 
-	/** A stunned chief shows 0 health ("0/1.2M", "0.0/5"): the boss cannot be in it. */
-	private val STUNNED_PATTERN = Regex("(?<![\\d.])0(?:\\.0+)?/\\d")
+	/** A stunned chief shows 0 health ("0/1.2M", "0.0/5", "0❤"): the boss cannot be in it. */
+	private val STUNNED_PATTERN = Regex("(?<![\\d.,])0(?:\\.0+)?(?:/\\d|❤)")
 	private const val OWNER_MARKER_SUFFIX = "'s SLAYER BOSS"
 	private val SPAWNED_BY_PATTERN = Regex("^Spawned by:\\s*(?:\\[[^\\]]+\\]\\s*)?([A-Za-z0-9_]{1,16})$", RegexOption.IGNORE_CASE)
 	private val RANK_PREFIX = Regex("^\\[[^\\]]+\\]\\s*")
@@ -32,8 +32,11 @@ internal object SvenSolverRules {
 	fun isBossTag(name: String, soulSpawned: Boolean): Boolean =
 		SOUL_BOSS in name || "Sven Packmaster V" in name || (soulSpawned && "Sven Packmaster" in name)
 
+	/** The name tag of an Alpha Chief, stunned or not. */
+	fun isChiefTag(name: String): Boolean = CHIEF_NAMES.any { it in name }
+
 	/** The name tag of an Alpha Chief that is not stunned. */
-	fun isActiveChiefTag(name: String): Boolean = CHIEF_NAMES.any { it in name } && !STUNNED_PATTERN.containsMatchIn(name)
+	fun isActiveChiefTag(name: String): Boolean = isChiefTag(name) && !STUNNED_PATTERN.containsMatchIn(name)
 
 	/** The chief kind ("Warrior", ...) of a chief name tag, for diagnostics. */
 	fun chiefKind(name: String): String = CHIEF_NAMES.firstOrNull { it in name }?.removeSuffix(" Wolf") ?: "?"
