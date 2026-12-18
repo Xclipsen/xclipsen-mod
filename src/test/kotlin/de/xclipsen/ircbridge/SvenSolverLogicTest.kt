@@ -69,6 +69,7 @@ class SvenSolverLogicTest {
 		assertEquals(ChatSignal.RESET, SvenSolverRules.chatSignal("  SLAYER QUEST STARTED!"))
 		assertEquals(ChatSignal.RESET, SvenSolverRules.chatSignal("Your Slayer Quest has been cancelled!"))
 		assertNull(SvenSolverRules.chatSignal("You have 3 unclaimed SLAYER rewards"))
+		assertNull(SvenSolverRules.chatSignal("[MVP+] Someone: SLAYER QUEST STARTED!"))
 	}
 
 	@Test

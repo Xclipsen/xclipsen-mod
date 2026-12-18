@@ -57,7 +57,8 @@ internal object SvenSolverRules {
 		val text = line.trimStart()
 		return when {
 			text.startsWith(SPAWN_PREFIX) -> if (SOUL_BOSS in text) ChatSignal.SOUL_SPAWNED else ChatSignal.OTHER_SPAWNED
-			RESET_MARKERS.any { it in text } -> ChatSignal.RESET
+			// Server lines start with the marker; a player typing it shows up behind their name and is ignored.
+			RESET_MARKERS.any { text.startsWith(it) } -> ChatSignal.RESET
 			else -> null
 		}
 	}
