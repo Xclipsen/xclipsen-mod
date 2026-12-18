@@ -4,6 +4,7 @@ import com.mojang.brigadier.CommandDispatcher
 import com.mojang.brigadier.arguments.BoolArgumentType
 import com.mojang.brigadier.arguments.DoubleArgumentType
 import com.mojang.brigadier.arguments.IntegerArgumentType
+import com.mojang.brigadier.arguments.StringArgumentType
 import com.mojang.brigadier.builder.LiteralArgumentBuilder
 import com.mojang.brigadier.context.CommandContext
 import com.mojang.brigadier.suggestion.SuggestionProvider
@@ -17,7 +18,10 @@ import net.minecraft.network.chat.HoverEvent
 import net.minecraft.network.chat.MutableComponent
 import java.util.Locale
 
-/** Fake Hypixel `/warp` plus the `/hlt` test controls; both only act inside the Galatea test world. */
+/**
+ * Fake Hypixel `/warp` plus the `/hlt` test controls; both only act inside a test world. The Hideonleaf controls work
+ * in the Galatea world, the ghoul controls (`/hlt mobs`) and `/hlt goto` in the hub world.
+ */
 object TestCommands {
 	fun register(dispatcher: CommandDispatcher<CommandSourceStack>) {
 		dispatcher.register(
@@ -27,7 +31,12 @@ object TestCommands {
 		)
 		dispatcher.register(
 			Commands.literal("hlt")
-				.then(Commands.literal("kit").executes(::kit))
+				.then(
+					Commands.literal("kit")
+						.executes { kit(it, null) }
+						.then(Commands.literal("hideonleaf").executes { kit(it, false) })
+						.then(Commands.literal("farm").executes { kit(it, true) }),
+				)
 				.then(
 					Commands.literal("helmet")
 						.then(Commands.literal("on").executes { helmet(it, true) })
@@ -47,6 +56,14 @@ object TestCommands {
 						.then(Commands.literal("nearest").executes(::respawnNearest)),
 				)
 				.then(Commands.literal("tp").then(Commands.literal("nearest").executes(::teleportNearest)))
+				.then(mobsTree())
+				.then(
+					Commands.literal("goto").then(
+						Commands.argument("point", StringArgumentType.word())
+							.suggests { _, builder -> SharedSuggestionProvider.suggest(HubMap.POINTS.map { it.name }, builder) }
+							.executes(::goto),
+					),
+				)
 				.then(setTree())
 				.then(getTree())
 				.then(settingsTree())
@@ -57,19 +74,35 @@ object TestCommands {
 
 	private fun requireTestWorld(context: CommandContext<CommandSourceStack>): Boolean {
 		if (TestWorld.active) return true
-		context.source.sendFailure(Component.literal("Only available in the '${TestWorld.LEVEL_ID}' test world."))
+		val worlds = TestWorld.Kind.entries.joinToString(" or ") { "'${it.levelId}'" }
+		context.source.sendFailure(Component.literal("Only available in the $worlds test world."))
+		return false
+	}
+
+	private fun requireWorld(context: CommandContext<CommandSourceStack>, world: TestWorld.Kind): Boolean {
+		if (!requireTestWorld(context)) return false
+		if (TestWorld.current == world) return true
+		context.source.sendFailure(Component.literal("Only available in the ${world.label} test world (-D${TestWorld.WORLD_PROPERTY}=${world.id})."))
 		return false
 	}
 
 	private fun warp(context: CommandContext<CommandSourceStack>, target: HideonleafSimulation.WarpTarget): Int {
 		if (!requireTestWorld(context)) return 0
+		// The hub world has no Galatea to warp to; /warp hub there goes back to the hub spawn.
+		if (target == HideonleafSimulation.WarpTarget.GALATEA && !requireWorld(context, TestWorld.Kind.GALATEA)) return 0
 		HideonleafSimulation.requestWarp(context.source.playerOrException, target)
 		return 1
 	}
 
-	private fun kit(context: CommandContext<CommandSourceStack>): Int {
+	/** `/hlt kit`: the world's kit; `/hlt kit hideonleaf|farm` a specific one (see [SkyblockItems]). */
+	private fun kit(context: CommandContext<CommandSourceStack>, farm: Boolean?): Int {
 		if (!requireTestWorld(context)) return 0
-		SkyblockItems.giveKit(context.source.playerOrException)
+		val player = context.source.playerOrException
+		when (farm) {
+			null -> SkyblockItems.giveWorldKit(player)
+			true -> SkyblockItems.giveFarmKit(player)
+			false -> SkyblockItems.giveKit(player)
+		}
 		reply(context, "§aKit given.")
 		return 1
 	}
@@ -92,45 +125,84 @@ object TestCommands {
 	}
 
 	private fun lobby(context: CommandContext<CommandSourceStack>): Int {
-		if (!requireTestWorld(context)) return 0
+		if (!requireWorld(context, TestWorld.Kind.GALATEA)) return 0
 		HideonleafSimulation.newLobbyInPlace(context.source.server)
 		reply(context, "§aNew lobby started.")
 		return 1
 	}
 
 	private fun spawn(context: CommandContext<CommandSourceStack>): Int {
-		if (!requireTestWorld(context)) return 0
+		if (!requireWorld(context, TestWorld.Kind.GALATEA)) return 0
 		reply(context, HideonleafSimulation.spawnAtLook(context.source.playerOrException))
 		return 1
 	}
 
 	private fun status(context: CommandContext<CommandSourceStack>): Int {
 		if (!requireTestWorld(context)) return 0
-		HideonleafSimulation.statusLines(context.source.server).forEach { reply(context, it) }
+		val server = context.source.server
+		val lines = if (TestWorld.isHub) MobSimulation.statusLines(server) else HideonleafSimulation.statusLines(server)
+		lines.forEach { reply(context, it) }
+		return 1
+	}
+
+	// ── Hub ─────────────────────────────────────────────────────────────
+
+	/** `/hlt mobs [respawn|clear|spawn crypt|golden]`: the hub's ghouls ([MobSimulation]); settings via `/hlt settings mobs`. */
+	private fun mobsTree(): LiteralArgumentBuilder<CommandSourceStack> =
+		Commands.literal("mobs")
+			.executes(::status)
+			.then(Commands.literal("respawn").executes { mobs(it) { server, _ -> MobSimulation.respawnAll(server) } })
+			.then(Commands.literal("clear").executes { mobs(it) { server, _ -> MobSimulation.clear(server) } })
+			.then(
+				Commands.literal("spawn")
+					.then(Commands.literal("crypt").executes { mobs(it) { _, player -> MobSimulation.spawnNearest(player, MobSimulation.Kind.CRYPT_GHOUL) } })
+					.then(Commands.literal("golden").executes { mobs(it) { _, player -> MobSimulation.spawnNearest(player, MobSimulation.Kind.GOLDEN_GHOUL) } }),
+			)
+
+	private fun mobs(
+		context: CommandContext<CommandSourceStack>,
+		action: (net.minecraft.server.MinecraftServer, net.minecraft.server.level.ServerPlayer) -> String,
+	): Int {
+		if (!requireWorld(context, TestWorld.Kind.HUB)) return 0
+		reply(context, action(context.source.server, context.source.playerOrException))
+		return 1
+	}
+
+	/** `/hlt goto <point>`: teleports to a named hub point ([HubMap.POINTS]), e.g. a travel leg's start. */
+	private fun goto(context: CommandContext<CommandSourceStack>): Int {
+		if (!requireWorld(context, TestWorld.Kind.HUB)) return 0
+		val name = StringArgumentType.getString(context, "point")
+		val point = HubMap.point(name)
+		if (point == null) {
+			context.source.sendFailure(Component.literal("Unknown point '${name.take(40)}'; see the suggestions."))
+			return 0
+		}
+		AotvSimulation.teleport(context.source.playerOrException, point.feet)
+		reply(context, "§aTeleported to §f${point.name}§a (${point.x}, ${point.y}, ${point.z}): §7${point.note}")
 		return 1
 	}
 
 	private fun regenSpawns(context: CommandContext<CommandSourceStack>): Int {
-		if (!requireTestWorld(context)) return 0
+		if (!requireWorld(context, TestWorld.Kind.GALATEA)) return 0
 		HideonleafSimulation.regenerateSpawns(context.source.server)
 		reply(context, "§aSpawn points regenerated and a new lobby started.")
 		return 1
 	}
 
 	private fun respawn(context: CommandContext<CommandSourceStack>): Int {
-		if (!requireTestWorld(context)) return 0
+		if (!requireWorld(context, TestWorld.Kind.GALATEA)) return 0
 		reply(context, HideonleafSimulation.refillLobby(context.source.server))
 		return 1
 	}
 
 	private fun respawnNearest(context: CommandContext<CommandSourceStack>): Int {
-		if (!requireTestWorld(context)) return 0
+		if (!requireWorld(context, TestWorld.Kind.GALATEA)) return 0
 		reply(context, HideonleafSimulation.respawnNearest(context.source.playerOrException))
 		return 1
 	}
 
 	private fun teleportNearest(context: CommandContext<CommandSourceStack>): Int {
-		if (!requireTestWorld(context)) return 0
+		if (!requireWorld(context, TestWorld.Kind.GALATEA)) return 0
 		reply(context, HideonleafSimulation.teleportNearest(context.source.playerOrException))
 		return 1
 	}

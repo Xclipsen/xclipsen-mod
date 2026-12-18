@@ -4,6 +4,7 @@ import de.xclipsen.ircbridge.automation.TransmissionFlags
 import de.xclipsen.ircbridge.automation.WarpBlockInfo
 import de.xclipsen.ircbridge.automation.WarpBlocks
 import de.xclipsen.ircbridge.automation.WarpCells
+import de.xclipsen.ircbridge.automation.travel.TravelRays
 import it.unimi.dsi.fastutil.HashCommon
 import net.minecraft.core.BlockPos
 import java.util.Random
@@ -103,53 +104,6 @@ class HideonleafVariationTest {
 		return second.toDouble() / draws
 	}
 
-	// ── Route noise ───────────────────────────────────────────────────
-
-	@Test
-	fun `route noise is deterministic, in its bounds and only ever raises a cost`() {
-		val random = Random(5)
-		for (variation in doubleArrayOf(0.0, 0.5, 1.0)) {
-			val share = HideonleafVariation.routeNoiseShare(variation)
-			repeat(5_000) {
-				val key = BlockPos.asLong(random.nextInt(600) - 800, 60 + random.nextInt(80), random.nextInt(200) - 100)
-				val seed = random.nextLong()
-				val unit = HideonleafVariation.unit(key, seed)
-				assertTrue(unit >= 0.0 && unit < 1.0, "unit $unit")
-				assertEquals(unit, HideonleafVariation.unit(key, seed))
-				val base = 15.0 + random.nextDouble() * 5.0
-				val noise = HideonleafVariation.routeNoise(key, seed, base, share)
-				val factor = (base + noise) / base
-				assertTrue(factor >= 1.0 && factor < 1.0 + share + 1.0E-12, "factor $factor at share $share")
-			}
-		}
-		assertEquals(0.08, HideonleafVariation.routeNoiseShare(0.0))
-		assertEquals(0.20, HideonleafVariation.routeNoiseShare(0.5), 1.0E-12)
-		assertEquals(0.32, HideonleafVariation.routeNoiseShare(1.0), 1.0E-12)
-		assertEquals(0.0, HideonleafVariation.variationNoiseShare(0.0))
-		assertEquals(HideonleafVariation.routeNoiseShare(1.0), HideonleafVariation.routeNoiseShare(3.0))
-	}
-
-	@Test
-	fun `variation 0 keeps the planner's previous route noise bit for bit`() {
-		val random = Random(9)
-		repeat(5_000) {
-			val cell = random.nextLong()
-			val seed = random.nextLong()
-			val base = 13.0 + random.nextDouble() * 10.0
-			// The planner's formula before the variation existed.
-			val previous = base * 0.08 * ((HashCommon.mix(cell xor seed) ushr 11) * (1.0 / (1L shl 53)))
-			assertEquals(previous, HideonleafVariation.routeNoise(cell, seed, base, HideonleafVariation.routeNoiseShare(0.0)))
-		}
-	}
-
-	@Test
-	fun `different seeds vary the noise of the same landing`() {
-		val cell = BlockPos.asLong(-600, 110, 20)
-		val values = HashSet<Double>()
-		for (seed in 0L until 50L) values += HideonleafVariation.unit(cell, seed * 1_000_003L + 17L)
-		assertTrue(values.size > 45, "${values.size} distinct values")
-	}
-
 	// ── Decision pause ────────────────────────────────────────────────
 
 	@Test
@@ -217,7 +171,7 @@ class HideonleafVariationTest {
 			val x = BlockPos.getX(vantage)
 			val y = BlockPos.getY(vantage)
 			val z = BlockPos.getZ(vantage)
-			assertTrue(HideonleafRays.isStandable(hills, x, y, z), "standable ${BlockPos.of(vantage)}")
+			assertTrue(TravelRays.isStandable(hills, x, y, z, HideonleafNoGoZones), "standable ${BlockPos.of(vantage)}")
 			// Score = height - 0.5 per block: never more than the jitter below the best (104 - 2.5 = 101.5).
 			assertTrue(y - kotlin.math.sqrt((x * x + z * z).toDouble()) * 0.5 >= 101.5 - 4.0 - 1.0E-9, "${BlockPos.of(vantage)}")
 			chosen += vantage

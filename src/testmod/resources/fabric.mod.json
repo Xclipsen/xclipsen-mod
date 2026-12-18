@@ -3,7 +3,7 @@
   "id": "xclipsen_testmod",
   "version": "1.0.0",
   "name": "Xclipsen Testmod",
-  "description": "Dev-only fake Hypixel SkyBlock server: Galatea test world, Hideonleaf fights, Aspect of the Void and lobby hopping.",
+  "description": "Dev-only fake Hypixel SkyBlock server: Galatea and Hub test worlds, Hideonleaf fights, Crypt and Golden Ghouls, Aspect of the Void and lobby hopping.",
   "license": "MIT",
   "environment": "*",
   "entrypoints": {

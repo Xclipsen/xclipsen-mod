@@ -9,7 +9,7 @@ writes plain Anvil region files. Chunk payloads are copied byte for byte; only c
     scripts/merge-bobby-regions.py data/galatea-region SRC_DIR [SRC_DIR ...]
     scripts/merge-bobby-regions.py --box -1041,-376,-159,244 OUT SRC...   # block box minX,maxX,minZ,maxZ
 
-See docs/hideonleaf-planner.md.
+See docs/travel-planner.md.
 """
 import argparse
 import os

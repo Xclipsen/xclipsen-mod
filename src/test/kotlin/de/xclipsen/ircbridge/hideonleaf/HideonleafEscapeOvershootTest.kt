@@ -5,6 +5,9 @@ import de.xclipsen.ircbridge.automation.TransmissionFlags
 import de.xclipsen.ircbridge.automation.WarpBlockInfo
 import de.xclipsen.ircbridge.automation.WarpBlocks
 import de.xclipsen.ircbridge.automation.WarpCells
+import de.xclipsen.ircbridge.automation.travel.Transmission
+import de.xclipsen.ircbridge.automation.travel.TravelRays
+import de.xclipsen.ircbridge.automation.travel.TravelStepKind
 import it.unimi.dsi.fastutil.longs.LongOpenHashSet
 import net.minecraft.core.BlockPos
 import kotlin.math.abs
@@ -45,10 +48,10 @@ class HideonleafEscapeOvershootTest {
 	@Test
 	fun `the logged look lands on the ledge by the model but beside it without the close-floor stop`() {
 		val look = EtherwarpRays.look(LOGGED_YAW, LOGGED_PITCH)
-		val modelled = assertNotNull(HideonleafAotv.predict(ledge, FEET_X, FEET_Y, FEET_Z, EYE_HEIGHT, look[0], look[1], look[2], AOTV_RANGE))
+		val modelled = assertNotNull(Transmission.predict(ledge, FEET_X, FEET_Y, FEET_Z, EYE_HEIGHT, look[0], look[1], look[2], AOTV_RANGE))
 		assertContentEquals(doubleArrayOf(OX - 0.5, FLOOR_Y + 1.0, OZ - 0.5), modelled)
 		val overshoot = assertNotNull(
-			HideonleafAotv.predict(ledge, FEET_X, FEET_Y, FEET_Z, EYE_HEIGHT, look[0], look[1], look[2], AOTV_RANGE, closeFloor = false),
+			Transmission.predict(ledge, FEET_X, FEET_Y, FEET_Z, EYE_HEIGHT, look[0], look[1], look[2], AOTV_RANGE, closeFloor = false),
 		)
 		// Where Hypixel really put the player (-629.5 115 -40.5 in the log): in the air beside the ledge.
 		assertContentEquals(doubleArrayOf(OX - 0.5, FLOOR_Y.toDouble(), OZ - 1.5), overshoot)
@@ -66,15 +69,15 @@ class HideonleafEscapeOvershootTest {
 			budget = HideonleafEscapeBudget(UNLIMITED_NANOS, UNLIMITED_NANOS, UNLIMITED_NANOS),
 		)
 		val aim = assertNotNull(result.aim, result.stats)
-		if (aim.kind != HideonleafStepKind.AOTV) return
+		if (aim.kind != TravelStepKind.AOTV) return
 		val look = EtherwarpRays.look(aim.yaw, aim.pitch)
 		val overshoot = assertNotNull(
-			HideonleafAotv.predict(ledge, FEET_X, FEET_Y, FEET_Z, EYE_HEIGHT, look[0], look[1], look[2], AOTV_RANGE, closeFloor = false),
+			Transmission.predict(ledge, FEET_X, FEET_Y, FEET_Z, EYE_HEIGHT, look[0], look[1], look[2], AOTV_RANGE, closeFloor = false),
 			"aim ${aim.yaw}/${aim.pitch} (${result.stats})",
 		)
 		val bx = floor(overshoot[0]).toInt()
 		val bz = floor(overshoot[2]).toInt()
-		val standY = HideonleafRays.settle(ledge, bx, floor(overshoot[1] + 1.0E-6).toInt(), bz, aim.band.maxFall)
+		val standY = TravelRays.settle(ledge, bx, floor(overshoot[1] + 1.0E-6).toInt(), bz, aim.band.maxFall, HideonleafNoGoZones)
 		assertTrue(standY != null, "aim ${aim.yaw}/${aim.pitch} lands on the ledge but its overshoot ${overshoot.toList()} falls (${result.stats})")
 	}
 

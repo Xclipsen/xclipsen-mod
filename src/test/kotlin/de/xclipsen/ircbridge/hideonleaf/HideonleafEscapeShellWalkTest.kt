@@ -5,6 +5,7 @@ import de.xclipsen.ircbridge.automation.TransmissionFlags
 import de.xclipsen.ircbridge.automation.WarpBlockInfo
 import de.xclipsen.ircbridge.automation.WarpBlocks
 import de.xclipsen.ircbridge.automation.WarpCells
+import de.xclipsen.ircbridge.automation.travel.TravelRays
 import it.unimi.dsi.fastutil.longs.LongOpenHashSet
 import net.minecraft.core.BlockPos
 import kotlin.math.abs
@@ -66,8 +67,8 @@ class HideonleafEscapeShellWalkTest {
 		val last = path.last()
 		val distance = hypot(BlockPos.getX(last) + 0.5 - SHULKER_X, BlockPos.getZ(last) + 0.5 - SHULKER_Z)
 		assertTrue(distance >= HideonleafEscape.MIN_LANDING_DISTANCE, "ends at d=$distance, still at the shell")
-		val eyeY = HideonleafRays.feetY(cells, BlockPos.getX(last), BlockPos.getY(last), BlockPos.getZ(last)) + EtherwarpRays.STAND_EYE_HEIGHT
-		assertTrue(HideonleafRays.lineOfSight(cells, BlockPos.getX(last) + 0.5, eyeY, BlockPos.getZ(last) + 0.5, SHULKER_X, SHULKER_Y, SHULKER_Z))
+		val eyeY = TravelRays.feetY(cells, BlockPos.getX(last), BlockPos.getY(last), BlockPos.getZ(last)) + EtherwarpRays.STAND_EYE_HEIGHT
+		assertTrue(TravelRays.lineOfSight(cells, BlockPos.getX(last) + 0.5, eyeY, BlockPos.getZ(last) + 0.5, SHULKER_X, SHULKER_Y, SHULKER_Z))
 		// The corridor's bend: (-2, -2) sees the shulker past the shaft's corner; (-1, -1) is closer than 1.5.
 		assertEquals(BlockPos.asLong(-2, 101, -2), last)
 	}

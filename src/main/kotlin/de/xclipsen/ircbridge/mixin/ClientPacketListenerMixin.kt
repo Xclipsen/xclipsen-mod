@@ -1,6 +1,6 @@
 package de.xclipsen.ircbridge.mixin
 
-import de.xclipsen.ircbridge.hideonleaf.HideonleafBot
+import de.xclipsen.ircbridge.automation.travel.TeleportWatch
 import net.minecraft.client.multiplayer.ClientPacketListener
 import net.minecraft.network.protocol.game.ClientboundPlayerPositionPacket
 import org.spongepowered.asm.mixin.Mixin
@@ -17,6 +17,6 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo
 abstract class ClientPacketListenerMixin {
 	@Inject(method = ["handleMovePlayer(Lnet/minecraft/network/protocol/game/ClientboundPlayerPositionPacket;)V"], at = [At("RETURN")])
 	private fun xclipsenPositionApplied(packet: ClientboundPlayerPositionPacket, ci: CallbackInfo) {
-		HideonleafBot.onServerPositionApplied()
+		TeleportWatch.onServerPositionApplied()
 	}
 }

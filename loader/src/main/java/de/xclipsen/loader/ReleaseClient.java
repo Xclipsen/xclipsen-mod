@@ -31,7 +31,7 @@ final class ReleaseClient {
 	 * backend. Downloads are still checked against the built-in signing key.
 	 */
 	static final String BACKEND = System.getProperty("xclipsen.loader.backend", DEFAULT_BACKEND).replaceAll("/+$", "");
-	/** Ed25519 public key (SPKI DER) of the release signing key; the private key never leaves lab and ionos. */
+	/** Ed25519 public key (SPKI DER) of the release signing key; the private key never leaves lab, ionos and netcup. */
 	private static final String SIGNING_PUBLIC_KEY = "MCowBQYDK2VwAyEA3jbGYd2lLXnG3gWKTAPytoQpkbJFCMgrKDtvarGaMg8=";
 	private static final long MAX_MANIFEST_BYTES = 16 * 1024;
 	private static final long MAX_JAR_BYTES = 32L * 1024 * 1024;

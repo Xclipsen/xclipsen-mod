@@ -1,7 +1,6 @@
 package de.xclipsen.ircbridge.hideonleaf
 
 import de.xclipsen.ircbridge.BridgeConfig
-import de.xclipsen.ircbridge.HideonleafShardTracker
 import de.xclipsen.ircbridge.LocationTracker
 import de.xclipsen.ircbridge.TrackerBackendSync
 import de.xclipsen.ircbridge.TrackerHud
@@ -9,6 +8,7 @@ import de.xclipsen.ircbridge.TrackerHud.Row
 import de.xclipsen.ircbridge.Tuple
 import de.xclipsen.ircbridge.XclipsenHudElement
 import de.xclipsen.ircbridge.XclipsenIrcBridgeClient
+import de.xclipsen.ircbridge.loot.ItemPrices
 import net.fabricmc.loader.api.FabricLoader
 import net.minecraft.ChatFormatting
 import net.minecraft.client.Minecraft
@@ -22,10 +22,10 @@ import java.util.UUID
 /**
  * Profit tracker of the Hideonleaf macro: counts caught Hideonleaf Shards, kills, hits taken and Hunting XP while the
  * bot runs ([HideonleafProfitSession], time only while it runs) and shows them with per-hour rates and the coin value at
- * the live Bazaar price in [HideonleafProfitHudElement]. Prices come from the shard tracker's shared refresher
- * ([HideonleafShardTracker.bazaarPrice]). The session lasts until the client closes (or a reset); the lifetime totals
- * are kept per account in the mod backend ([TrackerBackendSync], kind `hideonleaf-profit`), so every device of the
- * account shows the same totals.
+ * the live Bazaar price in [HideonleafProfitHudElement]. Prices come from the shared price cache
+ * ([ItemPrices.bazaarPrice]). The session lasts until the client closes (or a reset); the lifetime totals are kept per
+ * account in the mod backend ([TrackerBackendSync], kind `hideonleaf-profit`), so every device of the account shows
+ * the same totals.
  */
 object HideonleafProfitTracker {
 	private val LOGGER = LoggerFactory.getLogger("xclipsen_hideonleaf_profit")
@@ -132,8 +132,8 @@ object HideonleafProfitTracker {
 	fun sellOfferPrices(config: BridgeConfig? = XclipsenIrcBridgeClient.instance?.config()): Boolean =
 		config?.hideonleafMacroProfitSellOffer == true
 
-	fun price(config: BridgeConfig? = XclipsenIrcBridgeClient.instance?.config()): HideonleafShardTracker.ShardPrice? =
-		HideonleafShardTracker.bazaarPrice(SHARD_NAME, sellOfferPrices(config))
+	fun price(config: BridgeConfig? = XclipsenIrcBridgeClient.instance?.config()): ItemPrices.BazaarPrice? =
+		ItemPrices.bazaarPrice(SHARD_NAME, sellOfferPrices(config))
 
 	fun priceLabel(sellOffer: Boolean): String = if (sellOffer) "Sell Offer" else "Instant Sell"
 
@@ -183,9 +183,7 @@ object HideonleafProfitHudElement : XclipsenHudElement(
 ) {
 	private const val REFRESH_MS = 250L
 
-	private var cached: TrackerHud.Layout? = null
-	private var cachedExample = false
-	private var cachedAtMs = 0L
+	private val hud = TrackerHud.Cache(REFRESH_MS, ::buildLayout)
 
 	override fun isEnabled(config: BridgeConfig): Boolean =
 		config.hideonleafMacroEnabled && config.hideonleafMacroProfitHudEnabled
@@ -196,25 +194,11 @@ object HideonleafProfitHudElement : XclipsenHudElement(
 
 	override fun defaultY(context: GuiGraphicsExtractor): Float = 80f
 
-	override fun draw(context: GuiGraphicsExtractor, example: Boolean): Tuple<Float, Float> {
-		val now = System.currentTimeMillis()
-		val layout = cached?.takeIf { cachedExample == example && now - cachedAtMs < REFRESH_MS }
-			?: buildLayout(example, now).also {
-				cached = it
-				cachedExample = example
-				cachedAtMs = now
-			}
-		return TrackerHud.draw(context, layout)
-	}
+	override fun draw(context: GuiGraphicsExtractor, example: Boolean): Tuple<Float, Float> = hud.draw(context, example)
 
-	private fun buildLayout(example: Boolean, now: Long): TrackerHud.Layout {
-		val data = if (example) EXAMPLE else snapshot(now)
-		// Siblings inherit their parent's style, so the bold title is a sibling of an empty root, not the parent.
-		val title = Component.empty()
-			.append(text("Hideonleaf Profit", ChatFormatting.GOLD).withStyle(ChatFormatting.BOLD))
-			.append(text("  ", ChatFormatting.WHITE))
-			.append(if (data.running) text("● Running", ChatFormatting.GREEN) else text("■ Stopped", ChatFormatting.RED))
-		return TrackerHud.layout(title, rows(data))
+	private fun buildLayout(example: Boolean): TrackerHud.Layout {
+		val data = if (example) EXAMPLE else snapshot(System.currentTimeMillis())
+		return TrackerHud.layout(TrackerHud.title("Hideonleaf Profit", data.running), rows(data))
 	}
 
 	private fun rows(data: Snapshot): List<Row> {
@@ -268,10 +252,8 @@ object HideonleafProfitHudElement : XclipsenHudElement(
 		return rows
 	}
 
-	private fun rate(amount: Double, activeMs: Long, color: ChatFormatting): MutableComponent {
-		val perHour = HideonleafProfitMath.perHour(amount, activeMs) ?: return text("-/h", ChatFormatting.DARK_GRAY)
-		return text(HideonleafProfitMath.compact(perHour), color).append(text("/h", ChatFormatting.GRAY))
-	}
+	private fun rate(amount: Double, activeMs: Long, color: ChatFormatting): MutableComponent =
+		TrackerHud.rate(HideonleafProfitMath.perHour(amount, activeMs), color)
 
 	private fun label(name: String): MutableComponent = TrackerHud.label(name)
 

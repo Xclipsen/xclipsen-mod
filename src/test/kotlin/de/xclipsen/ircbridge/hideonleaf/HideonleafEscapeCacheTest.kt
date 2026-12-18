@@ -1,6 +1,7 @@
 package de.xclipsen.ircbridge.hideonleaf
 
 import de.xclipsen.ircbridge.automation.EtherwarpRays
+import de.xclipsen.ircbridge.automation.travel.TravelStepKind
 import net.minecraft.core.BlockPos
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -15,7 +16,7 @@ import kotlin.test.assertTrue
 class HideonleafEscapeCacheTest {
 	private fun escape(landingY: Double, landingZ: Double = SPOT_Z + 5.5): HideonleafEscapeCache.EscapeDto =
 		HideonleafEscapeCache.EscapeDto().apply {
-			kind = HideonleafStepKind.AOTV.name
+			kind = TravelStepKind.AOTV.name
 			band = HideonleafEscape.ANY.name
 			yaw = 12.0f
 			pitch = 40.0f
@@ -63,7 +64,7 @@ class HideonleafEscapeCacheTest {
 		val dto = escape(SPOT_Y - 1.0).apply { landing = doubleArrayOf(FORGET_X + 1.5, SPOT_Y - 1.0, FORGET_Z + 5.5) }
 		HideonleafEscapeCache.onLoaded(HideonleafEscapeCache.decode(file(4, intArrayOf(FORGET_X, SPOT_Y, FORGET_Z), dto)))
 		val aim = HideonleafEscapeAim(
-			HideonleafStepKind.AOTV, 12.0f, 40.0f, FORGET_X + 1.5, SPOT_Y - 1.0, FORGET_Z + 5.5, EtherwarpRays.NONE, HideonleafEscape.ANY,
+			TravelStepKind.AOTV, 12.0f, 40.0f, FORGET_X + 1.5, SPOT_Y - 1.0, FORGET_Z + 5.5, EtherwarpRays.NONE, HideonleafEscape.ANY,
 		)
 		assertTrue(HideonleafEscapeCache.describeSpot(spot).startsWith("1 entries"), HideonleafEscapeCache.describeSpot(spot))
 		assertNotNull(HideonleafEscapeCache.forget(spot, aim))

@@ -1,13 +1,12 @@
 package de.xclipsen.ircbridge.hideonleaf
 
+import de.xclipsen.ircbridge.automation.AutomationDebug
 import de.xclipsen.ircbridge.automation.WarpBlocks
 import de.xclipsen.ircbridge.automation.WarpCells
 import de.xclipsen.ircbridge.automation.EtherwarpRays
 import de.xclipsen.ircbridge.HotbarSwapGuard
 import net.minecraft.client.player.LocalPlayer
-import net.minecraft.core.BlockPos
 import org.slf4j.LoggerFactory
-import java.util.Locale
 import kotlin.math.abs
 import kotlin.math.floor
 import kotlin.math.max
@@ -33,14 +32,21 @@ internal object HideonleafDebug {
 		manual = on
 	}
 
-	/** Routes the shared automation helpers' trace (rotation, hotbar swaps) into this log while the bot runs. */
-	val automationSink = object : de.xclipsen.ircbridge.automation.AutomationDebug.Sink {
+	/**
+	 * This log as a [AutomationDebug.Sink]: routes the shared automation helpers' trace (rotation, hotbar swaps) into it
+	 * while the bot runs, and is the travel executor's log (throttle and change keys shared with the bot's own lines).
+	 */
+	val automationSink = object : AutomationDebug.Sink {
 		override val enabled: Boolean
 			get() = this@HideonleafDebug.enabled
 
 		override fun write(message: String) = this@HideonleafDebug.write(message)
 
 		override fun writeThrottled(key: String, interval: Int, text: String) = this@HideonleafDebug.writeThrottled(key, interval, text)
+
+		override fun isDue(key: String, interval: Int): Boolean = this@HideonleafDebug.isDue(key, interval)
+
+		override fun isChanged(key: String, value: String): Boolean = this@HideonleafDebug.isChanged(key, value)
 	}
 
 	fun statusText(): String = "${if (enabled) "on" else "off"}/${if (manual == null) "auto" else "manual"}"
@@ -227,16 +233,17 @@ internal object HideonleafDebug {
 
 	// ── Formatting ─────────────────────────────────────────────────────
 
-	fun d2(value: Double): String = String.format(Locale.ROOT, "%.2f", value)
+	// The shared automation formats (one implementation for every bot trace).
 
-	fun a1(value: Float): String = String.format(Locale.ROOT, "%.1f", value)
+	fun d2(value: Double): String = AutomationDebug.d2(value)
 
-	fun xyz(x: Double, y: Double, z: Double): String = "(${d2(x)},${d2(y)},${d2(z)})"
+	fun a1(value: Float): String = AutomationDebug.a1(value)
 
-	fun vec(value: DoubleArray?): String = if (value == null) "none" else xyz(value[0], value[1], value[2])
+	fun xyz(x: Double, y: Double, z: Double): String = AutomationDebug.xyz(x, y, z)
 
-	fun rot(yaw: Float, pitch: Float): String = "${a1(yaw)}/${a1(pitch)}"
+	fun vec(value: DoubleArray?): String = AutomationDebug.vec(value)
 
-	fun cell(pos: Long): String =
-		if (pos == EtherwarpRays.NONE) "none" else "[${BlockPos.getX(pos)},${BlockPos.getY(pos)},${BlockPos.getZ(pos)}]"
+	fun rot(yaw: Float, pitch: Float): String = AutomationDebug.rot(yaw, pitch)
+
+	fun cell(pos: Long): String = AutomationDebug.cell(pos)
 }

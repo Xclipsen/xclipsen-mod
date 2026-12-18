@@ -1,5 +1,7 @@
 package de.xclipsen.ircbridge
 
+import de.xclipsen.ircbridge.spotfarm.SpotFarmHudElement
+
 import com.mojang.blaze3d.platform.InputConstants
 import de.xclipsen.ircbridge.hideonleaf.HideonleafProfitHudElement
 import de.xclipsen.ircbridge.minigame.ui.MinigameMatchHudElement
@@ -29,6 +31,7 @@ object XclipsenHudManager {
 		PestTimerHudElement,
 		DailiesHudElement,
 		MinigameMatchHudElement,
+		SpotFarmHudElement,
 	)
 
 	fun render(context: GuiGraphicsExtractor) {

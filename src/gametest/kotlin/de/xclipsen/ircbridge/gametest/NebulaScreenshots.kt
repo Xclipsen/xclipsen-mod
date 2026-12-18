@@ -260,6 +260,9 @@ internal class NebulaProbe(private val screen: XclipsenNebulaScreen) {
 
 	fun rowBox(label: String): Box = PanelProbe(panel).rowBox(label)
 
+	/** Scrolls the settings row labelled [label] fully into view and returns its box. */
+	fun revealRow(label: String): Box = PanelProbe(panel).revealRow(label)
+
 	fun focusedRowLabel(): String? = PanelProbe(panel).focusedRowLabel()
 }
 

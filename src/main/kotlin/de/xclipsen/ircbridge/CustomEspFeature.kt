@@ -32,7 +32,6 @@ import java.util.ArrayDeque
 import java.util.Locale
 import java.util.PriorityQueue
 import java.util.function.Predicate
-import kotlin.math.floor
 import kotlin.math.sqrt
 
 object CustomEspFeature {
@@ -332,7 +331,9 @@ object CustomEspFeature {
 		if (!labelsRequired) {
 			clearLabelAssociationCache()
 		} else if (!labelAssociationCacheInitialized || tick - lastLabelAssociationTick >= LABEL_ASSOCIATION_INTERVAL_TICKS) {
-			cachedLabelAssociations = buildLabelAssociations(entities, enabled = true)
+			cachedLabelAssociations = EntityLabels.associate(entities).mapValues { (_, labels) ->
+				labels.map { AssociatedLabel(it.labelId, it.text) }
+			}
 			cachedAssociatedLabelIds = buildSet {
 				cachedLabelAssociations.values.forEach { labels -> labels.forEach { add(it.labelId) } }
 			}
@@ -429,22 +430,7 @@ object CustomEspFeature {
 			labels.any { matchedHypixelMobName(group, it.nameText) != null }
 	}
 
-	private fun matchedHypixelMobName(group: EspHypixelMobGroup, name: NameText): String? {
-		val clean = name.value
-		return group.mobNames.firstOrNull { containsBoundedName(clean, it) }
-	}
-
-	private fun containsBoundedName(value: String, candidate: String): Boolean {
-		var start = value.indexOf(candidate, ignoreCase = true)
-		while (start >= 0) {
-			val end = start + candidate.length
-			val startsAtBoundary = start == 0 || !value[start - 1].isLetterOrDigit()
-			val endsAtBoundary = end == value.length || !value[end].isLetterOrDigit()
-			if (startsAtBoundary && endsAtBoundary) return true
-			start = value.indexOf(candidate, startIndex = start + 1, ignoreCase = true)
-		}
-		return false
-	}
+	private fun matchedHypixelMobName(group: EspHypixelMobGroup, name: NameText): String? = group.matchedName(name.value)
 
 	private fun scanBlocks(client: Minecraft, blockRules: List<EspRule>) {
 		if (blockRules.isEmpty()) {
@@ -564,7 +550,7 @@ object CustomEspFeature {
 		val tabLines = client.connection?.onlinePlayers.orEmpty().mapNotNull { entry ->
 			entry.tabListDisplayName?.string?.let { EspRule.cleanText(it, 160) }
 		}
-		val scoreboardLines = readSidebarLines(client)
+		val scoreboardLines = LocationTracker.sidebarLines(client)
 		val bossbarLines = (client.gui.hud.bossOverlay as BossHealthOverlayAccessor).xclipsenEvents().values.map { event ->
 			EspRule.cleanText(event.name.string, 160)
 		}
@@ -594,96 +580,6 @@ object CustomEspFeature {
 		line.contains(event, ignoreCase = true) && !line.contains("Slayer", ignoreCase = true)
 	}
 
-	private fun readSidebarLines(client: Minecraft): List<String> {
-		val scoreboard = client.level?.scoreboard ?: return emptyList()
-		val objective = scoreboard.getDisplayObjective(net.minecraft.world.scores.DisplaySlot.SIDEBAR) ?: return emptyList()
-		return scoreboard.listPlayerScores(objective).mapNotNull { entry ->
-			val team = scoreboard.getPlayersTeam(entry.owner) ?: return@mapNotNull null
-			EspRule.cleanText(team.playerPrefix.string + team.playerSuffix.string, 160).takeIf(String::isNotBlank)
-		}
-	}
-
-	private fun buildLabelAssociations(entities: List<Entity>, enabled: Boolean): Map<Int, List<AssociatedLabel>> {
-		if (!enabled) return emptyMap()
-		val candidates = entities.filter(::isPlausibleLabelTarget)
-		val candidatesById = candidates.associateBy(Entity::getId)
-		val passengerOwners = buildMap {
-			candidates.forEach { candidate -> candidate.passengers.forEach { passenger -> put(passenger.id, candidate) } }
-		}
-		val buckets = candidates.groupBy { spatialKey(it.x, it.z) }
-		val result = mutableMapOf<Int, MutableList<AssociatedLabel>>()
-		for (label in entities) {
-			if (label !is ArmorStand && label !is Display.TextDisplay) continue
-			val texts = entityNames(label).filter(String::isNotBlank).toList()
-			if (texts.isEmpty()) continue
-			val related = label.vehicle?.takeIf(::isPlausibleLabelTarget)
-				?: passengerOwners[label.id]
-			val stacked = (1..MAX_LABEL_STACK_ID_GAP).asSequence()
-				.mapNotNull { offset -> candidatesById[label.id - offset] }
-				.firstOrNull { candidate -> isDirectlyBelowLabel(candidate, label) }
-			val spatial = nearbyBuckets(buckets, label.x, label.z).asSequence()
-				.filter { candidate -> isDirectlyBelowLabel(candidate, label) }
-				.minWithOrNull(
-					compareBy<Entity> { kotlin.math.abs(it.tickCount - label.tickCount) }
-						.thenBy { horizontalDistanceToBoxSquared(label, it.boundingBox) }
-						.thenBy { kotlin.math.abs(label.y - it.boundingBox.maxY - EXPECTED_LABEL_GAP) },
-				)
-			val target = related ?: stacked ?: spatial
-			if (target != null) {
-				val list = result.getOrPut(target.id) { mutableListOf() }
-				texts.forEach { list += AssociatedLabel(label.id, it) }
-			}
-		}
-		return result
-	}
-
-	private fun isPlausibleLabelTarget(entity: Entity): Boolean =
-		entity is LivingEntity && entity !is ArmorStand && (entity !is Player || entity.uuid.version() != 4)
-
-	private fun isDirectlyBelowLabel(candidate: Entity, label: Entity): Boolean {
-		val verticalGap = label.y - candidate.boundingBox.maxY
-		return verticalGap in MIN_LABEL_GAP..MAX_LABEL_GAP &&
-			horizontalDistanceToBoxSquared(label, candidate.boundingBox) <= MAX_LABEL_HORIZONTAL_GAP * MAX_LABEL_HORIZONTAL_GAP
-	}
-
-	private fun horizontalDistanceToBoxSquared(label: Entity, box: AABB): Double {
-		val dx = when {
-			label.x < box.minX -> box.minX - label.x
-			label.x > box.maxX -> label.x - box.maxX
-			else -> 0.0
-		}
-		val dz = when {
-			label.z < box.minZ -> box.minZ - label.z
-			label.z > box.maxZ -> label.z - box.maxZ
-			else -> 0.0
-		}
-		return dx * dx + dz * dz
-	}
-
-	private fun nearbyBuckets(buckets: Map<Long, List<Entity>>, x: Double, z: Double): List<Entity> {
-		val cellX = floor(x / LABEL_CELL_SIZE).toInt()
-		val cellZ = floor(z / LABEL_CELL_SIZE).toInt()
-		return buildList {
-			for (dx in -1..1) for (dz in -1..1) addAll(buckets[spatialKey(cellX + dx, cellZ + dz)].orEmpty())
-		}
-	}
-
-	private fun spatialKey(x: Double, z: Double): Long = spatialKey(floor(x / LABEL_CELL_SIZE).toInt(), floor(z / LABEL_CELL_SIZE).toInt())
-
-	private fun spatialKey(x: Int, z: Int): Long = (x.toLong() shl 32) xor (z.toLong() and 0xFFFFFFFFL)
-
-	private fun entityNames(entity: Entity): List<String> {
-		val customName = entity.customName?.string?.let { EspRule.cleanText(it, 128) }
-		val displayText = if (entity is Display.TextDisplay) EspRule.cleanText(entity.text.string, 128) else null
-		val name = EspRule.cleanText(entity.name.string, 128)
-		return when {
-			customName != null && displayText != null -> listOf(customName, displayText, name)
-			customName != null -> listOf(customName, name)
-			displayText != null -> listOf(displayText, name)
-			else -> listOf(name)
-		}
-	}
-
 	private fun normalizedNameFilter(rule: EspRule): String =
 		if (rule.caseSensitive) rule.filterValue else rule.filterValue.lowercase(Locale.ROOT)
 
@@ -693,11 +589,7 @@ object CustomEspFeature {
 		if (value.isBlank() || filter.isBlank()) return false
 		val left = if (rule.caseSensitive) value else name.lowerValue()
 		val right = nameFilters[rule.id] ?: normalizedNameFilter(rule)
-		return when (rule.matchMode()) {
-			EspNameMatchMode.CONTAINS -> left.contains(right)
-			EspNameMatchMode.EXACT -> left == right
-			EspNameMatchMode.STARTS_WITH -> left.startsWith(right)
-		}
+		return rule.matchMode().matches(left, right)
 	}
 
 	private fun resolveLabel(rule: EspRule, entity: Entity, labels: List<AssociatedLabel>): String {
@@ -871,7 +763,7 @@ object CustomEspFeature {
 			nameTexts = null
 		}
 
-		fun names(): List<String> = names ?: entityNames(checkNotNull(entity)).also { names = it }
+		fun names(): List<String> = names ?: EntityLabels.names(checkNotNull(entity)).also { names = it }
 
 		fun nameTexts(): List<NameText> = nameTexts ?: names().map(::NameText).also { nameTexts = it }
 	}
@@ -894,12 +786,6 @@ object CustomEspFeature {
 	private const val BLOCK_REFRESH_TICKS = 100
 	private const val SOUND_COOLDOWN_TICKS = 40
 	private const val SEEN_EXPIRY_TICKS = 100
-	private const val LABEL_CELL_SIZE = 4.0
-	private const val MAX_LABEL_STACK_ID_GAP = 16
-	private const val MAX_LABEL_HORIZONTAL_GAP = 0.2
-	private const val MIN_LABEL_GAP = -0.5
-	private const val MAX_LABEL_GAP = 1.5
-	private const val EXPECTED_LABEL_GAP = 0.35
 	private const val ENTITY_BOX_EXPANSION = 0.04
 	private const val PEST_BOX_EXPANSION_XZ = 0.28
 	private const val PEST_BOX_EXPANSION_Y = 0.4

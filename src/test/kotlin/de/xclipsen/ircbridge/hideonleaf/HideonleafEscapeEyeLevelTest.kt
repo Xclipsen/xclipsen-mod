@@ -4,6 +4,7 @@ import de.xclipsen.ircbridge.automation.TransmissionFlags
 import de.xclipsen.ircbridge.automation.WarpBlockInfo
 import de.xclipsen.ircbridge.automation.WarpBlocks
 import de.xclipsen.ircbridge.automation.WarpCells
+import de.xclipsen.ircbridge.automation.travel.TravelRays
 import it.unimi.dsi.fastutil.longs.LongOpenHashSet
 import net.minecraft.core.BlockPos
 import kotlin.math.floor
@@ -78,7 +79,7 @@ class HideonleafEscapeEyeLevelTest {
 			aim.walkPath?.lastOrNull()?.let { return it }
 			val x = floor(aim.landingX).toInt()
 			val z = floor(aim.landingZ).toInt()
-			val y = HideonleafRays.settle(cells, x, floor(aim.landingY + 1.0E-6).toInt(), z, aim.band.maxFall) ?: Int.MIN_VALUE
+			val y = TravelRays.settle(cells, x, floor(aim.landingY + 1.0E-6).toInt(), z, aim.band.maxFall, HideonleafNoGoZones) ?: Int.MIN_VALUE
 			return BlockPos.asLong(x, y, z)
 		}
 	}
