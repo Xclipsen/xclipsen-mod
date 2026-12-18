@@ -1,0 +1,132 @@
+package de.xclipsen.ircbridge
+
+import de.xclipsen.ircbridge.DailiesHoneyTrees.Advice
+import de.xclipsen.ircbridge.DailiesHoneyTrees.Bracket
+import de.xclipsen.ircbridge.DailiesHoneyTrees.Hologram
+import kotlin.test.BeforeTest
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+
+class DailiesHoneyTreesTest {
+	private val config = BridgeConfig()
+	private val treeA = Hologram(10.5, 100.0, 10.5)
+	private val countdownA = Hologram(10.5, 99.7, 10.5)
+	private val treeB = Hologram(40.5, 100.0, 40.5)
+	private val countdownB = Hologram(40.5, 99.7, 40.5)
+
+	@BeforeTest
+	fun reset() = DailiesHoneyTrees.reset()
+
+	@Test
+	fun `parses abbreviated sidebar points`() {
+		assertEquals(907, DailiesHoneyTrees.parsePoints("907"))
+		assertEquals(1_234, DailiesHoneyTrees.parsePoints("1,234"))
+		assertEquals(3_800, DailiesHoneyTrees.parsePoints("3.8k"))
+		assertEquals(10_600, DailiesHoneyTrees.parsePoints("10.6k"))
+		assertEquals(1_200_000, DailiesHoneyTrees.parsePoints("1.2m"))
+		assertNull(DailiesHoneyTrees.parsePoints("..."))
+	}
+
+	@Test
+	fun `a bracket shown with abbreviated points still reaches the goal`() {
+		DailiesHoneyTrees.readContestLines(listOf("Miria's Contest 12m25s", "EPIC with 3.8k", "Legendary requires +1.2k"), T)
+
+		val contest = DailiesHoneyTrees.activeContest(T)!!
+		assertEquals(Bracket.EPIC, contest.bracket)
+		assertEquals(3_800, contest.points)
+		assertEquals(1_200, contest.nextNeed)
+		assertEquals(Advice.GOAL_REACHED, DailiesHoneyTrees.advice(config, ATTRACT, T))
+	}
+
+	@Test
+	fun `a read without the bracket line keeps the bracket of the same contest`() {
+		DailiesHoneyTrees.readContestLines(listOf("Miria's Contest 12m25s", "UNCOMMON with 907", "Rare requires +93"), T)
+		DailiesHoneyTrees.readContestLines(listOf("Miria's Contest 12m24s"), T + SECOND)
+
+		assertEquals(Bracket.UNCOMMON, DailiesHoneyTrees.activeContest(T + SECOND)!!.bracket)
+		assertEquals(Advice.GOAL_REACHED, DailiesHoneyTrees.advice(config, ATTRACT, T + SECOND))
+	}
+
+	@Test
+	fun `a tree first seen with a running countdown does not teach the attract time`() {
+		DailiesHoneyTrees.readTrees(listOf(treeA), listOf(countdownA to 5 * MINUTE), T)
+
+		assertNull(DailiesHoneyTrees.takeLearnedAttractMs())
+		assertEquals(T + 5 * MINUTE, DailiesHoneyTrees.treeReadyTimes().values.single())
+	}
+
+	@Test
+	fun `a countdown that replaces a free tree is the attract time`() {
+		DailiesHoneyTrees.readTrees(listOf(treeA), emptyList(), T)
+		DailiesHoneyTrees.readTrees(listOf(treeA), emptyList(), T + SECOND)
+		DailiesHoneyTrees.readTrees(listOf(treeA), listOf(countdownA to ATTRACT - SECOND), T + 2 * SECOND)
+
+		assertEquals(ATTRACT - SECOND + 1_500L, DailiesHoneyTrees.takeLearnedAttractMs())
+	}
+
+	@Test
+	fun `a countdown missing for one read keeps the tree waiting`() {
+		DailiesHoneyTrees.readTrees(listOf(treeA), listOf(countdownA to 10 * MINUTE), T)
+		DailiesHoneyTrees.readTrees(listOf(treeA), emptyList(), T + SECOND)
+		assertTrue(DailiesHoneyTrees.treeReadyTimes().values.single() > T + SECOND)
+
+		// Back a read later: still the old countdown, not a fresh lather.
+		DailiesHoneyTrees.readTrees(listOf(treeA), listOf(countdownA to 10 * MINUTE - 2 * SECOND), T + 2 * SECOND)
+		assertNull(DailiesHoneyTrees.takeLearnedAttractMs())
+
+		// Missing twice in a row: the critter is here.
+		DailiesHoneyTrees.readTrees(listOf(treeA), emptyList(), T + 3 * SECOND)
+		DailiesHoneyTrees.readTrees(listOf(treeA), emptyList(), T + 4 * SECOND)
+		assertTrue(DailiesHoneyTrees.treeReadyTimes().values.single() <= T + 4 * SECOND)
+	}
+
+	@Test
+	fun `lathering the first tree of a trip keeps the advice for the others`() {
+		DailiesHoneyTrees.readContestLines(listOf("Miria's Contest 19m0s", "COMMON with 60", "Uncommon requires +190"), T)
+		DailiesHoneyTrees.readTrees(listOf(treeA, treeB), emptyList(), T)
+		DailiesHoneyTrees.readTrees(listOf(treeA, treeB), emptyList(), T + SECOND)
+		assertEquals(Advice.LATHER_NOW, DailiesHoneyTrees.advice(config, ATTRACT, T + SECOND))
+
+		DailiesHoneyTrees.readTrees(listOf(treeA, treeB), listOf(countdownA to ATTRACT - SECOND), T + 2 * SECOND)
+		assertEquals(Advice.LATHER_NOW, DailiesHoneyTrees.advice(config, ATTRACT, T + 2 * SECOND))
+	}
+
+	@Test
+	fun `a tree still waiting for an older critter holds the others back`() {
+		DailiesHoneyTrees.readContestLines(listOf("Miria's Contest 19m0s", "COMMON with 60", "Uncommon requires +190"), T)
+		DailiesHoneyTrees.readTrees(listOf(treeA, treeB), listOf(countdownB to 6 * MINUTE), T)
+		DailiesHoneyTrees.readTrees(listOf(treeA, treeB), listOf(countdownB to 6 * MINUTE - SECOND), T + SECOND)
+
+		assertEquals(Advice.WAITING, DailiesHoneyTrees.advice(config, ATTRACT, T + SECOND))
+	}
+
+	@Test
+	fun `a lagging read at the end of a contest does not shorten the contest length`() {
+		DailiesHoneyTrees.readContestLines(listOf("Miria's Contest 3s"), T - 3 * SECOND)
+		DailiesHoneyTrees.readContestLines(listOf("Miria's Contest 2s"), T - 2 * SECOND)
+		DailiesHoneyTrees.readContestLines(listOf("Miria's Contest 1s"), T + SECOND)
+		DailiesHoneyTrees.readContestLines(emptyList(), T + 4 * SECOND)
+
+		// Default pause of half a minute after the lagging end at T + 2s.
+		assertEquals(T + 32 * SECOND, DailiesHoneyTrees.nextContestStart(T + 5 * SECOND))
+	}
+
+	@Test
+	fun `a contest start watched through the pause still sets the contest length`() {
+		DailiesHoneyTrees.readContestLines(listOf("Miria's Contest 1s"), T - SECOND)
+		for (second in 1L..59L) DailiesHoneyTrees.readContestLines(emptyList(), T + second * SECOND)
+		DailiesHoneyTrees.readContestLines(listOf("Miria's Contest 19m0s"), T + MINUTE)
+
+		// That contest ends at T + 20m; the next one starts after the same one-minute pause.
+		assertEquals(T + 21 * MINUTE, DailiesHoneyTrees.nextContestStart(T + 20 * MINUTE + SECOND))
+	}
+
+	private companion object {
+		const val T = 1_800_000_000_000L
+		const val SECOND = 1_000L
+		const val MINUTE = 60_000L
+		const val ATTRACT = 15 * MINUTE
+	}
+}

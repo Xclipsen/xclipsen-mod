@@ -7,14 +7,18 @@ import net.minecraft.world.entity.decoration.ArmorStand
 import net.minecraft.world.scores.DisplaySlot
 import java.util.Locale
 import kotlin.math.abs
+import kotlin.math.floor
+import kotlin.math.roundToInt
 
 /**
  * Plans Honey Tree lathering for Starlyn contests. A critter needs the Pot of Honeycomb's attract time (15 minutes
  * with a Jumbo pot, 12 with the Beekeeper buff) before it arrives, and its points only count while the contest runs,
  * so lathering is worth it only while the contest has more time left than that and the goal bracket is not reached.
  * Contest, bracket and points come from the sidebar ("Miria's Contest 12m25s", "UNCOMMON with 907",
- * "Rare requires +93"); trees and their countdowns come from the "Tree Protection Order" holograms.
- * Trips are bundled: lathering is only advised once every known tree is free, so all critters arrive together.
+ * "Rare requires +93", from 1,000 points on abbreviated as "EPIC with 3.8k"); trees and their countdowns come from
+ * the "Tree Protection Order" holograms.
+ * Trips are bundled: a tree still waiting for an older critter holds the others back, so all critters arrive
+ * together; trees lathered a moment ago on the same trip do not.
  * Honeyhives are tracked the same way per hive and location ("Honeyhive" with "Refill in: 48m 34s" below).
  * Contests run every SkyBlock day for 20 minutes, back to back, so once one was seen every later end is known and
  * [nextTrip] can tell when the bundled trip is due and which contest its critters count for.
@@ -49,11 +53,29 @@ object DailiesHoneyTrees {
 	 */
 	data class Trip(val at: Long, val contestEndsAt: Long?, val waitsForNextContest: Boolean, val waitsForStart: Boolean)
 
-	/** A tree or hive hologram; [readyAt] is when its critter arrives or the hive has refilled, now or earlier when free. */
-	private data class Spot(val x: Int, val y: Int, val z: Int, var readyAt: Long, var seenAt: Long)
+	/**
+	 * A tree or hive hologram; [readyAt] is when its critter arrives or the hive has refilled, now or earlier when free.
+	 * [freeReads] counts the reads in a row that showed the title without a countdown.
+	 */
+	private data class Spot(val x: Int, val y: Int, val z: Int, var readyAt: Long, var seenAt: Long, var freeReads: Int = 0)
+
+	/** Position of a hologram armor stand. */
+	internal data class Hologram(val x: Double, val y: Double, val z: Double)
 
 	/** Time left at arrival so the critter can still be found and killed before the contest ends. */
 	private const val KILL_MARGIN_MS = 60_000L
+	/**
+	 * Critters arriving this close together still make one trip: a tree lathered this much earlier on the same trip
+	 * does not hold back the trees that are still free.
+	 */
+	private const val TRIP_SPREAD_MS = 5L * 60_000L
+	/**
+	 * A countdown must be missing for this many reads in a row before its title counts as free, so a countdown hologram
+	 * that loads a read after its title neither frees a waiting tree nor passes for a fresh lather.
+	 */
+	private const val FREE_CONFIRM_READS = 2
+	/** A contest whose start was watched shows nearly a full contest; less is a late or lagging read. */
+	private const val MIN_WATCHED_START_MS = 10L * 60_000L
 	private const val SCAN_RADIUS = 96.0
 	private const val CONTEST_STALE_MS = 5_000L
 	/** Honey Trees grow on Torrhus Canyon, so their critters count for Miria's contest. */
@@ -75,8 +97,8 @@ object DailiesHoneyTrees {
 	private const val HIVE_COUNTDOWN = "Refill in:"
 
 	private val contestPattern = Regex("""^(Agatha|Miria)'s Contest (?:(\d{1,2})m)?\s?(\d{1,2})s$""")
-	private val bracketPattern = Regex("""^([A-Z]{4,12}) with ([\d,]{1,9})$""")
-	private val nextPattern = Regex("""^([A-Za-z]{4,12}) requires \+([\d,]{1,9})$""")
+	private val bracketPattern = Regex("""^([A-Z]{4,12}) with ([\d,.]{1,9}[kKmM]?)$""")
+	private val nextPattern = Regex("""^([A-Za-z]{4,12}) requires \+([\d,.]{1,9}[kKmM]?)$""")
 
 	/** Last sidebar reading of Miria's contest; kept until it ends, also on other islands and across world changes. */
 	private var contest: Contest? = null
@@ -87,6 +109,8 @@ object DailiesHoneyTrees {
 	/** How long a contest runs; the rest of the period is the pause before the next one starts. */
 	private var contestLengthMs = DEFAULT_CONTEST_LENGTH_MS
 	private var lastSidebarReadAt = 0L
+	/** Contest host of the last sidebar read, null when it showed no contest. */
+	private var lastSidebarHost: String? = null
 	private val trees = LinkedHashMap<String, Spot>()
 	private val hives = LinkedHashMap<String, Spot>()
 
@@ -114,6 +138,20 @@ object DailiesHoneyTrees {
 		learnedAttractMs = null
 	}
 
+	/** Forgets every contest, schedule and spot; for unit tests. */
+	internal fun reset() {
+		contest = null
+		contestSeenAt = 0L
+		contestPhaseMs = null
+		phaseFromHoneyHost = false
+		contestLengthMs = DEFAULT_CONTEST_LENGTH_MS
+		lastSidebarReadAt = 0L
+		lastSidebarHost = null
+		trees.clear()
+		hives.clear()
+		learnedAttractMs = null
+	}
+
 	fun goal(config: BridgeConfig): Bracket = Bracket.parse(config.dailiesHoneyGoal).takeIf { it != Bracket.NONE } ?: Bracket.UNCOMMON
 
 	/** Last critter that is still on its way: the bundled trip is worth it once all have arrived. */
@@ -123,9 +161,12 @@ object DailiesHoneyTrees {
 		val current = activeContest(now) ?: return Advice.NO_CONTEST
 		if (current.bracket >= goal(config)) return Advice.GOAL_REACHED
 		val remaining = current.endsAt - now
-		// Bundled: one trip for every tree, so a tree that is still waiting for its critter holds the others back.
+		// Bundled: one trip for every tree, so a tree still waiting for an older critter holds the others back. A tree
+		// lathered a moment ago on this trip does not, so the trees still free keep their deadline.
 		val pending = trees.values.filter { it.readyAt > now }
-		if (pending.isEmpty() && remaining >= attractMs + KILL_MARGIN_MS) return Advice.LATHER_NOW
+		val heldBack = pending.any { it.readyAt < now + attractMs - TRIP_SPREAD_MS }
+		val anyFree = trees.isEmpty() || pending.size < trees.size
+		if (anyFree && !heldBack && remaining >= attractMs + KILL_MARGIN_MS) return Advice.LATHER_NOW
 		if (pending.any { it.readyAt <= current.endsAt }) return Advice.WAITING
 		return Advice.TOO_LATE
 	}
@@ -208,7 +249,12 @@ object DailiesHoneyTrees {
 			when (advice(config, attractMs, now)) {
 				Advice.NO_CONTEST -> DailiesLore.pair("Advice: ", if (upcoming != null) "wait for the contest to start" else "visit Torrhus once to read the contest", ChatFormatting.GRAY)
 				Advice.GOAL_REACHED -> DailiesLore.pair("Advice: ", "goal reached, save your pots", ChatFormatting.GREEN)
-				Advice.LATHER_NOW -> DailiesLore.pair("Advice: ", "lather all trees now", ChatFormatting.GREEN, " (${DurationText.format(latherDeadlineMs(attractMs, now) ?: 0L)} left)")
+				Advice.LATHER_NOW -> DailiesLore.pair(
+					"Advice: ",
+					if (trees.values.any { it.readyAt > now }) "lather the other trees now" else "lather all trees now",
+					ChatFormatting.GREEN,
+					" (${DurationText.format(latherDeadlineMs(attractMs, now) ?: 0L)} left)",
+				)
 				Advice.WAITING -> DailiesLore.pair("Advice: ", "critters are on their way", ChatFormatting.AQUA)
 				Advice.TOO_LATE -> DailiesLore.pair("Advice: ", if (trees.values.any { it.readyAt > now }) "wait for every tree" else "too late for this contest", ChatFormatting.RED)
 			},
@@ -263,33 +309,42 @@ object DailiesHoneyTrees {
 	private fun readContest(client: Minecraft, now: Long) {
 		val scoreboard = client.level?.scoreboard ?: return
 		val objective = scoreboard.getDisplayObjective(DisplaySlot.SIDEBAR) ?: return
+		val lines = scoreboard.listPlayerScores(objective).mapNotNull { entry ->
+			scoreboard.getPlayersTeam(entry.owner)?.let { team -> plain(team.playerPrefix.string + team.playerSuffix.string) }
+		}
+		readContestLines(lines, now)
+	}
+
+	/** One sidebar reading as plain lines. */
+	internal fun readContestLines(lines: List<String>, now: Long) {
 		var host: String? = null
 		var remainingMs = 0L
-		var bracket = Bracket.NONE
+		var bracket: Bracket? = null
 		var points = 0
 		var nextBracket = ""
 		var nextNeed = 0
-		for (entry in scoreboard.listPlayerScores(objective)) {
-			val team = scoreboard.getPlayersTeam(entry.owner) ?: continue
-			val line = plain(team.playerPrefix.string + team.playerSuffix.string)
+		for (line in lines) {
 			contestPattern.matchEntire(line)?.let { match ->
 				host = match.groupValues[1]
 				remainingMs = ((match.groupValues[2].toLongOrNull() ?: 0L) * 60L + match.groupValues[3].toLong()) * 1_000L
 			}
 			bracketPattern.matchEntire(line)?.let { match ->
 				bracket = Bracket.parse(match.groupValues[1])
-				points = match.groupValues[2].replace(",", "").toIntOrNull() ?: 0
+				points = parsePoints(match.groupValues[2]) ?: 0
 			}
 			nextPattern.matchEntire(line)?.let { match ->
 				nextBracket = match.groupValues[1].lowercase(Locale.ROOT).replaceFirstChar(Char::titlecase)
-				nextNeed = match.groupValues[2].replace(",", "").toIntOrNull() ?: 0
+				nextNeed = parsePoints(match.groupValues[2]) ?: 0
 			}
 		}
 		val readBefore = lastSidebarReadAt
+		val hostBefore = lastSidebarHost
 		lastSidebarReadAt = now
+		lastSidebarHost = host
 		val name = host ?: return
+		// "0s" is the contest that just ended; reading it as a new end would shift the schedule through the pause.
+		if (remainingMs <= 0L || remainingMs > CONTEST_PERIOD_MS) return
 		val endsAt = now + remainingMs
-		if (remainingMs > CONTEST_PERIOD_MS) return
 		if (name != HONEY_HOST) {
 			// Agatha's contest only stands in for the schedule until Miria's was seen.
 			if (!phaseFromHoneyHost) contestPhaseMs = Math.floorMod(endsAt, CONTEST_PERIOD_MS)
@@ -299,57 +354,88 @@ object DailiesHoneyTrees {
 		val previous = contest
 		val stableEnd = if (previous != null && previous.host == name && abs(previous.endsAt - endsAt) < 2_000L) previous.endsAt else endsAt
 		val roundedRemaining = (remainingMs + 999L) / 1_000L * 1_000L
-		// A contest that appears while the sidebar was watched through the end of the last one has just started.
+		// A contest that appears while the sidebar was watched through the end of the last one has just started. The
+		// read before must have been Miria's or none (not Agatha's on Galatea), and a lagging or late read is no start.
 		val watchedStart = previous != null && stableEnd != previous.endsAt && previous.endsAt <= now &&
-			contestSeenAt >= previous.endsAt - READ_GAP_MS && now - readBefore <= READ_GAP_MS
+			contestSeenAt >= previous.endsAt - READ_GAP_MS && now - readBefore <= READ_GAP_MS &&
+			(hostBefore == null || hostBefore == HONEY_HOST) && roundedRemaining >= MIN_WATCHED_START_MS
 		if (watchedStart || roundedRemaining > contestLengthMs) contestLengthMs = roundedRemaining.coerceIn(60_000L, CONTEST_PERIOD_MS)
-		contest = Contest(name, stableEnd, bracket, points, nextBracket, nextNeed)
+		// A read without the bracket line keeps what this contest showed before; within a contest it only rises.
+		val kept = previous?.takeIf { bracket == null && it.host == name && it.endsAt == stableEnd }
+		contest = kept ?: Contest(name, stableEnd, bracket ?: Bracket.NONE, points, nextBracket, nextNeed)
 		contestSeenAt = now
 		contestPhaseMs = Math.floorMod(stableEnd, CONTEST_PERIOD_MS)
 		phaseFromHoneyHost = true
 	}
 
+	/** Sidebar points: "907", "1,234", or from 1,000 on abbreviated as "3.8k" or "1.2m". */
+	internal fun parsePoints(text: String): Int? {
+		val value = text.replace(",", "")
+		val factor = when (value.lastOrNull()?.lowercaseChar()) {
+			'k' -> 1_000.0
+			'm' -> 1_000_000.0
+			else -> 1.0
+		}
+		val number = if (factor == 1.0) value else value.dropLast(1)
+		return number.toDoubleOrNull()?.takeIf { it >= 0.0 }?.let { (it * factor).roundToInt() }
+	}
+
 	private fun readSpots(client: Minecraft, now: Long, trackTrees: Boolean, trackHives: Boolean) {
 		val player = client.player ?: return
 		val level = client.level ?: return
-		val treeTitles = ArrayList<ArmorStand>()
-		val hiveTitles = ArrayList<ArmorStand>()
-		val treeCountdowns = ArrayList<Pair<ArmorStand, Long>>()
-		val hiveCountdowns = ArrayList<Pair<ArmorStand, Long>>()
+		val treeTitles = ArrayList<Hologram>()
+		val hiveTitles = ArrayList<Hologram>()
+		val treeCountdowns = ArrayList<Pair<Hologram, Long>>()
+		val hiveCountdowns = ArrayList<Pair<Hologram, Long>>()
 		for (stand in level.getEntitiesOfClass(ArmorStand::class.java, player.boundingBox.inflate(SCAN_RADIUS))) {
 			val text = plain(stand.customName?.string ?: continue)
+			val hologram = Hologram(stand.x, stand.y, stand.z)
 			when {
-				trackTrees && text.contains(TREE_TITLE) -> treeTitles += stand
-				trackTrees && text.contains(TREE_COUNTDOWN) -> DurationText.parse(text.substringAfter(TREE_COUNTDOWN))?.let { treeCountdowns += stand to it }
-				trackHives && text.contains(HIVE_COUNTDOWN) -> DurationText.parse(text.substringAfter(HIVE_COUNTDOWN))?.let { hiveCountdowns += stand to it }
-				trackHives && text == HIVE_TITLE -> hiveTitles += stand
+				trackTrees && text.contains(TREE_TITLE) -> treeTitles += hologram
+				trackTrees && text.contains(TREE_COUNTDOWN) -> DurationText.parse(text.substringAfter(TREE_COUNTDOWN))?.let { treeCountdowns += hologram to it }
+				trackHives && text.contains(HIVE_COUNTDOWN) -> DurationText.parse(text.substringAfter(HIVE_COUNTDOWN))?.let { hiveCountdowns += hologram to it }
+				trackHives && text == HIVE_TITLE -> hiveTitles += hologram
 			}
 		}
-		if (trackTrees) updateSpots(trees, treeTitles, treeCountdowns, now) { learnedAttractMs = it }
+		if (trackTrees) readTrees(treeTitles, treeCountdowns, now)
 		if (trackHives) updateSpots(hives, hiveTitles, hiveCountdowns, now) {}
+	}
+
+	/** One read of the tree holograms in range. */
+	internal fun readTrees(titles: List<Hologram>, countdowns: List<Pair<Hologram, Long>>, now: Long) {
+		updateSpots(trees, titles, countdowns, now) { learnedAttractMs = it }
 	}
 
 	/** Pairs every title hologram with the countdown just below it; a title without a countdown is free or refilled. */
 	private fun updateSpots(
 		spots: LinkedHashMap<String, Spot>,
-		titles: List<ArmorStand>,
-		countdowns: List<Pair<ArmorStand, Long>>,
+		titles: List<Hologram>,
+		countdowns: List<Pair<Hologram, Long>>,
 		now: Long,
 		onStarted: (Long) -> Unit,
 	) {
 		for (title in titles) {
-			val key = "${title.blockX},${title.blockY},${title.blockZ}"
-			val spot = spots.getOrPut(key) {
+			val x = floor(title.x).toInt()
+			val y = floor(title.y).toInt()
+			val z = floor(title.z).toInt()
+			val spot = spots.getOrPut("$x,$y,$z") {
 				if (spots.size >= MAX_SPOTS) spots.remove(spots.keys.first())
-				Spot(title.blockX, title.blockY, title.blockZ, 0L, now)
+				Spot(x, y, z, 0L, now)
 			}
-			val wasFreeJustNow = spot.readyAt <= now && now - spot.seenAt <= START_WINDOW_MS
+			// Only a countdown that replaces a confirmed free title was started right now. A tree first seen with a
+			// running countdown, or one whose countdown loaded a read late, would teach the time that was left.
+			val wasFreeJustNow = spot.freeReads >= FREE_CONFIRM_READS && now - spot.seenAt <= START_WINDOW_MS
 			spot.seenAt = now
 			val countdown = countdowns.firstOrNull { (stand, _) ->
 				abs(stand.x - title.x) <= COUNTDOWN_MATCH_DISTANCE && abs(stand.z - title.z) <= COUNTDOWN_MATCH_DISTANCE && stand.y <= title.y
 			}?.second
-			if (countdown != null && wasFreeJustNow) onStarted(countdown + START_WINDOW_MS / 2)
-			spot.readyAt = if (countdown != null) now + countdown else minOf(spot.readyAt, now)
+			if (countdown != null) {
+				if (wasFreeJustNow) onStarted(countdown + START_WINDOW_MS / 2)
+				spot.readyAt = now + countdown
+				spot.freeReads = 0
+			} else if (++spot.freeReads >= FREE_CONFIRM_READS) {
+				spot.readyAt = minOf(spot.readyAt, now)
+			}
 		}
 		spots.values.removeIf { now - it.seenAt > SPOT_STALE_MS && it.readyAt < now }
 	}

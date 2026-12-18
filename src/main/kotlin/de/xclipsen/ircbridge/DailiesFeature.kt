@@ -69,6 +69,8 @@ object DailiesFeature {
 	/** Position key of the hive or tree whose countdown set each bundled task's timer this session. */
 	private val longestSpot = HashMap<String, String>()
 	private var honeyhiveLootAt = 0L
+	/** End of the contest the last "lather now" note was for; reminder keys in [notified] expire within a contest. */
+	private var honeyAdviceContestEnd = 0L
 	/** When the Pest Traps timer first ran out while the tab widget still showed traps filling; 0 while it is on time. */
 	private var pestTrapOverdueSince = 0L
 	/** The widget showed the traps as due since the last release, so "not full" afterwards means they were emptied or rebaited. */
@@ -396,11 +398,12 @@ object DailiesFeature {
 		if (!trees && !hives) return
 		DailiesHoneyTrees.update(client, now, trees, hives)
 		if (trees) {
-			// The countdown right after lathering is the pot's attract time (12m with the Beekeeper buff, 15m Jumbo).
+			// The countdown right after lathering is the pot's attract time (12m with the Beekeeper buff, 15m Jumbo,
+			// 60m Fun-Sized); setCooldown rounds it to the nearest minute.
 			DailiesHoneyTrees.takeLearnedAttractMs()?.let { learned ->
 				val task = task(DailiesCatalog.HONEY_TREES)
-				if (task != null && learned in MINUTE_MS..60 * MINUTE_MS && kotlin.math.abs(learned - cooldownMs(task)) > MINUTE_MS / 2) {
-					setCooldown(task, (learned + MINUTE_MS - 1) / MINUTE_MS * MINUTE_MS)
+				if (task != null && learned in MINUTE_MS..61 * MINUTE_MS && kotlin.math.abs(learned - cooldownMs(task)) > MINUTE_MS / 2) {
+					setCooldown(task, learned)
 					lastEvent = "learned-attract:${DurationText.formatMinutes(learned)}"
 				}
 			}
@@ -489,8 +492,9 @@ object DailiesFeature {
 		val attract = honeyTreeAttractMs()
 		if (DailiesHoneyTrees.advice(config, attract, now) != DailiesHoneyTrees.Advice.LATHER_NOW) return
 		val contest = DailiesHoneyTrees.activeContest(now) ?: return
-		val key = "honey@${contest.host}@${contest.endsAt / 60_000L}"
-		if (notified.putIfAbsent(key, now) != null) return
+		// The estimated and the read end of one contest differ by seconds; two contests differ by a whole period.
+		if (kotlin.math.abs(contest.endsAt - honeyAdviceContestEnd) < 10 * MINUTE_MS) return
+		honeyAdviceContestEnd = contest.endsAt
 		val left = DurationText.format(DailiesHoneyTrees.latherDeadlineMs(attract, now) ?: 0L)
 		val goal = DailiesHoneyTrees.goal(config)
 		val message = Component.literal("[Xclipsen] ").withStyle(ChatFormatting.DARK_AQUA)
