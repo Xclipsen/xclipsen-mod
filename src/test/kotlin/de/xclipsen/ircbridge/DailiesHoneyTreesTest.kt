@@ -50,6 +50,32 @@ class DailiesHoneyTreesTest {
 	}
 
 	@Test
+	fun `the bracket stays when a read without it moves the contest end`() {
+		DailiesHoneyTrees.readContestLines(listOf("Miria's Contest 12m25s", "EPIC with 3.8k", "Legendary requires +1.2k"), T)
+		// A lagging read: the computed end moves by 2s and the bracket line is missing.
+		DailiesHoneyTrees.readContestLines(listOf("Miria's Contest 12m26s"), T + SECOND)
+
+		val contest = DailiesHoneyTrees.activeContest(T + SECOND)!!
+		assertEquals(Bracket.EPIC, contest.bracket)
+		assertEquals(T + SECOND + 12 * MINUTE + 26 * SECOND, contest.endsAt)
+	}
+
+	@Test
+	fun `a new tree whose countdown loads a read late never counts as free`() {
+		DailiesHoneyTrees.readContestLines(listOf("Miria's Contest 19m0s", "COMMON with 60", "Uncommon requires +190"), T)
+		DailiesHoneyTrees.readTrees(listOf(treeA), listOf(countdownA to ATTRACT - SECOND), T)
+
+		// Tree B's title arrives before its countdown.
+		DailiesHoneyTrees.readTrees(listOf(treeA, treeB), listOf(countdownA to ATTRACT - 2 * SECOND), T + SECOND)
+		assertEquals(1, DailiesHoneyTrees.treeReadyTimes().size)
+		assertEquals(Advice.WAITING, DailiesHoneyTrees.advice(config, ATTRACT, T + SECOND))
+
+		DailiesHoneyTrees.readTrees(listOf(treeA, treeB), listOf(countdownA to ATTRACT - 3 * SECOND, countdownB to 9 * MINUTE), T + 2 * SECOND)
+		assertEquals(2, DailiesHoneyTrees.treeReadyTimes().size)
+		assertNull(DailiesHoneyTrees.takeLearnedAttractMs())
+	}
+
+	@Test
 	fun `a tree first seen with a running countdown does not teach the attract time`() {
 		DailiesHoneyTrees.readTrees(listOf(treeA), listOf(countdownA to 5 * MINUTE), T)
 

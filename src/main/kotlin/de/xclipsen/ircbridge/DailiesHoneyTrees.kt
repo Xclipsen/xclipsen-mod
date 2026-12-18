@@ -66,9 +66,10 @@ object DailiesHoneyTrees {
 	private const val KILL_MARGIN_MS = 60_000L
 	/**
 	 * Critters arriving this close together still make one trip: a tree lathered this much earlier on the same trip
-	 * does not hold back the trees that are still free.
+	 * does not hold back the trees that are still free. Longer than the lathering window of a contest with a 12m pot
+	 * (about 6.5 minutes), so the deadline, not this spread, ends a trip.
 	 */
-	private const val TRIP_SPREAD_MS = 5L * 60_000L
+	private const val TRIP_SPREAD_MS = 8L * 60_000L
 	/**
 	 * A countdown must be missing for this many reads in a row before its title counts as free, so a countdown hologram
 	 * that loads a read after its title neither frees a waiting tree nor passes for a fresh lather.
@@ -113,6 +114,12 @@ object DailiesHoneyTrees {
 	private var lastSidebarHost: String? = null
 	private val trees = LinkedHashMap<String, Spot>()
 	private val hives = LinkedHashMap<String, Spot>()
+	/**
+	 * Titles seen for the first time, kept apart until a countdown or a second free read shows their state, so a
+	 * countdown that loads a read after its title never makes a waiting tree count as free.
+	 */
+	private val newTrees = HashMap<String, Spot>()
+	private val newHives = HashMap<String, Spot>()
 
 	/** Countdown of a tree seen free a moment before, i.e. the pot's attract time; consumed by [takeLearnedAttractMs]. */
 	private var learnedAttractMs: Long? = null
@@ -149,6 +156,8 @@ object DailiesHoneyTrees {
 		lastSidebarHost = null
 		trees.clear()
 		hives.clear()
+		newTrees.clear()
+		newHives.clear()
 		learnedAttractMs = null
 	}
 
@@ -360,8 +369,10 @@ object DailiesHoneyTrees {
 			contestSeenAt >= previous.endsAt - READ_GAP_MS && now - readBefore <= READ_GAP_MS &&
 			(hostBefore == null || hostBefore == HONEY_HOST) && roundedRemaining >= MIN_WATCHED_START_MS
 		if (watchedStart || roundedRemaining > contestLengthMs) contestLengthMs = roundedRemaining.coerceIn(60_000L, CONTEST_PERIOD_MS)
-		// A read without the bracket line keeps what this contest showed before; within a contest it only rises.
-		val kept = previous?.takeIf { bracket == null && it.host == name && it.endsAt == stableEnd }
+		// A read without the bracket line keeps what this contest showed before; within a contest it only rises. Two
+		// reads of one contest differ by seconds at most, two contests by a whole period.
+		val kept = previous?.takeIf { bracket == null && it.host == name && abs(it.endsAt - stableEnd) < CONTEST_PERIOD_MS / 2 }
+			?.copy(endsAt = stableEnd)
 		contest = kept ?: Contest(name, stableEnd, bracket ?: Bracket.NONE, points, nextBracket, nextNeed)
 		contestSeenAt = now
 		contestPhaseMs = Math.floorMod(stableEnd, CONTEST_PERIOD_MS)
@@ -398,17 +409,21 @@ object DailiesHoneyTrees {
 			}
 		}
 		if (trackTrees) readTrees(treeTitles, treeCountdowns, now)
-		if (trackHives) updateSpots(hives, hiveTitles, hiveCountdowns, now) {}
+		if (trackHives) updateSpots(hives, newHives, hiveTitles, hiveCountdowns, now) {}
 	}
 
 	/** One read of the tree holograms in range. */
 	internal fun readTrees(titles: List<Hologram>, countdowns: List<Pair<Hologram, Long>>, now: Long) {
-		updateSpots(trees, titles, countdowns, now) { learnedAttractMs = it }
+		updateSpots(trees, newTrees, titles, countdowns, now) { learnedAttractMs = it }
 	}
 
-	/** Pairs every title hologram with the countdown just below it; a title without a countdown is free or refilled. */
+	/**
+	 * Pairs every title hologram with the countdown just below it; a title without a countdown is free or refilled.
+	 * A title seen for the first time waits in [candidates] until its state is known.
+	 */
 	private fun updateSpots(
 		spots: LinkedHashMap<String, Spot>,
+		candidates: HashMap<String, Spot>,
 		titles: List<Hologram>,
 		countdowns: List<Pair<Hologram, Long>>,
 		now: Long,
@@ -418,10 +433,9 @@ object DailiesHoneyTrees {
 			val x = floor(title.x).toInt()
 			val y = floor(title.y).toInt()
 			val z = floor(title.z).toInt()
-			val spot = spots.getOrPut("$x,$y,$z") {
-				if (spots.size >= MAX_SPOTS) spots.remove(spots.keys.first())
-				Spot(x, y, z, 0L, now)
-			}
+			val key = "$x,$y,$z"
+			val known = spots[key]
+			val spot = known ?: candidates.getOrPut(key) { Spot(x, y, z, 0L, now) }
 			// Only a countdown that replaces a confirmed free title was started right now. A tree first seen with a
 			// running countdown, or one whose countdown loaded a read late, would teach the time that was left.
 			val wasFreeJustNow = spot.freeReads >= FREE_CONFIRM_READS && now - spot.seenAt <= START_WINDOW_MS
@@ -436,8 +450,14 @@ object DailiesHoneyTrees {
 			} else if (++spot.freeReads >= FREE_CONFIRM_READS) {
 				spot.readyAt = minOf(spot.readyAt, now)
 			}
+			if (known == null && (countdown != null || spot.freeReads >= FREE_CONFIRM_READS)) {
+				candidates.remove(key)
+				if (spots.size >= MAX_SPOTS) spots.remove(spots.keys.first())
+				spots[key] = spot
+			}
 		}
 		spots.values.removeIf { now - it.seenAt > SPOT_STALE_MS && it.readyAt < now }
+		candidates.values.removeIf { now - it.seenAt > START_WINDOW_MS }
 	}
 
 	private fun formatNumber(value: Int): String = String.format(Locale.ROOT, "%,d", value)
