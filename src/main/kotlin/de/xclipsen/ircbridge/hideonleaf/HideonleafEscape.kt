@@ -221,6 +221,8 @@ internal object HideonleafEscape {
 		search.resumeGrid(gridCache, started)
 		search.predictGrid(started + budget.gridNanos)
 		val walkDeadline = started + budget.walkNanos
+		// The exit is for feet in the shell's own column (on its closed top or sunk into it), never beside it.
+		val inShell = floor(feetX).toInt() == floor(shulkerX).toInt() && floor(feetZ).toInt() == floor(shulkerZ).toInt()
 		// Band order; the walk band reuses the predicted grid and a small etherwarp scan and gets its own short budget
 		// extension, so a search whose wide bands used up the budget (a cold cache) still finds a close landing to walk from.
 		val steps: List<Pair<String, () -> HideonleafEscapeAim?>> = listOf(
@@ -236,13 +238,16 @@ internal object HideonleafEscape {
 			"ether-low" to { if (allowEther) search.extend(walkDeadline).ether(LOW, etherRange) else null },
 			"aotv-close" to { search.extend(walkDeadline).aotv(CLOSE) },
 			"ether-close" to { if (allowEther) search.extend(walkDeadline).ether(CLOSE, etherRange) else null },
-			"aotv-exit" to { search.extend(walkDeadline).aotv(EXIT) },
+			EXIT_STEP to { if (inShell) search.extend(walkDeadline).aotv(EXIT) else null },
 		)
 		var aim: HideonleafEscapeAim? = null
 		for ((name, step) in steps) {
 			// A step that already ran to the end without a result from this very spot is skipped, so repeated searches
 			// under a tight budget get further down the list each time.
 			if (name in search.doneSteps) continue
+			// The exit is the last resort: only once every other step ran to its end from this spot without a landing,
+			// never in place of a band the budget cut short (a later search gets there).
+			if (name == EXIT_STEP && steps.any { it.first != EXIT_STEP && it.first !in search.doneSteps }) break
 			aim = step()
 			if (aim != null) break
 			val aotvStep = name.startsWith("aotv")
@@ -423,10 +428,8 @@ internal object HideonleafEscape {
 		blocked: LongOpenHashSet,
 	): LongArray? {
 		val start = BlockPos.asLong(x, standY, z)
-		val path = shellWalkFrom(cells, start, shulkerX, shulkerY, shulkerZ, blocked, avoidSnag = true)
+		return shellWalkFrom(cells, start, shulkerX, shulkerY, shulkerZ, blocked, avoidSnag = true)
 			?: shellWalkFrom(cells, start, shulkerX, shulkerY, shulkerZ, blocked, avoidSnag = false)
-		if (path != null) return path
-		return if (shellWalkScore(cells, start, shulkerX, shulkerY, shulkerZ, 0) < Double.MAX_VALUE) LongArray(0) else null
 	}
 
 	/** The walk after a landing in [band] from [landing]: [exitWalk] for [EXIT] (null when empty), else [fightWalk]. */
@@ -614,7 +617,7 @@ internal object HideonleafEscape {
 	): LongArray? =
 		shellWalkFrom(cells, BlockPos.asLong(floor(shulkerX).toInt(), floorY(shulkerY) + 1, floor(shulkerZ).toInt()), shulkerX, shulkerY, shulkerZ, blocked, avoidSnag)
 
-	/** [shellWalk] from the feet cell [start] (the closed shell top, or an [EXIT] landing). */
+	/** [shellWalk] from the feet cell [start] (the closed shell top, or an [EXIT] landing); empty when [start] is the stand. */
 	private fun shellWalkFrom(
 		cells: WarpCells,
 		start: Long,
@@ -635,12 +638,11 @@ internal object HideonleafEscape {
 		while (queue.isNotEmpty()) {
 			val node = queue.removeFirst()
 			val d = depth.getValue(node)
-			if (node != start) {
-				val score = shellWalkScore(cells, node, shulkerX, shulkerY, shulkerZ, d)
-				if (score < bestScore) {
-					bestScore = score
-					best = node
-				}
+			// The start counts too (an exit landing may be the best stand itself; the shell top never is one).
+			val score = shellWalkScore(cells, node, shulkerX, shulkerY, shulkerZ, d)
+			if (score < bestScore) {
+				bestScore = score
+				best = node
 			}
 			if (d >= SHELL_WALK_MAX_CELLS) continue
 			walkSteps(cells, BlockPos.getX(node), BlockPos.getY(node), BlockPos.getZ(node), startY, blocked, avoidSnag) { next ->
@@ -652,6 +654,7 @@ internal object HideonleafEscape {
 			}
 		}
 		if (best == EtherwarpRays.NONE) return null
+		if (best == start) return LongArray(0)
 		val path = ArrayList<Long>()
 		var at = best
 		while (at != start) {
@@ -836,6 +839,8 @@ internal object HideonleafEscape {
 	): HideonleafEscapeCheck? {
 		val cached = CachedCells(cells)
 		val band = aim.band
+		// Walks per stand cell once per call (an exit's walk is a BFS; the nudges and their neighbours share cells).
+		val notes = Notes()
 		if (aim.kind == HideonleafStepKind.ETHER) {
 			if (!allowEther || aim.target == EtherwarpRays.NONE) return null
 			val landingCell = EtherwarpRays.etherwarpLanding(cached, aim.target)
@@ -844,7 +849,7 @@ internal object HideonleafEscape {
 			val y = BlockPos.getY(landingCell)
 			val z = BlockPos.getZ(landingCell)
 			if (!HideonleafRays.isStandable(cached, x, y, z)) return null
-			val score = landingScore(cached, x + 0.5, y.toDouble(), z + 0.5, shulkerX, shulkerY, shulkerZ, band, blocked, null)
+			val score = landingScore(cached, x + 0.5, y.toDouble(), z + 0.5, shulkerX, shulkerY, shulkerZ, band, blocked, notes)
 			if (score.isNaN()) return null
 			val rotation = EtherwarpRays.aimAt(cached, feetX, feetY + EtherwarpRays.SNEAK_EYE_HEIGHT, feetZ, aim.target, etherRange) ?: return null
 			val walk = bandWalk(cached, doubleArrayOf(x + 0.5, y.toDouble(), z + 0.5), shulkerX, shulkerY, shulkerZ, band, blocked)
@@ -869,13 +874,13 @@ internal object HideonleafEscape {
 			val direction = EtherwarpRays.look(yaw, pitch)
 			val landing = HideonleafAotv.predict(cached, feetX, feetY, feetZ, eyeHeight, direction[0], direction[1], direction[2], aotvRange) ?: continue
 			if (landsAtFeet(landing, feetX, feetZ)) continue
-			val score = landingScore(cached, landing[0], landing[1], landing[2], shulkerX, shulkerY, shulkerZ, band, blocked, null)
+			val score = landingScore(cached, landing[0], landing[1], landing[2], shulkerX, shulkerY, shulkerZ, band, blocked, notes)
 			if (score.isNaN()) continue
 			val bx = floor(landing[0]).toInt()
 			val bz = floor(landing[2]).toInt()
 			val standY = HideonleafRays.settle(cached, bx, floor(landing[1] + 1.0E-6).toInt(), bz, band.maxFall)
 			val moved = bx != wantX || bz != wantZ || standY != wantY
-			val robust = robustness(cached, feetX, feetY, feetZ, eyeHeight, aotvRange, shulkerX, shulkerY, shulkerZ, band, blocked, yaw, pitch, null)
+			val robust = robustness(cached, feetX, feetY, feetZ, eyeHeight, aotvRange, shulkerX, shulkerY, shulkerZ, band, blocked, yaw, pitch, notes)
 			if (robust == UNSAFE) continue
 			val nudge = abs(yawNudge) + abs(pitchNudge)
 			val total = score + (NEIGHBOURS - robust) * FRAGILE_COST + (if (moved) MOVED_COST else 0.0) + nudge * NUDGE_COST
@@ -1303,6 +1308,7 @@ internal object HideonleafEscape {
 	const val EXIT_MIN_DISTANCE = 0.9
 	/** An [EXIT] landing ranks behind every other band's landing (they are tried first anyway). */
 	private const val EXIT_BASE_COST = 10.0
+	private const val EXIT_STEP = "aotv-exit"
 	private const val MAX_ETHER_AIMS = 12
 	private const val NO_SIGHT_COST = 3.0
 	private const val FALL_COST = 0.25

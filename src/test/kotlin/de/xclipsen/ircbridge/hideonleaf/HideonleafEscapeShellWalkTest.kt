@@ -95,7 +95,7 @@ class HideonleafEscapeShellWalkTest {
 	/** The search as the bot runs it on the open shell: from the server's position on the closed shell top. */
 	private fun findFromTop(open: Set<Pair<Int, Int>>, aotvRange: Double = AOTV_RANGE) = HideonleafEscape.find(
 		world(open), SHULKER_X, 101.0, SHULKER_Z, EtherwarpRays.STAND_EYE_HEIGHT, SHULKER_X, SHULKER_Y, SHULKER_Z,
-		aotvRange, ETHER_RANGE, blocked, budget = HideonleafEscapeBudget.PRECOMPUTE,
+		aotvRange, ETHER_RANGE, blocked, budget = HideonleafEscapeBudget(UNLIMITED_NANOS, UNLIMITED_NANOS, UNLIMITED_NANOS),
 	)
 
 	@Test
@@ -145,6 +145,7 @@ class HideonleafEscapeShellWalkTest {
 	private companion object {
 		const val AOTV_RANGE = 12.0
 		const val ETHER_RANGE = 61.0
+		const val UNLIMITED_NANOS = 60_000_000_000L
 		const val SHULKER_X = 0.5
 		const val SHULKER_Y = 100.5
 		const val SHULKER_Z = 0.5
