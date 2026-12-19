@@ -40,14 +40,22 @@ All in `src/main/kotlin/de/xclipsen/ircbridge/autominer/walk/` (pure parts unit-
 
 `AutoMinerBot` (state `WALKING`, "Walking to ore"):
 
-- `AutoMinerCommissions.choose(…, walk = true)`: ore of another commission in reach still comes first; with none in
-  reach it now picks the most advanced open commission (the current one on a tie) instead of waiting.
-- `tickWaiting` → `tickWalkStart`: after 12 ticks without a pick and 2 s without the player's own movement keys the
-  walker starts (`start`, `requestSpot` after a finished spot, `resume`, or `retarget` for another commission's ore);
-  the bot switches to `WALKING` once the walker walks. NO_SPOT keeps the bot waiting, so Idle Timeout still ends a run
-  with nothing to walk to.
-- `tickWalking`: attack key up; the player's movement keys pause the walker at once; arrival hands over to `MINING`.
-  The commission is only chosen again on the way when the tab list changed.
+- `AutoMinerCommissions.choose(…, walkable)`: ore of another commission in reach still comes first; with none in
+  reach it picks the most advanced open commission whose ore the walker may still look for (`walkable`; the current
+  one on a tie) instead of waiting.
+- `tickWaiting` → `tickWalkStart`: after 12 ticks without a pick, 2 s without the player's own input (`playerActive`:
+  their movement keys by the real key state, or the bot's `lastPlayerInputTick`: a turn of the free mouse, an own key
+  or button press, an own hotbar change or a deliberate mouse turn against the lock) and with the run's tool in hand
+  (never with the AOTV or another item the player took), the walker starts (`start`, `requestSpot` after a finished
+  spot, `resume`, or `retarget` for another commission's ore); the bot switches to `WALKING` once the walker walks, so
+  the mouse is locked again. A claim trip (`State.CLAIM`) runs before this in `tickWaiting`, so no walk starts during
+  one. NO_SPOT marks that ore for 60 s and chooses again at once (another commission whose ore it can reach); with
+  none left the bot waits and Idle Timeout ends the run ("none found within walking distance").
+- `tickWalking`: attack key up; the player's movement keys pause the walker at once and hand over to `MINING`; an own
+  hotbar change or mouse turn hands over to `WAITING` (`handOver` pauses the walker). Arrival hands over to `MINING`.
+  The commission is only chosen again on the way when the tab list changed. Failsafes while walking: every shared one
+  (player nearby, rotation, teleport, chat) plus guard `walk`: a fall of more than 4.5 blocks, 15 s without moving
+  while the walker drives the keys, or three walks given up in a row.
 - Settings: goal families = the plan's (the commission's ore), `ticksPerOre` from the known Mining Speed per family,
   spots at least Player Radius + 4 blocks from other players, spots only at z ≥ 208 (where the Mithril rows of the
   Dwarven Mines end, Bobby cache of 2026-12-19).
@@ -83,9 +91,24 @@ Facts:
 Rule (`PickobulusPolicy`, value of a throw = commission-ore mining ticks it saves; V = running average of the values
 thrown, C = cooldown):
 
-RESULTS_RULE
+- Throw at once when the throw saves at least 60 % of V (200 ticks before the first throw, about three Glacite
+  blocks at 2466 speed).
+- A weaker throw is held for at most 300 ticks (15 s): walking on to the next spot may bring a cluster; after that
+  anything worth at least 20 ticks goes.
+- Hold for a better throw ahead only when it saves more than the delay costs (`ahead − now > h · V / C`; the API takes
+  the ahead value, the Auto Miner does not pass one yet).
+- No throw without a block of the commission's ore in the blast (other ores count 10 % of their mining time).
+- In the Auto Miner the commission's waste rule (`AutoMinerCommissions.pickobulusWaste`: no throw that breaks more than
+  the commission still needs, none from 90 % with the amount unknown) goes first; the policy only applies with Walk to
+  Ore in the Glacite Tunnels; the throw also waits up to 2 s after a walk until the player stands (a throw while
+  still sliding missed in the sim). V and C are measured in the run: C from the use to the next ready (20..120 s).
 
-Evidence: RESULTS_EVIDENCE
+Evidence, phase-1 walker runs, 10 min each, Glacite goal, start −40.5,146,358.5, 2466 speed, 36 s cooldown, 3 min regen
+(details in "Sim results"): rule 57.2 Glacite/min (101 mined + 471 by Pickobulus, 15 throws, average 2298 ticks saved),
+always 52.7/min (89 + 438, 17 throws, average 1898), off 16.0/min (160 mined). Pickobulus multiplies the Glacite rate
+about 3.6×, so the rule throws on every reasonable cluster; holding weak throws for up to 15 s gave 8.5 % more than
+throwing at once (one run each, so within noise, but never worse). Holding longer is not worth it: the cooldown only
+starts with the throw, so a 15 s hold at a 36 s cooldown already costs up to 30 % of one throw.
 
 ## Offline test world
 

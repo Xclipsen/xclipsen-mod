@@ -44,6 +44,8 @@ internal class WalkGrid(private val bottom: Int = 90) : WarpCells {
 		val SLAB = WarpBlockInfo(
 			WarpBlocks.SUPPORT or WarpBlocks.CLEARANCE_BLOCK, TransmissionFlags.BOTTOM_SLAB, doubleArrayOf(0.0, 0.0, 0.0, 1.0, 0.5, 1.0), "slab",
 		)
+		/** Four snow layers: collision top 0.375, neither passable nor support for [WarpBlocks]. */
+		val SNOW_4 = WarpBlockInfo(WarpBlocks.CLEARANCE_BLOCK, TransmissionFlags.PASSABLE, doubleArrayOf(0.0, 0.0, 0.0, 1.0, 0.375, 1.0), "snow")
 		val LAVA = WarpBlockInfo(WarpBlocks.PASSABLE or WarpBlocks.HARMFUL, TransmissionFlags.PASSABLE, DoubleArray(0), "lava")
 		val WATER = WarpBlockInfo(WarpBlocks.PASSABLE or WarpBlocks.WATER, TransmissionFlags.PASSABLE, DoubleArray(0), "water")
 

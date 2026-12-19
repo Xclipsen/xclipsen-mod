@@ -244,6 +244,8 @@ object AutoMinerBot {
 	private var walkMoveTick = 0L
 	private var walkTrips = 0
 	private var walkArrivals = 0
+	/** When the last walk ended: the Pickobulus throw waits until the player stops sliding ([walkSettling]). */
+	private var walkEndTick = Long.MIN_VALUE / 2
 	/** Pickobulus under [PickobulusPolicy]: the running average, when it was seen ready, its last use and measured cooldown. */
 	private val pickobulusPolicy = PickobulusPolicy.State()
 	private var abilityReadySeenMs = 0L
@@ -607,6 +609,7 @@ object AutoMinerBot {
 		walkMoveTick = 0L
 		walkTrips = 0
 		walkArrivals = 0
+		walkEndTick = Long.MIN_VALUE / 2
 		pickobulusPolicy.reset()
 		abilityReadySeenMs = 0L
 		abilityUsedMs = 0L
@@ -1415,6 +1418,16 @@ object AutoMinerBot {
 		AutoMinerDebug.log { "WALK no spot for ${families.sorted()}: another commission for ${WALK_NO_SPOT_MS / 1000} s" }
 	}
 
+	/**
+	 * Just arrived from a walk and still moving (sliding on the ice, the camera still turning): the server's throw ray
+	 * would start from a spot the aim was not made from, so the throw waits until the player stands, at most
+	 * [WALK_THROW_SETTLE_TICKS].
+	 */
+	private fun walkSettling(): Boolean {
+		val tick = HotbarSwapGuard.currentTick()
+		return tick - walkEndTick < WALK_THROW_SETTLE_TICKS && isMoving(tick)
+	}
+
 	private fun onWalkEvent(event: CommissionWalker.Event) {
 		val trip = event.trip
 		if (event.kind == "TRIP" && event.detail == "end" && trip != null) {
@@ -1429,6 +1442,7 @@ object AutoMinerBot {
 				"start" -> walkTrips++
 				"here" -> walkGiveUps = 0
 				"end" -> if (event.trip?.outcome == "arrived") {
+					walkEndTick = HotbarSwapGuard.currentTick()
 					walkArrivals++
 					walkGiveUps = 0
 				}
@@ -1443,6 +1457,7 @@ object AutoMinerBot {
 	private fun tryAbility(client: Minecraft, player: LocalPlayer): Boolean {
 		val now = System.currentTimeMillis()
 		if (plan?.useAbility != true || now < abilityRetryMs) return false
+		if (walkSettling()) return false
 		val status = PickaxeAbilityCooldownFeature.currentStatus() ?: return false
 		// A fresh countdown after the delay: the early click's re-click is moot.
 		if (!status.ready) reclickPending = false
@@ -1826,6 +1841,8 @@ object AutoMinerBot {
 	private const val WALK_MAX_FALL = 4.5
 	/** An ore the walker found no spot for is not walked to again for this long. */
 	private const val WALK_NO_SPOT_MS = 60_000L
+	/** After an arrival the Pickobulus throw waits this long at most for the player to stand still (ticks). */
+	private const val WALK_THROW_SETTLE_TICKS = 40L
 	/** The turn and the dig start between two ores, added to their mining ticks for the walker's spot rating. */
 	private const val WALK_TURN_TICKS = 6.0
 	/** Spots keep this much more distance from other players than the nearby-player failsafe's radius. */

@@ -1,6 +1,7 @@
 package de.xclipsen.ircbridge.autominer.walk
 
 import de.xclipsen.ircbridge.autominer.walk.WalkGrid.Companion.cell
+import de.xclipsen.ircbridge.hideonleaf.HideonleafRays
 import it.unimi.dsi.fastutil.longs.LongOpenHashSet
 import net.minecraft.core.BlockPos
 import kotlin.math.abs
@@ -79,6 +80,20 @@ class WalkPlannerTest {
 		assertFalse(WalkCells.standable(grid, 2, 100, 0))
 		assertFalse(WalkCells.standable(grid, 3, 100, 0))
 		assertTrue(WalkCells.standable(grid, 4, 100, 0))
+	}
+
+	@Test
+	fun `four snow layers are floor a step above the ground, and a player on them has a standing cell`() {
+		val grid = WalkGrid.floor().box(1, 100, -1, 3, 100, 1, WalkGrid.SNOW_4)
+		assertTrue(WalkCells.standable(grid, 2, 101, 0))
+		assertEquals(100.375, WalkCells.feetY(grid, 2, 101, 0), 1e-9)
+		// Feet at 100.375 rest inside the snow block's cell: the standing cell is the one above.
+		assertEquals(cell(2, 101, 0), HideonleafRays.feetCell(grid, 2.5, 100.375, 0.5))
+		assertEquals(WalkCells.WALK to cell(1, 101, 0), move(grid, 0, 100, 0, 1, 0))
+		assertEquals(WalkCells.WALK to cell(3, 101, 0), move(grid, 2, 101, 0, 1, 0))
+		assertEquals(WalkCells.DROP to cell(4, 100, 0), move(grid, 3, 101, 0, 1, 0))
+		val search = WalkSearch(grid, cell(2, 101, 0), cell(8, 100, 0))
+		assertEquals(WalkSearch.Status.FOUND, search.runAll())
 	}
 
 	// ── Search ──────────────────────────────────────────────────────────

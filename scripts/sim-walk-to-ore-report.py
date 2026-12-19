@@ -18,7 +18,7 @@ POLICY = re.compile(r"PICKOBULUS policy (\w+) value=(\S+)t blocks=(\d+)")
 STOP = re.compile(r"STOP '(.*?)' \((\w+)\)")
 COMMISSION = re.compile(r"COMMISSION (.+?) (\S+ %|done) family=")
 BREAK = re.compile(r"\[MiningSim\] BREAK (\S+) ")
-ABILITY = re.compile(r"\[MiningSim\] ABILITY Pickobulus #(\d+) at (\S+) broke (\d+) \((.*?)\)")
+ABILITY = re.compile(r"\[MiningSim\] ABILITY Pickobulus #(\d+) at (.+?) broke (\d+) \((.*?)\)")
 PROGRESS = re.compile(r"\[MiningSim\] COMMISSIONS (.*)")
 COMPLETE = re.compile(r"Commission Complete!")
 START = re.compile(r"\[AMDBG t=(\d+)\] START ")
@@ -102,7 +102,10 @@ def describe(path, data):
         print(f"trip length planned: median {statistics.median(t['planned'] for t in trips):.1f} max {max(t['planned'] for t in trips):.1f} blocks")
     print(f"walker: {data['walker']}")
     print(f"mined: {data['breaks']}")
-    print(f"pickobulus: {len(data['abilities'])} throws, {sum(u['broke'] for u in data['abilities'])} blocks {pick_blocks} policy={data['policy']}")
+    empty = sum(1 for u in data["abilities"] if u["broke"] == 0)
+    total = sum(data["breaks"].values()) + sum(u["broke"] for u in data["abilities"])
+    print(f"pickobulus: {len(data['abilities'])} throws ({empty} broke nothing), {sum(u['broke'] for u in data['abilities'])} blocks {pick_blocks} policy={data['policy']}")
+    print(f"ore total (mined + Pickobulus): {total} = {total / minutes:.1f}/min")
     print(f"commissions worked: {' > '.join(dict.fromkeys(data['commissions']))}; completed {data['completed']}")
     print(f"progress: {data['progress']}")
     return {
@@ -111,6 +114,7 @@ def describe(path, data):
         "walk": states.get("WALKING", 0.0), "mine": states.get("MINING", 0.0), "wait": states.get("WAITING", 0.0),
         "median": statistics.median(ratios) if ratios else float("nan"), "detours": sum(1 for r in ratios if r > 1.5),
         "throws": len(data["abilities"]), "pickBlocks": sum(u["broke"] for u in data["abilities"]),
+        "empty": sum(1 for u in data["abilities"] if u["broke"] == 0),
         "mined": sum(data["breaks"].values()), "completed": data["completed"], "stop": data["stop"],
     }
 
@@ -120,12 +124,13 @@ def main(paths):
     if len(rows) < 2:
         return
     print()
-    print("| run | min | trips | arrived | gave up | walk % | mine % | wait % | walked/planned | detours | throws | pick blocks | mined | done | stop |")
-    print("|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|")
+    print("| run | min | trips | arrived | gave up | walk % | mine % | wait % | walked/planned | detours | throws (empty) | pick blocks | mined | ore/min | done | stop |")
+    print("|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|")
     for path, row in rows:
         name = path.rstrip("/").split("/")[-2] if path.endswith("client.log") else path
         print(f"| {name} | {row['minutes']:.1f} | {row['trips']} | {row['arrived']} | {row['gaveUp']} | {row['walk']:.1f} | {row['mine']:.1f} | "
-              f"{row['wait']:.1f} | {row['median']:.2f} | {row['detours']} | {row['throws']} | {row['pickBlocks']} | {row['mined']} | "
+              f"{row['wait']:.1f} | {row['median']:.2f} | {row['detours']} | {row['throws']} ({row['empty']}) | {row['pickBlocks']} | {row['mined']} | "
+              f"{(row['mined'] + row['pickBlocks']) / row['minutes']:.1f} | "
               f"{row['completed']} | {row['stop'] or 'none'} |")
 
 

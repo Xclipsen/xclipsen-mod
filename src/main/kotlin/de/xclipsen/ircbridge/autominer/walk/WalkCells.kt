@@ -1,5 +1,6 @@
 package de.xclipsen.ircbridge.autominer.walk
 
+import de.xclipsen.ircbridge.automation.WarpBlockInfo
 import de.xclipsen.ircbridge.automation.WarpBlocks
 import de.xclipsen.ircbridge.automation.WarpCells
 import de.xclipsen.ircbridge.hideonleaf.HideonleafRays
@@ -11,8 +12,8 @@ import net.minecraft.core.BlockPos
  * the shared [WarpCells] classification ([WarpBlocks], the Hideonleaf planner's), so a live level
  * ([de.xclipsen.ircbridge.automation.EtherwarpRays.levelCells]) and a test grid read the same way.
  *
- * A standing cell is the feet cell: feet and head passable, a support block below (collision top 0.5..1, so slabs
- * count), nothing harmful (lava, fire, magma, powder snow, cobwebs, cactus, ...) and no water in the body. Unknown
+ * A standing cell is the feet cell: feet and head passable, a block below that holds the player ([holds]: collision top
+ * 0.5..1, so slabs count, or a low block such as three or four snow layers, top 0.2..0.5), nothing harmful (lava, fire, magma, powder snow, cobwebs, cactus, ...) and no water in the body. Unknown
  * (unloaded) cells never count. Moves go to the eight neighbour columns:
  * - [WALK]: the same cell height, feet at most [STEP_HEIGHT] apart (vanilla steps up slabs by itself);
  * - [JUMP]: one block up, orthogonal only, with room above the head before the jump;
@@ -29,6 +30,11 @@ internal object WalkCells {
 
 	/** Highest drop the search walks off (fall damage starts above 3 blocks). */
 	const val MAX_DROP = 3
+
+	/** A low floor ([holds]) is a solid block whose top lies below this; [WarpBlocks] gives it no flag of its own. */
+	private const val LOW_FLOOR_TOP = 0.5
+	private const val LOW_FLOOR_EXCLUDED =
+		WarpBlocks.PASSABLE or WarpBlocks.UNKNOWN or WarpBlocks.HARMFUL or WarpBlocks.WATER or WarpBlocks.TALL
 
 	/** Vanilla step height: a rise up to this is walked. */
 	const val STEP_HEIGHT = 0.6
@@ -55,13 +61,32 @@ internal object WalkCells {
 		val below = cells.flags(x, y - 1, z)
 		if ((feet or head or below) and (WarpBlocks.UNKNOWN or WarpBlocks.HARMFUL) != 0) return false
 		if ((feet or head) and WarpBlocks.WATER != 0) return false
-		return feet and WarpBlocks.PASSABLE != 0 && head and WarpBlocks.PASSABLE != 0 && below and WarpBlocks.SUPPORT != 0
+		return feet and WarpBlocks.PASSABLE != 0 && head and WarpBlocks.PASSABLE != 0 && holds(cells, x, y - 1, z)
 	}
+
+	/**
+	 * The block at (x, y, z) holds a player on top: a [WarpBlocks.SUPPORT] block, or a low solid one (collision top above
+	 * 0.2 and below 0.5, such as three or four snow layers, all over the Glacite Tunnels) that [WarpBlocks] counts as
+	 * neither passable nor support; the feet rest at its top ([feetY]).
+	 */
+	fun holds(cells: WarpCells, x: Int, y: Int, z: Int): Boolean {
+		val info = cells.info(x, y, z)
+		return info.flags and WarpBlocks.SUPPORT != 0 || lowFloor(info)
+	}
+
+	private fun lowFloor(info: WarpBlockInfo): Boolean =
+		info.flags and LOW_FLOOR_EXCLUDED == 0 && info.top > 0.0 && info.top < LOW_FLOOR_TOP
 
 	fun standable(cells: WarpCells, cell: Long): Boolean = standable(cells, BlockPos.getX(cell), BlockPos.getY(cell), BlockPos.getZ(cell))
 
-	/** Real feet height on standing cell (x, y, z) (a bottom slab below gives y - 0.5), see [HideonleafRays.feetY]. */
-	fun feetY(cells: WarpCells, x: Int, y: Int, z: Int): Double = HideonleafRays.feetY(cells, x, y, z)
+	/**
+	 * Real feet height on standing cell (x, y, z): a bottom slab below gives y - 0.5 ([HideonleafRays.feetY]), a low
+	 * floor ([holds]) its top, so four snow layers give y - 0.625.
+	 */
+	fun feetY(cells: WarpCells, x: Int, y: Int, z: Int): Double {
+		val below = cells.info(x, y - 1, z)
+		return if (below.flags and WarpBlocks.SUPPORT == 0 && lowFloor(below)) y - 1 + below.top else HideonleafRays.feetY(cells, x, y, z)
+	}
 
 	fun feetY(cells: WarpCells, cell: Long): Double = feetY(cells, BlockPos.getX(cell), BlockPos.getY(cell), BlockPos.getZ(cell))
 
