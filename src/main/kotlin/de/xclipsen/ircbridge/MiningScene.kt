@@ -355,8 +355,8 @@ internal class BlockSight(
 	 * A lazy point on [pos] to aim at, as a player picks one: on each open face turned towards the eye, the point nearest
 	 * to where the camera looks now ([look], a unit vector; [MiningFaceAim.nearestUv]) within [MiningFaceAim.AIM_LIMIT],
 	 * then moved a little inwards and along the face; the face whose point needs the smallest turn wins. A point
-	 * no ray reaches moves halfway towards its face centre, then onto it. Null when no ray reaches the block that way.
-	 * Up to nine rays (at most three faces look at the eye).
+	 * no ray reaches ([reachesAround]: not on a knife's edge either) moves halfway towards its face centre, then onto it.
+	 * Null when no ray reaches the block that way. Up to 45 rays (at most three faces look at the eye).
 	 */
 	fun lazyAimPoint(pos: BlockPos, look: Vec3, random: Random): Vec3? {
 		val center = Vec3.atCenterOf(pos)
@@ -372,7 +372,7 @@ internal class BlockSight(
 			for (step in 0..2) {
 				val keep = 1.0 - step * 0.5
 				val point = MiningFaceAim.facePoint(center, face, u * keep, v * keep)
-				if (!reaches(pos, point)) continue
+				if (!reachesAround(pos, center, face, u * keep, v * keep, point)) continue
 				val dot = look.dot(point.subtract(eye).normalize())
 				if (dot > bestDot) {
 					bestDot = dot
@@ -382,6 +382,20 @@ internal class BlockSight(
 			}
 		}
 		return best
+	}
+
+	/**
+	 * [reaches] for [point] (at [u]/[v] of [face]) and for four points [LAZY_MARGIN] around it: an aim whose ray only
+	 * slips past a neighbour's edge or corner would let the crosshair, a hair off, land on that neighbour.
+	 */
+	private fun reachesAround(pos: BlockPos, center: Vec3, face: Int, u: Double, v: Double, point: Vec3): Boolean {
+		if (!reaches(pos, point)) return false
+		for (i in 0..3) {
+			val du = if (i == 0) LAZY_MARGIN else if (i == 1) -LAZY_MARGIN else 0.0
+			val dv = if (i == 2) LAZY_MARGIN else if (i == 3) -LAZY_MARGIN else 0.0
+			if (!reaches(pos, MiningFaceAim.facePoint(center, face, u + du, v + dv))) return false
+		}
+		return true
 	}
 
 	/** A lazy in-plane coordinate: pulled up to [LAZY_PULL] inwards and scattered by up to [LAZY_SCATTER], within the margin. */
@@ -454,6 +468,8 @@ internal class BlockSight(
 		/** A lazy aim point moves up to this far inwards from the nearest point of its face, and up to this far along it. */
 		const val LAZY_PULL = 0.12
 		const val LAZY_SCATTER = 0.05
+		/** A lazy aim's ray must also reach the points this far (blocks) around it. */
+		const val LAZY_MARGIN = 0.03
 		/** Rounds of corner rays for a box, each shrinking it by [BOX_RAY_SHRINK] when one is blocked. */
 		const val BOX_RAY_ROUNDS = 3
 		const val BOX_RAY_SHRINK = 0.6
