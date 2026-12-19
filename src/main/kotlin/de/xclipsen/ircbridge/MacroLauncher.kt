@@ -316,6 +316,9 @@ object MacroLauncher {
 			LOGGER.info("Macro Launcher: dropped the start of {} (screen or player changed)", macro.id)
 			return
 		}
+		// Started (or starting) meanwhile by its own key: the click is done, nothing to say.
+		val state = state(macro)
+		if (state == MacroRowState.Running || state == MacroRowState.Starting) return
 		start(client, macro)
 	}
 

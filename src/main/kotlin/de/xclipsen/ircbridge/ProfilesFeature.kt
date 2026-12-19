@@ -550,10 +550,10 @@ object ProfilesFeature {
 	 * equipped" line and a few ticks for the hotbar. [onDone] runs once on the client tick: null when the loadout is on
 	 * (also when it was worn already, which the menu shows), else the reason, a sentence. A screen that is no menu (chat,
 	 * pause menu, Macro Launcher, ClickGUI) pauses the wait; after the click, any open screen does; 10 s in all end it.
-	 * A new request replaces a running one, whose [onDone] is not called.
+	 * A new request ends a running one with a failure.
 	 */
 	fun equipLoadoutForMacro(loadoutSlot: Int, onDone: (String?) -> Unit) {
-		macroLoadout = null
+		finishMacroLoadout("another start replaced it")
 		if (loadoutSlot !in 1..LOADOUT_SLOT_COUNT) {
 			onDone("Loadout slot $loadoutSlot does not exist.")
 			return
@@ -570,12 +570,13 @@ object ProfilesFeature {
 		val request = macroLoadout ?: return false
 		macroLoadout = null
 		lastMacroLoadoutState = "cancelled:${request.slot}"
+		val menuArrived = request.menuSeen || isLoadoutsMenuOpen(Minecraft.getInstance())
 		closeRequestedMenu(request)
 		// After the click, Hypixel may still reopen the menu, as during the swap.
 		if (request.clicked) armReopenGuard()
 		// The menu the cancelled swap asked for may still come; a menu the player opens from another menu or with their own
 		// /loadouts is never dropped.
-		if (request.commandSent && request.phase == MacroLoadoutPhase.WAIT_FOR_MENU && !request.menuSeen) {
+		if (request.commandSent && request.phase == MacroLoadoutPhase.WAIT_FOR_MENU && !menuArrived) {
 			dropRequestedMenuUntilClientTick = clientTick + MACRO_STEP_TIMEOUT_TICKS
 		}
 		return request.clicked
@@ -631,9 +632,6 @@ object ProfilesFeature {
 			else -> true
 		}
 		if (counts) request.phaseTicks++
-		// From the click until the macro has started, a Loadouts menu Hypixel opens again is dropped, whatever Prevent
-		// Reopen is set to: an open screen would stop the macro right after its start.
-		if (request.clicked) armReopenGuard()
 		if (++request.totalTicks > MACRO_SWAP_DEADLINE_TICKS) {
 			return finishMacroLoadout(if (screen != null) "a screen stayed open too long; start it again" else "it took too long; start it again")
 		}
@@ -690,6 +688,9 @@ object ProfilesFeature {
 							return finishMacroLoadout("Loadout slot ${request.slot} could not be clicked.")
 						}
 						request.clicked = true
+						// Shizo's reopen guard after the click, whatever Prevent Reopen is set to: an open screen would stop
+						// the macro; a menu reopened later is closed in SETTLE, and the guard is armed again at the start.
+						armReopenGuard()
 						request.enter(MacroLoadoutPhase.WAIT_FOR_CONFIRMATION)
 					}
 				}
@@ -698,10 +699,11 @@ object ProfilesFeature {
 				request.confirmed -> request.enter(MacroLoadoutPhase.SETTLE)
 				// Without the line, other gear in the hotbar or armour (by item id, not lore or count) still shows the swap.
 				request.phaseTicks > MACRO_STEP_TIMEOUT_TICKS -> when {
-					// One changed slot can be a picked-up or used-up item; a swap changes more.
-					changedGearSlots(player, request.gearBefore) >= MIN_CHANGED_GEAR_SLOTS -> request.enter(MacroLoadoutPhase.SETTLE)
+					// Another loadout was equipped: its gear changed too, so this comes before the gear fallback.
 					request.otherEquipped.isNotEmpty() ->
 						finishMacroLoadout("Hypixel confirmed \"${request.otherEquipped}\", not the clicked \"${request.loadoutName}\"")
+					// No line at all: one changed slot can be a picked-up or used-up item; a swap changes more.
+					changedGearSlots(player, request.gearBefore) >= MIN_CHANGED_GEAR_SLOTS -> request.enter(MacroLoadoutPhase.SETTLE)
 					else -> finishMacroLoadout("Hypixel did not confirm the loadout swap")
 				}
 			}
@@ -751,7 +753,7 @@ object ProfilesFeature {
 		macroLoadout = null
 		lastMacroLoadoutState = if (error == null) "equipped:${request.slot}" else "failed:${request.slot}"
 		if (error != null) closeRequestedMenu(request)
-		if (request.clicked) armReopenGuard()
+		if (error == null && request.clicked) armReopenGuard()
 		request.onDone(error)
 	}
 
