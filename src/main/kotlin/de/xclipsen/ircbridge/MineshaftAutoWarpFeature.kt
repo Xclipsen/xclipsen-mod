@@ -92,9 +92,14 @@ object MineshaftAutoWarpFeature {
 		}
 
 		val now = System.currentTimeMillis()
+		// Only a handover from a known leader; a `/party list` answer naming the player changes nothing.
+		val handedOver = party.leader != null && !party.isLocalLeader
 		party.onMessage(normalized)?.let { summoner ->
 			recentPartySummoner = summoner
 			recentPartySummonAt = now
+		}
+		if (handedOver && party.isLocalLeader) {
+			flow.onLeadGained(now)
 		}
 		if (!mineshaftActive) {
 			return
@@ -222,6 +227,11 @@ object MineshaftAutoWarpFeature {
 		tabCorpses?.let(MineshaftCorpseWidget::openCounts)
 			?: FrozenCorpseType.countByType(FrozenCorpseDetector.seenCorpses().filterKeys { it !in lootedCorpses }.values)
 
+	/** Any command leaving the client, also another mod's or the player's: the next own command keeps its distance. */
+	fun onCommandSent(now: Long) {
+		lastCommandSentAt = now
+	}
+
 	private fun sendCommand(client: Minecraft, command: String, now: Long): Boolean {
 		val connection = client.player?.connection ?: return false
 		if (now - lastCommandSentAt < COMMAND_GAP_MS) {
@@ -243,7 +253,8 @@ object MineshaftAutoWarpFeature {
 		return Minecraft.getInstance().user.name
 	}
 
-	private const val COMMAND_GAP_MS = 450L
+	/** Hypixel refuses party commands that follow another command too closely ("Woah slow down"). */
+	private const val COMMAND_GAP_MS = 1_000L
 	private const val FOREIGN_MINESHAFT_SUMMON_WINDOW_MS = 15_000L
 	private const val TAB_INTERVAL_TICKS = 10
 }
