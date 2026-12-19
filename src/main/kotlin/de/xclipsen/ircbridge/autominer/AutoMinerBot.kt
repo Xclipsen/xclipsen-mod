@@ -8,6 +8,8 @@ import de.xclipsen.ircbridge.HypixelOres
 import de.xclipsen.ircbridge.IslandType
 import de.xclipsen.ircbridge.LocationTracker
 import de.xclipsen.ircbridge.MacroLauncher
+import de.xclipsen.ircbridge.MiningSpeedTracker
+import de.xclipsen.ircbridge.MiningSpreadFeature
 import de.xclipsen.ircbridge.PickaxeAbilityCooldownFeature
 import de.xclipsen.ircbridge.PickobulusHelperFeature
 import de.xclipsen.ircbridge.SoundCatalog
@@ -139,6 +141,8 @@ object AutoMinerBot {
 	var gourmandActive = false
 		private set
 	private val tasty = TastyMithrilCounter()
+	/** A Mithril Gourmand ran during this run: only then does the stop summary name the Tasty Mithril. */
+	private var gourmandInRun = false
 
 	// ── Statistics ───────────────────────────────────────────────────
 
@@ -181,6 +185,8 @@ object AutoMinerBot {
 			return
 		}
 		HumanRotation.onTick(player)
+		// Mining Spread feeds the Mining Speed while it runs; without it the miner keeps the tab value fresh itself.
+		if (!MiningSpreadFeature.isActive) MiningSpeedTracker.onTick(client)
 		if (!AutoMinerOptions.moduleEnabled) {
 			stop("Auto Miner module disabled", BotStopCause.USER)
 			return
@@ -244,6 +250,7 @@ object AutoMinerBot {
 				if (gourmandActive) return
 				gourmandActive = true
 				tasty.reset()
+				if (isRunning) gourmandInRun = true
 				AutoMinerDebug.log { "GOURMAND started" }
 				if (isRunning) {
 					dropTargets("Mithril Gourmand")
@@ -325,6 +332,7 @@ object AutoMinerBot {
 		failsafe.start(player, failsafeOptions(slot))
 		PickaxeAbilityCooldownFeature.automationTracking = AutoMinerOptions.useAbility
 		resetRun()
+		gourmandInRun = gourmandActive
 		runStartMs = System.currentTimeMillis()
 		screenGraceTicks = SCREEN_GRACE_TICKS
 		isRunning = true
@@ -486,12 +494,13 @@ object AutoMinerBot {
 		}
 		val current = target ?: return
 		if (state == State.WAITING) setState(State.MINING, "ore in reach")
-		// Between two blocks only: a running dig is not thrown away for the ability.
-		if (digStartTick < 0 && tryAbility(client, player)) return
 		val hit = client.hitResult
 		val onTarget = hit is BlockHitResult && hit.type == HitResult.Type.BLOCK && hit.blockPos == current.pos
 		val accessor = gameMode as MultiPlayerGameModeAccessor
 		val digging = gameMode.isDestroying && accessor.xclipsenDestroyBlockPos() == current.pos
+		// Between two blocks only: a running dig is not thrown away for the ability, also not one vanilla started this
+		// tick (observeDig only stamps it at the end of the tick).
+		if (digStartTick < 0 && !digging && tryAbility(client, player)) return
 		when (restart) {
 			Restart.RELEASE -> {
 				// Vanilla still counts an old dig on this block: let go for a tick, so the click below starts a new one.
@@ -603,7 +612,10 @@ object AutoMinerBot {
 
 	private fun checkTimeouts(current: AutoMinerTargeting.TargetPick, player: LocalPlayer, onTarget: Boolean, tick: Long) {
 		if (digStartTick >= 0) {
-			val limit = maxOf(STUCK_FACTOR * current.ticks + STUCK_EXTRA_TICKS, MIN_STUCK_TICKS)
+			// Without a known Mining Speed the expected ticks assume a fast pickaxe: a slow player must not lose every
+			// slow block (Titanium at 700 speed takes over 80 ticks) as "stuck".
+			val unknownSpeed = MiningSpreadFeature.miningSpeed(current.family) == null
+			val limit = maxOf(STUCK_FACTOR * current.ticks + STUCK_EXTRA_TICKS, if (unknownSpeed) UNKNOWN_SPEED_STUCK_TICKS else MIN_STUCK_TICKS)
 			if (tick - digStartTick > limit) {
 				stuckTargets++
 				exclude(current.pos, "not broken after ${tick - digStartTick}t (expected ${current.ticks})")
@@ -687,7 +699,7 @@ object AutoMinerBot {
 		val destroying = gameMode.isDestroying
 		val pos = (gameMode as MultiPlayerGameModeAccessor).xclipsenDestroyBlockPos()
 		val current = target
-		if (current != null && digStartTick < 0 && destroying && pos == current.pos && restart != Restart.RELEASE &&
+		if (current != null && state != State.ABILITY && digStartTick < 0 && destroying && pos == current.pos && restart != Restart.RELEASE &&
 			!(lastDestroying && lastDestroyPos == pos)
 		) {
 			digStartTick = HotbarSwapGuard.currentTick()
@@ -770,6 +782,8 @@ object AutoMinerBot {
 		AutoMinerDebug.log { "ABILITY $abilityName ${if (failed) "failed" else "done"}: $why" }
 		if (failed) abilityRetryMs = System.currentTimeMillis() + ABILITY_RETRY_MS
 		abilityAim = null
+		// The key went up for the ability: a dig of the target before it is gone, and its ticks must not count.
+		digStartTick = -1L
 		setState(State.MINING, "ability $why")
 		// Back on the target: the dig let go of it and is restarted by the stale check.
 		target?.let { aimAt(player, it.aim) }
@@ -836,7 +850,7 @@ object AutoMinerBot {
 
 	private fun summaryLine(): String = String.format(
 		Locale.ROOT, "%d blocks in %s (%.1f/min)%s", blocksMined, runtimeText(), blocksPerMinute(),
-		if (tasty.count > 0) ", ${tasty.count} Tasty Mithril" else "",
+		if (gourmandInRun && tasty.count > 0) ", ${tasty.count} Tasty Mithril" else "",
 	)
 
 	/** `/xclipsen dev miner status`. */
@@ -916,6 +930,8 @@ object AutoMinerBot {
 	private const val STUCK_FACTOR = 3
 	private const val STUCK_EXTRA_TICKS = 20
 	private const val MIN_STUCK_TICKS = 40
+	/** The stuck limit while the Mining Speed is unknown (no tab value, menu read or measured breaks yet). */
+	private const val UNKNOWN_SPEED_STUCK_TICKS = 200
 	/** A target whose dig has not started this long after it was chosen is given up. */
 	private const val START_TIMEOUT_TICKS = 60L
 	/** Ticks the settled aim may miss the block before it is given up. */

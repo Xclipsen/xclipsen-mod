@@ -104,6 +104,10 @@ internal object AutomationInput {
 	}
 
 	fun deactivate() {
+		// A click queued this tick already sits in the real key's click count: once inactive, vanilla would consume it
+		// next tick without the guard (e.g. right after a failsafe stop), so it goes with the bot.
+		if (pendingUseClicks > 0) drain(Minecraft.getInstance().options.keyUse)
+		if (pendingAttackClicks > 0) drain(Minecraft.getInstance().options.keyAttack)
 		pendingUseClicks = 0
 		pendingUseGuard = null
 		pendingAttackClicks = 0
