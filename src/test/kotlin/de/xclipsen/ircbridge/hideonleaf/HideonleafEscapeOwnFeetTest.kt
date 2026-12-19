@@ -34,9 +34,13 @@ class HideonleafEscapeOwnFeetTest {
 	fun `a diagonal neighbour of the shulker cell is no escape landing`() {
 		val diagonal = doubleArrayOf(OX - 0.5, FLOOR_Y + 1.0, OZ - 0.5)
 		for (band in HideonleafEscape.BANDS) {
-			// The exit out of a walled-in shell counts as landed from EXIT_MIN_DISTANCE on, so 1.41 is a landing for it.
+			// The exit out of a walled-in shell counts as landed from EXIT_MIN_DISTANCE on, so 1.41 is a landing for it;
+			// closer in the neighbouring cell it is none.
 			if (band.shellExit) {
-				assertTrue(hypot(diagonal[0] - SHULKER_X, diagonal[2] - SHULKER_Z) >= HideonleafEscape.EXIT_MIN_DISTANCE, band.name)
+				assertTrue(HideonleafEscape.qualifies(flat, diagonal, SHULKER_X, SHULKER_Y, SHULKER_Z, band, blocked), band.name)
+				val near = doubleArrayOf(OX - 0.05, FLOOR_Y + 1.0, OZ + 0.5)
+				assertTrue(hypot(near[0] - SHULKER_X, near[2] - SHULKER_Z) < HideonleafEscape.EXIT_MIN_DISTANCE)
+				assertFalse(HideonleafEscape.qualifies(flat, near, SHULKER_X, SHULKER_Y, SHULKER_Z, band, blocked), band.name)
 				continue
 			}
 			assertFalse(HideonleafEscape.qualifies(flat, diagonal, SHULKER_X, SHULKER_Y, SHULKER_Z, band, blocked), band.name)

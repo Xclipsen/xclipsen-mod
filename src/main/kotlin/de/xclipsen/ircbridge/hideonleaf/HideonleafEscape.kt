@@ -221,8 +221,7 @@ internal object HideonleafEscape {
 		search.resumeGrid(gridCache, started)
 		search.predictGrid(started + budget.gridNanos)
 		val walkDeadline = started + budget.walkNanos
-		// The exit is for feet in the shell's own column (on its closed top or sunk into it), never beside it.
-		val inShell = floor(feetX).toInt() == floor(shulkerX).toInt() && floor(feetZ).toInt() == floor(shulkerZ).toInt()
+		val inShell = inShellColumn(feetX, feetZ, shulkerX, shulkerZ)
 		// Band order; the walk band reuses the predicted grid and a small etherwarp scan and gets its own short budget
 		// extension, so a search whose wide bands used up the budget (a cold cache) still finds a close landing to walk from.
 		val steps: List<Pair<String, () -> HideonleafEscapeAim?>> = listOf(
@@ -263,6 +262,10 @@ internal object HideonleafEscape {
 			else ""
 		return HideonleafEscapeResult(aim, stats, budgetHit, micros)
 	}
+
+	/** Feet in the shell's own column (on its closed top or sunk into it): the only place an [EXIT] is cast from. */
+	private fun inShellColumn(feetX: Double, feetZ: Double, shulkerX: Double, shulkerZ: Double): Boolean =
+		floor(feetX).toInt() == floor(shulkerX).toInt() && floor(feetZ).toInt() == floor(shulkerZ).toInt()
 
 	/** Whether a predicted landing (feet position right after the teleport) qualifies in [band]. */
 	fun qualifies(
@@ -837,8 +840,10 @@ internal object HideonleafEscape {
 		allowEther: Boolean,
 		deadline: Long,
 	): HideonleafEscapeCheck? {
-		val cached = CachedCells(cells)
 		val band = aim.band
+		// A remembered exit only from the shell itself, like the search's (beside it, the normal bands search).
+		if (band.shellExit && !inShellColumn(feetX, feetZ, shulkerX, shulkerZ)) return null
+		val cached = CachedCells(cells)
 		// Walks per stand cell once per call (an exit's walk is a BFS; the nudges and their neighbours share cells).
 		val notes = Notes()
 		if (aim.kind == HideonleafStepKind.ETHER) {

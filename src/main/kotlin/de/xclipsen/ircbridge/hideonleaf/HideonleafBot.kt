@@ -379,9 +379,15 @@ object HideonleafBot {
 	/**
 	 * Spawn spots (see [HideonleafTargets.spotKey]) whose escape search from the shell found no teleport in this run (a
 	 * pit walled in, like [-596,112,-39]): the next visit walks off the shell right away ([fightFromHere]) instead of
-	 * searching again while the shulker shoots. Terrain does not change, so it is kept across lobbies.
+	 * searching again while the shulker shoots. Terrain does not change, so it is kept across lobbies. Never a spot in
+	 * [exitSpots].
 	 */
 	private val noEscapeSpots = HashSet<Long>()
+	/**
+	 * Spawn spots with an [HideonleafEscape.EXIT] clicked in this run: an escape exists there, so a failed or late exit
+	 * (the fight from the shell follows) does not make the next visit skip the search ([noEscapeSpots]).
+	 */
+	private val exitSpots = HashSet<Long>()
 	private var reengageShulkerId: UUID? = null
 	/** Shulker of the running fight (null once it is cleared): a beginFight for another one starts a new fight. */
 	private var fightTargetId: UUID? = null
@@ -1000,6 +1006,7 @@ object HideonleafBot {
 		lobbyRecoveries.clear()
 		fallLoops.clear()
 		noEscapeSpots.clear()
+		exitSpots.clear()
 		runStartMs = System.currentTimeMillis()
 		windingDown = false
 		resetLobbyState()
@@ -3771,12 +3778,25 @@ object HideonleafBot {
 		} else {
 			EtherwarpRays.NONE
 		}
+		val band = escapeAim?.band ?: HideonleafEscape.STRICT
+		// An exit's walk belongs to its own landing cell: found again when the click lands elsewhere than the aim.
+		val aimCell = escapeAim?.let { escapeLandingCell(it.landingX, it.landingY, it.landingZ) }
+		val walk = if (band.shellExit && aimCell != escapeLandingCell(landing[0], landing[1], landing[2])) {
+			HideonleafEscape.bandWalk(cells, landing, current.centerX, current.centerY, current.centerZ, band, escapeBlocked(current))
+		} else {
+			escapeAim?.walkPath
+		}
 		escapeClicked = HideonleafEscapeAim(
 			if (ether) HideonleafStepKind.ETHER else HideonleafStepKind.AOTV, Mth.wrapDegrees(player.yRot), player.xRot,
-			landing[0], landing[1], landing[2], target, escapeAim?.band ?: HideonleafEscape.STRICT, escapeAim?.walkPath,
+			landing[0], landing[1], landing[2], target, band, walk,
 		)
 		escapeClickedSpot = current.cell
 		escapeClickedSource = escapeAimSource
+		if (band.shellExit) {
+			val spot = HideonleafTargets.spotKey(current.cell)
+			exitSpots.add(spot)
+			noEscapeSpots.remove(spot)
+		}
 	}
 
 	/**
@@ -3796,14 +3816,18 @@ object HideonleafBot {
 			// The retry must not pick the failed search result again unchecked by a fresh search, nor its landing.
 			escapeSearchedAim = null
 			val landing = BlockPos.asLong(Mth.floor(clicked.landingX), Mth.floor(clicked.landingY + 1.0E-6), Mth.floor(clicked.landingZ))
-			val landings = failedEscapeLandings.getOrPut(spot) { ArrayDeque() }
-			landings.remove(landing)
-			landings.addLast(landing)
-			while (landings.size > MAX_FAILED_ESCAPE_LANDINGS) landings.removeFirst()
+			// An exit's corridor is the walled-in shell's only way out (for the exit and for the walk off the shell): a
+			// failed exit is retried there, not avoided; the retries are bounded and end in the fight from the shell.
+			val landings = if (clicked.band.shellExit) null else failedEscapeLandings.getOrPut(spot) { ArrayDeque() }
+			if (landings != null) {
+				landings.remove(landing)
+				landings.addLast(landing)
+				while (landings.size > MAX_FAILED_ESCAPE_LANDINGS) landings.removeFirst()
+			}
 			val result = HideonleafEscapeCache.fail(spot, clicked)
 			HideonleafDebug.log {
 				"ESCAPE cache ${result ?: "no entry to demote"} at ${HideonleafDebug.cell(spot)} (from $escapeClickedSource): $why; " +
-					"landing ${HideonleafDebug.cell(landing)} avoided at this spot (${landings.size} failed)"
+					"landing ${HideonleafDebug.cell(landing)} " + (if (landings != null) "avoided at this spot (${landings.size} failed)" else "kept (exit)")
 			}
 		}
 	}
@@ -3950,17 +3974,12 @@ object HideonleafBot {
 		var walk: LongArray? = null
 		if (distance < HideonleafEscape.MIN_LANDING_DISTANCE) {
 			val spot = HideonleafTargets.spotKey(current.cell)
-			// Only the terrain says "no escape" for the run: with a failed landing avoided (until the next lobby) the search
-			// may have come up empty because of it, like a failed exit out of a walled-in shell.
-			if (failedEscapeLandings[current.cell].isNullOrEmpty() && noEscapeSpots.add(spot)) {
+			if (spot !in exitSpots && noEscapeSpots.add(spot)) {
 				HideonleafDebug.log { "ESCAPE spot ${HideonleafDebug.cell(spot)} remembered: no escape teleport from its shell" }
 			}
 			val level = Minecraft.getInstance().level
 			walk = level?.let {
-				// A failed exit into the corridor must not wall off the walk through it (the shaft's only way out).
-				HideonleafEscape.shellWalk(
-					EtherwarpRays.levelCells(it), current.centerX, current.centerY, current.centerZ, escapeBlocked(current, withFailedLandings = false),
-				)
+				HideonleafEscape.shellWalk(EtherwarpRays.levelCells(it), current.centerX, current.centerY, current.centerZ, escapeBlocked(current))
 			}
 			if (walk == null) {
 				HideonleafDebug.log {
@@ -4010,7 +4029,8 @@ object HideonleafBot {
 		val band = escapeAim?.band ?: HideonleafEscape.STRICT
 		// An exit's check walks a BFS: the aim's own landing cell passed it in the search already, so not every tick.
 		val aimCell = escapeAim?.takeIf { band.shellExit }?.let { escapeLandingCell(it.landingX, it.landingY, it.landingZ) }
-		val ok = (aimCell != null && aimCell == escapeLandingCell(landing[0], landing[1], landing[2])) ||
+		val ok = (aimCell != null && aimCell == escapeLandingCell(landing[0], landing[1], landing[2]) &&
+			horizontalDistance(landing[0], landing[2], current) >= band.minDistance) ||
 			HideonleafEscape.qualifies(cells, landing, current.centerX, current.centerY, current.centerZ, band, escapeBlocked(current))
 		return if (ok) landing else null
 	}
@@ -4210,8 +4230,11 @@ object HideonleafBot {
 				"onGround=$standing water=$wet +${stateTicks}t, ${HideonleafDebug.d2(horizontalDistance(player.x, player.z, current))} from the shulker"
 		}
 		if (problem == null) {
+			// The walk of the click actually made (the same as the aim's, except for an exit that landed in another cell).
+			val clicked = escapeClicked
+			val walk = if (clicked != null) clicked.walkPath else escapeAim?.walkPath
 			rememberEscapeOutcome(true, "landed as predicted")
-			beginFight(player, "escape landed", escapeAim?.walkPath)
+			beginFight(player, "escape landed", walk)
 			return
 		}
 		recoverEscape(player, current, problem)
@@ -5819,16 +5842,13 @@ object HideonleafBot {
 	/**
 	 * Cells an escape of [current] must not land in: the shulkers' own cells, the landing cells (feet and head) of escapes
 	 * that failed at this spot ([failedEscapeLandings]) and, around every fight position whose rally failed at this spot
-	 * ([failedStands]), the feet and head cells of its column and the eight around it. A walk passes failed landings
-	 * ([withFailedLandings] false): a teleport that failed there leaves the cell walkable.
+	 * ([failedStands]), the feet and head cells of its column and the eight around it.
 	 */
-	private fun escapeBlocked(current: Target, withFailedLandings: Boolean = true): LongOpenHashSet {
+	private fun escapeBlocked(current: Target): LongOpenHashSet {
 		val cells = shulkerCells()
-		if (withFailedLandings) {
-			failedEscapeLandings[current.cell]?.forEach { landing ->
-				cells.add(landing)
-				cells.add(BlockPos.offset(landing, 0, 1, 0))
-			}
+		failedEscapeLandings[current.cell]?.forEach { landing ->
+			cells.add(landing)
+			cells.add(BlockPos.offset(landing, 0, 1, 0))
 		}
 		val stands = failedStands[current.cell] ?: return cells
 		for (stand in stands) {
