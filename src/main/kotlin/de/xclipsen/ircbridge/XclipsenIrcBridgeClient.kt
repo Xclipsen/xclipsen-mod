@@ -1409,7 +1409,7 @@ class XclipsenIrcBridgeClient : ClientModInitializer {
 		EtherwarpWaypointAssist.onWorldChange()
 		WaypointFeature.onWorldChange()
 		WaypointMapTerrain.reset()
-		ProfilesFeature.resetRuntimeState(disconnect = playDisconnect)
+		ProfilesFeature.resetRuntimeState()
 		PickaxeAbilityCooldownFeature.onWorldChange()
 		PickobulusHelperFeature.onWorldChange()
 		MiningSpreadFeature.onWorldChange()

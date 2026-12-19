@@ -185,7 +185,6 @@ object MacroLauncher {
 		if (setup.loadoutSlot == 0 || !LocationTracker.isOnHypixelSkyBlock) return launch(client, macro)
 		LOGGER.info("Macro Launcher: equipping loadout {} before starting {}", setup.loadoutSlot, macro.id)
 		preparing = macro
-		// The callback may run right away, when this mod equipped that loadout last.
 		ProfilesFeature.equipLoadoutForMacro(setup.loadoutSlot) { error -> finishPreparing(macro, error) }
 		return true
 	}
