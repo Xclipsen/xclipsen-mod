@@ -16,7 +16,8 @@ import kotlin.test.assertTrue
  * Galatea 2026-12-08 (shells at -532 121 41, -693 119 85, -629 116 -39): the escape landed on a diagonal neighbour of the
  * shulker cell (1.41 away) as predicted, the bot took that for "landed at the shell" (it needs 1.5), and every retry
  * aimed at its own feet: "There are blocks in the way!", no teleport, hit at the shell. No band may land closer than
- * the landed check accepts, and no escape may land in the feet's own column.
+ * the landed check accepts (from 1.5, or from [HideonleafEscape.EXIT_MIN_DISTANCE] for an exit out of a walled-in
+ * shell), and no escape may land in the feet's own column.
  */
 class HideonleafEscapeOwnFeetTest {
 	private val air = WarpBlockInfo(WarpBlocks.AIR, TransmissionFlags.PASSABLE, DoubleArray(0))
@@ -33,6 +34,15 @@ class HideonleafEscapeOwnFeetTest {
 	fun `a diagonal neighbour of the shulker cell is no escape landing`() {
 		val diagonal = doubleArrayOf(OX - 0.5, FLOOR_Y + 1.0, OZ - 0.5)
 		for (band in HideonleafEscape.BANDS) {
+			// The exit out of a walled-in shell counts as landed from EXIT_MIN_DISTANCE on, so 1.41 is a landing for it;
+			// closer in the neighbouring cell it is none.
+			if (band.shellExit) {
+				assertTrue(HideonleafEscape.qualifies(flat, diagonal, SHULKER_X, SHULKER_Y, SHULKER_Z, band, blocked), band.name)
+				val near = doubleArrayOf(OX - 0.05, FLOOR_Y + 1.0, OZ + 0.5)
+				assertTrue(hypot(near[0] - SHULKER_X, near[2] - SHULKER_Z) < HideonleafEscape.EXIT_MIN_DISTANCE)
+				assertFalse(HideonleafEscape.qualifies(flat, near, SHULKER_X, SHULKER_Y, SHULKER_Z, band, blocked), band.name)
+				continue
+			}
 			assertFalse(HideonleafEscape.qualifies(flat, diagonal, SHULKER_X, SHULKER_Y, SHULKER_Z, band, blocked), band.name)
 		}
 	}
