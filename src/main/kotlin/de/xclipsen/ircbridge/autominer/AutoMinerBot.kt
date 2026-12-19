@@ -1315,7 +1315,7 @@ object AutoMinerBot {
 	private fun tryStep(client: Minecraft, player: LocalPlayer, tick: Long): Boolean {
 		val current = target ?: return false
 		val level = client.level ?: return false
-		if (digStartTick < 0 || holdUntilTick >= 0 || current.visibility < STEP_MIN_VISIBLE) return false
+		if (digStartTick < 0 || holdUntilTick >= 0 || current.visibility < BODY_MOVE_MIN_VISIBLE) return false
 		if (!player.onGround() || player.isInWater || player.isInLava || player.isPassenger || player.isFallFlying) return false
 		val friction = level.getBlockState(player.blockPosBelowThatAffectsMyMovement).block.friction.toDouble()
 		val slippery = friction > WalkFollower.NORMAL_FRICTION + 0.01
@@ -1393,10 +1393,13 @@ object AutoMinerBot {
 		sneakTapNext = -1L
 	}
 
-	/** A dig runs, and from the crouched eye both the unmoved crosshair and the aim point still reach the target. */
+	/**
+	 * A dig runs on a block that shows at least half its face, and from the crouched eye both the unmoved crosshair and
+	 * the aim point still reach it.
+	 */
 	private fun sneakTapSafe(client: Minecraft, player: LocalPlayer): Boolean {
 		val current = target ?: return false
-		if (digStartTick < 0 || holdUntilTick >= 0) return false
+		if (digStartTick < 0 || holdUntilTick >= 0 || current.visibility < BODY_MOVE_MIN_VISIBLE) return false
 		val eye = player.eyePosition.subtract(0.0, crouchDrop(player), 0.0)
 		val point = lookPoint ?: current.aim
 		return lookHits(client, player, eye, current.pos) && pointHits(client, player, eye, current.pos, point)
@@ -2325,8 +2328,8 @@ object AutoMinerBot {
 	private const val STEP_SLIPPERY_COAST_TICKS = 45L
 	/** After a step's coast the camera settles on the aim this many ticks before a lean may move it again. */
 	private const val STEP_SETTLE_TICKS = 10L
-	/** A step only while the dug block shows at least this share from the eye: a sliver hides from a moved eye. */
-	private const val STEP_MIN_VISIBLE = 0.5
+	/** A step or sneak tap only while the dug block shows at least this share from the eye: a sliver hides from a moved eye. */
+	private const val BODY_MOVE_MIN_VISIBLE = 0.5
 	/** Height (blocks above the feet) of the line a step checks for other players. */
 	private const val STEP_BODY_HEIGHT = 0.9
 	/** Shares of a step's predicted travel at which the aim point must stay in sight. */
