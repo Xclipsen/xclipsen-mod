@@ -495,6 +495,19 @@ internal object HideonleafEscape {
 		}
 	}
 
+	enum class ShellExit { CLEAR, WALK, JUMP }
+
+	/**
+	 * A correction can put the player back in the shaft after the walk passed its first corner. Aim for
+	 * the exit again until the feet leave the shell column. The route starts on the closed top, so feet
+	 * grounded a block below its first step need a jump even though the planned walk is level.
+	 */
+	fun shellExit(shell: Long, feet: Long, first: Long, grounded: Boolean): ShellExit = when {
+		BlockPos.getX(feet) != BlockPos.getX(shell) || BlockPos.getZ(feet) != BlockPos.getZ(shell) -> ShellExit.CLEAR
+		grounded && feet == shell && BlockPos.getY(first) == BlockPos.getY(feet) + 1 -> ShellExit.JUMP
+		else -> ShellExit.WALK
+	}
+
 	/**
 	 * The walk off the open shell when no escape teleport exists from it (live 18:37 and 18:38 at the pit
 	 * [-596,112,-39]: the shell sits at the bottom of a 1×1 shaft walled by mushroom blocks whose only opening is a

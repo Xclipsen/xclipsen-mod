@@ -260,6 +260,59 @@ class HideonleafRouteSearchTest {
 	}
 
 	@Test
+	fun `a deep drop with a walkable far rim loses to a wider way down`() {
+		// At Tangleburg the route ran over the one-cell hole at [-605,128,21] instead of dropping
+		// three blocks through it. Here the floor opens out to the south, so enter from there.
+		val cells = WarpCells { x, y, z ->
+			val lower = x == 1 && z == 0 || z > 0
+			if (y <= (if (lower) 97 else 100)) stone else air
+		}
+		val goal = HideonleafGoal(HideonleafGoal.Kind.NEAR, 1, 98, 0, 0.1)
+		val request = request(goal, allowEther = false, allowAotv = false)
+		val plan = HideonleafPathPlanner.plan(request, cells)
+		assertTrue(plan.complete, plan.note)
+		assertSafe(plan, cells, request)
+		assertEquals(BlockPos.asLong(0, 98, 1), plan.steps.first().to)
+	}
+
+	@Test
+	fun `a lone drop stays available and a one-block step down costs the same with a rim`() {
+		fun descent(depth: Int, narrow: Boolean): Double {
+			val goal = HideonleafGoal(HideonleafGoal.Kind.NEAR, 1, 101 - depth, 0, 0.1)
+			val request = request(goal, allowEther = false, allowAotv = false)
+			val cells = WarpCells { x, y, _ ->
+				val lower = x == 1 || x > 1 && !narrow
+				if (y <= (if (lower) 100 - depth else 100)) stone else air
+			}
+			val plan = HideonleafPathPlanner.plan(request, cells)
+			assertTrue(plan.complete, plan.note)
+			assertSafe(plan, cells, request)
+			assertEquals(1, plan.steps.size)
+			return plan.ticks
+		}
+		assertTrue(descent(3, narrow = true) > descent(3, narrow = false))
+		assertEquals(descent(1, narrow = true), descent(1, narrow = false))
+	}
+
+	@Test
+	fun `a diagonal drop accounts for the rim beside its far corner`() {
+		val goal = HideonleafGoal(HideonleafGoal.Kind.NEAR, 1, 98, 1, 0.1)
+		val request = request(goal, allowEther = false, allowAotv = false)
+		fun steps(rim: Boolean): Int {
+			val cells = WarpCells { x, y, z ->
+				val high = x <= 0 || z <= 0 || rim && x == 2 && z == 1
+				if (y <= (if (high) 100 else 97)) stone else air
+			}
+			val plan = HideonleafPathPlanner.plan(request, cells)
+			assertTrue(plan.complete, plan.note)
+			assertSafe(plan, cells, request)
+			return plan.steps.size
+		}
+		assertEquals(1, steps(rim = false))
+		assertTrue(steps(rim = true) > 1)
+	}
+
+	@Test
 	fun `a diagonal walk never cuts a corner over a drop`() {
 		// On flat ground the walk to (3, 3) sets off along the diagonal; with a hole at (1, 0) that first step would cut
 		// the hole's corner, and the run drifts into a corner it cuts, so the walk goes around it.
