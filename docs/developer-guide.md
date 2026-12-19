@@ -28,6 +28,8 @@ Create a new module only when its purpose is clearly distinct. Before writing a 
 | X-ray box (fill, wireframe or both) and tracer around an entity or block | `SafariEspRenderer.renderBoxes` / `renderBox` with `EspBoxStyle` (Safari ESPs, Visitor Helper, Sven 5 Solver) |
 | A macro (a bot that plays for the player) the B launcher can start and stop | one `LauncherMacro` in `MacroLauncher.macros`: `isRunning`, a cheap `blocker` (why it cannot start now), `start` (runs after the launcher closed), `stop` |
 | A vanilla key mapping (Options, Controls) | `KeyMappingHelper.registerKeyMapping` with `XclipsenKeys.CATEGORY`; never register the category again (vanilla throws) |
+| A macro's variation (0..1): a weighted pick among near-best options | `automation/NearBestChoice` (Hideonleaf through `HideonleafVariation`, `AutoMinerScoring.pickIndex`); variation 0 takes the best without drawing |
+| Which ore block in reach to mine (reach, open face, Breaking Power, expected Mining Spread, visibility, break time) | `MiningScene` (pure parts in `MiningSearchCore`) with a `MiningValueModel` for the goal: the Next Block Advisor's `NextBlockValue`, the Auto Miner's modes in `AutoMinerScoring`; a macro calls `AutoMinerTargeting.pick` / `pickobulusAim` |
 | A debug trace read on the backend instead of `latest.log` | one `debug/DebugUploadChannel` per feature (route `/api/<feature>/debug`, capture gate; queue, retries and chat redaction are shared), wired into tick, disconnect, account change and client stop like `HideonleafDebugUpload` and `MiningDiagnostics`; the backend route must exist first |
 
 Examples in the code: Pickobulus Helper is a toggle inside Pickaxe Cooldown. Duplico ESP and Hideyho ESP share one

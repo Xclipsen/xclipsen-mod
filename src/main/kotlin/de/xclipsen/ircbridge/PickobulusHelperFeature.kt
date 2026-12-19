@@ -5,6 +5,7 @@ import net.minecraft.client.Minecraft
 import net.minecraft.client.renderer.rendertype.RenderTypes
 import net.minecraft.core.BlockPos
 import net.minecraft.core.component.DataComponents
+import net.minecraft.world.entity.player.Player
 import net.minecraft.world.level.ClipContext
 import net.minecraft.world.level.block.Blocks
 import net.minecraft.world.level.block.state.BlockState
@@ -71,7 +72,7 @@ object PickobulusHelperFeature {
 			return
 		}
 
-		val start = player.eyePosition.add(0.0, RAYCAST_HEIGHT_OFFSET, 0.0)
+		val start = throwStart(player)
 		val hit = world.clip(
 			ClipContext(start, start.add(player.lookAngle.scale(REACH)), ClipContext.Block.COLLIDER, ClipContext.Fluid.NONE, player),
 		)
@@ -141,8 +142,8 @@ object PickobulusHelperFeature {
 	private fun captureThrow(client: Minecraft) {
 		val world = client.level ?: return
 		val player = client.player ?: return
-		if (!hasPickobulus(player.mainHandItem) || !isPickobulusReady()) return
-		val start = player.eyePosition.add(0.0, RAYCAST_HEIGHT_OFFSET, 0.0)
+		if (!isReadyInHand(player)) return
+		val start = throwStart(player)
 		val hit = world.clip(
 			ClipContext(start, start.add(player.lookAngle.scale(REACH)), ClipContext.Block.COLLIDER, ClipContext.Fluid.NONE, player),
 		)
@@ -174,7 +175,17 @@ object PickobulusHelperFeature {
 			"segments=${outlineColors.size}, state=$lastReason, ${PickobulusLearning.statusLine()}, packets=none"
 	}
 
-	private fun calculate(stateAt: (BlockPos) -> BlockState, origin: BlockPos, into: MutableSet<BlockPos>) {
+	/** Where the Pickobulus throw starts: the crosshair ray from a little above the eye, up to [THROW_REACH] blocks. */
+	internal fun throwStart(player: Player): Vec3 = player.eyePosition.add(0.0, RAYCAST_HEIGHT_OFFSET, 0.0)
+
+	/** Whether [player] holds a Pickobulus tool with the ability ready. */
+	internal fun isReadyInHand(player: Player): Boolean = hasPickobulus(player.mainHandItem) && isPickobulusReady()
+
+	/**
+	 * The fixed prediction of a Pickobulus thrown at [origin]: every SkyBlock ore offset -3 to +2 from it on each axis
+	 * with a face touching air.
+	 */
+	internal fun calculate(stateAt: (BlockPos) -> BlockState, origin: BlockPos, into: MutableSet<BlockPos>) {
 		into.clear()
 		val states = Array(CUBE_SIZE) { x ->
 			Array(CUBE_SIZE) { y ->
@@ -202,15 +213,24 @@ object PickobulusHelperFeature {
 	 */
 	private fun applyLearning(stateAt: (BlockPos) -> BlockState, origin: BlockPos) {
 		learnedChances.clear()
-		if (!PickobulusLearning.isReady()) return
+		if (!learnedChances(stateAt, origin, predictedBlocks, LEARNED_MIN_CHANCE, learnedChances)) learnedChances.clear()
+	}
+
+	/**
+	 * Learned chance of every SkyBlock ore around [origin] (at least [minChance]) to break when Pickobulus hits it, into
+	 * [into]; [predicted] is the fixed prediction ([calculate]). False while [PickobulusLearning] has too few uses.
+	 */
+	internal fun learnedChances(stateAt: (BlockPos) -> BlockState, origin: BlockPos, predicted: Set<BlockPos>, minChance: Double, into: MutableMap<BlockPos, Double>): Boolean {
+		if (!PickobulusLearning.isReady()) return false
 		for (dx in -LEARNED_RADIUS..LEARNED_RADIUS) for (dy in -LEARNED_RADIUS..LEARNED_RADIUS) for (dz in -LEARNED_RADIUS..LEARNED_RADIUS) {
 			val pos = origin.offset(dx, dy, dz)
 			val state = stateAt(pos)
 			if (HypixelOres.family(state) == null) continue
 			val exposed = FACE_OFFSETS.any { (fx, fy, fz) -> stateAt(pos.offset(fx, fy, fz)).let { it.isAir || it.`is`(Blocks.BEDROCK) } }
-			val chance = PickobulusLearning.chance(origin, pos, state, pos in predictedBlocks, exposed) ?: return learnedChances.clear()
-			if (chance >= LEARNED_MIN_CHANCE) learnedChances[pos.immutable()] = chance
+			val chance = PickobulusLearning.chance(origin, pos, state, pos in predicted, exposed) ?: return false
+			if (chance >= minChance) into[pos.immutable()] = chance
 		}
+		return true
 	}
 
 	/** Merges the outlines of neighbouring blocks with the same colour: interior edges of flat surfaces are skipped. */
@@ -320,6 +340,7 @@ object PickobulusHelperFeature {
 	private const val CUBE_SIZE = 8
 	private const val CUBE_RADIUS = 4
 	private const val REACH = 20.0
+	internal const val THROW_REACH = REACH
 	private const val RAYCAST_HEIGHT_OFFSET = 0.53625
 	private const val LINE_WIDTH = 2.0
 	private const val USE_TARGET_MAX_AGE_TICKS = 10L

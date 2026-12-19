@@ -1,10 +1,8 @@
 package de.xclipsen.ircbridge.hideonleaf
 
+import de.xclipsen.ircbridge.automation.NearBestChoice
 import it.unimi.dsi.fastutil.HashCommon
 import java.util.Random
-import kotlin.math.abs
-import kotlin.math.exp
-import kotlin.math.max
 
 /**
  * How far the Hideonleaf macro strays from its best choices ([HideonleafMacroOptions.variation], 0..1): a weighted pick
@@ -19,51 +17,18 @@ internal object HideonleafVariation {
 	/** The macro's variation clamped to 0..1 (NaN counts as 0); read on the client thread whenever a choice is made. */
 	fun current(): Double = clamp(HideonleafMacroOptions.variation.toDouble())
 
-	fun clamp(variation: Double): Double = if (variation.isNaN()) 0.0 else variation.coerceIn(0.0, 1.0)
+	fun clamp(variation: Double): Double = NearBestChoice.clamp(variation)
 
-	// ── Weighted pick among near-best options ─────────────────────────
+	// ── Weighted pick among near-best options ([NearBestChoice], shared with the Auto Miner) ──
 
 	/** Index of the lowest finite score (the first one on ties), or -1 when there is none. */
-	fun bestIndex(scores: DoubleArray): Int {
-		var best = -1
-		for (i in scores.indices) {
-			val score = scores[i]
-			if (score.isFinite() && (best < 0 || score < scores[best])) best = i
-		}
-		return best
-	}
+	fun bestIndex(scores: DoubleArray): Int = NearBestChoice.bestIndex(scores)
 
 	/** Largest gap above [bestScore] a varied pick accepts: [MAX_GAP_SHARE] of it at variation 1, half that at 0.5. */
-	fun maxGap(variation: Double, bestScore: Double): Double = clamp(variation) * MAX_GAP_SHARE * scale(bestScore)
+	fun maxGap(variation: Double, bestScore: Double): Double = NearBestChoice.maxGap(variation, NearBestChoice.relativeScale(bestScore))
 
-	/**
-	 * Index of a weighted random choice among [scores] (lower is better; NaN and infinite entries are never chosen).
-	 * Variation 0 returns [bestIndex] without drawing. Otherwise every entry at most [maxGap] above the best may be
-	 * drawn, weighted exp(-gap / T) with T = variation · [TEMPERATURE_SHARE] · best: at 0.5 an entry 10 % worse than the
-	 * best has 0.29 of its weight, one 20 % worse 0.08. One draw per call; -1 when no entry is finite.
-	 */
-	fun pickNearBest(scores: DoubleArray, variation: Double, random: Random): Int {
-		val best = bestIndex(scores)
-		val level = clamp(variation)
-		if (best < 0 || level <= 0.0) return best
-		val bestScore = scores[best]
-		val margin = maxGap(level, bestScore)
-		val temperature = level * TEMPERATURE_SHARE * scale(bestScore)
-		var total = 0.0
-		for (score in scores) {
-			if (score.isFinite() && score - bestScore <= margin) total += exp(-(score - bestScore) / temperature)
-		}
-		var rest = random.nextDouble() * total
-		for (i in scores.indices) {
-			val score = scores[i]
-			if (!score.isFinite() || score - bestScore > margin) continue
-			rest -= exp(-(score - bestScore) / temperature)
-			if (rest < 0.0) return i
-		}
-		return best
-	}
-
-	private fun scale(bestScore: Double): Double = max(abs(bestScore), MIN_SCALE)
+	/** A weighted random choice among near-best [scores], lower is better (see [NearBestChoice.pickNearBest]). */
+	fun pickNearBest(scores: DoubleArray, variation: Double, random: Random): Int = NearBestChoice.pickNearBest(scores, variation, random)
 
 	// ── Route noise of the planner ────────────────────────────────────
 
@@ -106,11 +71,9 @@ internal object HideonleafVariation {
 	}
 
 	/** A pick may accept up to this share above the best score at variation 1 (25 % at the default 0.5). */
-	const val MAX_GAP_SHARE = 0.5
+	const val MAX_GAP_SHARE = NearBestChoice.MAX_GAP_SHARE
 	/** Softmax temperature per unit of variation, as a share of the best score. */
-	const val TEMPERATURE_SHARE = 0.16
-	/** Smallest score the relative margin and temperature are taken of (a best score near 0 leaves no room to vary). */
-	private const val MIN_SCALE = 1.0
+	const val TEMPERATURE_SHARE = NearBestChoice.TEMPERATURE_SHARE
 	/** Route noise share the planner always adds, and the extra share at variation 1 (0.20 in total at 0.5). */
 	const val BASE_ROUTE_NOISE = 0.08
 	const val VARIATION_ROUTE_NOISE = 0.24
