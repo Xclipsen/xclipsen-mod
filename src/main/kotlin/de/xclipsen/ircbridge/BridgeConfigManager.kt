@@ -485,6 +485,7 @@ class BridgeConfigManager(
 		value.profilesPreventLoadoutReopen = normalizedBoolean(value.profilesPreventLoadoutReopen)
 		value.profilesHudEnabled = normalizedBoolean(value.profilesHudEnabled)
 		ProfilesFeature.normalizeConfig(value)
+		normalizeMacroStartSetup(value)
 		value.shizoPackCompatibilityModuleEnabled = normalizedBoolean(value.shizoPackCompatibilityModuleEnabled)
 		value.customCrosshairPattern = CustomCrosshairFeature.normalizePattern(value.customCrosshairPattern)
 		value.silentDisconnectLastStatus = normalizeSilentDisconnectStatus(value.silentDisconnectLastStatus)
