@@ -1,5 +1,6 @@
 package de.xclipsen.ircbridge.automation
 
+import de.xclipsen.ircbridge.mixin.LocalPlayerRotationAccessor
 import net.minecraft.client.player.LocalPlayer
 import net.minecraft.util.Mth
 import kotlin.math.PI
@@ -370,8 +371,24 @@ internal object HumanRotation {
 		return distanceToTarget() < LOOSE_SETTLED_ANGLE && speed < LOOSE_SETTLED_SPEED * speedFactor
 	}
 
-	/** Gate for teleport clicks: a precise aim whose settle is over and whose camera sits exactly on the target. */
-	fun isSettledPrecise(player: LocalPlayer): Boolean = slack == 0.0f && isSettled(player)
+	/**
+	 * Gate for teleport clicks: a precise aim whose settle is over, whose camera sits exactly on the target and whose
+	 * rotation the server already has ([rotationSent]).
+	 */
+	fun isSettledPrecise(player: LocalPlayer): Boolean = slack == 0.0f && isSettled(player) && rotationSent(player)
+
+	/**
+	 * The last movement packet ([LocalPlayer.sendPosition]) carried the current camera. A click on a block (an AOTV click
+	 * looking at the ground) carries no rotation, so the server aims it with the last one it got. Below 20 fps [onTick]
+	 * steps the camera after this tick's packet, and the click then waits a tick for the next one (sim at 4 fps: an exit
+	 * aim turned from pitch 50 to 34 the tick before its click, and the server cast the teleport at 50). A passenger
+	 * sends its rotation every tick without recording it ([LocalPlayer.sendChanges]): no wait there.
+	 */
+	fun rotationSent(player: LocalPlayer): Boolean {
+		if (player.isPassenger) return true
+		val sent = player as LocalPlayerRotationAccessor
+		return sent.xclipsenSentYRot() == player.yRot && sent.xclipsenSentXRot() == player.xRot
+	}
 
 	/** A precise aim is active (its move may still be running). */
 	val isPrecise: Boolean
