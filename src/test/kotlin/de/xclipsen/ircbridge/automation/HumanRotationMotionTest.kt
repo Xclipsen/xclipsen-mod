@@ -87,6 +87,47 @@ class HumanRotationMotionTest {
 		assertTrue(maxSpeed <= 900.0 + 1.0E-6, "peak speed $maxSpeed deg/s")
 	}
 
+	/** The clock time (ns) of the slowest or the fastest session tempo within an hour. */
+	private fun tempoExtreme(fastest: Boolean): Long {
+		var best = 1_000_000_000L
+		var bestTempo = HumanRotation.tempo(best)
+		for (second in 2..3600) {
+			val t = 1_000_000_000L * second
+			val tempo = HumanRotation.tempo(t)
+			if (if (fastest) tempo > bestTempo else tempo < bestTempo) {
+				best = t
+				bestTempo = tempo
+			}
+		}
+		return best
+	}
+
+	@Test
+	fun `precise and timed turns land exactly at the slowest and the fastest session tempo`() {
+		val took = DoubleArray(2)
+		for ((i, fastest) in listOf(false, true).withIndex()) {
+			reset()
+			now = tempoExtreme(fastest)
+			val tempo = HumanRotation.tempo(now)
+			aim(90.0f, 20.0f, overshoot = false)
+			val start = elapsed
+			run(2.0) { settled() }
+			assertTrue(settled(), "settled at tempo $tempo")
+			assertEquals(90.0f, yaw)
+			assertEquals(20.0f, pitch)
+			took[i] = elapsed - start
+			// A timed snappy correction, as the etherwarp assist's after a missed click check.
+			HumanRotation.aim(yaw, pitch, 93.0f, 19.0f, now, durationMs = 25..40, overshoot = false, snappy = true)
+			run(1.0) { settled() }
+			assertTrue(settled(), "the correction settled at tempo $tempo")
+			assertEquals(93.0f, yaw)
+			assertEquals(19.0f, pitch)
+		}
+		assertTrue(took[0] > took[1], "the slow tempo turns slower (${took[0]} s against ${took[1]} s)")
+		assertTrue(took[0] < took[1] * 1.3, "but only by a few percent (${took[0]} s against ${took[1]} s)")
+		assertTrue(took[0] in 0.25..0.7, "a 92° turn at the slowest tempo took ${took[0]} s")
+	}
+
 	@Test
 	fun `a small correction is quick`() {
 		aim(5.0f, -2.0f)
