@@ -1025,7 +1025,7 @@ object AutoMinerBot {
 	 */
 	private fun startQuirk(client: Minecraft, player: LocalPlayer, pick: AutoMinerTargeting.TargetPick, tick: Long): Boolean {
 		if (quirks.glanceDue(tick)) {
-			if (glance(client, player, tick)) return true
+			if (glance(client, player, pick.pos, tick)) return true
 			quirks.postponeGlance(tick)
 		}
 		val eye = player.eyePosition
@@ -1039,8 +1039,11 @@ object AutoMinerBot {
 		return true
 	}
 
-	/** A glance of 10 to 25 degrees, mostly sideways or up, at a direction without a block in reach; false if none. */
-	private fun glance(client: Minecraft, player: LocalPlayer, tick: Long): Boolean {
+	/**
+	 * A glance of 10 to 25 degrees, mostly sideways or up, at a direction without a block in reach whose turn does not
+	 * sweep over the next block [next] (the held left click would start its dig on the way); false if none.
+	 */
+	private fun glance(client: Minecraft, player: LocalPlayer, next: BlockPos, tick: Long): Boolean {
 		val level = client.level ?: return false
 		val eye = player.eyePosition
 		val reach = player.blockInteractionRange() + GLANCE_REACH_MARGIN
@@ -1051,6 +1054,7 @@ object AutoMinerBot {
 			val end = eye.add(Vec3.directionFromRotation(pitch, yaw).scale(reach))
 			val hit = level.clip(ClipContext(eye, end, ClipContext.Block.OUTLINE, ClipContext.Fluid.NONE, player))
 			if (hit.type != HitResult.Type.MISS) return@repeat
+			if (sweepsOver(client, player, yaw, pitch, next)) return@repeat
 			val ticks = quirks.glanceTicks()
 			HumanRotation.setTarget(player, yaw, pitch, slack = GLANCE_SLACK, overshoot = false, fresh = true)
 			holdUntilTick = tick + ticks
@@ -1060,6 +1064,22 @@ object AutoMinerBot {
 				"GLANCE ${ticks}t turn=${AutomationDebug.d2(glanceTurn[0])}/${AutomationDebug.d2(glanceTurn[1])}deg before the next block"
 			}
 			return true
+		}
+		return false
+	}
+
+	/** The turn from the camera's look to ([yaw], [pitch]) passes the crosshair over [pos] within reach (sampled rays). */
+	private fun sweepsOver(client: Minecraft, player: LocalPlayer, yaw: Float, pitch: Float, pos: BlockPos): Boolean {
+		val level = client.level ?: return false
+		val eye = player.eyePosition
+		val reach = player.blockInteractionRange()
+		val yawTurn = Mth.wrapDegrees(yaw - player.yRot)
+		val pitchTurn = pitch - player.xRot
+		for (sample in 1 until GLANCE_SWEEP_SAMPLES) {
+			val share = sample.toFloat() / GLANCE_SWEEP_SAMPLES
+			val direction = Vec3.directionFromRotation(player.xRot + pitchTurn * share, player.yRot + yawTurn * share)
+			val hit = level.clip(ClipContext(eye, eye.add(direction.scale(reach)), ClipContext.Block.OUTLINE, ClipContext.Fluid.NONE, player))
+			if (hit.type == HitResult.Type.BLOCK && hit.blockPos == pos) return true
 		}
 		return false
 	}
@@ -1139,6 +1159,8 @@ object AutoMinerBot {
 	private fun leanTowardsNext(player: LocalPlayer, current: AutoMinerTargeting.TargetPick) {
 		val upcoming = next ?: return
 		if (state != State.MINING || digStartTick < 0 || leanFor == upcoming.pos || target !== current) return
+		// The bot's own step moves the eye: followTarget keeps the camera on the aim, a lean waits for the next block.
+		if (HotbarSwapGuard.currentTick() <= stepMoveUntil) return
 		leanFor = upcoming.pos
 		val eye = player.eyePosition
 		val center = Vec3.atCenterOf(current.pos)
@@ -1285,8 +1307,9 @@ object AutoMinerBot {
 		if (!player.onGround() || player.isInWater || player.isInLava || player.isPassenger || player.isFallFlying) return false
 		val friction = level.getBlockState(player.blockPosBelowThatAffectsMyMovement).block.friction.toDouble()
 		val slippery = friction > WalkFollower.NORMAL_FRICTION + 0.01
-		val ticks = bodyMoves.stepTicks(slippery)
-		val distance = AutoMinerBodyMoves.stepDistance(ticks, player.getAttributeValue(Attributes.MOVEMENT_SPEED), friction)
+		val speed = player.getAttributeValue(Attributes.MOVEMENT_SPEED)
+		val ticks = bodyMoves.stepTicks(slippery, speed, friction)
+		val distance = AutoMinerBodyMoves.stepDistance(ticks, speed, friction)
 		val cells = EtherwarpRays.levelCells(level)
 		val feetCell = HideonleafRays.feetCell(cells, player.x, player.y, player.z)
 		if (!WalkCells.standable(cells, feetCell)) return false
@@ -1299,18 +1322,29 @@ object AutoMinerBot {
 		val point = lookPoint ?: current.aim
 		val eye = player.eyePosition
 		val vector = DoubleArray(2)
-		for (key in bodyMoves.stepOrder(player.x - stepAnchorX, player.z - stepAnchorZ, player.yRot, distance)) {
+		val keys = bodyMoves.stepOrder(player.x - stepAnchorX, player.z - stepAnchorZ, player.yRot, distance)
+		val rejected = StringBuilder()
+		for (key in keys) {
 			AutoMinerBodyMoves.stepVector(key, player.yRot, vector)
 			val dx = vector[0]
 			val dz = vector[1]
-			if (!AutoMinerBodyMoves.stepClear(cells, player.x, player.z, cellY, feet, dx, dz, distance)) continue
 			val reach = distance + AutoMinerBodyMoves.STEP_MARGIN
 			val body = player.y + STEP_BODY_HEIGHT
-			if (AutoMinerTargeting.playerInLine(client, Vec3(player.x, body, player.z), Vec3(player.x + dx * reach, body, player.z + dz * reach))) continue
-			if (!STEP_SIGHT_SAMPLES.all { share -> pointHits(client, player, eye.add(dx * distance * share, 0.0, dz * distance * share), current.pos, point) }) continue
-			startStep(key, ticks, tick, distance, slippery)
-			return true
+			val why = when {
+				// The camera follows the aim point as the eye moves: a step that swings it far would pull the crosshair off.
+				AutoMinerBodyMoves.aimTurn(eye.x, eye.z, eye.y, point.x, point.y, point.z, dx * distance, dz * distance) > AutoMinerBodyMoves.MAX_AIM_TURN -> "turn"
+				!AutoMinerBodyMoves.stepClear(cells, player.x, player.z, cellY, feet, dx, dz, distance) -> "ground"
+				AutoMinerTargeting.playerInLine(client, Vec3(player.x, body, player.z), Vec3(player.x + dx * reach, body, player.z + dz * reach)) -> "player"
+				!STEP_SIGHT_SAMPLES.all { share -> pointHits(client, player, eye.add(dx * distance * share, 0.0, dz * distance * share), current.pos, point) } -> "sight"
+				else -> null
+			}
+			if (why == null) {
+				startStep(key, ticks, tick, distance, slippery)
+				return true
+			}
+			rejected.append(' ').append(AutoMinerBodyMoves.keyName(key)).append('=').append(why)
 		}
+		AutoMinerDebug.log { "STEP none ${ticks}t ~${AutomationDebug.d2(distance)} blocks:${if (rejected.isEmpty()) " all keys too far from the spot" else rejected}" }
 		return false
 	}
 
@@ -2252,6 +2286,8 @@ object AutoMinerBot {
 	private const val GLANCE_MAX_PITCH = 80.0f
 	/** The camera drifts this much (degrees) while it glances away. */
 	private const val GLANCE_SLACK = 1.0f
+	/** Rays along a glance's turn checked for the next block. */
+	private const val GLANCE_SWEEP_SAMPLES = 8
 	/** Ticks the settled aim may miss the block before it is given up. */
 	private const val AIM_MISS_TICKS = 8
 	/** Ticks a block given up on stays excluded, and once given up again in the same run (5 minutes). */

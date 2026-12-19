@@ -54,10 +54,17 @@ internal class AutoMinerBodyMoves(private val random: Random = Random()) {
 	/** Whether a due move tries a step first (else a sneak tap first). */
 	fun prefersStep(): Boolean = random.nextDouble() < STEP_SHARE
 
-	/** Ticks a step holds its key: 0.1 to 0.3 s; on slippery ground (ice) only 1 or 2 ticks, the run glides on for blocks. */
-	fun stepTicks(slippery: Boolean): Int =
-		if (slippery) SLIPPERY_STEP_MIN_TICKS + random.nextInt(SLIPPERY_STEP_MAX_TICKS - SLIPPERY_STEP_MIN_TICKS + 1)
+	/**
+	 * Ticks a step holds its key: 0.1 to 0.3 s; on slippery ground (ice) only 1 or 2 ticks, the run glides on for blocks.
+	 * A fast player (Speed above 100, movement-speed attribute [speed]) taps shorter, down to one tick, so no step travels
+	 * farther than [MAX_STEP_DISTANCE] on ground of [friction] where a shorter tap stays below it.
+	 */
+	fun stepTicks(slippery: Boolean, speed: Double = VANILLA_SPEED, friction: Double = NORMAL_GROUND): Int {
+		var ticks = if (slippery) SLIPPERY_STEP_MIN_TICKS + random.nextInt(SLIPPERY_STEP_MAX_TICKS - SLIPPERY_STEP_MIN_TICKS + 1)
 		else STEP_MIN_TICKS + random.nextInt(STEP_MAX_TICKS - STEP_MIN_TICKS + 1)
+		while (ticks > 1 && stepDistance(ticks, speed, friction) > MAX_STEP_DISTANCE) ticks--
+		return ticks
+	}
 
 	/**
 	 * The step keys to try, best first, for a step of [distance] blocks with the camera at [yaw]: feet ([offsetX],
@@ -124,6 +131,16 @@ internal class AutoMinerBodyMoves(private val random: Random = Random()) {
 		/** No step ends farther (blocks) from where the steps began. */
 		const val MAX_DRIFT = 2.0
 
+		/** Longest step (blocks, coast included): a 6-tick tap of a vanilla-speed player. */
+		const val MAX_STEP_DISTANCE = 1.3
+
+		/** Most the direction to the aim point may turn (degrees) over a step: the camera's tracking keeps it on the face. */
+		const val MAX_AIM_TURN = 12.0
+
+		/** Movement-speed attribute of a player with Speed 100, and vanilla's ground friction. */
+		const val VANILLA_SPEED = 0.1
+		const val NORMAL_GROUND = 0.6
+
 		/** The line a step must find clear runs this far (blocks) past its predicted stop: the prediction is not exact. */
 		const val STEP_MARGIN = 0.4
 
@@ -176,6 +193,22 @@ internal class AutoMinerBodyMoves(private val random: Random = Random()) {
 				velocity *= keep
 			}
 			return travel + velocity * coast
+		}
+
+		/**
+		 * Degrees the direction from the eye ([eyeX], [eyeY], [eyeZ]) to the point ([pointX], [pointY], [pointZ]) turns
+		 * when the eye moves by ([moveX], 0, [moveZ]).
+		 */
+		fun aimTurn(eyeX: Double, eyeZ: Double, eyeY: Double, pointX: Double, pointY: Double, pointZ: Double, moveX: Double, moveZ: Double): Double {
+			val ax = pointX - eyeX
+			val ay = pointY - eyeY
+			val az = pointZ - eyeZ
+			val bx = ax - moveX
+			val bz = az - moveZ
+			val lengths = sqrt(ax * ax + ay * ay + az * az) * sqrt(bx * bx + ay * ay + bz * bz)
+			if (lengths < 1.0E-9) return 180.0
+			val cosine = ((ax * bx + ay * ay + az * bz) / lengths).coerceIn(-1.0, 1.0)
+			return Math.toDegrees(kotlin.math.acos(cosine))
 		}
 
 		/** Vanilla scales the movement input by this, and divides the ground acceleration by friction³ against this. */

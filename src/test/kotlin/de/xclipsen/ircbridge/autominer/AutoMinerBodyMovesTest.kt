@@ -52,6 +52,29 @@ class AutoMinerBodyMovesTest {
 	}
 
 	@Test
+	fun `a fast player taps shorter, so no step goes farther than a vanilla one`() {
+		val moves = AutoMinerBodyMoves(Random(9L))
+		val lengths = HashSet<Int>()
+		repeat(2000) {
+			// Speed 400 (attribute 0.4): two ticks would carry 1.7 blocks, one tick 0.86.
+			val ticks = moves.stepTicks(slippery = false, speed = 0.4, friction = 0.6)
+			lengths += ticks
+			assertTrue(AutoMinerBodyMoves.stepDistance(ticks, 0.4, 0.6) <= AutoMinerBodyMoves.MAX_STEP_DISTANCE)
+			// Speed 200: up to three ticks (1.3 blocks).
+			assertTrue(moves.stepTicks(slippery = false, speed = 0.2, friction = 0.6) in 2..3)
+		}
+		assertEquals(setOf(1), lengths)
+	}
+
+	@Test
+	fun `a step that swings the aim far is measured in degrees`() {
+		// Aim point 2.5 blocks ahead (+z): a 0.5-block step sideways turns it by about 11 degrees, one along the line by none.
+		assertEquals(11.3, AutoMinerBodyMoves.aimTurn(0.0, 0.0, 1.62, 0.0, 1.62, 2.5, 0.5, 0.0), 0.1)
+		assertEquals(0.0, AutoMinerBodyMoves.aimTurn(0.0, 0.0, 1.62, 0.0, 1.62, 2.5, 0.0, -0.8), 1.0E-6)
+		assertTrue(AutoMinerBodyMoves.aimTurn(0.0, 0.0, 1.62, 0.0, 1.62, 2.5, 0.86, 0.0) > AutoMinerBodyMoves.MAX_AIM_TURN)
+	}
+
+	@Test
 	fun `step keys move the player like vanilla's input rotation`() {
 		// Yaw 0 faces south (+z); left of that is east (+x).
 		assertVector(0.0, 1.0, AutoMinerBodyMoves.stepVector(AutoMinerBodyMoves.FORWARD, 0f))
