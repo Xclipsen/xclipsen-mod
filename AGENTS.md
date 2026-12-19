@@ -90,7 +90,7 @@ These rules apply to the entire repository.
 - If a module has no configurable options, it must not have an empty or purely informational settings panel; a click on its card only toggles it.
 - Constrain settings panels, popups, and overlays to the current screen size, keep them within the window, and make larger content scissored and scrollable. All controls must remain accessible even in small windows.
 - Sub-screens receive their parent explicitly and return consistently on Back, Close, or Escape. Purely local screens must not trigger unintended server packets or server-side container actions.
-- Every mod screen except HUD rendering builds on `XclipsenNebulaSubScreen`: shared chrome, `Category › Module` breadcrumb, back arrow, and footer action bar. Back, Done, and Escape return to the ClickGUI with the owning module selected, also when the screen was opened by a command; Escape closes an open popup first.
+- Every mod screen except HUD rendering builds on `XclipsenNebulaSubScreen`: shared chrome, `Category › Module` breadcrumb, back arrow, and footer action bar. Back, Done, and Escape return to the ClickGUI with the owning module selected, also when the screen was opened by a command; Escape closes an open popup first. Exception: the Macro Launcher, opened in game by its key, returns to the game.
 - Sub-screen forms use the declarative settings kinds (`settingsForm { }`, drawn by `XclipsenSettingsPanel`); extend the model generically instead of drawing form rows by hand.
 - Lists use `XclipsenNebulaList` with the shared rows, search, and scrolling.
 - Destructive actions use the two-step confirm (a `DESTRUCTIVE` `FooterAction` or a `ButtonSetting` with a confirm label).

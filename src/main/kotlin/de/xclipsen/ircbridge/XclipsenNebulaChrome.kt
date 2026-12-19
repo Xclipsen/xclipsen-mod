@@ -44,11 +44,14 @@ object XclipsenNebulaChrome {
 		DESTRUCTIVE,
 	}
 
-	/** The window rectangle for a screen of [width] x [height]: centred, at most [WINDOW_MAX_WIDTH] x [WINDOW_MAX_HEIGHT]. */
-	fun windowBounds(width: Int, height: Int): XclipsenPickerBounds {
+	/**
+	 * The window rectangle for a screen of [width] x [height]: centred, at most [maxWidth] x [maxHeight] (by default
+	 * [WINDOW_MAX_WIDTH] x [WINDOW_MAX_HEIGHT]).
+	 */
+	fun windowBounds(width: Int, height: Int, maxWidth: Int = WINDOW_MAX_WIDTH, maxHeight: Int = WINDOW_MAX_HEIGHT): XclipsenPickerBounds {
 		val margin = if (width < SMALL_SCREEN_WIDTH || height < SMALL_SCREEN_HEIGHT) SMALL_MARGIN else MARGIN
-		val windowWidth = (width - margin * 2).coerceIn(1, WINDOW_MAX_WIDTH)
-		val windowHeight = (height - margin * 2).coerceIn(1, WINDOW_MAX_HEIGHT)
+		val windowWidth = (width - margin * 2).coerceIn(1, maxWidth)
+		val windowHeight = (height - margin * 2).coerceIn(1, maxHeight)
 		val left = (width - windowWidth) / 2
 		val top = (height - windowHeight) / 2
 		return XclipsenPickerBounds(left, top, left + windowWidth, top + windowHeight)

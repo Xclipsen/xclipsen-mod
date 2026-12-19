@@ -1,0 +1,205 @@
+package de.xclipsen.ircbridge
+
+import com.mojang.blaze3d.platform.InputConstants
+import de.xclipsen.ircbridge.hideonleaf.HideonleafBot
+import de.xclipsen.ircbridge.hideonleaf.HideonleafStopCause
+import net.fabricmc.fabric.api.client.keymapping.v1.KeyMappingHelper
+import net.minecraft.ChatFormatting
+import net.minecraft.client.KeyMapping
+import net.minecraft.client.Minecraft
+import net.minecraft.client.gui.screens.Screen
+import net.minecraft.network.chat.Component
+import net.minecraft.world.item.Item
+import net.minecraft.world.item.Items
+import org.slf4j.LoggerFactory
+import java.util.Locale
+
+/**
+ * One macro of the Macro Launcher. [isRunning] and [blocker] are cheap reads: the open launcher asks them every tick.
+ * [blocker] says why the macro cannot start right now (its module is off, the wrong island), or null. [start] runs on the
+ * client tick after the launcher closed, because a macro must not start under an open screen, and reports its own
+ * problems in chat; [stop] is the player's stop.
+ */
+internal class LauncherMacro(
+	val id: String,
+	val label: String,
+	/** The module the macro belongs to: its switch, settings and island gates. */
+	val section: ConfigSection,
+	/** The row's 16px icon. */
+	val icon: Item,
+	val isRunning: () -> Boolean,
+	val blocker: () -> String?,
+	val start: (Minecraft) -> Unit,
+	val stop: () -> Unit,
+)
+
+/** What a launcher row shows and what a click on it does; [of] is pure, so it is testable without a client. */
+internal sealed interface MacroRowState {
+	/** The macro runs: a click stops it. */
+	data object Running : MacroRowState
+
+	/** A click starts the macro. */
+	data object Ready : MacroRowState
+
+	/** The macro cannot start now, for [reason] (a sentence without the final full stop). */
+	data class Blocked(val reason: String) : MacroRowState
+
+	companion object {
+		/** The row state from plain values; [otherRunning] is the label of another running macro. */
+		fun of(running: Boolean, otherRunning: String?, blocker: String?): MacroRowState = when {
+			running -> Running
+			otherRunning != null -> Blocked("Stop $otherRunning first")
+			blocker != null -> Blocked(sentence(blocker))
+			else -> Ready
+		}
+
+		/** A macro's message as a sentence: capitalised, without the final full stop. */
+		fun sentence(text: String): String =
+			text.trim().removeSuffix(".").replaceFirstChar { if (it.isLowerCase()) it.titlecase(Locale.ROOT) else it.toString() }
+	}
+}
+
+/**
+ * The Macro Launcher (Controls): its key (B by default, rebindable in the Minecraft controls) or `/xclipsen macros`
+ * opens [MacroLauncherScreen] on Hypixel SkyBlock, which lists every macro of [macros] with its state. One click starts a
+ * macro or stops the running one. The launcher starts no macro while another one runs, since they share the player's
+ * inputs; the macros' own keys and commands do not check that. A new macro is one more [LauncherMacro] in [macros]; its
+ * own module keeps its settings, gates and commands.
+ */
+object MacroLauncher {
+	private val LOGGER = LoggerFactory.getLogger("xclipsen_mod/macros")
+
+	private val openKey: KeyMapping = KeyMappingHelper.registerKeyMapping(
+		KeyMapping("key.xclipsen.macro_launcher", InputConstants.Type.KEYBOARD, InputConstants.KEY_B, XclipsenKeys.CATEGORY),
+	)
+
+	internal val macros: List<LauncherMacro> = listOf(
+		LauncherMacro(
+			id = "experiments",
+			label = "Auto Experiments",
+			section = ConfigSection.EXPERIMENTS,
+			icon = Items.ENCHANTING_TABLE,
+			isRunning = ExperimentationTableFeature::isMacroRunning,
+			blocker = ExperimentationTableFeature::macroStartBlocker,
+			start = { _ -> ExperimentationTableFeature.startMacro()?.let { chat("Auto Experiments can't start: ${MacroRowState.sentence(it)}.") } },
+			stop = { ExperimentationTableFeature.stopMacro("Stopped from the Macro Launcher") },
+		),
+		LauncherMacro(
+			id = "hideonleaf",
+			label = "Hideonleaf Macro",
+			section = ConfigSection.HIDEONLEAF_MACRO,
+			icon = Items.SHULKER_SHELL,
+			isRunning = { HideonleafBot.isRunning },
+			blocker = HideonleafBot::startBlocker,
+			// The bot announces why it did not start itself.
+			start = { client -> HideonleafBot.start(client) },
+			stop = { HideonleafBot.stop("stopped from the Macro Launcher", HideonleafStopCause.USER) },
+		),
+	)
+
+	/** The macro a launcher click asked to start; it starts on the next tick, once the launcher has closed. */
+	private var pendingStart: LauncherMacro? = null
+	/** `/xclipsen macros` ran: open the launcher on the next tick, after the chat screen closed. */
+	private var pendingOpen = false
+
+	/** Forces class initialisation so the key mapping is registered during client init. */
+	fun init() = Unit
+
+	fun onTick(client: Minecraft) {
+		pendingStart?.let { macro ->
+			pendingStart = null
+			startNow(client, macro)
+		}
+		var pressed = false
+		while (openKey.consumeClick()) pressed = true
+		if (pendingOpen) {
+			pendingOpen = false
+			pressed = true
+		}
+		if (pressed) openFromKey(client)
+	}
+
+	fun onWorldChange() {
+		pendingStart = null
+		pendingOpen = false
+	}
+
+	/** `/xclipsen macros`: null when the launcher opens on the next tick, else why it does not. */
+	fun requestOpenFromCommand(): String? {
+		openProblem()?.let { return it }
+		pendingOpen = true
+		return null
+	}
+
+	/** The row state of [macro]: running, ready, or why it cannot start (another macro runs, its own blocker). */
+	internal fun state(macro: LauncherMacro): MacroRowState {
+		if (macro.isRunning()) return MacroRowState.Running
+		val other = macros.firstOrNull { it !== macro && it.isRunning() }
+		return MacroRowState.of(running = false, otherRunning = other?.label, blocker = if (other == null) macro.blocker() else null)
+	}
+
+	/** A launcher click on a ready macro: it starts once the launcher has closed (see [onTick]). */
+	internal fun requestStart(macro: LauncherMacro) {
+		pendingStart = macro
+	}
+
+	/** The key's current binding for the launcher's header, e.g. "B". */
+	fun keyName(): String = if (openKey.isUnbound) "unbound" else openKey.translatedKeyMessage.string
+
+	fun statusLine(): String {
+		val config = XclipsenIrcBridgeClient.instance?.config()
+		val states = macros.joinToString(" ") { macro ->
+			when (val state = state(macro)) {
+				MacroRowState.Running -> "${macro.id}=running"
+				MacroRowState.Ready -> "${macro.id}=ready"
+				is MacroRowState.Blocked -> "${macro.id}=blocked(${state.reason})"
+			}
+		}
+		return "enabled=${config?.macroLauncherModuleEnabled == true}, skyblock=${LocationTracker.isOnHypixelSkyBlock}, key=${keyName()}, " +
+			"pending=${pendingStart?.id ?: "none"}, macros=[$states]"
+	}
+
+	private fun openProblem(): String? = when {
+		XclipsenIrcBridgeClient.instance?.config()?.macroLauncherModuleEnabled != true -> "Enable the Macro Launcher module first"
+		!LocationTracker.isOnHypixelSkyBlock -> "The Macro Launcher works on Hypixel SkyBlock only"
+		else -> null
+	}
+
+	private fun openFromKey(client: Minecraft) {
+		val mod = XclipsenIrcBridgeClient.instance ?: return
+		if (client.player == null || client.gui.screen() != null) return
+		// A switched-off module ignores its key; elsewhere than SkyBlock the key explains itself on the action bar.
+		if (!mod.config().macroLauncherModuleEnabled) return
+		openProblem()?.let { problem ->
+			client.gui.hud.setOverlayMessage(Component.literal("$problem.").withStyle(ChatFormatting.GRAY), false)
+			return
+		}
+		open(client, parent = null)
+	}
+
+	/** Opens the launcher over [parent] (null: Close and Escape return to the game). */
+	internal fun open(client: Minecraft, parent: Screen?) {
+		val mod = XclipsenIrcBridgeClient.instance ?: return
+		client.gui.setScreen(MacroLauncherScreen(parent, mod))
+	}
+
+	private fun startNow(client: Minecraft, macro: LauncherMacro) {
+		// Another screen opened in between (or the player left): the click no longer applies.
+		if (client.player == null || client.gui.screen() != null) {
+			LOGGER.info("Macro Launcher: dropped the start of {} (screen or player changed)", macro.id)
+			return
+		}
+		when (val state = state(macro)) {
+			MacroRowState.Running -> return
+			is MacroRowState.Blocked -> chat("${macro.label} can't start: ${state.reason}.")
+			MacroRowState.Ready -> {
+				LOGGER.info("Macro Launcher: starting {}", macro.id)
+				macro.start(client)
+			}
+		}
+	}
+
+	private fun chat(message: String) {
+		Minecraft.getInstance().player?.sendSystemMessage(Component.literal("Macro Launcher: $message").withStyle(ChatFormatting.GRAY))
+	}
+}

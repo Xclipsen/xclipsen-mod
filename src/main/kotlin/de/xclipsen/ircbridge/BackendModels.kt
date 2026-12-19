@@ -137,6 +137,7 @@ class BridgeConfig {
 	@JvmField var safariEspMode: Int = SafariEspMode.BOX_TRACER
 	@JvmField var autoSprintModuleEnabled: Boolean = false
 	@JvmField var autoSprintDisableWhenFullySubmerged: Boolean = true
+	@JvmField var macroLauncherModuleEnabled: Boolean = true
 	@JvmField var timeChangerEnabled: Boolean = false
 	@JvmField var timeChangerMode: Int = 0
 	@JvmField var auctionHouseModuleEnabled: Boolean = false
@@ -447,6 +448,7 @@ class BridgeConfig {
 		it.safariEspMode = safariEspMode
 		it.autoSprintModuleEnabled = autoSprintModuleEnabled
 		it.autoSprintDisableWhenFullySubmerged = autoSprintDisableWhenFullySubmerged
+		it.macroLauncherModuleEnabled = macroLauncherModuleEnabled
 		it.timeChangerEnabled = timeChangerEnabled
 		it.timeChangerMode = timeChangerMode
 		it.auctionHouseModuleEnabled = auctionHouseModuleEnabled
