@@ -1,6 +1,7 @@
 package de.xclipsen.ircbridge.autominer
 
 import de.xclipsen.ircbridge.HotbarSwapGuard
+import de.xclipsen.ircbridge.MiningDiagnostics
 import de.xclipsen.ircbridge.automation.AutomationDebug
 import net.fabricmc.loader.api.FabricLoader
 import org.slf4j.LoggerFactory
@@ -9,16 +10,18 @@ import org.slf4j.LoggerFactory
  * Debug trace of the Auto Miner: INFO lines prefixed `[AMDBG t=<client tick>]`, so a run can be reconstructed from
  * `latest.log`. Off by default in a normal client and on in the development environment (the offline sim), toggled
  * with `/xclipsen dev miner debug on|off`, never persisted. While the bot runs it also receives the shared automation
- * helpers' trace (hotbar swaps, held keys).
+ * helpers' trace (hotbar swaps, held keys). While the mining diagnostic uploads (`/xclipsen dev miner diag on`), the
+ * trace is on as well (unless turned off by the command) and goes into the same upload, on the same tick count.
  */
 internal object AutoMinerDebug {
+	private const val TAG = "AMDBG"
 	private val LOGGER = LoggerFactory.getLogger("xclipsen_mod/autominer")
 
 	/** Null follows the default; set by the command until the client restarts. */
 	private var manual: Boolean? = null
 
 	val enabled: Boolean
-		get() = manual ?: DEFAULT
+		get() = manual ?: (DEFAULT || MiningDiagnostics.upload.capturing)
 
 	private val DEFAULT: Boolean by lazy { FabricLoader.getInstance().isDevelopmentEnvironment }
 
@@ -43,7 +46,9 @@ internal object AutoMinerDebug {
 
 	@PublishedApi
 	internal fun write(message: String) {
-		LOGGER.info("[AMDBG t={}] {}", HotbarSwapGuard.currentTick(), message)
+		val tick = HotbarSwapGuard.currentTick()
+		LOGGER.info("[AMDBG t={}] {}", tick, message)
+		MiningDiagnostics.upload.capture(TAG, tick, message)
 	}
 
 	private val lastByKey = HashMap<String, Long>()
