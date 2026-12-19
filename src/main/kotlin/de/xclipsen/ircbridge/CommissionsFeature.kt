@@ -280,10 +280,12 @@ object CommissionsFeature {
 	private val FACES = listOf(Triple(1, 0, 0), Triple(-1, 0, 0), Triple(0, 1, 0), Triple(0, -1, 0), Triple(0, 0, 1), Triple(0, 0, -1))
 	private const val MENU_TITLE = "Commissions"
 	private const val CLAIM_TEXT = "Click to claim rewards!"
-	private const val FIRST_CLAIM_MIN_TICKS = 6L
-	private const val FIRST_CLAIM_MAX_TICKS = 12L
-	private const val CLAIM_GAP_MIN_TICKS = 6L
-	private const val CLAIM_GAP_MAX_TICKS = 11L
+	// Random pauses in ticks (upper bound exclusive): 100-200 ms before the first click, 150-250 ms between clicks, and
+	// never before the server has answered the last one.
+	private const val FIRST_CLAIM_MIN_TICKS = 2L
+	private const val FIRST_CLAIM_MAX_TICKS = 5L
+	private const val CLAIM_GAP_MIN_TICKS = 3L
+	private const val CLAIM_GAP_MAX_TICKS = 6L
 	private const val SCAN_INTERVAL_TICKS = 5L
 	private const val HUD_REFRESH_TICKS = 10L
 	private const val SCAN_SLICES = 4
