@@ -76,6 +76,30 @@ internal object MiningDiagnostics {
 	private val tick: Long
 		get() = HotbarSwapGuard.currentTick()
 
+	/**
+	 * Runs a hook body. The hooks sit in packet handlers, where an exception would disconnect the player: an error
+	 * turns the diagnostic off instead, once, with a note in chat and the stack trace in the log.
+	 */
+	private inline fun safely(hook: String, block: () -> Unit) {
+		try {
+			block()
+		} catch (error: RuntimeException) {
+			fail(hook, error)
+		}
+	}
+
+	private fun fail(hook: String, error: RuntimeException) {
+		if (!enabled) return
+		enabled = false
+		pendingBreak = null
+		breakingState = null
+		LOGGER.warn("Mining diagnostic turned off after an error in {}", hook, error)
+		val client = Minecraft.getInstance()
+		client.execute {
+			client.player?.displayClientMessage(Component.literal("§c[Xclipsen] Mining diagnostic turned off after an internal error (see latest.log)."), false)
+		}
+	}
+
 	private fun write(message: String) {
 		val now = tick
 		linesWritten++
@@ -94,9 +118,11 @@ internal object MiningDiagnostics {
 			if (recording) write("CLIENT break pos=${MiningDigTracker.pos(stale.pos)} block=${blockId(stale.state)} ok=${stale.ok} dig=-")
 		}
 		if (!recording) return
-		MiningSpeedTracker.onTick(client)
-		tracker.tick(now)
-		writeContextIfDue(client, now)
+		safely("onTick") {
+			MiningSpeedTracker.onTick(client)
+			tracker.tick(now)
+			writeContextIfDue(client, now)
+		}
 	}
 
 	/** Level change or disconnect: summarises the open digs and forgets positions; a disconnect also flushes the upload. */
@@ -119,30 +145,36 @@ internal object MiningDiagnostics {
 	// ── Client dig (MultiPlayerGameMode and the packet send path) ─────
 
 	fun beforeClientDestroy(pos: BlockPos) {
-		val level = Minecraft.getInstance().level ?: return
-		breakingPos = pos.asLong()
-		breakingState = level.getBlockState(pos)
+		safely("beforeClientDestroy") {
+			val level = Minecraft.getInstance().level ?: return
+			breakingPos = pos.asLong()
+			breakingState = level.getBlockState(pos)
+		}
 	}
 
 	fun afterClientDestroy(pos: BlockPos, ok: Boolean) {
-		val key = pos.asLong()
-		val state = breakingState?.takeIf { breakingPos == key } ?: return
-		breakingState = null
-		val now = tick
-		if (!tracker.clientBreak(key, ok, now)) pendingBreak = PendingBreak(key, state, ok, now)
+		safely("afterClientDestroy") {
+			val key = pos.asLong()
+			val state = breakingState?.takeIf { breakingPos == key } ?: return
+			breakingState = null
+			val now = tick
+			if (!tracker.clientBreak(key, ok, now)) pendingBreak = PendingBreak(key, state, ok, now)
+		}
 	}
 
 	/** An outgoing block action (any thread; only the client thread's own digging is recorded). */
 	fun onActionSent(packet: ServerboundPlayerActionPacket) {
-		val client = Minecraft.getInstance()
-		if (!client.isSameThread) return
-		val key = packet.pos.asLong()
-		when (packet.action) {
-			ServerboundPlayerActionPacket.Action.START_DESTROY_BLOCK -> startDig(client, packet.pos, packet.direction, packet.sequence)
-			ServerboundPlayerActionPacket.Action.ABORT_DESTROY_BLOCK -> tracker.abortSent(key, destroyProgress(client), tick)
-			ServerboundPlayerActionPacket.Action.STOP_DESTROY_BLOCK -> tracker.stopSent(key, packet.sequence, tick)
-			ServerboundPlayerActionPacket.Action.CHANGE_DESTROY_DIRECTION -> tracker.directionSent(key, packet.direction.serializedName, tick)
-			else -> Unit
+		safely("onActionSent") {
+			val client = Minecraft.getInstance()
+			if (!client.isSameThread) return
+			val key = packet.pos.asLong()
+			when (packet.action) {
+				ServerboundPlayerActionPacket.Action.START_DESTROY_BLOCK -> startDig(client, packet.pos, packet.direction, packet.sequence)
+				ServerboundPlayerActionPacket.Action.ABORT_DESTROY_BLOCK -> tracker.abortSent(key, destroyProgress(client), tick)
+				ServerboundPlayerActionPacket.Action.STOP_DESTROY_BLOCK -> tracker.stopSent(key, packet.sequence, tick)
+				ServerboundPlayerActionPacket.Action.CHANGE_DESTROY_DIRECTION -> tracker.directionSent(key, packet.direction.serializedName, tick)
+				else -> Unit
+			}
 		}
 	}
 
@@ -182,32 +214,42 @@ internal object MiningDiagnostics {
 	// ── Server side (ClientPacketListener, ClientLevel), client thread ─
 
 	fun onBlockDestruction(packet: ClientboundBlockDestructionPacket) {
-		val key = packet.pos.asLong()
-		if (!tracker.isTracked(key)) return
-		val self = Minecraft.getInstance().player?.id == packet.id
-		tracker.serverStage(key, packet.progress, packet.id, self, tick, System.currentTimeMillis())
+		safely("onBlockDestruction") {
+			val key = packet.pos.asLong()
+			if (!tracker.isTracked(key)) return
+			val self = Minecraft.getInstance().player?.id == packet.id
+			tracker.serverStage(key, packet.progress, packet.id, self, tick, System.currentTimeMillis())
+		}
 	}
 
 	fun onBlockUpdate(packet: ClientboundBlockUpdatePacket) {
-		if (tracker.hasTracked) serverBlock(packet.pos, packet.blockState, "single")
+		safely("onBlockUpdate") {
+			if (tracker.hasTracked) serverBlock(packet.pos, packet.blockState, "single")
+		}
 	}
 
 	fun onSectionBlocksUpdate(packet: ClientboundSectionBlocksUpdatePacket) {
-		if (!tracker.hasTracked) return
-		// The position is a mutable cursor; serverBlock only packs it.
-		packet.runUpdates { pos, state -> serverBlock(pos, state, "section") }
+		safely("onSectionBlocksUpdate") {
+			if (!tracker.hasTracked) return
+			// The position is a mutable cursor; serverBlock only packs it.
+			packet.runUpdates { pos, state -> serverBlock(pos, state, "section") }
+		}
 	}
 
 	fun onBlockChangedAck(packet: ClientboundBlockChangedAckPacket) {
-		if (tracker.hasTracked) tracker.ack(packet.sequence(), tick, System.currentTimeMillis())
+		safely("onBlockChangedAck") {
+			if (tracker.hasTracked) tracker.ack(packet.sequence(), tick, System.currentTimeMillis())
+		}
 	}
 
 	/** The prediction handler syncs [pos] to the server's [state] after an ack; written when that changes the block. */
 	fun onPredictionSettled(level: ClientLevel, pos: BlockPos, state: BlockState) {
-		val key = pos.asLong()
-		if (!tracker.isTracked(key)) return
-		val current = level.getBlockState(pos)
-		if (current != state) tracker.restore(key, blockId(current), blockId(state), tick)
+		safely("onPredictionSettled") {
+			val key = pos.asLong()
+			if (!tracker.isTracked(key)) return
+			val current = level.getBlockState(pos)
+			if (current != state) tracker.restore(key, blockId(current), blockId(state), tick)
+		}
 	}
 
 	/** Before the client applies the update, so the level still shows the old (possibly predicted) state. */
@@ -224,12 +266,14 @@ internal object MiningDiagnostics {
 	// ── Chat ──────────────────────────────────────────────────────────
 
 	fun onGameMessage(message: Component, overlay: Boolean) {
-		if (overlay || !recording) return
-		val text = message.string
-		val kind = MiningDiagText.chatKind(text) ?: return
-		val line = MiningDiagText.chatLine(kind, text)
-		val client = Minecraft.getInstance()
-		if (client.isSameThread) write(line) else client.execute { if (recording) write(line) }
+		safely("onGameMessage") {
+			if (overlay || !recording) return
+			val text = message.string
+			val kind = MiningDiagText.chatKind(text) ?: return
+			val line = MiningDiagText.chatLine(kind, text)
+			val client = Minecraft.getInstance()
+			if (client.isSameThread) write(line) else client.execute { if (recording) write(line) }
+		}
 	}
 
 	// ── Context ───────────────────────────────────────────────────────
