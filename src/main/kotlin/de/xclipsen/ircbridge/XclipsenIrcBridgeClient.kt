@@ -112,6 +112,7 @@ class XclipsenIrcBridgeClient : ClientModInitializer {
 		HideonleafProfitTracker.init()
 		ExperimentsProfitTracker.init()
 		HideonleafBot.init()
+		MacroLauncher.init()
 		MiningSpreadFeature.initialize()
 		PickobulusLearning.initialize()
 		backendBridge.onCredentialRejected = { used ->
@@ -272,6 +273,7 @@ class XclipsenIrcBridgeClient : ClientModInitializer {
 					.then(ClientCommandManager.literal("esp").executes(::openEspScreen))
 					.then(ClientCommandManager.literal("profiles").executes(::openProfilesScreen))
 					.then(ClientCommandManager.literal("dailies").executes(::openDailiesScreen))
+					.then(ClientCommandManager.literal("macros").executes(::openMacroLauncher))
 					.then(
 						ClientCommandManager.literal("experiments")
 							.executes(::showExperimentsMacroStatus)
@@ -460,6 +462,7 @@ class XclipsenIrcBridgeClient : ClientModInitializer {
 							.then(devStatusCommand("shardtracker", ::shardTrackerDiagnosticLine))
 							.then(devStatusCommand("macroprofit", HideonleafProfitTracker::statusLine))
 							.then(devStatusCommand("experimentsprofit", ExperimentsProfitTracker::statusLine))
+							.then(devStatusCommand("macros", MacroLauncher::statusLine))
 							.then(
 								devStatusCommand("hideonleaf", HideonleafBot::statusLine).then(
 									ClientCommandManager.literal("debug")
@@ -809,6 +812,12 @@ class XclipsenIrcBridgeClient : ClientModInitializer {
 	private fun openProfilesScreen(context: CommandContext<FabricClientCommandSource>): Int {
 		pendingProfilesScreenOpen = true
 		return 1
+	}
+
+	private fun openMacroLauncher(context: CommandContext<FabricClientCommandSource>): Int {
+		val problem = MacroLauncher.requestOpenFromCommand() ?: return 1
+		context.source.sendError(Component.literal("$problem."))
+		return 0
 	}
 
 	private fun openDailiesScreen(context: CommandContext<FabricClientCommandSource>): Int {
@@ -1260,6 +1269,8 @@ class XclipsenIrcBridgeClient : ClientModInitializer {
 		ForagingCleanupFeature.onTick(client)
 		ShulkerTracerRenderer.onTick(client)
 		HideonleafScanner.onEndTick(client)
+		// Before the macros' own ticks, so a macro the launcher starts takes its first tick right away.
+		MacroLauncher.onTick(client)
 		HideonleafBot.onTick(client)
 		HideonleafTelemetry.onTick(client)
 		HideonleafDebugUpload.onTick()
@@ -1407,6 +1418,7 @@ class XclipsenIrcBridgeClient : ClientModInitializer {
 		HighClassDiceTrackerFeature.onWorldChange()
 		AutoSprintFeature.onWorldChange()
 		ExperimentationTableFeature.onWorldChange()
+		MacroLauncher.onWorldChange()
 		BlazeSlayerFeature.onWorldChange()
 		SvenSolverFeature.onWorldChange()
 		ImagePreviewManager.reset()

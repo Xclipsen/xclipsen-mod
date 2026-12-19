@@ -227,8 +227,11 @@ object ExperimentationTableFeature {
 		}
 	}
 
+	/** Why [startMacro] would refuse now (module off, not on the Private Island), or null; the Macro Launcher shows it. */
+	fun macroStartBlocker(): String? = if (isActive()) null else inactiveReason()
+
 	fun startMacro(): String? {
-		inactiveReason().takeIf { !isActive() }?.let { return it }
+		macroStartBlocker()?.let { return it }
 		if (macro != null) return "Auto Experiments is already running."
 		macro = MacroSession().also { it.guardianPending = config()?.autoExperimentsUseGuardianPet == true }
 		chat("started. Look at your Experimentation Table; Escape stops the macro.")

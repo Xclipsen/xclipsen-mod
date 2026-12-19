@@ -26,6 +26,8 @@ Create a new module only when its purpose is clearly distinct. Before writing a 
 | Glacite corpses | `FrozenCorpseDetector` |
 | World/session changed, stale async results | `ClientSessionLifecycle` |
 | X-ray box (fill, wireframe or both) and tracer around an entity or block | `SafariEspRenderer.renderBoxes` / `renderBox` with `EspBoxStyle` (Safari ESPs, Visitor Helper, Sven 5 Solver) |
+| A macro (a bot that plays for the player) the B launcher can start and stop | one `LauncherMacro` in `MacroLauncher.macros`: `isRunning`, a cheap `blocker` (why it cannot start now), `start` (runs after the launcher closed), `stop` |
+| A vanilla key mapping (Options, Controls) | `KeyMappingHelper.registerKeyMapping` with `XclipsenKeys.CATEGORY`; never register the category again (vanilla throws) |
 
 Examples in the code: Pickobulus Helper is a toggle inside Pickaxe Cooldown. Duplico ESP and Hideyho ESP share one
 `safariEspMode` field (`settings/SafariSettings.kt`).
@@ -43,7 +45,7 @@ There are exactly ten categories (`ConfigCategory.kt`), in two sidebar groups. A
 | Islands | `DUNGEON` | it only works in dungeons / Party Finder | M5, Dungeon AutoKick, Door, Red Vignette |
 | General | `SKYBLOCK` | SkyBlock gameplay that is not tied to one of the island categories | Slayer, Fire Freeze, Dailies, Experimentation (Private Island), Auction House, Chimera Drop, Deployble, Item Update Fix |
 | General | `VISUALS` | client-side rendering that works anywhere | Custom ESP, Waypoints, Crosshair, Inventory Preview, Mob Model, Time Changer |
-| General | `CONTROLS` | keybinds, input, movement | Profiles, Auto Sprint |
+| General | `CONTROLS` | keybinds, input, movement | Profiles, Macro Launcher, Auto Sprint |
 | General | `SOCIAL` | chat, other players, IRC, online play | IRC Bridge, Chat, Minigames, Silent Disconnect |
 | General | `SYSTEM` | the mod itself | Interface, Status, GUI Scanner, Shizo Pack Compatibility |
 
@@ -394,7 +396,9 @@ button("Manage Profiles", description = "Create, edit and switch the activity pr
 
 3. **Back always leads to the ClickGUI.** Back, Done and Escape return to the Nebula ClickGUI with the owning module
    selected, also when a command opened the screen without a parent (the base then builds that ClickGUI). Escape
-   closes an open popup first. The breadcrumb is always `Category › Module`, taken from the `ConfigSection`.
+   closes an open popup first. The breadcrumb is always `Category › Module`, taken from the `ConfigSection`. The one
+   exception is the Macro Launcher (`MacroLauncherScreen`): its key opens it in game, so `backScreen()` returns its
+   parent (the game).
 4. **Local only.** No packets, no container clicks, no commands sent from a screen.
 5. **Save, then refresh the parent.** Edit your own copy, persist with `mod.saveAndApplyConfig(config)` inside
    `save(closing)`, and call `notifyParentConfigChanged()` so the ClickGUI reloads its working copy.
@@ -448,6 +452,7 @@ class ExampleScreen(parent: Screen?, mod: XclipsenIrcBridgeClient) :
 | Detail pane | `panel` (`XclipsenSettingsPanel`, the same renderer as the ClickGUI): `panel.setForm(settingsForm { … }, keepState)`; all setting kinds from §2.5 plus `note` and `caption`; `text(…, onSubmit = { … })` runs on Enter in the focused field (e.g. apply a typed duration). `panel.reload()` recreates the text fields after your code rewrote their values (e.g. a kind switch), `panel.focusTextLater(setting)` focuses a field (e.g. the name of a new entry), `panel.onValueChanged()` after a button changed values the form shows |
 | Footer | `footerActions()`: `FooterAction(label, icon, style = PRIMARY / SECONDARY / DESTRUCTIVE, tooltip, confirmLabel, confirmPrompt, enabled, selected, visible, confirmGuardMillis, confirmTimeoutMillis) { … }`; destructive actions always get a `confirmLabel` (two-step); `selected` marks a view switch (Map, Share) as active; `visible` hides a button that does not apply (the footer lays out again when it changes); `confirmGuardMillis` ignores the confirming press that soon after arming (a double click), `confirmTimeoutMillis` disarms by itself (the match screen's Resign). `label` may change, e.g. "Invites (2)"; `disarmFooterAction()` drops an armed action when the situation changed. Settings buttons (`button(…)`) take the same `confirmGuardMillis` and `confirmTimeoutMillis` |
 | Status | `setStatus(message, error, prompt)`, `setIdleStatus`, `clearStatus`, `setSubtitle` |
+| List-only | `hasDetail = false`: no detail pane, the list fills a narrow window as tall as its rows, and a click or Enter on a row calls `onListActivate` at once (`MacroLauncherScreen`) |
 | Hooks | `onListSelect`, `onListActivate` (Enter / double-click on the same row), `onFormValueChanged`, `handleKey`, `emptyDetailText`, `emptyListText`, `detailTitle` (the compact layer's title), `onDetailClosed`, `backScreen()` (where Back and Escape lead; the minigame screens return to the hub) |
 | Layout | `openDetail()`, `closeDetail()`, `isCompact()`, `isDetailOpen()`, `hasKeyboardFocus()`, `clearKeyboardFocus()`; Escape closes the compact layer before the screen |
 

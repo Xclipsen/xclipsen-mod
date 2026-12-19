@@ -13,6 +13,7 @@ import de.xclipsen.ircbridge.IslandType
 import de.xclipsen.ircbridge.LocationTracker
 import de.xclipsen.ircbridge.ShulkerTracerRenderer
 import de.xclipsen.ircbridge.XclipsenIrcBridgeClient
+import de.xclipsen.ircbridge.XclipsenKeys
 import de.xclipsen.ircbridge.mixin.LocalPlayerSprintAccessor
 import it.unimi.dsi.fastutil.longs.Long2IntOpenHashMap
 import it.unimi.dsi.fastutil.longs.LongOpenHashSet
@@ -42,7 +43,6 @@ import net.minecraft.core.BlockPos
 import net.minecraft.core.component.DataComponents
 import net.minecraft.core.registries.BuiltInRegistries
 import net.minecraft.network.chat.Component
-import net.minecraft.resources.Identifier
 import net.minecraft.util.Mth
 import net.minecraft.world.effect.MobEffects
 import net.minecraft.world.entity.ai.attributes.Attributes
@@ -110,7 +110,7 @@ object HideonleafBot {
 			"key.xclipsen.hideonleaf_bot",
 			InputConstants.Type.KEYBOARD,
 			InputConstants.UNKNOWN.value,
-			KeyMapping.Category.register(Identifier.fromNamespaceAndPath("xclipsen", "main")),
+			XclipsenKeys.CATEGORY,
 		),
 	)
 
@@ -918,25 +918,35 @@ object HideonleafBot {
 
 	// ── Start / stop ───────────────────────────────────────────────────
 
-	/** Starts the bot; returns an error message or null. */
+	/**
+	 * Why [start] would refuse before it looks at the player (the module is off, the etherwarp waypoint assist runs, not
+	 * on SkyBlock, or off Galatea without Auto Warp), or null. The Macro Launcher shows it on the bot's row; field reads only.
+	 */
+	fun startBlocker(): String? = when {
+		!HideonleafMacroOptions.moduleEnabled -> "enable the Hideonleaf Macro module first"
+		// Both share the automation inputs and the camera rotation; the assist's end would cut the bot's inputs.
+		EtherwarpWaypointAssist.isActive -> "wait until the etherwarp waypoint assist has finished"
+		else -> when (currentStartMode()) {
+			HideonleafGalateaTravel.StartMode.NOT_SKYBLOCK -> "join SkyBlock first"
+			HideonleafGalateaTravel.StartMode.NOT_GALATEA -> "only works on Galatea"
+			else -> null
+		}
+	}
+
+	private fun currentStartMode(): HideonleafGalateaTravel.StartMode = HideonleafGalateaTravel.startMode(
+		LocationTracker.currentIsland, LocationTracker.isOnHypixelSkyBlock, isDevWorld(), HideonleafMacroOptions.autoWarpToGalatea,
+	)
+
+	/** Starts the bot; returns an error message (already announced in chat) or null. */
 	fun start(client: Minecraft): String? {
 		if (isRunning) return "already running"
-		// Both share the automation inputs and the camera rotation; the assist's end would cut the bot's inputs.
-		if (EtherwarpWaypointAssist.isActive) return "wait until the etherwarp waypoint assist has finished"
 		val player = client.player ?: return fail("no player")
 		fallPeakY = Double.NaN
 		fallLastY = Double.NaN
 		val config = XclipsenIrcBridgeClient.instance?.config() ?: return fail("config unavailable")
-		if (!HideonleafMacroOptions.moduleEnabled) return fail("enable the Hideonleaf Macro module first")
+		startBlocker()?.let { return fail(it) }
 		val island = LocationTracker.currentIsland
-		val startMode = HideonleafGalateaTravel.startMode(
-			island, LocationTracker.isOnHypixelSkyBlock, isDevWorld(), HideonleafMacroOptions.autoWarpToGalatea,
-		)
-		when (startMode) {
-			HideonleafGalateaTravel.StartMode.NOT_SKYBLOCK -> return fail("join SkyBlock first")
-			HideonleafGalateaTravel.StartMode.NOT_GALATEA -> return fail("only works on Galatea")
-			else -> Unit
-		}
+		val startMode = currentStartMode()
 		// Elsewhere in SkyBlock: warp to Galatea first. Everything below holds anywhere (SkyBlock potion effects and the
 		// hotbar are the same on every island); what belongs to a Galatea lobby is taken on arrival, as after a hop.
 		val travel = startMode == HideonleafGalateaTravel.StartMode.TRAVEL

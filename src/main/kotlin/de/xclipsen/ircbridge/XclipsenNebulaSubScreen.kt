@@ -40,6 +40,10 @@ import java.util.Locale
  * A [fullCanvas] screen (e.g. the HUD editor) has no window and no list: its [DetailCanvas] covers the whole screen over
  * the game, and the header (back arrow, breadcrumb, title) and the footer (status, actions) float above it as small
  * glass panels centred at the top and bottom that hide while the canvas is [busy][DetailCanvas.busy], e.g. during a drag.
+ *
+ * A list-only screen ([hasDetail] false, e.g. the Macro Launcher) has no detail pane: the list fills a narrow window as
+ * tall as the rows it has when laid out (at most [LIST_ONLY_MAX_HEIGHT]), and a click or Enter on a row activates it
+ * ([onListActivate]) at once.
  */
 abstract class XclipsenNebulaSubScreen internal constructor(
 	protected val parent: Screen?,
@@ -51,9 +55,12 @@ abstract class XclipsenNebulaSubScreen internal constructor(
 	private val hasList: Boolean = true,
 	/** True for a screen whose [detailCanvas] covers the whole screen (no window, no list; see the class comment). */
 	private val fullCanvas: Boolean = false,
+	/** False for a list-only screen: no detail pane, a click or Enter on a row activates it (see the class comment). */
+	private val hasDetail: Boolean = true,
 ) : Screen(Component.literal(title)) {
 	init {
 		require(!fullCanvas || !hasList) { "A full-canvas screen has no list" }
+		require(hasDetail || hasList && !fullCanvas) { "A list-only screen needs its list" }
 	}
 
 	/** A footer button; [enabled], [visible] and the labels are read on layout and per frame (keep them cheap). */
@@ -245,7 +252,7 @@ abstract class XclipsenNebulaSubScreen internal constructor(
 	/** The selection moved to [item] (null: nothing selected); show its form on [panel]. */
 	protected open fun onListSelect(item: XclipsenNebulaList.Item?) {}
 
-	/** A double-click on the list's [item], e.g. to make it the active one. */
+	/** A double-click on the list's [item], e.g. to make it the active one; on a list-only screen a click or Enter. */
 	protected open fun onListActivate(item: XclipsenNebulaList.Item) {}
 
 	/** A click on the checkbox of [item] (or Space while the list has focus); flip its state and refresh the rows. */
@@ -470,7 +477,7 @@ abstract class XclipsenNebulaSubScreen internal constructor(
 		if (hasList && (!compact || detailOpen && XclipsenMotion.isRunning(layerStart, XclipsenMotion.STANDARD_MILLIS) || !detailOpen)) {
 			drawList(context, accent, mouseX, mouseY, delta)
 		}
-		if (!hasList || !compact) {
+		if (hasDetail && (!hasList || !compact)) {
 			if (hasList) context.fill(listRight + PAD / 2, bodyTop, listRight + PAD / 2 + 1, bodyBottom, XclipsenUiTokens.NEBULA_DIVIDER)
 			drawDetail(context, accent, mouseX, mouseY, delta)
 		} else if (detailOpen) {
@@ -844,6 +851,11 @@ abstract class XclipsenNebulaSubScreen internal constructor(
 			XclipsenNebulaList.Part.CHEVRON -> onListExpand(item)
 			XclipsenNebulaList.Part.CHECK -> onListCheck(item)
 			XclipsenNebulaList.Part.ROW -> {
+				if (!hasDetail) {
+					selectItem(item, open = false)
+					onListActivate(item)
+					return
+				}
 				selectItem(item, open = true)
 				if (repeated) onListActivate(item) else if (listVisible()) list.press(item, click.y())
 			}
@@ -895,8 +907,9 @@ abstract class XclipsenNebulaSubScreen internal constructor(
 			focusIndex == BACK_FOCUS -> onClose()
 			focusIndex == layerBackFocus() -> closeDetail()
 			toolIndex in 0 until toolFocusCount() -> tools[toolIndex].let { if (it.enabled()) it.action() }
-			// Enter on the list opens the selection's detail (the compact layer); activating is a double-click.
-			focusIndex == listFocusIndex() -> list.selected?.let { selectItem(it, open = true) }
+			// Enter on the list opens the selection's detail (the compact layer); activating is a double-click, or Enter on a
+			// list-only screen.
+			focusIndex == listFocusIndex() -> list.selected?.let { if (hasDetail) selectItem(it, open = true) else onListActivate(it) }
 			footerIndex in shownFooter.indices -> pressFooter(shownFooter[footerIndex])
 			else -> {
 				panel.focus = panelFocus()
@@ -915,14 +928,18 @@ abstract class XclipsenNebulaSubScreen internal constructor(
 			computeFullCanvasGeometry()
 			return
 		}
-		window = XclipsenNebulaChrome.windowBounds(width, height)
+		window = if (hasDetail) {
+			XclipsenNebulaChrome.windowBounds(width, height)
+		} else {
+			XclipsenNebulaChrome.windowBounds(width, height, LIST_ONLY_MAX_WIDTH, listOnlyHeight())
+		}
 		popupViewport = XclipsenPickerBounds(window.left + 4, window.top + 4, window.right - 4, window.bottom - 4)
 		headerLeft = window.left + PAD
 		headerTop = window.top + PAD
 		footerLeft = window.left + PAD
 		footerRight = window.right - PAD
 		val windowWidth = window.right - window.left
-		compact = hasList && windowWidth < COMPACT_WIDTH
+		compact = hasList && hasDetail && windowWidth < COMPACT_WIDTH
 		if (!compact) detailOpen = false
 		bodyTop = window.top + PAD + XclipsenNebulaChrome.TITLE_BLOCK_HEIGHT
 		footerTop = window.bottom - FOOTER_HEIGHT
@@ -931,10 +948,10 @@ abstract class XclipsenNebulaSubScreen internal constructor(
 		listLeft = window.left + PAD
 		listRight = when {
 			!hasList -> listLeft
-			compact -> window.right - PAD
+			compact || !hasDetail -> window.right - PAD
 			else -> listLeft + (inner * 0.3).toInt().coerceIn(LIST_MIN_WIDTH, LIST_MAX_WIDTH)
 		}
-		detailLeft = if (!hasList || compact) window.left + PAD else listRight + PAD + 1
+		detailLeft = if (!hasList || compact || !hasDetail) window.left + PAD else listRight + PAD + 1
 		detailRight = window.right - PAD
 		var x = listRight - LIST_INSET
 		for (index in tools.indices.reversed()) {
@@ -1090,13 +1107,22 @@ abstract class XclipsenNebulaSubScreen internal constructor(
 
 	private fun listSearchTop(): Int = bodyTop + LIST_HEADER_HEIGHT
 
+	/** A list-only window's height: header, list header (and search), the current rows and the footer. */
+	private fun listOnlyHeight(): Int {
+		val rows = list.items.size.coerceAtLeast(1)
+		val search = if (list.searchField != null) XclipsenNebulaChrome.SEARCH_HEIGHT + LIST_INSET else 0
+		val rowsHeight = rows * (XclipsenNebulaList.ROW_HEIGHT + XclipsenNebulaList.ROW_GAP)
+		val height = PAD + XclipsenNebulaChrome.TITLE_BLOCK_HEIGHT + LIST_HEADER_HEIGHT + search + rowsHeight + LIST_INSET + PAD / 2 + FOOTER_HEIGHT
+		return height.coerceAtMost(LIST_ONLY_MAX_HEIGHT)
+	}
+
 	private fun listRowsTop(): Int = bodyTop + LIST_HEADER_HEIGHT + if (list.searchField != null) XclipsenNebulaChrome.SEARCH_HEIGHT + LIST_INSET else 0
 
 	private fun listTextWidth(): Int = listRight - listLeft - LIST_INSET * 2 - XclipsenNebulaChrome.SCROLLBAR_SPACE
 
 	private fun listVisible(): Boolean = hasList && (!compact || !detailOpen)
 
-	private fun detailVisible(): Boolean = !hasList || !compact || detailOpen
+	private fun detailVisible(): Boolean = hasDetail && (!hasList || !compact || detailOpen)
 
 	/** What lies under the pointer: back arrow, list tool, search, list item, footer button, or a panel target. */
 	private fun targetAt(mouseX: Int, mouseY: Int): Any? {
@@ -1149,6 +1175,9 @@ abstract class XclipsenNebulaSubScreen internal constructor(
 		const val FOOTER_HEIGHT = 30
 		/** Below this window width the list fills the window and the detail slides over it. */
 		const val COMPACT_WIDTH = 420
+		/** The window of a list-only screen: narrow, and at most a handful of rows tall (more rows scroll). */
+		const val LIST_ONLY_MAX_WIDTH = 320
+		const val LIST_ONLY_MAX_HEIGHT = 260
 		const val LIST_MIN_WIDTH = 140
 		const val LIST_MAX_WIDTH = 210
 		const val LIST_INSET = 4

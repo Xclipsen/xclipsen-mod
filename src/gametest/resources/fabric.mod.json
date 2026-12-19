@@ -37,6 +37,10 @@
       },
       {
         "adapter": "kotlin",
+        "value": "de.xclipsen.ircbridge.gametest.MacroLauncherScreenshots"
+      },
+      {
+        "adapter": "kotlin",
         "value": "de.xclipsen.ircbridge.gametest.WaypointsScreenshots"
       },
       {
