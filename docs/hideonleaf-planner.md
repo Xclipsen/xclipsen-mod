@@ -113,6 +113,7 @@ independently of any planner.
 | Walk | distance ÷ (1.3 · 0.98 / 0.454 · speed): ~1 block/tick at Speed 350; ×3 in water | sprint physics; speed is the attribute without the sprint modifier |
 | Walk start-up / coast to rest | 2 / 8 | ground physics at speed 0.35 |
 | Jump up / drop down per block | 2 / 0.5 | |
+| Narrow drop of at least two blocks | +20 | Half a walk stall for lining up the descent when the run could carry across to a walkable rim at entry height, including either side of a diagonal. A wider descent or teleport is preferred when available. |
 | Fall after a transmission | gravity ticks (1 block: 5, 3 blocks: 9) | `fallTicks` |
 | Mana | 0.04 per point, plus waits and reserve dips | see below |
 

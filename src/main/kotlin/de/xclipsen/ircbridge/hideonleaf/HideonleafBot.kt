@@ -3369,7 +3369,14 @@ object HideonleafBot {
 			}
 		}
 		val settled = HumanRotation.isSettledPrecise(player)
-		val feetProblem = if (feet.server) serverFeetProblem() else escapeFeetProblem(player, current.shulker)
+		var feetProblem = if (feet.server) serverFeetProblem() else escapeFeetProblem(player, current.shulker)
+		// Keep the server aim through a bounce, but don't spend the click on a tick where the actual
+		// eye ray is blocked. The next correction can line it up again, or the feet settle on the floor.
+		if (feet.server && feetProblem == null && !ether && settled && landing != null && abs(feet.y - player.y) > ESCAPE_FEET_MOTION &&
+			predictTransmission(cells, player, player.yRot, player.xRot, aotv) == null
+		) {
+			feetProblem = "transmission blocked from the current feet"
+		}
 		if (landing != null && settled && feetProblem != null) {
 			HideonleafDebug.throttled("escapeFeet", 2) { "ESCAPE click waits: $feetProblem (feet ${HideonleafDebug.xyz(player.x, player.y, player.z)})" }
 		}
@@ -3714,9 +3721,8 @@ object HideonleafBot {
 	}
 
 	/**
-	 * The chosen escape aim was computed more than [ESCAPE_STALE_DISTANCE] from the current escape feet. Inside the open
-	 * shell's footprint only horizontal movement counts: the client feet bounce there while the server keeps them on
-	 * the closed shell top.
+	 * The chosen escape aim was computed more than [ESCAPE_STALE_DISTANCE] from the current escape feet. Ignore
+	 * vertical bounce while using the server position. Settling on the floor must invalidate a shell-top aim.
 	 */
 	private fun escapeAimStale(player: LocalPlayer, current: Target): Boolean {
 		if (escapeAim == null) return false
@@ -3728,15 +3734,23 @@ object HideonleafBot {
 	}
 
 	/** Feet an escape is predicted from; [server] when the server position replaces the bouncing client feet. */
-	private class EscapeFeet(val x: Double, val y: Double, val z: Double, val server: Boolean, val source: String)
+	internal class EscapeFeet(val x: Double, val y: Double, val z: Double, val server: Boolean, val source: String) {
+		companion object {
+			/**
+			 * A recent correction at the shell top wins while Hypixel pins the player there. Between corrections
+			 * the client can be falling through the shell. Once grounded below it without a fresh correction,
+			 * the floor is real: casting a block higher can see over leaves that block the actual teleport.
+			 */
+			fun inOpenShell(x: Double, y: Double, z: Double, grounded: Boolean, closedTop: Double, correction: DoubleArray?): EscapeFeet {
+				if (correction != null && abs(correction[1] - closedTop) <= SERVER_POSITION_TOP_TOLERANCE) {
+					return EscapeFeet(correction[0], correction[1], correction[2], true, "server correction")
+				}
+				if (grounded && y < closedTop - ESCAPE_INSIDE_SHELL_MARGIN) return EscapeFeet(x, y, z, false, "client")
+				return EscapeFeet(x, closedTop, z, true, "closed shell top")
+			}
+		}
+	}
 
-	/**
-	 * Escape feet. While the target shell is open (or opening) and the player is within its footprint, the client
-	 * feet sink into the shell (no client collision) and Hypixel corrects them back to the closed shell top every few
-	 * ticks: the server position is authoritative then. It is the last absolute position packet within
-	 * [SERVER_POSITION_MAX_AGE_TICKS] when that lies in the footprint at about the closed top, else the client x/z at
-	 * the closed shell top (box bottom + scale). Elsewhere the client feet.
-	 */
 	private fun escapeFeet(player: LocalPlayer, current: Target): EscapeFeet {
 		val shulker = current.shulker
 		if (shulker.isRemoved || !isOpen(shulker) || !inShellFootprint(player.x, player.y, player.z, shulker)) {
@@ -3744,12 +3758,8 @@ object HideonleafBot {
 		}
 		val closedTop = shulker.boundingBox.minY + shulker.scale.toDouble()
 		val server = HideonleafTelemetry.recentServerPosition(SERVER_POSITION_MAX_AGE_TICKS)
-		if (server != null && abs(server[1] - closedTop) <= SERVER_POSITION_TOP_TOLERANCE &&
-			inShellFootprint(server[0], server[1], server[2], shulker)
-		) {
-			return EscapeFeet(server[0], server[1], server[2], true, "server correction")
-		}
-		return EscapeFeet(player.x, closedTop, player.z, true, "closed shell top")
+			?.takeIf { inShellFootprint(it[0], it[1], it[2], shulker) }
+		return EscapeFeet.inOpenShell(player.x, player.y, player.z, player.onGround(), closedTop, server)
 	}
 
 	/** Feet within the shell's horizontal footprint (body overlapping it) and between its bottom and just above its closed top. */
@@ -4567,7 +4577,7 @@ object HideonleafBot {
 		val velocity = player.deltaMovement.horizontalDistance()
 		if (player.onGround()) approachAirTicks = 0
 		if (approachPhase == ApproachPhase.PATH) {
-			tickWalkPath(player, horizontal, velocity)
+			tickWalkPath(player, current, horizontal, velocity)
 			return
 		}
 		val forward = approachDirection > 0
@@ -4645,11 +4655,21 @@ object HideonleafBot {
 	 * the level (no fall off an edge), without sneak only for the one step down. Stops on the last cell (allowing for
 	 * the coast), when a bullet comes close (checked by the caller), or on stall, timeout or a long airborne spell.
 	 */
-	private fun tickWalkPath(player: LocalPlayer, horizontal: Double, velocity: Double) {
+	private fun tickWalkPath(player: LocalPlayer, current: Target, horizontal: Double, velocity: Double) {
 		val path = fightWalkPath
 		if (path == null || fightWalkIndex >= path.size) {
 			endApproach(player, horizontal, "walk path done")
 			return
+		}
+		val feet = feetCell(player)
+		val exit = if (fightWalkOffShell) {
+			HideonleafEscape.shellExit(current.cell, feet, path[0], player.onGround())
+		} else HideonleafEscape.ShellExit.CLEAR
+		if (exit != HideonleafEscape.ShellExit.CLEAR && fightWalkIndex > 0) {
+			HideonleafDebug.log { "FIGHT walk path back in the shell, returning to the first cell" }
+			fightWalkIndex = 0
+			fightWalkBest = Double.MAX_VALUE
+			fightWalkStall = 0
 		}
 		var cell = path[fightWalkIndex]
 		var gap = cellCentreDistance(player, cell)
@@ -4662,7 +4682,7 @@ object HideonleafBot {
 		}
 		val last = fightWalkIndex == path.size - 1
 		val why = when {
-			last && player.onGround() && BlockPos.getY(feetCell(player)) == BlockPos.getY(cell) &&
+			last && player.onGround() && BlockPos.getY(feet) == BlockPos.getY(cell) &&
 				(gap < FIGHT_WALK_ARRIVE_RADIUS || gap - velocity * FIGHT_COAST_FACTOR < FIGHT_WALK_ARRIVE_RADIUS) -> "reached the fight spot"
 			HideonleafDebug.tick - fightWalkStartTick > FIGHT_WALK_MAX_TICKS -> "timeout"
 			// Bobbing on the shell is no fall: airborne ticks count only once the walk is off it.
@@ -4682,10 +4702,12 @@ object HideonleafBot {
 			return
 		}
 		HideonleafInput.sprint = false
+		HideonleafInput.jump = exit == HideonleafEscape.ShellExit.JUMP
+		if (HideonleafInput.jump) HideonleafDebug.log { "FIGHT jumping from the shell floor to ${HideonleafDebug.cell(cell)}" }
 		// Sneaking throughout; released only right before the one step down (a sneak cannot step off a block edge). The
 		// edge guard after this keeps it held when a real drop (more than the one step) is near, which stalls the walk
 		// there instead of risking the fall.
-		val stepDown = BlockPos.getY(cell) < BlockPos.getY(feetCell(player))
+		val stepDown = BlockPos.getY(cell) < BlockPos.getY(feet)
 		HideonleafInput.sneak = !stepDown || gap > FIGHT_WALK_STEP_DOWN_UNSNEAK
 		logFightSneak(player)
 		pressToward(player, BlockPos.getX(cell) + 0.5, BlockPos.getZ(cell) + 0.5, FIGHT_WALK_AXIS_DEADZONE * gap.coerceAtMost(1.0))

@@ -53,6 +53,9 @@ internal object HideonleafTiming {
 	const val JUMP = 2.0
 	const val DROP_PER_BLOCK = 0.5
 
+	/** Allow half a walk stall for lining up a multi-block drop the run can carry straight across. */
+	const val NARROW_DROP = 20.0
+
 	/** Walking through water is roughly this much slower. */
 	const val WATER_FACTOR = 3.0
 
