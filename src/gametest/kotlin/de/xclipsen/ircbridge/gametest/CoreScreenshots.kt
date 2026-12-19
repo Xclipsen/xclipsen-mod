@@ -1,9 +1,11 @@
 package de.xclipsen.ircbridge.gametest
 
+import de.xclipsen.ircbridge.ReleaseNotesFeature
 import de.xclipsen.ircbridge.XclipsenIrcBridgeClient
 import de.xclipsen.ircbridge.XclipsenNebulaScreen
 import net.minecraft.client.Minecraft
 import net.minecraft.client.gui.components.EditBox
+import net.minecraft.client.gui.screens.ChatScreen
 import net.minecraft.client.gui.screens.TitleScreen
 
 /** Vanilla title screen and the mod's ClickGUI as `/xclipsen` opens it; also the example for scripted shots. */
@@ -29,6 +31,15 @@ object CoreScreenshots : ScreenshotProvider {
 			description = "SYSTEM > Status settings: updates, update channel of the loader, versions",
 			needsWorld = true,
 		) { client -> openOn(client, "SYSTEM", "STATUS") }
+
+		screens.register(
+			name = "release-notes",
+			description = "The release notes block in the open chat, as a SkyBlock join posts it",
+			needsWorld = true,
+		) { client ->
+			ReleaseNotesFeature.chatMessage(mod().config().uiAccentColor)?.let(client.gui.hud.chat::addClientSystemMessage)
+			ChatScreen("", false)
+		}
 	}
 
 	/** Opens the ClickGUI on [category] with the module [section] (a `ConfigSection` name) selected, as it reopens. */

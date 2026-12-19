@@ -209,6 +209,31 @@ tasks.processResources {
 			),
 		)
 	}
+	// The in-game "What's new" notes (ReleaseNotes.kt reads xclipsen/RELEASE_NOTES.md from the core JAR).
+	from("RELEASE_NOTES.md") {
+		into("xclipsen")
+	}
+}
+
+// A release ships its in-game notes: `-Prelease` needs a `## X.Y.Z` section with lines in RELEASE_NOTES.md.
+val checkReleaseNotes = tasks.register("checkReleaseNotes") {
+	group = "verification"
+	description = "Fails a release build whose version has no section in RELEASE_NOTES.md."
+	val notesFile = layout.projectDirectory.file("RELEASE_NOTES.md")
+	val releaseVersion = coreReleaseVersion
+	val isRelease = providers.gradleProperty("release").isPresent
+	inputs.file(notesFile)
+	onlyIf { isRelease }
+	doLast {
+		val lines = notesFile.asFile.readLines()
+		val start = lines.indexOfFirst { it.trim() == "## $releaseVersion" }
+		if (start < 0) {
+			throw GradleException("RELEASE_NOTES.md has no \"## $releaseVersion\" section: rename \"## Unreleased\" for the release (AGENTS.md, Releases).")
+		}
+		if (lines.drop(start + 1).takeWhile { !it.startsWith("## ") }.none { it.startsWith("- ") }) {
+			throw GradleException("RELEASE_NOTES.md section \"## $releaseVersion\" has no lines.")
+		}
+	}
 }
 
 tasks.named<ProcessResources>("processTestmodResources") {
@@ -335,6 +360,7 @@ val uploadPrivateBuild = tasks.register("uploadPrivateBuild") {
 }
 
 tasks.jar {
+	dependsOn(checkReleaseNotes)
 	finalizedBy(uploadPrivateBuild)
 }
 

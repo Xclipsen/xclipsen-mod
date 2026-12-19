@@ -40,6 +40,12 @@ internal object SystemSettings {
 				description = "The release channel the loader fetches on the next start.",
 				onChange = { context, channel -> context.showStatus("Update channel: ${channel.label} (applies on next start)") },
 			)
+			toggle(
+				"Release Notes on Join",
+				{ it.releaseNotesOnJoinEnabled },
+				{ config, value -> config.releaseNotesOnJoinEnabled = value },
+				description = "Shows what's new in this version in chat when you join SkyBlock; /xclipsen changelog shows it anytime.",
+			)
 			button("Check Now") { context ->
 				if (context.save()) {
 					context.showStatus(if (ModUpdateChecker.requestCheckNow()) "Started update check." else "Update check already running or disabled.")

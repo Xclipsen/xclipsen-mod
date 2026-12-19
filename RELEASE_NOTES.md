@@ -1,0 +1,27 @@
+# Release Notes
+
+The short in-game notes. On every join to Hypixel SkyBlock the mod posts the section of the running version in chat
+(a dev build posts `## Unreleased`), and `/xclipsen changelog` shows it again. The full details stay in `CHANGELOG.md`.
+The file is bundled into the core JAR and read by `ReleaseNotes.kt`; `ReleaseNotesTest` checks it.
+
+- Every player-visible change adds one line under `## Unreleased`, in the same PR as its `CHANGELOG.md` entry.
+- A release renames `## Unreleased` to `## X.Y.Z` and adds a new empty `## Unreleased` above it;
+  `./gradlew jar -Prelease` fails without a `## X.Y.Z` section that has lines.
+- Line format: `- <Kind> <Module>: <text>` or `- <Kind>: <text>`. Kind is `New`, `Change`, `Fix` or `Removed`. The
+  module is its ClickGUI label or the area of the mod (at most 40 characters, no colon). The text is one short phrase
+  for players, at most 90 characters, without a final period.
+- At most 10 lines per version, so the block fits the open chat: merge small fixes of one module into one line, and
+  leave out what players never notice.
+
+## Unreleased
+
+- New Sven 5 Solver: marks the wolf to hit in your Sven V fight, Alpha Chief included
+- New ClickGUI: Purple Sky design with a category sidebar and a search over every setting
+- New Release Notes: this block on every SkyBlock join, again with /xclipsen changelog
+- Change Menus: Profiles, Waypoints, Custom ESP, Dailies and the HUD editor in the new design
+- Change Minigames: new look, a Minigame Hub with an Online tab and an Invites screen
+- Change Hideonleaf Macro: left clicks only, new Click Distance slider and Follow Bullet option
+- Fix Hideonleaf Macro: no longer stuck in shallow water, under lily pads, in pits or in vines
+- Fix Honey Trees: right "lather now" advice and reliably learned attract times
+- Removed Wormhole Finder: it no longer worked
+- Removed Purple Terracotta: the outdated Foraging highlight
