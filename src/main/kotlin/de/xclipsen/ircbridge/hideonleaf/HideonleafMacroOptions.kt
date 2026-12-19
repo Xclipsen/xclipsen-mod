@@ -1,7 +1,7 @@
 package de.xclipsen.ircbridge.hideonleaf
 
 import de.xclipsen.ircbridge.BridgeConfig
-import de.xclipsen.ircbridge.SoundCatalog
+import de.xclipsen.ircbridge.automation.safety.BotFailsafeAlert
 
 /**
  * Runtime options of the Hideonleaf macro. The Hideonleaf Macro module's settings (BridgeConfig) are copied in here
@@ -61,7 +61,7 @@ object HideonleafMacroOptions {
 	@Volatile
 	var maxRuntimeMinutes = 0
 
-	/** Play the failsafe sound ([playFailsafeAlert]) when a failsafe stops the macro. */
+	/** Play the failsafe sound ([failsafeAlertSound]) when a failsafe stops the macro. */
 	@Volatile
 	var failsafeAlert = true
 
@@ -118,9 +118,7 @@ object HideonleafMacroOptions {
 	fun clickDistanceOf(blocks: Double): Double =
 		blocks.takeIf(Double::isFinite)?.coerceIn(MIN_CLICK_DISTANCE, MAX_CLICK_DISTANCE) ?: DEFAULT_CLICK_DISTANCE
 
-	/** Plays the configured failsafe sound unless Failsafe Alert is off. Call it on the client thread. */
-	fun playFailsafeAlert() {
-		if (!failsafeAlert) return
-		SoundCatalog.playMaster(failsafeSoundId, failsafeSoundPitch, failsafeSoundVolume)
-	}
+	/** The configured failsafe sound for the bot's [BotFailsafeAlert], or null while Failsafe Alert is off. */
+	internal fun failsafeAlertSound(): BotFailsafeAlert.Sound? =
+		if (failsafeAlert) BotFailsafeAlert.Sound(failsafeSoundId, failsafeSoundVolume, failsafeSoundPitch) else null
 }

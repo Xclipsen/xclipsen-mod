@@ -2,7 +2,7 @@ package de.xclipsen.ircbridge
 
 import com.mojang.blaze3d.platform.InputConstants
 import de.xclipsen.ircbridge.hideonleaf.HideonleafBot
-import de.xclipsen.ircbridge.hideonleaf.HideonleafStopCause
+import de.xclipsen.ircbridge.automation.safety.BotStopCause
 import net.fabricmc.fabric.api.client.keymapping.v1.KeyMappingHelper
 import net.minecraft.ChatFormatting
 import net.minecraft.client.KeyMapping
@@ -93,7 +93,7 @@ object MacroLauncher {
 			blocker = HideonleafBot::startBlocker,
 			// The bot announces why it did not start itself.
 			start = { client -> HideonleafBot.start(client) },
-			stop = { HideonleafBot.stop("stopped from the Macro Launcher", HideonleafStopCause.USER) },
+			stop = { HideonleafBot.stop("stopped from the Macro Launcher", BotStopCause.USER) },
 		),
 	)
 
