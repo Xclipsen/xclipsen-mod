@@ -38,8 +38,8 @@ These rules apply to the entire repository.
 ## Backend
 
 - Backend work happens in the backend clone on `netcup` at `/root/workspace/xclipsen-mod-backend` (repo `Xclipsen/xclipsen-mod-backend`). The checkout at `/root/workspace/xclipsen-mod-backend` on `ionos` is only the live deploy path.
-- Production backend access and the safe Docker Compose update procedure are documented in `~/workspace/xclipsen-mod-backend/AGENTS.md`; follow those rules before any production inspection or deployment.
-- Make changes to the backend, backend endpoints, or its server-side behavior exclusively in `~/workspace/xclipsen-mod-backend`; do not recreate them in this mod repository.
+- Production backend access and the safe Docker Compose update procedure are documented in the backend repository's `AGENTS.md`; follow those rules before any production inspection or deployment.
+- Make changes to the backend, backend endpoints, or its server-side behavior exclusively in the backend clone on `netcup`; do not recreate them in this mod repository.
 - Always check changes to API paths, JSON fields, minigame events, sessions, or revision semantics on both sides of the contract and implement required backend adjustments in the backend repository.
 - Keep the mod feature backend and IRC/bot backend strictly separate. `ircServerBaseUrl` and `backendAuthToken` apply only to the IRC/bot bridge; never send the bearer token to the mod feature backend.
 - Do not commit or log tokens or other secrets, or include them in chat and error messages.
