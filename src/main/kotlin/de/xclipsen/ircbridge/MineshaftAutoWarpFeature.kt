@@ -92,12 +92,13 @@ object MineshaftAutoWarpFeature {
 		}
 
 		val now = System.currentTimeMillis()
-		val wasLeader = party.isLocalLeader
+		// Only a handover from a known leader; a `/party list` answer naming the player changes nothing.
+		val handedOver = party.leader != null && !party.isLocalLeader
 		party.onMessage(normalized)?.let { summoner ->
 			recentPartySummoner = summoner
 			recentPartySummonAt = now
 		}
-		if (!wasLeader && party.isLocalLeader) {
+		if (handedOver && party.isLocalLeader) {
 			flow.onLeadGained(now)
 		}
 		if (!mineshaftActive) {
