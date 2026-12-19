@@ -8,3 +8,7 @@ out/
 logs/
 /data/
 .kotlin/
+
+# Env files (secrets)
+.env
+.env.*
