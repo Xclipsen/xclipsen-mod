@@ -24,7 +24,20 @@ import kotlin.math.roundToInt
 object CommissionTracker {
 	enum class Ore(val family: String) { MITHRIL("mithril"), TITANIUM("titanium") }
 
-	data class Commission(val name: String, val percent: Double, val done: Boolean, val required: Int?, val ore: Ore?, val zone: String?) {
+	/**
+	 * One commission. [ore] is set for the Mithril/Titanium ones the Next Block Advisor counts; [family] is the
+	 * [HypixelOres] ore family any mining commission mines ([miningFamily]), null for the others; [zone] is the area a
+	 * zone commission ("Royal Mines Titanium") counts in.
+	 */
+	data class Commission(
+		val name: String,
+		val percent: Double,
+		val done: Boolean,
+		val required: Int?,
+		val ore: Ore?,
+		val zone: String?,
+		val family: String? = null,
+	) {
 		val doneCount: Int? get() = required?.let { if (done) it else (percent * it / 100.0).roundToInt().coerceIn(0, it) }
 		val left: Int? get() = required?.let { it - (doneCount ?: 0) }
 	}
@@ -63,8 +76,30 @@ object CommissionTracker {
 	 * the scoreboard shows that zone (the closest client-side stand-in for "the block is in that zone").
 	 */
 	fun activeOreCommissions(): List<Commission> {
-		val zone = normalize(ChatFormatting.stripFormatting(LocationTracker.currentZone).orEmpty())
-		return commissions.filter { it.ore != null && !it.done && (it.zone == null || normalize(it.zone).equals(zone, ignoreCase = true)) }
+		val zone = currentZone()
+		return commissions.filter { it.ore != null && !it.done && countsIn(it, zone) }
+	}
+
+	/** The sidebar zone as zone commissions name it ("Royal Mines"), "" when unknown. */
+	fun currentZone(): String = normalize(ChatFormatting.stripFormatting(LocationTracker.currentZone).orEmpty())
+
+	/** Whether [commission] counts in [zone]: anywhere-commissions always, zone commissions only in their zone. */
+	fun countsIn(commission: Commission, zone: String): Boolean =
+		commission.zone == null || normalize(commission.zone).equals(normalize(zone), ignoreCase = true)
+
+	/**
+	 * The ore family a mining commission mines, from its name: Mithril and Titanium ("Mithril Miner", "Titanium
+	 * Everywhere", "Royal Mines Titanium"), the Glacite Tunnels' "Glacite/Umber/Tungsten Collector" and the "<Gem>
+	 * Gemstone Collector" ones (gemstone:<glass colour>). Null for every other commission (slayers, raids, Hard Stone,
+	 * powder, corpses, mineshafts).
+	 */
+	internal fun miningFamily(name: String): String? {
+		val trimmed = normalize(name)
+		val ore = ZONE_ORE_PATTERN.matchEntire(trimmed)?.groupValues?.get(2) ?: ANY_ORE_PATTERN.matchEntire(trimmed)?.groupValues?.get(1)
+		if (ore != null) return ore.lowercase()
+		COLLECTOR_PATTERN.matchEntire(trimmed)?.let { return it.groupValues[1].lowercase() }
+		val gem = GEMSTONE_COLLECTOR_PATTERN.matchEntire(trimmed)?.groupValues?.get(1)?.lowercase() ?: return null
+		return AutoMinerScoring.GEMSTONE_COLORS[gem]?.let { HypixelOres.GEMSTONE_PREFIX + it }
 	}
 
 	fun onIncomingGameMessage(message: Component, overlay: Boolean) {
@@ -103,9 +138,7 @@ object CommissionTracker {
 
 	/** Reads the indented lines under the "Commissions:" header, in the order the tab list shows them. */
 	private fun readTab(client: Minecraft) {
-		val lines = client.connection?.listedOnlinePlayers.orEmpty()
-			.sortedBy { it.profile.name() }
-			.mapNotNull { entry -> entry.tabListDisplayName?.string?.let { ChatFormatting.stripFormatting(it).orEmpty().filterNot(Char::isISOControl) } }
+		val lines = TabListLines.read(client)
 		readPowder(lines)
 		val header = lines.indexOfFirst { it.trim().equals(HEADER, ignoreCase = true) }
 		widgetSeen = header >= 0
@@ -161,7 +194,7 @@ object CommissionTracker {
 			"Titanium" -> Ore.TITANIUM
 			else -> null
 		}
-		return Commission(name, percent, done, required(name, percent), ore, zoneOre?.groupValues?.get(1))
+		return Commission(name, percent, done, required(name, percent), ore, zoneOre?.groupValues?.get(1), miningFamily(name))
 	}
 
 	/** The menu's number when known, else the wiki's; starter commissions use the candidate that fits the percentage. */
@@ -279,6 +312,8 @@ object CommissionTracker {
 	private val LINE_PATTERN = Regex("""^([^:]{1,64}?):\s*(?:(DONE|COMPLETED)|(\d{1,3}(?:[.,]\d{1,2})?)%)$""", RegexOption.IGNORE_CASE)
 	private val ZONE_ORE_PATTERN = Regex("""^(Cliffside Veins|Lava Springs|Rampart's Quarry|Royal Mines|Upper Mines) (Mithril|Titanium)$""")
 	private val ANY_ORE_PATTERN = Regex("""^(Mithril|Titanium) (?:Miner|Everywhere)$""")
+	private val COLLECTOR_PATTERN = Regex("""^(Glacite|Umber|Tungsten) Collector$""")
+	private val GEMSTONE_COLLECTOR_PATTERN = Regex("""^([A-Z][a-z]{2,11}) Gemstone Collector$""")
 	private val COMPLETE_PATTERN = Regex("""^(.{3,64}?) Commission Complete!.*$""")
 	private val TASK_PATTERN = Regex("""^(?:Mine|Collect|Slay|Kill|Deposit|Punch|Loot|Damage|Find|Defeat|Obtain|Enter)\s+([\d,]+)\b""")
 	private val KNOWN_REQUIRED = mapOf(

@@ -541,6 +541,8 @@ class BridgeConfigManager(
 		value.mineshaftAutoWarpDelayMs = value.mineshaftAutoWarpDelayMs.coerceIn(500L, 30_000L)
 		value.mineshaftAutoWarpWindowMs = value.mineshaftAutoWarpWindowMs.coerceIn(5_000L, 60_000L)
 		AutoMinerOptions.normalize(value)
+		value.mineshaftAutoWarpInviteNames = MineshaftInviteList.normalize(normalizedTemplate(value.mineshaftAutoWarpInviteNames, ""))
+		value.mineshaftAutoWarpInviteTimeoutSeconds = value.mineshaftAutoWarpInviteTimeoutSeconds.coerceIn(10, 60)
 		value.slayerRngMeterDisplayEnabled = normalizedBoolean(value.slayerRngMeterDisplayEnabled)
 		value.slayerRngMeterOptimalRemovalEnabled = normalizedBoolean(value.slayerRngMeterOptimalRemovalEnabled)
 		value.slayerRngMeterCompactMode = normalizedBoolean(value.slayerRngMeterCompactMode)

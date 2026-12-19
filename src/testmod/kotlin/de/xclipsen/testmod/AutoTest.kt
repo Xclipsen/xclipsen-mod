@@ -2,6 +2,9 @@ package de.xclipsen.testmod
 
 import de.xclipsen.ircbridge.autominer.AutoMinerBot
 import de.xclipsen.ircbridge.autominer.AutoMinerOptions
+import com.mojang.authlib.GameProfile
+import de.xclipsen.ircbridge.CommissionTracker
+import de.xclipsen.ircbridge.HotbarSwapGuard
 import de.xclipsen.ircbridge.IslandType
 import de.xclipsen.ircbridge.LocationTracker
 import de.xclipsen.ircbridge.XclipsenIrcBridgeClient
@@ -13,6 +16,8 @@ import net.fabricmc.fabric.api.client.command.v2.ClientCommands
 import net.minecraft.client.Minecraft
 import net.minecraft.client.Screenshot
 import net.minecraft.client.gui.screens.PauseScreen
+import net.minecraft.client.player.RemotePlayer
+import net.minecraft.world.entity.Entity
 import net.minecraft.core.BlockPos
 import net.minecraft.world.level.block.Blocks
 import net.minecraft.world.level.block.state.BlockState
@@ -297,6 +302,87 @@ object AutoTest {
 	/** `-Dxclipsen.autotest.portalAt=<seconds>` sends the mineshaft portal line that many seconds into the run. */
 	private val PORTAL_AT_TICKS = System.getProperty("xclipsen.autotest.portalAt")?.toIntOrNull()?.takeIf { it >= 0 }?.times(20)
 
+	/**
+	 * `-Dxclipsen.autotest.commissions=true` shows the sim's fake commissions ([SimCommissions]) before the miner starts,
+	 * for the Auto Miner's Commissions preset; the start waits until the mod's tracker has read them.
+	 */
+	private val COMMISSIONS = System.getProperty("xclipsen.autotest.commissions")?.toBooleanStrictOrNull() == true
+	private const val COMMISSIONS_WAIT_TICKS = 100
+
+	private val WALK_KEYS = setOf("forward", "back", "left", "right", "jump", "sneak", "sprint", "stop")
+
+	/**
+	 * `-Dxclipsen.autotest.walk=forward:20,stop:40,left+sneak:20,...` walks the player while the miner runs (the Auto
+	 * Miner lets the player move): steps of held movement keys ([WALK_KEYS]; stop holds none) with their ticks, repeated
+	 * over the whole run. Forward and the sides follow the camera, which the miner turns.
+	 */
+	private val WALK: List<Pair<Set<String>, Int>> = System.getProperty("xclipsen.autotest.walk").orEmpty()
+		.split(',').mapNotNull { step ->
+			val parts = step.split(':').map(String::trim)
+			val ticks = parts.getOrNull(1)?.toIntOrNull()?.coerceIn(1, 1200) ?: return@mapNotNull null
+			val keys = parts[0].lowercase().split('+').filterTo(HashSet()) { it in WALK_KEYS }
+			if (keys.isEmpty()) null else keys to ticks
+		}
+	private val WALK_CYCLE_TICKS = WALK.sumOf { it.second }
+	private var walkKeys: Set<String> = emptySet()
+
+	/**
+	 * `-Dxclipsen.autotest.dummy=x,y,z;x,y,z` puts a dummy player (a RemotePlayer only this client sees, feet at the
+	 * position) at the first position as the miner starts and moves it to the next one every [DUMMY_MOVE_TICKS]: another
+	 * player in the Auto Miner's lines of sight. Switch the nearby-player failsafe off for such a run
+	 * (`autoMinerFailsafePlayerNearby=false`), or it stops the miner at once.
+	 */
+	private val DUMMY_AT: List<Vec3> = System.getProperty("xclipsen.autotest.dummy").orEmpty().split(';').mapNotNull { entry ->
+		entry.split(',').mapNotNull { it.trim().toDoubleOrNull() }.takeIf { it.size == 3 }?.let { Vec3(it[0], it[1], it[2]) }
+	}
+	private const val DUMMY_MOVE_TICKS = 300
+	private const val DUMMY_ENTITY_ID = -424_242
+	private val DUMMY_UUID = java.util.UUID.nameUUIDFromBytes("xclipsen-testmod-dummy-player".toByteArray())
+	private var dummy: RemotePlayer? = null
+
+	private fun tickDummy(client: Minecraft) {
+		if (DUMMY_AT.isEmpty() || miner == MinerMode.NONE || runTicks % DUMMY_MOVE_TICKS != 1) return
+		val level = client.level ?: return
+		val pos = DUMMY_AT[(runTicks / DUMMY_MOVE_TICKS) % DUMMY_AT.size]
+		val entity = dummy?.takeIf { it.level() === level && !it.isRemoved } ?: RemotePlayer(level, GameProfile(DUMMY_UUID, "SimDummy")).also {
+			it.id = DUMMY_ENTITY_ID
+			level.addEntity(it)
+			dummy = it
+		}
+		entity.snapTo(pos.x, pos.y, pos.z)
+		entity.setOldPosAndRot()
+		LOGGER.info("[AutoTest t={}] dummy player at ({},{},{}) box {} tick={}", runTicks, pos.x, pos.y, pos.z, entity.boundingBox, HotbarSwapGuard.currentTick())
+	}
+
+	private fun removeDummy(client: Minecraft) {
+		if (dummy == null) return
+		client.level?.removeEntity(DUMMY_ENTITY_ID, Entity.RemovalReason.DISCARDED)
+		dummy = null
+	}
+
+	private fun tickWalk(client: Minecraft) {
+		if (WALK_CYCLE_TICKS == 0 || miner == MinerMode.NONE) return
+		var at = (runTicks - 1) % WALK_CYCLE_TICKS
+		for ((keys, ticks) in WALK) {
+			if (at < ticks) return setWalk(client, keys)
+			at -= ticks
+		}
+	}
+
+	private fun setWalk(client: Minecraft, keys: Set<String>) {
+		if (keys == walkKeys) return
+		walkKeys = keys
+		val options = client.options
+		options.keyUp.setDown("forward" in keys)
+		options.keyDown.setDown("back" in keys)
+		options.keyLeft.setDown("left" in keys)
+		options.keyRight.setDown("right" in keys)
+		options.keyJump.setDown("jump" in keys)
+		options.keyShift.setDown("sneak" in keys)
+		options.keySprint.setDown("sprint" in keys)
+		LOGGER.info("[AutoTest t={}] walk {}", runTicks, keys.sorted().joinToString("+").ifEmpty { "stop" })
+	}
+
 	/** Headless runs never grab the mouse, and vanilla only digs with it grabbed ([de.xclipsen.testmod.mixin.MouseHandlerGrabMixin]). */
 	val forcesMouseGrab: Boolean get() = MINING && enabled && started && !finished
 
@@ -314,12 +400,14 @@ object AutoTest {
 			player.connection.sendCommand("hlt set inputJitter $JITTER_TICKS")
 			SETTINGS.forEach { (key, value) -> player.connection.sendCommand("hlt set $key $value") }
 			player.connection.sendCommand("hlt mining kit")
+			if (COMMISSIONS) player.connection.sendCommand("hlt mining commissions start")
 			START_AT?.let { teleport(client, player.uuid, it) }
 			LOGGER.info("[AutoTest] mining run: settings {}, miner starts in {} ticks, run lasts {} s", SETTINGS, KIT_TO_START_TICKS, total / 20)
 			return
 		}
 		if (!started) {
 			if (readyTicks < SETTLE_TICKS + KIT_TO_START_TICKS) return
+			if (COMMISSIONS && !CommissionTracker.widgetSeen && readyTicks < SETTLE_TICKS + KIT_TO_START_TICKS + COMMISSIONS_WAIT_TICKS) return
 			started = true
 			player.connection.sendCommand("hlt mining stats reset")
 			startMiner(client)
@@ -329,6 +417,10 @@ object AutoTest {
 		if (runTicks == GOURMAND_AT_TICKS) player.connection.sendCommand("hlt mining gourmand start")
 		if (runTicks == PORTAL_AT_TICKS) player.connection.sendCommand("hlt mining portal")
 		if (miner == MinerMode.SCRIPTED) ScriptedMiner.tick(client)
+		if (!finished) {
+			tickWalk(client)
+			tickDummy(client)
+		}
 		if (runTicks % SCREENSHOT_INTERVAL_TICKS == 0) screenshot(client)
 		if (runTicks % 100 == 0) {
 			val status = when (miner) {
@@ -350,6 +442,8 @@ object AutoTest {
 				else -> Unit
 			}
 			client.options.keyAttack.setDown(false)
+			setWalk(client, emptySet())
+			removeDummy(client)
 			if (miner == MinerMode.SCRIPTED) ScriptedMiner.summaryLines().forEach { LOGGER.info("[AutoTest] RUN {}", it) }
 			// The server's statistics: blocks, powder, idle time and the break times it measured.
 			client.singleplayerServer?.execute { MiningSimulation.logSummary("auto test end") }

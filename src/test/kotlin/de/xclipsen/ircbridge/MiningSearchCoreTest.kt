@@ -1,6 +1,8 @@
 package de.xclipsen.ircbridge
 
 import net.minecraft.core.BlockPos
+import net.minecraft.world.phys.AABB
+import net.minecraft.world.phys.Vec3
 import java.util.Random
 import kotlin.math.abs
 import kotlin.test.Test
@@ -189,5 +191,36 @@ class MiningSearchCoreTest {
 		assertEquals(listOf("a"), run(0.0))
 		assertEquals(listOf("a", "b", "c"), run(1.5))
 		assertEquals(listOf("a", "b", "c", "d"), run(6.0))
+	}
+
+	@Test
+	fun `a line of sight is blocked through or close past another player's inflated hitbox`() {
+		// A player at x 1.7..2.3, z -0.3..0.3, feet at y 64, inflated by the Auto Miner's clearance (0.3).
+		val player = AABB(1.7, 64.0, -0.3, 2.3, 65.8, 0.3).inflate(AutoMinerTargeting.PLAYER_CLEARANCE)
+		fun blocked(from: Vec3, to: Vec3) = MiningSearchCore.segmentBlocked(from, to, listOf(player))
+		val eye = Vec3(0.5, 65.62, 0.0)
+		assertTrue(blocked(eye, Vec3(4.0, 65.0, 0.0)), "straight through the body")
+		assertTrue(blocked(Vec3(0.5, 65.0, 0.5), Vec3(4.0, 65.0, 0.5)), "0.2 beside the hitbox, inside the clearance")
+		assertFalse(blocked(Vec3(0.5, 65.0, 0.7), Vec3(4.0, 65.0, 0.7)), "0.4 beside the hitbox")
+		assertFalse(blocked(eye, Vec3(1.3, 65.0, 0.0)), "the block ends before the player")
+		assertFalse(blocked(eye, Vec3(4.0, 68.0, 0.0)), "over the head")
+		assertFalse(MiningSearchCore.segmentBlocked(eye, Vec3(4.0, 65.0, 0.0), emptyList()))
+		// An eye inside the clearance (a player pressed against this one) blocks every line.
+		val pressed = AABB(0.2, 64.0, -0.3, 0.8, 65.8, 0.3).inflate(AutoMinerTargeting.PLAYER_CLEARANCE)
+		assertTrue(MiningSearchCore.segmentBlocked(eye, Vec3(-3.0, 65.0, 0.0), listOf(pressed)))
+	}
+
+	@Test
+	fun `a vein holds the blocks connected through faces and edges, not corners`() {
+		val vein = setOf(BlockPos(0, 0, 0), BlockPos(1, 0, 0), BlockPos(2, 1, 0), BlockPos(3, 2, 1), BlockPos(5, 0, 0))
+		val start = BlockPos(0, 0, 0)
+		val found = MiningSearchCore.connected(start, 64) { it in vein }
+		// (2,1,0) is an edge neighbour of (1,0,0); (3,2,1) only touches it at a corner; (5,0,0) is apart.
+		assertEquals(setOf(BlockPos(0, 0, 0), BlockPos(1, 0, 0), BlockPos(2, 1, 0)), found)
+		assertEquals(18, MiningSearchCore.NEIGHBOURS_18.size)
+		// The start counts even when it is no member (the block just mined), and the limit holds.
+		val fromAir = MiningSearchCore.connected(BlockPos(-1, 0, 0), 64) { it in vein }
+		assertTrue(BlockPos(-1, 0, 0) in fromAir && BlockPos(2, 1, 0) in fromAir)
+		assertEquals(2, MiningSearchCore.connected(start, 2) { it in vein }.size)
 	}
 }

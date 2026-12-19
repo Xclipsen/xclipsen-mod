@@ -199,6 +199,9 @@ loom {
 				"autotestGourmandAt" to "xclipsen.autotest.gourmandAt",
 				"autotestPortalAt" to "xclipsen.autotest.portalAt",
 				"autotestMinerConfig" to "xclipsen.autotest.minerConfig",
+				"autotestCommissions" to "xclipsen.autotest.commissions",
+				"autotestWalk" to "xclipsen.autotest.walk",
+				"autotestDummy" to "xclipsen.autotest.dummy",
 			).forEach { (gradleProperty, systemProperty) ->
 				providers.gradleProperty(gradleProperty).orNull?.let { property(systemProperty, it) }
 			}

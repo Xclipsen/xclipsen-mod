@@ -1,0 +1,83 @@
+package de.xclipsen.ircbridge.autominer
+
+import de.xclipsen.ircbridge.CommissionTracker
+import de.xclipsen.ircbridge.HypixelOres
+import net.minecraft.SharedConstants
+import net.minecraft.server.Bootstrap
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertIs
+import kotlin.test.assertNull
+
+class AutoMinerCommissionsTest {
+	init {
+		SharedConstants.tryDetectVersion()
+		Bootstrap.bootStrap()
+	}
+
+	private fun commission(name: String, percent: Double, done: Boolean = false) =
+		CommissionTracker.Commission(
+			name, percent, done, null, null,
+			Regex("^(Royal Mines|Upper Mines|Lava Springs) ").find(name)?.groupValues?.get(1),
+			CommissionTracker.miningFamily(name),
+		)
+
+	private val everywhere: (String) -> Boolean = { true }
+	private val noGemstones: (String) -> Boolean = { !it.startsWith(HypixelOres.GEMSTONE_PREFIX) }
+
+	@Test
+	fun `the most advanced commission with its ore in reach wins`() {
+		val list = listOf(commission("Mithril Miner", 20.0), commission("Titanium Everywhere", 60.0), commission("Goblin Slayer", 90.0))
+		val both = AutoMinerCommissions.choose(list, "Upper Mines", everywhere, setOf("mithril", "titanium"))
+		assertEquals("Titanium Everywhere", assertIs<AutoMinerCommissions.Choice.Work>(both).commission.name)
+		val mithrilOnly = AutoMinerCommissions.choose(list, "Upper Mines", everywhere, setOf("mithril"))
+		assertEquals("mithril", assertIs<AutoMinerCommissions.Choice.Work>(mithrilOnly).family)
+	}
+
+	@Test
+	fun `a tie keeps the commission being worked on`() {
+		val list = listOf(commission("Mithril Miner", 50.0), commission("Titanium Everywhere", 50.0))
+		val choice = AutoMinerCommissions.choose(list, "", everywhere, setOf("mithril", "titanium"), current = "Titanium Everywhere")
+		assertEquals("Titanium Everywhere", assertIs<AutoMinerCommissions.Choice.Work>(choice).commission.name)
+		val fresh = AutoMinerCommissions.choose(list, "", everywhere, setOf("mithril", "titanium"))
+		assertEquals("Mithril Miner", assertIs<AutoMinerCommissions.Choice.Work>(fresh).commission.name)
+	}
+
+	@Test
+	fun `a zone commission counts only in its zone`() {
+		val list = listOf(commission("Royal Mines Titanium", 80.0), commission("Mithril Miner", 10.0))
+		val inZone = AutoMinerCommissions.choose(list, "Royal Mines", everywhere, setOf("mithril", "titanium"))
+		assertEquals("Royal Mines Titanium", assertIs<AutoMinerCommissions.Choice.Work>(inZone).commission.name)
+		val elsewhere = AutoMinerCommissions.choose(list, "Upper Mines", everywhere, setOf("mithril", "titanium"))
+		assertEquals("Mithril Miner", assertIs<AutoMinerCommissions.Choice.Work>(elsewhere).commission.name)
+		val onlyZone = listOf(commission("Royal Mines Titanium", 80.0))
+		assertEquals(AutoMinerCommissions.NONE_HERE, assertIs<AutoMinerCommissions.Choice.Stop>(
+			AutoMinerCommissions.choose(onlyZone, "Upper Mines", everywhere, setOf("titanium")),
+		).reason)
+	}
+
+	@Test
+	fun `open commissions without their ore in reach wait`() {
+		val list = listOf(commission("Mithril Miner", 20.0), commission("Umber Collector", 30.0))
+		val choice = AutoMinerCommissions.choose(list, "", everywhere, setOf("titanium"))
+		assertEquals(2, assertIs<AutoMinerCommissions.Choice.Wait>(choice).open.size)
+	}
+
+	@Test
+	fun `done commissions are skipped, and all done stops with the claim hint`() {
+		val list = listOf(commission("Mithril Miner", 100.0), commission("Titanium Everywhere", 40.0, done = true), commission("Goblin Slayer", 10.0))
+		val choice = AutoMinerCommissions.choose(list, "", everywhere, setOf("mithril", "titanium"))
+		assertEquals(AutoMinerCommissions.ALL_DONE, assertIs<AutoMinerCommissions.Choice.Stop>(choice).reason)
+		assertEquals(AutoMinerCommissions.ALL_DONE, AutoMinerCommissions.stopReason(list, "", everywhere))
+	}
+
+	@Test
+	fun `no mining commission at all, or gemstones where none grow, is nothing to work on here`() {
+		val slayers = listOf(commission("Goblin Slayer", 10.0), commission("Hard Stone Miner", 50.0))
+		assertEquals(AutoMinerCommissions.NONE_HERE, AutoMinerCommissions.stopReason(slayers, "", everywhere))
+		assertEquals(AutoMinerCommissions.NONE_HERE, AutoMinerCommissions.stopReason(emptyList(), "", everywhere))
+		val gems = listOf(commission("Ruby Gemstone Collector", 10.0))
+		assertEquals(AutoMinerCommissions.NONE_HERE, AutoMinerCommissions.stopReason(gems, "", noGemstones))
+		assertNull(AutoMinerCommissions.stopReason(gems, "", everywhere))
+	}
+}

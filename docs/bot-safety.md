@@ -1,7 +1,7 @@
 # Bot safety
 
 The failsafes every bot shares live in `automation/safety`. The Hideonleaf bot was the first user (until December 2026
-these classes lived in `hideonleaf/` with a `Hideonleaf` prefix); the stationary Auto Miner is the second. Stateful
+these classes lived in `hideonleaf/` with a `Hideonleaf` prefix); the Auto Miner is the second. Stateful
 pieces (`BotFailsafe`, `BotFailsafeAlert`) are one instance per bot; the policies (`BotScreenPolicy`, `BotMaxRuntime`,
 `BotChat`) are pure objects. Each bot passes its own values (log name, trace sink, guards, sound); nothing here adds
 config fields, a bot maps its own settings onto the plain `BotFailsafe.Options` values.
@@ -76,9 +76,14 @@ world changes itself (they depend on its hops and the trip to Galatea) and recor
 The Auto Miner (`autominer/AutoMinerBot`) passes: its tool slot watched, the held slot, death, island, server and
 world change, forced rotation (setting, 25°), low health (setting, 35 %), another player within its radius with
 `nearbyPlayerMs = 0` (la: stop at once), staff chat, name mention, its chat words, and the full-inventory line as a
-warning. It expects no damage (the damage guard stays off; mobs hit miners) and makes no moves of its own, so every
-position jump is a teleport. It records entering a Glacite Mineshaft itself; every screen stops it through
-`BotScreenPolicy`.
+warning. It expects no damage (the damage guard stays off; mobs hit miners) and makes no moves of its own; the player
+may walk, sneak, sprint and jump meanwhile (`AutomationInput.playerMovement`), which stays far below the teleport jump,
+so every position jump is still a teleport. Its attack key stays down the whole time it mines (la: like a held left
+click, also between blocks and while the camera turns); its `holdAttack` guard lets it up only over an entity, so neither
+the hold nor a click lands on a player or NPC. Its targeting treats every other player's hitbox (inflated by
+`AutoMinerTargeting.PLAYER_CLEARANCE`, 0.3) as an obstacle in the line of sight, drops a target once a player steps
+into the line and checks the Pickobulus throw the same way. It records entering a Glacite Mineshaft itself; every screen stops it
+through `BotScreenPolicy`, a server menu right after the player's own key or click (`ownMenu`) quietly.
 
 ## Failsafe alert
 
@@ -96,7 +101,12 @@ provider is read when the alert plays, so a changed setting counts; null keeps i
 `LOADING` (world loading, progress, generic message) and `SERVER` (menus, books, signs, dialogs, death and disconnect
 screens). `stopCause(kind, travelling, hopping, expectedMenu)` is the stop it causes, or null to keep running: a server
 screen is a failsafe, a loading screen only outside hops and trips, a player screen stops quietly (`USER`) except on a
-trip that only waits for warps. `expectedMenu` exempts only the one menu the bot itself just asked for.
+trip that only waits for warps. `expectedMenu` exempts only the one menu the bot itself just asked for. `ownMenu`
+(opt-in, the Auto Miner; Hideonleaf keeps every server menu a failsafe) makes a server menu a quiet `USER` stop when
+`isOwnMenu(screen, BotOwnInput.msSincePress())` holds: a container (not the player's inventory) that opened at most
+`OWN_MENU_MS` (2 s) after the player's own key press or mouse click. `BotOwnInput` records those presses from the
+keyboard and mouse mixins, movement keys left out (they pass through while a bot runs). A menu nobody asked for stays
+a failsafe; a command typed in chat needs nothing extra, as the chat screen already stopped the bot quietly.
 `stopReason(screen, cause)` names it ("a server menu opened", "a screen opened"). `disconnectCause(pauseMenuOpen)` is
 `USER` for a Disconnect from the pause menu and `FAILSAFE` otherwise; `isLoading` and `isChanging` serve arrival waits
 and the alert.

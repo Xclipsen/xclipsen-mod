@@ -1,0 +1,77 @@
+package de.xclipsen.ircbridge.autominer
+
+import de.xclipsen.ircbridge.CommissionTracker
+
+/**
+ * The commission the Auto Miner's Commissions preset works on, from the [CommissionTracker]'s list (no parsing of its
+ * own). la's rule: among the open mining commissions that count here and whose ore is in reach, the most advanced one
+ * (highest progress); when it is done the next one. Pure, unit-tested; the bot passes the families in reach.
+ */
+internal object AutoMinerCommissions {
+	sealed interface Choice {
+		/** Mine [commission]'s ore ([CommissionTracker.Commission.family]). */
+		data class Work(val commission: CommissionTracker.Commission) : Choice {
+			val family: String get() = commission.family!!
+		}
+
+		/** Mining commissions are open here, but none has its ore in reach: wait (the player walks, ores regenerate). */
+		data class Wait(val open: List<CommissionTracker.Commission>) : Choice
+
+		/** Nothing to work on: stop with [reason]. */
+		data class Stop(val reason: String) : Choice
+	}
+
+	/**
+	 * The open mining commissions that count in [zone] (zone commissions only there), whose ore [usable] accepts (one
+	 * that exists where the player mines), in the tracker's order.
+	 */
+	fun workable(commissions: List<CommissionTracker.Commission>, zone: String, usable: (String) -> Boolean): List<CommissionTracker.Commission> =
+		commissions.filter { commission ->
+			val family = commission.family
+			family != null && !isDone(commission) && usable(family) && CommissionTracker.countsIn(commission, zone)
+		}
+
+	/**
+	 * What to work on: the most advanced of the [workable] commissions whose family is in [inReach] ([current], the one
+	 * being worked on, wins a tie); [Choice.Wait] when none has its ore in reach; [Choice.Stop] when no mining commission
+	 * is open here ([ALL_DONE] when every mining commission is done, else [NONE_HERE]).
+	 */
+	fun choose(
+		commissions: List<CommissionTracker.Commission>,
+		zone: String,
+		usable: (String) -> Boolean,
+		inReach: Set<String>,
+		current: String? = null,
+	): Choice {
+		val open = workable(commissions, zone, usable)
+		if (open.isEmpty()) return Choice.Stop(emptyReason(commissions))
+		var best: CommissionTracker.Commission? = null
+		for (commission in open) {
+			if (commission.family !in inReach) continue
+			val leader = best
+			if (leader == null || commission.percent > leader.percent ||
+				(commission.percent == leader.percent && commission.name.equals(current, ignoreCase = true))
+			) {
+				best = commission
+			}
+		}
+		return best?.let { Choice.Work(it) } ?: Choice.Wait(open)
+	}
+
+	/** Why nothing can be worked on here ([ALL_DONE] or [NONE_HERE]), or null while a [workable] commission is open. */
+	fun stopReason(commissions: List<CommissionTracker.Commission>, zone: String, usable: (String) -> Boolean): String? =
+		if (workable(commissions, zone, usable).isNotEmpty()) null else emptyReason(commissions)
+
+	private fun emptyReason(commissions: List<CommissionTracker.Commission>): String {
+		val mining = commissions.filter { it.family != null }
+		return if (mining.isNotEmpty() && mining.all(::isDone)) ALL_DONE else NONE_HERE
+	}
+
+	/** The tab list's DONE, the chat's completion or a full bar. */
+	fun isDone(commission: CommissionTracker.Commission): Boolean = commission.done || commission.percent >= FULL_PERCENT
+
+	/** Stop reasons, also the start blockers (the chat line reads "stopped: <reason>." or "can't start: <reason>."). */
+	const val ALL_DONE = "all mining commissions are done: claim them in /commissions"
+	const val NONE_HERE = "no mining commission to work on here"
+	private const val FULL_PERCENT = 100.0
+}

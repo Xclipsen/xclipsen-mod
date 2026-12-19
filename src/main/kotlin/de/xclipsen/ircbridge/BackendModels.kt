@@ -349,10 +349,12 @@ class BridgeConfig {
 	@JvmField var mineshaftAutoWarpCorpseRule: String = ""
 	@JvmField var mineshaftAutoWarpDelayMs: Long = 3500L
 	@JvmField var mineshaftAutoWarpWindowMs: Long = 55000L
-	/** Auto Miner (Mining): the stationary miner macro; the bot reads them through AutoMinerOptions. Shared, not account-scoped. */
+	/** Auto Miner (Mining): the miner macro; the bot reads them through AutoMinerOptions. Shared, not account-scoped. */
 	@JvmField var autoMinerModuleEnabled: Boolean = false
 	@JvmField var autoMinerStartProfileId: String = ""
 	@JvmField var autoMinerStartLoadoutSlot: Int = 0
+	/** custom, mineshaft or commissions (AutoMinerOptions.PRESETS); the presets override Mode, Targets and the ability. */
+	@JvmField var autoMinerPreset: String = AutoMinerOptions.PRESET_CUSTOM
 	@JvmField var autoMinerMode: String = AutoMinerOptions.MODE_BEST
 	@JvmField var autoMinerTargets: MutableList<String> = AutoMinerTargets.DEFAULT_KEYS.toMutableList()
 	@JvmField var autoMinerBlockIds: String = ""
@@ -383,6 +385,8 @@ class BridgeConfig {
 	@JvmField var autoMinerFailsafeAlertSoundVolume: Float = 1.0f
 	@JvmField var autoMinerFailsafeAlertSoundPitch: Float = 1.0f
 	@JvmField var autoMinerStatusHudEnabled: Boolean = true
+	@JvmField var mineshaftAutoWarpInviteNames: String = ""
+	@JvmField var mineshaftAutoWarpInviteTimeoutSeconds: Int = 60
 	@JvmField var deploybleModuleEnabled: Boolean = false
 	@JvmField var slayerModuleEnabled: Boolean = false
 	@JvmField var slayerSpawnAnnouncerEnabled: Boolean = true
@@ -693,6 +697,7 @@ class BridgeConfig {
 		it.autoMinerModuleEnabled = autoMinerModuleEnabled
 		it.autoMinerStartProfileId = autoMinerStartProfileId
 		it.autoMinerStartLoadoutSlot = autoMinerStartLoadoutSlot
+		it.autoMinerPreset = autoMinerPreset
 		it.autoMinerMode = autoMinerMode
 		it.autoMinerTargets = autoMinerTargets.toMutableList()
 		it.autoMinerBlockIds = autoMinerBlockIds
@@ -723,6 +728,8 @@ class BridgeConfig {
 		it.autoMinerFailsafeAlertSoundVolume = autoMinerFailsafeAlertSoundVolume
 		it.autoMinerFailsafeAlertSoundPitch = autoMinerFailsafeAlertSoundPitch
 		it.autoMinerStatusHudEnabled = autoMinerStatusHudEnabled
+		it.mineshaftAutoWarpInviteNames = mineshaftAutoWarpInviteNames
+		it.mineshaftAutoWarpInviteTimeoutSeconds = mineshaftAutoWarpInviteTimeoutSeconds
 		it.deploybleModuleEnabled = deploybleModuleEnabled
 		it.slayerModuleEnabled = slayerModuleEnabled
 		it.slayerSpawnAnnouncerEnabled = slayerSpawnAnnouncerEnabled

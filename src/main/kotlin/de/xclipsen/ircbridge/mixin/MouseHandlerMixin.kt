@@ -4,6 +4,7 @@ import de.xclipsen.ircbridge.EtherwarpWaypointAssist
 import de.xclipsen.ircbridge.MousematFarmingKeybinds
 import de.xclipsen.ircbridge.MousematFeature
 import de.xclipsen.ircbridge.autominer.AutoMinerBot
+import de.xclipsen.ircbridge.automation.safety.BotOwnInput
 import de.xclipsen.ircbridge.hideonleaf.HideonleafBot
 import net.minecraft.client.Minecraft
 import net.minecraft.client.MouseHandler
@@ -43,5 +44,6 @@ abstract class MouseHandlerMixin {
 		if (window != Minecraft.getInstance().window.handle()) return
 		// Amethyst reports polled mouse buttons as released, so Farming Keybinds follow the button events instead.
 		MousematFarmingKeybinds.onMouseButton(buttonInfo.button(), action)
+		BotOwnInput.onMouseButton(action)
 	}
 }

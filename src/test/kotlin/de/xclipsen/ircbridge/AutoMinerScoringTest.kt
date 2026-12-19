@@ -232,4 +232,34 @@ class AutoMinerScoringTest {
 			assertEquals(direct, AutoMinerScoring.boxSum(sums, side, x0, y0, z0, x1, y1, z1), 1e-9)
 		}
 	}
+
+	@Test
+	fun `the bot's turn costs every degree, none is free`() {
+		assertEquals(0.0, AutoMinerScoring.botTurnTicks(-0.1))
+		assertEquals(AutoMinerScoring.BOT_TURN_TICKS_PER_RADIAN * Math.PI, AutoMinerScoring.botTurnTicks(Math.PI), 1e-9)
+		assertTrue(AutoMinerScoring.botTurnTicks(Math.toRadians(20.0)) > 0.0)
+	}
+
+	@Test
+	fun `the human-like order prefers neighbours in the vein, a kept direction, and the nearest next vein`() {
+		fun share(dx: Int, dy: Int, dz: Int, inVein: Boolean = true, sx: Int = 0, sy: Int = 0, sz: Int = 0) =
+			AutoMinerScoring.orderShare(dx, dy, dz, inVein, sx, sy, sz)
+		// Face and edge neighbours cost nothing without a direction; farther blocks cost per block.
+		assertEquals(0.0, share(1, 0, 0))
+		assertEquals(0.0, share(1, 1, 0))
+		assertTrue(share(1, 1, 1) > 0.0)
+		assertTrue(share(3, 0, 0) > share(2, 0, 0))
+		// Leaving the vein costs the jump on top of the distance; a near next vein beats a far one.
+		assertEquals(AutoMinerScoring.VEIN_JUMP_SHARE, share(1, 0, 0, inVein = false), 1e-9)
+		assertTrue(share(4, 0, 0, inVein = false) > share(4, 0, 0))
+		assertTrue(share(5, 0, 0, inVein = false) > share(2, 0, 0, inVein = false))
+		// Keeping the last step's direction is free, a right angle costs half, a reversal the full sweep.
+		assertEquals(0.0, share(1, 0, 0, sx = 1))
+		assertEquals(AutoMinerScoring.SWEEP_SHARE / 2.0, share(0, 0, 1, sx = 1), 1e-9)
+		assertEquals(AutoMinerScoring.SWEEP_SHARE, share(-1, 0, 0, sx = 1), 1e-9)
+		// Outside the vein the direction does not count.
+		assertEquals(share(-1, 0, 0, inVein = false), share(-1, 0, 0, inVein = false, sx = 1), 1e-9)
+		// Shares, so they outweigh the default Variation's near-best margin (15 %) also on slow gemstones.
+		assertTrue(share(4, 0, 0) > 0.15)
+	}
 }
