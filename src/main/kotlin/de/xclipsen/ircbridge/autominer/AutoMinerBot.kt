@@ -187,6 +187,15 @@ object AutoMinerBot {
 	private val glanceTurn = DoubleArray(2)
 	private var hesitations = 0
 	private var glances = 0
+	/** The small body moves while mining (sneak taps). */
+	private val bodyMoves = AutoMinerBodyMoves()
+	/** The bot's sneak tap holds the key until this tick, or -1. */
+	private var sneakTapEnd = -1L
+	/** The second tap of a double tap starts at this tick, or -1. */
+	private var sneakTapNext = -1L
+	/** Tick the bot last pressed or let go of sneak: the eye's crouch move after it is not the player's move. */
+	private var crouchChangeTick = Long.MIN_VALUE / 2
+	private var sneakTaps = 0
 	/** The eye when [next] was picked, and when the last pick while waiting ran. */
 	private var nextEye: Vec3? = null
 	private var waitPickEye: Vec3? = null
@@ -337,6 +346,7 @@ object AutoMinerBot {
 			State.CLAIM -> Unit
 		}
 		observeDig(gameMode)
+		tickBodyMoves(player)
 		// While waiting the player has the hands: their use click (AOTV) and attack key pass through.
 		AutomationInput.playerHands = state == State.WAITING
 		if (runTicks % HUD_REFRESH_TICKS == 0 || stateTicks == 1) refreshHud()
@@ -570,6 +580,11 @@ object AutoMinerBot {
 		hesitations = 0
 		glances = 0
 		quirks.reset(HotbarSwapGuard.currentTick())
+		sneakTapEnd = -1L
+		sneakTapNext = -1L
+		crouchChangeTick = Long.MIN_VALUE / 2
+		sneakTaps = 0
+		bodyMoves.reset(HotbarSwapGuard.currentTick())
 		nextEye = null
 		waitPickEye = null
 		walkedBlocks = 0.0
@@ -1101,8 +1116,57 @@ object AutoMinerBot {
 		if (previous == null) return
 		val distance = previous.distanceToSqr(eye)
 		if (distance < MOVE_EPSILON_SQ) return
-		lastMoveTick = HotbarSwapGuard.currentTick()
+		val tick = HotbarSwapGuard.currentTick()
+		// The bot's own sneak tap only lowers or raises the eye: not a move of the player.
+		val dx = eye.x - previous.x
+		val dz = eye.z - previous.z
+		if (dx * dx + dz * dz < MOVE_EPSILON_SQ && tick - crouchChangeTick <= CROUCH_SETTLE_TICKS) return
+		lastMoveTick = tick
 		walkedBlocks += kotlin.math.sqrt(distance)
+	}
+
+	/**
+	 * The small body moves while mining ([bodyMoves]): now and then a sneak tap, sometimes a double tap. Only while the
+	 * bot mines (state MINING) and the player neither walks nor sneaks themselves; any other state ends a tap at once.
+	 */
+	private fun tickBodyMoves(player: LocalPlayer) {
+		val tick = HotbarSwapGuard.currentTick()
+		val mining = state == State.MINING
+		if (sneakTapEnd >= 0) {
+			if (mining && tick < sneakTapEnd) return
+			AutomationInput.sneak = false
+			sneakTapEnd = -1L
+			crouchChangeTick = tick
+			return
+		}
+		if (!mining) {
+			sneakTapNext = -1L
+			return
+		}
+		if (sneakTapNext >= 0) {
+			if (tick >= sneakTapNext) {
+				sneakTapNext = -1L
+				startSneakTap(tick, second = true)
+			}
+			return
+		}
+		if (!bodyMoves.due(tick)) return
+		if (isMoving(tick) || player.isShiftKeyDown) {
+			bodyMoves.postpone(tick)
+			return
+		}
+		bodyMoves.moved(tick)
+		startSneakTap(tick, second = false)
+		if (bodyMoves.doubleTap()) sneakTapNext = sneakTapEnd + bodyMoves.tapGapTicks()
+	}
+
+	private fun startSneakTap(tick: Long, second: Boolean) {
+		val ticks = bodyMoves.tapTicks()
+		AutomationInput.sneak = true
+		sneakTapEnd = tick + ticks
+		crouchChangeTick = tick
+		sneakTaps++
+		AutoMinerDebug.log { "SNEAK tap ${ticks}t${if (second) " (second)" else ""}" }
 	}
 
 	/** The player moved within the last [MOVE_GRACE_TICKS]. */
@@ -1635,7 +1699,7 @@ object AutoMinerBot {
 			"dig=$dig next=${next?.pos?.toShortString() ?: "none"} carry=${carryPos?.toShortString() ?: "none"} blocks=$blocksMined " +
 			String.format(Locale.ROOT, "(%.1f/min, last %dt)", blocksPerMinute(), lastBreakTicks) +
 			" taken=$takenByOthers stuck=$stuckTargets missedAims=$missedAims restarts=$restarts offDig=$offDigReturns " +
-			"boxClamps=${HumanRotation.boxClamps} hesitations=$hesitations glances=$glances excluded=${excluded.size} " +
+			"boxClamps=${HumanRotation.boxClamps} hesitations=$hesitations glances=$glances sneakTaps=$sneakTaps excluded=${excluded.size} " +
 			String.format(Locale.ROOT, "walked=%.1f moving=%s leftBehind=%d reaims=%d playerBlocks=%d ", walkedBlocks, isMoving(HotbarSwapGuard.currentTick()), leftBehind, reaims, playerBlocks) +
 			"ability=${if ((plan ?: resolvePlan()).useAbility) "on" else "off"} uses=$abilityUses gourmand=$gourmandActive tasty=${tasty.count} " +
 				"claims=$claimed in $claimTrips trips (${AutoMinerClaimTrip.statusLine()}) mouseFree=${!locksMouse()} handovers=$handovers " +
@@ -1736,6 +1800,8 @@ object AutoMinerBot {
 	private const val PICKOBULUS_RECHECK_MS = 5_000L
 	/** An eye that moved less than this (squared blocks) in a tick stands still; 0.01 blocks. */
 	private const val MOVE_EPSILON_SQ = 1.0E-4
+	/** Ticks after the bot's sneak press or release in which a purely vertical eye move is the crouch, not the player. */
+	private const val CROUCH_SETTLE_TICKS = 4L
 	/** Ticks after the last move the player still counts as moving (timeouts let go instead of excluding). */
 	private const val MOVE_GRACE_TICKS = 10L
 	/** The player's own input while waiting holds off the next pick and the claim trip this long (they look for the next spot). */
