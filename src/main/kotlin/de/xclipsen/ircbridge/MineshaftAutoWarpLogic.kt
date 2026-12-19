@@ -117,6 +117,8 @@ internal class MineshaftPartyTracker(private val localName: () -> String) {
 	val isLocalLeader: Boolean
 		get() = leader?.equals(localName(), ignoreCase = true) == true
 
+	fun isMember(name: String): Boolean = memberSet.any { it.equals(name, ignoreCase = true) }
+
 	/** Forgets everything, e.g. on disconnect. */
 	fun clear() {
 		memberSet.clear()
@@ -259,7 +261,7 @@ internal class MineshaftPartyTracker(private val localName: () -> String) {
 		private const val DISBANDED_BECAUSE = "The party was disbanded because "
 		private val USERNAME = Regex("^[A-Za-z0-9_]{1,16}$")
 		private val YOU_JOINED = Regex("^You have joined (.+?)'s? party!$")
-		private val OTHER_JOINED = Regex("^(.+?) joined the party\\.$")
+		internal val OTHER_JOINED = Regex("^(.+?) joined the party\\.$")
 		private val PARTYING_WITH = Regex("^You'll be partying with: (.+)$")
 		private val LIST_HEADER = Regex("^Party Members \\(\\d+\\)$")
 		private val LIST_LINE = Regex("^Party (Leader|Moderators|Members): (.+)$")
@@ -269,7 +271,8 @@ internal class MineshaftPartyTracker(private val localName: () -> String) {
 		private val SUMMONED = Regex("^Party Leader, (.+?), summoned you to their server\\.$")
 		private val DISBANDED = Regex("^(.+?) has disbanded the party!$")
 		private val KICKED_YOU = Regex("^You have been kicked from the party by .+$")
-		private val MEMBER_REMOVED = listOf(
+		/** Lines that say another player is no longer in the party. */
+		internal val MEMBER_REMOVED = listOf(
 			Regex("^(.+?) has left the party\\.$"),
 			Regex("^(.+?) has been removed from the party\\.$"),
 			Regex("^(.+?) was removed from your party because they disconnected\\.$"),
@@ -286,7 +289,34 @@ internal class MineshaftPartyTracker(private val localName: () -> String) {
 	}
 }
 
-internal enum class MineshaftWarpFailure { NOT_LEADER, NOT_IN_PARTY, TOO_FAST }
+internal enum class MineshaftWarpFailure { NOT_LEADER, NOT_IN_PARTY, TOO_FAST, COOLDOWN }
+
+internal enum class MineshaftInviteFailure(val reason: String) {
+	UNKNOWN_NAME("no player with that name"),
+	OFFLINE("not online"),
+}
+
+/** What chat said about the player's invites, party members, warps or who arrived in the shaft. */
+internal sealed interface MineshaftPartyEvent {
+	/** "<player> invited <name> to the party!": Hypixel took the player's invite. */
+	data class Invited(val name: String) : MineshaftPartyEvent
+
+	/** An invite was refused; Hypixel's line does not name the player. */
+	data class InviteFailed(val failure: MineshaftInviteFailure) : MineshaftPartyEvent
+
+	data class InviteExpired(val name: String) : MineshaftPartyEvent
+
+	data class Joined(val name: String) : MineshaftPartyEvent
+
+	/** Left, was removed, kicked or disconnected. */
+	data class Left(val name: String) : MineshaftPartyEvent
+
+	/** "warped to your instance" or "entered the mineshaft!". */
+	data class InShaft(val name: String) : MineshaftPartyEvent
+
+	/** "SkyBlock Party Warp (N players)": the last `/party warp` went through. */
+	data class Warped(val players: Int) : MineshaftPartyEvent
+}
 
 /** The mineshaft and command result lines the AutoWarp reacts to. */
 internal object MineshaftChat {
@@ -303,25 +333,164 @@ internal object MineshaftChat {
 		message == NOT_LEADER_MESSAGE -> MineshaftWarpFailure.NOT_LEADER
 		message in MineshaftPartyTracker.NO_PARTY_MESSAGES -> MineshaftWarpFailure.NOT_IN_PARTY
 		message.startsWith(TOO_FAST_PREFIX) -> MineshaftWarpFailure.TOO_FAST
+		WARP_COOLDOWN.matches(message) -> MineshaftWarpFailure.COOLDOWN
 		else -> null
 	}
+
+	/** Party lines with plain names only, so player chat ("[MVP+] X: ...") never matches. */
+	fun partyEvent(message: String, localName: String): MineshaftPartyEvent? {
+		when (message) {
+			UNKNOWN_PLAYER_MESSAGE -> return MineshaftPartyEvent.InviteFailed(MineshaftInviteFailure.UNKNOWN_NAME)
+			OFFLINE_PLAYER_MESSAGE -> return MineshaftPartyEvent.InviteFailed(MineshaftInviteFailure.OFFLINE)
+		}
+		INVITED.matchEntire(message)?.let { match ->
+			val inviter = name(match.groupValues[1]) ?: return null
+			if (!inviter.equals(localName, ignoreCase = true)) return null
+			return name(match.groupValues[2])?.let(MineshaftPartyEvent::Invited)
+		}
+		INVITE_EXPIRED.matchEntire(message)?.let { return name(it.groupValues[1])?.let(MineshaftPartyEvent::InviteExpired) }
+		MineshaftPartyTracker.OTHER_JOINED.matchEntire(message)?.let { return name(it.groupValues[1])?.let(MineshaftPartyEvent::Joined) }
+		for (pattern in MineshaftPartyTracker.MEMBER_REMOVED) {
+			pattern.matchEntire(message)?.let { return name(it.groupValues[1])?.let(MineshaftPartyEvent::Left) }
+		}
+		(WARPED_IN.matchEntire(message) ?: ENTERED_SHAFT.matchEntire(message))?.let { match ->
+			return name(match.groupValues[1])
+				?.takeUnless { it.equals(localName, ignoreCase = true) }
+				?.let(MineshaftPartyEvent::InShaft)
+		}
+		WARP_DONE.matchEntire(message)?.let { return it.groupValues[1].toIntOrNull()?.let(MineshaftPartyEvent::Warped) }
+		return null
+	}
+
+	private fun name(raw: String): String? = MineshaftPartyTracker.cleanPlayerName(raw)
 
 	private val WHITESPACE = Regex("\\s+")
 	private val LOOT = Regex("^(LAPIS|UMBER|TUNGSTEN|VANGUARD) CORPSE LOOT!$")
 	private const val CAVE_IN_MESSAGE = "The mineshaft entrance has caved in... it doesn't look like anyone else will be able to get in here."
 	private const val NOT_LEADER_MESSAGE = "You are not this party's leader!"
 	private const val TOO_FAST_PREFIX = "You are sending commands too fast!"
+	private const val UNKNOWN_PLAYER_MESSAGE = "Couldn't find a player with that name!"
+	private const val OFFLINE_PLAYER_MESSAGE = "You cannot invite that player since they're not online."
+	private val WARP_COOLDOWN = Regex("^Please wait \\d+ seconds? between SkyBlock warps!$")
+	private val INVITED = Regex("^(.+?) invited (.+?) to the party! They have \\d+ seconds to accept\\.$")
+	private val INVITE_EXPIRED = Regex("^The party invite to (.+?) has expired\\.$")
+
+	// A symbol (sword, check mark, pickaxe) may lead these lines.
+	private val WARPED_IN = Regex("^(?:[^\\w\\[\\s]+ )?(.+?) warped to your (?:instance|server)$")
+	private val ENTERED_SHAFT = Regex("^(?:[^\\w\\[\\s]+ )?(.+?) entered the mineshaft!$")
+	private val WARP_DONE = Regex("^SkyBlock Party Warp \\((\\d+) players?\\)$")
+}
+
+/** The Invite Players setting: Minecraft names split by commas (or spaces), deduplicated ignoring case. */
+internal object MineshaftInviteList {
+	const val MAX_NAMES = 8
+
+	data class ParseResult(val names: List<String>, val error: String?)
+
+	fun parse(raw: String): ParseResult {
+		val names = ArrayList<String>()
+		var error: String? = null
+		for (token in raw.split(SEPARATORS).filter(String::isNotEmpty)) {
+			if (!NAME.matches(token)) {
+				error = error ?: "Invalid player name: ${token.take(20)}"
+				continue
+			}
+			if (names.none { it.equals(token, ignoreCase = true) }) names += token
+		}
+		if (names.size > MAX_NAMES) {
+			return ParseResult(names.take(MAX_NAMES), error ?: "At most $MAX_NAMES players.")
+		}
+		return ParseResult(names, error)
+	}
+
+	fun validate(raw: String): String? = parse(raw).error
+
+	/** The valid names as `a, b`; invalid ones and those past [MAX_NAMES] are dropped. */
+	fun normalize(raw: String): String = parse(raw).names.joinToString(", ")
+
+	private val SEPARATORS = Regex("[,;\\s]+")
+	private val NAME = Regex("^[A-Za-z0-9_]{3,16}$")
+}
+
+/**
+ * The tab list's "Frozen Corpses:" widget: one line per corpse of the shaft, e.g. ` Lapis: NOT LOOTED`. Unlike the
+ * entity scan it lists every corpse at once, also those out of range.
+ */
+internal object MineshaftCorpseWidget {
+	data class Entry(val name: String, val type: FrozenCorpseType?, val looted: Boolean)
+
+	/** The widget's entries in tab order, or null without the widget. Blank lines are skipped; any other line ends it. */
+	fun parse(lines: List<String>): List<Entry>? {
+		val header = lines.indexOfFirst { it.trim().equals(HEADER, ignoreCase = true) }
+		if (header < 0) return null
+		val entries = ArrayList<Entry>()
+		for (index in header + 1 until lines.size) {
+			val line = lines[index].trim()
+			if (line.isEmpty()) continue
+			val match = LINE.matchEntire(line) ?: break
+			entries += Entry(match.groupValues[1], FrozenCorpseType.byAlias(match.groupValues[1]), match.groupValues[2].isEmpty())
+		}
+		return entries
+	}
+
+	fun totalCounts(entries: List<Entry>): Map<FrozenCorpseType, Int> =
+		FrozenCorpseType.countByType(entries.mapNotNull(Entry::type))
+
+	fun openCounts(entries: List<Entry>): Map<FrozenCorpseType, Int> =
+		FrozenCorpseType.countByType(entries.filterNot(Entry::looted).mapNotNull(Entry::type))
+
+	const val HEADER = "Frozen Corpses:"
+	private val LINE = Regex("^(\\w+): (NOT )?LOOTED$")
 }
 
 /**
  * The warp decisions of one mineshaft visit: which party command to send next, if any. Every command is spaced and
  * capped per visit, so a missing answer or a refusing leader never turns into command or party-chat spam.
+ *
+ * Without invite names it warps the party once, as before. With them ("step mode") it invites every listed player who
+ * is not in the party and warps again whenever a member is outside the shaft that no warp has covered yet (a joiner),
+ * 5 s apart, until the shaft holds [MAX_SHAFT_PLAYERS], it caves in or the window ends.
  */
 internal class MineshaftWarpFlow {
-	enum class Command(val text: String) {
+	enum class Kind(val text: String) {
 		PARTY_LIST("party list"),
 		REQUEST_LEAD("pc !ptme"),
 		PARTY_WARP("party warp"),
+		INVITE("party invite"),
+	}
+
+	data class Command(val kind: Kind, val target: String? = null) {
+		val text: String get() = if (target == null) kind.text else "${kind.text} $target"
+
+		companion object {
+			val PARTY_LIST = Command(Kind.PARTY_LIST)
+			val REQUEST_LEAD = Command(Kind.REQUEST_LEAD)
+			val PARTY_WARP = Command(Kind.PARTY_WARP)
+
+			fun invite(name: String) = Command(Kind.INVITE, name)
+		}
+	}
+
+	enum class InviteState(val label: String) {
+		PENDING("not invited yet"),
+		IN_PARTY("in the party"),
+		INVITED("invited"),
+		JOINED("joined"),
+		IN_SHAFT("in the shaft"),
+		UNKNOWN_NAME("unknown name"),
+		OFFLINE("offline"),
+		GAVE_UP("gave up"),
+		LEFT("left the party"),
+	}
+
+	class Invitee(val name: String) {
+		var state = InviteState.PENDING
+		var since = 0L
+
+		fun move(to: InviteState, now: Long) {
+			state = to
+			since = now
+		}
 	}
 
 	var enteredAt = 0L
@@ -337,13 +506,32 @@ internal class MineshaftWarpFlow {
 		private set
 	var leadRequests = 0
 		private set
+
+	var invitees: List<Invitee> = emptyList()
+		private set
 	private var lastListAt = 0L
 	private var lastLeadRequestAt = 0L
 	private var retryWarpAt = 0L
 	private var awaitingWarpResultUntil = 0L
+	private var lastWarpAt = 0L
+	private var previousWarpAt = 0L
+	private var lastInviteAt = 0L
+
+	/** Other players in the shaft and members a sent warp is bringing in, lower case. */
+	private val inShaft = HashSet<String>()
+	private val covered = HashSet<String>()
+	private var lastWarpCovered: Set<String> = emptySet()
+
+	/** Invites sent and not answered yet, oldest first: Hypixel's refusals do not name the player. */
+	private val awaitingAnswer = ArrayDeque<Invitee>()
+
+	val stepMode: Boolean get() = invitees.isNotEmpty()
+	val warpCap: Int get() = if (stepMode) MAX_STEP_WARP_ATTEMPTS else MAX_WARP_ATTEMPTS
+	val playersInShaft: Int get() = 1 + inShaft.size
+	val shaftFull: Boolean get() = playersInShaft >= MAX_SHAFT_PLAYERS
 
 	/** Starts a new mineshaft visit; [foreignOwner] is the leader who just summoned the player into it. */
-	fun enter(now: Long, foreignOwner: String?) {
+	fun enter(now: Long, foreignOwner: String?, inviteNames: List<String> = emptyList()) {
 		enteredAt = now
 		caveIn = false
 		this.foreignOwner = foreignOwner
@@ -351,50 +539,82 @@ internal class MineshaftWarpFlow {
 		warpAttempts = 0
 		listRequests = 0
 		leadRequests = 0
+		invitees = inviteNames.map(::Invitee)
 		lastListAt = 0L
 		lastLeadRequestAt = 0L
 		retryWarpAt = 0L
 		awaitingWarpResultUntil = 0L
+		lastWarpAt = 0L
+		previousWarpAt = 0L
+		lastInviteAt = 0L
+		inShaft.clear()
+		covered.clear()
+		lastWarpCovered = emptySet()
+		awaitingAnswer.clear()
 	}
 
-	/** Nothing more to send this visit: caved in, warp sent, someone else's shaft or past the warp window. */
-	fun finished(now: Long, windowMs: Long): Boolean = caveIn || warpSent || foreignOwner != null || now - enteredAt > windowMs
+	/** Nothing more to send this visit: caved in, someone else's shaft, past the window, or (without invites) warped. */
+	fun finished(now: Long, windowMs: Long): Boolean =
+		caveIn || foreignOwner != null || now - enteredAt > windowMs || (!stepMode && warpSent)
 
 	fun next(now: Long, delayMs: Long, windowMs: Long, ruleMatched: Boolean, party: MineshaftPartyTracker): Command? {
-		if (caveIn || warpSent || foreignOwner != null || !ruleMatched) {
+		if (caveIn || foreignOwner != null || !ruleMatched || (!stepMode && warpSent)) {
 			return null
 		}
 		val elapsed = now - enteredAt
 		if (elapsed > windowMs || elapsed < delayMs) {
 			return null
 		}
-		if (party.known && party.members.isEmpty()) {
+		// Alone, only invites can bring anyone in; the first joiner makes the player leader.
+		val alone = party.known && party.members.isEmpty()
+		if (alone && !stepMode) {
 			return null
 		}
-		if (!party.known || party.leader == null) {
+		if (!alone && (!party.known || party.leader == null)) {
 			return Command.PARTY_LIST.takeIf { listRequests < MAX_LIST_REQUESTS && now - lastListAt >= LIST_INTERVAL_MS }
 		}
-		if (!party.isLocalLeader) {
+		if (!alone && !party.isLocalLeader) {
 			return Command.REQUEST_LEAD.takeIf { leadRequests < MAX_LEAD_REQUESTS && now - lastLeadRequestAt >= LEAD_INTERVAL_MS }
 		}
-		return Command.PARTY_WARP.takeIf { warpAttempts < MAX_WARP_ATTEMPTS && now >= retryWarpAt }
+		if (shaftFull) {
+			return null
+		}
+		if (stepMode) {
+			invitees.forEach { if (it.state == InviteState.PENDING && party.isMember(it.name)) it.move(InviteState.IN_PARTY, now) }
+			if (now - lastInviteAt >= INVITE_INTERVAL_MS) {
+				invitees.firstOrNull { it.state == InviteState.PENDING }?.let { return Command.invite(it.name) }
+			}
+		}
+		val outside = party.members.any { key(it) !in inShaft && key(it) !in covered }
+		val spaced = lastWarpAt == 0L || now - lastWarpAt >= WARP_SPACING_MS
+		return Command.PARTY_WARP.takeIf { outside && spaced && warpAttempts < warpCap && now >= retryWarpAt }
 	}
 
 	fun onSent(command: Command, now: Long, party: MineshaftPartyTracker) {
-		when (command) {
-			Command.PARTY_LIST -> {
+		when (command.kind) {
+			Kind.PARTY_LIST -> {
 				listRequests++
 				lastListAt = now
 				party.listPending = true
 			}
-			Command.REQUEST_LEAD -> {
+			Kind.REQUEST_LEAD -> {
 				leadRequests++
 				lastLeadRequestAt = now
 			}
-			Command.PARTY_WARP -> {
+			Kind.PARTY_WARP -> {
 				warpAttempts++
 				warpSent = true
 				awaitingWarpResultUntil = now + WARP_RESULT_WINDOW_MS
+				previousWarpAt = lastWarpAt
+				lastWarpAt = now
+				lastWarpCovered = party.members.map(::key).filterTo(HashSet()) { it !in covered }
+				covered += lastWarpCovered
+			}
+			Kind.INVITE -> {
+				val invitee = invitee(command.target ?: return) ?: return
+				invitee.move(InviteState.INVITED, now)
+				lastInviteAt = now
+				awaitingAnswer.addLast(invitee)
 			}
 		}
 	}
@@ -406,20 +626,103 @@ internal class MineshaftWarpFlow {
 		}
 		warpSent = false
 		awaitingWarpResultUntil = 0L
-		retryWarpAt = now + WARP_RETRY_DELAY_MS
+		covered -= lastWarpCovered
+		lastWarpCovered = emptySet()
+		lastWarpAt = previousWarpAt
+		retryWarpAt = now + if (failure == MineshaftWarpFailure.COOLDOWN) WARP_SPACING_MS else WARP_RETRY_DELAY_MS
 		if (failure == MineshaftWarpFailure.NOT_LEADER) {
 			party.forgetLeader()
 		}
 		return true
 	}
 
+	/** Applies a party line of this visit; returns a chat line for the player when an invite is given up. */
+	fun onPartyEvent(event: MineshaftPartyEvent, now: Long): String? {
+		when (event) {
+			is MineshaftPartyEvent.Invited -> awaitingAnswer.removeAll { it.name.equals(event.name, ignoreCase = true) }
+			is MineshaftPartyEvent.InviteFailed -> {
+				while (awaitingAnswer.firstOrNull()?.let { now - it.since > INVITE_ANSWER_WINDOW_MS } == true) {
+					awaitingAnswer.removeFirst()
+				}
+				val invitee = awaitingAnswer.removeFirstOrNull()?.takeIf { it.state == InviteState.INVITED } ?: return null
+				val state = if (event.failure == MineshaftInviteFailure.UNKNOWN_NAME) InviteState.UNKNOWN_NAME else InviteState.OFFLINE
+				invitee.move(state, now)
+				return "Could not invite ${invitee.name}: ${event.failure.reason}."
+			}
+			is MineshaftPartyEvent.InviteExpired -> {
+				val invitee = invitee(event.name)?.takeIf { it.state == InviteState.INVITED } ?: return null
+				invitee.move(InviteState.GAVE_UP, now)
+				return "${invitee.name} did not accept the invite, giving up."
+			}
+			is MineshaftPartyEvent.Joined -> {
+				awaitingAnswer.removeAll { it.name.equals(event.name, ignoreCase = true) }
+				invitee(event.name)
+					?.takeIf { it.state == InviteState.PENDING || it.state == InviteState.INVITED || it.state == InviteState.GAVE_UP }
+					?.move(InviteState.JOINED, now)
+			}
+			is MineshaftPartyEvent.Left -> {
+				covered -= key(event.name)
+				invitee(event.name)
+					?.takeIf { it.state == InviteState.IN_PARTY || it.state == InviteState.JOINED }
+					?.move(InviteState.LEFT, now)
+			}
+			is MineshaftPartyEvent.InShaft -> {
+				inShaft += key(event.name)
+				invitee(event.name)?.move(InviteState.IN_SHAFT, now)
+			}
+			is MineshaftPartyEvent.Warped -> awaitingWarpResultUntil = 0L
+		}
+		return null
+	}
+
+	/**
+	 * Gives up invites nobody accepted within [timeoutMs], or all open ones once the shaft caved in or the window
+	 * ended; returns one chat line per name given up.
+	 */
+	fun expireInvites(now: Long, timeoutMs: Long, windowMs: Long): List<String> {
+		val closedBy = when {
+			caveIn -> "the shaft caved in"
+			now - enteredAt > windowMs -> "the warp window ended"
+			else -> null
+		}
+		val lines = ArrayList<String>(0)
+		for (invitee in invitees) {
+			if (invitee.state != InviteState.INVITED) continue
+			when {
+				closedBy != null -> lines += "${invitee.name} did not join before $closedBy, giving up."
+				now - invitee.since >= timeoutMs -> lines += "${invitee.name} did not join within ${timeoutMs / 1_000}s, giving up."
+				else -> continue
+			}
+			invitee.move(InviteState.GAVE_UP, now)
+		}
+		return lines
+	}
+
+	fun inviteStatus(now: Long): String = invitees.joinToString(" | ") { invitee ->
+		val age = if (invitee.state == InviteState.INVITED) " ${(now - invitee.since) / 1_000}s" else ""
+		"${invitee.name}: ${invitee.state.label}$age"
+	}.ifEmpty { "none" }
+
+	private fun invitee(name: String): Invitee? = invitees.firstOrNull { it.name.equals(name, ignoreCase = true) }
+
+	private fun key(name: String): String = name.lowercase(Locale.ROOT)
+
 	companion object {
 		const val MAX_LIST_REQUESTS = 3
 		const val MAX_LEAD_REQUESTS = 3
 		const val MAX_WARP_ATTEMPTS = 3
+
+		/** Step mode: one warp per guest arriving on their own (at most 3 fit) and one retry each. */
+		const val MAX_STEP_WARP_ATTEMPTS = 6
+		const val MAX_SHAFT_PLAYERS = 4
 		const val LIST_INTERVAL_MS = 5_000L
 		const val LEAD_INTERVAL_MS = 8_000L
+		const val INVITE_INTERVAL_MS = 1_000L
+
+		/** Hypixel allows one SkyBlock warp per 5 s; the margin covers the way to the server. */
+		const val WARP_SPACING_MS = 5_500L
 		const val WARP_RESULT_WINDOW_MS = 2_500L
 		const val WARP_RETRY_DELAY_MS = 3_000L
+		const val INVITE_ANSWER_WINDOW_MS = 3_000L
 	}
 }

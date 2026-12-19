@@ -347,6 +347,8 @@ class BridgeConfig {
 	@JvmField var mineshaftAutoWarpCorpseRule: String = ""
 	@JvmField var mineshaftAutoWarpDelayMs: Long = 3500L
 	@JvmField var mineshaftAutoWarpWindowMs: Long = 55000L
+	@JvmField var mineshaftAutoWarpInviteNames: String = ""
+	@JvmField var mineshaftAutoWarpInviteTimeoutSeconds: Int = 60
 	@JvmField var deploybleModuleEnabled: Boolean = false
 	@JvmField var slayerModuleEnabled: Boolean = false
 	@JvmField var slayerSpawnAnnouncerEnabled: Boolean = true
@@ -654,6 +656,8 @@ class BridgeConfig {
 		it.mineshaftAutoWarpCorpseRule = mineshaftAutoWarpCorpseRule
 		it.mineshaftAutoWarpDelayMs = mineshaftAutoWarpDelayMs
 		it.mineshaftAutoWarpWindowMs = mineshaftAutoWarpWindowMs
+		it.mineshaftAutoWarpInviteNames = mineshaftAutoWarpInviteNames
+		it.mineshaftAutoWarpInviteTimeoutSeconds = mineshaftAutoWarpInviteTimeoutSeconds
 		it.deploybleModuleEnabled = deploybleModuleEnabled
 		it.slayerModuleEnabled = slayerModuleEnabled
 		it.slayerSpawnAnnouncerEnabled = slayerSpawnAnnouncerEnabled

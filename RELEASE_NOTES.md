@@ -23,5 +23,5 @@ The file is bundled into the core JAR and read by `ReleaseNotes.kt`; `ReleaseNot
 - Change Hideonleaf Macro: left clicks, Click Distance, Follow Bullet, calm walks, Jump Boost off
 - Fix Hideonleaf Macro: no longer stuck in water, lily pads, pits, shafts, vines, canopies or shells
 - Fix Honey Trees: right "lather now" advice and reliably learned attract times
-- Fix Mining: Glacite ores seen, AutoWarp works, faster commissions, Mineshaft Portal ESP
+- Fix Mining: Glacite ores seen, AutoWarp invites friends, faster commissions, Portal ESP
 - Removed: the broken Wormhole Finder and the outdated Purple Terracotta highlight

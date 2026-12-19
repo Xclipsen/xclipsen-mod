@@ -103,9 +103,7 @@ object CommissionTracker {
 
 	/** Reads the indented lines under the "Commissions:" header, in the order the tab list shows them. */
 	private fun readTab(client: Minecraft) {
-		val lines = client.connection?.listedOnlinePlayers.orEmpty()
-			.sortedBy { it.profile.name() }
-			.mapNotNull { entry -> entry.tabListDisplayName?.string?.let { ChatFormatting.stripFormatting(it).orEmpty().filterNot(Char::isISOControl) } }
+		val lines = TabListLines.read(client)
 		readPowder(lines)
 		val header = lines.indexOfFirst { it.trim().equals(HEADER, ignoreCase = true) }
 		widgetSeen = header >= 0
