@@ -1,0 +1,175 @@
+package de.xclipsen.ircbridge.autominer.walk
+
+import de.xclipsen.ircbridge.automation.WarpBlocks
+import de.xclipsen.ircbridge.automation.WarpCells
+import de.xclipsen.ircbridge.hideonleaf.HideonleafRays
+import net.minecraft.core.BlockPos
+
+/**
+ * Where a player can stand and how they get from one standing cell to the next on foot (pure, any thread): the rules of
+ * the commission walker's search ([WalkSearch]), smoothing ([WalkPath]) and steering ([WalkFollower]). Blocks come from
+ * the shared [WarpCells] classification ([WarpBlocks], the Hideonleaf planner's), so a live level
+ * ([de.xclipsen.ircbridge.automation.EtherwarpRays.levelCells]) and a test grid read the same way.
+ *
+ * A standing cell is the feet cell: feet and head passable, a support block below (collision top 0.5..1, so slabs
+ * count), nothing harmful (lava, fire, magma, powder snow, cobwebs, cactus, ...) and no water in the body. Unknown
+ * (unloaded) cells never count. Moves go to the eight neighbour columns:
+ * - [WALK]: the same cell height, feet at most [STEP_HEIGHT] apart (vanilla steps up slabs by itself);
+ * - [JUMP]: one block up, orthogonal only, with room above the head before the jump;
+ * - [DROP]: walking off an edge into the same column 1..[MAX_DROP] blocks lower, orthogonal only, the column free from
+ *   the head height down;
+ * - diagonal steps only on level ground with both cells they cut past standable at the same height, so the body never
+ *   clips a corner or drifts over a hole there.
+ */
+internal object WalkCells {
+	const val NONE = 0
+	const val WALK = 1
+	const val JUMP = 2
+	const val DROP = 3
+
+	/** Highest drop the search walks off (fall damage starts above 3 blocks). */
+	const val MAX_DROP = 3
+
+	/** Vanilla step height: a rise up to this is walked. */
+	const val STEP_HEIGHT = 0.6
+
+	/** A jump reaches this high (1.25 blocks); more needs a pillar or a ladder. */
+	const val JUMP_HEIGHT = 1.2
+
+	/** Eye height of a standing player. */
+	const val EYE_HEIGHT = 1.62
+
+	/** Half the player's width, and the margin the smoothed line keeps beyond it. */
+	const val BODY_HALF_WIDTH = 0.3
+	const val LINE_MARGIN = 0.08
+
+	val DIRECTIONS_X = intArrayOf(1, -1, 0, 0, 1, 1, -1, -1)
+	val DIRECTIONS_Z = intArrayOf(0, 0, 1, -1, 1, -1, 1, -1)
+
+	fun passable(flags: Int): Boolean = flags and (WarpBlocks.PASSABLE or WarpBlocks.UNKNOWN) == WarpBlocks.PASSABLE
+
+	/** Feet and head at (x, y, z) are free, dry and harmless, and the block below holds the player. */
+	fun standable(cells: WarpCells, x: Int, y: Int, z: Int): Boolean {
+		val feet = cells.flags(x, y, z)
+		val head = cells.flags(x, y + 1, z)
+		val below = cells.flags(x, y - 1, z)
+		if ((feet or head or below) and (WarpBlocks.UNKNOWN or WarpBlocks.HARMFUL) != 0) return false
+		if ((feet or head) and WarpBlocks.WATER != 0) return false
+		return feet and WarpBlocks.PASSABLE != 0 && head and WarpBlocks.PASSABLE != 0 && below and WarpBlocks.SUPPORT != 0
+	}
+
+	fun standable(cells: WarpCells, cell: Long): Boolean = standable(cells, BlockPos.getX(cell), BlockPos.getY(cell), BlockPos.getZ(cell))
+
+	/** Real feet height on standing cell (x, y, z) (a bottom slab below gives y - 0.5), see [HideonleafRays.feetY]. */
+	fun feetY(cells: WarpCells, x: Int, y: Int, z: Int): Double = HideonleafRays.feetY(cells, x, y, z)
+
+	fun feetY(cells: WarpCells, cell: Long): Double = feetY(cells, BlockPos.getX(cell), BlockPos.getY(cell), BlockPos.getZ(cell))
+
+	/**
+	 * The move from standing cell (x, y, z) towards direction [direction] (index into [DIRECTIONS_X]): the target cell
+	 * packed with [BlockPos.asLong] into [out] and its kind returned ([NONE] when there is no move that way).
+	 */
+	fun move(cells: WarpCells, x: Int, y: Int, z: Int, direction: Int, out: LongArray): Int {
+		val dx = DIRECTIONS_X[direction]
+		val dz = DIRECTIONS_Z[direction]
+		val tx = x + dx
+		val tz = z + dz
+		val feet = feetY(cells, x, y, z)
+		if (dx != 0 && dz != 0) {
+			if (!standable(cells, tx, y, tz) || !standable(cells, tx, y, z) || !standable(cells, x, y, tz)) return NONE
+			if (!level(feet, feetY(cells, tx, y, tz)) || !level(feet, feetY(cells, tx, y, z)) || !level(feet, feetY(cells, x, y, tz))) return NONE
+			out[0] = BlockPos.asLong(tx, y, tz)
+			return WALK
+		}
+		if (standable(cells, tx, y, tz)) {
+			val rise = feetY(cells, tx, y, tz) - feet
+			if (rise > STEP_HEIGHT && (rise > JUMP_HEIGHT || !passable(cells.flags(x, y + 2, z)))) return NONE
+			out[0] = BlockPos.asLong(tx, y, tz)
+			return if (rise > STEP_HEIGHT) JUMP else WALK
+		}
+		// One up: jump onto the block in front, with room above the head here.
+		if (standable(cells, tx, y + 1, tz)) {
+			val rise = feetY(cells, tx, y + 1, tz) - feet
+			if (rise > JUMP_HEIGHT || !passable(cells.flags(x, y + 2, z))) return NONE
+			out[0] = BlockPos.asLong(tx, y + 1, tz)
+			return if (rise > STEP_HEIGHT) JUMP else WALK
+		}
+		// Down: the column in front is free at feet and head height and the fall stops on the first support below.
+		if (!passable(cells.flags(tx, y, tz)) || !passable(cells.flags(tx, y + 1, tz))) return NONE
+		for (drop in 1..MAX_DROP) {
+			val ty = y - drop
+			val flags = cells.flags(tx, ty, tz)
+			if (passable(flags)) continue
+			// The first non-passable block below stops the fall: land on it, or nothing (water, harm, a fence, unknown).
+			if (drop == 1) return NONE
+			val landing = ty + 1
+			if (!standable(cells, tx, landing, tz)) return NONE
+			out[0] = BlockPos.asLong(tx, landing, tz)
+			return DROP
+		}
+		return NONE
+	}
+
+	private fun level(a: Double, b: Double): Boolean = kotlin.math.abs(a - b) <= STEP_HEIGHT
+
+	/**
+	 * Extra cost (blocks) of standing in (x, y, z) beyond the distance: next to a wall (the run scrapes it), next to an
+	 * edge (a column without ground within a block below: a corner cut or a push drops the player), next to something
+	 * harmful. Keeps paths in the middle of a tunnel.
+	 */
+	fun penalty(cells: WarpCells, x: Int, y: Int, z: Int): Double {
+		var penalty = 0.0
+		for (direction in 0 until 4) {
+			val nx = x + DIRECTIONS_X[direction]
+			val nz = z + DIRECTIONS_Z[direction]
+			val feet = cells.flags(nx, y, nz)
+			val head = cells.flags(nx, y + 1, nz)
+			if ((feet or head or cells.flags(nx, y - 1, nz)) and WarpBlocks.HARMFUL != 0) {
+				penalty += HARM_PENALTY
+				continue
+			}
+			if (!passable(feet) || !passable(head)) {
+				penalty += WALL_PENALTY
+				continue
+			}
+			if (!passable(cells.flags(nx, y - 1, nz))) continue
+			// Open above and below: ground within one more block, else an edge.
+			if (passable(cells.flags(nx, y - 2, nz))) penalty += EDGE_PENALTY
+		}
+		return penalty
+	}
+
+	const val WALL_PENALTY = 0.12
+	const val EDGE_PENALTY = 0.5
+	const val HARM_PENALTY = 3.0
+
+	/**
+	 * Whether a body walking the straight line between feet points ([ax], [az]) and ([bx], [bz]) at cell height [y] only
+	 * covers standable columns whose feet lie within [STEP_HEIGHT] of [feet]: the 0.6-wide body plus [LINE_MARGIN] is
+	 * sampled every [LINE_STEP] blocks.
+	 */
+	fun lineClear(cells: WarpCells, ax: Double, az: Double, bx: Double, bz: Double, y: Int, feet: Double): Boolean {
+		val dx = bx - ax
+		val dz = bz - az
+		val length = kotlin.math.sqrt(dx * dx + dz * dz)
+		val samples = (length / LINE_STEP).toInt() + 1
+		val half = BODY_HALF_WIDTH + LINE_MARGIN
+		var lastColumn = Long.MIN_VALUE
+		for (sample in 0..samples) {
+			val t = sample.toDouble() / samples
+			val px = ax + dx * t
+			val pz = az + dz * t
+			for (corner in 0 until 4) {
+				val cx = kotlin.math.floor(px + if (corner and 1 == 0) -half else half).toInt()
+				val cz = kotlin.math.floor(pz + if (corner and 2 == 0) -half else half).toInt()
+				val column = BlockPos.asLong(cx, y, cz)
+				if (column == lastColumn) continue
+				lastColumn = column
+				if (!standable(cells, cx, y, cz) || !level(feet, feetY(cells, cx, y, cz))) return false
+			}
+		}
+		return true
+	}
+
+	const val LINE_STEP = 0.2
+}
