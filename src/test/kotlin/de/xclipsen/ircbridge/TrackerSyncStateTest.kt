@@ -36,10 +36,10 @@ class TrackerSyncStateTest {
 	fun `nothing is sent before the backend answered once`() {
 		val sync = state()
 		sync.commit(counts("kills" to 1.0))
-		assertNull(sync.nextToSend())
+		assertNull(sync.nextToSend(0L))
 		sync.adopt(0L, TrackerCounts())
-		assertEquals("request-0", sync.nextToSend()?.requestId)
-		assertNull(sync.nextToSend(), "one mutation at a time")
+		assertEquals("request-0", sync.nextToSend(0L)?.requestId)
+		assertNull(sync.nextToSend(0L), "one mutation at a time")
 	}
 
 	@Test
@@ -47,7 +47,7 @@ class TrackerSyncStateTest {
 		val sync = state()
 		sync.adopt(0L, TrackerCounts())
 		sync.commit(counts("kills" to 1.0))
-		val head = sync.nextToSend()!!
+		val head = sync.nextToSend(0L)!!
 		sync.commit(counts("kills" to 3.0))
 
 		assertEquals(2, sync.pending.size)
@@ -72,8 +72,8 @@ class TrackerSyncStateTest {
 		val sync = state()
 		sync.adopt(0L, TrackerCounts())
 		sync.commit(counts("kills" to 2.0))
-		val head = sync.nextToSend()!!
-		val shown = sync.onApplied(head.requestId, 1L, counts("kills" to 2.0))
+		val head = sync.nextToSend(0L)!!
+		val shown = sync.onApplied(head.requestId, 1L, counts("kills" to 2.0), 0L)
 
 		assertTrue(sync.pending.isEmpty())
 		assertNull(sync.sending)
@@ -82,15 +82,61 @@ class TrackerSyncStateTest {
 	}
 
 	@Test
+	fun `an answered mutation pauses the next one while the tracker keeps counting`() {
+		val sync = state()
+		val interval = TrackerSyncState.SEND_INTERVAL_MS
+		sync.adopt(0L, TrackerCounts())
+		sync.commit(counts("activeMs" to 1_000.0))
+		val head = sync.nextToSend(0L)!!
+		sync.onApplied(head.requestId, 1L, counts("activeMs" to 1_000.0), 5_000L)
+		// A running bot books its time again with every answer.
+		sync.commit(counts("activeMs" to 1_200.0))
+		sync.commit(counts("activeMs" to 1_500.0))
+
+		assertNull(sync.nextToSend(5_000L + interval - 1))
+		assertEquals(1, sync.pending.size, "growth during the pause stays one increment")
+		assertEquals(500.0, sync.nextToSend(5_000L + interval)?.counts?.counter("activeMs"))
+	}
+
+	@Test
+	fun `a refused mutation pauses the next one too`() {
+		val sync = state()
+		sync.adopt(0L, TrackerCounts())
+		sync.commit(counts("kills" to 1.0))
+		val head = sync.nextToSend(0L)!!
+		sync.commit(counts("kills" to 2.0))
+		sync.onRejected(head.requestId, 5_000L)
+
+		assertNull(sync.nextToSend(5_000L))
+		assertEquals(1.0, sync.nextToSend(5_000L + TrackerSyncState.SEND_INTERVAL_MS)?.counts?.counter("kills"))
+	}
+
+	@Test
+	fun `a reset skips the pause and a clock set back does not stretch it`() {
+		val sync = state()
+		sync.adopt(0L, TrackerCounts())
+		sync.commit(counts("kills" to 1.0))
+		sync.onApplied(sync.nextToSend(0L)!!.requestId, 1L, counts("kills" to 1.0), 10_000_000L)
+		sync.reset()
+		assertTrue(sync.nextToSend(10_000_000L)!!.reset)
+		sync.onApplied(sync.pending[0].requestId, 2L, TrackerCounts(), 10_000_000L)
+
+		sync.commit(counts("kills" to 1.0))
+		assertNull(sync.nextToSend(10_000_000L))
+		// Clock set back by an hour: the pause would otherwise last an hour and a minute.
+		assertEquals(1.0, sync.nextToSend(10_000_000L - 3_600_000L)?.counts?.counter("kills"))
+	}
+
+	@Test
 	fun `a revision mismatch re-bases and retries the same request`() {
 		val sync = state()
 		sync.adopt(0L, TrackerCounts())
 		sync.commit(counts("kills" to 2.0))
-		val head = sync.nextToSend()!!
+		val head = sync.nextToSend(0L)!!
 		sync.onRetry()
 		sync.adopt(1L, counts("kills" to 7.0))
 
-		val retry = sync.nextToSend()!!
+		val retry = sync.nextToSend(0L)!!
 		assertEquals(head.requestId, retry.requestId)
 		assertEquals(1L, sync.revision)
 		assertEquals(9.0, sync.projected().counter("kills"))
@@ -101,7 +147,7 @@ class TrackerSyncStateTest {
 		val sync = state()
 		sync.adopt(0L, counts("kills" to 4.0))
 		sync.commit(counts("kills" to 5.0))
-		sync.nextToSend()
+		sync.nextToSend(0L)
 		sync.onRetry() // no answer: it may have been applied
 		sync.commit(counts("kills" to 8.0))
 		sync.reset()
@@ -117,7 +163,7 @@ class TrackerSyncStateTest {
 		val sync = state()
 		sync.adopt(2L, counts("kills" to 1.0))
 		sync.commit(counts("kills" to 4.0, items = mapOf("Book" to 2L)))
-		sync.nextToSend()
+		sync.nextToSend(0L)
 
 		val reloaded = state(sync.toFile())
 		assertEquals(2L, reloaded.revision)

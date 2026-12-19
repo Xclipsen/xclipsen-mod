@@ -1,31 +1,91 @@
 package de.xclipsen.ircbridge
 
 import net.minecraft.client.Minecraft
+import net.minecraft.client.multiplayer.ClientLevel
+import net.minecraft.core.BlockPos
 import net.minecraft.core.component.DataComponents
-import net.minecraft.world.item.component.CustomData
+import net.minecraft.world.entity.Entity
 import net.minecraft.world.entity.EquipmentSlot
 import net.minecraft.world.entity.decoration.ArmorStand
 import net.minecraft.world.item.ItemStack
-import net.minecraft.world.level.entity.EntityTypeTest
+import java.util.EnumMap
 import java.util.Locale
 
+/**
+ * Finds the Frozen Corpses of a Glacite Mineshaft for Corpse ESP and Mineshaft AutoWarp: one entity scan on a bounded
+ * tick interval while either module is on, cached for the glow hooks (every entity, every frame) and the warp rule.
+ */
 object FrozenCorpseDetector {
+	private var tickCounter = 0
+
+	/** Corpse armor stands loaded right now; a few at most, so lookups scan it without allocating. */
+	private var loadedCorpses: List<LoadedCorpse> = emptyList()
+
+	/** Every corpse seen since entering this mineshaft, by position; kept while its entity is out of range. */
+	private val seenCorpses = LinkedHashMap<BlockPos, FrozenCorpseType>()
+
 	fun isInMineshaftArea(): Boolean {
 		return LocationTracker.isInMineshaft
 	}
 
-	fun findNearbyCorpses(client: Minecraft, range: Double = DEFAULT_SCAN_RANGE): List<DetectedFrozenCorpse> {
-		val world = client.level ?: return emptyList()
-		val player = client.player ?: return emptyList()
-		val searchBox = player.boundingBox.inflate(range)
-
-		return world.getEntities(
-			EntityTypeTest.forClass(ArmorStand::class.java),
-			searchBox,
-			::looksLikeCorpseStand,
-		).mapNotNull { armorStand ->
-			resolveCorpseType(armorStand)?.let { type -> DetectedFrozenCorpse(type, armorStand) }
+	/** [active]: a module that needs corpses is on. Outside a mineshaft the cache is dropped. */
+	fun onTick(client: Minecraft, active: Boolean) {
+		val level = client.level
+		if (!active || level == null || client.player == null || !isInMineshaftArea()) {
+			reset()
+			return
 		}
+		if (++tickCounter < SCAN_INTERVAL_TICKS) {
+			return
+		}
+		tickCounter = 0
+		scan(level)
+	}
+
+	fun onWorldChange() {
+		reset()
+	}
+
+	/** The corpse type of [entity] from the last scan; cheap enough for per-frame hooks. */
+	fun loadedType(entity: Entity): FrozenCorpseType? {
+		val corpses = loadedCorpses
+		val id = entity.id
+		for (index in 0 until corpses.size) {
+			val corpse = corpses[index]
+			if (corpse.entityId == id) {
+				return corpse.type
+			}
+		}
+		return null
+	}
+
+	/** Corpses seen in this mineshaft, by position. */
+	fun seenCorpses(): Map<BlockPos, FrozenCorpseType> = seenCorpses
+
+	fun loadedCounts(): Map<FrozenCorpseType, Int> = FrozenCorpseType.countByType(loadedCorpses.map(LoadedCorpse::type))
+
+	private fun scan(level: ClientLevel) {
+		val previous = loadedCorpses
+		val loaded = ArrayList<LoadedCorpse>(previous.size)
+		for (entity in level.entitiesForRendering()) {
+			val armorStand = entity as? ArmorStand ?: continue
+			if (!looksLikeCorpseStand(armorStand)) {
+				continue
+			}
+			// A stand stays the corpse it was; only new stands read their helmet's custom data.
+			val type = previous.firstOrNull { it.entityId == armorStand.id }?.type
+				?: resolveCorpseType(armorStand)
+				?: continue
+			loaded += LoadedCorpse(armorStand.id, type)
+			seenCorpses[armorStand.blockPosition()] = type
+		}
+		loadedCorpses = loaded
+	}
+
+	private fun reset() {
+		tickCounter = 0
+		loadedCorpses = emptyList()
+		seenCorpses.clear()
 	}
 
 	fun looksLikeCorpseStand(armorStand: ArmorStand): Boolean {
@@ -50,7 +110,7 @@ object FrozenCorpseDetector {
 			return null
 		}
 
-		val customData = stack.get(DataComponents.CUSTOM_DATA) as? CustomData ?: return null
+		val customData = stack.get(DataComponents.CUSTOM_DATA) ?: return null
 		val id = customData.copyTag().getString("id").orElse("").trim()
 		if (id.isEmpty()) {
 			return null
@@ -58,10 +118,7 @@ object FrozenCorpseDetector {
 		return FrozenCorpseType.byInternalId(id)
 	}
 
-	data class DetectedFrozenCorpse(
-		val type: FrozenCorpseType,
-		val armorStand: ArmorStand,
-	)
+	private class LoadedCorpse(val entityId: Int, val type: FrozenCorpseType)
 
 	enum class FrozenCorpseType(
 		val shortCode: String,
@@ -109,8 +166,24 @@ object FrozenCorpseDetector {
 				val normalized = alias.uppercase(Locale.ROOT)
 				return entries.firstOrNull { normalized in it.aliases }
 			}
+
+			fun countByType(types: Iterable<FrozenCorpseType>): Map<FrozenCorpseType, Int> {
+				val counts = EnumMap<FrozenCorpseType, Int>(FrozenCorpseType::class.java)
+				for (type in types) {
+					counts[type] = (counts[type] ?: 0) + 1
+				}
+				return counts
+			}
+
+			/** E.g. `2L 1U`, or `none`. */
+			fun formatCounts(counts: Map<FrozenCorpseType, Int>): String {
+				val summary = entries
+					.mapNotNull { kind -> counts[kind]?.takeIf { it > 0 }?.let { "$it${kind.shortCode}" } }
+					.joinToString(" ")
+				return summary.ifBlank { "none" }
+			}
 		}
 	}
 
-	private const val DEFAULT_SCAN_RANGE = 196.0
+	private const val SCAN_INTERVAL_TICKS = 5
 }

@@ -75,6 +75,12 @@ object NebulaScreenshots : ScreenshotProvider {
 		) { client -> openNebula(client, "MINING", "PICKAXE_COOLDOWN") }
 
 		screens.register(
+			name = "nebula-mineshaftwarp",
+			description = "Mining with Mineshaft AutoWarp selected: the corpse rule with its syntax help, delay and window",
+			needsWorld = true,
+		) { client -> openNebula(client, "MINING", "MINESHAFT_AUTOWARP") }
+
+		screens.register(
 			name = "nebula-sven",
 			description = "Galatea with Sven 5 Solver selected: its toggles, box style and colour",
 			needsWorld = true,

@@ -233,7 +233,6 @@ class XclipsenIrcBridgeClient : ClientModInitializer {
 		LevelRenderEvents.COLLECT_SUBMITS.register { context -> DuplicoEspFeature.render(context) }
 		LevelRenderEvents.COLLECT_SUBMITS.register { context -> HideyhoEspFeature.render(context) }
 		LevelRenderEvents.COLLECT_SUBMITS.register { context -> VisitorHelperFeature.render(context) }
-		LevelRenderEvents.COLLECT_SUBMITS.register { context -> CorpseEspFeature.render(context) }
 		LevelRenderEvents.COLLECT_SUBMITS.register { context -> M5Feature.render(context) }
 		LevelRenderEvents.COLLECT_SUBMITS.register { context -> PickobulusHelperFeature.render(context) }
 		LevelRenderEvents.COLLECT_SUBMITS.register { context -> MiningSpreadFeature.render(context) }
@@ -1293,10 +1292,10 @@ class XclipsenIrcBridgeClient : ClientModInitializer {
 		BlazeSlayerFeature.onTick(client)
 		SvenSolverFeature.onTick(client)
 		FireFreezeFeature.onTick(client)
+		FrozenCorpseDetector.onTick(client, config.corpseEspModuleEnabled || config.mineshaftAutoWarpModuleEnabled)
 		MineshaftAutoWarpFeature.onTick(client)
 		DungeonAutoKickFeature.onTick(client)
 		PartyFinderFeature.onTick(client)
-		CorpseEspFeature.onTick(client)
 		MobModelFeature.onTick(client)
 		ModUpdateChecker.onTick(client)
 		LoaderBridge.onTick(client)
@@ -1391,7 +1390,7 @@ class XclipsenIrcBridgeClient : ClientModInitializer {
 		PestTimerFeature.onWorldChange()
 		VisitorHelperFeature.onWorldChange()
 		DailiesFeature.onWorldChange()
-		CorpseEspFeature.onDisconnect()
+		FrozenCorpseDetector.onWorldChange()
 		M5Feature.onWorldChange()
 		MobModelFeature.onDisconnect()
 		MortDoorBarrierFeature.onWorldChange()
@@ -1415,7 +1414,7 @@ class XclipsenIrcBridgeClient : ClientModInitializer {
 		CommissionsFeature.onWorldChange()
 		CommissionTracker.reset()
 		FireFreezeFeature.onWorldChange()
-		MineshaftAutoWarpFeature.onDisconnect()
+		if (playDisconnect) MineshaftAutoWarpFeature.onDisconnect() else MineshaftAutoWarpFeature.onWorldChange()
 		HideonleafShardTracker.onWorldChange()
 		HideonleafProfitTracker.onWorldChange()
 		ExperimentsProfitTracker.onWorldChange()

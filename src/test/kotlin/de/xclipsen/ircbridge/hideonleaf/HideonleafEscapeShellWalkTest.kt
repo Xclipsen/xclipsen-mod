@@ -73,6 +73,19 @@ class HideonleafEscapeShellWalkTest {
 	}
 
 	@Test
+	fun `a correction into the shaft needs the first exit again and only grounded feet below it jump`() {
+		val shell = BlockPos.asLong(0, 100, 0)
+		val top = BlockPos.offset(shell, 0, 1, 0)
+		val path = assertNotNull(HideonleafEscape.shellWalk(world(corridor), SHULKER_X, SHULKER_Y, SHULKER_Z, blocked))
+		val first = path.first()
+		assertEquals(HideonleafEscape.ShellExit.CLEAR, HideonleafEscape.shellExit(shell, first, first, true))
+		assertEquals(HideonleafEscape.ShellExit.WALK, HideonleafEscape.shellExit(shell, top, first, true))
+		assertEquals(HideonleafEscape.ShellExit.WALK, HideonleafEscape.shellExit(shell, shell, first, false))
+		assertEquals(HideonleafEscape.ShellExit.JUMP, HideonleafEscape.shellExit(shell, shell, first, true))
+		assertEquals(HideonleafEscape.ShellExit.WALK, HideonleafEscape.shellExit(shell, shell, BlockPos.offset(first, 0, -1, 0), true))
+	}
+
+	@Test
 	fun `without a stand that sees the shulker there is no walk`() {
 		// Only the cell right beside the shell (1.0 away) is open.
 		assertNull(HideonleafEscape.shellWalk(world(setOf(-1 to 0)), SHULKER_X, SHULKER_Y, SHULKER_Z, blocked))

@@ -16,6 +16,7 @@ import de.xclipsen.ircbridge.hideonleaf.HideonleafTiming.DROP_PER_BLOCK
 import de.xclipsen.ircbridge.hideonleaf.HideonleafTiming.ETHER_CLICK
 import de.xclipsen.ircbridge.hideonleaf.HideonleafTiming.GROUND
 import de.xclipsen.ircbridge.hideonleaf.HideonleafTiming.JUMP
+import de.xclipsen.ircbridge.hideonleaf.HideonleafTiming.NARROW_DROP
 import de.xclipsen.ircbridge.hideonleaf.HideonleafTiming.PRETURN_OVERLAP
 import de.xclipsen.ircbridge.hideonleaf.HideonleafTiming.SNEAK
 import de.xclipsen.ircbridge.hideonleaf.HideonleafTiming.TELEPORT_LATENCY
@@ -690,6 +691,7 @@ internal class HideonleafRouteSearch(
 		// Through or into sugar cane, tall plants or vines only when no way around is shorter by a few cells.
 		if (HideonleafRays.isSnagged(cells, nx, ny, nz)) cost += SNAG_WALK
 		cost += if (ny > fromY) (if (stepUp) HideonleafAutostep.STEP_UP_TICKS else (ny - fromY) * JUMP) else (fromY - ny) * DROP_PER_BLOCK
+		if (fromY - ny > 1 && narrowDrop(pos[node], nx, fromY, nz)) cost += NARROW_DROP
 		val walkYaw = EtherwarpRays.yawOf(dx, dz)
 		if (!moving[node]) {
 			cost += WALK_START
@@ -700,6 +702,18 @@ internal class HideonleafRouteSearch(
 			}
 		}
 		relax(node, BlockPos.asLong(nx, ny, nz), true, cost, WALK_KIND, EtherwarpRays.NONE, walkYaw, Float.NaN, 0, 0.0, verifiedEdge = true)
+	}
+
+	/**
+	 * A walk can coast across a one-cell opening onto the opposite rim before the body clears both lips.
+	 * Check the run at its entry height, including either side of a diagonal. A wall stops the run, and
+	 * an open ledge leaves room to drop. Prefer a detour or a teleport but keep a lone way down available.
+	 */
+	private fun narrowDrop(from: Long, x: Int, y: Int, z: Int): Boolean {
+		val dx = x - BlockPos.getX(from)
+		val dz = z - BlockPos.getZ(from)
+		return standable(x + dx, y, z + dz) || dx != 0 && dz != 0 &&
+			(standable(x + dx, y, z) || standable(x, y, z + dz))
 	}
 
 	/**

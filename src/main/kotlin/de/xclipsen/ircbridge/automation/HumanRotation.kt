@@ -385,6 +385,10 @@ internal object HumanRotation {
 	internal val speed: Double
 		get() = hypot(velocity[YAW], velocity[PITCH])
 
+	/** Current yaw speed of the base rotation (degrees/second, positive turns right); 0 while inactive. */
+	internal val yawSpeed: Double
+		get() = if (active) velocity[YAW] else 0.0
+
 	internal val isSettling: Boolean
 		get() = settling
 

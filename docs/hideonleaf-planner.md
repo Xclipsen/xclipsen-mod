@@ -35,6 +35,14 @@ model (`HideonleafTiming`), how both are measured offline and in a headless clie
   sneak then stays down until the walk ends and carries into the aim, and the presses after it are priced crouched
   (the sneaking speed, 0.3). The last cell counts as reached within 0.4 blocks of its centre, or at rest anywhere in
   its column.
+- Walk keys and camera (`HideonleafWalkLook`): the keys push towards the next cell in the nearest of the eight WASD
+  directions from the camera yaw one tick ahead, never led past the turn left to the camera's target (vanilla
+  normalises the WASD vector, so the walk model only gets that direction as the facing), so the feet move while the
+  camera still turns. On the way the camera faces the walk and looks at the ground 3–4.5 blocks ahead along the path
+  from the last standing height (pitch 6–50°, no nod on a jump); on the last 3 blocks before a teleport (no sprint
+  from there) it turns, at 1.4 × the usual turn time, to that teleport's planned aim snapped to a key direction of
+  the leg into the next cell, and the keys sidestep the rest. In water it faces the walk at the next teleport's pitch
+  as before.
 - Variation (`HideonleafVariation`): every teleport landing (not the goal shot) costs up to `routeNoiseShare(v)` more,
   drawn from the request's `routeSeed` only (no shared `Random`); variation 0 is the deterministic optimum per seed,
   the default 0.5 gives slightly varied near-optimal routes. The heuristic's hop cost rises by the mean noise
@@ -113,6 +121,7 @@ independently of any planner.
 | Walk | distance ÷ (1.3 · 0.98 / 0.454 · speed): ~1 block/tick at Speed 350; ×3 in water | sprint physics; speed is the attribute without the sprint modifier |
 | Walk start-up / coast to rest | 2 / 8 | ground physics at speed 0.35 |
 | Jump up / drop down per block | 2 / 0.5 | |
+| Narrow drop of at least two blocks | +20 | Half a walk stall for lining up the descent when the run could carry across to a walkable rim at entry height, including either side of a diagonal. A wider descent or teleport is preferred when available. |
 | Fall after a transmission | gravity ticks (1 block: 5, 3 blocks: 9) | `fallTicks` |
 | Mana | 0.04 per point, plus waits and reserve dips | see below |
 
@@ -545,9 +554,9 @@ The benchmark and the sim share the planner's assumptions about Hypixel; these n
   only visible Hideonleaf then sat on that spot for 8 s of scouting. A failure with no edge from the start says more
   about the start than about the target; not closing the spot for it would avoid the wait.
 - **Walk time.** Walks are priced at sprint speed (about a block per tick at Speed 400) plus the start-up and the coast
-  to rest. In the sim the bot's walk phase took 3.4–6.5 ticks per cell: it turns the camera towards every next cell
-  and holds forward only within 30–50° of it, does not sprint on the last three cells and brakes at the end, at 10–14
-  fps. The benchmark's coast replay measures the same with the bot's own rules at 60 fps: 16.7 ticks to the last
+  to rest. In the sim the bot's walk phase took 3.4–6.5 ticks per cell: it turned the camera towards every next cell
+  and held forward only within 30–50° of it (before the WASD walk keys), does not sprint on the last three cells and
+  brakes at the end, at 10–14 fps. The benchmark's coast replay measures the same with the bot's own rules at 60 fps: 16.7 ticks to the last
   cell per walk (5.6 cells, 1.8 turns on average) against the 10.6 the walk is priced at, 11.0 under the rules before
   the walk fixes, which now brake into every turn. Walking was only 0.1–0.6 s of the 3.3–4.1 s of travel per kill in
   the sim, but the planner likes walks more than the bot's execution justifies. Check `walk t/cell` in the run report
@@ -564,8 +573,8 @@ The benchmark and the sim share the planner's assumptions about Hypixel; these n
   the click.
 - **Walk model limits.** Two synthetic cases still leave the checked columns, which the benchmark's walks never
   produce. A walk that turns on its first cell, started at rest off the start cell's centre with the camera facing
-  away, takes the standing turn shortcut and presses at up to 50° off the walk direction: 138 of 1568 such runs
-  entered an unchecked column and 12 stalled. From the start cell's corners the camera keeps turning during the tick
+  away, took the standing turn shortcut and pressed at up to 50° off the walk direction: 138 of 1568 such runs
+  entered an unchecked column and 12 stalled (with forward alone; the WASD walk keys press at most 22.5° off it). From the start cell's corners the camera keeps turning during the tick
   after the decision, which the model, deciding on the yaw at that moment, does not see: turn drift up to 0.51 blocks
   in 4 of 20384 runs (0.4 allowed). On Hypixel, check the `WALK off path` lines after short walks from a landing, and
   that `WALK sprint the walk model did not foresee` never appears.
