@@ -205,8 +205,8 @@ object MacroLauncher {
 	internal fun cancel(macro: LauncherMacro): Boolean {
 		if (preparing !== macro) return false
 		preparing = null
-		ProfilesFeature.cancelMacroLoadout()
-		chat("${macro.label}: start cancelled.")
+		val clicked = ProfilesFeature.cancelMacroLoadout()
+		chat(if (clicked) "${macro.label}: start cancelled; the loadout was already being equipped." else "${macro.label}: start cancelled.")
 		return true
 	}
 

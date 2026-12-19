@@ -24,8 +24,6 @@ object ProfilesFeature {
 	const val LOADOUT_SLOT_COUNT = 12
 
 	private val loadoutTitlePattern = Regex("^\\((\\d{1,2})/(\\d{1,2})\\) Loadouts$")
-	/** A whole lore line marking the worn loadout ("Currently equipped!", "EQUIPPED"); a phrase inside a longer line does not count. */
-	private val equippedLorePattern = Regex("^(this loadout is )?(currently )?equipped[.!]?$", RegexOption.IGNORE_CASE)
 	private val swapMenuTitlePattern = Regex("\\((\\d+)/(\\d+)\\) (Armor Sets|Equipment Sets|Loadouts)")
 	private val keyNamePattern = Regex("^key\\.keyboard\\.[a-z0-9._-]{1,48}$")
 	private val whitespacePattern = Regex("\\s+")
@@ -219,8 +217,11 @@ object ProfilesFeature {
 		if (!normalized.startsWith(EQUIPPED_PREFIX, ignoreCase = true) || !normalized.endsWith('!')) return
 		lastConfirmationSource = source
 		lastConfirmationText = takeCodePoints(normalized, MAX_DIAGNOSTIC_MESSAGE_LENGTH)
-		// Only the line right after a macro's own click (the menu is closed by then) belongs to that click.
-		macroLoadout?.takeIf { it.phase == MacroLoadoutPhase.WAIT_FOR_CONFIRMATION }?.confirmed = true
+		// Only a line right after a macro's own click (the menu is closed by then) can belong to that click; one naming the
+		// clicked loadout confirms it at once, another one only if no better line comes before the wait ends.
+		val request = macroLoadout?.takeIf { it.phase == MacroLoadoutPhase.WAIT_FOR_CONFIRMATION } ?: return
+		val name = request.loadoutName
+		if (name.isEmpty() || normalized.contains(name, ignoreCase = true)) request.confirmed = true else request.otherEquipLine = true
 	}
 
 	/** A /loadouts the player or a keybind sends is wanted: an earlier cancelled swap must not drop its menu. */
@@ -406,9 +407,10 @@ object ProfilesFeature {
 			return LoadoutTarget.Blocked("missing-slot-$loadoutSlot", "Loadout slot $loadoutSlot is not available.", retryable = true)
 		}
 		val lore = slot.item.get(DataComponents.LORE)?.lines().orEmpty().map { normalizeVisibleText(it.string) }
-		if (lore.none { it == EQUIP_LORE }) {
-			// The worn loadout has no equip line; its lore says it is equipped instead.
-			if (lore.any { equippedLorePattern.containsMatchIn(it) }) return LoadoutTarget.AlreadyEquipped
+		val kind = LoadoutLore.of(lore)
+		// The worn loadout has no equip line; its lore says it is equipped instead.
+		if (kind == LoadoutLore.WORN) return LoadoutTarget.AlreadyEquipped
+		if (kind != LoadoutLore.EQUIPPABLE) {
 			return LoadoutTarget.Blocked("not-configured-$loadoutSlot", "Loadout slot $loadoutSlot is not configured or cannot be equipped.", retryable = true)
 		}
 		if (normalizeVisibleText(slot.item.hoverName.string).isBlank()) {
@@ -539,12 +541,16 @@ object ProfilesFeature {
 		macroLoadout = MacroLoadoutRequest(loadoutSlot, onDone)
 	}
 
-	/** Drops the macro's loadout swap without calling its callback (the player cancelled the start). */
-	fun cancelMacroLoadout() {
-		val request = macroLoadout ?: return
+	/**
+	 * Drops the macro's loadout swap without calling its callback (the player cancelled the start). True when the loadout
+	 * click had already gone out, so the loadout changes anyway.
+	 */
+	fun cancelMacroLoadout(): Boolean {
+		val request = macroLoadout ?: return false
 		macroLoadout = null
 		lastMacroLoadoutState = "cancelled:${request.slot}"
 		closeRequestedMenu(request)
+		return request.phase == MacroLoadoutPhase.WAIT_FOR_CONFIRMATION || request.phase == MacroLoadoutPhase.SETTLE
 	}
 
 	/** After /loadouts went out for [request]: closes its menu if it is open, and drops it if it only arrives later. */
@@ -553,7 +559,7 @@ object ProfilesFeature {
 		val client = Minecraft.getInstance()
 		if (isLoadoutsMenuOpen(client)) closeLoadoutsMenu(client)
 		// A Loadouts menu still on its way is dropped once it arrives; other menus stay untouched.
-		if (!request.menuSeen) dropRequestedMenuUntilClientTick = clientTick + LATE_MENU_DROP_TICKS
+		if (!request.menuSeen) dropRequestedMenuUntilClientTick = clientTick + MACRO_STEP_TIMEOUT_TICKS
 	}
 
 	private enum class MacroLoadoutPhase { WAIT_FOR_NO_SCREEN, WAIT_FOR_MENU, WAIT_FOR_CONFIRMATION, SETTLE }
@@ -568,6 +574,10 @@ object ProfilesFeature {
 		var commandSent = false
 		var menuSeen = false
 		var confirmed = false
+		/** The clicked slot's name, which Hypixel's "You equipped <name>!" line repeats. */
+		var loadoutName = ""
+		/** An equip line that did not name the clicked loadout arrived during the wait. */
+		var otherEquipLine = false
 		/** The last retryable problem of the slot, reported if the menu content never becomes clickable. */
 		var problem: String? = null
 
@@ -626,7 +636,7 @@ object ProfilesFeature {
 						request.menuSeen = true
 						val notEquippable = target.key.startsWith("not-configured")
 						if (notEquippable) rememberLore(container, request.slot)
-						if (!target.retryable) return finishMacroLoadout(target.message)
+						if (!target.retryable) return finishMacroLoadout(macroBlockMessage(target, request.slot))
 						request.problem = if (notEquippable) "Loadout slot ${request.slot} can't be equipped: it is not set up, or you already wear it" else target.message
 						request.readyTicks = 0
 					}
@@ -636,6 +646,7 @@ object ProfilesFeature {
 						request.readyTicks++
 						if (request.readyTicks < QUEUED_CLICK_DELAY_TICKS) return
 						val config = XclipsenIrcBridgeClient.instance?.config() ?: return finishMacroLoadout("the config is unavailable")
+						request.loadoutName = container.menu.slots.getOrNull(target.menuIndex)?.item?.hoverName?.string?.let(::normalizeVisibleText).orEmpty()
 						if (!clickLoadout(client, container, request.slot, target.menuIndex, config, close = true)) {
 							return finishMacroLoadout("Loadout slot ${request.slot} could not be clicked.")
 						}
@@ -645,7 +656,8 @@ object ProfilesFeature {
 			}
 			MacroLoadoutPhase.WAIT_FOR_CONFIRMATION -> when {
 				request.confirmed -> request.enter(MacroLoadoutPhase.SETTLE)
-				request.phaseTicks > MACRO_STEP_TIMEOUT_TICKS -> finishMacroLoadout("Hypixel did not confirm the loadout swap")
+				request.phaseTicks > MACRO_STEP_TIMEOUT_TICKS ->
+					if (request.otherEquipLine) request.enter(MacroLoadoutPhase.SETTLE) else finishMacroLoadout("Hypixel did not confirm the loadout swap")
 			}
 			MacroLoadoutPhase.SETTLE -> {
 				// Without Prevent Reopen, Hypixel may open the menu again right after the click.
@@ -653,6 +665,14 @@ object ProfilesFeature {
 				if (screen == null && request.phaseTicks >= MACRO_SETTLE_TICKS) finishMacroLoadout(null)
 			}
 		}
+	}
+
+	/** A blocked click in the words of a macro start: the loadout-key messages talk about keybinds. */
+	private fun macroBlockMessage(target: LoadoutTarget.Blocked, loadoutSlot: Int): String = when (target.key) {
+		"page" -> "the Loadouts menu did not open on page 1"
+		"invalid-menu" -> "the Loadouts menu did not match the safe layout"
+		"invalid-binding" -> "Loadout slot $loadoutSlot does not exist"
+		else -> target.message
 	}
 
 	/** Keeps the start of the slot's lore, so a worn loadout Hypixel marks differently can be recognised later. */
@@ -855,7 +875,6 @@ object ProfilesFeature {
 	private fun isValidUuid(value: String): Boolean = runCatching { UUID.fromString(value) }.isSuccess
 
 
-	private const val EQUIP_LORE = "Left-click to equip!"
 	private const val EQUIPPED_PREFIX = "You equipped "
 	/** Shizo's SwapCloseGuard suppresses reopened swap menus for eight client ticks after arming. */
 	private const val REOPEN_GUARD_TICKS = 8L
@@ -867,8 +886,6 @@ object ProfilesFeature {
 	private const val MACRO_STEP_TIMEOUT_TICKS = 60
 	/** Ticks after the confirmation before the macro starts, so the hotbar of the new loadout has arrived. */
 	private const val MACRO_SETTLE_TICKS = 5
-	/** After a cancelled or failed swap, a Loadouts menu arriving this soon is still the one it asked for. */
-	private const val LATE_MENU_DROP_TICKS = 20L
 	/** A macro's whole swap, pauses included, ends after 10 s, so the macro never starts long after the player asked. */
 	private const val MACRO_SWAP_DEADLINE_TICKS = 200
 	/** Vanilla adds 20 per chat message or command, kicks above 200, and forgets 1 per tick; stay well below it. */
