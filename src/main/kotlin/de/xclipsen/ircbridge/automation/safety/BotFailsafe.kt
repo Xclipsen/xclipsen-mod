@@ -3,12 +3,12 @@ package de.xclipsen.ircbridge.automation.safety
 import de.xclipsen.ircbridge.HotbarSwapGuard
 import de.xclipsen.ircbridge.IslandType
 import de.xclipsen.ircbridge.LocationTracker
+import de.xclipsen.ircbridge.SkyBlockItemIds
 import de.xclipsen.ircbridge.automation.AotvItems
 import de.xclipsen.ircbridge.automation.AutomationDebug
 import de.xclipsen.ircbridge.automation.AutomationInput
 import net.minecraft.client.Minecraft
 import net.minecraft.client.player.LocalPlayer
-import net.minecraft.core.component.DataComponents
 import net.minecraft.core.registries.BuiltInRegistries
 import net.minecraft.tags.DamageTypeTags
 import net.minecraft.world.damagesource.DamageSource
@@ -558,8 +558,7 @@ internal class BotFailsafe(
 	private fun itemId(player: LocalPlayer, slot: Int): String {
 		val stack = player.inventory.getItem(slot)
 		if (stack.isEmpty) return ""
-		val id = stack.get(DataComponents.CUSTOM_DATA)?.copyTag()?.getString("id")?.orElse("").orEmpty()
-		return id.ifEmpty { BuiltInRegistries.ITEM.getKey(stack.item).toString() }
+		return SkyBlockItemIds.of(stack).ifEmpty { BuiltInRegistries.ITEM.getKey(stack.item).toString() }
 	}
 
 	private fun percentText(player: LocalPlayer): String = "${(healthFraction(player) * 100.0).toInt()}%"

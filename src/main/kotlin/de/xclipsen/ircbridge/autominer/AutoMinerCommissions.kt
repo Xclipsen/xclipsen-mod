@@ -14,7 +14,10 @@ internal object AutoMinerCommissions {
 			val family: String get() = commission.family!!
 		}
 
-		/** Mining commissions are open here, but none has its ore in reach: wait (the player walks, ores regenerate). */
+		/**
+		 * Mining commissions are open, but none has its ore in reach, or they count only in another zone or where
+		 * their ore grows elsewhere: wait with the mouse free (the player walks there, ores regenerate).
+		 */
 		data class Wait(val open: List<CommissionTracker.Commission>) : Choice
 
 		/** Nothing to work on: stop with [reason]. */
@@ -34,9 +37,9 @@ internal object AutoMinerCommissions {
 	/**
 	 * What to work on: the most advanced of the [workable] commissions whose family is in [inReach] ([current], the one
 	 * being worked on, wins a tie); when none has its ore in reach and the bot may walk (Walk to Ore, [walkable] set),
-	 * the most advanced open one whose ore [walkable] accepts (one the walker found a spot for lately), else
-	 * [Choice.Wait]; [Choice.Stop] when no mining commission is open here ([ALL_DONE] when every mining commission is
-	 * done, else [NONE_HERE]).
+	 * the most advanced open one whose ore [walkable] accepts (one the walker found a spot for lately); else
+	 * [Choice.Wait], also when the open ones count only elsewhere ([elsewhere]); [Choice.Stop] when no mining commission
+	 * is open at all ([ALL_DONE] when every mining commission is done, else [NONE_HERE]).
 	 */
 	fun choose(
 		commissions: List<CommissionTracker.Commission>,
@@ -47,7 +50,10 @@ internal object AutoMinerCommissions {
 		walkable: ((String) -> Boolean)? = null,
 	): Choice {
 		val open = workable(commissions, zone, usable)
-		if (open.isEmpty()) return Choice.Stop(emptyReason(commissions))
+		if (open.isEmpty()) {
+			val away = elsewhere(commissions)
+			return if (away.isNotEmpty()) Choice.Wait(away) else Choice.Stop(emptyReason(commissions))
+		}
 		val best = mostAdvanced(open.filter { it.family in inReach }, current)
 			?: walkable?.let { accepts -> mostAdvanced(open.filter { accepts(it.family!!) }, current) }
 		return best?.let { Choice.Work(it) } ?: Choice.Wait(open)
@@ -66,9 +72,16 @@ internal object AutoMinerCommissions {
 		return best
 	}
 
-	/** Why nothing can be worked on here ([ALL_DONE] or [NONE_HERE]), or null while a [workable] commission is open. */
+	/**
+	 * Why nothing can be worked on ([ALL_DONE] or [NONE_HERE]), or null while a [workable] commission is open or one
+	 * counts [elsewhere] (the run waits there for the player to walk).
+	 */
 	fun stopReason(commissions: List<CommissionTracker.Commission>, zone: String, usable: (String) -> Boolean): String? =
-		if (workable(commissions, zone, usable).isNotEmpty()) null else emptyReason(commissions)
+		if (workable(commissions, zone, usable).isNotEmpty() || elsewhere(commissions).isNotEmpty()) null else emptyReason(commissions)
+
+	/** Open mining commissions that are not [workable] here: another zone, or their ore grows elsewhere. */
+	private fun elsewhere(commissions: List<CommissionTracker.Commission>): List<CommissionTracker.Commission> =
+		commissions.filter { it.family != null && !isDone(it) }
 
 	private fun emptyReason(commissions: List<CommissionTracker.Commission>): String {
 		val mining = commissions.filter { it.family != null }

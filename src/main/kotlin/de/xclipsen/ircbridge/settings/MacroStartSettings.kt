@@ -1,7 +1,11 @@
 package de.xclipsen.ircbridge.settings
 
+import com.mojang.blaze3d.platform.InputConstants
 import de.xclipsen.ircbridge.BridgeConfig
+import de.xclipsen.ircbridge.MousematFarmingKeybinds
 import de.xclipsen.ircbridge.ProfilesFeature
+import net.minecraft.client.KeyMapping
+import net.minecraft.client.Minecraft
 
 /** One choice of "Profile on Start": a profile of the working copy, or [KEEP]. */
 private data class ProfileChoice(val id: String, val name: String) {
@@ -49,5 +53,28 @@ internal fun SettingGroupBuilder.macroStartSetup(
 		getLoadout,
 		setLoadout,
 		description = "Equips this loadout (Loadouts page 1) through /loadouts before every start; if that fails, the macro does not start.",
+	)
+}
+
+/**
+ * A macro's "Start/Stop Key": the macro's own vanilla [KeyMapping] (also listed in Controls › Xclipsen), so this row and
+ * the Controls screen show and change the same binding, which Minecraft's options file keeps. Left, right and middle
+ * click are refused: they would toggle the macro on every dig or use.
+ */
+internal fun SettingGroupBuilder.macroToggleKey(mapping: () -> KeyMapping) {
+	keybind(
+		"Start/Stop Key",
+		{ mapping().saveString() },
+		{ _, name ->
+			mapping().setKey(runCatching { InputConstants.getKey(name) }.getOrDefault(InputConstants.UNKNOWN))
+			KeyMapping.resetMapping()
+			Minecraft.getInstance().options.save()
+		},
+		MousematFarmingKeybinds::keyDisplayName,
+		{ key -> MousematFarmingKeybinds.bindableKeyName(key)?.takeUnless { key.type == InputConstants.Type.MOUSE && key.value <= InputConstants.MOUSE_BUTTON_MIDDLE } },
+		MousematFarmingKeybinds.UNBOUND_KEY,
+		description = "Starts the macro (with its profile and loadout) or stops it; any keyboard key, e.g. ^, or a side mouse button. " +
+			"Backspace or a right-click unbinds it. The same key as in Controls › Xclipsen.",
+		rejectMessage = "Failed: use a keyboard key or a side mouse button. Esc cancels.",
 	)
 }

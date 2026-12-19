@@ -4,6 +4,7 @@ import de.xclipsen.ircbridge.ConfigSection
 import de.xclipsen.ircbridge.MineshaftAutoWarpFeature
 import de.xclipsen.ircbridge.PickaxeAbilityCooldownFeature
 import de.xclipsen.ircbridge.XclipsenSoundPickerRenderer
+import de.xclipsen.ircbridge.autominer.AutoMinerBot
 import de.xclipsen.ircbridge.autominer.AutoMinerOptions
 import de.xclipsen.ircbridge.autominer.AutoMinerTargets
 
@@ -182,6 +183,7 @@ internal object MiningSettings {
 				{ it.autoMinerStartProfileId }, { config, value -> config.autoMinerStartProfileId = value },
 				{ it.autoMinerStartLoadoutSlot }, { config, value -> config.autoMinerStartLoadoutSlot = value },
 			)
+			macroToggleKey { AutoMinerBot.toggleKey }
 		}
 		group("Mining") {
 			dropdown(
@@ -239,6 +241,11 @@ internal object MiningSettings {
 				"Use Pickaxe Ability", { it.autoMinerUseAbility }, { config, value -> config.autoMinerUseAbility = value },
 				description = "Uses the pickaxe ability whenever the tab list shows it ready; Pickobulus is thrown where it breaks the most targets.",
 				enabledWhen = autoMinerCustom,
+			)
+			toggle(
+				"Claim with Royal Pigeon", { it.autoMinerPigeonClaim }, { config, value -> config.autoMinerPigeonClaim = value },
+				description = "When a commission is done, takes the Royal Pigeon from your hotbar, opens /commissions with it, claims " +
+					"every finished commission, closes the menu and goes on mining. Commissions waits for this instead of stopping.",
 			)
 		}
 		group("Events") {

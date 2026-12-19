@@ -49,6 +49,9 @@ object AutoMinerOptions {
 	/** Commissions preset, Glacite Tunnels only: walk to the next spot of the commission's ore ([de.xclipsen.ircbridge.autominer.walk.CommissionWalker]). */
 	@Volatile
 	var walkToOre = true
+	/** Claim finished commissions with the Royal Pigeon from the hotbar ([AutoMinerClaimTrip]). */
+	@Volatile
+	var pigeonClaim = true
 
 	/** Mode during the Mithril Gourmand: FASTEST by default (Tasty Mithril drops per Mithril block). */
 	@Volatile
@@ -132,6 +135,7 @@ object AutoMinerOptions {
 		idleTimeoutSeconds = config.autoMinerIdleTimeoutSeconds.coerceIn(MIN_IDLE_TIMEOUT_SECONDS, MAX_IDLE_TIMEOUT_SECONDS)
 		useAbility = config.autoMinerUseAbility
 		walkToOre = config.autoMinerWalkToOre
+		pigeonClaim = config.autoMinerPigeonClaim
 		gourmandFastest = normalizeMode(config.autoMinerGourmandMode) == MODE_FASTEST
 		gourmandAlert = config.autoMinerGourmandAlertEnabled
 		gourmandSound = sound(config.autoMinerGourmandAlertSoundId, config.autoMinerGourmandAlertSoundVolume, config.autoMinerGourmandAlertSoundPitch)
