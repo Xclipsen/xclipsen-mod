@@ -6,8 +6,9 @@ import net.minecraft.world.item.ItemStack
 /**
  * The Macro Launcher on the Nebula sub-screen base, as a list-only screen: one row per [MacroLauncher.macros] entry
  * with its state. A click or Enter starts a ready macro (it starts once the launcher has closed) or stops the running
- * one, and closes the launcher; a macro that cannot start stays dimmed, names the reason and keeps the launcher open.
- * Right-click opens the macro's module in the ClickGUI. The launcher is opened by a key in game, so Back, Close and
+ * one, and closes the launcher; a macro that cannot start is dimmed, names the reason and takes no input. Right-click
+ * opens the macro's module in the ClickGUI. Like any open screen, the launcher stops the Hideonleaf Macro except on its
+ * trip to Galatea (`HideonleafScreenPolicy`), so the bot shows as running here only during that trip. The launcher is opened by a key in game, so Back, Close and
  * Escape return to the game ([parent], usually null) instead of the ClickGUI. The screen itself sends nothing; only the
  * started macro acts, after the screen has closed.
  */
@@ -62,7 +63,8 @@ class MacroLauncherScreen(
 				MacroLauncher.requestStart(macro)
 				onClose()
 			}
-			is MacroRowState.Blocked -> setStatus("${macro.label}: ${state.reason}.", error = true)
+			// A dimmed row is disabled: its subtitle already names the reason.
+			is MacroRowState.Blocked -> Unit
 		}
 	}
 

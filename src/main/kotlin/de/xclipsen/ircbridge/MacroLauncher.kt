@@ -62,8 +62,9 @@ internal sealed interface MacroRowState {
 /**
  * The Macro Launcher (Controls): its key (B by default, rebindable in the Minecraft controls) or `/xclipsen macros`
  * opens [MacroLauncherScreen] on Hypixel SkyBlock, which lists every macro of [macros] with its state. One click starts a
- * macro or stops the running one. Only one macro runs at a time, since they share the player's inputs. A new macro is
- * one more [LauncherMacro] in [macros]; its own module keeps its settings, gates and commands.
+ * macro or stops the running one. The launcher starts no macro while another one runs, since they share the player's
+ * inputs; the macros' own keys and commands do not check that. A new macro is one more [LauncherMacro] in [macros]; its
+ * own module keeps its settings, gates and commands.
  */
 object MacroLauncher {
 	private val LOGGER = LoggerFactory.getLogger("xclipsen_mod/macros")
