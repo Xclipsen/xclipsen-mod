@@ -3974,7 +3974,8 @@ object HideonleafBot {
 		var walk: LongArray? = null
 		if (distance < HideonleafEscape.MIN_LANDING_DISTANCE) {
 			val spot = HideonleafTargets.spotKey(current.cell)
-			if (spot !in exitSpots && noEscapeSpots.add(spot)) {
+			// Only a search that ran every step (the exit, last, included) says so; a budget cut may not have reached it.
+			if (!escapeSearchBudgetHit && spot !in exitSpots && noEscapeSpots.add(spot)) {
 				HideonleafDebug.log { "ESCAPE spot ${HideonleafDebug.cell(spot)} remembered: no escape teleport from its shell" }
 			}
 			val level = Minecraft.getInstance().level
@@ -4028,10 +4029,12 @@ object HideonleafBot {
 		// The band of the chosen aim decides (a fallback aim is only clicked within its own, wider rules).
 		val band = escapeAim?.band ?: HideonleafEscape.STRICT
 		// An exit's check walks a BFS: the aim's own landing cell passed it in the search already, so not every tick.
+		val blocked = escapeBlocked(current)
 		val aimCell = escapeAim?.takeIf { band.shellExit }?.let { escapeLandingCell(it.landingX, it.landingY, it.landingZ) }
+		val distance = horizontalDistance(landing[0], landing[2], current)
 		val ok = (aimCell != null && aimCell == escapeLandingCell(landing[0], landing[1], landing[2]) &&
-			horizontalDistance(landing[0], landing[2], current) >= band.minDistance) ||
-			HideonleafEscape.qualifies(cells, landing, current.centerX, current.centerY, current.centerZ, band, escapeBlocked(current))
+			distance >= band.minDistance && distance <= band.maxDistance && aimCell !in blocked && BlockPos.offset(aimCell, 0, 1, 0) !in blocked) ||
+			HideonleafEscape.qualifies(cells, landing, current.centerX, current.centerY, current.centerZ, band, blocked)
 		return if (ok) landing else null
 	}
 
@@ -4108,6 +4111,13 @@ object HideonleafBot {
 	private fun escapeLandedDistance(): Double =
 		if (escapeClicked?.band?.shellExit == true) HideonleafEscape.EXIT_MIN_DISTANCE else ESCAPE_MIN_LANDED_DISTANCE
 
+	/** An exit counts as landed only in its predicted column (a push off the shell is no teleport); other bands always. */
+	private fun inClickedLandingColumn(player: LocalPlayer): Boolean {
+		val clicked = escapeClicked ?: return true
+		if (!clicked.band.shellExit) return true
+		return Mth.floor(player.x) == Mth.floor(clicked.landingX) && Mth.floor(player.z) == Mth.floor(clicked.landingZ)
+	}
+
 	private fun tickEscapeWait(player: LocalPlayer) {
 		if (aotvClickDropped()) {
 			// No teleport is coming: back to the escape with its aim kept, without a retry or a failed outcome for the escape
@@ -4132,7 +4142,7 @@ object HideonleafBot {
 			HideonleafInput.sneak = false
 			val horizontal = horizontalDistance(player.x, player.z, current)
 			val landedDistance = escapeLandedDistance()
-			if (horizontal >= landedDistance) {
+			if (horizontal >= landedDistance && inClickedLandingColumn(player)) {
 				HideonleafDebug.log {
 					"ESCAPE landed ${HideonleafDebug.xyz(player.x, player.y, player.z)} +${HideonleafDebug.tick - clickTick}t after click, " +
 						"${HideonleafDebug.d2(horizontal)} from the shulker (3D ${HideonleafDebug.d2(distanceTo(player, current.centerX, current.centerY, current.centerZ))}), " +
@@ -4146,8 +4156,13 @@ object HideonleafBot {
 			if (escapeNearTick < 0) {
 				escapeNearTick = HideonleafDebug.tick
 				HideonleafDebug.log {
-					"ESCAPE failed landing ${HideonleafDebug.xyz(player.x, player.y, player.z)} only ${HideonleafDebug.d2(horizontal)} from the shulker " +
-						"(< ${HideonleafDebug.d2(landedDistance)}) +${HideonleafDebug.tick - clickTick}t after click; waiting ${ESCAPE_NEAR_GRACE_TICKS}t for a real teleport"
+					val where = if (horizontal < landedDistance) {
+						"only ${HideonleafDebug.d2(horizontal)} from the shulker (< ${HideonleafDebug.d2(landedDistance)})"
+					} else {
+						"${HideonleafDebug.d2(horizontal)} from the shulker but outside the exit's landing column"
+					}
+					"ESCAPE failed landing ${HideonleafDebug.xyz(player.x, player.y, player.z)} $where " +
+						"+${HideonleafDebug.tick - clickTick}t after click; waiting ${ESCAPE_NEAR_GRACE_TICKS}t for a real teleport"
 				}
 			}
 			recordClickPosition(player)
