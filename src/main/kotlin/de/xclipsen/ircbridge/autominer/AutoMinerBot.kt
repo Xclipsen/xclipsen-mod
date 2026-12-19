@@ -1139,6 +1139,8 @@ object AutoMinerBot {
 		if (sneakTapEnd >= 0) {
 			if (mining && tick < sneakTapEnd) return
 			if (mining && tick < sneakTapEnd + SNEAK_MAX_EXTRA_TICKS && !standingKeepsTarget(client, player)) return
+			// Held long enough (the targets after it were picked crouched): let go between two blocks, never in a dig.
+			if (mining && tick < sneakTapEnd + SNEAK_HARD_LIMIT_TICKS && digStartTick >= 0 && !standingDigs(client, player)) return
 			AutomationInput.sneak = false
 			sneakTapEnd = -1L
 			crouchChangeTick = tick
@@ -1183,6 +1185,12 @@ object AutoMinerBot {
 		val eye = player.eyePosition.add(0.0, crouchDrop(player), 0.0)
 		if (!pointHits(client, player, eye, current.pos, lookPoint ?: current.aim)) return false
 		return digStartTick < 0 || lookHits(client, player, eye, current.pos)
+	}
+
+	/** The running dig's unmoved crosshair still meets its block from the standing eye. */
+	private fun standingDigs(client: Minecraft, player: LocalPlayer): Boolean {
+		val current = target ?: return true
+		return lookHits(client, player, player.eyePosition.add(0.0, crouchDrop(player), 0.0), current.pos)
 	}
 
 	/** How far (blocks) the crouch lowers the eye. */
@@ -1849,6 +1857,8 @@ object AutoMinerBot {
 	private const val CROUCH_SETTLE_TICKS = 4L
 	/** A sneak tap holds on at most this much longer while letting go would lose the target ([standingKeepsTarget]). */
 	private const val SNEAK_MAX_EXTRA_TICKS = 40L
+	/** Past [SNEAK_MAX_EXTRA_TICKS] a tap waits only for the running dig to end, at most this long after its end. */
+	private const val SNEAK_HARD_LIMIT_TICKS = 100L
 	/** Ticks after the last move the player still counts as moving (timeouts let go instead of excluding). */
 	private const val MOVE_GRACE_TICKS = 10L
 	/** The player's own input while waiting holds off the next pick and the claim trip this long (they look for the next spot). */
