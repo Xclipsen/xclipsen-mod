@@ -161,6 +161,7 @@ class MineshaftAutoWarpLogicTest {
 		assertEquals(MineshaftWarpFailure.NOT_LEADER, MineshaftChat.warpFailure("You are not this party's leader!"))
 		assertEquals(MineshaftWarpFailure.NOT_IN_PARTY, MineshaftChat.warpFailure("You are not in a party right now."))
 		assertEquals(MineshaftWarpFailure.TOO_FAST, MineshaftChat.warpFailure("You are sending commands too fast! Please slow down."))
+		assertEquals(MineshaftWarpFailure.TOO_FAST, MineshaftChat.warpFailure("Woah slow down, you're doing that too fast!"))
 		assertNull(MineshaftChat.warpFailure("Party Leader, [MVP+] Lead, summoned you to their server."))
 		assertNull(MineshaftChat.warpFailure("Party > [VIP] Mate: party leader pls warp"))
 	}
@@ -228,6 +229,19 @@ class MineshaftAutoWarpLogicTest {
 		assertEquals(Command.REQUEST_LEAD, second.step(start + delay, party))
 		party.onMessage("The party was transferred to [VIP] Me by [MVP+] Lead")
 		assertEquals(Command.PARTY_WARP, second.step(start + delay + 1_000, party))
+	}
+
+	@Test
+	fun `a fresh lead waits before the warp so other mods' party commands go first`() {
+		val party = tracker("Party Members (2)", "Party Leader: [MVP+] Lead ●", "Party Members: [VIP] Me ●")
+		val flow = MineshaftWarpFlow().apply { enter(start, null) }
+		assertEquals(Command.REQUEST_LEAD, flow.step(start + delay, party))
+		val transferAt = start + delay + 2_000
+		party.onMessage("The party was transferred to [VIP] Me by [MVP+] Lead")
+		flow.onLeadGained(transferAt)
+		assertNull(flow.step(transferAt + 50, party))
+		assertNull(flow.step(transferAt + MineshaftWarpFlow.LEAD_SETTLE_MS - 1, party))
+		assertEquals(Command.PARTY_WARP, flow.step(transferAt + MineshaftWarpFlow.LEAD_SETTLE_MS, party))
 	}
 
 	@Test
