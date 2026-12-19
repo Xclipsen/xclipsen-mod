@@ -13,8 +13,9 @@ import net.minecraft.world.phys.HitResult
  * Genuine client inputs for automated hotbar swaps and use clicks: requests are delivered as key presses through the
  * KeyMapping consumeClick override on the next tick, so vanilla sends its own packets (nothing is spoofed). At most one
  * slot change per tick and never in the tick of a use click, which together with [HotbarSwapGuard] rules out 0-tick
- * swaps. While [active], the real use/attack keys are ignored and [sneak] drives the sneak key (unless [playerMovement]
- * leaves it to the player); inactive, every override returns -1 (vanilla). Movement keys (walk, jump, sprint) are never
+ * swaps. While [active], the real use/attack keys are ignored (unless [playerHands]), so are the hotbar keys (unless
+ * [playerHotbar]), and [sneak] drives the sneak key (unless [playerMovement] leaves it to the player); inactive, every
+ * override returns -1 (vanilla). Movement keys (walk, jump, sprint) are never
  * overridden here.
  *
  * A use click is queued in one tick and consumed in the next one's key handling, after vanilla's fresh crosshair pick,
@@ -39,6 +40,16 @@ internal object AutomationInput {
 	 * assist drive sneak themselves and leave it off. Reset by [activate]; set it right after.
 	 */
 	var playerMovement = false
+	/**
+	 * While active, the player's own hotbar keys pass through while no swap of the bot is pending, so they can take
+	 * another item (the Auto Miner hands over then). Reset by [activate]; set it right after.
+	 */
+	var playerHotbar = false
+	/**
+	 * While active, the player's own use and attack keys pass through while the bot has nothing queued or held (the Auto
+	 * Miner while it waits for ore, so the AOTV works). Reset by [activate].
+	 */
+	var playerHands = false
 	private var pendingUseClicks = 0
 	/** Guard of the pending use click ([clickUse]), or null. */
 	private var pendingUseGuard: ((HitResult?) -> String?)? = null
@@ -108,6 +119,8 @@ internal object AutomationInput {
 		sneak = false
 		keepHeldKeys = false
 		playerMovement = false
+		playerHotbar = false
+		playerHands = false
 		active = true
 	}
 
@@ -126,6 +139,8 @@ internal object AutomationInput {
 		sneak = false
 		keepHeldKeys = false
 		playerMovement = false
+		playerHotbar = false
+		playerHands = false
 		active = false
 	}
 
@@ -280,8 +295,8 @@ internal object AutomationInput {
 		val options = Minecraft.getInstance().options
 		return when {
 			mapping === options.keyShift -> if (sneak) 1 else if (keepHeldKeys || playerMovement) -1 else 0
-			mapping === options.keyUse -> if (useKeyDown()) 1 else 0
-			mapping === options.keyAttack -> if (attackKeyDown()) 1 else if (keepHeldKeys) -1 else 0
+			mapping === options.keyUse -> if (useKeyDown()) 1 else if (playerHands) -1 else 0
+			mapping === options.keyAttack -> if (attackKeyDown()) 1 else if (keepHeldKeys || playerHands) -1 else 0
 			else -> -1
 		}
 	}
@@ -290,6 +305,7 @@ internal object AutomationInput {
 		if (!active) return -1
 		val options = Minecraft.getInstance().options
 		if (mapping === options.keyUse) {
+			if (playerHands && pendingUseClicks <= 0) return -1
 			drain(mapping)
 			if (pendingUseClicks <= 0) return 0
 			pendingUseClicks--
@@ -305,7 +321,7 @@ internal object AutomationInput {
 			return 1
 		}
 		if (mapping === options.keyAttack) {
-			if (keepHeldKeys && pendingAttackClicks <= 0) return -1
+			if ((keepHeldKeys || playerHands) && pendingAttackClicks <= 0) return -1
 			drain(mapping)
 			if (pendingAttackClicks <= 0) return 0
 			pendingAttackClicks--
@@ -322,6 +338,8 @@ internal object AutomationInput {
 		val hotbar = options.keyHotbarSlots
 		for (index in hotbar.indices) {
 			if (hotbar[index] !== mapping) continue
+			// Never in the tick of a queued bot click: vanilla handles hotbar keys first, the click would take the new item.
+			if (playerHotbar && pendingHotbarSlot < 0 && pendingUseClicks <= 0 && pendingAttackClicks <= 0) return -1
 			drain(mapping)
 			if (pendingHotbarSlot != index) return 0
 			pendingHotbarSlot = -1

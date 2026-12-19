@@ -142,10 +142,15 @@ object AutoMinerBot {
 	/** The eye in the last tick, and the last tick it moved (the player walks, sneaks, jumps or falls). */
 	private var lastEye: Vec3? = null
 	private var lastMoveTick = Long.MIN_VALUE / 2
-	/** Camera of the last tick and when the player last turned it while waiting (the mouse is free then). */
+	/** Camera and held slot of the last tick, and the player's own presses seen so far ([trackPlayerInput]). */
 	private var lookYaw = 0.0f
 	private var lookPitch = 0.0f
-	private var lastLookTick = Long.MIN_VALUE / 2
+	private var lastSlot = -1
+	private var seenPresses = 0L
+	private var seenUses = 0L
+	/** When the player last acted themselves (turn, press, own slot change), and last used an item while waiting. */
+	private var lastPlayerInputTick = Long.MIN_VALUE / 2
+	private var lastPlayerUseTick = Long.MIN_VALUE / 2
 	private var claimTrips = 0
 	private var claimed = 0
 	/** The eye the camera's aim was last turned from; a moved eye re-aims ([followTarget]). */
@@ -281,7 +286,7 @@ object AutoMinerBot {
 		}
 		if (tickMaxRuntime()) return
 		trackMovement(player)
-		trackLook(player)
+		trackPlayerInput(client, player)
 		if (state == State.CLAIM) {
 			tickClaim(client, player)
 			if (runTicks % HUD_REFRESH_TICKS == 0 || stateTicks == 1) refreshHud()
@@ -300,6 +305,8 @@ object AutoMinerBot {
 			State.CLAIM -> Unit
 		}
 		observeDig(gameMode)
+		// While waiting the player has the hands: their use click (AOTV) and attack key pass through.
+		AutomationInput.playerHands = state == State.WAITING
 		if (runTicks % HUD_REFRESH_TICKS == 0 || stateTicks == 1) refreshHud()
 	}
 
@@ -312,7 +319,7 @@ object AutoMinerBot {
 
 	/**
 	 * User mouse turning is ignored while the bot steers the camera; while it waits for ore the mouse is free, so the
-	 * player can walk to the next spot, and the miner goes on there by itself.
+	 * player can walk (or AOTV, [trackPlayerInput]) to the next spot, and the miner goes on there by itself.
 	 */
 	fun locksMouse(): Boolean = isRunning && state != State.WAITING
 
@@ -427,6 +434,8 @@ object AutoMinerBot {
 		AutomationInput.activate()
 		// The player keeps walking, sneaking, sprinting and jumping themselves; the bot keeps the camera and the attack key.
 		AutomationInput.playerMovement = true
+		// The player may take another item (AOTV) any time: the bot hands over and takes its tool back at the next ore.
+		AutomationInput.playerHotbar = true
 		HumanRotation.clear()
 		HumanRotation.speedFactor = AutoMinerOptions.lookSpeed
 		toolSlot = slot
@@ -531,7 +540,11 @@ object AutoMinerBot {
 		pauseScreenOpen = false
 		lastDestroying = false
 		lastDestroyPos = null
-		lastLookTick = Long.MIN_VALUE / 2
+		lastPlayerInputTick = Long.MIN_VALUE / 2
+		lastPlayerUseTick = Long.MIN_VALUE / 2
+		lastSlot = -1
+		seenPresses = BotOwnInput.pressCount
+		seenUses = BotOwnInput.usePressCount
 		claimTrips = 0
 		claimed = 0
 		AutoMinerClaimTrip.resetRun()
@@ -542,6 +555,13 @@ object AutoMinerBot {
 		lowHealthFraction = if (AutoMinerOptions.lowHealth) BotFailsafe.DEFAULT_LOW_HEALTH_FRACTION else 0.0,
 		forcedRotationDegrees = if (AutoMinerOptions.forcedRotation) BotFailsafe.DEFAULT_FORCED_ROTATION_DEGREES else 0.0f,
 		heldSlot = true,
+		playerSlotChanges = true,
+		// The player's own teleports while they have the hands (AOTV, etherwarp): a jump soon after their use click.
+		expectedMove = object : BotFailsafe.ExpectedMove {
+			override fun isExpected(tick: Long): Boolean = tick - lastPlayerUseTick <= PLAYER_TELEPORT_WINDOW_TICKS
+			override fun describe(tick: Long): String =
+				if (lastPlayerUseTick < 0) "" else "your last use click while waiting ${tick - lastPlayerUseTick}t ago"
+		},
 		stopOnDeath = true,
 		stayOnIsland = true,
 		stayOnServer = true,
@@ -636,21 +656,65 @@ object AutoMinerBot {
 		setState(State.SWITCH_TOOL, why)
 	}
 
-	/** While waiting the mouse is free ([locksMouse]): a turn by the player holds off the next pick ([LOOK_SETTLE_TICKS]). */
-	private fun trackLook(player: LocalPlayer) {
+	/**
+	 * The player's own input. A held-slot change the bot did not make (scroll wheel, hotbar key; one the server forced
+	 * already stopped the run in the failsafe) hands over: the bot lets go and waits, mouse and hands free. While waiting,
+	 * a turn of the free mouse or an own key or button press holds off the next pick and the claim trip
+	 * ([PLAYER_SETTLE_TICKS]); a use click there (AOTV) makes the teleport after it the player's own.
+	 */
+	private fun trackPlayerInput(client: Minecraft, player: LocalPlayer) {
+		val tick = HotbarSwapGuard.currentTick()
 		val yaw = player.yRot
 		val pitch = player.xRot
+		val slot = player.inventory.selectedSlot
+		val presses = BotOwnInput.pressCount
+		val uses = BotOwnInput.usePressCount
+		val swapped = lastSlot in 0 until HOTBAR_SLOTS && slot != lastSlot &&
+			!BotFailsafe.isOwnSlotChange(tick, AutomationInput.lastHotbarRequestTick, AutomationInput.hasPendingHotbarSwap)
+		val waiting = state == State.WAITING
 		// The first waiting tick may still carry the bot's last eased frame.
-		if (state == State.WAITING && stateTicks > 1 && (yaw != lookYaw || pitch != lookPitch)) lastLookTick = HotbarSwapGuard.currentTick()
+		val turned = waiting && stateTicks > 1 && (yaw != lookYaw || pitch != lookPitch)
+		if (swapped || turned || (waiting && presses != seenPresses)) lastPlayerInputTick = tick
+		if (waiting && uses != seenUses) lastPlayerUseTick = tick
 		lookYaw = yaw
 		lookPitch = pitch
+		lastSlot = slot
+		seenPresses = presses
+		seenUses = uses
+		if (swapped && !waiting) handOver(client, player, "you took hotbar slot ${slot + 1}")
+	}
+
+	/** The player took another item: the bot lets go of everything and waits with the mouse and hands free. */
+	private fun handOver(client: Minecraft, player: LocalPlayer, why: String) {
+		AutoMinerDebug.log { "HANDOVER in $state: $why" }
+		when (state) {
+			State.CLAIM -> AutoMinerClaimTrip.abort(client)
+			State.ABILITY -> endAbility(player, "handed over", failed = false)
+			else -> Unit
+		}
+		AutomationInput.releaseAttack()
+		dropTargets(why)
+		carryPos = null
+		enterWaiting(why)
+	}
+
+	private fun enterWaiting(why: String) {
+		setState(State.WAITING, why)
+		waitingSinceMs = System.currentTimeMillis()
+		// The mouse is free while waiting ([locksMouse]): the camera stays where the player turns it.
+		HumanRotation.clear()
 	}
 
 	// ── Mining ───────────────────────────────────────────────────────
 
 	private fun tickMining(client: Minecraft, player: LocalPlayer, gameMode: MultiPlayerGameMode) {
-		if (!HypixelOres.isMiningTool(player.mainHandItem)) {
-			// The held-slot and hotbar guards stop a foreign change; this only covers an item that lost its lore.
+		val toolInHand = player.inventory.selectedSlot == toolSlot
+		if (!toolInHand && state != State.WAITING) {
+			resumeTool("the tool is not in hand")
+			return
+		}
+		if (toolInHand && !HypixelOres.isMiningTool(player.mainHandItem)) {
+			// The hotbar guard stops a changed tool slot; this only covers an item that lost its lore.
 			stop(NO_TOOL, BotStopCause.FAILSAFE)
 			return
 		}
@@ -684,6 +748,11 @@ object AutoMinerBot {
 			val chosen = usable ?: pick(client, after = null)
 			if (chosen == null) {
 				tickWaiting(player)
+				return
+			}
+			// Ore in reach while the player holds another item (AOTV): the tool first, then a fresh pick.
+			if (!toolInHand) {
+				resumeTool("ore in reach")
 				return
 			}
 			beginTarget(chosen, player, gameMode)
@@ -932,17 +1001,13 @@ object AutoMinerBot {
 
 	private fun tickWaiting(player: LocalPlayer) {
 		AutomationInput.releaseAttack()
-		if (tryClaim(player)) return
-		val now = System.currentTimeMillis()
-		if (state != State.WAITING) {
-			setState(State.WAITING, AutoMinerTargeting.statusLine())
-			waitingSinceMs = now
-			// The mouse is free while waiting ([locksMouse]): the camera stays where the player turns it.
-			HumanRotation.clear()
-		}
-		// The player walks or looks around for new ore: no idle stop meanwhile.
 		val tick = HotbarSwapGuard.currentTick()
-		if (lastMoveTick == tick || lastLookTick == tick) waitingSinceMs = now
+		// Not while the player is busy with the free mouse or their own item.
+		if ((state != State.WAITING || tick - lastPlayerInputTick >= PLAYER_SETTLE_TICKS) && tryClaim(player)) return
+		val now = System.currentTimeMillis()
+		if (state != State.WAITING) enterWaiting(AutoMinerTargeting.statusLine())
+		// The player walks or acts for new ore: no idle stop meanwhile.
+		if (lastMoveTick == tick || lastPlayerInputTick == tick) waitingSinceMs = now
 		val idleMs = now - waitingSinceMs
 		if (idleMs >= AutoMinerOptions.idleTimeoutSeconds * 1000L) {
 			val what = if (plan?.kind == AutoMinerPlan.Kind.COMMISSIONS) "commission ore" else "ore"
@@ -958,8 +1023,8 @@ object AutoMinerBot {
 		val tick = HotbarSwapGuard.currentTick()
 		if (pickTick == tick) return null
 		if (after == null && state == State.WAITING) {
-			// The player is turning the free mouse: the camera is theirs until it rests a moment.
-			if (tick - lastLookTick < LOOK_SETTLE_TICKS) return null
+			// The player is turning the free mouse or using an item: the camera is theirs until they rest a moment.
+			if (tick - lastPlayerInputTick < PLAYER_SETTLE_TICKS) return null
 			val gap = if (movedFrom(waitPickEye, NEXT_STALE_DISTANCE)) MOVING_REPICK_TICKS else WAIT_REPICK_TICKS
 			if (tick - lastWaitPickTick < gap) return null
 		}
@@ -1228,7 +1293,12 @@ object AutoMinerBot {
 		HumanRotation.follow(player, rotation[0], rotation[1])
 	}
 
-	private fun abilityGuard(hit: HitResult?): String? = if (hit is EntityHitResult) "an entity is under the crosshair" else null
+	/** The ability click: never onto an entity, and never with another item the player scrolled to meanwhile. */
+	private fun abilityGuard(hit: HitResult?): String? = when {
+		hit is EntityHitResult -> "an entity is under the crosshair"
+		Minecraft.getInstance().player?.inventory?.selectedSlot != toolSlot -> "the tool is no longer in hand"
+		else -> null
+	}
 
 	// ── Helpers ──────────────────────────────────────────────────────
 
@@ -1399,8 +1469,10 @@ object AutoMinerBot {
 	private const val MOVE_EPSILON_SQ = 1.0E-4
 	/** Ticks after the last move the player still counts as moving (timeouts let go instead of excluding). */
 	private const val MOVE_GRACE_TICKS = 10L
-	/** A turn of the free mouse while waiting holds off the next pick this long (the player looks for the next spot). */
-	private const val LOOK_SETTLE_TICKS = 12L
+	/** The player's own input while waiting holds off the next pick and the claim trip this long (they look for the next spot). */
+	private const val PLAYER_SETTLE_TICKS = 12L
+	/** A position jump this soon after the player's own use click while waiting is their teleport (AOTV, etherwarp). */
+	private const val PLAYER_TELEPORT_WINDOW_TICKS = 40L
 	/** A moved eye re-aims at the target from this far on (squared blocks; 0.01 blocks). */
 	private const val AIM_FOLLOW_EPSILON_SQ = 1.0E-4
 	/** The next block and the picks while waiting are taken again once the eye moved this far (blocks). */

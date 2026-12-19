@@ -2,6 +2,7 @@ package de.xclipsen.ircbridge.mixin
 
 import de.xclipsen.ircbridge.MiningDiagnostics
 import de.xclipsen.ircbridge.SvenSolverFeature
+import de.xclipsen.ircbridge.automation.safety.ServerHeldSlots
 import de.xclipsen.ircbridge.automation.safety.ServerRotations
 import de.xclipsen.ircbridge.hideonleaf.HideonleafBot
 import net.minecraft.client.multiplayer.ClientPacketListener
@@ -12,6 +13,7 @@ import net.minecraft.network.protocol.game.ClientboundLevelParticlesPacket
 import net.minecraft.network.protocol.game.ClientboundPlayerPositionPacket
 import net.minecraft.network.protocol.game.ClientboundPlayerRotationPacket
 import net.minecraft.network.protocol.game.ClientboundSectionBlocksUpdatePacket
+import net.minecraft.network.protocol.game.ClientboundSetHeldSlotPacket
 import org.spongepowered.asm.mixin.Mixin
 import org.spongepowered.asm.mixin.injection.At
 import org.spongepowered.asm.mixin.injection.Inject
@@ -61,6 +63,12 @@ abstract class ClientPacketListenerMixin {
 	@Inject(method = ["handleRotatePlayer(Lnet/minecraft/network/protocol/game/ClientboundPlayerRotationPacket;)V"], at = [At("RETURN")])
 	private fun xclipsenRotationApplied(packet: ClientboundPlayerRotationPacket, ci: CallbackInfo) {
 		ServerRotations.afterPacket("rotation packet")
+	}
+
+	/** Server held-slot packets, after the slot was set: a slot change the server forced ([ServerHeldSlots]). */
+	@Inject(method = ["handleSetHeldSlot(Lnet/minecraft/network/protocol/game/ClientboundSetHeldSlotPacket;)V"], at = [At("RETURN")])
+	private fun xclipsenHeldSlotApplied(packet: ClientboundSetHeldSlotPacket, ci: CallbackInfo) {
+		ServerHeldSlots.onPacket()
 	}
 
 	/** Particle packets with their count and centre (the spawned particles are spread around it), read-only. */

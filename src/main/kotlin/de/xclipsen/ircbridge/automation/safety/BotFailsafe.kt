@@ -136,6 +136,11 @@ internal class BotFailsafe(
 		val forcedRotationDegrees: Float = 0.0f,
 		/** A held-slot change the bot did not request through [AutomationInput.selectHotbar] stops the bot (scroll wheel, server). */
 		val heldSlot: Boolean = false,
+		/**
+		 * With [heldSlot]: the player may change the held slot themselves (scroll wheel, hotbar keys); only a change the
+		 * server forced ([ServerHeldSlots]) stops the bot.
+		 */
+		val playerSlotChanges: Boolean = false,
 		/** Death stops the bot. */
 		val stopOnDeath: Boolean = false,
 		/** Leaving the island of the start for [OFF_ISLAND_GRACE_TICKS] stops the bot. */
@@ -341,6 +346,7 @@ internal class BotFailsafe(
 		if (!options.heldSlot || !active || previous < 0 || slot == previous) return null
 		val requested = AutomationInput.lastHotbarRequestTick
 		if (isOwnSlotChange(tick, requested, AutomationInput.hasPendingHotbarSwap)) return null
+		if (options.playerSlotChanges && !ServerHeldSlots.within(tick, SERVER_SLOT_CHANGE_TICKS)) return null
 		return trigger(
 			"held slot",
 			"held slot ${previous + 1} -> ${slot + 1} without a bot swap (last request ${if (requested < 0) "never" else "${tick - requested}t ago"})",
@@ -579,7 +585,10 @@ internal class BotFailsafe(
 		if (options.forcedRotationDegrees > 0.0f) {
 			guards += String.format(Locale.ROOT, "server rotation>%.0f°=%s", options.forcedRotationDegrees, onOff(armed))
 		}
-		if (options.heldSlot) guards += "held slot without a bot swap=${onOff(armed && lastHeldSlot >= 0)}"
+		if (options.heldSlot) {
+			val what = if (options.playerSlotChanges) "held slot forced by the server" else "held slot without a bot swap"
+			guards += "$what=${onOff(armed && lastHeldSlot >= 0)}"
+		}
 		val slots = ArrayList<String>()
 		if (options.requireAotv) slots += "aotv slot ${aotvSlot + 1}"
 		for (index in options.watchedSlots.indices) {
@@ -623,6 +632,8 @@ internal class BotFailsafe(
 		fun isOwnSlotChange(tick: Long, lastRequestTick: Long, pending: Boolean): Boolean =
 			pending || (lastRequestTick >= 0 && tick - lastRequestTick <= OWN_SLOT_CHANGE_TICKS)
 
+		/** A held-slot change this many ticks after the server's held-slot packet is the server's ([Options.playerSlotChanges]). */
+		const val SERVER_SLOT_CHANGE_TICKS = 2L
 		/** One-tick position jump that counts as a teleport (terminal falling speed is about 3.9 blocks per tick). */
 		const val UNEXPECTED_TELEPORT_DISTANCE = 6.0
 		/** A jump this many ticks after a bot AOTV click is the bot's own teleport (or its late server confirmation); other clicks do not count. */
