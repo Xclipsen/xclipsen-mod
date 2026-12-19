@@ -128,7 +128,14 @@ object NebulaScreenshots : ScreenshotProvider {
 		config.uiLastCategory = "GALATEA"
 		config.uiLastSection = "HIDEONLEAF_MACRO"
 		mod.saveAndApplyConfig(config)
-		return XclipsenNebulaScreen(client.gui.screen(), mod)
+		return try {
+			XclipsenNebulaScreen(client.gui.screen(), mod)
+		} catch (exception: RuntimeException) {
+			// The script that restores the config never runs then.
+			savedConfig?.let(mod::saveAndApplyConfig)
+			savedConfig = null
+			throw exception
+		}
 	}
 
 	private fun ScreenshotDriver.restoringConfig(block: ScreenshotDriver.() -> Unit) {

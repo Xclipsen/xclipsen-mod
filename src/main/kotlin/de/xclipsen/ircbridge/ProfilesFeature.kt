@@ -190,15 +190,18 @@ object ProfilesFeature {
 			}
 		}
 		if (screen == null) {
-			val actions = profile.actionBindings.filter { it.key == keyName }.mapNotNull { ProfileAction.from(it.action) }
-			actions.forEach { runAction(client, it) }
 			val commands = profile.commandBindings.asSequence()
 				.take(MAX_COMMAND_BINDINGS)
 				.filter { it.key == keyName }
 				.mapNotNull { normalizeCommand(it.command) }
 				.toList()
-			// The macro's swap has its own /loadouts on the way: such a key does nothing meanwhile.
-			if (macroLoadout != null && commands.any(::isLoadoutsCommand)) return true
+			// The macro's swap has its own /loadouts on the way: such a key does nothing at all meanwhile.
+			if (macroLoadout != null && commands.any(::isLoadoutsCommand)) {
+				feedback("macro-swap-running", "Profiles skipped this keybind while a macro equips its loadout.")
+				return true
+			}
+			val actions = profile.actionBindings.filter { it.key == keyName }.mapNotNull { ProfileAction.from(it.action) }
+			actions.forEach { runAction(client, it) }
 			if (commands.isEmpty() || client.player?.connection == null) return actions.isNotEmpty()
 			val cost = commands.size * COMMAND_SPAM_COST
 			if (commandSpamScore + cost > COMMAND_SPAM_LIMIT) {
@@ -545,9 +548,9 @@ object ProfilesFeature {
 	 * A macro's "Loadout on Start": once no screen is open, sends `/loadouts` (within the command spam budget), clicks
 	 * page-one [loadoutSlot] through the same checks as a loadout key, closes the menu and waits for Hypixel's "You
 	 * equipped" line and a few ticks for the hotbar. [onDone] runs once on the client tick: null when the loadout is on
-	 * (also when it was worn already, which the menu shows), else the reason, a sentence. The chat, the pause menu or the
-	 * Macro Launcher pause the wait; after the click, any open screen does. A new request replaces a running one, whose
-	 * [onDone] is not called.
+	 * (also when it was worn already, which the menu shows), else the reason, a sentence. A screen that is no menu (chat,
+	 * pause menu, Macro Launcher, ClickGUI) pauses the wait; after the click, any open screen does; 10 s in all end it.
+	 * A new request replaces a running one, whose [onDone] is not called.
 	 */
 	fun equipLoadoutForMacro(loadoutSlot: Int, onDone: (String?) -> Unit) {
 		macroLoadout = null
@@ -619,8 +622,9 @@ object ProfilesFeature {
 		val player = client.player
 		if (player == null || !LocationTracker.isOnHypixelSkyBlock) return finishMacroLoadout("you are not on SkyBlock")
 		val screen = client.gui.screen()
-		// Before /loadouts the chat, the pause menu or the Macro Launcher only pause the swap (another menu counts against
-		// its time); once the loadout is on, any screen does, as the macro starts only with none open.
+		// Before /loadouts a screen that is no menu (chat, pause menu, Macro Launcher, ClickGUI) only pauses the swap (a menu
+		// counts against its time); once the loadout is on, any screen does, as the macro starts only with none open. The
+		// whole swap still ends after MACRO_SWAP_DEADLINE_TICKS.
 		val counts = when (request.phase) {
 			MacroLoadoutPhase.WAIT_FOR_NO_SCREEN -> screen == null || screen is AbstractContainerScreen<*>
 			MacroLoadoutPhase.SETTLE -> screen == null || isLoadoutsMenuOpen(client)
@@ -630,7 +634,9 @@ object ProfilesFeature {
 		// From the click until the macro has started, a Loadouts menu Hypixel opens again is dropped, whatever Prevent
 		// Reopen is set to: an open screen would stop the macro right after its start.
 		if (request.clicked) armReopenGuard()
-		if (++request.totalTicks > MACRO_SWAP_DEADLINE_TICKS) return finishMacroLoadout("it took too long; start it again")
+		if (++request.totalTicks > MACRO_SWAP_DEADLINE_TICKS) {
+			return finishMacroLoadout(if (screen != null) "a screen stayed open too long; start it again" else "it took too long; start it again")
+		}
 		when (request.phase) {
 			MacroLoadoutPhase.WAIT_FOR_NO_SCREEN -> {
 				if (request.phaseTicks > MACRO_STEP_TIMEOUT_TICKS) {
@@ -704,7 +710,7 @@ object ProfilesFeature {
 				if (isLoadoutsMenuOpen(client)) closeLoadoutsMenu(client)
 				// The macro checks its hotbar on start: after a click, wait (a little) for the new hotbar to arrive.
 				val gearArrived = !request.clicked || request.phaseTicks >= MACRO_GEAR_WAIT_TICKS ||
-					changedGearSlots(player, request.gearBefore) > 0
+					changedGearSlots(player, request.gearBefore) >= MIN_CHANGED_GEAR_SLOTS
 				if (screen == null && request.phaseTicks >= MACRO_SETTLE_TICKS && gearArrived) finishMacroLoadout(null)
 			}
 		}

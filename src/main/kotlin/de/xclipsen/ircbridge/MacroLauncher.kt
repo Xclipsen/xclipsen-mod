@@ -283,7 +283,7 @@ object MacroLauncher {
 			}
 		}
 		return "enabled=${config?.macroLauncherModuleEnabled == true}, skyblock=${LocationTracker.isOnHypixelSkyBlock}, key=${keyName()}, " +
-			"pending=${pendingStart?.id ?: "none"}, profileHold=${if (holdsProfile()) profileHolder?.id else "none"}, macros=[$states]"
+			"pending=${pendingStart?.id ?: "none"}, profileHold=${profileHolder?.takeIf { it.isRunning() }?.id ?: "none"}, macros=[$states]"
 	}
 
 	private fun openProblem(): String? = when {
