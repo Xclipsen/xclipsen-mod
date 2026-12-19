@@ -209,7 +209,8 @@ object MacroLauncher {
 		macro.start(client)
 		if (!macro.isRunning()) return false
 		val config = XclipsenIrcBridgeClient.instance?.config() ?: return true
-		if (ProfilesFeature.activateProfileForMacro(config, macro.setup(config).profileId) != null) profileHolder = macro
+		val activated = ProfilesFeature.activateProfileForMacro(config, macro.setup(config).profileId)
+		profileHolder = if (activated != null) macro else null
 		return true
 	}
 

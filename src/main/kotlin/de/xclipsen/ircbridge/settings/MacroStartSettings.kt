@@ -24,13 +24,20 @@ internal fun SettingGroupBuilder.macroStartSetup(
 	getLoadout: (BridgeConfig) -> Int,
 	setLoadout: (BridgeConfig, Int) -> Unit,
 ) {
+	// The panel reads the value every frame: reuse the last choice while its profile is unchanged.
+	var current = ProfileChoice.KEEP
 	dropdown(
 		"Profile on Start",
 		{ config -> listOf(ProfileChoice.KEEP) + config.activityProfiles.map { ProfileChoice(it.id, it.name) } },
 		ProfileChoice::name,
 		{ config ->
 			val id = getProfile(config)
-			config.activityProfiles.firstOrNull { it.id == id }?.let { ProfileChoice(it.id, it.name) } ?: ProfileChoice.KEEP
+			val profile = config.activityProfiles.firstOrNull { it.id == id }
+			when {
+				profile == null -> ProfileChoice.KEEP
+				current.id == profile.id && current.name == profile.name -> current
+				else -> ProfileChoice(profile.id, profile.name).also { current = it }
+			}
 		},
 		{ config, choice -> setProfile(config, choice.id) },
 		description = "Makes this Profiles profile active on every start of the macro; it stays active after the stop.",
