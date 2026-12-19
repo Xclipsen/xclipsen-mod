@@ -479,7 +479,18 @@ class XclipsenIrcBridgeClient : ClientModInitializer {
 							.then(devStatusCommand("pickobulus", PickobulusHelperFeature::statusLine))
 							.then(devStatusCommand("miningspread", MiningSpreadFeature::statusLine))
 							.then(devStatusCommand("commissions", CommissionsFeature::statusLine))
-							.then(devStatusCommand("mineshaftautowarp", MineshaftAutoWarpFeature::statusLine))
+							.then(
+								devStatusCommand("mineshaftautowarp", MineshaftAutoWarpFeature::statusLine).then(
+									ClientCommandManager.literal("tab").executes { context ->
+										if (!requireDevMode(context)) {
+											0
+										} else {
+											MineshaftAutoWarpFeature.tabWidgetLines().forEach { context.source.sendFeedback(Component.literal(it)) }
+											1
+										}
+									},
+								),
+							)
 							.then(devStatusCommand("deployable", DeploybleFeature::statusLine))
 							.then(devStatusCommand("mobmodel", MobModelFeature::statusLine))
 							.then(devStatusCommand("silentdisconnect") { SilentDisconnectFeature.statusLine(config) })

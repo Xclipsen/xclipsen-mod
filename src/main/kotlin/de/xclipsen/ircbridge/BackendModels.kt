@@ -383,6 +383,8 @@ class BridgeConfig {
 	@JvmField var autoMinerFailsafeAlertSoundVolume: Float = 1.0f
 	@JvmField var autoMinerFailsafeAlertSoundPitch: Float = 1.0f
 	@JvmField var autoMinerStatusHudEnabled: Boolean = true
+	@JvmField var mineshaftAutoWarpInviteNames: String = ""
+	@JvmField var mineshaftAutoWarpInviteTimeoutSeconds: Int = 60
 	@JvmField var deploybleModuleEnabled: Boolean = false
 	@JvmField var slayerModuleEnabled: Boolean = false
 	@JvmField var slayerSpawnAnnouncerEnabled: Boolean = true
@@ -723,6 +725,8 @@ class BridgeConfig {
 		it.autoMinerFailsafeAlertSoundVolume = autoMinerFailsafeAlertSoundVolume
 		it.autoMinerFailsafeAlertSoundPitch = autoMinerFailsafeAlertSoundPitch
 		it.autoMinerStatusHudEnabled = autoMinerStatusHudEnabled
+		it.mineshaftAutoWarpInviteNames = mineshaftAutoWarpInviteNames
+		it.mineshaftAutoWarpInviteTimeoutSeconds = mineshaftAutoWarpInviteTimeoutSeconds
 		it.deploybleModuleEnabled = deploybleModuleEnabled
 		it.slayerModuleEnabled = slayerModuleEnabled
 		it.slayerSpawnAnnouncerEnabled = slayerSpawnAnnouncerEnabled

@@ -132,8 +132,28 @@ internal object MiningSettings {
 				parse = ::parseTrimmedLong,
 			)
 		}
+		group("Invites") {
+			text(
+				"Invite Players",
+				{ it.mineshaftAutoWarpInviteNames },
+				{ config, value -> config.mineshaftAutoWarpInviteNames = value.trim() },
+				placeholder = "Friend1, Friend2",
+				maxLength = MAX_INVITE_TEXT_LENGTH,
+				validate = MineshaftAutoWarpFeature::validateInviteNames,
+				description = "In your own shaft whose corpses match the rule, invites these players (up to 8, separated by commas) " +
+					"when they are not in your party and warps each one in as they join, until the shaft is full or caves in.",
+			)
+			intSlider(
+				"Invite Timeout", MIN_INVITE_TIMEOUT_S, MAX_INVITE_TIMEOUT_S, 5,
+				{ it.mineshaftAutoWarpInviteTimeoutSeconds }, { config, value -> config.mineshaftAutoWarpInviteTimeoutSeconds = value },
+				format = { "${it}s" },
+				description = "Gives up on an invited player who has not joined after this long; the others are still warped.",
+				enabledWhen = { it.mineshaftAutoWarpInviteNames.isNotBlank() },
+			)
+		}
 		normalize { config ->
 			config.mineshaftAutoWarpCorpseRule = config.mineshaftAutoWarpCorpseRule.trim()
+			config.mineshaftAutoWarpInviteNames = config.mineshaftAutoWarpInviteNames.trim()
 		}
 	}
 
@@ -303,4 +323,7 @@ internal object MiningSettings {
 	private const val MAX_WARP_DELAY_MS = 30_000L
 	private const val MIN_WARP_WINDOW_MS = 5_000L
 	private const val MAX_WARP_WINDOW_MS = 60_000L
+	private const val MIN_INVITE_TIMEOUT_S = 10
+	private const val MAX_INVITE_TIMEOUT_S = 60
+	private const val MAX_INVITE_TEXT_LENGTH = 200
 }
