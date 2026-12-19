@@ -175,8 +175,11 @@ object ProfilesFeature {
 		if (normalizeKeyName(keyName) == null) return false
 
 		val screen = client.gui.screen()
-		// While a macro's swap waits for its menu, loadout keys do nothing (not even switch the hotbar slot).
-		if (screen == null && macroLoadout != null && profile.loadoutBindings.any { it.key == keyName }) return true
+		// While a macro's swap waits for its menu, a loadout key does nothing (not even switch the hotbar slot), unless it
+		// is also a Minecraft key mapping (e.g. the macro's own toggle, which cancels the start).
+		if (screen == null && macroLoadout != null && profile.loadoutBindings.any { it.key == keyName }) {
+			if (conflictingMappings(keyName).isEmpty()) return true
+		}
 		if (screen == null && macroLoadout == null && isAwaitingLoadoutsMenu()) {
 			val queued = profile.loadoutBindings.firstOrNull { it.key == keyName }
 			if (queued != null) {
@@ -191,9 +194,9 @@ object ProfilesFeature {
 				.take(MAX_COMMAND_BINDINGS)
 				.filter { it.key == keyName }
 				.mapNotNull { normalizeCommand(it.command) }
-				// The macro's swap has its own /loadouts on the way.
-				.filter { macroLoadout == null || !isLoadoutsCommand(it) }
 				.toList()
+			// The macro's swap has its own /loadouts on the way: such a key does nothing meanwhile.
+			if (macroLoadout != null && commands.any(::isLoadoutsCommand)) return true
 			if (commands.isEmpty() || client.player?.connection == null) return actions.isNotEmpty()
 			val cost = commands.size * COMMAND_SPAM_COST
 			if (commandSpamScore + cost > COMMAND_SPAM_LIMIT) {
@@ -684,7 +687,8 @@ object ProfilesFeature {
 				request.confirmed -> request.enter(MacroLoadoutPhase.SETTLE)
 				// Without the line, other gear in the hotbar or armour (by item id, not lore or count) still shows the swap.
 				request.phaseTicks > MACRO_STEP_TIMEOUT_TICKS -> when {
-					gearIds(player) != request.gearBefore -> request.enter(MacroLoadoutPhase.SETTLE)
+					// One changed slot can be a picked-up or used-up item; a swap changes more.
+					changedGearSlots(player, request.gearBefore) >= MIN_CHANGED_GEAR_SLOTS -> request.enter(MacroLoadoutPhase.SETTLE)
 					request.otherEquipped.isNotEmpty() ->
 						finishMacroLoadout("Hypixel confirmed \"${request.otherEquipped}\", not the clicked \"${request.loadoutName}\"")
 					else -> finishMacroLoadout("Hypixel did not confirm the loadout swap")
@@ -693,7 +697,10 @@ object ProfilesFeature {
 			MacroLoadoutPhase.SETTLE -> {
 				// Without Prevent Reopen, Hypixel may open the menu again right after the click.
 				if (isLoadoutsMenuOpen(client)) closeLoadoutsMenu(client)
-				if (screen == null && request.phaseTicks >= MACRO_SETTLE_TICKS) finishMacroLoadout(null)
+				// The macro checks its hotbar on start: after a click, wait (a little) for the new hotbar to arrive.
+				val gearArrived = !request.clicked || request.phaseTicks >= MACRO_GEAR_WAIT_TICKS ||
+					changedGearSlots(player, request.gearBefore) > 0
+				if (screen == null && request.phaseTicks >= MACRO_SETTLE_TICKS && gearArrived) finishMacroLoadout(null)
 			}
 		}
 	}
@@ -701,6 +708,9 @@ object ProfilesFeature {
 	/** The SkyBlock ids (else item ids) of the hotbar and the armour, which a loadout swap replaces; read twice per swap. */
 	private fun gearIds(player: LocalPlayer): List<String> =
 		((0 until HOTBAR_SIZE).map { player.inventory.getItem(it) } + ARMOR_SLOTS.map { player.getItemBySlot(it) }).map(::itemId)
+
+	private fun changedGearSlots(player: LocalPlayer, before: List<String>): Int =
+		gearIds(player).withIndex().count { (index, id) -> before.getOrNull(index) != id }
 
 	private fun itemId(stack: ItemStack): String {
 		if (stack.isEmpty) return ""
@@ -930,6 +940,9 @@ object ProfilesFeature {
 	/** Ticks after the confirmation before the macro starts, so the hotbar of the new loadout has arrived. */
 	private const val MACRO_SETTLE_TICKS = 5
 	private const val HOTBAR_SIZE = 9
+	private const val MIN_CHANGED_GEAR_SLOTS = 2
+	/** At most this long after the confirmation, a start waits for the new hotbar (loadouts may share one). */
+	private const val MACRO_GEAR_WAIT_TICKS = 20
 	private val ARMOR_SLOTS = listOf(EquipmentSlot.HEAD, EquipmentSlot.CHEST, EquipmentSlot.LEGS, EquipmentSlot.FEET)
 	/** A macro's whole swap, pauses included, ends after 10 s, so the macro never starts long after the player asked. */
 	private const val MACRO_SWAP_DEADLINE_TICKS = 200

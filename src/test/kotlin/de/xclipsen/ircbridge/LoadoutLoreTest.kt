@@ -30,6 +30,8 @@ class LoadoutLoreTest {
 		assertEquals(true, LoadoutLore.namesMatch("Anything", ""))
 		assertEquals(false, LoadoutLore.namesMatch("Farming", "Mining"))
 		assertEquals(false, LoadoutLore.namesMatch("", "Mining"))
+		assertEquals(false, LoadoutLore.namesMatch("Loadout 12", "Loadout 1"))
+		assertEquals(false, LoadoutLore.namesMatch("Loadout 1", "Loadout 12"))
 	}
 
 	@Test
