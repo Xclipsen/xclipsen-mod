@@ -1276,7 +1276,8 @@ class XclipsenIrcBridgeClient : ClientModInitializer {
 		ForagingCleanupFeature.onTick(client)
 		ShulkerTracerRenderer.onTick(client)
 		HideonleafScanner.onEndTick(client)
-		// Before the macros' own ticks, so a macro the launcher starts takes its first tick right away.
+		// Before the macros' own ticks, so a macro the launcher starts takes its first tick right away (a start that waited
+		// for its loadout swap begins from the Profiles tick, one tick later).
 		MacroLauncher.onTick(client)
 		HideonleafBot.onTick(client)
 		HideonleafTelemetry.onTick(client)
