@@ -12,8 +12,9 @@ import net.minecraft.world.level.block.state.BlockState
 /**
  * Server side of a simulated Pickobulus for the commission walker's sim runs ([WalkerSim]): the blocks the client's
  * prediction names (the Pickobulus Helper's fixed rule) that the sim can mine turn to bedrock at once and regenerate
- * like dug ores ([SimSettings.GLACITE_REGEN_DELAY] in the Glacite Tunnels). No item use, no ability cooldown here: the
- * harness keeps the cooldown and decides when to throw. Server thread only; every ore comes back before the world saves.
+ * like dug ores ([SimSettings.GLACITE_REGEN_DELAY] in the Glacite Tunnels) and count for the fake commissions. The
+ * cooldown and the throw belong to the caller: the walker harness, or [SimPickaxeAbility] for the mod's own right click.
+ * Server thread only; every ore comes back before the world saves.
  */
 object SimPickobulus {
 	private val LOGGER = TestWorld.LOGGER
@@ -35,6 +36,8 @@ object SimPickobulus {
 			val delay = if (MiningOreRules.isGlacite(pos.z)) SimSettings.GLACITE_REGEN_DELAY.value else SimSettings.ORE_REGEN_DELAY.value
 			regen.schedule(pos.asLong(), now + delay, state)
 			broken.merge(family, 1, Int::plus)
+			// Blocks a Pickobulus breaks count for the commissions like dug ones.
+			SimCommissions.onBreak(server, family, pos)
 		}
 		LOGGER.info(
 			"[MiningSim] PICKOBULUS at {} broke {} of {} predicted: {}",

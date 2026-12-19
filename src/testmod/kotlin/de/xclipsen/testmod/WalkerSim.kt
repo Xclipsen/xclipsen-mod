@@ -27,12 +27,13 @@ import kotlin.math.atan2
 import kotlin.math.sqrt
 
 /**
- * Sim harness of the commission walker (phase 1, before it is wired into the Auto Miner): during a mining AutoTest run
- * with `XCLIPSEN_SIM_MINER=none` and a `walker-sim.properties` in the run directory (written by scripts/sim-walker.sh)
- * it runs [CommissionWalker] for the goal families, mines at each spot with [ScriptedMiner] restricted to them, throws a
- * simulated Pickobulus ([SimPickobulus]) by the configured policy, and logs every trip with the measures the walker is
- * judged by: walked distance against an unbounded shortest path, stalls, back-offs, replans, falls, detours, and the
- * goal blocks per minute. scripts/sim-walker-report.py turns the log into a table. Client thread only.
+ * Sim harness of the commission walker on its own (scripts/sim-walk-to-ore.sh runs the Auto Miner with it): during a
+ * mining AutoTest run with `XCLIPSEN_SIM_MINER=none` and a `walker-sim.properties` in the run directory (written by
+ * scripts/sim-walker.sh) it runs [CommissionWalker] for the goal families, mines at each spot with [ScriptedMiner]
+ * restricted to them, throws a simulated Pickobulus ([SimPickobulus]) by the configured policy, and logs every trip with
+ * the measures the walker is judged by: walked distance against an unbounded shortest path, stalls, back-offs, replans,
+ * falls, detours, and the goal blocks per minute. scripts/sim-walker-report.py turns the log into a table. Client thread
+ * only.
  */
 object WalkerSim {
 	private val LOGGER = LoggerFactory.getLogger("xclipsen_testmod/walker")
@@ -194,7 +195,7 @@ object WalkerSim {
 			CommissionWalker.Phase.SEARCHING -> searchTicks++
 			CommissionWalker.Phase.NO_SPOT -> noSpotTicks++
 			CommissionWalker.Phase.ARRIVED -> mineTicks++
-			CommissionWalker.Phase.IDLE -> Unit
+			CommissionWalker.Phase.IDLE, CommissionWalker.Phase.PAUSED -> Unit
 		}
 		watchStuck(player, walker)
 		if (walker.phase == CommissionWalker.Phase.ARRIVED) {

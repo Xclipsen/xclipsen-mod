@@ -163,6 +163,7 @@ internal object MiningSettings {
 	private val autoMinerGourmandAlert: ConfigCondition = { it.autoMinerGourmandAlertEnabled }
 	/** The manual settings count only under the Custom preset; the others override them (shown dimmed). */
 	private val autoMinerCustom: ConfigCondition = { AutoMinerOptions.normalizePreset(it.autoMinerPreset) == AutoMinerOptions.PRESET_CUSTOM }
+	private val autoMinerCommissions: ConfigCondition = { AutoMinerOptions.normalizePreset(it.autoMinerPreset) == AutoMinerOptions.PRESET_COMMISSIONS }
 	private val autoMinerHunting: ConfigCondition = { config ->
 		when (AutoMinerOptions.normalizePreset(config.autoMinerPreset)) {
 			AutoMinerOptions.PRESET_MINESHAFT -> true
@@ -189,6 +190,12 @@ internal object MiningSettings {
 				description = "Custom uses the settings below. Mineshaft hunts Glacite Mineshafts in the Glacite Tunnels (every block that " +
 					"counts towards a portal, no pickaxe ability). Commissions mines the ore of your most advanced mining commission in " +
 					"reach in the Dwarven Mines and Glacite Tunnels and throws Pickobulus only onto it.",
+			)
+			toggle(
+				"Walk to Ore", { it.autoMinerWalkToOre }, { config, value -> config.autoMinerWalkToOre = value },
+				description = "Commissions preset in the Glacite Tunnels: when none of the commission's ore is in reach, walks to the " +
+					"next good spot for it. Your own movement keys take over; it walks on two seconds after you let go.",
+				enabledWhen = autoMinerCommissions,
 			)
 			dropdown(
 				"Mode", AutoMinerOptions.MODES, AutoMinerOptions::modeLabel,

@@ -74,13 +74,19 @@ object SkyblockItems {
 		"Divan's Drill",
 		ChatFormatting.GOLD,
 		CompoundTag().apply { putString("id", MINING_DRILL) },
-		listOf(
-			"§8Breaking Power 10",
-			"",
-			"§7Mining Speed: §a+${String.format(java.util.Locale.ROOT, "%,d", SimSettings.MINING_SPEED.value)}",
-			"",
-			"§6§lLEGENDARY DRILL",
-		),
+		buildList {
+			add("§8Breaking Power 10")
+			add("")
+			add("§7Mining Speed: §a+${String.format(java.util.Locale.ROOT, "%,d", SimSettings.MINING_SPEED.value)}")
+			add("")
+			if (SimSettings.PICKOBULUS_ABILITY.value) {
+				add("§6Ability: Pickobulus  §e§lRIGHT CLICK")
+				add("§7Throw your pickaxe to create an explosion mining all ores in a 3 block radius.")
+				add("§8Cooldown: §a${SimSettings.PICKOBULUS_COOLDOWN.value}s")
+				add("")
+			}
+			add("§6§lLEGENDARY DRILL")
+		},
 	)
 
 	fun setHelmet(player: ServerPlayer, equipped: Boolean) {

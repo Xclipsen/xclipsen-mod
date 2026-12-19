@@ -19,6 +19,7 @@ import de.xclipsen.ircbridge.automation.AutomationDebug
 import de.xclipsen.ircbridge.automation.AutomationInput
 import de.xclipsen.ircbridge.automation.EtherwarpRays
 import de.xclipsen.ircbridge.automation.HumanRotation
+import de.xclipsen.ircbridge.automation.WalkKeys
 import de.xclipsen.ircbridge.automation.safety.BotChat
 import de.xclipsen.ircbridge.automation.safety.BotFailsafe
 import de.xclipsen.ircbridge.automation.safety.BotFailsafeAlert
@@ -26,6 +27,8 @@ import de.xclipsen.ircbridge.automation.safety.BotMaxRuntime
 import de.xclipsen.ircbridge.automation.safety.BotOwnInput
 import de.xclipsen.ircbridge.automation.safety.BotScreenPolicy
 import de.xclipsen.ircbridge.automation.safety.BotStopCause
+import de.xclipsen.ircbridge.autominer.walk.CommissionWalker
+import de.xclipsen.ircbridge.autominer.walk.PickobulusPolicy
 import de.xclipsen.ircbridge.hideonleaf.HideonleafBot
 import de.xclipsen.ircbridge.mixin.MultiPlayerGameModeAccessor
 import net.fabricmc.fabric.api.client.keymapping.v1.KeyMappingHelper
@@ -38,6 +41,7 @@ import net.minecraft.client.player.LocalPlayer
 import net.minecraft.core.BlockPos
 import net.minecraft.core.component.DataComponents
 import net.minecraft.network.chat.Component
+import net.minecraft.world.level.block.Blocks
 import net.minecraft.world.level.block.state.BlockState
 import net.minecraft.world.phys.BlockHitResult
 import net.minecraft.world.phys.EntityHitResult
@@ -48,10 +52,16 @@ import java.util.Locale
 
 /**
  * The Auto Miner: a macro that mines the ore in reach on the mining islands (Dwarven Mines with the Glacite Tunnels,
- * Crystal Hollows, Gold Mine, Deep Caverns; never inside a Glacite Mineshaft). It never walks itself; the player may walk,
- * sneak, sprint and jump meanwhile ([AutomationInput.playerMovement]) while the bot keeps the camera: it re-aims at the
- * target from the moving eye every tick, keeps digging while the block stays in reach and sight, lets it go otherwise,
- * and picks from the new surroundings (the next block is checked again once the eye moved).
+ * Crystal Hollows, Gold Mine, Deep Caverns; never inside a Glacite Mineshaft). It walks only in one case (Walk to Ore,
+ * below); the player may walk, sneak, sprint and jump meanwhile ([AutomationInput.playerMovement]) while the bot keeps the
+ * camera: it re-aims at the target from the moving eye every tick, keeps digging while the block stays in reach and
+ * sight, lets it go otherwise, and picks from the new surroundings (the next block is checked again once the eye moved).
+ *
+ * Walk to Ore (Commissions preset in the Glacite Tunnels only, [walkAllowed]): when none of the commission's ore is in
+ * reach, the [CommissionWalker] walks to the next good spot for it (vanilla movement keys through [WalkKeys], no packets)
+ * and the bot mines there; the player's own movement keys win at once and it walks on [WALK_YIELD_MS] after they let go.
+ * A walk that gives up [WALK_MAX_GIVE_UPS] times in a row, stands still for [WALK_STILL_TICKS] or falls more than
+ * [WALK_MAX_FALL] blocks stops the run as a failsafe. Pickobulus there follows [PickobulusPolicy].
  *
  * Digging is vanilla's own: the bot holds the attack key ([AutomationInput.holdAttack]) and turns the camera onto the
  * target ([HumanRotation]); `continueDestroyBlock` starts and continues the dig, and Hypixel breaks the block when its
@@ -80,6 +90,7 @@ object AutoMinerBot {
 		MINING("Mining"),
 		WAITING("Waiting for ore"),
 		ABILITY("Using the ability"),
+		WALKING("Walking to ore"),
 	}
 
 	/** How a dig on the current target has to be (re)started. */
@@ -197,6 +208,28 @@ object AutoMinerBot {
 	/** A Mithril Gourmand ran during this run: only then does the stop summary name the Tasty Mithril. */
 	private var gourmandInRun = false
 
+	// ── Walk to Ore (Commissions preset, Glacite Tunnels) ────────────
+
+	private val walker = CommissionWalker(::walkFamily, stepsRotation = false) { line -> AutoMinerDebug.log { "WALKER $line" } }
+		.also { it.listener = ::onWalkEvent }
+	/** When the player last held one of their own movement keys: the walker yields to them for [WALK_YIELD_MS]. */
+	private var playerInputMs = 0L
+	/** Walks given up in a row without an arrival in between. */
+	private var walkGiveUps = 0
+	/** Commission ores the walker found no spot for, until when they are not walked to again (another commission is). */
+	private val walkNoSpot = HashMap<String, Long>()
+	/** The last tick the feet moved while the walker walked. */
+	private var walkMoveTick = 0L
+	private var walkTrips = 0
+	private var walkArrivals = 0
+	/** Pickobulus under [PickobulusPolicy]: the running average, when it was seen ready, its last use and measured cooldown. */
+	private val pickobulusPolicy = PickobulusPolicy.State()
+	private var abilityReadySeenMs = 0L
+	private var abilityUsedMs = 0L
+	private var abilityCooldownMs = (PickobulusPolicy.DEFAULT_COOLDOWN_TICKS * MS_PER_TICK).toLong()
+	/** Ticks the throw being made saves ([PickobulusPolicy]), NaN outside the policy. */
+	private var abilityValue = Double.NaN
+
 	// ── Statistics ───────────────────────────────────────────────────
 
 	private var blocksMined = 0
@@ -262,6 +295,7 @@ object AutoMinerBot {
 			}
 		}
 		if (screenGraceTicks > 0) screenGraceTicks--
+		if (WalkKeys.playerPressing()) playerInputMs = System.currentTimeMillis()
 		failsafe.check(player, moveGuards = true)?.let {
 			stop(it, BotStopCause.FAILSAFE)
 			return
@@ -283,6 +317,7 @@ object AutoMinerBot {
 			State.SWITCH_TOOL -> tickSwitchTool(player)
 			State.ABILITY -> tickAbility(client, player, gameMode)
 			State.MINING, State.WAITING -> tickMining(client, player, gameMode)
+			State.WALKING -> tickWalking(client, player)
 		}
 		observeDig(gameMode)
 		if (runTicks % HUD_REFRESH_TICKS == 0 || stateTicks == 1) refreshHud()
@@ -437,6 +472,7 @@ object AutoMinerBot {
 		AutoMinerDebug.log { "STOP '$reason' (${cause.name.lowercase(Locale.ROOT)}) in $state | ${statusLine()}" }
 		isRunning = false
 		lastStopReason = reason
+		walker.stop()
 		AutomationInput.deactivate()
 		HumanRotation.clear()
 		// The rotation is shared with the etherwarp waypoint assist, which always turns at the normal speed.
@@ -510,6 +546,18 @@ object AutoMinerBot {
 		pauseScreenOpen = false
 		lastDestroying = false
 		lastDestroyPos = null
+		walker.stop()
+		playerInputMs = 0L
+		walkGiveUps = 0
+		walkNoSpot.clear()
+		walkMoveTick = 0L
+		walkTrips = 0
+		walkArrivals = 0
+		pickobulusPolicy.reset()
+		abilityReadySeenMs = 0L
+		abilityUsedMs = 0L
+		abilityCooldownMs = (PickobulusPolicy.DEFAULT_COOLDOWN_TICKS * MS_PER_TICK).toLong()
+		abilityValue = Double.NaN
 	}
 
 	private fun failsafeOptions(slot: Int) = BotFailsafe.Options(
@@ -536,12 +584,12 @@ object AutoMinerBot {
 		stateTicks = 0
 	}
 
-	/** Max Runtime: a miner standing still is always safe to stop, unless its ability use is in flight. */
+	/** Max Runtime: a miner standing still is always safe to stop, unless its ability use is in flight; a walk ends first. */
 	private fun tickMaxRuntime(): Boolean {
 		val limit = AutoMinerOptions.maxRuntimeMinutes
 		if (limit <= 0) return false
 		val elapsed = System.currentTimeMillis() - runStartMs
-		val safe = BotMaxRuntime.safeToStop(busy = state == State.ABILITY, standingStill = true, sneakHeld = false)
+		val safe = BotMaxRuntime.safeToStop(busy = state == State.ABILITY, standingStill = state != State.WALKING, sneakHeld = false)
 		return when (BotMaxRuntime.decide(elapsed, limit, safe)) {
 			BotMaxRuntime.Decision.RUN, BotMaxRuntime.Decision.WIND_DOWN -> false
 			BotMaxRuntime.Decision.STOP, BotMaxRuntime.Decision.FORCE_STOP -> {
@@ -604,7 +652,7 @@ object AutoMinerBot {
 			if (usable == null && pickTick == tick) return
 			val chosen = usable ?: pick(client, after = null)
 			if (chosen == null) {
-				tickWaiting(player)
+				tickWaiting(client, player)
 				return
 			}
 			beginTarget(chosen, player, gameMode)
@@ -650,6 +698,8 @@ object AutoMinerBot {
 	}
 
 	private fun beginTarget(pick: AutoMinerTargeting.TargetPick, player: LocalPlayer, gameMode: MultiPlayerGameMode) {
+		// Ore came into reach while the walker searched: its search started elsewhere; it searches again after this ore.
+		if (walker.phase == CommissionWalker.Phase.SEARCHING || walker.phase == CommissionWalker.Phase.NO_SPOT) walker.pause("ore in reach")
 		target = pick
 		targetTick = HotbarSwapGuard.currentTick()
 		if (trailLast != pick.pos) trailBefore = trailLast
@@ -851,7 +901,7 @@ object AutoMinerBot {
 		next = pick(client, after = current.pos)
 	}
 
-	private fun tickWaiting(player: LocalPlayer) {
+	private fun tickWaiting(client: Minecraft, player: LocalPlayer) {
 		AutomationInput.releaseAttack()
 		val now = System.currentTimeMillis()
 		if (state != State.WAITING) {
@@ -861,10 +911,12 @@ object AutoMinerBot {
 		}
 		// The player walks to new ore: no idle stop while they move.
 		if (lastMoveTick == HotbarSwapGuard.currentTick()) waitingSinceMs = now
+		if (tickWalkStart(client, now)) return
 		val idleMs = now - waitingSinceMs
 		if (idleMs >= AutoMinerOptions.idleTimeoutSeconds * 1000L) {
 			val what = if (plan?.kind == AutoMinerPlan.Kind.COMMISSIONS) "commission ore" else "ore"
-			stop("no $what to mine for ${AutoMinerOptions.idleTimeoutSeconds} s", BotStopCause.END)
+			val where = if (walkNoSpot.values.any { it > now }) " (none found within walking distance)" else ""
+			stop("no $what to mine for ${AutoMinerOptions.idleTimeoutSeconds} s$where", BotStopCause.END)
 		}
 	}
 
@@ -942,6 +994,8 @@ object AutoMinerBot {
 		val due = list !== commissionSource || tick - commissionCheckTick >= COMMISSION_RECHECK_TICKS ||
 			(pos != commissionCheckPos && tick - commissionCheckTick >= MOVING_REPICK_TICKS)
 		if (!due) return true
+		// The walker heads for a spot of the commission's ore: only a changed list chooses again on the way.
+		if (state == State.WALKING && list === commissionSource) return true
 		commissionSource = list
 		commissionCheckTick = tick
 		commissionCheckPos = pos
@@ -952,7 +1006,9 @@ object AutoMinerBot {
 		val open = AutoMinerCommissions.workable(list, zone, usable)
 		val inReach = AutoMinerTargeting.familiesInReach(client, open.mapNotNullTo(HashSet()) { it.family })
 		val previous = commission
-		when (val choice = AutoMinerCommissions.choose(list, zone, usable, inReach, previous?.name)) {
+		val now = System.currentTimeMillis()
+		val walkable: ((String) -> Boolean)? = if (walkZone()) { family -> (walkNoSpot[family] ?: 0L) <= now } else null
+		when (val choice = AutoMinerCommissions.choose(list, zone, usable, inReach, previous?.name, walkable)) {
 			is AutoMinerCommissions.Choice.Work -> {
 				commission = choice.commission
 				if (previous == null || !previous.name.equals(choice.commission.name, ignoreCase = true)) {
@@ -1003,6 +1059,149 @@ object AutoMinerBot {
 	 */
 	private fun attackGuard(hit: HitResult?): String? = if (hit is EntityHitResult) "an entity is under the crosshair" else null
 
+	// ── Walk to Ore ──────────────────────────────────────────────────
+
+	/** Walk to Ore may run here: the option, the Commissions preset (not the Gourmand) and the Glacite Tunnels. */
+	private fun walkZone(): Boolean =
+		AutoMinerOptions.walkToOre && AutoMinerOptions.preset == AutoMinerOptions.PRESET_COMMISSIONS && !gourmandHere() &&
+			miningIsland() == IslandType.DWARVEN_MINES && inGlaciteTunnels() && !LocationTracker.isInMineshaft
+
+	/** [walkZone] with a commission's ore to walk to in this tick's plan. */
+	private fun walkAllowed(): Boolean {
+		val current = plan ?: return false
+		return current.kind == AutoMinerPlan.Kind.COMMISSIONS && current.families.isNotEmpty() && walkZone()
+	}
+
+	/** Ore families as the Glacite Tunnels know them (the walker indexes them itself). */
+	private fun walkFamily(state: BlockState): String? = HypixelOres.family(state.block, IslandType.DWARVEN_MINES, true)
+
+	private fun walkSettings(): CommissionWalker.Settings? {
+		val families = plan?.families?.takeIf { it.isNotEmpty() } ?: return null
+		val ticksPerOre = families.map(::oreTicks).average() + WALK_TURN_TICKS
+		// Spots far enough from other players that walking there does not trip the nearby-player failsafe.
+		val radius = AutoMinerOptions.playerRadius.takeIf { it > 0.0 }?.plus(WALK_PLAYER_MARGIN) ?: WALK_PLAYER_MARGIN * 2
+		return CommissionWalker.Settings(families, ticksPerOre, playerRadius = radius, allowed = { cell -> BlockPos.getZ(cell) >= GLACITE_TUNNELS_MIN_Z })
+	}
+
+	/** Mining ticks of one block of [family] at the known Mining Speed (an assumed one before it is known). */
+	private fun oreTicks(family: String): Double {
+		val strength = HypixelOres.strength(if (family == GLACITE) Blocks.PACKED_ICE else Blocks.AIR, family)
+		return HypixelOres.miningTicks(strength, MiningSpreadFeature.miningSpeed(family) ?: ASSUMED_MINING_SPEED).toDouble()
+	}
+
+	/**
+	 * While waiting: after [WALK_DELAY_TICKS] without ore in reach and [WALK_YIELD_MS] without the player's own movement
+	 * keys, the walker searches the next spot of the commission's ore; once it walks, so does the bot ([tickWalking]).
+	 * True when the walk took this tick.
+	 */
+	private fun tickWalkStart(client: Minecraft, now: Long): Boolean {
+		if (!walkAllowed()) {
+			if (walker.phase != CommissionWalker.Phase.IDLE) walker.stop()
+			return false
+		}
+		if (now - playerInputMs < WALK_YIELD_MS) {
+			walker.pause("your movement keys")
+			return false
+		}
+		val settings = walkSettings() ?: return false
+		val phase = walker.phase
+		val starting = phase == CommissionWalker.Phase.IDLE || phase == CommissionWalker.Phase.ARRIVED || phase == CommissionWalker.Phase.PAUSED
+		if (starting && stateTicks < WALK_DELAY_TICKS) return false
+		when {
+			phase == CommissionWalker.Phase.IDLE -> walker.start(settings)
+			walker.settings?.families != settings.families -> walker.retarget(settings)
+			phase == CommissionWalker.Phase.ARRIVED -> walker.requestSpot()
+			phase == CommissionWalker.Phase.PAUSED -> walker.resume()
+		}
+		walker.tick(client)
+		if (walker.phase == CommissionWalker.Phase.NO_SPOT) onNoSpot(now)
+		if (!walker.isWalking) return false
+		walkMoveTick = HotbarSwapGuard.currentTick()
+		setState(State.WALKING, "walking to ${settings.families.sorted().joinToString("/")}")
+		return true
+	}
+
+	/**
+	 * Walking to the next spot: the attack key stays up, the player's movement keys take over at once, and the walk's
+	 * own failsafes (falls, a walk stuck again and again or standing still) stop the run. Arrived, the bot mines.
+	 */
+	private fun tickWalking(client: Minecraft, player: LocalPlayer) {
+		AutomationInput.releaseAttack()
+		val now = System.currentTimeMillis()
+		if (!walkAllowed()) {
+			walker.stop()
+			setState(State.MINING, "walk not allowed here")
+			return
+		}
+		if (now - playerInputMs < WALK_YIELD_MS) {
+			walker.pause("your movement keys")
+			setState(State.MINING, "your movement keys")
+			return
+		}
+		val settings = walkSettings()
+		if (settings != null && walker.settings?.families != settings.families) walker.retarget(settings)
+		walker.tick(client)
+		val tick = HotbarSwapGuard.currentTick()
+		if (player.fallDistance > WALK_MAX_FALL) {
+			failsafe.record("walk", "fell ${String.format(Locale.ROOT, "%.1f", player.fallDistance)} blocks", "stop")
+			stop("fell ${String.format(Locale.ROOT, "%.1f", player.fallDistance)} blocks while walking", BotStopCause.FAILSAFE)
+			return
+		}
+		if (walkGiveUps >= WALK_MAX_GIVE_UPS) {
+			failsafe.record("walk", "gave up $walkGiveUps walks in a row", "stop")
+			stop("the walk got stuck $walkGiveUps times in a row", BotStopCause.FAILSAFE)
+			return
+		}
+		// Only ticks the walker drives the keys count as standing still (not its searches).
+		if (!walker.isWalking || lastMoveTick == tick) {
+			walkMoveTick = tick
+		} else if (tick - walkMoveTick > WALK_STILL_TICKS) {
+			failsafe.record("walk", "no movement for ${(tick - walkMoveTick) / TICKS_PER_SECOND} s", "stop")
+			stop("the walk did not move for ${(tick - walkMoveTick) / TICKS_PER_SECOND} s", BotStopCause.FAILSAFE)
+			return
+		}
+		if (walker.phase == CommissionWalker.Phase.NO_SPOT) onNoSpot(now)
+		when (walker.phase) {
+			CommissionWalker.Phase.ARRIVED -> setState(State.MINING, "arrived")
+			CommissionWalker.Phase.NO_SPOT, CommissionWalker.Phase.IDLE, CommissionWalker.Phase.PAUSED -> setState(State.MINING, "walk ${walker.phase}")
+			else -> Unit
+		}
+	}
+
+	/**
+	 * The walker found no spot for the commission's ore within walking distance: that ore is skipped for
+	 * [WALK_NO_SPOT_MS] and the commission is chosen again at once (another one whose ore the walker can reach).
+	 */
+	private fun onNoSpot(now: Long) {
+		val families = walker.settings?.families.orEmpty()
+		if (families.all { (walkNoSpot[it] ?: 0L) > now }) return
+		families.forEach { walkNoSpot[it] = now + WALK_NO_SPOT_MS }
+		commissionSource = null
+		AutoMinerDebug.log { "WALK no spot for ${families.sorted()}: another commission for ${WALK_NO_SPOT_MS / 1000} s" }
+	}
+
+	private fun onWalkEvent(event: CommissionWalker.Event) {
+		val trip = event.trip
+		if (event.kind == "TRIP" && event.detail == "end" && trip != null) {
+			AutoMinerDebug.log {
+				"WALK TRIP #${trip.id} ${trip.outcome} ${CommissionWalker.short(trip.from)}->${CommissionWalker.short(trip.spot)} " +
+					"ticks=${trip.endTick - trip.startTick} walked=${AutomationDebug.d2(trip.walked)} planned=${AutomationDebug.d2(trip.plannedLength)} " +
+					"ores=${trip.choice?.ores ?: 0} stalls=${trip.stalls} replans=${trip.replans} falls=${trip.falls} offPaths=${trip.offPaths}"
+			}
+		}
+		when (event.kind) {
+			"TRIP" -> when (event.detail) {
+				"start" -> walkTrips++
+				"here" -> walkGiveUps = 0
+				"end" -> if (event.trip?.outcome == "arrived") {
+					walkArrivals++
+					walkGiveUps = 0
+				}
+			}
+			"EXCLUDE" -> walkGiveUps++
+		}
+	}
+
 	// ── Pickaxe ability ──────────────────────────────────────────────
 
 	/** Starts the ability use when it is ready; true when the tick belongs to it. */
@@ -1014,9 +1213,15 @@ object AutoMinerBot {
 		if (!status.ready) reclickPending = false
 		// The countdown's ready runs up to a second early: wait for the server's word or a margin (or a scheduled re-click).
 		if (!AutoMinerAbilityTiming.mayUse(status.ready, status.confirmed, status.readySinceMs, now, reclickPending)) return false
+		if (abilityReadySeenMs == 0L) {
+			abilityReadySeenMs = now
+			// The cooldown runs from the last use to the first ready seen after it.
+			if (abilityUsedMs > 0L) abilityCooldownMs = (now - abilityUsedMs).coerceIn(MIN_COOLDOWN_MS, MAX_COOLDOWN_MS)
+		}
 		abilityAim = null
 		abilityHit = null
 		abilityCenter = null
+		abilityValue = Double.NaN
 		if (status.name.equals(PICKOBULUS, ignoreCase = true)) {
 			// The plan's targets only (the Commissions preset: the commission's ore); no throw that would hit none.
 			val aim = AutoMinerTargeting.pickobulusAim(client, request(after = null))
@@ -1025,6 +1230,7 @@ object AutoMinerBot {
 				abilityRetryMs = System.currentTimeMillis() + PICKOBULUS_RECHECK_MS
 				return false
 			}
+			if (walkAllowed() && !pickobulusWorthIt(aim, now)) return false
 			abilityAim = aim.lookAt
 			abilityHit = aim.hitPoint
 			abilityCenter = aim.center
@@ -1038,6 +1244,28 @@ object AutoMinerBot {
 		AutomationInput.releaseAttack()
 		setState(State.ABILITY, "${status.name} ready")
 		return true
+	}
+
+	/**
+	 * Walk to Ore: [PickobulusPolicy] decides whether this throw goes now or the ready ability is held for a better spot
+	 * (the next one the walker finds). A throw is worth the mining ticks it saves on the commission's ore.
+	 */
+	private fun pickobulusWorthIt(aim: AutoMinerTargeting.PickobulusAim, now: Long): Boolean {
+		val families = plan?.families.orEmpty()
+		val value = aim.targetBlocks * (families.map(::oreTicks).average().takeUnless { it.isNaN() } ?: 0.0)
+		val readyTicks = ((now - abilityReadySeenMs) / MS_PER_TICK).toInt()
+		val decision = PickobulusPolicy.decide(value, readyTicks, abilityCooldownMs / MS_PER_TICK, pickobulusPolicy)
+		AutoMinerDebug.sink.writeThrottled(
+			"pickobulus-policy", POLICY_LOG_TICKS,
+			"PICKOBULUS policy $decision value=${AutomationDebug.d2(value)}t blocks=${aim.targetBlocks} ready=${readyTicks}t " +
+				"average=${AutomationDebug.d2(pickobulusPolicy.average)} cooldown=${abilityCooldownMs / 1000}s",
+		)
+		if (decision == PickobulusPolicy.Decision.THROW) {
+			abilityValue = value
+			return true
+		}
+		abilityRetryMs = now + PICKOBULUS_HOLD_RECHECK_MS
+		return false
 	}
 
 	private fun tickAbility(client: Minecraft, player: LocalPlayer, gameMode: MultiPlayerGameMode) {
@@ -1083,6 +1311,9 @@ object AutoMinerBot {
 					AutoMinerAbilityTiming.Outcome.USED -> {
 						abilityUses++
 						reclicks = 0
+						abilityUsedMs = System.currentTimeMillis()
+						abilityReadySeenMs = 0L
+						if (!abilityValue.isNaN()) pickobulusPolicy.observeThrow(abilityValue)
 						endAbility(player, "used", failed = false)
 					}
 					AutoMinerAbilityTiming.Outcome.ON_COOLDOWN -> {
@@ -1221,6 +1452,8 @@ object AutoMinerBot {
 			" taken=$takenByOthers stuck=$stuckTargets missedAims=$missedAims restarts=$restarts excluded=${excluded.size} " +
 			String.format(Locale.ROOT, "walked=%.1f moving=%s leftBehind=%d reaims=%d playerBlocks=%d ", walkedBlocks, isMoving(HotbarSwapGuard.currentTick()), leftBehind, reaims, playerBlocks) +
 			"ability=${if ((plan ?: resolvePlan()).useAbility) "on" else "off"} uses=$abilityUses gourmand=$gourmandActive tasty=${tasty.count} " +
+			"walk=${if (walkAllowed()) "on" else "off"} trips=$walkTrips arrived=$walkArrivals giveUps=$walkGiveUps " +
+			"pickobulusAverage=${AutomationDebug.d2(pickobulusPolicy.average)}t walker(${walker.statusLine()}) " +
 			"debug=${AutoMinerDebug.statusText()} lastStop='${lastStopReason.ifEmpty { "none" }}' | targeting: ${AutoMinerTargeting.statusLine()}"
 	}
 
@@ -1316,6 +1549,32 @@ object AutoMinerBot {
 	private const val TRAIL_MAX_DISTANCE = 8.0
 	/** The Commissions preset chooses its commission again at least this often. */
 	private const val COMMISSION_RECHECK_TICKS = 20L
+	/** Walk to Ore: waiting this long without ore in reach starts a walk (two picks found nothing). */
+	private const val WALK_DELAY_TICKS = 12
+	/** The walker yields to the player's own movement keys and walks on this long after they let go. */
+	private const val WALK_YIELD_MS = 2_000L
+	/** Walk failsafes: walks given up in a row, ticks without movement while walking, and a fall deeper than the walker plans. */
+	private const val WALK_MAX_GIVE_UPS = 3
+	private const val WALK_STILL_TICKS = 300L
+	private const val WALK_MAX_FALL = 4.5
+	/** An ore the walker found no spot for is not walked to again for this long. */
+	private const val WALK_NO_SPOT_MS = 60_000L
+	/** The turn and the dig start between two ores, added to their mining ticks for the walker's spot rating. */
+	private const val WALK_TURN_TICKS = 6.0
+	/** Spots keep this much more distance from other players than the nearby-player failsafe's radius. */
+	private const val WALK_PLAYER_MARGIN = 4.0
+	/** Where the Glacite Tunnels begin (block z; the Mithril rows end around 207, Bobby cache of 2026-12-19). */
+	private const val GLACITE_TUNNELS_MIN_Z = 208
+	private const val GLACITE = "glacite"
+	/** Mining Speed assumed before one is known (MiningScene's). */
+	private const val ASSUMED_MINING_SPEED = 3000.0
+	private const val TICKS_PER_SECOND = 20L
+	private const val MS_PER_TICK = 50.0
+	/** A held Pickobulus is looked at again this often, and the measured cooldown is kept within these bounds. */
+	private const val PICKOBULUS_HOLD_RECHECK_MS = 1_000L
+	private const val MIN_COOLDOWN_MS = 20_000L
+	private const val MAX_COOLDOWN_MS = 120_000L
+	private const val POLICY_LOG_TICKS = 20
 	private const val SCREEN_TITLE_LOG_LENGTH = 48
 	private const val DON_ALERT_REPEATS = 3
 	private const val DON_ALERT_INTERVAL_TICKS = 8

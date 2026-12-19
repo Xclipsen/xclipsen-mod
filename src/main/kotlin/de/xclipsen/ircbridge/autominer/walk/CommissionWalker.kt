@@ -22,9 +22,11 @@ import kotlin.math.floor
 import kotlin.math.sqrt
 
 /**
- * Walks to the next mining spot of a goal ore family (client thread; phase 2 wires it into the Auto Miner). The caller
- * [start]s it with [Settings], calls [tick] every client tick, mines once [phase] is [Phase.ARRIVED] and calls
- * [requestSpot] when nothing of the goal is left in reach; [stop] releases everything.
+ * Walks to the next mining spot of a goal ore family (client thread): the Auto Miner's Walk to Ore (Commissions preset,
+ * Glacite Tunnels) and the sim harness use it. The caller [start]s it with [Settings], calls [tick] every client tick,
+ * mines once [phase] is [Phase.ARRIVED] and calls [requestSpot] when nothing of the goal is left in reach; [pause] lets
+ * go while the player moves themselves or ore came into reach ([resume] searches again), [retarget] takes a new goal,
+ * [stop] releases everything.
  *
  * - SEARCHING: the [OreIndex] fills around the player, then a bounded Dijkstra ([WalkSearch], in slices of
  *   [SEARCH_SLICE] nodes per tick) settles the cells within [Settings.searchCost] and [OreSpots] picks the best spot by
@@ -47,9 +49,11 @@ import kotlin.math.sqrt
  */
 internal class CommissionWalker(
 	private val familyOf: (BlockState) -> String?,
+	/** Whether [tick] steps [HumanRotation] itself; false when the caller (the Auto Miner) already does every tick. */
+	private val stepsRotation: Boolean = true,
 	private val log: (String) -> Unit = {},
 ) {
-	enum class Phase { IDLE, SEARCHING, WALKING, BACKING_OFF, REPLANNING, ARRIVED, NO_SPOT }
+	enum class Phase { IDLE, SEARCHING, WALKING, BACKING_OFF, REPLANNING, ARRIVED, NO_SPOT, PAUSED }
 
 	class Settings(
 		/** Goal ore families ([de.xclipsen.ircbridge.HypixelOres.family] names). */
@@ -63,6 +67,8 @@ internal class CommissionWalker(
 		val searchCost: Double = 90.0,
 		val wideSearchNodes: Int = 60_000,
 		val wideSearchCost: Double = 400.0,
+		/** Spots (standing cells) the walker may choose; null allows all (the Auto Miner keeps to the Glacite Tunnels). */
+		val allowed: ((Long) -> Boolean)? = null,
 	)
 
 	/** One walk to a spot, with what happened on the way (filled while it runs). */
@@ -136,12 +142,40 @@ internal class CommissionWalker(
 	}
 
 	fun stop() {
+		halt("stopped")
+		phase = Phase.IDLE
+	}
+
+	/**
+	 * The player took over (their own movement keys) or the caller mines something else for now: the keys and camera are
+	 * let go and the trip ends; exclusions stay. [resume] searches again from wherever the player is then.
+	 */
+	fun pause(reason: String) {
+		if (phase == Phase.IDLE || phase == Phase.PAUSED) return
+		halt("paused")
+		phase = Phase.PAUSED
+		log("PAUSED ($reason)")
+	}
+
+	fun resume() {
+		if (phase == Phase.PAUSED) beginSearch("resumed")
+	}
+
+	/** A new goal (another commission's ore): searches again with [settings], keeping the exclusions. */
+	fun retarget(settings: Settings) {
+		if (phase == Phase.IDLE) return start(settings)
+		halt("new goal")
+		this.settings = settings
+		wanted = settings.families.map(index::familyId).toSet()
+		beginSearch("new goal ${settings.families.sorted()}")
+	}
+
+	private fun halt(outcome: String) {
 		if (isWalking) {
-			finishTrip("stopped")
+			finishTrip(outcome)
 			HumanRotation.clear()
 		}
 		WalkKeys.deactivate()
-		phase = Phase.IDLE
 		search = null
 		replanner = null
 		follower = null
@@ -149,7 +183,7 @@ internal class CommissionWalker(
 
 	/** The miner found nothing more of the goal in reach here: this spot is done for a while; find the next. */
 	fun requestSpot() {
-		if (phase == Phase.IDLE) return
+		if (phase == Phase.IDLE || phase == Phase.PAUSED) return
 		trip?.spot?.let { exclude(it, DONE_SPOT_TICKS) }
 		beginSearch("spot done")
 	}
@@ -164,12 +198,12 @@ internal class CommissionWalker(
 	// ── Tick ────────────────────────────────────────────────────────────
 
 	fun tick(client: Minecraft) {
-		if (phase == Phase.IDLE) return
+		if (phase == Phase.IDLE || phase == Phase.PAUSED) return
 		val player = client.player ?: return
 		val level = client.level ?: return
 		tick++
 		cells = EtherwarpRays.levelCells(level)
-		if (isWalking) HumanRotation.onTick(player)
+		if (isWalking && stepsRotation) HumanRotation.onTick(player)
 		index.tick(level, Mth.floor(player.x), Mth.floor(player.y), Mth.floor(player.z), tick, if (phase == Phase.SEARCHING) SEARCH_SCAN_BUDGET else SCAN_BUDGET)
 		if (!lastX.isNaN() && isWalking) {
 			val moved = sqrt((player.x - lastX) * (player.x - lastX) + (player.z - lastZ) * (player.z - lastZ))
@@ -285,7 +319,7 @@ internal class CommissionWalker(
 		return OreSpots.choose(
 			OreSpots.Request(
 				liveCells, search, ores, settings.ticksPerOre, ticksPerBlock(), TRIP_OVERHEAD_TICKS, settings.reach,
-				excluded = { cell -> isExcluded(cell) || nearOther(cell, settings.playerRadius) },
+				excluded = { cell -> isExcluded(cell) || nearOther(cell, settings.playerRadius) || settings.allowed?.invoke(cell) == false },
 			),
 		)
 	}

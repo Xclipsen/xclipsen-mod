@@ -362,6 +362,8 @@ class BridgeConfig {
 	@JvmField var autoMinerLookSpeedPercent: Int = 100
 	@JvmField var autoMinerIdleTimeoutSeconds: Int = AutoMinerOptions.DEFAULT_IDLE_TIMEOUT_SECONDS
 	@JvmField var autoMinerUseAbility: Boolean = true
+	/** Commissions preset in the Glacite Tunnels: walk to the next spot of the commission's ore when none is in reach. */
+	@JvmField var autoMinerWalkToOre: Boolean = true
 	@JvmField var autoMinerGourmandMode: String = AutoMinerOptions.MODE_FASTEST
 	@JvmField var autoMinerGourmandAlertEnabled: Boolean = true
 	@JvmField var autoMinerGourmandAlertSoundId: String = AutoMinerOptions.DEFAULT_GOURMAND_SOUND_ID
@@ -705,6 +707,7 @@ class BridgeConfig {
 		it.autoMinerLookSpeedPercent = autoMinerLookSpeedPercent
 		it.autoMinerIdleTimeoutSeconds = autoMinerIdleTimeoutSeconds
 		it.autoMinerUseAbility = autoMinerUseAbility
+		it.autoMinerWalkToOre = autoMinerWalkToOre
 		it.autoMinerGourmandMode = autoMinerGourmandMode
 		it.autoMinerGourmandAlertEnabled = autoMinerGourmandAlertEnabled
 		it.autoMinerGourmandAlertSoundId = autoMinerGourmandAlertSoundId

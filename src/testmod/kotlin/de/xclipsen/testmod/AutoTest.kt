@@ -303,10 +303,13 @@ object AutoTest {
 	private val PORTAL_AT_TICKS = System.getProperty("xclipsen.autotest.portalAt")?.toIntOrNull()?.takeIf { it >= 0 }?.times(20)
 
 	/**
-	 * `-Dxclipsen.autotest.commissions=true` shows the sim's fake commissions ([SimCommissions]) before the miner starts,
-	 * for the Auto Miner's Commissions preset; the start waits until the mod's tracker has read them.
+	 * `-Dxclipsen.autotest.commissions=true` (or `glacite` for the Glacite Tunnels set) shows the sim's fake commissions
+	 * ([SimCommissions]) before the miner starts, for the Auto Miner's Commissions preset; the start waits until the
+	 * mod's tracker has read them.
 	 */
-	private val COMMISSIONS = System.getProperty("xclipsen.autotest.commissions")?.toBooleanStrictOrNull() == true
+	private val COMMISSIONS_SET = System.getProperty("xclipsen.autotest.commissions")?.trim()?.lowercase()
+		?.takeIf { it == "true" || it == SimCommissions.GLACITE }
+	private val COMMISSIONS = COMMISSIONS_SET != null
 	private const val COMMISSIONS_WAIT_TICKS = 100
 
 	private val WALK_KEYS = setOf("forward", "back", "left", "right", "jump", "sneak", "sprint", "stop")
@@ -400,7 +403,7 @@ object AutoTest {
 			player.connection.sendCommand("hlt set inputJitter $JITTER_TICKS")
 			SETTINGS.forEach { (key, value) -> player.connection.sendCommand("hlt set $key $value") }
 			player.connection.sendCommand("hlt mining kit")
-			if (COMMISSIONS) player.connection.sendCommand("hlt mining commissions start")
+			if (COMMISSIONS) player.connection.sendCommand("hlt mining commissions start" + if (COMMISSIONS_SET == SimCommissions.GLACITE) " glacite" else "")
 			START_AT?.let { teleport(client, player.uuid, it) }
 			LOGGER.info("[AutoTest] mining run: settings {}, miner starts in {} ticks, run lasts {} s", SETTINGS, KIT_TO_START_TICKS, total / 20)
 			return

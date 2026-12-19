@@ -1,5 +1,6 @@
 package de.xclipsen.ircbridge.automation
 
+import de.xclipsen.ircbridge.mixin.KeyMappingAccessor
 import net.minecraft.client.KeyMapping
 import net.minecraft.client.Minecraft
 
@@ -39,6 +40,17 @@ internal object WalkKeys {
 	}
 
 	val anyMovement: Boolean get() = forward || back || left || right || jump
+
+	/**
+	 * The player holds one of their own movement keys (forward, back, strafe, jump), read from the keys' real state, not
+	 * from the overrides above: the walker yields to it.
+	 */
+	fun playerPressing(): Boolean {
+		val options = Minecraft.getInstance().options
+		return rawDown(options.keyUp) || rawDown(options.keyDown) || rawDown(options.keyLeft) || rawDown(options.keyRight) || rawDown(options.keyJump)
+	}
+
+	private fun rawDown(mapping: KeyMapping): Boolean = (mapping as KeyMappingAccessor).xclipsenRawDown()
 
 	fun overrideIsDown(mapping: KeyMapping): Int {
 		if (!active) return -1

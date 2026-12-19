@@ -76,9 +76,13 @@ world changes itself (they depend on its hops and the trip to Galatea) and recor
 The Auto Miner (`autominer/AutoMinerBot`) passes: its tool slot watched, the held slot, death, island, server and
 world change, forced rotation (setting, 25°), low health (setting, 35 %), another player within its radius with
 `nearbyPlayerMs = 0` (la: stop at once), staff chat, name mention, its chat words, and the full-inventory line as a
-warning. It expects no damage (the damage guard stays off; mobs hit miners) and makes no moves of its own; the player
-may walk, sneak, sprint and jump meanwhile (`AutomationInput.playerMovement`), which stays far below the teleport jump,
-so every position jump is still a teleport. Its attack key stays down the whole time it mines (la: like a held left
+warning. It expects no damage (the damage guard stays off; mobs hit miners). Its only moves of its own are Walk to Ore
+(Commissions preset, Glacite Tunnels only): `CommissionWalker` presses the vanilla movement keys through `WalkKeys`
+(no packets), yields at once to the player's own movement keys (`WalkKeys.playerPressing`, their real key state) and
+walks on 2 s after they let go; three walks given up in a row, 15 s without moving while walking or a fall of more than
+4.5 blocks stop it as a failsafe (recorded as guard `walk`), and spots near other players are skipped. Otherwise the
+player may walk, sneak, sprint and jump meanwhile (`AutomationInput.playerMovement`); both stay far below the teleport
+jump, so every position jump is still a teleport. Its attack key stays down the whole time it mines (la: like a held left
 click, also between blocks and while the camera turns); its `holdAttack` guard lets it up only over an entity, so neither
 the hold nor a click lands on a player or NPC. Its targeting treats every other player's hitbox (inflated by
 `AutoMinerTargeting.PLAYER_CLEARANCE`, 0.3) as an obstacle in the line of sight, drops a target once a player steps

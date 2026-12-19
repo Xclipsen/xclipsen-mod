@@ -43,6 +43,7 @@ class XclipsenTestmod : ModInitializer {
 			if (TestWorld.active) LocationBridge.publish(null, "")
 			HideonleafSimulation.onServerStopped()
 			MiningSimulation.onServerStopped()
+			SimPickaxeAbility.reset()
 			AotvSimulation.reset()
 			InputLatency.reset()
 			SimSettings.onServerStopped()
@@ -52,6 +53,7 @@ class XclipsenTestmod : ModInitializer {
 			HideonleafSimulation.tick(server)
 			MiningSimulation.tick(server)
 			SimPickobulus.tick(server)
+			SimPickaxeAbility.tick(server)
 		}
 		ServerEntityEvents.ENTITY_LOAD.register { entity, _ -> HideonleafSimulation.onEntityLoad(entity) }
 		ServerPlayConnectionEvents.JOIN.register { handler, _, _ ->
@@ -85,6 +87,8 @@ class XclipsenTestmod : ModInitializer {
 
 	private fun useAspectOfTheVoid(player: Player, level: Level, hand: InteractionHand): InteractionResult {
 		if (level.isClientSide() || !TestWorld.active || player !is ServerPlayer) return InteractionResult.PASS
+		// One right click with the drill arrives as a use on the block and a use of the item; the ability takes it once.
+		if (hand == InteractionHand.MAIN_HAND && SimPickaxeAbility.onUse(player)) return InteractionResult.SUCCESS
 		val stack = player.getItemInHand(hand)
 		if (SkyblockItems.skyblockId(stack) != SkyblockItems.ASPECT_OF_THE_VOID) {
 			val deflects = SimSettings.RIGHT_CLICK_DEFLECTS.value && hand == InteractionHand.MAIN_HAND && HideonleafSimulation.onUseClick(player)

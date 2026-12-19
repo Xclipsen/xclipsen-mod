@@ -1,0 +1,130 @@
+# Walk to Ore: the commission walker
+
+The Auto Miner's Commissions preset mines the ore of the most advanced open mining commission in reach. In the
+Glacite Tunnels, Walk to Ore (on by default) adds what it lacked: when none of that ore is in reach, it walks to the
+next good spot for it, mines there, and throws Pickobulus by a rule. la's brief (2026-12-19): "Commission macro that
+walks to the next ore, gemstone or Glacite, and mines it, and has good rules for when to use Pickobulus and when not.
+No unnecessary paths, never stuck." Glacite Tunnels only; never in the Dwarven Mines, a Glacite Mineshaft, the Custom
+or Mineshaft preset, or during the Mithril Gourmand.
+
+## Pieces
+
+All in `src/main/kotlin/de/xclipsen/ircbridge/autominer/walk/` (pure parts unit-tested in
+`src/test/kotlin/de/xclipsen/ircbridge/autominer/walk/`), plus `automation/WalkKeys.kt`.
+
+| Piece | API | What it does |
+|---|---|---|
+| `WalkCells` | `move(cells, x, y, z, dir)` → `NONE`/`WALK`/`JUMP`/`DROP` with the target feet; `standable`, `passable`, `penalty`, `lineClear` | Walkable cells over the shared `WarpCells` view (`EtherwarpRays.levelCells`): 2 blocks of room, a solid floor (slabs, stairs and snow layers by their collision top), steps up to 0.6 without a jump, jumps up to 1.2, drops up to 3; lava, fire, magma, powder snow, cobwebs, cactus and water in the body are never entered. Penalties: next to a wall 0.12, at an edge 0.5, next to harm 3.0. |
+| `WalkSearch` | `WalkSearch(cells, start, goal = NO_GOAL, maxNodes, maxCost, bannedEdges, floorCost)`; `run(budget)` per tick → `RUNNING`/`FOUND`/`EXHAUSTED`; `pathTo`, `partialPath`, `forEachSettled`, `costOf` | Grid Dijkstra (no goal: every cell within `maxCost`) or A* (with a goal, admissible octile heuristic) in slices, 8 directions without corner cutting. Costs: length + jump 1.0 + drop 0.3 + 0.3 per block + penalties + `floorCost` (the walker prices ice floors 0.4). Banned edges let a replan go around a step it stalled on. |
+| `WalkPath` | `WalkPath.smooth(cells, raw)`; `length`, `gridLength`, `jumps`, `drops`, `segmentKind`, `pointX/Z/Feet` | Pulls the grid path taut: a waypoint is dropped while the straight line to a later one is clear for the body (`lineClear`, sampled every 0.2) and flat, segments at most 16 blocks; jumps and drops stay waypoints. |
+| `WalkFollower` | `WalkFollower(cells, path)`; `update(x, y, z, vx, vz, onGround, friction)` → `Steer(targetX/Z, lookX/Y/Z, sprint, jump, brake, arrived, progress, offPath, segment)` | Pure steering: the point to walk to, a look point 3.5 blocks ahead, sprint on straight stretches (not on ice), jump at step segments, brake in time to coast into the end (coast = v / (1 − 0.91·friction): 2.2 blocks of glide per block/tick on stone, 9.2 on packed ice), arrival within 0.3 (0.6 when standing). |
+| `OreIndex` | `OreIndex(familyOf)`; `tick(level, x, y, z, now, budget)`, `covered`, `ores(level, wanted, box, keep)` | Ore positions by chunk section around the player (4 chunks, ±2 sections), a few sections per tick, refreshed every 300 ticks; `ores` re-checks the live block. No full-world scans. |
+| `OreSpots` | `OreSpots.choose(Request(cells, search, ores, ticksPerOre, ticksPerBlock, overheadTicks, reach, maxEvaluated, excluded))` → `Choice(cell, ores, walkTicks, rate, …)` | The next mining spot: among the cells the search settled, the one with the best goal rate `n / (walk · ticksPerBlock + overhead + n · ticksPerOre)`, `n` = goal ores in reach (4.5 from the eye) and visible from it; upper bounds first, at most 48 cells scored exactly. |
+| `PickobulusPolicy` | `decide(valueNow, readyTicks, cooldownTicks, state, options, aheadValue, aheadTicks)` → `THROW`/`HOLD`/`NONE`; `blastValue(strengths, goal, miningSpeed)`; `State.observeThrow` | When a ready Pickobulus is worth throwing (below). |
+| `CommissionWalker` | `CommissionWalker(familyOf, stepsRotation, log)`; `start(Settings)`, `tick(client)`, `requestSpot()`, `pause(reason)`, `resume()`, `retarget(Settings)`, `stop()`; `phase`, `trip`, `listener`, `statusLine()` | The driver: SEARCHING (index, Dijkstra in slices of 3000 nodes per tick within cost 90, once more within 400, `OreSpots`; spots near other players, excluded and outside `Settings.allowed` skipped), WALKING (`WalkFollower`, camera along the path through `HumanRotation`, the nearest WASD direction through `WalkKeys`), recovery (below), ARRIVED, NO_SPOT (retried after 100 ticks), PAUSED. |
+| `WalkKeys` | `activate`, `deactivate`, `forward/back/left/right/jump/sprint`, `playerPressing()` | The movement key states while a bot walks (`KeyMappingMixin`, after the Hideonleaf bot, before `AutomationInput`); `playerPressing` reads the player's real keys (`KeyMappingAccessor.xclipsenRawDown`). |
+
+### Recovery ("never stuck")
+
+- No progress along the path for 25 ticks is a stall. Within 1.3 blocks of the end on the last walk segment it counts
+  as arrived. Otherwise: stall 1 backs off for 6 ticks and replans, stall 2 replans with the stalled step banned, stall 3
+  excludes the spot for 2 minutes and searches again.
+- Off the path by more than 1.6 (2.6 on ice), a fall more than 1.5 below the path, or a trip far over its planned time
+  replans from where the feet stand (A* in slices, 40000 nodes); without a walkable cell under the feet it waits up to
+  8 × 10 ticks. More than 6 replans give the spot up.
+- In the Auto Miner: three walks given up in a row, 15 s without moving while walking, or a fall of more than 4.5 blocks
+  stop the run as a failsafe (guard `walk`). Every other failsafe stays on while walking (player nearby, forced
+  rotation, teleport, held slot, island, chat).
+
+## In the Auto Miner
+
+`AutoMinerBot` (state `WALKING`, "Walking to ore"):
+
+- `AutoMinerCommissions.choose(…, walk = true)`: ore of another commission in reach still comes first; with none in
+  reach it now picks the most advanced open commission (the current one on a tie) instead of waiting.
+- `tickWaiting` → `tickWalkStart`: after 12 ticks without a pick and 2 s without the player's own movement keys the
+  walker starts (`start`, `requestSpot` after a finished spot, `resume`, or `retarget` for another commission's ore);
+  the bot switches to `WALKING` once the walker walks. NO_SPOT keeps the bot waiting, so Idle Timeout still ends a run
+  with nothing to walk to.
+- `tickWalking`: attack key up; the player's movement keys pause the walker at once; arrival hands over to `MINING`.
+  The commission is only chosen again on the way when the tab list changed.
+- Settings: goal families = the plan's (the commission's ore), `ticksPerOre` from the known Mining Speed per family,
+  spots at least Player Radius + 4 blocks from other players, spots only at z ≥ 208 (where the Mithril rows of the
+  Dwarven Mines end, Bobby cache of 2026-12-19).
+- Pickobulus with Walk to Ore goes through `PickobulusPolicy` (value = commission-ore blocks in the aim's prediction ×
+  their mining ticks; cooldown measured from the last use to the next ready).
+- `/xclipsen dev miner status` shows `walk=on|off trips= arrived= giveUps= pickobulusAverage=` and the walker's
+  `statusLine()`; the debug trace (`[AMDBG]`) logs `WALKER …` lines and one `WALK TRIP …` line per trip.
+
+## Pickobulus
+
+Facts:
+
+- Blast: the exposed SkyBlock ores within −3..+2 blocks of the impact on each axis (the mod's Pickobulus Helper rule,
+  checked against "Your Pickobulus destroyed N blocks!"); the wiki says "mining ores within a 3 blocks radius", with
+  "Ores" covering blocks, ores, gemstones and Dwarven Metals. Mining Spread and Gemstone Spread do not apply to it.
+  ([Core of the Mountain](https://hypixelskyblock.minecraft.wiki/w/Core_of_the_Mountain))
+- Cooldown: 60/50/40 s by level (wiki, same page); reductions stack multiplicatively (Tier 4 daily buff −20 %, Tier 8
+  Glacite Mineshafts −25 %). la's trace of 2026-12-19 measured 35.5 to 36 s (45 s earlier that day). An Alpha changelog
+  of 2024 mentions a 2.5 block radius ([Changelog/2024/August 20](https://hypixelskyblock.minecraft.wiki/w/Changelog/2024/August_20));
+  the mod keeps the measured −3..+2 rule.
+- Regeneration in the Glacite Tunnels: Glacite and gemstones 3 minutes, Umber and Tungsten 2 minutes, Hard Stone and
+  Mithril 15 s ([Glacite Tunnels](https://hypixelskyblock.minecraft.wiki/w/Glacite_Tunnels)). Pickobulus blocks count
+  half towards the Mineshaft pity (same page).
+- Commissions: the tunnels' collector commissions ask to collect 1,500 of a material (Glacite, Umber, Tungsten,
+  Aquamarine, Citrine, Onyx, Peridot) ([Commissions](https://hypixelskyblock.minecraft.wiki/w/Commissions)), so they
+  count the material collected, which Pickobulus drops are; no source says otherwise. Players note that Glacite
+  commissions go much faster with Pickobulus
+  ([forum](https://hypixel.net/threads/why-nerf-commissions-glacite-tunnels.5770253/)).
+- Mining ticks: `round(strength · 30 / speed)`, at least 4 (`HypixelOres.miningTicks`): Glacite 6000, Umber and
+  Tungsten 5600, the tunnel gemstones 5200, gray Mithril 500. At la's 2466 Mining Speed a Glacite block takes 73 ticks,
+  a gray Mithril block 6, so one Glacite block in a blast is worth twelve Mithril blocks.
+
+Rule (`PickobulusPolicy`, value of a throw = commission-ore mining ticks it saves; V = running average of the values
+thrown, C = cooldown):
+
+RESULTS_RULE
+
+Evidence: RESULTS_EVIDENCE
+
+## Offline test world
+
+- Terrain: `python3 -I scripts/merge-bobby-regions.py --box=-272,271,-256,767 data/glacite-region
+  <bobby-2026-12-19b>/…/overworld/679 <older bobby>/679` (fresh cache first; every region file parsed). Coverage
+  (`scripts/glacite-tunnels-report.py`, 256 tunnel chunks, exposed = a face touching air, y 113..235):
+
+  | Ore | Blocks | Exposed |
+  |---|---|---|
+  | Glacite (packed ice) | 38534 | 18012 |
+  | Umber | 7929 | 4403 |
+  | Tungsten | 8120 | 3881 |
+  | Aquamarine | 582 | 531 |
+  | Citrine | 861 | 778 |
+  | Peridot | 477 | 434 |
+  | Onyx | 733 | 647 |
+
+- The Bobby folders `802`–`857` of the same cache are single Glacite Mineshaft instances and are not merged.
+- Sim: `scripts/sim-autotest.sh` with `XCLIPSEN_SIM_SCENARIO=mining` and the terrain; z ≥ 208 is the Glacite Tunnels
+  zone in the sidebar. `glaciteRegenDelay=3600` gives the wiki's 3 minutes.
+- `scripts/sim-walker.sh [seconds]`: the walker alone (`WalkerSim`: walker + `ScriptedMiner` limited to the goal +
+  a harness Pickobulus by `rule`, `always` or `off`), report `scripts/sim-walker-report.py` with an unbounded
+  reference search per trip for detours (> 1.5 × the shortest path).
+- `scripts/sim-walk-to-ore.sh [seconds]`: the Auto Miner itself (Commissions preset, Walk to Ore) with the sim's
+  Glacite Tunnels commissions (`XCLIPSEN_SIM_COMMISSIONS=glacite`: Glacite, Umber, Tungsten and Onyx Collector) and the
+  kit drill's simulated Pickobulus (`pickobulusAbility=true`, `SimPickaxeAbility`: tab line "Pickobulus: Available" /
+  "Ns", right click, the three chat lines, 36 s cooldown), report `scripts/sim-walk-to-ore-report.py`.
+
+## Sim results
+
+RESULTS_TABLES
+
+## Not verified in game
+
+- Walking on Hypixel: the walker only presses vanilla movement keys, but Hypixel's movement checks, other players and
+  mobs in the tunnels (Glacite Walkers, Ice Walkers) were not part of any run.
+- The tunnels change: the terrain is la's Bobby cache of one day; Hypixel's real ore layout and regeneration differ.
+- Packed-ice sliding was tuned on the sim's vanilla physics; Hypixel's lag and corrections were not.
+- The Pickobulus blast rule, its exact cooldown at la's level and whether every blasted block counts for the
+  commission come from the sources above and la's trace, not from a test with Walk to Ore.
+- The yield to the player's keys reads the real key state (`KeyMapping.isDown` field); a toggle-sprint or a
+  remapped key was not tried.

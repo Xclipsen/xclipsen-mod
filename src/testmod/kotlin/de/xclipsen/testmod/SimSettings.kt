@@ -428,6 +428,12 @@ object SimSettings {
 
 	val MINING_TRACE = bool("miningTrace", Category.MINING, true, "Log every break and regeneration ([MiningSim] BREAK/REGEN lines).")
 
+	/** Off by default: the kit drill gets Pickobulus and the tab list its "Pickaxe Ability" line ([SimPickaxeAbility]). */
+	val PICKOBULUS_ABILITY = bool("pickobulusAbility", Category.MINING, false, "The kit drill has the Pickobulus ability: tab line, right-click throw, cooldown and chat lines like Hypixel's.")
+
+	/** la's trace of 2026-12-19 measured 35.5 to 36 s; the wiki says 60/50/40 s by ability level. */
+	val PICKOBULUS_COOLDOWN = int("pickobulusCooldown", Category.MINING, 36, 5, 120, "s", "Cooldown of the simulated Pickobulus.")
+
 	// ── Presets ─────────────────────────────────────────────────────────
 
 	class Assignment<T : Any>(val setting: Setting<T>, val value: T) {
