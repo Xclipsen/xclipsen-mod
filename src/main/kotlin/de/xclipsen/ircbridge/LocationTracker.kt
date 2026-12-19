@@ -1,5 +1,6 @@
 package de.xclipsen.ircbridge
 
+import net.minecraft.ChatFormatting
 import net.minecraft.client.Minecraft
 import net.hypixel.modapi.HypixelModAPI
 import net.hypixel.modapi.packet.impl.clientbound.event.ClientboundLocationPacket
@@ -277,15 +278,23 @@ object LocationTracker {
 		val objective = scoreboard.getDisplayObjective(net.minecraft.world.scores.DisplaySlot.SIDEBAR) ?: return null
 		return scoreboard.listPlayerScores(objective).firstNotNullOfOrNull { entry ->
 			val team = scoreboard.getPlayersTeam(entry.owner) ?: return@firstNotNullOfOrNull null
-			val line = (team.playerPrefix.string + team.playerSuffix.string)
-				.trim()
-				.filterNot(Char::isISOControl)
-			val markerIndex = line.indexOfFirst { char ->
-				char == DWARVEN_ZONE_ICON || char == MODERN_ZONE_ICON || char == RIFT_ZONE_ICON
-			}
-			if (markerIndex < 0) return@firstNotNullOfOrNull null
-			line.substring(markerIndex + 1).trim().take(MAX_ZONE_LENGTH).takeIf(String::isNotBlank)
+			zoneFromSidebarLine(team.playerPrefix.string + team.playerSuffix.string)
 		}
+	}
+
+	/**
+	 * The zone after the location icon of one sidebar line, without colour codes: Hypixel splits the line between team
+	 * prefix and suffix and colours both halves, so "Glacite Tunnels" arrives as "§bGlacite T§bunnels".
+	 */
+	internal fun zoneFromSidebarLine(raw: String): String? {
+		val line = ChatFormatting.stripFormatting(raw).orEmpty()
+			.trim()
+			.filterNot(Char::isISOControl)
+		val markerIndex = line.indexOfFirst { char ->
+			char == DWARVEN_ZONE_ICON || char == MODERN_ZONE_ICON || char == RIFT_ZONE_ICON
+		}
+		if (markerIndex < 0) return null
+		return line.substring(markerIndex + 1).trim().take(MAX_ZONE_LENGTH).takeIf(String::isNotBlank)
 	}
 
 	private fun isHypixelServer(client: Minecraft): Boolean {
