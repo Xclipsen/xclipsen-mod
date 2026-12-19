@@ -325,6 +325,7 @@ class BridgeConfig {
 	@JvmField var commissionsHudHideDone: Boolean = false
 	@JvmField var commissionsHighlightMithril: Boolean = true
 	@JvmField var commissionsHighlightTitanium: Boolean = true
+	@JvmField var commissionsHighlightMineshaftPortals: Boolean = true
 	@JvmField var commissionsTitaniumWait: Boolean = true
 	@JvmField var commissionsFaceOverlay: Boolean = false
 	@JvmField var miningSpreadAdvisorTracer: Boolean = true
@@ -631,6 +632,7 @@ class BridgeConfig {
 		it.commissionsHudHideDone = commissionsHudHideDone
 		it.commissionsHighlightMithril = commissionsHighlightMithril
 		it.commissionsHighlightTitanium = commissionsHighlightTitanium
+		it.commissionsHighlightMineshaftPortals = commissionsHighlightMineshaftPortals
 		it.commissionsTitaniumWait = commissionsTitaniumWait
 		it.commissionsFaceOverlay = commissionsFaceOverlay
 		it.miningSpreadAdvisorTracer = miningSpreadAdvisorTracer

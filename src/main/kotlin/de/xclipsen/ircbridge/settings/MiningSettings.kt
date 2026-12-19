@@ -56,6 +56,12 @@ internal object MiningSettings {
 			toggle("Highlight Mithril", { it.commissionsHighlightMithril }, { config, value -> config.commissionsHighlightMithril = value }, enabledWhen = commissionsHighlight)
 			toggle("Highlight Titanium", { it.commissionsHighlightTitanium }, { config, value -> config.commissionsHighlightTitanium = value }, enabledWhen = commissionsHighlight)
 			toggle("Visible Faces Only", { it.commissionsFaceOverlay }, { config, value -> config.commissionsFaceOverlay = value }, enabledWhen = commissionsHighlight)
+			toggle(
+				"Highlight Mineshaft Portals",
+				{ it.commissionsHighlightMineshaftPortals },
+				{ config, value -> config.commissionsHighlightMineshaftPortals = value },
+				description = "Box and tracer on every Mineshaft Portal in the Glacite Tunnels, with or without a commission.",
+			)
 		}
 		group("Advisor") {
 			dropdown(

@@ -1,0 +1,64 @@
+package de.xclipsen.ircbridge
+
+import net.fabricmc.fabric.api.client.rendering.v1.level.LevelRenderContext
+import net.minecraft.ChatFormatting
+import net.minecraft.client.Minecraft
+import net.minecraft.world.entity.decoration.ArmorStand
+import net.minecraft.world.phys.AABB
+
+/**
+ * The Commissions module's Mineshaft Portal highlight: a box and a tracer on every Glacite Mineshaft portal in the
+ * Dwarven Mines (they only appear in the Glacite Tunnels, where a player found a shaft). A portal is the invisible armor
+ * stand named "<player>'s Mineshaft Portal" above its "Click to enter!" line; the stands are looked up on a tick
+ * interval, rendering only draws the cached boxes.
+ */
+object MineshaftPortals {
+	private var boxes: List<AABB> = emptyList()
+	private var tick = 0L
+
+	/** Called by [CommissionsFeature] every tick while the module is active; [enabled] is the option on this island. */
+	fun onTick(client: Minecraft, enabled: Boolean) {
+		val level = client.level
+		if (!enabled || level == null) {
+			boxes = emptyList()
+			return
+		}
+		if (++tick % SCAN_INTERVAL_TICKS != 0L) return
+		val found = ArrayList<AABB>()
+		for (entity in level.entitiesForRendering()) {
+			val stand = entity as? ArmorStand ?: continue
+			val name = stand.customName?.string ?: continue
+			if (!isPortalName(name)) continue
+			found += AABB(stand.x - HALF_WIDTH, stand.y, stand.z - HALF_WIDTH, stand.x + HALF_WIDTH, stand.y + HEIGHT, stand.z + HALF_WIDTH)
+			if (found.size >= MAX_PORTALS) break
+		}
+		boxes = found
+	}
+
+	fun render(context: LevelRenderContext) {
+		if (boxes.isNotEmpty()) SafariEspRenderer.renderBoxes(context, boxes, PORTAL_COLOR, showBoxes = true, tracerEnabled = true)
+	}
+
+	fun reset() {
+		boxes = emptyList()
+		tick = 0L
+	}
+
+	fun count(): Int = boxes.size
+
+	/** True for a portal's name line, e.g. "[VIP+] DrPP's Mineshaft Portal", with or without colour codes. */
+	internal fun isPortalName(raw: String): Boolean {
+		val name = ChatFormatting.stripFormatting(raw).orEmpty().trim()
+		return name.length <= MAX_NAME_LENGTH && name.endsWith(PORTAL_SUFFIX)
+	}
+
+	private const val PORTAL_SUFFIX = "Mineshaft Portal"
+	private const val MAX_NAME_LENGTH = 64
+	private const val SCAN_INTERVAL_TICKS = 10L
+	private const val MAX_PORTALS = 16
+	private const val HALF_WIDTH = 0.5
+	/** From the name stand's feet up to its floating name (the top hologram line, about 2.2 blocks above them). */
+	private const val HEIGHT = 2.5
+	// Feature-local violet, apart from the Mithril aqua and Titanium white of the same module.
+	private const val PORTAL_COLOR = 0xB266FF
+}
