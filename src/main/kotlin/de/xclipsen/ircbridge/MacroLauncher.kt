@@ -194,7 +194,8 @@ object MacroLauncher {
 		LOGGER.info("Macro Launcher: equipping loadout {} before starting {}", setup.loadoutSlot, macro.id)
 		preparing = macro
 		ProfilesFeature.equipLoadoutForMacro(setup.loadoutSlot) { error -> finishPreparing(macro, error) }
-		return true
+		// An impossible slot fails at once, through the callback.
+		return preparing === macro
 	}
 
 	/** A macro's toggle while it is not running: cancels a start that waits for its loadout, else [start]s it; false when refused. */
@@ -254,12 +255,13 @@ object MacroLauncher {
 
 	/** The row state of [macro]: running, starting, ready, or why it cannot start (another macro runs, its own blocker). */
 	internal fun state(macro: LauncherMacro): MacroRowState {
-		if (macro.isRunning()) return MacroRowState.Running
-		if (preparing === macro) return MacroRowState.Starting
 		val otherRunning = macros.firstOrNull { it !== macro && it.isRunning() }?.label
 		val otherStarting = preparing?.takeIf { it !== macro }?.label
-		val blocker = if (otherRunning == null && otherStarting == null) macro.blocker() else null
-		return MacroRowState.of(running = false, starting = false, otherRunning = otherRunning, otherStarting = otherStarting, blocker = blocker)
+		val running = macro.isRunning()
+		val starting = preparing === macro
+		// The macro's own blocker is read only when nothing before it decides the state.
+		val blocker = if (!running && !starting && otherRunning == null && otherStarting == null) macro.blocker() else null
+		return MacroRowState.of(running = running, starting = starting, otherRunning = otherRunning, otherStarting = otherStarting, blocker = blocker)
 	}
 
 	/** A launcher click on a ready macro: it starts once the launcher has closed (see [onTick]). */

@@ -6,6 +6,7 @@ import net.minecraft.client.Minecraft
 import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen
 import net.minecraft.client.input.KeyEvent
 import net.minecraft.core.component.DataComponents
+import net.minecraft.core.registries.BuiltInRegistries
 import net.minecraft.network.chat.Component
 import net.minecraft.network.protocol.game.ClientboundOpenScreenPacket
 import net.minecraft.network.protocol.game.ServerboundContainerClosePacket
@@ -54,6 +55,9 @@ object ProfilesFeature {
 	/** Until this client tick, the next Loadouts menu is dropped once: the one a cancelled macro swap asked for. */
 	@Volatile
 	private var dropRequestedMenuUntilClientTick = -1L
+	/** Whether the player had a menu open at the last client tick; read by the open-screen check on the network thread. */
+	@Volatile
+	private var containerScreenOpen = false
 
 	// Loadout keys pressed after the /loadouts keybind but before the menu is ready are held here instead of the hotbar.
 	private var loadoutsMenuExpectedUntilMs = 0L
@@ -224,11 +228,9 @@ object ProfilesFeature {
 		if (!normalized.startsWith(EQUIPPED_PREFIX, ignoreCase = true) || !normalized.endsWith('!')) return
 		lastConfirmationSource = source
 		lastConfirmationText = takeCodePoints(normalized, MAX_DIAGNOSTIC_MESSAGE_LENGTH)
-		// Only a line right after a macro's own click (the menu is closed by then) can belong to that click; one naming the
-		// clicked loadout confirms it at once, another one only if no better line comes before the wait ends.
+		// Only the line naming the loadout a macro just clicked confirms that click.
 		val request = macroLoadout?.takeIf { it.phase == MacroLoadoutPhase.WAIT_FOR_CONFIRMATION } ?: return
-		val name = request.loadoutName
-		if (name.isEmpty() || normalized.contains(name, ignoreCase = true)) request.confirmed = true else request.otherEquipLine = true
+		if (normalized.equals("$EQUIPPED_PREFIX${request.loadoutName}!", ignoreCase = true)) request.confirmed = true
 	}
 
 	/** A /loadouts the player or a keybind sends is wanted: an earlier cancelled swap must not drop its menu. */
@@ -248,6 +250,7 @@ object ProfilesFeature {
 			// Shizo clears whatever screen is open one tick after dropping a reopened swap menu.
 			if (client.gui.screen() != null) client.gui.setScreen(null)
 		}
+		containerScreenOpen = client.gui.screen() is AbstractContainerScreen<*>
 		endLoadoutsMenuWaitOnClose(client)
 		processQueuedLoadout(client, config)
 		processMacroLoadout(client)
@@ -260,8 +263,7 @@ object ProfilesFeature {
 	 */
 	fun shouldSuppressOpenScreen(packet: ClientboundOpenScreenPacket): Boolean {
 		val title = packet.title.string
-		val playerMenuOpen = Minecraft.getInstance().gui.screen() is AbstractContainerScreen<*>
-		if (clientTick <= dropRequestedMenuUntilClientTick && !playerMenuOpen && loadoutTitlePattern.matches(normalizeVisibleText(title))) {
+		if (clientTick <= dropRequestedMenuUntilClientTick && !containerScreenOpen && loadoutTitlePattern.matches(normalizeVisibleText(title))) {
 			dropRequestedMenuUntilClientTick = -1L
 			// The menu never opens on the client, so the screen the player has open stays.
 			Minecraft.getInstance().connection?.send(ServerboundContainerClosePacket(packet.containerId))
@@ -559,7 +561,7 @@ object ProfilesFeature {
 		lastMacroLoadoutState = "cancelled:${request.slot}"
 		closeRequestedMenu(request)
 		// The menu the cancelled swap asked for may still come, until the swap itself would have stopped waiting for it.
-		if (request.phase == MacroLoadoutPhase.WAIT_FOR_MENU && !request.menuSeen) {
+		if (request.commandSent && request.phase == MacroLoadoutPhase.WAIT_FOR_MENU && !request.menuSeen) {
 			dropRequestedMenuUntilClientTick = clientTick + (MACRO_STEP_TIMEOUT_TICKS - request.phaseTicks).coerceAtLeast(0)
 		}
 		return request.clicked
@@ -586,12 +588,10 @@ object ProfilesFeature {
 		/** The loadout click went out (not set when the menu showed the loadout as worn). */
 		var clicked = false
 		var confirmed = false
-		/** Hotbar and armour right before the click; a change after it confirms the swap as well as the chat line. */
-		var gearBefore: List<ItemStack> = emptyList()
+		/** The item ids of hotbar and armour right before the click; changed ids confirm a swap whose chat line did not come. */
+		var gearBefore: List<String> = emptyList()
 		/** The clicked slot's name, which Hypixel's "You equipped <name>!" line repeats. */
 		var loadoutName = ""
-		/** An equip line that did not name the clicked loadout arrived during the wait. */
-		var otherEquipLine = false
 		/** The last retryable problem of the slot, reported if the menu content never becomes clickable. */
 		var problem: String? = null
 
@@ -663,7 +663,7 @@ object ProfilesFeature {
 						if (request.readyTicks < QUEUED_CLICK_DELAY_TICKS) return
 						val config = XclipsenIrcBridgeClient.instance?.config() ?: return finishMacroLoadout("the config is unavailable")
 						request.loadoutName = container.menu.slots.getOrNull(target.menuIndex)?.item?.hoverName?.string?.let(::normalizeVisibleText).orEmpty()
-						request.gearBefore = gear(player).map(ItemStack::copy)
+						request.gearBefore = gearIds(player)
 						request.clicked = true
 						if (!clickLoadout(client, container, request.slot, target.menuIndex, config, close = true)) {
 							return finishMacroLoadout("Loadout slot ${request.slot} could not be clicked.")
@@ -673,9 +673,10 @@ object ProfilesFeature {
 				}
 			}
 			MacroLoadoutPhase.WAIT_FOR_CONFIRMATION -> when {
-				request.confirmed || gearChanged(player, request.gearBefore) -> request.enter(MacroLoadoutPhase.SETTLE)
+				request.confirmed -> request.enter(MacroLoadoutPhase.SETTLE)
+				// Without the line, other gear in the hotbar or armour (by item id, not lore or count) still shows the swap.
 				request.phaseTicks > MACRO_STEP_TIMEOUT_TICKS ->
-					if (request.otherEquipLine) request.enter(MacroLoadoutPhase.SETTLE) else finishMacroLoadout("Hypixel did not confirm the loadout swap")
+					if (gearIds(player) != request.gearBefore) request.enter(MacroLoadoutPhase.SETTLE) else finishMacroLoadout("Hypixel did not confirm the loadout swap")
 			}
 			MacroLoadoutPhase.SETTLE -> {
 				// Without Prevent Reopen, Hypixel may open the menu again right after the click.
@@ -685,15 +686,14 @@ object ProfilesFeature {
 		}
 	}
 
-	/** The hotbar and the armour, which a loadout swap replaces. */
-	private fun gear(player: LocalPlayer): List<ItemStack> =
-		(0 until HOTBAR_SIZE).map { player.inventory.getItem(it) } + ARMOR_SLOTS.map { player.getItemBySlot(it) }
+	/** The SkyBlock ids (else item ids) of the hotbar and the armour, which a loadout swap replaces; read twice per swap. */
+	private fun gearIds(player: LocalPlayer): List<String> =
+		((0 until HOTBAR_SIZE).map { player.inventory.getItem(it) } + ARMOR_SLOTS.map { player.getItemBySlot(it) }).map(::itemId)
 
-	private fun gearChanged(player: LocalPlayer, before: List<ItemStack>): Boolean {
-		if (before.isEmpty()) return false
-		for (index in 0 until HOTBAR_SIZE) if (!ItemStack.matches(before[index], player.inventory.getItem(index))) return true
-		for ((offset, slot) in ARMOR_SLOTS.withIndex()) if (!ItemStack.matches(before[HOTBAR_SIZE + offset], player.getItemBySlot(slot))) return true
-		return false
+	private fun itemId(stack: ItemStack): String {
+		if (stack.isEmpty) return ""
+		val id = stack.get(DataComponents.CUSTOM_DATA)?.copyTag()?.getString("id")?.orElse("").orEmpty()
+		return id.ifEmpty { BuiltInRegistries.ITEM.getKey(stack.item).toString() }
 	}
 
 	/** A blocked click in the words of a macro start: the loadout-key messages talk about keybinds. */
