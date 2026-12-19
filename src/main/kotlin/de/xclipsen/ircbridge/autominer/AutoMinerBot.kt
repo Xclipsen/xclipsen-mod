@@ -9,6 +9,7 @@ import de.xclipsen.ircbridge.HypixelOres
 import de.xclipsen.ircbridge.IslandType
 import de.xclipsen.ircbridge.LocationTracker
 import de.xclipsen.ircbridge.MacroLauncher
+import de.xclipsen.ircbridge.MiningFaceAim
 import de.xclipsen.ircbridge.MiningSpeedTracker
 import de.xclipsen.ircbridge.MiningSpreadFeature
 import de.xclipsen.ircbridge.PickaxeAbilityCooldownFeature
@@ -56,7 +57,8 @@ import kotlin.math.abs
  * and picks from the new surroundings (the next block is checked again once the eye moved).
  *
  * Digging is vanilla's own: the bot holds the attack key ([AutomationInput.holdAttack]) and turns the camera onto the
- * target ([HumanRotation]); `continueDestroyBlock` starts and continues the dig, and Hypixel breaks the block when its
+ * target ([HumanRotation], [steer]: a lazy point near where the camera comes from, a loose aim that drifts only within
+ * the block's face, and a lean towards the next block while the dig runs); `continueDestroyBlock` starts and continues the dig, and Hypixel breaks the block when its
  * server-side mining ticks are done (the client predicts nothing, Mining Fatigue keeps its own progress at zero). The
  * bot never times a break: it reacts to the block change from the server, turns to the next target picked ahead
  * ([AutoMinerTargeting.pick] with `after`) and keeps the key held while it turns, so the ticks spent on the broken
@@ -164,6 +166,16 @@ object AutoMinerBot {
 	private var claimed = 0
 	/** The eye the camera's aim was last turned from; a moved eye re-aims ([followTarget]). */
 	private var aimEye: Vec3? = null
+	/** The point on [target] the camera heads for: its aim, or the lean towards [next] ([leanTowardsNext]). */
+	private var lookPoint: Vec3? = null
+	/** The next block the camera leans towards while the target's dig runs; null before the lean. */
+	private var leanFor: BlockPos? = null
+	/** The crosshair box of [target]'s face around its ray-checked aim, from [aimEye] ([AutoMinerTargeting.faceBox]). */
+	private var aimBox: HumanRotation.AimBox? = null
+	/** Ticks the crosshair has been off [target] while its dig runs, and how often the camera went back for it. */
+	private var offDigTicks = 0
+	private var offDigReturns = 0
+	private val random = java.util.Random()
 	/** The eye when [next] was picked, and when the last pick while waiting ran. */
 	private var nextEye: Vec3? = null
 	private var waitPickEye: Vec3? = null
@@ -537,6 +549,11 @@ object AutoMinerBot {
 		lastEye = null
 		lastMoveTick = Long.MIN_VALUE / 2
 		aimEye = null
+		lookPoint = null
+		leanFor = null
+		aimBox = null
+		offDigTicks = 0
+		offDigReturns = 0
 		nextEye = null
 		waitPickEye = null
 		walkedBlocks = 0.0
@@ -796,7 +813,7 @@ object AutoMinerBot {
 				resumeTool("ore in reach")
 				return
 			}
-			beginTarget(chosen, player, gameMode)
+			beginTarget(client, chosen, player, gameMode)
 		}
 		val current = target ?: return
 		if (state == State.WAITING) setState(State.MINING, "ore in reach")
@@ -834,13 +851,21 @@ object AutoMinerBot {
 				}
 			}
 		}
+		if (digStartTick >= 0 && !onTarget && !isMoving(tick) && restart == Restart.NONE) {
+			if (++offDigTicks == OFF_DIG_TICKS) returnToAim(player, current)
+		} else {
+			offDigTicks = 0
+		}
 		checkTimeouts(current, player, onTarget, tick)
 		prePickNext(client, current, tick)
+		leanTowardsNext(player, current)
 	}
 
-	private fun beginTarget(pick: AutoMinerTargeting.TargetPick, player: LocalPlayer, gameMode: MultiPlayerGameMode) {
-		if (crosshairPick) AutoMinerDebug.log { "CROSSHAIR pick ${pick.pos.toShortString()} after your input" }
+	private fun beginTarget(client: Minecraft, chosen: AutoMinerTargeting.TargetPick, player: LocalPlayer, gameMode: MultiPlayerGameMode) {
+		if (crosshairPick) AutoMinerDebug.log { "CROSSHAIR pick ${chosen.pos.toShortString()} after your input" }
 		crosshairPick = false
+		// A player aims at the part of the block nearest to where they look, not at a random point of it.
+		val pick = AutoMinerTargeting.lazyAimPoint(client, chosen.pos, player.lookAngle)?.let { chosen.copy(aim = it) } ?: chosen
 		target = pick
 		targetTick = HotbarSwapGuard.currentTick()
 		if (trailLast != pick.pos) trailBefore = trailLast
@@ -859,8 +884,10 @@ object AutoMinerBot {
 			else -> Restart.CLICK
 		}
 		restartTick = Long.MIN_VALUE / 2
-		aimAt(player, pick.aim)
-		aimEye = player.eyePosition
+		leanFor = null
+		offDigTicks = 0
+		aimBox = boxAround(client, player, pick.pos, pick.aim)
+		steer(player, pick.aim, aimBox, fresh = true)
 		AutoMinerDebug.log {
 			"TARGET ${pick.pos.toShortString()} ${pick.family} ticks=${pick.ticks} score=${AutomationDebug.d2(pick.score)} " +
 				"vis=${AutomationDebug.d2(pick.visibility)} restart=$restart aim=${AutomationDebug.xyz(pick.aim.x, pick.aim.y, pick.aim.z)} " +
@@ -868,11 +895,78 @@ object AutoMinerBot {
 		}
 	}
 
-	/** Turns to [point]; a turn to the next block is a deliberate flick ([snappy]), the Pickobulus aim a normal one. */
-	private fun aimAt(player: LocalPlayer, point: Vec3, snappy: Boolean = true) {
+	/** A precise turn to [point] (the Pickobulus throw, whose click waits for the exact settle). */
+	private fun aimPrecise(player: LocalPlayer, point: Vec3) {
 		val eye = player.eyePosition
 		val rotation = EtherwarpRays.rotationTo(eye.x, eye.y, eye.z, point.x, point.y, point.z)
-		HumanRotation.setTarget(player, rotation[0], rotation[1], snappy = snappy)
+		HumanRotation.setTarget(player, rotation[0], rotation[1])
+	}
+
+	/** The crosshair box of the face of [pos] around the ray-checked [aim], seen from the eye now. */
+	private fun boxAround(client: Minecraft, player: LocalPlayer, pos: BlockPos, aim: Vec3): HumanRotation.AimBox? {
+		val eye = player.eyePosition
+		val rotation = EtherwarpRays.rotationTo(eye.x, eye.y, eye.z, aim.x, aim.y, aim.z)
+		return AutoMinerTargeting.faceBox(client, pos, aim, rotation[0], rotation[1])
+	}
+
+	/**
+	 * Turns towards [point] on the target's face as a loose aim bounded by [box] (the face's crosshair box, the target
+	 * moved into it): the camera glides there and then drifts a little, never leaving the block once on it, so its dig
+	 * never restarts. [fresh] makes the turn a move of its own (the next block), [track] follows a moving eye,
+	 * [durationMs] times a lean.
+	 */
+	private fun steer(
+		player: LocalPlayer,
+		point: Vec3,
+		box: HumanRotation.AimBox?,
+		fresh: Boolean = false,
+		track: Boolean = false,
+		durationMs: IntRange? = null,
+	) {
+		val eye = player.eyePosition
+		val rotation = EtherwarpRays.rotationTo(eye.x, eye.y, eye.z, point.x, point.y, point.z)
+		HumanRotation.setTarget(
+			player, rotation[0], rotation[1], track = track, slack = MINING_SLACK, durationMs = durationMs,
+			overshoot = if (durationMs != null) false else null, box = box, fresh = fresh,
+		)
+		lookPoint = point
+		aimEye = eye
+	}
+
+	/**
+	 * Safety net: the crosshair left the target while its dig runs (a part of the face the box rays missed is hidden):
+	 * straight back to the ray-checked aim, held there without drift, before the dig is lost.
+	 */
+	private fun returnToAim(player: LocalPlayer, current: AutoMinerTargeting.TargetPick) {
+		offDigReturns++
+		val eye = player.eyePosition
+		val rotation = EtherwarpRays.rotationTo(eye.x, eye.y, eye.z, current.aim.x, current.aim.y, current.aim.z)
+		AutoMinerDebug.log { "OFF ${current.pos.toShortString()} for ${offDigTicks}t during its dig: back to the aim" }
+		aimBox = HumanRotation.AimBox(rotation[0], rotation[0], rotation[1], rotation[1])
+		leanFor = next?.pos
+		steer(player, current.aim, aimBox, fresh = true)
+	}
+
+	/**
+	 * While the target's dig runs and the next block is known, the camera drifts part of the way towards the edge of the
+	 * target's face that looks at the next block (never past [MiningFaceAim.AIM_LIMIT]), over about the rest of the dig:
+	 * the turn after the break starts there, already moving. Once per next block.
+	 */
+	private fun leanTowardsNext(player: LocalPlayer, current: AutoMinerTargeting.TargetPick) {
+		val upcoming = next ?: return
+		if (state != State.MINING || digStartTick < 0 || leanFor == upcoming.pos || target !== current) return
+		leanFor = upcoming.pos
+		val eye = player.eyePosition
+		val center = Vec3.atCenterOf(current.pos)
+		val from = lookPoint ?: current.aim
+		val face = MiningFaceAim.faceOf(center, from)
+		val towards = Vec3.atCenterOf(upcoming.pos).subtract(eye).normalize()
+		val edge = MiningFaceAim.nearestPoint(center, face, eye, towards, MiningFaceAim.AIM_LIMIT)
+		val share = LEAN_MIN_SHARE + random.nextDouble() * (LEAN_MAX_SHARE - LEAN_MIN_SHARE)
+		val lean = from.add(edge.subtract(from).scale(share))
+		if (lean.distanceToSqr(from) < LEAN_MIN_DISTANCE_SQ) return
+		AutoMinerDebug.log { "LEAN on ${current.pos.toShortString()} towards ${upcoming.pos.toShortString()} share=${AutomationDebug.d2(share)}" }
+		steer(player, lean, aimBox, durationMs = LEAN_MS)
 	}
 
 	/**
@@ -884,20 +978,18 @@ object AutoMinerBot {
 		val eye = player.eyePosition
 		if (aimEye?.let { it.distanceToSqr(eye) < AIM_FOLLOW_EPSILON_SQ } == true) return
 		aimEye = eye
-		var followed = current
-		if (!AutoMinerTargeting.canHit(client, current.pos, current.aim)) {
-			val point = AutoMinerTargeting.aimPoint(client, current.pos)
-			if (point == null) {
+		var point = lookPoint ?: current.aim
+		if (!AutoMinerTargeting.canHit(client, current.pos, point)) {
+			point = AutoMinerTargeting.lazyAimPoint(client, current.pos, player.lookAngle) ?: run {
 				leftBehind++
 				dropTarget("out of sight after your move")
 				return
 			}
-			followed = current.copy(aim = point)
-			target = followed
+			target = current.copy(aim = point)
 			reaims++
 		}
-		val rotation = EtherwarpRays.rotationTo(eye.x, eye.y, eye.z, followed.aim.x, followed.aim.y, followed.aim.z)
-		HumanRotation.follow(player, rotation[0], rotation[1])
+		aimBox = boxAround(client, player, current.pos, (target ?: current).aim)
+		steer(player, point, aimBox, track = true)
 	}
 
 	/**
@@ -955,6 +1047,8 @@ object AutoMinerBot {
 		target = null
 		digStartTick = -1L
 		restart = Restart.NONE
+		lookPoint = null
+		leanFor = null
 	}
 
 	private fun dropTarget(why: String) {
@@ -964,6 +1058,8 @@ object AutoMinerBot {
 		next = null
 		digStartTick = -1L
 		restart = Restart.NONE
+		lookPoint = null
+		leanFor = null
 	}
 
 	/** Mode change (the Mithril Gourmand): the current and next targets were picked under the old one. */
@@ -1008,7 +1104,7 @@ object AutoMinerBot {
 			return
 		}
 		// No dig yet: the camera must reach the block, and the crosshair must find it once the aim has settled.
-		offTargetSettledTicks = if (!onTarget && !moving && HumanRotation.isSettledPrecise(player)) offTargetSettledTicks + 1 else 0
+		offTargetSettledTicks = if (!onTarget && !moving && HumanRotation.isSettled(player)) offTargetSettledTicks + 1 else 0
 		if (offTargetSettledTicks >= AIM_MISS_TICKS) {
 			missedAims++
 			exclude(current.pos, "crosshair not on the block after the aim settled")
@@ -1252,7 +1348,7 @@ object AutoMinerBot {
 			abilityHit = aim.hitPoint
 			abilityCenter = aim.center
 			AutoMinerDebug.log { "ABILITY Pickobulus at ${aim.center.toShortString()} value=${AutomationDebug.d2(aim.value)} blocks=${aim.targetBlocks}" }
-			aimAt(player, aim.lookAt, snappy = false)
+			aimPrecise(player, aim.lookAt)
 			aimEye = player.eyePosition
 		}
 		abilityName = status.name
@@ -1341,8 +1437,10 @@ object AutoMinerBot {
 		setState(State.MINING, "ability $why")
 		// Back on the target: the dig let go of it and is restarted by the stale check.
 		target?.let {
-			aimAt(player, it.aim)
-			aimEye = player.eyePosition
+			leanFor = null
+			offDigTicks = 0
+			aimBox = boxAround(Minecraft.getInstance(), player, it.pos, it.aim)
+			steer(player, it.aim, aimBox, fresh = true)
 		}
 	}
 
@@ -1446,7 +1544,8 @@ object AutoMinerBot {
 			"target=${current?.let { "${it.pos.toShortString()} ${it.family}" } ?: "none"} " +
 			"dig=$dig next=${next?.pos?.toShortString() ?: "none"} carry=${carryPos?.toShortString() ?: "none"} blocks=$blocksMined " +
 			String.format(Locale.ROOT, "(%.1f/min, last %dt)", blocksPerMinute(), lastBreakTicks) +
-			" taken=$takenByOthers stuck=$stuckTargets missedAims=$missedAims restarts=$restarts excluded=${excluded.size} " +
+			" taken=$takenByOthers stuck=$stuckTargets missedAims=$missedAims restarts=$restarts offDig=$offDigReturns " +
+			"boxClamps=${HumanRotation.boxClamps} excluded=${excluded.size} " +
 			String.format(Locale.ROOT, "walked=%.1f moving=%s leftBehind=%d reaims=%d playerBlocks=%d ", walkedBlocks, isMoving(HotbarSwapGuard.currentTick()), leftBehind, reaims, playerBlocks) +
 			"ability=${if ((plan ?: resolvePlan()).useAbility) "on" else "off"} uses=$abilityUses gourmand=$gourmandActive tasty=${tasty.count} " +
 				"claims=$claimed in $claimTrips trips (${AutoMinerClaimTrip.statusLine()}) mouseFree=${!locksMouse()} handovers=$handovers " +
@@ -1517,6 +1616,16 @@ object AutoMinerBot {
 	private const val UNKNOWN_SPEED_STUCK_TICKS = 200
 	/** A target whose dig has not started this long after it was chosen is given up. */
 	private const val START_TIMEOUT_TICKS = 60L
+	/** Drift (degrees) of the camera on a block being dug: micro-saccades of a fifth to half of it, all inside the face. */
+	private const val MINING_SLACK = 0.6f
+	/** The lean towards the next block goes this share of the way to the face's edge, over about this long. */
+	private const val LEAN_MIN_SHARE = 0.55
+	private const val LEAN_MAX_SHARE = 0.95
+	private val LEAN_MS = 220..420
+	/** A lean shorter than this (squared blocks; 0.05 blocks) is left out. */
+	private const val LEAN_MIN_DISTANCE_SQ = 0.0025
+	/** Ticks the crosshair may be off the target during its dig before the camera goes straight back ([returnToAim]). */
+	private const val OFF_DIG_TICKS = 2
 	/** Ticks the settled aim may miss the block before it is given up. */
 	private const val AIM_MISS_TICKS = 8
 	/** Ticks a block given up on stays excluded. */

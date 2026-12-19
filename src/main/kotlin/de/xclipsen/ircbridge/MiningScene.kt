@@ -1,5 +1,6 @@
 package de.xclipsen.ircbridge
 
+import de.xclipsen.ircbridge.automation.HumanRotation
 import net.minecraft.core.BlockPos
 import net.minecraft.world.entity.player.Player
 import net.minecraft.world.level.ClipContext
@@ -350,6 +351,77 @@ internal class BlockSight(
 		return if (reaches(pos, jittered)) jittered else facePoint(center, fx, fy, fz, u, v)
 	}
 
+	/**
+	 * A lazy point on [pos] to aim at, as a player picks one: on each open face turned towards the eye, the point nearest
+	 * to where the camera looks now ([look], a unit vector; [MiningFaceAim.nearestUv]) within [MiningFaceAim.AIM_LIMIT],
+	 * then moved a little inwards and along the face; the face whose point needs the smallest turn wins. A point
+	 * no ray reaches moves halfway towards its face centre, then onto it. Null when no ray reaches the block that way.
+	 * Up to nine rays (at most three faces look at the eye).
+	 */
+	fun lazyAimPoint(pos: BlockPos, look: Vec3, random: Random): Vec3? {
+		val center = Vec3.atCenterOf(pos)
+		val uv = DoubleArray(2)
+		var best: Vec3? = null
+		var bestDot = -2.0
+		for ((face, offset) in MiningSearchCore.FACES.withIndex()) {
+			val (fx, fy, fz) = offset
+			if (facing(pos, center, fx, fy, fz) <= 0.0) continue
+			MiningFaceAim.nearestUv(center, face, eye, look, MiningFaceAim.AIM_LIMIT, uv)
+			val u = scatter(uv[0], random)
+			val v = scatter(uv[1], random)
+			for (step in 0..2) {
+				val keep = 1.0 - step * 0.5
+				val point = MiningFaceAim.facePoint(center, face, u * keep, v * keep)
+				if (!reaches(pos, point)) continue
+				val dot = look.dot(point.subtract(eye).normalize())
+				if (dot > bestDot) {
+					bestDot = dot
+					best = point
+				}
+				break
+			}
+		}
+		return best
+	}
+
+	/** A lazy in-plane coordinate: pulled up to [LAZY_PULL] inwards and scattered by up to [LAZY_SCATTER], within the margin. */
+	private fun scatter(value: Double, random: Random): Double {
+		val inwards = if (value > 0.0) -1.0 else if (value < 0.0) 1.0 else 0.0
+		return (value + inwards * random.nextDouble() * LAZY_PULL + (random.nextDouble() * 2.0 - 1.0) * LAZY_SCATTER)
+			.coerceIn(-MiningFaceAim.AIM_LIMIT, MiningFaceAim.AIM_LIMIT)
+	}
+
+	/**
+	 * The yaw/pitch box around an aim at [aimYaw]/[aimPitch] on [face] of [pos] in which the crosshair stays on the block:
+	 * [MiningFaceAim.box] within [MiningFaceAim.BOX_LIMIT], shrunk towards the aim while a ray to one of its corners or
+	 * edge midpoints is blocked (a neighbour or another player covers part of the face); only the aim itself when that
+	 * does not end. Up to 24 rays.
+	 */
+	fun faceBox(pos: BlockPos, face: Int, aimYaw: Float, aimPitch: Float): HumanRotation.AimBox {
+		val center = Vec3.atCenterOf(pos)
+		val bounds = DoubleArray(4)
+		MiningFaceAim.box(center, face, eye, aimYaw.toDouble(), aimPitch.toDouble(), MiningFaceAim.BOX_LIMIT, bounds)
+		val direction = DoubleArray(3)
+		var clear = false
+		for (round in 0 until BOX_RAY_ROUNDS) {
+			clear = true
+			for (yawStep in 0..2) for (pitchStep in 0..2) {
+				if (!clear || (yawStep == 1 && pitchStep == 1)) continue
+				val yaw = aimYaw + bounds[0] + (bounds[1] - bounds[0]) * yawStep / 2.0
+				val pitch = aimPitch + bounds[2] + (bounds[3] - bounds[2]) * pitchStep / 2.0
+				MiningFaceAim.direction(yaw, pitch, direction)
+				val point = MiningFaceAim.rayPoint(center, face, eye, direction[0], direction[1], direction[2])
+				clear = point != null && reaches(pos, point)
+			}
+			if (clear) break
+			for (i in 0..3) bounds[i] *= BOX_RAY_SHRINK
+		}
+		if (!clear) bounds.fill(0.0)
+		return HumanRotation.AimBox(
+			(aimYaw + bounds[0]).toFloat(), (aimYaw + bounds[1]).toFloat(), (aimPitch + bounds[2]).toFloat(), (aimPitch + bounds[3]).toFloat(),
+		)
+	}
+
 	/** Whether a ray from the eye to [point] (in reach) ends in [pos] without crossing an obstacle. */
 	fun reaches(pos: BlockPos, point: Vec3): Boolean {
 		if (point.distanceToSqr(eye) > reach * reach) return false
@@ -376,9 +448,15 @@ internal class BlockSight(
 		/** Ray targets per face: its centre and four points towards the corners. */
 		val FACE_SAMPLES = listOf(0.0 to 0.0, 0.3 to 0.3, 0.3 to -0.3, -0.3 to 0.3, -0.3 to -0.3)
 		/** Aims just inside each face, so the ray ends in the block itself and not in the neighbour beside it. */
-		const val FACE_POINT_OFFSET = 0.49
+		const val FACE_POINT_OFFSET = MiningFaceAim.FACE_POINT_OFFSET
 		/** How far an aim point may move from its sample within the face (samples sit 0.3 from the centre). */
 		const val AIM_JITTER = 0.12
+		/** A lazy aim point moves up to this far inwards from the nearest point of its face, and up to this far along it. */
+		const val LAZY_PULL = 0.12
+		const val LAZY_SCATTER = 0.05
+		/** Rounds of corner rays for a box, each shrinking it by [BOX_RAY_SHRINK] when one is blocked. */
+		const val BOX_RAY_ROUNDS = 3
+		const val BOX_RAY_SHRINK = 0.6
 	}
 }
 

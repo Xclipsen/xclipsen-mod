@@ -32,6 +32,10 @@ import kotlin.math.sqrt
  * slow drift with occasional micro-saccades within `slack` degrees around the target; a changed slack only eases the
  * drift amplitude, and loose aims never qualify for a click.
  *
+ * A loose aim may carry an [AimBox]: angular bounds the camera never leaves once it got inside (the face of a block being
+ * dug, which the crosshair must not leave). Goal, over-/undershoot and drift are kept inside it, and the camera is clamped
+ * to it as a last resort.
+ *
  * [speedFactor] runs every move faster or slower as a whole (the Hideonleaf macro's Look Speed); 1 is the motion above.
  */
 internal object HumanRotation {
@@ -48,6 +52,13 @@ internal object HumanRotation {
 	const val LOOK_SLACK = 1.2f
 	/** Drift while idling between hops (planning, waiting for mana): the camera never rests dead-still. */
 	const val IDLE_SLACK = 0.8f
+
+	/**
+	 * Absolute yaw/pitch bounds (degrees) of a loose aim: once the camera got inside, it stays inside (the part of a block
+	 * face the crosshair may wander over while the block is dug). Yaw bounds are taken relative to the aim's yaw, so they
+	 * may use any wrap; a box spans less than 180°.
+	 */
+	class AimBox(val yawMin: Float, val yawMax: Float, val pitchMin: Float, val pitchMax: Float)
 
 	private const val MS = 1_000_000L
 	private const val YAW = 0
@@ -104,6 +115,8 @@ internal object HumanRotation {
 	private const val FORCED_MISS_CHANCE = 0.55
 	/** Arc and miss offsets are dropped after this long even when the camera never got near them. */
 	private const val OFFSET_MAX_NS = 900L * MS
+	/** Tolerance (degrees) of the box checks against float rounding of the camera rotation. */
+	private const val BOX_EPSILON = 1.0E-4
 	/** Time constant (seconds) of the drift amplitude following a changed slack. */
 	private const val DRIFT_SCALE_SECONDS = 0.25
 	/** Bounds of [speedFactor] (the Hideonleaf macro passes 0.5..1.5; far beyond, the fixed integration step gets coarse). */
@@ -182,6 +195,17 @@ internal object HumanRotation {
 	private var driftMoveNs = 1L
 	private var driftHoldNs = 0L
 
+	// The box of a loose aim ([AimBox]), unwrapped like the target, and whether the camera has been inside it.
+	private var boxed = false
+	private var boxEntered = false
+	private var boxYawMin = 0.0
+	private var boxYawMax = 0.0
+	private var boxPitchMin = 0.0
+	private var boxPitchMax = 0.0
+	/** Frames the camera had to be clamped back into the box (diagnostics; the goal and drift normally keep it inside). */
+	internal var boxClamps = 0
+		private set
+
 	val isActive: Boolean
 		get() = active
 
@@ -192,7 +216,8 @@ internal object HumanRotation {
 	 * (> 1 is slower). [durationMs] replaces the angle-based stiffness by one that reaches the target in a random time
 	 * of that range (larger turns lean towards its upper end; the caps still apply); [overshoot] null keeps the default
 	 * miss on large turns, false disables it, true lets turns of a few degrees miss and correct often. [snappy] is a
-	 * little stiffer (a deliberate flick).
+	 * little stiffer (a deliberate flick). [box] bounds a loose aim ([AimBox]; ignored by precise ones); [fresh] makes
+	 * even a small change of the target a move of its own (the next block after a slow lean on the last one).
 	 */
 	fun setTarget(
 		player: LocalPlayer,
@@ -204,8 +229,10 @@ internal object HumanRotation {
 		durationMs: IntRange? = null,
 		overshoot: Boolean? = null,
 		snappy: Boolean = false,
+		box: AimBox? = null,
+		fresh: Boolean = false,
 	) {
-		aim(player.yRot, player.xRot, yaw, pitch, System.nanoTime(), track, slack, pace, durationMs, overshoot, snappy)
+		aim(player.yRot, player.xRot, yaw, pitch, System.nanoTime(), track, slack, pace, durationMs, overshoot, snappy, box, fresh)
 	}
 
 	/** [setTarget] for a camera at [currentYaw]/[currentPitch] at [now] (nanoseconds). */
@@ -221,12 +248,18 @@ internal object HumanRotation {
 		durationMs: IntRange? = null,
 		overshoot: Boolean? = null,
 		snappy: Boolean = false,
+		box: AimBox? = null,
+		fresh: Boolean = false,
 	) {
 		val wasActive = active
 		sync(currentYaw, currentPitch, now)
 		setSlack(slack, now)
-		val unwrappedYaw = (position[YAW] + wrapDegrees(yaw - position[YAW])).toFloat()
-		val clampedPitch = pitch.coerceIn(-90.0f, 90.0f)
+		var unwrappedYaw = (position[YAW] + wrapDegrees(yaw - position[YAW])).toFloat()
+		var clampedPitch = pitch.coerceIn(-90.0f, 90.0f)
+		if (setBox(if (slack > 0.0f) box else null, yaw, unwrappedYaw)) {
+			unwrappedYaw = unwrappedYaw.toDouble().coerceIn(boxYawMin, boxYawMax).toFloat()
+			clampedPitch = clampedPitch.toDouble().coerceIn(boxPitchMin, boxPitchMax).toFloat()
+		}
 		val change = if (wasActive) hypot(wrapDegrees((unwrappedYaw - targetYaw).toDouble()), (clampedPitch - targetPitch).toDouble()) else Double.MAX_VALUE
 		if (change < 0.001 && durationMs == null) return
 		// Resting on the old target (settled, or converged and slow): even a small change is a move of its own.
@@ -235,11 +268,42 @@ internal object HumanRotation {
 		targetPitch = clampedPitch
 		settled = false
 		val distance = distanceToTarget()
-		if (resting || change > NEW_MOVE_ANGLE || durationMs != null) startMove(distance, track, pace, durationMs, overshoot, snappy, now)
+		if (resting || fresh || change > NEW_MOVE_ANGLE || durationMs != null) startMove(distance, track, pace, durationMs, overshoot, snappy, now)
 		if (settling) {
 			if (slack == 0.0f && distance <= SETTLE_ANGLE) resettle(now) else leaveSettle()
 		}
 	}
+
+	/**
+	 * Takes [box] for an aim at [yaw] (unwrapped to [unwrappedYaw]), or drops the box when null; true when a box is set.
+	 * The camera counts as entered when it is inside the new box now.
+	 */
+	private fun setBox(box: AimBox?, yaw: Float, unwrappedYaw: Float): Boolean {
+		if (box == null) {
+			boxed = false
+			boxEntered = false
+			return false
+		}
+		boxYawMin = unwrappedYaw + wrapDegrees((box.yawMin - yaw).toDouble())
+		boxYawMax = unwrappedYaw + wrapDegrees((box.yawMax - yaw).toDouble())
+		boxPitchMin = box.pitchMin.toDouble().coerceIn(-90.0, 90.0)
+		boxPitchMax = box.pitchMax.toDouble().coerceIn(-90.0, 90.0)
+		if (boxYawMax < boxYawMin || boxPitchMax < boxPitchMin) {
+			// A box turned inside out: nothing but its middle.
+			boxYawMin = (boxYawMin + boxYawMax) / 2.0
+			boxYawMax = boxYawMin
+			boxPitchMin = (boxPitchMin + boxPitchMax) / 2.0
+			boxPitchMax = boxPitchMin
+		}
+		boxed = true
+		boxEntered = inBox(cameraYaw.toDouble(), cameraPitch.toDouble())
+		// The drift heads somewhere new from where it is: its next point is drawn inside this box.
+		if (driftScale > 0.0) driftStartNs = Long.MIN_VALUE / 4
+		return true
+	}
+
+	private fun inBox(yaw: Double, pitch: Double): Boolean =
+		yaw >= boxYawMin - BOX_EPSILON && yaw <= boxYawMax + BOX_EPSILON && pitch >= boxPitchMin - BOX_EPSILON && pitch <= boxPitchMax + BOX_EPSILON
 
 	/** A new move from the current state: fresh stiffness, pitch lag, arc and miss. */
 	private fun startMove(distance: Double, track: Boolean, pace: Float, durationMs: IntRange?, overshoot: Boolean?, snappy: Boolean, now: Long) {
@@ -278,6 +342,11 @@ internal object HumanRotation {
 		}
 		miss[YAW] = if (distance > 0.0) dy / distance * missAmount else 0.0
 		miss[PITCH] = if (distance > 0.0) dp / distance * missAmount else 0.0
+		if (boxed) {
+			// A boxed aim over- or undershoots only within its box (into the face, never past its edge).
+			miss[YAW] = (targetYaw + miss[YAW]).coerceIn(boxYawMin, boxYawMax) - targetYaw
+			miss[PITCH] = (targetPitch + miss[PITCH]).coerceIn(boxPitchMin, boxPitchMax) - targetPitch
+		}
 		val text = {
 			"ROT ${AutomationDebug.d2(distance)}deg w=${AutomationDebug.d2(stiffness)} pitch=${AutomationDebug.d2(pitchFactor)} " +
 				"arc=${AutomationDebug.d2(hypot(arc[YAW], arc[PITCH]))} miss=${AutomationDebug.d2(missAmount)} " +
@@ -290,6 +359,8 @@ internal object HumanRotation {
 		active = false
 		settling = false
 		settled = false
+		boxed = false
+		boxEntered = false
 	}
 
 	/**
@@ -297,8 +368,8 @@ internal object HumanRotation {
 	 * or sneaks, or an incoming bullet). The same continuous pursuit as [setTarget] with `track`: small shifts only move
 	 * its goal, so the camera speed never restarts.
 	 */
-	fun follow(player: LocalPlayer, yaw: Float, pitch: Float, slack: Float = 0.0f) {
-		setTarget(player, yaw, pitch, track = true, slack = slack)
+	fun follow(player: LocalPlayer, yaw: Float, pitch: Float, slack: Float = 0.0f, box: AimBox? = null) {
+		setTarget(player, yaw, pitch, track = true, slack = slack, box = box)
 	}
 
 	/** Nanoseconds until a precise aim is expected to be settled (an estimate while the pursuit runs); 0 when settled or inactive. */
@@ -346,6 +417,8 @@ internal object HumanRotation {
 		lead[PITCH] = position[PITCH]
 		settling = false
 		settled = true
+		boxed = false
+		boxEntered = false
 	}
 
 	/**
@@ -476,6 +549,16 @@ internal object HumanRotation {
 			yaw += (driftYaw * driftScale).toFloat()
 			pitch += (driftPitch * driftScale).toFloat()
 		}
+		if (boxed) {
+			if (!boxEntered) {
+				boxEntered = inBox(yaw.toDouble(), pitch.toDouble())
+			} else if (!inBox(yaw.toDouble(), pitch.toDouble())) {
+				// Last resort: goal, miss and drift keep the camera inside, but a spring may still swing out by a hair.
+				yaw = yaw.toDouble().coerceIn(boxYawMin, boxYawMax).toFloat()
+				pitch = pitch.toDouble().coerceIn(boxPitchMin, boxPitchMax).toFloat()
+				boxClamps++
+			}
+		}
 		outYaw = yaw
 		outPitch = pitch.coerceIn(-90.0f, 90.0f)
 		cameraYaw = outYaw
@@ -567,8 +650,12 @@ internal object HumanRotation {
 		var accelPitch = 0.0
 		for (index in 1..steps) {
 			dropOffsets(now - ((steps - index) * h * 1.0E9).toLong())
-			val goalYaw = targetYaw + arc[YAW] + miss[YAW]
-			val goalPitch = (targetPitch + arc[PITCH] + miss[PITCH]).coerceIn(-90.0, 90.0)
+			var goalYaw = targetYaw + arc[YAW] + miss[YAW]
+			var goalPitch = (targetPitch + arc[PITCH] + miss[PITCH]).coerceIn(-90.0, 90.0)
+			if (boxEntered) {
+				goalYaw = goalYaw.coerceIn(boxYawMin, boxYawMax)
+				goalPitch = goalPitch.coerceIn(boxPitchMin, boxPitchMax)
+			}
 			lead[YAW] += (goalYaw - lead[YAW]) * yawLead
 			lead[PITCH] += (goalPitch - lead[PITCH]) * pitchLead
 			accelYaw = yawStiffness * yawStiffness * (lead[YAW] - position[YAW]) - 2.0 * yawStiffness * velocity[YAW]
@@ -748,6 +835,14 @@ internal object HumanRotation {
 				driftToPitch = (sin(direction) * radius * 0.7).toFloat()
 				driftMoveNs = (450L + random.nextInt(1050)) * MS
 				driftHoldNs = (80L + random.nextInt(820)) * MS
+			}
+			if (boxed) {
+				// Wander only where the box lets it (the target lies inside it); the full slack counts, as the drift grows to it.
+				val scale = maxOf(driftScale, slack.toDouble())
+				if (scale > 0.0) {
+					driftToYaw = driftToYaw.toDouble().coerceIn((boxYawMin - targetYaw) / scale, (boxYawMax - targetYaw) / scale).toFloat()
+					driftToPitch = driftToPitch.toDouble().coerceIn((boxPitchMin - targetPitch) / scale, (boxPitchMax - targetPitch) / scale).toFloat()
+				}
 			}
 			driftStartNs = now
 		}

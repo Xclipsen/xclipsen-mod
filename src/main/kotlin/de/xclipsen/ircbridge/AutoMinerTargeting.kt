@@ -1,5 +1,6 @@
 package de.xclipsen.ircbridge
 
+import de.xclipsen.ircbridge.automation.HumanRotation
 import de.xclipsen.ircbridge.automation.NearBestChoice
 import net.minecraft.client.Minecraft
 import net.minecraft.core.BlockPos
@@ -266,6 +267,19 @@ object AutoMinerTargeting {
 
 	/** A fresh aim point on [pos] from the player's eye now ([BlockSight.aimPoint]), or null when no ray reaches it. */
 	fun aimPoint(client: Minecraft, pos: BlockPos): Vec3? = sight(client)?.aimPoint(pos, DEFAULT_RANDOM)
+
+	/**
+	 * A lazy aim point on [pos] near where the camera looks now ([BlockSight.lazyAimPoint], [look] a unit vector), or
+	 * null when no ray from the eye reaches the block that way.
+	 */
+	fun lazyAimPoint(client: Minecraft, pos: BlockPos, look: Vec3): Vec3? = sight(client)?.lazyAimPoint(pos, look, DEFAULT_RANDOM)
+
+	/**
+	 * The yaw/pitch box around an aim at [point] (seen as [yaw]/[pitch] from the eye) on [pos] in which the crosshair
+	 * stays on the block ([BlockSight.faceBox]); null without a player.
+	 */
+	internal fun faceBox(client: Minecraft, pos: BlockPos, point: Vec3, yaw: Float, pitch: Float): HumanRotation.AimBox? =
+		sight(client)?.faceBox(pos, MiningFaceAim.faceOf(Vec3.atCenterOf(pos), point), yaw, pitch)
 
 	/** Whether a ray from the player's eye now ends in [pos] at [point] (one ray), clear of other players. */
 	fun canHit(client: Minecraft, pos: BlockPos, point: Vec3): Boolean = sight(client)?.reaches(pos, point) == true
