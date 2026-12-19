@@ -18,8 +18,8 @@ import kotlin.math.roundToInt
  * Mines.") once the player opens it.
  *
  * While the /commissions menu is open, its "Commission #N" items replace the tab list right away: the tab list lags a
- * few seconds behind a claim. Until the tab list shows the same commissions (or [MENU_HOLD_MS] after the menu closed)
- * it does not overwrite the menu's list.
+ * few seconds behind a claim. The tab list does not overwrite the menu's list while the menu is open, and after it
+ * closed only once it shows the same commissions (or [MENU_HOLD_MS] later).
  */
 object CommissionTracker {
 	enum class Ore(val family: String) { MITHRIL("mithril"), TITANIUM("titanium") }
@@ -130,7 +130,8 @@ object CommissionTracker {
 			found += classify(name, percent, done)
 		}
 		menuView?.let { held ->
-			if (view(found) != held && now - menuAtMs < MENU_HOLD_MS) return
+			val menuOpen = now - menuAtMs < MENU_OPEN_MS
+			if (menuOpen || (view(found) != held && now - menuAtMs < MENU_HOLD_MS)) return
 			menuView = null
 		}
 		commissions = found
@@ -189,6 +190,7 @@ object CommissionTracker {
 		val screen = client.gui.screen() as? AbstractContainerScreen<*> ?: return
 		if (ChatFormatting.stripFormatting(screen.title.string)?.trim() != MENU_TITLE) return
 		val commissionLores = ArrayList<List<String>>()
+		var filterArea: String? = null
 		for (slot in screen.menu.slots) {
 			if (slot.container is Inventory) continue
 			val lore = slot.item.get(DataComponents.LORE)?.lines()?.map { ChatFormatting.stripFormatting(it.string).orEmpty().trim() } ?: continue
@@ -200,13 +202,21 @@ object CommissionTracker {
 			}
 			val title = ChatFormatting.stripFormatting(slot.item.hoverName.string).orEmpty().trim()
 			if (COMMISSION_ITEM_PATTERN.matches(title)) commissionLores += lore
+			if (title == FILTER_TITLE) filterArea = lore.firstNotNullOfOrNull { line -> line.removePrefix(FILTER_MARKER).takeIf { it != line }?.trim() }
 		}
-		// One item that cannot be read would leave a commission out: then the tab list stays in charge.
-		val fromMenu = commissionLores.map { menuCommission(it) ?: return }
+		// The tab list only lists commissions on the mining islands.
+		val island = PickobulusHelperFeature.resolveMiningIsland() ?: return
+		// A slot without progress or completion (locked or empty) is no commission; any other unreadable one would leave a
+		// commission out, so then the tab list stays in charge.
+		val fromMenu = commissionLores
+			.filter { lore -> lore.any { it == PROGRESS_HEADER || isDoneLine(it) } }
+			.map { menuCommission(it) ?: return }
 		if (fromMenu.isEmpty()) return
-		// The menu's filter can show another area's commissions; those share no name with the list shown now.
+		// The tab list shows the commissions of the area the player is in; the menu's filter can show another area's. The
+		// guess from the location can miss (Dwarven Base Camp), so a menu sharing a commission with the list counts too.
 		val shown = commissions
-		if (shown.isNotEmpty() && fromMenu.none { menu -> shown.any { it.name.equals(menu.name, ignoreCase = true) } }) return
+		val sameArea = filterArea == null || filterArea.equals(commissionArea(island), ignoreCase = true)
+		if (!sameArea && fromMenu.none { menu -> shown.any { it.name.equals(menu.name, ignoreCase = true) } }) return
 		fromMenu.filterNot { it.done }.forEach { completedByChat.remove(it.name.lowercase()) }
 		menuView = view(fromMenu)
 		menuAtMs = System.currentTimeMillis()
@@ -222,15 +232,26 @@ object CommissionTracker {
 		if (blank < 0) return null
 		val name = lore.drop(blank + 1).firstOrNull { it.isNotBlank() }?.let(::normalize) ?: return null
 		if (name.length > MAX_NAME_LENGTH) return null
-		val done = lore.any { it.startsWith(COMPLETED_TEXT, ignoreCase = true) || it.contains(CLAIM_TEXT) }
+		val done = lore.any(::isDoneLine)
 		val percent = if (done) {
 			100.0
 		} else {
-			lore.drop(lore.indexOf(PROGRESS_HEADER) + 1)
+			val header = lore.indexOf(PROGRESS_HEADER).takeIf { it >= 0 } ?: return null
+			lore.drop(header + 1)
 				.firstNotNullOfOrNull { MENU_PERCENT_PATTERN.matchEntire(it.trim())?.groupValues?.get(1)?.replace(',', '.')?.toDoubleOrNull() }
 				?.coerceIn(0.0, 100.0) ?: return null
 		}
 		return classify(name, percent, done)
+	}
+
+	private fun isDoneLine(line: String): Boolean = line.startsWith(COMPLETED_TEXT, ignoreCase = true) || line.contains(CLAIM_TEXT)
+
+	/** The menu filter's name for the commissions the tab list shows on [island]. */
+	private fun commissionArea(island: IslandType): String = when {
+		island == IslandType.CRYSTAL_HOLLOWS -> "Crystal Hollows"
+		island == IslandType.MINESHAFT || HypixelOres.isGlaciteName(LocationTracker.currentArea) ||
+			HypixelOres.isGlaciteName(LocationTracker.currentZone) -> "Glacite Tunnels"
+		else -> "Dwarven Mines"
 	}
 
 	private fun normalize(text: String): String = text.replace('’', '\'').replace('‘', '\'').trim()
@@ -246,6 +267,10 @@ object CommissionTracker {
 	private const val MAX_NAME_LENGTH = 64
 	/** How long the menu's list stays after the menu closed while the tab list still shows the old commissions. */
 	private const val MENU_HOLD_MS = 5_000L
+	/** The menu is read every tick while open, so a read this recent means it is still open. */
+	private const val MENU_OPEN_MS = 500L
+	private const val FILTER_TITLE = "Filter"
+	private const val FILTER_MARKER = "▶"
 	private val COMMISSION_ITEM_PATTERN = Regex("""^Commission #\d{1,2}(?: NEW)?$""")
 	private val MENU_PERCENT_PATTERN = Regex("""^(\d{1,3}(?:[.,]\d{1,2})?)%$""")
 	private const val TAB_SCAN_INTERVAL_TICKS = 20L
