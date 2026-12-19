@@ -67,7 +67,10 @@ internal class CommissionWalker(
 		val searchCost: Double = 90.0,
 		val wideSearchNodes: Int = 60_000,
 		val wideSearchCost: Double = 400.0,
-		/** Spots (standing cells) the walker may choose; null allows all (the Auto Miner keeps to the Glacite Tunnels). */
+		/**
+		 * Cells the walker may use, both the spots (standing cells) and the ores they count; null allows all (the Auto
+		 * Miner keeps to the Glacite Tunnels, so ore in front of them never draws a spot to their edge).
+		 */
 		val allowed: ((Long) -> Boolean)? = null,
 	)
 
@@ -315,7 +318,7 @@ internal class CommissionWalker(
 			level, wanted,
 			minX - OreSpots.HORIZONTAL_BOX, minY - OreSpots.BELOW_BOX, minZ - OreSpots.HORIZONTAL_BOX,
 			maxX + OreSpots.HORIZONTAL_BOX, maxY + OreSpots.ABOVE_BOX, maxZ + OreSpots.HORIZONTAL_BOX,
-		) { pos -> exposed(pos) }
+		) { pos -> exposed(pos) && settings.allowed?.invoke(pos) != false }
 		return OreSpots.choose(
 			OreSpots.Request(
 				liveCells, search, ores, settings.ticksPerOre, ticksPerBlock(), TRIP_OVERHEAD_TICKS, settings.reach,

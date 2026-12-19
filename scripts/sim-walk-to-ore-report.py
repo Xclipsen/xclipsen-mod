@@ -13,7 +13,7 @@ sys.dont_write_bytecode = True
 
 TICK = re.compile(r"\[AMDBG t=(\d+)\] (.*)")
 STATE = re.compile(r"STATE (\w+) -> (\w+) \((.*)\)")
-TRIP = re.compile(r"WALK TRIP #(\d+) (\w+(?: up)?) (\S+)->(\S+) ticks=(-?\d+) walked=(\S+) planned=(\S+) ores=(\d+) stalls=(\d+) replans=(\d+) falls=(\d+) offPaths=(\d+)")
+TRIP = re.compile(r"WALK TRIP #(\d+) (\w+(?: up| goal)?) (\S+)->(\S+) ticks=(-?\d+) walked=(\S+) planned=(\S+) ores=(\d+) stalls=(\d+) replans=(\d+) falls=(\d+) offPaths=(\d+)")
 POLICY = re.compile(r"PICKOBULUS policy (\w+) value=(\S+)t blocks=(\d+)")
 STOP = re.compile(r"STOP '(.*?)' \((\w+)\)")
 COMMISSION = re.compile(r"COMMISSION (.+?) (\S+ %|done) family=")

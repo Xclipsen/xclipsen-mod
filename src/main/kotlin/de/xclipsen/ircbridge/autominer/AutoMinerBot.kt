@@ -146,6 +146,8 @@ object AutoMinerBot {
 	private var lastDestroyPos: BlockPos? = null
 	/** Blocks given up on (stuck, not hittable), with the tick they may be picked again. */
 	private val excluded = HashMap<BlockPos, Long>()
+	/** Blocks given up at least once this run ([exclude]). */
+	private val excludedBefore = HashSet<BlockPos>()
 	private var pickTick = Long.MIN_VALUE / 2
 	private var waitingSinceMs = 0L
 	private var lastWaitPickTick = Long.MIN_VALUE / 2
@@ -540,6 +542,7 @@ object AutoMinerBot {
 		next = null
 		carryPos = null
 		excluded.clear()
+		excludedBefore.clear()
 		commission = null
 		commissionSource = null
 		plan = null
@@ -557,6 +560,7 @@ object AutoMinerBot {
 		next = null
 		carryPos = null
 		excluded.clear()
+		excludedBefore.clear()
 		digStartTick = -1L
 		restart = Restart.NONE
 		staleTicks = 0
@@ -1028,9 +1032,15 @@ object AutoMinerBot {
 		next = null
 	}
 
+	/**
+	 * Gives [pos] up for [EXCLUDE_TICKS]; a block given up again in the same run (one the server never breaks, such as
+	 * protected ice) for [EXCLUDE_AGAIN_TICKS], so the miner does not keep returning to it instead of moving on.
+	 */
 	private fun exclude(pos: BlockPos, why: String) {
-		excluded[pos] = HotbarSwapGuard.currentTick() + EXCLUDE_TICKS
-		AutoMinerDebug.log { "EXCLUDE ${pos.toShortString()} for ${EXCLUDE_TICKS}t: $why" }
+		val again = excludedBefore.add(pos).not()
+		val ticks = if (again) EXCLUDE_AGAIN_TICKS else EXCLUDE_TICKS
+		excluded[pos] = HotbarSwapGuard.currentTick() + ticks
+		AutoMinerDebug.log { "EXCLUDE ${pos.toShortString()} for ${ticks}t${if (again) " (again)" else ""}: $why" }
 		dropTarget(why)
 	}
 
@@ -1794,8 +1804,9 @@ object AutoMinerBot {
 	private const val START_TIMEOUT_TICKS = 60L
 	/** Ticks the settled aim may miss the block before it is given up. */
 	private const val AIM_MISS_TICKS = 8
-	/** Ticks a block given up on stays excluded. */
+	/** Ticks a block given up on stays excluded, and once given up again in the same run (5 minutes). */
 	private const val EXCLUDE_TICKS = 400L
+	private const val EXCLUDE_AGAIN_TICKS = 6_000L
 	/** Ticks the crosshair rests on the target without a running dig before the dig is restarted by a click. */
 	private const val STALE_TICKS = 2
 	private const val RESTART_CLICK_GAP_TICKS = 4
