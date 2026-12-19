@@ -48,7 +48,7 @@ Aktuelle Version: `1.4.5`
 - `/xclipsen dev guirecord start|stop|status` - GUI-Aufnahme starten/stoppen: speichert jede Slot-Aenderung, jeden Klick (Spieler oder Mod), Chat und Feature-Notizen menueuebergreifend als JSON unter `config/Xclipsen/gui-scans/` (Dev-Modus und GUI Scanner erforderlich; alternativ der `Record`-Button neben `Scan GUI`).
 - `/xclipsen dev pesttimer status` - Pest-Timer-Zustand diagnostizieren (Dev-Modus erforderlich).
 - `/xclipsen dev sven status` - Sven-5-Solver-Erkennung anzeigen: Boss, Unsichtbarkeit, Alpha Chiefs, Punkte und Ziel (Dev-Modus erforderlich).
-- `/xclipsen dev [on|off|status]` - Lokales Mod-Backend umschalten oder Status anzeigen.
+- `/xclipsen dev [on|off|status]` - Dev-Modus umschalten oder Status anzeigen: an nutzt das Mod-Test-Backend `https://api.test.xclipsen.de` statt Produktion.
 - `/irc <nachricht>` oder `/i <nachricht>` - Nachricht ans Backend senden.
 - `/irc on|off|status|reload` - Bridge lokal steuern und Status anzeigen.
 - Linkcodes werden nicht in den IRC-Chat gesendet: Nachrichten, die wie ein Linkcode aussehen (`link CODE` bzw. `link: CODE`, auch mitten in einer Nachricht, oder ein einzelner 22-Zeichen-Code), blockt die Mod lokal bei `/irc`, `/i`, im IRC-Chatmodus und beim Co-op-Relay und verweist auf `/xclipsen link <code>`.
@@ -123,7 +123,7 @@ Die MIT-Lizenz und Herkunft sind im JAR enthalten. Zur Fehlersuche kann der `GUI
 
 Der Fabric-Clientmod nutzt zwei getrennte Server:
 
-- Mod-Feature-Backend: standardmaessig `https://api.xclipsen.de`, per Dev-Modus lokal umschaltbar
+- Mod-Feature-Backend: standardmaessig `https://api.xclipsen.de`, per Dev-Modus auf das Test-Backend umschaltbar
 - IRC-Server: im IRC-Bridge-Modul konfigurierbar, z. B. dein Xclipsen-Bot-Bridge-Server
 
 Mod-Backend-Zugangsdaten werden getrennt unter `config/Xclipsen/credentials.json` gespeichert und
@@ -143,9 +143,11 @@ sind an Backend-Ursprung und Minecraft-Profil-UUID gebunden. Der IRC-Bearer-Toke
 4. Den bestehenden Bot starten. Der Bot stellt nur den IRC-Server bereit.
 5. Das standalone Backend aus `xclipsen-mod-backend` separat starten und `api.xclipsen.de` darauf zeigen lassen.
 
-Mit `/xclipsen dev` kann zwischen dem Produktionsbackend und dem lokalen Mod-Backend unter
-`http://127.0.0.1:8765` umgeschaltet werden. Der Zustand wird in `config/Xclipsen/config.json`
-gespeichert und gilt fuer alle Mod-Features inklusive Minigames, nicht aber fuer IRC oder Update-Checks.
+Mit `/xclipsen dev` kann zwischen dem Produktionsbackend und dem Test-Backend auf netcup unter
+`https://api.test.xclipsen.de` (`devBackendBaseUrl`) umgeschaltet werden; Logins, Tracker und Debug-Uploads landen
+dann dort. Der Zustand wird in `config/Xclipsen/config.json` gespeichert und gilt fuer alle Mod-Features inklusive
+Minigames, nicht aber fuer IRC oder Update-Checks. Ein eigenes Dev-Backend (z. B. lokal) laesst sich in
+`devBackendBaseUrl` eintragen; der alte Standard `http://127.0.0.1:8765` wird einmalig auf das Test-Backend umgestellt.
 
 ## Discord-Bot
 
