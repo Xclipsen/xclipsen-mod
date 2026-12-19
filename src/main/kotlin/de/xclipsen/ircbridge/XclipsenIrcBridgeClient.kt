@@ -77,6 +77,8 @@ class XclipsenIrcBridgeClient : ClientModInitializer {
 	private var backendLoginProblem: String? = null
 	// Whether `/xclipsen login` right away can fix backendLoginProblem.
 	private var backendLoginRetryHelps = true
+	// A failed sign-in in developer mode was already shown in chat (automatic ones too), until a success or a reset.
+	private var devModeLoginFailureShown = false
 	// A /xclipsen login arrived while an automatic attempt ran: report that attempt's result in chat.
 	private var backendLoginReportResult = false
 	// Whether the running attempt is a manual one, and a manual one (revokeOthers) still due after it or in the next world.
@@ -519,7 +521,10 @@ class XclipsenIrcBridgeClient : ClientModInitializer {
 		val problem = backendLoginProblem
 		return when {
 			backendLoginRunning -> "Signing in with your Minecraft account..."
-			problem != null -> if (backendLoginRetryHelps) "Sign-in failed: $problem Use /xclipsen login to retry." else "Sign-in failed: $problem"
+			problem != null -> listOfNotNull(
+				if (backendLoginRetryHelps) "Sign-in failed: $problem Use /xclipsen login to retry." else "Sign-in failed: $problem",
+				devModeLoginNote(config),
+			).joinToString(" ")
 			activeModBackendBaseUrl(config).isBlank() -> "No mod backend is configured."
 			else -> "Signing in with your Minecraft account shortly after a world loads. /xclipsen login signs in now."
 		}
@@ -648,6 +653,7 @@ class XclipsenIrcBridgeClient : ClientModInitializer {
 				backendLoginFailures = 0
 				backendLoginRetryAt = 0L
 				backendLoginLastSuccessAt = System.currentTimeMillis()
+				devModeLoginFailureShown = false
 				ircLinkWarningShown = false
 				LOGGER.info("Signed in to the mod backend as {}", result.account.name)
 				if (report) sendClientFeedback(loginSuccessMessage(result, revokedOthers = manual))
@@ -668,8 +674,14 @@ class XclipsenIrcBridgeClient : ClientModInitializer {
 			}
 			backendLoginProblem = failure.message
 			backendLoginRetryHelps = failure.manualRetryHelps
-			LOGGER.warn("Mod backend sign-in failed: {}", failure.message)
-			if (report) sendClientError("Sign-in failed: ${failure.message}")
+			LOGGER.warn("Mod backend sign-in failed ({}): {}", modBackendDescription(config), failure.message)
+			// Automatic sign-ins fail silently, so in developer mode the first failure is shown too: a dev backend that is
+			// down would otherwise go unnoticed while every mod backend feature fails.
+			val devNote = devModeLoginNote(config)
+			if (report || (devNote != null && !devModeLoginFailureShown)) {
+				if (devNote != null) devModeLoginFailureShown = true
+				sendClientError(listOfNotNull("Sign-in failed: ${failure.message}", devNote).joinToString(" "))
+			}
 		}
 		minigameController.onConfigChanged()
 	}
@@ -714,6 +726,7 @@ class XclipsenIrcBridgeClient : ClientModInitializer {
 		backendLoginManualPending = false
 		backendLoginLastSuccessAt = 0L
 		backendLoginQuickRejections = 0
+		devModeLoginFailureShown = false
 	}
 
 	/** Loads the stored credential of the active mod backend and account into the bridge (or none). */
@@ -1234,8 +1247,7 @@ class XclipsenIrcBridgeClient : ClientModInitializer {
 	}
 
 	private fun showDevModeStatus(context: CommandContext<FabricClientCommandSource>): Int {
-		val mode = if (config.devModeEnabled) "Lokal" else "Produktion"
-		context.source.sendFeedback(Component.literal("Xclipsen Backend: $mode (${activeModBackendBaseUrl(config)})"))
+		context.source.sendFeedback(Component.literal(devModeStatusMessage(config)))
 		return 1
 	}
 

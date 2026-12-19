@@ -374,18 +374,19 @@ internal object MiningDiagnostics {
 		localBackendWarning(),
 	) + upload.statusLines()
 
-	/** Where the uploads go: the active mod backend, which developer mode switches to the local one. */
+	/** Where the uploads go: the active mod backend by name and URL (developer mode: the test server). */
 	private fun uploadBackend(): String =
-		XclipsenIrcBridgeClient.instance?.config()?.let(::activeModBackendBaseUrl).orEmpty().ifBlank { "none" }
+		XclipsenIrcBridgeClient.instance?.config()?.let(::modBackendDescription) ?: "none"
 
 	/**
-	 * Developer mode (needed for this command) also points the mod backend at the local one, so the uploads would go
-	 * there instead of production. Returns the hint to turn it off again, or null on the production backend.
+	 * Developer mode (needed for this command) points the mod backend at the test server, which collects these uploads.
+	 * A custom dev backend (e.g. a local one) may not run, so the uploads could be lost: returns the hint to turn
+	 * developer mode off again, or null on production or the test server.
 	 */
 	private fun localBackendWarning(): String? {
-		val backend = uploadBackend()
-		if (backend == BridgeConfigManager.MOD_BACKEND_BASE_URL) return null
-		return "Uploads go to $backend while developer mode is on. Use /xclipsen dev off to upload to production; the diagnostic stays on."
+		val backend = XclipsenIrcBridgeClient.instance?.config()?.let(::activeModBackendBaseUrl) ?: return null
+		if (backend == BridgeConfigManager.MOD_BACKEND_BASE_URL || backend == BridgeConfigManager.DEFAULT_DEV_BACKEND_BASE_URL) return null
+		return "Uploads go to the custom dev backend $backend. Use /xclipsen dev off to upload to production; the diagnostic stays on."
 	}
 
 	// ── Helpers ───────────────────────────────────────────────────────
