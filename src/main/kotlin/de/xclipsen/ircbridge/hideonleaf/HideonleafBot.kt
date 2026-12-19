@@ -3452,8 +3452,9 @@ object HideonleafBot {
 		// eye ray is blocked. The next correction can line it up again, or the feet settle on the floor. Corrections
 		// can keep coming while the client rests on the floor, so the wait is bounded like the inside-shell wait: after
 		// that the click goes from the server position (a failed escape is retried).
+		// Not for an exit out of a walled-in shell: the client sinks below the corridor there by design and never sees it.
 		if (feet.server && feetProblem == null && !ether && settled && landing != null && abs(feet.y - player.y) > ESCAPE_FEET_MOTION &&
-			predictTransmission(cells, player, player.yRot, player.xRot, aotv) == null
+			escapeAim?.band?.shellExit != true && predictTransmission(cells, player, player.yRot, player.xRot, aotv) == null
 		) {
 			escapeBlockedTicks++
 			if (escapeBlockedTicks <= ESCAPE_FEET_WAIT_TICKS) {
@@ -4009,7 +4010,9 @@ object HideonleafBot {
 		val band = escapeAim?.band ?: HideonleafEscape.STRICT
 		val kind = escapeAim?.kind ?: HideonleafStepKind.AOTV
 		val target = if (kind == HideonleafStepKind.ETHER) escapeAim?.target ?: EtherwarpRays.NONE else EtherwarpRays.NONE
-		val aim = HideonleafEscapeAim(kind, player.yRot, player.xRot, landing[0], landing[1], landing[2], target, band)
+		// The walk after the landing stays with a look that lands in the same column (an exit's walk is the only way on).
+		val walk = escapeAim?.takeIf { floor(it.landingX) == floor(landing[0]) && floor(it.landingZ) == floor(landing[2]) }?.walkPath
+		val aim = HideonleafEscapeAim(kind, player.yRot, player.xRot, landing[0], landing[1], landing[2], target, band, walk)
 		escapeAim = aim
 		escapeAimSource = "look"
 		aimYaw = aim.yaw
@@ -4060,6 +4063,13 @@ object HideonleafBot {
 		}
 	}
 
+	/**
+	 * Distance from the shulker from which the clicked escape counts as landed: the band's own nearest landing for an
+	 * [HideonleafEscape.EXIT] (the corridor beside the shell), else [ESCAPE_MIN_LANDED_DISTANCE].
+	 */
+	private fun escapeLandedDistance(): Double =
+		if (escapeClicked?.band?.shellExit == true) HideonleafEscape.EXIT_MIN_DISTANCE else ESCAPE_MIN_LANDED_DISTANCE
+
 	private fun tickEscapeWait(player: LocalPlayer) {
 		if (aotvClickDropped()) {
 			// No teleport is coming: back to the escape with its aim kept, without a retry or a failed outcome for the escape
@@ -4083,7 +4093,8 @@ object HideonleafBot {
 		if (moved) {
 			HideonleafInput.sneak = false
 			val horizontal = horizontalDistance(player.x, player.z, current)
-			if (horizontal >= ESCAPE_MIN_LANDED_DISTANCE) {
+			val landedDistance = escapeLandedDistance()
+			if (horizontal >= landedDistance) {
 				HideonleafDebug.log {
 					"ESCAPE landed ${HideonleafDebug.xyz(player.x, player.y, player.z)} +${HideonleafDebug.tick - clickTick}t after click, " +
 						"${HideonleafDebug.d2(horizontal)} from the shulker (3D ${HideonleafDebug.d2(distanceTo(player, current.centerX, current.centerY, current.centerZ))}), " +
@@ -4098,7 +4109,7 @@ object HideonleafBot {
 				escapeNearTick = HideonleafDebug.tick
 				HideonleafDebug.log {
 					"ESCAPE failed landing ${HideonleafDebug.xyz(player.x, player.y, player.z)} only ${HideonleafDebug.d2(horizontal)} from the shulker " +
-						"(< ${HideonleafDebug.d2(ESCAPE_MIN_LANDED_DISTANCE)}) +${HideonleafDebug.tick - clickTick}t after click; waiting ${ESCAPE_NEAR_GRACE_TICKS}t for a real teleport"
+						"(< ${HideonleafDebug.d2(landedDistance)}) +${HideonleafDebug.tick - clickTick}t after click; waiting ${ESCAPE_NEAR_GRACE_TICKS}t for a real teleport"
 				}
 			}
 			recordClickPosition(player)
