@@ -50,6 +50,8 @@ object CommissionsFeature {
 	private var claims = 0
 	/** HUD lines as coloured segments, rebuilt on tick. */
 	private var hudCache: List<List<Pair<String, Int>>> = emptyList()
+	/** The commission list [hudCache] was built from: a new list (a claim read from the menu) rebuilds it at once. */
+	private var hudSource: List<CommissionTracker.Commission>? = null
 
 	fun onTick(client: Minecraft) {
 		tick++
@@ -60,7 +62,10 @@ object CommissionsFeature {
 			clearHighlights()
 			return
 		}
-		if (tick % HUD_REFRESH_TICKS == 0L) hudCache = buildHudLines()
+		if (tick % HUD_REFRESH_TICKS == 0L || CommissionTracker.commissions !== hudSource) {
+			hudSource = CommissionTracker.commissions
+			hudCache = buildHudLines()
+		}
 		if (config!!.commissionsAutoClaimEnabled) autoClaim(client) else menuContainerId = -1
 		val oreCommissions = CommissionTracker.activeOreCommissions()
 		shown = if (!config.commissionsHighlightEnabled) emptySet() else oreCommissions.mapNotNullTo(HashSet()) { commission ->
