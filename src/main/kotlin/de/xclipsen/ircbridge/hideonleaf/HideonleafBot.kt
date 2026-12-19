@@ -204,6 +204,8 @@ object HideonleafBot {
 	private var walkAimPitch = Float.NaN
 	/** How far ahead along the path the camera looks while the run faces its way, drawn per walk run. */
 	private var walkAhead = HideonleafWalkLook.MIN_AHEAD
+	/** Feet height the walk last stood at: the look-ahead pitch does not nod with a jump. */
+	private var walkGroundY = 0.0
 	/** The walk's last blocks: the camera is on the next teleport's aim and the keys walk the rest ([HideonleafWalkLook.strafeDirection]). */
 	private var walkStrafing = false
 	private var walkStrafeDirection = HideonleafWalkLook.NO_DIRECTION
@@ -305,6 +307,11 @@ object HideonleafBot {
 	/** Feet height at the previous escape click check and ticks the click has waited for the feet ([escapeFeetProblem]). */
 	private var escapeLastFeetY = Double.NaN
 	private var escapeFeetWaitTicks = 0
+	/**
+	 * Ticks a server-position click has waited because the ray from the client feet is blocked. Not reset by fresh
+	 * corrections (they keep the server path active and would otherwise keep the click waiting for good).
+	 */
+	private var escapeBlockedTicks = 0
 	/** Tick ESCAPE_WAIT saw the player "land" closer than [ESCAPE_MIN_LANDED_DISTANCE] to the shulker, or -1. */
 	private var escapeNearTick = -1L
 	/** Standing feet the clicked escape should end at (null when unknown); checked in ESCAPE_SETTLE. */
@@ -2371,6 +2378,7 @@ object HideonleafBot {
 		walkAimYaw = Float.NaN
 		walkAimPitch = Float.NaN
 		walkAhead = HideonleafWalkLook.MIN_AHEAD + Random.nextDouble() * (HideonleafWalkLook.MAX_AHEAD - HideonleafWalkLook.MIN_AHEAD)
+		walkGroundY = player.y
 		walkStrafing = false
 		walkStrafeDirection = HideonleafWalkLook.NO_DIRECTION
 		walkStartCell = feetCell(player)
@@ -2465,16 +2473,21 @@ object HideonleafBot {
 					"from cam=${HideonleafDebug.rot(player.yRot, player.xRot)} (${walkIndex + 1}/${walkCells.size})"
 			}
 		}
+		if (player.onGround()) walkGroundY = player.y
+		val strafing = walkStrafing && !player.isInWater
 		val cameraYaw: Float
 		val cameraPitch: Float
-		if (walkStrafing) {
-			walkStrafeDirection = HideonleafWalkLook.strafeDirection(yaw, walkLookYaw, walkStrafeDirection)
-			cameraYaw = yaw - walkStrafeDirection * 45.0f
+		if (strafing) {
+			// Snapped to the leg into the cell, not the way to its centre: that one swings as the feet close in on it.
+			val leg = HideonleafWalkLook.legYaw(if (walkIndex > 0) walkCells[walkIndex - 1] else walkStartCell, cell)
+			val heading = if (leg.isNaN()) yaw else leg
+			walkStrafeDirection = HideonleafWalkLook.strafeDirection(heading, walkLookYaw, walkStrafeDirection)
+			cameraYaw = heading - walkStrafeDirection * 45.0f
 			cameraPitch = walkPitch
 		} else {
 			cameraYaw = yaw
 			cameraPitch = if (player.isInWater) walkPitch else {
-				HideonleafWalkLook.lookAheadPitch(walkCells, walkIndex, player.x, player.y + player.eyeHeight, player.z, walkAhead)
+				HideonleafWalkLook.lookAheadPitch(walkCells, walkIndex, player.x, walkGroundY + player.eyeHeight, player.z, walkAhead)
 			}
 		}
 		// The rotation goes to the camera only when it changed noticeably, not as a new aim every tick.
@@ -2484,16 +2497,15 @@ object HideonleafBot {
 			walkAimYaw = cameraYaw
 			walkAimPitch = cameraPitch
 			// The turn to the next aim runs while the feet walk: calmer, so the keys keep up with it.
-			val pace = if (walkStrafing) HideonleafWalkLook.STRAFE_TURN_PACE else 1.0f
+			val pace = if (strafing) HideonleafWalkLook.STRAFE_TURN_PACE else 1.0f
 			HumanRotation.setTarget(player, cameraYaw, cameraPitch, track = true, slack = HumanRotation.WALK_SLACK, pace = pace)
 		}
 		// The nearest of the eight WASD directions from the camera as it will be when the keys move the feet (next tick,
 		// after a tick of frames turning it): within 22.5° of the way while it turns.
-		val keyYaw = HideonleafWalkLook.keyYaw(player.yRot, HumanRotation.yawSpeed)
+		val keyYaw = HideonleafWalkLook.keyYaw(player.yRot, HumanRotation.yawSpeed, walkAimYaw)
 		val keys = HideonleafIntercept.keyAxes(keyYaw, dx, dz, horizontal * HideonleafWalkLook.KEY_DEADZONE)
 		val keyOffset = HideonleafWalkLook.moveOffset(keys[0], keys[1])
 		val moveYaw = if (keyOffset.isNaN()) keyYaw else keyYaw + keyOffset
-		val yawError = abs(Mth.wrapDegrees(yaw - moveYaw))
 		val sprint = !player.isInWater && remaining > HideonleafWalkModel.SPRINT_REMAINING
 		// Forward stays released while one more tick of it would carry the run's coast off the columns the planner checked
 		// (at Speed 400 one tick of forward adds about a block of coast): off the leg it is on, off a turn's next leg
@@ -2520,14 +2532,14 @@ object HideonleafBot {
 			walkEndSneak = true
 		}
 		HideonleafInput.sneak = walkEndSneak
-		val turnLimit = if (velocity > 0.5) 30.0f else 50.0f
-		val press = !keyOffset.isNaN() && yawError < turnLimit && !braking
+		// The nearest key direction is always within 22.5° of the way: no turn wait before a press.
+		val press = !keyOffset.isNaN() && !braking
 		HideonleafInput.forward = press && keys[0] > 0
 		HideonleafInput.back = press && keys[0] < 0
 		HideonleafInput.left = press && keys[1] > 0
 		HideonleafInput.right = press && keys[1] < 0
 		HideonleafInput.sprint = HideonleafInput.forward && sprint && decision != HideonleafWalkModel.STEP_ON
-		if (HideonleafDebug.enabled) traceWalkKeys(player, keys, press)
+		if (HideonleafDebug.enabled) traceWalkKeys(player, keys, press, strafing)
 		walkPressWalked = HideonleafInput.forward && !HideonleafInput.sprint && !player.isSprinting && !doubleTap
 		// In water the jump key swims up and, against a bank, lifts the body out: it stays down for as long as the next
 		// cell lies higher than the floating feet or the swim pushes against a block. A single tap (the dry rule, which
@@ -2552,7 +2564,7 @@ object HideonleafBot {
 	}
 
 	/** Debug trace: every change of the walk keys (the direction relative to the camera), with the camera and the phase. */
-	private fun traceWalkKeys(player: LocalPlayer, keys: IntArray, press: Boolean) {
+	private fun traceWalkKeys(player: LocalPlayer, keys: IntArray, press: Boolean, strafing: Boolean) {
 		val code = if (press) (keys[0] + 1) * 3 + keys[1] + 1 else -1
 		HideonleafDebug.changed("walkKeys", code) {
 			val names = if (!press) "none" else buildString {
@@ -2561,7 +2573,7 @@ object HideonleafBot {
 				if (keys[1] > 0) append('A')
 				if (keys[1] < 0) append('D')
 			}
-			"WALK keys $names cam=${HideonleafDebug.rot(player.yRot, player.xRot)} ${if (walkStrafing) "strafing" else "facing the way"} " +
+			"WALK keys $names cam=${HideonleafDebug.rot(player.yRot, player.xRot)} ${if (strafing) "strafing" else "facing the way"} " +
 				"(${walkIndex + 1}/${walkCells.size})"
 		}
 	}
@@ -3437,11 +3449,20 @@ object HideonleafBot {
 		val settled = HumanRotation.isSettledPrecise(player)
 		var feetProblem = if (feet.server) serverFeetProblem() else escapeFeetProblem(player, current.shulker)
 		// Keep the server aim through a bounce, but don't spend the click on a tick where the actual
-		// eye ray is blocked. The next correction can line it up again, or the feet settle on the floor.
+		// eye ray is blocked. The next correction can line it up again, or the feet settle on the floor. Corrections
+		// can keep coming while the client rests on the floor, so the wait is bounded like the inside-shell wait: after
+		// that the click goes from the server position (a failed escape is retried).
 		if (feet.server && feetProblem == null && !ether && settled && landing != null && abs(feet.y - player.y) > ESCAPE_FEET_MOTION &&
 			predictTransmission(cells, player, player.yRot, player.xRot, aotv) == null
 		) {
-			feetProblem = "transmission blocked from the current feet"
+			escapeBlockedTicks++
+			if (escapeBlockedTicks <= ESCAPE_FEET_WAIT_TICKS) {
+				feetProblem = "transmission blocked from the current feet, wait $escapeBlockedTicks/${ESCAPE_FEET_WAIT_TICKS}t"
+			} else {
+				HideonleafDebug.throttled("escapeBlockedGiveUp", 10) {
+					"ESCAPE transmission still blocked from the client feet after ${escapeBlockedTicks}t; clicking from the server position"
+				}
+			}
 		}
 		if (landing != null && settled && feetProblem != null) {
 			HideonleafDebug.throttled("escapeFeet", 2) { "ESCAPE click waits: $feetProblem (feet ${HideonleafDebug.xyz(player.x, player.y, player.z)})" }
@@ -4877,6 +4898,8 @@ object HideonleafBot {
 			// A walk goes straight into the sneaking coast: the sneak is never released in between.
 			HideonleafInput.sneak = walked
 		}
+		// The walk path jumps off the shell floor; nothing else in the fight holds jump.
+		HideonleafInput.jump = false
 		fightWalkPath = null
 		fightWalkOffShell = false
 		approachPhase = ApproachPhase.DONE
@@ -6056,6 +6079,7 @@ object HideonleafBot {
 		engagementEscape = null
 		engagementEscapeSpot = EtherwarpRays.NONE
 		engagementForeign = false
+		if (approachPhase == ApproachPhase.PATH) HideonleafInput.jump = false
 		approachPhase = ApproachPhase.DONE
 		fightWalkPath = null
 		fightWalkOffShell = false
@@ -6730,6 +6754,7 @@ object HideonleafBot {
 			escapeSearchTick = -ESCAPE_REAIM_INTERVAL
 			escapeLastFeetY = Double.NaN
 			escapeFeetWaitTicks = 0
+			escapeBlockedTicks = 0
 		}
 		if (next == State.ESCAPE || next == State.ENTER_TOP) escapeSearches = 0
 	}

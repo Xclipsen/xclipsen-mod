@@ -36,11 +36,13 @@ model (`HideonleafTiming`), how both are measured offline and in a headless clie
   (the sneaking speed, 0.3). The last cell counts as reached within 0.4 blocks of its centre, or at rest anywhere in
   its column.
 - Walk keys and camera (`HideonleafWalkLook`): the keys push towards the next cell in the nearest of the eight WASD
-  directions from the camera yaw one tick ahead (vanilla normalises the WASD vector, so the walk model only gets that
-  direction as the facing), so the feet move while the camera still turns. On the way the camera faces the walk and
-  looks at the ground 3–4.5 blocks ahead along the path (pitch 6–50°); on the last 3 blocks before a teleport (no
-  sprint from there) it turns, at 1.4 × the usual turn time, to that teleport's planned aim snapped to a key
-  direction, and the keys sidestep the rest. In water it faces the walk at the next teleport's pitch as before.
+  directions from the camera yaw one tick ahead, never led past the turn left to the camera's target (vanilla
+  normalises the WASD vector, so the walk model only gets that direction as the facing), so the feet move while the
+  camera still turns. On the way the camera faces the walk and looks at the ground 3–4.5 blocks ahead along the path
+  from the last standing height (pitch 6–50°, no nod on a jump); on the last 3 blocks before a teleport (no sprint
+  from there) it turns, at 1.4 × the usual turn time, to that teleport's planned aim snapped to a key direction of
+  the leg into the next cell, and the keys sidestep the rest. In water it faces the walk at the next teleport's pitch
+  as before.
 - Variation (`HideonleafVariation`): every teleport landing (not the goal shot) costs up to `routeNoiseShare(v)` more,
   drawn from the request's `routeSeed` only (no shared `Random`); variation 0 is the deterministic optimum per seed,
   the default 0.5 gives slightly varied near-optimal routes. The heuristic's hop cost rises by the mean noise

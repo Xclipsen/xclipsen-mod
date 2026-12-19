@@ -80,9 +80,31 @@ class HideonleafWalkLookTest {
 
 	@Test
 	fun `the keys lead a turning camera by one tick, within bounds`() {
-		assertEquals(10.0f, HideonleafWalkLook.keyYaw(10.0f, 0.0))
-		assertEquals(30.0f, HideonleafWalkLook.keyYaw(10.0f, 400.0), 0.001f)
-		assertEquals(-20.0f, HideonleafWalkLook.keyYaw(10.0f, -5000.0), 0.001f)
+		assertEquals(10.0f, HideonleafWalkLook.keyYaw(10.0f, 0.0, 90.0f))
+		assertEquals(30.0f, HideonleafWalkLook.keyYaw(10.0f, 400.0, 90.0f), 0.001f)
+		assertEquals(-20.0f, HideonleafWalkLook.keyYaw(10.0f, -5000.0, -90.0f), 0.001f)
+		assertEquals(10.0f, HideonleafWalkLook.keyYaw(10.0f, 400.0, Float.NaN))
+	}
+
+	@Test
+	fun `the key lead never passes the turn left, nor leads a camera swinging away`() {
+		// Easing into the target: the lead stops at it.
+		assertEquals(15.0f, HideonleafWalkLook.keyYaw(10.0f, 400.0, 15.0f), 0.001f)
+		// Across the ±180° seam the turn left is short.
+		assertEquals(-175.0f, Mth.wrapDegrees(HideonleafWalkLook.keyYaw(175.0f, 400.0, -175.0f)), 0.001f)
+		// An overshoot swinging back past the target, or a camera already on it: no lead.
+		assertEquals(10.0f, HideonleafWalkLook.keyYaw(10.0f, 400.0, 0.0f))
+		assertEquals(10.0f, HideonleafWalkLook.keyYaw(10.0f, -400.0, 10.0f))
+	}
+
+	@Test
+	fun `the leg yaw follows the grid step and has none within one column`() {
+		val from = BlockPos.asLong(0, 64, 0)
+		assertEquals(0.0f, HideonleafWalkLook.legYaw(from, BlockPos.asLong(0, 64, 1)), 0.001f)
+		assertEquals(90.0f, HideonleafWalkLook.legYaw(from, BlockPos.asLong(-1, 63, 0)), 0.001f)
+		assertEquals(-45.0f, HideonleafWalkLook.legYaw(from, BlockPos.asLong(1, 64, 1)), 0.001f)
+		assertEquals(180.0f, abs(HideonleafWalkLook.legYaw(from, BlockPos.asLong(0, 64, -1))), 0.001f)
+		assertTrue(HideonleafWalkLook.legYaw(from, BlockPos.asLong(0, 65, 0)).isNaN())
 	}
 
 	@Test

@@ -102,10 +102,25 @@ internal object HideonleafWalkLook {
 
 	/**
 	 * The camera yaw the keys set now move the feet with: [yaw] turned on at [yawSpeed] (degrees/second) for
-	 * [KEY_LEAD_SECONDS], at most [MAX_KEY_LEAD] degrees.
+	 * [KEY_LEAD_SECONDS], at most [MAX_KEY_LEAD] degrees and never past the turn left to [targetYaw] (the camera eases
+	 * into it). No lead while the camera moves away from [targetYaw] (an overshoot swinging back) or without a target.
 	 */
-	fun keyYaw(yaw: Float, yawSpeed: Double): Float =
-		yaw + (yawSpeed * KEY_LEAD_SECONDS).coerceIn(-MAX_KEY_LEAD, MAX_KEY_LEAD).toFloat()
+	fun keyYaw(yaw: Float, yawSpeed: Double, targetYaw: Float): Float {
+		if (targetYaw.isNaN()) return yaw
+		val lead = yawSpeed * KEY_LEAD_SECONDS
+		val left = Mth.wrapDegrees(targetYaw - yaw).toDouble()
+		if (lead * left <= 0.0) return yaw
+		val bound = minOf(abs(left), MAX_KEY_LEAD)
+		return yaw + lead.coerceIn(-bound, bound).toFloat()
+	}
+
+	/** Yaw (degrees) of the leg from column [from] to column [to]; NaN when both are the same column. */
+	fun legYaw(from: Long, to: Long): Float {
+		val dx = (BlockPos.getX(to) - BlockPos.getX(from)).toDouble()
+		val dz = (BlockPos.getZ(to) - BlockPos.getZ(from)).toDouble()
+		if (dx == 0.0 && dz == 0.0) return Float.NaN
+		return Math.toDegrees(atan2(-dx, dz)).toFloat()
+	}
 
 	/**
 	 * Direction (degrees relative to the camera yaw, positive to the right) the keys [forward] / [left] of
