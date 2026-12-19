@@ -2,6 +2,7 @@ package de.xclipsen.ircbridge
 
 import com.mojang.blaze3d.platform.InputConstants
 import de.xclipsen.ircbridge.hideonleaf.HideonleafBot
+import de.xclipsen.ircbridge.hideonleaf.HideonleafJumpBoostOff
 import de.xclipsen.ircbridge.hideonleaf.HideonleafStopCause
 import net.fabricmc.fabric.api.client.keymapping.v1.KeyMappingHelper
 import net.minecraft.ChatFormatting
@@ -35,6 +36,13 @@ internal class LauncherMacro(
 	val stop: () -> Unit,
 	/** Why [start] will refuse whatever loadout is worn (e.g. a potion effect), checked once before the swap; null if none. */
 	val preflight: (Minecraft) -> String? = { null },
+	/**
+	 * A step on Hypixel SkyBlock before the loadout swap (e.g. switching Jump Boost off): true when it started, and then
+	 * calls back once on the client tick (null: done, else the reason); false when there is nothing to do.
+	 */
+	val prepare: (Minecraft, (String?) -> Unit) -> Boolean = { _, _ -> false },
+	/** Drops a running [prepare] without its callback. */
+	val cancelPrepare: () -> Unit = {},
 )
 
 /** What a macro sets up before every start: the Profiles profile to activate (blank: keep) and the loadout to equip (0: none). */
@@ -58,7 +66,7 @@ internal sealed interface MacroRowState {
 	/** A click starts the macro. */
 	data object Ready : MacroRowState
 
-	/** The macro's loadout is being equipped before it starts: a click cancels the start. */
+	/** The macro gets ready (its start step, its loadout) before it starts: a click cancels the start. */
 	data object Starting : MacroRowState
 
 	/** The macro cannot start now, for [reason] (a sentence without the final full stop). */
@@ -120,6 +128,8 @@ object MacroLauncher {
 		start = { client -> HideonleafBot.start(client) },
 		stop = { HideonleafBot.stop("stopped from the Macro Launcher", HideonleafStopCause.USER) },
 		preflight = HideonleafBot::loadoutProofStartProblem,
+		prepare = HideonleafJumpBoostOff::startIfNeeded,
+		cancelPrepare = HideonleafJumpBoostOff::cancel,
 	)
 
 	internal val macros: List<LauncherMacro> = listOf(experiments, hideonleaf)
@@ -128,8 +138,10 @@ object MacroLauncher {
 	private var pendingStart: LauncherMacro? = null
 	/** `/xclipsen macros` ran: open the launcher on the next tick, after the chat screen closed. */
 	private var pendingOpen = false
-	/** The macro whose start waits for its loadout swap. */
+	/** The macro whose start waits for its [LauncherMacro.prepare] step or its loadout swap. */
 	private var preparing: LauncherMacro? = null
+	/** [preparing] is in its [LauncherMacro.prepare] step, not yet in the loadout swap. */
+	private var inPrepareStep = false
 	/** The macro that activated its "Profile on Start"; the island auto-swap leaves the profile alone while it runs. */
 	private var profileHolder: LauncherMacro? = null
 
@@ -157,10 +169,10 @@ object MacroLauncher {
 	}
 
 	/**
-	 * Starts [macro] as every start does: if it can start, its "Loadout on Start" is equipped through /loadouts, then the
-	 * macro starts and, once it runs, its "Profile on Start" becomes active; a failed swap starts nothing and chat names
-	 * the reason, and a start that fails keeps the profile as it was. Every refusal is announced in chat. Returns true
-	 * when the macro runs or waits for its loadout.
+	 * Starts [macro] as every start does: if it can start, its [LauncherMacro.prepare] step runs, its "Loadout on Start"
+	 * is equipped through /loadouts, then the macro starts and, once it runs, its "Profile on Start" becomes active; a
+	 * failed step or swap starts nothing and chat names the reason, and a start that fails keeps the profile as it was.
+	 * Every refusal is announced in chat. Returns true when the macro runs or waits for its step or loadout.
 	 */
 	internal fun start(client: Minecraft, macro: LauncherMacro): Boolean {
 		when (val state = state(macro)) {
@@ -183,9 +195,20 @@ object MacroLauncher {
 			chat("${macro.label} can't start: the config is unavailable.")
 			return false
 		}
+		// Off Hypixel (the Hideonleaf dev world) there are no menus to prepare or swap with.
+		if (!LocationTracker.isOnHypixelSkyBlock) return launch(client, macro)
+		preparing = macro
+		inPrepareStep = true
+		if (macro.prepare(client) { error -> finishPrepareStep(macro, error) }) return preparing === macro
+		preparing = null
+		inPrepareStep = false
+		return equipAndLaunch(client, macro, config)
+	}
+
+	/** After the prepare step: equips the macro's "Loadout on Start", then [launch]es it. */
+	private fun equipAndLaunch(client: Minecraft, macro: LauncherMacro, config: BridgeConfig): Boolean {
 		val setup = macro.setup(config)
-		// Off Hypixel (the Hideonleaf dev world) there is no Loadouts menu to swap with.
-		if (setup.loadoutSlot == 0 || !LocationTracker.isOnHypixelSkyBlock) return launch(client, macro)
+		if (setup.loadoutSlot == 0) return launch(client, macro)
 		// No swap when the macro will refuse anyway.
 		macro.preflight(client)?.let { problem ->
 			chat("${macro.label} can't start: ${MacroRowState.sentence(problem)}.")
@@ -202,10 +225,16 @@ object MacroLauncher {
 	internal fun startOrCancel(client: Minecraft, macro: LauncherMacro): Boolean =
 		if (preparing === macro) cancel(macro) else start(client, macro)
 
-	/** Cancels the start of [macro] while its loadout is being equipped; false when it was not waiting. */
+	/** Cancels the start of [macro] while its step runs or its loadout is being equipped; false when it was not waiting. */
 	internal fun cancel(macro: LauncherMacro): Boolean {
 		if (preparing !== macro) return false
 		preparing = null
+		if (inPrepareStep) {
+			inPrepareStep = false
+			macro.cancelPrepare()
+			chat("${macro.label}: start cancelled.")
+			return true
+		}
 		val clicked = ProfilesFeature.cancelMacroLoadout()
 		chat(if (clicked) "${macro.label}: start cancelled; the loadout was already being equipped." else "${macro.label}: start cancelled.")
 		return true
@@ -228,6 +257,24 @@ object MacroLauncher {
 		if (holder.isRunning()) return true
 		profileHolder = null
 		return false
+	}
+
+	private fun finishPrepareStep(macro: LauncherMacro, error: String?) {
+		if (preparing !== macro || !inPrepareStep) return
+		preparing = null
+		inPrepareStep = false
+		if (error != null) {
+			LOGGER.info("Macro Launcher: {} did not start, its start step failed: {}", macro.id, error)
+			chat("${macro.label} didn't start: ${MacroRowState.sentence(error)}.")
+			return
+		}
+		// The step took a moment: check again, as a launcher click does.
+		val config = XclipsenIrcBridgeClient.instance?.config() ?: return chat("${macro.label} can't start: the config is unavailable.")
+		when (val state = state(macro)) {
+			MacroRowState.Ready -> equipAndLaunch(Minecraft.getInstance(), macro, config)
+			is MacroRowState.Blocked -> chat("${macro.label} can't start: ${state.reason}.")
+			MacroRowState.Running, MacroRowState.Starting -> Unit
+		}
 	}
 
 	private fun finishPreparing(macro: LauncherMacro, error: String?) {
@@ -283,7 +330,7 @@ object MacroLauncher {
 			}
 		}
 		return "enabled=${config?.macroLauncherModuleEnabled == true}, skyblock=${LocationTracker.isOnHypixelSkyBlock}, key=${keyName()}, " +
-			"pending=${pendingStart?.id ?: "none"}, profileHold=${profileHolder?.takeIf { it.isRunning() }?.id ?: "none"}, macros=[$states]"
+			"pending=${pendingStart?.id ?: "none"}, startStep=${preparing?.takeIf { inPrepareStep }?.id ?: "none"}, profileHold=${profileHolder?.takeIf { it.isRunning() }?.id ?: "none"}, macros=[$states]"
 	}
 
 	private fun openProblem(): String? = when {

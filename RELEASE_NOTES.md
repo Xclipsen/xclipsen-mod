@@ -20,7 +20,7 @@ The file is bundled into the core JAR and read by `ReleaseNotes.kt`; `ReleaseNot
 - New Release Notes: this block when you join SkyBlock, again with /xclipsen changelog
 - New Macro Launcher: press B to start or stop a macro; each can swap profile and loadout first
 - Change Minigames: new look, a Minigame Hub with an Online tab and an Invites screen
-- Change Hideonleaf Macro: left clicks only, Click Distance, Follow Bullet, calmer camera on walks
+- Change Hideonleaf Macro: left clicks, Click Distance, Follow Bullet, calm walks, Jump Boost off
 - Fix Hideonleaf Macro: no longer stuck in water, lily pads, pits, shafts, vines, canopies or shells
 - Fix Honey Trees: right "lather now" advice and reliably learned attract times
 - Fix Mining: Glacite Tunnels ores recognized again, Mineshaft AutoWarp works in the shaft

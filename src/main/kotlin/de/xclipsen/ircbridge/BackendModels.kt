@@ -102,6 +102,8 @@ class BridgeConfig {
 	@JvmField var hideonleafMacroStartProfileId: String = ""
 	/** "Loadout on Start": the Loadouts page-one slot 1..12 equipped before every start (0: none). */
 	@JvmField var hideonleafMacroStartLoadoutSlot: Int = 0
+	/** "Disable Jump Boost": a start with Jump Boost active first switches off Jump Boost and Rabbit in /boostercookie. */
+	@JvmField var hideonleafMacroDisableJumpBoost: Boolean = true
 	@JvmField var hideonleafMacroLobbyHopping: Boolean = true
 	@JvmField var hideonleafMacroVariationPercent: Int = 50
 	@JvmField var hideonleafMacroLookSpeedPercent: Int = 100
@@ -426,6 +428,7 @@ class BridgeConfig {
 		it.hideonleafMacroAutoWarpToGalatea = hideonleafMacroAutoWarpToGalatea
 		it.hideonleafMacroStartProfileId = hideonleafMacroStartProfileId
 		it.hideonleafMacroStartLoadoutSlot = hideonleafMacroStartLoadoutSlot
+		it.hideonleafMacroDisableJumpBoost = hideonleafMacroDisableJumpBoost
 		it.hideonleafMacroLobbyHopping = hideonleafMacroLobbyHopping
 		it.hideonleafMacroVariationPercent = hideonleafMacroVariationPercent
 		it.hideonleafMacroLookSpeedPercent = hideonleafMacroLookSpeedPercent

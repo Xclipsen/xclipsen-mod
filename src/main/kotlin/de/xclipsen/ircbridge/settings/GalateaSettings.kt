@@ -26,6 +26,10 @@ internal object GalateaSettings {
 				{ it.hideonleafMacroStartProfileId }, { config, value -> config.hideonleafMacroStartProfileId = value },
 				{ it.hideonleafMacroStartLoadoutSlot }, { config, value -> config.hideonleafMacroStartLoadoutSlot = value },
 			)
+			toggle(
+				"Disable Jump Boost", { it.hideonleafMacroDisableJumpBoost }, { config, value -> config.hideonleafMacroDisableJumpBoost = value },
+				description = "With Jump Boost active, every start first switches off Jump Boost and Rabbit in /boostercookie (Toggle Potion Effects).",
+			)
 		}
 		group("Behaviour") {
 			intSlider(
