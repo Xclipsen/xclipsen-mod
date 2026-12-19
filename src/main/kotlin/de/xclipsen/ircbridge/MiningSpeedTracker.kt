@@ -24,8 +24,13 @@ object MiningSpeedTracker {
 	private class Sample(val atMs: Long, val speed: Double, val family: String?, val boosted: Boolean)
 
 	private val measured = ArrayDeque<Sample>()
+	private var lastClientTick = -1L
 
+	/** Mining Spread and the mining diagnostic both drive this; it runs once per client tick. */
 	fun onTick(client: Minecraft) {
+		val clientTick = HotbarSwapGuard.currentTick()
+		if (clientTick == lastClientTick) return
+		lastClientTick = clientTick
 		if (++tick % TAB_SCAN_INTERVAL_TICKS != 0L) return
 		val players = client.connection?.onlinePlayers ?: return
 		for (entry in players) {
@@ -87,6 +92,17 @@ object MiningSpeedTracker {
 	}
 
 	internal fun isBoosted(): Boolean = System.currentTimeMillis() < boostUntilMs
+
+	/** Which source [effectiveSpeed] takes right now: `measured`, `tab`, `menu` or `none`, plus `+boost` while boosted. */
+	fun speedSource(menuSpeed: Double?, family: String? = null): String {
+		val source = when {
+			measuredSpeed(family) != null -> "measured"
+			tabSpeed != null && isTabFresh() -> "tab"
+			menuSpeed != null -> "menu"
+			else -> "none"
+		}
+		return if (isBoosted()) "$source+boost" else source
+	}
 
 	/**
 	 * The measured speed when there are enough fresh breaks; otherwise the live tab value when fresh, else [menuSpeed],

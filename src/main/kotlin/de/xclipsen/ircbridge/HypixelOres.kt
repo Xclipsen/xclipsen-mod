@@ -59,6 +59,24 @@ object HypixelOres {
 		return null
 	}
 
+	/**
+	 * Hard Stone, which is no ore ([family] is null): stone on a mining island, and in the Crystal Hollows also the gray
+	 * wool and cyan terracotta that are Mithril in the Dwarven Mines.
+	 */
+	fun isHardStone(state: BlockState): Boolean {
+		if (family(state) != null) return false
+		val island = contextIsland ?: return false
+		val block = state.block
+		return block == Blocks.STONE || island == IslandType.CRYSTAL_HOLLOWS && (block == GRAY_WOOL || block == CYAN_TERRACOTTA)
+	}
+
+	/**
+	 * Block strength of Hard Stone where it is known: 50 in the Crystal Hollows (instamined above 3000 Mining Speed). Not
+	 * part of [strength], whose callers only learn from ores.
+	 */
+	fun hardStoneStrength(state: BlockState): Int? =
+		if (isHardStone(state) && contextIsland == IslandType.CRYSTAL_HOLLOWS) HARD_STONE_STRENGTH else null
+
 	fun isGemstone(family: String): Boolean = family.startsWith(GEMSTONE_PREFIX)
 
 	/** Families Mining Spread applies to: every ore family except gemstones, which use Gemstone Spread. */
@@ -146,6 +164,7 @@ object HypixelOres {
 	private const val MITHRIL = "mithril"
 	private const val INSTANT_FACTOR = 60
 	private const val SOFT_CAP_TICKS = 4
+	private const val HARD_STONE_STRENGTH = 50
 	private val BREAKING_POWER_LINE = Regex("""Breaking Power\s+(\d+)""")
 	private val GEMSTONE_BREAKING_POWER = mapOf(
 		"red" to 6, "orange" to 7, "purple" to 7, "lime" to 7, "light_blue" to 7, "white" to 7, "yellow" to 8,

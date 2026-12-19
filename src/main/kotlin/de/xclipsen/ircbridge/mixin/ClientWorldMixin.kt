@@ -2,14 +2,18 @@ package de.xclipsen.ircbridge.mixin
 
 import de.xclipsen.ircbridge.FireFreezeFeature
 import de.xclipsen.ircbridge.ForagingCleanupFeature
+import de.xclipsen.ircbridge.MiningDiagnostics
 import de.xclipsen.ircbridge.SilentDisconnectFeature
 import net.minecraft.client.multiplayer.ClientLevel
+import net.minecraft.core.BlockPos
 import net.minecraft.world.entity.Entity
 import net.minecraft.core.particles.ParticleOptions
 import net.minecraft.core.Holder
 import net.minecraft.network.chat.Component
 import net.minecraft.sounds.SoundSource
 import net.minecraft.sounds.SoundEvent
+import net.minecraft.world.level.block.state.BlockState
+import net.minecraft.world.phys.Vec3
 import org.spongepowered.asm.mixin.Mixin
 import org.spongepowered.asm.mixin.injection.At
 import org.spongepowered.asm.mixin.injection.Inject
@@ -24,6 +28,18 @@ abstract class ClientWorldMixin {
 	)
 	private fun onDisconnect(message: Component, ci: CallbackInfo) {
 		SilentDisconnectFeature.onDisconnectStarting()
+	}
+
+	/**
+	 * Mining diagnostic: after a block-changed ack the prediction handler sets each predicted block to the state the
+	 * server last sent; a difference means the server overrode the client's prediction (read-only).
+	 */
+	@Inject(
+		method = ["syncBlockState(Lnet/minecraft/core/BlockPos;Lnet/minecraft/world/level/block/state/BlockState;Lnet/minecraft/world/phys/Vec3;)V"],
+		at = [At("HEAD")],
+	)
+	private fun onSyncBlockState(pos: BlockPos, state: BlockState, playerPos: Vec3, ci: CallbackInfo) {
+		if (MiningDiagnostics.recording) MiningDiagnostics.onPredictionSettled((this as Any) as ClientLevel, pos, state)
 	}
 
 	@Inject(

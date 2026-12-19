@@ -508,6 +508,13 @@ object MiningSpreadFeature {
 	/** The current Mining Speed for [family] (see [MiningSpeedTracker]), or null while nothing is known yet. */
 	internal fun miningSpeed(family: String?): Double? = MiningSpeedTracker.effectiveSpeed(model.menuSpeed, family)
 
+	/** Where [miningSpeed] comes from ([MiningSpeedTracker.speedSource]). */
+	internal fun miningSpeedSource(family: String?): String = MiningSpeedTracker.speedSource(model.menuSpeed, family)
+
+	/** Whether the module runs on this island right now (it feeds the measured Mining Speed). */
+	internal val isActive: Boolean
+		get() = active
+
 	/**
 	 * The stats menu shows the base Mining Spread; bonuses that only apply to some blocks, such as Mole on Hard Stone, only
 	 * show in what was measured. Measured averages run a little low because some breaks have too few neighbours to take,
