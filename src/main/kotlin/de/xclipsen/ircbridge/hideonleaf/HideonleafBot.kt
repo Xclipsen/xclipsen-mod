@@ -16,6 +16,7 @@ import com.mojang.blaze3d.platform.InputConstants
 import de.xclipsen.ircbridge.HotbarSwapGuard
 import de.xclipsen.ircbridge.IslandType
 import de.xclipsen.ircbridge.LocationTracker
+import de.xclipsen.ircbridge.MacroLauncher
 import de.xclipsen.ircbridge.ShulkerTracerRenderer
 import de.xclipsen.ircbridge.XclipsenIrcBridgeClient
 import de.xclipsen.ircbridge.XclipsenKeys
@@ -361,9 +362,15 @@ object HideonleafBot {
 	/**
 	 * Spawn spots (see [HideonleafTargets.spotKey]) whose escape search from the shell found no teleport in this run (a
 	 * pit walled in, like [-596,112,-39]): the next visit walks off the shell right away ([fightFromHere]) instead of
-	 * searching again while the shulker shoots. Terrain does not change, so it is kept across lobbies.
+	 * searching again while the shulker shoots. Terrain does not change, so it is kept across lobbies. Never a spot in
+	 * [exitSpots].
 	 */
 	private val noEscapeSpots = HashSet<Long>()
+	/**
+	 * Spawn spots with an [HideonleafEscape.EXIT] clicked in this run: an escape exists there, so a failed or late exit
+	 * (the fight from the shell follows) does not make the next visit skip the search ([noEscapeSpots]).
+	 */
+	private val exitSpots = HashSet<Long>()
 	private var reengageShulkerId: UUID? = null
 	/** Shulker of the running fight (null once it is cleared): a beginFight for another one starts a new fight. */
 	private var fightTargetId: UUID? = null
@@ -604,7 +611,8 @@ object HideonleafBot {
 	fun onTick(client: Minecraft) {
 		failsafeAlert.tick(client)
 		while (toggleKey.consumeClick()) {
-			if (isRunning) stop("stopped by keybind", BotStopCause.USER) else start(client)
+			// Starts go through the Macro Launcher, which applies the module's profile and loadout first.
+			if (isRunning) stop("stopped by keybind", BotStopCause.USER) else MacroLauncher.startOrCancel(client, MacroLauncher.hideonleaf)
 		}
 		HideonleafEscapeWorker.tick(client, isRunning)
 		if (!isRunning) return
@@ -953,6 +961,10 @@ object HideonleafBot {
 		}
 	}
 
+	/** Why [start] refuses whatever loadout is worn: Jump Boost (a potion effect); checked before a start swaps loadouts. */
+	fun loadoutProofStartProblem(client: Minecraft): String? =
+		if (client.player?.hasEffect(MobEffects.JUMP_BOOST) == true) JUMP_BOOST_HINT else null
+
 	private fun currentStartMode(): HideonleafGalateaTravel.StartMode = HideonleafGalateaTravel.startMode(
 		LocationTracker.currentIsland, LocationTracker.isOnHypixelSkyBlock, isDevWorld(), HideonleafMacroOptions.autoWarpToGalatea,
 	)
@@ -1005,6 +1017,7 @@ object HideonleafBot {
 		lobbyRecoveries.clear()
 		fallLoops.clear()
 		noEscapeSpots.clear()
+		exitSpots.clear()
 		runStartMs = System.currentTimeMillis()
 		windingDown = false
 		resetLobbyState()
@@ -3414,7 +3427,7 @@ object HideonleafBot {
 				cells, feet.x, feet.y, feet.z, EtherwarpRays.STAND_EYE_HEIGHT, current.centerY, aotv.transmissionRange, player.yRot, player.xRot,
 			)
 			if (safe) {
-				holdCurrentLookAsEscape(player, feet, landing, "current look qualifies")
+				holdCurrentLookAsEscape(player, cells, current, feet, landing, "current look qualifies")
 			} else {
 				HideonleafDebug.throttled("escapeLookUnsafe", 5) {
 					"ESCAPE current look ${HideonleafDebug.rot(player.yRot, player.xRot)} qualifies but a ±2° neighbour would fall; not holding it"
@@ -3428,8 +3441,9 @@ object HideonleafBot {
 		// eye ray is blocked. The next correction can line it up again, or the feet settle on the floor. Corrections
 		// can keep coming while the client rests on the floor, so the wait is bounded like the inside-shell wait: after
 		// that the click goes from the server position (a failed escape is retried).
+		// Not for an exit out of a walled-in shell: the client sinks below the corridor there by design and never sees it.
 		if (feet.server && feetProblem == null && !ether && settled && landing != null && abs(feet.y - player.y) > ESCAPE_FEET_MOTION &&
-			predictTransmission(cells, player, player.yRot, player.xRot, aotv) == null
+			escapeAim?.band?.shellExit != true && predictTransmission(cells, player, player.yRot, player.xRot, aotv) == null
 		) {
 			escapeBlockedTicks++
 			if (escapeBlockedTicks <= ESCAPE_FEET_WAIT_TICKS) {
@@ -3746,12 +3760,25 @@ object HideonleafBot {
 		} else {
 			EtherwarpRays.NONE
 		}
+		val band = escapeAim?.band ?: HideonleafEscape.STRICT
+		// An exit's walk belongs to its own landing cell: found again when the click lands elsewhere than the aim.
+		val aimCell = escapeAim?.let { escapeLandingCell(it.landingX, it.landingY, it.landingZ) }
+		val walk = if (band.shellExit && aimCell != escapeLandingCell(landing[0], landing[1], landing[2])) {
+			HideonleafEscape.bandWalk(cells, landing, current.centerX, current.centerY, current.centerZ, band, escapeBlocked(current))
+		} else {
+			escapeAim?.walkPath
+		}
 		escapeClicked = HideonleafEscapeAim(
 			if (ether) HideonleafStepKind.ETHER else HideonleafStepKind.AOTV, Mth.wrapDegrees(player.yRot), player.xRot,
-			landing[0], landing[1], landing[2], target, escapeAim?.band ?: HideonleafEscape.STRICT, escapeAim?.walkPath,
+			landing[0], landing[1], landing[2], target, band, walk,
 		)
 		escapeClickedSpot = current.cell
 		escapeClickedSource = escapeAimSource
+		if (band.shellExit) {
+			val spot = HideonleafTargets.spotKey(current.cell)
+			exitSpots.add(spot)
+			noEscapeSpots.remove(spot)
+		}
 	}
 
 	/**
@@ -3771,14 +3798,18 @@ object HideonleafBot {
 			// The retry must not pick the failed search result again unchecked by a fresh search, nor its landing.
 			escapeSearchedAim = null
 			val landing = BlockPos.asLong(Mth.floor(clicked.landingX), Mth.floor(clicked.landingY + 1.0E-6), Mth.floor(clicked.landingZ))
-			val landings = failedEscapeLandings.getOrPut(spot) { ArrayDeque() }
-			landings.remove(landing)
-			landings.addLast(landing)
-			while (landings.size > MAX_FAILED_ESCAPE_LANDINGS) landings.removeFirst()
+			// An exit's corridor is the walled-in shell's only way out (for the exit and for the walk off the shell): a
+			// failed exit is retried there, not avoided; the retries are bounded and end in the fight from the shell.
+			val landings = if (clicked.band.shellExit) null else failedEscapeLandings.getOrPut(spot) { ArrayDeque() }
+			if (landings != null) {
+				landings.remove(landing)
+				landings.addLast(landing)
+				while (landings.size > MAX_FAILED_ESCAPE_LANDINGS) landings.removeFirst()
+			}
 			val result = HideonleafEscapeCache.fail(spot, clicked)
 			HideonleafDebug.log {
 				"ESCAPE cache ${result ?: "no entry to demote"} at ${HideonleafDebug.cell(spot)} (from $escapeClickedSource): $why; " +
-					"landing ${HideonleafDebug.cell(landing)} avoided at this spot (${landings.size} failed)"
+					"landing ${HideonleafDebug.cell(landing)} " + (if (landings != null) "avoided at this spot (${landings.size} failed)" else "kept (exit)")
 			}
 		}
 	}
@@ -3925,7 +3956,10 @@ object HideonleafBot {
 		var walk: LongArray? = null
 		if (distance < HideonleafEscape.MIN_LANDING_DISTANCE) {
 			val spot = HideonleafTargets.spotKey(current.cell)
-			if (noEscapeSpots.add(spot)) HideonleafDebug.log { "ESCAPE spot ${HideonleafDebug.cell(spot)} remembered: no escape teleport from its shell" }
+			// Only a search that ran every step (the exit, last, included) says so; a budget cut may not have reached it.
+			if (!escapeSearchBudgetHit && spot !in exitSpots && noEscapeSpots.add(spot)) {
+				HideonleafDebug.log { "ESCAPE spot ${HideonleafDebug.cell(spot)} remembered: no escape teleport from its shell" }
+			}
 			val level = Minecraft.getInstance().level
 			walk = level?.let {
 				HideonleafEscape.shellWalk(EtherwarpRays.levelCells(it), current.centerX, current.centerY, current.centerZ, escapeBlocked(current))
@@ -3976,16 +4010,32 @@ object HideonleafBot {
 		if (!ether && HideonleafEscape.landsAtFeet(landing, feet.x, feet.z)) return null
 		// The band of the chosen aim decides (a fallback aim is only clicked within its own, wider rules).
 		val band = escapeAim?.band ?: HideonleafEscape.STRICT
-		val ok = HideonleafEscape.qualifies(cells, landing, current.centerX, current.centerY, current.centerZ, band, escapeBlocked(current))
+		// An exit's check walks a BFS: the aim's own landing cell passed it in the search already, so not every tick.
+		val blocked = escapeBlocked(current)
+		val aimCell = escapeAim?.takeIf { band.shellExit }?.let { escapeLandingCell(it.landingX, it.landingY, it.landingZ) }
+		val distance = horizontalDistance(landing[0], landing[2], current)
+		val ok = (aimCell != null && aimCell == escapeLandingCell(landing[0], landing[1], landing[2]) &&
+			distance >= band.minDistance && distance <= band.maxDistance && aimCell !in blocked && BlockPos.offset(aimCell, 0, 1, 0) !in blocked) ||
+			HideonleafEscape.qualifies(cells, landing, current.centerX, current.centerY, current.centerZ, band, blocked)
 		return if (ok) landing else null
 	}
 
+	/** The feet cell of a predicted escape landing. */
+	private fun escapeLandingCell(x: Double, y: Double, z: Double): Long =
+		BlockPos.asLong(floor(x).toInt(), floor(y + 1.0E-6).toInt(), floor(z).toInt())
+
 	/** Makes the qualifying current look the escape aim, held by a precise rotation (it settles a tick or two later). */
-	private fun holdCurrentLookAsEscape(player: LocalPlayer, feet: EscapeFeet, landing: DoubleArray, why: String) {
+	private fun holdCurrentLookAsEscape(player: LocalPlayer, cells: WarpCells, current: Target, feet: EscapeFeet, landing: DoubleArray, why: String) {
 		val band = escapeAim?.band ?: HideonleafEscape.STRICT
 		val kind = escapeAim?.kind ?: HideonleafStepKind.AOTV
 		val target = if (kind == HideonleafStepKind.ETHER) escapeAim?.target ?: EtherwarpRays.NONE else EtherwarpRays.NONE
-		val aim = HideonleafEscapeAim(kind, player.yRot, player.xRot, landing[0], landing[1], landing[2], target, band)
+		// An exit's walk from the landing actually held is its only way on; it is found again for that landing.
+		val walk = if (band.shellExit) {
+			HideonleafEscape.bandWalk(cells, landing, current.centerX, current.centerY, current.centerZ, band, escapeBlocked(current))
+		} else {
+			null
+		}
+		val aim = HideonleafEscapeAim(kind, player.yRot, player.xRot, landing[0], landing[1], landing[2], target, band, walk)
 		escapeAim = aim
 		escapeAimSource = "look"
 		aimYaw = aim.yaw
@@ -4036,6 +4086,20 @@ object HideonleafBot {
 		}
 	}
 
+	/**
+	 * Distance from the shulker from which the clicked escape counts as landed: the band's own nearest landing for an
+	 * [HideonleafEscape.EXIT] (the corridor beside the shell), else [ESCAPE_MIN_LANDED_DISTANCE].
+	 */
+	private fun escapeLandedDistance(): Double =
+		if (escapeClicked?.band?.shellExit == true) HideonleafEscape.EXIT_MIN_DISTANCE else ESCAPE_MIN_LANDED_DISTANCE
+
+	/** An exit counts as landed only in its predicted column (a push off the shell is no teleport); other bands always. */
+	private fun inClickedLandingColumn(player: LocalPlayer): Boolean {
+		val clicked = escapeClicked ?: return true
+		if (!clicked.band.shellExit) return true
+		return Mth.floor(player.x) == Mth.floor(clicked.landingX) && Mth.floor(player.z) == Mth.floor(clicked.landingZ)
+	}
+
 	private fun tickEscapeWait(player: LocalPlayer) {
 		if (aotvClickDropped()) {
 			// No teleport is coming: back to the escape with its aim kept, without a retry or a failed outcome for the escape
@@ -4059,7 +4123,8 @@ object HideonleafBot {
 		if (moved) {
 			HideonleafInput.sneak = false
 			val horizontal = horizontalDistance(player.x, player.z, current)
-			if (horizontal >= ESCAPE_MIN_LANDED_DISTANCE) {
+			val landedDistance = escapeLandedDistance()
+			if (horizontal >= landedDistance && inClickedLandingColumn(player)) {
 				HideonleafDebug.log {
 					"ESCAPE landed ${HideonleafDebug.xyz(player.x, player.y, player.z)} +${HideonleafDebug.tick - clickTick}t after click, " +
 						"${HideonleafDebug.d2(horizontal)} from the shulker (3D ${HideonleafDebug.d2(distanceTo(player, current.centerX, current.centerY, current.centerZ))}), " +
@@ -4073,8 +4138,13 @@ object HideonleafBot {
 			if (escapeNearTick < 0) {
 				escapeNearTick = HideonleafDebug.tick
 				HideonleafDebug.log {
-					"ESCAPE failed landing ${HideonleafDebug.xyz(player.x, player.y, player.z)} only ${HideonleafDebug.d2(horizontal)} from the shulker " +
-						"(< ${HideonleafDebug.d2(ESCAPE_MIN_LANDED_DISTANCE)}) +${HideonleafDebug.tick - clickTick}t after click; waiting ${ESCAPE_NEAR_GRACE_TICKS}t for a real teleport"
+					val where = if (horizontal < landedDistance) {
+						"only ${HideonleafDebug.d2(horizontal)} from the shulker (< ${HideonleafDebug.d2(landedDistance)})"
+					} else {
+						"${HideonleafDebug.d2(horizontal)} from the shulker but outside the exit's landing column"
+					}
+					"ESCAPE failed landing ${HideonleafDebug.xyz(player.x, player.y, player.z)} $where " +
+						"+${HideonleafDebug.tick - clickTick}t after click; waiting ${ESCAPE_NEAR_GRACE_TICKS}t for a real teleport"
 				}
 			}
 			recordClickPosition(player)
@@ -4157,8 +4227,11 @@ object HideonleafBot {
 				"onGround=$standing water=$wet +${stateTicks}t, ${HideonleafDebug.d2(horizontalDistance(player.x, player.z, current))} from the shulker"
 		}
 		if (problem == null) {
+			// The walk of the click actually made (the same as the aim's, except for an exit that landed in another cell).
+			val clicked = escapeClicked
+			val walk = if (clicked != null) clicked.walkPath else escapeAim?.walkPath
 			rememberEscapeOutcome(true, "landed as predicted")
-			beginFight(player, "escape landed", escapeAim?.walkPath)
+			beginFight(player, "escape landed", walk)
 			return
 		}
 		recoverEscape(player, current, problem)

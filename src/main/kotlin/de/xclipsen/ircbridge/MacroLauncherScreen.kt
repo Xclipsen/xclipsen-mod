@@ -5,8 +5,9 @@ import net.minecraft.world.item.ItemStack
 
 /**
  * The Macro Launcher on the Nebula sub-screen base, as a list-only screen: one row per [MacroLauncher.macros] entry
- * with its state. A click or Enter starts a ready macro (it starts once the launcher has closed) or stops the running
- * one, and closes the launcher; a macro that cannot start is dimmed, names the reason and takes no input. Right-click
+ * with its state. A click or Enter starts a ready macro (it starts once the launcher has closed, after its profile and
+ * loadout), stops the running one or cancels a start that waits for its loadout, and closes the launcher; a macro that
+ * cannot start is dimmed, names the reason and takes no input. Right-click
  * opens the macro's module in the ClickGUI. Like any open screen, the launcher stops the Hideonleaf Macro except on its
  * trip to Galatea (`BotScreenPolicy`), so the bot shows as running here only during that trip. The launcher is opened by a key in game, so Back, Close and
  * Escape return to the game ([parent], usually null) instead of the ClickGUI. The screen itself sends nothing; only the
@@ -63,6 +64,10 @@ class MacroLauncherScreen(
 				MacroLauncher.requestStart(macro)
 				onClose()
 			}
+			MacroRowState.Starting -> {
+				MacroLauncher.cancel(macro)
+				onClose()
+			}
 			// A dimmed row is disabled: its subtitle already names the reason.
 			is MacroRowState.Blocked -> Unit
 		}
@@ -74,7 +79,14 @@ class MacroLauncherScreen(
 		openContextMenu(
 			mouseX, mouseY,
 			listOf(
-				XclipsenContextMenu.Action(if (state == MacroRowState.Running) "Stop" else "Start", enabled = state !is MacroRowState.Blocked) {
+				XclipsenContextMenu.Action(
+					when (state) {
+						MacroRowState.Running -> "Stop"
+						MacroRowState.Starting -> "Cancel start"
+						else -> "Start"
+					},
+					enabled = state !is MacroRowState.Blocked,
+				) {
 					onListActivate(item)
 				},
 				XclipsenContextMenu.Action("Open ${macro.section.label} settings") {
@@ -88,9 +100,11 @@ class MacroLauncherScreen(
 	private fun refreshRows() {
 		var changed = false
 		var running: LauncherMacro? = null
+		var starting: LauncherMacro? = null
 		for (row in rows) {
 			val state = MacroLauncher.state(row.macro)
 			if (state == MacroRowState.Running) running = row.macro
+			if (state == MacroRowState.Starting) starting = row.macro
 			if (state == row.shown) continue
 			row.shown = state
 			changed = true
@@ -98,14 +112,20 @@ class MacroLauncherScreen(
 			item.subtitle = when (state) {
 				MacroRowState.Running -> "Running, click to stop"
 				MacroRowState.Ready -> "Ready, click to start"
+				MacroRowState.Starting -> "Equipping loadout, click to cancel"
 				is MacroRowState.Blocked -> state.reason
 			}
-			item.marker = if (state == MacroRowState.Running) "Running" else ""
+			item.marker = when (state) {
+				MacroRowState.Running -> "Running"
+				MacroRowState.Starting -> "Starting"
+				else -> ""
+			}
 			item.dimmed = state is MacroRowState.Blocked
 		}
 		if (changed) {
 			list.invalidateText()
-			setIdleStatus(running?.let { "${it.label} is running." } ?: "Nothing is running.", error = false)
+			val status = running?.let { "${it.label} is running." } ?: starting?.let { "${it.label} is starting." } ?: "Nothing is running."
+			setIdleStatus(status, error = false)
 		}
 	}
 }

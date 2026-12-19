@@ -4,6 +4,7 @@ import com.mojang.blaze3d.platform.InputConstants
 import de.xclipsen.ircbridge.BridgeConfig
 import de.xclipsen.ircbridge.IslandType
 import de.xclipsen.ircbridge.LocationTracker
+import de.xclipsen.ircbridge.MacroLauncher
 import de.xclipsen.ircbridge.MacroLauncherScreen
 import de.xclipsen.ircbridge.XclipsenIrcBridgeClient
 import net.minecraft.client.Minecraft
@@ -12,8 +13,9 @@ import net.minecraft.client.gui.screens.Screen
 /**
  * The Macro Launcher (`MacroLauncherScreen`), a list-only sub-screen. In the world it pretends to be on the Private
  * Island (the dev location override): Auto Experiments is ready, the Hideonleaf Macro is blocked (Auto Warp off), and
- * Enter on the blocked row does nothing. Off SkyBlock both rows are blocked. Nothing starts: a ready row is never
- * activated, and the override and the config are restored at the end.
+ * Enter on the blocked row does nothing; then Auto Experiments is shown waiting for its loadout (the launcher's state
+ * set directly, nothing is sent). Off SkyBlock both rows are blocked. Nothing starts: a ready row is never activated,
+ * and the override, the launcher state and the config are restored at the end.
  */
 object MacroLauncherScreenshots : ScreenshotProvider {
 	private const val SETTLE_TICKS = 3
@@ -21,7 +23,7 @@ object MacroLauncherScreenshots : ScreenshotProvider {
 	override fun registerScreenshots(screens: ScreenshotScreens) {
 		screens.register(
 			name = "macro-launcher",
-			description = "Macro Launcher on the Private Island (dev override): one ready and one blocked macro, then the blocked one selected and Enter ignored",
+			description = "Macro Launcher on the Private Island (dev override): one ready and one blocked macro, then the blocked one selected and Enter ignored, then Auto Experiments starting",
 			needsWorld = true,
 			script = { blockedTour() },
 		) { client -> open(client, privateIsland = true) }
@@ -61,6 +63,10 @@ object MacroLauncherScreenshots : ScreenshotProvider {
 		waitTicks(SETTLE_TICKS)
 		if (onClient { it.gui.screen() } !is MacroLauncherScreen) throw AssertionError("Enter on a blocked macro closed the launcher")
 		parkAndCapture("blocked-selected")
+		// The state a start waiting for its loadout shows; the launcher refreshes its rows on the next tick.
+		onClient { Reflect.set(MacroLauncher, "preparing", Reflect.get(MacroLauncher, "experiments")) }
+		waitTicks(SETTLE_TICKS)
+		parkAndCapture("starting")
 	}
 
 	/** Runs [block], then drops the location override and puts the saved config back for the targets after this one. */
@@ -69,6 +75,7 @@ object MacroLauncherScreenshots : ScreenshotProvider {
 			block()
 		} finally {
 			onClient {
+				Reflect.set(MacroLauncher, "preparing", null)
 				// Clearing the override keeps its location until the next refresh, so reset the tracker too.
 				LocationTracker.applyDevOverride(null)
 				LocationTracker.reset()

@@ -69,7 +69,7 @@ class SettingsModelTest {
 	@Test
 	fun `dropdowns cycle with wrap-around and return the new value`() {
 		var stored = 2
-		val setting = DropdownSetting("Mode", listOf(0, 1, 2), Int::toString, { stored }, { _, value -> stored = value })
+		val setting = DropdownSetting("Mode", { listOf(0, 1, 2) }, Int::toString, { stored }, { _, value -> stored = value })
 		assertEquals(0, setting.cycle(BridgeConfig(), 1))
 		assertEquals(0, stored)
 		assertEquals(2, setting.cycle(BridgeConfig(), -1))

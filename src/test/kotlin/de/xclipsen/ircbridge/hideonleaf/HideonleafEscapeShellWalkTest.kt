@@ -8,6 +8,7 @@ import de.xclipsen.ircbridge.automation.WarpCells
 import it.unimi.dsi.fastutil.longs.LongOpenHashSet
 import net.minecraft.core.BlockPos
 import kotlin.math.abs
+import kotlin.math.floor
 import kotlin.math.hypot
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -91,7 +92,60 @@ class HideonleafEscapeShellWalkTest {
 		assertNull(HideonleafEscape.shellWalk(world(setOf(-1 to 0)), SHULKER_X, SHULKER_Y, SHULKER_Z, blocked))
 	}
 
+	/** The search as the bot runs it on the open shell: from the server's position on the closed shell top. */
+	private fun findFromTop(open: Set<Pair<Int, Int>>, aotvRange: Double = AOTV_RANGE) = HideonleafEscape.find(
+		world(open), SHULKER_X, 101.0, SHULKER_Z, EtherwarpRays.STAND_EYE_HEIGHT, SHULKER_X, SHULKER_Y, SHULKER_Z,
+		aotvRange, ETHER_RANGE, blocked, budget = HideonleafEscapeBudget(UNLIMITED_NANOS, UNLIMITED_NANOS, UNLIMITED_NANOS),
+	)
+
+	@Test
+	fun `a transmission against the wall gets out of the shaft and the walk goes on to the stand`() {
+		val aim = assertNotNull(findFromTop(corridor).aim, "no escape out of the shaft")
+		assertEquals(HideonleafEscape.EXIT, aim.band)
+		assertEquals(HideonleafStepKind.AOTV, aim.kind)
+		// Into the corridor cell beside the shell, level with the shell top: out of the shell's column.
+		assertEquals(-1, floor(aim.landingX).toInt())
+		assertEquals(0, floor(aim.landingZ).toInt())
+		assertEquals(101.0, aim.landingY, 1.0E-6)
+		val distance = hypot(aim.landingX - SHULKER_X, aim.landingZ - SHULKER_Z)
+		assertTrue(distance >= HideonleafEscape.EXIT_MIN_DISTANCE && distance < HideonleafEscape.MIN_LANDING_DISTANCE, "d=$distance")
+		// From there on to the same stand the walk off the shell picks.
+		val walk = assertNotNull(aim.walkPath)
+		assertEquals(BlockPos.asLong(-2, 101, -2), walk.last())
+		var px = -1
+		var pz = 0
+		for (cell in walk) {
+			assertTrue(abs(BlockPos.getX(cell) - px) <= 1 && abs(BlockPos.getZ(cell) - pz) <= 1, "jump to $cell")
+			px = BlockPos.getX(cell)
+			pz = BlockPos.getZ(cell)
+		}
+		// The look stays a transmission along the corridor, not up the shaft.
+		assertTrue(abs(aim.pitch) <= 20.0f, "pitch ${aim.pitch}")
+	}
+
+	@Test
+	fun `without a stand to walk on to the exit does not count either`() {
+		// Another range: find keeps its grid per spot for a few seconds, and the corridor test searched from here too.
+		assertNull(findFromTop(setOf(-1 to 0), aotvRange = 10.0).aim)
+	}
+
+	@Test
+	fun `the exit band needs a neighbouring column and a walk`() {
+		val cells = world(corridor)
+		val beside = doubleArrayOf(-0.5, 101.0, 0.5)
+		assertTrue(HideonleafEscape.qualifies(cells, beside, SHULKER_X, SHULKER_Y, SHULKER_Z, HideonleafEscape.EXIT, blocked))
+		// Every other band rejects the cell beside the shell (closer than 1.5).
+		for (band in HideonleafEscape.BANDS.filter { it !== HideonleafEscape.EXIT }) {
+			assertTrue(!HideonleafEscape.qualifies(cells, beside, SHULKER_X, SHULKER_Y, SHULKER_Z, band, blocked), band.name)
+		}
+		// The shell's own column never.
+		assertTrue(!HideonleafEscape.qualifies(cells, doubleArrayOf(0.5, 101.0, 0.5), SHULKER_X, SHULKER_Y, SHULKER_Z, HideonleafEscape.EXIT, blocked))
+	}
+
 	private companion object {
+		const val AOTV_RANGE = 12.0
+		const val ETHER_RANGE = 61.0
+		const val UNLIMITED_NANOS = 60_000_000_000L
 		const val SHULKER_X = 0.5
 		const val SHULKER_Y = 100.5
 		const val SHULKER_Z = 0.5
