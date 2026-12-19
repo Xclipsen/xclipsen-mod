@@ -118,8 +118,37 @@ internal object MiningSearchCore {
 		return result
 	}
 
+	/**
+	 * The blocks connected to [start] through face and edge neighbours (18-connectivity) for which [member] holds, [start]
+	 * itself included whether or not [member] holds for it; at most [limit] blocks, nearest steps first.
+	 */
+	fun connected(start: BlockPos, limit: Int, member: (BlockPos) -> Boolean): Set<BlockPos> {
+		val found = LinkedHashSet<BlockPos>()
+		found += start
+		val queue = ArrayDeque<BlockPos>()
+		queue += start
+		while (queue.isNotEmpty() && found.size < limit) {
+			val pos = queue.removeFirst()
+			for ((dx, dy, dz) in NEIGHBOURS_18) {
+				val next = pos.offset(dx, dy, dz)
+				if (next in found || !member(next)) continue
+				found += next
+				queue += next
+				if (found.size >= limit) break
+			}
+		}
+		return found
+	}
+
 	/** The six face offsets of a block. */
 	val FACES = listOf(Triple(1, 0, 0), Triple(-1, 0, 0), Triple(0, 1, 0), Triple(0, -1, 0), Triple(0, 0, 1), Triple(0, 0, -1))
+	/** Face and edge neighbour offsets: the blocks a vein continues to. */
+	val NEIGHBOURS_18: List<Triple<Int, Int, Int>> = buildList {
+		for (dx in -1..1) for (dy in -1..1) for (dz in -1..1) {
+			val sum = abs(dx) + abs(dy) + abs(dz)
+			if (sum in 1..2) add(Triple(dx, dy, dz))
+		}
+	}
 	/** The spread never takes blocks more than this far above or below the mined block. */
 	const val MAX_SPREAD_DY = 1
 	/** A spread block counts as taken (turned into bedrock) for a follow-up from this chance on. */

@@ -16,6 +16,10 @@ object AutoMinerOptions {
 	@Volatile
 	var moduleEnabled = false
 
+	/** The Preset ([PRESETS]): Custom uses the manual settings below, Mineshaft and Commissions override them. */
+	@Volatile
+	var preset = PRESET_CUSTOM
+
 	/** BEST (Next Block Advisor goal: powder or commissions) or FASTEST (blocks per minute). */
 	@Volatile
 	var fastest = false
@@ -90,6 +94,11 @@ object AutoMinerOptions {
 	const val MODE_FASTEST = "fastest"
 	val MODES = listOf(MODE_BEST, MODE_FASTEST)
 
+	const val PRESET_CUSTOM = "custom"
+	const val PRESET_MINESHAFT = "mineshaft"
+	const val PRESET_COMMISSIONS = "commissions"
+	val PRESETS = listOf(PRESET_CUSTOM, PRESET_MINESHAFT, PRESET_COMMISSIONS)
+
 	const val DEFAULT_VARIATION_PERCENT = 30
 	const val MAX_VARIATION_PERCENT = 100
 	const val MIN_LOOK_SPEED_PERCENT = 50
@@ -110,6 +119,7 @@ object AutoMinerOptions {
 
 	fun apply(config: BridgeConfig) {
 		moduleEnabled = config.autoMinerModuleEnabled
+		preset = normalizePreset(config.autoMinerPreset)
 		fastest = normalizeMode(config.autoMinerMode) == MODE_FASTEST
 		families = AutoMinerTargets.families(AutoMinerTargets.normalize(config.autoMinerTargets))
 		blockIds = parseBlockIds(config.autoMinerBlockIds).toSet()
@@ -141,6 +151,7 @@ object AutoMinerOptions {
 
 	/** Brings the Auto Miner's stored settings into range (config load and the ClickGUI's save). */
 	fun normalize(value: BridgeConfig) {
+		value.autoMinerPreset = normalizePreset(value.autoMinerPreset)
 		value.autoMinerMode = normalizeMode(value.autoMinerMode)
 		value.autoMinerGourmandMode = normalizeMode(value.autoMinerGourmandMode)
 		value.autoMinerTargets = AutoMinerTargets.normalize(value.autoMinerTargets)
@@ -171,6 +182,25 @@ object AutoMinerOptions {
 	fun normalizeMode(value: String?): String = value?.trim()?.lowercase(Locale.ROOT)?.takeIf { it in MODES } ?: MODE_BEST
 
 	fun modeLabel(mode: String): String = if (mode == MODE_FASTEST) "Fastest" else "Best"
+
+	/** One of [PRESETS] (any case); anything else is Custom, so existing configs keep their manual settings. */
+	fun normalizePreset(value: String?): String = value?.trim()?.lowercase(Locale.ROOT)?.takeIf { it in PRESETS } ?: PRESET_CUSTOM
+
+	fun presetLabel(preset: String): String = when (preset) {
+		PRESET_MINESHAFT -> "Mineshaft"
+		PRESET_COMMISSIONS -> "Commissions"
+		else -> "Custom"
+	}
+
+	/** The settings [AutoMinerPlan] resolves a plan from. */
+	internal fun planSettings(): AutoMinerPlan.Settings = AutoMinerPlan.Settings(
+		preset = preset, fastest = fastest, families = families, blockIds = blockIds, useAbility = useAbility,
+		mineshaftHunting = mineshaftHunting, wishedShaft = wishedShaft, gourmandFastest = gourmandFastest,
+	)
+
+	/** Mineshaft hunting is chosen: the Mineshaft preset, or Mineshaft Hunting under Custom. */
+	val huntsMineshafts: Boolean
+		get() = preset == PRESET_MINESHAFT || (preset == PRESET_CUSTOM && mineshaftHunting)
 
 	/** The wished shaft types ("" = none first): the ore types, then the gemstones, as `AutoMinerScoring` knows them. */
 	val SHAFT_CHOICES: List<String> = listOf("") + de.xclipsen.ircbridge.AutoMinerScoring.SHAFT_ORES.sorted() +

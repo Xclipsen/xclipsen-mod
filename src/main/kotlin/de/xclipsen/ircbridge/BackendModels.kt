@@ -349,10 +349,12 @@ class BridgeConfig {
 	@JvmField var mineshaftAutoWarpCorpseRule: String = ""
 	@JvmField var mineshaftAutoWarpDelayMs: Long = 3500L
 	@JvmField var mineshaftAutoWarpWindowMs: Long = 55000L
-	/** Auto Miner (Mining): the stationary miner macro; the bot reads them through AutoMinerOptions. Shared, not account-scoped. */
+	/** Auto Miner (Mining): the miner macro; the bot reads them through AutoMinerOptions. Shared, not account-scoped. */
 	@JvmField var autoMinerModuleEnabled: Boolean = false
 	@JvmField var autoMinerStartProfileId: String = ""
 	@JvmField var autoMinerStartLoadoutSlot: Int = 0
+	/** custom, mineshaft or commissions (AutoMinerOptions.PRESETS); the presets override Mode, Targets and the ability. */
+	@JvmField var autoMinerPreset: String = AutoMinerOptions.PRESET_CUSTOM
 	@JvmField var autoMinerMode: String = AutoMinerOptions.MODE_BEST
 	@JvmField var autoMinerTargets: MutableList<String> = AutoMinerTargets.DEFAULT_KEYS.toMutableList()
 	@JvmField var autoMinerBlockIds: String = ""
@@ -693,6 +695,7 @@ class BridgeConfig {
 		it.autoMinerModuleEnabled = autoMinerModuleEnabled
 		it.autoMinerStartProfileId = autoMinerStartProfileId
 		it.autoMinerStartLoadoutSlot = autoMinerStartLoadoutSlot
+		it.autoMinerPreset = autoMinerPreset
 		it.autoMinerMode = autoMinerMode
 		it.autoMinerTargets = autoMinerTargets.toMutableList()
 		it.autoMinerBlockIds = autoMinerBlockIds

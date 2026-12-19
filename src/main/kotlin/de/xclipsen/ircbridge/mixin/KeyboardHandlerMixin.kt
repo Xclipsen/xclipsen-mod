@@ -4,6 +4,7 @@ import com.mojang.blaze3d.platform.InputConstants
 import de.xclipsen.ircbridge.AmethystInputFix
 import de.xclipsen.ircbridge.MousematFarmingKeybinds
 import de.xclipsen.ircbridge.ProfilesFeature
+import de.xclipsen.ircbridge.automation.safety.BotOwnInput
 import net.minecraft.client.Minecraft
 import net.minecraft.client.KeyboardHandler
 import net.minecraft.client.input.CharacterEvent
@@ -28,6 +29,7 @@ abstract class KeyboardHandlerMixin {
 		}
 		// Every press, repeat and release is seen here, also while a screen is open, so held farming keys survive menus.
 		MousematFarmingKeybinds.onKeyEvent(input, action)
+		BotOwnInput.onKey(input, action)
 	}
 
 	@Inject(method = ["charTyped(JLnet/minecraft/client/input/CharacterEvent;)V"], at = [At("HEAD")], cancellable = true)

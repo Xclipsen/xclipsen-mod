@@ -2,11 +2,12 @@ package de.xclipsen.ircbridge
 
 import de.xclipsen.ircbridge.automation.NearBestChoice
 import java.util.Random
+import kotlin.math.sqrt
 
 /**
  * Pure scoring for the Auto Miner's target choice ([AutoMinerTargeting]): the FASTEST and MINESHAFT goals (BEST is the
- * Next Block Advisor's [NextBlockValue]), the varied pick among near-best blocks, and the box sums behind the Pickobulus
- * aim. No world or client state, so it is unit-tested.
+ * Next Block Advisor's [NextBlockValue]), the bot's turn time and human-like order, the varied pick among near-best
+ * blocks, and the box sums behind the Pickobulus aim. No world or client state, so it is unit-tested.
  */
 internal object AutoMinerScoring {
 	/**
@@ -70,6 +71,33 @@ internal object AutoMinerScoring {
 		return NearBestChoice.pickNearBest(costs, variation, random, scale)
 	}
 
+	/**
+	 * Ticks the Auto Miner's camera needs to turn [radians] to a new block and start its dig: its rotation is a quick
+	 * flick, so every degree costs a little and none is free (fit on 399 turns of an in-game trace, December 2026: about
+	 * 2 ticks at 20°, 4 at 70°, 7 at 150°, the fixed part already in the break overhead).
+	 */
+	fun botTurnTicks(radians: Double): Double = BOT_TURN_TICKS_PER_RADIAN * radians.coerceAtLeast(0.0)
+
+	/**
+	 * Extra ticks the Auto Miner's human-like order puts on the next block at offset ([dx], [dy], [dz]) from the last one,
+	 * so it works along a vein like a player instead of hopping between the best-valued blocks: each block of distance
+	 * beyond a face or edge neighbour costs [STEP_TICKS_PER_BLOCK]; leaving the vein (no face/edge path of the same ore
+	 * or already mined blocks, [inVein]) costs [VEIN_JUMP_TICKS], so the vein is finished before the nearest next one;
+	 * within the vein, turning away from the last step ([sweepX], [sweepY], [sweepZ], zero when unknown) costs up to
+	 * [SWEEP_TICKS] for a reversal, so it keeps a direction (row by row) instead of zig-zagging.
+	 */
+	fun stepTicks(dx: Int, dy: Int, dz: Int, inVein: Boolean, sweepX: Int, sweepY: Int, sweepZ: Int): Double {
+		val distance = sqrt((dx * dx + dy * dy + dz * dz).toDouble())
+		var ticks = STEP_TICKS_PER_BLOCK * (distance - NEIGHBOUR_DISTANCE).coerceAtLeast(0.0)
+		if (!inVein) return ticks + VEIN_JUMP_TICKS
+		val sweep = sqrt((sweepX * sweepX + sweepY * sweepY + sweepZ * sweepZ).toDouble())
+		if (sweep > 0.0 && distance > 0.0) {
+			val cos = (dx * sweepX + dy * sweepY + dz * sweepZ) / (distance * sweep)
+			ticks += SWEEP_TICKS * (1.0 - cos) / 2.0
+		}
+		return ticks
+	}
+
 	/** How far below the best score a varied pick may still reach, for the search's pruning. */
 	fun margin(variation: Double, scale: Double): Double = NearBestChoice.maxGap(variation, scale)
 
@@ -103,6 +131,17 @@ internal object AutoMinerScoring {
 		return at(bx, by, bz) - at(ax, by, bz) - at(bx, ay, bz) - at(bx, by, az) +
 			at(ax, ay, bz) + at(ax, by, az) + at(bx, ay, az) - at(ax, ay, az)
 	}
+
+	/** The Auto Miner's turn time per radian ([botTurnTicks]). */
+	const val BOT_TURN_TICKS_PER_RADIAN = 1.9
+	/** The human-like order's cost per block of distance beyond a face or edge neighbour ([stepTicks]). */
+	const val STEP_TICKS_PER_BLOCK = 1.5
+	/** Distance of an edge neighbour: steps up to it cost nothing. */
+	private const val NEIGHBOUR_DISTANCE = 1.415
+	/** Leaving the vein for another one ([stepTicks]). */
+	const val VEIN_JUMP_TICKS = 4.0
+	/** Reversing the last step within a vein ([stepTicks]); a right angle costs half. */
+	const val SWEEP_TICKS = 2.0
 
 	/** The family the Auto Miner gives a targeted Hard Stone block (it breaks alone and never rolls a portal). */
 	const val HARD_STONE = "hard_stone"

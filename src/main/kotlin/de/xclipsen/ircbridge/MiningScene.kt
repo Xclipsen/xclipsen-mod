@@ -39,6 +39,8 @@ internal class MiningScene(
 	private val familyOf: (BlockState) -> String?,
 	private val isTargetFamily: ((BlockState, String) -> Boolean)? = null,
 	private val visibilityBudget: Int = MAX_VISIBILITY_CHECKS,
+	/** Ticks a turn of the given radians costs; by default the fit below (a player's turns, the first ~30° free). */
+	private val turnTicks: (Double) -> Double = { playerTurnTicks(it) },
 ) {
 	/** A block in reach that can be mined, with what breaking it yields in the plain world. */
 	class Candidate(
@@ -67,6 +69,8 @@ internal class MiningScene(
 	val look: Vec3 = player.lookAngle
 	val reach: Double = player.blockInteractionRange()
 	private val playerY = player.y
+
+	private val sight = BlockSight(level, player, eye, reach)
 
 	init {
 		snapshot.fill(origin, level::getBlockState)
@@ -157,17 +161,131 @@ internal class MiningScene(
 
 	/** Ticks one break takes, from mining to the next hit, fitted on the recorded gaps between breaks. */
 	fun timeTicks(ticks: Int, distance: Double, turn: Double, visible: Double): Double =
-		ticks + BREAK_OVERHEAD_TICKS + DISTANCE_TICKS_PER_BLOCK * distance +
-			TURN_TICKS_PER_RADIAN * max(0.0, turn - FREE_TURN_RADIANS) + HIDDEN_TICKS * (1.0 - visible)
+		ticks + BREAK_OVERHEAD_TICKS + DISTANCE_TICKS_PER_BLOCK * distance + turnTicks(turn) + HIDDEN_TICKS * (1.0 - visible)
 
 	/**
-	 * Share of the block that can be hit: open faces turned towards the eye, five rays each, weighted by facing. Null once
-	 * the ray budget of this update is spent, so searches stop instead of treating blocks as hidden.
+	 * Share of the block that can be hit ([BlockSight.visibleArea]). Null once the ray budget of this update is spent, so
+	 * searches stop instead of treating blocks as hidden.
 	 */
 	fun visibility(pos: BlockPos): Double? {
 		visibilityCache[pos]?.let { return it }
 		if (visibilityChecks >= visibilityBudget) return null
 		visibilityChecks++
+		return sight.visibleArea(pos).also { visibilityCache[pos] = it }
+	}
+
+	/** A random visible point on an open face of [pos] to aim at ([BlockSight.aimPoint]), outside the visibility budget. */
+	fun aimPoint(pos: BlockPos, random: Random): Vec3? = sight.aimPoint(pos, random)
+
+	/** The families of every target block in reach (an open face, enough Breaking Power), without visibility rays. */
+	fun targetFamiliesInReach(): Set<String> {
+		val found = HashSet<String>()
+		for (dx in -REACH_RADIUS..REACH_RADIUS) for (dy in -REACH_RADIUS..REACH_RADIUS) for (dz in -REACH_RADIUS..REACH_RADIUS) {
+			val pos = origin.offset(dx, dy, dz)
+			if (isTarget(pos, plain)) plain.state(pos)?.let(::family)?.let(found::add)
+		}
+		return found
+	}
+
+	/** Every block in reach that can be mined, with its outcome and pruning bound under [value]. */
+	fun collect(value: MiningValueModel): List<Candidate> {
+		val found = ArrayList<Candidate>()
+		for (dx in -REACH_RADIUS..REACH_RADIUS) for (dy in -REACH_RADIUS..REACH_RADIUS) for (dz in -REACH_RADIUS..REACH_RADIUS) {
+			val pos = origin.offset(dx, dy, dz)
+			if (!isTarget(pos, plain)) continue
+			val state = plain.state(pos)!!
+			val family = family(state)!!
+			val extra = expectedExtra(family)
+			val rings = if (extra > 0.0) eligibleRings(pos, plain, stopAfter = Int.MAX_VALUE) else emptyList()
+			// Bedrock from an earlier break can push the spread out to better blocks further away, so the bound assumes
+			// every expected extra block is the best eligible one.
+			val bestMember = rings.maxOfOrNull { ring -> ring.maxOf { member -> plain.state(member)?.let { blockValue(value, it, family, direct = false) } ?: 0.0 } } ?: 0.0
+			val bound = blockValue(value, state, family, direct = true) + extra * bestMember + value.extraValue(family, 1.0 + extra)
+			found += Candidate(pos, state, family, outcome(pos, plain, value, rings), ticks(state), direction(pos), Vec3.atCenterOf(pos).distanceTo(eye), bound)
+		}
+		return found
+	}
+
+	/**
+	 * [candidates] by the highest score they could reach aimed from [from] (fully visible), best first; [extraTicks] adds
+	 * a fixed time per candidate (the Auto Miner's human-like order).
+	 */
+	fun ranked(
+		candidates: List<Candidate>,
+		from: Vec3,
+		value: MiningValueModel,
+		extraTicks: (Candidate) -> Double = NO_EXTRA,
+		bound: (Candidate) -> Double,
+	): List<Pair<Candidate, Double>> =
+		candidates
+			.map { it to value.score(bound(it), timeTicks(it.ticks, it.distance, angle(from, it.direction), 1.0) + extraTicks(it)) }
+			.sortedByDescending { it.second }
+
+	/**
+	 * Scores [candidates] in [view] aimed from [from] ([MiningSearchCore.scan]). In the plain world the outcomes are
+	 * exact; with simulated bedrock they are worked out again (the spread may reach other blocks) and blocks no longer
+	 * targets there are passed over, as is every block in [exclude]. [margin] keeps near-best blocks in the scan;
+	 * [extraTicks] adds a fixed time per candidate to its break (the Auto Miner's human-like order).
+	 */
+	fun search(
+		candidates: List<Candidate>,
+		view: View,
+		from: Vec3,
+		value: MiningValueModel,
+		maxEvaluated: Int,
+		exclude: Set<BlockPos> = emptySet(),
+		extraTicks: (Candidate) -> Double = NO_EXTRA,
+		margin: (Double) -> Double = NO_MARGIN,
+	): List<MiningSearchCore.Scored<Candidate>> {
+		val plainView = view.bedrock.isEmpty()
+		return MiningSearchCore.scan(
+			ranked(candidates, from, value, extraTicks) { if (plainView) it.outcome.value else it.boundValue },
+			maxEvaluated,
+			margin,
+			skip = { it.pos in exclude || (!plainView && (view.isBedrock(it.pos) || !isTarget(it.pos, view))) },
+			visibility = { visibility(it.pos) },
+		) { candidate, visible ->
+			val outcome = if (plainView) candidate.outcome else outcome(candidate.pos, view, value)
+			val time = timeTicks(candidate.ticks, candidate.distance, angle(from, candidate.direction), visible) + extraTicks(candidate)
+			MiningSearchCore.Scored(candidate, outcome, value.score(outcome.value, time), visible, time)
+		}
+	}
+
+	companion object {
+		fun angle(from: Vec3, to: Vec3): Double = acos(from.dot(to).coerceIn(-1.0, 1.0))
+
+		/** A player's turn time: the first [FREE_TURN_RADIANS] cost little, then [TURN_TICKS_PER_RADIAN]. */
+		fun playerTurnTicks(turn: Double): Double = TURN_TICKS_PER_RADIAN * max(0.0, turn - FREE_TURN_RADIANS)
+
+		private val NO_MARGIN: (Double) -> Double = { 0.0 }
+		private val NO_EXTRA: (Candidate) -> Double = { 0.0 }
+		private const val NO_FAMILY = ""
+		/** Covers the block reach plus the spread rings and their faces around a block at the edge of reach. */
+		const val REACH_RADIUS = 6
+		/** Blocks whose visibility one update checks at most. */
+		const val MAX_VISIBILITY_CHECKS = 48
+		private const val BREAK_OVERHEAD_TICKS = 3.1
+		private const val DISTANCE_TICKS_PER_BLOCK = 1.2
+		/** Turning costs little up to about 30°, then about 10.8 ticks per radian. */
+		private const val FREE_TURN_RADIANS = 0.5
+		private const val TURN_TICKS_PER_RADIAN = 10.8
+		/** Extra ticks for a block that can barely be seen; a hidden block is harder to hit, not worth less. */
+		private const val HIDDEN_TICKS = 4.7
+		/** Mining time scale before any Mining Speed is known; only the order between blocks matters then. */
+		private const val ASSUMED_MINING_SPEED = 3000.0
+		private const val DEFAULT_STRENGTH = 500
+		/** Expected extra blocks before the spread is known. */
+		private const val DEFAULT_EXTRA_BLOCKS = 1.5
+	}
+}
+
+/**
+ * Rays from an [eye] to the faces of one block: how much of it can be hit and a point to aim at. Shared by [MiningScene]
+ * and the Auto Miner's re-aim while the player moves, which needs no snapshot. Reads the world only.
+ */
+internal class BlockSight(private val level: Level, private val player: Player, val eye: Vec3, private val reach: Double) {
+	/** Share of the block that can be hit: open faces turned towards the eye, five rays each, weighted by facing. */
+	fun visibleArea(pos: BlockPos): Double {
 		val center = Vec3.atCenterOf(pos)
 		var area = 0.0
 		for ((fx, fy, fz) in MiningSearchCore.FACES) {
@@ -179,13 +297,13 @@ internal class MiningScene(
 			}
 			area += hits.toDouble() / FACE_SAMPLES.size * facing
 		}
-		return min(area, 1.0).also { visibilityCache[pos] = it }
+		return min(area, 1.0)
 	}
 
 	/**
 	 * A random point on an open face of [pos] that a ray from the eye reaches, to aim at: one of the visibility samples
 	 * (faces turned more towards the eye drawn more often), moved a little within its face when a ray still reaches it
-	 * there. Null when no sample ray reaches the block. Up to 16 rays, outside the visibility budget.
+	 * there. Null when no sample ray reaches the block. Up to 16 rays (at most three faces look at the eye).
 	 */
 	fun aimPoint(pos: BlockPos, random: Random): Vec3? {
 		val center = Vec3.atCenterOf(pos)
@@ -223,6 +341,13 @@ internal class MiningScene(
 		return if (reaches(pos, jittered)) jittered else facePoint(center, fx, fy, fz, u, v)
 	}
 
+	/** Whether a ray from the eye to [point] (in reach) ends in [pos]. */
+	fun reaches(pos: BlockPos, point: Vec3): Boolean {
+		if (point.distanceToSqr(eye) > reach * reach) return false
+		val hit = level.clip(ClipContext(eye, point, ClipContext.Block.OUTLINE, ClipContext.Fluid.NONE, player))
+		return hit.type == HitResult.Type.BLOCK && hit.blockPos == pos
+	}
+
 	/** How directly the face ([fx], [fy], [fz]) of [pos] looks at the eye, 0 or less when it is closed or turned away. */
 	private fun facing(pos: BlockPos, center: Vec3, fx: Int, fy: Int, fz: Int): Double {
 		val neighbourPos = pos.offset(fx, fy, fz)
@@ -231,99 +356,19 @@ internal class MiningScene(
 		return (fx * toEye.x + fy * toEye.y + fz * toEye.z) / toEye.length().coerceAtLeast(1.0e-6)
 	}
 
-	/** Whether a ray from the eye to [point] (in reach) ends in [pos]. */
-	private fun reaches(pos: BlockPos, point: Vec3): Boolean {
-		if (point.distanceToSqr(eye) > reach * reach) return false
-		val hit = level.clip(ClipContext(eye, point, ClipContext.Block.OUTLINE, ClipContext.Fluid.NONE, player))
-		return hit.type == HitResult.Type.BLOCK && hit.blockPos == pos
-	}
-
-	/** Every block in reach that can be mined, with its outcome and pruning bound under [value]. */
-	fun collect(value: MiningValueModel): List<Candidate> {
-		val found = ArrayList<Candidate>()
-		for (dx in -REACH_RADIUS..REACH_RADIUS) for (dy in -REACH_RADIUS..REACH_RADIUS) for (dz in -REACH_RADIUS..REACH_RADIUS) {
-			val pos = origin.offset(dx, dy, dz)
-			if (!isTarget(pos, plain)) continue
-			val state = plain.state(pos)!!
-			val family = family(state)!!
-			val extra = expectedExtra(family)
-			val rings = if (extra > 0.0) eligibleRings(pos, plain, stopAfter = Int.MAX_VALUE) else emptyList()
-			// Bedrock from an earlier break can push the spread out to better blocks further away, so the bound assumes
-			// every expected extra block is the best eligible one.
-			val bestMember = rings.maxOfOrNull { ring -> ring.maxOf { member -> plain.state(member)?.let { blockValue(value, it, family, direct = false) } ?: 0.0 } } ?: 0.0
-			val bound = blockValue(value, state, family, direct = true) + extra * bestMember + value.extraValue(family, 1.0 + extra)
-			found += Candidate(pos, state, family, outcome(pos, plain, value, rings), ticks(state), direction(pos), Vec3.atCenterOf(pos).distanceTo(eye), bound)
-		}
-		return found
-	}
-
-	/** [candidates] by the highest score they could reach aimed from [from] (fully visible), best first. */
-	fun ranked(candidates: List<Candidate>, from: Vec3, value: MiningValueModel, bound: (Candidate) -> Double): List<Pair<Candidate, Double>> =
-		candidates
-			.map { it to value.score(bound(it), timeTicks(it.ticks, it.distance, angle(from, it.direction), 1.0)) }
-			.sortedByDescending { it.second }
-
-	/**
-	 * Scores [candidates] in [view] aimed from [from] ([MiningSearchCore.scan]). In the plain world the outcomes are
-	 * exact; with simulated bedrock they are worked out again (the spread may reach other blocks) and blocks no longer
-	 * targets there are passed over, as is every block in [exclude]. [margin] keeps near-best blocks in the scan.
-	 */
-	fun search(
-		candidates: List<Candidate>,
-		view: View,
-		from: Vec3,
-		value: MiningValueModel,
-		maxEvaluated: Int,
-		exclude: Set<BlockPos> = emptySet(),
-		margin: (Double) -> Double = NO_MARGIN,
-	): List<MiningSearchCore.Scored<Candidate>> {
-		val plainView = view.bedrock.isEmpty()
-		return MiningSearchCore.scan(
-			ranked(candidates, from, value) { if (plainView) it.outcome.value else it.boundValue },
-			maxEvaluated,
-			margin,
-			skip = { it.pos in exclude || (!plainView && (view.isBedrock(it.pos) || !isTarget(it.pos, view))) },
-			visibility = { visibility(it.pos) },
-		) { candidate, visible ->
-			val outcome = if (plainView) candidate.outcome else outcome(candidate.pos, view, value)
-			val time = timeTicks(candidate.ticks, candidate.distance, angle(from, candidate.direction), visible)
-			MiningSearchCore.Scored(candidate, outcome, value.score(outcome.value, time), visible, time)
-		}
-	}
-
 	private fun facePoint(center: Vec3, fx: Int, fy: Int, fz: Int, u: Double, v: Double): Vec3 = when {
 		fx != 0 -> center.add(fx * FACE_POINT_OFFSET, u, v)
 		fy != 0 -> center.add(u, fy * FACE_POINT_OFFSET, v)
 		else -> center.add(u, v, fz * FACE_POINT_OFFSET)
 	}
 
-	companion object {
-		fun angle(from: Vec3, to: Vec3): Double = acos(from.dot(to).coerceIn(-1.0, 1.0))
-
-		private val NO_MARGIN: (Double) -> Double = { 0.0 }
-		private const val NO_FAMILY = ""
-		/** Covers the block reach plus the spread rings and their faces around a block at the edge of reach. */
-		const val REACH_RADIUS = 6
-		/** Blocks whose visibility one update checks at most. */
-		const val MAX_VISIBILITY_CHECKS = 48
-		private const val BREAK_OVERHEAD_TICKS = 3.1
-		private const val DISTANCE_TICKS_PER_BLOCK = 1.2
-		/** Turning costs little up to about 30°, then about 10.8 ticks per radian. */
-		private const val FREE_TURN_RADIANS = 0.5
-		private const val TURN_TICKS_PER_RADIAN = 10.8
-		/** Extra ticks for a block that can barely be seen; a hidden block is harder to hit, not worth less. */
-		private const val HIDDEN_TICKS = 4.7
-		/** Mining time scale before any Mining Speed is known; only the order between blocks matters then. */
-		private const val ASSUMED_MINING_SPEED = 3000.0
-		private const val DEFAULT_STRENGTH = 500
-		/** Expected extra blocks before the spread is known. */
-		private const val DEFAULT_EXTRA_BLOCKS = 1.5
+	private companion object {
 		/** Ray targets per face: its centre and four points towards the corners. */
-		private val FACE_SAMPLES = listOf(0.0 to 0.0, 0.3 to 0.3, 0.3 to -0.3, -0.3 to 0.3, -0.3 to -0.3)
+		val FACE_SAMPLES = listOf(0.0 to 0.0, 0.3 to 0.3, 0.3 to -0.3, -0.3 to 0.3, -0.3 to -0.3)
 		/** Aims just inside each face, so the ray ends in the block itself and not in the neighbour beside it. */
-		private const val FACE_POINT_OFFSET = 0.49
+		const val FACE_POINT_OFFSET = 0.49
 		/** How far an aim point may move from its sample within the face (samples sit 0.3 from the centre). */
-		private const val AIM_JITTER = 0.12
+		const val AIM_JITTER = 0.12
 	}
 }
 

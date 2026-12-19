@@ -190,4 +190,18 @@ class MiningSearchCoreTest {
 		assertEquals(listOf("a", "b", "c"), run(1.5))
 		assertEquals(listOf("a", "b", "c", "d"), run(6.0))
 	}
+
+	@Test
+	fun `a vein holds the blocks connected through faces and edges, not corners`() {
+		val vein = setOf(BlockPos(0, 0, 0), BlockPos(1, 0, 0), BlockPos(2, 1, 0), BlockPos(3, 2, 1), BlockPos(5, 0, 0))
+		val start = BlockPos(0, 0, 0)
+		val found = MiningSearchCore.connected(start, 64) { it in vein }
+		// (2,1,0) is an edge neighbour of (1,0,0); (3,2,1) only touches it at a corner; (5,0,0) is apart.
+		assertEquals(setOf(BlockPos(0, 0, 0), BlockPos(1, 0, 0), BlockPos(2, 1, 0)), found)
+		assertEquals(18, MiningSearchCore.NEIGHBOURS_18.size)
+		// The start counts even when it is no member (the block just mined), and the limit holds.
+		val fromAir = MiningSearchCore.connected(BlockPos(-1, 0, 0), 64) { it in vein }
+		assertTrue(BlockPos(-1, 0, 0) in fromAir && BlockPos(2, 1, 0) in fromAir)
+		assertEquals(2, MiningSearchCore.connected(start, 2) { it in vein }.size)
+	}
 }

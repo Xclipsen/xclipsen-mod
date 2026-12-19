@@ -51,4 +51,13 @@ class BotScreenPolicyTest {
 		assertEquals(BotStopCause.FAILSAFE, other)
 		assertTrue(other.alerts)
 	}
+
+	@Test
+	fun `a server menu right after the player's own press stops quietly, any other stays a failsafe`() {
+		assertEquals(BotStopCause.USER, BotScreenPolicy.stopCause(Kind.SERVER, travelling = false, hopping = false, ownMenu = true))
+		assertEquals(BotStopCause.FAILSAFE, BotScreenPolicy.stopCause(Kind.SERVER, travelling = false, hopping = false, ownMenu = false))
+		// The menu the bot asked for still keeps it running; loading screens are never the player's.
+		assertNull(BotScreenPolicy.stopCause(Kind.SERVER, travelling = false, hopping = false, expectedMenu = true, ownMenu = true))
+		assertEquals(BotStopCause.FAILSAFE, BotScreenPolicy.stopCause(Kind.LOADING, travelling = false, hopping = false, ownMenu = true))
+	}
 }

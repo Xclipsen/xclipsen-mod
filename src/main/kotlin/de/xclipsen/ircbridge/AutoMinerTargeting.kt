@@ -15,8 +15,9 @@ import net.minecraft.world.phys.Vec3
 import java.util.Random
 
 /**
- * Target selection for the Auto Miner, which stands still and mines the ore in reach: the block to mine next with a
- * point to aim at, and where to throw Pickobulus. Config-independent: the caller passes everything in a [TargetRequest].
+ * Target selection for the Auto Miner, which mines the ore in reach of the player's eye (the player may walk meanwhile):
+ * the block to mine next with a point to aim at, and where to throw Pickobulus. Config-independent: the caller passes
+ * everything in a [TargetRequest].
  *
  * It runs the Next Block Advisor's search ([MiningScene]): only target blocks in reach with an open face and enough
  * Breaking Power, their expected Mining Spread, how well they can be seen and how long their break takes. The modes
@@ -26,6 +27,11 @@ import java.util.Random
  * - [Mode.FASTEST]: expected blocks per minute ([AutoMinerScoring.Fastest]), e.g. Mithril only during Mithril Gourmand;
  * - [Mode.MINESHAFT]: mineshaft portal chance and pity per minute ([AutoMinerScoring.Mineshaft]); meaningful only in the
  *   Glacite Tunnels, which the caller checks.
+ *
+ * A break's time counts the bot's own turn ([AutoMinerScoring.botTurnTicks]: every degree costs, none is free) and, with
+ * a [TargetRequest.trail], a human-like order ([AutoMinerScoring.stepTicks]): finish the vein the last block belongs to,
+ * keep the direction of the last step, then move on to the nearest vein. Variation only draws among near-best blocks on
+ * top of that.
  *
  * Client thread only. A call snapshots the cube around the player, scores the blocks in reach and checks the visibility
  * of at most [MiningScene.MAX_VISIBILITY_CHECKS] blocks (the advisor's ray budget), so it can run every few ticks.
@@ -58,8 +64,22 @@ object AutoMinerTargeting {
 		val after: BlockPos? = null,
 		/** BEST: count active Mithril/Titanium commissions, like the advisor with its commission option on. */
 		val countCommissions: Boolean = true,
+		/** The bot's last targets for the human-like order; null picks the plain best. */
+		val trail: Trail? = null,
+		/** The camera's Look Speed factor: a slower camera makes turns cost more ([AutoMinerScoring.botTurnTicks]). */
+		val lookSpeed: Double = 1.0,
 		/** Source of the varied pick and the aim point. */
 		val random: Random = DEFAULT_RANDOM,
+	)
+
+	/** Where the bot's order continues from ([AutoMinerScoring.stepTicks]). */
+	data class Trail(
+		/** The block being mined ([TargetRequest.after]) or, when nothing is mined now, the last target. */
+		val last: BlockPos,
+		/** Its ore family (it may be bedrock already). */
+		val family: String,
+		/** The target before [last], for the direction of the last step; null when unknown. */
+		val before: BlockPos? = null,
 	)
 
 	data class TargetPick(
@@ -120,7 +140,8 @@ object AutoMinerTargeting {
 		val candidates = scene.collect(value)
 		if (candidates.isEmpty()) return none("no target in reach")
 		val variation = NearBestChoice.clamp(request.variation)
-		val evaluated = scene.search(candidates, view, from, value, MAX_EVALUATED, request.excluded) { best ->
+		val order = request.trail?.let { orderTicks(scene, view, it) }
+		val evaluated = scene.search(candidates, view, from, value, MAX_EVALUATED, request.excluded, order?.ticks ?: NO_ORDER) { best ->
 			AutoMinerScoring.margin(variation, value.variationScale(best))
 		}
 		if (evaluated.isEmpty()) return none("no visible target (${candidates.size} in reach)")
@@ -133,7 +154,8 @@ object AutoMinerTargeting {
 		val aim = scene.aimPoint(candidate.pos, request.random) ?: Vec3.atCenterOf(candidate.pos)
 		lastStatus = "picked ${candidate.pos.toShortString()} ${candidate.family} mode=${request.mode} score=${"%.3f".format(chosen.score)} " +
 			"(best ${"%.3f".format(bestScore)}), blocks=${"%.1f".format(chosen.outcome.blocks)}, candidates=${candidates.size}, " +
-			"evaluated=${evaluated.size}, visibilityChecks=${scene.visibilityChecks}, after=${after?.toShortString() ?: "none"}"
+			"evaluated=${evaluated.size}, visibilityChecks=${scene.visibilityChecks}, after=${after?.toShortString() ?: "none"}, " +
+			"order=${order?.let { "vein ${it.vein.size}${if (candidate.pos in it.vein) " (in it)" else " (left it)"}" } ?: "none"}"
 		return TargetPick(
 			candidate.pos, candidate.state, candidate.family, aim, chosen.outcome.blocks, candidate.ticks, chosen.time, chosen.score,
 			chosen.visible, scene.simulateBreak(candidate.pos, view),
@@ -224,8 +246,57 @@ object AutoMinerTargeting {
 		}
 	}
 
+	/** The families among [families] with a target block in reach of the eye now (open face, Breaking Power); no rays. */
+	fun familiesInReach(client: Minecraft, families: Set<String>): Set<String> {
+		if (families.isEmpty()) return emptySet()
+		val scene = scene(client, TargetRequest(families = families)) ?: return emptySet()
+		return scene.targetFamiliesInReach()
+	}
+
+	/** A fresh aim point on [pos] from the player's eye now ([BlockSight.aimPoint]), or null when no ray reaches it. */
+	fun aimPoint(client: Minecraft, pos: BlockPos): Vec3? = sight(client)?.aimPoint(pos, DEFAULT_RANDOM)
+
+	/** Whether a ray from the player's eye now ends in [pos] at [point] (one ray). */
+	fun canHit(client: Minecraft, pos: BlockPos, point: Vec3): Boolean = sight(client)?.reaches(pos, point) == true
+
+	/** Whether a Pickobulus thrown along the camera's look now would hit [center] (one ray from the throw start). */
+	fun throwHits(client: Minecraft, center: BlockPos): Boolean {
+		val level = client.level ?: return false
+		val player = client.player ?: return false
+		val start = PickobulusHelperFeature.throwStart(player)
+		val end = start.add(player.lookAngle.scale(PickobulusHelperFeature.THROW_REACH))
+		val hit = level.clip(ClipContext(start, end, ClipContext.Block.COLLIDER, ClipContext.Fluid.NONE, player))
+		return hit.type == HitResult.Type.BLOCK && hit.blockPos == center
+	}
+
 	/** What the last call did, for a `/xclipsen dev` status line. */
 	fun statusLine(): String = lastStatus
+
+	private fun sight(client: Minecraft): BlockSight? {
+		val level = client.level ?: return null
+		val player = client.player ?: return null
+		return BlockSight(level, player, player.eyePosition, player.blockInteractionRange())
+	}
+
+	/** The human-like order of a pick: the vein of [trail]'s last block in [view] and the extra ticks of each candidate. */
+	private class Order(val vein: Set<BlockPos>, val ticks: (MiningScene.Candidate) -> Double)
+
+	private fun orderTicks(scene: MiningScene, view: MiningScene.View, trail: Trail): Order {
+		val last = trail.last
+		// Already mined blocks (bedrock until they regenerate, also the simulated break of the block being mined) still
+		// belong to the vein they were part of.
+		val vein = MiningSearchCore.connected(last, MAX_VEIN_BLOCKS) { pos ->
+			view.state(pos)?.let { it.`is`(Blocks.BEDROCK) || scene.family(it) == trail.family } == true
+		}
+		val before = trail.before
+		val sweepX = if (before != null) last.x - before.x else 0
+		val sweepY = if (before != null) last.y - before.y else 0
+		val sweepZ = if (before != null) last.z - before.z else 0
+		return Order(vein) { candidate ->
+			val pos = candidate.pos
+			AutoMinerScoring.stepTicks(pos.x - last.x, pos.y - last.y, pos.z - last.z, pos in vein, sweepX, sweepY, sweepZ)
+		}
+	}
 
 	private fun scene(client: Minecraft, request: TargetRequest): MiningScene? {
 		val level = client.level ?: return none("no world")
@@ -234,10 +305,12 @@ object AutoMinerTargeting {
 		if (!HypixelOres.isMiningTool(tool)) return none("no mining tool in hand")
 		val families = request.families.mapTo(HashSet()) { it.trim().lowercase() }
 		val blocks = resolveBlocks(request.blockIds)
+		val lookSpeed = request.lookSpeed.takeIf { it.isFinite() && it > 0.0 } ?: 1.0
 		return MiningScene(
 			level, player, snapshot, HypixelOres.toolBreakingPower(tool),
 			familyOf = { state -> HypixelOres.family(state) ?: if (state.block in blocks) customFamily(state) else null },
 			isTargetFamily = { state, family -> family in families || state.block in blocks },
+			turnTicks = { AutoMinerScoring.botTurnTicks(it) / lookSpeed },
 		)
 	}
 
@@ -310,6 +383,9 @@ object AutoMinerTargeting {
 	}
 
 	private val DEFAULT_RANDOM = Random()
+	private val NO_ORDER: (MiningScene.Candidate) -> Double = { 0.0 }
+	/** The vein of the last block is followed this far at most (the snapshot bounds it anyway). */
+	private const val MAX_VEIN_BLOCKS = 512
 	/** Family prefix of a block targeted by its ID that is no ore here. */
 	const val CUSTOM_FAMILY_PREFIX = "block:"
 	/** Blocks one pick scores at most after pruning, like the advisor. */

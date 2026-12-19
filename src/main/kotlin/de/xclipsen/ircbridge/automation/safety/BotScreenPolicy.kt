@@ -34,10 +34,11 @@ internal object BotScreenPolicy {
 	 * island that only waits for warps and steers nothing, so the player may use their own screens meanwhile; [hopping]:
 	 * a lobby hop or such a trip, whose world changes show loading screens. A screen the server shows is a failsafe,
 	 * except the one menu the bot itself asked for ([expectedMenu]: the bot decides it by its own state, the menu title
-	 * and a short time window after its own command; never for any menu).
+	 * and a short time window after its own command; never for any menu), and a menu the player opened themselves
+	 * ([ownMenu], see [isOwnMenu]; bots that opt in), which stops quietly.
 	 */
-	fun stopCause(kind: Kind, travelling: Boolean, hopping: Boolean, expectedMenu: Boolean = false): BotStopCause? = when (kind) {
-		Kind.SERVER -> if (expectedMenu) null else BotStopCause.FAILSAFE
+	fun stopCause(kind: Kind, travelling: Boolean, hopping: Boolean, expectedMenu: Boolean = false, ownMenu: Boolean = false): BotStopCause? = when (kind) {
+		Kind.SERVER -> if (expectedMenu) null else if (ownMenu) BotStopCause.USER else BotStopCause.FAILSAFE
 		Kind.LOADING -> if (hopping || travelling) null else BotStopCause.FAILSAFE
 		Kind.PLAYER -> if (travelling) null else BotStopCause.USER
 	}
@@ -53,6 +54,17 @@ internal object BotScreenPolicy {
 	/** The stop reason for an open [screen] that [stopCause] turned into a stop of [cause]: names a server screen. */
 	fun stopReason(screen: Screen, cause: BotStopCause): String =
 		if (cause == BotStopCause.FAILSAFE) "${serverScreen(screen) ?: "a screen"} opened" else "a screen opened"
+
+	/**
+	 * A server menu (a container, not the player's inventory) that opened at most [OWN_MENU_MS] after the player's own
+	 * key or mouse press ([msSinceOwnPress], [BotOwnInput]): most likely the player's own (a menu key, a command key of
+	 * another mod). A menu nobody asked for stays a failsafe; books, signs, dialogs, death and disconnect never count.
+	 */
+	fun isOwnMenu(screen: Screen, msSinceOwnPress: Long): Boolean = isServerMenu(screen) && msSinceOwnPress in 0..OWN_MENU_MS
+
+	/** A container screen the server opened (not the player's inventory). */
+	fun isServerMenu(screen: Screen): Boolean =
+		screen is AbstractContainerScreen<*> && screen !is InventoryScreen && screen !is CreativeModeInventoryScreen
 
 	/** Who opened [screen], told from its type; [stopCause] decides what the bot does about it. */
 	fun kindOf(screen: Screen): Kind = when {
@@ -84,4 +96,7 @@ internal object BotScreenPolicy {
 		is LevelLoadingScreen, is ProgressScreen, is GenericMessageScreen -> "a loading screen"
 		else -> null
 	}
+
+	/** How long after the player's own press a server menu counts as theirs ([isOwnMenu]). */
+	const val OWN_MENU_MS = 2_000L
 }

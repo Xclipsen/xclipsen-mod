@@ -141,7 +141,15 @@ internal object MiningSettings {
 	private const val AUTO_MINER_SLIDER_STEP = 5
 
 	private val autoMinerGourmandAlert: ConfigCondition = { it.autoMinerGourmandAlertEnabled }
-	private val autoMinerHunting: ConfigCondition = { it.autoMinerMineshaftHunting }
+	/** The manual settings count only under the Custom preset; the others override them (shown dimmed). */
+	private val autoMinerCustom: ConfigCondition = { AutoMinerOptions.normalizePreset(it.autoMinerPreset) == AutoMinerOptions.PRESET_CUSTOM }
+	private val autoMinerHunting: ConfigCondition = { config ->
+		when (AutoMinerOptions.normalizePreset(config.autoMinerPreset)) {
+			AutoMinerOptions.PRESET_MINESHAFT -> true
+			AutoMinerOptions.PRESET_CUSTOM -> config.autoMinerMineshaftHunting
+			else -> false
+		}
+	}
 	private val autoMinerPlayerNearby: ConfigCondition = { it.autoMinerFailsafePlayerNearby }
 	private val autoMinerFailsafeAlert: ConfigCondition = { it.autoMinerFailsafeAlertEnabled }
 
@@ -156,14 +164,23 @@ internal object MiningSettings {
 		}
 		group("Mining") {
 			dropdown(
+				"Preset", AutoMinerOptions.PRESETS, AutoMinerOptions::presetLabel,
+				{ it.autoMinerPreset }, { config, value -> config.autoMinerPreset = value },
+				description = "Custom uses the settings below. Mineshaft hunts Glacite Mineshafts in the Glacite Tunnels (every block that " +
+					"counts towards a portal, no pickaxe ability). Commissions mines the ore of your most advanced mining commission in " +
+					"reach in the Dwarven Mines and Glacite Tunnels and throws Pickobulus only onto it.",
+			)
+			dropdown(
 				"Mode", AutoMinerOptions.MODES, AutoMinerOptions::modeLabel,
 				{ it.autoMinerMode }, { config, value -> config.autoMinerMode = value },
 				description = "Best mines what gains most (Mithril Powder, or your Mithril and Titanium commissions); Fastest mines the most blocks per minute.",
+				enabledWhen = autoMinerCustom,
 			)
 			multiSelect(
 				"Targets", AutoMinerTargets.ALL.map { it.key }, AutoMinerTargets::label,
 				{ it.autoMinerTargets }, { config, value -> config.autoMinerTargets = value.toMutableList() },
 				description = "The ores to mine. Gemstones count only in the Crystal Hollows and the Glacite Tunnels.",
+				enabledWhen = autoMinerCustom,
 			)
 			text(
 				"Custom Blocks",
@@ -172,6 +189,7 @@ internal object MiningSettings {
 				placeholder = "minecraft:polished_diorite",
 				maxLength = CUSTOM_BLOCKS_MAX_LENGTH,
 				description = "Extra block IDs to mine wherever they are, separated by commas (at most ${AutoMinerOptions.MAX_BLOCK_IDS}).",
+				enabledWhen = autoMinerCustom,
 			)
 			intSlider(
 				"Variation", 0, AutoMinerOptions.MAX_VARIATION_PERCENT, AUTO_MINER_SLIDER_STEP,
@@ -188,18 +206,19 @@ internal object MiningSettings {
 				"Idle Timeout", AutoMinerOptions.MIN_IDLE_TIMEOUT_SECONDS, AutoMinerOptions.MAX_IDLE_TIMEOUT_SECONDS, AUTO_MINER_SLIDER_STEP,
 				{ it.autoMinerIdleTimeoutSeconds }, { config, value -> config.autoMinerIdleTimeoutSeconds = value },
 				{ seconds -> "$seconds s" },
-				description = "Stops the miner when no ore has been in reach for this long.",
+				description = "Stops the miner when no ore has been in reach for this long while you stand still; walking restarts the wait.",
 			)
 			toggle(
 				"Use Pickaxe Ability", { it.autoMinerUseAbility }, { config, value -> config.autoMinerUseAbility = value },
 				description = "Uses the pickaxe ability whenever the tab list shows it ready; Pickobulus is thrown where it breaks the most targets.",
+				enabledWhen = autoMinerCustom,
 			)
 		}
 		group("Events") {
 			dropdown(
 				"Gourmand Mode", AutoMinerOptions.MODES, AutoMinerOptions::modeLabel,
 				{ it.autoMinerGourmandMode }, { config, value -> config.autoMinerGourmandMode = value },
-				description = "During the Mithril Gourmand the miner mines only Mithril, in this mode.",
+				description = "During the Mithril Gourmand the miner mines only Mithril, in this mode, whatever the Preset.",
 			)
 			toggle("Gourmand Alert", { it.autoMinerGourmandAlertEnabled }, { config, value -> config.autoMinerGourmandAlertEnabled = value })
 			sound(
@@ -217,6 +236,7 @@ internal object MiningSettings {
 			toggle(
 				"Mineshaft Hunting", { it.autoMinerMineshaftHunting }, { config, value -> config.autoMinerMineshaftHunting = value },
 				description = "In the Glacite Tunnels, mines for the most Mineshaft chance and stops with an alarm when a portal appears.",
+				enabledWhen = autoMinerCustom,
 			)
 			dropdown(
 				"Wished Shaft", AutoMinerOptions.SHAFT_CHOICES, AutoMinerOptions::shaftLabel,
