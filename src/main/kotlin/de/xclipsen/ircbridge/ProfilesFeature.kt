@@ -385,7 +385,7 @@ object ProfilesFeature {
 		return when (val target = resolveLoadoutTarget(client, screen, loadoutSlot)) {
 			LoadoutTarget.NotLoadoutMenu -> false
 			LoadoutTarget.AlreadyEquipped -> {
-				feedback("equipped-$loadoutSlot", "Loadout slot $loadoutSlot is already equipped.")
+				feedback("equipped-$loadoutSlot", "Loadout slot $loadoutSlot is already equipped.", ChatFormatting.GRAY)
 				if (config.profilesAutoCloseLoadoutMenu) closeLoadoutsMenu(client)
 				true
 			}
@@ -499,7 +499,7 @@ object ProfilesFeature {
 			LoadoutTarget.NotLoadoutMenu -> Unit
 			LoadoutTarget.AlreadyEquipped -> {
 				clearLoadoutQueue()
-				feedback("equipped-$loadoutSlot", "Loadout slot $loadoutSlot is already equipped.")
+				feedback("equipped-$loadoutSlot", "Loadout slot $loadoutSlot is already equipped.", ChatFormatting.GRAY)
 				if (config.profilesAutoCloseLoadoutMenu) closeLoadoutsMenu(client)
 			}
 			is LoadoutTarget.Blocked -> if (!target.retryable) {
@@ -628,7 +628,7 @@ object ProfilesFeature {
 		// whole swap still ends after MACRO_SWAP_DEADLINE_TICKS.
 		val counts = when (request.phase) {
 			MacroLoadoutPhase.WAIT_FOR_NO_SCREEN -> screen == null || screen is AbstractContainerScreen<*>
-			MacroLoadoutPhase.SETTLE -> screen == null || isLoadoutsMenuOpen(client)
+			MacroLoadoutPhase.SETTLE -> screen == null || isSwapMenuOpen(client)
 			else -> true
 		}
 		if (counts) request.phaseTicks++
@@ -640,8 +640,11 @@ object ProfilesFeature {
 				if (request.phaseTicks > MACRO_STEP_TIMEOUT_TICKS) {
 					return finishMacroLoadout(if (screen != null) "close the open menu first" else "too many commands were sent just now")
 				}
-				// The player has the Loadouts menu open already: use it.
-				if (isLoadoutsMenuOpen(client)) return request.enter(MacroLoadoutPhase.WAIT_FOR_MENU)
+				// The player has the Loadouts menu open already: use its page 1, the only one the click is checked on.
+				if (isLoadoutsMenuOpen(client)) {
+					if (currentRecognizedLoadoutScreen(client) == null) return finishMacroLoadout("go back to Loadouts page 1 or close the menu first")
+					return request.enter(MacroLoadoutPhase.WAIT_FOR_MENU)
+				}
 				if (screen != null || commandSpamScore + COMMAND_SPAM_COST > COMMAND_SPAM_LIMIT) return
 				commandSpamScore += COMMAND_SPAM_COST
 				// A reopen guard still armed from a loadout key, or the drop of an earlier cancelled swap, would drop this menu.
@@ -708,8 +711,8 @@ object ProfilesFeature {
 				}
 			}
 			MacroLoadoutPhase.SETTLE -> {
-				// Without Prevent Reopen, Hypixel may open the menu again right after the click.
-				if (isLoadoutsMenuOpen(client)) closeLoadoutsMenu(client)
+				// Hypixel may reopen the Loadouts menu, or the equipment menu behind it, once the reopen guard has run out.
+				if (isSwapMenuOpen(client)) closeLoadoutsMenu(client)
 				// The macro checks its hotbar on start: after a click, wait (a little) for the new hotbar to arrive.
 				val gearArrived = !request.clicked || request.phaseTicks >= MACRO_GEAR_WAIT_TICKS ||
 					changedGearSlots(player, request.gearBefore) >= MIN_CHANGED_GEAR_SLOTS
@@ -880,6 +883,13 @@ object ProfilesFeature {
 		return loadoutTitlePattern.matches(normalizeVisibleText(screen.title.string))
 	}
 
+	/** The menus the reopen guard drops: the equipment menu and every page of Armor Sets, Equipment Sets and Loadouts. */
+	private fun isSwapMenuOpen(client: Minecraft): Boolean {
+		val screen = client.gui.screen() as? AbstractContainerScreen<*> ?: return false
+		val title = normalizeVisibleText(screen.title.string)
+		return title.contains(EQUIPMENT_MENU_TITLE) || swapMenuTitlePattern.containsMatchIn(title)
+	}
+
 	private fun currentRecognizedLoadoutScreen(client: Minecraft): AbstractContainerScreen<*>? {
 		val screen = client.gui.screen() as? AbstractContainerScreen<*> ?: return null
 		return screen.takeIf { isRecognizedPageOneLoadoutScreen(client, it) }
@@ -906,12 +916,12 @@ object ProfilesFeature {
 		return chestMenu.rowCount == 6 && player.containerMenu === menu && menu.slots.size == 90
 	}
 
-	private fun feedback(key: String, message: String) {
+	private fun feedback(key: String, message: String, color: ChatFormatting = ChatFormatting.RED) {
 		val now = System.currentTimeMillis()
 		if (lastFeedbackKey == key && now - lastFeedbackAt < FEEDBACK_THROTTLE_MS) return
 		lastFeedbackKey = key
 		lastFeedbackAt = now
-		Minecraft.getInstance().player?.sendSystemMessage(Component.literal(message).withStyle(ChatFormatting.RED))
+		Minecraft.getInstance().player?.sendSystemMessage(Component.literal(message).withStyle(color))
 	}
 
 	private fun uniqueProfileName(base: String, seenNames: Set<String>): String {

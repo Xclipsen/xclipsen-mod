@@ -19,8 +19,8 @@ internal enum class LoadoutLore {
 
 		/**
 		 * The name of a "You equipped <name>!" line against the clicked slot's name: equal, or one ending in the other after a
-		 * non-word character, as the slot may carry a prefix the line leaves out ("Loadout 2: Mining" / "Mining"). "Mining"
-		 * does not match "Mining 2", nor "Loadout 1" "Loadout 12". A blank slot name accepts any line.
+		 * prefix that ends in punctuation, as the slot may carry a prefix the line leaves out ("Loadout 2: Mining" / "Mining").
+		 * "Mining" does not match "Mining 2" or "Deep Mining", nor "Loadout 1" "Loadout 12". A blank slot name accepts any line.
 		 */
 		fun namesMatch(equipped: String, clicked: String): Boolean {
 			if (clicked.isEmpty()) return true
@@ -28,7 +28,8 @@ internal enum class LoadoutLore {
 			val (short, long) = if (equipped.length <= clicked.length) equipped to clicked else clicked to equipped
 			if (long.equals(short, ignoreCase = true)) return true
 			if (!long.endsWith(short, ignoreCase = true)) return false
-			return !long[long.length - short.length - 1].isLetterOrDigit()
+			val separator = long.substring(0, long.length - short.length).trimEnd().lastOrNull() ?: return false
+			return !separator.isLetterOrDigit()
 		}
 
 		fun of(lines: List<String>): LoadoutLore = when {
