@@ -23,6 +23,16 @@ class LoadoutLoreTest {
 	}
 
 	@Test
+	fun `equip line names match with a prefix on either side`() {
+		assertEquals(true, LoadoutLore.namesMatch("Mining", "mining"))
+		assertEquals(true, LoadoutLore.namesMatch("Mining", "Loadout 2: Mining"))
+		assertEquals(true, LoadoutLore.namesMatch("Loadout 2: Mining", "Mining"))
+		assertEquals(true, LoadoutLore.namesMatch("Anything", ""))
+		assertEquals(false, LoadoutLore.namesMatch("Farming", "Mining"))
+		assertEquals(false, LoadoutLore.namesMatch("", "Mining"))
+	}
+
+	@Test
 	fun `no lore is other`() {
 		assertEquals(LoadoutLore.OTHER, LoadoutLore.of(emptyList()))
 	}

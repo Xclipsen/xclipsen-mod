@@ -228,9 +228,11 @@ object ProfilesFeature {
 		if (!normalized.startsWith(EQUIPPED_PREFIX, ignoreCase = true) || !normalized.endsWith('!')) return
 		lastConfirmationSource = source
 		lastConfirmationText = takeCodePoints(normalized, MAX_DIAGNOSTIC_MESSAGE_LENGTH)
-		// Only the line naming the loadout a macro just clicked confirms that click.
+		// Only a line naming the loadout a macro just clicked confirms that click (the slot name may carry a prefix the line
+		// leaves out, or the other way round); another one is kept for the failure message.
 		val request = macroLoadout?.takeIf { it.phase == MacroLoadoutPhase.WAIT_FOR_CONFIRMATION } ?: return
-		if (normalized.equals("$EQUIPPED_PREFIX${request.loadoutName}!", ignoreCase = true)) request.confirmed = true
+		val equipped = normalized.substring(EQUIPPED_PREFIX.length, normalized.length - 1).trim()
+		if (LoadoutLore.namesMatch(equipped, request.loadoutName)) request.confirmed = true else request.otherEquipped = equipped
 	}
 
 	/** A /loadouts the player or a keybind sends is wanted: an earlier cancelled swap must not drop its menu. */
@@ -560,9 +562,10 @@ object ProfilesFeature {
 		macroLoadout = null
 		lastMacroLoadoutState = "cancelled:${request.slot}"
 		closeRequestedMenu(request)
-		// The menu the cancelled swap asked for may still come, until the swap itself would have stopped waiting for it.
+		// The menu the cancelled swap asked for may still come; a menu the player opens from another menu or with their own
+		// /loadouts is never dropped.
 		if (request.commandSent && request.phase == MacroLoadoutPhase.WAIT_FOR_MENU && !request.menuSeen) {
-			dropRequestedMenuUntilClientTick = clientTick + (MACRO_STEP_TIMEOUT_TICKS - request.phaseTicks).coerceAtLeast(0)
+			dropRequestedMenuUntilClientTick = clientTick + MACRO_STEP_TIMEOUT_TICKS
 		}
 		return request.clicked
 	}
@@ -592,6 +595,8 @@ object ProfilesFeature {
 		var gearBefore: List<String> = emptyList()
 		/** The clicked slot's name, which Hypixel's "You equipped <name>!" line repeats. */
 		var loadoutName = ""
+		/** The name of an equip line during the wait that did not name the clicked loadout. */
+		var otherEquipped = ""
 		/** The last retryable problem of the slot, reported if the menu content never becomes clickable. */
 		var problem: String? = null
 
@@ -614,6 +619,9 @@ object ProfilesFeature {
 			else -> true
 		}
 		if (counts) request.phaseTicks++
+		// From the click until the macro has started, a Loadouts menu Hypixel opens again is dropped, whatever Prevent
+		// Reopen is set to: an open screen would stop the macro right after its start.
+		if (request.clicked) armReopenGuard()
 		if (++request.totalTicks > MACRO_SWAP_DEADLINE_TICKS) return finishMacroLoadout("it took too long; start it again")
 		when (request.phase) {
 			MacroLoadoutPhase.WAIT_FOR_NO_SCREEN -> {
@@ -653,7 +661,7 @@ object ProfilesFeature {
 						val notEquippable = target.key.startsWith("not-configured")
 						if (notEquippable) rememberLore(container, request.slot)
 						if (!target.retryable) return finishMacroLoadout(macroBlockMessage(target, request.slot))
-						request.problem = if (notEquippable) "Loadout slot ${request.slot} can't be equipped: it is not set up, or you already wear it" else target.message
+						request.problem = if (notEquippable) "Loadout slot ${request.slot} can't be equipped: it is not set up, or you already wear it" else macroBlockMessage(target, request.slot)
 						request.readyTicks = 0
 					}
 					is LoadoutTarget.Ready -> {
@@ -675,8 +683,12 @@ object ProfilesFeature {
 			MacroLoadoutPhase.WAIT_FOR_CONFIRMATION -> when {
 				request.confirmed -> request.enter(MacroLoadoutPhase.SETTLE)
 				// Without the line, other gear in the hotbar or armour (by item id, not lore or count) still shows the swap.
-				request.phaseTicks > MACRO_STEP_TIMEOUT_TICKS ->
-					if (gearIds(player) != request.gearBefore) request.enter(MacroLoadoutPhase.SETTLE) else finishMacroLoadout("Hypixel did not confirm the loadout swap")
+				request.phaseTicks > MACRO_STEP_TIMEOUT_TICKS -> when {
+					gearIds(player) != request.gearBefore -> request.enter(MacroLoadoutPhase.SETTLE)
+					request.otherEquipped.isNotEmpty() ->
+						finishMacroLoadout("Hypixel confirmed \"${request.otherEquipped}\", not the clicked \"${request.loadoutName}\"")
+					else -> finishMacroLoadout("Hypixel did not confirm the loadout swap")
+				}
 			}
 			MacroLoadoutPhase.SETTLE -> {
 				// Without Prevent Reopen, Hypixel may open the menu again right after the click.
@@ -697,10 +709,11 @@ object ProfilesFeature {
 	}
 
 	/** A blocked click in the words of a macro start: the loadout-key messages talk about keybinds. */
-	private fun macroBlockMessage(target: LoadoutTarget.Blocked, loadoutSlot: Int): String = when (target.key) {
-		"page" -> "the Loadouts menu did not open on page 1"
-		"invalid-menu" -> "the Loadouts menu did not match the safe layout"
-		"invalid-binding" -> "Loadout slot $loadoutSlot does not exist"
+	private fun macroBlockMessage(target: LoadoutTarget.Blocked, loadoutSlot: Int): String = when {
+		target.key == "page" -> "the Loadouts menu did not open on page 1"
+		target.key == "invalid-menu" -> "the Loadouts menu did not match the safe layout"
+		target.key == "invalid-binding" -> "Loadout slot $loadoutSlot does not exist"
+		target.key.startsWith("missing-name") -> "Loadout slot $loadoutSlot has no name in the menu"
 		else -> target.message
 	}
 
@@ -717,6 +730,7 @@ object ProfilesFeature {
 		macroLoadout = null
 		lastMacroLoadoutState = if (error == null) "equipped:${request.slot}" else "failed:${request.slot}"
 		if (error != null) closeRequestedMenu(request)
+		if (request.clicked) armReopenGuard()
 		request.onDone(error)
 	}
 
