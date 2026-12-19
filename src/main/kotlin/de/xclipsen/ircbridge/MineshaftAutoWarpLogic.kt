@@ -357,6 +357,9 @@ internal class MineshaftWarpFlow {
 		awaitingWarpResultUntil = 0L
 	}
 
+	/** Nothing more to send this visit: caved in, warp sent, someone else's shaft or past the warp window. */
+	fun finished(now: Long, windowMs: Long): Boolean = caveIn || warpSent || foreignOwner != null || now - enteredAt > windowMs
+
 	fun next(now: Long, delayMs: Long, windowMs: Long, ruleMatched: Boolean, party: MineshaftPartyTracker): Command? {
 		if (caveIn || warpSent || foreignOwner != null || !ruleMatched) {
 			return null

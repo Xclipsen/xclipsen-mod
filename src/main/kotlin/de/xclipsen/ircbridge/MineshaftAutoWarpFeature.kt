@@ -43,6 +43,8 @@ object MineshaftAutoWarpFeature {
 			lootedCorpses.clear()
 		}
 
+		// Counting builds a map; skip it once nothing more can be sent this visit.
+		if (flow.finished(now, config.mineshaftAutoWarpWindowMs)) return
 		val rule = rule(config.mineshaftAutoWarpCorpseRule).rule ?: return
 		val command = flow.next(
 			now,
