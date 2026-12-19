@@ -24,6 +24,18 @@ internal object AotvItems {
 
 	fun etherwarpRange(stack: ItemStack): Double = ETHERWARP_BASE_RANGE + tunedTransmission(stack)
 
+	/** Hotbar slot (0..8) of an AOTV/AOTE, the first one with Etherwarp merged, else the first one; -1 when none. */
+	fun findAotvSlot(player: LocalPlayer): Int {
+		var first = -1
+		for (slot in 0 until 9) {
+			val stack = player.inventory.getItem(slot)
+			if (!isAotv(stack)) continue
+			if (hasEtherwarp(stack)) return slot
+			if (first < 0) first = slot
+		}
+		return first
+	}
+
 	/** Hotbar slot (0..8) of an AOTV/AOTE with Etherwarp merged, preferring the held one; -1 when none. */
 	fun findEtherwarpSlot(player: LocalPlayer): Int {
 		val held = player.inventory.selectedSlot

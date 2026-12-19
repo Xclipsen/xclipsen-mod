@@ -65,6 +65,17 @@ internal object AutomationInput {
 	val lastDroppedUseClickTick: Long
 		get() = droppedUseClickTick
 
+	/**
+	 * [HotbarSwapGuard] tick of the last hotbar swap requested through [selectHotbar], or -1; with [hasPendingHotbarSwap]
+	 * it tells a held-slot change of the bot from one by the player or the server (`BotFailsafe`'s held-slot guard).
+	 */
+	val lastHotbarRequestTick: Long
+		get() = hotbarRequestTick
+
+	/** A swap requested through [selectHotbar] waits for its key press. */
+	val hasPendingHotbarSwap: Boolean
+		get() = pendingHotbarSlot >= 0
+
 	/** [HotbarSwapGuard] tick of the last queued attack click ([clickAttack]), or -1. */
 	val lastAttackClickTick: Long
 		get() = attackClickTick
