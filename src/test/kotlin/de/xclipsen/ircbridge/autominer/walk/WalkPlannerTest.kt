@@ -269,6 +269,19 @@ class WalkPlannerTest {
 	}
 
 	@Test
+	fun `a drop onto the end arrives once landed near the spot`() {
+		// The floor ends at x 5; from x 6 on it lies one lower (top at 98): the walk ends with a drop onto 6, 99, 0.
+		val grid = WalkGrid().box(-5, 99, -5, 5, 99, 5).box(6, 98, -5, 15, 98, 5)
+		val path = plan(grid, cell(0, 100, 0), cell(6, 99, 0))
+		val follower = WalkFollower(grid, path)
+		follower.update(4.5, 100.0, 0.5, 0.2, 0.0, true)
+		// Still in the air above the landing: not yet.
+		assertFalse(follower.update(6.6, 99.4, 0.5, 0.2, 0.0, false).arrived)
+		// Landed 1.1 blocks past the spot's centre: arrived (a plain walk end would steer back).
+		assertTrue(follower.update(7.6, 99.0, 0.5, 0.12, 0.0, true).arrived)
+	}
+
+	@Test
 	fun `past the end the follower steers back instead of coasting on`() {
 		val grid = WalkGrid.floor()
 		val path = plan(grid, cell(0, 100, 0), cell(15, 100, 0))

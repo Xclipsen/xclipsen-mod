@@ -137,6 +137,8 @@ internal class WalkFollower(private val cells: WarpCells, val path: WalkPath) {
 		val distance = sqrt(dx * dx + dz * dz)
 		val kind = path.segmentKind(index)
 		if (index == last) {
+			// A drop onto the spot keeps the run's momentum through the fall: landed near it is there (the ore is in reach).
+			if (kind == WalkCells.DROP) return abs(y - feet) < 0.3 && onGround && distance < DROP_END_RADIUS
 			if (abs(y - feet) > LEVEL_TOLERANCE) return false
 			return distance < END_RADIUS || (distance < END_STANDING_RADIUS && speed < STANDING_SPEED && onGround)
 		}
@@ -260,6 +262,12 @@ internal class WalkFollower(private val cells: WarpCells, val path: WalkPath) {
 
 		/** A jump or drop has landed this close to its cell's centre. */
 		const val LANDED_RADIUS = 0.75
+
+		/**
+		 * A drop onto the end has arrived once landed this close: the run carries 1 to 1.4 blocks on through the fall
+		 * (walking back to the centre made such trips 1.5 to 1.7 times their length in the sim).
+		 */
+		const val DROP_END_RADIUS = 1.5
 
 		/** Feet more than this off a waypoint's floor have not reached it (still in the air, or below). */
 		const val LEVEL_TOLERANCE = 0.65
