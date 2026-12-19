@@ -2,6 +2,7 @@ package de.xclipsen.testmod
 
 import com.mojang.authlib.GameProfile
 import de.xclipsen.ircbridge.HypixelOres
+import de.xclipsen.ircbridge.MiningSearchCore
 import de.xclipsen.ircbridge.MiningSpreadFeature
 import de.xclipsen.testmod.mixin.PlayerInfoUpdatePacketAccessor
 import net.minecraft.ChatFormatting
@@ -270,7 +271,7 @@ object MiningSimulation {
 		val playerY = player.y
 		val offsets = MiningSpreadRule.pick(count, MiningSpreadFeature.MAX_SPREAD_RING, random) { dx, dy, dz ->
 			val pos = mined.offset(dx, dy, dz)
-			MiningSpreadFeature.isEligible(dy, mined.y, playerY) &&
+			MiningSearchCore.isEligible(dy, mined.y, playerY) &&
 				MiningOreRules.mineableFamily(level.getBlockState(pos).block, pos.z) == family &&
 				touchesAir(level, pos)
 		}
