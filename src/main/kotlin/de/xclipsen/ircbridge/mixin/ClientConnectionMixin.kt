@@ -6,7 +6,9 @@ import de.xclipsen.ircbridge.PartyFinderFeature
 import de.xclipsen.ircbridge.ProfilesFeature
 import de.xclipsen.ircbridge.ClientSessionLifecycle
 import de.xclipsen.ircbridge.ServerTickTracker
+import de.xclipsen.ircbridge.automation.HumanRotation
 import de.xclipsen.ircbridge.hideonleaf.HideonleafTelemetry
+import io.netty.channel.ChannelFutureListener
 import io.netty.channel.ChannelHandlerContext
 import net.minecraft.network.Connection
 import net.minecraft.network.protocol.Packet
@@ -16,6 +18,8 @@ import net.minecraft.network.protocol.game.ClientboundContainerSetContentPacket
 import net.minecraft.network.protocol.game.ClientboundOpenScreenPacket
 import net.minecraft.network.protocol.game.ClientboundPlayerPositionPacket
 import net.minecraft.network.protocol.game.ClientboundContainerSetSlotPacket
+import net.minecraft.network.protocol.game.ServerboundAcceptTeleportationPacket
+import net.minecraft.network.protocol.game.ServerboundMovePlayerPacket
 import net.minecraft.client.Minecraft
 import org.spongepowered.asm.mixin.Mixin
 import org.spongepowered.asm.mixin.injection.At
@@ -62,6 +66,18 @@ abstract class ClientConnectionMixin {
 					PartyFinderFeature.onServerContainerSlot(packet.containerId, packet.stateId, packet.slot, item)
 				}
 			}
+		}
+	}
+
+	// The rotation the server has last got, for teleport clicks that wait until it matches the camera.
+	@Inject(
+		method = ["send(Lnet/minecraft/network/protocol/Packet;Lio/netty/channel/ChannelFutureListener;Z)V"],
+		at = [At("HEAD")],
+	)
+	private fun onSend(packet: Packet<*>, listener: ChannelFutureListener?, flush: Boolean, ci: CallbackInfo) {
+		when (packet) {
+			is ServerboundMovePlayerPacket -> if (packet.hasRotation()) HumanRotation.onRotationSent(packet.getYRot(0.0f), packet.getXRot(0.0f))
+			is ServerboundAcceptTeleportationPacket -> HumanRotation.onRotationSent(packet.yRot(), packet.xRot())
 		}
 	}
 
