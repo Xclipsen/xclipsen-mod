@@ -46,6 +46,15 @@ object ScriptedMiner {
 
 	var running = false
 		private set
+
+	/** Only blocks this accepts are mined (the commission walker's goal family); null mines every ore. */
+	var filter: ((net.minecraft.world.level.block.state.BlockState) -> Boolean)? = null
+
+	/** A block is targeted right now (false: nothing minable in reach, or between blocks). */
+	val hasTarget: Boolean get() = target != null
+
+	/** Blocks broken since the game started. */
+	val breakCount: Int get() = breaks
 	private var target: BlockPos? = null
 	private var aimPoint: Vec3? = null
 	private var missTicks = 0
@@ -160,6 +169,7 @@ object ScriptedMiner {
 		for (pos in BlockPos.betweenClosed(origin.offset(-radius, -radius, -radius), origin.offset(radius, radius, radius))) {
 			val distance = eye.distanceToSqr(Vec3.atCenterOf(pos))
 			if (distance > REACH * REACH || pos in skipped || requiredTicks(player, level, pos) == null) continue
+			if (filter?.invoke(level.getBlockState(pos)) == false) continue
 			candidates += pos.immutable() to distance
 		}
 		candidates.sortBy { it.second }

@@ -54,6 +54,7 @@ class XclipsenTestmodClient : ClientModInitializer {
 		}
 		applyDesiredLocation(client)
 		AutoTest.onEndTick(client)
+		WalkerSim.onEndTick(client)
 	}
 
 	/** Re-applies the override whenever the main mod reset it (e.g. on its level-change reset). */

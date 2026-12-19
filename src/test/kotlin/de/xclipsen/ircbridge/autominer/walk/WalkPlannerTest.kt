@@ -205,17 +205,17 @@ class WalkPlannerTest {
 		val grid = WalkGrid.floor()
 		val path = plan(grid, cell(0, 100, 0), cell(15, 100, 0))
 		val follower = WalkFollower(grid, path)
-		var steer = follower.update(0.5, 100.0, 0.5, 0.0, true)
+		var steer = follower.update(0.5, 100.0, 0.5, 0.0, 0.0, true)
 		assertFalse(steer.arrived)
 		assertTrue(steer.targetX > 0.5 && abs(steer.targetZ - 0.5) < 1e-9)
-		steer = follower.update(3.5, 100.0, 0.5, 0.28, true)
+		steer = follower.update(3.5, 100.0, 0.5, 0.28, 0.0, true)
 		assertTrue(steer.sprint)
 		assertFalse(steer.brake)
 		assertEquals(3.0, steer.progress, 1e-9)
 		// 0.6 blocks before the end at sprint speed: release and coast.
-		steer = follower.update(14.9, 100.0, 0.5, 0.28, true)
+		steer = follower.update(14.9, 100.0, 0.5, 0.28, 0.0, true)
 		assertTrue(steer.brake)
-		steer = follower.update(15.4, 100.0, 0.55, 0.02, true)
+		steer = follower.update(15.4, 100.0, 0.55, 0.02, 0.0, true)
 		assertTrue(steer.arrived)
 	}
 
@@ -224,17 +224,46 @@ class WalkPlannerTest {
 		val grid = WalkGrid.floor().box(5, 100, -20, 40, 100, 20)
 		val path = plan(grid, cell(0, 100, 0), cell(10, 101, 0))
 		val follower = WalkFollower(grid, path)
-		var steer = follower.update(2.5, 100.0, 0.5, 0.2, true)
+		var steer = follower.update(2.5, 100.0, 0.5, 0.2, 0.0, true)
 		assertFalse(steer.jump)
-		steer = follower.update(4.3, 100.0, 0.5, 0.2, true)
+		steer = follower.update(4.3, 100.0, 0.5, 0.2, 0.0, true)
 		assertTrue(steer.jump, "segment ${steer.segment}")
 		// In the air: no second jump.
-		steer = follower.update(4.6, 100.8, 0.5, 0.2, false)
+		steer = follower.update(4.6, 100.8, 0.5, 0.2, 0.0, false)
 		assertFalse(steer.jump)
 		// Landed on the ledge: walks on.
-		steer = follower.update(5.5, 101.0, 0.5, 0.15, true)
+		steer = follower.update(5.5, 101.0, 0.5, 0.15, 0.0, true)
 		assertFalse(steer.jump)
 		assertTrue(steer.segment > 2)
+	}
+
+	@Test
+	fun `on ice the follower brakes far earlier, never sprints and holds a walking pace`() {
+		assertEquals(2.2, WalkFollower.coastFactor(0.6), 0.01)
+		assertEquals(9.2, WalkFollower.coastFactor(0.98), 0.1)
+		val grid = WalkGrid.floor()
+		val path = plan(grid, cell(0, 100, 0), cell(15, 100, 0))
+		val follower = WalkFollower(grid, path)
+		// 1.2 blocks before the end at 0.13: stone lets it walk on, ice already coasts in.
+		assertFalse(follower.update(14.3, 100.0, 0.5, 0.13, 0.0, true).brake)
+		assertTrue(follower.update(14.3, 100.0, 0.5, 0.13, 0.0, true, friction = 0.98).brake)
+		val ice = WalkFollower(grid, path)
+		val steer = ice.update(3.5, 100.0, 0.5, 0.2, 0.0, true, friction = 0.98)
+		assertFalse(steer.sprint)
+		assertTrue(steer.brake, "above the ice pace")
+	}
+
+	@Test
+	fun `past the end the follower steers back instead of coasting on`() {
+		val grid = WalkGrid.floor()
+		val path = plan(grid, cell(0, 100, 0), cell(15, 100, 0))
+		val follower = WalkFollower(grid, path)
+		follower.update(14.0, 100.0, 0.5, 0.1, 0.0, true)
+		// Slid 0.9 past the centre and still moving away: no brake, the target is the end.
+		val steer = follower.update(16.4, 100.0, 0.5, 0.05, 0.0, true, friction = 0.98)
+		assertFalse(steer.arrived)
+		assertFalse(steer.brake)
+		assertEquals(15.5, steer.targetX, 1e-9)
 	}
 
 	@Test
@@ -242,7 +271,7 @@ class WalkPlannerTest {
 		val grid = WalkGrid.floor()
 		val path = plan(grid, cell(0, 100, 0), cell(15, 100, 0))
 		val follower = WalkFollower(grid, path)
-		val steer = follower.update(6.5, 100.0, 2.8, 0.1, true)
+		val steer = follower.update(6.5, 100.0, 2.8, 0.1, 0.0, true)
 		assertEquals(2.3, steer.offPath, 1e-9)
 	}
 

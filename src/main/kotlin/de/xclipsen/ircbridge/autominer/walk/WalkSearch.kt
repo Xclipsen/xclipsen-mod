@@ -29,6 +29,8 @@ internal class WalkSearch(
 	private val maxNodes: Int = DEFAULT_MAX_NODES,
 	private val maxCost: Double = Double.MAX_VALUE,
 	private val bannedEdges: LongOpenHashSet? = null,
+	/** Extra cost of standing in a cell beyond [WalkCells.penalty] (the walker's: slippery floors), cached per cell. */
+	private val floorCost: ((x: Int, y: Int, z: Int) -> Double)? = null,
 ) {
 	enum class Status { RUNNING, FOUND, EXHAUSTED }
 
@@ -148,7 +150,10 @@ internal class WalkSearch(
 	private fun penalty(cell: Long): Double {
 		val cached = penalties.get(cell)
 		if (cached >= 0) return cached / PENALTY_SCALE
-		val value = WalkCells.penalty(cells, BlockPos.getX(cell), BlockPos.getY(cell), BlockPos.getZ(cell))
+		val x = BlockPos.getX(cell)
+		val y = BlockPos.getY(cell)
+		val z = BlockPos.getZ(cell)
+		val value = WalkCells.penalty(cells, x, y, z) + (floorCost?.invoke(x, y, z) ?: 0.0)
 		penalties.put(cell, (value * PENALTY_SCALE).toInt())
 		return value
 	}

@@ -34,9 +34,13 @@ import kotlin.math.sqrt
  *   (loose, tracked), the feet move with the nearest of the eight WASD directions from where the camera turns to
  *   ([HideonleafWalkLook.keyYaw], [HideonleafIntercept.keyAxes]) through [WalkKeys]; sprint on straight stretches, jump
  *   at steps, release in time to coast into the end.
- * - Trouble: no progress along the path for [STALL_TICKS] is a stall. The first backs off and replans, the second
- *   replans with the stalled step banned, the third excludes the spot ([EXCLUDE_TICKS]) and searches again. Leaving the
- *   path (pushed, fell) replans at once; a trip far over its planned time replans too.
+ * - Ice: Glacite is packed ice, and so are many tunnel floors (friction 0.98: a run glides on for blocks). The follower
+ *   gets the friction under the feet (slower runs, earlier release, no sprint there), the search prices floors of ice
+ *   ([SLIPPERY_FLOOR_COST]) so paths keep to stone where it is no detour, and the path check allows more drift there.
+ * - Trouble: no progress along the path for [STALL_TICKS] is a stall. Within [CLOSE_ENOUGH] of the end it is an arrival
+ *   (the spot was chosen with a reach to spare). Otherwise the first backs off and replans, the second replans with the
+ *   stalled step banned, the third excludes the spot ([EXCLUDE_TICKS]) and searches again. Leaving the path (pushed,
+ *   fell, slid) replans once the feet stand on a walkable cell; a trip far over its planned time replans too.
  *
  * Every trip and incident goes to [listener] (the sim harness measures with it). No packets of its own: vanilla moves the
  * player from the key states.
@@ -106,6 +110,8 @@ internal class CommissionWalker(
 	private var follower: WalkFollower? = null
 	private var replanner: WalkSearch? = null
 	private var replanReason = ""
+	private var replanWaitUntil = 0L
+	private var replanWaits = 0
 	private var bestProgress = 0.0
 	private var stallTicks = 0
 	private var tripStalls = 0
@@ -213,6 +219,7 @@ internal class CommissionWalker(
 				maxNodes = if (wide) settings.wideSearchNodes else settings.searchNodes,
 				maxCost = if (wide) settings.wideSearchCost else settings.searchCost,
 				bannedEdges = banned,
+				floorCost = floorCost(level),
 			)
 			search = current
 			searchStart = tick
@@ -237,6 +244,8 @@ internal class CommissionWalker(
 		val path = WalkPath.smooth(liveCells, raw)
 		val trip = Trip(++tripCount, tick, current.start, choice.cell, choice, path)
 		this.trip = trip
+		replanWaits = 0
+		replanWaitUntil = 0L
 		search = null
 		if (path.cells.size == 1) {
 			trip.endTick = tick
@@ -322,23 +331,27 @@ internal class CommissionWalker(
 	private fun tickWalk(player: LocalPlayer) {
 		val trip = trip ?: return
 		val follower = follower ?: return
-		val speed = player.deltaMovement.horizontalDistance()
-		val steer = follower.update(player.x, player.y, player.z, speed, player.onGround())
+		val motion = player.deltaMovement
+		val friction = frictionUnder(player)
+		val steer = follower.update(player.x, player.y, player.z, motion.x, motion.z, player.onGround(), friction)
 		if (steer.arrived) {
 			finishTrip("arrived")
 			arrive("arrived")
 			return
 		}
 		val expectedFeet = follower.path.pointFeet(follower.segment - 1).coerceAtMost(follower.path.pointFeet(follower.segment))
-		if (player.onGround() && player.y < expectedFeet - FALL_DEPTH) {
-			trip.falls++
-			replan(player, "fell to ${fmt(player.y)} (path ${fmt(expectedFeet)})", banEdge = false)
-			return
-		}
-		if (steer.offPath > OFF_PATH && player.onGround()) {
-			trip.offPaths++
-			replan(player, "off the path by ${fmt(steer.offPath)}", banEdge = false)
-			return
+		if (tick >= replanWaitUntil) {
+			if (player.onGround() && player.y < expectedFeet - FALL_DEPTH) {
+				trip.falls++
+				replan(player, "fell to ${fmt(player.y)} (path ${fmt(expectedFeet)})", banEdge = false)
+				return
+			}
+			val offLimit = if (friction > WalkFollower.NORMAL_FRICTION + 0.01) OFF_PATH_SLIPPERY else OFF_PATH
+			if (steer.offPath > offLimit && player.onGround()) {
+				trip.offPaths++
+				replan(player, "off the path by ${fmt(steer.offPath)}", banEdge = false)
+				return
+			}
 		}
 		if (steer.progress > bestProgress + PROGRESS_STEP) {
 			bestProgress = steer.progress
@@ -394,6 +407,16 @@ internal class CommissionWalker(
 
 	private fun stalled(player: LocalPlayer, steer: WalkFollower.Steer) {
 		val trip = trip ?: return
+		val path = follower?.path
+		if (path != null && steer.segment == path.waypoints.size - 1 && path.segmentKind(steer.segment) == WalkCells.WALK) {
+			val dx = path.pointX(steer.segment) - player.x
+			val dz = path.pointZ(steer.segment) - player.z
+			if (sqrt(dx * dx + dz * dz) < CLOSE_ENOUGH && abs(player.y - path.pointFeet(steer.segment)) < 0.6 && player.onGround()) {
+				finishTrip("arrived")
+				arrive("close enough, ${fmt(sqrt(dx * dx + dz * dz))} from the spot")
+				return
+			}
+		}
 		trip.stalls++
 		tripStalls++
 		val at = "at ${fmt(player.x)},${fmt(player.y)},${fmt(player.z)} towards segment ${steer.segment}"
@@ -419,7 +442,8 @@ internal class CommissionWalker(
 	/** Back off for a few ticks (away from where the feet were heading), then plan again from where they end up. */
 	private fun tickBackOff(player: LocalPlayer) {
 		val follower = follower ?: return
-		val steer = follower.update(player.x, player.y, player.z, player.deltaMovement.horizontalDistance(), player.onGround())
+		val motion = player.deltaMovement
+		val steer = follower.update(player.x, player.y, player.z, motion.x, motion.z, player.onGround(), frictionUnder(player))
 		backOffTicks++
 		WalkKeys.release()
 		if (backOffTicks <= BACK_OFF_TICKS) {
@@ -447,18 +471,20 @@ internal class CommissionWalker(
 	private fun replan(player: LocalPlayer, reason: String, banEdge: Boolean) {
 		val trip = trip ?: return
 		val follower = follower
+		val start = standingCell(player)
+		if (start == null) {
+			// Sliding, in the air or on an odd block: keep following a little until the feet stand on a walkable cell.
+			replanWaitUntil = tick + REPLAN_WAIT_TICKS
+			if (++replanWaits > MAX_REPLAN_WAITS) return giveUp(trip, "no walkable cell under the feet ($reason)")
+			log("REPLAN ($reason): not on a walkable cell, waiting")
+			return
+		}
 		trip.replans++
 		if (banEdge && follower != null) banStalledStep(player, follower.path, follower.segment)
 		listener?.invoke(Event("REPLAN", trip, reason))
 		if (trip.replans > MAX_REPLANS) return giveUp(trip, "too many replans ($reason)")
-		val start = standingCell(player)
-		if (start == null) {
-			// In the air or on an odd block: keep following until the feet stand somewhere.
-			log("REPLAN ($reason): not on a walkable cell, waiting")
-			stallTicks = 0
-			return
-		}
-		replanner = WalkSearch(liveCells, start, trip.spot, maxNodes = REPLAN_NODES, bannedEdges = banned)
+		val level = Minecraft.getInstance().level ?: return
+		replanner = WalkSearch(liveCells, start, trip.spot, maxNodes = REPLAN_NODES, bannedEdges = banned, floorCost = floorCost(level))
 		replanReason = reason
 		WalkKeys.release()
 		phase = Phase.REPLANNING
@@ -546,6 +572,18 @@ internal class CommissionWalker(
 		return false
 	}
 
+	/** Friction of the block vanilla takes the ground friction from (0.6 for most blocks, 0.98 for ice). */
+	private fun frictionUnder(player: LocalPlayer): Double =
+		player.level().getBlockState(player.blockPosBelowThatAffectsMyMovement).block.friction.toDouble()
+
+	/** Search price of a floor of ice (feet cell above it): a slide is harder to steer, so stone wins at a similar length. */
+	private fun floorCost(level: ClientLevel): (Int, Int, Int) -> Double {
+		val mutable = BlockPos.MutableBlockPos()
+		return { x, y, z ->
+			if (level.getBlockState(mutable.set(x, y - 1, z)).block.friction > WalkFollower.NORMAL_FRICTION + 0.01) SLIPPERY_FLOOR_COST else 0.0
+		}
+	}
+
 	/** The standing cell under the feet; on an edge, the standable column the body overlaps nearest the feet. */
 	private fun standingCell(player: LocalPlayer): Long? {
 		val feet = HideonleafRays.feetCell(liveCells, player.x, player.y, player.z)
@@ -604,6 +642,11 @@ internal class CommissionWalker(
 		const val BUMP_JUMP_TICKS = 6
 		const val BACK_OFF_TICKS = 6
 		const val OFF_PATH = 1.6
+		const val OFF_PATH_SLIPPERY = 2.6
+		const val CLOSE_ENOUGH = 1.3
+		const val SLIPPERY_FLOOR_COST = 0.4
+		const val REPLAN_WAIT_TICKS = 10L
+		const val MAX_REPLAN_WAITS = 8
 		const val FALL_DEPTH = 1.5
 		const val TRIP_SLACK_TICKS = 100.0
 		const val MAX_REPLANS = 6

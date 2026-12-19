@@ -35,7 +35,10 @@ class XclipsenTestmod : ModInitializer {
 			HideonleafSimulation.onServerStarted(server)
 			MiningSimulation.onServerStarted(server)
 		}
-		ServerLifecycleEvents.SERVER_STOPPING.register { server -> MiningSimulation.onServerStopping(server) }
+		ServerLifecycleEvents.SERVER_STOPPING.register { server ->
+			MiningSimulation.onServerStopping(server)
+			SimPickobulus.restoreAll(server)
+		}
 		ServerLifecycleEvents.SERVER_STOPPED.register { _ ->
 			if (TestWorld.active) LocationBridge.publish(null, "")
 			HideonleafSimulation.onServerStopped()
@@ -48,6 +51,7 @@ class XclipsenTestmod : ModInitializer {
 		ServerTickEvents.END_SERVER_TICK.register { server ->
 			HideonleafSimulation.tick(server)
 			MiningSimulation.tick(server)
+			SimPickobulus.tick(server)
 		}
 		ServerEntityEvents.ENTITY_LOAD.register { entity, _ -> HideonleafSimulation.onEntityLoad(entity) }
 		ServerPlayConnectionEvents.JOIN.register { handler, _, _ ->

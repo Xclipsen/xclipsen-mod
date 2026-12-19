@@ -15,8 +15,10 @@ import kotlin.math.sqrt
  *   next waypoint when the straight body line there is not clear ground ([WalkCells.lineClear]), and never past the
  *   start of a jump or drop or the end;
  * - where the camera looks: the ground [LOOK_AHEAD] blocks along the path;
- * - [Steer.jump] in front of a jump's step, [Steer.sprint] on long straight stretches, [Steer.brake] when the coast of a
- *   released run (speed · [HideonleafWalkModel.COAST_FACTOR]) already reaches the end;
+ * - [Steer.jump] in front of a jump's step, [Steer.sprint] on long straight stretches of normal ground, [Steer.brake]
+ *   when the coast of a released run ([coastFactor]: speed · [HideonleafWalkModel.COAST_FACTOR] on normal ground, about
+ *   four times that on ice) already reaches the end while the feet move towards it, and on slippery ground above
+ *   [SLIPPERY_MAX_SPEED] (Glacite is packed ice: a run there builds up speed and coasts for blocks);
  * - [Steer.progress]: how far along the polyline the feet are (arc length), for stall detection, and [Steer.offPath]:
  *   how far they are from it.
  */
@@ -47,7 +49,13 @@ internal class WalkFollower(private val cells: WarpCells, val path: WalkPath) {
 		for (i in 1 until it.size) it[i] = it[i - 1] + segmentLength(i)
 	}
 
-	fun update(x: Double, y: Double, z: Double, speed: Double, onGround: Boolean): Steer {
+	/**
+	 * One tick: feet at ([x], [y], [z]) moving at ([vx], [vz]) blocks per tick on ground of [friction] (the block under
+	 * the feet, [NORMAL_FRICTION] for most blocks, 0.98 for ice and packed ice).
+	 */
+	fun update(x: Double, y: Double, z: Double, vx: Double, vz: Double, onGround: Boolean, friction: Double = NORMAL_FRICTION): Steer {
+		val speed = sqrt(vx * vx + vz * vz)
+		val slippery = friction > NORMAL_FRICTION + 0.01
 		val result = steer
 		result.jump = false
 		result.sprint = false
@@ -97,11 +105,19 @@ internal class WalkFollower(private val cells: WarpCells, val path: WalkPath) {
 			if (!WalkCells.lineClear(cells, x, z, result.targetX, result.targetZ, y0, path.pointFeet(segment - 1))) {
 				fillTarget(result, bx, bz)
 			}
-			result.sprint = straightAhead(segment, result.progress) > SPRINT_STRAIGHT && speed > SPRINT_MIN_SPEED
+			result.sprint = !slippery && straightAhead(segment, result.progress) > SPRINT_STRAIGHT && speed > SPRINT_MIN_SPEED
 		}
-		// Coasting in: a released run still slides speed · 2.2 blocks.
-		val coast = speed * HideonleafWalkModel.COAST_FACTOR
-		if (result.remaining < coast + BRAKE_MARGIN && kind == WalkCells.WALK && isLastWalk(segment)) result.brake = true
+		// Coasting in: a released run still slides speed · coast factor blocks; brake only while the feet move towards the
+		// end (past it or drifting off, the keys steer back).
+		if (kind == WalkCells.WALK && isLastWalk(segment)) {
+			val ex = path.pointX(last) - x
+			val ez = path.pointZ(last) - z
+			val toEnd = sqrt(ex * ex + ez * ez)
+			val approaching = vx * ex + vz * ez > 0.0
+			if (approaching && toEnd < speed * coastFactor(friction) + BRAKE_MARGIN) result.brake = true
+		}
+		// On ice the run is held at a walking pace: released above it, it glides on.
+		if (slippery && kind == WalkCells.WALK && speed > SLIPPERY_MAX_SPEED) result.brake = true
 		look(result, result.progress + LOOK_AHEAD)
 		return result
 	}
@@ -217,6 +233,22 @@ internal class WalkFollower(private val cells: WarpCells, val path: WalkPath) {
 		const val LOOKAHEAD_PER_SPEED = 3.0
 
 		fun lookahead(speed: Double): Double = (MIN_LOOKAHEAD + LOOKAHEAD_PER_SPEED * speed).coerceIn(MIN_LOOKAHEAD, MAX_LOOKAHEAD)
+
+		/** Friction of normal ground (vanilla's default block friction). */
+		const val NORMAL_FRICTION = 0.6
+
+		/** Above this speed (blocks per tick) on slippery ground the keys are released. */
+		const val SLIPPERY_MAX_SPEED = 0.14
+
+		/**
+		 * Coast of a released run per unit of speed on ground of [friction]: vanilla keeps friction · 0.91 of the motion
+		 * per tick on the ground, so a run of speed v still slides v / (1 - friction · 0.91): [HideonleafWalkModel.COAST_FACTOR]
+		 * (2.2) on normal ground, 9.2 on ice and packed ice.
+		 */
+		fun coastFactor(friction: Double): Double = 1.0 / (1.0 - (friction * GROUND_KEEP).coerceIn(0.0, 0.99))
+
+		/** Share of the horizontal motion that stays per tick on the ground, per unit of friction (vanilla). */
+		private const val GROUND_KEEP = 0.91
 
 		/** A walk waypoint counts as passed this close (blocks), or past its perpendicular within 2.5 times that. */
 		const val PASS_RADIUS = 0.45
