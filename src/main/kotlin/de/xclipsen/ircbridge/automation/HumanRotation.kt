@@ -371,9 +371,11 @@ internal object HumanRotation {
 		return distanceToTarget() < LOOSE_SETTLED_ANGLE && speed < LOOSE_SETTLED_SPEED * speedFactor
 	}
 
-	/** Yaw and pitch bits of the last sent rotation ([onRotationSent]); NaN (no real rotation) until the first one. */
+	/** The last sent rotation ([onRotationSent]); NaN, equal to no camera, until the first one. */
 	@Volatile
-	private var sentRotation = packRotation(Float.NaN, Float.NaN)
+	private var sentYaw = Float.NaN
+	@Volatile
+	private var sentPitch = Float.NaN
 
 	/**
 	 * Gate for teleport clicks: a precise aim whose settle is over, whose camera sits exactly on the target and whose
@@ -392,16 +394,15 @@ internal object HumanRotation {
 	 */
 	fun rotationSent(player: LocalPlayer): Boolean {
 		if (!player.connection.hasClientLoaded() || Minecraft.getInstance().cameraEntity !== player) return true
-		return sentRotation == packRotation(player.yRot, player.xRot)
+		// Numeric equality, as vanilla decides whether to resend (-0.0 equals 0.0).
+		return sentYaw == player.yRot && sentPitch == player.xRot
 	}
 
 	/** Records the rotation of a sent movement or teleport confirmation packet; called from the network send path. */
 	fun onRotationSent(yaw: Float, pitch: Float) {
-		sentRotation = packRotation(yaw, pitch)
+		sentYaw = yaw
+		sentPitch = pitch
 	}
-
-	private fun packRotation(yaw: Float, pitch: Float): Long =
-		(yaw.toRawBits().toLong() shl 32) or (pitch.toRawBits().toLong() and 0xFFFF_FFFFL)
 
 	/** A precise aim is active (its move may still be running). */
 	val isPrecise: Boolean
