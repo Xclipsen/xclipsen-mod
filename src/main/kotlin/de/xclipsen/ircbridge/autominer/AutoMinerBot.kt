@@ -1535,7 +1535,7 @@ object AutoMinerBot {
 	/** Ticks after the last move the player still counts as moving (timeouts let go instead of excluding). */
 	private const val MOVE_GRACE_TICKS = 10L
 	/** The player's own input while waiting holds off the next pick and the claim trip this long (they look for the next spot). */
-	private const val PLAYER_SETTLE_TICKS = 20L
+	private const val PLAYER_SETTLE_TICKS = 8L
 	/** Mouse turns against the lock that add up to this many degrees, each within [MOUSE_TURN_WINDOW_MS] of the last, hand over. */
 	private const val MOUSE_HANDOVER_DEGREES = 2.0
 	private const val MOUSE_TURN_WINDOW_MS = 250L
