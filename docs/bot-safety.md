@@ -78,7 +78,11 @@ world change, forced rotation (setting, 25°), low health (setting, 35 %), anoth
 `nearbyPlayerMs = 0` (la: stop at once), staff chat, name mention, its chat words, and the full-inventory line as a
 warning. It expects no damage (the damage guard stays off; mobs hit miners) and makes no moves of its own; the player
 may walk, sneak, sprint and jump meanwhile (`AutomationInput.playerMovement`), which stays far below the teleport jump,
-so every position jump is still a teleport. It records entering a Glacite Mineshaft itself; every screen stops it
+so every position jump is still a teleport. Its attack key stays down the whole time it mines (la: like a held left
+click, also between blocks and while the camera turns); its `holdAttack` guard lets it up only over an entity, so neither
+the hold nor a click lands on a player or NPC. Its targeting treats every other player's hitbox (inflated by
+`AutoMinerTargeting.PLAYER_CLEARANCE`, 0.3) as an obstacle in the line of sight, drops a target once a player steps
+into the line and checks the Pickobulus throw the same way. It records entering a Glacite Mineshaft itself; every screen stops it
 through `BotScreenPolicy`, a server menu right after the player's own key or click (`ownMenu`) quietly.
 
 ## Failsafe alert

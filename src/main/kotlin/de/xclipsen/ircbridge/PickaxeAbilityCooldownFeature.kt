@@ -130,7 +130,8 @@ object PickaxeAbilityCooldownFeature {
 	/**
 	 * "You used your Pickobulus Pickaxe Ability!" ends the ready state right away; "Pickobulus is now available!" makes
 	 * it ready at once (the tab list's countdown shows whole seconds and runs up to a second early, so its predicted
-	 * ready is not [AbilityStatus.confirmed]); "This ability is on cooldown for Ns." puts the countdown back to N s.
+	 * ready is not [AbilityStatus.confirmed]); "This ability is on cooldown for Ns." shortly after that predicted ready puts
+	 * the countdown back to N s.
 	 */
 	fun onIncomingGameMessage(message: Component, overlay: Boolean) {
 		val line = parseLine(message.string, overlay) ?: return
@@ -147,17 +148,23 @@ object PickaxeAbilityCooldownFeature {
 					PickobulusHelperFeature.onAbilityUsed(line.ability)
 				}
 				is AbilityLine.Available -> {
+					// Keeps the tab's text, so a tab list still showing the last second does not undo it.
 					val tracked = trackedStatus
-					if (tracked != null && tracked.name.equals(line.ability, ignoreCase = true)) {
-						trackedStatus = TrackedAbilityStatus(tracked.name, "Available", null)
+					val readyAt = tracked?.readyAtMs
+					if (tracked != null && readyAt != null && tracked.name.equals(line.ability, ignoreCase = true)) {
+						trackedStatus = tracked.copy(readyAtMs = minOf(readyAt, now), confirmed = true)
 					}
 				}
 				is AbilityLine.OnCooldown -> {
 					cooldownLineSeconds = line.seconds
 					cooldownLineAtMs = now
+					// Other items share the line: only a short answer right after the countdown's own early end counts.
 					val tracked = trackedStatus
-					if (tracked != null && tracked.toDisplayStatus(now).ready) {
-						trackedStatus = TrackedAbilityStatus(tracked.name, tracked.serverStateText, now + (line.seconds * 1000.0).toLong())
+					val readyAt = tracked?.readyAtMs
+					if (tracked != null && readyAt != null && !tracked.confirmed && readyAt <= now && now - readyAt <= COOLDOWN_CORRECTION_WINDOW_MS &&
+						line.seconds <= MAX_COOLDOWN_CORRECTION_S
+					) {
+						trackedStatus = tracked.copy(readyAtMs = now + (line.seconds * 1000.0).toLong())
 					}
 				}
 			}
@@ -243,6 +250,8 @@ object PickaxeAbilityCooldownFeature {
 				createTrackedStatus(serverStatus, now)
 			serverStatus.ready ->
 				TrackedAbilityStatus(serverStatus.name, serverStatus.stateText, null)
+			// The chat said available while the tab list still counts its last seconds down.
+			currentTracked.confirmed && (serverStatus.remainingMs ?: Long.MAX_VALUE) <= CONFIRMED_TAB_LAG_MS -> currentTracked
 			currentTracked.serverStateText != serverStatus.stateText ->
 				createTrackedStatus(serverStatus, now)
 			else -> currentTracked
@@ -400,6 +409,8 @@ object PickaxeAbilityCooldownFeature {
 		val name: String,
 		val serverStateText: String,
 		val readyAtMs: Long?,
+		/** The chat's "is now available!" came before the tab list caught up. */
+		val confirmed: Boolean = false,
 	) {
 		fun toDisplayStatus(now: Long): AbilityStatus {
 			if (readyAtMs == null) {
@@ -408,7 +419,7 @@ object PickaxeAbilityCooldownFeature {
 
 			val remainingMs = readyAtMs - now
 			return if (remainingMs <= 0L) {
-				AbilityStatus(name, "Ready", ready = true, confirmed = false, readySinceMs = readyAtMs)
+				AbilityStatus(name, "Ready", ready = true, confirmed = confirmed, readySinceMs = if (confirmed) 0L else readyAtMs)
 			} else {
 				AbilityStatus(name, formatRemainingMs(remainingMs), ready = false)
 			}
@@ -474,6 +485,11 @@ object PickaxeAbilityCooldownFeature {
 
 	private const val UPDATE_INTERVAL_TICKS = 5
 	private const val USED_ABILITY_GRACE_MS = 5_000L
+	/** An "on cooldown" line corrects the countdown only this soon after its predicted ready, and only this short. */
+	private const val COOLDOWN_CORRECTION_WINDOW_MS = 5_000L
+	private const val MAX_COOLDOWN_CORRECTION_S = 5.0
+	/** A tab countdown this short still lags behind the chat's "is now available!". */
+	private const val CONFIRMED_TAB_LAG_MS = 2_000L
 	private const val MAX_MESSAGE_LENGTH = 256
 	private val USED_ABILITY_PATTERN = Regex("(?i)You used your (.+?) Pickaxe Ability!")
 	private val AVAILABLE_PATTERN = Regex("(?i)(.{3,40}?) is now available!")

@@ -151,7 +151,8 @@ XCLIPSEN_SIM_SCENARIO=mining XCLIPSEN_SIM_LATENCY=0 XCLIPSEN_SIM_SET=inputJitter
 XCLIPSEN_SIM_SCENARIO=mining XCLIPSEN_SIM_MINER=macro XCLIPSEN_SIM_GOURMAND_AT=10 XCLIPSEN_SIM_START_AT=-55.5,143,137.5 scripts/sim-autotest.sh 300
 XCLIPSEN_SIM_SCENARIO=mining XCLIPSEN_SIM_MINER_CONFIG=autoMinerMode=fastest,autoMinerMineshaftHunting=true XCLIPSEN_SIM_PORTAL_AT=60 scripts/sim-autotest.sh 90
 XCLIPSEN_SIM_SCENARIO=mining XCLIPSEN_SIM_COMMISSIONS=1 XCLIPSEN_SIM_MINER_CONFIG=autoMinerPreset=commissions scripts/sim-autotest.sh 240
-XCLIPSEN_SIM_SCENARIO=mining XCLIPSEN_SIM_WALK=forward:15,stop:60,left+sneak:20,stop:60,back+jump:15,stop:60 scripts/sim-autotest.sh 240
+XCLIPSEN_SIM_SCENARIO=mining XCLIPSEN_SIM_WALK=left:8,stop:40,right:8,stop:40,jump:5,stop:40,forward+sneak:10,stop:40 scripts/sim-autotest.sh 240
+XCLIPSEN_SIM_SCENARIO=mining XCLIPSEN_SIM_DUMMY='-53.5,143,137.5;-55.5,143,139.5' XCLIPSEN_SIM_MINER_CONFIG=autoMinerFailsafePlayerNearby=false scripts/sim-autotest.sh 240
 python3 -I scripts/miner-target-steps.py build/sim-autotest/<label>/client.log   # step distances of the target order
 ./gradlew runTestmodClient -PskipUpload -PtestmodWorld=dwarven -PtestmodDwarvenRegionDir=$PWD/data/dwarven-region   # manual
 ```
@@ -160,7 +161,9 @@ python3 -I scripts/miner-target-steps.py build/sim-autotest/<label>/client.log  
 `XCLIPSEN_SIM_GOURMAND_AT` and `XCLIPSEN_SIM_PORTAL_AT` (seconds into the run), `XCLIPSEN_SIM_MINER_CONFIG` (Auto Miner
 settings for the run, `autoMiner<Field>=value,...`, not saved), `XCLIPSEN_SIM_COMMISSIONS=1` (the fake commissions
 below, before the start), `XCLIPSEN_SIM_WALK` (`<keys>:<ticks>,...` with `forward`, `back`, `left`, `right`, `jump`,
-`sneak`, `sprint` joined by `+`, or `stop`; repeated over the run, relative to the camera the miner turns) and
+`sneak`, `sprint` joined by `+`, or `stop`; repeated over the run, relative to the camera the miner turns),
+`XCLIPSEN_SIM_DUMMY` (`x,y,z;...`: a player only the client sees, `RemotePlayer` "SimDummy", moved to the next
+position every 15 s, for the Auto Miner's line-of-sight check; switch the player-nearby failsafe off for it) and
 `XCLIPSEN_SIM_START_AT` (default `-55.5,143,137.5`, about 166 exposed Mithril in reach) are the mining options; latency, label, terrain and the fresh
 world work as for the Hideonleaf runs (`docs/hideonleaf-planner.md`). The world template is
 `build/sim-autotest/world-template-dwarven`. `report.txt` (`scripts/sim-mining-report.py`) shows blocks per family,
