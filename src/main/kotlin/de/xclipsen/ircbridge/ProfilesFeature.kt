@@ -24,6 +24,7 @@ object ProfilesFeature {
 	const val LOADOUT_SLOT_COUNT = 12
 
 	private val loadoutTitlePattern = Regex("^\\((\\d{1,2})/(\\d{1,2})\\) Loadouts$")
+	private val equippedLorePattern = Regex("\\bequipped\\b", RegexOption.IGNORE_CASE)
 	private val swapMenuTitlePattern = Regex("\\((\\d+)/(\\d+)\\) (Armor Sets|Equipment Sets|Loadouts)")
 	private val keyNamePattern = Regex("^key\\.keyboard\\.[a-z0-9._-]{1,48}$")
 	private val whitespacePattern = Regex("\\s+")
@@ -63,6 +64,13 @@ object ProfilesFeature {
 	// The island the auto-swap last reacted to; cleared on world change so every arrival on an island counts.
 	private var lastAutoSwapIsland = IslandType.NONE
 	private var lastAutoSwapState = "idle"
+	// A macro's loadout swap before its start; see equipLoadoutForMacro.
+	private var macroLoadout: MacroLoadoutRequest? = null
+	private var lastMacroLoadoutState = "idle"
+	// The loadout slot Hypixel last confirmed for a click of this mod (0: unknown); any other equip line makes it unknown.
+	private var lastClickedLoadoutSlot = 0
+	private var lastLoadoutClickTick = -1L
+	private var lastEquippedLoadoutSlot = 0
 
 	fun normalizeConfig(config: BridgeConfig) {
 		val seenIds = hashSetOf<String>()
@@ -207,6 +215,10 @@ object ProfilesFeature {
 		if (!normalized.startsWith(EQUIPPED_PREFIX, ignoreCase = true) || !normalized.endsWith('!')) return
 		lastConfirmationSource = source
 		lastConfirmationText = takeCodePoints(normalized, MAX_DIAGNOSTIC_MESSAGE_LENGTH)
+		val ownClick = lastClickedLoadoutSlot != 0 && clientTick - lastLoadoutClickTick <= CONFIRMATION_WINDOW_TICKS
+		lastEquippedLoadoutSlot = if (ownClick) lastClickedLoadoutSlot else 0
+		lastClickedLoadoutSlot = 0
+		macroLoadout?.takeIf { it.phase == MacroLoadoutPhase.WAIT_FOR_CONFIRMATION && ownClick }?.confirmed = true
 	}
 
 	fun onStartClientTick() {
@@ -223,6 +235,7 @@ object ProfilesFeature {
 		}
 		endLoadoutsMenuWaitOnClose(client)
 		processQueuedLoadout(client, config)
+		processMacroLoadout(client)
 		processIslandAutoSwap(client, config)
 	}
 
@@ -240,7 +253,13 @@ object ProfilesFeature {
 		return true
 	}
 
-	fun resetRuntimeState() {
+	/** [disconnect] also forgets which loadout is equipped; a world change on the same server keeps it. */
+	fun resetRuntimeState(disconnect: Boolean = true) {
+		finishMacroLoadout("the world changed")
+		if (disconnect) {
+			lastClickedLoadoutSlot = 0
+			lastEquippedLoadoutSlot = 0
+		}
 		suppressReopenUntilClientTick = -1L
 		clearScreenNextTick = false
 		clearLoadoutQueue()
@@ -310,13 +329,16 @@ object ProfilesFeature {
 			"queuedLoadout=$queuedLoadoutSlot, awaitingLoadouts=${isAwaitingLoadoutsMenu()}, " +
 			"autoCloseState=$lastAutoCloseState, lastConfirmation=$lastConfirmationSource:$lastConfirmationText, " +
 			"island=${LocationTracker.currentIsland}, autoProfile=${autoProfileFor(config, LocationTracker.currentIsland)?.name ?: "none"}, " +
-			"autoSwapState=$lastAutoSwapState, " +
+			"autoSwapState=$lastAutoSwapState, macroLoadout=${macroLoadout?.let { "${it.phase}:${it.slot}" } ?: lastMacroLoadoutState}, " +
+			"equippedLoadout=${if (lastEquippedLoadoutSlot == 0) "unknown" else lastEquippedLoadoutSlot}, " +
 			"returnTo=${if (config.activityProfileAutoId.isEmpty()) "none" else config.activityProfiles.firstOrNull { it.id == config.activityProfileReturnId }?.name ?: "no profile"}"
 	}
 
 	private sealed interface LoadoutTarget {
 		data object NotLoadoutMenu : LoadoutTarget
 		data class Ready(val menuIndex: Int) : LoadoutTarget
+		/** The slot offers no equip click because it is the loadout already worn. */
+		data object AlreadyEquipped : LoadoutTarget
 		/** [retryable] failures can clear up once Hypixel has sent the menu content. */
 		data class Blocked(val key: String, val message: String, val retryable: Boolean = false) : LoadoutTarget
 	}
@@ -329,6 +351,10 @@ object ProfilesFeature {
 	): Boolean {
 		return when (val target = resolveLoadoutTarget(client, screen, loadoutSlot)) {
 			LoadoutTarget.NotLoadoutMenu -> false
+			LoadoutTarget.AlreadyEquipped -> {
+				feedback("equipped-$loadoutSlot", "Loadout slot $loadoutSlot is already equipped.")
+				true
+			}
 			is LoadoutTarget.Blocked -> {
 				// A key pressed right after the menu opened waits for the content instead of failing.
 				if (target.retryable && isAwaitingLoadoutsMenu()) queueLoadout(loadoutSlot) else feedback(target.key, target.message)
@@ -367,8 +393,10 @@ object ProfilesFeature {
 		if (slot.item.isEmpty) {
 			return LoadoutTarget.Blocked("missing-slot-$loadoutSlot", "Loadout slot $loadoutSlot is not available.", retryable = true)
 		}
-		val lore = slot.item.get(DataComponents.LORE)?.lines().orEmpty()
-		if (lore.none { normalizeVisibleText(it.string) == EQUIP_LORE }) {
+		val lore = slot.item.get(DataComponents.LORE)?.lines().orEmpty().map { normalizeVisibleText(it.string) }
+		if (lore.none { it == EQUIP_LORE }) {
+			// The worn loadout has no equip line; its lore says it is equipped instead.
+			if (lore.any { equippedLorePattern.containsMatchIn(it) }) return LoadoutTarget.AlreadyEquipped
 			return LoadoutTarget.Blocked("not-configured-$loadoutSlot", "Loadout slot $loadoutSlot is not configured or cannot be equipped.", retryable = true)
 		}
 		if (normalizeVisibleText(slot.item.hoverName.string).isBlank()) {
@@ -377,26 +405,41 @@ object ProfilesFeature {
 		return LoadoutTarget.Ready(menuIndex)
 	}
 
-	private fun clickLoadout(client: Minecraft, screen: AbstractContainerScreen<*>, loadoutSlot: Int, menuIndex: Int, config: BridgeConfig) {
-		val player = client.player ?: return
+	/** One left click on the validated slot; [close] closes the menu right after it. False when there was nothing to click with. */
+	private fun clickLoadout(
+		client: Minecraft,
+		screen: AbstractContainerScreen<*>,
+		loadoutSlot: Int,
+		menuIndex: Int,
+		config: BridgeConfig,
+		close: Boolean = config.profilesAutoCloseLoadoutMenu,
+	): Boolean {
+		val player = client.player ?: return false
 		val gameMode = client.gameMode
 		if (gameMode == null) {
 			feedback("no-game-mode", "Loadout slot $loadoutSlot could not be clicked.")
-			return
+			return false
 		}
 		loadoutsMenuExpectedUntilMs = 0L
 		gameMode.handleContainerInput(screen.menu.containerId, menuIndex, 0, ContainerInput.PICKUP, player)
+		lastClickedLoadoutSlot = loadoutSlot
+		lastLoadoutClickTick = clientTick
 		lastAutoCloseState = "clicked:$loadoutSlot"
-		if (config.profilesAutoCloseLoadoutMenu) {
+		if (close) {
 			// Like Shizo's Loadout Keybinds: close right after the click, then arm the reopen guard.
-			player.closeContainer()
-			// Vanilla sets missTime to 10000 every tick a screen is open, so a farming key held through the swap (e.g. a
-			// SkyHanni garden keybind or Mousemat Farming Keybinds, whose held keys are event-tracked through the menu)
-			// would not break blocks again until released; clearing it resumes the held key.
-			client.missTime = 0
+			closeLoadoutsMenu(client)
 			lastAutoCloseState = "closed-after-click:$loadoutSlot"
 			if (config.profilesPreventLoadoutReopen) armReopenGuard()
 		}
+		return true
+	}
+
+	private fun closeLoadoutsMenu(client: Minecraft) {
+		client.player?.closeContainer()
+		// Vanilla sets missTime to 10000 every tick a screen is open, so a farming key held through the swap (e.g. a
+		// SkyHanni garden keybind or Mousemat Farming Keybinds, whose held keys are event-tracked through the menu)
+		// would not break blocks again until released; clearing it resumes the held key.
+		client.missTime = 0
 	}
 
 	/** The wait ends once the menu was open and is closed again (e.g. after a click by hand), so the keys reach the hotbar right away. */
@@ -420,6 +463,10 @@ object ProfilesFeature {
 		val screen = client.gui.screen() as? AbstractContainerScreen<*> ?: return
 		when (val target = resolveLoadoutTarget(client, screen, loadoutSlot)) {
 			LoadoutTarget.NotLoadoutMenu -> Unit
+			LoadoutTarget.AlreadyEquipped -> {
+				clearLoadoutQueue()
+				feedback("equipped-$loadoutSlot", "Loadout slot $loadoutSlot is already equipped.")
+			}
 			is LoadoutTarget.Blocked -> if (!target.retryable) {
 				clearLoadoutQueue()
 				feedback(target.key, target.message)
@@ -435,6 +482,150 @@ object ProfilesFeature {
 	}
 
 	/**
+	 * A macro's "Profile on Start": [profileId] becomes the active profile as if picked by hand, which also ends an island
+	 * detour, and chat says so. Returns the profile (also when it was active already), or null when no profile has that id.
+	 */
+	fun activateProfileForMacro(config: BridgeConfig, profileId: String): ActivityProfile? {
+		val profile = config.activityProfiles.firstOrNull { it.id == profileId } ?: return null
+		if (config.activeActivityProfileId == profile.id) return profile
+		config.activeActivityProfileId = profile.id
+		endDetour(config)
+		clearLoadoutQueue()
+		saveSwap()
+		Minecraft.getInstance().player?.sendSystemMessage(
+			Component.literal("Profiles: ").withStyle(ChatFormatting.GRAY)
+				.append(Component.literal(profile.name).withStyle(ChatFormatting.AQUA))
+				.append(Component.literal(" is now active.").withStyle(ChatFormatting.GRAY)),
+		)
+		return profile
+	}
+
+	/**
+	 * A macro's "Loadout on Start": once no screen is open, sends `/loadouts` (within the command spam budget), clicks
+	 * page-one [loadoutSlot] through the same checks as a loadout key, closes the menu and waits for Hypixel's "You
+	 * equipped" line and a few ticks for the hotbar. [onDone] runs once on the client tick: null when the loadout is on
+	 * (also when it was worn already), else the reason, a sentence. A slot this mod equipped last is not swapped again.
+	 * A new request replaces a running one, whose [onDone] is not called.
+	 */
+	fun equipLoadoutForMacro(loadoutSlot: Int, onDone: (String?) -> Unit) {
+		macroLoadout = null
+		if (loadoutSlot !in 1..LOADOUT_SLOT_COUNT) {
+			onDone("Loadout slot $loadoutSlot does not exist.")
+			return
+		}
+		if (loadoutSlot == lastEquippedLoadoutSlot) {
+			lastMacroLoadoutState = "kept:$loadoutSlot"
+			onDone(null)
+			return
+		}
+		clearLoadoutQueue()
+		macroLoadout = MacroLoadoutRequest(loadoutSlot, onDone)
+	}
+
+	/** Drops the macro's loadout swap without calling its callback (the player cancelled the start). */
+	fun cancelMacroLoadout() {
+		val request = macroLoadout ?: return
+		macroLoadout = null
+		lastMacroLoadoutState = "cancelled:${request.slot}"
+	}
+
+	private enum class MacroLoadoutPhase { WAIT_FOR_NO_SCREEN, WAIT_FOR_MENU, WAIT_FOR_CONFIRMATION, SETTLE }
+
+	private class MacroLoadoutRequest(val slot: Int, val onDone: (String?) -> Unit) {
+		var phase = MacroLoadoutPhase.WAIT_FOR_NO_SCREEN
+			private set
+		var phaseTicks = 0
+		var readyTicks = 0
+		var menuSeen = false
+		var confirmed = false
+		/** The last retryable problem of the slot, reported if the menu content never becomes clickable. */
+		var problem: String? = null
+
+		fun enter(next: MacroLoadoutPhase) {
+			phase = next
+			phaseTicks = 0
+		}
+	}
+
+	private fun processMacroLoadout(client: Minecraft) {
+		val request = macroLoadout ?: return
+		val player = client.player
+		if (player == null || !LocationTracker.isOnHypixelSkyBlock) return finishMacroLoadout("you are not on SkyBlock")
+		request.phaseTicks++
+		val screen = client.gui.screen()
+		when (request.phase) {
+			MacroLoadoutPhase.WAIT_FOR_NO_SCREEN -> {
+				if (request.phaseTicks > MACRO_STEP_TIMEOUT_TICKS) {
+					return finishMacroLoadout(if (screen != null) "close the open menu first" else "too many commands were sent just now")
+				}
+				if (screen != null || commandSpamScore + COMMAND_SPAM_COST > COMMAND_SPAM_LIMIT) return
+				commandSpamScore += COMMAND_SPAM_COST
+				player.connection.sendCommand(LOADOUTS_COMMAND)
+				request.enter(MacroLoadoutPhase.WAIT_FOR_MENU)
+			}
+			MacroLoadoutPhase.WAIT_FOR_MENU -> {
+				if (request.phaseTicks > MACRO_STEP_TIMEOUT_TICKS) {
+					return finishMacroLoadout(request.problem ?: "the Loadouts menu did not open in time")
+				}
+				val container = screen as? AbstractContainerScreen<*>
+				if (container == null) {
+					if (request.menuSeen) finishMacroLoadout("the Loadouts menu was closed before the loadout was equipped")
+					return
+				}
+				when (val target = resolveLoadoutTarget(client, container, request.slot)) {
+					LoadoutTarget.NotLoadoutMenu -> Unit
+					LoadoutTarget.AlreadyEquipped -> {
+						request.menuSeen = true
+						lastEquippedLoadoutSlot = request.slot
+						closeLoadoutsMenu(client)
+						request.confirmed = true
+						request.enter(MacroLoadoutPhase.SETTLE)
+					}
+					is LoadoutTarget.Blocked -> {
+						request.menuSeen = true
+						if (!target.retryable) return finishMacroLoadout(target.message)
+						request.problem = target.message
+						request.readyTicks = 0
+					}
+					is LoadoutTarget.Ready -> {
+						request.menuSeen = true
+						// The same short wait as a queued loadout key, so the click never lands on the frame the content arrived.
+						request.readyTicks++
+						if (request.readyTicks < QUEUED_CLICK_DELAY_TICKS) return
+						val config = XclipsenIrcBridgeClient.instance?.config() ?: return finishMacroLoadout("the config is unavailable")
+						if (!clickLoadout(client, container, request.slot, target.menuIndex, config, close = true)) {
+							return finishMacroLoadout("Loadout slot ${request.slot} could not be clicked.")
+						}
+						request.enter(MacroLoadoutPhase.WAIT_FOR_CONFIRMATION)
+					}
+				}
+			}
+			MacroLoadoutPhase.WAIT_FOR_CONFIRMATION -> when {
+				request.confirmed -> request.enter(MacroLoadoutPhase.SETTLE)
+				request.phaseTicks > MACRO_STEP_TIMEOUT_TICKS -> finishMacroLoadout("Hypixel did not confirm the loadout swap")
+			}
+			MacroLoadoutPhase.SETTLE -> {
+				// Without Prevent Reopen, Hypixel may open the menu again right after the click.
+				if (isLoadoutsMenuOpen(client)) closeLoadoutsMenu(client)
+				if (request.phaseTicks > MACRO_STEP_TIMEOUT_TICKS) return finishMacroLoadout("close the open menu first")
+				if (screen == null && request.phaseTicks >= MACRO_SETTLE_TICKS) finishMacroLoadout(null)
+			}
+		}
+	}
+
+	/** Ends the macro's loadout swap and reports [error] (null: equipped); a failure closes the Loadouts menu it opened. */
+	private fun finishMacroLoadout(error: String?) {
+		val request = macroLoadout ?: return
+		macroLoadout = null
+		lastMacroLoadoutState = if (error == null) "equipped:${request.slot}" else "failed:${request.slot}"
+		if (error != null && request.menuSeen) {
+			val client = Minecraft.getInstance()
+			if (isLoadoutsMenuOpen(client)) closeLoadoutsMenu(client)
+		}
+		request.onDone(error)
+	}
+
+	/**
 	 * Activates the profile assigned to the island the player just arrived on and remembers the profile picked before,
 	 * so an island no profile claims switches back to it, however many assigned islands were visited in between.
 	 * Picking a profile by hand during such a detour makes that profile the new one to return to.
@@ -443,6 +634,13 @@ object ProfilesFeature {
 		if (config == null || !config.profilesModuleEnabled || !LocationTracker.isOnHypixelSkyBlock) return
 		val island = LocationTracker.currentIsland
 		if (island == IslandType.NONE || island == IslandType.UNKNOWN || island == lastAutoSwapIsland) return
+		// A macro that picked its profile on start keeps it while it runs, through lobby hops and the trip to Galatea;
+		// the arrival counts as handled, so the stop does not swap either ("Profile on Start" stays after the stop).
+		if (MacroLauncher.holdsProfile()) {
+			lastAutoSwapIsland = island
+			lastAutoSwapState = "held-by-macro:$island"
+			return
+		}
 		// The Profiles screen and the ClickGUI hold a working copy whose Save would undo the swap, so wait until they are closed.
 		if (client.gui.screen() is ProfilesScreen || client.gui.screen() is XclipsenNebulaScreen) return
 		lastAutoSwapIsland = island
@@ -617,6 +815,13 @@ object ProfilesFeature {
 	private const val EQUIPMENT_MENU_TITLE = "Your Equipment and Stats"
 	private const val LOADOUT_QUEUE_WINDOW_MS = 3_000L
 	private const val QUEUED_CLICK_DELAY_TICKS = 2
+	private const val LOADOUTS_COMMAND = "loadouts"
+	/** Each step of a macro's loadout swap (menu open, confirmation, menu closed) may take this long, 3 s. */
+	private const val MACRO_STEP_TIMEOUT_TICKS = 60
+	/** Ticks after the confirmation before the macro starts, so the hotbar of the new loadout has arrived. */
+	private const val MACRO_SETTLE_TICKS = 5
+	/** An equip line this soon after a click of this mod belongs to that click. */
+	private const val CONFIRMATION_WINDOW_TICKS = 60L
 	/** Vanilla adds 20 per chat message or command, kicks above 200, and forgets 1 per tick; stay well below it. */
 	private const val COMMAND_SPAM_COST = 20
 	private const val COMMAND_SPAM_LIMIT = 140

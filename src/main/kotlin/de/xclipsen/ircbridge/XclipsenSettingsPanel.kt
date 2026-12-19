@@ -725,7 +725,7 @@ internal class XclipsenSettingsPanel(private val font: Font, private val host: H
 	private fun <T> openDropdown(row: SettingsRow, setting: DropdownSetting<T>) {
 		closePopups()
 		dropdownRow = row
-		dropdownPopup = XclipsenDropdownPopup(setting.options, setting.optionLabel, { setting.get(config) }, { value ->
+		dropdownPopup = XclipsenDropdownPopup(setting.options(config), setting.optionLabel, { setting.get(config) }, { value ->
 			setting.select(host.actions, value)
 			onValueChanged()
 		}).also { it.toggle() }

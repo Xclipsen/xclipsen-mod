@@ -18,7 +18,7 @@ The file is bundled into the core JAR and read by `ReleaseNotes.kt`; `ReleaseNot
 - New Sven 5 Solver: marks the wolf to hit in your Sven V fight, Alpha Chief included
 - New ClickGUI: Purple Sky design with a category sidebar and a search over every setting
 - New Release Notes: this block when you join SkyBlock, again with /xclipsen changelog
-- New Macro Launcher: press B on SkyBlock to start or stop a macro with one click
+- New Macro Launcher: press B to start or stop a macro; each can swap profile and loadout first
 - Change Menus: Profiles, Waypoints, Custom ESP, Dailies and the HUD editor in the new design
 - Change Minigames: new look, a Minigame Hub with an Online tab and an Invites screen
 - Change Hideonleaf Macro: left clicks only, new Click Distance slider and Follow Bullet option

@@ -282,7 +282,7 @@ class XclipsenIrcBridgeClient : ClientModInitializer {
 							.then(ClientCommandManager.literal("start").executes(::startExperimentsMacro))
 							.then(ClientCommandManager.literal("stop").executes(::stopExperimentsMacro))
 							.then(ClientCommandManager.literal("toggle").executes {
-								if (ExperimentationTableFeature.isMacroRunning()) stopExperimentsMacro(it) else startExperimentsMacro(it)
+								if (ExperimentationTableFeature.isMacroRunning()) stopExperimentsMacro(it) else toggleExperimentsMacroStart()
 							}),
 					)
 					.then(
@@ -1156,7 +1156,8 @@ class XclipsenIrcBridgeClient : ClientModInitializer {
 			context.source.sendFeedback(Component.literal("Hideonleaf Bot is already running. Use /xclipsen hideonleaf stop."))
 			return 0
 		}
-		return if (HideonleafBot.start(Minecraft.getInstance()) == null) 1 else 0
+		// Applies the module's profile and loadout first; every refusal is announced in chat.
+		return if (MacroLauncher.start(Minecraft.getInstance(), MacroLauncher.hideonleaf)) 1 else 0
 	}
 
 	private fun stopHideonleafBot(context: CommandContext<FabricClientCommandSource>): Int {
@@ -1174,10 +1175,13 @@ class XclipsenIrcBridgeClient : ClientModInitializer {
 		return 1
 	}
 
-	private fun startExperimentsMacro(context: CommandContext<FabricClientCommandSource>): Int {
-		val error = ExperimentationTableFeature.startMacro() ?: return 1
-		context.source.sendError(Component.literal("Auto Experiments: $error."))
-		return 0
+	// Both apply the module's profile and loadout first and announce every refusal in chat.
+	private fun startExperimentsMacro(context: CommandContext<FabricClientCommandSource>): Int =
+		if (MacroLauncher.start(Minecraft.getInstance(), MacroLauncher.experiments)) 1 else 0
+
+	private fun toggleExperimentsMacroStart(): Int {
+		MacroLauncher.startOrCancel(Minecraft.getInstance(), MacroLauncher.experiments)
+		return 1
 	}
 
 	private fun stopExperimentsMacro(context: CommandContext<FabricClientCommandSource>): Int {
@@ -1403,7 +1407,7 @@ class XclipsenIrcBridgeClient : ClientModInitializer {
 		EtherwarpWaypointAssist.onWorldChange()
 		WaypointFeature.onWorldChange()
 		WaypointMapTerrain.reset()
-		ProfilesFeature.resetRuntimeState()
+		ProfilesFeature.resetRuntimeState(disconnect = playDisconnect)
 		PickaxeAbilityCooldownFeature.onWorldChange()
 		PickobulusHelperFeature.onWorldChange()
 		MiningSpreadFeature.onWorldChange()

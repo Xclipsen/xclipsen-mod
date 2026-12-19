@@ -16,9 +16,9 @@ import java.util.Locale
 
 /**
  * One macro of the Macro Launcher. [isRunning] and [blocker] are cheap reads: the open launcher asks them every tick.
- * [blocker] says why the macro cannot start right now (its module is off, the wrong island), or null. [start] runs on the
- * client tick after the launcher closed, because a macro must not start under an open screen, and reports its own
- * problems in chat; [stop] is the player's stop.
+ * [blocker] says why the macro cannot start right now (its module is off, the wrong island), or null. [start] runs only
+ * through [MacroLauncher.start], after it applied [setup] (from the launcher once the launcher has closed), and reports
+ * its own problems in chat; [stop] is the player's stop.
  */
 internal class LauncherMacro(
 	val id: String,
@@ -29,9 +29,24 @@ internal class LauncherMacro(
 	val icon: Item,
 	val isRunning: () -> Boolean,
 	val blocker: () -> String?,
+	/** The module's "Profile on Start" and "Loadout on Start". */
+	val setup: (BridgeConfig) -> MacroStartSetup,
 	val start: (Minecraft) -> Unit,
 	val stop: () -> Unit,
 )
+
+/** What a macro sets up before every start: the Profiles profile to activate (blank: keep) and the loadout to equip (0: none). */
+internal data class MacroStartSetup(val profileId: String, val loadoutSlot: Int)
+
+/** A deleted profile or an impossible slot in a macro's start setup falls back to "Keep current"; pure, run on every load. */
+internal fun normalizeMacroStartSetup(config: BridgeConfig) {
+	fun profile(id: String?): String = id.orEmpty().takeIf { value -> config.activityProfiles.any { it.id == value } }.orEmpty()
+	fun slot(value: Int): Int = value.takeIf { it in 0..ProfilesFeature.LOADOUT_SLOT_COUNT } ?: 0
+	config.autoExperimentsStartProfileId = profile(config.autoExperimentsStartProfileId)
+	config.autoExperimentsStartLoadoutSlot = slot(config.autoExperimentsStartLoadoutSlot)
+	config.hideonleafMacroStartProfileId = profile(config.hideonleafMacroStartProfileId)
+	config.hideonleafMacroStartLoadoutSlot = slot(config.hideonleafMacroStartLoadoutSlot)
+}
 
 /** What a launcher row shows and what a click on it does; [of] is pure, so it is testable without a client. */
 internal sealed interface MacroRowState {
@@ -41,13 +56,17 @@ internal sealed interface MacroRowState {
 	/** A click starts the macro. */
 	data object Ready : MacroRowState
 
+	/** The macro's loadout is being equipped before it starts: a click cancels the start. */
+	data object Starting : MacroRowState
+
 	/** The macro cannot start now, for [reason] (a sentence without the final full stop). */
 	data class Blocked(val reason: String) : MacroRowState
 
 	companion object {
-		/** The row state from plain values; [otherRunning] is the label of another running macro. */
-		fun of(running: Boolean, otherRunning: String?, blocker: String?): MacroRowState = when {
+		/** The row state from plain values; [otherRunning] is the label of another macro that runs or is starting. */
+		fun of(running: Boolean, starting: Boolean, otherRunning: String?, blocker: String?): MacroRowState = when {
 			running -> Running
+			starting -> Starting
 			otherRunning != null -> Blocked("Stop $otherRunning first")
 			blocker != null -> Blocked(sentence(blocker))
 			else -> Ready
@@ -62,9 +81,10 @@ internal sealed interface MacroRowState {
 /**
  * The Macro Launcher (Controls): its key (B by default, rebindable in the Minecraft controls) or `/xclipsen macros`
  * opens [MacroLauncherScreen] on Hypixel SkyBlock, which lists every macro of [macros] with its state. One click starts a
- * macro or stops the running one. The launcher starts no macro while another one runs, since they share the player's
- * inputs; the macros' own keys and commands do not check that. A new macro is one more [LauncherMacro] in [macros]; its
- * own module keeps its settings, gates and commands.
+ * macro or stops the running one. Every start, from the launcher or the macro's own key or command, goes through [start]:
+ * no macro starts while another one runs (they share the player's inputs), and the module's "Profile on Start" and
+ * "Loadout on Start" are applied first. A new macro is one more [LauncherMacro] in [macros] whose key and commands call
+ * [start] or [startOrCancel]; its own module keeps its settings, gates and commands.
  */
 object MacroLauncher {
 	private val LOGGER = LoggerFactory.getLogger("xclipsen_mod/macros")
@@ -73,34 +93,41 @@ object MacroLauncher {
 		KeyMapping("key.xclipsen.macro_launcher", InputConstants.Type.KEYBOARD, InputConstants.KEY_B, XclipsenKeys.CATEGORY),
 	)
 
-	internal val macros: List<LauncherMacro> = listOf(
-		LauncherMacro(
-			id = "experiments",
-			label = "Auto Experiments",
-			section = ConfigSection.EXPERIMENTS,
-			icon = Items.ENCHANTING_TABLE,
-			isRunning = ExperimentationTableFeature::isMacroRunning,
-			blocker = ExperimentationTableFeature::macroStartBlocker,
-			start = { _ -> ExperimentationTableFeature.startMacro()?.let { chat("Auto Experiments can't start: ${MacroRowState.sentence(it)}.") } },
-			stop = { ExperimentationTableFeature.stopMacro("Stopped from the Macro Launcher") },
-		),
-		LauncherMacro(
-			id = "hideonleaf",
-			label = "Hideonleaf Macro",
-			section = ConfigSection.HIDEONLEAF_MACRO,
-			icon = Items.SHULKER_SHELL,
-			isRunning = { HideonleafBot.isRunning },
-			blocker = HideonleafBot::startBlocker,
-			// The bot announces why it did not start itself.
-			start = { client -> HideonleafBot.start(client) },
-			stop = { HideonleafBot.stop("stopped from the Macro Launcher", HideonleafStopCause.USER) },
-		),
+	internal val experiments = LauncherMacro(
+		id = "experiments",
+		label = "Auto Experiments",
+		section = ConfigSection.EXPERIMENTS,
+		icon = Items.ENCHANTING_TABLE,
+		isRunning = ExperimentationTableFeature::isMacroRunning,
+		blocker = ExperimentationTableFeature::macroStartBlocker,
+		setup = { MacroStartSetup(it.autoExperimentsStartProfileId, it.autoExperimentsStartLoadoutSlot) },
+		start = { _ -> ExperimentationTableFeature.startMacro()?.let { chat("Auto Experiments can't start: ${MacroRowState.sentence(it)}.") } },
+		stop = { ExperimentationTableFeature.stopMacro("Stopped from the Macro Launcher") },
 	)
+
+	internal val hideonleaf = LauncherMacro(
+		id = "hideonleaf",
+		label = "Hideonleaf Macro",
+		section = ConfigSection.HIDEONLEAF_MACRO,
+		icon = Items.SHULKER_SHELL,
+		isRunning = { HideonleafBot.isRunning },
+		blocker = HideonleafBot::startBlocker,
+		setup = { MacroStartSetup(it.hideonleafMacroStartProfileId, it.hideonleafMacroStartLoadoutSlot) },
+		// The bot announces why it did not start itself.
+		start = { client -> HideonleafBot.start(client) },
+		stop = { HideonleafBot.stop("stopped from the Macro Launcher", HideonleafStopCause.USER) },
+	)
+
+	internal val macros: List<LauncherMacro> = listOf(experiments, hideonleaf)
 
 	/** The macro a launcher click asked to start; it starts on the next tick, once the launcher has closed. */
 	private var pendingStart: LauncherMacro? = null
 	/** `/xclipsen macros` ran: open the launcher on the next tick, after the chat screen closed. */
 	private var pendingOpen = false
+	/** The macro whose start waits for its loadout swap. */
+	private var preparing: LauncherMacro? = null
+	/** The macro that activated its "Profile on Start"; the island auto-swap leaves the profile alone while it runs. */
+	private var profileHolder: LauncherMacro? = null
 
 	/** Forces class initialisation so the key mapping is registered during client init. */
 	fun init() = Unit
@@ -119,9 +146,86 @@ object MacroLauncher {
 		if (pressed) openFromKey(client)
 	}
 
+	/** A pending start of [preparing] ends through the loadout swap's callback (Profiles resets it on a world change). */
 	fun onWorldChange() {
 		pendingStart = null
 		pendingOpen = false
+	}
+
+	/**
+	 * Starts [macro] as every start does: if it can start, its "Profile on Start" becomes active, its "Loadout on Start"
+	 * is equipped through /loadouts, and only then does the macro start; a failed swap starts nothing and chat names the
+	 * reason. Every refusal is announced in chat. Returns true when the macro started or waits for its loadout.
+	 */
+	internal fun start(client: Minecraft, macro: LauncherMacro): Boolean {
+		when (val state = state(macro)) {
+			MacroRowState.Running -> {
+				chat("${macro.label} is already running.")
+				return false
+			}
+			MacroRowState.Starting -> {
+				chat("${macro.label} is already getting ready.")
+				return false
+			}
+			is MacroRowState.Blocked -> {
+				chat("${macro.label} can't start: ${state.reason}.")
+				return false
+			}
+			MacroRowState.Ready -> Unit
+		}
+		val config = XclipsenIrcBridgeClient.instance?.config() ?: return false
+		val setup = macro.setup(config)
+		if (ProfilesFeature.activateProfileForMacro(config, setup.profileId) != null) profileHolder = macro
+		if (setup.loadoutSlot == 0) {
+			LOGGER.info("Macro Launcher: starting {}", macro.id)
+			macro.start(client)
+			return true
+		}
+		LOGGER.info("Macro Launcher: equipping loadout {} before starting {}", setup.loadoutSlot, macro.id)
+		preparing = macro
+		// The callback may run right away, when this mod equipped that loadout last.
+		ProfilesFeature.equipLoadoutForMacro(setup.loadoutSlot) { error -> finishPreparing(macro, error) }
+		return true
+	}
+
+	/** A macro's toggle while it is not running: cancels a start that waits for its loadout, else [start]s it. */
+	internal fun startOrCancel(client: Minecraft, macro: LauncherMacro) {
+		if (preparing === macro) cancel(macro) else start(client, macro)
+	}
+
+	/** Cancels the start of [macro] while its loadout is being equipped; the profile it activated stays. */
+	internal fun cancel(macro: LauncherMacro) {
+		if (preparing !== macro) return
+		preparing = null
+		ProfilesFeature.cancelMacroLoadout()
+		chat("${macro.label}: start cancelled.")
+	}
+
+	/** True while a macro that activated its "Profile on Start" runs or waits for its loadout; read by the island auto-swap. */
+	fun holdsProfile(): Boolean {
+		val holder = profileHolder ?: return false
+		if (holder === preparing || holder.isRunning()) return true
+		profileHolder = null
+		return false
+	}
+
+	private fun finishPreparing(macro: LauncherMacro, error: String?) {
+		if (preparing !== macro) return
+		preparing = null
+		if (error != null) {
+			LOGGER.info("Macro Launcher: {} did not start, loadout swap failed: {}", macro.id, error)
+			chat("${macro.label} didn't start: ${MacroRowState.sentence(error)}.")
+			return
+		}
+		// The swap took a moment: check again, as a launcher click does.
+		when (val state = state(macro)) {
+			MacroRowState.Ready -> {
+				LOGGER.info("Macro Launcher: starting {}", macro.id)
+				macro.start(Minecraft.getInstance())
+			}
+			is MacroRowState.Blocked -> chat("${macro.label} can't start: ${state.reason}.")
+			MacroRowState.Running, MacroRowState.Starting -> Unit
+		}
 	}
 
 	/** `/xclipsen macros`: null when the launcher opens on the next tick, else why it does not. */
@@ -131,11 +235,12 @@ object MacroLauncher {
 		return null
 	}
 
-	/** The row state of [macro]: running, ready, or why it cannot start (another macro runs, its own blocker). */
+	/** The row state of [macro]: running, starting, ready, or why it cannot start (another macro runs, its own blocker). */
 	internal fun state(macro: LauncherMacro): MacroRowState {
 		if (macro.isRunning()) return MacroRowState.Running
-		val other = macros.firstOrNull { it !== macro && it.isRunning() }
-		return MacroRowState.of(running = false, otherRunning = other?.label, blocker = if (other == null) macro.blocker() else null)
+		if (preparing === macro) return MacroRowState.Starting
+		val other = macros.firstOrNull { it !== macro && (it.isRunning() || it === preparing) }
+		return MacroRowState.of(running = false, starting = false, otherRunning = other?.label, blocker = if (other == null) macro.blocker() else null)
 	}
 
 	/** A launcher click on a ready macro: it starts once the launcher has closed (see [onTick]). */
@@ -152,11 +257,12 @@ object MacroLauncher {
 			when (val state = state(macro)) {
 				MacroRowState.Running -> "${macro.id}=running"
 				MacroRowState.Ready -> "${macro.id}=ready"
+				MacroRowState.Starting -> "${macro.id}=starting"
 				is MacroRowState.Blocked -> "${macro.id}=blocked(${state.reason})"
 			}
 		}
 		return "enabled=${config?.macroLauncherModuleEnabled == true}, skyblock=${LocationTracker.isOnHypixelSkyBlock}, key=${keyName()}, " +
-			"pending=${pendingStart?.id ?: "none"}, macros=[$states]"
+			"pending=${pendingStart?.id ?: "none"}, profileHold=${if (holdsProfile()) profileHolder?.id else "none"}, macros=[$states]"
 	}
 
 	private fun openProblem(): String? = when {
@@ -189,17 +295,10 @@ object MacroLauncher {
 			LOGGER.info("Macro Launcher: dropped the start of {} (screen or player changed)", macro.id)
 			return
 		}
-		when (val state = state(macro)) {
-			MacroRowState.Running -> return
-			is MacroRowState.Blocked -> chat("${macro.label} can't start: ${state.reason}.")
-			MacroRowState.Ready -> {
-				LOGGER.info("Macro Launcher: starting {}", macro.id)
-				macro.start(client)
-			}
-		}
+		start(client, macro)
 	}
 
 	private fun chat(message: String) {
-		Minecraft.getInstance().player?.sendSystemMessage(Component.literal("Macro Launcher: $message").withStyle(ChatFormatting.GRAY))
+		Minecraft.getInstance().player?.sendSystemMessage(Component.literal("Macros: $message").withStyle(ChatFormatting.GRAY))
 	}
 }

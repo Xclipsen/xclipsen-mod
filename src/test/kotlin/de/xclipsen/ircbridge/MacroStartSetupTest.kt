@@ -1,0 +1,53 @@
+package de.xclipsen.ircbridge
+
+import kotlin.test.Test
+import kotlin.test.assertEquals
+
+class MacroStartSetupTest {
+	private fun config(vararg profileIds: String) = BridgeConfig().apply {
+		activityProfiles = profileIds.mapTo(mutableListOf()) { id -> ActivityProfile().also { it.id = id; it.name = "Profile $id" } }
+	}
+
+	@Test
+	fun `a profile that still exists and a page one slot are kept`() {
+		val config = config("a", "b").apply {
+			hideonleafMacroStartProfileId = "b"
+			hideonleafMacroStartLoadoutSlot = ProfilesFeature.LOADOUT_SLOT_COUNT
+			autoExperimentsStartProfileId = "a"
+			autoExperimentsStartLoadoutSlot = 1
+		}
+		normalizeMacroStartSetup(config)
+		assertEquals("b", config.hideonleafMacroStartProfileId)
+		assertEquals(ProfilesFeature.LOADOUT_SLOT_COUNT, config.hideonleafMacroStartLoadoutSlot)
+		assertEquals("a", config.autoExperimentsStartProfileId)
+		assertEquals(1, config.autoExperimentsStartLoadoutSlot)
+	}
+
+	@Test
+	fun `a deleted profile and an impossible slot fall back to keep current`() {
+		val config = config("a").apply {
+			hideonleafMacroStartProfileId = "deleted"
+			hideonleafMacroStartLoadoutSlot = ProfilesFeature.LOADOUT_SLOT_COUNT + 1
+			autoExperimentsStartLoadoutSlot = -3
+		}
+		normalizeMacroStartSetup(config)
+		assertEquals("", config.hideonleafMacroStartProfileId)
+		assertEquals(0, config.hideonleafMacroStartLoadoutSlot)
+		assertEquals("", config.autoExperimentsStartProfileId)
+		assertEquals(0, config.autoExperimentsStartLoadoutSlot)
+	}
+
+	@Test
+	fun `copy keeps the start setup`() {
+		val config = config("a").apply {
+			hideonleafMacroStartProfileId = "a"
+			hideonleafMacroStartLoadoutSlot = 4
+			autoExperimentsStartProfileId = "a"
+			autoExperimentsStartLoadoutSlot = 2
+		}.copy()
+		assertEquals("a", config.hideonleafMacroStartProfileId)
+		assertEquals(4, config.hideonleafMacroStartLoadoutSlot)
+		assertEquals("a", config.autoExperimentsStartProfileId)
+		assertEquals(2, config.autoExperimentsStartLoadoutSlot)
+	}
+}

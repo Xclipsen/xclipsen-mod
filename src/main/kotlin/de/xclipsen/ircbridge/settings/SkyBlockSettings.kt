@@ -167,6 +167,10 @@ internal object SkyBlockSettings {
 				parse = ::parseTrimmedInt,
 				enabledWhen = { it.autoExperimentsBuyRenewals },
 			)
+			macroStartSetup(
+				{ it.autoExperimentsStartProfileId }, { config, value -> config.autoExperimentsStartProfileId = value },
+				{ it.autoExperimentsStartLoadoutSlot }, { config, value -> config.autoExperimentsStartLoadoutSlot = value },
+			)
 		}
 		group("Timing") {
 			number(
