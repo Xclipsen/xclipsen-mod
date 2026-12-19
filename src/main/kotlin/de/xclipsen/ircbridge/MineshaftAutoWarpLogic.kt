@@ -332,7 +332,7 @@ internal object MineshaftChat {
 	fun warpFailure(message: String): MineshaftWarpFailure? = when {
 		message == NOT_LEADER_MESSAGE -> MineshaftWarpFailure.NOT_LEADER
 		message in MineshaftPartyTracker.NO_PARTY_MESSAGES -> MineshaftWarpFailure.NOT_IN_PARTY
-		message.startsWith(TOO_FAST_PREFIX) -> MineshaftWarpFailure.TOO_FAST
+		message.startsWith(TOO_FAST_PREFIX) || message == SLOW_DOWN_MESSAGE -> MineshaftWarpFailure.TOO_FAST
 		WARP_COOLDOWN.matches(message) -> MineshaftWarpFailure.COOLDOWN
 		else -> null
 	}
@@ -369,6 +369,7 @@ internal object MineshaftChat {
 	private const val CAVE_IN_MESSAGE = "The mineshaft entrance has caved in... it doesn't look like anyone else will be able to get in here."
 	private const val NOT_LEADER_MESSAGE = "You are not this party's leader!"
 	private const val TOO_FAST_PREFIX = "You are sending commands too fast!"
+	private const val SLOW_DOWN_MESSAGE = "Woah slow down, you're doing that too fast!"
 	private const val UNKNOWN_PLAYER_MESSAGE = "Couldn't find a player with that name!"
 	private const val OFFLINE_PLAYER_MESSAGE = "You cannot invite that player since they're not online."
 	private val WARP_COOLDOWN = Regex("^Please wait \\d+ seconds? between SkyBlock warps!$")
@@ -626,6 +627,11 @@ internal class MineshaftWarpFlow {
 		}
 	}
 
+	/** The party was just transferred to the player: give other mods' party commands (e.g. a transfer reply) time first. */
+	fun onLeadGained(now: Long) {
+		retryWarpAt = maxOf(retryWarpAt, now + LEAD_SETTLE_MS)
+	}
+
 	/** A refusal shortly after `/party warp` re-arms the warp; returns false when no warp was waiting for an answer. */
 	fun onWarpFailure(failure: MineshaftWarpFailure, now: Long, party: MineshaftPartyTracker): Boolean {
 		if (!warpSent || now > awaitingWarpResultUntil) {
@@ -730,6 +736,7 @@ internal class MineshaftWarpFlow {
 		const val WARP_SPACING_MS = 5_500L
 		const val WARP_RESULT_WINDOW_MS = 2_500L
 		const val WARP_RETRY_DELAY_MS = 3_000L
+		const val LEAD_SETTLE_MS = 1_500L
 		const val INVITE_ANSWER_WINDOW_MS = 3_000L
 	}
 }
