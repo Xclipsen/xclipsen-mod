@@ -53,7 +53,8 @@ All in `src/main/kotlin/de/xclipsen/ircbridge/autominer/walk/` (pure parts unit-
   none left the bot waits and Idle Timeout ends the run ("none found within walking distance").
 - `tickWalking`: attack key up; the player's movement keys pause the walker at once and hand over to `MINING`; an own
   hotbar change or mouse turn hands over to `WAITING` (`handOver` pauses the walker). Arrival hands over to `MINING`.
-  The commission is only chosen again on the way when the tab list changed. Failsafes while walking: every shared one
+  A walk keeps its commission until that one is done or gone (`walkGoalOpen`); on arrival the choice runs again, ore in
+  reach first. (Choosing on the way flipped between two commissions whenever the other's ore came into reach.) Failsafes while walking: every shared one
   (player nearby, rotation, teleport, chat) plus guard `walk`: a fall of more than 4.5 blocks, 15 s without moving
   while the walker drives the keys, or three walks given up in a row.
 - Settings: goal families = the plan's (the commission's ore), `ticksPerOre` from the known Mining Speed per family,
