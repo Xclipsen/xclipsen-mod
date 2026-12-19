@@ -522,7 +522,7 @@ item copies, world or entity scans.
 - [ ] UI: Nebula tokens and `accentPalette`, shared widgets, no raw neutrals, no emoji, English text, `XclipsenMotion` only.
 - [ ] No per-frame allocation; detection cached on tick intervals.
 - [ ] `./gradlew build` green (uploads to `privat`), screenshot target added for UI changes, manual checks listed in the PR.
-- [ ] README/CHANGELOG updated for player-visible changes; `docs/nebula-ui-plan.md` or `plan.md` markers kept current
+- [ ] README/CHANGELOG updated and one `RELEASE_NOTES.md` line added for player-visible changes; `docs/nebula-ui-plan.md` or `plan.md` markers kept current
       if you worked on them.
 
 ---

@@ -55,7 +55,7 @@ internal enum class ConfigSection(
 	EXPERIMENTS("Experimentation", "Taunahi-style auto experiments: Chronomatron, Ultrasequencer and Superpairs solvers plus a table macro (/xclipsen experiments start) and a profit tracker HUD (drops, Enchanting Exp, costs). Private Island only.", ConfigCategory.SKYBLOCK, enabledGetter = { it.experimentationTableModuleEnabled }, enabledSetter = { c, v -> c.experimentationTableModuleEnabled = v }),
 	DOOR("Door", "Turns the disappearing blocks behind Mort into local barrier blocks using relative offsets.", ConfigCategory.DUNGEON, enabledGetter = { it.dungeonDoorModuleEnabled }, enabledSetter = { c, v -> c.dungeonDoorModuleEnabled = v }),
 	RED_VIGNETTE("Red Vignette", "Matches Devonian's client-side click fix for the red vignette.", ConfigCategory.DUNGEON, enabledGetter = { it.dungeonRedVignetteModuleEnabled }, enabledSetter = { c, v -> c.dungeonRedVignetteModuleEnabled = v }),
-	STATUS("Status", "Updates, update channel (stable, dev, privat), config path and backend state.", ConfigCategory.SYSTEM),
+	STATUS("Status", "Updates, update channel (stable, dev, privat), release notes, config path and backend state.", ConfigCategory.SYSTEM),
 	;
 
 	val toggleable: Boolean get() = enabledGetter != null
