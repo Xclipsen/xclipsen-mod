@@ -51,6 +51,9 @@ object ProfilesFeature {
 	private var suppressReopenUntilClientTick = -1L
 	@Volatile
 	private var clearScreenNextTick = false
+	/** Until this client tick, the next Loadouts menu is dropped once: the one a cancelled macro swap asked for. */
+	@Volatile
+	private var dropRequestedMenuUntilClientTick = -1L
 
 	// Loadout keys pressed after the /loadouts keybind but before the menu is ready are held here instead of the hotbar.
 	private var loadoutsMenuExpectedUntilMs = 0L
@@ -69,8 +72,9 @@ object ProfilesFeature {
 	// A macro's loadout swap before its start; see equipLoadoutForMacro.
 	private var macroLoadout: MacroLoadoutRequest? = null
 	private var lastMacroLoadoutState = "idle"
-	// The loadout slot a macro's swap equipped last in this world (0: unknown). Any other equip line, an open gear menu
-	// (inventory, wardrobe, equipment, loadouts) or a world change (also a SkyBlock profile switch) makes it unknown.
+	// The loadout slot a macro's swap equipped last (0: unknown); it lasts through lobby hops and warps. Any other equip
+	// line, an open gear menu (inventory, wardrobe, equipment, loadouts), Profile Management (a SkyBlock profile switch)
+	// or a disconnect makes it unknown.
 	private var lastEquippedLoadoutSlot = 0
 	/** The first lore lines of the slot a macro's swap gave up on, for `/xclipsen dev profiles status`. */
 	private var lastMacroLoadoutLore = "none"
@@ -248,8 +252,15 @@ object ProfilesFeature {
 	 * equipment, armor, or loadout menu is dropped and the server is told it was closed, so both sides agree nothing is open.
 	 */
 	fun shouldSuppressOpenScreen(packet: ClientboundOpenScreenPacket): Boolean {
-		if (!isReopenGuardArmed()) return false
 		val title = packet.title.string
+		if (clientTick <= dropRequestedMenuUntilClientTick && loadoutTitlePattern.matches(normalizeVisibleText(title))) {
+			dropRequestedMenuUntilClientTick = -1L
+			Minecraft.getInstance().connection?.send(ServerboundContainerClosePacket(packet.containerId))
+			clearScreenNextTick = true
+			lastAutoCloseState = "dropped-cancelled-request:${packet.containerId}"
+			return true
+		}
+		if (!isReopenGuardArmed()) return false
 		if (!title.contains(EQUIPMENT_MENU_TITLE) && !swapMenuTitlePattern.containsMatchIn(title)) return false
 		Minecraft.getInstance().connection?.send(ServerboundContainerClosePacket(packet.containerId))
 		clearScreenNextTick = true
@@ -257,10 +268,11 @@ object ProfilesFeature {
 		return true
 	}
 
-	/** [reason] ends a macro's loadout swap that is still waiting. */
-	fun resetRuntimeState(reason: String = "the world changed") {
+	/** [reason] ends a macro's loadout swap that is still waiting; [disconnect] also forgets the loadout it equipped. */
+	fun resetRuntimeState(reason: String = "the world changed", disconnect: Boolean = true) {
 		finishMacroLoadout(reason)
-		lastEquippedLoadoutSlot = 0
+		if (disconnect) lastEquippedLoadoutSlot = 0
+		dropRequestedMenuUntilClientTick = -1L
 		suppressReopenUntilClientTick = -1L
 		clearScreenNextTick = false
 		clearLoadoutQueue()
@@ -354,6 +366,7 @@ object ProfilesFeature {
 			LoadoutTarget.NotLoadoutMenu -> false
 			LoadoutTarget.AlreadyEquipped -> {
 				feedback("equipped-$loadoutSlot", "Loadout slot $loadoutSlot is already equipped.")
+				if (config.profilesAutoCloseLoadoutMenu) closeLoadoutsMenu(client)
 				true
 			}
 			is LoadoutTarget.Blocked -> {
@@ -465,6 +478,7 @@ object ProfilesFeature {
 			LoadoutTarget.AlreadyEquipped -> {
 				clearLoadoutQueue()
 				feedback("equipped-$loadoutSlot", "Loadout slot $loadoutSlot is already equipped.")
+				if (config.profilesAutoCloseLoadoutMenu) closeLoadoutsMenu(client)
 			}
 			is LoadoutTarget.Blocked -> if (!target.retryable) {
 				clearLoadoutQueue()
@@ -482,11 +496,20 @@ object ProfilesFeature {
 
 	/**
 	 * A macro's "Profile on Start": [profileId] becomes the active profile as if picked by hand, which also ends an island
-	 * detour, and chat says so. Returns the profile (also when it was active already), or null when no profile has that id.
+	 * detour, and chat says so. Returns the profile (also when it was active already), or null when no profile has that id
+	 * or the Profiles module is off (its profiles do nothing then).
 	 */
 	fun activateProfileForMacro(config: BridgeConfig, profileId: String): ActivityProfile? {
+		if (!config.profilesModuleEnabled) return null
 		val profile = config.activityProfiles.firstOrNull { it.id == profileId } ?: return null
-		if (config.activeActivityProfileId == profile.id) return profile
+		if (config.activeActivityProfileId == profile.id) {
+			// Active through an island detour: it is the macro's pick now, so leaving the island does not swap back.
+			if (config.activityProfileAutoId.isNotEmpty()) {
+				endDetour(config)
+				saveSwap()
+			}
+			return profile
+		}
 		config.activeActivityProfileId = profile.id
 		endDetour(config)
 		clearLoadoutQueue()
@@ -534,7 +557,9 @@ object ProfilesFeature {
 		if (lastEquippedLoadoutSlot == 0 || macroLoadout != null) return
 		val screen = client.gui.screen() as? AbstractContainerScreen<*> ?: return
 		val title = screen.title.string
-		if (screen is InventoryScreen || title.contains(EQUIPMENT_MENU_TITLE) || title.contains(WARDROBE_MENU_TITLE) || swapMenuTitlePattern.containsMatchIn(title)) {
+		val gearMenu = screen is InventoryScreen || title.contains(EQUIPMENT_MENU_TITLE) || title.contains(WARDROBE_MENU_TITLE) ||
+			title.contains(PROFILE_MANAGEMENT_MENU_TITLE) || swapMenuTitlePattern.containsMatchIn(title)
+		if (gearMenu) {
 			lastEquippedLoadoutSlot = 0
 		}
 	}
@@ -544,8 +569,8 @@ object ProfilesFeature {
 		if (!request.commandSent) return
 		val client = Minecraft.getInstance()
 		if (isLoadoutsMenuOpen(client)) closeLoadoutsMenu(client)
-		// Shizo's reopen guard, held for one more step, closes a Loadouts menu that is still on its way.
-		if (!request.menuSeen) suppressReopenUntilClientTick = clientTick + MACRO_STEP_TIMEOUT_TICKS
+		// A Loadouts menu still on its way is dropped once it arrives; other menus stay untouched.
+		if (!request.menuSeen) dropRequestedMenuUntilClientTick = clientTick + MACRO_STEP_TIMEOUT_TICKS
 	}
 
 	private enum class MacroLoadoutPhase { WAIT_FOR_NO_SCREEN, WAIT_FOR_MENU, WAIT_FOR_CONFIRMATION, SETTLE }
@@ -851,6 +876,7 @@ object ProfilesFeature {
 	/** Ticks after the confirmation before the macro starts, so the hotbar of the new loadout has arrived. */
 	private const val MACRO_SETTLE_TICKS = 5
 	private const val WARDROBE_MENU_TITLE = "Wardrobe"
+	private const val PROFILE_MANAGEMENT_MENU_TITLE = "Profile Management"
 	/** Vanilla adds 20 per chat message or command, kicks above 200, and forgets 1 per tick; stay well below it. */
 	private const val COMMAND_SPAM_COST = 20
 	private const val COMMAND_SPAM_LIMIT = 140

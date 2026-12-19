@@ -181,7 +181,8 @@ object MacroLauncher {
 			return false
 		}
 		val setup = macro.setup(config)
-		if (setup.loadoutSlot == 0) return launch(client, macro)
+		// Off Hypixel (the Hideonleaf dev world) there is no Loadouts menu to swap with.
+		if (setup.loadoutSlot == 0 || !LocationTracker.isOnHypixelSkyBlock) return launch(client, macro)
 		LOGGER.info("Macro Launcher: equipping loadout {} before starting {}", setup.loadoutSlot, macro.id)
 		preparing = macro
 		// The callback may run right away, when this mod equipped that loadout last.

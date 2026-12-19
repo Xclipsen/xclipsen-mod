@@ -40,7 +40,7 @@ internal fun SettingGroupBuilder.macroStartSetup(
 			}
 		},
 		{ config, choice -> setProfile(config, choice.id) },
-		description = "Makes this Profiles profile active on every start of the macro; it stays active after the stop.",
+		description = "Makes this Profiles profile active once the macro has started (Profiles module on); it stays active after the stop.",
 	)
 	dropdown(
 		"Loadout on Start",
