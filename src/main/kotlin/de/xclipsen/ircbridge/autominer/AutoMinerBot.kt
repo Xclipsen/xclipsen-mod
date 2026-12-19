@@ -1216,8 +1216,10 @@ object AutoMinerBot {
 		val due = list !== commissionSource || tick - commissionCheckTick >= COMMISSION_RECHECK_TICKS ||
 			(pos != commissionCheckPos && tick - commissionCheckTick >= MOVING_REPICK_TICKS)
 		if (!due) return true
-		// The walker heads for a spot of the commission's ore: only a changed list chooses again on the way.
-		if (state == State.WALKING && list === commissionSource) return true
+		// The walker heads for a spot of the commission's ore and keeps that goal until the commission is done or gone; on
+		// arrival the choice runs again (ore in reach first). Choosing on the way flipped between two commissions whenever
+		// the other one's ore came into reach, walking off towards each in turn.
+		if (state == State.WALKING && walkGoalOpen(list)) return true
 		commissionSource = list
 		commissionCheckTick = tick
 		commissionCheckPos = pos
@@ -1259,6 +1261,13 @@ object AutoMinerBot {
 			}
 		}
 		return true
+	}
+
+	/** The commission the walk is for is still open in [list]. */
+	private fun walkGoalOpen(list: List<CommissionTracker.Commission>): Boolean {
+		val current = commission ?: return false
+		val now = list.firstOrNull { it.name.equals(current.name, ignoreCase = true) } ?: return false
+		return !AutoMinerCommissions.isDone(now)
 	}
 
 	private fun commissionProgress(commission: CommissionTracker.Commission): String =

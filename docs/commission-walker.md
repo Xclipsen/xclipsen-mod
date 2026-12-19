@@ -177,3 +177,9 @@ INTEGRATED_TABLES
   commission come from the sources above and la's trace, not from a test with Walk to Ore.
 - The yield to the player's keys reads the real key state (`KeyMapping.isDown` field); a toggle-sprint or a
   remapped key was not tried.
+- The hand-over paths (the player's own hotbar change or mouse turn while walking, the AOTV while waiting) and a Royal
+  Pigeon claim trip next to a walk never ran in the sim: the sim has no player input and its kit no pigeon.
+- The zone edge: the sim (and the walker) treat z ≥ 208 as the Glacite Tunnels and the packed ice in front of them as
+  unbreakable, from la's Bobby cache; where Hypixel's zone really starts and whether that ice breaks is not checked.
+- Snow layers: three or four layers count as floor now (they are all over the tunnels); stepping on and off them was
+  only run on vanilla physics.
