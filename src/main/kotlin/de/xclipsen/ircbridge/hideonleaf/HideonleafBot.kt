@@ -935,6 +935,10 @@ object HideonleafBot {
 		}
 	}
 
+	/** Why [start] refuses whatever loadout is worn: Jump Boost (a potion effect); checked before a start swaps loadouts. */
+	fun loadoutProofStartProblem(client: Minecraft): String? =
+		if (client.player?.hasEffect(MobEffects.JUMP_BOOST) == true) JUMP_BOOST_HINT else null
+
 	private fun currentStartMode(): HideonleafGalateaTravel.StartMode = HideonleafGalateaTravel.startMode(
 		LocationTracker.currentIsland, LocationTracker.isOnHypixelSkyBlock, isDevWorld(), HideonleafMacroOptions.autoWarpToGalatea,
 	)

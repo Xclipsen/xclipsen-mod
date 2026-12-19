@@ -1180,10 +1180,8 @@ class XclipsenIrcBridgeClient : ClientModInitializer {
 	private fun startExperimentsMacro(context: CommandContext<FabricClientCommandSource>): Int =
 		if (MacroLauncher.start(Minecraft.getInstance(), MacroLauncher.experiments)) 1 else 0
 
-	private fun toggleExperimentsMacroStart(): Int {
-		MacroLauncher.startOrCancel(Minecraft.getInstance(), MacroLauncher.experiments)
-		return 1
-	}
+	private fun toggleExperimentsMacroStart(): Int =
+		if (MacroLauncher.startOrCancel(Minecraft.getInstance(), MacroLauncher.experiments)) 1 else 0
 
 	private fun stopExperimentsMacro(context: CommandContext<FabricClientCommandSource>): Int {
 		if (MacroLauncher.cancel(MacroLauncher.experiments)) return 1
@@ -1688,6 +1686,7 @@ class XclipsenIrcBridgeClient : ClientModInitializer {
 			return false
 		}
 		SilentDisconnectFeature.onOutgoingCommand(command)
+		ProfilesFeature.onOutgoingCommand(command)
 
 		val trimmedCommand = command.trim()
 		val normalized = trimmedCommand.lowercase()

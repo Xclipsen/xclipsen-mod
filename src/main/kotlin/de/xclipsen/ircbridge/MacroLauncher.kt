@@ -33,6 +33,8 @@ internal class LauncherMacro(
 	val setup: (BridgeConfig) -> MacroStartSetup,
 	val start: (Minecraft) -> Unit,
 	val stop: () -> Unit,
+	/** Why [start] will refuse whatever loadout is worn (e.g. a potion effect), checked once before the swap; null if none. */
+	val preflight: (Minecraft) -> String? = { null },
 )
 
 /** What a macro sets up before every start: the Profiles profile to activate (blank: keep) and the loadout to equip (0: none). */
@@ -117,6 +119,7 @@ object MacroLauncher {
 		// The bot announces why it did not start itself.
 		start = { client -> HideonleafBot.start(client) },
 		stop = { HideonleafBot.stop("stopped from the Macro Launcher", HideonleafStopCause.USER) },
+		preflight = HideonleafBot::loadoutProofStartProblem,
 	)
 
 	internal val macros: List<LauncherMacro> = listOf(experiments, hideonleaf)
@@ -183,16 +186,20 @@ object MacroLauncher {
 		val setup = macro.setup(config)
 		// Off Hypixel (the Hideonleaf dev world) there is no Loadouts menu to swap with.
 		if (setup.loadoutSlot == 0 || !LocationTracker.isOnHypixelSkyBlock) return launch(client, macro)
+		// No swap when the macro will refuse anyway.
+		macro.preflight(client)?.let { problem ->
+			chat("${macro.label} can't start: ${MacroRowState.sentence(problem)}.")
+			return false
+		}
 		LOGGER.info("Macro Launcher: equipping loadout {} before starting {}", setup.loadoutSlot, macro.id)
 		preparing = macro
 		ProfilesFeature.equipLoadoutForMacro(setup.loadoutSlot) { error -> finishPreparing(macro, error) }
 		return true
 	}
 
-	/** A macro's toggle while it is not running: cancels a start that waits for its loadout, else [start]s it. */
-	internal fun startOrCancel(client: Minecraft, macro: LauncherMacro) {
+	/** A macro's toggle while it is not running: cancels a start that waits for its loadout, else [start]s it; false when refused. */
+	internal fun startOrCancel(client: Minecraft, macro: LauncherMacro): Boolean =
 		if (preparing === macro) cancel(macro) else start(client, macro)
-	}
 
 	/** Cancels the start of [macro] while its loadout is being equipped; false when it was not waiting. */
 	internal fun cancel(macro: LauncherMacro): Boolean {

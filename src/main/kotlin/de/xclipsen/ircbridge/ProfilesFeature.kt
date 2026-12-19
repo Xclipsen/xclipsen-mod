@@ -170,7 +170,7 @@ object ProfilesFeature {
 		if (normalizeKeyName(keyName) == null) return false
 
 		val screen = client.gui.screen()
-		if (screen == null && isAwaitingLoadoutsMenu()) {
+		if (screen == null && macroLoadout == null && isAwaitingLoadoutsMenu()) {
 			val queued = profile.loadoutBindings.firstOrNull { it.key == keyName }
 			if (queued != null) {
 				queueLoadout(queued.loadoutSlot)
@@ -223,6 +223,11 @@ object ProfilesFeature {
 		macroLoadout?.takeIf { it.phase == MacroLoadoutPhase.WAIT_FOR_CONFIRMATION }?.confirmed = true
 	}
 
+	/** A /loadouts the player or a keybind sends is wanted: an earlier cancelled swap must not drop its menu. */
+	fun onOutgoingCommand(command: String) {
+		if (isLoadoutsCommand(command)) dropRequestedMenuUntilClientTick = -1L
+	}
+
 	fun onStartClientTick() {
 		clientTick++
 	}
@@ -249,8 +254,8 @@ object ProfilesFeature {
 		val title = packet.title.string
 		if (clientTick <= dropRequestedMenuUntilClientTick && loadoutTitlePattern.matches(normalizeVisibleText(title))) {
 			dropRequestedMenuUntilClientTick = -1L
+			// The menu never opens on the client, so the screen the player has open stays.
 			Minecraft.getInstance().connection?.send(ServerboundContainerClosePacket(packet.containerId))
-			clearScreenNextTick = true
 			lastAutoCloseState = "dropped-cancelled-request:${packet.containerId}"
 			return true
 		}
@@ -456,7 +461,8 @@ object ProfilesFeature {
 	private fun processQueuedLoadout(client: Minecraft, config: BridgeConfig?) {
 		val loadoutSlot = queuedLoadoutSlot
 		if (loadoutSlot == 0) return
-		if (config == null || !config.profilesModuleEnabled || !LocationTracker.isOnHypixelSkyBlock) {
+		// A macro's swap owns the Loadouts menu.
+		if (config == null || !config.profilesModuleEnabled || !LocationTracker.isOnHypixelSkyBlock || macroLoadout != null) {
 			clearLoadoutQueue()
 			return
 		}
@@ -556,6 +562,8 @@ object ProfilesFeature {
 		var phase = MacroLoadoutPhase.WAIT_FOR_NO_SCREEN
 			private set
 		var phaseTicks = 0
+		/** All ticks since the request, paused or not: the start must not happen long after the player asked for it. */
+		var totalTicks = 0
 		var readyTicks = 0
 		var commandSent = false
 		var menuSeen = false
@@ -582,6 +590,7 @@ object ProfilesFeature {
 			else -> true
 		}
 		if (counts) request.phaseTicks++
+		if (++request.totalTicks > MACRO_SWAP_DEADLINE_TICKS) return finishMacroLoadout("it took too long; start it again")
 		when (request.phase) {
 			MacroLoadoutPhase.WAIT_FOR_NO_SCREEN -> {
 				if (request.phaseTicks > MACRO_STEP_TIMEOUT_TICKS) {
@@ -860,6 +869,8 @@ object ProfilesFeature {
 	private const val MACRO_SETTLE_TICKS = 5
 	/** After a cancelled or failed swap, a Loadouts menu arriving this soon is still the one it asked for. */
 	private const val LATE_MENU_DROP_TICKS = 20L
+	/** A macro's whole swap, pauses included, ends after 10 s, so the macro never starts long after the player asked. */
+	private const val MACRO_SWAP_DEADLINE_TICKS = 200
 	/** Vanilla adds 20 per chat message or command, kicks above 200, and forgets 1 per tick; stay well below it. */
 	private const val COMMAND_SPAM_COST = 20
 	private const val COMMAND_SPAM_LIMIT = 140
