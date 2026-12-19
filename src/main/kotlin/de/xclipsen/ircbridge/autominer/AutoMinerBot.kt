@@ -325,6 +325,7 @@ object AutoMinerBot {
 		val current = resolvePlan()
 		plan = current
 		PickaxeAbilityCooldownFeature.automationTracking = current.useAbility
+		if (current.useAbility) trackAbilityReady(System.currentTimeMillis())
 		expireExcluded()
 		if (gourmandActive && runTicks % TASTY_SAMPLE_TICKS == 0) tasty.onInventory(countTastyMithril(player), HotbarSwapGuard.currentTick())
 		when (state) {
@@ -1314,11 +1315,6 @@ object AutoMinerBot {
 		if (!status.ready) reclickPending = false
 		// The countdown's ready runs up to a second early: wait for the server's word or a margin (or a scheduled re-click).
 		if (!AutoMinerAbilityTiming.mayUse(status.ready, status.confirmed, status.readySinceMs, now, reclickPending)) return false
-		if (abilityReadySeenMs == 0L) {
-			abilityReadySeenMs = now
-			// The cooldown runs from the last use to the first ready seen after it.
-			if (abilityUsedMs > 0L) abilityCooldownMs = (now - abilityUsedMs).coerceIn(MIN_COOLDOWN_MS, MAX_COOLDOWN_MS)
-		}
 		abilityAim = null
 		abilityHit = null
 		abilityCenter = null
@@ -1348,13 +1344,25 @@ object AutoMinerBot {
 	}
 
 	/**
+	 * When the ability became ready (also while walking, so a hold counts from then), and the cooldown measured from the
+	 * last use to that moment.
+	 */
+	private fun trackAbilityReady(now: Long) {
+		if (abilityReadySeenMs != 0L) return
+		val status = PickaxeAbilityCooldownFeature.currentStatus() ?: return
+		if (!status.ready) return
+		abilityReadySeenMs = now
+		if (abilityUsedMs > 0L) abilityCooldownMs = (now - abilityUsedMs).coerceIn(MIN_COOLDOWN_MS, MAX_COOLDOWN_MS)
+	}
+
+	/**
 	 * Walk to Ore: [PickobulusPolicy] decides whether this throw goes now or the ready ability is held for a better spot
 	 * (the next one the walker finds). A throw is worth the mining ticks it saves on the commission's ore.
 	 */
 	private fun pickobulusWorthIt(aim: AutoMinerTargeting.PickobulusAim, now: Long): Boolean {
 		val families = plan?.families.orEmpty()
 		val value = aim.targetBlocks * (families.map(::oreTicks).average().takeUnless { it.isNaN() } ?: 0.0)
-		val readyTicks = ((now - abilityReadySeenMs) / MS_PER_TICK).toInt()
+		val readyTicks = if (abilityReadySeenMs == 0L) 0 else ((now - abilityReadySeenMs) / MS_PER_TICK).toInt()
 		val decision = PickobulusPolicy.decide(value, readyTicks, abilityCooldownMs / MS_PER_TICK, pickobulusPolicy)
 		AutoMinerDebug.sink.writeThrottled(
 			"pickobulus-policy", POLICY_LOG_TICKS,

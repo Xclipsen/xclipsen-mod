@@ -78,9 +78,10 @@ world change, forced rotation (setting, 25°), low health (setting, 35 %), anoth
 `nearbyPlayerMs = 0` (la: stop at once), staff chat, name mention, its chat words, and the full-inventory line as a
 warning. It expects no damage (the damage guard stays off; mobs hit miners). Its only moves of its own are Walk to Ore
 (Commissions preset, Glacite Tunnels only): `CommissionWalker` presses the vanilla movement keys through `WalkKeys`
-(no packets), yields at once to the player's own movement keys (`WalkKeys.playerPressing`, their real key state) and
-walks on 2 s after they let go; three walks given up in a row, 15 s without moving while walking or a fall of more than
-4.5 blocks stop it as a failsafe (recorded as guard `walk`), and spots near other players are skipped. Otherwise the
+(no packets), yields at once to the player's own movement keys (`WalkKeys.playerPressing`, their real key state) or
+their camera turns while it waits (free mouse), and walks on 2 s after the last one; it never walks during a claim
+trip; three walks given up in a row, 15 s without moving while walking or a fall of more than 4.5 blocks stop it as a
+failsafe (recorded as guard `walk`), and spots near other players are skipped. Otherwise the
 player may walk, sneak, sprint and jump meanwhile (`AutomationInput.playerMovement`); both stay far below the teleport
 jump, so every position jump is still a teleport. Its attack key stays down the whole time it mines (la: like a held left
 click, also between blocks and while the camera turns); its `holdAttack` guard lets it up only over an entity, so neither
