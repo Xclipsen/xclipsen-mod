@@ -21,7 +21,7 @@ The file is bundled into the core JAR and read by `ReleaseNotes.kt`; `ReleaseNot
 - New Macro Launcher: press B on SkyBlock to start or stop a macro with one click
 - Change Menus: Profiles, Waypoints, Custom ESP, Dailies and the HUD editor in the new design
 - Change Minigames: new look, a Minigame Hub with an Online tab and an Invites screen
-- Change Hideonleaf Macro: left clicks only, new Click Distance slider and Follow Bullet option
-- Fix Hideonleaf Macro: no longer stuck in shallow water, under lily pads, in pits or in vines
+- Change Hideonleaf Macro: left clicks only, Click Distance, Follow Bullet, calmer camera on walks
+- Fix Hideonleaf Macro: no longer stuck in water, lily pads, pits, vines, canopies or shells
 - Fix Honey Trees: right "lather now" advice and reliably learned attract times
 - Removed: the broken Wormhole Finder and the outdated Purple Terracotta highlight
