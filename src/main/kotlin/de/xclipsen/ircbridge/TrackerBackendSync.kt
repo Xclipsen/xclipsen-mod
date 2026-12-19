@@ -174,15 +174,19 @@ internal class TrackerSyncState(file: TrackerSyncFile? = null, private val newRe
 
 	/**
 	 * The head mutation to send at [nowMs] (marked attempted and on the wire), or null while one is out, none is due or
-	 * the pause after the last answered one ([SEND_INTERVAL_MS]) still runs.
+	 * the pause after the last answered one ([SEND_INTERVAL_MS]) still runs. A reset skips the pause.
 	 */
 	fun nextToSend(nowMs: Long): TrackerPendingMutation? {
-		if (!fetched || sending != null || nowMs < sendNotBeforeMs) return null
+		if (!fetched || sending != null) return null
 		val head = pending.firstOrNull() ?: return null
+		if (!head.reset && pauseLeftMs(nowMs) > 0L) return null
 		head.attempted = true
 		sending = head.requestId
 		return head
 	}
+
+	/** Time left of the pause after the last answered mutation; a clock set back never stretches it past [SEND_INTERVAL_MS]. */
+	fun pauseLeftMs(nowMs: Long): Long = (sendNotBeforeMs - nowMs).takeIf { it in 1L..SEND_INTERVAL_MS } ?: 0L
 
 	/** The backend applied the head (now or earlier: a replay, or its id is taken because it was applied before). */
 	fun onApplied(requestId: String, remoteRevision: Long, remote: TrackerCounts, nowMs: Long): TrackerCounts {
@@ -314,7 +318,9 @@ class TrackerBackendSync<T : Any>(
 
 	/**
 	 * Client tick: sends the next pending mutation. While the tracker is [active] (shown or counting) it also fetches the
-	 * record after a load and every few minutes; otherwise it fetches only when there is something to send.
+	 * record after a load and every few minutes; otherwise it fetches only when there is something to send. While it keeps
+	 * counting, an increment is nearly always pending and no refresh runs: the answer to that once-a-minute mutation brings
+	 * the record instead.
 	 */
 	fun tick(active: Boolean) {
 		val id = profileId ?: return
@@ -361,9 +367,12 @@ class TrackerBackendSync<T : Any>(
 		}
 	}
 
-	fun statusLine(): String =
-		"sync[rev=${state.revision} fetched=${state.fetched} pending=${state.pending.size}" +
-			"${if (state.sending != null) " sending" else ""} failures=$failures last=$lastProblem]"
+	fun statusLine(): String {
+		val pause = state.pauseLeftMs(System.currentTimeMillis())
+		return "sync[rev=${state.revision} fetched=${state.fetched} pending=${state.pending.size}" +
+			"${if (state.sending != null) " sending" else ""}${if (pause > 0L) " next=${(pause + 999) / 1000}s" else ""} " +
+			"failures=$failures last=$lastProblem]"
+	}
 
 	/** Stops the sync thread; after queued writes drain, the cache is written once more so the newest state wins. */
 	fun shutdown() {

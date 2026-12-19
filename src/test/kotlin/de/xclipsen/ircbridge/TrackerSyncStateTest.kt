@@ -112,6 +112,22 @@ class TrackerSyncStateTest {
 	}
 
 	@Test
+	fun `a reset skips the pause and a clock set back does not stretch it`() {
+		val sync = state()
+		sync.adopt(0L, TrackerCounts())
+		sync.commit(counts("kills" to 1.0))
+		sync.onApplied(sync.nextToSend(0L)!!.requestId, 1L, counts("kills" to 1.0), 10_000_000L)
+		sync.reset()
+		assertTrue(sync.nextToSend(10_000_000L)!!.reset)
+		sync.onApplied(sync.pending[0].requestId, 2L, TrackerCounts(), 10_000_000L)
+
+		sync.commit(counts("kills" to 1.0))
+		assertNull(sync.nextToSend(10_000_000L))
+		// Clock set back by an hour: the pause would otherwise last an hour and a minute.
+		assertEquals(1.0, sync.nextToSend(10_000_000L - 3_600_000L)?.counts?.counter("kills"))
+	}
+
+	@Test
 	fun `a revision mismatch re-bases and retries the same request`() {
 		val sync = state()
 		sync.adopt(0L, TrackerCounts())
