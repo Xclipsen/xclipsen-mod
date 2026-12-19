@@ -1130,7 +1130,7 @@ object AutoMinerBot {
 	 * The small body moves while mining ([bodyMoves]): now and then a sneak tap, sometimes a double tap, while a dig runs
 	 * and the player neither walks nor sneaks themselves. The crouch drops the eye at once, so a tap starts only when the
 	 * crosshair from the lower eye still meets the block (the camera unmoved) and the aim point stays in sight from there,
-	 * and it lets go only when the crosshair from the standing eye meets it too (or no dig runs); the dig never breaks off.
+	 * and it lets go only once the standing eye keeps the target too ([standingKeepsTarget]); the dig never breaks off.
 	 * Any state but mining ends a tap at once.
 	 */
 	private fun tickBodyMoves(client: Minecraft, player: LocalPlayer) {
@@ -1138,13 +1138,7 @@ object AutoMinerBot {
 		val mining = state == State.MINING
 		if (sneakTapEnd >= 0) {
 			if (mining && tick < sneakTapEnd) return
-			val current = target
-			val standingEye = player.eyePosition.add(0.0, crouchDrop(player), 0.0)
-			if (mining && current != null && digStartTick >= 0 && tick < sneakTapEnd + SNEAK_MAX_EXTRA_TICKS &&
-				!lookHits(client, player, standingEye, current.pos)
-			) {
-				return
-			}
+			if (mining && tick < sneakTapEnd + SNEAK_MAX_EXTRA_TICKS && !standingKeepsTarget(client, player)) return
 			AutomationInput.sneak = false
 			sneakTapEnd = -1L
 			crouchChangeTick = tick
@@ -1178,6 +1172,17 @@ object AutoMinerBot {
 		val eye = player.eyePosition.subtract(0.0, crouchDrop(player), 0.0)
 		val point = lookPoint ?: current.aim
 		return lookHits(client, player, eye, current.pos) && pointHits(client, player, eye, current.pos, point)
+	}
+
+	/**
+	 * Letting go of sneak keeps the target (a block picked while crouched may be hidden from the standing eye): its aim
+	 * point is in sight from the standing eye, and a running dig's unmoved crosshair still meets it from there.
+	 */
+	private fun standingKeepsTarget(client: Minecraft, player: LocalPlayer): Boolean {
+		val current = target ?: return true
+		val eye = player.eyePosition.add(0.0, crouchDrop(player), 0.0)
+		if (!pointHits(client, player, eye, current.pos, lookPoint ?: current.aim)) return false
+		return digStartTick < 0 || lookHits(client, player, eye, current.pos)
 	}
 
 	/** How far (blocks) the crouch lowers the eye. */
@@ -1842,8 +1847,8 @@ object AutoMinerBot {
 	private const val MOVE_EPSILON_SQ = 1.0E-4
 	/** Ticks after the bot's sneak press or release in which a purely vertical eye move is the crouch, not the player. */
 	private const val CROUCH_SETTLE_TICKS = 4L
-	/** A sneak tap holds on at most this much longer while letting go would take the crosshair off the dug block. */
-	private const val SNEAK_MAX_EXTRA_TICKS = 20L
+	/** A sneak tap holds on at most this much longer while letting go would lose the target ([standingKeepsTarget]). */
+	private const val SNEAK_MAX_EXTRA_TICKS = 40L
 	/** Ticks after the last move the player still counts as moving (timeouts let go instead of excluding). */
 	private const val MOVE_GRACE_TICKS = 10L
 	/** The player's own input while waiting holds off the next pick and the claim trip this long (they look for the next spot). */
