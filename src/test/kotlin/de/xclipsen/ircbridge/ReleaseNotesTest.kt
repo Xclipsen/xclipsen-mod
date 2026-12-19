@@ -54,6 +54,17 @@ class ReleaseNotesTest {
 		assertNull(ReleaseNotes.parseEntry("- New ${"M".repeat(ReleaseNotes.MAX_MODULE_LENGTH + 1)}: text"))
 		assertNull(ReleaseNotes.parseEntry("- New Sven: ${"x".repeat(ReleaseNotes.MAX_TEXT_LENGTH + 1)}"))
 		assertNull(ReleaseNotes.parseEntry("- New Sven: bell\u0007"))
+		// Each part within its own limit, but the whole line would wrap past two chat lines.
+		assertNull(ReleaseNotes.parseEntry("- Removed ${"M".repeat(ReleaseNotes.MAX_MODULE_LENGTH)}: ${"x".repeat(ReleaseNotes.MAX_TEXT_LENGTH)}"))
+	}
+
+	@Test
+	fun `says since for unreleased lines after their release is out`() {
+		val notes = ReleaseNotes.parse("## Unreleased\n- Fix Foo: bar\n\n## 1.5.0\n- New Sven: text\n")
+		val unreleased = notes.section("Unreleased")!!
+		assertEquals("What's new since 1.5.0", ReleaseNotes.headline(notes, "1.5.0-dev.20261220.900", unreleased))
+		assertEquals("What's new in 1.5.1", ReleaseNotes.headline(notes, "1.5.1-dev.20261220.900", unreleased))
+		assertEquals("What's new in 1.5.0", ReleaseNotes.headline(notes, "1.5.0", notes.section("1.5.0")!!))
 	}
 
 	@Test

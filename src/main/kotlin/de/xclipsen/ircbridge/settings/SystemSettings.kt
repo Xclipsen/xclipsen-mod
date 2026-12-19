@@ -44,7 +44,7 @@ internal object SystemSettings {
 				"Release Notes on Join",
 				{ it.releaseNotesOnJoinEnabled },
 				{ config, value -> config.releaseNotesOnJoinEnabled = value },
-				description = "Shows what's new in this version in chat when you join SkyBlock; /xclipsen changelog shows it anytime.",
+				description = "Shows what's new in this version in chat once per connection when you join SkyBlock; /xclipsen changelog shows it anytime.",
 			)
 			button("Check Now") { context ->
 				if (context.save()) {

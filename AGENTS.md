@@ -138,7 +138,7 @@ These rules apply to the entire repository.
 
 ## Releases
 
-- Every player-visible change adds one short line under `## Unreleased` in `RELEASE_NOTES.md` (format and limits at the top of the file), next to its `CHANGELOG.md` entry. The mod posts that section in chat on every SkyBlock join and on `/xclipsen changelog`.
+- Every player-visible change adds one short line under `## Unreleased` in `RELEASE_NOTES.md` (format and limits at the top of the file), next to its `CHANGELOG.md` entry. The mod posts that section in chat once per connection on joining SkyBlock and on `/xclipsen changelog`.
 - A core release: set `mod_version` in `gradle.properties`, the version in `README.md`, the top entry in `CHANGELOG.md` and the `## X.Y.Z` section in `RELEASE_NOTES.md` (renamed from `## Unreleased`, with a new empty `## Unreleased` above it) in sync, build with `./gradlew jar -Prelease` (uploads into `privat`), promote to `dev` and then `stable` on the admin page (each step only on la's word), and tag the commit `core-vX.Y.Z`. Core versions get no GitHub release asset.
 - A loader release: raise `loader_mod_version`, and publish `loader/build/libs/xclipsen-mod-X.Y.Z.jar` as the GitHub `latest` release with tag `vX.Y.Z`. Only publish it while `stable` has a core build, because the loader starts with nothing else.
 - Preserve the artifact naming schemes `xclipsen-mod-X.Y.Z.jar` (loader) and `xclipsen-mod-core-*.jar` (core) and keep release JARs clearly distinguishable from `-sources.jar`.

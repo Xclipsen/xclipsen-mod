@@ -16,6 +16,7 @@ import java.nio.file.Files
 /**
  * Posts the running core version's release notes ([ReleaseNotes]) in chat: once per connection, a few seconds after the
  * player first reaches Hypixel SkyBlock (System › Status › Release Notes on Join), and on `/xclipsen changelog`.
+ * Leaving SkyBlock for a lobby does not post it again; a reconnect does.
  */
 object ReleaseNotesFeature {
 	private const val CORE_MOD_ID = "xclipsen_mod_core"
@@ -84,16 +85,15 @@ object ReleaseNotesFeature {
 		val accent = TextColor.fromRgb(palette.rgb)
 		val moduleColor = TextColor.fromRgb(palette.hover and 0xFFFFFF)
 		fun bar(spaces: Int) = Component.literal(" ".repeat(spaces)).withStyle { it.withColor(accent).withStrikethrough(true) }
-		val release = ReleaseNotes.releaseOf(version)
 		// The children carry their own styles; the empty root only holds the hover, so nothing inherits the bold name.
 		val header = Component.empty()
 			.append(Component.literal("Xclipsen").withStyle { it.withColor(accent).withBold(true) })
-			.append(Component.literal(" What's new in $release").withStyle(ChatFormatting.WHITE))
+			.append(Component.literal(" " + ReleaseNotes.headline(notes, version, section)).withStyle(ChatFormatting.WHITE))
 			.append(Component.literal(if (ReleaseNotes.isDevBuild(version)) " (dev build)" else "").withStyle(ChatFormatting.GRAY))
 			.withStyle { style ->
 				style.withHoverEvent(
 					HoverEvent.ShowText(
-						Component.literal("Shown on every SkyBlock join; /xclipsen changelog shows it again.\nTurn it off in System › Status.")
+						Component.literal("Shown once per connection when you join SkyBlock;\n/xclipsen changelog shows it again. Turn it off in System › Status.")
 							.withStyle(ChatFormatting.GRAY),
 					),
 				)

@@ -39,7 +39,7 @@ Aktuelle Version: `1.4.5`
 - `/xclipsen visitors` - Visitor-Fortschritt und Hinweise zum Logbuch-Abgleich anzeigen.
 - `/xclipsen dev visitors status` - Visitor-Erkennung diagnostizieren (Dev-Modus erforderlich).
 - `/xclipsen dailies` - Dailies-Uebersicht oeffnen.
-- `/xclipsen changelog` - Release Notes der laufenden Version im Chat anzeigen (kommen sonst bei jedem SkyBlock-Join; abschaltbar unter System › Status › Release Notes on Join).
+- `/xclipsen changelog` - Release Notes der laufenden Version im Chat anzeigen (kommen sonst einmal pro Verbindung beim SkyBlock-Join; abschaltbar unter System › Status › Release Notes on Join).
 - `/xclipsen dev releasenotes status` - Release-Notes-Anzeige diagnostizieren: Version, Abschnitt, Join-Zustand (Dev-Modus erforderlich).
 - `/xclipsen dev dailies status` - Dailies-Erkennung diagnostizieren (Dev-Modus erforderlich).
 - `/xclipsen dev guirecord start|stop|status` - GUI-Aufnahme starten/stoppen: speichert jede Slot-Aenderung, jeden Klick (Spieler oder Mod), Chat und Feature-Notizen menueuebergreifend als JSON unter `config/Xclipsen/gui-scans/` (Dev-Modus und GUI Scanner erforderlich; alternativ der `Record`-Button neben `Scan GUI`).

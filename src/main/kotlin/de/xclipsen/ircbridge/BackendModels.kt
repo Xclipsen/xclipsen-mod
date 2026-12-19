@@ -73,7 +73,7 @@ class BridgeConfig {
 	@JvmField var backendPollIntervalMs: Long = 2000L
 	@JvmField var checkForUpdatesEnabled: Boolean = true
 	@JvmField var autoUpdateEnabled: Boolean = true
-	/** Status module: post the running version's release notes in chat on every join to Hypixel SkyBlock. */
+	/** Status module: post the running version's release notes in chat once per connection on joining Hypixel SkyBlock. */
 	@JvmField var releaseNotesOnJoinEnabled: Boolean = true
 	@JvmField var linkedDiscordDisplayName: String = ""
 	@JvmField var ircCommandFormat: String = "[IRC] <%player%> %message%"

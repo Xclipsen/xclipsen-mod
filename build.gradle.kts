@@ -215,14 +215,17 @@ tasks.processResources {
 	}
 }
 
-// A release ships its in-game notes: `-Prelease` needs a `## X.Y.Z` section with lines in RELEASE_NOTES.md.
+// A release ships its in-game notes: `-Prelease` needs a `## X.Y.Z` section with lines in RELEASE_NOTES.md, and runs the
+// unit tests first, whose ReleaseNotesTest checks every line of the file with the mod's own parser. The upload depends on
+// it (not the jar: the test classes compile against the jar), so a release with bad notes never reaches privat.
 val checkReleaseNotes = tasks.register("checkReleaseNotes") {
 	group = "verification"
-	description = "Fails a release build whose version has no section in RELEASE_NOTES.md."
+	description = "Fails a release build whose version has no valid section in RELEASE_NOTES.md."
 	val notesFile = layout.projectDirectory.file("RELEASE_NOTES.md")
 	val releaseVersion = coreReleaseVersion
 	val isRelease = providers.gradleProperty("release").isPresent
 	inputs.file(notesFile)
+	if (isRelease) dependsOn(tasks.named("test"))
 	onlyIf { isRelease }
 	doLast {
 		val lines = notesFile.asFile.readLines()
@@ -270,6 +273,7 @@ val releaseSecretsDir: File = File(System.getProperty("user.home"), ".config/xcl
 val uploadPrivateBuild = tasks.register("uploadPrivateBuild") {
 	group = "distribution"
 	description = "Signs the core JAR and uploads it into the privat release channel."
+	dependsOn(checkReleaseNotes)
 	val jarFile = tasks.jar.flatMap { it.archiveFile }
 	val minecraftVersion = project.property("minecraft_version").toString()
 	val skip = providers.gradleProperty("skipUpload").isPresent || providers.environmentVariable("CI").isPresent
@@ -360,7 +364,6 @@ val uploadPrivateBuild = tasks.register("uploadPrivateBuild") {
 }
 
 tasks.jar {
-	dependsOn(checkReleaseNotes)
 	finalizedBy(uploadPrivateBuild)
 }
 
