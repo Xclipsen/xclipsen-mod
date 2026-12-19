@@ -26,7 +26,8 @@ Create a new module only when its purpose is clearly distinct. Before writing a 
 | Glacite corpses | `FrozenCorpseDetector` |
 | World/session changed, stale async results | `ClientSessionLifecycle` |
 | X-ray box (fill, wireframe or both) and tracer around an entity or block | `SafariEspRenderer.renderBoxes` / `renderBox` with `EspBoxStyle` (Safari ESPs, Visitor Helper, Sven 5 Solver) |
-| A macro (a bot that plays for the player) the B launcher can start and stop | one `LauncherMacro` in `MacroLauncher.macros`: `isRunning`, a cheap `blocker` (why it cannot start now), `start` (runs after the launcher closed), `stop` |
+| A macro (a bot that plays for the player) the B launcher can start and stop | one `LauncherMacro` in `MacroLauncher.macros`: `isRunning`, a cheap `blocker` (why it cannot start now), `setup` (its "Profile on Start" / "Loadout on Start" fields, declared with `macroStartSetup` in its settings and checked in `normalizeMacroStartSetup`), `start` (runs after the loadout swap; the profile follows once the macro runs), `stop`. Its own key and commands start it through `MacroLauncher.start` / `startOrCancel`, never `start` directly |
+| Equip a loadout before an automated action | `ProfilesFeature.equipLoadoutForMacro` (sends `/loadouts`, clicks through the loadout-key safety checks, closes the menu, waits for "You equipped"); `activateProfileForMacro` for a profile |
 | A vanilla key mapping (Options, Controls) | `KeyMappingHelper.registerKeyMapping` with `XclipsenKeys.CATEGORY`; never register the category again (vanilla throws) |
 
 Examples in the code: Pickobulus Helper is a toggle inside Pickaxe Cooldown. Duplico ESP and Hideyho ESP share one
@@ -235,7 +236,7 @@ Builders on `SettingGroupBuilder` (all take `description`, `visibleWhen`, `enabl
 | `slider` / `intSlider` | stepped number | `format` is cached per value |
 | `color` | `#RRGGBB` | always the shared colour picker |
 | `sound` | id + volume + pitch | shared sound picker; id normalised automatically |
-| `dropdown` | a few fixed options | `onChange` for values outside `BridgeConfig` (`LoaderBridge.setChannel`) |
+| `dropdown` | a few options | `onChange` for values outside `BridgeConfig` (`LoaderBridge.setChannel`); options may come from the working copy (`{ config -> ... }`, e.g. the Profiles list in `macroStartSetup`) |
 | `searchList` | long lists (every mob) | filtered only when the query changes |
 | `text` | free text | `validate`, `maxLength`, `masked = true` for secrets |
 | `number` | whole number in a text field | `min`/`max`, `invalidMessage`, `rangeMessage`, `parse` |

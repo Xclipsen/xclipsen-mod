@@ -22,6 +22,10 @@ internal object GalateaSettings {
 		group("Start") {
 			toggle("Auto Warp to Galatea", { it.hideonleafMacroAutoWarpToGalatea }, { config, value -> config.hideonleafMacroAutoWarpToGalatea = value })
 			toggle("Lobby Hopping", { it.hideonleafMacroLobbyHopping }, { config, value -> config.hideonleafMacroLobbyHopping = value })
+			macroStartSetup(
+				{ it.hideonleafMacroStartProfileId }, { config, value -> config.hideonleafMacroStartProfileId = value },
+				{ it.hideonleafMacroStartLoadoutSlot }, { config, value -> config.hideonleafMacroStartLoadoutSlot = value },
+			)
 		}
 		group("Behaviour") {
 			intSlider(

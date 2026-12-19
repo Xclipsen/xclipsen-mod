@@ -98,6 +98,10 @@ class BridgeConfig {
 	@JvmField var hideonleafBotShowPath: Boolean = true
 	@JvmField var hideonleafMacroEnabled: Boolean = false
 	@JvmField var hideonleafMacroAutoWarpToGalatea: Boolean = true
+	/** "Profile on Start": the Profiles profile id activated on every start (blank: keep the current one). */
+	@JvmField var hideonleafMacroStartProfileId: String = ""
+	/** "Loadout on Start": the Loadouts page-one slot 1..12 equipped before every start (0: none). */
+	@JvmField var hideonleafMacroStartLoadoutSlot: Int = 0
 	@JvmField var hideonleafMacroLobbyHopping: Boolean = true
 	@JvmField var hideonleafMacroVariationPercent: Int = 50
 	@JvmField var hideonleafMacroLookSpeedPercent: Int = 100
@@ -153,6 +157,10 @@ class BridgeConfig {
 	@JvmField var autoExperimentsAutoSuperpairs: Boolean = true
 	@JvmField var autoExperimentsAvoidXpPairs: Boolean = false
 	@JvmField var autoExperimentsUseGuardianPet: Boolean = false
+	/** "Profile on Start" of the Auto Experiments macro, like [hideonleafMacroStartProfileId]. */
+	@JvmField var autoExperimentsStartProfileId: String = ""
+	/** "Loadout on Start" of the Auto Experiments macro, like [hideonleafMacroStartLoadoutSlot]. */
+	@JvmField var autoExperimentsStartLoadoutSlot: Int = 0
 	@JvmField var autoExperimentsBuyRenewals: Boolean = false
 	@JvmField var autoExperimentsRenewalCount: Int = 1
 	@JvmField var autoExperimentsProfitTrackerEnabled: Boolean = true
@@ -416,6 +424,8 @@ class BridgeConfig {
 		it.hideonleafBotShowPath = hideonleafBotShowPath
 		it.hideonleafMacroEnabled = hideonleafMacroEnabled
 		it.hideonleafMacroAutoWarpToGalatea = hideonleafMacroAutoWarpToGalatea
+		it.hideonleafMacroStartProfileId = hideonleafMacroStartProfileId
+		it.hideonleafMacroStartLoadoutSlot = hideonleafMacroStartLoadoutSlot
 		it.hideonleafMacroLobbyHopping = hideonleafMacroLobbyHopping
 		it.hideonleafMacroVariationPercent = hideonleafMacroVariationPercent
 		it.hideonleafMacroLookSpeedPercent = hideonleafMacroLookSpeedPercent
@@ -464,6 +474,8 @@ class BridgeConfig {
 		it.autoExperimentsAutoSuperpairs = autoExperimentsAutoSuperpairs
 		it.autoExperimentsAvoidXpPairs = autoExperimentsAvoidXpPairs
 		it.autoExperimentsUseGuardianPet = autoExperimentsUseGuardianPet
+		it.autoExperimentsStartProfileId = autoExperimentsStartProfileId
+		it.autoExperimentsStartLoadoutSlot = autoExperimentsStartLoadoutSlot
 		it.autoExperimentsBuyRenewals = autoExperimentsBuyRenewals
 		it.autoExperimentsRenewalCount = autoExperimentsRenewalCount
 		it.autoExperimentsProfitTrackerEnabled = autoExperimentsProfitTrackerEnabled

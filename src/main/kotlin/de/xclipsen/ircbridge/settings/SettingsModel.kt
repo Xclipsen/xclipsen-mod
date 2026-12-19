@@ -121,12 +121,13 @@ class SoundSetting(
 }
 
 /**
- * One of a few fixed [options]. [onChange] runs after the user picked a value, e.g. to report a change that is not part
+ * One of a few [options]. They may depend on the working copy (e.g. the user's Profiles) and are read when the popup
+ * opens or an arrow key cycles. [onChange] runs after the user picked a value, e.g. to report a change that is not part
  * of the working copy; it is not called by [cycle] itself, the screen calls it with its [SettingsActionContext].
  */
 class DropdownSetting<T>(
 	label: String,
-	val options: List<T>,
+	val options: (BridgeConfig) -> List<T>,
 	val optionLabel: (T) -> String,
 	val get: (BridgeConfig) -> T,
 	val set: (BridgeConfig, T) -> Unit,
@@ -137,6 +138,7 @@ class DropdownSetting<T>(
 ) : Setting(label, description, visibleWhen, enabledWhen) {
 	/** Selects the option [direction] steps away, wrapping around, as the arrow keys do; returns it (null without options). */
 	fun cycle(config: BridgeConfig, direction: Int): T? {
+		val options = options(config)
 		if (options.isEmpty()) return null
 		val index = options.indexOf(get(config)).coerceAtLeast(0)
 		val value = options[Math.floorMod(index + direction, options.size)]
@@ -550,6 +552,19 @@ class SettingGroupBuilder internal constructor() {
 	fun <T> dropdown(
 		label: String,
 		options: List<T>,
+		optionLabel: (T) -> String,
+		get: (BridgeConfig) -> T,
+		set: (BridgeConfig, T) -> Unit,
+		description: String? = null,
+		visibleWhen: ConfigCondition? = null,
+		enabledWhen: ConfigCondition? = null,
+		onChange: ((SettingsActionContext, T) -> Unit)? = null,
+	) = dropdown(label, { options }, optionLabel, get, set, description, visibleWhen, enabledWhen, onChange)
+
+	/** A dropdown whose options come from the working copy, e.g. the user's Profiles. */
+	fun <T> dropdown(
+		label: String,
+		options: (BridgeConfig) -> List<T>,
 		optionLabel: (T) -> String,
 		get: (BridgeConfig) -> T,
 		set: (BridgeConfig, T) -> Unit,

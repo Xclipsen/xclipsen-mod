@@ -11,6 +11,7 @@ import com.mojang.blaze3d.platform.InputConstants
 import de.xclipsen.ircbridge.HotbarSwapGuard
 import de.xclipsen.ircbridge.IslandType
 import de.xclipsen.ircbridge.LocationTracker
+import de.xclipsen.ircbridge.MacroLauncher
 import de.xclipsen.ircbridge.ShulkerTracerRenderer
 import de.xclipsen.ircbridge.XclipsenIrcBridgeClient
 import de.xclipsen.ircbridge.XclipsenKeys
@@ -611,7 +612,8 @@ object HideonleafBot {
 	fun onTick(client: Minecraft) {
 		tickFailsafeAlert(client)
 		while (toggleKey.consumeClick()) {
-			if (isRunning) stop("stopped by keybind", HideonleafStopCause.USER) else start(client)
+			// Starts go through the Macro Launcher, which applies the module's profile and loadout first.
+			if (isRunning) stop("stopped by keybind", HideonleafStopCause.USER) else MacroLauncher.startOrCancel(client, MacroLauncher.hideonleaf)
 		}
 		HideonleafEscapeWorker.tick(client, isRunning)
 		if (!isRunning) return
@@ -953,6 +955,10 @@ object HideonleafBot {
 			else -> null
 		}
 	}
+
+	/** Why [start] refuses whatever loadout is worn: Jump Boost (a potion effect); checked before a start swaps loadouts. */
+	fun loadoutProofStartProblem(client: Minecraft): String? =
+		if (client.player?.hasEffect(MobEffects.JUMP_BOOST) == true) JUMP_BOOST_HINT else null
 
 	private fun currentStartMode(): HideonleafGalateaTravel.StartMode = HideonleafGalateaTravel.startMode(
 		LocationTracker.currentIsland, LocationTracker.isOnHypixelSkyBlock, isDevWorld(), HideonleafMacroOptions.autoWarpToGalatea,

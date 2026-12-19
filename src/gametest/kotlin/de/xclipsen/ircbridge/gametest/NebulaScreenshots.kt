@@ -1,6 +1,7 @@
 package de.xclipsen.ircbridge.gametest
 
 import com.mojang.blaze3d.platform.InputConstants
+import de.xclipsen.ircbridge.ActivityProfile
 import de.xclipsen.ircbridge.BridgeConfig
 import de.xclipsen.ircbridge.XclipsenIrcBridgeClient
 import de.xclipsen.ircbridge.XclipsenNebulaScreen
@@ -8,6 +9,7 @@ import de.xclipsen.ircbridge.XclipsenNebulaTabs
 import de.xclipsen.ircbridge.settings.SettingsRow
 import net.minecraft.client.Minecraft
 import net.minecraft.client.gui.components.EditBox
+import java.util.UUID
 
 /**
  * The Nebula ClickGUI: every category with an interesting module selected, a second tab, the search with setting
@@ -85,6 +87,13 @@ object NebulaScreenshots : ScreenshotProvider {
 		) { client -> openNebula(client, "GALATEA", "SVEN_SOLVER") }
 
 		screens.register(
+			name = "nebula-macro-start",
+			description = "Hideonleaf Macro's Start group with two sample profiles: Profile on Start and Loadout on Start set, then the profile dropdown open",
+			needsWorld = true,
+			script = { restoringConfig { openRowPopup("Profile on Start", "dropdownPopup", "profiles") } },
+		) { client -> openMacroStart(client) }
+
+		screens.register(
 			name = "nebula-compact",
 			description = "Compact Nebula layout (icon sidebar, one card column): an icon tooltip and the detail overlay",
 			needsWorld = true,
@@ -107,6 +116,43 @@ object NebulaScreenshots : ScreenshotProvider {
 		config.uiLastSection = section
 		mod.saveAndApplyConfig(config)
 		return XclipsenNebulaScreen(client.gui.screen(), mod)
+	}
+
+	/** The config before [openMacroStart] added its sample profiles; [restoringConfig] puts it back. */
+	private var savedConfig: BridgeConfig? = null
+
+	/** Two sample Profiles profiles, one picked as the Hideonleaf Macro's "Profile on Start", with loadout 3 (local config only). */
+	private fun openMacroStart(client: Minecraft): XclipsenNebulaScreen {
+		val mod = checkNotNull(XclipsenIrcBridgeClient.instance) { "Xclipsen client is not initialized" }
+		savedConfig = mod.config().copy()
+		val config = mod.config().copy()
+		enableShowcaseModules(config)
+		val profiles = listOf("Hideonleaf", "Farming").map { name -> ActivityProfile().also { it.id = UUID.randomUUID().toString(); it.name = name } }
+		config.activityProfiles = (config.activityProfiles + profiles).toMutableList()
+		config.hideonleafMacroStartProfileId = profiles.first().id
+		config.hideonleafMacroStartLoadoutSlot = 3
+		config.uiLastCategory = "GALATEA"
+		config.uiLastSection = "HIDEONLEAF_MACRO"
+		mod.saveAndApplyConfig(config)
+		return try {
+			XclipsenNebulaScreen(client.gui.screen(), mod)
+		} catch (exception: RuntimeException) {
+			// The script that restores the config never runs then.
+			savedConfig?.let(mod::saveAndApplyConfig)
+			savedConfig = null
+			throw exception
+		}
+	}
+
+	private fun ScreenshotDriver.restoringConfig(block: ScreenshotDriver.() -> Unit) {
+		try {
+			block()
+		} finally {
+			onClient { _ ->
+				savedConfig?.let { saved -> XclipsenIrcBridgeClient.instance?.saveAndApplyConfig(saved) }
+				savedConfig = null
+			}
+		}
 	}
 
 	/** Modules that only render or alert locally; nothing here connects, sends commands or moves the player. */
