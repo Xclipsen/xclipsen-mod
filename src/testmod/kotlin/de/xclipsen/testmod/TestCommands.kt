@@ -17,7 +17,10 @@ import net.minecraft.network.chat.HoverEvent
 import net.minecraft.network.chat.MutableComponent
 import java.util.Locale
 
-/** Fake Hypixel `/warp` plus the `/hlt` test controls; both only act inside the Galatea test world. */
+/**
+ * Fake Hypixel `/warp` plus the `/hlt` test controls; they only act inside the test worlds. The Hideonleaf controls
+ * need the Galatea world, `/hlt mining ...` the Dwarven Mines world.
+ */
 object TestCommands {
 	fun register(dispatcher: CommandDispatcher<CommandSourceStack>) {
 		dispatcher.register(
@@ -51,18 +54,88 @@ object TestCommands {
 				.then(getTree())
 				.then(settingsTree())
 				.then(presetTree())
-				.then(Commands.literal("reset").then(Commands.literal("settings").executes(::resetSettings))),
+				.then(Commands.literal("reset").then(Commands.literal("settings").executes(::resetSettings)))
+				.then(miningTree()),
 		)
+	}
+
+	/** `/hlt mining kit|status|stats [reset]|gourmand start|end|portal|regen`. */
+	private fun miningTree(): LiteralArgumentBuilder<CommandSourceStack> =
+		Commands.literal("mining")
+			.executes(::miningStatus)
+			.then(Commands.literal("kit").executes(::kit))
+			.then(Commands.literal("status").executes(::miningStatus))
+			.then(
+				Commands.literal("stats")
+					.executes(::miningStats)
+					.then(Commands.literal("reset").executes(::miningStatsReset)),
+			)
+			.then(
+				Commands.literal("gourmand")
+					.then(Commands.literal("start").executes { mining(it) { server, _ -> MiningSimulation.startGourmand(server) } })
+					.then(Commands.literal("end").executes { mining(it) { server, _ -> MiningSimulation.endGourmand(server) } }),
+			)
+			.then(
+				Commands.literal("portal").executes {
+					mining(it) { server, player ->
+						MiningSimulation.sendPortalLine(server, player)
+						"§7Portal line sent."
+					}
+				},
+			)
+			.then(
+				Commands.literal("regen").executes {
+					mining(it) { server, _ -> "§aRegenerated ${MiningSimulation.restoreAll(server.overworld())} mined ores." }
+				},
+			)
+
+	private fun mining(context: CommandContext<CommandSourceStack>, action: (net.minecraft.server.MinecraftServer, net.minecraft.server.level.ServerPlayer) -> String): Int {
+		if (!requireDwarven(context)) return 0
+		reply(context, action(context.source.server, context.source.playerOrException))
+		return 1
+	}
+
+	private fun miningStatus(context: CommandContext<CommandSourceStack>): Int {
+		if (!requireDwarven(context)) return 0
+		MiningSimulation.statusLines(context.source.server, context.source.player).forEach { reply(context, it) }
+		return 1
+	}
+
+	private fun miningStats(context: CommandContext<CommandSourceStack>): Int {
+		if (!requireDwarven(context)) return 0
+		MiningSimulation.logSummary("command")
+		MiningSimulation.stats.summaryLines().forEach { reply(context, "§7$it") }
+		return 1
+	}
+
+	private fun miningStatsReset(context: CommandContext<CommandSourceStack>): Int {
+		if (!requireDwarven(context)) return 0
+		MiningSimulation.resetStats(context.source.server)
+		reply(context, "§aMining statistics reset.")
+		return 1
 	}
 
 	private fun requireTestWorld(context: CommandContext<CommandSourceStack>): Boolean {
 		if (TestWorld.active) return true
+		context.source.sendFailure(Component.literal("Only available in the test worlds (${TestWorld.Kind.entries.joinToString { "'${it.levelId}'" }})."))
+		return false
+	}
+
+	/** The Hideonleaf controls: Galatea world only. */
+	private fun requireGalatea(context: CommandContext<CommandSourceStack>): Boolean {
+		if (TestWorld.isGalatea) return true
 		context.source.sendFailure(Component.literal("Only available in the '${TestWorld.LEVEL_ID}' test world."))
 		return false
 	}
 
+	private fun requireDwarven(context: CommandContext<CommandSourceStack>): Boolean {
+		if (TestWorld.isDwarven) return true
+		context.source.sendFailure(Component.literal("Only available in the '${TestWorld.Kind.DWARVEN_MINES.levelId}' test world."))
+		return false
+	}
+
 	private fun warp(context: CommandContext<CommandSourceStack>, target: HideonleafSimulation.WarpTarget): Int {
-		if (!requireTestWorld(context)) return 0
+		if (!requireGalatea(context)) return 0
 		HideonleafSimulation.requestWarp(context.source.playerOrException, target)
 		return 1
 	}
@@ -75,7 +148,7 @@ object TestCommands {
 	}
 
 	private fun helmet(context: CommandContext<CommandSourceStack>, equipped: Boolean): Int {
-		if (!requireTestWorld(context)) return 0
+		if (!requireGalatea(context)) return 0
 		SkyblockItems.setHelmet(context.source.playerOrException, equipped)
 		reply(context, if (equipped) "§aCow Helmet equipped." else "§eCow Helmet removed.")
 		if (!equipped && SimSettings.AUTO_HELMET.value) reply(context, "§7autoHelmet is on and will put it back; /hlt set autoHelmet false")
@@ -92,45 +165,45 @@ object TestCommands {
 	}
 
 	private fun lobby(context: CommandContext<CommandSourceStack>): Int {
-		if (!requireTestWorld(context)) return 0
+		if (!requireGalatea(context)) return 0
 		HideonleafSimulation.newLobbyInPlace(context.source.server)
 		reply(context, "§aNew lobby started.")
 		return 1
 	}
 
 	private fun spawn(context: CommandContext<CommandSourceStack>): Int {
-		if (!requireTestWorld(context)) return 0
+		if (!requireGalatea(context)) return 0
 		reply(context, HideonleafSimulation.spawnAtLook(context.source.playerOrException))
 		return 1
 	}
 
 	private fun status(context: CommandContext<CommandSourceStack>): Int {
-		if (!requireTestWorld(context)) return 0
+		if (!requireGalatea(context)) return 0
 		HideonleafSimulation.statusLines(context.source.server).forEach { reply(context, it) }
 		return 1
 	}
 
 	private fun regenSpawns(context: CommandContext<CommandSourceStack>): Int {
-		if (!requireTestWorld(context)) return 0
+		if (!requireGalatea(context)) return 0
 		HideonleafSimulation.regenerateSpawns(context.source.server)
 		reply(context, "§aSpawn points regenerated and a new lobby started.")
 		return 1
 	}
 
 	private fun respawn(context: CommandContext<CommandSourceStack>): Int {
-		if (!requireTestWorld(context)) return 0
+		if (!requireGalatea(context)) return 0
 		reply(context, HideonleafSimulation.refillLobby(context.source.server))
 		return 1
 	}
 
 	private fun respawnNearest(context: CommandContext<CommandSourceStack>): Int {
-		if (!requireTestWorld(context)) return 0
+		if (!requireGalatea(context)) return 0
 		reply(context, HideonleafSimulation.respawnNearest(context.source.playerOrException))
 		return 1
 	}
 
 	private fun teleportNearest(context: CommandContext<CommandSourceStack>): Int {
-		if (!requireTestWorld(context)) return 0
+		if (!requireGalatea(context)) return 0
 		reply(context, HideonleafSimulation.teleportNearest(context.source.playerOrException))
 		return 1
 	}

@@ -130,17 +130,19 @@ object LocationTracker {
 	}
 
 	/**
-	 * Dev testmod hook: pins the location to [island] and [serverName] while the client runs a local
-	 * singleplayer world, so Hypixel-gated features can be exercised offline. Passing null clears it.
-	 * The override is ignored and dropped as soon as no integrated server is running.
+	 * Dev testmod hook: pins the location to [island] and [serverName] (and the tab-list [area] and sidebar [zone], e.g.
+	 * "Dwarven Mines" and "Glacite Tunnels") while the client runs a local singleplayer world, so Hypixel-gated features
+	 * can be exercised offline. Passing null clears it. The override is ignored and dropped as soon as no integrated
+	 * server is running.
 	 */
-	fun applyDevOverride(island: IslandType?, serverName: String = "") {
+	fun applyDevOverride(island: IslandType?, serverName: String = "", area: String = "", zone: String = "") {
 		val client = Minecraft.getInstance()
 		if (island == null || !client.hasSingleplayerServer()) {
 			devOverride = null
 			return
 		}
-		devOverride = DevLocationOverride(island, serverName.filterNot(Char::isISOControl).take(64))
+		fun clean(text: String) = text.filterNot(Char::isISOControl).take(64)
+		devOverride = DevLocationOverride(island, clean(serverName), clean(area), clean(zone))
 		applyActiveDevOverride()
 	}
 
@@ -153,8 +155,8 @@ object LocationTracker {
 		currentIsland = override.island
 		currentIslandSource = "dev-override"
 		currentServerName = override.serverName
-		currentArea = ""
-		currentZone = ""
+		currentArea = override.area
+		currentZone = override.zone
 	}
 
 	private fun updateFromModApi(packet: ClientboundLocationPacket) {
@@ -410,4 +412,4 @@ object LocationTracker {
 	)
 }
 
-private data class DevLocationOverride(val island: IslandType, val serverName: String)
+private data class DevLocationOverride(val island: IslandType, val serverName: String, val area: String, val zone: String)

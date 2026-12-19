@@ -2,7 +2,8 @@
 
 ## Unit tests
 
-`./gradlew test` runs the JUnit tests in `src/test` (pure logic, no Minecraft client).
+`./gradlew test` runs the JUnit tests in `src/test` (pure logic, no Minecraft client). They also cover the pure
+simulation logic of the testmod (`src/test/kotlin/de/xclipsen/testmod`: dig rules, regeneration, statistics).
 
 ## Headless client screenshots
 
@@ -121,6 +122,93 @@ Rules for targets:
   full Fabric `ClientGameTestContext` for anything else.
 - Screens that talk to the backend should be fed local or fake state in the factory; a headless run must not
   depend on network access.
+
+## Mining simulation (Dwarven Mines)
+
+The testmod (`src/testmod`) has a second test world, `dwarven_test`: the Dwarven Mines from a Bobby cache, with
+Hypixel-style server-side mining, as a test bed for the Auto Miner. Every Gradle run here takes `-PskipUpload`:
+`runTestmodClient` and `runTestmodAuto` depend on `jar`, whose `uploadPrivateBuild` finalizer would otherwise put the
+build into the `privat` channel (`scripts/sim-autotest.sh` always passes it).
+
+**Terrain.** `scripts/bobby-island-report.py <bobby folders>` tells which cached folders are which island (village
+floor, Mithril, Glacite Hard Stone, Crystal Hollows bounds, identical maps) and lists the Mithril-rich 64×64 boxes. In
+the cache on `netcup` (`feat/auto-miner` worktree, `data/bobby-hypixel/`) only folder 679 is the Dwarven Mines, with
+the Glacite Tunnels; there is no Crystal Hollows or Mineshaft folder. Merge it into the gitignored `data/` folder
+(the box value needs `=` because it starts with a minus):
+
+```bash
+python3 -I scripts/bobby-island-report.py <bobby>/*              # <bobby>: the folder holding the numbered caches
+python3 -I scripts/bobby-island-report.py --mithril-map <bobby>/679
+python3 -I scripts/merge-bobby-regions.py --box=-272,271,-256,575 data/dwarven-region <bobby>/679
+```
+
+**Run.** The scripted miner (until `/xclipsen miner start` exists) looks at the nearest visible ore and holds the
+attack key; with the Auto Miner present, `auto` starts it by its command instead.
+
+```bash
+XCLIPSEN_SIM_SCENARIO=mining scripts/sim-autotest.sh 120
+XCLIPSEN_SIM_SCENARIO=mining XCLIPSEN_SIM_LATENCY=0 XCLIPSEN_SIM_SET=inputJitter=0,oreRegenDelay=100 scripts/sim-autotest.sh 60
+XCLIPSEN_SIM_SCENARIO=mining XCLIPSEN_SIM_MINER=macro XCLIPSEN_SIM_GOURMAND_AT=10 XCLIPSEN_SIM_START_AT=-55.5,143,137.5 scripts/sim-autotest.sh 300
+./gradlew runTestmodClient -PskipUpload -PtestmodWorld=dwarven -PtestmodDwarvenRegionDir=$PWD/data/dwarven-region   # manual
+```
+
+`XCLIPSEN_SIM_MINER` (`auto`, `macro`, `scripted`, `none`), `XCLIPSEN_SIM_SET` (`key=value,...`, see below),
+`XCLIPSEN_SIM_GOURMAND_AT` and `XCLIPSEN_SIM_PORTAL_AT` (seconds into the run) and `XCLIPSEN_SIM_START_AT` (default
+`-55.5,143,137.5`, about 166 exposed Mithril in reach) are the mining options; latency, label, terrain and the fresh
+world work as for the Hideonleaf runs (`docs/hideonleaf-planner.md`). The world template is
+`build/sim-autotest/world-template-dwarven`. `report.txt` (`scripts/sim-mining-report.py`) shows blocks per family,
+blocks/min, Mithril Powder (1/2/5 per gray/prismarine/light-blue Mithril, Titanium apart), Tasty Mithril, how the ticks
+were spent (digging, waiting on a broken block, idle), the break times the server measured against the expected
+ticks, the scripted miner's client-side times (start sent to bedrock seen; 0t when the block went before the dig
+showed, as with pingless) and the regeneration delays. With software rendering the client runs at 3 to 9 FPS and
+handles server packets once per frame, so it sees a break a few ticks late even at latency 0; `carryOver` then
+shortens the next block, which the report lists as `carried`.
+
+**What the server does** (`MiningSimulation`, server thread, only in `dwarven_test`):
+
+- The location override says Dwarven Mines on `mini77D`; the tab area is "Dwarven Mines", the sidebar zone "Glacite
+  Tunnels" from z 208 and "Dwarven Base Camp" from z 176. A tab line " Mining Speed: ⸕N" and the player's latency
+  (the simulated round trip) are sent as Hypixel's tab widget would.
+- The client has hidden, permanent Mining Fatigue IV and never breaks a block. A mixin on
+  `ServerPlayerGameMode.handleBlockBreakAction` hands start, abort and stop to the sim, delayed by `inputLatency` and
+  `inputJitter` (`InputLatency`). The server counts each player's dig (`MiningDig`), sends the crack stages and breaks
+  the block after `HypixelOres.miningTicks(strength, miningSpeed)` server ticks, counted from the first tick after the
+  start arrived (a one-tick block breaks in that tick). The held tool needs the ore's Breaking Power (the kit's drill has 10) and the block must be in reach.
+- A mined ore becomes bedrock and regenerates after `oreRegenDelay` (`glaciteRegenDelay` in the tunnels); Mithril comes
+  back as Titanium with `titaniumChance`. Before the world saves, every waiting ore is put back.
+- `miningSpread` takes same-family neighbours by the rule the mod learned (`MiningSpreadFeature`).
+- `keepProgress`, `carryOver` (+ `carryOverCap`) and `pingless` are Hypixel's high-ping rules of November 2026:
+  progress is kept on a block left for another one; ticks spent attacking a block that already broke count for the
+  next one; a one-tick block disappears on the client at once and breaks as its start arrives.
+- `/hlt mining gourmand start|end` sends the Mithril Gourmand lines ("MITHRIL GOURMAND STARTED!", "Don Expresso is
+  leaving in 1 minute!" one minute before the end, "MITHRIL GOURMAND ENDED!"); while it runs, each Mithril block drops
+  Tasty Mithril (`MITHRIL_GOURMAND`) with `tastyMithrilChance`. `/hlt mining portal` (or `portalChance` per tunnel ore)
+  sends "WOW! You found a Glacite Mineshaft portal!".
+- `/hlt mining` (status), `kit`, `stats [reset]` and `regen`; every value is a sim setting in the `mining` category
+  (`/hlt settings mining`, `/hlt set <key> <value>`).
+
+| Setting | Default | Meaning |
+|---|---|---|
+| `miningSpeed` | 3000 | Mining Speed the server breaks with (gray Mithril 5 ticks, prismarine 8, light blue 15, Titanium 20) |
+| `oreRegenDelay`, `glaciteRegenDelay` | 200 | Ticks an ore stays bedrock (not measured on Hypixel) |
+| `titaniumChance` | 0.02 | Chance that Mithril regenerates as Titanium |
+| `miningSpread` | 0 | Mining Spread stat (100 = one extra block on average) |
+| `keepProgress`, `carryOver` | true | High-ping rules, see above |
+| `carryOverCap` | 5 | Most carried-over ticks (not measured) |
+| `pingless` | false | Pingless instant blocks |
+| `tastyMithrilChance` | 0.3 | Tasty Mithril per Mithril block during the Gourmand |
+| `gourmandDuration` | 6000 | Gourmand length in ticks (not measured) |
+| `portalChance` | 0 | Portal line per Glacite Tunnels ore |
+| `glaciteAreaInTab` | false | Also report "Glacite Tunnels" as the tab area (where `HypixelOres` looks for the tunnels) |
+| `miningTrace` | true | `[MiningSim] BREAK` and `REGEN` log lines |
+
+**Limits compared with Hypixel.** All latency is client→server (the server's answers arrive at once), so a round trip
+of N ticks is modelled as N ticks upstream. The chat lines' exact wording after the first sentence and their colours,
+the regeneration delays, the carry-over cap, the Gourmand length and Hypixel's reach are not measured. Hard Stone and
+other non-ores never break, a block that regenerates under a still-held attack is not resumed by itself (the client
+has to start it again), Mining Speed comes only from the setting (no Haste, abilities or per-family bonuses), and the
+stats follow the first player only. There is no Crystal Hollows or Mineshaft terrain. The sidebar zone is only set for
+the Glacite part; other Dwarven Mines zones are empty.
 
 ## Online end-to-end test (minigames)
 

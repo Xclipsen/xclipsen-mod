@@ -36,9 +36,14 @@ object HypixelOres {
 			contextIsland = PickobulusHelperFeature.resolveMiningIsland()
 			contextGlacite = contextIsland == IslandType.MINESHAFT || isInGlaciteTunnels()
 		}
-		val island = contextIsland ?: return null
-		val glacite = contextGlacite
-		val block = state.block
+		return family(state.block, contextIsland ?: return null, contextGlacite)
+	}
+
+	/**
+	 * The ore family of [block] on [island], inside the Glacite area (Glacite Tunnels, Great Glacite Lake, Mineshafts)
+	 * when [glacite]; null when it is not a SkyBlock ore there. Pure: for callers that know the island themselves.
+	 */
+	fun family(block: Block, island: IslandType, glacite: Boolean): String? {
 		when (block) {
 			GRAY_WOOL, CYAN_TERRACOTTA -> return if (island == IslandType.DWARVEN_MINES || glacite) MITHRIL else null
 			Blocks.PRISMARINE, Blocks.PRISMARINE_BRICKS, Blocks.DARK_PRISMARINE, LIGHT_BLUE_WOOL ->
@@ -89,9 +94,11 @@ object HypixelOres {
 	 * Block strength of an ore on the current island (SkyHanni repo `block_strengths`), or null for non-ores. Hypixel's
 	 * mining time follows from it and the player's Mining Speed, see [miningTicks].
 	 */
-	fun strength(state: BlockState): Int? {
-		val family = family(state) ?: return null
-		return when (state.block) {
+	fun strength(state: BlockState): Int? = family(state)?.let { strength(state.block, it) }
+
+	/** Block strength of [block] as an ore of [family] (see [family]); pure, like the [family] overload. */
+	fun strength(block: Block, family: String): Int =
+		when (block) {
 			GRAY_WOOL, CYAN_TERRACOTTA -> 500
 			Blocks.PRISMARINE, Blocks.PRISMARINE_BRICKS, Blocks.DARK_PRISMARINE -> 800
 			LIGHT_BLUE_WOOL -> 1500
@@ -105,7 +112,6 @@ object HypixelOres {
 				else -> 30
 			}
 		}
-	}
 
 	/**
 	 * Ticks to break a block of [strength] at [miningSpeed], as SkyHanni computes it: one tick at 60× the strength
@@ -119,9 +125,11 @@ object HypixelOres {
 	}
 
 	/** Breaking Power a tool needs for [state] (wiki and NEU repo), or null for non-ores. */
-	fun breakingPower(state: BlockState): Int? {
-		val family = family(state) ?: return null
-		return when {
+	fun breakingPower(state: BlockState): Int? = family(state)?.let(::breakingPower)
+
+	/** Breaking Power a tool needs for an ore of [family]; pure, like the [family] overload. */
+	fun breakingPower(family: String): Int =
+		when {
 			family == MITHRIL || family == "obsidian" -> 4
 			family == "titanium" -> 5
 			family == "umber" || family == "tungsten" || family == "glacite" -> 9
@@ -130,7 +138,6 @@ object HypixelOres {
 			family == "iron" || family == "lapis" -> 2
 			else -> 3
 		}
-	}
 
 	/** The "Breaking Power N" of a SkyBlock mining tool, or null when the item does not show one. */
 	fun toolBreakingPower(stack: ItemStack): Int? = stack.get(DataComponents.LORE)?.lines()
