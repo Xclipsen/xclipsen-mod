@@ -1,0 +1,16 @@
+{
+  "required": true,
+  "package": "de.xclipsen.testmod.mixin",
+  "compatibilityLevel": "JAVA_21",
+  "mixins": [
+    "PlayerInfoUpdatePacketAccessor",
+    "ServerPlayerGameModeAccessor",
+    "ServerPlayerGameModeMixin"
+  ],
+  "client": [
+    "MouseHandlerGrabMixin"
+  ],
+  "injectors": {
+    "defaultRequire": 1
+  }
+}

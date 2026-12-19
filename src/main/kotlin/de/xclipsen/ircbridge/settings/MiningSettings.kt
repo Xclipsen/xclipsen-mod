@@ -3,6 +3,9 @@ package de.xclipsen.ircbridge.settings
 import de.xclipsen.ircbridge.ConfigSection
 import de.xclipsen.ircbridge.MineshaftAutoWarpFeature
 import de.xclipsen.ircbridge.PickaxeAbilityCooldownFeature
+import de.xclipsen.ircbridge.XclipsenSoundPickerRenderer
+import de.xclipsen.ircbridge.autominer.AutoMinerOptions
+import de.xclipsen.ircbridge.autominer.AutoMinerTargets
 
 /** Settings of the Mining category modules migrated to the declarative model. */
 internal object MiningSettings {
@@ -154,7 +157,184 @@ internal object MiningSettings {
 		}
 	}
 
-	val modules: List<ModuleSettings> = listOf(pickaxeCooldown, commissions, miningSpread, corpseEsp, mineshaftAutoWarp)
+	/** Percent, second and minute steps of the Auto Miner's sliders. */
+	private const val AUTO_MINER_SLIDER_STEP = 5
+
+	private val autoMinerGourmandAlert: ConfigCondition = { it.autoMinerGourmandAlertEnabled }
+	/** The manual settings count only under the Custom preset; the others override them (shown dimmed). */
+	private val autoMinerCustom: ConfigCondition = { AutoMinerOptions.normalizePreset(it.autoMinerPreset) == AutoMinerOptions.PRESET_CUSTOM }
+	private val autoMinerHunting: ConfigCondition = { config ->
+		when (AutoMinerOptions.normalizePreset(config.autoMinerPreset)) {
+			AutoMinerOptions.PRESET_MINESHAFT -> true
+			AutoMinerOptions.PRESET_CUSTOM -> config.autoMinerMineshaftHunting
+			else -> false
+		}
+	}
+	private val autoMinerPlayerNearby: ConfigCondition = { it.autoMinerFailsafePlayerNearby }
+	private val autoMinerFailsafeAlert: ConfigCondition = { it.autoMinerFailsafeAlertEnabled }
+
+	private fun percentLabel(percent: Int): String = "$percent %"
+
+	private val autoMiner = moduleSettings(ConfigSection.AUTO_MINER) {
+		group("Start") {
+			macroStartSetup(
+				{ it.autoMinerStartProfileId }, { config, value -> config.autoMinerStartProfileId = value },
+				{ it.autoMinerStartLoadoutSlot }, { config, value -> config.autoMinerStartLoadoutSlot = value },
+			)
+		}
+		group("Mining") {
+			dropdown(
+				"Preset", AutoMinerOptions.PRESETS, AutoMinerOptions::presetLabel,
+				{ it.autoMinerPreset }, { config, value -> config.autoMinerPreset = value },
+				description = "Custom uses the settings below. Mineshaft hunts Glacite Mineshafts in the Glacite Tunnels (every block that " +
+					"counts towards a portal, no pickaxe ability). Commissions mines the ore of your most advanced mining commission in " +
+					"reach in the Dwarven Mines and Glacite Tunnels and throws Pickobulus only onto it.",
+			)
+			dropdown(
+				"Mode", AutoMinerOptions.MODES, AutoMinerOptions::modeLabel,
+				{ it.autoMinerMode }, { config, value -> config.autoMinerMode = value },
+				description = "Best mines what gains most (Mithril Powder, or your Mithril and Titanium commissions); Fastest mines the most blocks per minute.",
+				enabledWhen = autoMinerCustom,
+			)
+			multiSelect(
+				"Targets", AutoMinerTargets.ALL.map { it.key }, AutoMinerTargets::label,
+				{ it.autoMinerTargets }, { config, value -> config.autoMinerTargets = value.toMutableList() },
+				description = "The ores to mine. Gemstones count only in the Crystal Hollows and the Glacite Tunnels.",
+				enabledWhen = autoMinerCustom,
+			)
+			text(
+				"Custom Blocks",
+				{ it.autoMinerBlockIds },
+				{ config, value -> config.autoMinerBlockIds = value },
+				placeholder = "minecraft:polished_diorite",
+				maxLength = CUSTOM_BLOCKS_MAX_LENGTH,
+				description = "Extra block IDs to mine wherever they are, separated by commas (at most ${AutoMinerOptions.MAX_BLOCK_IDS}).",
+				enabledWhen = autoMinerCustom,
+			)
+			intSlider(
+				"Variation", 0, AutoMinerOptions.MAX_VARIATION_PERCENT, AUTO_MINER_SLIDER_STEP,
+				{ it.autoMinerVariationPercent }, { config, value -> config.autoMinerVariationPercent = value },
+				::percentLabel,
+				description = "How far the choice may stray from the best block, so the order is less predictable.",
+			)
+			intSlider(
+				"Look Speed", AutoMinerOptions.MIN_LOOK_SPEED_PERCENT, AutoMinerOptions.MAX_LOOK_SPEED_PERCENT, AUTO_MINER_SLIDER_STEP,
+				{ it.autoMinerLookSpeedPercent }, { config, value -> config.autoMinerLookSpeedPercent = value },
+				::percentLabel,
+			)
+			intSlider(
+				"Idle Timeout", AutoMinerOptions.MIN_IDLE_TIMEOUT_SECONDS, AutoMinerOptions.MAX_IDLE_TIMEOUT_SECONDS, AUTO_MINER_SLIDER_STEP,
+				{ it.autoMinerIdleTimeoutSeconds }, { config, value -> config.autoMinerIdleTimeoutSeconds = value },
+				{ seconds -> "$seconds s" },
+				description = "Stops the miner when no ore has been in reach for this long while you stand still; walking restarts the wait.",
+			)
+			toggle(
+				"Use Pickaxe Ability", { it.autoMinerUseAbility }, { config, value -> config.autoMinerUseAbility = value },
+				description = "Uses the pickaxe ability whenever the tab list shows it ready; Pickobulus is thrown where it breaks the most targets.",
+				enabledWhen = autoMinerCustom,
+			)
+		}
+		group("Events") {
+			dropdown(
+				"Gourmand Mode", AutoMinerOptions.MODES, AutoMinerOptions::modeLabel,
+				{ it.autoMinerGourmandMode }, { config, value -> config.autoMinerGourmandMode = value },
+				description = "During the Mithril Gourmand the miner mines only Mithril, in this mode, whatever the Preset.",
+			)
+			toggle("Gourmand Alert", { it.autoMinerGourmandAlertEnabled }, { config, value -> config.autoMinerGourmandAlertEnabled = value })
+			sound(
+				"Gourmand Sound",
+				{ it.autoMinerGourmandAlertSoundId }, { config, value -> config.autoMinerGourmandAlertSoundId = value },
+				{ it.autoMinerGourmandAlertSoundVolume }, { config, value -> config.autoMinerGourmandAlertSoundVolume = value },
+				{ it.autoMinerGourmandAlertSoundPitch }, { config, value -> config.autoMinerGourmandAlertSoundPitch = value },
+				description = "Plays when Don Expresso is about to leave, so you can hand in your Tasty Mithril.",
+				enabledWhen = autoMinerGourmandAlert,
+			)
+			button("Play Gourmand Sound", enabledWhen = autoMinerGourmandAlert) { context ->
+				val config = context.config
+				XclipsenSoundPickerRenderer.preview(config.autoMinerGourmandAlertSoundId, config.autoMinerGourmandAlertSoundVolume, config.autoMinerGourmandAlertSoundPitch)
+			}
+			toggle(
+				"Mineshaft Hunting", { it.autoMinerMineshaftHunting }, { config, value -> config.autoMinerMineshaftHunting = value },
+				description = "In the Glacite Tunnels, mines for the most Mineshaft chance and stops with an alarm when a portal appears.",
+				enabledWhen = autoMinerCustom,
+			)
+			dropdown(
+				"Wished Shaft", AutoMinerOptions.SHAFT_CHOICES, AutoMinerOptions::shaftLabel,
+				{ it.autoMinerWishedShaft }, { config, value -> config.autoMinerWishedShaft = value },
+				description = "Prefers the blocks that make this shaft type more likely.",
+				enabledWhen = autoMinerHunting,
+			)
+			sound(
+				"Portal Sound",
+				{ it.autoMinerPortalAlertSoundId }, { config, value -> config.autoMinerPortalAlertSoundId = value },
+				{ it.autoMinerPortalAlertSoundVolume }, { config, value -> config.autoMinerPortalAlertSoundVolume = value },
+				{ it.autoMinerPortalAlertSoundPitch }, { config, value -> config.autoMinerPortalAlertSoundPitch = value },
+				enabledWhen = autoMinerHunting,
+			)
+			button("Play Portal Sound", enabledWhen = autoMinerHunting) { context ->
+				val config = context.config
+				XclipsenSoundPickerRenderer.preview(config.autoMinerPortalAlertSoundId, config.autoMinerPortalAlertSoundVolume, config.autoMinerPortalAlertSoundPitch)
+			}
+		}
+		group("Safety") {
+			intSlider(
+				"Max Runtime", 0, AutoMinerOptions.MAX_RUNTIME_LIMIT_MINUTES, AUTO_MINER_SLIDER_STEP,
+				{ it.autoMinerMaxRuntimeMinutes }, { config, value -> config.autoMinerMaxRuntimeMinutes = value },
+				{ minutes -> if (minutes == 0) "Off" else "$minutes min" },
+			)
+			toggle(
+				"Forced Rotation", { it.autoMinerFailsafeRotation }, { config, value -> config.autoMinerFailsafeRotation = value },
+				description = "Stops when the server turns your camera.",
+			)
+			toggle(
+				"Player Nearby", { it.autoMinerFailsafePlayerNearby }, { config, value -> config.autoMinerFailsafePlayerNearby = value },
+				description = "Stops as soon as another player comes within the radius.",
+			)
+			intSlider(
+				"Player Radius", AutoMinerOptions.MIN_PLAYER_RADIUS, AutoMinerOptions.MAX_PLAYER_RADIUS, 1,
+				{ it.autoMinerFailsafePlayerRadius }, { config, value -> config.autoMinerFailsafePlayerRadius = value },
+				{ blocks -> "$blocks blocks" },
+				enabledWhen = autoMinerPlayerNearby,
+			)
+			toggle(
+				"Staff Chat", { it.autoMinerFailsafeStaffChat }, { config, value -> config.autoMinerFailsafeStaffChat = value },
+				description = "Stops on a chat line of Hypixel staff or a moderation message.",
+			)
+			toggle(
+				"Name Mention", { it.autoMinerFailsafeNameMention }, { config, value -> config.autoMinerFailsafeNameMention = value },
+				description = "Stops when another player writes your name or messages you.",
+			)
+			text(
+				"Chat Words",
+				{ it.autoMinerFailsafeChatWords },
+				{ config, value -> config.autoMinerFailsafeChatWords = value },
+				placeholder = "macro, bot",
+				description = "Stops when another player writes one of these words (separated by commas).",
+			)
+			toggle("Low Health", { it.autoMinerFailsafeLowHealth }, { config, value -> config.autoMinerFailsafeLowHealth = value })
+			toggle("Failsafe Alert", { it.autoMinerFailsafeAlertEnabled }, { config, value -> config.autoMinerFailsafeAlertEnabled = value })
+			sound(
+				"Alert Sound",
+				{ it.autoMinerFailsafeAlertSoundId }, { config, value -> config.autoMinerFailsafeAlertSoundId = value },
+				{ it.autoMinerFailsafeAlertSoundVolume }, { config, value -> config.autoMinerFailsafeAlertSoundVolume = value },
+				{ it.autoMinerFailsafeAlertSoundPitch }, { config, value -> config.autoMinerFailsafeAlertSoundPitch = value },
+				enabledWhen = autoMinerFailsafeAlert,
+			)
+			button("Play Alert Sound", enabledWhen = autoMinerFailsafeAlert) { context ->
+				val config = context.config
+				XclipsenSoundPickerRenderer.preview(config.autoMinerFailsafeAlertSoundId, config.autoMinerFailsafeAlertSoundVolume, config.autoMinerFailsafeAlertSoundPitch)
+			}
+		}
+		group("Display") {
+			toggle("Status HUD", { it.autoMinerStatusHudEnabled }, { config, value -> config.autoMinerStatusHudEnabled = value })
+		}
+		normalize(AutoMinerOptions::normalize)
+	}
+
+	/** Room for [AutoMinerOptions.MAX_BLOCK_IDS] namespaced IDs. */
+	private const val CUSTOM_BLOCKS_MAX_LENGTH = 2048
+
+	val modules: List<ModuleSettings> = listOf(pickaxeCooldown, commissions, miningSpread, corpseEsp, mineshaftAutoWarp, autoMiner)
 
 	/** Like the classic ClickGUI's `text.trim().toLong()`: no separators. */
 	private fun parseTrimmedLong(raw: String): Long? = raw.trim().toLongOrNull()

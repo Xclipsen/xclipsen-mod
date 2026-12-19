@@ -164,7 +164,7 @@ object HideonleafSimulation {
 	// ── Lifecycle ───────────────────────────────────────────────────────
 
 	fun onServerStarted(server: MinecraftServer) {
-		if (!TestWorld.active) return
+		if (!TestWorld.isGalatea) return
 		random = Random(TestWorld.SEED)
 		loadOrGenerateSpawns(server, regenerate = false)
 		startNewLobby(server, "server start")
@@ -189,7 +189,7 @@ object HideonleafSimulation {
 	}
 
 	fun onPlayerJoin(player: ServerPlayer) {
-		if (!TestWorld.active) return
+		if (!TestWorld.isGalatea) return
 		val server = player.level().server
 		if (lobby == null || island != LocationBridge.Island.GALATEA) startNewLobby(server, "player join")
 		SimPlayers.onJoin(player)
@@ -200,13 +200,13 @@ object HideonleafSimulation {
 
 	/** Leftover Hideonleaf entities from earlier sessions/lobbies are discarded on the next tick. */
 	fun onEntityLoad(entity: Entity) {
-		if (!TestWorld.active || entity.uuid in knownEntities) return
+		if (!TestWorld.isGalatea || entity.uuid in knownEntities) return
 		val tags = entity.entityTags()
 		if (SHULKER_TAG in tags || BULLET_TAG in tags) staleEntities.add(entity.uuid)
 	}
 
 	fun tick(server: MinecraftServer) {
-		if (!TestWorld.active) return
+		if (!TestWorld.isGalatea) return
 		val level = server.overworld()
 		val now = server.tickCount
 		discardStaleEntities(level)

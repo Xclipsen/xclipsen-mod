@@ -1,0 +1,1324 @@
+package de.xclipsen.ircbridge.autominer
+
+import com.mojang.blaze3d.platform.InputConstants
+import de.xclipsen.ircbridge.AutoMinerTargeting
+import de.xclipsen.ircbridge.CommissionTracker
+import de.xclipsen.ircbridge.EtherwarpWaypointAssist
+import de.xclipsen.ircbridge.HotbarSwapGuard
+import de.xclipsen.ircbridge.HypixelOres
+import de.xclipsen.ircbridge.IslandType
+import de.xclipsen.ircbridge.LocationTracker
+import de.xclipsen.ircbridge.MacroLauncher
+import de.xclipsen.ircbridge.MiningSpeedTracker
+import de.xclipsen.ircbridge.MiningSpreadFeature
+import de.xclipsen.ircbridge.PickaxeAbilityCooldownFeature
+import de.xclipsen.ircbridge.PickobulusHelperFeature
+import de.xclipsen.ircbridge.SoundCatalog
+import de.xclipsen.ircbridge.XclipsenKeys
+import de.xclipsen.ircbridge.automation.AutomationDebug
+import de.xclipsen.ircbridge.automation.AutomationInput
+import de.xclipsen.ircbridge.automation.EtherwarpRays
+import de.xclipsen.ircbridge.automation.HumanRotation
+import de.xclipsen.ircbridge.automation.safety.BotChat
+import de.xclipsen.ircbridge.automation.safety.BotFailsafe
+import de.xclipsen.ircbridge.automation.safety.BotFailsafeAlert
+import de.xclipsen.ircbridge.automation.safety.BotMaxRuntime
+import de.xclipsen.ircbridge.automation.safety.BotOwnInput
+import de.xclipsen.ircbridge.automation.safety.BotScreenPolicy
+import de.xclipsen.ircbridge.automation.safety.BotStopCause
+import de.xclipsen.ircbridge.hideonleaf.HideonleafBot
+import de.xclipsen.ircbridge.mixin.MultiPlayerGameModeAccessor
+import net.fabricmc.fabric.api.client.keymapping.v1.KeyMappingHelper
+import net.minecraft.client.KeyMapping
+import net.minecraft.client.Minecraft
+import net.minecraft.client.gui.screens.ChatScreen
+import net.minecraft.client.gui.screens.PauseScreen
+import net.minecraft.client.multiplayer.MultiPlayerGameMode
+import net.minecraft.client.player.LocalPlayer
+import net.minecraft.core.BlockPos
+import net.minecraft.core.component.DataComponents
+import net.minecraft.network.chat.Component
+import net.minecraft.world.level.block.state.BlockState
+import net.minecraft.world.phys.BlockHitResult
+import net.minecraft.world.phys.EntityHitResult
+import net.minecraft.world.phys.HitResult
+import net.minecraft.world.phys.Vec3
+import org.slf4j.LoggerFactory
+import java.util.Locale
+
+/**
+ * The Auto Miner: a macro that mines the ore in reach on the mining islands (Dwarven Mines with the Glacite Tunnels,
+ * Crystal Hollows, Gold Mine, Deep Caverns; never inside a Glacite Mineshaft). It never walks itself; the player may walk,
+ * sneak, sprint and jump meanwhile ([AutomationInput.playerMovement]) while the bot keeps the camera: it re-aims at the
+ * target from the moving eye every tick, keeps digging while the block stays in reach and sight, lets it go otherwise,
+ * and picks from the new surroundings (the next block is checked again once the eye moved).
+ *
+ * Digging is vanilla's own: the bot holds the attack key ([AutomationInput.holdAttack]) and turns the camera onto the
+ * target ([HumanRotation]); `continueDestroyBlock` starts and continues the dig, and Hypixel breaks the block when its
+ * server-side mining ticks are done (the client predicts nothing, Mining Fatigue keeps its own progress at zero). The
+ * bot never times a break: it reacts to the block change from the server, turns to the next target picked ahead
+ * ([AutoMinerTargeting.pick] with `after`) and keeps the key held while it turns, so the ticks spent on the broken
+ * block count towards the next one (carry-over). The held key only reads down while the crosshair is on the target
+ * (or on the block that just broke), so nothing else is ever dug. A dig vanilla would not start again on the same block
+ * (a regenerated block, a dig the key let go of) is restarted with one real click. No packet is sent by the mod.
+ *
+ * Targets come from [AutoMinerTargeting] under the plan of the Preset ([AutoMinerPlan]): Custom (Best or Fastest, or
+ * Mineshaft hunting in the Glacite Tunnels), Mineshaft, or Commissions (the ore of the commission [AutoMinerCommissions]
+ * chooses); the Mithril Gourmand's own mode with Mithril only wins in all of them. Picks follow the last targets (vein,
+ * direction) so the order looks human. The pickaxe ability is used when the tab list says it is ready (Pickobulus aimed
+ * by [AutoMinerTargeting.pickobulusAim] at the plan's targets). Failsafes go through the shared [BotFailsafe]; screens
+ * through [BotScreenPolicy] (a server menu right after the player's own key press is a quiet stop); the run limit
+ * through [BotMaxRuntime].
+ *
+ * Client thread only. Started through the Macro Launcher (its row, the toggle key, `/xclipsen miner start`).
+ */
+object AutoMinerBot {
+	private val LOGGER = LoggerFactory.getLogger("xclipsen_mod/autominer")
+
+	enum class State(val label: String) {
+		SWITCH_TOOL("Switching to the pickaxe"),
+		MINING("Mining"),
+		WAITING("Waiting for ore"),
+		ABILITY("Using the ability"),
+	}
+
+	/** How a dig on the current target has to be (re)started. */
+	private enum class Restart { NONE, RELEASE, CLICK }
+
+	private enum class AbilityPhase { AIM, CLICKED }
+
+	private val toggleKey: KeyMapping = KeyMappingHelper.registerKeyMapping(
+		KeyMapping("key.xclipsen.auto_miner", InputConstants.Type.KEYBOARD, InputConstants.UNKNOWN.value, XclipsenKeys.CATEGORY),
+	)
+
+	var isRunning = false
+		private set
+	var state = State.MINING
+		private set
+	private var stateTicks = 0
+	private var runTicks = 0
+	private var runStartMs = 0L
+	private var lastStopReason = ""
+	private var pauseScreenOpen = false
+	private var screenGraceTicks = 0
+	private var toolSlot = -1
+	private var toolSwitchTicks = 0
+
+	private val failsafe = BotFailsafe("Auto Miner", LOGGER, AutoMinerDebug.sink)
+	private val failsafeAlert = BotFailsafeAlert(AutoMinerOptions::failsafeAlertSound)
+	private val alarm = RepeatingSound()
+
+	// ── Target and dig ───────────────────────────────────────────────
+
+	private var target: AutoMinerTargeting.TargetPick? = null
+	/** The next target, picked ahead with `after` = [target] once its dig runs. */
+	private var next: AutoMinerTargeting.TargetPick? = null
+	private var nextPickTick = Long.MIN_VALUE / 2
+	private var targetTick = 0L
+	/** Tick the dig on [target] was seen starting (a START sent by vanilla), or -1. */
+	private var digStartTick = -1L
+	private var restart = Restart.NONE
+	private var restartTick = 0L
+	private var staleTicks = 0
+	private var offTargetSettledTicks = 0
+	/**
+	 * The block that just broke under the crosshair: the held key may stay on it until the dig of the next one starts,
+	 * so the ticks spent on it carry over. [carryState] is what it turned into (bedrock, air).
+	 */
+	private var carryPos: BlockPos? = null
+	private var carryState: BlockState? = null
+	private var lastDestroying = false
+	private var lastDestroyPos: BlockPos? = null
+	/** Blocks given up on (stuck, not hittable), with the tick they may be picked again. */
+	private val excluded = HashMap<BlockPos, Long>()
+	private var pickTick = Long.MIN_VALUE / 2
+	private var waitingSinceMs = 0L
+	private var lastWaitPickTick = Long.MIN_VALUE / 2
+
+	// ── The player's own movement ────────────────────────────────────
+
+	/** The eye in the last tick, and the last tick it moved (the player walks, sneaks, jumps or falls). */
+	private var lastEye: Vec3? = null
+	private var lastMoveTick = Long.MIN_VALUE / 2
+	/** The eye the camera's aim was last turned from; a moved eye re-aims ([followTarget]). */
+	private var aimEye: Vec3? = null
+	/** The eye when [next] was picked, and when the last pick while waiting ran. */
+	private var nextEye: Vec3? = null
+	private var waitPickEye: Vec3? = null
+	private var walkedBlocks = 0.0
+	/** Targets let go because the walk took them out of reach or sight, and new aim points on the same block. */
+	private var leftBehind = 0
+	private var reaims = 0
+	/** Targets and throws given up because another player stood in the line. */
+	private var playerBlocks = 0
+
+	// ── Human-like order ─────────────────────────────────────────────
+
+	/** The last target and the one before it ([AutoMinerTargeting.Trail]), and when the last one was taken. */
+	private var trailLast: BlockPos? = null
+	private var trailFamily: String? = null
+	private var trailBefore: BlockPos? = null
+	private var trailTick = Long.MIN_VALUE / 2
+
+	// ── Plan and the Commissions preset ──────────────────────────────
+
+	/** What the bot mines this tick ([AutoMinerPlan]); resolved every tick while it runs. */
+	private var plan: AutoMinerPlan.Plan? = null
+	/** The commission worked on, null while none is chosen (none in reach). */
+	private var commission: CommissionTracker.Commission? = null
+	/** The tracker's list, tick and block the choice was last made with. */
+	private var commissionSource: List<CommissionTracker.Commission>? = null
+	private var commissionCheckTick = Long.MIN_VALUE / 2
+	private var commissionCheckPos: BlockPos? = null
+
+	// ── Pickaxe ability ──────────────────────────────────────────────
+
+	private var abilityPhase = AbilityPhase.AIM
+	private var abilityName = ""
+	private var abilityClickTick = -1L
+	private var abilityClickMs = 0L
+	private var abilityRetryMs = 0L
+	/** The use lines seen before the click ([PickaxeAbilityCooldownFeature.usedLines]): one more means it was used. */
+	private var usedLinesAtClick = 0
+	/** Clicks again after "on cooldown for Ns." in this cooldown, and whether one is due once [abilityRetryMs] passed. */
+	private var reclicks = 0
+	private var reclickPending = false
+	private var abilityAim: Vec3? = null
+	/** Pickobulus: the point on [abilityCenter] the throw hits; the aim follows it while the eye moves. */
+	private var abilityHit: Vec3? = null
+	private var abilityCenter: BlockPos? = null
+
+	// ── Mithril Gourmand ─────────────────────────────────────────────
+
+	/** The Mithril Gourmand runs (from its chat lines; reset on a world change). */
+	var gourmandActive = false
+		private set
+	private val tasty = TastyMithrilCounter()
+	/** A Mithril Gourmand ran during this run: only then does the stop summary name the Tasty Mithril. */
+	private var gourmandInRun = false
+
+	// ── Statistics ───────────────────────────────────────────────────
+
+	private var blocksMined = 0
+	private var takenByOthers = 0
+	private var stuckTargets = 0
+	private var missedAims = 0
+	private var restarts = 0
+	private var abilityUses = 0
+	private var lastBreakTicks = 0L
+
+	// ── HUD text, rebuilt on ticks ────────────────────────────────────
+
+	@Volatile
+	internal var hudLines: List<String> = emptyList()
+		private set
+
+	/** Forces class initialisation so the key mapping is registered during client init. */
+	fun init() = Unit
+
+	// ── Lifecycle hooks ──────────────────────────────────────────────
+
+	fun onTick(client: Minecraft) {
+		failsafeAlert.tick(client)
+		alarm.tick()
+		while (toggleKey.consumeClick()) {
+			// Starts go through the Macro Launcher, which applies the module's profile and loadout first.
+			if (isRunning) stop("stopped by keybind", BotStopCause.USER) else MacroLauncher.startOrCancel(client, MacroLauncher.autoMiner)
+		}
+		if (!isRunning) return
+		runTicks++
+		stateTicks++
+		HumanRotation.speedFactor = AutoMinerOptions.lookSpeed
+		val player = client.player
+		val level = client.level
+		val gameMode = client.gameMode
+		if (player == null || level == null || gameMode == null) {
+			stop("no player", BotStopCause.FAILSAFE)
+			return
+		}
+		HumanRotation.onTick(player)
+		// Mining Spread feeds the Mining Speed while it runs; without it the miner keeps the tab value fresh itself.
+		if (!MiningSpreadFeature.isActive) MiningSpeedTracker.onTick(client)
+		if (!AutoMinerOptions.moduleEnabled) {
+			stop("Auto Miner module disabled", BotStopCause.USER)
+			return
+		}
+		val screen = client.gui.screen()
+		pauseScreenOpen = screen is PauseScreen
+		if (screen != null && !(screenGraceTicks > 0 && screen is ChatScreen)) {
+			// The player's own screens stop quietly, also a server menu right after their own key or click; one the server
+			// shows by itself (a menu, a loading screen) is a failsafe.
+			val kind = BotScreenPolicy.kindOf(screen)
+			val sincePress = BotOwnInput.msSincePress()
+			val ownMenu = BotScreenPolicy.isOwnMenu(screen, sincePress)
+			val cause = BotScreenPolicy.stopCause(kind, travelling = false, hopping = false, ownMenu = ownMenu)
+			if (cause != null) {
+				AutoMinerDebug.log {
+					"SCREEN ${screen.javaClass.simpleName} '${screen.title.string.take(SCREEN_TITLE_LOG_LENGTH)}' kind=$kind " +
+						"ownPress=${if (sincePress == Long.MAX_VALUE) "never" else "${sincePress}ms ago"} -> ${cause.name.lowercase(Locale.ROOT)}"
+				}
+				stop(if (ownMenu) "you opened a server menu" else BotScreenPolicy.stopReason(screen, cause), cause)
+				return
+			}
+		}
+		if (screenGraceTicks > 0) screenGraceTicks--
+		failsafe.check(player, moveGuards = true)?.let {
+			stop(it, BotStopCause.FAILSAFE)
+			return
+		}
+		if (LocationTracker.isInMineshaft) {
+			failsafe.record("island", "inside a Glacite Mineshaft", "stop")
+			stop("entered a Glacite Mineshaft", BotStopCause.FAILSAFE)
+			return
+		}
+		if (tickMaxRuntime()) return
+		trackMovement(player)
+		if (AutoMinerOptions.preset == AutoMinerOptions.PRESET_COMMISSIONS && !gourmandHere() && !tickCommission(client, player)) return
+		val current = resolvePlan()
+		plan = current
+		PickaxeAbilityCooldownFeature.automationTracking = current.useAbility
+		expireExcluded()
+		if (gourmandActive && runTicks % TASTY_SAMPLE_TICKS == 0) tasty.onInventory(countTastyMithril(player), HotbarSwapGuard.currentTick())
+		when (state) {
+			State.SWITCH_TOOL -> tickSwitchTool(player)
+			State.ABILITY -> tickAbility(client, player, gameMode)
+			State.MINING, State.WAITING -> tickMining(client, player, gameMode)
+		}
+		observeDig(gameMode)
+		if (runTicks % HUD_REFRESH_TICKS == 0 || stateTicks == 1) refreshHud()
+	}
+
+	/** Per frame, before mouse turning: applies the eased rotation. */
+	fun onFrame() {
+		if (!isRunning) return
+		val player = Minecraft.getInstance().player ?: return
+		HumanRotation.onFrame(player)
+	}
+
+	/** User mouse turning is ignored while the bot steers the camera. */
+	fun locksMouse(): Boolean = isRunning
+
+	fun onGameMessage(message: Component, overlay: Boolean) {
+		if (overlay || !(isRunning || AutoMinerOptions.moduleEnabled)) return
+		val text = message.string
+		if (isRunning) {
+			failsafe.onChat(text)?.let { result ->
+				if (result.stops) {
+					stop(result.message, BotStopCause.FAILSAFE)
+					return
+				}
+				announce(result.message)
+			}
+		}
+		when (val event = AutoMinerChat.parse(text)) {
+			AutoMinerChat.Event.GourmandStarted -> {
+				if (gourmandActive) return
+				gourmandActive = true
+				tasty.reset()
+				if (isRunning) gourmandInRun = true
+				AutoMinerDebug.log { "GOURMAND started" }
+				if (isRunning) {
+					dropTargets("Mithril Gourmand")
+					announce("Mithril Gourmand: mining Mithril in ${if (AutoMinerOptions.gourmandFastest) "Fastest" else "Best"} mode.")
+				}
+			}
+			AutoMinerChat.Event.GourmandEnded -> {
+				if (!gourmandActive) return
+				gourmandActive = false
+				AutoMinerDebug.log { "GOURMAND ended, tasty=${tasty.count}" }
+				if (isRunning) {
+					dropTargets("Mithril Gourmand ended")
+					announce("Mithril Gourmand ended (${tasty.count} Tasty Mithril): back to your targets.")
+				}
+			}
+			is AutoMinerChat.Event.DonLeaving -> {
+				if (!AutoMinerOptions.moduleEnabled || !AutoMinerOptions.gourmandAlert || !(isRunning || gourmandActive)) return
+				alarm.start(AutoMinerOptions.gourmandSound, DON_ALERT_REPEATS, DON_ALERT_INTERVAL_TICKS)
+				val left = if (event.seconds >= 60) "${event.seconds / 60} min" else "${event.seconds} s"
+				announce("Don Expresso leaves in $left: hand in your Tasty Mithril.")
+			}
+			AutoMinerChat.Event.Portal -> {
+				if (!isRunning || !AutoMinerOptions.huntsMineshafts) return
+				stop("found a Glacite Mineshaft portal", BotStopCause.END)
+				alarm.start(AutoMinerOptions.portalSound, PORTAL_ALERT_REPEATS, PORTAL_ALERT_INTERVAL_TICKS)
+			}
+			is AutoMinerChat.Event.TastyMithril -> if (isRunning && gourmandActive) tasty.onChat(event.amount, HotbarSwapGuard.currentTick())
+			null -> Unit
+		}
+	}
+
+	/** World change or disconnect: a run stops (a world change the failsafe did not expect is a failsafe). */
+	fun onWorldChange(disconnect: Boolean) {
+		gourmandActive = false
+		alarm.cancel()
+		if (!isRunning) return
+		if (disconnect) {
+			val own = pauseScreenOpen || Minecraft.getInstance().gui.screen() is PauseScreen
+			stop("disconnected", BotScreenPolicy.disconnectCause(own), disconnectAlert = true)
+			return
+		}
+		val reason = failsafe.onWorldChange() ?: "moved to another world"
+		stop(reason, BotStopCause.FAILSAFE)
+	}
+
+	fun shutdown() {
+		stop("client stopping", BotStopCause.USER, announce = false)
+		alarm.cancel()
+	}
+
+	// ── Start / stop ─────────────────────────────────────────────────
+
+	/** Why [start] would refuse before it looks at the hotbar, or null. The Macro Launcher shows it on the row; field reads only. */
+	fun startBlocker(): String? = when {
+		!AutoMinerOptions.moduleEnabled -> "enable the Auto Miner module first"
+		// All three share the automation inputs and the camera rotation.
+		HideonleafBot.isRunning -> "stop the Hideonleaf Macro first"
+		EtherwarpWaypointAssist.isActive -> "wait until the etherwarp waypoint assist has finished"
+		!LocationTracker.isOnHypixelSkyBlock -> "join SkyBlock first"
+		LocationTracker.isInMineshaft -> "doesn't work inside a Glacite Mineshaft"
+		miningIsland() == null -> "only works on the mining islands"
+		else -> presetBlocker()
+	}
+
+	/** What the Preset needs before a start: the Glacite Tunnels, open mining commissions, or a target. */
+	private fun presetBlocker(): String? = when (AutoMinerOptions.preset) {
+		AutoMinerOptions.PRESET_MINESHAFT ->
+			if (miningIsland() != IslandType.DWARVEN_MINES || !inGlaciteTunnels()) "the Mineshaft preset only works in the Glacite Tunnels" else null
+		AutoMinerOptions.PRESET_COMMISSIONS -> when {
+			miningIsland() != IslandType.DWARVEN_MINES -> "the Commissions preset only works in the Dwarven Mines and the Glacite Tunnels"
+			!CommissionTracker.widgetSeen -> "the tab list shows no commissions: add the Commissions widget in /tab"
+			else -> AutoMinerCommissions.stopReason(CommissionTracker.commissions, CommissionTracker.currentZone(), commissionFamilyUsable())
+		}
+		else -> if (AutoMinerOptions.families.isEmpty() && AutoMinerOptions.blockIds.isEmpty() && !AutoMinerOptions.mineshaftHunting) {
+			"choose at least one target in its settings"
+		} else {
+			null
+		}
+	}
+
+	/** Starts the bot; returns an error message (already announced in chat) or null. */
+	fun start(client: Minecraft): String? {
+		if (isRunning) return "already running"
+		val player = client.player ?: return fail("no player")
+		startBlocker()?.let { return fail(it) }
+		val slot = findToolSlot(player) ?: return fail(NO_TOOL)
+		AutoMinerDebug.resetKeys()
+		AutomationDebug.sink = AutoMinerDebug.sink
+		AutomationInput.activate()
+		// The player keeps walking, sneaking, sprinting and jumping themselves; the bot keeps the camera and the attack key.
+		AutomationInput.playerMovement = true
+		HumanRotation.clear()
+		HumanRotation.speedFactor = AutoMinerOptions.lookSpeed
+		toolSlot = slot
+		failsafe.start(player, failsafeOptions(slot))
+		resetRun()
+		val startPlan = resolvePlan()
+		plan = startPlan
+		PickaxeAbilityCooldownFeature.automationTracking = startPlan.useAbility
+		gourmandInRun = gourmandActive
+		runStartMs = System.currentTimeMillis()
+		screenGraceTicks = SCREEN_GRACE_TICKS
+		isRunning = true
+		setState(if (player.inventory.selectedSlot == slot) State.MINING else State.SWITCH_TOOL, "start")
+		AutoMinerDebug.log {
+			"START at ${AutomationDebug.xyz(player.x, player.y, player.z)} island=${miningIsland()} area='${LocationTracker.currentArea}' " +
+				"zone='${LocationTracker.currentZone}' tool=${slot + 1} preset=${AutoMinerOptions.preset} mode=${modeLabel()} " +
+				"families=${startPlan.families.sorted()} blocks=${startPlan.blockIds.size} ability=${startPlan.useAbility}"
+		}
+		announce("started: ${modeLabel()}.")
+		LOGGER.info("Auto Miner started on {} ({})", miningIsland(), modeLabel())
+		refreshHud()
+		return null
+	}
+
+	/** Stops the bot for [reason]; [cause] decides whether the failsafe alert plays. */
+	fun stop(reason: String, cause: BotStopCause, announce: Boolean = true, disconnectAlert: Boolean = false) {
+		if (!isRunning) return
+		AutoMinerDebug.log { "STOP '$reason' (${cause.name.lowercase(Locale.ROOT)}) in $state | ${statusLine()}" }
+		isRunning = false
+		lastStopReason = reason
+		AutomationInput.deactivate()
+		HumanRotation.clear()
+		// The rotation is shared with the etherwarp waypoint assist, which always turns at the normal speed.
+		HumanRotation.speedFactor = 1.0
+		if (AutomationDebug.sink === AutoMinerDebug.sink) AutomationDebug.sink = null
+		PickaxeAbilityCooldownFeature.automationTracking = false
+		val summary = summaryLine()
+		target = null
+		next = null
+		carryPos = null
+		excluded.clear()
+		commission = null
+		commissionSource = null
+		plan = null
+		hudLines = emptyList()
+		if (announce) {
+			announce(cause.announcement(reason))
+			announce(summary)
+		}
+		if (cause.alerts || disconnectAlert) failsafeAlert.request(disconnectAlert)
+		LOGGER.info("Auto Miner stopped ({}): {} | {}", cause.name.lowercase(Locale.ROOT), reason, summary)
+	}
+
+	private fun resetRun() {
+		target = null
+		next = null
+		carryPos = null
+		excluded.clear()
+		digStartTick = -1L
+		restart = Restart.NONE
+		staleTicks = 0
+		offTargetSettledTicks = 0
+		pickTick = Long.MIN_VALUE / 2
+		nextPickTick = Long.MIN_VALUE / 2
+		lastWaitPickTick = Long.MIN_VALUE / 2
+		waitingSinceMs = 0L
+		abilityRetryMs = 0L
+		abilityClickTick = -1L
+		abilityClickMs = 0L
+		reclicks = 0
+		reclickPending = false
+		abilityAim = null
+		abilityHit = null
+		abilityCenter = null
+		lastEye = null
+		lastMoveTick = Long.MIN_VALUE / 2
+		aimEye = null
+		nextEye = null
+		waitPickEye = null
+		walkedBlocks = 0.0
+		leftBehind = 0
+		reaims = 0
+		playerBlocks = 0
+		trailLast = null
+		trailFamily = null
+		trailBefore = null
+		trailTick = Long.MIN_VALUE / 2
+		commission = null
+		commissionSource = null
+		commissionCheckTick = Long.MIN_VALUE / 2
+		commissionCheckPos = null
+		blocksMined = 0
+		takenByOthers = 0
+		stuckTargets = 0
+		missedAims = 0
+		restarts = 0
+		abilityUses = 0
+		lastBreakTicks = 0L
+		runTicks = 0
+		toolSwitchTicks = 0
+		pauseScreenOpen = false
+		lastDestroying = false
+		lastDestroyPos = null
+	}
+
+	private fun failsafeOptions(slot: Int) = BotFailsafe.Options(
+		watchedSlots = intArrayOf(slot),
+		lowHealthFraction = if (AutoMinerOptions.lowHealth) BotFailsafe.DEFAULT_LOW_HEALTH_FRACTION else 0.0,
+		forcedRotationDegrees = if (AutoMinerOptions.forcedRotation) BotFailsafe.DEFAULT_FORCED_ROTATION_DEGREES else 0.0f,
+		heldSlot = true,
+		stopOnDeath = true,
+		stayOnIsland = true,
+		stayOnServer = true,
+		stopOnWorldChange = true,
+		nearbyPlayerRadius = AutoMinerOptions.playerRadius,
+		// la (2026-12-19): another player close by stops the miner at once.
+		nearbyPlayerMs = 0L,
+		chatStaff = AutoMinerOptions.staffChat,
+		chatNameMention = AutoMinerOptions.nameMention,
+		chatWords = AutoMinerOptions.chatWords,
+		chatTriggers = listOf(BotFailsafe.ChatTrigger.inventoryFull(stops = false, message = "your inventory is full: new drops may be lost.")),
+	)
+
+	private fun setState(next: State, why: String) {
+		if (state != next) AutoMinerDebug.log { "STATE $state -> $next ($why)" }
+		state = next
+		stateTicks = 0
+	}
+
+	/** Max Runtime: a miner standing still is always safe to stop, unless its ability use is in flight. */
+	private fun tickMaxRuntime(): Boolean {
+		val limit = AutoMinerOptions.maxRuntimeMinutes
+		if (limit <= 0) return false
+		val elapsed = System.currentTimeMillis() - runStartMs
+		val safe = BotMaxRuntime.safeToStop(busy = state == State.ABILITY, standingStill = true, sneakHeld = false)
+		return when (BotMaxRuntime.decide(elapsed, limit, safe)) {
+			BotMaxRuntime.Decision.RUN, BotMaxRuntime.Decision.WIND_DOWN -> false
+			BotMaxRuntime.Decision.STOP, BotMaxRuntime.Decision.FORCE_STOP -> {
+				stop(BotMaxRuntime.reason(limit), BotStopCause.END)
+				true
+			}
+		}
+	}
+
+	// ── Tool ─────────────────────────────────────────────────────────
+
+	private fun findToolSlot(player: LocalPlayer): Int? {
+		if (HypixelOres.isMiningTool(player.mainHandItem)) return player.inventory.selectedSlot
+		return (0 until HOTBAR_SLOTS).firstOrNull { HypixelOres.isMiningTool(player.inventory.getItem(it)) }
+	}
+
+	private fun tickSwitchTool(player: LocalPlayer) {
+		AutomationInput.releaseAttack()
+		if (AutomationInput.selectHotbar(player, toolSlot) && HypixelOres.isMiningTool(player.mainHandItem)) {
+			setState(State.MINING, "tool in hand")
+			return
+		}
+		if (++toolSwitchTicks > TOOL_SWITCH_TIMEOUT_TICKS) stop("could not switch to the mining tool in slot ${toolSlot + 1}", BotStopCause.FAILSAFE)
+	}
+
+	// ── Mining ───────────────────────────────────────────────────────
+
+	private fun tickMining(client: Minecraft, player: LocalPlayer, gameMode: MultiPlayerGameMode) {
+		if (!HypixelOres.isMiningTool(player.mainHandItem)) {
+			// The held-slot and hotbar guards stop a foreign change; this only covers an item that lost its lore.
+			stop(NO_TOOL, BotStopCause.FAILSAFE)
+			return
+		}
+		val tick = HotbarSwapGuard.currentTick()
+		val level = client.level ?: return
+		// The broken block regenerated (or changed again): no longer a block the held key may rest on.
+		carryPos?.let { pos -> if (level.getBlockState(pos) != carryState) carryPos = null }
+		target?.let { current ->
+			val now = level.getBlockState(current.pos)
+			when {
+				now != current.state -> onTargetGone(current, now.isAir || HypixelOres.family(now) == null)
+				!AutoMinerTargeting.isStillMinable(client, current) -> {
+					if (isMoving(tick)) leftBehind++
+					dropTarget(if (isMoving(tick)) "out of reach after your move" else "no longer minable")
+				}
+				// Another player stepped between the eye and the block: never dig towards them, pick another block.
+				AutoMinerTargeting.playerInLine(client, player.eyePosition, current.aim) -> {
+					playerBlocks++
+					dropTarget("a player is in the line")
+				}
+				// Keeps digging while the player moves: the camera follows the block from the moving eye.
+				else -> followTarget(client, player, current)
+			}
+		}
+		if (target == null) {
+			val prepared = next
+			next = null
+			val usable = prepared?.let { revalidated(client, player, it) }
+			// One pick per tick: a second one waits for the next tick (the held key stays on the broken block meanwhile).
+			if (usable == null && pickTick == tick) return
+			val chosen = usable ?: pick(client, after = null)
+			if (chosen == null) {
+				tickWaiting(player)
+				return
+			}
+			beginTarget(chosen, player, gameMode)
+		}
+		val current = target ?: return
+		if (state == State.WAITING) setState(State.MINING, "ore in reach")
+		val hit = client.hitResult
+		val onTarget = hit is BlockHitResult && hit.type == HitResult.Type.BLOCK && hit.blockPos == current.pos
+		val accessor = gameMode as MultiPlayerGameModeAccessor
+		val digging = gameMode.isDestroying && accessor.xclipsenDestroyBlockPos() == current.pos
+		// Between two blocks only: a running dig is not thrown away for the ability, also not one vanilla started this
+		// tick (observeDig only stamps it at the end of the tick).
+		if (digStartTick < 0 && !digging && tryAbility(client, player)) return
+		when (restart) {
+			Restart.RELEASE -> {
+				// Vanilla still counts an old dig on this block: let go for a tick, so the click below starts a new one.
+				AutomationInput.releaseAttack()
+				if (!gameMode.isDestroying) restart = Restart.CLICK
+			}
+			Restart.CLICK -> {
+				AutomationInput.holdAttack(::attackGuard)
+				if (onTarget && tick - restartTick >= RESTART_CLICK_GAP_TICKS && AutomationInput.clickAttack(client, ::attackGuard)) {
+					restartTick = tick
+					restarts++
+					AutoMinerDebug.log { "RESTART click on ${current.pos.toShortString()}" }
+				}
+				if (digging && digStartTick >= 0) restart = Restart.NONE
+			}
+			Restart.NONE -> {
+				AutomationInput.holdAttack(::attackGuard)
+				// The key went up on this block (the camera drifted off it): vanilla goes on without a new start.
+				staleTicks = if (onTarget && !digging && accessor.xclipsenDestroyBlockPos() == current.pos) staleTicks + 1 else 0
+				if (staleTicks >= STALE_TICKS) {
+					staleTicks = 0
+					restart = Restart.CLICK
+					restartTick = Long.MIN_VALUE / 2
+					AutoMinerDebug.log { "STALE dig on ${current.pos.toShortString()}: restarting" }
+				}
+			}
+		}
+		checkTimeouts(current, player, onTarget, tick)
+		prePickNext(client, current, tick)
+	}
+
+	private fun beginTarget(pick: AutoMinerTargeting.TargetPick, player: LocalPlayer, gameMode: MultiPlayerGameMode) {
+		target = pick
+		targetTick = HotbarSwapGuard.currentTick()
+		if (trailLast != pick.pos) trailBefore = trailLast
+		trailLast = pick.pos
+		trailFamily = pick.family
+		trailTick = targetTick
+		digStartTick = -1L
+		staleTicks = 0
+		offTargetSettledTicks = 0
+		waitingSinceMs = 0L
+		val accessor = gameMode as MultiPlayerGameModeAccessor
+		// The same block as vanilla's last dig (it regenerated, or the key let go of it): vanilla would not start it again.
+		restart = when {
+			accessor.xclipsenDestroyBlockPos() != pick.pos -> Restart.NONE
+			gameMode.isDestroying -> Restart.RELEASE
+			else -> Restart.CLICK
+		}
+		restartTick = Long.MIN_VALUE / 2
+		aimAt(player, pick.aim)
+		aimEye = player.eyePosition
+		AutoMinerDebug.log {
+			"TARGET ${pick.pos.toShortString()} ${pick.family} ticks=${pick.ticks} score=${AutomationDebug.d2(pick.score)} " +
+				"vis=${AutomationDebug.d2(pick.visibility)} restart=$restart aim=${AutomationDebug.xyz(pick.aim.x, pick.aim.y, pick.aim.z)} " +
+				"eye=${AutomationDebug.xyz(player.eyePosition.x, player.eyePosition.y, player.eyePosition.z)}"
+		}
+	}
+
+	/** Turns to [point]; a turn to the next block is a deliberate flick ([snappy]), the Pickobulus aim a normal one. */
+	private fun aimAt(player: LocalPlayer, point: Vec3, snappy: Boolean = true) {
+		val eye = player.eyePosition
+		val rotation = EtherwarpRays.rotationTo(eye.x, eye.y, eye.z, point.x, point.y, point.z)
+		HumanRotation.setTarget(player, rotation[0], rotation[1], snappy = snappy)
+	}
+
+	/**
+	 * Keeps the camera on [current] once the eye moved since the last aim (the player walks, sneaks, jumps): the same aim
+	 * point seen from the new eye, or a new point of the block when a ray no longer reaches the old one (one ray; up to
+	 * 16 more for a new point). No point in sight: the target is let go without an exclusion, the next pick takes over.
+	 */
+	private fun followTarget(client: Minecraft, player: LocalPlayer, current: AutoMinerTargeting.TargetPick) {
+		val eye = player.eyePosition
+		if (aimEye?.let { it.distanceToSqr(eye) < AIM_FOLLOW_EPSILON_SQ } == true) return
+		aimEye = eye
+		var followed = current
+		if (!AutoMinerTargeting.canHit(client, current.pos, current.aim)) {
+			val point = AutoMinerTargeting.aimPoint(client, current.pos)
+			if (point == null) {
+				leftBehind++
+				dropTarget("out of sight after your move")
+				return
+			}
+			followed = current.copy(aim = point)
+			target = followed
+			reaims++
+		}
+		val rotation = EtherwarpRays.rotationTo(eye.x, eye.y, eye.z, followed.aim.x, followed.aim.y, followed.aim.z)
+		HumanRotation.follow(player, rotation[0], rotation[1])
+	}
+
+	/**
+	 * The next target picked ahead, if it still stands, is in reach and not given up on; once the eye moved or a player
+	 * stepped into the line since it was picked, its aim point must still be in sight (else a new point of it, else none).
+	 */
+	private fun revalidated(client: Minecraft, player: LocalPlayer, prepared: AutoMinerTargeting.TargetPick): AutoMinerTargeting.TargetPick? {
+		if (prepared.pos in excluded || !AutoMinerTargeting.isStillMinable(client, prepared)) return null
+		val eye = player.eyePosition
+		val unmoved = nextEye?.let { it.distanceToSqr(eye) < AIM_FOLLOW_EPSILON_SQ } != false
+		// A player who stepped into the line since the pick: another point on the block, or another block.
+		if (unmoved && !AutoMinerTargeting.playerInLine(client, eye, prepared.aim)) return prepared
+		if (AutoMinerTargeting.canHit(client, prepared.pos, prepared.aim)) return prepared
+		return AutoMinerTargeting.aimPoint(client, prepared.pos)?.let { prepared.copy(aim = it) }
+	}
+
+	/** Records the eye every tick: a moved eye restarts the idle wait and spares a target the stuck and aim-miss checks. */
+	private fun trackMovement(player: LocalPlayer) {
+		val eye = player.eyePosition
+		val previous = lastEye
+		lastEye = eye
+		if (previous == null) return
+		val distance = previous.distanceToSqr(eye)
+		if (distance < MOVE_EPSILON_SQ) return
+		lastMoveTick = HotbarSwapGuard.currentTick()
+		walkedBlocks += kotlin.math.sqrt(distance)
+	}
+
+	/** The player moved within the last [MOVE_GRACE_TICKS]. */
+	private fun isMoving(tick: Long): Boolean = tick - lastMoveTick <= MOVE_GRACE_TICKS
+
+	/** The eye moved more than [distance] blocks from [from] (or there is no [from]). */
+	private fun movedFrom(from: Vec3?, distance: Double): Boolean {
+		val eye = lastEye ?: return false
+		return from == null || from.distanceToSqr(eye) > distance * distance
+	}
+
+	/** The target changed: broken by the bot's dig (its carry-over starts), or taken by spread or another player. */
+	private fun onTargetGone(current: AutoMinerTargeting.TargetPick, broken: Boolean) {
+		val tick = HotbarSwapGuard.currentTick()
+		val ours = digStartTick >= 0
+		if (ours) {
+			blocksMined++
+			lastBreakTicks = tick - digStartTick
+		} else {
+			takenByOthers++
+		}
+		val level = Minecraft.getInstance().level
+		carryPos = if (ours && broken) current.pos else null
+		carryState = level?.getBlockState(current.pos)
+		AutoMinerDebug.log {
+			"BROKEN ${current.pos.toShortString()} ${current.family} ${if (ours) "by the dig in ${tick - digStartTick}t (expected ${current.ticks})" else "before the dig started"}" +
+				" next=${next?.pos?.toShortString() ?: "none"}"
+		}
+		target = null
+		digStartTick = -1L
+		restart = Restart.NONE
+	}
+
+	private fun dropTarget(why: String) {
+		val current = target ?: return
+		AutoMinerDebug.log { "DROP ${current.pos.toShortString()}: $why" }
+		target = null
+		next = null
+		digStartTick = -1L
+		restart = Restart.NONE
+	}
+
+	/** Mode change (the Mithril Gourmand): the current and next targets were picked under the old one. */
+	private fun dropTargets(why: String) {
+		dropTarget(why)
+		next = null
+	}
+
+	private fun exclude(pos: BlockPos, why: String) {
+		excluded[pos] = HotbarSwapGuard.currentTick() + EXCLUDE_TICKS
+		AutoMinerDebug.log { "EXCLUDE ${pos.toShortString()} for ${EXCLUDE_TICKS}t: $why" }
+		dropTarget(why)
+	}
+
+	private fun expireExcluded() {
+		if (excluded.isEmpty()) return
+		val tick = HotbarSwapGuard.currentTick()
+		excluded.values.removeIf { it <= tick }
+	}
+
+	/**
+	 * Stuck and aim-miss checks. While the player moves the camera chases the block and the key lets go whenever the
+	 * crosshair slips off it, so then a timeout only lets the target go (no exclusion, no stuck count) and the aim-miss
+	 * check rests.
+	 */
+	private fun checkTimeouts(current: AutoMinerTargeting.TargetPick, player: LocalPlayer, onTarget: Boolean, tick: Long) {
+		val moving = isMoving(tick)
+		if (digStartTick >= 0) {
+			// Without a known Mining Speed the expected ticks assume a fast pickaxe: a slow player must not lose every
+			// slow block (Titanium at 700 speed takes over 80 ticks) as "stuck".
+			val unknownSpeed = MiningSpreadFeature.miningSpeed(current.family) == null
+			val limit = maxOf(STUCK_FACTOR * current.ticks + STUCK_EXTRA_TICKS, if (unknownSpeed) UNKNOWN_SPEED_STUCK_TICKS else MIN_STUCK_TICKS)
+			if (tick - digStartTick > limit) {
+				if (moving) {
+					leftBehind++
+					dropTarget("not broken after ${tick - digStartTick}t while you moved")
+				} else {
+					stuckTargets++
+					exclude(current.pos, "not broken after ${tick - digStartTick}t (expected ${current.ticks})")
+				}
+			}
+			return
+		}
+		// No dig yet: the camera must reach the block, and the crosshair must find it once the aim has settled.
+		offTargetSettledTicks = if (!onTarget && !moving && HumanRotation.isSettledPrecise(player)) offTargetSettledTicks + 1 else 0
+		if (offTargetSettledTicks >= AIM_MISS_TICKS) {
+			missedAims++
+			exclude(current.pos, "crosshair not on the block after the aim settled")
+		} else if (tick - targetTick > START_TIMEOUT_TICKS) {
+			if (moving) {
+				leftBehind++
+				dropTarget("no dig started in ${tick - targetTick}t while you moved")
+			} else {
+				stuckTargets++
+				exclude(current.pos, "no dig started in ${tick - targetTick}t")
+			}
+		}
+	}
+
+	/** Once the dig runs, the next target is picked as if this block were gone, so the turn starts the tick it breaks. */
+	/**
+	 * Once the dig runs, the next target is picked as if this block were gone, so the turn starts the tick it breaks.
+	 * Picked again once the eye moved half a block since (the surroundings changed), at most every [MOVING_REPICK_TICKS].
+	 */
+	private fun prePickNext(client: Minecraft, current: AutoMinerTargeting.TargetPick, tick: Long) {
+		if (digStartTick < 0 || pickTick == tick) return
+		val prepared = next
+		val moved = movedFrom(nextEye, NEXT_STALE_DISTANCE)
+		if (prepared != null) {
+			if (!moved && prepared.pos !in excluded && client.level?.getBlockState(prepared.pos) == prepared.state) return
+			next = null
+		}
+		if (tick - nextPickTick < if (moved) MOVING_REPICK_TICKS else NEXT_RETRY_TICKS) return
+		nextPickTick = tick
+		nextEye = lastEye
+		next = pick(client, after = current.pos)
+	}
+
+	private fun tickWaiting(player: LocalPlayer) {
+		AutomationInput.releaseAttack()
+		val now = System.currentTimeMillis()
+		if (state != State.WAITING) {
+			setState(State.WAITING, AutoMinerTargeting.statusLine())
+			waitingSinceMs = now
+			HumanRotation.loosen(player, HumanRotation.IDLE_SLACK)
+		}
+		// The player walks to new ore: no idle stop while they move.
+		if (lastMoveTick == HotbarSwapGuard.currentTick()) waitingSinceMs = now
+		val idleMs = now - waitingSinceMs
+		if (idleMs >= AutoMinerOptions.idleTimeoutSeconds * 1000L) {
+			val what = if (plan?.kind == AutoMinerPlan.Kind.COMMISSIONS) "commission ore" else "ore"
+			stop("no $what to mine for ${AutoMinerOptions.idleTimeoutSeconds} s", BotStopCause.END)
+		}
+	}
+
+	/**
+	 * At most one pick per tick; while waiting, one every [WAIT_REPICK_TICKS], or every [MOVING_REPICK_TICKS] once the
+	 * eye moved half a block since the last one (the player walks into new ore).
+	 */
+	private fun pick(client: Minecraft, after: BlockPos?): AutoMinerTargeting.TargetPick? {
+		val tick = HotbarSwapGuard.currentTick()
+		if (pickTick == tick) return null
+		if (after == null && state == State.WAITING) {
+			val gap = if (movedFrom(waitPickEye, NEXT_STALE_DISTANCE)) MOVING_REPICK_TICKS else WAIT_REPICK_TICKS
+			if (tick - lastWaitPickTick < gap) return null
+		}
+		pickTick = tick
+		if (after == null) {
+			lastWaitPickTick = tick
+			waitPickEye = lastEye
+		}
+		val picked = AutoMinerTargeting.pick(client, request(after))
+		if (picked == null) AutoMinerDebug.sink.writeThrottled("pick", 40, "PICK none: ${AutoMinerTargeting.statusLine()}")
+		return picked
+	}
+
+	private fun request(after: BlockPos?): AutoMinerTargeting.TargetRequest {
+		val current = plan ?: resolvePlan()
+		val excludedNow = if (excluded.isEmpty()) emptySet() else HashSet(excluded.keys)
+		return AutoMinerTargeting.TargetRequest(
+			mode = current.mode, families = current.families, blockIds = current.blockIds, wishedShaft = current.wishedShaft,
+			variation = AutoMinerOptions.variation, excluded = excludedNow, after = after, trail = trail(after),
+			lookSpeed = AutoMinerOptions.lookSpeed,
+		)
+	}
+
+	/**
+	 * Where the pick continues from: the block being mined ([after]) with the target before it, or with nothing mined now
+	 * the last target, as long as it was taken in the last [TRAIL_MAX_AGE_TICKS] and is still near the eye.
+	 */
+	private fun trail(after: BlockPos?): AutoMinerTargeting.Trail? {
+		val last = trailLast ?: return null
+		val family = trailFamily ?: return null
+		if (after != null) return AutoMinerTargeting.Trail(after, family, trailBefore.takeIf { after == last } ?: last.takeIf { it != after })
+		if (HotbarSwapGuard.currentTick() - trailTick > TRAIL_MAX_AGE_TICKS) return null
+		val eye = lastEye ?: return null
+		if (Vec3.atCenterOf(last).distanceToSqr(eye) > TRAIL_MAX_DISTANCE * TRAIL_MAX_DISTANCE) return null
+		return AutoMinerTargeting.Trail(last, family, trailBefore)
+	}
+
+	/** The plan of this tick ([AutoMinerPlan]): the Preset, where the player is, the Gourmand and the chosen commission. */
+	private fun resolvePlan(): AutoMinerPlan.Plan {
+		val island = miningIsland()
+		val glacite = island == IslandType.DWARVEN_MINES && inGlaciteTunnels()
+		return AutoMinerPlan.resolve(AutoMinerOptions.planSettings(), island, glacite, gourmandActive, commission?.family)
+	}
+
+	/** The Mithril Gourmand runs where it counts (the Dwarven Mines and the Glacite Tunnels). */
+	private fun gourmandHere(): Boolean = gourmandActive && miningIsland() == IslandType.DWARVEN_MINES
+
+	/** Gemstone commissions count only where gemstones are ores ([AutoMinerTargets.usable]). */
+	private fun commissionFamilyUsable(): (String) -> Boolean {
+		val island = miningIsland()
+		val glacite = island == IslandType.DWARVEN_MINES && inGlaciteTunnels()
+		return { family -> AutoMinerTargets.usable(setOf(family), island, glacite).isNotEmpty() }
+	}
+
+	/**
+	 * Commissions preset: (re)chooses the commission to work on ([AutoMinerCommissions]) when the tracker's list changed,
+	 * the player stepped onto another block, or every [COMMISSION_RECHECK_TICKS]. False when the run stopped because no
+	 * mining commission is left here.
+	 */
+	private fun tickCommission(client: Minecraft, player: LocalPlayer): Boolean {
+		val tick = HotbarSwapGuard.currentTick()
+		val list = CommissionTracker.commissions
+		val pos = player.blockPosition()
+		val due = list !== commissionSource || tick - commissionCheckTick >= COMMISSION_RECHECK_TICKS ||
+			(pos != commissionCheckPos && tick - commissionCheckTick >= MOVING_REPICK_TICKS)
+		if (!due) return true
+		commissionSource = list
+		commissionCheckTick = tick
+		commissionCheckPos = pos
+		// No widget for a moment (a tab list refresh): keep the choice, never stop on an empty list.
+		if (!CommissionTracker.widgetSeen) return true
+		val zone = CommissionTracker.currentZone()
+		val usable = commissionFamilyUsable()
+		val open = AutoMinerCommissions.workable(list, zone, usable)
+		val inReach = AutoMinerTargeting.familiesInReach(client, open.mapNotNullTo(HashSet()) { it.family })
+		val previous = commission
+		when (val choice = AutoMinerCommissions.choose(list, zone, usable, inReach, previous?.name)) {
+			is AutoMinerCommissions.Choice.Work -> {
+				commission = choice.commission
+				if (previous == null || !previous.name.equals(choice.commission.name, ignoreCase = true)) {
+					AutoMinerDebug.log { "COMMISSION ${choice.commission.name} ${commissionProgress(choice.commission)} family=${choice.family} inReach=${inReach.sorted()}" }
+					announce("commission: ${choice.commission.name} (${commissionProgress(choice.commission)}).")
+					if (previous?.family != choice.family) dropTargets("commission ${choice.commission.name}")
+				}
+			}
+			is AutoMinerCommissions.Choice.Wait -> if (previous != null) {
+				AutoMinerDebug.log { "COMMISSION none in reach (open: ${choice.open.joinToString { it.name }})" }
+				commission = null
+				dropTargets("no commission ore in reach")
+			}
+			is AutoMinerCommissions.Choice.Stop -> {
+				stop(choice.reason, BotStopCause.END)
+				return false
+			}
+		}
+		return true
+	}
+
+	private fun commissionProgress(commission: CommissionTracker.Commission): String =
+		if (AutoMinerCommissions.isDone(commission)) "done" else String.format(Locale.ROOT, "%.1f %%", commission.percent)
+
+	/** Vanilla's dig record after this tick's key handling: a START on the target is the dig the bot waits for. */
+	private fun observeDig(gameMode: MultiPlayerGameMode) {
+		val destroying = gameMode.isDestroying
+		val pos = (gameMode as MultiPlayerGameModeAccessor).xclipsenDestroyBlockPos()
+		val current = target
+		if (current != null && state != State.ABILITY && digStartTick < 0 && destroying && pos == current.pos && restart != Restart.RELEASE &&
+			!(lastDestroying && lastDestroyPos == pos)
+		) {
+			digStartTick = HotbarSwapGuard.currentTick()
+			restart = Restart.NONE
+			// The START of this dig ended the carry-over; going back to the broken block would abort it.
+			carryPos = null
+			AutoMinerDebug.log { "DIG started on ${pos.toShortString()} ${digStartTick - targetTick}t after the target" }
+		}
+		lastDestroying = destroying
+		lastDestroyPos = pos
+	}
+
+	/**
+	 * la (2026-12-19): the attack key stays down the whole time the bot mines, like a held left click, also between two
+	 * blocks and while the camera turns over other blocks (vanilla then digs whatever the crosshair passes). It goes up
+	 * only over an entity, so neither the hold nor a click ever lands on a player or NPC; screens, the ability use, the
+	 * restart's release tick, waiting and the stop release it themselves.
+	 */
+	private fun attackGuard(hit: HitResult?): String? = if (hit is EntityHitResult) "an entity is under the crosshair" else null
+
+	// ── Pickaxe ability ──────────────────────────────────────────────
+
+	/** Starts the ability use when it is ready; true when the tick belongs to it. */
+	private fun tryAbility(client: Minecraft, player: LocalPlayer): Boolean {
+		val now = System.currentTimeMillis()
+		if (plan?.useAbility != true || now < abilityRetryMs) return false
+		val status = PickaxeAbilityCooldownFeature.currentStatus() ?: return false
+		// A fresh countdown after the delay: the early click's re-click is moot.
+		if (!status.ready) reclickPending = false
+		// The countdown's ready runs up to a second early: wait for the server's word or a margin (or a scheduled re-click).
+		if (!AutoMinerAbilityTiming.mayUse(status.ready, status.confirmed, status.readySinceMs, now, reclickPending)) return false
+		abilityAim = null
+		abilityHit = null
+		abilityCenter = null
+		if (status.name.equals(PICKOBULUS, ignoreCase = true)) {
+			// The plan's targets only (the Commissions preset: the commission's ore); no throw that would hit none.
+			val aim = AutoMinerTargeting.pickobulusAim(client, request(after = null))
+			if (aim == null) {
+				// No throw would break a target here: look again later.
+				abilityRetryMs = System.currentTimeMillis() + PICKOBULUS_RECHECK_MS
+				return false
+			}
+			abilityAim = aim.lookAt
+			abilityHit = aim.hitPoint
+			abilityCenter = aim.center
+			AutoMinerDebug.log { "ABILITY Pickobulus at ${aim.center.toShortString()} value=${AutomationDebug.d2(aim.value)} blocks=${aim.targetBlocks}" }
+			aimAt(player, aim.lookAt, snappy = false)
+			aimEye = player.eyePosition
+		}
+		abilityName = status.name
+		abilityPhase = AbilityPhase.AIM
+		abilityClickTick = -1L
+		AutomationInput.releaseAttack()
+		setState(State.ABILITY, "${status.name} ready")
+		return true
+	}
+
+	private fun tickAbility(client: Minecraft, player: LocalPlayer, gameMode: MultiPlayerGameMode) {
+		AutomationInput.releaseAttack()
+		when (abilityPhase) {
+			AbilityPhase.AIM -> {
+				if (stateTicks > ABILITY_AIM_TIMEOUT_TICKS) return endAbility(player, "aim or dig did not end in time", failed = true)
+				// Vanilla refuses a use while it still counts a dig.
+				if (gameMode.isDestroying) return
+				if (abilityAim != null) {
+					followThrow(player)
+					// Standing: the settled aim. Moving: the camera chases the throw, so it goes once its ray hits the block.
+					val center = abilityCenter
+					val aimed = HumanRotation.isSettledPrecise(player) ||
+						(isMoving(HotbarSwapGuard.currentTick()) && center != null && AutoMinerTargeting.throwHits(client, center))
+					if (!aimed) return
+					val hitPoint = abilityHit
+					if (hitPoint != null && AutoMinerTargeting.playerInLine(client, PickobulusHelperFeature.throwStart(player), hitPoint)) {
+						playerBlocks++
+						endAbility(player, "a player is in the throw line", failed = true)
+						abilityRetryMs = System.currentTimeMillis() + PICKOBULUS_RECHECK_MS
+						return
+					}
+				}
+				if (AutomationInput.clickUse(client, ::abilityGuard)) {
+					abilityClickTick = HotbarSwapGuard.currentTick()
+					abilityClickMs = System.currentTimeMillis()
+					usedLinesAtClick = PickaxeAbilityCooldownFeature.usedLines
+					reclickPending = false
+					abilityPhase = AbilityPhase.CLICKED
+				}
+			}
+			AbilityPhase.CLICKED -> {
+				val tick = HotbarSwapGuard.currentTick()
+				if (AutomationInput.lastDroppedUseClickTick == abilityClickTick) {
+					return endAbility(player, "the click was dropped (crosshair on an entity)", failed = true)
+				}
+				// Only Hypixel's use line counts as used; "on cooldown for Ns." (an early click) schedules a click right after.
+				val cooldown = PickaxeAbilityCooldownFeature.cooldownLineSeconds
+					.takeIf { PickaxeAbilityCooldownFeature.cooldownLineAtMs >= abilityClickMs }
+				val used = PickaxeAbilityCooldownFeature.usedLines != usedLinesAtClick
+				when (AutoMinerAbilityTiming.outcome(used, cooldown, tick - abilityClickTick, ABILITY_RESULT_TIMEOUT_TICKS)) {
+					AutoMinerAbilityTiming.Outcome.USED -> {
+						abilityUses++
+						reclicks = 0
+						endAbility(player, "used", failed = false)
+					}
+					AutoMinerAbilityTiming.Outcome.ON_COOLDOWN -> {
+						val seconds = cooldown ?: 0.0
+						if (reclicks < AutoMinerAbilityTiming.MAX_RECLICKS) {
+							reclicks++
+							endAbility(player, "on cooldown for ${seconds}s, again then (${reclicks}/${AutoMinerAbilityTiming.MAX_RECLICKS})", failed = false)
+							abilityRetryMs = System.currentTimeMillis() + AutoMinerAbilityTiming.reclickDelayMs(seconds)
+							reclickPending = true
+						} else {
+							reclicks = 0
+							endAbility(player, "still on cooldown for ${seconds}s after ${AutoMinerAbilityTiming.MAX_RECLICKS} clicks", failed = true)
+						}
+					}
+					AutoMinerAbilityTiming.Outcome.FAILED -> {
+						reclicks = 0
+						endAbility(player, "no use line after the click", failed = true)
+					}
+					AutoMinerAbilityTiming.Outcome.WAIT -> Unit
+				}
+			}
+		}
+	}
+
+	private fun endAbility(player: LocalPlayer, why: String, failed: Boolean) {
+		AutoMinerDebug.log { "ABILITY $abilityName ${if (failed) "failed" else "done"}: $why" }
+		if (failed) abilityRetryMs = System.currentTimeMillis() + ABILITY_RETRY_MS
+		abilityAim = null
+		abilityHit = null
+		abilityCenter = null
+		// The key went up for the ability: a dig of the target before it is gone, and its ticks must not count.
+		digStartTick = -1L
+		setState(State.MINING, "ability $why")
+		// Back on the target: the dig let go of it and is restarted by the stale check.
+		target?.let {
+			aimAt(player, it.aim)
+			aimEye = player.eyePosition
+		}
+	}
+
+	/** Pickobulus aim while the eye moves: the throw from the new start towards the same hit point. */
+	private fun followThrow(player: LocalPlayer) {
+		val hit = abilityHit ?: return
+		val eye = player.eyePosition
+		if (aimEye?.let { it.distanceToSqr(eye) < AIM_FOLLOW_EPSILON_SQ } == true) return
+		aimEye = eye
+		val lookAt = eye.add(hit.subtract(PickobulusHelperFeature.throwStart(player)))
+		abilityAim = lookAt
+		val rotation = EtherwarpRays.rotationTo(eye.x, eye.y, eye.z, lookAt.x, lookAt.y, lookAt.z)
+		HumanRotation.follow(player, rotation[0], rotation[1])
+	}
+
+	private fun abilityGuard(hit: HitResult?): String? = if (hit is EntityHitResult) "an entity is under the crosshair" else null
+
+	// ── Helpers ──────────────────────────────────────────────────────
+
+	private fun miningIsland(): IslandType? =
+		PickobulusHelperFeature.resolveMiningIsland()?.takeIf { it != IslandType.MINESHAFT }
+
+	private fun inGlaciteTunnels(): Boolean =
+		HypixelOres.isGlaciteName(LocationTracker.currentArea) || HypixelOres.isGlaciteName(LocationTracker.currentZone)
+
+	private fun countTastyMithril(player: LocalPlayer): Int {
+		var count = 0
+		val inventory = player.inventory
+		for (index in 0 until minOf(INVENTORY_SLOTS, inventory.containerSize)) {
+			val stack = inventory.getItem(index)
+			if (stack.isEmpty) continue
+			val id = stack.get(DataComponents.CUSTOM_DATA)?.copyTag()?.getString("id")?.orElse("").orEmpty()
+			if (id in TASTY_MITHRIL_IDS || BotChat.plain(stack.hoverName.string).equals(TASTY_MITHRIL_NAME, ignoreCase = true)) count += stack.count
+		}
+		return count
+	}
+
+	private fun modeLabel(): String {
+		val current = plan ?: resolvePlan()
+		return when (current.kind) {
+			AutoMinerPlan.Kind.GOURMAND -> "Gourmand (${if (AutoMinerOptions.gourmandFastest) "Fastest" else "Best"})"
+			AutoMinerPlan.Kind.MINESHAFT -> "Mineshaft hunting${current.wishedShaft?.let { " (${AutoMinerOptions.shaftLabel(it)})" } ?: ""}"
+			AutoMinerPlan.Kind.COMMISSIONS -> "Commissions"
+			AutoMinerPlan.Kind.CUSTOM -> if (current.mode == AutoMinerTargeting.Mode.FASTEST) "Fastest" else "Best"
+		}
+	}
+
+	private fun blocksPerMinute(): Double {
+		val minutes = (System.currentTimeMillis() - runStartMs) / 60_000.0
+		return if (minutes <= 0.0) 0.0 else blocksMined / minutes
+	}
+
+	private fun runtimeText(): String {
+		val seconds = (System.currentTimeMillis() - runStartMs) / 1000
+		return String.format(Locale.ROOT, "%d:%02d", seconds / 60, seconds % 60)
+	}
+
+	private fun refreshHud() {
+		if (!isRunning) {
+			hudLines = emptyList()
+			return
+		}
+		val lines = ArrayList<String>(6)
+		val stateText = if (state == State.WAITING && waitingSinceMs > 0L) {
+			"${state.label} (${(System.currentTimeMillis() - waitingSinceMs) / 1000} s)"
+		} else {
+			state.label
+		}
+		lines += "Auto Miner: $stateText"
+		lines += "Mode: ${modeLabel()}"
+		if (AutoMinerOptions.preset == AutoMinerOptions.PRESET_COMMISSIONS && !gourmandActive) {
+			lines += commission?.let { "Commission: ${it.name} ${commissionProgress(it)}" } ?: "Commission: none in reach"
+		}
+		lines += String.format(Locale.ROOT, "Blocks/min: %.1f (%d)", blocksPerMinute(), blocksMined)
+		lines += "Runtime: ${runtimeText()}"
+		if (gourmandActive) lines += "Tasty Mithril: ${tasty.count}"
+		hudLines = lines
+	}
+
+	private fun summaryLine(): String = String.format(
+		Locale.ROOT, "%d blocks in %s (%.1f/min)%s", blocksMined, runtimeText(), blocksPerMinute(),
+		if (gourmandInRun && tasty.count > 0) ", ${tasty.count} Tasty Mithril" else "",
+	)
+
+	/** `/xclipsen dev miner status`. */
+	fun statusLine(): String {
+		val current = target
+		val dig = when {
+			current == null -> "none"
+			digStartTick >= 0 -> "${HotbarSwapGuard.currentTick() - digStartTick}t of ${current.ticks}"
+			else -> "not started (restart=$restart)"
+		}
+		val worked = commission
+		return "running=$isRunning state=$state preset=${AutoMinerOptions.preset} mode=${modeLabel()} " +
+			"commission=${worked?.let { "'${it.name}' ${commissionProgress(it)}" } ?: "none"} " +
+			"target=${current?.let { "${it.pos.toShortString()} ${it.family}" } ?: "none"} " +
+			"dig=$dig next=${next?.pos?.toShortString() ?: "none"} carry=${carryPos?.toShortString() ?: "none"} blocks=$blocksMined " +
+			String.format(Locale.ROOT, "(%.1f/min, last %dt)", blocksPerMinute(), lastBreakTicks) +
+			" taken=$takenByOthers stuck=$stuckTargets missedAims=$missedAims restarts=$restarts excluded=${excluded.size} " +
+			String.format(Locale.ROOT, "walked=%.1f moving=%s leftBehind=%d reaims=%d playerBlocks=%d ", walkedBlocks, isMoving(HotbarSwapGuard.currentTick()), leftBehind, reaims, playerBlocks) +
+			"ability=${if ((plan ?: resolvePlan()).useAbility) "on" else "off"} uses=$abilityUses gourmand=$gourmandActive tasty=${tasty.count} " +
+			"debug=${AutoMinerDebug.statusText()} lastStop='${lastStopReason.ifEmpty { "none" }}' | targeting: ${AutoMinerTargeting.statusLine()}"
+	}
+
+	/** `/xclipsen dev miner failsafe`. */
+	fun failsafeStatusLine(): String = failsafe.statusLine(
+		isRunning, hopping = false,
+		botGuards = listOf("screens=${if (isRunning) "on" else "off"}", "mineshaft=${if (isRunning) "on" else "off"}"),
+		extra = "alert=${if (AutoMinerOptions.failsafeAlert) "on" else "off"}",
+	)
+
+	private fun fail(reason: String): String {
+		announce("can't start: $reason.")
+		return reason
+	}
+
+	private fun announce(message: String) {
+		Minecraft.getInstance().player?.sendSystemMessage(Component.literal("§b[Auto Miner] §f$message"))
+	}
+
+	/** A sound played [repeats] times, [intervalTicks] apart: the Don Expresso and portal alarms. */
+	private class RepeatingSound {
+		private var sound: BotFailsafeAlert.Sound? = null
+		private var remaining = 0
+		private var countdown = 0
+		private var interval = 1
+
+		fun start(sound: BotFailsafeAlert.Sound, repeats: Int, intervalTicks: Int) {
+			this.sound = sound
+			remaining = repeats
+			interval = intervalTicks.coerceAtLeast(1)
+			countdown = 0
+		}
+
+		fun cancel() {
+			remaining = 0
+			sound = null
+		}
+
+		fun tick() {
+			if (remaining <= 0) return
+			if (--countdown > 0) return
+			val current = sound ?: return cancel()
+			SoundCatalog.playMaster(current.id, current.pitch, current.volume)
+			remaining--
+			countdown = interval
+		}
+	}
+
+	private const val NO_TOOL = "no mining tool (a pickaxe or drill with Breaking Power) in the hotbar"
+	private const val PICKOBULUS = "Pickobulus"
+	private val TASTY_MITHRIL_IDS = setOf("TASTY_MITHRIL", "MITHRIL_GOURMAND")
+	private const val TASTY_MITHRIL_NAME = "Tasty Mithril"
+	private const val HOTBAR_SLOTS = 9
+	private const val INVENTORY_SLOTS = 36
+	/** The chat screen of the start command may still be open in the first ticks. */
+	private const val SCREEN_GRACE_TICKS = 5
+	private const val TOOL_SWITCH_TIMEOUT_TICKS = 40
+	private const val HUD_REFRESH_TICKS = 10
+	private const val TASTY_SAMPLE_TICKS = 10
+	/** A dig not broken after STUCK_FACTOR × its expected ticks + STUCK_EXTRA_TICKS (at least MIN_STUCK_TICKS) is stuck. */
+	private const val STUCK_FACTOR = 3
+	private const val STUCK_EXTRA_TICKS = 20
+	private const val MIN_STUCK_TICKS = 40
+	/** The stuck limit while the Mining Speed is unknown (no tab value, menu read or measured breaks yet). */
+	private const val UNKNOWN_SPEED_STUCK_TICKS = 200
+	/** A target whose dig has not started this long after it was chosen is given up. */
+	private const val START_TIMEOUT_TICKS = 60L
+	/** Ticks the settled aim may miss the block before it is given up. */
+	private const val AIM_MISS_TICKS = 8
+	/** Ticks a block given up on stays excluded. */
+	private const val EXCLUDE_TICKS = 400L
+	/** Ticks the crosshair rests on the target without a running dig before the dig is restarted by a click. */
+	private const val STALE_TICKS = 2
+	private const val RESTART_CLICK_GAP_TICKS = 4
+	private const val NEXT_RETRY_TICKS = 10L
+	private const val WAIT_REPICK_TICKS = 10L
+	private const val ABILITY_AIM_TIMEOUT_TICKS = 40
+	private const val ABILITY_RESULT_TIMEOUT_TICKS = 30L
+	private const val ABILITY_RETRY_MS = 30_000L
+	private const val PICKOBULUS_RECHECK_MS = 5_000L
+	/** An eye that moved less than this (squared blocks) in a tick stands still; 0.01 blocks. */
+	private const val MOVE_EPSILON_SQ = 1.0E-4
+	/** Ticks after the last move the player still counts as moving (timeouts let go instead of excluding). */
+	private const val MOVE_GRACE_TICKS = 10L
+	/** A moved eye re-aims at the target from this far on (squared blocks; 0.01 blocks). */
+	private const val AIM_FOLLOW_EPSILON_SQ = 1.0E-4
+	/** The next block and the picks while waiting are taken again once the eye moved this far (blocks). */
+	private const val NEXT_STALE_DISTANCE = 0.5
+	/** Picks again at most this often while the player moves (the snapshot and its rays per pick are bounded). */
+	private const val MOVING_REPICK_TICKS = 4L
+	/** The human-like order continues from a last target at most this old and this far from the eye. */
+	private const val TRAIL_MAX_AGE_TICKS = 100L
+	private const val TRAIL_MAX_DISTANCE = 8.0
+	/** The Commissions preset chooses its commission again at least this often. */
+	private const val COMMISSION_RECHECK_TICKS = 20L
+	private const val SCREEN_TITLE_LOG_LENGTH = 48
+	private const val DON_ALERT_REPEATS = 3
+	private const val DON_ALERT_INTERVAL_TICKS = 8
+	private const val PORTAL_ALERT_REPEATS = 6
+	private const val PORTAL_ALERT_INTERVAL_TICKS = 10
+}

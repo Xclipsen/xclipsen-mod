@@ -1,9 +1,10 @@
 package de.xclipsen.ircbridge
 
 import com.mojang.blaze3d.platform.InputConstants
+import de.xclipsen.ircbridge.autominer.AutoMinerBot
 import de.xclipsen.ircbridge.hideonleaf.HideonleafBot
+import de.xclipsen.ircbridge.automation.safety.BotStopCause
 import de.xclipsen.ircbridge.hideonleaf.HideonleafJumpBoostOff
-import de.xclipsen.ircbridge.hideonleaf.HideonleafStopCause
 import net.fabricmc.fabric.api.client.keymapping.v1.KeyMappingHelper
 import net.minecraft.ChatFormatting
 import net.minecraft.client.KeyMapping
@@ -56,6 +57,8 @@ internal fun normalizeMacroStartSetup(config: BridgeConfig) {
 	config.autoExperimentsStartLoadoutSlot = slot(config.autoExperimentsStartLoadoutSlot)
 	config.hideonleafMacroStartProfileId = profile(config.hideonleafMacroStartProfileId)
 	config.hideonleafMacroStartLoadoutSlot = slot(config.hideonleafMacroStartLoadoutSlot)
+	config.autoMinerStartProfileId = profile(config.autoMinerStartProfileId)
+	config.autoMinerStartLoadoutSlot = slot(config.autoMinerStartLoadoutSlot)
 }
 
 /** What a launcher row shows and what a click on it does; [of] is pure, so it is testable without a client. */
@@ -126,13 +129,26 @@ object MacroLauncher {
 		setup = { MacroStartSetup(it.hideonleafMacroStartProfileId, it.hideonleafMacroStartLoadoutSlot) },
 		// The bot announces why it did not start itself.
 		start = { client -> HideonleafBot.start(client) },
-		stop = { HideonleafBot.stop("stopped from the Macro Launcher", HideonleafStopCause.USER) },
+		stop = { HideonleafBot.stop("stopped from the Macro Launcher", BotStopCause.USER) },
 		preflight = HideonleafBot::loadoutProofStartProblem,
 		prepare = HideonleafJumpBoostOff::startIfNeeded,
 		cancelPrepare = HideonleafJumpBoostOff::cancel,
 	)
 
-	internal val macros: List<LauncherMacro> = listOf(experiments, hideonleaf)
+	internal val autoMiner = LauncherMacro(
+		id = "autominer",
+		label = "Auto Miner",
+		section = ConfigSection.AUTO_MINER,
+		icon = Items.DIAMOND_PICKAXE,
+		isRunning = { AutoMinerBot.isRunning },
+		blocker = AutoMinerBot::startBlocker,
+		setup = { MacroStartSetup(it.autoMinerStartProfileId, it.autoMinerStartLoadoutSlot) },
+		// The bot announces why it did not start itself.
+		start = { client -> AutoMinerBot.start(client) },
+		stop = { AutoMinerBot.stop("stopped from the Macro Launcher", BotStopCause.USER) },
+	)
+
+	internal val macros: List<LauncherMacro> = listOf(experiments, hideonleaf, autoMiner)
 
 	/** The macro a launcher click asked to start; it starts on the next tick, once the launcher has closed. */
 	private var pendingStart: LauncherMacro? = null

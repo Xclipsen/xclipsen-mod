@@ -130,12 +130,17 @@ internal object XclipsenPopupFrame {
 	private const val MIN_THUMB = 8
 }
 
+/**
+ * The option list of a dropdown row. With [isChecked] it is a multi-select list: every checked option is marked, and a
+ * pick ([onSelected], which switches it) keeps the list open; [selectedValue] then only places the first highlight.
+ */
 class XclipsenDropdownPopup<T>(
 	private val values: List<T>,
 	private val label: (T) -> String,
-	private val selectedValue: () -> T,
+	private val selectedValue: () -> T?,
 	private val onSelected: (T) -> Unit,
 	private val maxVisibleRows: Int = 8,
+	private val isChecked: ((T) -> Boolean)? = null,
 ) {
 	private var scroll = 0
 	private var highlightedIndex = 0
@@ -151,7 +156,7 @@ class XclipsenDropdownPopup<T>(
 		if (values.isEmpty()) return
 		isOpen = true
 		renderedRows = maximumVisibleRows()
-		highlightedIndex = values.indexOf(selectedValue()).coerceAtLeast(0)
+		highlightedIndex = selectedValue()?.let { values.indexOf(it) }?.coerceAtLeast(0) ?: 0
 		ensureHighlightedVisible()
 	}
 
@@ -184,7 +189,7 @@ class XclipsenDropdownPopup<T>(
 			val row = rowBounds(popup, slot)
 			val hovered = row.contains(mouseX, mouseY)
 			val highlighted = index == highlightedIndex
-			val selected = value == current
+			val selected = isChecked?.invoke(value) ?: (value == current)
 			// The keyboard highlight only shows after keyboard input, as in the searchable list popup.
 			XclipsenPopupFrame.drawRow(context, row.left + 2, row.top + 1, row.right - fillRightInset, row.bottom - 1, selected, hovered || (highlighted && keyboardHighlight))
 			val color = if (selected || hovered || (highlighted && keyboardHighlight)) XclipsenUiTokens.NEBULA_TEXT_PRIMARY else XclipsenUiTokens.NEBULA_TEXT_MUTED
@@ -208,9 +213,13 @@ class XclipsenDropdownPopup<T>(
 		val slot = (mouseY - popup.top - 1) / ROW_HEIGHT
 		val index = scroll + slot
 		val value = values.getOrNull(index) ?: return true
-		close()
-		onSelected(value)
+		pick(index, value)
 		return true
+	}
+
+	private fun pick(index: Int, value: T) {
+		if (isChecked == null) close() else setHighlight(index)
+		onSelected(value)
 	}
 
 	fun mouseScrolled(
@@ -240,11 +249,7 @@ class XclipsenDropdownPopup<T>(
 			InputConstants.KEY_PAGEDOWN -> moveHighlight(visibleRows())
 			InputConstants.KEY_HOME -> setHighlight(0)
 			InputConstants.KEY_END -> setHighlight(values.lastIndex)
-			InputConstants.KEY_RETURN, InputConstants.KEY_NUMPADENTER, InputConstants.KEY_SPACE -> {
-				val value = values[highlightedIndex]
-				close()
-				onSelected(value)
-			}
+			InputConstants.KEY_RETURN, InputConstants.KEY_NUMPADENTER, InputConstants.KEY_SPACE -> pick(highlightedIndex, values[highlightedIndex])
 			else -> return false
 		}
 		return true

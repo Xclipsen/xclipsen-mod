@@ -1,6 +1,8 @@
 package de.xclipsen.ircbridge.hideonleaf
 
 import com.google.gson.JsonParser
+import de.xclipsen.ircbridge.debug.DebugUploadFormat
+import de.xclipsen.ircbridge.debug.DebugUploadQueue
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -11,40 +13,40 @@ class HideonleafDebugUploadTest {
 	fun `player chat in a RESP line is redacted, server messages stay`() {
 		assertEquals(
 			"RESP click#3(hop) +2t chat: [chat]",
-			HideonleafDebugFormat.redact("RESP click#3(hop) +2t chat: [MVP+] Someone: hello there"),
+			DebugUploadFormat.redact("RESP click#3(hop) +2t chat: [MVP+] Someone: hello there"),
 		)
 		for (text in listOf("From [VIP] Friend: hi", "To Friend: hi", "Party > [MVP+] A: go", "Guild > A: x", "Co-op > A: x", "Officer > A: x", "From Friend hi")) {
-			assertEquals("RESP click#1(ether) +1t chat: [chat]", HideonleafDebugFormat.redact("RESP click#1(ether) +1t chat: $text"), text)
+			assertEquals("RESP click#1(ether) +1t chat: [chat]", DebugUploadFormat.redact("RESP click#1(ether) +1t chat: $text"), text)
 		}
 		val server = "RESP click#4(ether) +3t chat: There are blocks in the way!"
-		assertEquals(server, HideonleafDebugFormat.redact(server))
+		assertEquals(server, DebugUploadFormat.redact(server))
 		val bar = "RESP click#4(ether) +3t bar: Mana: 100/200"
-		assertEquals(bar, HideonleafDebugFormat.redact(bar), "action bar text is not chat")
+		assertEquals(bar, DebugUploadFormat.redact(bar), "action bar text is not chat")
 	}
 
 	@Test
 	fun `player chat in an HLTEL teleport line is redacted, the rest of the line stays`() {
 		val prefix = "TP#7 ETHER/hop +3t ping=80ms ground=minecraft:grass_block fell=no shortened=no chat="
-		assertEquals("$prefix\"+2t [chat]\"", HideonleafDebugFormat.redact("$prefix\"+2t Someone: \"quoted\" text\""))
-		assertEquals("$prefix\"+2t [chat]\" note=bot stopped", HideonleafDebugFormat.redact("$prefix\"+2t Party > A: hi\" note=bot stopped"))
+		assertEquals("$prefix\"+2t [chat]\"", DebugUploadFormat.redact("$prefix\"+2t Someone: \"quoted\" text\""))
+		assertEquals("$prefix\"+2t [chat]\" note=bot stopped", DebugUploadFormat.redact("$prefix\"+2t Party > A: hi\" note=bot stopped"))
 		val server = "$prefix\"+1t There are blocks in the way!\" note=bot stopped"
-		assertEquals(server, HideonleafDebugFormat.redact(server))
-		assertEquals("${prefix}-", HideonleafDebugFormat.redact("${prefix}-"))
+		assertEquals(server, DebugUploadFormat.redact(server))
+		assertEquals("${prefix}-", DebugUploadFormat.redact("${prefix}-"))
 	}
 
 	@Test
 	fun `lines carry the time and tag, lose control characters and IPs and are capped`() {
 		assertEquals(
 			"12:00:01.250 [HLDBG t=42] a b connected to [ip] at (1.50,70.00,3.25)",
-			HideonleafDebugFormat.line("12:00:01.250", "HLDBG", 42, "a\nb connected to 192.168.1.20:25565 at (1.50,70.00,3.25)"),
+			DebugUploadFormat.line("12:00:01.250", "HLDBG", 42, "a\nb connected to 192.168.1.20:25565 at (1.50,70.00,3.25)"),
 		)
-		assertEquals(HideonleafDebugFormat.MAX_LINE_LENGTH, HideonleafDebugFormat.line("t", "HLTEL", 1, "x".repeat(5000)).length)
-		assertTrue(HideonleafDebugFormat.line("t", "HLDBG", 1, "RESP click#1(hop) +1t chat: A: secret").endsWith("chat: [chat]"))
+		assertEquals(DebugUploadFormat.MAX_LINE_LENGTH, DebugUploadFormat.line("t", "HLTEL", 1, "x".repeat(5000)).length)
+		assertTrue(DebugUploadFormat.line("t", "HLDBG", 1, "RESP click#1(hop) +1t chat: A: secret").endsWith("chat: [chat]"))
 	}
 
 	@Test
 	fun `queue drops the oldest lines past its limit and reports them once`() {
-		val queue = HideonleafDebugQueue(5)
+		val queue = DebugUploadQueue(5)
 		for (index in 1..8) queue.add("line $index")
 		assertEquals(6, queue.size, "five lines plus the drop marker")
 		assertEquals(listOf("… 3 lines dropped", "line 4", "line 5"), queue.take(3))
@@ -55,7 +57,7 @@ class HideonleafDebugUploadTest {
 
 	@Test
 	fun `queue hands out chunks of at most the chunk size in order`() {
-		val queue = HideonleafDebugQueue(HideonleafDebugUpload.MAX_QUEUED_LINES)
+		val queue = DebugUploadQueue(HideonleafDebugUpload.MAX_QUEUED_LINES)
 		repeat(2500) { queue.add("l$it") }
 		val first = queue.take(HideonleafDebugUpload.CHUNK_LINES)
 		val second = queue.take(HideonleafDebugUpload.CHUNK_LINES)
@@ -70,7 +72,7 @@ class HideonleafDebugUploadTest {
 	@Test
 	fun `payload has the backend contract's fields`() {
 		val withSpawn = JsonParser.parseString(
-			HideonleafDebugFormat.payloadJson("abcdef0123456789", 3, "1.4.3", listOf("12:00:00.000 [HLDBG t=1] a=b <x>"), listOf("1,70,-3")),
+			DebugUploadFormat.payloadJson("abcdef0123456789", 3, "1.4.3", listOf("12:00:00.000 [HLDBG t=1] a=b <x>"), listOf("1,70,-3")),
 		).asJsonObject
 		assertEquals(setOf("session", "seq", "modVersion", "lines", "spawnPoints"), withSpawn.keySet())
 		assertEquals("abcdef0123456789", withSpawn["session"].asString)
@@ -79,7 +81,7 @@ class HideonleafDebugUploadTest {
 		assertEquals("12:00:00.000 [HLDBG t=1] a=b <x>", withSpawn["lines"].asJsonArray.single().asString)
 		assertEquals("1,70,-3", withSpawn["spawnPoints"].asJsonArray.single().asString)
 
-		val json = HideonleafDebugFormat.payloadJson("abcdef0123456789", 4, "1.4.3", emptyList(), null)
+		val json = DebugUploadFormat.payloadJson("abcdef0123456789", 4, "1.4.3", emptyList(), null)
 		assertFalse(json.contains("\\u003d"), "no HTML escaping blows up the body")
 		val withoutSpawn = JsonParser.parseString(json).asJsonObject
 		assertEquals(setOf("session", "seq", "modVersion", "lines"), withoutSpawn.keySet())
@@ -89,8 +91,8 @@ class HideonleafDebugUploadTest {
 	@Test
 	fun `session id and spawn points match the backend limits`() {
 		assertTrue(Regex("[A-Za-z0-9_-]{8,40}").matches(HideonleafDebugUpload.sessionId))
-		assertEquals(listOf("1,70,-3", "-200,80,40"), HideonleafDebugFormat.spawnPoints(listOf("1,70,-3", "bad", null, "-200, 80, 40", "1,2")))
-		assertEquals(HideonleafDebugFormat.MAX_SPAWN_POINTS, HideonleafDebugFormat.spawnPoints(List(1500) { "$it,70,0" }).size)
+		assertEquals(listOf("1,70,-3", "-200,80,40"), HideonleafDebugUpload.spawnPoints(listOf("1,70,-3", "bad", null, "-200, 80, 40", "1,2")))
+		assertEquals(HideonleafDebugUpload.MAX_SPAWN_POINTS, HideonleafDebugUpload.spawnPoints(List(1500) { "$it,70,0" }).size)
 	}
 
 	@Test

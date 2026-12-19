@@ -1,5 +1,6 @@
 package de.xclipsen.ircbridge
 
+import de.xclipsen.ircbridge.autominer.AutoMinerBot
 import de.xclipsen.ircbridge.automation.AotvItems
 import de.xclipsen.ircbridge.automation.AotvNoInteract
 import de.xclipsen.ircbridge.automation.AutomationInput
@@ -7,7 +8,7 @@ import de.xclipsen.ircbridge.automation.EtherwarpRays
 import de.xclipsen.ircbridge.automation.HumanRotation
 import de.xclipsen.ircbridge.automation.WarpBlocks
 import de.xclipsen.ircbridge.hideonleaf.HideonleafBot
-import de.xclipsen.ircbridge.hideonleaf.HideonleafStopCause
+import de.xclipsen.ircbridge.automation.safety.BotStopCause
 import net.minecraft.ChatFormatting
 import net.minecraft.client.Minecraft
 import net.minecraft.client.player.LocalPlayer
@@ -99,8 +100,12 @@ object EtherwarpWaypointAssist {
 			return
 		}
 		if (HideonleafBot.isRunning) {
-			HideonleafBot.stop("paused by the etherwarp waypoint keybind", HideonleafStopCause.USER)
+			HideonleafBot.stop("paused by the etherwarp waypoint keybind", BotStopCause.USER)
 			feedback("Hideonleaf bot paused for the etherwarp; start it again when you want.", ChatFormatting.YELLOW)
+		}
+		if (AutoMinerBot.isRunning) {
+			AutoMinerBot.stop("paused by the etherwarp waypoint keybind", BotStopCause.USER)
+			feedback("Auto Miner paused for the etherwarp; start it again when you want.", ChatFormatting.YELLOW)
 		}
 		target = next
 		targetCell = BlockPos.asLong(next.x, next.y, next.z)

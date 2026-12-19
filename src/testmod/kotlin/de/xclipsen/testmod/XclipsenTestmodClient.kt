@@ -5,6 +5,7 @@ import de.xclipsen.ircbridge.LocationTracker
 import net.fabricmc.api.ClientModInitializer
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayConnectionEvents
+import net.fabricmc.fabric.api.event.player.AttackBlockCallback
 import net.fabricmc.loader.api.FabricLoader
 import net.minecraft.client.Minecraft
 import net.minecraft.client.gui.screens.Screen
@@ -23,21 +24,24 @@ import org.slf4j.Logger
 import org.slf4j.LoggerFactory
 
 /**
- * Client side of the testmod: opens (or creates) the Galatea test world once per launch and keeps the
- * main mod's [LocationTracker] pinned to the island/server the fake server last announced.
+ * Client side of the testmod: opens (or creates) the requested test world (Galatea, or the Dwarven Mines with
+ * `-Dxclipsen.testmod.world=dwarven`) once per launch and keeps the main mod's [LocationTracker] pinned to the
+ * island, server, area and zone the fake server last announced.
  */
 class XclipsenTestmodClient : ClientModInitializer {
 	private var autoOpenHandled = false
-	private var desired: DesiredLocation? = null
+	private var desired: LocationBridge.Location? = null
 
 	override fun onInitializeClient() {
-		LocationBridge.listener = { island, serverName ->
+		LocationBridge.listener = { location ->
 			Minecraft.getInstance().execute {
-				desired = island?.let { DesiredLocation(it, serverName) }
+				desired = location
 			}
 		}
 		ClientTickEvents.END_CLIENT_TICK.register(::onEndTick)
 		ClientPlayConnectionEvents.DISCONNECT.register { _, _ -> desired = null }
+		// Pingless mining: an instant block breaks on the client at once (see MiningPrediction).
+		AttackBlockCallback.EVENT.register { player, level, _, pos, _ -> MiningPrediction.onAttackBlock(player, level, pos) }
 	}
 
 	private fun onEndTick(client: Minecraft) {
@@ -59,35 +63,40 @@ class XclipsenTestmodClient : ClientModInitializer {
 		val island = when (want.island) {
 			LocationBridge.Island.GALATEA -> IslandType.GALATEA
 			LocationBridge.Island.HUB -> IslandType.HUB
+			LocationBridge.Island.DWARVEN_MINES -> IslandType.DWARVEN_MINES
+			LocationBridge.Island.MINESHAFT -> IslandType.MINESHAFT
 		}
 		if (LocationTracker.currentIslandSource == DEV_OVERRIDE_SOURCE &&
 			LocationTracker.currentIsland == island &&
-			LocationTracker.currentServerName == want.serverName
+			LocationTracker.currentServerName == want.serverName &&
+			LocationTracker.currentArea == want.area &&
+			LocationTracker.currentZone == want.zone
 		) {
 			return
 		}
-		LocationTracker.applyDevOverride(island, want.serverName)
-		LOGGER.info("[HideonleafSim] Client location override -> {} on {}", island, want.serverName)
+		LocationTracker.applyDevOverride(island, want.serverName, want.area, want.zone)
+		LOGGER.info("[HideonleafSim] Client location override -> {} on {} (area '{}', zone '{}')", island, want.serverName, want.area, want.zone)
 	}
 
 	private fun openOrCreateTestWorld(client: Minecraft, titleScreen: Screen) {
 		val flows = client.createWorldOpenFlows()
-		if (client.levelSource.levelExists(TestWorld.LEVEL_ID)) {
-			LOGGER.info("[HideonleafSim] Opening existing test world '{}'", TestWorld.LEVEL_ID)
-			flows.openWorld(TestWorld.LEVEL_ID) { client.gui.setScreen(titleScreen) }
+		val world = TestWorld.Kind.requested()
+		if (client.levelSource.levelExists(world.levelId)) {
+			LOGGER.info("[HideonleafSim] Opening existing test world '{}'", world.levelId)
+			flows.openWorld(world.levelId) { client.gui.setScreen(titleScreen) }
 			return
 		}
 
-		LOGGER.info("[HideonleafSim] Creating test world '{}' (void flat, seed {})", TestWorld.LEVEL_ID, TestWorld.SEED)
+		LOGGER.info("[HideonleafSim] Creating test world '{}' (void flat, seed {})", world.levelId, TestWorld.SEED)
 		val settings = LevelSettings(
-			TestWorld.LEVEL_NAME,
+			world.levelName,
 			GameType.SURVIVAL,
 			LevelSettings.DifficultySettings.DEFAULT,
 			true,
 			WorldDataConfiguration.DEFAULT,
 		)
 		flows.createFreshLevel(
-			TestWorld.LEVEL_ID,
+			world.levelId,
 			settings,
 			WorldOptions(TestWorld.SEED, false, false),
 			::voidOverworldDimensions,
@@ -107,8 +116,6 @@ class XclipsenTestmodClient : ClientModInitializer {
 	private fun autoOpenEnabled(): Boolean =
 		FabricLoader.getInstance().isDevelopmentEnvironment &&
 			System.getProperty(AUTO_OPEN_PROPERTY, "true").toBoolean()
-
-	private data class DesiredLocation(val island: LocationBridge.Island, val serverName: String)
 
 	private companion object {
 		val LOGGER: Logger = LoggerFactory.getLogger("xclipsen_testmod")

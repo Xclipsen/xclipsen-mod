@@ -19,7 +19,11 @@ import java.nio.file.Files
 import java.nio.file.Path
 import java.nio.file.StandardCopyOption
 
-/** The Galatea test world: identity, terrain import from the Bobby cache, game rules and landing spots. */
+/**
+ * The test worlds: identity, terrain import from a Bobby cache, game rules and landing spots. The Galatea world runs the
+ * Hideonleaf sim, the Dwarven Mines world the mining sim ([MiningSimulation]); `-Dxclipsen.testmod.world=dwarven` makes
+ * the client open the Dwarven Mines world instead of Galatea.
+ */
 object TestWorld {
 	val LOGGER: Logger = LoggerFactory.getLogger("xclipsen_testmod")
 
@@ -31,7 +35,31 @@ object TestWorld {
 	const val BOBBY_SOURCE_PROPERTY = "xclipsen.testmod.bobbyRegionDir"
 	const val DEFAULT_BOBBY_SOURCE =
 		"/home/la/.local/share/PrismLauncher/instances/26.3 Normal für clippy/minecraft/.bobby/mc.hypixel.net/0/minecraft/overworld/42/"
-	private const val IMPORT_MARKER = "xclipsen_galatea_imported"
+
+	/** Dwarven Mines regions (merged with scripts/merge-bobby-regions.py, see docs/testing.md); no default. */
+	const val DWARVEN_SOURCE_PROPERTY = "xclipsen.testmod.dwarvenRegionDir"
+
+	/** Which world the client opens: `galatea` (default) or `dwarven`. */
+	const val WORLD_PROPERTY = "xclipsen.testmod.world"
+
+	enum class Kind(val levelId: String, val levelName: String, val sourceProperty: String, val defaultSource: String?, val importMarker: String) {
+		GALATEA(LEVEL_ID, LEVEL_NAME, BOBBY_SOURCE_PROPERTY, DEFAULT_BOBBY_SOURCE, "xclipsen_galatea_imported"),
+		DWARVEN_MINES("dwarven_test", "Dwarven Mines Test", DWARVEN_SOURCE_PROPERTY, null, "xclipsen_dwarven_imported"),
+		;
+
+		companion object {
+			fun byLevelId(id: String?): Kind? = entries.firstOrNull { it.levelId == id }
+
+			/** The world `-Dxclipsen.testmod.world` asks the client to open. */
+			fun requested(): Kind = when (System.getProperty(WORLD_PROPERTY, "galatea").trim().lowercase()) {
+				"dwarven", "dwarven_mines", "mining" -> DWARVEN_MINES
+				else -> GALATEA
+			}
+		}
+	}
+
+	/** Above the Dwarven Village floor at (37, 201, -123) of the cached Dwarven Mines (scripts/bobby-island-report.py). */
+	private val DWARVEN_LANDING_HINT = BlockPos(37, 202, -123)
 
 	// Galatea proper (block coordinates, inclusive).
 	const val GALATEA_MIN_X = -1009
@@ -44,9 +72,21 @@ object TestWorld {
 	private val HUB_PLATFORM_CENTER = BlockPos(0, 100, 0)
 	private const val HUB_PLATFORM_RADIUS = 10
 
-	/** True while the running server is the Galatea test world. */
+	/** True while the running server is one of the test worlds ([kind]). */
 	@Volatile
 	var active: Boolean = false
+		private set
+
+	/** The running test world, or null outside them. */
+	@Volatile
+	var kind: Kind? = null
+		private set
+
+	val isGalatea: Boolean get() = kind == Kind.GALATEA
+	val isDwarven: Boolean get() = kind == Kind.DWARVEN_MINES
+
+	/** Where a joining player lands in the Dwarven Mines world (resolved on server start). */
+	var dwarvenLanding: Vec3 = Vec3.atBottomCenterOf(DWARVEN_LANDING_HINT)
 		private set
 
 	var galateaLanding: Vec3 = Vec3.atBottomCenterOf(GALATEA_LANDING_HINT)
@@ -56,33 +96,46 @@ object TestWorld {
 
 	fun onServerStarting(server: MinecraftServer) {
 		val root = worldRoot(server)
-		active = root.fileName?.toString() == LEVEL_ID
-		if (!active) return
-		LOGGER.info("[HideonleafSim] Test world detected at {}", root)
-		importTerrainIfNeeded(root)
+		kind = Kind.byLevelId(root.fileName?.toString())
+		active = kind != null
+		val current = kind ?: return
+		LOGGER.info("[HideonleafSim] Test world {} detected at {}", current, root)
+		importTerrainIfNeeded(root, current)
 	}
 
 	fun onServerStarted(server: MinecraftServer) {
 		if (!active) return
 		applyGameRules(server)
 		val level = server.overworld()
-		galateaLanding = resolveLanding(level)
-		level.setRespawnData(LevelData.RespawnData.of(Level.OVERWORLD, BlockPos.containing(galateaLanding), 0f, 0f))
-		LOGGER.info("[HideonleafSim] Galatea landing at {}", galateaLanding)
+		val landing = if (isDwarven) {
+			dwarvenLanding = resolveLanding(level, DWARVEN_LANDING_HINT)
+			dwarvenLanding
+		} else {
+			galateaLanding = resolveLanding(level, GALATEA_LANDING_HINT)
+			galateaLanding
+		}
+		level.setRespawnData(LevelData.RespawnData.of(Level.OVERWORLD, BlockPos.containing(landing), 0f, 0f))
+		LOGGER.info("[HideonleafSim] {} landing at {}", kind, landing)
 	}
 
 	fun onServerStopped() {
 		active = false
+		kind = null
 	}
 
 	/** Copies the Bobby region files once; the marker is only written after every file copied. */
-	private fun importTerrainIfNeeded(root: Path) {
-		val marker = root.resolve(IMPORT_MARKER)
+	private fun importTerrainIfNeeded(root: Path, kind: Kind) {
+		val marker = root.resolve(kind.importMarker)
 		if (Files.exists(marker)) return
 
-		val source = Path.of(System.getProperty(BOBBY_SOURCE_PROPERTY) ?: DEFAULT_BOBBY_SOURCE)
+		val configured = System.getProperty(kind.sourceProperty)?.takeIf { it.isNotBlank() } ?: kind.defaultSource
+		if (configured == null) {
+			LOGGER.warn("[HideonleafSim] No terrain for {}: set -D{} to a region folder", kind, kind.sourceProperty)
+			return
+		}
+		val source = Path.of(configured)
 		if (!Files.isDirectory(source)) {
-			LOGGER.warn("[HideonleafSim] Bobby region source {} not found; Galatea terrain not imported", source)
+			LOGGER.warn("[HideonleafSim] Bobby region source {} not found; {} terrain not imported", source, kind)
 			return
 		}
 		val target = DimensionType.getStorageFolder(Level.OVERWORLD, root).resolve("region")
@@ -96,13 +149,13 @@ object TestWorld {
 				}
 			}
 			if (copied == 0) {
-				LOGGER.warn("[HideonleafSim] No r.*.mca files in {}; Galatea terrain not imported", source)
+				LOGGER.warn("[HideonleafSim] No r.*.mca files in {}; {} terrain not imported", source, kind)
 				return
 			}
 			Files.writeString(marker, "Imported $copied region files from $source\n")
-			LOGGER.info("[HideonleafSim] Imported {} Galatea region files into {}", copied, target)
+			LOGGER.info("[HideonleafSim] Imported {} {} region files into {}", copied, kind, target)
 		} catch (exception: IOException) {
-			LOGGER.error("[HideonleafSim] Failed to import Galatea terrain from {}", source, exception)
+			LOGGER.error("[HideonleafSim] Failed to import {} terrain from {}", kind, source, exception)
 		}
 	}
 
@@ -150,9 +203,8 @@ object TestWorld {
 		}
 	}
 
-	/** Finds a standable spot (solid below, two free blocks) near the Galatea landing hint. */
-	private fun resolveLanding(level: ServerLevel): Vec3 {
-		val hint = GALATEA_LANDING_HINT
+	/** Finds a standable spot (solid below, two free blocks) near [hint]. */
+	private fun resolveLanding(level: ServerLevel, hint: BlockPos): Vec3 {
 		for (radius in 0..16) {
 			for (dx in -radius..radius) {
 				for (dz in -radius..radius) {

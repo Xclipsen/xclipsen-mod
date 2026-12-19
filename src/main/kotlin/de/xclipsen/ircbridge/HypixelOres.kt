@@ -40,9 +40,14 @@ object HypixelOres {
 			contextIsland = PickobulusHelperFeature.resolveMiningIsland()
 			contextGlacite = contextIsland == IslandType.MINESHAFT || isInGlaciteTunnels()
 		}
-		val island = contextIsland ?: return null
-		val glacite = contextGlacite
-		val block = state.block
+		return family(state.block, contextIsland ?: return null, contextGlacite)
+	}
+
+	/**
+	 * The ore family of [block] on [island], inside the Glacite area (Glacite Tunnels, Great Glacite Lake, Mineshafts)
+	 * when [glacite]; null when it is not a SkyBlock ore there. Pure: for callers that know the island themselves.
+	 */
+	fun family(block: Block, island: IslandType, glacite: Boolean): String? {
 		when (block) {
 			GRAY_WOOL, CYAN_TERRACOTTA -> return if (island == IslandType.DWARVEN_MINES || glacite) MITHRIL else null
 			Blocks.PRISMARINE, Blocks.PRISMARINE_BRICKS, Blocks.DARK_PRISMARINE, LIGHT_BLUE_WOOL ->
@@ -63,6 +68,24 @@ object HypixelOres {
 		return null
 	}
 
+	/**
+	 * Hard Stone, which is no ore ([family] is null): stone on a mining island, and in the Crystal Hollows also the gray
+	 * wool and cyan terracotta that are Mithril in the Dwarven Mines.
+	 */
+	fun isHardStone(state: BlockState): Boolean {
+		if (family(state) != null) return false
+		val island = contextIsland ?: return false
+		val block = state.block
+		return block == Blocks.STONE || island == IslandType.CRYSTAL_HOLLOWS && (block == GRAY_WOOL || block == CYAN_TERRACOTTA)
+	}
+
+	/**
+	 * Block strength of Hard Stone where it is known: 50 in the Crystal Hollows (instamined above 3000 Mining Speed). Not
+	 * part of [strength], whose callers only learn from ores.
+	 */
+	fun hardStoneStrength(state: BlockState): Int? =
+		if (isHardStone(state) && contextIsland == IslandType.CRYSTAL_HOLLOWS) HARD_STONE_STRENGTH else null
+
 	fun isGemstone(family: String): Boolean = family.startsWith(GEMSTONE_PREFIX)
 
 	/** Families Mining Spread applies to: every ore family except gemstones, which use Gemstone Spread. */
@@ -75,9 +98,11 @@ object HypixelOres {
 	 * Block strength of an ore on the current island (SkyHanni repo `block_strengths`), or null for non-ores. Hypixel's
 	 * mining time follows from it and the player's Mining Speed, see [miningTicks].
 	 */
-	fun strength(state: BlockState): Int? {
-		val family = family(state) ?: return null
-		return when (state.block) {
+	fun strength(state: BlockState): Int? = family(state)?.let { strength(state.block, it) }
+
+	/** Block strength of [block] as an ore of [family] (see [family]); pure, like the [family] overload. */
+	fun strength(block: Block, family: String): Int =
+		when (block) {
 			GRAY_WOOL, CYAN_TERRACOTTA -> 500
 			Blocks.PRISMARINE, Blocks.PRISMARINE_BRICKS, Blocks.DARK_PRISMARINE -> 800
 			LIGHT_BLUE_WOOL -> 1500
@@ -91,7 +116,6 @@ object HypixelOres {
 				else -> 30
 			}
 		}
-	}
 
 	/**
 	 * Ticks to break a block of [strength] at [miningSpeed], as SkyHanni computes it: one tick at 60× the strength
@@ -105,9 +129,11 @@ object HypixelOres {
 	}
 
 	/** Breaking Power a tool needs for [state] (wiki and NEU repo), or null for non-ores. */
-	fun breakingPower(state: BlockState): Int? {
-		val family = family(state) ?: return null
-		return when {
+	fun breakingPower(state: BlockState): Int? = family(state)?.let(::breakingPower)
+
+	/** Breaking Power a tool needs for an ore of [family]; pure, like the [family] overload. */
+	fun breakingPower(family: String): Int =
+		when {
 			family == MITHRIL || family == "obsidian" -> 4
 			family == "titanium" -> 5
 			family == "umber" || family == "tungsten" || family == "glacite" -> 9
@@ -116,7 +142,6 @@ object HypixelOres {
 			family == "iron" || family == "lapis" -> 2
 			else -> 3
 		}
-	}
 
 	/** The "Breaking Power N" of a SkyBlock mining tool, or null when the item does not show one. */
 	fun toolBreakingPower(stack: ItemStack): Int? = stack.get(DataComponents.LORE)?.lines()
@@ -153,6 +178,7 @@ object HypixelOres {
 	private const val MITHRIL = "mithril"
 	private const val INSTANT_FACTOR = 60
 	private const val SOFT_CAP_TICKS = 4
+	private const val HARD_STONE_STRENGTH = 50
 	private val BREAKING_POWER_LINE = Regex("""Breaking Power\s+(\d+)""")
 	private val GEMSTONE_BREAKING_POWER = mapOf(
 		"red" to 6, "orange" to 7, "purple" to 7, "lime" to 7, "light_blue" to 7, "white" to 7, "yellow" to 8,

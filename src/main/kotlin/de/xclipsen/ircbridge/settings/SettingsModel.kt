@@ -154,6 +154,43 @@ class DropdownSetting<T>(
 }
 
 /**
+ * Any number of [options] switched on or off, e.g. the ore types a macro mines. The row shows [summary] of the chosen
+ * ones; its popup lists every option, marks the chosen ones and switches one per click without closing. [get] and
+ * [set] work on whole lists: [toggle] stores a new list in the order of [options], never changing the old one in place.
+ */
+class MultiSelectSetting<T>(
+	label: String,
+	val options: (BridgeConfig) -> List<T>,
+	val optionLabel: (T) -> String,
+	val get: (BridgeConfig) -> List<T>,
+	val set: (BridgeConfig, List<T>) -> Unit,
+	val summary: (List<T>) -> String,
+	description: String? = null,
+	visibleWhen: ConfigCondition? = null,
+	enabledWhen: ConfigCondition? = null,
+) : Setting(label, description, visibleWhen, enabledWhen) {
+	fun isSelected(config: BridgeConfig, option: T): Boolean = option in get(config)
+
+	/** Switches [option] on or off; the stored list keeps the order of [options]. */
+	fun toggle(config: BridgeConfig, option: T) {
+		val current = get(config)
+		val selected = option !in current
+		set(config, options(config).filter { if (it == option) selected else it in current })
+	}
+
+	companion object {
+		/** The default row text: "None", up to two labels, else the first two and a count ("Mithril, Titanium +3"). */
+		fun <T> defaultSummary(optionLabel: (T) -> String): (List<T>) -> String = { values ->
+			when {
+				values.isEmpty() -> "None"
+				values.size <= 2 -> values.joinToString(", ") { optionLabel(it) }
+				else -> "${optionLabel(values[0])}, ${optionLabel(values[1])} +${values.size - 2}"
+			}
+		}
+	}
+}
+
+/**
  * A value picked from a searchable list, for lists too long for a [DropdownSetting] (e.g. every mob). [options] may
  * depend on the working copy (e.g. the variants of the picked mob) and is read only when the list opens or its query
  * changes; [matches] gets the trimmed, lower-case query. [optionLabel] is formatted only when the value changes. With no
@@ -574,6 +611,20 @@ class SettingGroupBuilder internal constructor() {
 		onChange: ((SettingsActionContext, T) -> Unit)? = null,
 	) {
 		settings += DropdownSetting(label, options, optionLabel, get, set, description, visibleWhen, enabledWhen, onChange)
+	}
+
+	fun <T> multiSelect(
+		label: String,
+		options: List<T>,
+		optionLabel: (T) -> String,
+		get: (BridgeConfig) -> List<T>,
+		set: (BridgeConfig, List<T>) -> Unit,
+		summary: (List<T>) -> String = MultiSelectSetting.defaultSummary(optionLabel),
+		description: String? = null,
+		visibleWhen: ConfigCondition? = null,
+		enabledWhen: ConfigCondition? = null,
+	) {
+		settings += MultiSelectSetting(label, { options }, optionLabel, get, set, summary, description, visibleWhen, enabledWhen)
 	}
 
 	fun <T> searchList(

@@ -174,6 +174,8 @@ object MineshaftAutoWarpFeature {
 				if (flow.leadRequests < MineshaftWarpFlow.MAX_LEAD_REQUESTS) "asking ${party.leader} for lead" else "no lead from ${party.leader}"
 			flow.shaftFull -> "shaft full"
 			flow.warpAttempts >= flow.warpCap -> "warp failed"
+			flow.invitesSettled && flow.invitees.any { it.state == MineshaftWarpFlow.InviteState.IN_SHAFT } -> "everyone is in"
+			flow.invitesSettled -> "no invited player left to warp"
 			flow.stepMode -> "inviting and warping joiners"
 			else -> "ready to warp"
 		}

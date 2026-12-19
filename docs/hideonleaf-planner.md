@@ -264,7 +264,7 @@ Bobby folders of several Galatea lobbies (copied from a client) into `data/galat
 
 ```bash
 scripts/merge-bobby-regions.py data/galatea-region ~/bobby/lobby-a ~/bobby/lobby-b   # first source wins per chunk
-scripts/merge-bobby-regions.py --box -1041,-376,-159,244 OUT SRC...                   # other block box
+scripts/merge-bobby-regions.py --box=-1041,-376,-159,244 OUT SRC...                   # other block box
 XCLIPSEN_SIM_FRESH_WORLD=1 XCLIPSEN_SIM_DUMP_TERRAIN=data/galatea-terrain.hltd scripts/sim-autotest.sh 60
 ```
 

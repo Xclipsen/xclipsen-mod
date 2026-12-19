@@ -81,6 +81,16 @@ object NebulaScreenshots : ScreenshotProvider {
 		) { client -> openNebula(client, "MINING", "MINESHAFT_AUTOWARP") }
 
 		screens.register(
+			name = "nebula-autominer",
+			description = "Mining with Auto Miner selected: its Start tab, the Mining tab and the Targets multi-select open",
+			needsWorld = true,
+			script = {
+				selectTab("Mining")
+				openRowPopup("Targets", "dropdownPopup", "targets")
+			},
+		) { client -> openNebula(client, "MINING", "AUTO_MINER") }
+
+		screens.register(
 			name = "nebula-sven",
 			description = "Galatea with Sven 5 Solver selected: its toggles, box style and colour",
 			needsWorld = true,
