@@ -9,8 +9,14 @@ These rules apply to the entire repository.
 
 ## AGENTS.md Approval
 
-- This file may only be created, extended, or changed in content with the user's prior explicit consent.
-- Before any intended change, specifically ask which rules should be added, changed, or removed.
+- Factual updates (paths, commands, machines, tools) may go in through a PR without asking first.
+- New rules or prohibitions, and changing or removing existing ones, need la's explicit okay before the change.
+
+## Pull Requests
+
+- Every change goes through a PR against `main` from its own branch (global rules in `agent-rules/AGENTS.md`); work in a worktree under `/root/workspace/.worktrees/xclipsen-mod/<branch>`.
+- Merge gate: branch up to date with `main`, the GitHub CI (`Build Mod`, `./gradlew jar`) green, self-review without open findings → the thread squash-merges itself. Promoting a build to `dev` or `stable` still needs la's word (see "Loader and Release Channels").
+- Test instance: none; builds reach the game through the `privat` channel.
 
 ## Project and Validation
 
@@ -26,12 +32,12 @@ These rules apply to the entire repository.
 
 ## Reference Mods
 
-- Local source checkouts of SkyHanni, NoammAddons, and Skyblocker are available on `lab` under `/home/la/workspace/mods` for implementation reference. They do not exist on `ionos`.
+- Local source checkouts of SkyHanni, NoammAddons, and Skyblocker are available on `lab` under `/home/la/workspace/mods` for implementation reference. They do not exist on `ionos` or `netcup`.
 - Treat these repositories as read-only unless the user explicitly requests changes there. Adapt relevant concepts to this project's architecture and compliance rules instead of copying implementations blindly.
 
 ## Backend
 
-- The local mod backend is located at `~/workspace/xclipsen-mod-backend` (`/home/la/workspace/…` on `lab`, `/root/workspace/…` on `ionos`) and is the authoritative local source for backend work.
+- Backend work happens in the backend clone on `netcup` at `/root/workspace/xclipsen-mod-backend` (repo `Xclipsen/xclipsen-mod-backend`). The checkout at `/root/workspace/xclipsen-mod-backend` on `ionos` is only the live deploy path.
 - Production backend access and the safe Docker Compose update procedure are documented in `~/workspace/xclipsen-mod-backend/AGENTS.md`; follow those rules before any production inspection or deployment.
 - Make changes to the backend, backend endpoints, or its server-side behavior exclusively in `~/workspace/xclipsen-mod-backend`; do not recreate them in this mod repository.
 - Always check changes to API paths, JSON fields, minigame events, sessions, or revision semantics on both sides of the contract and implement required backend adjustments in the backend repository.
@@ -126,7 +132,7 @@ These rules apply to the entire repository.
 - Channels: `privat` (every `./gradlew jar` build, only for allowlisted accounts) → `dev` (opt-in) → `stable` (default). Builds are promoted on the backend admin page `https://api.xclipsen.de/admin/releases`; promoting never rebuilds, the same signed JAR moves on.
 - New work always goes into `privat` first. Agents upload there on their own, without asking (every `./gradlew jar` does it). A build moves on to `dev` only when la explicitly says so for that build, and from `dev` to `stable` likewise; never promote on your own.
 - `./gradlew jar` builds the core as `X.Y.Z-dev.<UTC date>.<UTC time>` of the next release `X.Y.Z` (`mod_version`); `./gradlew jar -Prelease` builds `X.Y.Z` itself. Only release versions can reach `stable`.
-- The signing key and the upload token live only in `~/.config/xclipsen-release/` (chmod 600) on lab and ionos. Never commit, log or print them; the loader contains only the public key.
+- The signing key and the upload token live only in `~/.config/xclipsen-release/` (chmod 600) on lab, ionos and netcup. Never commit, log or print them; the loader contains only the public key.
 - The loader runs before the game's logging and Gson exist: keep it free of Minecraft, Kotlin and Gson dependencies, and never let it crash the game (fall back to the cached core or start without it).
 - The core's ModUpdateChecker updates only the loader JAR (GitHub `latest`); keep its file name, mod id and Windows script behavior compatible with the 1.2.0+ updaters that install the loader.
 
