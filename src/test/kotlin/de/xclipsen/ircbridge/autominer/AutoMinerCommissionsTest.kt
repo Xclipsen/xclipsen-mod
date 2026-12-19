@@ -7,6 +7,7 @@ import net.minecraft.server.Bootstrap
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
+import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 
 class AutoMinerCommissionsTest {
@@ -82,5 +83,18 @@ class AutoMinerCommissionsTest {
 		assertNull(AutoMinerCommissions.stopReason(gems, "", noGemstones))
 		assertIs<AutoMinerCommissions.Choice.Wait>(AutoMinerCommissions.choose(gems, "", noGemstones, setOf("gemstone:red")))
 		assertNull(AutoMinerCommissions.stopReason(gems, "", everywhere))
+	}
+
+	@Test
+	fun `no Pickobulus past a commission's end`() {
+		val titanium = CommissionTracker.Commission("Titanium Everywhere", 80.0, false, 10, null, null, "titanium")
+		// 2 left, the throw breaks 3: held back for the next commission.
+		assertNotNull(AutoMinerCommissions.pickobulusWaste(titanium, 3))
+		assertNull(AutoMinerCommissions.pickobulusWaste(titanium, 2))
+		val gems = CommissionTracker.Commission("Aquamarine Gemstone Collector", 25.0, false, 2000, null, null, "gemstone:light_blue")
+		assertNull(AutoMinerCommissions.pickobulusWaste(gems, 12))
+		// Amount unknown: only the percentage tells.
+		assertNull(AutoMinerCommissions.pickobulusWaste(commission("Mithril Miner", 60.0), 10))
+		assertNotNull(AutoMinerCommissions.pickobulusWaste(commission("Mithril Miner", 95.0), 10))
 	}
 }

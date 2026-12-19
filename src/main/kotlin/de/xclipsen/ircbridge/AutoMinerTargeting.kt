@@ -5,6 +5,7 @@ import net.minecraft.client.Minecraft
 import net.minecraft.core.BlockPos
 import net.minecraft.core.registries.BuiltInRegistries
 import net.minecraft.resources.Identifier
+import net.minecraft.world.item.ItemStack
 import net.minecraft.world.level.ClipContext
 import net.minecraft.world.level.block.Block
 import net.minecraft.world.level.block.Blocks
@@ -70,6 +71,11 @@ object AutoMinerTargeting {
 		val lookSpeed: Double = 1.0,
 		/** Source of the varied pick and the aim point. */
 		val random: Random = DEFAULT_RANDOM,
+		/**
+		 * The mining tool to plan with (Breaking Power); null takes the held one. The Auto Miner passes its tool while the
+		 * player holds another item (the AOTV), so it finds the next ore and swaps back for it.
+		 */
+		val tool: ItemStack? = null,
 	)
 
 	/** Where the bot's order continues from ([AutoMinerScoring.stepTicks]). */
@@ -248,10 +254,13 @@ object AutoMinerTargeting {
 		}
 	}
 
-	/** The families among [families] with a target block in reach of the eye now (open face, Breaking Power); no rays. */
-	fun familiesInReach(client: Minecraft, families: Set<String>): Set<String> {
+	/**
+	 * The families among [families] with a target block in reach of the eye now (open face, Breaking Power of [tool], null:
+	 * the held one); no rays.
+	 */
+	fun familiesInReach(client: Minecraft, families: Set<String>, tool: ItemStack? = null): Set<String> {
 		if (families.isEmpty()) return emptySet()
-		val scene = scene(client, TargetRequest(families = families)) ?: return emptySet()
+		val scene = scene(client, TargetRequest(families = families, tool = tool)) ?: return emptySet()
 		return scene.targetFamiliesInReach()
 	}
 
@@ -332,7 +341,7 @@ object AutoMinerTargeting {
 	private fun scene(client: Minecraft, request: TargetRequest): MiningScene? {
 		val level = client.level ?: return none("no world")
 		val player = client.player ?: return none("no player")
-		val tool = player.mainHandItem
+		val tool = request.tool ?: player.mainHandItem
 		if (!HypixelOres.isMiningTool(tool)) return none("no mining tool in hand")
 		val families = request.families.mapTo(HashSet()) { it.trim().lowercase() }
 		val blocks = resolveBlocks(request.blockIds)

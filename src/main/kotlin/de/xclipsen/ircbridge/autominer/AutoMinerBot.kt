@@ -38,6 +38,7 @@ import net.minecraft.client.player.LocalPlayer
 import net.minecraft.core.BlockPos
 import net.minecraft.core.component.DataComponents
 import net.minecraft.network.chat.Component
+import net.minecraft.world.item.ItemStack
 import net.minecraft.world.level.block.state.BlockState
 import net.minecraft.world.phys.BlockHitResult
 import net.minecraft.world.phys.EntityHitResult
@@ -45,6 +46,7 @@ import net.minecraft.world.phys.HitResult
 import net.minecraft.world.phys.Vec3
 import org.slf4j.LoggerFactory
 import java.util.Locale
+import kotlin.math.abs
 
 /**
  * The Auto Miner: a macro that mines the ore in reach on the mining islands (Dwarven Mines with the Glacite Tunnels,
@@ -151,6 +153,13 @@ object AutoMinerBot {
 	/** When the player last acted themselves (turn, press, own slot change), and last used an item while waiting. */
 	private var lastPlayerInputTick = Long.MIN_VALUE / 2
 	private var lastPlayerUseTick = Long.MIN_VALUE / 2
+	/** Mouse turns swallowed by the lock ([onLockedMouseTurn]) and whether they asked for a handover. */
+	private var lockedTurnDegrees = 0.0
+	private var lockedTurnMs = 0L
+	private var mouseHandover = false
+	private var handovers = 0
+	/** The player acted themselves: the next pick from nothing takes the block nearest the crosshair ([request]). */
+	private var crosshairPick = false
 	private var claimTrips = 0
 	private var claimed = 0
 	/** The eye the camera's aim was last turned from; a moved eye re-aims ([followTarget]). */
@@ -315,6 +324,20 @@ object AutoMinerBot {
 		if (!isRunning) return
 		val player = Minecraft.getInstance().player ?: return
 		HumanRotation.onFrame(player)
+	}
+
+	/**
+	 * Per frame, the player's mouse turn that [locksMouse] swallows (vanilla `turn` arguments): turns in quick
+	 * succession that add up to [MOUSE_HANDOVER_DEGREES] hand over on the next tick ([trackPlayerInput]); a bumped
+	 * mouse does not.
+	 */
+	fun onLockedMouseTurn(yaw: Double, pitch: Double) {
+		if (!isRunning || (yaw == 0.0 && pitch == 0.0)) return
+		val now = System.currentTimeMillis()
+		if (now - lockedTurnMs > MOUSE_TURN_WINDOW_MS) lockedTurnDegrees = 0.0
+		lockedTurnMs = now
+		lockedTurnDegrees += (abs(yaw) + abs(pitch)) * VANILLA_TURN_SCALE
+		if (lockedTurnDegrees >= MOUSE_HANDOVER_DEGREES) mouseHandover = true
 	}
 
 	/**
@@ -542,6 +565,10 @@ object AutoMinerBot {
 		lastDestroyPos = null
 		lastPlayerInputTick = Long.MIN_VALUE / 2
 		lastPlayerUseTick = Long.MIN_VALUE / 2
+		lockedTurnDegrees = 0.0
+		mouseHandover = false
+		handovers = 0
+		crosshairPick = false
 		lastSlot = -1
 		seenPresses = BotOwnInput.pressCount
 		seenUses = BotOwnInput.usePressCount
@@ -658,7 +685,8 @@ object AutoMinerBot {
 
 	/**
 	 * The player's own input. A held-slot change the bot did not make (scroll wheel, hotbar key; one the server forced
-	 * already stopped the run in the failsafe) hands over: the bot lets go and waits, mouse and hands free. While waiting,
+	 * already stopped the run in the failsafe) or a deliberate mouse turn ([onLockedMouseTurn]) hands over: the bot lets
+	 * go and waits, mouse and hands free. While waiting,
 	 * a turn of the free mouse or an own key or button press holds off the next pick and the claim trip
 	 * ([PLAYER_SETTLE_TICKS]); a use click there (AOTV) makes the teleport after it the player's own.
 	 */
@@ -669,19 +697,30 @@ object AutoMinerBot {
 		val slot = player.inventory.selectedSlot
 		val presses = BotOwnInput.pressCount
 		val uses = BotOwnInput.usePressCount
+		val mouse = mouseHandover
+		mouseHandover = false
 		val swapped = lastSlot in 0 until HOTBAR_SLOTS && slot != lastSlot &&
 			!BotFailsafe.isOwnSlotChange(tick, AutomationInput.lastHotbarRequestTick, AutomationInput.hasPendingHotbarSwap)
 		val waiting = state == State.WAITING
 		// The first waiting tick may still carry the bot's last eased frame.
 		val turned = waiting && stateTicks > 1 && (yaw != lookYaw || pitch != lookPitch)
-		if (swapped || turned || (waiting && presses != seenPresses)) lastPlayerInputTick = tick
+		if (swapped || turned || mouse || (waiting && presses != seenPresses)) {
+			lastPlayerInputTick = tick
+			// Once the player rests, the miner goes on where they look.
+			crosshairPick = true
+		}
 		if (waiting && uses != seenUses) lastPlayerUseTick = tick
 		lookYaw = yaw
 		lookPitch = pitch
 		lastSlot = slot
 		seenPresses = presses
 		seenUses = uses
-		if (swapped && !waiting) handOver(client, player, "you took hotbar slot ${slot + 1}")
+		if (waiting) return
+		if (swapped) {
+			handOver(client, player, "you took hotbar slot ${slot + 1}")
+		} else if (mouse) {
+			handOver(client, player, "you moved the mouse")
+		}
 	}
 
 	/** The player took another item: the bot lets go of everything and waits with the mouse and hands free. */
@@ -695,6 +734,8 @@ object AutoMinerBot {
 		AutomationInput.releaseAttack()
 		dropTargets(why)
 		carryPos = null
+		lockedTurnDegrees = 0.0
+		handovers++
 		enterWaiting(why)
 	}
 
@@ -798,6 +839,8 @@ object AutoMinerBot {
 	}
 
 	private fun beginTarget(pick: AutoMinerTargeting.TargetPick, player: LocalPlayer, gameMode: MultiPlayerGameMode) {
+		if (crosshairPick) AutoMinerDebug.log { "CROSSHAIR pick ${pick.pos.toShortString()} after your input" }
+		crosshairPick = false
 		target = pick
 		targetTick = HotbarSwapGuard.currentTick()
 		if (trailLast != pick.pos) trailBefore = trailLast
@@ -1038,14 +1081,28 @@ object AutoMinerBot {
 		return picked
 	}
 
+	/**
+	 * The targeting request of this tick. After the player's own input ([crosshairPick]) the first pick takes the block
+	 * nearest the crosshair: no trail, no variation and turns made [CROSSHAIR_TURN_WEIGHT] times dearer.
+	 */
 	private fun request(after: BlockPos?): AutoMinerTargeting.TargetRequest {
 		val current = plan ?: resolvePlan()
 		val excludedNow = if (excluded.isEmpty()) emptySet() else HashSet(excluded.keys)
+		val crosshair = after == null && crosshairPick
 		return AutoMinerTargeting.TargetRequest(
 			mode = current.mode, families = current.families, blockIds = current.blockIds, wishedShaft = current.wishedShaft,
-			variation = AutoMinerOptions.variation, excluded = excludedNow, after = after, trail = trail(after),
-			lookSpeed = AutoMinerOptions.lookSpeed,
+			variation = if (crosshair) 0.0 else AutoMinerOptions.variation, excluded = excludedNow, after = after,
+			trail = if (crosshair) null else trail(after),
+			lookSpeed = if (crosshair) AutoMinerOptions.lookSpeed / CROSSHAIR_TURN_WEIGHT else AutoMinerOptions.lookSpeed,
+			tool = plannedTool(),
 		)
+	}
+
+	/** The bot's tool while the player holds another item (the AOTV), so the next ore is found; null: the held one. */
+	private fun plannedTool(): ItemStack? {
+		val player = Minecraft.getInstance().player ?: return null
+		if (toolSlot !in 0 until HOTBAR_SLOTS || player.inventory.selectedSlot == toolSlot) return null
+		return player.inventory.getItem(toolSlot)
 	}
 
 	/**
@@ -1099,7 +1156,7 @@ object AutoMinerBot {
 		val zone = CommissionTracker.currentZone()
 		val usable = commissionFamilyUsable()
 		val open = AutoMinerCommissions.workable(list, zone, usable)
-		val inReach = AutoMinerTargeting.familiesInReach(client, open.mapNotNullTo(HashSet()) { it.family })
+		val inReach = AutoMinerTargeting.familiesInReach(client, open.mapNotNullTo(HashSet()) { it.family }, plannedTool())
 		val previous = commission
 		when (val choice = AutoMinerCommissions.choose(list, zone, usable, inReach, previous?.name)) {
 			is AutoMinerCommissions.Choice.Work -> {
@@ -1180,6 +1237,14 @@ object AutoMinerBot {
 			val aim = AutoMinerTargeting.pickobulusAim(client, request(after = null))
 			if (aim == null) {
 				// No throw would break a target here: look again later.
+				abilityRetryMs = System.currentTimeMillis() + PICKOBULUS_RECHECK_MS
+				return false
+			}
+			// Commissions: no throw past the commission's end; it waits for the next commission instead.
+			val worked = commission.takeIf { plan?.kind == AutoMinerPlan.Kind.COMMISSIONS }
+			val waste = worked?.let { AutoMinerCommissions.pickobulusWaste(it, aim.targetBlocks) }
+			if (waste != null) {
+				AutoMinerDebug.sink.writeThrottled("pickoWaste", 100, "ABILITY Pickobulus held back: $waste")
 				abilityRetryMs = System.currentTimeMillis() + PICKOBULUS_RECHECK_MS
 				return false
 			}
@@ -1384,7 +1449,7 @@ object AutoMinerBot {
 			" taken=$takenByOthers stuck=$stuckTargets missedAims=$missedAims restarts=$restarts excluded=${excluded.size} " +
 			String.format(Locale.ROOT, "walked=%.1f moving=%s leftBehind=%d reaims=%d playerBlocks=%d ", walkedBlocks, isMoving(HotbarSwapGuard.currentTick()), leftBehind, reaims, playerBlocks) +
 			"ability=${if ((plan ?: resolvePlan()).useAbility) "on" else "off"} uses=$abilityUses gourmand=$gourmandActive tasty=${tasty.count} " +
-				"claims=$claimed in $claimTrips trips (${AutoMinerClaimTrip.statusLine()}) mouseFree=${!locksMouse()} " +
+				"claims=$claimed in $claimTrips trips (${AutoMinerClaimTrip.statusLine()}) mouseFree=${!locksMouse()} handovers=$handovers " +
 			"debug=${AutoMinerDebug.statusText()} lastStop='${lastStopReason.ifEmpty { "none" }}' | targeting: ${AutoMinerTargeting.statusLine()}"
 	}
 
@@ -1470,7 +1535,14 @@ object AutoMinerBot {
 	/** Ticks after the last move the player still counts as moving (timeouts let go instead of excluding). */
 	private const val MOVE_GRACE_TICKS = 10L
 	/** The player's own input while waiting holds off the next pick and the claim trip this long (they look for the next spot). */
-	private const val PLAYER_SETTLE_TICKS = 12L
+	private const val PLAYER_SETTLE_TICKS = 20L
+	/** Mouse turns against the lock that add up to this many degrees, each within [MOUSE_TURN_WINDOW_MS] of the last, hand over. */
+	private const val MOUSE_HANDOVER_DEGREES = 2.0
+	private const val MOUSE_TURN_WINDOW_MS = 250L
+	/** Vanilla `Entity.turn` turns by its arguments times this (degrees). */
+	private const val VANILLA_TURN_SCALE = 0.15
+	/** Turns cost this many times more in the first pick after the player's input: the block nearest the crosshair wins. */
+	private const val CROSSHAIR_TURN_WEIGHT = 20.0
 	/** A position jump this soon after the player's own use click while waiting is their teleport (AOTV, etherwarp). */
 	private const val PLAYER_TELEPORT_WINDOW_TICKS = 40L
 	/** A moved eye re-aims at the target from this far on (squared blocks; 0.01 blocks). */

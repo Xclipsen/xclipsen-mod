@@ -81,6 +81,22 @@ internal object AutoMinerCommissions {
 		return if (mining.isNotEmpty() && mining.all(::isDone)) ALL_DONE else NONE_HERE
 	}
 
+	/**
+	 * Why a Pickobulus throw that breaks [targetBlocks] blocks of [commission]'s ore would be wasted, or null when it is
+	 * worth it: the commission must still need at least that many (each block counts at least one), so no part of the
+	 * throw lands past its end and the ability is kept for the next commission. With the amount unknown, from
+	 * [PICKOBULUS_HOLD_PERCENT] on.
+	 */
+	fun pickobulusWaste(commission: CommissionTracker.Commission, targetBlocks: Int): String? {
+		val left = commission.left
+		return when {
+			left != null && left < targetBlocks -> "${commission.name} needs only $left more, the throw breaks $targetBlocks"
+			left == null && commission.percent >= PICKOBULUS_HOLD_PERCENT ->
+				String.format(java.util.Locale.ROOT, "%s is at %.0f %%", commission.name, commission.percent)
+			else -> null
+		}
+	}
+
 	/** The tab list's DONE, the chat's completion or a full bar. */
 	fun isDone(commission: CommissionTracker.Commission): Boolean = commission.done || commission.percent >= FULL_PERCENT
 
@@ -88,4 +104,6 @@ internal object AutoMinerCommissions {
 	const val ALL_DONE = "all mining commissions are done: claim them in /commissions"
 	const val NONE_HERE = "no mining commission to work on here"
 	private const val FULL_PERCENT = 100.0
+	/** Without a known amount, no Pickobulus onto a commission this far along. */
+	const val PICKOBULUS_HOLD_PERCENT = 90.0
 }
