@@ -968,7 +968,8 @@ object AutoMinerBot {
 			}
 		}
 		if (digStartTick >= 0 && !onTarget && !isMoving(tick) && restart == Restart.NONE) {
-			if (++offDigTicks == OFF_DIG_TICKS) returnToAim(player, current)
+			// Again every OFF_DIG_RETRY_TICKS while it stays off (the return found no seen point, or lands short).
+			if (++offDigTicks % OFF_DIG_RETRY_TICKS == OFF_DIG_TICKS) returnToAim(client, player, current)
 		} else {
 			offDigTicks = 0
 		}
@@ -1139,16 +1140,25 @@ object AutoMinerBot {
 
 	/**
 	 * Safety net: the crosshair left the target while its dig runs (a part of the face the box rays missed is hidden):
-	 * straight back to the ray-checked aim, held there without drift, before the dig is lost.
+	 * straight back to a ray-checked point held there without drift, before the dig is lost. The point is seen from the
+	 * eye where it is now (the body may have moved since the aim was picked): the aim, else the last look point, else a
+	 * new point of the block.
 	 */
-	private fun returnToAim(player: LocalPlayer, current: AutoMinerTargeting.TargetPick) {
+	private fun returnToAim(client: Minecraft, player: LocalPlayer, current: AutoMinerTargeting.TargetPick) {
 		offDigReturns++
+		val seen = current.aim.takeIf { AutoMinerTargeting.canHit(client, current.pos, it) }
+			?: lookPoint?.takeIf { AutoMinerTargeting.canHit(client, current.pos, it) }
+			?: AutoMinerTargeting.lazyAimPoint(client, current.pos, player.lookAngle)
+		val point = seen ?: current.aim
+		if (point != current.aim) target = current.copy(aim = point)
 		val eye = player.eyePosition
-		val rotation = EtherwarpRays.rotationTo(eye.x, eye.y, eye.z, current.aim.x, current.aim.y, current.aim.z)
-		AutoMinerDebug.log { "OFF ${current.pos.toShortString()} for ${offDigTicks}t during its dig: back to the aim" }
+		val rotation = EtherwarpRays.rotationTo(eye.x, eye.y, eye.z, point.x, point.y, point.z)
+		AutoMinerDebug.log {
+			"OFF ${current.pos.toShortString()} for ${offDigTicks}t during its dig: back to ${if (point == current.aim) "the aim" else "a point seen from here"}"
+		}
 		aimBox = HumanRotation.AimBox(rotation[0], rotation[0], rotation[1], rotation[1])
 		leanFor = next?.pos
-		steer(player, current.aim, aimBox, fresh = true)
+		steer(player, point, aimBox, fresh = true)
 	}
 
 	/**
@@ -1160,7 +1170,7 @@ object AutoMinerBot {
 		val upcoming = next ?: return
 		if (state != State.MINING || digStartTick < 0 || leanFor == upcoming.pos || target !== current) return
 		// The bot's own step moves the eye: followTarget keeps the camera on the aim, a lean waits for the next block.
-		if (HotbarSwapGuard.currentTick() <= stepMoveUntil) return
+		if (HotbarSwapGuard.currentTick() <= stepMoveUntil + STEP_SETTLE_TICKS) return
 		leanFor = upcoming.pos
 		val eye = player.eyePosition
 		val center = Vec3.atCenterOf(current.pos)
@@ -1237,7 +1247,8 @@ object AutoMinerBot {
 	 * searching or walking) moves the body. The crouch drops the eye at once, so a tap starts only when the crosshair from
 	 * the lower eye still meets the block (the camera unmoved) and the aim point stays in sight from there, and it lets go
 	 * only once the standing eye keeps the target too ([standingKeepsTarget]); the dig never breaks off. A step ends early
-	 * on the player's own movement key or sneak. Any state but mining ends either at once.
+	 * on the player's own movement key or sneak. Either starts only with the camera at rest on its aim. Any state but
+	 * mining ends either at once.
 	 */
 	private fun tickBodyMoves(client: Minecraft, player: LocalPlayer) {
 		val tick = HotbarSwapGuard.currentTick()
@@ -1269,7 +1280,8 @@ object AutoMinerBot {
 			return
 		}
 		if (!bodyMoves.due(tick)) return
-		if (isMoving(tick) || player.isShiftKeyDown || WalkKeys.playerPressing()) {
+		// Only with the camera at rest on its aim: a move during a turn or lean can pull the crosshair off the block.
+		if (isMoving(tick) || player.isShiftKeyDown || WalkKeys.playerPressing() || !HumanRotation.isSettled(player)) {
 			bodyMoves.postpone(tick)
 			return
 		}
@@ -1303,7 +1315,7 @@ object AutoMinerBot {
 	private fun tryStep(client: Minecraft, player: LocalPlayer, tick: Long): Boolean {
 		val current = target ?: return false
 		val level = client.level ?: return false
-		if (digStartTick < 0 || holdUntilTick >= 0) return false
+		if (digStartTick < 0 || holdUntilTick >= 0 || current.visibility < STEP_MIN_VISIBLE) return false
 		if (!player.onGround() || player.isInWater || player.isInLava || player.isPassenger || player.isFallFlying) return false
 		val friction = level.getBlockState(player.blockPosBelowThatAffectsMyMovement).block.friction.toDouble()
 		val slippery = friction > WalkFollower.NORMAL_FRICTION + 0.01
@@ -2281,6 +2293,8 @@ object AutoMinerBot {
 	private const val LEAN_MIN_DISTANCE_SQ = 0.0025
 	/** Ticks the crosshair may be off the target during its dig before the camera goes straight back ([returnToAim]). */
 	private const val OFF_DIG_TICKS = 2
+	/** While the crosshair stays off the dig's block, the safety net turns back again this often (ticks). */
+	private const val OFF_DIG_RETRY_TICKS = 10
 	/** A glance looks only where no block is this much beyond the reach (blocks), so the held key digs nothing. */
 	private const val GLANCE_REACH_MARGIN = 0.5
 	private const val GLANCE_MAX_PITCH = 80.0f
@@ -2309,6 +2323,10 @@ object AutoMinerBot {
 	/** After a step's key lets go, its coast moves the eye this many ticks more (normal ground, ice). */
 	private const val STEP_COAST_TICKS = 15L
 	private const val STEP_SLIPPERY_COAST_TICKS = 45L
+	/** After a step's coast the camera settles on the aim this many ticks before a lean may move it again. */
+	private const val STEP_SETTLE_TICKS = 10L
+	/** A step only while the dug block shows at least this share from the eye: a sliver hides from a moved eye. */
+	private const val STEP_MIN_VISIBLE = 0.5
 	/** Height (blocks above the feet) of the line a step checks for other players. */
 	private const val STEP_BODY_HEIGHT = 0.9
 	/** Shares of a step's predicted travel at which the aim point must stay in sight. */
