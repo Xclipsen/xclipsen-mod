@@ -6,6 +6,7 @@ import de.xclipsen.ircbridge.debug.DebugUploadChannel
 import de.xclipsen.ircbridge.mixin.MultiPlayerGameModeAccessor
 import net.fabricmc.fabric.api.client.command.v2.ClientCommands as ClientCommandManager
 import net.fabricmc.fabric.api.client.command.v2.FabricClientCommandSource
+import net.minecraft.ChatFormatting
 import net.minecraft.client.Minecraft
 import net.minecraft.client.multiplayer.ClientLevel
 import net.minecraft.core.BlockPos
@@ -96,7 +97,7 @@ internal object MiningDiagnostics {
 		LOGGER.warn("Mining diagnostic turned off after an error in {}", hook, error)
 		val client = Minecraft.getInstance()
 		client.execute {
-			client.player?.displayClientMessage(Component.literal("§c[Xclipsen] Mining diagnostic turned off after an internal error (see latest.log)."), false)
+			client.player?.sendSystemMessage(Component.literal("[Xclipsen] Mining diagnostic turned off after an internal error (see latest.log).").withStyle(ChatFormatting.RED))
 		}
 	}
 
