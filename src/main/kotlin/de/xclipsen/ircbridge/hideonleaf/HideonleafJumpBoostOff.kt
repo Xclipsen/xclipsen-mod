@@ -53,6 +53,10 @@ internal object HideonleafJumpBoostOff {
 	private const val MENU_GONE_TICKS = 10
 	/** Clicks that open a menu or turn a page: the cookie menu's button and one Next Page, with room for a retry. */
 	private const val MAX_NAVIGATION_CLICKS = 4
+	/** Ticks a Jump Boost with both toggles found off may still end (switched off just before) until it counts as foreign. */
+	private const val FOREIGN_EFFECT_TICKS = 20
+	/** Ticks after an ended step in which its menu, arriving late, is still closed. */
+	private const val LATE_MENU_TICKS = 60
 
 	private enum class Phase { SEND, MENU, WAIT_EFFECT }
 
@@ -66,11 +70,17 @@ internal object HideonleafJumpBoostOff {
 		/** Container id, title and item count of the menu last seen: a change is a new menu or page, which waits first. */
 		var menuKey = ""
 		var navigationClicks = 0
+		/** Title of the menu last seen, for the timeout's reason. */
+		var lastTitle = ""
+		var commandSent = false
+		var effectTicks = 0
 		val switchedOff = LinkedHashSet<String>()
 	}
 
 	private var request: Request? = null
 	private var lastState = "idle"
+	/** Ticks left in which a menu of an ended step that arrives only now is closed. */
+	private var lateMenuTicks = 0
 
 	/**
 	 * Starts the step when the option is on and Jump Boost is active; [onDone] then runs once on the client tick, with null
@@ -90,7 +100,8 @@ internal object HideonleafJumpBoostOff {
 		val current = request ?: return
 		request = null
 		lastState = "cancelled"
-		if (current.menuSeen) closeOwnMenu(Minecraft.getInstance())
+		closeMenuOf(current)
+		reportSwitchedOff(current)
 	}
 
 	fun onWorldChange() {
@@ -100,6 +111,10 @@ internal object HideonleafJumpBoostOff {
 	fun statusText(): String = request?.let { "${it.phase.name.lowercase()}:${it.ticks}t" } ?: lastState
 
 	fun onTick(client: Minecraft) {
+		if (lateMenuTicks > 0) {
+			lateMenuTicks--
+			if (closeOwnMenu(client)) lateMenuTicks = 0
+		}
 		val current = request ?: return
 		val player = client.player
 		if (player == null || !LocationTracker.isOnHypixelSkyBlock) return finish("you are not on SkyBlock")
@@ -114,6 +129,7 @@ internal object HideonleafJumpBoostOff {
 				// Chat, a menu or the launcher: wait until it is closed.
 				if (screen != null) return
 				player.connection.sendCommand(COMMAND)
+				current.commandSent = true
 				current.phase = Phase.MENU
 			}
 			Phase.MENU -> {
@@ -125,6 +141,7 @@ internal object HideonleafJumpBoostOff {
 				}
 				current.menuSeen = true
 				current.menuGoneTicks = 0
+				current.lastTitle = title
 				val items = container.menu.slots.filter { it.container !is Inventory && it.hasItem() }.map { slot ->
 					BoosterMenuItem(slot.index, plain(slot.item.hoverName.string), slot.item.get(DataComponents.LORE)?.lines().orEmpty().map { plain(it.string) })
 				}
@@ -138,9 +155,6 @@ internal object HideonleafJumpBoostOff {
 				when (val step = menuStep(title, items, current.switchedOff)) {
 					BoosterMenuStep.Wait -> Unit
 					BoosterMenuStep.Done -> {
-						if (current.switchedOff.isEmpty()) {
-							return finish("Jump Boost and Rabbit are already off in /$COMMAND, so the Jump Boost comes from something else")
-						}
 						closeOwnMenu(client)
 						current.phase = Phase.WAIT_EFFECT
 					}
@@ -156,7 +170,12 @@ internal object HideonleafJumpBoostOff {
 					}
 				}
 			}
-			Phase.WAIT_EFFECT -> if (!player.hasEffect(MobEffects.JUMP_BOOST)) finish(null)
+			Phase.WAIT_EFFECT -> when {
+				!player.hasEffect(MobEffects.JUMP_BOOST) -> finish(null)
+				// Both were off already: a Jump Boost switched off just before may still end, else it has another source.
+				current.switchedOff.isEmpty() && ++current.effectTicks > FOREIGN_EFFECT_TICKS ->
+					finish("Jump Boost and Rabbit are already off in /$COMMAND, so the Jump Boost comes from something else")
+			}
 		}
 	}
 
@@ -179,6 +198,7 @@ internal object HideonleafJumpBoostOff {
 		current.phase == Phase.WAIT_EFFECT -> "Jump Boost is still active after switching off ${current.switchedOff.joinToString(" and ")}"
 		!current.menuSeen -> "the Booster Cookie menu did not open"
 		current.switchedOff.isNotEmpty() -> "Hypixel did not switch off ${current.switchedOff.joinToString(" and ")} in time"
+		current.lastTitle == COOKIE_MENU -> "Toggle Potion Effects did not open"
 		else -> "the potion effects menu did not show Jump Boost"
 	}
 
@@ -187,19 +207,31 @@ internal object HideonleafJumpBoostOff {
 		request = null
 		lastState = if (error == null) "done:${current.switchedOff.joinToString("+")}" else "failed:$error"
 		LOGGER.info("Hideonleaf: Jump Boost step {}", lastState)
-		val client = Minecraft.getInstance()
-		if (error != null && current.menuSeen) closeOwnMenu(client)
-		if (error == null) {
-			client.player?.sendSystemMessage(
-				Component.literal("Hideonleaf Macro: switched off ${current.switchedOff.joinToString(" and ")} in /$COMMAND.").withStyle(ChatFormatting.GRAY),
-			)
-		}
+		if (error != null) closeMenuOf(current)
+		reportSwitchedOff(current)
 		current.onDone(error)
 	}
 
-	private fun closeOwnMenu(client: Minecraft) {
-		val title = (client.gui.screen() as? AbstractContainerScreen<*>)?.title?.string?.let(::plain) ?: return
-		if (isOwnMenu(title)) client.player?.closeContainer()
+	/** Closes the step's menu, now or, after /boostercookie went out, when it arrives within [LATE_MENU_TICKS]. */
+	private fun closeMenuOf(current: Request) {
+		if (!current.commandSent) return
+		if (!closeOwnMenu(Minecraft.getInstance())) lateMenuTicks = LATE_MENU_TICKS
+	}
+
+	/** Chat names the toggles the step switched off, also when the start did not happen. */
+	private fun reportSwitchedOff(current: Request) {
+		if (current.switchedOff.isEmpty()) return
+		Minecraft.getInstance().player?.sendSystemMessage(
+			Component.literal("Hideonleaf Macro: switched off ${current.switchedOff.joinToString(" and ")} in /$COMMAND.").withStyle(ChatFormatting.GRAY),
+		)
+	}
+
+	/** Closes the open Booster Cookie or Toggle Potion Effects menu; false when none is open. */
+	private fun closeOwnMenu(client: Minecraft): Boolean {
+		val title = (client.gui.screen() as? AbstractContainerScreen<*>)?.title?.string?.let(::plain) ?: return false
+		if (!isOwnMenu(title)) return false
+		client.player?.closeContainer()
+		return true
 	}
 
 	private fun plain(text: String): String = ChatFormatting.stripFormatting(text).orEmpty().trim()
