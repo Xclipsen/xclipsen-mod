@@ -74,4 +74,24 @@ class SettingsModelTest {
 		assertEquals(0, stored)
 		assertEquals(2, setting.cycle(BridgeConfig(), -1))
 	}
+
+	@Test
+	fun `multi-select toggles keep the order of the options and never change the old list`() {
+		var stored: List<String> = listOf("c")
+		val setting = MultiSelectSetting(
+			"Targets", { listOf("a", "b", "c") }, { it.uppercase() }, { stored }, { _, value -> stored = value },
+			MultiSelectSetting.defaultSummary { it.uppercase() },
+		)
+		val config = BridgeConfig()
+		val before = stored
+		setting.toggle(config, "a")
+		assertEquals(listOf("a", "c"), stored)
+		assertEquals(listOf("c"), before)
+		setting.toggle(config, "c")
+		setting.toggle(config, "b")
+		assertEquals(listOf("a", "b"), stored)
+		assertEquals("A, B", setting.summary(stored))
+		assertEquals("None", setting.summary(emptyList()))
+		assertEquals("A, B +1", setting.summary(listOf("a", "b", "c")))
+	}
 }

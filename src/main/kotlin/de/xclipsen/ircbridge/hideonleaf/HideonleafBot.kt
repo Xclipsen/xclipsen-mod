@@ -1,6 +1,7 @@
 package de.xclipsen.ircbridge.hideonleaf
 
 import de.xclipsen.ircbridge.EtherwarpWaypointAssist
+import de.xclipsen.ircbridge.autominer.AutoMinerBot
 import de.xclipsen.ircbridge.automation.AotvNoInteract
 import de.xclipsen.ircbridge.automation.AutomationDebug
 import de.xclipsen.ircbridge.automation.WarpBlocks
@@ -954,6 +955,7 @@ object HideonleafBot {
 		!HideonleafMacroOptions.moduleEnabled -> "enable the Hideonleaf Macro module first"
 		// Both share the automation inputs and the camera rotation; the assist's end would cut the bot's inputs.
 		EtherwarpWaypointAssist.isActive -> "wait until the etherwarp waypoint assist has finished"
+		AutoMinerBot.isRunning -> "stop the Auto Miner first"
 		else -> when (currentStartMode()) {
 			HideonleafGalateaTravel.StartMode.NOT_SKYBLOCK -> "join SkyBlock first"
 			HideonleafGalateaTravel.StartMode.NOT_GALATEA -> "only works on Galatea"

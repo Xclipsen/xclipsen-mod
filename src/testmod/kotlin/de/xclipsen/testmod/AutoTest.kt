@@ -1,5 +1,7 @@
 package de.xclipsen.testmod
 
+import de.xclipsen.ircbridge.autominer.AutoMinerBot
+import de.xclipsen.ircbridge.autominer.AutoMinerOptions
 import de.xclipsen.ircbridge.IslandType
 import de.xclipsen.ircbridge.LocationTracker
 import de.xclipsen.ircbridge.XclipsenIrcBridgeClient
@@ -256,6 +258,42 @@ object AutoTest {
 	/** `-Dxclipsen.autotest.gourmandAt=<seconds>` starts the Mithril Gourmand that many seconds into the run. */
 	private val GOURMAND_AT_TICKS = System.getProperty("xclipsen.autotest.gourmandAt")?.toIntOrNull()?.takeIf { it >= 0 }?.times(20)
 
+	/**
+	 * `-Dxclipsen.autotest.minerConfig=autoMinerMode=fastest,autoMinerMineshaftHunting=true` sets Auto Miner config fields
+	 * (`autoMiner*` only: booleans, numbers, strings) for this run; nothing is saved.
+	 */
+	private val MINER_CONFIG: List<Pair<String, String>> = System.getProperty("xclipsen.autotest.minerConfig").orEmpty()
+		.split(',').mapNotNull { entry ->
+			val parts = entry.split('=', limit = 2).map(String::trim)
+			if (parts.size == 2 && parts[0].startsWith("autoMiner")) parts[0] to parts[1] else null
+		}
+
+	private fun applyMinerConfig(config: de.xclipsen.ircbridge.BridgeConfig) {
+		for ((name, value) in MINER_CONFIG) {
+			val field = runCatching { config.javaClass.getDeclaredField(name) }.getOrNull()
+			if (field == null) {
+				LOGGER.warn("[AutoTest] unknown Auto Miner field {}", name)
+				continue
+			}
+			field.isAccessible = true
+			val parsed: Any? = when (field.type) {
+				java.lang.Boolean.TYPE -> value.toBooleanStrictOrNull()
+				Integer.TYPE -> value.toIntOrNull()
+				java.lang.Long.TYPE -> value.toLongOrNull()
+				java.lang.Float.TYPE -> value.toFloatOrNull()
+				java.lang.Double.TYPE -> value.toDoubleOrNull()
+				String::class.java -> value
+				else -> null
+			}
+			if (parsed == null) {
+				LOGGER.warn("[AutoTest] cannot set {} to '{}'", name, value)
+				continue
+			}
+			field.set(config, parsed)
+			LOGGER.info("[AutoTest] {} = {} for this run", name, parsed)
+		}
+	}
+
 	/** `-Dxclipsen.autotest.portalAt=<seconds>` sends the mineshaft portal line that many seconds into the run. */
 	private val PORTAL_AT_TICKS = System.getProperty("xclipsen.autotest.portalAt")?.toIntOrNull()?.takeIf { it >= 0 }?.times(20)
 
@@ -293,13 +331,21 @@ object AutoTest {
 		if (miner == MinerMode.SCRIPTED) ScriptedMiner.tick(client)
 		if (runTicks % SCREENSHOT_INTERVAL_TICKS == 0) screenshot(client)
 		if (runTicks % 100 == 0) {
-			LOGGER.info("[AutoTest t={}] miner {} fps={} | {}", runTicks, miner, client.fps, if (miner == MinerMode.SCRIPTED) ScriptedMiner.statusLine() else "")
+			val status = when (miner) {
+				MinerMode.SCRIPTED -> ScriptedMiner.statusLine()
+				MinerMode.MACRO -> AutoMinerBot.statusLine()
+				else -> ""
+			}
+			LOGGER.info("[AutoTest t={}] miner {} fps={} | {}", runTicks, miner, client.fps, status)
 		}
 		if (runTicks >= total) {
 			finished = true
 			LOGGER.info("[AutoTest t={}] time is up; stopping the miner and closing the game", runTicks)
 			when (miner) {
-				MinerMode.MACRO -> player.connection.sendCommand("xclipsen miner stop")
+				MinerMode.MACRO -> {
+					LOGGER.info("[AutoTest] RUN Auto Miner: {}", AutoMinerBot.statusLine())
+					player.connection.sendCommand("xclipsen miner stop")
+				}
 				MinerMode.SCRIPTED -> ScriptedMiner.stop(client)
 				else -> Unit
 			}
@@ -323,6 +369,15 @@ object AutoTest {
 		when (miner) {
 			MinerMode.MACRO -> {
 				if (!macroExists) LOGGER.warn("[AutoTest] /xclipsen miner start does not exist (yet); the command will fail")
+				// A fresh run directory has the module off; enabled for this session only, not saved.
+				XclipsenIrcBridgeClient.instance?.config()?.let { config ->
+					if (!config.autoMinerModuleEnabled) {
+						config.autoMinerModuleEnabled = true
+						LOGGER.info("[AutoTest] enabled the Auto Miner module for this run")
+					}
+					applyMinerConfig(config)
+					AutoMinerOptions.apply(config)
+				}
 				client.player?.connection?.sendCommand("xclipsen miner start")
 			}
 			MinerMode.SCRIPTED -> ScriptedMiner.start(client)

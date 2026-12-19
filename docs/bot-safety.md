@@ -73,6 +73,13 @@ The Hideonleaf bot passes: AOTV required, slot 1 watched and checked as its figh
 full-inventory line as a warning. Every other guard stays off; it checks death, Jump Boost, off-Galatea, server and
 world changes itself (they depend on its hops and the trip to Galatea) and records them.
 
+The Auto Miner (`autominer/AutoMinerBot`) passes: its tool slot watched, the held slot, death, island, server and
+world change, forced rotation (setting, 25°), low health (setting, 35 %), another player within its radius with
+`nearbyPlayerMs = 0` (la: stop at once), staff chat, name mention, its chat words, and the full-inventory line as a
+warning. It expects no damage (the damage guard stays off; mobs hit miners) and makes no moves of its own, so every
+position jump is a teleport. It records entering a Glacite Mineshaft itself; every screen stops it through
+`BotScreenPolicy`.
+
 ## Failsafe alert
 
 `BotFailsafeAlert { sound or null }` plays the bot's alert sound (`BotFailsafeAlert.Sound(id, volume, pitch)` through
