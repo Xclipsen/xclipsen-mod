@@ -1,6 +1,8 @@
 package de.xclipsen.ircbridge
 
 import net.minecraft.core.BlockPos
+import net.minecraft.world.phys.AABB
+import net.minecraft.world.phys.Vec3
 import java.util.Random
 import kotlin.math.abs
 import kotlin.test.Test
@@ -189,6 +191,23 @@ class MiningSearchCoreTest {
 		assertEquals(listOf("a"), run(0.0))
 		assertEquals(listOf("a", "b", "c"), run(1.5))
 		assertEquals(listOf("a", "b", "c", "d"), run(6.0))
+	}
+
+	@Test
+	fun `a line of sight is blocked through or close past another player's inflated hitbox`() {
+		// A player at x 1.7..2.3, z -0.3..0.3, feet at y 64, inflated by the Auto Miner's clearance (0.3).
+		val player = AABB(1.7, 64.0, -0.3, 2.3, 65.8, 0.3).inflate(AutoMinerTargeting.PLAYER_CLEARANCE)
+		fun blocked(from: Vec3, to: Vec3) = MiningSearchCore.segmentBlocked(from, to, listOf(player))
+		val eye = Vec3(0.5, 65.62, 0.0)
+		assertTrue(blocked(eye, Vec3(4.0, 65.0, 0.0)), "straight through the body")
+		assertTrue(blocked(Vec3(0.5, 65.0, 0.5), Vec3(4.0, 65.0, 0.5)), "0.2 beside the hitbox, inside the clearance")
+		assertFalse(blocked(Vec3(0.5, 65.0, 0.7), Vec3(4.0, 65.0, 0.7)), "0.4 beside the hitbox")
+		assertFalse(blocked(eye, Vec3(1.3, 65.0, 0.0)), "the block ends before the player")
+		assertFalse(blocked(eye, Vec3(4.0, 68.0, 0.0)), "over the head")
+		assertFalse(MiningSearchCore.segmentBlocked(eye, Vec3(4.0, 65.0, 0.0), emptyList()))
+		// An eye inside the clearance (a player pressed against this one) blocks every line.
+		val pressed = AABB(0.2, 64.0, -0.3, 0.8, 65.8, 0.3).inflate(AutoMinerTargeting.PLAYER_CLEARANCE)
+		assertTrue(MiningSearchCore.segmentBlocked(eye, Vec3(-3.0, 65.0, 0.0), listOf(pressed)))
 	}
 
 	@Test

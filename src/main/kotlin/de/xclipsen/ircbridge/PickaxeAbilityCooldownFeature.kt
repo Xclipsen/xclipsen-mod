@@ -34,6 +34,20 @@ object PickaxeAbilityCooldownFeature {
 	@Volatile
 	var automationTracking = false
 
+	/** Count of "You used your <Ability> Pickaxe Ability!" lines (client thread): a bot's click counts as used by it. */
+	@Volatile
+	var usedLines = 0
+		private set
+
+	/** Seconds and time of the last "This ability is on cooldown for Ns." (chat or action bar), 0 before the first. */
+	@Volatile
+	var cooldownLineSeconds = 0.0
+		private set
+
+	@Volatile
+	var cooldownLineAtMs = 0L
+		private set
+
 	fun onTick(client: Minecraft) {
 		if (++tickCounter < UPDATE_INTERVAL_TICKS) {
 			return
@@ -80,18 +94,73 @@ object PickaxeAbilityCooldownFeature {
 		return status?.let { applyRecentUse(it, now) }
 	}
 
-	/** "You used your Pickobulus Pickaxe Ability!" (with legacy colour codes) ends the ready state right away. */
+	/** A pickaxe ability line Hypixel sends ([parseLine]). */
+	sealed interface AbilityLine {
+		/** "You used your <Ability> Pickaxe Ability!" */
+		data class Used(val ability: String) : AbilityLine
+
+		/** "<Ability> is now available!": the server's own word that the cooldown is over. */
+		data class Available(val ability: String) : AbilityLine
+
+		/** "This ability is on cooldown for Ns." after a use too early; also in the action bar. */
+		data class OnCooldown(val seconds: Double) : AbilityLine
+	}
+
+	/**
+	 * The ability line in [raw] (legacy colour codes allowed), or null. The used and available lines are whole chat
+	 * lines; the cooldown line may sit among other action-bar text ([overlay]).
+	 */
+	internal fun parseLine(raw: String, overlay: Boolean = false): AbilityLine? {
+		val text = stripFormatting(raw).take(MAX_MESSAGE_LENGTH)
+		COOLDOWN_LINE_PATTERN.find(text)?.let { match ->
+			return match.groupValues[1].toDoubleOrNull()?.let { AbilityLine.OnCooldown(it) }
+		}
+		if (overlay) return null
+		USED_ABILITY_PATTERN.matchEntire(text)?.let { match ->
+			return abilityName(match.groupValues[1])?.let { AbilityLine.Used(it) }
+		}
+		AVAILABLE_PATTERN.matchEntire(text)?.let { match ->
+			return abilityName(match.groupValues[1])?.let { AbilityLine.Available(it) }
+		}
+		return null
+	}
+
+	private fun abilityName(text: String): String? = ABILITY_NAMES.firstOrNull { it.equals(text.trim(), ignoreCase = true) }
+
+	/**
+	 * "You used your Pickobulus Pickaxe Ability!" ends the ready state right away; "Pickobulus is now available!" makes
+	 * it ready at once (the tab list's countdown shows whole seconds and runs up to a second early, so its predicted
+	 * ready is not [AbilityStatus.confirmed]); "This ability is on cooldown for Ns." puts the countdown back to N s.
+	 */
 	fun onIncomingGameMessage(message: Component, overlay: Boolean) {
-		if (overlay) return
-		val match = USED_ABILITY_PATTERN.matchEntire(stripFormatting(message.string).take(MAX_MESSAGE_LENGTH)) ?: return
-		val ability = ABILITY_NAMES.firstOrNull { it.equals(match.groupValues[1], ignoreCase = true) } ?: return
+		val line = parseLine(message.string, overlay) ?: return
 		Minecraft.getInstance().execute {
-			MiningSpreadFeature.onAbilityUsed(ability)
-			if (XclipsenIrcBridgeClient.instance?.config()?.pickaxeAbilityCooldownModuleEnabled != true && !automationTracking) return@execute
-			usedAbilityName = ability
-			usedAbilityUntilMs = System.currentTimeMillis() + USED_ABILITY_GRACE_MS
-			clearAlert()
-			PickobulusHelperFeature.onAbilityUsed(ability)
+			val now = System.currentTimeMillis()
+			when (line) {
+				is AbilityLine.Used -> {
+					MiningSpreadFeature.onAbilityUsed(line.ability)
+					usedLines++
+					if (XclipsenIrcBridgeClient.instance?.config()?.pickaxeAbilityCooldownModuleEnabled != true && !automationTracking) return@execute
+					usedAbilityName = line.ability
+					usedAbilityUntilMs = now + USED_ABILITY_GRACE_MS
+					clearAlert()
+					PickobulusHelperFeature.onAbilityUsed(line.ability)
+				}
+				is AbilityLine.Available -> {
+					val tracked = trackedStatus
+					if (tracked != null && tracked.name.equals(line.ability, ignoreCase = true)) {
+						trackedStatus = TrackedAbilityStatus(tracked.name, "Available", null)
+					}
+				}
+				is AbilityLine.OnCooldown -> {
+					cooldownLineSeconds = line.seconds
+					cooldownLineAtMs = now
+					val tracked = trackedStatus
+					if (tracked != null && tracked.toDisplayStatus(now).ready) {
+						trackedStatus = TrackedAbilityStatus(tracked.name, tracked.serverStateText, now + (line.seconds * 1000.0).toLong())
+					}
+				}
+			}
 		}
 	}
 
@@ -314,6 +383,10 @@ object PickaxeAbilityCooldownFeature {
 		val name: String,
 		val stateText: String,
 		val ready: Boolean,
+		/** Ready by the server's word (the tab list's "Available" or the chat line), not only by the countdown. */
+		val confirmed: Boolean = true,
+		/** When a predicted ready began (the countdown's end), 0 when [confirmed]. */
+		val readySinceMs: Long = 0L,
 	)
 
 	private data class ServerAbilityStatus(
@@ -335,7 +408,7 @@ object PickaxeAbilityCooldownFeature {
 
 			val remainingMs = readyAtMs - now
 			return if (remainingMs <= 0L) {
-				AbilityStatus(name, "Ready", ready = true)
+				AbilityStatus(name, "Ready", ready = true, confirmed = false, readySinceMs = readyAtMs)
 			} else {
 				AbilityStatus(name, formatRemainingMs(remainingMs), ready = false)
 			}
@@ -403,6 +476,8 @@ object PickaxeAbilityCooldownFeature {
 	private const val USED_ABILITY_GRACE_MS = 5_000L
 	private const val MAX_MESSAGE_LENGTH = 256
 	private val USED_ABILITY_PATTERN = Regex("(?i)You used your (.+?) Pickaxe Ability!")
+	private val AVAILABLE_PATTERN = Regex("(?i)(.{3,40}?) is now available!")
+	private val COOLDOWN_LINE_PATTERN = Regex("(?i)This ability is on cooldown for (\\d{1,4}(?:\\.\\d{1,2})?)s\\.?")
 	private val AMPERSAND_PATTERN = Regex("(?i)&[0-9A-FK-OR]")
 	private val FORMATTING_CODE_PATTERN = Regex("(?i)[0-9A-FK-OR]")
 	private val WHITESPACE_PATTERN = Regex("\\s+")

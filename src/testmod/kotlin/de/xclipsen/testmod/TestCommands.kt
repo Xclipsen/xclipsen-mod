@@ -59,7 +59,7 @@ object TestCommands {
 		)
 	}
 
-	/** `/hlt mining kit|status|stats [reset]|gourmand start|end|portal|regen`. */
+	/** `/hlt mining kit|status|stats [reset]|gourmand start|end|portal|regen|commissions start|clear`. */
 	private fun miningTree(): LiteralArgumentBuilder<CommandSourceStack> =
 		Commands.literal("mining")
 			.executes(::miningStatus)
@@ -87,6 +87,11 @@ object TestCommands {
 				Commands.literal("regen").executes {
 					mining(it) { server, _ -> "§aRegenerated ${MiningSimulation.restoreAll(server.overworld())} mined ores." }
 				},
+			)
+			.then(
+				Commands.literal("commissions")
+					.then(Commands.literal("start").executes { mining(it) { _, _ -> SimCommissions.start() } })
+					.then(Commands.literal("clear").executes { mining(it) { server, _ -> SimCommissions.clear(server) } }),
 			)
 
 	private fun mining(context: CommandContext<CommandSourceStack>, action: (net.minecraft.server.MinecraftServer, net.minecraft.server.level.ServerPlayer) -> String): Int {

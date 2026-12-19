@@ -242,22 +242,24 @@ class AutoMinerScoringTest {
 
 	@Test
 	fun `the human-like order prefers neighbours in the vein, a kept direction, and the nearest next vein`() {
-		fun step(dx: Int, dy: Int, dz: Int, inVein: Boolean = true, sx: Int = 0, sy: Int = 0, sz: Int = 0) =
-			AutoMinerScoring.stepTicks(dx, dy, dz, inVein, sx, sy, sz)
+		fun share(dx: Int, dy: Int, dz: Int, inVein: Boolean = true, sx: Int = 0, sy: Int = 0, sz: Int = 0) =
+			AutoMinerScoring.orderShare(dx, dy, dz, inVein, sx, sy, sz)
 		// Face and edge neighbours cost nothing without a direction; farther blocks cost per block.
-		assertEquals(0.0, step(1, 0, 0))
-		assertEquals(0.0, step(1, 1, 0))
-		assertTrue(step(1, 1, 1) > 0.0)
-		assertTrue(step(3, 0, 0) > step(2, 0, 0))
+		assertEquals(0.0, share(1, 0, 0))
+		assertEquals(0.0, share(1, 1, 0))
+		assertTrue(share(1, 1, 1) > 0.0)
+		assertTrue(share(3, 0, 0) > share(2, 0, 0))
 		// Leaving the vein costs the jump on top of the distance; a near next vein beats a far one.
-		assertEquals(AutoMinerScoring.VEIN_JUMP_TICKS, step(1, 0, 0, inVein = false), 1e-9)
-		assertTrue(step(4, 0, 0, inVein = false) > step(4, 0, 0))
-		assertTrue(step(5, 0, 0, inVein = false) > step(2, 0, 0, inVein = false))
+		assertEquals(AutoMinerScoring.VEIN_JUMP_SHARE, share(1, 0, 0, inVein = false), 1e-9)
+		assertTrue(share(4, 0, 0, inVein = false) > share(4, 0, 0))
+		assertTrue(share(5, 0, 0, inVein = false) > share(2, 0, 0, inVein = false))
 		// Keeping the last step's direction is free, a right angle costs half, a reversal the full sweep.
-		assertEquals(0.0, step(1, 0, 0, sx = 1))
-		assertEquals(AutoMinerScoring.SWEEP_TICKS / 2.0, step(0, 0, 1, sx = 1), 1e-9)
-		assertEquals(AutoMinerScoring.SWEEP_TICKS, step(-1, 0, 0, sx = 1), 1e-9)
+		assertEquals(0.0, share(1, 0, 0, sx = 1))
+		assertEquals(AutoMinerScoring.SWEEP_SHARE / 2.0, share(0, 0, 1, sx = 1), 1e-9)
+		assertEquals(AutoMinerScoring.SWEEP_SHARE, share(-1, 0, 0, sx = 1), 1e-9)
 		// Outside the vein the direction does not count.
-		assertEquals(step(-1, 0, 0, inVein = false), step(-1, 0, 0, inVein = false, sx = 1), 1e-9)
+		assertEquals(share(-1, 0, 0, inVein = false), share(-1, 0, 0, inVein = false, sx = 1), 1e-9)
+		// Shares, so they outweigh the default Variation's near-best margin (15 %) also on slow gemstones.
+		assertTrue(share(4, 0, 0) > 0.15)
 	}
 }

@@ -150,13 +150,18 @@ XCLIPSEN_SIM_SCENARIO=mining scripts/sim-autotest.sh 120
 XCLIPSEN_SIM_SCENARIO=mining XCLIPSEN_SIM_LATENCY=0 XCLIPSEN_SIM_SET=inputJitter=0,oreRegenDelay=100 scripts/sim-autotest.sh 60
 XCLIPSEN_SIM_SCENARIO=mining XCLIPSEN_SIM_MINER=macro XCLIPSEN_SIM_GOURMAND_AT=10 XCLIPSEN_SIM_START_AT=-55.5,143,137.5 scripts/sim-autotest.sh 300
 XCLIPSEN_SIM_SCENARIO=mining XCLIPSEN_SIM_MINER_CONFIG=autoMinerMode=fastest,autoMinerMineshaftHunting=true XCLIPSEN_SIM_PORTAL_AT=60 scripts/sim-autotest.sh 90
+XCLIPSEN_SIM_SCENARIO=mining XCLIPSEN_SIM_COMMISSIONS=1 XCLIPSEN_SIM_MINER_CONFIG=autoMinerPreset=commissions scripts/sim-autotest.sh 240
+XCLIPSEN_SIM_SCENARIO=mining XCLIPSEN_SIM_WALK=forward:15,stop:60,left+sneak:20,stop:60,back+jump:15,stop:60 scripts/sim-autotest.sh 240
+python3 -I scripts/miner-target-steps.py build/sim-autotest/<label>/client.log   # step distances of the target order
 ./gradlew runTestmodClient -PskipUpload -PtestmodWorld=dwarven -PtestmodDwarvenRegionDir=$PWD/data/dwarven-region   # manual
 ```
 
 `XCLIPSEN_SIM_MINER` (`auto`, `macro`, `scripted`, `none`), `XCLIPSEN_SIM_SET` (`key=value,...`, see below),
 `XCLIPSEN_SIM_GOURMAND_AT` and `XCLIPSEN_SIM_PORTAL_AT` (seconds into the run), `XCLIPSEN_SIM_MINER_CONFIG` (Auto Miner
-settings for the run, `autoMiner<Field>=value,...`, not saved) and `XCLIPSEN_SIM_START_AT` (default
-`-55.5,143,137.5`, about 166 exposed Mithril in reach) are the mining options; latency, label, terrain and the fresh
+settings for the run, `autoMiner<Field>=value,...`, not saved), `XCLIPSEN_SIM_COMMISSIONS=1` (the fake commissions
+below, before the start), `XCLIPSEN_SIM_WALK` (`<keys>:<ticks>,...` with `forward`, `back`, `left`, `right`, `jump`,
+`sneak`, `sprint` joined by `+`, or `stop`; repeated over the run, relative to the camera the miner turns) and
+`XCLIPSEN_SIM_START_AT` (default `-55.5,143,137.5`, about 166 exposed Mithril in reach) are the mining options; latency, label, terrain and the fresh
 world work as for the Hideonleaf runs (`docs/hideonleaf-planner.md`). The world template is
 `build/sim-autotest/world-template-dwarven`. `report.txt` (`scripts/sim-mining-report.py`) shows blocks per family,
 blocks/min, Mithril Powder (1/2/5 per gray/prismarine/light-blue Mithril, Titanium apart), Tasty Mithril, how the ticks
@@ -186,6 +191,10 @@ shortens the next block, which the report lists as `carried`.
   leaving in 1 minute!" one minute before the end, "MITHRIL GOURMAND ENDED!"); while it runs, each Mithril block drops
   Tasty Mithril (`MITHRIL_GOURMAND`) with `tastyMithrilChance`. `/hlt mining portal` (or `portalChance` per tunnel ore)
   sends "WOW! You found a Glacite Mineshaft portal!".
+- `/hlt mining commissions start|clear` (`SimCommissions`) shows a "Commissions:" tab widget as Hypixel does (Royal
+  Mines Titanium 6/10, which never counts as the sim has no Royal Mines zone; Titanium Everywhere 0/4; Mithril Miner
+  16/40; Goblin Slayer), advances it with every broken ore of the family (spread included) and sends "<NAME>
+  Commission Complete!" when one is done; amounts are small so a run gets through them.
 - `/hlt mining` (status), `kit`, `stats [reset]` and `regen`; every value is a sim setting in the `mining` category
   (`/hlt settings mining`, `/hlt set <key> <value>`).
 

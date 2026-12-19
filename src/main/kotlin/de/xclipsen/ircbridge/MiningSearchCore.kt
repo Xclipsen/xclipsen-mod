@@ -1,6 +1,8 @@
 package de.xclipsen.ircbridge
 
 import net.minecraft.core.BlockPos
+import net.minecraft.world.phys.AABB
+import net.minecraft.world.phys.Vec3
 import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
@@ -138,6 +140,17 @@ internal object MiningSearchCore {
 			}
 		}
 		return found
+	}
+
+	/**
+	 * Whether the segment from [start] to [end] crosses one of [boxes] (or starts inside one): a line of sight that
+	 * passes through another player's inflated hitbox.
+	 */
+	fun segmentBlocked(start: Vec3, end: Vec3, boxes: List<AABB>): Boolean {
+		for (box in boxes) {
+			if (box.contains(start) || box.clip(start, end).isPresent) return true
+		}
+		return false
 	}
 
 	/** The six face offsets of a block. */

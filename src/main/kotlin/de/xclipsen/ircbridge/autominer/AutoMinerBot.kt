@@ -149,6 +149,8 @@ object AutoMinerBot {
 	/** Targets let go because the walk took them out of reach or sight, and new aim points on the same block. */
 	private var leftBehind = 0
 	private var reaims = 0
+	/** Targets and throws given up because another player stood in the line. */
+	private var playerBlocks = 0
 
 	// ── Human-like order ─────────────────────────────────────────────
 
@@ -174,7 +176,13 @@ object AutoMinerBot {
 	private var abilityPhase = AbilityPhase.AIM
 	private var abilityName = ""
 	private var abilityClickTick = -1L
+	private var abilityClickMs = 0L
 	private var abilityRetryMs = 0L
+	/** The use lines seen before the click ([PickaxeAbilityCooldownFeature.usedLines]): one more means it was used. */
+	private var usedLinesAtClick = 0
+	/** Clicks again after "on cooldown for Ns." in this cooldown, and whether one is due once [abilityRetryMs] passed. */
+	private var reclicks = 0
+	private var reclickPending = false
 	private var abilityAim: Vec3? = null
 	/** Pickobulus: the point on [abilityCenter] the throw hits; the aim follows it while the eye moves. */
 	private var abilityHit: Vec3? = null
@@ -467,6 +475,9 @@ object AutoMinerBot {
 		waitingSinceMs = 0L
 		abilityRetryMs = 0L
 		abilityClickTick = -1L
+		abilityClickMs = 0L
+		reclicks = 0
+		reclickPending = false
 		abilityAim = null
 		abilityHit = null
 		abilityCenter = null
@@ -478,6 +489,7 @@ object AutoMinerBot {
 		walkedBlocks = 0.0
 		leftBehind = 0
 		reaims = 0
+		playerBlocks = 0
 		trailLast = null
 		trailFamily = null
 		trailBefore = null
@@ -575,6 +587,11 @@ object AutoMinerBot {
 					if (isMoving(tick)) leftBehind++
 					dropTarget(if (isMoving(tick)) "out of reach after your move" else "no longer minable")
 				}
+				// Another player stepped between the eye and the block: never dig towards them, pick another block.
+				AutoMinerTargeting.playerInLine(client, player.eyePosition, current.aim) -> {
+					playerBlocks++
+					dropTarget("a player is in the line")
+				}
 				// Keeps digging while the player moves: the camera follows the block from the moving eye.
 				else -> followTarget(client, player, current)
 			}
@@ -655,7 +672,8 @@ object AutoMinerBot {
 		aimEye = player.eyePosition
 		AutoMinerDebug.log {
 			"TARGET ${pick.pos.toShortString()} ${pick.family} ticks=${pick.ticks} score=${AutomationDebug.d2(pick.score)} " +
-				"vis=${AutomationDebug.d2(pick.visibility)} restart=$restart"
+				"vis=${AutomationDebug.d2(pick.visibility)} restart=$restart aim=${AutomationDebug.xyz(pick.aim.x, pick.aim.y, pick.aim.z)} " +
+				"eye=${AutomationDebug.xyz(player.eyePosition.x, player.eyePosition.y, player.eyePosition.z)}"
 		}
 	}
 
@@ -976,23 +994,22 @@ object AutoMinerBot {
 	}
 
 	/**
-	 * The held attack key reads down only with the crosshair on the target, or on the block that just broke (vanilla
-	 * keeps "digging" it without a packet, which carries the ticks over to the next block).
+	 * la (2026-12-19): the attack key stays down the whole time the bot mines, like a held left click, also between two
+	 * blocks and while the camera turns over other blocks (vanilla then digs whatever the crosshair passes). It goes up
+	 * only over an entity, so neither the hold nor a click ever lands on a player or NPC; screens, the ability use, the
+	 * restart's release tick, waiting and the stop release it themselves.
 	 */
-	private fun attackGuard(hit: HitResult?): String? {
-		if (hit !is BlockHitResult || hit.type != HitResult.Type.BLOCK) return "crosshair not on a block"
-		val pos = hit.blockPos
-		if (pos == target?.pos || pos == carryPos) return null
-		return "crosshair on ${pos.toShortString()}, not the target"
-	}
+	private fun attackGuard(hit: HitResult?): String? = if (hit is EntityHitResult) "an entity is under the crosshair" else null
 
 	// ── Pickaxe ability ──────────────────────────────────────────────
 
 	/** Starts the ability use when it is ready; true when the tick belongs to it. */
 	private fun tryAbility(client: Minecraft, player: LocalPlayer): Boolean {
-		if (plan?.useAbility != true || System.currentTimeMillis() < abilityRetryMs) return false
+		val now = System.currentTimeMillis()
+		if (plan?.useAbility != true || now < abilityRetryMs) return false
 		val status = PickaxeAbilityCooldownFeature.currentStatus() ?: return false
-		if (!status.ready) return false
+		// The countdown's ready runs up to a second early: wait for the server's word or a margin (or a scheduled re-click).
+		if (!AutoMinerAbilityTiming.mayUse(status.ready, status.confirmed, status.readySinceMs, now, reclickPending)) return false
 		abilityAim = null
 		abilityHit = null
 		abilityCenter = null
@@ -1033,9 +1050,19 @@ object AutoMinerBot {
 					val aimed = HumanRotation.isSettledPrecise(player) ||
 						(isMoving(HotbarSwapGuard.currentTick()) && center != null && AutoMinerTargeting.throwHits(client, center))
 					if (!aimed) return
+					val hitPoint = abilityHit
+					if (hitPoint != null && AutoMinerTargeting.playerInLine(client, PickobulusHelperFeature.throwStart(player), hitPoint)) {
+						playerBlocks++
+						endAbility(player, "a player is in the throw line", failed = true)
+						abilityRetryMs = System.currentTimeMillis() + PICKOBULUS_RECHECK_MS
+						return
+					}
 				}
 				if (AutomationInput.clickUse(client, ::abilityGuard)) {
 					abilityClickTick = HotbarSwapGuard.currentTick()
+					abilityClickMs = System.currentTimeMillis()
+					usedLinesAtClick = PickaxeAbilityCooldownFeature.usedLines
+					reclickPending = false
 					abilityPhase = AbilityPhase.CLICKED
 				}
 			}
@@ -1044,12 +1071,34 @@ object AutoMinerBot {
 				if (AutomationInput.lastDroppedUseClickTick == abilityClickTick) {
 					return endAbility(player, "the click was dropped (crosshair on an entity)", failed = true)
 				}
-				val status = PickaxeAbilityCooldownFeature.currentStatus()
-				if (status == null || !status.ready) {
-					abilityUses++
-					return endAbility(player, "used", failed = false)
+				// Only Hypixel's use line counts as used; "on cooldown for Ns." (an early click) schedules a click right after.
+				val cooldown = PickaxeAbilityCooldownFeature.cooldownLineSeconds
+					.takeIf { PickaxeAbilityCooldownFeature.cooldownLineAtMs >= abilityClickMs }
+				val used = PickaxeAbilityCooldownFeature.usedLines != usedLinesAtClick
+				when (AutoMinerAbilityTiming.outcome(used, cooldown, tick - abilityClickTick, ABILITY_RESULT_TIMEOUT_TICKS)) {
+					AutoMinerAbilityTiming.Outcome.USED -> {
+						abilityUses++
+						reclicks = 0
+						endAbility(player, "used", failed = false)
+					}
+					AutoMinerAbilityTiming.Outcome.ON_COOLDOWN -> {
+						val seconds = cooldown ?: 0.0
+						if (reclicks < AutoMinerAbilityTiming.MAX_RECLICKS) {
+							reclicks++
+							endAbility(player, "on cooldown for ${seconds}s, again then (${reclicks}/${AutoMinerAbilityTiming.MAX_RECLICKS})", failed = false)
+							abilityRetryMs = System.currentTimeMillis() + AutoMinerAbilityTiming.reclickDelayMs(seconds)
+							reclickPending = true
+						} else {
+							reclicks = 0
+							endAbility(player, "still on cooldown for ${seconds}s after ${AutoMinerAbilityTiming.MAX_RECLICKS} clicks", failed = true)
+						}
+					}
+					AutoMinerAbilityTiming.Outcome.FAILED -> {
+						reclicks = 0
+						endAbility(player, "no use line after the click", failed = true)
+					}
+					AutoMinerAbilityTiming.Outcome.WAIT -> Unit
 				}
-				if (tick - abilityClickTick > ABILITY_RESULT_TIMEOUT_TICKS) endAbility(player, "still ready after the click", failed = true)
 			}
 		}
 	}
@@ -1166,7 +1215,7 @@ object AutoMinerBot {
 			"dig=$dig next=${next?.pos?.toShortString() ?: "none"} carry=${carryPos?.toShortString() ?: "none"} blocks=$blocksMined " +
 			String.format(Locale.ROOT, "(%.1f/min, last %dt)", blocksPerMinute(), lastBreakTicks) +
 			" taken=$takenByOthers stuck=$stuckTargets missedAims=$missedAims restarts=$restarts excluded=${excluded.size} " +
-			String.format(Locale.ROOT, "walked=%.1f moving=%s leftBehind=%d reaims=%d ", walkedBlocks, isMoving(HotbarSwapGuard.currentTick()), leftBehind, reaims) +
+			String.format(Locale.ROOT, "walked=%.1f moving=%s leftBehind=%d reaims=%d playerBlocks=%d ", walkedBlocks, isMoving(HotbarSwapGuard.currentTick()), leftBehind, reaims, playerBlocks) +
 			"ability=${if ((plan ?: resolvePlan()).useAbility) "on" else "off"} uses=$abilityUses gourmand=$gourmandActive tasty=${tasty.count} " +
 			"debug=${AutoMinerDebug.statusText()} lastStop='${lastStopReason.ifEmpty { "none" }}' | targeting: ${AutoMinerTargeting.statusLine()}"
 	}

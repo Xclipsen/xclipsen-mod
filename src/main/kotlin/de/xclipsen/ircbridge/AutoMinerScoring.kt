@@ -79,23 +79,25 @@ internal object AutoMinerScoring {
 	fun botTurnTicks(radians: Double): Double = BOT_TURN_TICKS_PER_RADIAN * radians.coerceAtLeast(0.0)
 
 	/**
-	 * Extra ticks the Auto Miner's human-like order puts on the next block at offset ([dx], [dy], [dz]) from the last one,
-	 * so it works along a vein like a player instead of hopping between the best-valued blocks: each block of distance
-	 * beyond a face or edge neighbour costs [STEP_TICKS_PER_BLOCK]; leaving the vein (no face/edge path of the same ore
-	 * or already mined blocks, [inVein]) costs [VEIN_JUMP_TICKS], so the vein is finished before the nearest next one;
-	 * within the vein, turning away from the last step ([sweepX], [sweepY], [sweepZ], zero when unknown) costs up to
-	 * [SWEEP_TICKS] for a reversal, so it keeps a direction (row by row) instead of zig-zagging.
+	 * The share of a block's own break time the Auto Miner's human-like order adds to the next block at offset ([dx],
+	 * [dy], [dz]) from the last one, so it works along a vein like a player instead of hopping between near-equal blocks.
+	 * A share, not fixed ticks: on a slow gemstone a few ticks would vanish in the Variation's near-best margin and the
+	 * order would look random again. Each block of distance beyond a face or edge neighbour adds
+	 * [STEP_SHARE_PER_BLOCK]; leaving the vein (no face/edge path of the same ore or already mined blocks, [inVein]) adds
+	 * [VEIN_JUMP_SHARE], so the vein is finished before the nearest next one; within the vein, turning away from the last
+	 * step ([sweepX], [sweepY], [sweepZ], zero when unknown) adds up to [SWEEP_SHARE] for a reversal, so it keeps a
+	 * direction (row by row) instead of zig-zagging.
 	 */
-	fun stepTicks(dx: Int, dy: Int, dz: Int, inVein: Boolean, sweepX: Int, sweepY: Int, sweepZ: Int): Double {
+	fun orderShare(dx: Int, dy: Int, dz: Int, inVein: Boolean, sweepX: Int, sweepY: Int, sweepZ: Int): Double {
 		val distance = sqrt((dx * dx + dy * dy + dz * dz).toDouble())
-		var ticks = STEP_TICKS_PER_BLOCK * (distance - NEIGHBOUR_DISTANCE).coerceAtLeast(0.0)
-		if (!inVein) return ticks + VEIN_JUMP_TICKS
+		var share = STEP_SHARE_PER_BLOCK * (distance - NEIGHBOUR_DISTANCE).coerceAtLeast(0.0)
+		if (!inVein) return share + VEIN_JUMP_SHARE
 		val sweep = sqrt((sweepX * sweepX + sweepY * sweepY + sweepZ * sweepZ).toDouble())
 		if (sweep > 0.0 && distance > 0.0) {
 			val cos = (dx * sweepX + dy * sweepY + dz * sweepZ) / (distance * sweep)
-			ticks += SWEEP_TICKS * (1.0 - cos) / 2.0
+			share += SWEEP_SHARE * (1.0 - cos) / 2.0
 		}
-		return ticks
+		return share
 	}
 
 	/** How far below the best score a varied pick may still reach, for the search's pruning. */
@@ -134,14 +136,18 @@ internal object AutoMinerScoring {
 
 	/** The Auto Miner's turn time per radian ([botTurnTicks]). */
 	const val BOT_TURN_TICKS_PER_RADIAN = 1.9
-	/** The human-like order's cost per block of distance beyond a face or edge neighbour ([stepTicks]). */
-	const val STEP_TICKS_PER_BLOCK = 1.5
+	/**
+	 * The human-like order's share per block of distance beyond a face or edge neighbour ([orderShare]). The default
+	 * Variation (30 %) draws among blocks up to 15 % worse, weighted down by e per 4.8 %: a block three steps away
+	 * (+16 %) or a reversal (+10 %) is then rarely taken over a neighbour that keeps the direction.
+	 */
+	const val STEP_SHARE_PER_BLOCK = 0.1
 	/** Distance of an edge neighbour: steps up to it cost nothing. */
 	private const val NEIGHBOUR_DISTANCE = 1.415
-	/** Leaving the vein for another one ([stepTicks]). */
-	const val VEIN_JUMP_TICKS = 4.0
-	/** Reversing the last step within a vein ([stepTicks]); a right angle costs half. */
-	const val SWEEP_TICKS = 2.0
+	/** Leaving the vein for another one ([orderShare]). */
+	const val VEIN_JUMP_SHARE = 0.25
+	/** Reversing the last step within a vein ([orderShare]); a right angle costs half. */
+	const val SWEEP_SHARE = 0.1
 
 	/** The family the Auto Miner gives a targeted Hard Stone block (it breaks alone and never rolls a portal). */
 	const val HARD_STONE = "hard_stone"

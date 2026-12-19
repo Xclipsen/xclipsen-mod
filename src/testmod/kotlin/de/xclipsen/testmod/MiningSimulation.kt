@@ -103,6 +103,7 @@ object MiningSimulation {
 		regen.drainAll()
 		titaniumOrigins.clear()
 		gourmand.reset()
+		SimCommissions.reset()
 		lastLocation = null
 		lastTabSpeed = -1
 		MiningBridge.active = false
@@ -164,6 +165,7 @@ object MiningSimulation {
 			if (now % LOCATION_INTERVAL == 0) publishLocation(player)
 			if (now % TAB_INTERVAL == 0) sendTabLines(server, player)
 		}
+		SimCommissions.tick(server, now, TAB_INTERVAL)
 	}
 
 	// ── Dig actions (from the mixin, server thread) ─────────────────────
@@ -255,6 +257,7 @@ object MiningSimulation {
 		regen.schedule(key, now + delay, PendingOre(back, now, titanium))
 		diggers.values.forEach { it.dig.onBroken(key) }
 		stats.onBreak(family, MiningOreRules.mithrilTier(state.block), bySpread)
+		SimCommissions.onBreak(server, family, pos)
 		if (family == MiningOreRules.MITHRIL && gourmand.active && random.nextDouble() < SimSettings.TASTY_MITHRIL_CHANCE.value) {
 			giveTastyMithril(player)
 		}
@@ -401,6 +404,7 @@ object MiningSimulation {
 	fun removeTabLines(server: MinecraftServer) {
 		server.playerList.broadcastAll(ClientboundPlayerInfoRemovePacket(listOf(TAB_SPEED_ID)))
 		lastTabSpeed = -1
+		SimCommissions.removeTabLines(server)
 	}
 
 	private fun applyFatigue(player: ServerPlayer) {

@@ -211,6 +211,8 @@ object AutoMinerTargeting {
 		for ((center, fixedValue) in centers.take(PICKOBULUS_CHECKED_CENTERS)) {
 			if (best != null && !best.learned && fixedValue <= best.value) break
 			val hit = throwHit(scene, start, center, view) { rays++ < MAX_PICKOBULUS_RAYS } ?: continue
+			// Never throw through or close past another player.
+			if (MiningSearchCore.segmentBlocked(start, hit, scene.obstacles)) continue
 			val predicted = LinkedHashSet<BlockPos>()
 			PickobulusHelperFeature.calculate(stateAt, center, predicted)
 			val chances = HashMap<BlockPos, Double>()
@@ -256,8 +258,35 @@ object AutoMinerTargeting {
 	/** A fresh aim point on [pos] from the player's eye now ([BlockSight.aimPoint]), or null when no ray reaches it. */
 	fun aimPoint(client: Minecraft, pos: BlockPos): Vec3? = sight(client)?.aimPoint(pos, DEFAULT_RANDOM)
 
-	/** Whether a ray from the player's eye now ends in [pos] at [point] (one ray). */
+	/** Whether a ray from the player's eye now ends in [pos] at [point] (one ray), clear of other players. */
 	fun canHit(client: Minecraft, pos: BlockPos, point: Vec3): Boolean = sight(client)?.reaches(pos, point) == true
+
+	/**
+	 * Whether the line from [from] to [to] passes through or close past ([PLAYER_CLEARANCE]) another player's hitbox
+	 * right now: a player who stepped into the line to the block being mined, or into a Pickobulus throw.
+	 */
+	fun playerInLine(client: Minecraft, from: Vec3, to: Vec3): Boolean {
+		val obstacles = playerObstacles(client, from, from.distanceTo(to))
+		return obstacles.isNotEmpty() && MiningSearchCore.segmentBlocked(from, to, obstacles)
+	}
+
+	/**
+	 * Hitboxes of the other players (not the local one, no spectators) within [reach] of [eye] plus a margin, inflated
+	 * by [PLAYER_CLEARANCE]: the obstacles no line of sight or throw may cross. One pass over the world's players.
+	 */
+	private fun playerObstacles(client: Minecraft, eye: Vec3, reach: Double): List<AABB> {
+		val level = client.level ?: return emptyList()
+		val self = client.player
+		val limit = reach + PLAYER_SEARCH_MARGIN
+		var boxes: ArrayList<AABB>? = null
+		for (other in level.players()) {
+			if (other === self || other.isSpectator) continue
+			val box = other.boundingBox
+			if (box.distanceToSqr(eye) > limit * limit) continue
+			(boxes ?: ArrayList<AABB>(2).also { boxes = it }) += box.inflate(PLAYER_CLEARANCE)
+		}
+		return boxes ?: emptyList()
+	}
 
 	/** Whether a Pickobulus thrown along the camera's look now would hit [center] (one ray from the throw start). */
 	fun throwHits(client: Minecraft, center: BlockPos): Boolean {
@@ -275,7 +304,8 @@ object AutoMinerTargeting {
 	private fun sight(client: Minecraft): BlockSight? {
 		val level = client.level ?: return null
 		val player = client.player ?: return null
-		return BlockSight(level, player, player.eyePosition, player.blockInteractionRange())
+		val reach = player.blockInteractionRange()
+		return BlockSight(level, player, player.eyePosition, reach, playerObstacles(client, player.eyePosition, reach))
 	}
 
 	/** The human-like order of a pick: the vein of [trail]'s last block in [view] and the extra ticks of each candidate. */
@@ -294,7 +324,8 @@ object AutoMinerTargeting {
 		val sweepZ = if (before != null) last.z - before.z else 0
 		return Order(vein) { candidate ->
 			val pos = candidate.pos
-			AutoMinerScoring.stepTicks(pos.x - last.x, pos.y - last.y, pos.z - last.z, pos in vein, sweepX, sweepY, sweepZ)
+			val share = AutoMinerScoring.orderShare(pos.x - last.x, pos.y - last.y, pos.z - last.z, pos in vein, sweepX, sweepY, sweepZ)
+			share * (candidate.ticks + ORDER_BASE_TICKS)
 		}
 	}
 
@@ -311,6 +342,7 @@ object AutoMinerTargeting {
 			familyOf = { state -> HypixelOres.family(state) ?: if (state.block in blocks) customFamily(state) else null },
 			isTargetFamily = { state, family -> family in families || state.block in blocks },
 			turnTicks = { AutoMinerScoring.botTurnTicks(it) / lookSpeed },
+			obstacles = playerObstacles(client, player.eyePosition, maxOf(player.blockInteractionRange(), PickobulusHelperFeature.THROW_REACH)),
 		)
 	}
 
@@ -384,6 +416,12 @@ object AutoMinerTargeting {
 
 	private val DEFAULT_RANDOM = Random()
 	private val NO_ORDER: (MiningScene.Candidate) -> Double = { 0.0 }
+	/** The order's share applies to the break plus this fixed part (instant blocks still keep their order). */
+	private const val ORDER_BASE_TICKS = 3.0
+	/** Other players count as obstacles this far around their hitbox (rays to a block never pass closer). */
+	const val PLAYER_CLEARANCE = 0.3
+	/** Players this far beyond the reach can still stand in a line of sight (their hitbox reaches in). */
+	private const val PLAYER_SEARCH_MARGIN = 1.0
 	/** The vein of the last block is followed this far at most (the snapshot bounds it anyway). */
 	private const val MAX_VEIN_BLOCKS = 512
 	/** Family prefix of a block targeted by its ID that is no ore here. */

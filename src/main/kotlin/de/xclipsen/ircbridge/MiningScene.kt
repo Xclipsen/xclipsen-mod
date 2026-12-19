@@ -41,6 +41,8 @@ internal class MiningScene(
 	private val visibilityBudget: Int = MAX_VISIBILITY_CHECKS,
 	/** Ticks a turn of the given radians costs; by default the fit below (a player's turns, the first ~30° free). */
 	private val turnTicks: (Double) -> Double = { playerTurnTicks(it) },
+	/** Boxes no line of sight may cross (the Auto Miner: other players, inflated); none for the advisor. */
+	val obstacles: List<AABB> = emptyList(),
 ) {
 	/** A block in reach that can be mined, with what breaking it yields in the plain world. */
 	class Candidate(
@@ -70,7 +72,7 @@ internal class MiningScene(
 	val reach: Double = player.blockInteractionRange()
 	private val playerY = player.y
 
-	private val sight = BlockSight(level, player, eye, reach)
+	private val sight = BlockSight(level, player, eye, reach, obstacles)
 
 	init {
 		snapshot.fill(origin, level::getBlockState)
@@ -283,7 +285,14 @@ internal class MiningScene(
  * Rays from an [eye] to the faces of one block: how much of it can be hit and a point to aim at. Shared by [MiningScene]
  * and the Auto Miner's re-aim while the player moves, which needs no snapshot. Reads the world only.
  */
-internal class BlockSight(private val level: Level, private val player: Player, val eye: Vec3, private val reach: Double) {
+internal class BlockSight(
+	private val level: Level,
+	private val player: Player,
+	val eye: Vec3,
+	private val reach: Double,
+	/** Boxes a ray must not cross ([MiningSearchCore.segmentBlocked]): the Auto Miner's other players. */
+	private val obstacles: List<AABB> = emptyList(),
+) {
 	/** Share of the block that can be hit: open faces turned towards the eye, five rays each, weighted by facing. */
 	fun visibleArea(pos: BlockPos): Double {
 		val center = Vec3.atCenterOf(pos)
@@ -341,9 +350,10 @@ internal class BlockSight(private val level: Level, private val player: Player, 
 		return if (reaches(pos, jittered)) jittered else facePoint(center, fx, fy, fz, u, v)
 	}
 
-	/** Whether a ray from the eye to [point] (in reach) ends in [pos]. */
+	/** Whether a ray from the eye to [point] (in reach) ends in [pos] without crossing an obstacle. */
 	fun reaches(pos: BlockPos, point: Vec3): Boolean {
 		if (point.distanceToSqr(eye) > reach * reach) return false
+		if (MiningSearchCore.segmentBlocked(eye, point, obstacles)) return false
 		val hit = level.clip(ClipContext(eye, point, ClipContext.Block.OUTLINE, ClipContext.Fluid.NONE, player))
 		return hit.type == HitResult.Type.BLOCK && hit.blockPos == pos
 	}
