@@ -101,13 +101,15 @@ internal object MiningSettings {
 				{ config, value -> config.mineshaftAutoWarpCorpseRule = value.trim() },
 				placeholder = "lapis 2; vanguard 1",
 				validate = MineshaftAutoWarpFeature::validateCorpseRule,
+				description = "Warps when the shaft has these corpses: lapis, umber, tungsten, vanguard or total with a count. " +
+					"Commas join requirements, ; separates alternatives.",
 			)
 			number(
-				"Warp Delay (ms)", MIN_WARP_DELAY_MS, Long.MAX_VALUE,
+				"Warp Delay (ms)", MIN_WARP_DELAY_MS, MAX_WARP_DELAY_MS,
 				{ it.mineshaftAutoWarpDelayMs }, { config, value -> config.mineshaftAutoWarpDelayMs = value },
 				placeholder = "3500",
 				invalidMessage = "Mineshaft AutoWarp delay must be a number.",
-				rangeMessage = "Mineshaft AutoWarp delay must be at least 500 ms.",
+				rangeMessage = "Mineshaft AutoWarp delay must be between 500 and 30000 ms.",
 				parse = ::parseTrimmedLong,
 			)
 			number(
@@ -130,6 +132,7 @@ internal object MiningSettings {
 	private fun parseTrimmedLong(raw: String): Long? = raw.trim().toLongOrNull()
 
 	private const val MIN_WARP_DELAY_MS = 500L
+	private const val MAX_WARP_DELAY_MS = 30_000L
 	private const val MIN_WARP_WINDOW_MS = 5_000L
 	private const val MAX_WARP_WINDOW_MS = 60_000L
 }
