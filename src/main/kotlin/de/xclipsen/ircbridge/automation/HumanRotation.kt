@@ -1,5 +1,6 @@
 package de.xclipsen.ircbridge.automation
 
+import net.minecraft.client.Minecraft
 import net.minecraft.client.player.LocalPlayer
 import net.minecraft.util.Mth
 import kotlin.math.PI
@@ -370,8 +371,38 @@ internal object HumanRotation {
 		return distanceToTarget() < LOOSE_SETTLED_ANGLE && speed < LOOSE_SETTLED_SPEED * speedFactor
 	}
 
-	/** Gate for teleport clicks: a precise aim whose settle is over and whose camera sits exactly on the target. */
-	fun isSettledPrecise(player: LocalPlayer): Boolean = slack == 0.0f && isSettled(player)
+	/** The last sent rotation ([onRotationSent]); NaN, equal to no camera, until the first one. */
+	@Volatile
+	private var sentYaw = Float.NaN
+	@Volatile
+	private var sentPitch = Float.NaN
+
+	/**
+	 * Gate for teleport clicks: a precise aim whose settle is over, whose camera sits exactly on the target and whose
+	 * rotation the server already has ([rotationSent]).
+	 */
+	fun isSettledPrecise(player: LocalPlayer): Boolean = slack == 0.0f && isSettled(player) && rotationSent(player)
+
+	/**
+	 * The last packet with a rotation carried the current camera. A click on a block (an AOTV click looking at the ground)
+	 * carries no rotation, so the server aims it with the last one it got. Below 20 fps [onTick] steps the camera after
+	 * this tick's movement packet, and the click then waits a tick for the next one (sim at 4 fps: an exit aim turned from
+	 * pitch 50 to 34 the tick before its click, and the server cast the teleport at 50). Tracked on the send path
+	 * ([onRotationSent]) rather than through [LocalPlayer]'s last sent rotation, which a teleport confirmation or a
+	 * passenger's rotation leaves unchanged. Without a loaded client or with another camera entity no movement packet goes
+	 * out, so there is nothing to wait for.
+	 */
+	fun rotationSent(player: LocalPlayer): Boolean {
+		if (!player.connection.hasClientLoaded() || Minecraft.getInstance().cameraEntity !== player) return true
+		// Numeric equality, as vanilla decides whether to resend (-0.0 equals 0.0).
+		return sentYaw == player.yRot && sentPitch == player.xRot
+	}
+
+	/** Records the rotation of a sent movement or teleport confirmation packet; called from the network send path. */
+	fun onRotationSent(yaw: Float, pitch: Float) {
+		sentYaw = yaw
+		sentPitch = pitch
+	}
 
 	/** A precise aim is active (its move may still be running). */
 	val isPrecise: Boolean
