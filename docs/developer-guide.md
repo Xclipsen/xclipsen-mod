@@ -143,7 +143,7 @@ Wire it in `XclipsenIrcBridgeClient.kt`. There is no plugin registry; you add a 
 | Every tick | `handleEndTick(client)` | `PickaxeAbilityCooldownFeature.onTick(client)` |
 | Input guards before the tick | `ClientTickEvents.START_CLIENT_TICK` | `ProfilesFeature.onStartClientTick()` |
 | Chat / action bar | `ClientReceiveMessageEvents.GAME.register { … }` | `PickaxeAbilityCooldownFeature.onIncomingGameMessage(message, overlay)` |
-| World rendering | `LevelRenderEvents.COLLECT_SUBMITS.register { … }` | `{ context -> CorpseEspFeature.render(context) }` |
+| World rendering | `LevelRenderEvents.COLLECT_SUBMITS.register { … }` | `{ context -> DuplicoEspFeature.render(context) }` |
 | Config saved / reloaded / account switched | `applyConfigToFeatures()` | `PestTimerFeature.onConfigChanged(config)` |
 | World change, disconnect, account switch | `resetPlayerRuntimeState(playDisconnect)` | `PickaxeAbilityCooldownFeature.onWorldChange()` |
 | Client stop (executors!) | `ClientLifecycleEvents.CLIENT_STOPPING` | `DungeonAutoKickFeature.shutdown()` |
@@ -474,7 +474,7 @@ screenshot provider for every new screen (§8) and look at the PNGs before openi
 |---|---|
 | Tick throttling: `if (++tickCounter < UPDATE_INTERVAL_TICKS) return` | `PickaxeAbilityCooldownFeature` (5 ticks), `LocationTracker` (20) |
 | Budgeted world scans: N chunks per tick instead of the whole world | `CustomEspFeature` (`BLOCK_SCAN_BUDGET_CHUNKS`) |
-| Render reads caches only: detections and island flags are computed on tick | `CorpseEspFeature`, `PickaxeAbilityCooldownFeature` |
+| Render reads caches only: detections and island flags are computed on tick | `CorpseEspFeature` (via `FrozenCorpseDetector`), `PickaxeAbilityCooldownFeature` |
 | One entity list per tick, shared by features | `handleEndTick` → `DuplicoEspFeature.onTick(client, safariEntities)` |
 | HUD text layout rebuilt only on change | `PickaxeAbilityCooldownHudElement.updateLayout` |
 | Interpolated positions | `XclipsenWorldRenderUtils.interpolatedPosition(entity, partialTick)` |

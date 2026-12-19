@@ -1,607 +1,186 @@
 package de.xclipsen.ircbridge
 
 import de.xclipsen.ircbridge.FrozenCorpseDetector.FrozenCorpseType
-import net.minecraft.ChatFormatting
 import net.minecraft.client.Minecraft
-import net.minecraft.world.entity.decoration.ArmorStand
-import net.minecraft.network.chat.Component
 import net.minecraft.core.BlockPos
-import java.util.EnumMap
-import java.util.Locale
+import net.minecraft.network.chat.Component
 
+/**
+ * Warps the party into a Glacite Mineshaft whose corpses match the configured rule: lists the party when it is not
+ * known, asks the leader for lead with `!ptme` and sends `/party warp` once it leads. Rules, chat parsing and the
+ * spaced, capped command decisions are in `MineshaftAutoWarpLogic.kt`.
+ */
 object MineshaftAutoWarpFeature {
-	private var tickCounter = 0
+	private val party = MineshaftPartyTracker { localPlayerName() }
+	private val flow = MineshaftWarpFlow()
 	private var mineshaftActive = false
-	private var enteredMineshaftAt = 0L
-	private var caveInDetected = false
-	private var warpIssued = false
-	private var awaitingWarpResultUntil = 0L
-	private var retryWarpAt = 0L
-	private var lastPartyListRequestAt = 0L
-	private var lastPtmeRequestAt = 0L
 	private var lastCommandSentAt = 0L
-	private var partyListRefreshPending = false
 	private var recentPartySummonAt = 0L
 	private var recentPartySummoner: String? = null
-	private var foreignMineshaftOwner: String? = null
-	private val detectedCorpses = linkedMapOf<BlockPos, DetectedCorpse>()
-
-	private val partyMembers = linkedSetOf<String>()
-	private var partyLeader: String? = null
-	private var previousPartyLeader: String? = null
+	private val lootedCorpses = HashSet<BlockPos>()
+	private var cachedRuleSource: String? = null
+	private var cachedRule = MineshaftCorpseRule.ParseResult(null, null)
 
 	fun onTick(client: Minecraft) {
 		val config = XclipsenIrcBridgeClient.instance?.config() ?: return
-		val player = client.player
-		if (player == null || client.level == null || !LocationTracker.isOnHypixelSkyBlock) {
-			resetMineshaftState()
+		if (
+			client.player == null ||
+			client.level == null ||
+			!config.mineshaftAutoWarpModuleEnabled ||
+			!FrozenCorpseDetector.isInMineshaftArea()
+		) {
+			leaveMineshaft()
 			return
 		}
 
-		if (!FrozenCorpseDetector.isInMineshaftArea()) {
-			resetMineshaftState()
-			return
-		}
-
-		if (!config.mineshaftAutoWarpModuleEnabled) {
-			resetMineshaftState()
-			return
-		}
-
+		val now = System.currentTimeMillis()
 		if (!mineshaftActive) {
 			mineshaftActive = true
-			enteredMineshaftAt = System.currentTimeMillis()
-			caveInDetected = false
-			warpIssued = false
-			awaitingWarpResultUntil = 0L
-			retryWarpAt = 0L
-			foreignMineshaftOwner = recentPartySummoner
-				?.takeIf { enteredMineshaftAt - recentPartySummonAt in 0..FOREIGN_MINESHAFT_SUMMON_WINDOW_MS }
-			detectedCorpses.clear()
+			val foreignOwner = recentPartySummoner?.takeIf { now - recentPartySummonAt in 0..FOREIGN_MINESHAFT_SUMMON_WINDOW_MS }
+			flow.enter(now, foreignOwner)
 			recentPartySummonAt = 0L
 			recentPartySummoner = null
+			lootedCorpses.clear()
 		}
 
-		if (++tickCounter >= ENTITY_SCAN_INTERVAL_TICKS) {
-			tickCounter = 0
-			scanForCorpses(client)
+		val rule = rule(config.mineshaftAutoWarpCorpseRule).rule ?: return
+		val command = flow.next(
+			now,
+			config.mineshaftAutoWarpDelayMs,
+			config.mineshaftAutoWarpWindowMs,
+			rule.matches(totalCounts()),
+			party,
+		) ?: return
+		if (sendCommand(client, command.text, now)) {
+			flow.onSent(command, now, party)
 		}
+	}
 
-		attemptWarpFlow(client, config)
+	/** World change: a new server is a new mineshaft visit, but the party stays the same. */
+	fun onWorldChange() {
+		leaveMineshaft()
 	}
 
 	fun onDisconnect() {
-		resetMineshaftState()
-		resetPartyState()
+		leaveMineshaft()
+		party.clear()
+		recentPartySummonAt = 0L
+		recentPartySummoner = null
+		lastCommandSentAt = 0L
 	}
 
 	fun onIncomingMessage(message: Component?) {
-		val normalized = normalize(message?.string ?: return)
-		if (normalized.isBlank()) {
+		val normalized = MineshaftChat.normalize(message?.string ?: return)
+		if (normalized.isEmpty()) {
 			return
 		}
 
-		handlePartyMessage(normalized)
-		handleMineshaftMessage(normalized)
+		val now = System.currentTimeMillis()
+		party.onMessage(normalized)?.let { summoner ->
+			recentPartySummoner = summoner
+			recentPartySummonAt = now
+		}
+		if (!mineshaftActive) {
+			return
+		}
+		if (MineshaftChat.isCaveIn(normalized)) {
+			flow.caveIn = true
+			return
+		}
+		MineshaftChat.lootedCorpse(normalized)?.let { kind ->
+			markClosestCorpseLooted(kind)
+			return
+		}
+		MineshaftChat.warpFailure(normalized)?.let { failure -> flow.onWarpFailure(failure, now, party) }
 	}
 
 	fun statusLine(): String {
 		val config = XclipsenIrcBridgeClient.instance?.config() ?: return "Unavailable"
-		if (!config.mineshaftAutoWarpModuleEnabled) {
-			return "Disabled"
-		}
-		if (!LocationTracker.isOnHypixelSkyBlock) {
-			return "Not on Hypixel SkyBlock"
-		}
-		if (!FrozenCorpseDetector.isInMineshaftArea()) {
-			return leaderStatePrefix() + "Waiting for mineshaft"
-		}
-
-		val validationError = validateCorpseRule(config.mineshaftAutoWarpCorpseRule)
-		if (validationError != null) {
-			return leaderStatePrefix() + validationError
-		}
-
-		val rule = parseCorpseRule(config.mineshaftAutoWarpCorpseRule)
-		if (rule == null) {
-			return leaderStatePrefix() + "Set a corpse rule"
-		}
-
-		val totalCounts = totalCounts()
-		val openCounts = availableCounts()
-		val countsText = "Shaft ${formatCounts(totalCounts)} | Open ${formatCounts(openCounts)}"
-		val now = System.currentTimeMillis()
-		val action = when {
-			caveInDetected -> "Entrance caved in"
-			foreignMineshaftOwner != null -> "Foreign shaft from $foreignMineshaftOwner"
-			warpIssued -> "Warp sent"
-			!rule.matches(totalCounts) -> "Found $countsText"
-			partyMembers.isEmpty() -> "No party"
-			isLocalPlayerLeader() -> {
-				val remaining = (config.mineshaftAutoWarpDelayMs - (now - enteredMineshaftAt)).coerceAtLeast(0L)
-				if (remaining > 0L) {
-					"Waiting ${remaining}ms | $countsText"
-				} else {
-					"Ready to warp | $countsText"
-				}
-			}
-			partyLeader == null || partyListRefreshPending -> "Checking party leader | $countsText"
-			now - lastPtmeRequestAt < PTME_REPEAT_MS -> "Waiting for !ptme | $countsText"
-			else -> "Need party lead from ${partyLeader ?: "unknown"} | $countsText"
-		}
-		return leaderStatePrefix() + action
+		val total = totalCounts()
+		val ruleText = config.mineshaftAutoWarpCorpseRule.replace('=', ':').ifBlank { "none" }
+		return "enabled=${config.mineshaftAutoWarpModuleEnabled}, inMineshaft=${FrozenCorpseDetector.isInMineshaftArea()}, " +
+			"state=${stateText(config, total).replace('=', ':')}, rule=$ruleText, " +
+			"shaft=${FrozenCorpseType.formatCounts(total)}, open=${FrozenCorpseType.formatCounts(openCounts())}, " +
+			"leader=${party.leader ?: "unknown"}, partyKnown=${party.known}, members=${party.members.size}, " +
+			"listPending=${party.listPending}, " +
+			"lists=${flow.listRequests}/${MineshaftWarpFlow.MAX_LIST_REQUESTS}, " +
+			"leadRequests=${flow.leadRequests}/${MineshaftWarpFlow.MAX_LEAD_REQUESTS}, " +
+			"warps=${flow.warpAttempts}/${MineshaftWarpFlow.MAX_WARP_ATTEMPTS}"
 	}
 
-	fun validateCorpseRule(raw: String): String? {
-		val normalized = raw.trim()
-		if (normalized.isBlank()) {
-			return null
-		}
-		return parseCorpseRuleInternal(normalized).error
-	}
+	fun validateCorpseRule(raw: String): String? = MineshaftCorpseRule.validate(raw)
 
-	private fun attemptWarpFlow(client: Minecraft, config: BridgeConfig) {
-		if (caveInDetected || warpIssued || foreignMineshaftOwner != null) {
-			return
-		}
-
-		val now = System.currentTimeMillis()
-		if (now - enteredMineshaftAt > config.mineshaftAutoWarpWindowMs) {
-			return
-		}
-
-		val rule = parseCorpseRule(config.mineshaftAutoWarpCorpseRule) ?: return
-		if (!rule.matches(totalCounts())) {
-			return
-		}
-
-		if (partyMembers.isEmpty()) {
-			return
-		}
-
-		if (now - enteredMineshaftAt < config.mineshaftAutoWarpDelayMs) {
-			return
-		}
-
-		if (now < retryWarpAt) {
-			return
-		}
-
-		if (partyLeader == null) {
-			if (now - lastPartyListRequestAt >= PARTY_LIST_REFRESH_MS) {
-				if (sendCommand(client, "party list")) {
-					lastPartyListRequestAt = now
-					partyListRefreshPending = true
-				}
-			}
-			return
-		}
-
-		if (!isLocalPlayerLeader()) {
-			if (now - lastPtmeRequestAt >= PTME_REPEAT_MS && sendCommand(client, "pc !ptme")) {
-				lastPtmeRequestAt = now
-			}
-			return
-		}
-
-		if (sendCommand(client, "party warp")) {
-			warpIssued = true
-			awaitingWarpResultUntil = now + WARP_FAILURE_WINDOW_MS
+	/** What the warp waits for, in the order [MineshaftWarpFlow.next] decides it. */
+	private fun stateText(config: BridgeConfig, total: Map<FrozenCorpseType, Int>): String {
+		val parsed = rule(config.mineshaftAutoWarpCorpseRule)
+		val rule = parsed.rule
+		val elapsed = System.currentTimeMillis() - flow.enteredAt
+		val delay = config.mineshaftAutoWarpDelayMs
+		return when {
+			!config.mineshaftAutoWarpModuleEnabled -> "disabled"
+			!LocationTracker.isOnHypixelSkyBlock -> "not on SkyBlock"
+			parsed.error != null -> parsed.error
+			rule == null -> "set a corpse rule"
+			delay >= config.mineshaftAutoWarpWindowMs -> "the warp delay must be shorter than the window"
+			!mineshaftActive -> "waiting for a mineshaft"
+			flow.caveIn -> "entrance caved in"
+			flow.foreignOwner != null -> "shaft of ${flow.foreignOwner}, no warp"
+			flow.warpSent -> "warp sent"
+			!rule.matches(total) -> "corpses do not match the rule"
+			elapsed > config.mineshaftAutoWarpWindowMs -> "warp window over"
+			elapsed < delay -> "waiting ${delay - elapsed}ms"
+			party.known && party.members.isEmpty() -> "no party"
+			!party.known || party.leader == null ->
+				if (flow.listRequests < MineshaftWarpFlow.MAX_LIST_REQUESTS) "checking the party" else "party leader unknown"
+			!party.isLocalLeader ->
+				if (flow.leadRequests < MineshaftWarpFlow.MAX_LEAD_REQUESTS) "asking ${party.leader} for lead" else "no lead from ${party.leader}"
+			flow.warpAttempts >= MineshaftWarpFlow.MAX_WARP_ATTEMPTS -> "warp failed"
+			else -> "ready to warp"
 		}
 	}
 
-	private fun scanForCorpses(client: Minecraft) {
-		val world = client.level ?: return
-		for (entity in world.entitiesForRendering()) {
-			val armorStand = entity as? ArmorStand ?: continue
-			if (!FrozenCorpseDetector.looksLikeCorpseStand(armorStand)) {
-				continue
-			}
-			val corpseKind = FrozenCorpseDetector.resolveCorpseType(armorStand) ?: continue
-			val pos = armorStand.blockPosition()
-			val existing = detectedCorpses[pos]
-			if (existing == null) {
-				detectedCorpses[pos] = DetectedCorpse(corpseKind, pos, looted = false)
-			} else if (existing.kind != corpseKind) {
-				detectedCorpses[pos] = existing.copy(kind = corpseKind)
-			}
+	private fun rule(raw: String): MineshaftCorpseRule.ParseResult {
+		if (raw != cachedRuleSource) {
+			cachedRuleSource = raw
+			cachedRule = MineshaftCorpseRule.parse(raw)
 		}
+		return cachedRule
 	}
 
-	private fun handleMineshaftMessage(message: String) {
-		if (message.equals(CAVE_IN_MESSAGE, ignoreCase = true)) {
-			caveInDetected = true
-			return
-		}
-
-		LOOT_PATTERN.matchEntire(message)?.let { match ->
-			val corpseKind = FrozenCorpseType.byAlias(match.groupValues[1]) ?: return
-			markClosestCorpseLooted(corpseKind)
-			return
-		}
-
-		if (System.currentTimeMillis() <= awaitingWarpResultUntil && isWarpFailureMessage(message)) {
-			warpIssued = false
-			awaitingWarpResultUntil = 0L
-			retryWarpAt = System.currentTimeMillis() + WARP_RETRY_DELAY_MS
-		}
+	private fun leaveMineshaft() {
+		mineshaftActive = false
+		lootedCorpses.clear()
 	}
 
 	private fun markClosestCorpseLooted(kind: FrozenCorpseType) {
 		val playerPos = Minecraft.getInstance().player?.blockPosition() ?: return
-		detectedCorpses.values
+		FrozenCorpseDetector.seenCorpses().entries
 			.asSequence()
-			.filter { it.kind == kind && !it.looted }
-			.minByOrNull { it.pos.distSqr(playerPos) }
-			?.looted = true
+			.filter { (pos, type) -> type == kind && pos !in lootedCorpses }
+			.minByOrNull { (pos, _) -> pos.distSqr(playerPos) }
+			?.let { lootedCorpses += it.key }
 	}
 
-	private fun handlePartyMessage(message: String) {
-		YOU_JOINED_PARTY_PATTERN.matchEntire(message)?.let { match ->
-			resetPartyState()
-			val leader = cleanPlayerName(match.groupValues[1])
-			partyLeader = leader
-			addPartyMember(leader)
-			return
-		}
+	private fun totalCounts(): Map<FrozenCorpseType, Int> =
+		FrozenCorpseType.countByType(FrozenCorpseDetector.seenCorpses().values)
 
-		OTHER_JOINED_PARTY_PATTERN.matchEntire(message)?.let { match ->
-			if (partyLeader == null) {
-				partyLeader = localPlayerName()
-			}
-			addPartyMember(cleanPlayerName(match.groupValues[1]))
-			return
-		}
+	private fun openCounts(): Map<FrozenCorpseType, Int> =
+		FrozenCorpseType.countByType(FrozenCorpseDetector.seenCorpses().filterKeys { it !in lootedCorpses }.values)
 
-		OTHERS_IN_PARTY_PATTERN.matchEntire(message)?.let { match ->
-			match.groupValues[1].split(", ").forEach { addPartyMember(cleanPlayerName(it)) }
-			return
-		}
-
-		TRANSFER_ON_LEAVE_PATTERN.matchEntire(message)?.let { match ->
-			partyLeader = cleanPlayerName(match.groupValues[1])
-			removePartyMember(cleanPlayerName(match.groupValues[2]))
-			partyListRefreshPending = false
-			return
-		}
-
-		TRANSFER_BY_PATTERN.matchEntire(message)?.let { match ->
-			partyLeader = cleanPlayerName(match.groupValues[1])
-			previousPartyLeader = cleanPlayerName(match.groupValues[2])
-			addPartyMember(partyLeader ?: "")
-			partyListRefreshPending = false
-			return
-		}
-
-		SUMMON_PATTERN.matchEntire(message)?.let { match ->
-			val summoner = cleanPlayerName(match.groupValues[1])
-			partyLeader = summoner
-			addPartyMember(partyLeader ?: "")
-			recentPartySummoner = summoner
-			recentPartySummonAt = System.currentTimeMillis()
-			return
-		}
-
-		PARTY_MEMBERS_START_PATTERN.matchEntire(message)?.let {
-			partyMembers.clear()
-			partyListRefreshPending = true
-			return
-		}
-
-		PARTY_LIST_LINE_PATTERN.matchEntire(message)?.let { match ->
-			val kind = match.groupValues[1]
-			val names = match.groupValues[2]
-			val parsedNames = names.split(" ● ").map(::cleanPlayerName).filter(USERNAME_PATTERN::matches)
-			parsedNames.forEach(::addPartyMember)
-			if (kind.equals("Leader", ignoreCase = true) && parsedNames.isNotEmpty()) {
-				partyLeader = parsedNames.first()
-			}
-			partyListRefreshPending = false
-			return
-		}
-
-		OTHER_LEFT_PARTY_PATTERN.matchEntire(message)?.let { match ->
-			removePartyMember(cleanPlayerName(match.groupValues[1]))
-			return
-		}
-
-		OTHER_REMOVED_PATTERN.matchEntire(message)?.let { match ->
-			removePartyMember(cleanPlayerName(match.groupValues[1]))
-			return
-		}
-
-		OTHER_DISCONNECTED_PATTERN.matchEntire(message)?.let { match ->
-			removePartyMember(cleanPlayerName(match.groupValues[1]))
-			return
-		}
-
-		if (PARTY_LEFT_MESSAGES.contains(message)) {
-			resetPartyState()
-		}
-	}
-
-	private fun addPartyMember(name: String) {
-		if (!USERNAME_PATTERN.matches(name)) {
-			return
-		}
-		if (name.equals(localPlayerName(), ignoreCase = true)) {
-			return
-		}
-		partyMembers += name
-	}
-
-	private fun removePartyMember(name: String) {
-		if (name.isBlank()) {
-			return
-		}
-		partyMembers.remove(name)
-		if (partyLeader.equals(name, ignoreCase = true)) {
-			partyLeader = null
-		}
-		if (previousPartyLeader.equals(name, ignoreCase = true)) {
-			previousPartyLeader = null
-		}
-	}
-
-	private fun resetPartyState() {
-		partyMembers.clear()
-		partyLeader = null
-		previousPartyLeader = null
-		partyListRefreshPending = false
-		lastPartyListRequestAt = 0L
-		lastPtmeRequestAt = 0L
-	}
-
-	private fun resetMineshaftState() {
-		tickCounter = 0
-		mineshaftActive = false
-		enteredMineshaftAt = 0L
-		caveInDetected = false
-		warpIssued = false
-		awaitingWarpResultUntil = 0L
-		retryWarpAt = 0L
-		foreignMineshaftOwner = null
-		detectedCorpses.clear()
-	}
-
-	private fun isLocalPlayerLeader(): Boolean {
-		val leader = partyLeader ?: return false
-		return leader.equals(localPlayerName(), ignoreCase = true)
-	}
-
-	private fun leaderStatePrefix(): String {
-		val leader = partyLeader ?: "unknown"
-		return "Leader: $leader | "
-	}
-
-	private fun totalCounts(): EnumMap<FrozenCorpseType, Int> {
-		val counts = EnumMap<FrozenCorpseType, Int>(FrozenCorpseType::class.java)
-		for (corpse in detectedCorpses.values) {
-			counts[corpse.kind] = (counts[corpse.kind] ?: 0) + 1
-		}
-		return counts
-	}
-
-	private fun availableCounts(): EnumMap<FrozenCorpseType, Int> {
-		val counts = EnumMap<FrozenCorpseType, Int>(FrozenCorpseType::class.java)
-		for (corpse in detectedCorpses.values) {
-			if (corpse.looted) {
-				continue
-			}
-			counts[corpse.kind] = (counts[corpse.kind] ?: 0) + 1
-		}
-		return counts
-	}
-
-	private fun formatCounts(counts: Map<FrozenCorpseType, Int>): String {
-		val summary = FrozenCorpseType.entries
-			.mapNotNull { kind ->
-				val amount = counts[kind] ?: 0
-				if (amount <= 0) null else "${amount}${kind.shortCode}"
-			}
-			.joinToString(", ")
-		return if (summary.isBlank()) "none" else summary
-	}
-
-	private fun isWarpFailureMessage(message: String): Boolean {
-		if (message.contains("too fast", ignoreCase = true)) {
-			return true
-		}
-		if (message.contains("party leader", ignoreCase = true)) {
-			return true
-		}
-		if (message.contains("not in a party", ignoreCase = true)) {
-			return true
-		}
-		return false
-	}
-
-	private fun sendCommand(client: Minecraft, command: String): Boolean {
-		val networkHandler = client.player?.connection ?: return false
-		val now = System.currentTimeMillis()
+	private fun sendCommand(client: Minecraft, command: String, now: Long): Boolean {
+		val connection = client.player?.connection ?: return false
 		if (now - lastCommandSentAt < COMMAND_GAP_MS) {
 			return false
 		}
-		networkHandler.sendCommand(command)
+		connection.sendCommand(command)
 		lastCommandSentAt = now
 		return true
-	}
-
-	private fun normalize(raw: String): String {
-		return ChatFormatting.stripFormatting(raw).orEmpty()
-			.replace('\r', ' ')
-			.replace('\n', ' ')
-			.replace(WHITESPACE_PATTERN, " ")
-			.trim()
-	}
-
-	private fun cleanPlayerName(raw: String): String {
-		var current = normalize(raw)
-		while (current.startsWith("[")) {
-			val closing = current.indexOf(']')
-			if (closing <= 0) {
-				break
-			}
-			current = current.substring(closing + 1).trimStart()
-		}
-		return USERNAME_PATTERN.findAll(current).lastOrNull()?.value ?: current.trim()
 	}
 
 	private fun localPlayerName(): String {
 		return Minecraft.getInstance().user.name
 	}
 
-	private fun parseCorpseRule(raw: String): CorpseRule? {
-		val normalized = raw.trim()
-		if (normalized.isBlank()) {
-			return null
-		}
-		return parseCorpseRuleInternal(normalized).rule
-	}
-
-	private fun parseCorpseRuleInternal(raw: String): RuleParseResult {
-		val alternatives = raw.split(OR_RULE_SPLIT_PATTERN).map { it.trim() }.filter { it.isNotEmpty() }
-		if (alternatives.isEmpty()) {
-			return RuleParseResult(null, null)
-		}
-
-		val parsedAlternatives = mutableListOf<CorpseClause>()
-		for (alternative in alternatives) {
-			val clause = parseClause(alternative) ?: return RuleParseResult(
-				null,
-				"Invalid rule clause: $alternative",
-			)
-			parsedAlternatives += clause
-		}
-
-		if (parsedAlternatives.isEmpty()) {
-			return RuleParseResult(null, "Set at least one corpse requirement")
-		}
-
-		return RuleParseResult(CorpseRule(parsedAlternatives), null)
-	}
-
-	private fun parseClause(raw: String): CorpseClause? {
-		val requirements = EnumMap<FrozenCorpseType, Int>(FrozenCorpseType::class.java)
-		var totalRequired: Int? = null
-		val segments = raw.split(AND_RULE_SPLIT_PATTERN).map { it.trim() }.filter { it.isNotEmpty() }
-		if (segments.isEmpty()) {
-			return null
-		}
-
-		for (segment in segments) {
-			val requirement = parseRequirement(segment) ?: return null
-			if (requirement.totalRequired != null) {
-				totalRequired = requirement.totalRequired
-			}
-			requirement.kind?.let { kind ->
-				requirements[kind] = (requirements[kind] ?: 0) + requirement.amount
-			}
-		}
-
-		if (requirements.isEmpty() && totalRequired == null) {
-			return null
-		}
-
-		return CorpseClause(requirements, totalRequired)
-	}
-
-	private fun parseRequirement(raw: String): ParsedRequirement? {
-		val namedMatch = NAMED_RULE_PATTERN.matchEntire(raw)
-		if (namedMatch != null) {
-			val key = namedMatch.groupValues[1].uppercase(Locale.ROOT)
-			val amount = namedMatch.groupValues[2].toIntOrNull() ?: return null
-			if (key == "TOTAL" || key == "CORPSE" || key == "CORPSES") {
-				return ParsedRequirement(null, amount, amount)
-			}
-			val kind = FrozenCorpseType.byAlias(key) ?: return null
-			return ParsedRequirement(kind, amount, null)
-		}
-
-		val leadingAmountMatch = LEADING_AMOUNT_RULE_PATTERN.matchEntire(raw)
-		if (leadingAmountMatch != null) {
-			val amount = leadingAmountMatch.groupValues[1].toIntOrNull() ?: return null
-			val key = leadingAmountMatch.groupValues[2].uppercase(Locale.ROOT)
-			val kind = FrozenCorpseType.byAlias(key) ?: return null
-			return ParsedRequirement(kind, amount, null)
-		}
-
-		val trailingAmountMatch = TRAILING_AMOUNT_RULE_PATTERN.matchEntire(raw)
-		if (trailingAmountMatch != null) {
-			val key = trailingAmountMatch.groupValues[1].uppercase(Locale.ROOT)
-			val amount = trailingAmountMatch.groupValues[2].toIntOrNull() ?: return null
-			val kind = FrozenCorpseType.byAlias(key) ?: return null
-			return ParsedRequirement(kind, amount, null)
-		}
-
-		return null
-	}
-
-	private data class RuleParseResult(
-		val rule: CorpseRule?,
-		val error: String?,
-	)
-
-	private data class ParsedRequirement(
-		val kind: FrozenCorpseType?,
-		val amount: Int,
-		val totalRequired: Int?,
-	)
-
-	private data class DetectedCorpse(
-		val kind: FrozenCorpseType,
-		val pos: BlockPos,
-		var looted: Boolean,
-	)
-
-	private data class CorpseRule(val alternatives: List<CorpseClause>) {
-		fun matches(counts: Map<FrozenCorpseType, Int>): Boolean = alternatives.any { it.matches(counts) }
-	}
-
-	private data class CorpseClause(
-		val requirements: EnumMap<FrozenCorpseType, Int>,
-		val totalRequired: Int?,
-	) {
-		fun matches(counts: Map<FrozenCorpseType, Int>): Boolean {
-			if (totalRequired != null && counts.values.sum() < totalRequired) {
-				return false
-			}
-			return requirements.all { (kind, amount) -> (counts[kind] ?: 0) >= amount }
-		}
-	}
-
-	private val USERNAME_PATTERN = Regex("^[A-Za-z0-9_]{3,16}$")
-	private val WHITESPACE_PATTERN = Regex("\\s+")
-	private val OR_RULE_SPLIT_PATTERN = Regex("(?:\\r?\\n)+|\\|+|;+")
-	private val AND_RULE_SPLIT_PATTERN = Regex(",+")
-	private val NAMED_RULE_PATTERN = Regex("(?i)^(lapis|umber|tungsten|vanguard|l|u|t|v|total|corpses?|corpse)\\s*[:= ]\\s*(\\d+)$")
-	private val LEADING_AMOUNT_RULE_PATTERN = Regex("(?i)^(\\d+)\\s*(lapis|umber|tungsten|vanguard|l|u|t|v)$")
-	private val TRAILING_AMOUNT_RULE_PATTERN = Regex("(?i)^(lapis|umber|tungsten|vanguard|l|u|t|v)(\\d+)$")
-	private val LOOT_PATTERN = Regex("^(LAPIS|UMBER|TUNGSTEN|VANGUARD) CORPSE LOOT!$")
-	private val YOU_JOINED_PARTY_PATTERN = Regex("^You have joined (.+?)'?s party!$")
-	private val OTHER_JOINED_PARTY_PATTERN = Regex("^(.+?) joined the party\\.$")
-	private val OTHERS_IN_PARTY_PATTERN = Regex("^You'll be partying with: (.+)$")
-	private val OTHER_LEFT_PARTY_PATTERN = Regex("^(.+?) has left the party\\.$")
-	private val OTHER_REMOVED_PATTERN = Regex("^(.+?) has been removed from the party\\.$")
-	private val OTHER_DISCONNECTED_PATTERN = Regex("^(.+?) was removed from your party because they disconnected\\.$")
-	private val TRANSFER_ON_LEAVE_PATTERN = Regex("^The party was transferred to (.+?) because (.+?) left$")
-	private val TRANSFER_BY_PATTERN = Regex("^The party was transferred to (.+?) by (.+)$")
-	private val PARTY_MEMBERS_START_PATTERN = Regex("^Party Members \\(\\d+\\)$")
-	private val PARTY_LIST_LINE_PATTERN = Regex("^Party (Leader|Moderators|Members): (.+)$")
-	private val SUMMON_PATTERN = Regex("^Party Leader, (.+?), summoned you to their server\\.$")
-	private val PARTY_LEFT_MESSAGES = setOf(
-		"You left the party.",
-		"The party was disbanded because all invites expired and the party was empty.",
-		"You are not currently in a party.",
-		"You are not in a party.",
-		"The party was disbanded because the party leader disconnected.",
-	)
-	private const val CAVE_IN_MESSAGE = "The mineshaft entrance has caved in... it doesn't look like anyone else will be able to get in here."
-	private const val ENTITY_SCAN_INTERVAL_TICKS = 5
-	private const val PARTY_LIST_REFRESH_MS = 5_000L
-	private const val PTME_REPEAT_MS = 8_000L
 	private const val COMMAND_GAP_MS = 450L
-	private const val WARP_FAILURE_WINDOW_MS = 2_500L
-	private const val WARP_RETRY_DELAY_MS = 3_000L
 	private const val FOREIGN_MINESHAFT_SUMMON_WINDOW_MS = 15_000L
 }

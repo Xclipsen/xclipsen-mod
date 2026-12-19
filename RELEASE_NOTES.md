@@ -16,12 +16,12 @@ The file is bundled into the core JAR and read by `ReleaseNotes.kt`; `ReleaseNot
 ## Unreleased
 
 - New Sven 5 Solver: marks the wolf to hit in your Sven V fight, Alpha Chief included
-- New ClickGUI: Purple Sky design with a category sidebar and a search over every setting
+- New ClickGUI: Purple Sky design with sidebar and search; the menus and HUD editor match it
 - New Release Notes: this block when you join SkyBlock, again with /xclipsen changelog
 - New Macro Launcher: press B on SkyBlock to start or stop a macro with one click
-- Change Menus: Profiles, Waypoints, Custom ESP, Dailies and the HUD editor in the new design
 - Change Minigames: new look, a Minigame Hub with an Online tab and an Invites screen
 - Change Hideonleaf Macro: left clicks only, Click Distance, Follow Bullet, calmer camera on walks
 - Fix Hideonleaf Macro: no longer stuck in water, lily pads, pits, vines, canopies or shells
 - Fix Honey Trees: right "lather now" advice and reliably learned attract times
+- Fix Mineshaft AutoWarp: works again inside the shaft and no longer spams party commands
 - Removed: the broken Wormhole Finder and the outdated Purple Terracotta highlight
