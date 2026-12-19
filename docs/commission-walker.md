@@ -139,7 +139,30 @@ starts with the throw, so a 15 s hold at a 36 s cooldown already costs up to 30 
 
 ## Sim results
 
-RESULTS_TABLES
+### Phase 1: the walker alone (`scripts/sim-walker.sh 600`)
+
+10 min each, 2466 Mining Speed, 36 s Pickobulus cooldown, the harness miner limited to the goal ore. Detours: trips
+whose walked length is more than 1.5 × the unbounded shortest path (reference search per trip; trips of 4+ blocks).
+
+| Run | Start | Goal/min | Mined + Pickobulus | Walk % | Trips (arrived) | Stuck | Replans | Detours / judged | Walked/ref median (p90) | Throws | Avg throw |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| glacite, rule | −40.5,146,358.5 | 57.2 | 101 + 471 | 3.7 | 11 (11) | 0 | 2 | 0 / 10 | 1.07 (1.12) | 15 | 2298 t |
+| glacite, always | −40.5,146,358.5 | 52.7 | 89 + 438 | 4.9 | 12 (12) | 0 | 2 | 1 / 11 | 1.09 (1.17) | 17 | 1898 t |
+| glacite, off | −40.5,146,358.5 | 16.0 | 160 + 0 | 0.9 | 8 (8) | 0 | 0 | 1 / 5 | 1.10 (1.45) | 0 | – |
+| umber, rule (2 min regen) | 108.5,122,309.5 | 29.1 | 66 + 225 | 3.4 | 22 (22) | 0 | 0 | 4 / 14 | 1.24 (1.62) | 10 | 1540 t |
+
+- No run got stuck: every trip arrived, no hard stuck, no falls; the planner's path was 1.03–1.49 × the straight line.
+- Detours: 6 of 40 judged trips. Four are the same 4.8-block umber trip with a one-block drop (walked 7.8–8.8), one
+  is an 11.4-block Glacite trip walked as 20.3, one followed a replan (10.0 vs 6.4). Five of the six coincide with the
+  sim server's "standing on air - force-sending blocks below" resync, which also shows on many normal trips, so the
+  cause is not proven; `walked` sums the per-tick horizontal moves, so a position correction counts twice.
+- The umber run spent 53 % of its time without a spot within walking distance: Umber is scarce around that start
+  and regenerates in 2 minutes. The Auto Miner handles this by choosing another commission ([In the Auto Miner](#in-the-auto-miner)).
+
+### Phase 2: the Auto Miner with Walk to Ore (`scripts/sim-walk-to-ore.sh 720`)
+
+INTEGRATED_TABLES
+
 
 ## Not verified in game
 

@@ -38,13 +38,14 @@ object SimCommissions {
 	/**
 	 * The Glacite Tunnels set (`start glacite`) for Walk to Ore: Glacite Collector furthest along, then Umber, Tungsten and
 	 * Onyx, so a run walks to Glacite first and on to the next ore as each one is done; a slayer one that mining never
-	 * advances. Amounts for a run of 10 to 20 minutes at 2466 Mining Speed with Pickobulus.
+	 * advances. Amounts (blocks) for a run of 10 to 20 minutes at 2466 Mining Speed with Pickobulus; Hypixel asks for
+	 * 1,500 collected items, which Mining Fortune multiplies.
 	 */
 	private fun glaciteSet() = listOf(
-		Commission("Glacite Collector", "glacite", 240, 60),
-		Commission("Umber Collector", "umber", 60, 6),
-		Commission("Tungsten Collector", "tungsten", 60, 3),
-		Commission("Onyx Gemstone Collector", "gemstone:black", 40, 0),
+		Commission("Glacite Collector", "glacite", 450, 60),
+		Commission("Umber Collector", "umber", 150, 6),
+		Commission("Tungsten Collector", "tungsten", 150, 3),
+		Commission("Onyx Gemstone Collector", "gemstone:black", 100, 0),
 		Commission("Glacite Walker Slayer", null, 50, 10),
 	)
 
