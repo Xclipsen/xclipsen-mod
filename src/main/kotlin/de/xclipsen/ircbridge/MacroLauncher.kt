@@ -162,7 +162,10 @@ object MacroLauncher {
 		if (pressed) openFromKey(client)
 	}
 
-	/** A pending start of [preparing] ends through the loadout swap's callback (Profiles resets it on a world change). */
+	/**
+	 * A pending start of [preparing] ends through its step's or loadout swap's callback: their world-change hooks
+	 * (HideonleafJumpBoostOff, Profiles) end them with a failure.
+	 */
 	fun onWorldChange() {
 		pendingStart = null
 		pendingOpen = false

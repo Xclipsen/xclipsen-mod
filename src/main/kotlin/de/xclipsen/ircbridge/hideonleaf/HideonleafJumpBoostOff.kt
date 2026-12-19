@@ -57,6 +57,10 @@ internal object HideonleafJumpBoostOff {
 	private const val FOREIGN_EFFECT_TICKS = 20
 	/** Ticks after an ended step in which its menu, arriving late, is still closed. */
 	private const val LATE_MENU_TICKS = 60
+	/** Ticks a navigation click waits for its menu or page before it is clicked again. */
+	private const val NAVIGATION_RETRY_TICKS = 20
+	/** Least time between two /boostercookie, however often a start is begun and cancelled. */
+	private const val COMMAND_GAP_MS = 3_000L
 
 	private enum class Phase { SEND, MENU, WAIT_EFFECT }
 
@@ -70,6 +74,9 @@ internal object HideonleafJumpBoostOff {
 		/** Container id, title and item count of the menu last seen: a change is a new menu or page, which waits first. */
 		var menuKey = ""
 		var navigationClicks = 0
+		/** [menuKey] at the last navigation click and the tick it was clicked: no second one until the menu changes. */
+		var navigationKey = ""
+		var navigationTick = 0
 		/** Title of the menu last seen, for the timeout's reason. */
 		var lastTitle = ""
 		var commandSent = false
@@ -81,6 +88,7 @@ internal object HideonleafJumpBoostOff {
 	private var lastState = "idle"
 	/** Ticks left in which a menu of an ended step that arrives only now is closed. */
 	private var lateMenuTicks = 0
+	private var lastCommandAtMs = 0L
 
 	/**
 	 * Starts the step when the option is on and Jump Boost is active; [onDone] then runs once on the client tick, with null
@@ -128,6 +136,9 @@ internal object HideonleafJumpBoostOff {
 			Phase.SEND -> {
 				// Chat, a menu or the launcher: wait until it is closed.
 				if (screen != null) return
+				val now = System.currentTimeMillis()
+				if (now - lastCommandAtMs < COMMAND_GAP_MS) return
+				lastCommandAtMs = now
 				player.connection.sendCommand(COMMAND)
 				current.commandSent = true
 				current.phase = Phase.MENU
@@ -159,8 +170,12 @@ internal object HideonleafJumpBoostOff {
 						current.phase = Phase.WAIT_EFFECT
 					}
 					is BoosterMenuStep.Click -> {
-						if (step.effect == null && ++current.navigationClicks > MAX_NAVIGATION_CLICKS) {
-							return finish("the potion effects menu did not turn to its next page")
+						if (step.effect == null) {
+							// The menu or page it opens is still on its way.
+							if (key == current.navigationKey && current.ticks - current.navigationTick < NAVIGATION_RETRY_TICKS) return
+							if (++current.navigationClicks > MAX_NAVIGATION_CLICKS) return finish(navigationReason(current))
+							current.navigationKey = key
+							current.navigationTick = current.ticks
 						}
 						val gameMode = client.gameMode ?: return finish("the menu could not be clicked")
 						GuiRecorder.noteAutomatedClick()
@@ -193,12 +208,15 @@ internal object HideonleafJumpBoostOff {
 
 	private fun isOwnMenu(title: String): Boolean = title == COOKIE_MENU || title.endsWith(EFFECTS_MENU)
 
+	private fun navigationReason(current: Request): String =
+		if (current.lastTitle == COOKIE_MENU) "Toggle Potion Effects did not open" else "the potion effects menu did not turn to its next page"
+
 	private fun timeoutReason(current: Request): String = when {
 		current.phase == Phase.SEND -> "close the open menu first"
 		current.phase == Phase.WAIT_EFFECT -> "Jump Boost is still active after switching off ${current.switchedOff.joinToString(" and ")}"
 		!current.menuSeen -> "the Booster Cookie menu did not open"
 		current.switchedOff.isNotEmpty() -> "Hypixel did not switch off ${current.switchedOff.joinToString(" and ")} in time"
-		current.lastTitle == COOKIE_MENU -> "Toggle Potion Effects did not open"
+		current.navigationKey == current.menuKey -> navigationReason(current)
 		else -> "the potion effects menu did not show Jump Boost"
 	}
 
@@ -212,10 +230,10 @@ internal object HideonleafJumpBoostOff {
 		current.onDone(error)
 	}
 
-	/** Closes the step's menu, now or, after /boostercookie went out, when it arrives within [LATE_MENU_TICKS]. */
+	/** Closes the step's open menu, or one still on its way after /boostercookie, if it arrives within [LATE_MENU_TICKS]. */
 	private fun closeMenuOf(current: Request) {
 		if (!current.commandSent) return
-		if (!closeOwnMenu(Minecraft.getInstance())) lateMenuTicks = LATE_MENU_TICKS
+		if (!closeOwnMenu(Minecraft.getInstance()) && !current.menuSeen) lateMenuTicks = LATE_MENU_TICKS
 	}
 
 	/** Chat names the toggles the step switched off, also when the start did not happen. */
