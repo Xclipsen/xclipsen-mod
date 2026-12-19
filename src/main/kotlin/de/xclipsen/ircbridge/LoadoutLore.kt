@@ -5,7 +5,7 @@ internal enum class LoadoutLore {
 	/** "Left-click to equip!": a set-up loadout that is not worn. */
 	EQUIPPABLE,
 
-	/** No equip line, but a whole line marking it as worn ("Currently equipped!", "EQUIPPED"). */
+	/** No equip line, but a whole line marking it as worn ("Currently equipped!", "EQUIPPED", "Already selected!"). */
 	WORN,
 
 	/** Neither: not set up, locked, or not loaded yet. */
@@ -15,7 +15,7 @@ internal enum class LoadoutLore {
 		const val EQUIP_LINE = "Left-click to equip!"
 
 		/** A whole line only: "equipped" inside a longer sentence (e.g. about saving your equipped items) does not count. */
-		private val wornLine = Regex("^(this loadout is )?(currently )?equipped[.!]?$", RegexOption.IGNORE_CASE)
+		private val wornLine = Regex("^(this loadout is )?(currently |already )?(equipped|selected|active|in use)[.!]?$", RegexOption.IGNORE_CASE)
 
 		/**
 		 * The name of a "You equipped <name>!" line against the clicked slot's name: equal, or one ending in the other after a

@@ -178,7 +178,7 @@ object ProfilesFeature {
 		val screen = client.gui.screen()
 		// While a macro's swap waits for its menu, a loadout key does nothing (not even switch the hotbar slot), unless it
 		// is also a Minecraft key mapping (e.g. the macro's own toggle, which cancels the start).
-		if (screen == null && macroLoadout != null && profile.loadoutBindings.any { it.key == keyName }) {
+		if (screen == null && macroLoadout?.phase == MacroLoadoutPhase.WAIT_FOR_MENU && profile.loadoutBindings.any { it.key == keyName }) {
 			val otherMapping = client.options.keyMappings.any { it.saveString() == keyName && !it.name.startsWith(HOTBAR_MAPPING_PREFIX) }
 			if (!otherMapping) return true
 		}
@@ -259,6 +259,13 @@ object ProfilesFeature {
 			clearScreenNextTick = false
 			// Shizo clears whatever screen is open one tick after dropping a reopened swap menu.
 			if (client.gui.screen() != null) client.gui.setScreen(null)
+		}
+		// The menu a cancelled swap asked for can get past the drop on the network thread when it was already queued for the
+		// client at the cancel: with no server menu open the tick before, it is closed here instead.
+		if (clientTick <= dropRequestedMenuUntilClientTick && !containerScreenOpen && isLoadoutsMenuOpen(client)) {
+			dropRequestedMenuUntilClientTick = -1L
+			closeLoadoutsMenu(client)
+			lastAutoCloseState = "closed-cancelled-request"
 		}
 		// The own inventory is no server menu: a late Loadouts menu dropped over it leaves nothing out of step.
 		containerScreenOpen = client.gui.screen().let { it is AbstractContainerScreen<*> && it !is InventoryScreen }
@@ -698,15 +705,19 @@ object ProfilesFeature {
 					}
 				}
 			}
-			MacroLoadoutPhase.WAIT_FOR_CONFIRMATION -> when {
-				request.confirmed -> request.enter(MacroLoadoutPhase.SETTLE)
-				// Without the line, other gear in the hotbar or armour (by item id, not lore or count) still shows the swap.
-				request.phaseTicks > MACRO_STEP_TIMEOUT_TICKS -> when {
-					// Another loadout was equipped: its gear changed too, so this comes before the gear fallback.
+			MacroLoadoutPhase.WAIT_FOR_CONFIRMATION -> {
+				val timedOut = request.phaseTicks > MACRO_STEP_TIMEOUT_TICKS
+				when {
+					request.confirmed -> request.enter(MacroLoadoutPhase.SETTLE)
+					// Wait for a line or the timeout before reading the gear.
+					request.otherEquipped.isEmpty() && !timedOut -> Unit
+					// Other gear in the hotbar or armour (by item id, not lore or count) shows the swap: after a line that names
+					// the loadout differently than its slot does, or without a line. One changed slot can be a picked-up or
+					// used-up item; a swap changes more.
+					changedGearSlots(player, request.gearBefore) >= MIN_CHANGED_GEAR_SLOTS -> request.enter(MacroLoadoutPhase.SETTLE)
+					!timedOut -> Unit
 					request.otherEquipped.isNotEmpty() ->
 						finishMacroLoadout("Hypixel confirmed \"${request.otherEquipped}\", not the clicked \"${request.loadoutName}\"")
-					// No line at all: one changed slot can be a picked-up or used-up item; a swap changes more.
-					changedGearSlots(player, request.gearBefore) >= MIN_CHANGED_GEAR_SLOTS -> request.enter(MacroLoadoutPhase.SETTLE)
 					else -> finishMacroLoadout("Hypixel did not confirm the loadout swap")
 				}
 			}

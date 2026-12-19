@@ -14,12 +14,16 @@ class LoadoutLoreTest {
 		assertEquals(LoadoutLore.WORN, LoadoutLore.of(listOf("Armor: Shadow Assassin", "Currently equipped!")))
 		assertEquals(LoadoutLore.WORN, LoadoutLore.of(listOf("EQUIPPED")))
 		assertEquals(LoadoutLore.WORN, LoadoutLore.of(listOf(" This loadout is equipped. ")))
+		assertEquals(LoadoutLore.WORN, LoadoutLore.of(listOf("Already equipped!")))
+		assertEquals(LoadoutLore.WORN, LoadoutLore.of(listOf("Currently Selected!")))
+		assertEquals(LoadoutLore.WORN, LoadoutLore.of(listOf("In use")))
 	}
 
 	@Test
 	fun `equipped inside a longer line is not a worn loadout`() {
 		assertEquals(LoadoutLore.OTHER, LoadoutLore.of(listOf("Click to save your currently equipped items!")))
 		assertEquals(LoadoutLore.OTHER, LoadoutLore.of(listOf("Equipped pet: Griffin")))
+		assertEquals(LoadoutLore.OTHER, LoadoutLore.of(listOf("Click to select!")))
 	}
 
 	@Test
