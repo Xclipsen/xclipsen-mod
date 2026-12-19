@@ -90,7 +90,10 @@ object TestCommands {
 			)
 			.then(
 				Commands.literal("commissions")
-					.then(Commands.literal("start").executes { mining(it) { _, _ -> SimCommissions.start() } })
+					.then(
+						Commands.literal("start").executes { mining(it) { _, _ -> SimCommissions.start() } }
+							.then(Commands.literal(SimCommissions.GLACITE).executes { mining(it) { _, _ -> SimCommissions.start(SimCommissions.GLACITE) } }),
+					)
 					.then(Commands.literal("clear").executes { mining(it) { server, _ -> SimCommissions.clear(server) } }),
 			)
 

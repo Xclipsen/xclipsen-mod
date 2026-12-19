@@ -36,9 +36,10 @@ internal object AutoMinerCommissions {
 
 	/**
 	 * What to work on: the most advanced of the [workable] commissions whose family is in [inReach] ([current], the one
-	 * being worked on, wins a tie); [Choice.Wait] when none has its ore in reach or the open ones count only elsewhere
-	 * ([elsewhere]); [Choice.Stop] when no mining commission is open at all ([ALL_DONE] when every mining commission is
-	 * done, else [NONE_HERE]).
+	 * being worked on, wins a tie); when none has its ore in reach and the bot may walk (Walk to Ore, [walkable] set),
+	 * the most advanced open one whose ore [walkable] accepts (one the walker found a spot for lately); else
+	 * [Choice.Wait], also when the open ones count only elsewhere ([elsewhere]); [Choice.Stop] when no mining commission
+	 * is open at all ([ALL_DONE] when every mining commission is done, else [NONE_HERE]).
 	 */
 	fun choose(
 		commissions: List<CommissionTracker.Commission>,
@@ -46,15 +47,21 @@ internal object AutoMinerCommissions {
 		usable: (String) -> Boolean,
 		inReach: Set<String>,
 		current: String? = null,
+		walkable: ((String) -> Boolean)? = null,
 	): Choice {
 		val open = workable(commissions, zone, usable)
 		if (open.isEmpty()) {
 			val away = elsewhere(commissions)
 			return if (away.isNotEmpty()) Choice.Wait(away) else Choice.Stop(emptyReason(commissions))
 		}
+		val best = mostAdvanced(open.filter { it.family in inReach }, current)
+			?: walkable?.let { accepts -> mostAdvanced(open.filter { accepts(it.family!!) }, current) }
+		return best?.let { Choice.Work(it) } ?: Choice.Wait(open)
+	}
+
+	private fun mostAdvanced(candidates: List<CommissionTracker.Commission>, current: String?): CommissionTracker.Commission? {
 		var best: CommissionTracker.Commission? = null
-		for (commission in open) {
-			if (commission.family !in inReach) continue
+		for (commission in candidates) {
 			val leader = best
 			if (leader == null || commission.percent > leader.percent ||
 				(commission.percent == leader.percent && commission.name.equals(current, ignoreCase = true))
@@ -62,7 +69,7 @@ internal object AutoMinerCommissions {
 				best = commission
 			}
 		}
-		return best?.let { Choice.Work(it) } ?: Choice.Wait(open)
+		return best
 	}
 
 	/**

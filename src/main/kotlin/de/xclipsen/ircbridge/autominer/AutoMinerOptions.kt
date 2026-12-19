@@ -46,6 +46,9 @@ object AutoMinerOptions {
 	@Volatile
 	var useAbility = true
 
+	/** Commissions preset, Glacite Tunnels only: walk to the next spot of the commission's ore ([de.xclipsen.ircbridge.autominer.walk.CommissionWalker]). */
+	@Volatile
+	var walkToOre = true
 	/** Claim finished commissions with the Royal Pigeon from the hotbar ([AutoMinerClaimTrip]). */
 	@Volatile
 	var pigeonClaim = true
@@ -131,6 +134,7 @@ object AutoMinerOptions {
 		lookSpeed = config.autoMinerLookSpeedPercent.coerceIn(MIN_LOOK_SPEED_PERCENT, MAX_LOOK_SPEED_PERCENT) / 100.0
 		idleTimeoutSeconds = config.autoMinerIdleTimeoutSeconds.coerceIn(MIN_IDLE_TIMEOUT_SECONDS, MAX_IDLE_TIMEOUT_SECONDS)
 		useAbility = config.autoMinerUseAbility
+		walkToOre = config.autoMinerWalkToOre
 		pigeonClaim = config.autoMinerPigeonClaim
 		gourmandFastest = normalizeMode(config.autoMinerGourmandMode) == MODE_FASTEST
 		gourmandAlert = config.autoMinerGourmandAlertEnabled

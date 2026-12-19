@@ -2,6 +2,7 @@ package de.xclipsen.ircbridge.mixin
 
 import de.xclipsen.ircbridge.MousematFarmingKeybinds
 import de.xclipsen.ircbridge.automation.AutomationInput
+import de.xclipsen.ircbridge.automation.WalkKeys
 import de.xclipsen.ircbridge.hideonleaf.HideonleafBot
 import net.minecraft.client.KeyMapping
 import org.spongepowered.asm.mixin.Mixin
@@ -22,6 +23,12 @@ abstract class KeyMappingMixin {
 		val bot = HideonleafBot.overrideIsDown(mapping)
 		if (bot >= 0) {
 			cir.returnValue = bot == 1
+			return
+		}
+		// Movement keys of the commission walker (WalkKeys), only while it walks.
+		val walk = WalkKeys.overrideIsDown(mapping)
+		if (walk >= 0) {
+			cir.returnValue = walk == 1
 			return
 		}
 		val automation = AutomationInput.overrideIsDown(mapping)

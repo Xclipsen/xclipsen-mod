@@ -66,6 +66,21 @@ class AutoMinerCommissionsTest {
 	}
 
 	@Test
+	fun `with Walk to Ore, in reach still wins, else the most advanced open commission with a spot is walked to`() {
+		val list = listOf(commission("Glacite Collector", 20.0), commission("Umber Collector", 30.0), commission("Tungsten Collector", 30.0))
+		val inReach = AutoMinerCommissions.choose(list, "", everywhere, setOf("glacite"), walkable = everywhere)
+		assertEquals("Glacite Collector", assertIs<AutoMinerCommissions.Choice.Work>(inReach).commission.name)
+		val none = AutoMinerCommissions.choose(list, "", everywhere, emptySet(), walkable = everywhere)
+		assertEquals("Umber Collector", assertIs<AutoMinerCommissions.Choice.Work>(none).commission.name)
+		val keeps = AutoMinerCommissions.choose(list, "", everywhere, emptySet(), current = "Tungsten Collector", walkable = everywhere)
+		assertEquals("Tungsten Collector", assertIs<AutoMinerCommissions.Choice.Work>(keeps).commission.name)
+		// No spot found for Umber and Tungsten lately: the walk goes to Glacite instead.
+		val noSpot = AutoMinerCommissions.choose(list, "", everywhere, emptySet(), walkable = { it == "glacite" })
+		assertEquals("Glacite Collector", assertIs<AutoMinerCommissions.Choice.Work>(noSpot).commission.name)
+		assertIs<AutoMinerCommissions.Choice.Wait>(AutoMinerCommissions.choose(list, "", everywhere, emptySet(), walkable = { false }))
+	}
+
+	@Test
 	fun `done commissions are skipped, and all done stops with the claim hint`() {
 		val list = listOf(commission("Mithril Miner", 100.0), commission("Titanium Everywhere", 40.0, done = true), commission("Goblin Slayer", 10.0))
 		val choice = AutoMinerCommissions.choose(list, "", everywhere, setOf("mithril", "titanium"))

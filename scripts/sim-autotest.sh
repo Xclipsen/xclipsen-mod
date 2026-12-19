@@ -17,7 +17,8 @@
 #   XCLIPSEN_SIM_GOURMAND_AT    mining: start the Mithril Gourmand this many seconds into the run
 #   XCLIPSEN_SIM_PORTAL_AT      mining: send the mineshaft portal line this many seconds into the run
 #   XCLIPSEN_SIM_COMMISSIONS    mining: 1 = show the sim's fake commissions (tab widget, progress, completion line) before
-#                               the start, for the Commissions preset (autoMinerPreset=commissions)
+#                               the start, for the Commissions preset (autoMinerPreset=commissions); glacite = the
+#                               Glacite Tunnels set (Glacite/Umber/Tungsten/Onyx collectors) for Walk to Ore
 #   XCLIPSEN_SIM_WALK           mining: walk while the miner runs, repeated: <keys>:<ticks>[,...] with keys forward, back,
 #                               left, right, jump, sneak, sprint joined by '+', or stop (e.g. forward:20,stop:40,left+sneak:15)
 #   XCLIPSEN_SIM_DUMMY          mining: x,y,z[;x,y,z...] feet positions of a dummy player only the client sees, moved to the
@@ -176,7 +177,10 @@ if [[ "$scenario" == mining ]]; then
 	[[ -n "${XCLIPSEN_SIM_GOURMAND_AT:-}" ]] && gradle_args+=("-PautotestGourmandAt=$XCLIPSEN_SIM_GOURMAND_AT")
 	[[ -n "${XCLIPSEN_SIM_PORTAL_AT:-}" ]] && gradle_args+=("-PautotestPortalAt=$XCLIPSEN_SIM_PORTAL_AT")
 	[[ -n "${XCLIPSEN_SIM_MINER_CONFIG:-}" ]] && gradle_args+=("-PautotestMinerConfig=$XCLIPSEN_SIM_MINER_CONFIG")
-	[[ "${XCLIPSEN_SIM_COMMISSIONS:-0}" == 1 ]] && gradle_args+=("-PautotestCommissions=true")
+	case "${XCLIPSEN_SIM_COMMISSIONS:-0}" in
+		1) gradle_args+=("-PautotestCommissions=true") ;;
+		glacite) gradle_args+=("-PautotestCommissions=glacite") ;;
+	esac
 	[[ -n "${XCLIPSEN_SIM_WALK:-}" ]] && gradle_args+=("-PautotestWalk=$XCLIPSEN_SIM_WALK")
 	[[ -n "${XCLIPSEN_SIM_DUMMY:-}" ]] && gradle_args+=("-PautotestDummy=$XCLIPSEN_SIM_DUMMY")
 	start_at="${XCLIPSEN_SIM_START_AT--55.5,143,137.5}"

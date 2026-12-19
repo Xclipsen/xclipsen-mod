@@ -35,13 +35,28 @@ object SimCommissions {
 		Commission("Goblin Slayer", null, 100, 20),
 	)
 
+	/**
+	 * The Glacite Tunnels set (`start glacite`) for Walk to Ore: Glacite Collector furthest along, then Umber, Tungsten and
+	 * Onyx, so a run walks to Glacite first and on to the next ore as each one is done; a slayer one that mining never
+	 * advances. Amounts (blocks) for a run of 10 to 20 minutes at 2466 Mining Speed with Pickobulus; Hypixel asks for
+	 * 1,500 collected items, which Mining Fortune multiplies.
+	 */
+	private fun glaciteSet() = listOf(
+		Commission("Glacite Collector", "glacite", 450, 60),
+		Commission("Umber Collector", "umber", 150, 6),
+		Commission("Tungsten Collector", "tungsten", 150, 3),
+		Commission("Onyx Gemstone Collector", "gemstone:black", 100, 0),
+		Commission("Glacite Walker Slayer", null, 50, 10),
+	)
+
 	private val commissions = ArrayList<Commission>()
 	private var shownLines = 0
 	private var dirty = false
 
-	fun start(): String {
+	/** Starts [set]: `glacite` for the Glacite Tunnels set, anything else for the Dwarven Mines one. */
+	fun start(set: String = DWARVEN): String {
 		commissions.clear()
-		commissions += startSet()
+		commissions += if (set.equals(GLACITE, ignoreCase = true)) glaciteSet() else startSet()
 		dirty = true
 		LOGGER.info("[MiningSim] Commissions started: {}", commissions.joinToString { "${it.name} ${it.done}/${it.required}" })
 		return "§aFake commissions started: ${commissions.joinToString { it.name }}."
@@ -115,6 +130,9 @@ object SimCommissions {
 		server.playerList.broadcastAll(ClientboundPlayerInfoRemovePacket((0 until shownLines).map(::entryId)))
 		shownLines = 0
 	}
+
+	const val DWARVEN = "dwarven"
+	const val GLACITE = "glacite"
 
 	/** Sorted before the sim's other tab entries ("!xsim-speed") and every real name. */
 	private fun entryName(index: Int) = String.format(Locale.ROOT, "!xsim-comm-%02d", index)
