@@ -63,11 +63,12 @@ internal sealed interface MacroRowState {
 	data class Blocked(val reason: String) : MacroRowState
 
 	companion object {
-		/** The row state from plain values; [otherRunning] is the label of another macro that runs or is starting. */
-		fun of(running: Boolean, starting: Boolean, otherRunning: String?, blocker: String?): MacroRowState = when {
+		/** The row state from plain values; [otherRunning] / [otherStarting] is the label of another macro that runs / starts. */
+		fun of(running: Boolean, starting: Boolean, otherRunning: String?, otherStarting: String?, blocker: String?): MacroRowState = when {
 			running -> Running
 			starting -> Starting
 			otherRunning != null -> Blocked("Stop $otherRunning first")
+			otherStarting != null -> Blocked("Wait until $otherStarting has started")
 			blocker != null -> Blocked(sentence(blocker))
 			else -> Ready
 		}
@@ -153,9 +154,10 @@ object MacroLauncher {
 	}
 
 	/**
-	 * Starts [macro] as every start does: if it can start, its "Profile on Start" becomes active, its "Loadout on Start"
-	 * is equipped through /loadouts, and only then does the macro start; a failed swap starts nothing and chat names the
-	 * reason. Every refusal is announced in chat. Returns true when the macro started or waits for its loadout.
+	 * Starts [macro] as every start does: if it can start, its "Loadout on Start" is equipped through /loadouts, then the
+	 * macro starts and, once it runs, its "Profile on Start" becomes active; a failed swap starts nothing and chat names
+	 * the reason, and a start that fails keeps the profile as it was. Every refusal is announced in chat. Returns true
+	 * when the macro runs or waits for its loadout.
 	 */
 	internal fun start(client: Minecraft, macro: LauncherMacro): Boolean {
 		when (val state = state(macro)) {
@@ -173,14 +175,13 @@ object MacroLauncher {
 			}
 			MacroRowState.Ready -> Unit
 		}
-		val config = XclipsenIrcBridgeClient.instance?.config() ?: return false
-		val setup = macro.setup(config)
-		if (ProfilesFeature.activateProfileForMacro(config, setup.profileId) != null) profileHolder = macro
-		if (setup.loadoutSlot == 0) {
-			LOGGER.info("Macro Launcher: starting {}", macro.id)
-			macro.start(client)
-			return true
+		val config = XclipsenIrcBridgeClient.instance?.config()
+		if (config == null) {
+			chat("${macro.label} can't start: the config is unavailable.")
+			return false
 		}
+		val setup = macro.setup(config)
+		if (setup.loadoutSlot == 0) return launch(client, macro)
 		LOGGER.info("Macro Launcher: equipping loadout {} before starting {}", setup.loadoutSlot, macro.id)
 		preparing = macro
 		// The callback may run right away, when this mod equipped that loadout last.
@@ -193,18 +194,29 @@ object MacroLauncher {
 		if (preparing === macro) cancel(macro) else start(client, macro)
 	}
 
-	/** Cancels the start of [macro] while its loadout is being equipped; the profile it activated stays. */
-	internal fun cancel(macro: LauncherMacro) {
-		if (preparing !== macro) return
+	/** Cancels the start of [macro] while its loadout is being equipped; false when it was not waiting. */
+	internal fun cancel(macro: LauncherMacro): Boolean {
+		if (preparing !== macro) return false
 		preparing = null
 		ProfilesFeature.cancelMacroLoadout()
 		chat("${macro.label}: start cancelled.")
+		return true
 	}
 
-	/** True while a macro that activated its "Profile on Start" runs or waits for its loadout; read by the island auto-swap. */
+	/** Starts [macro] itself; once it runs, its "Profile on Start" becomes active and is held while it runs. */
+	private fun launch(client: Minecraft, macro: LauncherMacro): Boolean {
+		LOGGER.info("Macro Launcher: starting {}", macro.id)
+		macro.start(client)
+		if (!macro.isRunning()) return false
+		val config = XclipsenIrcBridgeClient.instance?.config() ?: return true
+		if (ProfilesFeature.activateProfileForMacro(config, macro.setup(config).profileId) != null) profileHolder = macro
+		return true
+	}
+
+	/** True while a macro that activated its "Profile on Start" runs; read by the island auto-swap. */
 	fun holdsProfile(): Boolean {
 		val holder = profileHolder ?: return false
-		if (holder === preparing || holder.isRunning()) return true
+		if (holder.isRunning()) return true
 		profileHolder = null
 		return false
 	}
@@ -219,10 +231,7 @@ object MacroLauncher {
 		}
 		// The swap took a moment: check again, as a launcher click does.
 		when (val state = state(macro)) {
-			MacroRowState.Ready -> {
-				LOGGER.info("Macro Launcher: starting {}", macro.id)
-				macro.start(Minecraft.getInstance())
-			}
+			MacroRowState.Ready -> launch(Minecraft.getInstance(), macro)
 			is MacroRowState.Blocked -> chat("${macro.label} can't start: ${state.reason}.")
 			MacroRowState.Running, MacroRowState.Starting -> Unit
 		}
@@ -239,8 +248,10 @@ object MacroLauncher {
 	internal fun state(macro: LauncherMacro): MacroRowState {
 		if (macro.isRunning()) return MacroRowState.Running
 		if (preparing === macro) return MacroRowState.Starting
-		val other = macros.firstOrNull { it !== macro && (it.isRunning() || it === preparing) }
-		return MacroRowState.of(running = false, starting = false, otherRunning = other?.label, blocker = if (other == null) macro.blocker() else null)
+		val otherRunning = macros.firstOrNull { it !== macro && it.isRunning() }?.label
+		val otherStarting = preparing?.takeIf { it !== macro }?.label
+		val blocker = if (otherRunning == null && otherStarting == null) macro.blocker() else null
+		return MacroRowState.of(running = false, starting = false, otherRunning = otherRunning, otherStarting = otherStarting, blocker = blocker)
 	}
 
 	/** A launcher click on a ready macro: it starts once the launcher has closed (see [onTick]). */

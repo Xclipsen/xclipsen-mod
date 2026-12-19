@@ -24,7 +24,8 @@ object ProfilesFeature {
 	const val LOADOUT_SLOT_COUNT = 12
 
 	private val loadoutTitlePattern = Regex("^\\((\\d{1,2})/(\\d{1,2})\\) Loadouts$")
-	private val equippedLorePattern = Regex("\\bequipped\\b", RegexOption.IGNORE_CASE)
+	/** A whole lore line marking the worn loadout ("Currently equipped!", "EQUIPPED"); a phrase inside a longer line does not count. */
+	private val equippedLorePattern = Regex("^(this loadout is )?(currently )?equipped[.!]?$", RegexOption.IGNORE_CASE)
 	private val swapMenuTitlePattern = Regex("\\((\\d+)/(\\d+)\\) (Armor Sets|Equipment Sets|Loadouts)")
 	private val keyNamePattern = Regex("^key\\.keyboard\\.[a-z0-9._-]{1,48}$")
 	private val whitespacePattern = Regex("\\s+")
@@ -67,10 +68,13 @@ object ProfilesFeature {
 	// A macro's loadout swap before its start; see equipLoadoutForMacro.
 	private var macroLoadout: MacroLoadoutRequest? = null
 	private var lastMacroLoadoutState = "idle"
-	// The loadout slot Hypixel last confirmed for a click of this mod (0: unknown); any other equip line makes it unknown.
+	// The loadout slot Hypixel last confirmed for a click of this mod in this world (0: unknown); any other equip line or a
+	// world change (also a SkyBlock profile switch) makes it unknown.
 	private var lastClickedLoadoutSlot = 0
 	private var lastLoadoutClickTick = -1L
 	private var lastEquippedLoadoutSlot = 0
+	/** The first lore lines of the slot a macro's swap gave up on, for `/xclipsen dev profiles status`. */
+	private var lastMacroLoadoutLore = "none"
 
 	fun normalizeConfig(config: BridgeConfig) {
 		val seenIds = hashSetOf<String>()
@@ -253,13 +257,11 @@ object ProfilesFeature {
 		return true
 	}
 
-	/** [disconnect] also forgets which loadout is equipped; a world change on the same server keeps it. */
-	fun resetRuntimeState(disconnect: Boolean = true) {
-		finishMacroLoadout("the world changed")
-		if (disconnect) {
-			lastClickedLoadoutSlot = 0
-			lastEquippedLoadoutSlot = 0
-		}
+	/** [reason] ends a macro's loadout swap that is still waiting. */
+	fun resetRuntimeState(reason: String = "the world changed") {
+		finishMacroLoadout(reason)
+		lastClickedLoadoutSlot = 0
+		lastEquippedLoadoutSlot = 0
 		suppressReopenUntilClientTick = -1L
 		clearScreenNextTick = false
 		clearLoadoutQueue()
@@ -330,7 +332,7 @@ object ProfilesFeature {
 			"autoCloseState=$lastAutoCloseState, lastConfirmation=$lastConfirmationSource:$lastConfirmationText, " +
 			"island=${LocationTracker.currentIsland}, autoProfile=${autoProfileFor(config, LocationTracker.currentIsland)?.name ?: "none"}, " +
 			"autoSwapState=$lastAutoSwapState, macroLoadout=${macroLoadout?.let { "${it.phase}:${it.slot}" } ?: lastMacroLoadoutState}, " +
-			"equippedLoadout=${if (lastEquippedLoadoutSlot == 0) "unknown" else lastEquippedLoadoutSlot}, " +
+			"equippedLoadout=${if (lastEquippedLoadoutSlot == 0) "unknown" else lastEquippedLoadoutSlot}, macroLoadoutLore=$lastMacroLoadoutLore, " +
 			"returnTo=${if (config.activityProfileAutoId.isEmpty()) "none" else config.activityProfiles.firstOrNull { it.id == config.activityProfileReturnId }?.name ?: "no profile"}"
 	}
 
@@ -583,6 +585,7 @@ object ProfilesFeature {
 					}
 					is LoadoutTarget.Blocked -> {
 						request.menuSeen = true
+						if (target.key.startsWith("not-configured")) rememberLore(container, request.slot)
 						if (!target.retryable) return finishMacroLoadout(target.message)
 						request.problem = target.message
 						request.readyTicks = 0
@@ -611,6 +614,13 @@ object ProfilesFeature {
 				if (screen == null && request.phaseTicks >= MACRO_SETTLE_TICKS) finishMacroLoadout(null)
 			}
 		}
+	}
+
+	/** Keeps the start of the slot's lore, so a worn loadout Hypixel marks differently can be recognised later. */
+	private fun rememberLore(screen: AbstractContainerScreen<*>, loadoutSlot: Int) {
+		val item = loadoutMenuIndices.getOrNull(loadoutSlot - 1)?.let { screen.menu.slots.getOrNull(it)?.item } ?: return
+		val lines = item.get(DataComponents.LORE)?.lines().orEmpty().take(MAX_DIAGNOSTIC_LORE_LINES).map { normalizeVisibleText(it.string) }
+		lastMacroLoadoutLore = takeCodePoints(lines.joinToString(" | "), MAX_DIAGNOSTIC_MESSAGE_LENGTH * 2)
 	}
 
 	/** Ends the macro's loadout swap and reports [error] (null: equipped); a failure closes the Loadouts menu it opened. */
@@ -827,4 +837,5 @@ object ProfilesFeature {
 	private const val COMMAND_SPAM_LIMIT = 140
 	private const val FEEDBACK_THROTTLE_MS = 1_500L
 	private const val MAX_DIAGNOSTIC_MESSAGE_LENGTH = 96
+	private const val MAX_DIAGNOSTIC_LORE_LINES = 4
 }

@@ -164,7 +164,7 @@ class XclipsenIrcBridgeClient : ClientModInitializer {
 			EtherwarpWaypointAssist.shutdown()
 			WaypointFeature.shutdown()
 			WaypointMapTerrain.reset()
-			ProfilesFeature.resetRuntimeState()
+			ProfilesFeature.resetRuntimeState("the game is closing")
 			ircSendExecutor.shutdownNow()
 			waypointImportExecutor.shutdownNow()
 		}
@@ -1161,6 +1161,7 @@ class XclipsenIrcBridgeClient : ClientModInitializer {
 	}
 
 	private fun stopHideonleafBot(context: CommandContext<FabricClientCommandSource>): Int {
+		if (MacroLauncher.cancel(MacroLauncher.hideonleaf)) return 1
 		if (!HideonleafBot.isRunning) {
 			context.source.sendFeedback(Component.literal("Hideonleaf Bot is not running."))
 			return 0
@@ -1185,6 +1186,7 @@ class XclipsenIrcBridgeClient : ClientModInitializer {
 	}
 
 	private fun stopExperimentsMacro(context: CommandContext<FabricClientCommandSource>): Int {
+		if (MacroLauncher.cancel(MacroLauncher.experiments)) return 1
 		if (ExperimentationTableFeature.stopMacro("Stopped by command")) return 1
 		context.source.sendError(Component.literal("Auto Experiments macro is not running."))
 		return 0
@@ -1407,7 +1409,7 @@ class XclipsenIrcBridgeClient : ClientModInitializer {
 		EtherwarpWaypointAssist.onWorldChange()
 		WaypointFeature.onWorldChange()
 		WaypointMapTerrain.reset()
-		ProfilesFeature.resetRuntimeState(disconnect = playDisconnect)
+		ProfilesFeature.resetRuntimeState()
 		PickaxeAbilityCooldownFeature.onWorldChange()
 		PickobulusHelperFeature.onWorldChange()
 		MiningSpreadFeature.onWorldChange()
