@@ -522,6 +522,7 @@ class BridgeConfigManager(
 		value.commissionsHudHideDone = normalizedBoolean(value.commissionsHudHideDone)
 		value.commissionsHighlightMithril = normalizedBoolean(value.commissionsHighlightMithril)
 		value.commissionsHighlightTitanium = normalizedBoolean(value.commissionsHighlightTitanium)
+		value.commissionsHighlightMineshaftPortals = normalizedBoolean(value.commissionsHighlightMineshaftPortals)
 		value.commissionsTitaniumWait = normalizedBoolean(value.commissionsTitaniumWait)
 		value.commissionsFaceOverlay = normalizedBoolean(value.commissionsFaceOverlay)
 		value.miningSpreadAdvisorTracer = normalizedBoolean(value.miningSpreadAdvisorTracer)

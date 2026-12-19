@@ -19,8 +19,9 @@ import kotlin.random.Random
 
 /**
  * Commissions module for the mining islands: a HUD listing the active commissions with their progress and the blocks
- * still missing, a highlight of the blocks the active Mithril/Titanium commissions need, and an optional auto-claim of
- * finished commissions while the player has the /commissions menu open. The commission list itself comes from the
+ * still missing, a highlight of the blocks the active Mithril/Titanium commissions need, Mineshaft Portals marked with a
+ * box and tracer ([MineshaftPortals]), and an optional auto-claim of finished commissions while the player has the
+ * /commissions menu open. The commission list itself comes from the
  * shared [CommissionTracker]; the Next Block Advisor reads it too.
  */
 object CommissionsFeature {
@@ -60,13 +61,16 @@ object CommissionsFeature {
 		active = config?.commissionsModuleEnabled == true && island != null && client.player != null
 		if (!active) {
 			clearHighlights()
+			MineshaftPortals.onTick(client, enabled = false)
 			return
 		}
+		// Portals stand in the Glacite Tunnels, which belong to the Dwarven Mines island.
+		MineshaftPortals.onTick(client, config!!.commissionsHighlightMineshaftPortals && island == IslandType.DWARVEN_MINES)
 		if (tick % HUD_REFRESH_TICKS == 0L || CommissionTracker.commissions !== hudSource) {
 			hudSource = CommissionTracker.commissions
 			hudCache = buildHudLines()
 		}
-		if (config!!.commissionsAutoClaimEnabled) autoClaim(client) else menuContainerId = -1
+		if (config.commissionsAutoClaimEnabled) autoClaim(client) else menuContainerId = -1
 		val oreCommissions = CommissionTracker.activeOreCommissions()
 		shown = if (!config.commissionsHighlightEnabled) emptySet() else oreCommissions.mapNotNullTo(HashSet()) { commission ->
 			when (commission.ore) {
@@ -92,6 +96,7 @@ object CommissionsFeature {
 	}
 
 	fun render(context: LevelRenderContext) {
+		if (active) MineshaftPortals.render(context)
 		if (!active || highlighted.isEmpty()) return
 		val level = Minecraft.getInstance().level ?: return
 		val cameraPos = context.levelState().cameraRenderState.pos
@@ -150,11 +155,12 @@ object CommissionsFeature {
 
 	fun onWorldChange() {
 		clearHighlights()
+		MineshaftPortals.reset()
 		menuContainerId = -1
 	}
 
 	fun statusLine(): String =
-		"active=$active, targets=${targets.joinToString().ifEmpty { "none" }}, highlighted=${highlighted.size - removed.size}, claims=$claims, " +
+		"active=$active, targets=${targets.joinToString().ifEmpty { "none" }}, highlighted=${highlighted.size - removed.size}, portals=${MineshaftPortals.count()}, claims=$claims, " +
 			"${CommissionTracker.statusLine()}, packets=container clicks only for auto-claim"
 
 	/** HUD lines, rebuilt on tick rather than per frame. */
