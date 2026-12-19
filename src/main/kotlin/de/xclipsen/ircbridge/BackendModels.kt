@@ -67,7 +67,7 @@ class BridgeConfig {
 	@JvmField var backendBaseUrl: String = "https://api.xclipsen.de"
 	@JvmField var minigameBackendBaseUrl: String = "https://api.xclipsen.de"
 	@JvmField var devModeEnabled: Boolean = false
-	@JvmField var devBackendBaseUrl: String = "http://127.0.0.1:8765"
+	@JvmField var devBackendBaseUrl: String = BridgeConfigManager.DEFAULT_DEV_BACKEND_BASE_URL
 	@JvmField var ircServerBaseUrl: String = "http://127.0.0.1:8765"
 	@JvmField var backendAuthToken: String = "change-me"
 	@JvmField var backendPollIntervalMs: Long = 2000L

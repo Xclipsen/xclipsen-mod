@@ -71,18 +71,20 @@ class BridgeConfigManager(
 				val resetDraftWaypoints = merged.waypointFormatVersion != WAYPOINT_FORMAT_VERSION
 				val migratedLegacyPestEsp = migrateLegacyPestEsp(settingsJson, merged)
 				val migratedHideonleafMacro = migrateHideonleafMacroToggle(settingsJson, merged)
+				val migratedDevBackend = migrateDevBackendDefault(settingsJson, merged)
 				val normalized = normalized(merged)
 				// The macro migration rewrites both files, so their previous state is kept first. Without that copy the files
 				// stay as they are for now and the migrated value only applies in memory; the first save tries the copy once
 				// more and then writes anyway, so a disk that keeps failing never blocks saving.
 				val backupKept = !migratedHideonleafMacro || backupBeforeMigration(HIDEONLEAF_MACRO_BACKUP, profileId)
 				migrationBackupPending = !backupKept
-				if (backupKept && (resetDraftWaypoints || migratedLegacyPestEsp || migratedHideonleafMacro || Files.notExists(playerPath))) {
+				if (backupKept && (resetDraftWaypoints || migratedLegacyPestEsp || migratedHideonleafMacro || migratedDevBackend || Files.notExists(playerPath))) {
 					writePlayerConfig(profileId, normalized)
 					writeSharedConfig(normalized)
 					if (resetDraftWaypoints) logger.info("Removed incompatible draft waypoint data")
 					if (migratedLegacyPestEsp) logger.info("Migrated legacy Pest ESP configuration")
 					if (migratedHideonleafMacro) logger.info("Migrated the Hideonleaf Macro toggle from the Hideonleaf Helper")
+					if (migratedDevBackend) logger.info("Moved the developer mode backend from the old local default to {}", DEFAULT_DEV_BACKEND_BASE_URL)
 				}
 				backupDaily()
 				normalized
@@ -177,6 +179,7 @@ class BridgeConfigManager(
 		val migratedConfig = GSON.fromJson(source, BridgeConfig::class.java)
 		migrateLegacyPestEsp(source, migratedConfig)
 		migrateHideonleafMacroToggle(source, migratedConfig)
+		migrateDevBackendDefault(source, migratedConfig)
 		val normalizedConfig = normalized(migratedConfig)
 		// Commit the shared schema last so an interrupted migration is retried safely.
 		writePlayerConfig(profileId, normalizedConfig)
@@ -276,7 +279,7 @@ class BridgeConfigManager(
 	private fun mergeConfig(settings: JsonObject, account: JsonObject): BridgeConfig {
 		val merged = GSON.toJsonTree(BridgeConfig()).asJsonObject
 		for ((field, value) in settings.entrySet()) {
-			if (field != SCHEMA_VERSION_FIELD && field !in ACCOUNT_FIELDS) {
+			if (field != SCHEMA_VERSION_FIELD && field != DEV_BACKEND_DEFAULT_FIELD && field !in ACCOUNT_FIELDS) {
 				merged.add(field, value.deepCopy())
 			}
 		}
@@ -313,6 +316,12 @@ class BridgeConfigManager(
 		return true
 	}
 
+	/** Moves the developer mode backend of settings saved with the old local default to the test server; true when it did. */
+	private fun migrateDevBackendDefault(source: JsonObject, config: BridgeConfig): Boolean {
+		config.devBackendBaseUrl = devBackendBaseUrlFromLegacy(source) ?: return false
+		return true
+	}
+
 	private fun JsonObject.booleanOrDefault(field: String, fallback: Boolean): Boolean =
 		runCatching { get(field)?.asBoolean }.getOrNull() ?: fallback
 
@@ -323,6 +332,7 @@ class BridgeConfigManager(
 		val source = GSON.toJsonTree(config).asJsonObject
 		val output = JsonObject().apply {
 			addProperty(SCHEMA_VERSION_FIELD, CONFIG_SCHEMA_VERSION)
+			addProperty(DEV_BACKEND_DEFAULT_FIELD, DEFAULT_DEV_BACKEND_BASE_URL)
 			for ((field, value) in source.entrySet()) {
 				if (field !in ACCOUNT_FIELDS) {
 					add(field, value.deepCopy())
@@ -712,7 +722,15 @@ class BridgeConfigManager(
 		}
 
 		const val MOD_BACKEND_BASE_URL = "https://api.xclipsen.de"
-		const val DEFAULT_DEV_BACKEND_BASE_URL = "http://127.0.0.1:8765"
+		/** Developer mode's mod backend: the test instance on netcup, so dev logins and debug uploads stay off production. */
+		const val DEFAULT_DEV_BACKEND_BASE_URL = "https://api.test.xclipsen.de"
+		/** Spellings of the dev backend default before [DEFAULT_DEV_BACKEND_BASE_URL], a local backend that rarely runs. */
+		internal val LEGACY_DEV_BACKEND_BASE_URLS = setOf("http://127.0.0.1:8765", "http://localhost:8765")
+		/**
+		 * The dev backend default the shared settings were saved under. Without it they predate the test server default,
+		 * so [devBackendBaseUrlFromLegacy] moves a dev backend still on the old local default once.
+		 */
+		internal const val DEV_BACKEND_DEFAULT_FIELD = "devBackendDefault"
 		private const val SCHEMA_VERSION_FIELD = "schemaVersion"
 		private const val LEGACY_PEST_ESP_ENABLED = "pestEspModuleEnabled"
 		private const val LEGACY_PEST_ESP_COLOR = "pestEspColorHex"
@@ -797,12 +815,53 @@ internal fun hideonleafMacroEnabledFromLegacy(settings: JsonObject): Boolean? {
 fun isValidIrcAuthToken(value: String): Boolean =
 	value.isNotBlank() && value.length <= 512 && value.none { it.isISOControl() }
 
+/**
+ * The dev backend for shared [settings] saved before the test server became the default, or null when they keep theirs.
+ * Older builds wrote their local default `http://127.0.0.1:8765` into every config, where nothing runs on players' PCs,
+ * so developer mode failed every mod backend login. That value moves to the test server once; a custom URL stays, and so
+ * does a local backend set by hand later (settings saved since carry [BridgeConfigManager.DEV_BACKEND_DEFAULT_FIELD]).
+ */
+internal fun devBackendBaseUrlFromLegacy(settings: JsonObject): String? {
+	if (settings.has(BridgeConfigManager.DEV_BACKEND_DEFAULT_FIELD)) return null
+	val stored = runCatching { settings.get("devBackendBaseUrl")?.asString }.getOrNull() ?: return null
+	val key = stored.trim().lowercase(Locale.ROOT).removeSuffix("/")
+	return if (key in BridgeConfigManager.LEGACY_DEV_BACKEND_BASE_URLS) BridgeConfigManager.DEFAULT_DEV_BACKEND_BASE_URL else null
+}
+
 fun activeModBackendBaseUrl(config: BridgeConfig): String =
 	if (config.devModeEnabled) config.devBackendBaseUrl else BridgeConfigManager.MOD_BACKEND_BASE_URL
 
+/** The active mod backend for chat and logs, by name and URL: production, the test server or a custom dev backend. */
+fun modBackendDescription(config: BridgeConfig): String {
+	val url = activeModBackendBaseUrl(config)
+	val name = when (url) {
+		BridgeConfigManager.MOD_BACKEND_BASE_URL -> "production"
+		BridgeConfigManager.DEFAULT_DEV_BACKEND_BASE_URL -> "test server"
+		else -> "custom dev backend"
+	}
+	return "$name (${url.ifBlank { "not set" }})"
+}
+
+/** What `/xclipsen dev [on|off|status]` reports: whether developer mode is on and which mod backend it uses. */
+fun devModeStatusMessage(config: BridgeConfig): String =
+	if (config.devModeEnabled) {
+		"Developer mode on: mod backend = ${modBackendDescription(config)}. Logins, trackers and debug uploads go there; " +
+			"/xclipsen dev off returns to production."
+	} else {
+		"Developer mode off: mod backend = ${modBackendDescription(config)}."
+	}
+
+/** Added to mod backend sign-in failures in developer mode, so a failing dev backend is not taken for production. */
+fun devModeLoginNote(config: BridgeConfig): String? =
+	if (config.devModeEnabled) {
+		"Developer mode is on: mod backend = ${modBackendDescription(config)}. /xclipsen dev off returns to production."
+	} else {
+		null
+	}
+
 /**
  * Backends to ask for public Bazaar prices, in order. Prices are public and read-only, so with developer mode on a
- * missing or broken local backend falls back to production instead of leaving the tracker on its hardcoded prices.
+ * missing or broken dev backend falls back to production instead of leaving the tracker on its hardcoded prices.
  */
 fun skyblockPriceBackendBaseUrls(config: BridgeConfig): List<String> =
 	listOf(activeModBackendBaseUrl(config), BridgeConfigManager.MOD_BACKEND_BASE_URL).filter { it.isNotBlank() }.distinct()
