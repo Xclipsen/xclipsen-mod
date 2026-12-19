@@ -167,4 +167,51 @@ class HumanRotationBoxTest {
 		assertTrue(maxSide in 0.5..7.0, "the 90° turns curve, by at most a few degrees ($maxSide°)")
 		assertTrue(maxPast in 0.3..5.0, "they overshoot, by at most a few degrees ($maxPast°)")
 	}
+
+	@Test
+	fun `boxed medium turns now and then overshoot into the box`() {
+		var misses = 0
+		for (seed in 1L..40L) {
+			reset()
+			HumanRotation.seed(seed)
+			// 30°: a precise or unboxed aim never misses there, a boxed one does in about a third of the turns.
+			val box = HumanRotation.AimBox(27.0f, 36.0f, -3.0f, 3.0f)
+			HumanRotation.aim(yaw, pitch, 28.0f, 0.0f, now, slack = 0.6f, box = box)
+			var entered = false
+			var outside = 0
+			var furthest = 0.0
+			run(2.0) {
+				if (inside(box)) entered = true else if (entered) outside++
+				if (entered) furthest = max(furthest, (yaw - 28.0f).toDouble())
+			}
+			assertTrue(entered, "seed $seed: the camera reached the box")
+			assertEquals(0, outside, "seed $seed: frames outside the box after entering it")
+			if (furthest > 1.0) misses++
+		}
+		assertTrue(misses in 4..24, "some boxed 30° turns overshoot ($misses of 40)")
+	}
+
+	@Test
+	fun `the session tempo drifts slowly by a few percent around 1`() {
+		for (seed in 1L..10L) {
+			HumanRotation.seed(seed)
+			var sum = 0.0
+			var low = Double.MAX_VALUE
+			var high = -Double.MAX_VALUE
+			var steepest = 0.0
+			val samples = 3600
+			for (second in 0 until samples) {
+				val t = 1_000_000_000L * second + 5_000_000_000L
+				val tempo = HumanRotation.tempo(t)
+				sum += tempo
+				low = minOf(low, tempo)
+				high = max(high, tempo)
+				steepest = max(steepest, abs(HumanRotation.tempo(t + 1_000_000_000L) - tempo))
+			}
+			assertTrue(low >= 0.92 - 1.0E-9 && high <= 1.08 + 1.0E-9, "seed $seed: tempo within ±8 % ($low..$high)")
+			assertTrue(high - low > 0.04, "seed $seed: the tempo changes over an hour ($low..$high)")
+			assertTrue(abs(sum / samples - 1.0) < 0.02, "seed $seed: about 1 on average (${sum / samples})")
+			assertTrue(steepest < 0.006, "seed $seed: nearly the same for moves a second apart ($steepest)")
+		}
+	}
 }

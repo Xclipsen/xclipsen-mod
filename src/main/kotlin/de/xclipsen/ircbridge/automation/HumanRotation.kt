@@ -21,7 +21,8 @@ import kotlin.math.sqrt
  * aims never restart a turn from rest or jump in speed, and every turn starts and ends softly (bell-shaped speed).
  *
  * Every larger move draws its own stiffness, pitch lag, a slight perpendicular arc and, on large turns, now and then an
- * over- or undershoot. Arc and miss are offsets of the pursued goal that are dropped part way, so the spring curves and
+ * over- or undershoot (boxed aims more often from 20° on: they stay inside their box, so they cost no time). A session
+ * tempo ([tempo]) speeds every move up or slows it down by a few percent, wandering over the minutes. Arc and miss are offsets of the pursued goal that are dropped part way, so the spring curves and
  * corrects through them without a stop. Yaw stays continuous (the target is unwrapped relative to the current yaw) so
  * the sent rotation never jumps by 360°; it is never folded back, so yaw may leave [-180, 180] (like vanilla mouse
  * turning; every consumer wraps it where needed).
@@ -113,6 +114,16 @@ internal object HumanRotation {
 	/** `overshoot = true`: turns of a few degrees already miss, often. */
 	private const val FORCED_MISS_MIN_ANGLE = 8.0
 	private const val FORCED_MISS_CHANCE = 0.55
+	/** Boxed aims (a block face): the miss stays inside the box, so medium turns already miss, now and then. */
+	private const val BOXED_MISS_MIN_ANGLE = 20.0
+	private const val BOXED_MISS_CHANCE = 0.3
+	/** The session tempo: two slow waves (periods in seconds) with these amplitudes, about ±8 % together. */
+	private const val TEMPO_SLOW_AMPLITUDE = 0.05
+	private const val TEMPO_SLOW_MIN_PERIOD = 240.0
+	private const val TEMPO_SLOW_MAX_PERIOD = 540.0
+	private const val TEMPO_FAST_AMPLITUDE = 0.03
+	private const val TEMPO_FAST_MIN_PERIOD = 50.0
+	private const val TEMPO_FAST_MAX_PERIOD = 150.0
 	/** Arc and miss offsets are dropped after this long even when the camera never got near them. */
 	private const val OFFSET_MAX_NS = 900L * MS
 	/** Tolerance (degrees) of the box checks against float rounding of the camera rotation. */
@@ -142,6 +153,13 @@ internal object HumanRotation {
 		}
 
 	private val random = java.util.Random()
+	/** Periods (seconds) and phases of the session tempo's two waves ([tempo]). */
+	private val tempoPeriods = DoubleArray(2)
+	private val tempoPhases = DoubleArray(2)
+
+	init {
+		drawTempo()
+	}
 	private var active = false
 	/** Longest settle (seconds) of the current move: shorter when the caller gave a duration. */
 	private var settleCapSeconds = SETTLE_MAX_SECONDS
@@ -315,7 +333,7 @@ internal object HumanRotation {
 			sqrt(STIFFNESS_BUDGET / distance.coerceAtLeast(1.0)).coerceIn(MIN_STIFFNESS, MAX_STIFFNESS) *
 				(0.85 + random.nextDouble() * 0.3) * (if (track) 1.1 else 1.0)
 		}
-		stiffness = (baseStiffness * (if (snappy) 1.2 else 1.0) / pace.coerceAtLeast(0.1f)).coerceIn(4.0, MAX_DURATION_STIFFNESS) * speedFactor
+		stiffness = (baseStiffness * (if (snappy) 1.2 else 1.0) / pace.coerceAtLeast(0.1f)).coerceIn(4.0, MAX_DURATION_STIFFNESS) * speedFactor * tempo(now)
 		settleCapSeconds = (if (durationMs != null) (durationMs.last / 1000.0 * DURATION_SETTLE_SHARE).coerceIn(0.015, SETTLE_MAX_SECONDS) else SETTLE_MAX_SECONDS) / speedFactor
 		pitchFactor = if (track) 0.92 + random.nextDouble() * 0.16 else 0.8 + random.nextDouble() * 0.35
 		moveStartNs = now
@@ -333,8 +351,8 @@ internal object HumanRotation {
 			arc[PITCH] = 0.0
 		}
 		// Now and then a big turn over- or undershoots by a few degrees; the spring corrects through it.
-		val missMin = if (overshoot == true) FORCED_MISS_MIN_ANGLE else DEFAULT_MISS_MIN_ANGLE
-		val missChance = if (overshoot == true) FORCED_MISS_CHANCE else DEFAULT_MISS_CHANCE
+		val missMin = if (overshoot == true) FORCED_MISS_MIN_ANGLE else if (boxed) BOXED_MISS_MIN_ANGLE else DEFAULT_MISS_MIN_ANGLE
+		val missChance = if (overshoot == true) FORCED_MISS_CHANCE else if (boxed) BOXED_MISS_CHANCE else DEFAULT_MISS_CHANCE
 		var missAmount = 0.0
 		if (!track && overshoot != false && distance > missMin && random.nextDouble() < missChance) {
 			missAmount = if (random.nextDouble() < 0.6) 1.0 + random.nextDouble() * 2.5 else -(0.8 + random.nextDouble() * 1.7)
@@ -497,7 +515,27 @@ internal object HumanRotation {
 		get() = settling
 
 	/** Seeds the profile randomness (tests). */
-	internal fun seed(value: Long) = random.setSeed(value)
+	internal fun seed(value: Long) {
+		random.setSeed(value)
+		drawTempo()
+	}
+
+	private fun drawTempo() {
+		tempoPeriods[0] = TEMPO_SLOW_MIN_PERIOD + random.nextDouble() * (TEMPO_SLOW_MAX_PERIOD - TEMPO_SLOW_MIN_PERIOD)
+		tempoPeriods[1] = TEMPO_FAST_MIN_PERIOD + random.nextDouble() * (TEMPO_FAST_MAX_PERIOD - TEMPO_FAST_MIN_PERIOD)
+		tempoPhases[0] = random.nextDouble() * 2.0 * PI
+		tempoPhases[1] = random.nextDouble() * 2.0 * PI
+	}
+
+	/**
+	 * The session tempo at [now] (nanoseconds): the factor on every move's stiffness, about 0.92..1.08 and 1 on average,
+	 * nearly the same for moves seconds apart and drifting over the minutes, as a player gets quicker or more relaxed.
+	 */
+	internal fun tempo(now: Long): Double {
+		val seconds = now / 1.0E9
+		return 1.0 + TEMPO_SLOW_AMPLITUDE * sin(2.0 * PI * seconds / tempoPeriods[0] + tempoPhases[0]) +
+			TEMPO_FAST_AMPLITUDE * sin(2.0 * PI * seconds / tempoPeriods[1] + tempoPhases[1])
+	}
 
 	fun onFrame(player: LocalPlayer) {
 		if (!step(player.yRot, player.xRot, System.nanoTime())) return
