@@ -19,7 +19,8 @@ object MineshaftPortals {
 	/** Called by [CommissionsFeature] every tick while the module is active; [enabled] is the option on this island. */
 	fun onTick(client: Minecraft, enabled: Boolean) {
 		val level = client.level
-		if (!enabled || level == null) {
+		val player = client.player
+		if (!enabled || level == null || player == null) {
 			boxes = emptyList()
 			return
 		}
@@ -30,9 +31,8 @@ object MineshaftPortals {
 			val name = stand.customName?.string ?: continue
 			if (!isPortalName(name)) continue
 			found += AABB(stand.x - HALF_WIDTH, stand.y, stand.z - HALF_WIDTH, stand.x + HALF_WIDTH, stand.y + HEIGHT, stand.z + HALF_WIDTH)
-			if (found.size >= MAX_PORTALS) break
 		}
-		boxes = found
+		boxes = if (found.size <= MAX_PORTALS) found else found.sortedBy { it.center.distanceToSqr(player.position()) }.take(MAX_PORTALS)
 	}
 
 	fun render(context: LevelRenderContext) {
@@ -55,6 +55,7 @@ object MineshaftPortals {
 	private const val PORTAL_SUFFIX = "Mineshaft Portal"
 	private const val MAX_NAME_LENGTH = 64
 	private const val SCAN_INTERVAL_TICKS = 10L
+	/** The nearest ones when more are loaded. */
 	private const val MAX_PORTALS = 16
 	private const val HALF_WIDTH = 0.5
 	/** From the name stand's feet up to its floating name (the top hologram line, about 2.2 blocks above them). */

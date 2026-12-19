@@ -56,6 +56,8 @@ internal object MiningSettings {
 			toggle("Highlight Mithril", { it.commissionsHighlightMithril }, { config, value -> config.commissionsHighlightMithril = value }, enabledWhen = commissionsHighlight)
 			toggle("Highlight Titanium", { it.commissionsHighlightTitanium }, { config, value -> config.commissionsHighlightTitanium = value }, enabledWhen = commissionsHighlight)
 			toggle("Visible Faces Only", { it.commissionsFaceOverlay }, { config, value -> config.commissionsFaceOverlay = value }, enabledWhen = commissionsHighlight)
+		}
+		group("Mineshaft") {
 			toggle(
 				"Highlight Mineshaft Portals",
 				{ it.commissionsHighlightMineshaftPortals },
