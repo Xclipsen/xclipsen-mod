@@ -44,6 +44,6 @@ abstract class MouseHandlerMixin {
 		if (window != Minecraft.getInstance().window.handle()) return
 		// Amethyst reports polled mouse buttons as released, so Farming Keybinds follow the button events instead.
 		MousematFarmingKeybinds.onMouseButton(buttonInfo.button(), action)
-		BotOwnInput.onMouseButton(action)
+		BotOwnInput.onMouseButton(buttonInfo.button(), action)
 	}
 }

@@ -14,6 +14,13 @@ import net.minecraft.client.input.KeyEvent
 internal object BotOwnInput {
 	@Volatile
 	private var lastPressMs = 0L
+	/** Own presses so far (movement keys left out), and those of the use key: a bot compares them with the last seen. */
+	@Volatile
+	var pressCount = 0L
+		private set
+	@Volatile
+	var usePressCount = 0L
+		private set
 
 	/** A key press ([action] [InputConstants.PRESS]) of [input]; movement keys are left out. */
 	fun onKey(input: KeyEvent, action: Int) {
@@ -22,12 +29,18 @@ internal object BotOwnInput {
 		val options = Minecraft.getInstance().options
 		val movement = listOf(options.keyUp, options.keyDown, options.keyLeft, options.keyRight, options.keyJump, options.keyShift, options.keySprint)
 		if (movement.any { KeyMappingHelper.getBoundKeyOf(it) == key }) return
-		lastPressMs = System.currentTimeMillis()
+		press(key)
 	}
 
-	/** A mouse button press ([action] [InputConstants.PRESS]). */
-	fun onMouseButton(action: Int) {
-		if (action == InputConstants.PRESS) lastPressMs = System.currentTimeMillis()
+	/** A mouse [button] press ([action] [InputConstants.PRESS]). */
+	fun onMouseButton(button: Int, action: Int) {
+		if (action == InputConstants.PRESS) press(InputConstants.Type.MOUSE.getOrCreate(button))
+	}
+
+	private fun press(key: InputConstants.Key) {
+		lastPressMs = System.currentTimeMillis()
+		pressCount++
+		if (KeyMappingHelper.getBoundKeyOf(Minecraft.getInstance().options.keyUse) == key) usePressCount++
 	}
 
 	/** Milliseconds since the player's last own press, or [Long.MAX_VALUE] before the first one. */

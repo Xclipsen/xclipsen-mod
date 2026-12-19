@@ -71,6 +71,17 @@ internal object AutoMinerClaimTrip {
 		if (uses > 0 && player != null && CommissionsFeature.isCommissionsMenu(client.gui.screen())) player.closeContainer()
 	}
 
+	/**
+	 * The player took over (another hotbar item) mid-trip: ends it like [cancel], without turning the claim off; the
+	 * same finished commissions are due again after [MIN_GAP_TICKS].
+	 */
+	fun abort(client: Minecraft) {
+		if (phase == null) return
+		cancel(client)
+		lastDone = emptySet()
+		lastEndTick = HotbarSwapGuard.currentTick()
+	}
+
 	/** The /commissions menu this trip opened: not a screen the bot stops on. */
 	fun ownsScreen(screen: Screen?): Boolean = phase != null && uses > 0 && CommissionsFeature.isCommissionsMenu(screen)
 
@@ -149,7 +160,11 @@ internal object AutoMinerClaimTrip {
 			Phase.USE -> {
 				if (now < waitUntil) return Result.Running
 				if (player.inventory.selectedSlot != slot) return fail(now, "the held slot left the Royal Pigeon")
-				if (AutomationInput.clickUse(client, guard)) {
+				// Checked again when the click is consumed: never with another item the player scrolled to meanwhile.
+				val heldGuard: (HitResult?) -> String? = { hit ->
+					if (player.inventory.selectedSlot != slot) "the Royal Pigeon is no longer in hand" else guard(hit)
+				}
+				if (AutomationInput.clickUse(client, heldGuard)) {
 					uses++
 					enter(Phase.OPENING, now)
 				} else if (now - waitUntil > USE_TIMEOUT_TICKS) {
