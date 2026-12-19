@@ -4,6 +4,7 @@ import de.xclipsen.ircbridge.ConfigSection
 import de.xclipsen.ircbridge.EspBoxStyle
 import de.xclipsen.ircbridge.HideonleafShardTracker
 import de.xclipsen.ircbridge.XclipsenSoundPickerRenderer
+import de.xclipsen.ircbridge.hideonleaf.HideonleafBot
 import de.xclipsen.ircbridge.hideonleaf.HideonleafMacroOptions
 import java.util.Locale
 import kotlin.math.round
@@ -26,6 +27,7 @@ internal object GalateaSettings {
 				{ it.hideonleafMacroStartProfileId }, { config, value -> config.hideonleafMacroStartProfileId = value },
 				{ it.hideonleafMacroStartLoadoutSlot }, { config, value -> config.hideonleafMacroStartLoadoutSlot = value },
 			)
+			macroToggleKey { HideonleafBot.toggleKey }
 			toggle(
 				"Disable Jump Boost", { it.hideonleafMacroDisableJumpBoost }, { config, value -> config.hideonleafMacroDisableJumpBoost = value },
 				description = "With Jump Boost active, every start first switches off Jump Boost and Rabbit in /boostercookie (Toggle Potion Effects).",

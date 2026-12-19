@@ -4,6 +4,7 @@ import net.fabricmc.fabric.api.client.rendering.v1.level.LevelRenderContext
 import net.minecraft.ChatFormatting
 import net.minecraft.client.Minecraft
 import net.minecraft.client.gui.GuiGraphicsExtractor
+import net.minecraft.client.gui.screens.Screen
 import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen
 import net.minecraft.client.render.XclipsenRenderLayers
 import net.minecraft.client.renderer.rendertype.RenderTypes
@@ -11,7 +12,9 @@ import net.minecraft.core.BlockPos
 import net.minecraft.core.component.DataComponents
 import net.minecraft.network.chat.TextColor
 import net.minecraft.world.entity.player.Inventory
+import net.minecraft.world.inventory.AbstractContainerMenu
 import net.minecraft.world.inventory.ContainerInput
+import net.minecraft.world.inventory.Slot
 import net.minecraft.world.item.ItemStack
 import net.minecraft.world.level.block.state.BlockState
 import net.minecraft.world.phys.AABB
@@ -21,7 +24,8 @@ import kotlin.random.Random
  * Commissions module for the mining islands: a HUD listing the active commissions with their progress and the blocks
  * still missing, a highlight of the blocks the active Mithril/Titanium commissions need, Mineshaft Portals marked with a
  * box and tracer ([MineshaftPortals]), and an optional auto-claim of finished commissions while the player has the
- * /commissions menu open. The commission list itself comes from the
+ * /commissions menu open (also for the Auto Miner's Royal Pigeon trip, [automationClaim]). The commission list itself
+ * comes from the
  * shared [CommissionTracker]; the Next Block Advisor reads it too.
  */
 object CommissionsFeature {
@@ -49,6 +53,16 @@ object CommissionsFeature {
 	private var claimedSlot = -1
 	private var claimedItem: ItemStack = ItemStack.EMPTY
 	private var claims = 0
+	/** Claim clicks so far (the Auto Miner counts a trip's claims from it). */
+	val claimCount: Int get() = claims
+	/**
+	 * Set by the Auto Miner while its Royal Pigeon has opened /commissions: the auto-claim then clicks also with Auto
+	 * Claim or the module off. The miner closes the menu once [menuClaim] says [MenuClaim.DONE].
+	 */
+	var automationClaim = false
+
+	/** What the auto-claim sees in the open /commissions menu ([menuClaim]). */
+	enum class MenuClaim { CLOSED, LOADING, CLAIMING, DONE }
 	/** HUD lines as coloured segments, rebuilt on tick. */
 	private var hudCache: List<List<Pair<String, Int>>> = emptyList()
 	/** The commission list [hudCache] was built from: a new list (a claim read from the menu) rebuilds it at once. */
@@ -62,6 +76,7 @@ object CommissionsFeature {
 		if (!active) {
 			clearHighlights()
 			MineshaftPortals.onTick(client, enabled = false)
+			if (automationClaim) autoClaim(client) else menuContainerId = -1
 			return
 		}
 		// Portals stand in the Glacite Tunnels, which belong to the Dwarven Mines island.
@@ -70,7 +85,7 @@ object CommissionsFeature {
 			hudSource = CommissionTracker.commissions
 			hudCache = buildHudLines()
 		}
-		if (config.commissionsAutoClaimEnabled) autoClaim(client) else menuContainerId = -1
+		if (config.commissionsAutoClaimEnabled || automationClaim) autoClaim(client) else menuContainerId = -1
 		val oreCommissions = CommissionTracker.activeOreCommissions()
 		shown = if (!config.commissionsHighlightEnabled) emptySet() else oreCommissions.mapNotNullTo(HashSet()) { commission ->
 			when (commission.ore) {
@@ -157,10 +172,11 @@ object CommissionsFeature {
 		clearHighlights()
 		MineshaftPortals.reset()
 		menuContainerId = -1
+		automationClaim = false
 	}
 
 	fun statusLine(): String =
-		"active=$active, targets=${targets.joinToString().ifEmpty { "none" }}, highlighted=${highlighted.size - removed.size}, portals=${MineshaftPortals.count()}, claims=$claims, " +
+		"active=$active, targets=${targets.joinToString().ifEmpty { "none" }}, highlighted=${highlighted.size - removed.size}, portals=${MineshaftPortals.count()}, claims=$claims${if (automationClaim) " (for the Auto Miner)" else ""}, " +
 			"${CommissionTracker.statusLine()}, packets=container clicks only for auto-claim"
 
 	/** HUD lines, rebuilt on tick rather than per frame. */
@@ -249,12 +265,11 @@ object CommissionsFeature {
 	 * says "Click to claim rewards!", with a short random pause before the first and between clicks.
 	 */
 	private fun autoClaim(client: Minecraft) {
-		val screen = client.gui.screen() as? AbstractContainerScreen<*>
-		if (screen == null || ChatFormatting.stripFormatting(screen.title.string)?.trim() != MENU_TITLE) {
+		val menu = commissionsMenu(client)?.menu
+		if (menu == null) {
 			menuContainerId = -1
 			return
 		}
-		val menu = screen.menu
 		if (menu.containerId != menuContainerId) {
 			menuContainerId = menu.containerId
 			menuOpenedTick = tick
@@ -264,12 +279,8 @@ object CommissionsFeature {
 		}
 		if (tick < lastClaimTick) return
 		// A slow server reply must not lead to a second click on the same commission.
-		if (claimedSlot in menu.slots.indices && ItemStack.matches(menu.slots[claimedSlot].item, claimedItem)) return
-		val slot = menu.slots.firstOrNull { slot ->
-			slot.container !is Inventory && slot.item.get(DataComponents.LORE)?.lines()?.any {
-				ChatFormatting.stripFormatting(it.string).orEmpty().contains(CLAIM_TEXT)
-			} == true
-		} ?: return
+		if (claimPending(menu)) return
+		val slot = claimableSlot(menu) ?: return
 		val player = client.player ?: return
 		val gameMode = client.gameMode ?: return
 		GuiRecorder.noteAutomatedClick()
@@ -278,6 +289,32 @@ object CommissionsFeature {
 		gameMode.handleContainerInput(menu.containerId, slot.index, 0, ContainerInput.PICKUP, player)
 		claims++
 		lastClaimTick = tick + Random.nextLong(CLAIM_GAP_MIN_TICKS, CLAIM_GAP_MAX_TICKS)
+	}
+
+	/**
+	 * The state of the open /commissions menu for the auto-claim: [MenuClaim.LOADING] until the auto-claim has seen it
+	 * and its items have arrived, [MenuClaim.CLAIMING] while a finished commission is left or a click is unanswered.
+	 */
+	fun menuClaim(client: Minecraft): MenuClaim {
+		val menu = commissionsMenu(client)?.menu ?: return MenuClaim.CLOSED
+		if (menu.containerId != menuContainerId || menu.slots.none { it.container !is Inventory && !it.item.isEmpty }) return MenuClaim.LOADING
+		return if (claimPending(menu) || claimableSlot(menu) != null) MenuClaim.CLAIMING else MenuClaim.DONE
+	}
+
+	fun isCommissionsMenu(screen: Screen?): Boolean =
+		screen is AbstractContainerScreen<*> && ChatFormatting.stripFormatting(screen.title.string)?.trim() == MENU_TITLE
+
+	private fun commissionsMenu(client: Minecraft): AbstractContainerScreen<*>? =
+		client.gui.screen()?.takeIf(::isCommissionsMenu) as AbstractContainerScreen<*>?
+
+	/** The last click's commission still shows unchanged: the server has not answered it yet. */
+	private fun claimPending(menu: AbstractContainerMenu): Boolean =
+		claimedSlot in menu.slots.indices && ItemStack.matches(menu.slots[claimedSlot].item, claimedItem)
+
+	private fun claimableSlot(menu: AbstractContainerMenu): Slot? = menu.slots.firstOrNull { slot ->
+		slot.container !is Inventory && slot.item.get(DataComponents.LORE)?.lines()?.any {
+			ChatFormatting.stripFormatting(it.string).orEmpty().contains(CLAIM_TEXT)
+		} == true
 	}
 
 	private fun clearHighlights() {

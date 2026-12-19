@@ -98,7 +98,8 @@ object HideonleafBot {
 
 	private enum class AfterTeleport { CONTINUE_PLAN, ENTER }
 
-	private val toggleKey: KeyMapping = KeyMappingHelper.registerKeyMapping(
+	/** Start/stop key, also in the module settings (Start/Stop Key). */
+	internal val toggleKey: KeyMapping = KeyMappingHelper.registerKeyMapping(
 		KeyMapping(
 			"key.xclipsen.hideonleaf_bot",
 			InputConstants.Type.KEYBOARD,

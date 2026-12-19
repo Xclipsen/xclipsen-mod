@@ -46,6 +46,10 @@ object AutoMinerOptions {
 	@Volatile
 	var useAbility = true
 
+	/** Claim finished commissions with the Royal Pigeon from the hotbar ([AutoMinerClaimTrip]). */
+	@Volatile
+	var pigeonClaim = true
+
 	/** Mode during the Mithril Gourmand: FASTEST by default (Tasty Mithril drops per Mithril block). */
 	@Volatile
 	var gourmandFastest = true
@@ -127,6 +131,7 @@ object AutoMinerOptions {
 		lookSpeed = config.autoMinerLookSpeedPercent.coerceIn(MIN_LOOK_SPEED_PERCENT, MAX_LOOK_SPEED_PERCENT) / 100.0
 		idleTimeoutSeconds = config.autoMinerIdleTimeoutSeconds.coerceIn(MIN_IDLE_TIMEOUT_SECONDS, MAX_IDLE_TIMEOUT_SECONDS)
 		useAbility = config.autoMinerUseAbility
+		pigeonClaim = config.autoMinerPigeonClaim
 		gourmandFastest = normalizeMode(config.autoMinerGourmandMode) == MODE_FASTEST
 		gourmandAlert = config.autoMinerGourmandAlertEnabled
 		gourmandSound = sound(config.autoMinerGourmandAlertSoundId, config.autoMinerGourmandAlertSoundVolume, config.autoMinerGourmandAlertSoundPitch)

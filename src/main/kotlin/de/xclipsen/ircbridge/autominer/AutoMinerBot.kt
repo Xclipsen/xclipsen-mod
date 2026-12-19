@@ -78,8 +78,9 @@ object AutoMinerBot {
 	enum class State(val label: String) {
 		SWITCH_TOOL("Switching to the pickaxe"),
 		MINING("Mining"),
-		WAITING("Waiting for ore"),
+		WAITING("Waiting for ore, mouse free"),
 		ABILITY("Using the ability"),
+		CLAIM("Claiming commissions"),
 	}
 
 	/** How a dig on the current target has to be (re)started. */
@@ -87,7 +88,8 @@ object AutoMinerBot {
 
 	private enum class AbilityPhase { AIM, CLICKED }
 
-	private val toggleKey: KeyMapping = KeyMappingHelper.registerKeyMapping(
+	/** Start/stop key, also in the module settings (Start/Stop Key). */
+	internal val toggleKey: KeyMapping = KeyMappingHelper.registerKeyMapping(
 		KeyMapping("key.xclipsen.auto_miner", InputConstants.Type.KEYBOARD, InputConstants.UNKNOWN.value, XclipsenKeys.CATEGORY),
 	)
 
@@ -140,6 +142,12 @@ object AutoMinerBot {
 	/** The eye in the last tick, and the last tick it moved (the player walks, sneaks, jumps or falls). */
 	private var lastEye: Vec3? = null
 	private var lastMoveTick = Long.MIN_VALUE / 2
+	/** Camera of the last tick and when the player last turned it while waiting (the mouse is free then). */
+	private var lookYaw = 0.0f
+	private var lookPitch = 0.0f
+	private var lastLookTick = Long.MIN_VALUE / 2
+	private var claimTrips = 0
+	private var claimed = 0
 	/** The eye the camera's aim was last turned from; a moved eye re-aims ([followTarget]). */
 	private var aimEye: Vec3? = null
 	/** The eye when [next] was picked, and when the last pick while waiting ran. */
@@ -245,7 +253,7 @@ object AutoMinerBot {
 		}
 		val screen = client.gui.screen()
 		pauseScreenOpen = screen is PauseScreen
-		if (screen != null && !(screenGraceTicks > 0 && screen is ChatScreen)) {
+		if (screen != null && !(screenGraceTicks > 0 && screen is ChatScreen) && !AutoMinerClaimTrip.ownsScreen(screen)) {
 			// The player's own screens stop quietly, also a server menu right after their own key or click; one the server
 			// shows by itself (a menu, a loading screen) is a failsafe.
 			val kind = BotScreenPolicy.kindOf(screen)
@@ -273,6 +281,12 @@ object AutoMinerBot {
 		}
 		if (tickMaxRuntime()) return
 		trackMovement(player)
+		trackLook(player)
+		if (state == State.CLAIM) {
+			tickClaim(client, player)
+			if (runTicks % HUD_REFRESH_TICKS == 0 || stateTicks == 1) refreshHud()
+			return
+		}
 		if (AutoMinerOptions.preset == AutoMinerOptions.PRESET_COMMISSIONS && !gourmandHere() && !tickCommission(client, player)) return
 		val current = resolvePlan()
 		plan = current
@@ -283,6 +297,7 @@ object AutoMinerBot {
 			State.SWITCH_TOOL -> tickSwitchTool(player)
 			State.ABILITY -> tickAbility(client, player, gameMode)
 			State.MINING, State.WAITING -> tickMining(client, player, gameMode)
+			State.CLAIM -> Unit
 		}
 		observeDig(gameMode)
 		if (runTicks % HUD_REFRESH_TICKS == 0 || stateTicks == 1) refreshHud()
@@ -295,8 +310,11 @@ object AutoMinerBot {
 		HumanRotation.onFrame(player)
 	}
 
-	/** User mouse turning is ignored while the bot steers the camera. */
-	fun locksMouse(): Boolean = isRunning
+	/**
+	 * User mouse turning is ignored while the bot steers the camera; while it waits for ore the mouse is free, so the
+	 * player can walk to the next spot, and the miner goes on there by itself.
+	 */
+	fun locksMouse(): Boolean = isRunning && state != State.WAITING
 
 	fun onGameMessage(message: Component, overlay: Boolean) {
 		if (overlay || !(isRunning || AutoMinerOptions.moduleEnabled)) return
@@ -387,7 +405,9 @@ object AutoMinerBot {
 		AutoMinerOptions.PRESET_COMMISSIONS -> when {
 			miningIsland() != IslandType.DWARVEN_MINES -> "the Commissions preset only works in the Dwarven Mines and the Glacite Tunnels"
 			!CommissionTracker.widgetSeen -> "the tab list shows no commissions: add the Commissions widget in /tab"
+			// All done: the Royal Pigeon trip claims them after the start (without a pigeon the run stops on it).
 			else -> AutoMinerCommissions.stopReason(CommissionTracker.commissions, CommissionTracker.currentZone(), commissionFamilyUsable())
+				?.takeUnless { it == AutoMinerCommissions.ALL_DONE && AutoMinerOptions.pigeonClaim }
 		}
 		else -> if (AutoMinerOptions.families.isEmpty() && AutoMinerOptions.blockIds.isEmpty() && !AutoMinerOptions.mineshaftHunting) {
 			"choose at least one target in its settings"
@@ -437,6 +457,7 @@ object AutoMinerBot {
 		AutoMinerDebug.log { "STOP '$reason' (${cause.name.lowercase(Locale.ROOT)}) in $state | ${statusLine()}" }
 		isRunning = false
 		lastStopReason = reason
+		AutoMinerClaimTrip.cancel(Minecraft.getInstance())
 		AutomationInput.deactivate()
 		HumanRotation.clear()
 		// The rotation is shared with the etherwarp waypoint assist, which always turns at the normal speed.
@@ -510,6 +531,10 @@ object AutoMinerBot {
 		pauseScreenOpen = false
 		lastDestroying = false
 		lastDestroyPos = null
+		lastLookTick = Long.MIN_VALUE / 2
+		claimTrips = 0
+		claimed = 0
+		AutoMinerClaimTrip.resetRun()
 	}
 
 	private fun failsafeOptions(slot: Int) = BotFailsafe.Options(
@@ -541,7 +566,7 @@ object AutoMinerBot {
 		val limit = AutoMinerOptions.maxRuntimeMinutes
 		if (limit <= 0) return false
 		val elapsed = System.currentTimeMillis() - runStartMs
-		val safe = BotMaxRuntime.safeToStop(busy = state == State.ABILITY, standingStill = true, sneakHeld = false)
+		val safe = BotMaxRuntime.safeToStop(busy = state == State.ABILITY || state == State.CLAIM, standingStill = true, sneakHeld = false)
 		return when (BotMaxRuntime.decide(elapsed, limit, safe)) {
 			BotMaxRuntime.Decision.RUN, BotMaxRuntime.Decision.WIND_DOWN -> false
 			BotMaxRuntime.Decision.STOP, BotMaxRuntime.Decision.FORCE_STOP -> {
@@ -565,6 +590,60 @@ object AutoMinerBot {
 			return
 		}
 		if (++toolSwitchTicks > TOOL_SWITCH_TIMEOUT_TICKS) stop("could not switch to the mining tool in slot ${toolSlot + 1}", BotStopCause.FAILSAFE)
+	}
+
+	// ── Commission claim (Royal Pigeon) ──────────────────────────────
+
+	/**
+	 * Starts the Royal Pigeon trip ([AutoMinerClaimTrip]) when a commission is done: between two blocks or while
+	 * waiting, never during the Mithril Gourmand (its time runs).
+	 */
+	private fun tryClaim(player: LocalPlayer): Boolean {
+		if (gourmandHere()) return false
+		val tick = HotbarSwapGuard.currentTick()
+		val slot = AutoMinerClaimTrip.pigeonSlotIfDue(player, tick) ?: return false
+		AutomationInput.releaseAttack()
+		dropTargets("claiming commissions")
+		carryPos = null
+		AutoMinerClaimTrip.begin(slot, tick)
+		claimTrips++
+		AutoMinerDebug.log { "CLAIM start: Royal Pigeon in slot ${slot + 1}, done=${AutoMinerClaimTrip.doneNames(CommissionTracker.commissions).sorted()}" }
+		setState(State.CLAIM, "commission done")
+		return true
+	}
+
+	private fun tickClaim(client: Minecraft, player: LocalPlayer) {
+		when (val result = AutoMinerClaimTrip.tick(client, player, ::attackGuard)) {
+			AutoMinerClaimTrip.Result.Running -> Unit
+			is AutoMinerClaimTrip.Result.Done -> {
+				claimed += result.claimed
+				AutoMinerDebug.log { "CLAIM done: ${result.claimed} claimed" }
+				if (result.claimed > 0) announce("claimed ${result.claimed} commission${if (result.claimed == 1) "" else "s"} with the Royal Pigeon.")
+				// The menu has shown the new commissions: choose again right away.
+				commissionSource = null
+				resumeTool("claim done")
+			}
+			is AutoMinerClaimTrip.Result.Failed -> {
+				AutoMinerDebug.log { "CLAIM failed: ${result.reason}" }
+				announce("Royal Pigeon claim off for this run: ${result.reason}.")
+				resumeTool("claim failed")
+			}
+		}
+	}
+
+	private fun resumeTool(why: String) {
+		toolSwitchTicks = 0
+		setState(State.SWITCH_TOOL, why)
+	}
+
+	/** While waiting the mouse is free ([locksMouse]): a turn by the player holds off the next pick ([LOOK_SETTLE_TICKS]). */
+	private fun trackLook(player: LocalPlayer) {
+		val yaw = player.yRot
+		val pitch = player.xRot
+		// The first waiting tick may still carry the bot's last eased frame.
+		if (state == State.WAITING && stateTicks > 1 && (yaw != lookYaw || pitch != lookPitch)) lastLookTick = HotbarSwapGuard.currentTick()
+		lookYaw = yaw
+		lookPitch = pitch
 	}
 
 	// ── Mining ───────────────────────────────────────────────────────
@@ -617,7 +696,7 @@ object AutoMinerBot {
 		val digging = gameMode.isDestroying && accessor.xclipsenDestroyBlockPos() == current.pos
 		// Between two blocks only: a running dig is not thrown away for the ability, also not one vanilla started this
 		// tick (observeDig only stamps it at the end of the tick).
-		if (digStartTick < 0 && !digging && tryAbility(client, player)) return
+		if (digStartTick < 0 && !digging && (tryAbility(client, player) || tryClaim(player))) return
 		when (restart) {
 			Restart.RELEASE -> {
 				// Vanilla still counts an old dig on this block: let go for a tick, so the click below starts a new one.
@@ -853,14 +932,17 @@ object AutoMinerBot {
 
 	private fun tickWaiting(player: LocalPlayer) {
 		AutomationInput.releaseAttack()
+		if (tryClaim(player)) return
 		val now = System.currentTimeMillis()
 		if (state != State.WAITING) {
 			setState(State.WAITING, AutoMinerTargeting.statusLine())
 			waitingSinceMs = now
-			HumanRotation.loosen(player, HumanRotation.IDLE_SLACK)
+			// The mouse is free while waiting ([locksMouse]): the camera stays where the player turns it.
+			HumanRotation.clear()
 		}
-		// The player walks to new ore: no idle stop while they move.
-		if (lastMoveTick == HotbarSwapGuard.currentTick()) waitingSinceMs = now
+		// The player walks or looks around for new ore: no idle stop meanwhile.
+		val tick = HotbarSwapGuard.currentTick()
+		if (lastMoveTick == tick || lastLookTick == tick) waitingSinceMs = now
 		val idleMs = now - waitingSinceMs
 		if (idleMs >= AutoMinerOptions.idleTimeoutSeconds * 1000L) {
 			val what = if (plan?.kind == AutoMinerPlan.Kind.COMMISSIONS) "commission ore" else "ore"
@@ -876,6 +958,8 @@ object AutoMinerBot {
 		val tick = HotbarSwapGuard.currentTick()
 		if (pickTick == tick) return null
 		if (after == null && state == State.WAITING) {
+			// The player is turning the free mouse: the camera is theirs until it rests a moment.
+			if (tick - lastLookTick < LOOK_SETTLE_TICKS) return null
 			val gap = if (movedFrom(waitPickEye, NEXT_STALE_DISTANCE)) MOVING_REPICK_TICKS else WAIT_REPICK_TICKS
 			if (tick - lastWaitPickTick < gap) return null
 		}
@@ -967,6 +1051,15 @@ object AutoMinerBot {
 				dropTargets("no commission ore in reach")
 			}
 			is AutoMinerCommissions.Choice.Stop -> {
+				// Everything done and the Royal Pigeon can claim it: wait for the trip instead of stopping.
+				if (choice.reason == AutoMinerCommissions.ALL_DONE && AutoMinerClaimTrip.canClaim(player, HotbarSwapGuard.currentTick())) {
+					if (previous != null) {
+						AutoMinerDebug.log { "COMMISSION all done: waiting for the Royal Pigeon claim" }
+						commission = null
+						dropTargets("all commissions done")
+					}
+					return true
+				}
 				stop(choice.reason, BotStopCause.END)
 				return false
 			}
@@ -1221,6 +1314,7 @@ object AutoMinerBot {
 			" taken=$takenByOthers stuck=$stuckTargets missedAims=$missedAims restarts=$restarts excluded=${excluded.size} " +
 			String.format(Locale.ROOT, "walked=%.1f moving=%s leftBehind=%d reaims=%d playerBlocks=%d ", walkedBlocks, isMoving(HotbarSwapGuard.currentTick()), leftBehind, reaims, playerBlocks) +
 			"ability=${if ((plan ?: resolvePlan()).useAbility) "on" else "off"} uses=$abilityUses gourmand=$gourmandActive tasty=${tasty.count} " +
+				"claims=$claimed in $claimTrips trips (${AutoMinerClaimTrip.statusLine()}) mouseFree=${!locksMouse()} " +
 			"debug=${AutoMinerDebug.statusText()} lastStop='${lastStopReason.ifEmpty { "none" }}' | targeting: ${AutoMinerTargeting.statusLine()}"
 	}
 
@@ -1305,6 +1399,8 @@ object AutoMinerBot {
 	private const val MOVE_EPSILON_SQ = 1.0E-4
 	/** Ticks after the last move the player still counts as moving (timeouts let go instead of excluding). */
 	private const val MOVE_GRACE_TICKS = 10L
+	/** A turn of the free mouse while waiting holds off the next pick this long (the player looks for the next spot). */
+	private const val LOOK_SETTLE_TICKS = 12L
 	/** A moved eye re-aims at the target from this far on (squared blocks; 0.01 blocks). */
 	private const val AIM_FOLLOW_EPSILON_SQ = 1.0E-4
 	/** The next block and the picks while waiting are taken again once the eye moved this far (blocks). */

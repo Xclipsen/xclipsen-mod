@@ -50,10 +50,11 @@ class AutoMinerCommissionsTest {
 		assertEquals("Royal Mines Titanium", assertIs<AutoMinerCommissions.Choice.Work>(inZone).commission.name)
 		val elsewhere = AutoMinerCommissions.choose(list, "Upper Mines", everywhere, setOf("mithril", "titanium"))
 		assertEquals("Mithril Miner", assertIs<AutoMinerCommissions.Choice.Work>(elsewhere).commission.name)
+		// Only open in another zone: wait (mouse free) for the player to walk there.
 		val onlyZone = listOf(commission("Royal Mines Titanium", 80.0))
-		assertEquals(AutoMinerCommissions.NONE_HERE, assertIs<AutoMinerCommissions.Choice.Stop>(
-			AutoMinerCommissions.choose(onlyZone, "Upper Mines", everywhere, setOf("titanium")),
-		).reason)
+		val away = AutoMinerCommissions.choose(onlyZone, "Upper Mines", everywhere, setOf("titanium"))
+		assertEquals("Royal Mines Titanium", assertIs<AutoMinerCommissions.Choice.Wait>(away).open.single().name)
+		assertNull(AutoMinerCommissions.stopReason(onlyZone, "Upper Mines", everywhere))
 	}
 
 	@Test
@@ -72,12 +73,14 @@ class AutoMinerCommissionsTest {
 	}
 
 	@Test
-	fun `no mining commission at all, or gemstones where none grow, is nothing to work on here`() {
+	fun `no mining commission at all is nothing to work on, gemstones where none grow wait`() {
 		val slayers = listOf(commission("Goblin Slayer", 10.0), commission("Hard Stone Miner", 50.0))
 		assertEquals(AutoMinerCommissions.NONE_HERE, AutoMinerCommissions.stopReason(slayers, "", everywhere))
 		assertEquals(AutoMinerCommissions.NONE_HERE, AutoMinerCommissions.stopReason(emptyList(), "", everywhere))
+		// Gemstones where none grow (the Dwarven Mines): wait for the walk into the Glacite Tunnels, never mine them here.
 		val gems = listOf(commission("Ruby Gemstone Collector", 10.0))
-		assertEquals(AutoMinerCommissions.NONE_HERE, AutoMinerCommissions.stopReason(gems, "", noGemstones))
+		assertNull(AutoMinerCommissions.stopReason(gems, "", noGemstones))
+		assertIs<AutoMinerCommissions.Choice.Wait>(AutoMinerCommissions.choose(gems, "", noGemstones, setOf("gemstone:red")))
 		assertNull(AutoMinerCommissions.stopReason(gems, "", everywhere))
 	}
 }
