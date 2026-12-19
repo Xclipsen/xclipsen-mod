@@ -119,6 +119,11 @@ internal class TrackerSyncState(file: TrackerSyncFile? = null, private val newRe
 	/** Request id of the mutation on the wire, if any. */
 	var sending: String? = null
 		private set
+	/**
+	 * Earliest time the next mutation goes out once the backend answered the last one: answering books the running time
+	 * since the last commit as new growth, so without this pause a running tracker would send again on the next tick.
+	 */
+	private var sendNotBeforeMs = 0L
 	/** The lifetime the tracker was last given or booked: [canonical] with [pending] applied. */
 	private var baseline: TrackerCounts = projected()
 
@@ -167,9 +172,12 @@ internal class TrackerSyncState(file: TrackerSyncFile? = null, private val newRe
 		return baseline.copy()
 	}
 
-	/** The head mutation to send now (marked attempted and on the wire), or null while one is out or none is due. */
-	fun nextToSend(): TrackerPendingMutation? {
-		if (!fetched || sending != null) return null
+	/**
+	 * The head mutation to send at [nowMs] (marked attempted and on the wire), or null while one is out, none is due or
+	 * the pause after the last answered one ([SEND_INTERVAL_MS]) still runs.
+	 */
+	fun nextToSend(nowMs: Long): TrackerPendingMutation? {
+		if (!fetched || sending != null || nowMs < sendNotBeforeMs) return null
 		val head = pending.firstOrNull() ?: return null
 		head.attempted = true
 		sending = head.requestId
@@ -177,15 +185,17 @@ internal class TrackerSyncState(file: TrackerSyncFile? = null, private val newRe
 	}
 
 	/** The backend applied the head (now or earlier: a replay, or its id is taken because it was applied before). */
-	fun onApplied(requestId: String, remoteRevision: Long, remote: TrackerCounts): TrackerCounts {
+	fun onApplied(requestId: String, remoteRevision: Long, remote: TrackerCounts, nowMs: Long): TrackerCounts {
 		sending = null
+		sendNotBeforeMs = nowMs + SEND_INTERVAL_MS
 		if (pending.firstOrNull()?.requestId == requestId) pending.removeAt(0)
 		return adopt(remoteRevision, remote)
 	}
 
 	/** The backend refused the head for good (malformed or over its limits): it is dropped. */
-	fun onRejected(requestId: String) {
+	fun onRejected(requestId: String, nowMs: Long) {
 		sending = null
+		sendNotBeforeMs = nowMs + SEND_INTERVAL_MS
 		if (pending.firstOrNull()?.requestId == requestId) pending.removeAt(0)
 		baseline = projected()
 	}
@@ -220,6 +230,8 @@ internal class TrackerSyncState(file: TrackerSyncFile? = null, private val newRe
 	}
 
 	companion object {
+		/** At most one answered mutation per tracker this often (the backend's `trackers` limit is 120 per minute and account). */
+		const val SEND_INTERVAL_MS = 60_000L
 		private val REQUEST_ID = Regex("^[A-Za-z0-9_-]{8,128}$")
 
 		fun randomRequestId(): String = UUID.randomUUID().toString().replace("-", "")
@@ -230,9 +242,9 @@ internal class TrackerSyncState(file: TrackerSyncFile? = null, private val newRe
  * Keeps one profit tracker's lifetime in the mod backend (`/api/trackers/<kind>`), per Minecraft account, so every
  * device of the account shows the same totals. The backend record is the truth: on [load] the tracker gets the cached
  * record plus the unsent mutations, then the backend's record once it answers. What the tracker counts is booked with
- * [commit] and sent one mutation at a time from [tick]; offline it waits in the cache file
- * (`config/Xclipsen/trackers/<kind>/<uuid>.json`). The old local-only lifetime file is uploaded once as an increment and
- * then renamed to `.migrated`. Everything runs on the client thread; HTTP runs on a daemon thread.
+ * [commit] and sent one mutation at a time from [tick], at most one per [TrackerSyncState.SEND_INTERVAL_MS]; offline it
+ * waits in the cache file (`config/Xclipsen/trackers/<kind>/<uuid>.json`). The old local-only lifetime file is uploaded
+ * once as an increment and then renamed to `.migrated`. Everything runs on the client thread; HTTP runs on a daemon thread.
  *
  * [current] returns the tracker's lifetime now (booking any running time first); [apply] replaces it.
  */
@@ -329,7 +341,7 @@ class TrackerBackendSync<T : Any>(
 			}
 			return
 		}
-		val head = state.nextToSend() ?: return
+		val head = state.nextToSend(now) ?: return
 		val request = BackendTrackerMutationRequest().also {
 			it.requestId = head.requestId
 			it.expectedRevision = state.revision
@@ -367,14 +379,14 @@ class TrackerBackendSync<T : Any>(
 		when {
 			status == 200 && remote != null && counts != null -> {
 				commitCurrent()
-				apply(fromCounts(state.onApplied(requestId, remote.revision, counts)))
+				apply(fromCounts(state.onApplied(requestId, remote.revision, counts, System.currentTimeMillis())))
 				save()
 				succeeded()
 			}
 			// The id is already taken: requestIds are random, so the backend applied this mutation in an earlier attempt.
 			status == 409 && result?.response?.error == "requestId already used for a different mutation" && remote != null && counts != null -> {
 				commitCurrent()
-				apply(fromCounts(state.onApplied(requestId, remote.revision, counts)))
+				apply(fromCounts(state.onApplied(requestId, remote.revision, counts, System.currentTimeMillis())))
 				save()
 				succeeded()
 			}
@@ -386,7 +398,7 @@ class TrackerBackendSync<T : Any>(
 			status == 400 -> {
 				logger.warn("Dropping a {} mutation the backend refused (HTTP 400)", label)
 				commitCurrent()
-				state.onRejected(requestId)
+				state.onRejected(requestId, System.currentTimeMillis())
 				apply(fromCounts(state.projected()))
 				save()
 				lastProblem = "HTTP 400"
