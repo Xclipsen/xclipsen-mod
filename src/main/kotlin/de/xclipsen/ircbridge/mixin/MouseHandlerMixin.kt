@@ -26,6 +26,8 @@ abstract class MouseHandlerMixin {
 		)],
 	)
 	private fun xclipsenLockMouseRotation(args: Args) {
+		// The Auto Miner hands the camera over when the player turns the mouse on purpose.
+		if (AutoMinerBot.locksMouse()) AutoMinerBot.onLockedMouseTurn(args.get<Double>(0), args.get<Double>(1))
 		if (!MousematFeature.shouldLockCamera() && !HideonleafBot.locksMouse() && !AutoMinerBot.locksMouse() && !EtherwarpWaypointAssist.locksMouse()) return
 		args.set(0, 0.0)
 		args.set(1, 0.0)
