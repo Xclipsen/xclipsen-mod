@@ -337,6 +337,7 @@ internal object MiningDiagnostics {
 			contextReason = "enable"
 			val waiting = if (LocationTracker.isOnHypixelSkyBlock) "" else " It starts recording once you are on Hypixel SkyBlock."
 			context.source.sendFeedback(Component.literal("Mining diagnostic on: digs are recorded and uploaded to the mod backend.$waiting"))
+			localBackendWarning()?.let { context.source.sendFeedback(Component.literal(it).withStyle(ChatFormatting.GOLD)) }
 		} else {
 			// The open digs are summarised while the upload still captures.
 			tracker.finishAll(tick)
@@ -366,10 +367,26 @@ internal object MiningDiagnostics {
 		return 1
 	}
 
-	fun statusLines(): List<String> = listOf(
+	fun statusLines(): List<String> = listOfNotNull(
 		"recording=$recording (enabled=$enabled, skyblock=${LocationTracker.isOnHypixelSkyBlock}), island=${LocationTracker.currentIsland}, " +
 			"digs=${tracker.digCount} (open ${tracker.pendingDigs}), summarised=${tracker.summary.total}, lines=$linesWritten",
+		"backend=${uploadBackend()}",
+		localBackendWarning(),
 	) + upload.statusLines()
+
+	/** Where the uploads go: the active mod backend, which developer mode switches to the local one. */
+	private fun uploadBackend(): String =
+		XclipsenIrcBridgeClient.instance?.config()?.let(::activeModBackendBaseUrl).orEmpty().ifBlank { "none" }
+
+	/**
+	 * Developer mode (needed for this command) also points the mod backend at the local one, so the uploads would go
+	 * there instead of production. Returns the hint to turn it off again, or null on the production backend.
+	 */
+	private fun localBackendWarning(): String? {
+		val backend = uploadBackend()
+		if (backend == BridgeConfigManager.MOD_BACKEND_BASE_URL) return null
+		return "Uploads go to $backend while developer mode is on. Use /xclipsen dev off to upload to production; the diagnostic stays on."
+	}
 
 	// ── Helpers ───────────────────────────────────────────────────────
 
