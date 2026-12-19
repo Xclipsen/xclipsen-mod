@@ -356,7 +356,8 @@ internal class BlockSight(
 	 * to where the camera looks now ([look], a unit vector; [MiningFaceAim.nearestUv]) within [MiningFaceAim.AIM_LIMIT],
 	 * then moved a little inwards and along the face; the face whose point needs the smallest turn wins. A point
 	 * no ray reaches ([reachesAround]: not on a knife's edge either) moves halfway towards its face centre, then onto it.
-	 * Null when no ray reaches the block that way. Up to 45 rays (at most three faces look at the eye).
+	 * Without any such point, the visibility samples of the open faces stand in (the one nearest the look). Null when no
+	 * ray reaches the block that way. Up to 45 rays, 120 for a block seen only in part (at most three faces look at the eye).
 	 */
 	fun lazyAimPoint(pos: BlockPos, look: Vec3, random: Random): Vec3? {
 		val center = Vec3.atCenterOf(pos)
@@ -379,6 +380,20 @@ internal class BlockSight(
 					best = point
 				}
 				break
+			}
+		}
+		if (best != null) return best
+		for ((face, offset) in MiningSearchCore.FACES.withIndex()) {
+			val (fx, fy, fz) = offset
+			if (facing(pos, center, fx, fy, fz) <= 0.0) continue
+			for ((u, v) in FACE_SAMPLES) {
+				val point = MiningFaceAim.facePoint(center, face, u, v)
+				if (!reachesAround(pos, center, face, u, v, point)) continue
+				val dot = look.dot(point.subtract(eye).normalize())
+				if (dot > bestDot) {
+					bestDot = dot
+					best = point
+				}
 			}
 		}
 		return best
