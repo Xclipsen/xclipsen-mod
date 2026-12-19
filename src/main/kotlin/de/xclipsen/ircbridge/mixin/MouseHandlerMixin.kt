@@ -3,6 +3,7 @@ package de.xclipsen.ircbridge.mixin
 import de.xclipsen.ircbridge.EtherwarpWaypointAssist
 import de.xclipsen.ircbridge.MousematFarmingKeybinds
 import de.xclipsen.ircbridge.MousematFeature
+import de.xclipsen.ircbridge.autominer.AutoMinerBot
 import de.xclipsen.ircbridge.hideonleaf.HideonleafBot
 import net.minecraft.client.Minecraft
 import net.minecraft.client.MouseHandler
@@ -24,7 +25,7 @@ abstract class MouseHandlerMixin {
 		)],
 	)
 	private fun xclipsenLockMouseRotation(args: Args) {
-		if (!MousematFeature.shouldLockCamera() && !HideonleafBot.locksMouse() && !EtherwarpWaypointAssist.locksMouse()) return
+		if (!MousematFeature.shouldLockCamera() && !HideonleafBot.locksMouse() && !AutoMinerBot.locksMouse() && !EtherwarpWaypointAssist.locksMouse()) return
 		args.set(0, 0.0)
 		args.set(1, 0.0)
 	}
@@ -33,6 +34,7 @@ abstract class MouseHandlerMixin {
 	@Inject(method = ["handleAccumulatedMovement()V"], at = [At("HEAD")])
 	private fun xclipsenHideonleafRotation(ci: CallbackInfo) {
 		HideonleafBot.onFrame()
+		AutoMinerBot.onFrame()
 		EtherwarpWaypointAssist.onFrame()
 	}
 

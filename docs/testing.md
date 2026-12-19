@@ -142,18 +142,20 @@ python3 -I scripts/bobby-island-report.py --mithril-map <bobby>/679
 python3 -I scripts/merge-bobby-regions.py --box=-272,271,-256,575 data/dwarven-region <bobby>/679
 ```
 
-**Run.** The scripted miner (until `/xclipsen miner start` exists) looks at the nearest visible ore and holds the
-attack key; with the Auto Miner present, `auto` starts it by its command instead.
+**Run.** `auto` (the default) starts the Auto Miner by `/xclipsen miner start` (module switched on for the run);
+`scripted` is the old reference miner, which snaps the camera to the nearest visible ore and holds the attack key.
 
 ```bash
 XCLIPSEN_SIM_SCENARIO=mining scripts/sim-autotest.sh 120
 XCLIPSEN_SIM_SCENARIO=mining XCLIPSEN_SIM_LATENCY=0 XCLIPSEN_SIM_SET=inputJitter=0,oreRegenDelay=100 scripts/sim-autotest.sh 60
 XCLIPSEN_SIM_SCENARIO=mining XCLIPSEN_SIM_MINER=macro XCLIPSEN_SIM_GOURMAND_AT=10 XCLIPSEN_SIM_START_AT=-55.5,143,137.5 scripts/sim-autotest.sh 300
+XCLIPSEN_SIM_SCENARIO=mining XCLIPSEN_SIM_MINER_CONFIG=autoMinerMode=fastest,autoMinerMineshaftHunting=true XCLIPSEN_SIM_PORTAL_AT=60 scripts/sim-autotest.sh 90
 ./gradlew runTestmodClient -PskipUpload -PtestmodWorld=dwarven -PtestmodDwarvenRegionDir=$PWD/data/dwarven-region   # manual
 ```
 
 `XCLIPSEN_SIM_MINER` (`auto`, `macro`, `scripted`, `none`), `XCLIPSEN_SIM_SET` (`key=value,...`, see below),
-`XCLIPSEN_SIM_GOURMAND_AT` and `XCLIPSEN_SIM_PORTAL_AT` (seconds into the run) and `XCLIPSEN_SIM_START_AT` (default
+`XCLIPSEN_SIM_GOURMAND_AT` and `XCLIPSEN_SIM_PORTAL_AT` (seconds into the run), `XCLIPSEN_SIM_MINER_CONFIG` (Auto Miner
+settings for the run, `autoMiner<Field>=value,...`, not saved) and `XCLIPSEN_SIM_START_AT` (default
 `-55.5,143,137.5`, about 166 exposed Mithril in reach) are the mining options; latency, label, terrain and the fresh
 world work as for the Hideonleaf runs (`docs/hideonleaf-planner.md`). The world template is
 `build/sim-autotest/world-template-dwarven`. `report.txt` (`scripts/sim-mining-report.py`) shows blocks per family,

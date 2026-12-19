@@ -19,7 +19,8 @@ import net.minecraft.world.phys.HitResult
  * A use click is queued in one tick and consumed in the next one's key handling, after vanilla's fresh crosshair pick,
  * whose result the click then uses. A click queued with a guard ([clickUse]) checks that fresh result again when it is
  * consumed and is dropped (no packet, [lastDroppedUseClickTick]) when the guard objects. Attack (left) clicks
- * ([clickAttack]) work the same way through the bound attack key.
+ * ([clickAttack]) work the same way through the bound attack key. A held attack key ([holdAttack], the Auto Miner) lets
+ * vanilla's own `continueDestroyBlock` dig the block under the crosshair while its guard accepts that block.
  */
 internal object AutomationInput {
 	var active = false
@@ -49,6 +50,9 @@ internal object AutomationInput {
 	private var pendingAttackGuard: ((HitResult?) -> String?)? = null
 	private var attackClickTick = -1L
 	private var droppedAttackClickTick = -1L
+	/** Tick of the last [holdAttack] renewal, or -1. */
+	private var holdAttackTick = -1L
+	private var holdAttackGuard: ((HitResult?) -> String?)? = null
 
 	/** [HotbarSwapGuard] tick in which the held use key last made vanilla use the held item ([onStartUseItem]), or -1. */
 	val lastHeldUseTick: Long
@@ -91,6 +95,7 @@ internal object AutomationInput {
 		pendingAttackGuard = null
 		droppedAttackClickTick = -1L
 		releaseUse()
+		releaseAttack()
 		droppedUseClickTick = -1L
 		pendingHotbarSlot = -1
 		sneak = false
@@ -104,6 +109,7 @@ internal object AutomationInput {
 		pendingAttackClicks = 0
 		pendingAttackGuard = null
 		releaseUse()
+		releaseAttack()
 		pendingHotbarSlot = -1
 		sneak = false
 		keepHeldKeys = false
@@ -130,7 +136,7 @@ internal object AutomationInput {
 	 * Queues one attack-key (left) click through the bound attack key, like [clickUse]: consumed by vanilla's keybind
 	 * handling next tick, where vanilla attacks the entity under the fresh crosshair (or swings, or starts breaking a
 	 * block). [guard] is required and sees that fresh crosshair: a click it objects to is dropped and never sent
-	 * ([lastDroppedAttackClickTick]). The attack key itself is never reported held, so no block is ever mined on.
+	 * ([lastDroppedAttackClickTick]). The attack key itself is only reported held during a [holdAttack].
 	 */
 	fun clickAttack(client: Minecraft, guard: (HitResult?) -> String?): Boolean {
 		if (!active || !canClickThisTick()) return false
@@ -165,6 +171,39 @@ internal object AutomationInput {
 		holdUseTick = -1L
 		holdUseGuard = null
 		holdUseSlot = -1
+	}
+
+	/**
+	 * Holds the attack key down for the next tick's key handling, where vanilla's `continueAttack` digs the block under
+	 * the fresh crosshair (`continueDestroyBlock`: it starts a dig on a new block and continues the current one; the
+	 * server decides when the block breaks). Renew it every tick: a hold not renewed lapses after one tick by itself, and
+	 * [releaseAttack] ends it at once. [guard] sees the fresh crosshair every time vanilla reads the key and keeps it up
+	 * while it objects (another block than the one to mine, an entity, the air); a key that reads up makes vanilla abort
+	 * its dig. It never clicks: a dig vanilla already counts as running on the same block is not started again (see
+	 * [clickAttack] for that). False while inactive.
+	 */
+	fun holdAttack(guard: (HitResult?) -> String?): Boolean {
+		if (!active) return false
+		holdAttackTick = HotbarSwapGuard.currentTick()
+		holdAttackGuard = guard
+		return true
+	}
+
+	fun releaseAttack() {
+		holdAttackTick = -1L
+		holdAttackGuard = null
+	}
+
+	/** A [holdAttack] renewed this tick or the one before. */
+	val isHoldingAttack: Boolean
+		get() = holdAttackTick >= 0 && HotbarSwapGuard.currentTick() - holdAttackTick <= 1
+
+	/** isDown of the attack key while active: down only during a [holdAttack] whose guard accepts the fresh crosshair. */
+	fun attackKeyDown(): Boolean {
+		if (!active || !isHoldingAttack) return false
+		val blocked = holdAttackGuard?.invoke(Minecraft.getInstance().hitResult) ?: return true
+		AutomationDebug.throttled("attackHoldBlocked") { "ATTACK hold kept up: $blocked" }
+		return false
 	}
 
 	/** `Minecraft.startUseItem` head: a use while the key is held came from the hold ([lastHeldUseTick]). */
@@ -229,7 +268,7 @@ internal object AutomationInput {
 		return when {
 			mapping === options.keyShift -> if (sneak) 1 else if (keepHeldKeys) -1 else 0
 			mapping === options.keyUse -> if (useKeyDown()) 1 else 0
-			mapping === options.keyAttack -> if (keepHeldKeys) -1 else 0
+			mapping === options.keyAttack -> if (attackKeyDown()) 1 else if (keepHeldKeys) -1 else 0
 			else -> -1
 		}
 	}

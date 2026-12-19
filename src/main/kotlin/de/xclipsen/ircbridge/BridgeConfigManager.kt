@@ -4,6 +4,7 @@ import com.google.gson.Gson
 import com.google.gson.GsonBuilder
 import com.google.gson.JsonIOException
 import com.google.gson.JsonObject
+import de.xclipsen.ircbridge.autominer.AutoMinerOptions
 import de.xclipsen.ircbridge.hideonleaf.HideonleafMacroOptions
 import de.xclipsen.ircbridge.hideonleaf.HideonleafTargets
 import de.xclipsen.ircbridge.minigame.client.MinigameProgress
@@ -538,6 +539,7 @@ class BridgeConfigManager(
 		value.mineshaftAutoWarpCorpseRule = normalizedTemplate(value.mineshaftAutoWarpCorpseRule, "")
 		value.mineshaftAutoWarpDelayMs = value.mineshaftAutoWarpDelayMs.coerceIn(500L, 30_000L)
 		value.mineshaftAutoWarpWindowMs = value.mineshaftAutoWarpWindowMs.coerceIn(5_000L, 60_000L)
+		AutoMinerOptions.normalize(value)
 		value.slayerRngMeterDisplayEnabled = normalizedBoolean(value.slayerRngMeterDisplayEnabled)
 		value.slayerRngMeterOptimalRemovalEnabled = normalizedBoolean(value.slayerRngMeterOptimalRemovalEnabled)
 		value.slayerRngMeterCompactMode = normalizedBoolean(value.slayerRngMeterCompactMode)

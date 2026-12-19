@@ -28,6 +28,7 @@ Create a new module only when its purpose is clearly distinct. Before writing a 
 | X-ray box (fill, wireframe or both) and tracer around an entity or block | `SafariEspRenderer.renderBoxes` / `renderBox` with `EspBoxStyle` (Safari ESPs, Visitor Helper, Sven 5 Solver) |
 | A macro (a bot that plays for the player) the B launcher can start and stop | one `LauncherMacro` in `MacroLauncher.macros`: `isRunning`, a cheap `blocker` (why it cannot start now), `setup` (its "Profile on Start" / "Loadout on Start" fields, declared with `macroStartSetup` in its settings and checked in `normalizeMacroStartSetup`), `start` (runs after the loadout swap; the profile follows once the macro runs), `stop`. Its own key and commands start it through `MacroLauncher.start` / `startOrCancel`, never `start` directly |
 | Equip a loadout before an automated action | `ProfilesFeature.equipLoadoutForMacro` (sends `/loadouts`, clicks through the loadout-key safety checks, closes the menu, waits for "You equipped"); `activateProfileForMacro` for a profile |
+| A bot's genuine inputs (use/attack clicks, held keys, hotbar swaps) | `automation/AutomationInput` (`activate` while the bot runs): `clickUse`/`clickAttack` with a guard on the fresh crosshair, `holdUse`, `holdAttack`/`releaseAttack` (renewed every tick; vanilla's own `continueDestroyBlock` digs while the guard accepts the block; a dig vanilla already counts on the same block starts again only after a release and a `clickAttack`, see `AutoMinerBot`), `selectHotbar`. Camera turns through `HumanRotation` |
 | A vanilla key mapping (Options, Controls) | `KeyMappingHelper.registerKeyMapping` with `XclipsenKeys.CATEGORY`; never register the category again (vanilla throws) |
 | A macro's variation (0..1): a weighted pick among near-best options | `automation/NearBestChoice` (Hideonleaf through `HideonleafVariation`, `AutoMinerScoring.pickIndex`); variation 0 takes the best without drawing |
 | Which ore block in reach to mine (reach, open face, Breaking Power, expected Mining Spread, visibility, break time) | `MiningScene` (pure parts in `MiningSearchCore`) with a `MiningValueModel` for the goal: the Next Block Advisor's `NextBlockValue`, the Auto Miner's modes in `AutoMinerScoring`; a macro calls `AutoMinerTargeting.pick` / `pickobulusAim` |
@@ -42,7 +43,7 @@ There are exactly ten categories (`ConfigCategory.kt`), in two sidebar groups. A
 
 | Group | Category | Put it here when… | Current modules |
 |---|---|---|---|
-| Islands | `MINING` | it only works on mining islands | Pickaxe Cooldown, Commissions, Mining Spread, Corpse ESP, Mineshaft AutoWarp |
+| Islands | `MINING` | it only works on mining islands | Pickaxe Cooldown, Commissions, Mining Spread, Corpse ESP, Mineshaft AutoWarp, Auto Miner |
 | Islands | `GARDEN` | it only works in the Garden | Pest Timer, Visitor Helper, Mousemat, Auto Set Spawn |
 | Islands | `GALATEA` | it only works on Galatea / Torrhus Canyon | Hideonleaf Helper, Hideonleaf Macro, Foraging Cleanup, Sven 5 Solver |
 | Islands | `SAFARI` | it only works in the Safari | Floor Drop ESP, Duplico ESP, Hideyho ESP |
@@ -72,7 +73,7 @@ multi-island feature goes where it is mainly used (Floor Drop ESP: Galatea, Torr
 You only declare groups; the layout chooses. `SettingsForm.usesTabs` is true when the module has **more than one group
 and at least 8 settings** (`TAB_THRESHOLD = 8`; a `sound` with its volume and pitch counts once). Otherwise groups are
 shown as captions. An unlabeled `group { }` is only allowed as the module's single group. Tabbed today: Commissions,
-Pest Timer, Mousemat, Hideonleaf Helper, Hideonleaf Macro, Dungeon AutoKick, Slayer, Fire Freeze, Dailies,
+Pest Timer, Mousemat, Hideonleaf Helper, Hideonleaf Macro, Auto Miner, Dungeon AutoKick, Slayer, Fire Freeze, Dailies,
 Experimentation.
 
 ### e) Shared or account-scoped?
@@ -240,6 +241,7 @@ Builders on `SettingGroupBuilder` (all take `description`, `visibleWhen`, `enabl
 | `color` | `#RRGGBB` | always the shared colour picker |
 | `sound` | id + volume + pitch | shared sound picker; id normalised automatically |
 | `dropdown` | a few options | `onChange` for values outside `BridgeConfig` (`LoaderBridge.setChannel`); options may come from the working copy (`{ config -> ... }`, e.g. the Profiles list in `macroStartSetup`) |
+| `multiSelect` | any number of a few options (the Auto Miner's targets) | the popup stays open and switches one per click; `get`/`set` take whole lists, `summary` is the row text |
 | `searchList` | long lists (every mob) | filtered only when the query changes |
 | `text` | free text | `validate`, `maxLength`, `masked = true` for secrets |
 | `number` | whole number in a text field | `min`/`max`, `invalidMessage`, `rangeMessage`, `parse` |

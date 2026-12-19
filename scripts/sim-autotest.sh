@@ -11,6 +11,8 @@
 #                               server-side mining; the report shows blocks, blocks/min, powder, break and regen times
 #   XCLIPSEN_SIM_MINER          mining: auto (default: the Auto Miner via /xclipsen miner start when that command
 #                               exists, else the scripted miner), macro, scripted or none
+#   XCLIPSEN_SIM_MINER_CONFIG   mining: Auto Miner settings for this run (not saved), autoMiner<Field>=value[,...]
+#                               (e.g. autoMinerMode=fastest,autoMinerMineshaftHunting=true)
 #   XCLIPSEN_SIM_SET            mining: sim settings for the run, key=value[,key=value...] (e.g. miningSpeed=3000,pingless=true)
 #   XCLIPSEN_SIM_GOURMAND_AT    mining: start the Mithril Gourmand this many seconds into the run
 #   XCLIPSEN_SIM_PORTAL_AT      mining: send the mineshaft portal line this many seconds into the run
@@ -167,6 +169,7 @@ if [[ "$scenario" == mining ]]; then
 	[[ -n "${XCLIPSEN_SIM_SET:-}" ]] && gradle_args+=("-PautotestSet=$XCLIPSEN_SIM_SET")
 	[[ -n "${XCLIPSEN_SIM_GOURMAND_AT:-}" ]] && gradle_args+=("-PautotestGourmandAt=$XCLIPSEN_SIM_GOURMAND_AT")
 	[[ -n "${XCLIPSEN_SIM_PORTAL_AT:-}" ]] && gradle_args+=("-PautotestPortalAt=$XCLIPSEN_SIM_PORTAL_AT")
+	[[ -n "${XCLIPSEN_SIM_MINER_CONFIG:-}" ]] && gradle_args+=("-PautotestMinerConfig=$XCLIPSEN_SIM_MINER_CONFIG")
 	start_at="${XCLIPSEN_SIM_START_AT--55.5,143,137.5}"
 	[[ -n "$start_at" ]] && gradle_args+=("-PautotestStartAt=$start_at")
 else

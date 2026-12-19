@@ -1,5 +1,7 @@
 package de.xclipsen.ircbridge
 
+import de.xclipsen.ircbridge.autominer.AutoMinerOptions
+import de.xclipsen.ircbridge.autominer.AutoMinerTargets
 import de.xclipsen.ircbridge.hideonleaf.HideonleafMacroOptions
 import de.xclipsen.ircbridge.minigame.client.MinigameProgress
 
@@ -346,6 +348,40 @@ class BridgeConfig {
 	@JvmField var mineshaftAutoWarpCorpseRule: String = ""
 	@JvmField var mineshaftAutoWarpDelayMs: Long = 3500L
 	@JvmField var mineshaftAutoWarpWindowMs: Long = 55000L
+	/** Auto Miner (Mining): the stationary miner macro; the bot reads them through AutoMinerOptions. Shared, not account-scoped. */
+	@JvmField var autoMinerModuleEnabled: Boolean = false
+	@JvmField var autoMinerStartProfileId: String = ""
+	@JvmField var autoMinerStartLoadoutSlot: Int = 0
+	@JvmField var autoMinerMode: String = AutoMinerOptions.MODE_BEST
+	@JvmField var autoMinerTargets: MutableList<String> = AutoMinerTargets.DEFAULT_KEYS.toMutableList()
+	@JvmField var autoMinerBlockIds: String = ""
+	@JvmField var autoMinerVariationPercent: Int = AutoMinerOptions.DEFAULT_VARIATION_PERCENT
+	@JvmField var autoMinerLookSpeedPercent: Int = 100
+	@JvmField var autoMinerIdleTimeoutSeconds: Int = AutoMinerOptions.DEFAULT_IDLE_TIMEOUT_SECONDS
+	@JvmField var autoMinerUseAbility: Boolean = true
+	@JvmField var autoMinerGourmandMode: String = AutoMinerOptions.MODE_FASTEST
+	@JvmField var autoMinerGourmandAlertEnabled: Boolean = true
+	@JvmField var autoMinerGourmandAlertSoundId: String = AutoMinerOptions.DEFAULT_GOURMAND_SOUND_ID
+	@JvmField var autoMinerGourmandAlertSoundVolume: Float = 1.0f
+	@JvmField var autoMinerGourmandAlertSoundPitch: Float = 1.0f
+	@JvmField var autoMinerMineshaftHunting: Boolean = false
+	@JvmField var autoMinerWishedShaft: String = ""
+	@JvmField var autoMinerPortalAlertSoundId: String = AutoMinerOptions.DEFAULT_PORTAL_SOUND_ID
+	@JvmField var autoMinerPortalAlertSoundVolume: Float = AutoMinerOptions.DEFAULT_PORTAL_SOUND_VOLUME
+	@JvmField var autoMinerPortalAlertSoundPitch: Float = 1.0f
+	@JvmField var autoMinerMaxRuntimeMinutes: Int = 0
+	@JvmField var autoMinerFailsafeRotation: Boolean = true
+	@JvmField var autoMinerFailsafePlayerNearby: Boolean = true
+	@JvmField var autoMinerFailsafePlayerRadius: Int = 16
+	@JvmField var autoMinerFailsafeStaffChat: Boolean = true
+	@JvmField var autoMinerFailsafeNameMention: Boolean = true
+	@JvmField var autoMinerFailsafeChatWords: String = ""
+	@JvmField var autoMinerFailsafeLowHealth: Boolean = true
+	@JvmField var autoMinerFailsafeAlertEnabled: Boolean = true
+	@JvmField var autoMinerFailsafeAlertSoundId: String = AutoMinerOptions.DEFAULT_FAILSAFE_SOUND_ID
+	@JvmField var autoMinerFailsafeAlertSoundVolume: Float = 1.0f
+	@JvmField var autoMinerFailsafeAlertSoundPitch: Float = 1.0f
+	@JvmField var autoMinerStatusHudEnabled: Boolean = true
 	@JvmField var deploybleModuleEnabled: Boolean = false
 	@JvmField var slayerModuleEnabled: Boolean = false
 	@JvmField var slayerSpawnAnnouncerEnabled: Boolean = true
@@ -652,6 +688,39 @@ class BridgeConfig {
 		it.mineshaftAutoWarpCorpseRule = mineshaftAutoWarpCorpseRule
 		it.mineshaftAutoWarpDelayMs = mineshaftAutoWarpDelayMs
 		it.mineshaftAutoWarpWindowMs = mineshaftAutoWarpWindowMs
+		it.autoMinerModuleEnabled = autoMinerModuleEnabled
+		it.autoMinerStartProfileId = autoMinerStartProfileId
+		it.autoMinerStartLoadoutSlot = autoMinerStartLoadoutSlot
+		it.autoMinerMode = autoMinerMode
+		it.autoMinerTargets = autoMinerTargets.toMutableList()
+		it.autoMinerBlockIds = autoMinerBlockIds
+		it.autoMinerVariationPercent = autoMinerVariationPercent
+		it.autoMinerLookSpeedPercent = autoMinerLookSpeedPercent
+		it.autoMinerIdleTimeoutSeconds = autoMinerIdleTimeoutSeconds
+		it.autoMinerUseAbility = autoMinerUseAbility
+		it.autoMinerGourmandMode = autoMinerGourmandMode
+		it.autoMinerGourmandAlertEnabled = autoMinerGourmandAlertEnabled
+		it.autoMinerGourmandAlertSoundId = autoMinerGourmandAlertSoundId
+		it.autoMinerGourmandAlertSoundVolume = autoMinerGourmandAlertSoundVolume
+		it.autoMinerGourmandAlertSoundPitch = autoMinerGourmandAlertSoundPitch
+		it.autoMinerMineshaftHunting = autoMinerMineshaftHunting
+		it.autoMinerWishedShaft = autoMinerWishedShaft
+		it.autoMinerPortalAlertSoundId = autoMinerPortalAlertSoundId
+		it.autoMinerPortalAlertSoundVolume = autoMinerPortalAlertSoundVolume
+		it.autoMinerPortalAlertSoundPitch = autoMinerPortalAlertSoundPitch
+		it.autoMinerMaxRuntimeMinutes = autoMinerMaxRuntimeMinutes
+		it.autoMinerFailsafeRotation = autoMinerFailsafeRotation
+		it.autoMinerFailsafePlayerNearby = autoMinerFailsafePlayerNearby
+		it.autoMinerFailsafePlayerRadius = autoMinerFailsafePlayerRadius
+		it.autoMinerFailsafeStaffChat = autoMinerFailsafeStaffChat
+		it.autoMinerFailsafeNameMention = autoMinerFailsafeNameMention
+		it.autoMinerFailsafeChatWords = autoMinerFailsafeChatWords
+		it.autoMinerFailsafeLowHealth = autoMinerFailsafeLowHealth
+		it.autoMinerFailsafeAlertEnabled = autoMinerFailsafeAlertEnabled
+		it.autoMinerFailsafeAlertSoundId = autoMinerFailsafeAlertSoundId
+		it.autoMinerFailsafeAlertSoundVolume = autoMinerFailsafeAlertSoundVolume
+		it.autoMinerFailsafeAlertSoundPitch = autoMinerFailsafeAlertSoundPitch
+		it.autoMinerStatusHudEnabled = autoMinerStatusHudEnabled
 		it.deploybleModuleEnabled = deploybleModuleEnabled
 		it.slayerModuleEnabled = slayerModuleEnabled
 		it.slayerSpawnAnnouncerEnabled = slayerSpawnAnnouncerEnabled

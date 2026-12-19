@@ -118,9 +118,10 @@ internal object AutoMinerScoring {
 	private const val PORTAL_ROLL_PITY = BASE_PORTAL_CHANCE * PITY_GUARANTEE
 	/** Blocks broken by Mining Spread or Pickobulus add half their pity. */
 	private const val INDIRECT_PITY_SHARE = 0.5
-	private val SHAFT_ORES = setOf("titanium", "tungsten", "umber")
+	/** The mineshaft types named after an ore (the others are gemstones, [GEMSTONE_COLORS]). */
+	val SHAFT_ORES = setOf("titanium", "tungsten", "umber")
 	/** Gemstone names by their glass colour (the gemstone families of [HypixelOres]). */
-	private val GEMSTONE_COLORS = mapOf(
+	val GEMSTONE_COLORS = mapOf(
 		"ruby" to "red", "amber" to "orange", "amethyst" to "purple", "jade" to "lime", "sapphire" to "light_blue",
 		"topaz" to "yellow", "jasper" to "magenta", "opal" to "white", "aquamarine" to "blue", "citrine" to "brown",
 		"peridot" to "green", "onyx" to "black",

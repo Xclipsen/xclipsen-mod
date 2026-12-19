@@ -27,6 +27,13 @@ object PickaxeAbilityCooldownFeature {
 	private var usedAbilityName: String? = null
 	private var usedAbilityUntilMs = 0L
 
+	/**
+	 * Set by a bot that reads [currentStatus] (the Auto Miner's ability use): the tab list is tracked then also with the
+	 * module switched off. The module's own alert and HUD stay off with it.
+	 */
+	@Volatile
+	var automationTracking = false
+
 	fun onTick(client: Minecraft) {
 		if (++tickCounter < UPDATE_INTERVAL_TICKS) {
 			return
@@ -34,7 +41,8 @@ object PickaxeAbilityCooldownFeature {
 		tickCounter = 0
 
 		val config = XclipsenIrcBridgeClient.instance?.config()
-		if (config?.pickaxeAbilityCooldownModuleEnabled != true) {
+		val moduleEnabled = config?.pickaxeAbilityCooldownModuleEnabled == true
+		if (config == null || (!moduleEnabled && !automationTracking)) {
 			trackedStatus = null
 			currentStatus = null
 			clearAlert()
@@ -52,7 +60,7 @@ object PickaxeAbilityCooldownFeature {
 
 		val now = System.currentTimeMillis()
 		val nextStatus = updateTrackedStatus(readStatus(client), now)?.let { applyRecentUse(it, now) }
-		handleReadyAlert(client, config, nextStatus)
+		if (moduleEnabled) handleReadyAlert(client, config, nextStatus)
 		currentStatus = nextStatus
 	}
 
@@ -79,7 +87,7 @@ object PickaxeAbilityCooldownFeature {
 		val ability = ABILITY_NAMES.firstOrNull { it.equals(match.groupValues[1], ignoreCase = true) } ?: return
 		Minecraft.getInstance().execute {
 			MiningSpreadFeature.onAbilityUsed(ability)
-			if (XclipsenIrcBridgeClient.instance?.config()?.pickaxeAbilityCooldownModuleEnabled != true) return@execute
+			if (XclipsenIrcBridgeClient.instance?.config()?.pickaxeAbilityCooldownModuleEnabled != true && !automationTracking) return@execute
 			usedAbilityName = ability
 			usedAbilityUntilMs = System.currentTimeMillis() + USED_ABILITY_GRACE_MS
 			clearAlert()
