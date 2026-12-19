@@ -195,10 +195,18 @@ object HideonleafBot {
 	private var walkIndex = 0
 	private var walkBestDistance = Double.MAX_VALUE
 	private var walkStallTicks = 0
-	/** Pitch held while walking: the next teleport's planned pitch, or the current one (no intermediate nod). */
+	/** The next teleport's planned pitch (the camera's pitch for the walk's end), or the one frozen in [beginWalk]. */
 	private var walkPitch = Float.NaN
-	/** Walk yaw last given to the camera; NaN before the first of a walk run. */
+	/** The next teleport's planned yaw, which the camera turns to for the walk's last blocks ([HideonleafWalkLook]); NaN without one. */
+	private var walkLookYaw = Float.NaN
+	/** Walk rotation last given to the camera; NaN before the first of a walk run. */
 	private var walkAimYaw = Float.NaN
+	private var walkAimPitch = Float.NaN
+	/** How far ahead along the path the camera looks while the run faces its way, drawn per walk run. */
+	private var walkAhead = HideonleafWalkLook.MIN_AHEAD
+	/** The walk's last blocks: the camera is on the next teleport's aim and the keys walk the rest ([HideonleafWalkLook.strafeDirection]). */
+	private var walkStrafing = false
+	private var walkStrafeDirection = HideonleafWalkLook.NO_DIRECTION
 	/** The cell the feet started the walk in (the direction into its first cell); the last column off the path logged. */
 	private var walkStartCell = 0L
 	private val walkTurnScratch = DoubleArray(2)
@@ -2301,8 +2309,9 @@ object HideonleafBot {
 				executeNextStep(player, "zero-length walk skipped")
 				return
 			}
-			// Hold the next teleport's pitch while walking, so the camera tweens straight to that aim afterwards.
+			// The next teleport's aim: the camera turns to it for the walk's last blocks, so it is there when the walk ends.
 			walkPitch = if (end < planSteps.size) planSteps[end].pitch else Float.NaN
+			walkLookYaw = if (end < planSteps.size) planSteps[end].yaw else Float.NaN
 			beginWalk(player, cells, "plan #$planId hops $first..$end: ${cells.size} walk cells")
 			return
 		}
@@ -2360,13 +2369,18 @@ object HideonleafBot {
 		walkBestDistance = Double.MAX_VALUE
 		walkStallTicks = 0
 		walkAimYaw = Float.NaN
+		walkAimPitch = Float.NaN
+		walkAhead = HideonleafWalkLook.MIN_AHEAD + Random.nextDouble() * (HideonleafWalkLook.MAX_AHEAD - HideonleafWalkLook.MIN_AHEAD)
+		walkStrafing = false
+		walkStrafeDirection = HideonleafWalkLook.NO_DIRECTION
 		walkStartCell = feetCell(player)
 		walkOffColumn = Long.MIN_VALUE
 		walkPressWalked = false
 		walkEndSneak = false
-		// Without a next teleport the pitch is frozen here: re-reading player.xRot every tick would feed the walk aim's
-		// drift back into its own target and let the pitch creep (up to about a degree per tick, towards ±90°).
+		// Without a next teleport the pitch for the walk in water is frozen here: re-reading player.xRot every tick would feed
+		// the walk aim's drift back into its own target and let the pitch creep (up to about a degree per tick, towards ±90°).
 		if (walkPitch.isNaN()) {
+			walkLookYaw = Float.NaN
 			val base = HumanRotation.baseTargetPitch
 			walkPitch = if (base.isNaN()) player.xRot else base
 			HideonleafDebug.log { "WALK pitch frozen at ${HideonleafDebug.a1(walkPitch)} (${if (base.isNaN()) "current camera" else "base of the running aim"}; no teleport follows)" }
@@ -2440,14 +2454,46 @@ object HideonleafBot {
 			return
 		}
 		val yaw = Math.toDegrees(kotlin.math.atan2(-dx, dz)).toFloat()
-		// Pitch does not steer: keep the next teleport's pitch (or the one frozen in beginWalk) instead of nodding to a walk pitch.
-		// The yaw goes to the camera only when it changed noticeably, not as a new aim every tick.
-		if (walkAimYaw.isNaN() || abs(Mth.wrapDegrees(yaw - walkAimYaw)) > WALK_REAIM_ANGLE || !HumanRotation.isActive) {
-			walkAimYaw = yaw
-			HumanRotation.setTarget(player, yaw, walkPitch, track = true, slack = HumanRotation.WALK_SLACK)
-		}
-		val yawError = abs(Mth.wrapDegrees(yaw - player.yRot))
 		val remaining = horizontal + (walkCells.size - walkIndex - 1)
+		// The keys walk towards the cell relative to the camera, so the camera need not face the way (HideonleafWalkLook):
+		// on the way it faces it and looks ahead along the path; for the last blocks before a teleport it turns to that
+		// teleport's aim and the feet sidestep the rest. In water it keeps facing the way at the held pitch.
+		if (!walkStrafing && !walkLookYaw.isNaN() && !player.isInWater && remaining <= HideonleafWalkLook.STRAFE_REMAINING) {
+			walkStrafing = true
+			HideonleafDebug.log {
+				"WALK last ${HideonleafDebug.d2(remaining)} blocks with the camera on the next teleport's aim ${HideonleafDebug.rot(walkLookYaw, walkPitch)} " +
+					"from cam=${HideonleafDebug.rot(player.yRot, player.xRot)} (${walkIndex + 1}/${walkCells.size})"
+			}
+		}
+		val cameraYaw: Float
+		val cameraPitch: Float
+		if (walkStrafing) {
+			walkStrafeDirection = HideonleafWalkLook.strafeDirection(yaw, walkLookYaw, walkStrafeDirection)
+			cameraYaw = yaw - walkStrafeDirection * 45.0f
+			cameraPitch = walkPitch
+		} else {
+			cameraYaw = yaw
+			cameraPitch = if (player.isInWater) walkPitch else {
+				HideonleafWalkLook.lookAheadPitch(walkCells, walkIndex, player.x, player.y + player.eyeHeight, player.z, walkAhead)
+			}
+		}
+		// The rotation goes to the camera only when it changed noticeably, not as a new aim every tick.
+		if (walkAimYaw.isNaN() || abs(Mth.wrapDegrees(cameraYaw - walkAimYaw)) > WALK_REAIM_ANGLE ||
+			abs(cameraPitch - walkAimPitch) > WALK_REAIM_ANGLE || !HumanRotation.isActive
+		) {
+			walkAimYaw = cameraYaw
+			walkAimPitch = cameraPitch
+			// The turn to the next aim runs while the feet walk: calmer, so the keys keep up with it.
+			val pace = if (walkStrafing) HideonleafWalkLook.STRAFE_TURN_PACE else 1.0f
+			HumanRotation.setTarget(player, cameraYaw, cameraPitch, track = true, slack = HumanRotation.WALK_SLACK, pace = pace)
+		}
+		// The nearest of the eight WASD directions from the camera as it will be when the keys move the feet (next tick,
+		// after a tick of frames turning it): within 22.5° of the way while it turns.
+		val keyYaw = HideonleafWalkLook.keyYaw(player.yRot, HumanRotation.yawSpeed)
+		val keys = HideonleafIntercept.keyAxes(keyYaw, dx, dz, horizontal * HideonleafWalkLook.KEY_DEADZONE)
+		val keyOffset = HideonleafWalkLook.moveOffset(keys[0], keys[1])
+		val moveYaw = if (keyOffset.isNaN()) keyYaw else keyYaw + keyOffset
+		val yawError = abs(Mth.wrapDegrees(yaw - moveYaw))
 		val sprint = !player.isInWater && remaining > HideonleafWalkModel.SPRINT_REMAINING
 		// Forward stays released while one more tick of it would carry the run's coast off the columns the planner checked
 		// (at Speed 400 one tick of forward adds about a block of coast): off the leg it is on, off a turn's next leg
@@ -2461,7 +2507,7 @@ object HideonleafBot {
 		// Vanilla crouches on last tick's shift key: the next tick moves crouched (at the sneaking speed) after a sneak now.
 		val crouch = if (player.input.keyPresses.shift()) sneakingSpeed(player) else 1.0
 		val decision = HideonleafWalkModel.forward(
-			walkCells, walkIndex, walkStartCell, player.x, player.z, motion.x, motion.z, player.yRot, baseMovementSpeed(player),
+			walkCells, walkIndex, walkStartCell, player.x, player.z, motion.x, motion.z, moveYaw, baseMovementSpeed(player),
 			sprint, player.isSprinting, doubleTap, crouch, walkTurnScratch,
 		)
 		val braking = decision == HideonleafWalkModel.HOLD || decision == HideonleafWalkModel.HOLD_END
@@ -2475,8 +2521,13 @@ object HideonleafBot {
 		}
 		HideonleafInput.sneak = walkEndSneak
 		val turnLimit = if (velocity > 0.5) 30.0f else 50.0f
-		HideonleafInput.forward = yawError < turnLimit && !braking
+		val press = !keyOffset.isNaN() && yawError < turnLimit && !braking
+		HideonleafInput.forward = press && keys[0] > 0
+		HideonleafInput.back = press && keys[0] < 0
+		HideonleafInput.left = press && keys[1] > 0
+		HideonleafInput.right = press && keys[1] < 0
 		HideonleafInput.sprint = HideonleafInput.forward && sprint && decision != HideonleafWalkModel.STEP_ON
+		if (HideonleafDebug.enabled) traceWalkKeys(player, keys, press)
 		walkPressWalked = HideonleafInput.forward && !HideonleafInput.sprint && !player.isSprinting && !doubleTap
 		// In water the jump key swims up and, against a bank, lifts the body out: it stays down for as long as the next
 		// cell lies higher than the floating feet or the swim pushes against a block. A single tap (the dry rule, which
@@ -2496,8 +2547,23 @@ object HideonleafBot {
 				"(feet y ${HideonleafDebug.d2(targetY)}, step height ${HideonleafDebug.d2(player.maxUpStep().toDouble())})"
 		}
 		HideonleafInput.jump = swimOut || player.onGround() && (
-			(targetY > player.y + 0.5 && horizontal < 1.6 && !autostep) || (player.horizontalCollision && HideonleafInput.forward)
+			(targetY > player.y + 0.5 && horizontal < 1.6 && !autostep) || (player.horizontalCollision && press)
 			)
+	}
+
+	/** Debug trace: every change of the walk keys (the direction relative to the camera), with the camera and the phase. */
+	private fun traceWalkKeys(player: LocalPlayer, keys: IntArray, press: Boolean) {
+		val code = if (press) (keys[0] + 1) * 3 + keys[1] + 1 else -1
+		HideonleafDebug.changed("walkKeys", code) {
+			val names = if (!press) "none" else buildString {
+				if (keys[0] > 0) append('W')
+				if (keys[0] < 0) append('S')
+				if (keys[1] > 0) append('A')
+				if (keys[1] < 0) append('D')
+			}
+			"WALK keys $names cam=${HideonleafDebug.rot(player.yRot, player.xRot)} ${if (walkStrafing) "strafing" else "facing the way"} " +
+				"(${walkIndex + 1}/${walkCells.size})"
+		}
 	}
 
 	private fun finishWalk(player: LocalPlayer) {
