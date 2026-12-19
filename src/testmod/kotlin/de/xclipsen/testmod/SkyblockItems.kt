@@ -3,11 +3,13 @@ package de.xclipsen.testmod
 import net.minecraft.ChatFormatting
 import net.minecraft.core.component.DataComponents
 import net.minecraft.nbt.CompoundTag
+import net.minecraft.network.protocol.game.ClientboundSetHeldSlotPacket
 import net.minecraft.network.chat.Component
 import net.minecraft.server.level.ServerPlayer
 import net.minecraft.world.entity.EquipmentSlot
 import net.minecraft.world.item.Item
 import net.minecraft.world.item.ItemStack
+import net.minecraft.world.item.DyeColor
 import net.minecraft.world.item.Items
 import net.minecraft.world.item.component.CustomData
 import net.minecraft.world.item.component.ItemLore
@@ -17,9 +19,14 @@ object SkyblockItems {
 	const val ASPECT_OF_THE_VOID = "ASPECT_OF_THE_VOID"
 	const val COW_HELMET = "COW_HELMET"
 	const val HELIX_CHOPPER = "MOONGLADE_HELIX_CHOPPER"
+	const val MINING_DRILL = "DIVAN_DRILL"
+
+	/** The Mithril Gourmand's drop (SkyBlock id per the item catalog). */
+	const val TASTY_MITHRIL = "MITHRIL_GOURMAND"
 	const val DEFAULT_TUNED_TRANSMISSION = 4
 
 	private const val FORAGING_SLOT = 0
+	private const val DRILL_SLOT = 0
 	private const val AOTV_SLOT = 2
 
 	fun skyblockId(stack: ItemStack): String =
@@ -33,10 +40,48 @@ object SkyblockItems {
 	fun giveKit(player: ServerPlayer) {
 		// Hypixel Speed stat from the sim settings (400 = four times the vanilla walking speed).
 		SimPlayers.applySpeed(player)
+		if (TestWorld.isDwarven) {
+			giveMiningKit(player)
+			return
+		}
 		player.inventory.setItem(FORAGING_SLOT, helixChopper())
 		player.inventory.setItem(AOTV_SLOT, aspectOfTheVoid())
 		setHelmet(player, true)
 	}
+
+	/** Dwarven Mines kit: the drill in the first slot (held) and the AOTV. */
+	private fun giveMiningKit(player: ServerPlayer) {
+		player.inventory.setItem(DRILL_SLOT, miningDrill())
+		player.inventory.setItem(AOTV_SLOT, aspectOfTheVoid())
+		player.inventory.setSelectedSlot(DRILL_SLOT)
+		player.connection.send(ClientboundSetHeldSlotPacket(DRILL_SLOT))
+	}
+
+	fun tastyMithril(): ItemStack = item(
+		Items.DYE.pick(DyeColor.CYAN),
+		"Tasty Mithril",
+		ChatFormatting.GREEN,
+		CompoundTag().apply { putString("id", TASTY_MITHRIL) },
+		listOf("§7Dropped by Mithril during the", "§7Mithril Gourmand.", "", "§a§lUNCOMMON"),
+	)
+
+	/**
+	 * A drill like Hypixel's (a prismarine shard with "Breaking Power" in the lore, which the mod's mining features look
+	 * for). The server mines with [SimSettings.MINING_SPEED], not with the lore's value.
+	 */
+	private fun miningDrill(): ItemStack = item(
+		Items.PRISMARINE_SHARD,
+		"Divan's Drill",
+		ChatFormatting.GOLD,
+		CompoundTag().apply { putString("id", MINING_DRILL) },
+		listOf(
+			"§8Breaking Power 10",
+			"",
+			"§7Mining Speed: §a+${String.format(java.util.Locale.ROOT, "%,d", SimSettings.MINING_SPEED.value)}",
+			"",
+			"§6§lLEGENDARY DRILL",
+		),
+	)
 
 	fun setHelmet(player: ServerPlayer, equipped: Boolean) {
 		player.setItemSlot(EquipmentSlot.HEAD, if (equipped) cowHelmet() else ItemStack.EMPTY)

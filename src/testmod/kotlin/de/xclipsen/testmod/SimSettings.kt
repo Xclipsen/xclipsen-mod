@@ -49,6 +49,7 @@ object SimSettings {
 		LAG("Lag"),
 		DEBUG("Debug"),
 		WORLD("World"),
+		MINING("Mining"),
 	}
 
 	/** One typed setting; [value] only changes through [set], which rejects values outside the bounds. */
@@ -387,6 +388,46 @@ object SimSettings {
 	/** Frozen: the weather cycle is stopped, as the test world always did. */
 	val WEATHER_LOCK = choice("weatherLock", Category.WORLD, WeatherLock.FROZEN, "Fixed weather, frozen weather or normal cycle.")
 
+	// ── Mining (Dwarven Mines world, see MiningSimulation) ──────────────
+
+	/** Not measured: a typical Mithril miner (gray Mithril 5 ticks, prismarine 8, light blue 15, Titanium 20). */
+	val MINING_SPEED = int("miningSpeed", Category.MINING, 3000, 1, 100_000, "", "Mining Speed the server breaks ores with (HypixelOres.miningTicks).")
+
+	/** Not measured: mined Dwarven Mines ores stay bedrock this long. */
+	val ORE_REGEN_DELAY = int("oreRegenDelay", Category.MINING, 200, 0, 12_000, "ticks", "Ticks a mined Dwarven Mines ore stays bedrock before it regenerates.")
+
+	/** Not measured: the same for the Glacite Tunnels (Umber, Tungsten, Glacite and the Mithril there). */
+	val GLACITE_REGEN_DELAY = int("glaciteRegenDelay", Category.MINING, 200, 0, 12_000, "ticks", "Ticks a mined Glacite Tunnels ore stays bedrock before it regenerates.")
+
+	val TITANIUM_CHANCE = double("titaniumChance", Category.MINING, 0.02, 0.0, 1.0, "", "Chance that a regenerating Mithril block comes back as Titanium (polished diorite).")
+
+	/** Off by default; 100 = one extra block per break on average, with the rule the mod learned (MiningSpreadFeature). */
+	val MINING_SPREAD = int("miningSpread", Category.MINING, 0, 0, 1000, "", "Mining Spread stat: 100 = one extra block of the same ore per break on average.")
+
+	/** Hypixel's high-ping rules (November 2026). */
+	val KEEP_PROGRESS = bool("keepProgress", Category.MINING, true, "Progress on a block is kept when switching to another block and back.")
+
+	val CARRY_OVER = bool("carryOver", Category.MINING, true, "Ticks spent still attacking a block that already broke count for the next block (up to carryOverCap).")
+
+	/** Not measured: about the Hypixel round trip (4.8 ticks). */
+	val CARRY_OVER_CAP = int("carryOverCap", Category.MINING, 5, 0, 40, "ticks", "Most leftover ticks carried over to the next block.")
+
+	/** Off: the client waits for the server's break. On: an instant block breaks on the client at once. */
+	val PINGLESS = bool("pingless", Category.MINING, false, "Pingless mining: a block that breaks instantly breaks on the client at once and as soon as its start arrives.")
+
+	val TASTY_MITHRIL_CHANCE = double("tastyMithrilChance", Category.MINING, 0.3, 0.0, 1.0, "", "Chance per Mithril block during the Mithril Gourmand to drop Tasty Mithril.")
+
+	/** Not measured: 5 minutes ("Don Expresso is leaving in 1 minute!" comes one minute before the end). */
+	val GOURMAND_DURATION = int("gourmandDuration", Category.MINING, 6000, 1200, 72_000, "ticks", "Length of a Mithril Gourmand started with /hlt mining gourmand start.")
+
+	/** Off by default: the portal line only comes from /hlt mining portal. */
+	val PORTAL_CHANCE = double("portalChance", Category.MINING, 0.0, 0.0, 1.0, "", "Chance per Glacite Tunnels ore block to find a Glacite Mineshaft portal (chat line only).")
+
+	/** Off, like Hypixel: the tab list says "Area: Dwarven Mines" and only the sidebar zone says "Glacite Tunnels". */
+	val GLACITE_AREA_IN_TAB = bool("glaciteAreaInTab", Category.MINING, false, "Also report the Glacite Tunnels as the tab-list area (where HypixelOres looks), not only as the sidebar zone.")
+
+	val MINING_TRACE = bool("miningTrace", Category.MINING, true, "Log every break and regeneration ([MiningSim] BREAK/REGEN lines).")
+
 	// ── Presets ─────────────────────────────────────────────────────────
 
 	class Assignment<T : Any>(val setting: Setting<T>, val value: T) {
@@ -523,9 +564,10 @@ object SimSettings {
 		}
 	}
 
-	/** Pushes settings that act on world or players (game rules, time, weather, speed) after any change. */
+	/** Pushes settings that act on world or players (game rules, time, weather, speed, mining) after any change. */
 	fun applyLive(server: MinecraftServer) {
 		TestWorld.applySettings(server)
 		SimPlayers.applySettings(server)
+		MiningSimulation.applySettings(server)
 	}
 }
