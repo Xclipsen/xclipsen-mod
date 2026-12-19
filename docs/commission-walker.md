@@ -165,7 +165,37 @@ whose walked length is more than 1.5 × the unbounded shortest path (reference s
 
 ### Phase 2: the Auto Miner with Walk to Ore (`scripts/sim-walk-to-ore.sh 720`)
 
-INTEGRATED_TABLES
+Commissions preset with Walk to Ore, the sim's Glacite Tunnels commissions in the tab list (Glacite 60/450, Umber
+6/150, Tungsten 3/150, Onyx 0/100, a slayer one), 2466 Mining Speed, simulated Pickobulus (36 s), 3 min regeneration,
+12 min each. Trips: walks started (arrived, or ended by another commission's goal); detours: walked > 1.5 × planned
+(trips of 4+ blocks); ore/min counts mined and Pickobulus blocks; done: commissions completed.
+
+Final code (`d2373fe` and later; the first four rows `622f469`, without the walk keeping its commission):
+
+| Run | Start | Trips (arrived) | Walk % | Mine % | Walked/planned median (max) | Detours | Stalls | Throws (empty) | Ore/min | Done |
+|---|---|---|---|---|---|---|---|---|---|---|
+| glacite | −40.5,146,358.5 | 12 (11) | 2.7 | 95.2 | 1.03 (1.25) | 0 | 0 | 11 (0) | 49.1 | 2 |
+| entrance | −10.5,121,208.5 | 16 (14) | 4.7 | 92.3 | 1.05 (1.19) | 0 | 1 | 16 (0) | 59.4 | 3 |
+| umber | 108.5,122,309.5 | 21 (14) | 4.7 | 92.5 | 1.05 (1.56) | 1 | 0 | 15 (0) | 61.1 | 3 |
+| onyx | −72.5,130,404.5 | 70 (13) | 13.2 | 84.0 | 1.09 (1.28) | 0 | 0 | 17 (0) | 56.9 | 3 |
+| onyx, walk keeps its commission | −72.5,130,404.5 | 13 (13) | 4.3 | 92.9 | 1.07 (1.22) | 0 | 0 | 16 (0) | 61.4 | 3 |
+| umber, walk keeps its commission | 108.5,122,309.5 | 14 (14) | 4.4 | 92.9 | 1.07 (1.25) | 0 | 0 | 14 (0) | 53.4 | 2 |
+
+Earlier code (what the runs found):
+
+| Run | Code | Result | Found |
+|---|---|---|---|
+| smoke, 3 min | `bfacf45` | 4 trips, 54.3 ore/min, 1 of 4 throws broke nothing | a throw right after a walk, still sliding, missed by 6 blocks: the throw now waits until the player stands |
+| glacite, first set (240/60/60/40) | `025d09a`; the first try before the snow fix | first try: NO_SPOT "not standing on a walkable cell" after 2 min, stopped; then all 4 commissions done in 6.2 min, 61.4 ore/min, one 315-block walk to Onyx (27 s, 2 replans) | snow layers of 3–4 were neither floor nor passable; the set was too small for 10 minutes |
+| glacite | `7d80812` | 15 trips, 2 detours (2.23: stall + back-off; 1.73: final drop), 52.6 ore/min | a drop onto the spot overshot and walked back: a landed final drop within 1.5 blocks now arrives |
+| entrance | `7d80812` | 1 trip, 12.0 ore/min: 12 min re-digging three blocks of packed ice in front of the tunnels | ore in front of the tunnels drew a spot to their edge; a block given up twice now stays out 5 minutes |
+| umber | `7d80812` | 25 trips, 58.5 ore/min, 1 fall (2.75 blocks, replanned) | – |
+| onyx | `622f469` | 57 of 70 walks ended by a new goal, 13 % walking | the choice flipped between Umber and Glacite on the way: a walk now keeps its commission |
+
+- No run got stuck or gave a walk up; no walk failsafe fired; every Pickobulus throw after the fix broke ore.
+- The walker spends 3–5 % of the time walking; the miner mines 92–95 %. Pickobulus brings 69–77 % of the ore.
+- The phase-1 umber run again with the snow and drop fixes (`061347b`, `sim-walker.sh`): 47.8 goal ore/min (was 29.1),
+  0 % without a spot (was 53 %), 0 of 13 detours (was 4 of 14), walked/ref median 1.08, max 1.17.
 
 
 ## Not verified in game
