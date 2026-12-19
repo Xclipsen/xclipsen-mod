@@ -18,15 +18,17 @@ internal enum class LoadoutLore {
 		private val wornLine = Regex("^(this loadout is )?(currently )?equipped[.!]?$", RegexOption.IGNORE_CASE)
 
 		/**
-		 * The name of a "You equipped <name>!" line against the clicked slot's name: equal, or one inside the other as whole
-		 * words, as the slot may carry a prefix the line leaves out ("Loadout 2: Mining" / "Mining"); "Loadout 1" is not
-		 * inside "Loadout 12". A blank slot name accepts any line.
+		 * The name of a "You equipped <name>!" line against the clicked slot's name: equal, or one ending in the other after a
+		 * non-word character, as the slot may carry a prefix the line leaves out ("Loadout 2: Mining" / "Mining"). "Mining"
+		 * does not match "Mining 2", nor "Loadout 1" "Loadout 12". A blank slot name accepts any line.
 		 */
 		fun namesMatch(equipped: String, clicked: String): Boolean {
 			if (clicked.isEmpty()) return true
 			if (equipped.isEmpty()) return false
 			val (short, long) = if (equipped.length <= clicked.length) equipped to clicked else clicked to equipped
-			return Regex("(^|\\W)" + Regex.escape(short) + "($|\\W)", RegexOption.IGNORE_CASE).containsMatchIn(long)
+			if (long.equals(short, ignoreCase = true)) return true
+			if (!long.endsWith(short, ignoreCase = true)) return false
+			return !long[long.length - short.length - 1].isLetterOrDigit()
 		}
 
 		fun of(lines: List<String>): LoadoutLore = when {

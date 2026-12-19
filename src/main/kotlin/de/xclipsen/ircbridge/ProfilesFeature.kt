@@ -4,6 +4,7 @@ import com.mojang.blaze3d.platform.InputConstants
 import net.minecraft.ChatFormatting
 import net.minecraft.client.Minecraft
 import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen
+import net.minecraft.client.gui.screens.inventory.InventoryScreen
 import net.minecraft.client.input.KeyEvent
 import net.minecraft.core.component.DataComponents
 import net.minecraft.core.registries.BuiltInRegistries
@@ -55,7 +56,7 @@ object ProfilesFeature {
 	/** Until this client tick, the next Loadouts menu is dropped once: the one a cancelled macro swap asked for. */
 	@Volatile
 	private var dropRequestedMenuUntilClientTick = -1L
-	/** Whether the player had a menu open at the last client tick; read by the open-screen check on the network thread. */
+	/** Whether the player had a server menu open at the last client tick; read by the open-screen check on the network thread. */
 	@Volatile
 	private var containerScreenOpen = false
 
@@ -178,7 +179,8 @@ object ProfilesFeature {
 		// While a macro's swap waits for its menu, a loadout key does nothing (not even switch the hotbar slot), unless it
 		// is also a Minecraft key mapping (e.g. the macro's own toggle, which cancels the start).
 		if (screen == null && macroLoadout != null && profile.loadoutBindings.any { it.key == keyName }) {
-			if (conflictingMappings(keyName).isEmpty()) return true
+			val otherMapping = client.options.keyMappings.any { it.saveString() == keyName && !it.name.startsWith(HOTBAR_MAPPING_PREFIX) }
+			if (!otherMapping) return true
 		}
 		if (screen == null && macroLoadout == null && isAwaitingLoadoutsMenu()) {
 			val queued = profile.loadoutBindings.firstOrNull { it.key == keyName }
@@ -255,7 +257,8 @@ object ProfilesFeature {
 			// Shizo clears whatever screen is open one tick after dropping a reopened swap menu.
 			if (client.gui.screen() != null) client.gui.setScreen(null)
 		}
-		containerScreenOpen = client.gui.screen() is AbstractContainerScreen<*>
+		// The own inventory is no server menu: a late Loadouts menu dropped over it leaves nothing out of step.
+		containerScreenOpen = client.gui.screen().let { it is AbstractContainerScreen<*> && it !is InventoryScreen }
 		endLoadoutsMenuWaitOnClose(client)
 		processQueuedLoadout(client, config)
 		processMacroLoadout(client)
@@ -565,6 +568,8 @@ object ProfilesFeature {
 		macroLoadout = null
 		lastMacroLoadoutState = "cancelled:${request.slot}"
 		closeRequestedMenu(request)
+		// After the click, Hypixel may still reopen the menu, as during the swap.
+		if (request.clicked) armReopenGuard()
 		// The menu the cancelled swap asked for may still come; a menu the player opens from another menu or with their own
 		// /loadouts is never dropped.
 		if (request.commandSent && request.phase == MacroLoadoutPhase.WAIT_FOR_MENU && !request.menuSeen) {
@@ -675,10 +680,10 @@ object ProfilesFeature {
 						val config = XclipsenIrcBridgeClient.instance?.config() ?: return finishMacroLoadout("the config is unavailable")
 						request.loadoutName = container.menu.slots.getOrNull(target.menuIndex)?.item?.hoverName?.string?.let(::normalizeVisibleText).orEmpty()
 						request.gearBefore = gearIds(player)
-						request.clicked = true
 						if (!clickLoadout(client, container, request.slot, target.menuIndex, config, close = true)) {
 							return finishMacroLoadout("Loadout slot ${request.slot} could not be clicked.")
 						}
+						request.clicked = true
 						request.enter(MacroLoadoutPhase.WAIT_FOR_CONFIRMATION)
 					}
 				}
@@ -940,6 +945,7 @@ object ProfilesFeature {
 	/** Ticks after the confirmation before the macro starts, so the hotbar of the new loadout has arrived. */
 	private const val MACRO_SETTLE_TICKS = 5
 	private const val HOTBAR_SIZE = 9
+	private const val HOTBAR_MAPPING_PREFIX = "key.hotbar."
 	private const val MIN_CHANGED_GEAR_SLOTS = 2
 	/** At most this long after the confirmation, a start waits for the new hotbar (loadouts may share one). */
 	private const val MACRO_GEAR_WAIT_TICKS = 20
