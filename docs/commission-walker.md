@@ -57,8 +57,11 @@ All in `src/main/kotlin/de/xclipsen/ircbridge/autominer/walk/` (pure parts unit-
   (player nearby, rotation, teleport, chat) plus guard `walk`: a fall of more than 4.5 blocks, 15 s without moving
   while the walker drives the keys, or three walks given up in a row.
 - Settings: goal families = the plan's (the commission's ore), `ticksPerOre` from the known Mining Speed per family,
-  spots at least Player Radius + 4 blocks from other players, spots only at z ≥ 208 (where the Mithril rows of the
+  spots at least Player Radius + 4 blocks from other players, spots and the ores they count only at z ≥ 208 (where the Mithril rows of the
   Dwarven Mines end, Bobby cache of 2026-12-19).
+- A block the miner gives up on (`exclude`) is left alone for 400 ticks, for 6000 once given up again in the same run:
+  in the sim run from the tunnel entrance three blocks of packed ice in front of the tunnels (which the sim, like the
+  Base Camp, never breaks) kept the miner busy for 12 minutes, so it never ran out of targets and never walked on.
 - Pickobulus with Walk to Ore goes through `PickobulusPolicy` (value = commission-ore blocks in the aim's prediction ×
   their mining ticks; cooldown measured from the last use to the next ready).
 - `/xclipsen dev miner status` shows `walk=on|off trips= arrived= giveUps= pickobulusAverage=` and the walker's
