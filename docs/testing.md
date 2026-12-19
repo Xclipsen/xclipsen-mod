@@ -159,7 +159,10 @@ world work as for the Hideonleaf runs (`docs/hideonleaf-planner.md`). The world 
 `build/sim-autotest/world-template-dwarven`. `report.txt` (`scripts/sim-mining-report.py`) shows blocks per family,
 blocks/min, Mithril Powder (1/2/5 per gray/prismarine/light-blue Mithril, Titanium apart), Tasty Mithril, how the ticks
 were spent (digging, waiting on a broken block, idle), the break times the server measured against the expected
-ticks, the scripted miner's client-side times and the regeneration delays.
+ticks, the scripted miner's client-side times (start sent to bedrock seen; 0t when the block went before the dig
+showed, as with pingless) and the regeneration delays. With software rendering the client runs at 3 to 9 FPS and
+handles server packets once per frame, so it sees a break a few ticks late even at latency 0; `carryOver` then
+shortens the next block, which the report lists as `carried`.
 
 **What the server does** (`MiningSimulation`, server thread, only in `dwarven_test`):
 

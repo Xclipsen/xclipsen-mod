@@ -91,7 +91,8 @@ object ScriptedMiner {
 			if (state.`is`(Blocks.BEDROCK) || state.isAir) {
 				// Broke: the server's bedrock arrived (or the pingless prediction removed it).
 				breaks++
-				if (digTicks >= 0) timings.getOrPut("$targetBlock expected=${targetRequired}t") { TreeMap() }.merge(digTicks, 1, Int::plus)
+				// 0: the block went before the client's dig even showed (pingless prediction, or Mining Spread took it).
+				timings.getOrPut("$targetBlock expected=${targetRequired}t") { TreeMap() }.merge(digTicks.coerceAtLeast(0), 1, Int::plus)
 				LOGGER.info("[MiningScript] BROKE {} at {} client={}t expected={}t", targetBlock, current.toShortString(), digTicks, targetRequired)
 				target = null
 			} else {
