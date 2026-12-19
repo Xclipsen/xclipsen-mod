@@ -21,8 +21,10 @@ object HypixelOres {
 	private val CYAN_TERRACOTTA: Block = Blocks.DYED_TERRACOTTA.pick(DyeColor.CYAN)
 	private val BROWN_TERRACOTTA: Block = Blocks.DYED_TERRACOTTA.pick(DyeColor.BROWN)
 
-	// The island and Glacite area only change with the scoreboard, so they are resolved once per area text.
+	// The island and Glacite area only change with the tab list and scoreboard, so they are resolved once per area and
+	// zone text.
 	private var contextArea: String? = null
+	private var contextZone: String? = null
 	private var contextIslandSource: IslandType? = null
 	private var contextIsland: IslandType? = null
 	private var contextGlacite = false
@@ -30,8 +32,10 @@ object HypixelOres {
 	/** The ore family of [state] on the current island, or null when it is not a SkyBlock ore there. */
 	fun family(state: BlockState): String? {
 		val area = LocationTracker.currentArea
-		if (area !== contextArea || LocationTracker.currentIsland != contextIslandSource) {
+		val zone = LocationTracker.currentZone
+		if (area !== contextArea || zone !== contextZone || LocationTracker.currentIsland != contextIslandSource) {
 			contextArea = area
+			contextZone = zone
 			contextIslandSource = LocationTracker.currentIsland
 			contextIsland = PickobulusHelperFeature.resolveMiningIsland()
 			contextGlacite = contextIsland == IslandType.MINESHAFT || isInGlaciteTunnels()
@@ -157,10 +161,13 @@ object HypixelOres {
 	fun isMiningTool(stack: ItemStack): Boolean =
 		stack.get(DataComponents.LORE)?.lines()?.any { it.string.contains("Breaking Power") } == true
 
+	// Hypixel names the Glacite Tunnels in the sidebar zone (tab list area "Dwarven Mines"); older lobbies showed them
+	// as the tab list area, so both count.
 	private fun isInGlaciteTunnels(): Boolean =
-		LocationTracker.currentArea.contains("Glacite Tunnels", ignoreCase = true) ||
-			LocationTracker.currentArea.contains("Great Glacite Lake", ignoreCase = true) ||
-			LocationTracker.currentArea.contains("Glacite Mineshaft", ignoreCase = true)
+		isGlaciteName(LocationTracker.currentArea) || isGlaciteName(LocationTracker.currentZone)
+
+	internal fun isGlaciteName(name: String): Boolean =
+		GLACITE_NAMES.any { name.contains(it, ignoreCase = true) }
 
 	private fun gemstoneColor(block: Block): String? = when (block) {
 		is StainedGlassBlock -> block.color.serializedName
@@ -182,6 +189,7 @@ object HypixelOres {
 		"magenta" to 4800, "white" to 3000, "blue" to 5200, "brown" to 5200, "black" to 5200, "green" to 5200,
 	)
 
+	private val GLACITE_NAMES = listOf("Glacite Tunnels", "Great Glacite Lake", "Glacite Mineshaft")
 	private val VANILLA_ORES: Map<Block, String> = mapOf(
 		Blocks.COAL_ORE to "coal",
 		Blocks.IRON_ORE to "iron",
