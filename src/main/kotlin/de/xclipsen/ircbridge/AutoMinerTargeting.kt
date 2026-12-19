@@ -366,6 +366,7 @@ object AutoMinerTargeting {
 			isTargetFamily = { state, family -> family in families || state.block in blocks },
 			turnTicks = { AutoMinerScoring.botTurnTicks(it) / lookSpeed },
 			obstacles = playerObstacles(client, player.eyePosition, maxOf(player.blockInteractionRange(), PickobulusHelperFeature.THROW_REACH)),
+			minVisible = MIN_VISIBLE,
 		)
 	}
 
@@ -451,6 +452,11 @@ object AutoMinerTargeting {
 	const val CUSTOM_FAMILY_PREFIX = "block:"
 	/** Blocks one pick scores at most after pruning, like the advisor. */
 	private const val MAX_EVALUATED = 16
+	/**
+	 * A target seen less than this share (about one ray of five on a face turned towards the eye) is a sliver of a block:
+	 * taken only without a clearer one in reach ([MiningSearchCore.hiddenTicks]).
+	 */
+	private const val MIN_VISIBLE = 0.15
 	private const val MAX_BLOCK_IDS = 64
 	private const val MAX_BLOCK_ID_LENGTH = 128
 	/** Pickobulus targets within this many blocks of the player on each axis (their explosion stays inside the snapshot). */

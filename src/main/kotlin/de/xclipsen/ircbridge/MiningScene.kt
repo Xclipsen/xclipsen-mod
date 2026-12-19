@@ -44,6 +44,8 @@ internal class MiningScene(
 	private val turnTicks: (Double) -> Double = { playerTurnTicks(it) },
 	/** Boxes no line of sight may cross (the Auto Miner: other players, inflated); none for the advisor. */
 	val obstacles: List<AABB> = emptyList(),
+	/** A block seen less than this share costs [MiningSearchCore.BARELY_VISIBLE_TICKS] more (the Auto Miner); 0: none. */
+	private val minVisible: Double = 0.0,
 ) {
 	/** A block in reach that can be mined, with what breaking it yields in the plain world. */
 	class Candidate(
@@ -164,7 +166,7 @@ internal class MiningScene(
 
 	/** Ticks one break takes, from mining to the next hit, fitted on the recorded gaps between breaks. */
 	fun timeTicks(ticks: Int, distance: Double, turn: Double, visible: Double): Double =
-		ticks + BREAK_OVERHEAD_TICKS + DISTANCE_TICKS_PER_BLOCK * distance + turnTicks(turn) + HIDDEN_TICKS * (1.0 - visible)
+		ticks + BREAK_OVERHEAD_TICKS + DISTANCE_TICKS_PER_BLOCK * distance + turnTicks(turn) + MiningSearchCore.hiddenTicks(visible, minVisible)
 
 	/**
 	 * Share of the block that can be hit ([BlockSight.visibleArea]). Null once the ray budget of this update is spent, so
@@ -272,8 +274,6 @@ internal class MiningScene(
 		/** Turning costs little up to about 30°, then about 10.8 ticks per radian. */
 		private const val FREE_TURN_RADIANS = 0.5
 		private const val TURN_TICKS_PER_RADIAN = 10.8
-		/** Extra ticks for a block that can barely be seen; a hidden block is harder to hit, not worth less. */
-		private const val HIDDEN_TICKS = 4.7
 		/** Mining time scale before any Mining Speed is known; only the order between blocks matters then. */
 		private const val ASSUMED_MINING_SPEED = 3000.0
 		private const val DEFAULT_STRENGTH = 500

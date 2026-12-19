@@ -182,6 +182,35 @@ class MiningSearchCoreTest {
 		}
 	}
 
+	/**
+	 * The pick of [scan] among blocks of one value with their break ticks and visible share, scored as the Auto Miner's
+	 * scene does (blocks per tick, [MiningSearchCore.hiddenTicks] with the floor [minVisible]).
+	 */
+	private fun pickVisible(blocks: Map<String, Pair<Double, Double>>, minVisible: Double): String {
+		val ranked = blocks.map { (name, block) -> name to 1.0 / (block.first + MiningSearchCore.hiddenTicks(1.0, minVisible)) }
+			.sortedByDescending { it.second }
+		val result = MiningSearchCore.scan(ranked, 16, { 0.0 }, { false }, { blocks.getValue(it).second }) { name, visible ->
+			val time = blocks.getValue(name).first + MiningSearchCore.hiddenTicks(visible, minVisible)
+			MiningSearchCore.Scored(name, MiningSearchCore.Outcome(1.0, 1.0), 1.0 / time, visible, time)
+		}
+		return result.maxBy { it.score }.item
+	}
+
+	@Test
+	fun `a barely visible block is taken only without a clearer one in reach`() {
+		// A quick block seen as a sliver (6 %) against a slower one in plain sight.
+		val sliver = "sliver" to (8.0 to 0.06)
+		val clear = "clear" to (14.0 to 0.8)
+		val slowClear = "slowClear" to (40.0 to 0.5)
+		assertEquals("clear", pickVisible(mapOf(sliver, clear), minVisible = 0.15))
+		assertEquals("slowClear", pickVisible(mapOf(sliver, slowClear), minVisible = 0.15), "even a much slower block in sight")
+		assertEquals("sliver", pickVisible(mapOf(sliver), minVisible = 0.15), "alone it is still mined")
+		// Without a floor (the Next Block Advisor) the sliver's quicker break wins.
+		assertEquals("sliver", pickVisible(mapOf(sliver, clear), minVisible = 0.0))
+		assertEquals(4.7 * 0.94 + 40.0, MiningSearchCore.hiddenTicks(0.06, 0.15), 1e-9)
+		assertEquals(4.7 * 0.85, MiningSearchCore.hiddenTicks(0.15, 0.15), 1e-9)
+	}
+
 	@Test
 	fun `a margin keeps near-best options in the scan`() {
 		val ranked = listOf("a" to 10.0, "b" to 9.5, "c" to 9.0, "d" to 5.0)

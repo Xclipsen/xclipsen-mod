@@ -1,6 +1,8 @@
 package de.xclipsen.ircbridge
 
+import net.minecraft.SharedConstants
 import net.minecraft.core.BlockPos
+import net.minecraft.server.Bootstrap
 import java.util.Random
 import kotlin.math.max
 import kotlin.math.min
@@ -79,6 +81,28 @@ class AutoMinerScoringTest {
 		// Spread blocks add half their pity but a full roll: 3 + 3 * (1 + 1) in 12 ticks.
 		assertEquals(9.0 / 12.0 * 1200.0, score(mineshaft, grayVein), 1e-9)
 		assertEquals(listOf("grayVein", "umber", "titanium", "aquamarine", "loneGray"), order(mineshaft, titanium, umber, aquamarine, loneGray, grayVein))
+	}
+
+	@Test
+	fun `MINESHAFT takes a Mithril vein over a lone Titanium once the spread takes a block or two`() {
+		// la's report (2026-12-19): no Titanium in the Mineshaft preset. By the pity model that is right next to Mithril
+		// veins: a prismarine Mithril with two spread blocks brings 3 + 2 * 2 = 7 points, a lone Titanium 9, but
+		// Titanium (strength 2000) takes 2.5 times as long as prismarine (800). Lone Mithril still loses to Titanium.
+		SharedConstants.tryDetectVersion()
+		Bootstrap.bootStrap()
+		val mineshaft = AutoMinerScoring.Mineshaft(wished = null, wishedBonus = 0.0)
+		// Break overhead and two blocks of distance, as MiningScene.timeTicks counts them.
+		val overhead = 3.1 + 2 * 1.2
+		for (speed in listOf(3000.0, 5000.0, 8000.0)) {
+			val prismarine = HypixelOres.miningTicks(800, speed) + overhead
+			val titanium = Option("titanium", "titanium", 1.0, HypixelOres.miningTicks(2000, speed) + overhead)
+			val lone = Option("lone", "mithril", 2.0, prismarine)
+			val oneSpread = Option("oneSpread", "mithril", 2.0, prismarine, extra = 1.0, ringSize = 4)
+			val vein = Option("vein", "mithril", 2.0, prismarine, extra = 2.0, ringSize = 4)
+			assertEquals(listOf("vein", "titanium", "lone"), order(mineshaft, vein, titanium, lone), "at $speed Mining Speed")
+			// With one spread block on average the two are close: Titanium wins only from about 5,000 Mining Speed on.
+			assertEquals(speed >= 5000.0, score(mineshaft, titanium) > score(mineshaft, oneSpread), "one spread block at $speed")
+		}
 	}
 
 	@Test

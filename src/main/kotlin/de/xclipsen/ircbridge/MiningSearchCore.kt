@@ -19,6 +19,18 @@ internal object MiningSearchCore {
 	/** One evaluated option of [scan]: its [outcome], [score], how much of it can be seen and the ticks its break takes. */
 	class Scored<C>(val item: C, val outcome: Outcome, val score: Double, val visible: Double, val time: Double)
 
+	/** Extra ticks for a block that can barely be seen; a hidden block is harder to hit, not worth less. */
+	const val HIDDEN_TICKS = 4.7
+	/** What a block seen less than its scene's floor costs on top (the Auto Miner's sliver of a block). */
+	const val BARELY_VISIBLE_TICKS = 40.0
+
+	/**
+	 * Ticks that seeing only [visible] (0..1) of a block adds to its break: up to [HIDDEN_TICKS] as it gets harder to hit,
+	 * and [BARELY_VISIBLE_TICKS] more below [minVisible], so such a block is taken only without a clearer one in reach.
+	 */
+	fun hiddenTicks(visible: Double, minVisible: Double = 0.0): Double =
+		HIDDEN_TICKS * (1.0 - visible) + if (visible < minVisible) BARELY_VISIBLE_TICKS else 0.0
+
 	/**
 	 * Height part of the spread rule: at most [MAX_SPREAD_DY] above or below the mined block, and nothing below the
 	 * player's feet (compared with the exact feet height, so carpets count) when the mined block is at or above them.
