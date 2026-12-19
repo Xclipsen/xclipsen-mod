@@ -7,6 +7,7 @@ import com.mojang.brigadier.context.CommandContext
 import de.xclipsen.ircbridge.hideonleaf.HideonleafBot
 import de.xclipsen.ircbridge.hideonleaf.HideonleafDebugUpload
 import de.xclipsen.ircbridge.hideonleaf.HideonleafFightRecorder
+import de.xclipsen.ircbridge.hideonleaf.HideonleafJumpBoostOff
 import de.xclipsen.ircbridge.hideonleaf.HideonleafEscapeCache
 import de.xclipsen.ircbridge.hideonleaf.HideonleafMacroOptions
 import de.xclipsen.ircbridge.hideonleaf.HideonleafRunStats
@@ -1292,6 +1293,7 @@ class XclipsenIrcBridgeClient : ClientModInitializer {
 		HideonleafScanner.onEndTick(client)
 		// Before the macros' own ticks, so a macro the launcher starts takes its first tick right away (a start that waited
 		// for its loadout swap begins from the Profiles tick, one tick later).
+		HideonleafJumpBoostOff.onTick(client)
 		MacroLauncher.onTick(client)
 		HideonleafBot.onTick(client)
 		HideonleafTelemetry.onTick(client)
@@ -1444,6 +1446,7 @@ class XclipsenIrcBridgeClient : ClientModInitializer {
 		HighClassDiceTrackerFeature.onWorldChange()
 		AutoSprintFeature.onWorldChange()
 		ExperimentationTableFeature.onWorldChange()
+		HideonleafJumpBoostOff.onWorldChange()
 		MacroLauncher.onWorldChange()
 		BlazeSlayerFeature.onWorldChange()
 		SvenSolverFeature.onWorldChange()

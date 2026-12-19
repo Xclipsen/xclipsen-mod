@@ -1155,7 +1155,7 @@ object HideonleafBot {
 		val aotv = player?.let(HideonleafItems::findAotv)
 		val targetText = target?.let { "${it.key}@${BlockPos.of(it.cell).toShortString().replace(", ", "/")}" } ?: "none"
 		val planAge = if (lastPlanAtMs == 0L) "never" else "${(System.currentTimeMillis() - lastPlanAtMs) / 1000}s ago"
-		return "running=$isRunning, state=${state.name.lowercase(Locale.ROOT)}, options=[${optionsText()}], travel=${travelStatus()}, target=$targetText, " +
+		return "running=$isRunning, state=${state.name.lowercase(Locale.ROOT)}, options=[${optionsText()}], travel=${travelStatus()}, jumpBoostOff=${HideonleafJumpBoostOff.statusText()}, target=$targetText, " +
 			"path=$lastPlanSteps, hop=${planIndex}/${planSteps.size}, complete=$lastPlanComplete, planMs=$lastPlanMs, expanded=$lastPlanExpanded, lastPlan=$planAge, " +
 			"mana=${HideonleafItems.mana}/${HideonleafItems.maxMana}, waitingMana=$waitingForMana, " +
 			"aotv=${aotv?.let { "slot${it.slot + 1}/ether=${it.etherwarp}/tuned=${it.tuned}" } ?: "missing"}, " +
