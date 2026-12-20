@@ -25,10 +25,10 @@ import kotlin.math.sqrt
 
 /**
  * CH Scanner: finds the Crystal Hollows structures (crystal places, mob and NPC spots, Fairy Grottos, the Golden Dragon
- * nest with its eggs, Worm Fishing lava and the Mines of Divan gold room with how much of the hardstone under it is
- * dug out) in the loaded chunks and marks them with a box, a label, a chat line and a title. Ported from Shizo's
- * WorldScanner, but it scans on the client thread within a time budget per tick, skips Bobby's cached chunks, and draws
- * only through the shared ESP renderer.
+ * nest with its eggs, Worm Fishing lava, and the Mines of Divan with its gold height and how much of the hardstone
+ * under its gold field is dug out) in the loaded chunks and marks them with a box, a label, a chat line and a title.
+ * Ported from Shizo's WorldScanner, but it scans on the client thread within a time budget per tick, skips Bobby's
+ * cached chunks, and draws only through the shared ESP renderer.
  */
 object ChScannerFeature {
 	private val logger = LoggerFactory.getLogger("xclipsen_mod/chscanner")
@@ -58,8 +58,6 @@ object ChScannerFeature {
 
 	private class RenderBatch(val color: Int, val tracer: Boolean, val boxes: List<AABB>)
 
-	private class DivanCandidate(var pos: BlockPos, var chunkKey: Long)
-
 	private var level: ClientLevel? = null
 	private var active = false
 	private var offIslandTicks = 0
@@ -73,9 +71,7 @@ object ChScannerFeature {
 	private val grottoGlass = LongOpenHashSet()
 	private val eggCandidates = LongArrayList()
 	private var dragon: Target? = null
-	private var divanRoom: MinesOfDivanRoom? = null
-	/** Gold-on-slab spots whose room was only partly loaded, with the chunk each was last seen in. */
-	private val divanCandidates = ArrayList<DivanCandidate>()
+	private var divanMarker: BlockPos? = null
 	private var wormFound = false
 	private val pendingTitles = ArrayDeque<Target>()
 	private var nextTitleTick = 0L
@@ -89,7 +85,6 @@ object ChScannerFeature {
 	private val interestingBlocks: Set<Block> by lazy {
 		val set = Collections.newSetFromMap(IdentityHashMap<Block, Boolean>())
 		set += ChStructure.byAnchor.keys
-		set += Blocks.GOLD_BLOCK
 		set += Blocks.PLAYER_HEAD
 		set += ChScanRules.MAGENTA_GLASS
 		set += ChScanRules.MAGENTA_GLASS_PANE
@@ -139,7 +134,6 @@ object ChScannerFeature {
 		readerChunkKey = Long.MIN_VALUE
 		if (tick % SWEEP_INTERVAL_TICKS == 1L) {
 			sweep(client, currentLevel, player.blockPosition())
-			retryDivanCandidates()
 		}
 		scanWithinBudget(currentLevel)
 		if (tick % DIVAN_MEASURE_INTERVAL_TICKS == 0L) measureDivan()
@@ -180,7 +174,7 @@ object ChScannerFeature {
 		return "enabled=${config.chScannerModuleEnabled}, island=${PickobulusHelperFeature.resolveMiningIsland()}, active=$active, " +
 			"scannedChunks=${scanned.size}, queuedChunks=${queue.size}, scanning=${job?.let { "${ChunkPos.getX(it.key)},${ChunkPos.getZ(it.key)}" } ?: "-"}, " +
 			"sections=$sectionsScanned, found=${targets.size}, grottos=${grottos.size}, eggCandidates=${eggCandidates.size}, " +
-			"divan=${divanRoom?.let { "y${it.goldY}" } ?: "${divanCandidates.size} candidates"}, worm=$wormFound, errors=$errors"
+			"divan=${divanMarker?.let { "gold y${MinesOfDivan.goldY(it)}" } ?: "-"}, worm=$wormFound, errors=$errors"
 	}
 
 	private val scannedSummary: String get() = "${scanned.size} chunks scanned, ${queue.size} queued"
@@ -199,8 +193,7 @@ object ChScannerFeature {
 		grottoGlass.clear()
 		eggCandidates.clear()
 		dragon = null
-		divanRoom = null
-		divanCandidates.clear()
+		divanMarker = null
 		wormFound = false
 		pendingTitles.clear()
 		nextTitleTick = 0L
@@ -307,12 +300,17 @@ object ChScannerFeature {
 		ChStructure.byAnchor[block]?.forEach { structure ->
 			if (structure.name in targets) return@forEach
 			val marker = structure.matchAt(chunkReader, x, y, z) ?: return@forEach
-			val target = placeTarget(structure.name, structure.displayName, structure.group, marker, structure.color)
+			val divan = structure == ChStructure.DIVAN
+			val name = if (divan) "${structure.displayName} gold y${MinesOfDivan.goldY(marker)}" else structure.displayName
+			val target = placeTarget(structure.name, name, structure.group, marker, structure.color)
+			if (divan) {
+				divanMarker = marker
+				target.detail = divanDetail(marker) ?: ""
+			}
 			add(target, announce = true)
 			if (structure == ChStructure.GOLDEN_DRAGON) onDragonFound(target)
 		}
 		when {
-			block === Blocks.GOLD_BLOCK -> if (divanRoom == null && MinesOfDivanRoom.isAnchor(chunkReader, x, y, z)) onDivanAnchor(x, y - 1, z)
 			block === Blocks.PLAYER_HEAD -> onPlayerHead(x, y, z)
 			ChScanRules.isGrottoGlass(block) -> if (ChScanRules.isGrottoPosition(x, y, z)) onGrottoGlass(x, y, z)
 		}
@@ -367,65 +365,18 @@ object ChScannerFeature {
 		add(target, announce = true)
 	}
 
-	private fun onDivanAnchor(x: Int, floorY: Int, z: Int) {
-		val chunkKey = ChunkPos.pack(x shr 4, z shr 4)
-		val near = divanCandidates.firstOrNull {
-			it.pos.y == floorY && kotlin.math.abs(it.pos.x - x) <= DIVAN_CANDIDATE_SPACING && kotlin.math.abs(it.pos.z - z) <= DIVAN_CANDIDATE_SPACING
-		}
-		// One flood fill per chunk and room: the other gold blocks of this chunk add nothing.
-		if (near != null && near.chunkKey == chunkKey) return
-		if (settleDivan(x, floorY, z)) return
-		if (near != null) {
-			// Seen again from a newly loaded chunk: retry from here, the old spot's chunk may unload.
-			near.pos = BlockPos(x, floorY, z)
-			near.chunkKey = chunkKey
-			return
-		}
-		if (divanCandidates.size >= MAX_DIVAN_CANDIDATES) divanCandidates.removeAt(0)
-		divanCandidates += DivanCandidate(BlockPos(x, floorY, z), chunkKey)
-	}
-
-	/** Retries the gold-on-slab spots whose room was not fully loaded yet, as new chunks arrive. */
-	private fun retryDivanCandidates() {
-		val world = level ?: return
-		for (candidate in divanCandidates.toList()) {
-			if (divanRoom != null) return
-			// Its own chunk unloaded: it would read as air, keep it until the chunk or a nearer gold block comes back.
-			if (realChunk(world, candidate.pos.x shr 4, candidate.pos.z shr 4) == null) continue
-			if (settleDivan(candidate.pos.x, candidate.pos.y, candidate.pos.z)) divanCandidates.remove(candidate)
-		}
-	}
-
-	/** True when the spot is settled: its room was found, or the slabs there are too few to be a gold room floor. */
-	private fun settleDivan(x: Int, floorY: Int, z: Int): Boolean {
-		val fill = MinesOfDivanRoom.fillFloor(levelReader, x, floorY, z)
-		val room = fill.room ?: return fill.slabs < DIVAN_MIN_PARTIAL_SLABS
-		divanRoom = room
-		divanCandidates.clear()
-		val box = AABB(room.minX.toDouble(), room.goldY.toDouble(), room.minZ.toDouble(), room.maxX + 1.0, room.goldY + DIVAN_GOLD_LAYERS.toDouble(), room.maxZ + 1.0)
-		val target = Target(
-			DIVAN_KEY, "Mines of Divan gold y${room.goldY}", ChScanGroup.CRYSTALS, room.center, DIVAN_COLOR, box,
-			Vec3(room.center.x + 0.5, room.goldY + DIVAN_GOLD_LAYERS + 1.0, room.center.z + 0.5), labeled = true,
-		)
-		target.detail = divanDetail(room) ?: ""
-		add(target, announce = true)
-		return true
-	}
-
 	private fun measureDivan() {
-		val room = divanRoom ?: return
-		val target = targets[DIVAN_KEY] ?: return
-		divanDetail(room)?.let { target.detail = it }
+		val marker = divanMarker ?: return
+		val target = targets[ChStructure.DIVAN.name] ?: return
+		divanDetail(marker)?.let { target.detail = it }
 	}
 
-	/** "3% hardstone broken" when the chunks under the whole room are loaded, else null. */
-	private fun divanDetail(room: MinesOfDivanRoom): String? {
+	/** "17% hardstone broken" over the loaded part of the gold field, null while none of it is loaded. */
+	private fun divanDetail(marker: BlockPos): String? {
 		val world = level ?: return null
-		for (cx in (room.minX shr 4)..(room.maxX shr 4)) for (cz in (room.minZ shr 4)..(room.maxZ shr 4)) {
-			if (realChunk(world, cx, cz) == null) return null
-		}
-		val broken = room.brokenHardstone(levelReader)
-		return "${ChScanRules.percentText(broken, room.hardstoneCells)} hardstone broken"
+		val layer = MinesOfDivan.measureHardstone(levelReader, marker) { chunkX, chunkZ -> realChunk(world, chunkX, chunkZ) != null }
+		if (layer.cells == 0) return null
+		return "${ChScanRules.percentText(layer.broken, layer.cells)} hardstone broken"
 	}
 
 	private fun placeTarget(key: String, name: String, group: ChScanGroup, pos: BlockPos, color: Int): Target =
@@ -457,7 +408,7 @@ object ChScannerFeature {
 		nextTitleTick = tick + TITLE_SPACING_TICKS
 		val gui = client.gui.hud
 		gui.setTimes(TITLE_FADE_IN_TICKS, TITLE_STAY_TICKS, TITLE_FADE_OUT_TICKS)
-		val subtitle = coordinates(target.pos) + if (target.key == DIVAN_KEY && target.detail.isNotEmpty()) ", ${target.detail}" else ""
+		val subtitle = coordinates(target.pos) + if (target.key == ChStructure.DIVAN.name && target.detail.isNotEmpty()) ", ${target.detail}" else ""
 		gui.setSubtitle(Component.literal(subtitle).withStyle(ChatFormatting.WHITE))
 		gui.setTitle(Component.literal(target.name).withStyle { it.withColor(TextColor.fromRgb(target.color)).withBold(true) })
 	}
@@ -513,11 +464,6 @@ object ChScannerFeature {
 	private const val MAX_GROTTO_GLASS = 16_384
 	private const val MAX_EGGS = 32
 	private const val MAX_EGG_CANDIDATES = 2048
-	private const val MAX_DIVAN_CANDIDATES = 4
-	private const val DIVAN_CANDIDATE_SPACING = 32
-	/** A partly loaded gold room floor still has hundreds of connected slabs; fewer means loose slabs. */
-	private const val DIVAN_MIN_PARTIAL_SLABS = 40
-	private const val DIVAN_GOLD_LAYERS = 4
 	private const val MAX_PENDING_TITLES = 4
 	private const val TITLE_SPACING_TICKS = 50L
 	private const val TITLE_FADE_IN_TICKS = 5
@@ -530,10 +476,7 @@ object ChScannerFeature {
 	private const val OPAQUE = 0xFF000000.toInt()
 	private const val EGG_KEY = "egg:"
 	private const val GROTTO_KEY = "grotto:"
-	private const val DIVAN_KEY = "divan"
-	// Feature-local marker colours (Shizo's): light purple grottos, aqua Worm Fishing, gold Mines of Divan like the
-	// other crystal places.
+	// Feature-local marker colours (Shizo's): light purple grottos, aqua Worm Fishing.
 	private const val GROTTO_COLOR = 0xFF55FF
 	private const val WORM_COLOR = 0x55FFFF
-	private const val DIVAN_COLOR = 0xFFAA00
 }

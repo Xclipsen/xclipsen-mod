@@ -108,7 +108,7 @@ internal object MiningSettings {
 				"Crystal Places",
 				{ it.chScannerCrystalsEnabled },
 				{ config, value -> config.chScannerCrystalsEnabled = value },
-				description = "King, Queen, City, Temple, Bal and the Mines of Divan gold room with its gold height and how much of the hardstone under it is broken.",
+				description = "King, Queen, City, Temple, Bal and the Mines of Divan with its gold height and how much of the hardstone under its gold is broken.",
 			)
 			toggle(
 				"Mob and NPC Spots",

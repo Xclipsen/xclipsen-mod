@@ -66,6 +66,9 @@ enum class ChStructure(
 	QUEEN("Queen", ChScanGroup.CRYSTALS, ChQuarter.ANY, 5, 0, 5, 0, GOLD, {
 		listOf(Blocks.STONE, Blocks.ACACIA_WOOD, Blocks.ACACIA_WOOD, Blocks.ACACIA_WOOD, Blocks.ACACIA_WOOD, Blocks.CAULDRON)
 	}),
+	DIVAN("Mines of Divan", ChScanGroup.CRYSTALS, ChQuarter.MITHRIL, 0, 0, 5, 0, GOLD, {
+		listOf(Blocks.QUARTZ_PILLAR, Blocks.QUARTZ_STAIRS, Blocks.STONE_BRICK_STAIRS, Blocks.CHISELED_STONE_BRICKS)
+	}),
 	CITY("City", ChScanGroup.CRYSTALS, ChQuarter.PRECURSOR, 5, 24, 0, -17, GOLD, {
 		listOf(
 			Blocks.STONE_BRICKS, Blocks.COBBLESTONE, Blocks.COBBLESTONE, Blocks.COBBLESTONE, Blocks.COBBLESTONE,
@@ -136,7 +139,7 @@ enum class ChStructure(
 	}
 }
 
-/** The Mines of Divan gold room and the Golden Dragon nest's eggs, Fairy Grotto glass and Worm Fishing lava. */
+/** The Golden Dragon nest's eggs, Fairy Grotto glass and Worm Fishing lava. */
 object ChScanRules {
 	val MAGENTA_GLASS: Block get() = Blocks.STAINED_GLASS.pick(DyeColor.MAGENTA)
 	val MAGENTA_GLASS_PANE: Block get() = Blocks.STAINED_GLASS_PANE.pick(DyeColor.MAGENTA)
@@ -178,89 +181,38 @@ object ChScanRules {
 	private const val WORM_MIN_Y = 63
 }
 
-/** The connected [slabs] of a flood fill and the [room] they form, if any. */
-data class FloorFill(val slabs: Int, val room: MinesOfDivanRoom?)
-
 /**
- * The Mines of Divan gold room: a 26x26 floor of smooth stone slabs with about 940 gold blocks in four layers on it and
- * hardstone below. It is the same template in every lobby, only at another height; a gold block standing on a slab in
- * the Mithril Deposits is the anchor, the connected slab floor gives the room.
+ * The Mines of Divan gold field: 99x99 blocks of gold at a fixed offset from the [ChStructure.DIVAN] marker (the same
+ * in every lobby seen so far), with the hardstone layer directly under its lowest gold layer.
  */
-data class MinesOfDivanRoom(val minX: Int, val floorY: Int, val minZ: Int, val maxX: Int, val maxZ: Int) {
+object MinesOfDivan {
 	/** The lowest gold layer, the height players mine at (the Bal buff needs y 64 or below). */
-	val goldY: Int get() = floorY + 1
-	val center: BlockPos get() = BlockPos((minX + maxX) / 2, goldY, (minZ + maxZ) / 2)
-	val hardstoneCells: Int get() = (maxX - minX + 1) * (maxZ - minZ + 1)
+	fun goldY(marker: BlockPos): Int = marker.y - GOLD_BELOW_MARKER
 
-	fun contains(x: Int, z: Int): Boolean = x in minX..maxX && z in minZ..maxZ
+	/** [cells] of the field that are gold or mined out at the lowest gold layer; [broken] of them have air below. */
+	data class HardstoneLayer(val cells: Int, val broken: Int)
 
-	/** How many blocks of the hardstone layer directly under the floor are dug out (air). */
-	fun brokenHardstone(reader: ChBlockReader): Int {
-		val y = floorY - 1
+	/** Measures the hardstone under the gold field, counting only the columns whose chunk is [loaded]. */
+	fun measureHardstone(reader: ChBlockReader, marker: BlockPos, loaded: (chunkX: Int, chunkZ: Int) -> Boolean): HardstoneLayer {
+		val goldY = goldY(marker)
+		var cells = 0
 		var broken = 0
-		for (x in minX..maxX) for (z in minZ..maxZ) {
-			if (reader.state(x, y, z).isAir) broken++
+		for (dx in FIELD_MIN..FIELD_MAX) for (dz in FIELD_MIN..FIELD_MAX) {
+			val x = marker.x + dx
+			val z = marker.z + dz
+			if (!loaded(x shr 4, z shr 4)) continue
+			val floor = reader.state(x, goldY, z)
+			if (!floor.isAir && floor.block !== Blocks.GOLD_BLOCK) continue
+			cells++
+			if (reader.state(x, goldY - 1, z).isAir) broken++
 		}
-		return broken
+		return HardstoneLayer(cells, broken)
 	}
 
-	companion object {
-		/** True for a gold block at [x], [y], [z] that stands on the slab floor of a gold room. */
-		fun isAnchor(reader: ChBlockReader, x: Int, y: Int, z: Int): Boolean =
-			ChQuarter.MITHRIL.contains(x, y, z) && !ChQuarter.NUCLEUS.contains(x, y, z) &&
-				reader.state(x, y - 1, z).block === Blocks.SMOOTH_STONE_SLAB
-
-		/** The room whose slab floor at [floorY] contains [x], [z], or null (see [fillFloor]). */
-		fun locate(reader: ChBlockReader, x: Int, floorY: Int, z: Int): MinesOfDivanRoom? = fillFloor(reader, x, floorY, z).room
-
-		/**
-		 * A flood fill over the slabs connected to [x], [z] at [floorY]. Its room is null when they do not form a
-		 * room-sized floor, for example while part of the room is not loaded yet (unloaded blocks read as air).
-		 */
-		fun fillFloor(reader: ChBlockReader, x: Int, floorY: Int, z: Int): FloorFill {
-			if (reader.state(x, floorY, z).block !== Blocks.SMOOTH_STONE_SLAB) return FloorFill(0, null)
-			val visited = HashSet<Long>()
-			val queue = ArrayDeque<Long>()
-			val start = BlockPos.asLong(x, floorY, z)
-			visited += start
-			queue += start
-			var minX = x
-			var maxX = x
-			var minZ = z
-			var maxZ = z
-			while (queue.isNotEmpty()) {
-				val packed = queue.removeFirst()
-				val cx = BlockPos.getX(packed)
-				val cz = BlockPos.getZ(packed)
-				minX = minOf(minX, cx)
-				maxX = maxOf(maxX, cx)
-				minZ = minOf(minZ, cz)
-				maxZ = maxOf(maxZ, cz)
-				for (direction in 0 until 4) {
-					val nx = cx + DX[direction]
-					val nz = cz + DZ[direction]
-					if (nx - x !in -MAX_REACH..MAX_REACH || nz - z !in -MAX_REACH..MAX_REACH) continue
-					val next = BlockPos.asLong(nx, floorY, nz)
-					if (next in visited || reader.state(nx, floorY, nz).block !== Blocks.SMOOTH_STONE_SLAB) continue
-					visited += next
-					if (visited.size > MAX_FLOOR_SLABS) return FloorFill(visited.size, null)
-					queue += next
-				}
-			}
-			val width = maxX - minX + 1
-			val depth = maxZ - minZ + 1
-			if (width !in ROOM_SIZE || depth !in ROOM_SIZE || visited.size < MIN_FLOOR_SLABS) return FloorFill(visited.size, null)
-			return FloorFill(visited.size, MinesOfDivanRoom(minX, floorY, minZ, maxX, maxZ))
-		}
-
-		/** The template measures 26x26 with 589 connected slabs; a little slack for slabs at the edge. */
-		private val ROOM_SIZE = 22..30
-		private const val MIN_FLOOR_SLABS = 400
-		private const val MAX_FLOOR_SLABS = 1200
-		private const val MAX_REACH = 40
-		private val DX = intArrayOf(1, -1, 0, 0)
-		private val DZ = intArrayOf(0, 0, 1, -1)
-	}
+	/** Measured in two lobbies: Shizo's marker 28 above the lowest gold layer, the field 45 west/north and 53 east/south of it. */
+	private const val GOLD_BELOW_MARKER = 28
+	private const val FIELD_MIN = -45
+	private const val FIELD_MAX = 53
 }
 
 private fun red(collection: ColorCollection<Block>): Block = collection.pick(DyeColor.RED)

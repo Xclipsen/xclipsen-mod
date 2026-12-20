@@ -91,59 +91,51 @@ class ChScannerLogicTest {
 		}
 	}
 
-	/** The template of the Mines of Divan gold room: a 26x26 slab floor at [floorY] with hardstone below. */
-	private fun goldRoom(minX: Int, floorY: Int, minZ: Int): FakeLevel {
+	/** The Mines of Divan around Shizo's marker at [marker]: gold at y 64 with hardstone below, like lobby 1332. */
+	private fun minesOfDivan(marker: BlockPos): FakeLevel {
 		val level = FakeLevel()
-		for (x in minX until minX + 26) for (z in minZ until minZ + 26) {
-			level.set(x, floorY - 1, z, Blocks.STONE)
-			level.set(x, floorY, z, Blocks.SMOOTH_STONE_SLAB)
+		for (dx in -45..53) for (dz in -45..53) {
+			level.set(marker.x + dx, 63, marker.z + dz, Blocks.STONE)
+			level.set(marker.x + dx, 64, marker.z + dz, Blocks.GOLD_BLOCK)
 		}
-		// The stone blob in the middle of the floor and gold standing on slabs around it.
-		for (x in minX + 10 until minX + 15) for (z in minZ + 10 until minZ + 15) level.set(x, floorY, z, Blocks.STONE)
-		for (x in minX + 6 until minX + 20) level.set(x, floorY + 1, minZ + 8, Blocks.GOLD_BLOCK)
+		// A path of polished andesite through the field: no gold there, so not part of the layer.
+		for (dz in -45..53) level.set(marker.x, 64, marker.z + dz, Blocks.POLISHED_ANDESITE)
 		return level
 	}
 
 	@Test
-	fun `the Mines of Divan gold room is found from a gold block on its slab floor`() {
-		val level = goldRoom(734, 66, 458)
-		assertTrue(MinesOfDivanRoom.isAnchor(level, 740, 67, 466))
-		assertFalse(MinesOfDivanRoom.isAnchor(level, 740, 68, 466))
-
-		val room = assertNotNull(MinesOfDivanRoom.locate(level, 740, 66, 466))
-		assertEquals(MinesOfDivanRoom(734, 66, 458, 759, 483), room)
-		assertEquals(67, room.goldY)
-		assertEquals(676, room.hardstoneCells)
-		assertEquals(0, room.brokenHardstone(level))
-
-		level.set(750, 65, 470, Blocks.AIR)
-		level.set(751, 65, 470, Blocks.CAVE_AIR)
-		assertEquals(2, room.brokenHardstone(level))
+	fun `the Mines of Divan gold lies 28 below Shizo's marker`() {
+		assertEquals(64, MinesOfDivan.goldY(BlockPos(740, 92, 397)))
 	}
 
 	@Test
-	fun `gold on slabs outside the Mithril Deposits or in the Nucleus is no anchor`() {
-		val jungle = goldRoom(300, 100, 300)
-		assertFalse(MinesOfDivanRoom.isAnchor(jungle, 306, 101, 308))
-		val nucleus = goldRoom(500, 100, 500)
-		assertFalse(MinesOfDivanRoom.isAnchor(nucleus, 506, 101, 508))
+	fun `the hardstone under the Mines of Divan gold counts holes, mined gold included`() {
+		val marker = BlockPos(740, 92, 397)
+		val level = minesOfDivan(marker)
+		val all = { _: Int, _: Int -> true }
+		val fresh = MinesOfDivan.measureHardstone(level, marker, all)
+		assertEquals(99 * 98, fresh.cells)
+		assertEquals(0, fresh.broken)
+
+		// Two holes under gold, one dug through gold and hardstone, and one hole under the andesite path (not counted).
+		level.set(730, 63, 400, Blocks.AIR)
+		level.set(731, 63, 400, Blocks.CAVE_AIR)
+		level.set(750, 64, 410, Blocks.AIR)
+		level.set(750, 63, 410, Blocks.AIR)
+		level.set(740, 63, 420, Blocks.AIR)
+		val dug = MinesOfDivan.measureHardstone(level, marker, all)
+		assertEquals(99 * 98, dug.cells)
+		assertEquals(3, dug.broken)
 	}
 
 	@Test
-	fun `loose slabs or a partly loaded floor are no room`() {
-		val loose = FakeLevel()
-		loose.set(744, 66, 472, Blocks.SMOOTH_STONE_SLAB)
-		loose.set(744, 66, 473, Blocks.SMOOTH_STONE_SLAB)
-		val pocket = MinesOfDivanRoom.fillFloor(loose, 744, 66, 472)
-		assertEquals(2, pocket.slabs)
-		assertNull(pocket.room)
-
-		// Only the western half is loaded: the floor ends at the chunk border, many slabs but not room-sized.
-		val half = goldRoom(734, 66, 458)
-		for (x in 744 until 760) for (z in 458 until 484) half.set(x, 66, z, Blocks.AIR)
-		val partial = MinesOfDivanRoom.fillFloor(half, 740, 66, 466)
-		assertNull(partial.room)
-		assertTrue(partial.slabs >= 40, "partial floor has ${partial.slabs} slabs")
+	fun `only loaded chunks of the Mines of Divan are measured`() {
+		val marker = BlockPos(740, 92, 397)
+		val level = minesOfDivan(marker)
+		val westOnly = MinesOfDivan.measureHardstone(level, marker) { chunkX, _ -> chunkX <= 740 shr 4 }
+		assertTrue(westOnly.cells in 1 until 99 * 98)
+		val none = MinesOfDivan.measureHardstone(level, marker) { _, _ -> false }
+		assertEquals(0, none.cells)
 	}
 
 	@Test
