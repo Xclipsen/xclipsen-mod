@@ -2,6 +2,8 @@ package de.xclipsen.ircbridge
 
 import com.mojang.blaze3d.platform.InputConstants
 import de.xclipsen.ircbridge.autominer.AutoMinerBot
+import de.xclipsen.ircbridge.autominer.AutoMinerDriver
+import de.xclipsen.ircbridge.autominer.CommissionMacro
 import de.xclipsen.ircbridge.hideonleaf.HideonleafBot
 import de.xclipsen.ircbridge.automation.safety.BotStopCause
 import de.xclipsen.ircbridge.hideonleaf.HideonleafJumpBoostOff
@@ -59,6 +61,8 @@ internal fun normalizeMacroStartSetup(config: BridgeConfig) {
 	config.hideonleafMacroStartLoadoutSlot = slot(config.hideonleafMacroStartLoadoutSlot)
 	config.autoMinerStartProfileId = profile(config.autoMinerStartProfileId)
 	config.autoMinerStartLoadoutSlot = slot(config.autoMinerStartLoadoutSlot)
+	config.commissionMacroStartProfileId = profile(config.commissionMacroStartProfileId)
+	config.commissionMacroStartLoadoutSlot = slot(config.commissionMacroStartLoadoutSlot)
 }
 
 /** What a launcher row shows and what a click on it does; [of] is pure, so it is testable without a client. */
@@ -140,15 +144,28 @@ object MacroLauncher {
 		label = "Auto Miner",
 		section = ConfigSection.AUTO_MINER,
 		icon = Items.DIAMOND_PICKAXE,
-		isRunning = { AutoMinerBot.isRunning },
-		blocker = AutoMinerBot::startBlocker,
+		isRunning = { AutoMinerBot.isRunning(AutoMinerDriver) },
+		blocker = { AutoMinerBot.startBlocker(AutoMinerDriver) },
 		setup = { MacroStartSetup(it.autoMinerStartProfileId, it.autoMinerStartLoadoutSlot) },
 		// The bot announces why it did not start itself.
-		start = { client -> AutoMinerBot.start(client) },
-		stop = { AutoMinerBot.stop("stopped from the Macro Launcher", BotStopCause.USER) },
+		start = { client -> AutoMinerBot.start(client, AutoMinerDriver) },
+		stop = { if (AutoMinerBot.isRunning(AutoMinerDriver)) AutoMinerBot.stop("stopped from the Macro Launcher", BotStopCause.USER) },
 	)
 
-	internal val macros: List<LauncherMacro> = listOf(experiments, hideonleaf, autoMiner)
+	internal val commissionMacro = LauncherMacro(
+		id = "commissionmacro",
+		label = "Commission Macro",
+		section = ConfigSection.COMMISSION_MACRO,
+		icon = Items.PACKED_ICE,
+		isRunning = { AutoMinerBot.isRunning(CommissionMacro) },
+		blocker = { AutoMinerBot.startBlocker(CommissionMacro) },
+		setup = { MacroStartSetup(it.commissionMacroStartProfileId, it.commissionMacroStartLoadoutSlot) },
+		// The engine announces why it did not start itself.
+		start = { client -> AutoMinerBot.start(client, CommissionMacro) },
+		stop = { if (AutoMinerBot.isRunning(CommissionMacro)) AutoMinerBot.stop("stopped from the Macro Launcher", BotStopCause.USER) },
+	)
+
+	internal val macros: List<LauncherMacro> = listOf(experiments, hideonleaf, autoMiner, commissionMacro)
 
 	/** The macro a launcher click asked to start; it starts on the next tick, once the launcher has closed. */
 	private var pendingStart: LauncherMacro? = null

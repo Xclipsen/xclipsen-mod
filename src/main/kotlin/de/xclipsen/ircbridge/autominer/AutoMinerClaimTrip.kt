@@ -101,17 +101,17 @@ internal object AutoMinerClaimTrip {
 
 	/** The hotbar slot of the Royal Pigeon when a trip is due now ([due]), else null. */
 	fun pigeonSlotIfDue(player: LocalPlayer, tick: Long): Int? {
-		if (!AutoMinerOptions.pigeonClaim || failedReason != null || !CommissionTracker.widgetSeen) return null
+		if (!CommissionMacroOptions.pigeonClaim || failedReason != null || !CommissionTracker.widgetSeen) return null
 		if (!due(doneNames(CommissionTracker.commissions), tick, lastDone, lastClaimed, lastEndTick)) return null
 		return pigeon(player, tick)
 	}
 
 	/**
-	 * A trip will claim what is finished (the Commissions preset waits for it instead of stopping on "all done"): the
+	 * A trip will claim what is finished (the Commission Macro waits for it instead of stopping on "all done"): the
 	 * option is on, no trip failed, the pigeon is in the hotbar, and the last trip for these commissions claimed some.
 	 */
 	fun canClaim(player: LocalPlayer, tick: Long): Boolean {
-		if (!AutoMinerOptions.pigeonClaim || failedReason != null || pigeon(player, tick) == null) return false
+		if (!CommissionMacroOptions.pigeonClaim || failedReason != null || pigeon(player, tick) == null) return false
 		val done = doneNames(CommissionTracker.commissions)
 		return done.isNotEmpty() && (done != lastDone || lastClaimed > 0)
 	}
@@ -199,7 +199,7 @@ internal object AutoMinerClaimTrip {
 	}
 
 	fun statusLine(): String =
-		"claimTrip=${phase?.name?.lowercase(Locale.ROOT) ?: "none"} option=${if (AutoMinerOptions.pigeonClaim) "on" else "off"} " +
+		"claimTrip=${phase?.name?.lowercase(Locale.ROOT) ?: "none"} option=${if (CommissionMacroOptions.pigeonClaim) "on" else "off"} " +
 			"pigeon=${if (pigeonSlot >= 0) "slot ${pigeonSlot + 1}" else "none"} uses=$uses lastClaimed=$lastClaimed " +
 			"failed=${failedReason ?: "no"}"
 

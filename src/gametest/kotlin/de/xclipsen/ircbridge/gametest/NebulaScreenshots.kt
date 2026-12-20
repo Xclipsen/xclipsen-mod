@@ -91,6 +91,13 @@ object NebulaScreenshots : ScreenshotProvider {
 		) { client -> openNebula(client, "MINING", "AUTO_MINER") }
 
 		screens.register(
+			name = "nebula-commissionmacro",
+			description = "Mining with Commission Macro selected: its Start tab, then the Commissions tab (pigeon, Pickobulus, Stop at Mineshaft)",
+			needsWorld = true,
+			script = { selectTab("Commissions") },
+		) { client -> openNebula(client, "MINING", "COMMISSION_MACRO") }
+
+		screens.register(
 			name = "nebula-sven",
 			description = "Galatea with Sven 5 Solver selected: its toggles, box style and colour",
 			needsWorld = true,

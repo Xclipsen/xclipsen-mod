@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Summarises an Auto Miner sim run with Walk to Ore (Commissions preset in the Glacite Tunnels) from its client.log:
+"""Summarises a Commission Macro sim run (Walk to Ore in the Glacite Tunnels) from its client.log:
 the bot's own trace ([AMDBG] STATE, WALK TRIP, WALKER, COMMISSION, PICKOBULUS policy, STOP), the sim server's breaks,
 Pickobulus uses and commission progress. Several logs print one row each, for comparing runs.
 

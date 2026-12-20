@@ -5,6 +5,10 @@ import com.mojang.brigadier.arguments.StringArgumentType
 import com.mojang.brigadier.builder.LiteralArgumentBuilder
 import com.mojang.brigadier.context.CommandContext
 import de.xclipsen.ircbridge.autominer.AutoMinerBot
+import de.xclipsen.ircbridge.autominer.AutoMinerDriver
+import de.xclipsen.ircbridge.autominer.CommissionMacro
+import de.xclipsen.ircbridge.autominer.CommissionMacroOptions
+import de.xclipsen.ircbridge.autominer.MinerDriver
 import de.xclipsen.ircbridge.autominer.AutoMinerDebug
 import de.xclipsen.ircbridge.autominer.AutoMinerOptions
 import de.xclipsen.ircbridge.hideonleaf.HideonleafBot
@@ -113,6 +117,7 @@ class XclipsenIrcBridgeClient : ClientModInitializer {
 		ShizoPackCompatibilityFeature.onConfigChanged(config)
 		HideonleafMacroOptions.apply(config)
 		AutoMinerOptions.apply(config)
+		CommissionMacroOptions.apply(config)
 		LocationTracker.init()
 		minigameController.initialize()
 		HideonleafShardTracker.init()
@@ -120,6 +125,7 @@ class XclipsenIrcBridgeClient : ClientModInitializer {
 		ExperimentsProfitTracker.init()
 		HideonleafBot.init()
 		AutoMinerBot.init()
+		CommissionMacro.init()
 		MacroLauncher.init()
 		MiningSpreadFeature.initialize()
 		PickobulusLearning.initialize()
@@ -377,6 +383,11 @@ class XclipsenIrcBridgeClient : ClientModInitializer {
 							.then(ClientCommandManager.literal("stop").executes(::stopAutoMiner)),
 					)
 					.then(
+						ClientCommandManager.literal("commissionmacro")
+							.then(ClientCommandManager.literal("start").executes(::startCommissionMacro))
+							.then(ClientCommandManager.literal("stop").executes(::stopCommissionMacro)),
+					)
+					.then(
 						ClientCommandManager.literal("shulkerglow")
 							.executes(::showShulkerGlowStatus)
 							.then(ClientCommandManager.literal("on").executes { setShulkerGlow(it, true) })
@@ -453,13 +464,17 @@ class XclipsenIrcBridgeClient : ClientModInitializer {
 							.then(HideonleafDebugUpload.devCommand(::requireDevMode))
 							.then(
 								MiningDiagnostics.devCommand(::requireDevMode)
-									.then(ClientCommandManager.literal("status").executes { showDevStatus(it, "miner", AutoMinerBot::statusLine) })
+									.then(ClientCommandManager.literal("status").executes { showDevStatus(it, "miner") { AutoMinerBot.statusLine(AutoMinerDriver) } })
 									.then(
 										ClientCommandManager.literal("debug")
 											.then(ClientCommandManager.literal("on").executes { setAutoMinerDebug(it, true) })
 											.then(ClientCommandManager.literal("off").executes { setAutoMinerDebug(it, false) }),
 									)
-									.then(devStatusCommand("failsafe", AutoMinerBot::failsafeStatusLine)),
+									.then(devStatusCommand("failsafe") { AutoMinerBot.failsafeStatusLine(AutoMinerDriver) }),
+							)
+							.then(
+								devStatusCommand("commissionmacro") { AutoMinerBot.statusLine(CommissionMacro) }
+									.then(devStatusCommand("failsafe") { AutoMinerBot.failsafeStatusLine(CommissionMacro) }),
 							)
 							.then(HideonleafFightRecorder.devCommand(::requireDevMode))
 							.then(HideonleafEscapeCache.devCommand(::requireDevMode))
@@ -836,10 +851,19 @@ class XclipsenIrcBridgeClient : ClientModInitializer {
 		applyAutoMinerConfig()
 	}
 
-	/** Hands the Auto Miner module's settings to the bot and stops a running bot once the module is off. */
+	/**
+	 * Hands the Auto Miner's and the Commission Macro's settings to the mining engine and stops a running module once its
+	 * switch is off.
+	 */
 	private fun applyAutoMinerConfig(config: BridgeConfig = this.config) {
 		AutoMinerOptions.apply(config)
-		if (!config.autoMinerModuleEnabled) AutoMinerBot.stop("Auto Miner module disabled", BotStopCause.USER)
+		CommissionMacroOptions.apply(config)
+		if (!config.autoMinerModuleEnabled && AutoMinerBot.isRunning(AutoMinerDriver)) {
+			AutoMinerBot.stop("Auto Miner module disabled", BotStopCause.USER)
+		}
+		if (!config.commissionMacroModuleEnabled && AutoMinerBot.isRunning(CommissionMacro)) {
+			AutoMinerBot.stop("Commission Macro module disabled", BotStopCause.USER)
+		}
 	}
 
 	/** Hands the Hideonleaf Macro module's settings to the macro and stops a running macro once the module is off. */
@@ -1206,19 +1230,29 @@ class XclipsenIrcBridgeClient : ClientModInitializer {
 		return 1
 	}
 
-	private fun startAutoMiner(context: CommandContext<FabricClientCommandSource>): Int {
-		if (AutoMinerBot.isRunning) {
-			context.source.sendFeedback(Component.literal("Auto Miner is already running. Use /xclipsen miner stop."))
+	private fun startAutoMiner(context: CommandContext<FabricClientCommandSource>): Int =
+		startMiningModule(context, AutoMinerDriver, "/xclipsen miner stop")
+
+	private fun stopAutoMiner(context: CommandContext<FabricClientCommandSource>): Int = stopMiningModule(context, AutoMinerDriver)
+
+	private fun startCommissionMacro(context: CommandContext<FabricClientCommandSource>): Int =
+		startMiningModule(context, CommissionMacro, "/xclipsen commissionmacro stop")
+
+	private fun stopCommissionMacro(context: CommandContext<FabricClientCommandSource>): Int = stopMiningModule(context, CommissionMacro)
+
+	private fun startMiningModule(context: CommandContext<FabricClientCommandSource>, module: MinerDriver, stopCommand: String): Int {
+		if (AutoMinerBot.isRunning(module)) {
+			context.source.sendFeedback(Component.literal("${module.settings.label} is already running. Use $stopCommand."))
 			return 0
 		}
-		// Applies the module's profile and loadout first; every refusal is announced in chat.
-		return if (MacroLauncher.start(Minecraft.getInstance(), MacroLauncher.autoMiner)) 1 else 0
+		// Applies the module's profile and loadout first; every refusal (another module running too) is announced in chat.
+		return if (MacroLauncher.start(Minecraft.getInstance(), module.launcher)) 1 else 0
 	}
 
-	private fun stopAutoMiner(context: CommandContext<FabricClientCommandSource>): Int {
-		if (MacroLauncher.cancel(MacroLauncher.autoMiner)) return 1
-		if (!AutoMinerBot.isRunning) {
-			context.source.sendFeedback(Component.literal("Auto Miner is not running."))
+	private fun stopMiningModule(context: CommandContext<FabricClientCommandSource>, module: MinerDriver): Int {
+		if (MacroLauncher.cancel(module.launcher)) return 1
+		if (!AutoMinerBot.isRunning(module)) {
+			context.source.sendFeedback(Component.literal("${module.settings.label} is not running."))
 			return 0
 		}
 		AutoMinerBot.stop("stopped by command", BotStopCause.USER)

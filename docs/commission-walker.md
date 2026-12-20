@@ -1,11 +1,12 @@
 # Walk to Ore: the commission walker
 
-The Auto Miner's Commissions preset mines the ore of the most advanced open mining commission in reach. In the
-Glacite Tunnels, Walk to Ore (on by default) adds what it lacked: when none of that ore is in reach, it walks to the
-next good spot for it, mines there, and throws Pickobulus by a rule. la's brief (2026-12-19): "Commission macro that
-walks to the next ore, gemstone or Glacite, and mines it, and has good rules for when to use Pickobulus and when not.
-No unnecessary paths, never stuck." Glacite Tunnels only; never in the Dwarven Mines, a Glacite Mineshaft, the Custom
-or Mineshaft preset, or during the Mithril Gourmand.
+The Commission Macro (`autominer/CommissionMacro`, a driver of the shared mining engine `AutoMinerBot`) mines the ore
+of the most advanced open mining commission in reach. In the Glacite Tunnels, when none of that ore is in reach, it
+walks to the next good spot for it, mines there, and throws Pickobulus by a rule. la's brief (2026-12-19): "Commission
+macro that walks to the next ore, gemstone or Glacite, and mines it, and has good rules for when to use Pickobulus and
+when not. No unnecessary paths, never stuck." Until 2026-12-20 this was the Auto Miner's Commissions preset with its
+Walk to Ore setting; la split it into its own module then. Glacite Tunnels only; never in the Dwarven Mines or a
+Glacite Mineshaft.
 
 ## Pieces
 
@@ -136,7 +137,7 @@ starts with the throw, so a 15 s hold at a 36 s cooldown already costs up to 30 
 - `scripts/sim-walker.sh [seconds]`: the walker alone (`WalkerSim`: walker + `ScriptedMiner` limited to the goal +
   a harness Pickobulus by `rule`, `always` or `off`), report `scripts/sim-walker-report.py` with an unbounded
   reference search per trip for detours (> 1.5 × the shortest path).
-- `scripts/sim-walk-to-ore.sh [seconds]`: the Auto Miner itself (Commissions preset, Walk to Ore) with the sim's
+- `scripts/sim-walk-to-ore.sh [seconds]`: the Commission Macro itself (`XCLIPSEN_SIM_MINER=commission`) with the sim's
   Glacite Tunnels commissions (`XCLIPSEN_SIM_COMMISSIONS=glacite`: Glacite, Umber, Tungsten and Onyx Collector) and the
   kit drill's simulated Pickobulus (`pickobulusAbility=true`, `SimPickaxeAbility`: tab line "Pickobulus: Available" /
   "Ns", right click, the three chat lines, 36 s cooldown), report `scripts/sim-walk-to-ore-report.py`.

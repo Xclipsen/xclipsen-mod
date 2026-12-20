@@ -104,8 +104,9 @@ object EtherwarpWaypointAssist {
 			feedback("Hideonleaf bot paused for the etherwarp; start it again when you want.", ChatFormatting.YELLOW)
 		}
 		if (AutoMinerBot.isRunning) {
+			val label = AutoMinerBot.runningLabel()
 			AutoMinerBot.stop("paused by the etherwarp waypoint keybind", BotStopCause.USER)
-			feedback("Auto Miner paused for the etherwarp; start it again when you want.", ChatFormatting.YELLOW)
+			feedback("$label paused for the etherwarp; start it again when you want.", ChatFormatting.YELLOW)
 		}
 		target = next
 		targetCell = BlockPos.asLong(next.x, next.y, next.z)

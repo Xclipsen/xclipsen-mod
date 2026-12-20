@@ -353,7 +353,7 @@ class BridgeConfig {
 	@JvmField var autoMinerModuleEnabled: Boolean = false
 	@JvmField var autoMinerStartProfileId: String = ""
 	@JvmField var autoMinerStartLoadoutSlot: Int = 0
-	/** custom, mineshaft or commissions (AutoMinerOptions.PRESETS); the presets override Mode, Targets and the ability. */
+	/** custom or mineshaft (AutoMinerOptions.PRESETS); Mineshaft overrides Mode, Targets and the ability. */
 	@JvmField var autoMinerPreset: String = AutoMinerOptions.PRESET_CUSTOM
 	@JvmField var autoMinerMode: String = AutoMinerOptions.MODE_BEST
 	@JvmField var autoMinerTargets: MutableList<String> = AutoMinerTargets.DEFAULT_KEYS.toMutableList()
@@ -362,9 +362,6 @@ class BridgeConfig {
 	@JvmField var autoMinerLookSpeedPercent: Int = 100
 	@JvmField var autoMinerIdleTimeoutSeconds: Int = AutoMinerOptions.DEFAULT_IDLE_TIMEOUT_SECONDS
 	@JvmField var autoMinerUseAbility: Boolean = true
-	/** Commissions preset in the Glacite Tunnels: walk to the next spot of the commission's ore when none is in reach. */
-	@JvmField var autoMinerWalkToOre: Boolean = true
-	@JvmField var autoMinerPigeonClaim: Boolean = true
 	@JvmField var autoMinerGourmandMode: String = AutoMinerOptions.MODE_FASTEST
 	@JvmField var autoMinerGourmandAlertEnabled: Boolean = true
 	@JvmField var autoMinerGourmandAlertSoundId: String = AutoMinerOptions.DEFAULT_GOURMAND_SOUND_ID
@@ -388,6 +385,33 @@ class BridgeConfig {
 	@JvmField var autoMinerFailsafeAlertSoundVolume: Float = 1.0f
 	@JvmField var autoMinerFailsafeAlertSoundPitch: Float = 1.0f
 	@JvmField var autoMinerStatusHudEnabled: Boolean = true
+	/** Commission Macro (Mining): the Glacite Tunnels commission macro on the Auto Miner's engine; read through CommissionMacroOptions. Shared. */
+	@JvmField var commissionMacroModuleEnabled: Boolean = false
+	@JvmField var commissionMacroStartProfileId: String = ""
+	@JvmField var commissionMacroStartLoadoutSlot: Int = 0
+	@JvmField var commissionMacroPigeonClaim: Boolean = true
+	@JvmField var commissionMacroUseAbility: Boolean = true
+	@JvmField var commissionMacroStopAtMineshaft: Boolean = true
+	@JvmField var commissionMacroMineshaftSoundId: String = AutoMinerOptions.DEFAULT_PORTAL_SOUND_ID
+	@JvmField var commissionMacroMineshaftSoundVolume: Float = AutoMinerOptions.DEFAULT_PORTAL_SOUND_VOLUME
+	@JvmField var commissionMacroMineshaftSoundPitch: Float = 1.0f
+	@JvmField var commissionMacroEtherwarp: Boolean = true
+	@JvmField var commissionMacroVariationPercent: Int = AutoMinerOptions.DEFAULT_VARIATION_PERCENT
+	@JvmField var commissionMacroLookSpeedPercent: Int = 100
+	@JvmField var commissionMacroIdleTimeoutSeconds: Int = AutoMinerOptions.DEFAULT_IDLE_TIMEOUT_SECONDS
+	@JvmField var commissionMacroMaxRuntimeMinutes: Int = 0
+	@JvmField var commissionMacroFailsafeRotation: Boolean = true
+	@JvmField var commissionMacroFailsafePlayerNearby: Boolean = true
+	@JvmField var commissionMacroFailsafePlayerRadius: Int = 16
+	@JvmField var commissionMacroFailsafeStaffChat: Boolean = true
+	@JvmField var commissionMacroFailsafeNameMention: Boolean = true
+	@JvmField var commissionMacroFailsafeChatWords: String = ""
+	@JvmField var commissionMacroFailsafeLowHealth: Boolean = true
+	@JvmField var commissionMacroFailsafeAlertEnabled: Boolean = true
+	@JvmField var commissionMacroFailsafeAlertSoundId: String = AutoMinerOptions.DEFAULT_FAILSAFE_SOUND_ID
+	@JvmField var commissionMacroFailsafeAlertSoundVolume: Float = 1.0f
+	@JvmField var commissionMacroFailsafeAlertSoundPitch: Float = 1.0f
+	@JvmField var commissionMacroStatusHudEnabled: Boolean = true
 	@JvmField var mineshaftAutoWarpInviteNames: String = ""
 	@JvmField var mineshaftAutoWarpInviteTimeoutSeconds: Int = 60
 	@JvmField var deploybleModuleEnabled: Boolean = false
@@ -708,8 +732,6 @@ class BridgeConfig {
 		it.autoMinerLookSpeedPercent = autoMinerLookSpeedPercent
 		it.autoMinerIdleTimeoutSeconds = autoMinerIdleTimeoutSeconds
 		it.autoMinerUseAbility = autoMinerUseAbility
-		it.autoMinerWalkToOre = autoMinerWalkToOre
-		it.autoMinerPigeonClaim = autoMinerPigeonClaim
 		it.autoMinerGourmandMode = autoMinerGourmandMode
 		it.autoMinerGourmandAlertEnabled = autoMinerGourmandAlertEnabled
 		it.autoMinerGourmandAlertSoundId = autoMinerGourmandAlertSoundId
@@ -733,6 +755,32 @@ class BridgeConfig {
 		it.autoMinerFailsafeAlertSoundVolume = autoMinerFailsafeAlertSoundVolume
 		it.autoMinerFailsafeAlertSoundPitch = autoMinerFailsafeAlertSoundPitch
 		it.autoMinerStatusHudEnabled = autoMinerStatusHudEnabled
+		it.commissionMacroModuleEnabled = commissionMacroModuleEnabled
+		it.commissionMacroStartProfileId = commissionMacroStartProfileId
+		it.commissionMacroStartLoadoutSlot = commissionMacroStartLoadoutSlot
+		it.commissionMacroPigeonClaim = commissionMacroPigeonClaim
+		it.commissionMacroUseAbility = commissionMacroUseAbility
+		it.commissionMacroStopAtMineshaft = commissionMacroStopAtMineshaft
+		it.commissionMacroMineshaftSoundId = commissionMacroMineshaftSoundId
+		it.commissionMacroMineshaftSoundVolume = commissionMacroMineshaftSoundVolume
+		it.commissionMacroMineshaftSoundPitch = commissionMacroMineshaftSoundPitch
+		it.commissionMacroEtherwarp = commissionMacroEtherwarp
+		it.commissionMacroVariationPercent = commissionMacroVariationPercent
+		it.commissionMacroLookSpeedPercent = commissionMacroLookSpeedPercent
+		it.commissionMacroIdleTimeoutSeconds = commissionMacroIdleTimeoutSeconds
+		it.commissionMacroMaxRuntimeMinutes = commissionMacroMaxRuntimeMinutes
+		it.commissionMacroFailsafeRotation = commissionMacroFailsafeRotation
+		it.commissionMacroFailsafePlayerNearby = commissionMacroFailsafePlayerNearby
+		it.commissionMacroFailsafePlayerRadius = commissionMacroFailsafePlayerRadius
+		it.commissionMacroFailsafeStaffChat = commissionMacroFailsafeStaffChat
+		it.commissionMacroFailsafeNameMention = commissionMacroFailsafeNameMention
+		it.commissionMacroFailsafeChatWords = commissionMacroFailsafeChatWords
+		it.commissionMacroFailsafeLowHealth = commissionMacroFailsafeLowHealth
+		it.commissionMacroFailsafeAlertEnabled = commissionMacroFailsafeAlertEnabled
+		it.commissionMacroFailsafeAlertSoundId = commissionMacroFailsafeAlertSoundId
+		it.commissionMacroFailsafeAlertSoundVolume = commissionMacroFailsafeAlertSoundVolume
+		it.commissionMacroFailsafeAlertSoundPitch = commissionMacroFailsafeAlertSoundPitch
+		it.commissionMacroStatusHudEnabled = commissionMacroStatusHudEnabled
 		it.mineshaftAutoWarpInviteNames = mineshaftAutoWarpInviteNames
 		it.mineshaftAutoWarpInviteTimeoutSeconds = mineshaftAutoWarpInviteTimeoutSeconds
 		it.deploybleModuleEnabled = deploybleModuleEnabled

@@ -1,7 +1,10 @@
 package de.xclipsen.testmod
 
 import de.xclipsen.ircbridge.autominer.AutoMinerBot
+import de.xclipsen.ircbridge.autominer.AutoMinerDriver
 import de.xclipsen.ircbridge.autominer.AutoMinerOptions
+import de.xclipsen.ircbridge.autominer.CommissionMacro
+import de.xclipsen.ircbridge.autominer.CommissionMacroOptions
 import com.mojang.authlib.GameProfile
 import de.xclipsen.ircbridge.CommissionTracker
 import de.xclipsen.ircbridge.HotbarSwapGuard
@@ -240,11 +243,12 @@ object AutoTest {
 	/** `-Dxclipsen.autotest.scenario=mining`: the Dwarven Mines mining run. */
 	private val MINING = System.getProperty("xclipsen.autotest.scenario")?.trim()?.lowercase() == "mining"
 
-	enum class MinerMode { AUTO, MACRO, SCRIPTED, NONE }
+	enum class MinerMode { AUTO, MACRO, COMMISSION, SCRIPTED, NONE }
 
 	/**
-	 * `-Dxclipsen.autotest.miner=auto|macro|scripted|none`: who mines. auto takes the Auto Miner when its command
-	 * `/xclipsen miner start` exists and the [ScriptedMiner] otherwise; none only stands there (manual checks).
+	 * `-Dxclipsen.autotest.miner=auto|macro|commission|scripted|none`: who mines. auto takes the Auto Miner when its
+	 * command `/xclipsen miner start` exists and the [ScriptedMiner] otherwise; commission runs the Commission Macro; none
+	 * only stands there (manual checks).
 	 */
 	private val MINER_REQUEST: MinerMode = System.getProperty("xclipsen.autotest.miner")?.trim()?.uppercase()
 		?.let { name -> MinerMode.entries.firstOrNull { it.name == name } } ?: MinerMode.AUTO
@@ -264,20 +268,21 @@ object AutoTest {
 	private val GOURMAND_AT_TICKS = System.getProperty("xclipsen.autotest.gourmandAt")?.toIntOrNull()?.takeIf { it >= 0 }?.times(20)
 
 	/**
-	 * `-Dxclipsen.autotest.minerConfig=autoMinerMode=fastest,autoMinerMineshaftHunting=true` sets Auto Miner config fields
-	 * (`autoMiner*` only: booleans, numbers, strings) for this run; nothing is saved.
+	 * `-Dxclipsen.autotest.minerConfig=autoMinerMode=fastest,commissionMacroEtherwarp=false` sets Auto Miner and Commission
+	 * Macro config fields (`autoMiner*` and `commissionMacro*` only: booleans, numbers, strings) for this run; nothing is
+	 * saved.
 	 */
 	private val MINER_CONFIG: List<Pair<String, String>> = System.getProperty("xclipsen.autotest.minerConfig").orEmpty()
 		.split(',').mapNotNull { entry ->
 			val parts = entry.split('=', limit = 2).map(String::trim)
-			if (parts.size == 2 && parts[0].startsWith("autoMiner")) parts[0] to parts[1] else null
+			if (parts.size == 2 && (parts[0].startsWith("autoMiner") || parts[0].startsWith("commissionMacro"))) parts[0] to parts[1] else null
 		}
 
 	private fun applyMinerConfig(config: de.xclipsen.ircbridge.BridgeConfig) {
 		for ((name, value) in MINER_CONFIG) {
 			val field = runCatching { config.javaClass.getDeclaredField(name) }.getOrNull()
 			if (field == null) {
-				LOGGER.warn("[AutoTest] unknown Auto Miner field {}", name)
+				LOGGER.warn("[AutoTest] unknown miner field {}", name)
 				continue
 			}
 			field.isAccessible = true
@@ -304,7 +309,7 @@ object AutoTest {
 
 	/**
 	 * `-Dxclipsen.autotest.commissions=true` (or `glacite` for the Glacite Tunnels set) shows the sim's fake commissions
-	 * ([SimCommissions]) before the miner starts, for the Auto Miner's Commissions preset; the start waits until the
+	 * ([SimCommissions]) before the miner starts, for the Commission Macro; the start waits until the
 	 * mod's tracker has read them.
 	 */
 	private val COMMISSIONS_SET = System.getProperty("xclipsen.autotest.commissions")?.trim()?.lowercase()
@@ -428,7 +433,8 @@ object AutoTest {
 		if (runTicks % 100 == 0) {
 			val status = when (miner) {
 				MinerMode.SCRIPTED -> ScriptedMiner.statusLine()
-				MinerMode.MACRO -> AutoMinerBot.statusLine()
+				MinerMode.MACRO -> AutoMinerBot.statusLine(AutoMinerDriver)
+				MinerMode.COMMISSION -> AutoMinerBot.statusLine(CommissionMacro)
 				else -> ""
 			}
 			LOGGER.info("[AutoTest t={}] miner {} fps={} | {}", runTicks, miner, client.fps, status)
@@ -438,8 +444,12 @@ object AutoTest {
 			LOGGER.info("[AutoTest t={}] time is up; stopping the miner and closing the game", runTicks)
 			when (miner) {
 				MinerMode.MACRO -> {
-					LOGGER.info("[AutoTest] RUN Auto Miner: {}", AutoMinerBot.statusLine())
+					LOGGER.info("[AutoTest] RUN Auto Miner: {}", AutoMinerBot.statusLine(AutoMinerDriver))
 					player.connection.sendCommand("xclipsen miner stop")
+				}
+				MinerMode.COMMISSION -> {
+					LOGGER.info("[AutoTest] RUN Commission Macro: {}", AutoMinerBot.statusLine(CommissionMacro))
+					player.connection.sendCommand("xclipsen commissionmacro stop")
 				}
 				MinerMode.SCRIPTED -> ScriptedMiner.stop(client)
 				else -> Unit
@@ -476,6 +486,17 @@ object AutoTest {
 					AutoMinerOptions.apply(config)
 				}
 				client.player?.connection?.sendCommand("xclipsen miner start")
+			}
+			MinerMode.COMMISSION -> {
+				XclipsenIrcBridgeClient.instance?.config()?.let { config ->
+					if (!config.commissionMacroModuleEnabled) {
+						config.commissionMacroModuleEnabled = true
+						LOGGER.info("[AutoTest] enabled the Commission Macro module for this run")
+					}
+					applyMinerConfig(config)
+					CommissionMacroOptions.apply(config)
+				}
+				client.player?.connection?.sendCommand("xclipsen commissionmacro start")
 			}
 			MinerMode.SCRIPTED -> ScriptedMiner.start(client)
 			else -> Unit
