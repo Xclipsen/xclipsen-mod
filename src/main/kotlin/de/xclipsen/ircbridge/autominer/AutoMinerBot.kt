@@ -2044,6 +2044,7 @@ object AutoMinerBot {
 			val aim = AutoMinerTargeting.pickobulusAim(client, request(after = null))
 			if (aim == null) {
 				// No throw would break a target here: look again later.
+				AutoMinerDebug.sink.writeThrottled("pickoNone", 100, "ABILITY Pickobulus no throw: ${AutoMinerTargeting.statusLine()}")
 				abilityRetryMs = System.currentTimeMillis() + PICKOBULUS_RECHECK_MS
 				return false
 			}
