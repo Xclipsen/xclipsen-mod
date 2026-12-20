@@ -81,6 +81,25 @@ class AutoMinerCommissionsTest {
 	}
 
 	@Test
+	fun `fastest first orders by the ticks left, keeps the current one on a near tie, unknown ones last`() {
+		val list = listOf(commission("Glacite Collector", 80.0), commission("Umber Collector", 30.0), commission("Tungsten Collector", 50.0))
+		// Glacite is far ahead but slow (a far spot); Tungsten is the fastest to finish.
+		val ticks = mapOf("Glacite Collector" to 9_000.0, "Umber Collector" to 12_000.0, "Tungsten Collector" to 6_000.0)
+		val fastest = AutoMinerCommissions.choose(list, "", everywhere, emptySet(), walkable = everywhere, ticksLeft = { ticks[it.name] })
+		assertEquals("Tungsten Collector", assertIs<AutoMinerCommissions.Choice.Work>(fastest).commission.name)
+		// In reach still comes first, the fastest among those.
+		val reach = AutoMinerCommissions.choose(list, "", everywhere, setOf("glacite", "umber"), walkable = everywhere, ticksLeft = { ticks[it.name] })
+		assertEquals("Glacite Collector", assertIs<AutoMinerCommissions.Choice.Work>(reach).commission.name)
+		// Within 10 % the commission being worked on stays.
+		val near = mapOf("Glacite Collector" to 6_500.0, "Umber Collector" to 12_000.0, "Tungsten Collector" to 6_000.0)
+		val kept = AutoMinerCommissions.choose(list, "", everywhere, emptySet(), current = "Glacite Collector", walkable = everywhere, ticksLeft = { near[it.name] })
+		assertEquals("Glacite Collector", assertIs<AutoMinerCommissions.Choice.Work>(kept).commission.name)
+		// No estimate at all: the most advanced, as before.
+		val unknown = AutoMinerCommissions.choose(list, "", everywhere, emptySet(), walkable = everywhere, ticksLeft = { null })
+		assertEquals("Glacite Collector", assertIs<AutoMinerCommissions.Choice.Work>(unknown).commission.name)
+	}
+
+	@Test
 	fun `done commissions are skipped, and all done stops with the claim hint`() {
 		val list = listOf(commission("Mithril Miner", 100.0), commission("Titanium Everywhere", 40.0, done = true), commission("Goblin Slayer", 10.0))
 		val choice = AutoMinerCommissions.choose(list, "", everywhere, setOf("mithril", "titanium"))

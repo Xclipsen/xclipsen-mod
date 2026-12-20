@@ -47,9 +47,27 @@ All in `src/main/kotlin/de/xclipsen/ircbridge/autominer/walk/` (pure parts unit-
 `CommissionMacro`, the driver of the mining engine `AutoMinerBot` (engine state `WALKING`, "Walking to ore"; until
 2026-12-20 this lived in the Auto Miner's Commissions preset):
 
-- `AutoMinerCommissions.choose(…, walkable)`: ore of another commission in reach still comes first; with none in
-  reach it picks the most advanced open commission whose ore the walker may still look for (`walkable`; the current
-  one on a tie) instead of waiting.
+- `AutoMinerCommissions.choose(…, walkable, ticksLeft)`: ore of another commission in reach still comes first; with
+  none in reach it picks an open commission whose ore the walker may still look for (`walkable`) instead of waiting.
+  Fastest first (la 2026-12-20, `CommissionMacro.ticksLeft`): within each group the one with the fewest estimated ticks
+  left wins: its amount left (one drop per block assumed) × the ore's mining ticks, plus the way to its best listed spot
+  (`GlaciteSpots`, straight distance × 1.4 at the walk's pace; none with its ore in reach). The current one stays within
+  10 % of the fastest; a commission without a known amount comes after the estimated ones, by progress.
+- Far trips (`Settings.farSpots`, on in the macro): when even the wide search finds none of the goal in the loaded
+  area, the walker travels to the best listed spot of it (`GlaciteSpots.best`: ores over the way there plus their
+  mining, at least 48 blocks away, not excluded or by another player, z ≥ 208). It plans an A* towards that spot as far
+  as the loaded world goes (`partialPath`) and walks (and warps) that leg; at each leg's end a normal spot search runs
+  first (ore that came into the loaded area on the way ends the far trip, outcome "ore on the way"), else the next leg
+  plans. Within 3 blocks of the spot it arrives (that listed spot then rests for 6000 ticks, so two mined-out ones
+  never send it to and fro); two legs in a row that bring it less than 4 blocks closer, or 24 legs,
+  give the spot up (excluded like a stuck spot). The trip-time check runs per leg; legs are not replans.
+- `GlaciteSpots` loads `assets/xclipsen/data/glacite-spots.json` once (`[x, y, z, ores]` per ore family, best first).
+  `scripts/glacite-spots.py` builds it from a Bobby cache of the tunnels (`python3 -I scripts/glacite-spots.py
+  data/glacite-region src/main/resources/assets/xclipsen/data/glacite-spots.json --source "…"`): feet cells at z ≥ 208
+  and y ≤ 175 (higher up stand the Dwarven Mines' houses, whose terracotta counts as Umber), ranked by exposed ores of
+  the family within the walker's 4.5-block reach, 10 blocks apart, at most 48 per ore. From the Bobby cache of
+  2026-12-19: Glacite 48 spots (best 94 ores), Umber 48 (55), Tungsten 48 (61), Aquamarine 20 (46), Citrine 30 (51),
+  Peridot 18 (44), Onyx 24 (43). Line of sight is not checked there; on arrival the live search picks the real spot.
 - `tickWaiting` → `tickWalkStart`: after 12 ticks without a pick, 2 s without the player's own input (`playerActive`:
   their movement keys by the real key state, or the bot's `lastPlayerInputTick`: a turn of the free mouse, an own key
   or button press, an own hotbar change or a deliberate mouse turn against the lock) and with the run's tool in hand

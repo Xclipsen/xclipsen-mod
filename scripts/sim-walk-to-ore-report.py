@@ -13,7 +13,7 @@ sys.dont_write_bytecode = True
 
 TICK = re.compile(r"\[AMDBG t=(\d+)\] (.*)")
 STATE = re.compile(r"STATE (\w+) -> (\w+) \((.*)\)")
-TRIP = re.compile(r"WALK TRIP #(\d+) (\w+(?: up| goal)?) (\S+)->(\S+) ticks=(-?\d+) walked=(\S+) planned=(\S+) ores=(\d+) stalls=(\d+) replans=(\d+) falls=(\d+) offPaths=(\d+)")
+TRIP = re.compile(r"WALK TRIP #(\d+) (\w+(?: up| goal| on the way)?) (\S+)->(\S+) ticks=(-?\d+) walked=(\S+) planned=(\S+) ores=(\d+) stalls=(\d+) replans=(\d+) falls=(\d+) offPaths=(\d+)")
 POLICY = re.compile(r"PICKOBULUS policy (\w+) value=(\S+)t blocks=(\d+)")
 STOP = re.compile(r"STOP '(.*?)' \((\w+)\)")
 COMMISSION = re.compile(r"COMMISSION (.+?) (\S+ %|done) family=")
@@ -52,7 +52,7 @@ def parse(path):
                     })
                 elif text.startswith("WALKER "):
                     word = text.split()[1].rstrip(":")
-                    if word in ("NO", "GIVE"):
+                    if word in ("NO", "GIVE", "FAR"):
                         word = " ".join(text.split()[1:3]).rstrip(":")
                     data["walker"][word] = data["walker"].get(word, 0) + 1
                 elif m := TRAVEL.match(text):

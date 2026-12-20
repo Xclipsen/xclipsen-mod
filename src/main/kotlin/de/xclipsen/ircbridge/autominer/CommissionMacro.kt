@@ -16,6 +16,7 @@ import de.xclipsen.ircbridge.automation.AutomationInput
 import de.xclipsen.ircbridge.automation.safety.BotStopCause
 import de.xclipsen.ircbridge.autominer.walk.CampWarp
 import de.xclipsen.ircbridge.autominer.walk.CommissionWalker
+import de.xclipsen.ircbridge.autominer.walk.GlaciteSpots
 import de.xclipsen.ircbridge.autominer.walk.PickobulusPolicy
 import de.xclipsen.ircbridge.autominer.walk.WalkPhysics
 import de.xclipsen.ircbridge.hideonleaf.HideonleafItems
@@ -81,7 +82,7 @@ internal object CommissionMacro : MinerDriver {
 			it.warpGear = ::warpGear
 		}
 	/** A start away from the Glacite Tunnels warps to the Dwarven Base Camp first ([needsCampWarp]). */
-	private val campWarp = CampWarp(::atCampOrTunnels) { line -> AutoMinerDebug.log { line } }
+	private val campWarp = CampWarp(::atCampOrTunnels, ::atBaseCamp) { line -> AutoMinerDebug.log { line } }
 	/** The walk's etherwarp held the AOTV: the tool goes back in hand once the warp is over. */
 	private var toolBack = false
 	private var walkWarps = 0
@@ -242,7 +243,7 @@ internal object CommissionMacro : MinerDriver {
 		val previous = commission
 		val now = System.currentTimeMillis()
 		val walkable: ((String) -> Boolean)? = if (walkZone()) { family -> (walkNoSpot[family] ?: 0L) <= now } else null
-		when (val choice = AutoMinerCommissions.choose(list, zone, ::familyUsable, inReach, previous?.name, walkable)) {
+		when (val choice = AutoMinerCommissions.choose(list, zone, ::familyUsable, inReach, previous?.name, walkable) { ticksLeft(it, inReach, player) }) {
 			is AutoMinerCommissions.Choice.Work -> {
 				commission = choice.commission
 				if (previous == null || !previous.name.equals(choice.commission.name, ignoreCase = true)) {
@@ -271,6 +272,25 @@ internal object CommissionMacro : MinerDriver {
 			}
 		}
 		return true
+	}
+
+	/**
+	 * Fastest commission first (la 2026-12-20): the estimated ticks to finish [commission] here: the blocks it still needs
+	 * (its amount left; drops per block are not known, so one each) times their mining ticks, plus the way to its ore:
+	 * none in reach, else the best listed spot's distance ([GlaciteSpots]) at the walk's pace. Null when the amount is
+	 * unknown (the most advanced then).
+	 */
+	private fun ticksLeft(commission: CommissionTracker.Commission, inReach: Set<String>, player: LocalPlayer): Double? {
+		val family = commission.family ?: return null
+		val left = commission.left ?: return null
+		val travel = if (family in inReach) {
+			0.0
+		} else {
+			GlaciteSpots.best(listOf(family), player.x, player.y, player.z, walker.ticksPerBlock(), oreTicks(family), 0.0) { false }
+				?.let { spot -> spot.distanceTo(player.x, player.y, player.z) * GlaciteSpots.DETOUR * walker.ticksPerBlock() }
+				?: return null
+		}
+		return left * oreTicks(family) + travel
 	}
 
 	/** The commission the walk is for is still open in [list]. */
@@ -355,7 +375,9 @@ internal object CommissionMacro : MinerDriver {
 		val ticksPerOre = families.map(::oreTicks).average() + WALK_TURN_TICKS
 		// Spots far enough from other players that walking there does not trip the nearby-player failsafe.
 		val radius = settings.playerRadius.takeIf { it > 0.0 }?.plus(WALK_PLAYER_MARGIN) ?: (WALK_PLAYER_MARGIN * 2)
-		return CommissionWalker.Settings(families, ticksPerOre, playerRadius = radius, allowed = { cell -> BlockPos.getZ(cell) >= GLACITE_TUNNELS_MIN_Z })
+		return CommissionWalker.Settings(
+			families, ticksPerOre, playerRadius = radius, allowed = { cell -> BlockPos.getZ(cell) >= GLACITE_TUNNELS_MIN_Z }, farSpots = true,
+		)
 	}
 
 	/** Mining ticks of one block of [family] at the known Mining Speed (an assumed one before it is known). */
@@ -733,7 +755,8 @@ internal object CommissionMacro : MinerDriver {
 		offSkyBlockSinceMs = 0L
 		returnWhy = why
 		if (why.startsWith("the server")) restartReturns++ else coldReturns++
-		campWarp.begin(now)
+		// To warm up the Base Camp itself counts, not the tunnels the player stands in.
+		campWarp.begin(now, campOnly = true)
 		if (switchState) AutoMinerBot.travel(why)
 		AutoMinerDebug.log { "RETURN $why: warping to the Base Camp (player-nearby guard ${if (guardOff) "off" else "on"} on the way out)" }
 		AutoMinerBot.announce("$why: warping to the Dwarven Base Camp, then back into the Glacite Tunnels.")
