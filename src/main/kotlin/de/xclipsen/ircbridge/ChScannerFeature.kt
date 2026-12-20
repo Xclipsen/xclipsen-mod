@@ -58,8 +58,11 @@ object ChScannerFeature {
 
 	private class RenderBatch(val color: Int, val tracer: Boolean, val boxes: List<AABB>)
 
+	private class DivanCandidate(var pos: BlockPos, var chunkKey: Long)
+
 	private var level: ClientLevel? = null
 	private var active = false
+	private var offIslandTicks = 0
 	private var tick = 0L
 	private val scanned = LongOpenHashSet()
 	private val queued = LongOpenHashSet()
@@ -67,10 +70,12 @@ object ChScannerFeature {
 	private var job: ScanJob? = null
 	private val targets = LinkedHashMap<String, Target>()
 	private val grottos = ArrayList<GrottoCluster>()
+	private val grottoGlass = LongOpenHashSet()
 	private val eggCandidates = LongArrayList()
 	private var dragon: Target? = null
 	private var divanRoom: MinesOfDivanRoom? = null
-	private val divanCandidates = ArrayList<BlockPos>()
+	/** Gold-on-slab spots whose room was only partly loaded, with the chunk each was last seen in. */
+	private val divanCandidates = ArrayList<DivanCandidate>()
 	private var wormFound = false
 	private val pendingTitles = ArrayDeque<Target>()
 	private var nextTitleTick = 0L
@@ -114,9 +119,7 @@ object ChScannerFeature {
 		val config = XclipsenIrcBridgeClient.instance?.config()
 		val currentLevel = client.level
 		val player = client.player
-		if (config == null || !config.chScannerModuleEnabled || currentLevel == null || player == null ||
-			PickobulusHelperFeature.resolveMiningIsland() != IslandType.CRYSTAL_HOLLOWS
-		) {
+		if (config == null || !config.chScannerModuleEnabled || currentLevel == null || player == null) {
 			if (active) reset()
 			return
 		}
@@ -124,6 +127,13 @@ object ChScannerFeature {
 			reset()
 			level = currentLevel
 		}
+		if (PickobulusHelperFeature.resolveMiningIsland() != IslandType.CRYSTAL_HOLLOWS) {
+			// The island reads as unknown for a moment while the tab list is rebuilt: keep the finds through that,
+			// a real lobby change is a new level and resets above.
+			if (active && ++offIslandTicks >= OFF_ISLAND_RESET_TICKS) reset()
+			return
+		}
+		offIslandTicks = 0
 		active = true
 		tick++
 		readerChunkKey = Long.MIN_VALUE
@@ -178,6 +188,7 @@ object ChScannerFeature {
 	private fun reset() {
 		level = null
 		active = false
+		offIslandTicks = 0
 		tick = 0L
 		scanned.clear()
 		queued.clear()
@@ -185,6 +196,7 @@ object ChScannerFeature {
 		job = null
 		targets.clear()
 		grottos.clear()
+		grottoGlass.clear()
 		eggCandidates.clear()
 		dragon = null
 		divanRoom = null
@@ -193,6 +205,7 @@ object ChScannerFeature {
 		pendingTitles.clear()
 		nextTitleTick = 0L
 		sectionsScanned = 0L
+		errors = 0
 		readerChunkKey = Long.MIN_VALUE
 		readerChunk = null
 		renderTargets = emptyList()
@@ -335,6 +348,8 @@ object ChScannerFeature {
 	}
 
 	private fun onGrottoGlass(x: Int, y: Int, z: Int) {
+		// A chunk dropped half-scanned is scanned again from the start: count its glass only once.
+		if (grottoGlass.size >= MAX_GROTTO_GLASS || !grottoGlass.add(BlockPos.asLong(x, y, z))) return
 		val radiusSquared = ChScanRules.GROTTO_RADIUS * ChScanRules.GROTTO_RADIUS
 		for (cluster in grottos) {
 			val dx = cluster.x - x
@@ -353,19 +368,31 @@ object ChScannerFeature {
 	}
 
 	private fun onDivanAnchor(x: Int, floorY: Int, z: Int) {
-		val near = divanCandidates.any {
-			it.y == floorY && kotlin.math.abs(it.x - x) <= DIVAN_CANDIDATE_SPACING && kotlin.math.abs(it.z - z) <= DIVAN_CANDIDATE_SPACING
+		val chunkKey = ChunkPos.pack(x shr 4, z shr 4)
+		val near = divanCandidates.firstOrNull {
+			it.pos.y == floorY && kotlin.math.abs(it.pos.x - x) <= DIVAN_CANDIDATE_SPACING && kotlin.math.abs(it.pos.z - z) <= DIVAN_CANDIDATE_SPACING
 		}
-		if (near || settleDivan(x, floorY, z)) return
+		// One flood fill per chunk and room: the other gold blocks of this chunk add nothing.
+		if (near != null && near.chunkKey == chunkKey) return
+		if (settleDivan(x, floorY, z)) return
+		if (near != null) {
+			// Seen again from a newly loaded chunk: retry from here, the old spot's chunk may unload.
+			near.pos = BlockPos(x, floorY, z)
+			near.chunkKey = chunkKey
+			return
+		}
 		if (divanCandidates.size >= MAX_DIVAN_CANDIDATES) divanCandidates.removeAt(0)
-		divanCandidates += BlockPos(x, floorY, z)
+		divanCandidates += DivanCandidate(BlockPos(x, floorY, z), chunkKey)
 	}
 
 	/** Retries the gold-on-slab spots whose room was not fully loaded yet, as new chunks arrive. */
 	private fun retryDivanCandidates() {
+		val world = level ?: return
 		for (candidate in divanCandidates.toList()) {
 			if (divanRoom != null) return
-			if (settleDivan(candidate.x, candidate.y, candidate.z)) divanCandidates.remove(candidate)
+			// Its own chunk unloaded: it would read as air, keep it until the chunk or a nearer gold block comes back.
+			if (realChunk(world, candidate.pos.x shr 4, candidate.pos.z shr 4) == null) continue
+			if (settleDivan(candidate.pos.x, candidate.pos.y, candidate.pos.z)) divanCandidates.remove(candidate)
 		}
 	}
 
@@ -475,6 +502,7 @@ object ChScannerFeature {
 	private const val MIN_CHUNK = 0
 	private const val MAX_CHUNK = 63
 	private const val SWEEP_INTERVAL_TICKS = 20L
+	private const val OFF_ISLAND_RESET_TICKS = 100
 	private const val DIVAN_MEASURE_INTERVAL_TICKS = 100L
 	private const val LABEL_INTERVAL_TICKS = 5L
 	/** About a millisecond per tick, and at most this many 16x16x16 sections that hold a block worth checking. */
@@ -482,6 +510,7 @@ object ChScannerFeature {
 	private const val MAX_SECTIONS_PER_TICK = 24
 	private const val ERROR_LOG_INTERVAL_MS = 30_000L
 	private const val MAX_GROTTOS = 32
+	private const val MAX_GROTTO_GLASS = 16_384
 	private const val MAX_EGGS = 32
 	private const val MAX_EGG_CANDIDATES = 2048
 	private const val MAX_DIVAN_CANDIDATES = 4
