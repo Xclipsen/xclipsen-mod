@@ -5,7 +5,10 @@ import de.xclipsen.ircbridge.HypixelOres
 import de.xclipsen.ircbridge.IslandType
 import de.xclipsen.ircbridge.LauncherMacro
 import de.xclipsen.ircbridge.MacroLauncher
+import de.xclipsen.ircbridge.automation.AutomationDebug
 import de.xclipsen.ircbridge.automation.safety.BotStopCause
+import de.xclipsen.ircbridge.autominer.walk.CommissionWalker
+import de.xclipsen.ircbridge.autominer.walk.MinerWalk
 import net.minecraft.client.KeyMapping
 import net.minecraft.client.Minecraft
 import net.minecraft.client.player.LocalPlayer
@@ -20,6 +23,10 @@ import net.minecraft.world.phys.HitResult
  * The vein (la 2026-12-20) is the ore under the crosshair at the start, else the most common ore in reach
  * ([AutoMinerTargets.veinOf]), and stays until the next start. With no ore in reach at the start it is chosen once some
  * is, while the player walks there.
+ *
+ * With none of the vein in reach the shared Walk to Ore ([MinerWalk]) walks to the best spot for it within
+ * [WALK_RADIUS] blocks of where the run started (on foot, never further, no warps); with none there either it waits
+ * with the mouse free until the vein grows back or the idle stop ends the run.
  */
 internal object AutoMinerDriver : MinerDriver {
 	override val settings: MinerSettings get() = AutoMinerOptions.engine
@@ -32,6 +39,12 @@ internal object AutoMinerDriver : MinerDriver {
 	/** How the vein was chosen ("crosshair" or "most common"), for the status. */
 	private var veinSource = "none"
 	private var nextVeinTryMs = 0L
+
+	/** Where the run started (the feet): the walk keeps its spots within [WALK_RADIUS] of it. */
+	private var startX = 0.0
+	private var startY = 0.0
+	private var startZ = 0.0
+	private val walk = MinerWalk(HypixelOres::family, ::walkAllowed, ::walkSettings)
 
 	override fun startBlocker(): String? = when {
 		AutoMinerBot.miningIsland() == null -> "only works on the mining islands"
@@ -56,11 +69,16 @@ internal object AutoMinerDriver : MinerDriver {
 		vein = null
 		veinSource = "none"
 		nextVeinTryMs = 0L
+		startX = player.x
+		startY = player.y
+		startZ = player.z
+		walk.reset()
 		chooseVein(Minecraft.getInstance(), nowMs)
 		return false
 	}
 
 	override fun onStop() {
+		walk.stop()
 		vein = null
 		veinSource = "none"
 	}
@@ -72,9 +90,51 @@ internal object AutoMinerDriver : MinerDriver {
 		return true
 	}
 
-	override fun idleNote(nowMs: Long): String = if (vein == null) " (no ore in reach to choose a vein)" else ""
+	override fun idleNote(nowMs: Long): String = when {
+		vein == null -> " (no ore in reach to choose a vein)"
+		walk.walker.phase == CommissionWalker.Phase.NO_SPOT -> " (none within ${WALK_RADIUS.toInt()} blocks of the start)"
+		else -> ""
+	}
 
-	override fun statusLine(): String = "vein=${vein?.let(AutoMinerTargets::veinLabel) ?: "none"} veinBy=$veinSource"
+	override fun statusLine(): String =
+		"vein=${vein?.let(AutoMinerTargets::veinLabel) ?: "none"} veinBy=$veinSource " +
+			"walk(${if (walkAllowed()) "on" else "off"} start=${AutomationDebug.xyz(startX, startY, startZ)} radius=$WALK_RADIUS " +
+			"${walk.statusText()} walker(${walk.walker.statusLine()}))"
+
+	// ── Walk to Ore ──────────────────────────────────────────────────
+
+	/** The walk may run with ore to mine in this tick's plan (the vein, the Gourmand's Mithril, the tunnel ores). */
+	private fun walkAllowed(): Boolean {
+		val current = AutoMinerBot.plan ?: return false
+		return current.families.isNotEmpty() && AutoMinerBot.miningIsland() != null && !AutoMinerBot.atBaseCamp()
+	}
+
+	/** The plan's ore; spots only within [WALK_RADIUS] of the start, the ores they count anywhere in reach of them. */
+	private fun walkSettings(): CommissionWalker.Settings? {
+		val families = AutoMinerBot.plan?.families?.takeIf { it.isNotEmpty() } ?: return null
+		return CommissionWalker.Settings(
+			families, MinerWalk.ticksPerOre(families), playerRadius = MinerWalk.spotPlayerRadius(settings.playerRadius),
+			searchCost = WALK_SEARCH_COST, wideSearchNodes = WALK_WIDE_SEARCH_NODES, wideSearchCost = WALK_WIDE_SEARCH_COST,
+			spotAllowed = { cell -> MinerWalk.withinRadius(cell, startX, startY, startZ, WALK_RADIUS) },
+		)
+	}
+
+	override fun tickWaiting(client: Minecraft, nowMs: Long): Boolean = walk.tickWaiting(client, nowMs)
+
+	override fun tickWalking(client: Minecraft, player: LocalPlayer) = walk.tickWalking(client, player)
+
+	override fun movesBody(): Boolean = walk.movesBody()
+
+	override fun holdsMovementKeys(): Boolean = walk.holdsMovementKeys()
+
+	override fun onOreInReach() = walk.onOreInReach()
+
+	override fun onHandOver(why: String) = walk.onHandOver(why)
+
+	override fun holdsAbility(): Boolean = walk.holdsAbility()
+
+	/** The step out from under a block for a Pickobulus throw keeps to the walk's area too. */
+	override fun allowsStandingAt(x: Double, y: Double, z: Double): Boolean = MinerWalk.withinRadius(x, y, z, startX, startY, startZ, WALK_RADIUS)
 
 	override fun onPortal() {
 		if (AutoMinerBot.plan?.huntsMineshafts != true) return
@@ -101,4 +161,10 @@ internal object AutoMinerDriver : MinerDriver {
 
 	/** While no vein is chosen, how often the ore in reach is looked at again. */
 	private const val VEIN_RETRY_MS = 500L
+	/** How far from the start (blocks, feet to spot) the walk may take the player (la 2026-12-20: about 6). */
+	const val WALK_RADIUS = 6.0
+	/** The walk's searches: spots this close need no long way (path cost in blocks, cells). */
+	private const val WALK_SEARCH_COST = 40.0
+	private const val WALK_WIDE_SEARCH_NODES = 12_000
+	private const val WALK_WIDE_SEARCH_COST = 90.0
 }

@@ -63,9 +63,10 @@ internal class AutoMinerBodyMoves(private val random: Random = Random()) {
 	 * The next step at the movement-speed attribute [speed] on ground of [friction]: a tap of [stepTicks]. Would it carry
 	 * a fast player (Speed above 100) farther than [MAX_STEP_DISTANCE], they sneak while stepping (the input scaled by the
 	 * sneaking-speed attribute [sneakSpeed], vanilla 0.3), with the tap only shortened if even sneaked it would go too far.
+	 * [longest] takes the longest tap instead of a random one (a step that has to get somewhere, out from under a block).
 	 */
-	fun stepPlan(slippery: Boolean, speed: Double, sneakSpeed: Double, friction: Double): StepPlan {
-		var ticks = stepTicks(slippery)
+	fun stepPlan(slippery: Boolean, speed: Double, sneakSpeed: Double, friction: Double, longest: Boolean = false): StepPlan {
+		var ticks = if (!longest) stepTicks(slippery) else if (slippery) SLIPPERY_STEP_MAX_TICKS else STEP_MAX_TICKS
 		val walked = stepDistance(ticks, speed, friction)
 		if (walked <= MAX_STEP_DISTANCE) return StepPlan(ticks, sneak = false, distance = walked)
 		val sneaked = speed * sneakSpeed

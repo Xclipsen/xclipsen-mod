@@ -232,6 +232,13 @@ object AutoMinerBot {
 	private var stepAnchorZ = Double.NaN
 	private var steps = 0
 	private var sneakSteps = 0
+	/**
+	 * Pickobulus is ready but no throw starts here: no centre is reachable and a block sits right above the head (the
+	 * throw starts above the eye). The next body move is a step out from under it ([tryStep] with `throwStep`), at once.
+	 */
+	private var throwStepWanted = false
+	private var throwStepRetryTick = Long.MIN_VALUE / 2
+	private var throwSteps = 0
 	/** A sneaked step crouches first; its movement key starts once the player crouches ([tickBodyMoves]). */
 	private var pendingStep: PendingStep? = null
 
@@ -676,6 +683,9 @@ object AutoMinerBot {
 		stepAnchorZ = Double.NaN
 		steps = 0
 		sneakSteps = 0
+		throwStepWanted = false
+		throwStepRetryTick = Long.MIN_VALUE / 2
+		throwSteps = 0
 		pendingStep = null
 		bodyMoves.reset(HotbarSwapGuard.currentTick())
 		nextEye = null
@@ -1300,6 +1310,24 @@ object AutoMinerBot {
 			sneakTapNext = -1L
 			return
 		}
+		if (throwStepWanted) {
+			// The throw went or is no longer due: no step for it.
+			if (!pickobulusSoon()) {
+				throwStepWanted = false
+			} else if (tick >= throwStepRetryTick) {
+				if (isMoving(tick) || player.isShiftKeyDown || WalkKeys.playerPressing() || !HumanRotation.isSettled(player)) return
+				if (tryStep(client, player, tick, throwStep = true)) {
+					throwStepWanted = false
+					throwSteps++
+					bodyMoves.moved(tick)
+					// The throw looks again once the step and its coast are over.
+					abilityRetryMs = System.currentTimeMillis() + ((stepMoveUntil - tick + STEP_SETTLE_TICKS) * MS_PER_TICK).toLong()
+				} else {
+					throwStepRetryTick = tick + THROW_STEP_RETRY_TICKS
+				}
+				return
+			}
+		}
 		if (sneakTapNext >= 0) {
 			if (tick >= sneakTapNext) {
 				sneakTapNext = -1L
@@ -1339,9 +1367,10 @@ object AutoMinerBot {
 	 * ([AutoMinerBodyMoves.stepClear], no other player in the way) from which the aim point stays in sight all along
 	 * ([pointHits] from the predicted eyes) and turns at most [AutoMinerBodyMoves.MAX_AIM_TURN]: [followTarget] keeps
 	 * the camera on it as the eye moves. While Pickobulus is about to be thrown ([pickobulusSoon]) no step ends under a
-	 * block right above the head, where no throw starts.
+	 * block right above the head, where no throw starts. A [throwStep] ([throwStepWanted]) takes the longest tap and must
+	 * end inside the driver's area ([MinerDriver.allowsStandingAt]).
 	 */
-	private fun tryStep(client: Minecraft, player: LocalPlayer, tick: Long): Boolean {
+	private fun tryStep(client: Minecraft, player: LocalPlayer, tick: Long, throwStep: Boolean = false): Boolean {
 		val current = target ?: return false
 		val level = client.level ?: return false
 		if (digStartTick < 0 || holdUntilTick >= 0 || current.visibility < BODY_MOVE_MIN_VISIBLE) return false
@@ -1349,12 +1378,12 @@ object AutoMinerBot {
 		val friction = level.getBlockState(player.blockPosBelowThatAffectsMyMovement).block.friction.toDouble()
 		val slippery = friction > WalkFollower.NORMAL_FRICTION + 0.01
 		val speed = player.getAttributeValue(Attributes.MOVEMENT_SPEED)
-		val plan = bodyMoves.stepPlan(slippery, speed, player.getAttributeValue(Attributes.SNEAKING_SPEED), friction)
+		val plan = bodyMoves.stepPlan(slippery, speed, player.getAttributeValue(Attributes.SNEAKING_SPEED), friction, longest = throwStep)
 		val ticks = plan.ticks
 		val distance = plan.distance
 		// A sneaked step crouches first: the crosshair must stay on the block from the lowered eye (as for a sneak tap).
 		if (plan.sneak && !sneakTapSafe(client, player)) {
-			AutoMinerDebug.log { "STEP none ${ticks}t ~${AutomationDebug.d2(distance)} blocks sneaked: the crouch would lose the block" }
+			AutoMinerDebug.log { "STEP${if (throwStep) " out" else ""} none ${ticks}t ~${AutomationDebug.d2(distance)} blocks sneaked: the crouch would lose the block" }
 			return false
 		}
 		val cells = EtherwarpRays.levelCells(level)
@@ -1384,18 +1413,20 @@ object AutoMinerBot {
 				!AutoMinerBodyMoves.stepClear(cells, player.x, player.z, cellY, feet, dx, dz, distance) -> "ground"
 				// Under a block right above the head no Pickobulus throw starts (its start lies above the eye).
 				throwSoon && ceilingAboveHead(level, player.x + dx * distance, feet, player.z + dz * distance) -> "ceiling"
+				throwStep && !driver.allowsStandingAt(player.x + dx * distance, feet, player.z + dz * distance) -> "area"
 				AutoMinerTargeting.playerInLine(client, Vec3(player.x, body, player.z), Vec3(player.x + dx * reach, body, player.z + dz * reach)) -> "player"
 				!STEP_SIGHT_SAMPLES.all { share -> pointHits(client, player, eye.add(dx * distance * share, 0.0, dz * distance * share), current.pos, point) } -> "sight"
 				else -> null
 			}
 			if (why == null) {
+				if (throwStep) AutoMinerDebug.log { "STEP out from under the block over the head (Pickobulus ready): ${AutoMinerBodyMoves.keyName(key)}" }
 				if (plan.sneak) crouchForStep(key, plan, tick, slippery) else startStep(key, plan, tick, slippery)
 				return true
 			}
 			rejected.append(' ').append(AutoMinerBodyMoves.keyName(key)).append('=').append(why)
 		}
 		AutoMinerDebug.log {
-			"STEP none ${ticks}t ~${AutomationDebug.d2(distance)} blocks${if (plan.sneak) " sneaked" else ""}:" +
+			"STEP${if (throwStep) " out" else ""} none ${ticks}t ~${AutomationDebug.d2(distance)} blocks${if (plan.sneak) " sneaked" else ""}:" +
 				if (rejected.isEmpty()) " all keys too far from the spot" else rejected
 		}
 		return false
@@ -1789,11 +1820,18 @@ object AutoMinerBot {
 			// The plan's targets only (the Commission Macro: the commission's ore); no throw that would hit none.
 			val aim = AutoMinerTargeting.pickobulusAim(client, request(after = null))
 			if (aim == null) {
-				// No throw would break a target here: look again later.
+				// No throw would break a target here: look again later. Under a block right above the head (the throw starts
+				// above the eye) the next body move steps out from under it first.
 				AutoMinerDebug.sink.writeThrottled("pickoNone", 100, "ABILITY Pickobulus no throw: ${AutoMinerTargeting.statusLine()}")
+				if (!throwStepWanted && ceilingAboveHead(client.level ?: return false, player.x, player.y, player.z)) {
+					throwStepWanted = true
+					throwStepRetryTick = Long.MIN_VALUE / 2
+					AutoMinerDebug.log { "ABILITY Pickobulus blocked by the block over the head: stepping out" }
+				}
 				abilityRetryMs = System.currentTimeMillis() + PICKOBULUS_RECHECK_MS
 				return false
 			}
+			throwStepWanted = false
 			// The driver's throw rules (the Commission Macro: not past the commission's end, worth holding no longer).
 			val hold = plan?.let { driver.throwHoldMs(aim, it, now, abilityReadySeenMs, abilityCooldownMs) } ?: 0L
 			if (hold > 0L) {
@@ -2066,7 +2104,7 @@ object AutoMinerBot {
 			"dig=$dig next=${next?.pos?.toShortString() ?: "none"} carry=${carryPos?.toShortString() ?: "none"} blocks=$blocksMined " +
 			String.format(Locale.ROOT, "(%.1f/min, last %dt)", blocksPerMinute(), lastBreakTicks) +
 			" taken=$takenByOthers stuck=$stuckTargets missedAims=$missedAims restarts=$restarts offDig=$offDigReturns " +
-			"boxClamps=${HumanRotation.boxClamps} hesitations=$hesitations glances=$glances sneakTaps=$sneakTaps steps=$steps sneakSteps=$sneakSteps excluded=${excluded.size} " +
+			"boxClamps=${HumanRotation.boxClamps} hesitations=$hesitations glances=$glances sneakTaps=$sneakTaps steps=$steps sneakSteps=$sneakSteps throwSteps=$throwSteps excluded=${excluded.size} " +
 			String.format(Locale.ROOT, "walked=%.1f moving=%s leftBehind=%d reaims=%d playerBlocks=%d ", walkedBlocks, isMoving(HotbarSwapGuard.currentTick()), leftBehind, reaims, playerBlocks) +
 			"ability=${if ((plan ?: resolvePlan()).useAbility) "on" else "off"} uses=$abilityUses gourmand=$gourmandActive tasty=${tasty.count} " +
 			"${driver.statusLine()} mouseFree=${!locksMouse()} handovers=$handovers " +
@@ -2180,6 +2218,8 @@ object AutoMinerBot {
 	private const val PICKOBULUS_RECHECK_MS = 5_000L
 	/** A step does not end under a low ceiling while Pickobulus is ready within this ([pickobulusSoon]). */
 	private const val STEP_THROW_SOON_MS = 3_000L
+	/** A step out from under a block over the head that found no way looks again this much later (ticks). */
+	private const val THROW_STEP_RETRY_TICKS = 40L
 	/** A standing player's height (feet to the top of the head). */
 	private const val STANDING_HEIGHT = 1.8
 	/** An eye that moved less than this (squared blocks) in a tick stands still; 0.01 blocks. */

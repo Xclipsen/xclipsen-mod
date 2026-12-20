@@ -9,7 +9,6 @@ import de.xclipsen.ircbridge.IslandType
 import de.xclipsen.ircbridge.LauncherMacro
 import de.xclipsen.ircbridge.LocationTracker
 import de.xclipsen.ircbridge.MacroLauncher
-import de.xclipsen.ircbridge.MiningSpreadFeature
 import de.xclipsen.ircbridge.XclipsenKeys
 import de.xclipsen.ircbridge.automation.AutomationDebug
 import de.xclipsen.ircbridge.automation.AutomationInput
@@ -17,6 +16,7 @@ import de.xclipsen.ircbridge.automation.safety.BotStopCause
 import de.xclipsen.ircbridge.autominer.walk.CampWarp
 import de.xclipsen.ircbridge.autominer.walk.CommissionWalker
 import de.xclipsen.ircbridge.autominer.walk.GlaciteSpots
+import de.xclipsen.ircbridge.autominer.walk.MinerWalk
 import de.xclipsen.ircbridge.autominer.walk.PickobulusPolicy
 import de.xclipsen.ircbridge.autominer.walk.WalkPhysics
 import de.xclipsen.ircbridge.hideonleaf.HideonleafItems
@@ -26,7 +26,6 @@ import net.minecraft.client.Minecraft
 import net.minecraft.client.gui.screens.Screen
 import net.minecraft.client.player.LocalPlayer
 import net.minecraft.core.BlockPos
-import net.minecraft.world.level.block.Blocks
 import net.minecraft.world.level.block.state.BlockState
 import java.util.Locale
 
@@ -38,13 +37,14 @@ import java.util.Locale
  *   [AutoMinerBot.State.TRAVEL]).
  * - Work: the most advanced open mining commission whose ore it can mine here or walk to ([AutoMinerCommissions]);
  *   commissions without an ore (slayers, Mineshaft, corpses) stay open. Only that ore is mined ([AutoMinerPlan.commission]).
- * - Travel: with none of that ore in reach the [CommissionWalker] walks to the next good spot for it, etherwarps along
- *   long ways and uses the AOTV's plain transmission along straight stretches (the AOTV Travel option and the mana for
- *   each, [warpGear]); vanilla movement keys only, the player's own keys win at once and it walks on [WALK_YIELD_MS]
- *   after they let go. A walk that gives up
- *   [WALK_MAX_GIVE_UPS] times in a row, stands still for [WALK_STILL_TICKS] or falls further than a planned drop
- *   allows ([de.xclipsen.ircbridge.autominer.walk.WalkPhysics.maxFall], from the live fall attributes),
- *   or a warp that lands somewhere else, stops the run as a failsafe.
+ * - Travel: with none of that ore in reach the shared Walk to Ore ([MinerWalk], [CommissionWalker]) walks to the next
+ *   good spot for it in the Glacite Tunnels, or to a listed one further away (far spots), etherwarps along long ways and
+ *   uses the AOTV's plain transmission along straight stretches (the AOTV Travel option and the mana for each,
+ *   [warpGear]); vanilla movement keys only, the player's own keys win at once and it walks on
+ *   [MinerWalk.WALK_YIELD_MS] after they let go. A walk that gives up [MinerWalk.WALK_MAX_GIVE_UPS] times in a row,
+ *   stands still for [MinerWalk.WALK_STILL_TICKS] or falls further than a planned drop allows
+ *   ([de.xclipsen.ircbridge.autominer.walk.WalkPhysics.maxFall], from the live fall attributes), or a warp that lands
+ *   somewhere else, stops the run as a failsafe.
  * - Claim: the Royal Pigeon trip ([AutoMinerClaimTrip]) when commissions are done; without it the run stops once every
  *   mining commission is done.
  * - Pickobulus: never past what the commission still needs ([AutoMinerCommissions.pickobulusWaste]), and on a walk only
@@ -76,11 +76,12 @@ internal object CommissionMacro : MinerDriver {
 	private var commissionCheckTick = Long.MIN_VALUE / 2
 	private var commissionCheckPos: BlockPos? = null
 
-	private val walker = CommissionWalker(::walkFamily, stepsRotation = false) { line -> AutoMinerDebug.log { "WALKER $line" } }
+	private val walk = MinerWalk(::walkFamily, ::walkAllowed, ::walkSettings, ::onNoSpot, ownItem = { toolBack }, afterTick = ::takeToolBack)
 		.also {
 			it.listener = ::onWalkEvent
-			it.warpGear = ::warpGear
+			it.walker.warpGear = ::warpGear
 		}
+	private val walker: CommissionWalker get() = walk.walker
 	/** A start away from the Glacite Tunnels warps to the Dwarven Base Camp first ([needsCampWarp]). */
 	private val campWarp = CampWarp(::atCampOrTunnels, ::atBaseCamp) { line -> AutoMinerDebug.log { line } }
 	/** The walk's etherwarp held the AOTV: the tool goes back in hand once the warp is over. */
@@ -93,15 +94,8 @@ internal object CommissionMacro : MinerDriver {
 	private var campStartTick = -1L
 	private var campToOreTicks = -1L
 	private var gearNote = ""
-	private var walkGiveUps = 0
 	/** Commission ores the walker found no spot for, until when they are not walked to again (another commission is). */
 	private val walkNoSpot = HashMap<String, Long>()
-	/** Last tick the walk moved the player (or did not drive the keys). */
-	private var walkMoveTick = 0L
-	private var walkTrips = 0
-	private var walkArrivals = 0
-	/** When the last walk arrived; a Pickobulus throw waits for the player to stand ([walkSettling]). */
-	private var walkEndTick = Long.MIN_VALUE / 2
 	private val pickobulusPolicy = PickobulusPolicy.State()
 	/** The value of the throw [throwHoldMs] let go, for the policy's average once it is used. */
 	private var abilityValue = Double.NaN
@@ -163,7 +157,7 @@ internal object CommissionMacro : MinerDriver {
 	}
 
 	override fun onStop() {
-		walker.stop()
+		walk.stop()
 		AutoMinerClaimTrip.cancel(Minecraft.getInstance())
 		commission = null
 		commissionSource = null
@@ -174,13 +168,8 @@ internal object CommissionMacro : MinerDriver {
 		commissionSource = null
 		commissionCheckTick = Long.MIN_VALUE / 2
 		commissionCheckPos = null
-		walker.stop()
-		walkGiveUps = 0
+		walk.reset()
 		walkNoSpot.clear()
-		walkMoveTick = 0L
-		walkTrips = 0
-		walkArrivals = 0
-		walkEndTick = Long.MIN_VALUE / 2
 		toolBack = false
 		walkWarps = 0
 		walkWarpFails = 0
@@ -286,11 +275,11 @@ internal object CommissionMacro : MinerDriver {
 		val travel = if (family in inReach) {
 			0.0
 		} else {
-			GlaciteSpots.best(listOf(family), player.x, player.y, player.z, walker.ticksPerBlock(), oreTicks(family), 0.0) { false }
+			GlaciteSpots.best(listOf(family), player.x, player.y, player.z, walker.ticksPerBlock(), MinerWalk.oreTicks(family), 0.0) { false }
 				?.let { spot -> spot.distanceTo(player.x, player.y, player.z) * GlaciteSpots.DETOUR * walker.ticksPerBlock() }
 				?: return null
 		}
-		return left * oreTicks(family) + travel
+		return left * MinerWalk.oreTicks(family) + travel
 	}
 
 	/** The commission the walk is for is still open in [list]. */
@@ -356,153 +345,51 @@ internal object CommissionMacro : MinerDriver {
 		return current.kind == AutoMinerPlan.Kind.COMMISSIONS && current.families.isNotEmpty() && walkZone()
 	}
 
-	/**
-	 * The player held one of their own movement keys, or acted themselves (a turn of the free mouse, an own press while
-	 * waiting, an own hotbar change), within the last [WALK_YIELD_MS]: their input wins, no walk starts or goes on.
-	 */
-	private fun playerActive(now: Long): Boolean =
-		now - AutoMinerBot.playerInputMs < WALK_YIELD_MS ||
-			(HotbarSwapGuard.currentTick() - AutoMinerBot.lastPlayerInputTick) * MS_PER_TICK < WALK_YIELD_MS
-
-	/** The run's tool is in hand (not another item the player took, such as the AOTV): only then the walker walks. */
-	private fun toolInHand(client: Minecraft): Boolean = client.player?.inventory?.selectedSlot == AutoMinerBot.toolSlot
-
 	/** Ore families as the Glacite Tunnels know them (the walker indexes them itself). */
 	private fun walkFamily(state: BlockState): String? = HypixelOres.family(state.block, IslandType.DWARVEN_MINES, true)
 
+	/** The commission's ore, spots and ores in the Glacite Tunnels only, and listed spots further away. */
 	private fun walkSettings(): CommissionWalker.Settings? {
 		val families = AutoMinerBot.plan?.families?.takeIf { it.isNotEmpty() } ?: return null
-		val ticksPerOre = families.map(::oreTicks).average() + WALK_TURN_TICKS
-		// Spots far enough from other players that walking there does not trip the nearby-player failsafe.
-		val radius = settings.playerRadius.takeIf { it > 0.0 }?.plus(WALK_PLAYER_MARGIN) ?: (WALK_PLAYER_MARGIN * 2)
+		val inTunnels: (Long) -> Boolean = { cell -> BlockPos.getZ(cell) >= GLACITE_TUNNELS_MIN_Z }
 		return CommissionWalker.Settings(
-			families, ticksPerOre, playerRadius = radius, allowed = { cell -> BlockPos.getZ(cell) >= GLACITE_TUNNELS_MIN_Z }, farSpots = true,
+			families, MinerWalk.ticksPerOre(families), playerRadius = MinerWalk.spotPlayerRadius(settings.playerRadius),
+			spotAllowed = inTunnels, oreAllowed = inTunnels, farSpots = true,
 		)
 	}
 
-	/** Mining ticks of one block of [family] at the known Mining Speed (an assumed one before it is known). */
-	private fun oreTicks(family: String): Double {
-		val strength = HypixelOres.strength(if (family == GLACITE) Blocks.PACKED_ICE else Blocks.AIR, family)
-		return HypixelOres.miningTicks(strength, MiningSpreadFeature.miningSpeed(family) ?: ASSUMED_MINING_SPEED).toDouble()
+	/** After the walker's own warp the tool goes back in hand ([toolBack]). */
+	private fun takeToolBack(player: LocalPlayer) {
+		if (toolBack && walker.phase != CommissionWalker.Phase.WARPING && AutomationInput.selectHotbar(player, AutoMinerBot.toolSlot)) toolBack = false
 	}
 
 	/**
-	 * While waiting: after [WALK_DELAY_TICKS] without ore in reach and [WALK_YIELD_MS] without the player's own input
-	 * ([playerActive]), with the tool in hand ([toolInHand]; never during a claim trip, which runs before this), the
-	 * walker searches the next spot of the commission's ore; once it walks, so does the run: the state leaves WAITING,
-	 * so the mouse is locked again while the walker turns the camera. True when the walk took this tick.
+	 * While waiting, the shared Walk to Ore ([MinerWalk.tickWaiting]; never during a claim trip, which runs before this)
+	 * searches the next spot of the commission's ore.
 	 */
-	override fun tickWaiting(client: Minecraft, nowMs: Long): Boolean {
-		if (!walkAllowed()) {
-			if (walker.phase != CommissionWalker.Phase.IDLE) walker.stop()
-			return false
-		}
-		if (playerActive(nowMs)) {
-			walker.pause("your own input")
-			return false
-		}
-		if (!toolInHand(client)) {
-			walker.pause("another item in hand")
-			return false
-		}
-		val settings = walkSettings() ?: return false
-		val phase = walker.phase
-		val starting = phase == CommissionWalker.Phase.IDLE || phase == CommissionWalker.Phase.ARRIVED || phase == CommissionWalker.Phase.PAUSED
-		if (starting && AutoMinerBot.stateTicks < WALK_DELAY_TICKS) return false
-		when {
-			phase == CommissionWalker.Phase.IDLE -> walker.start(settings)
-			walker.settings?.families != settings.families -> walker.retarget(settings)
-			phase == CommissionWalker.Phase.ARRIVED -> walker.requestSpot()
-			phase == CommissionWalker.Phase.PAUSED -> walker.resume()
-		}
-		walker.tick(client)
-		if (walker.phase == CommissionWalker.Phase.NO_SPOT) onNoSpot(nowMs)
-		if (!walker.isWalking) return false
-		walkMoveTick = HotbarSwapGuard.currentTick()
-		AutoMinerBot.setState(AutoMinerBot.State.WALKING, "walking to ${settings.families.sorted().joinToString("/")}")
-		return true
-	}
+	override fun tickWaiting(client: Minecraft, nowMs: Long): Boolean = walk.tickWaiting(client, nowMs)
 
 	override fun idleNote(nowMs: Long): String = if (walkNoSpot.values.any { it > nowMs }) " (none found within walking distance)" else ""
 
-	/**
-	 * Walking to the next spot: the attack key stays up, the player's movement keys take over at once, and the walk's
-	 * own failsafes (falls, a walk stuck again and again or standing still, a warp landing elsewhere) stop the run.
-	 * Arrived, the engine mines.
-	 */
-	override fun tickWalking(client: Minecraft, player: LocalPlayer) {
-		AutomationInput.releaseAttack()
-		val now = System.currentTimeMillis()
-		if (!walkAllowed()) {
-			walker.stop()
-			AutoMinerBot.setState(AutoMinerBot.State.MINING, "walk not allowed here")
-			return
-		}
-		// The walker's own warp holds the AOTV, and the tool goes back in hand right after it ([toolBack]).
-		val ownItem = walker.phase == CommissionWalker.Phase.WARPING || toolBack
-		if (playerActive(now) || (!toolInHand(client) && !ownItem)) {
-			walker.pause("your own input")
-			AutoMinerBot.setState(AutoMinerBot.State.MINING, "your own input")
-			return
-		}
-		val settings = walkSettings()
-		if (settings != null && walker.settings?.families != settings.families) walker.retarget(settings)
-		walker.tick(client)
-		walker.failure?.let { reason ->
-			AutoMinerBot.failsafe.record("teleport", reason, "stop")
-			AutoMinerBot.stop("unexpected teleport after the walk's etherwarp ($reason)", BotStopCause.FAILSAFE)
-			return
-		}
-		if (toolBack && walker.phase != CommissionWalker.Phase.WARPING && AutomationInput.selectHotbar(player, AutoMinerBot.toolSlot)) toolBack = false
-		val tick = HotbarSwapGuard.currentTick()
-		if (player.fallDistance > walker.physics.maxFall) {
-			val fell = String.format(Locale.ROOT, "%.1f", player.fallDistance)
-			AutoMinerBot.failsafe.record("walk", "fell $fell blocks", "stop")
-			AutoMinerBot.stop("fell $fell blocks while walking", BotStopCause.FAILSAFE)
-			return
-		}
-		if (walkGiveUps >= WALK_MAX_GIVE_UPS) {
-			AutoMinerBot.failsafe.record("walk", "gave up $walkGiveUps walks in a row", "stop")
-			AutoMinerBot.stop("the walk got stuck $walkGiveUps times in a row", BotStopCause.FAILSAFE)
-			return
-		}
-		// Only ticks the walker drives the keys count as standing still (not its searches).
-		if (!walker.isWalking || AutoMinerBot.lastMoveTick == tick) {
-			walkMoveTick = tick
-		} else if (tick - walkMoveTick > WALK_STILL_TICKS) {
-			AutoMinerBot.failsafe.record("walk", "no movement for ${(tick - walkMoveTick) / TICKS_PER_SECOND} s", "stop")
-			AutoMinerBot.stop("the walk did not move for ${(tick - walkMoveTick) / TICKS_PER_SECOND} s", BotStopCause.FAILSAFE)
-			return
-		}
-		if (walker.phase == CommissionWalker.Phase.NO_SPOT) onNoSpot(now)
-		when (walker.phase) {
-			CommissionWalker.Phase.ARRIVED -> AutoMinerBot.setState(AutoMinerBot.State.MINING, "arrived")
-			CommissionWalker.Phase.NO_SPOT, CommissionWalker.Phase.IDLE, CommissionWalker.Phase.PAUSED ->
-				AutoMinerBot.setState(AutoMinerBot.State.MINING, "walk ${walker.phase}")
-			else -> Unit
-		}
-	}
+	/** Walking to the next spot ([MinerWalk.tickWalking]); arrived, the engine mines. */
+	override fun tickWalking(client: Minecraft, player: LocalPlayer) = walk.tickWalking(client, player)
 
 	/**
 	 * The walker found no spot for the commission's ore within walking distance: that ore is skipped for
 	 * [WALK_NO_SPOT_MS] and the commission is chosen again at once (another one whose ore the walker can reach).
 	 */
-	private fun onNoSpot(now: Long) {
-		val families = walker.settings?.families.orEmpty()
+	private fun onNoSpot(families: Set<String>, now: Long) {
 		if (families.all { (walkNoSpot[it] ?: 0L) > now }) return
 		families.forEach { walkNoSpot[it] = now + WALK_NO_SPOT_MS }
 		commissionSource = null
 		AutoMinerDebug.log { "WALK no spot for ${families.sorted()}: another commission for ${WALK_NO_SPOT_MS / 1000} s" }
 	}
 
-	override fun movesBody(): Boolean = walker.isWalking || walker.phase == CommissionWalker.Phase.SEARCHING
+	override fun movesBody(): Boolean = walk.movesBody()
 
-	override fun holdsMovementKeys(): Boolean = walker.isWalking
+	override fun holdsMovementKeys(): Boolean = walk.holdsMovementKeys()
 
-	/** Ore came into reach while the walker searched: its search started elsewhere; it searches again after this ore. */
-	override fun onOreInReach() {
-		if (walker.phase == CommissionWalker.Phase.SEARCHING || walker.phase == CommissionWalker.Phase.NO_SPOT) walker.pause("ore in reach")
-	}
+	override fun onOreInReach() = walk.onOreInReach()
 
 	override fun ignoresNearbyPlayers(): Boolean = leavingCamp
 
@@ -513,18 +400,9 @@ internal object CommissionMacro : MinerDriver {
 		AutoMinerDebug.log { "CAMP first ore ${campToOreTicks}t after the start at the Base Camp (warps=$walkWarps refused=$walkWarpFails)" }
 	}
 
-	/** The walk stops with the keys up; it goes on from here once the player rests with the tool ([tickWaiting]). */
-	override fun onHandOver(why: String) = walker.pause(why)
+	override fun onHandOver(why: String) = walk.onHandOver(why)
 
-	/**
-	 * Just arrived from a walk and still moving (sliding on the ice, the camera still turning): the server's throw ray
-	 * would start from a spot the aim was not made from, so the throw waits until the player stands, at most
-	 * [WALK_THROW_SETTLE_TICKS].
-	 */
-	override fun holdsAbility(): Boolean {
-		val tick = HotbarSwapGuard.currentTick()
-		return tick - walkEndTick < WALK_THROW_SETTLE_TICKS && AutoMinerBot.isMoving(tick)
-	}
+	override fun holdsAbility(): Boolean = walk.holdsAbility()
 
 	/**
 	 * No throw past the commission's end ([AutoMinerCommissions.pickobulusWaste]): it waits for the next commission. With
@@ -539,7 +417,7 @@ internal object CommissionMacro : MinerDriver {
 			return PICKOBULUS_WASTE_RECHECK_MS
 		}
 		if (!walkAllowed()) return 0L
-		val value = aim.targetBlocks * (plan.families.map(::oreTicks).average().takeUnless { it.isNaN() } ?: 0.0)
+		val value = aim.targetBlocks * (plan.families.map(MinerWalk::oreTicks).average().takeUnless { it.isNaN() } ?: 0.0)
 		val readyTicks = if (readySeenMs == 0L) 0 else ((nowMs - readySeenMs) / MS_PER_TICK).toInt()
 		val decision = PickobulusPolicy.decide(value, readyTicks, cooldownMs / MS_PER_TICK, pickobulusPolicy)
 		AutoMinerDebug.sink.writeThrottled(
@@ -556,30 +434,14 @@ internal object CommissionMacro : MinerDriver {
 		if (!abilityValue.isNaN()) pickobulusPolicy.observeThrow(abilityValue)
 	}
 
+	/** The walk's events after its own counts ([MinerWalk]): the way out of the camp and the warps. */
 	private fun onWalkEvent(event: CommissionWalker.Event) {
 		val trip = event.trip
-		if (event.kind == "TRIP" && event.detail == "end" && trip != null) {
-			AutoMinerDebug.log {
-				"WALK TRIP #${trip.id} ${trip.outcome} ${CommissionWalker.short(trip.from)}->${CommissionWalker.short(trip.spot)} " +
-					"ticks=${trip.endTick - trip.startTick} walked=${AutomationDebug.d2(trip.walked)} planned=${AutomationDebug.d2(trip.plannedLength)} " +
-					"ores=${trip.choice?.ores ?: 0} stalls=${trip.stalls} replans=${trip.replans} falls=${trip.falls} offPaths=${trip.offPaths}"
-			}
-		}
 		if (leavingCamp && ((event.kind == "TRIP" && event.detail == "end") || event.kind == "NO_SPOT")) {
 			leavingCamp = false
 			AutoMinerDebug.log { "CAMP left (${event.kind.lowercase(Locale.ROOT)}): the player-nearby failsafe is on again" }
 		}
 		when (event.kind) {
-			"TRIP" -> when (event.detail) {
-				"start" -> walkTrips++
-				"here" -> walkGiveUps = 0
-				"end" -> if (event.trip?.outcome == "arrived") {
-					walkEndTick = HotbarSwapGuard.currentTick()
-					walkArrivals++
-					walkGiveUps = 0
-				}
-			}
-			"EXCLUDE" -> walkGiveUps++
 			// WARP: an etherwarp; AOTV: an instant transmission (the plain right click).
 			"WARP", "AOTV" -> {
 				AutoMinerDebug.log { "WALK ${event.kind} #${trip?.id ?: 0} ${event.detail}" }
@@ -832,7 +694,7 @@ internal object CommissionMacro : MinerDriver {
 		val attributes = Minecraft.getInstance().player?.let { WalkPhysics.read(it).statusText() } ?: "no player"
 		return "commission=${worked?.let { "'${it.name}' ${progress(it)}" } ?: "none"} attributes($attributes) " +
 			"nearbyGuard=${if (leavingCamp) "off (way out of the camp)" else "on"} " +
-			"walk=${if (walkAllowed()) "on" else "off"} trips=$walkTrips arrived=$walkArrivals giveUps=$walkGiveUps warps=$walkWarps (transmissions=$walkTransmissions) " +
+			"walk=${if (walkAllowed()) "on" else "off"} ${walk.statusText()} warps=$walkWarps (transmissions=$walkTransmissions) " +
 			"warpFails=$walkWarpFails camp=${if (atBaseCamp()) "here" else "no"} campToOre=${campToOreTicks}t " +
 			"campWarp(${campWarp.statusLine()}) gear='${gearNote.ifEmpty { "ok" }}' " +
 			"cold=${LocationTracker.currentCold} (return at $COLD_RETURN_AT, ${if (coldArmed) "armed" else "after a return"}) " +
@@ -845,21 +707,8 @@ internal object CommissionMacro : MinerDriver {
 	/** Chooses the commission again at least this often, and after a step onto another block this often at most. */
 	private const val COMMISSION_RECHECK_TICKS = 20L
 	private const val MOVING_RECHECK_TICKS = 4L
-	/** Waiting this long without ore in reach starts a walk (two picks found nothing). */
-	private const val WALK_DELAY_TICKS = 12
-	/** The walker yields to the player's own movement keys and walks on this long after they let go. */
-	private const val WALK_YIELD_MS = 2_000L
-	/** Walk failsafes: walks given up in a row, ticks without movement while walking, and a fall deeper than the walker plans. */
-	private const val WALK_MAX_GIVE_UPS = 3
-	private const val WALK_STILL_TICKS = 300L
 	/** An ore the walker found no spot for is not walked to again for this long. */
 	private const val WALK_NO_SPOT_MS = 60_000L
-	/** After an arrival the Pickobulus throw waits this long at most for the player to stand still (ticks). */
-	private const val WALK_THROW_SETTLE_TICKS = 40L
-	/** The turn and the dig start between two ores, added to their mining ticks for the walker's spot rating. */
-	private const val WALK_TURN_TICKS = 6.0
-	/** Spots keep this much more distance from other players than the nearby-player failsafe's radius. */
-	private const val WALK_PLAYER_MARGIN = 4.0
 	/** The Cold that sends the run back to the Base Camp to warm up (Hypixel takes the player away at 100). */
 	private const val COLD_RETURN_AT = 85
 	/** The next cold return waits until the Cold dropped to this (the camp's campfire resets it to 0). */
@@ -882,10 +731,6 @@ internal object CommissionMacro : MinerDriver {
 	private const val OFF_SKYBLOCK_TIMEOUT_MS = 90_000L
 	/** Where the Glacite Tunnels begin (block z; the Mithril rows end around 207, Bobby cache of 2026-12-19). */
 	private const val GLACITE_TUNNELS_MIN_Z = 208
-	private const val GLACITE = "glacite"
-	/** Mining Speed assumed before one is known (MiningScene's). */
-	private const val ASSUMED_MINING_SPEED = 3000.0
-	private const val TICKS_PER_SECOND = 20L
 	private const val MS_PER_TICK = 50.0
 	/** A throw past the commission's end is looked at again after this long; one the policy holds after this. */
 	private const val PICKOBULUS_WASTE_RECHECK_MS = 5_000L

@@ -75,6 +75,23 @@ class AutoMinerBodyMovesTest {
 	}
 
 	@Test
+	fun `a step out from under a block takes the longest tap the speed allows`() {
+		val moves = AutoMinerBodyMoves(Random(13L))
+		repeat(50) {
+			// Vanilla speed: the full 6 ticks, 1.3 blocks with the coast.
+			val normal = moves.stepPlan(slippery = false, speed = 0.1, sneakSpeed = 0.3, friction = 0.6, longest = true)
+			assertEquals(AutoMinerBodyMoves.STEP_MAX_TICKS, normal.ticks)
+			assertFalse(normal.sneak)
+			// Fast: sneaked and shortened to the longest tap within a vanilla step, as any step.
+			val fast = moves.stepPlan(slippery = false, speed = 0.4, sneakSpeed = 0.3, friction = 0.6, longest = true)
+			assertTrue(fast.sneak)
+			assertEquals(5, fast.ticks)
+			// On ice two ticks (sneaked at this speed).
+			assertEquals(2, moves.stepPlan(slippery = true, speed = 0.4, sneakSpeed = 0.3, friction = 0.98, longest = true).ticks)
+		}
+	}
+
+	@Test
 	fun `a step that swings the aim far is measured in degrees`() {
 		// Aim point 2.5 blocks ahead (+z): a 0.5-block step sideways turns it by about 11 degrees, one along the line by none.
 		assertEquals(11.3, AutoMinerBodyMoves.aimTurn(0.0, 1.62, 0.0, 0.0, 1.62, 2.5, 0.5, 0.0), 0.1)

@@ -117,6 +117,9 @@ internal interface MinerDriver {
 	/** For the failsafe's record: the driver's last own teleport, or null. */
 	fun describeTeleports(tick: Long): String? = null
 
+	/** A body move of the engine may end with the feet at [x], [y], [z] (the Auto Miner: within its walk area). */
+	fun allowsStandingAt(x: Double, y: Double, z: Double): Boolean = true
+
 	/** The ability waits (the player still slides after a walk). */
 	fun holdsAbility(): Boolean = false
 

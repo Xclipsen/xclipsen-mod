@@ -6,7 +6,8 @@ walks to the next good spot for it, mines there, and throws Pickobulus by a rule
 macro that walks to the next ore, gemstone or Glacite, and mines it, and has good rules for when to use Pickobulus and
 when not. No unnecessary paths, never stuck." Until 2026-12-20 this was the Auto Miner's Commissions preset with its
 Walk to Ore setting; la split it into its own module then. Glacite Tunnels only; never in the Dwarven Mines or a
-Glacite Mineshaft.
+Glacite Mineshaft. The Auto Miner walks with the same pieces, on foot within 6 blocks of its start
+([In the Auto Miner](#in-the-auto-miner)).
 
 ## Pieces
 
@@ -38,8 +39,8 @@ All in `src/main/kotlin/de/xclipsen/ircbridge/autominer/walk/` (pure parts unit-
   tick (`WalkPhysics`); the Autostep talisman's full step counts for planning through sneaks
   (`HideonleafAutostep.Tracker`: Hypixel drops it while sneaking, so every etherwarp would otherwise switch it off).
   A change of the moves they allow searches or plans the way again at once, without a restart.
-- In the Commission Macro: three walks given up in a row, 15 s without moving while walking, or a fall longer than a
-  planned drop allows (`WalkPhysics.maxFall`, 4.5 blocks with vanilla values) stop the run as a failsafe (guard `walk`). Every other failsafe stays on while walking (player nearby, forced
+- In both mining modules ([`MinerWalk`](#miner-walk)): three walks given up in a row, 15 s without moving while walking,
+  or a fall longer than a planned drop allows (`WalkPhysics.maxFall`, 4.5 blocks with vanilla values) stop the run as a failsafe (guard `walk`). Every other failsafe stays on while walking (player nearby, forced
   rotation, teleport, held slot, island, chat).
 
 ## In the Commission Macro
@@ -68,7 +69,7 @@ All in `src/main/kotlin/de/xclipsen/ircbridge/autominer/walk/` (pure parts unit-
   the family within the walker's 4.5-block reach, 10 blocks apart, at most 48 per ore. From the Bobby cache of
   2026-12-19: Glacite 48 spots (best 94 ores), Umber 48 (55), Tungsten 48 (61), Aquamarine 20 (46), Citrine 30 (51),
   Peridot 18 (44), Onyx 24 (43). Line of sight is not checked there; on arrival the live search picks the real spot.
-- `tickWaiting` → `tickWalkStart`: after 12 ticks without a pick, 2 s without the player's own input (`playerActive`:
+- `tickWaiting` → `MinerWalk.tickWaiting`: after 12 ticks without a pick, 2 s without the player's own input (`playerActive`:
   their movement keys by the real key state, or the bot's `lastPlayerInputTick`: a turn of the free mouse, an own key
   or button press, an own hotbar change or a deliberate mouse turn against the lock) and with the run's tool in hand
   (never with the AOTV or another item the player took), the walker starts (`start`, `requestSpot` after a finished
@@ -76,15 +77,15 @@ All in `src/main/kotlin/de/xclipsen/ircbridge/autominer/walk/` (pure parts unit-
   the mouse is locked again. A claim trip (`State.CLAIM`) runs before this in `tickWaiting`, so no walk starts during
   one. NO_SPOT marks that ore for 60 s and chooses again at once (another commission whose ore it can reach); with
   none left the bot waits and Idle Timeout ends the run ("none found within walking distance").
-- `tickWalking`: attack key up; the player's movement keys pause the walker at once and hand over to `MINING`; an own
+- `tickWalking` → `MinerWalk.tickWalking`: attack key up; the player's movement keys pause the walker at once and hand over to `MINING`; an own
   hotbar change or mouse turn hands over to `WAITING` (`handOver` pauses the walker). Arrival hands over to `MINING`.
   A walk keeps its commission until that one is done or gone (`walkGoalOpen`); on arrival the choice runs again, ore in
   reach first. (Choosing on the way flipped between two commissions whenever the other's ore came into reach.) Failsafes while walking: every shared one
   (player nearby, rotation, teleport, chat) plus guard `walk`: a fall longer than `WalkPhysics.maxFall`, 15 s without moving
   while the walker drives the keys, or three walks given up in a row.
 - Settings: goal families = the plan's (the commission's ore), `ticksPerOre` from the known Mining Speed per family,
-  spots at least Player Radius + 4 blocks from other players, spots and the ores they count only at z ≥ 208 (where the Mithril rows of the
-  Dwarven Mines end, Bobby cache of 2026-12-19).
+  spots at least Player Radius + 4 blocks from other players, spots (`spotAllowed`) and the ores they count
+  (`oreAllowed`) only at z ≥ 208 (where the Mithril rows of the Dwarven Mines end, Bobby cache of 2026-12-19).
 - A block the miner gives up on (`exclude`) is left alone for 400 ticks, for 6000 once given up again in the same run:
   in the sim run from the tunnel entrance three blocks of packed ice in front of the tunnels (which the sim, like the
   Base Camp, never breaks) kept the miner busy for 12 minutes, so it never ran out of targets and never walked on.
@@ -113,6 +114,26 @@ All in `src/main/kotlin/de/xclipsen/ircbridge/autominer/walk/` (pure parts unit-
 - `/xclipsen dev commissionmacro status` shows the live `attributes(step= gravity= jump= …)`, `walk=on|off trips=
   arrived= giveUps= warps= (transmissions=) pickobulusAverage=`, `cold=`, `returns(…)`, `restart=` and the walker's `statusLine()` (with `autostep=` and the `planning(…)`
   attributes); the debug trace (`[AMDBG]`) logs `WALKER …` lines and one `WALK TRIP …` line per trip.
+
+## Miner walk
+
+`autominer/walk/MinerWalk` drives a `CommissionWalker` for a module on the mining engine: the waiting and walking
+ticks above, the player's own input (`playerActive`, 2 s), the tool in hand, the walk failsafes, the trip counts and the
+throw's wait after an arrival. The driver gives when the walk may run (`allowed`), what to walk to (`settings`) and
+what happens without a spot (`onNoSpot`); warps (`walker.warpGear`, the `WARP`/`AOTV` events through `listener`), far
+spots and the camp stay the Commission Macro's.
+
+## In the Auto Miner
+
+`AutoMinerDriver` walks for its vein (la 2026-12-20): with none of it in reach it walks to the best spot for more of it
+whose feet stay within 6 blocks of where the run started (`spotAllowed`, 3D distance from the start feet); the ores a
+spot counts may lie anywhere in its reach. No warps, no far spots; the search stops at a path cost of 40 blocks (90 in
+the wide one). With no spot there it waits with the mouse free (the walker looks again every 5 s) until the vein grows
+back or Idle Timeout ends the run ("none within 6 blocks of the start"). The walk follows the plan's ore, so during the
+Mithril Gourmand it walks to Mithril and with Mineshaft Hunting to the tunnel ores. `/xclipsen dev miner status`
+shows `walk(on|off start= radius= trips= arrived= giveUps= walker(…))`. The engine's step out from under a block over the head
+(the ready Pickobulus finds no throw there, `AutoMinerBot.throwStepWanted`) keeps to the same area
+(`MinerDriver.allowsStandingAt`).
 
 ## Pickobulus
 
@@ -212,7 +233,7 @@ whose walked length is more than 1.5 × the unbounded shortest path (reference s
   sim server's "standing on air - force-sending blocks below" resync, which also shows on many normal trips, so the
   cause is not proven; `walked` sums the per-tick horizontal moves, so a position correction counts twice.
 - The umber run spent 53 % of its time without a spot within walking distance: Umber is scarce around that start
-  and regenerates in 2 minutes. The Auto Miner handles this by choosing another commission ([In the Auto Miner](#in-the-auto-miner)).
+  and regenerates in 2 minutes. The Commission Macro handles this by choosing another commission ([In the Commission Macro](#in-the-commission-macro)).
 
 ### Phase 2: the Auto Miner with Walk to Ore (`scripts/sim-walk-to-ore.sh 720`)
 

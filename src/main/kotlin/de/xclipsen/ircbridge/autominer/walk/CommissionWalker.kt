@@ -26,11 +26,11 @@ import kotlin.math.max
 import kotlin.math.sqrt
 
 /**
- * Walks to the next mining spot of a goal ore family (client thread): the Auto Miner's Walk to Ore (Commissions preset,
- * Glacite Tunnels) and the sim harness use it. The caller [start]s it with [Settings], calls [tick] every client tick,
- * mines once [phase] is [Phase.ARRIVED] and calls [requestSpot] when nothing of the goal is left in reach; [pause] lets
- * go while the player moves themselves or ore came into reach ([resume] searches again), [retarget] takes a new goal,
- * [stop] releases everything.
+ * Walks to the next mining spot of a goal ore family (client thread): Walk to Ore of the mining modules ([MinerWalk]: the
+ * Commission Macro in the Glacite Tunnels, the Auto Miner around its start) and the sim harness use it. The caller
+ * [start]s it with [Settings], calls [tick] every client tick, mines once [phase] is [Phase.ARRIVED] and calls
+ * [requestSpot] when nothing of the goal is left in reach; [pause] lets go while the player moves themselves or ore came
+ * into reach ([resume] searches again), [retarget] takes a new goal, [stop] releases everything.
  *
  * - SEARCHING: the [OreIndex] fills around the player, then a bounded Dijkstra ([WalkSearch], in slices of
  *   [SEARCH_SLICE] nodes per tick) settles the cells within [Settings.searchCost] and [OreSpots] picks the best spot by
@@ -87,10 +87,15 @@ internal class CommissionWalker(
 		val wideSearchNodes: Int = 60_000,
 		val wideSearchCost: Double = 400.0,
 		/**
-		 * Cells the walker may use, both the spots (standing cells) and the ores they count; null allows all (the Auto
-		 * Miner keeps to the Glacite Tunnels, so ore in front of them never draws a spot to their edge).
+		 * Spots (standing cells, also the listed far ones) the walker may choose; null allows all. The Commission Macro
+		 * keeps to the Glacite Tunnels, the Auto Miner to its area around the start.
 		 */
-		val allowed: ((Long) -> Boolean)? = null,
+		val spotAllowed: ((Long) -> Boolean)? = null,
+		/**
+		 * Ores a spot may count; null counts every goal ore in reach of it. The Commission Macro counts only the Glacite
+		 * Tunnels' (ore in front of them never draws a spot to their edge).
+		 */
+		val oreAllowed: ((Long) -> Boolean)? = null,
 		/** No spot in the loaded area: travel to the best listed Glacite Tunnels spot of the goal ([GlaciteSpots]). */
 		val farSpots: Boolean = false,
 	)
@@ -446,7 +451,7 @@ internal class CommissionWalker(
 		val spot = GlaciteSpots.best(
 			settings.families, player.x, player.y, player.z, ticksPerBlock(), settings.ticksPerOre, FAR_MIN_DISTANCE,
 		) { cell ->
-			farVisited.get(cell) > tick || isExcluded(cell) || nearOther(cell, settings.playerRadius) || settings.allowed?.invoke(cell) == false
+			farVisited.get(cell) > tick || isExcluded(cell) || nearOther(cell, settings.playerRadius) || settings.spotAllowed?.invoke(cell) == false
 		} ?: return false
 		val path = WalkPath.smooth(liveCells, WalkPath.Raw(longArrayOf(start), byteArrayOf(WalkCells.WALK.toByte()), 0.0))
 		val trip = Trip(++tripCount, tick, start, spot.cell, null, path)
@@ -516,11 +521,11 @@ internal class CommissionWalker(
 			level, wanted,
 			minX - OreSpots.HORIZONTAL_BOX, minY - OreSpots.BELOW_BOX, minZ - OreSpots.HORIZONTAL_BOX,
 			maxX + OreSpots.HORIZONTAL_BOX, maxY + OreSpots.ABOVE_BOX, maxZ + OreSpots.HORIZONTAL_BOX,
-		) { pos -> exposed(pos) && settings.allowed?.invoke(pos) != false }
+		) { pos -> exposed(pos) && settings.oreAllowed?.invoke(pos) != false }
 		return OreSpots.choose(
 			OreSpots.Request(
 				liveCells, search, ores, settings.ticksPerOre, ticksPerBlock(), TRIP_OVERHEAD_TICKS, settings.reach,
-				excluded = { cell -> isExcluded(cell) || nearOther(cell, settings.playerRadius) || settings.allowed?.invoke(cell) == false },
+				excluded = { cell -> isExcluded(cell) || nearOther(cell, settings.playerRadius) || settings.spotAllowed?.invoke(cell) == false },
 			),
 		)
 	}
