@@ -9,6 +9,7 @@ import net.minecraft.client.multiplayer.ClientLevel
 import net.minecraft.core.BlockPos
 import net.minecraft.network.chat.Component
 import net.minecraft.network.chat.TextColor
+import net.minecraft.world.entity.player.Player
 import net.minecraft.world.level.ChunkPos
 import net.minecraft.world.level.block.Block
 import net.minecraft.world.level.block.Blocks
@@ -87,6 +88,8 @@ object ChScannerFeature {
 	private var divanLoadedChunks = 0
 	private var divanNextPassTick = 0L
 	private var divanAnnounced = false
+	/** Other real players seen in the Mines of Divan, counted on the label refresh; -1 while the player is away from it. */
+	private var divanPlayers = -1
 	private val divanTally = HardstoneTally()
 	private val divanReader = ChunkBlockReader()
 	private var wormFound = false
@@ -154,7 +157,10 @@ object ChScannerFeature {
 		}
 		scanWithinBudget(currentLevel)
 		surveyDivan(currentLevel)
-		if (tick % LABEL_INTERVAL_TICKS == 0L) refreshRender(config, player.position())
+		if (tick % LABEL_INTERVAL_TICKS == 0L) {
+			countDivanPlayers(currentLevel, player)
+			refreshRender(config, player.position())
+		}
 		showNextTitle(client, config)
 	}
 
@@ -191,7 +197,7 @@ object ChScannerFeature {
 		return "enabled=${config.chScannerModuleEnabled}, island=${PickobulusHelperFeature.resolveMiningIsland()}, active=$active, " +
 			"scannedChunks=${scanned.size}, queuedChunks=${queue.size}, scanning=${job?.let { "${ChunkPos.getX(it.key)},${ChunkPos.getZ(it.key)}" } ?: "-"}, " +
 			"sections=$sectionsScanned, found=${targets.size}, grottos=${grottos.size}, eggCandidates=${eggCandidates.size}, " +
-			"divan=${divanMarker?.let { "gold y$divanGoldY, chunk $divanNextChunk/${divanChunks.size}, cells=${divanTally.cells}, broken=${divanTally.broken}" } ?: "-"}, worm=$wormFound, errors=$errors"
+			"divan=${divanMarker?.let { "gold y$divanGoldY, chunk $divanNextChunk/${divanChunks.size}, cells=${divanTally.cells}, broken=${divanTally.broken}, players=$divanPlayers" } ?: "-"}, worm=$wormFound, errors=$errors"
 	}
 
 	private val scannedSummary: String get() = "${scanned.size} chunks scanned, ${queue.size} queued"
@@ -216,6 +222,7 @@ object ChScannerFeature {
 		divanLoadedChunks = 0
 		divanNextPassTick = 0L
 		divanAnnounced = false
+		divanPlayers = -1
 		divanReader.chunk = null
 		wormFound = false
 		pendingTitles.clear()
@@ -429,8 +436,8 @@ object ChScannerFeature {
 			divanAnnounced = true
 			announce(target)
 		}
-		// The hardstone layer lies under the gold actually found, should a lobby place it off the expected height.
-		if (goldY != null) divanGoldY = goldY
+		// Every pass measures from the expected floor: once most bottom gold is mined the label reads the next layer up,
+		// but the hardstone stays the layer under the floor.
 		divanNextChunk = 0
 		divanLoadedChunks = 0
 		divanTally.begin(divanGoldY)
@@ -484,7 +491,8 @@ object ChScannerFeature {
 			val dy = target.labelPos.y - playerPos.y
 			val dz = target.labelPos.z - playerPos.z
 			val distance = "${sqrt(dx * dx + dy * dy + dz * dz).toInt()}m"
-			target.distanceLine = if (target.detail.isEmpty()) distance else "${target.detail}, $distance"
+			val players = if (target.key == ChStructure.DIVAN.name && divanPlayers >= 0) "${MinesOfDivan.playersText(divanPlayers)}, " else ""
+			target.distanceLine = if (target.detail.isEmpty()) "$players$distance" else "${target.detail}, $players$distance"
 		}
 		val tracer = config.chScannerTracerEnabled
 		renderBatches = shown.groupBy { it.color to (tracer && it.labeled) }.map { (key, group) ->
@@ -492,6 +500,22 @@ object ChScannerFeature {
 		}
 		renderStyle = EspBoxStyle.from(config.chScannerBoxStyle)
 		renderTargets = shown
+	}
+
+	/**
+	 * Counts the other real players (Hypixel's NPCs are version 2 UUIDs) loaded in the Mines of Divan while the player is
+	 * near it; players beyond the server's tracking range of about 48 blocks are not loaded, so it is a count of those seen.
+	 */
+	private fun countDivanPlayers(level: ClientLevel, self: Player) {
+		val marker = divanMarker
+		if (marker == null || !MinesOfDivan.seesPlayersIn(marker, self.x, self.z)) {
+			divanPlayers = -1
+			return
+		}
+		divanPlayers = level.players().count { other ->
+			other !== self && other.uuid.version() == REAL_PLAYER_UUID_VERSION && other.isAlive && !other.isSpectator &&
+				MinesOfDivan.contains(marker, other.x, other.y, other.z)
+		}
 	}
 
 	private fun isGroupShown(config: BridgeConfig, group: ChScanGroup): Boolean = when (group) {
@@ -538,6 +562,7 @@ object ChScannerFeature {
 	/** Keeps labels readable across the whole island instead of shrinking beyond 48 blocks. */
 	private const val LABEL_MAX_SCALE = 64.0
 	private const val OPAQUE = 0xFF000000.toInt()
+	private const val REAL_PLAYER_UUID_VERSION = 4
 	private const val EGG_KEY = "egg:"
 	private const val GROTTO_KEY = "grotto:"
 	// Feature-local marker colours (Shizo's): light purple grottos, aqua Worm Fishing.

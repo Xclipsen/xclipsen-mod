@@ -230,8 +230,8 @@ object MinesOfDivan {
 
 	/**
 	 * Adds the field's columns inside chunk [chunkX], [chunkZ] to [tally]: a column counts when it holds gold within
-	 * [SEARCH_HEIGHT] blocks from [goldY] up (corridors, walls and fully mined columns do not), and is broken when the
-	 * hardstone layer at `goldY - 1` under it is air.
+	 * [SEARCH_HEIGHT] blocks from [goldY] up (corridors, walls and fully mined columns do not), and is broken unless the
+	 * block at `goldY - 1` under it is still Hard Stone or an ore ([holdsGold]); what lies deeper does not matter.
 	 */
 	fun measureChunk(reader: ChBlockReader, marker: BlockPos, goldY: Int, chunkX: Int, chunkZ: Int, tally: HardstoneTally) {
 		val minX = maxOf(marker.x + FIELD_MIN, chunkX shl 4)
@@ -247,7 +247,7 @@ object MinesOfDivan {
 				}
 			}
 			if (lowest < 0) continue
-			tally.count(lowest, reader.state(x, goldY - 1, z).isAir)
+			tally.count(lowest, !holdsGold(reader.state(x, goldY - 1, z)))
 		}
 	}
 
@@ -262,6 +262,37 @@ object MinesOfDivan {
 		return tally
 	}
 
+	/**
+	 * Whether a player at [x], [y], [z] stands in the Mines of Divan: above its gold field, from the holes dug under it
+	 * up to the height of its walls' ceiling (y84..92 in lobby 1332), so players tunnelling above its roof do not count.
+	 */
+	fun contains(marker: BlockPos, x: Double, y: Double, z: Double): Boolean =
+		x >= marker.x + FIELD_MIN && x < marker.x + FIELD_MAX + 1 &&
+			z >= marker.z + FIELD_MIN && z < marker.z + FIELD_MAX + 1 &&
+			y >= expectedGoldY(marker) - PLAYERS_BELOW_GOLD && y < marker.y + PLAYERS_ABOVE_MARKER
+
+	/** Whether the player is in or next to the field, where the players in it are worth counting. */
+	fun seesPlayersIn(marker: BlockPos, x: Double, z: Double): Boolean =
+		x >= marker.x + FIELD_MIN - PLAYER_SIGHT_MARGIN && x < marker.x + FIELD_MAX + 1 + PLAYER_SIGHT_MARGIN &&
+			z >= marker.z + FIELD_MIN - PLAYER_SIGHT_MARGIN && z < marker.z + FIELD_MAX + 1 + PLAYER_SIGHT_MARGIN
+
+	/**
+	 * Whether the block under the gold still holds it: Crystal Hollows Hard Stone (stone, gray wool, cyan terracotta) or
+	 * an ore there (vanilla ores, gemstones, Mithril, obsidian). Air, cobblestone and anything else count as broken.
+	 */
+	fun holdsGold(state: BlockState): Boolean {
+		val block = state.block
+		return block === Blocks.STONE || block === GRAY_WOOL || block === CYAN_TERRACOTTA ||
+			HypixelOres.familyOn(block, IslandType.CRYSTAL_HOLLOWS, glacite = false) != null
+	}
+
+	/** "no players seen", "1 player seen", "3 players seen": players beyond the tracking range are not loaded. */
+	fun playersText(count: Int): String = when (count) {
+		0 -> "no players seen"
+		1 -> "1 player seen"
+		else -> "$count players seen"
+	}
+
 	/** Gold piles reach higher, but the lowest gold of a column sits within this many blocks of the floor. */
 	const val SEARCH_HEIGHT = 4
 
@@ -269,6 +300,11 @@ object MinesOfDivan {
 	private const val GOLD_BELOW_MARKER = 28
 	private const val FIELD_MIN = -45
 	private const val FIELD_MAX = 53
+	private val GRAY_WOOL: Block = Blocks.WOOL.pick(DyeColor.GRAY)
+	private val CYAN_TERRACOTTA: Block = Blocks.DYED_TERRACOTTA.pick(DyeColor.CYAN)
+	private const val PLAYERS_BELOW_GOLD = 8
+	private const val PLAYERS_ABOVE_MARKER = 4
+	private const val PLAYER_SIGHT_MARGIN = 16
 }
 
 private fun red(collection: ColorCollection<Block>): Block = collection.pick(DyeColor.RED)
