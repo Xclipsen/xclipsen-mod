@@ -8,6 +8,7 @@ import de.xclipsen.ircbridge.CustomCrosshairFeature
 import de.xclipsen.ircbridge.MobModelCatalog
 import de.xclipsen.ircbridge.MobModelVariantCatalog
 import de.xclipsen.ircbridge.XclipsenWaypointType
+import de.xclipsen.ircbridge.spotify.SpotifyLyricsOptions
 import java.util.Locale
 
 /** Settings of the Visuals category modules. */
@@ -315,5 +316,30 @@ internal object VisualsSettings {
 		normalize { config -> config.timeChangerMode = config.timeChangerMode.coerceIn(0, ClientTimeChanger.modeCount - 1) }
 	}
 
-	val modules: List<ModuleSettings> = listOf(timeChanger, waypoints, customEsp, mobModel, crosshair, inventoryPreview)
+	private val spotifyLyrics = moduleSettings(ConfigSection.SPOTIFY_LYRICS) {
+		group {
+			intSlider(
+				"Lyrics Offset", SpotifyLyricsOptions.MIN_OFFSET_MS, SpotifyLyricsOptions.MAX_OFFSET_MS, SpotifyLyricsOptions.OFFSET_STEP_MS,
+				{ it.spotifyLyricsOffsetMs }, { config, value -> config.spotifyLyricsOffsetMs = value },
+				SpotifyLyricsOptions::offsetText,
+				description = "Moves the lyrics against the music: positive shows each line earlier, negative later.",
+			)
+			dropdown(
+				"Visible Lines",
+				SpotifyLyricsOptions.VISIBLE_LINE_CHOICES,
+				{ "$it lines" },
+				{ SpotifyLyricsOptions.normalizeVisibleLines(it.spotifyLyricsVisibleLines) },
+				{ config, value -> config.spotifyLyricsVisibleLines = value },
+				description = "How many lyric lines the card shows around the one being sung.",
+			)
+			toggle(
+				"Show Cover",
+				{ it.spotifyLyricsShowCover },
+				{ config, value -> config.spotifyLyricsShowCover = value },
+				description = "Shows the album cover beside the title.",
+			)
+		}
+	}
+
+	val modules: List<ModuleSettings> = listOf(timeChanger, waypoints, customEsp, mobModel, crosshair, inventoryPreview, spotifyLyrics)
 }

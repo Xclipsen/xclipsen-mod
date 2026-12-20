@@ -1,0 +1,17 @@
+# Invented sample song for the Spotify Lyrics card in the HUD editor ("Lichterkette" by "Mira Kale", 62 s).
+# Not real lyrics. One line per lyric line: <time in ms>|<text>; an empty text is an instrumental gap.
+0|
+4200|Die Stadt schläft nie, nur wir sind müde
+8600|Wir zählen Lichter auf dem Weg nach Haus
+13000|Der Nachtbus summt die gleiche Melodie
+17400|und keiner von uns steigt zu früh aus
+21800|Halt mich wach, Lichterkette
+25000|noch ein Lied, dann wird es hell
+28400|Halt mich wach, Lichterkette
+31600|alles dreht sich viel zu schnell
+35000|
+40500|Fenster beschlagen, wir malen Kreise
+44800|irgendwer lacht in der letzten Reihe
+49200|Halt mich wach, Lichterkette
+52600|bis der Morgen uns vergisst
+57000|
