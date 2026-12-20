@@ -49,11 +49,10 @@ internal class VeinRegrowth(private val capacity: Int = CAPACITY) {
 		private const val GLACITE_MITHRIL_MS = 15_000L
 
 		/**
-		 * The rest of the Dwarven Mines: no source gives a time (the wiki's Mithril, Titanium and Dwarven Mines pages name
-		 * none). 2 minutes, like the vein sims' `oreRegenDelay=2400`; a longer real time only lets the idle stop come
-		 * earlier than the regrowth again.
+		 * The rest of the Dwarven Mines, for all its ore (Titanium too): Mithril is back after at most 20 s, measured by
+		 * la in game on 2026-12-20 (the wiki's Mithril, Titanium and Dwarven Mines pages name no time).
 		 */
-		private const val DWARVEN_MS = 120_000L
+		private const val DWARVEN_MS = 20_000L
 
 		/**
 		 * How long a mined [family] block takes to grow back on [island] ([glacite]: in the Glacite Tunnels), or null where

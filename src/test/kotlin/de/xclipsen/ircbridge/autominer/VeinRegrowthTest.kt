@@ -84,9 +84,9 @@ class VeinRegrowthTest {
 		assertEquals(120_000L, VeinRegrowth.regrowthMs(dwarven, glacite = true, family = "tungsten"))
 		assertEquals(15_000L, VeinRegrowth.regrowthMs(dwarven, glacite = true, family = "mithril"))
 		assertEquals(15_000L, VeinRegrowth.regrowthMs(dwarven, glacite = true, family = "titanium"))
-		// The rest of the Dwarven Mines: 2 min for its ore.
-		assertEquals(120_000L, VeinRegrowth.regrowthMs(dwarven, glacite = false, family = "mithril"))
-		assertEquals(120_000L, VeinRegrowth.regrowthMs(dwarven, glacite = false, family = "titanium"))
+		// The rest of the Dwarven Mines: at most 20 s for its ore (measured in game).
+		assertEquals(20_000L, VeinRegrowth.regrowthMs(dwarven, glacite = false, family = "mithril"))
+		assertEquals(20_000L, VeinRegrowth.regrowthMs(dwarven, glacite = false, family = "titanium"))
 		// Unknown elsewhere: the normal idle timeout.
 		assertNull(VeinRegrowth.regrowthMs(IslandType.CRYSTAL_HOLLOWS, glacite = false, family = "gemstone:green"))
 		assertNull(VeinRegrowth.regrowthMs(IslandType.DEEP_CAVERNS, glacite = false, family = "gold"))

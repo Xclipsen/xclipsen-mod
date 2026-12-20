@@ -134,7 +134,7 @@ back. That wait does not end the run (la 2026-12-20): `VeinRegrowth` keeps every
 `LevelChunkMixin` → `MinerDriver.onBlockChanged`) until it is ore again or its regrowth time plus 30 s has passed, and
 while one is due (`MinerDriver.regrowthDue`) the engine holds the idle timer at 0; the HUD shows "Waiting for regrowth
 (n due)". Regrowth times: the Glacite Tunnels by the wiki (Glacite and gemstones 3 min, Umber and Tungsten 2 min,
-Mithril 15 s), the rest of the Dwarven Mines 2 min (no source gives one; the vein sims' value), other islands none.
+Mithril 15 s), the rest of the Dwarven Mines ≤ 20 s (measured in game), other islands none.
 With nothing due (nothing mined there, or the regrowth is overdue) Idle Timeout ends the run as before ("none within 6
 blocks of the start"); Max Runtime and the failsafes run during the wait too. The walk follows the plan's ore, so during the
 Mithril Gourmand it walks to Mithril and with Mineshaft Hunting to the tunnel ores. `/xclipsen dev miner status`
