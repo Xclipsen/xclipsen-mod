@@ -10,19 +10,22 @@
 #   XCLIPSEN_SIM_SCENARIO       hideonleaf (default) or mining: the Dwarven Mines world (dwarven_test) with Hypixel-style
 #                               server-side mining; the report shows blocks, blocks/min, powder, break and regen times
 #   XCLIPSEN_SIM_MINER          mining: auto (default: the Auto Miner via /xclipsen miner start when that command
-#                               exists, else the scripted miner), macro, scripted or none
-#   XCLIPSEN_SIM_MINER_CONFIG   mining: Auto Miner settings for this run (not saved), autoMiner<Field>=value[,...]
+#                               exists, else the scripted miner), macro, commission (the Commission Macro), scripted or none
+#   XCLIPSEN_SIM_MINER_CONFIG   mining: Auto Miner and Commission Macro settings for this run (not saved),
+#                               autoMiner<Field>=value or commissionMacro<Field>=value[,...]
 #                               (e.g. autoMinerMode=fastest,autoMinerMineshaftHunting=true)
 #   XCLIPSEN_SIM_SET            mining: sim settings for the run, key=value[,key=value...] (e.g. miningSpeed=3000,pingless=true)
 #   XCLIPSEN_SIM_GOURMAND_AT    mining: start the Mithril Gourmand this many seconds into the run
 #   XCLIPSEN_SIM_PORTAL_AT      mining: send the mineshaft portal line this many seconds into the run
 #   XCLIPSEN_SIM_COMMISSIONS    mining: 1 = show the sim's fake commissions (tab widget, progress, completion line) before
-#                               the start, for the Commissions preset (autoMinerPreset=commissions); glacite = the
-#                               Glacite Tunnels set (Glacite/Umber/Tungsten/Onyx collectors) for Walk to Ore
+#                               the start, for the Commission Macro (XCLIPSEN_SIM_MINER=commission); glacite = the
+#                               Glacite Tunnels set (Glacite/Umber/Tungsten/Onyx collectors); peridot = Peridot only, for
+#                               the walker's far trips to the listed spots
 #   XCLIPSEN_SIM_WALK           mining: walk while the miner runs, repeated: <keys>:<ticks>[,...] with keys forward, back,
 #                               left, right, jump, sneak, sprint joined by '+', or stop (e.g. forward:20,stop:40,left+sneak:15)
 #   XCLIPSEN_SIM_DUMMY          mining: x,y,z[;x,y,z...] feet positions of a dummy player only the client sees, moved to the
-#                               next one every 15 s (add autoMinerFailsafePlayerNearby=false to XCLIPSEN_SIM_MINER_CONFIG)
+#                               next one every 15 s (add autoMinerFailsafePlayerNearby=false, or
+#                               commissionMacroFailsafePlayerNearby=false, to XCLIPSEN_SIM_MINER_CONFIG)
 #   XCLIPSEN_SIM_LABEL          name of the run; output in build/sim-autotest/<label>/ (default: sim-<unix time>)
 #   XCLIPSEN_SIM_LATENCY        input latency in ticks; AutoTest adds a jitter of 0-1 (default 3: the Hypixel round trip)
 #   XCLIPSEN_SIM_VARIATION      macro route/target variation 0..1 (default: the macro default)
@@ -179,7 +182,7 @@ if [[ "$scenario" == mining ]]; then
 	[[ -n "${XCLIPSEN_SIM_MINER_CONFIG:-}" ]] && gradle_args+=("-PautotestMinerConfig=$XCLIPSEN_SIM_MINER_CONFIG")
 	case "${XCLIPSEN_SIM_COMMISSIONS:-0}" in
 		1) gradle_args+=("-PautotestCommissions=true") ;;
-		glacite) gradle_args+=("-PautotestCommissions=glacite") ;;
+		glacite|peridot) gradle_args+=("-PautotestCommissions=$XCLIPSEN_SIM_COMMISSIONS") ;;
 	esac
 	[[ -n "${XCLIPSEN_SIM_WALK:-}" ]] && gradle_args+=("-PautotestWalk=$XCLIPSEN_SIM_WALK")
 	[[ -n "${XCLIPSEN_SIM_DUMMY:-}" ]] && gradle_args+=("-PautotestDummy=$XCLIPSEN_SIM_DUMMY")

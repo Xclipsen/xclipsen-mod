@@ -1,6 +1,7 @@
 package de.xclipsen.ircbridge.autominer.walk
 
 import de.xclipsen.ircbridge.automation.WarpCells
+import de.xclipsen.ircbridge.hideonleaf.HideonleafAutostep
 import de.xclipsen.ircbridge.hideonleaf.HideonleafWalkModel
 import net.minecraft.core.BlockPos
 import kotlin.math.abs
@@ -15,7 +16,9 @@ import kotlin.math.sqrt
  *   next waypoint when the straight body line there is not clear ground ([WalkCells.lineClear]), and never past the
  *   start of a jump or drop or the end;
  * - where the camera looks: the ground [LOOK_AHEAD] blocks along the path;
- * - [Steer.jump] in front of a jump's step, [Steer.sprint] on long straight stretches of normal ground, [Steer.brake]
+ * - [Steer.jump] in front of a rise the step height in force does not walk up ([jumpsRise]: a planned jump, or a step
+ *   the Autostep talisman planned while a sneak or its removal has taken it away), [Steer.sprint] on long straight
+ *   stretches of normal ground, [Steer.brake]
  *   when the coast of a released run ([coastFactor]: speed · [HideonleafWalkModel.COAST_FACTOR] on normal ground, about
  *   four times that on ice) already reaches the end while the feet move towards it, and on slippery ground above
  *   [SLIPPERY_MAX_SPEED] (Glacite is packed ice: a run there builds up speed and coasts for blocks);
@@ -51,9 +54,13 @@ internal class WalkFollower(private val cells: WarpCells, val path: WalkPath) {
 
 	/**
 	 * One tick: feet at ([x], [y], [z]) moving at ([vx], [vz]) blocks per tick on ground of [friction] (the block under
-	 * the feet, [NORMAL_FRICTION] for most blocks, 0.98 for ice and packed ice).
+	 * the feet, [NORMAL_FRICTION] for most blocks, 0.98 for ice and packed ice), with the step height in force
+	 * ([stepHeight], the live attribute) and the sneak the server has ([sneak]: the Autostep talisman is off while it).
 	 */
-	fun update(x: Double, y: Double, z: Double, vx: Double, vz: Double, onGround: Boolean, friction: Double = NORMAL_FRICTION): Steer {
+	fun update(
+		x: Double, y: Double, z: Double, vx: Double, vz: Double, onGround: Boolean, friction: Double = NORMAL_FRICTION,
+		stepHeight: Double = WalkPhysics.VANILLA_STEP_HEIGHT, sneak: Boolean = false,
+	): Steer {
 		val speed = sqrt(vx * vx + vz * vz)
 		val slippery = friction > NORMAL_FRICTION + 0.01
 		val result = steer
@@ -93,9 +100,8 @@ internal class WalkFollower(private val cells: WarpCells, val path: WalkPath) {
 		if (kind != WalkCells.WALK) {
 			// A jump or drop heads straight for its landing cell.
 			fillTarget(result, bx, bz)
-			val rise = path.pointFeet(segment) - y
-			val horizontal = sqrt((bx - x) * (bx - x) + (bz - z) * (bz - z))
-			result.jump = kind == WalkCells.JUMP && onGround && rise > WalkCells.STEP_HEIGHT - 0.1 && horizontal < JUMP_DISTANCE
+			result.jump = kind == WalkCells.JUMP && onGround && jumpsRise(path.pointFeet(segment) - y, stepHeight, sneak) &&
+				horizontal(x, z, bx, bz) < JUMP_DISTANCE
 		} else {
 			val ahead = lookahead(speed)
 			val stop = stopIndex(segment)
@@ -106,6 +112,9 @@ internal class WalkFollower(private val cells: WarpCells, val path: WalkPath) {
 				fillTarget(result, bx, bz)
 			}
 			result.sprint = !slippery && straightAhead(segment, result.progress) > SPRINT_STRAIGHT && speed > SPRINT_MIN_SPEED
+			// A step planned with a higher step height than the one in force now (the talisman off while sneaking): jump it.
+			result.jump = onGround && jumpsRise(path.pointFeet(segment) - y, stepHeight, sneak, planned = false) &&
+				horizontal(x, z, bx, bz) < JUMP_DISTANCE
 		}
 		// Coasting in: a released run still slides speed · coast factor blocks; brake only while the feet move towards the
 		// end (past it or drifting off, the keys steer back).
@@ -121,6 +130,8 @@ internal class WalkFollower(private val cells: WarpCells, val path: WalkPath) {
 		look(result, result.progress + LOOK_AHEAD)
 		return result
 	}
+
+	private fun horizontal(x: Double, z: Double, bx: Double, bz: Double): Double = sqrt((bx - x) * (bx - x) + (bz - z) * (bz - z))
 
 	/** Every segment from [index] to the end is a walk (the end can be coasted into). */
 	private fun isLastWalk(index: Int): Boolean {
@@ -274,6 +285,19 @@ internal class WalkFollower(private val cells: WarpCells, val path: WalkPath) {
 
 		/** The jump key goes down this close (horizontal, to the higher cell's centre) to the step. */
 		const val JUMP_DISTANCE = 1.3
+
+		/** A planned jump takes the key from this rise on (vanilla's step less a margin for the feet's float error). */
+		private const val PLANNED_JUMP_RISE = WalkPhysics.VANILLA_STEP_HEIGHT - 0.1
+
+		/** A planned walk jumps only a rise above vanilla's step (one the Autostep talisman was to walk up). */
+		private const val WALKED_JUMP_RISE = WalkPhysics.VANILLA_STEP_HEIGHT + 0.01
+
+		/**
+		 * A rise of [rise] blocks ahead needs the jump key: a [planned] jump or a planned walk up a higher step that the
+		 * step height in force does not walk up ([HideonleafAutostep.stepsUpNow]: the Autostep talisman, unsneaked).
+		 */
+		fun jumpsRise(rise: Double, stepHeight: Double, sneak: Boolean, planned: Boolean = true): Boolean =
+			rise > (if (planned) PLANNED_JUMP_RISE else WALKED_JUMP_RISE) && !HideonleafAutostep.stepsUpNow(stepHeight, rise, sneak)
 
 		/** Sprinting only with more straight path than this ahead, and once moving. */
 		const val SPRINT_STRAIGHT = 4.0

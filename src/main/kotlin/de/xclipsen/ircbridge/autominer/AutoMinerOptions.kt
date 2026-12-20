@@ -3,20 +3,21 @@ package de.xclipsen.ircbridge.autominer
 import de.xclipsen.ircbridge.BridgeConfig
 import de.xclipsen.ircbridge.SoundCatalog
 import de.xclipsen.ircbridge.automation.safety.BotChat
-import de.xclipsen.ircbridge.automation.safety.BotFailsafe
 import de.xclipsen.ircbridge.automation.safety.BotFailsafeAlert
 import java.util.Locale
 
 /**
  * Runtime options of the Auto Miner. The Auto Miner module's settings (BridgeConfig) are copied in here whenever the
  * config is loaded or saved ([apply]); the bot only reads these values. The pure conversions and normalisations below
- * are shared with `BridgeConfigManager.normalized()` and unit-tested.
+ * are shared with `BridgeConfigManager.normalized()` and the Commission Macro ([CommissionMacroOptions]) and unit-tested.
  */
 object AutoMinerOptions {
-	@Volatile
-	var moduleEnabled = false
+	/** What the shared mining engine reads while the Auto Miner runs: look, picks, Max Runtime, failsafes, HUD. */
+	val engine = MinerSettings("Auto Miner")
 
-	/** The Preset ([PRESETS]): Custom uses the manual settings below, Mineshaft and Commissions override them. */
+	val moduleEnabled: Boolean get() = engine.moduleEnabled
+
+	/** The Preset ([PRESETS]): Custom uses the manual settings below, Mineshaft overrides them. */
 	@Volatile
 	var preset = PRESET_CUSTOM
 
@@ -32,26 +33,8 @@ object AutoMinerOptions {
 	@Volatile
 	var blockIds: Set<String> = emptySet()
 
-	/** 0..1, how far a pick may stray from the best block. */
-	@Volatile
-	var variation = DEFAULT_VARIATION_PERCENT / 100.0
-
-	/** Factor on the camera turn speed, 0.5..1.5. */
-	@Volatile
-	var lookSpeed = 1.0
-
-	@Volatile
-	var idleTimeoutSeconds = DEFAULT_IDLE_TIMEOUT_SECONDS
-
 	@Volatile
 	var useAbility = true
-
-	/** Commissions preset, Glacite Tunnels only: walk to the next spot of the commission's ore ([de.xclipsen.ircbridge.autominer.walk.CommissionWalker]). */
-	@Volatile
-	var walkToOre = true
-	/** Claim finished commissions with the Royal Pigeon from the hotbar ([AutoMinerClaimTrip]). */
-	@Volatile
-	var pigeonClaim = true
 
 	/** Mode during the Mithril Gourmand: FASTEST by default (Tasty Mithril drops per Mithril block). */
 	@Volatile
@@ -72,39 +55,15 @@ object AutoMinerOptions {
 	@Volatile
 	internal var portalSound = BotFailsafeAlert.Sound(DEFAULT_PORTAL_SOUND_ID, DEFAULT_PORTAL_SOUND_VOLUME, 1.0f)
 
-	@Volatile
-	var maxRuntimeMinutes = 0
-
-	@Volatile
-	var forcedRotation = true
-	/** Blocks around the player that another player must not enter; 0 = off. */
-	@Volatile
-	var playerRadius = BotFailsafe.DEFAULT_NEARBY_PLAYER_RADIUS
-	@Volatile
-	var staffChat = true
-	@Volatile
-	var nameMention = true
-	@Volatile
-	var chatWords: List<String> = emptyList()
-	@Volatile
-	var lowHealth = true
-
-	@Volatile
-	var failsafeAlert = true
-	@Volatile
-	internal var failsafeSound = BotFailsafeAlert.Sound(DEFAULT_FAILSAFE_SOUND_ID, 1.0f, 1.0f)
-
-	@Volatile
-	var statusHud = true
-
 	const val MODE_BEST = "best"
 	const val MODE_FASTEST = "fastest"
 	val MODES = listOf(MODE_BEST, MODE_FASTEST)
 
 	const val PRESET_CUSTOM = "custom"
 	const val PRESET_MINESHAFT = "mineshaft"
-	const val PRESET_COMMISSIONS = "commissions"
-	val PRESETS = listOf(PRESET_CUSTOM, PRESET_MINESHAFT, PRESET_COMMISSIONS)
+	/** The old Commissions preset, now the Commission Macro module: a stored one falls back to Custom ([normalizePreset]). */
+	const val LEGACY_PRESET_COMMISSIONS = "commissions"
+	val PRESETS = listOf(PRESET_CUSTOM, PRESET_MINESHAFT)
 
 	const val DEFAULT_VARIATION_PERCENT = 30
 	const val MAX_VARIATION_PERCENT = 100
@@ -125,37 +84,38 @@ object AutoMinerOptions {
 	private val BLOCK_ID = Regex("[a-z0-9_.-]+(:[a-z0-9_./-]+)?")
 
 	fun apply(config: BridgeConfig) {
-		moduleEnabled = config.autoMinerModuleEnabled
+		engine.apply(
+			MinerSettings.Stored(
+				moduleEnabled = config.autoMinerModuleEnabled,
+				variationPercent = config.autoMinerVariationPercent,
+				lookSpeedPercent = config.autoMinerLookSpeedPercent,
+				idleTimeoutSeconds = config.autoMinerIdleTimeoutSeconds,
+				maxRuntimeMinutes = config.autoMinerMaxRuntimeMinutes,
+				forcedRotation = config.autoMinerFailsafeRotation,
+				playerNearby = config.autoMinerFailsafePlayerNearby,
+				playerRadius = config.autoMinerFailsafePlayerRadius,
+				staffChat = config.autoMinerFailsafeStaffChat,
+				nameMention = config.autoMinerFailsafeNameMention,
+				chatWords = config.autoMinerFailsafeChatWords,
+				lowHealth = config.autoMinerFailsafeLowHealth,
+				failsafeAlert = config.autoMinerFailsafeAlertEnabled,
+				failsafeSoundId = config.autoMinerFailsafeAlertSoundId,
+				failsafeSoundVolume = config.autoMinerFailsafeAlertSoundVolume,
+				failsafeSoundPitch = config.autoMinerFailsafeAlertSoundPitch,
+				statusHud = config.autoMinerStatusHudEnabled,
+			),
+		)
 		preset = normalizePreset(config.autoMinerPreset)
 		fastest = normalizeMode(config.autoMinerMode) == MODE_FASTEST
 		families = AutoMinerTargets.families(AutoMinerTargets.normalize(config.autoMinerTargets))
 		blockIds = parseBlockIds(config.autoMinerBlockIds).toSet()
-		variation = config.autoMinerVariationPercent.coerceIn(0, MAX_VARIATION_PERCENT) / 100.0
-		lookSpeed = config.autoMinerLookSpeedPercent.coerceIn(MIN_LOOK_SPEED_PERCENT, MAX_LOOK_SPEED_PERCENT) / 100.0
-		idleTimeoutSeconds = config.autoMinerIdleTimeoutSeconds.coerceIn(MIN_IDLE_TIMEOUT_SECONDS, MAX_IDLE_TIMEOUT_SECONDS)
 		useAbility = config.autoMinerUseAbility
-		walkToOre = config.autoMinerWalkToOre
-		pigeonClaim = config.autoMinerPigeonClaim
 		gourmandFastest = normalizeMode(config.autoMinerGourmandMode) == MODE_FASTEST
 		gourmandAlert = config.autoMinerGourmandAlertEnabled
 		gourmandSound = sound(config.autoMinerGourmandAlertSoundId, config.autoMinerGourmandAlertSoundVolume, config.autoMinerGourmandAlertSoundPitch)
 		mineshaftHunting = config.autoMinerMineshaftHunting
 		wishedShaft = normalizeWishedShaft(config.autoMinerWishedShaft).ifEmpty { null }
 		portalSound = sound(config.autoMinerPortalAlertSoundId, config.autoMinerPortalAlertSoundVolume, config.autoMinerPortalAlertSoundPitch)
-		maxRuntimeMinutes = config.autoMinerMaxRuntimeMinutes.coerceIn(0, MAX_RUNTIME_LIMIT_MINUTES)
-		forcedRotation = config.autoMinerFailsafeRotation
-		playerRadius = if (config.autoMinerFailsafePlayerNearby) {
-			config.autoMinerFailsafePlayerRadius.coerceIn(MIN_PLAYER_RADIUS, MAX_PLAYER_RADIUS).toDouble()
-		} else {
-			0.0
-		}
-		staffChat = config.autoMinerFailsafeStaffChat
-		nameMention = config.autoMinerFailsafeNameMention
-		chatWords = parseChatWords(config.autoMinerFailsafeChatWords)
-		lowHealth = config.autoMinerFailsafeLowHealth
-		failsafeAlert = config.autoMinerFailsafeAlertEnabled
-		failsafeSound = sound(config.autoMinerFailsafeAlertSoundId, config.autoMinerFailsafeAlertSoundVolume, config.autoMinerFailsafeAlertSoundPitch)
-		statusHud = config.autoMinerStatusHudEnabled
 	}
 
 	/** Brings the Auto Miner's stored settings into range (config load and the ClickGUI's save). */
@@ -176,15 +136,14 @@ object AutoMinerOptions {
 			.coerceIn(MIN_PLAYER_RADIUS, MAX_PLAYER_RADIUS)
 		value.autoMinerFailsafeChatWords = normalizeChatWords(value.autoMinerFailsafeChatWords)
 		value.autoMinerGourmandAlertSoundId = SoundCatalog.normalizeSoundId(value.autoMinerGourmandAlertSoundId)
-		value.autoMinerGourmandAlertSoundVolume = value.autoMinerGourmandAlertSoundVolume.takeIf(Float::isFinite)?.coerceIn(0.0f, 2.0f) ?: 1.0f
-		value.autoMinerGourmandAlertSoundPitch = value.autoMinerGourmandAlertSoundPitch.takeIf(Float::isFinite)?.coerceIn(0.1f, 2.0f) ?: 1.0f
+		value.autoMinerGourmandAlertSoundVolume = soundVolume(value.autoMinerGourmandAlertSoundVolume)
+		value.autoMinerGourmandAlertSoundPitch = soundPitch(value.autoMinerGourmandAlertSoundPitch)
 		value.autoMinerPortalAlertSoundId = SoundCatalog.normalizeSoundId(value.autoMinerPortalAlertSoundId)
-		value.autoMinerPortalAlertSoundVolume = value.autoMinerPortalAlertSoundVolume.takeIf(Float::isFinite)?.coerceIn(0.0f, 2.0f)
-			?: DEFAULT_PORTAL_SOUND_VOLUME
-		value.autoMinerPortalAlertSoundPitch = value.autoMinerPortalAlertSoundPitch.takeIf(Float::isFinite)?.coerceIn(0.1f, 2.0f) ?: 1.0f
+		value.autoMinerPortalAlertSoundVolume = soundVolume(value.autoMinerPortalAlertSoundVolume, DEFAULT_PORTAL_SOUND_VOLUME)
+		value.autoMinerPortalAlertSoundPitch = soundPitch(value.autoMinerPortalAlertSoundPitch)
 		value.autoMinerFailsafeAlertSoundId = SoundCatalog.normalizeSoundId(value.autoMinerFailsafeAlertSoundId)
-		value.autoMinerFailsafeAlertSoundVolume = value.autoMinerFailsafeAlertSoundVolume.takeIf(Float::isFinite)?.coerceIn(0.0f, 2.0f) ?: 1.0f
-		value.autoMinerFailsafeAlertSoundPitch = value.autoMinerFailsafeAlertSoundPitch.takeIf(Float::isFinite)?.coerceIn(0.1f, 2.0f) ?: 1.0f
+		value.autoMinerFailsafeAlertSoundVolume = soundVolume(value.autoMinerFailsafeAlertSoundVolume)
+		value.autoMinerFailsafeAlertSoundPitch = soundPitch(value.autoMinerFailsafeAlertSoundPitch)
 	}
 
 	/** "best" or "fastest" (any case); anything else is "best". */
@@ -192,14 +151,13 @@ object AutoMinerOptions {
 
 	fun modeLabel(mode: String): String = if (mode == MODE_FASTEST) "Fastest" else "Best"
 
-	/** One of [PRESETS] (any case); anything else is Custom, so existing configs keep their manual settings. */
+	/**
+	 * One of [PRESETS] (any case); anything else is Custom, so existing configs keep their manual settings. The old
+	 * Commissions preset ([LEGACY_PRESET_COMMISSIONS]) is Custom too: that work is the Commission Macro's now.
+	 */
 	fun normalizePreset(value: String?): String = value?.trim()?.lowercase(Locale.ROOT)?.takeIf { it in PRESETS } ?: PRESET_CUSTOM
 
-	fun presetLabel(preset: String): String = when (preset) {
-		PRESET_MINESHAFT -> "Mineshaft"
-		PRESET_COMMISSIONS -> "Commissions"
-		else -> "Custom"
-	}
+	fun presetLabel(preset: String): String = if (preset == PRESET_MINESHAFT) "Mineshaft" else "Custom"
 
 	/** The settings [AutoMinerPlan] resolves a plan from. */
 	internal fun planSettings(): AutoMinerPlan.Settings = AutoMinerPlan.Settings(
@@ -242,9 +200,12 @@ object AutoMinerOptions {
 
 	fun normalizeChatWords(text: String?): String = parseChatWords(text).joinToString(", ")
 
-	private fun sound(id: String, volume: Float, pitch: Float): BotFailsafeAlert.Sound =
-		BotFailsafeAlert.Sound(id, volume.takeIf(Float::isFinite)?.coerceIn(0.0f, 2.0f) ?: 1.0f, pitch.takeIf(Float::isFinite)?.coerceIn(0.1f, 2.0f) ?: 1.0f)
+	internal fun sound(id: String, volume: Float, pitch: Float): BotFailsafeAlert.Sound =
+		BotFailsafeAlert.Sound(id, soundVolume(volume), soundPitch(pitch))
 
-	/** The configured failsafe sound for the bot's [BotFailsafeAlert], or null while Failsafe Alert is off. */
-	internal fun failsafeAlertSound(): BotFailsafeAlert.Sound? = if (failsafeAlert) failsafeSound else null
+	/** A stored sound volume in `0.0..2.0`; not a number: [fallback]. */
+	fun soundVolume(value: Float, fallback: Float = 1.0f): Float = value.takeIf(Float::isFinite)?.coerceIn(0.0f, 2.0f) ?: fallback
+
+	/** A stored sound pitch in `0.1..2.0`; not a number: 1. */
+	fun soundPitch(value: Float): Float = value.takeIf(Float::isFinite)?.coerceIn(0.1f, 2.0f) ?: 1.0f
 }

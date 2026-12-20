@@ -54,6 +54,7 @@ class XclipsenTestmod : ModInitializer {
 			MiningSimulation.tick(server)
 			SimPickobulus.tick(server)
 			SimPickaxeAbility.tick(server)
+			SimPlayers.tickAttributes(server)
 		}
 		ServerEntityEvents.ENTITY_LOAD.register { entity, _ -> HideonleafSimulation.onEntityLoad(entity) }
 		ServerPlayConnectionEvents.JOIN.register { handler, _, _ ->

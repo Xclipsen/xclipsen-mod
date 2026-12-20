@@ -76,8 +76,9 @@ world changes itself (they depend on its hops and the trip to Galatea) and recor
 The Auto Miner (`autominer/AutoMinerBot`) passes: its tool slot watched, the held slot, death, island, server and
 world change, forced rotation (setting, 25°), low health (setting, 35 %), another player within its radius with
 `nearbyPlayerMs = 0` (la: stop at once), staff chat, name mention, its chat words, and the full-inventory line as a
-warning. It expects no damage (the damage guard stays off; mobs hit miners). Its only moves of its own are Walk to Ore
-(Commissions preset, Glacite Tunnels only): `CommissionWalker` presses the vanilla movement keys through `WalkKeys`
+warning. It expects no damage (the damage guard stays off; mobs hit miners). The Commission Macro runs the same engine
+with its own failsafe settings and `BotFailsafe` (one per module label). Its only moves of its own are its walks and warps
+(Glacite Tunnels only; the stationary Auto Miner never moves the body beyond its small steps): `CommissionWalker` presses the vanilla movement keys through `WalkKeys`
 (no packets), yields at once to the player's own movement keys (`WalkKeys.playerPressing`, their real key state) or
 their camera turns while it waits (free mouse), and walks on 2 s after the last one; it never walks during a claim
 trip; three walks given up in a row, 15 s without moving while walking or a fall of more than 4.5 blocks stop it as a

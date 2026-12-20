@@ -5,6 +5,7 @@ import de.xclipsen.ircbridge.automation.WarpBlocks
 import de.xclipsen.ircbridge.automation.WarpCells
 import de.xclipsen.ircbridge.hideonleaf.HideonleafRays
 import net.minecraft.core.BlockPos
+import kotlin.math.max
 
 /**
  * Where a player can stand and how they get from one standing cell to the next on foot (pure, any thread): the rules of
@@ -15,12 +16,16 @@ import net.minecraft.core.BlockPos
  * A standing cell is the feet cell: feet and head passable, a block below that holds the player ([holds]: collision top
  * 0.5..1, so slabs count, or a low block such as three or four snow layers, top 0.2..0.5), nothing harmful (lava, fire, magma, powder snow, cobwebs, cactus, ...) and no water in the body. Unknown
  * (unloaded) cells never count. Moves go to the eight neighbour columns:
- * - [WALK]: the same cell height, feet at most [STEP_HEIGHT] apart (vanilla steps up slabs by itself);
- * - [JUMP]: one block up, orthogonal only, with room above the head before the jump;
- * - [DROP]: walking off an edge into the same column 1..[MAX_DROP] blocks lower, orthogonal only, the column free from
- *   the head height down;
- * - diagonal steps only on level ground with both cells they cut past standable at the same height, so the body never
- *   clips a corner or drifts over a hole there.
+ * - [WALK]: feet at most the step height apart ([WalkPhysics.stepHeight]: vanilla steps up slabs by itself, the Autostep
+ *   talisman a full block, with room above the head before the step);
+ * - [JUMP]: a higher rise up to [WalkPhysics.jumpReach] (one block with vanilla gravity, none with the Gravity
+ *   Talisman's), orthogonal only, with room above the head before the jump;
+ * - [DROP]: walking off an edge onto the first floor below in the next column, at most [WalkPhysics.maxDrop] - 1 blocks
+ *   lower (2 with vanilla's safe fall distance), orthogonal only, the column free from the head height down;
+ * - diagonal steps only on level ground (within vanilla's step) with both cells they cut past standable at the same
+ *   height, so the body never clips a corner or drifts over a hole there.
+ *
+ * The player's attributes come in as [WalkPhysics] (read live by the walker); tests and the body moves use vanilla's.
  */
 internal object WalkCells {
 	const val NONE = 0
@@ -28,19 +33,13 @@ internal object WalkCells {
 	const val JUMP = 2
 	const val DROP = 3
 
-	/** Highest drop the search walks off (fall damage starts above 3 blocks). */
-	const val MAX_DROP = 3
-
 	/** A low floor ([holds]) is a solid block whose top lies below this; [WarpBlocks] gives it no flag of its own. */
 	private const val LOW_FLOOR_TOP = 0.5
 	private const val LOW_FLOOR_EXCLUDED =
 		WarpBlocks.PASSABLE or WarpBlocks.UNKNOWN or WarpBlocks.HARMFUL or WarpBlocks.WATER or WarpBlocks.TALL
 
-	/** Vanilla step height: a rise up to this is walked. */
-	const val STEP_HEIGHT = 0.6
-
-	/** A jump reaches this high (1.25 blocks); more needs a pillar or a ladder. */
-	const val JUMP_HEIGHT = 1.2
+	/** Vanilla step height: feet heights within this count as level for diagonals and straight body lines ([lineClear]). */
+	const val STEP_HEIGHT = WalkPhysics.VANILLA_STEP_HEIGHT
 
 	/** Eye height of a standing player. */
 	const val EYE_HEIGHT = 1.62
@@ -91,10 +90,11 @@ internal object WalkCells {
 	fun feetY(cells: WarpCells, cell: Long): Double = feetY(cells, BlockPos.getX(cell), BlockPos.getY(cell), BlockPos.getZ(cell))
 
 	/**
-	 * The move from standing cell (x, y, z) towards direction [direction] (index into [DIRECTIONS_X]): the target cell
-	 * packed with [BlockPos.asLong] into [out] and its kind returned ([NONE] when there is no move that way).
+	 * The move from standing cell (x, y, z) towards direction [direction] (index into [DIRECTIONS_X]) for a player with
+	 * [physics]: the target cell packed with [BlockPos.asLong] into [out] and its kind returned ([NONE] when there is no
+	 * move that way).
 	 */
-	fun move(cells: WarpCells, x: Int, y: Int, z: Int, direction: Int, out: LongArray): Int {
+	fun move(cells: WarpCells, x: Int, y: Int, z: Int, direction: Int, out: LongArray, physics: WalkPhysics = WalkPhysics.VANILLA): Int {
 		val dx = DIRECTIONS_X[direction]
 		val dz = DIRECTIONS_Z[direction]
 		val tx = x + dx
@@ -108,20 +108,20 @@ internal object WalkCells {
 		}
 		if (standable(cells, tx, y, tz)) {
 			val rise = feetY(cells, tx, y, tz) - feet
-			if (rise > STEP_HEIGHT && (rise > JUMP_HEIGHT || !passable(cells.flags(x, y + 2, z)))) return NONE
+			if (rise > STEP_HEIGHT && (rise > max(physics.stepHeight, physics.jumpReach) || !passable(cells.flags(x, y + 2, z)))) return NONE
 			out[0] = BlockPos.asLong(tx, y, tz)
-			return if (rise > STEP_HEIGHT) JUMP else WALK
+			return if (rise > physics.stepHeight) JUMP else WALK
 		}
-		// One up: jump onto the block in front, with room above the head here.
+		// One up: jump (or, with the Autostep talisman, step) onto the block in front, with room above the head here.
 		if (standable(cells, tx, y + 1, tz)) {
 			val rise = feetY(cells, tx, y + 1, tz) - feet
-			if (rise > JUMP_HEIGHT || !passable(cells.flags(x, y + 2, z))) return NONE
+			if (rise > max(physics.stepHeight, physics.jumpReach) || !passable(cells.flags(x, y + 2, z))) return NONE
 			out[0] = BlockPos.asLong(tx, y + 1, tz)
-			return if (rise > STEP_HEIGHT) JUMP else WALK
+			return if (rise > physics.stepHeight) JUMP else WALK
 		}
 		// Down: the column in front is free at feet and head height and the fall stops on the first support below.
 		if (!passable(cells.flags(tx, y, tz)) || !passable(cells.flags(tx, y + 1, tz))) return NONE
-		for (drop in 1..MAX_DROP) {
+		for (drop in 1..physics.maxDrop) {
 			val ty = y - drop
 			val flags = cells.flags(tx, ty, tz)
 			if (passable(flags)) continue

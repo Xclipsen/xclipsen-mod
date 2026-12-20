@@ -71,7 +71,7 @@ class AutoMinerOptionsTest {
 			autoMinerWishedShaft = ""
 		}
 		AutoMinerOptions.apply(config)
-		assertEquals(0.0, AutoMinerOptions.playerRadius)
+		assertEquals(0.0, AutoMinerOptions.engine.playerRadius)
 		assertEquals(setOf("mithril", HypixelOres.GEMSTONE_PREFIX + "red"), AutoMinerOptions.families)
 		assertEquals(null, AutoMinerOptions.wishedShaft)
 		AutoMinerOptions.apply(BridgeConfig())

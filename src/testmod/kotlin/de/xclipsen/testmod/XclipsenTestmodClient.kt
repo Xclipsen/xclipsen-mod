@@ -71,11 +71,12 @@ class XclipsenTestmodClient : ClientModInitializer {
 			LocationTracker.currentIsland == island &&
 			LocationTracker.currentServerName == want.serverName &&
 			LocationTracker.currentArea == want.area &&
-			LocationTracker.currentZone == want.zone
+			LocationTracker.currentZone == want.zone &&
+			LocationTracker.currentCold == want.cold
 		) {
 			return
 		}
-		LocationTracker.applyDevOverride(island, want.serverName, want.area, want.zone)
+		LocationTracker.applyDevOverride(island, want.serverName, want.area, want.zone, want.cold)
 		LOGGER.info("[HideonleafSim] Client location override -> {} on {} (area '{}', zone '{}')", island, want.serverName, want.area, want.zone)
 	}
 

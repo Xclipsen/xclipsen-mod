@@ -8,8 +8,11 @@ package de.xclipsen.testmod
 object LocationBridge {
 	enum class Island { GALATEA, HUB, DWARVEN_MINES, MINESHAFT }
 
-	/** What the client is told: island, server name, tab-list area ("Area: ...") and sidebar zone ("⏣ ..."). */
-	data class Location(val island: Island, val serverName: String, val area: String = "", val zone: String = "")
+	/**
+	 * What the client is told: island, server name, tab-list area ("Area: ..."), sidebar zone ("⏣ ...") and the sidebar
+	 * Cold ("Cold: -N❄", 0 = no line).
+	 */
+	data class Location(val island: Island, val serverName: String, val area: String = "", val zone: String = "", val cold: Int = 0)
 
 	@Volatile
 	var listener: ((Location?) -> Unit)? = null

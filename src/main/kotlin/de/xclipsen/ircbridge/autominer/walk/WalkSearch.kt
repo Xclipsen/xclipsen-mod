@@ -31,6 +31,8 @@ internal class WalkSearch(
 	private val bannedEdges: LongOpenHashSet? = null,
 	/** Extra cost of standing in a cell beyond [WalkCells.penalty] (the walker's: slippery floors), cached per cell. */
 	private val floorCost: ((x: Int, y: Int, z: Int) -> Double)? = null,
+	/** The player's step, jump and fall attributes the moves are planned with ([WalkCells.move]). */
+	val physics: WalkPhysics = WalkPhysics.VANILLA,
 ) {
 	enum class Status { RUNNING, FOUND, EXHAUSTED }
 
@@ -120,7 +122,7 @@ internal class WalkSearch(
 		val z = BlockPos.getZ(cell)
 		val base = cost[node]
 		for (direction in 0 until 8) {
-			val moveKind = WalkCells.move(cells, x, y, z, direction, scratch)
+			val moveKind = WalkCells.move(cells, x, y, z, direction, scratch, physics)
 			if (moveKind == WalkCells.NONE) continue
 			val target = scratch[0]
 			if (bannedEdges != null && bannedEdges.contains(edgeKey(cell, target))) continue

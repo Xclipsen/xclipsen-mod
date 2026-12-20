@@ -28,8 +28,7 @@ class AutoMinerPlanTest {
 		island: IslandType? = IslandType.DWARVEN_MINES,
 		glacite: Boolean = false,
 		gourmand: Boolean = false,
-		commissionFamily: String? = null,
-	) = AutoMinerPlan.resolve(settings, island, glacite, gourmand, commissionFamily)
+	) = AutoMinerPlan.resolve(settings, island, glacite, gourmand)
 
 	@Test
 	fun `Custom keeps the manual settings`() {
@@ -59,25 +58,25 @@ class AutoMinerPlanTest {
 	}
 
 	@Test
-	fun `Commissions mine only the commission's ore, fastest, with the ability`() {
-		val settings = manual.copy(preset = AutoMinerOptions.PRESET_COMMISSIONS)
-		val plan = resolve(settings, commissionFamily = "titanium")
+	fun `the Commission Macro mines only the commission's ore, fastest`() {
+		val plan = AutoMinerPlan.commission("titanium", IslandType.DWARVEN_MINES, glacite = false, useAbility = true)
 		assertEquals(AutoMinerPlan.Kind.COMMISSIONS, plan.kind)
 		assertEquals(Mode.FASTEST, plan.mode)
 		assertEquals(setOf("titanium"), plan.families)
 		assertTrue(plan.blockIds.isEmpty())
 		assertTrue(plan.useAbility)
 		assertFalse(plan.huntsMineshafts)
-		assertTrue(resolve(settings).families.isEmpty(), "no commission chosen: no targets")
-		assertTrue(resolve(settings, commissionFamily = ruby).families.isEmpty(), "no gemstones outside the tunnels")
-		assertEquals(setOf(ruby), resolve(settings, glacite = true, commissionFamily = ruby).families)
+		assertFalse(AutoMinerPlan.commission("titanium", IslandType.DWARVEN_MINES, glacite = false, useAbility = false).useAbility)
+		assertTrue(AutoMinerPlan.commission(null, IslandType.DWARVEN_MINES, glacite = true, useAbility = true).families.isEmpty(), "no commission chosen: no targets")
+		assertTrue(AutoMinerPlan.commission(ruby, IslandType.DWARVEN_MINES, glacite = false, useAbility = true).families.isEmpty(), "no gemstones outside the tunnels")
+		assertEquals(setOf(ruby), AutoMinerPlan.commission(ruby, IslandType.DWARVEN_MINES, glacite = true, useAbility = true).families)
 	}
 
 	@Test
 	fun `the Mithril Gourmand wins in every preset on the Dwarven Mines`() {
 		for (preset in AutoMinerOptions.PRESETS) for (glacite in listOf(false, true)) for (useAbility in listOf(false, true)) {
 			val settings = manual.copy(preset = preset, useAbility = useAbility, mineshaftHunting = true)
-			val plan = resolve(settings, glacite = glacite, gourmand = true, commissionFamily = "titanium")
+			val plan = resolve(settings, glacite = glacite, gourmand = true)
 			val case = "$preset glacite=$glacite useAbility=$useAbility"
 			assertEquals(AutoMinerPlan.Kind.GOURMAND, plan.kind, case)
 			assertEquals(setOf("mithril"), plan.families, case)
@@ -98,18 +97,18 @@ class AutoMinerPlanTest {
 	@Test
 	fun `presets are normalized and stored`() {
 		assertEquals(AutoMinerOptions.PRESET_MINESHAFT, AutoMinerOptions.normalizePreset(" Mineshaft "))
-		assertEquals(AutoMinerOptions.PRESET_COMMISSIONS, AutoMinerOptions.normalizePreset("COMMISSIONS"))
+		assertEquals(AutoMinerOptions.PRESET_CUSTOM, AutoMinerOptions.normalizePreset("COMMISSIONS"), "the old Commissions preset is the Commission Macro now")
 		assertEquals(AutoMinerOptions.PRESET_CUSTOM, AutoMinerOptions.normalizePreset("stationary"))
 		assertEquals(AutoMinerOptions.PRESET_CUSTOM, AutoMinerOptions.normalizePreset(null))
 		assertEquals(AutoMinerOptions.PRESET_CUSTOM, BridgeConfig().autoMinerPreset)
-		val config = BridgeConfig().apply { autoMinerPreset = "Commissions" }
+		val config = BridgeConfig().apply { autoMinerPreset = "Mineshaft" }
 		AutoMinerOptions.normalize(config)
-		assertEquals(AutoMinerOptions.PRESET_COMMISSIONS, config.autoMinerPreset)
-		assertEquals(AutoMinerOptions.PRESET_COMMISSIONS, config.copy().autoMinerPreset)
-		config.autoMinerPreset = "nonsense"
+		assertEquals(AutoMinerOptions.PRESET_MINESHAFT, config.autoMinerPreset)
+		assertEquals(AutoMinerOptions.PRESET_MINESHAFT, config.copy().autoMinerPreset)
+		config.autoMinerPreset = AutoMinerOptions.LEGACY_PRESET_COMMISSIONS
 		AutoMinerOptions.normalize(config)
 		assertEquals(AutoMinerOptions.PRESET_CUSTOM, config.autoMinerPreset)
-		assertEquals("Commissions", AutoMinerOptions.presetLabel(AutoMinerOptions.PRESET_COMMISSIONS))
+		assertEquals("Mineshaft", AutoMinerOptions.presetLabel(AutoMinerOptions.PRESET_MINESHAFT))
 	}
 
 	@Test
@@ -117,7 +116,7 @@ class AutoMinerPlanTest {
 		try {
 			AutoMinerOptions.apply(BridgeConfig().apply { autoMinerPreset = AutoMinerOptions.PRESET_MINESHAFT; autoMinerMineshaftHunting = false })
 			assertTrue(AutoMinerOptions.huntsMineshafts)
-			AutoMinerOptions.apply(BridgeConfig().apply { autoMinerPreset = AutoMinerOptions.PRESET_COMMISSIONS; autoMinerMineshaftHunting = true })
+			AutoMinerOptions.apply(BridgeConfig().apply { autoMinerPreset = AutoMinerOptions.PRESET_CUSTOM; autoMinerMineshaftHunting = false })
 			assertFalse(AutoMinerOptions.huntsMineshafts)
 			AutoMinerOptions.apply(BridgeConfig().apply { autoMinerPreset = AutoMinerOptions.PRESET_CUSTOM; autoMinerMineshaftHunting = true })
 			assertTrue(AutoMinerOptions.huntsMineshafts)

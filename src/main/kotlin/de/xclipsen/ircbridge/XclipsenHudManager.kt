@@ -2,6 +2,7 @@ package de.xclipsen.ircbridge
 
 import com.mojang.blaze3d.platform.InputConstants
 import de.xclipsen.ircbridge.autominer.AutoMinerHudElement
+import de.xclipsen.ircbridge.autominer.CommissionMacroHudElement
 import de.xclipsen.ircbridge.hideonleaf.HideonleafProfitHudElement
 import de.xclipsen.ircbridge.minigame.ui.MinigameMatchHudElement
 import net.minecraft.client.Minecraft
@@ -28,6 +29,7 @@ object XclipsenHudManager {
 		PickaxeAbilityCooldownHudElement,
 		PickaxeAbilityReadyAlertHudElement,
 		AutoMinerHudElement,
+		CommissionMacroHudElement,
 		PestTimerHudElement,
 		DailiesHudElement,
 		MinigameMatchHudElement,
