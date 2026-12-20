@@ -19,7 +19,7 @@ The file is bundled into the core JAR and read by `ReleaseNotes.kt`; `ReleaseNot
 - New ClickGUI: Purple Sky design with sidebar and search; the menus and HUD editor match it
 - New Release Notes: this block when you join SkyBlock, again with /xclipsen changelog
 - New Macro Launcher: press B to start or stop a macro; each can swap profile and loadout first
-- New Auto Miner: human-like vein mining; Commissions walk to ore, Pigeon claim; Gourmand, shafts
+- New Auto Miner, Commission Macro: vein mining, Gourmand, shafts; autonomous Glacite commissions
 - Change Minigames: new look, a Minigame Hub with an Online tab and an Invites screen
 - Change Hideonleaf Macro: Jump Boost off, left clicks, own key; not stuck in water, pits, shells
 - Fix Honey Trees: right "lather now" advice and reliably learned attract times
