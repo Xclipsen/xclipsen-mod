@@ -897,6 +897,7 @@ object AutoMinerBot {
 	private fun enterWaiting(why: String) {
 		setState(State.WAITING, why)
 		waitingSinceMs = System.currentTimeMillis()
+		regrowthDue = 0
 		// The mouse is free while waiting ([locksMouse]): the camera stays where the player turns it.
 		HumanRotation.clear()
 	}
@@ -1711,8 +1712,12 @@ object AutoMinerBot {
 		if (lastMoveTick == tick || lastPlayerInputTick == tick) waitingSinceMs = now
 		if (driver.tickWaiting(client, now)) return
 		// The vein is due to grow back nearby: waiting for it does not count towards the idle stop (la 2026-12-20).
-		regrowthDue = driver.regrowthDue(now)
-		if (regrowthDue > 0) waitingSinceMs = now
+		val due = driver.regrowthDue(now)
+		if ((due > 0) != (regrowthDue > 0)) {
+			AutoMinerDebug.log { if (due > 0) "REGROWTH $due due: the idle stop holds" else "REGROWTH none due: Idle Timeout ${settings.idleTimeoutSeconds} s runs" }
+		}
+		regrowthDue = due
+		if (due > 0) waitingSinceMs = now
 		val idleMs = now - waitingSinceMs
 		if (idleMs >= settings.idleTimeoutSeconds * 1000L) {
 			val what = if (plan?.kind == AutoMinerPlan.Kind.COMMISSIONS) "commission ore" else "ore"
