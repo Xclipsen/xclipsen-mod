@@ -17,21 +17,9 @@ object AutoMinerOptions {
 
 	val moduleEnabled: Boolean get() = engine.moduleEnabled
 
-	/** The Preset ([PRESETS]): Custom uses the manual settings below, Mineshaft overrides them. */
-	@Volatile
-	var preset = PRESET_CUSTOM
-
-	/** BEST (Next Block Advisor goal: powder or commissions) or FASTEST (blocks per minute). */
+	/** BEST (Next Block Advisor goal: powder or commissions) or FASTEST (blocks per minute), within the vein. */
 	@Volatile
 	var fastest = false
-
-	/** The families of the "Targets" choices ([AutoMinerTargets]). */
-	@Volatile
-	var families: Set<String> = AutoMinerTargets.families(AutoMinerTargets.DEFAULT_KEYS)
-
-	/** "Custom Blocks": block IDs mined wherever they stand. */
-	@Volatile
-	var blockIds: Set<String> = emptySet()
 
 	@Volatile
 	var useAbility = true
@@ -45,6 +33,7 @@ object AutoMinerOptions {
 	@Volatile
 	internal var gourmandSound = BotFailsafeAlert.Sound(DEFAULT_GOURMAND_SOUND_ID, 1.0f, 1.0f)
 
+	/** In the Glacite Tunnels the Auto Miner hunts Mineshafts instead of working its vein ([AutoMinerPlan.resolve]). */
 	@Volatile
 	var mineshaftHunting = false
 
@@ -59,11 +48,10 @@ object AutoMinerOptions {
 	const val MODE_FASTEST = "fastest"
 	val MODES = listOf(MODE_BEST, MODE_FASTEST)
 
-	const val PRESET_CUSTOM = "custom"
-	const val PRESET_MINESHAFT = "mineshaft"
-	/** The old Commissions preset, now the Commission Macro module: a stored one falls back to Custom ([normalizePreset]). */
+	/** The old Preset's Commissions value, now the Commission Macro module (its migration reads it). */
 	const val LEGACY_PRESET_COMMISSIONS = "commissions"
-	val PRESETS = listOf(PRESET_CUSTOM, PRESET_MINESHAFT)
+	/** The old Preset's Mineshaft value, now Mineshaft Hunting (its migration reads it). */
+	const val LEGACY_PRESET_MINESHAFT = "mineshaft"
 
 	const val DEFAULT_VARIATION_PERCENT = 30
 	const val MAX_VARIATION_PERCENT = 100
@@ -75,13 +63,10 @@ object AutoMinerOptions {
 	const val MAX_RUNTIME_LIMIT_MINUTES = 240
 	const val MIN_PLAYER_RADIUS = 4
 	const val MAX_PLAYER_RADIUS = 32
-	const val MAX_BLOCK_IDS = 64
-	private const val MAX_BLOCK_ID_LENGTH = 128
 	const val DEFAULT_GOURMAND_SOUND_ID = "minecraft:block.note_block.bell"
 	const val DEFAULT_PORTAL_SOUND_ID = "minecraft:block.bell.use"
 	const val DEFAULT_PORTAL_SOUND_VOLUME = 2.0f
 	const val DEFAULT_FAILSAFE_SOUND_ID = "minecraft:block.anvil.land"
-	private val BLOCK_ID = Regex("[a-z0-9_.-]+(:[a-z0-9_./-]+)?")
 
 	fun apply(config: BridgeConfig) {
 		engine.apply(
@@ -105,10 +90,7 @@ object AutoMinerOptions {
 				statusHud = config.autoMinerStatusHudEnabled,
 			),
 		)
-		preset = normalizePreset(config.autoMinerPreset)
 		fastest = normalizeMode(config.autoMinerMode) == MODE_FASTEST
-		families = AutoMinerTargets.families(AutoMinerTargets.normalize(config.autoMinerTargets))
-		blockIds = parseBlockIds(config.autoMinerBlockIds).toSet()
 		useAbility = config.autoMinerUseAbility
 		gourmandFastest = normalizeMode(config.autoMinerGourmandMode) == MODE_FASTEST
 		gourmandAlert = config.autoMinerGourmandAlertEnabled
@@ -120,11 +102,8 @@ object AutoMinerOptions {
 
 	/** Brings the Auto Miner's stored settings into range (config load and the ClickGUI's save). */
 	fun normalize(value: BridgeConfig) {
-		value.autoMinerPreset = normalizePreset(value.autoMinerPreset)
 		value.autoMinerMode = normalizeMode(value.autoMinerMode)
 		value.autoMinerGourmandMode = normalizeMode(value.autoMinerGourmandMode)
-		value.autoMinerTargets = AutoMinerTargets.normalize(value.autoMinerTargets)
-		value.autoMinerBlockIds = normalizeBlockIds(value.autoMinerBlockIds)
 		value.autoMinerVariationPercent = value.autoMinerVariationPercent.coerceIn(0, MAX_VARIATION_PERCENT)
 		value.autoMinerLookSpeedPercent = value.autoMinerLookSpeedPercent
 			.coerceIn(MIN_LOOK_SPEED_PERCENT, MAX_LOOK_SPEED_PERCENT)
@@ -151,23 +130,11 @@ object AutoMinerOptions {
 
 	fun modeLabel(mode: String): String = if (mode == MODE_FASTEST) "Fastest" else "Best"
 
-	/**
-	 * One of [PRESETS] (any case); anything else is Custom, so existing configs keep their manual settings. The old
-	 * Commissions preset ([LEGACY_PRESET_COMMISSIONS]) is Custom too: that work is the Commission Macro's now.
-	 */
-	fun normalizePreset(value: String?): String = value?.trim()?.lowercase(Locale.ROOT)?.takeIf { it in PRESETS } ?: PRESET_CUSTOM
-
-	fun presetLabel(preset: String): String = if (preset == PRESET_MINESHAFT) "Mineshaft" else "Custom"
-
 	/** The settings [AutoMinerPlan] resolves a plan from. */
 	internal fun planSettings(): AutoMinerPlan.Settings = AutoMinerPlan.Settings(
-		preset = preset, fastest = fastest, families = families, blockIds = blockIds, useAbility = useAbility,
-		mineshaftHunting = mineshaftHunting, wishedShaft = wishedShaft, gourmandFastest = gourmandFastest,
+		fastest = fastest, useAbility = useAbility, mineshaftHunting = mineshaftHunting, wishedShaft = wishedShaft,
+		gourmandFastest = gourmandFastest,
 	)
-
-	/** Mineshaft hunting is chosen: the Mineshaft preset, or Mineshaft Hunting under Custom. */
-	val huntsMineshafts: Boolean
-		get() = preset == PRESET_MINESHAFT || (preset == PRESET_CUSTOM && mineshaftHunting)
 
 	/** The wished shaft types ("" = none first): the ore types, then the gemstones, as `AutoMinerScoring` knows them. */
 	val SHAFT_CHOICES: List<String> = listOf("") + de.xclipsen.ircbridge.AutoMinerScoring.SHAFT_ORES.sorted() +
@@ -177,23 +144,6 @@ object AutoMinerOptions {
 	fun normalizeWishedShaft(value: String?): String = value?.trim()?.lowercase(Locale.ROOT)?.takeIf { it in SHAFT_CHOICES } ?: ""
 
 	fun shaftLabel(value: String): String = if (value.isEmpty()) "None" else value.replaceFirstChar { it.titlecase(Locale.ROOT) }
-
-	/**
-	 * Block IDs of the "Custom Blocks" text (commas or spaces between them): lower case, a bare path gets `minecraft:`,
-	 * malformed or overlong ones dropped, each once, at most [MAX_BLOCK_IDS].
-	 */
-	fun parseBlockIds(text: String?): List<String> = text.orEmpty()
-		.split(',', ' ', ';', '\n')
-		.asSequence()
-		.map { it.trim().lowercase(Locale.ROOT) }
-		.filter { it.isNotEmpty() && it.length <= MAX_BLOCK_ID_LENGTH && BLOCK_ID.matches(it) }
-		.map { if (':' in it) it else "minecraft:$it" }
-		.distinct()
-		.take(MAX_BLOCK_IDS)
-		.toList()
-
-	/** The stored form of the "Custom Blocks" text: [parseBlockIds] joined with ", ". */
-	fun normalizeBlockIds(text: String?): String = parseBlockIds(text).joinToString(", ")
 
 	/** The "Chat Words" text: comma-separated words or phrases, as [BotChat.normalizeWords] limits them. */
 	fun parseChatWords(text: String?): List<String> = BotChat.normalizeWords(text.orEmpty().split(','))

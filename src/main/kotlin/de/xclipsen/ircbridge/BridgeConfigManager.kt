@@ -42,7 +42,7 @@ class BridgeConfigManager(
 		configDir.resolve("xclipsen-irc-bridge.json"),
 	)
 	private var activeProfileId: UUID? = null
-	/** Migration backups that failed at load ([HIDEONLEAF_MACRO_BACKUP], [COMMISSION_MACRO_BACKUP]): the first save tries them once more before it writes the files. */
+	/** Migration backups that failed at load ([HIDEONLEAF_MACRO_BACKUP], [COMMISSION_MACRO_BACKUP], [AUTO_MINER_VEIN_BACKUP]): the first save tries them once more before it writes the files. */
 	private val pendingMigrationBackups = ArrayList<String>()
 
 	@Synchronized
@@ -75,6 +75,7 @@ class BridgeConfigManager(
 				val migratedHideonleafMacro = migrateHideonleafMacroToggle(settingsJson, merged)
 				val migratedDevBackend = migrateDevBackendDefault(settingsJson, merged)
 				val migratedCommissionMacro = migrateCommissionMacro(settingsJson, merged)
+				val migratedAutoMinerVein = migrateAutoMinerVein(settingsJson, merged)
 				val normalized = normalized(merged)
 				// The macro migrations rewrite both files, so their previous state is kept first. Without that copy the files
 				// stay as they are for now and the migrated value only applies in memory; the first save tries the copy once
@@ -82,10 +83,12 @@ class BridgeConfigManager(
 				val backups = listOfNotNull(
 					HIDEONLEAF_MACRO_BACKUP.takeIf { migratedHideonleafMacro },
 					COMMISSION_MACRO_BACKUP.takeIf { migratedCommissionMacro },
+					AUTO_MINER_VEIN_BACKUP.takeIf { migratedAutoMinerVein },
 				)
 				backups.filterNotTo(pendingMigrationBackups) { backupBeforeMigration(it, profileId) }
 				val backupKept = pendingMigrationBackups.isEmpty()
-				val migrated = migratedLegacyPestEsp || migratedHideonleafMacro || migratedDevBackend || migratedCommissionMacro
+				val migrated = migratedLegacyPestEsp || migratedHideonleafMacro || migratedDevBackend || migratedCommissionMacro ||
+					migratedAutoMinerVein
 				if (backupKept && (resetDraftWaypoints || migrated || Files.notExists(playerPath))) {
 					writePlayerConfig(profileId, normalized)
 					writeSharedConfig(normalized)
@@ -94,6 +97,7 @@ class BridgeConfigManager(
 					if (migratedHideonleafMacro) logger.info("Migrated the Hideonleaf Macro toggle from the Hideonleaf Helper")
 					if (migratedDevBackend) logger.info("Moved the developer mode backend from the old local default to {}", DEFAULT_DEV_BACKEND_BASE_URL)
 					if (migratedCommissionMacro) logger.info("Moved the Auto Miner's Commissions settings to the Commission Macro")
+					if (migratedAutoMinerVein) logger.info("Dropped the Auto Miner's Preset, Targets and Custom Blocks (it works one vein now)")
 				}
 				backupDaily()
 				normalized
@@ -188,6 +192,7 @@ class BridgeConfigManager(
 		migrateHideonleafMacroToggle(source, migratedConfig)
 		migrateDevBackendDefault(source, migratedConfig)
 		migrateCommissionMacro(source, migratedConfig)
+		migrateAutoMinerVein(source, migratedConfig)
 		val normalizedConfig = normalized(migratedConfig)
 		// Commit the shared schema last so an interrupted migration is retried safely.
 		writePlayerConfig(profileId, normalizedConfig)
@@ -332,6 +337,9 @@ class BridgeConfigManager(
 
 	/** Moves the Auto Miner's Commissions settings to the Commission Macro module ([commissionMacroFromLegacy]); true when it did. */
 	private fun migrateCommissionMacro(source: JsonObject, config: BridgeConfig): Boolean = commissionMacroFromLegacy(source, config)
+
+	/** Drops the Auto Miner's Preset, Targets and Custom Blocks ([autoMinerVeinFromLegacy]); true when [source] had them. */
+	private fun migrateAutoMinerVein(source: JsonObject, config: BridgeConfig): Boolean = autoMinerVeinFromLegacy(source, config)
 
 	private fun JsonObject.booleanOrDefault(field: String, fallback: Boolean): Boolean =
 		runCatching { get(field)?.asBoolean }.getOrNull() ?: fallback
@@ -764,6 +772,8 @@ class BridgeConfigManager(
 		/** Backup folder of the files as they were before the Hideonleaf Macro toggle was split from the helper. */
 		internal const val HIDEONLEAF_MACRO_BACKUP = "pre-hideonleaf-macro"
 		internal const val COMMISSION_MACRO_BACKUP = "pre-commission-macro"
+		/** Backup folder of the files as they were before the Auto Miner's Preset, Targets and Custom Blocks went. */
+		internal const val AUTO_MINER_VEIN_BACKUP = "pre-auto-miner-vein"
 		const val WAYPOINT_FORMAT_VERSION = 1
 		const val ETHERWARP_LOOK_MIN_MS = 40
 		const val ETHERWARP_CLICK_DELAY_MAX_TICKS = 5
@@ -834,8 +844,8 @@ internal fun hideonleafMacroEnabledFromLegacy(settings: JsonObject): Boolean? {
  * The Commission Macro module (la 2026-12-20) takes over the Auto Miner's Commissions preset, Royal Pigeon claim and Walk
  * to Ore. For settings saved before it existed (no `commissionMacroModuleEnabled`) but with the Auto Miner: the macro
  * starts from the Auto Miner's look, Max Runtime, failsafe and HUD settings and its Royal Pigeon choice; when the Preset
- * was Commissions it also gets the module switch and the start setup, and the Auto Miner falls back to Custom. Walk to
- * Ore has no successor: the macro always travels. True when [config] changed.
+ * was Commissions it also gets the module switch and the start setup (the Auto Miner's Preset itself is gone,
+ * [autoMinerVeinFromLegacy]). Walk to Ore has no successor: the macro always travels. True when [config] changed.
  */
 internal fun commissionMacroFromLegacy(settings: JsonObject, config: BridgeConfig): Boolean {
 	if (settings.has("commissionMacroModuleEnabled") || !settings.has("autoMinerModuleEnabled")) return false
@@ -862,10 +872,23 @@ internal fun commissionMacroFromLegacy(settings: JsonObject, config: BridgeConfi
 		config.commissionMacroModuleEnabled = config.autoMinerModuleEnabled
 		config.commissionMacroStartProfileId = config.autoMinerStartProfileId
 		config.commissionMacroStartLoadoutSlot = config.autoMinerStartLoadoutSlot
-		config.autoMinerPreset = AutoMinerOptions.PRESET_CUSTOM
 	}
 	return true
 }
+
+/**
+ * The Auto Miner works one vein (la 2026-12-20): its Preset, Targets and Custom Blocks are gone. Settings saved with any
+ * of them keep Mineshaft hunting: the old Mineshaft preset turns Mineshaft Hunting on. True when [settings] had one (the
+ * files are written again without them).
+ */
+internal fun autoMinerVeinFromLegacy(settings: JsonObject, config: BridgeConfig): Boolean {
+	if (LEGACY_AUTO_MINER_FIELDS.none(settings::has)) return false
+	val preset = runCatching { settings.get("autoMinerPreset")?.asString }.getOrNull()?.trim()?.lowercase(Locale.ROOT)
+	if (preset == AutoMinerOptions.LEGACY_PRESET_MINESHAFT) config.autoMinerMineshaftHunting = true
+	return true
+}
+
+private val LEGACY_AUTO_MINER_FIELDS = listOf("autoMinerPreset", "autoMinerTargets", "autoMinerBlockIds")
 
 fun isValidIrcAuthToken(value: String): Boolean =
 	value.isNotBlank() && value.length <= 512 && value.none { it.isISOControl() }

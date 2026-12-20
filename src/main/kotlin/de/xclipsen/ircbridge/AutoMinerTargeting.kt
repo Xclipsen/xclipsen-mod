@@ -4,11 +4,8 @@ import de.xclipsen.ircbridge.automation.HumanRotation
 import de.xclipsen.ircbridge.automation.NearBestChoice
 import net.minecraft.client.Minecraft
 import net.minecraft.core.BlockPos
-import net.minecraft.core.registries.BuiltInRegistries
-import net.minecraft.resources.Identifier
 import net.minecraft.world.item.ItemStack
 import net.minecraft.world.level.ClipContext
-import net.minecraft.world.level.block.Block
 import net.minecraft.world.level.block.Blocks
 import net.minecraft.world.level.block.state.BlockState
 import net.minecraft.world.phys.AABB
@@ -55,8 +52,6 @@ object AutoMinerTargeting {
 		 * Gourmand's Titanium.
 		 */
 		val fallbackFamilies: Set<String> = emptySet(),
-		/** Block IDs ("minecraft:polished_diorite") that are targets anywhere, whether they are an ore there or not. */
-		val blockIds: Set<String> = emptySet(),
 		/** MINESHAFT: the wished shaft type ([AutoMinerScoring.wishedShaftFamily]: "titanium", "tungsten", "umber", a gemstone). */
 		val wishedShaft: String? = null,
 		/** MINESHAFT: how much more the wished type's blocks are worth, as a share (0.5 = +50 %). */
@@ -99,7 +94,7 @@ object AutoMinerTargeting {
 		val pos: BlockPos,
 		/** The block when it was picked; any change there means it was mined or replaced. */
 		val state: BlockState,
-		/** The family scored: an ore family, "block:<id>" for another block ID, or [AutoMinerScoring.HARD_STONE]. */
+		/** The ore family scored. */
 		val family: String,
 		/** A random visible point on an open face of the block, to look at from the eye. */
 		val aim: Vec3,
@@ -133,8 +128,6 @@ object AutoMinerTargeting {
 	)
 
 	private val snapshot = MiningSnapshot()
-	private var resolvedIds: Set<String> = emptySet()
-	private var resolvedBlocks: Set<Block> = emptySet()
 	private var pickobulusValues = DoubleArray(0)
 	private var pickobulusSums = DoubleArray(0)
 	private var lastStatus = "idle"
@@ -282,6 +275,13 @@ object AutoMinerTargeting {
 		return scene.targetFamiliesInReach()
 	}
 
+	/** [familiesInReach] with the number of target blocks of each family. */
+	fun familyCountsInReach(client: Minecraft, families: Set<String>, tool: ItemStack? = null): Map<String, Int> {
+		if (families.isEmpty()) return emptyMap()
+		val scene = scene(client, TargetRequest(families = families, tool = tool)) ?: return emptyMap()
+		return scene.targetFamilyCountsInReach()
+	}
+
 	/** A fresh aim point on [pos] from the player's eye now ([BlockSight.aimPoint]), or null when no ray reaches it. */
 	fun aimPoint(client: Minecraft, pos: BlockPos): Vec3? = sight(client)?.aimPoint(pos, DEFAULT_RANDOM)
 
@@ -375,12 +375,11 @@ object AutoMinerTargeting {
 		val tool = request.tool ?: player.mainHandItem
 		if (!HypixelOres.isMiningTool(tool)) return none("no mining tool in hand")
 		val families = (request.families + request.fallbackFamilies).mapTo(HashSet()) { it.trim().lowercase() }
-		val blocks = resolveBlocks(request.blockIds)
 		val lookSpeed = request.lookSpeed.takeIf { it.isFinite() && it > 0.0 } ?: 1.0
 		return MiningScene(
 			level, player, snapshot, HypixelOres.toolBreakingPower(tool),
-			familyOf = { state -> HypixelOres.family(state) ?: if (state.block in blocks) customFamily(state) else null },
-			isTargetFamily = { state, family -> family in families || state.block in blocks },
+			familyOf = HypixelOres::family,
+			isTargetFamily = { _, family -> family in families },
 			turnTicks = { AutoMinerScoring.botTurnTicks(it) / lookSpeed },
 			obstacles = playerObstacles(client, player.eyePosition, maxOf(player.blockInteractionRange(), PickobulusHelperFeature.THROW_REACH)),
 			minVisible = MIN_VISIBLE,
@@ -394,26 +393,6 @@ object AutoMinerTargeting {
 			Mode.MINESHAFT -> AutoMinerScoring.Mineshaft(AutoMinerScoring.wishedShaftFamily(request.wishedShaft), request.wishedBonus)
 		}
 		return if (request.fallbackFamilies.isEmpty()) goal else AutoMinerScoring.Fallback(goal, request.fallbackFamilies)
-	}
-
-	/** A block targeted by its ID that is no ore here: Hard Stone (no portal roll), else its own family. */
-	private fun customFamily(state: BlockState): String =
-		if (HypixelOres.isHardStone(state)) AutoMinerScoring.HARD_STONE else CUSTOM_FAMILY_PREFIX + BuiltInRegistries.BLOCK.getKey(state.block)
-
-	/** The blocks of [ids] ("minecraft:polished_diorite", a bare path means minecraft:), unknown or malformed ones left out. */
-	private fun resolveBlocks(ids: Set<String>): Set<Block> {
-		if (ids == resolvedIds) return resolvedBlocks
-		resolvedIds = ids.toSet()
-		resolvedBlocks = ids.asSequence()
-			.take(MAX_BLOCK_IDS)
-			.map { it.trim().lowercase() }
-			.filter { it.isNotEmpty() && it.length <= MAX_BLOCK_ID_LENGTH }
-			.mapNotNull { Identifier.tryParse(it) }
-			.filter { BuiltInRegistries.BLOCK.containsKey(it) }
-			.map { BuiltInRegistries.BLOCK.getValue(it) }
-			.filterNot { it == Blocks.AIR }
-			.toHashSet()
-		return resolvedBlocks
 	}
 
 	private fun touchesAir(pos: BlockPos, view: MiningScene.View): Boolean =
@@ -468,8 +447,6 @@ object AutoMinerTargeting {
 	private const val PLAYER_SEARCH_MARGIN = 1.0
 	/** The vein of the last block is followed this far at most (the snapshot bounds it anyway). */
 	private const val MAX_VEIN_BLOCKS = 512
-	/** Family prefix of a block targeted by its ID that is no ore here. */
-	const val CUSTOM_FAMILY_PREFIX = "block:"
 	/** Blocks one pick scores at most after pruning, like the advisor. */
 	private const val MAX_EVALUATED = 16
 	/**
@@ -477,8 +454,6 @@ object AutoMinerTargeting {
 	 * taken only without a clearer one in reach ([MiningSearchCore.hiddenTicks]).
 	 */
 	private const val MIN_VISIBLE = 0.15
-	private const val MAX_BLOCK_IDS = 64
-	private const val MAX_BLOCK_ID_LENGTH = 128
 	/** Pickobulus targets within this many blocks of the player on each axis (their explosion stays inside the snapshot). */
 	const val PICKOBULUS_CENTER_RADIUS = 7
 	/** The fixed prediction's cube around the hit block: offsets -3..+2 on each axis ([PickobulusHelperFeature.calculate]). */

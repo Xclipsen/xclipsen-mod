@@ -189,11 +189,14 @@ internal class MiningScene(
 	fun aimPoint(pos: BlockPos, random: Random): Vec3? = sight.aimPoint(pos, random)
 
 	/** The families of every target block in reach (an open face, enough Breaking Power), without visibility rays. */
-	fun targetFamiliesInReach(): Set<String> {
-		val found = HashSet<String>()
+	fun targetFamiliesInReach(): Set<String> = targetFamilyCountsInReach().keys
+
+	/** How many target blocks of each family are in reach. */
+	fun targetFamilyCountsInReach(): Map<String, Int> {
+		val found = HashMap<String, Int>()
 		for (dx in -REACH_RADIUS..REACH_RADIUS) for (dy in -REACH_RADIUS..REACH_RADIUS) for (dz in -REACH_RADIUS..REACH_RADIUS) {
 			val pos = origin.offset(dx, dy, dz)
-			if (isTarget(pos, plain)) plain.state(pos)?.let(::family)?.let(found::add)
+			if (isTarget(pos, plain)) plain.state(pos)?.let(::family)?.let { found.merge(it, 1, Int::plus) }
 		}
 		return found
 	}

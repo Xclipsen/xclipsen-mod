@@ -6,7 +6,6 @@ import de.xclipsen.ircbridge.PickaxeAbilityCooldownFeature
 import de.xclipsen.ircbridge.XclipsenSoundPickerRenderer
 import de.xclipsen.ircbridge.autominer.AutoMinerBot
 import de.xclipsen.ircbridge.autominer.AutoMinerOptions
-import de.xclipsen.ircbridge.autominer.AutoMinerTargets
 import de.xclipsen.ircbridge.autominer.CommissionMacro
 import de.xclipsen.ircbridge.autominer.CommissionMacroOptions
 
@@ -164,14 +163,7 @@ internal object MiningSettings {
 	private const val AUTO_MINER_SLIDER_STEP = 5
 
 	private val autoMinerGourmandAlert: ConfigCondition = { it.autoMinerGourmandAlertEnabled }
-	/** The manual settings count only under the Custom preset; the others override them (shown dimmed). */
-	private val autoMinerCustom: ConfigCondition = { AutoMinerOptions.normalizePreset(it.autoMinerPreset) == AutoMinerOptions.PRESET_CUSTOM }
-	private val autoMinerHunting: ConfigCondition = { config ->
-		when (AutoMinerOptions.normalizePreset(config.autoMinerPreset)) {
-			AutoMinerOptions.PRESET_MINESHAFT -> true
-			else -> config.autoMinerMineshaftHunting
-		}
-	}
+	private val autoMinerHunting: ConfigCondition = { it.autoMinerMineshaftHunting }
 	private val autoMinerPlayerNearby: ConfigCondition = { it.autoMinerFailsafePlayerNearby }
 	private val autoMinerFailsafeAlert: ConfigCondition = { it.autoMinerFailsafeAlertEnabled }
 
@@ -187,31 +179,10 @@ internal object MiningSettings {
 		}
 		group("Mining") {
 			dropdown(
-				"Preset", AutoMinerOptions.PRESETS, AutoMinerOptions::presetLabel,
-				{ it.autoMinerPreset }, { config, value -> config.autoMinerPreset = value },
-				description = "Custom uses the settings below. Mineshaft hunts Glacite Mineshafts in the Glacite Tunnels (every block that " +
-					"counts towards a portal, no pickaxe ability). Commissions are the Commission Macro's job.",
-			)
-			dropdown(
 				"Mode", AutoMinerOptions.MODES, AutoMinerOptions::modeLabel,
 				{ it.autoMinerMode }, { config, value -> config.autoMinerMode = value },
-				description = "Best mines what gains most (Mithril Powder, or your Mithril and Titanium commissions); Fastest mines the most blocks per minute.",
-				enabledWhen = autoMinerCustom,
-			)
-			multiSelect(
-				"Targets", AutoMinerTargets.ALL.map { it.key }, AutoMinerTargets::label,
-				{ it.autoMinerTargets }, { config, value -> config.autoMinerTargets = value.toMutableList() },
-				description = "The ores to mine. Gemstones count only in the Crystal Hollows and the Glacite Tunnels.",
-				enabledWhen = autoMinerCustom,
-			)
-			text(
-				"Custom Blocks",
-				{ it.autoMinerBlockIds },
-				{ config, value -> config.autoMinerBlockIds = value },
-				placeholder = "minecraft:polished_diorite",
-				maxLength = CUSTOM_BLOCKS_MAX_LENGTH,
-				description = "Extra block IDs to mine wherever they are, separated by commas (at most ${AutoMinerOptions.MAX_BLOCK_IDS}).",
-				enabledWhen = autoMinerCustom,
+				description = "Within the vein, Best mines what gains most (Mithril Powder, or your Mithril and Titanium commissions); " +
+					"Fastest mines the most blocks per minute.",
 			)
 			intSlider(
 				"Variation", 0, AutoMinerOptions.MAX_VARIATION_PERCENT, AUTO_MINER_SLIDER_STEP,
@@ -232,8 +203,7 @@ internal object MiningSettings {
 			)
 			toggle(
 				"Use Pickaxe Ability", { it.autoMinerUseAbility }, { config, value -> config.autoMinerUseAbility = value },
-				description = "Uses the pickaxe ability whenever the tab list shows it ready; Pickobulus is thrown where it breaks the most targets.",
-				enabledWhen = autoMinerCustom,
+				description = "Uses the pickaxe ability whenever the tab list shows it ready; Pickobulus is thrown where it breaks the most of the vein.",
 			)
 		}
 		group("Events") {
@@ -241,7 +211,7 @@ internal object MiningSettings {
 				"Gourmand Mode", AutoMinerOptions.MODES, AutoMinerOptions::modeLabel,
 				{ it.autoMinerGourmandMode }, { config, value -> config.autoMinerGourmandMode = value },
 				description = "During the Mithril Gourmand the miner mines Mithril in this mode (Fastest: most Tasty Mithril, Best: most " +
-					"powder), whatever the Preset, and Titanium only while no Mithril is in reach, so Titanium does not take over " +
+					"powder) instead of the vein, and Titanium only while no Mithril is in reach, so Titanium does not take over " +
 					"the Mithril spots. It always throws Pickobulus at the best Mithril cluster, also with Use Pickaxe Ability off.",
 			)
 			toggle("Gourmand Alert", { it.autoMinerGourmandAlertEnabled }, { config, value -> config.autoMinerGourmandAlertEnabled = value })
@@ -259,8 +229,8 @@ internal object MiningSettings {
 			}
 			toggle(
 				"Mineshaft Hunting", { it.autoMinerMineshaftHunting }, { config, value -> config.autoMinerMineshaftHunting = value },
-				description = "In the Glacite Tunnels, mines for the most Mineshaft chance and stops with an alarm when a portal appears.",
-				enabledWhen = autoMinerCustom,
+				description = "In the Glacite Tunnels, mines every block that counts towards a Glacite Mineshaft instead of the vein (no " +
+					"pickaxe ability) and stops with an alarm when a portal appears.",
 			)
 			dropdown(
 				"Wished Shaft", AutoMinerOptions.SHAFT_CHOICES, AutoMinerOptions::shaftLabel,
@@ -454,9 +424,6 @@ internal object MiningSettings {
 		}
 		normalize(CommissionMacroOptions::normalize)
 	}
-
-	/** Room for [AutoMinerOptions.MAX_BLOCK_IDS] namespaced IDs. */
-	private const val CUSTOM_BLOCKS_MAX_LENGTH = 2048
 
 	val modules: List<ModuleSettings> = listOf(pickaxeCooldown, commissions, miningSpread, corpseEsp, mineshaftAutoWarp, autoMiner, commissionMacro)
 

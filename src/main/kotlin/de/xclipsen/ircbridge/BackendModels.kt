@@ -353,11 +353,7 @@ class BridgeConfig {
 	@JvmField var autoMinerModuleEnabled: Boolean = false
 	@JvmField var autoMinerStartProfileId: String = ""
 	@JvmField var autoMinerStartLoadoutSlot: Int = 0
-	/** custom or mineshaft (AutoMinerOptions.PRESETS); Mineshaft overrides Mode, Targets and the ability. */
-	@JvmField var autoMinerPreset: String = AutoMinerOptions.PRESET_CUSTOM
 	@JvmField var autoMinerMode: String = AutoMinerOptions.MODE_BEST
-	@JvmField var autoMinerTargets: MutableList<String> = AutoMinerTargets.DEFAULT_KEYS.toMutableList()
-	@JvmField var autoMinerBlockIds: String = ""
 	@JvmField var autoMinerVariationPercent: Int = AutoMinerOptions.DEFAULT_VARIATION_PERCENT
 	@JvmField var autoMinerLookSpeedPercent: Int = 100
 	@JvmField var autoMinerIdleTimeoutSeconds: Int = AutoMinerOptions.DEFAULT_IDLE_TIMEOUT_SECONDS
@@ -724,10 +720,7 @@ class BridgeConfig {
 		it.autoMinerModuleEnabled = autoMinerModuleEnabled
 		it.autoMinerStartProfileId = autoMinerStartProfileId
 		it.autoMinerStartLoadoutSlot = autoMinerStartLoadoutSlot
-		it.autoMinerPreset = autoMinerPreset
 		it.autoMinerMode = autoMinerMode
-		it.autoMinerTargets = autoMinerTargets.toMutableList()
-		it.autoMinerBlockIds = autoMinerBlockIds
 		it.autoMinerVariationPercent = autoMinerVariationPercent
 		it.autoMinerLookSpeedPercent = autoMinerLookSpeedPercent
 		it.autoMinerIdleTimeoutSeconds = autoMinerIdleTimeoutSeconds

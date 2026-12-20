@@ -2,7 +2,6 @@ package de.xclipsen.ircbridge
 
 import com.google.gson.JsonObject
 import com.google.gson.JsonParser
-import de.xclipsen.ircbridge.autominer.AutoMinerOptions
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -15,7 +14,6 @@ class CommissionMacroMigrationTest {
 	private fun loaded(json: String): BridgeConfig = BridgeConfig().apply {
 		val stored = settings(json)
 		stored.get("autoMinerModuleEnabled")?.let { autoMinerModuleEnabled = it.asBoolean }
-		stored.get("autoMinerPreset")?.let { autoMinerPreset = it.asString }
 		stored.get("autoMinerLookSpeedPercent")?.let { autoMinerLookSpeedPercent = it.asInt }
 		stored.get("autoMinerMaxRuntimeMinutes")?.let { autoMinerMaxRuntimeMinutes = it.asInt }
 		stored.get("autoMinerFailsafePlayerRadius")?.let { autoMinerFailsafePlayerRadius = it.asInt }
@@ -39,8 +37,9 @@ class CommissionMacroMigrationTest {
 		assertEquals(90, config.commissionMacroMaxRuntimeMinutes)
 		assertEquals(24, config.commissionMacroFailsafePlayerRadius)
 		assertFalse(config.commissionMacroStatusHudEnabled)
-		// The Auto Miner keeps its own copy and falls back to its default preset.
-		assertEquals(AutoMinerOptions.PRESET_CUSTOM, config.autoMinerPreset)
+		// The Auto Miner keeps its own copy and, its Preset gone, works a vein.
+		assertTrue(autoMinerVeinFromLegacy(settings(json), config))
+		assertFalse(config.autoMinerMineshaftHunting)
 		assertEquals(140, config.autoMinerLookSpeedPercent)
 	}
 
@@ -54,7 +53,21 @@ class CommissionMacroMigrationTest {
 		assertFalse(config.commissionMacroModuleEnabled)
 		assertTrue(config.commissionMacroPigeonClaim)
 		assertEquals(80, config.commissionMacroLookSpeedPercent)
-		assertEquals(AutoMinerOptions.PRESET_MINESHAFT, config.autoMinerPreset)
+		// The Mineshaft preset is Mineshaft Hunting now.
+		assertTrue(autoMinerVeinFromLegacy(settings(json), config))
+		assertTrue(config.autoMinerMineshaftHunting)
+	}
+
+	@Test
+	fun `the old Targets and Custom Blocks are dropped and a vein config stays as it is`() {
+		val targets = """{"autoMinerModuleEnabled": true, "autoMinerTargets": ["umber"], "autoMinerBlockIds": "minecraft:clay"}"""
+		val config = loaded(targets)
+		assertTrue(autoMinerVeinFromLegacy(settings(targets), config), "rewritten without them, after a backup")
+		assertFalse(config.autoMinerMineshaftHunting)
+
+		val vein = """{"autoMinerModuleEnabled": true, "autoMinerMineshaftHunting": false, "commissionMacroModuleEnabled": false}"""
+		assertFalse(autoMinerVeinFromLegacy(settings(vein), loaded(vein)))
+		assertFalse(autoMinerVeinFromLegacy(settings("{}"), BridgeConfig()))
 	}
 
 	@Test

@@ -42,7 +42,7 @@ internal interface MinerDriver {
 		AutoMinerPlan.Kind.GOURMAND -> "Gourmand (${if (AutoMinerOptions.gourmandFastest) "Fastest" else "Best"})"
 		AutoMinerPlan.Kind.MINESHAFT -> "Mineshaft hunting${plan.wishedShaft?.let { " (${AutoMinerOptions.shaftLabel(it)})" } ?: ""}"
 		AutoMinerPlan.Kind.COMMISSIONS -> "Commissions"
-		AutoMinerPlan.Kind.CUSTOM -> if (plan.mode == AutoMinerTargeting.Mode.FASTEST) "Fastest" else "Best"
+		AutoMinerPlan.Kind.VEIN -> if (plan.mode == AutoMinerTargeting.Mode.FASTEST) "Fastest" else "Best"
 	}
 
 	/** The run starts (state and counters reset); true when it travels first ([AutoMinerBot.State.TRAVEL]). */
