@@ -88,7 +88,7 @@ object ChScannerFeature {
 	private var divanLoadedChunks = 0
 	private var divanNextPassTick = 0L
 	private var divanAnnounced = false
-	/** Other real players in the Mines of Divan, counted on the label refresh; -1 while the field is too far to see them all. */
+	/** Other real players seen in the Mines of Divan, counted on the label refresh; -1 while the player is away from it. */
 	private var divanPlayers = -1
 	private val divanTally = HardstoneTally()
 	private val divanReader = ChunkBlockReader()
@@ -436,8 +436,8 @@ object ChScannerFeature {
 			divanAnnounced = true
 			announce(target)
 		}
-		// The hardstone layer lies under the gold actually found, should a lobby place it off the expected height.
-		if (goldY != null) divanGoldY = goldY
+		// Every pass measures from the expected floor: once most bottom gold is mined the label reads the next layer up,
+		// but the hardstone stays the layer under the floor.
 		divanNextChunk = 0
 		divanLoadedChunks = 0
 		divanTally.begin(divanGoldY)
@@ -502,7 +502,10 @@ object ChScannerFeature {
 		renderTargets = shown
 	}
 
-	/** Counts the other real players (Hypixel's NPCs are version 2 UUIDs) in the Mines of Divan while the player is near it. */
+	/**
+	 * Counts the other real players (Hypixel's NPCs are version 2 UUIDs) loaded in the Mines of Divan while the player is
+	 * near it; players beyond the server's tracking range of about 48 blocks are not loaded, so it is a count of those seen.
+	 */
 	private fun countDivanPlayers(level: ClientLevel, self: Player) {
 		val marker = divanMarker
 		if (marker == null || !MinesOfDivan.seesPlayersIn(marker, self.x, self.z)) {

@@ -264,20 +264,24 @@ object MinesOfDivan {
 
 	/**
 	 * Whether a player at [x], [y], [z] stands in the Mines of Divan: above its gold field, from the holes dug under it
-	 * up to the top of its dome (the ceiling reaches about 40 blocks above the marker in the middle).
+	 * up to the height of its walls' ceiling (y84..92 in lobby 1332), so players tunnelling above its roof do not count.
 	 */
 	fun contains(marker: BlockPos, x: Double, y: Double, z: Double): Boolean =
 		x >= marker.x + FIELD_MIN && x < marker.x + FIELD_MAX + 1 &&
 			z >= marker.z + FIELD_MIN && z < marker.z + FIELD_MAX + 1 &&
 			y >= expectedGoldY(marker) - PLAYERS_BELOW_GOLD && y < marker.y + PLAYERS_ABOVE_MARKER
 
-	/** Whether the player is close enough to the field for every player in it to be loaded (players load within about 48 blocks). */
+	/** Whether the player is in or next to the field, where the players in it are worth counting. */
 	fun seesPlayersIn(marker: BlockPos, x: Double, z: Double): Boolean =
 		x >= marker.x + FIELD_MIN - PLAYER_SIGHT_MARGIN && x < marker.x + FIELD_MAX + 1 + PLAYER_SIGHT_MARGIN &&
 			z >= marker.z + FIELD_MIN - PLAYER_SIGHT_MARGIN && z < marker.z + FIELD_MAX + 1 + PLAYER_SIGHT_MARGIN
 
-	/** "1 player", "3 players". */
-	fun playersText(count: Int): String = if (count == 1) "1 player" else "$count players"
+	/** "no players seen", "1 player seen", "3 players seen": players beyond the tracking range are not loaded. */
+	fun playersText(count: Int): String = when (count) {
+		0 -> "no players seen"
+		1 -> "1 player seen"
+		else -> "$count players seen"
+	}
 
 	/** Gold piles reach higher, but the lowest gold of a column sits within this many blocks of the floor. */
 	const val SEARCH_HEIGHT = 4
@@ -287,7 +291,7 @@ object MinesOfDivan {
 	private const val FIELD_MIN = -45
 	private const val FIELD_MAX = 53
 	private const val PLAYERS_BELOW_GOLD = 8
-	private const val PLAYERS_ABOVE_MARKER = 40
+	private const val PLAYERS_ABOVE_MARKER = 4
 	private const val PLAYER_SIGHT_MARGIN = 16
 }
 
