@@ -49,6 +49,7 @@ internal data class NowPlayingTrack(
 internal data class NowPlayingPlayback(
 	val playing: Boolean,
 	val positionMs: Long,
+	/** When [positionMs] was taken (epoch ms); 0 when unknown, then the position is not extrapolated. */
 	val positionAtMs: Long,
 	val remote: Boolean,
 	val positionReliable: Boolean,
@@ -58,7 +59,7 @@ internal data class NowPlayingPlayback(
 	 * ([durationMs] 0 or less: no upper bound). The file is only rewritten on changes, not as time passes.
 	 */
 	fun positionAt(nowMs: Long, durationMs: Long): Long {
-		val elapsed = if (playing) (nowMs - positionAtMs).coerceAtLeast(0L) else 0L
+		val elapsed = if (playing && positionAtMs > 0L) (nowMs - positionAtMs).coerceAtLeast(0L) else 0L
 		val position = (positionMs + elapsed).coerceAtLeast(0L)
 		return if (durationMs > 0L) position.coerceAtMost(durationMs) else position
 	}
@@ -111,7 +112,7 @@ internal object NowPlayingParser {
 		val pid = obj.long("pid")?.takeIf { it > 0L } ?: return Rejected("missing pid")
 		val writtenAt = obj.long("written_at_ms")?.coerceAtLeast(0L) ?: 0L
 		val track = obj.child("track")?.let(::parseTrack)
-		val playback = obj.child("playback")?.let(::parsePlayback) ?: NowPlayingPlayback.STOPPED
+		val playback = obj.child("playback")?.let { parsePlayback(it, writtenAt) } ?: NowPlayingPlayback.STOPPED
 		var warning: String? = null
 		val lyrics = obj.child("lyrics")?.let { lyricsObject ->
 			val parsed = parseLyrics(lyricsObject)
@@ -138,10 +139,11 @@ internal object NowPlayingParser {
 		return NowPlayingTrack(key, title, artists, album, duration, cover)
 	}
 
-	private fun parsePlayback(obj: JsonObject): NowPlayingPlayback = NowPlayingPlayback(
+	/** A missing `position_at_ms` falls back to [writtenAtMs] (0 when that is missing too: no extrapolation). */
+	private fun parsePlayback(obj: JsonObject, writtenAtMs: Long): NowPlayingPlayback = NowPlayingPlayback(
 		playing = obj.boolean("playing") ?: false,
 		positionMs = obj.long("position_ms")?.coerceAtLeast(0L) ?: 0L,
-		positionAtMs = obj.long("position_at_ms")?.coerceAtLeast(0L) ?: 0L,
+		positionAtMs = obj.long("position_at_ms")?.coerceAtLeast(0L) ?: writtenAtMs,
 		remote = obj.boolean("remote") ?: false,
 		// Missing counts as unreliable: the card then stays compact instead of showing lines at a guessed time.
 		positionReliable = obj.boolean("position_reliable") ?: false,

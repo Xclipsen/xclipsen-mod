@@ -85,7 +85,8 @@ internal object SpotifyLyricsFeature {
 		var warning: String? = null
 		var pidAlive = false
 		var pidCheckedAtMs = 0L
-		var attemptedCoverKey: String? = null
+		/** A cover whose decode failed: not tried again until the cover file changes (its key does) or the cache is replaced. */
+		var failedCoverKey: String? = null
 	}
 
 	private val publishLock = Any()
@@ -97,6 +98,10 @@ internal object SpotifyLyricsFeature {
 	@Volatile private var shutDown = false
 	/** The cover file key the registered texture shows; null without a texture. Written on the client thread. */
 	@Volatile private var loadedCoverKey: String? = null
+	/** A decoded cover on its way to the client thread; cleared when it is installed or dropped there. */
+	@Volatile private var pendingCoverKey: String? = null
+	/** A cover whose texture could not be made: not decoded again until another cover was wanted. */
+	@Volatile private var textureFailedKey: String? = null
 	@Volatile private var coverError: String? = null
 
 	// Client thread only.
@@ -164,8 +169,9 @@ internal object SpotifyLyricsFeature {
 			return
 		}
 		if (!config.spotifyLyricsShowCover) releaseCover()
-		// A fresh read picks up a cover that is wanted again; the snapshot itself stays published meanwhile.
+		// A fresh read picks up a cover that is wanted again (failed ones too); the snapshot stays published meanwhile.
 		cache = WorkerCache()
+		textureFailedKey = null
 	}
 
 	fun onDisconnect() {
@@ -189,6 +195,7 @@ internal object SpotifyLyricsFeature {
 			live = IDLE
 		}
 		cache = WorkerCache()
+		textureFailedKey = null
 		pauseTimer.reset()
 	}
 
@@ -308,19 +315,22 @@ internal object SpotifyLyricsFeature {
 
 	private fun loadCover(captured: Long, worker: WorkerCache, coverFile: String) {
 		val key = worker.coverKey ?: return
-		if (key == loadedCoverKey || key == worker.attemptedCoverKey) return
-		worker.attemptedCoverKey = key
+		// Only a failed decode blocks a retry: a cover released for another track loads again when its track comes back.
+		if (key == loadedCoverKey || key == pendingCoverKey || key == worker.failedCoverKey || key == textureFailedKey) return
 		val decoded = try {
 			SpotifyCoverDecoder.decode(coverFile)
 		} catch (exception: IOException) {
+			worker.failedCoverKey = key
 			coverError = (exception as? SpotifyCoverDecoder.CoverException)?.message ?: "cover unreadable"
 			return
 		} catch (exception: RuntimeException) {
+			worker.failedCoverKey = key
 			LOGGER.debug("Spotify cover could not be decoded", exception)
 			coverError = "cover could not be decoded"
 			return
 		}
 		coverError = null
+		pendingCoverKey = key
 		Minecraft.getInstance().execute { installCover(captured, key, decoded) }
 	}
 
@@ -358,10 +368,12 @@ internal object SpotifyLyricsFeature {
 	}
 
 	private fun installCover(captured: Long, key: String, decoded: SpotifyCoverDecoder.Decoded) {
+		if (pendingCoverKey == key) pendingCoverKey = null
 		val config = XclipsenIrcBridgeClient.instance?.config() ?: return
 		if (shutDown || captured != generation || !config.spotifyLyricsModuleEnabled || !config.spotifyLyricsShowCover) return
 		// The track moved on while the cover was decoded.
 		if (live.coverKey != key) return
+		textureFailedKey = null
 		val image = NativeImage(decoded.size, decoded.size, false)
 		val texture = try {
 			for (y in 0 until decoded.size) {
@@ -372,6 +384,7 @@ internal object SpotifyLyricsFeature {
 			image.close()
 			LOGGER.debug("Spotify cover texture failed", exception)
 			coverError = "cover texture failed"
+			textureFailedKey = key
 			return
 		}
 		// Registering under the same id closes the previous cover.

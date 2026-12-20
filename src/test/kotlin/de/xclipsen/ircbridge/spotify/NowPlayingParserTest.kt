@@ -161,5 +161,21 @@ class NowPlayingParserTest {
 		val paused = playing.copy(playing = false)
 		assertEquals(10_000L, paused.positionAt(9_999_999, 60_000))
 		assertEquals(0L, playing.copy(positionMs = -50).positionAt(1_000, 60_000))
+		assertEquals(10_000L, playing.copy(positionAtMs = 0).positionAt(500_000, 60_000), "an unknown time stamp is not extrapolated")
+	}
+
+	@Test
+	fun `a missing position time falls back to the write time`() {
+		fun playback(written: String, positionAt: String) = parsed(
+			"""{ "version": 1, "pid": 3, $written "track": { "title": "T", "duration_ms": 60000 },
+			  "playback": { "playing": true, "position_ms": 5000, $positionAt "position_reliable": true } }""",
+		).snapshot.playback
+		assertEquals(2_000L, playback(""""written_at_ms": 1000,""", """"position_at_ms": 2000,""").positionAtMs)
+		val fromWrite = playback(""""written_at_ms": 1000,""", "")
+		assertEquals(1_000L, fromWrite.positionAtMs)
+		assertEquals(8_000L, fromWrite.positionAt(4_000, 60_000))
+		val unknown = playback("", "")
+		assertEquals(0L, unknown.positionAtMs)
+		assertEquals(5_000L, unknown.positionAt(1_766_246_400_000, 60_000), "no time stamp at all: the reported position stays")
 	}
 }

@@ -226,8 +226,10 @@ internal class SpotifyLyricsCard {
 		drawProgress(context, accent, barY, if (track.durationMs > 0L) (positionMs.toFloat() / track.durationMs).coerceIn(0f, 1f) else 0f, alpha)
 
 		val lyricsHeight = areaHeight * lyricFactor
-		if (layout != null && layout.size > 0 && lyricsHeight > 0.5f) {
-			drawLyrics(context, font, accent, layout, barY + LYRICS_TOP_GAP, areaHeight, lyricsHeight, visibleLines, lyricsPosition, alpha * lyricFactor, paused, animate, now)
+		// A song without synced lyrics: the last lines stay and fade out with the shrinking card instead of vanishing at once.
+		val shownLayout = layout ?: this.layout
+		if (shownLayout != null && shownLayout.size > 0 && lyricsHeight > 0.5f) {
+			drawLyrics(context, font, accent, shownLayout, barY + LYRICS_TOP_GAP, areaHeight, lyricsHeight, visibleLines, lyricsPosition, alpha * lyricFactor, paused, animate, now)
 		}
 		context.disableScissor()
 
@@ -272,7 +274,7 @@ internal class SpotifyLyricsCard {
 		animate: Boolean,
 		now: Long,
 	) {
-		if (alpha <= MIN_ALPHA) return
+		if (alpha <= MIN_ALPHA || lineTo >= layout.size) return
 		val e = scrollProgress(now)
 		val index = XclipsenMotion.lerp(indexFrom, lineTo.toFloat(), e)
 		val scroll = XclipsenMotion.lerp(scrollFrom, layout.center(lineTo), e)
