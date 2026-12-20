@@ -30,7 +30,7 @@ object CommissionMacroOptions {
 	@Volatile
 	internal var mineshaftSound = BotFailsafeAlert.Sound(AutoMinerOptions.DEFAULT_PORTAL_SOUND_ID, AutoMinerOptions.DEFAULT_PORTAL_SOUND_VOLUME, 1.0f)
 
-	/** Travel may etherwarp with an AOTV (sneak + right click); off, it walks. */
+	/** AOTV Travel: the walk may etherwarp (sneak + right click) and use the plain transmission (right click); off, it walks. */
 	@Volatile
 	var etherwarp = true
 

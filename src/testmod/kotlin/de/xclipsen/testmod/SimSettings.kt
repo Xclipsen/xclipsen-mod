@@ -436,6 +436,10 @@ object SimSettings {
 	val PORTAL_CHANCE = double("portalChance", Category.MINING, 0.0, 0.0, 1.0, "", "Chance per Glacite Tunnels ore block to find a Glacite Mineshaft portal (chat line only).")
 
 	/** Off, like Hypixel: the tab list says "Area: Dwarven Mines" and only the sidebar zone says "Glacite Tunnels". */
+	val COLD_PER_MINUTE = double(
+		"coldPerMinute", Category.MINING, 0.0, 0.0, 600.0, "/min",
+		"Cold gained per minute in the Glacite Tunnels (0 = off). 100 freezes the player back to the Base Camp; the camp warms them to 0.",
+	)
 	val GLACITE_AREA_IN_TAB = bool("glaciteAreaInTab", Category.MINING, false, "Also report the Glacite Tunnels as the tab-list area (where HypixelOres looks), not only as the sidebar zone.")
 
 	val MINING_TRACE = bool("miningTrace", Category.MINING, true, "Log every break and regeneration ([MiningSim] BREAK/REGEN lines).")

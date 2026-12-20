@@ -9,11 +9,16 @@ import net.minecraft.client.Minecraft
  * travels into the Glacite Tunnels but starts somewhere else: elsewhere in the Dwarven Mines (a teleport on the same
  * server) or on another island (a server change). Sends at most [MAX_SENDS] times, each [SentCommands.GAP_MS] after any
  * command and after Hypixel's warp cooldown ("Please wait N seconds between SkyBlock warps!"), never with a screen open,
- * and waits for the caller's [atDestination] (the camp or the tunnels) to hold for [SETTLE_TICKS] with no screen.
+ * and waits for the caller's [atDestination] (the camp or the tunnels) to hold for [SETTLE_TICKS] with no screen; a
+ * return to warm up ([begin] with `campOnly`) waits for [atCamp] instead, since the tunnels are where it comes from.
  * "You haven't unlocked this fast travel destination!" ends it at once. Client thread; the caller ticks it, keeps its
  * own failsafes off the move and reports a [Result.Failed] in chat.
  */
-internal class CampWarp(private val atDestination: () -> Boolean, private val log: (String) -> Unit = {}) {
+internal class CampWarp(
+	private val atDestination: () -> Boolean,
+	private val atCamp: () -> Boolean = atDestination,
+	private val log: (String) -> Unit = {},
+) {
 	sealed interface Result {
 		data object Running : Result
 
@@ -29,12 +34,15 @@ internal class CampWarp(private val atDestination: () -> Boolean, private val lo
 	private var accepted = false
 	private var settledTicks = 0
 	private var failure: String? = null
+	private var campOnly = false
 
 	/** What the warp waits for right now, for the status line. */
 	var waitingFor = ""
 		private set
 
-	fun begin(nowMs: Long) {
+	/** A new warp; [campOnly]: only the Base Camp counts as there ([atCamp]), not the tunnels too. */
+	fun begin(nowMs: Long, campOnly: Boolean = false) {
+		this.campOnly = campOnly
 		sends = 0
 		sentMs = 0L
 		notBeforeMs = nowMs
@@ -65,7 +73,7 @@ internal class CampWarp(private val atDestination: () -> Boolean, private val lo
 		failure?.let { return Result.Failed(it) }
 		val screen = client.gui.screen()
 		val player = client.player
-		if (player != null && client.level != null && screen == null && atDestination()) {
+		if (player != null && client.level != null && screen == null && (if (campOnly) atCamp() else atDestination())) {
 			waitingFor = "settling in"
 			if (++settledTicks >= SETTLE_TICKS) return Result.Arrived
 			return Result.Running
@@ -100,7 +108,7 @@ internal class CampWarp(private val atDestination: () -> Boolean, private val lo
 		return Result.Running
 	}
 
-	fun statusLine(): String = "sends=$sends/$MAX_SENDS accepted=$accepted waiting=${waitingFor.ifEmpty { "-" }}"
+	fun statusLine(): String = "sends=$sends/$MAX_SENDS accepted=$accepted${if (campOnly) " campOnly" else ""} waiting=${waitingFor.ifEmpty { "-" }}"
 
 	companion object {
 		const val COMMAND = "warp camp"

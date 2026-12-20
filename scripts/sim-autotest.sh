@@ -19,7 +19,8 @@
 #   XCLIPSEN_SIM_PORTAL_AT      mining: send the mineshaft portal line this many seconds into the run
 #   XCLIPSEN_SIM_COMMISSIONS    mining: 1 = show the sim's fake commissions (tab widget, progress, completion line) before
 #                               the start, for the Commission Macro (XCLIPSEN_SIM_MINER=commission); glacite = the
-#                               Glacite Tunnels set (Glacite/Umber/Tungsten/Onyx collectors)
+#                               Glacite Tunnels set (Glacite/Umber/Tungsten/Onyx collectors); peridot = Peridot only, for
+#                               the walker's far trips to the listed spots
 #   XCLIPSEN_SIM_WALK           mining: walk while the miner runs, repeated: <keys>:<ticks>[,...] with keys forward, back,
 #                               left, right, jump, sneak, sprint joined by '+', or stop (e.g. forward:20,stop:40,left+sneak:15)
 #   XCLIPSEN_SIM_DUMMY          mining: x,y,z[;x,y,z...] feet positions of a dummy player only the client sees, moved to the
@@ -181,7 +182,7 @@ if [[ "$scenario" == mining ]]; then
 	[[ -n "${XCLIPSEN_SIM_MINER_CONFIG:-}" ]] && gradle_args+=("-PautotestMinerConfig=$XCLIPSEN_SIM_MINER_CONFIG")
 	case "${XCLIPSEN_SIM_COMMISSIONS:-0}" in
 		1) gradle_args+=("-PautotestCommissions=true") ;;
-		glacite) gradle_args+=("-PautotestCommissions=glacite") ;;
+		glacite|peridot) gradle_args+=("-PautotestCommissions=$XCLIPSEN_SIM_COMMISSIONS") ;;
 	esac
 	[[ -n "${XCLIPSEN_SIM_WALK:-}" ]] && gradle_args+=("-PautotestWalk=$XCLIPSEN_SIM_WALK")
 	[[ -n "${XCLIPSEN_SIM_DUMMY:-}" ]] && gradle_args+=("-PautotestDummy=$XCLIPSEN_SIM_DUMMY")

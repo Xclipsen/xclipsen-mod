@@ -34,8 +34,10 @@ import kotlin.math.sqrt
  *
  * - SEARCHING: the [OreIndex] fills around the player, then a bounded Dijkstra ([WalkSearch], in slices of
  *   [SEARCH_SLICE] nodes per tick) settles the cells within [Settings.searchCost] and [OreSpots] picks the best spot by
- *   goal rate (walk cost, not straight distance). Nothing there: once more with the wide search, then [Phase.NO_SPOT]
- *   (retried after [NO_SPOT_RETRY_TICKS]). Spots near another player and excluded spots are skipped.
+ *   goal rate (walk cost, not straight distance). Nothing there: once more with the wide search; then, with
+ *   [Settings.farSpots], a far trip to the best listed spot of the goal ([GlaciteSpots]): an A* towards it to the edge
+ *   of the loaded world, walked (and warped) leg by leg as the chunks load; else [Phase.NO_SPOT] (retried after
+ *   [NO_SPOT_RETRY_TICKS]). Spots near another player and excluded spots are skipped.
  * - WALKING: [WalkFollower] steers along the smoothed path; the camera looks ahead along it through [HumanRotation]
  *   (loose, tracked), the feet move with the nearest of the eight WASD directions from where the camera turns to
  *   ([HideonleafWalkLook.keyYaw], [HideonleafIntercept.keyAxes]) through [WalkKeys]; sprint on straight stretches, jump
@@ -65,10 +67,12 @@ internal class CommissionWalker(
 	enum class Phase { IDLE, SEARCHING, WALKING, BACKING_OFF, REPLANNING, WARPING, ARRIVED, NO_SPOT, PAUSED }
 
 	/**
-	 * What the walker may warp with right now: the Etherwarp AOTV's hotbar [slot] and its etherwarp [range]. The caller
-	 * answers null without one in the hotbar or with too little mana (the walk goes on on foot).
+	 * What the walker may teleport with right now: the Etherwarp AOTV's hotbar [slot] and its etherwarp [range] (-1 and
+	 * 0 without one or without the mana for an etherwarp), and the AOTV/AOTE for an instant transmission
+	 * ([transmissionSlot], [transmissionRange]; -1 without one or its mana). The caller answers null when neither works
+	 * (the walk goes on on foot).
 	 */
-	class WarpGear(val slot: Int, val range: Double)
+	class WarpGear(val slot: Int, val range: Double, val transmissionSlot: Int = -1, val transmissionRange: Double = 0.0)
 
 	class Settings(
 		/** Goal ore families ([de.xclipsen.ircbridge.HypixelOres.family] names). */
@@ -87,6 +91,8 @@ internal class CommissionWalker(
 		 * Miner keeps to the Glacite Tunnels, so ore in front of them never draws a spot to their edge).
 		 */
 		val allowed: ((Long) -> Boolean)? = null,
+		/** No spot in the loaded area: travel to the best listed Glacite Tunnels spot of the goal ([GlaciteSpots]). */
+		val farSpots: Boolean = false,
 	)
 
 	/** One walk to a spot, with what happened on the way (filled while it runs). */
@@ -99,11 +105,17 @@ internal class CommissionWalker(
 		var offPaths = 0
 		var walked = 0.0
 		var outcome = ""
-		/** Etherwarps that landed, and ones the server turned down or that failed before the click. */
+		/** Etherwarps and transmissions that landed, and ones the server turned down or that failed before the click. */
 		var warps = 0
 		var warpFails = 0
+		/** Of [warps], the instant transmissions. */
+		var transmissions = 0
 		/** Path blocks the landed warps saved. */
 		var warpSaved = 0.0
+		/** Legs of a far trip ([isFar]): each walks to the edge of the loaded world towards the listed spot. */
+		var legs = 0
+		/** A far trip: to a listed spot ([GlaciteSpots]) beyond the loaded area, with no ore choice of its own. */
+		val isFar: Boolean get() = choice == null
 		/** Planned polyline length of the first plan, and the search cost of it. */
 		val plannedLength = path.length
 		val plannedCost = path.cost
@@ -152,6 +164,8 @@ internal class CommissionWalker(
 	private var searchWait = 0
 	private var noSpotSince = 0L
 	private val excluded = Long2LongOpenHashMap()
+	/** Listed spots a far trip reached, until when ([FAR_REVISIT_TICKS]): two mined-out ones never send it to and fro. */
+	private val farVisited = Long2LongOpenHashMap()
 	private val banned = LongOpenHashSet()
 
 	private var follower: WalkFollower? = null
@@ -182,6 +196,12 @@ internal class CommissionWalker(
 	private var aimYaw = Float.NaN
 	private var aimPitch = Float.NaN
 	private var tripCount = 0
+	/** A far trip's closest straight distance to its spot so far, legs in a row without getting closer, leg start. */
+	private var farBest = 0.0
+	private var farStuck = 0
+	private var legStartTick = 0L
+	/** A far trip between two legs: the spot search runs ([nextLeg]); nothing found, its next leg plans. */
+	private var farLeg: Trip? = null
 	private var others: List<DoubleArray> = emptyList()
 
 	private val step = EtherwarpStep { line -> log("WARP $line") }
@@ -199,6 +219,7 @@ internal class CommissionWalker(
 		this.settings = settings
 		wanted = settings.families.map(index::familyId).toSet()
 		excluded.clear()
+		farVisited.clear()
 		banned.clear()
 		tripCount = 0
 		autostep.reset()
@@ -236,7 +257,8 @@ internal class CommissionWalker(
 	}
 
 	private fun halt(outcome: String) {
-		if (isTravelling) {
+		if (isTravelling || farLeg != null) {
+			farLeg = null
 			finishTrip(outcome)
 			HumanRotation.clear()
 		}
@@ -371,6 +393,13 @@ internal class CommissionWalker(
 		}
 		if (current.run(SEARCH_SLICE) == WalkSearch.Status.RUNNING) return
 		val choice = choose(level, current, settings)
+		val far = farLeg
+		farLeg = null
+		if (choice == null && far != null && far === trip) {
+			search = null
+			replan(player, "next leg", banEdge = false, leg = true)
+			return
+		}
 		if (choice == null) {
 			if (!wide) {
 				wide = true
@@ -378,6 +407,7 @@ internal class CommissionWalker(
 				log("SEARCH nothing within ${settings.searchCost} blocks (${current.settled} cells), widening")
 				return
 			}
+			if (settings.farSpots && startFarTrip(player, current.start, settings)) return
 			noSpot("no ${settings.families.joinToString("/")} in reach of ${current.settled} cells")
 			return
 		}
@@ -385,6 +415,10 @@ internal class CommissionWalker(
 			"SPOT ${short(choice.cell)} ores=${choice.ores} walk=${fmt(choice.walkTicks)}t rate=${fmt(choice.rate * 1200)}/min " +
 				"evaluated=${choice.evaluated}/${choice.ranked} cells=${current.settled} ticks=${tick - searchStart}${if (wide) " wide" else ""}",
 		)
+		if (far != null) {
+			log("FAR TRIP ends: ore on the way")
+			finishTrip("ore on the way")
+		}
 		val raw = current.pathTo(choice.cell) ?: return noSpot("no path to the chosen spot")
 		val path = WalkPath.smooth(liveCells, raw)
 		val trip = Trip(++tripCount, tick, current.start, choice.cell, choice, path)
@@ -402,6 +436,61 @@ internal class CommissionWalker(
 		}
 		listener?.invoke(Event("TRIP", trip, "start"))
 		beginWalk(path)
+	}
+
+	/**
+	 * Nothing of the goal in the loaded area: a trip to the best listed spot of it ([GlaciteSpots.best], further than the
+	 * ore index reaches, not excluded, not by another player). It plans as a replan towards the spot; true when it began.
+	 */
+	private fun startFarTrip(player: LocalPlayer, start: Long, settings: Settings): Boolean {
+		val spot = GlaciteSpots.best(
+			settings.families, player.x, player.y, player.z, ticksPerBlock(), settings.ticksPerOre, FAR_MIN_DISTANCE,
+		) { cell ->
+			farVisited.get(cell) > tick || isExcluded(cell) || nearOther(cell, settings.playerRadius) || settings.allowed?.invoke(cell) == false
+		} ?: return false
+		val path = WalkPath.smooth(liveCells, WalkPath.Raw(longArrayOf(start), byteArrayOf(WalkCells.WALK.toByte()), 0.0))
+		val trip = Trip(++tripCount, tick, start, spot.cell, null, path)
+		this.trip = trip
+		badWarpTargets.clear()
+		replanWaits = 0
+		replanWaitUntil = 0L
+		search = null
+		farBest = farDistance(player, spot.cell)
+		farStuck = 0
+		log("FAR SPOT ${short(spot.cell)} ores=${spot.ores} ${fmt(farBest)} blocks away (listed): on the way in legs")
+		listener?.invoke(Event("TRIP", trip, "start"))
+		listener?.invoke(Event("FAR", trip, "${short(spot.cell)} ores=${spot.ores} ${fmt(farBest)} blocks"))
+		replan(player, "far spot", banEdge = false, leg = true)
+		return true
+	}
+
+	/** Straight distance from the feet to [cell]'s middle. */
+	private fun farDistance(player: LocalPlayer, cell: Long): Double {
+		val dx = BlockPos.getX(cell) + 0.5 - player.x
+		val dy = BlockPos.getY(cell) - player.y
+		val dz = BlockPos.getZ(cell) + 0.5 - player.z
+		return sqrt(dx * dx + dy * dy + dz * dz)
+	}
+
+	/**
+	 * A far trip's leg ended: at the spot it arrives; else a spot search runs here first (ore of the goal may have come
+	 * into the loaded area on the way: then that trip replaces the far one) and the next leg plans from here when it finds
+	 * nothing ([farLeg]). A leg that brought the feet less than [FAR_LEG_PROGRESS] closer twice, or more than
+	 * [MAX_FAR_LEGS] legs, give the spot up.
+	 */
+	private fun nextLeg(player: LocalPlayer, trip: Trip) {
+		val distance = farDistance(player, trip.spot)
+		if (distance <= FAR_ARRIVED) {
+			farVisited.put(trip.spot, tick + FAR_REVISIT_TICKS)
+			finishTrip("arrived")
+			arrive("at the listed spot")
+			return
+		}
+		if (distance > farBest - FAR_LEG_PROGRESS) farStuck++ else farStuck = 0
+		farBest = minOf(farBest, distance)
+		if (farStuck >= FAR_MAX_STUCK || trip.legs >= MAX_FAR_LEGS) return giveUp(trip, "the listed spot ${short(trip.spot)} stays ${fmt(distance)} blocks away")
+		beginSearch("far leg ${trip.legs} done, ${fmt(distance)} blocks to go")
+		farLeg = trip
 	}
 
 	private fun choose(level: ClientLevel, search: WalkSearch, settings: Settings): OreSpots.Choice? {
@@ -453,6 +542,7 @@ internal class CommissionWalker(
 	}
 
 	private fun noSpot(reason: String) {
+		farLeg = null
 		phase = Phase.NO_SPOT
 		noSpotSince = tick
 		search = null
@@ -484,6 +574,7 @@ internal class CommissionWalker(
 		val friction = frictionUnder(player)
 		val steer = follower.update(player.x, player.y, player.z, motion.x, motion.z, player.onGround(), friction, stepNow, sneakSent)
 		if (steer.arrived) {
+			if (trip.isFar) return nextLeg(player, trip)
 			finishTrip("arrived")
 			arrive("arrived")
 			return
@@ -511,7 +602,8 @@ internal class CommissionWalker(
 		}
 		if (tryHop(player, follower, friction)) return
 		val planned = trip.path.length * ticksPerBlock() * 2.5 + TRIP_SLACK_TICKS
-		if (tick - trip.startTick > planned + (trip.replans + trip.warps + trip.warpFails) * TRIP_SLACK_TICKS) {
+		val since = if (trip.isFar) tick - legStartTick else tick - trip.startTick
+		if (since > planned + (trip.replans + trip.warps + trip.warpFails) * TRIP_SLACK_TICKS) {
 			replan(player, "trip over its time (${tick - trip.startTick}t)", banEdge = false)
 			return
 		}
@@ -542,22 +634,42 @@ internal class CommissionWalker(
 			friction > WalkFollower.NORMAL_FRICTION + 0.01 -> HOP_MIN_BLOCKS + HOP_SLIDE_EXTRA
 			else -> HOP_MIN_BLOCKS + HOP_MOVING_EXTRA
 		}
-		val found = EtherwarpHops.find(
-			liveCells, player.x, player.y + EtherwarpRays.SNEAK_EYE_HEIGHT, player.z, path, from, gear.range, minSaved,
-			skip = { target -> badWarpTargets.contains(target) },
-		) ?: return false
+		val skip = { target: Long -> badWarpTargets.contains(target) }
+		val etherwarp = if (gear.slot >= 0) {
+			EtherwarpHops.find(liveCells, player.x, player.y + EtherwarpRays.SNEAK_EYE_HEIGHT, player.z, path, from, gear.range, minSaved, skip = skip)
+		} else {
+			null
+		}
+		// Too short for an etherwarp, or none in sight: a straight stretch may still take a transmission.
+		val found = etherwarp ?: if (gear.transmissionSlot >= 0) {
+			EtherwarpHops.findTransmission(
+				liveCells, player.x, player.y, player.z, path, from, gear.transmissionRange,
+				minSaved - HOP_MIN_BLOCKS + TRANSMISSION_MIN_BLOCKS, skip = skip,
+			)
+		} else {
+			null
+		}
+		if (found == null) return false
 		hop = found
 		WalkKeys.release()
 		HumanRotation.clear()
-		step.begin(gear.slot, found.target, found.landing, gear.range)
+		if (found.isTransmission) {
+			step.begin(gear.transmissionSlot, found.target, found.landing, gear.transmissionRange, found.aimPoint)
+		} else {
+			step.begin(gear.slot, found.target, found.landing, gear.range)
+		}
 		phase = Phase.WARPING
+		val kind = if (found.isTransmission) "TRANSMISSION" else "HOP"
 		log(
-			"HOP onto ${short(found.target)} landing ${short(found.landing)} (path cell ${found.pathIndex}/${path.cells.size - 1}) " +
+			"$kind onto ${short(found.target)} landing ${short(found.landing)} (path cell ${found.pathIndex}/${path.cells.size - 1}) " +
 				"saves ${fmt(found.saved)} blocks, ${fmt(found.distance)} away, speed ${fmt(speed)}",
 		)
-		listener?.invoke(Event("WARP", trip, "start ${short(found.landing)} saves ${fmt(found.saved)}"))
+		listener?.invoke(Event(warpEvent(found), trip, "start ${short(found.landing)} saves ${fmt(found.saved)}"))
 		return true
 	}
+
+	/** Walker event kind of a hop: WARP for an etherwarp, AOTV for a transmission. */
+	private fun warpEvent(hop: EtherwarpHops.Hop): String = if (hop.isTransmission) "AOTV" else "WARP"
 
 	/** The warp runs ([EtherwarpStep]); landed, the walk plans on from there; turned down, it walks on along the path. */
 	private fun tickWarp(client: Minecraft, player: LocalPlayer) {
@@ -571,13 +683,15 @@ internal class CommissionWalker(
 				hop = null
 				lastWarpLandTick = HotbarSwapGuard.currentTick()
 				trip.warps++
+				if (current.isTransmission) trip.transmissions++
 				trip.warpSaved += current.saved
 				log("HOP landed after ${result.ticks}t at ${fmt(player.x)},${fmt(player.y)},${fmt(player.z)}")
-				listener?.invoke(Event("WARP", trip, "landed ${result.ticks}t saved ${fmt(current.saved)}"))
+				listener?.invoke(Event(warpEvent(current), trip, "landed ${result.ticks}t saved ${fmt(current.saved)}"))
 				// The rest of the path from the landing cell on is still the way (part of the planned one).
 				val rest = trip.path.tail(liveCells, current.pathIndex)
 				trip.path = rest
 				if (rest.cells.size == 1) {
+					if (trip.isFar) return nextLeg(player, trip)
 					finishTrip("arrived")
 					arrive("warped onto the spot")
 					return
@@ -588,11 +702,23 @@ internal class CommissionWalker(
 				hop = null
 				trip.warpFails++
 				badWarpTargets.add(current.target)
-				listener?.invoke(Event("WARP", trip, "${if (result.refused) "refused" else "failed"} ${result.reason}"))
+				val outcome = when {
+					result.refused -> "refused"
+					result.elsewhere -> "elsewhere"
+					else -> "failed"
+				}
+				listener?.invoke(Event(warpEvent(current), trip, "$outcome ${result.reason}"))
 				if (result.surprise) {
 					failure = result.reason
 					halt("teleported")
 					phase = Phase.PAUSED
+					return
+				}
+				if (result.elsewhere) {
+					// A transmission a little off its cell: the walk plans on from where it landed.
+					lastWarpLandTick = HotbarSwapGuard.currentTick()
+					phase = Phase.WALKING
+					replan(player, "the transmission landed off the path", banEdge = false)
 					return
 				}
 				// On foot along the same path from wherever the feet stopped (leaving it replans as usual).
@@ -646,6 +772,7 @@ internal class CommissionWalker(
 			val dx = path.pointX(steer.segment) - player.x
 			val dz = path.pointZ(steer.segment) - player.z
 			if (sqrt(dx * dx + dz * dz) < CLOSE_ENOUGH && abs(player.y - path.pointFeet(steer.segment)) < 0.6 && player.onGround()) {
+				if (trip.isFar) return nextLeg(player, trip)
 				finishTrip("arrived")
 				arrive("close enough, ${fmt(sqrt(dx * dx + dz * dz))} from the spot")
 				return
@@ -702,7 +829,7 @@ internal class CommissionWalker(
 	 * Plans again from the feet to the trip's spot ([banEdge] bans the step the walk stalled on first); the search runs
 	 * in slices over the next ticks ([tickReplan]) with the keys released.
 	 */
-	private fun replan(player: LocalPlayer, reason: String, banEdge: Boolean) {
+	private fun replan(player: LocalPlayer, reason: String, banEdge: Boolean, leg: Boolean = false) {
 		val trip = trip ?: return
 		val follower = follower
 		val start = standingCell(player)
@@ -713,10 +840,15 @@ internal class CommissionWalker(
 			log("REPLAN ($reason): not on a walkable cell, waiting")
 			return
 		}
-		trip.replans++
-		if (banEdge && follower != null) banStalledStep(player, follower.path, follower.segment)
-		listener?.invoke(Event("REPLAN", trip, reason))
-		if (trip.replans > MAX_REPLANS) return giveUp(trip, "too many replans ($reason)")
+		if (leg) {
+			trip.legs++
+			listener?.invoke(Event("LEG", trip, reason))
+		} else {
+			trip.replans++
+			if (banEdge && follower != null) banStalledStep(player, follower.path, follower.segment)
+			listener?.invoke(Event("REPLAN", trip, reason))
+			if (trip.replans > MAX_REPLANS) return giveUp(trip, "too many replans ($reason)")
+		}
 		val level = Minecraft.getInstance().level ?: return
 		replanner = WalkSearch(liveCells, start, trip.spot, maxNodes = REPLAN_NODES, bannedEdges = banned, floorCost = floorCost(level), physics = physics)
 		replanReason = reason
@@ -730,11 +862,13 @@ internal class CommissionWalker(
 		WalkKeys.release()
 		if (planner.run(SEARCH_SLICE) == WalkSearch.Status.RUNNING) return
 		replanner = null
-		val raw = if (planner.found) planner.partialPath() else null
+		// A far trip goes as far as the loaded world lets it: the partial path towards the spot is its next leg.
+		val raw = if (planner.found || trip.isFar) planner.partialPath()?.takeIf { it.cells.size > 1 || planner.found } else null
 		if (raw == null) return giveUp(trip, "no path from ${short(planner.start)} ($replanReason)")
 		val path = WalkPath.smooth(liveCells, raw)
 		trip.path = path
-		log("REPLAN ($replanReason): ${path.cells.size} cells, ${fmt(path.length)} blocks")
+		log("REPLAN ($replanReason): ${path.cells.size} cells, ${fmt(path.length)} blocks${if (trip.isFar && !planner.found) " (towards the listed spot)" else ""}")
+		legStartTick = tick
 		beginWalkKeepingTrip(path)
 	}
 
@@ -843,7 +977,7 @@ internal class CommissionWalker(
 	private var speedSample = 0.13
 
 	/** Walking ticks per block: sprinting speed from the movement-speed attribute, with some slack for turns. */
-	private fun ticksPerBlock(): Double {
+	fun ticksPerBlock(): Double {
 		val player = Minecraft.getInstance().player
 		if (player != null) {
 			val attribute = player.getAttributeValue(Attributes.MOVEMENT_SPEED)
@@ -854,7 +988,7 @@ internal class CommissionWalker(
 
 	fun statusLine(): String {
 		val trip = trip
-		return "phase=$phase trips=$tripCount trip=${trip?.let { "#${it.id} ${short(it.from)}->${short(it.spot)} ${it.outcome.ifEmpty { "running" }} stalls=${it.stalls} replans=${it.replans}" } ?: "none"} " +
+		return "phase=$phase trips=$tripCount trip=${trip?.let { "#${it.id} ${short(it.from)}->${short(it.spot)} ${it.outcome.ifEmpty { "running" }} stalls=${it.stalls} replans=${it.replans}${if (it.isFar) " far legs=${it.legs}" else ""}" } ?: "none"} " +
 			"excluded=${excluded.values.count { it > tick }} banned=${banned.size} autostep=${if (autostep.available) "on" else "off"} " +
 			"planning(${physics.statusText()}) index(${index.statusText()})"
 	}
@@ -870,6 +1004,14 @@ internal class CommissionWalker(
 		const val SEARCH_SCAN_BUDGET = 12
 		const val INDEX_WAIT_TICKS = 30
 		const val NO_SPOT_RETRY_TICKS = 100L
+		/** Listed spots nearer than this lie in the ore index's reach (4 chunks): the search already judged them. */
+		const val FAR_MIN_DISTANCE = 48.0
+		/** A far trip is there within this straight distance of its spot; the spot search takes over. */
+		const val FAR_ARRIVED = 3.0
+		const val FAR_LEG_PROGRESS = 4.0
+		const val FAR_MAX_STUCK = 2
+		const val MAX_FAR_LEGS = 24
+		const val FAR_REVISIT_TICKS = 6_000L
 		const val TRIP_OVERHEAD_TICKS = 20.0
 
 		const val STALL_TICKS = 25
@@ -893,6 +1035,11 @@ internal class CommissionWalker(
 
 		/** Path blocks a warp must save at least when the feet stand (la: roughly over 15 blocks; tuned by the sim). */
 		const val HOP_MIN_BLOCKS = 15.0
+		/**
+		 * Path blocks an instant transmission must save when the feet stand (the AOTV's plain right click: no sneak and a
+		 * short turn, so less than an etherwarp; tuned by the sim). The moving and ice extras apply to it as well.
+		 */
+		const val TRANSMISSION_MIN_BLOCKS = 7.0
 		/** More when the feet move and must stop first, more still on ice, where they slide on. */
 		const val HOP_MOVING_EXTRA = 5.0
 		const val HOP_SLIDE_EXTRA = 12.0

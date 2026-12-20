@@ -5,7 +5,8 @@ import de.xclipsen.ircbridge.CommissionTracker
 /**
  * The commission the Auto Miner's Commissions preset works on, from the [CommissionTracker]'s list (no parsing of its
  * own). la's rule: among the open mining commissions that count here and whose ore is in reach, the most advanced one
- * (highest progress); when it is done the next one. Pure, unit-tested; the bot passes the families in reach.
+ * (highest progress); when it is done the next one. The Commission Macro orders by the fastest instead (la 2026-12-20:
+ * the least estimated ticks left, [choose]'s `ticksLeft`). Pure, unit-tested; the bot passes the families in reach.
  */
 internal object AutoMinerCommissions {
 	sealed interface Choice {
@@ -39,7 +40,8 @@ internal object AutoMinerCommissions {
 	 * being worked on, wins a tie); when none has its ore in reach and the bot may walk (Walk to Ore, [walkable] set),
 	 * the most advanced open one whose ore [walkable] accepts (one the walker found a spot for lately); else
 	 * [Choice.Wait], also when the open ones count only elsewhere ([elsewhere]); [Choice.Stop] when no mining commission
-	 * is open at all ([ALL_DONE] when every mining commission is done, else [NONE_HERE]).
+	 * is open at all ([ALL_DONE] when every mining commission is done, else [NONE_HERE]). With [ticksLeft] the fastest
+	 * comes first instead of the most advanced: the fewest estimated ticks left (unknown estimates last, by progress).
 	 */
 	fun choose(
 		commissions: List<CommissionTracker.Commission>,
@@ -48,16 +50,38 @@ internal object AutoMinerCommissions {
 		inReach: Set<String>,
 		current: String? = null,
 		walkable: ((String) -> Boolean)? = null,
+		ticksLeft: ((CommissionTracker.Commission) -> Double?)? = null,
 	): Choice {
 		val open = workable(commissions, zone, usable)
 		if (open.isEmpty()) {
 			val away = elsewhere(commissions)
 			return if (away.isNotEmpty()) Choice.Wait(away) else Choice.Stop(emptyReason(commissions))
 		}
-		val best = mostAdvanced(open.filter { it.family in inReach }, current)
-			?: walkable?.let { accepts -> mostAdvanced(open.filter { accepts(it.family!!) }, current) }
+		val pick: (List<CommissionTracker.Commission>) -> CommissionTracker.Commission? =
+			if (ticksLeft == null) { candidates -> mostAdvanced(candidates, current) } else { candidates -> fastest(candidates, current, ticksLeft) }
+		val best = pick(open.filter { it.family in inReach })
+			?: walkable?.let { accepts -> pick(open.filter { accepts(it.family!!) }) }
 		return best?.let { Choice.Work(it) } ?: Choice.Wait(open)
 	}
+
+	/**
+	 * The fewest [ticksLeft] among [candidates]; [current] keeps its place within [FASTEST_TIE] of the best (no flipping
+	 * between two nearly equal ones); without an estimate a commission comes after every estimated one, by progress.
+	 */
+	private fun fastest(
+		candidates: List<CommissionTracker.Commission>,
+		current: String?,
+		ticksLeft: (CommissionTracker.Commission) -> Double?,
+	): CommissionTracker.Commission? {
+		val estimated = candidates.mapNotNull { commission -> ticksLeft(commission)?.takeIf { it.isFinite() }?.let { commission to it } }
+		if (estimated.isEmpty()) return mostAdvanced(candidates, current)
+		val (best, bestTicks) = estimated.minBy { it.second }
+		val kept = estimated.firstOrNull { it.first.name.equals(current, ignoreCase = true) }
+		return if (kept != null && kept.second <= bestTicks * (1.0 + FASTEST_TIE)) kept.first else best
+	}
+
+	/** How much slower than the fastest the commission being worked on may be and still be kept. */
+	private const val FASTEST_TIE = 0.1
 
 	private fun mostAdvanced(candidates: List<CommissionTracker.Commission>, current: String?): CommissionTracker.Commission? {
 		var best: CommissionTracker.Commission? = null

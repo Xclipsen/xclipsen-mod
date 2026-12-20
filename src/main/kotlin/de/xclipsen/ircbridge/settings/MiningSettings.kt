@@ -372,8 +372,9 @@ internal object MiningSettings {
 		}
 		group("Travel") {
 			toggle(
-				"Etherwarp", { it.commissionMacroEtherwarp }, { config, value -> config.commissionMacroEtherwarp = value },
-				description = "Etherwarps along long ways with an Aspect of the Void from your hotbar while it has the mana; otherwise it walks.",
+				"AOTV Travel", { it.commissionMacroEtherwarp }, { config, value -> config.commissionMacroEtherwarp = value },
+				description = "Teleports with the Aspect of the Void or End from your hotbar while it has the mana: etherwarps along long ways, " +
+					"its plain teleport along straight stretches. Off, or without the mana, it walks.",
 			)
 		}
 		group("Mining") {

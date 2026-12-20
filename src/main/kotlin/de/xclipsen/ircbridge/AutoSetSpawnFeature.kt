@@ -3,7 +3,6 @@ package de.xclipsen.ircbridge
 import net.minecraft.ChatFormatting
 import net.minecraft.client.Minecraft
 import net.minecraft.network.chat.Component
-import net.minecraft.world.scores.DisplaySlot
 import java.util.Locale
 import kotlin.math.floor
 
@@ -28,7 +27,6 @@ object AutoSetSpawnFeature {
 	/** The restart spawn is refreshed once more when the sidebar countdown reaches this many seconds. */
 	private const val FINAL_REFRESH_SECONDS = 10
 	private const val GARDEN_WARP_TARGET = "garden"
-	private val restartCountdownPattern = Regex("Server closing: (\\d{1,2}):(\\d{2})")
 	private val leavingCommands = setOf("hub", "is", "lobby", "l")
 	private val leavingTargetCommands = setOf("warp", "visit", "play")
 	private val setSpawnCommands = setOf(SET_SPAWN_COMMAND, "sethome")
@@ -113,7 +111,7 @@ object AutoSetSpawnFeature {
 			restartSecondsLeft = -1
 			return
 		}
-		restartSecondsLeft = readRestartSecondsLeft(client)
+		restartSecondsLeft = LocationTracker.serverClosingSeconds
 		if (restartSecondsLeft < 0) return
 		if (!restartSpawnSet) {
 			setRestartSpawn("sidebar")
@@ -268,19 +266,6 @@ object AutoSetSpawnFeature {
 			in leavingTargetCommands -> parts.size > 1 && !(name == "warp" && parts[1] == GARDEN_WARP_TARGET)
 			else -> false
 		}
-	}
-
-	private fun readRestartSecondsLeft(client: Minecraft): Int {
-		val scoreboard = client.level?.scoreboard ?: return -1
-		val objective = scoreboard.getDisplayObjective(DisplaySlot.SIDEBAR) ?: return -1
-		for (entry in scoreboard.listPlayerScores(objective)) {
-			val team = scoreboard.getPlayersTeam(entry.owner) ?: continue
-			val line = ChatFormatting.stripFormatting(team.playerPrefix.string + team.playerSuffix.string).orEmpty()
-				.filterNot(Char::isISOControl)
-			val match = restartCountdownPattern.find(line) ?: continue
-			return match.groupValues[1].toInt() * 60 + match.groupValues[2].toInt()
-		}
-		return -1
 	}
 
 	private fun commandName(command: String): String = command.substringBefore(' ').lowercase(Locale.ROOT).take(32)

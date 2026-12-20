@@ -360,7 +360,7 @@ object AutoMinerBot {
 		}
 		if (screenGraceTicks > 0) screenGraceTicks--
 		if (WalkKeys.playerPressing()) playerInputMs = System.currentTimeMillis()
-		failsafe.check(player, moveGuards = true)?.let {
+		failsafe.check(player, moveGuards = true, nearbyPlayers = !driver.ignoresNearbyPlayers())?.let {
 			stop(it, BotStopCause.FAILSAFE)
 			return
 		}
@@ -486,7 +486,11 @@ object AutoMinerBot {
 		}
 	}
 
-	/** World change or disconnect: a run stops (a world change the failsafe did not expect is a failsafe). */
+	/**
+	 * World change or disconnect: a run stops (a world change the failsafe did not expect is a failsafe), unless the
+	 * driver travels (its own server warp) or expects this one ([MinerDriver.expectsWorldChange], a server restart's
+	 * evacuation): then the driver goes on from wherever the player lands.
+	 */
 	fun onWorldChange(disconnect: Boolean) {
 		gourmandActive = false
 		alarm.cancel()
@@ -496,12 +500,14 @@ object AutoMinerBot {
 			stop("disconnected", BotScreenPolicy.disconnectCause(own), disconnectAlert = true)
 			return
 		}
-		if (state == State.TRAVEL) {
+		val expected = state != State.TRAVEL && driver.expectsWorldChange()
+		if (state == State.TRAVEL || expected) {
 			// The driver's own server warp: the run goes on once the player stands where it warped to.
 			failsafe.onWorldChange()
+			if (expected) travel("the server restarted")
 			driver.onTravelWorldChange()
 			lastEye = null
-			AutoMinerDebug.log { "WORLD change while travelling" }
+			AutoMinerDebug.log { "WORLD change while travelling${if (expected) " (expected by the ${settings.label})" else ""}" }
 			return
 		}
 		val reason = failsafe.onWorldChange() ?: "moved to another world"
@@ -755,6 +761,17 @@ object AutoMinerBot {
 			return
 		}
 		if (++toolSwitchTicks > TOOL_SWITCH_TIMEOUT_TICKS) stop("could not switch to the mining tool in slot ${toolSlot + 1}", BotStopCause.FAILSAFE)
+	}
+
+	/**
+	 * The driver sets out on a server warp in the middle of the run (cold, a server restart): the mining lets go of its
+	 * targets, the attack key, the camera and body moves, and [State.TRAVEL] hands every tick to [MinerDriver.tickTravel].
+	 */
+	internal fun travel(why: String) {
+		releaseForTrip(why)
+		endBodyMoves()
+		HumanRotation.clear()
+		setState(State.TRAVEL, why)
 	}
 
 	/** The tool back in hand, then mining (after a claim, a travel or the player's own item). */
@@ -1909,7 +1926,7 @@ object AutoMinerBot {
 		}
 		val player = client.player
 		if (player != null && client.level != null) {
-			failsafe.check(player, moveGuards = false)?.let {
+			failsafe.check(player, moveGuards = false, nearbyPlayers = !driver.ignoresNearbyPlayers())?.let {
 				stop(it, BotStopCause.FAILSAFE)
 				return
 			}
