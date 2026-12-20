@@ -9,6 +9,7 @@ import de.xclipsen.ircbridge.automation.TransmissionFlags.FULL_CUBE
 import de.xclipsen.ircbridge.automation.TransmissionFlags.LANDING_SHAPE
 import de.xclipsen.ircbridge.automation.TransmissionFlags.PANE
 import de.xclipsen.ircbridge.automation.TransmissionFlags.PASSABLE
+import net.minecraft.core.BlockPos
 import kotlin.math.floor
 
 /**
@@ -151,6 +152,56 @@ internal object HideonleafAotv {
 		out[1] = landingY
 		out[2] = landingZ
 		return true
+	}
+
+	/**
+	 * Whether a transmission from the feet ([feetX], [feetY], [feetZ], standing eye) at [yaw]/[pitch] lands in cell
+	 * [landing] under both close-floor outcomes ([predict]), so either way Hypixel takes the feet end up there.
+	 */
+	fun landsOn(cells: WarpCells, feetX: Double, feetY: Double, feetZ: Double, yaw: Float, pitch: Float, range: Double, landing: Long): Boolean {
+		val direction = EtherwarpRays.look(yaw, pitch)
+		val out = DoubleArray(3)
+		for (closeFloor in CLOSE_FLOOR_OUTCOMES) {
+			if (!predictInto(
+					cells, feetX, feetY, feetZ, EtherwarpRays.STAND_EYE_HEIGHT, direction[0], direction[1], direction[2], range, out, closeFloor,
+				)
+			) {
+				return false
+			}
+			if (floor(out[0]).toInt() != BlockPos.getX(landing) || floor(out[1] + LANDING_Y_EPSILON).toInt() != BlockPos.getY(landing) ||
+				floor(out[2]).toInt() != BlockPos.getZ(landing)
+			) {
+				return false
+			}
+		}
+		return true
+	}
+
+	/**
+	 * A rotation from the feet's standing eye towards [aimX], [aimY], [aimZ] (or a little above or below it) whose
+	 * transmission lands in cell [landing] ([landsOn]), written into [out] as yaw and pitch; false when none does.
+	 */
+	fun aimOnto(
+		cells: WarpCells,
+		feetX: Double,
+		feetY: Double,
+		feetZ: Double,
+		aimX: Double,
+		aimY: Double,
+		aimZ: Double,
+		range: Double,
+		landing: Long,
+		out: FloatArray,
+	): Boolean {
+		val eyeY = feetY + EtherwarpRays.STAND_EYE_HEIGHT
+		for (offset in AIM_OFFSETS) {
+			val rotation = EtherwarpRays.rotationTo(feetX, eyeY, feetZ, aimX, aimY + offset, aimZ)
+			if (!landsOn(cells, feetX, feetY, feetZ, rotation[0], rotation[1], range, landing)) continue
+			out[0] = rotation[0]
+			out[1] = rotation[1]
+			return true
+		}
+		return false
 	}
 
 	/**
@@ -385,6 +436,14 @@ internal object HideonleafAotv {
 	/** `Mth.sign`. */
 	private fun sign(value: Double): Int = if (value == 0.0) 0 else if (value > 0.0) 1 else -1
 
+	private val CLOSE_FLOOR_OUTCOMES = booleanArrayOf(true, false)
+	/**
+	 * Aim heights tried around the planned point. Level, the transmission runs its full range on; lower, the ray meets
+	 * the floor and the march stops just before it, which reaches cells nearer than the range.
+	 */
+	private val AIM_OFFSETS = doubleArrayOf(0.0, -0.3, 0.3, -0.6, -0.9)
+	/** The predicted feet y is a whole block; a hair above keeps floor() on it. */
+	private const val LANDING_Y_EPSILON = 1.0e-6
 	private const val FREE = 0
 	private const val BLOCKED = 1
 	private const val UNKNOWN_RESULT = 2
