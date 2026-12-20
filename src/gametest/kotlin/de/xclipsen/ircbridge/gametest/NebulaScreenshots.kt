@@ -81,6 +81,12 @@ object NebulaScreenshots : ScreenshotProvider {
 		) { client -> openNebula(client, "MINING", "MINESHAFT_AUTOWARP") }
 
 		screens.register(
+			name = "nebula-chscanner",
+			description = "Mining with CH Scanner selected: the four target groups, box style, tracer, chat and title",
+			needsWorld = true,
+		) { client -> openNebula(client, "MINING", "CH_SCANNER") }
+
+		screens.register(
 			name = "nebula-sven",
 			description = "Galatea with Sven 5 Solver selected: its toggles, box style and colour",
 			needsWorld = true,

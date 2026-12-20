@@ -25,18 +25,22 @@ enum class EspBoxStyle(val serializedName: String, val displayName: String, val 
 
 /**
  * The shared x-ray ESP renderer: boxes seen through walls and tracers from the crosshair. Used by the Safari ESPs,
- * Visitor Helper and Sven 5 Solver.
+ * Visitor Helper, Sven 5 Solver and CH Scanner.
  */
 object SafariEspRenderer {
 	private val geometryBuffers = XclipsenGeometryBuffers()
-	fun renderBoxes(context: LevelRenderContext, boxes: List<AABB>, color: Int, showBoxes: Boolean = true, tracerEnabled: Boolean = true) {
-		if (boxes.isEmpty()) {
+	fun renderBoxes(context: LevelRenderContext, boxes: List<AABB>, color: Int, showBoxes: Boolean = true, tracerEnabled: Boolean = true) =
+		renderBoxes(context, boxes, color, showBoxes, showBoxes, tracerEnabled)
+
+	/** Like [renderBox] for many boxes of one [color]. */
+	fun renderBoxes(context: LevelRenderContext, boxes: List<AABB>, color: Int, fill: Boolean, outline: Boolean, tracer: Boolean) {
+		if (boxes.isEmpty() || (!fill && !outline && !tracer)) {
 			return
 		}
 		val (red, green, blue) = ClientColor.rgbFloatChannels(color)
 		draw(context) { entry, lineConsumer, fillConsumer, tracerStart ->
 			for (box in boxes) {
-				drawTarget(entry, lineConsumer, fillConsumer, tracerStart, box, color, red, green, blue, showBoxes, showBoxes, tracerEnabled)
+				drawTarget(entry, lineConsumer, fillConsumer, tracerStart, box, color, red, green, blue, fill, outline, tracer)
 			}
 		}
 	}

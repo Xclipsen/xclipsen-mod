@@ -1,6 +1,7 @@
 package de.xclipsen.ircbridge.settings
 
 import de.xclipsen.ircbridge.ConfigSection
+import de.xclipsen.ircbridge.EspBoxStyle
 import de.xclipsen.ircbridge.MineshaftAutoWarpFeature
 import de.xclipsen.ircbridge.PickaxeAbilityCooldownFeature
 
@@ -101,6 +102,63 @@ internal object MiningSettings {
 		}
 	}
 
+	private val chScanner = moduleSettings(ConfigSection.CH_SCANNER) {
+		group("Targets") {
+			toggle(
+				"Crystal Places",
+				{ it.chScannerCrystalsEnabled },
+				{ config, value -> config.chScannerCrystalsEnabled = value },
+				description = "King, Queen, City, Temple, Bal and the Mines of Divan gold room with its gold height and how much of the hardstone under it is broken.",
+			)
+			toggle(
+				"Mob and NPC Spots",
+				{ it.chScannerMobSpotsEnabled },
+				{ config, value -> config.chScannerMobSpotsEnabled = value },
+				description = "Corleone Dock and Hole, Key Guardian Spiral and Tower, Xalx, Pete and Odawa.",
+			)
+			toggle(
+				"Grottos and Dragon",
+				{ it.chScannerGrottosEnabled },
+				{ config, value -> config.chScannerGrottosEnabled = value },
+				description = "Fairy Grottos with their magenta glass count, and the Golden Dragon nest with its eggs.",
+			)
+			toggle(
+				"Worm Fishing",
+				{ it.chScannerWormFishingEnabled },
+				{ config, value -> config.chScannerWormFishingEnabled = value },
+				description = "Open lava above y 63 in the Precursor Remnants and east of the Goblin Holdout.",
+			)
+		}
+		group("Display") {
+			dropdown(
+				"Style",
+				EspBoxStyle.entries,
+				EspBoxStyle::displayName,
+				{ EspBoxStyle.from(it.chScannerBoxStyle) },
+				{ config, value -> config.chScannerBoxStyle = value.serializedName },
+				description = "Box: a translucent box. Wireframe: its outline. Both: box and outline.",
+			)
+			toggle(
+				"Tracer",
+				{ it.chScannerTracerEnabled },
+				{ config, value -> config.chScannerTracerEnabled = value },
+				description = "Draws a line from the crosshair to every found place.",
+			)
+			toggle(
+				"Chat Message",
+				{ it.chScannerChatEnabled },
+				{ config, value -> config.chScannerChatEnabled = value },
+				description = "Posts each newly found place with its coordinates in chat.",
+			)
+			toggle(
+				"Title",
+				{ it.chScannerTitleEnabled },
+				{ config, value -> config.chScannerTitleEnabled = value },
+				description = "Shows each newly found place as a title on screen.",
+			)
+		}
+	}
+
 	private val mineshaftAutoWarp = moduleSettings(ConfigSection.MINESHAFT_AUTOWARP) {
 		group {
 			text(
@@ -154,7 +212,7 @@ internal object MiningSettings {
 		}
 	}
 
-	val modules: List<ModuleSettings> = listOf(pickaxeCooldown, commissions, miningSpread, corpseEsp, mineshaftAutoWarp)
+	val modules: List<ModuleSettings> = listOf(pickaxeCooldown, commissions, miningSpread, corpseEsp, chScanner, mineshaftAutoWarp)
 
 	/** Like the classic ClickGUI's `text.trim().toLong()`: no separators. */
 	private fun parseTrimmedLong(raw: String): Long? = raw.trim().toLongOrNull()
