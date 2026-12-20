@@ -94,6 +94,14 @@ object PickaxeAbilityCooldownFeature {
 		return status?.let { applyRecentUse(it, now) }
 	}
 
+	/** Milliseconds until the ability is ready (0 once it is), or null without a countdown to go by. */
+	fun readyInMs(now: Long = System.currentTimeMillis()): Long? {
+		val status = currentStatus() ?: return null
+		if (status.ready) return 0L
+		val readyAt = trackedStatus?.readyAtMs ?: return null
+		return (readyAt - now).coerceAtLeast(1L)
+	}
+
 	/** A pickaxe ability line Hypixel sends ([parseLine]). */
 	sealed interface AbilityLine {
 		/** "You used your <Ability> Pickaxe Ability!" */

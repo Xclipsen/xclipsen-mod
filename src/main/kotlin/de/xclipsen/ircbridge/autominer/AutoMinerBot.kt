@@ -49,6 +49,7 @@ import net.minecraft.world.entity.Pose
 import net.minecraft.world.entity.ai.attributes.Attributes
 import net.minecraft.world.item.ItemStack
 import net.minecraft.world.level.ClipContext
+import net.minecraft.world.level.Level
 import net.minecraft.world.level.block.Blocks
 import net.minecraft.world.level.block.state.BlockState
 import net.minecraft.world.phys.BlockHitResult
@@ -58,6 +59,7 @@ import net.minecraft.world.phys.Vec3
 import org.slf4j.LoggerFactory
 import java.util.Locale
 import kotlin.math.abs
+import kotlin.math.ceil
 
 /**
  * The shared mining engine of the Auto Miner and the Commission Macro: it mines the ore in reach on the mining islands
@@ -591,8 +593,8 @@ object AutoMinerBot {
 		}
 		AutoMinerDebug.log {
 			"START ${settings.label} at ${AutomationDebug.xyz(player.x, player.y, player.z)} island=${miningIsland()} area='${LocationTracker.currentArea}' " +
-				"zone='${LocationTracker.currentZone}' tool=${slot + 1} preset=${AutoMinerOptions.preset} mode=${modeLabel()} " +
-				"families=${startPlan.families.sorted()} blocks=${startPlan.blockIds.size} ability=${startPlan.useAbility}"
+				"zone='${LocationTracker.currentZone}' tool=${slot + 1} mode=${modeLabel()} " +
+				"families=${startPlan.families.sorted()} ability=${startPlan.useAbility}"
 		}
 		announce(if (state == State.TRAVEL) "started: ${modeLabel()}, warping to the Dwarven Base Camp first." else "started: ${modeLabel()}.")
 		LOGGER.info("{} started on {} ({})", settings.label, miningIsland(), modeLabel())
@@ -1336,7 +1338,8 @@ object AutoMinerBot {
 	 * checked from the lowered eye). Only standing on the ground, and only towards level, safe ground
 	 * ([AutoMinerBodyMoves.stepClear], no other player in the way) from which the aim point stays in sight all along
 	 * ([pointHits] from the predicted eyes) and turns at most [AutoMinerBodyMoves.MAX_AIM_TURN]: [followTarget] keeps
-	 * the camera on it as the eye moves.
+	 * the camera on it as the eye moves. While Pickobulus is about to be thrown ([pickobulusSoon]) no step ends under a
+	 * block right above the head, where no throw starts.
 	 */
 	private fun tryStep(client: Minecraft, player: LocalPlayer, tick: Long): Boolean {
 		val current = target ?: return false
@@ -1367,6 +1370,7 @@ object AutoMinerBot {
 		val eye = if (plan.sneak) player.eyePosition.subtract(0.0, crouchDrop(player), 0.0) else player.eyePosition
 		val vector = DoubleArray(2)
 		val keys = bodyMoves.stepOrder(player.x - stepAnchorX, player.z - stepAnchorZ, player.yRot, distance)
+		val throwSoon = pickobulusSoon()
 		val rejected = StringBuilder()
 		for (key in keys) {
 			AutoMinerBodyMoves.stepVector(key, player.yRot, vector)
@@ -1378,6 +1382,8 @@ object AutoMinerBot {
 				// The camera follows the aim point as the eye moves: a step that swings it far would pull the crosshair off.
 				AutoMinerBodyMoves.aimTurn(eye.x, eye.y, eye.z, point.x, point.y, point.z, dx * distance, dz * distance) > AutoMinerBodyMoves.MAX_AIM_TURN -> "turn"
 				!AutoMinerBodyMoves.stepClear(cells, player.x, player.z, cellY, feet, dx, dz, distance) -> "ground"
+				// Under a block right above the head no Pickobulus throw starts (its start lies above the eye).
+				throwSoon && ceilingAboveHead(level, player.x + dx * distance, feet, player.z + dz * distance) -> "ceiling"
 				AutoMinerTargeting.playerInLine(client, Vec3(player.x, body, player.z), Vec3(player.x + dx * reach, body, player.z + dz * reach)) -> "player"
 				!STEP_SIGHT_SAMPLES.all { share -> pointHits(client, player, eye.add(dx * distance * share, 0.0, dz * distance * share), current.pos, point) } -> "sight"
 				else -> null
@@ -1393,6 +1399,21 @@ object AutoMinerBot {
 				if (rejected.isEmpty()) " all keys too far from the spot" else rejected
 		}
 		return false
+	}
+
+	/** Pickobulus is the plan's ability and ready, or ready within [STEP_THROW_SOON_MS]. */
+	private fun pickobulusSoon(): Boolean {
+		if (plan?.useAbility != true) return false
+		val status = PickaxeAbilityCooldownFeature.currentStatus() ?: return false
+		if (!status.name.equals(PICKOBULUS, ignoreCase = true)) return false
+		val readyIn = PickaxeAbilityCooldownFeature.readyInMs() ?: return false
+		return readyIn <= STEP_THROW_SOON_MS
+	}
+
+	/** A collision block right above the head of a player standing with the feet at [feet] at ([x], [z]). */
+	private fun ceilingAboveHead(level: Level, x: Double, feet: Double, z: Double): Boolean {
+		val pos = BlockPos.containing(x, ceil(feet + STANDING_HEIGHT), z)
+		return !level.getBlockState(pos).getCollisionShape(level, pos).isEmpty
 	}
 
 	/**
@@ -1690,7 +1711,7 @@ object AutoMinerBot {
 		val crosshair = after == null && crosshairPick
 		return AutoMinerTargeting.TargetRequest(
 			mode = current.mode, families = current.families, fallbackFamilies = current.fallbackFamilies,
-			blockIds = current.blockIds, wishedShaft = current.wishedShaft,
+			wishedShaft = current.wishedShaft,
 			variation = if (crosshair) 0.0 else settings.variation, excluded = excludedNow, after = after,
 			trail = if (crosshair) null else trail(after),
 			lookSpeed = if (crosshair) settings.lookSpeed / CROSSHAIR_TURN_WEIGHT else settings.lookSpeed,
@@ -2040,7 +2061,7 @@ object AutoMinerBot {
 			digStartTick >= 0 -> "${HotbarSwapGuard.currentTick() - digStartTick}t of ${current.ticks}"
 			else -> "not started (restart=$restart)"
 		}
-		return "running=$isRunning module='${settings.label}' state=$state preset=${AutoMinerOptions.preset} mode=${modeLabel()} " +
+		return "running=$isRunning module='${settings.label}' state=$state mode=${modeLabel()} " +
 			"target=${current?.let { "${it.pos.toShortString()} ${it.family}" } ?: "none"} " +
 			"dig=$dig next=${next?.pos?.toShortString() ?: "none"} carry=${carryPos?.toShortString() ?: "none"} blocks=$blocksMined " +
 			String.format(Locale.ROOT, "(%.1f/min, last %dt)", blocksPerMinute(), lastBreakTicks) +
@@ -2157,6 +2178,10 @@ object AutoMinerBot {
 	private const val ABILITY_RESULT_TIMEOUT_TICKS = 30L
 	private const val ABILITY_RETRY_MS = 30_000L
 	private const val PICKOBULUS_RECHECK_MS = 5_000L
+	/** A step does not end under a low ceiling while Pickobulus is ready within this ([pickobulusSoon]). */
+	private const val STEP_THROW_SOON_MS = 3_000L
+	/** A standing player's height (feet to the top of the head). */
+	private const val STANDING_HEIGHT = 1.8
 	/** An eye that moved less than this (squared blocks) in a tick stands still; 0.01 blocks. */
 	private const val MOVE_EPSILON_SQ = 1.0E-4
 	/** Ticks after the bot's sneak press or release in which a purely vertical eye move is the crouch, not the player. */
