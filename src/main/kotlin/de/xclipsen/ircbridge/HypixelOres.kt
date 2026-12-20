@@ -41,8 +41,11 @@ object HypixelOres {
 			contextGlacite = contextIsland == IslandType.MINESHAFT || isInGlaciteTunnels()
 		}
 		val island = contextIsland ?: return null
-		val glacite = contextGlacite
-		val block = state.block
+		return familyOn(state.block, island, contextGlacite)
+	}
+
+	/** The ore family of [block] on [island] ([glacite] for the Glacite Tunnels and Mineshafts), or null for non-ores. */
+	fun familyOn(block: Block, island: IslandType, glacite: Boolean): String? {
 		when (block) {
 			GRAY_WOOL, CYAN_TERRACOTTA -> return if (island == IslandType.DWARVEN_MINES || glacite) MITHRIL else null
 			Blocks.PRISMARINE, Blocks.PRISMARINE_BRICKS, Blocks.DARK_PRISMARINE, LIGHT_BLUE_WOOL ->

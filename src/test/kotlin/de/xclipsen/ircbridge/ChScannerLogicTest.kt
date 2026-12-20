@@ -3,6 +3,7 @@ package de.xclipsen.ircbridge
 import net.minecraft.SharedConstants
 import net.minecraft.core.BlockPos
 import net.minecraft.server.Bootstrap
+import net.minecraft.world.item.DyeColor
 import net.minecraft.world.level.block.Block
 import net.minecraft.world.level.block.Blocks
 import net.minecraft.world.level.block.state.BlockState
@@ -119,9 +120,13 @@ class ChScannerLogicTest {
 		assertEquals(0, fresh.broken)
 		assertEquals(64, fresh.goldY())
 
-		// Two holes under gold.
+		// Two holes and a cobblestone under gold; ores, gemstones and Mithril there still hold it.
 		level.set(730, 63, 400, Blocks.AIR)
 		level.set(731, 63, 400, Blocks.CAVE_AIR)
+		level.set(732, 63, 400, Blocks.COBBLESTONE)
+		level.set(733, 63, 400, Blocks.COAL_ORE)
+		level.set(734, 63, 400, Blocks.STAINED_GLASS.pick(DyeColor.RED))
+		level.set(735, 63, 400, Blocks.PRISMARINE_BRICKS)
 		// Bottom gold mined, gold above and hardstone intact: counted, not broken.
 		level.set(750, 64, 410, Blocks.AIR)
 		level.set(750, 65, 410, Blocks.GOLD_BLOCK)
@@ -131,8 +136,21 @@ class ChScannerLogicTest {
 		level.set(740, 63, 420, Blocks.AIR)
 		val dug = MinesOfDivan.measure(level, marker, 64, all)
 		assertEquals(99 * 98 - 1, dug.cells)
-		assertEquals(2, dug.broken)
+		assertEquals(3, dug.broken)
 		assertEquals(64, dug.goldY())
+	}
+
+	@Test
+	fun `only Hard Stone and ores under the gold hold it`() {
+		val holding = listOf(
+			Blocks.STONE, Blocks.WOOL.pick(DyeColor.GRAY), Blocks.DYED_TERRACOTTA.pick(DyeColor.CYAN), Blocks.IRON_ORE,
+			Blocks.DIAMOND_ORE, Blocks.STAINED_GLASS_PANE.pick(DyeColor.YELLOW), Blocks.WOOL.pick(DyeColor.LIGHT_BLUE),
+			Blocks.PRISMARINE, Blocks.OBSIDIAN, Blocks.GOLD_BLOCK,
+		)
+		for (block in holding) assertTrue(MinesOfDivan.holdsGold(block.defaultBlockState()), "$block")
+		for (block in listOf(Blocks.AIR, Blocks.CAVE_AIR, Blocks.COBBLESTONE, Blocks.GRAVEL, Blocks.LAVA, Blocks.POLISHED_ANDESITE)) {
+			assertFalse(MinesOfDivan.holdsGold(block.defaultBlockState()), "$block")
+		}
 	}
 
 	@Test
