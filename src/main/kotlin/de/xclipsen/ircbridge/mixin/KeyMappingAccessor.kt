@@ -8,4 +8,8 @@ import org.spongepowered.asm.mixin.gen.Accessor
 interface KeyMappingAccessor {
 	@Accessor("clickCount")
 	fun xclipsenSetClickCount(value: Int)
+
+	/** The key's real state from the keyboard, under every isDown() override (WalkKeys asks whether the player moves). */
+	@Accessor("isDown")
+	fun xclipsenRawDown(): Boolean
 }

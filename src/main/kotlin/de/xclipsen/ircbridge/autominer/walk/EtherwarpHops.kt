@@ -1,0 +1,191 @@
+package de.xclipsen.ircbridge.autominer.walk
+
+import de.xclipsen.ircbridge.automation.EtherwarpRays
+import de.xclipsen.ircbridge.automation.TransmissionFlags
+import de.xclipsen.ircbridge.automation.WarpBlocks
+import de.xclipsen.ircbridge.automation.WarpCells
+import de.xclipsen.ircbridge.hideonleaf.HideonleafAotv
+import net.minecraft.core.BlockPos
+import kotlin.math.sqrt
+
+/**
+ * Etherwarp hops for a walk (Walk to Ore's travel): the cell furthest along a [WalkPath] that the player can etherwarp
+ * onto from where the eye is, so a long walk becomes one warp and the short rest of the way. Only cells of the path are
+ * tried: the walker already knows the way on from each of them. A cell counts when its floor block (the block under the
+ * open feet cell) is the first block a robust etherwarp ray stops at ([EtherwarpRays.aimAt], [EtherwarpRays.hitsRobustly]:
+ * top two cells free, clear line of sight, within range) and the warp lands on that cell.
+ *
+ * [findTransmission] does the same for the AOTV's plain right click (instant transmission, 8 blocks plus Tuned
+ * Transmission straight ahead): the path cell furthest along that a transmission from the standing eye lands on under
+ * both of Hypixel's close-floor outcomes ([HideonleafAotv.landsOn]). Pure, unit-tested.
+ */
+internal object EtherwarpHops {
+	/** A warp onto [target] (the floor block), landing on path cell [pathIndex] ([landing], the feet cell). */
+	class Hop(
+		val target: Long,
+		val landing: Long,
+		val pathIndex: Int,
+		val yaw: Float,
+		val pitch: Float,
+		/** Path blocks the warp saves (walked length from the feet to the landing cell). */
+		val saved: Double,
+		/** Straight distance from the eye to the target block's centre. */
+		val distance: Double,
+		/**
+		 * Set for an instant transmission (no sneak): the point the camera aims at, from which the step aims again once
+		 * the feet stopped ([HideonleafAotv.aimOnto]); [target] and [landing] are then both the landing cell.
+		 */
+		val aimPoint: DoubleArray? = null,
+	) {
+		val isTransmission: Boolean get() = aimPoint != null
+	}
+
+	/**
+	 * The hop furthest along [path] from the path cell [fromIndex] (the one the feet stand at or head for) that saves at
+	 * least [minSaved] blocks of walking, seen from the sneaking eye ([eyeX], [eyeY], [eyeZ]) within [range]; null when
+	 * none does. Checks at most [maxChecks] cells with a full aim (each a few hundred short rays); [skip] leaves targets out
+	 * (ones the server turned down before).
+	 */
+	fun find(
+		cells: WarpCells,
+		eyeX: Double,
+		eyeY: Double,
+		eyeZ: Double,
+		path: WalkPath,
+		fromIndex: Int,
+		range: Double,
+		minSaved: Double,
+		maxChecks: Int = MAX_CHECKS,
+		skip: ((Long) -> Boolean)? = null,
+	): Hop? {
+		val size = path.cells.size
+		if (fromIndex !in 0 until size - 1) return null
+		val remaining = remainingLengths(path)
+		val left = remaining[fromIndex]
+		if (left < minSaved) return null
+		val out = FloatArray(2)
+		val look = DoubleArray(3)
+		var checks = 0
+		for (index in size - 1 downTo fromIndex + 1) {
+			val saved = left - remaining[index]
+			if (saved < minSaved) return null
+			val cell = path.cells[index]
+			val target = floorTarget(cells, cell)
+			if (target == EtherwarpRays.NONE || skip?.invoke(target) == true) continue
+			val tx = BlockPos.getX(target) + 0.5 - eyeX
+			val ty = BlockPos.getY(target) + 0.5 - eyeY
+			val tz = BlockPos.getZ(target) + 0.5 - eyeZ
+			val distance = sqrt(tx * tx + ty * ty + tz * tz)
+			if (distance > range) continue
+			if (++checks > maxChecks) return null
+			if (!EtherwarpRays.aimAtInto(cells, eyeX, eyeY, eyeZ, target, range, 0L, out, look)) continue
+			if (!EtherwarpRays.hitsRobustly(cells, eyeX, eyeY, eyeZ, out[0], out[1], target, range)) continue
+			return Hop(target, cell, index, out[0], out[1], saved, distance)
+		}
+		return null
+	}
+
+	/**
+	 * The transmission hop furthest along [path] from path cell [fromIndex] that saves at least [minSaved] blocks of
+	 * walking, from the feet ([feetX], [feetY], [feetZ]) standing (not sneaking) with transmission [range]; null when none
+	 * does. A path cell counts when it stands on a full block, lies within the range and a rotation towards it (or a
+	 * little above or below its middle) lands on it under both close-floor outcomes: at the end of the range, or in
+	 * front of the wall a straight stretch runs into. Checks at most [maxChecks] cells; [skip] leaves cells out.
+	 */
+	fun findTransmission(
+		cells: WarpCells,
+		feetX: Double,
+		feetY: Double,
+		feetZ: Double,
+		path: WalkPath,
+		fromIndex: Int,
+		range: Double,
+		minSaved: Double,
+		maxChecks: Int = MAX_TRANSMISSION_CHECKS,
+		skip: ((Long) -> Boolean)? = null,
+	): Hop? {
+		val size = path.cells.size
+		if (fromIndex !in 0 until size - 1) return null
+		val remaining = remainingLengths(path)
+		val left = remaining[fromIndex]
+		if (left < minSaved) return null
+		val eyeY = feetY + EtherwarpRays.STAND_EYE_HEIGHT
+		val rotation = FloatArray(2)
+		var checks = 0
+		for (index in size - 1 downTo fromIndex + 1) {
+			val saved = left - remaining[index]
+			if (saved < minSaved) return null
+			val cell = path.cells[index]
+			if (skip?.invoke(cell) == true) continue
+			val x = BlockPos.getX(cell)
+			val y = BlockPos.getY(cell)
+			val z = BlockPos.getZ(cell)
+			val aimX = x + 0.5
+			val aimY = y + TRANSMISSION_AIM_HEIGHT
+			val aimZ = z + 0.5
+			val dx = aimX - feetX
+			val dy = aimY - eyeY
+			val dz = aimZ - feetZ
+			val distance = sqrt(dx * dx + dy * dy + dz * dz)
+			if (distance > range + 1.0) continue
+			val floor = cells.info(x, y - 1, z)
+			if (floor.aotv and TransmissionFlags.PASSABLE != 0 || floor.aotv and TransmissionFlags.FULL_CUBE == 0) continue
+			if (++checks > maxChecks) return null
+			if (!HideonleafAotv.aimOnto(cells, feetX, feetY, feetZ, aimX, aimY, aimZ, range, cell, rotation)) continue
+			return Hop(cell, cell, index, rotation[0], rotation[1], saved, distance, doubleArrayOf(aimX, aimY, aimZ))
+		}
+		return null
+	}
+
+	/**
+	 * The floor block an etherwarp onto walk cell [cell] targets: the block under an open feet cell when the warp lands
+	 * exactly on [cell] (not a fence or wall, which lands a block higher, nor a block a click would interact with);
+	 * [EtherwarpRays.NONE] otherwise (a low floor such as snow layers inside the feet cell, an unknown cell).
+	 */
+	fun floorTarget(cells: WarpCells, cell: Long): Long {
+		val x = BlockPos.getX(cell)
+		val y = BlockPos.getY(cell)
+		val z = BlockPos.getZ(cell)
+		val feet = cells.flags(x, y, z)
+		val head = cells.flags(x, y + 1, z)
+		if (feet and WarpBlocks.ETHER_PASS == 0 || (feet or head) and (WarpBlocks.CLEARANCE_BLOCK or WarpBlocks.UNKNOWN) != 0) return EtherwarpRays.NONE
+		val floor = cells.flags(x, y - 1, z)
+		if (floor and (WarpBlocks.ETHER_PASS or WarpBlocks.NO_TARGET or WarpBlocks.UNKNOWN or WarpBlocks.TALL) != 0) return EtherwarpRays.NONE
+		return BlockPos.asLong(x, y - 1, z)
+	}
+
+	/** Grid length from each path cell to the end. */
+	fun remainingLengths(path: WalkPath): DoubleArray {
+		val size = path.cells.size
+		val remaining = DoubleArray(size)
+		for (index in size - 2 downTo 0) remaining[index] = remaining[index + 1] + WalkPath.horizontal(path.cells[index], path.cells[index + 1])
+		return remaining
+	}
+
+	/**
+	 * The path cell nearest the feet ([x], [z]) between [from] and [to] (cell indices, e.g. the follower's last and next
+	 * waypoint): where the remaining walk is measured from.
+	 */
+	fun nearestIndex(path: WalkPath, x: Double, z: Double, from: Int, to: Int): Int {
+		var best = from.coerceIn(0, path.cells.size - 1)
+		var bestDistance = Double.MAX_VALUE
+		for (index in from.coerceAtLeast(0)..to.coerceAtMost(path.cells.size - 1)) {
+			val cell = path.cells[index]
+			val dx = BlockPos.getX(cell) + 0.5 - x
+			val dz = BlockPos.getZ(cell) + 0.5 - z
+			val distance = dx * dx + dz * dz
+			if (distance < bestDistance) {
+				bestDistance = distance
+				best = index
+			}
+		}
+		return best
+	}
+
+	/** Full aims tried per search; the furthest cells come first, so the best hop is usually among the first few. */
+	const val MAX_CHECKS = 48
+	/** Fewer for transmissions: each tries several aims, and the search runs on the client tick. */
+	const val MAX_TRANSMISSION_CHECKS = 12
+	/** A transmission aims at this height above a landing cell's floor: the middle of the band that lands on it. */
+	const val TRANSMISSION_AIM_HEIGHT = 1.0
+}

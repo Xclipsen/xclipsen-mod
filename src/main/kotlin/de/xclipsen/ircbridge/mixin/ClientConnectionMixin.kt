@@ -8,6 +8,7 @@ import de.xclipsen.ircbridge.ClientSessionLifecycle
 import de.xclipsen.ircbridge.ServerTickTracker
 import de.xclipsen.ircbridge.automation.HumanRotation
 import de.xclipsen.ircbridge.hideonleaf.HideonleafTelemetry
+import de.xclipsen.ircbridge.automation.EtherwarpStep
 import io.netty.channel.ChannelFutureListener
 import io.netty.channel.ChannelHandlerContext
 import net.minecraft.network.Connection
@@ -45,6 +46,7 @@ abstract class ClientConnectionMixin {
 		if (packet is ClientboundPlayerPositionPacket) {
 			MousematFeature.onServerTeleport()
 			EtherwarpWaypointAssist.onServerTeleport()
+			EtherwarpStep.onServerTeleport()
 			HideonleafTelemetry.onPositionPacket(packet)
 		}
 		when (packet) {
