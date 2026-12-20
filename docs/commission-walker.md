@@ -249,6 +249,19 @@ Earlier code (what the runs found):
   0 % without a spot (was 53 %), 0 of 13 detours (was 4 of 14), walked/ref median 1.08, max 1.17.
 
 
+### Phase 3: AOTV travel, the way back, far trips (2026-12-20, server at load 20–31, client 1–20 fps)
+
+| run | setup | result |
+|---|---|---|
+| s2-aotv | tunnel start, 360 s | 74.4 ore/min over 4.45 min; 2 plain teleports and 1 etherwarp landed, 0 refused; stopped by the walk fall failsafe (4.8 blocks) when a 5-jump climb dropped back down |
+| s3-cold-return2 | tunnel start, `coldPerMinute=40`, 540 s | 3 returns at 85 Cold, each one `/warp camp`, then out of the camp with the guard resting; camp to first ore 185, 123, 182 ticks; 10/10 trips arrived, 9 etherwarps and 10 plain teleports landed (2 dropped after the stop); 52.6 ore/min. (Before `CampWarp.begin(campOnly)` the return counted the tunnels as arrived, never warped, and the player froze to death each time.) |
+| s3-far-peridot | `XCLIPSEN_SIM_COMMISSIONS=peridot`, start 10.5,121,211.5 next to the camp, 300 s | 2 far trips, both arrived (to a listed 44-ore spot, then 175.6 blocks to a 37-ore one, planned as one 275-block leg, 441 ticks); commission done in 3.84 min |
+| s3-portal | `XCLIPSEN_SIM_PORTAL_AT=60` | Stop at Mineshaft: stopped at the portal line |
+
+The start at the camp warp point itself (`XCLIPSEN_SIM_START_AT=0.5,128,200.5`) once let a slow client fall through
+the not yet loaded camp before the server put it back (a teleport failsafe); `AutoTest` now waits up to 400 ticks for
+the player to stand at the start position before it starts the miner.
+
 ## Not verified in game
 
 - Walking on Hypixel: the walker only presses vanilla movement keys, but Hypixel's movement checks, other players and

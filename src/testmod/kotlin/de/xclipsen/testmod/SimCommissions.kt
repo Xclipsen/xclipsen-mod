@@ -49,6 +49,15 @@ object SimCommissions {
 		Commission("Glacite Walker Slayer", null, 50, 10),
 	)
 
+	/**
+	 * A far set (`start peridot`) for the walker's far trips: only Peridot, whose listed spots lie over 100 blocks from
+	 * the Base Camp side of the tunnels (beyond the ore index), and the slayer one mining never advances.
+	 */
+	private fun peridotSet() = listOf(
+		Commission("Peridot Gemstone Collector", "gemstone:green", 100, 0),
+		Commission("Glacite Walker Slayer", null, 50, 10),
+	)
+
 	private val commissions = ArrayList<Commission>()
 	private var shownLines = 0
 	private var dirty = false
@@ -56,7 +65,11 @@ object SimCommissions {
 	/** Starts [set]: `glacite` for the Glacite Tunnels set, anything else for the Dwarven Mines one. */
 	fun start(set: String = DWARVEN): String {
 		commissions.clear()
-		commissions += if (set.equals(GLACITE, ignoreCase = true)) glaciteSet() else startSet()
+		commissions += when {
+			set.equals(GLACITE, ignoreCase = true) -> glaciteSet()
+			set.equals(PERIDOT, ignoreCase = true) -> peridotSet()
+			else -> startSet()
+		}
 		dirty = true
 		LOGGER.info("[MiningSim] Commissions started: {}", commissions.joinToString { "${it.name} ${it.done}/${it.required}" })
 		return "§aFake commissions started: ${commissions.joinToString { it.name }}."
@@ -133,6 +146,7 @@ object SimCommissions {
 
 	const val DWARVEN = "dwarven"
 	const val GLACITE = "glacite"
+	const val PERIDOT = "peridot"
 
 	/** Sorted before the sim's other tab entries ("!xsim-speed") and every real name. */
 	private fun entryName(index: Int) = String.format(Locale.ROOT, "!xsim-comm-%02d", index)

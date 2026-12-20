@@ -313,9 +313,12 @@ object AutoTest {
 	 * mod's tracker has read them.
 	 */
 	private val COMMISSIONS_SET = System.getProperty("xclipsen.autotest.commissions")?.trim()?.lowercase()
-		?.takeIf { it == "true" || it == SimCommissions.GLACITE }
+		?.takeIf { it == "true" || it == SimCommissions.GLACITE || it == SimCommissions.PERIDOT }
 	private val COMMISSIONS = COMMISSIONS_SET != null
 	private const val COMMISSIONS_WAIT_TICKS = 100
+	/** Mining runs: how long the start waits for the player to stand at the start position, and how near counts. */
+	private const val START_WAIT_TICKS = 400
+	private const val START_TOLERANCE = 1.5
 
 	private val WALK_KEYS = setOf("forward", "back", "left", "right", "jump", "sneak", "sprint", "stop")
 
@@ -408,7 +411,7 @@ object AutoTest {
 			player.connection.sendCommand("hlt set inputJitter $JITTER_TICKS")
 			SETTINGS.forEach { (key, value) -> player.connection.sendCommand("hlt set $key $value") }
 			player.connection.sendCommand("hlt mining kit")
-			if (COMMISSIONS) player.connection.sendCommand("hlt mining commissions start" + if (COMMISSIONS_SET == SimCommissions.GLACITE) " glacite" else "")
+			if (COMMISSIONS) player.connection.sendCommand("hlt mining commissions start" + if (COMMISSIONS_SET == "true") "" else " $COMMISSIONS_SET")
 			START_AT?.let { teleport(client, player.uuid, it) }
 			LOGGER.info("[AutoTest] mining run: settings {}, miner starts in {} ticks, run lasts {} s", SETTINGS, KIT_TO_START_TICKS, total / 20)
 			return
@@ -416,6 +419,14 @@ object AutoTest {
 		if (!started) {
 			if (readyTicks < SETTLE_TICKS + KIT_TO_START_TICKS) return
 			if (COMMISSIONS && !CommissionTracker.widgetSeen && readyTicks < SETTLE_TICKS + KIT_TO_START_TICKS + COMMISSIONS_WAIT_TICKS) return
+			// A loaded client may still fall through the start position's chunks while they arrive: the miner starts once
+			// the player stands there (a running miner stops on the server's correction as a teleport).
+			val startAt = START_AT
+			if (startAt != null && (!player.onGround() || player.position().distanceTo(startAt) > START_TOLERANCE) &&
+				readyTicks < SETTLE_TICKS + KIT_TO_START_TICKS + START_WAIT_TICKS
+			) {
+				return
+			}
 			started = true
 			player.connection.sendCommand("hlt mining stats reset")
 			startMiner(client)
