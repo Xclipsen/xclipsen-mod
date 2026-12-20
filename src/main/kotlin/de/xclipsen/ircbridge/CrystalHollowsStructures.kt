@@ -1,6 +1,7 @@
 package de.xclipsen.ircbridge
 
 import net.minecraft.core.BlockPos
+import net.minecraft.world.level.ChunkPos
 import net.minecraft.world.item.DyeColor
 import net.minecraft.world.level.block.Block
 import net.minecraft.world.level.block.Blocks
@@ -65,6 +66,9 @@ enum class ChStructure(
 	}),
 	QUEEN("Queen", ChScanGroup.CRYSTALS, ChQuarter.ANY, 5, 0, 5, 0, GOLD, {
 		listOf(Blocks.STONE, Blocks.ACACIA_WOOD, Blocks.ACACIA_WOOD, Blocks.ACACIA_WOOD, Blocks.ACACIA_WOOD, Blocks.CAULDRON)
+	}),
+	DIVAN("Mines of Divan", ChScanGroup.CRYSTALS, ChQuarter.MITHRIL, 0, 0, 5, 0, GOLD, {
+		listOf(Blocks.QUARTZ_PILLAR, Blocks.QUARTZ_STAIRS, Blocks.STONE_BRICK_STAIRS, Blocks.CHISELED_STONE_BRICKS)
 	}),
 	CITY("City", ChScanGroup.CRYSTALS, ChQuarter.PRECURSOR, 5, 24, 0, -17, GOLD, {
 		listOf(
@@ -136,7 +140,7 @@ enum class ChStructure(
 	}
 }
 
-/** The Mines of Divan gold room and the Golden Dragon nest's eggs, Fairy Grotto glass and Worm Fishing lava. */
+/** The Golden Dragon nest's eggs, Fairy Grotto glass and Worm Fishing lava. */
 object ChScanRules {
 	val MAGENTA_GLASS: Block get() = Blocks.STAINED_GLASS.pick(DyeColor.MAGENTA)
 	val MAGENTA_GLASS_PANE: Block get() = Blocks.STAINED_GLASS_PANE.pick(DyeColor.MAGENTA)
@@ -178,89 +182,93 @@ object ChScanRules {
 	private const val WORM_MIN_Y = 63
 }
 
-/** The connected [slabs] of a flood fill and the [room] they form, if any. */
-data class FloorFill(val slabs: Int, val room: MinesOfDivanRoom?)
+/** Running counts of one pass over the Mines of Divan gold field, filled chunk by chunk. */
+class HardstoneTally {
+	/** Columns of the field that hold gold in the lowest layers; [broken] of them have no hardstone under the field. */
+	var cells = 0
+	var broken = 0
+	private val lowestGold = IntArray(MinesOfDivan.SEARCH_HEIGHT)
+	private var searchFrom = 0
+
+	fun begin(goldY: Int) {
+		cells = 0
+		broken = 0
+		lowestGold.fill(0)
+		searchFrom = goldY
+	}
+
+	internal fun count(lowestY: Int, holeBelowField: Boolean) {
+		cells++
+		if (holeBelowField) broken++
+		lowestGold[lowestY - searchFrom]++
+	}
+
+	/** The height most columns' lowest gold sits at, or null before any gold was seen. */
+	fun goldY(): Int? {
+		var best = -1
+		for (index in lowestGold.indices) if (lowestGold[index] > 0 && (best < 0 || lowestGold[index] > lowestGold[best])) best = index
+		return if (best < 0) null else searchFrom + best
+	}
+}
 
 /**
- * The Mines of Divan gold room: a 26x26 floor of smooth stone slabs with about 940 gold blocks in four layers on it and
- * hardstone below. It is the same template in every lobby, only at another height; a gold block standing on a slab in
- * the Mithril Deposits is the anchor, the connected slab floor gives the room.
+ * The Mines of Divan gold field: 99x99 blocks of gold at a fixed offset from the [ChStructure.DIVAN] marker (the same
+ * in both lobbies measured), with a layer of hardstone directly under its lowest gold layer.
  */
-data class MinesOfDivanRoom(val minX: Int, val floorY: Int, val minZ: Int, val maxX: Int, val maxZ: Int) {
-	/** The lowest gold layer, the height players mine at (the Bal buff needs y 64 or below). */
-	val goldY: Int get() = floorY + 1
-	val center: BlockPos get() = BlockPos((minX + maxX) / 2, goldY, (minZ + maxZ) / 2)
-	val hardstoneCells: Int get() = (maxX - minX + 1) * (maxZ - minZ + 1)
+object MinesOfDivan {
+	/** Where the lowest gold layer is expected (y64 in both lobbies measured); [HardstoneTally.goldY] confirms it. */
+	fun expectedGoldY(marker: BlockPos): Int = marker.y - GOLD_BELOW_MARKER
 
-	fun contains(x: Int, z: Int): Boolean = x in minX..maxX && z in minZ..maxZ
-
-	/** How many blocks of the hardstone layer directly under the floor are dug out (air). */
-	fun brokenHardstone(reader: ChBlockReader): Int {
-		val y = floorY - 1
-		var broken = 0
-		for (x in minX..maxX) for (z in minZ..maxZ) {
-			if (reader.state(x, y, z).isAir) broken++
+	/** The chunks the gold field lies in, as `ChunkPos.pack` keys. */
+	fun fieldChunks(marker: BlockPos): List<Long> {
+		val chunks = ArrayList<Long>()
+		for (chunkX in ((marker.x + FIELD_MIN) shr 4)..((marker.x + FIELD_MAX) shr 4)) {
+			for (chunkZ in ((marker.z + FIELD_MIN) shr 4)..((marker.z + FIELD_MAX) shr 4)) chunks += ChunkPos.pack(chunkX, chunkZ)
 		}
-		return broken
+		return chunks
 	}
 
-	companion object {
-		/** True for a gold block at [x], [y], [z] that stands on the slab floor of a gold room. */
-		fun isAnchor(reader: ChBlockReader, x: Int, y: Int, z: Int): Boolean =
-			ChQuarter.MITHRIL.contains(x, y, z) && !ChQuarter.NUCLEUS.contains(x, y, z) &&
-				reader.state(x, y - 1, z).block === Blocks.SMOOTH_STONE_SLAB
-
-		/** The room whose slab floor at [floorY] contains [x], [z], or null (see [fillFloor]). */
-		fun locate(reader: ChBlockReader, x: Int, floorY: Int, z: Int): MinesOfDivanRoom? = fillFloor(reader, x, floorY, z).room
-
-		/**
-		 * A flood fill over the slabs connected to [x], [z] at [floorY]. Its room is null when they do not form a
-		 * room-sized floor, for example while part of the room is not loaded yet (unloaded blocks read as air).
-		 */
-		fun fillFloor(reader: ChBlockReader, x: Int, floorY: Int, z: Int): FloorFill {
-			if (reader.state(x, floorY, z).block !== Blocks.SMOOTH_STONE_SLAB) return FloorFill(0, null)
-			val visited = HashSet<Long>()
-			val queue = ArrayDeque<Long>()
-			val start = BlockPos.asLong(x, floorY, z)
-			visited += start
-			queue += start
-			var minX = x
-			var maxX = x
-			var minZ = z
-			var maxZ = z
-			while (queue.isNotEmpty()) {
-				val packed = queue.removeFirst()
-				val cx = BlockPos.getX(packed)
-				val cz = BlockPos.getZ(packed)
-				minX = minOf(minX, cx)
-				maxX = maxOf(maxX, cx)
-				minZ = minOf(minZ, cz)
-				maxZ = maxOf(maxZ, cz)
-				for (direction in 0 until 4) {
-					val nx = cx + DX[direction]
-					val nz = cz + DZ[direction]
-					if (nx - x !in -MAX_REACH..MAX_REACH || nz - z !in -MAX_REACH..MAX_REACH) continue
-					val next = BlockPos.asLong(nx, floorY, nz)
-					if (next in visited || reader.state(nx, floorY, nz).block !== Blocks.SMOOTH_STONE_SLAB) continue
-					visited += next
-					if (visited.size > MAX_FLOOR_SLABS) return FloorFill(visited.size, null)
-					queue += next
+	/**
+	 * Adds the field's columns inside chunk [chunkX], [chunkZ] to [tally]: a column counts when it holds gold within
+	 * [SEARCH_HEIGHT] blocks from [goldY] up (corridors, walls and fully mined columns do not), and is broken when the
+	 * hardstone layer at `goldY - 1` under it is air.
+	 */
+	fun measureChunk(reader: ChBlockReader, marker: BlockPos, goldY: Int, chunkX: Int, chunkZ: Int, tally: HardstoneTally) {
+		val minX = maxOf(marker.x + FIELD_MIN, chunkX shl 4)
+		val maxX = minOf(marker.x + FIELD_MAX, (chunkX shl 4) + 15)
+		val minZ = maxOf(marker.z + FIELD_MIN, chunkZ shl 4)
+		val maxZ = minOf(marker.z + FIELD_MAX, (chunkZ shl 4) + 15)
+		for (x in minX..maxX) for (z in minZ..maxZ) {
+			var lowest = -1
+			for (y in goldY until goldY + SEARCH_HEIGHT) {
+				if (reader.state(x, y, z).block === Blocks.GOLD_BLOCK) {
+					lowest = y
+					break
 				}
 			}
-			val width = maxX - minX + 1
-			val depth = maxZ - minZ + 1
-			if (width !in ROOM_SIZE || depth !in ROOM_SIZE || visited.size < MIN_FLOOR_SLABS) return FloorFill(visited.size, null)
-			return FloorFill(visited.size, MinesOfDivanRoom(minX, floorY, minZ, maxX, maxZ))
+			if (lowest < 0) continue
+			tally.count(lowest, reader.state(x, goldY - 1, z).isAir)
 		}
-
-		/** The template measures 26x26 with 589 connected slabs; a little slack for slabs at the edge. */
-		private val ROOM_SIZE = 22..30
-		private const val MIN_FLOOR_SLABS = 400
-		private const val MAX_FLOOR_SLABS = 1200
-		private const val MAX_REACH = 40
-		private val DX = intArrayOf(1, -1, 0, 0)
-		private val DZ = intArrayOf(0, 0, 1, -1)
 	}
+
+	/** One whole pass over the field, only over the chunks that are [loaded]. */
+	fun measure(reader: ChBlockReader, marker: BlockPos, goldY: Int, loaded: (chunkX: Int, chunkZ: Int) -> Boolean): HardstoneTally {
+		val tally = HardstoneTally().also { it.begin(goldY) }
+		for (key in fieldChunks(marker)) {
+			val chunkX = ChunkPos.getX(key)
+			val chunkZ = ChunkPos.getZ(key)
+			if (loaded(chunkX, chunkZ)) measureChunk(reader, marker, goldY, chunkX, chunkZ, tally)
+		}
+		return tally
+	}
+
+	/** Gold piles reach higher, but the lowest gold of a column sits within this many blocks of the floor. */
+	const val SEARCH_HEIGHT = 4
+
+	/** Measured in two lobbies: Shizo's marker 28 above the lowest gold layer, the field 45 west/north and 53 east/south of it. */
+	private const val GOLD_BELOW_MARKER = 28
+	private const val FIELD_MIN = -45
+	private const val FIELD_MAX = 53
 }
 
 private fun red(collection: ColorCollection<Block>): Block = collection.pick(DyeColor.RED)
