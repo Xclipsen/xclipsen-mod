@@ -311,9 +311,14 @@ object AutoTest {
 		?.takeIf { it == "true" || it == SimCommissions.GLACITE }
 	private val COMMISSIONS = COMMISSIONS_SET != null
 	private const val COMMISSIONS_WAIT_TICKS = 100
-	/** A slow client can see the [START_AT] teleport late; the miner waits this long for it (else its failsafe trips). */
+	/**
+	 * A slow client can see the [START_AT] teleport late, or fall through chunks it has not loaded yet until the server
+	 * puts it back; the miner waits up to this long until the player has stood there [MOVE_SETTLE_TICKS] ticks (else its
+	 * teleport failsafe trips).
+	 */
 	private const val START_AT_WAIT_TICKS = 600
 	private const val START_AT_REACHED = 2.0
+	private var standingAtStartTicks = 0
 
 	private val WALK_KEYS = setOf("forward", "back", "left", "right", "jump", "sneak", "sprint", "stop")
 
@@ -415,7 +420,8 @@ object AutoTest {
 			if (readyTicks < SETTLE_TICKS + KIT_TO_START_TICKS) return
 			if (COMMISSIONS && !CommissionTracker.widgetSeen && readyTicks < SETTLE_TICKS + KIT_TO_START_TICKS + COMMISSIONS_WAIT_TICKS) return
 			val startAt = START_AT
-			if (startAt != null && player.position().distanceTo(startAt) > START_AT_REACHED) {
+			standingAtStartTicks = if (startAt != null && player.onGround() && player.position().distanceTo(startAt) <= START_AT_REACHED) standingAtStartTicks + 1 else 0
+			if (startAt != null && standingAtStartTicks < MOVE_SETTLE_TICKS) {
 				if (readyTicks < SETTLE_TICKS + KIT_TO_START_TICKS + START_AT_WAIT_TICKS) return
 				LOGGER.warn("[AutoTest] the player is not at the start {} after {} ticks; starting anyway", startAt, START_AT_WAIT_TICKS)
 			}
