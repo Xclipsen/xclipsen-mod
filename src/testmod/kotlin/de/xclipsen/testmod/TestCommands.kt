@@ -111,7 +111,7 @@ object TestCommands {
 
 	private fun miningStats(context: CommandContext<CommandSourceStack>): Int {
 		if (!requireDwarven(context)) return 0
-		MiningSimulation.logSummary("command")
+		MiningSimulation.logSummary(context.source.server, "command")
 		MiningSimulation.stats.summaryLines().forEach { reply(context, "§7$it") }
 		return 1
 	}

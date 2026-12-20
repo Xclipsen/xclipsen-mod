@@ -4,6 +4,7 @@ import net.minecraft.core.BlockPos
 import net.minecraft.core.registries.BuiltInRegistries
 import net.minecraft.server.MinecraftServer
 import net.minecraft.server.level.ServerLevel
+import net.minecraft.server.level.ServerPlayer
 import net.minecraft.world.level.block.Block
 import net.minecraft.world.level.block.Blocks
 import net.minecraft.world.level.block.LevelEvent
@@ -13,7 +14,8 @@ import net.minecraft.world.level.block.state.BlockState
  * Server side of a simulated Pickobulus for the commission walker's sim runs ([WalkerSim]): the blocks the client's
  * prediction names (the Pickobulus Helper's fixed rule) that the sim can mine turn to bedrock at once and regenerate
  * like dug ores ([SimSettings.GLACITE_REGEN_DELAY] in the Glacite Tunnels) and count for the fake commissions. The
- * cooldown and the throw belong to the caller: the walker harness, or [SimPickaxeAbility] for the mod's own right click.
+ * cooldown and the throw belong to the caller: the walker harness, or [SimPickaxeAbility] for the mod's own right click,
+ * whose blocks break like the player's own ([MiningSimulation.breakByPickobulus]: statistics, Titanium, Tasty Mithril).
  * Server thread only; every ore comes back before the world saves.
  */
 object SimPickobulus {
@@ -22,13 +24,20 @@ object SimPickobulus {
 
 	private val regen = MiningRegen<BlockState>()
 
-	/** Breaks the mineable ores among [positions]; returns their families (logged as one PICKOBULUS line). */
-	fun blast(server: MinecraftServer, impact: BlockPos, positions: List<BlockPos>): Map<String, Int> {
+	/**
+	 * Breaks the mineable ores among [positions], as [player]'s own throw when given; returns their families (logged as one
+	 * PICKOBULUS line).
+	 */
+	fun blast(server: MinecraftServer, impact: BlockPos, positions: List<BlockPos>, player: ServerPlayer? = null): Map<String, Int> {
 		if (!MiningSimulation.active) return emptyMap()
 		val level = server.overworld()
 		val now = server.tickCount
 		val broken = HashMap<String, Int>()
 		for (pos in positions) {
+			if (player != null) {
+				MiningSimulation.breakByPickobulus(server, player, pos)?.let { broken.merge(it, 1, Int::plus) }
+				continue
+			}
 			val state = level.getBlockState(pos)
 			val family = MiningOreRules.mineableFamily(state.block, pos.z) ?: continue
 			level.levelEvent(null, LevelEvent.PARTICLES_DESTROY_BLOCK, pos, Block.getId(state))

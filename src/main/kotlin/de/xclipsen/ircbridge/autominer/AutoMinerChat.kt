@@ -23,12 +23,16 @@ internal object AutoMinerChat {
 
 		/** A Tasty Mithril drop of [amount] items. */
 		data class TastyMithril(val amount: Int) : Event
+
+		/** "Your Pickobulus destroyed N blocks!": Hypixel's count of the last throw. */
+		data class PickobulusDestroyed(val blocks: Int) : Event
 	}
 
 	private val GOURMAND_STARTED = Regex("MITHRIL GOURMAND STARTED", RegexOption.IGNORE_CASE)
 	private val GOURMAND_ENDED = Regex("MITHRIL GOURMAND ENDED", RegexOption.IGNORE_CASE)
 	private val DON_LEAVING = Regex("Don Expresso is leaving in (\\d{1,3}) (minutes?|seconds?)", RegexOption.IGNORE_CASE)
 	private val PORTAL = Regex("You found a Glacite Mineshaft portal", RegexOption.IGNORE_CASE)
+	private val PICKOBULUS_DESTROYED = Regex("Your Pickobulus destroyed (\\d{1,4}) blocks?!", RegexOption.IGNORE_CASE)
 	private val TASTY = Regex("Tasty Mithril", RegexOption.IGNORE_CASE)
 	/** "RARE DROP! Tasty Mithril", "+2 Tasty Mithril", "Tasty Mithril x2", "You found Tasty Mithril": a drop, not a hint. */
 	private val TASTY_DROP = Regex("drop|^\\+\\s?\\d|you found|you received|x\\s?\\d", RegexOption.IGNORE_CASE)
@@ -45,6 +49,7 @@ internal object AutoMinerChat {
 			return Event.DonLeaving(if (match.groupValues[2].startsWith("minute", ignoreCase = true)) amount * 60 else amount)
 		}
 		if (PORTAL.containsMatchIn(text)) return Event.Portal
+		PICKOBULUS_DESTROYED.find(text)?.let { return Event.PickobulusDestroyed(it.groupValues[1].toInt()) }
 		if (TASTY.containsMatchIn(text) && TASTY_DROP.containsMatchIn(text)) {
 			val match = TASTY_AMOUNT.find(text)
 			val amount = match?.groupValues?.drop(1)?.firstOrNull { it.isNotEmpty() }?.toIntOrNull() ?: 1

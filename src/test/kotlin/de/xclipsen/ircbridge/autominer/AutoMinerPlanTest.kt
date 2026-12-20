@@ -75,13 +75,24 @@ class AutoMinerPlanTest {
 
 	@Test
 	fun `the Mithril Gourmand wins in every preset on the Dwarven Mines`() {
-		for (preset in AutoMinerOptions.PRESETS) {
-			val plan = resolve(manual.copy(preset = preset), glacite = true, gourmand = true, commissionFamily = "titanium")
-			assertEquals(AutoMinerPlan.Kind.GOURMAND, plan.kind, preset)
-			assertEquals(setOf("mithril"), plan.families)
-			assertEquals(Mode.BEST, plan.mode)
+		for (preset in AutoMinerOptions.PRESETS) for (glacite in listOf(false, true)) for (useAbility in listOf(false, true)) {
+			val settings = manual.copy(preset = preset, useAbility = useAbility, mineshaftHunting = true)
+			val plan = resolve(settings, glacite = glacite, gourmand = true, commissionFamily = "titanium")
+			val case = "$preset glacite=$glacite useAbility=$useAbility"
+			assertEquals(AutoMinerPlan.Kind.GOURMAND, plan.kind, case)
+			assertEquals(setOf("mithril"), plan.families, case)
+			assertEquals(setOf("titanium"), plan.fallbackFamilies, "$case: Titanium only while no Mithril can be mined")
+			assertEquals(Mode.BEST, plan.mode, case)
+			// la (2026-12-20): Pickobulus during the Gourmand, whatever the preset and Use Pickaxe Ability.
+			assertTrue(plan.useAbility, "$case: the ability during the Gourmand")
+			assertFalse(plan.huntsMineshafts, case)
 		}
+		assertEquals(Mode.FASTEST, resolve(manual.copy(gourmandFastest = true), gourmand = true).mode)
 		assertEquals(AutoMinerPlan.Kind.CUSTOM, resolve(manual, island = IslandType.CRYSTAL_HOLLOWS, gourmand = true).kind)
+		// Mineshaft hunting keeps the ability off once the Gourmand is over, and has no fallback.
+		val hunting = resolve(manual.copy(preset = AutoMinerOptions.PRESET_MINESHAFT, useAbility = true), glacite = true)
+		assertFalse(hunting.useAbility)
+		assertTrue(hunting.fallbackFamilies.isEmpty())
 	}
 
 	@Test

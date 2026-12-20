@@ -252,7 +252,9 @@ internal object MiningSettings {
 			dropdown(
 				"Gourmand Mode", AutoMinerOptions.MODES, AutoMinerOptions::modeLabel,
 				{ it.autoMinerGourmandMode }, { config, value -> config.autoMinerGourmandMode = value },
-				description = "During the Mithril Gourmand the miner mines only Mithril, in this mode, whatever the Preset.",
+				description = "During the Mithril Gourmand the miner mines Mithril in this mode (Fastest: most Tasty Mithril, Best: most " +
+					"powder), whatever the Preset, and Titanium only while no Mithril is in reach, so Titanium does not take over " +
+					"the Mithril spots. It always throws Pickobulus at the best Mithril cluster, also with Use Pickaxe Ability off.",
 			)
 			toggle("Gourmand Alert", { it.autoMinerGourmandAlertEnabled }, { config, value -> config.autoMinerGourmandAlertEnabled = value })
 			sound(

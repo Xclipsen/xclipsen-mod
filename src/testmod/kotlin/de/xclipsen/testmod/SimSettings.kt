@@ -399,7 +399,11 @@ object SimSettings {
 	/** Not measured: the same for the Glacite Tunnels (Umber, Tungsten, Glacite and the Mithril there). */
 	val GLACITE_REGEN_DELAY = int("glaciteRegenDelay", Category.MINING, 200, 0, 12_000, "ticks", "Ticks a mined Glacite Tunnels ore stays bedrock before it regenerates.")
 
-	val TITANIUM_CHANCE = double("titaniumChance", Category.MINING, 0.02, 0.0, 1.0, "", "Chance that a regenerating Mithril block comes back as Titanium (polished diorite).")
+	/**
+	 * Titanium Insanium (wiki): mined Mithril turns into Titanium at once with 2.1–7.1 % by perk level (about 0.5 % without
+	 * it); the Titanium turns back into its Mithril only once it is mined.
+	 */
+	val TITANIUM_CHANCE = double("titaniumChance", Category.MINING, 0.02, 0.0, 1.0, "", "Chance that a mined Mithril block turns into Titanium (polished diorite) at once.")
 
 	/** Off by default; 100 = one extra block per break on average, with the rule the mod learned (MiningSpreadFeature). */
 	val MINING_SPREAD = int("miningSpread", Category.MINING, 0, 0, 1000, "", "Mining Spread stat: 100 = one extra block of the same ore per break on average.")
@@ -416,6 +420,9 @@ object SimSettings {
 	val PINGLESS = bool("pingless", Category.MINING, false, "Pingless mining: a block that breaks instantly breaks on the client at once and as soon as its start arrives.")
 
 	val TASTY_MITHRIL_CHANCE = double("tastyMithrilChance", Category.MINING, 0.3, 0.0, 1.0, "", "Chance per Mithril block during the Mithril Gourmand to drop Tasty Mithril.")
+
+	/** Not documented: a Pickobulus guide lists spots "for Mithril Gourmand", which suggests they do. */
+	val PICKOBULUS_TASTY = bool("pickobulusTasty", Category.MINING, true, "Mithril blocks the player's Pickobulus breaks during the Mithril Gourmand drop Tasty Mithril like mined ones.")
 
 	/** Not measured: 5 minutes ("Don Expresso is leaving in 1 minute!" comes one minute before the end). */
 	val GOURMAND_DURATION = int("gourmandDuration", Category.MINING, 6000, 1200, 72_000, "ticks", "Length of a Mithril Gourmand started with /hlt mining gourmand start.")

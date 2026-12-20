@@ -85,9 +85,10 @@ import kotlin.math.abs
  *
  * Targets come from [AutoMinerTargeting] under the plan of the Preset ([AutoMinerPlan]): Custom (Best or Fastest, or
  * Mineshaft hunting in the Glacite Tunnels), Mineshaft, or Commissions (the ore of the commission [AutoMinerCommissions]
- * chooses); the Mithril Gourmand's own mode with Mithril only wins in all of them. Picks follow the last targets (vein,
- * direction) so the order looks human. The pickaxe ability is used when the tab list says it is ready (Pickobulus aimed
- * by [AutoMinerTargeting.pickobulusAim] at the plan's targets). Failsafes go through the shared [BotFailsafe]; screens
+ * chooses); the Mithril Gourmand's own mode with Mithril (Titanium only while no Mithril can be mined) and the ability
+ * always on wins in all of them. Picks follow the last targets (vein, direction) so the order looks human. The pickaxe
+ * ability is used when the tab list says it is ready (Pickobulus aimed by [AutoMinerTargeting.pickobulusAim] at the
+ * plan's targets). Failsafes go through the shared [BotFailsafe]; screens
  * through [BotScreenPolicy] (a server menu right after the player's own key press is a quiet stop); the run limit
  * through [BotMaxRuntime].
  *
@@ -281,6 +282,18 @@ object AutoMinerBot {
 	private val tasty = TastyMithrilCounter()
 	/** A Mithril Gourmand ran during this run: only then does the stop summary name the Tasty Mithril. */
 	private var gourmandInRun = false
+	/**
+	 * A Pickobulus thrown during the Mithril Gourmand, for the debug trace (whether its blocks drop Tasty Mithril is not
+	 * documented): the Tasty Mithril, counted and in the inventory, and the miner's own breaks at the click, the throw's
+	 * predicted targets and Hypixel's destroyed count, logged [GOURMAND_THROW_LOG_TICKS] after the click.
+	 */
+	private class GourmandThrow(val tick: Long, val tasty: Int, val inventory: Int, val mined: Int, val predicted: Int) {
+		var used = false
+		var destroyed = -1
+	}
+	private var gourmandThrow: GourmandThrow? = null
+	/** Target blocks the aimed Pickobulus throw is predicted to break. */
+	private var abilityTargets = 0
 
 	// ── Walk to Ore (Commissions preset, Glacite Tunnels) ────────────
 
@@ -400,6 +413,7 @@ object AutoMinerBot {
 		if (current.useAbility) trackAbilityReady(System.currentTimeMillis())
 		expireExcluded()
 		if (gourmandActive && runTicks % TASTY_SAMPLE_TICKS == 0) tasty.onInventory(countTastyMithril(player), HotbarSwapGuard.currentTick())
+		logGourmandThrow(player)
 		when (state) {
 			State.SWITCH_TOOL -> tickSwitchTool(player)
 			State.ABILITY -> tickAbility(client, player, gameMode)
@@ -486,6 +500,7 @@ object AutoMinerBot {
 				alarm.start(AutoMinerOptions.portalSound, PORTAL_ALERT_REPEATS, PORTAL_ALERT_INTERVAL_TICKS)
 			}
 			is AutoMinerChat.Event.TastyMithril -> if (isRunning && gourmandActive) tasty.onChat(event.amount, HotbarSwapGuard.currentTick())
+			is AutoMinerChat.Event.PickobulusDestroyed -> gourmandThrow?.destroyed = event.blocks
 			null -> Unit
 		}
 	}
@@ -692,6 +707,8 @@ object AutoMinerBot {
 		walkArrivals = 0
 		walkEndTick = Long.MIN_VALUE / 2
 		pickobulusPolicy.reset()
+		gourmandThrow = null
+		abilityTargets = 0
 		abilityReadySeenMs = 0L
 		abilityUsedMs = 0L
 		abilityCooldownMs = (PickobulusPolicy.DEFAULT_COOLDOWN_TICKS * MS_PER_TICK).toLong()
@@ -1693,8 +1710,8 @@ object AutoMinerBot {
 		val excludedNow = if (excluded.isEmpty()) emptySet() else HashSet(excluded.keys)
 		val crosshair = after == null && crosshairPick
 		return AutoMinerTargeting.TargetRequest(
-			mode = current.mode, families = current.families, blockIds = current.blockIds, wishedShaft = current.wishedShaft,
-			variation = if (crosshair) 0.0 else AutoMinerOptions.variation, excluded = excludedNow, after = after,
+			mode = current.mode, families = current.families, fallbackFamilies = current.fallbackFamilies, blockIds = current.blockIds,
+			wishedShaft = current.wishedShaft, variation = if (crosshair) 0.0 else AutoMinerOptions.variation, excluded = excludedNow, after = after,
 			trail = if (crosshair) null else trail(after),
 			lookSpeed = if (crosshair) AutoMinerOptions.lookSpeed / CROSSHAIR_TURN_WEIGHT else AutoMinerOptions.lookSpeed,
 			tool = plannedTool(),
@@ -2021,6 +2038,7 @@ object AutoMinerBot {
 		abilityHit = null
 		abilityCenter = null
 		abilityValue = Double.NaN
+		abilityTargets = 0
 		if (status.name.equals(PICKOBULUS, ignoreCase = true)) {
 			// The plan's targets only (the Commissions preset: the commission's ore); no throw that would hit none.
 			val aim = AutoMinerTargeting.pickobulusAim(client, request(after = null))
@@ -2041,6 +2059,7 @@ object AutoMinerBot {
 			abilityAim = aim.lookAt
 			abilityHit = aim.hitPoint
 			abilityCenter = aim.center
+			abilityTargets = aim.targetBlocks
 			AutoMinerDebug.log { "ABILITY Pickobulus at ${aim.center.toShortString()} value=${AutomationDebug.d2(aim.value)} blocks=${aim.targetBlocks}" }
 			aimPrecise(player, aim.lookAt)
 			aimEye = player.eyePosition
@@ -2112,6 +2131,9 @@ object AutoMinerBot {
 				if (AutomationInput.clickUse(client, ::abilityGuard)) {
 					abilityClickTick = HotbarSwapGuard.currentTick()
 					abilityClickMs = System.currentTimeMillis()
+					if (plan?.kind == AutoMinerPlan.Kind.GOURMAND && abilityName.equals(PICKOBULUS, ignoreCase = true)) {
+						gourmandThrow = GourmandThrow(abilityClickTick, tasty.count, countTastyMithril(player), blocksMined, abilityTargets)
+					}
 					usedLinesAtClick = PickaxeAbilityCooldownFeature.usedLines
 					reclickPending = false
 					abilityPhase = AbilityPhase.CLICKED
@@ -2133,6 +2155,7 @@ object AutoMinerBot {
 						abilityUsedMs = System.currentTimeMillis()
 						abilityReadySeenMs = 0L
 						if (!abilityValue.isNaN()) pickobulusPolicy.observeThrow(abilityValue)
+						gourmandThrow?.used = true
 						endAbility(player, "used", failed = false)
 					}
 					AutoMinerAbilityTiming.Outcome.ON_COOLDOWN -> {
@@ -2159,6 +2182,7 @@ object AutoMinerBot {
 
 	private fun endAbility(player: LocalPlayer, why: String, failed: Boolean) {
 		AutoMinerDebug.log { "ABILITY $abilityName ${if (failed) "failed" else "done"}: $why" }
+		if (gourmandThrow?.used == false) gourmandThrow = null
 		if (failed) abilityRetryMs = System.currentTimeMillis() + ABILITY_RETRY_MS
 		abilityAim = null
 		abilityHit = null
@@ -2185,6 +2209,19 @@ object AutoMinerBot {
 		abilityAim = lookAt
 		val rotation = EtherwarpRays.rotationTo(eye.x, eye.y, eye.z, lookAt.x, lookAt.y, lookAt.z)
 		HumanRotation.follow(player, rotation[0], rotation[1])
+	}
+
+	/** The Tasty Mithril around a Pickobulus thrown during the Mithril Gourmand ([GourmandThrow]), once its window is over. */
+	private fun logGourmandThrow(player: LocalPlayer) {
+		val thrown = gourmandThrow?.takeIf { it.used } ?: return
+		if (HotbarSwapGuard.currentTick() - thrown.tick < GOURMAND_THROW_LOG_TICKS) return
+		gourmandThrow = null
+		val inventory = countTastyMithril(player)
+		AutoMinerDebug.log {
+			"GOURMAND Pickobulus: tasty ${thrown.tasty}->${tasty.count} inventory ${thrown.inventory}->$inventory " +
+				"destroyed=${thrown.destroyed.takeIf { it >= 0 } ?: "no line"} predicted=${thrown.predicted} " +
+				"ownBreaks=${blocksMined - thrown.mined} in ${GOURMAND_THROW_LOG_TICKS}t"
+		}
 	}
 
 	/** The ability click: never onto an entity, and never with another item the player scrolled to meanwhile. */
@@ -2341,6 +2378,8 @@ object AutoMinerBot {
 	private const val TOOL_SWITCH_TIMEOUT_TICKS = 40
 	private const val HUD_REFRESH_TICKS = 10
 	private const val TASTY_SAMPLE_TICKS = 10
+	/** A Gourmand Pickobulus is logged this long after its click: the blast, its drops and the destroyed line are in. */
+	private const val GOURMAND_THROW_LOG_TICKS = 60L
 	/** A dig not broken after STUCK_FACTOR × its expected ticks + STUCK_EXTRA_TICKS (at least MIN_STUCK_TICKS) is stuck. */
 	private const val STUCK_FACTOR = 3
 	private const val STUCK_EXTRA_TICKS = 20

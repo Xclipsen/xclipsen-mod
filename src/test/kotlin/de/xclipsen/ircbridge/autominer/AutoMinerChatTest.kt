@@ -34,6 +34,13 @@ class AutoMinerChatTest {
 	}
 
 	@Test
+	fun `Hypixel's Pickobulus count is read`() {
+		assertEquals(Event.PickobulusDestroyed(57), AutoMinerChat.parse("§7Your §6Pickobulus §7destroyed §e57 §7blocks!"))
+		assertEquals(Event.PickobulusDestroyed(1), AutoMinerChat.parse("Your Pickobulus destroyed 1 block!"))
+		assertNull(AutoMinerChat.parse("[250] Someone: Your Pickobulus destroyed 80 blocks!"))
+	}
+
+	@Test
 	fun `other players cannot trigger the events`() {
 		assertNull(AutoMinerChat.parse("[312] [MVP+] Someone: MITHRIL GOURMAND STARTED!"))
 		assertNull(AutoMinerChat.parse("Party > [MVP+] Someone: WOW! You found a Glacite Mineshaft portal!"))

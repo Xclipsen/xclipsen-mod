@@ -13,12 +13,34 @@ internal object AutoMinerScoring {
 	/**
 	 * Expected blocks per minute: every block counts 1, the mined one and each one its Mining Spread is expected to take,
 	 * over the break's mining ticks plus aiming and turning. For the Mithril Gourmand event (30 % Tasty Mithril per
-	 * Mithril block of any tier) with the targets restricted to Mithril.
+	 * Mithril block of any tier) with Mithril as the targets and Titanium as the [Fallback].
 	 */
 	object Fastest : MiningValueModel {
 		override fun blockValue(family: String, powder: Double, direct: Boolean): Double = 1.0
 
 		override fun score(value: Double, ticks: Double): Double = value / ticks * TICKS_PER_MINUTE
+	}
+
+	/**
+	 * [goal] plus [fallback] families that are mined only while no other target can be: the Mithril Gourmand's Titanium,
+	 * which drops no Tasty Mithril but, left standing, keeps a Mithril spot (Titanium Insanium turns mined Mithril into
+	 * Titanium, which turns back into Mithril only once it is mined). A fallback block is worth nothing to the goal (a
+	 * Pickobulus aim ignores it), and a fallback break scores below every other break ([FALLBACK_FLOOR]), among
+	 * themselves by blocks per minute. Its break is told apart by its value, the negative of its blocks ([extraValue]),
+	 * as every goal's own values are never negative.
+	 */
+	class Fallback(private val goal: MiningValueModel, private val fallback: Set<String>) : MiningValueModel {
+		override fun blockValue(family: String, powder: Double, direct: Boolean): Double =
+			if (family in fallback) 0.0 else goal.blockValue(family, powder, direct)
+
+		override fun extraValue(family: String, blocks: Double): Double =
+			if (family in fallback) -blocks.coerceAtLeast(1.0) else goal.extraValue(family, blocks)
+
+		override fun score(value: Double, ticks: Double): Double =
+			if (value < 0.0) FALLBACK_FLOOR - value / ticks * TICKS_PER_MINUTE else goal.score(value, ticks)
+
+		override fun variationScale(bestScore: Double): Double =
+			if (bestScore < FALLBACK_FLOOR / 2) NearBestChoice.relativeScale(bestScore - FALLBACK_FLOOR) else goal.variationScale(bestScore)
 	}
 
 	/**
@@ -153,6 +175,11 @@ internal object AutoMinerScoring {
 	const val HARD_STONE = "hard_stone"
 	/** Scores of the rate goals are per minute. */
 	const val TICKS_PER_MINUTE = 1200.0
+	/**
+	 * Where [Fallback] breaks score: far below any goal's break (BEST's gains reach about −R · ticks, a few hundred at
+	 * most), so a fallback block never wins against a target of the goal, however slow.
+	 */
+	const val FALLBACK_FLOOR = -1.0e9
 	/** MINESHAFT's default extra worth of the wished shaft type's blocks. */
 	const val DEFAULT_WISHED_BONUS = 0.5
 	private const val MAX_WISHED_BONUS = 10.0

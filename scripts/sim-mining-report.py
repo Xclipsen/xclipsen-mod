@@ -14,7 +14,9 @@ from collections import Counter
 RUN = re.compile(r"\[MiningSim\] RUN (.*)$")
 CLIENT = re.compile(r"\[AutoTest\] RUN (client .*)$")
 CHAT = re.compile(r"\[MiningSim\] CHAT (.*)$")
-REGEN = re.compile(r"\[MiningSim\] REGEN (\S+) at .* after=(\d+)t( \(titanium\))?")
+REGEN = re.compile(r"\[MiningSim\] REGEN (\S+) at .* after=(\d+)t")
+TITANIUM = re.compile(r"\[MiningSim\] TITANIUM at ")
+VEIN_START = re.compile(r"\[MiningSim\] START (vein .*)$")
 BREAK = re.compile(r"\[MiningSim\] BREAK (\S+) (\S+) at .* required=(\d+)t observed=(\d+)t carried=(\d+) resumed=(\d+) spread=(\d+)")
 MINER = re.compile(r"\[AutoTest t=\d+\] miner (\S+) \(requested")
 FORMATTING = re.compile(r"§.")
@@ -28,7 +30,8 @@ def main() -> int:
     client_lines: list[str] = []
     chat: list[str] = []
     regen = Counter()
-    regen_titanium = 0
+    titanium_spawned = 0
+    vein_start = ""
     breaks = Counter()
     miner = "?"
     with open(sys.argv[1], encoding="utf-8", errors="replace") as log:
@@ -44,7 +47,10 @@ def main() -> int:
                 chat.append(FORMATTING.sub("", match.group(1)))
             elif match := REGEN.search(line):
                 regen[int(match.group(2))] += 1
-                regen_titanium += 1 if match.group(3) else 0
+            elif TITANIUM.search(line):
+                titanium_spawned += 1
+            elif match := VEIN_START.search(line):
+                vein_start = match.group(1)
             elif match := BREAK.search(line):
                 breaks[(match.group(2), int(match.group(3)), int(match.group(4)))] += 1
             elif match := MINER.search(line):
@@ -53,6 +59,8 @@ def main() -> int:
     print(f"Mining sim run (miner {miner})")
     if not run_lines:
         print("  no [MiningSim] RUN summary in the log (the run did not finish?)")
+    if vein_start:
+        print(f"  at the start: {vein_start}")
     for line in run_lines:
         print(f"  {line}")
     for line in client_lines:
@@ -63,7 +71,9 @@ def main() -> int:
             print(f"    {block} expected={required}t observed={observed}t x{count}")
     if regen:
         delays = ", ".join(f"{delay}t x{count}" for delay, count in sorted(regen.items()))
-        print(f"  regenerated {sum(regen.values())} ores after {delays} ({regen_titanium} as titanium)")
+        print(f"  regenerated {sum(regen.values())} ores after {delays}")
+    if titanium_spawned:
+        print(f"  {titanium_spawned} mined Mithril turned into Titanium")
     for line in chat:
         print(f"  chat: {line}")
     return 0

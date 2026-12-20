@@ -449,7 +449,7 @@ object AutoTest {
 			removeDummy(client)
 			if (miner == MinerMode.SCRIPTED) ScriptedMiner.summaryLines().forEach { LOGGER.info("[AutoTest] RUN {}", it) }
 			// The server's statistics: blocks, powder, idle time and the break times it measured.
-			client.singleplayerServer?.execute { MiningSimulation.logSummary("auto test end") }
+			client.singleplayerServer?.let { server -> server.execute { MiningSimulation.logSummary(server, "auto test end") } }
 			player.connection.sendCommand("hlt set inputLatency default")
 			player.connection.sendCommand("hlt set inputJitter default")
 			SETTINGS.forEach { (key, _) -> player.connection.sendCommand("hlt set $key default") }

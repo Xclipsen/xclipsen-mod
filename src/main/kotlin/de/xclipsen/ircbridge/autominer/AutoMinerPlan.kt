@@ -12,8 +12,9 @@ import de.xclipsen.ircbridge.IslandType
  * - Mineshaft: Mineshaft hunting with every pity block of the Glacite Tunnels, no pickaxe ability.
  * - Commissions: only the ore of the chosen commission ([AutoMinerCommissions]), Fastest within it, the ability on
  *   (Pickobulus only onto that ore, as the targeting aims it at the request's families).
- * - The Mithril Gourmand (Dwarven Mines) wins in every preset: Mithril only, in the Gourmand Mode; the ability as the
- *   preset has it.
+ * - The Mithril Gourmand (Dwarven Mines) wins in every preset: Mithril in the Gourmand Mode, Titanium only while no
+ *   Mithril can be mined ([AutoMinerTargeting.TargetRequest.fallbackFamilies]: left standing it keeps Mithril spots), and the ability always on
+ *   (Pickobulus onto Mithril; Mineshaft hunting, which keeps it off, does not run meanwhile).
  */
 internal object AutoMinerPlan {
 	enum class Kind { CUSTOM, MINESHAFT, COMMISSIONS, GOURMAND }
@@ -35,6 +36,8 @@ internal object AutoMinerPlan {
 		val mode: AutoMinerTargeting.Mode,
 		val families: Set<String>,
 		val blockIds: Set<String> = emptySet(),
+		/** Families mined only while none of [families] can be ([AutoMinerTargeting.TargetRequest.fallbackFamilies]). */
+		val fallbackFamilies: Set<String> = emptySet(),
 		val wishedShaft: String? = null,
 		val useAbility: Boolean,
 	) {
@@ -55,7 +58,7 @@ internal object AutoMinerPlan {
 			else -> settings.useAbility
 		}
 		if (gourmand && island == IslandType.DWARVEN_MINES) {
-			return Plan(Kind.GOURMAND, mode(settings.gourmandFastest), GOURMAND_FAMILIES, useAbility = ability)
+			return Plan(Kind.GOURMAND, mode(settings.gourmandFastest), GOURMAND_FAMILIES, fallbackFamilies = GOURMAND_FALLBACK, useAbility = true)
 		}
 		return when (preset) {
 			AutoMinerOptions.PRESET_MINESHAFT -> mineshaft(settings, ability)
@@ -82,4 +85,5 @@ internal object AutoMinerPlan {
 	private fun mode(fastest: Boolean) = if (fastest) AutoMinerTargeting.Mode.FASTEST else AutoMinerTargeting.Mode.BEST
 
 	val GOURMAND_FAMILIES = setOf("mithril")
+	val GOURMAND_FALLBACK = setOf("titanium")
 }

@@ -26,9 +26,10 @@ import java.util.Random
  * differ in what a break is worth:
  * - [Mode.BEST]: the advisor's goal ([NextBlockValue]): powder, or commission progress while a Mithril/Titanium
  *   commission counts, as the gain value − R · time;
- * - [Mode.FASTEST]: expected blocks per minute ([AutoMinerScoring.Fastest]), e.g. Mithril only during Mithril Gourmand;
+ * - [Mode.FASTEST]: expected blocks per minute ([AutoMinerScoring.Fastest]), e.g. Mithril during the Mithril Gourmand;
  * - [Mode.MINESHAFT]: mineshaft portal chance and pity per minute ([AutoMinerScoring.Mineshaft]); meaningful only in the
  *   Glacite Tunnels, which the caller checks.
+ * Fallback families ([TargetRequest.fallbackFamilies]) score below every target of the mode ([AutoMinerScoring.Fallback]).
  *
  * A break's time counts the bot's own turn ([AutoMinerScoring.botTurnTicks]: every degree costs, none is free) and, with
  * a [TargetRequest.trail], a human-like order ([AutoMinerScoring.stepTicks]): finish the vein the last block belongs to,
@@ -49,6 +50,11 @@ object AutoMinerTargeting {
 		 * "glacite", "obsidian", "coal"…"quartz", "pure_coal"…"pure_quartz", "gemstone:<glass colour>".
 		 */
 		val families: Set<String> = emptySet(),
+		/**
+		 * Ore families mined only while no target of [families] can be ([AutoMinerScoring.Fallback]): the Mithril
+		 * Gourmand's Titanium.
+		 */
+		val fallbackFamilies: Set<String> = emptySet(),
 		/** Block IDs ("minecraft:polished_diorite") that are targets anywhere, whether they are an ore there or not. */
 		val blockIds: Set<String> = emptySet(),
 		/** MINESHAFT: the wished shaft type ([AutoMinerScoring.wishedShaftFamily]: "titanium", "tungsten", "umber", a gemstone). */
@@ -357,7 +363,7 @@ object AutoMinerTargeting {
 		val player = client.player ?: return none("no player")
 		val tool = request.tool ?: player.mainHandItem
 		if (!HypixelOres.isMiningTool(tool)) return none("no mining tool in hand")
-		val families = request.families.mapTo(HashSet()) { it.trim().lowercase() }
+		val families = (request.families + request.fallbackFamilies).mapTo(HashSet()) { it.trim().lowercase() }
 		val blocks = resolveBlocks(request.blockIds)
 		val lookSpeed = request.lookSpeed.takeIf { it.isFinite() && it > 0.0 } ?: 1.0
 		return MiningScene(
@@ -370,10 +376,13 @@ object AutoMinerTargeting {
 		)
 	}
 
-	private fun valueModel(scene: MiningScene, request: TargetRequest): MiningValueModel = when (request.mode) {
-		Mode.BEST -> MiningSpreadAdvisor.goalValue(scene, if (request.countCommissions) CommissionTracker.activeOreCommissions() else emptyList())
-		Mode.FASTEST -> AutoMinerScoring.Fastest
-		Mode.MINESHAFT -> AutoMinerScoring.Mineshaft(AutoMinerScoring.wishedShaftFamily(request.wishedShaft), request.wishedBonus)
+	private fun valueModel(scene: MiningScene, request: TargetRequest): MiningValueModel {
+		val goal = when (request.mode) {
+			Mode.BEST -> MiningSpreadAdvisor.goalValue(scene, if (request.countCommissions) CommissionTracker.activeOreCommissions() else emptyList())
+			Mode.FASTEST -> AutoMinerScoring.Fastest
+			Mode.MINESHAFT -> AutoMinerScoring.Mineshaft(AutoMinerScoring.wishedShaftFamily(request.wishedShaft), request.wishedBonus)
+		}
+		return if (request.fallbackFamilies.isEmpty()) goal else AutoMinerScoring.Fallback(goal, request.fallbackFamilies)
 	}
 
 	/** A block targeted by its ID that is no ore here: Hard Stone (no portal roll), else its own family. */

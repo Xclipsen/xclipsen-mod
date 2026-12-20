@@ -66,7 +66,14 @@ object SimPickaxeAbility {
 		uses++
 		val line = Component.literal("§aYou used your §6Pickobulus §aPickaxe Ability!")
 		player.sendSystemMessage(line)
-		val broken = if (impact != null) SimPickobulus.blast(server, impact, blast(level, impact)) else emptyMap()
+		val broken = if (impact != null) SimPickobulus.blast(server, impact, blast(level, impact), player) else emptyMap()
+		val destroyed = broken.values.sum()
+		if (destroyed > 0) {
+			// Hypixel's count of the blast (PickobulusLearning and the Auto Miner's Gourmand trace read it).
+			val count = Component.literal("§7Your §6Pickobulus §7destroyed §e$destroyed §7block${if (destroyed == 1) "" else "s"}!")
+			player.sendSystemMessage(count)
+			LOGGER.info("[MiningSim] CHAT {}", count.string)
+		}
 		LOGGER.info(
 			"[MiningSim] ABILITY Pickobulus #{} at {} broke {} ({}), ready again in {} s",
 			uses, impact?.toShortString() ?: "nothing", broken.values.sum(), broken.entries.joinToString(",") { "${it.key}=${it.value}" },

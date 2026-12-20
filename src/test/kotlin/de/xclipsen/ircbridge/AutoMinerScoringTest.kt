@@ -72,6 +72,43 @@ class AutoMinerScoringTest {
 	}
 
 	@Test
+	fun `the Gourmand mines Titanium only while no Mithril can be mined`() {
+		// la (2026-12-20): left standing, Titanium takes over the Mithril spots, so it is mined instead of waiting for the
+		// regrowth, but any Mithril in reach comes first, however slow, in both Gourmand modes and whatever the BEST goal
+		// thinks of Titanium (armor powder, a Titanium commission).
+		val slowGray = Option("slowGray", "mithril", 1.0, ticks = 10_000.0)
+		val titaniumVein = Option("titaniumVein", "titanium", 1.0, ticks = 4.0, extra = 3.0, ringSize = 4)
+		val goals = listOf(
+			AutoMinerScoring.Fastest,
+			powderGoal,
+			NextBlockValue(emptyMap(), titaniumPowder = 8.0, minedOre = null, titaniumTicks = 20),
+			NextBlockValue(mapOf("titanium" to listOf(NextBlockValue.COMMISSION_UNITS / 10 to 3)), 0.0, null, null),
+		)
+		val random = Random(7)
+		for (goal in goals) {
+			val gourmand = AutoMinerScoring.Fallback(goal, setOf("titanium"))
+			assertEquals(
+				listOf("grayVein", "loneGray", "slowGray", "titaniumVein", "titanium"),
+				order(gourmand, titanium, slowGray, titaniumVein, loneGray, grayVein),
+			)
+			// Mithril scores as the goal has it; a Pickobulus aim counts no Titanium.
+			assertEquals(score(goal, grayVein), score(gourmand, grayVein), 1e-12)
+			assertEquals(0.0, gourmand.blockValue("titanium", 1.0, direct = false))
+			// Titanium alone: a finite score the pick takes (no waiting); next to Mithril never drawn, at full Variation too.
+			val alone = doubleArrayOf(score(gourmand, titanium))
+			assertTrue(alone[0].isFinite())
+			assertEquals(0, AutoMinerScoring.pickIndex(alone, 1.0, random, gourmand.variationScale(alone[0])))
+			val mixed = doubleArrayOf(score(gourmand, titaniumVein), score(gourmand, slowGray), score(gourmand, titanium))
+			repeat(200) { assertEquals(1, AutoMinerScoring.pickIndex(mixed, 1.0, random, gourmand.variationScale(mixed.max()))) }
+			// Among Titanium the Variation measures its own scores: a near-equal one may be drawn.
+			val twoTitanium = doubleArrayOf(score(gourmand, titanium), score(gourmand, titanium.copyWithTicks(41.0)))
+			assertTrue((0 until 200).map { AutoMinerScoring.pickIndex(twoTitanium, 1.0, random, gourmand.variationScale(twoTitanium.max())) }.toSet().size == 2)
+		}
+	}
+
+	private fun Option.copyWithTicks(ticks: Double) = Option(name, family, powder, ticks, extra, ringSize, memberPowder)
+
+	@Test
 	fun `MINESHAFT weighs pity and the portal roll per minute`() {
 		val mineshaft = AutoMinerScoring.Mineshaft(wished = null, wishedBonus = 0.5)
 		// Aquamarine: 10 pity + 1 roll in 50 ticks beats a lone Mithril's 2 + 1 in 15 ticks; FASTEST says the opposite.

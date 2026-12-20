@@ -184,15 +184,18 @@ shortens the next block, which the report lists as `carried`.
   `inputJitter` (`InputLatency`). The server counts each player's dig (`MiningDig`), sends the crack stages and breaks
   the block after `HypixelOres.miningTicks(strength, miningSpeed)` server ticks, counted from the first tick after the
   start arrived (a one-tick block breaks in that tick). The held tool needs the ore's Breaking Power (the kit's drill has 10) and the block must be in reach.
-- A mined ore becomes bedrock and regenerates after `oreRegenDelay` (`glaciteRegenDelay` in the tunnels); Mithril comes
-  back as Titanium with `titaniumChance`. Before the world saves, every waiting ore is put back.
+- A mined ore becomes bedrock and regenerates after `oreRegenDelay` (`glaciteRegenDelay` in the tunnels). Mined Mithril
+  turns into Titanium at once instead with `titaniumChance` (Titanium Insanium, 2.1–7.1 % by perk level), which turns
+  back into its Mithril (bedrock, then the Mithril) only once it is mined. Before the world saves, every waiting ore and
+  every such Titanium is put back.
 - `miningSpread` takes same-family neighbours by the rule the mod learned (`MiningSpreadFeature`).
 - `keepProgress`, `carryOver` (+ `carryOverCap`) and `pingless` are Hypixel's high-ping rules of November 2026:
   progress is kept on a block left for another one; ticks spent attacking a block that already broke count for the
   next one; a one-tick block disappears on the client at once and breaks as its start arrives.
 - `/hlt mining gourmand start|end` sends the Mithril Gourmand lines ("MITHRIL GOURMAND STARTED!", "Don Expresso is
   leaving in 1 minute!" one minute before the end, "MITHRIL GOURMAND ENDED!"); while it runs, each Mithril block drops
-  Tasty Mithril (`MITHRIL_GOURMAND`) with `tastyMithrilChance`. `/hlt mining portal` (or `portalChance` per tunnel ore)
+  Tasty Mithril (`MITHRIL_GOURMAND`) with `tastyMithrilChance`, also the ones the player's Pickobulus breaks unless
+  `pickobulusTasty` is off (not documented on Hypixel). `/hlt mining portal` (or `portalChance` per tunnel ore)
   sends "WOW! You found a Glacite Mineshaft portal!".
 - `/hlt mining commissions start|clear` (`SimCommissions`) shows a "Commissions:" tab widget as Hypixel does (Royal
   Mines Titanium 6/10, which never counts as the sim has no Royal Mines zone; Titanium Everywhere 0/4; Mithril Miner
@@ -205,16 +208,17 @@ shortens the next block, which the report lists as `carried`.
 |---|---|---|
 | `miningSpeed` | 3000 | Mining Speed the server breaks with (gray Mithril 5 ticks, prismarine 8, light blue 15, Titanium 20) |
 | `oreRegenDelay`, `glaciteRegenDelay` | 200 | Ticks an ore stays bedrock (not measured on Hypixel) |
-| `titaniumChance` | 0.02 | Chance that Mithril regenerates as Titanium |
+| `titaniumChance` | 0.02 | Chance that mined Mithril turns into Titanium at once |
 | `miningSpread` | 0 | Mining Spread stat (100 = one extra block on average) |
 | `keepProgress`, `carryOver` | true | High-ping rules, see above |
 | `carryOverCap` | 5 | Most carried-over ticks (not measured) |
 | `pingless` | false | Pingless instant blocks |
 | `tastyMithrilChance` | 0.3 | Tasty Mithril per Mithril block during the Gourmand |
+| `pickobulusTasty` | true | Mithril the player's Pickobulus breaks drops Tasty Mithril too |
 | `gourmandDuration` | 6000 | Gourmand length in ticks (not measured) |
 | `portalChance` | 0 | Portal line per Glacite Tunnels ore |
 | `glaciteAreaInTab` | false | Also report "Glacite Tunnels" as the tab area (where `HypixelOres` looks for the tunnels) |
-| `miningTrace` | true | `[MiningSim] BREAK` and `REGEN` log lines |
+| `miningTrace` | true | `[MiningSim] BREAK`, `REGEN` and `TITANIUM` log lines |
 
 **Limits compared with Hypixel.** All latency is client→server (the server's answers arrive at once), so a round trip
 of N ticks is modelled as N ticks upstream. The chat lines' exact wording after the first sentence and their colours,
