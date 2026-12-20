@@ -191,7 +191,8 @@ object WalkerSim {
 		walker.onFrame(player)
 		walker.tick(client)
 		when (walker.phase) {
-			CommissionWalker.Phase.WALKING, CommissionWalker.Phase.BACKING_OFF, CommissionWalker.Phase.REPLANNING -> walkTicks++
+			CommissionWalker.Phase.WALKING, CommissionWalker.Phase.BACKING_OFF, CommissionWalker.Phase.REPLANNING,
+			CommissionWalker.Phase.WARPING -> walkTicks++
 			CommissionWalker.Phase.SEARCHING -> searchTicks++
 			CommissionWalker.Phase.NO_SPOT -> noSpotTicks++
 			CommissionWalker.Phase.ARRIVED -> mineTicks++

@@ -51,6 +51,15 @@ internal class WalkPath private constructor(
 	fun pointZ(index: Int): Double = BlockPos.getZ(cells[waypoints[index]]) + 0.5
 	fun pointFeet(index: Int): Double = feet[waypoints[index]]
 
+	/** The rest of this path from cell [from] on (smoothed again), e.g. after an etherwarp onto that cell. */
+	fun tail(cells: WarpCells, from: Int): WalkPath {
+		val index = from.coerceIn(0, this.cells.size - 1)
+		val kinds = kinds.copyOfRange(index, this.cells.size)
+		kinds[0] = WalkCells.WALK.toByte()
+		val share = if (this.cells.size > 1) (this.cells.size - index).toDouble() / this.cells.size else 1.0
+		return smooth(cells, Raw(this.cells.copyOfRange(index, this.cells.size), kinds, cost * share))
+	}
+
 	companion object {
 		/** Longest straight segment kept: the walker re-checks its line at every waypoint. */
 		const val MAX_SEGMENT = 16

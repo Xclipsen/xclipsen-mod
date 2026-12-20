@@ -1,7 +1,7 @@
 package de.xclipsen.ircbridge.mixin
 
 import de.xclipsen.ircbridge.HotbarSwapGuard
-import de.xclipsen.ircbridge.MineshaftAutoWarpFeature
+import de.xclipsen.ircbridge.automation.SentCommands
 import de.xclipsen.ircbridge.MiningDiagnostics
 import net.minecraft.client.multiplayer.ClientCommonPacketListenerImpl
 import net.minecraft.network.protocol.Packet
@@ -31,11 +31,11 @@ abstract class ClientCommonPacketListenerMixin {
 		if (packet is ServerboundPlayerActionPacket && MiningDiagnostics.recording) MiningDiagnostics.onActionSent(packet)
 	}
 
-	/** Commands of other mods (e.g. a party transfer reply) count toward the AutoWarp's command gap (read-only). */
+	/** Every command leaving the client (other mods' too) counts toward the automated commands' gap (read-only). */
 	@Inject(method = ["send(Lnet/minecraft/network/protocol/Packet;)V"], at = [At("HEAD")])
 	private fun xclipsenObserveCommand(packet: Packet<*>, ci: CallbackInfo) {
 		if (packet is ServerboundChatCommandPacket || packet is ServerboundChatCommandSignedPacket) {
-			MineshaftAutoWarpFeature.onCommandSent(System.currentTimeMillis())
+			SentCommands.onSent(System.currentTimeMillis())
 		}
 	}
 }

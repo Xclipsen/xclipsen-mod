@@ -1,6 +1,7 @@
 package de.xclipsen.ircbridge
 
 import de.xclipsen.ircbridge.FrozenCorpseDetector.FrozenCorpseType
+import de.xclipsen.ircbridge.automation.SentCommands
 import net.minecraft.ChatFormatting
 import net.minecraft.client.Minecraft
 import net.minecraft.core.BlockPos
@@ -16,7 +17,6 @@ object MineshaftAutoWarpFeature {
 	private val party = MineshaftPartyTracker { localPlayerName() }
 	private val flow = MineshaftWarpFlow()
 	private var mineshaftActive = false
-	private var lastCommandSentAt = 0L
 	private var recentPartySummonAt = 0L
 	private var recentPartySummoner: String? = null
 	private val lootedCorpses = HashSet<BlockPos>()
@@ -82,7 +82,7 @@ object MineshaftAutoWarpFeature {
 		party.clear()
 		recentPartySummonAt = 0L
 		recentPartySummoner = null
-		lastCommandSentAt = 0L
+		SentCommands.reset()
 	}
 
 	fun onIncomingMessage(message: Component?) {
@@ -227,18 +227,14 @@ object MineshaftAutoWarpFeature {
 		tabCorpses?.let(MineshaftCorpseWidget::openCounts)
 			?: FrozenCorpseType.countByType(FrozenCorpseDetector.seenCorpses().filterKeys { it !in lootedCorpses }.values)
 
-	/** Any command leaving the client, also another mod's or the player's: the next own command keeps its distance. */
-	fun onCommandSent(now: Long) {
-		lastCommandSentAt = now
-	}
-
+	/** Keeps [SentCommands.GAP_MS] to any command leaving the client, also another mod's or the player's. */
 	private fun sendCommand(client: Minecraft, command: String, now: Long): Boolean {
 		val connection = client.player?.connection ?: return false
-		if (now - lastCommandSentAt < COMMAND_GAP_MS) {
+		if (!SentCommands.maySend(now)) {
 			return false
 		}
 		connection.sendCommand(command)
-		lastCommandSentAt = now
+		SentCommands.onSent(now)
 		return true
 	}
 
@@ -253,8 +249,6 @@ object MineshaftAutoWarpFeature {
 		return Minecraft.getInstance().user.name
 	}
 
-	/** Hypixel refuses party commands that follow another command too closely ("Woah slow down"). */
-	private const val COMMAND_GAP_MS = 1_000L
 	private const val FOREIGN_MINESHAFT_SUMMON_WINDOW_MS = 15_000L
 	private const val TAB_INTERVAL_TICKS = 10
 }
