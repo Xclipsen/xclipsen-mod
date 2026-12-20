@@ -105,37 +105,45 @@ class ChScannerLogicTest {
 
 	@Test
 	fun `the Mines of Divan gold lies 28 below Shizo's marker`() {
-		assertEquals(64, MinesOfDivan.goldY(BlockPos(740, 92, 397)))
+		assertEquals(64, MinesOfDivan.expectedGoldY(BlockPos(740, 92, 397)))
+		assertEquals(49, MinesOfDivan.fieldChunks(BlockPos(740, 92, 397)).size)
 	}
 
 	@Test
-	fun `the hardstone under the Mines of Divan gold counts holes, mined gold included`() {
+	fun `the hardstone under the Mines of Divan gold counts holes only under gold columns`() {
 		val marker = BlockPos(740, 92, 397)
 		val level = minesOfDivan(marker)
 		val all = { _: Int, _: Int -> true }
-		val fresh = MinesOfDivan.measureHardstone(level, marker, all)
+		val fresh = MinesOfDivan.measure(level, marker, 64, all)
 		assertEquals(99 * 98, fresh.cells)
 		assertEquals(0, fresh.broken)
+		assertEquals(64, fresh.goldY())
 
-		// Two holes under gold, one dug through gold and hardstone, and one hole under the andesite path (not counted).
+		// Two holes under gold.
 		level.set(730, 63, 400, Blocks.AIR)
 		level.set(731, 63, 400, Blocks.CAVE_AIR)
+		// Bottom gold mined, gold above and hardstone intact: counted, not broken.
 		level.set(750, 64, 410, Blocks.AIR)
-		level.set(750, 63, 410, Blocks.AIR)
+		level.set(750, 65, 410, Blocks.GOLD_BLOCK)
+		// A column mined through gold and hardstone, and a hole under the andesite path: not part of the gold field.
+		level.set(760, 64, 420, Blocks.AIR)
+		level.set(760, 63, 420, Blocks.AIR)
 		level.set(740, 63, 420, Blocks.AIR)
-		val dug = MinesOfDivan.measureHardstone(level, marker, all)
-		assertEquals(99 * 98, dug.cells)
-		assertEquals(3, dug.broken)
+		val dug = MinesOfDivan.measure(level, marker, 64, all)
+		assertEquals(99 * 98 - 1, dug.cells)
+		assertEquals(2, dug.broken)
+		assertEquals(64, dug.goldY())
 	}
 
 	@Test
 	fun `only loaded chunks of the Mines of Divan are measured`() {
 		val marker = BlockPos(740, 92, 397)
 		val level = minesOfDivan(marker)
-		val westOnly = MinesOfDivan.measureHardstone(level, marker) { chunkX, _ -> chunkX <= 740 shr 4 }
+		val westOnly = MinesOfDivan.measure(level, marker, 64) { chunkX, _ -> chunkX <= 740 shr 4 }
 		assertTrue(westOnly.cells in 1 until 99 * 98)
-		val none = MinesOfDivan.measureHardstone(level, marker) { _, _ -> false }
+		val none = MinesOfDivan.measure(level, marker, 64) { _, _ -> false }
 		assertEquals(0, none.cells)
+		assertNull(none.goldY())
 	}
 
 	@Test

@@ -1,6 +1,7 @@
 package de.xclipsen.ircbridge
 
 import net.minecraft.core.BlockPos
+import net.minecraft.world.level.ChunkPos
 import net.minecraft.world.item.DyeColor
 import net.minecraft.world.level.block.Block
 import net.minecraft.world.level.block.Blocks
@@ -181,33 +182,88 @@ object ChScanRules {
 	private const val WORM_MIN_Y = 63
 }
 
+/** Running counts of one pass over the Mines of Divan gold field, filled chunk by chunk. */
+class HardstoneTally {
+	/** Columns of the field that hold gold in the lowest layers; [broken] of them have no hardstone under the field. */
+	var cells = 0
+	var broken = 0
+	private val lowestGold = IntArray(MinesOfDivan.SEARCH_HEIGHT)
+	private var searchFrom = 0
+
+	fun begin(goldY: Int) {
+		cells = 0
+		broken = 0
+		lowestGold.fill(0)
+		searchFrom = goldY
+	}
+
+	internal fun count(lowestY: Int, holeBelowField: Boolean) {
+		cells++
+		if (holeBelowField) broken++
+		lowestGold[lowestY - searchFrom]++
+	}
+
+	/** The height most columns' lowest gold sits at, or null before any gold was seen. */
+	fun goldY(): Int? {
+		var best = -1
+		for (index in lowestGold.indices) if (lowestGold[index] > 0 && (best < 0 || lowestGold[index] > lowestGold[best])) best = index
+		return if (best < 0) null else searchFrom + best
+	}
+}
+
 /**
  * The Mines of Divan gold field: 99x99 blocks of gold at a fixed offset from the [ChStructure.DIVAN] marker (the same
- * in every lobby seen so far), with the hardstone layer directly under its lowest gold layer.
+ * in both lobbies measured), with a layer of hardstone directly under its lowest gold layer.
  */
 object MinesOfDivan {
-	/** The lowest gold layer, the height players mine at (the Bal buff needs y 64 or below). */
-	fun goldY(marker: BlockPos): Int = marker.y - GOLD_BELOW_MARKER
+	/** Where the lowest gold layer is expected (y64 in both lobbies measured); [HardstoneTally.goldY] confirms it. */
+	fun expectedGoldY(marker: BlockPos): Int = marker.y - GOLD_BELOW_MARKER
 
-	/** [cells] of the field that are gold or mined out at the lowest gold layer; [broken] of them have air below. */
-	data class HardstoneLayer(val cells: Int, val broken: Int)
-
-	/** Measures the hardstone under the gold field, counting only the columns whose chunk is [loaded]. */
-	fun measureHardstone(reader: ChBlockReader, marker: BlockPos, loaded: (chunkX: Int, chunkZ: Int) -> Boolean): HardstoneLayer {
-		val goldY = goldY(marker)
-		var cells = 0
-		var broken = 0
-		for (dx in FIELD_MIN..FIELD_MAX) for (dz in FIELD_MIN..FIELD_MAX) {
-			val x = marker.x + dx
-			val z = marker.z + dz
-			if (!loaded(x shr 4, z shr 4)) continue
-			val floor = reader.state(x, goldY, z)
-			if (!floor.isAir && floor.block !== Blocks.GOLD_BLOCK) continue
-			cells++
-			if (reader.state(x, goldY - 1, z).isAir) broken++
+	/** The chunks the gold field lies in, as `ChunkPos.pack` keys. */
+	fun fieldChunks(marker: BlockPos): List<Long> {
+		val chunks = ArrayList<Long>()
+		for (chunkX in ((marker.x + FIELD_MIN) shr 4)..((marker.x + FIELD_MAX) shr 4)) {
+			for (chunkZ in ((marker.z + FIELD_MIN) shr 4)..((marker.z + FIELD_MAX) shr 4)) chunks += ChunkPos.pack(chunkX, chunkZ)
 		}
-		return HardstoneLayer(cells, broken)
+		return chunks
 	}
+
+	/**
+	 * Adds the field's columns inside chunk [chunkX], [chunkZ] to [tally]: a column counts when it holds gold within
+	 * [SEARCH_HEIGHT] blocks from [goldY] up (corridors, walls and fully mined columns do not), and is broken when the
+	 * hardstone layer at `goldY - 1` under it is air.
+	 */
+	fun measureChunk(reader: ChBlockReader, marker: BlockPos, goldY: Int, chunkX: Int, chunkZ: Int, tally: HardstoneTally) {
+		val minX = maxOf(marker.x + FIELD_MIN, chunkX shl 4)
+		val maxX = minOf(marker.x + FIELD_MAX, (chunkX shl 4) + 15)
+		val minZ = maxOf(marker.z + FIELD_MIN, chunkZ shl 4)
+		val maxZ = minOf(marker.z + FIELD_MAX, (chunkZ shl 4) + 15)
+		for (x in minX..maxX) for (z in minZ..maxZ) {
+			var lowest = -1
+			for (y in goldY until goldY + SEARCH_HEIGHT) {
+				if (reader.state(x, y, z).block === Blocks.GOLD_BLOCK) {
+					lowest = y
+					break
+				}
+			}
+			if (lowest < 0) continue
+			tally.count(lowest, reader.state(x, goldY - 1, z).isAir)
+		}
+	}
+
+	/** One whole pass over the field, only over the chunks that are [loaded]. */
+	fun measure(reader: ChBlockReader, marker: BlockPos, goldY: Int, loaded: (chunkX: Int, chunkZ: Int) -> Boolean): HardstoneTally {
+		val tally = HardstoneTally().also { it.begin(goldY) }
+		for (key in fieldChunks(marker)) {
+			val chunkX = ChunkPos.getX(key)
+			val chunkZ = ChunkPos.getZ(key)
+			if (loaded(chunkX, chunkZ)) measureChunk(reader, marker, goldY, chunkX, chunkZ, tally)
+		}
+		return tally
+	}
+
+	/** Gold piles reach higher, but the lowest gold of a column sits within this many blocks of the floor. */
+	const val SEARCH_HEIGHT = 4
 
 	/** Measured in two lobbies: Shizo's marker 28 above the lowest gold layer, the field 45 west/north and 53 east/south of it. */
 	private const val GOLD_BELOW_MARKER = 28

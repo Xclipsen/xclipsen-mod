@@ -36,7 +36,7 @@ object ChScannerFeature {
 	/** One marked place. Only the label texts change after it was found, and only on the tick. */
 	private class Target(
 		val key: String,
-		val name: String,
+		var name: String,
 		val group: ChScanGroup,
 		val pos: BlockPos,
 		val color: Int,
@@ -58,6 +58,14 @@ object ChScannerFeature {
 
 	private class RenderBatch(val color: Int, val tracer: Boolean, val boxes: List<AABB>)
 
+	/** Reads one chunk directly, air outside it or without one. */
+	private class ChunkBlockReader : ChBlockReader {
+		var chunk: LevelChunk? = null
+		private val pos = BlockPos.MutableBlockPos()
+
+		override fun state(x: Int, y: Int, z: Int): BlockState = chunk?.getBlockState(pos.set(x, y, z)) ?: AIR
+	}
+
 	private var level: ClientLevel? = null
 	private var active = false
 	private var offIslandTicks = 0
@@ -71,7 +79,16 @@ object ChScannerFeature {
 	private val grottoGlass = LongOpenHashSet()
 	private val eggCandidates = LongArrayList()
 	private var dragon: Target? = null
+	/** The Mines of Divan survey: one pass over its gold field's chunks, a few per tick, every few seconds. */
 	private var divanMarker: BlockPos? = null
+	private var divanGoldY = 0
+	private var divanChunks: List<Long> = emptyList()
+	private var divanNextChunk = 0
+	private var divanLoadedChunks = 0
+	private var divanNextPassTick = 0L
+	private var divanAnnounced = false
+	private val divanTally = HardstoneTally()
+	private val divanReader = ChunkBlockReader()
 	private var wormFound = false
 	private val pendingTitles = ArrayDeque<Target>()
 	private var nextTitleTick = 0L
@@ -136,7 +153,7 @@ object ChScannerFeature {
 			sweep(client, currentLevel, player.blockPosition())
 		}
 		scanWithinBudget(currentLevel)
-		if (tick % DIVAN_MEASURE_INTERVAL_TICKS == 0L) measureDivan()
+		surveyDivan(currentLevel)
 		if (tick % LABEL_INTERVAL_TICKS == 0L) refreshRender(config, player.position())
 		showNextTitle(client, config)
 	}
@@ -174,7 +191,7 @@ object ChScannerFeature {
 		return "enabled=${config.chScannerModuleEnabled}, island=${PickobulusHelperFeature.resolveMiningIsland()}, active=$active, " +
 			"scannedChunks=${scanned.size}, queuedChunks=${queue.size}, scanning=${job?.let { "${ChunkPos.getX(it.key)},${ChunkPos.getZ(it.key)}" } ?: "-"}, " +
 			"sections=$sectionsScanned, found=${targets.size}, grottos=${grottos.size}, eggCandidates=${eggCandidates.size}, " +
-			"divan=${divanMarker?.let { "gold y${MinesOfDivan.goldY(it)}" } ?: "-"}, worm=$wormFound, errors=$errors"
+			"divan=${divanMarker?.let { "gold y$divanGoldY, chunk $divanNextChunk/${divanChunks.size}, cells=${divanTally.cells}, broken=${divanTally.broken}" } ?: "-"}, worm=$wormFound, errors=$errors"
 	}
 
 	private val scannedSummary: String get() = "${scanned.size} chunks scanned, ${queue.size} queued"
@@ -194,6 +211,12 @@ object ChScannerFeature {
 		eggCandidates.clear()
 		dragon = null
 		divanMarker = null
+		divanChunks = emptyList()
+		divanNextChunk = 0
+		divanLoadedChunks = 0
+		divanNextPassTick = 0L
+		divanAnnounced = false
+		divanReader.chunk = null
 		wormFound = false
 		pendingTitles.clear()
 		nextTitleTick = 0L
@@ -300,13 +323,11 @@ object ChScannerFeature {
 		ChStructure.byAnchor[block]?.forEach { structure ->
 			if (structure.name in targets) return@forEach
 			val marker = structure.matchAt(chunkReader, x, y, z) ?: return@forEach
-			val divan = structure == ChStructure.DIVAN
-			val name = if (divan) "${structure.displayName} gold y${MinesOfDivan.goldY(marker)}" else structure.displayName
-			val target = placeTarget(structure.name, name, structure.group, marker, structure.color)
-			if (divan) {
-				divanMarker = marker
-				target.detail = divanDetail(marker) ?: ""
+			if (structure == ChStructure.DIVAN) {
+				onDivanFound(marker)
+				return@forEach
 			}
+			val target = placeTarget(structure.name, structure.displayName, structure.group, marker, structure.color)
 			add(target, announce = true)
 			if (structure == ChStructure.GOLDEN_DRAGON) onDragonFound(target)
 		}
@@ -365,18 +386,55 @@ object ChScannerFeature {
 		add(target, announce = true)
 	}
 
-	private fun measureDivan() {
-		val marker = divanMarker ?: return
-		val target = targets[ChStructure.DIVAN.name] ?: return
-		divanDetail(marker)?.let { target.detail = it }
+	/** Marks the Mines of Divan at its gold height; it is announced once the first survey of its gold field is done. */
+	private fun onDivanFound(marker: BlockPos) {
+		divanMarker = marker
+		divanGoldY = MinesOfDivan.expectedGoldY(marker)
+		divanChunks = MinesOfDivan.fieldChunks(marker)
+		divanNextChunk = 0
+		divanLoadedChunks = 0
+		divanNextPassTick = tick
+		divanAnnounced = false
+		divanTally.begin(divanGoldY)
+		val pos = BlockPos(marker.x, divanGoldY, marker.z)
+		add(placeTarget(ChStructure.DIVAN.name, ChStructure.DIVAN.displayName, ChStructure.DIVAN.group, pos, ChStructure.DIVAN.color), announce = false)
 	}
 
-	/** "17% hardstone broken" over the loaded part of the gold field, null while none of it is loaded. */
-	private fun divanDetail(marker: BlockPos): String? {
-		val world = level ?: return null
-		val layer = MinesOfDivan.measureHardstone(levelReader, marker) { chunkX, chunkZ -> realChunk(world, chunkX, chunkZ) != null }
-		if (layer.cells == 0) return null
-		return "${ChScanRules.percentText(layer.broken, layer.cells)} hardstone broken"
+	/** Measures a few chunks of the gold field per tick; a finished pass updates the label and starts the next later. */
+	private fun surveyDivan(level: ClientLevel) {
+		val marker = divanMarker ?: return
+		if (tick < divanNextPassTick) return
+		val target = targets[ChStructure.DIVAN.name] ?: return
+		var chunks = 0
+		while (divanNextChunk < divanChunks.size && chunks < DIVAN_CHUNKS_PER_TICK) {
+			val key = divanChunks[divanNextChunk++]
+			chunks++
+			val chunk = realChunk(level, ChunkPos.getX(key), ChunkPos.getZ(key)) ?: continue
+			divanReader.chunk = chunk
+			MinesOfDivan.measureChunk(divanReader, marker, divanGoldY, ChunkPos.getX(key), ChunkPos.getZ(key), divanTally)
+			divanLoadedChunks++
+		}
+		divanReader.chunk = null
+		if (divanNextChunk < divanChunks.size) return
+
+		val goldY = divanTally.goldY()
+		target.name = if (goldY == null) ChStructure.DIVAN.displayName else "${ChStructure.DIVAN.displayName} gold y$goldY"
+		target.detail = when {
+			divanTally.cells == 0 -> ""
+			divanLoadedChunks < divanChunks.size ->
+				"${ChScanRules.percentText(divanTally.broken, divanTally.cells)} hardstone broken, ${divanLoadedChunks * 100 / divanChunks.size}% loaded"
+			else -> "${ChScanRules.percentText(divanTally.broken, divanTally.cells)} hardstone broken"
+		}
+		if (!divanAnnounced) {
+			divanAnnounced = true
+			announce(target)
+		}
+		// The hardstone layer lies under the gold actually found, should a lobby place it off the expected height.
+		if (goldY != null) divanGoldY = goldY
+		divanNextChunk = 0
+		divanLoadedChunks = 0
+		divanTally.begin(divanGoldY)
+		divanNextPassTick = tick + DIVAN_MEASURE_INTERVAL_TICKS
 	}
 
 	private fun placeTarget(key: String, name: String, group: ChScanGroup, pos: BlockPos, color: Int): Target =
@@ -384,7 +442,11 @@ object ChScannerFeature {
 
 	private fun add(target: Target, announce: Boolean) {
 		targets[target.key] = target
-		if (!announce) return
+		if (announce) announce(target)
+	}
+
+	/** The chat line and title of a newly found place, if its group is shown. */
+	private fun announce(target: Target) {
 		val config = XclipsenIrcBridgeClient.instance?.config() ?: return
 		if (!isGroupShown(config, target.group)) return
 		if (config.chScannerChatEnabled) {
@@ -455,6 +517,8 @@ object ChScannerFeature {
 	private const val SWEEP_INTERVAL_TICKS = 20L
 	private const val OFF_ISLAND_RESET_TICKS = 100
 	private const val DIVAN_MEASURE_INTERVAL_TICKS = 100L
+	/** The field spans about 49 chunks: a pass takes a dozen ticks of about 5000 block reads each. */
+	private const val DIVAN_CHUNKS_PER_TICK = 4
 	private const val LABEL_INTERVAL_TICKS = 5L
 	/** About a millisecond per tick, and at most this many 16x16x16 sections that hold a block worth checking. */
 	private const val SCAN_BUDGET_NANOS = 1_000_000L
