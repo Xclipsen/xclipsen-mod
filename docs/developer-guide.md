@@ -41,7 +41,7 @@ There are exactly ten categories (`ConfigCategory.kt`), in two sidebar groups. A
 
 | Group | Category | Put it here when… | Current modules |
 |---|---|---|---|
-| Islands | `MINING` | it only works on mining islands | Pickaxe Cooldown, Commissions, Mining Spread, Corpse ESP, Mineshaft AutoWarp |
+| Islands | `MINING` | it only works on mining islands | Pickaxe Cooldown, Commissions, Mining Spread, Corpse ESP, CH Scanner, Mineshaft AutoWarp |
 | Islands | `GARDEN` | it only works in the Garden | Pest Timer, Visitor Helper, Mousemat, Auto Set Spawn |
 | Islands | `GALATEA` | it only works on Galatea / Torrhus Canyon | Hideonleaf Helper, Hideonleaf Macro, Foraging Cleanup, Sven 5 Solver |
 | Islands | `SAFARI` | it only works in the Safari | Floor Drop ESP, Duplico ESP, Hideyho ESP |

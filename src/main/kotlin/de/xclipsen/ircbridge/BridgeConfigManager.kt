@@ -414,6 +414,7 @@ class BridgeConfigManager(
 		value.safariEspMode = SafariEspMode.normalize(value.safariEspMode)
 		value.svenSolverColorHex = normalizedHexColor(value.svenSolverColorHex, SvenSolverFeature.DEFAULT_COLOR_HEX)
 		value.svenSolverBoxStyle = EspBoxStyle.from(value.svenSolverBoxStyle).serializedName
+		value.chScannerBoxStyle = EspBoxStyle.from(value.chScannerBoxStyle).serializedName
 		value.timeChangerMode = value.timeChangerMode.coerceIn(0, ClientTimeChanger.modeCount - 1)
 		value.spotifyLyricsOffsetMs = SpotifyLyricsOptions.normalizeOffset(value.spotifyLyricsOffsetMs)
 		value.spotifyLyricsVisibleLines = SpotifyLyricsOptions.normalizeVisibleLines(value.spotifyLyricsVisibleLines)

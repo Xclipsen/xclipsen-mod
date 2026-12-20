@@ -149,6 +149,7 @@ class XclipsenIrcBridgeClient : ClientModInitializer {
 			DailiesFeature.shutdown()
 			WorldScanAnalyzer.shutdown()
 			CustomEspFeature.onWorldChange()
+			ChScannerFeature.onWorldChange()
 			HideonleafShardTracker.shutdown()
 			HideonleafBot.shutdown()
 			HideonleafProfitTracker.shutdown()
@@ -243,6 +244,7 @@ class XclipsenIrcBridgeClient : ClientModInitializer {
 		LevelRenderEvents.COLLECT_SUBMITS.register { context -> PickobulusHelperFeature.render(context) }
 		LevelRenderEvents.COLLECT_SUBMITS.register { context -> MiningSpreadFeature.render(context) }
 		LevelRenderEvents.COLLECT_SUBMITS.register { context -> CommissionsFeature.render(context) }
+		LevelRenderEvents.COLLECT_SUBMITS.register { context -> ChScannerFeature.render(context) }
 		LevelRenderEvents.COLLECT_SUBMITS.register { context -> FireFreezeFeature.render(context) }
 		LevelRenderEvents.COLLECT_SUBMITS.register { context -> BlazeSlayerFeature.render(context) }
 		LevelRenderEvents.COLLECT_SUBMITS.register { context -> SvenSolverFeature.render(context) }
@@ -310,6 +312,13 @@ class XclipsenIrcBridgeClient : ClientModInitializer {
 										1
 									}),
 							),
+					)
+					.then(
+						ClientCommandManager.literal("chscanner")
+							.then(ClientCommandManager.literal("list").executes { context ->
+								ChScannerFeature.listLines().forEach { context.source.sendFeedback(Component.literal(it)) }
+								1
+							}),
 					)
 					.then(
 						ClientCommandManager.literal("miningspread")
@@ -496,6 +505,7 @@ class XclipsenIrcBridgeClient : ClientModInitializer {
 							.then(devStatusCommand("sven", SvenSolverFeature::statusLine))
 							.then(devStatusCommand("firefreeze", FireFreezeFeature::statusLine))
 							.then(devStatusCommand("corpse", CorpseEspFeature::statusLine))
+							.then(devStatusCommand("chscanner", ChScannerFeature::statusLine))
 							.then(devStatusCommand("floordrop", FloorDropEspFeature::statusLine))
 							.then(devStatusCommand("duplico", DuplicoEspFeature::statusLine))
 							.then(devStatusCommand("hideyho", HideyhoEspFeature::statusLine))
@@ -1317,6 +1327,7 @@ class XclipsenIrcBridgeClient : ClientModInitializer {
 		PickobulusHelperFeature.onTick(client)
 		CommissionTracker.onTick(client)
 		CommissionsFeature.onTick(client)
+		ChScannerFeature.onTick(client)
 		MiningSpreadFeature.onTick(client)
 		SlayerFeature.onTick(client)
 		BlazeSlayerFeature.onTick(client)
@@ -1443,6 +1454,7 @@ class XclipsenIrcBridgeClient : ClientModInitializer {
 		PickobulusHelperFeature.onWorldChange()
 		MiningSpreadFeature.onWorldChange()
 		CommissionsFeature.onWorldChange()
+		ChScannerFeature.onWorldChange()
 		CommissionTracker.reset()
 		FireFreezeFeature.onWorldChange()
 		if (playDisconnect) MineshaftAutoWarpFeature.onDisconnect() else MineshaftAutoWarpFeature.onWorldChange()

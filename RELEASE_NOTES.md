@@ -23,5 +23,5 @@ The file is bundled into the core JAR and read by `ReleaseNotes.kt`; `ReleaseNot
 - Change Minigames: new look, a Minigame Hub with an Online tab and an Invites screen
 - Change Hideonleaf Macro: left clicks, Click Distance, Follow Bullet, Jump Boost off, rarely stuck
 - Fix Honey Trees: right "lather now" advice and reliably learned attract times
-- Fix Mining: Glacite ores seen, AutoWarp invites friends, faster commissions, Portal ESP
+- New Mining: CH Scanner; Glacite ores seen, AutoWarp invites friends, Portal ESP, faster claims
 - Removed: the broken Wormhole Finder and the outdated Purple Terracotta highlight
