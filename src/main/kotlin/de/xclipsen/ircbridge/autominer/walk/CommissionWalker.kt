@@ -65,10 +65,12 @@ internal class CommissionWalker(
 	enum class Phase { IDLE, SEARCHING, WALKING, BACKING_OFF, REPLANNING, WARPING, ARRIVED, NO_SPOT, PAUSED }
 
 	/**
-	 * What the walker may warp with right now: the Etherwarp AOTV's hotbar [slot] and its etherwarp [range]. The caller
-	 * answers null without one in the hotbar or with too little mana (the walk goes on on foot).
+	 * What the walker may teleport with right now: the Etherwarp AOTV's hotbar [slot] and its etherwarp [range] (-1 and
+	 * 0 without one or without the mana for an etherwarp), and the AOTV/AOTE for an instant transmission
+	 * ([transmissionSlot], [transmissionRange]; -1 without one or its mana). The caller answers null when neither works
+	 * (the walk goes on on foot).
 	 */
-	class WarpGear(val slot: Int, val range: Double)
+	class WarpGear(val slot: Int, val range: Double, val transmissionSlot: Int = -1, val transmissionRange: Double = 0.0)
 
 	class Settings(
 		/** Goal ore families ([de.xclipsen.ircbridge.HypixelOres.family] names). */
@@ -99,9 +101,11 @@ internal class CommissionWalker(
 		var offPaths = 0
 		var walked = 0.0
 		var outcome = ""
-		/** Etherwarps that landed, and ones the server turned down or that failed before the click. */
+		/** Etherwarps and transmissions that landed, and ones the server turned down or that failed before the click. */
 		var warps = 0
 		var warpFails = 0
+		/** Of [warps], the instant transmissions. */
+		var transmissions = 0
 		/** Path blocks the landed warps saved. */
 		var warpSaved = 0.0
 		/** Planned polyline length of the first plan, and the search cost of it. */
@@ -542,22 +546,42 @@ internal class CommissionWalker(
 			friction > WalkFollower.NORMAL_FRICTION + 0.01 -> HOP_MIN_BLOCKS + HOP_SLIDE_EXTRA
 			else -> HOP_MIN_BLOCKS + HOP_MOVING_EXTRA
 		}
-		val found = EtherwarpHops.find(
-			liveCells, player.x, player.y + EtherwarpRays.SNEAK_EYE_HEIGHT, player.z, path, from, gear.range, minSaved,
-			skip = { target -> badWarpTargets.contains(target) },
-		) ?: return false
+		val skip = { target: Long -> badWarpTargets.contains(target) }
+		val etherwarp = if (gear.slot >= 0) {
+			EtherwarpHops.find(liveCells, player.x, player.y + EtherwarpRays.SNEAK_EYE_HEIGHT, player.z, path, from, gear.range, minSaved, skip = skip)
+		} else {
+			null
+		}
+		// Too short for an etherwarp, or none in sight: a straight stretch may still take a transmission.
+		val found = etherwarp ?: if (gear.transmissionSlot >= 0) {
+			EtherwarpHops.findTransmission(
+				liveCells, player.x, player.y, player.z, path, from, gear.transmissionRange,
+				minSaved - HOP_MIN_BLOCKS + TRANSMISSION_MIN_BLOCKS, skip = skip,
+			)
+		} else {
+			null
+		}
+		if (found == null) return false
 		hop = found
 		WalkKeys.release()
 		HumanRotation.clear()
-		step.begin(gear.slot, found.target, found.landing, gear.range)
+		if (found.isTransmission) {
+			step.begin(gear.transmissionSlot, found.target, found.landing, gear.transmissionRange, found.aimPoint)
+		} else {
+			step.begin(gear.slot, found.target, found.landing, gear.range)
+		}
 		phase = Phase.WARPING
+		val kind = if (found.isTransmission) "TRANSMISSION" else "HOP"
 		log(
-			"HOP onto ${short(found.target)} landing ${short(found.landing)} (path cell ${found.pathIndex}/${path.cells.size - 1}) " +
+			"$kind onto ${short(found.target)} landing ${short(found.landing)} (path cell ${found.pathIndex}/${path.cells.size - 1}) " +
 				"saves ${fmt(found.saved)} blocks, ${fmt(found.distance)} away, speed ${fmt(speed)}",
 		)
-		listener?.invoke(Event("WARP", trip, "start ${short(found.landing)} saves ${fmt(found.saved)}"))
+		listener?.invoke(Event(warpEvent(found), trip, "start ${short(found.landing)} saves ${fmt(found.saved)}"))
 		return true
 	}
+
+	/** Walker event kind of a hop: WARP for an etherwarp, AOTV for a transmission. */
+	private fun warpEvent(hop: EtherwarpHops.Hop): String = if (hop.isTransmission) "AOTV" else "WARP"
 
 	/** The warp runs ([EtherwarpStep]); landed, the walk plans on from there; turned down, it walks on along the path. */
 	private fun tickWarp(client: Minecraft, player: LocalPlayer) {
@@ -571,9 +595,10 @@ internal class CommissionWalker(
 				hop = null
 				lastWarpLandTick = HotbarSwapGuard.currentTick()
 				trip.warps++
+				if (current.isTransmission) trip.transmissions++
 				trip.warpSaved += current.saved
 				log("HOP landed after ${result.ticks}t at ${fmt(player.x)},${fmt(player.y)},${fmt(player.z)}")
-				listener?.invoke(Event("WARP", trip, "landed ${result.ticks}t saved ${fmt(current.saved)}"))
+				listener?.invoke(Event(warpEvent(current), trip, "landed ${result.ticks}t saved ${fmt(current.saved)}"))
 				// The rest of the path from the landing cell on is still the way (part of the planned one).
 				val rest = trip.path.tail(liveCells, current.pathIndex)
 				trip.path = rest
@@ -588,11 +613,23 @@ internal class CommissionWalker(
 				hop = null
 				trip.warpFails++
 				badWarpTargets.add(current.target)
-				listener?.invoke(Event("WARP", trip, "${if (result.refused) "refused" else "failed"} ${result.reason}"))
+				val outcome = when {
+					result.refused -> "refused"
+					result.elsewhere -> "elsewhere"
+					else -> "failed"
+				}
+				listener?.invoke(Event(warpEvent(current), trip, "$outcome ${result.reason}"))
 				if (result.surprise) {
 					failure = result.reason
 					halt("teleported")
 					phase = Phase.PAUSED
+					return
+				}
+				if (result.elsewhere) {
+					// A transmission a little off its cell: the walk plans on from where it landed.
+					lastWarpLandTick = HotbarSwapGuard.currentTick()
+					phase = Phase.WALKING
+					replan(player, "the transmission landed off the path", banEdge = false)
 					return
 				}
 				// On foot along the same path from wherever the feet stopped (leaving it replans as usual).
@@ -893,6 +930,11 @@ internal class CommissionWalker(
 
 		/** Path blocks a warp must save at least when the feet stand (la: roughly over 15 blocks; tuned by the sim). */
 		const val HOP_MIN_BLOCKS = 15.0
+		/**
+		 * Path blocks an instant transmission must save when the feet stand (the AOTV's plain right click: no sneak and a
+		 * short turn, so less than an etherwarp; tuned by the sim). The moving and ice extras apply to it as well.
+		 */
+		const val TRANSMISSION_MIN_BLOCKS = 7.0
 		/** More when the feet move and must stop first, more still on ice, where they slide on. */
 		const val HOP_MOVING_EXTRA = 5.0
 		const val HOP_SLIDE_EXTRA = 12.0

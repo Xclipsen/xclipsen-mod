@@ -72,8 +72,28 @@ All in `src/main/kotlin/de/xclipsen/ircbridge/autominer/walk/` (pure parts unit-
   Base Camp, never breaks) kept the miner busy for 12 minutes, so it never ran out of targets and never walked on.
 - Pickobulus with Walk to Ore goes through `PickobulusPolicy` (value = commission-ore blocks in the aim's prediction ×
   their mining ticks; cooldown measured from the last use to the next ready).
+- AOTV travel (`warpGear`, the AOTV Travel option, la 2026-12-20): `CommissionWalker.tryHop` checks every 10 ticks on
+  the ground. An etherwarp hop (`EtherwarpHops.find`, sneaking eye) when one saves at least `HOP_MIN_BLOCKS` (15) of
+  path, otherwise an instant transmission (`EtherwarpHops.findTransmission`): the path cell furthest along within 8 +
+  Tuned Transmission blocks that a standing right click lands on under both of Hypixel's close-floor outcomes
+  (`HideonleafAotv.landsOn`; a full-block floor under it), saving at least `TRANSMISSION_MIN_BLOCKS` (7). Moving feet
+  add 5 blocks to both, ice 12. `EtherwarpStep.begin(…, aimPoint)` runs the transmission: no sneak, it aims again from
+  where the feet stopped (`HideonleafAotv.aimOnto`) and clicks once the prediction from the exact eye and rotation lands
+  on the cell. A transmission that lands off its cell but within its range + 2 blocks plans the walk on from there
+  (`elsewhere`); further is a foreign teleport and a failsafe stop. Events: `WARP` (etherwarp), `AOTV` (transmission).
+- The way out of the Base Camp (`leavingCamp`, la 2026-12-20): during `/warp camp` and the first trip from the camp
+  (until it ends or a block is mined) the player-nearby failsafe rests (`MinerDriver.ignoresNearbyPlayers` →
+  `BotFailsafe.check(…, nearbyPlayers = false)`); every other trip and failsafe stays as it is.
+- The way back (`beginReturn`): at 85 Cold (`LocationTracker.currentCold`, the sidebar's "Cold: -N❄") it warps to the
+  Base Camp (`AutoMinerBot.travel`, `CampWarp`), whose campfire resets the Cold, and walks back in; the next cold
+  return waits until the Cold fell to 50. A freeze to death ("You froze to death", or the Cold at 95+ just before the
+  teleport) is an expected teleport and goes on the same way. After Hypixel announced a restart ("[Important] This
+  server will restart soon", or the sidebar's "Server closing: m:ss", `LocationTracker.serverClosingSeconds`) the
+  evacuation's world change is expected (`MinerDriver.expectsWorldChange`): the run waits for SkyBlock (90 s at most),
+  3 s more for the location, then warps to the camp and walks in with the player-nearby guard on. Any other world
+  change or far teleport still stops the run.
 - `/xclipsen dev commissionmacro status` shows the live `attributes(step= gravity= jump= …)`, `walk=on|off trips=
-  arrived= giveUps= pickobulusAverage=` and the walker's `statusLine()` (with `autostep=` and the `planning(…)`
+  arrived= giveUps= warps= (transmissions=) pickobulusAverage=`, `cold=`, `returns(…)`, `restart=` and the walker's `statusLine()` (with `autostep=` and the `planning(…)`
   attributes); the debug trace (`[AMDBG]`) logs `WALKER …` lines and one `WALK TRIP …` line per trip.
 
 ## Pickobulus
@@ -147,7 +167,12 @@ starts with the throw, so a 15 s hold at a 36 s cooldown already costs up to 30 
 - `scripts/sim-walk-to-ore.sh [seconds]`: the Commission Macro itself (`XCLIPSEN_SIM_MINER=commission`) with the sim's
   Glacite Tunnels commissions (`XCLIPSEN_SIM_COMMISSIONS=glacite`: Glacite, Umber, Tungsten and Onyx Collector) and the
   kit drill's simulated Pickobulus (`pickobulusAbility=true`, `SimPickaxeAbility`: tab line "Pickobulus: Available" /
-  "Ns", right click, the three chat lines, 36 s cooldown), report `scripts/sim-walk-to-ore-report.py`.
+  "Ns", right click, the three chat lines, 36 s cooldown), report `scripts/sim-walk-to-ore-report.py` (its `travel:`
+  line counts etherwarps and transmissions by outcome, and the camp-to-first-ore ticks).
+- The way into and back to the tunnels: `/warp camp` in the Dwarven world ("Warping..." and the camp warp point
+  0.5, 128, 200.5); `XCLIPSEN_SIM_SET=coldPerMinute=N` makes Cold rise in the tunnels (sidebar line through the
+  location override), the Base Camp resets it, and 100 freezes the player back to the camp. A start from the camp:
+  `XCLIPSEN_SIM_START_AT=0.5,128,200.5`.
 
 ## Sim results
 

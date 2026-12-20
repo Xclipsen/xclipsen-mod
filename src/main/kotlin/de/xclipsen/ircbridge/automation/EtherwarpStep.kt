@@ -1,5 +1,6 @@
 package de.xclipsen.ircbridge.automation
 
+import de.xclipsen.ircbridge.hideonleaf.HideonleafAotv
 import de.xclipsen.ircbridge.hideonleaf.HideonleafItems
 import net.minecraft.client.Minecraft
 import net.minecraft.client.player.LocalPlayer
@@ -18,6 +19,12 @@ import kotlin.math.sqrt
  * The caller keeps [AutomationInput] active, ticks [tick] every client tick and gets [Result.Landed], or [Result.Failed]
  * with [Result.Failed.refused] when the server turned the warp down (a refusal line, no teleport) and
  * [Result.Failed.surprise] when a teleport went somewhere else. [finish] releases sneak and the camera. Client thread.
+ *
+ * Begun with an aim point, the step makes an instant transmission instead (the plain right click, standing, any
+ * AOTV/AOTE): it aims so the transmission lands on the landing cell from where the feet stopped
+ * ([HideonleafAotv.aimOnto]) and clicks once the server has no sneak and the prediction from the exact eye and
+ * rotation still lands there. A transmission that lands a few blocks off (a range or prediction miss) is
+ * [Result.Failed.elsewhere], not a surprise: the caller walks on from there.
  */
 internal class EtherwarpStep(private val log: (String) -> Unit = {}) {
 	sealed interface Result {
@@ -25,8 +32,11 @@ internal class EtherwarpStep(private val log: (String) -> Unit = {}) {
 
 		class Landed(val ticks: Int) : Result
 
-		/** [refused]: the server turned the click down; [surprise]: a teleport landed elsewhere (a failsafe). */
-		class Failed(val reason: String, val refused: Boolean = false, val surprise: Boolean = false) : Result
+		/**
+		 * [refused]: the server turned the click down; [surprise]: a teleport landed elsewhere (a failsafe); [elsewhere]:
+		 * a transmission landed within its reach but off the planned cell.
+		 */
+		class Failed(val reason: String, val refused: Boolean = false, val surprise: Boolean = false, val elsewhere: Boolean = false) : Result
 	}
 
 	private enum class Phase { IDLE, SETTLE, AIM, LANDING }
@@ -39,6 +49,9 @@ internal class EtherwarpStep(private val log: (String) -> Unit = {}) {
 	private var landing = EtherwarpRays.NONE
 	private var range = AotvItems.ETHERWARP_BASE_RANGE
 	private var aimTries = 0
+	/** Set for an instant transmission: the point the camera aims at. */
+	private var aimPoint: DoubleArray? = null
+	private val transmission: Boolean get() = aimPoint != null
 	private var clickX = 0.0
 	private var clickY = 0.0
 	private var clickZ = 0.0
@@ -57,19 +70,21 @@ internal class EtherwarpStep(private val log: (String) -> Unit = {}) {
 
 	/**
 	 * Starts the warp onto [target] (the block; [landing] the feet cell after it) with the Etherwarp AOTV in hotbar
-	 * [slot]; [range] is its etherwarp range.
+	 * [slot]; [range] is its etherwarp range. With [aimPoint] it is an instant transmission onto the cell [landing] with
+	 * any AOTV/AOTE in [slot], [range] its transmission range, aimed at [aimPoint].
 	 */
-	fun begin(slot: Int, target: Long, landing: Long, range: Double) {
+	fun begin(slot: Int, target: Long, landing: Long, range: Double, aimPoint: DoubleArray? = null) {
 		this.slot = slot
 		this.target = target
 		this.landing = landing
 		this.range = range
+		this.aimPoint = aimPoint
 		aimTries = 0
 		refusal = null
 		clickTick = -1L
 		ticks = 0
 		HumanRotation.clear()
-		AutomationInput.sneak = true
+		AutomationInput.sneak = !transmission
 		setPhase(Phase.SETTLE)
 	}
 
@@ -101,22 +116,26 @@ internal class EtherwarpStep(private val log: (String) -> Unit = {}) {
 	}
 
 	private fun tickSettle(player: LocalPlayer): Result {
-		AutomationInput.sneak = true
-		if (!AotvItems.hasEtherwarp(player.inventory.getItem(slot))) return fail("the Aspect of the Void left hotbar slot ${slot + 1}")
+		AutomationInput.sneak = !transmission
+		if (!usable(player)) return fail("the Aspect of the Void left hotbar slot ${slot + 1}")
 		if (!AutomationInput.selectHotbar(player, slot)) {
 			return if (phaseTicks > SELECT_TIMEOUT_TICKS) fail("could not take the Aspect of the Void") else Result.Running
 		}
 		val motion = player.deltaMovement
 		val still = player.onGround() && motion.x * motion.x + motion.z * motion.z < STILL_SPEED_SQ
 		if (!still && phaseTicks < SETTLE_TIMEOUT_TICKS) return Result.Running
-		if (!startAim(player)) return fail("the target is not in sight from where the feet stopped")
+		if (!startAim(player)) {
+			return fail(
+				if (transmission) "no transmission lands on ${short(landing)} from where the feet stopped" else "the target is not in sight from where the feet stopped",
+			)
+		}
 		setPhase(Phase.AIM)
 		return Result.Running
 	}
 
 	private fun tickAim(client: Minecraft, player: LocalPlayer): Result {
-		AutomationInput.sneak = true
-		if (!AotvItems.hasEtherwarp(player.inventory.getItem(slot))) return fail("the Aspect of the Void left hotbar slot ${slot + 1}")
+		AutomationInput.sneak = !transmission
+		if (!usable(player)) return fail("the Aspect of the Void left hotbar slot ${slot + 1}")
 		if (player.inventory.selectedSlot != slot) {
 			AutomationInput.selectHotbar(player, slot)
 			return Result.Running
@@ -124,7 +143,7 @@ internal class EtherwarpStep(private val log: (String) -> Unit = {}) {
 		if (phaseTicks > AIM_TIMEOUT_TICKS) return fail("timed out while aiming")
 		if (!HumanRotation.isSettledPrecise(player)) return Result.Running
 		// The server decides etherwarp or instant transmission by the sneak it has seen.
-		if (!player.lastSentInput.shift()) return Result.Running
+		if (player.lastSentInput.shift() == transmission) return Result.Running
 		if (client.gui.screen() != null || !AutomationInput.canClickThisTick()) return Result.Running
 		if (!hits(player)) {
 			// The feet or the crouch moved the eye since the aim: once more from here.
@@ -147,8 +166,11 @@ internal class EtherwarpStep(private val log: (String) -> Unit = {}) {
 		clickZ = player.z
 		teleportsAtClick = serverTeleports
 		refusal = null
-		HideonleafItems.beginCostObservation(true)
-		log("CLICK at ${AutomationDebug.xyz(player.x, player.y, player.z)} onto ${short(target)} rot=${AutomationDebug.rot(player.yRot, player.xRot)}")
+		HideonleafItems.beginCostObservation(!transmission)
+		log(
+			"${if (transmission) "TRANSMISSION CLICK" else "CLICK"} at ${AutomationDebug.xyz(player.x, player.y, player.z)} onto ${short(target)} " +
+				"rot=${AutomationDebug.rot(player.yRot, player.xRot)}",
+		)
 		setPhase(Phase.LANDING)
 		return Result.Running
 	}
@@ -163,6 +185,12 @@ internal class EtherwarpStep(private val log: (String) -> Unit = {}) {
 		val teleported = serverTeleports != teleportsAtClick
 		if (moved > JUMP_DISTANCE && (teleported || phaseTicks > 1)) {
 			if (landedOn(player)) return Result.Landed(ticks)
+			if (transmission && moved <= range + TRANSMISSION_SLACK) {
+				return fail(
+					"the transmission landed at ${AutomationDebug.xyz(player.x, player.y, player.z)} instead of ${short(landing)}",
+					elsewhere = true,
+				)
+			}
 			return fail(
 				"a teleport went to ${AutomationDebug.xyz(player.x, player.y, player.z)} instead of ${short(landing)}",
 				surprise = true,
@@ -177,6 +205,12 @@ internal class EtherwarpStep(private val log: (String) -> Unit = {}) {
 	private fun startAim(player: LocalPlayer): Boolean {
 		val level = Minecraft.getInstance().level ?: return false
 		val cells = EtherwarpRays.levelCells(level)
+		aimPoint?.let { point ->
+			val rotation = FloatArray(2)
+			if (!HideonleafAotv.aimOnto(cells, player.x, player.y, player.z, point[0], point[1], point[2], range, landing, rotation)) return false
+			HumanRotation.setTarget(player, rotation[0], rotation[1], durationMs = LOOK_MS, snappy = true)
+			return true
+		}
 		val eyeY = player.y + EtherwarpRays.SNEAK_EYE_HEIGHT
 		val point = EtherwarpRays.bestAimPoint(cells, player.x, eyeY, player.z, target, range, random.nextLong().takeIf { it != 0L } ?: 1L)
 			?: return false
@@ -186,9 +220,15 @@ internal class EtherwarpStep(private val log: (String) -> Unit = {}) {
 		return true
 	}
 
-	/** The etherwarp ray from the exact crouched eye and rotation of this tick hits the target. */
+	/**
+	 * The etherwarp ray from the exact crouched eye and rotation of this tick hits the target; for a transmission, its
+	 * landing from the exact feet and rotation is the landing cell.
+	 */
 	private fun hits(player: LocalPlayer): Boolean {
 		val level = Minecraft.getInstance().level ?: return false
+		if (transmission) {
+			return HideonleafAotv.landsOn(EtherwarpRays.levelCells(level), player.x, player.y, player.z, player.yRot, player.xRot, range, landing)
+		}
 		val direction = EtherwarpRays.look(player.yRot, player.xRot)
 		return EtherwarpRays.etherwarpTarget(
 			EtherwarpRays.levelCells(level), player.x, player.y + EtherwarpRays.SNEAK_EYE_HEIGHT, player.z,
@@ -201,10 +241,16 @@ internal class EtherwarpStep(private val log: (String) -> Unit = {}) {
 			abs(player.z - (BlockPos.getZ(landing) + 0.5)) < LANDING_TOLERANCE &&
 			abs(player.y - BlockPos.getY(landing)) < LANDING_Y_TOLERANCE
 
-	private fun fail(reason: String, refused: Boolean = false, surprise: Boolean = false): Result {
+	private fun fail(reason: String, refused: Boolean = false, surprise: Boolean = false, elsewhere: Boolean = false): Result {
 		log("FAILED in $phase after ${ticks}t: $reason")
 		finish()
-		return Result.Failed(reason, refused, surprise)
+		return Result.Failed(reason, refused, surprise, elsewhere)
+	}
+
+	/** The item in [slot] still does this step's teleport: an Etherwarp AOTV, or any AOTV/AOTE for a transmission. */
+	private fun usable(player: LocalPlayer): Boolean {
+		val stack = player.inventory.getItem(slot)
+		return if (transmission) AotvItems.isAotv(stack) else AotvItems.hasEtherwarp(stack)
 	}
 
 	private fun setPhase(next: Phase) {
@@ -213,7 +259,7 @@ internal class EtherwarpStep(private val log: (String) -> Unit = {}) {
 	}
 
 	fun statusLine(): String =
-		"phase=$phase ticks=$ticks slot=${slot + 1} target=${if (target == EtherwarpRays.NONE) "none" else short(target)} tries=$aimTries " +
+		"phase=$phase kind=${if (transmission) "transmission" else "etherwarp"} ticks=$ticks slot=${slot + 1} target=${if (target == EtherwarpRays.NONE) "none" else short(target)} tries=$aimTries " +
 			"refusal=${refusal ?: "-"}"
 
 	companion object {
@@ -252,6 +298,8 @@ internal class EtherwarpStep(private val log: (String) -> Unit = {}) {
 		private const val JUMP_DISTANCE = 3.0
 		private const val LANDING_TOLERANCE = 0.6
 		private const val LANDING_Y_TOLERANCE = 1.0
+		/** A transmission that moved the feet at most its range plus this missed its cell; further is a foreign teleport. */
+		private const val TRANSMISSION_SLACK = 2.0
 		/** The etherwarp waypoint assist's default turn time. */
 		private val LOOK_MS = 90..150
 	}

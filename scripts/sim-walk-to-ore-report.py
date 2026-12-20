@@ -22,12 +22,14 @@ ABILITY = re.compile(r"\[MiningSim\] ABILITY Pickobulus #(\d+) at (.+?) broke (\
 PROGRESS = re.compile(r"\[MiningSim\] COMMISSIONS (.*)")
 COMPLETE = re.compile(r"Commission Complete!")
 START = re.compile(r"\[AMDBG t=(\d+)\] START ")
+TRAVEL = re.compile(r"WALK (WARP|AOTV) #\d+ (\w+)")
+CAMP = re.compile(r"CAMP first ore (\d+)t")
 
 
 def parse(path):
     data = {
         "states": {}, "trips": [], "walker": {}, "policy": {}, "stop": "", "commissions": [], "breaks": {},
-        "abilities": [], "progress": "", "completed": 0, "start": None, "end": None,
+        "abilities": [], "progress": "", "completed": 0, "start": None, "end": None, "travel": {}, "camp": [], "returns": [],
     }
     state, since = None, None
     with open(path, encoding="utf-8", errors="replace") as handle:
@@ -53,6 +55,13 @@ def parse(path):
                     if word in ("NO", "GIVE"):
                         word = " ".join(text.split()[1:3]).rstrip(":")
                     data["walker"][word] = data["walker"].get(word, 0) + 1
+                elif m := TRAVEL.match(text):
+                    key = f"{'etherwarp' if m.group(1) == 'WARP' else 'transmission'} {m.group(2)}"
+                    data["travel"][key] = data["travel"].get(key, 0) + 1
+                elif m := CAMP.match(text):
+                    data["camp"].append(int(m.group(1)))
+                elif text.startswith("RETURN "):
+                    data["returns"].append(text[len("RETURN "):].split(":")[0])
                 elif m := POLICY.match(text):
                     data["policy"][m.group(1)] = data["policy"].get(m.group(1), 0) + 1
                 elif m := STOP.match(text):
@@ -101,6 +110,9 @@ def describe(path, data):
     if trips:
         print(f"trip length planned: median {statistics.median(t['planned'] for t in trips):.1f} max {max(t['planned'] for t in trips):.1f} blocks")
     print(f"walker: {data['walker']}")
+    print(f"travel: {dict(sorted(data['travel'].items())) or 'walked only'}"
+          + (f"; camp to first ore {', '.join(f'{t}t' for t in data['camp'])}" if data["camp"] else "")
+          + (f"; returns: {', '.join(data['returns'])}" if data["returns"] else ""))
     print(f"mined: {data['breaks']}")
     empty = sum(1 for u in data["abilities"] if u["broke"] == 0)
     total = sum(data["breaks"].values()) + sum(u["broke"] for u in data["abilities"])

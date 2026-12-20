@@ -48,6 +48,10 @@ object MiningSimulation {
 	private const val FATIGUE_AMPLIFIER = 3
 	private const val FATIGUE_CHECK_INTERVAL = 20
 	private const val LOCATION_INTERVAL = 10
+	private const val MAX_COLD = 100.0
+	private const val TICKS_PER_MINUTE = 1200.0
+	/** Hypixel's Dwarven Base Camp warp point (smooth stone floor at y 127 in the Bobby copy). */
+	private val CAMP_WARP_POINT = net.minecraft.world.phys.Vec3(0.5, 128.0, 200.5)
 	private const val TAB_INTERVAL = 20
 
 	/** Crack ids of the server's dig display: never a real entity id, so the digging player sees them too. */
@@ -77,6 +81,8 @@ object MiningSimulation {
 	val stats = MiningStats()
 	private var random = Random(TestWorld.SEED)
 	private var lastLocation: LocationBridge.Location? = null
+	/** The first player's Cold ([SimSettings.COLD_PER_MINUTE]); a camp warp or the Base Camp resets it. */
+	private var cold = 0.0
 	private var lastTabSpeed = -1
 
 	val active: Boolean get() = TestWorld.isDwarven
@@ -105,6 +111,7 @@ object MiningSimulation {
 		gourmand.reset()
 		SimCommissions.reset()
 		lastLocation = null
+		cold = 0.0
 		lastTabSpeed = -1
 		MiningBridge.active = false
 	}
@@ -162,6 +169,7 @@ object MiningSimulation {
 			}
 		}
 		server.playerList.players.firstOrNull()?.let { player ->
+			tickCold(server, player)
 			if (now % LOCATION_INTERVAL == 0) publishLocation(player)
 			if (now % TAB_INTERVAL == 0) sendTabLines(server, player)
 		}
@@ -353,7 +361,7 @@ object MiningSimulation {
 		level.players().forEach { it.connection.send(packet) }
 	}
 
-	/** Location override: Dwarven Mines, the tab area and the sidebar zone of the player's position. */
+	/** Location override: Dwarven Mines, the tab area, the sidebar zone of the player's position and the Cold. */
 	private fun publishLocation(player: ServerPlayer) {
 		val z = player.blockPosition().z
 		val location = LocationBridge.Location(
@@ -361,11 +369,46 @@ object MiningSimulation {
 			SERVER_NAME,
 			MiningOreRules.areaAt(z, SimSettings.GLACITE_AREA_IN_TAB.value),
 			MiningOreRules.zoneAt(z),
+			cold.toInt(),
 		)
 		if (location == lastLocation) return
+		val logged = location.copy(cold = 0) != lastLocation?.copy(cold = 0) || location.cold / 10 != (lastLocation?.cold ?: 0) / 10
 		lastLocation = location
 		LocationBridge.publish(location)
-		LOGGER.info("[MiningSim] Location -> area '{}', zone '{}'", location.area, location.zone)
+		if (logged) LOGGER.info("[MiningSim] Location -> area '{}', zone '{}', cold {}", location.area, location.zone, location.cold)
+	}
+
+	/**
+	 * Hypixel's Cold, sped up by [SimSettings.COLD_PER_MINUTE]: it rises in the Glacite Tunnels, the Base Camp's campfire
+	 * resets it, and at 100 the player freezes to death and lands at the camp warp point.
+	 */
+	private fun tickCold(server: MinecraftServer, player: ServerPlayer) {
+		val rate = SimSettings.COLD_PER_MINUTE.value
+		if (rate <= 0.0) {
+			cold = 0.0
+			return
+		}
+		val z = player.blockPosition().z
+		when {
+			MiningOreRules.zoneAt(z) == MiningOreRules.ZONE_BASE_CAMP && cold > 0.0 -> {
+				cold = 0.0
+				player.sendSystemMessage(Component.literal("§6The warmth of the campfire reduced your §r§b❄ Cold §r§6to §r§a0§r§6!"))
+				LOGGER.info("[MiningSim] COLD reset at the Base Camp")
+			}
+			MiningOreRules.isGlacite(z) -> cold = minOf(MAX_COLD, cold + rate / TICKS_PER_MINUTE)
+		}
+		if (cold < MAX_COLD) return
+		cold = 0.0
+		player.sendSystemMessage(Component.literal("§c ☠ §r§7You froze to death§r§7."))
+		AotvSimulation.teleport(player, CAMP_WARP_POINT)
+		LOGGER.info("[MiningSim] COLD froze {} to death: back at the Base Camp", player.plainTextName)
+	}
+
+	/** `/warp camp`: "Warping..." and the Base Camp's warp point, as on Hypixel; the camp's campfire resets the Cold. */
+	fun warpCamp(player: ServerPlayer) {
+		player.sendSystemMessage(Component.literal("§7Warping..."))
+		AotvSimulation.teleport(player, CAMP_WARP_POINT)
+		LOGGER.info("[MiningSim] WARP {} to the Base Camp (cold {})", player.plainTextName, cold.toInt())
 	}
 
 	/**

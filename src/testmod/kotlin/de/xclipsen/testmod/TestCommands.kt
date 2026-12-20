@@ -26,7 +26,8 @@ object TestCommands {
 		dispatcher.register(
 			Commands.literal("warp")
 				.then(Commands.literal("hub").executes { warp(it, HideonleafSimulation.WarpTarget.HUB) })
-				.then(Commands.literal("galatea").executes { warp(it, HideonleafSimulation.WarpTarget.GALATEA) }),
+				.then(Commands.literal("galatea").executes { warp(it, HideonleafSimulation.WarpTarget.GALATEA) })
+				.then(Commands.literal("camp").executes(::warpCamp)),
 		)
 		dispatcher.register(
 			Commands.literal("hlt")
@@ -145,6 +146,13 @@ object TestCommands {
 	private fun warp(context: CommandContext<CommandSourceStack>, target: HideonleafSimulation.WarpTarget): Int {
 		if (!requireGalatea(context)) return 0
 		HideonleafSimulation.requestWarp(context.source.playerOrException, target)
+		return 1
+	}
+
+	/** The Commission Macro's `/warp camp` in the Dwarven Mines world. */
+	private fun warpCamp(context: CommandContext<CommandSourceStack>): Int {
+		if (!requireDwarven(context)) return 0
+		MiningSimulation.warpCamp(context.source.playerOrException)
 		return 1
 	}
 
