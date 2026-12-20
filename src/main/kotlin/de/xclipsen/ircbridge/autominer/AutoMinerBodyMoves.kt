@@ -199,7 +199,7 @@ internal class AutoMinerBodyMoves(private val random: Random = Random()) {
 		 * Degrees the direction from the eye ([eyeX], [eyeY], [eyeZ]) to the point ([pointX], [pointY], [pointZ]) turns
 		 * when the eye moves by ([moveX], 0, [moveZ]).
 		 */
-		fun aimTurn(eyeX: Double, eyeZ: Double, eyeY: Double, pointX: Double, pointY: Double, pointZ: Double, moveX: Double, moveZ: Double): Double {
+		fun aimTurn(eyeX: Double, eyeY: Double, eyeZ: Double, pointX: Double, pointY: Double, pointZ: Double, moveX: Double, moveZ: Double): Double {
 			val ax = pointX - eyeX
 			val ay = pointY - eyeY
 			val az = pointZ - eyeZ

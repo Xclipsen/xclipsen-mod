@@ -1344,7 +1344,7 @@ object AutoMinerBot {
 			val body = player.y + STEP_BODY_HEIGHT
 			val why = when {
 				// The camera follows the aim point as the eye moves: a step that swings it far would pull the crosshair off.
-				AutoMinerBodyMoves.aimTurn(eye.x, eye.z, eye.y, point.x, point.y, point.z, dx * distance, dz * distance) > AutoMinerBodyMoves.MAX_AIM_TURN -> "turn"
+				AutoMinerBodyMoves.aimTurn(eye.x, eye.y, eye.z, point.x, point.y, point.z, dx * distance, dz * distance) > AutoMinerBodyMoves.MAX_AIM_TURN -> "turn"
 				!AutoMinerBodyMoves.stepClear(cells, player.x, player.z, cellY, feet, dx, dz, distance) -> "ground"
 				AutoMinerTargeting.playerInLine(client, Vec3(player.x, body, player.z), Vec3(player.x + dx * reach, body, player.z + dz * reach)) -> "player"
 				!STEP_SIGHT_SAMPLES.all { share -> pointHits(client, player, eye.add(dx * distance * share, 0.0, dz * distance * share), current.pos, point) } -> "sight"

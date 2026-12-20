@@ -69,9 +69,9 @@ class AutoMinerBodyMovesTest {
 	@Test
 	fun `a step that swings the aim far is measured in degrees`() {
 		// Aim point 2.5 blocks ahead (+z): a 0.5-block step sideways turns it by about 11 degrees, one along the line by none.
-		assertEquals(11.3, AutoMinerBodyMoves.aimTurn(0.0, 0.0, 1.62, 0.0, 1.62, 2.5, 0.5, 0.0), 0.1)
-		assertEquals(0.0, AutoMinerBodyMoves.aimTurn(0.0, 0.0, 1.62, 0.0, 1.62, 2.5, 0.0, -0.8), 1.0E-6)
-		assertTrue(AutoMinerBodyMoves.aimTurn(0.0, 0.0, 1.62, 0.0, 1.62, 2.5, 0.86, 0.0) > AutoMinerBodyMoves.MAX_AIM_TURN)
+		assertEquals(11.3, AutoMinerBodyMoves.aimTurn(0.0, 1.62, 0.0, 0.0, 1.62, 2.5, 0.5, 0.0), 0.1)
+		assertEquals(0.0, AutoMinerBodyMoves.aimTurn(0.0, 1.62, 0.0, 0.0, 1.62, 2.5, 0.0, -0.8), 1.0E-6)
+		assertTrue(AutoMinerBodyMoves.aimTurn(0.0, 1.62, 0.0, 0.0, 1.62, 2.5, 0.86, 0.0) > AutoMinerBodyMoves.MAX_AIM_TURN)
 	}
 
 	@Test
