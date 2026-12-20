@@ -4,6 +4,7 @@ import de.xclipsen.ircbridge.autominer.AutoMinerOptions
 import de.xclipsen.ircbridge.autominer.AutoMinerTargets
 import de.xclipsen.ircbridge.hideonleaf.HideonleafMacroOptions
 import de.xclipsen.ircbridge.minigame.client.MinigameProgress
+import de.xclipsen.ircbridge.spotify.SpotifyLyricsOptions
 
 class BackendLinkCompleteRequest {
 	@JvmField var code: String = ""
@@ -260,6 +261,13 @@ class BridgeConfig {
 	@JvmField var mobModelScale: Float = 1.0f
 	@JvmField var inventoryPreviewModuleEnabled: Boolean = false
 	@JvmField var inventoryPreviewShowArmor: Boolean = true
+	/** Spotify Lyrics (Visuals): Spotifast's now-playing card on SkyBlock. */
+	@JvmField var spotifyLyricsModuleEnabled: Boolean = false
+	/** Shifts the lyrics, -2000..2000 ms in steps of 50; positive shows each line earlier. */
+	@JvmField var spotifyLyricsOffsetMs: Int = 0
+	/** Lines in the lyric view: 3, 5 or 7. */
+	@JvmField var spotifyLyricsVisibleLines: Int = SpotifyLyricsOptions.DEFAULT_VISIBLE_LINES
+	@JvmField var spotifyLyricsShowCover: Boolean = true
 	@JvmField var itemUpdateFixModuleEnabled: Boolean = false
 	@JvmField var guiScannerModuleEnabled: Boolean = false
 	@JvmField var profilesModuleEnabled: Boolean = false
@@ -630,6 +638,10 @@ class BridgeConfig {
 		it.mobModelScale = mobModelScale
 		it.inventoryPreviewModuleEnabled = inventoryPreviewModuleEnabled
 		it.inventoryPreviewShowArmor = inventoryPreviewShowArmor
+		it.spotifyLyricsModuleEnabled = spotifyLyricsModuleEnabled
+		it.spotifyLyricsOffsetMs = spotifyLyricsOffsetMs
+		it.spotifyLyricsVisibleLines = spotifyLyricsVisibleLines
+		it.spotifyLyricsShowCover = spotifyLyricsShowCover
 		it.itemUpdateFixModuleEnabled = itemUpdateFixModuleEnabled
 		it.guiScannerModuleEnabled = guiScannerModuleEnabled
 		it.profilesModuleEnabled = profilesModuleEnabled

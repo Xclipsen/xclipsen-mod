@@ -74,6 +74,13 @@ object EditorScreenshots : ScreenshotProvider {
 			needsWorld = true,
 			script = { hudEditorTour() },
 		) { openHudEditor() }
+
+		screens.register(
+			name = "hud-spotify-lyrics",
+			description = "HUD editor with the Spotify Lyrics card's sample song: 5 lines, 2 s later, then 7 lines, then 3 lines without the cover",
+			needsWorld = true,
+			script = { spotifyLyricsTour() },
+		) { openSpotifyLyricsEditor() }
 	}
 
 	// ── Seeds ───────────────────────────────────────────────────────────────
@@ -202,6 +209,44 @@ object EditorScreenshots : ScreenshotProvider {
 		waitTicks(LAYER_TICKS)
 		if (field("detailOpen") != true) throw AssertionError("Clicking a row opened no detail layer")
 		parkAndCapture("detail")
+	}
+
+	/** The Spotify Lyrics card (module on, default settings) at its default place in the HUD editor; the sample song plays. */
+	private fun openSpotifyLyricsEditor(): Screen {
+		val mod = mod()
+		val config = mod.config().copy()
+		config.spotifyLyricsModuleEnabled = true
+		config.spotifyLyricsVisibleLines = 5
+		config.spotifyLyricsShowCover = true
+		config.commissionsHudEnabled = false
+		config.pestTimerHudEnabled = false
+		config.dailiesHudEnabled = false
+		config.hudElements = mutableMapOf()
+		mod.saveAndApplyConfig(config)
+		return XclipsenHudEditorScreen(null, mod)
+	}
+
+	private fun ScreenshotDriver.spotifyLyricsTour() {
+		waitTicks(40)
+		parkAndCapture("later")
+		setSpotifyLyrics(visibleLines = 7, showCover = true)
+		parkAndCapture("seven")
+		setSpotifyLyrics(visibleLines = 3, showCover = false)
+		parkAndCapture("three-nocover")
+		// The next GUI scale and target start from the defaults again.
+		setSpotifyLyrics(visibleLines = 5, showCover = true)
+	}
+
+	private fun ScreenshotDriver.setSpotifyLyrics(visibleLines: Int, showCover: Boolean) {
+		onClient {
+			val mod = mod()
+			val config = mod.config().copy()
+			config.spotifyLyricsVisibleLines = visibleLines
+			config.spotifyLyricsShowCover = showCover
+			mod.saveAndApplyConfig(config)
+		}
+		// The card morphs to the new height over 400 ms.
+		waitTicks(12)
 	}
 
 	private fun ScreenshotDriver.hudEditorTour() {

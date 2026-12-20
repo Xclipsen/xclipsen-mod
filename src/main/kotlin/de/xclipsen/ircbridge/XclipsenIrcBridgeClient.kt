@@ -24,6 +24,7 @@ import de.xclipsen.ircbridge.hideonleaf.HideonleafTelemetry
 import de.xclipsen.ircbridge.minigame.client.MinigameCommands
 import de.xclipsen.ircbridge.minigame.client.MinigameController
 import de.xclipsen.ircbridge.minigame.client.MinigameProgress
+import de.xclipsen.ircbridge.spotify.SpotifyLyricsFeature
 import net.fabricmc.api.ClientModInitializer
 import net.fabricmc.fabric.api.client.command.v2.ClientCommands as ClientCommandManager
 import net.fabricmc.fabric.api.client.command.v2.ClientCommandRegistrationCallback
@@ -127,6 +128,7 @@ class XclipsenIrcBridgeClient : ClientModInitializer {
 		AutoMinerBot.init()
 		CommissionMacro.init()
 		MacroLauncher.init()
+		SpotifyLyricsFeature.init()
 		MiningSpreadFeature.initialize()
 		PickobulusLearning.initialize()
 		backendBridge.onCredentialRejected = { used ->
@@ -174,6 +176,7 @@ class XclipsenIrcBridgeClient : ClientModInitializer {
 			DungeonAutoKickFeature.shutdown()
 			MobModelFeature.shutdown()
 			ImagePreviewManager.shutdown()
+			SpotifyLyricsFeature.shutdown()
 			SlayerFeature.shutdown()
 			AuctionHouseUnderbidFeature.shutdown()
 			ModUpdateChecker.shutdown()
@@ -549,6 +552,7 @@ class XclipsenIrcBridgeClient : ClientModInitializer {
 							.then(devStatusCommand("waypoints", WaypointFeature::statusLine))
 							.then(devStatusCommand("etherwarp", EtherwarpWaypointAssist::statusLine))
 							.then(devStatusCommand("foragingcleanup", ForagingCleanupFeature::statusLine))
+							.then(devStatusCommand("spotify", SpotifyLyricsFeature::statusLine))
 							.then(devStatusCommand("esp", CustomEspFeature::statusLine)),
 					)
 			)
@@ -847,6 +851,7 @@ class XclipsenIrcBridgeClient : ClientModInitializer {
 		PestTimerFeature.onConfigChanged(config)
 		VisitorHelperFeature.onConfigChanged()
 		DailiesFeature.onConfigChanged()
+		SpotifyLyricsFeature.onConfigChanged(config)
 		applyHideonleafMacroConfig()
 		applyAutoMinerConfig()
 	}
@@ -1421,6 +1426,7 @@ class XclipsenIrcBridgeClient : ClientModInitializer {
 		ExperimentationTableFeature.onTick(client)
 		DeploybleFeature.onTick(client)
 		ProfilesFeature.onTick(client)
+		SpotifyLyricsFeature.onTick(client)
 
 		if (client.gui.screen() !is ChatScreen) {
 			ImagePreviewManager.setHoverPreviewActive(false)
@@ -1553,6 +1559,8 @@ class XclipsenIrcBridgeClient : ClientModInitializer {
 		SvenSolverFeature.onWorldChange()
 		if (playDisconnect) ReleaseNotesFeature.onDisconnect() else ReleaseNotesFeature.onWorldChange()
 		ImagePreviewManager.reset()
+		// The snapshot file is not tied to a world: a level change keeps it (the SkyBlock gate pauses the reads).
+		if (playDisconnect) SpotifyLyricsFeature.onDisconnect()
 		if (playDisconnect) {
 			SilentDisconnectFeature.onPlayDisconnect()
 		}

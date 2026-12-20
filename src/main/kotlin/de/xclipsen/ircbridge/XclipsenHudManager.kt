@@ -5,6 +5,7 @@ import de.xclipsen.ircbridge.autominer.AutoMinerHudElement
 import de.xclipsen.ircbridge.autominer.CommissionMacroHudElement
 import de.xclipsen.ircbridge.hideonleaf.HideonleafProfitHudElement
 import de.xclipsen.ircbridge.minigame.ui.MinigameMatchHudElement
+import de.xclipsen.ircbridge.spotify.SpotifyLyricsHudElement
 import net.minecraft.client.Minecraft
 import net.minecraft.client.gui.GuiGraphicsExtractor
 import net.minecraft.client.gui.screens.ChatScreen
@@ -33,6 +34,7 @@ object XclipsenHudManager {
 		PestTimerHudElement,
 		DailiesHudElement,
 		MinigameMatchHudElement,
+		SpotifyLyricsHudElement,
 	)
 
 	fun render(context: GuiGraphicsExtractor) {
