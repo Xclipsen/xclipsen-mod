@@ -354,6 +354,18 @@ object SimSettings {
 	/** The user's Hypixel Speed stat: 400 = attribute 0.4, four times vanilla walking speed. */
 	val SPEED = int("speed", Category.PLAYER, 400, 100, 500, "", "Hypixel Speed stat given with the kit (100 = vanilla).")
 
+	/** Hypixel's Autostep talisman sets the step height attribute to a full block (1.0); vanilla 0.6. */
+	val STEP_HEIGHT = double("stepHeight", Category.PLAYER, 0.6, 0.0, 3.0, "blocks", "Step height attribute (minecraft:step_height): 1.0 = the Autostep talisman.")
+
+	/** Hypixel drops the Autostep talisman's step height while the player sneaks ("Disabled while sneaking!"). */
+	val AUTOSTEP_SNEAK_OFF = bool("autostepSneakOff", Category.PLAYER, true, "With stepHeight above 0.6: vanilla step height while the player sneaks, like Hypixel's Autostep talisman.")
+
+	/** The Gravity Talisman raises gravity: falls are faster, jumps lower and shorter; vanilla 0.08. */
+	val GRAVITY = double("gravity", Category.PLAYER, 0.08, 0.0, 1.0, "", "Gravity attribute (minecraft:gravity), e.g. 0.12 for the Gravity Talisman.")
+
+	/** Vanilla 0.42 (a 1.25-block jump). */
+	val JUMP_STRENGTH = double("jumpStrength", Category.PLAYER, 0.42, 0.0, 2.0, "", "Jump strength attribute (minecraft:jump_strength).")
+
 	// ── Lag ─────────────────────────────────────────────────────────────
 
 	/**

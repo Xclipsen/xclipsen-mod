@@ -18,6 +18,7 @@ import de.xclipsen.ircbridge.automation.safety.BotStopCause
 import de.xclipsen.ircbridge.autominer.walk.CampWarp
 import de.xclipsen.ircbridge.autominer.walk.CommissionWalker
 import de.xclipsen.ircbridge.autominer.walk.PickobulusPolicy
+import de.xclipsen.ircbridge.autominer.walk.WalkPhysics
 import de.xclipsen.ircbridge.hideonleaf.HideonleafItems
 import net.fabricmc.fabric.api.client.keymapping.v1.KeyMappingHelper
 import net.minecraft.client.KeyMapping
@@ -40,7 +41,8 @@ import java.util.Locale
  * - Travel: with none of that ore in reach the [CommissionWalker] walks to the next good spot for it and etherwarps
  *   along long ways (an AOTV with Etherwarp and the mana for it, the Etherwarp option); vanilla movement keys only, the
  *   player's own keys win at once and it walks on [WALK_YIELD_MS] after they let go. A walk that gives up
- *   [WALK_MAX_GIVE_UPS] times in a row, stands still for [WALK_STILL_TICKS] or falls more than [WALK_MAX_FALL] blocks,
+ *   [WALK_MAX_GIVE_UPS] times in a row, stands still for [WALK_STILL_TICKS] or falls further than a planned drop
+ *   allows ([de.xclipsen.ircbridge.autominer.walk.WalkPhysics.maxFall], from the live fall attributes),
  *   or a warp that lands somewhere else, stops the run as a failsafe.
  * - Claim: the Royal Pigeon trip ([AutoMinerClaimTrip]) when commissions are done; without it the run stops once every
  *   mining commission is done.
@@ -382,7 +384,7 @@ internal object CommissionMacro : MinerDriver {
 		}
 		if (toolBack && walker.phase != CommissionWalker.Phase.WARPING && AutomationInput.selectHotbar(player, AutoMinerBot.toolSlot)) toolBack = false
 		val tick = HotbarSwapGuard.currentTick()
-		if (player.fallDistance > WALK_MAX_FALL) {
+		if (player.fallDistance > walker.physics.maxFall) {
 			val fell = String.format(Locale.ROOT, "%.1f", player.fallDistance)
 			AutoMinerBot.failsafe.record("walk", "fell $fell blocks", "stop")
 			AutoMinerBot.stop("fell $fell blocks while walking", BotStopCause.FAILSAFE)
@@ -627,10 +629,11 @@ internal object CommissionMacro : MinerDriver {
 		lines += commission?.let { "Commission: ${it.name} ${progress(it)}" } ?: "Commission: none in reach"
 	}
 
-	/** `/xclipsen dev commissionmacro status` (after the engine's part). */
+	/** `/xclipsen dev commissionmacro status` (after the engine's part), with the player's live movement attributes. */
 	override fun statusLine(): String {
 		val worked = commission
-		return "commission=${worked?.let { "'${it.name}' ${progress(it)}" } ?: "none"} " +
+		val attributes = Minecraft.getInstance().player?.let { WalkPhysics.read(it).statusText() } ?: "no player"
+		return "commission=${worked?.let { "'${it.name}' ${progress(it)}" } ?: "none"} attributes($attributes) " +
 			"walk=${if (walkAllowed()) "on" else "off"} trips=$walkTrips arrived=$walkArrivals giveUps=$walkGiveUps warps=$walkWarps " +
 			"warpFails=$walkWarpFails camp=${if (atBaseCamp()) "here" else "no"} campToOre=${campToOreTicks}t " +
 			"campWarp(${campWarp.statusLine()}) gear='${gearNote.ifEmpty { "ok" }}' " +
@@ -648,7 +651,6 @@ internal object CommissionMacro : MinerDriver {
 	/** Walk failsafes: walks given up in a row, ticks without movement while walking, and a fall deeper than the walker plans. */
 	private const val WALK_MAX_GIVE_UPS = 3
 	private const val WALK_STILL_TICKS = 300L
-	private const val WALK_MAX_FALL = 4.5
 	/** An ore the walker found no spot for is not walked to again for this long. */
 	private const val WALK_NO_SPOT_MS = 60_000L
 	/** After an arrival the Pickobulus throw waits this long at most for the player to stand still (ticks). */

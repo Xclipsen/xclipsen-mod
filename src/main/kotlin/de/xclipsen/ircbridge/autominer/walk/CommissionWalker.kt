@@ -6,6 +6,7 @@ import de.xclipsen.ircbridge.automation.EtherwarpStep
 import de.xclipsen.ircbridge.automation.HumanRotation
 import de.xclipsen.ircbridge.automation.WalkKeys
 import de.xclipsen.ircbridge.automation.WarpCells
+import de.xclipsen.ircbridge.hideonleaf.HideonleafAutostep
 import de.xclipsen.ircbridge.hideonleaf.HideonleafIntercept
 import de.xclipsen.ircbridge.hideonleaf.HideonleafRays
 import de.xclipsen.ircbridge.hideonleaf.HideonleafWalkLook
@@ -21,6 +22,7 @@ import net.minecraft.world.level.block.state.BlockState
 import kotlin.math.abs
 import kotlin.math.atan2
 import kotlin.math.floor
+import kotlin.math.max
 import kotlin.math.sqrt
 
 /**
@@ -156,6 +158,20 @@ internal class CommissionWalker(
 	private var replanner: WalkSearch? = null
 	private var replanReason = ""
 	private var replanWaitUntil = 0L
+
+	/** The Autostep talisman through the walk's sneaks ([HideonleafAutostep.Tracker]): plans keep its full-block step. */
+	private val autostep = HideonleafAutostep.Tracker()
+
+	/**
+	 * The player's step, jump and fall attributes the walk plans with, read every tick ([refreshPhysics]): the Autostep
+	 * talisman's step height, the Gravity Talisman's gravity. A change of the moves they allow plans the way again.
+	 */
+	var physics: WalkPhysics = WalkPhysics.VANILLA
+		private set
+
+	/** The step height in force this tick and the sneak the server has: the follower jumps what they do not step up. */
+	private var stepNow = WalkPhysics.VANILLA_STEP_HEIGHT
+	private var sneakSent = false
 	private var replanWaits = 0
 	private var bestProgress = 0.0
 	private var stallTicks = 0
@@ -185,6 +201,8 @@ internal class CommissionWalker(
 		excluded.clear()
 		banned.clear()
 		tripCount = 0
+		autostep.reset()
+		physics = WalkPhysics.VANILLA
 		beginSearch("start")
 	}
 
@@ -260,6 +278,7 @@ internal class CommissionWalker(
 		val level = client.level ?: return
 		tick++
 		cells = EtherwarpRays.levelCells(level)
+		if (refreshPhysics(player)) onMovesChanged(player)
 		if (isTravelling && stepsRotation) HumanRotation.onTick(player)
 		index.tick(level, Mth.floor(player.x), Mth.floor(player.y), Mth.floor(player.z), tick, if (phase == Phase.SEARCHING) SEARCH_SCAN_BUDGET else SCAN_BUDGET)
 		if (!lastX.isNaN() && isWalking) {
@@ -275,6 +294,37 @@ internal class CommissionWalker(
 			Phase.REPLANNING -> tickReplan()
 			Phase.WARPING -> tickWarp(client, player)
 			Phase.NO_SPOT -> if (tick - noSpotSince >= NO_SPOT_RETRY_TICKS) beginSearch("retry")
+			else -> Unit
+		}
+	}
+
+	/** Reads the attributes into [physics]; true when the moves they allow changed ([WalkPhysics.movesDiffer]). */
+	private fun refreshPhysics(player: LocalPlayer): Boolean {
+		stepNow = player.maxUpStep().toDouble()
+		sneakSent = player.lastSentInput.shift()
+		autostep.sample(stepNow, sneakSent)
+		val step = if (autostep.available) max(stepNow, HideonleafAutostep.AUTOSTEP_HEIGHT) else stepNow
+		val gravity = player.getAttributeValue(Attributes.GRAVITY)
+		val jump = player.getAttributeValue(Attributes.JUMP_STRENGTH)
+		val safeFall = player.getAttributeValue(Attributes.SAFE_FALL_DISTANCE)
+		val fallDamage = player.getAttributeValue(Attributes.FALL_DAMAGE_MULTIPLIER)
+		val old = physics
+		if (step == old.stepHeight && gravity == old.gravity && jump == old.jumpStrength &&
+			safeFall == old.safeFallDistance && fallDamage == old.fallDamageMultiplier
+		) {
+			return false
+		}
+		physics = WalkPhysics(step, gravity, jump, safeFall, fallDamage)
+		log("ATTRIBUTES ${physics.statusText()} autostep=${autostep.available}")
+		return physics.movesDiffer(old)
+	}
+
+	/** The attributes allow other moves than the way was planned with: search or plan it again with them. */
+	private fun onMovesChanged(player: LocalPlayer) {
+		when (phase) {
+			Phase.SEARCHING -> if (search != null) beginSearch("attributes changed")
+			Phase.WALKING -> replan(player, "attributes changed", banEdge = false)
+			Phase.REPLANNING -> replan(player, "attributes changed", banEdge = false)
 			else -> Unit
 		}
 	}
@@ -314,6 +364,7 @@ internal class CommissionWalker(
 				maxCost = if (wide) settings.wideSearchCost else settings.searchCost,
 				bannedEdges = banned,
 				floorCost = floorCost(level),
+				physics = physics,
 			)
 			search = current
 			searchStart = tick
@@ -431,7 +482,7 @@ internal class CommissionWalker(
 		val follower = follower ?: return
 		val motion = player.deltaMovement
 		val friction = frictionUnder(player)
-		val steer = follower.update(player.x, player.y, player.z, motion.x, motion.z, player.onGround(), friction)
+		val steer = follower.update(player.x, player.y, player.z, motion.x, motion.z, player.onGround(), friction, stepNow, sneakSent)
 		if (steer.arrived) {
 			finishTrip("arrived")
 			arrive("arrived")
@@ -626,7 +677,7 @@ internal class CommissionWalker(
 	private fun tickBackOff(player: LocalPlayer) {
 		val follower = follower ?: return
 		val motion = player.deltaMovement
-		val steer = follower.update(player.x, player.y, player.z, motion.x, motion.z, player.onGround(), frictionUnder(player))
+		val steer = follower.update(player.x, player.y, player.z, motion.x, motion.z, player.onGround(), frictionUnder(player), stepNow, sneakSent)
 		backOffTicks++
 		WalkKeys.release()
 		if (backOffTicks <= BACK_OFF_TICKS) {
@@ -667,7 +718,7 @@ internal class CommissionWalker(
 		listener?.invoke(Event("REPLAN", trip, reason))
 		if (trip.replans > MAX_REPLANS) return giveUp(trip, "too many replans ($reason)")
 		val level = Minecraft.getInstance().level ?: return
-		replanner = WalkSearch(liveCells, start, trip.spot, maxNodes = REPLAN_NODES, bannedEdges = banned, floorCost = floorCost(level))
+		replanner = WalkSearch(liveCells, start, trip.spot, maxNodes = REPLAN_NODES, bannedEdges = banned, floorCost = floorCost(level), physics = physics)
 		replanReason = reason
 		WalkKeys.release()
 		phase = Phase.REPLANNING
@@ -804,7 +855,8 @@ internal class CommissionWalker(
 	fun statusLine(): String {
 		val trip = trip
 		return "phase=$phase trips=$tripCount trip=${trip?.let { "#${it.id} ${short(it.from)}->${short(it.spot)} ${it.outcome.ifEmpty { "running" }} stalls=${it.stalls} replans=${it.replans}" } ?: "none"} " +
-			"excluded=${excluded.values.count { it > tick }} banned=${banned.size} index(${index.statusText()})"
+			"excluded=${excluded.values.count { it > tick }} banned=${banned.size} autostep=${if (autostep.available) "on" else "off"} " +
+			"planning(${physics.statusText()}) index(${index.statusText()})"
 	}
 
 	companion object {

@@ -7,6 +7,7 @@ import de.xclipsen.ircbridge.automation.EtherwarpRays
 import de.xclipsen.ircbridge.autominer.walk.CommissionWalker
 import de.xclipsen.ircbridge.autominer.walk.PickobulusPolicy
 import de.xclipsen.ircbridge.autominer.walk.WalkPath
+import de.xclipsen.ircbridge.autominer.walk.WalkPhysics
 import de.xclipsen.ircbridge.autominer.walk.WalkSearch
 import net.minecraft.client.Minecraft
 import net.minecraft.client.multiplayer.ClientLevel
@@ -356,7 +357,7 @@ object WalkerSim {
 		val level = Minecraft.getInstance().level ?: return
 		val cells = EtherwarpRays.levelCells(level)
 		// The reference: an unbounded shortest walk from the same cell to the same spot.
-		val reference = WalkSearch(cells, trip.from, trip.spot, maxNodes = 400_000)
+		val reference = WalkSearch(cells, trip.from, trip.spot, maxNodes = 400_000, physics = walker?.physics ?: WalkPhysics.VANILLA)
 		reference.runAll()
 		val refPath = if (reference.found) reference.partialPath()?.let { WalkPath.smooth(cells, it) } else null
 		val ref = refPath?.length ?: Double.NaN

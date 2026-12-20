@@ -15,10 +15,11 @@ All in `src/main/kotlin/de/xclipsen/ircbridge/autominer/walk/` (pure parts unit-
 
 | Piece | API | What it does |
 |---|---|---|
-| `WalkCells` | `move(cells, x, y, z, dir)` → `NONE`/`WALK`/`JUMP`/`DROP` with the target feet; `standable`, `passable`, `penalty`, `lineClear` | Walkable cells over the shared `WarpCells` view (`EtherwarpRays.levelCells`): 2 blocks of room, a solid floor (slabs, stairs and snow layers by their collision top), steps up to 0.6 without a jump, jumps up to 1.2, drops up to 3; lava, fire, magma, powder snow, cobwebs, cactus and water in the body are never entered. Penalties: next to a wall 0.12, at an edge 0.5, next to harm 3.0. |
-| `WalkSearch` | `WalkSearch(cells, start, goal = NO_GOAL, maxNodes, maxCost, bannedEdges, floorCost)`; `run(budget)` per tick → `RUNNING`/`FOUND`/`EXHAUSTED`; `pathTo`, `partialPath`, `forEachSettled`, `costOf` | Grid Dijkstra (no goal: every cell within `maxCost`) or A* (with a goal, admissible octile heuristic) in slices, 8 directions without corner cutting. Costs: length + jump 1.0 + drop 0.3 + 0.3 per block + penalties + `floorCost` (the walker prices ice floors 0.4). Banned edges let a replan go around a step it stalled on. |
+| `WalkCells` | `move(cells, x, y, z, dir, out, physics)` → `NONE`/`WALK`/`JUMP`/`DROP` with the target feet; `standable`, `passable`, `penalty`, `lineClear` | Walkable cells over the shared `WarpCells` view (`EtherwarpRays.levelCells`): 2 blocks of room, a solid floor (slabs, stairs and snow layers by their collision top), steps up to the step height without a jump, jumps up to the jump apex less 0.05, drops of up to 2 blocks (by the safe fall distance), all from `WalkPhysics` (vanilla: step 0.6, jump 1.2); lava, fire, magma, powder snow, cobwebs, cactus and water in the body are never entered. Penalties: next to a wall 0.12, at an edge 0.5, next to harm 3.0. |
+| `WalkPhysics` | `WalkPhysics(stepHeight, gravity, jumpStrength, safeFallDistance, fallDamageMultiplier)`; `read(player)`, `jumpHeight`, `jumpReach`, `maxDrop`, `maxFall`, `movesDiffer` | The player's movement attributes, read live instead of vanilla's constants: the Autostep talisman's step height 1.0 walks up a full block, the Gravity Talisman's gravity lowers the jump apex (`jumpApex`: 1.25 at 0.08, 0.93 at 0.12, so no full-block jump). |
+| `WalkSearch` | `WalkSearch(cells, start, goal = NO_GOAL, maxNodes, maxCost, bannedEdges, floorCost, physics)`; `run(budget)` per tick → `RUNNING`/`FOUND`/`EXHAUSTED`; `pathTo`, `partialPath`, `forEachSettled`, `costOf` | Grid Dijkstra (no goal: every cell within `maxCost`) or A* (with a goal, admissible octile heuristic) in slices, 8 directions without corner cutting. Costs: length + jump 1.0 + drop 0.3 + 0.3 per block + penalties + `floorCost` (the walker prices ice floors 0.4). Banned edges let a replan go around a step it stalled on. |
 | `WalkPath` | `WalkPath.smooth(cells, raw)`; `length`, `gridLength`, `jumps`, `drops`, `segmentKind`, `pointX/Z/Feet` | Pulls the grid path taut: a waypoint is dropped while the straight line to a later one is clear for the body (`lineClear`, sampled every 0.2) and flat, segments at most 16 blocks; jumps and drops stay waypoints. |
-| `WalkFollower` | `WalkFollower(cells, path)`; `update(x, y, z, vx, vz, onGround, friction)` → `Steer(targetX/Z, lookX/Y/Z, sprint, jump, brake, arrived, progress, offPath, segment)` | Pure steering: the point to walk to, a look point 3.5 blocks ahead, sprint on straight stretches (not on ice), jump at step segments, brake in time to coast into the end (coast = v / (1 − 0.91·friction): 2.2 blocks of glide per block/tick on stone, 9.2 on packed ice), arrival within 0.3 (0.6 when standing). |
+| `WalkFollower` | `WalkFollower(cells, path)`; `update(x, y, z, vx, vz, onGround, friction, stepHeight, sneak)` → `Steer(targetX/Z, lookX/Y/Z, sprint, jump, brake, arrived, progress, offPath, segment)` | Pure steering: the point to walk to, a look point 3.5 blocks ahead, sprint on straight stretches (not on ice), jump at a rise the step height in force does not walk up (`jumpsRise`: a planned jump, or a talisman step while sneaking or after the talisman went off), brake in time to coast into the end (coast = v / (1 − 0.91·friction): 2.2 blocks of glide per block/tick on stone, 9.2 on packed ice), arrival within 0.3 (0.6 when standing). |
 | `OreIndex` | `OreIndex(familyOf)`; `tick(level, x, y, z, now, budget)`, `covered`, `ores(level, wanted, box, keep)` | Ore positions by chunk section around the player (4 chunks, ±2 sections), a few sections per tick, refreshed every 300 ticks; `ores` re-checks the live block. No full-world scans. |
 | `OreSpots` | `OreSpots.choose(Request(cells, search, ores, ticksPerOre, ticksPerBlock, overheadTicks, reach, maxEvaluated, excluded))` → `Choice(cell, ores, walkTicks, rate, …)` | The next mining spot: among the cells the search settled, the one with the best goal rate `n / (walk · ticksPerBlock + overhead + n · ticksPerOre)`, `n` = goal ores in reach (4.5 from the eye) and visible from it; upper bounds first, at most 48 cells scored exactly. |
 | `PickobulusPolicy` | `decide(valueNow, readyTicks, cooldownTicks, state, options, aheadValue, aheadTicks)` → `THROW`/`HOLD`/`NONE`; `blastValue(strengths, goal, miningSpeed)`; `State.observeThrow` | When a ready Pickobulus is worth throwing (below). |
@@ -33,13 +34,18 @@ All in `src/main/kotlin/de/xclipsen/ircbridge/autominer/walk/` (pure parts unit-
 - Off the path by more than 1.6 (2.6 on ice), a fall more than 1.5 below the path, or a trip far over its planned time
   replans from where the feet stand (A* in slices, 40000 nodes); without a walkable cell under the feet it waits up to
   8 × 10 ticks. More than 6 replans give the spot up.
-- In the Auto Miner: three walks given up in a row, 15 s without moving while walking, or a fall of more than 4.5 blocks
-  stop the run as a failsafe (guard `walk`). Every other failsafe stays on while walking (player nearby, forced
+- Attributes: the walker reads step height, gravity, jump strength, safe fall distance and fall damage multiplier every
+  tick (`WalkPhysics`); the Autostep talisman's full step counts for planning through sneaks
+  (`HideonleafAutostep.Tracker`: Hypixel drops it while sneaking, so every etherwarp would otherwise switch it off).
+  A change of the moves they allow searches or plans the way again at once, without a restart.
+- In the Commission Macro: three walks given up in a row, 15 s without moving while walking, or a fall longer than a
+  planned drop allows (`WalkPhysics.maxFall`, 4.5 blocks with vanilla values) stop the run as a failsafe (guard `walk`). Every other failsafe stays on while walking (player nearby, forced
   rotation, teleport, held slot, island, chat).
 
-## In the Auto Miner
+## In the Commission Macro
 
-`AutoMinerBot` (state `WALKING`, "Walking to ore"):
+`CommissionMacro`, the driver of the mining engine `AutoMinerBot` (engine state `WALKING`, "Walking to ore"; until
+2026-12-20 this lived in the Auto Miner's Commissions preset):
 
 - `AutoMinerCommissions.choose(…, walkable)`: ore of another commission in reach still comes first; with none in
   reach it picks the most advanced open commission whose ore the walker may still look for (`walkable`; the current
@@ -56,7 +62,7 @@ All in `src/main/kotlin/de/xclipsen/ircbridge/autominer/walk/` (pure parts unit-
   hotbar change or mouse turn hands over to `WAITING` (`handOver` pauses the walker). Arrival hands over to `MINING`.
   A walk keeps its commission until that one is done or gone (`walkGoalOpen`); on arrival the choice runs again, ore in
   reach first. (Choosing on the way flipped between two commissions whenever the other's ore came into reach.) Failsafes while walking: every shared one
-  (player nearby, rotation, teleport, chat) plus guard `walk`: a fall of more than 4.5 blocks, 15 s without moving
+  (player nearby, rotation, teleport, chat) plus guard `walk`: a fall longer than `WalkPhysics.maxFall`, 15 s without moving
   while the walker drives the keys, or three walks given up in a row.
 - Settings: goal families = the plan's (the commission's ore), `ticksPerOre` from the known Mining Speed per family,
   spots at least Player Radius + 4 blocks from other players, spots and the ores they count only at z ≥ 208 (where the Mithril rows of the
@@ -66,8 +72,9 @@ All in `src/main/kotlin/de/xclipsen/ircbridge/autominer/walk/` (pure parts unit-
   Base Camp, never breaks) kept the miner busy for 12 minutes, so it never ran out of targets and never walked on.
 - Pickobulus with Walk to Ore goes through `PickobulusPolicy` (value = commission-ore blocks in the aim's prediction ×
   their mining ticks; cooldown measured from the last use to the next ready).
-- `/xclipsen dev miner status` shows `walk=on|off trips= arrived= giveUps= pickobulusAverage=` and the walker's
-  `statusLine()`; the debug trace (`[AMDBG]`) logs `WALKER …` lines and one `WALK TRIP …` line per trip.
+- `/xclipsen dev commissionmacro status` shows the live `attributes(step= gravity= jump= …)`, `walk=on|off trips=
+  arrived= giveUps= pickobulusAverage=` and the walker's `statusLine()` (with `autostep=` and the `planning(…)`
+  attributes); the debug trace (`[AMDBG]`) logs `WALKER …` lines and one `WALK TRIP …` line per trip.
 
 ## Pickobulus
 

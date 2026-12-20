@@ -1,12 +1,14 @@
 package de.xclipsen.testmod
 
+import net.minecraft.core.Holder
 import net.minecraft.server.MinecraftServer
 import net.minecraft.server.level.ServerPlayer
 import net.minecraft.world.damagesource.DamageSource
 import net.minecraft.world.entity.Entity
+import net.minecraft.world.entity.ai.attributes.Attribute
 import net.minecraft.world.entity.ai.attributes.Attributes
 
-/** Player helpers driven by [SimSettings]: auto kit, Cow Helmet auto-equip, god mode and the Hypixel Speed stat. */
+/** Player helpers driven by [SimSettings]: auto kit, Cow Helmet auto-equip, god mode, the Hypixel Speed stat and talisman attributes. */
 object SimPlayers {
 	private const val HELMET_CHECK_INTERVAL = 10
 
@@ -50,6 +52,29 @@ object SimPlayers {
 	fun applySettings(server: MinecraftServer) {
 		server.playerList.players.forEach(::applySpeed)
 	}
+
+	/**
+	 * The talisman attributes of [SimSettings] on every player, each tick (a change applies at once, as on Hypixel): step
+	 * height ([SimSettings.STEP_HEIGHT], vanilla's while sneaking with [SimSettings.AUTOSTEP_SNEAK_OFF]), gravity and jump
+	 * strength. The server syncs them to the client like Hypixel's.
+	 */
+	fun tickAttributes(server: MinecraftServer) {
+		if (!TestWorld.active) return
+		for (player in server.playerList.players) {
+			val step = SimSettings.STEP_HEIGHT.value
+			val sneakOff = SimSettings.AUTOSTEP_SNEAK_OFF.value && player.isShiftKeyDown && step > VANILLA_STEP_HEIGHT
+			setBase(player, Attributes.STEP_HEIGHT, if (sneakOff) VANILLA_STEP_HEIGHT else step)
+			setBase(player, Attributes.GRAVITY, SimSettings.GRAVITY.value)
+			setBase(player, Attributes.JUMP_STRENGTH, SimSettings.JUMP_STRENGTH.value)
+		}
+	}
+
+	private fun setBase(player: ServerPlayer, attribute: Holder<Attribute>, value: Double) {
+		val instance = player.getAttribute(attribute) ?: return
+		if (instance.baseValue != value) instance.baseValue = value
+	}
+
+	private const val VANILLA_STEP_HEIGHT = 0.6
 
 	fun applySpeed(player: ServerPlayer) {
 		player.getAttribute(Attributes.MOVEMENT_SPEED)?.baseValue = SimSettings.SPEED.value / SPEED_PER_ATTRIBUTE
