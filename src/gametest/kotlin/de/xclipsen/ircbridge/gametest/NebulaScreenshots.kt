@@ -87,6 +87,12 @@ object NebulaScreenshots : ScreenshotProvider {
 		) { client -> openNebula(client, "GALATEA", "SVEN_SOLVER") }
 
 		screens.register(
+			name = "nebula-spotify",
+			description = "Visuals with Spotify Lyrics selected: Lyrics Offset, Visible Lines and Show Cover",
+			needsWorld = true,
+		) { client -> openNebula(client, "VISUALS", "SPOTIFY_LYRICS") }
+
+		screens.register(
 			name = "nebula-macro-start",
 			description = "Hideonleaf Macro's Start group with two sample profiles: Profile on Start and Loadout on Start set, then the profile dropdown open",
 			needsWorld = true,

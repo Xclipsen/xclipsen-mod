@@ -19,9 +19,9 @@ The file is bundled into the core JAR and read by `ReleaseNotes.kt`; `ReleaseNot
 - New ClickGUI: Purple Sky design with sidebar and search; the menus and HUD editor match it
 - New Release Notes: this block when you join SkyBlock, again with /xclipsen changelog
 - New Macro Launcher: press B to start or stop a macro; each can swap profile and loadout first
+- New Spotify Lyrics: the Spotify song and its synced lyrics as a SkyBlock HUD card, via Spotifast
 - Change Minigames: new look, a Minigame Hub with an Online tab and an Invites screen
-- Change Hideonleaf Macro: left clicks, Click Distance, Follow Bullet, calm walks, Jump Boost off
-- Fix Hideonleaf Macro: no longer stuck in water, lily pads, pits, shafts, vines, canopies or shells
+- Change Hideonleaf Macro: left clicks, Click Distance, Follow Bullet, Jump Boost off, rarely stuck
 - Fix Honey Trees: right "lather now" advice and reliably learned attract times
 - Fix Mining: Glacite ores seen, AutoWarp invites friends, faster commissions, Portal ESP
 - Removed: the broken Wormhole Finder and the outdated Purple Terracotta highlight
