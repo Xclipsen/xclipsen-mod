@@ -147,6 +147,23 @@ class ChScannerLogicTest {
 	}
 
 	@Test
+	fun `players count inside the Mines of Divan field and dome only`() {
+		val marker = BlockPos(740, 92, 397)
+		assertTrue(MinesOfDivan.contains(marker, 740.5, 66.0, 397.5))
+		assertTrue(MinesOfDivan.contains(marker, 695.0, 56.0, 352.0))
+		assertTrue(MinesOfDivan.contains(marker, 793.9, 131.9, 450.9))
+		assertFalse(MinesOfDivan.contains(marker, 694.9, 66.0, 397.5))
+		assertFalse(MinesOfDivan.contains(marker, 794.0, 66.0, 397.5))
+		assertFalse(MinesOfDivan.contains(marker, 740.5, 55.9, 397.5))
+		assertFalse(MinesOfDivan.contains(marker, 740.5, 132.0, 397.5))
+		assertTrue(MinesOfDivan.seesPlayersIn(marker, 680.0, 397.5))
+		assertFalse(MinesOfDivan.seesPlayersIn(marker, 600.0, 397.5))
+		assertEquals("1 player", MinesOfDivan.playersText(1))
+		assertEquals("0 players", MinesOfDivan.playersText(0))
+		assertEquals("3 players", MinesOfDivan.playersText(3))
+	}
+
+	@Test
 	fun `the broken share stays readable for a few blocks`() {
 		assertEquals("0%", ChScanRules.percentText(0, 676))
 		assertEquals("<1%", ChScanRules.percentText(1, 676))
