@@ -94,6 +94,12 @@ internal class MiningScene(
 	/** Blocks whose visibility was checked in this update (each spends five rays per face turned towards the eye). */
 	var visibilityChecks = 0
 		private set
+	private var visibilityLimit = visibilityBudget
+
+	/** [checks] more blocks may get their visibility checked in this update (a second search over other blocks). */
+	fun extendVisibilityBudget(checks: Int) {
+		visibilityLimit += checks
+	}
 
 	fun family(state: BlockState?): String? =
 		state?.let { families.getOrPut(it) { familyOf(it) ?: NO_FAMILY } }?.takeIf { it != NO_FAMILY }
@@ -174,7 +180,7 @@ internal class MiningScene(
 	 */
 	fun visibility(pos: BlockPos): Double? {
 		visibilityCache[pos]?.let { return it }
-		if (visibilityChecks >= visibilityBudget) return null
+		if (visibilityChecks >= visibilityLimit) return null
 		visibilityChecks++
 		return sight.visibleArea(pos).also { visibilityCache[pos] = it }
 	}

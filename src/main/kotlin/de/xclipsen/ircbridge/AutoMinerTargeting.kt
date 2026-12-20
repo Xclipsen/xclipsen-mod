@@ -154,8 +154,19 @@ object AutoMinerTargeting {
 		if (candidates.isEmpty()) return none("no target in reach")
 		val variation = NearBestChoice.clamp(request.variation)
 		val order = request.trail?.let { orderTicks(scene, view, it) }
-		val evaluated = scene.search(candidates, view, from, value, MAX_EVALUATED, request.excluded, order?.ticks ?: NO_ORDER) { best ->
-			AutoMinerScoring.margin(variation, value.variationScale(best))
+		fun search(among: List<MiningScene.Candidate>) =
+			scene.search(among, view, from, value, MAX_EVALUATED, request.excluded, order?.ticks ?: NO_ORDER) { best ->
+				AutoMinerScoring.margin(variation, value.variationScale(best))
+			}
+		var evaluated = search(candidates)
+		// Fallback blocks rank below every other target, so hidden ones (an open face towards another cave) can use up the
+		// ray budget before any fallback block is looked at: with no other target in sight, they get a budget of their own.
+		if (evaluated.isEmpty() && request.fallbackFamilies.isNotEmpty()) {
+			val fallback = candidates.filter { it.family in request.fallbackFamilies }
+			if (fallback.isNotEmpty()) {
+				scene.extendVisibilityBudget(MiningScene.MAX_VISIBILITY_CHECKS)
+				evaluated = search(fallback)
+			}
 		}
 		if (evaluated.isEmpty()) return none("no visible target (${candidates.size} in reach)")
 		val scores = DoubleArray(evaluated.size) { evaluated[it].score }
