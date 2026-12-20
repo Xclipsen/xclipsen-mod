@@ -8,7 +8,6 @@ import de.xclipsen.ircbridge.settings.CellGridSetting
 import de.xclipsen.ircbridge.settings.ColorSetting
 import de.xclipsen.ircbridge.settings.DropdownSetting
 import de.xclipsen.ircbridge.settings.KeybindSetting
-import de.xclipsen.ircbridge.settings.MultiSelectSetting
 import de.xclipsen.ircbridge.settings.NoteSetting
 import de.xclipsen.ircbridge.settings.SearchListSetting
 import de.xclipsen.ircbridge.settings.Setting
@@ -327,17 +326,6 @@ internal class XclipsenSettingsPanel(private val font: Font, private val host: H
 					row.cachedKey = value
 					rowLabels[row] = XclipsenNebulaChrome.trim(font, setting.label, labelWidth / 2)
 					row.cachedText = XclipsenNebulaChrome.trim(font, value, labelWidth - font.width(rowLabels[row].orEmpty()) - 6)
-				}
-				context.text(font, rowLabels[row] ?: setting.label, labelX, textY, labelColor, false)
-				context.text(font, row.cachedText, valueRight - font.width(row.cachedText), textY, valueColor, false)
-			}
-			is MultiSelectSetting<*> -> {
-				// A new list on every change (MultiSelectSetting.toggle), so comparing it is cheap and the summary is built once.
-				val selected = setting.get(config)
-				if (row.cachedKey != selected) {
-					row.cachedKey = selected
-					rowLabels[row] = XclipsenNebulaChrome.trim(font, setting.label, labelWidth / 2)
-					row.cachedText = XclipsenNebulaChrome.trim(font, multiSelectSummary(setting), labelWidth - font.width(rowLabels[row].orEmpty()) - 6)
 				}
 				context.text(font, rowLabels[row] ?: setting.label, labelX, textY, labelColor, false)
 				context.text(font, row.cachedText, valueRight - font.width(row.cachedText), textY, valueColor, false)
@@ -693,7 +681,6 @@ internal class XclipsenSettingsPanel(private val font: Font, private val host: H
 				host.focusedWidget = soundPopup.searchField
 			}
 			is DropdownSetting<*> -> openDropdown(row, setting)
-			is MultiSelectSetting<*> -> openMultiSelect(row, setting)
 			is SearchListSetting<*> -> openSearchList(row, setting)
 			is TextSetting -> {
 				val box = textBoxes[setting] ?: return
@@ -742,19 +729,6 @@ internal class XclipsenSettingsPanel(private val font: Font, private val host: H
 			setting.select(host.actions, value)
 			onValueChanged()
 		}).also { it.toggle() }
-	}
-
-	private fun <T> openMultiSelect(row: SettingsRow, setting: MultiSelectSetting<T>) {
-		closePopups()
-		dropdownRow = row
-		dropdownPopup = XclipsenDropdownPopup(
-			setting.options(config), setting.optionLabel, { setting.get(config).firstOrNull() },
-			{ value ->
-				setting.toggle(config, value)
-				onValueChanged()
-			},
-			isChecked = { setting.isSelected(config, it) },
-		).also { it.toggle() }
 	}
 
 	private fun <T> cycleDropdown(setting: DropdownSetting<T>, direction: Int) {
@@ -1064,12 +1038,6 @@ internal class XclipsenSettingsPanel(private val font: Font, private val host: H
 	private fun currentOptionLabel(setting: DropdownSetting<*>): String {
 		val typed = setting as DropdownSetting<Any?>
 		return typed.optionLabel(typed.get(config))
-	}
-
-	@Suppress("UNCHECKED_CAST")
-	private fun multiSelectSummary(setting: MultiSelectSetting<*>): String {
-		val typed = setting as MultiSelectSetting<Any?>
-		return typed.summary(typed.get(config))
 	}
 
 	@Suppress("UNCHECKED_CAST")

@@ -82,12 +82,9 @@ object NebulaScreenshots : ScreenshotProvider {
 
 		screens.register(
 			name = "nebula-autominer",
-			description = "Mining with Auto Miner selected: its Start tab, the Mining tab and the Targets multi-select open",
+			description = "Mining with Auto Miner selected: its Start tab, then the Mining tab",
 			needsWorld = true,
-			script = {
-				selectTab("Mining")
-				openRowPopup("Targets", "dropdownPopup", "targets")
-			},
+			script = { selectTab("Mining") },
 		) { client -> openNebula(client, "MINING", "AUTO_MINER") }
 
 		screens.register(

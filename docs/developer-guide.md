@@ -246,7 +246,6 @@ Builders on `SettingGroupBuilder` (all take `description`, `visibleWhen`, `enabl
 | `color` | `#RRGGBB` | always the shared colour picker |
 | `sound` | id + volume + pitch | shared sound picker; id normalised automatically |
 | `dropdown` | a few options | `onChange` for values outside `BridgeConfig` (`LoaderBridge.setChannel`); options may come from the working copy (`{ config -> ... }`, e.g. the Profiles list in `macroStartSetup`) |
-| `multiSelect` | any number of a few options (the Auto Miner's targets) | the popup stays open and switches one per click; `get`/`set` take whole lists, `summary` is the row text |
 | `searchList` | long lists (every mob) | filtered only when the query changes |
 | `text` | free text | `validate`, `maxLength`, `masked = true` for secrets |
 | `number` | whole number in a text field | `min`/`max`, `invalidMessage`, `rangeMessage`, `parse` |
