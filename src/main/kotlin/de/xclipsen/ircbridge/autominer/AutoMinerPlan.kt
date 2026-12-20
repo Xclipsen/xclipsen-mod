@@ -13,7 +13,7 @@ import de.xclipsen.ircbridge.IslandType
  * - Commissions: only the ore of the chosen commission ([AutoMinerCommissions]), Fastest within it, the ability on
  *   (Pickobulus only onto that ore, as the targeting aims it at the request's families).
  * - The Mithril Gourmand (Dwarven Mines) wins in every preset: Mithril in the Gourmand Mode, Titanium only while no
- *   Mithril can be mined ([AutoMinerTargeting.TargetRequest.fallbackFamilies]: left standing it keeps Mithril spots), and the ability always on
+ *   Mithril can be mined ([Plan.fallbackFamilies]: left standing it keeps Mithril spots), and the ability always on
  *   (Pickobulus onto Mithril; Mineshaft hunting, which keeps it off, does not run meanwhile).
  */
 internal object AutoMinerPlan {

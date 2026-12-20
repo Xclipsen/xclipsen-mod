@@ -88,9 +88,8 @@ import kotlin.math.abs
  * chooses); the Mithril Gourmand's own mode with Mithril (Titanium only while no Mithril can be mined) and the ability
  * always on wins in all of them. Picks follow the last targets (vein, direction) so the order looks human. The pickaxe
  * ability is used when the tab list says it is ready (Pickobulus aimed by [AutoMinerTargeting.pickobulusAim] at the
- * plan's targets). Failsafes go through the shared [BotFailsafe]; screens
- * through [BotScreenPolicy] (a server menu right after the player's own key press is a quiet stop); the run limit
- * through [BotMaxRuntime].
+ * plan's targets). Failsafes go through the shared [BotFailsafe]; screens through [BotScreenPolicy] (a server menu right
+ * after the player's own key press is a quiet stop); the run limit through [BotMaxRuntime].
  *
  * Client thread only. Started through the Macro Launcher (its row, the toggle key, `/xclipsen miner start`).
  */
@@ -1710,8 +1709,9 @@ object AutoMinerBot {
 		val excludedNow = if (excluded.isEmpty()) emptySet() else HashSet(excluded.keys)
 		val crosshair = after == null && crosshairPick
 		return AutoMinerTargeting.TargetRequest(
-			mode = current.mode, families = current.families, fallbackFamilies = current.fallbackFamilies, blockIds = current.blockIds,
-			wishedShaft = current.wishedShaft, variation = if (crosshair) 0.0 else AutoMinerOptions.variation, excluded = excludedNow, after = after,
+			mode = current.mode, families = current.families, fallbackFamilies = current.fallbackFamilies,
+			blockIds = current.blockIds, wishedShaft = current.wishedShaft,
+			variation = if (crosshair) 0.0 else AutoMinerOptions.variation, excluded = excludedNow, after = after,
 			trail = if (crosshair) null else trail(after),
 			lookSpeed = if (crosshair) AutoMinerOptions.lookSpeed / CROSSHAIR_TURN_WEIGHT else AutoMinerOptions.lookSpeed,
 			tool = plannedTool(),
