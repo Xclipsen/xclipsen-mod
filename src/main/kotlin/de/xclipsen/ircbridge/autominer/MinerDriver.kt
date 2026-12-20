@@ -7,6 +7,8 @@ import net.minecraft.client.KeyMapping
 import net.minecraft.client.Minecraft
 import net.minecraft.client.gui.screens.Screen
 import net.minecraft.client.player.LocalPlayer
+import net.minecraft.core.BlockPos
+import net.minecraft.world.level.block.state.BlockState
 
 /**
  * A module that runs the shared mining engine ([AutoMinerBot]): the stationary Auto Miner ([AutoMinerDriver]) or the
@@ -77,6 +79,12 @@ internal interface MinerDriver {
 
 	/** Added to the idle stop's reason. */
 	fun idleNote(nowMs: Long): String = ""
+
+	/** Mined blocks of the run's ore still due to grow back nearby: while there are any, waiting holds the idle stop. */
+	fun regrowthDue(nowMs: Long): Int = 0
+
+	/** A client-side block change at [pos] while the run is on (cheap: it comes for every block update). */
+	fun onBlockChanged(pos: BlockPos, oldState: BlockState, newState: BlockState) = Unit
 
 	/** The driver moves the body (walking or searching a way): no body moves of the engine meanwhile. */
 	fun movesBody(): Boolean = false

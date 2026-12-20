@@ -631,7 +631,7 @@ object MiningSpreadFeature {
 	}
 
 	/** Hypixel turns mined blocks into air or bedrock until they regenerate; anything else is a regular block update. */
-	private fun isMined(oldState: BlockState, newState: BlockState): Boolean =
+	internal fun isMined(oldState: BlockState, newState: BlockState): Boolean =
 		isMineable(oldState) && (newState.isAir || newState.`is`(Blocks.BEDROCK))
 
 	internal fun isMineable(state: BlockState): Boolean = !state.isAir && !state.`is`(Blocks.BEDROCK) && state.fluidState.isEmpty

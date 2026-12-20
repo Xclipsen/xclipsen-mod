@@ -199,7 +199,7 @@ internal object MiningSettings {
 				"Idle Timeout", AutoMinerOptions.MIN_IDLE_TIMEOUT_SECONDS, AutoMinerOptions.MAX_IDLE_TIMEOUT_SECONDS, AUTO_MINER_SLIDER_STEP,
 				{ it.autoMinerIdleTimeoutSeconds }, { config, value -> config.autoMinerIdleTimeoutSeconds = value },
 				{ seconds -> "$seconds s" },
-				description = "Stops the miner when no ore has been in reach for this long while you stand still; walking restarts the wait.",
+				description = "Stops the miner when no ore has been in reach for this long while you stand still; walking restarts the wait, and so does ore of its vein still due to grow back.",
 			)
 			toggle(
 				"Use Pickaxe Ability", { it.autoMinerUseAbility }, { config, value -> config.autoMinerUseAbility = value },

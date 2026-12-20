@@ -168,6 +168,8 @@ object AutoMinerBot {
 	private val excludedBefore = HashSet<BlockPos>()
 	private var pickTick = Long.MIN_VALUE / 2
 	private var waitingSinceMs = 0L
+	/** The driver's mined blocks still due to grow back ([MinerDriver.regrowthDue]) at the last waiting tick. */
+	private var regrowthDue = 0
 	private var lastWaitPickTick = Long.MIN_VALUE / 2
 
 	// ── The player's own movement ────────────────────────────────────
@@ -510,6 +512,11 @@ object AutoMinerBot {
 		}
 	}
 
+	/** Every client-side block change ([de.xclipsen.ircbridge.mixin.LevelChunkMixin]): to the running driver. */
+	fun onBlockStateChanged(pos: BlockPos, oldState: BlockState, newState: BlockState) {
+		if (isRunning) driver.onBlockChanged(pos, oldState, newState)
+	}
+
 	/**
 	 * World change or disconnect: a run stops (a world change the failsafe did not expect is a failsafe), unless the
 	 * driver travels (its own server warp) or expects this one ([MinerDriver.expectsWorldChange], a server restart's
@@ -652,6 +659,7 @@ object AutoMinerBot {
 		nextPickTick = Long.MIN_VALUE / 2
 		lastWaitPickTick = Long.MIN_VALUE / 2
 		waitingSinceMs = 0L
+		regrowthDue = 0
 		abilityRetryMs = 0L
 		abilityClickTick = -1L
 		abilityClickMs = 0L
@@ -1702,6 +1710,9 @@ object AutoMinerBot {
 		// The player walks or acts for new ore: no idle stop meanwhile.
 		if (lastMoveTick == tick || lastPlayerInputTick == tick) waitingSinceMs = now
 		if (driver.tickWaiting(client, now)) return
+		// The vein is due to grow back nearby: waiting for it does not count towards the idle stop (la 2026-12-20).
+		regrowthDue = driver.regrowthDue(now)
+		if (regrowthDue > 0) waitingSinceMs = now
 		val idleMs = now - waitingSinceMs
 		if (idleMs >= settings.idleTimeoutSeconds * 1000L) {
 			val what = if (plan?.kind == AutoMinerPlan.Kind.COMMISSIONS) "commission ore" else "ore"
@@ -2067,6 +2078,7 @@ object AutoMinerBot {
 		}
 		val lines = ArrayList<String>(6)
 		val stateText = when {
+			state == State.WAITING && regrowthDue > 0 -> "Waiting for regrowth ($regrowthDue due), mouse free"
 			state == State.WAITING && waitingSinceMs > 0L -> "${state.label} (${(System.currentTimeMillis() - waitingSinceMs) / 1000} s)"
 			else -> driver.stateLabel(state) ?: state.label
 		}

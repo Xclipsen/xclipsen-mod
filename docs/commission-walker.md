@@ -129,9 +129,16 @@ spots and the camp stay the Commission Macro's.
 whose feet stay within 6 blocks of where the run started (`spotAllowed`, 3D distance from the start feet); the ores a
 spot counts may lie anywhere in its reach. No warps, no far spots; the search stops at a path cost of 40 blocks (90 in
 the wide one). With no spot there it waits with the mouse free (the walker looks again every 5 s) until the vein grows
-back or Idle Timeout ends the run ("none within 6 blocks of the start"). The walk follows the plan's ore, so during the
+back. That wait does not end the run (la 2026-12-20): `VeinRegrowth` keeps every block of the plan's ore mined within
+10.5 blocks of the start (6 plus the 4.5 reach; by the run, its Pickobulus, spread or other players, seen through
+`LevelChunkMixin` → `MinerDriver.onBlockChanged`) until it is ore again or its regrowth time plus 30 s has passed, and
+while one is due (`MinerDriver.regrowthDue`) the engine holds the idle timer at 0; the HUD shows "Waiting for regrowth
+(n due)". Regrowth times: the Glacite Tunnels by the wiki (Glacite and gemstones 3 min, Umber and Tungsten 2 min,
+Mithril 15 s), the rest of the Dwarven Mines 2 min (no source gives one; the vein sims' value), other islands none.
+With nothing due (nothing mined there, or the regrowth is overdue) Idle Timeout ends the run as before ("none within 6
+blocks of the start"); Max Runtime and the failsafes run during the wait too. The walk follows the plan's ore, so during the
 Mithril Gourmand it walks to Mithril and with Mineshaft Hunting to the tunnel ores. `/xclipsen dev miner status`
-shows `walk(on|off start= radius= trips= arrived= giveUps= walker(…))`. The engine's step out from under a block over the head
+shows `regrowthDue=` and `walk(on|off start= radius= trips= arrived= giveUps= walker(…))`. The engine's step out from under a block over the head
 (the ready Pickobulus finds no throw there, `AutoMinerBot.throwStepWanted`) keeps to the same area
 (`MinerDriver.allowsStandingAt`).
 

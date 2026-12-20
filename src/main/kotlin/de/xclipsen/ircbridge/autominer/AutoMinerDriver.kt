@@ -5,13 +5,17 @@ import de.xclipsen.ircbridge.HypixelOres
 import de.xclipsen.ircbridge.IslandType
 import de.xclipsen.ircbridge.LauncherMacro
 import de.xclipsen.ircbridge.MacroLauncher
+import de.xclipsen.ircbridge.MiningSpreadFeature
 import de.xclipsen.ircbridge.automation.AutomationDebug
 import de.xclipsen.ircbridge.automation.safety.BotStopCause
 import de.xclipsen.ircbridge.autominer.walk.CommissionWalker
 import de.xclipsen.ircbridge.autominer.walk.MinerWalk
+import de.xclipsen.ircbridge.autominer.walk.OreSpots
 import net.minecraft.client.KeyMapping
 import net.minecraft.client.Minecraft
 import net.minecraft.client.player.LocalPlayer
+import net.minecraft.core.BlockPos
+import net.minecraft.world.level.block.state.BlockState
 import net.minecraft.world.phys.BlockHitResult
 import net.minecraft.world.phys.HitResult
 
@@ -26,7 +30,8 @@ import net.minecraft.world.phys.HitResult
  *
  * With none of the vein in reach the shared Walk to Ore ([MinerWalk]) walks to the best spot for it within
  * [WALK_RADIUS] blocks of where the run started (on foot, never further, no warps); with none there either it waits
- * with the mouse free until the vein grows back or the idle stop ends the run.
+ * with the mouse free until the vein grows back. While blocks of the vein mined there are due back ([VeinRegrowth]),
+ * that wait does not count towards the idle stop; once none is, the idle stop ends the run as before.
  */
 internal object AutoMinerDriver : MinerDriver {
 	override val settings: MinerSettings get() = AutoMinerOptions.engine
@@ -45,6 +50,8 @@ internal object AutoMinerDriver : MinerDriver {
 	private var startY = 0.0
 	private var startZ = 0.0
 	private val walk = MinerWalk(HypixelOres::family, ::walkAllowed, ::walkSettings)
+	/** The vein's blocks mined around the start, until they are due back. */
+	private val regrowth = VeinRegrowth()
 
 	override fun startBlocker(): String? = when {
 		AutoMinerBot.miningIsland() == null -> "only works on the mining islands"
@@ -73,12 +80,14 @@ internal object AutoMinerDriver : MinerDriver {
 		startY = player.y
 		startZ = player.z
 		walk.reset()
+		regrowth.clear()
 		chooseVein(Minecraft.getInstance(), nowMs)
 		return false
 	}
 
 	override fun onStop() {
 		walk.stop()
+		regrowth.clear()
 		vein = null
 		veinSource = "none"
 	}
@@ -96,8 +105,29 @@ internal object AutoMinerDriver : MinerDriver {
 		else -> ""
 	}
 
+	override fun regrowthDue(nowMs: Long): Int = regrowth.due(nowMs)
+
+	/**
+	 * Blocks of the plan's ore within [REGROWTH_RADIUS] of the start: mined ones (by the run, its Pickobulus, spread or
+	 * others) are due back after the island's regrowth time, and leave the count when they are ore again.
+	 */
+	override fun onBlockChanged(pos: BlockPos, oldState: BlockState, newState: BlockState) {
+		val dx = pos.x + 0.5 - startX
+		val dy = pos.y + 0.5 - startY
+		val dz = pos.z + 0.5 - startZ
+		if (dx * dx + dy * dy + dz * dz > REGROWTH_RADIUS * REGROWTH_RADIUS) return
+		if (!MiningSpreadFeature.isMined(oldState, newState)) {
+			if (HypixelOres.family(newState) != null) regrowth.grew(pos.asLong())
+			return
+		}
+		val family = HypixelOres.family(oldState)?.takeIf { AutoMinerBot.plan?.families?.contains(it) == true } ?: return
+		val island = AutoMinerBot.miningIsland()
+		val regrowthMs = VeinRegrowth.regrowthMs(island, island == IslandType.DWARVEN_MINES && AutoMinerBot.inGlaciteTunnels(), family) ?: return
+		regrowth.mined(pos.asLong(), System.currentTimeMillis(), regrowthMs)
+	}
+
 	override fun statusLine(): String =
-		"vein=${vein?.let(AutoMinerTargets::veinLabel) ?: "none"} veinBy=$veinSource " +
+		"vein=${vein?.let(AutoMinerTargets::veinLabel) ?: "none"} veinBy=$veinSource regrowthDue=${regrowth.due(System.currentTimeMillis())} " +
 			"walk(${if (walkAllowed()) "on" else "off"} start=${AutomationDebug.xyz(startX, startY, startZ)} radius=$WALK_RADIUS " +
 			"${walk.statusText()} walker(${walk.walker.statusLine()}))"
 
@@ -163,6 +193,8 @@ internal object AutoMinerDriver : MinerDriver {
 	private const val VEIN_RETRY_MS = 500L
 	/** How far from the start (blocks, feet to spot) the walk may take the player (la 2026-12-20: about 6). */
 	const val WALK_RADIUS = 6.0
+	/** Mined blocks count for the regrowth wait this far from the start: what the walk area's spots reach. */
+	private const val REGROWTH_RADIUS = WALK_RADIUS + OreSpots.DEFAULT_REACH
 	/** The walk's searches: spots this close need no long way (path cost in blocks, cells). */
 	private const val WALK_SEARCH_COST = 40.0
 	private const val WALK_WIDE_SEARCH_NODES = 12_000
