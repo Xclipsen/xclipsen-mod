@@ -13,7 +13,7 @@ import kotlin.math.sqrt
 
 /**
  * The miner's small body moves while it mines: every 8 to 15 seconds a short step (a 0.1 to 0.3 s tap of a movement
- * key: forward, back or sideways) or a sneak tap, now and then a double sneak tap. Pure timing and geometry on its own
+ * key: forward, back or sideways; sneaked for a fast player, [stepPlan]) or a sneak tap, now and then a double sneak tap. Pure timing and geometry on its own
  * [random]; [AutoMinerBot] applies them through the vanilla keys ([de.xclipsen.ircbridge.automation.WalkKeys], the
  * sneak key) and holds them off while the player walks or sneaks themselves.
  *
@@ -54,17 +54,30 @@ internal class AutoMinerBodyMoves(private val random: Random = Random()) {
 	/** Whether a due move tries a step first (else a sneak tap first). */
 	fun prefersStep(): Boolean = random.nextDouble() < STEP_SHARE
 
-	/**
-	 * Ticks a step holds its key: 0.1 to 0.3 s; on slippery ground (ice) only 1 or 2 ticks, the run glides on for blocks.
-	 * A fast player (Speed above 100, movement-speed attribute [speed]) taps shorter, down to one tick, so no step travels
-	 * farther than [MAX_STEP_DISTANCE] on ground of [friction] where a shorter tap stays below it.
-	 */
-	fun stepTicks(slippery: Boolean, speed: Double = VANILLA_SPEED, friction: Double = NORMAL_GROUND): Int {
-		var ticks = if (slippery) SLIPPERY_STEP_MIN_TICKS + random.nextInt(SLIPPERY_STEP_MAX_TICKS - SLIPPERY_STEP_MIN_TICKS + 1)
+	/** Ticks a step holds its key: 0.1 to 0.3 s; on slippery ground (ice) only 1 or 2 ticks, the run glides on for blocks. */
+	fun stepTicks(slippery: Boolean): Int =
+		if (slippery) SLIPPERY_STEP_MIN_TICKS + random.nextInt(SLIPPERY_STEP_MAX_TICKS - SLIPPERY_STEP_MIN_TICKS + 1)
 		else STEP_MIN_TICKS + random.nextInt(STEP_MAX_TICKS - STEP_MIN_TICKS + 1)
-		while (ticks > 1 && stepDistance(ticks, speed, friction) > MAX_STEP_DISTANCE) ticks--
-		return ticks
+
+	/**
+	 * The next step at the movement-speed attribute [speed] on ground of [friction]: a tap of [stepTicks]. Would it carry
+	 * a fast player (Speed above 100) farther than [MAX_STEP_DISTANCE], they sneak while stepping (the input scaled by the
+	 * sneaking-speed attribute [sneakSpeed], vanilla 0.3), with the tap only shortened if even sneaked it would go too far.
+	 */
+	fun stepPlan(slippery: Boolean, speed: Double, sneakSpeed: Double, friction: Double): StepPlan {
+		var ticks = stepTicks(slippery)
+		val walked = stepDistance(ticks, speed, friction)
+		if (walked <= MAX_STEP_DISTANCE) return StepPlan(ticks, sneak = false, distance = walked)
+		val sneaked = speed * sneakSpeed
+		while (ticks > 1 && stepDistance(ticks, sneaked, friction) > MAX_STEP_DISTANCE) ticks--
+		return StepPlan(ticks, sneak = true, distance = stepDistance(ticks, sneaked, friction))
 	}
+
+	/** Ticks a sneaked step holds sneak on after its movement key lets go. */
+	fun sneakHoldTicks(): Int = SNEAK_HOLD_MIN_TICKS + random.nextInt(SNEAK_HOLD_MAX_TICKS - SNEAK_HOLD_MIN_TICKS + 1)
+
+	/** A step: key ticks, whether sneak is held for it, and its predicted travel (blocks, coast included). */
+	class StepPlan(val ticks: Int, val sneak: Boolean, val distance: Double)
 
 	/**
 	 * The step keys to try, best first, for a step of [distance] blocks with the camera at [yaw]: feet ([offsetX],
@@ -123,6 +136,8 @@ internal class AutoMinerBodyMoves(private val random: Random = Random()) {
 		const val STEP_MAX_TICKS = 6
 		const val SLIPPERY_STEP_MIN_TICKS = 1
 		const val SLIPPERY_STEP_MAX_TICKS = 2
+		const val SNEAK_HOLD_MIN_TICKS = 2
+		const val SNEAK_HOLD_MAX_TICKS = 6
 
 		/** Feet this far (blocks) from where the steps began: the next step mostly heads back ([RETURN_CHANCE]). */
 		const val RETURN_DISTANCE = 0.6
@@ -131,15 +146,11 @@ internal class AutoMinerBodyMoves(private val random: Random = Random()) {
 		/** No step ends farther (blocks) from where the steps began. */
 		const val MAX_DRIFT = 2.0
 
-		/** Longest step (blocks, coast included): a 6-tick tap of a vanilla-speed player. */
+		/** Longest step (blocks, coast included): a 6-tick tap of a vanilla-speed player; past it the step is sneaked. */
 		const val MAX_STEP_DISTANCE = 1.3
 
 		/** Most the direction to the aim point may turn (degrees) over a step: the camera's tracking keeps it on the face. */
 		const val MAX_AIM_TURN = 12.0
-
-		/** Movement-speed attribute of a player with Speed 100, and vanilla's ground friction. */
-		const val VANILLA_SPEED = 0.1
-		const val NORMAL_GROUND = 0.6
 
 		/** The line a step must find clear runs this far (blocks) past its predicted stop: the prediction is not exact. */
 		const val STEP_MARGIN = 0.4

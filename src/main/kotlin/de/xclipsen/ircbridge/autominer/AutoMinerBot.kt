@@ -222,6 +222,11 @@ object AutoMinerBot {
 	private var stepAnchorX = Double.NaN
 	private var stepAnchorZ = Double.NaN
 	private var steps = 0
+	private var sneakSteps = 0
+	/** A sneaked step crouches first; its movement key starts once the player crouches ([tickBodyMoves]). */
+	private var pendingStep: PendingStep? = null
+
+	private class PendingStep(val key: Int, val plan: AutoMinerBodyMoves.StepPlan, val slippery: Boolean, val since: Long)
 	/** The eye when [next] was picked, and when the last pick while waiting ran. */
 	private var nextEye: Vec3? = null
 	private var waitPickEye: Vec3? = null
@@ -649,6 +654,8 @@ object AutoMinerBot {
 		stepAnchorX = Double.NaN
 		stepAnchorZ = Double.NaN
 		steps = 0
+		sneakSteps = 0
+		pendingStep = null
 		bodyMoves.reset(HotbarSwapGuard.currentTick())
 		nextEye = null
 		waitPickEye = null
@@ -1246,16 +1253,36 @@ object AutoMinerBot {
 	 * a double tap, while a dig runs and neither the player (their own walking or sneaking) nor the walker (Walk to Ore:
 	 * searching or walking) moves the body. The crouch drops the eye at once, so a tap starts only when the crosshair from
 	 * the lower eye still meets the block (the camera unmoved) and the aim point stays in sight from there, and it lets go
-	 * only once the standing eye keeps the target too ([standingKeepsTarget]); the dig never breaks off. A step ends early
-	 * on the player's own movement key or sneak. Either starts only with the camera at rest on its aim. Any state but
-	 * mining ends either at once.
+	 * only once the standing eye keeps the target too ([standingKeepsTarget]); the dig never breaks off. A sneaked step
+	 * (a fast player, [AutoMinerBodyMoves.stepPlan]) crouches first, presses its movement key once crouched and lets go
+	 * of sneak by the same rule. A step ends early on the player's own movement key or sneak, a sneaked one with its
+	 * sneak. Either starts only with the camera at rest on its aim. Any state but mining ends either at once.
 	 */
 	private fun tickBodyMoves(client: Minecraft, player: LocalPlayer) {
 		val tick = HotbarSwapGuard.currentTick()
 		val mining = state == State.MINING && !walkerMoves()
+		// The player's own movement or sneak key (their sneak under the bot's own held one too) ends a step at once.
+		val playerActs = WalkKeys.playerPressing() || AutomationInput.playerSneaking() || (!AutomationInput.sneak && player.isShiftKeyDown)
+		pendingStep?.let { pending ->
+			if (!mining || playerActs) {
+				pendingStep = null
+				releaseSneak(tick)
+			} else if (player.isCrouching) {
+				pendingStep = null
+				startStep(pending.key, pending.plan, tick, pending.slippery)
+			} else if (tick - pending.since >= CROUCH_WAIT_TICKS) {
+				// No crouch came (no room for it): the held sneak lets go like a tap's.
+				pendingStep = null
+				sneakTapEnd = tick
+				AutoMinerDebug.log { "STEP ${AutoMinerBodyMoves.keyName(pending.key)} dropped: no crouch after ${tick - pending.since}t" }
+			}
+			return
+		}
 		if (stepEnd >= 0) {
-			if (mining && tick < stepEnd && !WalkKeys.playerPressing() && !player.isShiftKeyDown) return
+			if (mining && tick < stepEnd && !playerActs) return
 			endStep()
+			// The player took over: a sneaked step's sneak goes with the movement key.
+			if (playerActs && sneakTapEnd >= 0) releaseSneak(tick)
 			return
 		}
 		if (sneakTapEnd >= 0) {
@@ -1308,9 +1335,12 @@ object AutoMinerBot {
 
 	/**
 	 * A short step while a dig runs: a tap of one movement key ([WalkKeys], the walker's key driver) for [bodyMoves]'
-	 * 0.1 to 0.3 s (1 or 2 ticks on ice). Only standing on the ground, and only towards level, safe ground
+	 * 0.1 to 0.3 s (1 or 2 ticks on ice), sneaked when it would carry a fast player farther than a vanilla step
+	 * ([AutoMinerBodyMoves.stepPlan]; then only if the crouch keeps the crosshair on the block, [sneakTapSafe], and
+	 * checked from the lowered eye). Only standing on the ground, and only towards level, safe ground
 	 * ([AutoMinerBodyMoves.stepClear], no other player in the way) from which the aim point stays in sight all along
-	 * ([pointHits] from the predicted eyes): [followTarget] keeps the camera on it as the eye moves.
+	 * ([pointHits] from the predicted eyes) and turns at most [AutoMinerBodyMoves.MAX_AIM_TURN]: [followTarget] keeps
+	 * the camera on it as the eye moves.
 	 */
 	private fun tryStep(client: Minecraft, player: LocalPlayer, tick: Long): Boolean {
 		val current = target ?: return false
@@ -1320,8 +1350,14 @@ object AutoMinerBot {
 		val friction = level.getBlockState(player.blockPosBelowThatAffectsMyMovement).block.friction.toDouble()
 		val slippery = friction > WalkFollower.NORMAL_FRICTION + 0.01
 		val speed = player.getAttributeValue(Attributes.MOVEMENT_SPEED)
-		val ticks = bodyMoves.stepTicks(slippery, speed, friction)
-		val distance = AutoMinerBodyMoves.stepDistance(ticks, speed, friction)
+		val plan = bodyMoves.stepPlan(slippery, speed, player.getAttributeValue(Attributes.SNEAKING_SPEED), friction)
+		val ticks = plan.ticks
+		val distance = plan.distance
+		// A sneaked step crouches first: the crosshair must stay on the block from the lowered eye (as for a sneak tap).
+		if (plan.sneak && !sneakTapSafe(client, player)) {
+			AutoMinerDebug.log { "STEP none ${ticks}t ~${AutomationDebug.d2(distance)} blocks sneaked: the crouch would lose the block" }
+			return false
+		}
 		val cells = EtherwarpRays.levelCells(level)
 		val feetCell = HideonleafRays.feetCell(cells, player.x, player.y, player.z)
 		if (!WalkCells.standable(cells, feetCell)) return false
@@ -1332,7 +1368,7 @@ object AutoMinerBot {
 			stepAnchorZ = player.z
 		}
 		val point = lookPoint ?: current.aim
-		val eye = player.eyePosition
+		val eye = if (plan.sneak) player.eyePosition.subtract(0.0, crouchDrop(player), 0.0) else player.eyePosition
 		val vector = DoubleArray(2)
 		val keys = bodyMoves.stepOrder(player.x - stepAnchorX, player.z - stepAnchorZ, player.yRot, distance)
 		val rejected = StringBuilder()
@@ -1351,16 +1387,32 @@ object AutoMinerBot {
 				else -> null
 			}
 			if (why == null) {
-				startStep(key, ticks, tick, distance, slippery)
+				if (plan.sneak) crouchForStep(key, plan, tick, slippery) else startStep(key, plan, tick, slippery)
 				return true
 			}
 			rejected.append(' ').append(AutoMinerBodyMoves.keyName(key)).append('=').append(why)
 		}
-		AutoMinerDebug.log { "STEP none ${ticks}t ~${AutomationDebug.d2(distance)} blocks:${if (rejected.isEmpty()) " all keys too far from the spot" else rejected}" }
+		AutoMinerDebug.log {
+			"STEP none ${ticks}t ~${AutomationDebug.d2(distance)} blocks${if (plan.sneak) " sneaked" else ""}:" +
+				if (rejected.isEmpty()) " all keys too far from the spot" else rejected
+		}
 		return false
 	}
 
-	private fun startStep(key: Int, ticks: Int, tick: Long, distance: Double, slippery: Boolean) {
+	/**
+	 * A sneaked step: sneak first ([AutomationInput], the sneak taps' key; [WalkKeys] has none), the movement key once
+	 * the player crouches, so the slowed input moves them from the first tick (the distance assumed it).
+	 */
+	private fun crouchForStep(key: Int, plan: AutoMinerBodyMoves.StepPlan, tick: Long, slippery: Boolean) {
+		AutomationInput.sneak = true
+		crouchChangeTick = tick
+		// Held through the step; [startStep] sets when it lets go.
+		sneakTapEnd = tick
+		pendingStep = PendingStep(key, plan, slippery, tick)
+		stepMoveUntil = tick + CROUCH_WAIT_TICKS + plan.ticks + if (slippery) STEP_SLIPPERY_COAST_TICKS else STEP_COAST_TICKS
+	}
+
+	private fun startStep(key: Int, plan: AutoMinerBodyMoves.StepPlan, tick: Long, slippery: Boolean) {
 		WalkKeys.activate()
 		when (key) {
 			AutoMinerBodyMoves.FORWARD -> WalkKeys.forward = true
@@ -1368,12 +1420,26 @@ object AutoMinerBot {
 			AutoMinerBodyMoves.LEFT -> WalkKeys.left = true
 			else -> WalkKeys.right = true
 		}
-		stepEnd = tick + ticks
+		stepEnd = tick + plan.ticks
 		stepMoveUntil = stepEnd + if (slippery) STEP_SLIPPERY_COAST_TICKS else STEP_COAST_TICKS
 		steps++
-		AutoMinerDebug.log {
-			"STEP ${AutoMinerBodyMoves.keyName(key)} ${ticks}t ~${AutomationDebug.d2(distance)} blocks${if (slippery) " on ice" else ""}"
+		// A sneaked step holds sneak a little past its key; letting go then follows the sneak taps' rules.
+		if (plan.sneak) {
+			sneakTapEnd = stepEnd + bodyMoves.sneakHoldTicks()
+			sneakSteps++
 		}
+		AutoMinerDebug.log {
+			"STEP ${AutoMinerBodyMoves.keyName(key)} ${plan.ticks}t ~${AutomationDebug.d2(plan.distance)} blocks" +
+				(if (plan.sneak) " sneaked" else "") + if (slippery) " on ice" else ""
+		}
+	}
+
+	/** Lets go of the bot's sneak at once. */
+	private fun releaseSneak(tick: Long) {
+		if (sneakTapEnd < 0) return
+		AutomationInput.sneak = false
+		sneakTapEnd = -1L
+		crouchChangeTick = tick
 	}
 
 	/** Lets go of the step's key; once the walker walks, the keys are its own (it activated them itself). */
@@ -1384,12 +1450,9 @@ object AutoMinerBot {
 
 	/** Ends a running step or sneak tap at once (a claim trip or a commission change takes over). */
 	private fun endBodyMoves() {
+		pendingStep = null
 		if (stepEnd >= 0) endStep()
-		if (sneakTapEnd >= 0) {
-			AutomationInput.sneak = false
-			sneakTapEnd = -1L
-			crouchChangeTick = HotbarSwapGuard.currentTick()
-		}
+		releaseSneak(HotbarSwapGuard.currentTick())
 		sneakTapNext = -1L
 	}
 
@@ -2213,7 +2276,7 @@ object AutoMinerBot {
 			"dig=$dig next=${next?.pos?.toShortString() ?: "none"} carry=${carryPos?.toShortString() ?: "none"} blocks=$blocksMined " +
 			String.format(Locale.ROOT, "(%.1f/min, last %dt)", blocksPerMinute(), lastBreakTicks) +
 			" taken=$takenByOthers stuck=$stuckTargets missedAims=$missedAims restarts=$restarts offDig=$offDigReturns " +
-			"boxClamps=${HumanRotation.boxClamps} hesitations=$hesitations glances=$glances sneakTaps=$sneakTaps steps=$steps excluded=${excluded.size} " +
+			"boxClamps=${HumanRotation.boxClamps} hesitations=$hesitations glances=$glances sneakTaps=$sneakTaps steps=$steps sneakSteps=$sneakSteps excluded=${excluded.size} " +
 			String.format(Locale.ROOT, "walked=%.1f moving=%s leftBehind=%d reaims=%d playerBlocks=%d ", walkedBlocks, isMoving(HotbarSwapGuard.currentTick()), leftBehind, reaims, playerBlocks) +
 			"ability=${if ((plan ?: resolvePlan()).useAbility) "on" else "off"} uses=$abilityUses gourmand=$gourmandActive tasty=${tasty.count} " +
 			"walk=${if (walkAllowed()) "on" else "off"} trips=$walkTrips arrived=$walkArrivals giveUps=$walkGiveUps " +
@@ -2326,6 +2389,8 @@ object AutoMinerBot {
 	/** After a step's key lets go, its coast moves the eye this many ticks more (normal ground, ice). */
 	private const val STEP_COAST_TICKS = 15L
 	private const val STEP_SLIPPERY_COAST_TICKS = 45L
+	/** A sneaked step's movement key waits at most this long (ticks) for the crouch. */
+	private const val CROUCH_WAIT_TICKS = 3L
 	/** After a step's coast the camera settles on the aim this many ticks before a lean may move it again. */
 	private const val STEP_SETTLE_TICKS = 10L
 	/** A step or sneak tap only while the dug block shows at least this share from the eye: a sliver hides from a moved eye. */

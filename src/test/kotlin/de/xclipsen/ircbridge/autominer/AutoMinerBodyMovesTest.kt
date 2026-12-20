@@ -52,18 +52,26 @@ class AutoMinerBodyMovesTest {
 	}
 
 	@Test
-	fun `a fast player taps shorter, so no step goes farther than a vanilla one`() {
+	fun `a fast player sneaks while stepping, so no step goes farther than a vanilla one`() {
 		val moves = AutoMinerBodyMoves(Random(9L))
-		val lengths = HashSet<Int>()
+		val sneakedTicks = HashSet<Int>()
 		repeat(2000) {
-			// Speed 400 (attribute 0.4): two ticks would carry 1.7 blocks, one tick 0.86.
-			val ticks = moves.stepTicks(slippery = false, speed = 0.4, friction = 0.6)
-			lengths += ticks
-			assertTrue(AutoMinerBodyMoves.stepDistance(ticks, 0.4, 0.6) <= AutoMinerBodyMoves.MAX_STEP_DISTANCE)
-			// Speed 200: up to three ticks (1.3 blocks).
-			assertTrue(moves.stepTicks(slippery = false, speed = 0.2, friction = 0.6) in 2..3)
+			// Vanilla speed: never sneaked, the full 2 to 6 ticks.
+			val normal = moves.stepPlan(slippery = false, speed = 0.1, sneakSpeed = 0.3, friction = 0.6)
+			assertFalse(normal.sneak)
+			assertTrue(normal.ticks in 2..6)
+			// Speed 400 (attribute 0.4): two unsneaked ticks would carry 1.7 blocks, so it sneaks: 2 to 5 ticks, 0.5 to 1.3 blocks.
+			val fast = moves.stepPlan(slippery = false, speed = 0.4, sneakSpeed = 0.3, friction = 0.6)
+			assertTrue(fast.sneak)
+			sneakedTicks += fast.ticks
+			assertTrue(fast.distance in 0.5..AutoMinerBodyMoves.MAX_STEP_DISTANCE, "sneaked step ${fast.ticks}t ${fast.distance}")
+			assertEquals(AutoMinerBodyMoves.stepDistance(fast.ticks, 0.4 * 0.3, 0.6), fast.distance, 1.0E-9)
+			// On ice one or two ticks: one glides 0.83 blocks unsneaked, two (1.66) are sneaked (0.5).
+			val ice = moves.stepPlan(slippery = true, speed = 0.4, sneakSpeed = 0.3, friction = 0.98)
+			assertTrue(ice.ticks in 1..2 && ice.distance <= AutoMinerBodyMoves.MAX_STEP_DISTANCE)
+			assertEquals(ice.ticks == 2, ice.sneak)
 		}
-		assertEquals(setOf(1), lengths)
+		assertEquals(setOf(2, 3, 4, 5), sneakedTicks)
 	}
 
 	@Test

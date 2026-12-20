@@ -40,6 +40,9 @@ internal object AutomationInput {
 	 * assist drive sneak themselves and leave it off. Reset by [activate]; set it right after.
 	 */
 	var playerMovement = false
+
+	/** The player holds their own sneak key: its real state under every override (a bot's held sneak included). */
+	fun playerSneaking(): Boolean = (Minecraft.getInstance().options.keyShift as KeyMappingAccessor).xclipsenRawDown()
 	/**
 	 * While active, the player's own hotbar keys pass through while no swap of the bot is pending, so they can take
 	 * another item (the Auto Miner hands over then). Reset by [activate]; set it right after.
