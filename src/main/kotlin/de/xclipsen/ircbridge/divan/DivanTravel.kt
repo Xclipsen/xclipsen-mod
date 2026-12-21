@@ -55,6 +55,7 @@ internal class DivanTravel(private val log: (String) -> Unit) {
 	private var stalls = 0
 	private var replans = 0
 	private var warpFails = 0
+	private var manaWaits = 0
 	private var noStandTicks = 0
 	private var nextHopCheck = 0L
 	private var aimYaw = Float.NaN
@@ -91,6 +92,7 @@ internal class DivanTravel(private val log: (String) -> Unit) {
 		stalls = 0
 		replans = 0
 		warpFails = 0
+		manaWaits = 0
 		noStandTicks = 0
 		failure = ""
 		surprise = false
@@ -224,6 +226,7 @@ internal class DivanTravel(private val log: (String) -> Unit) {
 					return fail(result.reason)
 				}
 				if (result.noMana) {
+					if (++manaWaits > MAX_MANA_WAITS) return fail("no mana for ${MAX_MANA_WAITS * MANA_WAIT_TICKS / 20} s")
 					log("NO MANA: waiting ${MANA_WAIT_TICKS / 20} s")
 					search = null
 					setPhase(Phase.MANA_WAIT)
@@ -410,6 +413,8 @@ internal class DivanTravel(private val log: (String) -> Unit) {
 		private const val MAX_WARP_FAILS = 6
 		/** Hypixel refills mana over seconds; a refused warp waits this long before the next try. */
 		const val MANA_WAIT_TICKS = 60
+		/** About a minute of mana waits in one trip before it fails. */
+		const val MAX_MANA_WAITS = 20
 		private const val ARRIVE_Y_TOLERANCE = 1.0
 		private const val REAIM_DEGREES = 2.5f
 		private const val LOOK_POINT_HEIGHT = 0.1

@@ -228,7 +228,7 @@ class XclipsenIrcBridgeClient : ClientModInitializer {
 		}
 		ClientReceiveMessageEvents.CHAT.register { message, _, _, _, _ ->
 			ChimeraBookDropEffectsFeature.onIncomingChatMessage(message)
-			DivanTreasureMacro.onChat(message.string)
+			DivanTreasureMacro.onPlayerChat(message.string)
 			WaypointFeature.onChatMessage(message)
 			handleIncomingMessage(message)
 		}

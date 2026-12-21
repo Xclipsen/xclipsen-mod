@@ -114,6 +114,9 @@ internal object DivanTreasureMacro {
 	private var keeperTravelling = false
 	private var keeperTrips = 0
 	private var keeperStartTick = 0L
+	/** [stateTicks] when the search for the current Keeper (re)started, and whether it already went to the middle. */
+	private var keeperSearchFrom = 0
+	private var keeperToMiddle = false
 
 	// STASH.
 	private var backpack = -1
@@ -234,9 +237,19 @@ internal object DivanTreasureMacro {
 	fun locksMouse(): Boolean = isRunning
 
 	/** Chat (not the action bar): find lines are read by [DivanTreasureFeature]; here the failsafe and warp refusals. */
+	/** Game (system) chat: warp refusals and the failsafe's chat checks. */
 	fun onChat(text: String) {
 		if (!isRunning) return
 		travel.onMessage(text)
+		checkChat(text)
+	}
+
+	/** Other players' chat: only the failsafe's staff and name checks, so a player typing a refusal line cannot fake one. */
+	fun onPlayerChat(text: String) {
+		if (isRunning) checkChat(text)
+	}
+
+	private fun checkChat(text: String) {
 		val result = failsafe.onChat(text) ?: return
 		if (result.stops) stop(result.message, BotStopCause.FAILSAFE) else announce(result.message)
 	}
@@ -338,9 +351,18 @@ internal object DivanTreasureMacro {
 		if (here >= 0 && DivanTreasure.readingAt(spots[here], player.x, player.y, player.z) < 2.0) options[here] = Long.MIN_VALUE
 		val usable = options.filter { it != Long.MIN_VALUE }.toLongArray()
 		val choice = DivanTreasure.separatingOption(spots, candidates, usable, player.x, player.y, player.z)
-		if (choice < 0) return moveTo(random.nextInt(spots.size))
+		if (choice < 0) return moveToAnyOther(player)
 		val spot = (0 until spots.size).first { DivanTreasure.standCell(spots[it]) == usable[choice] }
 		moveTo(spot)
+	}
+
+	/** A random stand that has not failed this run and is not where the player already stands; gives up when none is left. */
+	private fun moveToAnyOther(player: LocalPlayer) {
+		val spots = DivanTreasureFeature.spotsOrNull() ?: return
+		val here = DivanTreasureFeature.nearestSpot(player.x, player.y, player.z)
+		val usable = spots.indices.filter { it !in badStands && it != here }
+		if (usable.isEmpty()) return stop("no reachable place left to take a reading from", BotStopCause.FAILSAFE)
+		moveTo(usable[random.nextInt(usable.size)])
 	}
 
 	private fun moveTo(spot: Int) {
@@ -401,6 +423,8 @@ internal object DivanTreasureMacro {
 			clickedAtTick = -1L
 			if (chestClicks >= MAX_CHEST_CLICKS) return giveUpSpot("the chest gave nothing after $chestClicks clicks")
 		}
+		// Also when a chest shows but never comes under the crosshair: give the spot up instead of aiming forever.
+		if (stateTicks > CHEST_GIVE_UP_TICKS) return giveUpSpot(if (chestClicks == 0) "could not click the chest" else "the chest gave nothing")
 		val chest = chestPos?.takeIf { player.level().getBlockState(it).block is ChestBlock } ?: findChest(player)
 		if (chest == null) {
 			chestPos = null
@@ -494,6 +518,8 @@ internal object DivanTreasureMacro {
 		keeperClicks = 0
 		keeperTravelling = false
 		keeperTrips = 0
+		keeperSearchFrom = 0
+		keeperToMiddle = false
 		keeperStartTick = runTicks
 		keeperCountBefore = toolCounts(player)[tool.ordinal]
 		enter(State.KEEPER)
@@ -504,7 +530,10 @@ internal object DivanTreasureMacro {
 		if (keeperTravelling) {
 			when (travel.tick(client, aotvSlot, range)) {
 				DivanTravel.Status.RUNNING -> return
-				DivanTravel.Status.ARRIVED -> keeperTravelling = false
+				DivanTravel.Status.ARRIVED -> {
+					keeperTravelling = false
+					keeperSearchFrom = stateTicks
+				}
 				DivanTravel.Status.FAILED -> {
 					if (travel.surprise) return stop(travel.failure, BotStopCause.FAILSAFE)
 					return keeperMissed(player, tool, "no way to the Keeper (${travel.failure})")
@@ -523,7 +552,13 @@ internal object DivanTreasureMacro {
 		}
 		if (runTicks - keeperStartTick > KEEPER_TIMEOUT_TICKS) return keeperMissed(player, tool, "timed out")
 		val keeper = findKeeper(player, tool) ?: run {
-			if (stateTicks > KEEPER_SEARCH_TICKS) keeperMissed(player, tool, "not in sight")
+			if (stateTicks - keeperSearchFrom <= KEEPER_SEARCH_TICKS) return
+			// The Keepers stand about 33 blocks from the middle of the Mines: from there all four are loaded.
+			val middle = if (keeperToMiddle) null else middleCell()
+			if (middle == null) return keeperMissed(player, tool, "not in sight")
+			keeperToMiddle = true
+			travel.start(middle, ARRIVE_RADIUS)
+			keeperTravelling = true
 			return
 		}
 		val eyeY = player.eyeY
@@ -554,6 +589,18 @@ internal object DivanTreasureMacro {
 		if (!AutomationInput.clickUse(client) { fresh -> if (fresh is EntityHitResult && fresh.entity.id == id) null else "not on the Keeper" }) return
 		keeperClicks++
 		clickedAtTick = HotbarSwapGuard.currentTick()
+	}
+
+	/** The stand cell of the treasure spot nearest the middle of the Mines of Divan (its base point), or null. */
+	private fun middleCell(): Long? {
+		val spots = DivanTreasureFeature.travelSpots() ?: return null
+		val base = DivanTreasureFeature.base ?: return null
+		val best = spots.minByOrNull {
+			val dx = BlockPos.getX(it) - base.x
+			val dz = BlockPos.getZ(it) - base.z
+			dx * dx + dz * dz
+		} ?: return null
+		return DivanTreasure.standCell(best)
 	}
 
 	private fun keeperMissed(player: LocalPlayer, tool: ScavengedTool, reason: String) {
@@ -832,6 +879,8 @@ internal object DivanTreasureMacro {
 	private const val CHEST_TIMEOUT_TICKS = 60
 	private const val CHEST_ANSWER_TICKS = 30L
 	private const val MAX_CHEST_CLICKS = 3
+	/** Covers the search, the aim and every click's answer time. */
+	private const val CHEST_GIVE_UP_TICKS = CHEST_TIMEOUT_TICKS + MAX_CHEST_CLICKS * CHEST_ANSWER_TICKS.toInt() + 60
 	private const val AFTER_FIND_TICKS = 10
 	private const val KEEPER_ANSWER_TICKS = 30L
 	private const val MAX_KEEPER_CLICKS = 3
