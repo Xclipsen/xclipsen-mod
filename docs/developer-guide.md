@@ -30,6 +30,8 @@ Create a new module only when its purpose is clearly distinct. Before writing a 
 | X-ray box (fill, wireframe or both) and tracer around an entity or block | `SafariEspRenderer.renderBoxes` / `renderBox` with `EspBoxStyle` (Safari ESPs, Visitor Helper, Sven 5 Solver) |
 | A macro (a bot that plays for the player) the B launcher can start and stop | one `LauncherMacro` in `MacroLauncher.macros`: `isRunning`, a cheap `blocker` (why it cannot start now), `setup` (its "Profile on Start" / "Loadout on Start" fields, declared with `macroStartSetup` in its settings and checked in `normalizeMacroStartSetup`), `start` (runs after the loadout swap; the profile follows once the macro runs), `stop`. Its own key and commands start it through `MacroLauncher.start` / `startOrCancel`, never `start` directly |
 | Equip a loadout before an automated action | `ProfilesFeature.equipLoadoutForMacro` (sends `/loadouts`, clicks through the loadout-key safety checks, closes the menu, waits for "You equipped"); `activateProfileForMacro` for a profile |
+| Crystal Hollows structures (Mines of Divan, King, Grottos, …) | `ChScannerFeature` finds them; `ChScannerFeature.divanMarkerPos` is the Mines of Divan marker (read by the Divan Treasure Macro), `MinesOfDivan` its field |
+| A bot's way somewhere on foot and by etherwarp (search over the loaded world, hops, mana waits) | `divan/DivanTravel` on `WalkSearch`, `WalkFollower`, `EtherwarpHops` and `EtherwarpStep` (a landing of 3 blocks or less counts; a click the crosshair guard dropped is retried, not a refusal; `Result.Failed.noMana`) |
 | A vanilla key mapping (Options, Controls) | `KeyMappingHelper.registerKeyMapping` with `XclipsenKeys.CATEGORY`; never register the category again (vanilla throws) |
 
 Examples in the code: Pickobulus Helper is a toggle inside Pickaxe Cooldown. Duplico ESP and Hideyho ESP share one
@@ -41,7 +43,7 @@ There are exactly ten categories (`ConfigCategory.kt`), in two sidebar groups. A
 
 | Group | Category | Put it here when… | Current modules |
 |---|---|---|---|
-| Islands | `MINING` | it only works on mining islands | Pickaxe Cooldown, Commissions, Mining Spread, Corpse ESP, CH Scanner, Mineshaft AutoWarp |
+| Islands | `MINING` | it only works on mining islands | Pickaxe Cooldown, Commissions, Mining Spread, Corpse ESP, CH Scanner, Divan Treasure Macro, Mineshaft AutoWarp |
 | Islands | `GARDEN` | it only works in the Garden | Pest Timer, Visitor Helper, Mousemat, Auto Set Spawn |
 | Islands | `GALATEA` | it only works on Galatea / Torrhus Canyon | Hideonleaf Helper, Hideonleaf Macro, Foraging Cleanup, Sven 5 Solver |
 | Islands | `SAFARI` | it only works in the Safari | Floor Drop ESP, Duplico ESP, Hideyho ESP |
@@ -100,7 +102,7 @@ its name to `ACCOUNT_FIELDS` in `BridgeConfigManager.kt`. Today that set holds `
 | HUD | `XclipsenHudElement.kt`, `XclipsenHudManager.kt`, `XclipsenHudEditorScreen.kt` |
 | World rendering | `XclipsenWorldRenderUtils`, `XclipsenGeometryBuffers` |
 | Network | `ClientBackendBridgeService.kt` (mod backend + IRC bridge), `ModBackendSessionLogin.kt`, `minigame/client/MinigameNetwork.kt` |
-| Sub-packages | `mixin/` (Kotlin mixins, listed in `src/main/resources/xclipsen-mod.mixins.json`), `minigame/{core,games,client,ui}` (`docs/minigames.md`), `hideonleaf/`, `automation/` (shared input, rotation and etherwarp helpers) |
+| Sub-packages | `mixin/` (Kotlin mixins, listed in `src/main/resources/xclipsen-mod.mixins.json`), `minigame/{core,games,client,ui}` (`docs/minigames.md`), `hideonleaf/`, `automation/` (shared input, rotation and etherwarp helpers), `divan/` (Divan Treasure Macro and its Metal Detector solver) |
 | Java | only `src/main/java/net/minecraft/...` for package-private helpers |
 | Tests | `src/test` (JUnit), `src/gametest` (headless client screenshots), `src/testmod` (dev-only fake Hypixel) |
 

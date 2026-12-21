@@ -4,6 +4,8 @@ import com.google.gson.Gson
 import com.google.gson.GsonBuilder
 import com.google.gson.JsonIOException
 import com.google.gson.JsonObject
+import de.xclipsen.ircbridge.divan.DivanEndMode
+import de.xclipsen.ircbridge.divan.DivanTools
 import de.xclipsen.ircbridge.hideonleaf.HideonleafMacroOptions
 import de.xclipsen.ircbridge.hideonleaf.HideonleafTargets
 import de.xclipsen.ircbridge.minigame.client.MinigameProgress
@@ -415,6 +417,13 @@ class BridgeConfigManager(
 		value.svenSolverColorHex = normalizedHexColor(value.svenSolverColorHex, SvenSolverFeature.DEFAULT_COLOR_HEX)
 		value.svenSolverBoxStyle = EspBoxStyle.from(value.svenSolverBoxStyle).serializedName
 		value.chScannerBoxStyle = EspBoxStyle.from(value.chScannerBoxStyle).serializedName
+		value.divanMacroEndMode = DivanEndMode.from(value.divanMacroEndMode).serializedName
+		value.divanMacroBackpackFrom = value.divanMacroBackpackFrom.coerceIn(DivanTools.MIN_BACKPACK, DivanTools.MAX_BACKPACK)
+		value.divanMacroBackpackTo = value.divanMacroBackpackTo.coerceIn(DivanTools.MIN_BACKPACK, DivanTools.MAX_BACKPACK)
+		value.divanMacroMaxRuntimeMinutes = value.divanMacroMaxRuntimeMinutes.coerceIn(0, DivanTools.MAX_RUNTIME_MINUTES)
+		value.divanMacroAlarmSoundId = SoundCatalog.normalizeSoundId(value.divanMacroAlarmSoundId)
+		value.divanMacroAlarmSoundVolume = value.divanMacroAlarmSoundVolume.takeIf(Float::isFinite)?.coerceIn(0.0f, 2.0f) ?: 1.0f
+		value.divanMacroAlarmSoundPitch = value.divanMacroAlarmSoundPitch.takeIf(Float::isFinite)?.coerceIn(0.1f, 2.0f) ?: 1.0f
 		value.timeChangerMode = value.timeChangerMode.coerceIn(0, ClientTimeChanger.modeCount - 1)
 		value.spotifyLyricsOffsetMs = SpotifyLyricsOptions.normalizeOffset(value.spotifyLyricsOffsetMs)
 		value.spotifyLyricsVisibleLines = SpotifyLyricsOptions.normalizeVisibleLines(value.spotifyLyricsVisibleLines)

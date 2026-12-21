@@ -1,10 +1,13 @@
 package de.xclipsen.ircbridge.automation
 
+import de.xclipsen.ircbridge.automation.EtherwarpStep.LandingVerdict
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertNull
+import kotlin.test.assertTrue
 
-/** [EtherwarpStep.refusalOf]: Hypixel's lines for a use of the AOTV that did not warp. */
+/** [EtherwarpStep]: Hypixel's refusal lines, the landing verdict and dropped clicks. */
 class EtherwarpStepTest {
 	@Test
 	fun `refusal lines are recognised, with or without colours`() {
@@ -12,5 +15,37 @@ class EtherwarpStepTest {
 		assertEquals("No valid etherwarp target", EtherwarpStep.refusalOf("No valid etherwarp target!"))
 		assertEquals("not have enough mana", EtherwarpStep.refusalOf("§cYou do not have enough mana to do this!"))
 		assertNull(EtherwarpStep.refusalOf("§c2,404/2,404❤     §a321❈ Defense     §b1,281/1,362✎ Mana"))
+	}
+
+	@Test
+	fun `a mana refusal is told apart from a bad target`() {
+		assertTrue(EtherwarpStep.isManaRefusal(EtherwarpStep.refusalOf("§cYou do not have enough mana to do this!")!!))
+		assertFalse(EtherwarpStep.isManaRefusal(EtherwarpStep.refusalOf("There are blocks in the way!")!!))
+	}
+
+	@Test
+	fun `a warp of three blocks or less lands once the teleport came`() {
+		assertEquals(LandingVerdict.LANDED, EtherwarpStep.landingVerdict(moved = 2.4, teleported = true, onLanding = true, ticksSinceClick = 2))
+		// Not before the server's position packet: the feet may only have slid onto the cell.
+		assertEquals(LandingVerdict.WAIT, EtherwarpStep.landingVerdict(moved = 2.4, teleported = false, onLanding = true, ticksSinceClick = 2))
+		// A position packet that left the feet where they were (no warp) keeps waiting for the refusal or the timeout.
+		assertEquals(LandingVerdict.WAIT, EtherwarpStep.landingVerdict(moved = 0.2, teleported = true, onLanding = false, ticksSinceClick = 4))
+	}
+
+	@Test
+	fun `a long jump is the warp, on the landing cell or elsewhere`() {
+		assertEquals(LandingVerdict.LANDED, EtherwarpStep.landingVerdict(moved = 20.0, teleported = false, onLanding = true, ticksSinceClick = 2))
+		assertEquals(LandingVerdict.ELSEWHERE, EtherwarpStep.landingVerdict(moved = 20.0, teleported = true, onLanding = false, ticksSinceClick = 1))
+		assertEquals(LandingVerdict.WAIT, EtherwarpStep.landingVerdict(moved = 20.0, teleported = false, onLanding = false, ticksSinceClick = 1))
+	}
+
+	@Test
+	fun `a click the crosshair guard dropped is no refusal`() {
+		assertTrue(EtherwarpStep.clickDropped(clickTick = 120L, droppedTick = 120L, pending = false))
+		// Still queued: vanilla has not consumed it yet.
+		assertFalse(EtherwarpStep.clickDropped(clickTick = 120L, droppedTick = 120L, pending = true))
+		// An older click was dropped, not this one.
+		assertFalse(EtherwarpStep.clickDropped(clickTick = 120L, droppedTick = 80L, pending = false))
+		assertFalse(EtherwarpStep.clickDropped(clickTick = -1L, droppedTick = -1L, pending = false))
 	}
 }

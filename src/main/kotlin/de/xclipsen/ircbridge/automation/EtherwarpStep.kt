@@ -17,8 +17,11 @@ import kotlin.math.sqrt
  * Only vanilla inputs, no packets: the hotbar, sneak, rotation and use packets come from vanilla.
  *
  * The caller keeps [AutomationInput] active, ticks [tick] every client tick and gets [Result.Landed], or [Result.Failed]
- * with [Result.Failed.refused] when the server turned the warp down (a refusal line, no teleport) and
- * [Result.Failed.surprise] when a teleport went somewhere else. [finish] releases sneak and the camera. Client thread.
+ * with [Result.Failed.refused] when the server turned the warp down (a refusal line, no teleport; [Result.Failed.noMana]
+ * when for want of mana) and [Result.Failed.surprise] when a teleport went somewhere else. A landing counts once the
+ * server moved the feet onto the landing cell, also a short warp of three blocks or less ([landingVerdict]). A click the
+ * crosshair guard of [AutomationInput.clickUse] dropped was never sent: the step aims and clicks again instead of
+ * reading it as a refusal ([clickDropped]). [finish] releases sneak and the camera. Client thread.
  *
  * Begun with an aim point, the step makes an instant transmission instead (the plain right click, standing, any
  * AOTV/AOTE): it aims so the transmission lands on the landing cell from where the feet stopped
@@ -33,10 +36,17 @@ internal class EtherwarpStep(private val log: (String) -> Unit = {}) {
 		class Landed(val ticks: Int) : Result
 
 		/**
-		 * [refused]: the server turned the click down; [surprise]: a teleport landed elsewhere (a failsafe); [elsewhere]:
-		 * a transmission landed within its reach but off the planned cell.
+		 * [refused]: the server turned the click down ([noMana]: for want of mana, so the target itself is fine);
+		 * [surprise]: a teleport landed elsewhere (a failsafe); [elsewhere]: a transmission landed within its reach but off
+		 * the planned cell.
 		 */
-		class Failed(val reason: String, val refused: Boolean = false, val surprise: Boolean = false, val elsewhere: Boolean = false) : Result
+		class Failed(
+			val reason: String,
+			val refused: Boolean = false,
+			val surprise: Boolean = false,
+			val elsewhere: Boolean = false,
+			val noMana: Boolean = false,
+		) : Result
 	}
 
 	private enum class Phase { IDLE, SETTLE, AIM, LANDING }
@@ -49,6 +59,8 @@ internal class EtherwarpStep(private val log: (String) -> Unit = {}) {
 	private var landing = EtherwarpRays.NONE
 	private var range = AotvItems.ETHERWARP_BASE_RANGE
 	private var aimTries = 0
+	/** Clicks of this warp the crosshair guard dropped when vanilla consumed them (never sent). */
+	private var droppedClicks = 0
 	/** Set for an instant transmission: the point the camera aims at. */
 	private var aimPoint: DoubleArray? = null
 	private val transmission: Boolean get() = aimPoint != null
@@ -80,6 +92,7 @@ internal class EtherwarpStep(private val log: (String) -> Unit = {}) {
 		this.range = range
 		this.aimPoint = aimPoint
 		aimTries = 0
+		droppedClicks = 0
 		refusal = null
 		clickTick = -1L
 		ticks = 0
@@ -178,13 +191,23 @@ internal class EtherwarpStep(private val log: (String) -> Unit = {}) {
 	private fun tickLanding(player: LocalPlayer): Result {
 		// The camera stays on the aim until vanilla has sent the click; then the mouse and sneak may go.
 		if (!AutomationInput.hasPendingClick() && HumanRotation.isActive) HumanRotation.clear()
+		// The guard dropped the click when vanilla consumed it: nothing went out, so this is no refusal of the target.
+		if (clickDropped(clickTick, AutomationInput.lastDroppedUseClickTick, AutomationInput.hasPendingClick())) {
+			clickTick = -1L
+			if (++droppedClicks > MAX_DROPPED_CLICKS) return fail("the crosshair guard dropped the click $droppedClicks times")
+			log("CLICK dropped by the crosshair guard ($droppedClicks/$MAX_DROPPED_CLICKS): aiming again")
+			if (!startAim(player)) return fail("the target is not in sight any more")
+			setPhase(Phase.AIM)
+			return Result.Running
+		}
 		val dx = player.x - clickX
 		val dy = player.y - clickY
 		val dz = player.z - clickZ
 		val moved = sqrt(dx * dx + dy * dy + dz * dz)
 		val teleported = serverTeleports != teleportsAtClick
-		if (moved > JUMP_DISTANCE && (teleported || phaseTicks > 1)) {
-			if (landedOn(player)) return Result.Landed(ticks)
+		val verdict = landingVerdict(moved, teleported, landedOn(player), phaseTicks)
+		if (verdict == LandingVerdict.LANDED) return Result.Landed(ticks)
+		if (verdict == LandingVerdict.ELSEWHERE) {
 			if (transmission && moved <= range + TRANSMISSION_SLACK) {
 				return fail(
 					"the transmission landed at ${AutomationDebug.xyz(player.x, player.y, player.z)} instead of ${short(landing)}",
@@ -196,7 +219,7 @@ internal class EtherwarpStep(private val log: (String) -> Unit = {}) {
 				surprise = true,
 			)
 		}
-		refusal?.let { return fail("the server refused: $it", refused = true) }
+		refusal?.let { return fail("the server refused: $it", refused = true, noMana = isManaRefusal(it)) }
 		if (phaseTicks > LANDING_TIMEOUT_TICKS) return fail("no teleport ${phaseTicks} ticks after the click", refused = true)
 		return Result.Running
 	}
@@ -241,10 +264,10 @@ internal class EtherwarpStep(private val log: (String) -> Unit = {}) {
 			abs(player.z - (BlockPos.getZ(landing) + 0.5)) < LANDING_TOLERANCE &&
 			abs(player.y - BlockPos.getY(landing)) < LANDING_Y_TOLERANCE
 
-	private fun fail(reason: String, refused: Boolean = false, surprise: Boolean = false, elsewhere: Boolean = false): Result {
+	private fun fail(reason: String, refused: Boolean = false, surprise: Boolean = false, elsewhere: Boolean = false, noMana: Boolean = false): Result {
 		log("FAILED in $phase after ${ticks}t: $reason")
 		finish()
-		return Result.Failed(reason, refused, surprise, elsewhere)
+		return Result.Failed(reason, refused, surprise, elsewhere, noMana)
 	}
 
 	/** The item in [slot] still does this step's teleport: an Etherwarp AOTV, or any AOTV/AOTE for a transmission. */
@@ -260,7 +283,10 @@ internal class EtherwarpStep(private val log: (String) -> Unit = {}) {
 
 	fun statusLine(): String =
 		"phase=$phase kind=${if (transmission) "transmission" else "etherwarp"} ticks=$ticks slot=${slot + 1} target=${if (target == EtherwarpRays.NONE) "none" else short(target)} tries=$aimTries " +
-			"refusal=${refusal ?: "-"}"
+			"refusal=${refusal ?: "-"} dropped=$droppedClicks"
+
+	/** What the feet did since the click: still waiting, landed on the landing cell, or moved somewhere else. */
+	internal enum class LandingVerdict { WAIT, LANDED, ELSEWHERE }
 
 	companion object {
 		/** Server position packets (netty thread, `ClientConnectionMixin`): a landing counts once one arrived. */
@@ -283,6 +309,28 @@ internal class EtherwarpStep(private val log: (String) -> Unit = {}) {
 
 		private val REFUSALS = listOf("There are blocks in the way", "No valid etherwarp target", "not have enough mana", "Not enough mana")
 
+		/** A refusal of [refusalOf] for want of mana: the target is fine, the warp only has to wait. */
+		fun isManaRefusal(refusal: String): Boolean = refusal.contains("mana", ignoreCase = true)
+
+		/**
+		 * The landing after the click: [moved] blocks from the click position, [teleported] once a server position packet
+		 * came, [onLanding] the feet on the landing cell, [ticksSinceClick]. A teleport onto the landing cell is the warp at
+		 * any distance (a target two or three blocks away moves the feet that little); a jump beyond [JUMP_DISTANCE] is a
+		 * teleport too, on the landing cell or [LandingVerdict.ELSEWHERE].
+		 */
+		internal fun landingVerdict(moved: Double, teleported: Boolean, onLanding: Boolean, ticksSinceClick: Int): LandingVerdict = when {
+			teleported && onLanding -> LandingVerdict.LANDED
+			moved > JUMP_DISTANCE && (teleported || ticksSinceClick > 1) -> if (onLanding) LandingVerdict.LANDED else LandingVerdict.ELSEWHERE
+			else -> LandingVerdict.WAIT
+		}
+
+		/**
+		 * The use click of [clickTick] was dropped by the crosshair guard of [AutomationInput.clickUse] when vanilla consumed
+		 * it ([droppedTick], [AutomationInput.lastDroppedUseClickTick]) and none is [pending]: nothing was sent.
+		 */
+		internal fun clickDropped(clickTick: Long, droppedTick: Long, pending: Boolean): Boolean =
+			!pending && clickTick >= 0L && droppedTick == clickTick
+
 		private fun short(cell: Long): String = "${BlockPos.getX(cell)},${BlockPos.getY(cell)},${BlockPos.getZ(cell)}"
 
 		private const val TOTAL_TIMEOUT_TICKS = 120
@@ -293,6 +341,8 @@ internal class EtherwarpStep(private val log: (String) -> Unit = {}) {
 		/** Hypixel answers a click within a few ticks; a lag spike is covered. */
 		private const val LANDING_TIMEOUT_TICKS = 30
 		private const val MAX_AIM_TRIES = 2
+		/** Dropped clicks retried before the warp gives up (not as a refusal: the target may be fine). */
+		private const val MAX_DROPPED_CLICKS = 3
 		private const val STILL_SPEED_SQ = 0.02 * 0.02
 		/** A move this far in one go after the click is the teleport. */
 		private const val JUMP_DISTANCE = 3.0
