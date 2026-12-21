@@ -7,8 +7,9 @@ import de.xclipsen.ircbridge.automation.AutomationInput
 import de.xclipsen.ircbridge.automation.EtherwarpRays
 import de.xclipsen.ircbridge.automation.HumanRotation
 import de.xclipsen.ircbridge.automation.WarpBlocks
-import de.xclipsen.ircbridge.hideonleaf.HideonleafBot
 import de.xclipsen.ircbridge.automation.safety.BotStopCause
+import de.xclipsen.ircbridge.divan.DivanTreasureMacro
+import de.xclipsen.ircbridge.hideonleaf.HideonleafBot
 import net.minecraft.ChatFormatting
 import net.minecraft.client.Minecraft
 import net.minecraft.client.player.LocalPlayer
@@ -107,6 +108,10 @@ object EtherwarpWaypointAssist {
 			val label = AutoMinerBot.runningLabel()
 			AutoMinerBot.stop("paused by the etherwarp waypoint keybind", BotStopCause.USER)
 			feedback("$label paused for the etherwarp; start it again when you want.", ChatFormatting.YELLOW)
+		}
+		if (DivanTreasureMacro.isRunning) {
+			DivanTreasureMacro.stop("paused by the etherwarp waypoint keybind", BotStopCause.USER)
+			feedback("Divan Treasure Macro paused for the etherwarp; start it again when you want.", ChatFormatting.YELLOW)
 		}
 		target = next
 		targetCell = BlockPos.asLong(next.x, next.y, next.z)

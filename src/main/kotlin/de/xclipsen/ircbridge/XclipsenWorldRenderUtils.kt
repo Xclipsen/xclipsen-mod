@@ -15,18 +15,31 @@ import org.joml.Matrix4fc
 import kotlin.math.sqrt
 
 object XclipsenWorldRenderUtils {
-	fun drawWorldLabel(context: LevelRenderContext, label: String, location: Vec3, maxDistance: Double = 256.0, color: Int = XclipsenUiTokens.TEXT_WHITE) {
+	/**
+	 * A see-through label at [location] that grows with the distance up to [maxScale] times its near size (beyond
+	 * that it shrinks like the world); [line] moves it down by whole text lines, for a second line under a first.
+	 */
+	fun drawWorldLabel(
+		context: LevelRenderContext,
+		label: String,
+		location: Vec3,
+		maxDistance: Double = 256.0,
+		color: Int = XclipsenUiTokens.TEXT_WHITE,
+		maxScale: Double = 4.0,
+		line: Int = 0,
+	) {
 		val client = Minecraft.getInstance()
 		val camera = context.gameRenderer().mainCamera()
 		val cameraPos = context.levelState().cameraRenderState.pos
 		val distance = location.distanceTo(cameraPos)
 		if (distance < 1.0 || distance > maxDistance) return
-		val scale = (0.025f * (distance / 12.0).coerceIn(1.0, 4.0)).toFloat()
+		val scale = (0.025f * (distance / 12.0).coerceIn(1.0, maxScale)).toFloat()
 		val matrix = Matrix4f()
 			.translate((location.x - cameraPos.x).toFloat(), (location.y - cameraPos.y).toFloat(), (location.z - cameraPos.z).toFloat())
 			.rotate(camera.rotation())
 			.scale(scale, -scale, scale)
-		submitText(context, matrix, label, -client.font.width(label) / 2f, 0f, color, true, DisplayMode.SEE_THROUGH, 0, 0xF000F0)
+		val y = line * (client.font.lineHeight + 1f)
+		submitText(context, matrix, label, -client.font.width(label) / 2f, y, color, true, DisplayMode.SEE_THROUGH, 0, 0xF000F0)
 	}
 
 	/** Submits [text] transformed by [matrix] relative to the level pose; replaces Font.drawInBatch, removed in 26.3. */

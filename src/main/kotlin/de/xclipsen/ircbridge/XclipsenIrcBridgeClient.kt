@@ -11,6 +11,9 @@ import de.xclipsen.ircbridge.autominer.CommissionMacroOptions
 import de.xclipsen.ircbridge.autominer.MinerDriver
 import de.xclipsen.ircbridge.autominer.AutoMinerDebug
 import de.xclipsen.ircbridge.autominer.AutoMinerOptions
+import de.xclipsen.ircbridge.automation.safety.BotStopCause
+import de.xclipsen.ircbridge.divan.DivanTreasureFeature
+import de.xclipsen.ircbridge.divan.DivanTreasureMacro
 import de.xclipsen.ircbridge.hideonleaf.HideonleafBot
 import de.xclipsen.ircbridge.hideonleaf.HideonleafDebugUpload
 import de.xclipsen.ircbridge.hideonleaf.HideonleafFightRecorder
@@ -19,7 +22,6 @@ import de.xclipsen.ircbridge.hideonleaf.HideonleafEscapeCache
 import de.xclipsen.ircbridge.hideonleaf.HideonleafMacroOptions
 import de.xclipsen.ircbridge.hideonleaf.HideonleafRunStats
 import de.xclipsen.ircbridge.hideonleaf.HideonleafProfitTracker
-import de.xclipsen.ircbridge.automation.safety.BotStopCause
 import de.xclipsen.ircbridge.hideonleaf.HideonleafTelemetry
 import de.xclipsen.ircbridge.minigame.client.MinigameCommands
 import de.xclipsen.ircbridge.minigame.client.MinigameController
@@ -160,9 +162,11 @@ class XclipsenIrcBridgeClient : ClientModInitializer {
 			DailiesFeature.shutdown()
 			WorldScanAnalyzer.shutdown()
 			CustomEspFeature.onWorldChange()
+			ChScannerFeature.onWorldChange()
 			HideonleafShardTracker.shutdown()
 			HideonleafBot.shutdown()
 			AutoMinerBot.shutdown()
+			DivanTreasureMacro.shutdown()
 			HideonleafProfitTracker.shutdown()
 			ExperimentsProfitTracker.shutdown()
 			HideonleafTelemetry.shutdown()
@@ -225,6 +229,7 @@ class XclipsenIrcBridgeClient : ClientModInitializer {
 			ExperimentsProfitTracker.onGameMessage(message, overlay)
 			HideonleafTelemetry.onGameMessage(message, overlay)
 			MiningDiagnostics.onGameMessage(message, overlay)
+			onDivanMessage(message.string, overlay)
 			if (!overlay) WaypointFeature.onChatMessage(message)
 			if (!overlay) ExperimentationTableFeature.onChatMessage(message)
 			if (!overlay) GuiRecorder.onChat(message)
@@ -237,6 +242,7 @@ class XclipsenIrcBridgeClient : ClientModInitializer {
 		}
 		ClientReceiveMessageEvents.CHAT.register { message, _, _, _, _ ->
 			ChimeraBookDropEffectsFeature.onIncomingChatMessage(message)
+			DivanTreasureMacro.onPlayerChat(message.string)
 			WaypointFeature.onChatMessage(message)
 			handleIncomingMessage(message)
 		}
@@ -258,6 +264,8 @@ class XclipsenIrcBridgeClient : ClientModInitializer {
 		LevelRenderEvents.COLLECT_SUBMITS.register { context -> PickobulusHelperFeature.render(context) }
 		LevelRenderEvents.COLLECT_SUBMITS.register { context -> MiningSpreadFeature.render(context) }
 		LevelRenderEvents.COLLECT_SUBMITS.register { context -> CommissionsFeature.render(context) }
+		LevelRenderEvents.COLLECT_SUBMITS.register { context -> ChScannerFeature.render(context) }
+		LevelRenderEvents.COLLECT_SUBMITS.register { context -> DivanTreasureFeature.render(context) }
 		LevelRenderEvents.COLLECT_SUBMITS.register { context -> FireFreezeFeature.render(context) }
 		LevelRenderEvents.COLLECT_SUBMITS.register { context -> BlazeSlayerFeature.render(context) }
 		LevelRenderEvents.COLLECT_SUBMITS.register { context -> SvenSolverFeature.render(context) }
@@ -327,6 +335,13 @@ class XclipsenIrcBridgeClient : ClientModInitializer {
 							),
 					)
 					.then(
+						ClientCommandManager.literal("chscanner")
+							.then(ClientCommandManager.literal("list").executes { context ->
+								ChScannerFeature.listLines().forEach { context.source.sendFeedback(Component.literal(it)) }
+								1
+							}),
+					)
+					.then(
 						ClientCommandManager.literal("miningspread")
 							.then(ClientCommandManager.literal("stats").executes { context ->
 								MiningSpreadFeature.statsLines().forEach { context.source.sendFeedback(Component.literal(it)) }
@@ -389,6 +404,11 @@ class XclipsenIrcBridgeClient : ClientModInitializer {
 						ClientCommandManager.literal("commissionmacro")
 							.then(ClientCommandManager.literal("start").executes(::startCommissionMacro))
 							.then(ClientCommandManager.literal("stop").executes(::stopCommissionMacro)),
+					)
+					.then(
+						ClientCommandManager.literal("divan")
+							.then(ClientCommandManager.literal("start").executes(::startDivanMacro))
+							.then(ClientCommandManager.literal("stop").executes(::stopDivanMacro)),
 					)
 					.then(
 						ClientCommandManager.literal("shulkerglow")
@@ -535,6 +555,8 @@ class XclipsenIrcBridgeClient : ClientModInitializer {
 							.then(devStatusCommand("sven", SvenSolverFeature::statusLine))
 							.then(devStatusCommand("firefreeze", FireFreezeFeature::statusLine))
 							.then(devStatusCommand("corpse", CorpseEspFeature::statusLine))
+							.then(devStatusCommand("chscanner", ChScannerFeature::statusLine))
+							.then(devStatusCommand("divan", DivanTreasureMacro::statusLine))
 							.then(devStatusCommand("floordrop", FloorDropEspFeature::statusLine))
 							.then(devStatusCommand("duplico", DuplicoEspFeature::statusLine))
 							.then(devStatusCommand("hideyho", HideyhoEspFeature::statusLine))
@@ -1290,6 +1312,36 @@ class XclipsenIrcBridgeClient : ClientModInitializer {
 		return 1
 	}
 
+	private fun startDivanMacro(context: CommandContext<FabricClientCommandSource>): Int {
+		if (DivanTreasureMacro.isRunning) {
+			context.source.sendFeedback(Component.literal("Divan Treasure Macro is already running. Use /xclipsen divan stop."))
+			return 0
+		}
+		// Applies the module's profile and loadout first; every refusal is announced in chat.
+		return if (MacroLauncher.start(Minecraft.getInstance(), MacroLauncher.divan)) 1 else 0
+	}
+
+	private fun stopDivanMacro(context: CommandContext<FabricClientCommandSource>): Int {
+		if (MacroLauncher.cancel(MacroLauncher.divan)) return 1
+		if (!DivanTreasureMacro.isRunning) {
+			context.source.sendFeedback(Component.literal("Divan Treasure Macro is not running."))
+			return 0
+		}
+		DivanTreasureMacro.stop("stopped by command", BotStopCause.USER)
+		return 1
+	}
+
+	/** The Divan Treasure Macro module's message hooks: the solver reads first, then the running macro. */
+	private fun onDivanMessage(text: String, overlay: Boolean) {
+		if (overlay) {
+			DivanTreasureFeature.onActionBar(text)
+			DivanTreasureMacro.onActionBar(text)
+		} else {
+			DivanTreasureFeature.onChat(text)
+			DivanTreasureMacro.onChat(text)
+		}
+	}
+
 	private fun showExperimentsMacroStatus(context: CommandContext<FabricClientCommandSource>): Int {
 		val state = if (ExperimentationTableFeature.isMacroRunning()) "running" else "stopped"
 		context.source.sendFeedback(Component.literal("Auto Experiments macro is $state. Use /xclipsen experiments start|stop|toggle next to your Experimentation Table."))
@@ -1401,6 +1453,7 @@ class XclipsenIrcBridgeClient : ClientModInitializer {
 		MacroLauncher.onTick(client)
 		HideonleafBot.onTick(client)
 		AutoMinerBot.onTick(client)
+		DivanTreasureMacro.onTick(client)
 		HideonleafTelemetry.onTick(client)
 		HideonleafDebugUpload.onTick()
 		MiningDiagnostics.onTick(client)
@@ -1410,6 +1463,8 @@ class XclipsenIrcBridgeClient : ClientModInitializer {
 		PickobulusHelperFeature.onTick(client)
 		CommissionTracker.onTick(client)
 		CommissionsFeature.onTick(client)
+		ChScannerFeature.onTick(client)
+		DivanTreasureFeature.onTick(client)
 		MiningSpreadFeature.onTick(client)
 		SlayerFeature.onTick(client)
 		BlazeSlayerFeature.onTick(client)
@@ -1523,6 +1578,7 @@ class XclipsenIrcBridgeClient : ClientModInitializer {
 		ShulkerTracerRenderer.onWorldChange()
 		HideonleafBot.onWorldChange(disconnect = playDisconnect)
 		AutoMinerBot.onWorldChange(disconnect = playDisconnect)
+		DivanTreasureMacro.onWorldChange(disconnect = playDisconnect)
 		HideonleafTelemetry.onWorldChange(disconnect = playDisconnect)
 		if (playDisconnect) HideonleafDebugUpload.onDisconnect()
 		MiningDiagnostics.onWorldChange(disconnect = playDisconnect)
@@ -1539,6 +1595,7 @@ class XclipsenIrcBridgeClient : ClientModInitializer {
 		PickobulusHelperFeature.onWorldChange()
 		MiningSpreadFeature.onWorldChange()
 		CommissionsFeature.onWorldChange()
+		ChScannerFeature.onWorldChange()
 		CommissionTracker.reset()
 		FireFreezeFeature.onWorldChange()
 		if (playDisconnect) MineshaftAutoWarpFeature.onDisconnect() else MineshaftAutoWarpFeature.onWorldChange()

@@ -1,6 +1,7 @@
 package de.xclipsen.ircbridge.settings
 
 import de.xclipsen.ircbridge.ConfigSection
+import de.xclipsen.ircbridge.EspBoxStyle
 import de.xclipsen.ircbridge.MineshaftAutoWarpFeature
 import de.xclipsen.ircbridge.PickaxeAbilityCooldownFeature
 import de.xclipsen.ircbridge.XclipsenSoundPickerRenderer
@@ -8,6 +9,8 @@ import de.xclipsen.ircbridge.autominer.AutoMinerBot
 import de.xclipsen.ircbridge.autominer.AutoMinerOptions
 import de.xclipsen.ircbridge.autominer.CommissionMacro
 import de.xclipsen.ircbridge.autominer.CommissionMacroOptions
+import de.xclipsen.ircbridge.divan.DivanEndMode
+import de.xclipsen.ircbridge.divan.DivanTools
 
 /** Settings of the Mining category modules migrated to the declarative model. */
 internal object MiningSettings {
@@ -103,6 +106,127 @@ internal object MiningSettings {
 			toggle("Tungsten ESP", { it.corpseEspTungstenEnabled }, { config, value -> config.corpseEspTungstenEnabled = value })
 			toggle("Umber ESP", { it.corpseEspUmberEnabled }, { config, value -> config.corpseEspUmberEnabled = value })
 			toggle("Vanguard ESP", { it.corpseEspVanguardEnabled }, { config, value -> config.corpseEspVanguardEnabled = value })
+		}
+	}
+
+	private val chScanner = moduleSettings(ConfigSection.CH_SCANNER) {
+		group("Targets") {
+			toggle(
+				"Crystal Places",
+				{ it.chScannerCrystalsEnabled },
+				{ config, value -> config.chScannerCrystalsEnabled = value },
+				description = "King, Queen, City, Temple, Bal and the Mines of Divan with its gold height and how much of the hardstone under its gold is broken.",
+			)
+			toggle(
+				"Mob and NPC Spots",
+				{ it.chScannerMobSpotsEnabled },
+				{ config, value -> config.chScannerMobSpotsEnabled = value },
+				description = "Corleone Dock and Hole, Key Guardian Spiral and Tower, Xalx, Pete and Odawa.",
+			)
+			toggle(
+				"Grottos and Dragon",
+				{ it.chScannerGrottosEnabled },
+				{ config, value -> config.chScannerGrottosEnabled = value },
+				description = "Fairy Grottos with their magenta glass count, and the Golden Dragon nest with its eggs.",
+			)
+			toggle(
+				"Worm Fishing",
+				{ it.chScannerWormFishingEnabled },
+				{ config, value -> config.chScannerWormFishingEnabled = value },
+				description = "Open lava above y 63 in the Precursor Remnants and east of the Goblin Holdout.",
+			)
+		}
+		group("Display") {
+			dropdown(
+				"Style",
+				EspBoxStyle.entries,
+				EspBoxStyle::displayName,
+				{ EspBoxStyle.from(it.chScannerBoxStyle) },
+				{ config, value -> config.chScannerBoxStyle = value.serializedName },
+				description = "Box: a translucent box. Wireframe: its outline. Both: box and outline.",
+			)
+			toggle(
+				"Tracer",
+				{ it.chScannerTracerEnabled },
+				{ config, value -> config.chScannerTracerEnabled = value },
+				description = "Draws a line from the crosshair to every found place.",
+			)
+			toggle(
+				"Chat Message",
+				{ it.chScannerChatEnabled },
+				{ config, value -> config.chScannerChatEnabled = value },
+				description = "Posts each newly found place with its coordinates in chat.",
+			)
+			toggle(
+				"Title",
+				{ it.chScannerTitleEnabled },
+				{ config, value -> config.chScannerTitleEnabled = value },
+				description = "Shows each newly found place as a title on screen.",
+			)
+		}
+	}
+
+	private val divanBackpackMode: ConfigCondition = { DivanEndMode.from(it.divanMacroEndMode) == DivanEndMode.BACKPACK }
+
+	private val divanTreasureMacro = moduleSettings(ConfigSection.DIVAN_TREASURE_MACRO) {
+		group("Start") {
+			macroStartSetup(
+				{ it.divanMacroStartProfileId }, { config, value -> config.divanMacroStartProfileId = value },
+				{ it.divanMacroStartLoadoutSlot }, { config, value -> config.divanMacroStartLoadoutSlot = value },
+			)
+		}
+		group("All Tools") {
+			dropdown(
+				"When All Tools Are Found",
+				DivanEndMode.entries,
+				DivanEndMode::displayName,
+				{ DivanEndMode.from(it.divanMacroEndMode) },
+				{ config, value -> config.divanMacroEndMode = value.serializedName },
+				description = "Once the four Scavenged tools are in your inventory: Keepers hands each to its Keeper and stops; " +
+					"Backpack stores them (and any duplicates) with /bp and digs on; Stop stops with an All Tools title.",
+			)
+			intSlider(
+				"Backpack From", DivanTools.MIN_BACKPACK, DivanTools.MAX_BACKPACK, 1,
+				{ it.divanMacroBackpackFrom }, { config, value -> config.divanMacroBackpackFrom = value },
+				description = "The first /bp slot the tools go into; a full backpack moves on to the next one up to Backpack To.",
+				enabledWhen = divanBackpackMode,
+			)
+			intSlider(
+				"Backpack To", DivanTools.MIN_BACKPACK, DivanTools.MAX_BACKPACK, 1,
+				{ it.divanMacroBackpackTo }, { config, value -> config.divanMacroBackpackTo = value },
+				description = "The last /bp slot tried; when every backpack of the range is full, the macro stops with the alarm.",
+				enabledWhen = divanBackpackMode,
+			)
+		}
+		group("Safety") {
+			intSlider(
+				"Max Runtime", 0, DivanTools.MAX_RUNTIME_MINUTES, MACRO_MINUTE_STEP,
+				{ it.divanMacroMaxRuntimeMinutes }, { config, value -> config.divanMacroMaxRuntimeMinutes = value },
+				{ minutes -> if (minutes == 0) "Off" else "$minutes min" },
+				description = "Stops the macro after this long; Off runs it until you stop it.",
+			)
+			sound(
+				"Alarm Sound",
+				{ it.divanMacroAlarmSoundId }, { config, value -> config.divanMacroAlarmSoundId = value },
+				{ it.divanMacroAlarmSoundVolume }, { config, value -> config.divanMacroAlarmSoundVolume = value },
+				{ it.divanMacroAlarmSoundPitch }, { config, value -> config.divanMacroAlarmSoundPitch = value },
+				description = "Plays when a failsafe stops the macro (a teleport or turn it did not make, damage, a changed hotbar, staff or your name in chat, a full inventory).",
+			)
+		}
+		group("Display") {
+			toggle(
+				"Treasure Display",
+				{ it.divanTreasureDisplayEnabled },
+				{ config, value -> config.divanTreasureDisplayEnabled = value },
+				description = "Marks the solved treasure spot with a box and a Treasure label while you hold the Metal Detector in the Mines of Divan, also without the macro.",
+			)
+			toggle(
+				"Tracer",
+				{ it.divanTreasureTracerEnabled },
+				{ config, value -> config.divanTreasureTracerEnabled = value },
+				description = "Draws a line from the crosshair to the solved treasure spot.",
+				enabledWhen = { it.divanTreasureDisplayEnabled },
+			)
 		}
 	}
 
@@ -425,11 +549,13 @@ internal object MiningSettings {
 		normalize(CommissionMacroOptions::normalize)
 	}
 
-	val modules: List<ModuleSettings> = listOf(pickaxeCooldown, commissions, miningSpread, corpseEsp, mineshaftAutoWarp, autoMiner, commissionMacro)
+	val modules: List<ModuleSettings> = listOf(pickaxeCooldown, commissions, miningSpread, corpseEsp, chScanner, divanTreasureMacro, mineshaftAutoWarp, autoMiner, commissionMacro)
 
 	/** Like the classic ClickGUI's `text.trim().toLong()`: no separators. */
 	private fun parseTrimmedLong(raw: String): Long? = raw.trim().toLongOrNull()
 
+	/** Minute steps of the Max Runtime slider; finer steps would be lost to the slider's pixel resolution. */
+	private const val MACRO_MINUTE_STEP = 5
 	private const val MIN_WARP_DELAY_MS = 500L
 	private const val MAX_WARP_DELAY_MS = 30_000L
 	private const val MIN_WARP_WINDOW_MS = 5_000L
