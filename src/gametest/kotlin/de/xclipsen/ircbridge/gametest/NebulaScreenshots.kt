@@ -87,6 +87,12 @@ object NebulaScreenshots : ScreenshotProvider {
 		) { client -> openNebula(client, "MINING", "CH_SCANNER") }
 
 		screens.register(
+			name = "nebula-divan",
+			description = "Mining with Divan Treasure Macro selected: start setup, end mode, backpack range, safety and display",
+			needsWorld = true,
+		) { client -> openNebula(client, "MINING", "DIVAN_TREASURE_MACRO") }
+
+		screens.register(
 			name = "nebula-sven",
 			description = "Galatea with Sven 5 Solver selected: its toggles, box style and colour",
 			needsWorld = true,

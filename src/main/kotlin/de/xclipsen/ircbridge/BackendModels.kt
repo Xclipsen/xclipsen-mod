@@ -227,6 +227,24 @@ class BridgeConfig {
 	@JvmField var chScannerTracerEnabled: Boolean = false
 	@JvmField var chScannerChatEnabled: Boolean = true
 	@JvmField var chScannerTitleEnabled: Boolean = true
+	@JvmField var divanMacroModuleEnabled: Boolean = false
+	/** "Profile on Start": the Profiles profile id activated on every start (blank: keep the current one). */
+	@JvmField var divanMacroStartProfileId: String = ""
+	/** "Loadout on Start": the Loadouts page-one slot 1..12 equipped before every start (0: none). */
+	@JvmField var divanMacroStartLoadoutSlot: Int = 0
+	/** "When All Tools Are Found": the serialized name of a `divan.DivanEndMode` (keeper, backpack, stop). */
+	@JvmField var divanMacroEndMode: String = "keeper"
+	/** The /bp slots the backpack end mode fills, from..to (1..18). */
+	@JvmField var divanMacroBackpackFrom: Int = 1
+	@JvmField var divanMacroBackpackTo: Int = 18
+	/** 0 runs the macro until it is stopped; otherwise it stops itself after this many minutes. */
+	@JvmField var divanMacroMaxRuntimeMinutes: Int = 0
+	@JvmField var divanMacroAlarmSoundId: String = "minecraft:block.anvil.land"
+	@JvmField var divanMacroAlarmSoundVolume: Float = 1.0f
+	@JvmField var divanMacroAlarmSoundPitch: Float = 1.0f
+	/** Box and "Treasure" label on the solved spot while the Metal Detector is held in the Mines of Divan. */
+	@JvmField var divanTreasureDisplayEnabled: Boolean = true
+	@JvmField var divanTreasureTracerEnabled: Boolean = false
 	@JvmField var waypointsModuleEnabled: Boolean = true
 	@JvmField var waypointFormatVersion: Int = 0
 	@JvmField var waypointGroups: MutableList<XclipsenWaypointGroup> = mutableListOf()
@@ -560,6 +578,18 @@ class BridgeConfig {
 		it.chScannerTracerEnabled = chScannerTracerEnabled
 		it.chScannerChatEnabled = chScannerChatEnabled
 		it.chScannerTitleEnabled = chScannerTitleEnabled
+		it.divanMacroModuleEnabled = divanMacroModuleEnabled
+		it.divanMacroStartProfileId = divanMacroStartProfileId
+		it.divanMacroStartLoadoutSlot = divanMacroStartLoadoutSlot
+		it.divanMacroEndMode = divanMacroEndMode
+		it.divanMacroBackpackFrom = divanMacroBackpackFrom
+		it.divanMacroBackpackTo = divanMacroBackpackTo
+		it.divanMacroMaxRuntimeMinutes = divanMacroMaxRuntimeMinutes
+		it.divanMacroAlarmSoundId = divanMacroAlarmSoundId
+		it.divanMacroAlarmSoundVolume = divanMacroAlarmSoundVolume
+		it.divanMacroAlarmSoundPitch = divanMacroAlarmSoundPitch
+		it.divanTreasureDisplayEnabled = divanTreasureDisplayEnabled
+		it.divanTreasureTracerEnabled = divanTreasureTracerEnabled
 		it.waypointsModuleEnabled = waypointsModuleEnabled
 		it.waypointFormatVersion = waypointFormatVersion
 		it.waypointGroups = waypointGroups.map(XclipsenWaypointGroup::copy).toMutableList()

@@ -4,6 +4,8 @@ import de.xclipsen.ircbridge.ConfigSection
 import de.xclipsen.ircbridge.EspBoxStyle
 import de.xclipsen.ircbridge.MineshaftAutoWarpFeature
 import de.xclipsen.ircbridge.PickaxeAbilityCooldownFeature
+import de.xclipsen.ircbridge.divan.DivanEndMode
+import de.xclipsen.ircbridge.divan.DivanTools
 
 /** Settings of the Mining category modules migrated to the declarative model. */
 internal object MiningSettings {
@@ -159,6 +161,70 @@ internal object MiningSettings {
 		}
 	}
 
+	private val divanBackpackMode: ConfigCondition = { DivanEndMode.from(it.divanMacroEndMode) == DivanEndMode.BACKPACK }
+
+	private val divanTreasureMacro = moduleSettings(ConfigSection.DIVAN_TREASURE_MACRO) {
+		group("Start") {
+			macroStartSetup(
+				{ it.divanMacroStartProfileId }, { config, value -> config.divanMacroStartProfileId = value },
+				{ it.divanMacroStartLoadoutSlot }, { config, value -> config.divanMacroStartLoadoutSlot = value },
+			)
+		}
+		group("All Tools") {
+			dropdown(
+				"When All Tools Are Found",
+				DivanEndMode.entries,
+				DivanEndMode::displayName,
+				{ DivanEndMode.from(it.divanMacroEndMode) },
+				{ config, value -> config.divanMacroEndMode = value.serializedName },
+				description = "Once the four Scavenged tools are in your inventory: Keepers hands each to its Keeper and stops; " +
+					"Backpack stores them (and any duplicates) with /bp and digs on; Stop stops with an All Tools title.",
+			)
+			intSlider(
+				"Backpack From", DivanTools.MIN_BACKPACK, DivanTools.MAX_BACKPACK, 1,
+				{ it.divanMacroBackpackFrom }, { config, value -> config.divanMacroBackpackFrom = value },
+				description = "The first /bp slot the tools go into; a full backpack moves on to the next one up to Backpack To.",
+				enabledWhen = divanBackpackMode,
+			)
+			intSlider(
+				"Backpack To", DivanTools.MIN_BACKPACK, DivanTools.MAX_BACKPACK, 1,
+				{ it.divanMacroBackpackTo }, { config, value -> config.divanMacroBackpackTo = value },
+				description = "The last /bp slot tried; when every backpack of the range is full, the macro stops with the alarm.",
+				enabledWhen = divanBackpackMode,
+			)
+		}
+		group("Safety") {
+			intSlider(
+				"Max Runtime", 0, DivanTools.MAX_RUNTIME_MINUTES, MACRO_MINUTE_STEP,
+				{ it.divanMacroMaxRuntimeMinutes }, { config, value -> config.divanMacroMaxRuntimeMinutes = value },
+				{ minutes -> if (minutes == 0) "Off" else "$minutes min" },
+				description = "Stops the macro after this long; Off runs it until you stop it.",
+			)
+			sound(
+				"Alarm Sound",
+				{ it.divanMacroAlarmSoundId }, { config, value -> config.divanMacroAlarmSoundId = value },
+				{ it.divanMacroAlarmSoundVolume }, { config, value -> config.divanMacroAlarmSoundVolume = value },
+				{ it.divanMacroAlarmSoundPitch }, { config, value -> config.divanMacroAlarmSoundPitch = value },
+				description = "Plays when a failsafe stops the macro (a teleport or turn it did not make, damage, a changed hotbar, staff or your name in chat, a full inventory).",
+			)
+		}
+		group("Display") {
+			toggle(
+				"Treasure Display",
+				{ it.divanTreasureDisplayEnabled },
+				{ config, value -> config.divanTreasureDisplayEnabled = value },
+				description = "Marks the solved treasure spot with a box and a Treasure label while you hold the Metal Detector in the Mines of Divan, also without the macro.",
+			)
+			toggle(
+				"Tracer",
+				{ it.divanTreasureTracerEnabled },
+				{ config, value -> config.divanTreasureTracerEnabled = value },
+				description = "Draws a line from the crosshair to the solved treasure spot.",
+				enabledWhen = { it.divanTreasureDisplayEnabled },
+			)
+		}
+	}
+
 	private val mineshaftAutoWarp = moduleSettings(ConfigSection.MINESHAFT_AUTOWARP) {
 		group {
 			text(
@@ -212,11 +278,13 @@ internal object MiningSettings {
 		}
 	}
 
-	val modules: List<ModuleSettings> = listOf(pickaxeCooldown, commissions, miningSpread, corpseEsp, chScanner, mineshaftAutoWarp)
+	val modules: List<ModuleSettings> = listOf(pickaxeCooldown, commissions, miningSpread, corpseEsp, chScanner, divanTreasureMacro, mineshaftAutoWarp)
 
 	/** Like the classic ClickGUI's `text.trim().toLong()`: no separators. */
 	private fun parseTrimmedLong(raw: String): Long? = raw.trim().toLongOrNull()
 
+	/** Minute steps of the Max Runtime slider; finer steps would be lost to the slider's pixel resolution. */
+	private const val MACRO_MINUTE_STEP = 5
 	private const val MIN_WARP_DELAY_MS = 500L
 	private const val MAX_WARP_DELAY_MS = 30_000L
 	private const val MIN_WARP_WINDOW_MS = 5_000L

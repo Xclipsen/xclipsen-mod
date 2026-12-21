@@ -182,6 +182,13 @@ object ChScannerFeature {
 
 	fun onWorldChange() = reset()
 
+	/**
+	 * The Mines of Divan marker (Shizo's quartz column bottom + (0,5,0)) once the scan found it in this lobby, else null;
+	 * read by the Divan Treasure Macro. Null again while the module is off or off the Crystal Hollows.
+	 */
+	val divanMarkerPos: BlockPos?
+		get() = divanMarker
+
 	/** The found places for `/xclipsen chscanner list`, eggs folded into the Golden Dragon line. */
 	fun listLines(): List<String> {
 		if (!active) return listOf("CH Scanner: not scanning (enable it and go to the Crystal Hollows).")
