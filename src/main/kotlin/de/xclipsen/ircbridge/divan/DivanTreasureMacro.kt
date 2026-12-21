@@ -31,6 +31,7 @@ import net.minecraft.world.entity.LivingEntity
 import net.minecraft.world.entity.decoration.ArmorStand
 import net.minecraft.world.entity.player.Inventory
 import net.minecraft.world.inventory.ContainerInput
+import net.minecraft.world.item.ItemStack
 import net.minecraft.world.level.block.ChestBlock
 import net.minecraft.world.phys.BlockHitResult
 import net.minecraft.world.phys.EntityHitResult
@@ -93,6 +94,8 @@ internal object DivanTreasureMacro {
 	// SAMPLE / MOVE.
 	private var samplesAtSample = 0
 	private var moveSpot = -1
+	/** Spots whose stand cell a trip could not reach in this run (left out of the separation picks). */
+	private val badStands = HashSet<Int>()
 
 	// GO_TREASURE / CHEST.
 	private var treasureIndex = -1
@@ -109,13 +112,17 @@ internal object DivanTreasureMacro {
 	private var keeperClicks = 0
 	private var keeperCountBefore = 0
 	private var keeperTravelling = false
+	private var keeperTrips = 0
+	private var keeperStartTick = 0L
 
 	// STASH.
 	private var backpack = -1
 	private var commandTick = -1L
 	private var nextClickTick = 0L
 	private var movedSlot = -1
-	private var movedStack: net.minecraft.world.item.ItemStack? = null
+	/** A copy of the stack the last shift-click moved (the click's prediction changes the original). */
+	private var movedCopy: ItemStack = ItemStack.EMPTY
+	private var stashClicks = 0
 
 	// Start blocker cache (the open launcher asks every tick).
 	private var cacheCountdown = 0
@@ -171,6 +178,7 @@ internal object DivanTreasureMacro {
 		finds = 0
 		backpack = -1
 		missed.clear()
+		badStands.clear()
 		logger.info("Divan Treasure Macro started (detector slot {}, AOTV slot {}, end mode {})", detectorSlot + 1, aotvSlot + 1, config.divanMacroEndMode)
 		announce("started (${DivanEndMode.from(config.divanMacroEndMode).displayName} when all tools are found).")
 		// Already holding all four: the end mode right away.
@@ -289,9 +297,17 @@ internal object DivanTreasureMacro {
 			travel.stop()
 			return enter(State.SAMPLE)
 		}
+		// Arrived before the treasure spots were found: wait here for the chunks, at most BASE_WAIT_TICKS.
+		if (!travel.isActive) {
+			if (stateTicks > BASE_WAIT_TICKS) stop("the treasure spots of the Mines of Divan were not found", BotStopCause.FAILSAFE)
+			return
+		}
 		when (travel.tick(client, aotvSlot, range)) {
 			DivanTravel.Status.RUNNING -> Unit
-			DivanTravel.Status.ARRIVED -> if (DivanTreasureFeature.base != null) enter(State.SAMPLE) else goIn(player)
+			DivanTravel.Status.ARRIVED -> {
+				travelFails = 0
+				if (DivanTreasureFeature.base != null) enter(State.SAMPLE) else enter(State.GO_IN)
+			}
 			DivanTravel.Status.FAILED -> travelFailed(player) { goIn(it) }
 		}
 	}
@@ -317,7 +333,7 @@ internal object DivanTreasureMacro {
 	private fun moveToSeparate(player: LocalPlayer, candidates: IntArray) {
 		val spots = DivanTreasureFeature.spotsOrNull() ?: return
 		val here = DivanTreasureFeature.nearestSpot(player.x, player.y, player.z)
-		val options = LongArray(spots.size) { DivanTreasure.standCell(spots[it]) }
+		val options = LongArray(spots.size) { if (it in badStands) Long.MIN_VALUE else DivanTreasure.standCell(spots[it]) }
 		// Standing where the feet are already gives nothing new.
 		if (here >= 0 && DivanTreasure.readingAt(spots[here], player.x, player.y, player.z) < 2.0) options[here] = Long.MIN_VALUE
 		val usable = options.filter { it != Long.MIN_VALUE }.toLongArray()
@@ -337,8 +353,14 @@ internal object DivanTreasureMacro {
 	private fun tickMove(client: Minecraft, player: LocalPlayer) {
 		when (travel.tick(client, aotvSlot, range)) {
 			DivanTravel.Status.RUNNING -> Unit
-			DivanTravel.Status.ARRIVED -> enter(State.SAMPLE)
-			DivanTravel.Status.FAILED -> travelFailed(player) { enter(State.SAMPLE) }
+			DivanTravel.Status.ARRIVED -> {
+				travelFails = 0
+				enter(State.SAMPLE)
+			}
+			DivanTravel.Status.FAILED -> travelFailed(player) {
+				badStands += moveSpot
+				enter(State.SAMPLE)
+			}
 		}
 	}
 
@@ -356,13 +378,14 @@ internal object DivanTreasureMacro {
 		when (travel.tick(client, aotvSlot, range)) {
 			DivanTravel.Status.RUNNING -> Unit
 			DivanTravel.Status.ARRIVED -> {
+				travelFails = 0
 				chestPos = null
 				chestClicks = 0
 				clickedAtTick = -1L
 				enter(State.CHEST)
 			}
 			DivanTravel.Status.FAILED -> travelFailed(player) {
-				DivanTreasureFeature.ignore(treasureIndex)
+				DivanTreasureFeature.skip(treasureIndex, SKIP_SPOT_TICKS)
 				enter(State.SAMPLE)
 			}
 		}
@@ -371,7 +394,7 @@ internal object DivanTreasureMacro {
 	/** Find the chest within [CHEST_RADIUS] blocks, turn onto it and right-click it with the Metal Detector. */
 	private fun tickChest(client: Minecraft, player: LocalPlayer) {
 		if (!AutomationInput.selectHotbar(player, detectorSlot)) return
-		if (DivanTreasureFeature.foundSerial != foundAtClick && clickedAtTick >= 0) return onFound()
+		if (chestClicks > 0 && DivanTreasureFeature.foundSerial != foundAtClick) return onFound()
 		if (clickedAtTick >= 0) {
 			if (HotbarSwapGuard.currentTick() - clickedAtTick < CHEST_ANSWER_TICKS) return
 			// No find line after the click: once more, then give the spot up.
@@ -424,7 +447,7 @@ internal object DivanTreasureMacro {
 	private fun giveUpSpot(reason: String) {
 		logger.info("Divan treasure spot {} skipped: {}", treasureIndex, reason)
 		HumanRotation.clear()
-		DivanTreasureFeature.ignore(treasureIndex)
+		DivanTreasureFeature.skip(treasureIndex, SKIP_SPOT_TICKS)
 		enter(State.SAMPLE)
 	}
 
@@ -470,6 +493,8 @@ internal object DivanTreasureMacro {
 		keeperEntityId = -1
 		keeperClicks = 0
 		keeperTravelling = false
+		keeperTrips = 0
+		keeperStartTick = runTicks
 		keeperCountBefore = toolCounts(player)[tool.ordinal]
 		enter(State.KEEPER)
 	}
@@ -479,10 +504,7 @@ internal object DivanTreasureMacro {
 		if (keeperTravelling) {
 			when (travel.tick(client, aotvSlot, range)) {
 				DivanTravel.Status.RUNNING -> return
-				DivanTravel.Status.ARRIVED -> {
-					keeperTravelling = false
-					enter(State.KEEPER)
-				}
+				DivanTravel.Status.ARRIVED -> keeperTravelling = false
 				DivanTravel.Status.FAILED -> {
 					if (travel.surprise) return stop(travel.failure, BotStopCause.FAILSAFE)
 					return keeperMissed(player, tool, "no way to the Keeper (${travel.failure})")
@@ -499,7 +521,7 @@ internal object DivanTreasureMacro {
 			clickedAtTick = -1L
 			if (keeperClicks >= MAX_KEEPER_CLICKS) return keeperMissed(player, tool, "the Keeper took nothing")
 		}
-		if (stateTicks > KEEPER_TIMEOUT_TICKS) return keeperMissed(player, tool, "timed out")
+		if (runTicks - keeperStartTick > KEEPER_TIMEOUT_TICKS) return keeperMissed(player, tool, "timed out")
 		val keeper = findKeeper(player, tool) ?: run {
 			if (stateTicks > KEEPER_SEARCH_TICKS) keeperMissed(player, tool, "not in sight")
 			return
@@ -510,8 +532,9 @@ internal object DivanTreasureMacro {
 		val dz = center.z - player.z
 		val dy = center.y - eyeY
 		if (sqrt(dx * dx + dy * dy + dz * dz) > KEEPER_REACH) {
+			if (++keeperTrips > MAX_KEEPER_TRIPS) return keeperMissed(player, tool, "out of reach")
 			val cell = keeperStand(player, keeper) ?: return keeperMissed(player, tool, "no place to stand next to the Keeper")
-			travel.start(cell, ARRIVE_RADIUS)
+			travel.start(cell, KEEPER_ARRIVE_RADIUS)
 			keeperTravelling = true
 			return
 		}
@@ -575,7 +598,7 @@ internal object DivanTreasureMacro {
 		return body ?: found
 	}
 
-	/** A standing cell 1.5 to 2.5 blocks from [keeper], the one nearest the player. */
+	/** A standing cell 1.2 to 2 blocks from [keeper] (in reach from anywhere within the arrival radius), the one nearest the player. */
 	private fun keeperStand(player: LocalPlayer, keeper: Entity): Long? {
 		val level = Minecraft.getInstance().level ?: return null
 		val cells = EtherwarpRays.levelCells(level)
@@ -591,7 +614,7 @@ internal object DivanTreasureMacro {
 			val ox = x + 0.5 - kx
 			val oz = z + 0.5 - kz
 			val toKeeper = ox * ox + oz * oz
-			if (toKeeper < 1.5 * 1.5 || toKeeper > 2.5 * 2.5 || !WalkCells.standable(cells, x, y, z)) continue
+			if (toKeeper < 1.2 * 1.2 || toKeeper > 2.0 * 2.0 || !WalkCells.standable(cells, x, y, z)) continue
 			val distance = player.distanceToSqr(x + 0.5, y.toDouble(), z + 0.5)
 			if (distance < bestDistance) {
 				bestDistance = distance
@@ -618,6 +641,7 @@ internal object DivanTreasureMacro {
 		if (screen is AbstractContainerScreen<*> && isBackpackTitle(screen.title.string)) {
 			nextClickTick = HotbarSwapGuard.currentTick() + humanPause()
 			movedSlot = -1
+			stashClicks = 0
 			return enter(State.STASH_MOVE)
 		}
 		if (stateTicks > BACKPACK_OPEN_TICKS) stashDone(player, DivanTools.StashResult.UNAVAILABLE)
@@ -628,17 +652,18 @@ internal object DivanTreasureMacro {
 		val screen = client.gui.screen() as? AbstractContainerScreen<*> ?: return stashDone(player, DivanTools.StashResult.UNAVAILABLE)
 		if (HotbarSwapGuard.currentTick() < nextClickTick) return
 		val menu = screen.menu
-		// The last click left its tool where it was: the backpack has no room.
+		// The last click left its tool where it was (also after the server resent the slot): the backpack has no room.
 		if (movedSlot >= 0) {
 			val stack = menu.slots.getOrNull(movedSlot)?.item
-			if (stack != null && stack === movedStack && !stack.isEmpty) return closeBackpack(player, DivanTools.StashResult.FULL)
+			if (stack != null && !stack.isEmpty && ItemStack.matches(stack, movedCopy)) return closeBackpack(player, DivanTools.StashResult.FULL)
 			movedSlot = -1
 		}
 		val slot = menu.slots.firstOrNull { it.container is Inventory && !it.item.isEmpty && ScavengedTool.ofItemId(SkyBlockItemIds.of(it.item)) != null }
 			?: return closeBackpack(player, DivanTools.StashResult.STORED)
+		if (++stashClicks > MAX_STASH_CLICKS) return closeBackpack(player, DivanTools.StashResult.FULL)
 		val gameMode = client.gameMode ?: return
 		movedSlot = slot.index
-		movedStack = slot.item
+		movedCopy = slot.item.copy()
 		gameMode.handleContainerInput(menu.containerId, slot.index, 0, ContainerInput.QUICK_MOVE, player)
 		nextClickTick = HotbarSwapGuard.currentTick() + humanPause()
 	}
@@ -793,6 +818,14 @@ internal object DivanTreasureMacro {
 
 	private const val HOTBAR_CACHE_TICKS = 10
 	private const val ARRIVE_RADIUS = 0.8
+	private const val KEEPER_ARRIVE_RADIUS = 0.5
+	private const val MAX_KEEPER_TRIPS = 2
+	/** Longest wait in the Mines for the treasure spots (B) once the way in ended. */
+	private const val BASE_WAIT_TICKS = 200
+	/** A spot the macro could not reach, or whose chest never showed up, is left out of the solve this long. */
+	private const val SKIP_SPOT_TICKS = 1_200L
+	/** Shift-clicks per backpack visit at most (36 inventory slots); more means the clicks change nothing. */
+	private const val MAX_STASH_CLICKS = 40
 	private const val MIN_SAMPLE_TICKS = 10
 	private const val SAMPLE_TIMEOUT_TICKS = 120
 	private const val CHEST_RADIUS = 2

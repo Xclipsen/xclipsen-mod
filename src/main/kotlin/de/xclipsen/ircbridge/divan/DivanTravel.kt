@@ -146,7 +146,6 @@ internal class DivanTravel(private val log: (String) -> Unit) {
 				return Status.RUNNING
 			}
 			noStandTicks = 0
-			if (++replans > MAX_PLANS) return fail("too many plans without arriving")
 			WalkSearch(cells, start, goal, maxNodes = SEARCH_NODES, bannedEdges = banned, physics = WalkPhysics.read(player)).also { search = it }
 		}
 		if (planner.run(SEARCH_SLICE) == WalkSearch.Status.RUNNING) return Status.RUNNING
@@ -171,7 +170,7 @@ internal class DivanTravel(private val log: (String) -> Unit) {
 			player.x, player.y, player.z, motion.x, motion.z, player.onGround(), friction, player.maxUpStep().toDouble(), player.lastSentInput.shift(),
 		)
 		// The end of a leg towards an unloaded goal: plan the next one from here.
-		if (steer.arrived) return replan("leg done")
+		if (steer.arrived) return replan("leg done", setback = false)
 		if (steer.offPath > OFF_PATH && player.onGround()) return replan("off the path by ${AutomationDebug.d2(steer.offPath)}")
 		if (steer.progress > bestProgress + PROGRESS_STEP) {
 			bestProgress = steer.progress
@@ -216,7 +215,7 @@ internal class DivanTravel(private val log: (String) -> Unit) {
 				step.finish()
 				log("LANDED after ${result.ticks}t at ${AutomationDebug.xyz(player.x, player.y, player.z)}")
 				if (arrived(player)) return arrive("warped there")
-				replan("landed")
+				replan("landed", setback = false)
 			}
 			is EtherwarpStep.Result.Failed -> {
 				step.finish()
@@ -277,7 +276,9 @@ internal class DivanTravel(private val log: (String) -> Unit) {
 		setPhase(Phase.WARP)
 	}
 
-	private fun replan(reason: String): Status {
+	/** A new plan from where the feet are; a [setback] (off the path, a stall, a failed warp) counts towards [MAX_PLANS]. */
+	private fun replan(reason: String, setback: Boolean = true): Status {
+		if (setback && ++replans > MAX_PLANS) return fail("too many new plans without arriving ($reason)")
 		log("REPLAN ($reason)")
 		follower = null
 		search = null
@@ -396,7 +397,7 @@ internal class DivanTravel(private val log: (String) -> Unit) {
 		private val UNKNOWN_CELLS = WarpCells { _, _, _ -> de.xclipsen.ircbridge.automation.WarpBlocks.UNKNOWN_INFO }
 		private const val SEARCH_NODES = 40_000
 		private const val SEARCH_SLICE = 3_000
-		private const val MAX_PLANS = 30
+		private const val MAX_PLANS = 20
 		private const val MAX_NO_STAND_TICKS = 60
 		private const val STALL_TICKS = 25
 		private const val MAX_STALLS = 4

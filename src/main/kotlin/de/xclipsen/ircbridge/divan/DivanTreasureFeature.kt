@@ -42,6 +42,9 @@ internal object DivanTreasureFeature {
 	private const val LABEL_MAX_DISTANCE = 96.0
 	private const val LABEL_MAX_SCALE = 8.0
 	private const val OFF_ISLAND_RESET_TICKS = 100
+	/** [DivanTreasure.findBase] reads up to 20 blocks around the marker, and its barrier walk up to 32 further in +x and +z. */
+	private const val SEARCH_MARGIN = 20
+	private const val WALK_MARGIN = 32
 	private val AIR = Blocks.AIR.defaultBlockState()
 
 	private var level: ClientLevel? = null
@@ -56,6 +59,9 @@ internal object DivanTreasureFeature {
 	private var spots: LongArray? = null
 	private var candidates: DivanTreasure.Candidates? = null
 	private val ignored = BooleanArray(DivanTreasure.SPOT_COUNT)
+	/** Tick until which a spot is skipped ([skip]), independent of the distance. */
+	private val skippedUntil = LongArray(DivanTreasure.SPOT_COUNT)
+	private var rejectedBase: BlockPos? = null
 	private var goldSpots = -1
 
 	private var heldStack: ItemStack? = null
@@ -105,12 +111,12 @@ internal object DivanTreasureFeature {
 
 	fun spotsOrNull(): LongArray? = spots
 
-	fun isIgnored(index: Int): Boolean = ignored.getOrElse(index) { false }
+	fun isIgnored(index: Int): Boolean = ignored.getOrElse(index) { false } || skippedUntil.getOrElse(index) { 0L } > tick
 
-	/** Skips spot [index] (its chest never showed up) until the player is far from it, and solves afresh. */
-	fun ignore(index: Int) {
-		if (index !in ignored.indices) return
-		ignored[index] = true
+	/** Leaves spot [index] out of the solve for [ticks] (unreachable, or its chest never showed up), and solves afresh. */
+	fun skip(index: Int, ticks: Long) {
+		if (index !in skippedUntil.indices) return
+		skippedUntil[index] = tick + ticks
 		candidates?.reset()
 	}
 
@@ -214,6 +220,8 @@ internal object DivanTreasureFeature {
 		spots = null
 		candidates = null
 		ignored.fill(false)
+		skippedUntil.fill(0L)
+		rejectedBase = null
 		goldSpots = -1
 		heldStack = null
 		holdingDetector = false
@@ -227,18 +235,35 @@ internal object DivanTreasureFeature {
 		offIslandTicks = 0
 	}
 
+	/**
+	 * B once every chunk its search reads (and every spot's chunk) is loaded, so a barrier walk never stops at an unloaded
+	 * chunk; a B whose spots are mostly not gold with room above is taken for a wrong one and tried again later.
+	 */
 	private fun resolveBase(level: ClientLevel, marker: BlockPos) {
 		nextBaseTry = tick + BASE_RETRY_TICKS
-		val guess = DivanTreasure.baseGuess(marker)
-		if (LoadedChunks.get(level, guess.x shr 4, guess.z shr 4) == null) return
+		if (!loaded(level, marker.x - SEARCH_MARGIN, marker.z - SEARCH_MARGIN, marker.x + SEARCH_MARGIN + WALK_MARGIN, marker.z + SEARCH_MARGIN + WALK_MARGIN)) return
 		val reader = reader(level)
 		val found = DivanTreasure.findBase(reader, marker) ?: return
 		val all = DivanTreasure.spots(found)
+		if (!all.all { LoadedChunks.get(level, BlockPos.getX(it) shr 4, BlockPos.getZ(it) shr 4) != null }) return
+		val gold = DivanTreasure.countGoldSpots(reader, all)
+		goldSpots = gold
+		if (gold * 2 < all.size) {
+			if (rejectedBase != found) logger.info("Mines of Divan treasure base {} rejected: only {} of {} spots are gold with room above", found.toShortString(), gold, all.size)
+			rejectedBase = found
+			return
+		}
 		base = found
 		spots = all
 		candidates = DivanTreasure.Candidates(all)
-		goldSpots = DivanTreasure.countGoldSpots(reader, all)
-		logger.info("Mines of Divan treasure base at {} ({} of {} spots are gold with room above)", found.toShortString(), goldSpots, all.size)
+		logger.info("Mines of Divan treasure base at {} ({} of {} spots are gold with room above)", found.toShortString(), gold, all.size)
+	}
+
+	private fun loaded(level: ClientLevel, minX: Int, minZ: Int, maxX: Int, maxZ: Int): Boolean {
+		for (chunkX in (minX shr 4)..(maxX shr 4)) for (chunkZ in (minZ shr 4)..(maxZ shr 4)) {
+			if (LoadedChunks.get(level, chunkX, chunkZ) == null) return false
+		}
+		return true
 	}
 
 	private fun releaseIgnored(x: Double, y: Double, z: Double) {
@@ -284,6 +309,6 @@ internal object DivanTreasureFeature {
 		return "enabled=${config.divanMacroModuleEnabled}, island=${PickobulusHelperFeature.resolveMiningIsland()}, marker=${marker?.toShortString() ?: "-"}, " +
 			"base=${base?.toShortString() ?: "-"}, goldSpots=$goldSpots, detector=$holdingDetector, inMines=$inMines, " +
 			"reading=${if (lastReading.isNaN()) "-" else lastReading}, samples=${solver?.samples ?: 0}, candidates=${solver?.count ?: 0}, " +
-			"solved=${solvedIndex.takeIf { it >= 0 }?.let { "#$it ${DivanTravel.short(spots!![it])}" } ?: "-"}, ignored=${ignored.count { it }}, found=$foundSerial"
+			"solved=${solvedIndex.takeIf { it >= 0 }?.let { "#$it ${DivanTravel.short(spots!![it])}" } ?: "-"}, ignored=${ignored.count { it }}, skipped=${skippedUntil.count { it > tick }}, rejectedBase=${rejectedBase?.toShortString() ?: "-"}, found=$foundSerial"
 	}
 }
