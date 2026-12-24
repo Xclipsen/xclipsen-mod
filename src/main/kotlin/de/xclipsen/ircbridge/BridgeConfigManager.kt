@@ -520,6 +520,7 @@ class BridgeConfigManager(
 		value.pickaxeAbilityCooldownAlertSoundVolume = value.pickaxeAbilityCooldownAlertSoundVolume.coerceIn(0.0f, 2.0f)
 		value.pickaxeAbilityCooldownAlertSoundPitch = value.pickaxeAbilityCooldownAlertSoundPitch.coerceIn(0.1f, 2.0f)
 		value.pickobulusHelperModuleEnabled = normalizedBoolean(value.pickobulusHelperModuleEnabled)
+		value.pickaxeAbilityBlockInMineshaftEnabled = normalizedBoolean(value.pickaxeAbilityBlockInMineshaftEnabled)
 		value.miningSpreadModuleEnabled = normalizedBoolean(value.miningSpreadModuleEnabled)
 		value.miningSpreadRecordEnabled = normalizedBoolean(value.miningSpreadRecordEnabled)
 		value.miningSpreadShowLastEnabled = normalizedBoolean(value.miningSpreadShowLastEnabled)

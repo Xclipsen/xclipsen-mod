@@ -64,6 +64,17 @@ object FrozenCorpseDetector {
 
 	fun loadedCounts(): Map<FrozenCorpseType, Int> = FrozenCorpseType.countByType(loadedCorpses.map(LoadedCorpse::type))
 
+	/**
+	 * Whether a click on [entity] is a click on a corpse: on its armor stand or on another stand overlapping it, such as a
+	 * label. Reads the world, so it works without the scan, but only for single clicks, never per frame.
+	 */
+	fun isCorpseClick(entity: Entity): Boolean {
+		if (entity !is ArmorStand) return false
+		return entity.level().getEntitiesOfClass(ArmorStand::class.java, entity.boundingBox) { stand ->
+			looksLikeCorpseStand(stand) && resolveCorpseType(stand) != null
+		}.isNotEmpty()
+	}
+
 	private fun scan(level: ClientLevel) {
 		val previous = loadedCorpses
 		val loaded = ArrayList<LoadedCorpse>(previous.size)

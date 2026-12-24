@@ -34,7 +34,7 @@ Create a new module only when its purpose is clearly distinct. Before writing a 
 | A bot's way somewhere on foot and by etherwarp (search over the loaded world, hops, mana waits) | `divan/DivanTravel` on `WalkSearch`, `WalkFollower`, `EtherwarpHops` and `EtherwarpStep` (a landing of 3 blocks or less counts; a click the crosshair guard dropped is retried, not a refusal; `Result.Failed.noMana`) |
 | A vanilla key mapping (Options, Controls) | `KeyMappingHelper.registerKeyMapping` with `XclipsenKeys.CATEGORY`; never register the category again (vanilla throws) |
 
-Examples in the code: Pickobulus Helper is a toggle inside Pickaxe Cooldown. Duplico ESP and Hideyho ESP share one
+Examples in the code: Pickobulus Helper and Block Abilities in Mineshaft are toggles inside Pickaxe Cooldown. Duplico ESP and Hideyho ESP share one
 `safariEspMode` field (`settings/SafariSettings.kt`).
 
 ### b) Which category?

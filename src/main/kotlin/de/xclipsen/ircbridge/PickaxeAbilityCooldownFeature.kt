@@ -107,8 +107,8 @@ object PickaxeAbilityCooldownFeature {
 	}
 
 	fun statusLine(): String {
-		val status = currentStatus() ?: return "No mining ability detected"
-		return "${status.name}: ${status.stateText}"
+		val ability = currentStatus()?.let { "${it.name}: ${it.stateText}" } ?: "No mining ability detected"
+		return "$ability, ${MineshaftAbilityBlock.statusLine()}"
 	}
 
 	fun exampleStatus(): AbilityStatus = AbilityStatus("Pickobulus", "12s", ready = false)
