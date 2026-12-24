@@ -15,6 +15,12 @@ internal object MiningSettings {
 		group("General") {
 			toggle("Show When Ready", { it.pickaxeAbilityCooldownShowReady }, { config, value -> config.pickaxeAbilityCooldownShowReady = value })
 			toggle("Pickobulus Helper", { it.pickobulusHelperModuleEnabled }, { config, value -> config.pickobulusHelperModuleEnabled = value })
+			toggle(
+				"Block Abilities in Mineshaft",
+				{ it.pickaxeAbilityBlockInMineshaftEnabled },
+				{ config, value -> config.pickaxeAbilityBlockInMineshaftEnabled = value },
+				description = "Right clicks with a drill or pickaxe only work on corpses.",
+			)
 		}
 		group("Alert") {
 			toggle("Enable Alert", { it.pickaxeAbilityCooldownAlertEnabled }, { config, value -> config.pickaxeAbilityCooldownAlertEnabled = value })
