@@ -50,6 +50,7 @@ def measure(rows, kinds):
     clicks, turn, blocks, key_changes, walk_ticks = [], 0.0, 0.0, 0, 0
     yaw_steps, yaw_jerks, pitches = [], [], []
     still, last_click = 0, rows[0]["click"] if rows else -1
+    sneaks = [0, 0]
     heading = previous = None
     for row in rows:
         if previous is not None and row["t"] == previous["t"] + 1:
@@ -60,6 +61,9 @@ def measure(rows, kinds):
             yaw_steps.append(abs(step))
             if row["phase"] == "WALKING" and previous["phase"] == "WALKING" and moved < 3.0:
                 walk_ticks += 1
+                if "C" in row["keys"]:
+                    sneaks[0] += 1
+                    sneaks[1] += "C" not in previous["keys"]
                 pitches.append(row["pitch"])
                 yaw_jerks.append(abs(step - wrap(previous.get("step", 0.0))))
                 if row["keys"] != previous["keys"]:
@@ -78,7 +82,7 @@ def measure(rows, kinds):
             last_click = row["click"]
         previous = row
     return dict(clicks=clicks, turn=turn, blocks=blocks, key_changes=key_changes, walk_ticks=walk_ticks, yaw_steps=yaw_steps,
-                yaw_jerks=yaw_jerks, pitches=pitches, max_fall=max((row["fall"] for row in rows), default=0.0))
+                yaw_jerks=yaw_jerks, pitches=pitches, sneaks=sneaks, max_fall=max((row["fall"] for row in rows), default=0.0))
 
 
 def spread(values):
@@ -99,7 +103,7 @@ def report(path):
 
     stills, gaps, ether_gaps, summary = {"WARP": [], "AOTV": []}, [], [], {}
     turn = blocks = changes = walk_ticks = 0.0
-    steps, jerks, pitches = [], [], []
+    steps, jerks, pitches, sneaks = [], [], [], [0, 0]
     for number, trip in sorted(trips.items()):
         measured = measure(ticks.get(number, []), kind_at)
         clicks = measured["clicks"]
@@ -110,6 +114,7 @@ def report(path):
         ether_gaps += [gap for gap, a, b in own if a == b == "WARP"]
         turn, blocks = turn + measured["turn"], blocks + measured["blocks"]
         changes, walk_ticks = changes + measured["key_changes"], walk_ticks + measured["walk_ticks"]
+        sneaks = [a + b for a, b in zip(sneaks, measured["sneaks"])]
         steps += measured["yaw_steps"]
         jerks += measured["yaw_jerks"]
         pitches += measured["pitches"]
@@ -128,7 +133,7 @@ def report(path):
     print(f"warp events: {dict(sorted(outcomes.items()))}")
     if blocks:
         print(f"walk: heading turned {turn / blocks:.1f} deg per block, {changes * 100 / max(1, walk_ticks):.0f} key changes per 100 ticks, "
-              f"camera pitch median {statistics.median(pitches):.0f}")
+              f"camera pitch median {statistics.median(pitches):.0f}, sneaking {sneaks[0]} of {walk_ticks:.0f} ticks in {sneaks[1]} stretches")
     if steps:
         print(f"camera: yaw per tick max {max(steps):.0f}, walk yaw step change mean {statistics.mean(jerks) if jerks else 0:.2f} deg")
     return summary

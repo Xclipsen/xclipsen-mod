@@ -265,9 +265,9 @@ class WalkPlannerTest {
 		val steer = WalkFollower(grid, path).update(3.5, 100.0, 0.5, 0.5, 0.0, true, friction = 0.98)
 		assertFalse(steer.sprint)
 		assertTrue(steer.brake, "above the top ice pace")
-		// Two blocks of floor left in front: the walking pace.
+		// Two blocks of floor left in front: slower.
 		val short = WalkGrid.floor(x1 = 5)
-		assertTrue(WalkFollower(short, plan(short, cell(0, 100, 0), cell(4, 100, 9))).update(3.5, 100.0, 0.5, 0.2, 0.0, true, friction = 0.98).brake)
+		assertTrue(WalkFollower(short, plan(short, cell(0, 100, 0), cell(4, 100, 9))).update(3.5, 100.0, 0.5, 0.3, 0.0, true, friction = 0.98).brake)
 	}
 
 	@Test

@@ -83,7 +83,7 @@ class WalkLedgeTest {
 				val grid = ledge(random)
 				val stands = ArrayList<IntArray>()
 				for (x in -10..10) for (z in -10..10) if (WalkCells.standable(grid, x, 100, z)) stands += intArrayOf(x, z)
-				repeat(12) trial@{
+				repeat(20) trial@{
 					val (cx, cz) = stands[random.nextInt(stands.size)]
 					val (gx, gz) = stands[random.nextInt(stands.size)]
 					val direction = random.nextInt(4)
