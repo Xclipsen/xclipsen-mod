@@ -31,7 +31,7 @@ EVENTS = {
     100: ['START Commission Macro at (0.50,64.00,0.50) island=X area=\'Y\'', 'REPLAY v1 module=Commission Macro mod=1.2.3 speed=2466',
           'TARGET 0, 65, 3 glacite ticks=20 score=1.00 vis=1.00 restart=NONE aim=(0.50,65.62,3.00) eye=(0.50,65.62,0.50)'],
     102: ['DIG started on 0, 65, 3 2t after the target'],
-    130: ['BLK 0,65,3 bedrock', 'BROKEN 0, 65, 3 glacite by the dig in 28t (expected 26) next=3, 65, 0', 'HESITATE 3t before a 90.00deg turn to 3, 65, 0',
+    130: ['BLK 0,65,3 air', 'BROKEN 0, 65, 3 glacite by the dig in 28t (expected 26) next=3, 65, 0', 'HESITATE 3t before a 90.00deg turn to 3, 65, 0',
           'TARGET 3, 65, 0 glacite ticks=20 score=1.00 vis=1.00 restart=NONE aim=(3.00,65.62,0.50) eye=(0.50,65.62,0.50)'],
     140: ['DIG started on 3, 65, 0 10t after the target'],
     160: ['BROKEN 3, 65, 0 glacite by the dig in 20t (expected 20) next=none', 'STATE MINING -> WAITING (no visible target (0 in reach))'],
@@ -120,6 +120,67 @@ class Camera(unittest.TestCase):
         yaw, pitch = replay.rotation_to(1, 0, 0)
         self.assertAlmostEqual(yaw, -90.0)
         self.assertAlmostEqual(pitch, 0.0)
+
+
+class Mined(unittest.TestCase):
+    """What a dug block leaves behind, in a room of 6 x 5 x 3 cells around the player: ore at z = 3, stone everywhere else."""
+
+    def terrain(self, ore):
+        terrain = replay.Terrain('/nonexistent')
+        stone, block = terrain.state('stone'), terrain.state(*ore)
+        section = replay.array('H', [stone]) * 4096
+        for y in range(5):
+            for x in range(6):
+                for z in range(3):
+                    section[y << 8 | z << 4 | x] = terrain.AIR
+                section[y << 8 | 3 << 4 | x] = block
+        terrain.decoded[(0, 4, 0)] = section
+        return terrain
+
+    def changes(self, terrain, family, *lines):
+        """The changes at the first block, dug at tick 30 of the run."""
+        events = {tick: [text.replace(' glacite', f' {family}') for text in texts if not text.startswith('BLK')] for tick, texts in EVENTS.items()}
+        for tick, block in lines:
+            events[tick] = [f'BLK 0,65,3 {block}', *events.get(tick, [])]
+        self.run = story(events).run
+        self.found = replay.block_changes(self.run, terrain)
+        name = lambda state: 'air' if state == terrain.AIR else terrain.states[state][0]
+        return [(tick - 100, name(before), name(after)) for tick, x, y, z, before, after in self.found if (x, y, z) == (0, 65, 3)]
+
+    def test_glacite_and_gemstones_leave_a_hole(self):
+        for family, ore in (('glacite', ('packed_ice',)), ('gemstone:red', ('red_stained_glass',)), ('gemstone:blue', ('blue_stained_glass_pane', {'north': 'true'}))):
+            for lines in ([(130, 'air')], [(130, 'bedrock')], []):
+                with self.subTest(ore=ore, lines=lines):
+                    self.assertEqual(self.changes(self.terrain(ore), family, *lines), [(30, ore[0], 'air')])
+
+    def test_other_ores_turn_to_bedrock(self):
+        for family, ore in (('tungsten', ('clay',)), ('umber', ('terracotta',)), ('mithril', ('prismarine',)), ('titanium', ('polished_diorite',))):
+            for lines in ([(130, 'bedrock')], []):
+                with self.subTest(ore=ore, lines=lines):
+                    self.assertEqual(self.changes(self.terrain(ore), family, *lines), [(30, ore[0], 'bedrock')])
+
+    def test_a_block_that_grows_back(self):
+        self.assertEqual(self.changes(self.terrain(('packed_ice',)), 'glacite', (130, 'air'), (170, 'packed_ice')),
+                         [(30, 'packed_ice', 'air'), (70, 'air', 'packed_ice')])
+
+    def test_mithril_that_turns_to_titanium_stays(self):
+        self.assertEqual(self.changes(self.terrain(('prismarine',)), 'mithril', (130, 'polished_diorite')), [(30, 'prismarine', 'polished_diorite')])
+
+    def test_a_hole_in_the_cached_terrain_was_ore_at_the_start(self):
+        for cached in ('bedrock', 'air'):
+            with self.subTest(cached=cached):
+                terrain = self.terrain(('packed_ice',))
+                terrain.decoded[(0, 4, 0)][1 << 8 | 3 << 4] = terrain.state(cached)
+                self.assertEqual(self.changes(terrain, 'glacite', (130, 'air')), [(0, cached, 'packed_ice'), (30, 'packed_ice', 'air')])
+
+    def test_the_blocks_behind_the_hole_are_in_the_page(self):
+        terrain = self.terrain(('packed_ice',))
+        self.changes(terrain, 'glacite', (130, 'air'))
+        cells = replay.visible_blocks(self.run, terrain, self.found, 8)
+        for behind in ((0, 65, 4), (0, 64, 3), (0, 66, 3), (1, 65, 3)):
+            self.assertNotIn(cells.get(behind, terrain.HIDDEN), (terrain.HIDDEN, terrain.AIR), behind)
+        # Rock behind ore that still stands stays out.
+        self.assertNotIn((4, 67, 4), cells)
 
 
 class Blocks(unittest.TestCase):

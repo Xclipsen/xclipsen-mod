@@ -554,7 +554,7 @@ def throws_of(run):
 
 
 def logged_throws(run):
-    """Blocks that turned to bedrock around each throw, without the ones the bot dug itself."""
+    """Blocks that went (to bedrock or air) around each throw, without the ones the bot dug itself."""
     dug = {data['pos'] for _, kind, data in run.events if kind == 'broken' and data['took'] is not None}
     total = 0
     for tick, centre, _ in throws_of(run):
@@ -1069,39 +1069,57 @@ def ore_block(family):
     return FAMILY_BLOCKS.get(family, 'packed_ice')
 
 
+def leaves_a_hole(name):
+    """Mined Glacite and gemstones are gone until they grow back; every other ore turns to bedrock (Hypixel)."""
+    return name == 'packed_ice' or 'stained_glass' in name
+
+
 def block_changes(run, terrain):
     """Logged block changes as (tick, x, y, z, state before, state after), in order, without repeats.
 
-    The cached terrain may hold bedrock where somebody had just mined: a block the bot aims at or that changes during the
-    run was ore at the start. Ore that grows back while the player is far away is not logged: it is back when the bot
-    aims at it again.
+    The cached terrain may hold bedrock or a hole where somebody had just mined: a block the bot aims at or that changes
+    during the run was ore at the start. Ore that grows back while the player is far away is not logged: it is back when
+    the bot aims at it again. A block the bot dug goes even without a block line, and what it leaves follows from the ore:
+    older sims logged bedrock for every ore.
     """
+    AIMED, MINED = 'aimed', 'mined'
     bedrock = terrain.state('bedrock')
     gone = (bedrock, terrain.AIR)
     targets = [(tick, data['pos'], data['family']) for tick, kind, data in run.events if kind == 'target']
+    dug = [(tick, data['pos'], data['family']) for tick, kind, data in run.events if kind == 'broken' and data['took'] is not None]
+    lines = {}
+    for tick, x, y, z, _ in run.blocks:
+        lines.setdefault((x, y, z), []).append(tick)
     logged = [(tick, 0, (x, y, z), change_state(terrain, x, y, z, block)) for tick, x, y, z, block in run.blocks]
-    logged += [(tick, 1, pos, None) for tick, pos, _ in targets]
+    logged += [(tick, 1, pos, MINED) for tick, pos, _ in dug if all(abs(tick - at) > TICKS_PER_SECOND for at in lines.get(pos, ()))]
+    logged += [(tick, 2, pos, AIMED) for tick, pos, _ in targets]
     logged.sort(key=lambda entry: entry[:2])
-    ore = {}
+    # What stands (or grows back) at each place: the cached block, else what the log says, else the ore the bot was after.
+    ore = {pos: terrain.at(*pos) for _, _, pos, _ in logged}
+    ore = {pos: state for pos, state in ore.items() if state not in (terrain.HIDDEN, *gone)}
     for _, _, pos, state in logged:
-        if state is not None and state not in gone:
+        if state not in (AIMED, MINED, *gone):
             ore.setdefault(pos, state)
-    for _, pos, family in targets:
+    for _, pos, family in targets + dug:
         ore.setdefault(pos, terrain.state(ore_block(family)))
 
     now, changes = {}, []
     for tick, _, pos, after in logged:
-        cached = terrain.at(*pos)
         if pos not in now:
-            now[pos] = cached
-            if cached in gone and (after is None or after in gone) and tick > run.start:
+            now[pos] = cached = terrain.at(*pos)
+            if pos not in ore:
                 family = targets[max(0, bisect.bisect_right(targets, tick, key=lambda target: target[0]) - 1)][2] if targets else 'glacite'
-                now[pos] = ore.get(pos) or terrain.state(ore_block(family))
+                ore[pos] = terrain.state(ore_block(family))
+            if cached in gone and after in (AIMED, MINED, *gone) and tick > run.start:
+                now[pos] = ore[pos]
                 changes.append((run.start, *pos, cached, now[pos]))
-        if after is None:
-            if now[pos] not in gone:
-                continue
-            after = cached if cached not in gone else ore[pos]
+        standing = now[pos] not in gone
+        if after in (AIMED, MINED) and standing == (after == AIMED):
+            continue
+        if after == AIMED:
+            after = ore[pos]
+        elif after in (MINED, bedrock):
+            after = terrain.AIR if leaves_a_hole(terrain.states[now[pos] if standing else ore[pos]][0]) else bedrock
         if after != now[pos]:
             changes.append((tick, *pos, now[pos], after))
             now[pos] = after

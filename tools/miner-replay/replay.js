@@ -822,9 +822,9 @@ function drawDetail() {
 	const [top, bottom] = [30, height - 20];
 	const most = 900;
 	const rise = (speed) => bottom - Math.sqrt(Math.min(speed, most) / most) * (bottom - top);
-	pen.fillStyle = theme.line;
-	for (const speed of [100, 400]) pen.fillRect(0, rise(speed), width, 1);
 	if (run.turning) {
+		pen.fillStyle = theme.line;
+		for (const speed of [100, 400]) pen.fillRect(0, rise(speed), width, 1);
 		pen.beginPath();
 		const first = Math.max(0, Math.floor(from));
 		pen.moveTo(place(first - 1), bottom);
@@ -840,7 +840,7 @@ function drawDetail() {
 		pen.globalAlpha = 1;
 	}
 	pen.fillStyle = theme.soft;
-	for (const speed of [100, 400]) pen.fillText(`${speed} °/s`, 4, rise(speed) - 7);
+	if (run.turning) for (const speed of [100, 400]) pen.fillText(`${speed} °/s`, 4, rise(speed) - 7);
 	for (let at = Math.ceil(from / 40) * 40; at < from + span; at += 40) {
 		if (at < 0 || at > run.ticks) continue;
 		pen.fillRect(place(at), bottom, 1, 4);
@@ -1030,6 +1030,8 @@ function showNotice(text = null) {
 	if (missing) text = 'In diesem Log fehlen die Kamera-Zeilen, deshalb gibt es hier nur die Zahlen.';
 	$('notice').hidden = !text;
 	$('notice').textContent = text ?? '';
+	$('stage').classList.toggle('empty', missing);
+	$('view-first').parentElement.hidden = missing;
 	for (const id of ['keys', 'aimed', 'crosshair']) $(id).style.visibility = text ? 'hidden' : '';
 }
 
@@ -1087,7 +1089,7 @@ function drawVerdicts() {
 	const words = culprit ? 'Failsafe nach Warp' : stop ? 'Failsafe, nicht vom Warp' : hops.length ? (travel === 'good' ? 'kein Failsafe' : 'einige daneben') : '';
 	cards.push(card(travel, 'Löst Warpen den Failsafe aus?', hops.length ? `${good} von ${hops.length}` : 'Kein Warp', words,
 		hops.length ? 'Warps sind da gelandet, wo er hinwollte.' : 'In diesem Lauf hat er nicht gewarpt.',
-		[snow.length ? `Auf Schneelagen: ${snowGood} von ${snow.length}.` : hops.length ? 'Keiner davon ging auf Schneelagen.' : '', stop ? `Gestoppt: ${stop[3]}.` : ''].filter(Boolean).join(' '),
+		[snow.length ? `Auf Schneelagen: ${snowGood} von ${snow.length}.` : hops.some((warp) => warp.ground) ? 'Keiner davon ging auf Schneelagen.' : '', stop ? `Gestoppt: ${stop[3]}.` : ''].filter(Boolean).join(' '),
 		stop ? link(`Zum Stopp bei ${clock(stop[0])}`, stop[0] - 40) : snow.length ? link('Einen Warp auf Schnee ansehen', snow[0].start) : null));
 	$('verdicts').replaceChildren(...cards);
 }
@@ -1123,7 +1125,7 @@ function difference(old, now, better, total) {
 	if (old === null || now === null || old === undefined || now === undefined) return null;
 	if (total) [old, now] = [old / runs[0].numbers.minutes, now / runs[1].numbers.minutes];
 	if (Math.abs(now - old) <= Math.abs(old) * 0.02) return el('small', {}, 'gleich');
-	const change = old ? `${now > old ? '+' : '-'}${number(Math.abs((now - old) / old) * 100, 0)}\u00a0%${total ? '/min' : ''}` : '';
+	const change = old ? `${now > old ? '+' : '-'}${number(Math.abs((now - old) / old) * 100, 0)}\u00a0%${total ? ' pro\u00a0min' : ''}` : '';
 	if (!better) return el('small', {}, change);
 	const good = (now - old) * better > 0;
 	return el('small', { class: good ? 'better' : 'worse' }, `${change} ${good ? 'besser' : 'schlechter'}`.trim());
