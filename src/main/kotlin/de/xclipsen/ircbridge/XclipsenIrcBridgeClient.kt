@@ -17,6 +17,8 @@ import de.xclipsen.ircbridge.automation.safety.BotStopCause
 import de.xclipsen.ircbridge.debug.PathMeasure
 import de.xclipsen.ircbridge.divan.DivanTreasureFeature
 import de.xclipsen.ircbridge.divan.DivanTreasureMacro
+import de.xclipsen.ircbridge.effects.SoundManagerFeature
+import de.xclipsen.ircbridge.effects.SoundManagerScreen
 import de.xclipsen.ircbridge.hideonleaf.HideonleafBot
 import de.xclipsen.ircbridge.hideonleaf.HideonleafDebugUpload
 import de.xclipsen.ircbridge.hideonleaf.HideonleafFightRecorder
@@ -113,6 +115,7 @@ class XclipsenIrcBridgeClient : ClientModInitializer {
 	private var pendingProfilesScreenOpen = false
 	private var pendingHudEditorOpen = false
 	private var pendingDailiesScreenOpen = false
+	private var pendingSoundManagerOpen = false
 	private var ircChatModeExpiresAt = 0L
 	private var lastHideonleafLostFightAlertAt = 0L
 	private val recentCoopRelays: ArrayDeque<CoopRelayDedupEntry> = ArrayDeque()
@@ -156,6 +159,7 @@ class XclipsenIrcBridgeClient : ClientModInitializer {
 		// Register HUD click handler via Fabric ScreenEvents
 		ScreenMouseClickHandler.register()
 
+		ClientLifecycleEvents.CLIENT_STARTED.register { client -> SoundManagerFeature.onClientStarted(client, config) }
 		ClientLifecycleEvents.CLIENT_STOPPING.register {
 			ClientSessionLifecycle.invalidate()
 			MousematFeature.onDisconnect()
@@ -310,6 +314,7 @@ class XclipsenIrcBridgeClient : ClientModInitializer {
 					.then(ClientCommandManager.literal("esp").executes(::openEspScreen))
 					.then(ClientCommandManager.literal("profiles").executes(::openProfilesScreen))
 					.then(ClientCommandManager.literal("dailies").executes(::openDailiesScreen))
+					.then(ClientCommandManager.literal("sounds").executes(::openSoundManager))
 					.then(ClientCommandManager.literal("macros").executes(::openMacroLauncher))
 					.then(
 						ClientCommandManager.literal("mineshaftautowarp").then(
@@ -600,6 +605,7 @@ class XclipsenIrcBridgeClient : ClientModInitializer {
 							.then(devStatusCommand("etherwarp", EtherwarpWaypointAssist::statusLine))
 							.then(devStatusCommand("foragingcleanup", ForagingCleanupFeature::statusLine))
 							.then(devStatusCommand("spotify", SpotifyLyricsFeature::statusLine))
+							.then(devStatusCommand("sounds", SoundManagerFeature::statusLine))
 							.then(devStatusCommand("esp", CustomEspFeature::statusLine)),
 					)
 			)
@@ -899,6 +905,7 @@ class XclipsenIrcBridgeClient : ClientModInitializer {
 		VisitorHelperFeature.onConfigChanged()
 		DailiesFeature.onConfigChanged()
 		SpotifyLyricsFeature.onConfigChanged(config)
+		SoundManagerFeature.onConfigChanged(config)
 		applyHideonleafMacroConfig()
 		applyAutoMinerConfig()
 	}
@@ -957,6 +964,11 @@ class XclipsenIrcBridgeClient : ClientModInitializer {
 
 	private fun openDailiesScreen(context: CommandContext<FabricClientCommandSource>): Int {
 		pendingDailiesScreenOpen = true
+		return 1
+	}
+
+	private fun openSoundManager(context: CommandContext<FabricClientCommandSource>): Int {
+		pendingSoundManagerOpen = true
 		return 1
 	}
 
@@ -1569,6 +1581,11 @@ class XclipsenIrcBridgeClient : ClientModInitializer {
 			openDailiesScreen(client, client.gui.screen())
 		}
 
+		if (pendingSoundManagerOpen) {
+			pendingSoundManagerOpen = false
+			openSoundManagerScreen(client.gui.screen(), recent = true)
+		}
+
 		tickModBackendLogin(client)
 		minigameController.tick(client)
 
@@ -1707,6 +1724,12 @@ class XclipsenIrcBridgeClient : ClientModInitializer {
 	private fun openProfilesScreen(client: Minecraft?, parent: Screen?) {
 		if (client == null) return
 		client.execute { client.gui.setScreen(ProfilesScreen(parent, this)) }
+	}
+
+	/** [recent] starts with the sounds just heard, as the command does. */
+	fun openSoundManagerScreen(parent: Screen?, recent: Boolean = false) {
+		val client = Minecraft.getInstance()
+		client.execute { client.gui.setScreen(SoundManagerScreen(parent, this, recent)) }
 	}
 
 	fun openDailiesScreen(parent: Screen?) {

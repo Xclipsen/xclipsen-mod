@@ -8,6 +8,7 @@ import de.xclipsen.ircbridge.autominer.AutoMinerOptions
 import de.xclipsen.ircbridge.autominer.CommissionMacroOptions
 import de.xclipsen.ircbridge.divan.DivanEndMode
 import de.xclipsen.ircbridge.divan.DivanTools
+import de.xclipsen.ircbridge.effects.EffectLevels
 import de.xclipsen.ircbridge.hideonleaf.HideonleafMacroOptions
 import de.xclipsen.ircbridge.hideonleaf.HideonleafTargets
 import de.xclipsen.ircbridge.minigame.client.MinigameProgress
@@ -520,6 +521,8 @@ class BridgeConfigManager(
 		value.mobModelEntityType = normalizeEntityTypeId(value.mobModelEntityType)
 		value.mobModelVariant = normalizeMobModelVariant(value.mobModelVariant)
 		value.mobModelScale = value.mobModelScale.coerceIn(0.25f, 4.0f)
+		value.soundManagerModuleEnabled = normalizedBoolean(value.soundManagerModuleEnabled)
+		value.effectLevels = EffectLevels.normalized(value.effectLevels)
 		value.itemUpdateFixModuleEnabled = normalizedBoolean(value.itemUpdateFixModuleEnabled)
 		value.guiScannerModuleEnabled = normalizedBoolean(value.guiScannerModuleEnabled)
 		value.profilesModuleEnabled = normalizedBoolean(value.profilesModuleEnabled)
