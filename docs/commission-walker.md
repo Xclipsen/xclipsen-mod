@@ -207,9 +207,8 @@ starts with the throw, so a 15 s hold at a 36 s cooldown already costs up to 30 
 - `scripts/sim-walker.sh [seconds]`: the walker alone (`WalkerSim`: walker + `ScriptedMiner` limited to the goal +
   a harness Pickobulus by `rule`, `always` or `off`), report `scripts/sim-walker-report.py` with an unbounded
   reference search per trip for detours (> 1.5 × the shortest path).
-- `XCLIPSEN_WALK_TRIPS=1 scripts/sim-walker.sh 500`: 14 fixed trips without mining (`WalkerTrips`), report
-  `scripts/sim-walker-trips-report.py` (ticks per trip, standing before clicks, gaps between chained clicks, warp
-  outcomes, falls, turns); `XCLIPSEN_WALK_GEAR=none` on foot.
+- `XCLIPSEN_TRIP_PROFILE=P0 scripts/sim-travel.sh glacite 10,12,13`: the 14 fixed trips through the tunnels without mining,
+  as they ran for phase 4 below; the other islands, trips and player profiles are in docs/testing.md ("Travel simulation").
 - `scripts/sim-walk-to-ore.sh [seconds]`: the Commission Macro itself (`XCLIPSEN_SIM_MINER=commission`) with the sim's
   Glacite Tunnels commissions (`XCLIPSEN_SIM_COMMISSIONS=glacite`: Glacite, Umber, Tungsten and Onyx Collector) and the
   kit drill's simulated Pickobulus (`pickobulusAbility=true`, `SimPickaxeAbility`: tab line "Pickobulus: Available" /

@@ -132,9 +132,12 @@ Developer mode only, on every SkyBlock island; they are not in the menu.
 
 ## Sim results
 
-Trips without mining: `scripts/sim-walker.sh` with `XCLIPSEN_WALK_TRIPS=1` (`docs/commission-walker.md`).
+Trips without mining: `scripts/sim-travel.sh` (`docs/testing.md`).
 
-### Phase 4: travel on the run (2026-12-25, `XCLIPSEN_WALK_TRIPS=1`, speed 350, 14 fixed trips)
+### Phase 4: travel on the run (2026-12-25, speed 350, 14 fixed trips)
+
+The sim did not refill the food bar then: from the tenth trip on foot the player could not sprint, so the on-foot ticks
+are too high for both versions.
 
 | Run | Arrived | Ticks, all trips | Still before a click (median, max) | Gap between chained clicks (median) | Failed warps | Falls | Camera max per tick | Turn per block |
 |---|---|---|---|---|---|---|---|---|
