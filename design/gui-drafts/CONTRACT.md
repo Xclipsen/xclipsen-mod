@@ -16,7 +16,7 @@ logic without looks, global `Core`), `img/`. Only edit your own `<id>.html`. Do 
 
 ## Rules for every draft
 
-1. Skeleton: `<!DOCTYPE html>`, `<link rel="stylesheet" href="base.css">`, `<div id="stage"><div id="menu">…</div></div>`, `<script src="data.js"></script><script src="core.js"></script>`, then your script, which calls `Core.init({ accent, onOpen, onEscape })`.
+1. Skeleton: `<!DOCTYPE html>`, `<html lang="en">`, `<meta charset="utf-8">`, a `<title>`, `<link rel="stylesheet" href="base.css">`, `<div id="stage"><div id="menu">…</div></div>`, `<script src="data.js"></script><script src="core.js"></script>`, then your script, which calls `Core.init({ accent, onOpen, onEscape })`.
 2. **The stage is in Minecraft GUI pixels**: 960x540 at GUI scale 2, 640x360 at GUI scale 3 (`#stage[data-gui="3"]`, event `size`). Core scales it to the
    window. So body text is about 8 to 10 px, a row 14 to 24 px high, a switch about 18x10. Everything has to be usable at both sizes: nothing off
    screen, long content scrolls inside its panel. Pointer math: use `getBoundingClientRect()` ratios or divide by `Core.scale()`.

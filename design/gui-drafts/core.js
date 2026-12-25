@@ -277,7 +277,7 @@
 		const i = el('i', 'px-icon');
 		i.setAttribute('aria-hidden', 'true');
 		const n = Math.max(0, ICONS.indexOf(name));
-		i.style.cssText = `display:inline-block;flex:none;width:${size}px;height:${size}px;background:currentColor;-webkit-mask:url(img/icons.png) -${n * size}px 0/${ICONS.length * size}px ${size}px no-repeat;mask:url(img/icons.png) -${n * size}px 0/${ICONS.length * size}px ${size}px no-repeat;image-rendering:pixelated`;
+		i.style.cssText = `display:inline-block;flex:none;width:${size}px;height:${size}px;background:currentColor;-webkit-mask:url(${D.icons}) -${n * size}px 0/${ICONS.length * size}px ${size}px no-repeat;mask:url(${D.icons}) -${n * size}px 0/${ICONS.length * size}px ${size}px no-repeat;image-rendering:pixelated`;
 		return i;
 	};
 	const scaleNow = () => document.getElementById('stage').getBoundingClientRect().width / document.getElementById('stage').offsetWidth || 1;
