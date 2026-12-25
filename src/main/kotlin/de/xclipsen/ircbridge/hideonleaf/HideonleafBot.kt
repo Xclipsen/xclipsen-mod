@@ -4511,9 +4511,10 @@ object HideonleafBot {
 				}
 			}
 		}
-		// Keep the running aim while it still lands safely from the eye one tick ahead.
-		if (fallTarget != EtherwarpRays.NONE && HumanRotation.isPrecise &&
-			fallEtherHit(cells, leadX, leadEyeY, leadZ, HumanRotation.targetYaw, HumanRotation.targetPitch, aotv, blocked, fallTouching) != EtherwarpRays.NONE
+		// Keep the running aim while it still lands safely from the eye one tick ahead; one along an edge only until another
+		// block shows a clear line.
+		if (fallTarget != EtherwarpRays.NONE && !fallTouching && HumanRotation.isPrecise &&
+			fallEtherHit(cells, leadX, leadEyeY, leadZ, HumanRotation.targetYaw, HumanRotation.targetPitch, aotv, blocked, touching = false) != EtherwarpRays.NONE
 		) {
 			return
 		}
