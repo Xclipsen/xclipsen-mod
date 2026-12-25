@@ -16,7 +16,7 @@ object InputLatency {
 
 	private val pending = ArrayList<Pending>()
 	private val lastDue = HashMap<UUID, Int>()
-	private val random = Random(TestWorld.SEED)
+	private var random = Random(TestWorld.SEED)
 
 	/**
 	 * Runs [action] with the player and the applied delay in ticks, right now when there is no latency, otherwise on
@@ -56,8 +56,9 @@ object InputLatency {
 
 	fun pendingCount(): Int = pending.size
 
-	fun reset() {
+	fun reset(seed: Long = TestWorld.SEED) {
 		pending.clear()
 		lastDue.clear()
+		random = Random(seed)
 	}
 }

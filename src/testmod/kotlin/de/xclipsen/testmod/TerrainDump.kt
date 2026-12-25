@@ -123,7 +123,7 @@ object TerrainDump {
 			"[TerrainDump] captured {} sections, {} block states in chunks x {}..{} z {}..{} in {} ms",
 			sections.size, palette.size, minChunkX, maxChunkX, minChunkZ, maxChunkZ, (System.nanoTime() - started) / 1_000_000L,
 		)
-		val landing = TestWorld.galateaLanding
+		val landing = TestWorld.landing
 		return Capture(
 			minChunkX shl 4, (maxChunkX shl 4) + 15, minChunkZ shl 4, (maxChunkZ shl 4) + 15, level.minY, level.maxY + 1,
 			landing.x, landing.y, landing.z, spawns.toList(), palette, sections,

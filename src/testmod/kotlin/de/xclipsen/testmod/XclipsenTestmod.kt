@@ -19,8 +19,8 @@ import net.minecraft.world.entity.player.Player
 import net.minecraft.world.level.Level
 
 /**
- * Server side of the dev testmod: a fake Hypixel SkyBlock server inside the `galatea_test` (Hideonleaf) and
- * `dwarven_test` (mining) singleplayer worlds. Every handler is a no-op in other worlds.
+ * Server side of the dev testmod: a fake Hypixel SkyBlock server inside the `galatea_test` (Hideonleaf),
+ * `dwarven_test` (mining) and `travel_<island>` (travel) singleplayer worlds. Every handler is a no-op in other worlds.
  */
 class XclipsenTestmod : ModInitializer {
 	override fun onInitialize() {
@@ -45,6 +45,8 @@ class XclipsenTestmod : ModInitializer {
 			MiningSimulation.onServerStopped()
 			SimPickaxeAbility.reset()
 			AotvSimulation.reset()
+			TravelSimulation.reset()
+			SimPlayers.reset()
 			InputLatency.reset()
 			SimSettings.onServerStopped()
 			TestWorld.onServerStopped()
@@ -55,15 +57,18 @@ class XclipsenTestmod : ModInitializer {
 			SimPickobulus.tick(server)
 			SimPickaxeAbility.tick(server)
 			SimPlayers.tickAttributes(server)
+			TravelSimulation.tick(server)
 		}
 		ServerEntityEvents.ENTITY_LOAD.register { entity, _ -> HideonleafSimulation.onEntityLoad(entity) }
 		ServerPlayConnectionEvents.JOIN.register { handler, _, _ ->
 			HideonleafSimulation.onPlayerJoin(handler.player)
 			MiningSimulation.onPlayerJoin(handler.player)
+			TravelSimulation.onPlayerJoin(handler.player)
 		}
 		ServerPlayConnectionEvents.DISCONNECT.register { handler, _ -> MiningSimulation.onPlayerLeave(handler.player) }
 		ServerPlayerEvents.AFTER_RESPAWN.register { _, newPlayer, alive -> SimPlayers.onRespawn(newPlayer, alive) }
 		ServerLivingEntityEvents.ALLOW_DAMAGE.register { entity, source, _ -> SimPlayers.allowDamage(entity, source) }
+		ServerLivingEntityEvents.ALLOW_DEATH.register { entity, _, _ -> entity !is ServerPlayer || TravelSimulation.allowDeath(entity) }
 		CommandRegistrationCallback.EVENT.register { dispatcher, _, _ -> TestCommands.register(dispatcher) }
 
 		UseItemCallback.EVENT.register { player, level, hand -> useAspectOfTheVoid(player, level, hand) }
