@@ -146,6 +146,7 @@ internal object PathGoto {
 			Traveler.Status.FAILED -> when (traveler.failure) {
 				Traveler.Failure.FALL -> failsafeStop("walk", traveler.failureText)
 				Traveler.Failure.FOREIGN_TELEPORT -> failsafeStop("teleport", traveler.failureText)
+				Traveler.Failure.STUCK -> failsafeStop("walk", traveler.failureText)
 				else -> stop(traveler.failureText, BotStopCause.END)
 			}
 			else -> Unit

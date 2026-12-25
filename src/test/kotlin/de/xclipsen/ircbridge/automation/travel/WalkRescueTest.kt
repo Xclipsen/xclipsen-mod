@@ -76,13 +76,52 @@ class WalkRescueTest {
 	}
 
 	@Test
-	fun `at one place back, aside, jump`() {
+	fun `a slow way, a push back and a turn are no stall`() {
+		val rescue = WalkRescue()
+		// Sneaking at Speed 100: 0.065 blocks a tick.
+		repeat(100) { assertFalse(rescue.stands(it * 0.065, 100.0)) }
+		// Pushed back three blocks, then up again at a walk.
+		repeat(8) { assertFalse(rescue.stands(6.4 - it * 0.4, 100.0)) }
+		repeat(40) { assertFalse(rescue.stands(3.3 + it * 0.1, 100.0), "after $it ticks") }
+		// Standing for a turn of the camera, the keys up.
+		repeat(30) { assertFalse(rescue.stands(7.2, 100.0, keys = false)) }
+		assertTrue((1..16).any { rescue.stands(7.2, 100.0) })
+	}
+
+	@Test
+	fun `to and fro on the spot is a stall, over a longer stretch after three seconds, and so is standing without a key`() {
+		val stutter = WalkRescue()
+		stutter.stands(5.0, 100.0)
+		assertEquals(16, (1..200).first { stutter.stands(4.5 + (it % 4) * 0.16, 100.0) })
+		val shuttle = WalkRescue()
+		shuttle.stands(5.0, 100.0)
+		assertEquals(60, (1..200).first { shuttle.stands(3.0 + (it % 10) * 0.2, 100.0) })
+		val still = WalkRescue()
+		still.stands(5.0, 100.0)
+		assertEquals(60, (1..200).first { still.stands(5.0, 100.0, keys = false) })
+	}
+
+	@Test
+	fun `a jump only over a lip that no step gets over`() {
+		fun jumps(world: BlockWorld, step: Double, jump: Double = 1.2): Boolean = WalkRescue.onlyJumps(world.cells, 0.69, 100.0, 0.5, 3.0, 0.2, step, jump)
+		fun ground() = BlockWorld().box(-12, 99, -12, 12, 99, 12, Blocks.STONE.defaultBlockState())
+		val lip = ground().with(Blocks.STONE, 1, 100, 0)
+		assertTrue(jumps(lip, 0.6))
+		assertFalse(jumps(lip, 1.0), "Autostep")
+		assertFalse(jumps(lip, 0.6, jump = 0.88), "Gravity Talisman")
+		assertFalse(jumps(ground(), 0.6), "nothing in the way")
+		assertFalse(jumps(ground().with(Blocks.STONE, 1, 100, 0).with(Blocks.STONE, 1, 101, 0), 0.6), "a wall")
+		assertFalse(jumps(ground().with(Blocks.STONE, 1, 100, 0).with(Blocks.STONE, 0, 102, 0), 0.6), "no room above")
+	}
+
+	@Test
+	fun `at one place a step back, a step aside, a jump`() {
 		for (seed in 0L until 40) {
 			val rescue = WalkRescue(random = Random(seed))
 			assertEquals(Step.BACK_OFF, rescue.stall(tick = 0))
-			assertTrue(rescue.run { assertTrue(rescue.forward <= 0 && rescue.left == 0 && !rescue.jump) } in 7..9)
+			assertTrue(rescue.run { assertTrue(rescue.forward <= 0 && rescue.left == 0 && !rescue.jump) } in 11..13)
 			assertEquals(Step.STEP_ASIDE, rescue.stall(tick = 60, x = 2.0))
-			assertTrue(rescue.run { assertTrue(rescue.forward <= 0 && !rescue.jump) } in 9..11)
+			assertTrue(rescue.run { assertTrue(rescue.forward <= 0 && !rescue.jump) } in 11..13)
 			assertEquals(Step.JUMP, rescue.stall(tick = 120, x = 1.0, z = 1.5))
 			var jumps = 0
 			assertTrue(rescue.run { if (rescue.jump) jumps++ } in 11..13)
@@ -134,19 +173,19 @@ class WalkRescueTest {
 			val rescue = WalkRescue()
 			rescue.stall(world)
 			rescue.stall(world, tick = 30)
-			return rescue.stall(world, tick = 60, teleports = Teleports(hops = true))
+			return rescue.stall(world, tick = 60, teleports = Teleports(warps = true))
 		}
 		fun ground() = BlockWorld().box(-12, 99, -12, 12, 99, 12, Blocks.STONE.defaultBlockState())
 		assertEquals(Step.JUMP, third(ground()))
-		for (block in listOf(Blocks.COBWEB, Blocks.POWDER_SNOW, Blocks.WATER)) assertEquals(Step.HOP, third(ground().with(block, 0, 100, 0)), "$block")
-		assertEquals(Step.HOP, third(ground().box(-12, 102, -12, 12, 102, 12, Blocks.STONE.defaultBlockState())), "ceiling")
-		assertEquals(Step.HOP, third(BlockWorld().box(-12, 99, -12, 0, 99, 12, Blocks.STONE.defaultBlockState())), "hole ahead")
+		for (block in listOf(Blocks.COBWEB, Blocks.POWDER_SNOW, Blocks.WATER)) assertEquals(Step.WARP, third(ground().with(block, 0, 100, 0)), "$block")
+		assertEquals(Step.WARP, third(ground().box(-12, 102, -12, 12, 102, 12, Blocks.STONE.defaultBlockState())), "ceiling")
+		assertEquals(Step.WARP, third(BlockWorld().box(-12, 99, -12, 0, 99, 12, Blocks.STONE.defaultBlockState())), "hole ahead")
 		val low = BlockWorld().box(-12, 99, -12, 0, 99, 12, Blocks.STONE.defaultBlockState()).box(1, 96, -12, 12, 96, 12, Blocks.STONE.defaultBlockState())
 		assertEquals(Step.JUMP, third(low), "a floor three blocks lower")
 	}
 
 	@Test
-	fun `then a hop, then the warp, then the alarm`() {
+	fun `then a hop, a jump, the warp, the alarm`() {
 		val teleports = Teleports(hops = true, warps = true)
 		val rescue = WalkRescue()
 		val steps = List(6) { rescue.stall(tick = it * 40L, teleports = teleports) }
@@ -180,6 +219,7 @@ class WalkRescueTest {
 		val rescue = WalkRescue(banned)
 		val path = path(0 to 0, 1 to 0, 2 to 0, 3 to 0)
 		rescue.stall()
+		rescue.stall(tick = 30)
 		rescue.ban(path, 1, 0.5, 0.5, null)
 		assertEquals(1, banned.size)
 		rescue.warpedOut()
@@ -210,7 +250,7 @@ class WalkRescueTest {
 	}
 
 	@Test
-	fun `a stalled step is banned, and dear once nothing else leads on`() {
+	fun `a stalled step gets dear, then banned, and dear again once nothing else leads on`() {
 		val banned = LongOpenHashSet()
 		val rescue = WalkRescue(banned)
 		// A corridor one block wide: the only way is the banned one.
@@ -222,10 +262,13 @@ class WalkRescueTest {
 		val path = assertNotNull(way())
 		rescue.stall()
 		rescue.ban(path, 1, 0.5, 0.5, start)
+		assertTrue(assertNotNull(way()).cost > path.cost + 50.0)
+		assertFalse(rescue.giveIn())
+		rescue.stall(tick = 30)
+		rescue.ban(path, 1, 0.5, 0.5, start)
 		assertNull(way())
 		assertTrue(rescue.giveIn())
-		val dear = assertNotNull(way())
-		assertTrue(dear.cost > path.cost + 50.0)
+		assertTrue(assertNotNull(way()).cost > path.cost + 50.0)
 		assertFalse(rescue.giveIn())
 		assertEquals(0.0, rescue.price(0, 100, 0))
 	}
@@ -262,18 +305,20 @@ class WalkRescueTest {
 	}
 
 	@Test
-	fun `every step moves the body its way`() {
-		for (speed in listOf(0.1, 0.4)) for (seed in 0L until 10) {
+	fun `every step moves the body its way, about a block at every speed`() {
+		for (speed in listOf(0.1, 0.2, 0.4, 0.5)) for (seed in 0L until 10) {
 			val body = BlockBody(floor, 0.5, 100.0, 0.5, speed).also { it.yaw = EAST + 20f }
 			val rescue = WalkRescue(random = Random(seed))
 			rescue.stall()
 			drive(rescue, floor, body)
-			assertTrue(body.x < 0.0, "back to ${body.x}")
+			repeat(10) { body.tick(0, 0, false, false, false) }
+			assertTrue(body.x in -0.8..0.0, "back to ${body.x} at $speed")
 			body.x = 0.5
 			body.z = 0.5
 			rescue.stall(tick = 60)
 			drive(rescue, floor, body)
-			assertTrue(hypot(body.x - 0.5, body.z - 0.5) > 0.5 && abs(body.z - 0.5) > 0.4 && body.x < 0.5, "aside to ${body.x} ${body.z}")
+			repeat(10) { body.tick(0, 0, false, false, false) }
+			assertTrue(hypot(body.x - 0.5, body.z - 0.5) in 0.5..1.3 && abs(body.z - 0.5) > 0.3 && body.x < 0.5, "aside to ${body.x} ${body.z} at $speed")
 		}
 	}
 

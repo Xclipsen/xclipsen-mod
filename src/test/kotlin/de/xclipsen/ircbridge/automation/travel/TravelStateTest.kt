@@ -179,6 +179,16 @@ class TravelStateTest {
 	}
 
 	@Test
+	fun `plans after a step out of a stall do not count`() {
+		state.goTo(goal, "goal", 0)
+		beginInLegs()
+		repeat(TravelState.MAX_REPLANS * 3) { assertTrue(state.replan("stalled", 5, rescued = true)) }
+		repeat(TravelState.MAX_REPLANS) { assertTrue(state.replan("pushed", 5)) }
+		assertFalse(state.replan("pushed", 6))
+		assertEquals(TravelState.MAX_REPLANS * 4 + 1, state.trip?.replans)
+	}
+
+	@Test
 	fun `stalls, waits and banned steps belong to one trip`() {
 		state.goTo(goal, "goal", 0)
 		beginInLegs()

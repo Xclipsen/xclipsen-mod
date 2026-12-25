@@ -44,6 +44,8 @@ internal class TravelState(private val emit: (Event) -> Unit = {}) {
 
 	private var stalls = 0
 	private var waits = 0
+	/** The plans [MAX_REPLANS] is for: those after a [WalkRescue] step have their own end. */
+	private var surprises = 0
 	/** The closest straight distance to the goal after a leg so far, and the legs in a row without getting closer. */
 	private var closest = 0.0
 	private var stuckLegs = 0
@@ -91,6 +93,7 @@ internal class TravelState(private val emit: (Event) -> Unit = {}) {
 		banned.clear()
 		stalls = 0
 		waits = 0
+		surprises = 0
 		closest = distance
 		stuckLegs = 0
 		val here = if (inLegs) goal?.contains(start) == true else path.cells.size == 1
@@ -132,12 +135,13 @@ internal class TravelState(private val emit: (Event) -> Unit = {}) {
 		emit(Event("LEG", trip, reason))
 	}
 
-	/** The way is planned again for [reason]; false when that happened too often and the trip is given up. */
-	fun replan(reason: String, tick: Long): Boolean {
+	/** The way is planned again for [reason]; false when that happened too often and the trip is given up ([rescued]: does not count). */
+	fun replan(reason: String, tick: Long, rescued: Boolean = false): Boolean {
 		val trip = trip ?: return false
 		trip.replans++
+		if (!rescued) surprises++
 		emit(Event("REPLAN", trip, reason))
-		if (trip.replans > MAX_REPLANS) {
+		if (surprises > MAX_REPLANS) {
 			fail(Failure.STUCK, "too many replans ($reason)", tick)
 			return false
 		}
