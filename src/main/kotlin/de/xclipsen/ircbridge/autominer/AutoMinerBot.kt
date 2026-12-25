@@ -28,6 +28,7 @@ import de.xclipsen.ircbridge.automation.safety.BotMaxRuntime
 import de.xclipsen.ircbridge.automation.safety.BotOwnInput
 import de.xclipsen.ircbridge.automation.safety.BotScreenPolicy
 import de.xclipsen.ircbridge.automation.safety.BotStopCause
+import de.xclipsen.ircbridge.autominer.walk.MinerWalk
 import de.xclipsen.ircbridge.autominer.walk.PickobulusPolicy
 import de.xclipsen.ircbridge.autominer.walk.WalkCells
 import de.xclipsen.ircbridge.autominer.walk.WalkFollower
@@ -254,6 +255,8 @@ object AutoMinerBot {
 	private var reaims = 0
 	/** Targets and throws given up because another player stood in the line. */
 	private var playerBlocks = 0
+	/** Another player in the way of the mining or the walk ([MinerWalk] reports its own), and the time lost to them. */
+	internal val inWay = PlayerInWay()
 
 	// ── Human-like order ─────────────────────────────────────────────
 
@@ -389,7 +392,7 @@ object AutoMinerBot {
 		}
 		if (screenGraceTicks > 0) screenGraceTicks--
 		if (WalkKeys.playerPressing()) playerInputMs = System.currentTimeMillis()
-		failsafe.check(player, moveGuards = true, nearbyPlayers = !driver.ignoresNearbyPlayers())?.let {
+		failsafe.check(player, moveGuards = true)?.let {
 			stop(it, BotStopCause.FAILSAFE)
 			return
 		}
@@ -399,6 +402,12 @@ object AutoMinerBot {
 			return
 		}
 		if (tickMaxRuntime()) return
+		if (inWay.stuck) {
+			val reason = "a player is in the way for ${PlayerInWay.LIMIT_TICKS / TICKS_PER_SECOND} s"
+			failsafe.record("player in the way", "$reason in $state", "stop")
+			stop(reason, BotStopCause.FAILSAFE)
+			return
+		}
 		trackMovement(player)
 		trackPlayerInput(client, player)
 		if (state == State.CLAIM) {
@@ -712,6 +721,7 @@ object AutoMinerBot {
 		leftBehind = 0
 		reaims = 0
 		playerBlocks = 0
+		inWay.cleared()
 		trailLast = null
 		trailFamily = null
 		trailBefore = null
@@ -764,9 +774,6 @@ object AutoMinerBot {
 		stayOnIsland = true,
 		stayOnServer = true,
 		stopOnWorldChange = true,
-		nearbyPlayerRadius = settings.playerRadius,
-		// la (2026-12-19): another player close by stops the miner at once.
-		nearbyPlayerMs = 0L,
 		chatStaff = settings.staffChat,
 		chatNameMention = settings.nameMention,
 		chatWords = settings.chatWords,
@@ -937,11 +944,8 @@ object AutoMinerBot {
 					if (isMoving(tick)) leftBehind++
 					dropTarget(if (isMoving(tick)) "out of reach after your move" else "no longer minable")
 				}
-				// Another player stepped between the eye and the block: never dig towards them, pick another block.
-				AutoMinerTargeting.playerInLine(client, player.eyePosition, current.aim) -> {
-					playerBlocks++
-					dropTarget("a player is in the line")
-				}
+				// Another player stepped between the eye and the block: never dig towards them.
+				AutoMinerTargeting.playerInLine(client, player.eyePosition, current.aim) -> onPlayerInLine(client, player, current, tick)
 				// Keeps digging while the player moves: the camera follows the block from the moving eye (after a pause).
 				else -> if (holdUntilTick < 0) followTarget(client, player, current)
 			}
@@ -1243,6 +1247,27 @@ object AutoMinerBot {
 		}
 		aimBox = boxAround(client, player, current.pos, (target ?: current).aim)
 		steer(player, point, aimBox, track = true)
+	}
+
+	/**
+	 * Another player stands in the line to [current]: the camera goes to a part of the block that shows past them (the
+	 * dig runs on), else the block rests ([PlayerInWay.REST_TICKS]) and the next pick takes another one.
+	 */
+	private fun onPlayerInLine(client: Minecraft, player: LocalPlayer, current: AutoMinerTargeting.TargetPick, tick: Long) {
+		val point = AutoMinerTargeting.lazyAimPoint(client, current.pos, player.lookAngle)
+		if (point == null) {
+			playerBlocks++
+			inWay.blocked(tick)
+			excluded[current.pos] = tick + PlayerInWay.REST_TICKS
+			dropTarget("a player is in the line")
+			return
+		}
+		reaims++
+		target = current.copy(aim = point)
+		// A pause before the turn picks its own point once it ends ([endHold]).
+		if (holdUntilTick >= 0) return
+		aimBox = boxAround(client, player, current.pos, point)
+		steer(player, point, aimBox, fresh = true)
 	}
 
 	/**
@@ -1598,6 +1623,7 @@ object AutoMinerBot {
 		holdUntilTick = -1L
 		if (ours) {
 			blocksMined++
+			inWay.cleared()
 			lastBreakTicks = tick - digStartTick
 			driver.onBlockMined(tick)
 		} else {
@@ -1727,7 +1753,8 @@ object AutoMinerBot {
 			AutoMinerDebug.log { if (due > 0) "REGROWTH $due due: the idle stop holds" else "REGROWTH none due: Idle Timeout ${settings.idleTimeoutSeconds} s runs" }
 		}
 		regrowthDue = due
-		if (due > 0) waitingSinceMs = now
+		// A player who hides the ore has a limit of their own ([PlayerInWay.stuck]).
+		if (due > 0 || inWay.isBlocked(tick)) waitingSinceMs = now
 		val idleMs = now - waitingSinceMs
 		if (idleMs >= settings.idleTimeoutSeconds * 1000L) {
 			val what = if (plan?.kind == AutoMinerPlan.Kind.COMMISSIONS) "commission ore" else "ore"
@@ -1755,6 +1782,10 @@ object AutoMinerBot {
 		}
 		val picked = AutoMinerTargeting.pick(client, request(after))
 		if (picked == null) AutoMinerDebug.sink.writeThrottled("pick", 40, "PICK none: ${AutoMinerTargeting.statusLine()}")
+		if (after == null && picked == null && AutoMinerTargeting.hiddenByPlayer) {
+			// While the player of this client moves themselves they look for another spot.
+			if (MinerWalk.playerActive(System.currentTimeMillis())) inWay.cleared() else inWay.blocked(tick)
+		}
 		return picked
 	}
 
@@ -2050,7 +2081,7 @@ object AutoMinerBot {
 		}
 		val player = client.player
 		if (player != null && client.level != null) {
-			failsafe.check(player, moveGuards = false, nearbyPlayers = !driver.ignoresNearbyPlayers())?.let {
+			failsafe.check(player, moveGuards = false)?.let {
 				stop(it, BotStopCause.FAILSAFE)
 				return
 			}
@@ -2093,6 +2124,7 @@ object AutoMinerBot {
 		}
 		val lines = ArrayList<String>(6)
 		val stateText = when {
+			state == State.WAITING && inWay.isBlocked(HotbarSwapGuard.currentTick()) -> "A player is in the way, mouse free"
 			state == State.WAITING && regrowthDue > 0 -> "Waiting for regrowth ($regrowthDue due), mouse free"
 			state == State.WAITING && waitingSinceMs > 0L -> "${state.label} (${(System.currentTimeMillis() - waitingSinceMs) / 1000} s)"
 			else -> driver.stateLabel(state) ?: state.label
@@ -2132,7 +2164,7 @@ object AutoMinerBot {
 			String.format(Locale.ROOT, "(%.1f/min, last %dt)", blocksPerMinute(), lastBreakTicks) +
 			" taken=$takenByOthers stuck=$stuckTargets missedAims=$missedAims restarts=$restarts offDig=$offDigReturns " +
 			"boxClamps=${HumanRotation.boxClamps} hesitations=$hesitations glances=$glances sneakTaps=$sneakTaps steps=$steps sneakSteps=$sneakSteps throwSteps=$throwSteps excluded=${excluded.size} " +
-			String.format(Locale.ROOT, "walked=%.1f moving=%s leftBehind=%d reaims=%d playerBlocks=%d ", walkedBlocks, isMoving(HotbarSwapGuard.currentTick()), leftBehind, reaims, playerBlocks) +
+			String.format(Locale.ROOT, "walked=%.1f moving=%s leftBehind=%d reaims=%d playerBlocks=%d playerLost=%dt ", walkedBlocks, isMoving(HotbarSwapGuard.currentTick()), leftBehind, reaims, playerBlocks, inWay.lostTicks) +
 			"ability=${if ((plan ?: resolvePlan()).useAbility) "on" else "off"} uses=$abilityUses gourmand=$gourmandActive tasty=${tasty.count} " +
 			"${driver.statusLine()} mouseFree=${!locksMouse()} handovers=$handovers " +
 			"debug=${AutoMinerDebug.statusText()} lastStop='${lastStopReason.ifEmpty { "none" }}' | targeting: ${AutoMinerTargeting.statusLine()}"
@@ -2295,6 +2327,7 @@ object AutoMinerBot {
 	/** The sidebar zone in front of the Glacite Tunnels ("Dwarven Base Camp"). */
 	private const val BASE_CAMP_ZONE = "Base Camp"
 	private const val MS_PER_TICK = 50.0
+	private const val TICKS_PER_SECOND = 20L
 	/** The measured Pickobulus cooldown is kept within these bounds. */
 	private const val MIN_COOLDOWN_MS = 20_000L
 	private const val MAX_COOLDOWN_MS = 120_000L

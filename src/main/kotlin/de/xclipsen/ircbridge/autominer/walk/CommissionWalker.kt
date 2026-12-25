@@ -54,6 +54,8 @@ import kotlin.math.sqrt
  *   (the spot was chosen with a reach to spare). Otherwise the first backs off and replans, the second replans with the
  *   stalled step banned, the third excludes the spot ([EXCLUDE_TICKS]) and searches again. Leaving the path (pushed,
  *   fell, slid) replans once the feet stand on a walkable cell; a trip far over its planned time replans too.
+ * - Other players count only when they are in the way: a spot must see its ore past them, and a stall against one plans
+ *   the way around them ([PlayerCells]; event PLAYER), straight on when there is no way around.
  *
  * Every trip and incident goes to [listener] (the sim harness measures with it). No packets of its own: vanilla moves the
  * player from the key states.
@@ -140,13 +142,22 @@ internal class CommissionWalker(
 	/** Tick ([HotbarSwapGuard]) of the last warp click, for the caller's own-move window; -1 before. */
 	val lastWarpClickTick: Long get() = step.clickTick
 	private var lastWarpLandTick = Long.MIN_VALUE / 2
+	/** The warp click whose teleport already came (or never will), so it explains no further one. */
+	private var landedClickTick = -1L
 
 	/**
-	 * A position jump at [tick] ([HotbarSwapGuard]) is the walker's own warp: clicked and not landed yet, or landed at
-	 * most [OWN_TELEPORT_GRACE_TICKS] ago. Any other jump stays the caller's failsafe's business.
+	 * A position jump at [tick] ([HotbarSwapGuard]) is the walker's own warp: clicked and not landed yet, also when the
+	 * walk gave the warp up meanwhile (a refusal line, a pause) and its teleport comes late ([lateWarp]), or landed at most
+	 * [OWN_TELEPORT_GRACE_TICKS] ago. Any other jump stays the caller's failsafe's business.
 	 */
 	fun ownTeleport(tick: Long): Boolean =
-		(phase == Phase.WARPING && step.isLanding) || tick - lastWarpLandTick <= OWN_TELEPORT_GRACE_TICKS
+		(phase == Phase.WARPING && step.isLanding) || tick - lastWarpLandTick <= OWN_TELEPORT_GRACE_TICKS ||
+			(step.teleportsSinceClick <= 1 && lateWarp(tick, step.clickTick, landedClickTick))
+
+	private fun warpLanded(tick: Long) {
+		lastWarpLandTick = tick
+		landedClickTick = step.clickTick
+	}
 
 	var phase = Phase.IDLE
 		private set
@@ -208,6 +219,11 @@ internal class CommissionWalker(
 	/** A far trip between two legs: the spot search runs ([nextLeg]); nothing found, its next leg plans. */
 	private var farLeg: Trip? = null
 	private var others: List<DoubleArray> = emptyList()
+	/** The cells other players' bodies cover, as walls in [cellsAroundPlayers]; taken with [others] ([lookForPlayers]). */
+	private val playerCells = PlayerCells()
+	private val cellsAroundPlayers = playerCells.over(liveCells)
+	/** What the walk is planned on: [cellsAroundPlayers] once a player held it up, until the next spot search. */
+	private var planCells: WarpCells = liveCells
 
 	private val step = EtherwarpStep { line -> log("WARP $line") }
 	private var hop: EtherwarpHops.Hop? = null
@@ -318,7 +334,7 @@ internal class CommissionWalker(
 			Phase.SEARCHING -> tickSearch(player, level)
 			Phase.WALKING -> tickWalk(player)
 			Phase.BACKING_OFF -> tickBackOff(player)
-			Phase.REPLANNING -> tickReplan()
+			Phase.REPLANNING -> tickReplan(level)
 			Phase.WARPING -> tickWarp(client, player)
 			Phase.NO_SPOT -> if (tick - noSpotSince >= NO_SPOT_RETRY_TICKS) beginSearch("retry")
 			else -> Unit
@@ -364,6 +380,7 @@ internal class CommissionWalker(
 		step.finish()
 		hop = null
 		phase = Phase.SEARCHING
+		planCells = liveCells
 		search = null
 		replanner = null
 		wide = false
@@ -384,7 +401,7 @@ internal class CommissionWalker(
 				if (searchWait++ > INDEX_WAIT_TICKS + 40) noSpot("not standing on a walkable cell")
 				return
 			}
-			others = level.players().filter { it !== player && !it.isSpectator }.map { doubleArrayOf(it.x, it.y, it.z) }
+			lookForPlayers(player, level)
 			current = WalkSearch(
 				liveCells, start,
 				maxNodes = if (wide) settings.wideSearchNodes else settings.searchNodes,
@@ -524,7 +541,7 @@ internal class CommissionWalker(
 		) { pos -> exposed(pos) && settings.oreAllowed?.invoke(pos) != false }
 		return OreSpots.choose(
 			OreSpots.Request(
-				liveCells, search, ores, settings.ticksPerOre, ticksPerBlock(), TRIP_OVERHEAD_TICKS, settings.reach,
+				cellsAroundPlayers, search, ores, settings.ticksPerOre, ticksPerBlock(), TRIP_OVERHEAD_TICKS, settings.reach,
 				excluded = { cell -> isExcluded(cell) || nearOther(cell, settings.playerRadius) || settings.spotAllowed?.invoke(cell) == false },
 			),
 		)
@@ -537,6 +554,21 @@ internal class CommissionWalker(
 		return WalkCells.passable(liveCells.flags(x + 1, y, z)) || WalkCells.passable(liveCells.flags(x - 1, y, z)) ||
 			WalkCells.passable(liveCells.flags(x, y + 1, z)) || WalkCells.passable(liveCells.flags(x, y - 1, z)) ||
 			WalkCells.passable(liveCells.flags(x, y, z + 1)) || WalkCells.passable(liveCells.flags(x, y, z - 1))
+	}
+
+	private fun lookForPlayers(player: LocalPlayer, level: ClientLevel) {
+		val found = level.players().filter { it !== player && !it.isSpectator }
+		others = found.map { doubleArrayOf(it.x, it.y, it.z) }
+		playerCells.set(found.map { it.boundingBox }, player.boundingBox)
+	}
+
+	/** Another player stands right in front of the feet on the way to the steering point. */
+	private fun playerAhead(player: LocalPlayer, level: ClientLevel, steer: WalkFollower.Steer): Boolean {
+		val dx = steer.targetX - player.x
+		val dz = steer.targetZ - player.z
+		val share = PLAYER_AHEAD / sqrt(dx * dx + dz * dz).coerceAtLeast(PLAYER_AHEAD)
+		val way = player.boundingBox.expandTowards(dx * share, 0.0, dz * share)
+		return level.players().any { it !== player && !it.isSpectator && it.boundingBox.intersects(way) }
 	}
 
 	private fun nearOther(cell: Long, radius: Double): Boolean {
@@ -558,7 +590,7 @@ internal class CommissionWalker(
 	// ── Walk ────────────────────────────────────────────────────────────
 
 	private fun beginWalk(path: WalkPath) {
-		follower = WalkFollower(liveCells, path)
+		follower = WalkFollower(planCells, path)
 		bestProgress = 0.0
 		stallTicks = 0
 		tripStalls = 0
@@ -686,7 +718,7 @@ internal class CommissionWalker(
 			is EtherwarpStep.Result.Landed -> {
 				step.finish()
 				hop = null
-				lastWarpLandTick = HotbarSwapGuard.currentTick()
+				warpLanded(HotbarSwapGuard.currentTick())
 				trip.warps++
 				if (current.isTransmission) trip.transmissions++
 				trip.warpSaved += current.saved
@@ -719,11 +751,13 @@ internal class CommissionWalker(
 					phase = Phase.PAUSED
 					return
 				}
+				// Without the mana for it no teleport follows.
+				if (result.noMana) landedClickTick = step.clickTick
 				if (result.elsewhere) {
-					// A transmission a little off its cell: the walk plans on from where it landed.
-					lastWarpLandTick = HotbarSwapGuard.currentTick()
+					// The warp went a little off its cell: the walk plans on from where it landed.
+					warpLanded(HotbarSwapGuard.currentTick())
 					phase = Phase.WALKING
-					replan(player, "the transmission landed off the path", banEdge = false)
+					replan(player, "the warp landed off its cell", banEdge = false)
 					return
 				}
 				// On foot along the same path from wherever the feet stopped (leaving it replans as usual).
@@ -784,8 +818,16 @@ internal class CommissionWalker(
 			}
 		}
 		trip.stalls++
-		tripStalls++
 		val at = "at ${fmt(player.x)},${fmt(player.y)},${fmt(player.z)} towards segment ${steer.segment}"
+		val level = Minecraft.getInstance().level
+		if (level != null && playerAhead(player, level, steer)) {
+			listener?.invoke(Event("PLAYER", trip, at))
+			lookForPlayers(player, level)
+			planCells = cellsAroundPlayers
+			replan(player, "a player in the way $at", banEdge = false)
+			return
+		}
+		tripStalls++
 		listener?.invoke(Event("STALL", trip, "$tripStalls $at"))
 		when (tripStalls) {
 			1 -> {
@@ -855,13 +897,16 @@ internal class CommissionWalker(
 			if (trip.replans > MAX_REPLANS) return giveUp(trip, "too many replans ($reason)")
 		}
 		val level = Minecraft.getInstance().level ?: return
-		replanner = WalkSearch(liveCells, start, trip.spot, maxNodes = REPLAN_NODES, bannedEdges = banned, floorCost = floorCost(level), physics = physics)
+		replanner = planner(start, trip, level)
 		replanReason = reason
 		WalkKeys.release()
 		phase = Phase.REPLANNING
 	}
 
-	private fun tickReplan() {
+	private fun planner(start: Long, trip: Trip, level: ClientLevel): WalkSearch =
+		WalkSearch(planCells, start, trip.spot, maxNodes = REPLAN_NODES, bannedEdges = banned, floorCost = floorCost(level), physics = physics)
+
+	private fun tickReplan(level: ClientLevel) {
 		val trip = trip ?: return
 		val planner = replanner ?: return
 		WalkKeys.release()
@@ -869,8 +914,14 @@ internal class CommissionWalker(
 		replanner = null
 		// A far trip goes as far as the loaded world lets it: the partial path towards the spot is its next leg.
 		val raw = if (planner.found || trip.isFar) planner.partialPath()?.takeIf { it.cells.size > 1 || planner.found } else null
+		if (raw == null && planCells === cellsAroundPlayers) {
+			// No way around the player: straight on, they may move.
+			planCells = liveCells
+			replanner = planner(planner.start, trip, level)
+			return
+		}
 		if (raw == null) return giveUp(trip, "no path from ${short(planner.start)} ($replanReason)")
-		val path = WalkPath.smooth(liveCells, raw)
+		val path = WalkPath.smooth(planCells, raw)
 		trip.path = path
 		log("REPLAN ($replanReason): ${path.cells.size} cells, ${fmt(path.length)} blocks${if (trip.isFar && !planner.found) " (towards the listed spot)" else ""}")
 		legStartTick = tick
@@ -1026,6 +1077,8 @@ internal class CommissionWalker(
 		const val OFF_PATH = 1.6
 		const val OFF_PATH_SLIPPERY = 2.6
 		const val CLOSE_ENOUGH = 1.3
+		/** A stall with another player's hitbox this close ahead (blocks) is theirs. */
+		const val PLAYER_AHEAD = 0.8
 		const val SLIPPERY_FLOOR_COST = 0.4
 		const val REPLAN_WAIT_TICKS = 10L
 		const val MAX_REPLAN_WAITS = 8
@@ -1054,6 +1107,12 @@ internal class CommissionWalker(
 		const val HOP_REFUSED_PAUSE_TICKS = 100L
 		/** Ticks after a landing in which a position jump still counts as the warp's (a late correction packet). */
 		const val OWN_TELEPORT_GRACE_TICKS = 2L
+		/** A given-up warp click's teleport may still come this long after the click (ticks). */
+		const val LATE_WARP_TICKS = 30L
+
+		/** At [tick] the teleport of the warp click at [clickTick] may still come: none did yet ([landedClickTick]). */
+		internal fun lateWarp(tick: Long, clickTick: Long, landedClickTick: Long): Boolean =
+			clickTick >= 0L && clickTick != landedClickTick && tick - clickTick in 0L..LATE_WARP_TICKS
 
 		const val REAIM_DEGREES = 2.5f
 		const val LOOK_POINT_HEIGHT = 0.1

@@ -251,7 +251,7 @@ internal class DivanTravel(private val log: (String) -> Unit) {
 		if (dx * dx + dy * dy + dz * dz > range * range) return false
 		val aim = EtherwarpRays.aimAt(cells, player.x, eyeY, player.z, target, range) ?: return false
 		if (!EtherwarpRays.hitsRobustly(cells, player.x, eyeY, player.z, aim[0], aim[1], target, range)) return false
-		beginWarp(slot, target, goal, range, "WARP onto the goal ${short(goal)}")
+		beginWarp(slot, target, EtherwarpRays.etherwarpLanding(cells, target), range, "WARP onto the goal ${short(goal)}")
 		return true
 	}
 

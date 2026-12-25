@@ -263,6 +263,12 @@ internal object MiningSettings {
 				rangeMessage = "Mineshaft AutoWarp window must be between 5000 and 60000 ms.",
 				parse = ::parseTrimmedLong,
 			)
+			toggle(
+				"Ask When Others Have a Shaft",
+				{ it.mineshaftAutoWarpAskWhenBusy }, { config, value -> config.mineshaftAutoWarpAskWhenBusy = value },
+				description = "When a party member wrote \"Entered a ... mineshaft!\" in party chat in the last 2 minutes, asks you in chat " +
+					"and takes the lead and warps only after your click. Without a click nobody is pulled out of their shaft.",
+			)
 		}
 		group("Invites") {
 			text(
@@ -294,7 +300,6 @@ internal object MiningSettings {
 
 	private val autoMinerGourmandAlert: ConfigCondition = { it.autoMinerGourmandAlertEnabled }
 	private val autoMinerHunting: ConfigCondition = { it.autoMinerMineshaftHunting }
-	private val autoMinerPlayerNearby: ConfigCondition = { it.autoMinerFailsafePlayerNearby }
 	private val autoMinerFailsafeAlert: ConfigCondition = { it.autoMinerFailsafeAlertEnabled }
 
 	private fun percentLabel(percent: Int): String = "$percent %"
@@ -391,16 +396,6 @@ internal object MiningSettings {
 				description = "Stops when the server turns your camera.",
 			)
 			toggle(
-				"Player Nearby", { it.autoMinerFailsafePlayerNearby }, { config, value -> config.autoMinerFailsafePlayerNearby = value },
-				description = "Stops as soon as another player comes within the radius.",
-			)
-			intSlider(
-				"Player Radius", AutoMinerOptions.MIN_PLAYER_RADIUS, AutoMinerOptions.MAX_PLAYER_RADIUS, 1,
-				{ it.autoMinerFailsafePlayerRadius }, { config, value -> config.autoMinerFailsafePlayerRadius = value },
-				{ blocks -> "$blocks blocks" },
-				enabledWhen = autoMinerPlayerNearby,
-			)
-			toggle(
 				"Staff Chat", { it.autoMinerFailsafeStaffChat }, { config, value -> config.autoMinerFailsafeStaffChat = value },
 				description = "Stops on a chat line of Hypixel staff or a moderation message.",
 			)
@@ -435,7 +430,6 @@ internal object MiningSettings {
 		normalize(AutoMinerOptions::normalize)
 	}
 
-	private val commissionMacroPlayerNearby: ConfigCondition = { it.commissionMacroFailsafePlayerNearby }
 	private val commissionMacroFailsafeAlert: ConfigCondition = { it.commissionMacroFailsafeAlertEnabled }
 
 	private val commissionMacro = moduleSettings(ConfigSection.COMMISSION_MACRO) {
@@ -507,16 +501,6 @@ internal object MiningSettings {
 			toggle(
 				"Forced Rotation", { it.commissionMacroFailsafeRotation }, { config, value -> config.commissionMacroFailsafeRotation = value },
 				description = "Stops when the server turns your camera.",
-			)
-			toggle(
-				"Player Nearby", { it.commissionMacroFailsafePlayerNearby }, { config, value -> config.commissionMacroFailsafePlayerNearby = value },
-				description = "Stops as soon as another player comes within the radius.",
-			)
-			intSlider(
-				"Player Radius", AutoMinerOptions.MIN_PLAYER_RADIUS, AutoMinerOptions.MAX_PLAYER_RADIUS, 1,
-				{ it.commissionMacroFailsafePlayerRadius }, { config, value -> config.commissionMacroFailsafePlayerRadius = value },
-				{ blocks -> "$blocks blocks" },
-				enabledWhen = commissionMacroPlayerNearby,
 			)
 			toggle(
 				"Staff Chat", { it.commissionMacroFailsafeStaffChat }, { config, value -> config.commissionMacroFailsafeStaffChat = value },

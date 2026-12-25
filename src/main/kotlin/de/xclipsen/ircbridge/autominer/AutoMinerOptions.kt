@@ -61,8 +61,6 @@ object AutoMinerOptions {
 	const val MIN_IDLE_TIMEOUT_SECONDS = 10
 	const val MAX_IDLE_TIMEOUT_SECONDS = 120
 	const val MAX_RUNTIME_LIMIT_MINUTES = 240
-	const val MIN_PLAYER_RADIUS = 4
-	const val MAX_PLAYER_RADIUS = 32
 	const val DEFAULT_GOURMAND_SOUND_ID = "minecraft:block.note_block.bell"
 	const val DEFAULT_PORTAL_SOUND_ID = "minecraft:block.bell.use"
 	const val DEFAULT_PORTAL_SOUND_VOLUME = 2.0f
@@ -77,8 +75,6 @@ object AutoMinerOptions {
 				idleTimeoutSeconds = config.autoMinerIdleTimeoutSeconds,
 				maxRuntimeMinutes = config.autoMinerMaxRuntimeMinutes,
 				forcedRotation = config.autoMinerFailsafeRotation,
-				playerNearby = config.autoMinerFailsafePlayerNearby,
-				playerRadius = config.autoMinerFailsafePlayerRadius,
 				staffChat = config.autoMinerFailsafeStaffChat,
 				nameMention = config.autoMinerFailsafeNameMention,
 				chatWords = config.autoMinerFailsafeChatWords,
@@ -111,8 +107,6 @@ object AutoMinerOptions {
 			.coerceIn(MIN_IDLE_TIMEOUT_SECONDS, MAX_IDLE_TIMEOUT_SECONDS)
 		value.autoMinerWishedShaft = normalizeWishedShaft(value.autoMinerWishedShaft)
 		value.autoMinerMaxRuntimeMinutes = value.autoMinerMaxRuntimeMinutes.coerceIn(0, MAX_RUNTIME_LIMIT_MINUTES)
-		value.autoMinerFailsafePlayerRadius = value.autoMinerFailsafePlayerRadius
-			.coerceIn(MIN_PLAYER_RADIUS, MAX_PLAYER_RADIUS)
 		value.autoMinerFailsafeChatWords = normalizeChatWords(value.autoMinerFailsafeChatWords)
 		value.autoMinerGourmandAlertSoundId = SoundCatalog.normalizeSoundId(value.autoMinerGourmandAlertSoundId)
 		value.autoMinerGourmandAlertSoundVolume = soundVolume(value.autoMinerGourmandAlertSoundVolume)

@@ -258,6 +258,8 @@ object AotvSimulation {
 		return when (state.block) {
 			is ButtonBlock, is SkullBlock, is WallSkullBlock, is LadderBlock, is FlowerPotBlock,
 			is LeverBlock, is RepeaterBlock, is ComparatorBlock, is RedstoneTorchBlock, is PistonHeadBlock -> true
+			// Every snow layer stops the ray, also a single one without collision (live 2026-12-24): landing on top of it.
+			is SnowLayerBlock -> false
 			else -> state.getCollisionShape(level, pos).isEmpty
 		}
 	}

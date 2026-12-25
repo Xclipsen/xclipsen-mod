@@ -24,7 +24,7 @@ All in `src/main/kotlin/de/xclipsen/ircbridge/autominer/walk/` (pure parts unit-
 | `OreIndex` | `OreIndex(familyOf)`; `tick(level, x, y, z, now, budget)`, `covered`, `ores(level, wanted, box, keep)` | Ore positions by chunk section around the player (4 chunks, ±2 sections), a few sections per tick, refreshed every 300 ticks; `ores` re-checks the live block. No full-world scans. |
 | `OreSpots` | `OreSpots.choose(Request(cells, search, ores, ticksPerOre, ticksPerBlock, overheadTicks, reach, maxEvaluated, excluded))` → `Choice(cell, ores, walkTicks, rate, …)` | The next mining spot: among the cells the search settled, the one with the best goal rate `n / (walk · ticksPerBlock + overhead + n · ticksPerOre)`, `n` = goal ores in reach (4.5 from the eye) and visible from it; upper bounds first, at most 48 cells scored exactly. |
 | `PickobulusPolicy` | `decide(valueNow, readyTicks, cooldownTicks, state, options, aheadValue, aheadTicks)` → `THROW`/`HOLD`/`NONE`; `blastValue(strengths, goal, miningSpeed)`; `State.observeThrow` | When a ready Pickobulus is worth throwing (below). |
-| `CommissionWalker` | `CommissionWalker(familyOf, stepsRotation, log)`; `start(Settings)`, `tick(client)`, `requestSpot()`, `pause(reason)`, `resume()`, `retarget(Settings)`, `stop()`; `phase`, `trip`, `listener`, `statusLine()` | The driver: SEARCHING (index, Dijkstra in slices of 3000 nodes per tick within cost 90, once more within 400, `OreSpots`; spots near other players, excluded and outside `Settings.allowed` skipped), WALKING (`WalkFollower`, camera along the path through `HumanRotation`, the nearest WASD direction through `WalkKeys`), recovery (below), ARRIVED, NO_SPOT (retried after 100 ticks), PAUSED. |
+| `CommissionWalker` | `CommissionWalker(familyOf, stepsRotation, log)`; `start(Settings)`, `tick(client)`, `requestSpot()`, `pause(reason)`, `resume()`, `retarget(Settings)`, `stop()`; `phase`, `trip`, `listener`, `statusLine()` | The driver: SEARCHING (index, Dijkstra in slices of 3000 nodes per tick within cost 90, once more within 400, `OreSpots`; spots within `Settings.playerRadius` of another player, excluded and outside `Settings.allowed` skipped, ore behind a player not counted), WALKING (`WalkFollower`, camera along the path through `HumanRotation`, the nearest WASD direction through `WalkKeys`), recovery (below), ARRIVED, NO_SPOT (retried after 100 ticks), PAUSED. |
 | `WalkKeys` | `activate`, `deactivate`, `forward/back/left/right/jump/sprint`, `playerPressing()` | The movement key states while a bot walks (also the Auto Miner's short steps while it mines, `AutoMinerBodyMoves`, never while the walker searches or walks) (`KeyMappingMixin`, after the Hideonleaf bot, before `AutomationInput`); `playerPressing` reads the player's real keys (`KeyMappingAccessor.xclipsenRawDown`). |
 
 ### Recovery ("never stuck")
@@ -32,6 +32,9 @@ All in `src/main/kotlin/de/xclipsen/ircbridge/autominer/walk/` (pure parts unit-
 - No progress along the path for 25 ticks is a stall. Within 1.3 blocks of the end on the last walk segment it counts
   as arrived. Otherwise: stall 1 backs off for 6 ticks and replans, stall 2 replans with the stalled step banned, stall 3
   excludes the spot for 2 minutes and searches again.
+- A stall with another player's hitbox within 0.8 blocks ahead (event `PLAYER`) plans the way around them instead: their
+  body's cells count as walls (`PlayerCells`) until the next spot search, straight on when there is no way around. It is
+  no stall of the three above; `PlayerInWay` stops the run after 10 s (`docs/bot-safety.md`).
 - Off the path by more than 1.6 (2.6 on ice), a fall more than 1.5 below the path, or a trip far over its planned time
   replans from where the feet stand (A* in slices, 40000 nodes); without a walkable cell under the feet it waits up to
   8 × 10 ticks. More than 6 replans give the spot up.
@@ -40,7 +43,7 @@ All in `src/main/kotlin/de/xclipsen/ircbridge/autominer/walk/` (pure parts unit-
   (`HideonleafAutostep.Tracker`: Hypixel drops it while sneaking, so every etherwarp would otherwise switch it off).
   A change of the moves they allow searches or plans the way again at once, without a restart.
 - In both mining modules ([`MinerWalk`](#miner-walk)): three walks given up in a row, 15 s without moving while walking,
-  or a fall longer than a planned drop allows (`WalkPhysics.maxFall`, 4.5 blocks with vanilla values) stop the run as a failsafe (guard `walk`). Every other failsafe stays on while walking (player nearby, forced
+  or a fall longer than a planned drop allows (`WalkPhysics.maxFall`, 4.5 blocks with vanilla values) stop the run as a failsafe (guard `walk`). Every other failsafe stays on while walking (forced
   rotation, teleport, held slot, island, chat).
 
 ## In the Commission Macro
@@ -81,10 +84,11 @@ All in `src/main/kotlin/de/xclipsen/ircbridge/autominer/walk/` (pure parts unit-
   hotbar change or mouse turn hands over to `WAITING` (`handOver` pauses the walker). Arrival hands over to `MINING`.
   A walk keeps its commission until that one is done or gone (`walkGoalOpen`); on arrival the choice runs again, ore in
   reach first. (Choosing on the way flipped between two commissions whenever the other's ore came into reach.) Failsafes while walking: every shared one
-  (player nearby, rotation, teleport, chat) plus guard `walk`: a fall longer than `WalkPhysics.maxFall`, 15 s without moving
+  (rotation, teleport, chat) plus guard `walk`: a fall longer than `WalkPhysics.maxFall`, 15 s without moving
   while the walker drives the keys, or three walks given up in a row.
 - Settings: goal families = the plan's (the commission's ore), `ticksPerOre` from the known Mining Speed per family,
-  spots at least Player Radius + 4 blocks from other players, spots (`spotAllowed`) and the ores they count
+  spots at least 2 blocks from other players (`MinerWalk.SPOT_PLAYER_RADIUS`; players nearby do not matter otherwise, la
+  2026-12-25), spots (`spotAllowed`) and the ores they count
   (`oreAllowed`) only at z ≥ 208 (where the Mithril rows of the Dwarven Mines end, Bobby cache of 2026-12-19).
 - A block the miner gives up on (`exclude`) is left alone for 400 ticks, for 6000 once given up again in the same run:
   in the sim run from the tunnel entrance three blocks of packed ice in front of the tunnels (which the sim, like the
@@ -99,17 +103,22 @@ All in `src/main/kotlin/de/xclipsen/ircbridge/autominer/walk/` (pure parts unit-
   add 5 blocks to both, ice 12. `EtherwarpStep.begin(…, aimPoint)` runs the transmission: no sneak, it aims again from
   where the feet stopped (`HideonleafAotv.aimOnto`) and clicks once the prediction from the exact eye and rotation lands
   on the cell. A transmission that lands off its cell but within its range + 2 blocks plans the walk on from there
-  (`elsewhere`); further is a foreign teleport and a failsafe stop. Events: `WARP` (etherwarp), `AOTV` (transmission).
-- The way out of the Base Camp (`leavingCamp`, la 2026-12-20): during `/warp camp` and the first trip from the camp
-  (until it ends or a block is mined) the player-nearby failsafe rests (`MinerDriver.ignoresNearbyPlayers` →
-  `BotFailsafe.check(…, nearbyPlayers = false)`); every other trip and failsafe stays as it is.
+  (`elsewhere`), and so does an etherwarp that lands on another block along its click's ray (`EtherwarpRays.landingOffRay`);
+  anything else is a foreign teleport and a failsafe stop. A click the walk gave up keeps explaining its teleport for 30
+  ticks (`CommissionWalker.lateWarp`), and "There are blocks in the way!" ends a transmission's wait only after 12 ticks:
+  Hypixel says it for a shortened transmission too, before the teleport (live 2026-12-20). Events: `WARP` (etherwarp),
+  `AOTV` (transmission).
+- Snow (live 2026-12-20 and 2026-12-24, four failsafe stops): Hypixel's etherwarp ray stops on every snow layer, a single
+  one without collision too, and the player lands on top (feet at snow y + 1.05) and drops onto it. `WarpBlocks` therefore
+  lets no snow layer pass, and `EtherwarpHops.floorTarget` aims at the snow itself (`EtherwarpRays.coverOf`) when the walk
+  cell holds one or two layers.
 - The way back (`beginReturn`): at 85 Cold (`LocationTracker.currentCold`, the sidebar's "Cold: -N❄") it warps to the
   Base Camp (`AutoMinerBot.travel`, `CampWarp`), whose campfire resets the Cold, and walks back in; the next cold
   return waits until the Cold fell to 50. A freeze to death ("You froze to death", or the Cold at 95+ just before the
   teleport) is an expected teleport and goes on the same way. After Hypixel announced a restart ("[Important] This
   server will restart soon", or the sidebar's "Server closing: m:ss", `LocationTracker.serverClosingSeconds`) the
   evacuation's world change is expected (`MinerDriver.expectsWorldChange`): the run waits for SkyBlock (90 s at most),
-  3 s more for the location, then warps to the camp and walks in with the player-nearby guard on. Any other world
+  3 s more for the location, then warps to the camp and walks in. Any other world
   change or far teleport still stops the run.
 - `/xclipsen dev commissionmacro status` shows the live `attributes(step= gravity= jump= …)`, `walk=on|off trips=
   arrived= giveUps= warps= (transmissions=) pickobulusAverage=`, `cold=`, `returns(…)`, `restart=` and the walker's `statusLine()` (with `autostep=` and the `planning(…)`

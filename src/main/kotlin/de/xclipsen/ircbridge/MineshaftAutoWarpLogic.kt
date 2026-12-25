@@ -1,6 +1,7 @@
 package de.xclipsen.ircbridge
 
 import de.xclipsen.ircbridge.FrozenCorpseDetector.FrozenCorpseType
+import de.xclipsen.ircbridge.automation.safety.BotChat
 import net.minecraft.ChatFormatting
 import java.util.EnumMap
 import java.util.Locale
@@ -94,6 +95,9 @@ internal class MineshaftCorpseRule private constructor(private val alternatives:
 	}
 }
 
+/** A party member's own mineshaft: [name] told party chat at [at] that they entered [shaft], e.g. "Onyx 1". */
+internal class MineshaftShaftReport(val name: String, val shaft: String, val at: Long)
+
 /**
  * The player's Hypixel party as far as chat showed it. [known] stays false until a line told whether and with whom the
  * player is partied (a `/party list` answer, a join, "You are not in a party."), so an unknown party is asked for
@@ -101,6 +105,9 @@ internal class MineshaftCorpseRule private constructor(private val alternatives:
  */
 internal class MineshaftPartyTracker(private val localName: () -> String) {
 	private val memberSet = linkedSetOf<String>()
+
+	/** The last shaft each member reported, by lower-case name. */
+	private val shaftReports = LinkedHashMap<String, MineshaftShaftReport>()
 
 	/** The other party members, without the player. */
 	val members: Set<String> get() = memberSet
@@ -119,9 +126,25 @@ internal class MineshaftPartyTracker(private val localName: () -> String) {
 
 	fun isMember(name: String): Boolean = memberSet.any { it.equals(name, ignoreCase = true) }
 
+	/** Party chat only reaches members, so the reporter is one, also when chat never showed them joining. */
+	fun onShaftReport(report: MineshaftShaftReport) {
+		addMember(report.name)
+		shaftReports[report.name.lowercase(Locale.ROOT)] = report
+	}
+
+	/** The member is with the player now, so no longer in the shaft they reported. */
+	fun forgetShaftReport(name: String) {
+		shaftReports -= name.lowercase(Locale.ROOT)
+	}
+
+	/** The shafts current members reported at [since] or later. */
+	fun shaftReports(since: Long): List<MineshaftShaftReport> =
+		shaftReports.values.filter { it.at >= since && isMember(it.name) }
+
 	/** Forgets everything, e.g. on disconnect. */
 	fun clear() {
 		memberSet.clear()
+		shaftReports.clear()
 		leader = null
 		known = false
 		listPending = false
@@ -225,6 +248,7 @@ internal class MineshaftPartyTracker(private val localName: () -> String) {
 
 	private fun leaveParty() {
 		memberSet.clear()
+		shaftReports.clear()
 		leader = null
 		known = true
 		listPending = false
@@ -337,6 +361,14 @@ internal object MineshaftChat {
 		else -> null
 	}
 
+	/** Another member's "Entered a Onyx 1 mineshaft!" in party chat, as SkyHanni posts it for its user. */
+	fun shaftReport(message: String, localName: String, now: Long): MineshaftShaftReport? {
+		val line = BotChat.parsePlayerLine(message)?.takeIf { it.channel == BotChat.Channel.PARTY } ?: return null
+		if (line.name.equals(localName, ignoreCase = true)) return null
+		val shaft = SHAFT_REPORT.matchEntire(line.message.trim())?.groupValues?.get(1) ?: return null
+		return MineshaftShaftReport(line.name, shaft, now)
+	}
+
 	/** Party lines with plain names only, so player chat ("[MVP+] X: ...") never matches. */
 	fun partyEvent(message: String, localName: String): MineshaftPartyEvent? {
 		when (message) {
@@ -379,6 +411,7 @@ internal object MineshaftChat {
 	// A symbol (sword, check mark, pickaxe) may lead these lines.
 	private val WARPED_IN = Regex("^(?:[^\\w\\[\\s]+ )?(.+?) warped to your (?:instance|server)$")
 	private val ENTERED_SHAFT = Regex("^(?:[^\\w\\[\\s]+ )?(.+?) entered the mineshaft!$")
+	private val SHAFT_REPORT = Regex("^Entered an? (.{1,24}) mineshaft!$")
 	private val WARP_DONE = Regex("^SkyBlock Party Warp \\((\\d+) players?\\)$")
 }
 
@@ -451,6 +484,9 @@ internal object MineshaftCorpseWidget {
  * Without invite names it warps the party once, as before. With them ("step mode") it invites every listed player who
  * is not in the party and warps again whenever a member is outside the shaft that no warp has covered yet (a joiner),
  * 5 s apart, until the shaft holds [MAX_SHAFT_PLAYERS], it caves in or the window ends.
+ *
+ * A party warp pulls members out of a mineshaft of their own, so while one reported theirs in party chat, everything
+ * but `/party list` is held ([heldBy]) until the player okays it. Without the okay nobody is warped.
  */
 internal class MineshaftWarpFlow {
 	enum class Kind(val text: String) {
@@ -518,13 +554,19 @@ internal class MineshaftWarpFlow {
 	private var previousWarpAt = 0L
 	private var lastInviteAt = 0L
 
-	/** Other players in the shaft and members a sent warp is bringing in, lower case. */
-	private val inShaft = HashSet<String>()
+	/** Other players in the shaft with their arrival time and members a sent warp is bringing in, lower case. */
+	private val inShaft = HashMap<String, Long>()
 	private val covered = HashSet<String>()
 	private var lastWarpCovered: Set<String> = emptySet()
 
 	/** Invites sent and not answered yet, oldest first: Hypixel's refusals do not name the player. */
 	private val awaitingAnswer = ArrayDeque<Invitee>()
+
+	/** The members' own shafts that hold the next command back; empty while nothing waits for the player's okay. */
+	var heldBy: List<MineshaftShaftReport> = emptyList()
+		private set
+	private val asked = HashSet<MineshaftShaftReport>()
+	private val okayed = HashSet<MineshaftShaftReport>()
 
 	val stepMode: Boolean get() = invitees.isNotEmpty()
 	val warpCap: Int get() = if (stepMode) MAX_STEP_WARP_ATTEMPTS else MAX_WARP_ATTEMPTS
@@ -559,13 +601,52 @@ internal class MineshaftWarpFlow {
 		covered.clear()
 		lastWarpCovered = emptySet()
 		awaitingAnswer.clear()
+		heldBy = emptyList()
+		asked.clear()
+		okayed.clear()
 	}
 
 	/** Nothing more to send this visit: caved in, someone else's shaft, past the window, or (without invites) warped. */
 	fun finished(now: Long, windowMs: Long): Boolean =
 		caveIn || foreignOwner != null || now - enteredAt > windowMs || (!stepMode && warpSent)
 
-	fun next(now: Long, delayMs: Long, windowMs: Long, ruleMatched: Boolean, party: MineshaftPartyTracker): Command? {
+	/** The command to send now. With [askFirst] a member's own shaft holds it back, see [heldBy] and [takeQuestion]. */
+	fun next(
+		now: Long,
+		delayMs: Long,
+		windowMs: Long,
+		ruleMatched: Boolean,
+		party: MineshaftPartyTracker,
+		askFirst: Boolean = true,
+	): Command? {
+		val command = decide(now, delayMs, windowMs, ruleMatched, party)
+		val held = askFirst && command != null && command.kind != Kind.PARTY_LIST
+		heldBy = if (held) membersInOwnShaft(party) else emptyList()
+		return command.takeIf { heldBy.isEmpty() }
+	}
+
+	/** The shafts to ask the player about, each report once; null when there is nothing new to ask. */
+	fun takeQuestion(): List<MineshaftShaftReport>? = heldBy.takeIf { asked.addAll(it) }
+
+	/** The player okays the warp despite every shaft they were asked about; false when no question was open. */
+	fun okay(): Boolean = okayed.addAll(asked)
+
+	/**
+	 * Whether a shaft [name] reports now is their own. A member who came into this one reports it within a second of
+	 * arriving; a later report means they left it for another.
+	 */
+	fun isOwnShaftReport(name: String, now: Long): Boolean {
+		val arrivedAt = inShaft[key(name)] ?: return true
+		if (now - arrivedAt <= ARRIVAL_REPORT_MS) return false
+		inShaft -= key(name)
+		return true
+	}
+
+	/** Reports count from [SHAFT_REPORT_MS] before entering and do not run out during the visit. */
+	private fun membersInOwnShaft(party: MineshaftPartyTracker): List<MineshaftShaftReport> =
+		party.shaftReports(enteredAt - SHAFT_REPORT_MS).filter { it !in okayed }
+
+	private fun decide(now: Long, delayMs: Long, windowMs: Long, ruleMatched: Boolean, party: MineshaftPartyTracker): Command? {
 		if (caveIn || foreignOwner != null || !ruleMatched || (!stepMode && warpSent)) {
 			return null
 		}
@@ -680,7 +761,7 @@ internal class MineshaftWarpFlow {
 					?.move(InviteState.LEFT, now)
 			}
 			is MineshaftPartyEvent.InShaft -> {
-				inShaft += key(event.name)
+				inShaft[key(event.name)] = now
 				invitee(event.name)?.move(InviteState.IN_SHAFT, now)
 			}
 			is MineshaftPartyEvent.Warped -> awaitingWarpResultUntil = 0L
@@ -738,5 +819,9 @@ internal class MineshaftWarpFlow {
 		const val WARP_RETRY_DELAY_MS = 3_000L
 		const val LEAD_SETTLE_MS = 1_500L
 		const val INVITE_ANSWER_WINDOW_MS = 3_000L
+
+		/** How long a member counts as busy in the shaft they reported: nothing in chat tells when they leave it. */
+		const val SHAFT_REPORT_MS = 120_000L
+		const val ARRIVAL_REPORT_MS = 10_000L
 	}
 }

@@ -38,6 +38,7 @@ Aktuelle Version: `1.4.5`
 - `/xclipsen` - Settings oeffnen.
 - `/xclipsen hud` - HUD-Editor oeffnen.
 - `/xclipsen macros` - Macro Launcher oeffnen (wie die Taste `B`).
+- `/xclipsen mineshaftautowarp warp` - Mineshaft AutoWarp trotzdem warpen lassen, wenn ein Partymitglied gerade einen eigenen Mineshaft hat (wie der Klick auf `[Warp anyway]`).
 - `/xclipsen dev macros status` - Zustand des Macro Launchers und aller Makros anzeigen (Dev-Modus erforderlich).
 - `/xclipsen experiments start|stop|toggle` - Auto-Experiments-Macro am Experimentation Table starten oder stoppen (Escape stoppt ebenfalls).
 - `/xclipsen miner start|stop` - Auto Miner starten oder stoppen (wie der Macro Launcher).

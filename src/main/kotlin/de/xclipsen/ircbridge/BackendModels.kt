@@ -406,8 +406,6 @@ class BridgeConfig {
 	@JvmField var autoMinerPortalAlertSoundPitch: Float = 1.0f
 	@JvmField var autoMinerMaxRuntimeMinutes: Int = 0
 	@JvmField var autoMinerFailsafeRotation: Boolean = true
-	@JvmField var autoMinerFailsafePlayerNearby: Boolean = true
-	@JvmField var autoMinerFailsafePlayerRadius: Int = 16
 	@JvmField var autoMinerFailsafeStaffChat: Boolean = true
 	@JvmField var autoMinerFailsafeNameMention: Boolean = true
 	@JvmField var autoMinerFailsafeChatWords: String = ""
@@ -433,8 +431,6 @@ class BridgeConfig {
 	@JvmField var commissionMacroIdleTimeoutSeconds: Int = AutoMinerOptions.DEFAULT_IDLE_TIMEOUT_SECONDS
 	@JvmField var commissionMacroMaxRuntimeMinutes: Int = 0
 	@JvmField var commissionMacroFailsafeRotation: Boolean = true
-	@JvmField var commissionMacroFailsafePlayerNearby: Boolean = true
-	@JvmField var commissionMacroFailsafePlayerRadius: Int = 16
 	@JvmField var commissionMacroFailsafeStaffChat: Boolean = true
 	@JvmField var commissionMacroFailsafeNameMention: Boolean = true
 	@JvmField var commissionMacroFailsafeChatWords: String = ""
@@ -446,6 +442,7 @@ class BridgeConfig {
 	@JvmField var commissionMacroStatusHudEnabled: Boolean = true
 	@JvmField var mineshaftAutoWarpInviteNames: String = ""
 	@JvmField var mineshaftAutoWarpInviteTimeoutSeconds: Int = 60
+	@JvmField var mineshaftAutoWarpAskWhenBusy: Boolean = true
 	@JvmField var deploybleModuleEnabled: Boolean = false
 	@JvmField var slayerModuleEnabled: Boolean = false
 	@JvmField var slayerSpawnAnnouncerEnabled: Boolean = true
@@ -799,8 +796,6 @@ class BridgeConfig {
 		it.autoMinerPortalAlertSoundPitch = autoMinerPortalAlertSoundPitch
 		it.autoMinerMaxRuntimeMinutes = autoMinerMaxRuntimeMinutes
 		it.autoMinerFailsafeRotation = autoMinerFailsafeRotation
-		it.autoMinerFailsafePlayerNearby = autoMinerFailsafePlayerNearby
-		it.autoMinerFailsafePlayerRadius = autoMinerFailsafePlayerRadius
 		it.autoMinerFailsafeStaffChat = autoMinerFailsafeStaffChat
 		it.autoMinerFailsafeNameMention = autoMinerFailsafeNameMention
 		it.autoMinerFailsafeChatWords = autoMinerFailsafeChatWords
@@ -825,8 +820,6 @@ class BridgeConfig {
 		it.commissionMacroIdleTimeoutSeconds = commissionMacroIdleTimeoutSeconds
 		it.commissionMacroMaxRuntimeMinutes = commissionMacroMaxRuntimeMinutes
 		it.commissionMacroFailsafeRotation = commissionMacroFailsafeRotation
-		it.commissionMacroFailsafePlayerNearby = commissionMacroFailsafePlayerNearby
-		it.commissionMacroFailsafePlayerRadius = commissionMacroFailsafePlayerRadius
 		it.commissionMacroFailsafeStaffChat = commissionMacroFailsafeStaffChat
 		it.commissionMacroFailsafeNameMention = commissionMacroFailsafeNameMention
 		it.commissionMacroFailsafeChatWords = commissionMacroFailsafeChatWords
@@ -838,6 +831,7 @@ class BridgeConfig {
 		it.commissionMacroStatusHudEnabled = commissionMacroStatusHudEnabled
 		it.mineshaftAutoWarpInviteNames = mineshaftAutoWarpInviteNames
 		it.mineshaftAutoWarpInviteTimeoutSeconds = mineshaftAutoWarpInviteTimeoutSeconds
+		it.mineshaftAutoWarpAskWhenBusy = mineshaftAutoWarpAskWhenBusy
 		it.deploybleModuleEnabled = deploybleModuleEnabled
 		it.slayerModuleEnabled = slayerModuleEnabled
 		it.slayerSpawnAnnouncerEnabled = slayerSpawnAnnouncerEnabled
