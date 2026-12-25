@@ -18,7 +18,7 @@ The walk itself (`Walk…`, `HopScan`, `PlayerCells` below, and `EtherwarpHops` 
 | Piece | API | What it does |
 |---|---|---|
 | `WalkCells` | `move(cells, x, y, z, dir, out, physics)` → `NONE`/`WALK`/`JUMP`/`DROP` with the target feet; `standable`, `passable`, `penalty`, `lineWalkable`, `standingCell` | Walkable cells over the shared `WarpCells` view (`EtherwarpRays.levelCells`): 2 blocks of room, a solid floor (slabs, stairs and snow layers by their collision top), steps up to the step height without a jump, jumps up to the jump apex less 0.05, drops of up to 2 blocks (by the safe fall distance), all from `WalkPhysics` (vanilla: step 0.6, jump 1.2); lava, fire, magma, powder snow, cobwebs, cactus and water in the body are never entered. Penalties: next to a wall 0.12, at an edge 0.5, next to harm 3.0. `lineWalkable` is the straight line of a body (floor under it all along, steps, head room). `standingCell` hanging over an edge is the block that carries the body, not a lower floor beside it. |
-| `WalkPhysics` | `WalkPhysics(stepHeight, gravity, jumpStrength, safeFallDistance, fallDamageMultiplier)`; `read(player)`, `jumpHeight`, `jumpReach`, `maxDrop`, `maxFall`, `movesDiffer` | The player's movement attributes, read live instead of vanilla's constants: the Autostep talisman's step height 1.0 walks up a full block, the Gravity Talisman's gravity lowers the jump apex (`jumpApex`: 1.25 at 0.08, 0.93 at 0.12, so no full-block jump). |
+| `WalkPhysics` | `WalkPhysics(stepHeight, gravity, jumpStrength, safeFallDistance, fallDamageMultiplier)`; `read(player)`, `jumpHeight`, `jumpReach`, `maxDrop`, `maxFall`, `movesDiffer` | The player's movement attributes, read live instead of vanilla's constants: the Autostep talisman's step height (1.2, kept through a sneak by `Autostep.Tracker.planned`) walks up a full block, the Gravity Talisman's gravity lowers the jump apex (`jumpApex`: 1.25 at 0.08, 0.93 at 0.12, so no full-block jump). |
 | `WalkSearch` | `WalkSearch(cells, start, goal = NO_GOAL, maxNodes, maxCost, bannedEdges, floorCost, physics)`; `run(budget)` per tick → `RUNNING`/`FOUND`/`EXHAUSTED`; `pathTo`, `partialPath`, `forEachSettled`, `costOf` | Grid Dijkstra (no goal: every cell within `maxCost`) or A* (with a goal, admissible octile heuristic) in slices, 8 directions without corner cutting. Costs: length + jump 1.0 + drop 0.3 + 0.3 per block + penalties + `floorCost` (the walker prices ice floors 0.4). Banned edges let a replan go around a step it stalled on. |
 | `WalkPath` | `WalkPath.smooth(cells, raw)`; `length`, `gridLength`, `jumps`, `drops`, `segmentKind`, `pointX/Z/Feet`, `arcs`, `pointAt`, `cellAt`, `cellArc`, `tail` | Pulls the grid path taut: a waypoint is dropped while the straight line to a later one is walkable for the body (`lineWalkable`, steps included), segments at most 16 blocks; jumps and drops stay waypoints. Points and cells by arc length for the look-ahead and the warps. |
 | `WalkFollower` | `WalkFollower(cells, path, ahead, slippery, physics)`; `update(x, y, z, vx, vz, onGround, friction, stepHeight, sneak)` → `Steer(targetX/Z, lookX/Y/Z, sprint, jump, brake, drop, clear, arrived, progress, offPath, segment)` | Pure pursuit: the feet head for the furthest point up to 4 to 6 blocks ahead on the path (drawn per walk) that a straight walkable line reaches, so corners come out round; without a clear line back onto the path. The look point moves along the path the same way. Jump at a rise the step height in force does not walk up (`jumpsRise`), brake in time to coast into the end, a drop or slow ice (coast = v / (1 − 0.91·friction): 2.2 blocks of glide per block/tick on stone, 9.2 on packed ice), arrival within 0.3 (0.6 when standing) once the coast stays on the ground. |
@@ -257,9 +257,8 @@ starts with the throw, so a 15 s hold at a 36 s cooldown already costs up to 30 
 - `scripts/sim-walker.sh [seconds]`: the walker alone (`WalkerSim`: walker + `ScriptedMiner` limited to the goal +
   a harness Pickobulus by `rule`, `always` or `off`), report `scripts/sim-walker-report.py` with an unbounded
   reference search per trip for detours (> 1.5 × the shortest path).
-- `XCLIPSEN_WALK_TRIPS=1 scripts/sim-walker.sh 500`: 14 fixed trips without mining (`WalkerTrips`), report
-  `scripts/sim-walker-trips-report.py` (ticks per trip, standing before clicks, gaps between chained clicks, warp
-  outcomes, falls, turns); `XCLIPSEN_WALK_GEAR=none` on foot.
+- `XCLIPSEN_TRIP_PROFILE=P0 scripts/sim-travel.sh glacite 10,12,13`: the 14 fixed trips through the tunnels without mining,
+  as they ran for phase 4 below; the other islands, trips and player profiles are in docs/testing.md ("Travel simulation").
 - `scripts/sim-walk-to-ore.sh [seconds]`: the Commission Macro itself (`XCLIPSEN_SIM_MINER=commission`) with the sim's
   Glacite Tunnels commissions (`XCLIPSEN_SIM_COMMISSIONS=glacite`: Glacite, Umber, Tungsten and Onyx Collector) and the
   kit drill's simulated Pickobulus (`pickobulusAbility=true`, `SimPickaxeAbility`: tab line "Pickobulus: Available" /
@@ -340,7 +339,10 @@ The start at the camp warp point itself (`XCLIPSEN_SIM_START_AT=0.5,128,200.5`) 
 the not yet loaded camp before the server put it back (a teleport failsafe); `AutoTest` now waits up to 400 ticks for
 the player to stand at the start position before it starts the miner.
 
-### Phase 4: travel on the run (2026-12-25, `XCLIPSEN_WALK_TRIPS=1`, speed 350, 14 fixed trips)
+### Phase 4: travel on the run (2026-12-25, speed 350, 14 fixed trips)
+
+The sim did not refill the food bar then: from the tenth trip on foot the player could not sprint, so the on-foot ticks
+are too high for both versions.
 
 | Run | Arrived | Ticks, all trips | Still before a click (median, max) | Gap between chained clicks (median) | Failed warps | Falls | Camera max per tick | Turn per block |
 |---|---|---|---|---|---|---|---|---|

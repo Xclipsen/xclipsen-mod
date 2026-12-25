@@ -1,0 +1,17 @@
+# Trips of the travel simulation. The columns: README.md in this folder.
+
+island | galatea | GALATEA | -548,109,-23 | overworld
+
+galatea | 2 | Landing to the trees | -548,109,-23 | -566,81,-6 | corners and height | foot | corner>=50 wall<=3
+galatea | 4a | Stairs up | -568,81,-6 | -568,89,-18 | real cost of stairs | foot | time<=1.15
+galatea | 4b | Stairs down | -568,89,-18 | -568,81,-6 | real cost of stairs | foot | time<=1.15
+galatea | 6a | Gap two wide | -748,119,21 | -743,119,21 | a jump or a sensible way round | foot | falls=0
+galatea | 6b | Gap three wide | -696,114,-63 | -690,114,-63 | a jump or a sensible way round | foot | falls=0
+galatea | 7 | Low ceiling | -594,124,12 | -594,124,18 | passage two blocks high | foot | jumps=0
+galatea | 11 | Across the island | -548,109,-23 | -748,119,21 | a long way in height | - | still<=10
+galatea | 13a | Mixed way | -548,109,-23 | -617,88,21 | mix and style | - | walk>=60
+galatea | 13b | Mixed way | -738,119,3 | -702,95,-20 | mix and style | - | walk>=60
+galatea | 13c | Mixed way | -618,88,-5 | -548,109,-23 | mix and style | - | walk>=60
+galatea | 15a | Pond in the way | -753,119,-9 | -753,119,1 | avoids water or gets out | foot | water<=40
+galatea | 15b | Lake in the way | -618,88,-5 | -617,88,21 | avoids water or gets out | foot | water<=40
+galatea | 15c | Out of the lake | -623,83,-4 | -617,88,21 | avoids water or gets out | foot | water<=40

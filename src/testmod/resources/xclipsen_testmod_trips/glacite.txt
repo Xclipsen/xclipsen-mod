@@ -1,0 +1,34 @@
+# Trips of the travel simulation. The columns: README.md in this folder.
+
+island | glacite | DWARVEN_MINES | 37,202,-123 | overworld
+
+glacite | 3a | Door one block wide, tunnels | -21,121,240 | -10,121,236 | aim through one block | foot | stalls=0 replans=0
+glacite | 3b | Door one block wide, mines | -55,139,-12 | -60,139,-1 | aim through one block | foot | stalls=0 replans=0
+glacite | 4a | Stairs up | 126,151,158 | 88,196,173 | real cost of stairs | foot | time<=1.15
+glacite | 4b | Stairs down | 88,196,173 | 126,151,158 | real cost of stairs | foot | time<=1.15
+glacite | 5a | Slope of full blocks, up | 32,143,188 | 44,155,186 | Autostep steps, jumps without it | foot | autostepjumps=0
+glacite | 5b | Slope of full blocks, down | 44,155,186 | 32,143,188 | the way back | foot | falls=0
+glacite | 7a | Low ceiling, beams | 3,201,-110 | 9,201,-112 | passage two blocks high | foot | jumps=0
+glacite | 7b | Low ceiling, passage | -102,150,71 | -98,150,80 | passage two blocks high | foot | jumps=0
+glacite | 10 | Winding way down | 84,151,348 | 108,122,309 | the hardest known trip | - | replans<=1
+glacite | 12 | Etherwarp chain | 25,124,362 | -88,151,337 | several warps in a row | - | chain<=12
+glacite | 13a | Mixed way | -41,146,358 | -88,151,337 | mix and style | - | walk>=60
+glacite | 13b | Mixed way | -10,121,208 | -53,123,289 | mix and style | - | walk>=60
+glacite | 13c | Mixed way | 108,122,309 | 80,118,300 | mix and style | - | walk>=60
+glacite | 13d | Mixed way | 25,124,362 | 25,120,269 | mix and style | - | walk>=60
+glacite | 13e | Mixed way | -39,125,290 | -10,121,208 | mix and style | - | walk>=60
+glacite | 13f | Mixed way | 80,118,300 | -10,121,208 | mix and style | - | walk>=60
+glacite | 13g | Mixed way | 52,134,329 | 84,151,348 | mix and style | - | walk>=60
+glacite | 13h | Mixed way | -53,123,289 | -10,121,208 | mix and style | - | walk>=60
+glacite | 13i | Mixed way | 25,120,269 | 25,124,362 | mix and style | - | walk>=60
+glacite | 13j | Mixed way | 80,118,300 | 25,124,362 | mix and style | - | walk>=60
+glacite | 13k | Mixed way | -39,125,290 | 108,122,309 | mix and style | - | walk>=60
+glacite | 13l | Mixed way | -10,121,208 | 25,120,269 | mix and style | - | walk>=60
+glacite | 16 | Ice | -8,132,388 | 12,132,388 | coasting on ice | foot | falls=0 stop<=1.5
+glacite | 17 | Snow layers | 0,149,305 | 41,154,326 | warps stop on snow | - | elsewhere=0
+glacite | 20a | One silent refusal | 25,124,362 | -88,151,337 | plans on from the miss | warpRefuseNext=1 | samewarp=0 resume<=10
+glacite | 20b | Three silent refusals | 25,124,362 | -88,151,337 | plans on from the miss | warpRefuseNext=3 | samewarp=0 resume<=10
+glacite | 21a | Set back once | 25,120,269 | 25,124,362 | keeps going | foot lagBackBlocks=3 lagBackTimes=1 lagBackAfter=20 | resume<=10
+glacite | 21b | Set back three times | 25,120,269 | 25,124,362 | a way around the spot | foot lagBackBlocks=3 lagBackTimes=3 lagBackAfter=20 | resume<=10
+glacite | 22 | Pushed | 84,151,348 | 108,122,309 | planning from below | foot pushSpeed=0.8 pushAfter=15 | replan<=10
+glacite | 24 | No warps in the whole area | -10,121,208 | 25,120,269 | learns that warps do nothing here | noWarpRadius=2000 | samewarp=0
