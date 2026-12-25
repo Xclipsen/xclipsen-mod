@@ -2,6 +2,11 @@ package de.xclipsen.ircbridge
 
 import com.google.gson.JsonObject
 import com.google.gson.JsonParser
+import org.junit.jupiter.api.io.TempDir
+import org.slf4j.LoggerFactory
+import java.nio.file.Files
+import java.nio.file.Path
+import java.util.UUID
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -16,7 +21,6 @@ class CommissionMacroMigrationTest {
 		stored.get("autoMinerModuleEnabled")?.let { autoMinerModuleEnabled = it.asBoolean }
 		stored.get("autoMinerLookSpeedPercent")?.let { autoMinerLookSpeedPercent = it.asInt }
 		stored.get("autoMinerMaxRuntimeMinutes")?.let { autoMinerMaxRuntimeMinutes = it.asInt }
-		stored.get("autoMinerFailsafePlayerRadius")?.let { autoMinerFailsafePlayerRadius = it.asInt }
 		stored.get("autoMinerStartProfileId")?.let { autoMinerStartProfileId = it.asString }
 		stored.get("autoMinerStatusHudEnabled")?.let { autoMinerStatusHudEnabled = it.asBoolean }
 	}
@@ -25,7 +29,7 @@ class CommissionMacroMigrationTest {
 	fun `the Commissions preset moves into the Commission Macro with its tuning`() {
 		val json = """{"autoMinerModuleEnabled": true, "autoMinerPreset": "commissions", "autoMinerPigeonClaim": false,
 			"autoMinerWalkToOre": true, "autoMinerLookSpeedPercent": 140, "autoMinerMaxRuntimeMinutes": 90,
-			"autoMinerFailsafePlayerRadius": 24, "autoMinerStartProfileId": "mining", "autoMinerStatusHudEnabled": false}"""
+			"autoMinerStartProfileId": "mining", "autoMinerStatusHudEnabled": false}"""
 		val config = loaded(json)
 
 		assertTrue(commissionMacroFromLegacy(settings(json), config))
@@ -35,7 +39,6 @@ class CommissionMacroMigrationTest {
 		assertFalse(config.commissionMacroPigeonClaim)
 		assertEquals(140, config.commissionMacroLookSpeedPercent)
 		assertEquals(90, config.commissionMacroMaxRuntimeMinutes)
-		assertEquals(24, config.commissionMacroFailsafePlayerRadius)
 		assertFalse(config.commissionMacroStatusHudEnabled)
 		// The Auto Miner keeps its own copy and, its Preset gone, works a vein.
 		assertTrue(autoMinerVeinFromLegacy(settings(json), config))
@@ -68,6 +71,24 @@ class CommissionMacroMigrationTest {
 		val vein = """{"autoMinerModuleEnabled": true, "autoMinerMineshaftHunting": false, "commissionMacroModuleEnabled": false}"""
 		assertFalse(autoMinerVeinFromLegacy(settings(vein), loaded(vein)))
 		assertFalse(autoMinerVeinFromLegacy(settings("{}"), BridgeConfig()))
+	}
+
+	@Test
+	fun `a config with the removed Player Nearby failsafe still loads`(@TempDir configDir: Path) {
+		val file = configDir.resolve("Xclipsen").resolve("config.json")
+		Files.createDirectories(file.parent)
+		Files.writeString(
+			file,
+			"""{"autoMinerModuleEnabled": true, "autoMinerFailsafePlayerNearby": true, "autoMinerFailsafePlayerRadius": 24,
+				"autoMinerLookSpeedPercent": 140, "commissionMacroModuleEnabled": true, "commissionMacroFailsafePlayerNearby": false,
+				"commissionMacroFailsafePlayerRadius": 8, "commissionMacroMaxRuntimeMinutes": 90}""",
+		)
+		val config = BridgeConfigManager(LoggerFactory.getLogger("commission-macro-migration-test"), configDir)
+			.load(UUID.fromString("0f8d2c3e-6a1b-4c5d-9e7f-102132435465"))
+		assertTrue(config.autoMinerModuleEnabled)
+		assertEquals(140, config.autoMinerLookSpeedPercent)
+		assertTrue(config.commissionMacroModuleEnabled)
+		assertEquals(90, config.commissionMacroMaxRuntimeMinutes)
 	}
 
 	@Test

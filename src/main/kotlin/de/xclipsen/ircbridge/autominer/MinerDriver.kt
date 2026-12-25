@@ -30,9 +30,6 @@ internal interface MinerDriver {
 	/** The Mithril Gourmand turns the plan to Mithril while it runs (and its alerts play). */
 	val followsGourmand: Boolean get() = false
 
-	/** Other players nearby do not stop the run right now (a crowded place it only passes); the guard holds otherwise. */
-	fun ignoresNearbyPlayers(): Boolean = false
-
 	/** Why this module cannot start here, after the engine's shared checks, or null. Field reads only. */
 	fun startBlocker(): String?
 

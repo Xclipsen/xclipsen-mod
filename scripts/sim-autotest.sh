@@ -24,8 +24,7 @@
 #   XCLIPSEN_SIM_WALK           mining: walk while the miner runs, repeated: <keys>:<ticks>[,...] with keys forward, back,
 #                               left, right, jump, sneak, sprint joined by '+', or stop (e.g. forward:20,stop:40,left+sneak:15)
 #   XCLIPSEN_SIM_DUMMY          mining: x,y,z[;x,y,z...] feet positions of a dummy player only the client sees, moved to the
-#                               next one every 15 s (add autoMinerFailsafePlayerNearby=false, or
-#                               commissionMacroFailsafePlayerNearby=false, to XCLIPSEN_SIM_MINER_CONFIG)
+#                               next one every 15 s
 #   XCLIPSEN_SIM_LABEL          name of the run; output in build/sim-autotest/<label>/ (default: sim-<unix time>)
 #   XCLIPSEN_SIM_LATENCY        input latency in ticks; AutoTest adds a jitter of 0-1 (default 3: the Hypixel round trip)
 #   XCLIPSEN_SIM_VARIATION      macro route/target variation 0..1 (default: the macro default)

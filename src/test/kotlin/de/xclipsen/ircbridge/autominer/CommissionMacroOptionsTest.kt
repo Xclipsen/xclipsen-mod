@@ -19,14 +19,12 @@ class CommissionMacroOptionsTest {
 		val config = BridgeConfig().apply {
 			commissionMacroLookSpeedPercent = 1
 			commissionMacroIdleTimeoutSeconds = 100_000
-			commissionMacroFailsafePlayerRadius = 500
 			commissionMacroMineshaftSoundVolume = Float.NaN
 			commissionMacroFailsafeAlertSoundPitch = 9f
 		}
 		CommissionMacroOptions.normalize(config)
 		assertEquals(AutoMinerOptions.MIN_LOOK_SPEED_PERCENT, config.commissionMacroLookSpeedPercent)
 		assertEquals(AutoMinerOptions.MAX_IDLE_TIMEOUT_SECONDS, config.commissionMacroIdleTimeoutSeconds)
-		assertEquals(AutoMinerOptions.MAX_PLAYER_RADIUS, config.commissionMacroFailsafePlayerRadius)
 		assertEquals(AutoMinerOptions.DEFAULT_PORTAL_SOUND_VOLUME, config.commissionMacroMineshaftSoundVolume)
 		assertEquals(2f, config.commissionMacroFailsafeAlertSoundPitch)
 	}
@@ -35,9 +33,8 @@ class CommissionMacroOptionsTest {
 	fun `each module has its own engine settings`() {
 		val config = BridgeConfig().apply {
 			autoMinerLookSpeedPercent = 60
-			autoMinerFailsafePlayerNearby = true
 			commissionMacroLookSpeedPercent = 150
-			commissionMacroFailsafePlayerNearby = false
+			commissionMacroFailsafeRotation = false
 			commissionMacroStopAtMineshaft = false
 			commissionMacroEtherwarp = false
 		}
@@ -46,8 +43,8 @@ class CommissionMacroOptionsTest {
 		try {
 			assertEquals("Auto Miner", AutoMinerOptions.engine.label)
 			assertEquals("Commission Macro", CommissionMacroOptions.engine.label)
-			assertTrue(AutoMinerOptions.engine.playerRadius > 0.0)
-			assertEquals(0.0, CommissionMacroOptions.engine.playerRadius)
+			assertTrue(AutoMinerOptions.engine.forcedRotation)
+			assertFalse(CommissionMacroOptions.engine.forcedRotation)
 			assertTrue(CommissionMacroOptions.engine.lookSpeed > AutoMinerOptions.engine.lookSpeed)
 			assertFalse(CommissionMacroOptions.stopAtMineshaft)
 			assertFalse(CommissionMacroOptions.etherwarp)
