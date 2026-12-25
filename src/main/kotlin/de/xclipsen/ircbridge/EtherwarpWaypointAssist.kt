@@ -8,6 +8,7 @@ import de.xclipsen.ircbridge.automation.EtherwarpRays
 import de.xclipsen.ircbridge.automation.HumanRotation
 import de.xclipsen.ircbridge.automation.WarpBlocks
 import de.xclipsen.ircbridge.automation.safety.BotStopCause
+import de.xclipsen.ircbridge.debug.PathGoto
 import de.xclipsen.ircbridge.divan.DivanTreasureMacro
 import de.xclipsen.ircbridge.hideonleaf.HideonleafBot
 import net.minecraft.ChatFormatting
@@ -113,6 +114,7 @@ object EtherwarpWaypointAssist {
 			DivanTreasureMacro.stop("paused by the etherwarp waypoint keybind", BotStopCause.USER)
 			feedback("Divan Treasure Macro paused for the etherwarp; start it again when you want.", ChatFormatting.YELLOW)
 		}
+		PathGoto.stop("the etherwarp waypoint keybind took over", BotStopCause.USER)
 		target = next
 		targetCell = BlockPos.asLong(next.x, next.y, next.z)
 		landingCell = EtherwarpRays.NONE
