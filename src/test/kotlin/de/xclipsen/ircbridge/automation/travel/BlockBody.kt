@@ -14,9 +14,11 @@ import net.minecraft.server.packs.PackType
 import net.minecraft.server.packs.repository.ServerPacksSource
 import net.minecraft.server.packs.resources.MultiPackResourceManager
 import net.minecraft.tags.BlockTags
+import net.minecraft.tags.FluidTags
 import net.minecraft.tags.TagLoader
 import net.minecraft.world.item.Item
 import net.minecraft.world.level.BlockGetter
+import net.minecraft.world.level.ClipContext
 import net.minecraft.world.level.CollisionGetter
 import net.minecraft.world.level.block.Blocks
 import net.minecraft.world.level.block.FenceGateBlock
@@ -26,6 +28,8 @@ import net.minecraft.world.level.block.entity.BlockEntity
 import net.minecraft.world.level.block.state.BlockState
 import net.minecraft.world.level.material.FluidState
 import net.minecraft.world.phys.AABB
+import net.minecraft.world.phys.HitResult
+import net.minecraft.world.phys.Vec3
 import net.minecraft.world.phys.shapes.CollisionContext
 import net.minecraft.world.phys.shapes.Shapes
 import net.minecraft.world.phys.shapes.VoxelShape
@@ -33,6 +37,7 @@ import java.util.IdentityHashMap
 import kotlin.math.abs
 import kotlin.math.floor
 import kotlin.math.sign
+import kotlin.math.sin
 
 /** A small world of real block states (air unless set). [cells] is what the walker sees of it, a [BlockBody] what is there. */
 internal open class BlockWorld : BlockGetter {
@@ -79,16 +84,17 @@ internal open class BlockWorld : BlockGetter {
 }
 
 /**
- * A player body with the game's own movement (26.3 `LivingEntity.travelInAir`, `Entity.move` and `Entity.collide`) on real
- * block shapes: walls, steps up to [stepHeight], jumps, sneaking at edges, ladders and vines, and what a block does to a
- * body in or on it ([BlockEffects]: cobwebs, soul sand, honey, slime, ice). [WalkBody] knows only the top of a block and
- * is quicker; this one is for the shapes. Not in here: swimming ([wet] says that the body is in a fluid), entities, damage
- * ([hurt] says that the body touched something harmful).
+ * A player body with the game's own movement (26.3 `LivingEntity.travelInAir`, `travelInWater` and `travelInLava`,
+ * `Entity.move` and `Entity.collide`) on real block shapes: walls, steps up to [stepHeight], jumps, sneaking at edges, ladders
+ * and vines, wading, floating, swimming and currents, the lift out of a liquid over a bank, and what a block does to a body in
+ * or on it ([BlockEffects]: cobwebs, soul sand, honey, slime, ice). [WalkBody] knows only the top of a block and is quicker;
+ * this one is for the shapes. Not in here: bubble columns, entities, damage ([hurt] says that the body touched something
+ * harmful, [landedFall] how deep it fell). [waterEfficiency] is the attribute Depth Strider raises by a third per level.
  */
 internal class BlockBody(
 	private val world: BlockWorld, var x: Double, var y: Double, var z: Double, private val speedAttribute: Double,
 	var stepHeight: Double = WalkPhysics.VANILLA_STEP_HEIGHT, private val gravity: Double = WalkPhysics.VANILLA_GRAVITY,
-	private val jumpStrength: Double = WalkPhysics.VANILLA_JUMP_STRENGTH, private val jumpBoost: Int = 0,
+	private val jumpStrength: Double = WalkPhysics.VANILLA_JUMP_STRENGTH, private val jumpBoost: Int = 0, private val waterEfficiency: Double = 0.0,
 ) {
 	var vx = 0.0
 	var vy = 0.0
@@ -99,7 +105,20 @@ internal class BlockBody(
 	var pushes = false
 		private set
 	var yaw = 0.0f
+	var pitch = 0.0f
 	var sprinting = false
+		private set
+	var swimming = false
+		private set
+	/** Water and lava over the feet as the last tick began, in blocks: 0 outside of it. */
+	var waterHeight = 0.0
+		private set
+	var lavaHeight = 0.0
+		private set
+	var eyesInWater = false
+		private set
+	/** The deepest fall that ended on the ground, as fall damage counts it. */
+	var landedFall = 0.0
 		private set
 	/** The body touched something harmful, a portal, a fluid in its last tick. */
 	var hurt = false
@@ -112,6 +131,7 @@ internal class BlockBody(
 	var touched: BlockState? = null
 		private set
 
+	private var fall = 0.0
 	private var height = STANDING
 	private var sneaking = false
 	private var stuckX = 0.0
@@ -136,32 +156,72 @@ internal class BlockBody(
 
 	private fun box(px: Double = x, py: Double = y, pz: Double = z, tall: Double = height) = AABB(px - HALF, py, pz - HALF, px + HALF, py + tall, pz + HALF)
 
-	/** One client tick with these keys: vanilla's order of jump, push, move, friction and the effects of the blocks touched. */
-	fun tick(forward: Int, strafe: Int, jump: Boolean, sprint: Boolean, sneak: Boolean) {
-		if (abs(vx) < TINY) vx = 0.0
-		if (abs(vy) < TINY) vy = 0.0
-		if (abs(vz) < TINY) vz = 0.0
-		// The crouch follows the key a tick later: the first tick of a sneak pushes at full speed, the first one after it still slowly.
-		height = if ((sneaking || !free(box(tall = STANDING))) && free(box(tall = CROUCHING))) CROUCHING else STANDING
+	/** One client tick with these keys: vanilla's order of currents, sprint, jump, push, move, friction and the effects of the blocks touched. */
+	fun tick(forward: Int = 0, strafe: Int = 0, jump: Boolean = false, sprint: Boolean = false, sneak: Boolean = false) {
+		// The pose follows the key a tick later: the first tick of a sneak pushes at full speed, the first one after it still slowly.
+		height = pose()
 		sneaking = sneak
-		sprinting = forward > 0 && !sneak && (sprint || sprinting) && !(sprinting && pushes)
+		val sawWater = eyesInWater
+		readLiquids()
+		val underWater = sawWater && waterHeight > 0.0
+		swimming = sprinting && waterHeight > 0.0 && (swimming || underWater && inside().fluidState.`is`(FluidTags.WATER))
+		if (waterHeight > 0.0) fall = 0.0 else if (lavaHeight > 0.0) fall *= 0.5
+		val slow = height == CROUCHING && !swimming || height == SWIMMING && waterHeight == 0.0
+		val shallow = waterHeight > 0.0 && !underWater
+		if (sprint && forward > 0 && !shallow && (!slow || underWater)) sprinting = true
+		if (sprinting) sprinting = if (swimming) forward > 0 || onGround || sneak else forward > 0 && !shallow && !pushes
+		if (waterHeight > 0.0 && sneak) vy -= LIQUID_KEY
+		if (vx * vx + vz * vz < TINY * TINY) {
+			vx = 0.0
+			vz = 0.0
+		}
+		if (abs(vy) < TINY) vy = 0.0
+		jumpKey(jump)
+		if (swimming) {
+			val look = -sin(Math.toRadians(pitch.toDouble()))
+			if (look <= 0.0 || jump || !at(x, y + 0.9, z).fluidState.isEmpty) vy += (look - vy) * if (look < -0.2) 0.085 else 0.06
+		}
+		val input = TravelKeys.keyInputScale(forward, strafe, slow, 0.3)
+		when {
+			waterHeight > 0.0 -> travelInWater(forward, strafe, input, sneak)
+			lavaHeight > 0.0 -> travelInLava(forward, strafe, input, sneak)
+			else -> travelInAir(forward, strafe, input, jump, sneak)
+		}
+		touch()
+	}
+
+	private fun pose(): Double {
+		val wanted = if (swimming) SWIMMING else if (sneaking) CROUCHING else STANDING
+		return if (fits(wanted)) wanted else if (fits(CROUCHING)) CROUCHING else if (fits(SWIMMING)) SWIMMING else height
+	}
+
+	/** Up in a liquid, but a full jump with the feet on the ground and little of it over them. */
+	private fun jumpKey(jump: Boolean) {
 		if (jumpDelay > 0) jumpDelay--
 		if (!jump) jumpDelay = 0
-		if (jump && onGround && jumpDelay == 0) {
+		if (!jump) return
+		val deep = if (lavaHeight > 0.0) lavaHeight else waterHeight
+		if (deep > 0.0 && !(onGround && deep <= JUMP_DEPTH)) {
+			vy += LIQUID_KEY
+		} else if (onGround && jumpDelay == 0) {
 			vy = maxOf(vy, jumpStrength * jumpFactor() + 0.1 * jumpBoost)
-			if (sprinting) {
-				val push = TravelKeys.keyPush(yaw, 1, 0, 0.2)
-				vx += push[0]
-				vz += push[1]
-			}
+			if (sprinting) push(1, 0, 0.2)
 			jumpDelay = JUMP_DELAY
 		}
+	}
+
+	private fun push(forward: Int, strafe: Int, amount: Double) {
+		val push = TravelKeys.keyPush(yaw, forward, strafe, amount)
+		vx += push[0]
+		vz += push[1]
+	}
+
+	private fun travelInAir(forward: Int, strafe: Int, input: Double, jump: Boolean, sneak: Boolean) {
 		val ground = if (onGround) friction else 1.0
 		val push = if (!onGround) (if (sprinting) 0.026 else 0.02) else if (ground > 0.6) speed * (0.21600002 / (ground * ground * ground)) else speed
-		val keys = TravelKeys.keyPush(yaw, forward, strafe, push * TravelKeys.keyInputScale(forward, strafe, height == CROUCHING, 0.3))
-		vx += keys[0]
-		vz += keys[1]
+		push(forward, strafe, push * input)
 		if (climbing()) {
+			fall = 0.0
 			vx = vx.coerceIn(-CLIMB, CLIMB)
 			vz = vz.coerceIn(-CLIMB, CLIMB)
 			vy = maxOf(vy, if (sneak && !inside().`is`(Blocks.SCAFFOLDING)) 0.0 else -CLIMB)
@@ -171,7 +231,91 @@ internal class BlockBody(
 		vy = (vy - gravity) * 0.98
 		vx *= ground * 0.91
 		vz *= ground * 0.91
-		touch()
+	}
+
+	private fun travelInWater(forward: Int, strafe: Int, input: Double, sneak: Boolean) {
+		val falling = vy <= 0.0
+		val from = y
+		val share = if (onGround) waterEfficiency else waterEfficiency * 0.5
+		val drag = if (sprinting) 0.9 else 0.8
+		val keep = drag + (0.546 - drag) * share
+		push(forward, strafe, (LIQUID_PUSH + (speed - LIQUID_PUSH) * share) * input)
+		move(sneak)
+		if (pushes && climbing()) vy = CLIMB_UP
+		vx *= keep
+		vz *= keep
+		vy *= 0.8
+		sink(falling)
+		liftOut(from)
+	}
+
+	private fun travelInLava(forward: Int, strafe: Int, input: Double, sneak: Boolean) {
+		val falling = vy <= 0.0
+		val from = y
+		push(forward, strafe, LIQUID_PUSH * input)
+		move(sneak)
+		vx *= 0.5
+		vz *= 0.5
+		if (lavaHeight <= JUMP_DEPTH) {
+			vy *= 0.8
+			sink(falling)
+		} else {
+			vy *= 0.5
+		}
+		vy -= gravity / 4.0
+		liftOut(from)
+	}
+
+	/** Vanilla's `getFluidFallingAdjustedMovement`: a sixteenth of the gravity, none while sprinting. */
+	private fun sink(falling: Boolean) {
+		if (sprinting) return
+		vy = if (falling && abs(vy - 0.005) >= 0.003 && abs(vy - gravity / 16.0) < 0.003) -0.003 else vy - gravity / 16.0
+	}
+
+	/** Vanilla's `jumpOutOfFluid`: pressed against a bank the body goes up when it is clear of blocks and liquids 0.6 higher. */
+	private fun liftOut(from: Double) {
+		if (!pushes) return
+		val lifted = box(x + vx, from + vy + 0.6, z + vz)
+		if (!free(lifted)) return
+		var dry = true
+		each(lifted.deflate(2 * SKIN), 0) { state, _, _, _ -> if (!state.fluidState.isEmpty) dry = false }
+		if (dry) vy = LIFT
+	}
+
+	/** Vanilla's `EntityFluidInteraction`: the liquid over the feet and at the eyes, and the push of the currents. */
+	private fun readLiquids() {
+		waterHeight = 0.0
+		lavaHeight = 0.0
+		eyesInWater = false
+		val eyes = y + if (height == SWIMMING) 0.4 else if (height == CROUCHING) 1.27 else 1.62
+		val feet = y
+		var currents = Vec3.ZERO
+		var count = 0
+		val body = box().deflate(0.001)
+		each(body, 0) { state, cx, cy, cz ->
+			val fluid = state.fluidState
+			if (fluid.isEmpty) return@each
+			pos.set(cx, cy, cz)
+			val top = cy + fluid.getHeight(world, pos).toDouble()
+			if (top < body.minY) return@each
+			val water = fluid.`is`(FluidTags.WATER)
+			if (water) {
+				waterHeight = maxOf(waterHeight, top - feet)
+				if (cx == floor(x).toInt() && cz == floor(z).toInt() && eyes >= cy && eyes <= cy + fluid.getHeightForCamera(world, pos)) eyesInWater = true
+			} else {
+				lavaHeight = maxOf(lavaHeight, top - feet)
+			}
+			val deep = if (water) waterHeight else lavaHeight
+			val flow = fluid.getFlow(world, pos)
+			currents = currents.add(if (deep < JUMP_DEPTH) flow.scale(deep) else flow)
+			count++
+		}
+		if (count == 0 || currents.lengthSqr() < 1.0E-5) return
+		var push = currents.scale((if (waterHeight > 0.0) WATER_FLOW else LAVA_FLOW) / count)
+		if (abs(vx) < TINY && abs(vz) < TINY && push.length() < 1.5 * TINY) push = push.normalize().scale(1.5 * TINY)
+		vx += push.x
+		vy += push.y
+		vz += push.z
 	}
 
 	private fun move(sneak: Boolean) {
@@ -196,6 +340,7 @@ internal class BlockBody(
 			}
 		}
 		val moved = collide(dx, dy, dz)
+		if (fall > 0.0 && moved[0] * moved[0] + moved[1] * moved[1] + moved[2] * moved[2] >= 1.0 && meetsWater(moved)) fall = 0.0
 		x += moved[0]
 		y += moved[1]
 		z += moved[2]
@@ -204,15 +349,29 @@ internal class BlockBody(
 		pushes = hitX || hitZ
 		val hitY = dy != moved[1]
 		onGround = hitY && dy < 0.0
+		if (waterHeight == 0.0 && moved[1] < 0.0) fall -= moved[1]
+		if (onGround) {
+			landedFall = maxOf(landedFall, fall)
+			fall = 0.0
+		}
 		if (hitX) vx = 0.0
 		if (hitZ) vz = 0.0
 		if (hitY) {
 			val bounce = if (onGround && -vy > gravity && !sneak) at(x, y - 0.2, z).block.bounceRestitution.toDouble() else 0.0
 			vy = -vy * bounce
 		}
-		val factor = inside().block.speedFactor.let { if (it == 1.0f) below().block.speedFactor else it }.toDouble()
+		val here = inside()
+		val inPlainWater = here.`is`(Blocks.WATER) || here.`is`(Blocks.BUBBLE_COLUMN)
+		val factor = here.block.speedFactor.let { if (it == 1.0f && !inPlainWater) below().block.speedFactor else it }.toDouble()
 		vx *= factor
 		vz *= factor
+	}
+
+	/** A long move looks for water on its line, so a fast fall into one shallow cell counts as one into water. */
+	private fun meetsWater(moved: DoubleArray): Boolean {
+		val from = Vec3(x, y, z)
+		val line = ClipContext(from, from.add(moved[0], moved[1], moved[2]), ClipContext.Block.FALLDAMAGE_RESETTING, ClipContext.Fluid.WATER, context)
+		return world.clip(line).type != HitResult.Type.MISS
 	}
 
 	private fun shorter(value: Double): Double = if (abs(value) <= 0.05) 0.0 else value - 0.05 * sign(value)
@@ -294,8 +453,8 @@ internal class BlockBody(
 	/** The body stands on something at its place, within [depth] below the feet. */
 	fun held(depth: Double): Boolean = !free(AABB(x - HALF, y - depth, z - HALF, x + HALF, y, z + HALF))
 
-	/** The body fits here standing up. */
-	fun fits(): Boolean = free(box(tall = STANDING))
+	/** The body fits here standing up, or [tall]. */
+	fun fits(tall: Double = STANDING): Boolean = free(box(tall = tall))
 
 	private inline fun each(area: AABB, deeper: Int, action: (BlockState, Int, Int, Int) -> Unit) {
 		for (cx in floor(area.minX - SKIN).toInt()..floor(area.maxX + SKIN).toInt()) {
@@ -382,12 +541,20 @@ internal class BlockBody(
 		const val HALF = 0.3
 		const val STANDING = 1.8
 		private const val CROUCHING = 1.5
+		private const val SWIMMING = 0.6
 		private const val SKIN = 1.0E-7
 		private const val EPSILON = 1.0E-5
 		private const val TINY = 0.003
 		private const val CLIMB = 0.15
 		private const val CLIMB_UP = 0.2
 		private const val JUMP_DELAY = 10
+		private const val LIQUID_PUSH = 0.02
+		private const val LIQUID_KEY = 0.04
+		private const val LIFT = 0.3
+		private const val WATER_FLOW = 0.014
+		private const val LAVA_FLOW = 0.0023333333333333335
+		/** Up to so much liquid over the feet the jump key jumps from the ground instead of swimming up. */
+		const val JUMP_DEPTH = 0.4
 	}
 }
 

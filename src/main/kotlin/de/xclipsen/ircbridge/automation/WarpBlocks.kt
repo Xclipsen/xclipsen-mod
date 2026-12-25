@@ -105,6 +105,8 @@ internal object WarpBlocks {
 	 * vanilla's lift out of the water over a bank (the body moved up 0.6 must be free) collides with it.
 	 */
 	const val SWIM_LID = 1024
+	/** Lava, still or flowing; always [HARMFUL] as well (fire and cactus are that too, but only lava holds a body). */
+	const val LAVA = 2048
 	const val AIR = PASSABLE or ETHER_PASS
 	private const val MAX_IDS = 32_000
 	private const val SOLID_FALLBACK_ID = 1
@@ -205,6 +207,7 @@ internal object WarpBlocks {
 		if (!danger && !empty && top >= 0.5 && top <= 1.0) flags = flags or SUPPORT
 		if (top > 1.0) flags = flags or TALL
 		if (fluid.`is`(FluidTags.WATER)) flags = flags or WATER
+		if (fluid.`is`(FluidTags.LAVA)) flags = flags or LAVA
 		if (danger) flags = flags or HARMFUL
 
 		flags = flags or etherFlags(
@@ -244,7 +247,7 @@ internal object WarpBlocks {
 			if (boxes[index] > 1.0) aotv = aotv or TransmissionFlags.TALL
 			index += 6
 		}
-		return WarpBlockInfo(flags, aotv, boxes, BuiltInRegistries.BLOCK.getKey(block).path)
+		return WarpBlockInfo(flags, aotv, boxes, BuiltInRegistries.BLOCK.getKey(block).path, fluid.ownHeight.toDouble())
 	}
 
 	/**
@@ -317,9 +320,11 @@ internal object WarpBlocks {
 
 /**
  * Classification of one block state: movement/etherwarp [flags], transmission [aotv] flags, real collision boxes
- * (empty collision context), their highest [top] and the block id [name] for debug output.
+ * (empty collision context), their highest [top], the block id [name] for debug output and the liquid's own height in
+ * the cell ([fluidHeight]: 0 without one, 8/9 for a source or a falling column, less for flowing liquid; a cell with the
+ * same liquid above it is full whatever this says).
  */
-internal class WarpBlockInfo(val flags: Int, val aotv: Int, val boxes: DoubleArray, val name: String = "?") {
+internal class WarpBlockInfo(val flags: Int, val aotv: Int, val boxes: DoubleArray, val name: String = "?", val fluidHeight: Double = 0.0) {
 	/** Highest collision box top (0 without collision): where feet rest on this block, relative to its cell. */
 	val top: Double = run {
 		var max = 0.0

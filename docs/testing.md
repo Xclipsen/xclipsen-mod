@@ -8,6 +8,7 @@ and the best time of the travel trips).
 `WalkBlocksTest` compares what the walker believes of every block state of the game with a body on the block's real shape
 (`BlockBody`). Its list `KNOWN` holds what the walker still gets wrong; it may only get shorter.
 `BlockClimbTest` holds the speeds and key rules for ladders, vines and scaffolding.
+`BlockLiquidTest` does the same for water and lava: speeds, banks, falls and the edge of a lava lake.
 
 ## Headless client screenshots
 
