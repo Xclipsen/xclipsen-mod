@@ -89,6 +89,8 @@ HESITATE = re.compile(r'HESITATE (\d+)t ')
 OFF = re.compile(rf'OFF {POS} for (\d+)t')
 WARP = re.compile(r'WALK (WARP|AOTV) #\d+ (\w+)(?: (.*))?')
 WARP_CELL = re.compile(r'(-?\d+),(-?\d+),(-?\d+)')
+WARP_CLICK = re.compile(rf'WALKER WARP (TRANSMISSION )?CLICK at {XYZ}')
+USE_DROPPED = re.compile(r'USE click of tick (\d+) dropped')
 HOP_LANDED = re.compile(r'WALKER HOP landed after (\d+)t at (-?[\d.]+),(-?[\d.]+),(-?[\d.]+)')
 CAMP = re.compile(rf'CAMP WARP (sent|arrived)(?:.*?at {XYZ})?')
 TRIP = re.compile(r'WALK TRIP #(\d+) (.+?) (-?[\d,-]+)->(-?[\d,-]+) ticks=(-?\d+) walked=(\S+) planned=(\S+)')
@@ -238,6 +240,10 @@ def _trace_line(run, tick, text):
         add('warp', kind=m[1], what=m[2], cell=pos(cell) if cell else None, detail=m[3] or '')
     elif word == 'WALK' and (m := TRIP.match(text)):
         add('trip', outcome=m[2], ticks=int(m[5]), walked=float(m[6]), planned=float(m[7]))
+    elif word == 'WALKER' and (m := WARP_CLICK.match(text)):
+        add('click', kind='instant' if m[1] else 'ether')
+    elif word == 'USE' and (m := USE_DROPPED.match(text)):
+        add('click_dropped', click=int(m[1]))
     elif word == 'WALKER' and (m := HOP_LANDED.match(text)):
         add('landed', feet=(float(m[2]), float(m[3]), float(m[4])))
     elif word == 'CAMP' and (m := CAMP.match(text)):

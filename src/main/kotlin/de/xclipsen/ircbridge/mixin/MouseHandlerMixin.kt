@@ -5,6 +5,7 @@ import de.xclipsen.ircbridge.MousematFarmingKeybinds
 import de.xclipsen.ircbridge.MousematFeature
 import de.xclipsen.ircbridge.autominer.AutoMinerBot
 import de.xclipsen.ircbridge.automation.safety.BotOwnInput
+import de.xclipsen.ircbridge.debug.PathMeasure
 import de.xclipsen.ircbridge.divan.DivanTreasureMacro
 import de.xclipsen.ircbridge.hideonleaf.HideonleafBot
 import net.minecraft.client.Minecraft
@@ -41,6 +42,12 @@ abstract class MouseHandlerMixin {
 		AutoMinerBot.onFrame()
 		DivanTreasureMacro.onFrame()
 		EtherwarpWaypointAssist.onFrame()
+	}
+
+	/** Path recording: the camera after this frame's mouse turn (read-only). */
+	@Inject(method = ["handleAccumulatedMovement()V"], at = [At("RETURN")])
+	private fun xclipsenPathFrame(ci: CallbackInfo) {
+		PathMeasure.onFrame()
 	}
 
 	@Inject(method = ["onButton(JLnet/minecraft/client/input/MouseButtonInfo;I)V"], at = [At("HEAD")])

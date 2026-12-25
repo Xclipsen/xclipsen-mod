@@ -170,7 +170,7 @@ internal object HideonleafItems {
 	}
 
 	/** [etherwarp cost, instant transmission cost] from "Mana Cost: N" lines below each ability header. */
-	private fun loreManaCosts(stack: ItemStack): Array<Int?> {
+	fun loreManaCosts(stack: ItemStack): Array<Int?> {
 		val costs = arrayOfNulls<Int>(2)
 		val lines = stack.get(DataComponents.LORE)?.lines() ?: return costs
 		var section = -1
@@ -192,7 +192,7 @@ internal object HideonleafItems {
 	private const val LEFT_CLICK_ABILITY = "LEFT CLICK"
 	private const val SHORTBOW = "Shortbow:"
 	private const val MANA_STALE_MS = 4_000L
-	private const val TRANSMISSION_BASE_RANGE = 8.0
+	const val TRANSMISSION_BASE_RANGE = 8.0
 	// Measured on Hypixel with mana-cost reductions; lore or learned drops take precedence.
 	private const val DEFAULT_ETHERWARP_MANA = 81
 	private const val DEFAULT_TRANSMISSION_MANA = 21
