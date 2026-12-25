@@ -5,6 +5,7 @@ import de.xclipsen.ircbridge.autominer.AutoMinerBot
 import de.xclipsen.ircbridge.autominer.AutoMinerDriver
 import de.xclipsen.ircbridge.autominer.CommissionMacro
 import de.xclipsen.ircbridge.automation.safety.BotStopCause
+import de.xclipsen.ircbridge.debug.PathGoto
 import de.xclipsen.ircbridge.divan.DivanTreasureMacro
 import de.xclipsen.ircbridge.hideonleaf.HideonleafBot
 import de.xclipsen.ircbridge.hideonleaf.HideonleafJumpBoostOff
@@ -295,6 +296,8 @@ object MacroLauncher {
 	/** Starts [macro] itself; once it runs, its "Profile on Start" becomes active and is held while it runs. */
 	private fun launch(client: Minecraft, macro: LauncherMacro): Boolean {
 		LOGGER.info("Macro Launcher: starting {}", macro.id)
+		// They share the player's inputs.
+		PathGoto.stop("${macro.label} starts", BotStopCause.USER)
 		macro.start(client)
 		if (!macro.isRunning()) return false
 		val config = XclipsenIrcBridgeClient.instance?.config() ?: return true

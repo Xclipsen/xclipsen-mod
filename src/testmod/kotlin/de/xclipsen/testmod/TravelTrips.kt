@@ -231,12 +231,12 @@ object TravelTrips {
 		last = player.position()
 		lastGround = player.position()
 		wasOnGround = true
-		val began = walker.begin(client, trip.goal)
+		walker.begin(trip.goal)
 		LOGGER.info(
 			"[Trips t={}] TRIP {} begin {} -> {} foot={} limit={} rules={} name={}", now(), run.id, short(trip.start), short(trip.goal), if (trip.foot) 1 else 0,
 			limit, trip.rules.replace(' ', ';').ifEmpty { "-" }, trip.name,
 		)
-		if (began) setStep(Step.TRAVEL) else end(client, run, "not started")
+		setStep(Step.TRAVEL)
 	}
 
 	private fun chunksAround(client: Minecraft, player: LocalPlayer): Boolean {

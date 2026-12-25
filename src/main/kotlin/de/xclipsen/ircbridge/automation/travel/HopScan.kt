@@ -8,8 +8,7 @@ import kotlin.math.hypot
 /**
  * What the walker may teleport with right now: the Etherwarp AOTV's hotbar [slot] and its etherwarp [range] (-1 and
  * 0 without one or without the mana for an etherwarp), and the AOTV/AOTE for an instant transmission
- * ([transmissionSlot], [transmissionRange]; -1 without one or its mana). The caller answers null when neither works
- * (the walk goes on on foot).
+ * ([transmissionSlot], [transmissionRange]; -1 without one or its mana). When neither works there is no gear at all.
  */
 internal class WarpGear(val slot: Int, val range: Double, val transmissionSlot: Int = -1, val transmissionRange: Double = 0.0)
 
