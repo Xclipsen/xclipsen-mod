@@ -1,5 +1,7 @@
 package de.xclipsen.ircbridge.hideonleaf
 
+import de.xclipsen.ircbridge.automation.AotvItems
+import de.xclipsen.ircbridge.automation.AotvMana
 import de.xclipsen.ircbridge.automation.WarpCells
 import de.xclipsen.ircbridge.automation.EtherwarpRays
 import de.xclipsen.ircbridge.automation.HumanRotation
@@ -105,15 +107,15 @@ internal object HideonleafTargetScore {
 	fun evaluate(
 		player: LocalPlayer,
 		cells: WarpCells,
-		aotv: HideonleafItems.Aotv,
+		aotv: AotvItems.Aotv,
 		shulkers: List<Shulker>,
 		fromCell: Long,
 		exclusion: (Shulker, Long) -> String?,
 		directBanned: (Long, Long) -> Boolean,
 	): List<Candidate> {
 		val now = System.currentTimeMillis()
-		val mana = HideonleafItems.currentMana()
-		val regen = HideonleafItems.manaRegenPerTick()
+		val mana = AotvMana.currentMana()
+		val regen = AotvMana.manaRegenPerTick()
 		val reserve = if (aotv.etherwarp) aotv.etherwarpManaCost else aotv.transmissionManaCost
 		val eyeY = player.y + EtherwarpRays.SNEAK_EYE_HEIGHT
 		val lookSpeed = HumanRotation.speedFactor

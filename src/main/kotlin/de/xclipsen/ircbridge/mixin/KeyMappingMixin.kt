@@ -2,7 +2,7 @@ package de.xclipsen.ircbridge.mixin
 
 import de.xclipsen.ircbridge.MousematFarmingKeybinds
 import de.xclipsen.ircbridge.automation.AutomationInput
-import de.xclipsen.ircbridge.automation.WalkKeys
+import de.xclipsen.ircbridge.automation.travel.WalkKeys
 import de.xclipsen.ircbridge.hideonleaf.HideonleafBot
 import net.minecraft.client.KeyMapping
 import org.spongepowered.asm.mixin.Mixin

@@ -4,6 +4,7 @@ import de.xclipsen.ircbridge.MiningDiagnostics
 import de.xclipsen.ircbridge.SvenSolverFeature
 import de.xclipsen.ircbridge.automation.safety.ServerHeldSlots
 import de.xclipsen.ircbridge.automation.safety.ServerRotations
+import de.xclipsen.ircbridge.debug.PathMeasure
 import de.xclipsen.ircbridge.hideonleaf.HideonleafBot
 import net.minecraft.client.multiplayer.ClientPacketListener
 import net.minecraft.network.protocol.game.ClientboundBlockChangedAckPacket
@@ -37,6 +38,7 @@ abstract class ClientPacketListenerMixin {
 	)
 	private fun xclipsenPositionReceived(packet: ClientboundPlayerPositionPacket, ci: CallbackInfo) {
 		ServerRotations.beforePacket()
+		if (PathMeasure.isRecording) PathMeasure.beforeServerPosition()
 	}
 
 	/** Server position packets, after the player was moved. */
@@ -44,6 +46,7 @@ abstract class ClientPacketListenerMixin {
 	private fun xclipsenPositionApplied(packet: ClientboundPlayerPositionPacket, ci: CallbackInfo) {
 		HideonleafBot.onServerPositionApplied()
 		ServerRotations.afterPacket("position packet")
+		if (PathMeasure.isRecording) PathMeasure.afterServerPosition()
 	}
 
 	/** Server rotation packets on the client thread, before the player is turned (read-only). */

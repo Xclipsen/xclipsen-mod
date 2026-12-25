@@ -9,12 +9,13 @@ import de.xclipsen.ircbridge.automation.WarpBlocks.PASSABLE
 import de.xclipsen.ircbridge.automation.WarpBlocks.SUPPORT
 import de.xclipsen.ircbridge.automation.WarpBlocks.UNKNOWN
 import de.xclipsen.ircbridge.automation.WarpBlocks.WATER
-import de.xclipsen.ircbridge.hideonleaf.HideonleafAotv
+import de.xclipsen.ircbridge.automation.travel.Transmission
 import de.xclipsen.ircbridge.hideonleaf.HideonleafGoal
 import de.xclipsen.ircbridge.hideonleaf.HideonleafPathPlanner.edgeKey
 import de.xclipsen.ircbridge.hideonleaf.HideonleafPlan
 import de.xclipsen.ircbridge.hideonleaf.HideonleafPlanRequest
-import de.xclipsen.ircbridge.hideonleaf.HideonleafRays
+import de.xclipsen.ircbridge.automation.travel.TravelRays
+import de.xclipsen.ircbridge.hideonleaf.HideonleafStands
 import de.xclipsen.ircbridge.hideonleaf.HideonleafStep
 import de.xclipsen.ircbridge.hideonleaf.HideonleafStepKind
 import de.xclipsen.ircbridge.hideonleaf.HideonleafVariation
@@ -102,7 +103,7 @@ internal object LegacyPathPlanner {
 		 * This search's instant-transmission fan: the shared layout turned by a random yaw phase and nudged in pitch, so
 		 * planned transmission aims are not the same 22.5° grid angles every time.
 		 */
-		private val aotvFan: List<HideonleafRays.FanRay> = run {
+		private val aotvFan: List<TravelRays.FanRay> = run {
 			val random = java.util.Random(request.routeSeed)
 			buildAotvFan(random.nextFloat() * AOTV_FAN_YAW_STEP, (random.nextFloat() - 0.5f) * 2.0f * AOTV_FAN_PITCH_JITTER, random)
 		}
@@ -269,7 +270,7 @@ internal object LegacyPathPlanner {
 						if (!seen.add(cell) || cell == goalCell || !standable(bx, feetCellY, bz) || !dry(bx, feetCellY, bz)) continue
 						if (isBanned(cell, goalTarget)) continue
 						candidates += cell
-						candidateFeet.put(cell, HideonleafRays.feetY(cells, bx, feetCellY, bz))
+						candidateFeet.put(cell, TravelRays.feetY(cells, bx, feetCellY, bz))
 					}
 				}
 				if (candidates.size >= MAX_VANTAGE_CANDIDATES) break
@@ -312,7 +313,7 @@ internal object LegacyPathPlanner {
 			val z = BlockPos.getZ(cell)
 			val isStart = node == 0
 			val originX = if (isStart) request.startX else x + 0.5
-			val originY = if (isStart) request.startY else HideonleafRays.feetY(cells, x, y, z)
+			val originY = if (isStart) request.startY else TravelRays.feetY(cells, x, y, z)
 			val originZ = if (isStart) request.startZ else z + 0.5
 			// A cell one or two walked blocks from a fanned cell sees nearly the same landings: walk on instead.
 			val fans = isStart || kind[node] != WALK_KIND || walked[node] >= FAN_WALK_SPACING
@@ -324,7 +325,7 @@ internal object LegacyPathPlanner {
 			if (request.allowEther) {
 				landings.clear()
 				expandEtherVantages(node, originX, originY, originZ)
-				expandEtherFan(node, originX, originY, originZ, if (isStart) HideonleafRays.FAN else HideonleafRays.COARSE_FAN)
+				expandEtherFan(node, originX, originY, originZ, if (isStart) TravelRays.FAN else TravelRays.COARSE_FAN)
 				expandEtherDirected(node, originX, originY, originZ)
 			}
 			if (request.allowAotv) {
@@ -399,7 +400,7 @@ internal object LegacyPathPlanner {
 			}
 		}
 
-		private fun expandEtherFan(node: Int, originX: Double, originY: Double, originZ: Double, fan: List<HideonleafRays.FanRay>) {
+		private fun expandEtherFan(node: Int, originX: Double, originY: Double, originZ: Double, fan: List<TravelRays.FanRay>) {
 			val eyeY = originY + EtherwarpRays.SNEAK_EYE_HEIGHT
 			val goalDx = goalCenterX - originX
 			val goalDz = goalCenterZ - originZ
@@ -549,18 +550,18 @@ internal object LegacyPathPlanner {
 			for (i in aotvFan.indices) {
 				val ray = aotvFan[i]
 				if (prune && abs(ray.pitch) < PRUNE_MAX_PITCH && ray.hx * gx + ray.hz * gz < minDot) continue
-				val predicted = HideonleafAotv.predict(
+				val predicted = Transmission.predict(
 					cells, originX, originY, originZ, EtherwarpRays.STAND_EYE_HEIGHT, ray.dx, ray.dy, ray.dz, request.aotvRange,
 				) ?: continue
 				val lx = floor(predicted[0]).toInt()
 				val lz = floor(predicted[2]).toInt()
 				val fromY = floor(predicted[1]).toInt()
-				val ly = HideonleafRays.settle(cells, lx, fromY, lz, MAX_TELEPORT_FALL) ?: continue
+				val ly = HideonleafStands.settle(cells, lx, fromY, lz, MAX_TELEPORT_FALL) ?: continue
 				val cell = BlockPos.asLong(lx, ly, lz)
 				if (cell == pos[node] || cell == goalCell || isBanned(pos[node], cell) || !landings.add(cell)) continue
 				if (blocked.contains(cell) || blocked.contains(BlockPos.offset(cell, 0, 1, 0)) || !dry(lx, ly, lz)) continue
 				// A transmission landing is only predicted to about half a block: never beside a void gap (or unknown cells).
-				if (HideonleafRays.edgeColumns(cells, lx, ly, lz, AOTV_EDGE_DEPTH, AOTV_VOID_DEPTH) == HideonleafRays.VOID_EDGE) continue
+				if (TravelRays.edgeColumns(cells, lx, ly, lz, AOTV_EDGE_DEPTH, AOTV_VOID_DEPTH) == TravelRays.VOID_EDGE) continue
 				val cost = transmissionCost + (fromY - ly) * DROP_TICKS + routeNoise(cell, transmissionCost) + extra
 				relax(node, cell, cost, HideonleafStepKind.AOTV, EtherwarpRays.NONE, ray.yaw, ray.pitch, predicted, request.transmissionManaCost, extra)
 			}
@@ -694,7 +695,7 @@ internal object LegacyPathPlanner {
 		}
 
 		private fun standable(x: Int, y: Int, z: Int): Boolean =
-			HideonleafRays.isStandable(cells, x, y, z) &&
+			HideonleafStands.isStandable(cells, x, y, z) &&
 				!blocked.contains(BlockPos.asLong(x, y, z)) &&
 				!blocked.contains(BlockPos.asLong(x, y + 1, z))
 
@@ -817,7 +818,7 @@ internal object LegacyPathPlanner {
 	/** Longest fall accepted after a teleport; deeper drops are slow and often end somewhere unplanned. */
 	private const val MAX_TELEPORT_FALL = 3
 
-	/** Void-gap check around transmission landings (see [HideonleafRays.edgeColumns]); only the void result is used. */
+	/** Void-gap check around transmission landings (see [TravelRays.edgeColumns]); only the void result is used. */
 	private const val AOTV_EDGE_DEPTH = 6
 	private const val AOTV_VOID_DEPTH = 24
 
@@ -875,18 +876,18 @@ internal object LegacyPathPlanner {
 	private const val AOTV_UP_PITCH_MAX = -87.5f
 	private val AOTV_FAN_PITCHES = floatArrayOf(-70.0f, -50.0f, -32.0f, -16.0f, -4.0f, 10.0f, 28.0f, 50.0f)
 
-	private fun buildAotvFan(yawPhase: Float, pitchOffset: Float, random: java.util.Random): List<HideonleafRays.FanRay> = buildList {
+	private fun buildAotvFan(yawPhase: Float, pitchOffset: Float, random: java.util.Random): List<TravelRays.FanRay> = buildList {
 		// Never exactly straight up: a hand does not stop on -90.0.
 		val upYaw = random.nextFloat() * 360.0f - 180.0f
 		val upPitch = AOTV_UP_PITCH_MIN + random.nextFloat() * (AOTV_UP_PITCH_MAX - AOTV_UP_PITCH_MIN)
 		val straightUp = EtherwarpRays.look(upYaw, upPitch)
-		add(HideonleafRays.FanRay(upYaw, upPitch, straightUp[0], straightUp[1], straightUp[2]))
+		add(TravelRays.FanRay(upYaw, upPitch, straightUp[0], straightUp[1], straightUp[2]))
 		for (basePitch in AOTV_FAN_PITCHES) {
 			val pitch = basePitch + pitchOffset
 			var yaw = -180.0f + yawPhase
 			while (yaw < 180.0f + yawPhase) {
 				val direction = EtherwarpRays.look(yaw, pitch)
-				add(HideonleafRays.FanRay(yaw, pitch, direction[0], direction[1], direction[2]))
+				add(TravelRays.FanRay(yaw, pitch, direction[0], direction[1], direction[2]))
 				yaw += AOTV_FAN_YAW_STEP
 			}
 		}

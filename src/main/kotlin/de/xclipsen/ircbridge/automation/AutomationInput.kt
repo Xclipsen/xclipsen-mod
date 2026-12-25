@@ -318,7 +318,7 @@ internal object AutomationInput {
 			val blocked = guard?.invoke(Minecraft.getInstance().hitResult)
 			if (blocked != null) {
 				droppedUseClickTick = useClickTick
-				AutomationDebug.throttled("useClickDropped") { "USE click of tick $useClickTick dropped when consumed: $blocked" }
+				AutomationDebug.log { "USE click of tick $useClickTick dropped when consumed: $blocked" }
 				return 0
 			}
 			return 1

@@ -1,17 +1,23 @@
 package de.xclipsen.ircbridge.autominer.walk
 
 import de.xclipsen.ircbridge.HypixelOres
-import de.xclipsen.ircbridge.autominer.walk.WalkGrid.Companion.cell
+import de.xclipsen.ircbridge.automation.WarpCells
+import de.xclipsen.ircbridge.automation.travel.PlayerCells
+import de.xclipsen.ircbridge.automation.travel.WalkGrid
+import de.xclipsen.ircbridge.automation.travel.WalkGrid.Companion.cell
+import de.xclipsen.ircbridge.automation.travel.WalkSearch
 import net.minecraft.SharedConstants
 import net.minecraft.core.BlockPos
 import net.minecraft.server.Bootstrap
+import net.minecraft.world.phys.AABB
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertNotEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
-/** [OreSpots]: the spot with the best goal rate, its reach and line of sight, excluded spots; [PickobulusPolicy]. */
+/** [OreSpots]: the spot with the best goal rate, its reach and line of sight, past other players too, excluded spots; [PickobulusPolicy]. */
 class OreSpotsTest {
 	init {
 		// HypixelOres (the Pickobulus values) reads the block registry.
@@ -129,5 +135,22 @@ class OreSpotsTest {
 		assertEquals(PickobulusPolicy.Decision.THROW, PickobulusPolicy.decide(300.0, 0, cooldown, state, aheadValue = 330.0, aheadTicks = 100.0))
 		// Nothing here, something ahead: hold.
 		assertEquals(PickobulusPolicy.Decision.HOLD, PickobulusPolicy.decide(0.0, 0, cooldown, state, aheadValue = 300.0, aheadTicks = 100.0))
+	}
+
+	@Test
+	fun `the next spot is a step aside where the ore shows past the player`() {
+		// Ore straight ahead at eye height; a player stands between it and the feet.
+		val ore = cell(3, 101, 0)
+		val grid = WalkGrid.floor().set(3, 101, 0).set(3, 100, 0)
+		val players = PlayerCells()
+		players.set(listOf(AABB(1.4, 100.0, 0.2, 2.0, 101.8, 0.8)), AABB(0.2, 100.0, 0.2, 0.8, 101.8, 0.8))
+		fun choose(cells: WarpCells): OreSpots.Choice {
+			val reachable = WalkSearch(grid, cell(0, 100, 0), maxCost = 20.0).also { it.runAll() }
+			return assertNotNull(OreSpots.choose(OreSpots.Request(cells, reachable, longArrayOf(ore), 70.0, 1.0, 20.0)))
+		}
+		assertEquals(cell(0, 100, 0), choose(grid).cell)
+		val aside = choose(players.over(grid))
+		assertNotEquals(cell(0, 100, 0), aside.cell)
+		assertTrue(aside.walkTicks <= 3.0, "a block or two, not ${aside.walkTicks}")
 	}
 }

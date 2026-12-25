@@ -1,8 +1,8 @@
 package de.xclipsen.ircbridge.autominer
 
 import de.xclipsen.ircbridge.automation.WarpCells
-import de.xclipsen.ircbridge.autominer.walk.WalkCells
-import de.xclipsen.ircbridge.autominer.walk.WalkFollower
+import de.xclipsen.ircbridge.automation.travel.WalkCells
+import de.xclipsen.ircbridge.automation.travel.WalkFollower
 import java.util.Random
 import kotlin.math.abs
 import kotlin.math.ceil
@@ -14,7 +14,7 @@ import kotlin.math.sqrt
 /**
  * The miner's small body moves while it mines: every 8 to 15 seconds a short step (a 0.1 to 0.3 s tap of a movement
  * key: forward, back or sideways; sneaked for a fast player, [stepPlan]) or a sneak tap, now and then a double sneak tap. Pure timing and geometry on its own
- * [random]; [AutoMinerBot] applies them through the vanilla keys ([de.xclipsen.ircbridge.automation.WalkKeys], the
+ * [random]; [AutoMinerBot] applies them through the vanilla keys ([de.xclipsen.ircbridge.automation.travel.WalkKeys], the
  * sneak key) and holds them off while the player walks or sneaks themselves.
  *
  * Steps keep to the spot: once the feet wandered more than [RETURN_DISTANCE] from where the steps began, the next one

@@ -217,7 +217,7 @@ class HideonleafVariationTest {
 			val x = BlockPos.getX(vantage)
 			val y = BlockPos.getY(vantage)
 			val z = BlockPos.getZ(vantage)
-			assertTrue(HideonleafRays.isStandable(hills, x, y, z), "standable ${BlockPos.of(vantage)}")
+			assertTrue(HideonleafStands.isStandable(hills, x, y, z), "standable ${BlockPos.of(vantage)}")
 			// Score = height - 0.5 per block: never more than the jitter below the best (104 - 2.5 = 101.5).
 			assertTrue(y - kotlin.math.sqrt((x * x + z * z).toDouble()) * 0.5 >= 101.5 - 4.0 - 1.0E-9, "${BlockPos.of(vantage)}")
 			chosen += vantage

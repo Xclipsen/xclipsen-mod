@@ -17,7 +17,7 @@ import de.xclipsen.ircbridge.automation.safety.BotMaxRuntime
 import de.xclipsen.ircbridge.automation.safety.BotOwnInput
 import de.xclipsen.ircbridge.automation.safety.BotScreenPolicy
 import de.xclipsen.ircbridge.automation.safety.BotStopCause
-import de.xclipsen.ircbridge.autominer.walk.WalkCells
+import de.xclipsen.ircbridge.automation.travel.WalkCells
 import de.xclipsen.ircbridge.hideonleaf.HideonleafBot
 import net.minecraft.ChatFormatting
 import net.minecraft.client.Minecraft
@@ -48,8 +48,8 @@ import kotlin.random.Random
  * the chest that shows up there with the Metal Detector, and repeats. With all four Scavenged tools the end mode
  * ([DivanEndMode]) hands them in at the Keepers, stores them in a backpack (`/bp N`) or stops.
  *
- * Only real inputs: hotbar keys, the use key, WASD and sneak through [AutomationInput] and [de.xclipsen.ircbridge.automation.WalkKeys],
- * the camera through [HumanRotation], warps through [de.xclipsen.ircbridge.automation.EtherwarpStep]; the backpack's
+ * Only real inputs: hotbar keys, the use key, WASD and sneak through [AutomationInput] and [de.xclipsen.ircbridge.automation.travel.WalkKeys],
+ * the camera through [HumanRotation], warps through [de.xclipsen.ircbridge.automation.travel.EtherwarpStep]; the backpack's
  * shift-clicks are vanilla container clicks with human pauses. Failsafes ([BotFailsafe]): a teleport the macro did not
  * make, a server turn, a held-slot or hotbar change, damage or death, the island or server left, staff or name in chat,
  * a full inventory, a server screen, the max runtime; other players never stop it. A failsafe plays the alarm

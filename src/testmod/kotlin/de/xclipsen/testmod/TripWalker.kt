@@ -2,11 +2,13 @@ package de.xclipsen.testmod
 
 import de.xclipsen.ircbridge.HypixelOres
 import de.xclipsen.ircbridge.IslandType
+import de.xclipsen.ircbridge.automation.AotvItems
+import de.xclipsen.ircbridge.automation.AotvMana
 import de.xclipsen.ircbridge.automation.AutomationInput
 import de.xclipsen.ircbridge.automation.HumanRotation
-import de.xclipsen.ircbridge.automation.WalkKeys
+import de.xclipsen.ircbridge.automation.travel.WalkKeys
+import de.xclipsen.ircbridge.automation.travel.WarpGear
 import de.xclipsen.ircbridge.autominer.walk.CommissionWalker
-import de.xclipsen.ircbridge.hideonleaf.HideonleafItems
 import net.minecraft.client.Minecraft
 import net.minecraft.client.player.LocalPlayer
 import net.minecraft.core.BlockPos
@@ -110,14 +112,14 @@ internal class TripWalker(private val log: (String) -> Unit) {
 	}
 
 	/** As the Commission Macro offers it: only what the mana on the action bar pays for. */
-	private fun warpGear(): CommissionWalker.WarpGear? {
+	private fun warpGear(): WarpGear? {
 		if (foot) return null
-		val aotv = Minecraft.getInstance().player?.let(HideonleafItems::findAotv) ?: return null
-		val mana = HideonleafItems.currentMana()
+		val aotv = Minecraft.getInstance().player?.let(AotvItems::findAotv) ?: return null
+		val mana = AotvMana.currentMana()
 		val etherwarp = aotv.etherwarp && mana !in 0 until aotv.etherwarpManaCost
 		val transmission = mana !in 0 until aotv.transmissionManaCost
 		if (!etherwarp && !transmission) return null
-		return CommissionWalker.WarpGear(
+		return WarpGear(
 			if (etherwarp) aotv.slot else -1, aotv.etherwarpRange, if (transmission) aotv.slot else -1, aotv.transmissionRange,
 		)
 	}

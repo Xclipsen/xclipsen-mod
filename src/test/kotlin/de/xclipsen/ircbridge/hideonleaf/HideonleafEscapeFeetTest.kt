@@ -5,6 +5,7 @@ import de.xclipsen.ircbridge.automation.TransmissionFlags
 import de.xclipsen.ircbridge.automation.WarpBlockInfo
 import de.xclipsen.ircbridge.automation.WarpBlocks
 import de.xclipsen.ircbridge.automation.WarpCells
+import de.xclipsen.ircbridge.automation.travel.Transmission
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -49,7 +50,7 @@ class HideonleafEscapeFeetTest {
 		assertEquals(113.0, floor.y)
 		for (pitch in floatArrayOf(12f, 0f)) {
 			val ray = EtherwarpRays.look(123.75f, pitch)
-			fun predict(y: Double) = HideonleafAotv.predict(
+			fun predict(y: Double) = Transmission.predict(
 				cells, floor.x, y, floor.z, EtherwarpRays.STAND_EYE_HEIGHT, ray[0], ray[1], ray[2], 12.0,
 			)
 			assertNotNull(predict(114.0), "top at pitch $pitch")

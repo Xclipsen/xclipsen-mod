@@ -74,7 +74,11 @@ internal class DebugUploadChannel(
 
 	/** Queues one trace line; any thread. */
 	fun capture(tag: String, tick: Long, message: String) {
-		if (!capturing) return
+		if (capturing) enqueue(tag, tick, message)
+	}
+
+	/** Queues a line its caller decided to upload, whatever [gate] says; any thread. */
+	fun enqueue(tag: String, tick: Long, message: String) {
 		queue.add(DebugUploadFormat.line(LocalTime.now().format(TIME), tag, tick, message))
 	}
 

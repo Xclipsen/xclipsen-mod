@@ -6,6 +6,7 @@ import de.xclipsen.ircbridge.MiningSpreadFeature
 import de.xclipsen.ircbridge.automation.AutomationDebug
 import de.xclipsen.ircbridge.automation.AutomationInput
 import de.xclipsen.ircbridge.automation.safety.BotStopCause
+import de.xclipsen.ircbridge.automation.travel.WalkFalls
 import de.xclipsen.ircbridge.autominer.AutoMinerBot
 import de.xclipsen.ircbridge.autominer.AutoMinerDebug
 import net.minecraft.client.Minecraft

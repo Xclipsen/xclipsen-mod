@@ -1,0 +1,57 @@
+package de.xclipsen.ircbridge.automation.travel
+
+import de.xclipsen.ircbridge.automation.TransmissionFlags
+import de.xclipsen.ircbridge.automation.WarpBlockInfo
+import de.xclipsen.ircbridge.automation.WarpBlocks
+import de.xclipsen.ircbridge.automation.WarpCells
+import it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap
+import net.minecraft.core.BlockPos
+
+/** A small block world for the walk tests: air unless set; y below [bottom] reads as unknown. */
+internal class WalkGrid(private val bottom: Int = 90) : WarpCells {
+	private val blocks = Long2ObjectOpenHashMap<WarpBlockInfo>()
+
+	override fun info(x: Int, y: Int, z: Int): WarpBlockInfo {
+		if (y < bottom) return WarpBlocks.UNKNOWN_INFO
+		return blocks.get(BlockPos.asLong(x, y, z)) ?: AIR
+	}
+
+	fun set(x: Int, y: Int, z: Int, info: WarpBlockInfo = STONE): WalkGrid {
+		blocks.put(BlockPos.asLong(x, y, z), info)
+		return this
+	}
+
+	fun clear(x: Int, y: Int, z: Int): WalkGrid {
+		blocks.remove(BlockPos.asLong(x, y, z))
+		return this
+	}
+
+	fun box(x0: Int, y0: Int, z0: Int, x1: Int, y1: Int, z1: Int, info: WarpBlockInfo = STONE): WalkGrid {
+		for (x in minOf(x0, x1)..maxOf(x0, x1)) for (y in minOf(y0, y1)..maxOf(y0, y1)) for (z in minOf(z0, z1)..maxOf(z0, z1)) set(x, y, z, info)
+		return this
+	}
+
+	fun carve(x0: Int, y0: Int, z0: Int, x1: Int, y1: Int, z1: Int): WalkGrid {
+		for (x in minOf(x0, x1)..maxOf(x0, x1)) for (y in minOf(y0, y1)..maxOf(y0, y1)) for (z in minOf(z0, z1)..maxOf(z0, z1)) clear(x, y, z)
+		return this
+	}
+
+	companion object {
+		val AIR = WarpBlockInfo(WarpBlocks.AIR, TransmissionFlags.PASSABLE, DoubleArray(0), "air")
+		val STONE = WarpBlockInfo(
+			WarpBlocks.SUPPORT or WarpBlocks.CLEARANCE_BLOCK, TransmissionFlags.FULL_CUBE, doubleArrayOf(0.0, 0.0, 0.0, 1.0, 1.0, 1.0), "stone",
+		)
+		val SLAB = WarpBlockInfo(
+			WarpBlocks.SUPPORT or WarpBlocks.CLEARANCE_BLOCK, TransmissionFlags.BOTTOM_SLAB, doubleArrayOf(0.0, 0.0, 0.0, 1.0, 0.5, 1.0), "slab",
+		)
+		/** Four snow layers: collision top 0.375, neither passable nor support for [WarpBlocks]. */
+		val SNOW_4 = WarpBlockInfo(WarpBlocks.CLEARANCE_BLOCK, TransmissionFlags.PASSABLE, doubleArrayOf(0.0, 0.0, 0.0, 1.0, 0.375, 1.0), "snow")
+		val LAVA = WarpBlockInfo(WarpBlocks.PASSABLE or WarpBlocks.HARMFUL, TransmissionFlags.PASSABLE, DoubleArray(0), "lava")
+		val WATER = WarpBlockInfo(WarpBlocks.PASSABLE or WarpBlocks.WATER, TransmissionFlags.PASSABLE, DoubleArray(0), "water")
+
+		/** Stone floor (top at y 100) over x [x0]..[x1], z [z0]..[z1]; the walk cells are at y 100. */
+		fun floor(x0: Int = -20, x1: Int = 40, z0: Int = -20, z1: Int = 20): WalkGrid = WalkGrid().box(x0, 99, z0, x1, 99, z1)
+
+		fun cell(x: Int, y: Int, z: Int): Long = BlockPos.asLong(x, y, z)
+	}
+}

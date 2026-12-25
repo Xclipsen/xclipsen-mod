@@ -4,6 +4,7 @@ import de.xclipsen.ircbridge.automation.TransmissionFlags
 import de.xclipsen.ircbridge.automation.WarpBlockInfo
 import de.xclipsen.ircbridge.automation.WarpBlocks
 import de.xclipsen.ircbridge.automation.WarpCells
+import de.xclipsen.ircbridge.automation.travel.TravelRays
 import it.unimi.dsi.fastutil.longs.LongOpenHashSet
 import net.minecraft.core.BlockPos
 import kotlin.math.floor
@@ -54,9 +55,9 @@ class HideonleafEscapeSnagTest {
 		val aim = assertNotNull(result.aim, result.stats)
 		val bx = floor(aim.landingX).toInt()
 		val bz = floor(aim.landingZ).toInt()
-		assertFalse(HideonleafRays.isSnagged(vines, bx, FLOOR_Y + 1, bz), "landing in vines at [$bx,$bz] (${result.stats})")
+		assertFalse(TravelRays.isSnagged(vines, bx, FLOOR_Y + 1, bz), "landing in vines at [$bx,$bz] (${result.stats})")
 		aim.walkPath?.forEach { cell ->
-			assertFalse(HideonleafRays.isSnagged(vines, BlockPos.getX(cell), BlockPos.getY(cell), BlockPos.getZ(cell)), "walks into vines at ${BlockPos.of(cell)}")
+			assertFalse(TravelRays.isSnagged(vines, BlockPos.getX(cell), BlockPos.getY(cell), BlockPos.getZ(cell)), "walks into vines at ${BlockPos.of(cell)}")
 		}
 	}
 
@@ -70,7 +71,7 @@ class HideonleafEscapeSnagTest {
 		val aim = assertNotNull(result.aim, result.stats)
 		val bx = floor(aim.landingX).toInt()
 		val bz = floor(aim.landingZ).toInt()
-		assertFalse(HideonleafRays.isSnagged(field, bx, FLOOR_Y + 1, bz), "landing in cane at [$bx,$bz] (${result.stats})")
+		assertFalse(TravelRays.isSnagged(field, bx, FLOOR_Y + 1, bz), "landing in cane at [$bx,$bz] (${result.stats})")
 	}
 
 	private companion object {

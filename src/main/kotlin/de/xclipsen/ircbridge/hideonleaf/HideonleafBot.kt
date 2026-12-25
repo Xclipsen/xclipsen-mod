@@ -1,6 +1,12 @@
 package de.xclipsen.ircbridge.hideonleaf
 
 import de.xclipsen.ircbridge.EtherwarpWaypointAssist
+import de.xclipsen.ircbridge.automation.AotvItems
+import de.xclipsen.ircbridge.automation.AotvMana
+import de.xclipsen.ircbridge.automation.travel.Autostep
+import de.xclipsen.ircbridge.automation.travel.Transmission
+import de.xclipsen.ircbridge.automation.travel.TravelKeys
+import de.xclipsen.ircbridge.automation.travel.TravelRays
 import de.xclipsen.ircbridge.autominer.AutoMinerBot
 import de.xclipsen.ircbridge.automation.AotvNoInteract
 import de.xclipsen.ircbridge.automation.AutomationDebug
@@ -158,6 +164,9 @@ object HideonleafBot {
 	private val bannedEdges = Long2IntOpenHashMap()
 	/** Walks that stalled towards a cell: the second stall bans that walk edge like a failing teleport edge. */
 	private val walkStalls = HideonleafWalkStalls()
+
+	/** The Autostep talisman, sampled every running tick; a plan request takes its answer along. */
+	private val autostepTracker = Autostep.Tracker()
 	private var stepFromCell = EtherwarpRays.NONE
 	private var targetBestDistance = Double.MAX_VALUE
 	private var targetProgressTick = 0
@@ -681,8 +690,8 @@ object HideonleafBot {
 		if (tickFailsafes(player)) return
 
 		HideonleafWorldSnapshot.tick(level, player.x, player.z)
-		if (HideonleafAutostep.sample(player.maxUpStep().toDouble(), player.lastSentInput.shift())) {
-			HideonleafDebug.log { "AUTOSTEP ${if (HideonleafAutostep.available) "on" else "off"}: step height ${HideonleafDebug.d2(player.maxUpStep().toDouble())}" }
+		if (autostepTracker.sample(player.maxUpStep().toDouble(), player.lastSentInput.shift())) {
+			HideonleafDebug.log { "AUTOSTEP ${if (autostepTracker.available) "on" else "off"}: step height ${HideonleafDebug.d2(player.maxUpStep().toDouble())}" }
 		}
 		if (runTicks % SPOT_OBSERVE_INTERVAL_TICKS == 0) {
 			learnSpawnPoints(config)
@@ -1006,7 +1015,7 @@ object HideonleafBot {
 		travelWait = ""
 		travelLastFailure = ""
 		HideonleafWorldSnapshot.clear()
-		HideonleafAutostep.reset()
+		autostepTracker.reset()
 		AutomationDebug.sink = HideonleafDebug.automationSink
 		HideonleafInput.activate()
 		HumanRotation.clear()
@@ -1141,7 +1150,7 @@ object HideonleafBot {
 
 	/** The start's hotbar checks (also on arriving from the trip to Galatea): the start message, or null when fine. */
 	private fun hotbarProblem(player: LocalPlayer): String? {
-		if (HideonleafItems.findAotv(player) == null) return "put an Aspect of the Void in your hotbar"
+		if (AotvItems.findAotv(player) == null) return "put an Aspect of the Void in your hotbar"
 		val problem = HideonleafItems.fightItemProblem(player.inventory.getItem(FIGHT_SLOT)) ?: return null
 		return "hotbar slot ${FIGHT_SLOT + 1} $problem: that slot returns the bullets, put a plain item there " +
 			"(e.g. a sword or axe without a left-click ability)"
@@ -1155,12 +1164,12 @@ object HideonleafBot {
 
 	fun statusLine(): String {
 		val player = Minecraft.getInstance().player
-		val aotv = player?.let(HideonleafItems::findAotv)
+		val aotv = player?.let(AotvItems::findAotv)
 		val targetText = target?.let { "${it.key}@${BlockPos.of(it.cell).toShortString().replace(", ", "/")}" } ?: "none"
 		val planAge = if (lastPlanAtMs == 0L) "never" else "${(System.currentTimeMillis() - lastPlanAtMs) / 1000}s ago"
 		return "running=$isRunning, state=${state.name.lowercase(Locale.ROOT)}, options=[${optionsText()}], travel=${travelStatus()}, jumpBoostOff=${HideonleafJumpBoostOff.statusText()}, target=$targetText, " +
 			"path=$lastPlanSteps, hop=${planIndex}/${planSteps.size}, complete=$lastPlanComplete, planMs=$lastPlanMs, expanded=$lastPlanExpanded, lastPlan=$planAge, " +
-			"mana=${HideonleafItems.mana}/${HideonleafItems.maxMana}, waitingMana=$waitingForMana, " +
+			"mana=${AotvMana.mana}/${AotvMana.maxMana}, waitingMana=$waitingForMana, " +
 			"aotv=${aotv?.let { "slot${it.slot + 1}/ether=${it.etherwarp}/tuned=${it.tuned}" } ?: "missing"}, " +
 			"planFails=$consecutivePlanFailures, tpFails=$consecutiveTeleportFailures, " +
 			"server=${LocationTracker.currentServerName.ifEmpty { "unknown" }}, visited=${visitedServers.keys.joinToString("/").ifEmpty { "none" }}, " +
@@ -1214,7 +1223,7 @@ object HideonleafBot {
 			tickLobbyWait(player)
 			return
 		}
-		val aotv = HideonleafItems.findAotv(player) ?: run {
+		val aotv = AotvItems.findAotv(player) ?: run {
 			stop("no Aspect of the Void in the hotbar", BotStopCause.FAILSAFE)
 			return
 		}
@@ -1344,7 +1353,7 @@ object HideonleafBot {
 	 * [SCOUT_TIMEOUT_TICKS] on the way to each. Returns true while scouting continues; false once it is over (or
 	 * impossible), after which the caller hops lobbies.
 	 */
-	private fun tickScout(player: LocalPlayer, aotv: HideonleafItems.Aotv): Boolean {
+	private fun tickScout(player: LocalPlayer, aotv: AotvItems.Aotv): Boolean {
 		if (scoutPhase == ScoutPhase.DONE) return false
 		if (scoutPhase == ScoutPhase.NONE) {
 			val centers = HideonleafTargets.scoutCenters()
@@ -1478,7 +1487,7 @@ object HideonleafBot {
 		scoutInterruptCheckTick = runTicks
 		val visible = ShulkerTracerRenderer.shulkers().any { it.isAlive && !it.isRemoved && it.uuid !in HideonleafTargets.doneShulkers }
 		if (!visible) return
-		val aotv = HideonleafItems.findAotv(player) ?: return
+		val aotv = AotvItems.findAotv(player) ?: return
 		val candidates = scoreTargets(player, aotv, exclude = null) ?: return
 		if (HideonleafTargetScore.pick(candidates, null).first == null) {
 			HideonleafDebug.throttled("scoutInterrupt", 40) {
@@ -1554,7 +1563,7 @@ object HideonleafBot {
 	/** Live feet cell, with the real standing height (a slab is the cell above it). */
 	private fun feetCell(player: LocalPlayer): Long {
 		val level = Minecraft.getInstance().level ?: return BlockPos.containing(player.x, player.y + 0.01, player.z).asLong()
-		return HideonleafRays.feetCell(EtherwarpRays.levelCells(level), player.x, player.y, player.z)
+		return TravelRays.feetCell(EtherwarpRays.levelCells(level), player.x, player.y, player.z)
 	}
 
 	private fun stepEdgeTarget(step: HideonleafStep): Long = if (step.kind == HideonleafStepKind.ETHER) step.target else step.to
@@ -1622,7 +1631,7 @@ object HideonleafBot {
 	 * another player at them are skipped. A pre-planned next target is the incumbent of the hysteresis. With the macro's
 	 * variation a near-best one is drawn now and then instead of the best.
 	 */
-	private fun chooseTarget(player: LocalPlayer, aotv: HideonleafItems.Aotv): Target? {
+	private fun chooseTarget(player: LocalPlayer, aotv: AotvItems.Aotv): Target? {
 		val candidates = scoreTargets(player, aotv, exclude = null) ?: return null
 		val (chosen, why) = HideonleafTargetScore.pick(candidates, prePlanTargetId, HideonleafVariation.current(), context = "target")
 		lastTargetEvalTick = runTicks
@@ -1640,7 +1649,7 @@ object HideonleafBot {
 	}
 
 	private fun candidatesText(candidates: List<HideonleafTargetScore.Candidate>, chosen: HideonleafTargetScore.Candidate?, why: String): String =
-		"TARGET candidates: shulkers=${candidates.size} mana=${HideonleafItems.currentMana()}/${HideonleafItems.maxMana} " +
+		"TARGET candidates: shulkers=${candidates.size} mana=${AotvMana.currentMana()}/${AotvMana.maxMana} " +
 			"pre-plan=${prePlanTargetId?.let { id -> candidates.firstOrNull { it.shulker.uuid == id }?.shulker?.id } ?: "none"} " +
 			candidates.joinToString(" ") { it.text() } +
 			" -> ${chosen?.let { "chosen ${it.shulker.id} score=${HideonleafDebug.d2(it.score)}: $why" } ?: "none ($why)"}"
@@ -1649,7 +1658,7 @@ object HideonleafBot {
 	 * While approaching (not yet engaged, still farther than [TARGET_REEVALUATE_MIN_DISTANCE]) re-scores the visible
 	 * Hideonleafs every [TARGET_REEVALUATE_TICKS] and switches only when another one is clearly better (hysteresis).
 	 */
-	private fun reconsiderTarget(player: LocalPlayer, aotv: HideonleafItems.Aotv, current: Target): Target {
+	private fun reconsiderTarget(player: LocalPlayer, aotv: AotvItems.Aotv, current: Target): Target {
 		if (runTicks - lastTargetEvalTick < TARGET_REEVALUATE_TICKS || enterRetries > 0 || fightReengages > 0 ||
 			distanceTo(player, current.centerX, current.centerY, current.centerZ) < TARGET_REEVALUATE_MIN_DISTANCE
 		) return current
@@ -1669,7 +1678,7 @@ object HideonleafBot {
 
 	/** Scores all tracked shulkers (null without a level); [exclude] is left out, [incumbent] ignores spot cooldowns. */
 	private fun scoreTargets(
-		player: LocalPlayer, aotv: HideonleafItems.Aotv, exclude: Shulker?, incumbent: Shulker? = null,
+		player: LocalPlayer, aotv: AotvItems.Aotv, exclude: Shulker?, incumbent: Shulker? = null,
 	): List<HideonleafTargetScore.Candidate>? {
 		val level = Minecraft.getInstance().level ?: return null
 		val now = System.currentTimeMillis()
@@ -1943,7 +1952,7 @@ object HideonleafBot {
 	 * position (see [directAim]). Call only with the feet at rest: a marginal line from a sliding landing turned the
 	 * camera to the shulker, failed and turned it back to the route.
 	 */
-	private fun tryDirectEther(player: LocalPlayer, aotv: HideonleafItems.Aotv, context: String): Boolean {
+	private fun tryDirectEther(player: LocalPlayer, aotv: AotvItems.Aotv, context: String): Boolean {
 		val current = target ?: return false
 		val level = Minecraft.getInstance().level ?: return false
 		val from = feetCell(player)
@@ -1962,7 +1971,7 @@ object HideonleafBot {
 	}
 
 	/** [tryDirectEther] would etherwarp onto the block under [current] from here (nothing is clicked); feet at rest only. */
-	private fun directEtherPossible(player: LocalPlayer, aotv: HideonleafItems.Aotv, current: Target): Boolean {
+	private fun directEtherPossible(player: LocalPlayer, aotv: AotvItems.Aotv, current: Target): Boolean {
 		val level = Minecraft.getInstance().level ?: return false
 		return directAim(EtherwarpRays.levelCells(level), feetCell(player), player.x, player.y, player.z, current, aotv, "decision pause") != null
 	}
@@ -1973,7 +1982,7 @@ object HideonleafBot {
 	 * the block too, so the aim from the settled feet (or from the real landing after a pre-turn) cannot miss it.
 	 */
 	private fun directAim(
-		cells: WarpCells, from: Long, feetX: Double, feetY: Double, feetZ: Double, current: Target, aotv: HideonleafItems.Aotv, context: String,
+		cells: WarpCells, from: Long, feetX: Double, feetY: Double, feetZ: Double, current: Target, aotv: AotvItems.Aotv, context: String,
 	): FloatArray? {
 		if (!aotv.etherwarp || isEdgeBanned(from, current.ground)) return null
 		val eyeY = feetY + EtherwarpRays.SNEAK_EYE_HEIGHT
@@ -2000,7 +2009,7 @@ object HideonleafBot {
 
 	private fun requestPlan(
 		player: LocalPlayer,
-		aotv: HideonleafItems.Aotv,
+		aotv: AotvItems.Aotv,
 		goal: HideonleafGoal,
 		label: String,
 		budgetMs: Long = HideonleafPlanRequest.DEFAULT_BUDGET_MS,
@@ -2029,7 +2038,7 @@ object HideonleafBot {
 
 	private fun buildPlanRequest(
 		player: LocalPlayer,
-		aotv: HideonleafItems.Aotv,
+		aotv: AotvItems.Aotv,
 		goal: HideonleafGoal,
 		budgetMs: Long = HideonleafPlanRequest.DEFAULT_BUDGET_MS,
 		heuristicWeight: Double = HideonleafPlanRequest.DEFAULT_HEURISTIC_WEIGHT,
@@ -2054,9 +2063,9 @@ object HideonleafBot {
 			etherwarpManaCost = aotv.etherwarpManaCost,
 			transmissionManaCost = aotv.transmissionManaCost,
 			budgetMs = budgetMs,
-			mana = HideonleafItems.currentMana(),
-			maxMana = HideonleafItems.maxMana,
-			manaRegenPerTick = HideonleafItems.manaRegenPerTick(),
+			mana = AotvMana.currentMana(),
+			maxMana = AotvMana.maxMana,
+			manaRegenPerTick = AotvMana.manaRegenPerTick(),
 			// The escape after the entry needs a teleport too: keep one etherwarp's worth back.
 			manaReserve = if (aotv.etherwarp) aotv.etherwarpManaCost else aotv.transmissionManaCost,
 			heuristicWeight = heuristicWeight,
@@ -2068,7 +2077,7 @@ object HideonleafBot {
 			cameraPitch = player.xRot,
 			movementSpeed = baseMovementSpeed(player),
 			lookSpeed = HideonleafMacroOptions.lookSpeed.toDouble(),
-			autostep = HideonleafAutostep.available,
+			autostep = autostepTracker.available,
 		)
 	}
 
@@ -2107,7 +2116,7 @@ object HideonleafBot {
 	private fun maybePrePlan(player: LocalPlayer, current: Target) {
 		if (prePlanTried || fightReturns < PREPLAN_AFTER_RETURNS || approachPhase != ApproachPhase.DONE || !isAtRest(player)) return
 		prePlanTried = true
-		val aotv = HideonleafItems.findAotv(player) ?: return
+		val aotv = AotvItems.findAotv(player) ?: return
 		// The best next target by expected time to its fight, scored from the fight position (no incumbent yet). With
 		// variation a near-best one now and then; it is the incumbent of the choice after the fight, so it stays drawn.
 		val candidates = scoreTargets(player, aotv, exclude = current.shulker) ?: return
@@ -2282,7 +2291,7 @@ object HideonleafBot {
 			setState(State.SELECT, "target gone ($reason)")
 			return
 		}
-		val aotv = HideonleafItems.findAotv(player) ?: run {
+		val aotv = AotvItems.findAotv(player) ?: run {
 			stop("no Aspect of the Void in the hotbar", BotStopCause.FAILSAFE)
 			return
 		}
@@ -2411,7 +2420,7 @@ object HideonleafBot {
 			val dx = BlockPos.getX(cell) + 0.5 - player.x
 			val dz = BlockPos.getZ(cell) + 0.5 - player.z
 			horizontal = sqrt(dx * dx + dz * dz)
-			targetY = HideonleafRays.feetY(cells, cell)
+			targetY = TravelRays.feetY(cells, cell)
 			val last = walkIndex == walkCells.size - 1
 			// Arrival scales with the real speed: with Speed the player covers about a block per tick. A cell the walk
 			// turns on is reached only within [HideonleafWalkModel.TURN_LEAD] of its centre line (or standing, where the
@@ -2494,8 +2503,8 @@ object HideonleafBot {
 		}
 		// The nearest of the eight WASD directions from the camera as it will be when the keys move the feet (next tick,
 		// after a tick of frames turning it): within 22.5° of the way while it turns.
-		val keyYaw = HideonleafWalkLook.keyYaw(player.yRot, HumanRotation.yawSpeed, walkAimYaw)
-		val keys = HideonleafIntercept.keyAxes(keyYaw, dx, dz, horizontal * HideonleafWalkLook.KEY_DEADZONE)
+		val keyYaw = TravelKeys.keyYaw(player.yRot, HumanRotation.yawSpeed, walkAimYaw)
+		val keys = TravelKeys.keyAxes(keyYaw, dx, dz, horizontal * TravelKeys.KEY_DEADZONE)
 		val keyOffset = HideonleafWalkLook.moveOffset(keys[0], keys[1])
 		val moveYaw = if (keyOffset.isNaN()) keyYaw else keyYaw + keyOffset
 		val sprint = !player.isInWater && remaining > HideonleafWalkModel.SPRINT_REMAINING
@@ -2545,7 +2554,7 @@ object HideonleafBot {
 		// A rise the Autostep Talisman's step height covers is walked up without the jump key (the walk holds no sneak
 		// before it: the end sneak waits for the last cell's level). Walking into it still collides when the server has not
 		// given the step height back yet: then the jump goes as before.
-		val autostep = HideonleafAutostep.stepsUpNow(player.maxUpStep().toDouble(), targetY - player.y, HideonleafInput.sneak || player.lastSentInput.shift())
+		val autostep = Autostep.stepsUpNow(player.maxUpStep().toDouble(), targetY - player.y, HideonleafInput.sneak || player.lastSentInput.shift())
 		HideonleafDebug.changed("walkAutostep", autostep) {
 			"WALK ${if (autostep) "stepping up" else "step-up over"} at ${HideonleafDebug.xyz(player.x, player.y, player.z)} towards ${HideonleafDebug.cell(cell)} " +
 				"(feet y ${HideonleafDebug.d2(targetY)}, step height ${HideonleafDebug.d2(player.maxUpStep().toDouble())})"
@@ -2690,7 +2699,7 @@ object HideonleafBot {
 			setState(State.SELECT, "max runtime reached: teleport dropped before the click")
 			return
 		}
-		val aotv = HideonleafItems.findAotv(player) ?: run {
+		val aotv = AotvItems.findAotv(player) ?: run {
 			stop("no Aspect of the Void in the hotbar", BotStopCause.FAILSAFE)
 			return
 		}
@@ -2702,7 +2711,7 @@ object HideonleafBot {
 		if (!HideonleafInput.selectHotbar(player, aotv.slot)) return
 
 		val cost = if (ether) aotv.etherwarpManaCost else aotv.transmissionManaCost
-		val mana = HideonleafItems.currentMana()
+		val mana = AotvMana.currentMana()
 		waitingForMana = mana in 0 until cost
 		HideonleafDebug.changed("waitMana", waitingForMana) { "PAUSE waitingForMana=$waitingForMana mana=$mana cost=$cost" }
 		if (waitingForMana) {
@@ -2810,11 +2819,11 @@ object HideonleafBot {
 			}
 			return
 		}
-		val manaBefore = HideonleafItems.currentMana()
+		val manaBefore = AotvMana.currentMana()
 		if (!HideonleafInput.clickAotv(client, aotvClickGuard)) return
 		debugClick(player, aotv, ether, aimYaw, aimPitch, current.target, expectedLanding(current), manaBefore)
 		HideonleafTelemetry.onBotClick(player, aotv, ether, if (afterTeleport == AfterTeleport.ENTER) "direct" else if (scouting) "scout" else "hop", current.target, expectedLanding(current))
-		HideonleafItems.beginCostObservation(ether)
+		AotvMana.beginCostObservation(ether)
 		recordClick(player)
 		sneakReleaseTicks = if (ether) SNEAK_HOLD_AFTER_CLICK_TICKS else 0
 		// The next hop is another etherwarp: keep sneaking through the landing instead of releasing and re-pressing.
@@ -2877,7 +2886,7 @@ object HideonleafBot {
 	}
 
 	/** Aim for the step from the current position: exact face-point aim for etherwarp, nearby rotations for AOTV. */
-	private fun computeAim(player: LocalPlayer, current: HideonleafStep, aotv: HideonleafItems.Aotv): Boolean {
+	private fun computeAim(player: LocalPlayer, current: HideonleafStep, aotv: AotvItems.Aotv): Boolean {
 		val level = Minecraft.getInstance().level ?: return false
 		val cells = EtherwarpRays.levelCells(level)
 		if (current.kind == HideonleafStepKind.ETHER) {
@@ -2901,7 +2910,7 @@ object HideonleafBot {
 	}
 
 	private fun tryTransmissionAim(
-		cells: WarpCells, player: LocalPlayer, yaw: Float, rawPitch: Float, expected: DoubleArray, aotv: HideonleafItems.Aotv,
+		cells: WarpCells, player: LocalPlayer, yaw: Float, rawPitch: Float, expected: DoubleArray, aotv: AotvItems.Aotv,
 	): Boolean {
 		val pitch = rawPitch.coerceIn(-90.0f, 90.0f)
 		val landing = predictTransmission(cells, player, yaw, pitch, aotv) ?: return false
@@ -2927,7 +2936,7 @@ object HideonleafBot {
 	 * transmission misses by up to half a block, so an exact hit from here may sit on the block's edge. Tried once per
 	 * hop; the click still checks the real camera rotation.
 	 */
-	private fun adoptPreTurnAim(player: LocalPlayer, current: HideonleafStep, aotv: HideonleafItems.Aotv): Boolean {
+	private fun adoptPreTurnAim(player: LocalPlayer, current: HideonleafStep, aotv: AotvItems.Aotv): Boolean {
 		if (!adoptPreTurn) return false
 		adoptPreTurn = false
 		val keep = if (current.kind == HideonleafStepKind.ETHER) {
@@ -2956,11 +2965,11 @@ object HideonleafBot {
 		else -> "none"
 	}
 
-	private fun validateCurrentAim(player: LocalPlayer, current: HideonleafStep, aotv: HideonleafItems.Aotv): Boolean =
+	private fun validateCurrentAim(player: LocalPlayer, current: HideonleafStep, aotv: AotvItems.Aotv): Boolean =
 		aimPasses(player, current, aotv, player.yRot, player.xRot)
 
 	/** The click-time check of [yaw]/[pitch] from the live feet: the etherwarp hits the target block, the transmission lands as planned. */
-	private fun aimPasses(player: LocalPlayer, current: HideonleafStep, aotv: HideonleafItems.Aotv, yaw: Float, pitch: Float): Boolean {
+	private fun aimPasses(player: LocalPlayer, current: HideonleafStep, aotv: AotvItems.Aotv, yaw: Float, pitch: Float): Boolean {
 		val level = Minecraft.getInstance().level ?: return false
 		val cells = EtherwarpRays.levelCells(level)
 		if (current.kind == HideonleafStepKind.ETHER) {
@@ -2976,9 +2985,9 @@ object HideonleafBot {
 		return closeTo(landing, expected, AOTV_LANDING_TOLERANCE)
 	}
 
-	private fun predictTransmission(cells: WarpCells, player: LocalPlayer, yaw: Float, pitch: Float, aotv: HideonleafItems.Aotv): DoubleArray? {
+	private fun predictTransmission(cells: WarpCells, player: LocalPlayer, yaw: Float, pitch: Float, aotv: AotvItems.Aotv): DoubleArray? {
 		val direction = EtherwarpRays.look(yaw, pitch)
-		return HideonleafAotv.predict(
+		return Transmission.predict(
 			cells, player.x, player.y, player.z, EtherwarpRays.STAND_EYE_HEIGHT,
 			direction[0], direction[1], direction[2], aotv.transmissionRange,
 		)
@@ -2994,7 +3003,7 @@ object HideonleafBot {
 	/** Feet position the step should end at (standing height of its cell): the etherwarp landing or the settled AOTV cell. */
 	private fun expectedLanding(current: HideonleafStep): DoubleArray {
 		val level = Minecraft.getInstance().level
-		val feetY = if (level != null) HideonleafRays.feetY(EtherwarpRays.levelCells(level), current.to) else BlockPos.getY(current.to).toDouble()
+		val feetY = if (level != null) TravelRays.feetY(EtherwarpRays.levelCells(level), current.to) else BlockPos.getY(current.to).toDouble()
 		return doubleArrayOf(BlockPos.getX(current.to) + 0.5, feetY, BlockPos.getZ(current.to) + 0.5)
 	}
 
@@ -3155,7 +3164,7 @@ object HideonleafBot {
 		if (next.kind == HideonleafStepKind.AOTV) return variedTransmissionAim(next, seed)
 		val planned = floatArrayOf(next.yaw, next.pitch)
 		val landing = step ?: return planned
-		val aotv = HideonleafItems.findAotv(player) ?: return planned
+		val aotv = AotvItems.findAotv(player) ?: return planned
 		val level = Minecraft.getInstance().level ?: return planned
 		val cells = EtherwarpRays.levelCells(level)
 		val feet = landingEstimate(cells, landing)
@@ -3164,7 +3173,7 @@ object HideonleafBot {
 
 	/** Feet position [step] should land at: an etherwarp's cell centre, a transmission's planned landing over its settled cell. */
 	private fun landingEstimate(cells: WarpCells, step: HideonleafStep): DoubleArray {
-		val feetY = HideonleafRays.feetY(cells, step.to)
+		val feetY = TravelRays.feetY(cells, step.to)
 		val landing = step.landing
 		if (step.kind == HideonleafStepKind.AOTV && landing != null) return doubleArrayOf(landing[0], feetY, landing[2])
 		return doubleArrayOf(BlockPos.getX(step.to) + 0.5, feetY, BlockPos.getZ(step.to) + 0.5)
@@ -3177,10 +3186,10 @@ object HideonleafBot {
 	private fun directPreTurnAim(player: LocalPlayer, seed: Long): FloatArray? {
 		val current = currentTarget() ?: return null
 		val landing = step ?: return null
-		val aotv = HideonleafItems.findAotv(player) ?: return null
+		val aotv = AotvItems.findAotv(player) ?: return null
 		val level = Minecraft.getInstance().level ?: return null
 		val cells = EtherwarpRays.levelCells(level)
-		val feetY = HideonleafRays.feetY(cells, landing.to)
+		val feetY = TravelRays.feetY(cells, landing.to)
 		val x = BlockPos.getX(landing.to) + 0.5
 		val z = BlockPos.getZ(landing.to) + 0.5
 		val aim = directAim(cells, landing.to, x, feetY, z, current, aotv, "pre-turn") ?: return null
@@ -3335,7 +3344,7 @@ object HideonleafBot {
 			return
 		}
 		val shulker = current.shulker
-		val aotv = HideonleafItems.findAotv(player) ?: run {
+		val aotv = AotvItems.findAotv(player) ?: run {
 			stop("no Aspect of the Void in the hotbar", BotStopCause.FAILSAFE)
 			return
 		}
@@ -3402,7 +3411,7 @@ object HideonleafBot {
 			setState(State.SELECT, "escape: shulker gone")
 			return
 		}
-		val aotv = HideonleafItems.findAotv(player) ?: run {
+		val aotv = AotvItems.findAotv(player) ?: run {
 			stop("no Aspect of the Void in the hotbar", BotStopCause.FAILSAFE)
 			return
 		}
@@ -3413,7 +3422,7 @@ object HideonleafBot {
 		HideonleafInput.sneak = ether
 		if (!HideonleafInput.selectHotbar(player, aotv.slot)) return
 		val cost = if (ether) aotv.etherwarpManaCost else aotv.transmissionManaCost
-		val mana = HideonleafItems.currentMana()
+		val mana = AotvMana.currentMana()
 		waitingForMana = mana in 0 until cost
 		HideonleafDebug.changed("waitMana", waitingForMana) { "PAUSE waitingForMana=$waitingForMana mana=$mana cost=$cost (escape)" }
 
@@ -3463,7 +3472,7 @@ object HideonleafBot {
 		if (!waitingForMana && landing != null && settled && feetProblem == null && ether == player.lastSentInput.shift() &&
 			HideonleafInput.canClickThisTick() && player.inventory.selectedSlot == aotv.slot && aotvClickSafe(client, player, "escape")
 		) {
-			val manaBefore = HideonleafItems.currentMana()
+			val manaBefore = AotvMana.currentMana()
 			if (HideonleafInput.clickAotv(client, aotvClickGuard)) {
 				rememberClickedEscape(player, cells, feet, aotv, current, ether, landing)
 				escapeExpect = HideonleafEscape.standingFeet(cells, landing)
@@ -3479,7 +3488,7 @@ object HideonleafBot {
 				debugClick(player, aotv, ether, aimYaw, aimPitch, escapeAim?.target ?: EtherwarpRays.NONE, landing, manaBefore)
 				HideonleafTelemetry.onBotClick(player, aotv, ether, "escape", escapeAim?.target ?: EtherwarpRays.NONE, landing)
 				HideonleafRunStats.onEscapeClick(ether, escapeAim?.band?.name ?: "none")
-				HideonleafItems.beginCostObservation(ether)
+				AotvMana.beginCostObservation(ether)
 				recordClick(player)
 				escapeNearTick = -1L
 				sneakReleaseTicks = if (ether) SNEAK_HOLD_AFTER_CLICK_TICKS else 0
@@ -3536,7 +3545,7 @@ object HideonleafBot {
 	 * when it arrives (null meanwhile). A search that found nothing is repeated at most every [ESCAPE_NONE_RETRY_TICKS]
 	 * from (nearly) the same spot.
 	 */
-	private fun findEscape(player: LocalPlayer, aotv: HideonleafItems.Aotv, current: Target): HideonleafEscapeAim? {
+	private fun findEscape(player: LocalPlayer, aotv: AotvItems.Aotv, current: Target): HideonleafEscapeAim? {
 		val level = Minecraft.getInstance().level ?: return null
 		val feet = escapeFeet(player, current)
 		val blocked = escapeBlocked(current)
@@ -3578,7 +3587,7 @@ object HideonleafBot {
 	}
 
 	/** Queues the full escape search from [feet] unless one for (nearly) these feet is running or it is throttled. */
-	private fun requestEscapeSearch(player: LocalPlayer, aotv: HideonleafItems.Aotv, current: Target, feet: EscapeFeet, blocked: LongOpenHashSet) {
+	private fun requestEscapeSearch(player: LocalPlayer, aotv: AotvItems.Aotv, current: Target, feet: EscapeFeet, blocked: LongOpenHashSet) {
 		val now = HideonleafDebug.tick
 		val running = escapeRequest
 		if (running != null) {
@@ -3663,7 +3672,7 @@ object HideonleafBot {
 		escapeSearchedSpot = request.spot
 		val player = Minecraft.getInstance().player ?: return
 		val level = Minecraft.getInstance().level ?: return
-		val aotv = HideonleafItems.findAotv(player) ?: return
+		val aotv = AotvItems.findAotv(player) ?: return
 		if (state == State.ESCAPE && escapeAim != null && escapeAimSource == "look" && !escapeAimStale(player, current)) {
 			// Meanwhile the current look qualified and is held for the click: switching now would only delay it.
 			HideonleafDebug.log { "ESCAPE search #${request.id} result not used: the qualifying current look is held for the click" }
@@ -3732,7 +3741,7 @@ object HideonleafBot {
 	private fun revalidateEscape(player: LocalPlayer, aim: HideonleafEscapeAim, feet: EscapeFeet): HideonleafEscapeAim? {
 		val current = currentTarget() ?: return null
 		val level = Minecraft.getInstance().level ?: return null
-		val aotv = HideonleafItems.findAotv(player) ?: return null
+		val aotv = AotvItems.findAotv(player) ?: return null
 		return HideonleafEscape.revalidate(
 			EtherwarpRays.levelCells(level), aim, feet.x, feet.y, feet.z, EtherwarpRays.STAND_EYE_HEIGHT,
 			current.centerX, current.centerY, current.centerZ, aotv.transmissionRange, aotv.etherwarpRange, escapeBlocked(current), aotv.etherwarp,
@@ -3750,7 +3759,7 @@ object HideonleafBot {
 		player: LocalPlayer,
 		cells: WarpCells,
 		feet: EscapeFeet,
-		aotv: HideonleafItems.Aotv,
+		aotv: AotvItems.Aotv,
 		current: Target,
 		ether: Boolean,
 		landing: DoubleArray,
@@ -3990,7 +3999,7 @@ object HideonleafBot {
 		cells: WarpCells,
 		feet: EscapeFeet,
 		player: LocalPlayer,
-		aotv: HideonleafItems.Aotv,
+		aotv: AotvItems.Aotv,
 		current: Target,
 		ether: Boolean,
 	): DoubleArray? {
@@ -4004,7 +4013,7 @@ object HideonleafBot {
 			val cell = EtherwarpRays.etherwarpLanding(cells, hit)
 			doubleArrayOf(BlockPos.getX(cell) + 0.5, BlockPos.getY(cell).toDouble(), BlockPos.getZ(cell) + 0.5)
 		} else {
-			HideonleafAotv.predict(
+			Transmission.predict(
 				cells, feet.x, feet.y, feet.z, EtherwarpRays.STAND_EYE_HEIGHT,
 				direction[0], direction[1], direction[2], aotv.transmissionRange,
 			) ?: return null
@@ -4277,7 +4286,7 @@ object HideonleafBot {
 		if (player.onGround() || player.isInWater || player.isInLava || player.onClimbable() || player.isPassenger || player.abilities.flying) return null
 		if (player.hasEffect(MobEffects.LEVITATION) || player.hasEffect(MobEffects.SLOW_FALLING)) return null
 		val level = Minecraft.getInstance().level ?: return null
-		if (!HideonleafRays.supportBelow(EtherwarpRays.levelCells(level), player.x, player.y, player.z, FALL_SUPPORT_DEPTH)) {
+		if (!TravelRays.supportBelow(EtherwarpRays.levelCells(level), player.x, player.y, player.z, FALL_SUPPORT_DEPTH)) {
 			return "no known support within $FALL_SUPPORT_DEPTH blocks below"
 		}
 		if (HideonleafDebug.tick - lastLevitationTick < LEVITATION_FALL_GRACE_TICKS) return null
@@ -4328,7 +4337,7 @@ object HideonleafBot {
 		HideonleafDebug.log {
 			"FALL start in $state: $why at ${HideonleafDebug.xyz(player.x, player.y, player.z)} v=${HideonleafDebug.d2(player.deltaMovement.y)} " +
 				"fallDistance=${HideonleafDebug.d2(player.fallDistance)} target=${target?.key ?: "none"} " +
-				"mana=${HideonleafItems.currentMana()} held slot ${player.inventory.selectedSlot + 1}${if (counted) "" else " (not counted: fight or levitation)"}"
+				"mana=${AotvMana.currentMana()} held slot ${player.inventory.selectedSlot + 1}${if (counted) "" else " (not counted: fight or levitation)"}"
 		}
 		LOGGER.info("Hideonleaf bot falling ({}); fall guard engaged", why)
 		HideonleafRunStats.onFall(state.name)
@@ -4364,7 +4373,7 @@ object HideonleafBot {
 		HideonleafInput.right = false
 		HideonleafInput.jump = false
 		HideonleafInput.sprint = false
-		val aotv = HideonleafItems.findAotv(player) ?: run {
+		val aotv = AotvItems.findAotv(player) ?: run {
 			stop("no Aspect of the Void in the hotbar", BotStopCause.FAILSAFE)
 			return
 		}
@@ -4416,7 +4425,7 @@ object HideonleafBot {
 		}
 		// After a teleport, give the landing a moment to report standing before clicking again.
 		if (fallTeleportTick >= 0 && now - fallTeleportTick < FALL_LAND_TICKS) return
-		val mana = HideonleafItems.currentMana()
+		val mana = AotvMana.currentMana()
 		val etherOk = aotv.etherwarp && (mana < 0 || mana >= aotv.etherwarpManaCost)
 		val upOk = mana < 0 || mana >= aotv.transmissionManaCost
 		if (!HideonleafInput.selectHotbar(player, aotv.slot)) {
@@ -4439,7 +4448,7 @@ object HideonleafBot {
 	private fun tickFallEther(
 		client: Minecraft,
 		player: LocalPlayer,
-		aotv: HideonleafItems.Aotv,
+		aotv: AotvItems.Aotv,
 		cells: WarpCells,
 		onBullet: Boolean,
 		upOk: Boolean,
@@ -4456,14 +4465,14 @@ object HideonleafBot {
 		) {
 			val hit = fallEtherHit(cells, player.x, player.y + EtherwarpRays.SNEAK_EYE_HEIGHT, player.z, player.yRot, player.xRot, aotv, blocked)
 			if (hit != EtherwarpRays.NONE) {
-				val manaBefore = HideonleafItems.currentMana()
+				val manaBefore = AotvMana.currentMana()
 				if (HideonleafInput.clickAotv(client, aotvClickGuard)) {
 					val cell = EtherwarpRays.etherwarpLanding(cells, hit)
-					val predicted = doubleArrayOf(BlockPos.getX(cell) + 0.5, HideonleafRays.feetY(cells, cell), BlockPos.getZ(cell) + 0.5)
+					val predicted = doubleArrayOf(BlockPos.getX(cell) + 0.5, TravelRays.feetY(cells, cell), BlockPos.getZ(cell) + 0.5)
 					fallClickTick = HideonleafDebug.tick
 					fallClickPackets = positionPackets
 					fallClicks++
-					HideonleafItems.beginCostObservation(true)
+					AotvMana.beginCostObservation(true)
 					HideonleafTelemetry.onBotClick(player, aotv, true, "fall", hit, predicted)
 					HideonleafDebug.log {
 						"FALL click #$fallClicks etherwarp onto ${HideonleafDebug.cell(hit)} landing ${HideonleafDebug.vec(predicted)} " +
@@ -4517,7 +4526,7 @@ object HideonleafBot {
 		eyeZ: Double,
 		yaw: Float,
 		pitch: Float,
-		aotv: HideonleafItems.Aotv,
+		aotv: AotvItems.Aotv,
 		blocked: LongOpenHashSet,
 	): Long {
 		val direction = EtherwarpRays.look(yaw, pitch)
@@ -4527,7 +4536,7 @@ object HideonleafBot {
 	}
 
 	/** Instant transmission straight up (pitch -90) to buy height; the etherwarp search follows after the teleport. */
-	private fun tickFallUp(client: Minecraft, player: LocalPlayer, aotv: HideonleafItems.Aotv, cells: WarpCells, onBullet: Boolean) {
+	private fun tickFallUp(client: Minecraft, player: LocalPlayer, aotv: AotvItems.Aotv, cells: WarpCells, onBullet: Boolean) {
 		HideonleafInput.sneak = false
 		if (fallUpYaw.isNaN()) fallUpYaw = player.yRot
 		HumanRotation.setTarget(player, fallUpYaw, -90.0f, track = true, pace = FALL_TURN_PACE)
@@ -4536,13 +4545,13 @@ object HideonleafBot {
 		) {
 			return
 		}
-		val manaBefore = HideonleafItems.currentMana()
+		val manaBefore = AotvMana.currentMana()
 		if (!HideonleafInput.clickAotv(client, aotvClickGuard)) return
 		val predicted = predictTransmission(cells, player, player.yRot, player.xRot, aotv)
 		fallClickTick = HideonleafDebug.tick
 		fallClickPackets = positionPackets
 		fallClicks++
-		HideonleafItems.beginCostObservation(false)
+		AotvMana.beginCostObservation(false)
 		HideonleafTelemetry.onBotClick(player, aotv, false, "fall-up", EtherwarpRays.NONE, predicted)
 		HideonleafDebug.log {
 			"FALL click #$fallClicks transmission straight up from feet ${HideonleafDebug.xyz(player.x, player.y, player.z)} " +
@@ -4867,7 +4876,7 @@ object HideonleafBot {
 
 	/** WASD towards ([x], [z]) relative to the camera yaw (the camera stays on the shulker), each axis past [deadzone]. */
 	private fun pressToward(player: LocalPlayer, x: Double, z: Double, deadzone: Double) {
-		val keys = HideonleafIntercept.keyAxes(player.yRot, x - player.x, z - player.z, deadzone)
+		val keys = TravelKeys.keyAxes(player.yRot, x - player.x, z - player.z, deadzone)
 		HideonleafInput.forward = keys[0] > 0
 		HideonleafInput.back = keys[0] < 0
 		HideonleafInput.left = keys[1] > 0
@@ -4992,15 +5001,15 @@ object HideonleafBot {
 		while (along <= length + 1.0E-6) {
 			val bx = floor(player.x + ux * along).toInt()
 			val bz = floor(player.z + uz * along).toInt()
-			if (direction < 0 && feetY == startY && !HideonleafRays.isStandable(cells, bx, feetY, bz) &&
+			if (direction < 0 && feetY == startY && !HideonleafStands.isStandable(cells, bx, feetY, bz) &&
 				HideonleafEscape.walkable(cells, bx, feetY - 1, bz)
 			) {
 				feetY--
 			}
-			if (!HideonleafRays.isStandable(cells, bx, feetY, bz)) return "no level floor at [$bx,$feetY,$bz]"
+			if (!HideonleafStands.isStandable(cells, bx, feetY, bz)) return "no level floor at [$bx,$feetY,$bz]"
 			if ((cells.flags(bx, feetY, bz) or cells.flags(bx, feetY + 1, bz)) and WarpBlocks.WATER != 0) return "water at [$bx,$feetY,$bz]"
 			// Sugar cane or tall grass catches every left click from a stand inside it: the line must stay clear of it.
-			if (HideonleafRays.isSnagged(cells, bx, feetY, bz)) return "sugar cane, a tall plant or vines at [$bx,$feetY,$bz]"
+			if (TravelRays.isSnagged(cells, bx, feetY, bz)) return "sugar cane, a tall plant or vines at [$bx,$feetY,$bz]"
 			along += FIGHT_LINE_STEP
 		}
 		return null
@@ -5190,7 +5199,7 @@ object HideonleafBot {
 		if (eyeDistance > BULLET_SPAM_REACH) return
 		val why = when {
 			!attackSpam.due(now) -> return
-			HideonleafItems.isAotv(player.inventory.getItem(player.inventory.selectedSlot)) -> "AOTV held, never clicking with it"
+			AotvItems.isAotv(player.inventory.getItem(player.inventory.selectedSlot)) -> "AOTV held, never clicking with it"
 			else -> bulletAttackGuard(client.hitResult) ?: if (!HideonleafInput.canClickThisTick()) "click not allowed this tick" else null
 		}
 		if (why != null) {
@@ -5230,7 +5239,7 @@ object HideonleafBot {
 	private val bulletAttackGuard: (net.minecraft.world.phys.HitResult?) -> String? = { hit ->
 		val entity = (hit as? EntityHitResult)?.entity
 		when {
-			Minecraft.getInstance().player?.let { HideonleafItems.isAotv(it.inventory.getItem(it.inventory.selectedSlot)) } == true -> "AOTV held"
+			Minecraft.getInstance().player?.let { AotvItems.isAotv(it.inventory.getItem(it.inventory.selectedSlot)) } == true -> "AOTV held"
 			hit == null || hit.type == net.minecraft.world.phys.HitResult.Type.MISS -> "nothing under the crosshair"
 			hit.type == net.minecraft.world.phys.HitResult.Type.BLOCK -> "a block under the crosshair"
 			entity is ShulkerBullet || entity is Shulker -> null
@@ -5370,7 +5379,7 @@ object HideonleafBot {
 	 * sneaks (latched for the chase, keys wait for the sent sneak) once a ledge lies in the coast margin or a drop is
 	 * near the feet, and never comes to rest closer than [FIGHT_INTERCEPT_MIN_SHULKER] to the shulker. Every stop is
 	 * decided one tick ahead (the push of the 8-way keys it would press included, as vanilla scales it:
-	 * [HideonleafIntercept.keyInputScale]): the keys stay only while one more tick still comes to rest outside the
+	 * [TravelKeys.keyInputScale]): the keys stay only while one more tick still comes to rest outside the
 	 * shulker limit ([HideonleafIntercept.nextRestDistance]) and nearer the stand point
 	 * ([HideonleafIntercept.keepWalking]). Once stopped it holds the sneak ([interceptStopped]) and walks again only for
 	 * a stand point beyond [FIGHT_INTERCEPT_REWALK_RADIUS]: sneaking for a short step, at full speed again for one beyond
@@ -5423,10 +5432,10 @@ object HideonleafBot {
 		// by the sneak key it read this tick (the crouch is set before the new keys are read), so the push follows that
 		// key, not the sneak asked for now. A stop decided from the coast of the current motion alone let go a tick late,
 		// up to a tick's walk past the stand point or inside the shulker limit.
-		val keys = HideonleafIntercept.keyAxes(player.yRot, dx, dz, FIGHT_WALK_AXIS_DEADZONE)
-		val push = HideonleafIntercept.keyPush(
+		val keys = TravelKeys.keyAxes(player.yRot, dx, dz, FIGHT_WALK_AXIS_DEADZONE)
+		val push = TravelKeys.keyPush(
 			player.yRot, keys[0], keys[1],
-			movementSpeed(player) * HideonleafIntercept.keyInputScale(keys[0], keys[1], player.isShiftKeyDown, sneakingSpeed(player)),
+			movementSpeed(player) * TravelKeys.keyInputScale(keys[0], keys[1], player.isShiftKeyDown, sneakingSpeed(player)),
 		)
 		val atLimit = HideonleafIntercept.nextRestDistance(
 			player.x, player.z, motion.x, motion.z, push[0], push[1], FIGHT_COAST_FACTOR, FIGHT_KEY_TURN_SLACK,
@@ -5693,7 +5702,7 @@ object HideonleafBot {
 	/**
 	 * [HideonleafIntercept.plan] for [bullet] from the player's feet: the walk speed from the movement-speed attribute,
 	 * the sneak speed from the sneaking-speed attribute as well (straight, the slowest direction: a diagonal sneaks √2
-	 * faster, [HideonleafIntercept.keyInputScale]). Sneaking throughout once latched ([interceptSneak]); once stopped,
+	 * faster, [TravelKeys.keyInputScale]). Sneaking throughout once latched ([interceptSneak]); once stopped,
 	 * a short step up to [FIGHT_INTERCEPT_UNSNEAK_RADIUS] sneaks and a longer walk goes at full speed
 	 * ([tickFightIntercept]). The other player [to] (or the chase's, looked up by id) is the end of the path.
 	 */
@@ -6590,7 +6599,7 @@ object HideonleafBot {
 	}
 
 	private fun aotvText(player: LocalPlayer): String =
-		HideonleafItems.findAotv(player)?.let {
+		AotvItems.findAotv(player)?.let {
 			"slot${it.slot + 1}/ether=${it.etherwarp}/tuned=${it.tuned}/range=${HideonleafDebug.d2(it.etherwarpRange)}+${HideonleafDebug.d2(it.transmissionRange)}" +
 				"/cost=${it.etherwarpManaCost}+${it.transmissionManaCost}"
 		} ?: "missing"
@@ -6629,14 +6638,14 @@ object HideonleafBot {
 			step.landing?.let { builder.append(" landing=").append(HideonleafDebug.vec(it)) }
 			builder.append(" to=").append(HideonleafDebug.cell(step.to))
 			fromX = BlockPos.getX(step.to) + 0.5
-			fromY = if (cells != null) HideonleafRays.feetY(cells, step.to) else BlockPos.getY(step.to).toDouble()
+			fromY = if (cells != null) TravelRays.feetY(cells, step.to) else BlockPos.getY(step.to).toDouble()
 			fromZ = BlockPos.getZ(step.to) + 0.5
 		}
 		return builder.toString()
 	}
 
 	/** Fresh client-side prediction with the actual camera rotation against the live client world. */
-	private fun debugPrediction(player: LocalPlayer, ether: Boolean, aotv: HideonleafItems.Aotv): String {
+	private fun debugPrediction(player: LocalPlayer, ether: Boolean, aotv: AotvItems.Aotv): String {
 		val level = Minecraft.getInstance().level ?: return "no level"
 		val cells = EtherwarpRays.levelCells(level)
 		val direction = EtherwarpRays.look(player.yRot, player.xRot)
@@ -6645,14 +6654,14 @@ object HideonleafBot {
 			val hit = EtherwarpRays.etherwarpTarget(cells, player.x, eyeY, player.z, direction[0], direction[1], direction[2], aotv.etherwarpRange)
 			val block = if (hit == EtherwarpRays.NONE) "" else " block=${BuiltInRegistries.BLOCK.getKey(level.getBlockState(BlockPos.of(hit)).block)}"
 			return "ether ${HideonleafDebug.explainEtherwarp(cells, player.x, eyeY, player.z, direction[0], direction[1], direction[2], aotv.etherwarpRange)}$block" +
-				" | sim-rules: ${HideonleafRays.describeEtherwarp(cells, player.x, eyeY, player.z, player.yRot, player.xRot, aotv.etherwarpRange)}"
+				" | sim-rules: ${TravelRays.describeEtherwarp(cells, player.x, eyeY, player.z, player.yRot, player.xRot, aotv.etherwarpRange)}"
 		}
 		return "aotv landing=${HideonleafDebug.vec(predictTransmission(cells, player, player.yRot, player.xRot, aotv))}"
 	}
 
 	private fun debugClick(
 		player: LocalPlayer,
-		aotv: HideonleafItems.Aotv,
+		aotv: AotvItems.Aotv,
 		ether: Boolean,
 		plannedYaw: Float,
 		plannedPitch: Float,

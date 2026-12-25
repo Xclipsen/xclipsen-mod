@@ -2,9 +2,9 @@ package de.xclipsen.ircbridge.autominer.vein
 
 import de.xclipsen.ircbridge.automation.EtherwarpRays
 import de.xclipsen.ircbridge.automation.WarpCells
+import de.xclipsen.ircbridge.automation.travel.WalkCells
+import de.xclipsen.ircbridge.automation.travel.WalkPhysics
 import de.xclipsen.ircbridge.autominer.walk.OreSpots
-import de.xclipsen.ircbridge.autominer.walk.WalkCells
-import de.xclipsen.ircbridge.autominer.walk.WalkPhysics
 import it.unimi.dsi.fastutil.doubles.DoubleArrayList
 import it.unimi.dsi.fastutil.doubles.DoubleHeapIndirectPriorityQueue
 import it.unimi.dsi.fastutil.ints.IntArrayList

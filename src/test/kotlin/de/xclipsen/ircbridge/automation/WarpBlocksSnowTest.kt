@@ -1,6 +1,6 @@
 package de.xclipsen.ircbridge.automation
 
-import de.xclipsen.ircbridge.autominer.walk.EtherwarpHops
+import de.xclipsen.ircbridge.automation.travel.EtherwarpHops
 import net.minecraft.core.BlockPos
 import kotlin.test.Test
 import kotlin.test.assertEquals
