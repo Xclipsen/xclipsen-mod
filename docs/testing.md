@@ -124,6 +124,25 @@ Rules for targets:
 - Screens that talk to the backend should be fed local or fake state in the factory; a headless run must not
   depend on network access.
 
+## Terrain of all islands
+
+`scripts/bobby-island-report.py --merge` finds every SkyBlock island in the Bobby caches below the given folders and writes one merged region
+folder per island, with a table in `README.md` (chunks, known floors, dates, sources). It only reads the caches and can simply run again when
+new ones arrive; unchanged region files come from its cache file, so a second run takes seconds.
+
+```bash
+python3 -I scripts/bobby-island-report.py --islands <bobby root>...               # table only: which folder holds which island
+python3 -I scripts/bobby-island-report.py --merge=data/islands --jobs 8 <bobby root>...
+```
+
+- An island is recognised by places where players stand, `scripts/bobby-island-floors.txt` (60 per island, spread over the whole island, from the
+  island graphs of SkyHanni-REPO). "34 of 60" known floors therefore also tells how much of an island is missing.
+- The newest copy of a chunk wins. Chunks that a neighbour island's lobby cuts off or sends empty do not count, a chunk that is empty in a visit
+  to the island itself does (Hypixel rebuilds islands: the Hub's east side changed in December 2026).
+- Bobby saves a chunk only when it leaves the view, not when the player leaves the island. Around the last position a square of about 9x9 chunks is
+  missing, on small islands everything. To record an island, walk from one end to the other and back until every part was out of view once.
+- Crystal Hollows, Garden, Catacombs and Kuudra differ between lobbies or players; the fullest folder is copied.
+
 ## Mining simulation (Dwarven Mines)
 
 The testmod (`src/testmod`) has a second test world, `dwarven_test`: the Dwarven Mines from a Bobby cache, with
