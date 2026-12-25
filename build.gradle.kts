@@ -189,6 +189,7 @@ loom {
 				"autotestStartAt" to "xclipsen.autotest.startAt",
 				"autotestFollowBullet" to "xclipsen.autotest.followBullet",
 				"autotestClickDistance" to "xclipsen.autotest.clickDistance",
+				"autotestRenderWorld" to "xclipsen.autotest.renderWorld",
 				"testmodBobbyRegionDir" to "xclipsen.testmod.bobbyRegionDir",
 				// Mining scenario (scripts/sim-autotest.sh, docs/testing.md).
 				"testmodWorld" to "xclipsen.testmod.world",

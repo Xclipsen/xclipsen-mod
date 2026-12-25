@@ -170,9 +170,15 @@ world work as for the Hideonleaf runs (`docs/hideonleaf-planner.md`). The world 
 blocks/min, Mithril Powder (1/2/5 per gray/prismarine/light-blue Mithril, Titanium apart), Tasty Mithril, how the ticks
 were spent (digging, waiting on a broken block, idle), the break times the server measured against the expected
 ticks, the scripted miner's client-side times (start sent to bedrock seen; 0t when the block went before the dig
-showed, as with pingless) and the regeneration delays. With software rendering the client runs at 3 to 9 FPS and
-handles server packets once per frame, so it sees a break a few ticks late even at latency 0; `carryOver` then
-shortens the next block, which the report lists as `carried`.
+showed, as with pingless) and the regeneration delays. The client handles server packets once per frame; `carryOver`
+shortens the block after a break it saw late, which the report lists as `carried`.
+
+**Frame rate.** Unattended runs (this scenario and the Hideonleaf one) draw no world, no HUD and no window by default and
+take no screenshots, so the client reaches about 100 fps (`maxFps` 120) and the bot's per-frame camera moves as in the
+real game. Packets, client ticks, mouse handling, the camera update and the crosshair pick (`client.hitResult`) still run
+in every frame; only `GameRenderer.extract`'s level part and the window's present are skipped (`SkipWorldRenderingMixins`).
+`XCLIPSEN_SIM_RENDER=1` draws everything and takes the screenshots again (`build/sim-autotest/run/screenshots`), at 3 to 13
+fps with software rendering. Runs before 2026-12-25 were all at that frame rate: compare numbers only within one mode.
 
 **Replay lines** (`MinerReplayTrace`, for watching a run as a replay). While the miner's trace is on (always in the sim; in the
 game `/xclipsen dev miner diag on`, which also uploads it, or `/xclipsen dev miner debug on`), each run writes these into the same

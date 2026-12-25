@@ -18,6 +18,7 @@ import de.xclipsen.ircbridge.automation.safety.BotStopCause
 import net.fabricmc.fabric.api.client.command.v2.ClientCommands
 import net.minecraft.client.Minecraft
 import net.minecraft.client.Screenshot
+import net.minecraft.client.gui.screens.LevelLoadingScreen
 import net.minecraft.client.gui.screens.PauseScreen
 import net.minecraft.client.player.RemotePlayer
 import net.minecraft.world.entity.Entity
@@ -29,8 +30,8 @@ import org.slf4j.LoggerFactory
 
 /**
  * Unattended bot run for `./gradlew runTestmodAuto`: once the Galatea test world is loaded it gives the kit, starts
- * the Hideonleaf bot, takes a screenshot every [SCREENSHOT_INTERVAL_TICKS] and closes the game after the configured
- * number of seconds (`-Dxclipsen.autotest=<seconds>`). Everything else is read from latest.log afterwards.
+ * the Hideonleaf bot, takes a screenshot every [SCREENSHOT_INTERVAL_TICKS] ([RENDER_WORLD]) and closes the game after the
+ * configured number of seconds (`-Dxclipsen.autotest=<seconds>`). Everything else is read from latest.log afterwards.
  *
  * `-Dxclipsen.autotest.scenario=mining` runs the Dwarven Mines mining scenario instead ([tickMining]): the same
  * latency, start position, screenshots and shutdown, with the Auto Miner (`/xclipsen miner start`, once it exists) or
@@ -57,6 +58,16 @@ object AutoTest {
 	private var restarts = 0
 
 	val enabled: Boolean get() = durationTicks != null
+
+	/**
+	 * `-Dxclipsen.autotest.renderWorld=true` draws the world as a normal client does and takes the screenshots; by default a
+	 * run draws none ([de.xclipsen.testmod.mixin.GameRendererSkipLevelMixin]), so software rendering reaches real frame rates.
+	 */
+	private val RENDER_WORLD = System.getProperty("xclipsen.autotest.renderWorld")?.toBooleanStrictOrNull() ?: false
+
+	/** Per frame. The level loading screen waits for the first drawn chunk, so the world is drawn until it has closed. */
+	val skipsWorldRendering: Boolean
+		get() = enabled && !RENDER_WORLD && readyTicks > 0 && Minecraft.getInstance().gui.screen() !is LevelLoadingScreen
 
 	fun onEndTick(client: Minecraft) {
 		val total = durationTicks ?: return
@@ -529,6 +540,7 @@ object AutoTest {
 	}
 
 	private fun screenshot(client: Minecraft) {
+		if (!RENDER_WORLD) return
 		try {
 			// Saved with a timestamp under run/screenshots; the log line ties it to the run tick.
 			Screenshot.grab(client, true)
