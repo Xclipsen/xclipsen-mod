@@ -198,7 +198,23 @@ class WalkLedgeTest {
 		// A teleport in between: no fall from where the feet were before.
 		assertFalse(falls.update(40.0, 60.0, 0.0, false, 4.5))
 		assertFalse(falls.update(40.0, 59.0, 0.0, true, 4.5))
-		assertEquals(0.0, falls.depth, 1e-9)
+		assertEquals(1.0, falls.depth, 1e-9)
+	}
+
+	@Test
+	fun `a fall that starts in the air where a warp ended counts from there`() {
+		val falls = WalkFalls()
+		assertFalse(falls.update(0.0, 100.0, 0.0, true, 4.5))
+		falls.reset()
+		assertFalse(falls.update(9.0, 102.0, 0.0, false, 4.5))
+		var y = 102.0
+		repeat(4) {
+			y -= 2.0
+			assertFalse(falls.update(9.0, y, 0.0, false, 4.5))
+		}
+		assertEquals(8.0, falls.depth, 1e-9)
+		assertTrue(falls.update(9.0, 93.0, 0.0, true, 4.5))
+		assertEquals(102.0, falls.fromY, 1e-9)
 	}
 
 	@Test

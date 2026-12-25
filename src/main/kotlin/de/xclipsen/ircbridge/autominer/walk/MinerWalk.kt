@@ -135,7 +135,10 @@ internal class MinerWalk(
 			return
 		}
 		val settings = settings()
-		if (settings != null && walker.settings?.families != settings.families) walker.retarget(settings)
+		if (settings != null && walker.settings?.families != settings.families) {
+			walker.retarget(settings)
+			recovering = false
+		}
 		walker.tick(client)
 		walker.failure?.let { reason ->
 			AutoMinerBot.failsafe.record("teleport", reason, "stop")
@@ -176,6 +179,8 @@ internal class MinerWalk(
 		val depth = walker.falls.depth
 		val landed = fall
 		fall = null
+		// Under way again on a new plan: a spot missing later has nothing to do with the fall.
+		if (landed == null && tick - fallTick > REPLAN_START_TICKS && walker.phase == CommissionWalker.Phase.WALKING) recovering = false
 		val reason = when {
 			landed != null -> WalkFalls.stopReason(fallBlocks, walker.inHarm(player), if (fallTick < 0) -1L else tick - fallTick)
 			depth >= WalkFalls.STOP_BLOCKS || (depth > walker.physics.maxDrop && walker.inHarm(player)) -> WalkFalls.stopReason(depth, walker.inHarm(player), -1L)
@@ -199,6 +204,7 @@ internal class MinerWalk(
 
 	/** Ore came into reach while the walker searched: its search started elsewhere; it searches again after this ore. */
 	fun onOreInReach() {
+		recovering = false
 		if (walker.phase == CommissionWalker.Phase.SEARCHING || walker.phase == CommissionWalker.Phase.NO_SPOT) walker.pause("ore in reach")
 	}
 
@@ -261,6 +267,8 @@ internal class MinerWalk(
 		/** Walk failsafes: walks given up in a row, ticks without movement while walking. */
 		const val WALK_MAX_GIVE_UPS = 3
 		const val WALK_STILL_TICKS = 300L
+		/** Within this many ticks of a fall's landing the walker starts to plan the way back. */
+		private const val REPLAN_START_TICKS = 2L
 		/** After an arrival the Pickobulus throw waits this long at most for the player to stand still (ticks). */
 		const val WALK_THROW_SETTLE_TICKS = 40L
 		/** The turn and the dig start between two ores, added to their mining ticks for the walker's spot rating. */

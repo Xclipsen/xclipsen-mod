@@ -967,7 +967,10 @@ internal class CommissionWalker(
 		val aim = after?.aim
 		launch = null
 		next = null
-		step.finish(keepCamera = true, keepSneak = follow != null && !follow.hop.isTransmission)
+		// The mana or the item may be gone since the next warp was planned: then it is on foot, without its sneak.
+		val gear = gear?.takeIf { follow != null && (if (follow.hop.isTransmission) it.transmissionSlot else it.slot) >= 0 }
+		val chained = follow != null && aim != null && gear != null && rest.cells.size > 1
+		step.finish(keepCamera = true, keepSneak = chained && !follow.hop.isTransmission)
 		if (rest.cells.size == 1) {
 			if (trip.isFar) return nextLeg(player, trip)
 			finishTrip("arrived")
@@ -976,13 +979,14 @@ internal class CommissionWalker(
 		}
 		beginWalkKeepingTrip(rest)
 		scan = after?.scan
-		val gear = gear
-		if (follow != null && aim != null && gear != null) startHop(follow, aim, gear, "chained")
+		if (chained) startHop(follow, aim, gear, "chained")
 	}
 
 	private fun failed(player: LocalPlayer, trip: Trip, current: HopScan.Launch, result: EtherwarpStep.Result.Failed) {
 		dropHop(keepCamera = true)
 		phase = Phase.WALKING
+		// Without the mana for it no teleport follows.
+		if (result.noMana) landedClickTick = step.clickTick
 		trip.warpFails++
 		badWarpTargets.add(current.hop.target)
 		val outcome = when {
@@ -1021,6 +1025,8 @@ internal class CommissionWalker(
 
 	private fun dropHop(keepCamera: Boolean = false) {
 		step.finish(keepCamera)
+		// The step lets go of its own sneak; one that holds the feet at an edge stays.
+		if (edgeSneak) AutomationInput.sneak = true
 		launch = null
 		next = null
 	}

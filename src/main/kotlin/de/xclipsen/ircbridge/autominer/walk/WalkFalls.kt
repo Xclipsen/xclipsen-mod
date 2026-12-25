@@ -8,7 +8,7 @@ import kotlin.math.abs
  * there; only a very deep one, a harmful landing or a second fall soon after stops the run.
  */
 internal class WalkFalls {
-	/** Feet when they last stood on the ground: where a fall started. */
+	/** Feet when they last stood on the ground, or where a warp left them in the air: where a fall started. */
 	var fromX = 0.0
 		private set
 	var fromY = Double.NaN
@@ -39,14 +39,20 @@ internal class WalkFalls {
 		lastY = y
 		lastZ = z
 		depth = if (fromY.isNaN()) 0.0 else (fromY - y).coerceAtLeast(0.0)
-		if (!onGround) return false
-		landed = depth > deep
-		if (!landed) {
-			fromX = x
-			fromY = y
-			fromZ = z
+		if (!onGround) {
+			// In the air without a ground before (a warp ended there): the fall counts from here.
+			if (fromY.isNaN()) setFrom(x, y, z)
+			return false
 		}
+		landed = depth > deep
+		if (!landed) setFrom(x, y, z)
 		return landed
+	}
+
+	private fun setFrom(x: Double, y: Double, z: Double) {
+		fromX = x
+		fromY = y
+		fromZ = z
 	}
 
 	companion object {

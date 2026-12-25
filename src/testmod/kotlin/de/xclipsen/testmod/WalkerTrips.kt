@@ -18,7 +18,7 @@ import java.util.Properties
 import kotlin.math.sqrt
 
 /**
- * Travel measurements of the commission walker: with a `trips` line in `walker-sim.properties` (scripts/sim-walker-trips.sh)
+ * Travel measurements of the commission walker: with a `trips` line in `walker-sim.properties` (scripts/sim-walker.sh)
  * it puts the player at the start of each fixed trip, lets [CommissionWalker.walkTo] travel to its end with the kit's
  * AOTV (`gear`: all, transmission or none), and logs every tick (position, camera, keys, phase). The report script computes
  * trip ticks, standing before clicks, ticks between chained clicks, warp outcomes, falls and how straight the walk is, so
