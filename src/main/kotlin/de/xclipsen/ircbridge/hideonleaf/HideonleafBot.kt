@@ -1571,18 +1571,19 @@ object HideonleafBot {
 	/**
 	 * Counts a failed fresh prediction for the step's edge from its planned and its actual from-cell; bans repeats. A
 	 * direct etherwarp onto the shulker's block is banned after its first failure: retrying it from the same cell would
-	 * only swing the camera to the shulker and back to the route again.
+	 * only swing the camera to the shulker and back to the route again. So is one the server did not carry out ([refused]):
+	 * the same click from the same cell failed twice in a row in every trace.
 	 */
-	private fun recordEdgeFailure(player: LocalPlayer, step: HideonleafStep, why: String) {
+	private fun recordEdgeFailure(player: LocalPlayer, step: HideonleafStep, why: String, refused: Boolean = false) {
 		val to = stepEdgeTarget(step)
 		val actual = feetCell(player)
-		val banAfter = if (directStep && step === this.step) DIRECT_EDGE_BAN_FAILURES else EDGE_BAN_FAILURES
+		val banAfter = if (refused || directStep && step === this.step) DIRECT_EDGE_BAN_FAILURES else EDGE_BAN_FAILURES
 		for (from in longArrayOf(stepFromCell, actual).distinct()) {
 			if (from == EtherwarpRays.NONE) continue
 			val key = HideonleafPathPlanner.edgeKey(from, to)
 			val failures = edgeFailures.addTo(key, 1) + 1
 			HideonleafDebug.log {
-				"EDGE ${step.kind}${if (banAfter == DIRECT_EDGE_BAN_FAILURES) " (direct)" else ""} ${HideonleafDebug.cell(from)} -> " +
+				"EDGE ${step.kind}${if (refused) " (refused)" else if (banAfter == DIRECT_EDGE_BAN_FAILURES) " (direct)" else ""} ${HideonleafDebug.cell(from)} -> " +
 					"${HideonleafDebug.cell(to)} failed ($why), $failures/$banAfter"
 			}
 			if (failures >= banAfter) {
@@ -2973,12 +2974,9 @@ object HideonleafBot {
 		val level = Minecraft.getInstance().level ?: return false
 		val cells = EtherwarpRays.levelCells(level)
 		if (current.kind == HideonleafStepKind.ETHER) {
-			val direction = EtherwarpRays.look(yaw, pitch)
-			val hit = EtherwarpRays.etherwarpTarget(
-				cells, player.x, player.y + EtherwarpRays.SNEAK_EYE_HEIGHT, player.z,
-				direction[0], direction[1], direction[2], aotv.etherwarpRange,
+			return EtherwarpRays.hitsClearly(
+				cells, player.x, player.y + EtherwarpRays.SNEAK_EYE_HEIGHT, player.z, yaw, pitch, current.target, aotv.etherwarpRange,
 			)
-			return hit == current.target
 		}
 		val landing = predictTransmission(cells, player, yaw, pitch, aotv) ?: return false
 		val expected = current.landing ?: return true
@@ -3102,6 +3100,7 @@ object HideonleafBot {
 			HideonleafDebug.log {
 				"TP failed: no movement after ${stateTicks}t ($consecutiveTeleportFailures in a row) at ${HideonleafDebug.xyz(player.x, player.y, player.z)}"
 			}
+			if (current?.kind == HideonleafStepKind.ETHER) recordEdgeFailure(player, current, "no teleport", refused = true)
 			if (consecutiveTeleportFailures >= MAX_TELEPORT_FAILURES) {
 				// Lobby Hopping off: recover in place, skipping the target whose route keeps failing (see recoverInLobby).
 				if (HideonleafMacroOptions.lobbyHopping) beginHop("repeated teleport failures")

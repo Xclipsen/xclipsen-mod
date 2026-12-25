@@ -1,5 +1,6 @@
 package de.xclipsen.testmod
 
+import de.xclipsen.ircbridge.automation.EtherwarpRays
 import net.minecraft.core.BlockPos
 import net.minecraft.core.Direction
 import net.minecraft.network.chat.Component
@@ -114,7 +115,7 @@ object AotvSimulation {
 		val tick = player.level().server.tickCount
 		if (lastUseTick.put(player.uuid, tick) == tick) return
 		val input = UseInput(
-			player.position(), player.lookAngle, player.yRot, player.xRot, player.isShiftKeyDown, SkyblockItems.tunedTransmission(stack),
+			player.position(), hypixelLook(player), player.yRot, player.xRot, player.isShiftKeyDown, SkyblockItems.tunedTransmission(stack),
 		)
 		val label = if (input.sneaking) "etherwarp" else "instant transmission"
 		InputLatency.submit(player, label) { target, delay ->
@@ -125,6 +126,9 @@ object AotvSimulation {
 			if (input.sneaking) etherwarp(target, input, delay) else instantTransmission(target, input, delay)
 		}
 	}
+
+	/** Hypixel casts a click with exact sines, not with vanilla's table ([EtherwarpRays.look]). */
+	private fun hypixelLook(player: ServerPlayer): Vec3 = EtherwarpRays.look(player.yRot, player.xRot).let { Vec3(it[0], it[1], it[2]) }
 
 	/** Hypixel shows thousands separators, e.g. "1,362". */
 	private fun grouped(value: Int): String = "%,d".format(java.util.Locale.ROOT, value)

@@ -314,7 +314,7 @@ internal class EtherwarpStep(private val log: (String) -> Unit = {}) {
 		AotvMana.beginCostObservation(!transmission)
 		log(
 			"${if (transmission) "TRANSMISSION CLICK" else "CLICK"} at ${AutomationDebug.xyz(player.x, player.y, player.z)} onto ${short(target)} " +
-				"rot=${AutomationDebug.rot(player.yRot, player.xRot)}",
+				"rot=${AutomationDebug.rot(player.yRot, player.xRot)}${if (transmission) "" else " clear=${clearance(player)}"}",
 		)
 		setPhase(Phase.LANDING)
 		return Result.Running
@@ -481,7 +481,7 @@ internal class EtherwarpStep(private val log: (String) -> Unit = {}) {
 	}
 
 	/**
-	 * The etherwarp ray from the exact crouched eye and rotation of this tick hits the target; for a transmission, its
+	 * The etherwarp ray from the exact crouched eye and rotation of this tick hits the target and no edge on its way; for a transmission, its
 	 * landing from the exact feet and rotation is the landing cell.
 	 */
 	private fun hits(player: LocalPlayer): Boolean {
@@ -489,11 +489,16 @@ internal class EtherwarpStep(private val log: (String) -> Unit = {}) {
 		if (transmission) {
 			return Transmission.landsOn(EtherwarpRays.levelCells(level), player.x, player.y, player.z, player.yRot, player.xRot, range, landing)
 		}
-		val direction = EtherwarpRays.look(player.yRot, player.xRot)
-		return EtherwarpRays.etherwarpTarget(
-			EtherwarpRays.levelCells(level), player.x, player.y + EtherwarpRays.SNEAK_EYE_HEIGHT, player.z,
-			direction[0], direction[1], direction[2], range,
-		) == target
+		return EtherwarpRays.hitsClearly(
+			EtherwarpRays.levelCells(level), player.x, player.y + EtherwarpRays.SNEAK_EYE_HEIGHT, player.z, player.yRot, player.xRot, target, range,
+		)
+	}
+
+	/** [EtherwarpRays.clearance] of the click going out now, for the log. */
+	private fun clearance(player: LocalPlayer): String {
+		val level = Minecraft.getInstance().level ?: return "-"
+		val eyeY = player.y + EtherwarpRays.SNEAK_EYE_HEIGHT
+		return AutomationDebug.d3(EtherwarpRays.clearanceAt(EtherwarpRays.levelCells(level), player.x, eyeY, player.z, player.yRot, player.xRot, range, target))
 	}
 
 	/** The feet stand on a block the click's etherwarp ray touched: another one than planned, but this click's warp. */
@@ -634,7 +639,7 @@ internal class EtherwarpStep(private val log: (String) -> Unit = {}) {
 		 */
 		private const val AIM_LEAD_TICKS = 1.0
 		/** A running etherwarp's rays must hit with this share of the margin the aim point was chosen with. */
-		private const val RUNNING_MARGIN = 0.5f
+		private const val RUNNING_MARGIN = 0.5
 		/** Sneak goes down once a running etherwarp's turn needs at most this long (two ticks). */
 		private const val SNEAK_LEAD_NANOS = 100_000_000L
 		/** A running etherwarp lets go of sneak this many ticks after its click, unless another follows. */
