@@ -14,6 +14,7 @@ import de.xclipsen.ircbridge.autominer.AutoMinerDebug
 import de.xclipsen.ircbridge.autominer.AutoMinerOptions
 import de.xclipsen.ircbridge.autominer.vein.VeinLineOverlay
 import de.xclipsen.ircbridge.automation.safety.BotStopCause
+import de.xclipsen.ircbridge.debug.PathGoto
 import de.xclipsen.ircbridge.debug.PathMeasure
 import de.xclipsen.ircbridge.divan.DivanTreasureFeature
 import de.xclipsen.ircbridge.divan.DivanTreasureMacro
@@ -174,6 +175,7 @@ class XclipsenIrcBridgeClient : ClientModInitializer {
 			ExperimentsProfitTracker.shutdown()
 			HideonleafTelemetry.shutdown()
 			HideonleafDebugUpload.shutdown()
+			PathGoto.stop("client closing", BotStopCause.USER)
 			PathMeasure.stop("client closed")
 			MiningDiagnostics.shutdown()
 			HighClassDiceTrackerFeature.shutdown()
@@ -234,6 +236,7 @@ class XclipsenIrcBridgeClient : ClientModInitializer {
 			ExperimentsProfitTracker.onGameMessage(message, overlay)
 			HideonleafTelemetry.onGameMessage(message, overlay)
 			MiningDiagnostics.onGameMessage(message, overlay)
+			PathGoto.onGameMessage(message, overlay)
 			PathMeasure.onGameMessage(message)
 			onDivanMessage(message.string, overlay)
 			if (!overlay) WaypointFeature.onChatMessage(message)
@@ -250,6 +253,7 @@ class XclipsenIrcBridgeClient : ClientModInitializer {
 		ClientReceiveMessageEvents.CHAT.register { message, _, _, _, _ ->
 			ChimeraBookDropEffectsFeature.onIncomingChatMessage(message)
 			DivanTreasureMacro.onPlayerChat(message.string)
+			PathGoto.onChat(message.string)
 			WaypointFeature.onChatMessage(message)
 			handleIncomingMessage(message)
 		}
@@ -1427,6 +1431,7 @@ class XclipsenIrcBridgeClient : ClientModInitializer {
 			if (!enabled) {
 				WorldScanAnalyzer.cancel()
 				GuiRecorder.stop(Minecraft.getInstance(), "development mode disabled", GuiRecorder::announce)
+				PathGoto.stop("developer mode off", BotStopCause.USER)
 				PathMeasure.stop("developer mode off")
 			}
 			backendBridge.configure(config)
@@ -1501,6 +1506,7 @@ class XclipsenIrcBridgeClient : ClientModInitializer {
 		HideonleafTelemetry.onTick(client)
 		HideonleafDebugUpload.onTick()
 		ServerTickTracker.onClientTick()
+		PathGoto.onTick(client)
 		PathMeasure.onTick(client)
 		MiningDiagnostics.onTick(client)
 		AutoSprintFeature.onTick(client)
@@ -1608,6 +1614,8 @@ class XclipsenIrcBridgeClient : ClientModInitializer {
 		GuiRecorder.stop(Minecraft.getInstance(), "disconnected", GuiRecorder::announce)
 		// Before the server tick count starts over, which the recording ends with.
 		PathMeasure.stop(if (playDisconnect) "disconnected" else "world change")
+		PathGoto.onWorldChange(disconnect = playDisconnect)
+		if (playDisconnect) AotvMana.reset()
 		WorldScanAnalyzer.cancel()
 		HideonleafScanner.reset()
 		ServerTickTracker.reset()

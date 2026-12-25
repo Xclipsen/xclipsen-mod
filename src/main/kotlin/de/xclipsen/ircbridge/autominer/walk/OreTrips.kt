@@ -1,0 +1,363 @@
+package de.xclipsen.ircbridge.autominer.walk
+
+import de.xclipsen.ircbridge.automation.EtherwarpRays
+import de.xclipsen.ircbridge.automation.WarpCells
+import de.xclipsen.ircbridge.automation.travel.PlayerCells
+import de.xclipsen.ircbridge.automation.travel.TravelGoal
+import de.xclipsen.ircbridge.automation.travel.Traveler
+import de.xclipsen.ircbridge.automation.travel.WalkCells
+import de.xclipsen.ircbridge.automation.travel.WalkSearch
+import it.unimi.dsi.fastutil.longs.Long2LongOpenHashMap
+import net.minecraft.client.Minecraft
+import net.minecraft.client.multiplayer.ClientLevel
+import net.minecraft.client.player.LocalPlayer
+import net.minecraft.core.BlockPos
+import net.minecraft.util.Mth
+import net.minecraft.world.level.block.state.BlockState
+
+/**
+ * The trips of a mining module from one spot of its goal ore to the next (client thread): it chooses the spot, a
+ * [Traveler] goes there. [MinerWalk] and the sim harness use it: [start] with [Settings], [tick] every client tick, mine
+ * once [phase] is [Phase.ARRIVED] and call [requestSpot] when nothing of the goal is left in reach; [pause] lets go while
+ * the player moves themselves or ore came into reach ([resume] searches again), [retarget] takes a new goal, [stop]
+ * releases everything.
+ *
+ * - SEARCHING: the [OreIndex] fills around the player, then the traveler surveys the cells within [Settings.searchCost] and
+ *   [OreSpots] picks the best spot by goal rate (walk cost, not straight distance). Nothing there: once more with the wide
+ *   survey; then, with [Settings.farSpots], a trip to the best listed spot of the goal ([GlaciteSpots]); else
+ *   [Phase.NO_SPOT] (retried after [NO_SPOT_RETRY_TICKS]). Spots near another player and excluded spots are skipped, and
+ *   a spot must see its ore past other players ([PlayerCells]).
+ * - TRAVELLING: a far trip goes leg by leg; after each leg a survey looks for ore of the goal that came into the loaded area
+ *   on the way, which then ends the far trip.
+ * - A goal the traveler gives up is excluded ([EXCLUDE_TICKS]) and the next one searched. A bad fall or a foreign teleport
+ *   sets [failure] (the caller stops).
+ *
+ * The traveler's events go to [listener], with NO_SPOT and EXCLUDE from here.
+ */
+internal class OreTrips(
+	familyOf: (BlockState) -> String?,
+	/** Whether [tick] steps the camera itself; false when the caller (the mining engine) already does every tick. */
+	stepsRotation: Boolean = true,
+	private val log: (String) -> Unit = {},
+) {
+	enum class Phase { IDLE, SEARCHING, TRAVELLING, ARRIVED, NO_SPOT, PAUSED }
+
+	class Settings(
+		/** Goal ore families ([de.xclipsen.ircbridge.HypixelOres.family] names). */
+		val families: Set<String>,
+		/** Mining ticks per goal ore, including the turn to the next one. */
+		val ticksPerOre: Double,
+		val reach: Double = OreSpots.DEFAULT_REACH,
+		/** Spots this close (blocks) to another player are skipped. */
+		val playerRadius: Double = 8.0,
+		val searchNodes: Int = 12_000,
+		val searchCost: Double = 90.0,
+		val wideSearchNodes: Int = 60_000,
+		val wideSearchCost: Double = 400.0,
+		/**
+		 * Spots (standing cells, also the listed far ones) that may be chosen; null allows all. The Commission Macro
+		 * keeps to the Glacite Tunnels, the Auto Miner to its area around the start.
+		 */
+		val spotAllowed: ((Long) -> Boolean)? = null,
+		/**
+		 * Ores a spot may count; null counts every goal ore in reach of it. The Commission Macro counts only the Glacite
+		 * Tunnels' (ore in front of them never draws a spot to their edge).
+		 */
+		val oreAllowed: ((Long) -> Boolean)? = null,
+		/** No spot in the loaded area: travel to the best listed Glacite Tunnels spot of the goal ([GlaciteSpots]). */
+		val farSpots: Boolean = false,
+	)
+
+	val traveler = Traveler(stepsRotation, log).also { it.listener = ::onEvent }
+	var listener: ((Traveler.Event) -> Unit)? = null
+
+	var phase = Phase.IDLE
+		private set
+	var settings: Settings? = null
+		private set
+	val index = OreIndex(familyOf)
+
+	/** The chosen spot of the trip; null on a far trip, whose spot is a listed one. */
+	var choice: OreSpots.Choice? = null
+		private set
+
+	/** Why the run must stop: a bad fall, or a teleport after the traveler's own warp that went somewhere else. */
+	val failure: Traveler.Failure? get() = traveler.failure?.takeIf { it == Traveler.Failure.FALL || it == Traveler.Failure.FOREIGN_TELEPORT }
+
+	private var tick = 0L
+	private var wanted: Set<Int> = emptySet()
+	private var wide = false
+	private var indexWait = 0
+	private var surveying = false
+	private var noSpotSince = 0L
+	/** Spots left alone, until when. */
+	private val excluded = Long2LongOpenHashMap()
+	/** Listed spots a far trip reached, until when ([FAR_REVISIT_TICKS]): two mined-out ones never send it to and fro. */
+	private val farVisited = Long2LongOpenHashMap()
+	private var others: List<DoubleArray> = emptyList()
+	private val playerCells = PlayerCells()
+
+	// ── Control ─────────────────────────────────────────────────────────
+
+	fun start(settings: Settings) {
+		stop()
+		excluded.clear()
+		farVisited.clear()
+		aim(settings)
+		beginSearch("start")
+	}
+
+	fun stop() {
+		traveler.stop()
+		phase = Phase.IDLE
+	}
+
+	/**
+	 * The player took over (their own movement keys) or the caller mines something else for now: the trip ends; exclusions
+	 * stay. [resume] searches again from wherever the player is then.
+	 */
+	fun pause(reason: String) {
+		if (phase == Phase.IDLE || phase == Phase.PAUSED) return
+		traveler.pause(reason)
+		phase = Phase.PAUSED
+	}
+
+	fun resume() {
+		if (phase == Phase.PAUSED) beginSearch("resumed")
+	}
+
+	/** A new goal (another commission's ore): searches again with [settings], keeping the exclusions. */
+	fun retarget(settings: Settings) {
+		if (phase == Phase.IDLE) return start(settings)
+		traveler.pause("new goal", "new goal")
+		aim(settings)
+		beginSearch("new goal ${settings.families.sorted()}")
+	}
+
+	private fun aim(settings: Settings) {
+		this.settings = settings
+		wanted = settings.families.map(index::familyId).toSet()
+	}
+
+	/** The miner found nothing more of the goal in reach here: this spot is done for a while; find the next. */
+	fun requestSpot() {
+		if (phase == Phase.IDLE || phase == Phase.PAUSED) return
+		traveler.trip?.spot?.let { exclude(it, DONE_SPOT_TICKS) }
+		beginSearch("spot done")
+	}
+
+	// ── Tick ────────────────────────────────────────────────────────────
+
+	fun tick(client: Minecraft) {
+		if (phase == Phase.IDLE || phase == Phase.PAUSED) return
+		val player = client.player ?: return
+		val level = client.level ?: return
+		tick++
+		val searching = phase == Phase.SEARCHING
+		index.tick(level, Mth.floor(player.x), Mth.floor(player.y), Mth.floor(player.z), tick, if (searching) SEARCH_SCAN_BUDGET else SCAN_BUDGET)
+		if (searching && !surveying) survey(client, player, level)
+		val status = traveler.tick(client)
+		when (phase) {
+			Phase.SEARCHING -> if (status == Traveler.Status.FAILED) searchFailed()
+			Phase.TRAVELLING -> when (status) {
+				Traveler.Status.ARRIVED -> {
+					phase = Phase.ARRIVED
+					if (choice == null) traveler.trip?.let { farVisited.put(it.spot, tick + FAR_REVISIT_TICKS) }
+				}
+				Traveler.Status.FAILED -> tripFailed()
+				else -> Unit
+			}
+			Phase.NO_SPOT -> if (tick - noSpotSince >= NO_SPOT_RETRY_TICKS) beginSearch("retry")
+			else -> Unit
+		}
+	}
+
+	private fun onEvent(event: Traveler.Event) {
+		listener?.invoke(event)
+		// Ore of the goal may have come into the loaded area on the way: a survey comes before the next leg.
+		if (event.kind == "LEG_END") beginSearch("far leg ${event.detail}")
+	}
+
+	private fun tripFailed() {
+		if (failure != null) {
+			phase = Phase.PAUSED
+			return
+		}
+		val trip = traveler.trip ?: return beginSearch("no trip")
+		exclude(trip.spot, EXCLUDE_TICKS)
+		listener?.invoke(Traveler.Event("EXCLUDE", trip, "${short(trip.spot)} ${traveler.failureText}"))
+		beginSearch(trip.outcome)
+	}
+
+	private fun searchFailed() {
+		if (failure != null) phase = Phase.PAUSED else noSpot(traveler.failureText)
+	}
+
+	// ── Search ──────────────────────────────────────────────────────────
+
+	private fun beginSearch(reason: String) {
+		traveler.hold()
+		phase = Phase.SEARCHING
+		wide = false
+		surveying = false
+		indexWait = 0
+		log("SEARCH ($reason)")
+	}
+
+	private fun survey(client: Minecraft, player: LocalPlayer, level: ClientLevel) {
+		val settings = settings ?: return
+		// The index fills first (about a second); never wait longer than that.
+		if (!index.covered(level, Mth.floor(player.x), Mth.floor(player.y), Mth.floor(player.z)) && indexWait++ < INDEX_WAIT_TICKS) return
+		surveying = true
+		traveler.survey(if (wide) settings.wideSearchCost else settings.searchCost, if (wide) settings.wideSearchNodes else settings.searchNodes) { surveyed(client, it) }
+	}
+
+	private fun surveyed(client: Minecraft, survey: WalkSearch) {
+		surveying = false
+		val settings = settings ?: return
+		val player = client.player ?: return
+		val level = client.level ?: return
+		val choice = choose(player, level, survey, settings)
+		if (choice != null) {
+			log(
+				"SPOT ${short(choice.cell)} ores=${choice.ores} walk=${Traveler.fmt(choice.walkTicks)}t rate=${Traveler.fmt(choice.rate * 1200)}/min " +
+					"evaluated=${choice.evaluated}/${choice.ranked} cells=${survey.settled}${if (wide) " wide" else ""}",
+			)
+			travel(TravelGoal.AnyOf(choice.cell), choice, survey)
+			return
+		}
+		// On a far trip: its next leg.
+		val far = traveler.trip?.takeIf { it.outcome.isEmpty() }
+		if (far != null) {
+			phase = Phase.TRAVELLING
+			return traveler.goTo(farGoal(far.spot), far.label)
+		}
+		if (!wide) {
+			wide = true
+			log("SEARCH nothing within ${settings.searchCost} blocks (${survey.settled} cells), widening")
+			return
+		}
+		if (settings.farSpots && startFarTrip(player, settings)) return
+		noSpot("no ${settings.families.joinToString("/")} in reach of ${survey.settled} cells")
+	}
+
+	private fun travel(goal: TravelGoal, choice: OreSpots.Choice?, survey: WalkSearch? = null) {
+		traveler.goTo(goal, settings?.families?.sorted()?.joinToString("/") ?: "ore", survey)
+		this.choice = choice
+		phase = Phase.TRAVELLING
+	}
+
+	/**
+	 * Nothing of the goal in the loaded area: a trip to the best listed spot of it ([GlaciteSpots.best], further than the
+	 * ore index reaches, not excluded, not by another player); true when it began.
+	 */
+	private fun startFarTrip(player: LocalPlayer, settings: Settings): Boolean {
+		val spot = GlaciteSpots.best(
+			settings.families, player.x, player.y, player.z, traveler.ticksPerBlock(), settings.ticksPerOre, FAR_MIN_DISTANCE,
+		) { cell ->
+			farVisited.get(cell) > tick || isExcluded(cell) || nearOther(cell, settings.playerRadius) || settings.spotAllowed?.invoke(cell) == false
+		} ?: return false
+		log("FAR SPOT ${short(spot.cell)} ores=${spot.ores} ${Traveler.fmt(spot.distanceTo(player.x, player.y, player.z))} blocks away: on the way in legs")
+		travel(farGoal(spot.cell), null)
+		return true
+	}
+
+	private fun farGoal(cell: Long): TravelGoal = TravelGoal.Near(BlockPos.getX(cell) + 0.5, BlockPos.getY(cell).toDouble(), BlockPos.getZ(cell) + 0.5, FAR_ARRIVED)
+
+	private fun choose(player: LocalPlayer, level: ClientLevel, survey: WalkSearch, settings: Settings): OreSpots.Choice? {
+		var minX = Int.MAX_VALUE
+		var minY = Int.MAX_VALUE
+		var minZ = Int.MAX_VALUE
+		var maxX = Int.MIN_VALUE
+		var maxY = Int.MIN_VALUE
+		var maxZ = Int.MIN_VALUE
+		survey.forEachSettled { cell, _ ->
+			val x = BlockPos.getX(cell)
+			val y = BlockPos.getY(cell)
+			val z = BlockPos.getZ(cell)
+			if (x < minX) minX = x
+			if (y < minY) minY = y
+			if (z < minZ) minZ = z
+			if (x > maxX) maxX = x
+			if (y > maxY) maxY = y
+			if (z > maxZ) maxZ = z
+		}
+		if (minX > maxX) return null
+		lookForPlayers(player, level)
+		val cells = EtherwarpRays.levelCells(level)
+		val ores = index.ores(
+			level, wanted,
+			minX - OreSpots.HORIZONTAL_BOX, minY - OreSpots.BELOW_BOX, minZ - OreSpots.HORIZONTAL_BOX,
+			maxX + OreSpots.HORIZONTAL_BOX, maxY + OreSpots.ABOVE_BOX, maxZ + OreSpots.HORIZONTAL_BOX,
+		) { pos -> exposed(cells, pos) && settings.oreAllowed?.invoke(pos) != false }
+		return OreSpots.choose(
+			OreSpots.Request(
+				playerCells.over(cells), survey, ores, settings.ticksPerOre, traveler.ticksPerBlock(), TRIP_OVERHEAD_TICKS, settings.reach,
+				excluded = { cell -> isExcluded(cell) || nearOther(cell, settings.playerRadius) || settings.spotAllowed?.invoke(cell) == false },
+			),
+		)
+	}
+
+	private fun exposed(cells: WarpCells, pos: Long): Boolean {
+		val x = BlockPos.getX(pos)
+		val y = BlockPos.getY(pos)
+		val z = BlockPos.getZ(pos)
+		return WalkCells.passable(cells.flags(x + 1, y, z)) || WalkCells.passable(cells.flags(x - 1, y, z)) ||
+			WalkCells.passable(cells.flags(x, y + 1, z)) || WalkCells.passable(cells.flags(x, y - 1, z)) ||
+			WalkCells.passable(cells.flags(x, y, z + 1)) || WalkCells.passable(cells.flags(x, y, z - 1))
+	}
+
+	private fun lookForPlayers(player: LocalPlayer, level: ClientLevel) {
+		val found = level.players().filter { it !== player && !it.isSpectator }
+		others = found.map { doubleArrayOf(it.x, it.y, it.z) }
+		playerCells.set(found.map { it.boundingBox }, player.boundingBox)
+	}
+
+	private fun nearOther(cell: Long, radius: Double): Boolean {
+		val x = BlockPos.getX(cell) + 0.5
+		val y = BlockPos.getY(cell).toDouble()
+		val z = BlockPos.getZ(cell) + 0.5
+		return others.any { (it[0] - x) * (it[0] - x) + (it[1] - y) * (it[1] - y) + (it[2] - z) * (it[2] - z) < radius * radius }
+	}
+
+	private fun noSpot(reason: String) {
+		traveler.pause("no spot")
+		phase = Phase.NO_SPOT
+		noSpotSince = tick
+		log("NO SPOT: $reason")
+		listener?.invoke(Traveler.Event("NO_SPOT", traveler.trip, reason))
+	}
+
+	private fun exclude(cell: Long, ticks: Long) {
+		excluded.put(cell, tick + ticks)
+	}
+
+	private fun isExcluded(cell: Long): Boolean {
+		for (dx in -1..1) for (dz in -1..1) {
+			val until = excluded.get(BlockPos.offset(cell, dx, 0, dz))
+			if (until > tick) return true
+		}
+		return false
+	}
+
+	fun statusLine(): String = "phase=$phase excluded=${excluded.values.count { it > tick }} traveler(${traveler.statusLine()}) index(${index.statusText()})"
+
+	private fun short(cell: Long): String = Traveler.short(cell)
+
+	companion object {
+		const val SCAN_BUDGET = 2
+		const val SEARCH_SCAN_BUDGET = 12
+		const val INDEX_WAIT_TICKS = 30
+		const val NO_SPOT_RETRY_TICKS = 100L
+		/** Listed spots nearer than this lie in the ore index's reach (4 chunks): the search already judged them. */
+		const val FAR_MIN_DISTANCE = 48.0
+		/** A far trip is there within this straight distance of its spot; the spot search takes over. */
+		const val FAR_ARRIVED = 3.0
+		const val FAR_REVISIT_TICKS = 6_000L
+		const val TRIP_OVERHEAD_TICKS = 20.0
+
+		/** A spot the traveler got stuck on, and one the miner finished, are skipped this long. */
+		const val EXCLUDE_TICKS = 2_400L
+		const val DONE_SPOT_TICKS = 600L
+	}
+}

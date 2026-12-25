@@ -4,10 +4,11 @@ import de.xclipsen.ircbridge.HypixelOres
 import de.xclipsen.ircbridge.IslandType
 import de.xclipsen.ircbridge.PickobulusHelperFeature
 import de.xclipsen.ircbridge.automation.EtherwarpRays
+import de.xclipsen.ircbridge.automation.travel.Traveler
 import de.xclipsen.ircbridge.automation.travel.WalkPath
 import de.xclipsen.ircbridge.automation.travel.WalkPhysics
 import de.xclipsen.ircbridge.automation.travel.WalkSearch
-import de.xclipsen.ircbridge.autominer.walk.CommissionWalker
+import de.xclipsen.ircbridge.autominer.walk.OreTrips
 import de.xclipsen.ircbridge.autominer.walk.PickobulusPolicy
 import net.minecraft.client.Minecraft
 import net.minecraft.client.multiplayer.ClientLevel
@@ -30,7 +31,7 @@ import kotlin.math.sqrt
 /**
  * Sim harness of the commission walker on its own (scripts/sim-walk-to-ore.sh runs the Auto Miner with it): during a
  * mining AutoTest run with `XCLIPSEN_SIM_MINER=none` and a `walker-sim.properties` in the run directory (written by
- * scripts/sim-walker.sh) it runs [CommissionWalker] for the goal families, mines at each spot with [ScriptedMiner]
+ * scripts/sim-walker.sh) it runs [OreTrips] for the goal families, mines at each spot with [ScriptedMiner]
  * restricted to them, throws a simulated Pickobulus ([SimPickobulus]) by the configured policy, and logs every trip with
  * the measures the walker is judged by: walked distance against an unbounded shortest path, stalls, back-offs, replans,
  * falls, detours, and the goal blocks per minute. scripts/sim-walker-report.py turns the log into a table. Client thread
@@ -67,7 +68,7 @@ object WalkerSim {
 
 	private var loaded = false
 	private var config: Config? = null
-	private var walker: CommissionWalker? = null
+	private var walker: OreTrips? = null
 	private var running = false
 	private var done = false
 	private var simTick = 0
@@ -177,13 +178,13 @@ object WalkerSim {
 	private fun start(client: Minecraft, config: Config) {
 		val speed = MiningBridge.miningSpeed.toDouble()
 		val ticksPerOre = config.families.map { HypixelOres.miningTicks(strength(it), speed) }.average() + PER_ORE_OVERHEAD
-		val walker = CommissionWalker(::familyOf) { LOGGER.info("[Walker t={}] {}", simTick, it) }
+		val walker = OreTrips(::familyOf) { LOGGER.info("[Walker t={}] {}", simTick, it) }
 		walker.listener = ::onEvent
 		this.walker = walker
 		ScriptedMiner.filter = { state -> familyOf(state) in config.families }
 		breaksAtStart = ScriptedMiner.breakCount
 		running = true
-		walker.start(CommissionWalker.Settings(config.families, ticksPerOre))
+		walker.start(OreTrips.Settings(config.families, ticksPerOre))
 		LOGGER.info(
 			"[WalkerSim] START families={} speed={} ticksPerOre={} pickobulus={} cooldown={}t minShare={} minTicks={} maxHold={}t floor={}",
 			config.families, speed, fmt(ticksPerOre), config.pickobulus, config.cooldownTicks, config.options.minShare,
@@ -196,18 +197,17 @@ object WalkerSim {
 		val player = client.player ?: return
 		val level = client.level ?: return
 		simTick++
-		walker.onFrame(player)
+		walker.traveler.onFrame(player)
 		walker.tick(client)
 		when (walker.phase) {
-			CommissionWalker.Phase.WALKING, CommissionWalker.Phase.BACKING_OFF, CommissionWalker.Phase.REPLANNING,
-			CommissionWalker.Phase.WARPING -> walkTicks++
-			CommissionWalker.Phase.SEARCHING -> searchTicks++
-			CommissionWalker.Phase.NO_SPOT -> noSpotTicks++
-			CommissionWalker.Phase.ARRIVED -> mineTicks++
-			CommissionWalker.Phase.IDLE, CommissionWalker.Phase.PAUSED -> Unit
+			OreTrips.Phase.TRAVELLING -> walkTicks++
+			OreTrips.Phase.SEARCHING -> searchTicks++
+			OreTrips.Phase.NO_SPOT -> noSpotTicks++
+			OreTrips.Phase.ARRIVED -> mineTicks++
+			OreTrips.Phase.IDLE, OreTrips.Phase.PAUSED -> Unit
 		}
 		watchStuck(player, walker)
-		if (walker.phase == CommissionWalker.Phase.ARRIVED) {
+		if (walker.phase == OreTrips.Phase.ARRIVED) {
 			mine(client, walker)
 			pickobulus(client, player, level, config, walker)
 		} else if (ScriptedMiner.running) {
@@ -221,8 +221,8 @@ object WalkerSim {
 		}
 	}
 
-	private fun watchStuck(player: LocalPlayer, walker: CommissionWalker) {
-		if (!walker.isWalking) {
+	private fun watchStuck(player: LocalPlayer, walker: OreTrips) {
+		if (!walker.traveler.isWalking) {
 			anchor = null
 			return
 		}
@@ -238,7 +238,7 @@ object WalkerSim {
 		}
 	}
 
-	private fun mine(client: Minecraft, walker: CommissionWalker) {
+	private fun mine(client: Minecraft, walker: OreTrips) {
 		if (pauseTicks > 0) {
 			pauseTicks--
 			if (ScriptedMiner.running) ScriptedMiner.stop(client)
@@ -260,7 +260,7 @@ object WalkerSim {
 
 	// ── Pickobulus ──────────────────────────────────────────────────────
 
-	private fun pickobulus(client: Minecraft, player: LocalPlayer, level: ClientLevel, config: Config, walker: CommissionWalker) {
+	private fun pickobulus(client: Minecraft, player: LocalPlayer, level: ClientLevel, config: Config, walker: OreTrips) {
 		if (config.pickobulus == "off" || simTick < readyAt || pauseTicks > 0 || simTick % THROW_EVAL_INTERVAL != 0) return
 		val best = bestThrow(player, level, config) ?: return
 		val readyFor = simTick - readyAt
@@ -286,7 +286,7 @@ object WalkerSim {
 		LOGGER.info(
 			"[WalkerSim t={}] PICKOBULUS THROW at {} value={}t goal={} blocks={} readyFor={}t average={}t spot={}",
 			simTick, best.impact.toShortString(), fmt(best.value), best.goal, best.blocks, readyFor, fmt(policy.average),
-			walker.trip?.spot?.let(CommissionWalker::short),
+			walker.traveler.trip?.spot?.let(Traveler::short),
 		)
 	}
 
@@ -351,7 +351,7 @@ object WalkerSim {
 
 	// ── Trips ───────────────────────────────────────────────────────────
 
-	private fun onEvent(event: CommissionWalker.Event) {
+	private fun onEvent(event: Traveler.Event) {
 		val trip = event.trip
 		when (event.kind) {
 			"TRIP" -> if (trip != null && event.detail == "start") tripStarted(trip) else if (trip != null) tripEnded(trip, event.detail)
@@ -359,12 +359,12 @@ object WalkerSim {
 		}
 	}
 
-	private fun tripStarted(trip: CommissionWalker.Trip) {
+	private fun tripStarted(trip: Traveler.Trip) {
 		trips++
 		val level = Minecraft.getInstance().level ?: return
 		val cells = EtherwarpRays.levelCells(level)
 		// The reference: an unbounded shortest walk from the same cell to the same spot.
-		val reference = WalkSearch(cells, trip.from, trip.spot, maxNodes = 400_000, physics = walker?.physics ?: WalkPhysics.VANILLA)
+		val reference = WalkSearch(cells, trip.from, trip.spot, maxNodes = 400_000, physics = walker?.traveler?.physics ?: WalkPhysics.VANILLA)
 		reference.runAll()
 		val refPath = if (reference.found) reference.partialPath()?.let { WalkPath.smooth(cells, it) } else null
 		val ref = refPath?.length ?: Double.NaN
@@ -372,13 +372,13 @@ object WalkerSim {
 		val straight = horizontal(trip.from, trip.spot)
 		LOGGER.info(
 			"[WalkerSim t={}] TRIP #{} start {} -> {} ores={} rate={}/min planned={} ({}) ref={} ({}) straight={} jumps={} drops={}",
-			simTick, trip.id, CommissionWalker.short(trip.from), CommissionWalker.short(trip.spot), trip.choice?.ores,
-			fmt((trip.choice?.rate ?: 0.0) * 1200), fmt(trip.plannedLength), fmt(trip.plannedCost), fmt(ref),
+			simTick, trip.id, Traveler.short(trip.from), Traveler.short(trip.spot), walker?.choice?.ores,
+			fmt((walker?.choice?.rate ?: 0.0) * 1200), fmt(trip.plannedLength), fmt(trip.plannedCost), fmt(ref),
 			fmt(if (reference.found) reference.costOf(trip.spot) else Double.NaN), fmt(straight), trip.path.jumps, trip.path.drops,
 		)
 	}
 
-	private fun tripEnded(trip: CommissionWalker.Trip, detail: String) {
+	private fun tripEnded(trip: Traveler.Trip, detail: String) {
 		if (trip.outcome == "here") {
 			LOGGER.info("[WalkerSim t={}] TRIP #{} end here", simTick, trip.id)
 			return

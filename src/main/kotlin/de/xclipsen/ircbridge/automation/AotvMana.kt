@@ -88,6 +88,17 @@ internal object AotvMana {
 		return if (maxMana > 0) median.coerceAtMost(maxMana) else median
 	}
 
+	/** Another account, or off the server: its mana, regeneration and costs are not the next one's. */
+	fun reset() {
+		mana = -1
+		maxMana = -1
+		regenPerTick = -1.0
+		regenLastMana = -1
+		pendingManaBefore = -1
+		etherwarpObservations.clear()
+		transmissionObservations.clear()
+	}
+
 	private val MANA_PATTERN = Regex("([\\d,]+)/([\\d,]+)✎")
 	private const val MANA_STALE_MS = 4_000L
 	private const val COST_OBSERVATION_WINDOW_MS = 1_500L

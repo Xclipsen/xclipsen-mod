@@ -1,14 +1,12 @@
 package de.xclipsen.testmod
 
 import de.xclipsen.ircbridge.HotbarSwapGuard
-import de.xclipsen.ircbridge.HypixelOres
-import de.xclipsen.ircbridge.IslandType
-import de.xclipsen.ircbridge.automation.AotvItems
 import de.xclipsen.ircbridge.automation.AutomationInput
 import de.xclipsen.ircbridge.automation.HumanRotation
+import de.xclipsen.ircbridge.automation.travel.TravelGoal
+import de.xclipsen.ircbridge.automation.travel.TravelOptions
+import de.xclipsen.ircbridge.automation.travel.Traveler
 import de.xclipsen.ircbridge.automation.travel.WalkKeys
-import de.xclipsen.ircbridge.automation.travel.WarpGear
-import de.xclipsen.ircbridge.autominer.walk.CommissionWalker
 import net.minecraft.client.Minecraft
 import net.minecraft.client.player.LocalPlayer
 import net.minecraft.core.BlockPos
@@ -20,8 +18,8 @@ import kotlin.math.sqrt
 
 /**
  * Travel measurements of the commission walker: with a `trips` line in `walker-sim.properties` (scripts/sim-walker.sh)
- * it puts the player at the start of each fixed trip, lets [CommissionWalker.walkTo] travel to its end with the kit's
- * AOTV (`gear`: all, transmission or none), and logs every tick (position, camera, keys, phase). The report script computes
+ * it puts the player at the start of each fixed trip, lets a [Traveler] go to its end with the kit's
+ * AOTV (`gear`: all or none), and logs every tick (position, camera, keys, phase). The report script computes
  * trip ticks, standing before clicks, ticks between chained clicks, warp outcomes, falls and how straight the walk is, so
  * two versions of the walker compare on the same trips. Client thread only.
  */
@@ -41,7 +39,7 @@ object WalkerTrips {
 
 	private var routes: List<Route> = emptyList()
 	private var gear = "all"
-	private var walker: CommissionWalker? = null
+	private var walker: Traveler? = null
 	private var step = Step.DONE
 	private var index = 0
 	private var stepTicks = 0
@@ -54,9 +52,10 @@ object WalkerTrips {
 		}
 		if (routes.isEmpty()) return false
 		gear = properties.getProperty("gear", "all").trim().lowercase(Locale.ROOT)
-		val walker = CommissionWalker(::familyOf) { LOGGER.info("[Trips t={}] {}", HotbarSwapGuard.currentTick(), it) }
+		if (gear == "transmission") LOGGER.warn("[Trips] gear=transmission is gone (the traveler reads the AOTV itself): running with all")
+		val walker = Traveler { LOGGER.info("[Trips t={}] {}", HotbarSwapGuard.currentTick(), it) }
 		walker.listener = { event -> LOGGER.info("[Trips t={}] EVENT {} {}", HotbarSwapGuard.currentTick(), event.kind, event.detail) }
-		walker.warpGear = ::warpGear
+		walker.options = TravelOptions(warps = gear != "none")
 		this.walker = walker
 		AutomationInput.activate()
 		AutomationInput.playerMovement = true
@@ -93,22 +92,19 @@ object WalkerTrips {
 			}
 			Step.SETTLE -> {
 				if (stepTicks == 1) {
-					walker.start(CommissionWalker.Settings(emptySet(), 1.0))
-					walker.pause("settling")
 					AutomationInput.selectHotbar(player, 0)
 				}
 				if (stepTicks < SETTLE_TICKS) return
-				val began = walker.walkTo(client, route.to.asLong())
-				LOGGER.info("[Trips t={}] TRIP {} begin {} -> {} started={} fps={}", HotbarSwapGuard.currentTick(), index + 1, short(route.from), short(route.to), began, client.fps)
-				if (began) setStep(Step.TRAVEL) else end("not started")
+				walker.goTo(TravelGoal.AnyOf(route.to.asLong()), "trip ${index + 1}")
+				LOGGER.info("[Trips t={}] TRIP {} begin {} -> {} fps={}", HotbarSwapGuard.currentTick(), index + 1, short(route.from), short(route.to), client.fps)
+				setStep(Step.TRAVEL)
 			}
 			Step.TRAVEL -> {
 				walker.tick(client)
 				trace(player, walker)
-				walker.failure?.let { return end("failsafe: $it") }
 				when {
-					walker.phase == CommissionWalker.Phase.ARRIVED -> end("arrived")
-					walker.trip?.outcome == "gave up" || walker.trip?.outcome == "stuck" -> end(walker.trip!!.outcome)
+					walker.status == Traveler.Status.ARRIVED -> end("arrived")
+					walker.status == Traveler.Status.FAILED -> end("${walker.trip?.outcome}: ${walker.failureText}")
 					stepTicks > TRIP_TICKS -> end("timeout")
 				}
 			}
@@ -132,7 +128,7 @@ object WalkerTrips {
 		LOGGER.info("[Trips] FINISHED")
 	}
 
-	private fun trace(player: LocalPlayer, walker: CommissionWalker) {
+	private fun trace(player: LocalPlayer, walker: Traveler) {
 		val keys = buildString {
 			if (WalkKeys.forward) append('W')
 			if (WalkKeys.left) append('A')
@@ -147,13 +143,6 @@ object WalkerTrips {
 			HotbarSwapGuard.currentTick(), index + 1, fmt(player.x), fmt(player.y), fmt(player.z), fmt(player.yRot.toDouble()), fmt(player.xRot.toDouble()),
 			keys.ifEmpty { "-" }, walker.phase, player.inventory.selectedSlot, if (player.onGround()) 1 else 0, fmt(player.fallDistance), walker.lastWarpClickTick,
 		)
-	}
-
-	private fun warpGear(): WarpGear? {
-		if (gear == "none") return null
-		val aotv = Minecraft.getInstance().player?.let(AotvItems::findAotv) ?: return null
-		val etherwarp = gear == "all" && aotv.etherwarp
-		return WarpGear(if (etherwarp) aotv.slot else -1, aotv.etherwarpRange, aotv.slot, aotv.transmissionRange)
 	}
 
 	private fun atStart(player: LocalPlayer, route: Route): Boolean {
@@ -173,8 +162,6 @@ object WalkerTrips {
 		step = next
 		stepTicks = 0
 	}
-
-	private fun familyOf(state: net.minecraft.world.level.block.state.BlockState): String? = HypixelOres.family(state.block, IslandType.DWARVEN_MINES, true)
 
 	private fun short(pos: BlockPos): String = "${pos.x},${pos.y},${pos.z}"
 

@@ -4,8 +4,9 @@ import de.xclipsen.ircbridge.automation.WarpCells
 import it.unimi.dsi.fastutil.HashCommon
 import it.unimi.dsi.fastutil.longs.Long2IntOpenHashMap
 import it.unimi.dsi.fastutil.longs.LongOpenHashSet
+import it.unimi.dsi.fastutil.longs.LongSet
+import it.unimi.dsi.fastutil.longs.LongSets
 import net.minecraft.core.BlockPos
-import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.sqrt
@@ -16,8 +17,8 @@ import kotlin.math.sqrt
  * [JUMP_COST] for a jump, [DROP_COST] and [DROP_PER_BLOCK] for a drop, and the target cell's [WalkCells.penalty] (walls,
  * edges, harm), so the cheapest way is short, flat and in the middle of the tunnel.
  *
- * With a [goal] it is A* (octile heuristic, admissible: every step costs at least its length); without one
- * ([NO_GOAL]) it is Dijkstra over everything within [maxCost], which a module's choice of its spot reads: every settled
+ * With a [goal] (or several [goals]) it is A* (octile heuristic, admissible: every step costs at least its length);
+ * without one ([NO_GOAL]) it is Dijkstra over everything within [maxCost], which a module's choice of its spot reads: every settled
  * cell has its exact cheapest cost ([costOf]) and path ([pathTo]). [maxNodes] caps the settled cells either way; an A*
  * that hits the cap returns the path to the settled cell nearest the goal ([partialPath]). [bannedEdges] holds edges
  * ([edgeKey]) that stalled the walker. Pure apart from reading [cells]; one instance per search, single thread.
@@ -25,7 +26,7 @@ import kotlin.math.sqrt
 internal class WalkSearch(
 	private val cells: WarpCells,
 	val start: Long,
-	val goal: Long = NO_GOAL,
+	goal: Long = NO_GOAL,
 	private val maxNodes: Int = DEFAULT_MAX_NODES,
 	private val maxCost: Double = Double.MAX_VALUE,
 	private val bannedEdges: LongOpenHashSet? = null,
@@ -33,6 +34,8 @@ internal class WalkSearch(
 	private val floorCost: ((x: Int, y: Int, z: Int) -> Double)? = null,
 	/** The player's step, jump and fall attributes the moves are planned with ([WalkCells.move]). */
 	val physics: WalkPhysics = WalkPhysics.VANILLA,
+	/** Several goal cells instead of one [goal]: the way ends at the one that is cheapest to reach. */
+	private val goals: LongSet = if (goal == NO_GOAL) LongSets.EMPTY_SET else LongSets.singleton(goal),
 ) {
 	enum class Status { RUNNING, FOUND, EXHAUSTED }
 
@@ -63,11 +66,21 @@ internal class WalkSearch(
 	private var closestH = Double.MAX_VALUE
 	private var goalNode = -1
 
-	private val goalX = BlockPos.getX(goal)
-	private val goalZ = BlockPos.getZ(goal)
-	private val hasGoal = goal != NO_GOAL
+	private val hasGoal = !goals.isEmpty()
+
+	/** The box around [goals]: no goal is nearer than it, so the distance to it stays an admissible heuristic. */
+	private var goalMinX = Int.MAX_VALUE
+	private var goalMinZ = Int.MAX_VALUE
+	private var goalMaxX = Int.MIN_VALUE
+	private var goalMaxZ = Int.MIN_VALUE
 
 	init {
+		goals.forEach { cell ->
+			goalMinX = min(goalMinX, BlockPos.getX(cell))
+			goalMinZ = min(goalMinZ, BlockPos.getZ(cell))
+			goalMaxX = max(goalMaxX, BlockPos.getX(cell))
+			goalMaxZ = max(goalMaxZ, BlockPos.getZ(cell))
+		}
 		if (!WalkCells.standable(cells, start)) {
 			status = Status.EXHAUSTED
 		} else {
@@ -95,7 +108,7 @@ internal class WalkSearch(
 					closestH = h
 					closestNode = node
 				}
-				if (cell == goal) {
+				if (goals.contains(cell)) {
 					goalNode = node
 					status = Status.FOUND
 					break
@@ -162,13 +175,15 @@ internal class WalkSearch(
 
 	private fun heuristic(cell: Long): Double {
 		if (!hasGoal) return 0.0
-		val dx = abs(BlockPos.getX(cell) - goalX).toDouble()
-		val dz = abs(BlockPos.getZ(cell) - goalZ).toDouble()
+		val x = BlockPos.getX(cell)
+		val z = BlockPos.getZ(cell)
+		val dx = max(0, max(goalMinX - x, x - goalMaxX)).toDouble()
+		val dz = max(0, max(goalMinZ - z, z - goalMaxZ)).toDouble()
 		// Octile distance only: slab stairs climb without a jump, so the height difference has no admissible price.
 		return max(dx, dz) + (SQRT2 - 1.0) * min(dx, dz)
 	}
 
-	/** The search found [goal] (A*). */
+	/** The search found a goal (A*). */
 	val found: Boolean get() = goalNode >= 0
 
 	/** Cheapest cost found to [cell] once settled, else NaN. */
