@@ -69,6 +69,9 @@ object MiningSpeedTracker {
 		measured.add(System.currentTimeMillis(), strength, attackTicks - pingMs.toDouble() / MS_PER_TICK - TICK_PHASE, family, isBoosted())
 	}
 
+	/** The SkyBlock Stats menu shows another Mining Speed than before: what earlier breaks measured no longer applies. */
+	fun onMenuSpeedChanged() = measured.forgetSession()
+
 	private fun measuredSpeed(family: String?): Double? = measured.current(System.currentTimeMillis(), family, isBoosted())
 
 	internal fun isBoosted(): Boolean = System.currentTimeMillis() < boostUntilMs
@@ -166,7 +169,20 @@ internal class MeasuredMiningSpeed {
 		val samples = if (serverTicks >= MIN_EXACT_TICKS) exact else quick
 		samples.addLast(Sample(atMs, speed, family, boosted))
 		while (samples.size > SAMPLES) samples.removeFirst()
-		if (samples === exact && !boosted) median(exact.filter { !it.boosted })?.let { sessionSpeed = it }
+		if (boosted) return
+		if (samples === exact) {
+			median(exact.filter { !it.boosted })?.let { sessionSpeed = it }
+		} else {
+			// Quick breaks that prove more than the session's value: it is from a slower tool or from before an upgrade.
+			val least = median(quick.filter { !it.boosted && atMs - it.atMs <= FRESH_MS }) ?: return
+			if (least > (sessionSpeed ?: return)) forgetSession()
+		}
+	}
+
+	/** Drops what the slow breaks showed; the quick ones stay as the least the speed can be. */
+	fun forgetSession() {
+		exact.clear()
+		sessionSpeed = null
 	}
 
 	/**

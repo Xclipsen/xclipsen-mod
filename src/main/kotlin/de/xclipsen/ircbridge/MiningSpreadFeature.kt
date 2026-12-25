@@ -541,6 +541,7 @@ object MiningSpreadFeature {
 					?.let { speed ->
 						if (speed != model.menuSpeed) {
 							model.menuSpeed = speed
+							MiningSpeedTracker.onMenuSpeedChanged()
 							modelDirty = true
 						}
 					}

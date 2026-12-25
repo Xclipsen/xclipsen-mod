@@ -42,6 +42,18 @@ class MeasuredMiningSpeedTest {
 	}
 
 	@Test
+	fun `quick breaks above the session's speed end it`() {
+		breaks(3, 6000, 60.0, "glacite")
+		assertEquals(3000.0, measured.session())
+		breaks(3, 500, 7.0, "mithril", atMs = 10_000L)
+		assertEquals(3000.0, measured.session())
+		breaks(3, 2000, 9.0, "titanium", atMs = 20_000L)
+		assertNull(measured.session())
+		assertNull(measured.current(20_000L, "glacite", boosted = false))
+		assertEquals(6666.7, assertNotNull(measured.atLeast(20_000L, boosted = false)), 0.1)
+	}
+
+	@Test
 	fun `breaks of the same ore come first`() {
 		breaks(3, 6000, 20.0, "glacite")
 		breaks(3, 5600, 28.0, "umber")
