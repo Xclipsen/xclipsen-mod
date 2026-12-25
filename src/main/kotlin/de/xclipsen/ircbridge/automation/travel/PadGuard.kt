@@ -142,7 +142,8 @@ internal class PadGuard(listed: List<TravelPad>, private val blocks: PadBlocks =
 	): IntArray? {
 		val height = floor(y + EPSILON).toInt()
 		look(floor(x).toInt(), height, floor(z).toInt())
-		if (off(x, height, z).let { it > SLIDE_REACH || it < TOUCH }) return null
+		// Too far to slide onto one, or on it already.
+		if (off(x, height, z).let { it > SLIDE_REACH || it <= WalkCells.BODY_HALF_WIDTH }) return null
 		val coast = WalkFollower.coastFactor(friction)
 		val grip = WalkFollower.NORMAL_FRICTION / friction
 		val push = speed * (grip * grip * grip).coerceAtMost(1.0)
@@ -213,9 +214,9 @@ internal class PadGuard(listed: List<TravelPad>, private val blocks: PadBlocks =
 		/** Heights of body cells that count as on a pad: from one below its block (the head in a portal) to a jump above. */
 		const val BELOW = 1
 		const val ABOVE = 3
-		/** The middle of a body this close to a pad's column nearly touches it. */
+		/** A slide keeps the middle of the body this far from a pad's column: half a body and a little more. */
 		private const val TOUCH = 0.4
-		/** No body slides further than this on ground nearly all pads have: 0.8 blocks per tick and one more at Speed 500. */
+		/** No slide on stone is longer (no pad of the maps has ice near it); more than the 0.8 blocks per tick of a run at Speed 500 carry. */
 		private const val SLIDE_REACH = 4.0
 		/** Degrees the camera may turn until the keys are read. */
 		private const val MAX_TURN = 30.0f

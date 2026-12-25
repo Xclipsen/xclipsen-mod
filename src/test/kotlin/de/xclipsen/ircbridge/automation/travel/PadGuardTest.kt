@@ -189,13 +189,16 @@ class PadGuardTest {
 	}
 
 	@Test
-	fun `a goal beside a pad is walked to`() {
+	fun `a goal two blocks from a pad is walked to, one right beside it never ends on the pad`() {
 		val grid = field()
 		for (speed in listOf(0.1, 0.25, 0.4, 0.5)) for (goal in listOf(cell(9, 100, 0), cell(8, 100, 0), cell(13, 100, 1), cell(11, 100, 3))) {
 			val body = WalkBody(grid, 24.5, 100.0, 0.5, speed)
 			body.yaw = 90.0f
-			val b2 = WalkBody(grid, 24.5, 100.0, 0.5, speed).also { it.yaw = 90.0f }
-			println("GOAL speed $speed to ${BlockPos.of(goal).toShortString()} ${walk(grid, body, goal)} at %.2f %.2f, without %s".format(body.x, body.z, walk(grid, b2, goal, false)))
+			val end = walk(grid, body, goal)
+			val text = "at speed $speed to ${BlockPos.of(goal).toShortString()}"
+			// Right beside it a fast body stops up to a block short: each step would carry it onto the pad.
+			if (distance(BlockPos.getX(goal) + 0.5, BlockPos.getZ(goal) + 0.5) > 1.0) assertEquals(End.ARRIVED, end, text) else assertTrue(end != End.TOUCHED, text)
+			assertTrue(hypot(BlockPos.getX(goal) + 0.5 - body.x, BlockPos.getZ(goal) + 0.5 - body.z) < 1.3, text)
 		}
 	}
 
