@@ -38,25 +38,23 @@ class AutoMinerOptionsTest {
 			autoMinerMode = "FASTEST"
 			autoMinerIdleTimeoutSeconds = 5
 			autoMinerLookSpeedPercent = 400
-			autoMinerFailsafePlayerRadius = 0
 			autoMinerPortalAlertSoundVolume = Float.NaN
 		}
 		AutoMinerOptions.normalize(config)
 		assertEquals(AutoMinerOptions.MODE_FASTEST, config.autoMinerMode)
 		assertEquals(AutoMinerOptions.MIN_IDLE_TIMEOUT_SECONDS, config.autoMinerIdleTimeoutSeconds)
 		assertEquals(AutoMinerOptions.MAX_LOOK_SPEED_PERCENT, config.autoMinerLookSpeedPercent)
-		assertEquals(AutoMinerOptions.MIN_PLAYER_RADIUS, config.autoMinerFailsafePlayerRadius)
 		assertEquals(AutoMinerOptions.DEFAULT_PORTAL_SOUND_VOLUME, config.autoMinerPortalAlertSoundVolume)
 	}
 
 	@Test
 	fun `apply maps the module settings onto the runtime options`() {
 		val config = BridgeConfig().apply {
-			autoMinerFailsafePlayerNearby = false
+			autoMinerFailsafeRotation = false
 			autoMinerWishedShaft = ""
 		}
 		AutoMinerOptions.apply(config)
-		assertEquals(0.0, AutoMinerOptions.engine.playerRadius)
+		assertFalse(AutoMinerOptions.engine.forcedRotation)
 		assertEquals(null, AutoMinerOptions.wishedShaft)
 		AutoMinerOptions.apply(BridgeConfig())
 	}

@@ -43,8 +43,6 @@ object CommissionMacroOptions {
 				idleTimeoutSeconds = config.commissionMacroIdleTimeoutSeconds,
 				maxRuntimeMinutes = config.commissionMacroMaxRuntimeMinutes,
 				forcedRotation = config.commissionMacroFailsafeRotation,
-				playerNearby = config.commissionMacroFailsafePlayerNearby,
-				playerRadius = config.commissionMacroFailsafePlayerRadius,
 				staffChat = config.commissionMacroFailsafeStaffChat,
 				nameMention = config.commissionMacroFailsafeNameMention,
 				chatWords = config.commissionMacroFailsafeChatWords,
@@ -73,8 +71,6 @@ object CommissionMacroOptions {
 		value.commissionMacroIdleTimeoutSeconds = value.commissionMacroIdleTimeoutSeconds
 			.coerceIn(AutoMinerOptions.MIN_IDLE_TIMEOUT_SECONDS, AutoMinerOptions.MAX_IDLE_TIMEOUT_SECONDS)
 		value.commissionMacroMaxRuntimeMinutes = value.commissionMacroMaxRuntimeMinutes.coerceIn(0, AutoMinerOptions.MAX_RUNTIME_LIMIT_MINUTES)
-		value.commissionMacroFailsafePlayerRadius = value.commissionMacroFailsafePlayerRadius
-			.coerceIn(AutoMinerOptions.MIN_PLAYER_RADIUS, AutoMinerOptions.MAX_PLAYER_RADIUS)
 		value.commissionMacroFailsafeChatWords = AutoMinerOptions.normalizeChatWords(value.commissionMacroFailsafeChatWords)
 		value.commissionMacroMineshaftSoundId = SoundCatalog.normalizeSoundId(value.commissionMacroMineshaftSoundId)
 		value.commissionMacroMineshaftSoundVolume = AutoMinerOptions.soundVolume(value.commissionMacroMineshaftSoundVolume, AutoMinerOptions.DEFAULT_PORTAL_SOUND_VOLUME)
