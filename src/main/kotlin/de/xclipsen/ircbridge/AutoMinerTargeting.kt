@@ -1,9 +1,11 @@
 package de.xclipsen.ircbridge
 
+import de.xclipsen.ircbridge.automation.EtherwarpRays
 import de.xclipsen.ircbridge.automation.HumanRotation
 import de.xclipsen.ircbridge.automation.NearBestChoice
 import net.minecraft.client.Minecraft
 import net.minecraft.core.BlockPos
+import net.minecraft.util.Mth
 import net.minecraft.world.item.ItemStack
 import net.minecraft.world.level.ClipContext
 import net.minecraft.world.level.block.Blocks
@@ -29,8 +31,9 @@ import java.util.Random
  * Fallback families ([TargetRequest.fallbackFamilies]) score below every target of the mode ([AutoMinerScoring.Fallback]).
  *
  * A break's time counts the bot's own turn ([AutoMinerScoring.botTurnTicks]: every degree costs, none is free) and, with
- * a [TargetRequest.trail], a human-like order ([AutoMinerScoring.stepTicks]): finish the vein the last block belongs to,
- * keep the direction of the last step, then move on to the nearest vein. Variation only draws among near-best blocks on
+ * a [TargetRequest.trail], a human-like order ([AutoMinerScoring.orderShare], [AutoMinerScoring.turnShare]): the block next
+ * to the crosshair first, finish the vein the last block belongs to, keep the direction of the last step, then move on to
+ * the nearest vein. Variation only draws among near-best blocks on
  * top of that.
  *
  * Client thread only. A call snapshots the cube around the player, scores the blocks in reach and checks the visibility
@@ -146,7 +149,7 @@ object AutoMinerTargeting {
 		val candidates = scene.collect(value)
 		if (candidates.isEmpty()) return none("no target in reach")
 		val variation = NearBestChoice.clamp(request.variation)
-		val order = request.trail?.let { orderTicks(scene, view, it) }
+		val order = request.trail?.let { orderTicks(scene, view, it, from) }
 		fun search(among: List<MiningScene.Candidate>) =
 			scene.search(among, view, from, value, MAX_EVALUATED, request.excluded, order?.ticks ?: NO_ORDER) { best ->
 				AutoMinerScoring.margin(variation, value.variationScale(best))
@@ -351,7 +354,7 @@ object AutoMinerTargeting {
 	/** The human-like order of a pick: the vein of [trail]'s last block in [view] and the extra ticks of each candidate. */
 	private class Order(val vein: Set<BlockPos>, val ticks: (MiningScene.Candidate) -> Double)
 
-	private fun orderTicks(scene: MiningScene, view: MiningScene.View, trail: Trail): Order {
+	private fun orderTicks(scene: MiningScene, view: MiningScene.View, trail: Trail, from: Vec3): Order {
 		val last = trail.last
 		// Already mined blocks (bedrock until they regenerate, also the simulated break of the block being mined) still
 		// belong to the vein they were part of.
@@ -364,9 +367,17 @@ object AutoMinerTargeting {
 		val sweepZ = if (before != null) last.z - before.z else 0
 		return Order(vein) { candidate ->
 			val pos = candidate.pos
-			val share = AutoMinerScoring.orderShare(pos.x - last.x, pos.y - last.y, pos.z - last.z, pos in vein, sweepX, sweepY, sweepZ)
+			val share = AutoMinerScoring.orderShare(pos.x - last.x, pos.y - last.y, pos.z - last.z, pos in vein, sweepX, sweepY, sweepZ) +
+				turnShare(from, candidate.direction)
 			share * (candidate.ticks + ORDER_BASE_TICKS)
 		}
+	}
+
+	/** [AutoMinerScoring.turnShare] of the camera's turn from looking along [from] to looking along [to] (unit vectors). */
+	private fun turnShare(from: Vec3, to: Vec3): Double {
+		val yaw = Mth.wrapDegrees(EtherwarpRays.yawOf(to.x, to.z) - EtherwarpRays.yawOf(from.x, from.z))
+		val pitch = EtherwarpRays.pitchOf(to.x, to.y, to.z) - EtherwarpRays.pitchOf(from.x, from.y, from.z)
+		return AutoMinerScoring.turnShare(yaw.toDouble(), pitch.toDouble())
 	}
 
 	private fun scene(client: Minecraft, request: TargetRequest): MiningScene? {

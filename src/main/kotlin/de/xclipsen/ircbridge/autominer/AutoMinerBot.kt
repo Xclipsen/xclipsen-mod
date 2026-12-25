@@ -207,15 +207,6 @@ object AutoMinerBot {
 	private var offDigTicks = 0
 	private var offDigReturns = 0
 	private val random = java.util.Random()
-	/** The rare pauses between two blocks: a hesitation before a long turn, a glance away now and then. */
-	private val quirks = AutoMinerLookQuirks()
-	/** The last block broke by the bot's own dig: the turn to the next one may pause first ([startQuirk]). */
-	private var quirkReady = false
-	/** The turn to the new target waits for this tick (a hesitation or glance runs), or -1. */
-	private var holdUntilTick = -1L
-	private val glanceTurn = DoubleArray(2)
-	private var hesitations = 0
-	private var glances = 0
 	/** The small body moves while mining (steps and sneak taps). */
 	private val bodyMoves = AutoMinerBodyMoves()
 	/** The bot's sneak tap holds the key until this tick, or -1. */
@@ -676,11 +667,6 @@ object AutoMinerBot {
 		aimBox = null
 		offDigTicks = 0
 		offDigReturns = 0
-		quirkReady = false
-		holdUntilTick = -1L
-		hesitations = 0
-		glances = 0
-		quirks.reset(HotbarSwapGuard.currentTick())
 		sneakTapEnd = -1L
 		sneakTapNext = -1L
 		crouchChangeTick = Long.MIN_VALUE / 2
@@ -932,8 +918,8 @@ object AutoMinerBot {
 					playerBlocks++
 					dropTarget("a player is in the line")
 				}
-				// Keeps digging while the player moves: the camera follows the block from the moving eye (after a pause).
-				else -> if (holdUntilTick < 0) followTarget(client, player, current)
+				// Keeps digging while the player moves: the camera follows the block from the moving eye.
+				else -> followTarget(client, player, current)
 			}
 		}
 		if (target == null) {
@@ -954,7 +940,6 @@ object AutoMinerBot {
 			}
 			beginTarget(client, chosen, player, gameMode)
 		}
-		target?.let { if (holdUntilTick >= 0 && (tick >= holdUntilTick || digStartTick >= 0)) endHold(client, player, it, tick) }
 		val current = target ?: return
 		if (state == State.WAITING) setState(State.MINING, "ore in reach")
 		val hit = client.hitResult
@@ -965,7 +950,6 @@ object AutoMinerBot {
 		// tick (observeDig only stamps it at the end of the tick).
 		if (digStartTick < 0 && !digging && (tryAbility(client, player) || driver.tryClaim(player))) {
 			// Both turn to the target again themselves afterwards.
-			holdUntilTick = -1L
 			return
 		}
 		when (restart) {
@@ -1001,7 +985,7 @@ object AutoMinerBot {
 		} else {
 			offDigTicks = 0
 		}
-		if (holdUntilTick < 0) checkTimeouts(current, player, onTarget, tick)
+		checkTimeouts(current, player, onTarget, tick)
 		prePickNext(client, current, tick)
 		leanTowardsNext(player, current)
 	}
@@ -1032,99 +1016,13 @@ object AutoMinerBot {
 		restartTick = Long.MIN_VALUE / 2
 		leanFor = null
 		offDigTicks = 0
-		holdUntilTick = -1L
-		val pause = quirkReady && state == State.MINING && startQuirk(client, player, pick, targetTick)
-		quirkReady = false
-		if (!pause) {
-			aimBox = boxAround(client, player, pick.pos, pick.aim)
-			steer(player, pick.aim, aimBox, fresh = true)
-		}
+		aimBox = boxAround(client, player, pick.pos, pick.aim)
+		steer(player, pick.aim, aimBox, fresh = true)
 		AutoMinerDebug.log {
 			"TARGET ${pick.pos.toShortString()} ${pick.family} ticks=${pick.ticks} score=${AutomationDebug.d2(pick.score)} " +
 				"vis=${AutomationDebug.d2(pick.visibility)} restart=$restart aim=${AutomationDebug.xyz(pick.aim.x, pick.aim.y, pick.aim.z)} " +
 				"eye=${AutomationDebug.xyz(player.eyePosition.x, player.eyePosition.y, player.eyePosition.z)}"
 		}
-	}
-
-	/**
-	 * Between two blocks, now and then a human pause before the turn to [pick]: a short glance away (only where the
-	 * crosshair meets no block in reach, so the held key digs nothing) or, before a long turn, a short hesitation. The
-	 * turn to the block follows in [endHold]. False when neither comes now.
-	 */
-	private fun startQuirk(client: Minecraft, player: LocalPlayer, pick: AutoMinerTargeting.TargetPick, tick: Long): Boolean {
-		if (quirks.glanceDue(tick)) {
-			if (glance(client, player, pick.pos, tick)) return true
-			quirks.postponeGlance(tick)
-		}
-		val eye = player.eyePosition
-		val rotation = EtherwarpRays.rotationTo(eye.x, eye.y, eye.z, pick.aim.x, pick.aim.y, pick.aim.z)
-		val degrees = kotlin.math.hypot(Mth.wrapDegrees(rotation[0] - player.yRot).toDouble(), (rotation[1] - player.xRot).toDouble())
-		val ticks = quirks.hesitationTicks(degrees)
-		if (ticks == 0) return false
-		hesitations++
-		holdUntilTick = tick + ticks
-		AutoMinerDebug.log { "HESITATE ${ticks}t before a ${AutomationDebug.d2(degrees)}deg turn to ${pick.pos.toShortString()}" }
-		return true
-	}
-
-	/**
-	 * A glance of 10 to 25 degrees, mostly sideways or up, at a direction without a block in reach whose turn does not
-	 * sweep over the next block [next] (the held left click would start its dig on the way); false if none.
-	 */
-	private fun glance(client: Minecraft, player: LocalPlayer, next: BlockPos, tick: Long): Boolean {
-		val level = client.level ?: return false
-		val eye = player.eyePosition
-		val reach = player.blockInteractionRange() + GLANCE_REACH_MARGIN
-		repeat(AutoMinerLookQuirks.GLANCE_TRIES) {
-			quirks.glanceOffset(glanceTurn)
-			val yaw = player.yRot + glanceTurn[0].toFloat()
-			val pitch = (player.xRot + glanceTurn[1].toFloat()).coerceIn(-GLANCE_MAX_PITCH, GLANCE_MAX_PITCH)
-			val end = eye.add(Vec3.directionFromRotation(pitch, yaw).scale(reach))
-			val hit = level.clip(ClipContext(eye, end, ClipContext.Block.OUTLINE, ClipContext.Fluid.NONE, player))
-			if (hit.type != HitResult.Type.MISS) return@repeat
-			if (sweepsOver(client, player, yaw, pitch, next)) return@repeat
-			val ticks = quirks.glanceTicks()
-			HumanRotation.setTarget(player, yaw, pitch, slack = GLANCE_SLACK, overshoot = false, fresh = true)
-			holdUntilTick = tick + ticks
-			quirks.glanced(tick)
-			glances++
-			AutoMinerDebug.log {
-				"GLANCE ${ticks}t turn=${AutomationDebug.d2(glanceTurn[0])}/${AutomationDebug.d2(glanceTurn[1])}deg before the next block"
-			}
-			return true
-		}
-		return false
-	}
-
-	/** The turn from the camera's look to ([yaw], [pitch]) passes the crosshair over [pos] within reach (sampled rays). */
-	private fun sweepsOver(client: Minecraft, player: LocalPlayer, yaw: Float, pitch: Float, pos: BlockPos): Boolean {
-		val level = client.level ?: return false
-		val eye = player.eyePosition
-		val reach = player.blockInteractionRange()
-		val yawTurn = Mth.wrapDegrees(yaw - player.yRot)
-		val pitchTurn = pitch - player.xRot
-		for (sample in 1 until GLANCE_SWEEP_SAMPLES) {
-			val share = sample.toFloat() / GLANCE_SWEEP_SAMPLES
-			val direction = Vec3.directionFromRotation(player.xRot + pitchTurn * share, player.yRot + yawTurn * share)
-			val hit = level.clip(ClipContext(eye, eye.add(direction.scale(reach)), ClipContext.Block.OUTLINE, ClipContext.Fluid.NONE, player))
-			if (hit.type == HitResult.Type.BLOCK && hit.blockPos == pos) return true
-		}
-		return false
-	}
-
-	/** The pause before the turn to [current] ends (or its dig started anyway): the turn from where the camera is now. */
-	private fun endHold(client: Minecraft, player: LocalPlayer, current: AutoMinerTargeting.TargetPick, tick: Long) {
-		holdUntilTick = -1L
-		targetTick = tick
-		offTargetSettledTicks = 0
-		val pick = if (digStartTick >= 0) {
-			current
-		} else {
-			AutoMinerTargeting.lazyAimPoint(client, current.pos, player.lookAngle)?.let { current.copy(aim = it) } ?: current
-		}
-		target = pick
-		aimBox = boxAround(client, player, pick.pos, pick.aim)
-		steer(player, pick.aim, aimBox, fresh = true)
 	}
 
 	/** A precise turn to [point] (the Pickobulus throw, whose click waits for the exact settle). */
@@ -1159,7 +1057,7 @@ object AutoMinerBot {
 		val rotation = EtherwarpRays.rotationTo(eye.x, eye.y, eye.z, point.x, point.y, point.z)
 		HumanRotation.setTarget(
 			player, rotation[0], rotation[1], track = track, slack = MINING_SLACK, durationMs = durationMs,
-			overshoot = if (durationMs != null) false else null, box = box, fresh = fresh,
+			overshoot = false, box = box, fresh = fresh,
 		)
 		lookPoint = point
 		aimEye = eye
@@ -1382,7 +1280,7 @@ object AutoMinerBot {
 	private fun tryStep(client: Minecraft, player: LocalPlayer, tick: Long, throwStep: Boolean = false): Boolean {
 		val current = target ?: return false
 		val level = client.level ?: return false
-		if (digStartTick < 0 || holdUntilTick >= 0 || current.visibility < BODY_MOVE_MIN_VISIBLE) return false
+		if (digStartTick < 0 || current.visibility < BODY_MOVE_MIN_VISIBLE) return false
 		if (!player.onGround() || player.isInWater || player.isInLava || player.isPassenger || player.isFallFlying) return false
 		val friction = level.getBlockState(player.blockPosBelowThatAffectsMyMovement).block.friction.toDouble()
 		val slippery = friction > WalkFollower.NORMAL_FRICTION + 0.01
@@ -1519,7 +1417,7 @@ object AutoMinerBot {
 	 */
 	private fun sneakTapSafe(client: Minecraft, player: LocalPlayer): Boolean {
 		val current = target ?: return false
-		if (digStartTick < 0 || holdUntilTick >= 0 || current.visibility < BODY_MOVE_MIN_VISIBLE) return false
+		if (digStartTick < 0 || current.visibility < BODY_MOVE_MIN_VISIBLE) return false
 		val eye = player.eyePosition.subtract(0.0, crouchDrop(player), 0.0)
 		val point = lookPoint ?: current.aim
 		return lookHits(client, player, eye, current.pos) && pointHits(client, player, eye, current.pos, point)
@@ -1584,8 +1482,6 @@ object AutoMinerBot {
 	private fun onTargetGone(current: AutoMinerTargeting.TargetPick, broken: Boolean) {
 		val tick = HotbarSwapGuard.currentTick()
 		val ours = digStartTick >= 0
-		quirkReady = ours
-		holdUntilTick = -1L
 		if (ours) {
 			blocksMined++
 			lastBreakTicks = tick - digStartTick
@@ -1616,7 +1512,6 @@ object AutoMinerBot {
 		restart = Restart.NONE
 		lookPoint = null
 		leanFor = null
-		holdUntilTick = -1L
 	}
 
 	/** Mode change (the Mithril Gourmand): the current and next targets were picked under the old one. */
@@ -2121,7 +2016,7 @@ object AutoMinerBot {
 			"dig=$dig next=${next?.pos?.toShortString() ?: "none"} carry=${carryPos?.toShortString() ?: "none"} blocks=$blocksMined " +
 			String.format(Locale.ROOT, "(%.1f/min, last %dt)", blocksPerMinute(), lastBreakTicks) +
 			" taken=$takenByOthers stuck=$stuckTargets missedAims=$missedAims restarts=$restarts offDig=$offDigReturns " +
-			"boxClamps=${HumanRotation.boxClamps} hesitations=$hesitations glances=$glances sneakTaps=$sneakTaps steps=$steps sneakSteps=$sneakSteps throwSteps=$throwSteps excluded=${excluded.size} " +
+			"boxClamps=${HumanRotation.boxClamps} sneakTaps=$sneakTaps steps=$steps sneakSteps=$sneakSteps throwSteps=$throwSteps excluded=${excluded.size} " +
 			String.format(Locale.ROOT, "walked=%.1f moving=%s leftBehind=%d reaims=%d playerBlocks=%d ", walkedBlocks, isMoving(HotbarSwapGuard.currentTick()), leftBehind, reaims, playerBlocks) +
 			"ability=${if ((plan ?: resolvePlan()).useAbility) "on" else "off"} uses=$abilityUses gourmand=$gourmandActive tasty=${tasty.count} " +
 			"${driver.statusLine()} mouseFree=${!locksMouse()} handovers=$handovers " +
@@ -2212,13 +2107,6 @@ object AutoMinerBot {
 	private const val OFF_DIG_TICKS = 2
 	/** While the crosshair stays off the dig's block, the safety net turns back again this often (ticks). */
 	private const val OFF_DIG_RETRY_TICKS = 10
-	/** A glance looks only where no block is this much beyond the reach (blocks), so the held key digs nothing. */
-	private const val GLANCE_REACH_MARGIN = 0.5
-	private const val GLANCE_MAX_PITCH = 80.0f
-	/** The camera drifts this much (degrees) while it glances away. */
-	private const val GLANCE_SLACK = 1.0f
-	/** Rays along a glance's turn checked for the next block. */
-	private const val GLANCE_SWEEP_SAMPLES = 8
 	/** Ticks the settled aim may miss the block before it is given up. */
 	private const val AIM_MISS_TICKS = 8
 	/** Ticks a block given up on stays excluded, and once given up again in the same run (5 minutes). */
