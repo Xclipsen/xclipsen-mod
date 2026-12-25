@@ -462,20 +462,34 @@ internal class CommissionWalker(
 		) { cell ->
 			farVisited.get(cell) > tick || isExcluded(cell) || nearOther(cell, settings.playerRadius) || settings.spotAllowed?.invoke(cell) == false
 		} ?: return false
+		beginFarTrip(player, start, spot.cell, "ores=${spot.ores}")
+		return true
+	}
+
+	/** Travels to the feet cell [spot] like a far trip, without an ore choice (the sim's travel measurements). */
+	fun walkTo(client: Minecraft, spot: Long): Boolean {
+		val player = client.player ?: return false
+		if (phase == Phase.IDLE) return false
+		halt("new goal")
+		cells = EtherwarpRays.levelCells(client.level ?: return false)
+		beginFarTrip(player, standingCell(player) ?: return false, spot, "given")
+		return true
+	}
+
+	private fun beginFarTrip(player: LocalPlayer, start: Long, spot: Long, note: String) {
 		val path = WalkPath.smooth(liveCells, WalkPath.Raw(longArrayOf(start), byteArrayOf(WalkCells.WALK.toByte()), 0.0))
-		val trip = Trip(++tripCount, tick, start, spot.cell, null, path)
+		val trip = Trip(++tripCount, tick, start, spot, null, path)
 		this.trip = trip
 		badWarpTargets.clear()
 		replanWaits = 0
 		replanWaitUntil = 0L
 		search = null
-		farBest = farDistance(player, spot.cell)
+		farBest = farDistance(player, spot)
 		farStuck = 0
-		log("FAR SPOT ${short(spot.cell)} ores=${spot.ores} ${fmt(farBest)} blocks away (listed): on the way in legs")
+		log("FAR SPOT ${short(spot)} $note ${fmt(farBest)} blocks away: on the way in legs")
 		listener?.invoke(Event("TRIP", trip, "start"))
-		listener?.invoke(Event("FAR", trip, "${short(spot.cell)} ores=${spot.ores} ${fmt(farBest)} blocks"))
+		listener?.invoke(Event("FAR", trip, "${short(spot)} $note ${fmt(farBest)} blocks"))
 		replan(player, "far spot", banEdge = false, leg = true)
-		return true
 	}
 
 	/** Straight distance from the feet to [cell]'s middle. */

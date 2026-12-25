@@ -13,6 +13,10 @@
 #   XCLIPSEN_WALK_COOLDOWN    Pickobulus cooldown in ticks (default 720: la's measured 36 s)
 #   XCLIPSEN_WALK_MIN_SHARE, XCLIPSEN_WALK_MIN_TICKS, XCLIPSEN_WALK_MAX_HOLD, XCLIPSEN_WALK_FLOOR
 #                             PickobulusPolicy.Options for this run (default: the policy's defaults)
+#   XCLIPSEN_WALK_TRIPS       fixed trips instead of mining: x,y,z>x,y,z[;...] feet cells, or 1 for the standard set below. The
+#                             walker travels each one with the kit's AOTV (WalkerTrips.kt); the report compares trip ticks,
+#                             standing before clicks, chained clicks, warp outcomes and falls (scripts/sim-walker-trips-report.py)
+#   XCLIPSEN_WALK_GEAR        trips: all (default), transmission (no etherwarps) or none (on foot)
 #   XCLIPSEN_SIM_START_AT     start position (default -40.5,146,358.5: a Glacite-rich tunnel)
 #   XCLIPSEN_SIM_TERRAIN      terrain for a fresh world (default data/glacite-region: the merged Glacite Tunnels regions,
 #                             docs/commission-walker.md)
@@ -43,6 +47,21 @@ if ! [[ "$families" =~ ^[a-z,]+$ ]]; then
 	exit 2
 fi
 pickobulus="${XCLIPSEN_WALK_PICKOBULUS:-rule}"
+trips="${XCLIPSEN_WALK_TRIPS:-}"
+if [[ "$trips" == 1 ]]; then
+	# Between listed spots (glacite-spots.json) all over the tunnels: 25 to 160 blocks, level, up and down, corners and ice.
+	trips="-41,146,358>-88,151,337;-10,121,208>-53,123,289;108,122,309>80,118,300;-56,140,380>-37,152,264;47,118,279>56,146,348"
+	trips+=";25,124,362>25,120,269;-72,130,404>-60,122,243;-39,125,290>-10,121,208;80,118,300>-10,121,208;52,134,329>84,151,348"
+	trips+=";-29,152,302>-102,146,376;-84,122,288>-37,152,264"
+fi
+if [[ -n "$trips" && ! "$trips" =~ ^[-0-9,\;\>]+$ ]]; then
+	echo "XCLIPSEN_WALK_TRIPS must be x,y,z>x,y,z[;...] or 1, got '$trips'." >&2
+	exit 2
+fi
+gear="${XCLIPSEN_WALK_GEAR:-all}"
+case "$gear" in all | transmission | none) ;; *) echo "XCLIPSEN_WALK_GEAR must be all, transmission or none." >&2; exit 2 ;; esac
+default_set="miningSpeed=2466,glaciteRegenDelay=3600"
+[[ -n "$trips" ]] && default_set+=",infiniteMana=true"
 case "$pickobulus" in rule | always | off) ;; *) echo "XCLIPSEN_WALK_PICKOBULUS must be rule, always or off." >&2; exit 2 ;; esac
 
 mkdir -p "$run_dir"
@@ -56,6 +75,7 @@ trap cleanup EXIT
 	[[ -n "${XCLIPSEN_WALK_MIN_TICKS:-}" ]] && echo "minTicks=$XCLIPSEN_WALK_MIN_TICKS"
 	[[ -n "${XCLIPSEN_WALK_MAX_HOLD:-}" ]] && echo "maxHold=$XCLIPSEN_WALK_MAX_HOLD"
 	[[ -n "${XCLIPSEN_WALK_FLOOR:-}" ]] && echo "floor=$XCLIPSEN_WALK_FLOOR"
+	[[ -n "$trips" ]] && printf 'trips=%s\ngear=%s\n' "$trips" "$gear"
 	true
 } > "$config"
 
@@ -64,12 +84,14 @@ XCLIPSEN_SIM_SCENARIO=mining \
 	XCLIPSEN_SIM_MINER=none \
 	XCLIPSEN_SIM_LABEL="$label" \
 	XCLIPSEN_SIM_TERRAIN="${XCLIPSEN_SIM_TERRAIN:-$root/data/glacite-region}" \
-	XCLIPSEN_SIM_SET="${XCLIPSEN_SIM_SET:-miningSpeed=2466,glaciteRegenDelay=3600}" \
+	XCLIPSEN_SIM_SET="${XCLIPSEN_SIM_SET:-$default_set}" \
 	XCLIPSEN_SIM_START_AT="${XCLIPSEN_SIM_START_AT--40.5,146,358.5}" \
 	"$root/scripts/sim-autotest.sh" "$seconds" || status=$?
 
 log="$root/build/sim-autotest/$label/client.log"
-if [[ -f "$log" ]]; then
+if [[ -f "$log" && -n "$trips" ]]; then
+	python3 -I "$root/scripts/sim-walker-trips-report.py" "$log" | tee "$root/build/sim-autotest/$label/trips-report.txt"
+elif [[ -f "$log" ]]; then
 	python3 -I "$root/scripts/sim-walker-report.py" "$log" | tee "$root/build/sim-autotest/$label/walker-report.txt"
 fi
 exit "$status"
