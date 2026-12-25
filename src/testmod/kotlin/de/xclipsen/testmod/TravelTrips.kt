@@ -73,6 +73,9 @@ object TravelTrips {
 	private var walked = 0.0
 	private var still = 0
 	private val warps = ArrayList<Warp>()
+	/** The walker's last warp click when the trip began; it belongs to the trip before. */
+	private var oldClick = -1L
+	private var droppedClicks = 0
 	private var serverPositions = 0
 	private var lagBacks = 0
 	private var last: Vec3? = null
@@ -84,6 +87,9 @@ object TravelTrips {
 	/** Every trip is over: the run may end early. */
 	var finished = false
 		private set
+
+	/** From the first trip until the client closes: a frame after minutes without one crashes the software renderer. */
+	val drawsNothing: Boolean get() = running || finished
 
 	fun register() {
 		// Hypixel's word on a warp reaches the walker as in the modules that use it.
@@ -198,6 +204,8 @@ object TravelTrips {
 		}
 		onServer(client) { _, target -> TravelSimulation.beginTrip(target, seed * 1000L + run.number) }
 		warps.clear()
+		oldClick = walker.warpClickTick
+		droppedClicks = 0
 		walked = 0.0
 		still = 0
 		lagBacks = 0
@@ -257,8 +265,13 @@ object TravelTrips {
 	}
 
 	private fun noteWarp(player: LocalPlayer, run: Run) {
+		warps.lastOrNull()?.takeIf { it.landTick < 0 && walker.dropped(it.clickTick) }?.let {
+			warps.removeLast()
+			droppedClicks++
+			oldClick = it.clickTick
+		}
 		val click = walker.warpClickTick
-		if (click < 0 || click == warps.lastOrNull()?.clickTick || step != Step.TRAVEL) return
+		if (click < 0 || click == oldClick || click == warps.lastOrNull()?.clickTick || step != Step.TRAVEL) return
 		warps.lastOrNull()?.takeIf { it.landTick < 0 }?.let { logWarp(it, run) }
 		warps += Warp(warps.size + 1, click, still, player.isShiftKeyDown, if (player.onGround()) player.position() else lastGround)
 	}
@@ -308,7 +321,8 @@ object TravelTrips {
 		outcome = how
 		warps.lastOrNull()?.takeIf { it.landTick < 0 }?.let { logWarp(it, run) }
 		LOGGER.info(
-			"[Trips t={}] TRIP {} end {} ticks={} walked={} {} fps={}", now(), run.id, how.replace(' ', '_'), stepTicks, fmt(walked), walker.counts, client.fps,
+			"[Trips t={}] TRIP {} end {} ticks={} walked={} {} dropped={} fps={}", now(), run.id, how.replace(' ', '_'), stepTicks, fmt(walked), walker.counts,
+			droppedClicks, client.fps,
 		)
 		walker.stop()
 		setStep(Step.COAST)

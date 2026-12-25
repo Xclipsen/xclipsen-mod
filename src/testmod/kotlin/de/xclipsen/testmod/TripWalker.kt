@@ -69,6 +69,9 @@ internal class TripWalker(private val log: (String) -> Unit) {
 	/** Tick of the last warp click that was not taken back, -1 before. */
 	val warpClickTick: Long get() = walker.lastWarpClickTick
 
+	/** Whether the crosshair guard dropped the warp click of tick [click]: it was never sent. */
+	fun dropped(click: Long): Boolean = AutomationInput.lastDroppedUseClickTick == click
+
 	/** The walker's own counts, for the end of the trip. */
 	val counts: String
 		get() = walker.trip.let { trip ->

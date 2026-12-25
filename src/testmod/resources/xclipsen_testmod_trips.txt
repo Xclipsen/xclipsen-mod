@@ -25,7 +25,7 @@ hub | 14 | Goal behind a wall | -163,63,-110 | -99,39,-86 | no pull towards the 
 hub | 15 | Pond in the way | -105,67,-79 | -92,67,-79 | avoids water or gets out | foot | water<=40
 hub | 18 | Lava beside the goal | -79,56,-125 | -84,56,-117 | distance to danger | foot | lava>=1
 hub | 19a | Someone in the way | -143,67,122 | -103,67,122 | dodges a body | foot body=-123,67,122 | dodge<=40
-hub | 19b | Someone in the only door | -47,69,-73 | -47,69,-59 | stops with a reason after 10 s | foot body=-47,69,-65 | outcome=stops giveup<=240
+hub | 19b | Someone in the only way out | 68,66,-49 | 66,74,-73 | stops with a reason after 10 s | foot body=68,70,-66 | outcome=stops giveup<=240
 hub | 21a | Set back once | -143,67,122 | -103,67,122 | keeps going | foot lagBackBlocks=3 lagBackTimes=1 lagBackAfter=15 | resume<=10
 hub | 21b | Set back three times | -143,67,122 | -103,67,122 | a way around the spot | foot lagBackBlocks=3 lagBackTimes=3 lagBackAfter=15 | resume<=10
 hub | 22 | Pushed off a ledge | -113,53,-124 | -103,48,-125 | planning from below | foot pushSpeed=0.8 pushAfter=4 | replan<=10
@@ -70,11 +70,12 @@ galatea | 6a | Gap two wide | -748,119,21 | -743,119,21 | a jump or a sensible w
 galatea | 6b | Gap three wide | -696,114,-63 | -690,114,-63 | a jump or a sensible way round | foot | falls=0
 galatea | 7 | Low ceiling | -594,124,12 | -594,124,18 | passage two blocks high | foot | jumps=0
 galatea | 11 | Across the island | -548,109,-23 | -748,119,21 | a long way in height | - | still<=10
-galatea | 13a | Mixed way | -548,109,-23 | -623,83,21 | mix and style | - | walk>=60
+galatea | 13a | Mixed way | -548,109,-23 | -617,88,21 | mix and style | - | walk>=60
 galatea | 13b | Mixed way | -738,119,3 | -702,95,-20 | mix and style | - | walk>=60
-galatea | 13c | Mixed way | -623,83,-4 | -548,109,-23 | mix and style | - | walk>=60
+galatea | 13c | Mixed way | -618,88,-5 | -548,109,-23 | mix and style | - | walk>=60
 galatea | 15a | Pond in the way | -753,119,-9 | -753,119,1 | avoids water or gets out | foot | water<=40
-galatea | 15b | Lake in the way | -623,83,-4 | -623,83,21 | avoids water or gets out | foot | water<=40
+galatea | 15b | Lake in the way | -618,88,-5 | -617,88,21 | avoids water or gets out | foot | water<=40
+galatea | 15c | Out of the lake | -623,83,-4 | -617,88,21 | avoids water or gets out | foot | water<=40
 
 crimson | 1 | Straight 40 blocks | -360,86,-584 | -360,86,-544 | full speed and stopping | foot | stop<=0.5 turnback=0
 crimson | 2 | Spawn to the bridge | -360,80,-430 | -376,87,-530 | rounded corners at speed | foot | corner>=50 wall<=3

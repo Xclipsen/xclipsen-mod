@@ -15,7 +15,7 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo
 abstract class MinecraftRenderFrameMixin {
 	@Inject(method = ["renderFrame"], at = [At("HEAD")], cancellable = true)
 	private fun xclipsenSkipFrame(advanceGameTime: Boolean, info: CallbackInfo) {
-		if (!TravelTrips.running) return
+		if (!TravelTrips.drawsNothing) return
 		info.cancel()
 		TravelTrips.onFrame()
 	}
