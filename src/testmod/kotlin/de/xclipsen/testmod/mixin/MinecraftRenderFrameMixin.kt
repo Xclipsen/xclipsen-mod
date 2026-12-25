@@ -1,5 +1,6 @@
 package de.xclipsen.testmod.mixin
 
+import de.xclipsen.testmod.SimVideo
 import de.xclipsen.testmod.WalkerTrips
 import net.minecraft.client.Minecraft
 import org.spongepowered.asm.mixin.Mixin
@@ -15,8 +16,12 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo
 abstract class MinecraftRenderFrameMixin {
 	@Inject(method = ["renderFrame"], at = [At("HEAD")], cancellable = true)
 	private fun xclipsenSkipFrame(advanceGameTime: Boolean, info: CallbackInfo) {
+		SimVideo.beforeFrame()
 		if (!WalkerTrips.running) return
 		info.cancel()
 		WalkerTrips.onFrame()
 	}
+
+	@Inject(method = ["renderFrame"], at = [At("TAIL")])
+	private fun xclipsenSaveFrame(advanceGameTime: Boolean, info: CallbackInfo) = SimVideo.afterFrame()
 }

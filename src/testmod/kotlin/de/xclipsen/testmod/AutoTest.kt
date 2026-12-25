@@ -463,7 +463,7 @@ object AutoTest {
 			}
 			LOGGER.info("[AutoTest t={}] miner {} fps={} | {}", runTicks, miner, client.fps, status)
 		}
-		if (runTicks >= total || WalkerTrips.finished) {
+		if (runTicks >= total || WalkerTrips.finished || SimVideo.finished) {
 			finished = true
 			LOGGER.info("[AutoTest t={}] time is up; stopping the miner and closing the game", runTicks)
 			when (miner) {

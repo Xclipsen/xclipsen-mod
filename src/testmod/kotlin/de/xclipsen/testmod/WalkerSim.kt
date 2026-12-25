@@ -109,6 +109,7 @@ object WalkerSim {
 
 	fun onEndTick(client: Minecraft) {
 		if (WalkerTrips.running) return WalkerTrips.onEndTick(client)
+		if (SimVideo.running) return SimVideo.onEndTick()
 		if (done) return
 		if (!loaded) {
 			loaded = true
@@ -121,7 +122,7 @@ object WalkerSim {
 		val config = config ?: return
 		if (!running) {
 			if (!AutoTest.forcesMouseGrab) return
-			if (WalkerTrips.start(config.properties)) {
+			if (SimVideo.start(config.properties) || WalkerTrips.start(config.properties)) {
 				done = true
 				return
 			}
