@@ -9,7 +9,6 @@ import de.xclipsen.ircbridge.automation.WalkKeys
 import de.xclipsen.ircbridge.automation.WarpBlocks
 import de.xclipsen.ircbridge.automation.WarpCells
 import de.xclipsen.ircbridge.hideonleaf.HideonleafAutostep
-import de.xclipsen.ircbridge.hideonleaf.HideonleafIntercept
 import de.xclipsen.ircbridge.hideonleaf.HideonleafRays
 import de.xclipsen.ircbridge.hideonleaf.HideonleafWalkLook
 import it.unimi.dsi.fastutil.longs.Long2LongOpenHashMap
