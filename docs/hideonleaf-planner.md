@@ -214,8 +214,8 @@ Galatea terrain with exact sines:
 
 | Ray's distance from the nearest edge | Clicks | Not on the target |
 |---|---|---|
-| touches it (under 0.0003 blocks) | 12 | 6 (5 refused, 1 on the block at the edge) |
-| 0.0003 to 0.005 | 46 | 0 |
+| touches it (under 0.0001 blocks) | 10 | 6 (5 refused, 1 on the block at the edge) |
+| 0.0001 to 0.005 | 48 | 0 |
 | more | 1,440 | 2 (one unexplained, one on a block only the server had) |
 | through a block of the cached terrain (leaves differ per lobby) | 64 | 2 (leaves) |
 

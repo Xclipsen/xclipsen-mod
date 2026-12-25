@@ -648,7 +648,7 @@ internal object EtherwarpRays {
 	private const val GOOD_CLEARANCE = 0.04
 	/**
 	 * A line this close to an edge counts as blocked. Measured on Hypixel (docs/hideonleaf-planner.md, "Lines along an
-	 * edge"): half of the clicks that touched an edge missed, of the 1,486 that passed every edge by 0.0002 blocks and more
+	 * edge"): 6 of the 10 clicks that touched an edge missed, of the 1,488 that passed every edge by 0.00016 blocks or more
 	 * none because of an edge. Ten times that, for a yaw turned around many times (float steps) and off-centre feet.
 	 */
 	const val MIN_CLEARANCE = 0.002
