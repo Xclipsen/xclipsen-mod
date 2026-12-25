@@ -148,7 +148,7 @@ class WalkPlannerTest {
 		val grid = WalkGrid.floor().box(14, 100, -3, 20, 102, 3).carve(15, 100, -2, 19, 101, 2).set(13, 100, 1, WalkGrid.LAVA)
 		val raw = assertNotNull(WalkSearch(grid, cell(0, 100, 0), cell(17, 100, 0), maxNodes = 5_000).also { it.runAll() }.partialPath())
 		assertTrue(WalkCells.nearHarm(grid, raw.cells.last()))
-		val leg = raw.endAwayFromHarm(grid)
+		val leg = assertNotNull(raw.endAwayFromHarm(grid))
 		assertFalse(WalkCells.nearHarm(grid, leg.cells.last()))
 		assertEquals(raw.cells.take(leg.cells.size), leg.cells.toList())
 		assertEquals(leg.cells.size, leg.kinds.size)
@@ -156,7 +156,12 @@ class WalkPlannerTest {
 		// Nowhere to stop on the whole way: better go on than stay.
 		val burning = WalkGrid.floor().box(-20, 100, 1, 40, 100, 1, WalkGrid.LAVA).box(-20, 100, -1, 40, 100, -1, WalkGrid.LAVA)
 		val along = assertNotNull(WalkSearch(burning, cell(0, 100, 0), cell(3, 100, 0)).also { it.runAll() }.partialPath())
-		assertEquals(along.cells.size, WalkPath.Raw(along.cells, along.kinds, along.cost).endAwayFromHarm(burning).cells.size)
+		assertEquals(along.cells.size, along.endAwayFromHarm(burning)?.cells?.size)
+		// Only the start is safe: stay there.
+		val ahead = WalkGrid.floor().box(2, 100, 1, 40, 100, 1, WalkGrid.LAVA).box(2, 100, -1, 40, 100, -1, WalkGrid.LAVA)
+		val into = assertNotNull(WalkSearch(ahead, cell(0, 100, 0), cell(5, 100, 0)).also { it.runAll() }.partialPath())
+		assertFalse(WalkCells.nearHarm(ahead, into.cells.first()))
+		assertNull(into.endAwayFromHarm(ahead))
 	}
 
 	@Test

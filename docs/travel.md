@@ -45,8 +45,9 @@ The bot itself keeps `AutomationInput` active while it runs and has its failsafe
 
 1. The way is searched on foot (`WalkSearch`, 3000 nodes per tick, the keys up meanwhile). A goal outside the loaded world,
    or one no way leads to exactly, is walked in legs: as near as the search came, then again from there. A leg never ends in
-   or beside something harmful (fire, lava), because the feet stand there until the next one is planned. Two legs in a row
-   that bring it less than 4 blocks closer, or 24 legs, give the goal up.
+   or beside something harmful (fire, lava), because the feet stand there until the next one is planned; when only the start
+   is safe, they stay there and the leg got nowhere. Two legs in a row that bring it less than 4 blocks closer, or 24 legs,
+   give the goal up.
 2. The feet follow the smoothed way, the camera looks 4 to 6 blocks ahead on it, the nearest of the eight WASD directions
    goes there.
 3. On the run `HopScan` looks for warps onto cells further along ([Warps](#warps)).
@@ -127,7 +128,7 @@ Developer mode only, on every SkyBlock island; they are not in the menu.
 - `/xclipsen dev path goto <x> <y> <z>` travels to the feet block (the floor block works too) with the miners' failsafes,
   mouse lock and stop conditions (`docs/bot-safety.md`); the alarm is the Auto Miner's. Your own movement keys, an open
   screen or `/xclipsen dev path stop` end it. The chat says when it arrived or why it did not. It refuses off SkyBlock,
-  inside a Glacite Mineshaft and while a macro runs; a macro that starts ends it.
+  inside a Glacite Mineshaft and while a macro runs or gets ready; starting a macro ends it.
 - `/xclipsen dev path status` and `record` measure your own movement (`docs/testing.md`). A recording also runs during a
   `goto`. The traveler's log lines are `[PTDBG t=…] TRAVEL …`, uploaded by privat builds like a recording.
 

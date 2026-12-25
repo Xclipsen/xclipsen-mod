@@ -81,6 +81,9 @@ internal class OreTrips(
 	var choice: OreSpots.Choice? = null
 		private set
 
+	/** The spot travelled to, from the moment it is chosen: the traveler has no trip to it before the feet stand on a walkable cell. */
+	private var spot: Long? = null
+
 	/** Why the run must stop: a bad fall, or a teleport after the traveler's own warp that went somewhere else. */
 	val failure: Traveler.Failure? get() = traveler.failure?.takeIf { it == Traveler.Failure.FALL || it == Traveler.Failure.FOREIGN_TELEPORT }
 
@@ -109,6 +112,7 @@ internal class OreTrips(
 
 	fun stop() {
 		traveler.stop()
+		spot = null
 		phase = Phase.IDLE
 	}
 
@@ -142,7 +146,7 @@ internal class OreTrips(
 	/** The miner found nothing more of the goal in reach here: this spot is done for a while; find the next. */
 	fun requestSpot() {
 		if (phase == Phase.IDLE || phase == Phase.PAUSED) return
-		traveler.trip?.spot?.let { exclude(it, DONE_SPOT_TICKS) }
+		spot?.let { exclude(it, DONE_SPOT_TICKS) }
 		beginSearch("spot done")
 	}
 
@@ -162,7 +166,7 @@ internal class OreTrips(
 			Phase.TRAVELLING -> when (status) {
 				Traveler.Status.ARRIVED -> {
 					phase = Phase.ARRIVED
-					if (choice == null) traveler.trip?.let { farVisited.put(it.spot, tick + FAR_REVISIT_TICKS) }
+					if (choice == null) spot?.let { farVisited.put(it, tick + FAR_REVISIT_TICKS) }
 				}
 				Traveler.Status.FAILED -> tripFailed()
 				else -> Unit
@@ -183,10 +187,11 @@ internal class OreTrips(
 			phase = Phase.PAUSED
 			return
 		}
-		val trip = traveler.trip ?: return beginSearch("no trip")
-		exclude(trip.spot, EXCLUDE_TICKS)
-		listener?.invoke(Traveler.Event("EXCLUDE", trip, "${short(trip.spot)} ${traveler.failureText}"))
-		beginSearch(trip.outcome)
+		val spot = spot ?: return beginSearch("gave up")
+		exclude(spot, EXCLUDE_TICKS)
+		val trip = traveler.trip?.takeIf { it.spot == spot }
+		listener?.invoke(Traveler.Event("EXCLUDE", trip, "${short(spot)} ${traveler.failureText}"))
+		beginSearch(trip?.outcome ?: "gave up")
 	}
 
 	private fun searchFailed() {
@@ -223,7 +228,7 @@ internal class OreTrips(
 				"SPOT ${short(choice.cell)} ores=${choice.ores} walk=${Traveler.fmt(choice.walkTicks)}t rate=${Traveler.fmt(choice.rate * 1200)}/min " +
 					"evaluated=${choice.evaluated}/${choice.ranked} cells=${survey.settled}${if (wide) " wide" else ""}",
 			)
-			travel(TravelGoal.AnyOf(choice.cell), choice, survey)
+			travel(choice.cell, TravelGoal.AnyOf(choice.cell), choice, survey)
 			return
 		}
 		// On a far trip: its next leg.
@@ -241,8 +246,9 @@ internal class OreTrips(
 		noSpot("no ${settings.families.joinToString("/")} in reach of ${survey.settled} cells")
 	}
 
-	private fun travel(goal: TravelGoal, choice: OreSpots.Choice?, survey: WalkSearch? = null) {
+	private fun travel(spot: Long, goal: TravelGoal, choice: OreSpots.Choice?, survey: WalkSearch? = null) {
 		traveler.goTo(goal, settings?.families?.sorted()?.joinToString("/") ?: "ore", survey)
+		this.spot = spot
 		this.choice = choice
 		phase = Phase.TRAVELLING
 	}
@@ -258,7 +264,7 @@ internal class OreTrips(
 			farVisited.get(cell) > tick || isExcluded(cell) || nearOther(cell, settings.playerRadius) || settings.spotAllowed?.invoke(cell) == false
 		} ?: return false
 		log("FAR SPOT ${short(spot.cell)} ores=${spot.ores} ${Traveler.fmt(spot.distanceTo(player.x, player.y, player.z))} blocks away: on the way in legs")
-		travel(farGoal(spot.cell), null)
+		travel(spot.cell, farGoal(spot.cell), null)
 		return true
 	}
 

@@ -47,6 +47,8 @@ internal class TravelState(private val emit: (Event) -> Unit = {}) {
 	/** The closest straight distance to the goal after a leg so far, and the legs in a row without getting closer. */
 	private var closest = 0.0
 	private var stuckLegs = 0
+	/** Since when the open trip waits ([hold]), -1 while it does not. */
+	private var heldSince = -1L
 
 	/**
 	 * A new, moved or repeated goal; true when a way to it is to be planned. The goal of the trip under way, reached or
@@ -59,6 +61,8 @@ internal class TravelState(private val emit: (Event) -> Unit = {}) {
 			if (goal == this.goal) {
 				if (!waiting) return false
 				failure = null
+				if (heldSince >= 0) trip?.let { it.heldTicks += tick - heldSince }
+				heldSince = -1L
 				phase = Phase.REPLANNING
 				return true
 			}
@@ -161,8 +165,9 @@ internal class TravelState(private val emit: (Event) -> Unit = {}) {
 		finishTrip(outcome, tick)
 	}
 
-	/** The trip waits where it is; its goal again goes on with it, another one ends it. */
-	fun hold() {
+	/** The trip waits where it is, which is no travel time ([Trip.heldTicks]); its goal again goes on with it, another one ends it. */
+	fun hold(tick: Long) {
+		if (hasOpenTrip && heldSince < 0) heldSince = tick
 		phase = Phase.HOLDING
 	}
 
@@ -180,6 +185,7 @@ internal class TravelState(private val emit: (Event) -> Unit = {}) {
 	}
 
 	private fun finishTrip(outcome: String, tick: Long) {
+		heldSince = -1L
 		val trip = trip ?: return
 		if (!hasOpenTrip) return
 		trip.endTick = tick

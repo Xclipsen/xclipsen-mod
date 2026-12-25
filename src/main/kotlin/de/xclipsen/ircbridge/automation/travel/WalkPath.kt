@@ -24,10 +24,14 @@ internal class WalkPath private constructor(
 ) {
 	/** A search result before smoothing. */
 	class Raw(val cells: LongArray, val kinds: ByteArray, val cost: Double) {
-		/** This way up to its last cell away from anything harmful ([WalkCells.nearHarm]); all of it when no cell after the start is. */
-		fun endAwayFromHarm(world: WarpCells): Raw {
-			val end = cells.indices.last { it == 0 || !WalkCells.nearHarm(world, cells[it]) }
-			return if (end == 0 || end == cells.size - 1) this else Raw(cells.copyOf(end + 1), kinds.copyOf(end + 1), cost)
+		/**
+		 * This way up to its last cell away from anything harmful ([WalkCells.nearHarm]). Null when only its start is: better
+		 * stay there. All of it when no cell is: better go on than stay.
+		 */
+		fun endAwayFromHarm(world: WarpCells): Raw? = when (val end = cells.indices.lastOrNull { !WalkCells.nearHarm(world, cells[it]) }) {
+			null, cells.size - 1 -> this
+			0 -> null
+			else -> Raw(cells.copyOf(end + 1), kinds.copyOf(end + 1), cost)
 		}
 	}
 

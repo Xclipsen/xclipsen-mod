@@ -107,6 +107,8 @@ internal class Traveler(
 		/** Path blocks the landed warps saved. */
 		var warpSaved = 0.0
 		var legs = 0
+		/** Ticks it waited for the caller ([hold], [survey]): no travel time. */
+		var heldTicks = 0L
 		/** Planned polyline length of the first plan, and the search cost of it. */
 		val plannedLength = path.length
 		val plannedCost = path.cost
@@ -268,7 +270,7 @@ internal class Traveler(
 	fun hold() {
 		letGo()
 		planCells = liveCells
-		state.hold()
+		state.hold(tick)
 	}
 
 	/** Lets go of keys and camera and ends the trip (the player's own movement, something else to do first); [goTo] goes on. */
@@ -355,7 +357,7 @@ internal class Traveler(
 			Phase.BACKING_OFF -> tickBackOff(player)
 			Phase.REPLANNING -> {
 				coast(player)
-				tickReplan(level)
+				tickReplan(player, level)
 			}
 			else -> Unit
 		}
@@ -475,15 +477,23 @@ internal class Traveler(
 		known = null
 		val start = survey?.start ?: standingCell(player) ?: return waitForGround()
 		val way = survey?.let(goal::wayIn)
-		val path = WalkPath.smooth(liveCells, way ?: WalkPath.Raw(longArrayOf(start), byteArrayOf(WalkCells.WALK.toByte()), 0.0))
+		val path = way?.let { WalkPath.smooth(liveCells, it) } ?: standing(start)
 		val spot = if (way != null) path.cells.last() else goal.nearest(player.x, player.y, player.z)
 		val distance = goal.distance(player.x, player.y, player.z)
 		badWarpTargets.clear()
 		movesChanged = false
-		if (state.begin(tick, start, spot, path, inLegs = way == null, distance)) return arrive("already there")
+		if (state.begin(tick, start, spot, path, inLegs = way == null, distance)) {
+			// Sliding here it may have held sneak at an edge ([coast]).
+			letGo()
+			return arrive("already there")
+		}
 		log("GOAL ${state.label}: ${short(start)} -> ${short(spot)}, ${fmt(distance)} blocks away")
 		if (way != null) beginWalk(path) else replan(player, "start", banEdge = false, leg = true)
 	}
+
+	/** The way of feet that stay on [cell]. */
+	private fun standing(cell: Long): WalkPath =
+		WalkPath.smooth(liveCells, WalkPath.Raw(longArrayOf(cell), byteArrayOf(WalkCells.WALK.toByte()), 0.0))
 
 	/** The feet reached the end of the way: arrived, or the next leg is planned from here ([TravelState.endOfWay]). */
 	private fun endOfWay(player: LocalPlayer, how: String) {
@@ -584,9 +594,9 @@ internal class Traveler(
 			return false
 		}
 		val planned = trip.path.length * ticksPerBlock() * 2.5 + TRIP_SLACK_TICKS
-		val since = if (trip.inLegs) tick - legStartTick else tick - trip.startTick
+		val since = if (trip.inLegs) tick - legStartTick else tick - trip.startTick - trip.heldTicks
 		if (since > planned + (trip.replans + trip.warps + trip.warpFails) * TRIP_SLACK_TICKS) {
-			replan(player, "trip over its time (${tick - trip.startTick}t)", banEdge = false)
+			replan(player, "trip over its time (${since}t)", banEdge = false)
 			return false
 		}
 		return true
@@ -1010,7 +1020,7 @@ internal class Traveler(
 		planCells, start, maxNodes = REPLAN_NODES, bannedEdges = state.banned, floorCost = floorCost(level), physics = physics, goals = state.goal?.cells ?: LongSets.EMPTY_SET,
 	)
 
-	private fun tickReplan(level: ClientLevel) {
+	private fun tickReplan(player: LocalPlayer, level: ClientLevel) {
 		val trip = trip ?: return
 		val planner = replanner ?: return
 		if (planner.run(SEARCH_SLICE) == WalkSearch.Status.RUNNING) return
@@ -1025,7 +1035,14 @@ internal class Traveler(
 		}
 		if (raw == null) return fail(Failure.NO_WAY, "no way to ${state.label} from ${short(planner.start)} ($replanReason)")
 		// The feet stand and coast at the end of a leg while the next one is planned: not in or beside fire or lava.
-		if (!planner.found && state.goal?.contains(raw.cells.last()) != true) raw = raw.endAwayFromHarm(planCells)
+		if (!planner.found && state.goal?.contains(raw.cells.last()) != true) {
+			raw = raw.endAwayFromHarm(planCells) ?: run {
+				// Only here it is safe: a leg that got nowhere.
+				log("REPLAN ($replanReason): fire or lava all along the way, staying")
+				trip.path = standing(planner.start)
+				return endOfWay(player, "already there")
+			}
+		}
 		val path = WalkPath.smooth(planCells, raw)
 		trip.path = path
 		log("REPLAN ($replanReason): ${path.cells.size} cells, ${fmt(path.length)} blocks${if (planner.found) "" else " (a leg towards the goal)"}")

@@ -45,6 +45,16 @@ class TravelGoalTest {
 	}
 
 	@Test
+	fun `between goals nobody can reach the way still leads up to the nearest one`() {
+		// Two closed rooms, the start between them: the box around both goals covers it.
+		val rooms = WalkGrid.floor().box(-16, 100, -2, -12, 102, 2).carve(-15, 100, -1, -13, 101, 1).box(8, 100, -2, 12, 102, 2).carve(9, 100, -1, 11, 101, 1)
+		val goals = LongOpenHashSet(longArrayOf(cell(-14, 100, 0), cell(10, 100, 0)))
+		val search = WalkSearch(rooms, cell(0, 100, 0), goals = goals)
+		assertEquals(WalkSearch.Status.EXHAUSTED, search.runAll())
+		assertEquals(cell(7, 100, 0), assertNotNull(search.partialPath()).cells.last())
+	}
+
+	@Test
 	fun `a survey gives the cheapest way to the goal, and none to what it did not reach`() {
 		val survey = WalkSearch(grid, cell(0, 100, 0), maxCost = 40.0).also { it.runAll() }
 		assertEquals(alongTheWall, assertNotNull(either.wayIn(survey)).cells.last())

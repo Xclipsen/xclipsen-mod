@@ -115,7 +115,7 @@ class TravelStateTest {
 	@Test
 	fun `the listener may hold a trip at the end of a leg, its goal goes on`() {
 		lateinit var held: TravelState
-		held = TravelState { if (it.kind == "LEG_END") held.hold() }
+		held = TravelState { if (it.kind == "LEG_END") held.hold(10) }
 		held.goTo(near(40), "far", 0)
 		held.begin(1, start, cell(40, 100, 0), way(0), inLegs = true, 40.0)
 		held.leg("leg")
@@ -127,9 +127,45 @@ class TravelStateTest {
 		assertTrue(held.hasOpenTrip)
 		assertEquals(1, held.tripCount)
 		// Another goal ends the waiting trip.
-		held.hold()
+		held.hold(13)
 		assertTrue(held.goTo(TravelGoal.AnyOf(cell(3, 100, 0)), "ore", 13, newWay = true))
 		assertEquals("new goal", held.trip?.outcome)
+	}
+
+	@Test
+	fun `the time a trip is held is no travel time`() {
+		state.goTo(goal, "goal", 0)
+		beginInLegs(tick = 1)
+		walk(10)
+		state.hold(20)
+		// A survey while it waits holds it again: the wait goes on.
+		state.phase = Phase.SURVEYING
+		state.hold(50)
+		assertTrue(state.goTo(goal, "goal", 120))
+		assertEquals(100L, state.trip?.heldTicks)
+		state.hold(200)
+		state.goTo(goal, "goal", 205)
+		assertEquals(105L, state.trip?.heldTicks)
+		// The next trip starts from 0, also after one that ended while it was held.
+		state.hold(300)
+		state.goTo(near(-10), "goal", 400)
+		beginInLegs(tick = 401)
+		assertEquals(0L, state.trip?.heldTicks)
+		state.goTo(near(-10), "goal", 500)
+		assertEquals(0L, state.trip?.heldTicks)
+	}
+
+	@Test
+	fun `a leg that stays where it is counts as stuck`() {
+		state.goTo(near(40), "far", 0)
+		beginInLegs(distance = 40.0)
+		repeat(2) {
+			assertEquals(Phase.REPLANNING, state.phase)
+			state.leg("leg")
+			state.trip!!.path = way(0)
+			state.endOfWay(10L + it, 40.0)
+		}
+		assertEquals(Failure.NO_WAY, state.failure)
 	}
 
 	@Test

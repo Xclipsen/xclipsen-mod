@@ -248,6 +248,8 @@ object MacroLauncher {
 			chat("${macro.label} can't start: the config is unavailable.")
 			return false
 		}
+		// They share the player's inputs, and the menus of the prepare step and the loadout swap would be a failsafe for it.
+		PathGoto.stop("${macro.label} starts", BotStopCause.USER)
 		// Off Hypixel (the Hideonleaf dev world) there are no menus to prepare or swap with.
 		if (!LocationTracker.isOnHypixelSkyBlock) return launch(client, macro)
 		preparing = macro
@@ -296,8 +298,6 @@ object MacroLauncher {
 	/** Starts [macro] itself; once it runs, its "Profile on Start" becomes active and is held while it runs. */
 	private fun launch(client: Minecraft, macro: LauncherMacro): Boolean {
 		LOGGER.info("Macro Launcher: starting {}", macro.id)
-		// They share the player's inputs.
-		PathGoto.stop("${macro.label} starts", BotStopCause.USER)
 		macro.start(client)
 		if (!macro.isRunning()) return false
 		val config = XclipsenIrcBridgeClient.instance?.config() ?: return true
@@ -354,6 +354,9 @@ object MacroLauncher {
 		pendingOpen = true
 		return null
 	}
+
+	/** The macro that runs or gets ready to ([preparing]), or null. */
+	internal fun busyMacro(): LauncherMacro? = preparing ?: macros.firstOrNull { it.isRunning() }
 
 	/** The row state of [macro]: running, starting, ready, or why it cannot start (another macro runs, its own blocker). */
 	internal fun state(macro: LauncherMacro): MacroRowState {

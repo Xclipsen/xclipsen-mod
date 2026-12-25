@@ -7,6 +7,7 @@ import it.unimi.dsi.fastutil.longs.LongOpenHashSet
 import it.unimi.dsi.fastutil.longs.LongSet
 import it.unimi.dsi.fastutil.longs.LongSets
 import net.minecraft.core.BlockPos
+import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.sqrt
@@ -61,12 +62,13 @@ internal class WalkSearch(
 	var settled = 0
 		private set
 
-	/** Settled node closest to the goal by the heuristic (A* fallback when the cap is hit). */
+	/** Settled node closest to a goal ([nearestGoal]; A* fallback when the cap is hit). */
 	private var closestNode = -1
-	private var closestH = Double.MAX_VALUE
+	private var closestDistance = Double.MAX_VALUE
 	private var goalNode = -1
 
 	private val hasGoal = !goals.isEmpty()
+	private val goalCells = goals.toLongArray()
 
 	/** The box around [goals]: no goal is nearer than it, so the distance to it stays an admissible heuristic. */
 	private var goalMinX = Int.MAX_VALUE
@@ -103,10 +105,13 @@ internal class WalkSearch(
 			settled++
 			val cell = cellOf[node]
 			if (hasGoal) {
-				val h = heuristic(cell)
-				if (h < closestH) {
-					closestH = h
-					closestNode = node
+				// The heuristic never exceeds the distance: only a cell it calls nearer can be nearer.
+				if (heuristic(cell) < closestDistance) {
+					val distance = nearestGoal(cell)
+					if (distance < closestDistance) {
+						closestDistance = distance
+						closestNode = node
+					}
 				}
 				if (goals.contains(cell)) {
 					goalNode = node
@@ -179,9 +184,22 @@ internal class WalkSearch(
 		val z = BlockPos.getZ(cell)
 		val dx = max(0, max(goalMinX - x, x - goalMaxX)).toDouble()
 		val dz = max(0, max(goalMinZ - z, z - goalMaxZ)).toDouble()
-		// Octile distance only: slab stairs climb without a jump, so the height difference has no admissible price.
-		return max(dx, dz) + (SQRT2 - 1.0) * min(dx, dz)
+		return octile(dx, dz)
 	}
+
+	/** Distance to the nearest goal cell. With several of them the [heuristic] is 0 everywhere in the box around them. */
+	private fun nearestGoal(cell: Long): Double {
+		var nearest = Double.MAX_VALUE
+		for (goal in goalCells) {
+			val dx = abs(BlockPos.getX(goal) - BlockPos.getX(cell)).toDouble()
+			val dz = abs(BlockPos.getZ(goal) - BlockPos.getZ(cell)).toDouble()
+			nearest = min(nearest, octile(dx, dz))
+		}
+		return nearest
+	}
+
+	/** Octile distance only: slab stairs climb without a jump, so the height difference has no admissible price. */
+	private fun octile(dx: Double, dz: Double): Double = max(dx, dz) + (SQRT2 - 1.0) * min(dx, dz)
 
 	/** The search found a goal (A*). */
 	val found: Boolean get() = goalNode >= 0

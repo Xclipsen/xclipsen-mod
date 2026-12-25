@@ -62,7 +62,7 @@ internal object PathGoto {
 		!LocationTracker.isOnHypixelSkyBlock -> "it works only on SkyBlock"
 		LocationTracker.isInMineshaft -> "not inside a Glacite Mineshaft (no warps there)"
 		EtherwarpWaypointAssist.isActive -> "wait until the etherwarp waypoint assist has finished"
-		else -> MacroLauncher.macros.firstOrNull { it.isRunning() }?.let { "stop ${it.label} first" }
+		else -> MacroLauncher.busyMacro()?.let { "stop ${it.label} first" }
 	}
 
 	/** Sets out for the feet block ([x], [y], [z]); a trip under way takes it as its new goal. Why it cannot, or null. */
