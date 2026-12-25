@@ -197,7 +197,7 @@ object AotvSimulation {
 	 * [touch] of each other two planes are crossed at the edge they form, and the ray may take the other cell there:
 	 * [strays] says so for the axis of a cell beside the usual one.
 	 */
-	internal fun nextAxis(toX: Double, toY: Double, toZ: Double, touch: Double, strays: (axis: Int) -> Boolean): Int {
+	fun nextAxis(toX: Double, toY: Double, toZ: Double, touch: Double, strays: (axis: Int) -> Boolean): Int {
 		val first = if (toX <= toY && toX <= toZ) 0 else if (toY <= toZ) 1 else 2
 		if (touch <= 0.0) return first
 		val at = minOf(toX, toY, toZ)
