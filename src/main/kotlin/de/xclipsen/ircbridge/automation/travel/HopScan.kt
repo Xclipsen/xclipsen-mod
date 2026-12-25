@@ -1,9 +1,17 @@
-package de.xclipsen.ircbridge.autominer.walk
+package de.xclipsen.ircbridge.automation.travel
 
 import de.xclipsen.ircbridge.automation.EtherwarpRays
 import de.xclipsen.ircbridge.automation.WarpCells
 import kotlin.math.abs
 import kotlin.math.hypot
+
+/**
+ * What the walker may teleport with right now: the Etherwarp AOTV's hotbar [slot] and its etherwarp [range] (-1 and
+ * 0 without one or without the mana for an etherwarp), and the AOTV/AOTE for an instant transmission
+ * ([transmissionSlot], [transmissionRange]; -1 without one or its mana). The caller answers null when neither works
+ * (the walk goes on on foot).
+ */
+internal class WarpGear(val slot: Int, val range: Double, val transmissionSlot: Int = -1, val transmissionRange: Double = 0.0)
 
 /**
  * Looks ahead along a [WalkPath] for the next warp while the feet run on (pure, unit-tested): every [step] tries one
@@ -37,7 +45,7 @@ internal class HopScan(private val cells: WarpCells, private val path: WalkPath)
 	 * Tries the next launch point, from [first] blocks along the path on (the feet are at [progress] and pass the ones
 	 * before it). [skip] leaves targets out.
 	 */
-	fun step(progress: Double, first: Double, gear: CommissionWalker.WarpGear, pace: Pace, skip: (Long) -> Boolean) {
+	fun step(progress: Double, first: Double, gear: WarpGear, pace: Pace, skip: (Long) -> Boolean) {
 		launches.removeAll { it.arc < progress - PASSED || skip(it.hop.target) }
 		if (nextArc < progress + first) nextArc = progress + first
 		ended = nextArc > path.length - SPACING

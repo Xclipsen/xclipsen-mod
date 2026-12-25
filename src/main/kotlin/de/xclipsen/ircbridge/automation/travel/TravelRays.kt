@@ -1,11 +1,9 @@
-package de.xclipsen.ircbridge.hideonleaf
+package de.xclipsen.ircbridge.automation.travel
 
 import de.xclipsen.ircbridge.automation.WarpBlockInfo
 import de.xclipsen.ircbridge.automation.WarpCells
 import de.xclipsen.ircbridge.automation.EtherwarpRays
-import de.xclipsen.ircbridge.automation.WarpBlocks.CLEARANCE_BLOCK
 import de.xclipsen.ircbridge.automation.WarpBlocks.ETHER_PASS
-import de.xclipsen.ircbridge.automation.WarpBlocks.NO_TARGET
 import de.xclipsen.ircbridge.automation.WarpBlocks.PASSABLE
 import de.xclipsen.ircbridge.automation.WarpBlocks.SNAG
 import de.xclipsen.ircbridge.automation.WarpBlocks.SUPPORT
@@ -13,21 +11,16 @@ import de.xclipsen.ircbridge.automation.WarpBlocks.SWIM_LID
 import de.xclipsen.ircbridge.automation.WarpBlocks.TALL
 import de.xclipsen.ircbridge.automation.WarpBlocks.UNKNOWN
 import de.xclipsen.ircbridge.automation.WarpBlocks.WATER
-import net.minecraft.client.multiplayer.ClientLevel
 import net.minecraft.core.BlockPos
 import net.minecraft.util.Mth
 import java.util.Locale
-import kotlin.math.abs
-import kotlin.math.asin
-import kotlin.math.atan2
 import kotlin.math.cos
 import kotlin.math.floor
 import kotlin.math.max
-import kotlin.math.sign
 import kotlin.math.sqrt
 
 /** Block-based ray models for etherwarp, instant transmission, line of sight and standing checks. */
-internal object HideonleafRays {
+internal object TravelRays {
 	/** [edgeColumns] result: a neighbour column without any known block to stop a fall. */
 	const val VOID_EDGE = -1
 
@@ -74,34 +67,6 @@ internal object HideonleafRays {
 			}
 		}
 		return "$outcome | $context"
-	}
-
-	/** Standing y after falling from (x, y, z), or null when the fall hits something odd or unknown or in a no-go zone. */
-	fun settle(cells: WarpCells, x: Int, y: Int, z: Int, maxFall: Int = MAX_SETTLE_FALL): Int? {
-		if (HideonleafNoGoZones.contains(x, z)) return null
-		var feetY = y
-		repeat(maxFall + 1) {
-			val feet = cells.flags(x, feetY, z)
-			val head = cells.flags(x, feetY + 1, z)
-			if ((feet or head) and UNKNOWN != 0) return null
-			if (feet and PASSABLE == 0 || head and PASSABLE == 0) return null
-			val below = cells.flags(x, feetY - 1, z)
-			if (below and UNKNOWN != 0) return null
-			if (below and SUPPORT != 0) return feetY
-			if (below and PASSABLE == 0) return null
-			feetY--
-		}
-		return null
-	}
-
-	/** Feet (x, y, z) stand on support with room for the head, outside every [HideonleafNoGoZones] zone. */
-	fun isStandable(cells: WarpCells, x: Int, y: Int, z: Int): Boolean {
-		if (HideonleafNoGoZones.contains(x, z)) return false
-		val feet = cells.flags(x, y, z)
-		val head = cells.flags(x, y + 1, z)
-		val below = cells.flags(x, y - 1, z)
-		if ((feet or head or below) and UNKNOWN != 0) return false
-		return feet and PASSABLE != 0 && head and PASSABLE != 0 && below and SUPPORT != 0
 	}
 
 	/**
@@ -304,7 +269,6 @@ internal object HideonleafRays {
 
 	private fun vec(x: Double, y: Double, z: Double): String = "(${fmt(x, 2)}, ${fmt(y, 2)}, ${fmt(z, 2)})"
 
-	private const val MAX_SETTLE_FALL = 24
 	private const val FEET_EPSILON = 1.0E-3
 	/** Slack when a box counts as spanning the cell footprint ([hasFullFloor]). */
 	private const val FLOOR_EPSILON = 1.0E-3

@@ -1,7 +1,6 @@
-package de.xclipsen.ircbridge.autominer.walk
+package de.xclipsen.ircbridge.automation.travel
 
 import de.xclipsen.ircbridge.automation.WarpCells
-import de.xclipsen.ircbridge.hideonleaf.HideonleafIntercept
 import net.minecraft.util.Mth
 import kotlin.math.abs
 import kotlin.math.floor
@@ -29,7 +28,7 @@ internal class WalkBody(private val cells: WarpCells, var x: Double, var y: Doub
 		private set
 
 	/** The movement-speed attribute as the walker reads it, sprint included. */
-	val speed: Double get() = speedAttribute * if (sprinting) CommissionWalker.SPRINT_FACTOR else 1.0
+	val speed: Double get() = speedAttribute * if (sprinting) WalkSteering.SPRINT_FACTOR else 1.0
 
 	/** One tick of the camera towards [target]: a critically damped spring of [stiffness] (1/s), capped at 900 degrees per second. */
 	fun turn(target: Float, stiffness: Double) {
@@ -44,13 +43,13 @@ internal class WalkBody(private val cells: WarpCells, var x: Double, var y: Doub
 
 	fun tick(forward: Int, left: Int, jump: Boolean, sprint: Boolean, sneak: Boolean) {
 		sprinting = sprint && forward > 0 && !sneak
-		val scale = HideonleafIntercept.keyInputScale(forward, left, sneak, 0.3)
+		val scale = TravelKeys.keyInputScale(forward, left, sneak, 0.3)
 		if (jump && onGround) {
 			vy = 0.42
 			onGround = false
 		}
 		val push = if (onGround) speed * 0.21600002 / (friction * friction * friction) else if (sprinting) 0.026 else 0.02
-		val keys = HideonleafIntercept.keyPush(yaw, forward, left, push * scale)
+		val keys = TravelKeys.keyPush(yaw, forward, left, push * scale)
 		vx += keys[0]
 		vz += keys[1]
 		val keep = (if (onGround) friction else 1.0) * 0.91

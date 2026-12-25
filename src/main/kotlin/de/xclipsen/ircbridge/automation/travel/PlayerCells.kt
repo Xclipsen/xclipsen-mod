@@ -1,4 +1,4 @@
-package de.xclipsen.ircbridge.autominer.walk
+package de.xclipsen.ircbridge.automation.travel
 
 import de.xclipsen.ircbridge.automation.WarpBlocks
 import de.xclipsen.ircbridge.automation.WarpCells
@@ -9,7 +9,7 @@ import net.minecraft.world.phys.AABB
 
 /**
  * The cells other players' bodies cover when last looked at (pure): [over] shows them as walls, nothing to stand on, walk
- * through or see past. [CommissionWalker] rates a spot's sight with it and plans the way around a player who holds the
+ * through or see past. The walker rates a spot's sight with it and plans the way around a player who holds the
  * walk up.
  */
 internal class PlayerCells {

@@ -10,10 +10,11 @@ import de.xclipsen.ircbridge.LocationTracker
 import de.xclipsen.ircbridge.MiningDiagnostics
 import de.xclipsen.ircbridge.ServerTickTracker
 import de.xclipsen.ircbridge.automation.AotvItems
+import de.xclipsen.ircbridge.automation.AotvMana
 import de.xclipsen.ircbridge.automation.EtherwarpRays
-import de.xclipsen.ircbridge.automation.EtherwarpStep
-import de.xclipsen.ircbridge.autominer.walk.WalkPhysics
-import de.xclipsen.ircbridge.hideonleaf.HideonleafAotv
+import de.xclipsen.ircbridge.automation.travel.EtherwarpStep
+import de.xclipsen.ircbridge.automation.travel.Transmission
+import de.xclipsen.ircbridge.automation.travel.WalkPhysics
 import de.xclipsen.ircbridge.hideonleaf.HideonleafItems
 import net.fabricmc.fabric.api.client.command.v2.ClientCommands as ClientCommandManager
 import net.fabricmc.fabric.api.client.command.v2.FabricClientCommandSource
@@ -138,7 +139,7 @@ internal object PathMeasure {
 			// The server knows the sneak key as of the last input packet.
 			val ether = player.lastSentInput.shift() && AotvItems.hasEtherwarp(stack)
 			recording.warpClick(
-				tick, ether, player.yRot, player.xRot, predictLanding(player, stack, ether), HideonleafItems.currentMana(),
+				tick, ether, player.yRot, player.xRot, predictLanding(player, stack, ether), AotvMana.currentMana(),
 			)
 		}
 	}
@@ -148,8 +149,7 @@ internal object PathMeasure {
 		val cells = EtherwarpRays.levelCells(Minecraft.getInstance().level ?: return null)
 		val look = EtherwarpRays.look(player.yRot, player.xRot)
 		if (!ether) {
-			val range = HideonleafItems.TRANSMISSION_BASE_RANGE + AotvItems.tunedTransmission(stack)
-			return HideonleafAotv.predict(cells, player.x, player.y, player.z, EtherwarpRays.STAND_EYE_HEIGHT, look[0], look[1], look[2], range)
+			return Transmission.predict(cells, player.x, player.y, player.z, EtherwarpRays.STAND_EYE_HEIGHT, look[0], look[1], look[2], AotvItems.transmissionRange(stack))
 		}
 		val eyeY = player.y + EtherwarpRays.SNEAK_EYE_HEIGHT
 		val target = EtherwarpRays.etherwarpTarget(cells, player.x, eyeY, player.z, look[0], look[1], look[2], AotvItems.etherwarpRange(stack))

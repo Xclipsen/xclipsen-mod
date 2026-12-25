@@ -8,7 +8,7 @@ import de.xclipsen.ircbridge.ClientSessionLifecycle
 import de.xclipsen.ircbridge.ServerTickTracker
 import de.xclipsen.ircbridge.automation.HumanRotation
 import de.xclipsen.ircbridge.hideonleaf.HideonleafTelemetry
-import de.xclipsen.ircbridge.automation.EtherwarpStep
+import de.xclipsen.ircbridge.automation.travel.EtherwarpStep
 import io.netty.channel.ChannelFutureListener
 import io.netty.channel.ChannelHandlerContext
 import net.minecraft.network.Connection

@@ -3,7 +3,7 @@ package de.xclipsen.ircbridge.autominer.vein
 import de.xclipsen.ircbridge.XclipsenGeometryBuffers
 import de.xclipsen.ircbridge.XclipsenWorldRenderUtils
 import de.xclipsen.ircbridge.automation.EtherwarpRays
-import de.xclipsen.ircbridge.autominer.walk.WalkCells
+import de.xclipsen.ircbridge.automation.travel.WalkCells
 import net.fabricmc.fabric.api.client.rendering.v1.level.LevelRenderContext
 import net.minecraft.client.Minecraft
 import net.minecraft.client.multiplayer.ClientLevel

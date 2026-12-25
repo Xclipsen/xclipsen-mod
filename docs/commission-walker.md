@@ -11,8 +11,9 @@ Glacite Mineshaft. The Auto Miner walks with the same pieces, on foot within 6 b
 
 ## Pieces
 
-All in `src/main/kotlin/de/xclipsen/ircbridge/autominer/walk/` (pure parts unit-tested in
-`src/test/kotlin/de/xclipsen/ircbridge/autominer/walk/`), plus `automation/WalkKeys.kt`.
+The walk itself (`Walk…`, `HopScan`, `PlayerCells` below, and `EtherwarpHops` and `EtherwarpStep`, the warps) is in
+`src/main/kotlin/de/xclipsen/ircbridge/automation/travel/`, shared by every bot that walks; what belongs to the ore is in
+`autominer/walk/`. Pure parts are unit-tested in the same packages under `src/test/kotlin`.
 
 | Piece | API | What it does |
 |---|---|---|
@@ -43,7 +44,7 @@ All in `src/main/kotlin/de/xclipsen/ircbridge/autominer/walk/` (pure parts unit-
   8 × 10 ticks. More than 6 replans give the spot up.
 - Attributes: the walker reads step height, gravity, jump strength, safe fall distance and fall damage multiplier every
   tick (`WalkPhysics`); the Autostep talisman's full step counts for planning through sneaks
-  (`HideonleafAutostep.Tracker`: Hypixel drops it while sneaking, so every etherwarp would otherwise switch it off).
+  (`Autostep.Tracker`: Hypixel drops it while sneaking, so every etherwarp would otherwise switch it off).
   A change of the moves they allow searches or plans the way again at once, without a restart.
 - A fall deeper than a planned drop allows (`WalkPhysics.maxDrop`): keys up until the feet land, then the way is planned
   again from there. In both mining modules ([`MinerWalk`](#miner-walk)) the run stops only when it falls 12 blocks or more,

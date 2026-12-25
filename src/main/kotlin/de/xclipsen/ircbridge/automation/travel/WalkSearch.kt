@@ -1,4 +1,4 @@
-package de.xclipsen.ircbridge.autominer.walk
+package de.xclipsen.ircbridge.automation.travel
 
 import de.xclipsen.ircbridge.automation.WarpCells
 import it.unimi.dsi.fastutil.HashCommon
@@ -17,7 +17,7 @@ import kotlin.math.sqrt
  * edges, harm), so the cheapest way is short, flat and in the middle of the tunnel.
  *
  * With a [goal] it is A* (octile heuristic, admissible: every step costs at least its length); without one
- * ([NO_GOAL]) it is Dijkstra over everything within [maxCost], which the spot choice ([OreSpots]) reads: every settled
+ * ([NO_GOAL]) it is Dijkstra over everything within [maxCost], which a module's choice of its spot reads: every settled
  * cell has its exact cheapest cost ([costOf]) and path ([pathTo]). [maxNodes] caps the settled cells either way; an A*
  * that hits the cap returns the path to the settled cell nearest the goal ([partialPath]). [bannedEdges] holds edges
  * ([edgeKey]) that stalled the walker. Pure apart from reading [cells]; one instance per search, single thread.

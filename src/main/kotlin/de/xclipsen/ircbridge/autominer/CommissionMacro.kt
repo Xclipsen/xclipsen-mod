@@ -11,16 +11,18 @@ import de.xclipsen.ircbridge.LocationTracker
 import de.xclipsen.ircbridge.MacroLauncher
 import de.xclipsen.ircbridge.MiningSpreadFeature
 import de.xclipsen.ircbridge.XclipsenKeys
+import de.xclipsen.ircbridge.automation.AotvItems
+import de.xclipsen.ircbridge.automation.AotvMana
 import de.xclipsen.ircbridge.automation.AutomationDebug
 import de.xclipsen.ircbridge.automation.AutomationInput
 import de.xclipsen.ircbridge.automation.safety.BotStopCause
+import de.xclipsen.ircbridge.automation.travel.WalkPhysics
+import de.xclipsen.ircbridge.automation.travel.WarpGear
 import de.xclipsen.ircbridge.autominer.walk.CampWarp
 import de.xclipsen.ircbridge.autominer.walk.CommissionWalker
 import de.xclipsen.ircbridge.autominer.walk.GlaciteSpots
 import de.xclipsen.ircbridge.autominer.walk.MinerWalk
 import de.xclipsen.ircbridge.autominer.walk.PickobulusPolicy
-import de.xclipsen.ircbridge.autominer.walk.WalkPhysics
-import de.xclipsen.ircbridge.hideonleaf.HideonleafItems
 import net.fabricmc.fabric.api.client.keymapping.v1.KeyMappingHelper
 import net.minecraft.client.KeyMapping
 import net.minecraft.client.Minecraft
@@ -44,7 +46,7 @@ import java.util.Locale
  *   [warpGear]); vanilla movement keys only, the player's own keys win at once and it walks on
  *   [MinerWalk.WALK_YIELD_MS] after they let go. A walk that gives up [MinerWalk.WALK_MAX_GIVE_UPS] times in a row,
  *   stands still for [MinerWalk.WALK_STILL_TICKS] or falls in a way it cannot walk on from
- *   ([de.xclipsen.ircbridge.autominer.walk.WalkFalls.stopReason]), or a warp that lands somewhere else, stops the run as
+ *   ([de.xclipsen.ircbridge.automation.travel.WalkFalls.stopReason]), or a warp that lands somewhere else, stops the run as
  *   a failsafe.
  * - Claim: the Royal Pigeon trip ([AutoMinerClaimTrip]) when commissions are done; without it the run stops once every
  *   mining commission is done.
@@ -620,24 +622,24 @@ internal object CommissionMacro : MinerDriver {
 	}
 
 	/**
-	 * What the walker may teleport with ([CommissionWalker.WarpGear]): with the AOTV Travel option on, the hotbar's
-	 * Aspect of the Void or End ([HideonleafItems.findAotv], one with Etherwarp first) for an etherwarp when it has
+	 * What the walker may teleport with ([WarpGear]): with the AOTV Travel option on, the hotbar's
+	 * Aspect of the Void or End ([AotvItems.findAotv], one with Etherwarp first) for an etherwarp when it has
 	 * Etherwarp and the mana for one, and for an instant transmission when it has the mana for that, read from the
-	 * action bar ([HideonleafItems.currentMana]; unknown mana tries, a refusal then pauses the warps). Neither: the walk
+	 * action bar ([AotvMana.currentMana]; unknown mana tries, a refusal then pauses the warps). Neither: the walk
 	 * goes on foot (la 2026-12-20).
 	 */
-	private fun warpGear(): CommissionWalker.WarpGear? {
+	private fun warpGear(): WarpGear? {
 		if (!CommissionMacroOptions.etherwarp) {
 			noteGear("AOTV Travel is off: walking")
 			return null
 		}
 		val player = Minecraft.getInstance().player ?: return null
-		val aotv = HideonleafItems.findAotv(player)
+		val aotv = AotvItems.findAotv(player)
 		if (aotv == null) {
 			noteGear("no Aspect of the Void or End in the hotbar: walking")
 			return null
 		}
-		val mana = HideonleafItems.currentMana()
+		val mana = AotvMana.currentMana()
 		val etherwarp = aotv.etherwarp && mana !in 0 until aotv.etherwarpManaCost
 		val transmission = mana !in 0 until aotv.transmissionManaCost
 		noteGear(
@@ -649,7 +651,7 @@ internal object CommissionMacro : MinerDriver {
 			},
 		)
 		if (!etherwarp && !transmission) return null
-		return CommissionWalker.WarpGear(
+		return WarpGear(
 			if (etherwarp) aotv.slot else -1, aotv.etherwarpRange, if (transmission) aotv.slot else -1, aotv.transmissionRange,
 		)
 	}

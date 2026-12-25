@@ -3,8 +3,9 @@ package de.xclipsen.ircbridge.debug
 import de.xclipsen.ircbridge.IslandType
 import de.xclipsen.ircbridge.LocationTracker
 import de.xclipsen.ircbridge.ServerTickTracker
-import de.xclipsen.ircbridge.autominer.walk.WalkPhysics
-import de.xclipsen.ircbridge.hideonleaf.HideonleafItems
+import de.xclipsen.ircbridge.automation.AotvItems
+import de.xclipsen.ircbridge.automation.AotvMana
+import de.xclipsen.ircbridge.automation.travel.WalkPhysics
 import net.minecraft.client.Minecraft
 import net.minecraft.client.player.LocalPlayer
 import net.minecraft.core.component.DataComponents
@@ -25,7 +26,7 @@ internal object PathStatus {
 		val block = player.level().getBlockState(player.blockPosBelowThatAffectsMyMovement).block
 		val sidebar = LocationTracker.sidebarLines(client)
 		val zone = sidebar.firstNotNullOfOrNull(LocationTracker::zoneFromSidebarLine)
-		val mana = HideonleafItems.currentMana()
+		val mana = AotvMana.currentMana()
 		return listOf(
 			"speed" to Math.round(speedStat(player)),
 			"speedAttribute" to number(player.getAttributeValue(Attributes.MOVEMENT_SPEED), 4),
@@ -48,7 +49,7 @@ internal object PathStatus {
 			"blockJump" to number(block.jumpFactor.toDouble(), 2),
 			"effects" to effects(player),
 			"aotv" to aotv(player),
-			"mana" to if (mana >= 0) "$mana/${HideonleafItems.maxMana}" else "?",
+			"mana" to if (mana >= 0) "$mana/${AotvMana.maxMana}" else "?",
 			// Hypixel puts a fixed 1 ms into the player list, which is no ping.
 			"ping" to (player.connection.getPlayerInfo(player.uuid)?.latency?.takeIf { it > 1 }?.let { "${it}ms" } ?: "?"),
 			"tps" to (ServerTickTracker.tps()?.let { number(it, 1) } ?: "?"),
@@ -89,9 +90,9 @@ internal object PathStatus {
 			?.getCompoundOrEmpty("enchantments")?.getIntOr("feather_falling", 0)?.toString() ?: "?"
 
 	private fun aotv(player: LocalPlayer): String {
-		val found = HideonleafItems.findAotv(player) ?: return "none"
+		val found = AotvItems.findAotv(player) ?: return "none"
 		val stack = player.inventory.getItem(found.slot)
-		val (etherCost, instantCost) = HideonleafItems.loreManaCosts(stack)
+		val (etherCost, instantCost) = AotvItems.loreManaCosts(stack)
 		val ether = if (found.etherwarp) "etherwarp ${found.etherwarpRange.toInt()} blocks for ${etherCost ?: "?"} mana" else "no etherwarp"
 		return "${itemId(stack)} in slot ${found.slot + 1} with ${found.tuned} tuners + $ether + " +
 			"instant ${found.transmissionRange.toInt()} blocks for ${instantCost ?: "?"} mana"

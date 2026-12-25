@@ -1,4 +1,4 @@
-package de.xclipsen.ircbridge.autominer.walk
+package de.xclipsen.ircbridge.automation.travel
 
 import kotlin.math.abs
 

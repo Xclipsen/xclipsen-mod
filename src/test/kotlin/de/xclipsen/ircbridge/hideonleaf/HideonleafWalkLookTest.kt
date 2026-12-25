@@ -1,5 +1,6 @@
 package de.xclipsen.ircbridge.hideonleaf
 
+import de.xclipsen.ircbridge.automation.travel.TravelKeys
 import net.minecraft.core.BlockPos
 import net.minecraft.util.Mth
 import kotlin.math.abs
@@ -71,30 +72,11 @@ class HideonleafWalkLookTest {
 			for (k in -3..4) {
 				val heading = camera + k * 45.0f
 				val radians = Math.toRadians(heading.toDouble())
-				val keys = HideonleafIntercept.keyAxes(camera, -sin(radians), cos(radians), HideonleafWalkLook.KEY_DEADZONE)
+				val keys = TravelKeys.keyAxes(camera, -sin(radians), cos(radians), TravelKeys.KEY_DEADZONE)
 				val offset = HideonleafWalkLook.moveOffset(keys[0], keys[1])
 				assertEquals(0.0f, abs(Mth.wrapDegrees(camera + offset - heading)), 0.01f, "camera $camera, k $k")
 			}
 		}
-	}
-
-	@Test
-	fun `the keys lead a turning camera by one tick, within bounds`() {
-		assertEquals(10.0f, HideonleafWalkLook.keyYaw(10.0f, 0.0, 90.0f))
-		assertEquals(30.0f, HideonleafWalkLook.keyYaw(10.0f, 400.0, 90.0f), 0.001f)
-		assertEquals(-20.0f, HideonleafWalkLook.keyYaw(10.0f, -5000.0, -90.0f), 0.001f)
-		assertEquals(10.0f, HideonleafWalkLook.keyYaw(10.0f, 400.0, Float.NaN))
-	}
-
-	@Test
-	fun `the key lead never passes the turn left, nor leads a camera swinging away`() {
-		// Easing into the target: the lead stops at it.
-		assertEquals(15.0f, HideonleafWalkLook.keyYaw(10.0f, 400.0, 15.0f), 0.001f)
-		// Across the ±180° seam the turn left is short.
-		assertEquals(-175.0f, Mth.wrapDegrees(HideonleafWalkLook.keyYaw(175.0f, 400.0, -175.0f)), 0.001f)
-		// An overshoot swinging back past the target, or a camera already on it: no lead.
-		assertEquals(10.0f, HideonleafWalkLook.keyYaw(10.0f, 400.0, 0.0f))
-		assertEquals(10.0f, HideonleafWalkLook.keyYaw(10.0f, -400.0, 10.0f))
 	}
 
 	@Test
@@ -113,7 +95,7 @@ class HideonleafWalkLookTest {
 			val camera = 30.0f
 			val heading = camera + relative
 			val radians = Math.toRadians(heading.toDouble())
-			val keys = HideonleafIntercept.keyAxes(camera, -sin(radians), cos(radians), HideonleafWalkLook.KEY_DEADZONE)
+			val keys = TravelKeys.keyAxes(camera, -sin(radians), cos(radians), TravelKeys.KEY_DEADZONE)
 			val offset = HideonleafWalkLook.moveOffset(keys[0], keys[1])
 			assertTrue(abs(Mth.wrapDegrees(camera + offset - heading)) <= 22.5f + 0.01f, "relative $relative")
 		}

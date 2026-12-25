@@ -1,5 +1,6 @@
-package de.xclipsen.ircbridge.automation
+package de.xclipsen.ircbridge.automation.travel
 
+import de.xclipsen.ircbridge.automation.AutomationInput
 import de.xclipsen.ircbridge.mixin.KeyMappingAccessor
 import net.minecraft.client.KeyMapping
 import net.minecraft.client.Minecraft

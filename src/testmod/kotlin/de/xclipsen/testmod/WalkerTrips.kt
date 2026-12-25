@@ -3,11 +3,12 @@ package de.xclipsen.testmod
 import de.xclipsen.ircbridge.HotbarSwapGuard
 import de.xclipsen.ircbridge.HypixelOres
 import de.xclipsen.ircbridge.IslandType
+import de.xclipsen.ircbridge.automation.AotvItems
 import de.xclipsen.ircbridge.automation.AutomationInput
 import de.xclipsen.ircbridge.automation.HumanRotation
-import de.xclipsen.ircbridge.automation.WalkKeys
+import de.xclipsen.ircbridge.automation.travel.WalkKeys
+import de.xclipsen.ircbridge.automation.travel.WarpGear
 import de.xclipsen.ircbridge.autominer.walk.CommissionWalker
-import de.xclipsen.ircbridge.hideonleaf.HideonleafItems
 import net.minecraft.client.Minecraft
 import net.minecraft.client.player.LocalPlayer
 import net.minecraft.core.BlockPos
@@ -148,11 +149,11 @@ object WalkerTrips {
 		)
 	}
 
-	private fun warpGear(): CommissionWalker.WarpGear? {
+	private fun warpGear(): WarpGear? {
 		if (gear == "none") return null
-		val aotv = Minecraft.getInstance().player?.let(HideonleafItems::findAotv) ?: return null
+		val aotv = Minecraft.getInstance().player?.let(AotvItems::findAotv) ?: return null
 		val etherwarp = gear == "all" && aotv.etherwarp
-		return CommissionWalker.WarpGear(if (etherwarp) aotv.slot else -1, aotv.etherwarpRange, aotv.slot, aotv.transmissionRange)
+		return WarpGear(if (etherwarp) aotv.slot else -1, aotv.etherwarpRange, aotv.slot, aotv.transmissionRange)
 	}
 
 	private fun atStart(player: LocalPlayer, route: Route): Boolean {

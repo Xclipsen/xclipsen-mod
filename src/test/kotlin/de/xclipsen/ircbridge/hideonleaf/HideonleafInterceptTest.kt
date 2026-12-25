@@ -1,5 +1,6 @@
 package de.xclipsen.ircbridge.hideonleaf
 
+import de.xclipsen.ircbridge.automation.travel.TravelKeys
 import kotlin.math.abs
 import kotlin.math.atan2
 import kotlin.math.cos
@@ -354,21 +355,6 @@ class HideonleafInterceptTest {
 	// ── Chase walk: stops decided one tick ahead ──
 
 	@Test
-	fun `keys follow Minecraft's camera relative movement`() {
-		// Yaw 0 faces +z; the left strafe moves along +x there.
-		assertEquals(listOf(1, 0), HideonleafIntercept.keyAxes(0.0f, 0.0, 2.0, 0.15).toList())
-		assertEquals(listOf(0, 1), HideonleafIntercept.keyAxes(0.0f, 2.0, 0.0, 0.15).toList())
-		assertEquals(listOf(-1, -1), HideonleafIntercept.keyAxes(0.0f, -1.0, -1.0, 0.15).toList())
-		assertEquals(listOf(1, 0), HideonleafIntercept.keyAxes(0.0f, 0.1, 2.0, 0.15).toList(), "the side axis stays in its deadzone")
-		val diagonal = HideonleafIntercept.keyPush(0.0f, 1, 1, 0.2)
-		assertEquals(0.2 / sqrt(2.0), diagonal[0], 1.0E-9)
-		assertEquals(0.2 / sqrt(2.0), diagonal[1], 1.0E-9)
-		val none = HideonleafIntercept.keyPush(90.0f, 0, 0, 0.2)
-		assertEquals(0.0, none[0], 1.0E-9)
-		assertEquals(0.0, none[1], 1.0E-9)
-	}
-
-	@Test
 	fun `the next rest includes one more tick of the motion and the key push`() {
 		// 5 out on +x, moving 0.3 towards the shulker with a 0.25 push the same way: rest at 5 - 2.3 * 0.55.
 		assertEquals(5.0 - 2.3 * 0.55, HideonleafIntercept.nextRestDistance(5.0, 0.0, -0.3, 0.0, -0.25, 0.0, 2.3, 0.0, 0.0, 0.0), 1.0E-9)
@@ -391,7 +377,7 @@ class HideonleafInterceptTest {
 
 	/**
 	 * Vanilla 26.3's push of one tick of the movement keys [forward] / [left] for a camera at [yaw] degrees, written out
-	 * from the game rather than from [HideonleafIntercept.keyPush] / [HideonleafIntercept.keyInputScale]: KeyboardInput
+	 * from the game rather than from [TravelKeys.keyPush] / [TravelKeys.keyInputScale]: KeyboardInput
 	 * normalises the key vector, LocalPlayer.modifyInput scales it by 0.98 and, [crouching], by the sneaking-speed
 	 * attribute (0.3), then stretches it towards the unit square (modifyInputSpeedForSquareMovement, at most length 1);
 	 * Entity.getInputVector turns it by the yaw and scales it by the movement speed [attribute] (normal ground).
@@ -417,13 +403,13 @@ class HideonleafInterceptTest {
 
 	@Test
 	fun `the key push is vanilla's, diagonals and sneaking included`() {
-		assertEquals(0.98, HideonleafIntercept.keyInputScale(1, 0, sneaking = false, sneakSpeed = SNEAK_SPEED), 1.0E-9)
-		assertEquals(1.0, HideonleafIntercept.keyInputScale(1, 1, sneaking = false, sneakSpeed = SNEAK_SPEED), 1.0E-9)
-		assertEquals(0.294, HideonleafIntercept.keyInputScale(0, -1, sneaking = true, sneakSpeed = SNEAK_SPEED), 1.0E-9)
-		assertEquals(0.98 * 0.3 * sqrt(2.0), HideonleafIntercept.keyInputScale(-1, 1, sneaking = true, sneakSpeed = SNEAK_SPEED), 1.0E-9)
-		assertEquals(0.0, HideonleafIntercept.keyInputScale(0, 0, sneaking = true, sneakSpeed = SNEAK_SPEED), 1.0E-9)
+		assertEquals(0.98, TravelKeys.keyInputScale(1, 0, sneaking = false, sneakSpeed = SNEAK_SPEED), 1.0E-9)
+		assertEquals(1.0, TravelKeys.keyInputScale(1, 1, sneaking = false, sneakSpeed = SNEAK_SPEED), 1.0E-9)
+		assertEquals(0.294, TravelKeys.keyInputScale(0, -1, sneaking = true, sneakSpeed = SNEAK_SPEED), 1.0E-9)
+		assertEquals(0.98 * 0.3 * sqrt(2.0), TravelKeys.keyInputScale(-1, 1, sneaking = true, sneakSpeed = SNEAK_SPEED), 1.0E-9)
+		assertEquals(0.0, TravelKeys.keyInputScale(0, 0, sneaking = true, sneakSpeed = SNEAK_SPEED), 1.0E-9)
 		for (forward in -1..1) for (left in -1..1) for (crouching in listOf(false, true)) for (yaw in listOf(0.0f, 37.0f, 212.5f)) {
-			val bot = HideonleafIntercept.keyPush(yaw, forward, left, 0.26 * HideonleafIntercept.keyInputScale(forward, left, crouching, SNEAK_SPEED))
+			val bot = TravelKeys.keyPush(yaw, forward, left, 0.26 * TravelKeys.keyInputScale(forward, left, crouching, SNEAK_SPEED))
 			val game = vanillaPush(forward, left, crouching, 0.26, yaw)
 			assertEquals(game[0], bot[0], 1.0E-9, "x of keys $forward/$left crouching=$crouching yaw $yaw")
 			assertEquals(game[1], bot[1], 1.0E-9, "z of keys $forward/$left crouching=$crouching yaw $yaw")
@@ -435,7 +421,7 @@ class HideonleafInterceptTest {
 	/**
 	 * A chase walk on flat ground from ([startX], [startZ]) to the stand point ([standX], [standZ]), the shulker at the
 	 * origin. At the end of every tick the bot decides as HideonleafBot.tickFightIntercept does: 8-way keys relative to
-	 * the camera, the stop one tick ahead with the push [HideonleafIntercept.keyInputScale] gives for the sneak key the
+	 * the camera, the stop one tick ahead with the push [TravelKeys.keyInputScale] gives for the sneak key the
 	 * next tick crouches by ([oldPushModel]: the push the chase assumed before, 0.98 × the attribute, × 0.3 once the sneak
 	 * latched), the sneak held once stopped and latched for the chase near a ledge ([sneakLatched]) or after a stop at the
 	 * shulker limit, the keys waiting for the sent sneak, a stand point beyond 1.0 walked at full speed again. The next
@@ -471,13 +457,13 @@ class HideonleafInterceptTest {
 			val dx = sx - x
 			val dz = sz - z
 			val remaining = sqrt(dx * dx + dz * dz)
-			val keys = HideonleafIntercept.keyAxes(camera, dx, dz, DEADZONE)
+			val keys = TravelKeys.keyAxes(camera, dx, dz, DEADZONE)
 			val scale = when {
-				!oldPushModel -> HideonleafIntercept.keyInputScale(keys[0], keys[1], shiftDown, SNEAK_SPEED)
+				!oldPushModel -> TravelKeys.keyInputScale(keys[0], keys[1], shiftDown, SNEAK_SPEED)
 				keys[0] == 0 && keys[1] == 0 -> 0.0
 				else -> 0.98 * (if (latched || stopped) SNEAK_SPEED else 1.0)
 			}
-			val push = HideonleafIntercept.keyPush(camera, keys[0], keys[1], attribute * scale)
+			val push = TravelKeys.keyPush(camera, keys[0], keys[1], attribute * scale)
 			val atLimit = HideonleafIntercept.nextRestDistance(x, z, vx, vz, push[0], push[1], COAST, slack, 0.0, 0.0) <= LIMIT
 			val along = if (remaining > 1.0E-6) (vx * dx + vz * dz) / remaining else 0.0
 			val alongPush = if (remaining > 1.0E-6) (push[0] * dx + push[1] * dz) / remaining else 0.0

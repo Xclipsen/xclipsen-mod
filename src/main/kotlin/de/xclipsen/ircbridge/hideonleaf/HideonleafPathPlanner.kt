@@ -1,7 +1,10 @@
 package de.xclipsen.ircbridge.hideonleaf
 
+import de.xclipsen.ircbridge.automation.AotvMana
 import de.xclipsen.ircbridge.automation.WarpCells
 import de.xclipsen.ircbridge.automation.EtherwarpRays
+import de.xclipsen.ircbridge.automation.travel.Autostep
+import de.xclipsen.ircbridge.automation.travel.TravelRays
 import it.unimi.dsi.fastutil.HashCommon
 import it.unimi.dsi.fastutil.longs.LongOpenHashSet
 import net.minecraft.client.Minecraft
@@ -63,7 +66,7 @@ internal class HideonleafPlanRequest(
 	/** Mana shown on the action bar when the plan was requested, or -1 when unknown (then mana only has its flat price). */
 	val mana: Int = -1,
 	val maxMana: Int = -1,
-	/** Estimated mana regenerated per client tick (see [HideonleafItems.manaRegenPerTick]). */
+	/** Estimated mana regenerated per client tick (see [AotvMana.manaRegenPerTick]). */
 	val manaRegenPerTick: Double = 1.0,
 	/** Mana kept back for the escape after the entry: spending into it is priced like waiting for it. */
 	val manaReserve: Int = 0,
@@ -93,8 +96,8 @@ internal class HideonleafPlanRequest(
 	 */
 	lookSpeed: Double = 1.0,
 	/**
-	 * The Autostep Talisman is on ([HideonleafAutostep.available]): walks step up a rise of up to a full block instead of
-	 * jumping it ([HideonleafAutostep.plannedStepUp]), and coasting feet step onto a block up to that high.
+	 * The Autostep Talisman is on ([Autostep.Tracker]): walks step up a rise of up to a full block instead of
+	 * jumping it ([Autostep.plannedStepUp]), and coasting feet step onto a block up to that high.
 	 */
 	val autostep: Boolean = false,
 ) {
@@ -168,7 +171,7 @@ internal class HideonleafPlan(
  * [HideonleafSnapshotView]. The search is a staged A* over standing cells (at rest or still moving after a walk) with
  * walk, etherwarp and instant-transmission edges, priced in ticks by the Hypixel timing model [HideonleafTiming]; the
  * heuristic is inflated by [HideonleafPlanRequest.heuristicWeight]. Every node uses its real standing height
- * ([HideonleafRays.feetY]), so a slab cell casts its rays from half a block lower exactly like the bot does.
+ * ([TravelRays.feetY]), so a slab cell casts its rays from half a block lower exactly like the bot does.
  *
  * For an etherwarp goal the search first collects vantage cells: standable cells whose sneaking eye has a verified
  * etherwarp aim at the goal block (found by marching rays backwards from its top face). The heuristic then leads to

@@ -2,7 +2,7 @@ package de.xclipsen.ircbridge.autominer.vein
 
 import de.xclipsen.ircbridge.HypixelOres
 import de.xclipsen.ircbridge.automation.WarpCells
-import de.xclipsen.ircbridge.autominer.walk.WalkCells
+import de.xclipsen.ircbridge.automation.travel.WalkCells
 import it.unimi.dsi.fastutil.bytes.ByteArrayList
 import it.unimi.dsi.fastutil.longs.Long2IntOpenHashMap
 import it.unimi.dsi.fastutil.longs.LongArrayList

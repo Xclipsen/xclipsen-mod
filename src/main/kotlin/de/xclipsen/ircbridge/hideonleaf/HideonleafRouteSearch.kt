@@ -10,6 +10,9 @@ import de.xclipsen.ircbridge.automation.WarpBlocks.SUPPORT
 import de.xclipsen.ircbridge.automation.WarpBlocks.UNKNOWN
 import de.xclipsen.ircbridge.automation.WarpBlocks.WATER
 import de.xclipsen.ircbridge.automation.WarpCells
+import de.xclipsen.ircbridge.automation.travel.Autostep
+import de.xclipsen.ircbridge.automation.travel.Transmission
+import de.xclipsen.ircbridge.automation.travel.TravelRays
 import de.xclipsen.ircbridge.hideonleaf.HideonleafTiming.AOTV_CLICK
 import de.xclipsen.ircbridge.hideonleaf.HideonleafTiming.CORRECTION
 import de.xclipsen.ircbridge.hideonleaf.HideonleafTiming.DROP_PER_BLOCK
@@ -62,7 +65,7 @@ internal class HideonleafRouteSearch(
 	private val blocked = request.blocked
 
 	/** Collision a coasting body steps onto without a jump: a full block with the Autostep Talisman. */
-	private val stepHeight = if (request.autostep) HideonleafAutostep.AUTOSTEP_HEIGHT else STEP_HEIGHT
+	private val stepHeight = if (request.autostep) Autostep.AUTOSTEP_HEIGHT else STEP_HEIGHT
 	private val banned = request.bannedEdges
 	private val etherOnto = goal.kind == HideonleafGoal.Kind.ETHER_ONTO
 	private val goalTarget = if (etherOnto) BlockPos.asLong(goal.x, goal.y, goal.z) else EtherwarpRays.NONE
@@ -346,7 +349,7 @@ internal class HideonleafRouteSearch(
 		val z = BlockPos.getZ(cell)
 		val isStart = node == 0
 		val originX = if (isStart) request.startX else x + 0.5
-		val originY = if (isStart) request.startY else HideonleafRays.feetY(cells, x, y, z)
+		val originY = if (isStart) request.startY else TravelRays.feetY(cells, x, y, z)
 		val originZ = if (isStart) request.startZ else z + 0.5
 		landings.clear()
 		when (current) {
@@ -361,7 +364,7 @@ internal class HideonleafRouteSearch(
 				if (moving[node]) expandEtherAimed(node, originX, originY, originZ)
 				if (isStart || !covered(etherFanned, node, x, y, z)) {
 					markFanned(etherFanned, node, cell)
-					expandEtherFan(node, originX, originY, originZ, if (isStart) HideonleafRays.FAN else HideonleafRays.COARSE_FAN)
+					expandEtherFan(node, originX, originY, originZ, if (isStart) TravelRays.FAN else TravelRays.COARSE_FAN)
 				} else {
 					skippedFans++
 				}
@@ -502,7 +505,7 @@ internal class HideonleafRouteSearch(
 					if (!seen.add(cell) || cell == goalCell || !standable(bx, feetCellY, bz) || !dry(bx, feetCellY, bz)) continue
 					if (isBanned(cell, goalTarget)) continue
 					candidates.add(cell)
-					candidateFeet.put(cell, HideonleafRays.feetY(cells, bx, feetCellY, bz))
+					candidateFeet.put(cell, TravelRays.feetY(cells, bx, feetCellY, bz))
 				}
 			}
 			if (candidates.size >= MAX_VANTAGE_CANDIDATES) break
@@ -555,7 +558,7 @@ internal class HideonleafRouteSearch(
 			eyeZ = request.startZ
 		} else {
 			eyeX = BlockPos.getX(fromCell) + 0.5
-			eyeY = HideonleafRays.feetY(cells, fromCell) + EtherwarpRays.SNEAK_EYE_HEIGHT
+			eyeY = TravelRays.feetY(cells, fromCell) + EtherwarpRays.SNEAK_EYE_HEIGHT
 			eyeZ = BlockPos.getZ(fromCell) + 0.5
 		}
 		if (EtherwarpRays.aimAtInto(cells, eyeX, eyeY, eyeZ, target[node], request.etherRange, 0L, aim, look)) {
@@ -642,7 +645,7 @@ internal class HideonleafRouteSearch(
 	}
 
 	private fun expandWalk(node: Int, x: Int, y: Int, z: Int, originX: Double, originZ: Double) {
-		val swimCapped = cells.flags(x, y, z) and WATER != 0 && HideonleafRays.swimCapped(cells, x, y, z)
+		val swimCapped = cells.flags(x, y, z) and WATER != 0 && TravelRays.swimCapped(cells, x, y, z)
 		for (direction in DIRECTIONS) {
 			val nx = x + direction[0]
 			val nz = z + direction[1]
@@ -689,8 +692,8 @@ internal class HideonleafRouteSearch(
 		val water = cells.flags(nx, fromY, nz) and WATER != 0
 		var cost = length * walkPerBlock * (if (water) WATER_FACTOR else 1.0)
 		// Through or into sugar cane, tall plants or vines only when no way around is shorter by a few cells.
-		if (HideonleafRays.isSnagged(cells, nx, ny, nz)) cost += SNAG_WALK
-		cost += if (ny > fromY) (if (stepUp) HideonleafAutostep.STEP_UP_TICKS else (ny - fromY) * JUMP) else (fromY - ny) * DROP_PER_BLOCK
+		if (TravelRays.isSnagged(cells, nx, ny, nz)) cost += SNAG_WALK
+		cost += if (ny > fromY) (if (stepUp) Autostep.STEP_UP_TICKS else (ny - fromY) * JUMP) else (fromY - ny) * DROP_PER_BLOCK
 		if (fromY - ny > 1 && narrowDrop(pos[node], nx, fromY, nz)) cost += NARROW_DROP
 		val walkYaw = EtherwarpRays.yawOf(dx, dz)
 		if (!moving[node]) {
@@ -717,13 +720,13 @@ internal class HideonleafRouteSearch(
 	}
 
 	/**
-	 * Whether the walk up from [node] at (x, y, z) into (nx, y + 1, nz) is an autostep ([HideonleafAutostep.plannedStepUp]):
+	 * Whether the walk up from [node] at (x, y, z) into (nx, y + 1, nz) is an autostep ([Autostep.plannedStepUp]):
 	 * the rise between the two standing heights (slabs, snow and carpets included) is at most a full block.
 	 */
 	private fun autostepUp(node: Int, x: Int, y: Int, z: Int, nx: Int, nz: Int): Boolean {
 		if (!request.autostep) return false
-		val rise = HideonleafRays.feetY(cells, nx, y + 1, nz) - HideonleafRays.feetY(cells, x, y, z)
-		return HideonleafAutostep.plannedStepUp(true, rise, dry(x, y, z), kind[node] == ETHER_KIND)
+		val rise = TravelRays.feetY(cells, nx, y + 1, nz) - TravelRays.feetY(cells, x, y, z)
+		return Autostep.plannedStepUp(true, rise, dry(x, y, z), kind[node] == ETHER_KIND)
 	}
 
 	/**
@@ -781,11 +784,11 @@ internal class HideonleafRouteSearch(
 		if (feet and PASSABLE == 0) {
 			// Too high to step onto (or a stair, whose high half is), or a floor the body steps onto: either holds. A
 			// small low block (a pot, a candle) is stepped over or passed: only the ground under it holds the feet.
-			if (info.top > stepHeight || HideonleafRays.hasFullFloor(info)) return true
+			if (info.top > stepHeight || TravelRays.hasFullFloor(info)) return true
 			return cells.flags(x, y - 1, z) and SUPPORT != 0 && dry(x, y, z)
 		}
-		return (HideonleafRays.isStandable(cells, x, y, z) && dry(x, y, z)) ||
-			(HideonleafRays.isStandable(cells, x, y - 1, z) && dry(x, y - 1, z))
+		return (HideonleafStands.isStandable(cells, x, y, z) && dry(x, y, z)) ||
+			(HideonleafStands.isStandable(cells, x, y - 1, z) && dry(x, y - 1, z))
 	}
 
 	/**
@@ -841,7 +844,7 @@ internal class HideonleafRouteSearch(
 		}
 	}
 
-	private fun expandEtherFan(node: Int, originX: Double, originY: Double, originZ: Double, fan: List<HideonleafRays.FanRay>) {
+	private fun expandEtherFan(node: Int, originX: Double, originY: Double, originZ: Double, fan: List<TravelRays.FanRay>) {
 		val eyeY = originY + EtherwarpRays.SNEAK_EYE_HEIGHT
 		val goalDx = goalCenterX - originX
 		val goalDz = goalCenterZ - originZ
@@ -986,7 +989,7 @@ internal class HideonleafRouteSearch(
 				val horizontal = sqrt(dx * dx + dz * dz)
 				if (horizontal > 1.0E-6 && (dx * gx + dz * gz) / horizontal < minDot) continue
 			}
-			if (!HideonleafAotv.predictInto(cells, originX, originY, originZ, EtherwarpRays.STAND_EYE_HEIGHT, dx, dy, dz, request.aotvRange, predicted)) {
+			if (!Transmission.predictInto(cells, originX, originY, originZ, EtherwarpRays.STAND_EYE_HEIGHT, dx, dy, dz, request.aotvRange, predicted)) {
 				continue
 			}
 			val lx = floor(predicted[0]).toInt()
@@ -998,10 +1001,10 @@ internal class HideonleafRouteSearch(
 			if (cell == pos[node] || cell == goalCell || isBanned(pos[node], cell) || !landings.add(cell)) continue
 			if (blocked.contains(cell) || blocked.contains(BlockPos.offset(cell, 0, 1, 0)) || !dry(lx, ly, lz)) continue
 			// A transmission landing is only predicted to about half a block: never beside a void gap (or unknown cells).
-			if (HideonleafRays.edgeColumns(cells, lx, ly, lz, AOTV_EDGE_DEPTH, AOTV_VOID_DEPTH) == HideonleafRays.VOID_EDGE) continue
+			if (TravelRays.edgeColumns(cells, lx, ly, lz, AOTV_EDGE_DEPTH, AOTV_VOID_DEPTH) == TravelRays.VOID_EDGE) continue
 			// Nor beside a lily pad: a block off, it drops into the water under the pad, where no swim gets out.
-			if (HideonleafRays.besideSwimLid(cells, lx, ly, lz)) continue
-			val fall = predicted[1] - HideonleafRays.feetY(cells, lx, ly, lz)
+			if (TravelRays.besideSwimLid(cells, lx, ly, lz)) continue
+			val fall = predicted[1] - TravelRays.feetY(cells, lx, ly, lz)
 			val cost = aimDelay(node, aotvFanYaw[i], aotvFanPitch[i], ether = false, final = false) + AOTV_CLICK + TELEPORT_LATENCY +
 				HideonleafTiming.fallTicks(fall) + GROUND + aotvMana + routeNoise(cell, request.transmissionCost) + extra
 			val landed = relax(
@@ -1016,7 +1019,7 @@ internal class HideonleafRouteSearch(
 		}
 	}
 
-	/** [HideonleafRays.settle] without boxing: the standing y after falling at most [MAX_TELEPORT_FALL], or [NO_SETTLE]. */
+	/** [HideonleafStands.settle] without boxing: the standing y after falling at most [MAX_TELEPORT_FALL], or [NO_SETTLE]. */
 	private fun settle(x: Int, y: Int, z: Int): Int {
 		if (HideonleafNoGoZones.contains(x, z)) return NO_SETTLE
 		var feetY = y
@@ -1223,7 +1226,7 @@ internal class HideonleafRouteSearch(
 	}
 
 	private fun standable(x: Int, y: Int, z: Int): Boolean =
-		HideonleafRays.isStandable(cells, x, y, z) &&
+		HideonleafStands.isStandable(cells, x, y, z) &&
 			!blocked.contains(BlockPos.asLong(x, y, z)) &&
 			!blocked.contains(BlockPos.asLong(x, y + 1, z))
 
@@ -1379,7 +1382,7 @@ internal class HideonleafRouteSearch(
 		private const val MAX_TELEPORT_FALL = 3
 		private const val NO_SETTLE = Int.MIN_VALUE
 
-		/** Void-gap check around transmission landings (see [HideonleafRays.edgeColumns]); only the void result is used. */
+		/** Void-gap check around transmission landings (see [TravelRays.edgeColumns]); only the void result is used. */
 		private const val AOTV_EDGE_DEPTH = 6
 		private const val AOTV_VOID_DEPTH = 24
 

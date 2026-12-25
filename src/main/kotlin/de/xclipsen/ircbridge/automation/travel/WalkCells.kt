@@ -1,9 +1,8 @@
-package de.xclipsen.ircbridge.autominer.walk
+package de.xclipsen.ircbridge.automation.travel
 
 import de.xclipsen.ircbridge.automation.WarpBlockInfo
 import de.xclipsen.ircbridge.automation.WarpBlocks
 import de.xclipsen.ircbridge.automation.WarpCells
-import de.xclipsen.ircbridge.hideonleaf.HideonleafRays
 import net.minecraft.core.BlockPos
 import kotlin.math.floor
 import kotlin.math.max
@@ -80,12 +79,12 @@ internal object WalkCells {
 	fun standable(cells: WarpCells, cell: Long): Boolean = standable(cells, BlockPos.getX(cell), BlockPos.getY(cell), BlockPos.getZ(cell))
 
 	/**
-	 * Real feet height on standing cell (x, y, z): a bottom slab below gives y - 0.5 ([HideonleafRays.feetY]), a low
+	 * Real feet height on standing cell (x, y, z): a bottom slab below gives y - 0.5 ([TravelRays.feetY]), a low
 	 * floor ([holds]) its top, so four snow layers give y - 0.625.
 	 */
 	fun feetY(cells: WarpCells, x: Int, y: Int, z: Int): Double {
 		val below = cells.info(x, y - 1, z)
-		return if (below.flags and WarpBlocks.SUPPORT == 0 && lowFloor(below)) y - 1 + below.top else HideonleafRays.feetY(cells, x, y, z)
+		return if (below.flags and WarpBlocks.SUPPORT == 0 && lowFloor(below)) y - 1 + below.top else TravelRays.feetY(cells, x, y, z)
 	}
 
 	fun feetY(cells: WarpCells, cell: Long): Double = feetY(cells, BlockPos.getX(cell), BlockPos.getY(cell), BlockPos.getZ(cell))
@@ -265,7 +264,7 @@ internal object WalkCells {
 	 * standable.
 	 */
 	fun standingCell(cells: WarpCells, x: Double, y: Double, z: Double): Long? {
-		val feet = HideonleafRays.feetCell(cells, x, y, z)
+		val feet = TravelRays.feetCell(cells, x, y, z)
 		if (standable(cells, feet)) return feet
 		val cellY = BlockPos.getY(feet)
 		var best: Long? = null

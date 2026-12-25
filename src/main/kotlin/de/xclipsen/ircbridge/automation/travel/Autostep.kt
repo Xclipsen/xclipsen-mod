@@ -1,4 +1,4 @@
-package de.xclipsen.ircbridge.hideonleaf
+package de.xclipsen.ircbridge.automation.travel
 
 /**
  * Hypixel's Autostep Talisman (AUTOSTEP_TALISMAN, an accessory that also works from the accessory bag and toggles with a
@@ -11,12 +11,12 @@ package de.xclipsen.ircbridge.hideonleaf
  * the attribute while it sees the sneak, so a sample taken while sneaking (or right after, before the update came back)
  * says nothing about the talisman: [Tracker] keeps its last answer then.
  *
- * The planner ([HideonleafRouteSearch]) walks up a rise of at most [AUTOSTEP_HEIGHT] (the same orthogonal edge with
+ * Hideonleaf's planner walks up a rise of at most [AUTOSTEP_HEIGHT] (the same orthogonal edge with
  * head room above the start it otherwise jumps) at [STEP_UP_TICKS] instead of a jump's, and the bot's walk takes such
  * a rise without the jump key, unsneaked, while the step height in force covers it ([stepsUpNow]); otherwise it jumps
  * as before.
  */
-internal object HideonleafAutostep {
+internal object Autostep {
 	/** Vanilla step height: a rise up to this is walked up by everyone (slabs, carpets on a floor). */
 	const val VANILLA_STEP_HEIGHT = 0.6
 
@@ -33,26 +33,6 @@ internal object HideonleafAutostep {
 	const val SETTLE_TICKS = 10
 
 	private const val EPSILON = 1.0E-3
-
-	/** The talisman's state as last seen ([Tracker.available] of the bot's tracker); read by the planner request. */
-	@Volatile
-	var available = false
-		private set
-
-	private val tracker = Tracker()
-
-	/** Feeds one client tick's step height and the sneak the server has into the bot's tracker; true when [available] changed. */
-	fun sample(stepHeight: Double, shiftSent: Boolean): Boolean {
-		val changed = tracker.sample(stepHeight, shiftSent)
-		available = tracker.available
-		return changed
-	}
-
-	/** Forgets the state (a new run, a new world): unknown until the next sample. */
-	fun reset() {
-		tracker.reset()
-		available = false
-	}
 
 	/** A step height of [stepHeight] walks up a full block. */
 	fun isAutostep(stepHeight: Double): Boolean = stepHeight >= AUTOSTEP_HEIGHT - EPSILON
