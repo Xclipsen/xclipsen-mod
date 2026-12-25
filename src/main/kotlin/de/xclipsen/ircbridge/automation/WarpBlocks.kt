@@ -111,6 +111,10 @@ internal object WarpBlocks {
 	const val SWIM_LID = 1024
 	/** Holds a body in it but does not hurt it (cobweb); always [HARMFUL] as well. */
 	const val STICKY = 4096
+	/** A ladder or vines: a body in it climbs. Scaffolding, which goes by other keys, is left out. */
+	const val CLIMB = 8192
+	/** An open trapdoor: over a ladder on the same wall it climbs on. */
+	const val HATCH = 16384
 	const val AIR = PASSABLE or ETHER_PASS
 	private const val MAX_IDS = 32_000
 	private const val SOLID_FALLBACK_ID = 1
@@ -218,6 +222,8 @@ internal object WarpBlocks {
 		if (fluid.`is`(FluidTags.WATER)) flags = flags or WATER
 		if (danger) flags = flags or HARMFUL
 		if (block is WebBlock) flags = flags or STICKY
+		if (isClimbable(block)) flags = flags or CLIMB
+		if (block is TrapDoorBlock && state.getValue(TrapDoorBlock.OPEN)) flags = flags or HATCH
 
 		flags = flags or etherFlags(
 			thinTarget = isThinTarget(block),
@@ -300,6 +306,10 @@ internal object WarpBlocks {
 			block is WebBlock || block is PowderSnowBlock || block is WitherRoseBlock || block is LavaCauldronBlock ||
 			block is CampfireBlock && state.getValue(CampfireBlock.LIT)
 	}
+
+	private fun isClimbable(block: Block): Boolean =
+		block is LadderBlock || block is VineBlock || block is WeepingVinesBlock || block is WeepingVinesPlantBlock ||
+			block is TwistingVinesBlock || block is TwistingVinesPlantBlock || block is CaveVines
 
 	private fun isThinTarget(block: Block): Boolean =
 		block is SignBlock || block is BannerBlock || block is WallBannerBlock || block is TripWireHookBlock ||
