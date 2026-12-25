@@ -242,6 +242,10 @@ log_file="$out_dir/gradle.log"
 echo "Sim run '$label' ($scenario): ${seconds}s bot time, latency ${XCLIPSEN_SIM_LATENCY:-3}, variation ${XCLIPSEN_SIM_VARIATION:-default}," \
 	"$( (( fresh )) && echo "fresh world from ${terrain:-the testmod default}" || echo "template world")"
 start_s=$SECONDS
+# So that every log written from here on is this run's.
+rm -f -- "$run_dir/logs/latest.log" "$out_dir/client.log"
+started="$out_dir/started"
+touch -- "$started"
 set +e
 xvfb-run --auto-servernum --auth-file="$auth_file" --server-args="-screen 0 ${width}x${height}x24" \
 	timeout --signal=INT --kill-after=60 "$timeout_s" "$root/gradlew" -p "$root" "${gradle_args[@]}" \
@@ -255,8 +259,13 @@ set -e
 echo "Finished in $(( SECONDS - start_s )) s with exit code $status."
 
 if [[ -f "$run_dir/logs/latest.log" ]]; then
-	cp -- "$run_dir/logs/latest.log" "$out_dir/client.log"
+	# At midnight the client packs the log so far away as <date>-<number>.log.gz.
+	{
+		find "$run_dir/logs" -maxdepth 1 -name '2*.log.gz' -newer "$started" -print0 | sort -zV | xargs -0 -r zcat --
+		cat -- "$run_dir/logs/latest.log"
+	} > "$out_dir/client.log"
 fi
+rm -f -- "$started"
 if (( status == 0 && fresh == 1 )) && [[ "$scenario" != travel && -d "$world" ]]; then
 	rm -rf -- "$template"
 	cp -a -- "$world" "$template"
