@@ -6,7 +6,6 @@ import de.xclipsen.ircbridge.IslandType
 import org.slf4j.LoggerFactory
 import java.util.Locale
 import kotlin.math.abs
-import kotlin.math.hypot
 import kotlin.math.sqrt
 
 /** A place on an island (feet). */
@@ -17,14 +16,6 @@ internal class WarpPlace(val x: Double, val y: Double, val z: Double) {
 		val dz = this.z - z
 		return sqrt(dx * dx + dy * dy + dz * dz)
 	}
-}
-
-/** Blocks (inclusive) that throw a player who touches them to another island or another part of this one. */
-internal class WarpPad(val minX: Int, val minY: Int, val minZ: Int, val maxX: Int, val maxY: Int, val maxZ: Int) {
-	/** Blocks from ([x], [z]) to its edge, 0 above it. */
-	fun distance(x: Double, z: Double): Double = hypot(gap(x, minX, maxX), gap(z, minZ, maxZ))
-
-	private fun gap(at: Double, min: Int, max: Int): Double = maxOf(min - at, 0.0, at - (max + 1))
 }
 
 /** One destination of Hypixel's `/warp <id>`. */
@@ -41,8 +32,8 @@ internal class Warp(
 	val needs: String,
 	/** False: never taken by a bot (a drawn or movable landing, an event). */
 	val usable: Boolean,
-	/** Pads and portals within 10 blocks of [landing], nearest first: the way from there keeps off them. */
-	val pads: List<WarpPad> = emptyList(),
+	/** Pads and portals within [PAD_BLOCKS] blocks of [landing], nearest first: the way from there keeps off them. */
+	val pads: List<TravelPad> = emptyList(),
 ) {
 	/** So close to a pad that a run would slide onto it after the landing: the player has to stand before it. */
 	val landsBesidePad: Boolean get() = landing != null && pads.any { it.distance(landing.x, landing.z) <= SLIDE_BLOCKS }
@@ -55,6 +46,7 @@ internal class Warp(
 		const val HEIGHT_TOLERANCE = 4.0
 		/** A run at Speed 500 goes on for 1.4 blocks once the keys are up, half a body and the landing's spread on top. */
 		const val SLIDE_BLOCKS = 3.0
+		const val PAD_BLOCKS = 10.0
 	}
 }
 
@@ -110,23 +102,22 @@ internal object Warps {
 			require(at.size == 3 && abs(at[0]) <= MAX_XZ && abs(at[2]) <= MAX_XZ && at[1] in Y_RANGE) { "$id: bad landing $at" }
 			require(radius in 1.0..MAX_RADIUS) { "$id: bad radius $radius" }
 		}
-		return Warp(
-			id, line["also"]?.asJsonArray?.map { it.asString }.orEmpty(), IslandType.valueOf(line["island"].asString),
-			at?.let { WarpPlace(it[0], it[1], it[2]) }, radius, needs, usable,
-			line["pads"]?.asJsonArray?.map { pad(id, it.asJsonArray.map { value -> value.asInt }) }.orEmpty(),
-		)
+		val island = IslandType.valueOf(line["island"].asString)
+		val landing = at?.let { WarpPlace(it[0], it[1], it[2]) }
+		return Warp(id, line["also"]?.asJsonArray?.map { it.asString }.orEmpty(), island, landing, radius, needs, usable, padsNear(island, landing))
 	}
 
-	private fun pad(id: String, box: List<Int>): WarpPad {
-		require(box.size == 6 && (0..2).all { box[it] <= box[it + 3] }) { "$id: bad pad $box" }
-		return WarpPad(box[0], box[1], box[2], box[3], box[4], box[5])
-	}
+	private fun padsNear(island: IslandType, at: WarpPlace?): List<TravelPad> = if (at == null) emptyList() else TravelPads.on(island)
+		.filter { it.distance(at.x, at.z) <= Warp.PAD_BLOCKS && it.minY <= at.y + PADS_ABOVE && it.maxY >= at.y - PADS_BELOW }
+		.sortedBy { it.distance(at.x, at.z) }
 
 	private val LOGGER = LoggerFactory.getLogger("xclipsen_mod/warps")
 	private const val RESOURCE = "/assets/xclipsen/data/warps.json"
 	private const val FORMAT = 1
 	private const val MAX_XZ = 5_000.0
 	private const val MAX_RADIUS = 32.0
+	private const val PADS_ABOVE = 4
+	private const val PADS_BELOW = 5
 	private val Y_RANGE = -64.0..320.0
 	private val NAME = Regex("[a-z_]{1,24}")
 	private val NEEDS = setOf("nothing", "scroll", "scroll+mvp_plus", "event", "level")

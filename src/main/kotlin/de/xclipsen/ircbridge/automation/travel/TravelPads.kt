@@ -9,6 +9,7 @@ import it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap
 import net.minecraft.core.BlockPos
 import org.slf4j.LoggerFactory
 import kotlin.math.abs
+import kotlin.math.hypot
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.sqrt
@@ -48,6 +49,9 @@ internal class TravelPad(
 		val dz = maxOf(minZ - z, 0, z - maxZ)
 		return dx * dx + dz * dz
 	}
+
+	/** Blocks from ([x], [z]) to its edge, 0 above it. */
+	fun distance(x: Double, z: Double): Double = hypot(maxOf(minX - x, 0.0, x - (maxX + 1)), maxOf(minZ - z, 0.0, z - (maxZ + 1)))
 
 	override fun toString(): String = "$island $kind $minX $minY $minZ..$maxX $maxY $maxZ"
 }
