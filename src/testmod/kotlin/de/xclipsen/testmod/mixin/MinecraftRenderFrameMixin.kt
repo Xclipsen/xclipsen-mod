@@ -1,6 +1,6 @@
 package de.xclipsen.testmod.mixin
 
-import de.xclipsen.testmod.WalkerTrips
+import de.xclipsen.testmod.TravelTrips
 import net.minecraft.client.Minecraft
 import org.spongepowered.asm.mixin.Mixin
 import org.spongepowered.asm.mixin.injection.At
@@ -15,8 +15,8 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo
 abstract class MinecraftRenderFrameMixin {
 	@Inject(method = ["renderFrame"], at = [At("HEAD")], cancellable = true)
 	private fun xclipsenSkipFrame(advanceGameTime: Boolean, info: CallbackInfo) {
-		if (!WalkerTrips.running) return
+		if (!TravelTrips.running) return
 		info.cancel()
-		WalkerTrips.onFrame()
+		TravelTrips.onFrame()
 	}
 }

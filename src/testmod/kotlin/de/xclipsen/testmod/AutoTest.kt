@@ -35,7 +35,7 @@ import org.slf4j.LoggerFactory
  *
  * `-Dxclipsen.autotest.scenario=mining` runs the Dwarven Mines mining scenario instead ([tickMining]): the same
  * latency, start position, screenshots and shutdown, with the Auto Miner (`/xclipsen miner start`, once it exists) or
- * the [ScriptedMiner].
+ * the [ScriptedMiner]. `-Dxclipsen.autotest.scenario=travel` runs the fixed trips of the island ([TravelTrips]).
  */
 object AutoTest {
 	private val LOGGER = LoggerFactory.getLogger("xclipsen_testmod/autotest")
@@ -85,6 +85,10 @@ object AutoTest {
 		}
 		if (MINING) {
 			tickMining(client, total)
+			return
+		}
+		if (TRAVEL) {
+			tickTravel(client, total)
 			return
 		}
 		val player = client.player
@@ -410,7 +414,37 @@ object AutoTest {
 	}
 
 	/** Headless runs never grab the mouse, and vanilla only digs with it grabbed ([de.xclipsen.testmod.mixin.MouseHandlerGrabMixin]). */
-	val forcesMouseGrab: Boolean get() = MINING && enabled && started && !finished
+	val forcesMouseGrab: Boolean get() = (MINING || TRAVEL) && enabled && started && !finished
+
+	// ── Travel scenario ─────────────────────────────────────────────────
+
+	/** `-Dxclipsen.autotest.scenario=travel`: the fixed trips; the run ends with the last one. */
+	private val TRAVEL = System.getProperty("xclipsen.autotest.scenario")?.trim()?.lowercase() == "travel"
+
+	private fun tickTravel(client: Minecraft, total: Int) {
+		val island = when (LocationTracker.currentIsland) {
+			IslandType.HUB -> "hub"
+			IslandType.GALATEA -> "galatea"
+			IslandType.DWARVEN_MINES -> "glacite"
+			IslandType.CRIMSON_ISLE -> "crimson"
+			else -> null
+		}
+		if (client.player == null || client.level == null || island == null) {
+			readyTicks = 0
+			return
+		}
+		readyTicks++
+		if (!started) {
+			if (readyTicks < SETTLE_TICKS) return
+			started = true
+			TravelTrips.start(island)
+		}
+		runTicks++
+		TravelTrips.tick(client)
+		if (runTicks < total && !TravelTrips.finished) return
+		finished = true
+		LOGGER.info("[AutoTest t={}] {}; closing the game", runTicks, if (TravelTrips.finished) "every trip is over" else "time is up")
+	}
 
 	private fun tickMining(client: Minecraft, total: Int) {
 		val player = client.player
@@ -463,7 +497,7 @@ object AutoTest {
 			}
 			LOGGER.info("[AutoTest t={}] miner {} fps={} | {}", runTicks, miner, client.fps, status)
 		}
-		if (runTicks >= total || WalkerTrips.finished) {
+		if (runTicks >= total) {
 			finished = true
 			LOGGER.info("[AutoTest t={}] time is up; stopping the miner and closing the game", runTicks)
 			when (miner) {

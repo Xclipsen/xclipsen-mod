@@ -3,7 +3,8 @@
 ## Unit tests
 
 `./gradlew test` runs the JUnit tests in `src/test` (pure logic, no Minecraft client). They also cover the pure
-simulation logic of the testmod (`src/test/kotlin/de/xclipsen/testmod`: dig rules, regeneration, statistics).
+simulation logic of the testmod (`src/test/kotlin/de/xclipsen/testmod`: dig rules, regeneration, statistics, the list
+and the best time of the travel trips).
 
 ## Headless client screenshots
 
@@ -260,6 +261,51 @@ other non-ores never break, a block that regenerates under a still-held attack i
 has to start it again), Mining Speed comes only from the setting (no Haste, abilities or per-family bonuses), and the
 stats follow the first player only. There is no Crystal Hollows or Mineshaft terrain. The sidebar zone is only set for
 the Glacite part; other Dwarven Mines zones are empty.
+
+## Travel simulation (fixed trips on four islands)
+
+`scripts/sim-travel.sh [islands] [trips]` sends the mod's walker over a fixed list of trips on the Hub, Galatea, the
+Glacite Tunnels with the Dwarven Mines, and the Crimson Isle, and judges how it got there. One client start per island
+runs all its trips; nothing is drawn, so a trip takes its real time plus about 5 s.
+
+```bash
+scripts/sim-travel.sh                                       # every trip, as la plays (profile P1)
+scripts/sim-travel.sh hub,crimson 4,13                      # trips 4a, 4b and 13a ... on two islands
+XCLIPSEN_TRIP_PROFILE=P8 XCLIPSEN_TRIP_REPEATS=3 scripts/sim-travel.sh glacite
+XCLIPSEN_TRIP_COMPARE=<earlier client.log> scripts/sim-travel.sh hub    # before -> now, trip by trip
+python3 -I scripts/sim-travel-report.py [--compare <logs>] <client.log> ...
+```
+
+- **Trips:** `src/testmod/resources/xclipsen_testmod_trips.txt`, one line per trip with start, goal, what it proves, its
+  disturbance and its extra pass rules (explained at the top of the file; the rules in the report script). Every start and
+  goal was checked in the terrain. Trip 23 (`/warp` as a step of the way) is missing until the walker can do it.
+- **Profiles** (`XCLIPSEN_TRIP_PROFILE`, presets `p0` to `p12` of `SimSettings`, also `/hlt preset p1`): P1 is la (Speed
+  330, Autostep, 4 to 5 ticks from a warp click to the new position); P2 no Autostep; P3 Gravity Talisman; P4 beginner
+  (Speed 100, no warps); P5 to P7 Speed 200, 400, 500; P8 and P9 Jump Boost IV without and with Autostep; P10 bad line
+  and 15 server ticks per second; P11 mana for five etherwarps; P12 5 % silent refusals and a lag back every 20 s. P0 is
+  how the trips ran before the profiles (Speed 350, endless mana), to compare with older logs.
+- **Disturbances** (`SimSettings`, category Travel, off by default, random parts from `travelSeed`): `positionDelay`,
+  `warpRefuseChance`, `warpRefuseSpots`, `warpRefuseNext`, `noWarpRadius`, `lagBackBlocks` with `lagBackAfter`,
+  `lagBackTimes` and `lagBackEvery`, `pushSpeed`, `serverTps`; for the player `jumpBoost`, `autostepReturnDelay`, `safeFall`,
+  `maxMana`. A trip line can set them, and `XCLIPSEN_TRIP_SET=key=value,...` sets them for every trip.
+- **Best time:** `TripReference` searches the terrain on its own (no code shared with the walker) for about the fewest ticks
+  a body needs on foot with this Speed, step and jump height. A trip with warps is compared with the same warps: the best
+  time of every walked part plus the ticks the warps took to answer.
+- **Another walker:** `TripWalker` is the only class of the trips that knows which walker it drives.
+
+**Terrain.** `data/<island>-region` (gitignored), merged with `scripts/merge-bobby-regions.py` from the Bobby caches:
+
+| Island | Folder | Bobby folders on `netcup` |
+|---|---|---|
+| Hub | `data/hub-region` | 3, 495 |
+| Galatea | `data/galatea-region` | 41, 42, 54 |
+| Glacite Tunnels and Dwarven Mines | `data/glacite-region` | docs/commission-walker.md, "Terrain" |
+| Crimson Isle | `data/crimson-region` | `the_nether/1`, the whole folder |
+
+**What it cannot show.** Hypixel's own movement checks and real lag backs, mobs and players that walk about, blocks only
+one side sees, other players' warps, the +50 Speed for 3 s after each AOTV use, whether Feather Falling is in the
+attribute, and how the way looks to a person. A refused warp is silent here everywhere, also in areas without warps. The
+best time knows no corners and lands a fall within 4 blocks of its edge, so it is a yardstick, not a record.
 
 ## Online end-to-end test (minigames)
 

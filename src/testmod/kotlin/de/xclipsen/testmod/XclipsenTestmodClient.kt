@@ -24,8 +24,8 @@ import org.slf4j.Logger
 import org.slf4j.LoggerFactory
 
 /**
- * Client side of the testmod: opens (or creates) the requested test world (Galatea, or the Dwarven Mines with
- * `-Dxclipsen.testmod.world=dwarven`) once per launch and keeps the main mod's [LocationTracker] pinned to the
+ * Client side of the testmod: opens (or creates) the requested test world (Galatea, or the one of
+ * `-Dxclipsen.testmod.world=dwarven|hub|crimson`) once per launch and keeps the main mod's [LocationTracker] pinned to the
  * island, server, area and zone the fake server last announced.
  */
 class XclipsenTestmodClient : ClientModInitializer {
@@ -40,6 +40,7 @@ class XclipsenTestmodClient : ClientModInitializer {
 		}
 		ClientTickEvents.END_CLIENT_TICK.register(::onEndTick)
 		ClientPlayConnectionEvents.DISCONNECT.register { _, _ -> desired = null }
+		TravelTrips.register()
 		// Pingless mining: an instant block breaks on the client at once (see MiningPrediction).
 		AttackBlockCallback.EVENT.register { player, level, _, pos, _ -> MiningPrediction.onAttackBlock(player, level, pos) }
 	}
@@ -66,6 +67,7 @@ class XclipsenTestmodClient : ClientModInitializer {
 			LocationBridge.Island.HUB -> IslandType.HUB
 			LocationBridge.Island.DWARVEN_MINES -> IslandType.DWARVEN_MINES
 			LocationBridge.Island.MINESHAFT -> IslandType.MINESHAFT
+			LocationBridge.Island.CRIMSON_ISLE -> IslandType.CRIMSON_ISLE
 		}
 		if (LocationTracker.currentIslandSource == DEV_OVERRIDE_SOURCE &&
 			LocationTracker.currentIsland == island &&

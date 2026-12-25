@@ -6,7 +6,7 @@ package de.xclipsen.testmod
  * dedicated-server code path never touches client classes.
  */
 object LocationBridge {
-	enum class Island { GALATEA, HUB, DWARVEN_MINES, MINESHAFT }
+	enum class Island { GALATEA, HUB, DWARVEN_MINES, MINESHAFT, CRIMSON_ISLE }
 
 	/**
 	 * What the client is told: island, server name, tab-list area ("Area: ..."), sidebar zone ("⏣ ...") and the sidebar

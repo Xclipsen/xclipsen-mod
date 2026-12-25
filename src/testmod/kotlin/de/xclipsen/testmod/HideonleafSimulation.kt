@@ -193,7 +193,7 @@ object HideonleafSimulation {
 		val server = player.level().server
 		if (lobby == null || island != LocationBridge.Island.GALATEA) startNewLobby(server, "player join")
 		SimPlayers.onJoin(player)
-		AotvSimulation.teleport(player, TestWorld.galateaLanding)
+		AotvSimulation.teleport(player, TestWorld.landing)
 		LocationBridge.publish(LocationBridge.Island.GALATEA, serverName)
 		LOGGER.info("[HideonleafSim] {} joined Galatea on {}", player.plainTextName, serverName)
 	}
@@ -433,7 +433,7 @@ object HideonleafSimulation {
 				WarpTarget.GALATEA -> {
 					startNewLobby(server, "/warp galatea")
 					player.sendSystemMessage(Component.literal("§7Sending to server $serverName..."))
-					AotvSimulation.teleport(player, TestWorld.galateaLanding)
+					AotvSimulation.teleport(player, TestWorld.landing)
 					LocationBridge.publish(LocationBridge.Island.GALATEA, serverName)
 				}
 				WarpTarget.HUB -> {

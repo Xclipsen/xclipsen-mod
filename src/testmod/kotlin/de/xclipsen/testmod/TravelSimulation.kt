@@ -1,0 +1,243 @@
+package de.xclipsen.testmod
+
+import net.minecraft.core.BlockPos
+import net.minecraft.network.protocol.game.ClientboundPlayerPositionPacket
+import net.minecraft.network.protocol.game.ClientboundSetEntityMotionPacket
+import net.minecraft.server.MinecraftServer
+import net.minecraft.server.level.ServerLevel
+import net.minecraft.server.level.ServerPlayer
+import net.minecraft.server.network.ServerGamePacketListenerImpl
+import net.minecraft.world.phys.Vec3
+import java.util.concurrent.ConcurrentLinkedQueue
+import kotlin.math.floor
+import kotlin.math.sqrt
+import kotlin.random.Random
+
+/**
+ * What happens to a travelling player on Hypixel and not in vanilla (the travel settings of [SimSettings], all off by
+ * default): warps that do nothing, position packets that come late, lag backs, a push, slow server ticks. In the travel
+ * worlds ([TestWorld.travels]) it is also the whole server: kit, landing, mana and input latency. [TravelTrips] starts
+ * and ends the trips; the lag back and the push at a distance count from the start of one. Server thread only, except
+ * [events].
+ */
+object TravelSimulation {
+	private const val SERVER_NAME = "travel1A"
+	private const val LOCATION_INTERVAL = 20
+	/** A longer step in one tick is a teleport, not walking. */
+	private const val WALK_STEP = 3.0
+	private const val MOVING_STEP = 0.1
+	private const val TRAIL_BLOCKS = 12.0
+	private const val SAME_PLACE = 1.0
+	private const val PUSH_UP = 0.1
+	private const val DEEP = 64
+
+	/** What it did, one line each ("LAGBACK 3.1 ..."), for the trip's log; the client takes them. */
+	val events = ConcurrentLinkedQueue<String>()
+
+	private class Held(val connection: ServerGamePacketListenerImpl, val packet: ClientboundPlayerPositionPacket, val due: Int)
+	private class Step(val at: Vec3, val walked: Double)
+
+	private val held = ArrayDeque<Held>()
+	private var releasing = false
+	private var lastTickNanos = 0L
+
+	private var inTrip = false
+	private var walked = 0.0
+	private val trail = ArrayDeque<Step>()
+	private var refusalsLeft = 0
+	private var lagBacksLeft = 0
+	private var lagBackPlace: Vec3? = null
+	private var nextLagBack = 0
+	private var pushed = false
+
+	/** One stream each, so a warp more or less does not move the lag backs. */
+	private var warpRandom = Random(1)
+	private var lagBackRandom = Random(2)
+	private var delayRandom = Random(3)
+
+	/** 0 until [bound]: the random part of a delay. */
+	fun jitter(bound: Int): Int = delayRandom.nextInt(bound)
+
+	// ── Trips ───────────────────────────────────────────────────────────
+
+	/** Full mana and health, all counts at zero and every random draw from [seed]. */
+	fun beginTrip(player: ServerPlayer, seed: Long) {
+		warpRandom = Random(seed)
+		lagBackRandom = Random(seed + 1)
+		delayRandom = Random(seed + 2)
+		InputLatency.reset(seed + 3)
+		AotvSimulation.setMana(player, SimSettings.MAX_MANA.value)
+		player.health = player.maxHealth
+		walked = 0.0
+		trail.clear()
+		refusalsLeft = SimSettings.WARP_REFUSE_NEXT.value
+		lagBacksLeft = SimSettings.LAG_BACK_TIMES.value
+		lagBackPlace = null
+		nextLagBack = player.level().server.tickCount + lagBackPause()
+		pushed = false
+		inTrip = true
+		events.clear()
+	}
+
+	fun endTrip() {
+		inTrip = false
+	}
+
+	fun reset() {
+		endTrip()
+		held.clear()
+		events.clear()
+		trail.clear()
+		lastTickNanos = 0L
+	}
+
+	// ── Warps ───────────────────────────────────────────────────────────
+
+	/** Why this warp click does nothing (silently, no mana), null when it works. */
+	fun refusal(player: ServerPlayer): String? {
+		val reason = when {
+			noWarpsAt(player.x, player.z) -> "no warps in this area"
+			refusalsLeft > 0 -> {
+				refusalsLeft--
+				"one of the next clicks"
+			}
+			refusingSpot(floor(player.x).toInt(), floor(player.z).toInt(), SimSettings.TRAVEL_SEED.value, SimSettings.WARP_REFUSE_SPOTS.value) -> "from this place"
+			SimSettings.WARP_REFUSE_CHANCE.value > 0.0 && warpRandom.nextDouble() < SimSettings.WARP_REFUSE_CHANCE.value -> "by chance"
+			else -> null
+		}
+		if (reason != null) events += "REFUSED $reason"
+		return reason
+	}
+
+	private fun noWarpsAt(x: Double, z: Double): Boolean {
+		val radius = SimSettings.NO_WARP_RADIUS.value
+		if (radius == 0) return false
+		val dx = x - SimSettings.NO_WARP_X.value
+		val dz = z - SimSettings.NO_WARP_Z.value
+		return dx * dx + dz * dz <= radius.toDouble() * radius
+	}
+
+	/** Whether warps never work from this 3x3 place: a fixed [share] of all places, drawn with [seed]. */
+	fun refusingSpot(x: Int, z: Int, seed: Int, share: Double): Boolean {
+		if (share <= 0.0) return false
+		val place = BlockPos.asLong(Math.floorDiv(x, 3), 0, Math.floorDiv(z, 3))
+		return Random(place * 31 + seed).nextDouble() < share
+	}
+
+	// ── Position packets ────────────────────────────────────────────────
+
+	/** From the packet mixin: true when [packet] waits for [SimSettings.POSITION_DELAY] and must not go out yet. */
+	fun holds(connection: ServerGamePacketListenerImpl, packet: ClientboundPlayerPositionPacket): Boolean {
+		val delay = SimSettings.POSITION_DELAY.value
+		if (releasing || !TestWorld.active || (delay == 0 && held.isEmpty())) return false
+		held.addLast(Held(connection, packet, connection.player.level().server.tickCount + delay))
+		return true
+	}
+
+	private fun releasePositions(now: Int) {
+		releasing = true
+		try {
+			while (held.isNotEmpty() && held.first().due <= now) held.removeFirst().let { it.connection.send(it.packet) }
+		} finally {
+			releasing = false
+		}
+	}
+
+	// ── Server ticks ────────────────────────────────────────────────────
+
+	fun onPlayerJoin(player: ServerPlayer) {
+		if (!TestWorld.travels) return
+		SimPlayers.onJoin(player)
+		AotvSimulation.teleport(player, TestWorld.landing)
+		TestWorld.LOGGER.info("[TravelSim] {} joined {} on {}", player.plainTextName, TestWorld.kind, SERVER_NAME)
+	}
+
+	fun tick(server: MinecraftServer) {
+		if (!TestWorld.active) return
+		val now = server.tickCount
+		if (TestWorld.travels) {
+			InputLatency.tick(server)
+			AotvSimulation.tick(server)
+			if (now % LOCATION_INTERVAL == 0) LocationBridge.publish(TestWorld.kind?.island, SERVER_NAME)
+		}
+		if (inTrip) server.playerList.players.firstOrNull()?.let { disturb(it, now) }
+		releasePositions(now)
+		slowDown()
+	}
+
+	/** Never lets the player die in a trip: the driver ends it ("DIED"). */
+	fun allowDeath(player: ServerPlayer): Boolean {
+		if (!TestWorld.travels) return true
+		player.health = player.maxHealth
+		if (inTrip) events += "DIED at ${text(player.position())}"
+		return false
+	}
+
+	private fun disturb(player: ServerPlayer, now: Int) {
+		val at = player.position()
+		val last = trail.lastOrNull()
+		val step = if (last == null) 0.0 else sqrt((at.x - last.at.x) * (at.x - last.at.x) + (at.z - last.at.z) * (at.z - last.at.z))
+		if (step > WALK_STEP) trail.clear() else walked += step
+		if (step > 0.0 || last == null) trail.addLast(Step(at, walked))
+		while (trail.size > 1 && walked - trail.first().walked > TRAIL_BLOCKS) trail.removeFirst()
+		val moving = step in MOVING_STEP..WALK_STEP
+		if (lagBackDue(at, now, moving)) lagBack(player, at)
+		if (!pushed && moving && SimSettings.PUSH_SPEED.value > 0.0 && walked >= SimSettings.PUSH_AFTER.value) push(player, at, last!!.at)
+	}
+
+	private fun lagBackPause(): Int = SimSettings.LAG_BACK_EVERY.value.let { if (it == 0) 0 else (it * (0.5 + lagBackRandom.nextDouble())).toInt() }
+
+	private fun lagBackDue(at: Vec3, now: Int, moving: Boolean): Boolean {
+		if (SimSettings.LAG_BACK_BLOCKS.value <= 0.0 || !moving) return false
+		if (SimSettings.LAG_BACK_EVERY.value > 0 && now >= nextLagBack) {
+			nextLagBack = now + lagBackPause()
+			return true
+		}
+		if (lagBacksLeft <= 0) return false
+		val place = lagBackPlace
+		val there = if (place == null) walked >= SimSettings.LAG_BACK_AFTER.value else at.distanceToSqr(place) <= SAME_PLACE * SAME_PLACE
+		if (!there) return false
+		if (place == null) lagBackPlace = at
+		lagBacksLeft--
+		return true
+	}
+
+	/** Back along the player's own way, standing still, as vanilla's own correction does it. */
+	private fun lagBack(player: ServerPlayer, at: Vec3) {
+		val back = SimSettings.LAG_BACK_BLOCKS.value
+		val to = (trail.lastOrNull { walked - it.walked >= back } ?: trail.first()).at
+		events += "LAGBACK from ${text(at)} to ${text(to)}"
+		AotvSimulation.teleport(player, to)
+		trail.clear()
+	}
+
+	/** One push across the way, to the side where the ground is lower. */
+	private fun push(player: ServerPlayer, at: Vec3, before: Vec3) {
+		pushed = true
+		val way = Vec3(at.x - before.x, 0.0, at.z - before.z)
+		val left = Vec3(way.z, 0.0, -way.x).normalize()
+		val level = player.level()
+		val side = if (floorBelow(level, at.add(left.scale(2.0))) <= floorBelow(level, at.subtract(left.scale(2.0)))) left else left.scale(-1.0)
+		player.connection.send(ClientboundSetEntityMotionPacket(player.id, way.add(side.scale(SimSettings.PUSH_SPEED.value)).add(0.0, PUSH_UP, 0.0)))
+		events += "PUSHED at ${text(at)} towards ${text(side)}"
+	}
+
+	private fun floorBelow(level: ServerLevel, at: Vec3): Int {
+		val pos = BlockPos.containing(at).mutable()
+		val lowest = maxOf(level.minY, pos.y - DEEP)
+		while (pos.y > lowest && level.getBlockState(pos).getCollisionShape(level, pos).isEmpty) pos.move(0, -1, 0)
+		return pos.y
+	}
+
+	/** The server's next tick starts late; the client keeps its 20 per second, as with a slow Hypixel server. */
+	private fun slowDown() {
+		val tps = SimSettings.SERVER_TPS.value
+		if (tps < 20 && lastTickNanos != 0L) {
+			val wait = lastTickNanos + 1_000_000_000L / tps - System.nanoTime()
+			if (wait > 0) Thread.sleep(wait / 1_000_000L, (wait % 1_000_000L).toInt())
+		}
+		lastTickNanos = System.nanoTime()
+	}
+
+	private fun text(at: Vec3): String = "%.1f,%.1f,%.1f".format(java.util.Locale.ROOT, at.x, at.y, at.z)
+}

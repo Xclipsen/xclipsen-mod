@@ -53,7 +53,7 @@ object AotvSimulation {
 	private const val MANA_REGEN_PER_PULSE = 38.0
 	private const val MANA_REGEN_INTERVAL = 20
 	private const val ACTION_BAR_INTERVAL = 10
-	private const val ETHERWARP_COST = 81
+	const val ETHERWARP_COST = 81
 	private const val TRANSMISSION_COST = 21
 	private const val DISPLAY_HEALTH = 2404
 	private const val DISPLAY_DEFENSE = 321
@@ -71,10 +71,12 @@ object AotvSimulation {
 		lastUseTick.clear()
 	}
 
-	fun mana(player: ServerPlayer): Int = (mana[player.uuid] ?: MAX_MANA.toDouble()).toInt()
+	private val maxMana: Int get() = SimSettings.MAX_MANA.value
+
+	fun mana(player: ServerPlayer): Int = (mana[player.uuid] ?: maxMana.toDouble()).coerceAtMost(maxMana.toDouble()).toInt()
 
 	fun setMana(player: ServerPlayer, value: Int) {
-		mana[player.uuid] = value.coerceIn(0, MAX_MANA).toDouble()
+		mana[player.uuid] = value.coerceIn(0, maxMana).toDouble()
 	}
 
 	fun tick(server: MinecraftServer) {
@@ -83,16 +85,16 @@ object AotvSimulation {
 		val infinite = SimSettings.INFINITE_MANA.value
 		val regenPerPulse = MANA_REGEN_PER_PULSE * SimSettings.MANA_REGEN.value
 		for (player in server.playerList.players) {
-			val current = mana[player.uuid] ?: MAX_MANA.toDouble()
+			val current = mana[player.uuid] ?: maxMana.toDouble()
 			val next = when {
-				infinite -> MAX_MANA.toDouble()
-				regen -> minOf(MAX_MANA.toDouble(), current + regenPerPulse)
-				else -> current
+				infinite -> maxMana.toDouble()
+				regen -> minOf(maxMana.toDouble(), current + regenPerPulse)
+				else -> minOf(maxMana.toDouble(), current)
 			}
 			mana[player.uuid] = next
 			if (sendBar) {
 				val bar = "§c${grouped(DISPLAY_HEALTH)}/${grouped(DISPLAY_HEALTH)}❤     §a$DISPLAY_DEFENSE❈ Defense     " +
-					"§b${grouped(next.toInt())}/${grouped(MAX_MANA)}✎ Mana"
+					"§b${grouped(next.toInt())}/${grouped(maxMana)}✎ Mana"
 				player.sendSystemMessage(Component.literal(bar), true)
 			}
 		}
@@ -116,6 +118,10 @@ object AotvSimulation {
 		)
 		val label = if (input.sneaking) "etherwarp" else "instant transmission"
 		InputLatency.submit(player, label) { target, delay ->
+			TravelSimulation.refusal(target)?.let { reason ->
+				TestWorld.LOGGER.info("[HideonleafSim] {} of {} silently refused: {}", label, target.plainTextName, reason)
+				return@submit
+			}
 			if (input.sneaking) etherwarp(target, input, delay) else instantTransmission(target, input, delay)
 		}
 	}

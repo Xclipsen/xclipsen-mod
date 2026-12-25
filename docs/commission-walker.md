@@ -256,9 +256,8 @@ starts with the throw, so a 15 s hold at a 36 s cooldown already costs up to 30 
 - `scripts/sim-walker.sh [seconds]`: the walker alone (`WalkerSim`: walker + `ScriptedMiner` limited to the goal +
   a harness Pickobulus by `rule`, `always` or `off`), report `scripts/sim-walker-report.py` with an unbounded
   reference search per trip for detours (> 1.5 × the shortest path).
-- `XCLIPSEN_WALK_TRIPS=1 scripts/sim-walker.sh 500`: 14 fixed trips without mining (`WalkerTrips`), report
-  `scripts/sim-walker-trips-report.py` (ticks per trip, standing before clicks, gaps between chained clicks, warp
-  outcomes, falls, turns); `XCLIPSEN_WALK_GEAR=none` on foot.
+- `XCLIPSEN_TRIP_PROFILE=P0 scripts/sim-travel.sh glacite 10,12,13`: the 14 fixed trips through the tunnels without mining,
+  as they ran for phase 4 below; the other islands, trips and player profiles are in docs/testing.md ("Travel simulation").
 - `scripts/sim-walk-to-ore.sh [seconds]`: the Commission Macro itself (`XCLIPSEN_SIM_MINER=commission`) with the sim's
   Glacite Tunnels commissions (`XCLIPSEN_SIM_COMMISSIONS=glacite`: Glacite, Umber, Tungsten and Onyx Collector) and the
   kit drill's simulated Pickobulus (`pickobulusAbility=true`, `SimPickaxeAbility`: tab line "Pickobulus: Available" /
@@ -339,7 +338,10 @@ The start at the camp warp point itself (`XCLIPSEN_SIM_START_AT=0.5,128,200.5`) 
 the not yet loaded camp before the server put it back (a teleport failsafe); `AutoTest` now waits up to 400 ticks for
 the player to stand at the start position before it starts the miner.
 
-### Phase 4: travel on the run (2026-12-25, `XCLIPSEN_WALK_TRIPS=1`, speed 350, 14 fixed trips)
+### Phase 4: travel on the run (2026-12-25, speed 350, 14 fixed trips)
+
+The sim did not refill the food bar then: from the tenth trip on foot the player could not sprint, so the on-foot ticks
+are too high for both versions.
 
 | Run | Arrived | Ticks, all trips | Still before a click (median, max) | Gap between chained clicks (median) | Failed warps | Falls | Camera max per tick | Turn per block |
 |---|---|---|---|---|---|---|---|---|

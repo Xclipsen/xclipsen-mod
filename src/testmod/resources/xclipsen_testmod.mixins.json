@@ -4,10 +4,12 @@
   "compatibilityLevel": "JAVA_21",
   "mixins": [
     "PlayerInfoUpdatePacketAccessor",
+    "ServerCommonPacketListenerImplMixin",
     "ServerPlayerGameModeAccessor",
     "ServerPlayerGameModeMixin"
   ],
   "client": [
+    "ClientPacketListenerPositionMixin",
     "GameRendererSkipLevelMixin",
     "MinecraftRenderFrameMixin",
     "MinecraftSkipPresentMixin",

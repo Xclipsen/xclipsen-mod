@@ -1,0 +1,89 @@
+# The fixed trips of the travel simulation (scripts/sim-travel.sh, docs/testing.md), read by TripList.
+#
+# island | trip | name | start | goal | what it proves | with | extra rules
+#
+# start and goal are feet cells x,y,z of the cached terrain, on a full block. A trip is its number, with a letter where an
+# island has several of it (4a, 4b); `4` on the command line means all of them.
+# with: `foot` (no warps), `body=x,y,z` (a solid body stands there) and `<sim setting>=<value>` for this trip only
+#       (SimSettings, category travel).
+# rules (scripts/sim-travel-report.py checks them besides the limits that hold for every trip): see RULES there.
+
+hub | 1 | Straight 40 blocks | -143,67,122 | -103,67,122 | full speed and stopping | foot | stop<=0.5 turnback=0
+hub | 2 | Spawn to the crypt entrance | -2,69,-70 | -163,63,-110 | rounded corners at speed | foot | corner>=50 wall<=3
+hub | 3 | Door one block wide | -47,69,-73 | -47,69,-59 | aim through one block | foot | stalls=0 replans=0
+hub | 4a | Stairs up | 66,61,-6 | 66,68,6 | real cost of stairs | foot | time<=1.15
+hub | 4b | Stairs down | 66,68,6 | 66,61,-6 | real cost of stairs | foot | time<=1.15
+hub | 6a | Gap two wide | -177,87,44 | -180,87,50 | a jump or a sensible way round | foot | falls=0
+hub | 6b | Gap three wide | 87,81,5 | 93,81,5 | a jump or a sensible way round | foot | falls=0
+hub | 7 | Low ceiling | -1,73,-165 | -13,73,-165 | passage two blocks high | foot | jumps=0
+hub | 8a | Drop of 6 | -5,70,-132 | -5,64,-144 | a planned drop | foot | drop>=6 falls=0
+hub | 8b | Drop of 12 | -105,83,-21 | -97,71,-22 | a planned drop | foot | drop>=12 falls=0
+hub | 8c | Drop of 20 | 4,84,-145 | -3,64,-141 | a planned drop | foot | drop>=20 falls=0
+hub | 9 | Ledge | -113,53,-124 | -103,48,-125 | an edge one block wide | foot | falls=0
+hub | 11 | West hills to the east dock | -282,90,68 | 161,69,-67 | chunks loading on the way, a long search | - | still<=10
+hub | 14 | Goal behind a wall | -163,63,-110 | -99,39,-86 | no pull towards the straight line | foot | way<=1.3
+hub | 15 | Pond in the way | -105,67,-79 | -92,67,-79 | avoids water or gets out | foot | water<=40
+hub | 18 | Lava beside the goal | -79,56,-125 | -84,56,-117 | distance to danger | foot | lava>=1
+hub | 19a | Someone in the way | -143,67,122 | -103,67,122 | dodges a body | foot body=-123,67,122 | dodge<=40
+hub | 19b | Someone in the only door | -47,69,-73 | -47,69,-59 | stops with a reason after 10 s | foot body=-47,69,-65 | outcome=stops giveup<=240
+hub | 21a | Set back once | -143,67,122 | -103,67,122 | keeps going | foot lagBackBlocks=3 lagBackTimes=1 lagBackAfter=15 | resume<=10
+hub | 21b | Set back three times | -143,67,122 | -103,67,122 | a way around the spot | foot lagBackBlocks=3 lagBackTimes=3 lagBackAfter=15 | resume<=10
+hub | 22 | Pushed off a ledge | -113,53,-124 | -103,48,-125 | planning from below | foot pushSpeed=0.8 pushAfter=4 | replan<=10
+hub | 24a | Goal in a closed room | -20,71,-41 | -28,63,-35 | a clean end | foot | outcome=stops giveup<=100
+hub | 24b | Goal in an unloaded area | -282,90,68 | -500,90,68 | a clean end | - | outcome=stops giveup<=100
+
+glacite | 3a | Door one block wide, tunnels | -21,121,240 | -10,121,236 | aim through one block | foot | stalls=0 replans=0
+glacite | 3b | Door one block wide, mines | -55,139,-12 | -60,139,-1 | aim through one block | foot | stalls=0 replans=0
+glacite | 4a | Stairs up | 126,151,158 | 88,196,173 | real cost of stairs | foot | time<=1.15
+glacite | 4b | Stairs down | 88,196,173 | 126,151,158 | real cost of stairs | foot | time<=1.15
+glacite | 5a | Slope of full blocks, up | 32,143,188 | 44,155,186 | Autostep steps, jumps without it | foot | autostepjumps=0
+glacite | 5b | Slope of full blocks, down | 44,155,186 | 32,143,188 | the way back | foot | falls=0
+glacite | 7a | Low ceiling, beams | 3,201,-110 | 9,201,-112 | passage two blocks high | foot | jumps=0
+glacite | 7b | Low ceiling, passage | -102,150,71 | -98,150,80 | passage two blocks high | foot | jumps=0
+glacite | 10 | Winding way down | 84,151,348 | 108,122,309 | the hardest known trip | - | replans<=1
+glacite | 12 | Etherwarp chain | 25,124,362 | -88,151,337 | several warps in a row | - | chain<=12
+glacite | 13a | Mixed way | -41,146,358 | -88,151,337 | mix and style | - | walk>=60
+glacite | 13b | Mixed way | -10,121,208 | -53,123,289 | mix and style | - | walk>=60
+glacite | 13c | Mixed way | 108,122,309 | 80,118,300 | mix and style | - | walk>=60
+glacite | 13d | Mixed way | 25,124,362 | 25,120,269 | mix and style | - | walk>=60
+glacite | 13e | Mixed way | -39,125,290 | -10,121,208 | mix and style | - | walk>=60
+glacite | 13f | Mixed way | 80,118,300 | -10,121,208 | mix and style | - | walk>=60
+glacite | 13g | Mixed way | 52,134,329 | 84,151,348 | mix and style | - | walk>=60
+glacite | 13h | Mixed way | -53,123,289 | -10,121,208 | mix and style | - | walk>=60
+glacite | 13i | Mixed way | 25,120,269 | 25,124,362 | mix and style | - | walk>=60
+glacite | 13j | Mixed way | 80,118,300 | 25,124,362 | mix and style | - | walk>=60
+glacite | 13k | Mixed way | -39,125,290 | 108,122,309 | mix and style | - | walk>=60
+glacite | 13l | Mixed way | -10,121,208 | 25,120,269 | mix and style | - | walk>=60
+glacite | 16 | Ice | -8,132,388 | 12,132,388 | coasting on ice | foot | falls=0 stop<=1.5
+glacite | 17 | Snow layers | 0,149,305 | 41,154,326 | warps stop on snow | - | elsewhere=0
+glacite | 20a | One silent refusal | 25,124,362 | -88,151,337 | plans on from the miss | warpRefuseNext=1 | samewarp=0 resume<=10
+glacite | 20b | Three silent refusals | 25,124,362 | -88,151,337 | plans on from the miss | warpRefuseNext=3 | samewarp=0 resume<=10
+glacite | 21a | Set back once | 25,120,269 | 25,124,362 | keeps going | foot lagBackBlocks=3 lagBackTimes=1 lagBackAfter=20 | resume<=10
+glacite | 21b | Set back three times | 25,120,269 | 25,124,362 | a way around the spot | foot lagBackBlocks=3 lagBackTimes=3 lagBackAfter=20 | resume<=10
+glacite | 22 | Pushed | 84,151,348 | 108,122,309 | planning from below | foot pushSpeed=0.8 pushAfter=15 | replan<=10
+glacite | 24 | No warps in the whole area | -10,121,208 | 25,120,269 | learns that warps do nothing here | noWarpRadius=2000 | samewarp=0
+
+galatea | 2 | Landing to the trees | -548,109,-23 | -566,81,-6 | corners and height | foot | corner>=50 wall<=3
+galatea | 4a | Stairs up | -568,81,-6 | -568,89,-18 | real cost of stairs | foot | time<=1.15
+galatea | 4b | Stairs down | -568,89,-18 | -568,81,-6 | real cost of stairs | foot | time<=1.15
+galatea | 6a | Gap two wide | -748,119,21 | -743,119,21 | a jump or a sensible way round | foot | falls=0
+galatea | 6b | Gap three wide | -696,114,-63 | -690,114,-63 | a jump or a sensible way round | foot | falls=0
+galatea | 7 | Low ceiling | -594,124,12 | -594,124,18 | passage two blocks high | foot | jumps=0
+galatea | 11 | Across the island | -548,109,-23 | -748,119,21 | a long way in height | - | still<=10
+galatea | 13a | Mixed way | -548,109,-23 | -623,83,21 | mix and style | - | walk>=60
+galatea | 13b | Mixed way | -738,119,3 | -702,95,-20 | mix and style | - | walk>=60
+galatea | 13c | Mixed way | -623,83,-4 | -548,109,-23 | mix and style | - | walk>=60
+galatea | 15a | Pond in the way | -753,119,-9 | -753,119,1 | avoids water or gets out | foot | water<=40
+galatea | 15b | Lake in the way | -623,83,-4 | -623,83,21 | avoids water or gets out | foot | water<=40
+
+crimson | 1 | Straight 40 blocks | -360,86,-584 | -360,86,-544 | full speed and stopping | foot | stop<=0.5 turnback=0
+crimson | 2 | Spawn to the bridge | -360,80,-430 | -376,87,-530 | rounded corners at speed | foot | corner>=50 wall<=3
+crimson | 4a | Stairs up | -408,101,-527 | -390,119,-530 | real cost of stairs | foot | time<=1.15
+crimson | 4b | Stairs down | -390,119,-530 | -408,101,-527 | real cost of stairs | foot | time<=1.15
+crimson | 5 | Slope of full blocks | -447,53,-711 | -438,59,-707 | Autostep steps, jumps without it | foot | autostepjumps=0
+crimson | 11 | Spawn to the far side | -360,80,-430 | -431,83,-847 | chunks loading on the way, a long search | - | still<=10
+crimson | 13a | Mixed way | -399,71,-746 | -431,83,-847 | mix and style | - | walk>=60
+crimson | 13b | Mixed way | -376,87,-530 | -360,80,-430 | mix and style | - | walk>=60
+crimson | 13c | Mixed way | -431,83,-847 | -418,61,-927 | mix and style | - | walk>=60
+crimson | 18a | Path through the lava lake | -429,74,-574 | -379,74,-583 | distance to danger | foot | lava>=1
+crimson | 18b | Rim above the lava | -321,113,-467 | -269,113,-472 | distance to danger | foot | lava>=1

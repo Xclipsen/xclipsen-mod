@@ -21,8 +21,9 @@ import java.nio.file.StandardCopyOption
 
 /**
  * The test worlds: identity, terrain import from a Bobby cache, game rules and landing spots. The Galatea world runs the
- * Hideonleaf sim, the Dwarven Mines world the mining sim ([MiningSimulation]); `-Dxclipsen.testmod.world=dwarven` makes
- * the client open the Dwarven Mines world instead of Galatea.
+ * Hideonleaf sim, the Dwarven Mines world the mining sim ([MiningSimulation]); the Hub and the Crimson Isle only travel
+ * ([TravelSimulation]), and so do all of them in a travel run ([travels]). `-Dxclipsen.testmod.world=dwarven` (or hub,
+ * crimson) makes the client open that world instead of Galatea.
  */
 object TestWorld {
 	val LOGGER: Logger = LoggerFactory.getLogger("xclipsen_testmod")
@@ -39,12 +40,29 @@ object TestWorld {
 	/** Dwarven Mines regions (merged with scripts/merge-bobby-regions.py, see docs/testing.md); no default. */
 	const val DWARVEN_SOURCE_PROPERTY = "xclipsen.testmod.dwarvenRegionDir"
 
-	/** Which world the client opens: `galatea` (default) or `dwarven`. */
+	/** Which world the client opens: `galatea` (default), `dwarven`, `hub` or `crimson`. */
 	const val WORLD_PROPERTY = "xclipsen.testmod.world"
 
-	enum class Kind(val levelId: String, val levelName: String, val sourceProperty: String, val defaultSource: String?, val importMarker: String) {
-		GALATEA(LEVEL_ID, LEVEL_NAME, BOBBY_SOURCE_PROPERTY, DEFAULT_BOBBY_SOURCE, "xclipsen_galatea_imported"),
-		DWARVEN_MINES("dwarven_test", "Dwarven Mines Test", DWARVEN_SOURCE_PROPERTY, null, "xclipsen_dwarven_imported"),
+	/** [landingHint]: about where a joining player lands. */
+	enum class Kind(
+		val levelId: String, val levelName: String, val sourceProperty: String, val defaultSource: String?, val importMarker: String,
+		val island: LocationBridge.Island, val landingHint: BlockPos,
+	) {
+		/** Measured on Hypixel: `/warp galatea` lands at (-547.5, 109.0, -22.5). */
+		GALATEA(
+			LEVEL_ID, LEVEL_NAME, BOBBY_SOURCE_PROPERTY, DEFAULT_BOBBY_SOURCE, "xclipsen_galatea_imported",
+			LocationBridge.Island.GALATEA, BlockPos(-548, 109, -23),
+		),
+		/** Above the Dwarven Village floor at (37, 201, -123) of the cached Dwarven Mines (scripts/bobby-island-report.py). */
+		DWARVEN_MINES(
+			"dwarven_test", "Dwarven Mines Test", DWARVEN_SOURCE_PROPERTY, null, "xclipsen_dwarven_imported",
+			LocationBridge.Island.DWARVEN_MINES, BlockPos(37, 202, -123),
+		),
+		HUB("hub_test", "Hub Test", BOBBY_SOURCE_PROPERTY, null, "xclipsen_hub_imported", LocationBridge.Island.HUB, BlockPos(-2, 69, -70)),
+		CRIMSON_ISLE(
+			"crimson_test", "Crimson Isle Test", BOBBY_SOURCE_PROPERTY, null, "xclipsen_crimson_imported",
+			LocationBridge.Island.CRIMSON_ISLE, BlockPos(-360, 80, -430),
+		),
 		;
 
 		companion object {
@@ -53,13 +71,12 @@ object TestWorld {
 			/** The world `-Dxclipsen.testmod.world` asks the client to open. */
 			fun requested(): Kind = when (System.getProperty(WORLD_PROPERTY, "galatea").trim().lowercase()) {
 				"dwarven", "dwarven_mines", "mining" -> DWARVEN_MINES
+				"hub" -> HUB
+				"crimson", "crimson_isle" -> CRIMSON_ISLE
 				else -> GALATEA
 			}
 		}
 	}
-
-	/** Above the Dwarven Village floor at (37, 201, -123) of the cached Dwarven Mines (scripts/bobby-island-report.py). */
-	private val DWARVEN_LANDING_HINT = BlockPos(37, 202, -123)
 
 	// Galatea proper (block coordinates, inclusive).
 	const val GALATEA_MIN_X = -1009
@@ -67,8 +84,6 @@ object TestWorld {
 	const val GALATEA_MIN_Z = -127
 	const val GALATEA_MAX_Z = 212
 
-	/** Measured on Hypixel: `/warp galatea` lands at (-547.5, 109.0, -22.5). */
-	private val GALATEA_LANDING_HINT = BlockPos(-548, 109, -23)
 	private val HUB_PLATFORM_CENTER = BlockPos(0, 100, 0)
 	private const val HUB_PLATFORM_RADIUS = 10
 
@@ -82,14 +97,16 @@ object TestWorld {
 	var kind: Kind? = null
 		private set
 
-	val isGalatea: Boolean get() = kind == Kind.GALATEA
-	val isDwarven: Boolean get() = kind == Kind.DWARVEN_MINES
+	/** A travel run (`-Dxclipsen.autotest.scenario=travel`): no Hideonleafs, no mining, only the trips. */
+	private val travelRun = System.getProperty("xclipsen.autotest.scenario")?.trim()?.lowercase() == "travel"
 
-	/** Where a joining player lands in the Dwarven Mines world (resolved on server start). */
-	var dwarvenLanding: Vec3 = Vec3.atBottomCenterOf(DWARVEN_LANDING_HINT)
-		private set
+	/** The world is there to travel in ([TravelSimulation] runs it). */
+	val travels: Boolean get() = active && (travelRun || kind == Kind.HUB || kind == Kind.CRIMSON_ISLE)
+	val isGalatea: Boolean get() = kind == Kind.GALATEA && !travelRun
+	val isDwarven: Boolean get() = kind == Kind.DWARVEN_MINES && !travelRun
 
-	var galateaLanding: Vec3 = Vec3.atBottomCenterOf(GALATEA_LANDING_HINT)
+	/** Where a joining player lands in the running world (resolved on server start). */
+	var landing: Vec3 = Vec3.atBottomCenterOf(Kind.GALATEA.landingHint)
 		private set
 
 	fun worldRoot(server: MinecraftServer): Path = server.getWorldPath(LevelResource.ROOT).toAbsolutePath().normalize()
@@ -107,13 +124,7 @@ object TestWorld {
 		if (!active) return
 		applyGameRules(server)
 		val level = server.overworld()
-		val landing = if (isDwarven) {
-			dwarvenLanding = resolveLanding(level, DWARVEN_LANDING_HINT)
-			dwarvenLanding
-		} else {
-			galateaLanding = resolveLanding(level, GALATEA_LANDING_HINT)
-			galateaLanding
-		}
+		landing = resolveLanding(level, (kind ?: Kind.GALATEA).landingHint)
 		level.setRespawnData(LevelData.RespawnData.of(Level.OVERWORLD, BlockPos.containing(landing), 0f, 0f))
 		LOGGER.info("[HideonleafSim] {} landing at {}", kind, landing)
 	}

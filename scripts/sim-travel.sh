@@ -1,0 +1,53 @@
+#!/usr/bin/env bash
+# Runs the fixed trips of src/testmod/resources/xclipsen_testmod_trips.txt with the mod's walker in the simulation, one
+# client start per island, and prints the pass numbers (scripts/sim-travel-report.py). See docs/testing.md.
+#
+# Usage: scripts/sim-travel.sh [islands] [trips]
+#   islands   hub, galatea, glacite, crimson, comma-separated (default: all four)
+#   trips     numbers of the list, comma-separated; 4 means 4a and 4b (default: all of the island)
+#
+# Environment (all optional; the client settings of scripts/sim-autotest.sh work too):
+#   XCLIPSEN_TRIP_PROFILE   P1 (default) to P12, or P0 (as the trips ran before the profiles): Speed, Jump Boost, Autostep, line
+#   XCLIPSEN_TRIP_SEED      seed of the disturbances (default 1)
+#   XCLIPSEN_TRIP_REPEATS   how often every trip runs (default 1)
+#   XCLIPSEN_TRIP_SET       more sim settings for every trip, key=value[,key=value...]
+#   XCLIPSEN_TRIP_SECONDS   longest run per island (default 840; the client closes after the last trip)
+#   XCLIPSEN_TRIP_LABEL     name of the run (default travel-<profile>-<time>): the logs go to build/sim-autotest/<label>-<island>
+#   XCLIPSEN_TRIP_COMPARE   log(s) of an earlier run to show beside this one, comma-separated
+#
+# Every island needs its cached terrain in data/<island>-region (docs/testing.md).
+set -euo pipefail
+
+root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+IFS=',' read -r -a islands <<< "${1:-hub,galatea,glacite,crimson}"
+export XCLIPSEN_TRIP_TRIPS="${2:-}"
+export XCLIPSEN_TRIP_PROFILE="${XCLIPSEN_TRIP_PROFILE:-P1}"
+label="${XCLIPSEN_TRIP_LABEL:-travel-${XCLIPSEN_TRIP_PROFILE,,}-$(date +%s)}"
+if ! [[ "$XCLIPSEN_TRIP_TRIPS" =~ ^[0-9a-z,]*$ ]]; then
+	echo "Trips are numbers of the list like 4 or 4a, comma-separated, got '$XCLIPSEN_TRIP_TRIPS'." >&2
+	exit 2
+fi
+if ! [[ "$XCLIPSEN_TRIP_PROFILE" =~ ^[Pp]([0-9]|1[0-2])$ ]]; then
+	echo "XCLIPSEN_TRIP_PROFILE must be P0 to P12, got '$XCLIPSEN_TRIP_PROFILE'." >&2
+	exit 2
+fi
+if ! [[ "$label" =~ ^[A-Za-z0-9._-]+$ ]]; then
+	echo "XCLIPSEN_TRIP_LABEL may only contain letters, digits, '.', '_' and '-'." >&2
+	exit 2
+fi
+
+logs=()
+for island in "${islands[@]}"; do
+	# The killed client ends Gradle with an error now and then; the report says which trips are missing.
+	XCLIPSEN_SIM_SCENARIO=travel XCLIPSEN_SIM_ISLAND="$island" XCLIPSEN_SIM_LABEL="$label-$island" \
+		"$root/scripts/sim-autotest.sh" "${XCLIPSEN_TRIP_SECONDS:-840}" || echo "The $island run ended with an error." >&2
+	log="$root/build/sim-autotest/$label-$island/client.log"
+	[[ -f "$log" ]] && logs+=("$log")
+done
+if (( ${#logs[@]} == 0 )); then
+	echo "No log to report on." >&2
+	exit 1
+fi
+compare=()
+[[ -n "${XCLIPSEN_TRIP_COMPARE:-}" ]] && compare=(--compare "$XCLIPSEN_TRIP_COMPARE")
+python3 -I "$root/scripts/sim-travel-report.py" "${compare[@]}" "${logs[@]}" | tee "$root/build/sim-autotest/$label-report.txt"

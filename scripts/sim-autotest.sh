@@ -1,14 +1,17 @@
 #!/usr/bin/env bash
-# Runs the Hideonleaf bot (or, with XCLIPSEN_SIM_SCENARIO=mining, a miner in the Dwarven Mines) unattended in the
-# testmod's fake Hypixel (`runTestmodAuto`) on a virtual X display (Xvfb, Mesa software rendering) and prints its run
-# statistics. See docs/hideonleaf-planner.md and, for mining, docs/testing.md. Gradle always runs with -PskipUpload:
-# a sim run never uploads a build into the privat release channel.
+# Runs the Hideonleaf bot (or, with XCLIPSEN_SIM_SCENARIO=mining, a miner in the Dwarven Mines, or with travel the fixed
+# trips of an island: start those with scripts/sim-travel.sh) unattended in the testmod's fake Hypixel (`runTestmodAuto`)
+# on a virtual X display (Xvfb, Mesa software rendering) and prints its run statistics. See docs/hideonleaf-planner.md
+# and, for mining and travel, docs/testing.md. Gradle always runs with -PskipUpload: a sim run never uploads a build into
+# the privat release channel.
 #
 # Usage: scripts/sim-autotest.sh [seconds]      (bot run time, default 300)
 #
 # Environment (all optional):
 #   XCLIPSEN_SIM_SCENARIO       hideonleaf (default) or mining: the Dwarven Mines world (dwarven_test) with Hypixel-style
-#                               server-side mining; the report shows blocks, blocks/min, powder, break and regen times
+#                               server-side mining; the report shows blocks, blocks/min, powder, break and regen times;
+#                               travel: the trips of XCLIPSEN_SIM_ISLAND
+#   XCLIPSEN_SIM_ISLAND         travel: hub, galatea, glacite or crimson
 #   XCLIPSEN_SIM_MINER          mining: auto (default: the Auto Miner via /xclipsen miner start when that command
 #                               exists, else the scripted miner), macro, commission (the Commission Macro), scripted or none
 #   XCLIPSEN_SIM_MINER_CONFIG   mining: Auto Miner and Commission Macro settings for this run (not saved),
@@ -72,7 +75,19 @@ scenario="${XCLIPSEN_SIM_SCENARIO:-hideonleaf}"
 case "$scenario" in
 	hideonleaf) level_id=galatea_test; template_name=world-template; default_terrain="$root/data/galatea-region" ;;
 	mining) level_id=dwarven_test; template_name=world-template-dwarven; default_terrain="$root/data/dwarven-region" ;;
-	*) echo "XCLIPSEN_SIM_SCENARIO must be hideonleaf or mining, got '$scenario'." >&2; exit 2 ;;
+	travel)
+		island="${XCLIPSEN_SIM_ISLAND:-}"
+		case "$island" in
+			hub) level_id=hub_test; world_name=hub ;;
+			galatea) level_id=galatea_test; world_name=galatea ;;
+			glacite) level_id=dwarven_test; world_name=dwarven ;;
+			crimson) level_id=crimson_test; world_name=crimson ;;
+			*) echo "XCLIPSEN_SIM_ISLAND must be hub, galatea, glacite or crimson, got '$island'." >&2; exit 2 ;;
+		esac
+		template_name="world-template-travel-$island"
+		default_terrain="$root/data/$island-region"
+		;;
+	*) echo "XCLIPSEN_SIM_SCENARIO must be hideonleaf, mining or travel, got '$scenario'." >&2; exit 2 ;;
 esac
 
 seconds="${1:-300}"
@@ -116,7 +131,7 @@ if [[ "${XCLIPSEN_SIM_FRESH_WORLD:-0}" == 1 || ! -d "$template" ]]; then
 else
 	fresh=0
 fi
-case "$world" in "$base"/run/saves/galatea_test | "$base"/run/saves/dwarven_test) ;; *) echo "Unexpected world path $world" >&2; exit 2 ;; esac
+case "$world" in "$base"/run/saves/galatea_test | "$base"/run/saves/dwarven_test | "$base"/run/saves/hub_test | "$base"/run/saves/crimson_test) ;; *) echo "Unexpected world path $world" >&2; exit 2 ;; esac
 rm -rf -- "$world"
 if (( fresh == 0 )); then
 	cp -a -- "$template" "$world"
@@ -135,6 +150,11 @@ if [[ -z "$terrain" && -d "$default_terrain" ]]; then
 fi
 if [[ "$scenario" == mining && $fresh == 1 && -z "$terrain" ]]; then
 	echo "The mining scenario needs the Dwarven Mines terrain: merge it into data/dwarven-region (docs/testing.md) or set XCLIPSEN_SIM_TERRAIN." >&2
+	exit 2
+fi
+
+if [[ "$scenario" == travel && $fresh == 1 && -z "$terrain" ]]; then
+	echo "The trips need the island's terrain in $default_terrain (docs/testing.md) or XCLIPSEN_SIM_TERRAIN." >&2
 	exit 2
 fi
 
@@ -192,6 +212,9 @@ if [[ "$scenario" == mining ]]; then
 	[[ -n "${XCLIPSEN_SIM_DUMMY:-}" ]] && gradle_args+=("-PautotestDummy=$XCLIPSEN_SIM_DUMMY")
 	start_at="${XCLIPSEN_SIM_START_AT--55.5,143,137.5}"
 	[[ -n "$start_at" ]] && gradle_args+=("-PautotestStartAt=$start_at")
+elif [[ "$scenario" == travel ]]; then
+	gradle_args+=("-PtestmodWorld=$world_name" -PautotestScenario=travel)
+	[[ -n "$terrain" ]] && gradle_args+=("-PtestmodBobbyRegionDir=$terrain" "-PtestmodDwarvenRegionDir=$terrain")
 else
 	[[ -n "$terrain" ]] && gradle_args+=("-PtestmodBobbyRegionDir=$terrain")
 	[[ -n "${XCLIPSEN_SIM_START_AT:-}" ]] && gradle_args+=("-PautotestStartAt=$XCLIPSEN_SIM_START_AT")
@@ -216,7 +239,7 @@ xvfb-run --auto-servernum --auth-file="$auth_file" --server-args="-screen 0 ${wi
 	> "$log_file" 2>&1 &
 run_pid=$!
 tail -n +1 --pid="$run_pid" -f "$log_file" 2>/dev/null \
-	| grep --line-buffered -E '\[AutoTest|\[TerrainDump\]|\[MiningSim\] (RUN|CHAT)|BUILD (SUCCESSFUL|FAILED)|What went wrong' || true
+	| grep --line-buffered -E '\[AutoTest|\[Trips[^]]*\] (START|TRIP|FINISHED)|\[TerrainDump\]|\[MiningSim\] (RUN|CHAT)|BUILD (SUCCESSFUL|FAILED)|What went wrong' || true
 wait "$run_pid"
 status=$?
 set -e
@@ -237,7 +260,9 @@ if (( status != 0 )); then
 	tail -n 40 "$log_file" >&2
 	exit "$status"
 fi
-if [[ -f "$out_dir/client.log" && "$scenario" == mining ]]; then
+if [[ "$scenario" == travel ]]; then
+	exit 0 # scripts/sim-travel.sh reports over all islands.
+elif [[ -f "$out_dir/client.log" && "$scenario" == mining ]]; then
 	python3 -I "$root/scripts/sim-mining-report.py" "$out_dir/client.log" | tee "$out_dir/report.txt"
 elif [[ -f "$out_dir/client.log" ]]; then
 	python3 -I "$root/scripts/sim-autotest-report.py" "$out_dir/client.log" | tee "$out_dir/report.txt"
