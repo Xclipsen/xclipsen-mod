@@ -31,12 +31,14 @@ Aktuelle Version: `1.4.5`
 - `Hideonleaf Macro Profit HUD`: Solange das Hideonleaf-Macro laeuft (und 2 Minuten nach dem Stopp auf Galatea), zeigt ein farbiges HUD Shards, Profit (Live-Bazaar-Preis, Instant Sell oder Sell Offer), Kills, Shards pro Kill, Hunting XP, Hits und Laufzeit, jeweils pro Stunde nur ueber die Laufzeit des Macros. Ersetzt dabei das Shard-Tracker-HUD; Lifetime-Summen pro Account im Mod-Backend (`/api/trackers/hideonleaf-profit`, auf allen Geraeten gleich; lokal nur als Cache in `config/Xclipsen/trackers/`). Schalter `Profit HUD` und `Sell Offer Prices` im Display-Bereich des Hideonleaf-Macro-Moduls.
 - `HUD Editor`: HUD-Elemente verschieben, skalieren und zuruecksetzen ueber `/xclipsen hud` oder `/irc hud`.
 - `Time Changer`: clientseitige Zeit-Presets wie Day, Noon, Sunset, Night, Midnight, Sunrise und Real Time.
+- `Sound Manager`: Jeden Sound des Spiels von 0 bis 200 % einstellen, einzeln, als Gruppe (alle Enderman-Sounds) oder nur bei einer bestimmten Tonhoehe. `/xclipsen sounds` oeffnet die Liste mit den zuletzt gehoerten Sounds; gilt ueberall und auch fuer die Alarme der Mod.
 - `Minigames`: Minigame Hub unter `/xclipsen game` mit neun Versus-Spielen (Tic-Tac-Toe, Connect Four, Ultimate Tic-Tac-Toe, Reversi, Checkers, Battleship, Dots and Boxes, Rock Paper Scissors, Memory) gegen den Computer (Easy, Normal, Hard) oder online per Einladung oder Lobby-Code ueber Servergrenzen hinweg, dazu drei Solo-Spiele (Minesweeper, 2048, Snake) mit Bestwerten pro Account. Online-Matches laufen autoritativ ueber das Mod-Backend (`/api/minigames/v2`) mit Statistiken und Elo; es werden keine Pakete an den Minecraft-Server gesendet. HUD-Zeile `minigame_match` fuer ein laufendes Online-Match.
 
 ## Commands
 
 - `/xclipsen` - Settings oeffnen.
 - `/xclipsen hud` - HUD-Editor oeffnen.
+- `/xclipsen sounds` - Sound Manager mit den zuletzt gehoerten Sounds oeffnen.
 - `/xclipsen macros` - Macro Launcher oeffnen (wie die Taste `B`).
 - `/xclipsen mineshaftautowarp warp` - Mineshaft AutoWarp trotzdem warpen lassen, wenn ein Partymitglied gerade einen eigenen Mineshaft hat (wie der Klick auf `[Warp anyway]`).
 - `/xclipsen dev macros status` - Zustand des Macro Launchers und aller Makros anzeigen (Dev-Modus erforderlich).

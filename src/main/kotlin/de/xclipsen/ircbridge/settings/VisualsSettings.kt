@@ -230,6 +230,14 @@ internal object VisualsSettings {
 		}
 	}
 
+	private val soundManager = moduleSettings(ConfigSection.SOUND_MANAGER) {
+		group {
+			button("Open editor", description = "Every sound of the game with its level, the ones you just heard and the ones you changed.") { context ->
+				context.saveAndOpen { parent -> context.mod.openSoundManagerScreen(parent) }
+			}
+		}
+	}
+
 	private val crosshair = moduleSettings(ConfigSection.CROSSHAIR) {
 		group {
 			toggle("Custom Crosshair", { it.customCrosshairShowInFirstPerson }, { config, value -> config.customCrosshairShowInFirstPerson = value })
@@ -341,5 +349,5 @@ internal object VisualsSettings {
 		}
 	}
 
-	val modules: List<ModuleSettings> = listOf(timeChanger, waypoints, customEsp, mobModel, crosshair, inventoryPreview, spotifyLyrics)
+	val modules: List<ModuleSettings> = listOf(timeChanger, waypoints, customEsp, mobModel, crosshair, inventoryPreview, spotifyLyrics, soundManager)
 }

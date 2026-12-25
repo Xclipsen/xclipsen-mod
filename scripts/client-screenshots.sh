@@ -65,6 +65,8 @@ export XCLIPSEN_WINDOW_SIZE="$window_size"
 # Software rendering: llvmpipe for OpenGL, lavapipe for Vulkan.
 export LIBGL_ALWAYS_SOFTWARE="${LIBGL_ALWAYS_SOFTWARE:-1}"
 export LP_NUM_THREADS="${LP_NUM_THREADS:-4}"
+# A silent audio device, so the sound engine starts (the Sound Manager target reads its gains).
+export ALSOFT_DRIVERS="${ALSOFT_DRIVERS:-null}"
 export VK_DRIVER_FILES="${VK_DRIVER_FILES:-/usr/share/vulkan/icd.d/lvp_icd.json}"
 
 gradle_args=(
