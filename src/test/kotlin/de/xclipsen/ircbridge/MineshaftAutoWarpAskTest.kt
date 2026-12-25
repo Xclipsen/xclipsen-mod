@@ -24,12 +24,15 @@ class MineshaftAutoWarpAskTest {
 		fun hear(now: Long, raw: String) {
 			val line = MineshaftChat.normalize(raw)
 			MineshaftChat.shaftReport(line, "Me", now)?.let { report ->
-				if (!flow.isWarpedIn(report.name)) party.onShaftReport(report)
+				if (flow.isOwnShaftReport(report.name, now)) party.onShaftReport(report)
 				return
 			}
 			party.onMessage(line)
 			MineshaftChat.warpFailure(line)?.let { flow.onWarpFailure(it, now, party) }
-			MineshaftChat.partyEvent(line, "Me")?.let { flow.onPartyEvent(it, now) }
+			MineshaftChat.partyEvent(line, "Me")?.let { event ->
+				if (event is MineshaftPartyEvent.InShaft) party.forgetShaftReport(event.name)
+				flow.onPartyEvent(event, now)
+			}
 		}
 
 		fun run(from: Long, to: Long): List<Command> = (from..to step 50L).mapNotNull { now ->
@@ -71,6 +74,7 @@ class MineshaftAutoWarpAskTest {
 		assertEquals(emptyList(), visit.run(start, t0 + 20_000))
 		assertEquals(listOf(listOf("__m9")), visit.asked, "asked once")
 		assertTrue(visit.flow.okay())
+		assertFalse(visit.flow.okay(), "a second click has nothing left to okay")
 		assertEquals(listOf(Command.REQUEST_LEAD), visit.run(t0 + 20_050, t0 + 21_000))
 		visit.hear(t0 + 21_000, "The party was transferred to [VIP] Me by [MVP+] Lead")
 		assertEquals(listOf(Command.PARTY_WARP), visit.run(t0 + 21_050, start + window))
@@ -135,5 +139,41 @@ class MineshaftAutoWarpAskTest {
 		visit.hear(t0 + 2_000, "[VIP] B joined the party.")
 		assertEquals(listOf(Command.PARTY_WARP), visit.run(t0 + 2_050, t0 + 10_000), "the joiner is still warped")
 		assertEquals(emptyList(), visit.asked)
+	}
+
+	@Test
+	fun `a member who left this shaft for their own holds the warp of a later joiner`() {
+		val visit = Visit(leader(), names = listOf("B"))
+		visit.run(start, t0 + 500)
+		visit.hear(t0 + 700, "⚔ [VIP] A warped to your instance")
+		visit.hear(t0 + 20_000, "Party > [VIP] A: Entered a Jade 1 mineshaft!")
+		assertEquals(emptyList(), visit.run(t0 + 20_050, t0 + 22_000))
+		assertEquals(emptyList(), visit.asked, "nothing to warp, nothing to ask")
+		visit.hear(t0 + 22_000, "[VIP] B joined the party.")
+		assertEquals(emptyList(), visit.run(t0 + 22_050, t0 + 30_000))
+		assertEquals(listOf(listOf("A")), visit.asked)
+	}
+
+	@Test
+	fun `a shaft reported between a warp and its refusal holds the retry`() {
+		val visit = Visit(leader())
+		assertEquals(listOf(Command.PARTY_WARP), visit.run(start, t0))
+		visit.hear(t0 + 100, "Party > [VIP] A: Entered a Jade 1 mineshaft!")
+		visit.hear(t0 + 200, "Please wait 3 seconds between SkyBlock warps!")
+		assertEquals(emptyList(), visit.run(t0 + 250, start + window))
+		assertEquals(listOf(listOf("A")), visit.asked)
+	}
+
+	@Test
+	fun `a member warped out of their shaft does not count as busy in the next one`() {
+		val visit = Visit(leader(onyx(secondsBefore = 5)))
+		visit.run(start, t0)
+		visit.flow.okay()
+		assertEquals(listOf(Command.PARTY_WARP), visit.run(t0 + 50, t0 + 100))
+		visit.hear(t0 + 300, "⚔ [MVP+] __m9 warped to your instance")
+		visit.hear(t0 + 800, "Party > [MVP+] __m9: Entered a Citrine 2 mineshaft!")
+		visit.flow.enter(start + 60_000, null)
+		assertEquals(listOf(Command.PARTY_WARP), visit.run(start + 60_000, start + 60_000 + window))
+		assertEquals(1, visit.asked.size)
 	}
 }

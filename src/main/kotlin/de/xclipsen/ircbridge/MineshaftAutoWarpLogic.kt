@@ -132,6 +132,11 @@ internal class MineshaftPartyTracker(private val localName: () -> String) {
 		shaftReports[report.name.lowercase(Locale.ROOT)] = report
 	}
 
+	/** The member is with the player now, so no longer in the shaft they reported. */
+	fun forgetShaftReport(name: String) {
+		shaftReports -= name.lowercase(Locale.ROOT)
+	}
+
 	/** The shafts current members reported at [since] or later. */
 	fun shaftReports(since: Long): List<MineshaftShaftReport> =
 		shaftReports.values.filter { it.at >= since && isMember(it.name) }
@@ -549,8 +554,8 @@ internal class MineshaftWarpFlow {
 	private var previousWarpAt = 0L
 	private var lastInviteAt = 0L
 
-	/** Other players in the shaft and members a sent warp is bringing in, lower case. */
-	private val inShaft = HashSet<String>()
+	/** Other players in the shaft with their arrival time and members a sent warp is bringing in, lower case. */
+	private val inShaft = HashMap<String, Long>()
 	private val covered = HashSet<String>()
 	private var lastWarpCovered: Set<String> = emptySet()
 
@@ -623,18 +628,23 @@ internal class MineshaftWarpFlow {
 	/** The shafts to ask the player about, each report once; null when there is nothing new to ask. */
 	fun takeQuestion(): List<MineshaftShaftReport>? = heldBy.takeIf { asked.addAll(it) }
 
-	/** The player okays the warp despite every shaft they were asked about; false when they were not asked. */
-	fun okay(): Boolean {
-		okayed += asked
-		return asked.isNotEmpty()
-	}
+	/** The player okays the warp despite every shaft they were asked about; false when no question was open. */
+	fun okay(): Boolean = okayed.addAll(asked)
 
-	/** In this shaft or on the way through a sent warp, so a shaft they report now is this one. */
-	fun isWarpedIn(name: String): Boolean = key(name).let { it in inShaft || it in covered }
+	/**
+	 * Whether a shaft [name] reports now is their own. A member who came into this one reports it within a second of
+	 * arriving; a later report means they left it for another.
+	 */
+	fun isOwnShaftReport(name: String, now: Long): Boolean {
+		val arrivedAt = inShaft[key(name)] ?: return true
+		if (now - arrivedAt <= ARRIVAL_REPORT_MS) return false
+		inShaft -= key(name)
+		return true
+	}
 
 	/** Reports count from [SHAFT_REPORT_MS] before entering and do not run out during the visit. */
 	private fun membersInOwnShaft(party: MineshaftPartyTracker): List<MineshaftShaftReport> =
-		party.shaftReports(enteredAt - SHAFT_REPORT_MS).filter { it !in okayed && !isWarpedIn(it.name) }
+		party.shaftReports(enteredAt - SHAFT_REPORT_MS).filter { it !in okayed }
 
 	private fun decide(now: Long, delayMs: Long, windowMs: Long, ruleMatched: Boolean, party: MineshaftPartyTracker): Command? {
 		if (caveIn || foreignOwner != null || !ruleMatched || (!stepMode && warpSent)) {
@@ -751,7 +761,7 @@ internal class MineshaftWarpFlow {
 					?.move(InviteState.LEFT, now)
 			}
 			is MineshaftPartyEvent.InShaft -> {
-				inShaft += key(event.name)
+				inShaft[key(event.name)] = now
 				invitee(event.name)?.move(InviteState.IN_SHAFT, now)
 			}
 			is MineshaftPartyEvent.Warped -> awaitingWarpResultUntil = 0L
@@ -812,5 +822,6 @@ internal class MineshaftWarpFlow {
 
 		/** How long a member counts as busy in the shaft they reported: nothing in chat tells when they leave it. */
 		const val SHAFT_REPORT_MS = 120_000L
+		const val ARRIVAL_REPORT_MS = 10_000L
 	}
 }

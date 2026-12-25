@@ -99,7 +99,7 @@ object MineshaftAutoWarpFeature {
 
 		val now = System.currentTimeMillis()
 		MineshaftChat.shaftReport(normalized, localPlayerName(), now)?.let { report ->
-			if (!mineshaftActive || !flow.isWarpedIn(report.name)) party.onShaftReport(report)
+			if (!mineshaftActive || flow.isOwnShaftReport(report.name, now)) party.onShaftReport(report)
 			return
 		}
 		// Only a handover from a known leader; a `/party list` answer naming the player changes nothing.
@@ -123,7 +123,10 @@ object MineshaftAutoWarpFeature {
 			return
 		}
 		MineshaftChat.warpFailure(normalized)?.let { failure -> flow.onWarpFailure(failure, now, party) }
-		MineshaftChat.partyEvent(normalized, localPlayerName())?.let { event -> flow.onPartyEvent(event, now)?.let(::chat) }
+		MineshaftChat.partyEvent(normalized, localPlayerName())?.let { event ->
+			if (event is MineshaftPartyEvent.InShaft) party.forgetShaftReport(event.name)
+			flow.onPartyEvent(event, now)?.let(::chat)
+		}
 	}
 
 	/** `/xclipsen mineshaftautowarp warp`, the click on [askToWarp]'s question; the next tick goes on with the warp. */
@@ -141,6 +144,7 @@ object MineshaftAutoWarpFeature {
 		val total = totalCounts()
 		val ruleText = config.mineshaftAutoWarpCorpseRule.replace('=', ':').ifBlank { "none" }
 		val now = System.currentTimeMillis()
+		val ownShafts = party.shaftReports((if (mineshaftActive) flow.enteredAt else now) - MineshaftWarpFlow.SHAFT_REPORT_MS)
 		return "enabled=${config.mineshaftAutoWarpModuleEnabled}, inMineshaft=${FrozenCorpseDetector.isInMineshaftArea()}, " +
 			"state=${stateText(config, total).replace('=', ':')}, rule=$ruleText, " +
 			"source=${if (tabCorpses != null) "tab" else "entities"}, " +
@@ -152,7 +156,7 @@ object MineshaftAutoWarpFeature {
 			"warps=${flow.warpAttempts}/${flow.warpCap}, " +
 			"inShaft=${flow.playersInShaft}/${MineshaftWarpFlow.MAX_SHAFT_PLAYERS}, " +
 			"invites=${flow.inviteStatus(now).replace('=', ':')}, " +
-			"ownShafts=${shaftText(party.shaftReports(now - MineshaftWarpFlow.SHAFT_REPORT_MS)).replace('=', ':').ifEmpty { "none" }}"
+			"ownShafts=${shaftText(ownShafts).replace('=', ':').ifEmpty { "none" }}"
 	}
 
 	/** `/xclipsen dev mineshaftautowarp tab`: the "Frozen Corpses:" widget as the tab list shows it now, and its counts. */
