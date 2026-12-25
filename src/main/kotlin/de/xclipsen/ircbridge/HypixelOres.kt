@@ -91,6 +91,16 @@ object HypixelOres {
 	/** Families Mining Spread applies to: every ore family except gemstones, which use Gemstone Spread. */
 	fun isSpreadFamily(family: String): Boolean = family in SPREAD_FAMILIES
 
+	/**
+	 * Whether a mined block of [family] vanishes: Glacite and gemstones do, and in the Crystal Hollows everything; the
+	 * other ores turn into bedrock until they grow back (recorded in the Dwarven Mines and Glacite Tunnels, December 2026).
+	 */
+	fun leavesAir(family: String): Boolean = leavesAir(family, contextIsland)
+
+	/** Pure, like the [family] overload. */
+	fun leavesAir(family: String, island: IslandType?): Boolean =
+		family == "glacite" || isGemstone(family) || island == IslandType.CRYSTAL_HOLLOWS
+
 	/** The ore family for Mining Spread predictions, or null for gemstones and non-ores. */
 	fun spreadFamily(state: BlockState): String? = family(state)?.takeIf(::isSpreadFamily)
 
