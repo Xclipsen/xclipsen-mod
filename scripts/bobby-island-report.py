@@ -297,27 +297,28 @@ FLOORS_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'bobby-is
 MARKS = ('bedrock', 'stone_bricks', 'nether_bricks', 'infested_stone')  # tell the lobby islands apart
 OVERWORLD, NETHER, END = 'overworld', 'the_nether', 'the_end'
 
-# key: (title, kind, dimensions, block boxes minX, maxX, minZ, maxZ); the first box that holds a chunk of a shared folder wins
+# key = folder name, also the name of the island's list in xclipsen_testmod_trips: (title, kind, dimensions, block boxes minX, maxX, minZ, maxZ).
+# The first box that holds a chunk of a shared folder wins.
 ISLANDS = {
-    'the-park': ('The Park', 'shared', (OVERWORLD,), ((-512, -257, -144, -1), (-512, -289, 0, 111))),
+    'the_park': ('The Park', 'shared', (OVERWORLD,), ((-512, -257, -144, -1), (-512, -289, 0, 111))),
     'galatea': ('Galatea', 'shared', (OVERWORLD,), ((-1040, -513, -128, 111),)),
-    'torrhus-canyon': ('Torrhus Canyon', 'shared', (OVERWORLD,), ((-1040, -480, 112, 335),)),
-    'the-end': ('The End', 'shared', (OVERWORLD,), ((-816, -433, -432, -129),)),
-    'spiders-den': ("Spider's Den", 'shared', (OVERWORLD, NETHER), ((-432, -129, -400, -209), (-432, -209, -208, -129))),
+    'torrhus_canyon': ('Torrhus Canyon', 'shared', (OVERWORLD,), ((-1040, -480, 112, 335),)),
+    'the_end': ('The End', 'shared', (OVERWORLD,), ((-816, -433, -432, -129),)),
+    'spiders_den': ("Spider's Den", 'shared', (OVERWORLD, NETHER), ((-432, -129, -400, -209), (-432, -209, -208, -129))),
     'golemforge': ('Golemforge (Gold Mine)', 'shared', (OVERWORLD,), ((-128, 79, -368, -225),)),
-    'deep-caverns': ('Deep Caverns', 'shared', (OVERWORLD,), ((-128, 79, -640, -369),)),
-    'farming-islands': ('The Farming Islands', 'shared', (OVERWORLD,), ((80, 431, -672, -193),)),
+    'deep_caverns': ('Deep Caverns', 'shared', (OVERWORLD,), ((-128, 79, -640, -369),)),
+    'farming_islands': ('The Farming Islands', 'shared', (OVERWORLD,), ((80, 431, -672, -193),)),
     'hub': ('Hub', 'shared', (OVERWORLD,), ((-288, 271, -208, 239),)),
-    'crimson-isle': ('Crimson Isle', 'shared', (NETHER, OVERWORLD), ((-784, 79, -1136, -401),)),
-    'dwarven-mines': ('Dwarven Mines + Glacite Tunnels', 'own', (OVERWORLD,), ((-272, 303, -256, 575),)),
-    'critter-safari': ('Critter Safari', 'own', (OVERWORLD,), ((-304, 175, -240, 223),)),
-    'jerrys-workshop': ("Jerry's Workshop", 'own', (OVERWORLD,), ((-240, 239, -224, 239),)),
+    'crimson': ('Crimson Isle', 'shared', (NETHER, OVERWORLD), ((-784, 79, -1136, -401),)),
+    'dwarven_mines': ('Dwarven Mines + Glacite Tunnels', 'own', (OVERWORLD,), ((-272, 303, -256, 575),)),
+    'critter_safari': ('Critter Safari', 'own', (OVERWORLD,), ((-304, 175, -240, 223),)),
+    'jerrys_workshop': ("Jerry's Workshop", 'own', (OVERWORLD,), ((-240, 239, -224, 239),)),
     'rift': ('The Rift', 'own', (END,), ((-400, 399, -400, 399),)),
-    'dungeon-hub': ('Dungeon Hub', 'own', (OVERWORLD,), ((-256, 143, -208, 239),)),
-    'lotus-atoll': ('Lotus Atoll', 'own', (OVERWORLD,), ((-240, 303, -272, 239),)),
-    'backwater-bayou': ('Backwater Bayou', 'own', (OVERWORLD,), ((-256, 303, -256, 255),)),
-    'main-lobby': ('Hypixel main lobby', 'own', (OVERWORLD,), ((-336, 335, -336, 335),)),
-    'crystal-hollows': ('Crystal Hollows', 'lobby', (OVERWORLD,), ((202, 823, 202, 823),)),
+    'dungeon_hub': ('Dungeon Hub', 'own', (OVERWORLD,), ((-256, 143, -208, 239),)),
+    'lotus_atoll': ('Lotus Atoll', 'own', (OVERWORLD,), ((-240, 303, -272, 239),)),
+    'backwater_bayou': ('Backwater Bayou', 'own', (OVERWORLD,), ((-256, 303, -256, 255),)),
+    'main_lobby': ('Hypixel main lobby', 'own', (OVERWORLD,), ((-336, 335, -336, 335),)),
+    'crystal_hollows': ('Crystal Hollows', 'lobby', (OVERWORLD,), ((202, 823, 202, 823),)),
     'garden': ('Garden', 'lobby', (OVERWORLD,), ((-240, 239, -240, 239),)),
     'catacombs': ('Catacombs', 'lobby', (OVERWORLD,), ((-208, 239, -208, 239),)),
     'kuudra': ('Kuudra', 'lobby', (OVERWORLD,), ((-208, 239, -208, 239),)),
@@ -505,7 +506,7 @@ def lobby_island(chunks):
         marks.update(facts[7])
     low = min(f[5] for f in solid.values())
     if min(x1, z1) >= HOLLOWS[0] - 15 and max(x2, z2) <= HOLLOWS[1] + 15 and len(solid) > 50:
-        return 'crystal-hollows'
+        return 'crystal_hollows'
     if low == 66 and marks['bedrock'] >= 256 * len(solid):
         return 'garden'
     if marks['infested_stone'] > 10000 and len(chunks) < 150:
