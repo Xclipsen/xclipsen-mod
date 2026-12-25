@@ -160,7 +160,12 @@ object TravelTrips {
 				trace(player, run)
 				if (stepTicks >= COAST_TICKS || still >= 2) conclude(client, player, run)
 			}
-			Step.RESULT -> if (result?.isDone != false) next()
+			Step.RESULT -> {
+				val open = result
+				if (open != null && !open.isDone) return
+				if (open?.isCompletedExceptionally == true) LOGGER.error("[Trips] trip {} has no result", run.id, runCatching { open.join() }.exceptionOrNull())
+				next()
+			}
 			Step.DONE -> Unit
 		}
 	}

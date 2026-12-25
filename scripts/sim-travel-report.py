@@ -223,6 +223,7 @@ def measure(run):
     result["turnback"] = turn_back(run, steps)
     result["stop"] = float(run.rest["off"]) if "off" in run.rest else None
     result["resume"] = resume(run, rows, speeds)
+    # Without a new plan the old one still held (a trip that did not arrive has failed already): 0 ticks.
     result["replan"] = max((min((tick - push for tick, kind, _ in run.events if kind == "REPLAN" and tick >= push), default=0) for push in pushes), default=0)
     result["autostep"] = float(run.ref.get("step", 0)) >= 1.0
     return result
@@ -311,8 +312,12 @@ def checks(run, m):
         return ["missing"]
     failed = []
     if ("outcome", "=", "stops") in rules:
-        if run.outcome in ("arrived", "timeout", "not started"):
+        if run.outcome not in ("gave up", "stuck"):
             failed.append(run.outcome + " instead of giving up")
+        if m["falls"] and "falls" not in named:
+            failed.append(f"{m['falls']} falls to {m['deepest']:.0f}")
+        if m["damage"] > 0:
+            failed.append(f"damage {m['damage']:.0f}")
     else:
         if not m["arrived"]:
             return [m["outcome"]] + ([f"{m['falls']} falls"] if m["falls"] else [])
