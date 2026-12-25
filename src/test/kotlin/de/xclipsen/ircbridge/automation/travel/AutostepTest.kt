@@ -1,6 +1,7 @@
 package de.xclipsen.ircbridge.automation.travel
 
 import kotlin.test.Test
+import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
@@ -41,6 +42,19 @@ class AutostepTest {
 		assertTrue(tracker.sample(1.0, shiftSent = false))
 		tracker.reset()
 		assertFalse(tracker.available)
+	}
+
+	@Test
+	fun `the step height to plan with stays the same through a sneak`() {
+		val tracker = Autostep.Tracker()
+		assertEquals(0.6, tracker.planned(0.6))
+		tracker.sample(1.2, shiftSent = false)
+		assertEquals(1.2, tracker.planned(1.2))
+		// Hypixel takes the talisman's step back while sneaking and a few ticks longer.
+		repeat(5) { tracker.sample(0.6, shiftSent = true) }
+		assertEquals(1.2, tracker.planned(0.6))
+		repeat(Autostep.SETTLE_TICKS) { tracker.sample(0.6, shiftSent = false) }
+		assertEquals(0.6, tracker.planned(0.6))
 	}
 
 	@Test
