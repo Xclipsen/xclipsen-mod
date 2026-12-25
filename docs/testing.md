@@ -288,7 +288,7 @@ WARPCHAT #1 after=3 refused=1 There are blocks in the way
 WARPNONE #1 after=31
 SERVERPOS d=29.50 from=0.000,64.000,1.000 to=0.500,64.050,30.500 click=5 warp=#1 off=0.00
 HURT hp=40.00>36.50 bar=2190/2400 drop=10.00 landed=3
-RECORD end why='by command' ticks=1660 walked=305.2 warped=107.0 warps=6 lagbacks=1 tps=19.9
+RECORD end why='by command' ticks=1660 walked=305.2 warped=107.0 teleported=0.0 warps=6 lagbacks=1 tps=19.9
 ```
 
 - `MOVE`: one per client tick. `p` feet at the end of the tick, `v` velocity after it, `g` on ground, `s` sneak key, `r` sprinting,
@@ -299,7 +299,8 @@ RECORD end why='by command' ticks=1660 walked=305.2 warped=107.0 warps=6 lagback
   chat is written). `WARPNONE`: no teleport within 30 ticks, or a later click was answered.
 - `SERVERPOS`: every server position packet that moves the player: `d` distance, `click` ticks from the click to the first tick at
   the new place, `warp` the click it answers and `off` the distance to its prediction. Under 2 blocks and `warp=-` is a lag back.
-- `HURT`: health lost, vanilla hearts and the action bar's health, with the fall that ended up to 15 ticks before.
+- `HURT`: health lost (absorption that only runs out does not count), vanilla hearts and the action bar's health, with the
+  fall that ended up to 15 ticks before.
 
 **Report.** `scripts/path-report.py` (standard library only) turns the recordings of a log into numbers, one column each: time,
 length, share on foot and by warp, speeds, stops, jumps, lag backs, warp delay and accuracy, camera rest and speed, degrees per

@@ -51,7 +51,7 @@ TURN_BEGUN = 0.15       # share of the corner the camera has turned when its tur
 NUMBER = r'(-?[\d.]+)'
 XYZ = rf'{NUMBER},{NUMBER},{NUMBER}'
 PTDBG = re.compile(r'\[PTDBG t=(\d+)\] (.*)')
-RECORD = re.compile(r"RECORD v(\d+) name=(\S+) mod=(\S+) island=(\S+)(?: area='(.*?)')?")
+RECORD = re.compile(r"RECORD v(\d+) name=(\S+) mod=(\S+) island=(\S+)(?: area='(.*)')?")
 RECORD_END = re.compile(r"RECORD end why='(.*?)' .*tps=(\S+)")
 MOVE = re.compile(rf'MOVE p={XYZ} v={XYZ} g=([01]) s=([01]) r=([01])( u=1)? k=(\S+) f=(\S*)')
 ATTR = re.compile(r'ATTR speed=(\d+) step=([\d.]+)')
@@ -131,15 +131,15 @@ def recordings(path):
             if match is None:
                 continue
             t, text = int(match[1]), match[2].rstrip()
-            # A retried upload repeats its lines.
+            # A retried upload repeats its lines, maybe across two recordings.
             if (t, text) in seen:
                 continue
+            seen.add((t, text))
             if m := RECORD.match(text):
                 walk = Walk(m[2], 'hand', f'{m[5] or m[4]}, mod {m[3]}')
                 walks.append(walk)
-                seen, moved_to, jump, speed, last = {(t, text)}, None, 0.0, None, None
+                moved_to, jump, speed, last = None, 0.0, None, None
                 continue
-            seen.add((t, text))
             if text.startswith(('STATUS ', 'SNEAK ')):
                 status.append((t, text))
                 continue
@@ -405,6 +405,27 @@ def share(part, whole):
     return 100 * part / whole if whole else None
 
 
+def frame_speeds(walk):
+    """Degrees per second between the camera samples of two frames. The tick's own sample, the last of each line, is left out:
+    the mouse turns the camera after the tick, so it still shows the frame before."""
+    speeds, clock, last = [], 0.0, None
+    for tick in walk.ticks:
+        if not tick.linked:
+            last = None
+        for at, yaw, pitch in tick.looks[:-1]:
+            # Hand lines count the milliseconds from the last line, bot lines from the start of the log.
+            at += clock
+            if last is not None:
+                if at - last[0] < MIN_FRAME_MS:
+                    continue  # Counts with the next sample.
+                if (yaw, pitch) != last[1:]:
+                    speeds.append(angle(*last[1:], yaw, pitch) * 1000 / (at - last[0]))
+            last = (at, yaw, pitch)
+        if walk.kind == 'hand' and tick.looks:
+            clock += tick.looks[-1][0]
+    return speeds
+
+
 def measure(walk):
     ticks = walk.ticks
     linked = [tick for tick in ticks if tick.linked]
@@ -414,18 +435,7 @@ def measure(walk):
     warped = sum(tick.jump for tick in linked)
     seconds = len(ticks) / TICKS_PER_SECOND
     turns = [tick.turn for tick in linked if tick.turn >= CAMERA_REST]
-    frames = []
-    for before, tick in zip(ticks, ticks[1:]):
-        if not tick.linked:
-            continue
-        # Hand lines count the milliseconds from the last line, bot lines from the start of the log.
-        ms, yaw, pitch = 0.0 if walk.kind == 'hand' else before.t * 1000 / TICKS_PER_SECOND, before.yaw, before.pitch
-        for at, next_yaw, next_pitch in tick.looks:
-            if at - ms < MIN_FRAME_MS:
-                continue  # Counts with the next sample.
-            if (yaw, pitch) != (next_yaw, next_pitch):
-                frames.append(angle(yaw, pitch, next_yaw, next_pitch) * 1000 / (at - ms))
-            ms, yaw, pitch = at, next_yaw, next_pitch
+    frames = frame_speeds(walk)
     changes = sum(1 for before, tick in zip(ticks, ticks[1:]) if tick.linked and (before.keys, before.sneak) != (tick.keys, tick.sneak))
     combos = Counter(('C' if tick.sneak else '') + tick.keys or 'none' for tick in linked)
     pitches = [tick.pitch for tick in moving if tick.ground]

@@ -24,6 +24,7 @@ import net.minecraft.core.registries.BuiltInRegistries
 import net.minecraft.network.chat.Component
 import net.minecraft.world.entity.ai.attributes.Attributes
 import net.minecraft.world.item.ItemStack
+import net.minecraft.world.level.Level
 import org.slf4j.LoggerFactory
 
 /**
@@ -46,6 +47,8 @@ internal object PathMeasure {
 	val isRecording: Boolean
 		get() = recording.active
 
+	/** The world the recording started in. */
+	private var level: Level? = null
 	private var startNanos = 0L
 	private var startServerTicks = 0L
 	private var lastUseTick = -1L
@@ -114,7 +117,7 @@ internal object PathMeasure {
 			recording.ground(BuiltInRegistries.BLOCK.getKey(block).path, block.friction)
 		}
 		val barFresh = HideonleafItems.healthFraction() >= 0.0
-		recording.health(now, player.health + player.absorptionAmount, if (barFresh) "${HideonleafItems.health}/${HideonleafItems.maxHealth}" else null)
+		recording.health(now, player.health, player.absorptionAmount, player.hurtTime > 0, if (barFresh) "${HideonleafItems.health}/${HideonleafItems.maxHealth}" else null)
 		val motion = player.deltaMovement
 		recording.tick(
 			now, System.nanoTime(), player.x, player.y, player.z, motion.x, motion.y, motion.z, player.onGround(), player.isShiftKeyDown,
@@ -160,9 +163,11 @@ internal object PathMeasure {
 	private var fromZ = 0.0
 	private var positionPending = false
 
-	/** A server position packet on the client thread, before it moves the player. */
+	/** A server position packet on the client thread, before it moves the player. The first one of a new world is no move. */
 	fun beforeServerPosition() {
-		val player = Minecraft.getInstance().player ?: return
+		val client = Minecraft.getInstance()
+		if (client.level !== level) return stop("world change")
+		val player = client.player ?: return
 		fromX = player.x
 		fromY = player.y
 		fromZ = player.z
@@ -189,6 +194,7 @@ internal object PathMeasure {
 	/** Level change, disconnect, developer mode off or client stop. */
 	fun stop(why: String) {
 		positionPending = false
+		level = null
 		heldStack = null
 		sneakLook.cancel()
 		if (!recording.active) return
@@ -230,6 +236,7 @@ internal object PathMeasure {
 		startServerTicks = ServerTickTracker.currentTickCount()
 		lastUseTick = -1L
 		heldStack = null
+		level = player.level()
 		recording.start(
 			name, "mod=${DebugUploadChannel.modVersion} island=${LocationTracker.currentIsland} area='${LocationTracker.currentArea}'",
 			startNanos, player.x, player.y, player.z,

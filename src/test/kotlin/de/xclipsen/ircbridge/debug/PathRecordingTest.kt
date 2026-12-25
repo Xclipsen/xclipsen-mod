@@ -60,14 +60,14 @@ class PathRecordingTest {
 	fun `nothing is written before the start and after the stop`() {
 		tick(1L)
 		recording.frame(0L, 0.0f, 0.0f)
-		recording.health(1L, 20.0f, null)
+		recording.health(1L, 20.0f, 0.0f, true, null)
 		recording.warpClick(1L, true, 0.0f, 0.0f, null, -1)
 		recording.serverPosition(1L, 0.0, 64.0, 0.0, 9.0, 64.0, 0.0)
 		assertNull(recording.stop("by command", null))
 		start()
 		tick(2L)
 		assertNotNull(recording.stop("by command", 19.96))
-		assertEquals("RECORD end why='by command' ticks=1 walked=0.0 warped=0.0 warps=0 lagbacks=0 tps=20.0", lines.last())
+		assertEquals("RECORD end why='by command' ticks=1 walked=0.0 warped=0.0 teleported=0.0 warps=0 lagbacks=0 tps=20.0", lines.last())
 		val size = lines.size
 		tick(3L)
 		recording.warpChat(3L, "No valid etherwarp target", true)
@@ -181,6 +181,39 @@ class PathRecordingTest {
 	}
 
 	@Test
+	fun `a refusal closes the click it answers, not a newer one`() {
+		start()
+		recording.warpClick(1L, true, 0.0f, 0.0f, null, -1)
+		recording.warpClick(4L, true, 0.0f, 0.0f, doubleArrayOf(0.5, 64.05, 30.5), -1)
+		recording.warpChat(5L, "There are blocks in the way", noMana = false)
+		assertTrue(lines.last().startsWith("WARPCHAT #1 after=4 "))
+		recording.serverPosition(8L, 0.0, 64.0, 0.0, 0.5, 64.05, 30.5)
+		assertTrue(last("SERVERPOS").contains("click=4 warp=#2 "))
+	}
+
+	@Test
+	fun `a teleport without a click is not credited to the warps`() {
+		start()
+		recording.warpClick(1L, false, 0.0f, 0.0f, doubleArrayOf(0.5, 64.0, 12.5), -1)
+		recording.serverPosition(5L, 0.0, 64.0, 0.0, 0.0, 64.0, 12.0)
+		recording.serverPosition(50L, 0.0, 64.0, 12.0, 0.0, 64.0, 72.0)
+		val summary = recording.stop("by command", null)!!
+		assertEquals(12.0, summary.warped, 1.0E-6)
+		assertEquals("0:00 min, 12 blocks (0 on foot, 12 by 1 warp), 60 more by other teleports", summary.text())
+	}
+
+	@Test
+	fun `absorption that runs out is no damage`() {
+		start()
+		recording.health(1L, 40.0f, 4.0f, false, null)
+		recording.health(2L, 40.0f, 0.0f, false, null)
+		assertTrue(lines.isEmpty())
+		recording.health(3L, 40.0f, 4.0f, false, null)
+		recording.health(4L, 40.0f, 1.0f, true, null)
+		assertEquals("HURT hp=44.00>41.00 bar=- drop=- landed=-", lines.last())
+	}
+
+	@Test
 	fun `a click without an answer is closed after 30 ticks`() {
 		start()
 		recording.warpClick(1L, true, 0.0f, 0.0f, null, -1)
@@ -193,14 +226,14 @@ class PathRecordingTest {
 	@Test
 	fun `a health loss names the fall right before it`() {
 		start()
-		recording.health(1L, 40.0f, "2400/2400")
+		recording.health(1L, 40.0f, 0.0f, true, "2400/2400")
 		tick(1L)
 		for (tick in 2L..10L) tick(tick, y = 64.0 - (tick - 1), ground = false)
 		tick(11L, y = 54.0)
-		recording.health(14L, 36.5f, "2190/2400")
+		recording.health(14L, 36.5f, 0.0f, true, "2190/2400")
 		assertEquals("HURT hp=40.00>36.50 bar=2190/2400 drop=10.00 landed=3", lines.last())
-		recording.health(15L, 38.0f, null)
-		recording.health(60L, 37.0f, null)
+		recording.health(15L, 38.0f, 0.0f, true, null)
+		recording.health(60L, 37.0f, 0.0f, true, null)
 		assertEquals("HURT hp=38.00>37.00 bar=- drop=- landed=-", lines.last())
 	}
 
@@ -210,8 +243,8 @@ class PathRecordingTest {
 		tick(1L, y = 80.0, ground = false)
 		recording.serverPosition(2L, 0.0, 78.0, 0.0, 0.0, 64.0, 0.0)
 		tick(2L, y = 64.0)
-		recording.health(3L, 40.0f, null)
-		recording.health(4L, 30.0f, null)
+		recording.health(3L, 40.0f, 0.0f, true, null)
+		recording.health(4L, 30.0f, 0.0f, true, null)
 		assertTrue(lines.last().endsWith("drop=- landed=-"))
 	}
 

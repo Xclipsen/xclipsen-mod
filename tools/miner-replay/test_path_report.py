@@ -46,7 +46,7 @@ class Hand:
         self.x, self.y, self.z = x, y, z
 
     def end(self):
-        self.event("RECORD end why='by command' ticks=1 walked=1.0 warped=0.0 warps=0 lagbacks=0 tps=19.9")
+        self.event("RECORD end why='by command' ticks=1 walked=1.0 warped=0.0 teleported=0.0 warps=0 lagbacks=0 tps=19.9")
         return self.lines
 
 
@@ -203,6 +203,41 @@ class PathReportTest(unittest.TestCase):
         self.assertEqual([walk.name for walk in picked], ['second'])
         with self.assertRaises(SystemExit):
             report.load(self.path(lines), 'nope')
+
+    def test_retried_upload_across_two_recordings(self):
+        first, second = Hand('first'), Hand('second', tick=130)
+        for _ in range(20):
+            first.move(dz=0.9)
+        for _ in range(10):
+            second.move(dz=0.9)
+        chunk = first.end()[-3:] + second.lines[:6]
+        walks, _ = report.load(self.path(first.lines[:-3] + chunk + chunk + second.end()[6:]), None)
+        self.assertEqual([(walk.name, len(walk.ticks), walk.end) for walk in walks], [('first', 20, 'by command'), ('second', 10, 'by command')])
+
+    def test_camera_speed_between_frames(self):
+        """60 fps at a steady 60 degrees/s: each tick's own sample is one frame old."""
+        hand = Hand()
+        lines, frame, written = hand.lines, 0, 0
+        for tick in range(1, 41):
+            looks = []
+            while frame / 60 * 1000 + 0.7 < tick * 50:
+                looks.append((round(frame / 60 * 1000 + 0.7) - written, frame))
+                frame += 1
+            looks.append((tick * 50 - written, frame - 1))
+            written = tick * 50
+            lines.append(f'[PTDBG t={100 + tick}] MOVE p=0.500,64.000,{0.5 + tick * 0.9:.3f} v=0.000,0.000,0.900 g=1 s=0 r=1 k=FS f='
+                         + ','.join(f'{ms}:{yaw:.2f}/0.00' for ms, yaw in looks))
+        numbers = self.numbers(hand.end())
+        self.assertAlmostEqual(numbers['frame_p50'], 60.0, delta=4.0)
+        self.assertLess(numbers['frame_p99'], 66.0)
+
+    def test_area_with_an_apostrophe(self):
+        hand = Hand()
+        hand.lines[0] = hand.lines[0].replace("area='Hub'", "area='Jerry's Workshop'")
+        for _ in range(5):
+            hand.move(dz=0.9)
+        walks, _ = report.load(self.path(hand.end()), None)
+        self.assertEqual(walks[0].about, "Jerry's Workshop, mod 1.6.0-dev.1")
 
     def bot_log(self):
         lines = ['[AMDBG t=100] REPLAY v1 module=Auto Miner mod=1.6.0 speed=3000', '[AMDBG t=100] START Auto Miner at (0.50,64.00,0.50) island=X']

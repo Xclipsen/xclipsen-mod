@@ -24,6 +24,7 @@ internal class PathRecording(private val write: (String) -> Unit) {
 	private var ticks = 0
 	private var walked = 0.0
 	private var warped = 0.0
+	private var teleported = 0.0
 	private var warpCount = 0
 	private var lagBacks = 0
 
@@ -31,6 +32,7 @@ internal class PathRecording(private val write: (String) -> Unit) {
 	private var lastY = 0.0
 	private var lastZ = 0.0
 	private var lastHealth = Float.NaN
+	private var lastAbsorption = 0.0f
 	private var sneakTicks = 0
 
 	/** Highest feet since the ground was left, and the last landing: how far a health loss follows on a fall. */
@@ -61,6 +63,7 @@ internal class PathRecording(private val write: (String) -> Unit) {
 		ticks = 0
 		walked = 0.0
 		warped = 0.0
+		teleported = 0.0
 		warpCount = 0
 		lagBacks = 0
 		moveTo(x, y, z)
@@ -82,11 +85,11 @@ internal class PathRecording(private val write: (String) -> Unit) {
 		if (!active) return null
 		active = false
 		pending.clear()
-		val summary = Summary(name, ticks, walked, warped, warpCount, lagBacks)
+		val summary = Summary(name, ticks, walked, warped, teleported, warpCount, lagBacks)
 		write(
 			String.format(
-				Locale.ROOT, "RECORD end why='%s' ticks=%d walked=%.1f warped=%.1f warps=%d lagbacks=%d tps=%s",
-				why, ticks, walked, warped, warpCount, lagBacks, tps?.let { String.format(Locale.ROOT, "%.1f", it) } ?: "?",
+				Locale.ROOT, "RECORD end why='%s' ticks=%d walked=%.1f warped=%.1f teleported=%.1f warps=%d lagbacks=%d tps=%s",
+				why, ticks, walked, warped, teleported, warpCount, lagBacks, tps?.let { String.format(Locale.ROOT, "%.1f", it) } ?: "?",
 			),
 		)
 		return summary
@@ -127,11 +130,14 @@ internal class PathRecording(private val write: (String) -> Unit) {
 
 	/**
 	 * [health] is vanilla's (Hypixel scales it to the hearts shown), [bar] the action bar's `health/maximum` or null. Only
-	 * a loss is written, with the fall that ended within [FALL_DAMAGE_TICKS] before it. Call before [tick].
+	 * a loss is written, with the fall that ended within [FALL_DAMAGE_TICKS] before it. [absorption] hearts count while the
+	 * player was [hurt]: otherwise they ran out by themselves. Call before [tick].
 	 */
-	fun health(tick: Long, health: Float, bar: String?) {
-		val before = lastHealth
+	fun health(tick: Long, vanilla: Float, absorption: Float, hurt: Boolean, bar: String?) {
+		val health = vanilla + absorption
+		val before = if (hurt) lastHealth else lastHealth - (lastAbsorption - absorption).coerceAtLeast(0.0f)
 		lastHealth = health
+		lastAbsorption = absorption
 		if (!active || before.isNaN() || health >= before - HEALTH_EPSILON) return
 		val fell = landedTick != NEVER && tick - landedTick <= FALL_DAMAGE_TICKS
 		write(
@@ -214,12 +220,12 @@ internal class PathRecording(private val write: (String) -> Unit) {
 	}
 
 	/**
-	 * Hypixel's word on the newest open click. No teleport follows for want of mana and on an etherwarp; blocks in the way
+	 * Hypixel's word on the open click with the usual delay (as [warpOf]: chained clicks go out before the first answer). No teleport follows for want of mana and on an etherwarp; blocks in the way
 	 * of an instant transmission only make it shorter.
 	 */
 	fun warpChat(tick: Long, text: String, noMana: Boolean) {
 		if (!active) return
-		val warp = pending.lastOrNull() ?: return
+		val warp = answered(pending, tick) ?: return
 		val refused = noMana || warp.ether
 		write("WARPCHAT #${warp.number} after=${tick - warp.tick} refused=${if (refused) 1 else 0} $text")
 		if (refused) pending -= warp
@@ -253,7 +259,7 @@ internal class PathRecording(private val write: (String) -> Unit) {
 				writeNoWarp(first, tick)
 			}
 		}
-		if (warp == null && moved < LAG_BACK_BLOCKS) lagBacks++ else warped += moved
+		if (warp != null) warped += moved else if (moved < LAG_BACK_BLOCKS) lagBacks++ else teleported += moved
 		moveTo(toX, toY, toZ)
 		// The fall ends here: what follows is measured from the new place.
 		airborne = false
@@ -267,8 +273,10 @@ internal class PathRecording(private val write: (String) -> Unit) {
 	private fun warpOf(tick: Long, moved: Double, x: Double, y: Double, z: Double): PendingWarp? {
 		fun near(warp: PendingWarp): Boolean = warp.landing?.let { distance(x, y, z, it[0], it[1], it[2]) <= LANDING_BLOCKS } == true
 		val candidates = pending.filter(::near).ifEmpty { if (moved >= LAG_BACK_BLOCKS) pending else emptyList() }
-		return candidates.minByOrNull { abs(tick - it.tick - USUAL_WARP_TICKS) }
+		return answered(candidates, tick)
 	}
+
+	private fun answered(warps: List<PendingWarp>, tick: Long): PendingWarp? = warps.minByOrNull { abs(tick - it.tick - USUAL_WARP_TICKS) }
 
 	private fun expireWarps(tick: Long) {
 		while (pending.isNotEmpty() && tick - pending[0].tick > NO_WARP_TICKS) writeNoWarp(pending.removeFirst(), tick)
@@ -283,14 +291,17 @@ internal class PathRecording(private val write: (String) -> Unit) {
 	}
 
 	/** What the note in chat says about a finished recording. */
-	class Summary(val name: String, val ticks: Int, val walked: Double, val warped: Double, val warps: Int, val lagBacks: Int) {
+	class Summary(
+		val name: String, val ticks: Int, val walked: Double, val warped: Double, val teleported: Double, val warps: Int, val lagBacks: Int,
+	) {
 		/** `1:23 min, 412 blocks (305 on foot, 107 by 6 warps), 1 lag back`. */
 		fun text(): String {
 			val seconds = ticks / 20
 			val length = String.format(Locale.ROOT, "%d:%02d min, %.0f blocks", seconds / 60, seconds % 60, walked + warped)
 			val ways = if (warps == 0) "" else String.format(Locale.ROOT, " (%.0f on foot, %.0f by %d %s)", walked, warped, warps, if (warps == 1) "warp" else "warps")
+			val other = if (teleported == 0.0) "" else String.format(Locale.ROOT, ", %.0f more by other teleports", teleported)
 			val back = if (lagBacks == 0) "" else ", $lagBacks ${if (lagBacks == 1) "lag back" else "lag backs"}"
-			return length + ways + back
+			return length + ways + other + back
 		}
 	}
 
