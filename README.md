@@ -42,7 +42,7 @@ Aktuelle Version: `1.4.5`
 - `/xclipsen dev macros status` - Zustand des Macro Launchers und aller Makros anzeigen (Dev-Modus erforderlich).
 - `/xclipsen experiments start|stop|toggle` - Auto-Experiments-Macro am Experimentation Table starten oder stoppen (Escape stoppt ebenfalls).
 - `/xclipsen miner start|stop` - Auto Miner starten oder stoppen (wie der Macro Launcher).
-- `/xclipsen dev miner status` - Zustand des Auto Miners anzeigen; `/xclipsen dev miner failsafe status` die Failsafes, `/xclipsen dev miner debug on|off` das Dig-Log (Dev-Modus erforderlich).
+- `/xclipsen dev miner status` - Zustand des Auto Miners anzeigen; `/xclipsen dev miner failsafe status` die Failsafes, `/xclipsen dev miner line show|off|status` die geplante Standlinie der Mithril-Ader im Fadenkreuz, `/xclipsen dev miner debug on|off` das Dig-Log (Dev-Modus erforderlich).
 - `/xclipsen miningspread stats` - Auswertung der aufgezeichneten Mining-Spread-Breaks anzeigen (Anzahl, Durchschnitt, Lage der Treffer, haeufigste Offsets).
 - `/xclipsen miningspread reset confirm` - Gelerntes Mining-Spread-Modell loeschen; die Log-Dateien bleiben.
 - `/xclipsen visitors` - Visitor-Fortschritt und Hinweise zum Logbuch-Abgleich anzeigen.

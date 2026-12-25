@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Developer mode: `/xclipsen dev miner line show` plans the line a player would sneak along the Mithril vein under the crosshair and draws it in the world, with its one-block steps and the ore it reaches and misses (`show level` without steps, `off` hides it, `status` shows the numbers). The miners do not use it yet.
 - Auto Miner and Commission Macro: builds from the Privat channel (allowlisted accounts only) upload the trace of every run to the mod backend by themselves, from start to stop, so a run that went wrong can be watched as a replay afterwards. Builds from Dev and Stable upload nothing on their own. `/xclipsen dev miner diag status` shows it ("records every run"), `/xclipsen dev miner debug off` turns it off until the next start.
 - Commission Macro: the fastest commission is chosen by how long the commissions really take (learned from the run's own progress, about 20 to 40 s each) plus the way there. It counted every missing item as a block of its own, so the way never mattered and slow gemstone commissions won over Umber and Tungsten.
 - Next Block Advisor and miners: the gemstone strengths of SkyBlock's November update (Onyx, Aquamarine, Citrine, Peridot and Jasper 4,000, Topaz 3,500, Ruby 2,500), and Umber and Tungsten blocks count with their drops (brown terracotta 2, red sandstone and clay 3).
