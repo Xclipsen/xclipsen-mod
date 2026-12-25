@@ -16,6 +16,7 @@ import org.slf4j.LoggerFactory
 import java.nio.file.Files
 import java.nio.file.Path
 import java.util.concurrent.Executors
+import java.util.concurrent.Semaphore
 import java.util.concurrent.TimeUnit
 
 /**
@@ -25,7 +26,7 @@ import java.util.concurrent.TimeUnit
  * video still runs smoothly. A picture is either what the player saw or the player from behind and above, with the way he
  * walked and will walk as lines in the world. Client thread only.
  *
- * Lines of the list: `F|B <group> <x> <y> <z> <yaw> <pitch> <slot> <sneak> <eye> <body yaw> <leg phase> <leg swing> <heading> <way> <tick>`
+ * Lines of the list: `F|B <group> <x> <y> <z> <yaw> <pitch> <slot> <sneak> <eye> <body yaw> <leg phase> <leg swing> <camera yaw> <camera pitch> <way> <tick>`
  * (from the eyes or from behind; the ways of the lines are in `<file>.ways`: `<way> <x> <y> <z>`, one line per tick).
  */
 object SimVideo {
@@ -43,8 +44,10 @@ object SimVideo {
 	private const val PARKED_Y = 230.0
 	private const val PARKED_STEP = 16.0
 
+	private const val WRITERS = 4
+	private const val MAX_IN_MEMORY = 60
+
 	private const val BEHIND_BLOCKS = 7.5
-	private const val BEHIND_PITCH = 27f
 	private const val BEHIND_PIVOT = 2.1
 	private const val BEHIND_MARGIN = 0.25
 	private const val BEHIND_GROWTH = 0.12
@@ -59,7 +62,7 @@ object SimVideo {
 
 	private class Shot(
 		val behind: Boolean, val group: Int, val at: Vec3, val yaw: Float, val pitch: Float, val slot: Int, val sneak: Boolean, val eye: Double,
-		val body: Float, val legPhase: Float, val legSwing: Float, val heading: Float, val way: Int, val tick: Double,
+		val body: Float, val legPhase: Float, val legSwing: Float, val cameraYaw: Float, val cameraPitch: Float, val way: Int, val tick: Double,
 	)
 
 	/** Where the camera is instead of in the player's head. */
@@ -76,7 +79,9 @@ object SimVideo {
 	private var parkedAt: Vec3? = null
 	/** How far behind the player the camera may be: shortened at once by a wall, given back slowly. */
 	private var distance = BEHIND_BLOCKS
-	private val writer = Executors.newSingleThreadExecutor { Thread(it, "sim-video").apply { isDaemon = true } }
+	/** Writing a PNG takes longer than drawing it; the game waits when too many are in memory. */
+	private val writer = Executors.newFixedThreadPool(WRITERS) { Thread(it, "sim-video").apply { isDaemon = true } }
+	private val inMemory = Semaphore(MAX_IN_MEMORY)
 
 	var view: View? = null
 		private set
@@ -113,7 +118,7 @@ object SimVideo {
 		fun number(index: Int) = part[index].toDouble()
 		return Shot(
 			part[0] == "B", part[1].toInt(), Vec3(number(2), number(3), number(4)), part[5].toFloat(), part[6].toFloat(), part[7].toInt(), part[8] == "1", number(9),
-			part[10].toFloat(), part[11].toFloat(), part[12].toFloat(), part[13].toFloat(), part[14].toInt(), number(15),
+			part[10].toFloat(), part[11].toFloat(), part[12].toFloat(), part[13].toFloat(), part[14].toFloat(), part[15].toInt(), number(16),
 		)
 	}
 
@@ -157,6 +162,7 @@ object SimVideo {
 		pose(player, shot)
 		client.options.cameraType = if (shot.behind) CameraType.THIRD_PERSON_BACK else CameraType.FIRST_PERSON
 		if (client.gui.hud.isHidden != shot.behind) client.gui.hud.toggle()
+		client.gui.toastManager().clear()
 		view = if (shot.behind) behind(client, player, shot) else View(shot.at.add(0.0, shot.eye, 0.0), shot.yaw, shot.pitch)
 	}
 
@@ -176,7 +182,7 @@ object SimVideo {
 
 	private fun behind(client: Minecraft, player: LocalPlayer, shot: Shot): View {
 		val pivot = shot.at.add(0.0, BEHIND_PIVOT, 0.0)
-		val back = Vec3.directionFromRotation(BEHIND_PITCH, shot.heading).scale(-1.0)
+		val back = Vec3.directionFromRotation(shot.cameraPitch, shot.cameraYaw).scale(-1.0)
 		// From the head: a low ceiling above it must not hide the player.
 		val head = shot.at.add(0.0, shot.eye, 0.0)
 		var free = BEHIND_BLOCKS
@@ -189,7 +195,7 @@ object SimVideo {
 		// Several pictures are drawn of one shot while chunks load: only the saved one lets the camera back.
 		distance = minOf(free.coerceAtLeast(0.6), distance)
 		val share = distance / BEHIND_BLOCKS
-		return View(head.lerp(pivot.add(back.scale(BEHIND_BLOCKS)), share), shot.heading, BEHIND_PITCH)
+		return View(head.lerp(pivot.add(back.scale(BEHIND_BLOCKS)), share), shot.cameraYaw, shot.cameraPitch)
 	}
 
 	/** While the camera is set, the frame collects lines: the way walked so far, its warps, and what lies ahead. */
@@ -224,7 +230,10 @@ object SimVideo {
 		if (ready < needed && ++waited < MAX_WAIT_FRAMES) return
 		if (waited >= MAX_WAIT_FRAMES) LOGGER.warn("[Video] shot {} drawn with chunks missing", index)
 		val path = checkNotNull(out).resolve("%05d.png".format(index))
-		Screenshot.takeScreenshot(client.gameRenderer.mainRenderTarget()) { image -> writer.execute { image.use { it.writeToFile(path) } } }
+		Screenshot.takeScreenshot(client.gameRenderer.mainRenderTarget()) { image ->
+			inMemory.acquireUninterruptibly()
+			writer.execute { try { image.use { it.writeToFile(path) } } finally { inMemory.release() } }
+		}
 		waited = 0
 		ready = 0
 		needed = 1
@@ -252,6 +261,6 @@ object SimVideo {
 
 	fun close() {
 		writer.shutdown()
-		if (!writer.awaitTermination(20, TimeUnit.SECONDS)) LOGGER.warn("[Video] pictures left unsaved")
+		if (!writer.awaitTermination(60, TimeUnit.SECONDS)) LOGGER.warn("[Video] pictures left unsaved")
 	}
 }

@@ -3,7 +3,7 @@
 # Usage: tools/sim-video/run.sh <video.json> <out.mp4> [every n-th picture]
 #   video.json   which trips, see tools/sim-video/shots.py; its "island" is the trip list the world is made of
 #   every        draws only every n-th picture and makes no video: a quick look at build/video/<name>-test.txt.frames
-# Software rendering takes about 4 to 6 pictures a second. Needs ffmpeg and uv.
+# Software rendering takes about 6 to 15 pictures a second. Needs ffmpeg and uv.
 set -euo pipefail
 
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
@@ -15,7 +15,7 @@ name="$(basename "$video" .json)"
 shots="$root/build/video/$name.txt"
 mkdir -p "$root/build/video"
 rm -rf -- "$root/build/video/$name.txt.frames"
-python3 "$root/tools/sim-video/shots.py" "$video" "$shots" "$every"
+uv run --no-project --with pillow --with numpy python "$root/tools/sim-video/shots.py" "$video" "$shots" "$every"
 read -r island terrain < <(python3 -c 'import json, sys; v = json.load(open(sys.argv[1])); print(v["island"], v["terrain"])' "$video")
 
 XCLIPSEN_SIM_VIDEO="$shots" XCLIPSEN_SIM_SCENARIO=travel XCLIPSEN_SIM_ISLAND="$island" XCLIPSEN_SIM_TERRAIN="$terrain" XCLIPSEN_SIM_RENDER=1 \

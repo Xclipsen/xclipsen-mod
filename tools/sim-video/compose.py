@@ -41,7 +41,13 @@ def number(value, digits=1):
     return f"{value:.{digits}f}".replace(".", ",")
 
 
-def marks(trip):
+def burning(terrain, at):
+    """Fire or lava where the player stands."""
+    names = {terrain.at(at[0] + dx, at[1] + dy, at[2] + dz) for dx in (-0.3, 0.3) for dz in (-0.3, 0.3) for dy in (0.01, 0.6)}
+    return "Lava" if any("lava" in name for name in names) else "Feuer" if any("fire" in name for name in names) else None
+
+
+def marks(trip, terrain):
     """What happened when, in a few words: (tick, text, color, ticks it stays in the picture)."""
     found, rows = [], trip.rows
     for tick, kind, text in trip.events:
@@ -75,7 +81,8 @@ def marks(trip):
         still = 0
     for i, (a, b) in enumerate(zip(rows, rows[1:])):
         if b["hp"] < a["hp"]:
-            found.append((i + 1, "Schaden", RED))
+            place = burning(terrain, b["at"])
+            found.append((i + 1, "Schaden, steht im Feuer" if place == "Feuer" else "Schaden, steht in Lava" if place else "Schaden", RED))
         if "J" in b["keys"] and "J" not in a["keys"]:
             found.append((i + 1, "Sprung", BLUE))
     if trip.outcome == "arrived":
@@ -84,7 +91,7 @@ def marks(trip):
     found.sort(key=lambda mark: mark[0])
     kept = []
     for mark in found:
-        if any(mark[1] == old[1] == "Schaden" and mark[0] - old[0] < 12 for old in kept):
+        if any(mark[1] == old[1] and mark[1].startswith("Schaden") and mark[0] - old[0] < 12 for old in kept):
             continue
         lasts = max(MARK_TICKS, int(re.sub(r"\D", "", mark[1]) or 0) * TICKS // 10) if mark[1].startswith("steht still") else MARK_TICKS
         kept.append((*mark, lasts))
@@ -268,8 +275,9 @@ def main():
     frame, first, index = 0, 0, []
     for number_, (clip, trip) in enumerate(zip(clips, trips)):
         ticks = pictures(trip, fps)
-        way = WayMap(Terrain(video["terrain"], [row["at"] for row in trip.rows]), trip)
-        found = marks(trip)
+        terrain = Terrain(video["terrain"], [row["at"] for row in trip.rows])
+        way = WayMap(terrain, trip)
+        found = marks(trip, terrain)
         index.append((frame / fps, clip, trip, found))
         order = [0] * int(BEFORE * fps) + list(range(len(ticks))) + [len(ticks) - 1] * int(AFTER * fps)
         for place, n in enumerate(order):

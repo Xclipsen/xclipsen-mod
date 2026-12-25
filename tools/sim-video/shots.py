@@ -9,6 +9,8 @@ import os
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from camera import plan
+from terrain import Terrain
 from trips import TICKS, Trip
 
 
@@ -24,11 +26,14 @@ def main():
     for number, clip in enumerate(video["clips"]):
         trip = Trip(clip["log"], clip["trip"], clip.get("profile", "p1"))
         ways += [f"{number} {x:.3f} {y:.3f} {z:.3f}" for x, y, z in (row["at"] for row in trip.rows)]
+        yaws, pitches = plan(Terrain(video["terrain"], [row["at"] for row in trip.rows]), trip)
         for view in "FB":
             for tick in pictures(trip, video["fps"])[::every]:
                 m = trip.moment(tick)
+                a, b, share = m["i"], min(m["i"] + 1, len(yaws) - 1), tick - m["i"]
+                yaw, pitch = (values[a] + (values[b] - values[a]) * share for values in (yaws, pitches))
                 shots.append(f"{view} {number * 2 + 'FB'.index(view)} {m['at'][0]:.4f} {m['at'][1]:.4f} {m['at'][2]:.4f} {m['yaw']:.3f} {m['pitch']:.3f} "
-                             f"{m['slot']} {int(m['sneak'])} {m['eye']:.3f} {m['body']:.2f} {m['legs']:.4f} {m['swing']:.3f} {m['heading']:.3f} {number} {tick:.3f}")
+                             f"{m['slot']} {int(m['sneak'])} {m['eye']:.3f} {m['body']:.2f} {m['legs']:.4f} {m['swing']:.3f} {yaw:.3f} {pitch:.3f} {number} {tick:.3f}")
         print(f"{clip['trip']:10} {len(trip.rows)} ticks, {trip.length} until {trip.outcome}, best {trip.best}")
     open(sys.argv[2], "w").write("\n".join(shots) + "\n")
     open(sys.argv[2] + ".ways", "w").write("\n".join(ways) + "\n")
