@@ -49,6 +49,7 @@ object SimSettings {
 		LAG("Lag"),
 		DEBUG("Debug"),
 		WORLD("World"),
+		MINING("Mining"),
 	}
 
 	/** One typed setting; [value] only changes through [set], which rejects values outside the bounds. */
@@ -353,6 +354,18 @@ object SimSettings {
 	/** The user's Hypixel Speed stat: 400 = attribute 0.4, four times vanilla walking speed. */
 	val SPEED = int("speed", Category.PLAYER, 400, 100, 500, "", "Hypixel Speed stat given with the kit (100 = vanilla).")
 
+	/** Hypixel's Autostep talisman sets the step height attribute to a full block (1.0); vanilla 0.6. */
+	val STEP_HEIGHT = double("stepHeight", Category.PLAYER, 0.6, 0.0, 3.0, "blocks", "Step height attribute (minecraft:step_height): 1.0 = the Autostep talisman.")
+
+	/** Hypixel drops the Autostep talisman's step height while the player sneaks ("Disabled while sneaking!"). */
+	val AUTOSTEP_SNEAK_OFF = bool("autostepSneakOff", Category.PLAYER, true, "With stepHeight above 0.6: vanilla step height while the player sneaks, like Hypixel's Autostep talisman.")
+
+	/** The Gravity Talisman raises gravity: falls are faster, jumps lower and shorter; vanilla 0.08. */
+	val GRAVITY = double("gravity", Category.PLAYER, 0.08, 0.0, 1.0, "", "Gravity attribute (minecraft:gravity), e.g. 0.12 for the Gravity Talisman.")
+
+	/** Vanilla 0.42 (a 1.25-block jump). */
+	val JUMP_STRENGTH = double("jumpStrength", Category.PLAYER, 0.42, 0.0, 2.0, "", "Jump strength attribute (minecraft:jump_strength).")
+
 	// ── Lag ─────────────────────────────────────────────────────────────
 
 	/**
@@ -386,6 +399,63 @@ object SimSettings {
 
 	/** Frozen: the weather cycle is stopped, as the test world always did. */
 	val WEATHER_LOCK = choice("weatherLock", Category.WORLD, WeatherLock.FROZEN, "Fixed weather, frozen weather or normal cycle.")
+
+	// ── Mining (Dwarven Mines world, see MiningSimulation) ──────────────
+
+	/** Not measured: a typical Mithril miner (gray Mithril 5 ticks, prismarine 8, light blue 15, Titanium 20). */
+	val MINING_SPEED = int("miningSpeed", Category.MINING, 3000, 1, 100_000, "", "Mining Speed the server breaks ores with (HypixelOres.miningTicks).")
+
+	/** Not measured: mined Dwarven Mines ores stay bedrock this long. */
+	val ORE_REGEN_DELAY = int("oreRegenDelay", Category.MINING, 200, 0, 12_000, "ticks", "Ticks a mined Dwarven Mines ore stays bedrock before it regenerates.")
+
+	/** Not measured: the same for the Glacite Tunnels (Umber, Tungsten, Glacite and the Mithril there). */
+	val GLACITE_REGEN_DELAY = int("glaciteRegenDelay", Category.MINING, 200, 0, 12_000, "ticks", "Ticks a mined Glacite Tunnels ore stays bedrock before it regenerates.")
+
+	/**
+	 * Titanium Insanium (wiki): mined Mithril turns into Titanium at once with 2.1–7.1 % by perk level (about 0.5 % without
+	 * it); the Titanium turns back into its Mithril only once it is mined.
+	 */
+	val TITANIUM_CHANCE = double("titaniumChance", Category.MINING, 0.02, 0.0, 1.0, "", "Chance that a mined Mithril block turns into Titanium (polished diorite) at once.")
+
+	/** Off by default; 100 = one extra block per break on average, with the rule the mod learned (MiningSpreadFeature). */
+	val MINING_SPREAD = int("miningSpread", Category.MINING, 0, 0, 1000, "", "Mining Spread stat: 100 = one extra block of the same ore per break on average.")
+
+	/** Hypixel's high-ping rules (November 2026). */
+	val KEEP_PROGRESS = bool("keepProgress", Category.MINING, true, "Progress on a block is kept when switching to another block and back.")
+
+	val CARRY_OVER = bool("carryOver", Category.MINING, true, "Ticks spent still attacking a block that already broke count for the next block (up to carryOverCap).")
+
+	/** Not measured: about the Hypixel round trip (4.8 ticks). */
+	val CARRY_OVER_CAP = int("carryOverCap", Category.MINING, 5, 0, 40, "ticks", "Most leftover ticks carried over to the next block.")
+
+	/** Off: the client waits for the server's break. On: an instant block breaks on the client at once. */
+	val PINGLESS = bool("pingless", Category.MINING, false, "Pingless mining: a block that breaks instantly breaks on the client at once and as soon as its start arrives.")
+
+	val TASTY_MITHRIL_CHANCE = double("tastyMithrilChance", Category.MINING, 0.3, 0.0, 1.0, "", "Chance per Mithril block during the Mithril Gourmand to drop Tasty Mithril.")
+
+	/** Not documented: a Pickobulus guide lists spots "for Mithril Gourmand", which suggests they do. */
+	val PICKOBULUS_TASTY = bool("pickobulusTasty", Category.MINING, true, "Mithril blocks the player's Pickobulus breaks during the Mithril Gourmand drop Tasty Mithril like mined ones.")
+
+	/** Not measured: 5 minutes ("Don Expresso is leaving in 1 minute!" comes one minute before the end). */
+	val GOURMAND_DURATION = int("gourmandDuration", Category.MINING, 6000, 1200, 72_000, "ticks", "Length of a Mithril Gourmand started with /hlt mining gourmand start.")
+
+	/** Off by default: the portal line only comes from /hlt mining portal. */
+	val PORTAL_CHANCE = double("portalChance", Category.MINING, 0.0, 0.0, 1.0, "", "Chance per Glacite Tunnels ore block to find a Glacite Mineshaft portal (chat line only).")
+
+	/** Off, like Hypixel: the tab list says "Area: Dwarven Mines" and only the sidebar zone says "Glacite Tunnels". */
+	val COLD_PER_MINUTE = double(
+		"coldPerMinute", Category.MINING, 0.0, 0.0, 600.0, "/min",
+		"Cold gained per minute in the Glacite Tunnels (0 = off). 100 freezes the player back to the Base Camp; the camp warms them to 0.",
+	)
+	val GLACITE_AREA_IN_TAB = bool("glaciteAreaInTab", Category.MINING, false, "Also report the Glacite Tunnels as the tab-list area (where HypixelOres looks), not only as the sidebar zone.")
+
+	val MINING_TRACE = bool("miningTrace", Category.MINING, true, "Log every break and regeneration ([MiningSim] BREAK/REGEN lines).")
+
+	/** Off by default: the kit drill gets Pickobulus and the tab list its "Pickaxe Ability" line ([SimPickaxeAbility]). */
+	val PICKOBULUS_ABILITY = bool("pickobulusAbility", Category.MINING, false, "The kit drill has the Pickobulus ability: tab line, right-click throw, cooldown and chat lines like Hypixel's.")
+
+	/** la's trace of 2026-12-19 measured 35.5 to 36 s; the wiki says 60/50/40 s by ability level. */
+	val PICKOBULUS_COOLDOWN = int("pickobulusCooldown", Category.MINING, 36, 5, 120, "s", "Cooldown of the simulated Pickobulus.")
 
 	// ── Presets ─────────────────────────────────────────────────────────
 
@@ -523,9 +593,10 @@ object SimSettings {
 		}
 	}
 
-	/** Pushes settings that act on world or players (game rules, time, weather, speed) after any change. */
+	/** Pushes settings that act on world or players (game rules, time, weather, speed, mining) after any change. */
 	fun applyLive(server: MinecraftServer) {
 		TestWorld.applySettings(server)
 		SimPlayers.applySettings(server)
+		MiningSimulation.applySettings(server)
 	}
 }

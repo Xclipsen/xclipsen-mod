@@ -1,15 +1,26 @@
 package de.xclipsen.testmod
 
+import de.xclipsen.ircbridge.autominer.AutoMinerBot
+import de.xclipsen.ircbridge.autominer.AutoMinerDriver
+import de.xclipsen.ircbridge.autominer.AutoMinerOptions
+import de.xclipsen.ircbridge.autominer.CommissionMacro
+import de.xclipsen.ircbridge.autominer.CommissionMacroOptions
+import com.mojang.authlib.GameProfile
+import de.xclipsen.ircbridge.CommissionTracker
+import de.xclipsen.ircbridge.HotbarSwapGuard
 import de.xclipsen.ircbridge.IslandType
 import de.xclipsen.ircbridge.LocationTracker
 import de.xclipsen.ircbridge.XclipsenIrcBridgeClient
 import de.xclipsen.ircbridge.hideonleaf.HideonleafBot
 import de.xclipsen.ircbridge.hideonleaf.HideonleafMacroOptions
 import de.xclipsen.ircbridge.hideonleaf.HideonleafRunStats
-import de.xclipsen.ircbridge.hideonleaf.HideonleafStopCause
+import de.xclipsen.ircbridge.automation.safety.BotStopCause
+import net.fabricmc.fabric.api.client.command.v2.ClientCommands
 import net.minecraft.client.Minecraft
 import net.minecraft.client.Screenshot
 import net.minecraft.client.gui.screens.PauseScreen
+import net.minecraft.client.player.RemotePlayer
+import net.minecraft.world.entity.Entity
 import net.minecraft.core.BlockPos
 import net.minecraft.world.level.block.Blocks
 import net.minecraft.world.level.block.state.BlockState
@@ -20,6 +31,10 @@ import org.slf4j.LoggerFactory
  * Unattended bot run for `./gradlew runTestmodAuto`: once the Galatea test world is loaded it gives the kit, starts
  * the Hideonleaf bot, takes a screenshot every [SCREENSHOT_INTERVAL_TICKS] and closes the game after the configured
  * number of seconds (`-Dxclipsen.autotest=<seconds>`). Everything else is read from latest.log afterwards.
+ *
+ * `-Dxclipsen.autotest.scenario=mining` runs the Dwarven Mines mining scenario instead ([tickMining]): the same
+ * latency, start position, screenshots and shutdown, with the Auto Miner (`/xclipsen miner start`, once it exists) or
+ * the [ScriptedMiner].
  */
 object AutoTest {
 	private val LOGGER = LoggerFactory.getLogger("xclipsen_testmod/autotest")
@@ -55,6 +70,10 @@ object AutoTest {
 		if (finished) {
 			// Give the integrated server a second to apply the settings reset before quitting.
 			if (++closeTicks >= CLOSE_DELAY_TICKS) client.stop()
+			return
+		}
+		if (MINING) {
+			tickMining(client, total)
 			return
 		}
 		val player = client.player
@@ -126,7 +145,7 @@ object AutoTest {
 		if (runTicks >= total) {
 			finished = true
 			LOGGER.info("[AutoTest t={}] time is up after {} restarts; stopping bot and closing the game", runTicks, restarts)
-			if (HideonleafBot.isRunning) HideonleafBot.stop("auto test finished", HideonleafStopCause.END)
+			if (HideonleafBot.isRunning) HideonleafBot.stop("auto test finished", BotStopCause.END)
 			// Whole-run statistics over every restart (each bot stop also logs its own [HLDBG] RUN summary).
 			HideonleafRunStats.summaryLines(total = true).forEach { LOGGER.info("[AutoTest] RUN {}", it) }
 			player.connection.sendCommand("hlt set inputLatency default")
@@ -216,6 +235,296 @@ object AutoTest {
 			level.setBlockAndUpdate(floor, replaced ?: Blocks.AIR.defaultBlockState())
 			platform = null
 			LOGGER.info("[AutoTest t={}] removed the start platform at {}", runTicks, floor.toShortString())
+		}
+	}
+
+	// ── Mining scenario ─────────────────────────────────────────────────
+
+	/** `-Dxclipsen.autotest.scenario=mining`: the Dwarven Mines mining run. */
+	private val MINING = System.getProperty("xclipsen.autotest.scenario")?.trim()?.lowercase() == "mining"
+
+	enum class MinerMode { AUTO, MACRO, COMMISSION, SCRIPTED, NONE }
+
+	/**
+	 * `-Dxclipsen.autotest.miner=auto|macro|commission|scripted|none`: who mines. auto takes the Auto Miner when its
+	 * command `/xclipsen miner start` exists and the [ScriptedMiner] otherwise; commission runs the Commission Macro; none
+	 * only stands there (manual checks).
+	 */
+	private val MINER_REQUEST: MinerMode = System.getProperty("xclipsen.autotest.miner")?.trim()?.uppercase()
+		?.let { name -> MinerMode.entries.firstOrNull { it.name == name } } ?: MinerMode.AUTO
+	private var miner = MinerMode.NONE
+
+	private val SETTING_KEY = Regex("[A-Za-z]{1,40}")
+	private val SETTING_VALUE = Regex("[A-Za-z0-9_.\\-]{1,20}")
+
+	/** `-Dxclipsen.autotest.set=key=value,key=value`: sim settings for this run (`/hlt set`), reset to default at the end. */
+	private val SETTINGS: List<Pair<String, String>> = System.getProperty("xclipsen.autotest.set").orEmpty()
+		.split(',').mapNotNull { entry ->
+			val parts = entry.split('=', limit = 2).map { it.trim() }
+			if (parts.size != 2 || !SETTING_KEY.matches(parts[0]) || !SETTING_VALUE.matches(parts[1])) null else parts[0] to parts[1]
+		}
+
+	/** `-Dxclipsen.autotest.gourmandAt=<seconds>` starts the Mithril Gourmand that many seconds into the run. */
+	private val GOURMAND_AT_TICKS = System.getProperty("xclipsen.autotest.gourmandAt")?.toIntOrNull()?.takeIf { it >= 0 }?.times(20)
+
+	/**
+	 * `-Dxclipsen.autotest.minerConfig=autoMinerMode=fastest,commissionMacroEtherwarp=false` sets Auto Miner and Commission
+	 * Macro config fields (`autoMiner*` and `commissionMacro*` only: booleans, numbers, strings) for this run; nothing is
+	 * saved.
+	 */
+	private val MINER_CONFIG: List<Pair<String, String>> = System.getProperty("xclipsen.autotest.minerConfig").orEmpty()
+		.split(',').mapNotNull { entry ->
+			val parts = entry.split('=', limit = 2).map(String::trim)
+			if (parts.size == 2 && (parts[0].startsWith("autoMiner") || parts[0].startsWith("commissionMacro"))) parts[0] to parts[1] else null
+		}
+
+	private fun applyMinerConfig(config: de.xclipsen.ircbridge.BridgeConfig) {
+		for ((name, value) in MINER_CONFIG) {
+			val field = runCatching { config.javaClass.getDeclaredField(name) }.getOrNull()
+			if (field == null) {
+				LOGGER.warn("[AutoTest] unknown miner field {}", name)
+				continue
+			}
+			field.isAccessible = true
+			val parsed: Any? = when (field.type) {
+				java.lang.Boolean.TYPE -> value.toBooleanStrictOrNull()
+				Integer.TYPE -> value.toIntOrNull()
+				java.lang.Long.TYPE -> value.toLongOrNull()
+				java.lang.Float.TYPE -> value.toFloatOrNull()
+				java.lang.Double.TYPE -> value.toDoubleOrNull()
+				String::class.java -> value
+				else -> null
+			}
+			if (parsed == null) {
+				LOGGER.warn("[AutoTest] cannot set {} to '{}'", name, value)
+				continue
+			}
+			field.set(config, parsed)
+			LOGGER.info("[AutoTest] {} = {} for this run", name, parsed)
+		}
+	}
+
+	/** `-Dxclipsen.autotest.portalAt=<seconds>` sends the mineshaft portal line that many seconds into the run. */
+	private val PORTAL_AT_TICKS = System.getProperty("xclipsen.autotest.portalAt")?.toIntOrNull()?.takeIf { it >= 0 }?.times(20)
+
+	/**
+	 * `-Dxclipsen.autotest.commissions=true` (or `glacite` for the Glacite Tunnels set) shows the sim's fake commissions
+	 * ([SimCommissions]) before the miner starts, for the Commission Macro; the start waits until the
+	 * mod's tracker has read them.
+	 */
+	private val COMMISSIONS_SET = System.getProperty("xclipsen.autotest.commissions")?.trim()?.lowercase()
+		?.takeIf { it == "true" || it == SimCommissions.GLACITE || it == SimCommissions.PERIDOT }
+	private val COMMISSIONS = COMMISSIONS_SET != null
+	private const val COMMISSIONS_WAIT_TICKS = 100
+	/**
+	 * A slow client can see the [START_AT] teleport late, or fall through chunks it has not loaded yet until the server
+	 * puts it back; the miner waits up to this long until the player has stood there [MOVE_SETTLE_TICKS] ticks (else its
+	 * teleport failsafe trips).
+	 */
+	private const val START_AT_WAIT_TICKS = 600
+	private const val START_AT_REACHED = 2.0
+	private var standingAtStartTicks = 0
+
+	private val WALK_KEYS = setOf("forward", "back", "left", "right", "jump", "sneak", "sprint", "stop")
+
+	/**
+	 * `-Dxclipsen.autotest.walk=forward:20,stop:40,left+sneak:20,...` walks the player while the miner runs (the Auto
+	 * Miner lets the player move): steps of held movement keys ([WALK_KEYS]; stop holds none) with their ticks, repeated
+	 * over the whole run. Forward and the sides follow the camera, which the miner turns.
+	 */
+	private val WALK: List<Pair<Set<String>, Int>> = System.getProperty("xclipsen.autotest.walk").orEmpty()
+		.split(',').mapNotNull { step ->
+			val parts = step.split(':').map(String::trim)
+			val ticks = parts.getOrNull(1)?.toIntOrNull()?.coerceIn(1, 1200) ?: return@mapNotNull null
+			val keys = parts[0].lowercase().split('+').filterTo(HashSet()) { it in WALK_KEYS }
+			if (keys.isEmpty()) null else keys to ticks
+		}
+	private val WALK_CYCLE_TICKS = WALK.sumOf { it.second }
+	private var walkKeys: Set<String> = emptySet()
+
+	/**
+	 * `-Dxclipsen.autotest.dummy=x,y,z;x,y,z` puts a dummy player (a RemotePlayer only this client sees, feet at the
+	 * position) at the first position as the miner starts and moves it to the next one every [DUMMY_MOVE_TICKS]: another
+	 * player in the Auto Miner's lines of sight. Switch the nearby-player failsafe off for such a run
+	 * (`autoMinerFailsafePlayerNearby=false`), or it stops the miner at once.
+	 */
+	private val DUMMY_AT: List<Vec3> = System.getProperty("xclipsen.autotest.dummy").orEmpty().split(';').mapNotNull { entry ->
+		entry.split(',').mapNotNull { it.trim().toDoubleOrNull() }.takeIf { it.size == 3 }?.let { Vec3(it[0], it[1], it[2]) }
+	}
+	private const val DUMMY_MOVE_TICKS = 300
+	private const val DUMMY_ENTITY_ID = -424_242
+	private val DUMMY_UUID = java.util.UUID.nameUUIDFromBytes("xclipsen-testmod-dummy-player".toByteArray())
+	private var dummy: RemotePlayer? = null
+
+	private fun tickDummy(client: Minecraft) {
+		if (DUMMY_AT.isEmpty() || miner == MinerMode.NONE || runTicks % DUMMY_MOVE_TICKS != 1) return
+		val level = client.level ?: return
+		val pos = DUMMY_AT[(runTicks / DUMMY_MOVE_TICKS) % DUMMY_AT.size]
+		val entity = dummy?.takeIf { it.level() === level && !it.isRemoved } ?: RemotePlayer(level, GameProfile(DUMMY_UUID, "SimDummy")).also {
+			it.id = DUMMY_ENTITY_ID
+			level.addEntity(it)
+			dummy = it
+		}
+		entity.snapTo(pos.x, pos.y, pos.z)
+		entity.setOldPosAndRot()
+		LOGGER.info("[AutoTest t={}] dummy player at ({},{},{}) box {} tick={}", runTicks, pos.x, pos.y, pos.z, entity.boundingBox, HotbarSwapGuard.currentTick())
+	}
+
+	private fun removeDummy(client: Minecraft) {
+		if (dummy == null) return
+		client.level?.removeEntity(DUMMY_ENTITY_ID, Entity.RemovalReason.DISCARDED)
+		dummy = null
+	}
+
+	private fun tickWalk(client: Minecraft) {
+		if (WALK_CYCLE_TICKS == 0 || miner == MinerMode.NONE) return
+		var at = (runTicks - 1) % WALK_CYCLE_TICKS
+		for ((keys, ticks) in WALK) {
+			if (at < ticks) return setWalk(client, keys)
+			at -= ticks
+		}
+	}
+
+	private fun setWalk(client: Minecraft, keys: Set<String>) {
+		if (keys == walkKeys) return
+		walkKeys = keys
+		val options = client.options
+		options.keyUp.setDown("forward" in keys)
+		options.keyDown.setDown("back" in keys)
+		options.keyLeft.setDown("left" in keys)
+		options.keyRight.setDown("right" in keys)
+		options.keyJump.setDown("jump" in keys)
+		options.keyShift.setDown("sneak" in keys)
+		options.keySprint.setDown("sprint" in keys)
+		LOGGER.info("[AutoTest t={}] walk {}", runTicks, keys.sorted().joinToString("+").ifEmpty { "stop" })
+	}
+
+	/** Headless runs never grab the mouse, and vanilla only digs with it grabbed ([de.xclipsen.testmod.mixin.MouseHandlerGrabMixin]). */
+	val forcesMouseGrab: Boolean get() = MINING && enabled && started && !finished
+
+	private fun tickMining(client: Minecraft, total: Int) {
+		val player = client.player
+		if (player == null || client.level == null || LocationTracker.currentIsland != IslandType.DWARVEN_MINES) {
+			readyTicks = 0
+			return
+		}
+		readyTicks++
+		if (!kitGiven) {
+			if (readyTicks < SETTLE_TICKS) return
+			kitGiven = true
+			player.connection.sendCommand("hlt set inputLatency $LATENCY_TICKS")
+			player.connection.sendCommand("hlt set inputJitter $JITTER_TICKS")
+			SETTINGS.forEach { (key, value) -> player.connection.sendCommand("hlt set $key $value") }
+			player.connection.sendCommand("hlt mining kit")
+			if (COMMISSIONS) player.connection.sendCommand("hlt mining commissions start" + if (COMMISSIONS_SET == "true") "" else " $COMMISSIONS_SET")
+			START_AT?.let { teleport(client, player.uuid, it) }
+			LOGGER.info("[AutoTest] mining run: settings {}, miner starts in {} ticks, run lasts {} s", SETTINGS, KIT_TO_START_TICKS, total / 20)
+			return
+		}
+		if (!started) {
+			if (readyTicks < SETTLE_TICKS + KIT_TO_START_TICKS) return
+			if (COMMISSIONS && !CommissionTracker.widgetSeen && readyTicks < SETTLE_TICKS + KIT_TO_START_TICKS + COMMISSIONS_WAIT_TICKS) return
+			val startAt = START_AT
+			standingAtStartTicks = if (startAt != null && player.onGround() && player.position().distanceTo(startAt) <= START_AT_REACHED) standingAtStartTicks + 1 else 0
+			if (startAt != null && standingAtStartTicks < MOVE_SETTLE_TICKS) {
+				if (readyTicks < SETTLE_TICKS + KIT_TO_START_TICKS + START_AT_WAIT_TICKS) return
+				LOGGER.warn("[AutoTest] the player is not at the start {} after {} ticks; starting anyway", startAt, START_AT_WAIT_TICKS)
+			}
+			started = true
+			player.connection.sendCommand("hlt mining stats reset")
+			startMiner(client)
+		}
+
+		runTicks++
+		if (runTicks == GOURMAND_AT_TICKS) player.connection.sendCommand("hlt mining gourmand start")
+		if (runTicks == PORTAL_AT_TICKS) player.connection.sendCommand("hlt mining portal")
+		if (miner == MinerMode.SCRIPTED) ScriptedMiner.tick(client)
+		if (!finished) {
+			tickWalk(client)
+			tickDummy(client)
+		}
+		if (runTicks % SCREENSHOT_INTERVAL_TICKS == 0) screenshot(client)
+		if (runTicks % 100 == 0) {
+			val status = when (miner) {
+				MinerMode.SCRIPTED -> ScriptedMiner.statusLine()
+				MinerMode.MACRO -> AutoMinerBot.statusLine(AutoMinerDriver)
+				MinerMode.COMMISSION -> AutoMinerBot.statusLine(CommissionMacro)
+				else -> ""
+			}
+			LOGGER.info("[AutoTest t={}] miner {} fps={} | {}", runTicks, miner, client.fps, status)
+		}
+		if (runTicks >= total) {
+			finished = true
+			LOGGER.info("[AutoTest t={}] time is up; stopping the miner and closing the game", runTicks)
+			when (miner) {
+				MinerMode.MACRO -> {
+					LOGGER.info("[AutoTest] RUN Auto Miner: {}", AutoMinerBot.statusLine(AutoMinerDriver))
+					player.connection.sendCommand("xclipsen miner stop")
+				}
+				MinerMode.COMMISSION -> {
+					LOGGER.info("[AutoTest] RUN Commission Macro: {}", AutoMinerBot.statusLine(CommissionMacro))
+					player.connection.sendCommand("xclipsen commissionmacro stop")
+				}
+				MinerMode.SCRIPTED -> ScriptedMiner.stop(client)
+				else -> Unit
+			}
+			client.options.keyAttack.setDown(false)
+			setWalk(client, emptySet())
+			removeDummy(client)
+			if (miner == MinerMode.SCRIPTED) ScriptedMiner.summaryLines().forEach { LOGGER.info("[AutoTest] RUN {}", it) }
+			// The server's statistics: blocks, powder, idle time and the break times it measured.
+			client.singleplayerServer?.let { server -> server.execute { MiningSimulation.logSummary(server, "auto test end") } }
+			player.connection.sendCommand("hlt set inputLatency default")
+			player.connection.sendCommand("hlt set inputJitter default")
+			SETTINGS.forEach { (key, _) -> player.connection.sendCommand("hlt set $key default") }
+			screenshot(client)
+		}
+	}
+
+	private fun startMiner(client: Minecraft) {
+		val macroExists = ClientCommands.getActiveDispatcher()?.root?.getChild("xclipsen")?.getChild("miner")?.getChild("start") != null
+		miner = when (MINER_REQUEST) {
+			MinerMode.AUTO -> if (macroExists) MinerMode.MACRO else MinerMode.SCRIPTED
+			else -> MINER_REQUEST
+		}
+		when (miner) {
+			MinerMode.MACRO -> {
+				if (!macroExists) LOGGER.warn("[AutoTest] /xclipsen miner start does not exist (yet); the command will fail")
+				// A fresh run directory has the module off; enabled for this session only, not saved.
+				XclipsenIrcBridgeClient.instance?.config()?.let { config ->
+					if (!config.autoMinerModuleEnabled) {
+						config.autoMinerModuleEnabled = true
+						LOGGER.info("[AutoTest] enabled the Auto Miner module for this run")
+					}
+					applyMinerConfig(config)
+					AutoMinerOptions.apply(config)
+				}
+				client.player?.connection?.sendCommand("xclipsen miner start")
+			}
+			MinerMode.COMMISSION -> {
+				XclipsenIrcBridgeClient.instance?.config()?.let { config ->
+					if (!config.commissionMacroModuleEnabled) {
+						config.commissionMacroModuleEnabled = true
+						LOGGER.info("[AutoTest] enabled the Commission Macro module for this run")
+					}
+					applyMinerConfig(config)
+					CommissionMacroOptions.apply(config)
+				}
+				client.player?.connection?.sendCommand("xclipsen commissionmacro start")
+			}
+			MinerMode.SCRIPTED -> ScriptedMiner.start(client)
+			else -> Unit
+		}
+		LOGGER.info("[AutoTest t={}] miner {} (requested {}, Auto Miner command {})", runTicks, miner, MINER_REQUEST, if (macroExists) "found" else "missing")
+	}
+
+	/** Mining start position: on the ground, no platform. */
+	private fun teleport(client: Minecraft, playerId: java.util.UUID, destination: Vec3) {
+		val server = client.singleplayerServer ?: return
+		server.execute {
+			val target = server.playerList.getPlayer(playerId) ?: return@execute
+			AotvSimulation.teleport(target, destination)
+			LOGGER.info("[AutoTest] moved the player to {} for the start", destination)
 		}
 	}
 

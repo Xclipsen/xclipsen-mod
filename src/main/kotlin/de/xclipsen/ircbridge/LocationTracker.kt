@@ -51,6 +51,16 @@ object LocationTracker {
 	var currentZone: String = ""
 		private set
 
+	/** Cold from the Glacite sidebar line ("Cold: -12❄") on the Dwarven Mines; 0 without that line or elsewhere. */
+	@Volatile
+	var currentCold: Int = 0
+		private set
+
+	/** Seconds until a server restart from the sidebar ("Server closing: 1:05") on SkyBlock, or -1 without one. */
+	@Volatile
+	var serverClosingSeconds: Int = -1
+		private set
+
 	/** Raw scoreboard title, e.g. "SKYBLOCK". Empty when unknown. */
 	@Volatile
 	var scoreboardTitle: String = ""
@@ -118,6 +128,8 @@ object LocationTracker {
 		tickCounter = 0
 		currentArea = ""
 		currentZone = ""
+		currentCold = 0
+		serverClosingSeconds = -1
 		scoreboardTitle = ""
 		isOnHypixel = false
 		isCritterSafariActive = false
@@ -131,17 +143,19 @@ object LocationTracker {
 	}
 
 	/**
-	 * Dev testmod hook: pins the location to [island] and [serverName] while the client runs a local
-	 * singleplayer world, so Hypixel-gated features can be exercised offline. Passing null clears it.
-	 * The override is ignored and dropped as soon as no integrated server is running.
+	 * Dev testmod hook: pins the location to [island] and [serverName] (and the tab-list [area] and sidebar [zone], e.g.
+	 * "Dwarven Mines" and "Glacite Tunnels", and the sidebar [cold]) while the client runs a local singleplayer world, so Hypixel-gated features
+	 * can be exercised offline. Passing null clears it. The override is ignored and dropped as soon as no integrated
+	 * server is running.
 	 */
-	fun applyDevOverride(island: IslandType?, serverName: String = "") {
+	fun applyDevOverride(island: IslandType?, serverName: String = "", area: String = "", zone: String = "", cold: Int = 0) {
 		val client = Minecraft.getInstance()
 		if (island == null || !client.hasSingleplayerServer()) {
 			devOverride = null
 			return
 		}
-		devOverride = DevLocationOverride(island, serverName.filterNot(Char::isISOControl).take(64))
+		fun clean(text: String) = text.filterNot(Char::isISOControl).take(64)
+		devOverride = DevLocationOverride(island, clean(serverName), clean(area), clean(zone), cold.coerceIn(0, MAX_COLD))
 		applyActiveDevOverride()
 	}
 
@@ -154,8 +168,9 @@ object LocationTracker {
 		currentIsland = override.island
 		currentIslandSource = "dev-override"
 		currentServerName = override.serverName
-		currentArea = ""
-		currentZone = ""
+		currentArea = override.area
+		currentZone = override.zone
+		currentCold = override.cold
 	}
 
 	private fun updateFromModApi(packet: ClientboundLocationPacket) {
@@ -183,6 +198,8 @@ object LocationTracker {
 		if (client.level == null || client.player == null) {
 			currentArea = ""
 			currentZone = ""
+			currentCold = 0
+			serverClosingSeconds = -1
 			scoreboardTitle = ""
 			isOnHypixel = false
 			isCritterSafariActive = false
@@ -203,7 +220,7 @@ object LocationTracker {
 		currentArea = readAreaFromTabList(client) ?: ""
 		isCritterSafariActive = hasTabListEntry(client, "Critter Safari")
 		resolveIsland()
-		currentZone = if (currentIsland == IslandType.DWARVEN_MINES) readZoneFromSidebar(client) ?: "" else ""
+		readSidebar(client)
 	}
 
 	private fun resolveIsland() {
@@ -271,13 +288,44 @@ object LocationTracker {
 		}
 	}
 
-	private fun readZoneFromSidebar(client: Minecraft): String? {
-		val scoreboard = client.level?.scoreboard ?: return null
-		val objective = scoreboard.getDisplayObjective(net.minecraft.world.scores.DisplaySlot.SIDEBAR) ?: return null
-		return scoreboard.listPlayerScores(objective).firstNotNullOfOrNull { entry ->
-			val team = scoreboard.getPlayersTeam(entry.owner) ?: return@firstNotNullOfOrNull null
-			zoneFromSidebarLine(team.playerPrefix.string + team.playerSuffix.string)
+	/**
+	 * One pass over the sidebar lines: the zone and the Cold on the Dwarven Mines, the restart countdown anywhere on
+	 * SkyBlock. Once a second ([CHECK_INTERVAL]).
+	 */
+	private fun readSidebar(client: Minecraft) {
+		var zone: String? = null
+		var cold = 0
+		var closing = -1
+		val scoreboard = client.level?.scoreboard
+		val objective = scoreboard?.getDisplayObjective(net.minecraft.world.scores.DisplaySlot.SIDEBAR)
+		if (scoreboard != null && objective != null && isOnHypixelSkyBlock) {
+			val dwarven = currentIsland == IslandType.DWARVEN_MINES
+			for (entry in scoreboard.listPlayerScores(objective)) {
+				val team = scoreboard.getPlayersTeam(entry.owner) ?: continue
+				val raw = team.playerPrefix.string + team.playerSuffix.string
+				if (dwarven) {
+					if (zone == null) zone = zoneFromSidebarLine(raw)
+					coldFromSidebarLine(raw)?.let { cold = it }
+				}
+				if (closing < 0) closing = closingSecondsFromSidebarLine(raw) ?: -1
+			}
 		}
+		currentZone = zone ?: ""
+		currentCold = cold
+		serverClosingSeconds = closing
+	}
+
+	/** The Cold of one sidebar line ("Cold: §b-12❄", shown negative), or null for another line. */
+	internal fun coldFromSidebarLine(raw: String): Int? {
+		val line = ChatFormatting.stripFormatting(raw).orEmpty().filterNot(Char::isISOControl)
+		return COLD_PATTERN.find(line)?.groupValues?.get(1)?.toIntOrNull()?.coerceIn(0, MAX_COLD)
+	}
+
+	/** Seconds of one sidebar line's restart countdown ("Server closing: 1:05"), or null for another line. */
+	internal fun closingSecondsFromSidebarLine(raw: String): Int? {
+		val line = ChatFormatting.stripFormatting(raw).orEmpty().filterNot(Char::isISOControl)
+		val match = SERVER_CLOSING_PATTERN.find(line) ?: return null
+		return match.groupValues[1].toInt() * 60 + match.groupValues[2].toInt()
 	}
 
 	/**
@@ -342,6 +390,9 @@ object LocationTracker {
 	private const val MODERN_ZONE_ICON = '\uE067'
 	private const val RIFT_ZONE_ICON = 'ф'
 	private const val MAX_ZONE_LENGTH = 64
+	private const val MAX_COLD = 100
+	private val COLD_PATTERN = Regex("""Cold: -?(\d{1,3})\s*❄""")
+	private val SERVER_CLOSING_PATTERN = Regex("""Server closing: (\d{1,2}):(\d{2})""")
 	private const val MAX_SERVER_NAME_LENGTH = 32
 	private val SIDEBAR_SERVER_PATTERN = Regex("""\b\d{2}/\d{2}/\d{2}\s+([A-Za-z]{1,4}\d{1,4}[A-Za-z]{0,3})\b""")
 	private val AREA_TO_ISLAND = mapOf(
@@ -419,4 +470,4 @@ object LocationTracker {
 	)
 }
 
-private data class DevLocationOverride(val island: IslandType, val serverName: String)
+private data class DevLocationOverride(val island: IslandType, val serverName: String, val area: String, val zone: String, val cold: Int = 0)

@@ -531,6 +531,13 @@ internal class MineshaftWarpFlow {
 	val playersInShaft: Int get() = 1 + inShaft.size
 	val shaftFull: Boolean get() = playersInShaft >= MAX_SHAFT_PLAYERS
 
+	/** Step mode: every listed player is in the shaft or was given up on, so nothing is left to invite or warp. */
+	val invitesSettled: Boolean
+		get() = stepMode && invitees.none {
+			it.state == InviteState.PENDING || it.state == InviteState.INVITED || it.state == InviteState.JOINED ||
+				it.state == InviteState.IN_PARTY
+		}
+
 	/** Starts a new mineshaft visit; [foreignOwner] is the leader who just summoned the player into it. */
 	fun enter(now: Long, foreignOwner: String?, inviteNames: List<String> = emptyList()) {
 		enteredAt = now

@@ -3,6 +3,7 @@ package de.xclipsen.ircbridge.mixin
 import de.xclipsen.ircbridge.DungeonRedVignetteFeature
 import de.xclipsen.ircbridge.GuiRecorder
 import de.xclipsen.ircbridge.ItemUpdateFixFeature
+import de.xclipsen.ircbridge.MiningDiagnostics
 import net.minecraft.client.Minecraft
 import net.minecraft.client.multiplayer.MultiPlayerGameMode
 import net.minecraft.core.BlockPos
@@ -37,6 +38,18 @@ abstract class ClientPlayerInteractionManagerMixin {
 			destroyingItem = heldItem
 			cir.returnValue = true
 		}
+	}
+
+	/** Mining diagnostic: the block the client is about to break itself (read-only). */
+	@Inject(method = ["destroyBlock(Lnet/minecraft/core/BlockPos;)Z"], at = [At("HEAD")])
+	private fun xclipsenMiningDiagBeforeDestroy(pos: BlockPos, cir: CallbackInfoReturnable<Boolean>) {
+		if (MiningDiagnostics.recording) MiningDiagnostics.beforeClientDestroy(pos)
+	}
+
+	/** Mining diagnostic: whether the client's own break removed the block (read-only). */
+	@Inject(method = ["destroyBlock(Lnet/minecraft/core/BlockPos;)Z"], at = [At("RETURN")])
+	private fun xclipsenMiningDiagAfterDestroy(pos: BlockPos, cir: CallbackInfoReturnable<Boolean>) {
+		if (MiningDiagnostics.recording) MiningDiagnostics.afterClientDestroy(pos, cir.returnValue)
 	}
 
 	@Inject(method = ["handleContainerInput"], at = [At("HEAD")])

@@ -151,6 +151,12 @@ kotlin.target.compilations.named("testmod") {
 	associateWith(kotlin.target.compilations.getByName("main"))
 }
 
+// The unit tests also cover the testmod's pure simulation logic (mining dig rules, regeneration, statistics).
+sourceSets.test {
+	compileClasspath += testmod.output
+	runtimeClasspath += testmod.output
+}
+
 loom {
 	mods {
 		register("xclipsen_mod_core") {
@@ -184,6 +190,18 @@ loom {
 				"autotestFollowBullet" to "xclipsen.autotest.followBullet",
 				"autotestClickDistance" to "xclipsen.autotest.clickDistance",
 				"testmodBobbyRegionDir" to "xclipsen.testmod.bobbyRegionDir",
+				// Mining scenario (scripts/sim-autotest.sh, docs/testing.md).
+				"testmodWorld" to "xclipsen.testmod.world",
+				"testmodDwarvenRegionDir" to "xclipsen.testmod.dwarvenRegionDir",
+				"autotestScenario" to "xclipsen.autotest.scenario",
+				"autotestMiner" to "xclipsen.autotest.miner",
+				"autotestSet" to "xclipsen.autotest.set",
+				"autotestGourmandAt" to "xclipsen.autotest.gourmandAt",
+				"autotestPortalAt" to "xclipsen.autotest.portalAt",
+				"autotestMinerConfig" to "xclipsen.autotest.minerConfig",
+				"autotestCommissions" to "xclipsen.autotest.commissions",
+				"autotestWalk" to "xclipsen.autotest.walk",
+				"autotestDummy" to "xclipsen.autotest.dummy",
 			).forEach { (gradleProperty, systemProperty) ->
 				providers.gradleProperty(gradleProperty).orNull?.let { property(systemProperty, it) }
 			}

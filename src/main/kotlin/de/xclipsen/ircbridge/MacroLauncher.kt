@@ -1,11 +1,13 @@
 package de.xclipsen.ircbridge
 
 import com.mojang.blaze3d.platform.InputConstants
+import de.xclipsen.ircbridge.autominer.AutoMinerBot
+import de.xclipsen.ircbridge.autominer.AutoMinerDriver
+import de.xclipsen.ircbridge.autominer.CommissionMacro
 import de.xclipsen.ircbridge.automation.safety.BotStopCause
 import de.xclipsen.ircbridge.divan.DivanTreasureMacro
 import de.xclipsen.ircbridge.hideonleaf.HideonleafBot
 import de.xclipsen.ircbridge.hideonleaf.HideonleafJumpBoostOff
-import de.xclipsen.ircbridge.hideonleaf.HideonleafStopCause
 import net.fabricmc.fabric.api.client.keymapping.v1.KeyMappingHelper
 import net.minecraft.ChatFormatting
 import net.minecraft.client.KeyMapping
@@ -58,6 +60,10 @@ internal fun normalizeMacroStartSetup(config: BridgeConfig) {
 	config.autoExperimentsStartLoadoutSlot = slot(config.autoExperimentsStartLoadoutSlot)
 	config.hideonleafMacroStartProfileId = profile(config.hideonleafMacroStartProfileId)
 	config.hideonleafMacroStartLoadoutSlot = slot(config.hideonleafMacroStartLoadoutSlot)
+	config.autoMinerStartProfileId = profile(config.autoMinerStartProfileId)
+	config.autoMinerStartLoadoutSlot = slot(config.autoMinerStartLoadoutSlot)
+	config.commissionMacroStartProfileId = profile(config.commissionMacroStartProfileId)
+	config.commissionMacroStartLoadoutSlot = slot(config.commissionMacroStartLoadoutSlot)
 	config.divanMacroStartProfileId = profile(config.divanMacroStartProfileId)
 	config.divanMacroStartLoadoutSlot = slot(config.divanMacroStartLoadoutSlot)
 }
@@ -130,10 +136,36 @@ object MacroLauncher {
 		setup = { MacroStartSetup(it.hideonleafMacroStartProfileId, it.hideonleafMacroStartLoadoutSlot) },
 		// The bot announces why it did not start itself.
 		start = { client -> HideonleafBot.start(client) },
-		stop = { HideonleafBot.stop("stopped from the Macro Launcher", HideonleafStopCause.USER) },
+		stop = { HideonleafBot.stop("stopped from the Macro Launcher", BotStopCause.USER) },
 		preflight = HideonleafBot::loadoutProofStartProblem,
 		prepare = HideonleafJumpBoostOff::startIfNeeded,
 		cancelPrepare = HideonleafJumpBoostOff::cancel,
+	)
+
+	internal val autoMiner = LauncherMacro(
+		id = "autominer",
+		label = "Auto Miner",
+		section = ConfigSection.AUTO_MINER,
+		icon = Items.DIAMOND_PICKAXE,
+		isRunning = { AutoMinerBot.isRunning(AutoMinerDriver) },
+		blocker = { AutoMinerBot.startBlocker(AutoMinerDriver) },
+		setup = { MacroStartSetup(it.autoMinerStartProfileId, it.autoMinerStartLoadoutSlot) },
+		// The bot announces why it did not start itself.
+		start = { client -> AutoMinerBot.start(client, AutoMinerDriver) },
+		stop = { if (AutoMinerBot.isRunning(AutoMinerDriver)) AutoMinerBot.stop("stopped from the Macro Launcher", BotStopCause.USER) },
+	)
+
+	internal val commissionMacro = LauncherMacro(
+		id = "commissionmacro",
+		label = "Commission Macro",
+		section = ConfigSection.COMMISSION_MACRO,
+		icon = Items.PACKED_ICE,
+		isRunning = { AutoMinerBot.isRunning(CommissionMacro) },
+		blocker = { AutoMinerBot.startBlocker(CommissionMacro) },
+		setup = { MacroStartSetup(it.commissionMacroStartProfileId, it.commissionMacroStartLoadoutSlot) },
+		// The engine announces why it did not start itself.
+		start = { client -> AutoMinerBot.start(client, CommissionMacro) },
+		stop = { if (AutoMinerBot.isRunning(CommissionMacro)) AutoMinerBot.stop("stopped from the Macro Launcher", BotStopCause.USER) },
 	)
 
 	internal val divan = LauncherMacro(
@@ -149,7 +181,7 @@ object MacroLauncher {
 		stop = { DivanTreasureMacro.stop("stopped from the Macro Launcher", BotStopCause.USER) },
 	)
 
-	internal val macros: List<LauncherMacro> = listOf(experiments, hideonleaf, divan)
+	internal val macros: List<LauncherMacro> = listOf(experiments, hideonleaf, autoMiner, commissionMacro, divan)
 
 	/** The macro a launcher click asked to start; it starts on the next tick, once the launcher has closed. */
 	private var pendingStart: LauncherMacro? = null

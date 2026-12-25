@@ -17,11 +17,11 @@ The file is bundled into the core JAR and read by `ReleaseNotes.kt`; `ReleaseNot
 
 - New Sven 5 Solver: marks the wolf to hit in your Sven V fight, Alpha Chief included
 - New ClickGUI: Purple Sky design with sidebar and search; the menus and HUD editor match it
-- New Release Notes: this block when you join SkyBlock, again with /xclipsen changelog
 - New Macro Launcher: press B to start or stop a macro; each can swap profile and loadout first
 - New Spotify Lyrics: the Spotify song and its synced lyrics as a SkyBlock HUD card, via Spotifast
+- New Auto Miner, Commission Macro: vein mining, Gourmand, shafts; autonomous Glacite commissions
 - Change Minigames: new look, a Minigame Hub with an Online tab and an Invites screen
-- Change Hideonleaf Macro: left clicks, Click Distance, Follow Bullet, Jump Boost off, rarely stuck
+- Change Hideonleaf: left clicks, Click Distance, Follow Bullet, Jump Boost off, own key, less stuck
 - Fix Honey Trees: right "lather now" advice and reliably learned attract times
 - New Mining: CH Scanner, Divan Macro, Glacite ores, invites, Portal ESP, faster claims, ability block
 - Removed: the broken Wormhole Finder and the outdated Purple Terracotta highlight

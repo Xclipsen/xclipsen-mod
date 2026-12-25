@@ -48,8 +48,8 @@ object MiningSpreadFeature {
 	)
 
 	/**
-	 * Hit counts per neighbour offset. "same" counts eligible neighbours (see [isEligible], same family, a face touching
-	 * air), "other" counts the same-family neighbours the rule excludes, which should never be taken.
+	 * Hit counts per neighbour offset. "same" counts eligible neighbours (see [MiningSearchCore.isEligible], same family,
+	 * a face touching air), "other" counts the same-family neighbours the rule excludes, which should never be taken.
 	 */
 	private class OffsetStats {
 		var sameChances = 0
@@ -388,7 +388,7 @@ object MiningSpreadFeature {
 		for (dx in -MODEL_RADIUS..MODEL_RADIUS) for (dy in -MODEL_RADIUS..MODEL_RADIUS) for (dz in -MODEL_RADIUS..MODEL_RADIUS) {
 			val state = stateAt(dx, dy, dz) ?: continue
 			if ((dx == 0 && dy == 0 && dz == 0) || !isMineable(state) || family(state) != minedFamily) continue
-			val eligible = isEligible(dy, event.anchor.y, event.playerY) &&
+			val eligible = MiningSearchCore.isEligible(dy, event.anchor.y, event.playerY) &&
 				FACES.any { (fx, fy, fz) -> stateAt(dx + fx, dy + fy, dz + fz)?.isAir == true }
 			val key = offsetKey(dx, dy, dz)
 			val hit = key in hitOffsets
@@ -407,7 +407,7 @@ object MiningSpreadFeature {
 			val dz = change.pos.z - event.anchor.z
 			val state = stateAt(dx, dy, dz) ?: continue
 			val exposed = FACES.any { (fx, fy, fz) -> stateAt(dx + fx, dy + fy, dz + fz)?.isAir == true }
-			if (family(state) == minedFamily && exposed && isEligible(dy, event.anchor.y, event.playerY)) m.ruleHits++ else m.ruleMisses++
+			if (family(state) == minedFamily && exposed && MiningSearchCore.isEligible(dy, event.anchor.y, event.playerY)) m.ruleHits++ else m.ruleMisses++
 		}
 		modelDirty = true
 	}
@@ -463,10 +463,10 @@ object MiningSpreadFeature {
 	}
 
 	/**
-	 * Highlights the neighbours of the looked-at block that a spread can take (see [isEligible]: same ore family, a face
-	 * touching air, at most one block up or down, not below the feet when mining at foot level or higher). Recorded
-	 * breaks matched an even split of the expected extra blocks over the nearest ring, moving one ring out only when it
-	 * runs out; weighting by offset, height, block type or direction did not improve on it.
+	 * Highlights the neighbours of the looked-at block that a spread can take (see [MiningSearchCore.isEligible]: same ore
+	 * family, a face touching air, at most one block up or down, not below the feet when mining at foot level or higher).
+	 * Recorded breaks matched an even split of the expected extra blocks over the nearest ring, moving one ring out only
+	 * when it runs out; weighting by offset, height, block type or direction did not improve on it.
 	 */
 	private fun updatePreview(client: Minecraft, config: BridgeConfig) {
 		preview.clear()
@@ -484,8 +484,8 @@ object MiningSpreadFeature {
 		for (ring in 1..PREVIEW_RADIUS) {
 			if (remaining <= 0.0) break
 			val candidates = ArrayList<BlockPos>()
-			for (dx in -ring..ring) for (dy in -MAX_SPREAD_DY..MAX_SPREAD_DY) for (dz in -ring..ring) {
-				if (max(max(abs(dx), abs(dy)), abs(dz)) != ring || !isEligible(dy, origin.y, player.y)) continue
+			for (dx in -ring..ring) for (dy in -MiningSearchCore.MAX_SPREAD_DY..MiningSearchCore.MAX_SPREAD_DY) for (dz in -ring..ring) {
+				if (max(max(abs(dx), abs(dy)), abs(dz)) != ring || !MiningSearchCore.isEligible(dy, origin.y, player.y)) continue
 				val pos = origin.offset(dx, dy, dz)
 				val state = level.getBlockState(pos)
 				if (!isMineable(state) || family(state) != minedFamily) continue
@@ -498,15 +498,15 @@ object MiningSpreadFeature {
 		}
 	}
 
-	/**
-	 * Height part of the spread rule: at most [MAX_SPREAD_DY] above or below the mined block, and nothing below the
-	 * player's feet (compared with the exact feet height, so carpets count) when the mined block is at or above them.
-	 */
-	internal fun isEligible(dy: Int, minedY: Int, playerY: Double): Boolean =
-		abs(dy) <= MAX_SPREAD_DY && !(minedY >= playerY && minedY + dy < playerY)
-
 	/** The current Mining Speed for [family] (see [MiningSpeedTracker]), or null while nothing is known yet. */
 	internal fun miningSpeed(family: String?): Double? = MiningSpeedTracker.effectiveSpeed(model.menuSpeed, family)
+
+	/** Where [miningSpeed] comes from ([MiningSpeedTracker.speedSource]). */
+	internal fun miningSpeedSource(family: String?): String = MiningSpeedTracker.speedSource(model.menuSpeed, family)
+
+	/** Whether the module runs on this island right now (it feeds the measured Mining Speed). */
+	internal val isActive: Boolean
+		get() = active
 
 	/**
 	 * The stats menu shows the base Mining Spread; bonuses that only apply to some blocks, such as Mole on Hard Stone, only
@@ -631,7 +631,7 @@ object MiningSpreadFeature {
 	}
 
 	/** Hypixel turns mined blocks into air or bedrock until they regenerate; anything else is a regular block update. */
-	private fun isMined(oldState: BlockState, newState: BlockState): Boolean =
+	internal fun isMined(oldState: BlockState, newState: BlockState): Boolean =
 		isMineable(oldState) && (newState.isAir || newState.`is`(Blocks.BEDROCK))
 
 	internal fun isMineable(state: BlockState): Boolean = !state.isAir && !state.`is`(Blocks.BEDROCK) && state.fluidState.isEmpty
@@ -665,7 +665,6 @@ object MiningSpreadFeature {
 	private const val PREVIEW_RADIUS = MAX_SPREAD_RING
 	private const val ADVISOR_INTERVAL_TICKS = 5L
 	private const val FAMILY_MEMORY = 5
-	private const val MAX_SPREAD_DY = 1
 	private const val NEIGHBOURHOOD_SIZE = (MODEL_RADIUS * 2 + 1) * (MODEL_RADIUS * 2 + 1) * (MODEL_RADIUS * 2 + 1)
 	private const val OFFSET_BIAS = 8
 	private const val OFFSET_SPAN = 17

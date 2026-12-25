@@ -4,6 +4,7 @@ import de.xclipsen.ircbridge.CommissionsFeature
 import de.xclipsen.ircbridge.CustomEspFeature
 import de.xclipsen.ircbridge.MiningSpreadFeature
 import de.xclipsen.ircbridge.PickobulusLearning
+import de.xclipsen.ircbridge.autominer.AutoMinerBot
 import de.xclipsen.ircbridge.hideonleaf.HideonleafBot
 import net.minecraft.core.BlockPos
 import net.minecraft.world.level.block.state.BlockState
@@ -29,6 +30,7 @@ abstract class LevelChunkMixin {
 		MiningSpreadFeature.onBlockStateChanged(pos, oldState, newState)
 		PickobulusLearning.onBlockStateChanged(pos, oldState, newState)
 		CommissionsFeature.onBlockStateChanged(pos, oldState, newState)
+		AutoMinerBot.onBlockStateChanged(pos, oldState, newState)
 		HideonleafBot.onBlockChanged(pos)
 	}
 }

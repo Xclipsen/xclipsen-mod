@@ -81,6 +81,20 @@ object NebulaScreenshots : ScreenshotProvider {
 		) { client -> openNebula(client, "MINING", "MINESHAFT_AUTOWARP") }
 
 		screens.register(
+			name = "nebula-autominer",
+			description = "Mining with Auto Miner selected: its Start tab, then the Mining tab",
+			needsWorld = true,
+			script = { selectTab("Mining") },
+		) { client -> openNebula(client, "MINING", "AUTO_MINER") }
+
+		screens.register(
+			name = "nebula-commissionmacro",
+			description = "Mining with Commission Macro selected: its Start tab, then the Commissions tab (pigeon, Pickobulus, Stop at Mineshaft)",
+			needsWorld = true,
+			script = { selectTab("Commissions") },
+		) { client -> openNebula(client, "MINING", "COMMISSION_MACRO") }
+
+		screens.register(
 			name = "nebula-chscanner",
 			description = "Mining with CH Scanner selected: the four target groups, box style, tracer, chat and title",
 			needsWorld = true,

@@ -536,15 +536,16 @@ class ClientBackendBridgeService(
 	}
 
 	/**
-	 * Posts one Hideonleaf debug-trace chunk ([body], JSON) to `/api/hideonleaf/debug` on the send executor. The
-	 * credential is taken now (on the caller's thread), so a later account switch does not re-sign the chunk. Returns
-	 * false without sending when no mod backend or credential is configured or the executor is gone; otherwise
-	 * [onDone] gets the HTTP status (-1 when no answer arrived) on the executor thread. With [detached] (client stop) the
-	 * request goes out on the HTTP client's own threads and nobody waits for it.
+	 * Posts one debug-trace chunk ([body], JSON) to the mod backend's [route] (`/api/<feature>/debug`, e.g.
+	 * `/api/hideonleaf/debug`, `/api/mining/debug`) on the send executor, with the mod credential only. The credential is
+	 * taken now (on the caller's thread), so a later account switch does not re-sign the chunk. Returns false without
+	 * sending when the route is not a debug route, no mod backend or credential is configured or the executor is gone;
+	 * otherwise [onDone] gets the HTTP status (-1 when no answer arrived) on the executor thread. With [detached] (client
+	 * stop) the request goes out on the HTTP client's own threads and nobody waits for it.
 	 */
-	fun postHideonleafDebug(body: String, detached: Boolean = false, onDone: (Int) -> Unit = {}): Boolean {
-		if (activeModBackendBaseUrl(config).isBlank()) return false
-		val authenticated = authenticatedModBackendRequest(modBackendUrl("/api/hideonleaf/debug")) ?: return false
+	fun postDebugUpload(route: String, body: String, detached: Boolean = false, onDone: (Int) -> Unit = {}): Boolean {
+		if (!DEBUG_ROUTE_PATTERN.matches(route) || activeModBackendBaseUrl(config).isBlank()) return false
+		val authenticated = authenticatedModBackendRequest(modBackendUrl(route)) ?: return false
 		val request = authenticated.builder.POST(HttpRequest.BodyPublishers.ofString(body)).build()
 		if (detached) {
 			httpClient.sendAsync(request, HttpResponse.BodyHandlers.discarding())
@@ -555,7 +556,7 @@ class ClientBackendBridgeService(
 				val status = try {
 					httpClient.send(request, HttpResponse.BodyHandlers.discarding()).statusCode()
 				} catch (exception: IOException) {
-					logger.debug("Hideonleaf debug upload failed", exception)
+					logger.debug("Debug upload to {} failed", route, exception)
 					-1
 				} catch (_: InterruptedException) {
 					Thread.currentThread().interrupt()
@@ -1208,6 +1209,7 @@ class ClientBackendBridgeService(
 		private const val MAX_CLOCK_SKEW_MS = 5 * 60 * 1000L
 		private val AUCTION_ITEM_ID_PATTERN = Regex("^[A-Z0-9_:-]+(?:;[0-9]{1,2})?(?:\\+[A-Z0-9_:-]+)?$")
 		private val TRACKER_KIND_PATTERN = Regex("^[a-z0-9-]{1,32}$")
+		private val DEBUG_ROUTE_PATTERN = Regex("^/api/[a-z]{1,32}/debug$")
 		private const val LOCAL_ECHO_TTL_MS = 10_000L
 		private const val MAX_LOCAL_ECHOES = 32
 		private const val MAX_PAUSED_INCOMING_MESSAGES = 100

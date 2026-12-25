@@ -283,7 +283,7 @@ object MinesOfDivan {
 	fun holdsGold(state: BlockState): Boolean {
 		val block = state.block
 		return block === Blocks.STONE || block === GRAY_WOOL || block === CYAN_TERRACOTTA ||
-			HypixelOres.familyOn(block, IslandType.CRYSTAL_HOLLOWS, glacite = false) != null
+			HypixelOres.family(block, IslandType.CRYSTAL_HOLLOWS, glacite = false) != null
 	}
 
 	/** "no players seen", "1 player seen", "3 players seen": players beyond the tracking range are not loaded. */

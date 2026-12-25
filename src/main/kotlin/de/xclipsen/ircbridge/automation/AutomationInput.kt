@@ -13,13 +13,16 @@ import net.minecraft.world.phys.HitResult
  * Genuine client inputs for automated hotbar swaps and use clicks: requests are delivered as key presses through the
  * KeyMapping consumeClick override on the next tick, so vanilla sends its own packets (nothing is spoofed). At most one
  * slot change per tick and never in the tick of a use click, which together with [HotbarSwapGuard] rules out 0-tick
- * swaps. While [active], the real use/attack keys are ignored and [sneak] drives the sneak key; inactive, every
- * override returns -1 (vanilla).
+ * swaps. While [active], the real use/attack keys are ignored (unless [playerHands]), so are the hotbar keys (unless
+ * [playerHotbar]), and [sneak] drives the sneak key (unless [playerMovement] leaves it to the player); inactive, every
+ * override returns -1 (vanilla). Movement keys (walk, jump, sprint) are never
+ * overridden here.
  *
  * A use click is queued in one tick and consumed in the next one's key handling, after vanilla's fresh crosshair pick,
  * whose result the click then uses. A click queued with a guard ([clickUse]) checks that fresh result again when it is
  * consumed and is dropped (no packet, [lastDroppedUseClickTick]) when the guard objects. Attack (left) clicks
- * ([clickAttack]) work the same way through the bound attack key.
+ * ([clickAttack]) work the same way through the bound attack key. A held attack key ([holdAttack], the Auto Miner) lets
+ * vanilla's own `continueDestroyBlock` dig the block under the crosshair while its guard accepts that block.
  */
 internal object AutomationInput {
 	var active = false
@@ -31,6 +34,25 @@ internal object AutomationInput {
 	 * stays blocked so it cannot fire an extra click). Reset by [activate]; set it right after.
 	 */
 	var keepHeldKeys = false
+	/**
+	 * While active, the player moves themselves: their own sneak key passes through like every movement key (walk, jump,
+	 * sprint), while use and attack stay with the bot. The Auto Miner sets it; the Hideonleaf bot and the etherwarp
+	 * assist drive sneak themselves and leave it off. Reset by [activate]; set it right after.
+	 */
+	var playerMovement = false
+
+	/** The player holds their own sneak key: its real state under every override (a bot's held sneak included). */
+	fun playerSneaking(): Boolean = (Minecraft.getInstance().options.keyShift as KeyMappingAccessor).xclipsenRawDown()
+	/**
+	 * While active, the player's own hotbar keys pass through while no swap of the bot is pending, so they can take
+	 * another item (the Auto Miner hands over then). Reset by [activate]; set it right after.
+	 */
+	var playerHotbar = false
+	/**
+	 * While active, the player's own use and attack keys pass through while the bot has nothing queued or held (the Auto
+	 * Miner while it waits for ore, so the AOTV works). Reset by [activate].
+	 */
+	var playerHands = false
 	private var pendingUseClicks = 0
 	/** Guard of the pending use click ([clickUse]), or null. */
 	private var pendingUseGuard: ((HitResult?) -> String?)? = null
@@ -49,6 +71,9 @@ internal object AutomationInput {
 	private var pendingAttackGuard: ((HitResult?) -> String?)? = null
 	private var attackClickTick = -1L
 	private var droppedAttackClickTick = -1L
+	/** Tick of the last [holdAttack] renewal, or -1. */
+	private var holdAttackTick = -1L
+	private var holdAttackGuard: ((HitResult?) -> String?)? = null
 
 	/** [HotbarSwapGuard] tick in which the held use key last made vanilla use the held item ([onStartUseItem]), or -1. */
 	val lastHeldUseTick: Long
@@ -91,22 +116,34 @@ internal object AutomationInput {
 		pendingAttackGuard = null
 		droppedAttackClickTick = -1L
 		releaseUse()
+		releaseAttack()
 		droppedUseClickTick = -1L
 		pendingHotbarSlot = -1
 		sneak = false
 		keepHeldKeys = false
+		playerMovement = false
+		playerHotbar = false
+		playerHands = false
 		active = true
 	}
 
 	fun deactivate() {
+		// A click queued this tick already sits in the real key's click count: once inactive, vanilla would consume it
+		// next tick without the guard (e.g. right after a failsafe stop), so it goes with the bot.
+		if (pendingUseClicks > 0) drain(Minecraft.getInstance().options.keyUse)
+		if (pendingAttackClicks > 0) drain(Minecraft.getInstance().options.keyAttack)
 		pendingUseClicks = 0
 		pendingUseGuard = null
 		pendingAttackClicks = 0
 		pendingAttackGuard = null
 		releaseUse()
+		releaseAttack()
 		pendingHotbarSlot = -1
 		sneak = false
 		keepHeldKeys = false
+		playerMovement = false
+		playerHotbar = false
+		playerHands = false
 		active = false
 	}
 
@@ -130,7 +167,7 @@ internal object AutomationInput {
 	 * Queues one attack-key (left) click through the bound attack key, like [clickUse]: consumed by vanilla's keybind
 	 * handling next tick, where vanilla attacks the entity under the fresh crosshair (or swings, or starts breaking a
 	 * block). [guard] is required and sees that fresh crosshair: a click it objects to is dropped and never sent
-	 * ([lastDroppedAttackClickTick]). The attack key itself is never reported held, so no block is ever mined on.
+	 * ([lastDroppedAttackClickTick]). The attack key itself is only reported held during a [holdAttack].
 	 */
 	fun clickAttack(client: Minecraft, guard: (HitResult?) -> String?): Boolean {
 		if (!active || !canClickThisTick()) return false
@@ -165,6 +202,39 @@ internal object AutomationInput {
 		holdUseTick = -1L
 		holdUseGuard = null
 		holdUseSlot = -1
+	}
+
+	/**
+	 * Holds the attack key down for the next tick's key handling, where vanilla's `continueAttack` digs the block under
+	 * the fresh crosshair (`continueDestroyBlock`: it starts a dig on a new block and continues the current one; the
+	 * server decides when the block breaks). Renew it every tick: a hold not renewed lapses after one tick by itself, and
+	 * [releaseAttack] ends it at once. [guard] sees the fresh crosshair every time vanilla reads the key and keeps it up
+	 * while it objects (another block than the one to mine, an entity, the air); a key that reads up makes vanilla abort
+	 * its dig. It never clicks: a dig vanilla already counts as running on the same block is not started again (see
+	 * [clickAttack] for that). False while inactive.
+	 */
+	fun holdAttack(guard: (HitResult?) -> String?): Boolean {
+		if (!active) return false
+		holdAttackTick = HotbarSwapGuard.currentTick()
+		holdAttackGuard = guard
+		return true
+	}
+
+	fun releaseAttack() {
+		holdAttackTick = -1L
+		holdAttackGuard = null
+	}
+
+	/** A [holdAttack] renewed this tick or the one before. */
+	val isHoldingAttack: Boolean
+		get() = holdAttackTick >= 0 && HotbarSwapGuard.currentTick() - holdAttackTick <= 1
+
+	/** isDown of the attack key while active: down only during a [holdAttack] whose guard accepts the fresh crosshair. */
+	fun attackKeyDown(): Boolean {
+		if (!active || !isHoldingAttack) return false
+		val blocked = holdAttackGuard?.invoke(Minecraft.getInstance().hitResult) ?: return true
+		AutomationDebug.throttled("attackHoldBlocked") { "ATTACK hold kept up: $blocked" }
+		return false
 	}
 
 	/** `Minecraft.startUseItem` head: a use while the key is held came from the hold ([lastHeldUseTick]). */
@@ -227,9 +297,9 @@ internal object AutomationInput {
 		if (!active) return -1
 		val options = Minecraft.getInstance().options
 		return when {
-			mapping === options.keyShift -> if (sneak) 1 else if (keepHeldKeys) -1 else 0
-			mapping === options.keyUse -> if (useKeyDown()) 1 else 0
-			mapping === options.keyAttack -> if (keepHeldKeys) -1 else 0
+			mapping === options.keyShift -> if (sneak) 1 else if (keepHeldKeys || playerMovement) -1 else 0
+			mapping === options.keyUse -> if (useKeyDown()) 1 else if (playerHands) -1 else 0
+			mapping === options.keyAttack -> if (attackKeyDown()) 1 else if (keepHeldKeys || playerHands) -1 else 0
 			else -> -1
 		}
 	}
@@ -238,6 +308,7 @@ internal object AutomationInput {
 		if (!active) return -1
 		val options = Minecraft.getInstance().options
 		if (mapping === options.keyUse) {
+			if (playerHands && pendingUseClicks <= 0) return -1
 			drain(mapping)
 			if (pendingUseClicks <= 0) return 0
 			pendingUseClicks--
@@ -253,7 +324,7 @@ internal object AutomationInput {
 			return 1
 		}
 		if (mapping === options.keyAttack) {
-			if (keepHeldKeys && pendingAttackClicks <= 0) return -1
+			if ((keepHeldKeys || playerHands) && pendingAttackClicks <= 0) return -1
 			drain(mapping)
 			if (pendingAttackClicks <= 0) return 0
 			pendingAttackClicks--
@@ -270,6 +341,8 @@ internal object AutomationInput {
 		val hotbar = options.keyHotbarSlots
 		for (index in hotbar.indices) {
 			if (hotbar[index] !== mapping) continue
+			// Never in the tick of a queued bot click: vanilla handles hotbar keys first, the click would take the new item.
+			if (playerHotbar && pendingHotbarSlot < 0 && pendingUseClicks <= 0 && pendingAttackClicks <= 0) return -1
 			drain(mapping)
 			if (pendingHotbarSlot != index) return 0
 			pendingHotbarSlot = -1

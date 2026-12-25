@@ -741,8 +741,7 @@ object ProfilesFeature {
 
 	private fun itemId(stack: ItemStack): String {
 		if (stack.isEmpty) return ""
-		val id = stack.get(DataComponents.CUSTOM_DATA)?.copyTag()?.getString("id")?.orElse("").orEmpty()
-		return id.ifEmpty { BuiltInRegistries.ITEM.getKey(stack.item).toString() }
+		return SkyBlockItemIds.of(stack).ifEmpty { BuiltInRegistries.ITEM.getKey(stack.item).toString() }
 	}
 
 	/** A blocked click in the words of a macro start: the loadout-key messages talk about keybinds. */

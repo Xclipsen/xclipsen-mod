@@ -6,7 +6,8 @@ import java.util.UUID
 import kotlin.random.Random
 
 /**
- * Simulated client→server latency for the inputs the bot's timing depends on: AOTV clicks and bullet right-clicks.
+ * Simulated client→server latency for the inputs the bot's timing depends on: AOTV clicks, bullet right-clicks and the
+ * dig actions of the mining sim.
  * The server sees each input [SimSettings.INPUT_LATENCY] (+ up to [SimSettings.INPUT_JITTER]) ticks late, like on
  * Hypixel. Inputs of one player keep their order, as on a real TCP connection. Server thread only.
  */
@@ -19,9 +20,9 @@ object InputLatency {
 
 	/**
 	 * Runs [action] with the player and the applied delay in ticks, right now when there is no latency, otherwise on
-	 * the due tick (dropped if the player left by then).
+	 * the due tick (dropped if the player left by then). [trace] false keeps frequent inputs (digging) out of the log.
 	 */
-	fun submit(player: ServerPlayer, label: String, action: (ServerPlayer, Int) -> Unit) {
+	fun submit(player: ServerPlayer, label: String, trace: Boolean = true, action: (ServerPlayer, Int) -> Unit) {
 		val now = player.level().server.tickCount
 		val latency = SimSettings.INPUT_LATENCY.value
 		val jitter = SimSettings.INPUT_JITTER.value
@@ -33,7 +34,7 @@ object InputLatency {
 		}
 		lastDue[player.uuid] = due
 		pending.add(Pending(player.uuid, now, due, label, action))
-		if (SimSettings.VERBOSE_LOG.value) {
+		if (trace && SimSettings.VERBOSE_LOG.value) {
 			TestWorld.LOGGER.info("[HideonleafSim] {} input '{}' delayed {} ticks", player.plainTextName, label, due - now)
 		}
 	}

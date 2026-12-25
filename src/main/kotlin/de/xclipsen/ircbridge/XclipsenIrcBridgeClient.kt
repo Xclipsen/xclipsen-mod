@@ -4,6 +4,13 @@ import com.mojang.brigadier.arguments.IntegerArgumentType
 import com.mojang.brigadier.arguments.StringArgumentType
 import com.mojang.brigadier.builder.LiteralArgumentBuilder
 import com.mojang.brigadier.context.CommandContext
+import de.xclipsen.ircbridge.autominer.AutoMinerBot
+import de.xclipsen.ircbridge.autominer.AutoMinerDriver
+import de.xclipsen.ircbridge.autominer.CommissionMacro
+import de.xclipsen.ircbridge.autominer.CommissionMacroOptions
+import de.xclipsen.ircbridge.autominer.MinerDriver
+import de.xclipsen.ircbridge.autominer.AutoMinerDebug
+import de.xclipsen.ircbridge.autominer.AutoMinerOptions
 import de.xclipsen.ircbridge.automation.safety.BotStopCause
 import de.xclipsen.ircbridge.divan.DivanTreasureFeature
 import de.xclipsen.ircbridge.divan.DivanTreasureMacro
@@ -15,7 +22,6 @@ import de.xclipsen.ircbridge.hideonleaf.HideonleafEscapeCache
 import de.xclipsen.ircbridge.hideonleaf.HideonleafMacroOptions
 import de.xclipsen.ircbridge.hideonleaf.HideonleafRunStats
 import de.xclipsen.ircbridge.hideonleaf.HideonleafProfitTracker
-import de.xclipsen.ircbridge.hideonleaf.HideonleafStopCause
 import de.xclipsen.ircbridge.hideonleaf.HideonleafTelemetry
 import de.xclipsen.ircbridge.minigame.client.MinigameCommands
 import de.xclipsen.ircbridge.minigame.client.MinigameController
@@ -113,12 +119,16 @@ class XclipsenIrcBridgeClient : ClientModInitializer {
 		config = configManager.load(Minecraft.getInstance().user.profileId)
 		ShizoPackCompatibilityFeature.onConfigChanged(config)
 		HideonleafMacroOptions.apply(config)
+		AutoMinerOptions.apply(config)
+		CommissionMacroOptions.apply(config)
 		LocationTracker.init()
 		minigameController.initialize()
 		HideonleafShardTracker.init()
 		HideonleafProfitTracker.init()
 		ExperimentsProfitTracker.init()
 		HideonleafBot.init()
+		AutoMinerBot.init()
+		CommissionMacro.init()
 		MacroLauncher.init()
 		SpotifyLyricsFeature.init()
 		MiningSpreadFeature.initialize()
@@ -155,11 +165,13 @@ class XclipsenIrcBridgeClient : ClientModInitializer {
 			ChScannerFeature.onWorldChange()
 			HideonleafShardTracker.shutdown()
 			HideonleafBot.shutdown()
+			AutoMinerBot.shutdown()
 			DivanTreasureMacro.shutdown()
 			HideonleafProfitTracker.shutdown()
 			ExperimentsProfitTracker.shutdown()
 			HideonleafTelemetry.shutdown()
 			HideonleafDebugUpload.shutdown()
+			MiningDiagnostics.shutdown()
 			HighClassDiceTrackerFeature.shutdown()
 			MortDoorBarrierFeature.onWorldChange()
 			backendBridge.shutdown()
@@ -212,9 +224,11 @@ class XclipsenIrcBridgeClient : ClientModInitializer {
 			ProfilesFeature.onIncomingGameMessage(message, overlay)
 			DailiesFeature.onIncomingGameMessage(message, overlay)
 			HideonleafBot.onGameMessage(message, overlay)
+			AutoMinerBot.onGameMessage(message, overlay)
 			HideonleafProfitTracker.onGameMessage(message, overlay)
 			ExperimentsProfitTracker.onGameMessage(message, overlay)
 			HideonleafTelemetry.onGameMessage(message, overlay)
+			MiningDiagnostics.onGameMessage(message, overlay)
 			onDivanMessage(message.string, overlay)
 			if (!overlay) WaypointFeature.onChatMessage(message)
 			if (!overlay) ExperimentationTableFeature.onChatMessage(message)
@@ -382,6 +396,16 @@ class XclipsenIrcBridgeClient : ClientModInitializer {
 							.then(ClientCommandManager.literal("stop").executes(::stopHideonleafBot)),
 					)
 					.then(
+						ClientCommandManager.literal("miner")
+							.then(ClientCommandManager.literal("start").executes(::startAutoMiner))
+							.then(ClientCommandManager.literal("stop").executes(::stopAutoMiner)),
+					)
+					.then(
+						ClientCommandManager.literal("commissionmacro")
+							.then(ClientCommandManager.literal("start").executes(::startCommissionMacro))
+							.then(ClientCommandManager.literal("stop").executes(::stopCommissionMacro)),
+					)
+					.then(
 						ClientCommandManager.literal("divan")
 							.then(ClientCommandManager.literal("start").executes(::startDivanMacro))
 							.then(ClientCommandManager.literal("stop").executes(::stopDivanMacro)),
@@ -461,6 +485,20 @@ class XclipsenIrcBridgeClient : ClientModInitializer {
 							.then(HideonleafScanner.devCommand(::requireDevMode))
 							.then(HideonleafTelemetry.devCommand(::requireDevMode))
 							.then(HideonleafDebugUpload.devCommand(::requireDevMode))
+							.then(
+								MiningDiagnostics.devCommand(::requireDevMode)
+									.then(ClientCommandManager.literal("status").executes { showDevStatus(it, "miner") { AutoMinerBot.statusLine(AutoMinerDriver) } })
+									.then(
+										ClientCommandManager.literal("debug")
+											.then(ClientCommandManager.literal("on").executes { setAutoMinerDebug(it, true) })
+											.then(ClientCommandManager.literal("off").executes { setAutoMinerDebug(it, false) }),
+									)
+									.then(devStatusCommand("failsafe") { AutoMinerBot.failsafeStatusLine(AutoMinerDriver) }),
+							)
+							.then(
+								devStatusCommand("commissionmacro") { AutoMinerBot.statusLine(CommissionMacro) }
+									.then(devStatusCommand("failsafe") { AutoMinerBot.failsafeStatusLine(CommissionMacro) }),
+							)
 							.then(HideonleafFightRecorder.devCommand(::requireDevMode))
 							.then(HideonleafEscapeCache.devCommand(::requireDevMode))
 							.then(worldScanCommand())
@@ -811,6 +849,7 @@ class XclipsenIrcBridgeClient : ClientModInitializer {
 		} catch (exception: IOException) {
 			// The macro follows its module even when the file cannot be written: switching the module off must stop it.
 			applyHideonleafMacroConfig(config)
+			applyAutoMinerConfig(config)
 			throw exception
 		}
 		this.config = config
@@ -836,12 +875,28 @@ class XclipsenIrcBridgeClient : ClientModInitializer {
 		DailiesFeature.onConfigChanged()
 		SpotifyLyricsFeature.onConfigChanged(config)
 		applyHideonleafMacroConfig()
+		applyAutoMinerConfig()
+	}
+
+	/**
+	 * Hands the Auto Miner's and the Commission Macro's settings to the mining engine and stops a running module once its
+	 * switch is off.
+	 */
+	private fun applyAutoMinerConfig(config: BridgeConfig = this.config) {
+		AutoMinerOptions.apply(config)
+		CommissionMacroOptions.apply(config)
+		if (!config.autoMinerModuleEnabled && AutoMinerBot.isRunning(AutoMinerDriver)) {
+			AutoMinerBot.stop("Auto Miner module disabled", BotStopCause.USER)
+		}
+		if (!config.commissionMacroModuleEnabled && AutoMinerBot.isRunning(CommissionMacro)) {
+			AutoMinerBot.stop("Commission Macro module disabled", BotStopCause.USER)
+		}
 	}
 
 	/** Hands the Hideonleaf Macro module's settings to the macro and stops a running macro once the module is off. */
 	private fun applyHideonleafMacroConfig(config: BridgeConfig = this.config) {
 		HideonleafMacroOptions.apply(config)
-		if (!config.hideonleafMacroEnabled) HideonleafBot.stop("Hideonleaf Macro module disabled", HideonleafStopCause.USER)
+		if (!config.hideonleafMacroEnabled) HideonleafBot.stop("Hideonleaf Macro module disabled", BotStopCause.USER)
 	}
 
 	@Throws(IOException::class)
@@ -1186,15 +1241,50 @@ class XclipsenIrcBridgeClient : ClientModInitializer {
 
 	private fun devStatusCommand(name: String, status: () -> String): LiteralArgumentBuilder<FabricClientCommandSource> =
 		ClientCommandManager.literal(name).then(
-			ClientCommandManager.literal("status").executes { context ->
-				if (!requireDevMode(context)) {
-					0
-				} else {
-					DevStatusFormatter.format(name, status()).forEach(context.source::sendFeedback)
-					1
-				}
-			},
+			ClientCommandManager.literal("status").executes { context -> showDevStatus(context, name, status) },
 		)
+
+	private fun showDevStatus(context: CommandContext<FabricClientCommandSource>, name: String, status: () -> String): Int {
+		if (!requireDevMode(context)) return 0
+		DevStatusFormatter.format(name, status()).forEach(context.source::sendFeedback)
+		return 1
+	}
+
+	private fun setAutoMinerDebug(context: CommandContext<FabricClientCommandSource>, on: Boolean): Int {
+		if (!requireDevMode(context)) return 0
+		AutoMinerDebug.set(on)
+		context.source.sendFeedback(Component.literal("Auto Miner debug trace ${if (on) "enabled ([AMDBG] lines in latest.log)" else "disabled"}."))
+		return 1
+	}
+
+	private fun startAutoMiner(context: CommandContext<FabricClientCommandSource>): Int =
+		startMiningModule(context, AutoMinerDriver, "/xclipsen miner stop")
+
+	private fun stopAutoMiner(context: CommandContext<FabricClientCommandSource>): Int = stopMiningModule(context, AutoMinerDriver)
+
+	private fun startCommissionMacro(context: CommandContext<FabricClientCommandSource>): Int =
+		startMiningModule(context, CommissionMacro, "/xclipsen commissionmacro stop")
+
+	private fun stopCommissionMacro(context: CommandContext<FabricClientCommandSource>): Int = stopMiningModule(context, CommissionMacro)
+
+	private fun startMiningModule(context: CommandContext<FabricClientCommandSource>, module: MinerDriver, stopCommand: String): Int {
+		if (AutoMinerBot.isRunning(module)) {
+			context.source.sendFeedback(Component.literal("${module.settings.label} is already running. Use $stopCommand."))
+			return 0
+		}
+		// Applies the module's profile and loadout first; every refusal (another module running too) is announced in chat.
+		return if (MacroLauncher.start(Minecraft.getInstance(), module.launcher)) 1 else 0
+	}
+
+	private fun stopMiningModule(context: CommandContext<FabricClientCommandSource>, module: MinerDriver): Int {
+		if (MacroLauncher.cancel(module.launcher)) return 1
+		if (!AutoMinerBot.isRunning(module)) {
+			context.source.sendFeedback(Component.literal("${module.settings.label} is not running."))
+			return 0
+		}
+		AutoMinerBot.stop("stopped by command", BotStopCause.USER)
+		return 1
+	}
 
 	private fun setHideonleafDebug(context: CommandContext<FabricClientCommandSource>, on: Boolean): Int {
 		if (!requireDevMode(context)) return 0
@@ -1218,7 +1308,7 @@ class XclipsenIrcBridgeClient : ClientModInitializer {
 			context.source.sendFeedback(Component.literal("Hideonleaf Bot is not running."))
 			return 0
 		}
-		HideonleafBot.stop("stopped by command", HideonleafStopCause.USER)
+		HideonleafBot.stop("stopped by command", BotStopCause.USER)
 		return 1
 	}
 
@@ -1362,9 +1452,11 @@ class XclipsenIrcBridgeClient : ClientModInitializer {
 		HideonleafJumpBoostOff.onTick(client)
 		MacroLauncher.onTick(client)
 		HideonleafBot.onTick(client)
+		AutoMinerBot.onTick(client)
 		DivanTreasureMacro.onTick(client)
 		HideonleafTelemetry.onTick(client)
 		HideonleafDebugUpload.onTick()
+		MiningDiagnostics.onTick(client)
 		AutoSprintFeature.onTick(client)
 		M5Feature.onTick(client)
 		PickaxeAbilityCooldownFeature.onTick(client)
@@ -1449,6 +1541,7 @@ class XclipsenIrcBridgeClient : ClientModInitializer {
 			ClientSessionLifecycle.invalidate()
 			resetPlayerRuntimeState(playDisconnect = true)
 			HideonleafDebugUpload.onAccountChanged()
+			MiningDiagnostics.onAccountChanged()
 			minigameController.onAccountChanged()
 			backendBridge.stop()
 			resetModBackendLogin()
@@ -1484,9 +1577,11 @@ class XclipsenIrcBridgeClient : ClientModInitializer {
 		ForagingCleanupFeature.onWorldChange()
 		ShulkerTracerRenderer.onWorldChange()
 		HideonleafBot.onWorldChange(disconnect = playDisconnect)
+		AutoMinerBot.onWorldChange(disconnect = playDisconnect)
 		DivanTreasureMacro.onWorldChange(disconnect = playDisconnect)
 		HideonleafTelemetry.onWorldChange(disconnect = playDisconnect)
 		if (playDisconnect) HideonleafDebugUpload.onDisconnect()
+		MiningDiagnostics.onWorldChange(disconnect = playDisconnect)
 		if (playDisconnect) HideonleafRunStats.onDisconnect()
 		FloorDropEspFeature.onWorldChange()
 		DuplicoEspFeature.onWorldChange()

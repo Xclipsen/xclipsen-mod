@@ -19,8 +19,8 @@ import net.minecraft.world.entity.player.Player
 import net.minecraft.world.level.Level
 
 /**
- * Server side of the dev testmod: a fake Hypixel SkyBlock server inside the `galatea_test` singleplayer world.
- * Every handler is a no-op in other worlds.
+ * Server side of the dev testmod: a fake Hypixel SkyBlock server inside the `galatea_test` (Hideonleaf) and
+ * `dwarven_test` (mining) singleplayer worlds. Every handler is a no-op in other worlds.
  */
 class XclipsenTestmod : ModInitializer {
 	override fun onInitialize() {
@@ -33,18 +33,35 @@ class XclipsenTestmod : ModInitializer {
 				SimSettings.applyLive(server)
 			}
 			HideonleafSimulation.onServerStarted(server)
+			MiningSimulation.onServerStarted(server)
+		}
+		ServerLifecycleEvents.SERVER_STOPPING.register { server ->
+			MiningSimulation.onServerStopping(server)
+			SimPickobulus.restoreAll(server)
 		}
 		ServerLifecycleEvents.SERVER_STOPPED.register { _ ->
 			if (TestWorld.active) LocationBridge.publish(null, "")
 			HideonleafSimulation.onServerStopped()
+			MiningSimulation.onServerStopped()
+			SimPickaxeAbility.reset()
 			AotvSimulation.reset()
 			InputLatency.reset()
 			SimSettings.onServerStopped()
 			TestWorld.onServerStopped()
 		}
-		ServerTickEvents.END_SERVER_TICK.register { server -> HideonleafSimulation.tick(server) }
+		ServerTickEvents.END_SERVER_TICK.register { server ->
+			HideonleafSimulation.tick(server)
+			MiningSimulation.tick(server)
+			SimPickobulus.tick(server)
+			SimPickaxeAbility.tick(server)
+			SimPlayers.tickAttributes(server)
+		}
 		ServerEntityEvents.ENTITY_LOAD.register { entity, _ -> HideonleafSimulation.onEntityLoad(entity) }
-		ServerPlayConnectionEvents.JOIN.register { handler, _, _ -> HideonleafSimulation.onPlayerJoin(handler.player) }
+		ServerPlayConnectionEvents.JOIN.register { handler, _, _ ->
+			HideonleafSimulation.onPlayerJoin(handler.player)
+			MiningSimulation.onPlayerJoin(handler.player)
+		}
+		ServerPlayConnectionEvents.DISCONNECT.register { handler, _ -> MiningSimulation.onPlayerLeave(handler.player) }
 		ServerPlayerEvents.AFTER_RESPAWN.register { _, newPlayer, alive -> SimPlayers.onRespawn(newPlayer, alive) }
 		ServerLivingEntityEvents.ALLOW_DAMAGE.register { entity, source, _ -> SimPlayers.allowDamage(entity, source) }
 		CommandRegistrationCallback.EVENT.register { dispatcher, _, _ -> TestCommands.register(dispatcher) }
@@ -71,6 +88,8 @@ class XclipsenTestmod : ModInitializer {
 
 	private fun useAspectOfTheVoid(player: Player, level: Level, hand: InteractionHand): InteractionResult {
 		if (level.isClientSide() || !TestWorld.active || player !is ServerPlayer) return InteractionResult.PASS
+		// One right click with the drill arrives as a use on the block and a use of the item; the ability takes it once.
+		if (hand == InteractionHand.MAIN_HAND && SimPickaxeAbility.onUse(player)) return InteractionResult.SUCCESS
 		val stack = player.getItemInHand(hand)
 		if (SkyblockItems.skyblockId(stack) != SkyblockItems.ASPECT_OF_THE_VOID) {
 			val deflects = SimSettings.RIGHT_CLICK_DEFLECTS.value && hand == InteractionHand.MAIN_HAND && HideonleafSimulation.onUseClick(player)

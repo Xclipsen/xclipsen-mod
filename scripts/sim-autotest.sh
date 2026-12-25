@@ -1,18 +1,41 @@
 #!/usr/bin/env bash
-# Runs the Hideonleaf bot unattended in the testmod's fake Hypixel (`runTestmodAuto`) on a virtual X display (Xvfb,
-# Mesa software rendering) and prints its run statistics. See docs/hideonleaf-planner.md.
+# Runs the Hideonleaf bot (or, with XCLIPSEN_SIM_SCENARIO=mining, a miner in the Dwarven Mines) unattended in the
+# testmod's fake Hypixel (`runTestmodAuto`) on a virtual X display (Xvfb, Mesa software rendering) and prints its run
+# statistics. See docs/hideonleaf-planner.md and, for mining, docs/testing.md. Gradle always runs with -PskipUpload:
+# a sim run never uploads a build into the privat release channel.
 #
 # Usage: scripts/sim-autotest.sh [seconds]      (bot run time, default 300)
 #
 # Environment (all optional):
+#   XCLIPSEN_SIM_SCENARIO       hideonleaf (default) or mining: the Dwarven Mines world (dwarven_test) with Hypixel-style
+#                               server-side mining; the report shows blocks, blocks/min, powder, break and regen times
+#   XCLIPSEN_SIM_MINER          mining: auto (default: the Auto Miner via /xclipsen miner start when that command
+#                               exists, else the scripted miner), macro, commission (the Commission Macro), scripted or none
+#   XCLIPSEN_SIM_MINER_CONFIG   mining: Auto Miner and Commission Macro settings for this run (not saved),
+#                               autoMiner<Field>=value or commissionMacro<Field>=value[,...]
+#                               (e.g. autoMinerMode=fastest,autoMinerMineshaftHunting=true)
+#   XCLIPSEN_SIM_SET            mining: sim settings for the run, key=value[,key=value...] (e.g. miningSpeed=3000,pingless=true)
+#   XCLIPSEN_SIM_GOURMAND_AT    mining: start the Mithril Gourmand this many seconds into the run
+#   XCLIPSEN_SIM_PORTAL_AT      mining: send the mineshaft portal line this many seconds into the run
+#   XCLIPSEN_SIM_COMMISSIONS    mining: 1 = show the sim's fake commissions (tab widget, progress, completion line) before
+#                               the start, for the Commission Macro (XCLIPSEN_SIM_MINER=commission); glacite = the
+#                               Glacite Tunnels set (Glacite/Umber/Tungsten/Onyx collectors); peridot = Peridot only, for
+#                               the walker's far trips to the listed spots
+#   XCLIPSEN_SIM_WALK           mining: walk while the miner runs, repeated: <keys>:<ticks>[,...] with keys forward, back,
+#                               left, right, jump, sneak, sprint joined by '+', or stop (e.g. forward:20,stop:40,left+sneak:15)
+#   XCLIPSEN_SIM_DUMMY          mining: x,y,z[;x,y,z...] feet positions of a dummy player only the client sees, moved to the
+#                               next one every 15 s (add autoMinerFailsafePlayerNearby=false, or
+#                               commissionMacroFailsafePlayerNearby=false, to XCLIPSEN_SIM_MINER_CONFIG)
 #   XCLIPSEN_SIM_LABEL          name of the run; output in build/sim-autotest/<label>/ (default: sim-<unix time>)
 #   XCLIPSEN_SIM_LATENCY        input latency in ticks; AutoTest adds a jitter of 0-1 (default 3: the Hypixel round trip)
 #   XCLIPSEN_SIM_VARIATION      macro route/target variation 0..1 (default: the macro default)
-#   XCLIPSEN_SIM_TERRAIN        Bobby world folder with the Galatea regions for a fresh world
-#                               (default: data/galatea-region when it exists, else the testmod default on lab)
+#   XCLIPSEN_SIM_TERRAIN        Bobby world folder with the Galatea regions for a fresh world (default: data/galatea-region
+#                               when it exists, else the testmod default on lab); mining: the merged Dwarven Mines regions
+#                               (default: data/dwarven-region, see docs/testing.md)
 #   XCLIPSEN_SIM_FRESH_WORLD    1 = build the test world from the terrain again (default: reuse the saved template)
 #   XCLIPSEN_SIM_DUMP_TERRAIN   write the planner terrain dump (TerrainDump) to this file before the bot starts
-#   XCLIPSEN_SIM_START_AT       x,y,z: put the player there on a platform that goes as the bot starts (e.g. above a shaft)
+#   XCLIPSEN_SIM_START_AT       x,y,z: put the player there on a platform that goes as the bot starts (e.g. above a shaft);
+#                               mining: on the ground, no platform (default -55.5,143,137.5, a Mithril-rich spot; empty = landing)
 #   XCLIPSEN_SIM_FOLLOW         Follow Bullet for this run: true or false (default: the macro default, false)
 #   XCLIPSEN_SIM_CLICK_DISTANCE Click Distance in blocks for this run (default: the macro default, 2.0)
 #   XCLIPSEN_SIM_SETTINGS       sim settings file ({"version":1,"settings":{...}}, see SimSettings) for this run;
@@ -44,6 +67,13 @@ if (( available_mb < min_available_mb )); then
 	exit 3
 fi
 
+scenario="${XCLIPSEN_SIM_SCENARIO:-hideonleaf}"
+case "$scenario" in
+	hideonleaf) level_id=galatea_test; template_name=world-template; default_terrain="$root/data/galatea-region" ;;
+	mining) level_id=dwarven_test; template_name=world-template-dwarven; default_terrain="$root/data/dwarven-region" ;;
+	*) echo "XCLIPSEN_SIM_SCENARIO must be hideonleaf or mining, got '$scenario'." >&2; exit 2 ;;
+esac
+
 seconds="${1:-300}"
 if ! [[ "$seconds" =~ ^[0-9]+$ ]] || (( seconds < 10 || seconds > 1800 )); then
 	echo "Run time must be 10..1800 seconds, got '$seconds'." >&2
@@ -57,8 +87,8 @@ fi
 
 base="$root/build/sim-autotest"
 run_dir="$base/run"
-world="$run_dir/saves/galatea_test"
-template="$base/world-template"
+world="$run_dir/saves/$level_id"
+template="$base/$template_name"
 out_dir="$base/$label"
 auth_file="$base/Xauthority"
 window_size="${XCLIPSEN_WINDOW_SIZE:-854x480}"
@@ -85,7 +115,7 @@ if [[ "${XCLIPSEN_SIM_FRESH_WORLD:-0}" == 1 || ! -d "$template" ]]; then
 else
 	fresh=0
 fi
-case "$world" in "$base"/run/saves/galatea_test) ;; *) echo "Unexpected world path $world" >&2; exit 2 ;; esac
+case "$world" in "$base"/run/saves/galatea_test | "$base"/run/saves/dwarven_test) ;; *) echo "Unexpected world path $world" >&2; exit 2 ;; esac
 rm -rf -- "$world"
 if (( fresh == 0 )); then
 	cp -a -- "$template" "$world"
@@ -99,8 +129,12 @@ elif [[ -n "${XCLIPSEN_SIM_SETTINGS:-}" ]]; then
 fi
 
 terrain="${XCLIPSEN_SIM_TERRAIN:-}"
-if [[ -z "$terrain" && -d "$root/data/galatea-region" ]]; then
-	terrain="$root/data/galatea-region"
+if [[ -z "$terrain" && -d "$default_terrain" ]]; then
+	terrain="$default_terrain"
+fi
+if [[ "$scenario" == mining && $fresh == 1 && -z "$terrain" ]]; then
+	echo "The mining scenario needs the Dwarven Mines terrain: merge it into data/dwarven-region (docs/testing.md) or set XCLIPSEN_SIM_TERRAIN." >&2
+	exit 2
 fi
 
 # Light client settings for software rendering; no first-launch screens that would keep the title screen away.
@@ -130,6 +164,8 @@ width="${window_size%x*}"
 height="${window_size#*x}"
 gradle_args=(
 	runTestmodAuto --console=plain
+	# Never upload a build into the privat release channel from a sim run (jar's uploadPrivateBuild finalizer).
+	-PskipUpload
 	"-PautotestSeconds=$seconds"
 	"-PautotestLatency=${XCLIPSEN_SIM_LATENCY:-3}"
 	"-PtestmodAutoRunDir=$run_dir"
@@ -137,10 +173,27 @@ gradle_args=(
 	"-PtestmodAutoGraphicsBackend=${XCLIPSEN_GRAPHICS_BACKEND:-OPENGL}"
 )
 [[ -n "${XCLIPSEN_SIM_VARIATION:-}" ]] && gradle_args+=("-PautotestVariation=$XCLIPSEN_SIM_VARIATION")
-[[ -n "$terrain" ]] && gradle_args+=("-PtestmodBobbyRegionDir=$terrain")
+if [[ "$scenario" == mining ]]; then
+	gradle_args+=(-PtestmodWorld=dwarven -PautotestScenario=mining "-PautotestMiner=${XCLIPSEN_SIM_MINER:-auto}")
+	[[ -n "$terrain" ]] && gradle_args+=("-PtestmodDwarvenRegionDir=$terrain")
+	[[ -n "${XCLIPSEN_SIM_SET:-}" ]] && gradle_args+=("-PautotestSet=$XCLIPSEN_SIM_SET")
+	[[ -n "${XCLIPSEN_SIM_GOURMAND_AT:-}" ]] && gradle_args+=("-PautotestGourmandAt=$XCLIPSEN_SIM_GOURMAND_AT")
+	[[ -n "${XCLIPSEN_SIM_PORTAL_AT:-}" ]] && gradle_args+=("-PautotestPortalAt=$XCLIPSEN_SIM_PORTAL_AT")
+	[[ -n "${XCLIPSEN_SIM_MINER_CONFIG:-}" ]] && gradle_args+=("-PautotestMinerConfig=$XCLIPSEN_SIM_MINER_CONFIG")
+	case "${XCLIPSEN_SIM_COMMISSIONS:-0}" in
+		1) gradle_args+=("-PautotestCommissions=true") ;;
+		glacite|peridot) gradle_args+=("-PautotestCommissions=$XCLIPSEN_SIM_COMMISSIONS") ;;
+	esac
+	[[ -n "${XCLIPSEN_SIM_WALK:-}" ]] && gradle_args+=("-PautotestWalk=$XCLIPSEN_SIM_WALK")
+	[[ -n "${XCLIPSEN_SIM_DUMMY:-}" ]] && gradle_args+=("-PautotestDummy=$XCLIPSEN_SIM_DUMMY")
+	start_at="${XCLIPSEN_SIM_START_AT--55.5,143,137.5}"
+	[[ -n "$start_at" ]] && gradle_args+=("-PautotestStartAt=$start_at")
+else
+	[[ -n "$terrain" ]] && gradle_args+=("-PtestmodBobbyRegionDir=$terrain")
+	[[ -n "${XCLIPSEN_SIM_START_AT:-}" ]] && gradle_args+=("-PautotestStartAt=$XCLIPSEN_SIM_START_AT")
+fi
 [[ -n "${XCLIPSEN_SIM_DUMP_TERRAIN:-}" ]] && gradle_args+=("-PautotestDumpTerrain=$(realpath -m "$XCLIPSEN_SIM_DUMP_TERRAIN")")
 [[ "${XCLIPSEN_SIM_JFR:-0}" == 1 ]] && gradle_args+=("-PtestmodAutoJfr=$out_dir/client.jfr")
-[[ -n "${XCLIPSEN_SIM_START_AT:-}" ]] && gradle_args+=("-PautotestStartAt=$XCLIPSEN_SIM_START_AT")
 [[ -n "${XCLIPSEN_SIM_FOLLOW:-}" ]] && gradle_args+=("-PautotestFollowBullet=$XCLIPSEN_SIM_FOLLOW")
 [[ -n "${XCLIPSEN_SIM_CLICK_DISTANCE:-}" ]] && gradle_args+=("-PautotestClickDistance=$XCLIPSEN_SIM_CLICK_DISTANCE")
 
@@ -149,7 +202,7 @@ export LP_NUM_THREADS="${LP_NUM_THREADS:-4}"
 export VK_DRIVER_FILES="${VK_DRIVER_FILES:-/usr/share/vulkan/icd.d/lvp_icd.json}"
 
 log_file="$out_dir/gradle.log"
-echo "Sim run '$label': ${seconds}s bot time, latency ${XCLIPSEN_SIM_LATENCY:-3}, variation ${XCLIPSEN_SIM_VARIATION:-default}," \
+echo "Sim run '$label' ($scenario): ${seconds}s bot time, latency ${XCLIPSEN_SIM_LATENCY:-3}, variation ${XCLIPSEN_SIM_VARIATION:-default}," \
 	"$( (( fresh )) && echo "fresh world from ${terrain:-the testmod default}" || echo "template world")"
 start_s=$SECONDS
 set +e
@@ -158,7 +211,7 @@ xvfb-run --auto-servernum --auth-file="$auth_file" --server-args="-screen 0 ${wi
 	> "$log_file" 2>&1 &
 run_pid=$!
 tail -n +1 --pid="$run_pid" -f "$log_file" 2>/dev/null \
-	| grep --line-buffered -E '\[AutoTest|\[TerrainDump\]|BUILD (SUCCESSFUL|FAILED)|What went wrong' || true
+	| grep --line-buffered -E '\[AutoTest|\[TerrainDump\]|\[MiningSim\] (RUN|CHAT)|BUILD (SUCCESSFUL|FAILED)|What went wrong' || true
 wait "$run_pid"
 status=$?
 set -e
@@ -179,6 +232,8 @@ if (( status != 0 )); then
 	tail -n 40 "$log_file" >&2
 	exit "$status"
 fi
-if [[ -f "$out_dir/client.log" ]]; then
+if [[ -f "$out_dir/client.log" && "$scenario" == mining ]]; then
+	python3 -I "$root/scripts/sim-mining-report.py" "$out_dir/client.log" | tee "$out_dir/report.txt"
+elif [[ -f "$out_dir/client.log" ]]; then
 	python3 -I "$root/scripts/sim-autotest-report.py" "$out_dir/client.log" | tee "$out_dir/report.txt"
 fi

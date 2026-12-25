@@ -1,5 +1,6 @@
 package de.xclipsen.ircbridge
 
+import de.xclipsen.ircbridge.autominer.AutoMinerBot
 import de.xclipsen.ircbridge.automation.AotvItems
 import de.xclipsen.ircbridge.automation.AotvNoInteract
 import de.xclipsen.ircbridge.automation.AutomationInput
@@ -9,7 +10,6 @@ import de.xclipsen.ircbridge.automation.WarpBlocks
 import de.xclipsen.ircbridge.automation.safety.BotStopCause
 import de.xclipsen.ircbridge.divan.DivanTreasureMacro
 import de.xclipsen.ircbridge.hideonleaf.HideonleafBot
-import de.xclipsen.ircbridge.hideonleaf.HideonleafStopCause
 import net.minecraft.ChatFormatting
 import net.minecraft.client.Minecraft
 import net.minecraft.client.player.LocalPlayer
@@ -101,8 +101,13 @@ object EtherwarpWaypointAssist {
 			return
 		}
 		if (HideonleafBot.isRunning) {
-			HideonleafBot.stop("paused by the etherwarp waypoint keybind", HideonleafStopCause.USER)
+			HideonleafBot.stop("paused by the etherwarp waypoint keybind", BotStopCause.USER)
 			feedback("Hideonleaf bot paused for the etherwarp; start it again when you want.", ChatFormatting.YELLOW)
+		}
+		if (AutoMinerBot.isRunning) {
+			val label = AutoMinerBot.runningLabel()
+			AutoMinerBot.stop("paused by the etherwarp waypoint keybind", BotStopCause.USER)
+			feedback("$label paused for the etherwarp; start it again when you want.", ChatFormatting.YELLOW)
 		}
 		if (DivanTreasureMacro.isRunning) {
 			DivanTreasureMacro.stop("paused by the etherwarp waypoint keybind", BotStopCause.USER)

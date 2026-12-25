@@ -3,6 +3,7 @@ package de.xclipsen.ircbridge.mixin
 import de.xclipsen.ircbridge.EtherwarpWaypointAssist
 import de.xclipsen.ircbridge.MousematFarmingKeybinds
 import de.xclipsen.ircbridge.MousematFeature
+import de.xclipsen.ircbridge.autominer.AutoMinerBot
 import de.xclipsen.ircbridge.automation.safety.BotOwnInput
 import de.xclipsen.ircbridge.divan.DivanTreasureMacro
 import de.xclipsen.ircbridge.hideonleaf.HideonleafBot
@@ -26,7 +27,9 @@ abstract class MouseHandlerMixin {
 		)],
 	)
 	private fun xclipsenLockMouseRotation(args: Args) {
-		if (!MousematFeature.shouldLockCamera() && !HideonleafBot.locksMouse() && !DivanTreasureMacro.locksMouse() && !EtherwarpWaypointAssist.locksMouse()) return
+		// The Auto Miner hands the camera over when the player turns the mouse on purpose.
+		if (AutoMinerBot.locksMouse()) AutoMinerBot.onLockedMouseTurn(args.get<Double>(0), args.get<Double>(1))
+		if (!MousematFeature.shouldLockCamera() && !HideonleafBot.locksMouse() && !AutoMinerBot.locksMouse() && !DivanTreasureMacro.locksMouse() && !EtherwarpWaypointAssist.locksMouse()) return
 		args.set(0, 0.0)
 		args.set(1, 0.0)
 	}
@@ -35,6 +38,7 @@ abstract class MouseHandlerMixin {
 	@Inject(method = ["handleAccumulatedMovement()V"], at = [At("HEAD")])
 	private fun xclipsenHideonleafRotation(ci: CallbackInfo) {
 		HideonleafBot.onFrame()
+		AutoMinerBot.onFrame()
 		DivanTreasureMacro.onFrame()
 		EtherwarpWaypointAssist.onFrame()
 	}
