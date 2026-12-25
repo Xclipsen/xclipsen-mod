@@ -300,7 +300,9 @@ python3 -I scripts/sim-travel-report.py [--compare <logs>] <client.log> ...
   step ("moved wrongly", for example a sneak over an edge while only one side has the talisman's step height). The report
   counts them; whether Hypixel does the same is not known.
 
-**Terrain.** `data/islands/<island>` or `data/<island>-region` (gitignored), merged with `scripts/merge-bobby-regions.py` from the Bobby caches:
+**Terrain.** `data/islands/<island>` or `data/<island>-region` (gitignored), merged with `scripts/merge-bobby-regions.py` from the Bobby caches. The
+trips fit the maps of December 2026 (the Hub's east side was rebuilt that month); on an older or newer map a trip may start or end
+inside a block, which the log shows as `full=-1` in its `REF` line or as "not started".
 
 | Island | Folder | Bobby folders on `netcup` |
 |---|---|---|

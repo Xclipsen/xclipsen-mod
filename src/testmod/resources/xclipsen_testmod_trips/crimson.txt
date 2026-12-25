@@ -4,8 +4,8 @@ island | crimson | CRIMSON_ISLE | -360,80,-430 | the_nether
 
 crimson | 1 | Straight 40 blocks | -360,86,-584 | -360,86,-544 | full speed and stopping | foot | stop<=0.5 turnback=0
 crimson | 2 | Spawn to the bridge | -360,80,-430 | -376,87,-530 | rounded corners at speed | foot | corner>=50 wall<=3
-crimson | 4a | Stairs up | -408,101,-527 | -390,119,-530 | real cost of stairs | foot | time<=1.15
-crimson | 4b | Stairs down | -390,119,-530 | -408,101,-527 | real cost of stairs | foot | time<=1.15
+crimson | 4a | Stairs up | -408,101,-527 | -390,118,-530 | real cost of stairs | foot | time<=1.15
+crimson | 4b | Stairs down | -390,118,-530 | -408,101,-527 | real cost of stairs | foot | time<=1.15
 crimson | 5 | Slope of full blocks | -447,53,-711 | -438,59,-707 | Autostep steps, jumps without it | foot | autostepjumps=0
 crimson | 11 | Spawn to the far side | -360,80,-430 | -431,83,-847 | chunks loading on the way, a long search | - | still<=10
 crimson | 13a | Mixed way | -399,71,-746 | -431,83,-847 | mix and style | - | walk>=60

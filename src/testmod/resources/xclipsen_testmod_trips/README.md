@@ -19,5 +19,5 @@ Every other line is a trip:
 - `<start>` and `<goal>`: feet cells `x,y,z` of the terrain, on a block that carries and not in water (seagrass counts as
   water), unless the trip is about just that.
 - `<with>`: `foot` (no warps), `body=x,y,z` (a solid body stands there) and `<sim setting>=<value>` for this trip only
-  (`SimSettings`, category travel); `-` = nothing.
+  (`SimSettings`, most of them in the category travel); `-` = nothing.
 - `<extra rules>`: checked besides the limits that hold for every trip, see `RULES` in `scripts/sim-travel-report.py`.
