@@ -136,12 +136,17 @@ object AutoMinerTargeting {
 	private var pickobulusSums = DoubleArray(0)
 	private var lastStatus = "idle"
 
+	/** The last [pick] found targets in reach that only other players hide from the eye. */
+	var hiddenByPlayer = false
+		private set
+
 	/**
 	 * The block to mine next under [request], or null when no target in reach can be seen (or no mining tool is held).
 	 * With [TargetRequest.after] it plans the block after the one being mined. Call it whenever a new target is needed;
 	 * between calls [isStillMinable] tells whether the current one still stands.
 	 */
 	fun pick(client: Minecraft, request: TargetRequest): TargetPick? {
+		hiddenByPlayer = false
 		val scene = scene(client, request) ?: return null
 		val value = valueModel(scene, request)
 		val after = request.after
@@ -165,7 +170,10 @@ object AutoMinerTargeting {
 				evaluated = search(fallback)
 			}
 		}
-		if (evaluated.isEmpty()) return none("no visible target (${candidates.size} in reach)")
+		if (evaluated.isEmpty()) {
+			hiddenByPlayer = scene.hiddenByObstacles()
+			return none("no visible target (${candidates.size} in reach${if (hiddenByPlayer) ", a player is in the way" else ""})")
+		}
 		val scores = DoubleArray(evaluated.size) { evaluated[it].score }
 		val bestScore = scores.max()
 		val index = AutoMinerScoring.pickIndex(scores, variation, request.random, value.variationScale(bestScore))

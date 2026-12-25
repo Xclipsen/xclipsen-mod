@@ -1,6 +1,5 @@
 package de.xclipsen.ircbridge.autominer
 
-import de.xclipsen.ircbridge.automation.safety.BotFailsafe
 import de.xclipsen.ircbridge.automation.safety.BotFailsafeAlert
 
 /**
@@ -33,10 +32,6 @@ class MinerSettings internal constructor(
 	@Volatile
 	var forcedRotation = true
 
-	/** Blocks around the player that another player must not enter; 0 = off. */
-	@Volatile
-	var playerRadius = BotFailsafe.DEFAULT_NEARBY_PLAYER_RADIUS
-
 	@Volatile
 	var staffChat = true
 
@@ -66,8 +61,6 @@ class MinerSettings internal constructor(
 		val idleTimeoutSeconds: Int,
 		val maxRuntimeMinutes: Int,
 		val forcedRotation: Boolean,
-		val playerNearby: Boolean,
-		val playerRadius: Int,
 		val staffChat: Boolean,
 		val nameMention: Boolean,
 		val chatWords: String,
@@ -86,11 +79,6 @@ class MinerSettings internal constructor(
 		idleTimeoutSeconds = stored.idleTimeoutSeconds.coerceIn(AutoMinerOptions.MIN_IDLE_TIMEOUT_SECONDS, AutoMinerOptions.MAX_IDLE_TIMEOUT_SECONDS)
 		maxRuntimeMinutes = stored.maxRuntimeMinutes.coerceIn(0, AutoMinerOptions.MAX_RUNTIME_LIMIT_MINUTES)
 		forcedRotation = stored.forcedRotation
-		playerRadius = if (stored.playerNearby) {
-			stored.playerRadius.coerceIn(AutoMinerOptions.MIN_PLAYER_RADIUS, AutoMinerOptions.MAX_PLAYER_RADIUS).toDouble()
-		} else {
-			0.0
-		}
 		staffChat = stored.staffChat
 		nameMention = stored.nameMention
 		chatWords = AutoMinerOptions.parseChatWords(stored.chatWords)

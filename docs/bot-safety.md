@@ -74,22 +74,42 @@ full-inventory line as a warning. Every other guard stays off; it checks death, 
 world changes itself (they depend on its hops and the trip to Galatea) and records them.
 
 The Auto Miner (`autominer/AutoMinerBot`) passes: its tool slot watched, the held slot, death, island, server and
-world change, forced rotation (setting, 25°), low health (setting, 35 %), another player within its radius with
-`nearbyPlayerMs = 0` (la: stop at once), staff chat, name mention, its chat words, and the full-inventory line as a
-warning. It expects no damage (the damage guard stays off; mobs hit miners). The Commission Macro runs the same engine
+world change, forced rotation (setting, 25°), low health (setting, 35 %), staff chat, name mention, its chat words, and
+the full-inventory line as a warning. Players nearby do not stop it (la 2026-12-25); only one in the way counts (below).
+It expects no damage (the damage guard stays off; mobs hit miners). The Commission Macro runs the same engine
 with its own failsafe settings and `BotFailsafe` (one per module label). Its only moves of its own are its walks and warps
 (Glacite Tunnels only; the stationary Auto Miner never moves the body beyond its small steps): `CommissionWalker` presses the vanilla movement keys through `WalkKeys`
 (no packets), yields at once to the player's own movement keys (`WalkKeys.playerPressing`, their real key state) or
 their camera turns while it waits (free mouse), and walks on 2 s after the last one; it never walks during a claim
 trip; three walks given up in a row, 15 s without moving while walking or a fall of more than 4.5 blocks stop it as a
-failsafe (recorded as guard `walk`), and spots near other players are skipped. Otherwise the
+failsafe (recorded as guard `walk`). Otherwise the
 player may walk, sneak, sprint and jump meanwhile (`AutomationInput.playerMovement`); both stay far below the teleport
 jump, so every position jump is still a teleport. Its attack key stays down the whole time it mines (la: like a held left
 click, also between blocks and while the camera turns); its `holdAttack` guard lets it up only over an entity, so neither
 the hold nor a click lands on a player or NPC. Its targeting treats every other player's hitbox (inflated by
-`AutoMinerTargeting.PLAYER_CLEARANCE`, 0.3) as an obstacle in the line of sight, drops a target once a player steps
-into the line and checks the Pickobulus throw the same way. It records entering a Glacite Mineshaft itself; every screen stops it
+`AutoMinerTargeting.PLAYER_CLEARANCE`, 0.3) as an obstacle in the line of sight and checks the Pickobulus throw the same
+way. It records entering a Glacite Mineshaft itself; every screen stops it
 through `BotScreenPolicy`, a server menu right after the player's own key or click (`ownMenu`) quietly.
+
+### A player in the way (Auto Miner, Commission Macro)
+
+`autominer/PlayerInWay` (pure) replaces the player-nearby guard there (la 2026-12-25). In steps:
+
+1. A player steps into the line to the current block: the camera moves to a part of the block that shows past them; with
+   none the block rests for 2 s (`REST_TICKS`) and the next pick takes another one, so a player who steps in and out of
+   the line does not make the camera swing back and forth.
+2. No block in reach can be hit because of the player (`AutoMinerTargeting.hiddenByPlayer`): the run waits with the mouse
+   free and Walk to Ore walks a block or two aside, to the nearest spot that sees ore past them (`PlayerCells`; its usual
+   rules, so never off an edge).
+3. A player holds up the walk (25 ticks without progress, their hitbox within 0.8 blocks ahead): it plans the way around
+   them, straight on when there is none.
+4. 10 s (`LIMIT_TICKS`) without a mined block because of a player: a failsafe stop with the alarm, "a player is in the way
+   for 10 s", recorded as guard `player in the way`. Gaps between two reports count 3 s at most and gaps over 5 s start the
+   time over, so slow digs and long walks in between are not held against a player who only passes. The player's own
+   input while waiting starts it over too.
+
+NPCs and mobs with a player model count the same: they block the crosshair too. The status line shows `playerBlocks=`
+(targets given up) and `playerLost=` (ticks lost so far).
 
 ## Failsafe alert
 
