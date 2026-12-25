@@ -1,5 +1,17 @@
 #!/usr/bin/env python3
-"""Tells which Hypixel mining island each Bobby world cache folder holds, read-only.
+"""Tells which Hypixel island each Bobby world cache folder holds, and merges them into one folder per island.
+
+Without options it reads the given folders as mining islands (see below). For all SkyBlock islands:
+
+    python3 -I scripts/bobby-island-report.py --islands ROOT...              # folder -> island table, read-only
+    python3 -I scripts/bobby-island-report.py --merge=data/islands ROOT...   # also writes data/islands/<island>/ and README.md
+
+ROOT is searched for region files at any depth. Both can be run again at any time: new folders only have to lie under a ROOT, unchanged
+region files come from the cache file (`<merge folder>/.index.json`). How the islands are told apart and which copy of a chunk wins:
+"All islands" below and docs/testing.md.
+
+Mining islands:
+
 
 Counts the blocks that mark the mining islands in every folder (region files `r.X.Z.mca` directly inside), compares
 the folders block by block where they overlap (two lobbies of one island are nearly identical there) and prints a
@@ -19,11 +31,17 @@ Rules (block coordinates):
 26.x palettes store a block as a string or as a compound with `""` or `id` (+ `properties`). See docs/testing.md.
 """
 import argparse
+import collections
 import gzip
+import hashlib
+import importlib.util
+import json
+import multiprocessing
 import os
 import random
 import struct
 import sys
+import time
 import zlib
 
 SECTOR = 4096
@@ -260,11 +278,427 @@ def same_map(a, b, rng):
     return (same / (same + differ) if same + differ else None), len(common)
 
 
+# --- All islands ---
+#
+# The outer SkyBlock islands share one coordinate system, so Bobby puts them into the same numbered folders and only the place tells them
+# apart (`shared`). The others have their own system around 0,0 and folders of their own (`own`), and islands that differ from lobby to
+# lobby or player to player can't be merged: there the fullest folder is copied (`lobby`).
+#
+# An island is recognised by its known floors (scripts/bobby-island-floors.txt): a place where players stand, spread over the island.
+# Old versions of an island and foreign terrain at the same place fail that test.
+#
+# Newest chunk wins, with one exception. The server also shows neighbour islands, but cuts them off along a straight line (Galatea's
+# lobbies end the End at z -276 and Torrhus Canyon at z 212) and sends the chunks behind it empty. So a visit (chunks of one folder saved
+# without a pause of ten minutes) that misses more than VIEW_LOSS of an island counts as such a view: its empty and cut chunks are ignored.
+
+VISIT_PAUSE = 600
+VIEW_LOSS = 0.2
+FLOORS_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'bobby-island-floors.txt')
+MARKS = ('bedrock', 'stone_bricks', 'nether_bricks', 'infested_stone')  # tell the lobby islands apart
+OVERWORLD, NETHER, END = 'overworld', 'the_nether', 'the_end'
+
+# key: (title, kind, dimensions, block boxes minX, maxX, minZ, maxZ); the first box that holds a chunk of a shared folder wins
+ISLANDS = {
+    'the-park': ('The Park', 'shared', (OVERWORLD,), ((-512, -257, -144, -1), (-512, -289, 0, 111))),
+    'galatea': ('Galatea', 'shared', (OVERWORLD,), ((-1040, -513, -128, 111),)),
+    'torrhus-canyon': ('Torrhus Canyon', 'shared', (OVERWORLD,), ((-1040, -480, 112, 335),)),
+    'the-end': ('The End', 'shared', (OVERWORLD,), ((-816, -433, -432, -129),)),
+    'spiders-den': ("Spider's Den", 'shared', (OVERWORLD, NETHER), ((-432, -129, -400, -209), (-432, -209, -208, -129))),
+    'golemforge': ('Golemforge (Gold Mine)', 'shared', (OVERWORLD,), ((-128, 79, -368, -225),)),
+    'deep-caverns': ('Deep Caverns', 'shared', (OVERWORLD,), ((-128, 79, -640, -369),)),
+    'farming-islands': ('The Farming Islands', 'shared', (OVERWORLD,), ((80, 431, -672, -193),)),
+    'hub': ('Hub', 'shared', (OVERWORLD,), ((-288, 271, -208, 239),)),
+    'crimson-isle': ('Crimson Isle', 'shared', (NETHER, OVERWORLD), ((-784, 79, -1136, -401),)),
+    'dwarven-mines': ('Dwarven Mines + Glacite Tunnels', 'own', (OVERWORLD,), ((-272, 303, -256, 575),)),
+    'critter-safari': ('Critter Safari', 'own', (OVERWORLD,), ((-304, 175, -240, 223),)),
+    'jerrys-workshop': ("Jerry's Workshop", 'own', (OVERWORLD,), ((-240, 239, -224, 239),)),
+    'rift': ('The Rift', 'own', (END,), ((-400, 399, -400, 399),)),
+    'dungeon-hub': ('Dungeon Hub', 'own', (OVERWORLD,), ((-256, 143, -208, 239),)),
+    'lotus-atoll': ('Lotus Atoll', 'own', (OVERWORLD,), ((-240, 303, -272, 239),)),
+    'backwater-bayou': ('Backwater Bayou', 'own', (OVERWORLD,), ((-256, 303, -256, 255),)),
+    'main-lobby': ('Hypixel main lobby', 'own', (OVERWORLD,), ((-336, 335, -336, 335),)),
+    'crystal-hollows': ('Crystal Hollows', 'lobby', (OVERWORLD,), ((202, 823, 202, 823),)),
+    'garden': ('Garden', 'lobby', (OVERWORLD,), ((-240, 239, -240, 239),)),
+    'catacombs': ('Catacombs', 'lobby', (OVERWORLD,), ((-208, 239, -208, 239),)),
+    'kuudra': ('Kuudra', 'lobby', (OVERWORLD,), ((-208, 239, -208, 239),)),
+    'mineshaft': ('Glacite Mineshaft', 'lobby', (OVERWORLD,), ((-512, 511, -512, 511),)),
+}
+PASSABLE = {'light', 'vine', 'ladder', 'water', 'short_grass', 'tall_grass', 'fern', 'large_fern', 'torch', 'wall_torch', 'snow', 'rail', 'tripwire',
+            'lever', 'seagrass', 'leaf_litter', 'firefly_bush', 'bush', 'dead_bush', 'cobweb', 'glow_lichen', 'sugar_cane', 'wheat', 'carrots',
+            'potatoes', 'nether_wart', 'crimson_roots', 'warped_roots', 'nether_sprouts', 'hanging_roots', 'cave_vines', 'bubble_column', 'poppy'}
+PASSABLE_ENDS = ('_carpet', '_button', '_sign', '_banner', '_sapling', '_pressure_plate', '_tulip', '_flower', '_orchid', 'daisy', 'bluet', 'petals',
+                 '_mushroom', '_plant', '_fan', '_rail')
+
+
+def passable(name):
+    name = name.replace('minecraft:', '')
+    return 'minecraft:' + name in AIR or name in PASSABLE or name.endswith(PASSABLE_ENDS)
+
+
+def island_floors():
+    """{(cx, cz): [(island, x, y, z)]} and {island: number of floors} from the floors file (`island x,y,z x,y,z ...`, `#` comments)."""
+    by_chunk, total = {}, collections.Counter()
+    with open(FLOORS_FILE, encoding='utf-8') as handle:
+        for line in handle:
+            words = line.split('#')[0].split()
+            for word in words[1:]:
+                x, y, z = (int(v) for v in word.split(','))
+                by_chunk.setdefault((x >> 4, z >> 4), []).append((words[0], x, y, z))
+                total[words[0]] += 1
+    return by_chunk, total
+
+
+def section_indices(section):
+    """(palette names, 4096 palette indices as bytes or None if all are 0) of a section, or None without blocks."""
+    states = section.get('block_states') or {}
+    palette = [palette_name(entry) for entry in states.get('palette') or []]
+    longs = states.get('data')
+    if not palette or not longs or len(palette) == 1:
+        return (palette, None) if palette else None
+    bits = max(4, (len(palette) - 1).bit_length())
+    mask = (1 << bits) - 1
+    shifts = range(0, 64 // bits * bits, bits)
+    indices = [(value >> shift) & mask for value in longs for shift in shifts][:4096]
+    return palette, [min(i, len(palette) - 1) for i in indices] + [0] * (4096 - len(indices))
+
+
+def chunk_facts(payload, floors):
+    """What the islands need of one chunk: [x, z, data version, solid blocks, filled columns (hex, bit z*16+x), min y, max y, counts of MARKS,
+    {island: [good floors, known floors]}]."""
+    body = {1: gzip.decompress, 2: zlib.decompress, 3: bytes}[payload[4]](payload[5:])
+    nbt = read_nbt(body)
+    cx, cz = nbt['xPos'], nbt['zPos']
+    solid, columns, low, high, marks, sections = 0, 0, None, None, collections.Counter(), {}
+    for section in nbt.get('sections') or []:
+        read = section_indices(section) if isinstance(section, dict) else None
+        if read is None:
+            continue
+        palette, indices = read
+        base = section.get('Y', 0) * 16
+        sections[base >> 4] = read
+        full = bytes(0 if name in AIR else 1 for name in palette)
+        if 1 not in full:
+            continue
+        if indices is None:
+            solid += 4096
+            columns = int.from_bytes(b'\1' * 256, 'little')
+            bottom, top = base, base + 15
+            if palette[0].replace('minecraft:', '') in MARKS:
+                marks[palette[0].replace('minecraft:', '')] += 4096
+        else:
+            cells = bytes(full[i] for i in indices)
+            solid += cells.count(1)
+            layers = [y for y in range(16) if 1 in cells[256 * y:256 * y + 256]]
+            if not layers:
+                continue
+            for y in layers:
+                columns |= int.from_bytes(cells[256 * y:256 * y + 256], 'little')
+            bottom, top = base + layers[0], base + layers[-1]
+            for i, name in enumerate(palette):
+                if name.replace('minecraft:', '') in MARKS:
+                    marks[name.replace('minecraft:', '')] += indices.count(i)
+        low = bottom if low is None else min(low, bottom)
+        high = top if high is None else max(high, top)
+
+    def soft(x, y, z):
+        read = sections.get(y >> 4)
+        return read is None or passable(read[0][read[1][(y & 15) << 8 | (z & 15) << 4 | (x & 15)] if read[1] else 0])
+
+    found = {}
+    for island, x, y, z in floors.get((cx, cz), ()):
+        good = any(soft(x, y + d, z) and soft(x, y + d + 1, z) and not soft(x, y + d - 1, z) for d in (0, 1, -1))
+        entry = found.setdefault(island, [0, 0])
+        entry[0] += good
+        entry[1] += 1
+    mask = sum(1 << i for i, v in enumerate(columns.to_bytes(256, 'little')) if v)
+    return [cx, cz, nbt.get('DataVersion'), solid, '%x' % mask, low, high, dict(marks), found]
+
+
+def merge_tool():
+    """scripts/merge-bobby-regions.py: reads and writes whole chunks without touching them."""
+    path = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'merge-bobby-regions.py')
+    spec = importlib.util.spec_from_file_location('merge_bobby_regions', path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def index_region(job):
+    """(path, mark, [[slot, timestamp, hash]], {hash: facts}) of one region file."""
+    path, mark = job
+    slots, facts = [], {}
+    floors = island_floors()[0]
+    for slot, (stamp, payload) in merge_tool().read_region(path).items():
+        key = hashlib.blake2b(payload, digest_size=10).hexdigest()
+        slots.append([slot, stamp, key])
+        if key not in facts:
+            try:
+                facts[key] = chunk_facts(payload, floors)
+            except (ValueError, KeyError, TypeError, IndexError, zlib.error, OSError, struct.error, EOFError):
+                facts[key] = None
+    return path, mark, slots, facts
+
+
+def index_roots(roots, cache_path, jobs):
+    """{folder: {(cx, cz): (timestamp, facts, path of the region file)}} for all region folders below the roots."""
+    with open(FLOORS_FILE, 'rb') as handle:
+        version = hashlib.blake2b(handle.read() + b'1', digest_size=10).hexdigest()
+    cache = {'version': version, 'files': {}, 'chunks': {}}
+    if cache_path and os.path.exists(cache_path):
+        with open(cache_path, encoding='utf-8') as handle:
+            stored = json.load(handle)
+        if stored.get('version') == version:
+            cache = stored
+    files = []
+    for root in roots:
+        for directory, _, names in os.walk(root):
+            files += [os.path.join(directory, n) for n in names if len(n.split('.')) == 4 and n.startswith('r.') and n.endswith('.mca')]
+    todo = []
+    for path in files:
+        stat = os.stat(path)
+        mark = [int(stat.st_mtime), stat.st_size]
+        if cache['files'].get(path, [None])[0] != mark:
+            todo.append((path, mark))
+    print('%d region files, %d new or changed' % (len(files), len(todo)), file=sys.stderr, flush=True)
+    if todo:
+        with multiprocessing.Pool(jobs) as pool:
+            for path, mark, slots, facts in pool.imap_unordered(index_region, todo):
+                cache['files'][path] = [mark, slots]
+                cache['chunks'].update(facts)
+        if cache_path:
+            with open(cache_path + '.tmp', 'w', encoding='utf-8') as handle:
+                json.dump(cache, handle, separators=(',', ':'))
+            os.replace(cache_path + '.tmp', cache_path)
+    folders = {}
+    for path in files:
+        chunks = folders.setdefault(os.path.dirname(path), {})
+        for _, stamp, key in cache['files'][path][1]:
+            facts = cache['chunks'][key]
+            if facts:
+                chunks[(facts[0], facts[1])] = (stamp, facts, path)
+    return folders
+
+
+def dimension(folder):
+    parts = os.path.normpath(folder).split(os.sep)
+    return next((d for d in (NETHER, END) if d in parts), OVERWORLD)
+
+
+def island_at(cx, cz, dim):
+    """The shared island at a chunk. Crimson Isle's own dimension comes before the overworld islands it overlaps with."""
+    names = [k for k, v in ISLANDS.items() if v[1] == 'shared' and dim in v[2]]
+    for key in sorted(names, key=lambda k: ISLANDS[k][2][0] != dim):
+        if any(b[0] <= cx * 16 <= b[1] and b[2] <= cz * 16 <= b[3] for b in ISLANDS[key][3]):
+            return key
+    return None
+
+
+def lobby_island(chunks):
+    """The island of a folder that differs between lobbies or players, from its size and typical blocks."""
+    solid = {k: f for k, (_, f, _) in chunks.items() if f[3]}
+    if not solid:
+        return None
+    x1, x2 = min(k[0] for k in solid) * 16, max(k[0] for k in solid) * 16 + 15
+    z1, z2 = min(k[1] for k in solid) * 16, max(k[1] for k in solid) * 16 + 15
+    marks = collections.Counter()
+    for facts in solid.values():
+        marks.update(facts[7])
+    low = min(f[5] for f in solid.values())
+    if min(x1, z1) >= HOLLOWS[0] - 15 and max(x2, z2) <= HOLLOWS[1] + 15 and len(solid) > 50:
+        return 'crystal-hollows'
+    if low == 66 and marks['bedrock'] >= 256 * len(solid):
+        return 'garden'
+    if marks['infested_stone'] > 10000 and len(chunks) < 150:
+        return 'mineshaft'
+    if x1 >= -208 and z1 >= -208 and x2 < 240 and z2 < 240:
+        if marks['nether_bricks'] > 5000 and marks['bedrock'] > 5000:
+            return 'kuudra'
+        if marks['bedrock'] > 10000 and marks['stone_bricks'] > 10000:
+            return 'catacombs'
+    return None
+
+
+def islands_of(chunks, folder):
+    """{island: {(cx, cz): (timestamp, facts, path)}} of one folder, only islands that pass the floor test."""
+    dim = dimension(folder)
+    number = os.path.basename(os.path.normpath(folder))
+    parts = {}
+    for key, chunk in chunks.items():
+        island = island_at(*key, dim)
+        if island:
+            parts.setdefault(island, {})[key] = chunk
+    for island, (_, kind, dims, boxes) in ISLANDS.items():
+        if kind == 'own' and dim in dims and number.isdigit():
+            parts[island] = {k: c for k, c in chunks.items() if any(b[0] <= k[0] * 16 <= b[1] and b[2] <= k[1] * 16 <= b[3] for b in boxes)}
+    score = {}
+    for island, part in parts.items():
+        good = known = 0
+        for _, facts, _ in part.values():
+            if facts[3] and island in facts[8]:
+                good += facts[8][island][0]
+                known += facts[8][island][1]
+        if good >= 3 and good >= 0.6 * known:
+            score[island] = good
+    own = [i for i in score if ISLANDS[i][1] == 'own']
+    if own:  # a folder of one island: the best match, foreign floors only fit by chance
+        best = max(own, key=score.get)
+        if score[best] > sum(n for i, n in score.items() if i not in own):
+            score = {best: score[best]}
+        else:
+            score = {i: n for i, n in score.items() if i not in own}
+    if not score and number.isdigit():
+        lobby = lobby_island(chunks)
+        return {lobby: chunks} if lobby else {}
+    return {island: parts[island] for island in score}
+
+
+AXES = ((0xFFFF, 16), (sum(1 << 16 * i for i in range(16)), 1))  # bits of one row and the step to the next: rows along x (axis z), along z (axis x)
+
+
+def beyond(columns, axis, kept):
+    """The columns of a chunk behind the rows `kept` of an axis (0: z, 1: x)."""
+    line, step = AXES[axis]
+    return columns & ~sum(line << step * i for i in kept)
+
+
+def cut_line(facts, other):
+    """(axis, kept rows) if this copy ends at a straight line, `other` goes on behind it and both have the same columns before it."""
+    mine, theirs = int(facts[4], 16), int(other[4], 16)
+    for axis, (line, step) in enumerate(AXES):
+        rows = [i for i in range(16) if mine & line << step * i]
+        if not rows or len(rows) == 16 or not (rows[0] == 0 or rows[-1] == 15):
+            continue
+        behind = beyond(theirs, axis, range(rows[0], rows[-1] + 1))
+        both, before = bin(mine & theirs).count('1'), bin(theirs & ~behind).count('1')
+        if behind and both >= 0.9 * max(before, bin(mine).count('1')):
+            return axis, (rows[0], rows[-1])
+    return None
+
+
+def choose(copies):
+    """{(cx, cz): [(timestamp, facts, path, folder)]} -> {(cx, cz): the copy to keep}."""
+    visits, by_folder = {}, {}
+    for key, options in copies.items():
+        for option in options:
+            by_folder.setdefault(option[3], []).append((option[0], key))
+    for folder, saved in by_folder.items():
+        last = number = 0
+        for stamp, key in sorted(saved):
+            number += stamp - last > VISIT_PAUSE
+            last = stamp
+            visits[(folder, key)] = (folder, number)
+    # Lines where a visit's view ends: found on the chunks that are clearly cut, then used for all chunks on the same line.
+    pairs = [(key, option, [o for o in options if o is not option and o[1][3]]) for key, options in copies.items() for option in options]
+    lines = collections.Counter()
+    for key, option, others in pairs:
+        for found in {cut_line(option[1], other[1]) for other in others if option[1][3]} - {None}:
+            lines[(visits[(option[3], key)], found[0], key[1 - found[0]], found[1])] += 1
+    cut, seen, lost = set(), collections.Counter(), collections.Counter()
+    for key, option, others in pairs:
+        if not others:
+            continue
+        visit, mine = visits[(option[3], key)], int(option[1][4], 16)
+        seen[visit] += 1
+        for (_, axis, at, kept), count in ((k, n) for k, n in lines.items() if k[0] == visit) if mine else ():
+            rows = range(kept[0], kept[1] + 1)
+            if count > 1 and at == key[1 - axis] and not beyond(mine, axis, rows) and any(beyond(int(o[1][4], 16), axis, rows) for o in others):
+                cut.add((option[3], key))
+        lost[visit] += not mine or (option[3], key) in cut
+    result = {}
+    for key, options in copies.items():
+        def rank(option):
+            visit = visits[(option[3], key)]
+            hurt = (option[3], key) in cut or (not option[1][3] and lost[visit] > VIEW_LOSS * seen[visit])
+            numbered = os.path.basename(option[3]).isdigit()  # unnumbered folders mix all islands of a server
+            return numbered and not hurt, option[1][3] > 0 or (numbered and not hurt), option[0]
+        result[key] = max(options, key=rank)
+    return result
+
+
+def write_island(out, chunks):
+    """Writes the chosen chunks as region files, byte for byte; old region files of the island go away."""
+    tool = merge_tool()
+    os.makedirs(out, exist_ok=True)
+    wanted = {}
+    for (cx, cz), option in chunks.items():
+        wanted.setdefault(option[2], []).append(((cz & 31) * 32 + (cx & 31), cx >> 5, cz >> 5))
+    regions = {}
+    for path, slots in wanted.items():
+        read = tool.read_region(path)
+        for slot, rx, rz in slots:
+            regions.setdefault((rx, rz), {})[slot] = read[slot]
+    names = {'r.%d.%d.mca' % key for key in regions}
+    for key, content in regions.items():
+        tool.write_region(os.path.join(out, 'r.%d.%d.mca' % key), content)
+    for name in os.listdir(out):
+        if name.startswith('r.') and name.endswith('.mca') and name not in names:
+            os.remove(os.path.join(out, name))
+
+
+def all_islands(roots, out, jobs):
+    if out:
+        os.makedirs(out, exist_ok=True)
+    folders = index_roots(roots, os.path.join(out, '.index.json') if out else None, jobs)
+    total = island_floors()[1]
+    copies, lobbies = {}, {}
+    print('%-60s %7s %7s  %s' % ('folder', 'chunks', 'solid', 'island (good floors of the known ones)'))
+    for folder in sorted(folders):
+        chunks = folders[folder]
+        solid = [k for k, c in chunks.items() if c[1][3]]
+        found = islands_of(chunks, folder) if solid else {}
+        labels = []
+        for island, part in found.items():
+            if ISLANDS[island][1] == 'lobby':
+                labels.append(island)
+                lobbies.setdefault(island, []).append((len(solid), folder))
+                continue
+            labels.append('%s %d/%d' % (island, sum(c[1][8].get(island, (0, 0))[0] for c in part.values()), total[island]))
+            for key, chunk in part.items():
+                copies.setdefault(island, {}).setdefault(key, []).append(chunk + (folder,))
+        print('%-60s %7d %7d  %s' % (folder[-60:], len(chunks), len(solid), ', '.join(labels) or ('unknown' if solid else 'empty')))
+    lines = ['| Island | Folder | Chunks with blocks | Empty chunks | Known floors | Saved | From |', '|---|---|---|---|---|---|---|']
+    for island, (title, kind, _, _) in ISLANDS.items():
+        if kind == 'lobby' and island in lobbies:
+            folder = max(lobbies[island])[1]
+            chosen = {k: c + (folder,) for k, c in folders[folder].items()}
+        elif island in copies:
+            chosen = choose(copies[island])
+        else:
+            lines.append('| %s | missing | | | %s | | |' % (title, '0 of %d' % total[island] if total[island] else '-'))
+            continue
+        solid = [c for c in chosen.values() if c[1][3]]
+        good = sum(c[1][8].get(island, (0, 0))[0] for c in chosen.values())
+        days = sorted(time.strftime('%Y-%m-%d', time.gmtime(c[0])) for c in solid)
+        sources = collections.Counter(c[3] for c in solid)
+        lines.append('| %s | `%s` | %d | %d | %s | %s | %s |' % (
+            title, island, len(solid), len(chosen) - len(solid), '%d of %d' % (good, total[island]) if total[island] else '-',
+            days[0] if days[0] == days[-1] else '%s to %s, half since %s' % (days[0], days[-1], days[len(days) // 2]),
+            '%d folder%s, most from `%s`' % (len(sources), 's' * (len(sources) > 1), '/'.join(sources.most_common(1)[0][0].split(os.sep)[-3:]))))
+        if out:
+            write_island(os.path.join(out, island), chosen)
+    print()
+    print('\n'.join(lines))
+    if out:
+        with open(os.path.join(out, 'README.md'), 'w', encoding='utf-8') as handle:
+            handle.write('# Merged island terrain\n\nWritten by `scripts/bobby-island-report.py --merge` on %s; run it again after new Bobby '
+                         'folders arrived.\n\n%s\n' % (time.strftime('%Y-%m-%d %H:%M'), '\n'.join(lines)))
+            notes = os.path.join(out, 'NOTES.md')
+            if os.path.exists(notes):
+                with open(notes, encoding='utf-8') as extra:
+                    handle.write('\n' + extra.read())
+    return 0
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument('--mithril-map', action='store_true', help='print a chunk map of the Mithril blocks per folder')
+    parser.add_argument('--islands', action='store_true', help='table of all SkyBlock islands in the folders below the given roots')
+    parser.add_argument('--merge', metavar='OUT', help='write one merged region folder per island to OUT (includes --islands)')
+    parser.add_argument('--jobs', type=int, default=4, help='processes for --islands and --merge')
     parser.add_argument('folders', nargs='+')
     args = parser.parse_args()
+    if args.islands or args.merge:
+        return all_islands(args.folders, args.merge, args.jobs)
 
     folders = []
     for path in args.folders:
