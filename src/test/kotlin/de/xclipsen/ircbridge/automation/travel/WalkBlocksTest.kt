@@ -252,7 +252,7 @@ class WalkBlocksTest {
 		val id = BuiltInRegistries.BLOCK.getKey(state.block).toString()
 		val properties = state.properties.joinToString(",") { it.name + "=" + value(state, it) }
 		return "$id[$properties]\t${BlockWorld.info(state).flags}\t${BlockWorld.info(state).boxes.joinToString(",")}\t${state.block.javaClass.simpleName}\t" +
-			found.entries.joinToString("|") { "${it.key}:${it.value}" }
+			found.entries.joinToString("|") { "${it.key}:${it.value}" } + "\t" + if (state === state.block.defaultBlockState()) "default" else ""
 	}
 
 	private fun <T : Comparable<T>> value(state: BlockState, property: Property<T>): String = property.getName(state.getValue(property))

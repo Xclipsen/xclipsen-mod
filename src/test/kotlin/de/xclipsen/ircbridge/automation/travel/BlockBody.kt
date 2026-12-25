@@ -87,7 +87,7 @@ internal open class BlockWorld : BlockGetter {
  */
 internal class BlockBody(
 	private val world: BlockWorld, var x: Double, var y: Double, var z: Double, private val speedAttribute: Double,
-	val stepHeight: Double = WalkPhysics.VANILLA_STEP_HEIGHT, private val gravity: Double = WalkPhysics.VANILLA_GRAVITY,
+	var stepHeight: Double = WalkPhysics.VANILLA_STEP_HEIGHT, private val gravity: Double = WalkPhysics.VANILLA_GRAVITY,
 	private val jumpStrength: Double = WalkPhysics.VANILLA_JUMP_STRENGTH, private val jumpBoost: Int = 0,
 ) {
 	var vx = 0.0
@@ -141,8 +141,9 @@ internal class BlockBody(
 		if (abs(vx) < TINY) vx = 0.0
 		if (abs(vy) < TINY) vy = 0.0
 		if (abs(vz) < TINY) vz = 0.0
+		// The crouch follows the key a tick later: the first tick of a sneak pushes at full speed, the first one after it still slowly.
+		height = if ((sneaking || !free(box(tall = STANDING))) && free(box(tall = CROUCHING))) CROUCHING else STANDING
 		sneaking = sneak
-		height = if ((sneak || !free(box(tall = STANDING))) && free(box(tall = CROUCHING))) CROUCHING else STANDING
 		sprinting = forward > 0 && !sneak && (sprint || sprinting) && !(sprinting && pushes)
 		if (jumpDelay > 0) jumpDelay--
 		if (!jump) jumpDelay = 0

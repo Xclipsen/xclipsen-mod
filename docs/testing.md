@@ -6,6 +6,7 @@
 simulation logic of the testmod (`src/test/kotlin/de/xclipsen/testmod`: dig rules, regeneration, statistics).
 `WalkBlocksTest` compares what the walker believes of every block state of the game with a body on the block's real shape
 (`BlockBody`). Its list `KNOWN` holds what the walker still gets wrong; it may only get shorter.
+`BlockClimbTest` holds the speeds and key rules for ladders, vines and scaffolding.
 
 ## Headless client screenshots
 
