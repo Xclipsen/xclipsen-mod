@@ -225,4 +225,21 @@ class WalkLedgeTest {
 		assertNotNull(WalkFalls.stopReason(4.8, harmful = true, sinceLast = -1))
 		assertNotNull(WalkFalls.stopReason(4.8, harmful = false, sinceLast = 200))
 	}
+
+	@Test
+	fun `a second fall soon after the first stops the run, also on the next trip`() {
+		val falls = WalkFalls()
+		fun fallAndLand(tick: Long): String? {
+			falls.reset()
+			falls.update(0.0, 100.0, 0.0, true, 4.5)
+			assertNull(falls.stopReason(falls.update(1.0, 97.0, 0.0, false, 4.5), harmful = false, maxDrop = 2, tick - 1))
+			return falls.stopReason(falls.update(2.0, 95.0, 0.0, true, 4.5), harmful = false, maxDrop = 2, tick)
+		}
+		assertNull(fallAndLand(1_000))
+		assertNotNull(fallAndLand(1_000 + WalkFalls.AGAIN_TICKS - 1))
+		assertNull(fallAndLand(1_000 + 3 * WalkFalls.AGAIN_TICKS))
+		// Over something harmful it stops still in the air, once deeper than any planned drop.
+		falls.update(0.0, 100.0, 0.0, true, 4.5)
+		assertNotNull(falls.stopReason(falls.update(1.0, 97.0, 0.0, false, 4.5), harmful = true, maxDrop = 2, 9_000))
+	}
 }

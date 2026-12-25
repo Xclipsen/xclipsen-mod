@@ -15,19 +15,20 @@ import kotlin.math.hypot
  *
  * | Step | Keys |
  * |---|---|
- * | [Step.BACK_OFF] | a moment nothing, then away from where the feet were heading |
- * | [Step.STEP_ASIDE] | a moment nothing, then sideways and a little back, to the side with more room |
- * | [Step.JUMP] | a little back, then a jump forwards and to one side |
+ * | [Step.BACK_OFF] | a moment nothing, then one step away from where the feet were heading |
+ * | [Step.STEP_ASIDE] | a moment nothing, then one step sideways and a little back, to the side with more room |
  * | [Step.HOP] | the caller's etherwarp or transmission away from here |
+ * | [Step.JUMP] | a little back, then a jump forwards and to one side: only where no teleport helps |
  * | [Step.WARP] | the caller's `/warp` on the same island |
  * | [Step.ALARM] | none: the trip is over, the player is called |
  *
- * After each of them the caller plans again. What the feet stalled on is [banned] for the trip ([ban]), so the same way
- * does not come again; when nothing else leads on, it only gets dear ([giveIn]). A stall elsewhere, or later, begins with the
- * first step again. The camera stays where it is: people press S or A, they do not turn round. Lengths and sides are drawn.
+ * After each of them the caller plans again. What the feet stalled on gets dear ([price]), so the next way goes around it
+ * unless that is far; when they stall there again it is [banned] for the trip ([ban]), until nothing else leads on
+ * ([giveIn]). A stall elsewhere, or later, begins with the first step again. The camera stays where it is: people press S or A, they do not turn round. A step is about as long at
+ * every speed; lengths and sides are drawn.
  */
 internal class WalkRescue(private val banned: LongOpenHashSet = LongOpenHashSet(), private val random: Random = Random()) {
-	enum class Step { BACK_OFF, STEP_ASIDE, JUMP, HOP, WARP, ALARM }
+	enum class Step { BACK_OFF, STEP_ASIDE, HOP, JUMP, WARP, ALARM }
 
 	/** Forward (+1) / back (-1), left (+1) / right (-1), as [WalkSteering] has them. */
 	var forward = 0
@@ -39,9 +40,14 @@ internal class WalkRescue(private val banned: LongOpenHashSet = LongOpenHashSet(
 	var sneak = false
 		private set
 
-	private var bestProgress = 0.0
+	/** Blocks of the way done so far, by [stands]. */
+	var progress = 0.0
+		private set
 	private var lastY = Double.NaN
+	/** Where the way is measured from again after the feet were pushed back, the ticks they get no further from there, and all ticks without a new best. */
+	private var mark = 0.0
 	private var stillTicks = 0
+	private var slowTicks = 0
 	/** Ticks for which standing still means nothing (a teleport just came). */
 	private var graceTicks = 0
 
@@ -62,6 +68,12 @@ internal class WalkRescue(private val banned: LongOpenHashSet = LongOpenHashSet(
 	private var moveTick = 0
 	private var pause = 0
 	private var length = 0
+	/** Blocks the step on the feet goes, and where it began and the body was a tick ago. */
+	private var reach = 0.0
+	private var fromX = 0.0
+	private var fromZ = 0.0
+	private var lastX = 0.0
+	private var lastZ = 0.0
 	private var toX = 0.0
 	private var toZ = 0.0
 	private var backX = 0.0
@@ -77,8 +89,10 @@ internal class WalkRescue(private val banned: LongOpenHashSet = LongOpenHashSet(
 
 	/** A new way under the feet: progress starts at nothing again. */
 	fun begin() {
-		bestProgress = 0.0
+		progress = 0.0
+		mark = 0.0
 		stillTicks = 0
+		slowTicks = 0
 		lastY = Double.NaN
 	}
 
@@ -98,6 +112,7 @@ internal class WalkRescue(private val banned: LongOpenHashSet = LongOpenHashSet(
 	/** A teleport brought the feet here (a warp, the server's correction): they may stand for a moment. */
 	fun landed() {
 		stillTicks = 0
+		slowTicks = 0
 		graceTicks = GRACE_TICKS
 	}
 
@@ -109,15 +124,20 @@ internal class WalkRescue(private val banned: LongOpenHashSet = LongOpenHashSet(
 	}
 
 	/**
-	 * Once per tick with the keys down: the way got no further than [progress] blocks for [STALL_TICKS]. Ticks do not count
-	 * while the body rises or falls, nor while the caller [waits] (a warp being aimed); in a cobweb ([held]) it takes longer.
+	 * Once per tick on the way: with the [keys] down the feet got no further for [STALL_TICKS], [progress] blocks along it, also
+	 * when they go to and fro on the spot. A way that is only slow is no stall: a body pushed back ([PUSHED]) that walks up
+	 * again counts as getting on, ticks do not count while it rises or falls, nor while the caller lets go of the keys (a turn, a
+	 * brake) or [waits] (a warp being aimed); in a cobweb ([held]) it takes longer. [SLOW_TICKS] without getting further than
+	 * ever before are a stall in any case.
 	 */
-	fun stands(progress: Double, y: Double, held: Boolean = false, waits: Boolean = false): Boolean {
+	fun stands(progress: Double, y: Double, held: Boolean = false, waits: Boolean = false, keys: Boolean = true): Boolean {
 		val risen = if (lastY.isNaN()) 0.0 else abs(y - lastY)
 		lastY = y
-		if (progress > bestProgress + PROGRESS_STEP || waits) {
-			bestProgress = maxOf(bestProgress, progress)
+		if (progress > this.progress + PROGRESS_STEP || waits) {
+			this.progress = maxOf(this.progress, progress)
+			mark = progress
 			stillTicks = 0
+			slowTicks = 0
 			return false
 		}
 		if (graceTicks > 0) {
@@ -125,7 +145,15 @@ internal class WalkRescue(private val banned: LongOpenHashSet = LongOpenHashSet(
 			return false
 		}
 		if (risen > AIR_STEP) return false
-		return ++stillTicks >= if (held) HELD_STALL_TICKS else STALL_TICKS
+		slowTicks++
+		if (progress > mark + PROGRESS_STEP && progress < this.progress - PUSHED) {
+			mark = progress
+			stillTicks = 0
+		} else {
+			mark = minOf(mark, progress)
+			if (keys) stillTicks++
+		}
+		return stillTicks >= (if (held) HELD_STALL_TICKS else STALL_TICKS) || slowTicks >= SLOW_TICKS
 	}
 
 	/** Ticks without progress so far. */
@@ -177,8 +205,8 @@ internal class WalkRescue(private val banned: LongOpenHashSet = LongOpenHashSet(
 			val begun = when (step) {
 				Step.BACK_OFF -> backOff(ux, uz)
 				Step.STEP_ASIDE -> stepAside(cells, x, y, z, ux, uz)
-				Step.JUMP -> jump(cells, x, y, z, ux, uz)
 				Step.HOP -> !again && hop()
+				Step.JUMP -> least == Step.BACK_OFF && jump(cells, x, y, z, ux, uz)
 				Step.WARP -> warp()
 				Step.ALARM -> true
 			}
@@ -192,11 +220,12 @@ internal class WalkRescue(private val banned: LongOpenHashSet = LongOpenHashSet(
 		}
 		last = step
 		stillTicks = 0
+		slowTicks = 0
 		return step
 	}
 
 	private fun backOff(ux: Double, uz: Double): Boolean {
-		move(REACTION + draw(), BACK_OFF_TICKS)
+		move(REACTION + draw(), STEP_TICKS)
 		toX = -ux
 		toZ = -uz
 		return true
@@ -213,7 +242,7 @@ internal class WalkRescue(private val banned: LongOpenHashSet = LongOpenHashSet(
 			again || abs(leftRoom - rightRoom) < SAME_ROOM -> other
 			else -> wider
 		}
-		move(REACTION + draw(), STEP_ASIDE_TICKS)
+		move(REACTION + draw(), STEP_TICKS)
 		toX = uz * side - ux * ASIDE_BACK
 		toZ = -ux * side - uz * ASIDE_BACK
 		return true
@@ -267,6 +296,7 @@ internal class WalkRescue(private val banned: LongOpenHashSet = LongOpenHashSet(
 		this.pause = pause
 		length = pause + ticks
 		this.cell = cell
+		reach = MIN_STEP + random.nextDouble() * (MAX_STEP - MIN_STEP)
 	}
 
 	private fun draw(): Int = random.nextInt(3) - 1
@@ -290,10 +320,20 @@ internal class WalkRescue(private val banned: LongOpenHashSet = LongOpenHashSet(
 		}
 		if (moveTick >= length) return false
 		val jumps = last == Step.JUMP
+		val begins = moveTick <= if (jumps) 0 else pause
+		if (begins) {
+			fromX = x
+			fromZ = z
+		}
+		// With the keys up now the body slides on to where the step was to go.
+		val far = !begins && hypot(x - fromX, z - fromZ) + hypot(x - lastX, z - lastZ) * GLIDE >= reach
+		lastX = x
+		lastZ = z
+		if (far && !jumps) return false
 		if (moveTick >= pause) {
 			jump = jumps && moveTick < pause + JUMP_KEY_TICKS
 			press(yaw, toX, toZ)
-		} else if (jumps) {
+		} else if (jumps && !far) {
 			press(yaw, backX, backZ)
 		}
 		// Down already before the keys: the server takes the Autostep step away a few ticks after the sneak.
@@ -316,13 +356,17 @@ internal class WalkRescue(private val banned: LongOpenHashSet = LongOpenHashSet(
 	// ── Ways ────────────────────────────────────────────────────────────
 
 	/**
-	 * Bans what the feet at ([x], [z]) in cell [feet] (null: none) stalled on: the step of [path] in segment [segment] they are
-	 * at, and with every further step tried here one or two cells behind it as well (those only get dear).
+	 * What the feet at ([x], [z]) in cell [feet] (null: none) stalled on, the step of [path] in segment [segment] they are at,
+	 * gets dear the first time and is banned when they stall here again; the cells behind it only get dear.
 	 */
 	fun ban(path: WalkPath, segment: Int, x: Double, z: Double, feet: Long?) {
 		val nearest = EtherwarpHops.nearestIndex(path, x, z, path.waypoints[(segment - 1).coerceAtLeast(0)], path.waypoints[segment.coerceAtMost(path.waypoints.size - 1)])
 		val next = nearest + 1
 		if (next >= path.cells.size) return
+		if (last == Step.BACK_OFF && !again) {
+			dear.add(path.cells[next])
+			return
+		}
 		ban(path.cells[nearest], path.cells[next])
 		if (feet != null && feet != path.cells[next]) ban(feet, path.cells[next])
 		for (index in next until (next + (last?.ordinal ?: 0).coerceAtMost(2)).coerceAtMost(path.cells.size - 1)) dear.add(path.cells[index])
@@ -358,9 +402,12 @@ internal class WalkRescue(private val banned: LongOpenHashSet = LongOpenHashSet(
 
 		/** The way along the path must grow by [PROGRESS_STEP] blocks in this many ticks. */
 		const val STALL_TICKS = 16
+		const val SLOW_TICKS = 60
 		/** In a cobweb, which holds a body for up to 38 ticks a block. */
 		const val HELD_STALL_TICKS = 60
 		const val PROGRESS_STEP = 0.15
+		/** So far behind where they were already the feet were pushed; nearer they stutter. */
+		private const val PUSHED = 0.6
 		private const val AIR_STEP = 0.1
 		private const val GRACE_TICKS = 20
 
@@ -378,8 +425,11 @@ internal class WalkRescue(private val banned: LongOpenHashSet = LongOpenHashSet(
 
 		/** Ticks until a player reacts (one more or less), and of the keys after it. */
 		private const val REACTION = 2
-		private const val BACK_OFF_TICKS = 6
-		private const val STEP_ASIDE_TICKS = 8
+		private const val STEP_TICKS = 10
+		/** A step out of the way goes about this far (blocks), a single tap of the key at Speed 400; a body slides on for so many times its last tick's move. */
+		private const val MIN_STEP = 0.55
+		private const val MAX_STEP = 0.85
+		private const val GLIDE = 1.2
 		private const val JUMP_TICKS = 10
 		private const val JUMP_KEY_TICKS = 3
 		private const val TO_CELL_TICKS = 30
@@ -395,9 +445,11 @@ internal class WalkRescue(private val banned: LongOpenHashSet = LongOpenHashSet(
 		/** A jump needs this much air over a standing body, and a floor at most this deep. */
 		private const val JUMP_ROOM = 1.0
 		private const val JUMP_DEPTH = 3
+		/** So far in front of the middle of the body it touches what holds it up. */
+		private const val LIP_AHEAD = 0.2
 		private const val JUMP_REACH = 2
-		/** The body slides about this far once the keys are up: an edge nearer than that is taken sneaking. */
-		private const val EDGE_LOOK = 1.8
+		/** A step goes at most this far, also at Speed 500: with an edge nearer than that it is taken sneaking. */
+		private const val EDGE_LOOK = 1.2
 
 		private const val CELL_REACH = 2
 		private const val CELL_DEPTH = 3
@@ -405,6 +457,15 @@ internal class WalkRescue(private val banned: LongOpenHashSet = LongOpenHashSet(
 
 		/** Feet or head are in a cobweb. */
 		fun held(cells: WarpCells, x: Double, y: Double, z: Double): Boolean = inside(cells, x, y, z) and WarpBlocks.STICKY != 0
+
+		/** What holds the feet up on their way towards ([dx], [dz]) is a lip too high for a step of [step] that a jump of [jump] blocks gets over. */
+		fun onlyJumps(cells: WarpCells, x: Double, y: Double, z: Double, dx: Double, dz: Double, step: Double, jump: Double): Boolean {
+			val length = hypot(dx, dz)
+			if (length < 1.0E-6 || jump <= step) return false
+			val px = x + dx / length * LIP_AHEAD
+			val pz = z + dz / length * LIP_AHEAD
+			return !Transmission.noCollision(cells, px, y + step, pz) && Transmission.noCollision(cells, px, y + jump, pz) && Transmission.noCollision(cells, x, y + jump, z)
+		}
 
 		/** Feet or head are in something a jump does not get out of (water, cobweb, powder snow, berries). */
 		private fun sinks(cells: WarpCells, x: Double, y: Double, z: Double): Boolean =
