@@ -62,7 +62,7 @@ object TravelSimulation {
 
 	// ── Trips ───────────────────────────────────────────────────────────
 
-	/** Full mana and health, all counts at zero and every random draw from [seed]. */
+	/** Full mana and health, no fire left from the trip before, all counts at zero and every random draw from [seed]. */
 	fun beginTrip(player: ServerPlayer, seed: Long) {
 		warpRandom = Random(seed)
 		lagBackRandom = Random(seed + 1)
@@ -70,6 +70,7 @@ object TravelSimulation {
 		InputLatency.reset(seed + 3)
 		AotvSimulation.setMana(player, SimSettings.MAX_MANA.value)
 		player.health = player.maxHealth
+		player.clearFire()
 		walked = 0.0
 		trail.clear()
 		refusalsLeft = SimSettings.WARP_REFUSE_NEXT.value
