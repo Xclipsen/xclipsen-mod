@@ -200,6 +200,39 @@ first-plan latency, which a pre-planned trip hides). Mean error (score − trave
   per choice here and keeps a reach boundary from switching by itself during an approach (re-evaluated every 5 s),
   which the benchmark does not model.
 
+## Lines along an edge
+
+Every etherwarp of every module is aimed with `EtherwarpRays.aimAt` or `bestAimPoint` and clicked only when
+`EtherwarpRays.clearance` leaves room: how far the ray may turn, in blocks at the target, before a block edge sends it
+elsewhere (the edge of a block it passes, or the target's own outline). An aim with `GOOD_CLEARANCE` (0.04) is taken at
+once, otherwise the one with the most room; under `MIN_CLEARANCE` (0.002) the line counts as blocked. When all points of
+the coarse set that hit are that close, a 6 × 6 grid of the target's faces is tried, then there is no aim: the route
+search walks a cell aside or takes another hop, `HopScan` tries its next launch point.
+
+Measured on the 1,562 travel etherwarps of the Hypixel traces of 2026-12-19, each ray cast again through the cached
+Galatea terrain with exact sines:
+
+| Ray's distance from the nearest edge | Clicks | Not on the target |
+|---|---|---|
+| touches it (under 0.0003 blocks) | 12 | 6 (5 refused, 1 on the block at the edge) |
+| 0.0003 to 0.005 | 46 | 0 |
+| more | 1,440 | 2 (one unexplained, one on a block only the server had) |
+| through a block of the cached terrain (leaves differ per lobby) | 64 | 2 (leaves) |
+
+- The server's ray is exact: eye 1.27 above the feet of the last movement packet, the sent rotation, double sines. The
+  client's sine table is up to 0.006 blocks off at 60 blocks, and three clicks at two places contradict it, so `look` no
+  longer uses it.
+- What fails is a ray that touches an edge exactly: which cell around the edge it goes on into is a coin toss (one and
+  the same click warped once and was refused once). It was common, because an etherwarp leaves the feet on a block's middle
+  and the bot aimed at middles: at 45 degrees such a ray runs over a corner in every block, and 27 blocks by 15 over one
+  after 22.5 by 12.5. `aimAt` used to fall back to the first point that hit at all, so 1.7 % of the planned etherwarps
+  (29 of 1,658, 200 trips × 3 seeds) ran along an edge; now none do, at the same planned trip time (49.0 ticks, 49.2 before).
+- An etherwarp the server did not carry out bans its edge for the bot at once (`recordEdgeFailure`): both clicks the
+  traces repeated unchanged were refused again.
+- Transmissions show no such effect: of 77 with a certain start 6 landed off the prediction, none of them near an edge.
+
+`EtherwarpGrazingTest` holds the refused places. The sim casts with the same ray as the bot, so it never refuses such a click.
+
 ## Offline benchmark
 
 `./gradlew plannerBenchmark` (tag `benchmark`, never part of `test`) replays a travel corpus on a dumped Galatea
@@ -496,7 +529,8 @@ merged the macro branch up to 19bb34f (2851b84). Trip times in `rev5`: 41.5 / 37
 4. **Pre-turned etherwarp aims** (191627b). The landing kept a pre-turned rotation that hit the target exactly from
    the real landing. A transmission lands up to half a block off the expected point, so that hit could sit on the
    block's edge, where a little rotation or position error on the server misses. An etherwarp now keeps it only when
-   it also passes `aimAt`'s robustness test from the live eye (`EtherwarpRays.hitsRobustly`); otherwise it aims
+   it also passes `aimAt`'s robustness test from the live eye (`EtherwarpRays.hitsRobustly`, by now the clearance of
+   "Lines along an edge"); otherwise it aims
    afresh with the same seed. Benchmark: kept 98.4 / 99.5 / 98.0 / 99.7 % → 78.1 / 78.2 / 78.9 / 77.2 %, and another
    19.8 / 21.2 / 18.9 / 22.5 % re-aim to the identical rotation (no robust aim exists from there, so `aimAt` falls
    back to the same exact hit and the camera does not move). Trip and aim ticks per trip stay within 0.1 (37.9–38.0

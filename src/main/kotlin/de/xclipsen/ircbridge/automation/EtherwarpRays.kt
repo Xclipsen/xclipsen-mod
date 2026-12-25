@@ -30,9 +30,9 @@ internal object EtherwarpRays {
 
 	/**
 	 * Look vector as Hypixel casts a click: the server stores the rotation as `wrapDegrees(yaw) % 360` and
-	 * `clamp(wrapDegrees(pitch), -90, 90) % 360` and takes exact double sines, not Mth's 65536-entry table (measured on
-	 * 1,562 etherwarps of 2026-12-19: up to 0.006 blocks apart at 60 blocks, and where the two disagree about a block edge
-	 * the exact one was right each time). The testmod's server casts with this function too.
+	 * `clamp(wrapDegrees(pitch), -90, 90) % 360` and takes exact double sines. Mth's 65536-entry table, up to 0.006 blocks
+	 * off at 60 blocks, contradicts three of the 1,562 etherwarps measured on 2026-12-19, exact sines none
+	 * (docs/hideonleaf-planner.md, "Lines along an edge"). The testmod's server casts with this function too.
 	 */
 	fun look(yaw: Float, pitch: Float): DoubleArray {
 		val out = DoubleArray(3)

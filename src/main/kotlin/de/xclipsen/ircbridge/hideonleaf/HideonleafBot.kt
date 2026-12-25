@@ -1572,7 +1572,7 @@ object HideonleafBot {
 	 * Counts a failed fresh prediction for the step's edge from its planned and its actual from-cell; bans repeats. A
 	 * direct etherwarp onto the shulker's block is banned after its first failure: retrying it from the same cell would
 	 * only swing the camera to the shulker and back to the route again. So is one the server did not carry out ([refused]):
-	 * the same click from the same cell failed twice in a row in every trace.
+	 * both times the traces repeat such a click unchanged, it was refused again.
 	 */
 	private fun recordEdgeFailure(player: LocalPlayer, step: HideonleafStep, why: String, refused: Boolean = false) {
 		val to = stepEdgeTarget(step)
