@@ -37,6 +37,15 @@ internal class HopScan(private val cells: WarpCells, private val path: WalkPath)
 	private var tried = 0
 	private var ended = false
 
+	/** Goes on along [path], which begins like this one up to its cell [last]: the launches found so far that land up to there stay. */
+	fun goOn(path: WalkPath, last: Int): HopScan {
+		val next = HopScan(cells, path)
+		launches.filterTo(next.launches) { it.hop.pathIndex <= last }
+		next.nextArc = minOf(nextArc, path.cellArc(last))
+		next.tried = tried
+		return next
+	}
+
 	/** Enough launch points tried to choose one (or none left). */
 	val isReady: Boolean get() = tried >= MIN_TRIED || ended
 

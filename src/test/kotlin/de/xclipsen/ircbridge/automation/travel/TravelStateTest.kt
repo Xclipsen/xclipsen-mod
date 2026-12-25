@@ -172,18 +172,43 @@ class TravelStateTest {
 	fun `too many replans give the goal up`() {
 		state.goTo(goal, "goal", 0)
 		beginInLegs()
-		repeat(TravelState.MAX_REPLANS) { assertTrue(state.replan("pushed", 5)) }
-		assertFalse(state.replan("pushed", 6))
+		repeat(TravelState.MAX_REPLANS) { assertTrue(state.replan("pushed", 5, 10.0)) }
+		assertFalse(state.replan("pushed", 6, 9.0))
 		assertEquals(Failure.STUCK, state.failure)
 		assertEquals(Status.FAILED, state.status)
+	}
+
+	@Test
+	fun `on a long way trouble counts only around one place`() {
+		state.goTo(near(400), "far", 0)
+		beginInLegs(distance = 400.0)
+		repeat(4) { stretch ->
+			val distance = 400.0 - 20.0 * stretch
+			repeat(TravelState.MAX_REPLANS) { assertTrue(state.replan("pushed", 5, distance - it)) }
+			assertEquals(1, state.stalled("here", distance - 8.0))
+			assertEquals(2, state.stalled("here", distance - 8.0))
+		}
+		assertEquals(4 * TravelState.MAX_REPLANS, state.trip?.replans)
+		assertFalse(state.replan("pushed", 6, 332.0))
+		assertEquals(Failure.STUCK, state.failure)
+	}
+
+	@Test
+	fun `feet on a way stay on it when the goal moves`() {
+		state.goTo(goal, "goal", 0)
+		beginInLegs()
+		walk(10)
+		assertTrue(state.goTo(near(20), "goal", 6, moving = true))
+		assertEquals(Phase.WALKING, state.phase)
+		assertEquals("new goal", state.trip?.outcome)
 	}
 
 	@Test
 	fun `stalls, waits and banned steps belong to one trip`() {
 		state.goTo(goal, "goal", 0)
 		beginInLegs()
-		assertEquals(1, state.stalled("here"))
-		assertEquals(2, state.stalled("here"))
+		assertEquals(1, state.stalled("here", 10.0))
+		assertEquals(2, state.stalled("here", 10.0))
 		state.banned.add(WalkSearch.edgeKey(start, cell(1, 100, 0)))
 		repeat(TravelState.MAX_WAITS) { assertTrue(state.waitForGround()) }
 		assertFalse(state.waitForGround())
@@ -191,7 +216,7 @@ class TravelStateTest {
 		assertFalse(state.banned.isEmpty(), "a survey for the next trip still avoids the step")
 		beginInLegs()
 		assertTrue(state.banned.isEmpty())
-		assertEquals(1, state.stalled("there"))
+		assertEquals(1, state.stalled("there", 10.0))
 		assertEquals(1, state.trip?.stalls)
 		assertTrue(state.waitForGround())
 	}

@@ -22,6 +22,9 @@ internal class PlayerCells {
 		if (!cells.isEmpty()) forEach(own) { cells.remove(it) }
 	}
 
+	/** As it is now, for the planner's thread. */
+	fun copy(): PlayerCells = PlayerCells().also { it.cells.addAll(cells) }
+
 	fun over(cells: WarpCells): WarpCells = WarpCells { x, y, z ->
 		if (this.cells.contains(BlockPos.asLong(x, y, z))) WarpBlocks.UNKNOWN_INFO else cells.info(x, y, z)
 	}

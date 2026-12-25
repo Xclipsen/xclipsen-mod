@@ -27,8 +27,8 @@ import net.minecraft.world.level.block.state.BlockState
  *   survey; then, with [Settings.farSpots], a trip to the best listed spot of the goal ([GlaciteSpots]); else
  *   [Phase.NO_SPOT] (retried after [NO_SPOT_RETRY_TICKS]). Spots near another player and excluded spots are skipped, and
  *   a spot must see its ore past other players ([PlayerCells]).
- * - TRAVELLING: a far trip goes leg by leg; after each leg a survey looks for ore of the goal that came into the loaded area
- *   on the way, which then ends the far trip.
+ * - TRAVELLING: on a far trip a survey on the way looks every [FAR_SURVEY_TICKS] for ore of the goal that came into the loaded
+ *   area; the feet then turn to it and the far trip ends.
  * - A goal the traveler gives up is excluded ([EXCLUDE_TICKS]) and the next one searched. A bad fall or a foreign teleport
  *   sets [failure] (the caller stops).
  *
@@ -68,7 +68,7 @@ internal class OreTrips(
 		val farSpots: Boolean = false,
 	)
 
-	val traveler = Traveler(stepsRotation, log).also { it.listener = ::onEvent }
+	val traveler = Traveler(stepsRotation, log).also { it.listener = { event -> listener?.invoke(event) } }
 	var listener: ((Traveler.Event) -> Unit)? = null
 
 	var phase = Phase.IDLE
@@ -92,6 +92,7 @@ internal class OreTrips(
 	private var wide = false
 	private var indexWait = 0
 	private var surveying = false
+	private var nextFarSurvey = 0L
 	private var noSpotSince = 0L
 	/** Spots left alone, until when. */
 	private val excluded = Long2LongOpenHashMap()
@@ -159,7 +160,7 @@ internal class OreTrips(
 		tick++
 		val searching = phase == Phase.SEARCHING
 		index.tick(level, Mth.floor(player.x), Mth.floor(player.y), Mth.floor(player.z), tick, if (searching) SEARCH_SCAN_BUDGET else SCAN_BUDGET)
-		if (searching && !surveying) survey(client, player, level)
+		if (searching && !surveying && indexed(player, level)) survey(client)
 		val status = traveler.tick(client)
 		when (phase) {
 			Phase.SEARCHING -> if (status == Traveler.Status.FAILED) searchFailed()
@@ -169,17 +170,14 @@ internal class OreTrips(
 					if (choice == null) spot?.let { farVisited.put(it, tick + FAR_REVISIT_TICKS) }
 				}
 				Traveler.Status.FAILED -> tripFailed()
-				else -> Unit
+				else -> if (choice == null && !surveying && tick >= nextFarSurvey && traveler.phase == Traveler.Phase.WALKING) {
+					nextFarSurvey = tick + FAR_SURVEY_TICKS
+					survey(client)
+				}
 			}
 			Phase.NO_SPOT -> if (tick - noSpotSince >= NO_SPOT_RETRY_TICKS) beginSearch("retry")
 			else -> Unit
 		}
-	}
-
-	private fun onEvent(event: Traveler.Event) {
-		listener?.invoke(event)
-		// Ore of the goal may have come into the loaded area on the way: a survey comes before the next leg.
-		if (event.kind == "LEG_END") beginSearch("far leg ${event.detail}")
 	}
 
 	private fun tripFailed() {
@@ -209,10 +207,12 @@ internal class OreTrips(
 		log("SEARCH ($reason)")
 	}
 
-	private fun survey(client: Minecraft, player: LocalPlayer, level: ClientLevel) {
+	/** The index fills first (about a second); never wait longer than that. */
+	private fun indexed(player: LocalPlayer, level: ClientLevel): Boolean =
+		index.covered(level, Mth.floor(player.x), Mth.floor(player.y), Mth.floor(player.z)) || indexWait++ >= INDEX_WAIT_TICKS
+
+	private fun survey(client: Minecraft) {
 		val settings = settings ?: return
-		// The index fills first (about a second); never wait longer than that.
-		if (!index.covered(level, Mth.floor(player.x), Mth.floor(player.y), Mth.floor(player.z)) && indexWait++ < INDEX_WAIT_TICKS) return
 		surveying = true
 		traveler.survey(if (wide) settings.wideSearchCost else settings.searchCost, if (wide) settings.wideSearchNodes else settings.searchNodes) { surveyed(client, it) }
 	}
@@ -231,12 +231,8 @@ internal class OreTrips(
 			travel(choice.cell, TravelGoal.AnyOf(choice.cell), choice, survey)
 			return
 		}
-		// On a far trip: its next leg.
-		val far = traveler.trip?.takeIf { it.outcome.isEmpty() }
-		if (far != null) {
-			phase = Phase.TRAVELLING
-			return traveler.goTo(farGoal(far.spot), far.label)
-		}
+		// Nothing on the way of a far trip yet.
+		if (phase == Phase.TRAVELLING) return
 		if (!wide) {
 			wide = true
 			log("SEARCH nothing within ${settings.searchCost} blocks (${survey.settled} cells), widening")
@@ -264,6 +260,7 @@ internal class OreTrips(
 			farVisited.get(cell) > tick || isExcluded(cell) || nearOther(cell, settings.playerRadius) || settings.spotAllowed?.invoke(cell) == false
 		} ?: return false
 		log("FAR SPOT ${short(spot.cell)} ores=${spot.ores} ${Traveler.fmt(spot.distanceTo(player.x, player.y, player.z))} blocks away: on the way in legs")
+		nextFarSurvey = tick + FAR_SURVEY_TICKS
 		travel(spot.cell, farGoal(spot.cell), null)
 		return true
 	}
@@ -360,6 +357,7 @@ internal class OreTrips(
 		/** A far trip is there within this straight distance of its spot; the spot search takes over. */
 		const val FAR_ARRIVED = 3.0
 		const val FAR_REVISIT_TICKS = 6_000L
+		const val FAR_SURVEY_TICKS = 40L
 		const val TRIP_OVERHEAD_TICKS = 20.0
 
 		/** A spot the traveler got stuck on, and one the miner finished, are skipped this long. */

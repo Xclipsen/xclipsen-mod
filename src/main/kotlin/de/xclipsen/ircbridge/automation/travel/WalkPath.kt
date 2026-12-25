@@ -115,6 +115,19 @@ internal class WalkPath private constructor(
 	}
 
 	companion object {
+		/**
+		 * [way] up to its cell [index] and then [rest], which begins on that cell. Smoothed from the same first cell on, it keeps
+		 * the waypoints and arc lengths of [way] up to shortly before the seam.
+		 */
+		fun joined(cells: WarpCells, way: WalkPath, index: Int, rest: Raw): WalkPath = smooth(
+			cells,
+			Raw(
+				way.cells.copyOf(index + 1) + rest.cells.copyOfRange(1, rest.cells.size),
+				way.kinds.copyOf(index + 1) + rest.kinds.copyOfRange(1, rest.kinds.size),
+				way.cost * (index + 1) / way.cells.size + rest.cost,
+			),
+		)
+
 		/** Longest straight segment kept: the walker re-checks its line at every waypoint. */
 		const val MAX_SEGMENT = 16
 
