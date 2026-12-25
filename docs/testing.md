@@ -4,6 +4,8 @@
 
 `./gradlew test` runs the JUnit tests in `src/test` (pure logic, no Minecraft client). They also cover the pure
 simulation logic of the testmod (`src/test/kotlin/de/xclipsen/testmod`: dig rules, regeneration, statistics).
+`WalkBlocksTest` compares what the walker believes of every block state of the game with a body on the block's real shape
+(`BlockBody`). Its list `KNOWN` holds what the walker still gets wrong; it may only get shorter.
 
 ## Headless client screenshots
 

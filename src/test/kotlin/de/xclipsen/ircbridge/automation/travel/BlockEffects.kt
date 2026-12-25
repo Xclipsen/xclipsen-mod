@@ -1,7 +1,6 @@
 package de.xclipsen.ircbridge.automation.travel
 
 import net.minecraft.core.BlockPos
-import net.minecraft.core.Direction
 import net.minecraft.tags.FluidTags
 import net.minecraft.world.level.EmptyBlockGetter
 import net.minecraft.world.level.block.BaseFireBlock
@@ -56,7 +55,7 @@ internal class BlockEffects(
 		private val POWDER_SNOW = BlockEffects(stuckX = 0.9, stuckY = 1.5, feetOnly = true, hurtsIn = true)
 		private val SLIME = BlockEffects(slowsOn = true)
 
-		fun of(state: BlockState): BlockEffects = when (val block = state.block) {
+		fun of(state: BlockState): BlockEffects = when (state.block) {
 			is WebBlock -> COBWEB
 			is SweetBerryBushBlock -> if (state.getValue(SweetBerryBushBlock.AGE) == 0) BERRY_SPROUT else BERRIES
 			is PowderSnowBlock -> POWDER_SNOW
@@ -66,7 +65,7 @@ internal class BlockEffects(
 			is NetherPortalBlock, is EndGatewayBlock -> LEAVES
 			is EndPortalBlock -> LEAVES_LOW
 			is SlimeBlock -> SLIME
-			else -> if (state.fluidState.`is`(FluidTags.LAVA)) HURTS_IN else if (block is Block) PLAIN else PLAIN
+			else -> if (state.fluidState.`is`(FluidTags.LAVA)) HURTS_IN else PLAIN
 		}
 
 		/** Every block class of the game that overrides one of [METHODS], and what that means for a walking player. */
@@ -99,7 +98,5 @@ internal class BlockEffects(
 
 		/** The collision shape of a state on its own, as [de.xclipsen.ircbridge.automation.WarpBlocks] reads it. */
 		fun shapeOf(state: BlockState): VoxelShape = state.getCollisionShape(EmptyBlockGetter.INSTANCE, BlockPos.ZERO, CollisionContext.empty())
-
-		fun topOf(shape: VoxelShape): Double = if (shape.isEmpty) 0.0 else shape.max(Direction.Axis.Y)
 	}
 }

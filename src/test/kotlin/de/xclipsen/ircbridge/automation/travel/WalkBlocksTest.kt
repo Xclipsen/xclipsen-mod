@@ -1,10 +1,7 @@
 package de.xclipsen.ircbridge.automation.travel
 
 import de.xclipsen.ircbridge.automation.WarpBlocks
-import net.minecraft.SharedConstants
-import net.minecraft.core.BlockPos
 import net.minecraft.core.registries.BuiltInRegistries
-import net.minecraft.server.Bootstrap
 import net.minecraft.tags.BlockTags
 import net.minecraft.world.level.block.Block
 import net.minecraft.world.level.block.Blocks
@@ -13,21 +10,54 @@ import net.minecraft.world.level.block.LadderBlock
 import net.minecraft.world.level.block.ScaffoldingBlock
 import net.minecraft.world.level.block.TrapDoorBlock
 import net.minecraft.world.level.block.state.BlockState
+import net.minecraft.world.level.block.state.properties.Property
 import java.nio.file.Files
 import java.nio.file.Path
-import java.util.EnumMap
 import java.util.TreeMap
 import kotlin.math.abs
 import kotlin.test.Test
 import kotlin.test.assertEquals
 
+/**
+ * Every block state of the game: what [WalkCells], [WarpBlocks] and [WalkEdges] say of it against what a [BlockBody] does on
+ * its real shape. The states come from the registry, so a new game version's blocks are looked at too.
+ * With `XCLIPSEN_BLOCK_AUDIT=<file>` the findings of every state are written there, one line each.
+ */
 class WalkBlocksTest {
 	init {
-		SharedConstants.tryDetectVersion()
-		Bootstrap.bootStrap()
+		BlockWorld.boot()
 	}
 
-	enum class Kind { STUCK, FALLS, HIDDEN, LOST, HEIGHT, JUMPS, AVOIDS, HURTS, HARMLESS, LEAVES, WET, SLOW, BOUNCES, EDGE_BLIND, EDGE_SHY }
+	private enum class Kind {
+		/** The walker plans to walk or jump there, the body does not get through. */
+		STUCK,
+		/** The walker stands on it, the body sinks in or falls through. */
+		FALLS,
+		/** The body rests there, the walker finds no cell under it and cannot plan. */
+		LOST,
+		/** The body goes over it at another height than planned. */
+		HEIGHT,
+		/** The walker jumps where the body walks up. */
+		JUMPS,
+		/** The walker plans around it, the body walks past or through. */
+		AVOIDS,
+		/** The walker goes in, it hurts or holds the body. */
+		HURTS,
+		/** The walker plans around it, it does nothing. */
+		HARMLESS,
+		/** The walker goes in, it takes the player to another place. */
+		LEAVES,
+		/** The walker counts it as a dry floor, the feet are in water. */
+		WET,
+		/** The walker counts it as fast as any floor, it takes at least a third longer. */
+		SLOW,
+		/** The walker lands on it, the body jumps up again. */
+		BOUNCES,
+		/** The walker believes the body is held beside its shape. */
+		EDGE_BLIND,
+		/** The walker believes it does not hold the body, it does. */
+		EDGE_SHY,
+	}
 
 	private val stone = Blocks.STONE.defaultBlockState()
 	private val steps = doubleArrayOf(0.6, 1.2)
@@ -36,7 +66,7 @@ class WalkBlocksTest {
 	private fun groups(): Map<String, List<BlockState>> = Block.BLOCK_STATE_REGISTRY.filter { !it.isAir }.groupBy(::signature)
 
 	private fun signature(state: BlockState): String {
-		val info = WarpBlocks.info(state)
+		val info = BlockWorld.info(state)
 		val effects = BlockEffects.of(state)
 		val block = state.block
 		return buildString {
@@ -53,16 +83,17 @@ class WalkBlocksTest {
 
 	private fun floor(): BlockWorld = BlockWorld().box(-2, 99, -2, 16, 99, 2, stone)
 
-	fun audit(state: BlockState): Map<Kind, String> {
-		val found = EnumMap<Kind, String>(Kind::class.java)
-		fun found(kind: Kind, text: String) { found.putIfAbsent(kind, text) }
-		val info = WarpBlocks.info(state)
+	/** What the walker gets wrong about this block, by kind and place. */
+	private fun audit(state: BlockState): Map<String, String> {
+		val found = TreeMap<String, String>()
+		fun found(kind: Kind, where: String, text: String) { found.putIfAbsent("$kind $where".trim(), text) }
+		val info = BlockWorld.info(state)
 		val effects = BlockEffects.of(state)
 		val harm = effects.hurtsIn || effects.hurtsOn || effects.stuckX > 0.0
 		val believedHarm = info.flags and WarpBlocks.HARMFUL != 0
-		if (harm && !believedHarm) found(Kind.HURTS, "hurts or traps")
-		if (believedHarm && !harm) found(Kind.HARMLESS, "does nothing")
-		if (effects.leaves && !believedHarm) found(Kind.LEAVES, "takes the player away")
+		if (harm && !believedHarm) found(Kind.HURTS, "", "hurts or traps")
+		if (believedHarm && !harm) found(Kind.HARMLESS, "", "does nothing")
+		if (effects.leaves && !believedHarm) found(Kind.LEAVES, "", "takes the player away")
 		stands(state, "on the ground", BlockWorld().box(2, 99, -1, 4, 99, 1, stone).set(3, 100, 0, state), 100, ::found)
 		stands(state, "over a hole", BlockWorld().set(3, 100, 0, state), 100, ::found)
 		for (step in steps) {
@@ -76,7 +107,7 @@ class WalkBlocksTest {
 	}
 
 	/** Dropped onto the middle of the cell: where the body comes to rest, and what the walker says of that column. */
-	private fun stands(state: BlockState, where: String, world: BlockWorld, y: Int, found: (Kind, String) -> Unit) {
+	private fun stands(state: BlockState, where: String, world: BlockWorld, y: Int, found: (Kind, String, String) -> Unit) {
 		val body = BlockBody(world, 3.5, y + 2.0, 0.5, 0.1)
 		var still = 0
 		var lowest = body.y
@@ -89,41 +120,40 @@ class WalkBlocksTest {
 			bounce = maxOf(bounce, body.y - lowest)
 			still = if (body.onGround && body.y == before) still + 1 else 0
 		}
-		if (bounce > 0.3) found(Kind.BOUNCES, fmt(bounce) + " up after 2 blocks")
+		if (bounce > 0.3) found(Kind.BOUNCES, "", fmt(bounce) + " up after 2 blocks")
 		val rest = if (still >= 5) body.y else Double.NaN
 		val believed = (y - 1..y + 2).filter { WalkCells.standable(world.cells, 3, it, 0) }.map { WalkCells.feetY(world.cells, 3, it, 0) }
 		if (rest.isNaN()) {
-			if (believed.isNotEmpty()) found(Kind.FALLS, "$where: stands at ${fmt(believed.first() - y)}, falls through")
+			if (believed.isNotEmpty()) found(Kind.FALLS, where, "stands at ${fmt(believed.first() - y)}, falls through")
 			return
 		}
 		if (believed.any { abs(it - rest) <= SAME_HEIGHT }) {
-			if (body.wet) found(Kind.WET, "$where: in water at ${fmt(rest - y)}")
+			if (body.wet) found(Kind.WET, where, "in water at ${fmt(rest - y)}")
 			return
 		}
-		if (believed.any { it > rest }) found(Kind.FALLS, "$where: stands at ${fmt(believed.max() - y)}, rests at ${fmt(rest - y)}")
-		if (believed.any { it < rest }) found(Kind.HEIGHT, "$where: stands at ${fmt(believed.min() - y)}, rests at ${fmt(rest - y)}")
+		if (believed.any { it > rest }) found(Kind.FALLS, where, "stands at ${fmt(believed.max() - y)}, rests at ${fmt(rest - y)}")
+		if (believed.any { it < rest }) found(Kind.HEIGHT, where, "stands at ${fmt(believed.min() - y)}, rests at ${fmt(rest - y)}")
 		if (body.hurt || body.left || body.wet) return
-		if (believed.isEmpty()) found(Kind.HIDDEN, "$where: rests at ${fmt(rest - y)}")
-		if (WalkCells.standingCell(world.cells, body.x, body.y, body.z) == null) found(Kind.LOST, "$where: no cell at ${fmt(rest - y)}")
+		if (WalkCells.standingCell(world.cells, body.x, body.y, body.z) == null) found(Kind.LOST, where, "rests at ${fmt(rest - y)}, no cell there")
 	}
 
 	/** Runs along x into the cell at x 3, with what the walker plans there. */
-	private fun crosses(where: String, world: BlockWorld, step: Double, found: (Kind, String) -> Unit) {
+	private fun crosses(where: String, world: BlockWorld, step: Double, found: (Kind, String, String) -> Unit) {
 		val kind = WalkCells.move(world.cells, 2, 100, 0, 0, out, WalkPhysics(stepHeight = step))
 		val walked = run(world, step, jump = false)
 		if (walked.touchedHarm) return
 		if (kind == WalkCells.NONE) {
-			if (walked.passed) found(Kind.AVOIDS, "$where: walks past at ${fmt(walked.height - 100)}")
+			if (walked.passed) found(Kind.AVOIDS, where, "walks past at ${fmt(walked.height - 100)}")
 			return
 		}
 		val height = WalkCells.feetY(world.cells, out[0])
 		val fine = walked.passed && abs(walked.height - height) <= SAME_HEIGHT
 		if (kind == WalkCells.WALK) {
-			if (!walked.passed) found(Kind.STUCK, "$where: walk to ${fmt(height - 100)}, stops at x ${fmt(walked.x)}")
-			else if (!fine) found(Kind.HEIGHT, "$where: walk at ${fmt(height - 100)}, is at ${fmt(walked.height - 100)}")
+			if (!walked.passed) found(Kind.STUCK, where, "walk to ${fmt(height - 100)}, stops at x ${fmt(walked.x)}")
+			else if (!fine) found(Kind.HEIGHT, where, "walk at ${fmt(height - 100)}, is at ${fmt(walked.height - 100)}")
 		} else if (kind == WalkCells.JUMP) {
-			if (fine) found(Kind.JUMPS, "$where: jump to ${fmt(height - 100)}, walks up")
-			else if (!run(world, step, jump = true).passed) found(Kind.STUCK, "$where: jump to ${fmt(height - 100)}, stops")
+			if (fine) found(Kind.JUMPS, where, "jump to ${fmt(height - 100)}, walks up")
+			else if (!run(world, step, jump = true).passed) found(Kind.STUCK, where, "jump to ${fmt(height - 100)}, stops")
 		}
 	}
 
@@ -134,55 +164,62 @@ class WalkBlocksTest {
 		body.yaw = EAST
 		var height = Double.NaN
 		var harm = false
-		repeat(120) {
+		var far = body.x
+		var idle = 0
+		while (idle < IDLE_TICKS) {
 			val before = body.y
-			val at = body.x
 			body.tick(1, 0, jump && body.x > 3.5 - WalkFollower.JUMP_DISTANCE && body.x < 3.5, true, false)
 			harm = harm || body.hurt || body.left || body.wet
 			// Feet over the middle of the cell, between two ticks.
-			if (height.isNaN() && body.x >= 3.5) height = if (body.onGround) body.y else maxOf(before, body.y).also { at.hashCode() }
+			if (height.isNaN() && body.x >= 3.5) height = if (body.onGround) body.y else maxOf(before, body.y)
 			if (body.x > 4.9) return Run(true, height, body.x, harm)
+			idle = if (body.x > far + 0.01) 0 else idle + 1
+			far = maxOf(far, body.x)
 		}
 		return Run(false, height, body.x, harm)
 	}
 
 	/** A row of the block along the way: the speed over its last cells against bare stone. */
-	private fun slows(where: String, world: BlockWorld, found: (Kind, String) -> Unit) {
+	private fun slows(where: String, world: BlockWorld, found: (Kind, String, String) -> Unit) {
 		val speed = speed(world)
-		if (!speed.isNaN() && speed < SLOW_SHARE * plainSpeed) found(Kind.SLOW, "$where: ${fmt(speed)} instead of ${fmt(plainSpeed)} blocks a tick")
+		if (!speed.isNaN() && speed < SLOW_SHARE * plainSpeed) found(Kind.SLOW, where, "${fmt(speed)} instead of ${fmt(plainSpeed)} blocks a tick")
 	}
 
 	private val plainSpeed by lazy { speed(floor()) }
 
+	/** NaN: the body does not get along the row at one height. */
 	private fun speed(world: BlockWorld): Double {
 		val body = BlockBody(world, 0.5, 100.0, 0.5, SPEED, 1.2)
 		body.yaw = EAST
-		var from = 0
-		var fromX = 0.0
+		var ticks = 0
+		var from = 0.0
 		var height = Double.NaN
-		for (tick in 1..900) {
+		var far = body.x
+		var idle = 0
+		while (body.x <= 12.0) {
 			body.tick(1, 0, false, true, false)
+			idle = if (body.x > far + 0.01) 0 else idle + 1
+			far = maxOf(far, body.x)
+			if (idle > IDLE_TICKS) return Double.NaN
 			if (body.x < 7.0) continue
-			if (from == 0) {
-				from = tick
-				fromX = body.x
+			if (height.isNaN()) {
+				from = body.x
 				height = body.y
-			}
+			} else ticks++
 			if (abs(body.y - height) > 0.05) return Double.NaN
-			if (body.x > 12.0) return (body.x - fromX) / (tick - from)
 		}
-		return if (from == 0) Double.NaN else (body.x - fromX) / (900 - from)
+		return (body.x - from) / ticks
 	}
 
 	/** The block alone in the air, the body on top of it at places over and beside it: held or not. */
-	private fun edges(world: BlockWorld, y: Double, found: (Kind, String) -> Unit) {
+	private fun edges(world: BlockWorld, y: Double, found: (Kind, String, String) -> Unit) {
 		for (px in EDGE_PLACES) for (pz in EDGE_PLACES) {
 			val body = BlockBody(world, px, y, pz, SPEED)
 			if (!body.fits()) continue
 			val held = body.held(WalkPhysics.VANILLA_STEP_HEIGHT)
 			val believed = WalkEdges.supported(world.cells, px, y, pz)
-			if (believed && !held) found(Kind.EDGE_BLIND, "at ${fmt(px)},${fmt(pz)} of its cell")
-			if (held && !believed) found(Kind.EDGE_SHY, "at ${fmt(px)},${fmt(pz)} of its cell")
+			if (believed && !held) found(Kind.EDGE_BLIND, "", "at ${fmt(px)},${fmt(pz)} of its cell")
+			if (held && !believed) found(Kind.EDGE_SHY, "", "at ${fmt(px)},${fmt(pz)} of its cell")
 		}
 	}
 
@@ -193,30 +230,32 @@ class WalkBlocksTest {
 	}
 
 	@Test
-	fun `what the walker believes of a block is what a body does there`() {
-		val lines = TreeMap<String, Int>()
+	fun `the walker is wrong about no other block than the known ones`() {
+		val found = TreeMap<String, TreeMap<String, String>>()
 		val rows = ArrayList<String>()
-		val groups = groups()
-		for (states in groups.values) {
-			val found = audit(states.first())
-			for (state in states) {
-				rows += row(state, found)
-				for ((kind, text) in found) lines.merge("$kind ${state.block.javaClass.simpleName} $text", 1, Int::plus)
-			}
+		for (states in groups().values) {
+			val wrong = audit(states.first())
+			for ((what, text) in wrong) for (state in states) found.getOrPut(what) { TreeMap() }.putIfAbsent(name(state), "$text (${state.block})")
+			states.mapTo(rows) { row(it, wrong) }
 		}
-		println("${groups.size} groups")
 		System.getenv("XCLIPSEN_BLOCK_AUDIT")?.let { Files.write(Path.of(it), rows.sorted()) }
-		for ((line, count) in lines) println("$count\t$line")
+		val known = KNOWN.mapValues { it.value.split(' ').toSet() }
+		val worse = found.flatMap { (what, blocks) -> blocks.filterKeys { it !in known[what].orEmpty() }.map { "$what: ${it.key} ${it.value}" } }
+		val better = known.flatMap { (what, blocks) -> (blocks - found[what]?.keys.orEmpty()).map { "$what: $it" } }
+		assertEquals(emptyList(), worse, "The walker is wrong about more blocks than before")
+		assertEquals(emptyList(), better, "The walker is right about these now, take them out of KNOWN")
 	}
 
-	private fun row(state: BlockState, found: Map<Kind, String>): String {
+	private fun name(state: BlockState): String = state.block.javaClass.simpleName.removeSuffix("Block")
+
+	private fun row(state: BlockState, found: Map<String, String>): String {
 		val id = BuiltInRegistries.BLOCK.getKey(state.block).toString()
-		val properties = state.properties.joinToString(",") { it.name + "=" + name(state, it) }
-		return "$id[$properties]\t${WarpBlocks.flags(state)}\t${WarpBlocks.info(state).boxes.joinToString(",")}\t${state.block.javaClass.simpleName}\t" +
+		val properties = state.properties.joinToString(",") { it.name + "=" + value(state, it) }
+		return "$id[$properties]\t${BlockWorld.info(state).flags}\t${BlockWorld.info(state).boxes.joinToString(",")}\t${state.block.javaClass.simpleName}\t" +
 			found.entries.joinToString("|") { "${it.key}:${it.value}" }
 	}
 
-	private fun <T : Comparable<T>> name(state: BlockState, property: net.minecraft.world.level.block.state.properties.Property<T>): String = property.getName(state.getValue(property))
+	private fun <T : Comparable<T>> value(state: BlockState, property: Property<T>): String = property.getName(state.getValue(property))
 
 	private fun fmt(value: Double): String = String.format(java.util.Locale.ROOT, "%.2f", value)
 
@@ -225,7 +264,49 @@ class WalkBlocksTest {
 		/** The player's usual speed: 400. */
 		const val SPEED = 0.4
 		const val SAME_HEIGHT = 0.11
+		/** So long without getting further is stuck; climbing over something takes less. */
+		const val IDLE_TICKS = 30
 		const val SLOW_SHARE = 0.75
-		val EDGE_PLACES = doubleArrayOf(-0.25, -0.1, 0.1, 0.3, 0.5, 0.7, 0.9, 1.1, 1.25)
+		/** A body's middle over and beside a cell; at the outer ones it still overlaps the cell by 0.2. */
+		val EDGE_PLACES = doubleArrayOf(-0.1, 0.1, 0.3, 0.5, 0.7, 0.9, 1.1)
+
+		/**
+		 * What the walker is known to get wrong, by kind and place, as block classes. This list may only get shorter: whoever teaches the
+		 * walker a block takes it out here, and nothing goes in to make a change pass.
+		 */
+		val KNOWN = mapOf(
+			"STUCK at the head, step 0.6" to "AmethystCluster Carpet Comparator LilyPad MossyCarpet PitcherCrop Repeater SnowLayer TrapDoor WeatheringCopperTrapDoor WoolCarpet",
+			"FALLS on the ground" to "AmethystCluster Cake Cauldron Composter Door Hopper Ladder LavaCauldron LayeredCauldron TrapDoor WeatheringCopperDoor WeatheringCopperTrapDoor",
+			"FALLS over a hole" to "AmethystCluster Cake Cauldron Composter Door Hopper Ladder LavaCauldron LayeredCauldron TrapDoor WeatheringCopperDoor WeatheringCopperTrapDoor",
+			"LOST on the ground" to "Campfire Fence FenceGate PistonHead SweetBerryBush Wall Web",
+			"LOST over a hole" to "AmethystCluster Campfire Carpet Comparator Fence FenceGate LilyPad MossyCarpet PistonHead PitcherCrop Repeater SnowLayer TrapDoor Wall " +
+				"WeatheringCopperTrapDoor WoolCarpet",
+			"HEIGHT at the feet, step 1.2" to "AmethystCluster Door Ladder Scaffolding TrapDoor WeatheringCopperDoor WeatheringCopperTrapDoor",
+			"HEIGHT at the head, step 1.2" to "AmethystCluster Carpet Comparator LilyPad MossyCarpet PitcherCrop Repeater SnowLayer TrapDoor WeatheringCopperTrapDoor WoolCarpet",
+			"JUMPS at the feet, step 0.6" to "Bell CandleCake Lantern Stair WeatheringCopperStair WeatheringLantern",
+			"AVOIDS at the feet, step 0.6" to "Campfire SweetBerryBush Web",
+			"AVOIDS at the feet, step 1.2" to "Campfire PistonHead SweetBerryBush Web",
+			"AVOIDS at the head, step 0.6" to "AmethystCluster Door Ladder Scaffolding SweetBerryBush TrapDoor WallHangingSign WeatheringCopperDoor WeatheringCopperTrapDoor Web",
+			"AVOIDS at the head, step 1.2" to "AmethystCluster BrewingStand Door Ladder Lectern Scaffolding SweetBerryBush TrapDoor WallHangingSign WeatheringCopperDoor WeatheringCopperTrapDoor Web",
+			"HURTS" to "LavaCauldron",
+			"HARMLESS" to "Campfire",
+			"LEAVES" to "EndGateway EndPortal NetherPortal",
+			"WET on the ground" to "AmethystCluster BigDripleaf CalibratedSculkSensor Chain Chest Conduit CopperChest CopperGolemStatue DriedGhast EnderChest HeavyCore Lantern " +
+				"LightningRod PointedDripstone SculkSensor SculkShrieker Slab SulfurSpike TrappedChest WeatheringCopperChain WeatheringCopperChest " +
+				"WeatheringCopperGolemStatue WeatheringCopperSlab WeatheringLantern WeatheringLightningRod",
+			"WET over a hole" to "AmethystCluster BigDripleaf CalibratedSculkSensor Chain Chest Conduit CopperChest CopperGolemStatue DriedGhast EnderChest HeavyCore Lantern " +
+				"LightningRod PointedDripstone SculkSensor SculkShrieker Slab SulfurSpike TrappedChest WeatheringCopperChain WeatheringCopperChest " +
+				"WeatheringCopperGolemStatue WeatheringCopperSlab WeatheringLantern WeatheringLightningRod",
+			"SLOW in it" to "CaveVines CaveVinesPlant Honey Ladder PowderSnow Scaffolding Slime SoulSand SweetBerryBush TwistingVines TwistingVinesPlant Vine Web WeepingVines " +
+				"WeepingVinesPlant",
+			"SLOW on it" to "Honey Slime SoulSand",
+			"BOUNCES" to "Bed ShelfMushroom Slime",
+			"EDGE_BLIND" to "AmethystCluster BambooStalk Bell BrewingStand Cake Candle Cauldron Chain Cocoa Composter Conduit Door EndRod Fence FenceGate FlowerPot Grindstone " +
+				"HeavyCore IronBars Ladder Lantern LavaCauldron LayeredCauldron Lectern LightningRod PiglinWallSkull PistonBase PistonHead PitcherCrop PlayerHead " +
+				"PlayerWallHead PointedDripstone SeaPickle Shelf ShelfMushroom Skull StainedGlassPane SulfurSpike TrapDoor TurtleEgg Wall WallHangingSign WallSkull " +
+				"WeatheringCopperBars WeatheringCopperChain WeatheringCopperDoor WeatheringCopperTrapDoor WeatheringLantern WeatheringLightningRod WitherSkull " +
+				"WitherWallSkull",
+			"EDGE_SHY" to "Cactus Campfire Magma",
+		)
 	}
 }

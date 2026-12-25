@@ -1,11 +1,20 @@
 package de.xclipsen.ircbridge.automation.travel
 
+import de.xclipsen.ircbridge.automation.WarpBlockInfo
 import de.xclipsen.ircbridge.automation.WarpBlocks
 import de.xclipsen.ircbridge.automation.WarpCells
 import it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap
+import net.minecraft.SharedConstants
 import net.minecraft.core.BlockPos
 import net.minecraft.core.Direction
+import net.minecraft.core.RegistryAccess
+import net.minecraft.core.registries.BuiltInRegistries
+import net.minecraft.server.Bootstrap
+import net.minecraft.server.packs.PackType
+import net.minecraft.server.packs.repository.ServerPacksSource
+import net.minecraft.server.packs.resources.MultiPackResourceManager
 import net.minecraft.tags.BlockTags
+import net.minecraft.tags.TagLoader
 import net.minecraft.world.item.Item
 import net.minecraft.world.level.BlockGetter
 import net.minecraft.world.level.CollisionGetter
@@ -20,6 +29,7 @@ import net.minecraft.world.phys.AABB
 import net.minecraft.world.phys.shapes.CollisionContext
 import net.minecraft.world.phys.shapes.Shapes
 import net.minecraft.world.phys.shapes.VoxelShape
+import java.util.IdentityHashMap
 import kotlin.math.abs
 import kotlin.math.floor
 import kotlin.math.sign
@@ -30,7 +40,7 @@ internal open class BlockWorld : BlockGetter {
 	private val air = Blocks.AIR.defaultBlockState()
 
 	/** The same blocks as the walker reads them. */
-	val cells = WarpCells { x, y, z -> WarpBlocks.info(state(x, y, z)) }
+	val cells = WarpCells { x, y, z -> info(state(x, y, z)) }
 
 	open fun state(x: Int, y: Int, z: Int): BlockState = blocks.get(BlockPos.asLong(x, y, z)) ?: air
 
@@ -49,6 +59,23 @@ internal open class BlockWorld : BlockGetter {
 	override fun getBlockEntity(pos: BlockPos): BlockEntity? = null
 	override fun getHeight(): Int = 384
 	override fun getMinY(): Int = -64
+
+	companion object {
+		private val infos = IdentityHashMap<BlockState, WarpBlockInfo>()
+
+		/** The walker's reading of a state; not over [WarpBlocks.id], which has no room for every state of the game. */
+		fun info(state: BlockState): WarpBlockInfo = infos.getOrPut(state) { WarpBlocks.classify(state) }
+
+		/** The game's blocks with their tags (water, lava, what can be climbed), which only a server sends otherwise. */
+		fun boot() = booted
+
+		private val booted: Unit by lazy {
+			SharedConstants.tryDetectVersion()
+			Bootstrap.bootStrap()
+			val resources = MultiPackResourceManager(PackType.SERVER_DATA, listOf(ServerPacksSource.createVanillaPackSource().fullResources()))
+			TagLoader.loadTagsForExistingRegistries(resources, RegistryAccess.fromRegistryOfRegistries(BuiltInRegistries.REGISTRY)).forEach { it.apply() }
+		}
+	}
 }
 
 /**
@@ -204,8 +231,8 @@ internal class BlockBody(
 		if (!lands) area = area.expandTowards(0.0, -1.0E-5, 0.0)
 		val shapes = shapes(area)
 		val rises = sortedSetOf<Float>()
-		for (shape in shapes) for (coordinate in shape.getCoords(Direction.Axis.Y)) {
-			val rise = (coordinate - grounded.minY).toFloat()
+		for (solid in shapes) for (coordinate in solid.shape.getCoords(Direction.Axis.Y)) {
+			val rise = (coordinate + solid.y - grounded.minY).toFloat()
 			if (rise >= 0.0f && rise != plain[1].toFloat() && rise <= stepHeight.toFloat()) rises += rise
 		}
 		for (rise in rises) {
@@ -218,10 +245,19 @@ internal class BlockBody(
 		return plain
 	}
 
-	private fun along(body: AABB, dx: Double, dy: Double, dz: Double, shapes: List<VoxelShape>): DoubleArray {
+	private fun along(body: AABB, dx: Double, dy: Double, dz: Double, shapes: List<Solid>): DoubleArray {
 		val moved = doubleArrayOf(0.0, 0.0, 0.0)
 		fun axis(axis: Direction.Axis, index: Int, distance: Double) {
-			if (distance != 0.0) moved[index] = Shapes.collide(axis, body.move(moved[0], moved[1], moved[2]), shapes, distance)
+			if (distance == 0.0) return
+			var left = distance
+			for (solid in shapes) {
+				if (abs(left) < SKIN) {
+					left = 0.0
+					break
+				}
+				left = solid.shape.collide(axis, body.move(moved[0] - solid.x, moved[1] - solid.y, moved[2] - solid.z), left)
+			}
+			moved[index] = left
 		}
 		axis(Direction.Axis.Y, 1, dy)
 		if (abs(dx) < abs(dz)) {
@@ -235,18 +271,23 @@ internal class BlockBody(
 	}
 
 	/** The collision shapes in the cells [area] reaches, one lower for the tall ones (fences, walls). */
-	private fun shapes(area: AABB): List<VoxelShape> {
-		val found = ArrayList<VoxelShape>()
+	private fun shapes(area: AABB): List<Solid> {
+		val found = ArrayList<Solid>()
 		each(area, 1) { state, cx, cy, cz ->
 			val shape = state.getCollisionShape(world, pos.set(cx, cy, cz), context)
-			if (!shape.isEmpty) found += shape.move(cx.toDouble(), cy.toDouble(), cz.toDouble())
+			if (!shape.isEmpty) found += Solid(shape, cx, cy, cz)
 		}
 		return found
 	}
 
+	/** The collision shape of the block at a cell. */
+	private class Solid(val shape: VoxelShape, val x: Int, val y: Int, val z: Int) {
+		fun meets(area: AABB): Boolean = shape.meets(area, x, y, z)
+	}
+
 	fun free(area: AABB): Boolean {
 		val inner = area.deflate(SKIN)
-		return shapes(area).none { shape -> shape.toAabbs().any { it.intersects(inner) } }
+		return shapes(area).none { it.meets(inner) }
 	}
 
 	/** The body stands on something at its place, within [depth] below the feet. */
@@ -291,7 +332,7 @@ internal class BlockBody(
 			if (!fluid.isEmpty && cy + fluid.getHeight(world, pos.set(cx, cy, cz)) > y) wet = true
 			val effects = BlockEffects.of(state)
 			if (effects.isPlain) return@each
-			if (effects.shape != null && effects.shape.toAabbs().none { it.move(cx.toDouble(), cy.toDouble(), cz.toDouble()).intersects(body) }) return@each
+			if (effects.shape != null && !effects.shape.meets(body, cx, cy, cz)) return@each
 			if (effects.hurtsIn) hurt = true
 			if (effects.leaves) left = true
 			if (effects.stuckX > 0.0 && (!effects.feetOnly || inside() === state)) {
@@ -326,7 +367,7 @@ internal class BlockBody(
 			val distance = (cx + 0.5 - x) * (cx + 0.5 - x) + (by + 0.5 - y) * (by + 0.5 - y) + (cz + 0.5 - z) * (cz + 0.5 - z)
 			if (distance < best) {
 				val shape = state.getCollisionShape(world, pos.set(cx, by, cz), context)
-				if (!shape.isEmpty && shape.toAabbs().any { it.move(cx.toDouble(), by.toDouble(), cz.toDouble()).intersects(feet) }) {
+				if (shape.meets(feet, cx, by, cz)) {
 					best = distance
 					val whole = state.`is`(BlockTags.WALLS) || state.block is FenceGateBlock
 					found = if (whole) state else world.state(cx, cy, cz)
@@ -347,4 +388,12 @@ internal class BlockBody(
 		private const val CLIMB_UP = 0.2
 		private const val JUMP_DELAY = 10
 	}
+}
+
+/** Some box of this shape, in the cell ([x], [y], [z]), overlaps [area]. */
+private fun VoxelShape.meets(area: AABB, x: Int, y: Int, z: Int): Boolean {
+	if (this === Shapes.block()) return area.intersects(x.toDouble(), y.toDouble(), z.toDouble(), x + 1.0, y + 1.0, z + 1.0)
+	var meets = false
+	forAllBoxes { x0, y0, z0, x1, y1, z1 -> meets = meets || area.intersects(x + x0, y + y0, z + z0, x + x1, y + y1, z + z1) }
+	return meets
 }
