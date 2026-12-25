@@ -481,8 +481,8 @@ internal class EtherwarpStep(private val log: (String) -> Unit = {}) {
 	}
 
 	/**
-	 * The etherwarp ray from the exact crouched eye and rotation of this tick hits the target and no edge on its way; for a transmission, its
-	 * landing from the exact feet and rotation is the landing cell.
+	 * The etherwarp ray from the exact crouched eye and rotation of this tick hits the target and touches no edge on its
+	 * way; for a transmission, its landing from the exact feet and rotation is the landing cell.
 	 */
 	private fun hits(player: LocalPlayer): Boolean {
 		val level = Minecraft.getInstance().level ?: return false
