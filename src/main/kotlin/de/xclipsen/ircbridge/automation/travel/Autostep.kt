@@ -66,9 +66,13 @@ internal object Autostep {
 			private set
 		private var unsneakedTicks = 0
 
+		/** The talisman's step height as last seen (Hypixel sends 1.2, not [AUTOSTEP_HEIGHT]). */
+		private var height = AUTOSTEP_HEIGHT
+
 		/** One tick's [stepHeight] with the sneak the server has ([shiftSent]); true when [available] changed. */
 		fun sample(stepHeight: Double, shiftSent: Boolean): Boolean {
 			unsneakedTicks = if (shiftSent) 0 else (unsneakedTicks + 1).coerceAtMost(SETTLE_TICKS)
+			if (isAutostep(stepHeight)) height = stepHeight
 			val now = when {
 				isAutostep(stepHeight) -> true
 				unsneakedTicks >= SETTLE_TICKS -> false
@@ -79,8 +83,15 @@ internal object Autostep {
 			return true
 		}
 
+		/**
+		 * The step height to plan with while the one in force is [stepHeight]: the talisman's own through a sneak. Any other
+		 * value would make each sneak look like a change of the body, and every one of those plans the walk again.
+		 */
+		fun planned(stepHeight: Double): Double = if (available) maxOf(stepHeight, height) else stepHeight
+
 		fun reset() {
 			available = false
+			height = AUTOSTEP_HEIGHT
 			unsneakedTicks = 0
 		}
 	}
