@@ -1,8 +1,6 @@
-package de.xclipsen.ircbridge.autominer.walk
+package de.xclipsen.ircbridge.automation.travel
 
 import de.xclipsen.ircbridge.automation.WarpCells
-import de.xclipsen.ircbridge.hideonleaf.HideonleafIntercept
-import de.xclipsen.ircbridge.hideonleaf.HideonleafWalkLook
 import kotlin.math.sqrt
 
 /**
@@ -57,15 +55,15 @@ internal class WalkSteering {
 		val dx = steer.targetX - body.x - body.vx * lead
 		val dz = steer.targetZ - body.z - body.vz * lead
 		val distance = sqrt(dx * dx + dz * dz)
-		val keyYaw = HideonleafWalkLook.keyYaw(body.yaw, body.yawSpeed, body.targetYaw)
+		val keyYaw = TravelKeys.keyYaw(body.yaw, body.yawSpeed, body.targetYaw)
 		if (!release && !steer.brake && distance > MIN_DISTANCE) {
-			val keys = HideonleafIntercept.keyAxes(keyYaw, dx, dz, distance * HideonleafWalkLook.KEY_DEADZONE)
+			val keys = TravelKeys.keyAxes(keyYaw, dx, dz, distance * TravelKeys.KEY_DEADZONE)
 			forward = keys[0]
 			left = keys[1]
 			sprint = steer.sprint && forward > 0
 		}
 		if (!body.onGround) return
-		val push = groundPush(body.speed * (if (sprint) CommissionWalker.SPRINT_FACTOR else 1.0), body.friction)
+		val push = groundPush(body.speed * (if (sprint) SPRINT_FACTOR else 1.0), body.friction)
 		if (steer.drop && !release) {
 			if (lands(cells, body, keyYaw, push)) return
 			// Too fast with the keys down: off the edge on the last bit of motion alone, or up to it sneaking.
@@ -84,7 +82,7 @@ internal class WalkSteering {
 	}
 
 	private fun stays(cells: WarpCells, body: Body, yaw: Float, push: Double): Boolean {
-		val keys = HideonleafIntercept.keyPush(yaw, forward, left, push)
+		val keys = TravelKeys.keyPush(yaw, forward, left, push)
 		val keep = body.friction * GROUND_KEEP
 		val nextX = body.vx + keys[0]
 		val nextZ = body.vz + keys[1]
@@ -93,13 +91,14 @@ internal class WalkSteering {
 	}
 
 	private fun lands(cells: WarpCells, body: Body, yaw: Float, push: Double): Boolean {
-		val keys = HideonleafIntercept.keyPush(yaw, forward, left, push)
+		val keys = TravelKeys.keyPush(yaw, forward, left, push)
 		return WalkEdges.landsSafely(
 			cells, body.x, body.y, body.z, body.vx, body.vz, keys[0], keys[1], body.friction * GROUND_KEEP, body.gravity, body.maxFall,
 		)
 	}
 
 	companion object {
+		const val SPRINT_FACTOR = 1.3
 		private const val MIN_DISTANCE = 0.05
 		private const val ICE_LEAD_TICKS = 3.0
 		private const val GROUND_KEEP = 0.91

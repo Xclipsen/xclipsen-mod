@@ -1,9 +1,9 @@
-package de.xclipsen.ircbridge.autominer.walk
+package de.xclipsen.ircbridge.automation.travel
 
 import de.xclipsen.ircbridge.automation.TransmissionFlags
 import de.xclipsen.ircbridge.automation.WarpBlockInfo
 import de.xclipsen.ircbridge.automation.WarpBlocks
-import de.xclipsen.ircbridge.autominer.walk.WalkGrid.Companion.cell
+import de.xclipsen.ircbridge.automation.travel.WalkGrid.Companion.cell
 import net.minecraft.core.BlockPos
 import kotlin.math.abs
 import kotlin.math.atan2
@@ -187,9 +187,9 @@ class WalkTravelTest {
 	// ── Warps ahead ─────────────────────────────────────────────────────
 
 	private val pace = HopScan.Pace(ticksPerBlock = 1.2, etherwarpTicks = 11.0, transmissionTicks = 8.0)
-	private val gear = CommissionWalker.WarpGear(0, 57.0, 0, 12.0)
+	private val gear = WarpGear(0, 57.0, 0, 12.0)
 
-	private fun scan(grid: WalkGrid, path: WalkPath, gear: CommissionWalker.WarpGear = this.gear, skip: (Long) -> Boolean = { false }): HopScan.Launch? {
+	private fun scan(grid: WalkGrid, path: WalkPath, gear: WarpGear = this.gear, skip: (Long) -> Boolean = { false }): HopScan.Launch? {
 		val scan = HopScan(grid, path)
 		var steps = 0
 		do scan.step(0.0, 0.0, gear, pace, skip) while (++steps < 12)

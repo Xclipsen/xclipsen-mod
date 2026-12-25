@@ -1,7 +1,6 @@
-package de.xclipsen.ircbridge.autominer.walk
+package de.xclipsen.ircbridge.automation.travel
 
-import de.xclipsen.ircbridge.autominer.walk.WalkGrid.Companion.cell
-import de.xclipsen.ircbridge.hideonleaf.HideonleafRays
+import de.xclipsen.ircbridge.automation.travel.WalkGrid.Companion.cell
 import it.unimi.dsi.fastutil.longs.LongOpenHashSet
 import net.minecraft.core.BlockPos
 import kotlin.math.abs
@@ -88,7 +87,7 @@ class WalkPlannerTest {
 		assertTrue(WalkCells.standable(grid, 2, 101, 0))
 		assertEquals(100.375, WalkCells.feetY(grid, 2, 101, 0), 1e-9)
 		// Feet at 100.375 rest inside the snow block's cell: the standing cell is the one above.
-		assertEquals(cell(2, 101, 0), HideonleafRays.feetCell(grid, 2.5, 100.375, 0.5))
+		assertEquals(cell(2, 101, 0), TravelRays.feetCell(grid, 2.5, 100.375, 0.5))
 		assertEquals(WalkCells.WALK to cell(1, 101, 0), move(grid, 0, 100, 0, 1, 0))
 		assertEquals(WalkCells.WALK to cell(3, 101, 0), move(grid, 2, 101, 0, 1, 0))
 		assertEquals(WalkCells.DROP to cell(4, 100, 0), move(grid, 3, 101, 0, 1, 0))

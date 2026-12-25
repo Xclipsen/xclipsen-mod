@@ -1,4 +1,4 @@
-package de.xclipsen.ircbridge.autominer.walk
+package de.xclipsen.ircbridge.automation.travel
 
 import de.xclipsen.ircbridge.automation.EtherwarpRays
 import net.minecraft.core.BlockPos
@@ -41,7 +41,7 @@ class WalkLedgeTest {
 			input.vz = body.vz
 			input.onGround = body.onGround
 			input.friction = body.friction
-			input.speed = body.speed / if (body.sprinting) CommissionWalker.SPRINT_FACTOR else 1.0
+			input.speed = body.speed / if (body.sprinting) WalkSteering.SPRINT_FACTOR else 1.0
 			input.yaw = body.yaw
 			input.yawSpeed = body.yawSpeed
 			input.targetYaw = aim

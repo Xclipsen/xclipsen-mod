@@ -1,7 +1,6 @@
-package de.xclipsen.ircbridge.autominer.walk
+package de.xclipsen.ircbridge.automation.travel
 
-import de.xclipsen.ircbridge.autominer.walk.WalkGrid.Companion.cell
-import de.xclipsen.ircbridge.hideonleaf.HideonleafAotv
+import de.xclipsen.ircbridge.automation.travel.WalkGrid.Companion.cell
 import net.minecraft.core.BlockPos
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -32,7 +31,7 @@ class TransmissionHopsTest {
 		assertTrue(BlockPos.getX(hop.landing) in 10..12, "landing x ${BlockPos.getX(hop.landing)}")
 		assertEquals(BlockPos.getX(hop.landing).toDouble(), hop.saved, 1e-9)
 		// The rotation it found lands there for real, under both close-floor outcomes.
-		assertTrue(HideonleafAotv.landsOn(grid, 0.5, 100.0, 0.5, hop.yaw, hop.pitch, 12.0, hop.landing))
+		assertTrue(Transmission.landsOn(grid, 0.5, 100.0, 0.5, hop.yaw, hop.pitch, 12.0, hop.landing))
 	}
 
 	@Test
@@ -64,7 +63,7 @@ class TransmissionHopsTest {
 		val hop = assertNotNull(EtherwarpHops.findTransmission(grid, 0.5, 100.0, 0.5, walk, 0, 12.0, minSaved = 6.0))
 		assertTrue(walk.cells.contains(hop.landing))
 		assertTrue(BlockPos.getX(hop.landing) != 12 || BlockPos.getZ(hop.landing) != 0)
-		assertTrue(HideonleafAotv.landsOn(grid, 0.5, 100.0, 0.5, hop.yaw, hop.pitch, 12.0, hop.landing))
+		assertTrue(Transmission.landsOn(grid, 0.5, 100.0, 0.5, hop.yaw, hop.pitch, 12.0, hop.landing))
 	}
 
 	@Test

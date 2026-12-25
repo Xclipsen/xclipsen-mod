@@ -86,7 +86,7 @@ internal interface MinerDriver {
 	/** The driver moves the body (walking or searching a way): no body moves of the engine meanwhile. */
 	fun movesBody(): Boolean = false
 
-	/** The driver holds the movement keys ([de.xclipsen.ircbridge.automation.WalkKeys]) itself: a body step leaves them on. */
+	/** The driver holds the movement keys ([de.xclipsen.ircbridge.automation.travel.WalkKeys]) itself: a body step leaves them on. */
 	fun holdsMovementKeys(): Boolean = false
 
 	/** The engine took ore in reach as its next target. */

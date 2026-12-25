@@ -1,6 +1,6 @@
-package de.xclipsen.ircbridge.automation
+package de.xclipsen.ircbridge.automation.travel
 
-import de.xclipsen.ircbridge.automation.EtherwarpStep.LandingVerdict
+import de.xclipsen.ircbridge.automation.travel.EtherwarpStep.LandingVerdict
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse

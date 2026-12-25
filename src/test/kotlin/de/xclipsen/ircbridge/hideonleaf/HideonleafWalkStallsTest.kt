@@ -4,6 +4,7 @@ import de.xclipsen.ircbridge.automation.TransmissionFlags
 import de.xclipsen.ircbridge.automation.WarpBlockInfo
 import de.xclipsen.ircbridge.automation.WarpBlocks
 import de.xclipsen.ircbridge.automation.WarpCells
+import de.xclipsen.ircbridge.automation.travel.TravelRays
 import net.minecraft.core.BlockPos
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -62,19 +63,19 @@ class HideonleafWalkStallsTest {
 
 	@Test
 	fun `a lily pad one or two cells above the feet caps the swim`() {
-		assertTrue(HideonleafRays.swimCapped(pond(119), 0, 118, 0))
-		assertTrue(HideonleafRays.swimCapped(pond(120), 0, 118, 0))
-		assertFalse(HideonleafRays.swimCapped(pond(121), 0, 118, 0))
-		assertFalse(HideonleafRays.swimCapped(pond(120), 1, 118, 0))
+		assertTrue(TravelRays.swimCapped(pond(119), 0, 118, 0))
+		assertTrue(TravelRays.swimCapped(pond(120), 0, 118, 0))
+		assertFalse(TravelRays.swimCapped(pond(121), 0, 118, 0))
+		assertFalse(TravelRays.swimCapped(pond(120), 1, 118, 0))
 	}
 
 	@Test
 	fun `a landing beside a lily pad at its feet level or one lower is flagged`() {
 		val world = pond(119)
-		assertTrue(HideonleafRays.besideSwimLid(world, -1, 119, 0))
-		assertTrue(HideonleafRays.besideSwimLid(world, 1, 120, 1))
-		assertFalse(HideonleafRays.besideSwimLid(world, 2, 119, 0))
-		assertFalse(HideonleafRays.besideSwimLid(world, 1, 121, 0))
-		assertFalse(HideonleafRays.besideSwimLid(world, 0, 119, 0), "the lily pad's own column is not beside it")
+		assertTrue(TravelRays.besideSwimLid(world, -1, 119, 0))
+		assertTrue(TravelRays.besideSwimLid(world, 1, 120, 1))
+		assertFalse(TravelRays.besideSwimLid(world, 2, 119, 0))
+		assertFalse(TravelRays.besideSwimLid(world, 1, 121, 0))
+		assertFalse(TravelRays.besideSwimLid(world, 0, 119, 0), "the lily pad's own column is not beside it")
 	}
 }

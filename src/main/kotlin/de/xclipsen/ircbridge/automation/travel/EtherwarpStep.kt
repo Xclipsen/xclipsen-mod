@@ -1,8 +1,15 @@
-package de.xclipsen.ircbridge.automation
+package de.xclipsen.ircbridge.automation.travel
 
 import de.xclipsen.ircbridge.HotbarSwapGuard
-import de.xclipsen.ircbridge.hideonleaf.HideonleafAotv
-import de.xclipsen.ircbridge.hideonleaf.HideonleafItems
+import de.xclipsen.ircbridge.automation.AotvItems
+import de.xclipsen.ircbridge.automation.AotvMana
+import de.xclipsen.ircbridge.automation.AotvNoInteract
+import de.xclipsen.ircbridge.automation.AutomationDebug
+import de.xclipsen.ircbridge.automation.AutomationInput
+import de.xclipsen.ircbridge.automation.EtherwarpRays
+import de.xclipsen.ircbridge.automation.HumanRotation
+import de.xclipsen.ircbridge.automation.WarpBlocks
+import de.xclipsen.ircbridge.automation.WarpCells
 import net.minecraft.client.Minecraft
 import net.minecraft.client.player.LocalPlayer
 import net.minecraft.core.BlockPos
@@ -26,7 +33,7 @@ import kotlin.math.sqrt
  *
  * Begun with an aim point, the step makes an instant transmission instead (the plain right click, standing, any
  * AOTV/AOTE): it aims so the transmission lands on the landing cell from where the feet stopped
- * ([HideonleafAotv.aimOnto]) and clicks once the server has no sneak and the prediction from the exact eye and
+ * ([Transmission.aimOnto]) and clicks once the server has no sneak and the prediction from the exact eye and
  * rotation still lands there. A warp that lands off its cell but where its own click can have sent it (a transmission
  * within its reach, an etherwarp on another block along its ray) is [Result.Failed.elsewhere], not a surprise: the caller
  * goes on from there.
@@ -304,7 +311,7 @@ internal class EtherwarpStep(private val log: (String) -> Unit = {}) {
 		jump = 0.0
 		teleportsAtClick = serverTeleports
 		refusal = null
-		HideonleafItems.beginCostObservation(!transmission)
+		AotvMana.beginCostObservation(!transmission)
 		log(
 			"${if (transmission) "TRANSMISSION CLICK" else "CLICK"} at ${AutomationDebug.xyz(player.x, player.y, player.z)} onto ${short(target)} " +
 				"rot=${AutomationDebug.rot(player.yRot, player.xRot)}",
@@ -395,7 +402,7 @@ internal class EtherwarpStep(private val log: (String) -> Unit = {}) {
 	}
 
 	private fun acceptedLanding(cells: WarpCells, player: LocalPlayer, yaw: Float, pitch: Float): Boolean {
-		val cell = HideonleafAotv.landingCell(cells, player.x, player.y, player.z, yaw, pitch, range)
+		val cell = Transmission.landingCell(cells, player.x, player.y, player.z, yaw, pitch, range)
 		lastRay = cell
 		if (cell == EtherwarpRays.NONE || !accepts(cell)) return false
 		landing = cell
@@ -460,7 +467,7 @@ internal class EtherwarpStep(private val log: (String) -> Unit = {}) {
 		val cells = EtherwarpRays.levelCells(level)
 		aimPoint?.let { point ->
 			val rotation = FloatArray(2)
-			if (!HideonleafAotv.aimOnto(cells, player.x, player.y, player.z, point[0], point[1], point[2], range, landing, rotation)) return false
+			if (!Transmission.aimOnto(cells, player.x, player.y, player.z, point[0], point[1], point[2], range, landing, rotation)) return false
 			HumanRotation.setTarget(player, rotation[0], rotation[1], durationMs = LOOK_MS, snappy = true)
 			return true
 		}
@@ -480,7 +487,7 @@ internal class EtherwarpStep(private val log: (String) -> Unit = {}) {
 	private fun hits(player: LocalPlayer): Boolean {
 		val level = Minecraft.getInstance().level ?: return false
 		if (transmission) {
-			return HideonleafAotv.landsOn(EtherwarpRays.levelCells(level), player.x, player.y, player.z, player.yRot, player.xRot, range, landing)
+			return Transmission.landsOn(EtherwarpRays.levelCells(level), player.x, player.y, player.z, player.yRot, player.xRot, range, landing)
 		}
 		val direction = EtherwarpRays.look(player.yRot, player.xRot)
 		return EtherwarpRays.etherwarpTarget(

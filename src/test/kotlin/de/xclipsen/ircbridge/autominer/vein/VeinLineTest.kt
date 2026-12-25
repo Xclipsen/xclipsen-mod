@@ -1,7 +1,7 @@
 package de.xclipsen.ircbridge.autominer.vein
 
-import de.xclipsen.ircbridge.autominer.walk.WalkGrid
-import de.xclipsen.ircbridge.autominer.walk.WalkGrid.Companion.cell
+import de.xclipsen.ircbridge.automation.travel.WalkGrid
+import de.xclipsen.ircbridge.automation.travel.WalkGrid.Companion.cell
 import net.minecraft.core.BlockPos
 import kotlin.math.abs
 import kotlin.test.Test

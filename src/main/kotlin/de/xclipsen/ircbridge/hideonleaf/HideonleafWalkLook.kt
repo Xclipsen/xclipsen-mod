@@ -1,5 +1,6 @@
 package de.xclipsen.ircbridge.hideonleaf
 
+import de.xclipsen.ircbridge.automation.travel.TravelKeys
 import net.minecraft.core.BlockPos
 import net.minecraft.util.Mth
 import kotlin.math.abs
@@ -9,7 +10,7 @@ import kotlin.math.sqrt
 
 /**
  * Where the camera looks while the bot walks (pure, safe on any thread). The walk keys move the feet towards the next
- * cell relative to the camera ([HideonleafIntercept.keyAxes] with [KEY_DEADZONE]: the nearest of the eight WASD
+ * cell relative to the camera ([TravelKeys.keyAxes] with [TravelKeys.KEY_DEADZONE]: the nearest of the eight WASD
  * directions), so the camera no longer has to face the way before the feet move:
  * - While the run is on its way, the camera faces it and looks at the ground [MIN_AHEAD]..[MAX_AHEAD] blocks ahead
  *   along the path ([lookAheadPitch]), not at the floor under the feet or at the next teleport's pitch.
@@ -38,20 +39,11 @@ internal object HideonleafWalkLook {
 	/** A key direction is kept until another one brings the camera this much (degrees) closer to the look yaw. */
 	const val STRAFE_SWITCH_MARGIN = 12.0f
 
-	/** Per-axis dead zone of the walk keys, relative to the distance: sin 22.5°, so the nearest of eight directions wins. */
-	const val KEY_DEADZONE = 0.38268343236508984
-
 	/** No key direction chosen yet ([strafeDirection]). */
 	const val NO_DIRECTION = Int.MIN_VALUE
 
 	/** Duration factor of the camera's turn to the next aim while the feet walk (> 1 is slower than a standing turn). */
 	const val STRAFE_TURN_PACE = 1.4f
-
-	/** The walk keys move the feet one tick after they are set (the bot runs at the end of the client tick). */
-	const val KEY_LEAD_SECONDS = 0.05
-
-	/** Bound of the camera's turn the key choice leads by (degrees): a guess, not a reason to aim past a direction. */
-	const val MAX_KEY_LEAD = 30.0
 
 	/**
 	 * Pitch (degrees) at the ground [ahead] blocks along the walk from the feet at ([x], [z]) with the eyes at [eyeY]:
@@ -100,20 +92,6 @@ internal object HideonleafWalkLook {
 		return if (currentError - bestError > STRAFE_SWITCH_MARGIN) best else current
 	}
 
-	/**
-	 * The camera yaw the keys set now move the feet with: [yaw] turned on at [yawSpeed] (degrees/second) for
-	 * [KEY_LEAD_SECONDS], at most [MAX_KEY_LEAD] degrees and never past the turn left to [targetYaw] (the camera eases
-	 * into it). No lead while the camera moves away from [targetYaw] (an overshoot swinging back) or without a target.
-	 */
-	fun keyYaw(yaw: Float, yawSpeed: Double, targetYaw: Float): Float {
-		if (targetYaw.isNaN()) return yaw
-		val lead = yawSpeed * KEY_LEAD_SECONDS
-		val left = Mth.wrapDegrees(targetYaw - yaw).toDouble()
-		if (lead * left <= 0.0) return yaw
-		val bound = minOf(abs(left), MAX_KEY_LEAD)
-		return yaw + lead.coerceIn(-bound, bound).toFloat()
-	}
-
 	/** Yaw (degrees) of the leg from column [from] to column [to]; NaN when both are the same column. */
 	fun legYaw(from: Long, to: Long): Float {
 		val dx = (BlockPos.getX(to) - BlockPos.getX(from)).toDouble()
@@ -124,7 +102,7 @@ internal object HideonleafWalkLook {
 
 	/**
 	 * Direction (degrees relative to the camera yaw, positive to the right) the keys [forward] / [left] of
-	 * [HideonleafIntercept.keyAxes] push the feet in; NaN without a key.
+	 * [TravelKeys.keyAxes] push the feet in; NaN without a key.
 	 */
 	fun moveOffset(forward: Int, left: Int): Float {
 		if (forward == 0 && left == 0) return Float.NaN

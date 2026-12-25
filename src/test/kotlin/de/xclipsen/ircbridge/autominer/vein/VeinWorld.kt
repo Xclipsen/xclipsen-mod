@@ -4,7 +4,7 @@ import de.xclipsen.ircbridge.automation.TransmissionFlags
 import de.xclipsen.ircbridge.automation.WarpBlockInfo
 import de.xclipsen.ircbridge.automation.WarpBlocks
 import de.xclipsen.ircbridge.automation.WarpCells
-import de.xclipsen.ircbridge.autominer.walk.WalkGrid
+import de.xclipsen.ircbridge.automation.travel.WalkGrid
 import it.unimi.dsi.fastutil.longs.Long2ByteOpenHashMap
 import net.minecraft.core.BlockPos
 import kotlin.test.assertEquals

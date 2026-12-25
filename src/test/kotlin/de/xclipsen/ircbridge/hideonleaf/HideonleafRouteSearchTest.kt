@@ -5,6 +5,7 @@ import de.xclipsen.ircbridge.automation.TransmissionFlags
 import de.xclipsen.ircbridge.automation.WarpBlockInfo
 import de.xclipsen.ircbridge.automation.WarpBlocks
 import de.xclipsen.ircbridge.automation.WarpCells
+import de.xclipsen.ircbridge.automation.travel.TravelRays
 import it.unimi.dsi.fastutil.longs.LongOpenHashSet
 import net.minecraft.core.BlockPos
 import kotlin.math.sqrt
@@ -110,11 +111,11 @@ class HideonleafRouteSearchTest {
 			val y = BlockPos.getY(step.to)
 			val z = BlockPos.getZ(step.to)
 			val where = "${step.kind} to $x,$y,$z"
-			assertTrue(HideonleafRays.isStandable(cells, x, y, z), "not standable: $where")
+			assertTrue(HideonleafStands.isStandable(cells, x, y, z), "not standable: $where")
 			if (step.to != goalCell) {
 				assertFalse(request.blocked.contains(step.to) || request.blocked.contains(BlockPos.offset(step.to, 0, 1, 0)), "on a shulker: $where")
 			}
-			if (step.kind != HideonleafStepKind.WALK) assertTrue(HideonleafRays.isDry(cells, x, y, z), "wet landing: $where")
+			if (step.kind != HideonleafStepKind.WALK) assertTrue(TravelRays.isDry(cells, x, y, z), "wet landing: $where")
 			if (step.kind == HideonleafStepKind.ETHER) assertEquals(step.to, EtherwarpRays.etherwarpLanding(cells, step.target), where)
 		}
 		assertCoastsSafely(plan, cells, request)
@@ -383,7 +384,7 @@ class HideonleafRouteSearchTest {
 					assertEquals(aim[1], step.pitch)
 				}
 				eyeX = BlockPos.getX(step.to) + 0.5
-				eyeY = HideonleafRays.feetY(pond, step.to) + EtherwarpRays.SNEAK_EYE_HEIGHT
+				eyeY = TravelRays.feetY(pond, step.to) + EtherwarpRays.SNEAK_EYE_HEIGHT
 				eyeZ = BlockPos.getZ(step.to) + 0.5
 			}
 		}
@@ -589,7 +590,7 @@ class HideonleafRouteSearchTest {
 		assertTrue(out.steps.first().kind != HideonleafStepKind.WALK, "steps ${out.steps.map { it.kind to BlockPos.of(it.to) }}")
 		// No transmission lands beside the lily pad, where one a block off would drop back under it.
 		for (step in out.steps.filter { it.kind == HideonleafStepKind.AOTV }) {
-			assertFalse(HideonleafRays.besideSwimLid(pool(lid = true), BlockPos.getX(step.to), BlockPos.getY(step.to), BlockPos.getZ(step.to)))
+			assertFalse(TravelRays.besideSwimLid(pool(lid = true), BlockPos.getX(step.to), BlockPos.getY(step.to), BlockPos.getZ(step.to)))
 		}
 	}
 
@@ -623,7 +624,7 @@ class HideonleafRouteSearchTest {
 		val plan = HideonleafPathPlanner.plan(walk, vines)
 		assertTrue(plan.complete, plan.note)
 		assertTrue(
-			plan.steps.none { HideonleafRays.isSnagged(vines, BlockPos.getX(it.to), BlockPos.getY(it.to), BlockPos.getZ(it.to)) },
+			plan.steps.none { TravelRays.isSnagged(vines, BlockPos.getX(it.to), BlockPos.getY(it.to), BlockPos.getZ(it.to)) },
 			"walks through the vines: ${plan.steps.map { BlockPos.of(it.to) }}",
 		)
 	}
@@ -683,7 +684,7 @@ class HideonleafRouteSearchTest {
 	 * top in [row] + 1 stops a run coasting there.
 	 */
 	private class Ledge(
-		val cells: WarpCells, val x: Int, val top: Int, val row: Int, val hidden: HideonleafRays.FanRay, val open: HideonleafRays.FanRay,
+		val cells: WarpCells, val x: Int, val top: Int, val row: Int, val hidden: TravelRays.FanRay, val open: TravelRays.FanRay,
 	) {
 		val hiddenTarget: Long = BlockPos.asLong(x, top - 1, row)
 		val openTarget: Long = BlockPos.asLong(x, top - 1, row - 1)
@@ -694,7 +695,7 @@ class HideonleafRouteSearchTest {
 
 	private fun ledge(): Ledge {
 		val eyeY = 101.0 + EtherwarpRays.SNEAK_EYE_HEIGHT
-		val pitched = HideonleafRays.FAN.filter { kotlin.math.abs(it.pitch + 41.0f) < 0.01f }
+		val pitched = TravelRays.FAN.filter { kotlin.math.abs(it.pitch + 41.0f) < 0.01f }
 		val hidden = pitched.filter { it.dx > 0.0 && it.dz >= 0.0 }.minBy { it.dz }
 		val open = pitched.filter { it.dx > 0.0 && it.dz < 0.0 }.maxBy { it.dz }
 		val table = WarpBlockInfo(

@@ -378,7 +378,7 @@ internal object HideonleafTargets {
 				val z = centerZ + dz
 				// Highest standable surface of the column within the scan band.
 				for (y in baseY + SCOUT_SCAN_UP downTo baseY - SCOUT_SCAN_DOWN) {
-					if (!HideonleafRays.isStandable(cells, x, y, z)) continue
+					if (!HideonleafStands.isStandable(cells, x, y, z)) continue
 					val water = (cells.flags(x, y, z) or cells.flags(x, y + 1, z)) and WarpBlocks.WATER != 0
 					var open = !water
 					for (up in 2..SCOUT_SKY_CHECK) {

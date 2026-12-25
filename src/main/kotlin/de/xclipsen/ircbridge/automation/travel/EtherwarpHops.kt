@@ -1,10 +1,9 @@
-package de.xclipsen.ircbridge.autominer.walk
+package de.xclipsen.ircbridge.automation.travel
 
 import de.xclipsen.ircbridge.automation.EtherwarpRays
 import de.xclipsen.ircbridge.automation.TransmissionFlags
 import de.xclipsen.ircbridge.automation.WarpBlocks
 import de.xclipsen.ircbridge.automation.WarpCells
-import de.xclipsen.ircbridge.hideonleaf.HideonleafAotv
 import net.minecraft.core.BlockPos
 import kotlin.math.sqrt
 
@@ -17,7 +16,7 @@ import kotlin.math.sqrt
  *
  * [findTransmission] does the same for the AOTV's plain right click (instant transmission, 8 blocks plus Tuned
  * Transmission straight ahead): the path cell furthest along that a transmission from the standing eye lands on under
- * both of Hypixel's close-floor outcomes ([HideonleafAotv.landsOn]). Pure, unit-tested.
+ * both of Hypixel's close-floor outcomes ([Transmission.landsOn]). Pure, unit-tested.
  */
 internal object EtherwarpHops {
 	/**
@@ -36,7 +35,7 @@ internal object EtherwarpHops {
 		val distance: Double,
 		/**
 		 * Set for an instant transmission (no sneak): the point the camera aims at, from which the step aims again once
-		 * the feet stopped ([HideonleafAotv.aimOnto]); [target] and [landing] are then both the landing cell.
+		 * the feet stopped ([Transmission.aimOnto]); [target] and [landing] are then both the landing cell.
 		 */
 		val aimPoint: DoubleArray? = null,
 	) {
@@ -144,7 +143,7 @@ internal object EtherwarpHops {
 			val floor = cells.info(x, y - 1, z)
 			if (floor.aotv and TransmissionFlags.PASSABLE != 0 || floor.aotv and TransmissionFlags.FULL_CUBE == 0) continue
 			if (++checks > maxChecks) return null
-			if (!HideonleafAotv.aimOnto(cells, feetX, feetY, feetZ, aimX, aimY, aimZ, range, cell, rotation)) continue
+			if (!Transmission.aimOnto(cells, feetX, feetY, feetZ, aimX, aimY, aimZ, range, cell, rotation)) continue
 			return Hop(cell, cell, index, rotation[0], rotation[1], saved, distance, doubleArrayOf(aimX, aimY, aimZ))
 		}
 		return null

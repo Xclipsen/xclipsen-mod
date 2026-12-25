@@ -20,7 +20,6 @@ import de.xclipsen.ircbridge.automation.AutomationDebug
 import de.xclipsen.ircbridge.automation.AutomationInput
 import de.xclipsen.ircbridge.automation.EtherwarpRays
 import de.xclipsen.ircbridge.automation.HumanRotation
-import de.xclipsen.ircbridge.automation.WalkKeys
 import de.xclipsen.ircbridge.automation.safety.BotChat
 import de.xclipsen.ircbridge.automation.safety.BotFailsafe
 import de.xclipsen.ircbridge.automation.safety.BotFailsafeAlert
@@ -28,12 +27,13 @@ import de.xclipsen.ircbridge.automation.safety.BotMaxRuntime
 import de.xclipsen.ircbridge.automation.safety.BotOwnInput
 import de.xclipsen.ircbridge.automation.safety.BotScreenPolicy
 import de.xclipsen.ircbridge.automation.safety.BotStopCause
+import de.xclipsen.ircbridge.automation.travel.TravelRays
+import de.xclipsen.ircbridge.automation.travel.WalkCells
+import de.xclipsen.ircbridge.automation.travel.WalkFollower
+import de.xclipsen.ircbridge.automation.travel.WalkKeys
 import de.xclipsen.ircbridge.autominer.walk.MinerWalk
 import de.xclipsen.ircbridge.autominer.walk.PickobulusPolicy
-import de.xclipsen.ircbridge.autominer.walk.WalkCells
-import de.xclipsen.ircbridge.autominer.walk.WalkFollower
 import de.xclipsen.ircbridge.hideonleaf.HideonleafBot
-import de.xclipsen.ircbridge.hideonleaf.HideonleafRays
 import de.xclipsen.ircbridge.mixin.MultiPlayerGameModeAccessor
 import net.fabricmc.fabric.api.client.keymapping.v1.KeyMappingHelper
 import net.minecraft.client.KeyMapping
@@ -1428,7 +1428,7 @@ object AutoMinerBot {
 			return false
 		}
 		val cells = EtherwarpRays.levelCells(level)
-		val feetCell = HideonleafRays.feetCell(cells, player.x, player.y, player.z)
+		val feetCell = TravelRays.feetCell(cells, player.x, player.y, player.z)
 		if (!WalkCells.standable(cells, feetCell)) return false
 		val cellY = BlockPos.getY(feetCell)
 		val feet = WalkCells.feetY(cells, feetCell)

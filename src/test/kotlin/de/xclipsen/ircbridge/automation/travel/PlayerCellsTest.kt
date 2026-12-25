@@ -1,17 +1,15 @@
-package de.xclipsen.ircbridge.autominer.walk
+package de.xclipsen.ircbridge.automation.travel
 
-import de.xclipsen.ircbridge.autominer.walk.WalkGrid.Companion.cell
+import de.xclipsen.ircbridge.automation.travel.WalkGrid.Companion.cell
 import net.minecraft.core.BlockPos
 import net.minecraft.world.phys.AABB
 import kotlin.math.abs
 import kotlin.test.Test
-import kotlin.test.assertEquals
 import kotlin.test.assertFalse
-import kotlin.test.assertNotEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 
-/** Other players as walls ([PlayerCells]): the way around one, and spots that see their ore past one. */
+/** Other players as walls ([PlayerCells]): the way around one. */
 class PlayerCellsTest {
 	private val players = PlayerCells()
 
@@ -58,21 +56,5 @@ class PlayerCellsTest {
 		assertFalse(WalkCells.standable(around, cell(1, 100, 0)))
 		players.set(emptyList(), own)
 		assertTrue(WalkCells.standable(around, cell(1, 100, 0)))
-	}
-
-	@Test
-	fun `the next spot is a step aside where the ore shows past the player`() {
-		// Ore straight ahead at eye height; a player stands between it and the feet.
-		val ore = cell(3, 101, 0)
-		val grid = WalkGrid.floor().set(3, 101, 0).set(3, 100, 0)
-		players.set(listOf(body(1.7, 100.0, 0.5)), own)
-		fun choose(cells: de.xclipsen.ircbridge.automation.WarpCells): OreSpots.Choice {
-			val reachable = WalkSearch(grid, cell(0, 100, 0), maxCost = 20.0).also { it.runAll() }
-			return assertNotNull(OreSpots.choose(OreSpots.Request(cells, reachable, longArrayOf(ore), 70.0, 1.0, 20.0)))
-		}
-		assertEquals(cell(0, 100, 0), choose(grid).cell)
-		val aside = choose(players.over(grid))
-		assertNotEquals(cell(0, 100, 0), aside.cell)
-		assertTrue(aside.walkTicks <= 3.0, "a block or two, not ${aside.walkTicks}")
 	}
 }

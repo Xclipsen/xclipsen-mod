@@ -78,7 +78,7 @@ class HideonleafEscapeEyeLevelTest {
 			aim.walkPath?.lastOrNull()?.let { return it }
 			val x = floor(aim.landingX).toInt()
 			val z = floor(aim.landingZ).toInt()
-			val y = HideonleafRays.settle(cells, x, floor(aim.landingY + 1.0E-6).toInt(), z, aim.band.maxFall) ?: Int.MIN_VALUE
+			val y = HideonleafStands.settle(cells, x, floor(aim.landingY + 1.0E-6).toInt(), z, aim.band.maxFall) ?: Int.MIN_VALUE
 			return BlockPos.asLong(x, y, z)
 		}
 	}

@@ -1,8 +1,6 @@
-package de.xclipsen.ircbridge.autominer.walk
+package de.xclipsen.ircbridge.automation.travel
 
 import de.xclipsen.ircbridge.automation.WarpCells
-import de.xclipsen.ircbridge.hideonleaf.HideonleafAutostep
-import de.xclipsen.ircbridge.hideonleaf.HideonleafWalkModel
 import net.minecraft.core.BlockPos
 import kotlin.math.abs
 import kotlin.math.acos
@@ -11,7 +9,7 @@ import kotlin.math.max
 import kotlin.math.sqrt
 
 /**
- * Steering along a [WalkPath] (pure, unit-tested; the client side is [CommissionWalker]). Each tick, from the feet and
+ * Steering along a [WalkPath] (pure, unit-tested). Each tick, from the feet and
  * the horizontal speed, it moves on past every reached waypoint and returns a [Steer]:
  * - where the feet should head: the furthest point up to [ahead] blocks along the polyline that the body reaches in a
  *   straight line on ground it walks by itself ([WalkCells.lineWalkable]), never past the start of a jump or drop or the
@@ -19,8 +17,8 @@ import kotlin.math.sqrt
  * - where the camera looks: that way, at least [MIN_LOOK] blocks ahead, and [ahead] blocks along the path for the height;
  * - [Steer.jump] in front of a rise the step height in force does not walk up ([jumpsRise]: a planned jump, or a step
  *   the Autostep talisman planned while a sneak or its removal has taken it away), [Steer.sprint] while the way ahead is
- *   clear on normal ground, [Steer.brake] when the coast of a released run ([coastFactor]: speed ·
- *   [HideonleafWalkModel.COAST_FACTOR] on normal ground, about four times that on ice) already reaches the end while the
+ *   clear on normal ground, [Steer.brake] when the coast of a released run ([coastFactor]: 2.2
+ *   blocks per block/tick of speed on normal ground, about four times that on ice) already reaches the end while the
  *   feet move towards it, before a drop the run would fly too far off ([WalkEdges.landsSafely]), and on slippery ground
  *   above the speed that still coasts to a stop on clear ground ([iceSpeed]; Glacite is packed ice), already when the run
  *   comes onto it ([slippery]);
@@ -404,8 +402,8 @@ internal class WalkFollower(
 
 		/**
 		 * Coast of a released run per unit of speed on ground of [friction]: vanilla keeps friction · 0.91 of the motion
-		 * per tick on the ground, so a run of speed v still slides v / (1 - friction · 0.91): [HideonleafWalkModel.COAST_FACTOR]
-		 * (2.2) on normal ground, 9.2 on ice and packed ice.
+		 * per tick on the ground, so a run of speed v still slides v / (1 - friction · 0.91): 2.2 v
+		 * on normal ground, 9.2 on ice and packed ice.
 		 */
 		fun coastFactor(friction: Double): Double = 1.0 / (1.0 - (friction * GROUND_KEEP).coerceIn(0.0, 0.99))
 
@@ -443,10 +441,10 @@ internal class WalkFollower(
 
 		/**
 		 * A rise of [rise] blocks ahead needs the jump key: a [planned] jump or a planned walk up a higher step that the
-		 * step height in force does not walk up ([HideonleafAutostep.stepsUpNow]: the Autostep talisman, unsneaked).
+		 * step height in force does not walk up ([Autostep.stepsUpNow]: the Autostep talisman, unsneaked).
 		 */
 		fun jumpsRise(rise: Double, stepHeight: Double, sneak: Boolean, planned: Boolean = true): Boolean =
-			rise > (if (planned) PLANNED_JUMP_RISE else WALKED_JUMP_RISE) && !HideonleafAutostep.stepsUpNow(stepHeight, rise, sneak)
+			rise > (if (planned) PLANNED_JUMP_RISE else WALKED_JUMP_RISE) && !Autostep.stepsUpNow(stepHeight, rise, sneak)
 
 		/** Sprinting only with more clear way than this ahead (the pursuit's, or straight path), and once moving. */
 		private const val SPRINT_REACH = 3.0
