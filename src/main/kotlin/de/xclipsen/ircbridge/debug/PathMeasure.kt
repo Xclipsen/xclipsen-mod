@@ -221,6 +221,7 @@ internal object PathMeasure {
 							.executes { if (requireDevMode(it)) toggleRecording(it, StringArgumentType.getString(it, "name")) else 0 },
 					),
 			)
+			.then(ClientCommandManager.literal("warps").executes { if (requireDevMode(it)) PathWarps.show(it.source) else 0 })
 
 	private fun toggleRecording(context: CommandContext<FabricClientCommandSource>, name: String): Int {
 		if (recording.active) {

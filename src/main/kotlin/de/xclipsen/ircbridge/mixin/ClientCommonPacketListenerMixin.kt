@@ -3,7 +3,9 @@ package de.xclipsen.ircbridge.mixin
 import de.xclipsen.ircbridge.HotbarSwapGuard
 import de.xclipsen.ircbridge.automation.SentCommands
 import de.xclipsen.ircbridge.MiningDiagnostics
+import de.xclipsen.ircbridge.automation.travel.WarpWatch
 import de.xclipsen.ircbridge.debug.PathMeasure
+import net.minecraft.client.Minecraft
 import net.minecraft.client.multiplayer.ClientCommonPacketListenerImpl
 import net.minecraft.network.protocol.Packet
 import net.minecraft.network.protocol.game.ServerboundChatCommandPacket
@@ -40,11 +42,16 @@ abstract class ClientCommonPacketListenerMixin {
 		if (PathMeasure.isRecording && (packet is ServerboundUseItemPacket || packet is ServerboundUseItemOnPacket)) PathMeasure.onUseSent()
 	}
 
-	/** Every command leaving the client (other mods' too) counts toward the automated commands' gap (read-only). */
+	/** Every command leaving the client (other mods' too) counts toward the automated commands' gap; warps are watched (read-only). */
 	@Inject(method = ["send(Lnet/minecraft/network/protocol/Packet;)V"], at = [At("HEAD")])
 	private fun xclipsenObserveCommand(packet: Packet<*>, ci: CallbackInfo) {
-		if (packet is ServerboundChatCommandPacket || packet is ServerboundChatCommandSignedPacket) {
-			SentCommands.onSent(System.currentTimeMillis())
+		val command = when (packet) {
+			is ServerboundChatCommandPacket -> packet.command()
+			is ServerboundChatCommandSignedPacket -> packet.command()
+			else -> return
 		}
+		val now = System.currentTimeMillis()
+		SentCommands.onSent(now)
+		if (Minecraft.getInstance().isSameThread) WarpWatch.onCommand(command, now)
 	}
 }

@@ -4,6 +4,7 @@ import com.google.gson.Gson
 import com.google.gson.GsonBuilder
 import com.google.gson.JsonIOException
 import com.google.gson.JsonObject
+import de.xclipsen.ircbridge.automation.travel.WarpMemory
 import de.xclipsen.ircbridge.autominer.AutoMinerOptions
 import de.xclipsen.ircbridge.autominer.CommissionMacroOptions
 import de.xclipsen.ircbridge.divan.DivanEndMode
@@ -602,6 +603,8 @@ class BridgeConfigManager(
 		value.minigameInviteToasts = normalizedBoolean(value.minigameInviteToasts)
 		value.minigameSounds = normalizedBoolean(value.minigameSounds)
 		value.minigameProgress = MinigameProgress.normalize(value.minigameProgress)
+		value.travelWarpsLocked = WarpMemory.normalizeLocked(value.travelWarpsLocked)
+		value.travelWarpsLearned = WarpMemory.normalizeLearned(value.travelWarpsLearned)
 		value.uiAccentColor = normalizedHexColor(value.uiAccentColor, XclipsenUiTokens.DEFAULT_ACCENT_HEX)
 		value.uiAnimationsEnabled = normalizedBoolean(value.uiAnimationsEnabled)
 		value.uiLastCategory = ConfigCategory.fromId(value.uiLastCategory)?.name.orEmpty()
@@ -803,6 +806,7 @@ class BridgeConfigManager(
 			"silentDisconnectRestorePending",
 			"linkedDiscordDisplayName",
 			"dailiesProgress",
+			"travelWarpsLocked",
 			MINIGAME_PROGRESS_FIELD,
 		)
 		/** Installation settings that already lived in the shared file before settings were shared. */
