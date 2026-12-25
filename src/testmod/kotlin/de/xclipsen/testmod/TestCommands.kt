@@ -127,7 +127,7 @@ object TestCommands {
 
 	private fun requireTestWorld(context: CommandContext<CommandSourceStack>): Boolean {
 		if (TestWorld.active) return true
-		context.source.sendFailure(Component.literal("Only available in the test worlds (${TestWorld.Kind.entries.joinToString { "'${it.levelId}'" }})."))
+		context.source.sendFailure(Component.literal("Only available in the test worlds."))
 		return false
 	}
 
@@ -140,7 +140,7 @@ object TestCommands {
 
 	private fun requireDwarven(context: CommandContext<CommandSourceStack>): Boolean {
 		if (TestWorld.isDwarven) return true
-		context.source.sendFailure(Component.literal("Only available in the '${TestWorld.Kind.DWARVEN_MINES.levelId}' test world."))
+		context.source.sendFailure(Component.literal("Only available in the '${TestWorld.DWARVEN_MINES.levelId}' test world."))
 		return false
 	}
 

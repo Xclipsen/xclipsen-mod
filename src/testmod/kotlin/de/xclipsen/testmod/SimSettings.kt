@@ -50,6 +50,7 @@ object SimSettings {
 		DEBUG("Debug"),
 		WORLD("World"),
 		MINING("Mining"),
+		TRAVEL("Travel"),
 	}
 
 	/** One typed setting; [value] only changes through [set], which rejects values outside the bounds. */
@@ -354,11 +355,24 @@ object SimSettings {
 	/** The user's Hypixel Speed stat: 400 = attribute 0.4, four times vanilla walking speed. */
 	val SPEED = int("speed", Category.PLAYER, 400, 100, 500, "", "Hypixel Speed stat given with the kit (100 = vanilla).")
 
-	/** Hypixel's Autostep talisman sets the step height attribute to a full block (1.0); vanilla 0.6. */
-	val STEP_HEIGHT = double("stepHeight", Category.PLAYER, 0.6, 0.0, 3.0, "blocks", "Step height attribute (minecraft:step_height): 1.0 = the Autostep talisman.")
+	/** Hypixel's Autostep talisman sets the step height attribute to 1.2 (measured 2026-12-19); vanilla 0.6. */
+	val STEP_HEIGHT = double("stepHeight", Category.PLAYER, 0.6, 0.0, 3.0, "blocks", "Step height attribute (minecraft:step_height): 1.2 = the Autostep talisman.")
 
 	/** Hypixel drops the Autostep talisman's step height while the player sneaks ("Disabled while sneaking!"). */
 	val AUTOSTEP_SNEAK_OFF = bool("autostepSneakOff", Category.PLAYER, true, "With stepHeight above 0.6: vanilla step height while the player sneaks, like Hypixel's Autostep talisman.")
+
+	/** Measured on Hypixel (2026-12-19): 1.2 again 3 to 4 ticks after the sneak key went up; 2 here (+0–1) gives that on the client. */
+	val AUTOSTEP_RETURN_DELAY =
+		int("autostepReturnDelay", Category.PLAYER, 0, 0, 40, "ticks", "With autostepSneakOff: ticks (+0–1) the vanilla step height stays after sneaking.")
+
+	/** The Jump Boost effect (potions, God Potion, pets): +0.1 jump strength per level, in no attribute. */
+	val JUMP_BOOST = int("jumpBoost", Category.PLAYER, 0, 0, 10, "", "Jump Boost level of the player (4 = the God Potion).")
+
+	/** Vanilla 3; Feather Falling X is said to add 50 (unverified in the game, also whether it is in the attribute). */
+	val SAFE_FALL = double("safeFall", Category.PLAYER, 3.0, 0.0, 1024.0, "blocks", "Safe fall distance attribute (minecraft:safe_fall_distance), with fallDamage: a fall up to this does no damage.")
+
+	/** la's action bar: 1,362. A small pool with manaRegen 0 leaves a fixed number of warps. */
+	val MAX_MANA = int("maxMana", Category.PLAYER, AotvSimulation.MAX_MANA, 0, 100_000, "", "Size of the mana pool.")
 
 	/** The Gravity Talisman raises gravity: falls are faster, jumps lower and shorter; vanilla 0.08. */
 	val GRAVITY = double("gravity", Category.PLAYER, 0.08, 0.0, 1.0, "", "Gravity attribute (minecraft:gravity), e.g. 0.12 for the Gravity Talisman.")
@@ -464,6 +478,37 @@ object SimSettings {
 	/** la's trace of 2026-12-19 measured 35.5 to 36 s; the wiki says 60/50/40 s by ability level. */
 	val PICKOBULUS_COOLDOWN = int("pickobulusCooldown", Category.MINING, 36, 5, 120, "s", "Cooldown of the simulated Pickobulus.")
 
+	// ── Travel (every world, see TravelSimulation) ──────────────────────
+
+	/** Everything random below draws from this, so a run can be repeated. */
+	val TRAVEL_SEED = int("travelSeed", Category.TRAVEL, 1, 0, 1_000_000, "", "Seed of the random travel disturbances (refused warps, delays, lag backs).")
+
+	/** 0: a teleport reaches the client in the tick it happens. With it the client runs on until the packet comes. */
+	val POSITION_DELAY = int("positionDelay", Category.TRAVEL, 0, 0, 40, "ticks", "Delay of the server's position packets (teleports, lag backs) on their way to the client.")
+
+	/** Seen on Galatea (2026-12-19): 9 of about 1750 etherwarps, no message and no mana spent. */
+	val WARP_REFUSE_CHANCE = double("warpRefuseChance", Category.TRAVEL, 0.0, 0.0, 1.0, "", "Chance that a warp click does nothing, without a message.")
+
+	/** The real ones came up to three times in a row from the same place. */
+	val WARP_REFUSE_SPOTS = double("warpRefuseSpots", Category.TRAVEL, 0.0, 0.0, 1.0, "", "Share of the places (3x3 columns, by travelSeed) from which no warp click ever does anything.")
+	val WARP_REFUSE_NEXT = int("warpRefuseNext", Category.TRAVEL, 0, 0, 100, "", "The next so many warp clicks do nothing, without a message (counted from the start of a trip).")
+
+	/** Glacite Mineshafts and other places block the ability; how the refusal looks there is not known, so it is silent. */
+	val NO_WARP_RADIUS = int("noWarpRadius", Category.TRAVEL, 0, 0, 30_000, "blocks", "No warp works this close to noWarpX/noWarpZ (0 = off).")
+	val NO_WARP_X = int("noWarpX", Category.TRAVEL, 0, -30_000, 30_000, "", "Middle of the area without warps.")
+	val NO_WARP_Z = int("noWarpZ", Category.TRAVEL, 0, -30_000, 30_000, "", "Middle of the area without warps.")
+
+	val LAG_BACK_BLOCKS = double("lagBackBlocks", Category.TRAVEL, 0.0, 0.0, 5.0, "blocks", "How far a lag back sets the player back along their own way (0 = off).")
+	val LAG_BACK_AFTER = int("lagBackAfter", Category.TRAVEL, 15, 0, 1000, "blocks", "Walked blocks from the start of a trip to its lag back.")
+	val LAG_BACK_TIMES = int("lagBackTimes", Category.TRAVEL, 0, 0, 100, "", "Lag backs at that place: each time the player comes past it again.")
+	val LAG_BACK_EVERY = int("lagBackEvery", Category.TRAVEL, 0, 0, 72_000, "ticks", "Also a lag back about this often (half to one and a half times, while the player moves; 0 = off).")
+
+	val PUSH_SPEED = double("pushSpeed", Category.TRAVEL, 0.0, 0.0, 3.0, "b/t", "Speed of one push sideways, towards the lower side (0 = off).")
+	val PUSH_AFTER = int("pushAfter", Category.TRAVEL, 5, 0, 1000, "blocks", "Walked blocks from the start of a trip to its push.")
+
+	/** Hypixel: median 20.0, 5 % of the time below 18.7, minimum 10.4 (2026-12-19). The client keeps its 20. */
+	val SERVER_TPS = int("serverTps", Category.TRAVEL, 20, 5, 20, "", "Server ticks per second.")
+
 	// ── Presets ─────────────────────────────────────────────────────────
 
 	class Assignment<T : Any>(val setting: Setting<T>, val value: T) {
@@ -497,7 +542,47 @@ object SimSettings {
 				INPUT_LATENCY at 3, INPUT_JITTER at 2,
 			),
 		),
-	)
+	) + travelProfiles()
+
+	/**
+	 * The player profiles of the travel trips (scripts/sim-travel.sh, docs/testing.md). p1 is la's normal body: Speed 400,
+	 * Autostep on, the God Potion's Jump Boost (IV until it is measured), no Gravity Talisman, 4 to 5 ticks from a warp click
+	 * to the new position. p1b lacks the Jump Boost, as during the Hideonleaf macro; every other one changes p1. p0 is what
+	 * the walker's trips ran with before (scripts/sim-walker.sh until 2026-12-25), to compare with those logs.
+	 */
+	private fun travelProfiles(): List<Preset> {
+		val la = mapOf<Setting<*>, Any>(
+			SPEED to 400, STEP_HEIGHT to AUTOSTEP_HEIGHT, AUTOSTEP_RETURN_DELAY to 2, JUMP_BOOST to 4, INPUT_LATENCY to 1, INPUT_JITTER to 1,
+			POSITION_DELAY to 2, FALL_DAMAGE to true, SAFE_FALL to 53.0,
+		)
+		fun profile(name: String, description: String, vararg changes: Pair<Setting<*>, Any>) =
+			Preset(name, "Travel: $description", (la + changes).map { (setting, value) -> assignment(setting, value) })
+		return listOf(
+			Preset("p0", "Travel: as the trips ran before the profiles (Speed 350, no Autostep, endless mana).", listOf(SPEED at 350, INFINITE_MANA at true, INPUT_LATENCY at 3, INPUT_JITTER at 1)),
+			profile("p1", "la: Speed 400, Autostep, Jump Boost IV."),
+			profile("p1b", "no Jump Boost.", JUMP_BOOST to 0),
+			profile("p2", "no Autostep.", STEP_HEIGHT to 0.6),
+			profile("p3", "Gravity Talisman (gravity 0.12 assumed).", GRAVITY to 0.12),
+			profile("p4", "Speed 100.", SPEED to 100),
+			profile("p5", "Speed 200.", SPEED to 200),
+			profile("p6", "Speed 300.", SPEED to 300),
+			profile("p7", "Speed 500.", SPEED to 500),
+			profile("p8", "neither Autostep nor Jump Boost.", STEP_HEIGHT to 0.6, JUMP_BOOST to 0),
+			profile(
+				"p9", "beginner: Speed 100, no Autostep, no Jump Boost, no warps, vanilla falls.", SPEED to 100, STEP_HEIGHT to 0.6, JUMP_BOOST to 0,
+				SAFE_FALL to 3.0, MAX_MANA to 0,
+			),
+			profile("p10", "bad line: 4 to 12 ticks for a warp, 15 server ticks per second.", INPUT_JITTER to 8, SERVER_TPS to 15),
+			profile("p11", "mana for five etherwarps, then on foot.", MAX_MANA to 5 * AotvSimulation.ETHERWARP_COST, MANA_REGEN to 0.0),
+			profile("p12", "trouble: 5 % silent refusals, a lag back about every 20 s.", WARP_REFUSE_CHANCE to 0.05, LAG_BACK_BLOCKS to 3.0, LAG_BACK_EVERY to 400),
+		)
+	}
+
+	@Suppress("UNCHECKED_CAST")
+	private fun assignment(setting: Setting<*>, value: Any): Assignment<*> = Assignment(setting as Setting<Any>, value)
+
+	/** The step height measured on Hypixel with the Autostep talisman (2026-12-19). */
+	private const val AUTOSTEP_HEIGHT = 1.2
 
 	fun preset(name: String): Preset? = PRESETS.firstOrNull { it.name == name }
 

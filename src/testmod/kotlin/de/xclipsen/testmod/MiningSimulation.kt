@@ -128,7 +128,7 @@ object MiningSimulation {
 		if (!active) return
 		SimPlayers.onJoin(player)
 		applyFatigue(player)
-		AotvSimulation.teleport(player, TestWorld.dwarvenLanding)
+		AotvSimulation.teleport(player, TestWorld.landing)
 		lastLocation = null
 		lastTabSpeed = -1
 		LOGGER.info("[MiningSim] {} joined the Dwarven Mines on {}", player.plainTextName, SERVER_NAME)
