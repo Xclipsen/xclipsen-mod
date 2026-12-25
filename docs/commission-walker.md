@@ -206,7 +206,7 @@ starts with the throw, so a 15 s hold at a 36 s cooldown already costs up to 30 
 
 - The Bobby folders `802`–`857` of the same cache are single Glacite Mineshaft instances and are not merged.
 - Sim: `scripts/sim-autotest.sh` with `XCLIPSEN_SIM_SCENARIO=mining` and the terrain; z ≥ 208 is the Glacite Tunnels
-  zone in the sidebar. `glaciteRegenDelay=3600` gives the wiki's 3 minutes.
+  zone in the sidebar. The regeneration delays default to the wiki's times (docs/testing.md).
 - `scripts/sim-walker.sh [seconds]`: the walker alone (`WalkerSim`: walker + `ScriptedMiner` limited to the goal +
   a harness Pickobulus by `rule`, `always` or `off`), report `scripts/sim-walker-report.py` with an unbounded
   reference search per trip for detours (> 1.5 × the shortest path).

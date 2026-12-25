@@ -6,14 +6,13 @@ import net.minecraft.server.MinecraftServer
 import net.minecraft.server.level.ServerLevel
 import net.minecraft.server.level.ServerPlayer
 import net.minecraft.world.level.block.Block
-import net.minecraft.world.level.block.Blocks
 import net.minecraft.world.level.block.LevelEvent
 import net.minecraft.world.level.block.state.BlockState
 
 /**
  * Server side of a simulated Pickobulus for the commission walker's sim runs ([WalkerSim]): the blocks the client's
- * prediction names (the Pickobulus Helper's fixed rule) that the sim can mine turn to bedrock at once and regenerate
- * like dug ores ([SimSettings.GLACITE_REGEN_DELAY] in the Glacite Tunnels) and count for the fake commissions. The
+ * prediction names (the Pickobulus Helper's fixed rule) that the sim can mine break at once, leave what a dug one leaves
+ * ([MiningOreRules.leftover]), regenerate like it ([MiningSimulation.regenDelay]) and count for the fake commissions. The
  * cooldown and the throw belong to the caller: the walker harness, or [SimPickaxeAbility] for the mod's own right click,
  * whose blocks break like the player's own ([MiningSimulation.breakByPickobulus]: statistics, Titanium, Tasty Mithril).
  * Server thread only; every ore comes back before the world saves.
@@ -41,9 +40,8 @@ object SimPickobulus {
 			val state = level.getBlockState(pos)
 			val family = MiningOreRules.mineableFamily(state.block, pos.z) ?: continue
 			level.levelEvent(null, LevelEvent.PARTICLES_DESTROY_BLOCK, pos, Block.getId(state))
-			level.setBlock(pos, Blocks.BEDROCK.defaultBlockState(), SET_FLAGS)
-			val delay = if (MiningOreRules.isGlacite(pos.z)) SimSettings.GLACITE_REGEN_DELAY.value else SimSettings.ORE_REGEN_DELAY.value
-			regen.schedule(pos.asLong(), now + delay, state)
+			level.setBlock(pos, MiningOreRules.leftover(family).defaultBlockState(), SET_FLAGS)
+			regen.schedule(pos.asLong(), now + MiningSimulation.regenDelay(family), state)
 			broken.merge(family, 1, Int::plus)
 			// Blocks a Pickobulus breaks count for the commissions like dug ones.
 			SimCommissions.onBreak(server, family, pos)
@@ -58,7 +56,11 @@ object SimPickobulus {
 	fun tick(server: MinecraftServer) {
 		if (!MiningSimulation.active || regen.size == 0) return
 		val level = server.overworld()
-		for ((key, state) in regen.due(server.tickCount)) restore(level, key, state)
+		val now = server.tickCount
+		for ((key, state) in regen.due(now)) {
+			if (MiningSimulation.isOccupied(level, BlockPos.of(key))) regen.schedule(key, now + MiningSimulation.OCCUPIED_RETRY_TICKS, state)
+			else restore(level, key, state)
+		}
 	}
 
 	/** Before the world saves (and on stop): every blasted ore comes back. */
@@ -72,7 +74,7 @@ object SimPickobulus {
 
 	private fun restore(level: ServerLevel, key: Long, state: BlockState): Boolean {
 		val pos = BlockPos.of(key)
-		if (!level.getBlockState(pos).`is`(Blocks.BEDROCK)) return false
+		if (!MiningOreRules.isMinedOut(level.getBlockState(pos).block, state.block, pos.z)) return false
 		level.setBlock(pos, state, SET_FLAGS)
 		if (SimSettings.MINING_TRACE.value) LOGGER.info("[MiningSim] PICKOBULUS REGEN {} at {}", BuiltInRegistries.BLOCK.getKey(state.block).path, pos.toShortString())
 		return true

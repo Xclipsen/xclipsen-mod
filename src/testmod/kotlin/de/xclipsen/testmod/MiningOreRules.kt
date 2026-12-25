@@ -24,7 +24,9 @@ object MiningOreRules {
 	const val ZONE_GLACITE = "Glacite Tunnels"
 	const val ZONE_BASE_CAMP = "Dwarven Base Camp"
 
-	private val GLACITE_FAMILIES = setOf("umber", "tungsten", "glacite")
+	private const val GLACITE = "glacite"
+	private val UMBER_TUNGSTEN = setOf("umber", "tungsten")
+	private val GLACITE_FAMILIES = UMBER_TUNGSTEN + GLACITE
 	private val GRAY_WOOL: Block = Blocks.WOOL.pick(DyeColor.GRAY)
 	private val LIGHT_BLUE_WOOL: Block = Blocks.WOOL.pick(DyeColor.LIGHT_BLUE)
 	private val CYAN_TERRACOTTA: Block = Blocks.DYED_TERRACOTTA.pick(DyeColor.CYAN)
@@ -57,6 +59,30 @@ object MiningOreRules {
 			else -> null
 		}
 	}
+
+	/** How long a family takes to grow back; the ticks are sim settings ([MiningSimulation.regenDelay]). */
+	enum class Regrowth { MITHRIL, UMBER_TUNGSTEN, GLACITE_GEMS }
+
+	/** The regrowth class of [family]: Titanium goes with the Mithril it grows among. */
+	fun regrowth(family: String): Regrowth = when {
+		vanishes(family) -> Regrowth.GLACITE_GEMS
+		family in UMBER_TUNGSTEN -> Regrowth.UMBER_TUNGSTEN
+		else -> Regrowth.MITHRIL
+	}
+
+	/**
+	 * What a mined block of [family] leaves behind until it grows back. Counted in la's Hypixel trace of 2026-12-19: packed
+	 * ice, stained glass and panes became air in 69 of 69 breaks; Mithril, Titanium, Umber and Tungsten became bedrock.
+	 */
+	fun leftover(family: String): Block = if (vanishes(family)) Blocks.AIR else Blocks.BEDROCK
+
+	private fun vanishes(family: String): Boolean = family == GLACITE || HypixelOres.isGemstone(family)
+
+	/**
+	 * Whether the mined [ore] at block z may come back where [current] stands now: only over its own [leftover], never over
+	 * a block somebody placed there meanwhile.
+	 */
+	fun isMinedOut(current: Block, ore: Block, z: Int): Boolean = mineableFamily(ore, z)?.let { current == leftover(it) } ?: false
 
 	/** The Mithril tier of [block] for the powder value, or null when it is no Mithril block. */
 	fun mithrilTier(block: Block): MiningStats.Tier? = when (block) {

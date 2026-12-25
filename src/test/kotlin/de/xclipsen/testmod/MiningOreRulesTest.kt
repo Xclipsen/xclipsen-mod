@@ -6,7 +6,10 @@ import net.minecraft.world.item.DyeColor
 import net.minecraft.world.level.block.Blocks
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertNotNull
 import kotlin.test.assertNull
+import kotlin.test.assertTrue
 
 /** What the fake Dwarven Mines lets a player mine and how long it takes (HypixelOres' pure overloads). */
 class MiningOreRulesTest {
@@ -47,6 +50,37 @@ class MiningOreRulesTest {
 		// Decoration glass in the Dwarven Mines is no gemstone; in the tunnels it is.
 		assertNull(MiningOreRules.mineableFamily(Blocks.STAINED_GLASS.pick(DyeColor.BLUE), 0))
 		assertEquals("gemstone:blue", MiningOreRules.mineableFamily(Blocks.STAINED_GLASS.pick(DyeColor.BLUE), 300))
+	}
+
+	@Test
+	fun `Glacite and gemstones leave air, everything else bedrock`() {
+		val glass = Blocks.STAINED_GLASS.pick(DyeColor.BLUE)
+		val pane = Blocks.STAINED_GLASS_PANE.pick(DyeColor.RED)
+		for (block in listOf(Blocks.PACKED_ICE, glass, pane)) {
+			val family = assertNotNull(MiningOreRules.mineableFamily(block, 300))
+			assertEquals(Blocks.AIR, MiningOreRules.leftover(family), family)
+			assertEquals(MiningOreRules.Regrowth.GLACITE_GEMS, MiningOreRules.regrowth(family), family)
+		}
+		for (block in listOf(grayWool, Blocks.DARK_PRISMARINE, Blocks.POLISHED_DIORITE, Blocks.TERRACOTTA, Blocks.SMOOTH_RED_SANDSTONE, Blocks.CLAY)) {
+			val family = assertNotNull(MiningOreRules.mineableFamily(block, 300))
+			assertEquals(Blocks.BEDROCK, MiningOreRules.leftover(family), family)
+		}
+		assertEquals(MiningOreRules.Regrowth.MITHRIL, MiningOreRules.regrowth("mithril"))
+		assertEquals(MiningOreRules.Regrowth.MITHRIL, MiningOreRules.regrowth("titanium"))
+		assertEquals(MiningOreRules.Regrowth.UMBER_TUNGSTEN, MiningOreRules.regrowth("umber"))
+		assertEquals(MiningOreRules.Regrowth.UMBER_TUNGSTEN, MiningOreRules.regrowth("tungsten"))
+	}
+
+	@Test
+	fun `an ore grows back only over its own leftover`() {
+		assertTrue(MiningOreRules.isMinedOut(Blocks.AIR, Blocks.PACKED_ICE, 300))
+		assertTrue(MiningOreRules.isMinedOut(Blocks.BEDROCK, grayWool, 0))
+		assertFalse(MiningOreRules.isMinedOut(Blocks.BEDROCK, Blocks.PACKED_ICE, 300))
+		assertFalse(MiningOreRules.isMinedOut(Blocks.AIR, grayWool, 0))
+		// Somebody placed a block there meanwhile, or it already grew back.
+		assertFalse(MiningOreRules.isMinedOut(Blocks.GLASS, Blocks.PACKED_ICE, 300))
+		assertFalse(MiningOreRules.isMinedOut(Blocks.PACKED_ICE, Blocks.PACKED_ICE, 300))
+		assertFalse(MiningOreRules.isMinedOut(Blocks.AIR, Blocks.STONE, 300))
 	}
 
 	@Test

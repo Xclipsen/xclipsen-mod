@@ -10,8 +10,8 @@
 # Environment (all optional; every XCLIPSEN_SIM_* variable of scripts/sim-autotest.sh works too):
 #   XCLIPSEN_SIM_START_AT       start position (default -40.5,146,358.5: a Glacite-rich tunnel)
 #   XCLIPSEN_SIM_TERRAIN        terrain for a fresh world (default data/glacite-region)
-#   XCLIPSEN_SIM_SET            sim settings (default miningSpeed=2466,glaciteRegenDelay=3600,pickobulusAbility=true,
-#                               pickobulusCooldown=36: la's Mining Speed and Pickobulus cooldown, the wiki's 3 min regen)
+#   XCLIPSEN_SIM_SET            sim settings (default miningSpeed=8344,miningSpread=313,gemstoneSpread=13.6,
+#                               pickobulusAbility=true,pickobulusCooldown=36: la's stats of December 2026)
 #   XCLIPSEN_SIM_MINER_CONFIG   Commission Macro fields (commissionMacro<Field>=value[,...]; default none)
 #   XCLIPSEN_SIM_COMMISSIONS    commission set (default glacite)
 set -euo pipefail
@@ -30,7 +30,7 @@ XCLIPSEN_SIM_SCENARIO=mining \
 	XCLIPSEN_SIM_LABEL="$label" \
 	XCLIPSEN_SIM_COMMISSIONS="${XCLIPSEN_SIM_COMMISSIONS:-glacite}" \
 	XCLIPSEN_SIM_TERRAIN="${XCLIPSEN_SIM_TERRAIN:-$root/data/glacite-region}" \
-	XCLIPSEN_SIM_SET="${XCLIPSEN_SIM_SET:-miningSpeed=2466,glaciteRegenDelay=3600,pickobulusAbility=true,pickobulusCooldown=36}" \
+	XCLIPSEN_SIM_SET="${XCLIPSEN_SIM_SET:-miningSpeed=8344,miningSpread=313,gemstoneSpread=13.6,pickobulusAbility=true,pickobulusCooldown=36}" \
 	XCLIPSEN_SIM_MINER_CONFIG="${XCLIPSEN_SIM_MINER_CONFIG:-}" \
 	XCLIPSEN_SIM_START_AT="${XCLIPSEN_SIM_START_AT--40.5,146,358.5}" \
 	"$root/scripts/sim-autotest.sh" "$seconds" || status=$?

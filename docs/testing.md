@@ -169,7 +169,7 @@ world work as for the Hideonleaf runs (`docs/hideonleaf-planner.md`). The world 
 `build/sim-autotest/world-template-dwarven`. `report.txt` (`scripts/sim-mining-report.py`) shows blocks per family,
 blocks/min, Mithril Powder (1/2/5 per gray/prismarine/light-blue Mithril, Titanium apart), Tasty Mithril, how the ticks
 were spent (digging, waiting on a broken block, idle), the break times the server measured against the expected
-ticks, the scripted miner's client-side times (start sent to bedrock seen; 0t when the block went before the dig
+ticks, the scripted miner's client-side times (start sent to break seen; 0t when the block went before the dig
 showed, as with pingless) and the regeneration delays. The client handles server packets once per frame; `carryOver`
 shortens the block after a break it saw late, which the report lists as `carried`.
 
@@ -208,11 +208,15 @@ BLK -41,147,360 bedrock
   `inputJitter` (`InputLatency`). The server counts each player's dig (`MiningDig`), sends the crack stages and breaks
   the block after `HypixelOres.miningTicks(strength, miningSpeed)` server ticks, counted from the first tick after the
   start arrived (a one-tick block breaks in that tick). The held tool needs the ore's Breaking Power (the kit's drill has 10) and the block must be in reach.
-- A mined ore becomes bedrock and regenerates after `oreRegenDelay` (`glaciteRegenDelay` in the tunnels). Mined Mithril
+- Mined Mithril, Titanium, Umber and Tungsten become bedrock, mined Glacite and gemstones air (`MiningOreRules.leftover`,
+  counted in la's Hypixel trace of 2026-12-19). They regenerate after `oreRegenDelay` (Mithril, Titanium),
+  `umberTungstenRegenDelay` or `glaciteRegenDelay` (Glacite, gemstones), only over their own leftover, and an ore a player
+  stands in waits until they are out of it. Mined Mithril
   turns into Titanium at once instead with `titaniumChance` (Titanium Insanium, 2.1–7.1 % by perk level), which turns
   back into its Mithril (bedrock, then the Mithril) only once it is mined. Before the world saves, every waiting ore and
   every such Titanium is put back.
-- `miningSpread` takes same-family neighbours by the rule the mod learned (`MiningSpreadFeature`).
+- `miningSpread` (for gemstones `gemstoneSpread`) takes same-family neighbours by the rule the mod learned
+  (`MiningSpreadFeature`).
 - `keepProgress`, `carryOver` (+ `carryOverCap`) and `pingless` are Hypixel's high-ping rules of November 2026:
   progress is kept on a block left for another one; ticks spent attacking a block that already broke count for the
   next one; a one-tick block disappears on the client at once and breaks as its start arrives.
@@ -231,9 +235,11 @@ BLK -41,147,360 bedrock
 | Setting | Default | Meaning |
 |---|---|---|
 | `miningSpeed` | 3000 | Mining Speed the server breaks with (gray Mithril 5 ticks, prismarine 8, light blue 15, Titanium 20) |
-| `oreRegenDelay`, `glaciteRegenDelay` | 200 | Ticks an ore stays bedrock (not measured on Hypixel) |
+| `oreRegenDelay` | 300 | Ticks until Mithril and Titanium regenerate (wiki: 15 s) |
+| `umberTungstenRegenDelay` | 2400 | The same for Umber and Tungsten (wiki: 2 min) |
+| `glaciteRegenDelay` | 3600 | The same for Glacite and gemstones (wiki: 3 min) |
 | `titaniumChance` | 0.02 | Chance that mined Mithril turns into Titanium at once |
-| `miningSpread` | 0 | Mining Spread stat (100 = one extra block on average) |
+| `miningSpread`, `gemstoneSpread` | 0 | Mining Spread stat, and the gemstones' own (100 = one extra block on average) |
 | `keepProgress`, `carryOver` | true | High-ping rules, see above |
 | `carryOverCap` | 5 | Most carried-over ticks (not measured) |
 | `pingless` | false | Pingless instant blocks |
