@@ -209,6 +209,7 @@ loom {
 			providers.gradleProperty("testmodAutoXmx").orNull?.let { vmArg("-Xmx$it") }
 			providers.gradleProperty("testmodAutoJfr").orNull?.let { vmArg("-XX:StartFlightRecording=filename=$it,settings=profile,dumponexit=true") }
 			providers.gradleProperty("testmodAutoGraphicsBackend").orNull?.let { programArgs("--graphicsBackend", it) }
+			providers.gradleProperty("testmodAutoWindow").orNull?.split('x')?.let { (width, height) -> programArgs("--width", width, "--height", height) }
 			headlessEnvironment.forEach { (name, value) -> environmentVariable(name, value) }
 		}
 	}

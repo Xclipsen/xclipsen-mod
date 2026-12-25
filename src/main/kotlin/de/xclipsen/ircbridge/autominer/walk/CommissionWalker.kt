@@ -3,13 +3,24 @@ package de.xclipsen.ircbridge.autominer.walk
 import de.xclipsen.ircbridge.HotbarSwapGuard
 import de.xclipsen.ircbridge.automation.AutomationInput
 import de.xclipsen.ircbridge.automation.EtherwarpRays
-import de.xclipsen.ircbridge.automation.EtherwarpStep
 import de.xclipsen.ircbridge.automation.HumanRotation
-import de.xclipsen.ircbridge.automation.WalkKeys
 import de.xclipsen.ircbridge.automation.WarpBlocks
 import de.xclipsen.ircbridge.automation.WarpCells
-import de.xclipsen.ircbridge.hideonleaf.HideonleafAutostep
-import de.xclipsen.ircbridge.hideonleaf.HideonleafRays
+import de.xclipsen.ircbridge.automation.travel.Autostep
+import de.xclipsen.ircbridge.automation.travel.EtherwarpHops
+import de.xclipsen.ircbridge.automation.travel.EtherwarpStep
+import de.xclipsen.ircbridge.automation.travel.HopScan
+import de.xclipsen.ircbridge.automation.travel.PlayerCells
+import de.xclipsen.ircbridge.automation.travel.TravelRays
+import de.xclipsen.ircbridge.automation.travel.WalkCells
+import de.xclipsen.ircbridge.automation.travel.WalkFalls
+import de.xclipsen.ircbridge.automation.travel.WalkFollower
+import de.xclipsen.ircbridge.automation.travel.WalkKeys
+import de.xclipsen.ircbridge.automation.travel.WalkPath
+import de.xclipsen.ircbridge.automation.travel.WalkPhysics
+import de.xclipsen.ircbridge.automation.travel.WalkSearch
+import de.xclipsen.ircbridge.automation.travel.WalkSteering
+import de.xclipsen.ircbridge.automation.travel.WarpGear
 import de.xclipsen.ircbridge.hideonleaf.HideonleafWalkLook
 import it.unimi.dsi.fastutil.longs.Long2LongOpenHashMap
 import it.unimi.dsi.fastutil.longs.LongOpenHashSet
@@ -22,7 +33,6 @@ import net.minecraft.world.entity.ai.attributes.Attributes
 import net.minecraft.world.level.block.state.BlockState
 import kotlin.math.abs
 import kotlin.math.atan2
-import kotlin.math.max
 import kotlin.math.sqrt
 
 /**
@@ -72,14 +82,6 @@ internal class CommissionWalker(
 	private val log: (String) -> Unit = {},
 ) {
 	enum class Phase { IDLE, SEARCHING, WALKING, BACKING_OFF, REPLANNING, WARPING, ARRIVED, NO_SPOT, PAUSED }
-
-	/**
-	 * What the walker may teleport with right now: the Etherwarp AOTV's hotbar [slot] and its etherwarp [range] (-1 and
-	 * 0 without one or without the mana for an etherwarp), and the AOTV/AOTE for an instant transmission
-	 * ([transmissionSlot], [transmissionRange]; -1 without one or its mana). The caller answers null when neither works
-	 * (the walk goes on on foot).
-	 */
-	class WarpGear(val slot: Int, val range: Double, val transmissionSlot: Int = -1, val transmissionRange: Double = 0.0)
 
 	class Settings(
 		/** Goal ore families ([de.xclipsen.ircbridge.HypixelOres.family] names). */
@@ -194,8 +196,8 @@ internal class CommissionWalker(
 	private var replanReason = ""
 	private var replanWaitUntil = 0L
 
-	/** The Autostep talisman through the walk's sneaks ([HideonleafAutostep.Tracker]): plans keep its full-block step. */
-	private val autostep = HideonleafAutostep.Tracker()
+	/** The Autostep talisman through the walk's sneaks ([Autostep.Tracker]): plans keep its full-block step. */
+	private val autostep = Autostep.Tracker()
 
 	/**
 	 * The player's step, jump and fall attributes the walk plans with, read every tick ([refreshPhysics]): the Autostep
@@ -404,7 +406,7 @@ internal class CommissionWalker(
 	/** The feet landed in, or are falling into, something harmful. */
 	fun inHarm(player: LocalPlayer): Boolean {
 		if (player.isInLava || player.isOnFire) return true
-		val feet = HideonleafRays.feetCell(liveCells, player.x, player.y, player.z)
+		val feet = TravelRays.feetCell(liveCells, player.x, player.y, player.z)
 		return (liveCells.flags(BlockPos.getX(feet), BlockPos.getY(feet), BlockPos.getZ(feet)) or
 			liveCells.flags(BlockPos.getX(feet), BlockPos.getY(feet) - 1, BlockPos.getZ(feet))) and WarpBlocks.HARMFUL != 0
 	}
@@ -431,7 +433,7 @@ internal class CommissionWalker(
 		stepNow = player.maxUpStep().toDouble()
 		sneakSent = player.lastSentInput.shift()
 		autostep.sample(stepNow, sneakSent)
-		val step = if (autostep.available) max(stepNow, HideonleafAutostep.AUTOSTEP_HEIGHT) else stepNow
+		val step = autostep.planned(stepNow)
 		val gravity = player.getAttributeValue(Attributes.GRAVITY)
 		val jump = player.getAttributeValue(Attributes.JUMP_STRENGTH)
 		val safeFall = player.getAttributeValue(Attributes.SAFE_FALL_DISTANCE)
@@ -1057,7 +1059,7 @@ internal class CommissionWalker(
 		body.vz = motion.z
 		body.onGround = player.onGround()
 		body.friction = friction
-		body.speed = player.getAttributeValue(Attributes.MOVEMENT_SPEED) / (if (player.isSprinting) SPRINT_FACTOR else 1.0)
+		body.speed = player.getAttributeValue(Attributes.MOVEMENT_SPEED) / (if (player.isSprinting) WalkSteering.SPRINT_FACTOR else 1.0)
 		body.gravity = physics.gravity
 		body.maxFall = physics.maxDrop.toDouble()
 		body.yaw = player.yRot
@@ -1300,7 +1302,7 @@ internal class CommissionWalker(
 		val player = Minecraft.getInstance().player
 		if (player != null) {
 			val attribute = player.getAttributeValue(Attributes.MOVEMENT_SPEED)
-			speedSample = attribute / (if (player.isSprinting) SPRINT_FACTOR else 1.0) * SPRINT_FACTOR
+			speedSample = attribute / (if (player.isSprinting) WalkSteering.SPRINT_FACTOR else 1.0) * WalkSteering.SPRINT_FACTOR
 		}
 		return WALK_SLACK_FACTOR / (speedSample * GROUND_BLOCKS_PER_SPEED).coerceAtLeast(0.05)
 	}
@@ -1315,7 +1317,6 @@ internal class CommissionWalker(
 	companion object {
 		/** Steady ground speed (blocks per tick) per point of the movement-speed attribute (vanilla walk 0.1 → 0.216). */
 		const val GROUND_BLOCKS_PER_SPEED = 2.16
-		const val SPRINT_FACTOR = 1.3
 		const val WALK_SLACK_FACTOR = 1.15
 
 		const val SEARCH_SLICE = 3_000

@@ -4,14 +4,20 @@
   "compatibilityLevel": "JAVA_21",
   "mixins": [
     "PlayerInfoUpdatePacketAccessor",
+    "ServerCommonPacketListenerImplMixin",
     "ServerPlayerGameModeAccessor",
     "ServerPlayerGameModeMixin"
   ],
   "client": [
+    "CameraVideoMixin",
+    "ClientPacketListenerPositionMixin",
     "GameRendererSkipLevelMixin",
+    "LocalPlayerCrouchAccessor",
+    "LocalPlayerSendPositionMixin",
     "MinecraftRenderFrameMixin",
     "MinecraftSkipPresentMixin",
-    "MouseHandlerGrabMixin"
+    "MouseHandlerGrabMixin",
+    "WalkAnimationStateAccessor"
   ],
   "injectors": {
     "defaultRequire": 1

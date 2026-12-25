@@ -1,7 +1,7 @@
 package de.xclipsen.testmod.mixin
 
 import de.xclipsen.testmod.SimVideo
-import de.xclipsen.testmod.WalkerTrips
+import de.xclipsen.testmod.TravelTrips
 import net.minecraft.client.Minecraft
 import org.spongepowered.asm.mixin.Mixin
 import org.spongepowered.asm.mixin.injection.At
@@ -11,15 +11,16 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo
 /**
  * The travel measurements draw nothing: software rendering in the tunnels runs at about 5 fps, so four ticks pass in one
  * go and the camera (which turns in real time) is far behind them. A short wait stands in for the frame instead.
+ * [SimVideo] is the opposite: it draws a recorded trip and saves the pictures.
  */
 @Mixin(Minecraft::class)
 abstract class MinecraftRenderFrameMixin {
 	@Inject(method = ["renderFrame"], at = [At("HEAD")], cancellable = true)
 	private fun xclipsenSkipFrame(advanceGameTime: Boolean, info: CallbackInfo) {
 		SimVideo.beforeFrame()
-		if (!WalkerTrips.running) return
+		if (!TravelTrips.drawsNothing) return
 		info.cancel()
-		WalkerTrips.onFrame()
+		TravelTrips.onFrame()
 	}
 
 	@Inject(method = ["renderFrame"], at = [At("TAIL")])

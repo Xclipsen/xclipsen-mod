@@ -2,12 +2,13 @@ package de.xclipsen.ircbridge.hideonleaf.bench
 
 import de.xclipsen.ircbridge.automation.EtherwarpRays
 import de.xclipsen.ircbridge.automation.WarpCells
-import de.xclipsen.ircbridge.hideonleaf.HideonleafAotv
+import de.xclipsen.ircbridge.automation.travel.Transmission
+import de.xclipsen.ircbridge.automation.travel.TravelRays
 import de.xclipsen.ircbridge.hideonleaf.HideonleafGoal
 import de.xclipsen.ircbridge.hideonleaf.HideonleafPathPlanner
 import de.xclipsen.ircbridge.hideonleaf.HideonleafPlan
 import de.xclipsen.ircbridge.hideonleaf.HideonleafPlanRequest
-import de.xclipsen.ircbridge.hideonleaf.HideonleafRays
+import de.xclipsen.ircbridge.hideonleaf.HideonleafStands
 import de.xclipsen.ircbridge.hideonleaf.HideonleafStep
 import de.xclipsen.ircbridge.hideonleaf.HideonleafStepKind
 import de.xclipsen.ircbridge.hideonleaf.HideonleafTargetScore
@@ -452,7 +453,7 @@ internal class BenchExecutor(
 				}
 			} else {
 				val direction = EtherwarpRays.look(aim[0], aim[1].coerceIn(-90.0f, 90.0f))
-				val predicted = HideonleafAotv.predict(
+				val predicted = Transmission.predict(
 					cells, x, y, z, EtherwarpRays.STAND_EYE_HEIGHT, direction[0], direction[1], direction[2], aotvRange,
 				)
 				if (predicted == null) {
@@ -463,13 +464,13 @@ internal class BenchExecutor(
 				}
 				val lx = floor(predicted[0]).toInt()
 				val lz = floor(predicted[2]).toInt()
-				val settled = HideonleafRays.settle(cells, lx, floor(predicted[1]).toInt(), lz, DEEP_FALL)
+				val settled = HideonleafStands.settle(cells, lx, floor(predicted[1]).toInt(), lz, DEEP_FALL)
 				if (settled == null) {
 					unsafe++
 					return UNSAFE
 				}
 				val landingCell = BlockPos.asLong(lx, settled, lz)
-				val feet = HideonleafRays.feetY(cells, landingCell)
+				val feet = TravelRays.feetY(cells, landingCell)
 				val fall = predicted[1] - feet
 				now = click + timing.teleportLatency + timing.fallTicks(fall) + timing.groundTicks
 				flightTicks += timing.teleportLatency + timing.fallTicks(fall) + timing.groundTicks
@@ -483,7 +484,7 @@ internal class BenchExecutor(
 					unsafe++
 					return UNSAFE
 				}
-				val expectedFeet = HideonleafRays.feetY(cells, step.to)
+				val expectedFeet = TravelRays.feetY(cells, step.to)
 				val ex = x - (BlockPos.getX(step.to) + 0.5)
 				val ey = y - expectedFeet
 				val ez = z - (BlockPos.getZ(step.to) + 0.5)
@@ -556,7 +557,7 @@ internal class BenchExecutor(
 		private fun transmissionAim(aimYaw: Float, rawPitch: Float, expected: DoubleArray): FloatArray? {
 			val aimPitch = rawPitch.coerceIn(-90.0f, 90.0f)
 			val direction = EtherwarpRays.look(aimYaw, aimPitch)
-			val landing = HideonleafAotv.predict(
+			val landing = Transmission.predict(
 				cells, x, y, z, EtherwarpRays.STAND_EYE_HEIGHT, direction[0], direction[1], direction[2], aotvRange,
 			) ?: return null
 			if (abs(landing[0] - expected[0]) > AOTV_LANDING_TOLERANCE || abs(landing[1] - expected[1]) > AOTV_LANDING_TOLERANCE ||
@@ -584,7 +585,7 @@ internal class BenchExecutor(
 			clearPreTurn()
 			if (next == null || next.kind == HideonleafStepKind.WALK) return
 			val seed = random.nextLong() or 1L
-			val feet = HideonleafRays.feetY(cells, step.to)
+			val feet = TravelRays.feetY(cells, step.to)
 			val centerX = BlockPos.getX(step.to) + 0.5
 			val centerZ = BlockPos.getZ(step.to) + 0.5
 			val direct = directAim(step.to, centerX, feet, centerZ)?.let {
@@ -648,7 +649,7 @@ internal class BenchExecutor(
 				val tx = BlockPos.getX(target)
 				val ty = BlockPos.getY(target)
 				val tz = BlockPos.getZ(target)
-				if (!HideonleafRays.isStandable(cells, tx, ty, tz) || blockedCell(target) || blockedCell(BlockPos.offset(target, 0, 1, 0))) {
+				if (!HideonleafStands.isStandable(cells, tx, ty, tz) || blockedCell(target) || blockedCell(BlockPos.offset(target, 0, 1, 0))) {
 					unsafe++
 					return false
 				}
@@ -701,7 +702,7 @@ internal class BenchExecutor(
 		private fun moveToCell(target: Long) {
 			cell = target
 			x = BlockPos.getX(target) + 0.5
-			y = HideonleafRays.feetY(cells, target)
+			y = TravelRays.feetY(cells, target)
 			z = BlockPos.getZ(target) + 0.5
 			restAt = max(restAt, now)
 		}
@@ -728,9 +729,9 @@ internal class BenchExecutor(
 			val tx = BlockPos.getX(target)
 			val ty = BlockPos.getY(target)
 			val tz = BlockPos.getZ(target)
-			if (!HideonleafRays.isStandable(cells, tx, ty, tz) || !HideonleafRays.isDry(cells, tx, ty, tz)) return false
+			if (!HideonleafStands.isStandable(cells, tx, ty, tz) || !TravelRays.isDry(cells, tx, ty, tz)) return false
 			if (blockedCell(target) || blockedCell(BlockPos.offset(target, 0, 1, 0))) return false
-			return !transmission || HideonleafRays.edgeColumns(cells, tx, ty, tz, 6, 24) != HideonleafRays.VOID_EDGE
+			return !transmission || TravelRays.edgeColumns(cells, tx, ty, tz, 6, 24) != TravelRays.VOID_EDGE
 		}
 
 		private fun finish(success: Boolean, failure: String): TripResult = TripResult(

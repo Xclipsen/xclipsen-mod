@@ -1,8 +1,8 @@
 package de.xclipsen.ircbridge.autominer.vein
 
-import de.xclipsen.ircbridge.autominer.walk.WalkCells
-import de.xclipsen.ircbridge.autominer.walk.WalkGrid
-import de.xclipsen.ircbridge.autominer.walk.WalkGrid.Companion.cell
+import de.xclipsen.ircbridge.automation.travel.WalkCells
+import de.xclipsen.ircbridge.automation.travel.WalkGrid
+import de.xclipsen.ircbridge.automation.travel.WalkGrid.Companion.cell
 import kotlin.math.abs
 import kotlin.math.floor
 import kotlin.test.Test

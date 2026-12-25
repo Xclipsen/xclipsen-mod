@@ -2,8 +2,9 @@ package de.xclipsen.ircbridge.hideonleaf.bench
 
 import de.xclipsen.ircbridge.automation.EtherwarpRays
 import de.xclipsen.ircbridge.automation.WarpCells
+import de.xclipsen.ircbridge.automation.travel.TravelRays
 import de.xclipsen.ircbridge.hideonleaf.HideonleafGoal
-import de.xclipsen.ircbridge.hideonleaf.HideonleafRays
+import de.xclipsen.ircbridge.hideonleaf.HideonleafStands
 import it.unimi.dsi.fastutil.longs.LongOpenHashSet
 import net.minecraft.core.BlockPos
 import kotlin.math.atan2
@@ -84,7 +85,7 @@ internal object BenchCorpus {
 			if (from >= 0) {
 				startCell = fights[from]
 				startX = BlockPos.getX(startCell) + 0.5
-				startY = HideonleafRays.feetY(cells, startCell)
+				startY = TravelRays.feetY(cells, startCell)
 				startZ = BlockPos.getZ(startCell) + 0.5
 				// After a fight the camera is on the shulker just caught.
 				val previous = spawns[from]
@@ -95,7 +96,7 @@ internal object BenchCorpus {
 				cameraYaw = rotation[0]
 				cameraPitch = rotation[1]
 			} else {
-				startCell = HideonleafRays.feetCell(cells, landing[0], landing[1], landing[2])
+				startCell = TravelRays.feetCell(cells, landing[0], landing[1], landing[2])
 				startX = landing[0]
 				startY = landing[1]
 				startZ = landing[2]
@@ -140,7 +141,7 @@ internal object BenchCorpus {
 				if (distance < FIGHT_MIN || distance > FIGHT_MAX) continue
 				for (dy in intArrayOf(0, -1, 1, -2, 2)) {
 					val y = cy + dy
-					if (HideonleafRays.isStandable(cells, x, y, z) && HideonleafRays.isDry(cells, x, y, z)) return BlockPos.asLong(x, y, z)
+					if (HideonleafStands.isStandable(cells, x, y, z) && TravelRays.isDry(cells, x, y, z)) return BlockPos.asLong(x, y, z)
 				}
 			}
 		}

@@ -1,11 +1,13 @@
 package de.xclipsen.ircbridge.hideonleaf
 
+import de.xclipsen.ircbridge.automation.AotvItems
 import de.xclipsen.ircbridge.automation.EtherwarpRays
 import com.mojang.brigadier.builder.LiteralArgumentBuilder
 import com.mojang.brigadier.context.CommandContext
 import de.xclipsen.ircbridge.HotbarSwapGuard
 import de.xclipsen.ircbridge.LocationTracker
 import de.xclipsen.ircbridge.ServerTickTracker
+import de.xclipsen.ircbridge.automation.travel.Transmission
 import net.fabricmc.fabric.api.client.command.v2.ClientCommands as ClientCommandManager
 import net.fabricmc.fabric.api.client.command.v2.FabricClientCommandSource
 import net.minecraft.client.Minecraft
@@ -187,7 +189,7 @@ internal object HideonleafTelemetry {
 	 * Called right after the bot queued an AOTV use click ([purpose]: hop/escape/scout/direct). Predicts the landing
 	 * afresh from the live position and camera rotation against the live client world.
 	 */
-	fun onBotClick(player: LocalPlayer, aotv: HideonleafItems.Aotv, ether: Boolean, purpose: String, plannedTarget: Long, planned: DoubleArray?) {
+	fun onBotClick(player: LocalPlayer, aotv: AotvItems.Aotv, ether: Boolean, purpose: String, plannedTarget: Long, planned: DoubleArray?) {
 		pending?.let { finish(it, "superseded by the next click") }
 		val level = Minecraft.getInstance().level ?: return
 		val cells = EtherwarpRays.levelCells(level)
@@ -205,7 +207,7 @@ internal object HideonleafTelemetry {
 			}
 		} else {
 			eyeY = player.y + EtherwarpRays.STAND_EYE_HEIGHT
-			predicted = HideonleafAotv.predict(
+			predicted = Transmission.predict(
 				cells, player.x, player.y, player.z, EtherwarpRays.STAND_EYE_HEIGHT,
 				direction[0], direction[1], direction[2], aotv.transmissionRange,
 			)

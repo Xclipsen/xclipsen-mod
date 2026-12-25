@@ -3,7 +3,8 @@
 ## Unit tests
 
 `./gradlew test` runs the JUnit tests in `src/test` (pure logic, no Minecraft client). They also cover the pure
-simulation logic of the testmod (`src/test/kotlin/de/xclipsen/testmod`: dig rules, regeneration, statistics).
+simulation logic of the testmod (`src/test/kotlin/de/xclipsen/testmod`: dig rules, regeneration, statistics, the list
+and the best time of the travel trips).
 
 ## Headless client screenshots
 
@@ -260,6 +261,111 @@ other non-ores never break, a block that regenerates under a still-held attack i
 has to start it again), Mining Speed comes only from the setting (no Haste, abilities or per-family bonuses), and the
 stats follow the first player only. There is no Crystal Hollows or Mineshaft terrain. The sidebar zone is only set for
 the Glacite part; other Dwarven Mines zones are empty.
+
+## Travel simulation (fixed trips per island)
+
+`scripts/sim-travel.sh [islands] [trips]` sends the mod's walker over fixed trips on SkyBlock's islands and judges how it got
+there. One client start per island runs all its trips; nothing is drawn, so a trip takes its real time plus about 5 s.
+
+```bash
+scripts/sim-travel.sh                                       # every island and trip, as la plays (profile P1)
+scripts/sim-travel.sh hub,crimson 4,13                      # trips 4a, 4b and 13a ... on two islands
+XCLIPSEN_TRIP_PROFILE=P8 XCLIPSEN_TRIP_REPEATS=3 scripts/sim-travel.sh glacite
+XCLIPSEN_TRIP_PROFILE=P1,P1b,P2 scripts/sim-travel.sh hub   # one client start for several players, judged apart
+XCLIPSEN_TRIP_COMPARE=<earlier client.log> scripts/sim-travel.sh hub    # before -> now, trip by trip
+python3 -I scripts/sim-travel-report.py [--compare <logs>] <client.log> ...
+```
+
+- **Islands** are data: `src/testmod/resources/xclipsen_testmod_trips/<island>.txt` says what the island is (type, spawn,
+  dimension) and lists its trips with start, goal, what each proves, its disturbance and its extra pass rules (format:
+  `README.md` there). A new island needs that file and its terrain, no code; `XCLIPSEN_TRIP_DIR=<folder>` tries lists that are
+  not in the repo. Every start and goal was checked in the terrain. Trip 23 (`/warp` as a step of the way) is missing until
+  the walker can do it.
+- **Profiles** (`XCLIPSEN_TRIP_PROFILE`, presets `p0` to `p12` of `SimSettings`, also `/hlt preset p1`): P1 is la's normal body
+  (Speed 400, Autostep, Jump Boost IV of the God Potion, 4 to 5 ticks from a warp click to the new position). Each other one
+  changes P1: P1b no Jump Boost, P2 no Autostep, P3 Gravity Talisman, P4 to P7 Speed 100, 200, 300, 500, P8 neither Autostep
+  nor Jump Boost, P9 beginner (Speed 100, neither, no warps, vanilla falls), P10 bad line and 15 server ticks per second, P11
+  mana for five etherwarps, P12 5 % silent refusals and a lag back every 20 s. P0 is how the trips ran before the profiles
+  (Speed 350, endless mana), to compare with older logs.
+- **Disturbances** (`SimSettings`, category Travel, off by default, random parts from `travelSeed`): `positionDelay`,
+  `warpRefuseChance`, `warpRefuseSpots`, `warpRefuseNext`, `noWarpRadius`, `lagBackBlocks` with `lagBackAfter`,
+  `lagBackTimes` and `lagBackEvery`, `pushSpeed`, `serverTps`; for the player `jumpBoost`, `autostepReturnDelay`, `safeFall`,
+  `maxMana`. A trip line can set them, and `XCLIPSEN_TRIP_SET=key=value,...` sets them for every trip.
+- **Best time:** `TripReference` searches the terrain on its own (no code shared with the walker) for about the fewest ticks
+  a body needs on foot with this Speed, step and jump height. A trip with warps is compared with the same warps: the best
+  time of every walked part plus the ticks the warps took to answer.
+- **Another walker:** `TripWalker` is the only class of the trips that knows which walker it drives. Every trip gets a new one,
+  so no trip suffers from the one before.
+- **Set backs:** the integrated server checks movement like a vanilla one and puts the player back when it does not believe a
+  step ("moved wrongly", for example a sneak over an edge while only one side has the talisman's step height). The report
+  counts them; whether Hypixel does the same is not known.
+
+**Terrain.** `data/islands/<island>` or `data/<island>-region` (gitignored), merged with `scripts/merge-bobby-regions.py` from the Bobby caches:
+
+| Island | Folder | Bobby folders on `netcup` |
+|---|---|---|
+| Hub | `data/hub-region` | 3, 495 |
+| Galatea | `data/galatea-region` | 41, 42, 54 |
+| Glacite Tunnels and Dwarven Mines | `data/glacite-region` | docs/commission-walker.md, "Terrain" |
+| Crimson Isle | `data/crimson-region` | `the_nether/1`, the whole folder |
+
+**What it cannot show.** Hypixel's own movement checks and real lag backs, mobs and players that walk about, blocks only
+one side sees, other players' warps, the +50 Speed for 3 s after each AOTV use, whether Feather Falling is in the
+attribute, and how the way looks to a person. A refused warp is silent here everywhere, also in areas without warps. The
+best time knows no corners and lands a fall within 4 blocks of its edge, so it is a yardstick, not a record. A portal block
+takes the player to Minecraft's own Nether or End instead of another island.
+
+## Path recording (how a player really moves)
+
+Two developer commands measure the player's own movement, for the shared pathfinding. They only read: no key, no camera turn,
+no packet. Both write `[PTDBG t=<client tick>]` lines into `latest.log`; a core from the `privat` channel uploads them as well,
+through the mining diagnostic's channel (`POST /api/mining/debug`; `/xclipsen dev miner diag status` shows its queue). Developer
+mode is needed, so the uploads land on the mod test backend.
+
+- `/xclipsen dev path status`: one block with what the client knows about the body right now: Speed stat and attribute, sprint,
+  step height, gravity, jump strength, Jump Boost and the jump height they give, fall attributes, sneaking speed, other movement
+  attributes off their default, the block under the feet, movement effects, the AOTV (slot, tuners, range, mana cost from its
+  lore), mana, ping, TPS, island, area, zone, Cold and whether warps are known not to work here. `?` = the client does not know
+  (Hypixel's ping always reads 1 ms). Sneak for a second within 30 s after it: the step height while sneaking is read too
+  (`SNEAK step=0.60, standing=1.20, changedAfter=3t`), which tells the Autostep mode.
+- `/xclipsen dev path record [name]` starts a recording and, given again, ends it. It also ends after 5 minutes, on a world
+  change, on a disconnect and with developer mode. A bot that runs meanwhile is recorded like a player.
+
+```
+RECORD v1 name=corners mod=1.6.0 island=HUB area='Hub'
+ATTR speed=330 step=1.20 gravity=0.080 jump=0.42 boost=0 safeFall=3.0 fallDamage=1.00
+HELD aspect_of_the_void slot=3
+GROUND stone friction=0.600
+MOVE p=-2.500,70.000,-69.500 v=0.000,-0.078,0.504 g=1 s=0 r=1 k=FS f=12:69.60/-1.80,50:69.84/-1.85
+WARP #1 ether from=-2.500,70.000,-69.500 look=69.84/-1.85 sneak=2 to=0.500,64.050,30.500 d=100.22 open=0 mana=1373
+WARPCHAT #1 after=3 refused=1 There are blocks in the way
+WARPNONE #1 after=31
+SERVERPOS d=29.50 from=0.000,64.000,1.000 to=0.500,64.050,30.500 click=5 warp=#1 off=0.00
+HURT hp=40.00>36.50 bar=2190/2400 drop=10.00 landed=3
+RECORD end why='by command' ticks=1660 walked=305.2 warped=107.0 teleported=0.0 warps=6 lagbacks=1 tps=19.9
+```
+
+- `MOVE`: one per client tick. `p` feet at the end of the tick, `v` velocity after it, `g` on ground, `s` sneak key, `r` sprinting,
+  `u=1` only while a screen or the chat is open, `k` and `f` as in the `CAM` replay line.
+- `ATTR`, `HELD` (SkyBlock id), `GROUND` (block that carries the feet): at the start and when they change.
+- `WARP`: a use click with an AOTV or AOTE left the client. `sneak` ticks the sneak key was down, `to` predicted feet position and
+  `d` its distance (`-` = the ray finds none), `open` earlier clicks without an answer yet. `WARPCHAT`: Hypixel's refusal (no other
+  chat is written). `WARPNONE`: no teleport within 30 ticks, or a later click was answered.
+- `SERVERPOS`: every server position packet that moves the player: `d` distance, `click` ticks from the click to the first tick at
+  the new place, `warp` the click it answers and `off` the distance to its prediction. Under 2 blocks and `warp=-` is a lag back.
+- `HURT`: health lost (absorption that only runs out does not count), vanilla hearts and the action bar's health, with the
+  fall that ended up to 15 ticks before.
+
+**Report.** `scripts/path-report.py` (standard library only) turns the recordings of a log into numbers, one column each: time,
+length, share on foot and by warp, speeds, stops, jumps, lag backs, warp delay and accuracy, camera rest and speed, degrees per
+block, corners (blocks cut, how early the camera turns), drops (drift, damage), key changes and combinations. It reads the miner's
+`CAM` lines too (only the ticks the bot walked), so a bot run stands next to a hand run; `-` marks what those lines do not carry.
+
+```bash
+python3 -I scripts/path-report.py latest.log --list                    # --list: every warp, drop, corner and lag back too
+python3 -I scripts/path-report.py hand.log --name corners --compare build/sim-autotest/walk/client.log
+python3 -I tools/miner-replay/test_path_report.py                      # its tests (and test_miner_replay.py next to it)
+```
 
 ## Online end-to-end test (minigames)
 

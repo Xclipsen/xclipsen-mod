@@ -4,11 +4,11 @@ import de.xclipsen.ircbridge.HypixelOres
 import de.xclipsen.ircbridge.IslandType
 import de.xclipsen.ircbridge.PickobulusHelperFeature
 import de.xclipsen.ircbridge.automation.EtherwarpRays
+import de.xclipsen.ircbridge.automation.travel.WalkPath
+import de.xclipsen.ircbridge.automation.travel.WalkPhysics
+import de.xclipsen.ircbridge.automation.travel.WalkSearch
 import de.xclipsen.ircbridge.autominer.walk.CommissionWalker
 import de.xclipsen.ircbridge.autominer.walk.PickobulusPolicy
-import de.xclipsen.ircbridge.autominer.walk.WalkPath
-import de.xclipsen.ircbridge.autominer.walk.WalkPhysics
-import de.xclipsen.ircbridge.autominer.walk.WalkSearch
 import net.minecraft.client.Minecraft
 import net.minecraft.client.multiplayer.ClientLevel
 import net.minecraft.client.player.LocalPlayer
@@ -60,7 +60,6 @@ object WalkerSim {
 		val pickobulus: String,
 		val cooldownTicks: Int,
 		val options: PickobulusPolicy.Options,
-		val properties: Properties,
 	)
 
 	private class Blast(val impact: BlockPos, val face: Vec3, val positions: List<BlockPos>, val value: Double, val goal: Int, val blocks: Int)
@@ -108,9 +107,8 @@ object WalkerSim {
 	private var refLength = HashMap<Int, Double>()
 
 	fun onEndTick(client: Minecraft) {
-		if (WalkerTrips.running) return WalkerTrips.onEndTick(client)
-		if (SimVideo.running) return SimVideo.onEndTick()
-		if (done) return
+		// A left-over or another run's config file: two walkers would fight for the keys.
+		if (done || TestWorld.travels) return
 		if (!loaded) {
 			loaded = true
 			config = load()
@@ -122,10 +120,6 @@ object WalkerSim {
 		val config = config ?: return
 		if (!running) {
 			if (!AutoTest.forcesMouseGrab) return
-			if (SimVideo.start(config.properties) || WalkerTrips.start(config.properties)) {
-				done = true
-				return
-			}
 			start(client, config)
 			return
 		}
@@ -157,7 +151,6 @@ object WalkerSim {
 				maxHoldTicks = properties.getProperty("maxHold")?.toIntOrNull() ?: defaults.maxHoldTicks,
 				floorTicks = properties.getProperty("floor")?.toDoubleOrNull() ?: defaults.floorTicks,
 			),
-			properties,
 		)
 	}
 

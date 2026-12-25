@@ -35,7 +35,7 @@ model (`HideonleafTiming`), how both are measured offline and in a headless clie
   sneak then stays down until the walk ends and carries into the aim, and the presses after it are priced crouched
   (the sneaking speed, 0.3). The last cell counts as reached within 0.4 blocks of its centre, or at rest anywhere in
   its column.
-- Walk keys and camera (`HideonleafWalkLook`): the keys push towards the next cell in the nearest of the eight WASD
+- Walk keys and camera (`TravelKeys`, `HideonleafWalkLook`): the keys push towards the next cell in the nearest of the eight WASD
   directions from the camera yaw one tick ahead, never led past the turn left to the camera's target (vanilla
   normalises the WASD vector, so the walk model only gets that direction as the facing), so the feet move while the
   camera still turns. On the way the camera faces the walk and looks at the ground 3–4.5 blocks ahead along the path
@@ -435,7 +435,7 @@ checked turn overshoot or the end coast (`-`: before the walk trace, 4111d8e).
    tick: six on one walk at variation 0 (two columns beside a jump onto a step at (-577, 14–15), in three runs of it),
    three after a step down, one after a 45° turn; no falls. The price: a walk with turns is slower (16.7 ticks to the
    last cell in the replay against 11.0 under the old rules).
-4. **Half-height floors** (0a570f6). `HideonleafRays.feetY` took `max(floor, y + layer)` with the layer of an empty
+4. **Half-height floors** (0a570f6). `TravelRays.feetY` took `max(floor, y + layer)` with the layer of an empty
    feet cell at 0, so a bottom slab or mud under it never counted: every landing on a slab was planned with the eye
    half a block too high, and the bot's aim from the real eye found none. Before: 14 such aim failures in the 17 runs
    before the fix (14 of their 24 aim failures). After: none from a landing on a slab; one walk ended 0.2 blocks off
@@ -530,7 +530,7 @@ The benchmark and the sim share the planner's assumptions about Hypixel; these n
 - **Speed attribute.** Walks are priced from the movement speed attribute without the sprint modifier. If Hypixel's
   Speed stat reaches the client differently (other modifiers, a lagging attribute update), walks are mispriced. Check:
   a few walked legs against their planned ticks with Speed 350+.
-- **Mana.** Waits and reserve dips depend on `HideonleafItems.manaRegenPerTick`; a wrong estimate makes the planner
+- **Mana.** Waits and reserve dips depend on `AotvMana.manaRegenPerTick`; a wrong estimate makes the planner
   wait or switch to transmissions too early or too late. The sim never ran short of mana (no mana waits), so this
   path is only covered by unit tests and the benchmark's low-mana trips.
 - **Look Speed.** Turn costs are divided by the Look Speed; whether `HumanRotation` really slows down linearly at 0.5 is

@@ -1,6 +1,6 @@
 package de.xclipsen.ircbridge.autominer
 
-import de.xclipsen.ircbridge.autominer.walk.WalkGrid
+import de.xclipsen.ircbridge.automation.travel.WalkGrid
 import java.util.Random
 import kotlin.math.abs
 import kotlin.test.Test

@@ -2,18 +2,18 @@ package de.xclipsen.ircbridge.divan
 
 import de.xclipsen.ircbridge.automation.AutomationDebug
 import de.xclipsen.ircbridge.automation.EtherwarpRays
-import de.xclipsen.ircbridge.automation.EtherwarpStep
 import de.xclipsen.ircbridge.automation.HumanRotation
-import de.xclipsen.ircbridge.automation.WalkKeys
 import de.xclipsen.ircbridge.automation.WarpCells
-import de.xclipsen.ircbridge.autominer.walk.EtherwarpHops
-import de.xclipsen.ircbridge.autominer.walk.WalkCells
-import de.xclipsen.ircbridge.autominer.walk.WalkFollower
-import de.xclipsen.ircbridge.autominer.walk.WalkPath
-import de.xclipsen.ircbridge.autominer.walk.WalkPhysics
-import de.xclipsen.ircbridge.autominer.walk.WalkSearch
-import de.xclipsen.ircbridge.hideonleaf.HideonleafIntercept
-import de.xclipsen.ircbridge.hideonleaf.HideonleafRays
+import de.xclipsen.ircbridge.automation.travel.EtherwarpHops
+import de.xclipsen.ircbridge.automation.travel.EtherwarpStep
+import de.xclipsen.ircbridge.automation.travel.TravelKeys
+import de.xclipsen.ircbridge.automation.travel.TravelRays
+import de.xclipsen.ircbridge.automation.travel.WalkCells
+import de.xclipsen.ircbridge.automation.travel.WalkFollower
+import de.xclipsen.ircbridge.automation.travel.WalkKeys
+import de.xclipsen.ircbridge.automation.travel.WalkPath
+import de.xclipsen.ircbridge.automation.travel.WalkPhysics
+import de.xclipsen.ircbridge.automation.travel.WalkSearch
 import de.xclipsen.ircbridge.hideonleaf.HideonleafWalkLook
 import it.unimi.dsi.fastutil.longs.LongOpenHashSet
 import net.minecraft.client.Minecraft
@@ -202,7 +202,7 @@ internal class DivanTravel(private val log: (String) -> Unit) {
 			val dx = player.x - steer.targetX
 			val dz = player.z - steer.targetZ
 			val distance = sqrt(dx * dx + dz * dz)
-			if (distance > 0.05) setKeys(HideonleafIntercept.keyAxes(player.yRot, dx, dz, distance * HideonleafWalkLook.KEY_DEADZONE))
+			if (distance > 0.05) setKeys(TravelKeys.keyAxes(player.yRot, dx, dz, distance * TravelKeys.KEY_DEADZONE))
 			return Status.RUNNING
 		}
 		if (!player.onGround() && phaseTicks < BACK_OFF_TICKS * 3) return Status.RUNNING
@@ -335,8 +335,8 @@ internal class DivanTravel(private val log: (String) -> Unit) {
 			WalkKeys.jump = steer.jump
 			return
 		}
-		val keyYaw = if (aimYaw.isNaN()) player.yRot else HideonleafWalkLook.keyYaw(player.yRot, HumanRotation.yawSpeed, aimYaw)
-		setKeys(HideonleafIntercept.keyAxes(keyYaw, dx, dz, distance * HideonleafWalkLook.KEY_DEADZONE))
+		val keyYaw = if (aimYaw.isNaN()) player.yRot else TravelKeys.keyYaw(player.yRot, HumanRotation.yawSpeed, aimYaw)
+		setKeys(TravelKeys.keyAxes(keyYaw, dx, dz, distance * TravelKeys.KEY_DEADZONE))
 		WalkKeys.sprint = steer.sprint && WalkKeys.forward
 		WalkKeys.jump = steer.jump || (player.horizontalCollision && player.onGround() && stallTicks > BUMP_JUMP_TICKS)
 	}
@@ -362,7 +362,7 @@ internal class DivanTravel(private val log: (String) -> Unit) {
 
 	/** The standing cell under the feet; on an edge, the standable column the body overlaps nearest the feet. */
 	private fun standingCell(player: LocalPlayer): Long? {
-		val feet = HideonleafRays.feetCell(cells, player.x, player.y, player.z)
+		val feet = TravelRays.feetCell(cells, player.x, player.y, player.z)
 		if (WalkCells.standable(cells, feet)) return feet
 		val y = BlockPos.getY(feet)
 		var best: Long? = null
