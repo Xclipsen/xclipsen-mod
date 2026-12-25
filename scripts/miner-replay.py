@@ -63,6 +63,8 @@ OVERSHOOT_DEGREES = 1.0
 WARP_STOP_TICKS = 40
 # Pickobulus breaks blocks within a few blocks of where it hits.
 THROW_BLOCKS = 6.0
+# Mining Spread takes blocks next to the dug one and next to those.
+SPREAD_BLOCKS = 4.0
 
 
 # ── Log ──────────────────────────────────────────────────────────────
@@ -93,7 +95,7 @@ TRIP = re.compile(r'WALK TRIP #(\d+) (.+?) (-?[\d,-]+)->(-?[\d,-]+) ticks=(-?\d+
 ABILITY_AT = re.compile(rf'ABILITY (\S+) at {POS} value=\S+ blocks=(\d+)')
 ABILITY_END = re.compile(r'ABILITY (\S+) (done|failed): (.*)')
 FAILSAFE = re.compile(r'FAILSAFE (.+?) triggered \((\w+)\): (.*)')
-SIM_BREAK = re.compile(rf'BREAK (\S+) (\S+) at {POS}')
+SIM_BREAK = re.compile(rf'BREAK (\S+) (\S+) at {POS}(?:.*? spread=(\d+))?')
 SIM_ABILITY = re.compile(r'ABILITY (\S+) #\d+ at .*? broke (\d+)')
 SIM_REGEN = re.compile(rf'(?:PICKOBULUS )?REGEN (\S+) at {POS}')
 
@@ -198,7 +200,7 @@ def _sim_line(run, tick, text):
     if tick is None:
         return
     if m := SIM_BREAK.match(text):
-        run.events.append((tick, 'sim_break', {'family': m[1], 'pos': (int(m[3]), int(m[4]), int(m[5]))}))
+        run.events.append((tick, 'sim_break', {'family': m[1], 'pos': (int(m[3]), int(m[4]), int(m[5])), 'spread': int(m[6] or 0)}))
     elif m := SIM_ABILITY.match(text):
         run.events.append((tick, 'sim_ability', {'blocks': int(m[2])}))
     elif m := SIM_REGEN.match(text):
@@ -501,14 +503,16 @@ def median(values):
 
 # key, group, label, unit (min, n, pct, deg, degs, s, text), better (-1 less, 1 more, 0 neither), what it says (page)
 METRICS = [
-    ('ore_per_min', 'yield', 'Erz pro Minute', 'n1', 1, 'Selbst abgebaute Blöcke plus Pickobulus-Blöcke, geteilt durch die Laufzeit.'),
+    ('ore_per_min', 'yield', 'Erz pro Minute', 'n1', 1, 'Alle Blöcke, die er bekommt, geteilt durch die Laufzeit.'),
     ('mined_per_min', 'yield', 'davon selbst abgebaut', 'n1', 1, 'Blöcke, die er mit dem Drill fertig gegraben hat, pro Minute.'),
+    ('spread_per_min', 'yield', 'davon Mining Spread', 'n1', 1, 'Nachbarblöcke, die beim Abbauen mitgehen, pro Minute.'),
     ('pick_per_min', 'yield', 'davon Pickobulus', 'n1', 1, 'Blöcke, die Pickobulus getroffen hat, pro Minute.'),
-    ('mined', 'yield', 'Abgebaute Blöcke', 'n', 1, 'Anzahl im ganzen Lauf, ohne Pickobulus.'),
+    ('mined', 'yield', 'Abgebaute Blöcke', 'n', 1, 'Anzahl im ganzen Lauf, ohne Spread und Pickobulus.'),
     ('throws', 'yield', 'Pickobulus-Würfe', 'n', 0, 'Anzahl im ganzen Lauf.'),
     ('blocks_per_throw', 'yield', 'Blöcke pro Wurf', 'n1', 1, 'Pickobulus-Blöcke geteilt durch Würfe.'),
     ('dig_time', 'pace', 'Grabzeit pro Block', 's', -1, 'Vom Start des Digs bis der Block weg ist (mittlerer Block).'),
     ('dig_expected', 'pace', 'Nötige Grabzeit', 's', 0, 'So lange braucht der Block bei seinem Mining Speed.'),
+    ('dig_extra', 'pace', 'Zu lange gegraben', 'pct', -1, 'So viel der Laufzeit dauern die Digs länger als die nötige Grabzeit.'),
     ('pause', 'pace', 'Pause zwischen zwei Blöcken', 's', -1, 'Block kaputt bis nächster Dig, am selben Platz (mittlerer Wert).'),
     ('pause_p90', 'pace', 'Pause, langsames Zehntel', 's', -1, 'Jede zehnte Pause ist so lang oder länger.'),
     ('gap_all_p90', 'pace', 'Pause mit Wegen, langsames Zehntel', 's', -1, 'Wie oben, aber mit Pickobulus, Laufen und Warpen dazwischen.'),
@@ -564,6 +568,26 @@ def logged_throws(run):
     return total, True
 
 
+def spread_blocks(run):
+    """Blocks Mining Spread took along: what the sim server counted, else what went around each dug block in the same moment."""
+    counted = [data['spread'] for _, kind, data in run.events if kind == 'sim_break']
+    if counted:
+        return sum(counted)
+    if not run.blocks:
+        return None
+    dug = [(tick, data['pos']) for tick, kind, data in run.events if kind == 'broken' and data['took'] is not None]
+    throws = throws_of(run)
+    ticks = [change[0] for change in run.blocks]
+    taken = set()
+    for tick, pos in dug:
+        for change in run.blocks[bisect.bisect_left(ticks, tick - 2):bisect.bisect_right(ticks, tick + 1)]:
+            at, cell = change[0], change[1:4]
+            if change[4] in ('bedrock', 'air') and cell != pos and math.dist(cell, pos) <= SPREAD_BLOCKS and not any(
+                    throw - 20 <= at <= throw + 60 and math.dist(cell, centre) <= THROW_BLOCKS for throw, centre, _ in throws):
+                taken.add((at, cell))
+    return len(taken - set(dug))
+
+
 def numbers(story):
     """Every metric of METRICS plus the shares; None where the log cannot tell."""
     run = story.run
@@ -572,6 +596,7 @@ def numbers(story):
     sim_breaks = sum(1 for _, kind, _ in run.events if kind == 'sim_break')
     mined = sim_breaks or len(broken)
     pick, pick_exact = pickobulus_blocks(run)
+    spread = spread_blocks(run)
     throws = sum(1 for _, kind, data in run.events if kind == 'ability_end' and data['ok'])
     counts = {name: story.category.count(name) for name in CATEGORIES}
     shares = {name: 100.0 * count / run.ticks for name, count in counts.items()}
@@ -586,10 +611,12 @@ def numbers(story):
     glances = [turn for turn in story.turns if turn['glance']]
     values = {
         'minutes': minutes,
-        'ore_per_min': (mined + pick) / minutes, 'mined_per_min': mined / minutes, 'pick_per_min': pick / minutes,
+        'ore_per_min': (mined + (spread or 0) + pick) / minutes, 'mined_per_min': mined / minutes,
+        'spread_per_min': None if spread is None else spread / minutes, 'pick_per_min': pick / minutes,
         'mined': mined, 'throws': throws, 'blocks_per_throw': pick / throws if throws else None, 'pick_exact': pick_exact,
         'dig_time': seconds(median([dig.end - dig.start for dig in broken])),
         'dig_expected': seconds(median([dig.expected for dig in broken if dig.expected])),
+        'dig_extra': 100.0 * sum(max(0, dig.end - dig.start - dig.expected) for dig in broken if dig.expected) / run.ticks,
         'pause': seconds(median(pauses)), 'pause_p90': seconds(percentile(pauses, 0.9)),
         'gap_all_p90': seconds(percentile(all_pauses, 0.9)),
         'idle_per_block': (run.ticks - counts['dig']) / TICKS_PER_SECOND / mined if mined else None,

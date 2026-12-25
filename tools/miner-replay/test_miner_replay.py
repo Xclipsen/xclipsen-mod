@@ -78,6 +78,21 @@ class Numbers(unittest.TestCase):
         self.assertAlmostEqual(self.numbers['dig_time'], 1.2)
         self.assertAlmostEqual(self.numbers['hesitate_cost'], 0.15)
 
+    def test_digs_that_take_longer_than_needed(self):
+        # 28 ticks instead of 26, the other one right on time.
+        self.assertAlmostEqual(self.numbers['dig_extra'], 100 * 2 / 90)
+
+    def test_mining_spread(self):
+        self.assertEqual(self.numbers['spread_per_min'], 0)
+        near = ['BLK 1,65,3 air', 'BLK 0,66,3 air', 'BLK 1,66,3 packed_ice', 'BLK 9,65,3 air']
+        seen = replay.numbers(story({**EVENTS, 130: near + EVENTS[130]}))
+        self.assertAlmostEqual(seen['spread_per_min'], 2 / (90 / 1200))
+        self.assertAlmostEqual(seen['ore_per_min'], 4 / (90 / 1200))
+        # The sim server's own count wins.
+        run = replay.Run(0)
+        replay._sim_line(run, 5, 'BREAK mithril light_blue_wool at -56, 142, 137 required=5t observed=5t carried=0 resumed=0 spread=3')
+        self.assertEqual(replay.spread_blocks(run), 3)
+
     def test_camera(self):
         # 100 degrees there, 10 back, 90 needed.
         self.assertAlmostEqual(self.numbers['turn_waste'], 100 * 20 / 110, places=1)

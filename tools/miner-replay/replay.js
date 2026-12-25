@@ -626,9 +626,21 @@ class Scene {
 		this.camera.lookAt(...this.focus);
 	}
 
-	/** Puts the orbit camera behind the player's back. */
+	/** Puts the orbit camera behind the player's back, or where the most open air lies in between. */
 	behind(tick) {
-		this.orbit.yaw = this.run.look(tick)[0] + 50;
+		const eye = this.run.eye(tick);
+		const look = this.run.look(tick)[0];
+		let widest = -1;
+		for (const pitch of [34, 15, 55, 75]) {
+			for (const offset of [50, -50, 25, -25, 80, -80, 110, -110, 140, -140]) {
+				const [oy, op] = [((look + offset) * Math.PI) / 180, (pitch * Math.PI) / 180];
+				const hit = this.world.ray(eye, [Math.sin(oy) * Math.cos(op), Math.sin(op), -Math.cos(oy) * Math.cos(op)], this.orbit.distance);
+				const free = hit ? hit.distance : this.orbit.distance;
+				if (free <= widest + 0.5) continue;
+				widest = free;
+				[this.orbit.yaw, this.orbit.pitch] = [look + offset, pitch];
+			}
+		}
 	}
 }
 
@@ -776,10 +788,22 @@ function drawOverview() {
 	const { pen, width } = begin($('overview'));
 	const { run, tick } = state;
 	const scale = width / run.ticks;
+	// Narrow columns, each split by what its seconds went to: single digs of a fast drill are thinner than a pixel.
 	const list = run.categories;
-	for (let index = 0; index < list.length; index += 3) {
-		pen.fillStyle = theme[CATEGORY[list[index + 2]].name];
-		pen.fillRect(list[index] * scale, STRIP.top, (list[index + 1] - list[index]) * scale + 0.3, STRIP.height);
+	const columns = Math.min(Math.floor(width / 3), run.ticks);
+	const step = run.ticks / columns;
+	for (let column = 0, index = 0; column < columns; column++) {
+		const [from, until] = [column * step, (column + 1) * step];
+		const parts = CATEGORY.map(() => 0);
+		while (list[index + 1] <= from) index += 3;
+		for (let at = index; at < list.length && list[at] < until; at += 3) parts[list[at + 2]] += Math.min(until, list[at + 1]) - Math.max(from, list[at]);
+		let y = STRIP.top + STRIP.height;
+		parts.forEach((ticks, category) => {
+			const part = (ticks / step) * STRIP.height;
+			pen.fillStyle = theme[CATEGORY[category].name];
+			if (part > 0) pen.fillRect((column * width) / columns, y - part, width / columns + 0.3, part);
+			y -= part;
+		});
 	}
 	const every = [10, 30, 60, 120, 300, 600].find((step) => step * TPS * scale > 56) ?? 1200;
 	pen.fillStyle = theme.soft;
@@ -1064,7 +1088,7 @@ function drawVerdicts() {
 	const slow = rate('dig_share', shares.dig);
 	const gap = run.gaps[0];
 	const cards = [card(slow, 'Ist er träge?', `${number(shares.dig, 0)} %`, RATED[slow], 'der Zeit gräbt er an einem Block, der auch kaputt geht.',
-		`${was(`${number(old?.shares.dig ?? 0, 0)} %`)}Zwischen zwei Blöcken am selben Platz vergehen ${show(numbers.pause, 's')}, bei jedem zehnten ${show(numbers.pause_p90, 's')} oder mehr.`,
+		`${was(`${number(old?.shares.dig ?? 0, 0)} %`)}${numbers.dig_extra >= 5 ? `Ein Block dauert ${show(numbers.dig_time, 's')} statt ${show(numbers.dig_expected, 's')}. ` : ''}Zwischen zwei Blöcken am selben Platz vergehen ${show(numbers.pause, 's')}, bei jedem zehnten ${show(numbers.pause_p90, 's')} oder mehr.`,
 		gap ? link(`Längste Lücke ansehen, ${seconds(gap.end - gap.start)}`, gap.start) : null)];
 
 	if (numbers.turn_waste === null) {
@@ -1094,6 +1118,9 @@ function drawVerdicts() {
 	$('verdicts').replaceChildren(...cards);
 }
 
+// Averages over things that may not happen at all in a run.
+const PER = { blocks_per_throw: 'throws', warp_time: 'warps', trip_time: 'trips' };
+
 function drawNumbers() {
 	const compare = runs.length > 1;
 	const bars = el('div', { class: 'share' });
@@ -1112,7 +1139,8 @@ function drawNumbers() {
 	for (const [group, title] of Object.entries(DATA.groups)) {
 		const rows = DATA.metrics.filter((metric) => metric[1] === group).map(([key, , label, unit, better, note]) => {
 			const values = runs.map((run) => run.numbers[key]);
-			return el('tr', {}, el('th', { scope: 'row' }, label, el('small', {}, note)), ...values.map((value, index) => el('td', { class: 'value' }, show(value, unit),
+			const none = (run) => run.numbers[PER[key]] === 0;
+			return el('tr', {}, el('th', { scope: 'row' }, label, el('small', {}, note)), ...values.map((value, index) => el('td', { class: 'value' }, none(runs[index]) ? '-' : show(value, unit),
 				compare && index === 1 ? difference(values[0], value, better, (unit === 'n' && key !== 'stops') || key.endsWith('_cost')) : null)));
 		});
 		blocks[group] = block(title, rows);
