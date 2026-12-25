@@ -161,8 +161,10 @@ internal object EtherwarpRays {
 
 	/**
 	 * How far (blocks at the target, at most [CLEARANCE_CAP]) the etherwarp ray along the unit direction ([dx], [dy], [dz]) may
-	 * turn before a block edge sends it elsewhere: the edge of a block it passes, or [target]'s own outline. Below
-	 * [MIN_CLEARANCE] it is the ray's distance from an edge it all but touches; [NO_HIT] when it does not hit [target] at all.
+	 * turn before a block edge sends it elsewhere: the edge of a block it passes (or of an open gate, button or lever within
+	 * [USE_REACH], which takes the click), or [target]'s own outline. Never more than the [range] left behind the point it
+	 * enters the target at. Below [MIN_CLEARANCE] it is the ray's distance from an edge it all but touches; [NO_HIT] when it
+	 * does not hit [target] at all.
 	 *
 	 * A ray that touches an edge goes on into any of the cells around that edge, on the server into another one than here.
 	 * That is no rare case: from the middle of one block to the middle of another the slope is a plain fraction, and at 45
@@ -203,25 +205,25 @@ internal object EtherwarpRays {
 					val edge = if (axis == 1) xy else xz
 					val past = (toX - at) * range * edge
 					val ahead = roomBeside(past, scale)
-					if (ahead < room && stops(cells, x + stepX, y, z)) room = ahead
+					if (ahead < room && stops(cells, x0, y0, z0, x + stepX, y, z)) room = ahead
 					val behind = roomBeside(edge / lx - past, scale)
-					if (behind < room && stops(cells, x - stepX, if (axis == 1) y + stepY else y, if (axis == 1) z else z + stepZ)) room = behind
+					if (behind < room && stops(cells, x0, y0, z0, x - stepX, if (axis == 1) y + stepY else y, if (axis == 1) z else z + stepZ)) room = behind
 				}
 				if (axis != 1) {
 					val edge = if (axis == 0) xy else yz
 					val past = (toY - at) * range * edge
 					val ahead = roomBeside(past, scale)
-					if (ahead < room && stops(cells, x, y + stepY, z)) room = ahead
+					if (ahead < room && stops(cells, x0, y0, z0, x, y + stepY, z)) room = ahead
 					val behind = roomBeside(edge / ly - past, scale)
-					if (behind < room && stops(cells, if (axis == 0) x + stepX else x, y - stepY, if (axis == 0) z else z + stepZ)) room = behind
+					if (behind < room && stops(cells, x0, y0, z0, if (axis == 0) x + stepX else x, y - stepY, if (axis == 0) z else z + stepZ)) room = behind
 				}
 				if (axis != 2) {
 					val edge = if (axis == 0) xz else yz
 					val past = (toZ - at) * range * edge
 					val ahead = roomBeside(past, scale)
-					if (ahead < room && stops(cells, x, y, z + stepZ)) room = ahead
+					if (ahead < room && stops(cells, x0, y0, z0, x, y, z + stepZ)) room = ahead
 					val behind = roomBeside(edge / lz - past, scale)
-					if (behind < room && stops(cells, if (axis == 0) x + stepX else x, if (axis == 0) y else y + stepY, z - stepZ)) room = behind
+					if (behind < room && stops(cells, x0, y0, z0, if (axis == 0) x + stepX else x, if (axis == 0) y else y + stepY, z - stepZ)) room = behind
 				}
 			},
 		) { status, x, y, z ->
@@ -234,7 +236,8 @@ internal object EtherwarpRays {
 			val farY = nearY + 1.0 / ly
 			val farZ = nearZ + 1.0 / lz
 			val outline = minOf(minOf(farY - nearX, farX - nearY) * xy, minOf(farZ - nearY, farY - nearZ) * yz, minOf(farZ - nearX, farX - nearZ) * xz)
-			max(0.0, minOf(room, outline))
+			val left = range - maxOf(nearX, nearY, nearZ)
+			max(0.0, minOf(room, outline, left))
 		}
 	}
 
@@ -243,7 +246,11 @@ internal object EtherwarpRays {
 
 	private fun moving(direction: Double): Double = if (abs(direction) < STILL_AXIS) STILL_AXIS else direction
 
-	private fun stops(cells: WarpCells, x: Int, y: Int, z: Int): Boolean = cells.flags(x, y, z) and ETHER_PASS == 0
+	/** Cell ([x], [y], [z]) ends an etherwarp ray from the eye, as in [traceEtherwarp]. */
+	private fun stops(cells: WarpCells, eyeX: Double, eyeY: Double, eyeZ: Double, x: Int, y: Int, z: Int): Boolean {
+		val flags = cells.flags(x, y, z)
+		return flags and ETHER_PASS == 0 || flags and NO_TARGET != 0 && withinUseReach(eyeX, eyeY, eyeZ, x, y, z)
+	}
 
 	/** Whether the nearest point of cell ([x], [y], [z]) is within [USE_REACH] of the eye ([eyeX], [eyeY], [eyeZ]). */
 	internal fun withinUseReach(eyeX: Double, eyeY: Double, eyeZ: Double, x: Int, y: Int, z: Int): Boolean {
@@ -349,11 +356,14 @@ internal object EtherwarpRays {
 	 * when only such points are found, a finer grid of the same faces is tried, and then there is no aim (the callers go on
 	 * to another target, launch point or stand). A non-zero [vary] seed first tries a few points scattered around the
 	 * centre of the first face turned towards the eye (the same seed gives the same point), so hand-made aims are not
-	 * always dead centre. Returns yaw/pitch or null.
+	 * always dead centre. [touching] is for a click that must go now (a fall, an open shell): it looks closer, and with no
+	 * clear line anywhere it takes one along an edge, since a coin toss is better than none there. Returns yaw/pitch or null.
 	 */
-	fun aimAt(cells: WarpCells, eyeX: Double, eyeY: Double, eyeZ: Double, target: Long, range: Double, vary: Long = 0L): FloatArray? {
+	fun aimAt(
+		cells: WarpCells, eyeX: Double, eyeY: Double, eyeZ: Double, target: Long, range: Double, vary: Long = 0L, touching: Boolean = false,
+	): FloatArray? {
 		val out = FloatArray(2)
-		return if (aimAtInto(cells, eyeX, eyeY, eyeZ, target, range, vary, out, DoubleArray(3))) out else null
+		return if (aimAtInto(cells, eyeX, eyeY, eyeZ, target, range, vary, out, DoubleArray(3), touching)) out else null
 	}
 
 	/**
@@ -362,6 +372,7 @@ internal object EtherwarpRays {
 	 */
 	fun aimAtInto(
 		cells: WarpCells, eyeX: Double, eyeY: Double, eyeZ: Double, target: Long, range: Double, vary: Long, out: FloatArray, look: DoubleArray,
+		touching: Boolean = false,
 	): Boolean {
 		val tx = BlockPos.getX(target)
 		val ty = BlockPos.getY(target)
@@ -392,17 +403,19 @@ internal object EtherwarpRays {
 				}
 			}
 		}
-		val coarse = bestPoint(cells, eyeX, eyeY, eyeZ, target, range, fine = false, out, look)
+		val coarse = bestPoint(cells, eyeX, eyeY, eyeZ, target, range, out, look) { it.pointArray }
 		if (coarse >= MIN_CLEARANCE) return true
-		return coarse >= 0.0 && bestPoint(cells, eyeX, eyeY, eyeZ, target, range, fine = true, out, look) >= MIN_CLEARANCE
+		if (touching) return bestPoint(cells, eyeX, eyeY, eyeZ, target, range, out, look) { it.anyPoints } >= 0.0
+		return coarse >= 0.0 && bestPoint(cells, eyeX, eyeY, eyeZ, target, range, out, look) { it.finePoints } >= MIN_CLEARANCE
 	}
 
 	/**
-	 * The rotation into [out] of the first aim point of [target]'s faces turned towards the eye ([Face.pointArray], or
-	 * [Face.finePoints]) with [GOOD_CLEARANCE], else of the one with the most; returns its [clearance], [NO_HIT] when none hits.
+	 * The rotation into [out] of the first of the aim points [pointsOf] gives for [target]'s faces turned towards the eye
+	 * with [GOOD_CLEARANCE], else of the one with the most; returns its [clearance], [NO_HIT] when none hits.
 	 */
-	private fun bestPoint(
-		cells: WarpCells, eyeX: Double, eyeY: Double, eyeZ: Double, target: Long, range: Double, fine: Boolean, out: FloatArray, look: DoubleArray,
+	private inline fun bestPoint(
+		cells: WarpCells, eyeX: Double, eyeY: Double, eyeZ: Double, target: Long, range: Double, out: FloatArray, look: DoubleArray,
+		pointsOf: (Face) -> Array<DoubleArray>,
 	): Double {
 		val tx = BlockPos.getX(target)
 		val ty = BlockPos.getY(target)
@@ -412,7 +425,7 @@ internal object EtherwarpRays {
 			val face = FACES[faceIndex]
 			// Only faces turned towards the eye can be hit first.
 			if (!facesEye(face, tx, ty, tz, eyeX, eyeY, eyeZ)) continue
-			val points = if (fine) face.finePoints else face.pointArray
+			val points = pointsOf(face)
 			for (pointIndex in points.indices) {
 				val point = points[pointIndex]
 				val dx = tx + point[0] - eyeX
@@ -438,7 +451,8 @@ internal object EtherwarpRays {
 	 * casts a [BEST_AIM_GRID]² grid of rays onto every face turned towards the eye, scores each hit by how far it sits
 	 * from the nearest miss or face edge, seen from the eye (that clearance times the face's tilt over the distance, so
 	 * a face seen edge-on scores low), and aims into the middle of the largest visible part of the block. [vary] picks a
-	 * slightly different point among the near-best ones (same seed, same point). Returns yaw/pitch or null.
+	 * slightly different point among the near-best ones (same seed, same point). When none of the best has
+	 * [GOOD_CLEARANCE], the hit with the most room is taken. Returns yaw/pitch or null, also when every hit runs along an edge.
 	 */
 	fun bestAim(cells: WarpCells, eyeX: Double, eyeY: Double, eyeZ: Double, target: Long, range: Double, vary: Long = 0L): FloatArray? {
 		val point = bestAimPoint(cells, eyeX, eyeY, eyeZ, target, range, vary) ?: return null
@@ -511,9 +525,20 @@ internal object EtherwarpRays {
 			}
 		}
 		for (candidate in candidates.take(BEST_AIM_CHECKED)) rotationOf(candidate, candidate.a, candidate.b)?.let { return it }
-		val first = candidates[0]
-		val local = first.face.at(first.a, first.b)
-		return doubleArrayOf(tx + local[0], ty + local[1], tz + local[2])
+		var widest: DoubleArray? = null
+		var most = MIN_CLEARANCE
+		val look = DoubleArray(3)
+		for (candidate in candidates) {
+			val local = candidate.face.at(candidate.a, candidate.b)
+			val dx = tx + local[0] - eyeX
+			val dy = ty + local[1] - eyeY
+			val dz = tz + local[2] - eyeZ
+			val room = clearanceAt(cells, eyeX, eyeY, eyeZ, yawOf(dx, dz), pitchOf(dx, dy, dz), range, target, look)
+			if (room < most) continue
+			most = room
+			widest = doubleArrayOf(tx + local[0], ty + local[1], tz + local[2])
+		}
+		return widest
 	}
 
 	private class AimCandidate(val face: Face, val a: Double, val b: Double, val score: Double)
@@ -539,6 +564,19 @@ internal object EtherwarpRays {
 	 */
 	fun hitsClearly(cells: WarpCells, eyeX: Double, eyeY: Double, eyeZ: Double, yaw: Float, pitch: Float, target: Long, range: Double): Boolean =
 		clearanceAt(cells, eyeX, eyeY, eyeZ, yaw, pitch, range, target) >= MIN_CLEARANCE
+
+	/**
+	 * The block an etherwarp click from the eye with this rotation goes to, or [NONE]: none is hit, or the ray runs along
+	 * an edge ([MIN_CLEARANCE]), which only counts with [touching].
+	 */
+	fun clickTarget(
+		cells: WarpCells, eyeX: Double, eyeY: Double, eyeZ: Double, yaw: Float, pitch: Float, range: Double, touching: Boolean = false,
+	): Long {
+		val look = look(yaw, pitch)
+		val target = etherwarpTarget(cells, eyeX, eyeY, eyeZ, look[0], look[1], look[2], range)
+		if (target == NONE || touching) return target
+		return if (clearance(cells, eyeX, eyeY, eyeZ, look[0], look[1], look[2], range, target) >= MIN_CLEARANCE) target else NONE
+	}
 
 	/** The etherwarp ray from the eye along ([dx], [dy], [dz]) (any length) hits [target]. */
 	fun sees(
@@ -607,10 +645,14 @@ internal object EtherwarpRays {
 		/** A grid over the whole face, none of its points on a line through block middles ([aimAt]'s second look). */
 		val finePoints: Array<DoubleArray> = Array(FINE_GRID * FINE_GRID) { at((it / FINE_GRID + 0.5) / FINE_GRID + FINE_SHIFT, (it % FINE_GRID + 0.5) / FINE_GRID - FINE_SHIFT) }
 
+		/** All of these and two a hair beside the centre, on either side of an edge a centre line touches ([aimAt]'s last look). */
+		val anyPoints: Array<DoubleArray> = arrayOf(*pointArray, *finePoints, beside(HAIR), beside(-HAIR))
+
 		private companion object {
 			const val LOW = 0.2
 			const val HIGH = 0.8
 			const val OFF_CENTRE = 0.03
+			const val HAIR = 0.001
 			const val FINE_GRID = 6
 			const val FINE_SHIFT = 0.013
 		}
@@ -645,7 +687,7 @@ internal object EtherwarpRays {
 	 * Room (blocks) beside every edge an aim is taken with at once. The camera of a running warp and a landing a little
 	 * off its middle still hit with it.
 	 */
-	private const val GOOD_CLEARANCE = 0.04
+	const val GOOD_CLEARANCE = 0.04
 	/**
 	 * A line this close to an edge counts as blocked. Measured on Hypixel (docs/hideonleaf-planner.md, "Lines along an
 	 * edge"): 6 of the 10 clicks that touched an edge missed, of the 1,488 that passed every edge by 0.00016 blocks or more

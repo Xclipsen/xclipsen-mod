@@ -1,9 +1,12 @@
 package de.xclipsen.ircbridge.automation
 
 import de.xclipsen.ircbridge.automation.travel.TravelRays
+import de.xclipsen.ircbridge.hideonleaf.HideonleafEscape
+import de.xclipsen.ircbridge.hideonleaf.HideonleafEscapeBudget
 import de.xclipsen.ircbridge.hideonleaf.HideonleafGoal
 import de.xclipsen.ircbridge.hideonleaf.HideonleafPathPlanner
 import de.xclipsen.ircbridge.hideonleaf.HideonleafPlanRequest
+import de.xclipsen.ircbridge.hideonleaf.HideonleafStands
 import de.xclipsen.ircbridge.hideonleaf.HideonleafStepKind
 import it.unimi.dsi.fastutil.longs.LongOpenHashSet
 import net.minecraft.core.BlockPos
@@ -156,6 +159,145 @@ class EtherwarpGrazingTest {
 		}
 	}
 
+	// ── Only a line along an edge ──────────────────────────────────────────
+
+	/** The feet on a shell's top at 0,64,0: a block 7 by 3 away behind another one, and a [post] at the corner of the only line onto it. */
+	private val narrowEye = eye(0.5, 64.0, 0.5)
+	private val narrowTarget = pos(7, 64, 3)
+	private val post = blocks("2,65,1")
+	private val narrow = blocks("7,64,3", "6,64,2") + post + blocks("-20..25,55,-20..25")
+
+	/** Every cell a body can stand in but [open]: where the bot must not land, so only [open] is left. */
+	private fun blockedBut(cells: WarpCells, vararg open: Long): LongOpenHashSet {
+		val blocked = LongOpenHashSet()
+		for (x in -20..25) for (y in 56..70) for (z in -20..25) if (HideonleafStands.isStandable(cells, x, y, z)) blocked.add(pos(x, y, z))
+		for (cell in open) blocked.remove(cell)
+		return blocked
+	}
+
+	private val landing = BlockPos.offset(narrowTarget, 0, 1, 0)
+
+	@Test
+	fun `a click along an edge counts only as the last choice`() {
+		val eye = besideThePost.eye
+		fun target(cells: WarpCells, touching: Boolean) =
+			EtherwarpRays.clickTarget(cells, eye[0], eye[1], eye[2], besideThePost.yaw, besideThePost.pitch, RANGE, touching)
+		val cells = world(besideThePost.blocks)
+		assertEquals(EtherwarpRays.NONE, target(cells, touching = false))
+		assertEquals(besideThePost.target, target(cells, touching = true))
+		// Without the edges the same click counts anyway.
+		assertEquals(besideThePost.target, target(world(besideThePost.blocks - blocks("-663,117..119,-82", "-669,114..115,-78..-76")), touching = false))
+	}
+
+	@Test
+	fun `the last choice looks closer and still prefers a clear line`() {
+		for (case in listOf(besideThePost, besideTheWall, pastTheFarCorner, behindThePosts)) {
+			val cells = world(case.blocks)
+			val aim = assertNotNull(EtherwarpRays.aimAt(cells, case.eye[0], case.eye[1], case.eye[2], case.target, RANGE, touching = true))
+			assertTrue(serverHits(cells, case.eye, aim, case.target), "yaw ${case.yaw}: ${aim[0]}/${aim[1]}")
+		}
+		// Nothing but the line along the post: taken here only.
+		val cells = world(narrow)
+		assertNull(aimAt(cells, narrowEye, narrowTarget))
+		val aim = assertNotNull(EtherwarpRays.aimAt(cells, narrowEye[0], narrowEye[1], narrowEye[2], narrowTarget, RANGE, touching = true))
+		assertTrue(clearance(cells, narrowEye, aim, narrowTarget) in 0.0..EtherwarpRays.MIN_CLEARANCE)
+	}
+
+	@Test
+	fun `a fall is caught along an edge only when no block has a clear line`() {
+		val eye = narrowEye
+		fun rescue(cells: WarpCells, blocked: LongOpenHashSet) =
+			HideonleafEscape.rescue(cells, eye[0], eye[1], eye[2], Double.NaN, Double.NaN, Double.NaN, RANGE, blocked, Float.NaN, Float.NaN, UNLIMITED_NANOS)
+		val cells = world(narrow)
+		val only = assertNotNull(rescue(cells, blockedBut(cells, landing)))
+		assertEquals(narrowTarget, only.target)
+		assertTrue(only.touching)
+		// A block on the ground further away, in plain sight: taken instead, though it is dearer.
+		val ground = pos(-8, 56, -6)
+		val clear = assertNotNull(rescue(cells, blockedBut(cells, landing, ground)))
+		assertEquals(ground, clear.landing)
+		assertTrue(!clear.touching)
+		val open = world(narrow - post)
+		assertTrue(!assertNotNull(rescue(open, blockedBut(open, landing))).touching)
+	}
+
+	@Test
+	fun `an escape goes along an edge only when nothing else is left`() {
+		val cells = world(narrow)
+		val result = HideonleafEscape.find(
+			cells, 0.5, 64.0, 0.5, EtherwarpRays.STAND_EYE_HEIGHT, 0.5, 63.5, 0.5, 0.0, RANGE, blockedBut(cells, landing),
+			budget = HideonleafEscapeBudget(UNLIMITED_NANOS, UNLIMITED_NANOS, UNLIMITED_NANOS),
+		)
+		val aim = assertNotNull(result.aim, result.stats)
+		assertEquals(narrowTarget, aim.target)
+		assertTrue(aim.touching)
+		// Still only that line: kept. The post gone, the re-check finds a clear one and says so.
+		fun revalidate(world: WarpCells) = HideonleafEscape.revalidate(
+			world, aim, 0.5, 64.0, 0.5, EtherwarpRays.STAND_EYE_HEIGHT, 0.5, 63.5, 0.5, 0.0, RANGE, blockedBut(world, landing), true, Long.MAX_VALUE,
+		)
+		assertTrue(assertNotNull(revalidate(cells)).aim.touching)
+		assertTrue(!assertNotNull(revalidate(world(narrow - post))).aim.touching)
+	}
+
+	@Test
+	fun `the thorough aim falls back to the hit with the most room`() {
+		var fallbacks = 0
+		for (case in listOf(besideThePost, besideTheWall, pastTheFarCorner, behindThePosts)) for (seed in 0L..5L) {
+			if (checkBestAim(world(case.blocks), case.eye, case.target, seed)) fallbacks++
+		}
+		val random = java.util.Random(8)
+		repeat(1_500) {
+			// Low ledges and posts between the eye and a block on their far side: mostly slivers of it are left.
+			val blocks = HashSet<Long>()
+			val target = pos(4 + random.nextInt(4), 100, random.nextInt(5) - 2)
+			repeat(14) { blocks += pos(1 + random.nextInt(BlockPos.getX(target)), 99 + random.nextInt(4), random.nextInt(5) - 2) }
+			for (dy in 1..2) blocks -= BlockPos.offset(target, 0, dy, 0)
+			blocks += target
+			if (checkBestAim(world(blocks), eye(0.5, 100.0, 0.5), target, random.nextLong())) fallbacks++
+		}
+		assertTrue(fallbacks > 20, "fallbacks $fallbacks")
+	}
+
+	/** [EtherwarpRays.bestAimPoint] never gives a line along an edge; true when it had to do with a narrow one. */
+	private fun checkBestAim(cells: WarpCells, eye: DoubleArray, target: Long, seed: Long): Boolean {
+		val point = EtherwarpRays.bestAimPoint(cells, eye[0], eye[1], eye[2], target, RANGE, seed) ?: return false
+		val room = clearance(cells, eye, rotationTo(eye, point[0], point[1], point[2]), target)
+		assertTrue(room >= EtherwarpRays.MIN_CLEARANCE, "room $room of ${BlockPos.of(target)} seed $seed")
+		if (room >= EtherwarpRays.GOOD_CLEARANCE) return false
+		// The middles of the 9 x 9 grid on the faces towards the eye: none has more.
+		val x = BlockPos.getX(target)
+		val y = BlockPos.getY(target)
+		val z = BlockPos.getZ(target)
+		val faceX = x + if (eye[0] > x + 0.5) 0.999 else 0.001
+		val faceZ = z + if (eye[2] > z + 0.5) 0.999 else 0.001
+		for (i in 0 until 9) for (j in 0 until 9) {
+			val a = (i + 0.5) / 9
+			val b = (j + 0.5) / 9
+			for (p in listOf(doubleArrayOf(x + a, y + 0.999, z + b), doubleArrayOf(faceX, y + a, z + b), doubleArrayOf(x + a, y + b, faceZ))) {
+				if (!EtherwarpRays.sees(cells, eye[0], eye[1], eye[2], p[0] - eye[0], p[1] - eye[1], p[2] - eye[2], target, RANGE)) continue
+				assertTrue(clearance(cells, eye, rotationTo(eye, p[0], p[1], p[2]), target) <= room + 1.0E-9, "seed $seed: more room at ${p.joinToString()}")
+			}
+		}
+		return true
+	}
+
+	// ── The end of the range ──────────────────────────────────────────
+
+	@Test
+	fun `a line that only just reaches the target has no more room than range left`() {
+		val cells = world(blocks("60,101,0"))
+		val target = pos(60, 101, 0)
+		// The face is 59.5 blocks away.
+		fun room(range: Double) = EtherwarpRays.clearance(cells, 0.5, 101.5, 0.5, 1.0, 0.0, 0.0, range, target)
+		assertEquals(0.25, room(61.0), 1.0E-9)
+		assertEquals(0.1, room(59.6), 1.0E-6)
+		assertEquals(0.001, room(59.501), 1.0E-6)
+		assertEquals(EtherwarpRays.NO_HIT, room(59.4))
+		assertTrue(EtherwarpRays.hitsClearly(cells, 0.5, 101.5, 0.5, -90.0f, 0.0f, target, 59.51))
+		assertTrue(!EtherwarpRays.hitsRobustly(cells, 0.5, 101.5, 0.5, -90.0f, 0.0f, target, 59.51))
+		assertTrue(!EtherwarpRays.hitsClearly(cells, 0.5, 101.5, 0.5, -90.0f, 0.0f, target, 59.501))
+	}
+
 	// ── Exactly diagonal beside a block ────────────────────────────────────────
 
 	@Test
@@ -248,5 +390,6 @@ class EtherwarpGrazingTest {
 	private companion object {
 		const val RANGE = 61.0
 		const val BESIDE = 3.0E-4
+		const val UNLIMITED_NANOS = 60_000_000_000L
 	}
 }

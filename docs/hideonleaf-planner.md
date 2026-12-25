@@ -204,10 +204,11 @@ first-plan latency, which a pre-planned trip hides). Mean error (score − trave
 
 Every etherwarp of every module is aimed with `EtherwarpRays.aimAt` or `bestAimPoint` and clicked only when
 `EtherwarpRays.clearance` leaves room: how far the ray may turn, in blocks at the target, before a block edge sends it
-elsewhere (the edge of a block it passes, or the target's own outline). An aim with `GOOD_CLEARANCE` (0.04) is taken at
-once, otherwise the one with the most room; under `MIN_CLEARANCE` (0.002) the line counts as blocked. When all points of
+elsewhere (the edge of a block it passes, of an open gate, button or lever within use reach, or the target's own
+outline), and never more than the range left behind the target. An aim with `GOOD_CLEARANCE` (0.04) is taken at once, otherwise the one with the most room; under `MIN_CLEARANCE` (0.002) the line counts as blocked. When all points of
 the coarse set that hit are that close, a 6 × 6 grid of the target's faces is tried, then there is no aim: the route
-search walks a cell aside or takes another hop, `HopScan` tries its next launch point.
+search walks a cell aside or takes another hop, `HopScan` tries its next launch point. Only a fall (`HideonleafEscape.rescue`)
+and an open shell (the last step of `HideonleafEscape.find`) still click along an edge, when nothing else is left.
 
 Measured on the 1,562 travel etherwarps of the Hypixel traces of 2026-12-19, each ray cast again through the cached
 Galatea terrain with exact sines:
@@ -227,11 +228,13 @@ Galatea terrain with exact sines:
   and the bot aimed at middles: at 45 degrees such a ray runs over a corner in every block, and 27 blocks by 15 over one
   after 22.5 by 12.5. `aimAt` used to fall back to the first point that hit at all, so 1.7 % of the planned etherwarps
   (29 of 1,658, 200 trips × 3 seeds) ran along an edge; now none do, at the same planned trip time (49.0 ticks, 49.2 before).
-- An etherwarp the server did not carry out bans its edge for the bot at once (`recordEdgeFailure`): both clicks the
-  traces repeated unchanged were refused again.
+- An etherwarp without an answer bans its edge for the bot at once when Hypixel refused it in chat or its line had less
+  than `GOOD_CLEARANCE` (`HideonleafEdgeBans`): both clicks the traces repeated unchanged were refused again. On a line
+  with room it may have been a lag spike, so that takes two.
 - Transmissions show no such effect: of 77 with a certain start 6 landed off the prediction, none of them near an edge.
 
-`EtherwarpGrazingTest` holds the refused places. The sim casts with the same ray as the bot, so it never refuses such a click.
+`EtherwarpGrazingTest` holds the refused places. The sim casts with the same ray as the bot, so it only misses such a click
+with its setting `warpEdgeMiss` (a chance, 0.6 as measured, 0 by default).
 
 ## Offline benchmark
 

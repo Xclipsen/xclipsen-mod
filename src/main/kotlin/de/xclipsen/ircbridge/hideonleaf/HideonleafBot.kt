@@ -4,6 +4,7 @@ import de.xclipsen.ircbridge.EtherwarpWaypointAssist
 import de.xclipsen.ircbridge.automation.AotvItems
 import de.xclipsen.ircbridge.automation.AotvMana
 import de.xclipsen.ircbridge.automation.travel.Autostep
+import de.xclipsen.ircbridge.automation.travel.EtherwarpStep
 import de.xclipsen.ircbridge.automation.travel.Transmission
 import de.xclipsen.ircbridge.automation.travel.TravelKeys
 import de.xclipsen.ircbridge.automation.travel.TravelRays
@@ -226,6 +227,9 @@ object HideonleafBot {
 	private var clickY = 0.0
 	private var clickZ = 0.0
 	private var clickTick = 0L
+	/** Room beside the last hop's etherwarp line ([EtherwarpRays.clearance]) and Hypixel's refusal of it, if one came. */
+	private var clickClearance = 0.0
+	private var clickRefusal: String? = null
 	private var clickPositionPackets = 0
 	private var movedTicks = -1
 	private var sneakReleaseTicks = 0
@@ -321,6 +325,8 @@ object HideonleafBot {
 	private var fallResume = false
 	private var fallStartY = 0.0
 	private var fallTarget = EtherwarpRays.NONE
+	/** The line onto [fallTarget] runs along a block edge ([HideonleafEscape.Rescue.touching]). */
+	private var fallTouching = false
 	private var fallClickTick = -1L
 	private var fallClickPackets = 0
 	private var fallTeleportTick = -1L
@@ -801,6 +807,7 @@ object HideonleafBot {
 
 	fun onGameMessage(message: Component, overlay: Boolean) {
 		if (isRunning && HideonleafDebug.enabled) HideonleafDebug.onMessage(message.string, overlay)
+		if (isRunning && state == State.TELEPORT_WAIT) EtherwarpStep.refusalOf(message.string)?.let { clickRefusal = it }
 		if (overlay) {
 			HideonleafItems.onActionBar(message)
 			return
@@ -1571,19 +1578,23 @@ object HideonleafBot {
 	/**
 	 * Counts a failed fresh prediction for the step's edge from its planned and its actual from-cell; bans repeats. A
 	 * direct etherwarp onto the shulker's block is banned after its first failure: retrying it from the same cell would
-	 * only swing the camera to the shulker and back to the route again. So is one the server did not carry out ([refused]):
-	 * both times the traces repeat such a click unchanged, it was refused again.
+	 * only swing the camera to the shulker and back to the route again. [banAfter] failures ban the edge
+	 * ([HideonleafEdgeBans]).
 	 */
-	private fun recordEdgeFailure(player: LocalPlayer, step: HideonleafStep, why: String, refused: Boolean = false) {
+	private fun recordEdgeFailure(
+		player: LocalPlayer,
+		step: HideonleafStep,
+		why: String,
+		banAfter: Int = if (directStep && step === this.step) HideonleafEdgeBans.DIRECT_FAILURES else HideonleafEdgeBans.FAILURES,
+	) {
 		val to = stepEdgeTarget(step)
 		val actual = feetCell(player)
-		val banAfter = if (refused || directStep && step === this.step) DIRECT_EDGE_BAN_FAILURES else EDGE_BAN_FAILURES
 		for (from in longArrayOf(stepFromCell, actual).distinct()) {
 			if (from == EtherwarpRays.NONE) continue
 			val key = HideonleafPathPlanner.edgeKey(from, to)
 			val failures = edgeFailures.addTo(key, 1) + 1
 			HideonleafDebug.log {
-				"EDGE ${step.kind}${if (refused) " (refused)" else if (banAfter == DIRECT_EDGE_BAN_FAILURES) " (direct)" else ""} ${HideonleafDebug.cell(from)} -> " +
+				"EDGE ${step.kind}${if (directStep && step === this.step) " (direct)" else ""} ${HideonleafDebug.cell(from)} -> " +
 					"${HideonleafDebug.cell(to)} failed ($why), $failures/$banAfter"
 			}
 			if (failures >= banAfter) {
@@ -2826,6 +2837,13 @@ object HideonleafBot {
 		HideonleafTelemetry.onBotClick(player, aotv, ether, if (afterTeleport == AfterTeleport.ENTER) "direct" else if (scouting) "scout" else "hop", current.target, expectedLanding(current))
 		AotvMana.beginCostObservation(ether)
 		recordClick(player)
+		clickRefusal = null
+		clickClearance = client.level?.takeIf { ether }?.let {
+			EtherwarpRays.clearanceAt(
+				EtherwarpRays.levelCells(it), player.x, player.y + EtherwarpRays.SNEAK_EYE_HEIGHT, player.z, player.yRot, player.xRot,
+				aotv.etherwarpRange, current.target,
+			)
+		} ?: 0.0
 		sneakReleaseTicks = if (ether) SNEAK_HOLD_AFTER_CLICK_TICKS else 0
 		// The next hop is another etherwarp: keep sneaking through the landing instead of releasing and re-pressing.
 		carrySneak = ether && afterTeleport == AfterTeleport.CONTINUE_PLAN && planSteps.getOrNull(planIndex)?.kind == HideonleafStepKind.ETHER
@@ -2956,8 +2974,8 @@ object HideonleafBot {
 	}
 
 	/**
-	 * The AIM line's pre-turn outcome: kept, a fresh aim that is the pre-turned rotation again (an etherwarp without a
-	 * robust aim from here: aimAt falls back to the same exact hit), another fresh aim, or no pre-turn.
+	 * The AIM line's pre-turn outcome: kept, a fresh aim that is the pre-turned rotation again (an etherwarp with little
+	 * room beside its line from here: aimAt finds the same point with the most room), another fresh aim, or no pre-turn.
 	 */
 	private fun preTurnOutcome(kept: Boolean, preTurned: Boolean): String = when {
 		kept -> "kept"
@@ -3100,7 +3118,12 @@ object HideonleafBot {
 			HideonleafDebug.log {
 				"TP failed: no movement after ${stateTicks}t ($consecutiveTeleportFailures in a row) at ${HideonleafDebug.xyz(player.x, player.y, player.z)}"
 			}
-			if (current?.kind == HideonleafStepKind.ETHER) recordEdgeFailure(player, current, "no teleport", refused = true)
+			if (current?.kind == HideonleafStepKind.ETHER) {
+				val banAfter = HideonleafEdgeBans.afterNoTeleport(clickClearance, clickRefusal)
+				if (banAfter != HideonleafEdgeBans.NEVER) {
+					recordEdgeFailure(player, current, "no teleport, clearance ${AutomationDebug.d3(clickClearance)}, refusal ${clickRefusal ?: "none"}", banAfter)
+				}
+			}
 			if (consecutiveTeleportFailures >= MAX_TELEPORT_FAILURES) {
 				// Lobby Hopping off: recover in place, skipping the target whose route keeps failing (see recoverInLobby).
 				if (HideonleafMacroOptions.lobbyHopping) beginHop("repeated teleport failures")
@@ -3707,7 +3730,9 @@ object HideonleafBot {
 			val apart = sqrt(
 				Mth.wrapDegrees(candidate.yaw - previous.yaw).let { it * it } + (candidate.pitch - previous.pitch).let { it * it },
 			)
-			val kept = if (apart > ESCAPE_KEEP_ANGLE) revalidateEscape(player, previous, feet) else null
+			// A line along an edge gives way to a clear one, however far the turn.
+			val worse = previous.touching && !candidate.touching
+			val kept = if (apart > ESCAPE_KEEP_ANGLE && !worse) revalidateEscape(player, previous, feet) else null
 			if (kept != null) {
 				HideonleafDebug.throttled("escapeKeep", 5) {
 					"ESCAPE keeping ${escapeText(kept)} (still valid from here); ${escapeText(candidate)} ($escapeAimSource) is ${HideonleafDebug.a1(apart)} deg away"
@@ -4002,16 +4027,17 @@ object HideonleafBot {
 		current: Target,
 		ether: Boolean,
 	): DoubleArray? {
-		val direction = EtherwarpRays.look(player.yRot, player.xRot)
 		val landing = if (ether) {
-			val hit = EtherwarpRays.etherwarpTarget(
-				cells, feet.x, feet.y + EtherwarpRays.SNEAK_EYE_HEIGHT, feet.z,
-				direction[0], direction[1], direction[2], aotv.etherwarpRange,
+			// Along a block edge only when the search found nothing better than such a line.
+			val hit = EtherwarpRays.clickTarget(
+				cells, feet.x, feet.y + EtherwarpRays.SNEAK_EYE_HEIGHT, feet.z, player.yRot, player.xRot, aotv.etherwarpRange,
+				touching = escapeAim?.touching == true,
 			)
 			if (hit == EtherwarpRays.NONE) return null
 			val cell = EtherwarpRays.etherwarpLanding(cells, hit)
 			doubleArrayOf(BlockPos.getX(cell) + 0.5, BlockPos.getY(cell).toDouble(), BlockPos.getZ(cell) + 0.5)
 		} else {
+			val direction = EtherwarpRays.look(player.yRot, player.xRot)
 			Transmission.predict(
 				cells, feet.x, feet.y, feet.z, EtherwarpRays.STAND_EYE_HEIGHT,
 				direction[0], direction[1], direction[2], aotv.transmissionRange,
@@ -4046,7 +4072,9 @@ object HideonleafBot {
 		} else {
 			null
 		}
-		val aim = HideonleafEscapeAim(kind, player.yRot, player.xRot, landing[0], landing[1], landing[2], target, band, walk)
+		val aim = HideonleafEscapeAim(
+			kind, player.yRot, player.xRot, landing[0], landing[1], landing[2], target, band, walk, touching = escapeAim?.touching == true,
+		)
 		escapeAim = aim
 		escapeAimSource = "look"
 		aimYaw = aim.yaw
@@ -4462,7 +4490,7 @@ object HideonleafBot {
 		if (HumanRotation.isSettledPrecise(player) && player.lastSentInput.shift() && HideonleafInput.canClickThisTick() &&
 			player.inventory.selectedSlot == aotv.slot && !onBullet
 		) {
-			val hit = fallEtherHit(cells, player.x, player.y + EtherwarpRays.SNEAK_EYE_HEIGHT, player.z, player.yRot, player.xRot, aotv, blocked)
+			val hit = fallEtherHit(cells, player.x, player.y + EtherwarpRays.SNEAK_EYE_HEIGHT, player.z, player.yRot, player.xRot, aotv, blocked, fallTouching)
 			if (hit != EtherwarpRays.NONE) {
 				val manaBefore = AotvMana.currentMana()
 				if (HideonleafInput.clickAotv(client, aotvClickGuard)) {
@@ -4485,12 +4513,13 @@ object HideonleafBot {
 		}
 		// Keep the running aim while it still lands safely from the eye one tick ahead.
 		if (fallTarget != EtherwarpRays.NONE && HumanRotation.isPrecise &&
-			fallEtherHit(cells, leadX, leadEyeY, leadZ, HumanRotation.targetYaw, HumanRotation.targetPitch, aotv, blocked) != EtherwarpRays.NONE
+			fallEtherHit(cells, leadX, leadEyeY, leadZ, HumanRotation.targetYaw, HumanRotation.targetPitch, aotv, blocked, fallTouching) != EtherwarpRays.NONE
 		) {
 			return
 		}
 		// Re-aim at the chosen block from the eye one tick ahead, or search a new one.
 		var aim = if (fallTarget != EtherwarpRays.NONE) EtherwarpRays.aimAt(cells, leadX, leadEyeY, leadZ, fallTarget, aotv.etherwarpRange) else null
+		fallTouching = false
 		if (aim == null) {
 			val current = target
 			val started = System.nanoTime()
@@ -4500,7 +4529,7 @@ object HideonleafBot {
 			)
 			HideonleafDebug.log {
 				"FALL search ${(System.nanoTime() - started) / 1000} us -> ${rescue?.let { "${HideonleafDebug.cell(it.target)} of ${it.candidates} candidates " +
-					"aim ${HideonleafDebug.rot(it.yaw, it.pitch)}" } ?: "none"} from feet ${HideonleafDebug.xyz(player.x, player.y, player.z)} " +
+					"aim ${HideonleafDebug.rot(it.yaw, it.pitch)}${if (it.touching) " along an edge" else ""}" } ?: "none"} from feet ${HideonleafDebug.xyz(player.x, player.y, player.z)} " +
 					"v=${HideonleafDebug.d2(motion.y)}"
 			}
 			if (rescue == null) {
@@ -4512,12 +4541,16 @@ object HideonleafBot {
 				return
 			}
 			fallTarget = rescue.target
+			fallTouching = rescue.touching
 			aim = floatArrayOf(rescue.yaw, rescue.pitch)
 		}
 		HumanRotation.setTarget(player, aim[0], aim[1], track = true, pace = FALL_TURN_PACE)
 	}
 
-	/** Etherwarp target of a look from the eye when its landing is safe for the fall guard, else NONE. */
+	/**
+	 * Etherwarp target of a look from the eye when its landing is safe for the fall guard, else NONE; a line along a block
+	 * edge only counts with [touching] (the rescue found no clear one).
+	 */
 	private fun fallEtherHit(
 		cells: WarpCells,
 		eyeX: Double,
@@ -4527,9 +4560,9 @@ object HideonleafBot {
 		pitch: Float,
 		aotv: AotvItems.Aotv,
 		blocked: LongOpenHashSet,
+		touching: Boolean,
 	): Long {
-		val direction = EtherwarpRays.look(yaw, pitch)
-		val hit = EtherwarpRays.etherwarpTarget(cells, eyeX, eyeY, eyeZ, direction[0], direction[1], direction[2], aotv.etherwarpRange)
+		val hit = EtherwarpRays.clickTarget(cells, eyeX, eyeY, eyeZ, yaw, pitch, aotv.etherwarpRange, touching)
 		if (hit == EtherwarpRays.NONE) return EtherwarpRays.NONE
 		return if (HideonleafEscape.rescueLandingOk(cells, EtherwarpRays.etherwarpLanding(cells, hit), blocked)) hit else EtherwarpRays.NONE
 	}
@@ -6859,7 +6892,8 @@ object HideonleafBot {
 	private fun escapeText(escape: HideonleafEscapeAim): String =
 		"${escape.kind}[${escape.band.name}] ${HideonleafDebug.rot(escape.yaw, escape.pitch)} landing=${HideonleafDebug.xyz(escape.landingX, escape.landingY, escape.landingZ)}" +
 			(target?.let { " ${HideonleafDebug.d2(horizontalDistance(escape.landingX, escape.landingZ, it))} from the shulker" } ?: "") +
-			if (escape.target != EtherwarpRays.NONE) " target=${HideonleafDebug.cell(escape.target)}" else ""
+			(if (escape.target != EtherwarpRays.NONE) " target=${HideonleafDebug.cell(escape.target)}" else "") +
+			if (escape.touching) " along an edge" else ""
 
 	private fun isDevWorld(): Boolean = LocationTracker.currentIslandSource == "dev-override"
 
@@ -7121,10 +7155,6 @@ object HideonleafBot {
 	private const val SERVER_MISMATCH_TICKS = 40
 	/** An external world change (no bot hop) stops the bot; false restores the old wait-for-Galatea behaviour. */
 	private const val STOP_ON_EXTERNAL_WORLD_CHANGE = true
-	/** Failed fresh predictions (AIM none / invalid at click time) before an edge is banned for [EDGE_BAN_TICKS]. */
-	private const val EDGE_BAN_FAILURES = 2
-	/** A direct etherwarp onto the shulker's block that failed once is not tried again from that cell. */
-	private const val DIRECT_EDGE_BAN_FAILURES = 1
 	/**
 	 * A direct etherwarp needs the looks this far off (blocks at the block's distance, at most [DIRECT_ROBUST_MAX_DEG]),
 	 * to either side in yaw and in pitch, to hit the block as well.

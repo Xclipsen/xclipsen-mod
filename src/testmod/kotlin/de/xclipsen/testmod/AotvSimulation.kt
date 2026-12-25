@@ -63,6 +63,8 @@ object AotvSimulation {
 	private const val SNEAK_EYE_HEIGHT = 1.27
 	private const val STAND_EYE_HEIGHT = 1.62
 	private const val MAX_RAY_STEPS = 1000
+	/** Two planes crossed this close to each other (blocks along the ray) are crossed at their edge. */
+	private const val EDGE_TOUCH = 1.0E-4
 
 	private val mana = HashMap<UUID, Double>()
 	private val lastUseTick = HashMap<UUID, Int>()
@@ -190,7 +192,24 @@ object AotvSimulation {
 
 	private fun blockId(state: BlockState): String = net.minecraft.core.registries.BuiltInRegistries.BLOCK.getKey(state.block).path
 
-	/** Integer DDA voxel walk; entities never block. The first non-passable block is the target. */
+	/**
+	 * Axis (0 x, 1 y, 2 z) of the next plane the ray crosses, given where on the ray it meets the next plane of each. Within
+	 * [touch] of each other two planes are crossed at the edge they form, and the ray may take the other cell there:
+	 * [strays] says so for the axis of a cell beside the usual one.
+	 */
+	internal fun nextAxis(toX: Double, toY: Double, toZ: Double, touch: Double, strays: (axis: Int) -> Boolean): Int {
+		val first = if (toX <= toY && toX <= toZ) 0 else if (toY <= toZ) 1 else 2
+		if (touch <= 0.0) return first
+		val at = minOf(toX, toY, toZ)
+		return (0..2).firstOrNull { axis ->
+			axis != first && (if (axis == 0) toX else if (axis == 1) toY else toZ) - at <= touch && strays(axis)
+		} ?: first
+	}
+
+	/**
+	 * Integer DDA voxel walk; entities never block. The first non-passable block is the target. With
+	 * [SimSettings.WARP_EDGE_MISS] a line that touches the edge of a block may go into it, as on Hypixel.
+	 */
 	private fun traceEtherwarp(level: ServerLevel, start: Vec3, end: Vec3): EtherwarpResult {
 		val dirX = end.x - start.x
 		val dirY = end.y - start.y
@@ -214,8 +233,10 @@ object AotvSimulation {
 		var tMaxX = abs((x + max(stepX, 0) - start.x) * invX)
 		var tMaxY = abs((y + max(stepY, 0) - start.y) * invY)
 		var tMaxZ = abs((z + max(stepZ, 0) - start.z) * invZ)
+		val touch = if (SimSettings.WARP_EDGE_MISS.value > 0.0) EDGE_TOUCH / start.distanceTo(end) else 0.0
 
 		val pos = BlockPos.MutableBlockPos()
+		val beside = BlockPos.MutableBlockPos()
 		repeat(MAX_RAY_STEPS) {
 			pos.set(x, y, z)
 			if (!level.isLoaded(pos)) return EtherwarpResult.NoTarget("unloaded chunk at ${blockText(pos)} after ${"%.1f".format(start.distanceTo(Vec3.atCenterOf(pos)))} blocks")
@@ -236,12 +257,16 @@ object AotvSimulation {
 			if (x == endX && y == endY && z == endZ) {
 				return EtherwarpResult.NoTarget("ray ended at ${blockText(pos)} (${blockId(state)}) after ${"%.1f".format(start.distanceTo(end))} blocks without a solid block")
 			}
-			when {
-				tMaxX <= tMaxY && tMaxX <= tMaxZ -> {
+			val axis = nextAxis(tMaxX, tMaxY, tMaxZ, touch) {
+				beside.set(if (it == 0) x + stepX else x, if (it == 1) y + stepY else y, if (it == 2) z + stepZ else z)
+				!passable(level.getBlockState(beside), level, beside) && TravelSimulation.missesAtEdge()
+			}
+			when (axis) {
+				0 -> {
 					tMaxX += deltaX
 					x += stepX
 				}
-				tMaxY <= tMaxZ -> {
+				1 -> {
 					tMaxY += deltaY
 					y += stepY
 				}
