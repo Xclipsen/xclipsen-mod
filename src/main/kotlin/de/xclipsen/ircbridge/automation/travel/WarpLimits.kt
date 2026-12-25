@@ -98,6 +98,10 @@ internal class WarpLimits {
 		/** Long past, but safe to add to. */
 		const val NEVER = Long.MIN_VALUE / 2
 		const val HOSTILE_RANGE = 8.0
+
+		/** A mob's name tag ("[Lv50] Goblin 200/200❤"); the tags of NPCs, players and pets show no health. */
+		fun isMobTag(name: String?): Boolean = name != null && '❤' in name
+
 		const val FIGHT_MS = 8_000L
 		const val COMMAND_GAP_MS = 1_000L
 		const val WARP_GAP_MS = 5_000L

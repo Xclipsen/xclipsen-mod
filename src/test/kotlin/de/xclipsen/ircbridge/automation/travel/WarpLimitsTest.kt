@@ -4,8 +4,10 @@ import de.xclipsen.ircbridge.automation.travel.WarpLimits.Kind
 import de.xclipsen.ircbridge.automation.travel.WarpLimits.Situation
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
+import kotlin.test.assertTrue
 
 /** When a bot may send a `/warp` ([WarpLimits]): each rule holds it back on its own. */
 class WarpLimitsTest {
@@ -73,5 +75,11 @@ class WarpLimitsTest {
 		limits.pause(now)
 		for (kind in Kind.entries) assertNotNull(blocker(now + 59_999, kind))
 		assertNull(blocker(now + 60_000))
+	}
+
+	@Test
+	fun `a mob's name tag shows its health, an NPC's does not`() {
+		for (tag in listOf("[Lv50] Goblin 200/200❤", "[Lv100] Glacite Walker 888/888❤")) assertTrue(WarpLimits.isMobTag(tag), tag)
+		for (tag in listOf(null, "", "Fetchur", "CLICK", "[Lv100] Player's Mole")) assertFalse(WarpLimits.isMobTag(tag), "$tag")
 	}
 }

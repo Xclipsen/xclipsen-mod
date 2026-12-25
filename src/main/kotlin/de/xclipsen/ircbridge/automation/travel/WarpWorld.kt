@@ -4,11 +4,10 @@ import de.xclipsen.ircbridge.IslandType
 import de.xclipsen.ircbridge.LocationTracker
 import de.xclipsen.ircbridge.automation.LoadedChunks
 import de.xclipsen.ircbridge.automation.SentCommands
-import de.xclipsen.ircbridge.automation.safety.BotFailsafe
 import net.minecraft.client.Minecraft
 import net.minecraft.world.entity.LivingEntity
+import net.minecraft.world.entity.decoration.ArmorStand
 import net.minecraft.world.entity.monster.Enemy
-import net.minecraft.world.entity.player.Player
 
 /** Where the player is in one tick. */
 internal class WarpView(
@@ -77,10 +76,10 @@ internal object ClientWarpWorld : WarpWorld {
 	}
 
 	/**
-	 * A monster, or a player that is no real one: Goblins, Glacite Walkers and the like. Hypixel's peaceful NPCs are such
-	 * players too; near one a warp waits as well.
+	 * A monster, or the name tag of one: Goblins, Glacite Walkers and the like are players that are no real ones, as
+	 * Hypixel's peaceful NPCs are, but only a mob's tag shows its health.
 	 */
-	private fun mayFight(entity: LivingEntity): Boolean = entity is Enemy || (entity is Player && !BotFailsafe.isRealPlayer(entity.uuid))
+	private fun mayFight(entity: LivingEntity): Boolean = entity is Enemy || (entity is ArmorStand && WarpLimits.isMobTag(entity.customName?.string))
 
 	override fun send(command: String, now: Long) {
 		val connection = client.player?.connection ?: return
