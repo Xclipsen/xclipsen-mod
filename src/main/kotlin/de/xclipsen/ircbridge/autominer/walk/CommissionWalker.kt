@@ -8,7 +8,6 @@ import de.xclipsen.ircbridge.automation.WalkKeys
 import de.xclipsen.ircbridge.automation.WarpCells
 import de.xclipsen.ircbridge.hideonleaf.HideonleafAutostep
 import de.xclipsen.ircbridge.hideonleaf.HideonleafIntercept
-import de.xclipsen.ircbridge.hideonleaf.HideonleafRays
 import de.xclipsen.ircbridge.hideonleaf.HideonleafWalkLook
 import it.unimi.dsi.fastutil.longs.Long2LongOpenHashMap
 import it.unimi.dsi.fastutil.longs.LongOpenHashSet
@@ -21,7 +20,6 @@ import net.minecraft.world.entity.ai.attributes.Attributes
 import net.minecraft.world.level.block.state.BlockState
 import kotlin.math.abs
 import kotlin.math.atan2
-import kotlin.math.floor
 import kotlin.math.max
 import kotlin.math.sqrt
 
@@ -1008,27 +1006,7 @@ internal class CommissionWalker(
 		}
 	}
 
-	/** The standing cell under the feet; on an edge, the standable column the body overlaps nearest the feet. */
-	private fun standingCell(player: LocalPlayer): Long? {
-		val feet = HideonleafRays.feetCell(liveCells, player.x, player.y, player.z)
-		if (WalkCells.standable(liveCells, feet)) return feet
-		val y = BlockPos.getY(feet)
-		var best: Long? = null
-		var bestDistance = Double.MAX_VALUE
-		for (cx in floor(player.x - WalkCells.BODY_HALF_WIDTH).toInt()..floor(player.x + WalkCells.BODY_HALF_WIDTH).toInt()) {
-			for (cz in floor(player.z - WalkCells.BODY_HALF_WIDTH).toInt()..floor(player.z + WalkCells.BODY_HALF_WIDTH).toInt()) {
-				for (cy in y - 1..y) {
-					if (!WalkCells.standable(liveCells, cx, cy, cz)) continue
-					val distance = (cx + 0.5 - player.x) * (cx + 0.5 - player.x) + (cz + 0.5 - player.z) * (cz + 0.5 - player.z)
-					if (distance < bestDistance) {
-						bestDistance = distance
-						best = BlockPos.asLong(cx, cy, cz)
-					}
-				}
-			}
-		}
-		return best
-	}
+	private fun standingCell(player: LocalPlayer): Long? = WalkCells.standingCell(liveCells, player.x, player.y, player.z)
 
 	private var speedSample = 0.13
 

@@ -5,6 +5,7 @@ import de.xclipsen.ircbridge.automation.WarpBlocks
 import de.xclipsen.ircbridge.automation.WarpCells
 import de.xclipsen.ircbridge.hideonleaf.HideonleafRays
 import net.minecraft.core.BlockPos
+import kotlin.math.floor
 import kotlin.math.max
 
 /**
@@ -77,6 +78,31 @@ internal object WalkCells {
 		info.flags and LOW_FLOOR_EXCLUDED == 0 && info.top > 0.0 && info.top < LOW_FLOOR_TOP
 
 	fun standable(cells: WarpCells, cell: Long): Boolean = standable(cells, BlockPos.getX(cell), BlockPos.getY(cell), BlockPos.getZ(cell))
+
+	/**
+	 * The standing cell under a player's feet at ([x], [y], [z]); on an edge, the standable column the body overlaps
+	 * nearest the feet. Null in the air.
+	 */
+	fun standingCell(cells: WarpCells, x: Double, y: Double, z: Double): Long? {
+		val feet = HideonleafRays.feetCell(cells, x, y, z)
+		if (standable(cells, feet)) return feet
+		val feetY = BlockPos.getY(feet)
+		var best: Long? = null
+		var bestDistance = Double.MAX_VALUE
+		for (cx in floor(x - BODY_HALF_WIDTH).toInt()..floor(x + BODY_HALF_WIDTH).toInt()) {
+			for (cz in floor(z - BODY_HALF_WIDTH).toInt()..floor(z + BODY_HALF_WIDTH).toInt()) {
+				for (cy in feetY - 1..feetY) {
+					if (!standable(cells, cx, cy, cz)) continue
+					val distance = (cx + 0.5 - x) * (cx + 0.5 - x) + (cz + 0.5 - z) * (cz + 0.5 - z)
+					if (distance < bestDistance) {
+						bestDistance = distance
+						best = BlockPos.asLong(cx, cy, cz)
+					}
+				}
+			}
+		}
+		return best
+	}
 
 	/**
 	 * Real feet height on standing cell (x, y, z): a bottom slab below gives y - 0.5 ([HideonleafRays.feetY]), a low

@@ -151,6 +151,31 @@ shows `regrowthDue=` and `walk(on|off start= radius= trips= arrived= giveUps= wa
 (the ready Pickobulus finds no throw there, `AutoMinerBot.throwStepWanted`) keeps to the same area
 (`MinerDriver.allowsStandingAt`).
 
+## The standing line of a Mithril vein
+
+First step of the Mithril miner that sneaks along its vein (la 2026-12-25): the line is planned and drawn, nothing walks
+it yet. All in `autominer/vein/`, pure and unit-tested, except the overlay.
+
+| Piece | API | What it does |
+|---|---|---|
+| `VeinMap` | `flood(cells, ores, budget)`, `onBlockChanged(pos, kind, cells)`, `indexOf`, `kind`, `isAlive` | The exposed Mithril and Titanium joined to the crosshair block (26 neighbours, at most 24 blocks away), by position. Mined ore stays on the map and only stops being alive; ore that was mined before the flood joins when it grows back beside the vein. Bedrock is never vein: the world's own would join nearly all of them. |
+| `VeinCells` | `enter`, `grow(budget)`, `see(budget)`, `waysFrom(cell)` | The cells the player reaches from where they stand by `WalkCells.move`, on the level or over one block up or down, and only by ways that work back too. Per cell the ore in reach (4.4) and in sight (`OreSpots.visibleFrom`, one ray per face) of the sneaking eye as bits, and a cost: the wall nearer than 2.5 or further than 3.5 blocks, little ore, open sides; a step costs 4 blocks. |
+| `VeinLinePlanner` | `run(budget)` per tick → `RUNNING`/`FOUND`/`NO_ORE`/`NO_GROUND`/`OUT_OF_REACH`, `line`; `steps = false` for level ground only | Stations by the most new ore per extra way (until 200 blocks or 9 stations), joined by the cheapest ways; stations, loops and ends that bring little leave; more than 3 cells in a row with fewer than 8 blocks in reach cut the line and the piece with more ore stays; corners are rounded where the ground carries the body. |
+| `VeinLine` | `length`, `x/z/feetY(s)`, `steps`, `along(block)`, `along(x, z)`, `tangentAt(s)`, `canReach(s, block)` | The line by arc length. |
+| `VeinPass` | `direction`, `ahead(s)`, `behind(s)`, `shouldTurn(s)`, `turn()` | Turns at the end, or with fewer than 6 live blocks ahead and at least 12 and three times as many behind. |
+| `VeinLineOverlay` | `/xclipsen dev miner line show`, `show level`, `off`, `status` | Plans for the vein under the crosshair at 1000 sight checks per tick and draws the line (pink), its steps (amber), ore in reach (green), out of reach (red) and mined (grey). |
+
+Three veins cut from cached terrain (`src/test/resources/veins`, block classes only) against the research's prototype,
+which casts five rays per face and has no cut:
+
+| Vein | Ore | Reached (prototype) | Length (prototype) | Steps (prototype) | Slices |
+|---|---|---|---|---|---|
+| Tunnels 173 | 157 | 128, 82 % (129, 82 %) | 7.0 (7.0) | 4 (4) | 14 |
+| Tunnels 80 | 262 | 201, 77 % (204, 78 %) | 17.2 (15.0) | 5 (5) | 26 |
+| Dwarven Mines 122 | 200 | 153, 77 % (173, 86 %) | 11.2 (20.0), cut at 5 cells without ore | 0 (0) | 25 |
+
+A plan took 7 to 11 ms in all on the test grid, about 0.5 ms per slice; the time in the game shows in `status`.
+
 ## Pickobulus
 
 Facts:
