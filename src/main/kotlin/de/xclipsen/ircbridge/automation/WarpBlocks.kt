@@ -183,7 +183,8 @@ internal object WarpBlocks {
 		block is VineBlock || block is WeepingVinesBlock || block is WeepingVinesPlantBlock || block is TwistingVinesBlock ||
 			block is TwistingVinesPlantBlock || block is CaveVines || block is MultifaceBlock || block is HangingRootsBlock
 
-	private fun classify(state: BlockState): WarpBlockInfo {
+	/** The classification itself, without an id; tests look at every state of the game with it. */
+	internal fun classify(state: BlockState): WarpBlockInfo {
 		val block = state.block
 		val shape = try {
 			state.getCollisionShape(EmptyBlockGetter.INSTANCE, BlockPos.ZERO)
