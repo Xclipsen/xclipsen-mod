@@ -6,8 +6,8 @@ import kotlin.math.floor
 import kotlin.math.hypot
 
 /**
- * What the ground under a moving body does (pure, unit-tested): whether it still stands after its next move, and where a
- * run off an edge comes down. Feet positions are exact, not cells; moves follow vanilla's physics.
+ * What the ground under a moving body does (pure, unit-tested): whether it still stands after its next move, and where it
+ * comes to rest once the keys are up ([WalkMotion]). Feet positions are exact, not cells.
  */
 internal object WalkEdges {
 	/** The body at feet ([x], [y], [z]) stands: some column under it has a floor within a step below the feet, or a block it would step on or run into. */
@@ -15,12 +15,14 @@ internal object WalkEdges {
 		floorUnder(cells, cx, y, cz)
 	}
 
-	/** The middle of the body is over ground: it does not hang over an edge by more than half. */
-	fun centred(cells: WarpCells, x: Double, y: Double, z: Double): Boolean = floorUnder(cells, floor(x).toInt(), y, floor(z).toInt())
+	/** The middle of the body is over ground or the next step of a slope: it does not hang over an edge by more than half. */
+	fun centred(cells: WarpCells, x: Double, y: Double, z: Double): Boolean =
+		floorUnder(cells, floor(x).toInt(), y, floor(z).toInt(), WalkCells.SLOPE_STEP)
 
-	private fun floorUnder(cells: WarpCells, x: Int, y: Double, z: Int): Boolean {
+	private fun floorUnder(cells: WarpCells, x: Int, y: Double, z: Int, step: Double = WalkCells.STEP_HEIGHT): Boolean {
 		val cell = floor(y + EPSILON).toInt()
-		return top(cells, x, cell, z) > 0.0 || top(cells, x, cell - 1, z).let { it > 0.0 && cell - 1 + it >= y - WalkCells.STEP_HEIGHT }
+		if (top(cells, x, cell, z) > 0.0) return true
+		return (cell - 1 downTo floor(y - step - EPSILON).toInt()).any { at -> top(cells, x, at, z).let { it > 0.0 && at + it >= y - step - EPSILON } }
 	}
 
 	/** Collision top of the block in a cell (0 without any, also for lava and unknown cells: nothing to stand on). */
@@ -39,73 +41,39 @@ internal object WalkEdges {
 		return true
 	}
 
+	/** What a body does with the keys up ([slide]). */
+	enum class Rest { STAYS, LANDS, FALLS }
+
 	/**
-	 * A body on the ground at feet ([x], [y], [z]) that moves at ([vx], [vz]) with the keys pushing ([pushX], [pushZ]) per
-	 * tick either still stands after [GROUND_TICKS] or falls onto standable ground at most [maxFall] below, nowhere
-	 * harmful. [groundKeep] is the share of the run the ground keeps per tick.
+	 * Where [body] comes to rest with the keys up, [from] the height of the last ground it stood on: it [Rest.STAYS] on the
+	 * ground (steps down within [WalkCells.STEP_HEIGHT] included), [Rest.LANDS] after a fall of at most [MAX_HOP] blocks
+	 * where [way] goes on ([WalkFollower.onWay]: over the steps of a slope, off a planned drop), or [Rest.FALLS] elsewhere,
+	 * deeper or into something harmful.
 	 */
-	fun landsSafely(
-		cells: WarpCells, x: Double, y: Double, z: Double, vx: Double, vz: Double, pushX: Double, pushZ: Double,
-		groundKeep: Double, gravity: Double, maxFall: Double,
-	): Boolean {
-		val push = hypot(pushX, pushZ)
-		val airX = if (push > 0.0) pushX / push * AIR_PUSH else 0.0
-		val airZ = if (push > 0.0) pushZ / push * AIR_PUSH else 0.0
-		var px = x
-		var py = y
-		var pz = z
-		var runX = vx
-		var runZ = vz
-		var fall = 0.0
-		var ground = true
-		for (tick in 1..MAX_TICKS) {
-			runX += if (ground) pushX else airX
-			runZ += if (ground) pushZ else airZ
-			if (blocked(cells, px + runX, py, pz)) runX = 0.0 else px += runX
-			if (blocked(cells, px, py, pz + runZ)) runZ = 0.0 else pz += runZ
-			val keep = if (ground) groundKeep else AIR_KEEP
-			runX *= keep
-			runZ *= keep
-			if (ground) {
-				if (supported(cells, px, py, pz)) {
-					if (tick >= GROUND_TICKS) return true
-					continue
+	fun slide(cells: WarpCells, body: WalkMotion, from: Double, way: WalkFollower?): Rest {
+		var ground = from
+		var fell = false
+		repeat(MAX_TICKS) {
+			val fall = ground - body.y
+			if (fall > MAX_HOP || harmful(cells, body, fell || !body.onGround)) return Rest.FALLS
+			if (body.onGround) {
+				if (fall > WalkCells.STEP_HEIGHT + EPSILON) fell = true
+				ground = body.y
+				if (hypot(body.vx, body.vz) * WalkFollower.coastFactor(body.friction) < AT_REST) {
+					return if (!fell) Rest.STAYS else if (way?.onWay(body.x, body.y, body.z) == true) Rest.LANDS else Rest.FALLS
 				}
-				ground = false
 			}
-			fall = (fall + gravity) * FALL_KEEP
-			val next = py - fall
-			val floor = landing(cells, px, py, next, pz)
-			if (floor == HARM) return false
-			if (!floor.isNaN()) return y - floor <= maxFall
-			py = next
-			if (y - py > maxFall) return false
+			body.tick(0.0, 0.0)
 		}
-		return false
+		return if (fell || !body.onGround) Rest.FALLS else Rest.STAYS
 	}
 
-	/** The highest floor the body meets falling from [from] to [to], NaN when none, [HARM] in or on something harmful. */
-	private fun landing(cells: WarpCells, x: Double, from: Double, to: Double, z: Double): Double {
-		var best = Double.NaN
-		var harmful = false
-		overColumns(x, z, WalkCells.BODY_HALF_WIDTH - EPSILON) { cx, cz ->
-			for (cell in floor(from - EPSILON).toInt() downTo floor(to).toInt()) {
-				val info = cells.info(cx, cell, cz)
-				if (info.flags and (WarpBlocks.HARMFUL or WarpBlocks.WATER or WarpBlocks.UNKNOWN) != 0) harmful = true
-				if (info.top <= 0.0) continue
-				val floor = cell + info.top
-				if (floor >= to && (best.isNaN() || floor > best)) best = floor
-				break
-			}
-			false
+	/** The body is in or on something harmful or unloaded, or [falling] into water. */
+	private fun harmful(cells: WarpCells, body: WalkMotion, falling: Boolean): Boolean {
+		val bad = WarpBlocks.HARMFUL or WarpBlocks.UNKNOWN or if (falling) WarpBlocks.WATER else 0
+		return overColumns(body.x, body.z, WalkCells.BODY_HALF_WIDTH - EPSILON) { cx, cz ->
+			(floor(body.y - EPSILON).toInt()..floor(body.y + 1.0).toInt()).any { cells.flags(cx, it, cz) and bad != 0 }
 		}
-		return if (harmful) HARM else best
-	}
-
-	/** A block stands in the body's way at ([x], [y], [z]), higher than it steps. */
-	private fun blocked(cells: WarpCells, x: Double, y: Double, z: Double): Boolean = overColumns(x, z, WalkCells.BODY_HALF_WIDTH - EPSILON) { cx, cz ->
-		val cell = floor(y + EPSILON).toInt()
-		cell + top(cells, cx, cell, cz) > y + WalkCells.STEP_HEIGHT || top(cells, cx, cell + 1, cz) > 0.0
 	}
 
 	/** Whether [test] holds for a column under a body of [half] width around ([x], [z]). */
@@ -116,14 +84,11 @@ internal object WalkEdges {
 		return false
 	}
 
-	private const val HARM = Double.NEGATIVE_INFINITY
+	/** Deepest fall of a hop down a slope: short of where a fall stops the run. */
+	private const val MAX_HOP = WalkFalls.STOP_BLOCKS - 0.5
 	private const val EPSILON = 1.0E-3
 	private const val SAMPLE = 0.25
-	private const val GROUND_TICKS = 4
 	private const val MAX_TICKS = 60
-
-	/** Vanilla in the air: the run keeps this share per tick, the keys push this much, the fall keeps this share. */
-	private const val AIR_KEEP = 0.91
-	private const val AIR_PUSH = 0.025
-	private const val FALL_KEEP = 0.98
+	/** A slide this short is over. */
+	private const val AT_REST = 0.02
 }

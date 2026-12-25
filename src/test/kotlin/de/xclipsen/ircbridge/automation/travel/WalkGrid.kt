@@ -46,11 +46,19 @@ internal class WalkGrid(private val bottom: Int = 90) : WarpCells {
 		)
 		/** Four snow layers: collision top 0.375, neither passable nor support for [WarpBlocks]. */
 		val SNOW_4 = WarpBlockInfo(WarpBlocks.CLEARANCE_BLOCK, TransmissionFlags.PASSABLE, doubleArrayOf(0.0, 0.0, 0.0, 1.0, 0.375, 1.0), "snow")
+		/** Stairs by the direction they rise to ([WalkCells.DIRECTIONS_X]): half a block over the cell, the high half on that side. */
+		val STAIRS = Array(4) { stair(if (it == 0) 0.5 else 0.0, if (it == 2) 0.5 else 0.0, if (it == 1) 0.5 else 1.0, if (it == 3) 0.5 else 1.0) }
 		val LAVA = WarpBlockInfo(WarpBlocks.PASSABLE or WarpBlocks.HARMFUL, TransmissionFlags.PASSABLE, DoubleArray(0), "lava")
 		val WATER = WarpBlockInfo(WarpBlocks.PASSABLE or WarpBlocks.WATER, TransmissionFlags.PASSABLE, DoubleArray(0), "water")
 
 		/** Stone floor (top at y 100) over x [x0]..[x1], z [z0]..[z1]; the walk cells are at y 100. */
 		fun floor(x0: Int = -20, x1: Int = 40, z0: Int = -20, z1: Int = 20): WalkGrid = WalkGrid().box(x0, 99, z0, x1, 99, z1)
+
+		/** A stair whose high part covers this much of the cell (a corner stair: a quarter). */
+		fun stair(minX: Double, minZ: Double, maxX: Double, maxZ: Double) = WarpBlockInfo(
+			WarpBlocks.SUPPORT or WarpBlocks.CLEARANCE_BLOCK, TransmissionFlags.LANDING_SHAPE,
+			doubleArrayOf(0.0, 0.0, 0.0, 1.0, 0.5, 1.0, minX, 0.5, minZ, maxX, 1.0, maxZ), "stairs",
+		)
 
 		fun cell(x: Int, y: Int, z: Int): Long = BlockPos.asLong(x, y, z)
 	}

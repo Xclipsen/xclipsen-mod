@@ -1,6 +1,5 @@
 package de.xclipsen.ircbridge.automation.travel
 
-import de.xclipsen.ircbridge.automation.EtherwarpRays
 import net.minecraft.core.BlockPos
 import java.util.Random
 import kotlin.math.abs
@@ -13,46 +12,6 @@ import kotlin.test.assertTrue
 
 /** Walks along and off edges with a vanilla-like body ([WalkBody]): the walk never leaves the ground where the path does not drop. */
 class WalkLedgeTest {
-	private class Outcome(val arrived: Boolean, val ticks: Int, val deepest: Double, val sneaked: Int, val at: String)
-
-	/** The walk from the feet of [body] to [goal] as the walker does it, the camera turning on the way; null without a path. */
-	private fun walk(grid: WalkGrid, body: WalkBody, goal: Long, maxTicks: Int = 600): Outcome? {
-		val start = WalkCells.standingCell(grid, body.x, body.y, body.z) ?: return null
-		val search = WalkSearch(grid, start, goal)
-		if (search.runAll() != WalkSearch.Status.FOUND) return null
-		val path = WalkPath.smooth(grid, search.partialPath() ?: return null)
-		if (path.waypoints.size < 2) return null
-		val follower = WalkFollower(grid, path)
-		val steering = WalkSteering()
-		val input = WalkSteering.Body()
-		var sneaked = 0
-		for (tick in 1..maxTicks) {
-			val steer = follower.update(body.x, body.y, body.z, body.vx, body.vz, body.onGround, body.friction)
-			if (steer.arrived) {
-				// The keys are let go here: the feet must come to rest on the ground.
-				repeat(40) { body.tick(0, 0, jump = false, sprint = false, sneak = false) }
-				return Outcome(true, tick, body.deepestFall, sneaked, "end")
-			}
-			val aim = EtherwarpRays.yawOf(steer.lookX - body.x, steer.lookZ - body.z)
-			input.x = body.x
-			input.y = body.y
-			input.z = body.z
-			input.vx = body.vx
-			input.vz = body.vz
-			input.onGround = body.onGround
-			input.friction = body.friction
-			input.speed = body.speed / if (body.sprinting) WalkSteering.SPRINT_FACTOR else 1.0
-			input.yaw = body.yaw
-			input.yawSpeed = body.yawSpeed
-			input.targetYaw = aim
-			steering.update(grid, steer, input)
-			if (steering.sneak) sneaked++
-			body.turn(aim, 12.0)
-			body.tick(steering.forward, steering.left, steering.jump, steering.sprint, steering.sneak)
-		}
-		return Outcome(false, maxTicks, body.deepestFall, sneaked, "%.2f,%.2f,%.2f segment %d".format(body.x, body.y, body.z, follower.segment))
-	}
-
 	/** A winding ledge at y 100 over a pit seven deep. */
 	private fun ledge(random: Random): WalkGrid {
 		val grid = WalkGrid(60).box(-12, 92, -12, 12, 92, 12)

@@ -330,6 +330,31 @@ internal class WarpBlockInfo(val flags: Int, val aotv: Int, val boxes: DoubleArr
 		}
 		max
 	}
+
+	/**
+	 * A stair: a floor over the whole cell with a higher part on it that a body in the middle of the cell stands on ([top]).
+	 * Elsewhere in the cell the feet may rest lower ([topUnder]).
+	 */
+	val stepped: Boolean = topUnder(0.2, 0.2, 0.8, 0.8) == top && topUnder(0.0, 0.0, 1.0, 1.0, whole = true).let { it > 0.0 && it < top }
+
+	/**
+	 * Highest collision top under the part [minX]..[maxX], [minZ]..[maxZ] (0..1) of the cell, 0 without any there; with
+	 * [whole] only boxes that cover all of that part count.
+	 */
+	fun topUnder(minX: Double, minZ: Double, maxX: Double, maxZ: Double, whole: Boolean = false): Double {
+		var best = 0.0
+		var index = 0
+		while (index + 5 < boxes.size) {
+			val under = if (whole) {
+				boxes[index] <= minX && boxes[index + 2] <= minZ && boxes[index + 3] >= maxX && boxes[index + 5] >= maxZ
+			} else {
+				boxes[index] < maxX && boxes[index + 2] < maxZ && boxes[index + 3] > minX && boxes[index + 5] > minZ
+			}
+			if (under && boxes[index + 4] > best) best = boxes[index + 4]
+			index += 6
+		}
+		return best
+	}
 }
 
 /** Instant-transmission traits of a block, mirroring the shizo AotvUtils collision cell. */

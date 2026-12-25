@@ -70,25 +70,26 @@ class WalkPhysicsTest {
 	}
 
 	@Test
-	fun `a step planned with the talisman is walked while it is on and jumped while it is off`() {
+	fun `a step the talisman takes is never jumped, one planned without it is`() {
 		val grid = WalkGrid.floor().box(5, 100, -20, 40, 100, 20)
-		val path = plan(grid, cell(0, 100, 0), cell(10, 101, 0), autostep)
-		assertEquals(0, path.jumps)
-		val walking = WalkFollower(grid, path)
-		assertFalse(walking.update(4.3, 100.0, 0.5, 0.2, 0.0, true, stepHeight = 1.0).jump)
-		// The talisman's step is gone while the server has the sneak, or once the talisman is off.
-		assertTrue(WalkFollower(grid, path).update(4.3, 100.0, 0.5, 0.2, 0.0, true, stepHeight = 1.0, sneak = true).jump)
-		assertTrue(WalkFollower(grid, path).update(4.3, 100.0, 0.5, 0.2, 0.0, true, stepHeight = 0.6).jump)
-		// Far from the step: no jump yet.
-		assertFalse(WalkFollower(grid, path).update(1.5, 100.0, 0.5, 0.2, 0.0, true, stepHeight = 0.6).jump)
+		val walked = plan(grid, cell(0, 100, 0), cell(10, 101, 0), autostep)
+		assertEquals(0, walked.jumps)
+		assertEquals(2, walked.waypoints.size, "one straight line over the step")
+		assertFalse(WalkFollower(grid, walked, physics = autostep).update(4.3, 100.0, 0.5, 0.2, 0.0, true).jump)
+		val jumped = plan(grid, cell(0, 100, 0), cell(10, 101, 0), WalkPhysics.VANILLA)
+		assertEquals(1, jumped.jumps)
+		assertTrue(WalkFollower(grid, jumped).update(4.3, 100.0, 0.5, 0.2, 0.0, true).jump)
 	}
 
 	@Test
-	fun `a planned jump needs no key with the talisman on`() {
-		val grid = WalkGrid.floor().box(5, 100, -20, 40, 100, 20)
-		val path = plan(grid, cell(0, 100, 0), cell(10, 101, 0), WalkPhysics.VANILLA)
-		assertEquals(1, path.jumps)
-		assertTrue(WalkFollower(grid, path).update(4.3, 100.0, 0.5, 0.2, 0.0, true).jump)
-		assertFalse(WalkFollower(grid, path).update(4.3, 100.0, 0.5, 0.2, 0.0, true, stepHeight = 1.0).jump)
+	fun `Jump Boost jumps higher and further, but only what is no step`() {
+		val boosted = WalkPhysics(jumpStrength = 0.82, safeFallDistance = 7.0)
+		assertTrue(boosted.jumpHeight > 3.3, "${boosted.jumpHeight}")
+		// From a slab onto the block a cell up behind it: a block and a half.
+		val grid = WalkGrid.floor().set(0, 100, 0, WalkGrid.SLAB).set(1, 100, 0).set(1, 101, 0)
+		val out = LongArray(1)
+		assertEquals(WalkCells.NONE, WalkCells.move(grid, 0, 101, 0, 0, out, WalkPhysics.VANILLA))
+		assertEquals(WalkCells.JUMP, WalkCells.move(grid, 0, 101, 0, 0, out, boosted))
+		assertEquals(WalkCells.WALK, WalkCells.move(WalkGrid.floor().set(1, 100, 0, WalkGrid.SLAB), 0, 100, 0, 0, out, boosted))
 	}
 }

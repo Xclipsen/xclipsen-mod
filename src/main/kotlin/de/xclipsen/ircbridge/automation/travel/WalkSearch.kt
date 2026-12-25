@@ -12,9 +12,10 @@ import kotlin.math.sqrt
 
 /**
  * Bounded best-first search over standing cells ([WalkCells]) from [start], run in slices ([run] with a node budget) so
- * the client thread never spends more than a slice per tick. Costs are in blocks: the step length (1 or √2), plus
- * [JUMP_COST] for a jump, [DROP_COST] and [DROP_PER_BLOCK] for a drop, and the target cell's [WalkCells.penalty] (walls,
- * edges, harm), so the cheapest way is short, flat and in the middle of the tunnel.
+ * the client thread never spends more than a slice per tick. Costs are in blocks of a flat run: the step length (1 or √2),
+ * what the ticks that a rise, a jump or a fall really takes ([stepCost], measured with [WalkMotion]) are worth at the
+ * player's speed ([WalkPhysics.runSpeed]), and the target cell's [WalkCells.penalty] (walls, edges, harm), so the cheapest
+ * way is quick and in the middle of the tunnel.
  *
  * With a [goal] it is A* (octile heuristic, admissible: every step costs at least its length); without one
  * ([NO_GOAL]) it is Dijkstra over everything within [maxCost], which a module's choice of its spot reads: every settled
@@ -121,19 +122,13 @@ internal class WalkSearch(
 		val y = BlockPos.getY(cell)
 		val z = BlockPos.getZ(cell)
 		val base = cost[node]
+		val feet = WalkCells.feetY(cells, cell)
 		for (direction in 0 until 8) {
 			val moveKind = WalkCells.move(cells, x, y, z, direction, scratch, physics)
 			if (moveKind == WalkCells.NONE) continue
 			val target = scratch[0]
 			if (bannedEdges != null && bannedEdges.contains(edgeKey(cell, target))) continue
-			val diagonal = direction >= 4
-			var step = if (diagonal) SQRT2 else 1.0
-			when (moveKind) {
-				WalkCells.JUMP -> step += JUMP_COST
-				WalkCells.DROP -> step += DROP_COST + DROP_PER_BLOCK * (y - BlockPos.getY(target))
-			}
-			step += penalty(target)
-			val total = base + step
+			val total = base + stepCost(if (direction >= 4) SQRT2 else 1.0, moveKind, feet, target) + penalty(target)
 			if (total > maxCost) continue
 			val existing = index.get(target)
 			if (existing >= 0) {
@@ -146,6 +141,21 @@ internal class WalkSearch(
 				val added = add(target, node, moveKind, total)
 				push(added, total + heuristic(target))
 			}
+		}
+	}
+
+	/**
+	 * A move over [length] blocks from [feet] height onto standing cell [target]: the body stops for a tick at every rise (two
+	 * of them on a stair), breaks its stride for a jump, and down it waits for the fall. Never less than the length, which
+	 * keeps the [heuristic] admissible.
+	 */
+	private fun stepCost(length: Double, moveKind: Int, feet: Double, target: Long): Double {
+		val rise = WalkCells.feetY(cells, target) - feet
+		return when {
+			moveKind == WalkCells.JUMP -> length + JUMP_TICKS * physics.runSpeed
+			rise > LEVEL -> max(length, (if (WalkCells.stair(cells, target)) STAIR_TICKS else STEP_TICKS) * physics.runSpeed)
+			rise < -LEVEL -> length - rise * FALL_TICKS * physics.runSpeed
+			else -> length
 		}
 	}
 
@@ -164,7 +174,7 @@ internal class WalkSearch(
 		if (!hasGoal) return 0.0
 		val dx = abs(BlockPos.getX(cell) - goalX).toDouble()
 		val dz = abs(BlockPos.getZ(cell) - goalZ).toDouble()
-		// Octile distance only: slab stairs climb without a jump, so the height difference has no admissible price.
+		// Octile distance only: at a low speed stairs take no longer than level ground.
 		return max(dx, dz) + (SQRT2 - 1.0) * min(dx, dz)
 	}
 
@@ -220,7 +230,7 @@ internal class WalkSearch(
 			at--
 			node = parent[node]
 		}
-		return WalkPath.Raw(path, kinds, cost[end])
+		return WalkPath.Raw(path, kinds, cost[end], physics.stepHeight)
 	}
 
 	private fun add(cell: Long, from: Int, moveKind: Int, total: Double): Int {
@@ -284,12 +294,14 @@ internal class WalkSearch(
 		const val NO_GOAL = Long.MIN_VALUE
 		const val DEFAULT_MAX_NODES = 20_000
 
-		/** Extra cost (blocks) of a jump: it breaks the run's stride. */
-		const val JUMP_COST = 1.0
-
-		/** Extra cost of a drop, and per block of it. */
-		const val DROP_COST = 0.3
-		const val DROP_PER_BLOCK = 0.3
+		/** Ticks a jump takes longer than running on, and a fall per block of it. */
+		private const val JUMP_TICKS = 8.0
+		private const val FALL_TICKS = 1.5
+		/** Ticks up a full block or slab, and up a stair, at least. */
+		private const val STEP_TICKS = 1.0
+		private const val STAIR_TICKS = 2.0
+		/** Floors this close (carpets, a snow layer) are level. */
+		private const val LEVEL = 0.2
 
 		private const val SQRT2 = 1.4142135623730951
 		private const val INITIAL = 1024

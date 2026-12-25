@@ -29,7 +29,6 @@ import net.minecraft.client.multiplayer.ClientLevel
 import net.minecraft.client.player.LocalPlayer
 import net.minecraft.core.BlockPos
 import net.minecraft.util.Mth
-import net.minecraft.world.entity.ai.attributes.Attributes
 import net.minecraft.world.level.block.state.BlockState
 import kotlin.math.abs
 import kotlin.math.atan2
@@ -50,8 +49,9 @@ import kotlin.math.sqrt
  *   [NO_SPOT_RETRY_TICKS]). Spots near another player and excluded spots are skipped.
  * - WALKING: [WalkFollower] steers along the smoothed path; the camera looks at a point 4 to 6 blocks ahead on it through
  *   [HumanRotation] (loose, tracked), the feet move with the nearest of the eight WASD directions from where the camera
- *   turns to ([WalkSteering]) through [WalkKeys]; sprint while the way ahead is clear, jump at steps, release in time to
- *   coast into the end. Sneak goes down while the next move would leave the ground where the path does not drop.
+ *   turns to ([WalkSteering]) through [WalkKeys]; sprint while the way ahead is clear, stairs and slopes up and down
+ *   included, jump only at rises the body does not step up, release in time to coast into the end. Sneak goes down where the
+ *   slide would leave the way.
  * - Ice: Glacite is packed ice, and so are many tunnel floors (friction 0.98: a run glides on for blocks). The follower
  *   gets the friction under the feet (slower runs, earlier release, no sprint there), the search prices floors of ice
  *   ([SLIPPERY_FLOOR_COST]) so paths keep to stone where it is no detour, and the path check allows more drift there.
@@ -206,9 +206,6 @@ internal class CommissionWalker(
 	var physics: WalkPhysics = WalkPhysics.VANILLA
 		private set
 
-	/** The step height in force this tick and the sneak the server has: the follower jumps what they do not step up. */
-	private var stepNow = WalkPhysics.VANILLA_STEP_HEIGHT
-	private var sneakSent = false
 	private var replanWaits = 0
 	private var bestProgress = 0.0
 	private var stallTicks = 0
@@ -232,7 +229,7 @@ internal class CommissionWalker(
 	private var planCells: WarpCells = liveCells
 
 	/** The keys, and sneak at an edge the path does not drop off ([edgeSneak]: held beside the warp step's own). */
-	private val steering = WalkSteering()
+	private val steering = WalkSteering(liveCells)
 	private val body = WalkSteering.Body()
 	private val idle = WalkFollower.Steer()
 	private var edgeSneak = false
@@ -398,6 +395,8 @@ internal class CommissionWalker(
 			leftSpeed = player.deltaMovement.horizontalDistance()
 		}
 		if (!falls.update(player.x, player.y, player.z, player.onGround(), physics.maxFall)) return
+		// Over the steps of a slope and onto it again: no fall.
+		if (follower?.onWay(player.x, player.y, player.z) == true) return
 		val report = fallReport(player)
 		log("FALL $report")
 		listener?.invoke(Event("FALL", trip, report))
@@ -430,21 +429,12 @@ internal class CommissionWalker(
 
 	/** Reads the attributes into [physics]; true when the moves they allow changed ([WalkPhysics.movesDiffer]). */
 	private fun refreshPhysics(player: LocalPlayer): Boolean {
-		stepNow = player.maxUpStep().toDouble()
-		sneakSent = player.lastSentInput.shift()
-		autostep.sample(stepNow, sneakSent)
-		val step = autostep.planned(stepNow)
-		val gravity = player.getAttributeValue(Attributes.GRAVITY)
-		val jump = player.getAttributeValue(Attributes.JUMP_STRENGTH)
-		val safeFall = player.getAttributeValue(Attributes.SAFE_FALL_DISTANCE)
-		val fallDamage = player.getAttributeValue(Attributes.FALL_DAMAGE_MULTIPLIER)
+		val stepNow = player.maxUpStep().toDouble()
+		autostep.sample(stepNow, player.lastSentInput.shift())
 		val old = physics
-		if (step == old.stepHeight && gravity == old.gravity && jump == old.jumpStrength &&
-			safeFall == old.safeFallDistance && fallDamage == old.fallDamageMultiplier
-		) {
-			return false
-		}
-		physics = WalkPhysics(step, gravity, jump, safeFall, fallDamage)
+		val now = WalkPhysics.read(player, autostep.planned(stepNow))
+		if (now.sameAs(old)) return false
+		physics = now
 		log("ATTRIBUTES ${physics.statusText()} autostep=${autostep.available}")
 		return physics.movesDiffer(old)
 	}
@@ -573,7 +563,7 @@ internal class CommissionWalker(
 	}
 
 	private fun beginFarTrip(player: LocalPlayer, start: Long, spot: Long, note: String) {
-		val path = WalkPath.smooth(liveCells, WalkPath.Raw(longArrayOf(start), byteArrayOf(WalkCells.WALK.toByte()), 0.0))
+		val path = WalkPath.smooth(liveCells, WalkPath.Raw(longArrayOf(start), byteArrayOf(WalkCells.WALK.toByte()), 0.0, physics.stepHeight))
 		val trip = Trip(++tripCount, tick, start, spot, null, path)
 		this.trip = trip
 		badWarpTargets.clear()
@@ -714,7 +704,7 @@ internal class CommissionWalker(
 		val follower = follower ?: return
 		val motion = player.deltaMovement
 		val friction = frictionUnder(player)
-		val steer = follower.update(player.x, player.y, player.z, motion.x, motion.z, player.onGround(), friction, stepNow, sneakSent)
+		val steer = follower.update(player.x, player.y, player.z, motion.x, motion.z, player.onGround(), friction)
 		remaining = steer.remaining
 		if (step.isLanding) return tickFlight(client, player, trip, steer, friction)
 		if (movesChanged) {
@@ -722,7 +712,7 @@ internal class CommissionWalker(
 			return replan(player, "attributes changed", banEdge = false)
 		}
 		if (!onTheWay(player, trip, follower, steer, friction)) return
-		if (falls.depth > physics.maxDrop) {
+		if (falls.depth > physics.maxDrop && steering.lost) {
 			// Falling where the path does not: keys up until the feet land (then [onTheWay] plans again).
 			cancelHop("falling")
 			WalkKeys.release()
@@ -745,7 +735,7 @@ internal class CommissionWalker(
 			}
 			return false
 		}
-		val expectedFeet = follower.path.pointFeet(follower.segment - 1).coerceAtMost(follower.path.pointFeet(follower.segment))
+		val expectedFeet = follower.path.lowestGround(follower.segment)
 		if (tick >= replanWaitUntil) {
 			if (player.onGround() && player.y < expectedFeet - FALL_DEPTH) {
 				trip.falls++
@@ -1039,7 +1029,7 @@ internal class CommissionWalker(
 		val dz = steer.lookZ - player.z
 		// Close to the end the direction to it means nothing any more: the camera keeps the last one.
 		val yaw = if (sqrt(dx * dx + dz * dz) > MIN_LOOK_DISTANCE || aimYaw.isNaN()) EtherwarpRays.yawOf(dx, dz) else aimYaw
-		val down = player.y + WalkCells.EYE_HEIGHT - (steer.lookY + lookHeight)
+		val down = steer.groundY + WalkCells.EYE_HEIGHT - (steer.lookY + lookHeight)
 		aimCamera(player, yaw, Math.toDegrees(atan2(down, steer.lookDistance)).toFloat())
 	}
 
@@ -1051,28 +1041,16 @@ internal class CommissionWalker(
 	}
 
 	private fun steerKeys(player: LocalPlayer, steer: WalkFollower.Steer, friction: Double = frictionUnder(player), release: Boolean = step.wantsStand) {
-		val motion = player.deltaMovement
-		body.x = player.x
-		body.y = player.y
-		body.z = player.z
-		body.vx = motion.x
-		body.vz = motion.z
-		body.onGround = player.onGround()
-		body.friction = friction
-		body.speed = player.getAttributeValue(Attributes.MOVEMENT_SPEED) / (if (player.isSprinting) WalkSteering.SPRINT_FACTOR else 1.0)
-		body.gravity = physics.gravity
-		body.maxFall = physics.maxDrop.toDouble()
-		body.yaw = player.yRot
-		body.yawSpeed = HumanRotation.yawSpeed
-		body.targetYaw = if (HumanRotation.isActive) HumanRotation.targetYaw else Float.NaN
-		steering.update(liveCells, steer, body, release)
+		body.read(player, physics, friction, falls.depth, HumanRotation.yawSpeed, if (HumanRotation.isActive) HumanRotation.targetYaw else Float.NaN)
+		steering.update(steer, body, release)
 		WalkKeys.forward = steering.forward > 0
 		WalkKeys.back = steering.forward < 0
 		WalkKeys.left = steering.left > 0
 		WalkKeys.right = steering.left < 0
 		WalkKeys.sprint = steering.sprint
 		// Jump at a planned step, or when the feet push against something for a few ticks (an unplanned lip).
-		WalkKeys.jump = steering.jump || (!release && !steering.sneak && player.horizontalCollision && player.onGround() && stallTicks > BUMP_JUMP_TICKS)
+		WalkKeys.jump = steering.jump || (!release && !steering.sneak && player.horizontalCollision && player.onGround() &&
+			stallTicks > BUMP_JUMP_TICKS && !body.waitsForAutostep)
 		holdEdge(steering.sneak)
 	}
 
@@ -1137,7 +1115,7 @@ internal class CommissionWalker(
 	private fun tickBackOff(player: LocalPlayer) {
 		val follower = follower ?: return
 		val motion = player.deltaMovement
-		val steer = follower.update(player.x, player.y, player.z, motion.x, motion.z, player.onGround(), frictionUnder(player), stepNow, sneakSent)
+		val steer = follower.update(player.x, player.y, player.z, motion.x, motion.z, player.onGround(), frictionUnder(player))
 		backOffTicks++
 		if (backOffTicks <= BACK_OFF_TICKS) {
 			idle.targetX = 2.0 * player.x - steer.targetX
@@ -1295,16 +1273,12 @@ internal class CommissionWalker(
 
 	private fun standingCell(player: LocalPlayer): Long? = WalkCells.standingCell(liveCells, player.x, player.y, player.z)
 
-	private var speedSample = 0.13
+	private var runSpeed = WalkPhysics.VANILLA.runSpeed
 
 	/** Walking ticks per block: sprinting speed from the movement-speed attribute, with some slack for turns. */
 	fun ticksPerBlock(): Double {
-		val player = Minecraft.getInstance().player
-		if (player != null) {
-			val attribute = player.getAttributeValue(Attributes.MOVEMENT_SPEED)
-			speedSample = attribute / (if (player.isSprinting) WalkSteering.SPRINT_FACTOR else 1.0) * WalkSteering.SPRINT_FACTOR
-		}
-		return WALK_SLACK_FACTOR / (speedSample * GROUND_BLOCKS_PER_SPEED).coerceAtLeast(0.05)
+		Minecraft.getInstance().player?.let { runSpeed = WalkPhysics.read(it).runSpeed }
+		return WALK_SLACK_FACTOR / runSpeed.coerceAtLeast(0.05)
 	}
 
 	fun statusLine(): String {
@@ -1315,8 +1289,6 @@ internal class CommissionWalker(
 	}
 
 	companion object {
-		/** Steady ground speed (blocks per tick) per point of the movement-speed attribute (vanilla walk 0.1 → 0.216). */
-		const val GROUND_BLOCKS_PER_SPEED = 2.16
 		const val WALK_SLACK_FACTOR = 1.15
 
 		const val SEARCH_SLICE = 3_000

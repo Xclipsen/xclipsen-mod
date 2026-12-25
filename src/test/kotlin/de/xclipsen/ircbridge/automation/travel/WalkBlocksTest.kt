@@ -283,7 +283,7 @@ class WalkBlocksTest {
 				"WeatheringCopperTrapDoor WoolCarpet",
 			"HEIGHT at the feet, step 1.2" to "AmethystCluster Door Ladder Scaffolding TrapDoor WeatheringCopperDoor WeatheringCopperTrapDoor",
 			"HEIGHT at the head, step 1.2" to "AmethystCluster Carpet Comparator LilyPad MossyCarpet PitcherCrop Repeater SnowLayer TrapDoor WeatheringCopperTrapDoor WoolCarpet",
-			"JUMPS at the feet, step 0.6" to "Bell CandleCake Lantern Stair WeatheringCopperStair WeatheringLantern",
+			"JUMPS at the feet, step 0.6" to "Bell CandleCake Lantern WeatheringLantern",
 			"AVOIDS at the feet, step 0.6" to "Campfire SweetBerryBush Web",
 			"AVOIDS at the feet, step 1.2" to "Campfire PistonHead SweetBerryBush Web",
 			"AVOIDS at the head, step 0.6" to "AmethystCluster Door Ladder Scaffolding SweetBerryBush TrapDoor WallHangingSign WeatheringCopperDoor WeatheringCopperTrapDoor Web",

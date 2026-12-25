@@ -104,8 +104,8 @@ internal object PathMeasure {
 		val now = tick
 		val body = WalkPhysics.read(player)
 		recording.attributes(
-			Math.round(PathStatus.speedStat(player)).toInt(), body.stepHeight, body.gravity, body.jumpStrength, PathStatus.jumpBoost(player),
-			body.safeFallDistance, body.fallDamageMultiplier,
+			Math.round(PathStatus.speedStat(player)).toInt(), body.stepHeight, body.gravity, player.getAttributeValue(Attributes.JUMP_STRENGTH),
+			PathStatus.jumpBoost(player), player.getAttributeValue(Attributes.SAFE_FALL_DISTANCE), body.fallDamageMultiplier,
 		)
 		val stack = player.mainHandItem
 		if (stack !== heldStack) {

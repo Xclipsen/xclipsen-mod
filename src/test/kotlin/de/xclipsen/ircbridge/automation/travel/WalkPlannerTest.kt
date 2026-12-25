@@ -90,7 +90,7 @@ class WalkPlannerTest {
 		assertEquals(cell(2, 101, 0), TravelRays.feetCell(grid, 2.5, 100.375, 0.5))
 		assertEquals(WalkCells.WALK to cell(1, 101, 0), move(grid, 0, 100, 0, 1, 0))
 		assertEquals(WalkCells.WALK to cell(3, 101, 0), move(grid, 2, 101, 0, 1, 0))
-		assertEquals(WalkCells.DROP to cell(4, 100, 0), move(grid, 3, 101, 0, 1, 0))
+		assertEquals(WalkCells.WALK to cell(4, 100, 0), move(grid, 3, 101, 0, 1, 0))
 		val search = WalkSearch(grid, cell(2, 101, 0), cell(8, 100, 0))
 		assertEquals(WalkSearch.Status.FOUND, search.runAll())
 	}
