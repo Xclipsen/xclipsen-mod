@@ -93,9 +93,13 @@ internal class WarpCommand(
 			log("WARP $destination cooldown ${reply.seconds}s")
 			return
 		}
-		if (sends == 0) return
+		if (sends == 0 || failure != null) return
 		when (reply) {
-			WarpReply.Accepted -> accepted = true
+			WarpReply.Accepted -> {
+				accepted = true
+				// It came after the answer timeout: the teleport is on its way, no second command.
+				if (!isSent) sentMs = now
+			}
 			WarpReply.Locked -> fail(Cause.LOCKED, "you haven't unlocked the $place warp (/warp $destination)")
 			WarpReply.Unknown -> fail(Cause.UNKNOWN, "Hypixel knows no /warp $destination")
 			WarpReply.TryLater -> if (!rules.insists) fail(Cause.REFUSED, "Hypixel couldn't warp you")

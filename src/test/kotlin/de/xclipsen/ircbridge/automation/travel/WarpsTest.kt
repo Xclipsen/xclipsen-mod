@@ -40,6 +40,28 @@ class WarpsTest {
 	}
 
 	@Test
+	fun `pads beside a landing are in the list, and nobody lands on one`() {
+		for (warp in warps) {
+			val at = warp.landing ?: continue
+			for (pad in warp.pads) {
+				assertTrue(pad.distance(at.x, at.z) in 0.5..10.0, "${warp.id} ${pad.distance(at.x, at.z)}")
+				assertTrue(pad.minY <= at.y + 4 && pad.maxY >= at.y - 5, warp.id)
+			}
+		}
+		assertEquals(setOf("wizard", "void", "barn", "rift"), warps.filter { it.landsBesidePad }.map { it.id }.toSet())
+		assertTrue(warps.filter { it.id in listOf("park", "golem", "spider", "torrhus") }.all { it.pads.isNotEmpty() })
+	}
+
+	@Test
+	fun `the distance to a pad is to its edge`() {
+		val pad = WarpPad(43, 119, 95, 45, 119, 97)
+		assertEquals(1.5, pad.distance(44.5, 93.5))
+		assertEquals(2.0, pad.distance(48.0, 96.0))
+		assertEquals(5.0, pad.distance(40.0, 102.0))
+		assertEquals(0.0, pad.distance(45.9, 97.9))
+	}
+
+	@Test
 	fun `a destination is known by each of its names`() {
 		assertEquals("camp", Warps.byName("basecamp")?.id)
 		assertEquals("camp", Warps.byName("CAMP")?.id)

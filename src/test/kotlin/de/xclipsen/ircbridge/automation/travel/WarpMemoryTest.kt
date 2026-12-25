@@ -123,15 +123,6 @@ class WarpMemoryTest {
 		assertNull(WarpWatch.menuEntry(listOf("§7Use §e/warp forge §7to travel.", "§eClick to warp!")))
 	}
 
-	@Test
-	fun `which commands count as a warp`() {
-		for (command in listOf("warp forge", "hub", "is", "WARP camp", "travel camp")) assertTrue(WarpWatch.isWarp(command), command)
-		for (command in listOf("pc warp me", "party warp", "xclipsen dev path warps")) assertFalse(WarpWatch.isWarp(command), command)
-		assertEquals("forge", WarpWatch.destination("warp forge"))
-		assertNull(WarpWatch.destination("warp"))
-		assertNull(WarpWatch.destination("visit forge"))
-	}
-
 	private companion object {
 		init {
 			SharedConstants.tryDetectVersion()

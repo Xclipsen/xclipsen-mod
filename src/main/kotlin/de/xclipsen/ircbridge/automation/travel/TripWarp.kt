@@ -1,5 +1,6 @@
 package de.xclipsen.ircbridge.automation.travel
 
+import java.util.Locale
 import java.util.Random
 
 /**
@@ -20,7 +21,10 @@ internal class TripWarp(
 		/** Nothing to do: walk on. */
 		WALK,
 
-		/** Keys up and no planning: the teleport just came, or the player is stuck and the warp is on its way. */
+		/**
+		 * Keys up and no planning: the teleport just came, it comes in a moment and lands beside a pad, or the player is
+		 * stuck and the warp is on its way. [WALK] after it: no teleport came, go on with the trip.
+		 */
 		STAND,
 
 		/** Once after a warp: plan the way from the feet, for the same trip. */
@@ -58,8 +62,8 @@ internal class TripWarp(
 
 	private val command = WarpCommand(WarpCommand.Rules.TRIP, world, ::gate, log)
 
-	/** A warp is out: start no other teleport. */
-	val isSent: Boolean get() = chosen != null && command.isSent
+	/** A warp is out and its teleport to be expected: start no other one. */
+	val isSent: Boolean get() = (chosen != null && command.isSent) || flight?.let { it.accepted && it.state == WarpFlight.State.WAITING } ?: false
 
 	/**
 	 * A new trip. [distance] is the straight distance from a place to its goal, [ticksPerBlock] the player's pace on it and
@@ -72,7 +76,10 @@ internal class TripWarp(
 		walked = 0
 		this.distance = distance
 		this.ticksPerBlock = ticksPerBlock
-		val view = world.view() ?: return
+		expire(now)
+		val view = world.view()
+		if (view == null || flight?.resume(view) == false) flight = null
+		view ?: return
 		this.wayTicks = wayTicks ?: WarpChoice.estimateWay(distance(view.x, view.y, view.z), ticksPerBlock)
 		choose(now)
 	}
@@ -95,7 +102,9 @@ internal class TripWarp(
 	fun tick(hopping: Boolean = false, now: Long = System.currentTimeMillis()): Step {
 		this.hopping = hopping
 		walked++
-		if (chosen == null && flight == null) return Step.WALK
+		if (flight?.changingServer == true && now >= lateUntilMs) return fail("the warp changed the server and never arrived")
+		expire(now)
+		if (chosen == null && flight == null) return if (isStuck) fail("the warp never arrived") else Step.WALK
 		val view = world.view()
 		flight?.let { flying ->
 			when (flying.tick(view)) {
@@ -104,10 +113,10 @@ internal class TripWarp(
 				WarpFlight.State.LOST -> return fail("the warp led to another island")
 				WarpFlight.State.WAITING -> Unit
 			}
-			if (flying.changingServer) return if (now < lateUntilMs) Step.STAND else fail("the warp changed the server and never arrived")
-			if (!isSent && now >= lateUntilMs) flight = null
+			// Beside a pad nobody may arrive running, so the keys go up as soon as the teleport is sure to come.
+			if (flying.changingServer || (flying.accepted && flying.warp.landsBesidePad)) return Step.STAND
 		}
-		val target = chosen ?: return Step.WALK
+		val target = chosen ?: return if (isStuck) Step.STAND else Step.WALK
 		if (!command.isSent) {
 			if (isStuck) {
 				if (now >= stuckUntilMs) return fail("no warp out of here because of ${command.waitingFor.ifEmpty { "no answer" }}")
@@ -120,10 +129,15 @@ internal class TripWarp(
 		val result = command.tick(now)
 		if (command.sends > sends) {
 			lateUntilMs = now + LATE_MS
-			if (sends == 0 && view != null) flight = WarpFlight(target.warp, memory.landing(target.warp), view, draw(LOOK_TICKS))
+			if (flight == null && view != null) flight = WarpFlight(target.warp, memory.landing(target.warp), view, draw(LOOK_TICKS))
 		}
 		if (result is WarpCommand.Result.Failed) return turnedDown(target, result, now)
 		return if (isStuck) Step.STAND else Step.WALK
+	}
+
+	/** The time is over in which its teleport can come: a later jump is not this warp's. */
+	private fun expire(now: Long) {
+		if (now >= lateUntilMs && flight?.state == WarpFlight.State.WAITING) flight = null
 	}
 
 	/** A chat line: Hypixel's answers to the warp. */
@@ -136,16 +150,24 @@ internal class TripWarp(
 			flight = null
 		} else if (!flying.accepted && WarpReply.of(text) == WarpReply.Accepted) {
 			flying.accepted = true
+			lateUntilMs = now + LATE_MS
 			limits.onTripWarp(now)
 		}
 	}
 
 	/** Whether feet that suddenly are at ([x], [y], [z]) got there by this warp, for the caller's teleport check. */
-	fun ownTeleport(x: Double, y: Double, z: Double): Boolean = flight?.explains(x, y, z) ?: false
+	fun ownTeleport(x: Double, y: Double, z: Double, now: Long = System.currentTimeMillis()): Boolean {
+		expire(now)
+		return flight?.explains(x, y, z) ?: false
+	}
 
-	/** The trip ended, or the player moves themselves: nothing more is sent. What is already sent is still known. */
+	/**
+	 * The trip ended, or the player moves themselves: nothing more is sent. A teleport still under way is known for a
+	 * while ([LATE_MS]), one that came is over.
+	 */
 	fun cancel() {
 		chosen = null
+		if (flight?.landed != null) flight = null
 		stuckUntilMs = 0L
 		lobbyChanged = false
 		failure = ""
@@ -197,7 +219,7 @@ internal class TripWarp(
 	// ── Ends ────────────────────────────────────────────────────────────
 
 	private fun landed(flying: WarpFlight, now: Long): Step {
-		note("arrived after ${flying.ticks}t${if (flying.elsewhere) ", not where it should land" else ""}${if (flying.lobbyChanged == true) ", another server" else ""}")
+		note("arrived after ${flying.ticks}t, slid ${String.format(Locale.ROOT, "%.1f", flying.slid)}${if (flying.elsewhere) ", not where it should land" else ""}${if (flying.lobbyChanged == true) ", another server" else ""}")
 		// Also without a "Warping..." line (another mod may hide it).
 		limits.onTripWarp(now)
 		if (isStuck) limits.onStuckWarp(now)

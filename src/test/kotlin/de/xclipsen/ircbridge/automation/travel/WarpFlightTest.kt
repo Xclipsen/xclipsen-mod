@@ -75,6 +75,16 @@ class WarpFlightTest {
 	}
 
 	@Test
+	fun `once landed only the landing is explained, not another teleport`() {
+		val flight = flight().apply { accepted = true }
+		assertTrue(flight.explains(-48.5, 200.0, -121.5))
+		world.put(landing)
+		flight.tick()
+		assertTrue(flight.explains(landing.x + 1.0, landing.y, landing.z))
+		assertFalse(flight.explains(-48.5, 200.0, -121.5))
+	}
+
+	@Test
 	fun `the same island on another server changed the lobby`() {
 		val flight = flight()
 		world.level = Any()

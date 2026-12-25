@@ -9,7 +9,7 @@ import kotlin.math.sqrt
  * warp's when it ends at the landing, or when Hypixel said "Warping..."; any other jump is not explained. Pure.
  */
 internal class WarpFlight(
-	private val warp: Warp,
+	val warp: Warp,
 	/** Where it should land; the learned place can differ from the list's. */
 	private val landing: WarpPlace?,
 	private val from: WarpView,
@@ -43,6 +43,8 @@ internal class WarpFlight(
 	/** Ticks from the send to standing on the ground there. */
 	var ticks = 0
 		private set
+	/** Blocks the body moved between the teleport and now. */
+	val slid: Double get() = landed?.let { distance(it, last) } ?: 0.0
 	/** Teleported, but not to where the warp should land. */
 	val elsewhere: Boolean get() = landed?.let { !warp.isAt(landing, it.x, it.y, it.z) } ?: false
 
@@ -55,9 +57,22 @@ internal class WarpFlight(
 	private var standing = 0
 	private var paused = 0
 
-	/** Whether the feet at ([x], [y], [z]) may be there by this warp's teleport. */
-	fun explains(x: Double, y: Double, z: Double): Boolean =
-		state != State.LOST && (accepted || state != State.WAITING || warp.isAt(landing, x, y, z))
+	/** Whether the feet at ([x], [y], [z]) may be there by this warp's one teleport. */
+	fun explains(x: Double, y: Double, z: Double): Boolean = when (state) {
+		State.WAITING -> accepted || warp.isAt(landing, x, y, z)
+		State.LOST -> false
+		else -> landed?.let { WarpPlace(it.x, it.y, it.z).distance(x, y, z) <= JUMP_BLOCKS } ?: false
+	}
+
+	/**
+	 * Nobody ticked it for a while and the player is at [view] now: true when its teleport can still come and only a jump
+	 * from there counts, false when it is over (another world, already at the landing).
+	 */
+	fun resume(view: WarpView): Boolean {
+		if (state != State.WAITING || view.world !== from.world || warp.isAt(landing, view.x, view.y, view.z)) return false
+		last = view
+		return true
+	}
 
 	/** One tick with the player at [view], null while the world loads. */
 	fun tick(view: WarpView?): State {

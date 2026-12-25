@@ -5,6 +5,7 @@ import de.xclipsen.ircbridge.automation.travel.WarpCommand.Result
 import de.xclipsen.ircbridge.automation.travel.WarpCommand.Rules
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertTrue
 
@@ -67,6 +68,24 @@ class WarpCommandTest {
 		command.run(100)
 		command.onMessage("§cYou haven't unlocked this fast travel destination!", world.now)
 		assertEquals("you haven't unlocked the Dwarven Base Camp warp (/warp camp)", assertIs<Result.Failed>(command.run(50)).reason)
+	}
+
+	@Test
+	fun `a Warping line after the answer timeout stops the second command`() {
+		for (rules in listOf(Rules.MODULE, Rules.TRIP)) {
+			world.commands.clear()
+			var open = true
+			val command = WarpCommand(rules, world, { _, _ -> if (open) null else "a fight" }).apply { begin("camp", "camp", world.now) { false } }
+			command.run(100)
+			open = false
+			command.run(rules.answerMs + 500)
+			assertFalse(command.isSent)
+			command.onMessage("Warping...", world.now)
+			open = true
+			assertTrue(command.isSent)
+			assertIs<Result.Running>(command.run(rules.acceptedMs - 100))
+			assertEquals(1, world.commands.size)
+		}
 	}
 
 	@Test

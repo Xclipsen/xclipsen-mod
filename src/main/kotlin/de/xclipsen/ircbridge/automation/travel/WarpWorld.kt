@@ -2,10 +2,13 @@ package de.xclipsen.ircbridge.automation.travel
 
 import de.xclipsen.ircbridge.IslandType
 import de.xclipsen.ircbridge.LocationTracker
+import de.xclipsen.ircbridge.automation.LoadedChunks
 import de.xclipsen.ircbridge.automation.SentCommands
+import de.xclipsen.ircbridge.automation.safety.BotFailsafe
 import net.minecraft.client.Minecraft
 import net.minecraft.world.entity.LivingEntity
 import net.minecraft.world.entity.monster.Enemy
+import net.minecraft.world.entity.player.Player
 
 /** Where the player is in one tick. */
 internal class WarpView(
@@ -49,7 +52,7 @@ internal object ClientWarpWorld : WarpWorld {
 	override fun view(): WarpView? {
 		val player = client.player ?: return null
 		val level = client.level ?: return null
-		val standing = player.onGround() && !screenOpen && level.hasChunk(player.blockX shr 4, player.blockZ shr 4)
+		val standing = player.onGround() && !screenOpen && LoadedChunks.get(level, player.blockX shr 4, player.blockZ shr 4) != null
 		return WarpView(
 			player.x, player.y, player.z, player.yRot, player.xRot, level, standing,
 			if (LocationTracker.isOnHypixelSkyBlock) LocationTracker.currentIsland else IslandType.NONE, LocationTracker.currentServerName,
@@ -67,11 +70,17 @@ internal object ClientWarpWorld : WarpWorld {
 			screenOpen = screenOpen,
 			itemOnCursor = !player.containerMenu.carried.isEmpty,
 			riding = player.isPassenger,
-			hostileNear = player.level().getEntitiesOfClass(LivingEntity::class.java, near) { it is Enemy && it.isAlive }.isNotEmpty(),
+			hostileNear = player.level().getEntitiesOfClass(LivingEntity::class.java, near) { it !== player && it.isAlive && mayFight(it) }.isNotEmpty(),
 			lastFightMs = WarpWatch.lastFightMs,
 			lastCommandMs = SentCommands.lastSentMs,
 		)
 	}
+
+	/**
+	 * A monster, or a player that is no real one: Goblins, Glacite Walkers and the like. Hypixel's peaceful NPCs are such
+	 * players too; near one a warp waits as well.
+	 */
+	private fun mayFight(entity: LivingEntity): Boolean = entity is Enemy || (entity is Player && !BotFailsafe.isRealPlayer(entity.uuid))
 
 	override fun send(command: String, now: Long) {
 		val connection = client.player?.connection ?: return

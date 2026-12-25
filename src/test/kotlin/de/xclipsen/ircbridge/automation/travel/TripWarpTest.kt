@@ -145,6 +145,96 @@ class TripWarpTest {
 	}
 
 	@Test
+	fun `a second command held back past the first one's time is watched as well`() {
+		begin()
+		runToSend()
+		world.state = WarpLimits.Situation(hostileNear = true)
+		run(260)
+		assertFalse(trip.ownTeleport(forge.x, forge.y, forge.z, world.now))
+		world.state = WarpLimits.Situation()
+		runToSend(2)
+		say("Warping...")
+		assertTrue(trip.ownTeleport(forge.x, forge.y, forge.z, world.now))
+		world.put(forge)
+		assertTrue(standing() in 6..12)
+		assertEquals(Step.LANDED, step)
+	}
+
+	@Test
+	fun `a Warping line after the answer timeout is waited for`() {
+		begin()
+		runToSend()
+		world.state = WarpLimits.Situation(hostileNear = true)
+		run(100)
+		say("Warping...")
+		world.state = WarpLimits.Situation()
+		assertTrue(trip.isSent)
+		run(150)
+		assertEquals(1, world.commands.size)
+		world.put(forge)
+		standing()
+		assertEquals(Step.LANDED, step)
+	}
+
+	@Test
+	fun `a cancelled warp is forgotten after 10 seconds`() {
+		begin()
+		runToSend()
+		say("Warping...")
+		trip.cancel()
+		assertTrue(trip.ownTeleport(forge.x, forge.y, forge.z, world.now + 9_000))
+		assertFalse(trip.ownTeleport(forge.x, forge.y, forge.z, world.now + 10_000))
+	}
+
+	@Test
+	fun `a new trip does not take an old warp's place change for its own`() {
+		// Nobody ticked since the cancel, the player is on another island or somewhere else on this one.
+		for (move in listOf<() -> Unit>({ world.level = Any(); world.island = IslandType.HUB }, { world.put(WarpPlace(-48.5, 200.0, -121.5)) })) {
+			for (waited in listOf(2_000L, 60_000L)) {
+				world.island = IslandType.DWARVEN_MINES
+				begin()
+				runToSend(world.commands.size + 1)
+				say("Warping...")
+				trip.cancel()
+				world.now += waited
+				move()
+				trip.begin(forge::distance, TICKS_PER_BLOCK, 100.0, world.now)
+				assertEquals(Step.WALK, run(300))
+				world.now += 300_000
+			}
+		}
+	}
+
+	@Test
+	fun `keys go up before the teleport when it lands beside a pad`() {
+		world.island = IslandType.HUB
+		val wizard = assertNotNull(Warps.byName("wizard")?.landing)
+		world.put(WarpPlace(0.5, 77.0, -160.0))
+		trip.begin(wizard::distance, TICKS_PER_BLOCK, 800.0, world.now)
+		runToSend()
+		assertEquals("warp wizard", world.commands.last())
+		assertEquals(Step.WALK, tick())
+		say("Warping...")
+		assertEquals(Step.STAND, tick())
+		// It never comes: on with the walk.
+		assertTrue(standing() in 190..205)
+		assertEquals(Step.WALK, step)
+	}
+
+	@Test
+	fun `stuck while a late warp is on its way waits for it`() {
+		begin()
+		runToSend(2)
+		run(80)
+		say("Warping...")
+		assertTrue(trip.isSent)
+		assertTrue(trip.stuck(world.now))
+		assertEquals(Step.STAND, tick())
+		assertTrue(standing() in 190..205)
+		assertEquals(Step.FAILED, step)
+	}
+
+	@Test
 	fun `a refusal is a minute without warps`() {
 		begin()
 		runToSend()
