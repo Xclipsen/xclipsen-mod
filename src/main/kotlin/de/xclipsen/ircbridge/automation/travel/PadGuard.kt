@@ -8,8 +8,11 @@ import it.unimi.dsi.fastutil.longs.LongOpenHashSet
 import net.minecraft.client.multiplayer.ClientLevel
 import net.minecraft.core.BlockPos
 import net.minecraft.core.SectionPos
+import net.minecraft.util.Mth
 import net.minecraft.world.level.block.Blocks
 import kotlin.math.abs
+import kotlin.math.floor
+import kotlin.math.hypot
 
 /** Where slime and portal blocks are, listed as a pad or not. */
 internal fun interface PadBlocks {
@@ -47,7 +50,7 @@ private object PadBlockTypes {
  * little beside its cell.
  *
  * - [plan] shows closed cells as walls, for the search, the smoothing and the choice of a warp's landing;
- * - [steer] only the pad's own columns, for the look ahead of the steering: no glide ends on a pad.
+ * - [keys] has the last word on the keys of every tick: no slide ends on a pad.
  *
  * A trip that begins inside the margin (`/warp wizard` lands 1.5 blocks beside the portal) names that cell as a stand: from
  * there every cell at least as far from the pad is open, so the first steps lead along it or away, never closer.
@@ -117,23 +120,66 @@ internal class PadGuard(listed: List<TravelPad>, private val blocks: PadBlocks =
 	 * [cells] with every closed cell as a wall. [stands]: standing cells that count although they are closed, with the way out
 	 * from there: the feet now, a goal beside a pad, the landings of the rides ([PadLink.to]) a search may take.
 	 */
-	fun plan(cells: WarpCells, vararg stands: Long): WarpCells = over(cells, margin, stands, null)
-
-	/** [cells] with only the pads themselves as walls; not the one of [ride], which the feet are walking onto. */
-	fun steer(cells: WarpCells, vararg stands: Long, ride: PadLink? = null): WarpCells = over(cells, columns, stands, ride)
-
-	private fun over(cells: WarpCells, closed: LongOpenHashSet, stands: LongArray, ride: PadLink?): WarpCells {
+	fun plan(cells: WarpCells, vararg stands: Long): WarpCells {
 		val open = stands.map { Stand(BlockPos.getX(it), BlockPos.getY(it), BlockPos.getZ(it)) }.filter { it.inside }
 		return WarpCells { x, y, z ->
-			look(x, y, z)
 			val info = cells.info(x, y, z)
-			when {
-				// Floors and walls near a pad stay what they are: only a body must not go there.
-				info.flags and WarpBlocks.PASSABLE == 0 || !closed.contains(BlockPos.asLong(x, y, z)) -> info
-				ride != null && ride.pad.gap(x, z) <= MARGIN * MARGIN || open.any { it.opens(x, y, z) } -> info
-				else -> WarpBlocks.UNKNOWN_INFO
-			}
+			// Floors and walls near a pad stay what they are: only a body must not go there.
+			if (info.flags and WarpBlocks.PASSABLE == 0 || !closed(x, y, z) || open.any { it.opens(x, y, z) }) info else WarpBlocks.UNKNOWN_INFO
 		}
+	}
+
+	/**
+	 * The keys that keep feet at ([x], [y], [z]) from sliding onto a pad, as forward and left ([TravelKeys.keyAxes]) and
+	 * without sprint, sneak and jump; null when the wanted [forward] and [left] may go down. They may as long as the body,
+	 * moving at ([vx], [vz]) on ground of [friction], would come to rest beside the pads if they went up again after this
+	 * tick. Else the keys whose slide keeps furthest from the pads: a sneak would only stop it at an edge. [speed] is the
+	 * movement-speed attribute without the sprint, [yaw] the camera's and [aim] where it turns to (NaN: nowhere): it moves on
+	 * before the keys are read. For a body on the ground, and not for the last steps of a ride.
+	 */
+	fun keys(
+		x: Double, y: Double, z: Double, vx: Double, vz: Double, friction: Double, speed: Double, yaw: Float, aim: Float, forward: Int, left: Int, sprint: Boolean,
+	): IntArray? {
+		val height = floor(y + EPSILON).toInt()
+		look(floor(x).toInt(), height, floor(z).toInt())
+		if (off(x, height, z).let { it > SLIDE_REACH || it < TOUCH }) return null
+		val coast = WalkFollower.coastFactor(friction)
+		val grip = WalkFollower.NORMAL_FRICTION / friction
+		val push = speed * (grip * grip * grip).coerceAtMost(1.0)
+		val turned = if (aim.isNaN()) yaw else yaw + Mth.wrapDegrees(aim - yaw).coerceIn(-MAX_TURN, MAX_TURN)
+
+		/** Closest the body comes to a pad once these keys went down for a tick at camera yaw [at] and up again. */
+		fun slide(at: Float, forward: Int, left: Int, sprint: Boolean): Double {
+			val step = TravelKeys.keyPush(at, forward, left, push * TravelKeys.keyInputScale(forward, left, sneaking = false, 1.0) * if (sprint) WalkSteering.SPRINT_FACTOR else 1.0)
+			val dx = (vx + step[0]) * coast
+			val dz = (vz + step[1]) * coast
+			val samples = (hypot(dx, dz) / SLIDE_SAMPLE).toInt() + 1
+			return (1..samples).minOf { off(x + dx * it / samples, height, z + dz * it / samples) }
+		}
+		fun closest(forward: Int, left: Int, sprint: Boolean): Double = minOf(slide(yaw, forward, left, sprint), slide(turned, forward, left, sprint))
+		if (closest(forward, left, sprint) >= TOUCH) return null
+		var best = -1.0
+		val keys = IntArray(2)
+		for (f in -1..1) for (l in -1..1) {
+			val gap = closest(f, l, sprint = false)
+			if (gap <= best) continue
+			best = gap
+			keys[0] = f
+			keys[1] = l
+		}
+		return keys
+	}
+
+	/** Blocks from ([x], [z]) to the nearest column of a pad a body at [height] touches; more than [SLIDE_REACH] without one near. */
+	private fun off(x: Double, height: Int, z: Double): Double {
+		val cx = floor(x).toInt()
+		val cz = floor(z).toInt()
+		val reach = SLIDE_REACH.toInt()
+		var best = FAR.toDouble()
+		for (px in cx - reach..cx + reach) for (pz in cz - reach..cz + reach) {
+			if (columns.contains(BlockPos.asLong(px, height, pz))) best = minOf(best, hypot(maxOf(px - x, 0.0, x - px - 1), maxOf(pz - z, 0.0, z - pz - 1)))
+		}
+		return best
 	}
 
 	/** Cells from column ([x], [z]) to the nearest pad block a body at height [y] would touch, squared; [FAR] beyond the margin. */
@@ -167,6 +213,14 @@ internal class PadGuard(listed: List<TravelPad>, private val blocks: PadBlocks =
 		/** Heights of body cells that count as on a pad: from one below its block (the head in a portal) to a jump above. */
 		const val BELOW = 1
 		const val ABOVE = 3
+		/** The middle of a body this close to a pad's column nearly touches it. */
+		private const val TOUCH = 0.4
+		/** No body slides further than this on ground nearly all pads have: 0.8 blocks per tick and one more at Speed 500. */
+		private const val SLIDE_REACH = 4.0
+		/** Degrees the camera may turn until the keys are read. */
+		private const val MAX_TURN = 30.0f
+		private const val SLIDE_SAMPLE = 0.25
+		private const val EPSILON = 1.0E-3
 		private const val STAND_REACH = 6
 		private const val FAR = Int.MAX_VALUE
 		private const val NO_SECTION = Long.MIN_VALUE
