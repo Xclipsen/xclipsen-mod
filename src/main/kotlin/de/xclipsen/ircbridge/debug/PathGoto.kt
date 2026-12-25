@@ -103,7 +103,7 @@ internal object PathGoto {
 		chatNameMention = true,
 	)
 
-	fun stop(reason: String, cause: BotStopCause, disconnect: Boolean = false) {
+	fun stop(reason: String, cause: BotStopCause, disconnect: Boolean = false, message: String = cause.announcement(reason)) {
 		if (!isRunning) return
 		isRunning = false
 		PathMeasure.write("GOTO $label stopped (${cause.name.lowercase(Locale.ROOT)}): $reason | ${traveler.statusLine()}")
@@ -111,7 +111,7 @@ internal object PathGoto {
 		AutomationInput.deactivate()
 		HumanRotation.clear()
 		if (AutomationDebug.sink === trace) AutomationDebug.sink = null
-		PathMeasure.say(cause.announcement(reason))
+		PathMeasure.say(message)
 		if (cause.alerts) alert.request(disconnect)
 	}
 
@@ -159,12 +159,10 @@ internal object PathGoto {
 
 	private fun arrived() {
 		val trip = traveler.trip
-		stop(
-			String.format(
-				Locale.ROOT, "arrived at %s after %.1f s, %.0f blocks on foot, %d warps", label, ticks / 20.0, trip?.walked ?: 0.0, trip?.warps ?: 0,
-			),
-			BotStopCause.END,
+		val message = String.format(
+			Locale.ROOT, "Arrived at %s after %.1f s: %.0f blocks on foot, %d warps.", label, ticks / 20.0, trip?.walked ?: 0.0, trip?.warps ?: 0,
 		)
+		stop("arrived", BotStopCause.END, message = message)
 	}
 
 	private fun onEvent(event: Traveler.Event) {

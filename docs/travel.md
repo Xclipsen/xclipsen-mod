@@ -125,8 +125,8 @@ Developer mode only, on every SkyBlock island; they are not in the menu.
 
 - `/xclipsen dev path goto <x> <y> <z>` travels to the feet block (the floor block works too) with the miners' failsafes,
   mouse lock and stop conditions (`docs/bot-safety.md`); the alarm is the Auto Miner's. Your own movement keys, an open
-  screen or `/xclipsen dev path stop` end it; given again it takes the new goal. The chat says when it arrived or why it did
-  not. It refuses off SkyBlock, inside a Glacite Mineshaft and while a macro runs; a macro that starts ends it.
+  screen or `/xclipsen dev path stop` end it. The chat says when it arrived or why it did not. It refuses off SkyBlock,
+  inside a Glacite Mineshaft and while a macro runs; a macro that starts ends it.
 - `/xclipsen dev path status` and `record` measure your own movement (`docs/testing.md`). A recording also runs during a
   `goto`. The traveler's log lines are `[PTDBG t=…] TRAVEL …`, uploaded by privat builds like a recording.
 
@@ -155,4 +155,5 @@ with a run-up. The new code falls in none of these (`WalkLedgeTest`).
 
 - Travel on the run: Hypixel's latency, refusals and mana, a teleport that resets the camera's rotation, and how the edge
   sneak and a walk back after a fall feel.
-- `/xclipsen dev path goto`, in the game and in the sim.
+- `/xclipsen dev path goto`. In the sim (2026-12-25) it arrived on five trips, and `stop`, an opened screen, a foreign
+  teleport and a goal nobody can stand on ended or refused it as they should. The player's own keys were not tried.

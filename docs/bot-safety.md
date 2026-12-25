@@ -91,6 +91,10 @@ the hold nor a click lands on a player or NPC. Its targeting treats every other 
 way. It records entering a Glacite Mineshaft itself; every screen stops it
 through `BotScreenPolicy`, a server menu right after the player's own key or click (`ownMenu`) quietly.
 
+`/xclipsen dev path goto` (`debug/PathGoto`) runs the shared `Traveler` with the same guards, without settings: forced
+rotation, held slot (the server's changes only), death, low health, island, server, world change, staff and name in chat, a
+player in the way for 10 s, a bad fall and a teleport that was not its own warp. Its alarm is the Auto Miner's.
+
 ### A player in the way (Auto Miner, Commission Macro)
 
 `autominer/PlayerInWay` (pure) replaces the player-nearby guard there (la 2026-12-25). In steps:
