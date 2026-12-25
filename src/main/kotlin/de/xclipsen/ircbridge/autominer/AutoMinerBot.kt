@@ -1586,6 +1586,7 @@ object AutoMinerBot {
 		if (ours) {
 			blocksMined++
 			lastBreakTicks = tick - digStartTick
+			if (broken) measureSpeed(current, tick - digStartTick)
 			driver.onBlockMined(tick)
 		} else {
 			takenByOthers++
@@ -1602,6 +1603,14 @@ object AutoMinerBot {
 		restart = Restart.NONE
 		lookPoint = null
 		leanFor = null
+	}
+
+	/** Mining Spread measures the Mining Speed from the player's breaks while it runs; without it the miner's own digs do. */
+	private fun measureSpeed(mined: AutoMinerTargeting.TargetPick, digTicks: Long) {
+		if (MiningSpreadFeature.isActive) return
+		val client = Minecraft.getInstance()
+		val ping = client.player?.let { client.connection?.getPlayerInfo(it.uuid)?.latency } ?: return
+		MiningSpeedTracker.onPlayerBreak(HypixelOres.strength(mined.state) ?: return, mined.family, digTicks, ping)
 	}
 
 	private fun dropTarget(why: String) {

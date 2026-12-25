@@ -120,6 +120,9 @@ object MiningSpreadFeature {
 		val config = XclipsenIrcBridgeClient.instance?.config()
 		island = if (config?.miningSpreadModuleEnabled == true && LocationTracker.isOnHypixelSkyBlock) PickobulusHelperFeature.resolveMiningIsland() else null
 		val player = client.player
+		// The miners plan with the menu's Mining Speed and Mining Spread as well, so it is read with the module off too.
+		if (tick % MENU_SCAN_INTERVAL_TICKS == 0L && LocationTracker.isOnHypixelSkyBlock) readSpreadFromMenu(client)
+		if (modelDirty && tick % MODEL_SAVE_INTERVAL_TICKS == 0L) saveModel()
 		if (island == null || player == null || client.level == null) {
 			if (active) clearRuntime("inactive")
 			return
@@ -132,7 +135,6 @@ object MiningSpreadFeature {
 			targetPos = hit.blockPos.immutable()
 			targetTick = tick
 		}
-		if (tick % MENU_SCAN_INTERVAL_TICKS == 0L) readSpreadFromMenu(client)
 		finishPendingBreaks(client)
 		pruneChanges()
 		if (lastSpread != null && tick - lastSpreadTick > LAST_SPREAD_VISIBLE_TICKS) lastSpread = null
@@ -141,7 +143,6 @@ object MiningSpreadFeature {
 		if (tick % ADVISOR_INTERVAL_TICKS == 0L || (config!!.miningSpreadAdvisorEnabled && MiningSpreadAdvisor.pickChanged(client))) {
 			if (config!!.miningSpreadAdvisorEnabled) MiningSpreadAdvisor.update(client) else MiningSpreadAdvisor.clear("disabled")
 		}
-		if (modelDirty && tick % MODEL_SAVE_INTERVAL_TICKS == 0L) saveModel()
 	}
 
 	/** Called for every client-side block change; stays cheap unless a mined block is being watched. */
