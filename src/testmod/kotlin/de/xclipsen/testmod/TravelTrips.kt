@@ -59,6 +59,9 @@ object TravelTrips {
 	private var step = Step.DONE
 	private var stepTicks = 0
 	private var runs: List<Run> = emptyList()
+	private var pads: List<TravelPad> = emptyList()
+	/** Whether this trip has touched one of the [pads]. */
+	private var thrown = false
 	private var index = 0
 	/** Logs the start of a profile's trips. */
 	private var announce: (String) -> Unit = {}
@@ -110,6 +113,7 @@ object TravelTrips {
 		val unknown = profiles.filter { SimSettings.preset(it) == null }
 		if (unknown.isNotEmpty()) LOGGER.error("[Trips] there is no profile {}", unknown)
 		runs = (profiles - unknown.toSet()).flatMap { name -> (1..repeats).flatMap { number -> trips.map { Run(name, it, number) } } }
+		pads = island.pads
 		index = 0
 		profile = ""
 		announce = { name -> LOGGER.info("[Trips] START island={} profile={} seed={} repeats={} trips={}", island.name, name, seed, repeats, trips.joinToString(",") { it.id }) }
@@ -227,6 +231,7 @@ object TravelTrips {
 		lagBacks = 0
 		landings = 0
 		setBacks = 0
+		thrown = false
 		serverPositions = 0
 		last = player.position()
 		lastGround = player.position()
@@ -294,6 +299,16 @@ object TravelTrips {
 			if (level.getFluidState(player.blockPosition()).`is`(FluidTags.WATER)) 1 else 0, fmt(lavaDistance(level, at)), fmt(player.health.toDouble()),
 		)
 		if (died && step == Step.TRAVEL) end(Minecraft.getInstance(), run, "died")
+		notePad(at, run)
+	}
+
+	/** On Hypixel the trip is over here, also while the body coasts after it. */
+	private fun notePad(at: Vec3, run: Run) {
+		if (thrown) return
+		val pad = pads.firstOrNull { it.touches(at.x, at.y, at.z) } ?: return
+		thrown = true
+		LOGGER.info("[Trips t={}] PAD {} {} at={} to={}", now(), run.id, pad.kind, short(at), pad.leadsTo)
+		if (step == Step.TRAVEL) end(Minecraft.getInstance(), run, if (pad.kind == "exit") "left the island" else "thrown")
 	}
 
 	private fun noteWarp(player: LocalPlayer, run: Run) {

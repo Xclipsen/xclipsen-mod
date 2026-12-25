@@ -296,8 +296,8 @@ python3 -I scripts/sim-travel-report.py [--compare <logs>] <client.log> ...
 ```
 
 - **Islands** are data: `src/testmod/resources/xclipsen_testmod_trips/<island>.txt` says what the island is (type, spawn,
-  dimension) and lists its trips with start, goal, what each proves, its disturbance and its extra pass rules (format:
-  `README.md` there). A new island needs that file and its terrain, no code; `XCLIPSEN_TRIP_DIR=<folder>` tries lists that are
+  dimension), where its exits, pads and lifts are, and lists its trips with start, goal, what each proves, its disturbance and
+  its extra pass rules (format: `README.md` there). A new island needs that file and its terrain, no code; `XCLIPSEN_TRIP_DIR=<folder>` tries lists that are
   not in the repo. Every start and goal was checked in the terrain. Trip 23 (`/warp` as a step of the way) is missing until
   the walker can do it.
 - **Profiles** (`XCLIPSEN_TRIP_PROFILE`, presets `p0` to `p12` of `SimSettings`, also `/hlt preset p1`): P1 is la's normal body
@@ -315,20 +315,16 @@ python3 -I scripts/sim-travel-report.py [--compare <logs>] <client.log> ...
   time of every walked part plus the ticks the warps took to answer.
 - **Another walker:** `TripWalker` is the only class of the trips that knows which walker it drives. Every trip gets a new one,
   so no trip suffers from the one before.
+- **Exits, pads and lifts** do nothing here, but a trip that touches one ends there and has failed ("steps on the exit to
+  THE_PARK"): on Hypixel the player would be somewhere else.
 - **Set backs:** the integrated server checks movement like a vanilla one and puts the player back when it does not believe a
   step ("moved wrongly", for example a sneak over an edge while only one side has the talisman's step height). The report
   counts them; whether Hypixel does the same is not known.
 
-**Terrain.** `data/islands/<island>` or `data/<island>-region` (gitignored), merged with `scripts/merge-bobby-regions.py` from the Bobby caches. The
-trips fit the maps of December 2026 (the Hub's east side was rebuilt that month); on an older or newer map a trip may start or end
-inside a block, which the log shows as `full=-1` in its `REF` line or as "not started".
-
-| Island | Folder | Bobby folders on `netcup` |
-|---|---|---|
-| Hub | `data/hub-region` | 3, 495 |
-| Galatea | `data/galatea-region` | 41, 42, 54 |
-| Glacite Tunnels and Dwarven Mines | `data/glacite-region` | docs/commission-walker.md, "Terrain" |
-| Crimson Isle | `data/crimson-region` | `the_nether/1`, the whole folder |
+**Terrain.** `data/islands/<island>` (gitignored; `glacite` is a link to `dwarven_mines`), merged from the Bobby caches by
+`scripts/bobby-island-report.py --merge`, or else `data/<island>-region`. The trips fit the maps of December 2026: on an older
+or newer one a trip may begin or end inside a block, which the log shows as `full=-1` in its `REF` line or as "not started".
+The run prints a checksum of the terrain, so two runs on different maps are not compared by mistake.
 
 **What it cannot show.** Hypixel's own movement checks and real lag backs, mobs and players that walk about, blocks only
 one side sees, other players' warps, the +50 Speed for 3 s after each AOTV use, whether Feather Falling is in the

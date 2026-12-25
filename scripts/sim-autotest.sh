@@ -164,6 +164,10 @@ if [[ "$scenario" == travel && $fresh == 1 && -z "$terrain" ]]; then
 	exit 2
 fi
 
+if [[ "$scenario" == travel ]]; then
+	echo "Terrain: $terrain, checksum $(cat -- "$terrain"/*.mca | md5sum | cut -c1-8)"
+fi
+
 # Light client settings for software rendering; no first-launch screens that would keep the title screen away.
 if [[ ! -f "$run_dir/options.txt" ]]; then
 	cat > "$run_dir/options.txt" <<-'EOF'

@@ -1,0 +1,23 @@
+# Trips of the travel simulation. The columns: README.md in this folder.
+# One lobby of December 2026: only the Nucleus (x and z 463 to 562) is alike everywhere.
+
+island | crystal_hollows | CRYSTAL_HOLLOWS | 513,106,526 | overworld
+
+crystal_hollows | 2 | Nucleus to Gemma | 513,106,526 | 476,106,514 | rounded corners at speed | foot | corner>=50 wall<=3
+crystal_hollows | 4a | Stairs up | 522,69,494 | 521,95,480 | real cost of stairs | foot | time<=1.15
+crystal_hollows | 4b | Stairs down | 510,93,470 | 503,70,503 | real cost of stairs | foot | time<=1.15
+crystal_hollows | 5 | Slope of full blocks | 631,132,410 | 657,113,394 | Autostep steps, jumps without it | foot | autostepjumps=0
+crystal_hollows | 7 | Low ceiling | 555,156,231 | 529,138,251 | passage two blocks high | foot | jumps=0
+crystal_hollows | 11 | Nucleus to the jungle | 513,106,526 | 377,107,511 | a long way through rock tunnels | - | still<=10
+crystal_hollows | 15 | Pond in the way | 530,102,353 | 485,95,384 | avoids water or gets out | foot | water<=40
+crystal_hollows | 18 | Magma Fields | 537,61,418 | 508,37,377 | lava on both sides for the whole way | foot | lava>=1
+crystal_hollows | 30a | Nucleus to the drill mechanic | 513,106,526 | 529,106,553 | a daily way | foot | stalls=0
+crystal_hollows | 30b | Nucleus down to the Magma Fields | 513,106,526 | 550,63,475 | a daily way down | - | still<=10
+crystal_hollows | 31a | Shore to shore, jungle lake | 376,108,305 | 373,110,277 | a dry stand at the water as the goal | - | water<=20 stop<=0.5
+crystal_hollows | 31b | Shore to shore, jungle ponds | 353,108,430 | 389,106,390 | a dry stand at the water as the goal | - | water<=20 stop<=0.5
+crystal_hollows | 31c | Shore to shore, lava | 384,66,491 | 385,66,525 | a dry stand at lava as the goal | - | lava>=1 stop<=0.5
+crystal_hollows | 31d | Shore to shore, high lava lake | 508,107,664 | 547,108,678 | a dry stand at lava as the goal | - | lava>=1 stop<=0.5
+crystal_hollows | 32 | Tunnel | 509,156,250 | 491,104,315 | a mined tunnel with height | foot | stalls=0
+crystal_hollows | 33 | Up from the Magma Fields | 550,63,475 | 549,116,473 | a mountain up beside lava | foot | way<=1.3 lava>=1
+crystal_hollows | 34 | Down into the deep | 582,166,553 | 564,71,628 | a mountain down, planned falls | foot | falls=0
+crystal_hollows | 36 | Jungle | 339,144,339 | 341,146,327 | dense plants at an edge | foot | falls=0

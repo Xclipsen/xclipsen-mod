@@ -1,0 +1,42 @@
+# Trips of the travel simulation. The columns: README.md in this folder.
+# Items, stats and potions stay outside: a plain body without the Aspect of the Void on every trip.
+
+island | rift | THE_RIFT | -45,122,69 | the_end | foot jumpBoost=0 stepHeight=0.6 speed=100
+
+pad | lift | -169,75,-75 | -167,75,-73 | +18 up
+pad | lift | -78,70,-112 | -77,70,-111 | +9 up
+pad | lift | -138,66,155 | -137,66,156 | +24 up
+pad | lift | -101,71,93 | -100,71,94 | +31 up
+pad | lift | -89,63,158 | -88,63,159 | +17 up
+pad | lift | -136,65,125 | -135,65,126 | +32 up
+pad | lift | -100,68,109 | -99,68,110 | +20 up
+pad | lift | -58,69,-124 | -57,69,-123 | +5 up
+pad | portal | 29,83,13 | 47,83,26 | Mountaintop
+pad | portal | -92,20,7 | -90,24,7 | Your Island
+pad | portal | -5,70,-65 | -1,70,-61 | Village Plaza portal
+pad | portal | 38,76,78 | 38,81,82 | Rift Gallery
+pad | exit | -49,122,71 | -47,122,73 | HUB (Wizard Tower)
+pad | teleport | 46,90,54 | 48,91,56 | Out
+pad | teleport | -39,44,126 | -37,45,128 | Cosmo
+pad | teleport | -49,82,70 | -47,83,72 | Top of Tower
+pad | teleport | -30,71,313 | -28,72,315 | Unbound Explorer
+pad | teleport | 13,55,78 | 15,56,80 | Rift Gallery
+
+rift | 2 | Down the Wizard Tower | -45,122,69 | -46,82,74 | rounded corners down a spiral | - | corner>=50 wall<=3
+rift | 4a | Stairs up | 15,71,-21 | 33,89,7 | real cost of stairs | - | time<=1.15
+rift | 4b | Stairs down | 31,90,7 | 16,71,-20 | real cost of stairs | - | time<=1.15
+rift | 5 | Slope of full blocks | -54,105,30 | -50,90,60 | steps of full blocks without Autostep | - | falls=0
+rift | 7 | Low ceiling | -60,70,-111 | -66,76,-120 | passage two blocks high | - | jumps=0
+rift | 9 | Alley over the void | 30,66,-108 | 13,68,-128 | an edge with nothing below | - | falls=0
+rift | 11 | Wyld Woods to the plaza | -48,71,110 | -10,70,-50 | a long way across the island | - | still<=10
+rift | 14 | Wizard Tower to the Dreadfarm | -45,82,72 | -40,70,-117 | a long way with a village between | - | still<=10
+rift | 15 | Black Lagoon | -146,69,91 | -199,67,63 | avoids water or gets out | - | water<=80
+rift | 18 | Past the smithy's lava | -1,68,-142 | -1,69,-136 | distance to danger | - | lava>=1
+rift | 30a | Plaza to the Berberis | -38,69,-52 | -60,73,-179 | a daily way | - | stalls=0
+rift | 30b | Plaza to the Colosseum | -38,69,-52 | -86,70,-63 | a daily way | - | stalls=0
+rift | 32 | Living Cave | 13,71,-170 | -28,48,-191 | a cave down over snow | - | stalls=0 falls=0
+rift | 33 | Up to the Mountaintop | 15,71,-22 | 10,118,36 | a mountain up | - | way<=1.3
+rift | 34 | Down from the seventh sin | 41,171,42 | -36,71,78 | a mountain down, planned falls | - | falls=0
+rift | 35 | Rim over the void | 48,71,-86 | 28,70,-51 | an edge with nothing below | - | falls=0
+rift | 36 | Farmland of the Dreadfarm | -19,68,-127 | -46,71,-151 | farmland as floor | - | stalls=0
+rift | 39 | Branches of the Wyld Woods | -133,114,123 | -99,116,100 | a bridge of wood between two drops | - | falls=0
