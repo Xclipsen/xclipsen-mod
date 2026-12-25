@@ -31,6 +31,8 @@ object WalkerTrips {
 	private const val TRIP_TICKS = 900
 	private const val TELEPORT_WAIT_TICKS = 200
 	private const val START_REACHED = 1.5
+	/** Listed goals may lie a block or two off a cell the feet can stand on. */
+	private const val GOAL_REACHED = 3.0
 	private const val FRAME_MS = 15L
 
 	private class Route(val from: BlockPos, val to: BlockPos)
@@ -95,7 +97,7 @@ object WalkerTrips {
 					AutomationInput.selectHotbar(player, 0)
 				}
 				if (stepTicks < SETTLE_TICKS) return
-				walker.goTo(TravelGoal.AnyOf(route.to.asLong()), "trip ${index + 1}")
+				walker.goTo(TravelGoal.Near(route.to.x + 0.5, route.to.y.toDouble(), route.to.z + 0.5, GOAL_REACHED), "trip ${index + 1}")
 				LOGGER.info("[Trips t={}] TRIP {} begin {} -> {} fps={}", HotbarSwapGuard.currentTick(), index + 1, short(route.from), short(route.to), client.fps)
 				setStep(Step.TRAVEL)
 			}

@@ -78,11 +78,11 @@ world change, forced rotation (setting, 25°), low health (setting, 35 %), staff
 the full-inventory line as a warning. Players nearby do not stop it (la 2026-12-25); only one in the way counts (below).
 It expects no damage (the damage guard stays off; mobs hit miners). The Commission Macro runs the same engine
 with its own failsafe settings and `BotFailsafe` (one per module label). Its only moves of its own are its walks and warps
-(Glacite Tunnels only; the stationary Auto Miner never moves the body beyond its small steps): `CommissionWalker` presses the vanilla movement keys through `WalkKeys`
-(no packets), yields at once to the player's own movement keys (`WalkKeys.playerPressing`, their real key state) or
+(Glacite Tunnels only; the stationary Auto Miner never moves the body beyond its small steps): the shared `Traveler`
+(`docs/travel.md`) presses the vanilla movement keys through `WalkKeys` (no packets); the walk yields at once to the player's own movement keys (`WalkKeys.playerPressing`, their real key state) or
 their camera turns while it waits (free mouse), and walks on 2 s after the last one; it never walks during a claim
 trip; three walks given up in a row, 15 s without moving while walking or a bad fall (12 blocks or more, into something harmful, no
-way back, or a second one within 60 s; `WalkFalls.stopReason`) stop it as a failsafe (recorded as guard `walk`). Otherwise the
+way back, or a second one within 60 s; `Traveler.Failure.FALL`) stop it as a failsafe (recorded as guard `walk`). Otherwise the
 player may walk, sneak, sprint and jump meanwhile (`AutomationInput.playerMovement`); both stay far below the teleport
 jump, so every position jump is still a teleport. Its attack key stays down the whole time it mines (la: like a held left
 click, also between blocks and while the camera turns); its `holdAttack` guard lets it up only over an entity, so neither
