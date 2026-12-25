@@ -207,11 +207,11 @@ internal class MiningScene(
 		return view.sight.visibleArea(pos).also { view.visibility[pos] = it }
 	}
 
-	/** A block whose visibility was checked in this update is hidden only by the [obstacles]. */
+	/** A block whose visibility was checked in this update, in the world as it is, is hidden only by the [obstacles]. */
 	fun hiddenByObstacles(): Boolean {
 		if (obstacles.isEmpty()) return false
 		val open = BlockSight(level, player, eye, reach)
-		return visibilityCache.any { (pos, area) -> area <= 0.0 && open.visibleArea(pos) > 0.0 }
+		return worldVisibility.any { (pos, area) -> area <= 0.0 && open.visibleArea(pos) > 0.0 }
 	}
 
 	/** A random visible point on an open face of [pos] to aim at ([BlockSight.aimPoint]), outside the visibility budget. */
