@@ -545,34 +545,36 @@ object SimSettings {
 	) + travelProfiles()
 
 	/**
-	 * The player profiles of the travel trips (scripts/sim-travel.sh, docs/testing.md). p1 is la: Speed 330, Autostep on, the
-	 * God Potion's Jump Boost (IV until it is measured), no Gravity Talisman, 4 to 5 ticks from a warp click to the new
-	 * position; p10 to p12 are p1 with trouble. p1b is the same player without the Jump Boost, as during the Hideonleaf
-	 * macro; p2 to p9 change something of p1b. p0 is what the walker's trips ran with before (scripts/sim-walker.sh until
-	 * 2026-12-25), to compare with those logs.
+	 * The player profiles of the travel trips (scripts/sim-travel.sh, docs/testing.md). p1 is la's normal body: Speed 400,
+	 * Autostep on, the God Potion's Jump Boost (IV until it is measured), no Gravity Talisman, 4 to 5 ticks from a warp click
+	 * to the new position. p1b lacks the Jump Boost, as during the Hideonleaf macro; every other one changes p1. p0 is what
+	 * the walker's trips ran with before (scripts/sim-walker.sh until 2026-12-25), to compare with those logs.
 	 */
 	private fun travelProfiles(): List<Preset> {
 		val la = mapOf<Setting<*>, Any>(
-			SPEED to 330, STEP_HEIGHT to AUTOSTEP_HEIGHT, AUTOSTEP_RETURN_DELAY to 2, INPUT_LATENCY to 1, INPUT_JITTER to 1, POSITION_DELAY to 2,
-			FALL_DAMAGE to true, SAFE_FALL to 53.0,
+			SPEED to 400, STEP_HEIGHT to AUTOSTEP_HEIGHT, AUTOSTEP_RETURN_DELAY to 2, JUMP_BOOST to 4, INPUT_LATENCY to 1, INPUT_JITTER to 1,
+			POSITION_DELAY to 2, FALL_DAMAGE to true, SAFE_FALL to 53.0,
 		)
 		fun profile(name: String, description: String, vararg changes: Pair<Setting<*>, Any>) =
 			Preset(name, "Travel: $description", (la + changes).map { (setting, value) -> assignment(setting, value) })
 		return listOf(
 			Preset("p0", "Travel: as the trips ran before the profiles (Speed 350, no Autostep, endless mana).", listOf(SPEED at 350, INFINITE_MANA at true, INPUT_LATENCY at 3, INPUT_JITTER at 1)),
-			profile("p1", "la: Speed 330, Autostep, Jump Boost IV of the God Potion.", JUMP_BOOST to 4),
-			profile("p1b", "la without Jump Boost: Speed 330, Autostep."),
-			profile("p2", "Speed 330, no Autostep.", STEP_HEIGHT to 0.6),
-			profile("p3", "Speed 330, Autostep, Gravity Talisman (gravity 0.12 assumed).", GRAVITY to 0.12),
-			profile("p4", "beginner: Speed 100, no Autostep, no warps, vanilla falls.", SPEED to 100, STEP_HEIGHT to 0.6, SAFE_FALL to 3.0, MAX_MANA to 0),
-			profile("p5", "Speed 200, Autostep.", SPEED to 200),
-			profile("p6", "Speed 400, Autostep.", SPEED to 400),
-			profile("p7", "Speed 500, Autostep.", SPEED to 500),
-			profile("p8", "God Potion: Speed 330, Jump Boost IV, no Autostep.", STEP_HEIGHT to 0.6, JUMP_BOOST to 4),
-			profile("p9", "Speed 400, Jump Boost IV, Autostep.", SPEED to 400, JUMP_BOOST to 4),
-			profile("p10", "bad line: 4 to 12 ticks for a warp, 15 server ticks per second.", JUMP_BOOST to 4, INPUT_JITTER to 8, SERVER_TPS to 15),
-			profile("p11", "mana for five etherwarps, then on foot.", JUMP_BOOST to 4, MAX_MANA to 5 * AotvSimulation.ETHERWARP_COST, MANA_REGEN to 0.0),
-			profile("p12", "trouble: 5 % silent refusals, a lag back about every 20 s.", JUMP_BOOST to 4, WARP_REFUSE_CHANCE to 0.05, LAG_BACK_BLOCKS to 3.0, LAG_BACK_EVERY to 400),
+			profile("p1", "la: Speed 400, Autostep, Jump Boost IV."),
+			profile("p1b", "no Jump Boost.", JUMP_BOOST to 0),
+			profile("p2", "no Autostep.", STEP_HEIGHT to 0.6),
+			profile("p3", "Gravity Talisman (gravity 0.12 assumed).", GRAVITY to 0.12),
+			profile("p4", "Speed 100.", SPEED to 100),
+			profile("p5", "Speed 200.", SPEED to 200),
+			profile("p6", "Speed 300.", SPEED to 300),
+			profile("p7", "Speed 500.", SPEED to 500),
+			profile("p8", "neither Autostep nor Jump Boost.", STEP_HEIGHT to 0.6, JUMP_BOOST to 0),
+			profile(
+				"p9", "beginner: Speed 100, no Autostep, no Jump Boost, no warps, vanilla falls.", SPEED to 100, STEP_HEIGHT to 0.6, JUMP_BOOST to 0,
+				SAFE_FALL to 3.0, MAX_MANA to 0,
+			),
+			profile("p10", "bad line: 4 to 12 ticks for a warp, 15 server ticks per second.", INPUT_JITTER to 8, SERVER_TPS to 15),
+			profile("p11", "mana for five etherwarps, then on foot.", MAX_MANA to 5 * AotvSimulation.ETHERWARP_COST, MANA_REGEN to 0.0),
+			profile("p12", "trouble: 5 % silent refusals, a lag back about every 20 s.", WARP_REFUSE_CHANCE to 0.05, LAG_BACK_BLOCKS to 3.0, LAG_BACK_EVERY to 400),
 		)
 	}
 

@@ -12,9 +12,11 @@ import net.minecraft.client.gui.screens.Screen
 import net.minecraft.client.gui.screens.TitleScreen
 import net.minecraft.core.HolderLookup
 import net.minecraft.core.registries.Registries
+import net.minecraft.resources.ResourceKey
 import net.minecraft.world.level.GameType
 import net.minecraft.world.level.LevelSettings
 import net.minecraft.world.level.WorldDataConfiguration
+import net.minecraft.world.level.dimension.DimensionType
 import net.minecraft.world.level.levelgen.FlatLevelSource
 import net.minecraft.world.level.levelgen.WorldDimensions
 import net.minecraft.world.level.levelgen.WorldOptions
@@ -25,7 +27,7 @@ import org.slf4j.LoggerFactory
 
 /**
  * Client side of the testmod: opens (or creates) the requested test world (Galatea, or the one of
- * `-Dxclipsen.testmod.world=dwarven|hub|crimson`) once per launch and keeps the main mod's [LocationTracker] pinned to the
+ * `-Dxclipsen.testmod.world=dwarven|travel_<island>`) once per launch and keeps the main mod's [LocationTracker] pinned to the
  * island, server, area and zone the fake server last announced.
  */
 class XclipsenTestmodClient : ClientModInitializer {
@@ -62,13 +64,7 @@ class XclipsenTestmodClient : ClientModInitializer {
 	private fun applyDesiredLocation(client: Minecraft) {
 		val want = desired ?: return
 		if (client.level == null || !client.hasSingleplayerServer()) return
-		val island = when (want.island) {
-			LocationBridge.Island.GALATEA -> IslandType.GALATEA
-			LocationBridge.Island.HUB -> IslandType.HUB
-			LocationBridge.Island.DWARVEN_MINES -> IslandType.DWARVEN_MINES
-			LocationBridge.Island.MINESHAFT -> IslandType.MINESHAFT
-			LocationBridge.Island.CRIMSON_ISLE -> IslandType.CRIMSON_ISLE
-		}
+		val island = IslandType.valueOf(want.island)
 		if (LocationTracker.currentIslandSource == DEV_OVERRIDE_SOURCE &&
 			LocationTracker.currentIsland == island &&
 			LocationTracker.currentServerName == want.serverName &&
@@ -84,7 +80,7 @@ class XclipsenTestmodClient : ClientModInitializer {
 
 	private fun openOrCreateTestWorld(client: Minecraft, titleScreen: Screen) {
 		val flows = client.createWorldOpenFlows()
-		val world = TestWorld.Kind.requested()
+		val world = TestWorld.requested()
 		if (client.levelSource.levelExists(world.levelId)) {
 			LOGGER.info("[HideonleafSim] Opening existing test world '{}'", world.levelId)
 			flows.openWorld(world.levelId) { client.gui.setScreen(titleScreen) }
@@ -103,18 +99,19 @@ class XclipsenTestmodClient : ClientModInitializer {
 			world.levelId,
 			settings,
 			WorldOptions(TestWorld.SEED, false, false),
-			::voidOverworldDimensions,
+			{ registries -> voidDimensions(registries, world.dimension) },
 			titleScreen,
 		)
 	}
 
-	private fun voidOverworldDimensions(registries: HolderLookup.Provider): WorldDimensions {
+	/** The world everything runs in is empty and of the island's [dimension] type: its height, and how fast lava pulls. */
+	private fun voidDimensions(registries: HolderLookup.Provider, dimension: ResourceKey<DimensionType>): WorldDimensions {
 		val voidSettings = registries.lookupOrThrow(Registries.FLAT_LEVEL_GENERATOR_PRESET)
 			.getOrThrow(FlatLevelGeneratorPresets.THE_VOID)
 			.value()
 			.settings()
-		return WorldPresets.createNormalWorldDimensions(registries)
-			.replaceOverworldGenerator(registries, FlatLevelSource(voidSettings))
+		val type = registries.lookupOrThrow(Registries.DIMENSION_TYPE).getOrThrow(dimension)
+		return WorldDimensions(WorldDimensions.withOverworld(WorldPresets.createNormalWorldDimensions(registries).dimensions(), type, FlatLevelSource(voidSettings)))
 	}
 
 	private fun autoOpenEnabled(): Boolean =

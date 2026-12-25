@@ -145,7 +145,7 @@ object HideonleafSimulation {
 	private var lobby: Lobby? = null
 	private var fight: Fight? = null
 	private var serverName = ""
-	private var island: LocationBridge.Island = LocationBridge.Island.GALATEA
+	private var island = LocationBridge.Island.GALATEA
 	private var lobbyCounter = 0
 	private var random = Random(TestWorld.SEED)
 	private val strayBullets = mutableListOf<StrayBullet>()

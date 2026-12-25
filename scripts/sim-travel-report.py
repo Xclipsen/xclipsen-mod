@@ -8,7 +8,7 @@ Several logs are one run: one per island, or more of the same island as further 
 trips from before this script (`[Trips ...]` of scripts/sim-walker.sh) work too, without the numbers they do not hold.
 
 LIMITS hold for every trip, except where the trip itself is a disturbance; the style of the way (STYLE) is judged over
-all trips. RULES are the extra rules of single trips (last column of src/testmod/resources/xclipsen_testmod_trips.txt).
+all trips. RULES are the extra rules of single trips (last column of the lists in src/testmod/resources/xclipsen_testmod_trips).
 """
 import argparse
 import math

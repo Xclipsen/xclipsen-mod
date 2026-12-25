@@ -1,9 +1,10 @@
 #!/usr/bin/env bash
-# Runs the fixed trips of src/testmod/resources/xclipsen_testmod_trips.txt with the mod's walker in the simulation, one
-# client start per island, and prints the pass numbers (scripts/sim-travel-report.py). See docs/testing.md.
+# Runs the fixed trips of the lists in src/testmod/resources/xclipsen_testmod_trips (one per island, README.md there) with the
+# mod's walker in the simulation, one client start per island, and prints the pass numbers (scripts/sim-travel-report.py).
+# See docs/testing.md.
 #
 # Usage: scripts/sim-travel.sh [islands] [trips]
-#   islands   hub, galatea, glacite, crimson, comma-separated (default: all four)
+#   islands   names of the lists there, comma-separated (default: every list)
 #   trips     numbers of the list, comma-separated; 4 means 4a and 4b (default: all of the island)
 #
 # Environment (all optional; the client settings of scripts/sim-autotest.sh work too):
@@ -13,13 +14,22 @@
 #   XCLIPSEN_TRIP_SET       more sim settings for every trip, key=value[,key=value...]
 #   XCLIPSEN_TRIP_SECONDS   longest run per island (default 840; the client closes after the last trip)
 #   XCLIPSEN_TRIP_LABEL     name of the run (default travel-<profile>-<time>): the logs go to build/sim-autotest/<label>-<island>
+#   XCLIPSEN_TRIP_DIR       a folder with more lists, before those of the repo
 #   XCLIPSEN_TRIP_COMPARE   log(s) of an earlier run to show beside this one, comma-separated
 #
-# Every island needs its cached terrain in data/<island>-region (docs/testing.md).
+# Every island needs its cached terrain in data/islands/<island> or data/<island>-region (docs/testing.md).
 set -euo pipefail
 
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-IFS=',' read -r -a islands <<< "${1:-hub,galatea,glacite,crimson}"
+if [[ -n "${1:-}" ]]; then
+	IFS=',' read -r -a islands <<< "$1"
+else
+	islands=()
+	for list in "$root"/src/testmod/resources/xclipsen_testmod_trips/*.txt; do
+		islands+=("$(basename "$list" .txt)")
+	done
+fi
+[[ -n "${XCLIPSEN_TRIP_DIR:-}" ]] && XCLIPSEN_TRIP_DIR="$(realpath "$XCLIPSEN_TRIP_DIR")"
 export XCLIPSEN_TRIP_TRIPS="${2:-}"
 export XCLIPSEN_TRIP_PROFILE="${XCLIPSEN_TRIP_PROFILE:-P1}"
 label="${XCLIPSEN_TRIP_LABEL:-travel-${XCLIPSEN_TRIP_PROFILE,,}-$(date +%s)}"

@@ -20,8 +20,7 @@ import net.minecraft.world.level.Level
 
 /**
  * Server side of the dev testmod: a fake Hypixel SkyBlock server inside the `galatea_test` (Hideonleaf),
- * `dwarven_test` (mining), `hub_test` and `crimson_test` (travel) singleplayer worlds. Every handler is a no-op in other
- * worlds.
+ * `dwarven_test` (mining) and `travel_<island>` (travel) singleplayer worlds. Every handler is a no-op in other worlds.
  */
 class XclipsenTestmod : ModInitializer {
 	override fun onInitialize() {

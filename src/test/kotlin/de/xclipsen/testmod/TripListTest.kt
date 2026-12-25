@@ -1,6 +1,8 @@
 package de.xclipsen.testmod
 
+import de.xclipsen.ircbridge.IslandType
 import net.minecraft.core.BlockPos
+import java.io.File
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
@@ -8,14 +10,28 @@ import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
-/** The list of the fixed travel trips and the player profiles they run with. */
+/** The islands' lists of fixed travel trips and the player profiles they run with. */
 class TripListTest {
-	private fun parse(vararg lines: String) = TripList.parse(lines.toList())
+	private val hub = "island | hub | HUB | -2,69,-70 | overworld"
+
+	private fun parse(vararg lines: String) = TripList.parse("hub", listOf(hub) + lines).trips
+
+	@Test
+	fun `the first line says what the island is`() {
+		val island = TripList.parse("crimson", listOf("# comment", "island | crimson | CRIMSON_ISLE | -360,80,-430 | the_nether"))
+		assertEquals("CRIMSON_ISLE", island.type)
+		assertEquals(BlockPos(-360, 80, -430), island.spawn)
+		assertEquals("the_nether", island.dimension)
+		assertTrue(island.trips.isEmpty())
+		assertFailsWith<IllegalArgumentException>("another island") { TripList.parse("rift", listOf(hub)) }
+		assertFailsWith<IllegalArgumentException>("no island line") { TripList.parse("hub", listOf("hub | 1 | Name | 0,1,2 | 3,4,5 | x | - | -")) }
+		assertFailsWith<IllegalArgumentException>("two") { parse(hub) }
+		assertFailsWith<IllegalArgumentException>("dimension") { TripList.parse("hub", listOf("island | hub | HUB | 0,1,2 | nether")) }
+	}
 
 	@Test
 	fun `a line holds the way, the disturbances and the rules`() {
 		val trip = parse("# comment", "", "hub | 19b | A door | -47,69,-73 | -47,69,-59 | stops | foot body=-47,69,-65 pushSpeed=0.8 | outcome=stops giveup<=240").single()
-		assertEquals("hub", trip.island)
 		assertEquals("19b", trip.id)
 		assertEquals("19", trip.number)
 		assertEquals(BlockPos(-47, 69, -73), trip.start)
@@ -37,6 +53,7 @@ class TripListTest {
 	@Test
 	fun `an unreadable or repeated line is an error`() {
 		assertFailsWith<IllegalArgumentException> { parse("hub | 1 | Name | 0,1 | 3,4,5 | x | - | -") }
+		assertFailsWith<IllegalArgumentException> { parse("galatea | 1 | Name | 0,1,2 | 3,4,5 | x | - | -") }
 		assertFailsWith<IllegalArgumentException> { parse("hub | 1 | Name | 0,1,2 | 3,4,5 | x | foot") }
 		assertFailsWith<IllegalArgumentException> { parse("hub | one | Name | 0,1,2 | 3,4,5 | x | - | -") }
 		assertFailsWith<IllegalArgumentException> { parse("hub | 1 | Name | 0,1,2 | 3,4,5 | x | feet | -") }
@@ -48,22 +65,25 @@ class TripListTest {
 	fun `a number selects all its trips of the island, a letter one`() {
 		val trips = parse(
 			"hub | 4a | Up | 0,1,2 | 3,4,5 | x | - | -", "hub | 4b | Down | 0,1,2 | 3,4,5 | x | - | -", "hub | 14 | Wall | 0,1,2 | 3,4,5 | x | - | -",
-			"glacite | 4a | Up | 0,1,2 | 3,4,5 | x | - | -",
 		)
-		fun ids(vararg wanted: String) = TripList.select(trips, "hub", wanted.toList()).map { it.id }
+		fun ids(vararg wanted: String) = TripList.select(trips, wanted.toList()).map { it.id }
 		assertEquals(listOf("4a", "4b", "14"), ids())
 		assertEquals(listOf("4a", "4b"), ids("4"))
 		assertEquals(listOf("4b", "14"), ids("4b", "14"))
 	}
 
 	@Test
-	fun `the checked-in list reads, on all four islands, with settings that exist`() {
-		val trips = TripList.load()
-		assertEquals(setOf("hub", "glacite", "galatea", "crimson"), trips.map { it.island }.toSet())
-		val numbers = trips.map { it.number.toInt() }.toSet()
-		// 23 needs `/warp` as a step of the route, which the walker does not have yet.
-		assertEquals((1..24).toSet() - 23, numbers)
-		for (trip in trips) for ((key, _) in trip.settings) assertNotNull(SimSettings.byKey(key), "${trip.island} ${trip.id}: $key")
+	fun `every checked-in list reads, with an island and settings that exist`() {
+		val names = File("src/testmod/resources/xclipsen_testmod_trips").list()!!.filter { it.endsWith(".txt") }.map { it.removeSuffix(".txt") }
+		assertTrue(names.containsAll(listOf("hub", "glacite", "galatea", "crimson")), "$names")
+		for (name in names) {
+			val island = assertNotNull(TripList.load(name), name)
+			assertTrue(IslandType.entries.any { it.name == island.type }, "$name: ${island.type}")
+			assertTrue(island.trips.isNotEmpty(), name)
+			for (trip in island.trips) for ((key, _) in trip.settings) assertNotNull(SimSettings.byKey(key), "$name ${trip.id}: $key")
+		}
+		assertNull(TripList.load("atlantis"))
+		assertNull(TripList.load("../hub"))
 	}
 
 	@Test
@@ -71,15 +91,17 @@ class TripListTest {
 		for (number in 0..12) assertNotNull(SimSettings.preset("p$number"), "p$number")
 		fun value(profile: String, setting: SimSettings.Setting<*>): Any =
 			SimSettings.preset(profile)!!.assignments.firstOrNull { it.setting === setting }?.value ?: setting.default
-		assertEquals(330, value("p1", SimSettings.SPEED))
+		assertEquals(400, value("p1", SimSettings.SPEED))
 		assertEquals(1.2, value("p1", SimSettings.STEP_HEIGHT))
 		assertEquals(4, value("p1", SimSettings.JUMP_BOOST))
-		assertEquals(330, value("p1b", SimSettings.SPEED))
+		assertEquals(400, value("p1b", SimSettings.SPEED))
 		assertEquals(0, value("p1b", SimSettings.JUMP_BOOST))
 		assertEquals(0.08, value("p1", SimSettings.GRAVITY))
-		assertEquals(500, value("p7", SimSettings.SPEED))
-		assertEquals(4, value("p8", SimSettings.JUMP_BOOST))
-		assertEquals(0.6, value("p8", SimSettings.STEP_HEIGHT))
+		assertEquals(listOf<Any>(100, 200, 300, 500), listOf("p4", "p5", "p6", "p7").map { value(it, SimSettings.SPEED) })
+		assertEquals(4, value("p4", SimSettings.JUMP_BOOST))
+		assertEquals(4, value("p2", SimSettings.JUMP_BOOST))
+		assertEquals(0.6, value("p2", SimSettings.STEP_HEIGHT))
+		assertEquals(0, value("p8", SimSettings.JUMP_BOOST))
 		assertEquals(15, value("p10", SimSettings.SERVER_TPS))
 		assertEquals(0.05, value("p12", SimSettings.WARP_REFUSE_CHANCE))
 	}

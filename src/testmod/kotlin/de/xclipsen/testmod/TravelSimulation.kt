@@ -149,7 +149,7 @@ object TravelSimulation {
 		if (!TestWorld.travels) return
 		SimPlayers.onJoin(player)
 		AotvSimulation.teleport(player, TestWorld.landing)
-		TestWorld.LOGGER.info("[TravelSim] {} joined {} on {}", player.plainTextName, TestWorld.kind, SERVER_NAME)
+		TestWorld.LOGGER.info("[TravelSim] {} joined {} on {}", player.plainTextName, TestWorld.world, SERVER_NAME)
 	}
 
 	fun tick(server: MinecraftServer) {
@@ -158,7 +158,7 @@ object TravelSimulation {
 		if (TestWorld.travels) {
 			InputLatency.tick(server)
 			AotvSimulation.tick(server)
-			if (now % LOCATION_INTERVAL == 0) LocationBridge.publish(TestWorld.kind?.island, SERVER_NAME)
+			if (now % LOCATION_INTERVAL == 0) LocationBridge.publish(TestWorld.world?.island, SERVER_NAME)
 		}
 		if (inTrip) server.playerList.players.firstOrNull()?.let { disturb(it, now) }
 		releasePositions(now)

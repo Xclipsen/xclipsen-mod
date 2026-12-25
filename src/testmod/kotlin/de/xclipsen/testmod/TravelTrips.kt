@@ -96,15 +96,15 @@ object TravelTrips {
 		ClientReceiveMessageEvents.GAME.register { message, _ -> if (step == Step.TRAVEL) walker.onMessage(message.string) }
 	}
 
-	fun start(island: String) {
+	fun start(island: TravelIsland) {
 		profile = env("PROFILE", "p1").lowercase(Locale.ROOT)
 		seed = env("SEED", "1").toIntOrNull() ?: 1
 		extraSettings = env("SET", "").split(',').filter { '=' in it }.map { entry -> entry.split('=', limit = 2).let { it[0].trim() to it[1].trim() } }
 		val repeats = (env("REPEATS", "1").toIntOrNull() ?: 1).coerceIn(1, MAX_REPEATS)
-		val trips = TripList.select(TripList.load(), island, env("TRIPS", "").split(',', ' ').filter(String::isNotEmpty))
+		val trips = TripList.select(island.trips, env("TRIPS", "").split(',', ' ').filter(String::isNotEmpty))
 		runs = (1..repeats).flatMap { number -> trips.map { Run(it, number) } }
 		index = 0
-		LOGGER.info("[Trips] START island={} profile={} seed={} repeats={} trips={}", island, profile, seed, repeats, trips.joinToString(",") { it.id })
+		LOGGER.info("[Trips] START island={} profile={} seed={} repeats={} trips={}", island.name, profile, seed, repeats, trips.joinToString(",") { it.id })
 		if (SimSettings.preset(profile) == null) LOGGER.error("[Trips] there is no profile '{}'", profile)
 		if (runs.isEmpty() || SimSettings.preset(profile) == null) finish() else setStep(Step.SETUP)
 	}

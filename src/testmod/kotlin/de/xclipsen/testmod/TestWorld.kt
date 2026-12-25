@@ -1,11 +1,15 @@
 package de.xclipsen.testmod
 
 import net.minecraft.core.BlockPos
+import net.minecraft.core.registries.Registries
+import net.minecraft.resources.Identifier
+import net.minecraft.resources.ResourceKey
 import net.minecraft.server.MinecraftServer
 import net.minecraft.server.level.ServerLevel
 import net.minecraft.world.Difficulty
 import net.minecraft.world.level.Level
 import net.minecraft.world.level.block.Blocks
+import net.minecraft.world.level.dimension.BuiltinDimensionTypes
 import net.minecraft.world.level.dimension.DimensionType
 import net.minecraft.world.level.gamerules.GameRule
 import net.minecraft.world.level.gamerules.GameRules
@@ -21,9 +25,9 @@ import java.nio.file.StandardCopyOption
 
 /**
  * The test worlds: identity, terrain import from a Bobby cache, game rules and landing spots. The Galatea world runs the
- * Hideonleaf sim, the Dwarven Mines world the mining sim ([MiningSimulation]); the Hub and the Crimson Isle only travel
- * ([TravelSimulation]), and so do all of them in a travel run ([travels]). `-Dxclipsen.testmod.world=dwarven` (or hub,
- * crimson) makes the client open that world instead of Galatea.
+ * Hideonleaf sim, the Dwarven Mines world the mining sim ([MiningSimulation]). Every island with a trip list also has a
+ * world that is only there to travel in ([TravelSimulation], [travels]). `-Dxclipsen.testmod.world` says which one the client
+ * opens.
  */
 object TestWorld {
 	val LOGGER: Logger = LoggerFactory.getLogger("xclipsen_testmod")
@@ -40,42 +44,48 @@ object TestWorld {
 	/** Dwarven Mines regions (merged with scripts/merge-bobby-regions.py, see docs/testing.md); no default. */
 	const val DWARVEN_SOURCE_PROPERTY = "xclipsen.testmod.dwarvenRegionDir"
 
-	/** Which world the client opens: `galatea` (default), `dwarven`, `hub` or `crimson`. */
+	/** Which world the client opens: `galatea` (default), `dwarven` or `travel_<island>` ([TripList]). */
 	const val WORLD_PROPERTY = "xclipsen.testmod.world"
+	private const val TRAVEL_PREFIX = "travel_"
 
-	/** [landingHint]: about where a joining player lands. */
-	enum class Kind(
+	/** [island]: what the client is told ([LocationBridge]). [landingHint]: about where a joining player lands. */
+	class World(
 		val levelId: String, val levelName: String, val sourceProperty: String, val defaultSource: String?, val importMarker: String,
-		val island: LocationBridge.Island, val landingHint: BlockPos,
+		val island: String, val landingHint: BlockPos, val dimension: ResourceKey<DimensionType> = BuiltinDimensionTypes.OVERWORLD,
+		/** The island of a world that is only there to travel in, null for the ones with their own simulation. */
+		val travel: TravelIsland? = null,
 	) {
-		/** Measured on Hypixel: `/warp galatea` lands at (-547.5, 109.0, -22.5). */
-		GALATEA(
-			LEVEL_ID, LEVEL_NAME, BOBBY_SOURCE_PROPERTY, DEFAULT_BOBBY_SOURCE, "xclipsen_galatea_imported",
-			LocationBridge.Island.GALATEA, BlockPos(-548, 109, -23),
-		),
-		/** Above the Dwarven Village floor at (37, 201, -123) of the cached Dwarven Mines (scripts/bobby-island-report.py). */
-		DWARVEN_MINES(
-			"dwarven_test", "Dwarven Mines Test", DWARVEN_SOURCE_PROPERTY, null, "xclipsen_dwarven_imported",
-			LocationBridge.Island.DWARVEN_MINES, BlockPos(37, 202, -123),
-		),
-		HUB("hub_test", "Hub Test", BOBBY_SOURCE_PROPERTY, null, "xclipsen_hub_imported", LocationBridge.Island.HUB, BlockPos(-2, 69, -70)),
-		CRIMSON_ISLE(
-			"crimson_test", "Crimson Isle Test", BOBBY_SOURCE_PROPERTY, null, "xclipsen_crimson_imported",
-			LocationBridge.Island.CRIMSON_ISLE, BlockPos(-360, 80, -430),
-		),
-		;
+		override fun toString(): String = levelId
+	}
 
-		companion object {
-			fun byLevelId(id: String?): Kind? = entries.firstOrNull { it.levelId == id }
+	/** Measured on Hypixel: `/warp galatea` lands at (-547.5, 109.0, -22.5). */
+	val GALATEA = World(
+		LEVEL_ID, LEVEL_NAME, BOBBY_SOURCE_PROPERTY, DEFAULT_BOBBY_SOURCE, "xclipsen_galatea_imported", LocationBridge.Island.GALATEA,
+		BlockPos(-548, 109, -23),
+	)
 
-			/** The world `-Dxclipsen.testmod.world` asks the client to open. */
-			fun requested(): Kind = when (System.getProperty(WORLD_PROPERTY, "galatea").trim().lowercase()) {
-				"dwarven", "dwarven_mines", "mining" -> DWARVEN_MINES
-				"hub" -> HUB
-				"crimson", "crimson_isle" -> CRIMSON_ISLE
-				else -> GALATEA
-			}
-		}
+	/** Above the Dwarven Village floor at (37, 201, -123) of the cached Dwarven Mines (scripts/bobby-island-report.py). */
+	val DWARVEN_MINES = World(
+		"dwarven_test", "Dwarven Mines Test", DWARVEN_SOURCE_PROPERTY, null, "xclipsen_dwarven_imported", LocationBridge.Island.DWARVEN_MINES,
+		BlockPos(37, 202, -123),
+	)
+
+	private fun travelWorld(island: TravelIsland) = World(
+		TRAVEL_PREFIX + island.name, "Travel ${island.name}", BOBBY_SOURCE_PROPERTY, null, "xclipsen_travel_imported", island.type, island.spawn,
+		ResourceKey.create(Registries.DIMENSION_TYPE, Identifier.withDefaultNamespace(island.dimension)), island,
+	)
+
+	private fun byLevelId(id: String): World? = when {
+		id == GALATEA.levelId -> GALATEA
+		id == DWARVEN_MINES.levelId -> DWARVEN_MINES
+		id.startsWith(TRAVEL_PREFIX) -> TripList.load(id.removePrefix(TRAVEL_PREFIX))?.let(::travelWorld)
+		else -> null
+	}
+
+	/** The world [WORLD_PROPERTY] asks the client to open. */
+	fun requested(): World {
+		val name = System.getProperty(WORLD_PROPERTY, "galatea").trim().lowercase()
+		return byLevelId(name) ?: if (name in setOf("dwarven", "dwarven_mines", "mining")) DWARVEN_MINES else GALATEA
 	}
 
 	// Galatea proper (block coordinates, inclusive).
@@ -87,35 +97,32 @@ object TestWorld {
 	private val HUB_PLATFORM_CENTER = BlockPos(0, 100, 0)
 	private const val HUB_PLATFORM_RADIUS = 10
 
-	/** True while the running server is one of the test worlds ([kind]). */
+	/** True while the running server is one of the test worlds ([world]). */
 	@Volatile
 	var active: Boolean = false
 		private set
 
 	/** The running test world, or null outside them. */
 	@Volatile
-	var kind: Kind? = null
+	var world: World? = null
 		private set
 
-	/** A travel run (`-Dxclipsen.autotest.scenario=travel`): no Hideonleafs, no mining, only the trips. */
-	private val travelRun = System.getProperty("xclipsen.autotest.scenario")?.trim()?.lowercase() == "travel"
-
-	/** The world is there to travel in ([TravelSimulation] runs it). */
-	val travels: Boolean get() = active && (travelRun || kind == Kind.HUB || kind == Kind.CRIMSON_ISLE)
-	val isGalatea: Boolean get() = kind == Kind.GALATEA && !travelRun
-	val isDwarven: Boolean get() = kind == Kind.DWARVEN_MINES && !travelRun
+	/** The world is there to travel in: no Hideonleafs, no mining ([TravelSimulation] runs it). */
+	val travels: Boolean get() = world?.travel != null
+	val isGalatea: Boolean get() = world === GALATEA
+	val isDwarven: Boolean get() = world === DWARVEN_MINES
 
 	/** Where a joining player lands in the running world (resolved on server start). */
-	var landing: Vec3 = Vec3.atBottomCenterOf(Kind.GALATEA.landingHint)
+	var landing: Vec3 = Vec3.atBottomCenterOf(GALATEA.landingHint)
 		private set
 
 	fun worldRoot(server: MinecraftServer): Path = server.getWorldPath(LevelResource.ROOT).toAbsolutePath().normalize()
 
 	fun onServerStarting(server: MinecraftServer) {
 		val root = worldRoot(server)
-		kind = Kind.byLevelId(root.fileName?.toString())
-		active = kind != null
-		val current = kind ?: return
+		world = root.fileName?.toString()?.let(::byLevelId)
+		active = world != null
+		val current = world ?: return
 		LOGGER.info("[HideonleafSim] Test world {} detected at {}", current, root)
 		importTerrainIfNeeded(root, current)
 	}
@@ -124,29 +131,29 @@ object TestWorld {
 		if (!active) return
 		applyGameRules(server)
 		val level = server.overworld()
-		landing = resolveLanding(level, (kind ?: Kind.GALATEA).landingHint)
+		landing = resolveLanding(level, (world ?: GALATEA).landingHint)
 		level.setRespawnData(LevelData.RespawnData.of(Level.OVERWORLD, BlockPos.containing(landing), 0f, 0f))
-		LOGGER.info("[HideonleafSim] {} landing at {}", kind, landing)
+		LOGGER.info("[HideonleafSim] {} landing at {}", world, landing)
 	}
 
 	fun onServerStopped() {
 		active = false
-		kind = null
+		world = null
 	}
 
 	/** Copies the Bobby region files once; the marker is only written after every file copied. */
-	private fun importTerrainIfNeeded(root: Path, kind: Kind) {
-		val marker = root.resolve(kind.importMarker)
+	private fun importTerrainIfNeeded(root: Path, world: World) {
+		val marker = root.resolve(world.importMarker)
 		if (Files.exists(marker)) return
 
-		val configured = System.getProperty(kind.sourceProperty)?.takeIf { it.isNotBlank() } ?: kind.defaultSource
+		val configured = System.getProperty(world.sourceProperty)?.takeIf { it.isNotBlank() } ?: world.defaultSource
 		if (configured == null) {
-			LOGGER.warn("[HideonleafSim] No terrain for {}: set -D{} to a region folder", kind, kind.sourceProperty)
+			LOGGER.warn("[HideonleafSim] No terrain for {}: set -D{} to a region folder", world, world.sourceProperty)
 			return
 		}
 		val source = Path.of(configured)
 		if (!Files.isDirectory(source)) {
-			LOGGER.warn("[HideonleafSim] Bobby region source {} not found; {} terrain not imported", source, kind)
+			LOGGER.warn("[HideonleafSim] Bobby region source {} not found; {} terrain not imported", source, world)
 			return
 		}
 		val target = DimensionType.getStorageFolder(Level.OVERWORLD, root).resolve("region")
@@ -160,13 +167,13 @@ object TestWorld {
 				}
 			}
 			if (copied == 0) {
-				LOGGER.warn("[HideonleafSim] No r.*.mca files in {}; {} terrain not imported", source, kind)
+				LOGGER.warn("[HideonleafSim] No r.*.mca files in {}; {} terrain not imported", source, world)
 				return
 			}
 			Files.writeString(marker, "Imported $copied region files from $source\n")
-			LOGGER.info("[HideonleafSim] Imported {} {} region files into {}", copied, kind, target)
+			LOGGER.info("[HideonleafSim] Imported {} {} region files into {}", copied, world, target)
 		} catch (exception: IOException) {
-			LOGGER.error("[HideonleafSim] Failed to import {} terrain from {}", kind, source, exception)
+			LOGGER.error("[HideonleafSim] Failed to import {} terrain from {}", world, source, exception)
 		}
 	}
 

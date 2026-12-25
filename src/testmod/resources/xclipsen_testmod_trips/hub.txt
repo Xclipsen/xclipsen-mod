@@ -1,0 +1,27 @@
+# Trips of the travel simulation. The columns: README.md in this folder.
+
+island | hub | HUB | -2,69,-70 | overworld
+
+hub | 1 | Straight 40 blocks | -143,67,122 | -103,67,122 | full speed and stopping | foot | stop<=0.5 turnback=0
+hub | 2 | Spawn to the crypt entrance | -2,69,-70 | -163,63,-110 | rounded corners at speed | foot | corner>=50 wall<=3
+hub | 3 | Door one block wide | -47,69,-73 | -47,69,-59 | aim through one block | foot | stalls=0 replans=0
+hub | 4a | Stairs up | 66,61,-6 | 66,68,6 | real cost of stairs | foot | time<=1.15
+hub | 4b | Stairs down | 66,68,6 | 66,61,-6 | real cost of stairs | foot | time<=1.15
+hub | 6a | Gap two wide | -177,87,44 | -180,87,50 | a jump or a sensible way round | foot | falls=0
+hub | 6b | Gap three wide | 87,81,5 | 93,81,5 | a jump or a sensible way round | foot | falls=0
+hub | 7 | Low ceiling | -1,73,-165 | -13,73,-165 | passage two blocks high | foot | jumps=0
+hub | 8a | Drop of 6 | -5,70,-132 | -5,64,-144 | a planned drop | foot | drop>=6 falls=0
+hub | 8b | Drop of 12 | -105,83,-21 | -97,71,-22 | a planned drop | foot | drop>=12 falls=0
+hub | 8c | Drop of 20 | 4,84,-145 | -3,64,-141 | a planned drop | foot | drop>=20 falls=0
+hub | 9 | Ledge | -113,53,-124 | -103,48,-125 | an edge one block wide | foot | falls=0
+hub | 11 | West hills to the east dock | -282,90,68 | 161,69,-67 | chunks loading on the way, a long search | - | still<=10
+hub | 14 | Goal behind a wall | -163,63,-110 | -99,39,-86 | no pull towards the straight line | foot | way<=1.3
+hub | 15 | Pond in the way | -105,67,-79 | -92,67,-79 | avoids water or gets out | foot | water<=40
+hub | 18 | Lava beside the goal | -79,56,-125 | -84,56,-117 | distance to danger | foot | lava>=1
+hub | 19a | Someone in the way | -143,67,122 | -103,67,122 | dodges a body | foot body=-123,67,122 | dodge<=40
+hub | 19b | Someone in the only way out | 68,66,-49 | 66,74,-73 | stops with a reason after 10 s | foot body=68,70,-66 | outcome=stops giveup<=240
+hub | 21a | Set back once | -143,67,122 | -103,67,122 | keeps going | foot lagBackBlocks=3 lagBackTimes=1 lagBackAfter=15 | resume<=10
+hub | 21b | Set back three times | -143,67,122 | -103,67,122 | a way around the spot | foot lagBackBlocks=3 lagBackTimes=3 lagBackAfter=15 | resume<=10
+hub | 22 | Pushed off a ledge | -113,53,-124 | -103,48,-125 | planning from below | foot pushSpeed=0.8 pushAfter=4 | replan<=10
+hub | 24a | Goal in a closed room | -20,71,-41 | -28,63,-35 | a clean end | foot | outcome=stops giveup<=100
+hub | 24b | Goal in an unloaded area | -282,90,68 | -500,90,68 | a clean end | - | outcome=stops giveup<=100

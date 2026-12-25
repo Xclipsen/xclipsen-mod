@@ -422,14 +422,8 @@ object AutoTest {
 	private val TRAVEL = System.getProperty("xclipsen.autotest.scenario")?.trim()?.lowercase() == "travel"
 
 	private fun tickTravel(client: Minecraft, total: Int) {
-		val island = when (LocationTracker.currentIsland) {
-			IslandType.HUB -> "hub"
-			IslandType.GALATEA -> "galatea"
-			IslandType.DWARVEN_MINES -> "glacite"
-			IslandType.CRIMSON_ISLE -> "crimson"
-			else -> null
-		}
-		if (client.player == null || client.level == null || island == null) {
+		val island = TestWorld.world?.travel
+		if (client.player == null || client.level == null || island == null || LocationTracker.currentIsland.name != island.type) {
 			readyTicks = 0
 			return
 		}
