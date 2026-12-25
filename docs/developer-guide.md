@@ -41,7 +41,7 @@ Create a new module only when its purpose is clearly distinct. Before writing a 
 | Which ore block in reach to mine (reach, open face, Breaking Power, expected Mining Spread, visibility, break time) | `MiningScene` (pure parts in `MiningSearchCore`) with a `MiningValueModel` for the goal: the Next Block Advisor's `NextBlockValue`, the Auto Miner's modes in `AutoMinerScoring`; a macro calls `AutoMinerTargeting.pick` / `pickobulusAim` (a `Trail` of its last targets adds the human-like order: vein, direction, distance; its turn time comes from `lookSpeed`; other players' inflated hitboxes are `MiningScene.obstacles` for the line of sight, `playerInLine` checks a held target) |
 | A debug trace read on the backend instead of `latest.log` | one `debug/DebugUploadChannel` per feature (route `/api/<feature>/debug`, capture gate; queue, retries and chat redaction are shared), wired into tick, disconnect, account change and client stop like `HideonleafDebugUpload` and `MiningDiagnostics`; the backend route must exist first |
 
-Examples in the code: Pickobulus Helper is a toggle inside Pickaxe Cooldown. Duplico ESP and Hideyho ESP share one
+Examples in the code: Pickobulus Helper and Block Abilities in Mineshaft are toggles inside Pickaxe Cooldown. Duplico ESP and Hideyho ESP share one
 `safariEspMode` field (`settings/SafariSettings.kt`).
 
 ### b) Which category?
