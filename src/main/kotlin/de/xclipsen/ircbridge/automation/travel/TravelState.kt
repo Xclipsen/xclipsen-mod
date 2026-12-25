@@ -70,7 +70,10 @@ internal class TravelState(private val emit: (Event) -> Unit = {}) {
 		return true
 	}
 
-	/** The trip to [goal] begins on [path] ([inLegs]: only its first cell, the way is planned leg by leg); true when the feet are there already. */
+	/**
+	 * The trip to [goal] begins on [path], or [inLegs]: then [path] is only the cell under the feet and the way is planned
+	 * leg by leg. True when the feet are there already.
+	 */
 	fun begin(tick: Long, start: Long, spot: Long, path: WalkPath, inLegs: Boolean, distance: Double): Boolean {
 		val trip = Trip(++tripCount, tick, start, spot, label, inLegs, path)
 		this.trip = trip
@@ -78,7 +81,8 @@ internal class TravelState(private val emit: (Event) -> Unit = {}) {
 		waits = 0
 		closest = distance
 		stuckLegs = 0
-		if (if (inLegs) goal?.contains(start) == true else path.cells.size == 1) {
+		val here = if (inLegs) goal?.contains(start) == true else path.cells.size == 1
+		if (here) {
 			trip.endTick = tick
 			trip.outcome = "here"
 			phase = Phase.ARRIVED

@@ -198,7 +198,7 @@ internal class Traveler(
 	private val idle = WalkFollower.Steer()
 	private var edgeSneak = false
 	/** How deep the feet fall now; the leaving of the ground is remembered for [fallReport]. */
-	val falls = WalkFalls()
+	private val falls = WalkFalls()
 	private var leftSegment = 0
 	private var leftYaw = 0.0f
 	private var leftAim = Float.NaN
@@ -312,7 +312,7 @@ internal class Traveler(
 	val isWalking: Boolean get() = phase == Phase.WALKING || phase == Phase.BACKING_OFF || phase == Phase.REPLANNING
 
 	/** On the way: walking or in a warp (prepared on the run, or in flight). */
-	val isTravelling: Boolean get() = isWalking || phase == Phase.WARPING
+	private val isTravelling: Boolean get() = isWalking || phase == Phase.WARPING
 
 	/** The AOTV stays in hand: a warp is under way, or the way is long enough for another one soon. */
 	val keepsAotv: Boolean
