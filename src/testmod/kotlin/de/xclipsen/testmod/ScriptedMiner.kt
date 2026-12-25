@@ -20,9 +20,9 @@ import kotlin.math.sqrt
 /**
  * The stand-in miner of the mining auto test until the Auto Miner exists: it looks at the centre of a visible face of
  * the nearest ore in reach and holds the attack key, so vanilla sends the dig actions (start, abort) exactly as for a
- * player; when the block turns to bedrock it looks at the next one. A target the crosshair does not reach (it lands on
+ * player; when the block is gone (bedrock or air) it looks at the next one. A target the crosshair does not reach (it lands on
  * another block) is skipped for a while. It measures on the client how many ticks each block took from the start until
- * the bedrock arrived. Client thread only.
+ * the break arrived. Client thread only.
  */
 object ScriptedMiner {
 	private val LOGGER = LoggerFactory.getLogger("xclipsen_testmod/miner")
@@ -98,7 +98,7 @@ object ScriptedMiner {
 		target?.let { current ->
 			val state = level.getBlockState(current)
 			if (state.`is`(Blocks.BEDROCK) || state.isAir) {
-				// Broke: the server's bedrock arrived (or the pingless prediction removed it).
+				// Broke: the server's bedrock or air arrived (or the pingless prediction removed it).
 				breaks++
 				// 0: the block went before the client's dig even showed (pingless prediction, or Mining Spread took it).
 				timings.getOrPut("$targetBlock expected=${targetRequired}t") { TreeMap() }.merge(digTicks.coerceAtLeast(0), 1, Int::plus)
@@ -145,7 +145,7 @@ object ScriptedMiner {
 
 	fun statusLine(): String = "target=${target?.toShortString() ?: "none"} $targetBlock breaks=$breaks lost=$lost idle=${idleTicks}t"
 
-	/** Client-side break times per block and expected server ticks (start sent to bedrock seen). */
+	/** Client-side break times per block and expected server ticks (start sent to break seen). */
 	fun summaryLines(): List<String> {
 		val lines = ArrayList<String>()
 		lines += "client breaks=$breaks lost=$lost idleTicks=$idleTicks"

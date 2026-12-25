@@ -3,7 +3,7 @@ package de.xclipsen.testmod
 import java.util.PriorityQueue
 
 /**
- * Mined ores waiting to regenerate: bedrock until their due tick. Pure; [T] is what comes back (a block state on the
+ * Mined ores waiting to regenerate: bedrock or air until their due tick. Pure; [T] is what comes back (a block state on the
  * server). Re-scheduling a position replaces its earlier entry.
  */
 class MiningRegen<T : Any> {

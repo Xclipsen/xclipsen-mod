@@ -345,6 +345,11 @@ object AutoMinerBot {
 		pollKey(client, AutoMinerDriver)
 		pollKey(client, CommissionMacro)
 		if (!isRunning) return
+		tickRun(client)
+		if (isRunning) client.player?.let { MinerReplayTrace.onTick(it, settings.label, state.name) }
+	}
+
+	private fun tickRun(client: Minecraft) {
 		runTicks++
 		stateTicks++
 		HumanRotation.speedFactor = settings.lookSpeed
@@ -441,6 +446,7 @@ object AutoMinerBot {
 		if (!isRunning) return
 		val player = Minecraft.getInstance().player ?: return
 		HumanRotation.onFrame(player)
+		MinerReplayTrace.onFrame(player)
 	}
 
 	/**
@@ -523,7 +529,9 @@ object AutoMinerBot {
 
 	/** Every client-side block change ([de.xclipsen.ircbridge.mixin.LevelChunkMixin]): to the running driver. */
 	fun onBlockStateChanged(pos: BlockPos, oldState: BlockState, newState: BlockState) {
-		if (isRunning) driver.onBlockChanged(pos, oldState, newState)
+		if (!isRunning) return
+		MinerReplayTrace.onBlockChanged(pos, oldState, newState)
+		driver.onBlockChanged(pos, oldState, newState)
 	}
 
 	/**
@@ -619,6 +627,7 @@ object AutoMinerBot {
 				"zone='${LocationTracker.currentZone}' tool=${slot + 1} mode=${modeLabel()} " +
 				"families=${startPlan.families.sorted()} ability=${startPlan.useAbility}"
 		}
+		MinerReplayTrace.onStart(settings.label)
 		announce(if (state == State.TRAVEL) "started: ${modeLabel()}, warping to the Dwarven Base Camp first." else "started: ${modeLabel()}.")
 		LOGGER.info("{} started on {} ({})", settings.label, miningIsland(), modeLabel())
 		refreshHud()
@@ -630,6 +639,7 @@ object AutoMinerBot {
 		if (!isRunning) return
 		AutoMinerDebug.log { "STOP '$reason' (${cause.name.lowercase(Locale.ROOT)}) in $state | ${statusLine(driver)}" }
 		isRunning = false
+		MinerReplayTrace.onStop()
 		lastStopReason = reason
 		driver.onStop()
 		AutomationInput.deactivate()

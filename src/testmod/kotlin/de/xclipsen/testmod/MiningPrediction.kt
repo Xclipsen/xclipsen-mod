@@ -24,7 +24,7 @@ object MiningBridge {
 /**
  * Client half of pingless mining ([SimSettings.PINGLESS]): a block that breaks in one tick disappears on the client the
  * moment the attack starts, before the server answers; the server breaks it as soon as the start arrives and then
- * sends the bedrock. Fabric's `AttackBlockCallback` runs at the start of `MultiPlayerGameMode.startDestroyBlock`; the
+ * sends what the block leaves behind. Fabric's `AttackBlockCallback` runs at the start of `MultiPlayerGameMode.startDestroyBlock`; the
  * vanilla start (with the START packet) still follows.
  */
 object MiningPrediction {

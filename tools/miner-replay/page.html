@@ -1,0 +1,88 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<title><!--TITLE--></title>
+<meta name="claude:search" content="Replay eines Minecraft-Mining-Bots: 3D-Ansicht aus der Sicht des Bots oder von hinten, Zeitleiste mit Graben, Drehen, Laufen, Warpen und Warten, dazu Kennzahlen zu Tempo, Kamera und Warps und eine Liste der längsten Pausen zum Anklicken.">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+/*STYLE*/
+</style>
+</head>
+<body>
+<div class="page">
+	<header class="top">
+		<div>
+			<h1><!--TITLE--></h1>
+			<p class="run" id="run-line"></p>
+		</div>
+		<div class="switch" id="run-switch" role="group" aria-label="Lauf" hidden></div>
+	</header>
+
+	<div class="watch">
+		<section class="player" id="player" aria-label="Player">
+			<div class="bar">
+				<div class="switch" role="group" aria-label="Ansicht">
+					<button type="button" id="view-first" aria-pressed="true">Ich-Perspektive</button>
+					<button type="button" id="view-chase" aria-pressed="false">Verfolger</button>
+				</div>
+				<p class="doing" id="doing"><i class="swatch"></i><span></span></p>
+			</div>
+			<div class="stage" id="stage">
+				<canvas id="view" aria-label="3D-Ansicht des Laufs"></canvas>
+				<div class="crosshair" id="crosshair" aria-hidden="true"></div>
+				<div class="keys" id="keys" aria-hidden="true">
+					<kbd data-key="1">W</kbd><kbd data-key="4">A</kbd><kbd data-key="2">S</kbd><kbd data-key="8">D</kbd>
+					<kbd data-key="16" class="wide">Sprung</kbd><kbd data-key="64" class="wide">Ducken</kbd>
+				</div>
+				<p class="aimed" id="aimed"></p>
+				<p class="caption" id="caption" hidden></p>
+				<p class="notice" id="notice" hidden></p>
+			</div>
+			<div class="transport">
+				<div class="buttons">
+					<button type="button" id="previous" aria-label="Voriges Ereignis"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M4 4h2.4v12H4zM16.5 4v12L7.6 10z"/></svg></button>
+					<button type="button" id="play" class="main" aria-label="Abspielen"><svg viewBox="0 0 20 20" aria-hidden="true"><path class="on-paused" d="M5 3l12 7-12 7z"/><path class="on-playing" d="M4.5 3.5h4v13h-4zM11.5 3.5h4v13h-4z"/></svg></button>
+					<button type="button" id="next" aria-label="Nächstes Ereignis"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M13.6 4H16v12h-2.4zM3.500 4v12l8.900-6z"/></svg></button>
+				</div>
+				<p class="clock"><b id="clock">0:00,0</b> <span id="length"></span></p>
+				<div class="switch speeds" id="speeds" role="group" aria-label="Tempo"></div>
+			</div>
+			<canvas id="overview" class="track" tabindex="0" role="slider" aria-label="Zeitleiste, ganzer Lauf" aria-valuemin="0"></canvas>
+			<canvas id="detail" class="track" aria-hidden="true"></canvas>
+			<ul class="legend" id="legend"></ul>
+		</section>
+
+		<aside class="verdicts" id="verdicts" aria-label="Kurzfassung"></aside>
+	</div>
+
+	<section>
+		<h2>Bewertung</h2>
+		<div id="shares"></div>
+		<div class="metrics" id="metrics"></div>
+	</section>
+
+	<div class="lists">
+		<section>
+			<h2>Größte Zeitfresser</h2>
+			<p class="lead">Die längsten Strecken ohne Block, der am Ende kaputt ging. Antippen springt hin.</p>
+			<ol class="jumps" id="gaps"></ol>
+		</section>
+		<section>
+			<h2>Umwege der Kamera</h2>
+			<p class="lead" id="detours-lead"></p>
+			<ol class="jumps" id="detours"></ol>
+			<h2>Warps und Stopps</h2>
+			<p class="lead" id="warps-lead"></p>
+			<ol class="jumps" id="warps"></ol>
+		</section>
+	</div>
+	<footer id="footer"></footer>
+</div>
+<div class="tip" id="tip" hidden></div>
+<script type="application/json" id="data">/*DATA*/</script>
+<script type="module">
+/*SCRIPT*/
+</script>
+</body>
+</html>

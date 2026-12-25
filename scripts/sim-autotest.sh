@@ -39,6 +39,8 @@
 #   XCLIPSEN_SIM_CLICK_DISTANCE Click Distance in blocks for this run (default: the macro default, 2.0)
 #   XCLIPSEN_SIM_SETTINGS       sim settings file ({"version":1,"settings":{...}}, see SimSettings) for this run;
 #                               needs the saved template world (not with XCLIPSEN_SIM_FRESH_WORLD=1)
+#   XCLIPSEN_SIM_RENDER         1 = draw the world and take the screenshots (3 to 13 fps with software rendering). Default: no
+#                               world picture and no screenshots, for 60 fps and more; ticks, camera and crosshair are the same
 #   XCLIPSEN_SIM_JFR            1 = record a JFR profile of the client to <output>/client.jfr
 #   XCLIPSEN_CLIENT_XMX         client heap (default 2G)
 #   XCLIPSEN_WINDOW_SIZE        WIDTHxHEIGHT (default 854x480)
@@ -146,7 +148,6 @@ if [[ ! -f "$run_dir/options.txt" ]]; then
 		pauseOnLostFocus:false
 		renderDistance:10
 		simulationDistance:10
-		maxFps:60
 		enableVsync:false
 		graphicsMode:0
 		renderClouds:"false"
@@ -158,6 +159,10 @@ if [[ ! -f "$run_dir/options.txt" ]]; then
 		soundCategory_master:0.0
 	EOF
 fi
+# Also in a run directory of an earlier version: enough frames for the bot's per-frame camera, and no AFK limit (vanilla
+# drops to 30 fps after a minute without real input, to 10 fps after ten).
+sed -i '/^maxFps:/d; /^inactivityFpsLimit:/d' "$run_dir/options.txt"
+printf '%s\n' 'maxFps:120' 'inactivityFpsLimit:"minimized"' >> "$run_dir/options.txt"
 
 width="${window_size%x*}"
 height="${window_size#*x}"
@@ -192,6 +197,7 @@ else
 	[[ -n "${XCLIPSEN_SIM_START_AT:-}" ]] && gradle_args+=("-PautotestStartAt=$XCLIPSEN_SIM_START_AT")
 fi
 [[ -n "${XCLIPSEN_SIM_DUMP_TERRAIN:-}" ]] && gradle_args+=("-PautotestDumpTerrain=$(realpath -m "$XCLIPSEN_SIM_DUMP_TERRAIN")")
+[[ "${XCLIPSEN_SIM_RENDER:-0}" == 1 ]] && gradle_args+=("-PautotestRenderWorld=true")
 [[ "${XCLIPSEN_SIM_JFR:-0}" == 1 ]] && gradle_args+=("-PtestmodAutoJfr=$out_dir/client.jfr")
 [[ -n "${XCLIPSEN_SIM_FOLLOW:-}" ]] && gradle_args+=("-PautotestFollowBullet=$XCLIPSEN_SIM_FOLLOW")
 [[ -n "${XCLIPSEN_SIM_CLICK_DISTANCE:-}" ]] && gradle_args+=("-PautotestClickDistance=$XCLIPSEN_SIM_CLICK_DISTANCE")
