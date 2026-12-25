@@ -11,6 +11,7 @@ import de.xclipsen.ircbridge.autominer.CommissionMacroOptions
 import de.xclipsen.ircbridge.autominer.MinerDriver
 import de.xclipsen.ircbridge.autominer.AutoMinerDebug
 import de.xclipsen.ircbridge.autominer.AutoMinerOptions
+import de.xclipsen.ircbridge.autominer.vein.VeinLineOverlay
 import de.xclipsen.ircbridge.automation.safety.BotStopCause
 import de.xclipsen.ircbridge.divan.DivanTreasureFeature
 import de.xclipsen.ircbridge.divan.DivanTreasureMacro
@@ -266,6 +267,7 @@ class XclipsenIrcBridgeClient : ClientModInitializer {
 		LevelRenderEvents.COLLECT_SUBMITS.register { context -> CommissionsFeature.render(context) }
 		LevelRenderEvents.COLLECT_SUBMITS.register { context -> ChScannerFeature.render(context) }
 		LevelRenderEvents.COLLECT_SUBMITS.register { context -> DivanTreasureFeature.render(context) }
+		LevelRenderEvents.COLLECT_SUBMITS.register { context -> VeinLineOverlay.render(context) }
 		LevelRenderEvents.COLLECT_SUBMITS.register { context -> FireFreezeFeature.render(context) }
 		LevelRenderEvents.COLLECT_SUBMITS.register { context -> BlazeSlayerFeature.render(context) }
 		LevelRenderEvents.COLLECT_SUBMITS.register { context -> SvenSolverFeature.render(context) }
@@ -501,7 +503,15 @@ class XclipsenIrcBridgeClient : ClientModInitializer {
 											.then(ClientCommandManager.literal("on").executes { setAutoMinerDebug(it, true) })
 											.then(ClientCommandManager.literal("off").executes { setAutoMinerDebug(it, false) }),
 									)
-									.then(devStatusCommand("failsafe") { AutoMinerBot.failsafeStatusLine(AutoMinerDriver) }),
+									.then(devStatusCommand("failsafe") { AutoMinerBot.failsafeStatusLine(AutoMinerDriver) })
+									.then(
+										devStatusCommand("line", VeinLineOverlay::statusLine)
+											.then(
+												ClientCommandManager.literal("show").executes { showVeinLine(it, steps = true) }
+													.then(ClientCommandManager.literal("level").executes { showVeinLine(it, steps = false) }),
+											)
+											.then(ClientCommandManager.literal("off").executes(::hideVeinLine)),
+									),
 							)
 							.then(
 								devStatusCommand("commissionmacro") { AutoMinerBot.statusLine(CommissionMacro) }
@@ -1265,6 +1275,23 @@ class XclipsenIrcBridgeClient : ClientModInitializer {
 		return 1
 	}
 
+	private fun showVeinLine(context: CommandContext<FabricClientCommandSource>, steps: Boolean): Int {
+		if (!requireDevMode(context)) return 0
+		VeinLineOverlay.show(context.source.client, steps)?.let { reason ->
+			context.source.sendError(Component.literal("No standing line: $reason."))
+			return 0
+		}
+		context.source.sendFeedback(Component.literal("Planning the standing line of this vein. /xclipsen dev miner line status shows the numbers, off hides it."))
+		return 1
+	}
+
+	private fun hideVeinLine(context: CommandContext<FabricClientCommandSource>): Int {
+		if (!requireDevMode(context)) return 0
+		VeinLineOverlay.off()
+		context.source.sendFeedback(Component.literal("Standing line hidden."))
+		return 1
+	}
+
 	private fun startAutoMiner(context: CommandContext<FabricClientCommandSource>): Int =
 		startMiningModule(context, AutoMinerDriver, "/xclipsen miner stop")
 
@@ -1461,6 +1488,7 @@ class XclipsenIrcBridgeClient : ClientModInitializer {
 		MacroLauncher.onTick(client)
 		HideonleafBot.onTick(client)
 		AutoMinerBot.onTick(client)
+		VeinLineOverlay.onTick(config.devModeEnabled)
 		DivanTreasureMacro.onTick(client)
 		HideonleafTelemetry.onTick(client)
 		HideonleafDebugUpload.onTick()
@@ -1586,6 +1614,7 @@ class XclipsenIrcBridgeClient : ClientModInitializer {
 		ShulkerTracerRenderer.onWorldChange()
 		HideonleafBot.onWorldChange(disconnect = playDisconnect)
 		AutoMinerBot.onWorldChange(disconnect = playDisconnect)
+		VeinLineOverlay.onWorldChange()
 		DivanTreasureMacro.onWorldChange(disconnect = playDisconnect)
 		HideonleafTelemetry.onWorldChange(disconnect = playDisconnect)
 		if (playDisconnect) HideonleafDebugUpload.onDisconnect()

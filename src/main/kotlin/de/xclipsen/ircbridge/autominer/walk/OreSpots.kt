@@ -124,9 +124,9 @@ internal object OreSpots {
 
 	/**
 	 * The eye at ([eyeX], [eyeY], [eyeZ]) sees an open face of [ore]: a face towards the eye whose neighbour is
-	 * passable, its centre reached by a straight line through passable cells only.
+	 * passable, its centre reached by a straight line through passable cells only and at most [reach] long.
 	 */
-	fun visibleFrom(cells: WarpCells, eyeX: Double, eyeY: Double, eyeZ: Double, ore: Long): Boolean {
+	fun visibleFrom(cells: WarpCells, eyeX: Double, eyeY: Double, eyeZ: Double, ore: Long, reach: Double = Double.MAX_VALUE): Boolean {
 		val bx = BlockPos.getX(ore)
 		val by = BlockPos.getY(ore)
 		val bz = BlockPos.getZ(ore)
@@ -136,6 +136,7 @@ internal object OreSpots {
 			val pz = bz + 0.5 + face[2] * 0.5
 			// The face must point towards the eye and open onto a passable cell.
 			if ((eyeX - px) * face[0] + (eyeY - py) * face[1] + (eyeZ - pz) * face[2] <= 0.0) continue
+			if ((eyeX - px) * (eyeX - px) + (eyeY - py) * (eyeY - py) + (eyeZ - pz) * (eyeZ - pz) > reach * reach) continue
 			if (!WalkCells.passable(cells.flags(bx + face[0], by + face[1], bz + face[2]))) continue
 			if (lineOfSight(cells, eyeX, eyeY, eyeZ, px + face[0] * 0.02, py + face[1] * 0.02, pz + face[2] * 0.02)) return true
 		}
