@@ -14,6 +14,7 @@ import de.xclipsen.ircbridge.autominer.AutoMinerDebug
 import de.xclipsen.ircbridge.autominer.AutoMinerOptions
 import de.xclipsen.ircbridge.autominer.vein.VeinLineOverlay
 import de.xclipsen.ircbridge.automation.safety.BotStopCause
+import de.xclipsen.ircbridge.debug.PathMeasure
 import de.xclipsen.ircbridge.divan.DivanTreasureFeature
 import de.xclipsen.ircbridge.divan.DivanTreasureMacro
 import de.xclipsen.ircbridge.hideonleaf.HideonleafBot
@@ -173,6 +174,7 @@ class XclipsenIrcBridgeClient : ClientModInitializer {
 			ExperimentsProfitTracker.shutdown()
 			HideonleafTelemetry.shutdown()
 			HideonleafDebugUpload.shutdown()
+			PathMeasure.stop("client closed")
 			MiningDiagnostics.shutdown()
 			HighClassDiceTrackerFeature.shutdown()
 			MortDoorBarrierFeature.onWorldChange()
@@ -232,6 +234,7 @@ class XclipsenIrcBridgeClient : ClientModInitializer {
 			ExperimentsProfitTracker.onGameMessage(message, overlay)
 			HideonleafTelemetry.onGameMessage(message, overlay)
 			MiningDiagnostics.onGameMessage(message, overlay)
+			PathMeasure.onGameMessage(message)
 			onDivanMessage(message.string, overlay)
 			if (!overlay) WaypointFeature.onChatMessage(message)
 			if (!overlay) ExperimentationTableFeature.onChatMessage(message)
@@ -242,6 +245,7 @@ class XclipsenIrcBridgeClient : ClientModInitializer {
 			MousematFeature.onIncomingGameMessage(message, overlay, "game-canceled")
 			AutoSetSpawnFeature.onIncomingGameMessage(message, overlay)
 			ProfilesFeature.onIncomingGameMessage(message, overlay, "game-canceled")
+			PathMeasure.onGameMessage(message)
 		}
 		ClientReceiveMessageEvents.CHAT.register { message, _, _, _, _ ->
 			ChimeraBookDropEffectsFeature.onIncomingChatMessage(message)
@@ -519,6 +523,7 @@ class XclipsenIrcBridgeClient : ClientModInitializer {
 								devStatusCommand("commissionmacro") { AutoMinerBot.statusLine(CommissionMacro) }
 									.then(devStatusCommand("failsafe") { AutoMinerBot.failsafeStatusLine(CommissionMacro) }),
 							)
+							.then(PathMeasure.devCommand(::requireDevMode))
 							.then(HideonleafFightRecorder.devCommand(::requireDevMode))
 							.then(HideonleafEscapeCache.devCommand(::requireDevMode))
 							.then(worldScanCommand())
@@ -1422,6 +1427,7 @@ class XclipsenIrcBridgeClient : ClientModInitializer {
 			if (!enabled) {
 				WorldScanAnalyzer.cancel()
 				GuiRecorder.stop(Minecraft.getInstance(), "development mode disabled", GuiRecorder::announce)
+				PathMeasure.stop("developer mode off")
 			}
 			backendBridge.configure(config)
 			if (previous != enabled) {
@@ -1494,6 +1500,8 @@ class XclipsenIrcBridgeClient : ClientModInitializer {
 		DivanTreasureMacro.onTick(client)
 		HideonleafTelemetry.onTick(client)
 		HideonleafDebugUpload.onTick()
+		ServerTickTracker.onClientTick()
+		PathMeasure.onTick(client)
 		MiningDiagnostics.onTick(client)
 		AutoSprintFeature.onTick(client)
 		M5Feature.onTick(client)
@@ -1598,6 +1606,8 @@ class XclipsenIrcBridgeClient : ClientModInitializer {
 
 	private fun resetPlayerRuntimeState(playDisconnect: Boolean) {
 		GuiRecorder.stop(Minecraft.getInstance(), "disconnected", GuiRecorder::announce)
+		// Before the server tick count starts over, which the recording ends with.
+		PathMeasure.stop(if (playDisconnect) "disconnected" else "world change")
 		WorldScanAnalyzer.cancel()
 		HideonleafScanner.reset()
 		ServerTickTracker.reset()

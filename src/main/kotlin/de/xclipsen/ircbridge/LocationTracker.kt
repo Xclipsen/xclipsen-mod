@@ -315,6 +315,15 @@ object LocationTracker {
 		serverClosingSeconds = closing
 	}
 
+	/** The raw sidebar lines on any island, read now, for a one-off look; [currentZone] and [currentCold] follow the Dwarven Mines. */
+	internal fun sidebarLines(client: Minecraft): List<String> {
+		val scoreboard = client.level?.scoreboard ?: return emptyList()
+		val objective = scoreboard.getDisplayObjective(net.minecraft.world.scores.DisplaySlot.SIDEBAR) ?: return emptyList()
+		return scoreboard.listPlayerScores(objective).mapNotNull { entry ->
+			scoreboard.getPlayersTeam(entry.owner)?.let { it.playerPrefix.string + it.playerSuffix.string }
+		}
+	}
+
 	/** The Cold of one sidebar line ("Cold: §b-12❄", shown negative), or null for another line. */
 	internal fun coldFromSidebarLine(raw: String): Int? {
 		val line = ChatFormatting.stripFormatting(raw).orEmpty().filterNot(Char::isISOControl)

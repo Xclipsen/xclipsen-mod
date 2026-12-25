@@ -31,6 +31,8 @@ internal object AotvItems {
 
 	fun etherwarpRange(stack: ItemStack): Double = ETHERWARP_BASE_RANGE + tunedTransmission(stack)
 
+	fun transmissionRange(stack: ItemStack): Double = TRANSMISSION_BASE_RANGE + tunedTransmission(stack)
+
 	/** Hotbar slot (0..8) of an AOTV/AOTE, the first one with Etherwarp merged, else the first one; -1 when none. */
 	fun findAotvSlot(player: LocalPlayer): Int {
 		var first = -1
@@ -75,7 +77,7 @@ internal object AotvItems {
 	}
 
 	/** [etherwarp cost, instant transmission cost] from "Mana Cost: N" lines below each ability header. */
-	private fun loreManaCosts(stack: ItemStack): Array<Int?> {
+	fun loreManaCosts(stack: ItemStack): Array<Int?> {
 		val costs = arrayOfNulls<Int>(2)
 		val lines = stack.get(DataComponents.LORE)?.lines() ?: return costs
 		var section = -1

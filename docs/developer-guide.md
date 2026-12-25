@@ -111,7 +111,7 @@ its name to `ACCOUNT_FIELDS` in `BridgeConfigManager.kt`. Today that set holds `
 | HUD | `XclipsenHudElement.kt`, `XclipsenHudManager.kt`, `XclipsenHudEditorScreen.kt` |
 | World rendering | `XclipsenWorldRenderUtils`, `XclipsenGeometryBuffers` |
 | Network | `ClientBackendBridgeService.kt` (mod backend + IRC bridge), `ModBackendSessionLogin.kt`, `minigame/client/MinigameNetwork.kt` |
-| Sub-packages | `mixin/` (Kotlin mixins, listed in `src/main/resources/xclipsen-mod.mixins.json`), `minigame/{core,games,client,ui}` (`docs/minigames.md`), `hideonleaf/`, `automation/` (shared input, rotation and etherwarp helpers; `automation/safety/`: the bot failsafes, `docs/bot-safety.md`), `debug/` (debug-trace upload to the mod backend), `divan/` (Divan Treasure Macro and its Metal Detector solver) |
+| Sub-packages | `mixin/` (Kotlin mixins, listed in `src/main/resources/xclipsen-mod.mixins.json`), `minigame/{core,games,client,ui}` (`docs/minigames.md`), `hideonleaf/`, `automation/` (shared input, rotation and etherwarp helpers; `automation/travel/`: shared walking and warping, imports no feature module; `automation/safety/`: the bot failsafes, `docs/bot-safety.md`), `debug/` (debug-trace upload to the mod backend), `divan/` (Divan Treasure Macro and its Metal Detector solver) |
 | Java | only `src/main/java/net/minecraft/...` for package-private helpers |
 | Tests | `src/test` (JUnit), `src/gametest` (headless client screenshots), `src/testmod` (dev-only fake Hypixel) |
 
