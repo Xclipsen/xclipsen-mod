@@ -76,7 +76,7 @@ other failsafe stays on while walking (forced rotation, teleport, held slot, isl
 - AOTV Travel (the option, la 2026-12-20; on the run since 2026-12-25): the traveler may warp along the way
   ([travel.md](travel.md#warps)); the `WARP` and `AOTV` events take the tool back in hand afterwards.
 - The way back (`beginReturn`): at 85 Cold (`LocationTracker.currentCold`, the sidebar's "Cold: -N❄") it warps to the
-  Base Camp (`AutoMinerBot.travel`, `CampWarp`), whose campfire resets the Cold, and walks back in; the next cold
+  Base Camp (`AutoMinerBot.travel`, `WarpCommand`), whose campfire resets the Cold, and walks back in; the next cold
   return waits until the Cold fell to 50. A freeze to death ("You froze to death", or the Cold at 95+ just before the
   teleport) is an expected teleport and goes on the same way. After Hypixel announced a restart ("[Important] This
   server will restart soon", or the sidebar's "Server closing: m:ss", `LocationTracker.serverClosingSeconds`) the

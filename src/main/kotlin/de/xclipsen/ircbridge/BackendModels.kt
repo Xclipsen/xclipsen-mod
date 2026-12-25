@@ -1,5 +1,6 @@
 package de.xclipsen.ircbridge
 
+import de.xclipsen.ircbridge.automation.travel.LearnedWarp
 import de.xclipsen.ircbridge.autominer.AutoMinerOptions
 import de.xclipsen.ircbridge.autominer.AutoMinerTargets
 import de.xclipsen.ircbridge.hideonleaf.HideonleafMacroOptions
@@ -482,6 +483,10 @@ class BridgeConfig {
 	@JvmField var minigameInviteToasts: Boolean = true
 	@JvmField var minigameSounds: Boolean = true
 	@JvmField var minigameProgress: MinigameProgress = MinigameProgress()
+	/** `/warp` destinations this account has not unlocked, by id with the time Hypixel said so (account progress). */
+	@JvmField var travelWarpsLocked: MutableMap<String, Long> = mutableMapOf()
+	/** Where `/warp` destinations land and how long they take, as measured in the game. */
+	@JvmField var travelWarpsLearned: MutableMap<String, LearnedWarp> = mutableMapOf()
 	/** Interface module: the Nebula UI accent, canonical uppercase `#RRGGBB`. */
 	@JvmField var uiAccentColor: String = XclipsenUiTokens.DEFAULT_ACCENT_HEX
 	@JvmField var uiAnimationsEnabled: Boolean = true
@@ -870,6 +875,8 @@ class BridgeConfig {
 		it.minigameInviteToasts = minigameInviteToasts
 		it.minigameSounds = minigameSounds
 		it.minigameProgress = minigameProgress.copy()
+		it.travelWarpsLocked = travelWarpsLocked.toMutableMap()
+		it.travelWarpsLearned = travelWarpsLearned.mapValues { entry -> entry.value.copy() }.toMutableMap()
 		it.uiAccentColor = uiAccentColor
 		it.uiAnimationsEnabled = uiAnimationsEnabled
 		it.uiLastCategory = uiLastCategory

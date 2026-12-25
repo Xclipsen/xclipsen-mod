@@ -5,6 +5,7 @@ import com.mojang.brigadier.arguments.StringArgumentType
 import com.mojang.brigadier.builder.LiteralArgumentBuilder
 import com.mojang.brigadier.context.CommandContext
 import de.xclipsen.ircbridge.automation.AotvMana
+import de.xclipsen.ircbridge.automation.travel.WarpWatch
 import de.xclipsen.ircbridge.autominer.AutoMinerBot
 import de.xclipsen.ircbridge.autominer.AutoMinerDriver
 import de.xclipsen.ircbridge.autominer.CommissionMacro
@@ -125,6 +126,13 @@ class XclipsenIrcBridgeClient : ClientModInitializer {
 		HideonleafMacroOptions.apply(config)
 		AutoMinerOptions.apply(config)
 		CommissionMacroOptions.apply(config)
+		WarpWatch.connect({ config.travelWarpsLocked }, { config.travelWarpsLearned }) {
+			try {
+				saveCurrentConfig()
+			} catch (exception: IOException) {
+				LOGGER.warn("Could not save what was learned about a warp", exception)
+			}
+		}
 		LocationTracker.init()
 		minigameController.initialize()
 		HideonleafShardTracker.init()
@@ -229,7 +237,7 @@ class XclipsenIrcBridgeClient : ClientModInitializer {
 			ChimeraBookDropEffectsFeature.onIncomingGameMessage(message, overlay)
 			ProfilesFeature.onIncomingGameMessage(message, overlay)
 			DailiesFeature.onIncomingGameMessage(message, overlay)
-			if (overlay) AotvMana.onActionBar(message)
+			if (overlay) AotvMana.onActionBar(message) else WarpWatch.onMessage(message.string, System.currentTimeMillis())
 			HideonleafBot.onGameMessage(message, overlay)
 			AutoMinerBot.onGameMessage(message, overlay)
 			HideonleafProfitTracker.onGameMessage(message, overlay)
@@ -872,7 +880,12 @@ class XclipsenIrcBridgeClient : ClientModInitializer {
 	fun saveAndApplyConfig(config: BridgeConfig) {
 		// No screen edits minigame progress; it changes at runtime (match results, opponents, solo bests), so the
 		// live object wins over the stale copy a screen took when it opened.
-		if (config !== this.config) config.minigameProgress = this.config.minigameProgress.copy()
+		if (config !== this.config) {
+			config.minigameProgress = this.config.minigameProgress.copy()
+			// Nor what the travel learned about the warps.
+			config.travelWarpsLocked = this.config.travelWarpsLocked.toMutableMap()
+			config.travelWarpsLearned = this.config.travelWarpsLearned.mapValues { it.value.copy() }.toMutableMap()
+		}
 		try {
 			configManager.save(config)
 		} catch (exception: IOException) {
@@ -1497,6 +1510,7 @@ class XclipsenIrcBridgeClient : ClientModInitializer {
 		HideonleafScanner.onEndTick(client)
 		// Before the macros' own ticks, so a macro the launcher starts takes its first tick right away (a start that waited
 		// for its loadout swap begins from the Profiles tick, one tick later).
+		WarpWatch.onTick(client)
 		HideonleafJumpBoostOff.onTick(client)
 		MacroLauncher.onTick(client)
 		HideonleafBot.onTick(client)
@@ -1656,6 +1670,7 @@ class XclipsenIrcBridgeClient : ClientModInitializer {
 		CommissionTracker.reset()
 		FireFreezeFeature.onWorldChange()
 		if (playDisconnect) MineshaftAutoWarpFeature.onDisconnect() else MineshaftAutoWarpFeature.onWorldChange()
+		if (playDisconnect) WarpWatch.onDisconnect()
 		HideonleafShardTracker.onWorldChange()
 		HideonleafProfitTracker.onWorldChange()
 		ExperimentsProfitTracker.onWorldChange()
