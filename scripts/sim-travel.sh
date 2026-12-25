@@ -8,7 +8,8 @@
 #   trips     numbers of the list, comma-separated; 4 means 4a and 4b (default: all of the island)
 #
 # Environment (all optional; the client settings of scripts/sim-autotest.sh work too):
-#   XCLIPSEN_TRIP_PROFILE   P1 (default), P1b, P2 to P12, or P0 (as the trips ran before the profiles): docs/testing.md
+#   XCLIPSEN_TRIP_PROFILE   P1 (default), P1b, P2 to P12, or P0 (as the trips ran before the profiles): docs/testing.md;
+#                           several, comma-separated, run one after the other in the same client
 #   XCLIPSEN_TRIP_SEED      seed of the disturbances (default 1)
 #   XCLIPSEN_TRIP_REPEATS   how often every trip runs (default 1)
 #   XCLIPSEN_TRIP_SET       more sim settings for every trip, key=value[,key=value...]
@@ -32,13 +33,15 @@ fi
 [[ -n "${XCLIPSEN_TRIP_DIR:-}" ]] && XCLIPSEN_TRIP_DIR="$(realpath "$XCLIPSEN_TRIP_DIR")"
 export XCLIPSEN_TRIP_TRIPS="${2:-}"
 export XCLIPSEN_TRIP_PROFILE="${XCLIPSEN_TRIP_PROFILE:-P1}"
-label="${XCLIPSEN_TRIP_LABEL:-travel-${XCLIPSEN_TRIP_PROFILE,,}-$(date +%s)}"
+default_label="travel-${XCLIPSEN_TRIP_PROFILE,,}-$(date +%s)"
+label="${XCLIPSEN_TRIP_LABEL:-${default_label//,/-}}"
 if ! [[ "$XCLIPSEN_TRIP_TRIPS" =~ ^[0-9a-z,]*$ ]]; then
 	echo "Trips are numbers of the list like 4 or 4a, comma-separated, got '$XCLIPSEN_TRIP_TRIPS'." >&2
 	exit 2
 fi
-if ! [[ "$XCLIPSEN_TRIP_PROFILE" =~ ^[Pp]([0-9]|1[0-2]|1[Bb])$ ]]; then
-	echo "XCLIPSEN_TRIP_PROFILE must be P0 to P12 or P1b, got '$XCLIPSEN_TRIP_PROFILE'." >&2
+profile='[Pp]([0-9]|1[0-2]|1[Bb])'
+if ! [[ "$XCLIPSEN_TRIP_PROFILE" =~ ^$profile(,$profile)*$ ]]; then
+	echo "XCLIPSEN_TRIP_PROFILE must be P0 to P12 or P1b, or several of them comma-separated, got '$XCLIPSEN_TRIP_PROFILE'." >&2
 	exit 2
 fi
 if ! [[ "$label" =~ ^[A-Za-z0-9._-]+$ ]]; then

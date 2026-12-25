@@ -22,7 +22,7 @@ import kotlin.math.sqrt
  * profile and the trip's disturbances, puts the player at the start, lets the mod's walker ([TripWalker]) travel to the goal
  * and logs every tick, warp and fall. Around the trip [TripReference] says how fast a body could have been: the whole way
  * on foot before it, the parts between the warps the walker took after it. scripts/sim-travel-report.py judges the log.
- * Environment: `XCLIPSEN_TRIP_PROFILE` (P1), `XCLIPSEN_TRIP_TRIPS` (all), `XCLIPSEN_TRIP_REPEATS` (1), `XCLIPSEN_TRIP_SEED` (1),
+ * Environment: `XCLIPSEN_TRIP_PROFILE` (P1; several, comma-separated, run one after the other), `XCLIPSEN_TRIP_TRIPS` (all), `XCLIPSEN_TRIP_REPEATS` (1), `XCLIPSEN_TRIP_SEED` (1),
  * `XCLIPSEN_TRIP_SET` (more sim settings, key=value,...). Client thread only.
  */
 object TravelTrips {
@@ -46,7 +46,7 @@ object TravelTrips {
 
 	private enum class Step { SETUP, SETTLE, TRAVEL, COAST, RESULT, DONE }
 
-	private class Run(val trip: TravelTrip, val number: Int) {
+	private class Run(val profile: String, val trip: TravelTrip, val number: Int) {
 		val id = "${trip.id}#$number"
 	}
 
@@ -60,7 +60,9 @@ object TravelTrips {
 	private var stepTicks = 0
 	private var runs: List<Run> = emptyList()
 	private var index = 0
-	private var profile = "p1"
+	/** Logs the start of a profile's trips. */
+	private var announce: (String) -> Unit = {}
+	private var profile = ""
 	private var seed = 1
 	private var extraSettings: List<Pair<String, String>> = emptyList()
 	private val walker = TripWalker { line -> LOGGER.info("[Trips t={}] {}", now(), line) }
@@ -100,16 +102,18 @@ object TravelTrips {
 	}
 
 	fun start(island: TravelIsland) {
-		profile = env("PROFILE", "p1").lowercase(Locale.ROOT)
+		val profiles = env("PROFILE", "p1").lowercase(Locale.ROOT).split(',').map(String::trim).filter(String::isNotEmpty)
 		seed = env("SEED", "1").toIntOrNull() ?: 1
 		extraSettings = env("SET", "").split(',').filter { '=' in it }.map { entry -> entry.split('=', limit = 2).let { it[0].trim() to it[1].trim() } }
 		val repeats = (env("REPEATS", "1").toIntOrNull() ?: 1).coerceIn(1, MAX_REPEATS)
 		val trips = TripList.select(island.trips, env("TRIPS", "").split(',', ' ').filter(String::isNotEmpty))
-		runs = (1..repeats).flatMap { number -> trips.map { Run(it, number) } }
+		val unknown = profiles.filter { SimSettings.preset(it) == null }
+		if (unknown.isNotEmpty()) LOGGER.error("[Trips] there is no profile {}", unknown)
+		runs = (profiles - unknown.toSet()).flatMap { name -> (1..repeats).flatMap { number -> trips.map { Run(name, it, number) } } }
 		index = 0
-		LOGGER.info("[Trips] START island={} profile={} seed={} repeats={} trips={}", island.name, profile, seed, repeats, trips.joinToString(",") { it.id })
-		if (SimSettings.preset(profile) == null) LOGGER.error("[Trips] there is no profile '{}'", profile)
-		if (runs.isEmpty() || SimSettings.preset(profile) == null) finish() else setStep(Step.SETUP)
+		profile = ""
+		announce = { name -> LOGGER.info("[Trips] START island={} profile={} seed={} repeats={} trips={}", island.name, name, seed, repeats, trips.joinToString(",") { it.id }) }
+		if (runs.isEmpty()) finish() else setStep(Step.SETUP)
 	}
 
 	/** Instead of each frame ([de.xclipsen.testmod.mixin.MinecraftRenderFrameMixin]): the smooth camera at about 60 fps. */
@@ -130,6 +134,10 @@ object TravelTrips {
 		val run = runs[index]
 		when (step) {
 			Step.SETUP -> {
+				if (run.profile != profile) {
+					profile = run.profile
+					announce(profile)
+				}
 				if (stepTicks == 1) setup = onServer(client) { server, target -> prepare(server, target, run) }
 				val ready = setup ?: return
 				if (!ready.isDone) return
@@ -162,7 +170,7 @@ object TravelTrips {
 	/** Server thread: profile, disturbances, teleport to the start; the answer is the best time on foot, 0 without a way. */
 	private fun prepare(server: MinecraftServer, player: ServerPlayer, run: Run): Double {
 		val trip = run.trip
-		SimSettings.applyPreset(checkNotNull(SimSettings.preset(profile)))
+		SimSettings.applyPreset(checkNotNull(SimSettings.preset(run.profile)))
 		(listOf("travelSeed" to seed.toString()) + trip.settings + extraSettings).forEach { (key, value) ->
 			val setting = requireNotNull(SimSettings.byKey(key)) { "there is no sim setting '$key'" }
 			require(setting.load(JsonParser.parseString(value))) { "$key cannot be $value" }

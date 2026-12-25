@@ -4,8 +4,9 @@ the pass numbers and which of them miss their limit, and two runs side by side.
 
 Usage: scripts/sim-travel-report.py [--compare <client.log>[,<client.log>...]] <client.log> [<client.log> ...]
 
-Several logs are one run: one per island, or more of the same island as further repeats of its trips. Logs of the walker's
-trips from before this script (`[Trips ...]` of scripts/sim-walker.sh) work too, without the numbers they do not hold.
+Several logs are one run: one per island, or more of the same island as further repeats of its trips. Profiles are judged
+apart, however they are spread over the logs. Logs of the walker's trips from before this script (`[Trips ...]` of
+scripts/sim-walker.sh) work too, without the numbers they do not hold.
 
 LIMITS hold for every trip, except where the trip itself is a disturbance; the style of the way (STYLE) is judged over
 all trips. RULES are the extra rules of single trips (last column of the lists in src/testmod/resources/xclipsen_testmod_trips).
@@ -80,10 +81,10 @@ class Run:
 
 
 def read(paths):
-    """Every run of the logs, by (island, trip#number), and the profile."""
-    runs, order, profile, wanted, repeats = {}, [], "", [], {}
+    """Every run of the logs, by (island, trip#number), and the profile; with several of them the island is "<island> <profile>"."""
+    runs, order, profiles, wanted, repeats = {}, [], [], [], {}
     for path in paths:
-        island, current, earlier = "?", None, 0
+        island, current, earlier, finished = ("?", ""), None, 0, True
 
         def run(key):
             trip, _, number = key.partition("#")
@@ -129,17 +130,23 @@ def read(paths):
                         current.events.append((int(match[1]), match[2], match[3]))
                 elif match := START.search(line):
                     if match[1]:
-                        island, profile = match[1], "P" + match[2][1:].lower()
+                        island, finished = (match[1], "P" + match[2][1:].lower()), False
+                        if island[1] not in profiles:
+                            profiles.append(island[1])
                         earlier = repeats.get(island, 0)
                         repeats[island] = earlier + int(match[4])
                         wanted += [(island, f"{trip}#{n}") for n in range(earlier + 1, repeats[island] + 1) for trip in match[5].split(",") if trip]
                     else:
-                        island = "glacite"
+                        island = ("glacite", "")
+                elif "[Trips] FINISHED" in line:
+                    finished = True
+        if not finished:
+            print(f"{path}: the run ended before its last trip")
     for place in wanted:
         if place not in runs:
             runs[place] = Run(place[1])
             order.append(place)
-    return [(place, runs[place]) for place in order], profile
+    return [((" ".join(place[0]).strip() if len(profiles) > 1 else place[0][0], place[1]), runs[place]) for place in order], ", ".join(profiles)
 
 
 def measure(run):
@@ -482,7 +489,11 @@ def main():
     if len(islands) > 1:
         for island in islands:
             summary(island, total([run for run in runs if run[0][0] == island]))
-    summary("all", total(runs))
+    if ", " in profile:
+        for name in profile.split(", "):
+            summary(f"all {name}", total([run for run in runs if run[0][0].endswith(" " + name)]))
+    else:
+        summary("all", total(runs))
     if arguments.compare:
         old, _ = judge(arguments.compare.split(","))
         side_by_side(old, runs)

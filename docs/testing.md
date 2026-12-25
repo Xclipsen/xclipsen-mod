@@ -271,6 +271,7 @@ there. One client start per island runs all its trips; nothing is drawn, so a tr
 scripts/sim-travel.sh                                       # every island and trip, as la plays (profile P1)
 scripts/sim-travel.sh hub,crimson 4,13                      # trips 4a, 4b and 13a ... on two islands
 XCLIPSEN_TRIP_PROFILE=P8 XCLIPSEN_TRIP_REPEATS=3 scripts/sim-travel.sh glacite
+XCLIPSEN_TRIP_PROFILE=P1,P1b,P2 scripts/sim-travel.sh hub   # one client start for several players, judged apart
 XCLIPSEN_TRIP_COMPARE=<earlier client.log> scripts/sim-travel.sh hub    # before -> now, trip by trip
 python3 -I scripts/sim-travel-report.py [--compare <logs>] <client.log> ...
 ```
