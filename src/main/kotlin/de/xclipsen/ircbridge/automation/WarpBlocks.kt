@@ -26,6 +26,7 @@ import net.minecraft.world.level.block.FlowerPotBlock
 import net.minecraft.world.level.block.GrindstoneBlock
 import net.minecraft.world.level.block.HangingRootsBlock
 import net.minecraft.world.level.block.LadderBlock
+import net.minecraft.world.level.block.LavaCauldronBlock
 import net.minecraft.world.level.block.LeverBlock
 import net.minecraft.world.level.block.LoomBlock
 import net.minecraft.world.level.block.MagmaBlock
@@ -79,7 +80,10 @@ import java.util.IdentityHashMap
 internal object WarpBlocks {
 	/** Feet or head may occupy the cell (no or negligible collision, not harmful). */
 	const val PASSABLE = 1
-	/** The block can be stood on (collision top between 0.5 and 1.0, not harmful). */
+	/**
+	 * The block can be stood on: it holds a body in the middle of its cell between 0.5 and 1.0 ([WarpBlockInfo.floor]), and
+	 * is not harmful. A thin plate at one side (open trapdoor, door, ladder) or a rim (cauldron, composter) holds none.
+	 */
 	const val SUPPORT = 2
 	/** The etherwarp ray passes through the block. */
 	const val ETHER_PASS = 4
@@ -90,7 +94,7 @@ internal object WarpBlocks {
 	/** Clicking it would interact (containers, doors, ...): never used as an etherwarp target. */
 	const val NO_TARGET = 32
 	const val WATER = 64
-	/** Hurts or traps a body inside or on it (fire, lava, magma, cactus, berry bushes, cobwebs, powder snow, ...). */
+	/** Hurts or traps a body inside or on it (fire, lit campfires, lava, magma, cactus, berry bushes, cobwebs, powder snow, ...). */
 	const val HARMFUL = 128
 	/** Unknown or unloaded cell; never stored in a section. */
 	const val UNKNOWN = 256
@@ -105,6 +109,8 @@ internal object WarpBlocks {
 	 * vanilla's lift out of the water over a bank (the body moved up 0.6 must be free) collides with it.
 	 */
 	const val SWIM_LID = 1024
+	/** Holds a body in it but does not hurt it (cobweb); always [HARMFUL] as well. */
+	const val STICKY = 4096
 	const val AIR = PASSABLE or ETHER_PASS
 	private const val MAX_IDS = 32_000
 	private const val SOLID_FALLBACK_ID = 1
@@ -197,15 +203,21 @@ internal object WarpBlocks {
 			empty -> 0.0
 			else -> shape.max(Direction.Axis.Y)
 		}
+		// Real collision boxes: the 0.6×1.8 body test collides with carpets like the server's noBlockCollision does.
+		val boxes = when {
+			shape == null -> FULL_BOX
+			else -> shape.toAabbs().flatMap { listOf(it.minX, it.minY, it.minZ, it.maxX, it.maxY, it.maxZ) }.toDoubleArray()
+		}
 		val fluid = state.fluidState
-		val danger = fluid.`is`(FluidTags.LAVA) || isHarmful(block)
+		val danger = fluid.`is`(FluidTags.LAVA) || isHarmful(state)
 
 		var flags = 0
 		if (!danger && (empty || top <= 0.2)) flags = flags or PASSABLE
-		if (!danger && !empty && top >= 0.5 && top <= 1.0) flags = flags or SUPPORT
+		if (!danger && WarpBlockInfo.floorOf(boxes) >= 0.5 && top <= 1.0) flags = flags or SUPPORT
 		if (top > 1.0) flags = flags or TALL
 		if (fluid.`is`(FluidTags.WATER)) flags = flags or WATER
 		if (danger) flags = flags or HARMFUL
+		if (block is WebBlock) flags = flags or STICKY
 
 		flags = flags or etherFlags(
 			thinTarget = isThinTarget(block),
@@ -220,11 +232,6 @@ internal object WarpBlocks {
 		if (flags and PASSABLE != 0 && isSnag(block)) flags = flags or SNAG
 		if (state.`is`(Blocks.LILY_PAD)) flags = flags or SWIM_LID
 
-		// Real collision boxes: the 0.6×1.8 body test collides with carpets like the server's noBlockCollision does.
-		val boxes = when {
-			shape == null -> FULL_BOX
-			else -> shape.toAabbs().flatMap { listOf(it.minX, it.minY, it.minZ, it.maxX, it.maxY, it.maxZ) }.toDoubleArray()
-		}
 		var aotv = 0
 		// Transmission cell rules of the sim: carpets count as shapeless, ladders and snow layers as passable.
 		val carpet = block is CarpetBlock
@@ -287,9 +294,12 @@ internal object WarpBlocks {
 		return false
 	}
 
-	private fun isHarmful(block: Block): Boolean =
-		block is BaseFireBlock || block is CactusBlock || block is MagmaBlock || block is SweetBerryBushBlock ||
-			block is WebBlock || block is PowderSnowBlock || block is CampfireBlock || block is WitherRoseBlock
+	private fun isHarmful(state: BlockState): Boolean {
+		val block = state.block
+		return block is BaseFireBlock || block is CactusBlock || block is MagmaBlock || block is SweetBerryBushBlock ||
+			block is WebBlock || block is PowderSnowBlock || block is WitherRoseBlock || block is LavaCauldronBlock ||
+			block is CampfireBlock && state.getValue(CampfireBlock.LIT)
+	}
 
 	private fun isThinTarget(block: Block): Boolean =
 		block is SignBlock || block is BannerBlock || block is WallBannerBlock || block is TripWireHookBlock ||
@@ -329,6 +339,30 @@ internal class WarpBlockInfo(val flags: Int, val aotv: Int, val boxes: DoubleArr
 			index += 6
 		}
 		max
+	}
+
+	/**
+	 * Where the feet of a body in the middle of the cell rest on this block, relative to its cell: [top] for nearly all
+	 * blocks, lower inside a rim (a hopper's funnel), 0 where the body has nothing under it (an open trapdoor, a ladder).
+	 */
+	val floor: Double = floorOf(boxes)
+
+	companion object {
+		/** The 0.6 wide body in the middle of a cell. */
+		private const val BODY_MIN = 0.2
+		private const val BODY_MAX = 0.8
+
+		/** [floor] of a block with these collision boxes. */
+		fun floorOf(boxes: DoubleArray): Double {
+			var best = 0.0
+			var index = 0
+			while (index + 5 < boxes.size) {
+				val under = boxes[index] < BODY_MAX && boxes[index + 2] < BODY_MAX && boxes[index + 3] > BODY_MIN && boxes[index + 5] > BODY_MIN
+				if (under && boxes[index + 4] > best) best = boxes[index + 4]
+				index += 6
+			}
+			return best
+		}
 	}
 }
 

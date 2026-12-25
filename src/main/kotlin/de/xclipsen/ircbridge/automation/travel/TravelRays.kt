@@ -184,7 +184,7 @@ internal object TravelRays {
 	 */
 	fun feetY(cells: WarpCells, x: Int, y: Int, z: Int): Double {
 		val below = cells.info(x, y - 1, z)
-		val floor = y - 1 + if (below.flags and SUPPORT != 0) below.top.coerceIn(0.0, 1.0) else 1.0
+		val floor = y - 1 + if (below.flags and SUPPORT != 0) below.floor.coerceIn(0.0, 1.0) else 1.0
 		val layer = cells.info(x, y, z)
 		return if (layer.flags and PASSABLE != 0 && layer.top > 0.0) max(floor, y + layer.top.coerceAtMost(1.0)) else floor
 	}
