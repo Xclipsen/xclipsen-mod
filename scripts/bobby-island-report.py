@@ -611,7 +611,7 @@ def choose(copies):
             visit = visits[(option[3], key)]
             hurt = (option[3], key) in cut or (not option[1][3] and lost[visit] > VIEW_LOSS * seen[visit])
             numbered = os.path.basename(option[3]).isdigit()  # unnumbered folders mix all islands of a server
-            return numbered and not hurt, option[1][3] > 0 or (numbered and not hurt), option[0]
+            return numbered and not hurt, option[1][3] > 0 or (numbered and not hurt), not hurt, option[0]
         result[key] = max(options, key=rank)
     return result
 
