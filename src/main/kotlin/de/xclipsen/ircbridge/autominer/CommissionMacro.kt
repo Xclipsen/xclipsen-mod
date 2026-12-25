@@ -9,6 +9,7 @@ import de.xclipsen.ircbridge.IslandType
 import de.xclipsen.ircbridge.LauncherMacro
 import de.xclipsen.ircbridge.LocationTracker
 import de.xclipsen.ircbridge.MacroLauncher
+import de.xclipsen.ircbridge.MiningSpreadFeature
 import de.xclipsen.ircbridge.XclipsenKeys
 import de.xclipsen.ircbridge.automation.AutomationDebug
 import de.xclipsen.ircbridge.automation.AutomationInput
@@ -96,6 +97,8 @@ internal object CommissionMacro : MinerDriver {
 	private var gearNote = ""
 	/** Commission ores the walker found no spot for, until when they are not walked to again (another commission is). */
 	private val walkNoSpot = HashMap<String, Long>()
+	/** Ticks per item of each commission ore, kept across runs of this session. */
+	private val pace = CommissionPace()
 	private val pickobulusPolicy = PickobulusPolicy.State()
 	/** The value of the throw [throwHoldMs] let go, for the policy's average once it is used. */
 	private var abilityValue = Double.NaN
@@ -199,6 +202,8 @@ internal object CommissionMacro : MinerDriver {
 		if (checkCold()) return false
 		val tick = HotbarSwapGuard.currentTick()
 		val list = CommissionTracker.commissions
+		val working = commission?.let { current -> list.firstOrNull { it.name.equals(current.name, ignoreCase = true) } }
+		pace.tick(working?.name, working?.family, working?.left, AutoMinerBot.state == AutoMinerBot.State.MINING)
 		val pos = player.blockPosition()
 		val due = list !== commissionSource || tick - commissionCheckTick >= COMMISSION_RECHECK_TICKS ||
 			(pos != commissionCheckPos && tick - commissionCheckTick >= MOVING_RECHECK_TICKS)
@@ -251,8 +256,8 @@ internal object CommissionMacro : MinerDriver {
 	}
 
 	/**
-	 * Fastest commission first (la 2026-12-20): the estimated ticks to finish [commission] here: the blocks it still needs
-	 * (its amount left; drops per block are not known, so one each) times their mining ticks, plus the way to its ore:
+	 * Fastest commission first (la 2026-12-20): the estimated ticks to finish [commission] here: the items it still needs
+	 * at the ore's [pace], plus the way to its ore:
 	 * none in reach, else the best listed spot's distance ([GlaciteSpots]) at the walk's pace. Null when the amount is
 	 * unknown (the most advanced then).
 	 */
@@ -266,7 +271,7 @@ internal object CommissionMacro : MinerDriver {
 				?.let { spot -> spot.distanceTo(player.x, player.y, player.z) * GlaciteSpots.DETOUR * walker.ticksPerBlock() }
 				?: return null
 		}
-		return left * MinerWalk.oreTicks(family) + travel
+		return left * pace.ticksPerItem(family, MiningSpreadFeature.miningSpeed(family)) + travel
 	}
 
 	/** The commission the walk is for is still open in [list]. */
@@ -677,7 +682,7 @@ internal object CommissionMacro : MinerDriver {
 			"cold=${LocationTracker.currentCold} (return at $COLD_RETURN_AT, ${if (coldArmed) "armed" else "after a return"}) " +
 			"returns(cold=$coldReturns restart=$restartReturns${if (returnWhy.isEmpty()) "" else ", now: $returnWhy"}) " +
 			"restart=${if (expectsWorldChange()) "announced (${LocationTracker.serverClosingSeconds}s)" else "none"} " +
-			"pickobulusAverage=${AutomationDebug.d2(pickobulusPolicy.average)}t walker(${walker.statusLine()}) " +
+			"pace=${pace.statusText()} pickobulusAverage=${AutomationDebug.d2(pickobulusPolicy.average)}t walker(${walker.statusLine()}) " +
 			"claims=$claimed in $claimTrips trips (${AutoMinerClaimTrip.statusLine()})"
 	}
 
