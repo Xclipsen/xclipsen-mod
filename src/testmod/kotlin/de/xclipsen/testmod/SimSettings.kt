@@ -545,9 +545,11 @@ object SimSettings {
 	) + travelProfiles()
 
 	/**
-	 * The player profiles of the travel trips (scripts/sim-travel.sh, docs/testing.md). p1 is la: Speed 330, Autostep on, no
-	 * Jump Boost, no Gravity Talisman, 4 to 5 ticks from a warp click to the new position. p0 is what the walker's trips
-	 * ran with before (scripts/sim-walker.sh until 2026-12-25), to compare with those logs.
+	 * The player profiles of the travel trips (scripts/sim-travel.sh, docs/testing.md). p1 is la: Speed 330, Autostep on, the
+	 * God Potion's Jump Boost (IV until it is measured), no Gravity Talisman, 4 to 5 ticks from a warp click to the new
+	 * position; p10 to p12 are p1 with trouble. p1b is the same player without the Jump Boost, as during the Hideonleaf
+	 * macro; p2 to p9 change something of p1b. p0 is what the walker's trips ran with before (scripts/sim-walker.sh until
+	 * 2026-12-25), to compare with those logs.
 	 */
 	private fun travelProfiles(): List<Preset> {
 		val la = mapOf<Setting<*>, Any>(
@@ -558,7 +560,8 @@ object SimSettings {
 			Preset(name, "Travel: $description", (la + changes).map { (setting, value) -> assignment(setting, value) })
 		return listOf(
 			Preset("p0", "Travel: as the trips ran before the profiles (Speed 350, no Autostep, endless mana).", listOf(SPEED at 350, INFINITE_MANA at true, INPUT_LATENCY at 3, INPUT_JITTER at 1)),
-			profile("p1", "la: Speed 330, Autostep."),
+			profile("p1", "la: Speed 330, Autostep, Jump Boost IV of the God Potion.", JUMP_BOOST to 4),
+			profile("p1b", "la without Jump Boost: Speed 330, Autostep."),
 			profile("p2", "Speed 330, no Autostep.", STEP_HEIGHT to 0.6),
 			profile("p3", "Speed 330, Autostep, Gravity Talisman (gravity 0.12 assumed).", GRAVITY to 0.12),
 			profile("p4", "beginner: Speed 100, no Autostep, no warps, vanilla falls.", SPEED to 100, STEP_HEIGHT to 0.6, SAFE_FALL to 3.0, MAX_MANA to 0),
@@ -567,9 +570,9 @@ object SimSettings {
 			profile("p7", "Speed 500, Autostep.", SPEED to 500),
 			profile("p8", "God Potion: Speed 330, Jump Boost IV, no Autostep.", STEP_HEIGHT to 0.6, JUMP_BOOST to 4),
 			profile("p9", "Speed 400, Jump Boost IV, Autostep.", SPEED to 400, JUMP_BOOST to 4),
-			profile("p10", "bad line: 4 to 12 ticks for a warp, 15 server ticks per second.", INPUT_JITTER to 8, SERVER_TPS to 15),
-			profile("p11", "mana for five etherwarps, then on foot.", MAX_MANA to 5 * AotvSimulation.ETHERWARP_COST, MANA_REGEN to 0.0),
-			profile("p12", "trouble: 5 % silent refusals, a lag back about every 20 s.", WARP_REFUSE_CHANCE to 0.05, LAG_BACK_BLOCKS to 3.0, LAG_BACK_EVERY to 400),
+			profile("p10", "bad line: 4 to 12 ticks for a warp, 15 server ticks per second.", JUMP_BOOST to 4, INPUT_JITTER to 8, SERVER_TPS to 15),
+			profile("p11", "mana for five etherwarps, then on foot.", JUMP_BOOST to 4, MAX_MANA to 5 * AotvSimulation.ETHERWARP_COST, MANA_REGEN to 0.0),
+			profile("p12", "trouble: 5 % silent refusals, a lag back about every 20 s.", JUMP_BOOST to 4, WARP_REFUSE_CHANCE to 0.05, LAG_BACK_BLOCKS to 3.0, LAG_BACK_EVERY to 400),
 		)
 	}
 

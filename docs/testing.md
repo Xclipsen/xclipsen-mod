@@ -280,10 +280,11 @@ python3 -I scripts/sim-travel-report.py [--compare <logs>] <client.log> ...
   disturbance and its extra pass rules (explained at the top of the file; the rules in the report script). Every start and
   goal was checked in the terrain. Trip 23 (`/warp` as a step of the way) is missing until the walker can do it.
 - **Profiles** (`XCLIPSEN_TRIP_PROFILE`, presets `p0` to `p12` of `SimSettings`, also `/hlt preset p1`): P1 is la (Speed
-  330, Autostep, 4 to 5 ticks from a warp click to the new position); P2 no Autostep; P3 Gravity Talisman; P4 beginner
-  (Speed 100, no warps); P5 to P7 Speed 200, 400, 500; P8 and P9 Jump Boost IV without and with Autostep; P10 bad line
-  and 15 server ticks per second; P11 mana for five etherwarps; P12 5 % silent refusals and a lag back every 20 s. P0 is
-  how the trips ran before the profiles (Speed 350, endless mana), to compare with older logs.
+  330, Autostep, Jump Boost IV of the God Potion, 4 to 5 ticks from a warp click to the new position); P1b the same without
+  Jump Boost, and against it P2 no Autostep, P3 Gravity Talisman, P4 beginner (Speed 100, no warps), P5 to P7 Speed 200,
+  400, 500, P8 Jump Boost IV without Autostep, P9 Speed 400 with Jump Boost IV. P10 to P12 are P1 with trouble: P10 bad
+  line and 15 server ticks per second, P11 mana for five etherwarps, P12 5 % silent refusals and a lag back every 20 s.
+  P0 is how the trips ran before the profiles (Speed 350, endless mana), to compare with older logs.
 - **Disturbances** (`SimSettings`, category Travel, off by default, random parts from `travelSeed`): `positionDelay`,
   `warpRefuseChance`, `warpRefuseSpots`, `warpRefuseNext`, `noWarpRadius`, `lagBackBlocks` with `lagBackAfter`,
   `lagBackTimes` and `lagBackEvery`, `pushSpeed`, `serverTps`; for the player `jumpBoost`, `autostepReturnDelay`, `safeFall`,

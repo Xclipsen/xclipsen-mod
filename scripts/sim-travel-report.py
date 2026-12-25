@@ -4,8 +4,8 @@ the pass numbers and which of them miss their limit, and two runs side by side.
 
 Usage: scripts/sim-travel-report.py [--compare <client.log>[,<client.log>...]] <client.log> [<client.log> ...]
 
-Several logs are one run (one per island). Logs of the walker's trips from before this script (`[Trips ...]` of
-scripts/sim-walker.sh) work too, without the numbers they do not hold.
+Several logs are one run: one per island, or more of the same island as further repeats of its trips. Logs of the walker's
+trips from before this script (`[Trips ...]` of scripts/sim-walker.sh) work too, without the numbers they do not hold.
 
 LIMITS hold for every trip, except where the trip itself is a disturbance; the style of the way (STYLE) is judged over
 all trips. RULES are the extra rules of single trips (last column of src/testmod/resources/xclipsen_testmod_trips.txt).
@@ -81,11 +81,13 @@ class Run:
 
 def read(paths):
     """Every run of the logs, by (island, trip#number), and the profile."""
-    runs, order, profile, wanted = {}, [], "", []
+    runs, order, profile, wanted, repeats = {}, [], "", [], {}
     for path in paths:
-        island, current = "?", None
+        island, current, earlier = "?", None, 0
 
         def run(key):
+            trip, _, number = key.partition("#")
+            key = f"{trip}#{int(number or 1) + earlier}"
             place = (island, key)
             if place not in runs:
                 runs[place] = Run(key)
@@ -127,8 +129,10 @@ def read(paths):
                         current.events.append((int(match[1]), match[2], match[3]))
                 elif match := START.search(line):
                     if match[1]:
-                        island, profile = match[1], match[2].upper()
-                        wanted += [(island, f"{trip}#{n}") for n in range(1, int(match[4]) + 1) for trip in match[5].split(",") if trip]
+                        island, profile = match[1], "P" + match[2][1:].lower()
+                        earlier = repeats.get(island, 0)
+                        repeats[island] = earlier + int(match[4])
+                        wanted += [(island, f"{trip}#{n}") for n in range(earlier + 1, repeats[island] + 1) for trip in match[5].split(",") if trip]
                     else:
                         island = "glacite"
     for place in wanted:
@@ -357,6 +361,8 @@ def total(runs):
         ticks=sum(m["ticks"] for _, m in goals if m["arrived"]), time=median(ratios), falls=sum(m["falls"] for m in measured),
         still=100.0 * sum(m["still"] * m["ticks"] / 100 for m in calm) / max(1, sum(m["ticks"] for m in calm)),
         longest=max((m["longest"] for m in calm), default=0), replans=100.0 * sum(m["replans"] for m in calm) / max(1.0, sum(m["walked"] for m in calm)),
+        start=median([m["start"] for m in calm]), waits=max((m["start"] for m in calm), default=0),
+        dropped=sum(int(run.counts.get("dropped", 0)) for _, run, _, _ in runs),
         clicks=clicks, missed=100.0 * missed / clicks if clicks else 0.0, before=median([v for m in measured for v in m["before"]]),
         answer=median([v for m in measured for v in m["answers"]]), walk=100.0 * walked / (walked + flown) if walked + flown else None,
         keys=20.0 * sum(m["keys"] for m in calm) / max(1, sum(m["keyticks"] for m in calm)),
@@ -364,7 +370,7 @@ def total(runs):
         damage=sum(m["damage"] for m in measured), chain=median([v for m in calm for v in m["gaps"]]))
 
 
-HEAD = (f"{'trip':<5} {'name':<30} {'arrived':<8} {'ticks':>6} {'x best':>6} {'falls':>5} {'stand%':>6} {'longest':>7} {'replans':>7} {'warps':>6} {'missed':>6} "
+HEAD = (f"{'trip':<5} {'name':<30} {'arrived':<8} {'ticks':>6} {'x best':>6} {'start':>5} {'falls':>5} {'stand%':>6} {'longest':>7} {'replans':>7} {'warps':>6} {'missed':>6} "
         f"{'before':>6} {'walk%':>5} {'keys/s':>6} {'rest%':>5} {'turn':>4} {'dmg':>4}  result")
 
 
@@ -390,7 +396,7 @@ def table(runs):
         ratios = [m["time"] for m in measured if m["time"]]
         clicks = sum(m["clicks"] for m in measured)
         print(f"{trip:<5} {(rows[0][0].name or rows[0][0].route)[:30]:<30} {sum(m['arrived'] for m in measured)}/{len(rows):<6} "
-              f"{text(median([m['ticks'] for m in measured])):>6} {text(median(ratios), '{:.2f}'):>6} {sum(m['falls'] for m in measured):>5} "
+              f"{text(median([m['ticks'] for m in measured])):>6} {text(median(ratios), '{:.2f}'):>6} {text(median([m['start'] for m in measured])):>5} {sum(m['falls'] for m in measured):>5} "
               f"{text(statistics.mean(m['still'] for m in measured)):>6} {max(m['longest'] for m in measured):>7} {sum(m['replans'] for m in measured):>7} "
               f"{clicks:>6} {sum(m['missed'] for m in measured):>6} {text(median([v for m in measured for v in m['before']])):>6} "
               f"{text(statistics.mean(share(m) for m in measured)):>5} "
@@ -415,8 +421,9 @@ def summary(name, sums):
         if value is None:
             continue
         line(limit, f"{value:.1f}", (low is None or value >= low) and (high is None or value <= high))
-    print(f"       ticks from a click to the new position, median: {text(sums['answer'], '{:.1f}')}; between chained clicks: {text(sums['chain'], '{:.1f}')}; "
-          f"damage: {sums['damage']:.1f}")
+    print(f"       ticks before the first step, median: {text(sums['start'])}, longest {sums['waits']}; from a click to the new position: "
+          f"{text(sums['answer'], '{:.1f}')}; between chained clicks: {text(sums['chain'], '{:.1f}')}")
+    print(f"       clicks the walker's crosshair guard dropped (never sent, not missed): {sums['dropped']}; damage: {sums['damage']:.1f}")
 
 
 def side_by_side(old, new):

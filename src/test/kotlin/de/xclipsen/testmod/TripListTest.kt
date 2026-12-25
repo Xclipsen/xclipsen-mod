@@ -73,7 +73,9 @@ class TripListTest {
 			SimSettings.preset(profile)!!.assignments.firstOrNull { it.setting === setting }?.value ?: setting.default
 		assertEquals(330, value("p1", SimSettings.SPEED))
 		assertEquals(1.2, value("p1", SimSettings.STEP_HEIGHT))
-		assertEquals(0, value("p1", SimSettings.JUMP_BOOST))
+		assertEquals(4, value("p1", SimSettings.JUMP_BOOST))
+		assertEquals(330, value("p1b", SimSettings.SPEED))
+		assertEquals(0, value("p1b", SimSettings.JUMP_BOOST))
 		assertEquals(0.08, value("p1", SimSettings.GRAVITY))
 		assertEquals(500, value("p7", SimSettings.SPEED))
 		assertEquals(4, value("p8", SimSettings.JUMP_BOOST))

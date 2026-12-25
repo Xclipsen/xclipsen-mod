@@ -7,7 +7,7 @@
 #   trips     numbers of the list, comma-separated; 4 means 4a and 4b (default: all of the island)
 #
 # Environment (all optional; the client settings of scripts/sim-autotest.sh work too):
-#   XCLIPSEN_TRIP_PROFILE   P1 (default) to P12, or P0 (as the trips ran before the profiles): Speed, Jump Boost, Autostep, line
+#   XCLIPSEN_TRIP_PROFILE   P1 (default), P1b, P2 to P12, or P0 (as the trips ran before the profiles): docs/testing.md
 #   XCLIPSEN_TRIP_SEED      seed of the disturbances (default 1)
 #   XCLIPSEN_TRIP_REPEATS   how often every trip runs (default 1)
 #   XCLIPSEN_TRIP_SET       more sim settings for every trip, key=value[,key=value...]
@@ -27,8 +27,8 @@ if ! [[ "$XCLIPSEN_TRIP_TRIPS" =~ ^[0-9a-z,]*$ ]]; then
 	echo "Trips are numbers of the list like 4 or 4a, comma-separated, got '$XCLIPSEN_TRIP_TRIPS'." >&2
 	exit 2
 fi
-if ! [[ "$XCLIPSEN_TRIP_PROFILE" =~ ^[Pp]([0-9]|1[0-2])$ ]]; then
-	echo "XCLIPSEN_TRIP_PROFILE must be P0 to P12, got '$XCLIPSEN_TRIP_PROFILE'." >&2
+if ! [[ "$XCLIPSEN_TRIP_PROFILE" =~ ^[Pp]([0-9]|1[0-2]|1[Bb])$ ]]; then
+	echo "XCLIPSEN_TRIP_PROFILE must be P0 to P12 or P1b, got '$XCLIPSEN_TRIP_PROFILE'." >&2
 	exit 2
 fi
 if ! [[ "$label" =~ ^[A-Za-z0-9._-]+$ ]]; then
