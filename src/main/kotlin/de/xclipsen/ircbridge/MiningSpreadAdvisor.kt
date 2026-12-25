@@ -263,7 +263,7 @@ object MiningSpreadAdvisor {
 		// Mining another ore than Mithril: an average break of it sets the running rate. Titanium is never stored there.
 		val minedOre = MiningSpreadFeature.lastMinedFamily?.takeIf { it != CommissionTracker.Ore.MITHRIL.family }?.let { family ->
 			val state = MiningSpreadFeature.lastMinedStates[family] ?: return@let null
-			NextBlockValue.MinedOre(family, HypixelOres.value(state), scene.expectedExtra(family), scene.ticks(state))
+			NextBlockValue.MinedOre(family, HypixelOres.averageValue(family, state), scene.expectedExtra(family), scene.ticks(state))
 		}
 		val titaniumTicks = if (PickobulusHelperFeature.resolveMiningIsland() == IslandType.DWARVEN_MINES) {
 			scene.ticks(Blocks.POLISHED_DIORITE.defaultBlockState())

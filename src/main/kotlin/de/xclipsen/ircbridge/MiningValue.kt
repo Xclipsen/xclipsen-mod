@@ -12,7 +12,7 @@ import kotlin.math.min
 internal interface MiningValueModel {
 	/**
 	 * Worth of one block of [family] whose own drop is [powder] Mithril Powder ([HypixelOres.value]: 1, 2 or 5 by Mithril
-	 * tier, 1 for anything else); [direct] when the player mines it, false when Mining Spread or Pickobulus takes it.
+	 * tier, the drops of Umber and Tungsten, 1 for anything else); [direct] when the player mines it, false when Mining Spread or Pickobulus takes it.
 	 */
 	fun blockValue(family: String, powder: Double, direct: Boolean): Double
 
