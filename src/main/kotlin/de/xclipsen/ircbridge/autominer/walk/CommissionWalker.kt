@@ -140,13 +140,22 @@ internal class CommissionWalker(
 	/** Tick ([HotbarSwapGuard]) of the last warp click, for the caller's own-move window; -1 before. */
 	val lastWarpClickTick: Long get() = step.clickTick
 	private var lastWarpLandTick = Long.MIN_VALUE / 2
+	/** The warp click whose teleport already came, so it explains no second one. */
+	private var landedClickTick = -1L
 
 	/**
-	 * A position jump at [tick] ([HotbarSwapGuard]) is the walker's own warp: clicked and not landed yet, or landed at
-	 * most [OWN_TELEPORT_GRACE_TICKS] ago. Any other jump stays the caller's failsafe's business.
+	 * A position jump at [tick] ([HotbarSwapGuard]) is the walker's own warp: clicked and not landed yet, also when the
+	 * walk gave the warp up meanwhile (a refusal line, a pause) and its teleport comes late ([lateWarp]), or landed at most
+	 * [OWN_TELEPORT_GRACE_TICKS] ago. Any other jump stays the caller's failsafe's business.
 	 */
 	fun ownTeleport(tick: Long): Boolean =
-		(phase == Phase.WARPING && step.isLanding) || tick - lastWarpLandTick <= OWN_TELEPORT_GRACE_TICKS
+		(phase == Phase.WARPING && step.isLanding) || tick - lastWarpLandTick <= OWN_TELEPORT_GRACE_TICKS ||
+			lateWarp(tick, step.clickTick, landedClickTick)
+
+	private fun warpLanded(tick: Long) {
+		lastWarpLandTick = tick
+		landedClickTick = step.clickTick
+	}
 
 	var phase = Phase.IDLE
 		private set
@@ -686,7 +695,7 @@ internal class CommissionWalker(
 			is EtherwarpStep.Result.Landed -> {
 				step.finish()
 				hop = null
-				lastWarpLandTick = HotbarSwapGuard.currentTick()
+				warpLanded(HotbarSwapGuard.currentTick())
 				trip.warps++
 				if (current.isTransmission) trip.transmissions++
 				trip.warpSaved += current.saved
@@ -720,10 +729,10 @@ internal class CommissionWalker(
 					return
 				}
 				if (result.elsewhere) {
-					// A transmission a little off its cell: the walk plans on from where it landed.
-					lastWarpLandTick = HotbarSwapGuard.currentTick()
+					// The warp went a little off its cell: the walk plans on from where it landed.
+					warpLanded(HotbarSwapGuard.currentTick())
 					phase = Phase.WALKING
-					replan(player, "the transmission landed off the path", banEdge = false)
+					replan(player, "the warp landed off its cell", banEdge = false)
 					return
 				}
 				// On foot along the same path from wherever the feet stopped (leaving it replans as usual).
@@ -1054,6 +1063,12 @@ internal class CommissionWalker(
 		const val HOP_REFUSED_PAUSE_TICKS = 100L
 		/** Ticks after a landing in which a position jump still counts as the warp's (a late correction packet). */
 		const val OWN_TELEPORT_GRACE_TICKS = 2L
+		/** A given-up warp click's teleport may still come this long after the click (ticks). */
+		const val LATE_WARP_TICKS = 30L
+
+		/** At [tick] the teleport of the warp click at [clickTick] may still come: none did yet ([landedClickTick]). */
+		internal fun lateWarp(tick: Long, clickTick: Long, landedClickTick: Long): Boolean =
+			clickTick >= 0L && clickTick != landedClickTick && tick - clickTick in 0L..LATE_WARP_TICKS
 
 		const val REAIM_DEGREES = 2.5f
 		const val LOOK_POINT_HEIGHT = 0.1

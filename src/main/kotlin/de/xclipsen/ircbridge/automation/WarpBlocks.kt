@@ -212,7 +212,8 @@ internal object WarpBlocks {
 			rayHitNoCollision = isRayHitNoCollision(block),
 			alwaysBlocksClearance = block is SkullBlock || block is WallSkullBlock || block is ComparatorBlock ||
 				block is RepeaterBlock || block is FlowerPotBlock || block is LadderBlock,
-			emptyCollision = empty,
+			// Hypixel's ray stops on a single snow layer too, though it has no collision: the player lands on top of it.
+			emptyCollision = empty && block !is SnowLayerBlock,
 		)
 		if (isInteractable(block)) flags = flags or NO_TARGET
 		if (flags and PASSABLE != 0 && isSnag(block)) flags = flags or SNAG
@@ -246,7 +247,8 @@ internal object WarpBlocks {
 	}
 
 	/**
-	 * [ETHER_PASS] and [CLEARANCE_BLOCK] from a block's traits: thin targets and ray-hit blocks without collision (vines)
+	 * [ETHER_PASS] and [CLEARANCE_BLOCK] from a block's traits (a snow layer of any height counts as one with collision:
+	 * live 2026-12-24 in the Glacite Tunnels, warps past or onto a floor under one layer ended on top of the snow): thin targets and ray-hit blocks without collision (vines)
 	 * stop the ray without blocking the landing cells above a target, listed pass-through blocks let it through, and
 	 * everything else passes exactly when it has no collision (and then does not block a landing either).
 	 */

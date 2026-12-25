@@ -26,8 +26,9 @@ import kotlin.math.sqrt
  * Begun with an aim point, the step makes an instant transmission instead (the plain right click, standing, any
  * AOTV/AOTE): it aims so the transmission lands on the landing cell from where the feet stopped
  * ([HideonleafAotv.aimOnto]) and clicks once the server has no sneak and the prediction from the exact eye and
- * rotation still lands there. A transmission that lands a few blocks off (a range or prediction miss) is
- * [Result.Failed.elsewhere], not a surprise: the caller walks on from there.
+ * rotation still lands there. A warp that lands off its cell but where its own click can have sent it (a transmission
+ * within its reach, an etherwarp on another block along its ray) is [Result.Failed.elsewhere], not a surprise: the caller
+ * goes on from there.
  */
 internal class EtherwarpStep(private val log: (String) -> Unit = {}) {
 	sealed interface Result {
@@ -37,8 +38,8 @@ internal class EtherwarpStep(private val log: (String) -> Unit = {}) {
 
 		/**
 		 * [refused]: the server turned the click down ([noMana]: for want of mana, so the target itself is fine);
-		 * [surprise]: a teleport landed elsewhere (a failsafe); [elsewhere]: a transmission landed within its reach but off
-		 * the planned cell.
+		 * [surprise]: a teleport landed where this click cannot have sent it (a failsafe); [elsewhere]: the click's own warp
+		 * landed off the planned cell.
 		 */
 		class Failed(
 			val reason: String,
@@ -67,6 +68,8 @@ internal class EtherwarpStep(private val log: (String) -> Unit = {}) {
 	private var clickX = 0.0
 	private var clickY = 0.0
 	private var clickZ = 0.0
+	private var clickYaw = 0.0f
+	private var clickPitch = 0.0f
 	private var teleportsAtClick = 0
 	private var refusal: String? = null
 	private val random = java.util.Random()
@@ -177,6 +180,8 @@ internal class EtherwarpStep(private val log: (String) -> Unit = {}) {
 		clickX = player.x
 		clickY = player.y
 		clickZ = player.z
+		clickYaw = player.yRot
+		clickPitch = player.xRot
 		teleportsAtClick = serverTeleports
 		refusal = null
 		HideonleafItems.beginCostObservation(!transmission)
@@ -208,9 +213,10 @@ internal class EtherwarpStep(private val log: (String) -> Unit = {}) {
 		val verdict = landingVerdict(moved, teleported, landedOn(player), phaseTicks)
 		if (verdict == LandingVerdict.LANDED) return Result.Landed(ticks)
 		if (verdict == LandingVerdict.ELSEWHERE) {
-			if (transmission && moved <= range + TRANSMISSION_SLACK) {
+			val own = if (transmission) moved <= range + TRANSMISSION_SLACK else landedOnRay(player)
+			if (own) {
 				return fail(
-					"the transmission landed at ${AutomationDebug.xyz(player.x, player.y, player.z)} instead of ${short(landing)}",
+					"the ${if (transmission) "transmission" else "etherwarp"} landed at ${AutomationDebug.xyz(player.x, player.y, player.z)} instead of ${short(landing)}",
 					elsewhere = true,
 				)
 			}
@@ -219,7 +225,11 @@ internal class EtherwarpStep(private val log: (String) -> Unit = {}) {
 				surprise = true,
 			)
 		}
-		refusal?.let { return fail("the server refused: $it", refused = true, noMana = isManaRefusal(it)) }
+		refusal?.let {
+			// A transmission cut short by a wall says "There are blocks in the way!" and still goes as far as it can.
+			val mayStillLand = transmission && !isManaRefusal(it) && phaseTicks <= BLOCKED_TRANSMISSION_TICKS
+			if (!mayStillLand) return fail("the server refused: $it", refused = true, noMana = isManaRefusal(it))
+		}
 		if (phaseTicks > LANDING_TIMEOUT_TICKS) return fail("no teleport ${phaseTicks} ticks after the click", refused = true)
 		return Result.Running
 	}
@@ -257,6 +267,14 @@ internal class EtherwarpStep(private val log: (String) -> Unit = {}) {
 			EtherwarpRays.levelCells(level), player.x, player.y + EtherwarpRays.SNEAK_EYE_HEIGHT, player.z,
 			direction[0], direction[1], direction[2], range,
 		) == target
+	}
+
+	/** The feet stand on a block the click's etherwarp ray touched: another one than planned, but this click's warp. */
+	private fun landedOnRay(player: LocalPlayer): Boolean {
+		val direction = EtherwarpRays.look(clickYaw, clickPitch)
+		return EtherwarpRays.landingOffRay(
+			clickX, clickY + EtherwarpRays.SNEAK_EYE_HEIGHT, clickZ, direction[0], direction[1], direction[2], range, player.x, player.y, player.z,
+		) <= OWN_LANDING_OFF_RAY
 	}
 
 	private fun landedOn(player: LocalPlayer): Boolean =
@@ -350,6 +368,10 @@ internal class EtherwarpStep(private val log: (String) -> Unit = {}) {
 		private const val LANDING_Y_TOLERANCE = 1.0
 		/** A transmission that moved the feet at most its range plus this missed its cell; further is a foreign teleport. */
 		private const val TRANSMISSION_SLACK = 2.0
+		/** The centre of a block an etherwarp ray touches is at most half its diagonal off the ray; a little rounding on top. */
+		private const val OWN_LANDING_OFF_RAY = 1.0
+		/** After "blocks in the way" a transmission's shortened teleport may still come this many ticks after the click. */
+		private const val BLOCKED_TRANSMISSION_TICKS = 12
 		/** The etherwarp waypoint assist's default turn time. */
 		private val LOOK_MS = 90..150
 	}
