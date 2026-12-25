@@ -39,6 +39,9 @@ internal class TravelPad(
 	/** Where the entry comes from: `terrain` (the blocks on the map), `graph` (SkyHanni's island graphs) or both. */
 	val sure: String,
 ) {
+	/** A slime patch that throws; a pad without any on the map teleports. */
+	val slime: Boolean get() = "terrain" in sure && kind != PadKind.PORTAL
+
 	/** Cells between column ([x], [z]) and the box, squared; 0 above and below it. */
 	fun gap(x: Int, z: Int): Int {
 		val dx = maxOf(minX - x, 0, x - maxX)
@@ -59,11 +62,11 @@ internal class PadLink(val pad: TravelPad, val to: Long) {
 		val dx = BlockPos.getX(to) - (pad.minX + pad.maxX) / 2.0
 		val dy = (BlockPos.getY(to) - pad.maxY).toDouble()
 		val dz = BlockPos.getZ(to) - (pad.minZ + pad.maxZ) / 2.0
-		when (pad.kind) {
+		when {
 			// Up to the top of a throw under vanilla gravity (√(2h / 0.08)), then sideways onto the floor.
-			PadKind.LIFT -> 5.0 * sqrt(dy.coerceAtLeast(0.0)) + SETTLE_TICKS
-			PadKind.PORTAL -> TELEPORT_TICKS
-			else -> TELEPORT_TICKS + FLIGHT_TICKS_PER_BLOCK * sqrt(dx * dx + dy * dy + dz * dz)
+			pad.kind == PadKind.LIFT -> 5.0 * sqrt(dy.coerceAtLeast(0.0)) + SETTLE_TICKS
+			pad.kind == PadKind.PAD_INSIDE && pad.slime -> SETTLE_TICKS + FLIGHT_TICKS_PER_BLOCK * sqrt(dx * dx + dy * dy + dz * dz)
+			else -> TELEPORT_TICKS
 		}.toInt()
 	}
 
@@ -97,7 +100,7 @@ internal class PadLink(val pad: TravelPad, val to: Long) {
 		private const val BOARD_BLOCKS = 3.5
 		private const val SETTLE_TICKS = 10.0
 		private const val TELEPORT_TICKS = 20.0
-		private const val FLIGHT_TICKS_PER_BLOCK = 0.8
+		private const val FLIGHT_TICKS_PER_BLOCK = 1.0
 	}
 }
 

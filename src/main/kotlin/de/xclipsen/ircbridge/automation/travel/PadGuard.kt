@@ -18,7 +18,6 @@ internal fun interface PadBlocks {
 
 	companion object {
 		private val EMPTY = LongArray(0)
-		private val BLOCKS = setOf(Blocks.SLIME_BLOCK, Blocks.END_PORTAL, Blocks.NETHER_PORTAL, Blocks.END_GATEWAY)
 
 		val NONE = PadBlocks { _, _, _ -> EMPTY }
 
@@ -26,14 +25,19 @@ internal fun interface PadBlocks {
 		fun of(level: ClientLevel): PadBlocks = PadBlocks { x, y, z ->
 			val chunk = LoadedChunks.get(level, x, z) ?: return@PadBlocks null
 			val section = chunk.sections.getOrNull(level.getSectionIndexFromSectionY(y))
-			if (section == null || section.hasOnlyAir() || !section.maybeHas { it.block in BLOCKS }) return@PadBlocks EMPTY
+			if (section == null || section.hasOnlyAir() || !section.maybeHas { it.block in PadBlockTypes.all }) return@PadBlocks EMPTY
 			val found = LongArrayList()
 			for (by in 0 until 16) for (bz in 0 until 16) for (bx in 0 until 16) {
-				if (section.getBlockState(bx, by, bz).block in BLOCKS) found.add(BlockPos.asLong((x shl 4) + bx, (y shl 4) + by, (z shl 4) + bz))
+				if (section.getBlockState(bx, by, bz).block in PadBlockTypes.all) found.add(BlockPos.asLong((x shl 4) + bx, (y shl 4) + by, (z shl 4) + bz))
 			}
 			found.toLongArray()
 		}
 	}
+}
+
+/** Apart from [PadBlocks], which the unit tests use without the game's blocks. */
+private object PadBlockTypes {
+	val all = setOf(Blocks.SLIME_BLOCK, Blocks.END_PORTAL, Blocks.NETHER_PORTAL, Blocks.END_GATEWAY)
 }
 
 /**
