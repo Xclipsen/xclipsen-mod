@@ -17,7 +17,6 @@ import net.minecraft.core.BlockPos
 import net.minecraft.world.entity.ai.attributes.Attributes
 import kotlin.math.abs
 import kotlin.math.atan2
-import kotlin.math.max
 import kotlin.math.sqrt
 
 /**
@@ -420,7 +419,7 @@ internal class Traveler(
 		stepNow = player.maxUpStep().toDouble()
 		sneakSent = player.lastSentInput.shift()
 		autostep.sample(stepNow, sneakSent)
-		val step = if (autostep.available) max(stepNow, Autostep.AUTOSTEP_HEIGHT) else stepNow
+		val step = autostep.planned(stepNow)
 		val gravity = player.getAttributeValue(Attributes.GRAVITY)
 		val jump = player.getAttributeValue(Attributes.JUMP_STRENGTH)
 		val safeFall = player.getAttributeValue(Attributes.SAFE_FALL_DISTANCE)
