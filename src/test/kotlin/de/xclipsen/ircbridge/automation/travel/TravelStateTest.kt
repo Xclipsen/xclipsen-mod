@@ -1,0 +1,224 @@
+package de.xclipsen.ircbridge.automation.travel
+
+import de.xclipsen.ircbridge.automation.travel.Traveler.Failure
+import de.xclipsen.ircbridge.automation.travel.Traveler.Phase
+import de.xclipsen.ircbridge.automation.travel.Traveler.Status
+import de.xclipsen.ircbridge.automation.travel.WalkGrid.Companion.cell
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertNotNull
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+
+/** [TravelState]: how a [Traveler]'s goal and trip change, without the game. */
+class TravelStateTest {
+	private val grid = WalkGrid.floor()
+	private val events = ArrayList<String>()
+	private val state = TravelState { events += "${it.kind} #${it.trip?.id} ${if (it.detail == "end") it.trip?.outcome else it.detail}" }
+	private val start = cell(0, 100, 0)
+	private val goal = near(10)
+
+	private fun near(x: Int, radius: Double = 1.5) = TravelGoal.Near(x + 0.5, 100.0, 0.5, radius)
+
+	private fun way(to: Int, from: Long = start): WalkPath =
+		WalkPath.smooth(grid, assertNotNull(WalkSearch(grid, from, cell(to, 100, 0)).also { it.runAll() }.partialPath()))
+
+	/** A trip planned leg by leg, as [Traveler] begins it: no way yet. */
+	private fun beginInLegs(tick: Long = 1, distance: Double = 10.0): Boolean {
+		val here = WalkPath.smooth(grid, WalkPath.Raw(longArrayOf(start), byteArrayOf(WalkCells.WALK.toByte()), 0.0))
+		return state.begin(tick, start, cell(10, 100, 0), here, inLegs = true, distance)
+	}
+
+	/** The next leg is found and walked. */
+	private fun walk(to: Int) {
+		state.leg("leg")
+		state.trip!!.path = way(to)
+		state.phase = Phase.WALKING
+	}
+
+	@Test
+	fun `a trip runs from the goal to the arrival`() {
+		assertEquals(Status.IDLE, state.status)
+		assertTrue(state.goTo(goal, "goal", 0))
+		assertEquals(Status.RUNNING, state.status)
+		assertFalse(beginInLegs())
+		walk(10)
+		// The same goal every tick changes nothing.
+		assertFalse(state.goTo(near(10), "goal", 5))
+		state.endOfWay(20, 0.0)
+		assertEquals(Status.ARRIVED, state.status)
+		assertFalse(state.hasOpenTrip)
+		assertFalse(state.goTo(goal, "goal", 21))
+		assertEquals(listOf("TRIP #1 start", "LEG #1 leg", "TRIP #1 arrived"), events)
+	}
+
+	@Test
+	fun `a goal moved while walking is a new trip, unless the way still ends at it`() {
+		state.goTo(goal, "goal", 0)
+		beginInLegs()
+		walk(10)
+		assertFalse(state.goTo(near(11), "goal", 5), "the way ends a block beside it")
+		assertEquals(Phase.WALKING, state.phase)
+		assertTrue(state.goTo(near(20), "goal", 6))
+		assertEquals(Phase.REPLANNING, state.phase)
+		assertEquals("new goal", state.trip?.outcome)
+		beginInLegs(tick = 7)
+		assertEquals(2, state.trip?.id)
+		assertTrue(state.hasOpenTrip)
+	}
+
+	@Test
+	fun `a goal under the feet is reached at the start`() {
+		state.goTo(near(1), "goal", 0)
+		assertTrue(beginInLegs(distance = 1.0))
+		assertEquals(Status.ARRIVED, state.status)
+		assertEquals(listOf("TRIP #1 here"), events)
+	}
+
+	@Test
+	fun `a known way of one cell is an arrival too`() {
+		state.goTo(TravelGoal.AnyOf(start), "spot", 0, newWay = true)
+		assertTrue(state.begin(1, start, start, way(0), inLegs = false, 0.0))
+		assertEquals(Status.ARRIVED, state.status)
+	}
+
+	@Test
+	fun `no way gives the goal up until another one`() {
+		state.goTo(goal, "goal", 0)
+		beginInLegs()
+		state.fail(Failure.NO_WAY, "no way", 3)
+		assertEquals(Status.FAILED, state.status)
+		assertEquals("gave up", state.trip?.outcome)
+		assertFalse(state.goTo(goal, "goal", 4), "the same goal is not tried again every tick")
+		assertEquals(Failure.NO_WAY, state.failure)
+		assertTrue(state.goTo(near(-10), "goal", 5))
+		assertNull(state.failure)
+	}
+
+	@Test
+	fun `a trip in legs goes on while it gets closer and is given up when it does not`() {
+		state.goTo(near(40), "far", 0)
+		beginInLegs(distance = 40.0)
+		walk(5)
+		state.endOfWay(10, 35.0)
+		assertEquals(Phase.REPLANNING, state.phase)
+		walk(6)
+		state.endOfWay(20, 34.0)
+		assertEquals(Phase.REPLANNING, state.phase)
+		walk(7)
+		state.endOfWay(30, 33.0)
+		assertEquals(Failure.NO_WAY, state.failure)
+		assertEquals("gave up", state.trip?.outcome)
+	}
+
+	@Test
+	fun `the listener may hold a trip at the end of a leg, its goal goes on`() {
+		lateinit var held: TravelState
+		held = TravelState { if (it.kind == "LEG_END") held.hold(10) }
+		held.goTo(near(40), "far", 0)
+		held.begin(1, start, cell(40, 100, 0), way(0), inLegs = true, 40.0)
+		held.leg("leg")
+		held.trip!!.path = way(10)
+		held.phase = Phase.WALKING
+		held.endOfWay(10, 30.0)
+		assertEquals(Phase.HOLDING, held.phase)
+		assertTrue(held.goTo(near(40), "far", 12))
+		assertTrue(held.hasOpenTrip)
+		assertEquals(1, held.tripCount)
+		// Another goal ends the waiting trip.
+		held.hold(13)
+		assertTrue(held.goTo(TravelGoal.AnyOf(cell(3, 100, 0)), "ore", 13, newWay = true))
+		assertEquals("new goal", held.trip?.outcome)
+	}
+
+	@Test
+	fun `the time a trip is held is no travel time`() {
+		state.goTo(goal, "goal", 0)
+		beginInLegs(tick = 1)
+		walk(10)
+		state.hold(20)
+		// A survey while it waits holds it again: the wait goes on.
+		state.phase = Phase.SURVEYING
+		state.hold(50)
+		assertTrue(state.goTo(goal, "goal", 120))
+		assertEquals(100L, state.trip?.heldTicks)
+		state.hold(200)
+		state.goTo(goal, "goal", 205)
+		assertEquals(105L, state.trip?.heldTicks)
+		// The next trip starts from 0, also after one that ended while it was held.
+		state.hold(300)
+		state.goTo(near(-10), "goal", 400)
+		beginInLegs(tick = 401)
+		assertEquals(0L, state.trip?.heldTicks)
+		state.goTo(near(-10), "goal", 500)
+		assertEquals(0L, state.trip?.heldTicks)
+	}
+
+	@Test
+	fun `a leg that stays where it is counts as stuck`() {
+		state.goTo(near(40), "far", 0)
+		beginInLegs(distance = 40.0)
+		repeat(2) {
+			assertEquals(Phase.REPLANNING, state.phase)
+			state.leg("leg")
+			state.trip!!.path = way(0)
+			state.endOfWay(10L + it, 40.0)
+		}
+		assertEquals(Failure.NO_WAY, state.failure)
+	}
+
+	@Test
+	fun `too many replans give the goal up`() {
+		state.goTo(goal, "goal", 0)
+		beginInLegs()
+		repeat(TravelState.MAX_REPLANS) { assertTrue(state.replan("pushed", 5)) }
+		assertFalse(state.replan("pushed", 6))
+		assertEquals(Failure.STUCK, state.failure)
+		assertEquals(Status.FAILED, state.status)
+	}
+
+	@Test
+	fun `stalls, waits and banned steps belong to one trip`() {
+		state.goTo(goal, "goal", 0)
+		beginInLegs()
+		assertEquals(1, state.stalled("here"))
+		assertEquals(2, state.stalled("here"))
+		state.banned.add(WalkSearch.edgeKey(start, cell(1, 100, 0)))
+		repeat(TravelState.MAX_WAITS) { assertTrue(state.waitForGround()) }
+		assertFalse(state.waitForGround())
+		state.goTo(near(-10), "goal", 5)
+		assertFalse(state.banned.isEmpty(), "a survey for the next trip still avoids the step")
+		beginInLegs()
+		assertTrue(state.banned.isEmpty())
+		assertEquals(1, state.stalled("there"))
+		assertEquals(1, state.trip?.stalls)
+		assertTrue(state.waitForGround())
+	}
+
+	@Test
+	fun `a pause ends the trip and the same goal goes on with a new one`() {
+		state.goTo(goal, "goal", 0)
+		beginInLegs()
+		walk(10)
+		state.pause(5)
+		assertEquals(Status.IDLE, state.status)
+		assertEquals("paused", state.trip?.outcome)
+		assertTrue(state.goTo(goal, "goal", 40))
+		beginInLegs(tick = 41)
+		assertEquals(2, state.trip?.id)
+		state.stop(50)
+		assertEquals("stopped", state.trip?.outcome)
+		assertEquals(Status.IDLE, state.status)
+		assertNull(state.goal)
+	}
+
+	@Test
+	fun `a teleport is our own only for a warp click still waiting for one`() {
+		assertFalse(TravelState.lateWarp(100, clickTick = -1, landedClickTick = -1), "no click at all")
+		assertTrue(TravelState.lateWarp(100, clickTick = 95, landedClickTick = -1))
+		assertTrue(TravelState.lateWarp(95 + TravelState.LATE_WARP_TICKS, clickTick = 95, landedClickTick = 60))
+		assertFalse(TravelState.lateWarp(96 + TravelState.LATE_WARP_TICKS, clickTick = 95, landedClickTick = 60), "too late for it")
+		assertFalse(TravelState.lateWarp(100, clickTick = 95, landedClickTick = 95), "its teleport came already")
+	}
+}

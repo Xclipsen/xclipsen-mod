@@ -76,20 +76,25 @@ world changes itself (they depend on its hops and the trip to Galatea) and recor
 The Auto Miner (`autominer/AutoMinerBot`) passes: its tool slot watched, the held slot, death, island, server and
 world change, forced rotation (setting, 25°), low health (setting, 35 %), staff chat, name mention, its chat words, and
 the full-inventory line as a warning. Players nearby do not stop it (la 2026-12-25); only one in the way counts (below).
-It expects no damage (the damage guard stays off; mobs hit miners). The Commission Macro runs the same engine
-with its own failsafe settings and `BotFailsafe` (one per module label). Its only moves of its own are its walks and warps
-(Glacite Tunnels only; the stationary Auto Miner never moves the body beyond its small steps): `CommissionWalker` presses the vanilla movement keys through `WalkKeys`
-(no packets), yields at once to the player's own movement keys (`WalkKeys.playerPressing`, their real key state) or
-their camera turns while it waits (free mouse), and walks on 2 s after the last one; it never walks during a claim
-trip; three walks given up in a row, 15 s without moving while walking or a bad fall (12 blocks or more, into something harmful, no
-way back, or a second one within 60 s; `WalkFalls.stopReason`) stop it as a failsafe (recorded as guard `walk`). Otherwise the
-player may walk, sneak, sprint and jump meanwhile (`AutomationInput.playerMovement`); both stay far below the teleport
-jump, so every position jump is still a teleport. Its attack key stays down the whole time it mines (la: like a held left
-click, also between blocks and while the camera turns); its `holdAttack` guard lets it up only over an entity, so neither
-the hold nor a click lands on a player or NPC. Its targeting treats every other player's hitbox (inflated by
+It expects no damage (the damage guard stays off; mobs hit miners). The Commission Macro runs the same engine with its
+own failsafe settings and `BotFailsafe` (one per module label). Its only moves of its own are its walks and warps
+(Glacite Tunnels only; the stationary Auto Miner never moves the body beyond its small steps): the shared `Traveler`
+(`docs/travel.md`) presses the vanilla movement keys through `WalkKeys` (no packets); the walk yields at once to the
+player's own movement keys (`WalkKeys.playerPressing`, their real key state) or their camera turns while it waits (free
+mouse), and walks on 2 s after the last one; it never walks during a claim trip; three walks given up in a row, 15 s
+without moving while walking or a bad fall (12 blocks or more, into something harmful, no way back, or a second one
+within 60 s; `Traveler.Failure.FALL`) stop it as a failsafe (recorded as guard `walk`). Otherwise the player may walk,
+sneak, sprint and jump meanwhile (`AutomationInput.playerMovement`); both stay far below the teleport jump, so every
+position jump is still a teleport. Its attack key stays down the whole time it mines (la: like a held left click, also
+between blocks and while the camera turns); its `holdAttack` guard lets it up only over an entity, so neither the hold
+nor a click lands on a player or NPC. Its targeting treats every other player's hitbox (inflated by
 `AutoMinerTargeting.PLAYER_CLEARANCE`, 0.3) as an obstacle in the line of sight and checks the Pickobulus throw the same
-way. It records entering a Glacite Mineshaft itself; every screen stops it
-through `BotScreenPolicy`, a server menu right after the player's own key or click (`ownMenu`) quietly.
+way. It records entering a Glacite Mineshaft itself; every screen stops it through `BotScreenPolicy`, a server menu
+right after the player's own key or click (`ownMenu`) quietly.
+
+`/xclipsen dev path goto` (`debug/PathGoto`) runs the shared `Traveler` with the same guards, without settings: forced
+rotation, held slot (the server's changes only), death, low health, island, server, world change, staff and name in chat, a
+player in the way for 10 s, a bad fall and a teleport that was not its own warp. Its alarm is the Auto Miner's.
 
 ### A player in the way (Auto Miner, Commission Macro)
 

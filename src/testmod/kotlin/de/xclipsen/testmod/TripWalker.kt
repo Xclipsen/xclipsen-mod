@@ -1,14 +1,11 @@
 package de.xclipsen.testmod
 
-import de.xclipsen.ircbridge.HypixelOres
-import de.xclipsen.ircbridge.IslandType
-import de.xclipsen.ircbridge.automation.AotvItems
-import de.xclipsen.ircbridge.automation.AotvMana
 import de.xclipsen.ircbridge.automation.AutomationInput
 import de.xclipsen.ircbridge.automation.HumanRotation
+import de.xclipsen.ircbridge.automation.travel.TravelGoal
+import de.xclipsen.ircbridge.automation.travel.TravelOptions
+import de.xclipsen.ircbridge.automation.travel.Traveler
 import de.xclipsen.ircbridge.automation.travel.WalkKeys
-import de.xclipsen.ircbridge.automation.travel.WarpGear
-import de.xclipsen.ircbridge.autominer.walk.CommissionWalker
 import net.minecraft.client.Minecraft
 import net.minecraft.client.player.LocalPlayer
 import net.minecraft.core.BlockPos
@@ -24,10 +21,10 @@ internal class TripWalker(private val log: (String) -> Unit) {
 	var foot = false
 	private var walker = newWalker()
 
-	/** A new one for every trip: it remembers stalls, warp times and more from the trips before. */
-	private fun newWalker() = CommissionWalker({ HypixelOres.family(it.block, IslandType.DWARVEN_MINES, true) }) { log("WALKER $it") }.also {
+	/** A new one for every trip: it remembers how long the warps before took. */
+	private fun newWalker() = Traveler { log("WALKER $it") }.also {
 		it.listener = { event -> log("EVENT ${event.kind} ${event.detail}") }
-		it.warpGear = ::warpGear
+		it.options = TravelOptions(warps = !foot)
 	}
 
 	/** The way the feet left the ground on, for [plannedFall]. */
@@ -38,14 +35,14 @@ internal class TripWalker(private val log: (String) -> Unit) {
 		AutomationInput.playerMovement = true
 		walker.stop()
 		walker = newWalker()
-		walker.start(CommissionWalker.Settings(emptySet(), 1.0))
-		walker.pause("settling")
 		AutomationInput.selectHotbar(player, 0)
 	}
 
-	fun begin(client: Minecraft, goal: BlockPos): Boolean = walker.walkTo(client, goal.asLong())
+	fun begin(goal: BlockPos) = walker.goTo(TravelGoal.Near(goal.x + 0.5, goal.y.toDouble(), goal.z + 0.5, GOAL_REACHED), "the goal")
 
-	fun tick(client: Minecraft) = walker.tick(client)
+	fun tick(client: Minecraft) {
+		walker.tick(client)
+	}
 
 	fun onFrame(player: LocalPlayer) = walker.onFrame(player)
 
@@ -59,14 +56,14 @@ internal class TripWalker(private val log: (String) -> Unit) {
 
 	/** How the trip ended, null while it goes on. */
 	val outcome: String?
-		get() {
-			walker.failure?.let { return "failsafe: $it" }
-			val trip = walker.trip?.outcome
-			return when {
-				walker.phase == CommissionWalker.Phase.ARRIVED -> "arrived"
-				trip == "gave up" || trip == "stuck" -> trip
-				else -> null
+		get() = when (walker.status) {
+			Traveler.Status.ARRIVED -> "arrived"
+			Traveler.Status.FAILED -> when (walker.failure) {
+				Traveler.Failure.FALL, Traveler.Failure.FOREIGN_TELEPORT -> "failsafe: ${walker.failureText}"
+				Traveler.Failure.STUCK -> "stuck"
+				else -> "gave up"
 			}
+			else -> null
 		}
 
 	val phase: String get() = walker.phase.name
@@ -114,20 +111,9 @@ internal class TripWalker(private val log: (String) -> Unit) {
 		hypot(a.x + dx * t - landing.x, a.z + dz * t - landing.z) <= FALL_NEAR && landing.y in low..high + FALL_HEIGHT
 	}
 
-	/** As the Commission Macro offers it: only what the mana on the action bar pays for. */
-	private fun warpGear(): WarpGear? {
-		if (foot) return null
-		val aotv = Minecraft.getInstance().player?.let(AotvItems::findAotv) ?: return null
-		val mana = AotvMana.currentMana()
-		val etherwarp = aotv.etherwarp && mana !in 0 until aotv.etherwarpManaCost
-		val transmission = mana !in 0 until aotv.transmissionManaCost
-		if (!etherwarp && !transmission) return null
-		return WarpGear(
-			if (etherwarp) aotv.slot else -1, aotv.etherwarpRange, if (transmission) aotv.slot else -1, aotv.transmissionRange,
-		)
-	}
-
 	private companion object {
+		/** A listed goal may lie a block or two off a cell the feet can stand on. */
+		const val GOAL_REACHED = 3.0
 		const val FALL_NEAR = 2.5
 		const val FALL_HEIGHT = 1.25
 		/** Squared length of the one-cell segment a drop is. */
