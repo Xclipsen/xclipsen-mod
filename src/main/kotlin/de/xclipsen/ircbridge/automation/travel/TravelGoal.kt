@@ -84,4 +84,9 @@ internal sealed interface TravelGoal {
 internal class TravelOptions(
 	/** Etherwarps and instant transmissions with the hotbar's AOTV; false walks all the way. */
 	val warps: Boolean = true,
+	/**
+	 * Stuck for good, one `/warp` on the same island brings the player out ([TripWarp.stuck]). Only for a bot with a goal of
+	 * its own that lets [Traveler.Phase.WARPING_OUT] pass its failsafes; one that can choose another goal does that instead.
+	 */
+	val wayOut: Boolean = false,
 )

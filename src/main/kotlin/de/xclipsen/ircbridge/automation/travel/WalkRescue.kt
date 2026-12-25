@@ -39,7 +39,9 @@ internal class WalkRescue(private val banned: LongOpenHashSet = LongOpenHashSet(
 	var sneak = false
 		private set
 
-	private var bestProgress = 0.0
+	/** Blocks of the way done so far, by [stands]. */
+	var progress = 0.0
+		private set
 	private var lastY = Double.NaN
 	private var stillTicks = 0
 	/** Ticks for which standing still means nothing (a teleport just came). */
@@ -77,7 +79,7 @@ internal class WalkRescue(private val banned: LongOpenHashSet = LongOpenHashSet(
 
 	/** A new way under the feet: progress starts at nothing again. */
 	fun begin() {
-		bestProgress = 0.0
+		progress = 0.0
 		stillTicks = 0
 		lastY = Double.NaN
 	}
@@ -115,8 +117,8 @@ internal class WalkRescue(private val banned: LongOpenHashSet = LongOpenHashSet(
 	fun stands(progress: Double, y: Double, held: Boolean = false, waits: Boolean = false): Boolean {
 		val risen = if (lastY.isNaN()) 0.0 else abs(y - lastY)
 		lastY = y
-		if (progress > bestProgress + PROGRESS_STEP || waits) {
-			bestProgress = maxOf(bestProgress, progress)
+		if (progress > this.progress + PROGRESS_STEP || waits) {
+			this.progress = maxOf(this.progress, progress)
 			stillTicks = 0
 			return false
 		}

@@ -143,6 +143,38 @@ class TravelStateTest {
 	}
 
 	@Test
+	fun `plans after a step out of a stall do not count`() {
+		state.goTo(goal, "goal", 0)
+		beginInLegs()
+		repeat(TravelState.MAX_REPLANS * 3) { assertTrue(state.replan("stalled", 5, rescued = true)) }
+		repeat(TravelState.MAX_REPLANS) { assertTrue(state.replan("pushed", 5)) }
+		assertFalse(state.replan("pushed", 6))
+		assertEquals(TravelState.MAX_REPLANS * 4 + 1, state.trip?.replans)
+	}
+
+	@Test
+	fun `after the warp out the trip goes on in legs from there`() {
+		state.goTo(TravelGoal.AnyOf(cell(40, 100, 0)), "spot", 0, newWay = true)
+		state.begin(1, start, cell(40, 100, 0), way(10), inLegs = false, 40.0)
+		repeat(TravelState.MAX_REPLANS) { state.replan("pushed", 5) }
+		repeat(TravelState.MAX_WAITS) { state.waitForGround() }
+		state.phase = Phase.WARPING_OUT
+		assertEquals(Status.RUNNING, state.status)
+		state.warpedOut(90.0, "same server")
+		assertEquals(Phase.REPLANNING, state.phase)
+		assertEquals(1, state.trip?.id)
+		assertTrue(state.hasOpenTrip)
+		assertTrue(state.trip!!.inLegs)
+		assertTrue(state.waitForGround())
+		assertTrue(state.replan("pushed", 6))
+		// Further away than before the warp, but every leg from there gets nearer.
+		walk(10)
+		state.endOfWay(20, 80.0)
+		assertEquals(Phase.REPLANNING, state.phase)
+		assertEquals("WARPED_OUT #1 same server", events.first { it.startsWith("WARPED_OUT") })
+	}
+
+	@Test
 	fun `stalls, waits and banned steps belong to one trip`() {
 		state.goTo(goal, "goal", 0)
 		beginInLegs()

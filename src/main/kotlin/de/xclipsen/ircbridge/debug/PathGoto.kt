@@ -17,6 +17,7 @@ import de.xclipsen.ircbridge.automation.safety.BotOwnInput
 import de.xclipsen.ircbridge.automation.safety.BotScreenPolicy
 import de.xclipsen.ircbridge.automation.safety.BotStopCause
 import de.xclipsen.ircbridge.automation.travel.TravelGoal
+import de.xclipsen.ircbridge.automation.travel.TravelOptions
 import de.xclipsen.ircbridge.automation.travel.Traveler
 import de.xclipsen.ircbridge.automation.travel.WalkCells
 import de.xclipsen.ircbridge.automation.travel.WalkKeys
@@ -47,7 +48,10 @@ internal object PathGoto {
 
 		override fun writeThrottled(key: String, interval: Int, text: String) = Unit
 	}
-	private val traveler = Traveler { line -> PathMeasure.write("TRAVEL $line") }.also { it.listener = ::onEvent }
+	private val traveler = Traveler { line -> PathMeasure.write("TRAVEL $line") }.also {
+		it.listener = ::onEvent
+		it.options = TravelOptions(wayOut = true)
+	}
 	private val failsafe = BotFailsafe("Path", LOGGER, trace)
 	private val alert = BotFailsafeAlert { AutoMinerDriver.settings.failsafeAlertSound() }
 	private val inWay = PlayerInWay()
@@ -127,17 +131,20 @@ internal object PathGoto {
 	fun onTick(client: Minecraft) {
 		alert.tick(client)
 		if (!isRunning) return
-		val player = client.player ?: return stop("no player", BotStopCause.FAILSAFE)
+		// The `/warp` out of being stuck may change the server.
+		val warpingOut = traveler.phase == Traveler.Phase.WARPING_OUT
+		if (warpingOut) failsafe.allowTeleports()
+		val player = client.player ?: return if (warpingOut) Unit else stop("no player", BotStopCause.FAILSAFE)
 		ticks++
 		val screen = client.gui.screen()
 		// The chat the command was typed in closes right after it.
 		if (screen != null && !(screen is ChatScreen && ticks <= CHAT_CLOSE_TICKS)) {
 			val own = BotScreenPolicy.isOwnMenu(screen, BotOwnInput.msSincePress())
-			val cause = BotScreenPolicy.stopCause(BotScreenPolicy.kindOf(screen), travelling = false, hopping = false, ownMenu = own)
+			val cause = BotScreenPolicy.stopCause(BotScreenPolicy.kindOf(screen), travelling = warpingOut, hopping = false, ownMenu = own)
 			if (cause != null) return stop(if (own) "you opened a server menu" else BotScreenPolicy.stopReason(screen, cause), cause)
 		}
 		if (WalkKeys.playerPressing()) return stop("you moved yourself", BotStopCause.USER)
-		failsafe.check(player, moveGuards = true)?.let { return stop(it, BotStopCause.FAILSAFE) }
+		failsafe.check(player, moveGuards = !warpingOut)?.let { return stop(it, BotStopCause.FAILSAFE) }
 		if (LocationTracker.isInMineshaft) return failsafeStop("island", "entered a Glacite Mineshaft")
 		if (inWay.stuck) return failsafeStop("player in the way", "a player is in the way for ${PlayerInWay.LIMIT_TICKS / 20} s")
 		goal?.let { traveler.goTo(it, label) }
@@ -146,6 +153,7 @@ internal object PathGoto {
 			Traveler.Status.FAILED -> when (traveler.failure) {
 				Traveler.Failure.FALL -> failsafeStop("walk", traveler.failureText)
 				Traveler.Failure.FOREIGN_TELEPORT -> failsafeStop("teleport", traveler.failureText)
+				Traveler.Failure.STUCK -> failsafeStop("walk", traveler.failureText)
 				else -> stop(traveler.failureText, BotStopCause.END)
 			}
 			else -> Unit
@@ -166,7 +174,14 @@ internal object PathGoto {
 	}
 
 	private fun onEvent(event: Traveler.Event) {
-		if (event.kind == "PLAYER") inWay.blocked(HotbarSwapGuard.currentTick())
+		when (event.kind) {
+			"PLAYER" -> inWay.blocked(HotbarSwapGuard.currentTick())
+			// The way out of being stuck: this place, and maybe another server of the island, is where it goes on.
+			"WARPED_OUT" -> {
+				failsafe.resetPosition()
+				failsafe.adoptLocation()
+			}
+		}
 	}
 
 	/** Chat and action bar: Hypixel's refusals of a warp, and in chat the failsafe's checks. */
@@ -187,7 +202,7 @@ internal object PathGoto {
 		if (disconnect) {
 			stop("disconnected", BotScreenPolicy.disconnectCause(Minecraft.getInstance().gui.screen() is PauseScreen), disconnect = true)
 		} else {
-			stop(failsafe.onWorldChange() ?: "the world changed", BotStopCause.FAILSAFE)
+			failsafe.onWorldChange()?.let { stop(it, BotStopCause.FAILSAFE) }
 		}
 	}
 

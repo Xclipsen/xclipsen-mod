@@ -31,6 +31,10 @@ The bot itself keeps `AutomationInput` active while it runs and has its failsafe
 - A goal the traveler gives up (`Status.FAILED`, with `failure` and `failureText` for the player) is not tried again until
   another one or `stop()`: `NO_WAY`, `STUCK`, `FALL` (a bad fall) and `FOREIGN_TELEPORT` (a teleport after its own warp that
   went somewhere else). The last two are failsafe stops for a bot.
+- `options = TravelOptions(wayOut = true)` lets a trip that is stuck for good take one `/warp` on the same island
+  ([Recovery](#recovery-never-stuck)). Only for a bot with a goal of its own: while `phase` is `WARPING_OUT` it calls
+  `failsafe.allowTeleports()` every tick and rests its move guards, and on the event `WARPED_OUT` it calls `adoptLocation()`
+  (the island may have put the player on another server). `PathGoto` shows it. The miners choose another spot instead.
 - `options = TravelOptions(warps = false)` walks all the way. Otherwise the traveler reads the AOTV, its ranges and the
   mana itself (`gearNote` says what it may use and why not more).
 - A module that picks its goal by the way there: `survey(maxCost) { costs -> … }` settles the cells around the feet, the
@@ -68,6 +72,7 @@ Pure parts are unit-tested in the same package under `src/test/kotlin`.
 | `WalkFollower` | `WalkFollower(cells, path, ahead, slippery, physics)`; `update(x, y, z, vx, vz, onGround, friction, stepHeight, sneak)` → `Steer(targetX/Z, lookX/Y/Z, sprint, jump, brake, drop, clear, arrived, progress, offPath, segment)` | Pure pursuit: the feet head for the furthest point up to 4 to 6 blocks ahead on the path (drawn per walk) that a straight walkable line reaches, so corners come out round; without a clear line back onto the path. The look point moves along the path the same way. Jump at a rise the step height in force does not walk up (`jumpsRise`), brake in time to coast into the end, a drop or slow ice (coast = v / (1 − 0.91·friction): 2.2 blocks of glide per block/tick on stone, 9.2 on packed ice), arrival within 0.3 (0.6 when standing) once the coast stays on the ground. |
 | `WalkSteering`, `WalkEdges` | `update(cells, steer, body, release)` → `forward/left/sprint/jump/sneak`; `supported`, `centred`, `staysOn`, `landsSafely` | The keys for the next tick. Edge guard: sneak while the move of the next 1.5 ticks (for the camera now and where it turns to) leaves the ground without a planned drop, or the middle of the body hangs over an edge; vanilla then stops at the edge by itself. A planned drop is left at full speed only when the simulated flight lands safely, else with the keys released, else after sneaking up to the edge. |
 | `WalkFalls` | `update(…)`, `depth`, `stopReason(blocks, harmful, sinceLast)` | An unplanned fall: depth from the last ground, and whether it ends the run (below). |
+| `WalkRescue` | `stands(…)`, `next(…)` → `Step`, `tick(…)` → `forward/left/jump/sneak`, `toKnownCell`, `ban`, `giveIn`, `price` | The way out of a stall (below). |
 | `HopScan` | `HopScan(cells, path)`; `step(…)`, `best(progress, pace, usable)`, `prepareTicks` | Looks ahead along the path (20 blocks, a launch point every 2.5) for the warp that covers the most path per tick, a few tries per tick. |
 | `EtherwarpHops`, `EtherwarpStep` | `find`, `findTransmission`; `beginRunning`, `tick` → `Landed`/`Failed` | Which path cell a warp reaches from a point; one warp from the hotbar key to the landing. |
 | `TravelRays`, `Transmission`, `Autostep`, `TravelKeys`, `PlayerCells` | | Where feet stand, where a transmission lands, the talisman's full-block step, which keys push the feet a way, other players as walls. |
@@ -75,15 +80,33 @@ Pure parts are unit-tested in the same package under `src/test/kotlin`.
 
 ### Recovery ("never stuck")
 
-- No progress along the path for 25 ticks is a stall. Within 1.3 blocks of the end on the last walk segment it counts
-  as arrived. Otherwise: stall 1 backs off for 6 ticks and replans, stall 2 replans with the stalled step banned, stall 3
-  gives the goal up (`STUCK`).
+- No progress along the path (0.15 blocks) for 16 ticks is a stall, 60 in a cobweb. Ticks in which the body rises or falls,
+  a warp is being aimed standing, or a teleport just came do not count. Within 1.3 blocks of the end on the last walk segment it
+  counts as arrived. Otherwise `WalkRescue` says what is tried, one after the other while the stalls are less than 3 blocks
+  and 10 s apart, each followed by a new plan:
+
+  | Step | What the keys do |
+  |---|---|
+  | `BACK_OFF` | 2 ticks nothing, 6 ticks away from the way |
+  | `STEP_ASIDE` | 2 ticks nothing, 8 ticks sideways and a little back, to the side with more room |
+  | `JUMP` | 2 ticks back, then a jump forwards and to one side; not in water or cobwebs, under a low ceiling or towards a hole |
+  | `HOP` | standing, an etherwarp or transmission onto the furthest cell of the way in reach (at least 4 blocks on) |
+  | `WARP` | with `TravelOptions.wayOut`, once per trip: `/warp` to the place on this island nearest to the goal (`TripWarp.stuck`, its limits in `travel-warps.md`), then on from there in legs |
+  | `ALARM` | the goal is given up (`STUCK`); the bot stops with its alarm or chooses another goal |
+
+  Without a `/warp` the first three run once more, to the other side, before the alarm. The camera stays where it is; lengths
+  vary by a tick, sides are drawn. Near an edge the feet sneak.
+- The step the feet stalled on is banned for the trip. When no way leads around it, or only one that gets no nearer, it is
+  allowed again at a price of 60 ticks. After 12 stalls without the way getting 8 blocks shorter only a warp is tried.
+- Losing health twice within a second while standing skips the steps on the feet.
 - A stall with another player's hitbox within 0.8 blocks ahead (event `PLAYER`) plans the way around them instead: their
   body's cells count as walls (`PlayerCells`) until the next leg or goal, straight on when there is no way around. It is no
   stall of the three above; a bot stops when a player stays in the way (`PlayerInWay`, `docs/bot-safety.md`).
 - Off the path by more than 1.6 (2.6 on ice, 4 with a clear line onto the path ahead: a cut corner), a fall more than 1.5
   below the path, or a trip far over its planned time replans from where the feet stand (A* in slices, 40000 nodes);
-  without a walkable cell under the feet it waits up to 8 × 10 ticks. More than 6 replans give the goal up.
+  without a walkable cell under the feet (a fence, a head, inside a cauldron) they go straight to the nearest one within 2
+  blocks, in the air it waits 10 ticks; after 8 such tries only a warp is tried. More than 6 replans, those after a stall not
+  counted, give the goal up.
 - Attributes: step height, gravity, jump strength, safe fall distance and fall damage multiplier are read every tick
   (`WalkPhysics`); the Autostep talisman's full step counts for planning through sneaks (`Autostep.Tracker`: Hypixel drops
   it while sneaking, so every etherwarp would otherwise switch it off). A change of the moves they allow plans the way
