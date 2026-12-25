@@ -1271,15 +1271,12 @@ object AutoMinerBot {
 	}
 
 	/**
-	 * The next target picked ahead, if it still stands, is in reach and not given up on; once the eye moved or a player
-	 * stepped into the line since it was picked, its aim point must still be in sight (else a new point of it, else none).
+	 * The next target picked ahead, if it still stands, is in reach and not given up on. Its aim point must be in sight
+	 * (the eye moved, a player stepped into the line, the spread left a block in front of it), else a new point of it,
+	 * else none.
 	 */
 	private fun revalidated(client: Minecraft, player: LocalPlayer, prepared: AutoMinerTargeting.TargetPick): AutoMinerTargeting.TargetPick? {
 		if (prepared.pos in excluded || !AutoMinerTargeting.isStillMinable(client, prepared)) return null
-		val eye = player.eyePosition
-		val unmoved = nextEye?.let { it.distanceToSqr(eye) < AIM_FOLLOW_EPSILON_SQ } != false
-		// A player who stepped into the line since the pick: another point on the block, or another block.
-		if (unmoved && !AutoMinerTargeting.playerInLine(client, eye, prepared.aim)) return prepared
 		if (AutoMinerTargeting.canHit(client, prepared.pos, prepared.aim)) return prepared
 		return AutoMinerTargeting.aimPoint(client, prepared.pos)?.let { prepared.copy(aim = it) }
 	}
@@ -1625,6 +1622,7 @@ object AutoMinerBot {
 			blocksMined++
 			inWay.cleared()
 			lastBreakTicks = tick - digStartTick
+			if (broken) measureSpeed(current, tick - digStartTick)
 			driver.onBlockMined(tick)
 		} else {
 			takenByOthers++
@@ -1641,6 +1639,14 @@ object AutoMinerBot {
 		restart = Restart.NONE
 		lookPoint = null
 		leanFor = null
+	}
+
+	/** Mining Spread measures the Mining Speed from the player's breaks while it runs; without it the miner's own digs do. */
+	private fun measureSpeed(mined: AutoMinerTargeting.TargetPick, digTicks: Long) {
+		if (MiningSpreadFeature.isActive) return
+		val client = Minecraft.getInstance()
+		val ping = client.player?.let { client.connection?.getPlayerInfo(it.uuid)?.latency } ?: return
+		MiningSpeedTracker.onPlayerBreak(HypixelOres.strength(mined.state) ?: return, mined.family, digTicks, ping)
 	}
 
 	private fun dropTarget(why: String) {

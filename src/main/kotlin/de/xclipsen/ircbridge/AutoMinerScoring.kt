@@ -122,6 +122,19 @@ internal object AutoMinerScoring {
 		return share
 	}
 
+	/**
+	 * The share of a block's own break time a camera turn of ([yaw], [pitch]) degrees to it adds to the human-like order.
+	 * [botTurnTicks] is what the turn really costs, a few ticks, which let the camera flip back and forth over near-equal
+	 * blocks; a player sweeps on to a block next to the crosshair. Measured as the camera moves (yaw and pitch, not the
+	 * angle in space), so spinning on the spot over blocks at the feet or right above the head counts fully. It grows
+	 * with the square of the turn: hardly anything up to 20 degrees, [TURN_SHARE_AT_RIGHT_ANGLE] at 90, at most
+	 * [MAX_TURN_SHARE].
+	 */
+	fun turnShare(yaw: Double, pitch: Double): Double {
+		val rightAngles = sqrt(yaw * yaw + pitch * pitch) / 90.0
+		return (TURN_SHARE_AT_RIGHT_ANGLE * rightAngles * rightAngles).coerceAtMost(MAX_TURN_SHARE)
+	}
+
 	/** How far below the best score a varied pick may still reach, for the search's pruning. */
 	fun margin(variation: Double, scale: Double): Double = NearBestChoice.maxGap(variation, scale)
 
@@ -170,6 +183,9 @@ internal object AutoMinerScoring {
 	const val VEIN_JUMP_SHARE = 0.25
 	/** Reversing the last step within a vein ([orderShare]); a right angle costs half. */
 	const val SWEEP_SHARE = 0.1
+	/** The camera's turn to a block ([turnShare]): its share at 90 degrees, and the most it counts (from about 155 degrees). */
+	const val TURN_SHARE_AT_RIGHT_ANGLE = 0.5
+	const val MAX_TURN_SHARE = 1.5
 
 	/** The family the Auto Miner gives a targeted Hard Stone block (it breaks alone and never rolls a portal). */
 	const val HARD_STONE = "hard_stone"

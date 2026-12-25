@@ -4,9 +4,13 @@ import de.xclipsen.ircbridge.automation.HumanRotation
 import net.minecraft.core.BlockPos
 import net.minecraft.world.entity.player.Player
 import net.minecraft.world.level.ClipContext
+import net.minecraft.world.level.BlockGetter
 import net.minecraft.world.level.Level
 import net.minecraft.world.level.block.Blocks
+import net.minecraft.world.level.block.entity.BlockEntity
 import net.minecraft.world.level.block.state.BlockState
+import net.minecraft.world.level.material.FluidState
+import net.minecraft.world.level.material.Fluids
 import net.minecraft.world.phys.AABB
 import net.minecraft.world.phys.HitResult
 import net.minecraft.world.phys.Vec3
@@ -58,13 +62,31 @@ internal class MiningScene(
 		val distance: Double,
 		/** The most this block could be worth after any earlier break, for exact pruning. */
 		val boundValue: Double,
+		/** The world it was collected in; [outcome] is exact there. */
+		val view: View,
 	)
 
-	/** The snapshot with simulated [bedrock] on top: blocks an earlier break is expected to have taken. */
-	inner class View(val bedrock: Set<BlockPos> = emptySet()) {
-		fun state(pos: BlockPos): BlockState? = if (pos in bedrock) Blocks.BEDROCK.defaultBlockState() else snapshot.state(pos)
+	/**
+	 * The snapshot after an earlier break: [taken] are the blocks it is expected to have mined. Most ores turn into
+	 * bedrock, others vanish and open the blocks behind them ([HypixelOres.leavesAir]).
+	 */
+	inner class View(val taken: Set<BlockPos> = emptySet()) {
+		private val vanished: Set<BlockPos> =
+			taken.filterTo(HashSet()) { pos -> family(snapshot.state(pos))?.let(HypixelOres::leavesAir) == true }
 
-		fun isBedrock(pos: BlockPos): Boolean = pos in bedrock
+		/** Lines of sight in this world: through the vanished blocks. */
+		internal val sight: BlockSight by lazy {
+			if (vanished.isEmpty()) worldSight else BlockSight(WorldWithout(level, vanished), player, eye, reach, obstacles)
+		}
+		internal val visibility: HashMap<BlockPos, Double> by lazy { if (vanished.isEmpty()) worldVisibility else HashMap() }
+
+		fun state(pos: BlockPos): BlockState? = when (pos) {
+			!in taken -> snapshot.state(pos)
+			in vanished -> Blocks.AIR.defaultBlockState()
+			else -> Blocks.BEDROCK.defaultBlockState()
+		}
+
+		fun isTaken(pos: BlockPos): Boolean = pos in taken
 
 		fun isAir(pos: BlockPos): Boolean = state(pos)?.isAir == true
 	}
@@ -75,7 +97,9 @@ internal class MiningScene(
 	val reach: Double = player.blockInteractionRange()
 	private val playerY = player.y
 
-	private val sight = BlockSight(level, player, eye, reach, obstacles)
+	private val worldSight = BlockSight(level, player, eye, reach, obstacles)
+	private val worldVisibility = HashMap<BlockPos, Double>()
+	private val families = IdentityHashMap<BlockState, String>()
 
 	init {
 		snapshot.fill(origin, level::getBlockState)
@@ -84,12 +108,10 @@ internal class MiningScene(
 	/** The world as it is. */
 	val plain = View()
 
-	private val families = IdentityHashMap<BlockState, String>()
 	private val targetStates = IdentityHashMap<BlockState, Boolean>()
 	private val powders = IdentityHashMap<BlockState, Double>()
 	private val extraByFamily = HashMap<String, Double>()
 	private val speedByFamily = HashMap<String, Double?>()
-	private val visibilityCache = HashMap<BlockPos, Double>()
 
 	/** Blocks whose visibility was checked in this update (each spends five rays per face turned towards the eye). */
 	var visibilityChecks = 0
@@ -160,7 +182,7 @@ internal class MiningScene(
 		return MiningSearchCore.Outcome(spread.blocks, spread.value + value.extraValue(family, spread.blocks))
 	}
 
-	/** The block and every neighbour the spread takes with at least even odds, which then turn into bedrock. */
+	/** The block and every neighbour the spread takes with at least even odds: the [View.taken] of the world after it. */
 	fun simulateBreak(pos: BlockPos, view: View): Set<BlockPos> {
 		val state = view.state(pos) ?: return setOf(pos)
 		val extra = expectedExtra(family(state) ?: return setOf(pos))
@@ -178,22 +200,22 @@ internal class MiningScene(
 	 * Share of the block that can be hit ([BlockSight.visibleArea]). Null once the ray budget of this update is spent, so
 	 * searches stop instead of treating blocks as hidden.
 	 */
-	fun visibility(pos: BlockPos): Double? {
-		visibilityCache[pos]?.let { return it }
+	fun visibility(pos: BlockPos, view: View = plain): Double? {
+		view.visibility[pos]?.let { return it }
 		if (visibilityChecks >= visibilityLimit) return null
 		visibilityChecks++
-		return sight.visibleArea(pos).also { visibilityCache[pos] = it }
+		return view.sight.visibleArea(pos).also { view.visibility[pos] = it }
 	}
 
-	/** A block whose visibility was checked in this update is hidden only by the [obstacles]. */
+	/** A block whose visibility was checked in this update, in the world as it is, is hidden only by the [obstacles]. */
 	fun hiddenByObstacles(): Boolean {
 		if (obstacles.isEmpty()) return false
 		val open = BlockSight(level, player, eye, reach)
-		return visibilityCache.any { (pos, area) -> area <= 0.0 && open.visibleArea(pos) > 0.0 }
+		return worldVisibility.any { (pos, area) -> area <= 0.0 && open.visibleArea(pos) > 0.0 }
 	}
 
 	/** A random visible point on an open face of [pos] to aim at ([BlockSight.aimPoint]), outside the visibility budget. */
-	fun aimPoint(pos: BlockPos, random: Random): Vec3? = sight.aimPoint(pos, random)
+	fun aimPoint(pos: BlockPos, random: Random, view: View = plain): Vec3? = view.sight.aimPoint(pos, random)
 
 	/** The families of every target block in reach (an open face, enough Breaking Power), without visibility rays. */
 	fun targetFamiliesInReach(): Set<String> = targetFamilyCountsInReach().keys
@@ -208,21 +230,21 @@ internal class MiningScene(
 		return found
 	}
 
-	/** Every block in reach that can be mined, with its outcome and pruning bound under [value]. */
-	fun collect(value: MiningValueModel): List<Candidate> {
+	/** Every block in reach that can be mined in [view], with its outcome there and pruning bound under [value]. */
+	fun collect(value: MiningValueModel, view: View = plain): List<Candidate> {
 		val found = ArrayList<Candidate>()
 		for (dx in -REACH_RADIUS..REACH_RADIUS) for (dy in -REACH_RADIUS..REACH_RADIUS) for (dz in -REACH_RADIUS..REACH_RADIUS) {
 			val pos = origin.offset(dx, dy, dz)
-			if (!isTarget(pos, plain)) continue
-			val state = plain.state(pos)!!
+			if (!isTarget(pos, view)) continue
+			val state = view.state(pos)!!
 			val family = family(state)!!
 			val extra = expectedExtra(family)
-			val rings = if (extra > 0.0) eligibleRings(pos, plain, stopAfter = Int.MAX_VALUE) else emptyList()
+			val rings = if (extra > 0.0) eligibleRings(pos, view, stopAfter = Int.MAX_VALUE) else emptyList()
 			// Bedrock from an earlier break can push the spread out to better blocks further away, so the bound assumes
 			// every expected extra block is the best eligible one.
-			val bestMember = rings.maxOfOrNull { ring -> ring.maxOf { member -> plain.state(member)?.let { blockValue(value, it, family, direct = false) } ?: 0.0 } } ?: 0.0
+			val bestMember = rings.maxOfOrNull { ring -> ring.maxOf { member -> view.state(member)?.let { blockValue(value, it, family, direct = false) } ?: 0.0 } } ?: 0.0
 			val bound = blockValue(value, state, family, direct = true) + extra * bestMember + value.extraValue(family, 1.0 + extra)
-			found += Candidate(pos, state, family, outcome(pos, plain, value, rings), ticks(state), direction(pos), Vec3.atCenterOf(pos).distanceTo(eye), bound)
+			found += Candidate(pos, state, family, outcome(pos, view, value, rings), ticks(state), direction(pos), Vec3.atCenterOf(pos).distanceTo(eye), bound, view)
 		}
 		return found
 	}
@@ -243,9 +265,9 @@ internal class MiningScene(
 			.sortedByDescending { it.second }
 
 	/**
-	 * Scores [candidates] in [view] aimed from [from] ([MiningSearchCore.scan]). In the plain world the outcomes are
-	 * exact; with simulated bedrock they are worked out again (the spread may reach other blocks) and blocks no longer
-	 * targets there are passed over, as is every block in [exclude]. [margin] keeps near-best blocks in the scan;
+	 * Scores [candidates] in [view] aimed from [from] ([MiningSearchCore.scan]). In the world they were collected in
+	 * ([collect]) the outcomes are exact; in another one they are worked out again (the spread may reach other blocks) and
+	 * blocks no longer targets there are passed over, as is every block in [exclude]. [margin] keeps near-best blocks in the scan;
 	 * [extraTicks] adds a fixed time per candidate to its break (the Auto Miner's human-like order).
 	 */
 	fun search(
@@ -258,15 +280,14 @@ internal class MiningScene(
 		extraTicks: (Candidate) -> Double = NO_EXTRA,
 		margin: (Double) -> Double = NO_MARGIN,
 	): List<MiningSearchCore.Scored<Candidate>> {
-		val plainView = view.bedrock.isEmpty()
 		return MiningSearchCore.scan(
-			ranked(candidates, from, value, extraTicks) { if (plainView) it.outcome.value else it.boundValue },
+			ranked(candidates, from, value, extraTicks) { if (it.view === view) it.outcome.value else it.boundValue },
 			maxEvaluated,
 			margin,
-			skip = { it.pos in exclude || (!plainView && (view.isBedrock(it.pos) || !isTarget(it.pos, view))) },
-			visibility = { visibility(it.pos) },
+			skip = { it.pos in exclude || (it.view !== view && !isTarget(it.pos, view)) },
+			visibility = { visibility(it.pos, view) },
 		) { candidate, visible ->
-			val outcome = if (plainView) candidate.outcome else outcome(candidate.pos, view, value)
+			val outcome = if (candidate.view === view) candidate.outcome else outcome(candidate.pos, view, value)
 			val time = timeTicks(candidate.ticks, candidate.distance, angle(from, candidate.direction), visible) + extraTicks(candidate)
 			MiningSearchCore.Scored(candidate, outcome, value.score(outcome.value, time), visible, time)
 		}
@@ -298,12 +319,25 @@ internal class MiningScene(
 	}
 }
 
+/** [level] with the blocks in [removed] gone, for lines of sight ([BlockGetter.clip]) after a break. */
+private class WorldWithout(private val level: BlockGetter, private val removed: Set<BlockPos>) : BlockGetter {
+	override fun getBlockState(pos: BlockPos): BlockState = if (pos in removed) Blocks.AIR.defaultBlockState() else level.getBlockState(pos)
+
+	override fun getFluidState(pos: BlockPos): FluidState = if (pos in removed) Fluids.EMPTY.defaultFluidState() else level.getFluidState(pos)
+
+	override fun getBlockEntity(pos: BlockPos): BlockEntity? = if (pos in removed) null else level.getBlockEntity(pos)
+
+	override fun getHeight(): Int = level.height
+
+	override fun getMinY(): Int = level.minY
+}
+
 /**
  * Rays from an [eye] to the faces of one block: how much of it can be hit and a point to aim at. Shared by [MiningScene]
  * and the Auto Miner's re-aim while the player moves, which needs no snapshot. Reads the world only.
  */
 internal class BlockSight(
-	private val level: Level,
+	private val level: BlockGetter,
 	private val player: Player,
 	val eye: Vec3,
 	private val reach: Double,
