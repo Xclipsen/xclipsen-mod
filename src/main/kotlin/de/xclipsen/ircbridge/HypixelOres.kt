@@ -159,13 +159,19 @@ object HypixelOres {
 
 	/**
 	 * What one block of [state] is worth for the advisor: the Mithril Powder it drops (1 for gray, 2 for prismarine, 5 for
-	 * light blue Mithril, per the wiki); every other ore counts as one block.
+	 * light blue Mithril, per the wiki) or, for Umber and Tungsten, its drops (wiki: 1, brown terracotta 2, red sandstone
+	 * and clay 3); every other ore counts as one block.
 	 */
 	fun value(state: BlockState): Double = when (state.block) {
 		Blocks.PRISMARINE, Blocks.PRISMARINE_BRICKS, Blocks.DARK_PRISMARINE -> if (family(state) == MITHRIL) 2.0 else 1.0
 		LIGHT_BLUE_WOOL -> if (family(state) == MITHRIL) 5.0 else 1.0
+		BROWN_TERRACOTTA -> if (family(state) == "umber") 2.0 else 1.0
+		Blocks.SMOOTH_RED_SANDSTONE, Blocks.CLAY -> if (family(state) in METALS) 3.0 else 1.0
 		else -> 1.0
 	}
+
+	/** [value] of an average block of [family] as the player mines it: Umber and Tungsten mix blocks of 1 to 3 drops. */
+	fun averageValue(family: String, mined: BlockState): Double = if (family in METALS) AVERAGE_METAL_DROPS else value(mined)
 
 	/** SkyBlock mining tools (drills, pickaxes, gauntlets) list a "Breaking Power" stat in their lore. */
 	fun isMiningTool(stack: ItemStack): Boolean =
@@ -186,6 +192,9 @@ object HypixelOres {
 	}
 
 	private const val MITHRIL = "mithril"
+	private val METALS = setOf("umber", "tungsten")
+	/** Counted over the exposed blocks of the Glacite Tunnels (21 % red sandstone, 29 % clay). */
+	private const val AVERAGE_METAL_DROPS = 1.6
 	private const val INSTANT_FACTOR = 60
 	private const val SOFT_CAP_TICKS = 4
 	private const val HARD_STONE_STRENGTH = 50
@@ -194,9 +203,10 @@ object HypixelOres {
 		"red" to 6, "orange" to 7, "purple" to 7, "lime" to 7, "light_blue" to 7, "white" to 7, "yellow" to 8,
 		"magenta" to 9, "blue" to 9, "brown" to 9, "black" to 9, "green" to 9,
 	)
+	/** Since SkyBlock's November 2026 update (wiki, SkyHanni repo). */
 	private val GEMSTONE_STRENGTH = mapOf(
-		"red" to 2300, "orange" to 3000, "purple" to 3000, "lime" to 3000, "light_blue" to 3000, "yellow" to 3800,
-		"magenta" to 4800, "white" to 3000, "blue" to 5200, "brown" to 5200, "black" to 5200, "green" to 5200,
+		"red" to 2500, "orange" to 3000, "purple" to 3000, "lime" to 3000, "light_blue" to 3000, "yellow" to 3500,
+		"magenta" to 4000, "white" to 3000, "blue" to 4000, "brown" to 4000, "black" to 4000, "green" to 4000,
 	)
 
 	private val GLACITE_NAMES = listOf("Glacite Tunnels", "Great Glacite Lake", "Glacite Mineshaft")
