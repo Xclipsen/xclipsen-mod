@@ -1,13 +1,14 @@
 package de.xclipsen.ircbridge.autominer.walk
 
 import de.xclipsen.ircbridge.HotbarSwapGuard
+import de.xclipsen.ircbridge.automation.AutomationInput
 import de.xclipsen.ircbridge.automation.EtherwarpRays
 import de.xclipsen.ircbridge.automation.EtherwarpStep
 import de.xclipsen.ircbridge.automation.HumanRotation
 import de.xclipsen.ircbridge.automation.WalkKeys
+import de.xclipsen.ircbridge.automation.WarpBlocks
 import de.xclipsen.ircbridge.automation.WarpCells
 import de.xclipsen.ircbridge.hideonleaf.HideonleafAutostep
-import de.xclipsen.ircbridge.hideonleaf.HideonleafIntercept
 import de.xclipsen.ircbridge.hideonleaf.HideonleafRays
 import de.xclipsen.ircbridge.hideonleaf.HideonleafWalkLook
 import it.unimi.dsi.fastutil.longs.Long2LongOpenHashMap
@@ -21,7 +22,6 @@ import net.minecraft.world.entity.ai.attributes.Attributes
 import net.minecraft.world.level.block.state.BlockState
 import kotlin.math.abs
 import kotlin.math.atan2
-import kotlin.math.floor
 import kotlin.math.max
 import kotlin.math.sqrt
 
@@ -38,22 +38,27 @@ import kotlin.math.sqrt
  *   [Settings.farSpots], a far trip to the best listed spot of the goal ([GlaciteSpots]): an A* towards it to the edge
  *   of the loaded world, walked (and warped) leg by leg as the chunks load; else [Phase.NO_SPOT] (retried after
  *   [NO_SPOT_RETRY_TICKS]). Spots near another player and excluded spots are skipped.
- * - WALKING: [WalkFollower] steers along the smoothed path; the camera looks ahead along it through [HumanRotation]
- *   (loose, tracked), the feet move with the nearest of the eight WASD directions from where the camera turns to
- *   ([HideonleafWalkLook.keyYaw], [HideonleafIntercept.keyAxes]) through [WalkKeys]; sprint on straight stretches, jump
- *   at steps, release in time to coast into the end.
+ * - WALKING: [WalkFollower] steers along the smoothed path; the camera looks at a point 4 to 6 blocks ahead on it through
+ *   [HumanRotation] (loose, tracked), the feet move with the nearest of the eight WASD directions from where the camera
+ *   turns to ([WalkSteering]) through [WalkKeys]; sprint while the way ahead is clear, jump at steps, release in time to
+ *   coast into the end. Sneak goes down while the next move would leave the ground where the path does not drop.
  * - Ice: Glacite is packed ice, and so are many tunnel floors (friction 0.98: a run glides on for blocks). The follower
  *   gets the friction under the feet (slower runs, earlier release, no sprint there), the search prices floors of ice
  *   ([SLIPPERY_FLOOR_COST]) so paths keep to stone where it is no detour, and the path check allows more drift there.
- * - WARPING: a long way ([HOP_MIN_BLOCKS] and more of path left) is shortened by an etherwarp onto the cell furthest
- *   along the path that a robust etherwarp from the eye reaches ([EtherwarpHops]), when [warpGear] offers an Etherwarp
- *   AOTV (in the hotbar, enough mana). [EtherwarpStep] makes the warp with vanilla inputs; landed, the walk plans on
- *   from there; turned down (blocks in the way, no mana, no teleport), it walks on and leaves that target alone for the
- *   trip; a teleport somewhere else sets [failure] (the caller stops). Walking stays the way for short trips.
+ * - WARPING: long ways are shortened by etherwarps and instant transmissions onto path cells further along, when
+ *   [warpGear] offers an AOTV and the mana. While the feet run on, [HopScan] looks for the launch point ahead that brings
+ *   the walk furthest; shortly before it the warp is prepared on the run ([EtherwarpStep.beginRunning]: AOTV in hand,
+ *   camera on the target, sneak only right before an etherwarp's click) and clicked as soon as it hits. The feet stay on
+ *   the path all the while. In flight the next hop is planned from the landing cell and the camera already turns to it
+ *   ([Next]), so chained warps follow each other within ticks. Landed, the rest of the path is the way; turned down
+ *   (blocks in the way, no mana, no teleport), the walk goes on and leaves that target alone for the trip; a warp that
+ *   lands elsewhere along its own ray plans on from there; a foreign teleport sets [failure] (the caller stops).
  * - Trouble: no progress along the path for [STALL_TICKS] is a stall. Within [CLOSE_ENOUGH] of the end it is an arrival
  *   (the spot was chosen with a reach to spare). Otherwise the first backs off and replans, the second replans with the
  *   stalled step banned, the third excludes the spot ([EXCLUDE_TICKS]) and searches again. Leaving the path (pushed,
- *   fell, slid) replans once the feet stand on a walkable cell; a trip far over its planned time replans too.
+ *   fell, slid) replans once the feet stand on a walkable cell; a trip far over its planned time replans too. A fall
+ *   deeper than any planned drop ([falls]) goes to [listener] as FALL with a full report; the caller decides whether the
+ *   run goes on.
  *
  * Every trip and incident goes to [listener] (the sim harness measures with it). No packets of its own: vanilla moves the
  * player from the key states.
@@ -208,7 +213,6 @@ internal class CommissionWalker(
 	private var lastX = Double.NaN
 	private var lastZ = Double.NaN
 	private var aimYaw = Float.NaN
-	private var aimPitch = Float.NaN
 	private var tripCount = 0
 	/** A far trip's closest straight distance to its spot so far, legs in a row without getting closer, leg start. */
 	private var farBest = 0.0
@@ -218,12 +222,42 @@ internal class CommissionWalker(
 	private var farLeg: Trip? = null
 	private var others: List<DoubleArray> = emptyList()
 
+	/** The keys, and sneak at an edge the path does not drop off ([edgeSneak]: held beside the warp step's own). */
+	private val steering = WalkSteering()
+	private val body = WalkSteering.Body()
+	private val idle = WalkFollower.Steer()
+	private var edgeSneak = false
+	/** How deep the feet fall now; the leaving of the ground is remembered for [fallReport]. */
+	val falls = WalkFalls()
+	private var leftSegment = 0
+	private var leftYaw = 0.0f
+	private var leftAim = Float.NaN
+	private var leftSpeed = 0.0
+
 	private val step = EtherwarpStep { line -> log("WARP $line") }
-	private var hop: EtherwarpHops.Hop? = null
+	/** The warp being prepared or in flight, the search for the next one along the path, and the way after the landing. */
+	private var launch: HopScan.Launch? = null
+	private var scan: HopScan? = null
+	private var next: Next? = null
 	/** Targets turned down in this trip, and the tick the next hop search may run. */
 	private val badWarpTargets = LongOpenHashSet()
 	private var nextHopCheck = 0L
-	private var hopPath: WalkPath? = null
+	private var gear: WarpGear? = null
+	private var gearTick = Long.MIN_VALUE / 2
+	/** Measured ticks from a warp's click to its landing (smoothed): what a warp costs. */
+	private var flightTicks = ASSUMED_FLIGHT_TICKS
+	private var movesChanged = false
+	/** Drawn per walk: how far ahead the walk looks, and how high over the ground there. */
+	private var lookAhead = WalkFollower.LOOK_AHEAD
+	private var lookHeight = 0.7
+	private val random = java.util.Random()
+	private val point = DoubleArray(3)
+
+	/** What comes after the warp in flight: the rest of the path from its landing cell, and the hop onto that. */
+	private class Next(val rest: WalkPath, val scan: HopScan) {
+		var launch: HopScan.Launch? = null
+		var aim: DoubleArray? = null
+	}
 
 	// ── Control ─────────────────────────────────────────────────────────
 
@@ -276,8 +310,8 @@ internal class CommissionWalker(
 			finishTrip(outcome)
 			HumanRotation.clear()
 		}
-		step.finish()
-		hop = null
+		dropHop()
+		holdEdge(false)
 		WalkKeys.deactivate()
 		search = null
 		replanner = null
@@ -293,8 +327,13 @@ internal class CommissionWalker(
 
 	val isWalking: Boolean get() = phase == Phase.WALKING || phase == Phase.BACKING_OFF || phase == Phase.REPLANNING
 
-	/** On the way: walking or in a warp (the AOTV in hand, sneaking, the camera on the target). */
+	/** On the way: walking or in a warp (prepared on the run, or in flight). */
 	val isTravelling: Boolean get() = isWalking || phase == Phase.WARPING
+
+	/** The AOTV stays in hand: a warp is under way, or the way is long enough for another one soon. */
+	val keepsAotv: Boolean
+		get() = phase == Phase.WARPING || (phase == Phase.WALKING && gear != null && tick >= nextHopCheck && remaining > KEEP_AOTV_BLOCKS)
+	private var remaining = 0.0
 
 	/** A chat or action-bar line: Hypixel's refusal of the warp ends its wait early ([EtherwarpStep.onMessage]). */
 	fun onMessage(text: String) {
@@ -314,24 +353,70 @@ internal class CommissionWalker(
 		val level = client.level ?: return
 		tick++
 		cells = EtherwarpRays.levelCells(level)
+		trackFall(player)
 		if (refreshPhysics(player)) onMovesChanged(player)
 		if (isTravelling && stepsRotation) HumanRotation.onTick(player)
 		index.tick(level, Mth.floor(player.x), Mth.floor(player.y), Mth.floor(player.z), tick, if (phase == Phase.SEARCHING) SEARCH_SCAN_BUDGET else SCAN_BUDGET)
-		if (!lastX.isNaN() && isWalking) {
+		if (!lastX.isNaN() && isTravelling && !step.isLanding) {
 			val moved = sqrt((player.x - lastX) * (player.x - lastX) + (player.z - lastZ) * (player.z - lastZ))
-			trip?.let { it.walked += moved }
+			if (moved < TELEPORT_STEP) trip?.let { it.walked += moved }
 		}
 		lastX = player.x
 		lastZ = player.z
 		when (phase) {
-			Phase.SEARCHING -> tickSearch(player, level)
-			Phase.WALKING -> tickWalk(player)
+			Phase.SEARCHING -> {
+				coast(player)
+				tickSearch(player, level)
+			}
+			Phase.WALKING, Phase.WARPING -> tickTravel(client, player)
 			Phase.BACKING_OFF -> tickBackOff(player)
-			Phase.REPLANNING -> tickReplan()
-			Phase.WARPING -> tickWarp(client, player)
+			Phase.REPLANNING -> {
+				coast(player)
+				tickReplan()
+			}
 			Phase.NO_SPOT -> if (tick - noSpotSince >= NO_SPOT_RETRY_TICKS) beginSearch("retry")
 			else -> Unit
 		}
+	}
+
+	/** A fall deeper than any planned drop goes to the listener once it landed. */
+	private fun trackFall(player: LocalPlayer) {
+		if (!isTravelling && phase != Phase.SEARCHING) return falls.reset()
+		if (player.onGround()) {
+			leftSegment = follower?.segment ?: 0
+			leftYaw = player.yRot
+			leftAim = aimYaw
+			leftSpeed = player.deltaMovement.horizontalDistance()
+		}
+		if (!falls.update(player.x, player.y, player.z, player.onGround(), physics.maxFall)) return
+		val report = fallReport(player)
+		log("FALL $report")
+		listener?.invoke(Event("FALL", trip, report))
+	}
+
+	/** The feet landed in, or are falling into, something harmful. */
+	fun inHarm(player: LocalPlayer): Boolean {
+		if (player.isInLava || player.isOnFire) return true
+		val feet = HideonleafRays.feetCell(liveCells, player.x, player.y, player.z)
+		return (liveCells.flags(BlockPos.getX(feet), BlockPos.getY(feet), BlockPos.getZ(feet)) or
+			liveCells.flags(BlockPos.getX(feet), BlockPos.getY(feet) - 1, BlockPos.getZ(feet))) and WarpBlocks.HARMFUL != 0
+	}
+
+	/** Where a fall began, on which part of which path, and where it ended: one log line explains it without a trace. */
+	fun fallReport(player: LocalPlayer): String {
+		val path = follower?.path ?: trip?.path
+		val segment = path?.takeIf { leftSegment in 1 until it.waypoints.size }?.let {
+			val kind = when (it.segmentKind(leftSegment)) {
+				WalkCells.JUMP -> "jump"
+				WalkCells.DROP -> "drop"
+				else -> "walk"
+			}
+			"$kind segment $leftSegment/${it.waypoints.size - 1} ${short(it.cells[it.waypoints[leftSegment - 1]])}->${short(it.cells[it.waypoints[leftSegment]])}"
+		} ?: "no segment"
+		val landing = if (player.onGround()) standingCell(player)?.let { "landed on ${short(it)}" } ?: "landed beside any cell" else "still falling"
+		return "${fmt(falls.depth)} blocks from ${fmt(falls.fromX)},${fmt(falls.fromY)},${fmt(falls.fromZ)} to ${fmt(player.x)},${fmt(player.y)},${fmt(player.z)}, " +
+			"$landing; path start ${path?.let { short(it.cells[0]) } ?: "none"}, $segment, left the ground at speed ${fmt(leftSpeed)}, " +
+			"yaw ${leftYaw.toInt()} turning to ${if (leftAim.isNaN()) "nothing" else leftAim.toInt().toString()}, phase $phase"
 	}
 
 	/** Reads the attributes into [physics]; true when the moves they allow changed ([WalkPhysics.movesDiffer]). */
@@ -361,6 +446,7 @@ internal class CommissionWalker(
 			Phase.SEARCHING -> if (search != null) beginSearch("attributes changed")
 			Phase.WALKING -> replan(player, "attributes changed", banEdge = false)
 			Phase.REPLANNING -> replan(player, "attributes changed", banEdge = false)
+			Phase.WARPING -> movesChanged = true
 			else -> Unit
 		}
 	}
@@ -368,10 +454,10 @@ internal class CommissionWalker(
 	// ── Search ──────────────────────────────────────────────────────────
 
 	private fun beginSearch(reason: String) {
+		holdEdge(false)
 		WalkKeys.deactivate()
 		if (isTravelling) HumanRotation.clear()
-		step.finish()
-		hop = null
+		dropHop()
 		phase = Phase.SEARCHING
 		search = null
 		replanner = null
@@ -581,218 +667,375 @@ internal class CommissionWalker(
 	// ── Walk ────────────────────────────────────────────────────────────
 
 	private fun beginWalk(path: WalkPath) {
-		follower = WalkFollower(liveCells, path)
+		lookAhead = WalkFollower.MIN_AHEAD + random.nextDouble() * (WalkFollower.MAX_AHEAD - WalkFollower.MIN_AHEAD)
+		lookHeight = LOOK_POINT_MIN_HEIGHT + random.nextDouble() * LOOK_POINT_HEIGHTS
+		follower = WalkFollower(liveCells, path, lookAhead, ::slipperyFloor, physics)
+		remaining = path.length
 		bestProgress = 0.0
 		stallTicks = 0
 		tripStalls = 0
 		aimYaw = Float.NaN
-		aimPitch = Float.NaN
 		WalkKeys.activate()
 		phase = Phase.WALKING
 		// A new path: look for a hop right away.
-		nextHopCheck = tick
-		hopPath = null
+		nextHopCheck = minOf(nextHopCheck, tick + HOP_REFUSED_PAUSE_TICKS)
+		scan = null
 		log("WALK ${path.cells.size} cells, ${path.waypoints.size - 1} segments, ${fmt(path.length)} blocks (grid ${fmt(path.gridLength)}), jumps=${path.jumps} drops=${path.drops}")
 	}
 
-	private fun tickWalk(player: LocalPlayer) {
+	/** One tick along the path, on foot and through a warp's preparation and flight. */
+	private fun tickTravel(client: Minecraft, player: LocalPlayer) {
 		val trip = trip ?: return
 		val follower = follower ?: return
 		val motion = player.deltaMovement
 		val friction = frictionUnder(player)
 		val steer = follower.update(player.x, player.y, player.z, motion.x, motion.z, player.onGround(), friction, stepNow, sneakSent)
+		remaining = steer.remaining
+		if (step.isLanding) return tickFlight(client, player, trip, steer, friction)
+		if (movesChanged) {
+			movesChanged = false
+			return replan(player, "attributes changed", banEdge = false)
+		}
+		if (!onTheWay(player, trip, follower, steer, friction)) return
+		if (falls.depth > physics.maxDrop) {
+			// Falling where the path does not: keys up until the feet land (then [onTheWay] plans again).
+			cancelHop("falling")
+			WalkKeys.release()
+			return steerCamera(player, steer)
+		}
+		if (launch == null) planHop(player, steer)
+		if (launch != null) prepareHop(client, player, trip, steer) else steerCamera(player, steer)
+		if (phase == Phase.WALKING || phase == Phase.WARPING) steerKeys(player, steer, friction)
+	}
+
+	/** Arrival, falls, leaving the path, stalls and overtime; false when the walk ended or plans again (a prepared warp is dropped). */
+	private fun onTheWay(player: LocalPlayer, trip: Trip, follower: WalkFollower, steer: WalkFollower.Steer, friction: Double): Boolean {
 		if (steer.arrived) {
-			if (trip.isFar) return nextLeg(player, trip)
-			finishTrip("arrived")
-			arrive("arrived")
-			return
+			cancelHop("arrived")
+			if (trip.isFar) {
+				nextLeg(player, trip)
+			} else {
+				finishTrip("arrived")
+				arrive("arrived")
+			}
+			return false
 		}
 		val expectedFeet = follower.path.pointFeet(follower.segment - 1).coerceAtMost(follower.path.pointFeet(follower.segment))
 		if (tick >= replanWaitUntil) {
 			if (player.onGround() && player.y < expectedFeet - FALL_DEPTH) {
 				trip.falls++
 				replan(player, "fell to ${fmt(player.y)} (path ${fmt(expectedFeet)})", banEdge = false)
-				return
+				return false
 			}
 			val offLimit = if (friction > WalkFollower.NORMAL_FRICTION + 0.01) OFF_PATH_SLIPPERY else OFF_PATH
 			if (steer.offPath > offLimit && player.onGround()) {
 				trip.offPaths++
 				replan(player, "off the path by ${fmt(steer.offPath)}", banEdge = false)
-				return
+				return false
 			}
 		}
-		if (steer.progress > bestProgress + PROGRESS_STEP) {
-			bestProgress = steer.progress
+		if (steer.progress > bestProgress + PROGRESS_STEP || step.wantsStand || falls.depth > physics.maxDrop) {
+			bestProgress = maxOf(bestProgress, steer.progress)
 			stallTicks = 0
 		} else if (++stallTicks > STALL_TICKS) {
+			cancelHop("stalled")
 			stalled(player, steer)
-			return
+			return false
 		}
-		if (tryHop(player, follower, friction)) return
 		val planned = trip.path.length * ticksPerBlock() * 2.5 + TRIP_SLACK_TICKS
 		val since = if (trip.isFar) tick - legStartTick else tick - trip.startTick
 		if (since > planned + (trip.replans + trip.warps + trip.warpFails) * TRIP_SLACK_TICKS) {
 			replan(player, "trip over its time (${tick - trip.startTick}t)", banEdge = false)
-			return
+			return false
 		}
-		steerCamera(player, steer)
-		steerKeys(player, steer)
+		return true
 	}
 
 	// ── Warp ────────────────────────────────────────────────────────────
 
-	/**
-	 * Every [HOP_CHECK_TICKS] on the ground (at once on a new path): an etherwarp onto the furthest path cell in reach
-	 * that saves at least [HOP_MIN_BLOCKS] of walking ([EtherwarpHops]); a moving player must stop first, so a hop then
-	 * has to save more ([HOP_MOVING_EXTRA], [HOP_SLIDE_EXTRA] on ice). True when the warp began.
-	 */
-	private fun tryHop(player: LocalPlayer, follower: WalkFollower, friction: Double): Boolean {
-		if (tick < nextHopCheck || !player.onGround()) return false
-		nextHopCheck = tick + HOP_CHECK_TICKS
-		val gear = warpGear?.invoke() ?: return false
-		val path = follower.path
-		if (path.waypoints.size < 2) return false
-		val segment = follower.segment.coerceIn(1, path.waypoints.size - 1)
-		// Not on a jump or drop: the feet are between two cells there.
-		if (path.segmentKind(segment) != WalkCells.WALK) return false
-		val from = EtherwarpHops.nearestIndex(path, player.x, player.z, path.waypoints[segment - 1], path.waypoints[segment])
+	/** [warpGear], asked every [GEAR_TICKS] at most (it reads the hotbar's items). */
+	private fun currentGear(): WarpGear? {
+		if (tick - gearTick >= GEAR_TICKS || tick < gearTick) {
+			gearTick = tick
+			gear = warpGear?.invoke()
+		}
+		return gear
+	}
+
+	private fun pace(): HopScan.Pace = HopScan.Pace(ticksPerBlock(), flightTicks + ETHERWARP_OVERHEAD_TICKS, flightTicks + TRANSMISSION_OVERHEAD_TICKS)
+
+	/** On the run: one more look ahead for a warp, and its preparation once the feet are close enough to its launch point. */
+	private fun planHop(player: LocalPlayer, steer: WalkFollower.Steer) {
+		if (tick < nextHopCheck || !player.onGround()) return
+		val gear = currentGear() ?: return
+		val path = follower?.path ?: return
+		if (path.waypoints.size < 2) return
+		val pace = pace()
+		val scan = scan ?: HopScan(liveCells, path).also { scan = it }
 		val speed = player.deltaMovement.horizontalDistance()
-		val minSaved = when {
-			speed < HOP_STILL_SPEED -> HOP_MIN_BLOCKS
-			friction > WalkFollower.NORMAL_FRICTION + 0.01 -> HOP_MIN_BLOCKS + HOP_SLIDE_EXTRA
-			else -> HOP_MIN_BLOCKS + HOP_MOVING_EXTRA
+		scan.step(steer.progress, 1.0 + speed * SCAN_LEAD_TICKS, gear, pace, badWarpTargets::contains)
+		if (!scan.isReady) return
+		val best = scan.best(steer.progress, pace) ?: return
+		path.pointAt(best.arc, point)
+		val aim = aimPoint(best.hop, path, best.arc) ?: run {
+			badWarpTargets.add(best.hop.target)
+			return
 		}
-		val skip = { target: Long -> badWarpTargets.contains(target) }
-		val etherwarp = if (gear.slot >= 0) {
-			EtherwarpHops.find(liveCells, player.x, player.y + EtherwarpRays.SNEAK_EYE_HEIGHT, player.z, path, from, gear.range, minSaved, skip = skip)
-		} else {
-			null
-		}
-		// Too short for an etherwarp, or none in sight: a straight stretch may still take a transmission.
-		val found = etherwarp ?: if (gear.transmissionSlot >= 0) {
-			EtherwarpHops.findTransmission(
-				liveCells, player.x, player.y, player.z, path, from, gear.transmissionRange,
-				minSaved - HOP_MIN_BLOCKS + TRANSMISSION_MIN_BLOCKS, skip = skip,
-			)
-		} else {
-			null
-		}
-		if (found == null) return false
-		hop = found
-		WalkKeys.release()
-		HumanRotation.clear()
-		if (found.isTransmission) {
-			step.begin(gear.transmissionSlot, found.target, found.landing, gear.transmissionRange, found.aimPoint)
-		} else {
-			step.begin(gear.slot, found.target, found.landing, gear.range)
+		val rotation = EtherwarpRays.rotationTo(point[0], point[1] + EtherwarpRays.STAND_EYE_HEIGHT, point[2], aim[0], aim[1], aim[2])
+		val held = player.inventory.selectedSlot == (if (best.hop.isTransmission) gear.transmissionSlot else gear.slot)
+		val prepare = HopScan.prepareTicks(held, HopScan.turn(player.yRot, player.xRot, rotation[0], rotation[1]), !best.hop.isTransmission)
+		if (best.arc - steer.progress > prepare * maxOf(speed, MIN_PREPARE_SPEED)) return
+		startHop(best, aim, gear, "speed ${fmt(speed)}")
+	}
+
+	/** The point a hop from arc length [arc] of [path] aims at: a transmission's own, a random robust one of an etherwarp's target. */
+	private fun aimPoint(hop: EtherwarpHops.Hop, path: WalkPath, arc: Double): DoubleArray? = hop.aimPoint ?: run {
+		path.pointAt(arc, point)
+		EtherwarpRays.bestAimPoint(
+			liveCells, point[0], point[1] + EtherwarpRays.SNEAK_EYE_HEIGHT, point[2], hop.target, gear?.range ?: 0.0, random.nextLong() or 1L,
+		)
+	}
+
+	private fun startHop(found: HopScan.Launch, aim: DoubleArray, gear: WarpGear, note: String) {
+		val hop = found.hop
+		val path = follower?.path ?: return
+		launch = found
+		val slot = if (hop.isTransmission) gear.transmissionSlot else gear.slot
+		val range = if (hop.isTransmission) gear.transmissionRange else gear.range
+		step.beginRunning(slot, hop.target, hop.landing, range, aim, hop.isTransmission, TURN_PACE_MIN + random.nextFloat() * TURN_PACE_SPREAD) { cell ->
+			landingIndex(path, cell)?.let { path.cellArc(it) - bestProgress >= HopScan.MIN_TRANSMISSION_BLOCKS } == true
 		}
 		phase = Phase.WARPING
-		val kind = if (found.isTransmission) "TRANSMISSION" else "HOP"
+		val kind = if (hop.isTransmission) "TRANSMISSION" else "HOP"
 		log(
-			"$kind onto ${short(found.target)} landing ${short(found.landing)} (path cell ${found.pathIndex}/${path.cells.size - 1}) " +
-				"saves ${fmt(found.saved)} blocks, ${fmt(found.distance)} away, speed ${fmt(speed)}",
+			"$kind onto ${short(hop.target)} landing ${short(hop.landing)} (path cell ${hop.pathIndex}/${path.cells.size - 1}) saves ${fmt(hop.saved)} blocks, " +
+				"${fmt(hop.distance)} away, from ${fmt(found.arc)} at ${fmt(bestProgress)}, $note",
 		)
-		listener?.invoke(Event(warpEvent(found), trip, "start ${short(found.landing)} saves ${fmt(found.saved)}"))
-		return true
+		listener?.invoke(Event(warpEvent(hop), trip, "start ${short(hop.landing)} saves ${fmt(hop.saved)}"))
+	}
+
+	/**
+	 * The path cell a landing on [cell] goes on from: the cell itself, or the furthest one next to it at its height that a
+	 * straight step reaches (a transmission often lands a block beside the path).
+	 */
+	private fun landingIndex(path: WalkPath, cell: Long): Int? {
+		val x = BlockPos.getX(cell)
+		val y = BlockPos.getY(cell)
+		val z = BlockPos.getZ(cell)
+		var beside: Int? = null
+		for (index in path.cells.size - 1 downTo 0) {
+			val other = path.cells[index]
+			if (other == cell) return index
+			if (beside != null || BlockPos.getY(other) != y || abs(BlockPos.getX(other) - x) > 1 || abs(BlockPos.getZ(other) - z) > 1) continue
+			if (!WalkCells.standable(liveCells, cell)) return null
+			if (WalkCells.lineWalkable(liveCells, x + 0.5, z + 0.5, BlockPos.getX(other) + 0.5, BlockPos.getZ(other) + 0.5, y, WalkCells.feetY(liveCells, cell), y)) beside = index
+		}
+		return beside
 	}
 
 	/** Walker event kind of a hop: WARP for an etherwarp, AOTV for a transmission. */
 	private fun warpEvent(hop: EtherwarpHops.Hop): String = if (hop.isTransmission) "AOTV" else "WARP"
 
-	/** The warp runs ([EtherwarpStep]); landed, the walk plans on from there; turned down, it walks on along the path. */
-	private fun tickWarp(client: Minecraft, player: LocalPlayer) {
-		val trip = trip ?: return
-		val current = hop ?: return
-		WalkKeys.release()
+	/** The warp before its click ([EtherwarpStep] turns and clicks); passed its launch point without one, it is dropped. */
+	private fun prepareHop(client: Minecraft, player: LocalPlayer, trip: Trip, steer: WalkFollower.Steer) {
+		val current = launch ?: return
+		if (steer.progress > current.arc + MISSED_BLOCKS) {
+			// Never in sight on the way: another target next time.
+			badWarpTargets.add(current.hop.target)
+			return cancelHop("missed ${fmt(steer.progress - current.arc)} blocks past its launch point")
+		}
+		step.atLaunch = steer.progress > current.arc - LAUNCH_SLOWDOWN
 		when (val result = step.tick(client)) {
-			EtherwarpStep.Result.Running -> Unit
-			is EtherwarpStep.Result.Landed -> {
-				step.finish()
-				hop = null
-				warpLanded(HotbarSwapGuard.currentTick())
-				trip.warps++
-				if (current.isTransmission) trip.transmissions++
-				trip.warpSaved += current.saved
-				log("HOP landed after ${result.ticks}t at ${fmt(player.x)},${fmt(player.y)},${fmt(player.z)}")
-				listener?.invoke(Event(warpEvent(current), trip, "landed ${result.ticks}t saved ${fmt(current.saved)}"))
-				// The rest of the path from the landing cell on is still the way (part of the planned one).
-				val rest = trip.path.tail(liveCells, current.pathIndex)
-				trip.path = rest
-				if (rest.cells.size == 1) {
-					if (trip.isFar) return nextLeg(player, trip)
-					finishTrip("arrived")
-					arrive("warped onto the spot")
-					return
-				}
-				beginWalkKeepingTrip(rest)
-			}
-			is EtherwarpStep.Result.Failed -> {
-				hop = null
-				trip.warpFails++
-				badWarpTargets.add(current.target)
-				val outcome = when {
-					result.refused -> "refused"
-					result.elsewhere -> "elsewhere"
-					else -> "failed"
-				}
-				listener?.invoke(Event(warpEvent(current), trip, "$outcome ${result.reason}"))
-				if (result.surprise) {
-					failure = result.reason
-					halt("teleported")
-					phase = Phase.PAUSED
-					return
-				}
-				// Without the mana for it no teleport follows.
-				if (result.noMana) landedClickTick = step.clickTick
-				if (result.elsewhere) {
-					// The warp went a little off its cell: the walk plans on from where it landed.
-					warpLanded(HotbarSwapGuard.currentTick())
-					phase = Phase.WALKING
-					replan(player, "the warp landed off its cell", banEdge = false)
-					return
-				}
-				// On foot along the same path from wherever the feet stopped (leaving it replans as usual).
-				phase = Phase.WALKING
-				stallTicks = 0
-				nextHopCheck = tick + if (result.refused) HOP_REFUSED_PAUSE_TICKS else HOP_CHECK_TICKS
-			}
+			is EtherwarpStep.Result.Failed -> failed(player, trip, current, result)
+			else -> Unit
 		}
 	}
 
+	/** Click sent or on its way: the feet run on along the old path, the camera goes to what comes after the landing. */
+	private fun tickFlight(client: Minecraft, player: LocalPlayer, trip: Trip, steer: WalkFollower.Steer, friction: Double) {
+		val current = launch ?: return
+		val flight = step.flightTicks + 1
+		when (val result = step.tick(client)) {
+			EtherwarpStep.Result.Running -> {
+				if (step.isLanding && step.isClickSent) planNext(player, trip)
+				if (steer.arrived) coast(player) else steerKeys(player, steer, friction)
+			}
+			is EtherwarpStep.Result.Landed -> {
+				flightTicks += (flight - flightTicks) * FLIGHT_SMOOTHING
+				landed(player, trip, current, result.ticks)
+			}
+			is EtherwarpStep.Result.Failed -> failed(player, trip, current, result)
+		}
+	}
+
+	/**
+	 * In flight: the rest of the path from the landing cell, the hop from there, and the camera on its way to that hop's
+	 * target or along the rest of the way.
+	 */
+	private fun planNext(player: LocalPlayer, trip: Trip) {
+		val next = next ?: run {
+			val index = landingIndex(trip.path, step.landingCell) ?: launch?.hop?.pathIndex ?: return
+			val rest = trip.path.tail(liveCells, index)
+			Next(rest, HopScan(liveCells, rest)).also { next = it }
+		}
+		val rest = next.rest
+		if (rest.cells.size < 2) return
+		val gear = currentGear()
+		if (next.launch == null && gear != null && tick >= nextHopCheck) {
+			val pace = pace()
+			// Two looks per tick: the camera is to turn on well before the landing.
+			repeat(2) { next.scan.step(0.0, 0.0, gear, pace, badWarpTargets::contains) }
+			val best = if (next.scan.isReady) next.scan.best(0.0, pace) else null
+			if (best != null && best.arc <= CHAIN_ARC) {
+				next.aim = aimPoint(best.hop, rest, best.arc)
+				if (next.aim != null) next.launch = best else badWarpTargets.add(best.hop.target)
+			}
+		}
+		step.staySneaking = next.launch?.let { !it.hop.isTransmission } ?: !next.scan.isReady
+		val aim = next.aim
+		rest.pointAt(next.launch?.arc ?: 0.0, point)
+		val eyeY = point[1] + if (next.launch?.hop?.isTransmission == false) EtherwarpRays.SNEAK_EYE_HEIGHT else EtherwarpRays.STAND_EYE_HEIGHT
+		val eyeX = point[0]
+		val eyeZ = point[2]
+		if (aim != null) {
+			val rotation = EtherwarpRays.rotationTo(eyeX, eyeY, eyeZ, aim[0], aim[1], aim[2])
+			HumanRotation.setTarget(player, rotation[0], rotation[1], pace = TURN_PACE_MIN)
+		} else {
+			rest.pointAt(lookAhead, point)
+			val rotation = EtherwarpRays.rotationTo(eyeX, eyeY, eyeZ, point[0], point[1] + lookHeight, point[2])
+			aimCamera(player, rotation[0], rotation[1])
+		}
+	}
+
+	private fun landed(player: LocalPlayer, trip: Trip, current: HopScan.Launch, ticks: Int) {
+		warpLanded(HotbarSwapGuard.currentTick())
+		falls.reset()
+		trip.warps++
+		if (current.hop.isTransmission) trip.transmissions++
+		trip.warpSaved += current.hop.saved
+		log("HOP landed after ${ticks}t at ${fmt(player.x)},${fmt(player.y)},${fmt(player.z)}")
+		listener?.invoke(Event(warpEvent(current.hop), trip, "landed ${ticks}t saved ${fmt(current.hop.saved)}"))
+		// The rest of the path from the landing cell on is still the way (part of the planned one).
+		val after = next
+		val rest = after?.rest ?: trip.path.tail(liveCells, landingIndex(trip.path, step.landingCell) ?: current.hop.pathIndex)
+		trip.path = rest
+		val follow = after?.launch
+		val aim = after?.aim
+		launch = null
+		next = null
+		step.finish(keepCamera = true, keepSneak = follow != null && !follow.hop.isTransmission)
+		if (rest.cells.size == 1) {
+			if (trip.isFar) return nextLeg(player, trip)
+			finishTrip("arrived")
+			arrive("warped onto the spot")
+			return
+		}
+		beginWalkKeepingTrip(rest)
+		scan = after?.scan
+		val gear = gear
+		if (follow != null && aim != null && gear != null) startHop(follow, aim, gear, "chained")
+	}
+
+	private fun failed(player: LocalPlayer, trip: Trip, current: HopScan.Launch, result: EtherwarpStep.Result.Failed) {
+		dropHop(keepCamera = true)
+		phase = Phase.WALKING
+		trip.warpFails++
+		badWarpTargets.add(current.hop.target)
+		val outcome = when {
+			result.refused -> "refused"
+			result.elsewhere -> "elsewhere"
+			else -> "failed"
+		}
+		listener?.invoke(Event(warpEvent(current.hop), trip, "$outcome ${result.reason}"))
+		if (result.surprise) {
+			failure = result.reason
+			halt("teleported")
+			phase = Phase.PAUSED
+			return
+		}
+		if (result.elsewhere) {
+			// The warp went a little off its cell: the walk plans on from where it landed.
+			warpLanded(HotbarSwapGuard.currentTick())
+			falls.reset()
+			replan(player, "the warp landed off its cell", banEdge = false)
+			return
+		}
+		// On foot along the same path (leaving it replans as usual).
+		stallTicks = 0
+		nextHopCheck = tick + if (result.refused) HOP_REFUSED_PAUSE_TICKS else HOP_FAILED_PAUSE_TICKS
+	}
+
+	/** Gives a warp up before its click (another plan, an arrival, never in sight); one in flight stays. */
+	private fun cancelHop(reason: String) {
+		val current = launch ?: return
+		if (step.isLanding) return
+		dropHop(keepCamera = true)
+		phase = Phase.WALKING
+		log("HOP cancelled: $reason")
+		listener?.invoke(Event(warpEvent(current.hop), trip, "cancelled $reason"))
+	}
+
+	private fun dropHop(keepCamera: Boolean = false) {
+		step.finish(keepCamera)
+		launch = null
+		next = null
+	}
+
+	/** The camera at the point ahead on the path the feet head for, looking slightly down at the ground beyond it. */
 	private fun steerCamera(player: LocalPlayer, steer: WalkFollower.Steer) {
 		val dx = steer.lookX - player.x
 		val dz = steer.lookZ - player.z
-		val horizontal = sqrt(dx * dx + dz * dz)
-		if (horizontal < 0.5) return
-		val yaw = Math.toDegrees(atan2(-dx, dz)).toFloat()
-		val eyeY = player.y + player.eyeHeight
-		val pitch = Math.toDegrees(atan2(eyeY - (steer.lookY + LOOK_POINT_HEIGHT), horizontal)).toFloat()
-			.coerceIn(HideonleafWalkLook.MIN_PITCH, HideonleafWalkLook.MAX_PITCH)
-		if (aimYaw.isNaN() || abs(Mth.wrapDegrees(yaw - aimYaw)) > REAIM_DEGREES || abs(pitch - aimPitch) > REAIM_DEGREES || !HumanRotation.isActive) {
-			aimYaw = yaw
-			aimPitch = pitch
-			HumanRotation.setTarget(player, yaw, pitch, track = true, slack = HumanRotation.WALK_SLACK)
-		}
+		// Close to the end the direction to it means nothing any more: the camera keeps the last one.
+		val yaw = if (sqrt(dx * dx + dz * dz) > MIN_LOOK_DISTANCE || aimYaw.isNaN()) EtherwarpRays.yawOf(dx, dz) else aimYaw
+		val down = player.y + WalkCells.EYE_HEIGHT - (steer.lookY + lookHeight)
+		aimCamera(player, yaw, Math.toDegrees(atan2(down, steer.lookDistance)).toFloat())
 	}
 
-	private fun steerKeys(player: LocalPlayer, steer: WalkFollower.Steer) {
-		val dx = steer.targetX - player.x
-		val dz = steer.targetZ - player.z
-		val distance = sqrt(dx * dx + dz * dz)
-		WalkKeys.release()
-		if (steer.brake || distance < 0.05) {
-			WalkKeys.jump = steer.jump
-			return
-		}
-		val keyYaw = HideonleafWalkLook.keyYaw(player.yRot, HumanRotation.yawSpeed, aimYaw)
-		val keys = HideonleafIntercept.keyAxes(keyYaw, dx, dz, distance * HideonleafWalkLook.KEY_DEADZONE)
-		WalkKeys.forward = keys[0] > 0
-		WalkKeys.back = keys[0] < 0
-		WalkKeys.left = keys[1] > 0
-		WalkKeys.right = keys[1] < 0
-		WalkKeys.sprint = steer.sprint && WalkKeys.forward
+	private fun aimCamera(player: LocalPlayer, yaw: Float, pitch: Float) {
+		aimYaw = yaw
+		HumanRotation.setTarget(
+			player, yaw, pitch.coerceIn(MIN_WALK_PITCH, HideonleafWalkLook.MAX_PITCH), track = true, slack = HumanRotation.WALK_SLACK, pace = WALK_PACE,
+		)
+	}
+
+	private fun steerKeys(player: LocalPlayer, steer: WalkFollower.Steer, friction: Double = frictionUnder(player), release: Boolean = step.wantsStand) {
+		val motion = player.deltaMovement
+		body.x = player.x
+		body.y = player.y
+		body.z = player.z
+		body.vx = motion.x
+		body.vz = motion.z
+		body.onGround = player.onGround()
+		body.friction = friction
+		body.speed = player.getAttributeValue(Attributes.MOVEMENT_SPEED) / (if (player.isSprinting) SPRINT_FACTOR else 1.0)
+		body.gravity = physics.gravity
+		body.maxFall = physics.maxDrop.toDouble()
+		body.yaw = player.yRot
+		body.yawSpeed = HumanRotation.yawSpeed
+		body.targetYaw = if (HumanRotation.isActive) HumanRotation.targetYaw else Float.NaN
+		steering.update(liveCells, steer, body, release)
+		WalkKeys.forward = steering.forward > 0
+		WalkKeys.back = steering.forward < 0
+		WalkKeys.left = steering.left > 0
+		WalkKeys.right = steering.left < 0
+		WalkKeys.sprint = steering.sprint
 		// Jump at a planned step, or when the feet push against something for a few ticks (an unplanned lip).
-		WalkKeys.jump = steer.jump || (player.horizontalCollision && player.onGround() && stallTicks > BUMP_JUMP_TICKS)
+		WalkKeys.jump = steering.jump || (!release && !steering.sneak && player.horizontalCollision && player.onGround() && stallTicks > BUMP_JUMP_TICKS)
+		holdEdge(steering.sneak)
+	}
+
+	/** Keys up while the way is planned: the run slides on, held at an edge as on the walk. */
+	private fun coast(player: LocalPlayer) {
+		WalkKeys.release()
+		if (player.deltaMovement.horizontalDistance() < STILL_SPEED) return holdEdge(false)
+		steerKeys(player, idle, release = true)
+	}
+
+	/** Sneak at an edge, beside the warp step's own ([EtherwarpStep.holdsSneak]). */
+	private fun holdEdge(hold: Boolean) {
+		if (!hold && !edgeSneak) return
+		edgeSneak = hold
+		AutomationInput.sneak = hold || step.holdsSneak
 	}
 
 	private fun stalled(player: LocalPlayer, steer: WalkFollower.Steer) {
@@ -836,20 +1079,12 @@ internal class CommissionWalker(
 		val motion = player.deltaMovement
 		val steer = follower.update(player.x, player.y, player.z, motion.x, motion.z, player.onGround(), frictionUnder(player), stepNow, sneakSent)
 		backOffTicks++
-		WalkKeys.release()
 		if (backOffTicks <= BACK_OFF_TICKS) {
-			val dx = player.x - steer.targetX
-			val dz = player.z - steer.targetZ
-			val distance = sqrt(dx * dx + dz * dz)
-			if (distance > 0.05) {
-				val keys = HideonleafIntercept.keyAxes(player.yRot, dx, dz, distance * HideonleafWalkLook.KEY_DEADZONE)
-				WalkKeys.forward = keys[0] > 0
-				WalkKeys.back = keys[0] < 0
-				WalkKeys.left = keys[1] > 0
-				WalkKeys.right = keys[1] < 0
-			}
-			return
+			idle.targetX = 2.0 * player.x - steer.targetX
+			idle.targetZ = 2.0 * player.z - steer.targetZ
+			return steerKeys(player, idle, release = false)
 		}
+		coast(player)
 		if (!player.onGround() && backOffTicks < BACK_OFF_TICKS * 3) return
 		phase = Phase.WALKING
 		replan(player, "after backing off", banEdge = false)
@@ -861,6 +1096,7 @@ internal class CommissionWalker(
 	 */
 	private fun replan(player: LocalPlayer, reason: String, banEdge: Boolean, leg: Boolean = false) {
 		val trip = trip ?: return
+		cancelHop(reason)
 		val follower = follower
 		val start = standingCell(player)
 		if (start == null) {
@@ -889,7 +1125,6 @@ internal class CommissionWalker(
 	private fun tickReplan() {
 		val trip = trip ?: return
 		val planner = replanner ?: return
-		WalkKeys.release()
 		if (planner.run(SEARCH_SLICE) == WalkSearch.Status.RUNNING) return
 		replanner = null
 		// A far trip goes as far as the loaded world lets it: the partial path towards the spot is its next leg.
@@ -943,6 +1178,7 @@ internal class CommissionWalker(
 	}
 
 	private fun arrive(reason: String) {
+		holdEdge(false)
 		WalkKeys.deactivate()
 		HumanRotation.clear()
 		follower = null
@@ -970,6 +1206,12 @@ internal class CommissionWalker(
 		return false
 	}
 
+	/** The floor under standing cell [cell] is ice (or as slippery). */
+	private fun slipperyFloor(cell: Long): Boolean {
+		val level = Minecraft.getInstance().level ?: return false
+		return level.getBlockState(BlockPos.of(cell).below()).block.friction > WalkFollower.NORMAL_FRICTION + 0.01
+	}
+
 	/** Friction of the block vanilla takes the ground friction from (0.6 for most blocks, 0.98 for ice). */
 	private fun frictionUnder(player: LocalPlayer): Double =
 		player.level().getBlockState(player.blockPosBelowThatAffectsMyMovement).block.friction.toDouble()
@@ -982,27 +1224,7 @@ internal class CommissionWalker(
 		}
 	}
 
-	/** The standing cell under the feet; on an edge, the standable column the body overlaps nearest the feet. */
-	private fun standingCell(player: LocalPlayer): Long? {
-		val feet = HideonleafRays.feetCell(liveCells, player.x, player.y, player.z)
-		if (WalkCells.standable(liveCells, feet)) return feet
-		val y = BlockPos.getY(feet)
-		var best: Long? = null
-		var bestDistance = Double.MAX_VALUE
-		for (cx in floor(player.x - WalkCells.BODY_HALF_WIDTH).toInt()..floor(player.x + WalkCells.BODY_HALF_WIDTH).toInt()) {
-			for (cz in floor(player.z - WalkCells.BODY_HALF_WIDTH).toInt()..floor(player.z + WalkCells.BODY_HALF_WIDTH).toInt()) {
-				for (cy in y - 1..y) {
-					if (!WalkCells.standable(liveCells, cx, cy, cz)) continue
-					val distance = (cx + 0.5 - player.x) * (cx + 0.5 - player.x) + (cz + 0.5 - player.z) * (cz + 0.5 - player.z)
-					if (distance < bestDistance) {
-						bestDistance = distance
-						best = BlockPos.asLong(cx, cy, cz)
-					}
-				}
-			}
-		}
-		return best
-	}
+	private fun standingCell(player: LocalPlayer): Long? = WalkCells.standingCell(liveCells, player.x, player.y, player.z)
 
 	private var speedSample = 0.13
 
@@ -1063,18 +1285,34 @@ internal class CommissionWalker(
 		const val EXCLUDE_TICKS = 2_400L
 		const val DONE_SPOT_TICKS = 600L
 
-		/** Path blocks a warp must save at least when the feet stand (la: roughly over 15 blocks; tuned by the sim). */
-		const val HOP_MIN_BLOCKS = 15.0
-		/**
-		 * Path blocks an instant transmission must save when the feet stand (the AOTV's plain right click: no sneak and a
-		 * short turn, so less than an etherwarp; tuned by the sim). The moving and ice extras apply to it as well.
-		 */
-		const val TRANSMISSION_MIN_BLOCKS = 7.0
-		/** More when the feet move and must stop first, more still on ice, where they slide on. */
-		const val HOP_MOVING_EXTRA = 5.0
-		const val HOP_SLIDE_EXTRA = 12.0
-		const val HOP_STILL_SPEED = 0.03
-		const val HOP_CHECK_TICKS = 10L
+		/** Ticks from a warp's click to its landing until measured, and the weight of each new measurement. */
+		private const val ASSUMED_FLIGHT_TICKS = 6.0
+		private const val FLIGHT_SMOOTHING = 0.3
+		/** What a warp costs beside its flight: slowing down to a sneak and running up again, the click's delay. */
+		private const val ETHERWARP_OVERHEAD_TICKS = 5.0
+		private const val TRANSMISSION_OVERHEAD_TICKS = 2.0
+		/** The hop search starts this many ticks of running ahead of the feet. */
+		private const val SCAN_LEAD_TICKS = 4.0
+		/** Running up from standing covers the way to a launch point at about this speed. */
+		private const val MIN_PREPARE_SPEED = 0.3
+		/** An etherwarp slows down this close to its launch point, and is dropped this far past it. */
+		private const val LAUNCH_SLOWDOWN = 1.0
+		private const val MISSED_BLOCKS = 4.0
+		/** In flight the next hop is taken up when it launches from this close to the landing. */
+		private const val CHAIN_ARC = 1.0
+		private const val GEAR_TICKS = 5L
+		/** With less way than this left the tool may come back in hand. */
+		private const val KEEP_AOTV_BLOCKS = 12.0
+		/** Turns to a warp's target run this much slower than a deliberate flick, drawn per warp. */
+		private const val TURN_PACE_MIN = 1.0f
+		private const val TURN_PACE_SPREAD = 0.35f
+		private const val WALK_PACE = 2.0f
+		/** A move beyond this in one tick is a teleport, not walked. */
+		private const val TELEPORT_STEP = 3.0
+		/** Slower than this (blocks per tick) released feet stand. */
+		private const val STILL_SPEED = 0.01
+		/** After a warp that failed before its click, the next search waits this long. */
+		private const val HOP_FAILED_PAUSE_TICKS = 5L
 		/** After a refused warp (no mana, blocks in the way) no new one for a while. */
 		const val HOP_REFUSED_PAUSE_TICKS = 100L
 		/** Ticks after a landing in which a position jump still counts as the warp's (a late correction packet). */
@@ -1086,8 +1324,11 @@ internal class CommissionWalker(
 		internal fun lateWarp(tick: Long, clickTick: Long, landedClickTick: Long): Boolean =
 			clickTick >= 0L && clickTick != landedClickTick && tick - clickTick in 0L..LATE_WARP_TICKS
 
-		const val REAIM_DEGREES = 2.5f
-		const val LOOK_POINT_HEIGHT = 0.1
+		/** The camera looks at a point this high over the ground ahead (drawn per walk), at least this far down. */
+		private const val LOOK_POINT_MIN_HEIGHT = 0.4
+		private const val LOOK_POINT_HEIGHTS = 0.5
+		private const val MIN_WALK_PITCH = 4.0f
+		private const val MIN_LOOK_DISTANCE = 1.2
 
 		private val UNKNOWN_CELLS = WarpCells { _, _, _ -> de.xclipsen.ircbridge.automation.WarpBlocks.UNKNOWN_INFO }
 

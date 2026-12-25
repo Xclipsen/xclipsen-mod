@@ -6,32 +6,44 @@ import de.xclipsen.ircbridge.hideonleaf.HideonleafWalkModel
 import net.minecraft.core.BlockPos
 import kotlin.math.abs
 import kotlin.math.acos
+import kotlin.math.floor
 import kotlin.math.max
 import kotlin.math.sqrt
 
 /**
  * Steering along a [WalkPath] (pure, unit-tested; the client side is [CommissionWalker]). Each tick, from the feet and
  * the horizontal speed, it moves on past every reached waypoint and returns a [Steer]:
- * - where the feet should head: a pursuit point [lookahead] blocks along the polyline (more at speed), cut back to the
- *   next waypoint when the straight body line there is not clear ground ([WalkCells.lineClear]), and never past the
- *   start of a jump or drop or the end;
- * - where the camera looks: the ground [LOOK_AHEAD] blocks along the path;
+ * - where the feet should head: the furthest point up to [ahead] blocks along the polyline that the body reaches in a
+ *   straight line on ground it walks by itself ([WalkCells.lineWalkable]), never past the start of a jump or drop or the
+ *   end. It moves on smoothly ([REACH_GROWTH]), so corners come out round and never cut over an edge;
+ * - where the camera looks: that way, at least [MIN_LOOK] blocks ahead, and [ahead] blocks along the path for the height;
  * - [Steer.jump] in front of a rise the step height in force does not walk up ([jumpsRise]: a planned jump, or a step
- *   the Autostep talisman planned while a sneak or its removal has taken it away), [Steer.sprint] on long straight
- *   stretches of normal ground, [Steer.brake]
- *   when the coast of a released run ([coastFactor]: speed · [HideonleafWalkModel.COAST_FACTOR] on normal ground, about
- *   four times that on ice) already reaches the end while the feet move towards it, and on slippery ground above
- *   [SLIPPERY_MAX_SPEED] (Glacite is packed ice: a run there builds up speed and coasts for blocks);
+ *   the Autostep talisman planned while a sneak or its removal has taken it away), [Steer.sprint] while the way ahead is
+ *   clear on normal ground, [Steer.brake] when the coast of a released run ([coastFactor]: speed ·
+ *   [HideonleafWalkModel.COAST_FACTOR] on normal ground, about four times that on ice) already reaches the end while the
+ *   feet move towards it, before a drop the run would fly too far off ([WalkEdges.landsSafely]), and on slippery ground
+ *   above the speed that still coasts to a stop on clear ground ([iceSpeed]; Glacite is packed ice), already when the run
+ *   comes onto it ([slippery]);
  * - [Steer.progress]: how far along the polyline the feet are (arc length), for stall detection, and [Steer.offPath]:
  *   how far they are from it.
  */
-internal class WalkFollower(private val cells: WarpCells, val path: WalkPath) {
+internal class WalkFollower(
+	private val cells: WarpCells,
+	val path: WalkPath,
+	/** Pursuit and look distance along the path (blocks). */
+	private val ahead: Double = LOOK_AHEAD,
+	/** Whether the floor under a standing cell is slippery (ice), to slow down before it; null when unknown. */
+	private val slippery: ((Long) -> Boolean)? = null,
+	private val physics: WalkPhysics = WalkPhysics.VANILLA,
+) {
 	class Steer {
 		var targetX = 0.0
 		var targetZ = 0.0
 		var lookX = 0.0
-		var lookY = 0.0
 		var lookZ = 0.0
+		/** Floor height [WalkFollower.ahead] blocks along the path, and that distance. */
+		var lookY = 0.0
+		var lookDistance = 0.0
 		var jump = false
 		var sprint = false
 		var brake = false
@@ -40,6 +52,8 @@ internal class WalkFollower(private val cells: WarpCells, val path: WalkPath) {
 		var offPath = 0.0
 		var remaining = 0.0
 		var segment = 0
+		/** The path drops off an edge here: leaving the ground is planned. */
+		var drop = false
 	}
 
 	/** Index of the waypoint the feet head for (the segment from waypoint - 1 to it). */
@@ -48,9 +62,12 @@ internal class WalkFollower(private val cells: WarpCells, val path: WalkPath) {
 
 	private val steer = Steer()
 	private val last = path.waypoints.size - 1
-	private val cumulative = DoubleArray(path.waypoints.size).also {
-		for (i in 1 until it.size) it[i] = it[i - 1] + segmentLength(i)
-	}
+	/** Pursuit distance of the last tick; it grows back slowly after a corner cut it. */
+	private var reach = MIN_LOOK
+	private var lookReach = MIN_LOOK
+	private val point = DoubleArray(3)
+	/** Safe speeds off the drops of this path by waypoint, computed once each ([dropSpeed]); NaN before. */
+	private val dropSpeeds = DoubleArray(path.waypoints.size) { Double.NaN }
 
 	/**
 	 * One tick: feet at ([x], [y], [z]) moving at ([vx], [vz]) blocks per tick on ground of [friction] (the block under
@@ -62,82 +79,193 @@ internal class WalkFollower(private val cells: WarpCells, val path: WalkPath) {
 		stepHeight: Double = WalkPhysics.VANILLA_STEP_HEIGHT, sneak: Boolean = false,
 	): Steer {
 		val speed = sqrt(vx * vx + vz * vz)
-		val slippery = friction > NORMAL_FRICTION + 0.01
+		val ice = friction > NORMAL_FRICTION + 0.01
 		val result = steer
 		result.jump = false
 		result.sprint = false
 		result.brake = false
 		result.arrived = false
+		result.drop = false
 		if (last == 0) {
 			result.arrived = true
 			fillTarget(result, path.pointX(0), path.pointZ(0))
 			return result
 		}
-		while (segment <= last && reached(segment, x, y, z, speed, onGround)) segment++
+		while (segment <= last && reached(segment, x, y, z, speed, onGround) && (segment < last || rests(x, y, z, vx, vz, friction))) segment++
+		if (onGround) skipAhead(x, y, z, stepHeight)
 		if (segment > last) {
 			result.arrived = true
 			segment = last
 			fillTarget(result, path.pointX(last), path.pointZ(last))
-			result.progress = cumulative[last]
+			result.progress = path.length
 			result.remaining = 0.0
 			result.offPath = 0.0
-			look(result, cumulative[last])
+			look(result, path.length)
 			return result
 		}
-		val ax = path.pointX(segment - 1)
-		val az = path.pointZ(segment - 1)
 		val bx = path.pointX(segment)
 		val bz = path.pointZ(segment)
-		val length = segmentLength(segment)
-		val t = if (length < 1.0E-9) 1.0 else (((x - ax) * (bx - ax) + (z - az) * (bz - az)) / (length * length)).coerceIn(0.0, 1.0)
-		val px = ax + (bx - ax) * t
-		val pz = az + (bz - az) * t
-		result.offPath = sqrt((x - px) * (x - px) + (z - pz) * (z - pz))
-		result.progress = cumulative[segment - 1] + t * length
-		result.remaining = cumulative[last] - result.progress
+		val t = along(segment, x, z)
+		result.offPath = distanceTo(segment, t, x, z)
+		result.progress = path.arcs[segment - 1] + t * segmentLength(segment)
+		result.remaining = path.length - result.progress
 		result.segment = segment
 		val kind = path.segmentKind(segment)
 		if (kind != WalkCells.WALK) {
-			// A jump or drop heads straight for its landing cell.
-			fillTarget(result, bx, bz)
+			// A jump or drop heads straight for its landing cell, from its start on: beside that the edge may be another one.
+			val beside = onGround && abs(y - path.pointFeet(segment - 1)) < 0.3 && t < 0.5 && axisOffset(segment, x, z) > AXIS_TOLERANCE
+			if (beside) fillTarget(result, path.pointX(segment - 1), path.pointZ(segment - 1)) else fillTarget(result, bx, bz)
+			result.drop = kind == WalkCells.DROP && !beside && y > path.pointFeet(segment) + 0.5
+			reach = MIN_LOOK
 			result.jump = kind == WalkCells.JUMP && onGround && jumpsRise(path.pointFeet(segment) - y, stepHeight, sneak) &&
 				horizontal(x, z, bx, bz) < JUMP_DISTANCE
 		} else {
-			val ahead = lookahead(speed)
 			val stop = stopIndex(segment)
-			pursue(result, result.progress + ahead, stop)
-			// The chord from the feet must stay on clear ground; else head for the next waypoint itself.
-			val y0 = BlockPos.getY(path.cells[path.waypoints[segment - 1]])
-			if (!WalkCells.lineClear(cells, x, z, result.targetX, result.targetZ, y0, path.pointFeet(segment - 1))) {
-				fillTarget(result, bx, bz)
+			val room = path.arcs[stop] - result.progress
+			val clear = if (onGround && !WalkEdges.centred(cells, x, y, z)) {
+				// Hanging over an edge (a step while mining goes right up to it): back onto its ground first.
+				reach = MIN_REACH
+				val cell = WalkCells.standingCell(cells, x, y, z) ?: path.cells[path.waypoints[segment - 1]]
+				fillTarget(result, BlockPos.getX(cell) + 0.5, BlockPos.getZ(cell) + 0.5)
+				false
+			} else {
+				pursue(result, x, y, z, minOf(ahead, room), onGround, stepHeight)
 			}
-			result.sprint = !slippery && straightAhead(segment, result.progress) > SPRINT_STRAIGHT && speed > SPRINT_MIN_SPEED
+			result.sprint = !ice && speed > SPRINT_MIN_SPEED && clear && (reach >= SPRINT_REACH || straightAhead(segment, result.progress) > SPRINT_STRAIGHT)
 			// A step planned with a higher step height than the one in force now (the talisman off while sneaking): jump it.
-			result.jump = onGround && jumpsRise(path.pointFeet(segment) - y, stepHeight, sneak, planned = false) &&
+			val step = path.waypoints[segment] - path.waypoints[segment - 1] == 1
+			result.jump = step && onGround && jumpsRise(path.pointFeet(segment) - y, stepHeight, sneak, planned = false) &&
 				horizontal(x, z, bx, bz) < JUMP_DISTANCE
+			// Coasting in: a released run still slides speed · coast factor blocks; brake only while the feet move towards the
+			// end (past it or drifting off, the keys steer back).
+			if (stop == last) {
+				val ex = path.pointX(last) - x
+				val ez = path.pointZ(last) - z
+				val approaching = vx * ex + vz * ez > 0.0
+				if (approaching && sqrt(ex * ex + ez * ez) < speed * coastFactor(friction) + BRAKE_MARGIN) result.brake = true
+			} else if (path.segmentKind(stop + 1) == WalkCells.DROP) {
+				result.drop = room < DROP_AHEAD
+				if (room < speed * coastFactor(friction) + DROP_BRAKE_MARGIN && speed > dropSpeed(stop + 1)) result.brake = true
+			}
+			if (ice) {
+				if (speed > SLIPPERY_MAX_SPEED && speed > iceSpeed(minOf(room, clearCoast(x, y, z, vx, vz, speed, stepHeight)), friction)) result.brake = true
+			} else if (speed > ICE_ENTRY_SPEED && slippery != null) {
+				val ahead = path.cellAt(result.progress + speed * coastFactor(friction))
+				if (slippery.invoke(path.cells[ahead])) result.brake = true
+			}
 		}
-		// Coasting in: a released run still slides speed · coast factor blocks; brake only while the feet move towards the
-		// end (past it or drifting off, the keys steer back).
-		if (kind == WalkCells.WALK && isLastWalk(segment)) {
-			val ex = path.pointX(last) - x
-			val ez = path.pointZ(last) - z
-			val toEnd = sqrt(ex * ex + ez * ez)
-			val approaching = vx * ex + vz * ez > 0.0
-			if (approaching && toEnd < speed * coastFactor(friction) + BRAKE_MARGIN) result.brake = true
-		}
-		// On ice the run is held at a walking pace: released above it, it glides on.
-		if (slippery && kind == WalkCells.WALK && speed > SLIPPERY_MAX_SPEED) result.brake = true
-		look(result, result.progress + LOOK_AHEAD)
+		look(result, result.progress + ahead)
 		return result
 	}
 
-	private fun horizontal(x: Double, z: Double, bx: Double, bz: Double): Double = sqrt((bx - x) * (bx - x) + (bz - z) * (bz - z))
-
-	/** Every segment from [index] to the end is a walk (the end can be coasted into). */
-	private fun isLastWalk(index: Int): Boolean {
-		for (i in index..last) if (path.segmentKind(i) != WalkCells.WALK) return false
-		return true
+	/**
+	 * The furthest point up to [most] blocks ahead the feet reach in a straight line, into the target; without one back
+	 * onto the path and on along this segment (false): the line to its end may cross a hole from beside it.
+	 */
+	private fun pursue(result: Steer, x: Double, y: Double, z: Double, most: Double, onGround: Boolean, stepHeight: Double): Boolean {
+		val height = if (onGround) y else path.pointFeet(segment - 1)
+		val cellY = if (onGround) floor(y + FEET_EPSILON).toInt() else BlockPos.getY(path.cells[path.waypoints[segment - 1]])
+		var candidate = minOf(most, reach + REACH_GROWTH)
+		while (candidate > MIN_REACH || candidate == most) {
+			path.pointAt(result.progress + candidate, point)
+			if (WalkCells.lineWalkable(cells, x, z, point[0], point[2], cellY, height, stepUp = stepHeight, moving = true)) {
+				reach = candidate
+				fillTarget(result, point[0], point[2])
+				return true
+			}
+			candidate -= REACH_STEP
+		}
+		reach = MIN_REACH
+		path.pointAt(minOf(result.progress + if (result.offPath > BESIDE_PATH) BESIDE_PATH else 1.0, path.arcs[segment]), point)
+		fillTarget(result, point[0], point[2])
+		return false
 	}
+
+	/** Clear ground (blocks, up to [ICE_LOOK]) a run coasts over in the direction it moves now. */
+	private fun clearCoast(x: Double, y: Double, z: Double, vx: Double, vz: Double, speed: Double, stepHeight: Double): Double {
+		var clear = 0.0
+		while (clear < ICE_LOOK) {
+			val next = clear + 1.0
+			if (!WalkCells.lineWalkable(
+					cells, x, z, x + vx / speed * next, z + vz / speed * next, floor(y + FEET_EPSILON).toInt(), y, stepUp = stepHeight, moving = true,
+				)
+			) {
+				break
+			}
+			clear = next
+		}
+		return clear
+	}
+
+	/** The highest of [DROP_SPEEDS] a run may leave the edge of drop segment [index] with. */
+	private fun dropSpeed(index: Int): Double {
+		if (!dropSpeeds[index].isNaN()) return dropSpeeds[index]
+		val from = path.cells[path.waypoints[index - 1]]
+		val to = path.cells[path.waypoints[index]]
+		val dirX = BlockPos.getX(to) - BlockPos.getX(from)
+		val dirZ = BlockPos.getZ(to) - BlockPos.getZ(from)
+		val best = DROP_SPEEDS.firstOrNull {
+			WalkEdges.landsSafely(
+				cells, path.pointX(index - 1) + dirX * EDGE, path.pointFeet(index - 1), path.pointZ(index - 1) + dirZ * EDGE,
+				dirX * it * DROP_SPEED_MARGIN, dirZ * it * DROP_SPEED_MARGIN, 0.0, 0.0, NORMAL_FRICTION * GROUND_KEEP, physics.gravity, physics.maxDrop.toDouble(),
+			)
+		} ?: DROP_SPEEDS.last()
+		dropSpeeds[index] = best
+		return best
+	}
+
+	/**
+	 * The feet cut a corner or landed further along: goes on from the segment ahead they are closer to than to the current
+	 * one, on its ground and in a clear line from it.
+	 */
+	private fun skipAhead(x: Double, y: Double, z: Double, stepHeight: Double) {
+		if (segment >= last) return
+		var best = segment
+		var bestDistance = distanceTo(segment, along(segment, x, z), x, z)
+		if (path.segmentKind(segment) != WalkCells.WALK || abs(path.pointFeet(segment) - y) > LEVEL_TOLERANCE) bestDistance = SKIP_DISTANCE
+		for (index in segment + 1..minOf(last, segment + SKIP_SEGMENTS)) {
+			if (path.segmentKind(index) != WalkCells.WALK) {
+				// Flew past a stair or two: landed at a later drop's foot.
+				if (abs(path.pointFeet(index) - y) < 0.3 && horizontal(x, z, path.pointX(index), path.pointZ(index)) < LANDED_RADIUS) best = index
+				continue
+			}
+			val t = along(index, x, z)
+			val distance = distanceTo(index, t, x, z)
+			if (t <= 0.0 || distance >= bestDistance) continue
+			path.pointAt(path.arcs[index - 1] + t * segmentLength(index), point)
+			if (abs(point[1] - y) > LEVEL_TOLERANCE) continue
+			if (!WalkCells.lineWalkable(cells, x, z, point[0], point[2], floor(y + FEET_EPSILON).toInt(), y, stepUp = stepHeight, moving = true)) continue
+			best = index
+			bestDistance = distance
+		}
+		segment = best
+	}
+
+	/** Share (0..1) of segment [index] at its point nearest ([x], [z]), and the distance to that point. */
+	private fun along(index: Int, x: Double, z: Double): Double {
+		val length = segmentLength(index)
+		if (length < 1.0E-9) return 1.0
+		val ax = path.pointX(index - 1)
+		val az = path.pointZ(index - 1)
+		return (((x - ax) * (path.pointX(index) - ax) + (z - az) * (path.pointZ(index) - az)) / (length * length)).coerceIn(0.0, 1.0)
+	}
+
+	/** Distance of ([x], [z]) from the line segment [index] lies on. */
+	private fun axisOffset(index: Int, x: Double, z: Double): Double {
+		val length = segmentLength(index)
+		if (length < 1.0E-9) return 0.0
+		val dx = (path.pointX(index) - path.pointX(index - 1)) / length
+		val dz = (path.pointZ(index) - path.pointZ(index - 1)) / length
+		return abs((x - path.pointX(index - 1)) * dz - (z - path.pointZ(index - 1)) * dx)
+	}
+
+	private fun distanceTo(index: Int, t: Double, x: Double, z: Double): Double {
+		val ax = path.pointX(index - 1)
+		val az = path.pointZ(index - 1)
+		return horizontal(x, z, ax + (path.pointX(index) - ax) * t, az + (path.pointZ(index) - az) * t)
+	}
+
+	private fun horizontal(x: Double, z: Double, bx: Double, bz: Double): Double = sqrt((bx - x) * (bx - x) + (bz - z) * (bz - z))
 
 	private fun reached(index: Int, x: Double, y: Double, z: Double, speed: Double, onGround: Boolean): Boolean {
 		val bx = path.pointX(index)
@@ -169,19 +297,10 @@ internal class WalkFollower(private val cells: WarpCells, val path: WalkPath) {
 		}
 	}
 
-	/** The pursuit point at arc length [at], not past waypoint [stop]. */
-	private fun pursue(result: Steer, at: Double, stop: Int) {
-		val target = minOf(at, cumulative[stop])
-		var index = segment
-		while (index < stop && cumulative[index] < target) index++
-		val from = cumulative[index - 1]
-		val length = segmentLength(index)
-		val t = if (length < 1.0E-9) 1.0 else ((target - from) / length).coerceIn(0.0, 1.0)
-		fillTarget(
-			result,
-			path.pointX(index - 1) + (path.pointX(index) - path.pointX(index - 1)) * t,
-			path.pointZ(index - 1) + (path.pointZ(index) - path.pointZ(index - 1)) * t,
-		)
+	/** With the keys released here the body slides to a stop on the ground: an arrival never coasts off an edge. */
+	private fun rests(x: Double, y: Double, z: Double, vx: Double, vz: Double, friction: Double): Boolean {
+		val coast = coastFactor(friction)
+		return WalkEdges.staysOn(cells, x, y, z, vx * coast, vz * coast)
 	}
 
 	/** The last waypoint the pursuit may reach from [index]: the start of the next jump or drop, or the end. */
@@ -197,7 +316,7 @@ internal class WalkFollower(private val cells: WarpCells, val path: WalkPath) {
 			if (path.segmentKind(i + 1) != WalkCells.WALK || turnAngle(i) > SHARP_TURN) break
 			i++
 		}
-		return cumulative[i] - progress
+		return path.arcs[i] - progress
 	}
 
 	/** Turn (degrees) at waypoint [index] between the segment into it and the one out of it. */
@@ -213,16 +332,18 @@ internal class WalkFollower(private val cells: WarpCells, val path: WalkPath) {
 		return Math.toDegrees(acos(((ax * bx + az * bz) / (a * b)).coerceIn(-1.0, 1.0)))
 	}
 
+	/** The look direction towards the pursuit (never closer than [MIN_LOOK]), and the floor height at arc length [at]. */
 	private fun look(result: Steer, at: Double) {
-		val target = at.coerceAtMost(cumulative[last])
-		var index = 1
-		while (index < last && cumulative[index] < target) index++
-		val from = cumulative[index - 1]
-		val length = segmentLength(index)
-		val t = if (length < 1.0E-9) 1.0 else ((target - from) / length).coerceIn(0.0, 1.0)
-		result.lookX = path.pointX(index - 1) + (path.pointX(index) - path.pointX(index - 1)) * t
-		result.lookZ = path.pointZ(index - 1) + (path.pointZ(index) - path.pointZ(index - 1)) * t
-		result.lookY = path.pointFeet(index - 1) + (path.pointFeet(index) - path.pointFeet(index - 1)) * t
+		val room = path.length - result.progress
+		// Along the path up to where the pursuit reaches; past a jump or drop on, it looks further.
+		val wanted = if (result.segment in 1..last && path.segmentKind(result.segment) != WalkCells.WALK) ahead else reach.coerceAtLeast(MIN_LOOK)
+		lookReach = if (wanted > lookReach) minOf(wanted, lookReach + REACH_GROWTH) else maxOf(wanted, lookReach - LOOK_SHRINK)
+		path.pointAt(result.progress + lookReach.coerceAtMost(room), point)
+		result.lookX = point[0]
+		result.lookZ = point[2]
+		path.pointAt(at, point)
+		result.lookY = point[1]
+		result.lookDistance = ahead
 	}
 
 	private fun fillTarget(result: Steer, x: Double, z: Double) {
@@ -230,28 +351,52 @@ internal class WalkFollower(private val cells: WarpCells, val path: WalkPath) {
 		result.targetZ = z
 	}
 
-	private fun segmentLength(index: Int): Double {
-		val dx = path.pointX(index) - path.pointX(index - 1)
-		val dz = path.pointZ(index) - path.pointZ(index - 1)
-		return sqrt(dx * dx + dz * dz)
-	}
+	private fun segmentLength(index: Int): Double = path.arcs[index] - path.arcs[index - 1]
 
 	companion object {
-		/** Camera look point: this far along the path. */
-		const val LOOK_AHEAD = 3.5
+		/** Pursuit and look distance along the path by default; the walker draws one of [MIN_AHEAD]..[MAX_AHEAD] per walk. */
+		const val LOOK_AHEAD = 5.0
+		const val MIN_AHEAD = 4.0
+		const val MAX_AHEAD = 6.0
 
-		/** Pursuit distance: [MIN_LOOKAHEAD] standing, plus [LOOKAHEAD_PER_SPEED] per block/tick, at most [MAX_LOOKAHEAD]. */
-		const val MIN_LOOKAHEAD = 1.0
-		const val MAX_LOOKAHEAD = 2.6
-		const val LOOKAHEAD_PER_SPEED = 3.0
-
-		fun lookahead(speed: Double): Double = (MIN_LOOKAHEAD + LOOKAHEAD_PER_SPEED * speed).coerceIn(MIN_LOOKAHEAD, MAX_LOOKAHEAD)
+		/** The pursuit is tried in steps of [REACH_STEP] down to [MIN_REACH], and grows by [REACH_GROWTH] per tick at most. */
+		private const val REACH_STEP = 0.5
+		private const val MIN_REACH = 0.8
+		private const val REACH_GROWTH = 0.6
+		/** The camera never looks closer than this along the path; it draws closer by at most [LOOK_SHRINK] per tick. */
+		private const val MIN_LOOK = 2.5
+		private const val LOOK_SHRINK = 0.8
+		private const val FEET_EPSILON = 0.01
 
 		/** Friction of normal ground (vanilla's default block friction). */
 		const val NORMAL_FRICTION = 0.6
 
-		/** Above this speed (blocks per tick) on slippery ground the keys are released. */
+		/** Up to this speed (blocks per tick) slippery ground is always walked; above it [iceSpeed] decides. */
 		const val SLIPPERY_MAX_SPEED = 0.14
+		private const val ICE_TOP_SPEED = 0.45
+		/** Clear ground looked for in front of a run on ice (blocks). */
+		private const val ICE_LOOK = 5.0
+		/** A run onto ice slows down to this first. */
+		private const val ICE_ENTRY_SPEED = 0.4
+
+		/** The speed on ground of [friction] from which a released run still stops within [clear] blocks of clear ground. */
+		fun iceSpeed(clear: Double, friction: Double): Double = (clear / coastFactor(friction)).coerceIn(SLIPPERY_MAX_SPEED, ICE_TOP_SPEED)
+
+		/** Speeds off an edge tried from the fastest ([dropSpeed]), with a margin for the push of the last tick. */
+		private val DROP_SPEEDS = doubleArrayOf(1.2, 0.8, 0.55, 0.35, 0.2)
+		private const val DROP_SPEED_MARGIN = 1.3
+		private const val DROP_BRAKE_MARGIN = 1.0
+		/** The body's middle just before it leaves a cell, from the cell's middle. */
+		private const val EDGE = 0.75
+		/** A drop or jump starts this close to its axis; beside it the feet go to its start first. */
+		private const val AXIS_TOLERANCE = 0.35
+		private const val DROP_AHEAD = 1.5
+		/** Feet this far off the path without a clear line ahead go back onto it first. */
+		private const val BESIDE_PATH = 0.3
+
+		/** [skipAhead] looks at this many segments ahead, and from a jump or drop at ones this close to the feet. */
+		private const val SKIP_SEGMENTS = 6
+		private const val SKIP_DISTANCE = 1.5
 
 		/**
 		 * Coast of a released run per unit of speed on ground of [friction]: vanilla keeps friction · 0.91 of the motion
@@ -299,7 +444,8 @@ internal class WalkFollower(private val cells: WarpCells, val path: WalkPath) {
 		fun jumpsRise(rise: Double, stepHeight: Double, sneak: Boolean, planned: Boolean = true): Boolean =
 			rise > (if (planned) PLANNED_JUMP_RISE else WALKED_JUMP_RISE) && !HideonleafAutostep.stepsUpNow(stepHeight, rise, sneak)
 
-		/** Sprinting only with more straight path than this ahead, and once moving. */
+		/** Sprinting only with more clear way than this ahead (the pursuit's, or straight path), and once moving. */
+		private const val SPRINT_REACH = 3.0
 		const val SPRINT_STRAIGHT = 4.0
 		const val SPRINT_MIN_SPEED = 0.08
 

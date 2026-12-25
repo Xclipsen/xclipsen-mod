@@ -178,6 +178,18 @@ internal object HideonleafAotv {
 	}
 
 	/**
+	 * The feet cell a transmission from the standing eye at the feet lands in under both close-floor outcomes, or
+	 * [EtherwarpRays.NONE] when they differ or it does not go ([landsOn] for a cell not known beforehand).
+	 */
+	fun landingCell(cells: WarpCells, feetX: Double, feetY: Double, feetZ: Double, yaw: Float, pitch: Float, range: Double): Long {
+		val direction = EtherwarpRays.look(yaw, pitch)
+		val out = DoubleArray(3)
+		if (!predictInto(cells, feetX, feetY, feetZ, EtherwarpRays.STAND_EYE_HEIGHT, direction[0], direction[1], direction[2], range, out)) return EtherwarpRays.NONE
+		val landing = BlockPos.asLong(floor(out[0]).toInt(), floor(out[1] + LANDING_Y_EPSILON).toInt(), floor(out[2]).toInt())
+		return if (landsOn(cells, feetX, feetY, feetZ, yaw, pitch, range, landing)) landing else EtherwarpRays.NONE
+	}
+
+	/**
 	 * A rotation from the feet's standing eye towards [aimX], [aimY], [aimZ] (or a little above or below it) whose
 	 * transmission lands in cell [landing] ([landsOn]), written into [out] as yaw and pitch; false when none does.
 	 */

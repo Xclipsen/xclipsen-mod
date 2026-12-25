@@ -39,8 +39,8 @@ internal class WalkPhysics(
 		else -> floor(safeFallDistance + 1.0E-6).toInt().coerceIn(MIN_DROP, MAX_DROP_CAP)
 	}
 
-	/** A fall longer than this while walking is no planned drop: the walk failsafe stops (vanilla 4.5 blocks). */
-	val maxFall: Double = maxDrop + FALL_FAILSAFE_MARGIN
+	/** A fall longer than this while walking is no planned drop: [WalkFalls] judges it (vanilla 4.5 blocks). */
+	val maxFall: Double = maxDrop + UNPLANNED_FALL_MARGIN
 
 	/** The search's moves differ from [other]'s: a path planned with one may need a jump, a step or a drop the other lacks. */
 	fun movesDiffer(other: WalkPhysics): Boolean =
@@ -68,7 +68,7 @@ internal class WalkPhysics(
 		/** Drops stay short even with a high safe fall distance: a long fall lands less predictably. */
 		const val MAX_DROP_CAP = 3
 		const val MIN_DROP = 1
-		const val FALL_FAILSAFE_MARGIN = 1.5
+		const val UNPLANNED_FALL_MARGIN = 1.5
 
 		/** Vertical drag vanilla applies after gravity every tick in the air. */
 		private const val AIR_DRAG = 0.98

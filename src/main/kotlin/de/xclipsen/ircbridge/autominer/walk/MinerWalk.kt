@@ -13,7 +13,7 @@ import net.minecraft.client.player.LocalPlayer
 import net.minecraft.core.BlockPos
 import net.minecraft.world.level.block.Blocks
 import net.minecraft.world.level.block.state.BlockState
-import java.util.Locale
+import org.slf4j.LoggerFactory
 
 /**
  * Walk to Ore of a module on the shared mining engine ([AutoMinerBot]): drives a [CommissionWalker] from the driver's
@@ -23,9 +23,10 @@ import java.util.Locale
  *   own input ([playerActive]), with the run's tool in hand, the walker searches the next spot of [settings]' ore; once
  *   it walks, so does the run (state WALKING: the mouse is locked again while the walker turns the camera).
  * - Walking ([tickWalking]): the attack key stays up, the player's own input pauses the walk at once, and the walk's
- *   failsafes stop the run: a fall deeper than the walker plans, [WALK_MAX_GIVE_UPS] walks given up in a row,
- *   [WALK_STILL_TICKS] without movement, a teleport after the walker's own warp landing elsewhere. Arrived, the engine
- *   mines.
+ *   failsafes stop the run: a very deep fall, one into something harmful, a second one soon after or one without a way
+ *   back ([WalkFalls.stopReason]; after any other fall the walk goes on from its landing), [WALK_MAX_GIVE_UPS] walks
+ *   given up in a row, [WALK_STILL_TICKS] without movement, a teleport after the walker's own warp landing elsewhere.
+ *   Arrived, the engine mines.
  * - The driver says when the walk may run ([allowed]) and what to walk to ([settings]); the walker's warps ([CommissionWalker.warpGear]
  *   and the events, [listener]), its far spots and what happens without a spot ([onNoSpot]) stay the driver's.
  */
@@ -60,6 +61,12 @@ internal class MinerWalk(
 	/** When the last walk arrived; a Pickobulus throw waits for the player to stand ([holdsAbility]). */
 	private var endTick = Long.MIN_VALUE / 2
 
+	/** Unplanned falls: one that landed and is not judged yet, the tick of the last one (-1 without), and whether the walk is still on its way after it. */
+	private var fall: String? = null
+	private var fallBlocks = 0.0
+	private var fallTick = -1L
+	private var recovering = false
+
 	/** A new run: the walker stops and the counts start over. */
 	fun reset() {
 		walker.stop()
@@ -68,6 +75,9 @@ internal class MinerWalk(
 		trips = 0
 		arrivals = 0
 		endTick = Long.MIN_VALUE / 2
+		fall = null
+		fallTick = -1L
+		recovering = false
 	}
 
 	fun stop() = walker.stop()
@@ -101,7 +111,7 @@ internal class MinerWalk(
 		}
 		walker.tick(client)
 		if (walker.phase == CommissionWalker.Phase.NO_SPOT) onNoSpot(walker.settings?.families.orEmpty(), nowMs)
-		if (!walker.isWalking) return false
+		if (!walker.isTravelling) return false
 		moveTick = HotbarSwapGuard.currentTick()
 		AutoMinerBot.setState(AutoMinerBot.State.WALKING, "walking to ${settings.families.sorted().joinToString("/")}")
 		return true
@@ -120,6 +130,7 @@ internal class MinerWalk(
 		val ownItem = walker.phase == CommissionWalker.Phase.WARPING || ownItem()
 		if (playerActive(now) || (!toolInHand(client) && !ownItem)) {
 			walker.pause("your own input")
+			recovering = false
 			AutoMinerBot.setState(AutoMinerBot.State.MINING, "your own input")
 			return
 		}
@@ -133,10 +144,9 @@ internal class MinerWalk(
 		}
 		afterTick(player)
 		val tick = HotbarSwapGuard.currentTick()
-		if (player.fallDistance > walker.physics.maxFall) {
-			val fell = String.format(Locale.ROOT, "%.1f", player.fallDistance)
-			AutoMinerBot.failsafe.record("walk", "fell $fell blocks", "stop")
-			AutoMinerBot.stop("fell $fell blocks while walking", BotStopCause.FAILSAFE)
+		fallStop(player, tick)?.let { reason ->
+			AutoMinerBot.failsafe.record("walk", reason, "stop")
+			AutoMinerBot.stop(reason, BotStopCause.FAILSAFE)
 			return
 		}
 		if (giveUps >= WALK_MAX_GIVE_UPS) {
@@ -161,10 +171,31 @@ internal class MinerWalk(
 		}
 	}
 
-	/** [de.xclipsen.ircbridge.autominer.MinerDriver.movesBody]: walking or searching a way. */
-	fun movesBody(): Boolean = walker.isWalking || walker.phase == CommissionWalker.Phase.SEARCHING
+	/** Why a fall ends the run now ([WalkFalls.stopReason]), or null; every unplanned fall leaves its report in the log. */
+	private fun fallStop(player: LocalPlayer, tick: Long): String? {
+		val depth = walker.falls.depth
+		val landed = fall
+		fall = null
+		val reason = when {
+			landed != null -> WalkFalls.stopReason(fallBlocks, walker.inHarm(player), if (fallTick < 0) -1L else tick - fallTick)
+			depth >= WalkFalls.STOP_BLOCKS || (depth > walker.physics.maxDrop && walker.inHarm(player)) -> WalkFalls.stopReason(depth, walker.inHarm(player), -1L)
+			recovering && walker.phase == CommissionWalker.Phase.NO_SPOT -> "no way back after a fall while walking"
+			else -> null
+		}
+		if (landed != null) {
+			fallTick = tick
+			recovering = true
+		}
+		if (landed != null || reason != null) {
+			LOGGER.info("Walk fall ({}): {}", if (reason == null) "walking on" else "stop", landed ?: walker.fallReport(player))
+		}
+		return reason
+	}
 
-	fun holdsMovementKeys(): Boolean = walker.isWalking
+	/** [de.xclipsen.ircbridge.autominer.MinerDriver.movesBody]: walking or searching a way. */
+	fun movesBody(): Boolean = walker.isTravelling || walker.phase == CommissionWalker.Phase.SEARCHING
+
+	fun holdsMovementKeys(): Boolean = walker.isTravelling
 
 	/** Ore came into reach while the walker searched: its search started elsewhere; it searches again after this ore. */
 	fun onOreInReach() {
@@ -199,19 +230,29 @@ internal class MinerWalk(
 		when (event.kind) {
 			"TRIP" -> when (event.detail) {
 				"start" -> trips++
-				"here" -> giveUps = 0
+				"here" -> {
+					giveUps = 0
+					recovering = false
+				}
 				"end" -> if (trip?.outcome == "arrived") {
 					endTick = HotbarSwapGuard.currentTick()
 					arrivals++
 					giveUps = 0
+					recovering = false
 				}
 			}
 			"EXCLUDE" -> giveUps++
+			"FALL" -> {
+				fall = event.detail
+				fallBlocks = walker.falls.depth
+			}
 		}
 		listener?.invoke(event)
 	}
 
 	companion object {
+		private val LOGGER = LoggerFactory.getLogger("xclipsen_mod/autominer")
+
 		/** Waiting this long without ore in reach starts a walk (two picks found nothing). */
 		const val WALK_DELAY_TICKS = 12
 		/** The walker yields to the player's own movement keys and walks on this long after they let go. */

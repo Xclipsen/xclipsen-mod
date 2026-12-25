@@ -42,9 +42,9 @@ import java.util.Locale
  *   uses the AOTV's plain transmission along straight stretches (the AOTV Travel option and the mana for each,
  *   [warpGear]); vanilla movement keys only, the player's own keys win at once and it walks on
  *   [MinerWalk.WALK_YIELD_MS] after they let go. A walk that gives up [MinerWalk.WALK_MAX_GIVE_UPS] times in a row,
- *   stands still for [MinerWalk.WALK_STILL_TICKS] or falls further than a planned drop allows
- *   ([de.xclipsen.ircbridge.autominer.walk.WalkPhysics.maxFall], from the live fall attributes), or a warp that lands
- *   somewhere else, stops the run as a failsafe.
+ *   stands still for [MinerWalk.WALK_STILL_TICKS] or falls in a way it cannot walk on from
+ *   ([de.xclipsen.ircbridge.autominer.walk.WalkFalls.stopReason]), or a warp that lands somewhere else, stops the run as
+ *   a failsafe.
  * - Claim: the Royal Pigeon trip ([AutoMinerClaimTrip]) when commissions are done; without it the run stops once every
  *   mining commission is done.
  * - Pickobulus: never past what the commission still needs ([AutoMinerCommissions.pickobulusWaste]), and on a walk only
@@ -358,9 +358,9 @@ internal object CommissionMacro : MinerDriver {
 		)
 	}
 
-	/** After the walker's own warp the tool goes back in hand ([toolBack]). */
+	/** After the walker's own warps the tool goes back in hand ([toolBack]), once no further one is near. */
 	private fun takeToolBack(player: LocalPlayer) {
-		if (toolBack && walker.phase != CommissionWalker.Phase.WARPING && AutomationInput.selectHotbar(player, AutoMinerBot.toolSlot)) toolBack = false
+		if (toolBack && !walker.keepsAotv && AutomationInput.selectHotbar(player, AutoMinerBot.toolSlot)) toolBack = false
 	}
 
 	/**
@@ -460,6 +460,8 @@ internal object CommissionMacro : MinerDriver {
 						walkWarpFails++
 						toolBack = true
 					}
+					// Given up on the run before the click: the AOTV may be in hand already.
+					event.detail.startsWith("cancelled") -> toolBack = true
 				}
 			}
 		}
