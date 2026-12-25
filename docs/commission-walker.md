@@ -16,11 +16,14 @@ All in `src/main/kotlin/de/xclipsen/ircbridge/autominer/walk/` (pure parts unit-
 
 | Piece | API | What it does |
 |---|---|---|
-| `WalkCells` | `move(cells, x, y, z, dir, out, physics)` → `NONE`/`WALK`/`JUMP`/`DROP` with the target feet; `standable`, `passable`, `penalty`, `lineClear` | Walkable cells over the shared `WarpCells` view (`EtherwarpRays.levelCells`): 2 blocks of room, a solid floor (slabs, stairs and snow layers by their collision top), steps up to the step height without a jump, jumps up to the jump apex less 0.05, drops of up to 2 blocks (by the safe fall distance), all from `WalkPhysics` (vanilla: step 0.6, jump 1.2); lava, fire, magma, powder snow, cobwebs, cactus and water in the body are never entered. Penalties: next to a wall 0.12, at an edge 0.5, next to harm 3.0. |
+| `WalkCells` | `move(cells, x, y, z, dir, out, physics)` → `NONE`/`WALK`/`JUMP`/`DROP` with the target feet; `standable`, `passable`, `penalty`, `lineWalkable`, `standingCell` | Walkable cells over the shared `WarpCells` view (`EtherwarpRays.levelCells`): 2 blocks of room, a solid floor (slabs, stairs and snow layers by their collision top), steps up to the step height without a jump, jumps up to the jump apex less 0.05, drops of up to 2 blocks (by the safe fall distance), all from `WalkPhysics` (vanilla: step 0.6, jump 1.2); lava, fire, magma, powder snow, cobwebs, cactus and water in the body are never entered. Penalties: next to a wall 0.12, at an edge 0.5, next to harm 3.0. `lineWalkable` is the straight line of a body (floor under it all along, steps, head room). `standingCell` hanging over an edge is the block that carries the body, not a lower floor beside it. |
 | `WalkPhysics` | `WalkPhysics(stepHeight, gravity, jumpStrength, safeFallDistance, fallDamageMultiplier)`; `read(player)`, `jumpHeight`, `jumpReach`, `maxDrop`, `maxFall`, `movesDiffer` | The player's movement attributes, read live instead of vanilla's constants: the Autostep talisman's step height 1.0 walks up a full block, the Gravity Talisman's gravity lowers the jump apex (`jumpApex`: 1.25 at 0.08, 0.93 at 0.12, so no full-block jump). |
 | `WalkSearch` | `WalkSearch(cells, start, goal = NO_GOAL, maxNodes, maxCost, bannedEdges, floorCost, physics)`; `run(budget)` per tick → `RUNNING`/`FOUND`/`EXHAUSTED`; `pathTo`, `partialPath`, `forEachSettled`, `costOf` | Grid Dijkstra (no goal: every cell within `maxCost`) or A* (with a goal, admissible octile heuristic) in slices, 8 directions without corner cutting. Costs: length + jump 1.0 + drop 0.3 + 0.3 per block + penalties + `floorCost` (the walker prices ice floors 0.4). Banned edges let a replan go around a step it stalled on. |
-| `WalkPath` | `WalkPath.smooth(cells, raw)`; `length`, `gridLength`, `jumps`, `drops`, `segmentKind`, `pointX/Z/Feet` | Pulls the grid path taut: a waypoint is dropped while the straight line to a later one is clear for the body (`lineClear`, sampled every 0.2) and flat, segments at most 16 blocks; jumps and drops stay waypoints. |
-| `WalkFollower` | `WalkFollower(cells, path)`; `update(x, y, z, vx, vz, onGround, friction, stepHeight, sneak)` → `Steer(targetX/Z, lookX/Y/Z, sprint, jump, brake, arrived, progress, offPath, segment)` | Pure steering: the point to walk to, a look point 3.5 blocks ahead, sprint on straight stretches (not on ice), jump at a rise the step height in force does not walk up (`jumpsRise`: a planned jump, or a talisman step while sneaking or after the talisman went off), brake in time to coast into the end (coast = v / (1 − 0.91·friction): 2.2 blocks of glide per block/tick on stone, 9.2 on packed ice), arrival within 0.3 (0.6 when standing). |
+| `WalkPath` | `WalkPath.smooth(cells, raw)`; `length`, `gridLength`, `jumps`, `drops`, `segmentKind`, `pointX/Z/Feet`, `arcs`, `pointAt`, `cellAt`, `cellArc`, `tail` | Pulls the grid path taut: a waypoint is dropped while the straight line to a later one is walkable for the body (`lineWalkable`, steps included), segments at most 16 blocks; jumps and drops stay waypoints. Points and cells by arc length for the look-ahead and the warps. |
+| `WalkFollower` | `WalkFollower(cells, path, ahead, slippery, physics)`; `update(x, y, z, vx, vz, onGround, friction, stepHeight, sneak)` → `Steer(targetX/Z, lookX/Y/Z, sprint, jump, brake, drop, clear, arrived, progress, offPath, segment)` | Pure pursuit: the feet head for the furthest point up to 4 to 6 blocks ahead on the path (drawn per walk) that a straight walkable line reaches, so corners come out round; without a clear line back onto the path. The look point moves along the path the same way. Jump at a rise the step height in force does not walk up (`jumpsRise`), brake in time to coast into the end, a drop or slow ice (coast = v / (1 − 0.91·friction): 2.2 blocks of glide per block/tick on stone, 9.2 on packed ice), arrival within 0.3 (0.6 when standing) once the coast stays on the ground. |
+| `WalkSteering`, `WalkEdges` | `update(cells, steer, body, release)` → `forward/left/sprint/jump/sneak`; `supported`, `centred`, `staysOn`, `landsSafely` | The keys for the next tick. Edge guard: sneak while the move of the next 1.5 ticks (for the camera now and where it turns to) leaves the ground without a planned drop, or the middle of the body hangs over an edge; vanilla then stops at the edge by itself. A planned drop is left at full speed only when the simulated flight lands safely, else with the keys released, else after sneaking up to the edge. |
+| `WalkFalls` | `update(…)`, `depth`, `stopReason(blocks, harmful, sinceLast)` | An unplanned fall: depth from the last ground, and whether it ends the run (below). |
+| `HopScan` | `HopScan(cells, path)`; `step(…)`, `best(progress, pace, usable)`, `prepareTicks` | Looks ahead along the path (20 blocks, a launch point every 2.5) for the warp that covers the most path per tick, a few tries per tick. |
 | `OreIndex` | `OreIndex(familyOf)`; `tick(level, x, y, z, now, budget)`, `covered`, `ores(level, wanted, box, keep)` | Ore positions by chunk section around the player (4 chunks, ±2 sections), a few sections per tick, refreshed every 300 ticks; `ores` re-checks the live block. No full-world scans. |
 | `OreSpots` | `OreSpots.choose(Request(cells, search, ores, ticksPerOre, ticksPerBlock, overheadTicks, reach, maxEvaluated, excluded))` → `Choice(cell, ores, walkTicks, rate, …)` | The next mining spot: among the cells the search settled, the one with the best goal rate `n / (walk · ticksPerBlock + overhead + n · ticksPerOre)`, `n` = goal ores in reach (4.5 from the eye) and visible from it; upper bounds first, at most 48 cells scored exactly. |
 | `PickobulusPolicy` | `decide(valueNow, readyTicks, cooldownTicks, state, options, aheadValue, aheadTicks)` → `THROW`/`HOLD`/`NONE`; `blastValue(strengths, goal, miningSpeed)`; `State.observeThrow` | When a ready Pickobulus is worth throwing (below). |
@@ -35,15 +38,18 @@ All in `src/main/kotlin/de/xclipsen/ircbridge/autominer/walk/` (pure parts unit-
 - A stall with another player's hitbox within 0.8 blocks ahead (event `PLAYER`) plans the way around them instead: their
   body's cells count as walls (`PlayerCells`) until the next spot search, straight on when there is no way around. It is
   no stall of the three above; `PlayerInWay` stops the run after 10 s (`docs/bot-safety.md`).
-- Off the path by more than 1.6 (2.6 on ice), a fall more than 1.5 below the path, or a trip far over its planned time
+- Off the path by more than 1.6 (2.6 on ice, 4 with a clear line onto the path ahead: a cut corner), a fall more than 1.5 below the path, or a trip far over its planned time
   replans from where the feet stand (A* in slices, 40000 nodes); without a walkable cell under the feet it waits up to
   8 × 10 ticks. More than 6 replans give the spot up.
 - Attributes: the walker reads step height, gravity, jump strength, safe fall distance and fall damage multiplier every
   tick (`WalkPhysics`); the Autostep talisman's full step counts for planning through sneaks
   (`HideonleafAutostep.Tracker`: Hypixel drops it while sneaking, so every etherwarp would otherwise switch it off).
   A change of the moves they allow searches or plans the way again at once, without a restart.
-- In both mining modules ([`MinerWalk`](#miner-walk)): three walks given up in a row, 15 s without moving while walking,
-  or a fall longer than a planned drop allows (`WalkPhysics.maxFall`, 4.5 blocks with vanilla values) stop the run as a failsafe (guard `walk`). Every other failsafe stays on while walking (forced
+- A fall deeper than a planned drop allows (`WalkPhysics.maxDrop`): keys up until the feet land, then the way is planned
+  again from there. In both mining modules ([`MinerWalk`](#miner-walk)) the run stops only when it falls 12 blocks or more,
+  lands in something harmful, finds no way back, or falls again within 60 s (`WalkFalls.stopReason`). Each fall logs one
+  INFO line ("Walk fall (walking on|stop)") with position, start, segment, camera, speed and landing.
+- Three walks given up in a row or 15 s without moving while walking also stop the run as a failsafe (guard `walk`). Every other failsafe stays on while walking (forced
   rotation, teleport, held slot, island, chat).
 
 ## In the Commission Macro
@@ -84,7 +90,7 @@ All in `src/main/kotlin/de/xclipsen/ircbridge/autominer/walk/` (pure parts unit-
   hotbar change or mouse turn hands over to `WAITING` (`handOver` pauses the walker). Arrival hands over to `MINING`.
   A walk keeps its commission until that one is done or gone (`walkGoalOpen`); on arrival the choice runs again, ore in
   reach first. (Choosing on the way flipped between two commissions whenever the other's ore came into reach.) Failsafes while walking: every shared one
-  (rotation, teleport, chat) plus guard `walk`: a fall longer than `WalkPhysics.maxFall`, 15 s without moving
+  (rotation, teleport, chat) plus guard `walk`: a fall `WalkFalls.stopReason` stops for, 15 s without moving
   while the walker drives the keys, or three walks given up in a row.
 - Settings: goal families = the plan's (the commission's ore), `ticksPerOre` from the known Mining Speed per family,
   spots at least 2 blocks from other players (`MinerWalk.SPOT_PLAYER_RADIUS`; players nearby do not matter otherwise, la
@@ -95,19 +101,25 @@ All in `src/main/kotlin/de/xclipsen/ircbridge/autominer/walk/` (pure parts unit-
   Base Camp, never breaks) kept the miner busy for 12 minutes, so it never ran out of targets and never walked on.
 - Pickobulus with Walk to Ore goes through `PickobulusPolicy` (value = commission-ore blocks in the aim's prediction ×
   their mining ticks; cooldown measured from the last use to the next ready).
-- AOTV travel (`warpGear`, the AOTV Travel option, la 2026-12-20): `CommissionWalker.tryHop` checks every 10 ticks on
-  the ground. An etherwarp hop (`EtherwarpHops.find`, sneaking eye) when one saves at least `HOP_MIN_BLOCKS` (15) of
-  path, otherwise an instant transmission (`EtherwarpHops.findTransmission`): the path cell furthest along within 8 +
-  Tuned Transmission blocks that a standing right click lands on under both of Hypixel's close-floor outcomes
-  (`HideonleafAotv.landsOn`; a full-block floor under it), saving at least `TRANSMISSION_MIN_BLOCKS` (7). Moving feet
-  add 5 blocks to both, ice 12. `EtherwarpStep.begin(…, aimPoint)` runs the transmission: no sneak, it aims again from
-  where the feet stopped (`HideonleafAotv.aimOnto`) and clicks once the prediction from the exact eye and rotation lands
-  on the cell. A transmission that lands off its cell but within its range + 2 blocks plans the walk on from there
-  (`elsewhere`), and so does an etherwarp that lands on another block along its click's ray (`EtherwarpRays.landingOffRay`);
-  anything else is a foreign teleport and a failsafe stop. A click the walk gave up keeps explaining its teleport for 30
-  ticks (`CommissionWalker.lateWarp`), and "There are blocks in the way!" ends a transmission's wait only after 12 ticks:
-  Hypixel says it for a shortened transmission too, before the teleport (live 2026-12-20). Events: `WARP` (etherwarp),
-  `AOTV` (transmission).
+- AOTV travel (`warpGear`, the AOTV Travel option, la 2026-12-20; on the run since 2026-12-25). In steps:
+  1. `HopScan` looks along the path ahead for launch points: an etherwarp (`EtherwarpHops.find`, sneaking eye) that saves
+     at least 12 blocks, or an instant transmission (`EtherwarpHops.findTransmission`, 8 + Tuned Transmission blocks, a
+     landing under both of Hypixel's close-floor outcomes) that saves at least 7, each only when faster than running.
+  2. `EtherwarpStep.beginRunning` starts as many ticks before the launch point as hand, turn and sneak need
+     (`HopScan.prepareTicks`). The keys go on along the path; the camera follows the aim, a random robust point drawn per
+     warp. A transmission clicks at full run without sneak; an etherwarp sneaks at the end and clicks while creeping.
+  3. It clicks once the ray from the exact eye hits robustly with both the rotation the server has and the camera's, after
+     0 to 3 ticks (`clickDelay`) and at least 5 to 8 ticks after the last warp's click (`clickGap`). The crosshair guard
+     checks once more when vanilla consumes the click. The feet stand only when the creep does not get there: 10 ticks
+     without a hit, a dropped click, or the next steps would lose sight of the target.
+  4. In flight the next warp is planned from the landing cell; the camera turns to it at once and sneak stays down between
+     two etherwarps. Passed its launch point (2.5 blocks for a transmission, 4 for an etherwarp) a warp is dropped.
+  A landing on another path cell is fine for a transmission; one off its cell but within its range + 2 blocks plans the
+  walk on from there (`elsewhere`), and so does an etherwarp that lands on another block along its click's ray
+  (`EtherwarpRays.landingOffRay`); anything else is a foreign teleport and a failsafe stop. A click the walk gave up keeps
+  explaining its teleport for 30 ticks (`CommissionWalker.lateWarp`), and "There are blocks in the way!" ends a
+  transmission's wait only after 12 ticks: Hypixel says it for a shortened transmission too, before the teleport (live
+  2026-12-20). Events: `WARP` (etherwarp), `AOTV` (transmission).
 - Snow (live 2026-12-20 and 2026-12-24, four failsafe stops): Hypixel's etherwarp ray stops on every snow layer, a single
   one without collision too, and the player lands on top (feet at snow y + 1.05) and drops onto it. `WarpBlocks` therefore
   lets no snow layer pass, and `EtherwarpHops.floorTarget` aims at the snow itself (`EtherwarpRays.coverOf`) when the walk
@@ -219,6 +231,9 @@ starts with the throw, so a 15 s hold at a 36 s cooldown already costs up to 30 
 - `scripts/sim-walker.sh [seconds]`: the walker alone (`WalkerSim`: walker + `ScriptedMiner` limited to the goal +
   a harness Pickobulus by `rule`, `always` or `off`), report `scripts/sim-walker-report.py` with an unbounded
   reference search per trip for detours (> 1.5 × the shortest path).
+- `XCLIPSEN_WALK_TRIPS=1 scripts/sim-walker.sh 500`: 14 fixed trips without mining (`WalkerTrips`), report
+  `scripts/sim-walker-trips-report.py` (ticks per trip, standing before clicks, gaps between chained clicks, warp
+  outcomes, falls, turns); `XCLIPSEN_WALK_GEAR=none` on foot.
 - `scripts/sim-walk-to-ore.sh [seconds]`: the Commission Macro itself (`XCLIPSEN_SIM_MINER=commission`) with the sim's
   Glacite Tunnels commissions (`XCLIPSEN_SIM_COMMISSIONS=glacite`: Glacite, Umber, Tungsten and Onyx Collector) and the
   kit drill's simulated Pickobulus (`pickobulusAbility=true`, `SimPickaxeAbility`: tab line "Pickobulus: Available" /
@@ -299,7 +314,27 @@ The start at the camp warp point itself (`XCLIPSEN_SIM_START_AT=0.5,128,200.5`) 
 the not yet loaded camp before the server put it back (a teleport failsafe); `AutoTest` now waits up to 400 ticks for
 the player to stand at the start position before it starts the miner.
 
+### Phase 4: travel on the run (2026-12-25, `XCLIPSEN_WALK_TRIPS=1`, speed 350, 14 fixed trips)
+
+| Run | Arrived | Ticks, all trips | Still before a click (median, max) | Gap between chained clicks (median) | Failed warps | Falls | Camera max per tick | Turn per block |
+|---|---|---|---|---|---|---|---|---|
+| warps, old | 14/14 | 2695 | 5, 27 | 10.5 | 8 | 1 | 51° | 21.8° |
+| warps, new | 14/14 | 1656 | 0, 4 | 9 | 0 | 0 | 41° | 17.0° |
+| on foot, old | 14/14 | 3536 | – | – | – | 2 | 90° | 14.0° |
+| on foot, new | 14/14 | 3370 | – | – | – | 0 | 26° | 7.9° |
+
+One run each; the warp runs vary (an earlier run of nearly the same code took 1553 ticks with 1 failed warp). 11 of 98
+warps were given up before their click, mostly transmissions that ran past their launch point.
+
+The ledge fall of 2026-12-25 ("fell 4.8 blocks while walking"), 2000 random walks from half over an edge on the old code:
+34 falls at speed 0.25, none with the camera already turned or from the middle of the cell. So the keys pushed off the
+line while the camera still turned. A one-block landing with a hole behind it was a second defect: overshot at 0.25 and up
+with a run-up. The new code falls in none of these (`WalkLedgeTest`).
+
 ## Not verified in game
+
+- Travel on the run: Hypixel's latency, refusals and mana, a teleport that resets the camera's rotation, and how the edge
+  sneak and a walk back after a fall feel in the Auto Miner.
 
 - Walking on Hypixel: the walker only presses vanilla movement keys, but Hypixel's movement checks, other players and
   mobs in the tunnels (Glacite Walkers, Ice Walkers) were not part of any run.
