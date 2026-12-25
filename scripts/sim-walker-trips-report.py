@@ -77,6 +77,10 @@ def measure(rows, kinds):
             else:
                 heading = None
             row["step"] = step
+        if row["click"] < 0 <= last_click and clicks and clicks[-1][0] == last_click:
+            clicks.pop()  # The crosshair guard dropped it: never sent.
+        if row["click"] < 0:
+            last_click = -1
         if row["click"] >= 0 and row["click"] != last_click:
             clicks.append((row["t"], kinds(row["t"]), still))
             last_click = row["click"]

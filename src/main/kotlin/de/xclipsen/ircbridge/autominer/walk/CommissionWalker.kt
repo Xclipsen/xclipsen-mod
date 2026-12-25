@@ -727,7 +727,11 @@ internal class CommissionWalker(
 				replan(player, "fell to ${fmt(player.y)} (path ${fmt(expectedFeet)})", banEdge = false)
 				return false
 			}
-			val offLimit = if (friction > WalkFollower.NORMAL_FRICTION + 0.01) OFF_PATH_SLIPPERY else OFF_PATH
+			val offLimit = when {
+				steer.clear -> OFF_PATH_CLEAR
+				friction > WalkFollower.NORMAL_FRICTION + 0.01 -> OFF_PATH_SLIPPERY
+				else -> OFF_PATH
+			}
 			if (steer.offPath > offLimit && player.onGround()) {
 				trip.offPaths++
 				replan(player, "off the path by ${fmt(steer.offPath)}", banEdge = false)
@@ -775,7 +779,7 @@ internal class CommissionWalker(
 		val speed = player.deltaMovement.horizontalDistance()
 		scan.step(steer.progress, 1.0 + speed * SCAN_LEAD_TICKS, gear, pace, badWarpTargets::contains)
 		if (!scan.isReady) return
-		val best = scan.best(steer.progress, pace) ?: return
+		val best = scan.best(steer.progress, pace) { inTime(it, path, player, gear, steer.progress, speed) } ?: return
 		path.pointAt(best.arc, point)
 		val aim = aimPoint(best.hop, path, best.arc) ?: run {
 			badWarpTargets.add(best.hop.target)
@@ -786,6 +790,19 @@ internal class CommissionWalker(
 		val prepare = HopScan.prepareTicks(held, HopScan.turn(player.yRot, player.xRot, rotation[0], rotation[1]), !best.hop.isTransmission)
 		if (best.arc - steer.progress > prepare * maxOf(speed, MIN_PREPARE_SPEED)) return
 		startHop(best, aim, gear, "speed ${fmt(speed)}")
+	}
+
+	/**
+	 * The camera gets onto the target of [launch] about when the feet pass its launch point: a transmission goes a fixed
+	 * way, so clicked much later it flies past its cell. An etherwarp's target stays; the feet creep towards it.
+	 */
+	private fun inTime(launch: HopScan.Launch, path: WalkPath, player: LocalPlayer, gear: WarpGear, progress: Double, speed: Double): Boolean {
+		val aim = launch.hop.aimPoint ?: return true
+		path.pointAt(launch.arc, point)
+		val rotation = EtherwarpRays.rotationTo(point[0], point[1] + EtherwarpRays.STAND_EYE_HEIGHT, point[2], aim[0], aim[1], aim[2])
+		val held = player.inventory.selectedSlot == gear.transmissionSlot
+		val ticks = HopScan.prepareTicks(held, HopScan.turn(player.yRot, player.xRot, rotation[0], rotation[1]), etherwarp = false)
+		return launch.arc - progress >= ticks * speed - LATE_BLOCKS
 	}
 
 	/** The point a hop from arc length [arc] of [path] aims at: a transmission's own, a random robust one of an etherwarp's target. */
@@ -843,9 +860,9 @@ internal class CommissionWalker(
 	/** The warp before its click ([EtherwarpStep] turns and clicks); passed its launch point without one, it is dropped. */
 	private fun prepareHop(client: Minecraft, player: LocalPlayer, trip: Trip, steer: WalkFollower.Steer) {
 		val current = launch ?: return
-		if (steer.progress > current.arc + MISSED_BLOCKS) {
-			// Never in sight on the way: another target next time.
-			badWarpTargets.add(current.hop.target)
+		if (steer.progress > current.arc + if (current.hop.isTransmission) TRANSMISSION_MISSED_BLOCKS else MISSED_BLOCKS) {
+			// Never in sight on the way: another target next time. A transmission only came too late for this one.
+			if (!current.hop.isTransmission) badWarpTargets.add(current.hop.target)
 			return cancelHop("missed ${fmt(steer.progress - current.arc)} blocks past its launch point (${step.statusLine()})")
 		}
 		step.atLaunch = steer.progress > current.arc - LAUNCH_SLOWDOWN
@@ -1276,6 +1293,8 @@ internal class CommissionWalker(
 		const val BACK_OFF_TICKS = 6
 		const val OFF_PATH = 1.6
 		const val OFF_PATH_SLIPPERY = 2.6
+		/** With a straight walkable line onto the path ahead (a cut corner, a landing beside it). */
+		const val OFF_PATH_CLEAR = 4.0
 		const val CLOSE_ENOUGH = 1.3
 		const val SLIPPERY_FLOOR_COST = 0.4
 		const val REPLAN_WAIT_TICKS = 10L
@@ -1305,6 +1324,9 @@ internal class CommissionWalker(
 		/** An etherwarp slows down this close to its launch point, and is dropped this far past it. */
 		private const val LAUNCH_SLOWDOWN = 1.0
 		private const val MISSED_BLOCKS = 4.0
+		private const val TRANSMISSION_MISSED_BLOCKS = 2.5
+		/** A transmission may come this much later than its launch point. */
+		private const val LATE_BLOCKS = 0.8
 		/** In flight the next hop is taken up when it launches from this close to the landing. */
 		private const val CHAIN_ARC = 1.0
 		private const val GEAR_TICKS = 5L

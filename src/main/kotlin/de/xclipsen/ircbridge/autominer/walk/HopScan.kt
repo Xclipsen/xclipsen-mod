@@ -64,8 +64,9 @@ internal class HopScan(private val cells: WarpCells, private val path: WalkPath)
 		}
 	}
 
-	/** The launch that covers the most path per tick from [progress] on, or null when none found is worth it. */
-	fun best(progress: Double, pace: Pace): Launch? = launches.maxByOrNull { rate(it, progress, pace) }
+	/** The launch that covers the most path per tick from [progress] on among those [usable], or null when none found is worth it. */
+	fun best(progress: Double, pace: Pace, usable: (Launch) -> Boolean = { true }): Launch? =
+		launches.filter(usable).maxByOrNull { rate(it, progress, pace) }
 
 	private fun rate(launch: Launch, progress: Double, pace: Pace): Double =
 		(launch.landingArc - progress) / ((launch.arc - progress).coerceAtLeast(0.0) * pace.ticksPerBlock + pace.ticks(launch.hop))

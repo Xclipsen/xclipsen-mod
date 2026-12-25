@@ -52,6 +52,8 @@ internal class WalkFollower(
 		var offPath = 0.0
 		var remaining = 0.0
 		var segment = 0
+		/** The feet have a straight walkable line to the target: off the path (a cut corner) is no trouble then. */
+		var clear = false
 		/** The path drops off an edge here: leaving the ground is planned. */
 		var drop = false
 	}
@@ -86,6 +88,7 @@ internal class WalkFollower(
 		result.brake = false
 		result.arrived = false
 		result.drop = false
+		result.clear = false
 		if (last == 0) {
 			result.arrived = true
 			fillTarget(result, path.pointX(0), path.pointZ(0))
@@ -131,6 +134,7 @@ internal class WalkFollower(
 			} else {
 				pursue(result, x, y, z, minOf(ahead, room), onGround, stepHeight)
 			}
+			result.clear = clear
 			result.sprint = !ice && speed > SPRINT_MIN_SPEED && clear && (reach >= SPRINT_REACH || straightAhead(segment, result.progress) > SPRINT_STRAIGHT)
 			// A step planned with a higher step height than the one in force now (the talisman off while sneaking): jump it.
 			val step = path.waypoints[segment] - path.waypoints[segment - 1] == 1
