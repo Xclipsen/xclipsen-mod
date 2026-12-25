@@ -25,6 +25,7 @@ import net.minecraft.world.level.block.Block
 import net.minecraft.world.level.block.Blocks
 import net.minecraft.world.level.block.LevelEvent
 import net.minecraft.world.level.block.state.BlockState
+import net.minecraft.world.phys.AABB
 import java.util.EnumSet
 import java.util.Locale
 import java.util.UUID
@@ -34,9 +35,10 @@ import kotlin.random.Random
  * Server side of the fake Dwarven Mines (the `dwarven_test` world): Hypixel-style mining. The client has permanent
  * Mining Fatigue and never breaks a block itself; the server follows each player's dig actions (start, abort, stop,
  * delayed by [InputLatency]), shows the crack progress and breaks the block after `HypixelOres.miningTicks` ticks at the
- * configured Mining Speed ([MiningDig] holds the per-player state and the high-ping rules). A mined ore becomes bedrock
- * and regenerates later (mined Mithril sometimes turns into Titanium at once instead), Mining Spread takes neighbours, and the Mithril Gourmand and
- * the mineshaft portal send their chat lines. Server thread only; every entry point is a no-op in other worlds.
+ * configured Mining Speed ([MiningDig] holds the per-player state and the high-ping rules). A mined ore becomes bedrock,
+ * Glacite and gemstones air ([MiningOreRules.leftover]), and regenerates later (mined Mithril sometimes turns into Titanium
+ * at once instead), Mining Spread takes neighbours, and the Mithril Gourmand and the mineshaft portal send their chat
+ * lines. Server thread only; every entry point is a no-op in other worlds.
  */
 object MiningSimulation {
 	private val LOGGER = TestWorld.LOGGER
@@ -69,6 +71,9 @@ object MiningSimulation {
 		var shownStage = -1
 	}
 
+	/** A mined-out block a player stands in is looked at again this much later. */
+	internal const val OCCUPIED_RETRY_TICKS = 20
+
 	/** What a mined block comes back as. */
 	private class PendingOre(val state: BlockState, val brokenAt: Int)
 
@@ -100,7 +105,7 @@ object MiningSimulation {
 		LOGGER.info("[MiningSim] Dwarven Mines mining active: {}", settingsLine())
 	}
 
-	/** Before the world saves: every mined ore comes back, so neither the world nor the run template keeps bedrock. */
+	/** Before the world saves: every mined ore comes back, so neither the world nor the run template keeps holes. */
 	fun onServerStopping(server: MinecraftServer) {
 		if (!active) return
 		val restored = restoreAll(server.overworld())
@@ -229,7 +234,7 @@ object MiningSimulation {
 
 	// ── Breaking ────────────────────────────────────────────────────────
 
-	/** Ticks the player needs for [pos] right now, or null when it cannot be mined (no ore, bedrock, reach, tool). */
+	/** Ticks the player needs for [pos] right now, or null when it cannot be mined (no ore, mined out, reach, tool). */
 	private fun requiredTicks(player: ServerPlayer, level: ServerLevel, pos: BlockPos): Int? {
 		if (!player.isWithinBlockInteractionRange(pos, 1.0)) return null
 		val block = level.getBlockState(pos).block
@@ -256,8 +261,9 @@ object MiningSimulation {
 	}
 
 	/**
-	 * Breaks one ore: particles and sound, then Titanium at once (Titanium Insanium, mined Mithril only) or bedrock and
-	 * its regeneration (mined Titanium that was Mithril comes back as that Mithril), statistics and the event drops.
+	 * Breaks one ore: particles and sound, then Titanium at once (Titanium Insanium, mined Mithril only) or its leftover
+	 * (bedrock or air) and its regeneration (mined Titanium that was Mithril comes back as that Mithril), statistics and the
+	 * event drops.
 	 */
 	private fun breakBlock(server: MinecraftServer, level: ServerLevel, player: ServerPlayer, pos: BlockPos, state: BlockState, family: String, source: MiningStats.Source, now: Int) {
 		val key = pos.asLong()
@@ -269,9 +275,8 @@ object MiningSimulation {
 			stats.onTitaniumSpawn()
 			if (SimSettings.MINING_TRACE.value) LOGGER.info("[MiningSim] TITANIUM at {} from {}", pos.toShortString(), blockName(base))
 		} else {
-			level.setBlock(pos, Blocks.BEDROCK.defaultBlockState(), SET_FLAGS)
-			val delay = if (MiningOreRules.isGlacite(pos.z)) SimSettings.GLACITE_REGEN_DELAY.value else SimSettings.ORE_REGEN_DELAY.value
-			regen.schedule(key, now + delay, PendingOre(base, now))
+			level.setBlock(pos, MiningOreRules.leftover(family).defaultBlockState(), SET_FLAGS)
+			regen.schedule(key, now + regenDelay(family), PendingOre(base, now))
 		}
 		diggers.values.forEach { it.dig.onBroken(key) }
 		stats.onBreak(family, MiningOreRules.mithrilTier(state.block), source)
@@ -285,9 +290,26 @@ object MiningSimulation {
 		}
 	}
 
-	/** Mining Spread: same-family neighbours by the rule the mod learned ([MiningSpreadRule]); returns how many it took. */
+	/** Ticks until a mined block of [family] grows back. */
+	internal fun regenDelay(family: String): Int = when (MiningOreRules.regrowth(family)) {
+		MiningOreRules.Regrowth.MITHRIL -> SimSettings.ORE_REGEN_DELAY.value
+		MiningOreRules.Regrowth.UMBER_TUNGSTEN -> SimSettings.UMBER_TUNGSTEN_REGEN_DELAY.value
+		MiningOreRules.Regrowth.GLACITE_GEMS -> SimSettings.GLACITE_REGEN_DELAY.value
+	}
+
+	/** A player stands in the mined-out [pos] (Glacite and gemstones leave air): the ore must not grow back into them. */
+	internal fun isOccupied(level: ServerLevel, pos: BlockPos): Boolean {
+		val box = AABB(pos)
+		return level.players().any { !it.isSpectator && it.boundingBox.intersects(box) }
+	}
+
+	/**
+	 * Mining Spread, for gemstones Gemstone Spread: same-family neighbours by the rule the mod learned ([MiningSpreadRule]);
+	 * returns how many it took.
+	 */
 	private fun spreadBlocks(level: ServerLevel, player: ServerPlayer, mined: BlockPos, family: String, now: Int): Int {
-		val count = MiningSpreadRule.extraBlocks(SimSettings.MINING_SPREAD.value, random)
+		val stat = if (HypixelOres.isGemstone(family)) SimSettings.GEMSTONE_SPREAD.value else SimSettings.MINING_SPREAD.value.toDouble()
+		val count = MiningSpreadRule.extraBlocks(stat, random)
 		if (count == 0) return 0
 		val server = level.server
 		val playerY = player.y
@@ -308,7 +330,6 @@ object MiningSimulation {
 	fun breakByPickobulus(server: MinecraftServer, player: ServerPlayer, pos: BlockPos): String? {
 		val level = server.overworld()
 		val state = level.getBlockState(pos)
-		if (state.`is`(Blocks.BEDROCK)) return null
 		val family = MiningOreRules.mineableFamily(state.block, pos.z) ?: return null
 		breakBlock(server, level, player, pos, state, family, MiningStats.Source.PICKOBULUS, server.tickCount)
 		return family
@@ -320,8 +341,12 @@ object MiningSimulation {
 	private fun regenerate(level: ServerLevel, now: Int) {
 		for ((key, pending) in regen.due(now)) {
 			val pos = BlockPos.of(key)
-			if (!level.getBlockState(pos).`is`(Blocks.BEDROCK)) {
+			if (!MiningOreRules.isMinedOut(level.getBlockState(pos).block, pending.state.block, pos.z)) {
 				titaniumOrigins.remove(key)
+				continue
+			}
+			if (isOccupied(level, pos)) {
+				regen.schedule(key, now + OCCUPIED_RETRY_TICKS, pending)
 				continue
 			}
 			level.setBlock(pos, pending.state, SET_FLAGS)
@@ -341,7 +366,7 @@ object MiningSimulation {
 		var restored = 0
 		for ((key, pending) in regen.drainAll()) {
 			val pos = BlockPos.of(key)
-			if (!level.getBlockState(pos).`is`(Blocks.BEDROCK)) continue
+			if (!MiningOreRules.isMinedOut(level.getBlockState(pos).block, pending.state.block, pos.z)) continue
 			level.setBlock(pos, titaniumOrigins.remove(key) ?: pending.state, SET_FLAGS)
 			restored++
 		}
@@ -535,7 +560,7 @@ object MiningSimulation {
 	}
 
 	/**
-	 * The Mithril spots within [VEIN_RADIUS] of [player] now: standing Mithril, Mithril regrowing (bedrock), Titanium that
+	 * The Mithril spots within [VEIN_RADIUS] of [player] now: standing Mithril, Mithril regrowing (mined out), Titanium that
 	 * took a Mithril spot (Titanium Insanium) and other Titanium, with the share of the Mithril spots Titanium holds.
 	 */
 	private fun veinLine(level: ServerLevel, player: ServerPlayer): String {
@@ -547,8 +572,9 @@ object MiningSimulation {
 		for (pos in BlockPos.betweenClosed(center.offset(-VEIN_RADIUS, -VEIN_RADIUS, -VEIN_RADIUS), center.offset(VEIN_RADIUS, VEIN_RADIUS, VEIN_RADIUS))) {
 			val key = pos.asLong()
 			val state = level.getBlockState(pos)
-			if (state.`is`(Blocks.BEDROCK)) {
-				if (regen.pendingState(key)?.let { MiningOreRules.mineableFamily(it.state.block, pos.z) } == MiningOreRules.MITHRIL) regrowing++
+			val pending = regen.pendingState(key)?.state?.block
+			if (pending != null && MiningOreRules.isMinedOut(state.block, pending, pos.z)) {
+				if (MiningOreRules.mineableFamily(pending, pos.z) == MiningOreRules.MITHRIL) regrowing++
 				continue
 			}
 			when (MiningOreRules.mineableFamily(state.block, pos.z)) {
@@ -580,8 +606,9 @@ object MiningSimulation {
 	}
 
 	private fun settingsLine(): String =
-		"speed=${SimSettings.MINING_SPEED.value} regen=${SimSettings.ORE_REGEN_DELAY.value}/${SimSettings.GLACITE_REGEN_DELAY.value}t " +
-			"titanium=${SimSettings.TITANIUM_CHANCE.value} spread=${SimSettings.MINING_SPREAD.value} keepProgress=${SimSettings.KEEP_PROGRESS.value} " +
+		"speed=${SimSettings.MINING_SPEED.value} " +
+			"regen=${SimSettings.ORE_REGEN_DELAY.value}/${SimSettings.UMBER_TUNGSTEN_REGEN_DELAY.value}/${SimSettings.GLACITE_REGEN_DELAY.value}t " +
+			"titanium=${SimSettings.TITANIUM_CHANCE.value} spread=${SimSettings.MINING_SPREAD.value} gemstoneSpread=${SimSettings.GEMSTONE_SPREAD.value} keepProgress=${SimSettings.KEEP_PROGRESS.value} " +
 			"carryOver=${SimSettings.CARRY_OVER.value}(cap ${SimSettings.CARRY_OVER_CAP.value}) pingless=${SimSettings.PINGLESS.value} " +
 			"latency=${SimSettings.INPUT_LATENCY.value}+${SimSettings.INPUT_JITTER.value}t"
 

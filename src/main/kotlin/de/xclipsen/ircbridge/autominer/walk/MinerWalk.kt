@@ -246,6 +246,7 @@ internal class MinerWalk(
 				fall = event.detail
 				fallBlocks = walker.falls.depth
 			}
+			"PLAYER" -> AutoMinerBot.inWay.blocked(HotbarSwapGuard.currentTick())
 		}
 		listener?.invoke(event)
 	}
@@ -264,8 +265,8 @@ internal class MinerWalk(
 		const val WALK_THROW_SETTLE_TICKS = 40L
 		/** The turn and the dig start between two ores, added to their mining ticks for the walker's spot rating. */
 		private const val WALK_TURN_TICKS = 6.0
-		/** Spots keep this much more distance from other players than the nearby-player failsafe's radius. */
-		private const val WALK_PLAYER_MARGIN = 4.0
+		/** No spot this close (blocks) to another player: they stand there. Players further away do not matter. */
+		const val SPOT_PLAYER_RADIUS = 2.0
 		/** Mining Speed assumed before one is known (MiningScene's). */
 		private const val ASSUMED_MINING_SPEED = 3000.0
 		private const val GLACITE = "glacite"
@@ -303,9 +304,5 @@ internal class MinerWalk(
 			val dz = z - fromZ
 			return dx * dx + dy * dy + dz * dz <= radius * radius
 		}
-
-		/** Spots far enough from other players that walking there does not trip the nearby-player failsafe ([playerRadius] its radius). */
-		fun spotPlayerRadius(playerRadius: Double): Double =
-			playerRadius.takeIf { it > 0.0 }?.plus(WALK_PLAYER_MARGIN) ?: (WALK_PLAYER_MARGIN * 2)
 	}
 }

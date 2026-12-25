@@ -148,7 +148,7 @@ object MiningSpreadAdvisor {
 			if (miningFamily != null && sameFamily.isNotEmpty()) sameFamily else usable
 		}
 
-		/** The best visible follow-up once [first] and its likely spread are bedrock, aimed from [first]. */
+		/** The best visible follow-up once [first] and its likely spread are mined, aimed from [first]. */
 		fun followUpFor(first: BlockPos): Pick? {
 			val after = scene.View(scene.simulateBreak(first, view))
 			// Gains can be negative (the running rate is an average), so any visible block can be the follow-up.
@@ -160,7 +160,7 @@ object MiningSpreadAdvisor {
 		fun keptFollowUp(first: BlockPos, follow: Pick?, followValid: Boolean): Pick? {
 			if (follow == null || follow.pos == first || !followValid) return null
 			val after = scene.View(scene.simulateBreak(first, view))
-			if (after.isBedrock(follow.pos) || !scene.isTarget(follow.pos, after)) return null
+			if (!scene.isTarget(follow.pos, after)) return null
 			val result = scene.outcome(follow.pos, after, goal)
 			val ticks = scene.ticks(follow.state)
 			val distance = Vec3.atCenterOf(follow.pos).distanceTo(eye)
@@ -263,7 +263,7 @@ object MiningSpreadAdvisor {
 		// Mining another ore than Mithril: an average break of it sets the running rate. Titanium is never stored there.
 		val minedOre = MiningSpreadFeature.lastMinedFamily?.takeIf { it != CommissionTracker.Ore.MITHRIL.family }?.let { family ->
 			val state = MiningSpreadFeature.lastMinedStates[family] ?: return@let null
-			NextBlockValue.MinedOre(family, HypixelOres.value(state), scene.expectedExtra(family), scene.ticks(state))
+			NextBlockValue.MinedOre(family, HypixelOres.averageValue(family, state), scene.expectedExtra(family), scene.ticks(state))
 		}
 		val titaniumTicks = if (PickobulusHelperFeature.resolveMiningIsland() == IslandType.DWARVEN_MINES) {
 			scene.ticks(Blocks.POLISHED_DIORITE.defaultBlockState())

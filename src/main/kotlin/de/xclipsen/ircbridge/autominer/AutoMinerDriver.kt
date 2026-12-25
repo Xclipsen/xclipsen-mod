@@ -143,7 +143,7 @@ internal object AutoMinerDriver : MinerDriver {
 	private fun walkSettings(): CommissionWalker.Settings? {
 		val families = AutoMinerBot.plan?.families?.takeIf { it.isNotEmpty() } ?: return null
 		return CommissionWalker.Settings(
-			families, MinerWalk.ticksPerOre(families), playerRadius = MinerWalk.spotPlayerRadius(settings.playerRadius),
+			families, MinerWalk.ticksPerOre(families), playerRadius = MinerWalk.SPOT_PLAYER_RADIUS,
 			searchCost = WALK_SEARCH_COST, wideSearchNodes = WALK_WIDE_SEARCH_NODES, wideSearchCost = WALK_WIDE_SEARCH_COST,
 			spotAllowed = { cell -> MinerWalk.withinRadius(cell, startX, startY, startZ, WALK_RADIUS) },
 		)

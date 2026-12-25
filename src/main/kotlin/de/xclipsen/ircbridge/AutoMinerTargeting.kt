@@ -1,9 +1,11 @@
 package de.xclipsen.ircbridge
 
+import de.xclipsen.ircbridge.automation.EtherwarpRays
 import de.xclipsen.ircbridge.automation.HumanRotation
 import de.xclipsen.ircbridge.automation.NearBestChoice
 import net.minecraft.client.Minecraft
 import net.minecraft.core.BlockPos
+import net.minecraft.util.Mth
 import net.minecraft.world.item.ItemStack
 import net.minecraft.world.level.ClipContext
 import net.minecraft.world.level.block.Blocks
@@ -29,8 +31,9 @@ import java.util.Random
  * Fallback families ([TargetRequest.fallbackFamilies]) score below every target of the mode ([AutoMinerScoring.Fallback]).
  *
  * A break's time counts the bot's own turn ([AutoMinerScoring.botTurnTicks]: every degree costs, none is free) and, with
- * a [TargetRequest.trail], a human-like order ([AutoMinerScoring.stepTicks]): finish the vein the last block belongs to,
- * keep the direction of the last step, then move on to the nearest vein. Variation only draws among near-best blocks on
+ * a [TargetRequest.trail], a human-like order ([AutoMinerScoring.orderShare], [AutoMinerScoring.turnShare]): the block next
+ * to the crosshair first, finish the vein the last block belongs to, keep the direction of the last step, then move on to
+ * the nearest vein. Variation only draws among near-best blocks on
  * top of that.
  *
  * Client thread only. A call snapshots the cube around the player, scores the blocks in reach and checks the visibility
@@ -62,7 +65,8 @@ object AutoMinerTargeting {
 		val excluded: Set<BlockPos> = emptySet(),
 		/**
 		 * The block being mined now, to plan the next one: it and every block its Mining Spread likely takes count as
-		 * bedrock, so they are never picked twice, and the next block is aimed from it. Null when nothing is mined.
+		 * mined, so they are never picked twice, blocks behind vanishing ones (Glacite, gemstones) can be picked, and the
+		 * next block is aimed from it. Null when nothing is mined.
 		 */
 		val after: BlockPos? = null,
 		/** BEST: count active Mithril/Titanium commissions, like the advisor with its commission option on. */
@@ -132,21 +136,26 @@ object AutoMinerTargeting {
 	private var pickobulusSums = DoubleArray(0)
 	private var lastStatus = "idle"
 
+	/** The last [pick] found targets in reach that only other players hide from the eye. */
+	var hiddenByPlayer = false
+		private set
+
 	/**
 	 * The block to mine next under [request], or null when no target in reach can be seen (or no mining tool is held).
 	 * With [TargetRequest.after] it plans the block after the one being mined. Call it whenever a new target is needed;
 	 * between calls [isStillMinable] tells whether the current one still stands.
 	 */
 	fun pick(client: Minecraft, request: TargetRequest): TargetPick? {
+		hiddenByPlayer = false
 		val scene = scene(client, request) ?: return null
 		val value = valueModel(scene, request)
 		val after = request.after
 		val view = if (after != null) scene.View(scene.simulateBreak(after, scene.plain)) else scene.plain
 		val from = after?.let(scene::direction) ?: scene.look
-		val candidates = scene.collect(value)
+		val candidates = scene.collect(value, view)
 		if (candidates.isEmpty()) return none("no target in reach")
 		val variation = NearBestChoice.clamp(request.variation)
-		val order = request.trail?.let { orderTicks(scene, view, it) }
+		val order = request.trail?.let { orderTicks(scene, view, it, from) }
 		fun search(among: List<MiningScene.Candidate>) =
 			scene.search(among, view, from, value, MAX_EVALUATED, request.excluded, order?.ticks ?: NO_ORDER) { best ->
 				AutoMinerScoring.margin(variation, value.variationScale(best))
@@ -161,14 +170,17 @@ object AutoMinerTargeting {
 				evaluated = search(fallback)
 			}
 		}
-		if (evaluated.isEmpty()) return none("no visible target (${candidates.size} in reach)")
+		if (evaluated.isEmpty()) {
+			hiddenByPlayer = scene.hiddenByObstacles()
+			return none("no visible target (${candidates.size} in reach${if (hiddenByPlayer) ", a player is in the way" else ""})")
+		}
 		val scores = DoubleArray(evaluated.size) { evaluated[it].score }
 		val bestScore = scores.max()
 		val index = AutoMinerScoring.pickIndex(scores, variation, request.random, value.variationScale(bestScore))
 		if (index < 0) return none("no finite score")
 		val chosen = evaluated[index]
 		val candidate = chosen.item
-		val aim = scene.aimPoint(candidate.pos, request.random) ?: Vec3.atCenterOf(candidate.pos)
+		val aim = scene.aimPoint(candidate.pos, request.random, view) ?: Vec3.atCenterOf(candidate.pos)
 		lastStatus = "picked ${candidate.pos.toShortString()} ${candidate.family} mode=${request.mode} score=${"%.3f".format(chosen.score)} " +
 			"(best ${"%.3f".format(bestScore)}), blocks=${"%.1f".format(chosen.outcome.blocks)}, candidates=${candidates.size}, " +
 			"evaluated=${evaluated.size}, visibilityChecks=${scene.visibilityChecks}, after=${after?.toShortString() ?: "none"}, " +
@@ -351,10 +363,11 @@ object AutoMinerTargeting {
 	/** The human-like order of a pick: the vein of [trail]'s last block in [view] and the extra ticks of each candidate. */
 	private class Order(val vein: Set<BlockPos>, val ticks: (MiningScene.Candidate) -> Double)
 
-	private fun orderTicks(scene: MiningScene, view: MiningScene.View, trail: Trail): Order {
+	private fun orderTicks(scene: MiningScene, view: MiningScene.View, trail: Trail, from: Vec3): Order {
 		val last = trail.last
 		// Already mined blocks (bedrock until they regenerate, also the simulated break of the block being mined) still
-		// belong to the vein they were part of.
+		// belong to the vein they were part of; where they vanish, the vein goes on across the hole they left.
+		val gap = if (HypixelOres.leavesAir(trail.family)) VEIN_GAP_BLOCKS else 0
 		val vein = MiningSearchCore.connected(last, MAX_VEIN_BLOCKS) { pos ->
 			view.state(pos)?.let { it.`is`(Blocks.BEDROCK) || scene.family(it) == trail.family } == true
 		}
@@ -364,9 +377,18 @@ object AutoMinerTargeting {
 		val sweepZ = if (before != null) last.z - before.z else 0
 		return Order(vein) { candidate ->
 			val pos = candidate.pos
-			val share = AutoMinerScoring.orderShare(pos.x - last.x, pos.y - last.y, pos.z - last.z, pos in vein, sweepX, sweepY, sweepZ)
+			val sameVein = pos in vein || (candidate.family == trail.family && pos.distChessboard(last) <= gap)
+			val share = AutoMinerScoring.orderShare(pos.x - last.x, pos.y - last.y, pos.z - last.z, sameVein, sweepX, sweepY, sweepZ) +
+				turnShare(from, candidate.direction)
 			share * (candidate.ticks + ORDER_BASE_TICKS)
 		}
+	}
+
+	/** [AutoMinerScoring.turnShare] of the camera's turn from looking along [from] to looking along [to] (unit vectors). */
+	private fun turnShare(from: Vec3, to: Vec3): Double {
+		val yaw = Mth.wrapDegrees(EtherwarpRays.yawOf(to.x, to.z) - EtherwarpRays.yawOf(from.x, from.z))
+		val pitch = EtherwarpRays.pitchOf(to.x, to.y, to.z) - EtherwarpRays.pitchOf(from.x, from.y, from.z)
+		return AutoMinerScoring.turnShare(yaw.toDouble(), pitch.toDouble())
 	}
 
 	private fun scene(client: Minecraft, request: TargetRequest): MiningScene? {
@@ -447,6 +469,8 @@ object AutoMinerTargeting {
 	private const val PLAYER_SEARCH_MARGIN = 1.0
 	/** The vein of the last block is followed this far at most (the snapshot bounds it anyway). */
 	private const val MAX_VEIN_BLOCKS = 512
+	/** Blocks of the same ore this near the last one belong to its vein even across the hole vanished blocks left. */
+	private const val VEIN_GAP_BLOCKS = 3
 	/** Blocks one pick scores at most after pruning, like the advisor. */
 	private const val MAX_EVALUATED = 16
 	/**

@@ -8,7 +8,9 @@
     "ServerPlayerGameModeMixin"
   ],
   "client": [
+    "GameRendererSkipLevelMixin",
     "MinecraftRenderFrameMixin",
+    "MinecraftSkipPresentMixin",
     "MouseHandlerGrabMixin"
   ],
   "injectors": {

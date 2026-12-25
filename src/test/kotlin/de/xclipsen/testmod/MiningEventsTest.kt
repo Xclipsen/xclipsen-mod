@@ -63,11 +63,12 @@ class MiningEventsTest {
 	@Test
 	fun `Mining Spread takes the hundreds and the rest as a chance`() {
 		val random = Random(1)
-		assertEquals(0, MiningSpreadRule.extraBlocks(0, random))
-		assertEquals(1, MiningSpreadRule.extraBlocks(100, random))
-		val samples = List(10_000) { MiningSpreadRule.extraBlocks(250, random) }
+		assertEquals(0, MiningSpreadRule.extraBlocks(0.0, random))
+		assertEquals(1, MiningSpreadRule.extraBlocks(100.0, random))
+		val samples = List(10_000) { MiningSpreadRule.extraBlocks(250.0, random) }
 		assertTrue(samples.all { it == 2 || it == 3 })
 		assertEquals(2.5, samples.average(), 0.05)
+		assertEquals(0.136, List(20_000) { MiningSpreadRule.extraBlocks(13.6, random) }.average(), 0.01)
 	}
 
 	@Test

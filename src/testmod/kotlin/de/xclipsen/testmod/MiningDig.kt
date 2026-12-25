@@ -88,7 +88,7 @@ class MiningDig(private val memory: Int = DEFAULT_MEMORY) {
 
 	/**
 	 * One server tick. [required] is the mining ticks of [target] right now, or null when it cannot be mined (not an ore,
-	 * bedrock, out of reach, no tool). True when the block breaks this tick: the caller breaks it and calls [onBroken].
+	 * mined out, out of reach, no tool). True when the block breaks this tick: the caller breaks it and calls [onBroken].
 	 */
 	fun tick(required: Int?): Boolean {
 		if (brokenTarget != null && leftoverEndedAt == null) leftover++

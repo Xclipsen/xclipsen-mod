@@ -323,4 +323,17 @@ class AutoMinerScoringTest {
 		// Shares, so they outweigh the default Variation's near-best margin (15 %) also on slow gemstones.
 		assertTrue(share(4, 0, 0) > 0.15)
 	}
+
+	@Test
+	fun `the order prefers the block next to the crosshair and hardly ever turns around`() {
+		assertEquals(0.0, AutoMinerScoring.turnShare(0.0, 0.0))
+		// A neighbour in front of the player: next to nothing.
+		assertTrue(AutoMinerScoring.turnShare(20.0, 0.0) < 0.03)
+		assertEquals(AutoMinerScoring.TURN_SHARE_AT_RIGHT_ANGLE, AutoMinerScoring.turnShare(-90.0, 0.0), 1e-9)
+		// Yaw and pitch count together, in either direction.
+		assertEquals(AutoMinerScoring.turnShare(50.0, 0.0), AutoMinerScoring.turnShare(-30.0, 40.0), 1e-9)
+		assertEquals(AutoMinerScoring.MAX_TURN_SHARE, AutoMinerScoring.turnShare(180.0, 60.0))
+		// A turn of 60 degrees already costs more than the default Variation (15 %) lets a pick stray.
+		assertTrue(AutoMinerScoring.turnShare(60.0, 0.0) > 0.15)
+	}
 }

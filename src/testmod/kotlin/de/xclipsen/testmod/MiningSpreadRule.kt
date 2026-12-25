@@ -6,16 +6,16 @@ import kotlin.random.Random
 
 /**
  * Mining Spread as the fake server applies it: the rule the mod learned from Hypixel recordings
- * (`MiningSpreadFeature`): a break also takes blocks of the same ore that touch air (bedrock does not count), never
- * more than one block above or below the mined block and never below the feet when the mined block is at or above
- * them; it picks evenly at random within the nearest ring (Chebyshev distance) and only moves one ring further out when
- * that ring runs out. Pure: the caller says which offsets are eligible.
+ * (`MiningSpreadFeature`): a break also takes blocks of the same ore that touch air (bedrock does not count, the hole of a
+ * mined Glacite or gemstone block does), never more than one block above or below the mined block and never below the feet
+ * when the mined block is at or above them; it picks evenly at random within the nearest ring (Chebyshev distance) and only
+ * moves one ring further out when that ring runs out. Pure: the caller says which offsets are eligible.
  */
 object MiningSpreadRule {
 	/** Extra blocks one break takes at Mining Spread [spread]: 100 is one on average (the hundreds, plus the rest as a chance). */
-	fun extraBlocks(spread: Int, random: Random): Int {
-		if (spread <= 0) return 0
-		return spread / 100 + if (random.nextInt(100) < spread % 100) 1 else 0
+	fun extraBlocks(spread: Double, random: Random): Int {
+		if (spread <= 0.0) return 0
+		return (spread / 100).toInt() + if (random.nextDouble(100.0) < spread % 100) 1 else 0
 	}
 
 	/**

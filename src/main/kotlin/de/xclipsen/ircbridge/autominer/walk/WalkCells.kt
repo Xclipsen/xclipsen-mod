@@ -260,7 +260,8 @@ internal object WalkCells {
 
 	/**
 	 * The standing cell under the feet at ([x], [y], [z]); hanging over an edge, the standable column the body overlaps
-	 * nearest the feet. Null in the air or on nothing standable.
+	 * that carries it (its floor at the feet, not a lower one beside it), nearest the feet. Null in the air or on nothing
+	 * standable.
 	 */
 	fun standingCell(cells: WarpCells, x: Double, y: Double, z: Double): Long? {
 		val feet = HideonleafRays.feetCell(cells, x, y, z)
@@ -272,7 +273,8 @@ internal object WalkCells {
 			for (cz in kotlin.math.floor(z - BODY_HALF_WIDTH).toInt()..kotlin.math.floor(z + BODY_HALF_WIDTH).toInt()) {
 				for (cy in cellY - 1..cellY) {
 					if (!standable(cells, cx, cy, cz)) continue
-					val distance = (cx + 0.5 - x) * (cx + 0.5 - x) + (cz + 0.5 - z) * (cz + 0.5 - z)
+					val carries = kotlin.math.abs(feetY(cells, cx, cy, cz) - y) < CARRIES
+					val distance = (cx + 0.5 - x) * (cx + 0.5 - x) + (cz + 0.5 - z) * (cz + 0.5 - z) + if (carries) 0.0 else NOT_CARRYING
 					if (distance < bestDistance) {
 						bestDistance = distance
 						best = BlockPos.asLong(cx, cy, cz)
@@ -286,6 +288,10 @@ internal object WalkCells {
 	/** A line of a moving body ([lineWalkable]) is checked this narrow over its first [MOVING_START] blocks. */
 	private const val MOVING_HALF_WIDTH = 0.25
 	private const val MOVING_START = 0.6
+
+	/** A floor this close to the feet carries them; any that does beats one that does not ([standingCell]). */
+	private const val CARRIES = 0.1
+	private const val NOT_CARRYING = 100.0
 
 	private val LEVEL_OFFSETS = intArrayOf(0, 1, -1)
 	/** The standing body's height, a hair less so a touching ceiling leaves room. */

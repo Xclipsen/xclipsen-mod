@@ -176,6 +176,9 @@ class WalkLedgeTest {
 		val grid = WalkGrid(60).box(0, 99, 0, 0, 99, 0)
 		assertEquals(BlockPos.asLong(0, 100, 0), WalkCells.standingCell(grid, 1.2, 100.0, 0.5))
 		assertNull(WalkCells.standingCell(grid, 1.4, 100.0, 0.5))
+		// A lower floor beside the edge is nearer, but the block on top carries the body.
+		val step = WalkGrid(60).box(-2, 99, -2, 2, 99, 0).box(-2, 98, 1, 2, 98, 3)
+		assertEquals(BlockPos.asLong(0, 100, 0), WalkCells.standingCell(step, 0.5, 100.0, 1.2))
 	}
 
 	// ── Falls ───────────────────────────────────────────────────────────

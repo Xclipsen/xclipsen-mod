@@ -152,7 +152,7 @@ XCLIPSEN_SIM_SCENARIO=mining XCLIPSEN_SIM_MINER=macro XCLIPSEN_SIM_GOURMAND_AT=1
 XCLIPSEN_SIM_SCENARIO=mining XCLIPSEN_SIM_MINER_CONFIG=autoMinerMode=fastest,autoMinerMineshaftHunting=true XCLIPSEN_SIM_PORTAL_AT=60 scripts/sim-autotest.sh 90
 XCLIPSEN_SIM_SCENARIO=mining XCLIPSEN_SIM_MINER=commission XCLIPSEN_SIM_COMMISSIONS=1 scripts/sim-autotest.sh 240
 XCLIPSEN_SIM_SCENARIO=mining XCLIPSEN_SIM_WALK=left:8,stop:40,right:8,stop:40,jump:5,stop:40,forward+sneak:10,stop:40 scripts/sim-autotest.sh 240
-XCLIPSEN_SIM_SCENARIO=mining XCLIPSEN_SIM_DUMMY='-53.5,143,137.5;-55.5,143,139.5' XCLIPSEN_SIM_MINER_CONFIG=autoMinerFailsafePlayerNearby=false scripts/sim-autotest.sh 240
+XCLIPSEN_SIM_SCENARIO=mining XCLIPSEN_SIM_DUMMY='-53.5,143,137.5;-55.5,143,139.5' scripts/sim-autotest.sh 240
 python3 -I scripts/miner-target-steps.py build/sim-autotest/<label>/client.log   # step distances of the target order
 ./gradlew runTestmodClient -PskipUpload -PtestmodWorld=dwarven -PtestmodDwarvenRegionDir=$PWD/data/dwarven-region   # manual
 ```
@@ -163,16 +163,43 @@ and Commission Macro settings for the run, `autoMiner<Field>=value,...` or `comm
 saved), `XCLIPSEN_SIM_COMMISSIONS=1` (the fake commissions below, before the start, for the Commission Macro), `XCLIPSEN_SIM_WALK` (`<keys>:<ticks>,...` with `forward`, `back`, `left`, `right`, `jump`,
 `sneak`, `sprint` joined by `+`, or `stop`; repeated over the run, relative to the camera the miner turns),
 `XCLIPSEN_SIM_DUMMY` (`x,y,z;...`: a player only the client sees, `RemotePlayer` "SimDummy", moved to the next
-position every 15 s, for the Auto Miner's line-of-sight check; switch the player-nearby failsafe off for it) and
+position every 15 s, for a player in the way of the Auto Miner) and
 `XCLIPSEN_SIM_START_AT` (default `-55.5,143,137.5`, about 166 exposed Mithril in reach) are the mining options; latency, label, terrain and the fresh
 world work as for the Hideonleaf runs (`docs/hideonleaf-planner.md`). The world template is
 `build/sim-autotest/world-template-dwarven`. `report.txt` (`scripts/sim-mining-report.py`) shows blocks per family,
 blocks/min, Mithril Powder (1/2/5 per gray/prismarine/light-blue Mithril, Titanium apart), Tasty Mithril, how the ticks
 were spent (digging, waiting on a broken block, idle), the break times the server measured against the expected
-ticks, the scripted miner's client-side times (start sent to bedrock seen; 0t when the block went before the dig
-showed, as with pingless) and the regeneration delays. With software rendering the client runs at 3 to 9 FPS and
-handles server packets once per frame, so it sees a break a few ticks late even at latency 0; `carryOver` then
-shortens the next block, which the report lists as `carried`.
+ticks, the scripted miner's client-side times (start sent to break seen; 0t when the block went before the dig
+showed, as with pingless) and the regeneration delays. The client handles server packets once per frame; `carryOver`
+shortens the block after a break it saw late, which the report lists as `carried`.
+
+**Frame rate.** Unattended runs (this scenario and the Hideonleaf one) draw no world, no HUD and no window by default and
+take no screenshots, so the client reaches about 100 fps (`maxFps` 120) and the bot's per-frame camera moves as in the
+real game. Packets, client ticks, mouse handling, the camera update and the crosshair pick (`client.hitResult`) still run
+in every frame; only `GameRenderer.extract`'s level part and the window's present are skipped (`SkipWorldRenderingMixins`).
+`XCLIPSEN_SIM_RENDER=1` draws everything and takes the screenshots again (`build/sim-autotest/run/screenshots`), at 3 to 13
+fps with software rendering. Runs before 2026-12-25 were all at that frame rate: compare numbers only within one mode.
+
+**Replay lines** (`MinerReplayTrace`, for watching a run as a replay). While the miner's trace is on (always in the sim; in the
+game `/xclipsen dev miner diag on`, which also uploads it, or `/xclipsen dev miner debug on`), each run writes these into the same
+`[AMDBG t=<tick>]` lines. A core that the loader got from the `privat` channel (`LoaderBridge.hasPrivateBuild`; the backend serves
+that channel only to allowlisted accounts) records and uploads every run on its own, from start to stop, without writing it to
+`latest.log`; `/xclipsen dev miner debug off` turns that off until the next start of the game. Builds from `dev` and `stable`
+never do:
+
+```
+REPLAY v1 module=Commission Macro mod=1.5.0 speed=8344
+CAM st=MINING e=-40.500,147.620,358.500 g=1 s=0 k=FS f=12:69.60/-1.80,28:69.84/-1.85
+BLK -41,147,360 bedrock
+```
+
+- `REPLAY`: once at the start (or as the trace is switched on during a run); `speed` is the known Mining Speed or `?`.
+- `CAM`: one per client tick. `st` engine state, `e` eye position at the end of the tick, `g` on ground, `s` crouching, `k` the
+  movement keys the body got in this tick (`F` `B` `L` `R` `J`, `S` = sprint, `-` = none), `f` the camera since the last `CAM`
+  line as `<ms since that line>:<yaw>/<pitch>`: one sample per frame, at most one per 12 ms, and the tick itself last. Yaw is not
+  wrapped to ±180.
+- `BLK`: the new block of every change the client sees within 24 blocks where an ore or bedrock was or is now. Changes farther
+  away are not logged, so ore that grows back while the miner is elsewhere stays mined out in a replay.
 
 **What the server does** (`MiningSimulation`, server thread, only in `dwarven_test`):
 
@@ -184,11 +211,15 @@ shortens the next block, which the report lists as `carried`.
   `inputJitter` (`InputLatency`). The server counts each player's dig (`MiningDig`), sends the crack stages and breaks
   the block after `HypixelOres.miningTicks(strength, miningSpeed)` server ticks, counted from the first tick after the
   start arrived (a one-tick block breaks in that tick). The held tool needs the ore's Breaking Power (the kit's drill has 10) and the block must be in reach.
-- A mined ore becomes bedrock and regenerates after `oreRegenDelay` (`glaciteRegenDelay` in the tunnels). Mined Mithril
+- Mined Mithril, Titanium, Umber and Tungsten become bedrock, mined Glacite and gemstones air (`MiningOreRules.leftover`,
+  counted in la's Hypixel trace of 2026-12-19). They regenerate after `oreRegenDelay` (Mithril, Titanium),
+  `umberTungstenRegenDelay` or `glaciteRegenDelay` (Glacite, gemstones), only over their own leftover, and an ore a player
+  stands in waits until they are out of it. Mined Mithril
   turns into Titanium at once instead with `titaniumChance` (Titanium Insanium, 2.1–7.1 % by perk level), which turns
   back into its Mithril (bedrock, then the Mithril) only once it is mined. Before the world saves, every waiting ore and
   every such Titanium is put back.
-- `miningSpread` takes same-family neighbours by the rule the mod learned (`MiningSpreadFeature`).
+- `miningSpread` (for gemstones `gemstoneSpread`) takes same-family neighbours by the rule the mod learned
+  (`MiningSpreadFeature`).
 - `keepProgress`, `carryOver` (+ `carryOverCap`) and `pingless` are Hypixel's high-ping rules of November 2026:
   progress is kept on a block left for another one; ticks spent attacking a block that already broke count for the
   next one; a one-tick block disappears on the client at once and breaks as its start arrives.
@@ -207,9 +238,11 @@ shortens the next block, which the report lists as `carried`.
 | Setting | Default | Meaning |
 |---|---|---|
 | `miningSpeed` | 3000 | Mining Speed the server breaks with (gray Mithril 5 ticks, prismarine 8, light blue 15, Titanium 20) |
-| `oreRegenDelay`, `glaciteRegenDelay` | 200 | Ticks an ore stays bedrock (not measured on Hypixel) |
+| `oreRegenDelay` | 300 | Ticks until Mithril and Titanium regenerate (wiki: 15 s) |
+| `umberTungstenRegenDelay` | 2400 | The same for Umber and Tungsten (wiki: 2 min) |
+| `glaciteRegenDelay` | 3600 | The same for Glacite and gemstones (wiki: 3 min) |
 | `titaniumChance` | 0.02 | Chance that mined Mithril turns into Titanium at once |
-| `miningSpread` | 0 | Mining Spread stat (100 = one extra block on average) |
+| `miningSpread`, `gemstoneSpread` | 0 | Mining Spread stat, and the gemstones' own (100 = one extra block on average) |
 | `keepProgress`, `carryOver` | true | High-ping rules, see above |
 | `carryOverCap` | 5 | Most carried-over ticks (not measured) |
 | `pingless` | false | Pingless instant blocks |
