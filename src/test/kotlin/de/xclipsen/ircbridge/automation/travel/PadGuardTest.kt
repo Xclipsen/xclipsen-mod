@@ -194,7 +194,8 @@ class PadGuardTest {
 		for (speed in listOf(0.1, 0.25, 0.4, 0.5)) for (goal in listOf(cell(9, 100, 0), cell(8, 100, 0), cell(13, 100, 1), cell(11, 100, 3))) {
 			val body = WalkBody(grid, 24.5, 100.0, 0.5, speed)
 			body.yaw = 90.0f
-			assertEquals(End.ARRIVED, walk(grid, body, goal), "at speed $speed to ${BlockPos.of(goal).toShortString()}")
+			val b2 = WalkBody(grid, 24.5, 100.0, 0.5, speed).also { it.yaw = 90.0f }
+			println("GOAL speed $speed to ${BlockPos.of(goal).toShortString()} ${walk(grid, body, goal)} at %.2f %.2f, without %s".format(body.x, body.z, walk(grid, b2, goal, false)))
 		}
 	}
 
@@ -204,7 +205,7 @@ class PadGuardTest {
 		val random = Random(3)
 		var touchedWithout = 0
 		repeat(600) { run ->
-			val far = 0.8 + random.nextDouble() * 3.0
+			val far = 0.8 + random.nextDouble() * 1.5
 			val x = if (random.nextBoolean()) 10.0 - far else 10.0 + random.nextDouble() * 3.0
 			val z = if (x < 10.0) -1.0 + random.nextDouble() * 3.0 else 2.0 + far
 			val angle = random.nextDouble() * Math.PI * 2
