@@ -345,8 +345,7 @@ object AutoTest {
 	/**
 	 * `-Dxclipsen.autotest.dummy=x,y,z;x,y,z` puts a dummy player (a RemotePlayer only this client sees, feet at the
 	 * position) at the first position as the miner starts and moves it to the next one every [DUMMY_MOVE_TICKS]: another
-	 * player in the Auto Miner's lines of sight. Switch the nearby-player failsafe off for such a run
-	 * (`autoMinerFailsafePlayerNearby=false`), or it stops the miner at once.
+	 * player in the Auto Miner's lines of sight.
 	 */
 	private val DUMMY_AT: List<Vec3> = System.getProperty("xclipsen.autotest.dummy").orEmpty().split(';').mapNotNull { entry ->
 		entry.split(',').mapNotNull { it.trim().toDoubleOrNull() }.takeIf { it.size == 3 }?.let { Vec3(it[0], it[1], it[2]) }

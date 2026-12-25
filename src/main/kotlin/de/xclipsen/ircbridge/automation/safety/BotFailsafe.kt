@@ -266,8 +266,8 @@ internal class BotFailsafe(
 	/**
 	 * Per tick while running. [moveGuards] is false while the bot changes worlds or in its first tick after an arrival
 	 * (warps and arrival moves are expected): it rests the teleport, rotation, held-slot, island and server guards.
-	 * [nearbyPlayers] false rests the player-nearby guard (a crowded place the bot only passes, e.g. the Commission
-	 * Macro's way out of the Dwarven Base Camp); its time starts again from zero afterwards. Returns a stop reason or null.
+	 * [nearbyPlayers] false rests the player-nearby guard (a crowded place); its time starts again from zero afterwards.
+	 * Returns a stop reason or null.
 	 */
 	fun check(player: LocalPlayer, moveGuards: Boolean, nearbyPlayers: Boolean = true): String? {
 		val tick = HotbarSwapGuard.currentTick()

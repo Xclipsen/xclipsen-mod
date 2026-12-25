@@ -871,8 +871,6 @@ internal fun commissionMacroFromLegacy(settings: JsonObject, config: BridgeConfi
 	config.commissionMacroIdleTimeoutSeconds = config.autoMinerIdleTimeoutSeconds
 	config.commissionMacroMaxRuntimeMinutes = config.autoMinerMaxRuntimeMinutes
 	config.commissionMacroFailsafeRotation = config.autoMinerFailsafeRotation
-	config.commissionMacroFailsafePlayerNearby = config.autoMinerFailsafePlayerNearby
-	config.commissionMacroFailsafePlayerRadius = config.autoMinerFailsafePlayerRadius
 	config.commissionMacroFailsafeStaffChat = config.autoMinerFailsafeStaffChat
 	config.commissionMacroFailsafeNameMention = config.autoMinerFailsafeNameMention
 	config.commissionMacroFailsafeChatWords = config.autoMinerFailsafeChatWords
