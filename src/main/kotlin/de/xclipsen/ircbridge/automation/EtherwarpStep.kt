@@ -71,6 +71,9 @@ internal class EtherwarpStep(private val log: (String) -> Unit = {}) {
 	private var clickYaw = 0.0f
 	private var clickPitch = 0.0f
 	private var teleportsAtClick = 0
+	/** Server teleports since the last click: the first one can be its warp, any further one is not. */
+	val teleportsSinceClick: Int
+		get() = serverTeleports - teleportsAtClick
 	private var refusal: String? = null
 	private val random = java.util.Random()
 

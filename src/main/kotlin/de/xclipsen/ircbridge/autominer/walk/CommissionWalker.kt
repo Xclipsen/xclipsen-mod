@@ -140,7 +140,7 @@ internal class CommissionWalker(
 	/** Tick ([HotbarSwapGuard]) of the last warp click, for the caller's own-move window; -1 before. */
 	val lastWarpClickTick: Long get() = step.clickTick
 	private var lastWarpLandTick = Long.MIN_VALUE / 2
-	/** The warp click whose teleport already came, so it explains no second one. */
+	/** The warp click whose teleport already came (or never will), so it explains no further one. */
 	private var landedClickTick = -1L
 
 	/**
@@ -150,7 +150,7 @@ internal class CommissionWalker(
 	 */
 	fun ownTeleport(tick: Long): Boolean =
 		(phase == Phase.WARPING && step.isLanding) || tick - lastWarpLandTick <= OWN_TELEPORT_GRACE_TICKS ||
-			lateWarp(tick, step.clickTick, landedClickTick)
+			(step.teleportsSinceClick <= 1 && lateWarp(tick, step.clickTick, landedClickTick))
 
 	private fun warpLanded(tick: Long) {
 		lastWarpLandTick = tick
@@ -728,6 +728,8 @@ internal class CommissionWalker(
 					phase = Phase.PAUSED
 					return
 				}
+				// Without the mana for it no teleport follows.
+				if (result.noMana) landedClickTick = step.clickTick
 				if (result.elsewhere) {
 					// The warp went a little off its cell: the walk plans on from where it landed.
 					warpLanded(HotbarSwapGuard.currentTick())
