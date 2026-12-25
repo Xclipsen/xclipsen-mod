@@ -4,6 +4,7 @@ import de.xclipsen.ircbridge.automation.AutomationDebug
 import net.minecraft.client.player.LocalPlayer
 import net.minecraft.world.damagesource.DamageSource
 import org.slf4j.helpers.NOPLogger
+import java.util.UUID
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -147,5 +148,11 @@ class BotFailsafeTest {
 		assertTrue(BotFailsafe.isOwnSlotChange(tick = 100, lastRequestTick = 100 - BotFailsafe.OWN_SLOT_CHANGE_TICKS, pending = false))
 		assertFalse(BotFailsafe.isOwnSlotChange(tick = 100, lastRequestTick = 99 - BotFailsafe.OWN_SLOT_CHANGE_TICKS, pending = false))
 		assertFalse(BotFailsafe.isOwnSlotChange(tick = 100, lastRequestTick = -1, pending = false), "the bot never swapped")
+	}
+
+	@Test
+	fun `an NPC or a mob that is a player entity is no real player`() {
+		assertTrue(BotFailsafe.isRealPlayer(UUID.fromString("00000000-0000-4000-8000-000000000001")))
+		assertFalse(BotFailsafe.isRealPlayer(UUID.fromString("00000000-0000-2000-8000-000000000001")))
 	}
 }

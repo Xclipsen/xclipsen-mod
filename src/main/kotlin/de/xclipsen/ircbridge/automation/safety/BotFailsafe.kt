@@ -16,6 +16,7 @@ import net.minecraft.world.entity.player.Player
 import net.minecraft.world.item.ItemStack
 import org.slf4j.Logger
 import java.util.Locale
+import java.util.UUID
 import kotlin.math.sqrt
 
 /**
@@ -525,7 +526,7 @@ internal class BotFailsafe(
 	 * neither the player nor a copy of them (same UUID or name, as some islands show the player's own model).
 	 */
 	private fun isOtherRealPlayer(player: LocalPlayer, other: Player): Boolean =
-		other !== player && other.uuid != player.uuid && other.uuid.version() == REAL_PLAYER_UUID_VERSION && !other.isSpectator &&
+		other !== player && other.uuid != player.uuid && isRealPlayer(other.uuid) && !other.isSpectator &&
 			other.isAlive && !other.plainTextName.equals(ownName, ignoreCase = true)
 
 	/**
@@ -664,5 +665,8 @@ internal class BotFailsafe(
 		const val DEFAULT_NEARBY_PLAYER_MS = 10_000L
 		/** Online-mode player UUIDs; Hypixel's NPCs and fake players use version 2. */
 		private const val REAL_PLAYER_UUID_VERSION = 4
+
+		/** Whether [id] is a real player's, not one of Hypixel's NPCs or mobs that are player entities. */
+		fun isRealPlayer(id: UUID): Boolean = id.version() == REAL_PLAYER_UUID_VERSION
 	}
 }

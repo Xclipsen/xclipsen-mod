@@ -126,7 +126,7 @@ The walk itself (`Walk…`, `HopScan`, `PlayerCells` below, and `EtherwarpHops` 
   lets no snow layer pass, and `EtherwarpHops.floorTarget` aims at the snow itself (`EtherwarpRays.coverOf`) when the walk
   cell holds one or two layers.
 - The way back (`beginReturn`): at 85 Cold (`LocationTracker.currentCold`, the sidebar's "Cold: -N❄") it warps to the
-  Base Camp (`AutoMinerBot.travel`, `CampWarp`), whose campfire resets the Cold, and walks back in; the next cold
+  Base Camp (`AutoMinerBot.travel`, `WarpCommand`), whose campfire resets the Cold, and walks back in; the next cold
   return waits until the Cold fell to 50. A freeze to death ("You froze to death", or the Cold at 95+ just before the
   teleport) is an expected teleport and goes on the same way. After Hypixel announced a restart ("[Important] This
   server will restart soon", or the sidebar's "Server closing: m:ss", `LocationTracker.serverClosingSeconds`) the
