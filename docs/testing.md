@@ -182,7 +182,10 @@ fps with software rendering. Runs before 2026-12-25 were all at that frame rate:
 
 **Replay lines** (`MinerReplayTrace`, for watching a run as a replay). While the miner's trace is on (always in the sim; in the
 game `/xclipsen dev miner diag on`, which also uploads it, or `/xclipsen dev miner debug on`), each run writes these into the same
-`[AMDBG t=<tick>]` lines:
+`[AMDBG t=<tick>]` lines. A core that the loader got from the `privat` channel (`LoaderBridge.hasPrivateBuild`; the backend serves
+that channel only to allowlisted accounts) records and uploads every run on its own, from start to stop, without writing it to
+`latest.log`; `/xclipsen dev miner debug off` turns that off until the next start of the game. Builds from `dev` and `stable`
+never do:
 
 ```
 REPLAY v1 module=Commission Macro mod=1.5.0 speed=8344

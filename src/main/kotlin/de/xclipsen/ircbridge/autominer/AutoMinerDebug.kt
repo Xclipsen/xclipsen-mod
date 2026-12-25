@@ -11,7 +11,8 @@ import org.slf4j.LoggerFactory
  * `latest.log`. Off by default in a normal client and on in the development environment (the offline sim), toggled
  * with `/xclipsen dev miner debug on|off`, never persisted. While the bot runs it also receives the shared automation
  * helpers' trace (hotbar swaps, held keys). While the mining diagnostic uploads (`/xclipsen dev miner diag on`), the
- * trace is on as well (unless turned off by the command) and goes into the same upload, on the same tick count.
+ * trace is on as well (unless turned off by the command) and goes into the same upload, on the same tick count. Builds
+ * from the privat channel upload the trace of every run on their own; then it stays out of `latest.log`.
  */
 internal object AutoMinerDebug {
 	private const val TAG = "AMDBG"
@@ -24,6 +25,10 @@ internal object AutoMinerDebug {
 		get() = manual ?: (DEFAULT || MiningDiagnostics.upload.capturing)
 
 	private val DEFAULT: Boolean by lazy { FabricLoader.getInstance().isDevelopmentEnvironment }
+
+	/** Asked for by command or in the sim; otherwise the trace only runs for the upload of a recorded run. */
+	private val wanted: Boolean
+		get() = manual ?: (DEFAULT || MiningDiagnostics.enabled)
 
 	fun set(on: Boolean) {
 		manual = on
@@ -47,7 +52,7 @@ internal object AutoMinerDebug {
 	@PublishedApi
 	internal fun write(message: String) {
 		val tick = HotbarSwapGuard.currentTick()
-		LOGGER.info("[AMDBG t={}] {}", tick, message)
+		if (wanted) LOGGER.info("[AMDBG t={}] {}", tick, message)
 		MiningDiagnostics.upload.capture(TAG, tick, message)
 	}
 
