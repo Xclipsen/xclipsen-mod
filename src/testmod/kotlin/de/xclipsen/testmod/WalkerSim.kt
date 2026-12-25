@@ -107,7 +107,8 @@ object WalkerSim {
 	private var refLength = HashMap<Int, Double>()
 
 	fun onEndTick(client: Minecraft) {
-		if (done) return
+		// A left-over or another run's config file: two walkers would fight for the keys.
+		if (done || TestWorld.travels) return
 		if (!loaded) {
 			loaded = true
 			config = load()
