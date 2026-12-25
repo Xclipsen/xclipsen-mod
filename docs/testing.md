@@ -293,7 +293,11 @@ python3 -I scripts/sim-travel-report.py [--compare <logs>] <client.log> ...
 - **Best time:** `TripReference` searches the terrain on its own (no code shared with the walker) for about the fewest ticks
   a body needs on foot with this Speed, step and jump height. A trip with warps is compared with the same warps: the best
   time of every walked part plus the ticks the warps took to answer.
-- **Another walker:** `TripWalker` is the only class of the trips that knows which walker it drives.
+- **Another walker:** `TripWalker` is the only class of the trips that knows which walker it drives. Every trip gets a new one,
+  so no trip suffers from the one before.
+- **Set backs:** the integrated server checks movement like a vanilla one and puts the player back when it does not believe a
+  step ("moved wrongly", for example a sneak over an edge while only one side has the talisman's step height). The report
+  counts them; whether Hypixel does the same is not known.
 
 **Terrain.** `data/islands/<island>` or `data/<island>-region` (gitignored), merged with `scripts/merge-bobby-regions.py` from the Bobby caches:
 

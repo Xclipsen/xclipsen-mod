@@ -158,6 +158,7 @@ object AotvSimulation {
 			is EtherwarpResult.Target -> {
 				spend(player, ETHERWARP_COST)
 				val destination = Vec3(result.hit.x + 0.5, result.feetY.toDouble(), result.hit.z + 0.5)
+				TravelSimulation.onWarp()
 				teleport(player, destination)
 				TestWorld.LOGGER.info(
 					"[HideonleafSim] Etherwarp {} -> {} (hit {} {} at {} blocks) | {}",
@@ -297,6 +298,7 @@ object AotvSimulation {
 			return
 		}
 		spend(player, TRANSMISSION_COST)
+		TravelSimulation.onWarp()
 		teleport(player, landing)
 		TestWorld.LOGGER.info(
 			"[HideonleafSim] Instant Transmission {} -> {} ({} of {} blocks{}) | {}",

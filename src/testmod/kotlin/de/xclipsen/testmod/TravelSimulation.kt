@@ -31,8 +31,10 @@ object TravelSimulation {
 	private const val PUSH_UP = 0.1
 	private const val DEEP = 64
 
-	/** What it did, one line each ("LAGBACK 3.1 ..."), for the trip's log; the client takes them. */
+	/** What it did in the trip, one line each ("LAGBACK from ..."), for its log; the client takes them. */
 	val events = ConcurrentLinkedQueue<String>()
+	/** One of the [events], not for the log: a warp's position packet is on its way. */
+	const val WARP = "WARP"
 
 	private class Held(val connection: ServerGamePacketListenerImpl, val packet: ClientboundPlayerPositionPacket, val due: Int)
 	private class Step(val at: Vec3, val walked: Double)
@@ -105,8 +107,15 @@ object TravelSimulation {
 			SimSettings.WARP_REFUSE_CHANCE.value > 0.0 && warpRandom.nextDouble() < SimSettings.WARP_REFUSE_CHANCE.value -> "by chance"
 			else -> null
 		}
-		if (reason != null) events += "REFUSED $reason"
+		if (reason != null) note("REFUSED $reason")
 		return reason
+	}
+
+	/** The player is being teleported by their warp. */
+	fun onWarp() = note(WARP)
+
+	private fun note(event: String) {
+		if (inTrip) events += event
 	}
 
 	private fun noWarpsAt(x: Double, z: Double): Boolean {
@@ -169,7 +178,7 @@ object TravelSimulation {
 	fun allowDeath(player: ServerPlayer): Boolean {
 		if (!TestWorld.travels) return true
 		player.health = player.maxHealth
-		if (inTrip) events += "DIED at ${text(player.position())}"
+		note("DIED at ${text(player.position())}")
 		return false
 	}
 
@@ -206,7 +215,7 @@ object TravelSimulation {
 	private fun lagBack(player: ServerPlayer, at: Vec3) {
 		val back = SimSettings.LAG_BACK_BLOCKS.value
 		val to = (trail.lastOrNull { walked - it.walked >= back } ?: trail.first()).at
-		events += "LAGBACK from ${text(at)} to ${text(to)}"
+		note("LAGBACK from ${text(at)} to ${text(to)}")
 		AotvSimulation.teleport(player, to)
 		trail.clear()
 	}
@@ -219,7 +228,7 @@ object TravelSimulation {
 		val level = player.level()
 		val side = if (floorBelow(level, at.add(left.scale(2.0))) <= floorBelow(level, at.subtract(left.scale(2.0)))) left else left.scale(-1.0)
 		player.connection.send(ClientboundSetEntityMotionPacket(player.id, way.add(side.scale(SimSettings.PUSH_SPEED.value)).add(0.0, PUSH_UP, 0.0)))
-		events += "PUSHED at ${text(at)} towards ${text(side)}"
+		note("PUSHED at ${text(at)} towards ${text(side)}")
 	}
 
 	private fun floorBelow(level: ServerLevel, at: Vec3): Int {

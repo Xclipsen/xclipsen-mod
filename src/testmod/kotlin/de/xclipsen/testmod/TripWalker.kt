@@ -22,11 +22,12 @@ import kotlin.math.hypot
 internal class TripWalker(private val log: (String) -> Unit) {
 	/** No warps on this trip. */
 	var foot = false
-	private val walker = CommissionWalker({ HypixelOres.family(it.block, IslandType.DWARVEN_MINES, true) }) { log("WALKER $it") }
+	private var walker = newWalker()
 
-	init {
-		walker.listener = { event -> log("EVENT ${event.kind} ${event.detail}") }
-		walker.warpGear = ::warpGear
+	/** A new one for every trip: it remembers stalls, warp times and more from the trips before. */
+	private fun newWalker() = CommissionWalker({ HypixelOres.family(it.block, IslandType.DWARVEN_MINES, true) }) { log("WALKER $it") }.also {
+		it.listener = { event -> log("EVENT ${event.kind} ${event.detail}") }
+		it.warpGear = ::warpGear
 	}
 
 	/** The way the feet left the ground on, for [plannedFall]. */
@@ -35,6 +36,8 @@ internal class TripWalker(private val log: (String) -> Unit) {
 	fun prepare(player: LocalPlayer) {
 		AutomationInput.activate()
 		AutomationInput.playerMovement = true
+		walker.stop()
+		walker = newWalker()
 		walker.start(CommissionWalker.Settings(emptySet(), 1.0))
 		walker.pause("settling")
 		AutomationInput.selectHotbar(player, 0)

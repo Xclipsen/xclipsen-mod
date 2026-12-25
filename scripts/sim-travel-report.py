@@ -363,6 +363,7 @@ def total(runs):
         longest=max((m["longest"] for m in calm), default=0), replans=100.0 * sum(m["replans"] for m in calm) / max(1.0, sum(m["walked"] for m in calm)),
         start=median([m["start"] for m in calm]), waits=max((m["start"] for m in calm), default=0),
         dropped=sum(int(run.counts.get("dropped", 0)) for _, run, _, _ in runs),
+        setbacks=sum(int(run.counts.get("setbacks", 0)) for _, run, _, _ in runs),
         clicks=clicks, missed=100.0 * missed / clicks if clicks else 0.0, before=median([v for m in measured for v in m["before"]]),
         answer=median([v for m in measured for v in m["answers"]]), walk=100.0 * walked / (walked + flown) if walked + flown else None,
         keys=20.0 * sum(m["keys"] for m in calm) / max(1, sum(m["keyticks"] for m in calm)),
@@ -424,6 +425,7 @@ def summary(name, sums):
     print(f"       ticks before the first step, median: {text(sums['start'])}, longest {sums['waits']}; from a click to the new position: "
           f"{text(sums['answer'], '{:.1f}')}; between chained clicks: {text(sums['chain'], '{:.1f}')}")
     print(f"       clicks the walker's crosshair guard dropped (never sent, not missed): {sums['dropped']}; damage: {sums['damage']:.1f}")
+    print(f"       set back by the server's own movement check: {sums['setbacks']}")
 
 
 def side_by_side(old, new):

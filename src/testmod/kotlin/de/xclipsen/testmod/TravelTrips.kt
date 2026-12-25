@@ -78,6 +78,9 @@ object TravelTrips {
 	private var droppedClicks = 0
 	private var serverPositions = 0
 	private var lagBacks = 0
+	private var landings = 0
+	/** How often the server's own movement check (vanilla's "moved wrongly") put the player back. */
+	private var setBacks = 0
 	private var last: Vec3? = null
 	private var lastGround = Vec3.ZERO
 	private var wasOnGround = true
@@ -209,6 +212,8 @@ object TravelTrips {
 		walked = 0.0
 		still = 0
 		lagBacks = 0
+		landings = 0
+		setBacks = 0
 		serverPositions = 0
 		last = player.position()
 		lastGround = player.position()
@@ -237,6 +242,10 @@ object TravelTrips {
 		var died = false
 		while (true) {
 			val event = TravelSimulation.events.poll() ?: break
+			if (event == TravelSimulation.WARP) {
+				landings++
+				continue
+			}
 			LOGGER.info("[Trips t={}] SIM {}", now(), event)
 			if (event.startsWith("LAGBACK")) lagBacks++
 			if (event.startsWith("DIED")) died = true
@@ -244,7 +253,17 @@ object TravelTrips {
 		noteWarp(player, run)
 		if (serverPositions > 0) {
 			serverPositions = 0
-			if (lagBacks > 0) lagBacks-- else warps.lastOrNull()?.takeIf { it.landTick < 0 }?.let { land(it, at, run) }
+			when {
+				lagBacks > 0 -> lagBacks--
+				landings > 0 -> {
+					landings--
+					warps.lastOrNull()?.takeIf { it.landTick < 0 }?.let { land(it, at, run) }
+				}
+				step == Step.TRAVEL -> {
+					setBacks++
+					LOGGER.info("[Trips t={}] SETBACK {} to {}: the server did not accept the movement", now(), run.id, short(at))
+				}
+			}
 			lastGround = at
 			still = 0
 		} else {
@@ -321,8 +340,8 @@ object TravelTrips {
 		outcome = how
 		warps.lastOrNull()?.takeIf { it.landTick < 0 }?.let { logWarp(it, run) }
 		LOGGER.info(
-			"[Trips t={}] TRIP {} end {} ticks={} walked={} {} dropped={} fps={}", now(), run.id, how.replace(' ', '_'), stepTicks, fmt(walked), walker.counts,
-			droppedClicks, client.fps,
+			"[Trips t={}] TRIP {} end {} ticks={} walked={} {} dropped={} setbacks={} fps={}", now(), run.id, how.replace(' ', '_'), stepTicks, fmt(walked), walker.counts,
+			droppedClicks, setBacks, client.fps,
 		)
 		walker.stop()
 		setStep(Step.COAST)
