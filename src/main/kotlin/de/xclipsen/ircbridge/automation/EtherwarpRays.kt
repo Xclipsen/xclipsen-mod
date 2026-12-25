@@ -210,6 +210,39 @@ internal object EtherwarpRays {
 		return false
 	}
 
+	/**
+	 * The block an etherwarp onto [target] really has to hit: a thin cover on top of it that the body stands in but the ray
+	 * stops on (one or two snow layers, a carpet) takes the warp, the player lands above it and drops onto the floor.
+	 */
+	fun coverOf(cells: WarpCells, target: Long): Long {
+		val x = BlockPos.getX(target)
+		val y = BlockPos.getY(target) + 1
+		val z = BlockPos.getZ(target)
+		return if (isCover(cells.flags(x, y, z))) BlockPos.asLong(x, y, z) else target
+	}
+
+	private fun isCover(flags: Int): Boolean =
+		flags and (WarpBlocks.PASSABLE or CLEARANCE_BLOCK or ETHER_PASS or NO_TARGET or UNKNOWN or WarpBlocks.HARMFUL) ==
+			(WarpBlocks.PASSABLE or CLEARANCE_BLOCK)
+
+	/**
+	 * How far the block under a landing at feet ([x], [y], [z]) lies from the click's ray (eye [eyeX], [eyeY], [eyeZ], look
+	 * ([dx], [dy], [dz]), [range]): an etherwarp only ever lands on a block its ray touches, so a small distance tells the
+	 * click's own landing on another block than planned from a foreign teleport.
+	 */
+	fun landingOffRay(
+		eyeX: Double, eyeY: Double, eyeZ: Double, dx: Double, dy: Double, dz: Double, range: Double, x: Double, y: Double, z: Double,
+	): Double {
+		val bx = floor(x) + 0.5 - eyeX
+		val by = floor(y + 0.01) - 0.5 - eyeY
+		val bz = floor(z) + 0.5 - eyeZ
+		val along = (bx * dx + by * dy + bz * dz).coerceIn(0.0, range)
+		val ox = bx - dx * along
+		val oy = by - dy * along
+		val oz = bz - dz * along
+		return sqrt(ox * ox + oy * oy + oz * oz)
+	}
+
 	/** Feet cell after an etherwarp onto [target]. */
 	fun etherwarpLanding(cells: WarpCells, target: Long): Long {
 		val x = BlockPos.getX(target)
