@@ -12,7 +12,7 @@ import kotlin.math.sqrt
  * Etherwarp hops for a walk (Walk to Ore's travel): the cell furthest along a [WalkPath] that the player can etherwarp
  * onto from where the eye is, so a long walk becomes one warp and the short rest of the way. Only cells of the path are
  * tried: the walker already knows the way on from each of them. A cell counts when its floor block (the block under the
- * open feet cell) is the first block a robust etherwarp ray stops at ([EtherwarpRays.aimAt], [EtherwarpRays.hitsRobustly]:
+ * open feet cell, or a thin snow cover in the feet cell) is the first block a robust etherwarp ray stops at ([EtherwarpRays.aimAt], [EtherwarpRays.hitsRobustly]:
  * top two cells free, clear line of sight, within range) and the warp lands on that cell.
  *
  * [findTransmission] does the same for the AOTV's plain right click (instant transmission, 8 blocks plus Tuned
@@ -20,7 +20,10 @@ import kotlin.math.sqrt
  * both of Hypixel's close-floor outcomes ([HideonleafAotv.landsOn]). Pure, unit-tested.
  */
 internal object EtherwarpHops {
-	/** A warp onto [target] (the floor block), landing on path cell [pathIndex] ([landing], the feet cell). */
+	/**
+	 * A warp onto [target] (the floor block), landing on path cell [pathIndex] ([landing], the feet cell right after the
+	 * warp: the path cell, or the one above it when its thin snow cover takes the warp).
+	 */
 	class Hop(
 		val target: Long,
 		val landing: Long,
@@ -80,7 +83,7 @@ internal object EtherwarpHops {
 			if (++checks > maxChecks) return null
 			if (!EtherwarpRays.aimAtInto(cells, eyeX, eyeY, eyeZ, target, range, 0L, out, look)) continue
 			if (!EtherwarpRays.hitsRobustly(cells, eyeX, eyeY, eyeZ, out[0], out[1], target, range)) continue
-			return Hop(target, cell, index, out[0], out[1], saved, distance)
+			return Hop(target, EtherwarpRays.etherwarpLanding(cells, target), index, out[0], out[1], saved, distance)
 		}
 		return null
 	}
@@ -139,13 +142,18 @@ internal object EtherwarpHops {
 
 	/**
 	 * The floor block an etherwarp onto walk cell [cell] targets: the block under an open feet cell when the warp lands
-	 * exactly on [cell] (not a fence or wall, which lands a block higher, nor a block a click would interact with);
-	 * [EtherwarpRays.NONE] otherwise (a low floor such as snow layers inside the feet cell, an unknown cell).
+	 * exactly on [cell] (not a fence or wall, which lands a block higher, nor a block a click would interact with), or the
+	 * thin cover (one or two snow layers, a carpet) in the feet cell itself: the warp lands on top of it and the feet drop
+	 * into [cell]. [EtherwarpRays.NONE] otherwise (a floor too high to stand in, an unknown cell, blocks in the way).
 	 */
 	fun floorTarget(cells: WarpCells, cell: Long): Long {
 		val x = BlockPos.getX(cell)
 		val y = BlockPos.getY(cell)
 		val z = BlockPos.getZ(cell)
+		if (EtherwarpRays.coverOf(cells, BlockPos.asLong(x, y - 1, z)) == cell) {
+			val above = cells.flags(x, y + 1, z) or cells.flags(x, y + 2, z)
+			return if (above and (WarpBlocks.CLEARANCE_BLOCK or WarpBlocks.UNKNOWN) != 0) EtherwarpRays.NONE else cell
+		}
 		val feet = cells.flags(x, y, z)
 		val head = cells.flags(x, y + 1, z)
 		if (feet and WarpBlocks.ETHER_PASS == 0 || (feet or head) and (WarpBlocks.CLEARANCE_BLOCK or WarpBlocks.UNKNOWN) != 0) return EtherwarpRays.NONE

@@ -400,6 +400,8 @@ object EtherwarpWaypointAssist {
 		val cells = EtherwarpRays.levelCells(level)
 		val range = AotvItems.etherwarpRange(player.inventory.getItem(aotvSlot))
 		val eye = predictEye(player, ticksAhead)
+		// A waypoint block under thin snow: the snow takes the warp.
+		targetCell = EtherwarpRays.coverOf(cells, targetCell)
 		val point = EtherwarpRays.bestAimPoint(cells, eye[0], eye[1], eye[2], targetCell, range, aimSeed) ?: return false
 		aimPointX = point[0]
 		aimPointY = point[1]

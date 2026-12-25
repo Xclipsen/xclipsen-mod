@@ -99,7 +99,15 @@ All in `src/main/kotlin/de/xclipsen/ircbridge/autominer/walk/` (pure parts unit-
   add 5 blocks to both, ice 12. `EtherwarpStep.begin(…, aimPoint)` runs the transmission: no sneak, it aims again from
   where the feet stopped (`HideonleafAotv.aimOnto`) and clicks once the prediction from the exact eye and rotation lands
   on the cell. A transmission that lands off its cell but within its range + 2 blocks plans the walk on from there
-  (`elsewhere`); further is a foreign teleport and a failsafe stop. Events: `WARP` (etherwarp), `AOTV` (transmission).
+  (`elsewhere`), and so does an etherwarp that lands on another block along its click's ray (`EtherwarpRays.landingOffRay`);
+  anything else is a foreign teleport and a failsafe stop. A click the walk gave up keeps explaining its teleport for 30
+  ticks (`CommissionWalker.lateWarp`), and "There are blocks in the way!" ends a transmission's wait only after 12 ticks:
+  Hypixel says it for a shortened transmission too, before the teleport (live 2026-12-20). Events: `WARP` (etherwarp),
+  `AOTV` (transmission).
+- Snow (live 2026-12-20 and 2026-12-24, four failsafe stops): Hypixel's etherwarp ray stops on every snow layer, a single
+  one without collision too, and the player lands on top (feet at snow y + 1.05) and drops onto it. `WarpBlocks` therefore
+  lets no snow layer pass, and `EtherwarpHops.floorTarget` aims at the snow itself (`EtherwarpRays.coverOf`) when the walk
+  cell holds one or two layers.
 - The way out of the Base Camp (`leavingCamp`, la 2026-12-20): during `/warp camp` and the first trip from the camp
   (until it ends or a block is mined) the player-nearby failsafe rests (`MinerDriver.ignoresNearbyPlayers` →
   `BotFailsafe.check(…, nearbyPlayers = false)`); every other trip and failsafe stays as it is.
