@@ -2,6 +2,7 @@ package de.xclipsen.ircbridge
 
 import com.mojang.brigadier.builder.LiteralArgumentBuilder
 import com.mojang.brigadier.context.CommandContext
+import de.xclipsen.ircbridge.autominer.AutoMinerBot
 import de.xclipsen.ircbridge.debug.DebugUploadChannel
 import de.xclipsen.ircbridge.mixin.MultiPlayerGameModeAccessor
 import net.fabricmc.fabric.api.client.command.v2.ClientCommands as ClientCommandManager
@@ -50,8 +51,16 @@ internal object MiningDiagnostics {
 		name = "Mining",
 		loggerName = "xclipsen_mod/mining_upload",
 		route = "/api/mining/debug",
-		gate = { enabled },
+		gate = { enabled || recordsRun },
+		gateDetail = { " (diagnostic=$enabled, records every run=${LoaderBridge.hasPrivateBuild})" },
 	)
+
+	/**
+	 * A miner runs on a build from the privat channel: its trace is uploaded without the command, so a run that went
+	 * wrong can be watched as a replay. Only that trace; this diagnostic's own lines still need [enabled].
+	 */
+	private val recordsRun: Boolean
+		get() = AutoMinerBot.isRunning && LoaderBridge.hasPrivateBuild
 
 	private val tracker = MiningDigTracker(::write)
 

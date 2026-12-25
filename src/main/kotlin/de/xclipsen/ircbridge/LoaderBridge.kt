@@ -2,6 +2,7 @@ package de.xclipsen.ircbridge
 
 import com.google.gson.GsonBuilder
 import com.google.gson.JsonObject
+import com.google.gson.JsonParser
 import net.fabricmc.loader.api.FabricLoader
 import net.minecraft.ChatFormatting
 import net.minecraft.client.Minecraft
@@ -36,11 +37,23 @@ object LoaderBridge {
 	private val gson = GsonBuilder().setPrettyPrinting().create()
 	private val settingsPath: Path = FabricLoader.getInstance().configDir.resolve("Xclipsen").resolve("loader.json")
 
+	/** The loader's own state file (`LoaderFiles.stateFile`), only read here. */
+	private val loaderStatePath: Path =
+		FabricLoader.getInstance().gameDir.resolve(".xclipsen").resolve("loader").resolve("state.json")
+
 	@Volatile
 	private var noticeShown = false
 
 	/** True when this core was started by the loader (not from mods/ or a dev run). */
 	val isLoaded: Boolean get() = status() != null
+
+	/**
+	 * True when the loader got its core from the privat channel. The backend serves that channel only to allowlisted
+	 * accounts, but anyone can select it, so this looks at what was downloaded, not at the setting. Read once.
+	 */
+	val hasPrivateBuild: Boolean by lazy {
+		isLoaded && LoaderState.channel(readText(loaderStatePath)) == Channel.PRIVAT
+	}
 
 	private fun status(): Map<*, *>? = FabricLoader.getInstance().objectShare.get(STATUS_KEY) as? Map<*, *>
 
@@ -98,6 +111,13 @@ object LoaderBridge {
 		}
 	}
 
+	private fun readText(path: Path): String? = try {
+		if (Files.isRegularFile(path)) Files.readString(path) else null
+	} catch (exception: Exception) {
+		logger.warn("Failed to read {}", path, exception)
+		null
+	}
+
 	private fun readSettings(): JsonObject? = try {
 		if (Files.isRegularFile(settingsPath)) {
 			Files.newBufferedReader(settingsPath).use { gson.fromJson(it, JsonObject::class.java) }
@@ -128,5 +148,19 @@ object LoaderBridge {
 		} catch (exception: Exception) {
 			logger.warn("Failed to write {}", settingsPath, exception)
 		}
+	}
+}
+
+/** Reads the loader's `state.json` (pure, unit-tested). */
+internal object LoaderState {
+	/** The channel the cached core was downloaded from, or null when unknown. */
+	fun channel(json: String?): LoaderBridge.Channel? {
+		if (json.isNullOrBlank()) return null
+		val id = try {
+			JsonParser.parseString(json).asJsonObject.get("channel")?.takeIf { it.isJsonPrimitive }?.asString
+		} catch (_: RuntimeException) {
+			null
+		}
+		return LoaderBridge.Channel.entries.firstOrNull { it.id == id }
 	}
 }
