@@ -524,9 +524,13 @@ object MiningSpreadFeature {
 		return if (breaks >= MIN_FAMILY_BREAKS) pooled.sumOf { it[1] }.toDouble() / breaks else null
 	}
 
-	/** Reads "Mining Spread 259" from the Mining Stats item of the SkyBlock stats menu the player opened. */
+	/**
+	 * Reads "Mining Spread 259" from the Mining Stats item of the SkyBlock stats menu the player opened. The menu shows the
+	 * stats with the held item, so without a mining tool in hand (opened from the menu star) its values are far too low.
+	 */
 	private fun readSpreadFromMenu(client: Minecraft) {
 		val screen = client.gui.screen() as? AbstractContainerScreen<*> ?: return
+		if (client.player?.mainHandItem?.let(HypixelOres::isMiningTool) != true) return
 		for (slot in screen.menu.slots) {
 			val lore = slot.item.get(DataComponents.LORE)?.lines() ?: continue
 			var found = false

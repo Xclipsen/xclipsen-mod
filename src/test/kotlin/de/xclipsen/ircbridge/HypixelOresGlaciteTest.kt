@@ -37,4 +37,11 @@ class HypixelOresGlaciteTest {
 		assertFalse(HypixelOres.isGlaciteName("Dwarven Base Camp"))
 		assertFalse(HypixelOres.isGlaciteName(""))
 	}
+
+	@Test
+	fun `mined Glacite and gemstones vanish, the other ores turn into bedrock`() {
+		for (family in listOf("glacite", HypixelOres.GEMSTONE_PREFIX + "lime")) assertTrue(HypixelOres.leavesAir(family, IslandType.DWARVEN_MINES))
+		for (family in listOf("mithril", "titanium", "umber", "tungsten")) assertFalse(HypixelOres.leavesAir(family, IslandType.DWARVEN_MINES))
+		assertTrue(HypixelOres.leavesAir("mithril", IslandType.CRYSTAL_HOLLOWS))
+	}
 }
