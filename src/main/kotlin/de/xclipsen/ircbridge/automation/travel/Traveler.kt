@@ -158,7 +158,6 @@ internal class Traveler(
 	private var onSurvey: ((WalkSearch) -> Unit)? = null
 	/** A finished survey the next trip's way comes from ([goTo]). */
 	private var known: WalkSearch? = null
-	private val banned = LongOpenHashSet()
 
 	private var follower: WalkFollower? = null
 	private var replanner: WalkSearch? = null
@@ -285,7 +284,6 @@ internal class Traveler(
 		letGo()
 		rest()
 		state.stop(tick)
-		banned.clear()
 		autostep.reset()
 		physics = WalkPhysics.VANILLA
 	}
@@ -451,7 +449,7 @@ internal class Traveler(
 	private fun tickSurvey(player: LocalPlayer, level: ClientLevel) {
 		val search = survey ?: run {
 			val start = standingCell(player) ?: return waitForGround()
-			WalkSearch(liveCells, start, maxNodes = surveyNodes, maxCost = surveyCost, bannedEdges = banned, floorCost = floorCost(level), physics = physics)
+			WalkSearch(liveCells, start, maxNodes = surveyNodes, maxCost = surveyCost, bannedEdges = state.banned, floorCost = floorCost(level), physics = physics)
 				.also { survey = it }
 		}
 		if (search.run(SEARCH_SLICE) == WalkSearch.Status.RUNNING) return
@@ -481,6 +479,7 @@ internal class Traveler(
 		val spot = if (way != null) path.cells.last() else goal.nearest(player.x, player.y, player.z)
 		val distance = goal.distance(player.x, player.y, player.z)
 		badWarpTargets.clear()
+		movesChanged = false
 		if (state.begin(tick, start, spot, path, inLegs = way == null, distance)) return arrive("already there")
 		log("GOAL ${state.label}: ${short(start)} -> ${short(spot)}, ${fmt(distance)} blocks away")
 		if (way != null) beginWalk(path) else replan(player, "start", banEdge = false, leg = true)
@@ -1008,7 +1007,7 @@ internal class Traveler(
 	}
 
 	private fun planner(start: Long, level: ClientLevel): WalkSearch = WalkSearch(
-		planCells, start, maxNodes = REPLAN_NODES, bannedEdges = banned, floorCost = floorCost(level), physics = physics, goals = state.goal?.cells ?: LongSets.EMPTY_SET,
+		planCells, start, maxNodes = REPLAN_NODES, bannedEdges = state.banned, floorCost = floorCost(level), physics = physics, goals = state.goal?.cells ?: LongSets.EMPTY_SET,
 	)
 
 	private fun tickReplan(level: ClientLevel) {
@@ -1053,9 +1052,9 @@ internal class Traveler(
 		}
 		val next = (nearest + 1).coerceAtMost(path.cells.size - 1)
 		if (next == nearest) return
-		banned.add(WalkSearch.edgeKey(path.cells[nearest], path.cells[next]))
+		state.banned.add(WalkSearch.edgeKey(path.cells[nearest], path.cells[next]))
 		val feet = standingCell(player)
-		if (feet != null && feet != path.cells[next]) banned.add(WalkSearch.edgeKey(feet, path.cells[next]))
+		if (feet != null && feet != path.cells[next]) state.banned.add(WalkSearch.edgeKey(feet, path.cells[next]))
 	}
 
 	/** Gives the goal up; the caller decides what happens next. */
@@ -1110,7 +1109,7 @@ internal class Traveler(
 	fun statusLine(): String {
 		val trip = trip
 		return "phase=$phase trips=${state.tripCount} trip=${trip?.let { "#${it.id} ${short(it.from)}->${short(it.spot)} ${it.outcome.ifEmpty { "running" }} stalls=${it.stalls} replans=${it.replans}${if (it.inLegs) " legs=${it.legs}" else ""}" } ?: "none"} " +
-			"banned=${banned.size} autostep=${if (autostep.available) "on" else "off"} planning(${physics.statusText()})"
+			"banned=${state.banned.size} autostep=${if (autostep.available) "on" else "off"} planning(${physics.statusText()})"
 	}
 
 	companion object {

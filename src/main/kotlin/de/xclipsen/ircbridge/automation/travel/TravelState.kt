@@ -5,6 +5,7 @@ import de.xclipsen.ircbridge.automation.travel.Traveler.Failure
 import de.xclipsen.ircbridge.automation.travel.Traveler.Phase
 import de.xclipsen.ircbridge.automation.travel.Traveler.Status
 import de.xclipsen.ircbridge.automation.travel.Traveler.Trip
+import it.unimi.dsi.fastutil.longs.LongOpenHashSet
 
 /**
  * What a [Traveler] is about, without the game (pure, unit-tested): the goal, the phase, the trip, and how often a trip
@@ -34,6 +35,12 @@ internal class TravelState(private val emit: (Event) -> Unit = {}) {
 
 	/** A trip is under way (also while it waits, [Phase.HOLDING]). */
 	val hasOpenTrip: Boolean get() = trip?.outcome?.isEmpty() == true
+
+	/**
+	 * The steps ([WalkSearch.edgeKey]) this trip stalled on: its next plans go around them, and so does a survey for the
+	 * next trip; that one then starts without them (a mob that stood there is long gone).
+	 */
+	val banned = LongOpenHashSet()
 
 	private var stalls = 0
 	private var waits = 0
@@ -77,6 +84,7 @@ internal class TravelState(private val emit: (Event) -> Unit = {}) {
 	fun begin(tick: Long, start: Long, spot: Long, path: WalkPath, inLegs: Boolean, distance: Double): Boolean {
 		val trip = Trip(++tripCount, tick, start, spot, label, inLegs, path)
 		this.trip = trip
+		banned.clear()
 		stalls = 0
 		waits = 0
 		closest = distance
@@ -165,6 +173,7 @@ internal class TravelState(private val emit: (Event) -> Unit = {}) {
 
 	fun stop(tick: Long) {
 		finishTrip("stopped", tick)
+		banned.clear()
 		goal = null
 		failure = null
 		phase = Phase.IDLE

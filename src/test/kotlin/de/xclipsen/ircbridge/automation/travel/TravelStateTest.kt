@@ -143,16 +143,20 @@ class TravelStateTest {
 	}
 
 	@Test
-	fun `stalls and waits count per trip`() {
+	fun `stalls, waits and banned steps belong to one trip`() {
 		state.goTo(goal, "goal", 0)
 		beginInLegs()
 		assertEquals(1, state.stalled("here"))
 		assertEquals(2, state.stalled("here"))
+		state.banned.add(WalkSearch.edgeKey(start, cell(1, 100, 0)))
 		repeat(TravelState.MAX_WAITS) { assertTrue(state.waitForGround()) }
 		assertFalse(state.waitForGround())
 		state.goTo(near(-10), "goal", 5)
+		assertFalse(state.banned.isEmpty(), "a survey for the next trip still avoids the step")
 		beginInLegs()
+		assertTrue(state.banned.isEmpty())
 		assertEquals(1, state.stalled("there"))
+		assertEquals(1, state.trip?.stalls)
 		assertTrue(state.waitForGround())
 	}
 
