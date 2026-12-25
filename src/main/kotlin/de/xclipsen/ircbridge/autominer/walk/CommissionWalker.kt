@@ -803,7 +803,7 @@ internal class CommissionWalker(
 		val slot = if (hop.isTransmission) gear.transmissionSlot else gear.slot
 		val range = if (hop.isTransmission) gear.transmissionRange else gear.range
 		step.beginRunning(slot, hop.target, hop.landing, range, aim, hop.isTransmission, TURN_PACE_MIN + random.nextFloat() * TURN_PACE_SPREAD) { cell ->
-			landingIndex(path, cell)?.let { path.cellArc(it) - bestProgress >= HopScan.MIN_TRANSMISSION_BLOCKS } == true
+			landingIndex(path, cell)?.let { path.cellArc(it) - bestProgress >= MIN_LANDING_GAIN } == true
 		}
 		phase = Phase.WARPING
 		val kind = if (hop.isTransmission) "TRANSMISSION" else "HOP"
@@ -823,11 +823,15 @@ internal class CommissionWalker(
 		val y = BlockPos.getY(cell)
 		val z = BlockPos.getZ(cell)
 		var beside: Int? = null
+		// A ray that ends a little over the floor drops the feet onto it.
+		if (!WalkCells.standable(liveCells, cell)) {
+			val below = (1..MAX_LANDING_DROP).firstOrNull { WalkCells.standable(liveCells, x, y - it, z) } ?: return null
+			return landingIndex(path, BlockPos.asLong(x, y - below, z))
+		}
 		for (index in path.cells.size - 1 downTo 0) {
 			val other = path.cells[index]
 			if (other == cell) return index
 			if (beside != null || BlockPos.getY(other) != y || abs(BlockPos.getX(other) - x) > 1 || abs(BlockPos.getZ(other) - z) > 1) continue
-			if (!WalkCells.standable(liveCells, cell)) return null
 			if (WalkCells.lineWalkable(liveCells, x + 0.5, z + 0.5, BlockPos.getX(other) + 0.5, BlockPos.getZ(other) + 0.5, y, WalkCells.feetY(liveCells, cell), y)) beside = index
 		}
 		return beside
@@ -842,7 +846,7 @@ internal class CommissionWalker(
 		if (steer.progress > current.arc + MISSED_BLOCKS) {
 			// Never in sight on the way: another target next time.
 			badWarpTargets.add(current.hop.target)
-			return cancelHop("missed ${fmt(steer.progress - current.arc)} blocks past its launch point")
+			return cancelHop("missed ${fmt(steer.progress - current.arc)} blocks past its launch point (${step.statusLine()})")
 		}
 		step.atLaunch = steer.progress > current.arc - LAUNCH_SLOWDOWN
 		when (val result = step.tick(client)) {
@@ -1289,8 +1293,11 @@ internal class CommissionWalker(
 		private const val ASSUMED_FLIGHT_TICKS = 6.0
 		private const val FLIGHT_SMOOTHING = 0.3
 		/** What a warp costs beside its flight: slowing down to a sneak and running up again, the click's delay. */
-		private const val ETHERWARP_OVERHEAD_TICKS = 5.0
-		private const val TRANSMISSION_OVERHEAD_TICKS = 2.0
+		private const val ETHERWARP_OVERHEAD_TICKS = 6.0
+		private const val TRANSMISSION_OVERHEAD_TICKS = 1.5
+		/** A transmission is clicked while its landing still brings the walk this many blocks further. */
+		private const val MIN_LANDING_GAIN = 5.0
+		private const val MAX_LANDING_DROP = 2
 		/** The hop search starts this many ticks of running ahead of the feet. */
 		private const val SCAN_LEAD_TICKS = 4.0
 		/** Running up from standing covers the way to a launch point at about this speed. */

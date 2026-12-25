@@ -1,5 +1,8 @@
 package de.xclipsen.ircbridge.autominer.walk
 
+import de.xclipsen.ircbridge.automation.TransmissionFlags
+import de.xclipsen.ircbridge.automation.WarpBlockInfo
+import de.xclipsen.ircbridge.automation.WarpBlocks
 import de.xclipsen.ircbridge.autominer.walk.WalkGrid.Companion.cell
 import net.minecraft.core.BlockPos
 import kotlin.math.abs
@@ -79,6 +82,27 @@ class WalkTravelTest {
 	fun `a step up needs head room`() {
 		val grid = WalkGrid.floor().box(3, 100, -5, 5, 100, 5, WalkGrid.SLAB).box(0, 102, -5, 5, 102, 5)
 		assertFalse(WalkCells.lineWalkable(grid, 0.5, 0.5, 4.5, 0.5, 100, 100.0))
+	}
+
+	@Test
+	fun `a ceiling the head touches from the higher floor beside it blocks the line`() {
+		// Four snow layers next to bare ground, under a ceiling only the bare ground leaves room for.
+		val grid = WalkGrid().box(-5, 98, -5, 15, 98, 5).box(-5, 99, -5, 5, 99, 5, WalkGrid.SNOW_4)
+		assertTrue(WalkCells.lineWalkable(grid, 0.5, 0.5, 10.5, 0.5, 100, 99.375))
+		grid.box(6, 101, -5, 6, 101, 0)
+		assertFalse(WalkCells.lineWalkable(grid, 0.5, 0.5, 10.5, 0.5, 100, 99.375))
+		assertTrue(WalkCells.lineWalkable(grid, 0.5, 2.5, 10.5, 2.5, 100, 99.375))
+	}
+
+	@Test
+	fun `three quarters of a block down is a drop the walk plans, half a block is a step`() {
+		val grid = WalkGrid.floor(x1 = 3).box(4, 99, -20, 8, 99, 20, SNOW_3).box(4, 98, -20, 20, 98, 20)
+		val out = LongArray(1)
+		assertEquals(WalkCells.DROP, WalkCells.move(grid, 3, 100, 0, 0, out))
+		assertEquals(cell(4, 100, 0), out[0])
+		assertEquals(1, plan(grid, cell(0, 100, 0), cell(6, 100, 0)).drops)
+		grid.box(4, 99, -20, 8, 99, 20, WalkGrid.SLAB)
+		assertEquals(WalkCells.WALK, WalkCells.move(grid, 3, 100, 0, 0, out))
 	}
 
 	@Test
@@ -219,7 +243,11 @@ class WalkTravelTest {
 	}
 
 	private companion object {
+		/** Three snow layers: collision top 0.25. */
+		val SNOW_3 = snow(0.25)
 		/** Vanilla keeps this much of the run per tick on normal ground. */
 		const val KEEP = 0.546
+
+		fun snow(top: Double) = WarpBlockInfo(WarpBlocks.CLEARANCE_BLOCK, TransmissionFlags.PASSABLE, doubleArrayOf(0.0, 0.0, 0.0, 1.0, top, 1.0), "snow")
 	}
 }

@@ -110,7 +110,8 @@ internal object WalkCells {
 			val rise = feetY(cells, tx, y, tz) - feet
 			if (rise > STEP_HEIGHT && (rise > max(physics.stepHeight, physics.jumpReach) || !passable(cells.flags(x, y + 2, z)))) return NONE
 			out[0] = BlockPos.asLong(tx, y, tz)
-			return if (rise > physics.stepHeight) JUMP else WALK
+			// A low floor (snow) next to a full block lies deeper than a step: the feet leave the ground there.
+			return if (rise > physics.stepHeight) JUMP else if (rise < -STEP_HEIGHT) DROP else WALK
 		}
 		// One up: jump (or, with the Autostep talisman, step) onto the block in front, with room above the head here.
 		if (standable(cells, tx, y + 1, tz)) {
@@ -240,10 +241,9 @@ internal object WalkCells {
 					topY = columnY
 				}
 			}
-			// Stepping up, the head needs room over the lower columns too.
-			if (top > level + LEVEL_EPSILON) {
-				for (x in minX..maxX) for (z in minZ..maxZ) if (!passable(cells.flags(x, topY + 1, z))) return false
-			}
+			// The body rests on the highest floor under it: its head needs room over the lower columns too.
+			val head = kotlin.math.floor(top + BODY_HEIGHT).toInt()
+			for (x in minX..maxX) for (z in minZ..maxZ) for (y in topY + 1..head) if (!passable(cells.flags(x, y, z))) return false
 			level = top
 			cellY = topY
 		}
@@ -288,7 +288,8 @@ internal object WalkCells {
 	private const val MOVING_START = 0.6
 
 	private val LEVEL_OFFSETS = intArrayOf(0, 1, -1)
-	private const val LEVEL_EPSILON = 1.0E-3
+	/** The standing body's height, a hair less so a touching ceiling leaves room. */
+	private const val BODY_HEIGHT = 1.799
 
 	const val LINE_STEP = 0.2
 }

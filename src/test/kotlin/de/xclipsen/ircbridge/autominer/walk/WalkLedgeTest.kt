@@ -192,9 +192,9 @@ class WalkLedgeTest {
 		// Counted once; the next one starts where it landed. A drop within the planned depth is none.
 		assertFalse(falls.update(2.5, 95.2, 0.0, true, 4.5))
 		assertFalse(falls.update(3.5, 93.2, 0.0, true, 4.5))
-		// A warp in between: no fall from where the feet were before.
-		falls.reset()
+		// A teleport in between: no fall from where the feet were before.
 		assertFalse(falls.update(40.0, 60.0, 0.0, false, 4.5))
+		assertFalse(falls.update(40.0, 59.0, 0.0, true, 4.5))
 		assertEquals(0.0, falls.depth, 1e-9)
 	}
 

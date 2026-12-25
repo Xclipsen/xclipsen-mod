@@ -1,5 +1,7 @@
 package de.xclipsen.ircbridge.autominer.walk
 
+import kotlin.math.abs
+
 /**
  * How deep the feet fall on a walk (pure, unit-tested), measured from the last ground they stood on, and what that means
  * for the run ([stopReason]): a fall the walk had not planned lets go of the keys, lands and plans the way back from
@@ -19,16 +21,23 @@ internal class WalkFalls {
 		private set
 
 	private var landed = false
+	private var lastX = 0.0
+	private var lastY = Double.NaN
+	private var lastZ = 0.0
 
 	fun reset() {
 		fromY = Double.NaN
+		lastY = Double.NaN
 		depth = 0.0
 		landed = false
 	}
 
-	/** One tick with the feet at ([x], [y], [z]); true in the tick a fall deeper than [deep] blocks lands. */
+	/** One tick with the feet at ([x], [y], [z]); true in the tick a fall deeper than [deep] blocks lands. A teleport is no fall. */
 	fun update(x: Double, y: Double, z: Double, onGround: Boolean, deep: Double): Boolean {
-		if (landed) reset()
+		if (landed || abs(x - lastX) > TELEPORT || abs(y - lastY) > TELEPORT || abs(z - lastZ) > TELEPORT) reset()
+		lastX = x
+		lastY = y
+		lastZ = z
 		depth = if (fromY.isNaN()) 0.0 else (fromY - y).coerceAtLeast(0.0)
 		if (!onGround) return false
 		landed = depth > deep
@@ -41,6 +50,8 @@ internal class WalkFalls {
 	}
 
 	companion object {
+		/** No fall or run moves the feet this far in one tick. */
+		private const val TELEPORT = 4.0
 		/** This deep the run stops, still in the air. */
 		const val STOP_BLOCKS = 12.0
 		/** A second fall within this time stops the run: the place is not safe to walk. */

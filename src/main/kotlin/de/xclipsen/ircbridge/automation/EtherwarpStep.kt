@@ -1,5 +1,6 @@
 package de.xclipsen.ircbridge.automation
 
+import de.xclipsen.ircbridge.HotbarSwapGuard
 import de.xclipsen.ircbridge.hideonleaf.HideonleafAotv
 import de.xclipsen.ircbridge.hideonleaf.HideonleafItems
 import net.minecraft.client.Minecraft
@@ -80,7 +81,11 @@ internal class EtherwarpStep(private val log: (String) -> Unit = {}) {
 	private var clickWait = -1
 	private var sneakTicks = 0
 	private var hiddenTicks = 0
+	/** Least ticks between the last warp's click and this one's, drawn per warp ([clickGap]). */
+	private var gap = 0
 	private val sent = FloatArray(2)
+	/** Where the last ray checked before a click went ([statusLine], a missed warp's log line). */
+	private var lastRay = EtherwarpRays.NONE
 	/** The feet of the last tick after a click, and their biggest move in one tick since. */
 	private var lastX = 0.0
 	private var lastY = 0.0
@@ -166,6 +171,8 @@ internal class EtherwarpStep(private val log: (String) -> Unit = {}) {
 		this.pace = pace
 		this.accepts = accepts
 		running = true
+		gap = clickGap(random.nextDouble())
+		lastX = Double.NaN
 		reset()
 		if (transmission) sneak(false)
 		setPhase(Phase.PREPARE)
@@ -278,7 +285,7 @@ internal class EtherwarpStep(private val log: (String) -> Unit = {}) {
 			}
 		}
 		if (!clicked) return Result.Running
-		clickTick = de.xclipsen.ircbridge.HotbarSwapGuard.currentTick()
+		clickTick = HotbarSwapGuard.currentTick()
 		clickX = player.x
 		clickY = player.y
 		clickZ = player.z
@@ -306,11 +313,14 @@ internal class EtherwarpStep(private val log: (String) -> Unit = {}) {
 		if (!held && phaseTicks > SELECT_TIMEOUT_TICKS) return fail("could not take the Aspect of the Void")
 		val level = client.level ?: return Result.Running
 		val cells = EtherwarpRays.levelCells(level)
-		val motion = player.deltaMovement
-		val eyeHeight = if (transmission) EtherwarpRays.STAND_EYE_HEIGHT else EtherwarpRays.SNEAK_EYE_HEIGHT
-		val eyeX = player.x + motion.x
-		val eyeY = player.y + eyeHeight
-		val eyeZ = player.z + motion.z
+		// The camera follows the moving aim a little late: it aims from where the feet are by the time it is there.
+		val lead = if (lastX.isNaN()) 0.0 else AIM_LEAD_TICKS
+		val eyeX = player.x + (player.x - lastX).orZero() * lead
+		val eyeY = player.y + (player.y - lastY).orZero() * lead + if (transmission) EtherwarpRays.STAND_EYE_HEIGHT else EtherwarpRays.SNEAK_EYE_HEIGHT
+		val eyeZ = player.z + (player.z - lastZ).orZero() * lead
+		lastX = player.x
+		lastY = player.y
+		lastZ = player.z
 		if (!transmission && ++hiddenTicks >= REAIM_TICKS) {
 			// The aim point went out of sight on the way: another one on the target, when it shows any.
 			val point = aimPoint ?: return fail("no aim point")
@@ -334,6 +344,7 @@ internal class EtherwarpStep(private val log: (String) -> Unit = {}) {
 		// The server decides etherwarp or instant transmission by the sneak it has seen.
 		if (!held || holdsSneak == transmission || player.lastSentInput.shift() == transmission || client.gui.screen() != null || !AutomationInput.canClickThisTick()) return Result.Running
 		if (!runningHit(player)) return Result.Running
+		if (clickTick >= 0 && HotbarSwapGuard.currentTick() - clickTick < gap) return Result.Running
 		if (clickWait < 0) clickWait = clickDelay(random.nextDouble())
 		if (clickWait-- > 0) return Result.Running
 		return click(client, player)
@@ -353,12 +364,13 @@ internal class EtherwarpStep(private val log: (String) -> Unit = {}) {
 			return acceptedLanding(cells, player, player.yRot, player.xRot)
 		}
 		val eyeY = player.y + EtherwarpRays.SNEAK_EYE_HEIGHT
-		return EtherwarpRays.hitsRobustly(cells, player.x, eyeY, player.z, sent[0], sent[1], target, range) &&
-			EtherwarpRays.hitsRobustly(cells, player.x, eyeY, player.z, player.yRot, player.xRot, target, range)
+		return EtherwarpRays.hitsRobustly(cells, player.x, eyeY, player.z, sent[0], sent[1], target, range, RUNNING_MARGIN) &&
+			EtherwarpRays.hitsRobustly(cells, player.x, eyeY, player.z, player.yRot, player.xRot, target, range, RUNNING_MARGIN)
 	}
 
 	private fun acceptedLanding(cells: WarpCells, player: LocalPlayer, yaw: Float, pitch: Float): Boolean {
 		val cell = HideonleafAotv.landingCell(cells, player.x, player.y, player.z, yaw, pitch, range)
+		lastRay = cell
 		if (cell == EtherwarpRays.NONE || !accepts(cell)) return false
 		landing = cell
 		return true
@@ -469,6 +481,9 @@ internal class EtherwarpStep(private val log: (String) -> Unit = {}) {
 
 	private fun sq(value: Double): Double = value * value
 
+	/** A move since the last tick; none before the first, a teleport is none either. */
+	private fun Double.orZero(): Double = if (abs(this) < JUMP_DISTANCE) this else 0.0
+
 	private fun fail(reason: String, refused: Boolean = false, surprise: Boolean = false, elsewhere: Boolean = false, noMana: Boolean = false): Result {
 		log("FAILED in $phase after ${ticks}t: $reason")
 		finish(keepCamera = running)
@@ -488,7 +503,7 @@ internal class EtherwarpStep(private val log: (String) -> Unit = {}) {
 
 	fun statusLine(): String =
 		"phase=$phase kind=${if (transmission) "transmission" else "etherwarp"} ticks=$ticks slot=${slot + 1} target=${if (target == EtherwarpRays.NONE) "none" else short(target)} tries=$aimTries " +
-			"refusal=${refusal ?: "-"} dropped=$droppedClicks"
+			"refusal=${refusal ?: "-"} dropped=$droppedClicks ray=${if (lastRay == EtherwarpRays.NONE) "none" else short(lastRay)}"
 
 	/** What the feet did since the click: still waiting, landed on the landing cell, or moved somewhere else. */
 	internal enum class LandingVerdict { WAIT, LANDED, ELSEWHERE }
@@ -543,6 +558,15 @@ internal class EtherwarpStep(private val log: (String) -> Unit = {}) {
 		 */
 		internal fun clickDelay(roll: Double): Int = CLICK_DELAY_SHARES.indexOfFirst { roll < it }.let { if (it < 0) CLICK_DELAY_SHARES.size else it }
 
+		/**
+		 * Least ticks between two warps' clicks for a random [roll] in 0..1: 5 to 8, mostly the low end. A server that
+		 * lands the player within a tick or two would otherwise be clicked at faster than a player does.
+		 */
+		internal fun clickGap(roll: Double): Int = MIN_CLICK_GAP + (roll * roll * CLICK_GAP_SPREAD).toInt()
+
+		private const val MIN_CLICK_GAP = 5
+		private const val CLICK_GAP_SPREAD = 4.0
+
 		/** Shares of clicks after at most 0, 1 and 2 ticks; the rest takes 3. */
 		private val CLICK_DELAY_SHARES = doubleArrayOf(0.45, 0.8, 0.95)
 
@@ -571,6 +595,10 @@ internal class EtherwarpStep(private val log: (String) -> Unit = {}) {
 		private const val BLOCKED_TRANSMISSION_TICKS = 12
 		/** Extra landing tolerance (blocks) of a running warp: the feet move on in the tick they land. */
 		private const val RUNNING_TOLERANCE = 0.7
+		/** A running warp aims from where the feet are this many ticks later: the tick until the click and the camera's lag. */
+		private const val AIM_LEAD_TICKS = 2.3
+		/** A running etherwarp's rays must hit with this share of the margin the aim point was chosen with. */
+		private const val RUNNING_MARGIN = 0.5f
 		/** Sneak goes down once a running etherwarp's turn needs at most this long (two ticks). */
 		private const val SNEAK_LEAD_NANOS = 100_000_000L
 		/** A running etherwarp lets go of sneak this many ticks after its click, unless another follows. */
