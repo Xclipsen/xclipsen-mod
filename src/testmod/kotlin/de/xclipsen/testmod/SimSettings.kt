@@ -405,11 +405,15 @@ object SimSettings {
 	/** Not measured: a typical Mithril miner (gray Mithril 5 ticks, prismarine 8, light blue 15, Titanium 20). */
 	val MINING_SPEED = int("miningSpeed", Category.MINING, 3000, 1, 100_000, "", "Mining Speed the server breaks ores with (HypixelOres.miningTicks).")
 
-	/** Not measured: mined Dwarven Mines ores stay bedrock this long. */
-	val ORE_REGEN_DELAY = int("oreRegenDelay", Category.MINING, 200, 0, 12_000, "ticks", "Ticks a mined Dwarven Mines ore stays bedrock before it regenerates.")
+	/** Wiki (Glacite Tunnels page): Mithril 15 s; la measured at most 20 s in the rest of the Dwarven Mines (2026-12-20). */
+	val ORE_REGEN_DELAY = int("oreRegenDelay", Category.MINING, 300, 0, 12_000, "ticks", "Ticks until mined Mithril and Titanium regenerate (bedrock meanwhile).")
 
-	/** Not measured: the same for the Glacite Tunnels (Umber, Tungsten, Glacite and the Mithril there). */
-	val GLACITE_REGEN_DELAY = int("glaciteRegenDelay", Category.MINING, 200, 0, 12_000, "ticks", "Ticks a mined Glacite Tunnels ore stays bedrock before it regenerates.")
+	/** Wiki: 2 minutes. */
+	val UMBER_TUNGSTEN_REGEN_DELAY =
+		int("umberTungstenRegenDelay", Category.MINING, 2400, 0, 12_000, "ticks", "Ticks until mined Umber and Tungsten regenerate (bedrock meanwhile).")
+
+	/** Wiki: 3 minutes. */
+	val GLACITE_REGEN_DELAY = int("glaciteRegenDelay", Category.MINING, 3600, 0, 12_000, "ticks", "Ticks until mined Glacite and gemstones regenerate (air meanwhile).")
 
 	/**
 	 * Titanium Insanium (wiki): mined Mithril turns into Titanium at once with 2.1–7.1 % by perk level (about 0.5 % without
@@ -418,7 +422,10 @@ object SimSettings {
 	val TITANIUM_CHANCE = double("titaniumChance", Category.MINING, 0.02, 0.0, 1.0, "", "Chance that a mined Mithril block turns into Titanium (polished diorite) at once.")
 
 	/** Off by default; 100 = one extra block per break on average, with the rule the mod learned (MiningSpreadFeature). */
-	val MINING_SPREAD = int("miningSpread", Category.MINING, 0, 0, 1000, "", "Mining Spread stat: 100 = one extra block of the same ore per break on average.")
+	val MINING_SPREAD = int("miningSpread", Category.MINING, 0, 0, 1000, "", "Mining Spread stat: 100 = one extra block of the same ore per break on average (gemstones use gemstoneSpread).")
+
+	/** Gemstones have their own stat on Hypixel (HypixelOres.isSpreadFamily). */
+	val GEMSTONE_SPREAD = double("gemstoneSpread", Category.MINING, 0.0, 0.0, 1000.0, "", "Gemstone Spread stat: Mining Spread for gemstones.")
 
 	/** Hypixel's high-ping rules (November 2026). */
 	val KEEP_PROGRESS = bool("keepProgress", Category.MINING, true, "Progress on a block is kept when switching to another block and back.")
