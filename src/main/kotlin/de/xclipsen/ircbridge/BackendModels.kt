@@ -446,6 +446,7 @@ class BridgeConfig {
 	@JvmField var commissionMacroStatusHudEnabled: Boolean = true
 	@JvmField var mineshaftAutoWarpInviteNames: String = ""
 	@JvmField var mineshaftAutoWarpInviteTimeoutSeconds: Int = 60
+	@JvmField var mineshaftAutoWarpAskWhenBusy: Boolean = true
 	@JvmField var deploybleModuleEnabled: Boolean = false
 	@JvmField var slayerModuleEnabled: Boolean = false
 	@JvmField var slayerSpawnAnnouncerEnabled: Boolean = true
@@ -838,6 +839,7 @@ class BridgeConfig {
 		it.commissionMacroStatusHudEnabled = commissionMacroStatusHudEnabled
 		it.mineshaftAutoWarpInviteNames = mineshaftAutoWarpInviteNames
 		it.mineshaftAutoWarpInviteTimeoutSeconds = mineshaftAutoWarpInviteTimeoutSeconds
+		it.mineshaftAutoWarpAskWhenBusy = mineshaftAutoWarpAskWhenBusy
 		it.deploybleModuleEnabled = deploybleModuleEnabled
 		it.slayerModuleEnabled = slayerModuleEnabled
 		it.slayerSpawnAnnouncerEnabled = slayerSpawnAnnouncerEnabled

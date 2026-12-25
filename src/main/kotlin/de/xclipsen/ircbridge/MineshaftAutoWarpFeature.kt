@@ -5,12 +5,15 @@ import de.xclipsen.ircbridge.automation.SentCommands
 import net.minecraft.ChatFormatting
 import net.minecraft.client.Minecraft
 import net.minecraft.core.BlockPos
+import net.minecraft.network.chat.ClickEvent
 import net.minecraft.network.chat.Component
+import net.minecraft.network.chat.HoverEvent
 
 /**
  * Warps the party into a Glacite Mineshaft whose corpses match the configured rule: lists the party when it is not
  * known, asks the leader for lead with `!ptme` and sends `/party warp` once it leads. With Invite Players set it also
- * invites those players into the player's own shafts and warps each one in as they join. Rules, chat parsing and the
+ * invites those players into the player's own shafts and warps each one in as they join. While a party member has a
+ * mineshaft of their own, it asks the player first and warps only after their click. Rules, chat parsing and the
  * spaced, capped command decisions are in `MineshaftAutoWarpLogic.kt`.
  */
 object MineshaftAutoWarpFeature {
@@ -66,7 +69,10 @@ object MineshaftAutoWarpFeature {
 			config.mineshaftAutoWarpWindowMs,
 			rule.matches(totalCounts()),
 			party,
-		) ?: return
+			config.mineshaftAutoWarpAskWhenBusy,
+		)
+		flow.takeQuestion()?.let(::askToWarp)
+		if (command == null) return
 		if (sendCommand(client, command.text, now)) {
 			flow.onSent(command, now, party)
 		}
@@ -92,6 +98,10 @@ object MineshaftAutoWarpFeature {
 		}
 
 		val now = System.currentTimeMillis()
+		MineshaftChat.shaftReport(normalized, localPlayerName(), now)?.let { report ->
+			if (!mineshaftActive || flow.isOwnShaftReport(report.name, now)) party.onShaftReport(report)
+			return
+		}
 		// Only a handover from a known leader; a `/party list` answer naming the player changes nothing.
 		val handedOver = party.leader != null && !party.isLocalLeader
 		party.onMessage(normalized)?.let { summoner ->
@@ -113,7 +123,20 @@ object MineshaftAutoWarpFeature {
 			return
 		}
 		MineshaftChat.warpFailure(normalized)?.let { failure -> flow.onWarpFailure(failure, now, party) }
-		MineshaftChat.partyEvent(normalized, localPlayerName())?.let { event -> flow.onPartyEvent(event, now)?.let(::chat) }
+		MineshaftChat.partyEvent(normalized, localPlayerName())?.let { event ->
+			if (event is MineshaftPartyEvent.InShaft) party.forgetShaftReport(event.name)
+			flow.onPartyEvent(event, now)?.let(::chat)
+		}
+	}
+
+	/** `/xclipsen mineshaftautowarp warp`, the click on [askToWarp]'s question; the next tick goes on with the warp. */
+	fun confirmWarp() {
+		val windowMs = XclipsenIrcBridgeClient.instance?.config()?.mineshaftAutoWarpWindowMs ?: return
+		when {
+			!mineshaftActive || !flow.okay() -> chat("no warp is waiting for your OK.")
+			flow.caveIn -> chat("too late, the shaft entrance has caved in.")
+			System.currentTimeMillis() - flow.enteredAt > windowMs -> chat("too late, the warp window is over.")
+		}
 	}
 
 	fun statusLine(): String {
@@ -121,6 +144,7 @@ object MineshaftAutoWarpFeature {
 		val total = totalCounts()
 		val ruleText = config.mineshaftAutoWarpCorpseRule.replace('=', ':').ifBlank { "none" }
 		val now = System.currentTimeMillis()
+		val ownShafts = party.shaftReports((if (mineshaftActive) flow.enteredAt else now) - MineshaftWarpFlow.SHAFT_REPORT_MS)
 		return "enabled=${config.mineshaftAutoWarpModuleEnabled}, inMineshaft=${FrozenCorpseDetector.isInMineshaftArea()}, " +
 			"state=${stateText(config, total).replace('=', ':')}, rule=$ruleText, " +
 			"source=${if (tabCorpses != null) "tab" else "entities"}, " +
@@ -131,7 +155,8 @@ object MineshaftAutoWarpFeature {
 			"leadRequests=${flow.leadRequests}/${MineshaftWarpFlow.MAX_LEAD_REQUESTS}, " +
 			"warps=${flow.warpAttempts}/${flow.warpCap}, " +
 			"inShaft=${flow.playersInShaft}/${MineshaftWarpFlow.MAX_SHAFT_PLAYERS}, " +
-			"invites=${flow.inviteStatus(now).replace('=', ':')}"
+			"invites=${flow.inviteStatus(now).replace('=', ':')}, " +
+			"ownShafts=${shaftText(ownShafts).replace('=', ':').ifEmpty { "none" }}"
 	}
 
 	/** `/xclipsen dev mineshaftautowarp tab`: the "Frozen Corpses:" widget as the tab list shows it now, and its counts. */
@@ -172,6 +197,7 @@ object MineshaftAutoWarpFeature {
 			!rule.matches(total) -> "corpses do not match the rule"
 			elapsed > config.mineshaftAutoWarpWindowMs -> "warp window over"
 			elapsed < delay -> "waiting ${delay - elapsed}ms"
+			flow.heldBy.isNotEmpty() -> "waiting for your click on [Warp anyway]"
 			alone && !flow.stepMode -> "no party"
 			!alone && (!party.known || party.leader == null) ->
 				if (flow.listRequests < MineshaftWarpFlow.MAX_LIST_REQUESTS) "checking the party" else "party leader unknown"
@@ -238,10 +264,24 @@ object MineshaftAutoWarpFeature {
 		return true
 	}
 
-	private fun chat(text: String) {
+	private fun askToWarp(shafts: List<MineshaftShaftReport>) {
+		chat(
+			"${shaftText(shafts)} ${if (shafts.size == 1) "has" else "have"} their own shaft right now. ",
+			Component.literal("[Warp anyway]").withStyle { style ->
+				style.withColor(ChatFormatting.GREEN)
+					.withClickEvent(ClickEvent.RunCommand(CONFIRM_COMMAND))
+					.withHoverEvent(HoverEvent.ShowText(Component.literal("Gets the lead and warps the party here. Without a click nobody is warped.")))
+			},
+		)
+	}
+
+	private fun shaftText(shafts: List<MineshaftShaftReport>): String = shafts.joinToString(" and ") { "${it.name} (${it.shaft})" }
+
+	private fun chat(text: String, action: Component = Component.empty()) {
 		Minecraft.getInstance().player?.sendSystemMessage(
 			Component.literal("[Xclipsen] ").withStyle(ChatFormatting.DARK_AQUA)
-				.append(Component.literal("Mineshaft AutoWarp: $text").withStyle(ChatFormatting.YELLOW)),
+				.append(Component.literal("Mineshaft AutoWarp: $text").withStyle(ChatFormatting.YELLOW))
+				.append(action),
 		)
 	}
 
@@ -249,6 +289,7 @@ object MineshaftAutoWarpFeature {
 		return Minecraft.getInstance().user.name
 	}
 
+	private const val CONFIRM_COMMAND = "/xclipsen mineshaftautowarp warp"
 	private const val FOREIGN_MINESHAFT_SUMMON_WINDOW_MS = 15_000L
 	private const val TAB_INTERVAL_TICKS = 10
 }
