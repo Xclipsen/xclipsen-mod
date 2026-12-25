@@ -1048,7 +1048,10 @@ function selectRun(index) {
 	state.dirty = true;
 }
 
-function showNotice(text = null) {
+/** What the 3D view has to say while it is not there (loading, failed); stays when another run is chosen. */
+let viewNotice = null;
+
+function showNotice(text = viewNotice) {
 	const missing = !state.run.hasPlayer;
 	if (missing) text = 'In diesem Log fehlen die Kamera-Zeilen, deshalb gibt es hier nur die Zahlen.';
 	$('notice').hidden = !text;
@@ -1220,9 +1223,11 @@ requestAnimationFrame(loop);
 
 if (runs.some((run) => run.hasPlayer)) {
 	try {
-		if (state.run.hasPlayer) showNotice('Die 3D-Ansicht lädt.');
+		viewNotice = 'Die 3D-Ansicht lädt.';
+		showNotice();
 		const THREE = await import(THREE_URL);
 		scene = new Scene(THREE, $('view'));
+		viewNotice = null;
 		if (state.run.hasPlayer) {
 			scene.load(state.run);
 			showNotice();
@@ -1231,7 +1236,8 @@ if (runs.some((run) => run.hasPlayer)) {
 	} catch (error) {
 		console.warn('replay: no 3D view', error);
 		scene = null;
-		showNotice('Die 3D-Ansicht lässt sich nicht starten. Dafür braucht die Seite Internet und WebGL. Zeitleiste und Zahlen gehen trotzdem.');
+		viewNotice = 'Die 3D-Ansicht lässt sich nicht starten. Dafür braucht die Seite Internet und WebGL. Zeitleiste und Zahlen gehen trotzdem.';
+		showNotice();
 	}
 }
 // For checks from the console and automated tests.

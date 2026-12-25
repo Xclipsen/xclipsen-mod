@@ -114,6 +114,18 @@ class Numbers(unittest.TestCase):
         self.assertIsNone(numbers['turn_waste'])
         self.assertAlmostEqual(numbers['pause'], 0.5)
 
+    def test_a_dig_goes_on_across_a_stale_click(self):
+        events = dict(EVENTS)
+        events[110] = ['STALE dig on 0, 65, 3 (crosshair elsewhere)', 'RESTART click on 0, 65, 3']
+        stale = story(events)
+        self.assertEqual(replay.numbers(stale)['ticks'], self.numbers['ticks'])
+        self.assertEqual([(dig.start, dig.end, dig.outcome) for dig in stale.digs], [(102, 130, 'broken'), (140, 160, 'broken')])
+
+    def test_a_break_without_its_start_line_still_counts(self):
+        events = dict(EVENTS)
+        del events[102]
+        self.assertEqual(replay.numbers(story(events))['ticks']['dig'], 48)
+
     def test_a_block_that_never_breaks_is_wasted_time(self):
         events = {**{tick: lines for tick, lines in EVENTS.items() if tick <= 102},
                   150: ['EXCLUDE 0, 65, 3 for 400t: not broken after 48t (expected 26)', 'DROP 0, 65, 3: not broken after 48t (expected 26)']}

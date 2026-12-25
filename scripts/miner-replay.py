@@ -320,6 +320,10 @@ class Story:
                 self.digs.append(dig)
             elif kind == 'broken':
                 if data['took'] is not None:
+                    if dig is None or dig.pos != data['pos']:
+                        # The bot counts a dig on across a stale click; there is no second "DIG started" line for it.
+                        close(tick, 'aborted', 'anderes Ziel')
+                        dig = self._resumed(data['pos'], tick - data['took'])
                     close(tick, 'broken', family=data['family'], expected=data['expected'])
                 else:
                     close(tick, 'aborted', 'schon weg')
@@ -350,6 +354,17 @@ class Story:
             last = self.warps[-1]
             if run.end - (last.end if last.end is not None else last.start) <= WARP_STOP_TICKS:
                 last.outcome, last.detail = 'stopped', run.stop_reason
+
+    def _resumed(self, pos, start):
+        """The dig on `pos` the bot had started at `start`, which a stale click had closed; else a new one from there."""
+        for dig in reversed(self.digs):
+            if dig.pos == pos and abs(dig.start - start) <= 1:
+                return dig
+            if dig.start < start - 1:
+                break
+        dig = Dig(max(start, self.run.start), pos)
+        self.digs.append(dig)
+        return dig
 
     def _categories(self):
         run = self.run
