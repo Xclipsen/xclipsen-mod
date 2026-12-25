@@ -19,7 +19,7 @@ hub | 14 | Goal behind a wall | -163,63,-110 | -99,39,-86 | no pull towards the 
 hub | 15 | Pond in the way | -105,67,-79 | -92,67,-79 | avoids water or gets out | foot | water<=40
 hub | 18 | Lava beside the goal | -79,56,-125 | -84,56,-117 | distance to danger | foot | lava>=1
 hub | 19a | Someone in the way | -143,67,122 | -103,67,122 | dodges a body | foot body=-123,67,122 | dodge<=40
-hub | 19b | Someone in the only way out | 68,66,-49 | 66,74,-73 | stops with a reason after 10 s | foot body=68,70,-66 | outcome=stops giveup<=240
+hub | 19b | Someone in the only way out | 65,68,-54 | 66,74,-73 | stops with a reason after 10 s | foot body=68,70,-66 | outcome=stops giveup<=240
 hub | 21a | Set back once | -143,67,122 | -103,67,122 | keeps going | foot lagBackBlocks=3 lagBackTimes=1 lagBackAfter=15 | resume<=10
 hub | 21b | Set back three times | -143,67,122 | -103,67,122 | a way around the spot | foot lagBackBlocks=3 lagBackTimes=3 lagBackAfter=15 | resume<=10
 hub | 22 | Pushed off a ledge | -113,53,-124 | -103,48,-125 | planning from below | foot pushSpeed=0.8 pushAfter=4 | replan<=10

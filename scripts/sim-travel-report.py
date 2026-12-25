@@ -304,7 +304,7 @@ def checks(run, m):
         return ["missing"]
     failed = []
     if ("outcome", "=", "stops") in rules:
-        if run.outcome in ("arrived", "timeout"):
+        if run.outcome in ("arrived", "timeout", "not started"):
             failed.append(run.outcome + " instead of giving up")
     else:
         if not m["arrived"]:
