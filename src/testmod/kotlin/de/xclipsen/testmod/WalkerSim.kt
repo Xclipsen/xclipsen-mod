@@ -60,6 +60,7 @@ object WalkerSim {
 		val pickobulus: String,
 		val cooldownTicks: Int,
 		val options: PickobulusPolicy.Options,
+		val properties: Properties,
 	)
 
 	private class Blast(val impact: BlockPos, val face: Vec3, val positions: List<BlockPos>, val value: Double, val goal: Int, val blocks: Int)
@@ -107,6 +108,7 @@ object WalkerSim {
 	private var refLength = HashMap<Int, Double>()
 
 	fun onEndTick(client: Minecraft) {
+		if (WalkerTrips.running) return WalkerTrips.onEndTick(client)
 		if (done) return
 		if (!loaded) {
 			loaded = true
@@ -119,6 +121,10 @@ object WalkerSim {
 		val config = config ?: return
 		if (!running) {
 			if (!AutoTest.forcesMouseGrab) return
+			if (WalkerTrips.start(config.properties)) {
+				done = true
+				return
+			}
 			start(client, config)
 			return
 		}
@@ -150,6 +156,7 @@ object WalkerSim {
 				maxHoldTicks = properties.getProperty("maxHold")?.toIntOrNull() ?: defaults.maxHoldTicks,
 				floorTicks = properties.getProperty("floor")?.toDoubleOrNull() ?: defaults.floorTicks,
 			),
+			properties,
 		)
 	}
 

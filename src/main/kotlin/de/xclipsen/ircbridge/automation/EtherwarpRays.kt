@@ -438,15 +438,17 @@ internal object EtherwarpRays {
 	/**
 	 * Whether the rotation's etherwarp from the eye hits [target] as robustly as [aimAt] prefers its aims: exactly, and
 	 * with its neighbours a few centimetres off at the target still hitting it ([robust]). An exact hit alone may sit on
-	 * a face's edge, where a rotation or position a little off on the server misses.
+	 * a face's edge, where a rotation or position a little off on the server misses. [share] shrinks that margin.
 	 */
-	fun hitsRobustly(cells: WarpCells, eyeX: Double, eyeY: Double, eyeZ: Double, yaw: Float, pitch: Float, target: Long, range: Double): Boolean {
+	fun hitsRobustly(
+		cells: WarpCells, eyeX: Double, eyeY: Double, eyeZ: Double, yaw: Float, pitch: Float, target: Long, range: Double, share: Float = 1.0f,
+	): Boolean {
 		val cx = BlockPos.getX(target) + 0.5 - eyeX
 		val cy = BlockPos.getY(target) + 0.5 - eyeY
 		val cz = BlockPos.getZ(target) + 0.5 - eyeZ
 		val look = DoubleArray(3)
 		return hitsTarget(cells, eyeX, eyeY, eyeZ, yaw, pitch, target, range, look) &&
-			robust(cells, eyeX, eyeY, eyeZ, yaw, pitch, aimMargin(sqrt(cx * cx + cy * cy + cz * cz)), target, range, look)
+			robust(cells, eyeX, eyeY, eyeZ, yaw, pitch, aimMargin(sqrt(cx * cx + cy * cy + cz * cz)) * share, target, range, look)
 	}
 
 	/** [robust]'s margin in degrees for a target whose centre is [centerDistance] from the eye: [AIM_MARGIN_BLOCKS] there. */

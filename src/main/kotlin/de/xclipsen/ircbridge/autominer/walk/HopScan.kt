@@ -1,0 +1,104 @@
+package de.xclipsen.ircbridge.autominer.walk
+
+import de.xclipsen.ircbridge.automation.EtherwarpRays
+import de.xclipsen.ircbridge.automation.WarpCells
+import kotlin.math.abs
+import kotlin.math.hypot
+
+/**
+ * Looks ahead along a [WalkPath] for the next warp while the feet run on (pure, unit-tested): every [step] tries one
+ * launch point a little further along ([SPACING] blocks apart, up to [HORIZON] ahead of the first) with [EtherwarpHops],
+ * so the search never costs more than one look per tick. [best] is the launch that brings the walk furthest per tick,
+ * the run to the launch point and the warp's own time included ([Pace]): a long etherwarp from around the next corner
+ * beats a short one from here.
+ */
+internal class HopScan(private val cells: WarpCells, private val path: WalkPath) {
+	/** What a way costs: running [ticksPerBlock], and a warp from the preparation's end until the feet run on. */
+	class Pace(val ticksPerBlock: Double, val etherwarpTicks: Double, val transmissionTicks: Double) {
+		fun ticks(hop: EtherwarpHops.Hop): Double = if (hop.isTransmission) transmissionTicks else etherwarpTicks
+
+		/** Path blocks a warp of [ticks] must skip to be worth it: [MIN_GAIN_TICKS] faster than running, at least [least]. */
+		fun minSaved(ticks: Double, least: Double): Double = maxOf(least, (ticks + MIN_GAIN_TICKS) / ticksPerBlock)
+	}
+
+	/** [hop] from the point of the path at arc length [arc] to the one at [landingArc]. */
+	class Launch(val hop: EtherwarpHops.Hop, val arc: Double, val landingArc: Double)
+
+	private val launches = ArrayList<Launch>()
+	private val point = DoubleArray(3)
+	private var nextArc = 0.0
+	private var tried = 0
+	private var ended = false
+
+	/** Enough launch points tried to choose one (or none left). */
+	val isReady: Boolean get() = tried >= MIN_TRIED || ended
+
+	/**
+	 * Tries the next launch point, from [first] blocks along the path on (the feet are at [progress] and pass the ones
+	 * before it). [skip] leaves targets out.
+	 */
+	fun step(progress: Double, first: Double, gear: CommissionWalker.WarpGear, pace: Pace, skip: (Long) -> Boolean) {
+		launches.removeAll { it.arc < progress - PASSED || skip(it.hop.target) }
+		if (nextArc < progress + first) nextArc = progress + first
+		ended = nextArc > path.length - SPACING
+		if (ended || nextArc > progress + first + HORIZON) return
+		val arc = nextArc
+		nextArc += SPACING
+		tried++
+		// Not on a jump or drop beyond its edge: the feet are in the air there.
+		val segment = path.segmentAt(arc)
+		if (path.segmentKind(segment) != WalkCells.WALK && arc - path.arcs[segment - 1] > ON_EDGE) return
+		path.pointAt(arc, point)
+		val from = path.cellAt(arc)
+		if (gear.slot >= 0) {
+			EtherwarpHops.find(
+				cells, point[0], point[1] + EtherwarpRays.SNEAK_EYE_HEIGHT, point[2], path, from, gear.range,
+				pace.minSaved(pace.etherwarpTicks, MIN_ETHERWARP_BLOCKS), skip = skip,
+			)?.let { launches += Launch(it, arc, path.cellArc(it.pathIndex)) }
+		}
+		if (gear.transmissionSlot >= 0) {
+			EtherwarpHops.findTransmission(
+				cells, point[0], point[1], point[2], path, from, gear.transmissionRange,
+				pace.minSaved(pace.transmissionTicks, MIN_TRANSMISSION_BLOCKS), skip = skip,
+			)?.let { launches += Launch(it, arc, path.cellArc(it.pathIndex)) }
+		}
+	}
+
+	/** The launch that covers the most path per tick from [progress] on among those [usable], or null when none found is worth it. */
+	fun best(progress: Double, pace: Pace, usable: (Launch) -> Boolean = { true }): Launch? =
+		launches.filter(usable).maxByOrNull { rate(it, progress, pace) }
+
+	private fun rate(launch: Launch, progress: Double, pace: Pace): Double =
+		(launch.landingArc - progress) / ((launch.arc - progress).coerceAtLeast(0.0) * pace.ticksPerBlock + pace.ticks(launch.hop))
+
+	companion object {
+		const val SPACING = 2.5
+		const val HORIZON = 20.0
+		const val MIN_TRIED = 4
+		/** This far onto a jump or drop the feet still stand on its first cell. */
+		private const val ON_EDGE = 0.3
+		/** A launch point this far behind the feet is passed. */
+		private const val PASSED = 1.0
+		/** A warp must bring the walk at least this much further than running in the same time. */
+		const val MIN_GAIN_TICKS = 3.0
+		/** Path blocks a warp saves at least, however slow the walk (its mana is worth more than a few steps). */
+		const val MIN_ETHERWARP_BLOCKS = 12.0
+		const val MIN_TRANSMISSION_BLOCKS = 7.0
+
+		/**
+		 * Ticks before the launch point the preparation starts: the hotbar key ([held] skips it), a turn of [degrees], and
+		 * for an etherwarp the sneak.
+		 */
+		fun prepareTicks(held: Boolean, degrees: Double, etherwarp: Boolean): Double =
+			BASE_TICKS + (if (held) 0.0 else HOTBAR_TICKS) + degrees / DEGREES_PER_TICK + (if (etherwarp) SNEAK_TICKS else 0.0)
+
+		private const val BASE_TICKS = 2.0
+		private const val HOTBAR_TICKS = 2.0
+		private const val DEGREES_PER_TICK = 16.0
+		private const val SNEAK_TICKS = 2.0
+
+		/** Camera turn (degrees) between two rotations. */
+		fun turn(fromYaw: Float, fromPitch: Float, toYaw: Float, toPitch: Float): Double =
+			hypot(abs(net.minecraft.util.Mth.wrapDegrees(toYaw - fromYaw)).toDouble(), (toPitch - fromPitch).toDouble())
+	}
+}

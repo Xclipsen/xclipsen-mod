@@ -46,8 +46,8 @@ internal object EtherwarpHops {
 	/**
 	 * The hop furthest along [path] from the path cell [fromIndex] (the one the feet stand at or head for) that saves at
 	 * least [minSaved] blocks of walking, seen from the sneaking eye ([eyeX], [eyeY], [eyeZ]) within [range]; null when
-	 * none does. Checks at most [maxChecks] cells with a full aim (each a few hundred short rays); [skip] leaves targets out
-	 * (ones the server turned down before).
+	 * none does. Cells whose top middle the eye sees get a full aim (a few hundred short rays), of the hidden ones only the
+	 * [maxChecks] furthest; [skip] leaves targets out (ones the server turned down before).
 	 */
 	fun find(
 		cells: WarpCells,
@@ -80,12 +80,22 @@ internal object EtherwarpHops {
 			val tz = BlockPos.getZ(target) + 0.5 - eyeZ
 			val distance = sqrt(tx * tx + ty * ty + tz * tz)
 			if (distance > range) continue
-			if (++checks > maxChecks) return null
+			// Cells whose middle is in plain sight always get their full aim; of the others only the first few.
+			if (!inPlainSight(cells, eyeX, eyeY, eyeZ, target, range, look) && ++checks > maxChecks) continue
 			if (!EtherwarpRays.aimAtInto(cells, eyeX, eyeY, eyeZ, target, range, 0L, out, look)) continue
 			if (!EtherwarpRays.hitsRobustly(cells, eyeX, eyeY, eyeZ, out[0], out[1], target, range)) continue
 			return Hop(target, EtherwarpRays.etherwarpLanding(cells, target), index, out[0], out[1], saved, distance)
 		}
 		return null
+	}
+
+	/** One ray from the eye hits [target] at the middle of its top. */
+	private fun inPlainSight(cells: WarpCells, eyeX: Double, eyeY: Double, eyeZ: Double, target: Long, range: Double, look: DoubleArray): Boolean {
+		val dx = BlockPos.getX(target) + 0.5 - eyeX
+		val dy = BlockPos.getY(target) + TOP_MIDDLE - eyeY
+		val dz = BlockPos.getZ(target) + 0.5 - eyeZ
+		EtherwarpRays.lookInto(EtherwarpRays.yawOf(dx, dz), EtherwarpRays.pitchOf(dx, dy, dz), look)
+		return EtherwarpRays.etherwarpTarget(cells, eyeX, eyeY, eyeZ, look[0], look[1], look[2], range) == target
 	}
 
 	/**
@@ -190,8 +200,10 @@ internal object EtherwarpHops {
 		return best
 	}
 
-	/** Full aims tried per search; the furthest cells come first, so the best hop is usually among the first few. */
-	const val MAX_CHECKS = 48
+	/** Full aims tried per search on cells that are not in plain sight, the furthest first. */
+	const val MAX_CHECKS = 24
+	/** Just below the top face, so the ray ends in the block and not in the air above it. */
+	private const val TOP_MIDDLE = 0.999
 	/** Fewer for transmissions: each tries several aims, and the search runs on the client tick. */
 	const val MAX_TRANSMISSION_CHECKS = 12
 	/** A transmission aims at this height above a landing cell's floor: the middle of the band that lands on it. */

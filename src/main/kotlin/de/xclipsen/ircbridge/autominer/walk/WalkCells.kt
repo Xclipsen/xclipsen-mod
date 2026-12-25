@@ -80,31 +80,6 @@ internal object WalkCells {
 	fun standable(cells: WarpCells, cell: Long): Boolean = standable(cells, BlockPos.getX(cell), BlockPos.getY(cell), BlockPos.getZ(cell))
 
 	/**
-	 * The standing cell under a player's feet at ([x], [y], [z]); on an edge, the standable column the body overlaps
-	 * nearest the feet. Null in the air.
-	 */
-	fun standingCell(cells: WarpCells, x: Double, y: Double, z: Double): Long? {
-		val feet = HideonleafRays.feetCell(cells, x, y, z)
-		if (standable(cells, feet)) return feet
-		val feetY = BlockPos.getY(feet)
-		var best: Long? = null
-		var bestDistance = Double.MAX_VALUE
-		for (cx in floor(x - BODY_HALF_WIDTH).toInt()..floor(x + BODY_HALF_WIDTH).toInt()) {
-			for (cz in floor(z - BODY_HALF_WIDTH).toInt()..floor(z + BODY_HALF_WIDTH).toInt()) {
-				for (cy in feetY - 1..feetY) {
-					if (!standable(cells, cx, cy, cz)) continue
-					val distance = (cx + 0.5 - x) * (cx + 0.5 - x) + (cz + 0.5 - z) * (cz + 0.5 - z)
-					if (distance < bestDistance) {
-						bestDistance = distance
-						best = BlockPos.asLong(cx, cy, cz)
-					}
-				}
-			}
-		}
-		return best
-	}
-
-	/**
 	 * Real feet height on standing cell (x, y, z): a bottom slab below gives y - 0.5 ([HideonleafRays.feetY]), a low
 	 * floor ([holds]) its top, so four snow layers give y - 0.625.
 	 */
@@ -136,7 +111,8 @@ internal object WalkCells {
 			val rise = feetY(cells, tx, y, tz) - feet
 			if (rise > STEP_HEIGHT && (rise > max(physics.stepHeight, physics.jumpReach) || !passable(cells.flags(x, y + 2, z)))) return NONE
 			out[0] = BlockPos.asLong(tx, y, tz)
-			return if (rise > physics.stepHeight) JUMP else WALK
+			// A low floor (snow) next to a full block lies deeper than a step: the feet leave the ground there.
+			return if (rise > physics.stepHeight) JUMP else if (rise < -STEP_HEIGHT) DROP else WALK
 		}
 		// One up: jump (or, with the Autostep talisman, step) onto the block in front, with room above the head here.
 		if (standable(cells, tx, y + 1, tz)) {
@@ -221,6 +197,106 @@ internal object WalkCells {
 		}
 		return true
 	}
+
+	/**
+	 * Whether a body walks the straight line from the feet at ([ax], [feet], [az]) in cell height [y] to ([bx], [bz]) by
+	 * itself: like [lineClear], but the feet follow the ground up and down steps within [STEP_HEIGHT] (slabs, snow), with
+	 * head room where it rises. Every column under the body (plus [LINE_MARGIN]) must hold it that close to the feet, so
+	 * the line never runs over an edge, a jump or something harmful. With [endY] the line must end on that cell height.
+	 * [stepUp] is the step height in force (the Autostep talisman walks up a full block); [moving]: the line starts at a
+	 * body under way, which may touch a wall there, so its first blocks are checked without the margin.
+	 */
+	fun lineWalkable(
+		cells: WarpCells, ax: Double, az: Double, bx: Double, bz: Double, y: Int, feet: Double,
+		endY: Int = Int.MIN_VALUE, stepUp: Double = STEP_HEIGHT, moving: Boolean = false,
+	): Boolean {
+		val dx = bx - ax
+		val dz = bz - az
+		val length = kotlin.math.sqrt(dx * dx + dz * dz)
+		val samples = (length / LINE_STEP).toInt() + 1
+		var level = feet
+		var cellY = y
+		var lastMin = Long.MIN_VALUE
+		var lastMax = Long.MIN_VALUE
+		for (sample in 0..samples) {
+			val t = sample.toDouble() / samples
+			val px = ax + dx * t
+			val pz = az + dz * t
+			val half = if (moving && length * t < MOVING_START) MOVING_HALF_WIDTH else BODY_HALF_WIDTH + LINE_MARGIN
+			val minX = kotlin.math.floor(px - half).toInt()
+			val maxX = kotlin.math.floor(px + half).toInt()
+			val minZ = kotlin.math.floor(pz - half).toInt()
+			val maxZ = kotlin.math.floor(pz + half).toInt()
+			val min = BlockPos.asLong(minX, 0, minZ)
+			val max = BlockPos.asLong(maxX, 0, maxZ)
+			if (min == lastMin && max == lastMax) continue
+			lastMin = min
+			lastMax = max
+			var top = Double.NEGATIVE_INFINITY
+			var topY = cellY
+			for (x in minX..maxX) for (z in minZ..maxZ) {
+				val columnY = levelFloor(cells, x, z, cellY, level, stepUp) ?: return false
+				val floor = feetY(cells, x, columnY, z)
+				if (floor > top) {
+					top = floor
+					topY = columnY
+				}
+			}
+			// The body rests on the highest floor under it: its head needs room over the lower columns too.
+			val head = kotlin.math.floor(top + BODY_HEIGHT).toInt()
+			for (x in minX..maxX) for (z in minZ..maxZ) for (y in topY + 1..head) if (!passable(cells.flags(x, y, z))) return false
+			level = top
+			cellY = topY
+		}
+		return endY == Int.MIN_VALUE || levelFloor(cells, kotlin.math.floor(bx).toInt(), kotlin.math.floor(bz).toInt(), cellY, level, stepUp) == endY
+	}
+
+	/** The standing cell height of column ([x], [z]) at most [stepUp] above and [STEP_HEIGHT] below [feet], nearest [y]; null without one. */
+	private fun levelFloor(cells: WarpCells, x: Int, z: Int, y: Int, feet: Double, stepUp: Double): Int? {
+		for (offset in LEVEL_OFFSETS) {
+			if (standable(cells, x, y + offset, z) && feetY(cells, x, y + offset, z) - feet in -STEP_HEIGHT..stepUp) return y + offset
+		}
+		return null
+	}
+
+	/**
+	 * The standing cell under the feet at ([x], [y], [z]); hanging over an edge, the standable column the body overlaps
+	 * that carries it (its floor at the feet, not a lower one beside it), nearest the feet. Null in the air or on nothing
+	 * standable.
+	 */
+	fun standingCell(cells: WarpCells, x: Double, y: Double, z: Double): Long? {
+		val feet = HideonleafRays.feetCell(cells, x, y, z)
+		if (standable(cells, feet)) return feet
+		val cellY = BlockPos.getY(feet)
+		var best: Long? = null
+		var bestDistance = Double.MAX_VALUE
+		for (cx in kotlin.math.floor(x - BODY_HALF_WIDTH).toInt()..kotlin.math.floor(x + BODY_HALF_WIDTH).toInt()) {
+			for (cz in kotlin.math.floor(z - BODY_HALF_WIDTH).toInt()..kotlin.math.floor(z + BODY_HALF_WIDTH).toInt()) {
+				for (cy in cellY - 1..cellY) {
+					if (!standable(cells, cx, cy, cz)) continue
+					val carries = kotlin.math.abs(feetY(cells, cx, cy, cz) - y) < CARRIES
+					val distance = (cx + 0.5 - x) * (cx + 0.5 - x) + (cz + 0.5 - z) * (cz + 0.5 - z) + if (carries) 0.0 else NOT_CARRYING
+					if (distance < bestDistance) {
+						bestDistance = distance
+						best = BlockPos.asLong(cx, cy, cz)
+					}
+				}
+			}
+		}
+		return best
+	}
+
+	/** A line of a moving body ([lineWalkable]) is checked this narrow over its first [MOVING_START] blocks. */
+	private const val MOVING_HALF_WIDTH = 0.25
+	private const val MOVING_START = 0.6
+
+	/** A floor this close to the feet carries them; any that does beats one that does not ([standingCell]). */
+	private const val CARRIES = 0.1
+	private const val NOT_CARRYING = 100.0
+
+	private val LEVEL_OFFSETS = intArrayOf(0, 1, -1)
+	/** The standing body's height, a hair less so a touching ceiling leaves room. */
+	private const val BODY_HEIGHT = 1.799
 
 	const val LINE_STEP = 0.2
 }

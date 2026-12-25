@@ -489,6 +489,12 @@ internal object HumanRotation {
 		return sentYaw == player.yRot && sentPitch == player.xRot
 	}
 
+	/** Yaw and pitch the server has (the last sent ones) into [out]; the camera's before the first packet. */
+	fun lastSent(player: LocalPlayer, out: FloatArray) {
+		out[0] = if (sentYaw.isNaN()) player.yRot else sentYaw
+		out[1] = if (sentPitch.isNaN()) player.xRot else sentPitch
+	}
+
 	/** Records the rotation of a sent movement or teleport confirmation packet; called from the network send path. */
 	fun onRotationSent(yaw: Float, pitch: Float) {
 		sentYaw = yaw

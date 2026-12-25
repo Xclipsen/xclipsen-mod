@@ -253,7 +253,7 @@ class WalkPlannerTest {
 	}
 
 	@Test
-	fun `on ice the follower brakes far earlier, never sprints and holds a walking pace`() {
+	fun `on ice the follower brakes far earlier, never sprints and holds a pace it can stop from`() {
 		assertEquals(2.2, WalkFollower.coastFactor(0.6), 0.01)
 		assertEquals(9.2, WalkFollower.coastFactor(0.98), 0.1)
 		val grid = WalkGrid.floor()
@@ -262,10 +262,12 @@ class WalkPlannerTest {
 		// 1.2 blocks before the end at 0.13: stone lets it walk on, ice already coasts in.
 		assertFalse(follower.update(14.3, 100.0, 0.5, 0.13, 0.0, true).brake)
 		assertTrue(follower.update(14.3, 100.0, 0.5, 0.13, 0.0, true, friction = 0.98).brake)
-		val ice = WalkFollower(grid, path)
-		val steer = ice.update(3.5, 100.0, 0.5, 0.2, 0.0, true, friction = 0.98)
+		val steer = WalkFollower(grid, path).update(3.5, 100.0, 0.5, 0.5, 0.0, true, friction = 0.98)
 		assertFalse(steer.sprint)
-		assertTrue(steer.brake, "above the ice pace")
+		assertTrue(steer.brake, "above the top ice pace")
+		// Two blocks of floor left in front: slower.
+		val short = WalkGrid.floor(x1 = 5)
+		assertTrue(WalkFollower(short, plan(short, cell(0, 100, 0), cell(4, 100, 9))).update(3.5, 100.0, 0.5, 0.3, 0.0, true, friction = 0.98).brake)
 	}
 
 	@Test

@@ -48,4 +48,23 @@ class EtherwarpStepTest {
 		assertFalse(EtherwarpStep.clickDropped(clickTick = 120L, droppedTick = 80L, pending = false))
 		assertFalse(EtherwarpStep.clickDropped(clickTick = -1L, droppedTick = -1L, pending = false))
 	}
+
+	@Test
+	fun `the click follows the aim within a few varied ticks`() {
+		assertEquals(0, EtherwarpStep.clickDelay(0.0))
+		assertEquals(3, EtherwarpStep.clickDelay(0.999))
+		val delays = (0 until 1000).map { EtherwarpStep.clickDelay(it / 1000.0) }
+		assertEquals(setOf(0, 1, 2, 3), delays.toSet())
+		assertTrue(delays.average() < 1.0)
+		// Chained clicks: never closer than five ticks, however fast the server lands the player.
+		val gaps = (0 until 1000).map { EtherwarpStep.clickGap(it / 1000.0) }
+		assertEquals(setOf(5, 6, 7, 8), gaps.toSet())
+		assertTrue(gaps.average() < 6.5)
+	}
+
+	@Test
+	fun `running on after the click is no landing`() {
+		// Six ticks of a run: a block per tick, no teleport yet.
+		assertEquals(LandingVerdict.WAIT, EtherwarpStep.landingVerdict(moved = 1.0, teleported = false, onLanding = false, ticksSinceClick = 6))
+	}
 }

@@ -9,6 +9,7 @@
   ],
   "client": [
     "GameRendererSkipLevelMixin",
+    "MinecraftRenderFrameMixin",
     "MinecraftSkipPresentMixin",
     "MouseHandlerGrabMixin"
   ],

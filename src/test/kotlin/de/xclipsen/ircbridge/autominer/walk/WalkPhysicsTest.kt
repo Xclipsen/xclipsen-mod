@@ -64,7 +64,7 @@ class WalkPhysicsTest {
 		val grid = WalkGrid().box(-5, 99, -5, 0, 99, 5).box(1, 97, -5, 10, 97, 5)
 		assertEquals(WalkCells.DROP, east(grid, WalkPhysics.VANILLA).first)
 		assertEquals(WalkCells.NONE, east(grid, WalkPhysics(safeFallDistance = 2.0)).first)
-		assertEquals(2.0 + WalkPhysics.FALL_FAILSAFE_MARGIN, WalkPhysics(safeFallDistance = 2.0).maxFall, 1e-9)
+		assertEquals(2.0 + WalkPhysics.UNPLANNED_FALL_MARGIN, WalkPhysics(safeFallDistance = 2.0).maxFall, 1e-9)
 		// No fall damage at all: the usual cap still holds.
 		assertEquals(WalkPhysics.MAX_DROP_CAP, WalkPhysics(fallDamageMultiplier = 0.0, safeFallDistance = 0.0).maxDrop)
 	}
