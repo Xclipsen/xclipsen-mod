@@ -21,6 +21,8 @@ internal class WalkFalls {
 		private set
 
 	private var landed = false
+	/** Tick of the last fall that landed: a second one soon after ends the run, also in another trip. */
+	private var lastLanding = -1L
 	private var lastX = 0.0
 	private var lastY = Double.NaN
 	private var lastZ = 0.0
@@ -47,6 +49,19 @@ internal class WalkFalls {
 		landed = depth > deep
 		if (!landed) setFrom(x, y, z)
 		return landed
+	}
+
+	/**
+	 * Why the fall of this tick ends the run, or null: [landed] is what [update] just said; in the air it must be very deep,
+	 * or deeper than a planned drop ([maxDrop]) with something [harmful] under the feet.
+	 */
+	fun stopReason(landed: Boolean, harmful: Boolean, maxDrop: Int, tick: Long): String? {
+		if (landed) {
+			val since = if (lastLanding < 0) -1L else tick - lastLanding
+			lastLanding = tick
+			return stopReason(depth, harmful, since)
+		}
+		return if (depth >= STOP_BLOCKS || (depth > maxDrop && harmful)) stopReason(depth, harmful, -1L) else null
 	}
 
 	private fun setFrom(x: Double, y: Double, z: Double) {

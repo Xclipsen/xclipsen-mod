@@ -8,9 +8,9 @@ import de.xclipsen.ircbridge.MacroLauncher
 import de.xclipsen.ircbridge.MiningSpreadFeature
 import de.xclipsen.ircbridge.automation.AutomationDebug
 import de.xclipsen.ircbridge.automation.safety.BotStopCause
-import de.xclipsen.ircbridge.autominer.walk.CommissionWalker
 import de.xclipsen.ircbridge.autominer.walk.MinerWalk
 import de.xclipsen.ircbridge.autominer.walk.OreSpots
+import de.xclipsen.ircbridge.autominer.walk.OreTrips
 import net.minecraft.client.KeyMapping
 import net.minecraft.client.Minecraft
 import net.minecraft.client.player.LocalPlayer
@@ -101,7 +101,7 @@ internal object AutoMinerDriver : MinerDriver {
 
 	override fun idleNote(nowMs: Long): String = when {
 		vein == null -> " (no ore in reach to choose a vein)"
-		walk.walker.phase == CommissionWalker.Phase.NO_SPOT -> " (none within ${WALK_RADIUS.toInt()} blocks of the start)"
+		walk.walker.phase == OreTrips.Phase.NO_SPOT -> " (none within ${WALK_RADIUS.toInt()} blocks of the start)"
 		else -> ""
 	}
 
@@ -140,9 +140,9 @@ internal object AutoMinerDriver : MinerDriver {
 	}
 
 	/** The plan's ore; spots only within [WALK_RADIUS] of the start, the ores they count anywhere in reach of them. */
-	private fun walkSettings(): CommissionWalker.Settings? {
+	private fun walkSettings(): OreTrips.Settings? {
 		val families = AutoMinerBot.plan?.families?.takeIf { it.isNotEmpty() } ?: return null
-		return CommissionWalker.Settings(
+		return OreTrips.Settings(
 			families, MinerWalk.ticksPerOre(families), playerRadius = MinerWalk.SPOT_PLAYER_RADIUS,
 			searchCost = WALK_SEARCH_COST, wideSearchNodes = WALK_WIDE_SEARCH_NODES, wideSearchCost = WALK_WIDE_SEARCH_COST,
 			spotAllowed = { cell -> MinerWalk.withinRadius(cell, startX, startY, startZ, WALK_RADIUS) },

@@ -165,6 +165,14 @@ internal object WalkCells {
 		return penalty
 	}
 
+	/** Something harmful (lava, fire, …) at or right beside feet cell [cell], diagonals and the floor included: no place to stop. */
+	fun nearHarm(cells: WarpCells, cell: Long): Boolean {
+		for (dx in -1..1) for (dz in -1..1) for (dy in -1..1) {
+			if (cells.flags(BlockPos.getX(cell) + dx, BlockPos.getY(cell) + dy, BlockPos.getZ(cell) + dz) and WarpBlocks.HARMFUL != 0) return true
+		}
+		return false
+	}
+
 	const val WALL_PENALTY = 0.12
 	const val EDGE_PENALTY = 0.5
 	const val HARM_PENALTY = 3.0
