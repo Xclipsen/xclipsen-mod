@@ -870,17 +870,16 @@ function drawDetail() {
 		pen.fillRect(place(at), bottom, 1, 4);
 		if (place(at) < width - 34) pen.fillText(clock(at, false), place(at) + 4, bottom + 11);
 	}
-	let taken = -Infinity;
-	for (const event of run.events) {
-		if (event[0] < from - 60 || event[0] > from + span) continue;
+	// Names where they fit: right of the axis labels and before the next mark.
+	const shown = run.events.filter((event) => event[0] >= from && event[0] <= from + span);
+	shown.forEach((event, index) => {
 		const x = place(event[0]);
 		sign(pen, event[1], x, top + 14, 5);
-		if (x + 9 > taken) {
-			pen.fillStyle = theme.ink;
-			pen.fillText(event[2], x + 9, top + 14.5);
-			taken = x + 17 + pen.measureText(event[2]).width;
-		}
-	}
+		const next = index + 1 < shown.length ? place(shown[index + 1][0]) - 6 : Infinity;
+		if (x < 48 || x + 9 + pen.measureText(event[2]).width > next) return;
+		pen.fillStyle = theme.ink;
+		pen.fillText(event[2], x + 9, top + 14.5);
+	});
 	pen.fillStyle = theme.page;
 	pen.fillRect(width / 2 - 2.5, 0, 5, bottom);
 	pen.fillStyle = theme.ink;
@@ -1110,7 +1109,7 @@ function drawVerdicts() {
 	const stop = run.events.find((event) => event[1] === 'stop');
 	const culprit = run.warps.find((warp) => warp.outcome === 'stopped');
 	const travel = culprit ? 'bad' : stop || good < hops.length * 0.8 ? 'middle' : hops.length ? 'good' : '';
-	const words = culprit ? 'Failsafe nach Warp' : stop ? 'Failsafe, nicht vom Warp' : hops.length ? (travel === 'good' ? 'kein Failsafe' : 'einige daneben') : '';
+	const words = culprit ? 'Failsafe nach Warp' : stop ? 'Failsafe, nicht vom Warp' : hops.length ? (travel === 'good' ? 'kein Failsafe' : hops.every((warp) => ['landed', 'failed'].includes(warp.outcome)) ? 'einige abgebrochen' : 'einige daneben') : '';
 	cards.push(card(travel, 'Löst Warpen den Failsafe aus?', hops.length ? `${good} von ${hops.length}` : 'Kein Warp', words,
 		hops.length ? 'Warps sind da gelandet, wo er hinwollte.' : 'In diesem Lauf hat er nicht gewarpt.',
 		[snow.length ? `Auf Schneelagen: ${snowGood} von ${snow.length}.` : hops.some((warp) => warp.ground) ? 'Keiner davon ging auf Schneelagen.' : '', stop ? `Gestoppt: ${stop[3]}.` : ''].filter(Boolean).join(' '),
