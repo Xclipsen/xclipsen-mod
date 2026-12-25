@@ -25,7 +25,7 @@ Create a new module only when its purpose is clearly distinct. Before writing a 
 | Commissions, mining speed | `CommissionTracker`, `MiningSpeedTracker` |
 | Glacite corpses | `FrozenCorpseDetector`; the whole shaft at once: `MineshaftCorpseWidget` (tab list "Frozen Corpses:") |
 | Tab list widgets ("Commissions:", "Powders:", …) | `TabListLines.read(client)`: plain lines in display order |
-| Hypixel party (members, leader, joins) from chat | `MineshaftPartyTracker`, `MineshaftChat.partyEvent` (`MineshaftAutoWarpLogic.kt`) |
+| Hypixel party (members, leader, joins, their own mineshafts) from chat | `MineshaftPartyTracker`, `MineshaftChat.partyEvent` / `shaftReport` (`MineshaftAutoWarpLogic.kt`) |
 | World/session changed, stale async results | `ClientSessionLifecycle` |
 | X-ray box (fill, wireframe or both) and tracer around an entity or block | `SafariEspRenderer.renderBoxes` / `renderBox` with `EspBoxStyle` (Safari ESPs, Visitor Helper, Sven 5 Solver) |
 | A macro (a bot that plays for the player) the B launcher can start and stop | one `LauncherMacro` in `MacroLauncher.macros`: `isRunning`, a cheap `blocker` (why it cannot start now), `setup` (its "Profile on Start" / "Loadout on Start" fields, declared with `macroStartSetup` in its settings and checked in `normalizeMacroStartSetup`), `start` (runs after the loadout swap; the profile follows once the macro runs), `stop`. Its own key and commands start it through `MacroLauncher.start` / `startOrCancel`, never `start` directly |

@@ -263,6 +263,12 @@ internal object MiningSettings {
 				rangeMessage = "Mineshaft AutoWarp window must be between 5000 and 60000 ms.",
 				parse = ::parseTrimmedLong,
 			)
+			toggle(
+				"Ask When Others Have a Shaft",
+				{ it.mineshaftAutoWarpAskWhenBusy }, { config, value -> config.mineshaftAutoWarpAskWhenBusy = value },
+				description = "When a party member wrote \"Entered a ... mineshaft!\" in party chat in the last 2 minutes, asks you in chat " +
+					"and takes the lead and warps only after your click. Without a click nobody is pulled out of their shaft.",
+			)
 		}
 		group("Invites") {
 			text(
