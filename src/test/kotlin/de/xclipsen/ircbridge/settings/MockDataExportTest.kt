@@ -75,7 +75,7 @@ class MockDataExportTest {
 					// Which toggle or choice of this module does the row depend on?
 					for ((i, other) in flat.withIndex()) {
 						if (other === s) continue
-						if (other is ToggleSetting) {
+						runCatching { if (other is ToggleSetting) {
 							val p = base.copy(); val now = other.get(p); other.set(p, !now)
 							val v2 = runCatching { s.isVisible(p) }.getOrDefault(true); val e2 = runCatching { s.isEnabled(p) }.getOrDefault(true)
 							if (v2 != visible) m["show"] = mapOf("i" to i, "v" to if (visible) now else !now)
@@ -86,7 +86,7 @@ class MockDataExportTest {
 							val opts = runCatching { d.options(base) }.getOrDefault(emptyList())
 							opts.forEachIndexed { k, value -> val p = base.copy(); d.set(p, value); if (runCatching { s.isVisible(p) }.getOrDefault(true)) shown += k }
 							if (shown.size != opts.size && shown.isNotEmpty()) m["showIn"] = mapOf("i" to i, "in" to shown)
-						}
+						} }
 					}
 					if (!visible && "show" !in m && "showIn" !in m) m["hidden"] = true
 					m

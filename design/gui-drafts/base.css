@@ -1,0 +1,22 @@
+/* Shared by every draft: the stage in GUI pixels, the game behind the menu, and the HUD text. No design here. */
+@import url('https://fonts.googleapis.com/css2?family=Pixelify+Sans:wght@400..600&display=swap');
+*, *::before, *::after { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; overflow: hidden; background: #000; }
+#stage { position: absolute; left: 0; top: 0; transform-origin: 0 0; overflow: hidden; color-scheme: dark; user-select: none; -webkit-user-select: none; }
+#game { position: absolute; inset: -12px; background-size: cover; background-position: center; filter: blur(var(--game-blur, 0px)) brightness(var(--game-dim, 1)) saturate(var(--game-sat, 1)); transition: filter .2s; }
+#stage.closed #game { filter: none; }
+#menu { position: absolute; inset: 0; }
+#stage.closed #menu { visibility: hidden; }
+.reopen { display: none; position: absolute; left: 50%; bottom: 24px; transform: translateX(-50%); padding: 6px 12px; border: 0; border-radius: 6px; font: 500 10px system-ui, sans-serif; color: #fff; background: rgb(0 0 0 / .7); cursor: pointer; }
+#stage.closed .reopen { display: block; }
+input, button, select { font: inherit; color: inherit; letter-spacing: inherit; }
+button { cursor: pointer; }
+input { user-select: text; -webkit-user-select: text; }
+.hud-el { width: max-content; font: 400 9px/10px 'Pixelify Sans', monospace; white-space: pre; text-shadow: 1px 1px 0 rgb(0 0 0 / .75); transform-origin: 0 0; }
+.hud-card { padding: 5px 40px 5px 6px; background: rgb(18 18 18 / .82); }
+.cp-plane { position: relative; height: 70px; cursor: crosshair; touch-action: none; }
+.cp-hue { position: relative; height: 8px; margin-top: 5px; cursor: ew-resize; touch-action: none; background: linear-gradient(to right, red, #ff0, #0f0, #0ff, #00f, #f0f, red); }
+.cp-knob, .cp-mark { position: absolute; width: 8px; height: 8px; margin: -4px; border: 1.5px solid #fff; border-radius: 50%; box-shadow: 0 0 0 1px rgb(0 0 0 / .5); pointer-events: none; }
+.cp-mark { top: 50%; }
+.cp-hex { width: 100%; margin-top: 6px; }
+@media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation-duration: .01ms !important; transition-duration: .01ms !important; } }

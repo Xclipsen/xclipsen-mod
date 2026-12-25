@@ -1,0 +1,84 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Xclipsen-Menü: sechs Entwürfe</title>
+<meta name="claude:search" content="Sechs klickbare Entwürfe für das Menü der Xclipsen Mod in Minecraft. Oben wechselt man zwischen den Entwürfen, darunter läuft jeder mit echten Modulen, Suche, Schaltern, Reglern und Editoren über einem Spielbild. Auch bekannt als ClickGUI-Mockups oder Mod-Menü-Prototypen.">
+<style>
+/* Layout: one slim bar with the six names, the draft below it fills the rest. */
+:root { --bar: #17181C; --bar-2: #24262C; --ink: #F1F2F5; --mute: #A3A7B3; --mark: #F1F2F5; --body: system-ui, -apple-system, 'Segoe UI', sans-serif; color-scheme: dark; }
+* { box-sizing: border-box; }
+html, body { height: 100%; margin: 0; }
+body { display: flex; flex-direction: column; background: var(--bar); color: var(--ink); font: 14px/1.4 var(--body); }
+header { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; padding: 8px 16px; }
+nav { display: flex; flex-wrap: wrap; gap: 4px; }
+button { font: inherit; color: var(--mute); background: none; border: 0; border-radius: 6px; padding: 6px 12px; cursor: pointer; }
+button:hover { color: var(--ink); background: var(--bar-2); }
+button[aria-current="true"], button[aria-pressed="true"] { color: var(--bar); background: var(--mark); font-weight: 600; }
+:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
+.tools { margin-left: auto; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; color: var(--mute); }
+.tools > span { display: inline-flex; align-items: center; gap: 4px; }
+.swatch { width: 20px; height: 20px; padding: 0; border-radius: 50%; }
+.swatch:hover { background: var(--c); }
+.swatch[aria-pressed="true"] { background: var(--c); outline: 2px solid var(--ink); outline-offset: 2px; }
+.swatch.own { background: conic-gradient(#8B5CF6, #36C5F0, #38E8B0, #FFC53D, #FF6B3D, #8B5CF6); }
+p { margin: 0; padding: 0 16px 10px; color: var(--mute); max-width: 120ch; text-wrap: pretty; }
+p b { color: var(--ink); font-weight: 600; }
+main { flex: 1; min-height: 0; background: #000; }
+iframe { display: block; width: 100%; height: 100%; border: 0; }
+</style>
+</head>
+<body>
+<header>
+	<nav id="tabs" aria-label="Entwürfe"></nav>
+	<div class="tools">
+		<span id="accents">Akzent</span>
+		<span id="gui">GUI Scale</span>
+		<span id="bg">Hintergrund</span>
+	</div>
+</header>
+<p id="about"></p>
+<main><iframe id="view" title="Entwurf"></iframe></main>
+<script>
+const DRAFTS = [
+	{ id: 'spalten', name: '1 Spalten', text: 'Alle Module auf einen Blick, eine Spalte pro Bereich, wie bei NoammAddons. Linksklick schaltet, Rechtsklick klappt die Einstellungen direkt in der Spalte auf. Editoren öffnen sich als breite Spalte daneben.' },
+	{ id: 'liste', name: '2 Eine Liste', text: 'Nur eine Liste in der Mitte mit der Suche obendrüber. Ein Klick klappt die Zeile auf, Einstellungen und Editoren stehen genau dort.' },
+	{ id: 'tippen', name: '3 Tippen', text: 'Ein kleines Feld statt eines Menüs. Du tippst, was du willst, und änderst es sofort mit den Pfeiltasten: Module, Einstellungen, Sounds, Waypoints, alles in einer Suche.' },
+	{ id: 'kacheln', name: '4 Kacheln', text: 'Wie das Kontrollzentrum am Handy. Deine wichtigsten Module sind Kacheln mit ihrem Regler oder Live-Wert, und jede Kachel wächst beim Öffnen auf.' },
+	{ id: 'live', name: '5 Live', text: 'Das Spiel bleibt sichtbar, das Menü ist nur eine schmale Leiste rechts. Du ziehst HUDs direkt im Bild und siehst jede Änderung sofort.' },
+	{ id: 'inseln', name: '6 Inseln', text: 'Eine Karte mit den SkyBlock-Inseln. Du klickst auf die Insel und bekommst genau die Module, die dort arbeiten. Die Insel, auf der du stehst, ist schon offen.' },
+];
+const ACCENTS = [['default', 'Farbe des Entwurfs'], ['#8B5CF6', 'Lila'], ['#36C5F0', 'Hellblau'], ['#38E8B0', 'Mint'], ['#FF6B3D', 'Orange'], ['#FF5C8A', 'Pink']];
+const state = { draft: 0, accent: 'default', gui: 2, bg: 'autumn' };
+try { Object.assign(state, JSON.parse(localStorage.getItem('xclipsen-drafts') || '{}')); } catch {}
+const view = document.getElementById('view'), send = (m) => view.contentWindow?.postMessage(m, '*');
+const save = () => { try { localStorage.setItem('xclipsen-drafts', JSON.stringify(state)); } catch {} };
+const button = (host, label, pressed, run, cls) => { const b = document.createElement('button'); b.type = 'button'; if (cls) { b.className = cls; b.title = label; b.setAttribute('aria-label', label); } else b.textContent = label; b.setAttribute('aria-pressed', pressed); b.onclick = run; host.append(b); return b; };
+function show(i) {
+	state.draft = i; const d = DRAFTS[i];
+	const accent = state.accent === 'default' ? '' : '&accent=' + state.accent.slice(1);
+	view.src = `${d.id}.html?gui=${state.gui}&bg=${state.bg}${accent}`;
+	view.title = d.name;
+	document.getElementById('about').textContent = d.text;
+	if (location.hash !== '#' + d.id) history.replaceState(null, '', '#' + d.id);
+	bar(); save();
+}
+function bar() {
+	const tabs = document.getElementById('tabs'); tabs.replaceChildren();
+	DRAFTS.forEach((d, i) => { const b = button(tabs, d.name, false, () => show(i)); b.removeAttribute('aria-pressed'); b.setAttribute('aria-current', i === state.draft); });
+	const acc = document.getElementById('accents'); acc.replaceChildren('Akzent');
+	ACCENTS.forEach(([hex, label]) => button(acc, label, state.accent === hex, () => { state.accent = hex; send({ accent: hex }); bar(); save(); }, 'swatch' + (hex === 'default' ? ' own' : '')).style.setProperty('--c', hex === 'default' ? 'transparent' : hex));
+	const gui = document.getElementById('gui'); gui.replaceChildren('GUI Scale');
+	[2, 3].forEach((n) => button(gui, String(n), state.gui === n, () => { state.gui = n; send({ gui: n }); bar(); save(); }));
+	const bg = document.getElementById('bg'); bg.replaceChildren('Hintergrund');
+	[['autumn', 'Herbst'], ['crimson', 'Crimson Isle']].forEach(([id, label]) => button(bg, label, state.bg === id, () => { state.bg = id; send({ bg: id }); bar(); save(); }));
+	document.querySelectorAll('.swatch:not(.own)').forEach((b) => { b.style.background = b.style.getPropertyValue('--c'); });
+}
+view.addEventListener('load', () => { view.contentWindow?.focus(); });
+const fromHash = () => { const i = DRAFTS.findIndex((d) => '#' + d.id === location.hash); if (i >= 0 && (i !== state.draft || !view.src)) show(i); return i; };
+addEventListener('hashchange', fromHash);
+if (fromHash() < 0) show(Math.min(state.draft, DRAFTS.length - 1));
+</script>
+</body>
+</html>
