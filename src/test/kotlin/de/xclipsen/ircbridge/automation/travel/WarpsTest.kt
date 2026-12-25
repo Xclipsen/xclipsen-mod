@@ -1,0 +1,68 @@
+package de.xclipsen.ircbridge.automation.travel
+
+import de.xclipsen.ircbridge.IslandType
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
+import kotlin.test.assertFalse
+import kotlin.test.assertNotNull
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+
+/** The bundled list of `/warp` destinations. */
+class WarpsTest {
+	private val warps = Warps.parse(Warps.resource())
+
+	@Test
+	fun `every line of the list is sound`() {
+		assertEquals(48, warps.size)
+		val names = warps.flatMap { it.aliases + it.id }
+		assertEquals(names.size, names.toSet().size, "a name is there twice")
+		for (warp in warps) {
+			assertNotNull(warp.island.modeIdentifier, "${warp.id} is on no real island")
+			if (warp.usable) assertNotNull(warp.landing, "${warp.id} has no landing")
+		}
+	}
+
+	@Test
+	fun `a bad list is refused`() {
+		fun list(vararg lines: String) = """{"format": 1, "warps": [${lines.joinToString()}]}"""
+		fun line(id: String = "forge", island: String = "DWARVEN_MINES", at: String = "[0.5, 149, -67.5]", also: String = "[]", radius: Int = 5) =
+			"""{"id": "$id", "also": $also, "island": "$island", "at": $at, "radius": $radius, "needs": "scroll", "usable": true}"""
+		assertEquals(1, Warps.parse(list(line())).size)
+		assertFailsWith<IllegalArgumentException> { Warps.parse(list(line(), line())) }
+		assertFailsWith<IllegalArgumentException> { Warps.parse(list(line(), line(id = "camp", also = "[\"forge\"]"))) }
+		assertFailsWith<IllegalArgumentException> { Warps.parse(list(line(island = "MOON"))) }
+		assertFailsWith<IllegalArgumentException> { Warps.parse(list(line(at = "null"))) }
+		assertFailsWith<IllegalArgumentException> { Warps.parse(list(line(at = "[0.5, 1490, -67.5]"))) }
+		assertFailsWith<IllegalArgumentException> { Warps.parse(list(line(radius = 0))) }
+		assertFailsWith<IllegalArgumentException> { Warps.parse(list(line(id = "forge now"))) }
+	}
+
+	@Test
+	fun `a destination is known by each of its names`() {
+		assertEquals("camp", Warps.byName("basecamp")?.id)
+		assertEquals("camp", Warps.byName("CAMP")?.id)
+		assertEquals("galatea", Warps.byName("moonglade")?.id)
+		assertNull(Warps.byName("nowhere"))
+	}
+
+	@Test
+	fun `drawn, movable and event destinations are never taken`() {
+		val memory = FakeWarpMemory().memory
+		val offered = IslandType.entries.flatMap { memory.usable(it, FakeWarpWorld.START_MS) }.map { it.id }.toSet()
+		for (id in listOf("crystals", "garden", "home", "carnival")) assertFalse(id in offered, id)
+		assertTrue("forge" in offered)
+	}
+
+	@Test
+	fun `the Crystal Hollows warp counts only once it was seen to keep the server`() {
+		val fake = FakeWarpMemory()
+		fun offered() = fake.memory.usable(IslandType.CRYSTAL_HOLLOWS, FakeWarpWorld.START_MS).map { it.id }
+		assertEquals(emptyList(), offered())
+		fake.learned["nucleus"] = LearnedWarp().apply { lobby = LearnedWarp.NEW_LOBBY }
+		assertEquals(emptyList(), offered())
+		fake.learned["nucleus"] = LearnedWarp().apply { lobby = LearnedWarp.SAME_LOBBY }
+		assertEquals(listOf("nucleus"), offered())
+	}
+}
