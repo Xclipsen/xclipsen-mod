@@ -83,7 +83,7 @@ class BlockClimbTest {
 	fun `up at eight and a half ticks a block, whatever the speed`() {
 		for (state in listOf(ladder, vine)) for (speed in SPEEDS) {
 			val body = atFoot(wall(state), speed)
-			while (body.y < FLOOR + 2) body.tick(1, 0, false, false, false)
+			repeat(25) { body.tick(1, 0, false, false, false) }
 			val from = body.y
 			repeat(50) { body.tick(1, 0, false, true, false) }
 			assertEquals(0.1176, (body.y - from) / 50, 0.0005, "$state at $speed")
