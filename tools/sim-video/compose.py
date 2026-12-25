@@ -23,6 +23,7 @@ MEGABYTES = 23.5
 BEFORE, AFTER = 1.1, 0.9  # seconds each trip stands still at its start and at its end
 FADE = 0.15
 MARK_TICKS = 16
+BURNS = 160  # ticks after the last touch of fire
 BACK, CARD, EDGE = (13, 13, 18), (23, 24, 32), (52, 54, 68)
 WHITE, GRAY, DIM = (244, 245, 250), (168, 172, 188), (104, 108, 124)
 YELLOW, VIOLET, RED, GREEN, BLUE, ORANGE = (255, 230, 0), (200, 100, 255), (255, 92, 92), (112, 226, 150), (110, 180, 255), (255, 166, 64)
@@ -79,10 +80,14 @@ def marks(trip, terrain):
         if still >= 6:
             found.append((i - still, f"steht still, {number(still / TICKS)} s", RED))
         still = 0
+    lit = -BURNS
     for i, (a, b) in enumerate(zip(rows, rows[1:])):
+        place = burning(terrain, b["at"])
+        if place:
+            lit = i + 1
         if b["hp"] < a["hp"]:
-            place = burning(terrain, b["at"])
-            found.append((i + 1, "Schaden, steht im Feuer" if place == "Feuer" else "Schaden, steht in Lava" if place else "Schaden", RED))
+            text = "Schaden, steht im Feuer" if place == "Feuer" else "Schaden, steht in Lava" if place else "Schaden, brennt noch" if i + 1 - lit < BURNS else "Schaden"
+            found.append((i + 1, text, RED))
         if "J" in b["keys"] and "J" not in a["keys"]:
             found.append((i + 1, "Sprung", BLUE))
     if trip.outcome == "arrived":
