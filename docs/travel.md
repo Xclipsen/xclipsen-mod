@@ -44,7 +44,8 @@ The bot itself keeps `AutomationInput` active while it runs and has its failsafe
 ## How a trip works
 
 1. The way is searched on foot (`WalkSearch`, 3000 nodes per tick, the keys up meanwhile). A goal outside the loaded world,
-   or one no way leads to exactly, is walked in legs: as near as the search came, then again from there. Two legs in a row
+   or one no way leads to exactly, is walked in legs: as near as the search came, then again from there. A leg never ends in
+   or beside something harmful (fire, lava), because the feet stand there until the next one is planned. Two legs in a row
    that bring it less than 4 blocks closer, or 24 legs, give the goal up.
 2. The feet follow the smoothed way, the camera looks 4 to 6 blocks ahead on it, the nearest of the eight WASD directions
    goes there.

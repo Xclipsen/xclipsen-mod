@@ -143,6 +143,23 @@ class WalkPlannerTest {
 	}
 
 	@Test
+	fun `a leg ends away from anything harmful`() {
+		// The way to the closed room ends beside its wall at x 13; fire burns beside the last two cells.
+		val grid = WalkGrid.floor().box(14, 100, -3, 20, 102, 3).carve(15, 100, -2, 19, 101, 2).set(13, 100, 1, WalkGrid.LAVA)
+		val raw = assertNotNull(WalkSearch(grid, cell(0, 100, 0), cell(17, 100, 0), maxNodes = 5_000).also { it.runAll() }.partialPath())
+		assertTrue(WalkCells.nearHarm(grid, raw.cells.last()))
+		val leg = raw.endAwayFromHarm(grid)
+		assertFalse(WalkCells.nearHarm(grid, leg.cells.last()))
+		assertEquals(raw.cells.take(leg.cells.size), leg.cells.toList())
+		assertEquals(leg.cells.size, leg.kinds.size)
+		assertTrue(leg.cells.size >= raw.cells.size - 4, "only the end is cut: ${leg.cells.size} of ${raw.cells.size}")
+		// Nowhere to stop on the whole way: better go on than stay.
+		val burning = WalkGrid.floor().box(-20, 100, 1, 40, 100, 1, WalkGrid.LAVA).box(-20, 100, -1, 40, 100, -1, WalkGrid.LAVA)
+		val along = assertNotNull(WalkSearch(burning, cell(0, 100, 0), cell(3, 100, 0)).also { it.runAll() }.partialPath())
+		assertEquals(along.cells.size, WalkPath.Raw(along.cells, along.kinds, along.cost).endAwayFromHarm(burning).cells.size)
+	}
+
+	@Test
 	fun `the Dijkstra flood settles every cell within its cost`() {
 		val grid = wallWithGaps()
 		val search = WalkSearch(grid, cell(0, 100, 0), maxCost = 16.0)

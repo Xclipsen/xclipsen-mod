@@ -1016,7 +1016,7 @@ internal class Traveler(
 		if (planner.run(SEARCH_SLICE) == WalkSearch.Status.RUNNING) return
 		replanner = null
 		// In legs it goes as far as the loaded world lets it: the partial path towards the goal is the next leg.
-		val raw = if (planner.found || trip.inLegs) planner.partialPath()?.takeIf { it.cells.size > 1 || planner.found } else null
+		var raw = if (planner.found || trip.inLegs) planner.partialPath()?.takeIf { it.cells.size > 1 || planner.found } else null
 		if (raw == null && planCells === cellsAroundPlayers) {
 			// No way around the player: straight on, they may move.
 			planCells = liveCells
@@ -1024,6 +1024,8 @@ internal class Traveler(
 			return
 		}
 		if (raw == null) return fail(Failure.NO_WAY, "no way to ${state.label} from ${short(planner.start)} ($replanReason)")
+		// The feet stand and coast at the end of a leg while the next one is planned: not in or beside fire or lava.
+		if (!planner.found && state.goal?.contains(raw.cells.last()) != true) raw = raw.endAwayFromHarm(planCells)
 		val path = WalkPath.smooth(planCells, raw)
 		trip.path = path
 		log("REPLAN ($replanReason): ${path.cells.size} cells, ${fmt(path.length)} blocks${if (planner.found) "" else " (a leg towards the goal)"}")
