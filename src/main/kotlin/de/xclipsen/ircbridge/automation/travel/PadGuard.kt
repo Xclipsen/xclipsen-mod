@@ -208,7 +208,7 @@ internal class PadGuard(listed: List<TravelPad>, private val blocks: PadBlocks =
 	}
 
 	companion object {
-		/** Cells around a pad that stay closed (measured on the island maps: no place is lost by it; docs/travel-pads.md). */
+		/** Cells around a pad that stay closed (measured on the island maps: 4 of 23,000 places are lost by it; docs/travel-pads.md). */
 		const val MARGIN = 2
 
 		/** Heights of body cells that count as on a pad: from one below its block (the head in a portal) to a jump above. */
