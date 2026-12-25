@@ -1,0 +1,24 @@
+# Trips of the travel simulation. The columns: README.md in this folder.
+
+island | spiders_den | SPIDER_DEN | -203,83,-233 | overworld
+
+pad | exit | -385,118,-263 | -384,118,-260 | THE_END
+pad | exit | -199,82,-230 | -195,82,-226 | HUB
+pad | exit | -358,86,-354 | -355,86,-353 | CRIMSON_ISLE
+
+spiders_den | 2 | Spawn to the Archaeologist | -203,83,-233 | -355,111,-279 | rounded corners at speed | - | corner>=50
+spiders_den | 3 | Low passage to the barrier path | -387,109,-217 | -373,110,-212 | passage one wide and two high | foot | stalls=0 jumps=0
+spiders_den | 4a | Stairs up | -251,45,-253 | -266,62,-275 | real cost of stairs | foot | time<=1.15
+spiders_den | 4b | Stairs down | -266,62,-275 | -251,45,-253 | real cost of stairs | foot | time<=1.15
+spiders_den | 5 | Slope of full blocks | -332,93,-314 | -341,111,-283 | Autostep steps, jumps without it | foot | autostepjumps=0
+spiders_den | 9 | Muddy ledge | -326,92,-321 | -288,88,-324 | an edge one block wide | foot | falls=0
+spiders_den | 30a | Spawn to Arachne's Burrow | -203,83,-233 | -323,93,-198 | a daily way | - | still<=10
+spiders_den | 30b | Spawn to the Gravel Mines | -203,83,-233 | -258,80,-317 | a daily way | foot | stalls=0
+spiders_den | 31a | Shore to shore, east pond | -279,86,-289 | -279,84,-316 | a dry stand at the water as the goal | foot | water<=20 stop<=0.5
+spiders_den | 31b | Shore to shore, north pond | -309,96,-184 | -314,96,-154 | a dry stand at the water as the goal | foot | water<=20 stop<=0.5
+spiders_den | 31c | Pond to pond | -308,96,-148 | -266,84,-304 | a long way with a dry stand at the water as the goal | - | water<=20 stop<=0.5
+spiders_den | 32 | Arachne's Sanctuary | -323,93,-198 | -283,47,-201 | a cave down to the boss | - | still<=10
+spiders_den | 33 | Up the Spider Mound | -205,85,-304 | -217,134,-318 | a mountain up, slabs and stairs | foot | way<=1.3
+spiders_den | 34 | Down from the nest | -201,174,-314 | -214,83,-241 | a mountain down, planned falls | foot | falls=0
+spiders_den | 35 | Invisible path over the void | -391,108,-218 | -423,107,-215 | barrier blocks: a floor that cannot be seen | foot | falls=0
+spiders_den | 36 | Wet meadow | -204,94,-242 | -239,82,-242 | dense plants and mud | foot | stalls=0
