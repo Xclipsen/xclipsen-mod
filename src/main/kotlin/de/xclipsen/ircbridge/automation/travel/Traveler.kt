@@ -47,8 +47,8 @@ import kotlin.math.sqrt
  *   target alone for the trip; a warp that lands elsewhere along its own ray plans on from there; a foreign teleport ends
  *   the trip ([Failure.FOREIGN_TELEPORT]).
  * - Trouble: no progress along the path is a stall ([WalkRescue.stands]). Within [CLOSE_ENOUGH] of the end it is an
- *   arrival. Otherwise [WalkRescue] says what comes next: back, aside, a warp, a jump, and at the end
- *    the goal is given up ([Failure.STUCK]). Leaving the path (pushed, fell, slid) replans once the feet stand on a walkable cell; a trip far
+ *   arrival. Otherwise [WalkRescue] says what comes next: a step back, one aside, a warp, a jump, and then the goal is given
+ *   up ([Failure.STUCK]). Leaving the path (pushed, fell, slid) replans once the feet stand on a walkable cell; a trip far
  *   over its planned time replans too. A fall deeper than any planned drop ([falls]) goes to [listener] as FALL with a full
  *   report and the walk goes on from its landing, unless it is a bad one ([Failure.FALL], [WalkFalls.stopReason]).
  * - Other players count only when they are in the way: a stall against one plans the way around them ([PlayerCells]; event
@@ -88,7 +88,7 @@ internal class Traveler(
 		val spot: Long,
 		val label: String,
 		/** Planned leg by leg towards the goal, not on a known way to it. */
-		var inLegs: Boolean,
+		val inLegs: Boolean,
 		var path: WalkPath,
 	) {
 		var endTick = -1L
@@ -988,7 +988,7 @@ internal class Traveler(
 
 	/**
 	 * The next step out of here ([WalkRescue.next]): on the feet ([tickRescue]), by a warp along the way, by `/warp`, or the
-	 * alarm. What the feet stalled on is banned for the trip. [onlyWarps]: the feet get nowhere from here.
+	 * alarm. The next plans avoid what the feet stalled on. [onlyWarps]: the feet get nowhere from here.
 	 */
 	private fun free(player: LocalPlayer, at: String, steer: WalkFollower.Steer?, onlyWarps: Boolean) {
 		val trip = trip ?: return
