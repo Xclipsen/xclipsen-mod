@@ -50,9 +50,9 @@ pickobulus="${XCLIPSEN_WALK_PICKOBULUS:-rule}"
 trips="${XCLIPSEN_WALK_TRIPS:-}"
 if [[ "$trips" == 1 ]]; then
 	# Between listed spots (glacite-spots.json) all over the tunnels: 25 to 160 blocks, level, up and down, corners and ice.
-	trips="-41,146,358>-88,151,337;-10,121,208>-53,123,289;108,122,309>80,118,300;-56,140,380>-37,152,264;47,118,279>56,146,348"
-	trips+=";25,124,362>25,120,269;-72,130,404>-60,122,243;-39,125,290>-10,121,208;80,118,300>-10,121,208;52,134,329>84,151,348"
-	trips+=";-29,152,302>-102,146,376;-84,122,288>-37,152,264"
+	trips="-41,146,358>-88,151,337;-10,121,208>-53,123,289;108,122,309>80,118,300;25,124,362>25,120,269;-39,125,290>-10,121,208"
+	trips+=";80,118,300>-10,121,208;52,134,329>84,151,348;-53,123,289>-10,121,208;25,120,269>25,124,362;80,118,300>25,124,362"
+	trips+=";25,124,362>-88,151,337;-39,125,290>108,122,309;84,151,348>108,122,309;-10,121,208>25,120,269"
 fi
 if [[ -n "$trips" && ! "$trips" =~ ^[-0-9,\;\>]+$ ]]; then
 	echo "XCLIPSEN_WALK_TRIPS must be x,y,z>x,y,z[;...] or 1, got '$trips'." >&2
@@ -61,7 +61,7 @@ fi
 gear="${XCLIPSEN_WALK_GEAR:-all}"
 case "$gear" in all | transmission | none) ;; *) echo "XCLIPSEN_WALK_GEAR must be all, transmission or none." >&2; exit 2 ;; esac
 default_set="miningSpeed=2466,glaciteRegenDelay=3600"
-[[ -n "$trips" ]] && default_set+=",infiniteMana=true"
+[[ -n "$trips" ]] && default_set+=",infiniteMana=true,speed=350"
 case "$pickobulus" in rule | always | off) ;; *) echo "XCLIPSEN_WALK_PICKOBULUS must be rule, always or off." >&2; exit 2 ;; esac
 
 mkdir -p "$run_dir"
