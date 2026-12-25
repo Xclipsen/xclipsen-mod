@@ -1,0 +1,10 @@
+# Trips of the travel simulation. The columns: README.md in this folder.
+# Somebody's Garden of May 2026: every Garden is different, only the middle plot with the Barn is alike.
+
+island | garden | GARDEN | -5,71,17 | overworld
+
+garden | 2 | Landing around the barn | -5,71,17 | -14,73,-30 | rounded corners at speed | foot | corner>=50 wall<=3
+garden | 11 | Landing to the far corner of a cane plot | -5,71,17 | -144,72,-144 | a long way over fields | - | still<=10
+garden | 30a | Landing to the next plot | -5,71,17 | 46,72,143 | a daily way from plot to plot | - | still<=10
+garden | 36 | Along a crop row | 152,72,-60 | 152,72,60 | farmland between plants: no jump may trample it | foot | jumps=0 turnback=0
+garden | 37 | Between two rows | 152,72,60 | 167,72,60 | from row to row without trampling or breaking anything | foot | jumps=0
