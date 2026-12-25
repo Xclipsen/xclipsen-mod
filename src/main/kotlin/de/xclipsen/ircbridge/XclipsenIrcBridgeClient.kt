@@ -303,6 +303,14 @@ class XclipsenIrcBridgeClient : ClientModInitializer {
 					.then(ClientCommandManager.literal("profiles").executes(::openProfilesScreen))
 					.then(ClientCommandManager.literal("dailies").executes(::openDailiesScreen))
 					.then(ClientCommandManager.literal("macros").executes(::openMacroLauncher))
+					.then(
+						ClientCommandManager.literal("mineshaftautowarp").then(
+							ClientCommandManager.literal("warp").executes {
+								MineshaftAutoWarpFeature.confirmWarp()
+								1
+							},
+						),
+					)
 					.then(ClientCommandManager.literal("changelog").executes(ReleaseNotesFeature::showChangelog))
 					.then(
 						ClientCommandManager.literal("experiments")
