@@ -174,6 +174,24 @@ showed, as with pingless) and the regeneration delays. With software rendering t
 handles server packets once per frame, so it sees a break a few ticks late even at latency 0; `carryOver` then
 shortens the next block, which the report lists as `carried`.
 
+**Replay lines** (`MinerReplayTrace`, for watching a run as a replay). While the miner's trace is on (always in the sim; in the
+game `/xclipsen dev miner diag on`, which also uploads it, or `/xclipsen dev miner debug on`), each run writes these into the same
+`[AMDBG t=<tick>]` lines:
+
+```
+REPLAY v1 module=Commission Macro mod=1.5.0 speed=8344
+CAM st=MINING e=-40.500,147.620,358.500 g=1 s=0 k=FS f=12:69.60/-1.80,28:69.84/-1.85
+BLK -41,147,360 bedrock
+```
+
+- `REPLAY`: once at the start (or as the trace is switched on during a run); `speed` is the known Mining Speed or `?`.
+- `CAM`: one per client tick. `st` engine state, `e` eye position at the end of the tick, `g` on ground, `s` crouching, `k` the
+  movement keys the body got in this tick (`F` `B` `L` `R` `J`, `S` = sprint, `-` = none), `f` the camera since the last `CAM`
+  line as `<ms since that line>:<yaw>/<pitch>`: one sample per frame, at most one per 12 ms, and the tick itself last. Yaw is not
+  wrapped to ±180.
+- `BLK`: the new block of every change the client sees within 24 blocks where an ore or bedrock was or is now. Changes farther
+  away are not logged, so ore that grows back while the miner is elsewhere stays mined out in a replay.
+
 **What the server does** (`MiningSimulation`, server thread, only in `dwarven_test`):
 
 - The location override says Dwarven Mines on `mini77D`; the tab area is "Dwarven Mines", the sidebar zone "Glacite
