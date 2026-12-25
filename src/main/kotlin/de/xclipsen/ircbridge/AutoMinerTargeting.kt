@@ -369,7 +369,8 @@ object AutoMinerTargeting {
 		val sweepZ = if (before != null) last.z - before.z else 0
 		return Order(vein) { candidate ->
 			val pos = candidate.pos
-			val share = AutoMinerScoring.orderShare(pos.x - last.x, pos.y - last.y, pos.z - last.z, pos in vein || pos.distChessboard(last) <= gap, sweepX, sweepY, sweepZ) +
+			val sameVein = pos in vein || (candidate.family == trail.family && pos.distChessboard(last) <= gap)
+			val share = AutoMinerScoring.orderShare(pos.x - last.x, pos.y - last.y, pos.z - last.z, sameVein, sweepX, sweepY, sweepZ) +
 				turnShare(from, candidate.direction)
 			share * (candidate.ticks + ORDER_BASE_TICKS)
 		}
@@ -460,7 +461,7 @@ object AutoMinerTargeting {
 	private const val PLAYER_SEARCH_MARGIN = 1.0
 	/** The vein of the last block is followed this far at most (the snapshot bounds it anyway). */
 	private const val MAX_VEIN_BLOCKS = 512
-	/** Blocks this near the last one belong to its vein even across the hole vanished blocks left. */
+	/** Blocks of the same ore this near the last one belong to its vein even across the hole vanished blocks left. */
 	private const val VEIN_GAP_BLOCKS = 3
 	/** Blocks one pick scores at most after pruning, like the advisor. */
 	private const val MAX_EVALUATED = 16
