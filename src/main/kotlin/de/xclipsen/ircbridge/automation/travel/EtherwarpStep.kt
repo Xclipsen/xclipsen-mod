@@ -451,8 +451,9 @@ internal class EtherwarpStep(private val log: (String) -> Unit = {}) {
 		val away = hypot(BlockPos.getX(landing) + 0.5 - x, BlockPos.getZ(landing) + 0.5 - z)
 		if (reach.isNaN() && atLaunch) reach = away
 		// The feet run up to it while the click has to wait: a player looks on along the way and not down at their feet.
-		val closer = atLaunch && away < reach - CLOSER_BLOCKS && turnOn(cells, x, y, z)
-		if (closer || !atLaunch || (accepts(landing) && Transmission.aimOnto(cells, x, y, z, point[0], point[1], point[2], range, landing, aim)) || turnOn(cells, x, y, z)) {
+		val closer = away < reach - CLOSER_BLOCKS
+		val lands = !atLaunch || (accepts(landing) && Transmission.aimOnto(cells, x, y, z, point[0], point[1], point[2], range, landing, aim))
+		if ((lands && !closer) || turnOn(cells, x, y, z) || lands) {
 			hiddenTicks = 0
 			return true
 		}
@@ -750,13 +751,14 @@ internal class EtherwarpStep(private val log: (String) -> Unit = {}) {
 		private const val SNEAK_RELEASE_TICKS = 3
 		/** A running etherwarp checks its aim point's sight this often ([keepSight]). */
 		private const val SIGHT_TICKS = 3
+		/** So far off the way (degrees) the view goes before the launch point ([along]): a little less than where the keys go up ([WalkSteering.AIMS_BESIDE]). */
 		private const val VIEW_ASIDE = 40.0f
 		/** After this many ticks without a target in sight, without a landing on the way, or without a hit from where the feet stand it is another one or none. */
 		private const val MAX_HIDDEN_TICKS = 2
 		private const val MAX_BESIDE_TICKS = 5
+		private const val MAX_MISSES = 6
 		/** Feet so many blocks closer to a transmission's landing look for one further on. */
 		private const val CLOSER_BLOCKS = 3.0
-		private const val MAX_MISSES = 6
 		private val NOTHING = { _: Double, _: Double, _: Double -> null }
 		/** It creeps on this long without a hit before it stands. */
 		private const val CREEP_TICKS = 10
