@@ -182,6 +182,38 @@ class PlanAheadTest {
 	}
 
 	@Test
+	fun `a known way to a goal in the loaded world is worth a detour`() {
+		// A wall between start and goal, and 18 blocks behind the start the world ends: by the straight line 48 blocks, by what such ways cost 73.
+		fun search(end: Int, price: Double): WalkSearch {
+			val grid = WalkGrid.floor(x0 = -40, x1 = 30, z0 = -60, z1 = 40).box(4, 100, end, 4, 104, 40)
+			val known = WarpCells { x, y, z -> if (x < -16) WarpBlocks.UNKNOWN_INFO else grid.info(x, y, z) }
+			return WalkSearch(known, cell(2, 100, 0), cell(7, 100, 0), beyondPrice = price).also { it.runAll() }
+		}
+		assertTrue(search(-25, WalkSearch.BEYOND_COST).leadsOn, "as to a goal out of sight")
+		assertTrue(search(-25, WalkSearch.AROUND_COST).found, "round the wall it is about 60")
+		val far = search(-50, WalkSearch.AROUND_COST)
+		assertTrue(far.leadsOn, "but not 110")
+		assertTrue(far.promise in 65.0..80.0, "${far.promise}")
+		val round = search(-50, Double.POSITIVE_INFINITY)
+		assertTrue(round.found && !round.nowhere, "unless only a known way will do")
+	}
+
+	@Test
+	fun `a cut search goes on from its open edge`() {
+		// The goal lies behind the closed end of the hall; the way to it is longer than the search may be.
+		val grid = WalkGrid.floor(x0 = -100, x1 = 40, z0 = -30, z1 = 30).box(12, 100, -30, 12, 104, 29)
+		val goal = cell(15, 100, -28)
+		val search = WalkSearch(grid, cell(0, 100, -28), goal, maxNodes = 1_000).also { it.runAll() }
+		assertTrue(search.isCut)
+		val near = assertNotNull(search.partialPath()).cells.last()
+		assertEquals(11, BlockPos.getX(near), "at the wall before the goal")
+		search.endOpen()
+		assertTrue(search.leadsOn && !search.isCut)
+		val on = assertNotNull(search.partialPath()).cells.last()
+		assertTrue(BlockPos.getZ(on) > BlockPos.getZ(near) + 10, "along the wall to ${BlockPos.getX(on)},${BlockPos.getZ(on)}")
+	}
+
+	@Test
 	fun `a cell near the goal will do when no way leads onto it`() {
 		val pillar = WalkGrid.floor().box(20, 100, 0, 20, 102, 0)
 		val top = TravelGoal.Near(20.5, 103.0, 0.5, 4.0)
