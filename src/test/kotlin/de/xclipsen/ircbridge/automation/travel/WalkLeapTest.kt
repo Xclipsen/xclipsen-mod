@@ -59,7 +59,10 @@ class WalkLeapTest {
 	private fun drive(world: BlockWorld, leap: Leap, physics: WalkPhysics, boost: Int, seed: Long, beside: Double = 0.2, ticks: Int = 200): BlockBody? {
 		val random = Random(seed)
 		fun off() = (random.nextDouble() - 0.5) * 2.0 * beside
-		val body = BlockBody(world, BlockPos.getX(leap.from) + 0.5 + off(), FLOOR.toDouble(), 0.5 + off(), physics.speed, physics.stepHeight, jumpBoost = boost)
+		// Not into the wall of a ledge.
+		val start = BlockPos.getX(leap.from) + 0.5
+		val x = (start + off()).let { if (Transmission.noCollision(world.cells, it, FLOOR.toDouble(), 0.5)) it else start }
+		val body = BlockBody(world, x, FLOOR.toDouble(), 0.5 + off(), physics.speed, physics.stepHeight, jumpBoost = boost)
 		val drive = LeapDrive(world.cells, leap, physics, random)
 		var camera = random.nextFloat() * 360.0f
 		repeat(ticks) {
