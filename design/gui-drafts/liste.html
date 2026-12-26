@@ -1,0 +1,1025 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Xclipsen menu: one list</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Hanken+Grotesk:wght@400..700&display=swap">
+<link rel="stylesheet" href="base.css">
+<style>
+/*
+ * One sheet of smoked glass with one list in it. Three rules hold the look together:
+ * 1. Every text starts on the same left edge and every control ends on the same right edge.
+ * 2. Only the thing that is open last is lit; whatever contains it goes quiet, so there is never a box in a box.
+ * 3. Nothing floats over the list: rows, editors and pickers push the rows below them down.
+ */
+#stage {
+	--game-blur: 20px; --game-dim: .92; --game-sat: 1.2;
+	--w: 520px; --edge: 14px; --dock: 26px; --gap: 6px; --row: 26px;
+	--t1: rgb(255 255 255 / .97); --t2: rgb(255 255 255 / .84); --t3: rgb(255 255 255 / .7);
+	--lit: rgb(255 255 255 / .115); --dim: rgb(255 255 255 / .045); --hover: rgb(255 255 255 / .065);
+	--well: rgb(12 18 32 / .3); --pill: rgb(255 255 255 / .15); --pill-2: rgb(255 255 255 / .24);
+	--glass: linear-gradient(rgb(98 113 143 / .8), rgb(72 86 114 / .85) 120px, rgb(66 79 106 / .86));
+	--rim: inset 0 0 0 .5px rgb(255 255 255 / .2), inset 0 .5px 0 .5px rgb(255 255 255 / .16), 0 14px 44px rgb(6 9 18 / .34), 0 2px 6px rgb(6 9 18 / .18);
+	--soft: color-mix(in srgb, var(--accent) 55%, white);
+	--ease: cubic-bezier(.2, .75, .2, 1);
+}
+#stage[data-gui="3"] { --w: 480px; --edge: 8px; --dock: 23px; --gap: 5px; --row: 24px; }
+#stage.hud { --game-blur: 0px; --game-dim: 1; --game-sat: 1; }
+#menu { font: 500 9.5px/12px 'Hanken Grotesk', system-ui, sans-serif; color: var(--t1); -webkit-font-smoothing: antialiased; text-rendering: geometricPrecision; }
+#menu button { appearance: none; background: none; border: 0; padding: 0; margin: 0; font: inherit; color: inherit; letter-spacing: inherit; white-space: nowrap; }
+#menu input { appearance: none; border: 0; outline: 0; margin: 0; min-width: 0; }
+#menu [hidden] { display: none !important; }
+#menu ::selection { background: rgb(var(--accent-rgb) / .45); }
+#menu :focus-visible { outline: 1px solid var(--soft); outline-offset: -1px; }
+.num { font-variant-numeric: tabular-nums; }
+
+/* ---------------------------------------------------------------- the sheet */
+.sheet, .dock { position: absolute; left: 50%; transform: translateX(-50%); background: var(--glass); box-shadow: var(--rim); }
+.sheet { width: var(--w); top: var(--edge); bottom: calc(var(--edge) + var(--dock) + var(--gap)); border-radius: 14px; padding: 7px 0 6px; display: flex; flex-direction: column; transition: opacity .16s, transform .2s var(--ease), visibility 0s; }
+.hud .sheet { opacity: 0; visibility: hidden; transform: translateX(-50%) translateY(-14px) scale(.985); transition: opacity .16s, transform .2s var(--ease), visibility 0s .2s; }
+.top { display: flex; gap: 6px; margin: 0 7px; flex: none; }
+.find { flex: 1; min-width: 0; height: 32px; display: flex; align-items: center; gap: 3px; padding: 0 6px 0 12px; border-radius: 8px; background: var(--well); cursor: text; transition: background .12s, box-shadow .12s; }
+.find:focus-within { box-shadow: 0 0 0 1px rgb(255 255 255 / .28); }
+.find input { flex: 1; height: 100%; background: none; font-size: 13px; font-weight: 450; letter-spacing: -.005em; caret-color: var(--soft); }
+#menu .find input:focus-visible { outline: 0; }
+.find input::placeholder { color: var(--t3); opacity: 1; }
+[data-gui="3"] .find { height: 28px; } [data-gui="3"] .find input { font-size: 12px; }
+#menu .chip { height: 18px; padding: 0 9px; margin-left: 2px; border-radius: 9px; background: rgb(255 255 255 / .09); color: var(--t2); font-size: 9px; transition: background .12s, color .12s; }
+#menu .chip[aria-pressed="true"] { background: var(--accent); color: var(--on-accent); font-weight: 600; }
+#menu .clear { height: 18px; padding: 0 10px; color: var(--t2); font-size: 9px; }
+#menu .hudb { padding: 0 11px 0 10px; border-radius: 8px; background: var(--well); color: var(--t2); font-size: 9px; display: flex; align-items: center; gap: 6px; transition: background .12s, color .12s; }
+
+/* the line that stays on top of the list: the heading or the opened row, cut off exactly like the list below it */
+.slot { position: relative; flex: none; height: var(--row); margin: 3px 7px 0; overflow: hidden; }
+.slot > * { position: absolute; left: 0; right: 0; top: 0; height: var(--row); }
+.pin { border-radius: 8px 8px 0 0; background: var(--lit); }
+.pin.dim { background: var(--dim); }
+.pin .tabs { opacity: 0; visibility: hidden; transition: opacity .12s, visibility 0s .12s; } .pin.past .tabs { opacity: 1; visibility: visible; transition: opacity .12s; }
+.box { position: relative; flex: 1; min-height: 0; overflow-y: scroll; overscroll-behavior: contain; overflow-anchor: none; }
+.box { scrollbar-width: none; }
+.box::-webkit-scrollbar { display: none; }
+.thumb { position: absolute; right: 0; top: 0; width: 7px; padding: 0 2px; z-index: 1; touch-action: none; }
+.thumb::before { content: ''; display: block; height: 100%; border-radius: 1.5px; background: rgb(255 255 255 / .2); transition: background .12s; }
+.thumb:hover::before, .thumb.held::before { background: rgb(255 255 255 / .42); }
+.list { padding: 0 7px 10px; }
+.list[hidden] { display: none; }
+
+/* ---------------------------------------------------------------- rows */
+.cat { height: 36px; padding: 14px 12px 0; display: flex; align-items: center; gap: 8px; font-size: 9px; font-weight: 600; color: var(--t2); }
+.slot > .cat { height: var(--row); padding-top: 4px; }
+.cat small { font: inherit; font-weight: 500; color: var(--soft); }
+.cat.first { display: none; }
+.u { position: relative; border-radius: 8px; transition: background .16s; }
+.u.open { background: var(--lit); }
+.u.open.deep { background: var(--dim); }
+.row { height: var(--row); display: flex; align-items: center; gap: 8px; border-radius: 8px; }
+.mod > .row, .pin > .row { padding: 0 12px; }
+.row[data-act] { cursor: pointer; }
+.name { flex: none; max-width: 70%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mod > .row .name, .pin .name { font-size: 10.5px; line-height: 14px; }
+.row.off > .name { color: var(--t2); }
+.open > .row > .name, .pin > .row > .name { color: var(--t1); font-weight: 620; }
+.name mark { background: none; color: var(--soft); font-weight: 680; }
+.sub { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--t2); font-size: 9px; font-weight: 450; }
+.live { color: var(--t2); font-size: 9px; font-weight: 450; }
+.go { width: 9px; height: 9px; display: flex; opacity: 0; color: var(--t2); transition: opacity .12s, transform .18s var(--ease); margin-left: -3px; }
+.open > .row > .go, .pin .go { opacity: .8; transform: rotate(90deg); }
+.gap { flex: 1; min-width: 0; }
+.fold { height: 0; overflow: hidden; }
+.u.open > .fold { height: auto; }
+#menu .crumb { color: var(--t2); font-size: 9.5px; }
+.pin .step { display: flex; opacity: .5; margin: 0 -3px; }
+.pin.sub { left: 4px; right: 4px; } .pin.sub > .row { padding: 0 8px; }
+.pin.sub::before { content: ''; position: absolute; inset: 0 -4px; border-radius: 8px 8px 0 0; background: var(--dim); }
+.pin.sub > .row { position: relative; }
+@keyframes found { 0%, 35% { background: rgb(var(--accent-rgb) / .34); } 100% { background: rgb(var(--accent-rgb) / 0); } }
+.found { isolation: isolate; }
+.found::after { content: ''; position: absolute; z-index: -1; inset: 0; height: var(--h, var(--row)); border-radius: 8px; pointer-events: none; animation: found 1.4s ease-out both; }
+
+/* ---------------------------------------------------------------- inside an opened row */
+.mod > .fold > .in { padding-bottom: 6px; }
+.about { display: flex; align-items: flex-end; gap: 10px; margin: 0 12px; padding: 1px 0 6px; color: var(--t2); font-size: 9px; font-weight: 450; }
+.about p { margin: 0; flex: 0 1 410px; text-wrap: pretty; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+.about.full p { -webkit-line-clamp: none; }
+#menu .more { color: var(--t1); font-size: 9px; height: 12px; margin-left: auto; }
+.body { padding: 0 4px; }
+.top-bar { margin: 0 12px 0 4px; } .acts { display: flex; gap: 6px; }
+.bar { height: 25px; display: flex; align-items: center; gap: 6px; padding: 0 8px 0 0; } .top-bar { padding: 0; }
+.tabs { position: relative; display: flex; }
+#menu .tabs button { position: relative; height: 18px; padding: 0 8px; border-radius: 9px; font-size: 9px; color: var(--t2); transition: color .12s; }
+#menu .tabs button[aria-selected="true"] { color: var(--t1); font-weight: 600; }
+.tabs i { position: absolute; top: 0; height: 18px; border-radius: 9px; background: var(--pill-2); transition: left .18s var(--ease), width .18s var(--ease); }
+.tabs button > span { display: grid; } .tabs button > span::after { content: attr(data-t); height: 0; overflow: hidden; visibility: hidden; font-weight: 600; }
+.pin .tabs { margin-left: 2px; }
+.group { padding: 9px 8px 3px; font-size: 9px; font-weight: 600; color: var(--t2); }
+.group:first-child { padding-top: 3px; }
+@keyframes fresh { from { opacity: 0; } }
+.fresh { animation: fresh .18s ease-out; }
+
+/* one setting: label left, control right */
+.set { position: relative; }
+.set > .row { height: auto; min-height: 24px; padding: 4px 8px; gap: 10px; }
+.set.off > .row { opacity: .42; }
+.set.open { margin: 2px 0; }
+.lab { flex: 1; min-width: 0; }
+.lab > .name { display: flex; align-items: center; gap: 5px; max-width: none; overflow: visible; }
+.lab > .name > b { font-weight: inherit; overflow: hidden; text-overflow: ellipsis; }
+.chg > .lab > .name::after { content: ''; flex: none; width: 4px; height: 4px; border-radius: 50%; background: var(--soft); }
+.chg > .lab:has(+ .ctl > .stay) > .name::after { content: none; }
+.note { margin-top: 1px; color: var(--t2); font-size: 8.5px; line-height: 11px; font-weight: 450; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.note.full { white-space: normal; text-wrap: pretty; max-width: 380px; }
+.note.cut { cursor: pointer; }
+.where { color: var(--t2); font-weight: 450; font-size: 9px; }
+.ctl { flex: none; display: flex; align-items: center; gap: 8px; margin-left: 6px; }
+.val { color: var(--t2); font-size: 9px; font-variant-numeric: tabular-nums; }
+.chg .val { color: var(--t1); }
+.val.wide { max-width: 190px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pickv { display: flex; align-items: center; gap: 6px; }
+.pickv > .px-icon { opacity: .65; transition: transform .18s var(--ease); }
+.open > .row .pickv > .px-icon { transform: rotate(180deg); }
+#menu .reset { display: none; color: var(--t2); font-size: 9px; padding: 0 2px; height: 17px; }
+#menu .row.chg:hover .reset, #menu .row.chg:focus-visible .reset, #menu .row.chg .reset.stay { display: block; }
+
+.sw { position: relative; flex: none; display: block; width: 24px; height: 13px; border-radius: 7px; background: var(--well); box-shadow: inset 0 0 0 .5px rgb(255 255 255 / .16); transition: background .15s; }
+#menu .sw { background: var(--well); }
+.sw::before { content: ''; position: absolute; left: 2px; top: 2px; width: 13px; height: 9px; border-radius: 5px; background: rgb(255 255 255 / .82); box-shadow: 0 .5px 1.5px rgb(0 0 0 / .4); transition: transform .16s var(--ease), background .15s; }
+#menu .sw[aria-checked="true"] { background: var(--accent); }
+.sw[aria-checked="true"]::before { transform: translateX(7px); background: #fff; }
+.sw::after { content: ''; position: absolute; inset: -6px -8px; }
+
+.track { position: relative; width: 104px; height: 16px; margin: 0 6.5px; cursor: ew-resize; touch-action: none; }
+.track::before { content: ''; position: absolute; left: -6.5px; right: -6.5px; top: 6px; height: 4px; border-radius: 2px; background: var(--well); box-shadow: inset 0 0 0 .5px rgb(255 255 255 / .1); }
+.track b { position: absolute; left: -6.5px; top: 6px; height: 4px; border-radius: 2px; background: var(--accent); width: calc(var(--p) * 1% + 6.5px); }
+.track u { position: absolute; left: calc(var(--d) * 1% - .5px); top: 2px; height: 12px; width: 1px; background: rgb(255 255 255 / .4); }
+.track i { position: absolute; left: calc(var(--p) * 1% - 6.5px); top: 3.5px; width: 13px; height: 9px; border-radius: 5px; background: #fff; box-shadow: 0 .5px 1.5px rgb(0 0 0 / .4); }
+#menu .track:focus-visible { outline-offset: 2px; border-radius: 4px; }
+
+#menu .btn { height: 17px; min-width: 44px; padding: 0 10px; border-radius: 9px; background: var(--pill); font-size: 9px; font-weight: 550; transition: background .12s, transform .1s; }
+#menu .btn:active { transform: scale(.96); }
+#menu .btn.lit { background: var(--accent); color: var(--on-accent); font-weight: 620; }
+#menu .btn.warn { background: #C93A46; color: #fff; }
+#menu .btn .px-icon { vertical-align: -1px; margin: 0 5px 0 -1px; }
+#menu .play { color: var(--t2); font-size: 9px; height: 17px; padding: 0 7px; margin-right: -7px; border-radius: 9px; }
+#menu .play.now { color: var(--soft); }
+.seg { display: flex; height: 17px; padding: 1.5px; border-radius: 9px; background: var(--well); }
+#menu .seg button { height: 14px; padding: 0 8px; border-radius: 7px; font-size: 9px; color: var(--t2); transition: background .12s, color .12s; }
+#menu .seg button[aria-pressed="true"] { background: var(--pill-2); color: var(--t1); font-weight: 600; }
+#menu .field { height: 17px; padding: 0 7px; border-radius: 6px; background: var(--well); font-size: 9px; color: var(--t1); width: 160px; caret-color: var(--soft); }
+#menu .field::placeholder { color: var(--t3); opacity: 1; }
+#menu .field.short { width: 62px; }
+#menu .field.long { width: 100%; height: 20px; }
+#menu .field:focus { box-shadow: 0 0 0 1px var(--soft); outline: 0; }
+.axis { display: flex; align-items: center; gap: 5px; color: var(--t2); font-size: 9px; }
+#menu .axis .field { width: 42px; }
+#menu .key { min-width: 44px; height: 17px; padding: 0 8px; border-radius: 6px; background: var(--well); font-size: 9px; text-align: center; }
+#menu .key.unset { color: var(--t2); }
+#menu .key.wait { background: rgb(var(--accent-rgb) / .28); box-shadow: 0 0 0 1px var(--soft); color: var(--t1); }
+.swatch { width: 24px; height: 13px; border-radius: 7px; box-shadow: inset 0 0 0 1px rgb(255 255 255 / .4); }
+.cells { display: grid; gap: 1.5px; margin: 1px 0; }
+#menu .cells button { width: 20px; height: 16px; border-radius: 4px; background: var(--well); font-size: 8.5px; color: var(--t2); }
+#menu .cells.tiny button { width: 13px; height: 13px; border-radius: 2.5px; }
+#menu .cells button[aria-pressed="true"] { background: var(--accent); color: var(--on-accent); font-weight: 600; }
+
+/* pickers: what a setting unfolds */
+.set > .fold > .in { padding: 5px 8px 8px; }
+.picks { display: grid; grid-template-columns: repeat(var(--n, 4), 1fr); gap: 2px; }
+#menu .picks button { height: 19px; padding: 0 8px; border-radius: 6px; text-align: left; font-size: 9px; color: var(--t2); overflow: hidden; text-overflow: ellipsis; }
+#menu .picks button[aria-pressed="true"] { background: var(--pill-2); color: var(--t1); font-weight: 600; }
+.picks + .btn, .names + .btn { margin-top: 5px; }
+.cp { display: grid; grid-template-columns: 1fr 120px; gap: 8px 12px; align-content: start; }
+.cp-plane { grid-row: 1 / 4; height: 92px; border-radius: 6px; }
+.cp-hue { margin: 4px 4px 0; border-radius: 4px; }
+#menu .cp-hex { margin: 0; height: 17px; border-radius: 6px; padding: 0 7px; background: var(--well); font-size: 9px; font-variant-numeric: tabular-nums; }
+#menu .cp-hex:focus { box-shadow: 0 0 0 1px var(--soft); outline: 0; }
+.cp-knob, .cp-mark { width: 10px; height: 10px; margin: -5px; }
+.shades { display: grid; grid-template-columns: repeat(5, 1fr); gap: 4px; }
+#menu .shades button { height: 14px; border-radius: 7px; box-shadow: inset 0 0 0 1px rgb(255 255 255 / .3); }
+.names { margin: 4px -8px 0; }
+.names .row { height: 22px; padding: 0 8px; cursor: pointer; border-radius: 6px; }
+.names .row.now .name { font-weight: 620; } .names .tick { width: 9px; height: 9px; color: var(--soft); margin-right: -2px; }
+.empty { padding: 6px 8px; color: var(--t2); font-weight: 450; }
+
+/* ---------------------------------------------------------------- editors: the items of a list are rows like any other */
+.item > .row { padding: 0 8px; }
+.item > .row > .name { max-width: 50%; }
+.item > .row.off > .name { color: var(--t2); }
+.item > .fold > .in { padding: 0 3px 6px 12px; }
+.item .set > .row, .item .item > .row, .item .bar { padding-right: 5px; }
+.item .item > .fold > .in { padding-right: 0; }
+.item .about { margin: 0 8px; }
+.dot { flex: none; width: 7px; height: 7px; border-radius: 50%; box-shadow: 0 0 0 .5px rgb(0 0 0 / .3); }
+.no { min-width: 9px; margin-right: -2px; color: var(--t2); font-size: 9px; font-variant-numeric: tabular-nums; }
+#menu .check { flex: none; width: 13px; height: 13px; border-radius: 50%; background: var(--well); box-shadow: inset 0 0 0 .75px rgb(255 255 255 / .45); display: grid; place-items: center; color: transparent; position: relative; }
+#menu .check::after { content: ''; position: absolute; inset: -5px; }
+#menu .check[aria-checked="true"] { background: var(--accent); color: var(--on-accent); box-shadow: none; }
+.levelhead { height: var(--row); padding: 5px 8px 0; display: flex; align-items: center; gap: 8px; font-size: 9px; font-weight: 600; color: var(--t2); }
+.levelhead small { font: inherit; font-weight: 450; margin-left: 6px; } .levelhead .val { font-weight: 500; }
+.item .val.lvl, .levelhead .val { min-width: 30px; text-align: right; }
+.levelhead .track, .vb .item .track { width: 96px; }
+.map { position: relative; height: 150px; margin: 2px 8px 4px; border-radius: 8px; background: var(--well); overflow: hidden; }
+.map .leg { position: absolute; height: 1px; background: rgb(255 255 255 / .5); transform-origin: 0 50%; }
+.map .spot { position: absolute; width: 9px; height: 9px; margin: -4.5px; border-radius: 50%; border: 1.5px solid #fff; cursor: grab; touch-action: none; }
+.map .spot span { position: absolute; left: 10px; top: -3px; font-size: 8.5px; line-height: 10px; white-space: nowrap; pointer-events: none; }
+.map .spot.left span { left: auto; right: 10px; }
+.foot { display: flex; gap: 6px; padding: 6px 8px 0; }
+
+/* ---------------------------------------------------------------- hits under a module */
+.hits { padding: 0 4px 6px 16px; }
+.hits:empty { display: none; }
+.hits .item > .row, .hits .set > .row { padding-right: 8px; }
+.none { padding: 26px 12px; color: var(--t2); display: grid; justify-items: start; gap: 9px; font-size: 10.5px; line-height: 14px; }
+#menu .rest { height: 22px; padding: 0 8px; color: var(--t2); font-size: 9px; border-radius: 6px; }
+
+/* ---------------------------------------------------------------- the dock: jump points, or the tools of the HUD mode */
+.dock { bottom: var(--edge); height: var(--dock); border-radius: 13px; display: flex; align-items: center; padding: 0 4px; transition: opacity .15s; }
+.dock .tabs i, .dock .tabs button { height: 18px !important; }
+[data-gui="3"] .dock .tabs button { padding: 0 7px !important; }
+.dock .tabs button.nil { opacity: .4; }
+.dock .tabs button.here::after { content: ''; position: absolute; left: calc(50% - 1.5px); bottom: 1px; width: 3px; height: 3px; border-radius: 50%; background: var(--soft); }
+.tools { display: none; align-items: center; gap: 10px; padding: 0 1px 0 11px; min-width: 330px; } [data-gui="3"] .tools { min-width: 262px; } [data-gui="3"] .tools .track { width: 70px; }
+.hud .tools { display: flex; } .hud .jump { display: none; }
+.tools .name { flex: 1; max-width: none; font-weight: 600; font-size: 10px; }
+.stagehud { position: absolute; inset: 0; visibility: hidden; }
+.hud .stagehud { visibility: visible; }
+.hel { position: absolute; cursor: grab; touch-action: none; border-radius: 3px; }
+.hel::before { content: ''; position: absolute; inset: -4px; border-radius: 5px; transition: background .12s, box-shadow .12s; box-shadow: inset 0 0 0 .5px rgb(255 255 255 / .35); }
+.hel.sel::before { box-shadow: inset 0 0 0 1px #fff; background: rgb(255 255 255 / .1); }
+.hel .tag { position: absolute; left: -4px; top: -17px; padding: 0 6px; height: 12px; border-radius: 6px; background: rgb(48 58 80 / .92); font-size: 8.5px; line-height: 12px; white-space: nowrap; opacity: 0; transition: opacity .12s; }
+.hel.low .tag { top: auto; bottom: -17px; }
+.hel.sel .tag { opacity: 1; }
+.hel .grip { position: absolute; right: -7px; bottom: -7px; width: 8px; height: 8px; border-radius: 50%; background: #fff; box-shadow: 0 0 0 1px rgb(0 0 0 / .35); cursor: nwse-resize; display: none; touch-action: none; }
+.hel.sel .grip { display: block; }
+.guide { position: absolute; background: var(--accent); display: none; }
+.guide.v { top: 0; bottom: 0; width: 1px; } .guide.h { left: 0; right: 0; height: 1px; }
+.moving .dock { opacity: .25; pointer-events: none; }
+
+@media (hover: hover) {
+	.u:not(.open) > .row[data-act]:hover, .names .row:hover, #menu .rest:hover { background: var(--hover); }
+	.row[data-act]:hover > .go { opacity: .8; }
+	#menu .chip:hover, #menu .clear:hover, #menu .hudb:hover, #menu .tabs button:hover, #menu .seg button:hover, #menu .play:hover, #menu .crumb:hover, #menu .reset:hover, #menu .rest:hover { color: var(--t1); }
+	#menu .chip[aria-pressed="true"]:hover { color: var(--on-accent); }
+	#menu .btn:not(.lit, .warn):hover { background: var(--pill-2); }
+	#menu .picks button:not([aria-pressed="true"]):hover { background: var(--hover); color: var(--t1); }
+	#menu .key:hover, #menu .cells button:not([aria-pressed="true"]):hover { background: rgb(12 18 32 / .45); color: var(--t1); }
+	.hel:hover::before { box-shadow: inset 0 0 0 1px rgb(255 255 255 / .8); } .hel:hover .tag { opacity: 1; }
+}
+.calm *, .calm *::before { transition-duration: .01ms !important; animation-duration: .01ms !important; }
+</style>
+</head>
+<body>
+<div id="stage"><div id="menu"></div></div>
+<script src="data.js"></script>
+<script src="core.js"></script>
+<script>
+'use strict';
+const { el, icon } = Core;
+const $ = (tag, cls, ...kids) => { const n = el(tag, cls); for (const k of kids.flat()) if (k != null && k !== false) n.append(k); return n; };
+const stage = document.getElementById('stage'), menu = document.getElementById('menu');
+const rowH = () => (stage.dataset.gui === '3' ? 24 : 26);
+const calm = matchMedia('(prefers-reduced-motion: reduce)');
+const still = () => calm.matches || stage.classList.contains('calm');
+
+// ---------------------------------------------------------------- what redraws when a value changes
+const bound = new Map(), always = new Set();
+/** Runs [fn] now and again whenever [target] (a setting, module, item or view state) changes, as long as [node] is shown. */
+const bind = (node, target, fn) => { fn(); if (!bound.has(target)) bound.set(target, new Set()); bound.get(target).add({ node, fn }); return node; };
+/** Runs [fn] now and after every change of any value: for rows that depend on other settings. */
+const bindAll = (node, fn) => { fn(); always.add({ node, fn }); return node; };
+const runAll = (set) => { for (const b of set) if (b.node.isConnected || !b.seen) { b.seen = b.node.isConnected; b.fn(); } else set.delete(b); };
+const poke = (target) => { const s = bound.get(target); if (s) { runAll(s); if (!s.size) bound.delete(target); } };
+Core.on(({ type, target }) => {
+	if (type === 'setting' || type === 'module' || type === 'editor') { poke(target); runAll(always); }
+	if (type === 'editor') runAll(relist);
+	if (type === 'size') { blocks.forEach((b) => b.draw(true)); pinKeys = ''; pins(); }
+});
+
+// ---------------------------------------------------------------- the sheet
+const q = el('input'); q.placeholder = 'Search modules, settings, sounds'; q.spellcheck = false; q.setAttribute('aria-label', 'Search');
+const clear = el('button', 'clear', 'Clear');
+const chips = [['on', 'On'], ['changed', 'Changed']].map(([id, label]) => { const b = el('button', 'chip', label); b.onclick = () => { view.filter = view.filter === id ? null : id; render(); }; b.dataset.id = id; return b; });
+const hudBtn = $('button', 'hudb', icon('HUD_EDITOR'), 'HUD'); hudBtn.setAttribute('aria-label', 'HUD positions');
+const slot = $('div', 'slot'), box = $('div', 'box'), thumb = $('div', 'thumb'), all = $('div', 'list one'), found = $('div', 'list one'); found.hidden = true;
+const sheet = $('div', 'sheet', $('div', 'top', $('label', 'find', q, clear, chips), hudBtn), slot, box, thumb);
+box.append(all, found);
+const dock = $('div', 'dock'), stagehud = $('div', 'stagehud');
+menu.append(stagehud, sheet, dock);
+const view = { filter: null, cat: null, narrow: null, lock: null, at: 0 };
+const list = () => (found.hidden ? all : found);
+const topOf = (n) => { let y = 0; while (n && n !== box) { y += n.offsetTop; n = n.offsetParent; } return y; };
+
+// ---------------------------------------------------------------- motion: rows grow and shrink while one row keeps its place
+const ease = (t) => 1 - Math.pow(1 - t, 3.4), MS = 210;
+const moves = new Map();
+let hold = null, raf = 0;
+const step = (now) => {
+	for (const [n, a] of moves) {
+		const t = Core.clamp((now - a.t0) / MS, 0, 1), e = ease(t);
+		n.style.height = Math.round(a.from + (a.to - a.from) * e) + 'px';
+		if (a.fade) n.style.opacity = a.to > a.from ? Math.min(1, t * 1.8) : 1 - Math.min(1, t * 1.8);
+		if (t >= 1) { moves.delete(n); settle(n, a); }
+	}
+	if (hold) {
+		const t = Core.clamp((now - hold.t0) / MS, 0, 1);
+		box.scrollTop = (hold.el ? topOf(hold.el) : 0) - Math.round(hold.pos + hold.by * ease(t));
+		if (t >= 1 && !moves.size) hold = null;
+	}
+	sync();
+	raf = moves.size || hold ? requestAnimationFrame(step) : 0;
+};
+const settle = (n, a) => { n.style.height = n.style.opacity = n.style.overflow = ''; a.done?.(); };
+const grow = (n, from, to, { fade = false, done, now = false } = {}) => {
+	if (now || still() || from === to) { moves.delete(n); settle(n, { done }); return; }
+	n.style.overflow = 'hidden'; n.style.height = from + 'px';
+	moves.set(n, { from, to, fade, done, t0: performance.now() });
+	raf ||= requestAnimationFrame(step);
+};
+/** Keeps [node] at [pos] px below the top of the list while things move, sliding by [by] px. */
+const keep = (node, pos, by = 0, now = false) => {
+	if (now || still()) { hold = null; box.scrollTop = topOf(node) - pos - by; sync(); return; }
+	hold = { el: node, pos, by, t0: performance.now() };
+	raf ||= requestAnimationFrame(step);
+};
+/** Scrolls the list to [y]. */
+const glide = (y) => { y = Core.clamp(y, 0, box.scrollHeight - box.clientHeight); if (Math.abs(y - box.scrollTop) > 1) { hold = null; keep(null, -box.scrollTop, box.scrollTop - y); } };
+box.addEventListener('wheel', () => { hold = null; view.lock = null; }, { passive: true });
+box.addEventListener('pointerdown', () => { view.lock = null; }, { passive: true });
+
+const groupOf = (u) => u.parentElement.closest('.one');
+const openIn = (group) => [...group.querySelectorAll('.u.open')].filter((x) => groupOf(x) === group);
+/** Lights only the opened thing that contains no other opened thing. */
+const relight = () => { for (const u of list().querySelectorAll('.u.open')) u.classList.toggle('deep', !!u.querySelector('.u.open')); pinDim(); };
+/** Opens a row in place. Its neighbour closes, the row itself stays under the mouse as long as there is room below it. */
+const unfold = (u, { now = false } = {}) => {
+	const pos = Math.max(0, topOf(u) - box.scrollTop), room = box.clientHeight;
+	if (!u.classList.contains('open')) {
+		for (const x of openIn(groupOf(u))) if (x !== u) foldUp(x, { now, quiet: true });
+		const inner = $('div', 'in one'), from = u.fold.offsetHeight;
+		u.fold.replaceChildren(inner);
+		u.build(inner);
+		u.classList.add('open'); u.head.setAttribute('aria-expanded', 'true');
+		u.onfold?.(true, now);
+		drawBlocks();
+		const h = inner.offsetHeight;
+		grow(u.fold, from, Math.min(h, room * 1.2), { fade: true, now });
+	}
+	const h = u.fold.firstChild.offsetHeight, head = u.head.offsetHeight, want = head + Math.min(h, room * 0.55);
+	keep(u, pos, pos + head + h > room ? Math.min(0, room - want - pos) : 0, now);
+	relight();
+};
+const foldUp = (u, { now = false, quiet = false, done } = {}) => {
+	if (!u.classList.contains('open')) return;
+	const h = u.fold.offsetHeight, pos = topOf(u) - box.scrollTop, seen = Math.max(0, Math.min(box.clientHeight, pos + u.head.offsetHeight + h) - Math.max(0, pos + u.head.offsetHeight));
+	u.classList.remove('open', 'deep'); u.head.setAttribute('aria-expanded', 'false');
+	u.onfold?.(false, now);
+	grow(u.fold, Math.round(Math.min(h, seen)), 0, { fade: true, now, done: () => { if (!u.classList.contains('open')) u.fold.replaceChildren(); done?.(); } });
+	if (!quiet) keep(u, Math.max(0, pos), 0, now);
+	relight();
+	if (!quiet && u.contains(document.activeElement)) u.head.focus({ preventScroll: true });
+};
+/** Fills [host] anew and lets it grow or shrink to its new height. */
+const swap = (host, fill, anchor, now) => {
+	const from = host.offsetHeight, a = anchor?.isConnected ? topOf(anchor) - box.scrollTop : null;
+	host.replaceChildren(); fill(host); drawBlocks();
+	for (const c of host.children) c.classList.add('fresh');
+	const room = box.clientHeight * 1.2;
+	if (a !== null) keep(anchor, Math.max(0, a), 0, now);
+	grow(host, Math.min(from, room), Math.min(host.offsetHeight, room), { now });
+};
+/** An unfoldable row: [head] stays, what [build] puts in grows out of it. */
+const unfoldable = (cls, head, build, more = {}) => {
+	const u = $('div', 'u ' + cls, head, $('div', 'fold'));
+	Object.assign(u, { head, fold: u.lastChild, build }, more);
+	act(head, () => (u.classList.contains('open') ? foldUp(u) : unfold(u)));
+	head.setAttribute('aria-expanded', 'false');
+	head.u = u;
+	return u;
+};
+/** Makes a row clickable and reachable with the arrow keys. */
+const act = (row, click, more = {}) => { row.dataset.act = ''; row.dataset.nav = ''; row.tabIndex = 0; row.setAttribute('role', 'button'); Object.assign(row, { click2: click }, more); return row; };
+let pressed = null;
+menu.addEventListener('pointerdown', (ev) => { pressed = ev.target; }, true);
+menu.addEventListener('click', (ev) => {
+	const row = ev.target.closest('.row');
+	if (!row?.click2) return;
+	const control = (pressed || ev.target).closest('button, input, .track, .note.cut, .cells');
+	if ((!control || !row.contains(control)) && 'act' in row.dataset) row.click2();
+});
+menu.addEventListener('contextmenu', (ev) => { const m = ev.target.closest('.row')?.module; if (m) Core.toggleModule(m); });
+const flash = (n) => { n.style.setProperty('--h', (n.head || n).offsetHeight + 'px'); n.classList.remove('found'); void n.offsetWidth; n.classList.add('found'); setTimeout(() => n.classList.remove('found'), 1500); };
+
+// ---------------------------------------------------------------- long lists inside the one list: only the rows in sight exist
+const blocks = new Set();
+/** A run of rows of equal height that scrolls with the list. [make] builds row i; at most one of them is open. */
+const block = (entries, make) => {
+	const node = $('div', 'vb one'), before = $('div'), after = $('div'), live = new Map();
+	node.append(before, after);
+	let open = -1, extra = 0;
+	const b = {
+		node,
+		draw(fresh) {
+			const H = rowH();
+			if (fresh) { live.forEach((n) => n.remove()); live.clear(); open = -1; extra = 0; }
+			for (const [i, n] of live) if (n.classList.contains('open') || i === open) { extra = n.offsetHeight - H; open = extra > 0 ? i : -1; }
+			let y = node.isConnected ? box.scrollTop - topOf(node) : 0;
+			const past = open >= 0 ? Core.clamp(y - (open + 1) * H, 0, extra) : 0;
+			y -= past;
+			const n = entries.length, from = Core.clamp(Math.floor(y / H) - 4, 0, Math.max(0, n - 1)), to = Math.min(n, Math.max(from + 1, Math.ceil((y + (box.clientHeight || 400)) / H) + 4));
+			for (const [i, r] of live) if ((i < from || i >= to) && i !== open) { r.remove(); live.delete(i); }
+			const keepOpen = open >= 0 && (open < from || open >= to);
+			let at = before.nextSibling;
+			for (let i = from; i < to; i++) {
+				if (keepOpen && at === live.get(open)) at = at.nextSibling;
+				let r = live.get(i);
+				if (!r) { r = make(entries[i], i); live.set(i, r); }
+				if (r !== at) node.insertBefore(r, at); else at = r.nextSibling;
+			}
+			const early = keepOpen && open < from, late = keepOpen && open >= to;
+			if (early) live.get(open).style.position = 'absolute'; else if (late) live.get(open).style.position = 'absolute'; else if (open >= 0) live.get(open).style.position = '';
+			if (keepOpen) { live.get(open).style.top = open * H + 'px'; live.get(open).style.left = live.get(open).style.right = '0'; }
+			before.style.height = from * H + (early ? extra : 0) + 'px';
+			after.style.height = Math.max(0, n - to) * H + (late ? extra : 0) + 'px';
+		},
+		refill(next) { entries = next; b.draw(true); },
+		row: (i) => live.get(i),
+	};
+	blocks.add(b); b.draw(true);
+	return b;
+};
+const drawBlocks = () => { for (const b of blocks) if (b.node.isConnected) { b.seen = true; if (b.node.offsetParent) b.draw(false); } else if (b.seen) blocks.delete(b); };
+/** The scroll bar: a slim thumb in the margin of the sheet. */
+const thumbAt = () => { const h = box.clientHeight, full = box.scrollHeight, size = Math.max(22, h * h / full); thumb.hidden = full <= h + 1; thumb.style.height = size + 'px'; thumb.style.transform = `translateY(${box.offsetTop + (h - size) * box.scrollTop / Math.max(1, full - h)}px)`; };
+thumb.onpointerdown = (ev) => { ev.preventDefault(); thumb.setPointerCapture(ev.pointerId); thumb.classList.add('held'); view.lock = hold = null; const y0 = ev.clientY, s0 = box.scrollTop, k = (box.scrollHeight - box.clientHeight) / (box.clientHeight - thumb.offsetHeight) / Core.scale(); thumb.onpointermove = (e) => { box.scrollTop = s0 + (e.clientY - y0) * k; }; thumb.onpointerup = thumb.onpointercancel = () => { thumb.onpointermove = null; thumb.classList.remove('held'); }; };
+const sync = () => { drawBlocks(); pins(); thumbAt(); };
+box.addEventListener('scroll', () => sync(), { passive: true });
+
+// ---------------------------------------------------------------- controls
+const sw = (get, flip, label, tab = 0) => { const b = el('button', 'sw'); b.setAttribute('role', 'switch'); b.setAttribute('aria-label', label); b.tabIndex = tab; b.onclick = flip; b.show = () => b.setAttribute('aria-checked', get()); b.show(); return b; };
+const track = (s) => {
+	const t = $('div', 'track', el('b'), el('u'), el('i'));
+	Core.bindSlider(t, s);
+	const d = s.max > s.min ? (s.def - s.min) / (s.max - s.min) * 100 : 0;
+	return bind(t, s, () => { t.style.setProperty('--p', Core.pct(s) * 100); t.style.setProperty('--d', d); t.children[1].hidden = s.v === s.def; });
+};
+const value = (s, cls = '') => { const v = el('span', 'val ' + cls); return bind(v, s, () => { v.textContent = Core.text(s); }); };
+const pressBtn = (label, run, cls = '') => { const b = el('button', 'btn ' + cls, label); b.onclick = () => run(b); return b; };
+/** A button that asks once more before it runs. */
+const sureBtn = (label, ask, run) => { let t = 0; const b = pressBtn(label, () => { if (b.classList.contains('warn')) { clearTimeout(t); back(); run(b); } else { b.classList.add('warn'); b.textContent = ask; t = setTimeout(back, 3000); } }); const back = () => { b.classList.remove('warn'); b.textContent = label; }; return b; };
+const say = (b, text) => { const was = b.textContent; b.textContent = text; setTimeout(() => { b.textContent = was; }, 900); };
+const playBtn = (run) => { const b = el('button', 'play', 'Play'); b.onclick = () => { run(); b.classList.add('now'); setTimeout(() => b.classList.remove('now'), 280); }; return b; };
+const input = (s, cls = '') => {
+	const i = el('input', 'field ' + cls); i.spellcheck = false; i.placeholder = s.ph || ''; i.setAttribute('aria-label', s.l); if (s.masked) i.type = 'password';
+	i.oninput = () => Core.set(s, i.value);
+	return bind(i, s, () => { if (document.activeElement !== i) i.value = s.v ?? ''; });
+};
+/** Slim tabs with a light behind the current one. Every copy of the same tabs follows [state]. */
+const tabs = (options, get, pick, state) => {
+	const light = el('i'), t = $('div', 'tabs', light, options.map((o) => { const b = $('button', '', el('span', '', o.label)); b.firstChild.dataset.t = o.label; b.setAttribute('role', 'tab'); b.dataset.id = o.id; b.onclick = () => pick(o.id); return b; }));
+	t.setAttribute('role', 'tablist');
+	t.show = () => { let on = null; for (const b of t.querySelectorAll('button')) { const is = b.dataset.id === get(); b.setAttribute('aria-selected', is); if (is) on = b; } light.style.opacity = on ? 1 : 0; if (on && on.offsetWidth) { light.style.left = on.offsetLeft + 'px'; light.style.width = on.offsetWidth + 'px'; } };
+	bind(t, state, t.show);
+	new ResizeObserver(() => { light.style.transition = 'none'; t.show(); void light.offsetWidth; light.style.transition = ''; }).observe(t);
+	return t;
+};
+const lit = (node, title, at, len) => { if (at >= 0 && len) node.append(title.slice(0, at), $('mark', '', title.slice(at, at + len)), title.slice(at + len)); else node.append(title); return node; };
+
+// ---------------------------------------------------------------- one setting
+const SOUND_BUTTON = /^(play|test)\b.*sound$/i;
+const isInline = (s) => s.o.length <= 4 && s.o.join('').length <= 30;
+const setting = (s, { hit = null, stay = false, plain = false, play = false } = {}) => {
+	const b = lit(el('b'), s.l, hit ? hit.at : -1, hit?.len), name = $('div', 'name', b, hit && s.group && !s.l.includes(s.group) && el('span', 'where', s.group));
+	const lab = $('div', 'lab', name), ctl = $('div', 'ctl'), row = $('div', 'row', lab, ctl);
+	if (s.d) {
+		const d = el('div', 'note', s.d); lab.append(d);
+		new ResizeObserver(() => { if (!d.classList.contains('full')) d.classList.toggle('cut', d.scrollWidth > d.clientWidth); }).observe(d);
+		d.onclick = () => { if (!d.classList.contains('cut')) return; const from = d.offsetHeight; d.classList.toggle('full'); grow(d, from, d.offsetHeight); };
+	}
+	let u = null;
+	const pick = (build) => { u = unfoldable('set', row, build); };
+	const undo = el('button', 'reset' + (stay ? ' stay' : ''), 'Reset'); undo.onclick = () => Core.reset(s); undo.tabIndex = -1;
+	if (!plain && !['button', 'action'].includes(s.t)) ctl.append(undo);
+	switch (s.t) {
+		case 'toggle': { const t = sw(() => s.v, () => Core.set(s, !s.v), s.l, -1); ctl.append(t); bind(t, s, t.show); act(row, () => Core.set(s, !s.v)); break; }
+		case 'slider': ctl.append(value(s), track(s)); if (play) ctl.append(ghost()); act(row, () => {}, { arrow: (d) => Core.set(s, s.v + d * s.step) }); delete row.dataset.act; break;
+		case 'color': { const c = el('span', 'swatch'); bind(c, s, () => { c.style.background = s.v; }); ctl.append(value(s), c); pick((to) => colorPick(s, to)); break; }
+		case 'sound': { const v = $('span', 'pickv', value(s, 'wide'), icon('CHEVRON_DOWN')); ctl.append(v, playBtn(() => Core.play(s.v, s.vol * 100, s.pit))); pick((to) => soundPick(s, to)); break; }
+		case 'select': case 'search':
+			if (s.t === 'select' && s.o.length > 1 && isInline(s)) {
+				const seg = $('div', 'seg', s.o.map((o, i) => { const x = el('button', '', o); x.onclick = () => Core.set(s, i); return x; }));
+				bind(seg, s, () => [...seg.children].forEach((x, i) => x.setAttribute('aria-pressed', i === s.v)));
+				ctl.append(seg); act(row, () => Core.set(s, (s.v + 1) % s.o.length), { arrow: (d) => Core.set(s, Core.clamp(s.v + d, 0, s.o.length - 1)) }); delete row.dataset.act;
+			} else { ctl.append($('span', 'pickv', value(s, 'wide'), icon('CHEVRON_DOWN'))); pick((to) => optionPick(s, to)); }
+			break;
+		case 'text': { const i = input(s, /^\d{0,6}$/.test(s.def) && /^\d/.test(s.ph || s.def || 'x') ? 'short' : ''); ctl.append(i); act(row, () => i.focus()); break; }
+		case 'key': { const k = keyBtn(s); ctl.append(k); act(row, () => k.click()); break; }
+		case 'button': {
+			const run = (x) => { if (/hud editor/i.test(s.l)) return hud.enter(); if (/play|test|preview/i.test(s.l)) Core.play(s.id, 100, 1.2); say(x, 'Done'); };
+			const verb = s.l.split(' ')[0], x = s.confirm ? sureBtn(verb, 'Confirm', run) : pressBtn(verb, run); ctl.append(x); act(row, () => x.click()); delete row.dataset.act; break;
+		}
+		case 'action': { const x = pressBtn('', () => Core.set(s, /^off/i.test(s.v) ? 'Y 72' : s.def)); bind(x, s, () => { x.textContent = /^off/i.test(s.v) ? 'Use Y 72' : 'Clear ' + s.v; }); ctl.append(x); act(row, () => x.click()); delete row.dataset.act; break; }
+		case 'grid': ctl.append(cells(s)); row.dataset.nav = ''; row.tabIndex = -1; break;
+	}
+	const node = u || $('div', 'set', row);
+	node.setting = s;
+	bind(row, s, () => row.classList.toggle('chg', !plain && Core.isChanged(s)));
+	let shown = null;
+	bindAll(node, () => {
+		const ok = Core.enabled(s), vis = Core.visible(s);
+		node.classList.toggle('off', !ok); node.inert = !ok;
+		if (shown === null) node.hidden = !vis;
+		else if (shown !== vis) { if (vis) { node.hidden = false; grow(node, 0, node.offsetHeight, { fade: true }); } else grow(node, node.offsetHeight, 0, { fade: true, done: () => { node.hidden = !Core.visible(s); } }); }
+		shown = vis;
+	});
+	return node;
+};
+const keyBtn = (s) => {
+	const k = el('button', 'key');
+	k.onclick = () => { if (keyWait) return; k.classList.add('wait'); k.textContent = 'Press a key'; keyWait = Core.captureKey((v) => { keyWait = null; k.classList.remove('wait'); if (v !== null) Core.set(s, v); poke(s); }); };
+	return bind(k, s, () => { if (k.classList.contains('wait')) return; k.textContent = Core.text(s); k.classList.toggle('unset', !s.v); });
+};
+let keyWait = null;
+const cells = (s) => {
+	const g = el('div', 'cells' + (s.n > 5 ? ' tiny' : '')); g.style.gridTemplateColumns = `repeat(${s.n}, auto)`;
+	let paint = null;
+	const put = (i) => { const on = s.v.includes(i); if (on !== paint) Core.set(s, paint ? [...s.v, i].sort((a, b) => a - b) : s.v.filter((x) => x !== i)); };
+	for (let i = 0; i < s.n * s.n; i++) {
+		const c = el('button', '', s.cells?.[i] || ''); c.setAttribute('aria-label', s.cells?.[i] || `Cell ${i % s.n + 1}, ${Math.floor(i / s.n) + 1}`);
+		c.onpointerdown = (ev) => { c.releasePointerCapture?.(ev.pointerId); paint = !s.v.includes(i); put(i); addEventListener('pointerup', () => { paint = null; }, { once: true }); };
+		c.onpointerenter = () => { if (paint !== null) put(i); };
+		c.onkeydown = (ev) => { if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); ev.stopPropagation(); paint = !s.v.includes(i); put(i); paint = null; } };
+		g.append(c);
+	}
+	return bind(g, s, () => [...g.children].forEach((c, i) => c.setAttribute('aria-pressed', s.v.includes(i))));
+};
+
+// ---------------------------------------------------------------- pickers, unfolded under their setting
+const SHADES = ['#FFFFFF', '#36C5F0', '#8B5CF6', '#FF7AD9', '#FF5C6A', '#FF8A3D', '#FFC53D', '#7CFF4F', '#38E8B0', '#1B1D26'];
+const colorPick = (s, to) => {
+	const draw = () => {
+		const cp = Core.colorPicker(s), shades = $('div', 'shades', SHADES.map((c) => { const b = el('button'); b.style.background = c; b.setAttribute('aria-label', c); b.onclick = () => { Core.set(s, c); draw(); }; return b; }));
+		cp.append(shades); to.replaceChildren(cp);
+	};
+	draw();
+};
+const optionPick = (s, to) => {
+	const grid = $('div', 'picks'), long = Math.max(0, ...s.o.map((o) => o.length)); grid.style.setProperty('--n', long > 24 ? 2 : long > 18 ? 3 : 4);
+	const fill = (w = '') => {
+		const hits = s.o.map((o, i) => [o, i]).filter(([o]) => o.toLowerCase().includes(w.toLowerCase()));
+		grid.replaceChildren(...hits.map(([o, i]) => { const b = el('button', '', o); b.setAttribute('aria-pressed', i === s.v); b.onclick = () => { Core.set(s, i); grid.querySelectorAll('button').forEach((x) => x.setAttribute('aria-pressed', x === b)); const u = to.closest('.u'); if (s.t === 'select') setTimeout(() => foldUp(u), 90); }; return b; }));
+		if (!hits.length) grid.replaceChildren(el('div', 'empty', s.o.length ? 'Nothing found' : 'Only the default here'));
+	};
+	if (s.o.length > 24) { const f = el('input', 'field long'); f.placeholder = 'Find one of ' + s.o.length; f.spellcheck = false; f.style.marginBottom = '4px'; f.oninput = () => swap(grid, () => fill(f.value), null, true); to.append(f); setTimeout(() => f.isConnected && !quiet && f.focus({ preventScroll: true }), 0); }
+	to.append(grid); fill();
+};
+const soundPick = (s, to) => {
+	const levels = $('div', '', Core.soundSliders(s).map((x) => setting(x))); levels.style.margin = '0 -8px 4px';
+	const f = el('input', 'field long'), names = $('div', 'names'); f.placeholder = 'Find a sound'; f.spellcheck = false;
+	let n = 8;
+	const fill = () => {
+		const ws = f.value.toLowerCase().split(/\s+/).filter(Boolean);
+		const pool = ws.length ? Core.sounds.filter((id) => { const h = (id + ' ' + Core.soundTitle(id)).toLowerCase(); return ws.every((w) => h.includes(w)); }) : [s.v, ...Core.editors.sounds.items('recent').map((i) => i.id)];
+		const uniq = [...new Set(pool.map((id) => id.replace(/^minecraft:/, '')))];
+		names.replaceChildren(...uniq.slice(0, n).map((id) => {
+			const row = $('div', 'row', el('span', 'name', Core.soundTitle(id)), el('span', 'sub', id), $('span', 'tick', icon('CHECK')), playBtn(() => Core.play(id, s.vol * 100, s.pit)));
+			act(row, () => { Core.set(s, 'minecraft:' + id); Core.play(id, s.vol * 100, s.pit); });
+			return bind(row, s, () => { const is = s.v.replace(/^minecraft:/, '') === id; row.classList.toggle('now', is); row.children[2].style.visibility = is ? '' : 'hidden'; });
+		}));
+		if (!uniq.length) names.append(el('div', 'empty', 'No sound with that name'));
+		if (uniq.length > n) { const more = el('button', 'rest', `Show more of ${uniq.length.toLocaleString('en-US')}`); more.onclick = () => { n += 12; const from = names.offsetHeight; fill(); grow(names, from, names.offsetHeight); }; names.append(more); }
+	};
+	f.oninput = () => { n = 8; const from = names.offsetHeight; fill(); grow(names, from, names.offsetHeight); };
+	to.append(levels, f, names); fill();
+};
+
+// ---------------------------------------------------------------- a module
+const TAB = { profiles: 'Profiles', minigames: 'Games' };
+const hudRow = (h, hit) => {
+	const same = Core.module(h.module)?.label === h.title, b = pressBtn('Move', () => hud.enter(h.id)), name = $('div', 'name', lit(el('b'), hit && !same ? h.title : 'HUD position', hit && !same ? hit.at : -1, hit?.len), hit && !same && el('span', 'where', 'HUD position'));
+	const row = $('div', 'row', $('div', 'lab', name), $('div', 'ctl', b)); act(row, () => hud.enter(h.id)); delete row.dataset.act;
+	return $('div', 'set', row);
+};
+/** The parts of a module: its editor first, then its settings, in tabs only when they would not fit at once. */
+const parts = (m) => {
+	const out = [], ed = m.editor && Core.editors[m.editor], own = Core.hud.filter((h) => h.module === m.id);
+	const home = own.length ? m.groups.find((g) => /^(display|hud|timer|rng)/i.test(g.label)) || m.groups[0] : null;
+	const rows = (g) => {
+		const sound = g.settings.some((s) => s.t === 'sound');
+		return [...g.settings.filter((s) => !(sound && s.t === 'button' && SOUND_BUTTON.test(s.l))).map((s) => setting(s)), ...(g === home ? own.map((h) => hudRow(h)) : [])];
+	};
+	if (ed) for (const f of ed.filters.length ? ed.filters : [{ id: null, label: TAB[ed.id] || ed.title }]) out.push({ id: 'e:' + f.id, label: ed.id === 'waypoints' && f.id === 'all' ? 'All islands' : f.label, ed, fill: (to, u) => editor(ed, to, u, f.id) });
+	if (m.settings.length > 10 && m.groups.length > 1) m.groups.forEach((g, i) => out.push({ id: 'g' + i, label: g.label || 'General', group: g, fill: (to) => to.append(...rows(g)) }));
+	else if (m.settings.length) out.push({ id: 'g', label: 'Settings', fill: (to) => m.groups.forEach((g) => { if (g.label && m.groups.length > 1) to.append(el('div', 'group', g.label)); to.append(...rows(g)); }) });
+	if (!m.settings.length && own.length) { const e = out[0]; if (e) { const f = e.fill; e.fill = (to, u) => { f(to, u); to.append(...own.map((h) => hudRow(h))); }; } else out.push({ id: 'g', label: 'HUD', fill: (to) => to.append(...own.map((h) => hudRow(h))) }); }
+	return out;
+};
+const moduleHead = (m, hit) => {
+	const name = lit(el('span', 'name'), m.label, hit ? hit.at : -1, hit?.len), live = el('span', 'live'), row = $('div', 'row', name, $('span', 'go', icon('CHEVRON_RIGHT')), el('span', 'gap'), live);
+	const flip = () => Core.toggleModule(m);
+	const t = m.toggle ? sw(() => m.on, flip, m.label, -1) : null; if (t) row.append(t);
+	row.module = m; row.space = flip;
+	return bind(row, m, () => { t?.show(); row.classList.toggle('off', !m.on); live.textContent = m.on ? Core.live(m.id) || '' : ''; });
+};
+const tabOf = new Map();
+const moduleRow = (m, hit) => {
+	const ps = parts(m), head = moduleHead(m, hit);
+	if (!ps.length) { act(head, () => Core.toggleModule(m)); head.children[1].remove(); const n = $('div', 'u mod', head); n.dataset.id = m.id; n.head = head; return n; }
+	const st = { };
+	const tab = () => tabOf.get(m.id) || ps[0].id, part = () => ps.find((p) => p.id === tab()) || ps[0];
+	const bar = () => (ps.length > 1 ? tabs(ps, tab, (id) => u.show(id), st) : null), acts = Core.editors[m.editor]?.actions || [];
+	const u = unfoldable('mod', head, (to) => {
+		if (m.desc) to.append(about(m.desc.replace(/\s*Open the (rule )?editor from its settings\.?/, '')));
+		if (ps.length > 1 || acts.length) { const right = $('div', 'acts', acts.map((a) => (a.confirm ? sureBtn(a.label, a.confirm.replace('?', ''), () => a.run()) : pressBtn(a.label, (x) => u.edit.act(a, x))))); u.bar = $('div', 'bar top-bar', bar(), el('span', 'gap'), right); to.append(bind(u.bar, st, () => { right.hidden = !part().ed; })); }
+		u.body = $('div', 'body one'); to.append(u.body); part().fill(u.body, u);
+	}, {
+		pinned: true, module: m,
+		/** Switches to one of the module's tabs. */
+		show(id, now) { if (id === tab()) return; tabOf.set(m.id, id); poke(st); if (u.classList.contains('open')) { if (topOf(u) < box.scrollTop) box.scrollTop = topOf(u); swap(u.body, (to) => part().fill(to, u), u, now); } relight(); },
+		pin() { const h = moduleHead(m); act(h, () => foldUp(u)); const b = bar(); if (b) h.children[1].after(b); return $('div', 'pin', h); },
+		partOf: (s) => ps.find((p) => p.group ? p.group.settings.includes(s) : p.id === 'g')?.id,
+	});
+	u.dataset.id = m.id;
+	return u;
+};
+const about = (text) => {
+	const p = el('p', '', text), n = $('div', 'about', p), more = el('button', 'more', 'More');
+	more.onclick = () => { const from = n.offsetHeight, full = n.classList.toggle('full'); more.textContent = full ? 'Less' : 'More'; grow(n, from, n.offsetHeight); };
+	const fit = () => { if (!n.classList.contains('full')) more.hidden = p.scrollHeight <= p.clientHeight + 2; };
+	more.hidden = true; n.append(more); new ResizeObserver(fit).observe(p); document.fonts.ready.then(fit);
+	return n;
+};
+
+// ---------------------------------------------------------------- editors
+const relist = new Set();
+/** An unseen Play button: keeps the sliders of group headings in line with the rows below. */
+const ghost = () => { const b = el('button', 'play', 'Play'); b.style.visibility = 'hidden'; return b; };
+const clean = (t) => String(t || '').replace(/ · /g, ', ');
+const sorted = (items) => { const m = new Map(); for (const i of items) { if (!m.has(i.group)) m.set(i.group, []); m.get(i.group).push(i); } return m; };
+const editor = (ed, to, u, filter) => {
+	const st = u.edit = { filter };
+	const entries = () => {
+		const items = ed.items(st.filter);
+		const heads = ed.id === 'dailies' || ed.id === 'minigames' || (ed.quick ?? ed.groupLevels) && st.filter === 'all';
+		return heads ? [...sorted(items)].flatMap(([g, list]) => [{ head: g, level: ed.groupLevels && list[0].groupLevel, n: list.length }, ...list.map((it) => ({ it }))]) : items.map((it) => ({ it }));
+	};
+	const make = (e) => e.it ? item(ed, e.it) : $('div', 'levelhead', $('span', 'sub', e.head, e.level && el('small', '', `all ${e.n}`)), e.level && [value(e.level), track(e.level), ed.play && ghost()]);
+	let now = entries(), sig = now.map((e) => e.it?.id || e.head).join();
+	const none = el('div', 'empty'), b = block(now, make);
+	const nothing = () => { none.hidden = now.length > 0; none.textContent = { changed: `No ${ed.noun} changed yet`, here: `No ${ed.noun} for ${Core.island}`, open: 'Everything is done', on: `No ${ed.noun} on` }[st.filter] || `No ${ed.noun} yet`; };
+	const refill = (force) => { now = entries(); const s = now.map((e) => e.it?.id || e.head).join(); if (s === sig && !force) return; sig = s; const from = b.node.offsetHeight; b.refill(now); nothing(); grow(b.node, Math.min(from, 600), Math.min(b.node.offsetHeight, 600)); sync(); };
+	relist.add({ node: b.node, fn: () => refill() });
+	st.open = (it, opt) => { const i = now.findIndex((e) => e.it === it); if (i < 0) { if (filter === 'all' || !ed.filters.some((f) => f.id === 'all')) return null; u.show('e:all', true); return u.edit.open(it, opt); } box.scrollTop = topOf(b.node) + i * rowH() - 60; b.draw(false); const n = b.row(i); if (n) unfold(n, opt); return n; };
+	st.act = (a, x) => {
+		if (ed.templates && a.icon === 'PLUS') { const show = tpl.hidden; tpl.hidden = false; grow(tpl, show ? 0 : tpl.offsetHeight, show ? tpl.offsetHeight : 0, { fade: true, done: () => { tpl.hidden = !show; } }); return; }
+		const it = a.run(); if (it) born(it); else say(x, 'Imported');
+	};
+	const born = (it) => { it.fresh = true; const n = st.open(it, {}); delete it.fresh; if (n) { flash(n); setTimeout(() => n.querySelector('.fold .field')?.select?.(), 260); } };
+	const tpl = $('div', 'bar', el('span', 'where', 'Start from'), ['Nothing', ...(ed.templates || [])].map((t) => pressBtn(t, () => { const it = ed.actions[0].run(); if (t !== 'Nothing') { const from = ed.items('all').find((r) => r !== it && r.title === t); if (from) from.fields.forEach((f, i) => { it.fields[i].v = f.v; }); Core.emit('editor', it); } tpl.hidden = true; born(it); })));
+	tpl.hidden = true; tpl.style.paddingLeft = '8px';
+	to.append(...[ed.templates && tpl, none, b.node].filter(Boolean)); nothing();
+};
+const itemHead = (ed, it, parent, hit) => {
+	const mark = ed.id === 'dailies' ? $('button', 'check', icon('CHECK')) : it.color ? el('span', 'dot') : null;
+	const no = parent?.fields[2]?.v ? el('span', 'no') : null, name = el('span', 'name'), sub = el('span', 'sub'), row = $('div', 'row', mark, no, name, sub);
+	if (mark?.tagName === 'BUTTON') { mark.setAttribute('role', 'checkbox'); mark.setAttribute('aria-label', 'Done'); mark.onclick = () => ed.complete(it); mark.tabIndex = -1; }
+	let ctl = null;
+	if (it.quick) { const undo = el('button', 'reset' + (hit && view.filter === 'changed' ? ' stay' : ''), 'Reset'); undo.tabIndex = -1; undo.onclick = () => Core.reset(it.quick); bind(row, it.quick, () => row.classList.toggle('chg', Core.isChanged(it.quick))); row.append(undo, value(it.quick, 'lvl'), track(it.quick)); if (ed.play) row.append(playBtn(() => Core.play(it.id, it.quick.v, it.recent?.[2] || 1))); row.arrow = (d) => Core.set(it.quick, it.quick.v + d * it.quick.step); }
+	else if (ed.id === 'dailies') row.append(ctl = el('span', 'live'));
+	else if (ed.activate) row.append(ctl = pressBtn('', () => ed.activate(it)));
+	else if (ed.start) row.append(ctl = pressBtn('', () => ed.start(it)));
+	else if (it.on !== undefined) { const flip = () => { it.on = !it.on; Core.emit('editor', it); }; row.append(ctl = sw(() => it.on, flip, it.title, -1)); row.space = flip; }
+	const path = hit && parent ? parent.title : null;
+	bindAll(row, () => {
+		name.replaceChildren(); lit(name, it.title, hit ? hit.at : -1, hit?.len);
+		sub.textContent = clean(ed.id === 'dailies' ? '' : path || it.sub?.replace(/\b1 points/, '1 point') || (it.quick && hit && !it.title.startsWith(it.group) ? it.group : ''));
+		if (no) no.textContent = parent.children.indexOf(it) + 1;
+		if (mark && it.color) mark.style.background = it.color;
+		row.classList.toggle('off', it.on === false && !ed.activate && !ed.start || !!it.done);
+		if (ed.id === 'dailies') { mark.setAttribute('aria-checked', !!it.done); ctl.textContent = it.status || ''; }
+		else if (ed.activate) { ctl.textContent = it.on ? 'Active' : 'Use'; ctl.classList.toggle('lit', it.on); }
+		else if (ed.start) { ctl.textContent = it.on ? 'Stop' : 'Start'; ctl.classList.toggle('lit', it.on); }
+		else ctl?.show?.();
+	});
+	return row;
+};
+const item = (ed, it, parent, hit) => {
+	const u = unfoldable('item', itemHead(ed, it, parent, hit), (to) => itemBody(ed, it, parent, to, u), {
+		pinned: true, thing: it,
+		pin() { const h = itemHead(ed, it, parent); act(h, () => foldUp(u)); const up = u.parentElement.closest('.u'), c = el('button', 'crumb', up ? up.module?.label || up.thing?.title : ed.title); c.onclick = () => up && foldUp(u); h.prepend(c, $('span', 'step', icon('CHEVRON_RIGHT'))); return $('div', 'pin sub', h); },
+	});
+	return u;
+};
+/** Settings of an item; X, Y and Z share one row. */
+const fieldRows = (fields) => {
+	const out = [];
+	for (let i = 0; i < fields.length; i++) {
+		const f = fields[i];
+		if (f.l === 'X' && fields[i + 2]?.l === 'Z') { const row = $('div', 'row', $('div', 'lab', $('div', 'name', el('b', '', 'Position'))), $('div', 'ctl', fields.slice(i, i + 3).map((x) => $('label', 'axis', x.l, input(x))))); out.push($('div', 'set', row)); i += 2; } else {
+			if (f.t === 'key' && fields[i - 1]?.t !== 'key') out.push(el('div', 'group', 'Keys'));
+			out.push(setting(f, { plain: true }));
+		}
+	}
+	return out;
+};
+const drop = (ed, it, parent, u) => foldUp(u, { done: () => ed.remove(it, parent) });
+const itemBody = (ed, it, parent, to, u) => {
+	if (it.quick) {
+		if (it.quick !== it.fields[0] || it.fields.length > 1) to.append(...it.fields.filter((f) => f !== it.quick).map((f) => setting(f, { play: ed.play })));
+		const pitch = it.recent?.[2];
+		if (pitch && !it.fields.some((f) => f.l.endsWith(pitch.toFixed(2)))) {
+			const b = pressBtn('Set apart', () => { const f = { ...it.quick, id: it.id + pitch, l: 'Only at pitch ' + pitch.toFixed(2), v: 100, def: 100 }; it.fields.push(f); const n = setting(f, { play: ed.play }); holder.replaceWith(n); grow(n, 0, n.offsetHeight, { fade: true }); }), row = $('div', 'row', $('div', 'lab', $('div', 'name', el('b', '', 'Pitch ' + pitch.toFixed(2))), el('div', 'note', 'Give this pitch its own level.')), $('div', 'ctl', b));
+			const holder = $('div', 'set', row); to.append(holder);
+		}
+		to.append(setting(it.groupLevel, { play: ed.play }));
+		return;
+	}
+	if (ed.id === 'dailies' && it.sub) to.append(about(it.sub));
+	if (it.children) {
+		const st = u.state ||= { tab: it.fresh ? 'set' : 'points' }, body = $('div', 'body one'); body.style.padding = 0;
+		const fill = { points: (h) => pointList(ed, it, h), map: (h) => h.append(map(it)), set: (h) => { h.append(...fieldRows(it.fields), $('div', 'foot', sureBtn('Remove group', 'Confirm', () => drop(ed, it, null, u)))); } };
+		const t = tabs([{ id: 'points', label: 'Points' }, { id: 'map', label: 'Map' }, { id: 'set', label: 'Settings' }], () => st.tab, (id) => { if (id === st.tab) return; st.tab = id; poke(st); swap(body, fill[id], u); relight(); }, st);
+		const add = pressBtn('Add point', () => { const p = ed.addChild(it); if (st.tab !== 'points') { st.tab = 'points'; poke(st); swap(body, fill.points, u); } const n = [...body.querySelectorAll('.item')].find((x) => x.thing === p); if (n) { unfold(n); flash(n); } });
+		to.append($('div', 'bar', t, el('span', 'gap'), add), body); fill[st.tab](body);
+		return;
+	}
+	to.append(...fieldRows(it.fields));
+	const foot = $('div', 'foot');
+	if (it.module) foot.append(pressBtn(`${Core.module(it.module)?.label} settings`, () => reveal(it.module)));
+	if (parent?.fields[2]?.v) for (const [label, d] of [['Earlier', -1], ['Later', 1]]) foot.append(pressBtn(label, () => { const l = parent.children, i = l.indexOf(it), j = i + d; if (l[j]) { [l[i], l[j]] = [l[j], l[i]]; Core.emit('editor', parent); } }));
+	if (ed.canRemove) foot.append(sureBtn('Remove', 'Confirm', () => drop(ed, it, parent, u)));
+	if (foot.children.length) to.append(foot);
+};
+const pointList = (ed, g, to) => {
+	const holder = $('div', 'one'), rows = new Map();
+	const fill = () => { for (const [p, n] of rows) if (!g.children.includes(p)) { n.remove(); rows.delete(p); } g.children.forEach((p, i) => { if (!rows.has(p)) rows.set(p, item(ed, p, g)); if (holder.children[i] !== rows.get(p)) holder.insertBefore(rows.get(p), holder.children[i] || null); }); none.hidden = g.children.length > 0; };
+	const none = el('div', 'empty', 'No points yet. Add one where you stand.');
+	to.append(holder, none); fill(); relist.add({ node: holder, fn: fill });
+};
+const map = (g) => {
+	const m = $('div', 'map'), xz = (p) => [+p.fields[1].v || 0, +p.fields[3].v || 0];
+	const all = g.children.map(xz), xs = all.map((a) => a[0]), zs = all.map((a) => a[1]), mx = (Math.min(...xs) + Math.max(...xs)) / 2, mz = (Math.min(...zs) + Math.max(...zs)) / 2;
+	const draw = () => {
+		const W = m.clientWidth || 440, H = m.clientHeight || 150, k = Math.min((W - 150) / Math.max(20, Math.max(...xs) - Math.min(...xs)), (H - 36) / Math.max(20, Math.max(...zs) - Math.min(...zs)));
+		const at = (p) => { const [x, z] = xz(p); return [W / 2 + (x - mx) * k, H / 2 + (z - mz) * k]; };
+		m.replaceChildren();
+		if (g.fields[2].v) g.children.slice(1).forEach((p, i) => { const [x1, y1] = at(g.children[i]), [x2, y2] = at(p), l = el('div', 'leg'); l.style.cssText = `left:${x1}px;top:${y1}px;width:${Math.hypot(x2 - x1, y2 - y1)}px;transform:rotate(${Math.atan2(y2 - y1, x2 - x1)}rad)`; m.append(l); });
+		for (const p of g.children) {
+			const [x, y] = at(p), s = $('div', 'spot' + (x < W / 2 ? ' left' : ''), el('span', '', p.title)); s.style.left = x + 'px'; s.style.top = y + 'px'; s.style.background = p.color;
+			s.onpointerdown = (ev) => { ev.preventDefault(); const [px, pz] = xz(p), sx = ev.clientX, sy = ev.clientY, K = Core.scale() * k; const go = (e) => { Core.set(p.fields[1], String(Math.round(px + (e.clientX - sx) / K))); Core.set(p.fields[3], String(Math.round(pz + (e.clientY - sy) / K))); draw(); }; addEventListener('pointermove', go); addEventListener('pointerup', () => removeEventListener('pointermove', go), { once: true }); };
+			m.append(s);
+		}
+	};
+	const o = new ResizeObserver(() => { draw(); o.disconnect(); }); o.observe(m);
+	return m;
+};
+
+// ---------------------------------------------------------------- the whole list, and the same list filtered
+const heading = (id, first) => { const n = $('div', 'cat' + (first ? ' first' : ''), Core.catLabel(id), Core.hereCats.includes(id) && el('small', '', 'You are here')); n.cat = id; return n; };
+const fillAll = () => Core.categories.forEach((c, i) => { all.append(heading(c.id, i === 0), ...Core.modules.filter((m) => m.cat === c.id).map((m) => moduleRow(m))); });
+/** Groups what matches by module, best match first; without a query in the usual order. */
+const collect = () => {
+	const text = q.value.trim(), by = new Map(), get = (m) => { if (!by.has(m)) by.set(m, { m, hit: null, sets: [], items: [], huds: [] }); return by.get(m); };
+	const pass = (m) => m && (view.filter !== 'on' || m.on && m.toggle);
+	if (text) for (const h of Core.search(text, { limit: 5000 })) {
+		if (!pass(h.module)) continue;
+		if (h.kind === 'module') { get(h.module)[h.at < 0 ? 'about' : 'hit'] = h; continue; }
+		if (view.filter === 'changed' && !(h.kind === 'setting' ? Core.isChanged(h.setting) : h.item?.quick && Core.isChanged(h.item.quick))) continue;
+		if (h.kind === 'setting') { if (h.at < 0 && h.module.label.toLowerCase().includes(text.toLowerCase())) continue; if (h.setting.t === 'button' && SOUND_BUTTON.test(h.setting.l)) continue; get(h.module).sets.push(h); }
+		else if (h.kind === 'hud') get(h.module).huds.push(h); else get(h.module).items.push(h);
+	} else for (const m of Core.modules) {
+		if (!pass(m)) continue;
+		if (view.filter === 'on') { get(m); continue; }
+		const sets = m.settings.filter((s) => Core.isChanged(s) && Core.visible(s)), ed = ['sounds', 'particles'].includes(m.editor) ? Core.editors[m.editor] : null, items = ed ? ed.items('changed') : [];
+		if (sets.length || items.length || m.toggle && m.on !== m.def) Object.assign(get(m), { sets: sets.map((s) => ({ setting: s, at: -1 })), items: items.map((it) => ({ editor: ed, item: it, at: -1 })) });
+	}
+	let out = [...by.values()];
+	if (!text) out = Core.categories.flatMap((c) => out.filter((g) => g.m.cat === c.id));
+	if (view.filter === 'changed' && text) out = out.filter((g) => g.sets.length || g.items.length || Core.isChanged(g.m) && g.hit);
+	return out;
+};
+const hitList = (g, few) => {
+	const h = $('div', 'hits one'), cap = few ? 14 : 5, rest = g.items.slice(cap);
+	const ready = (s) => (Core.enabled(s.setting) ? 0 : 1); h.append(...[...g.sets].sort((a, b) => ready(a) - ready(b)).map((s) => setting(s.setting, { hit: s, stay: view.filter === 'changed' })), ...g.huds.map((x) => hudRow(x.hud, x)), ...g.items.slice(0, cap).map((i) => item(i.editor, i.item, i.parent, i)));
+	if (rest.length) { const b = el('button', 'rest', `${rest.length.toLocaleString('en-US')} more ${rest[0].editor.noun}`); b.onclick = () => { const v = block(rest, (i) => item(i.editor, i.item, i.parent, i)), from = b.offsetHeight; b.replaceWith(v.node); drawBlocks(); grow(v.node, from, Math.min(v.node.offsetHeight, 500)); }; h.append(b); }
+	return h;
+};
+let count = 0;
+const render = () => {
+	const text = q.value.trim(), on = !!(text || view.filter);
+	for (const c of chips) c.setAttribute('aria-pressed', view.filter === c.dataset.id);
+	clear.hidden = !text;
+	if (!on) { view.narrow = null; if (!found.hidden) { found.hidden = true; found.replaceChildren(); all.hidden = false; hold = null; box.scrollTop = view.at; } dockShow(); pinKeys = ''; relight(); sync(); return; }
+	if (found.hidden) { view.at = box.scrollTop; all.hidden = true; found.hidden = false; }
+	moves.clear(); hold = null; found.replaceChildren();
+	let groups = collect();
+	view.has = new Set(groups.map((g) => g.m.cat));
+	if (view.narrow && !view.has.has(view.narrow)) view.narrow = null;
+	if (view.narrow) groups = groups.filter((g) => g.m.cat === view.narrow);
+	count = text ? groups.reduce((n, g) => n + ((g.hit || g.about) && 1 || 0) + g.sets.length + g.items.length + g.huds.length, 0) : groups.length;
+	let last = null;
+	const label = $('div', 'cat first', text ? `${count.toLocaleString('en-US')} ${count === 1 ? 'hit' : 'hits'}` : view.filter === 'on' ? 'Modules that are on' : 'Changed from the default');
+	if (text) found.append(label);
+	for (const g of groups) {
+		if (!text && last !== g.m.cat) { found.append(heading(g.m.cat, last === null)); last = g.m.cat; }
+		const u = moduleRow(g.m, g.hit), h = hitList(g, groups.length < 4);
+		u.onfold = (open, now) => { const from = h.offsetHeight; h.style.display = open ? 'none' : ''; if (!now && from !== h.offsetHeight) { h.style.display = ''; const full = h.scrollHeight; grow(h, open ? from : 0, open ? 0 : full, { fade: true, done: () => { h.style.display = open ? 'none' : ''; } }); } };
+		found.append(u, h);
+	}
+	if (!groups.length) {
+		const none = $('div', 'none', text ? `Nothing found for “${text}”${view.filter ? ` in modules that are ${view.filter}` : ''}` : view.filter === 'on' ? 'No module is on' : 'Everything is on its default');
+		none.append(view.filter && text ? pressBtn('Search everything', () => { view.filter = null; render(); }) : pressBtn(text ? 'Clear search' : 'Show all modules', () => { q.value = ''; view.filter = null; render(); }));
+		found.append(none);
+	}
+	best = text && groups.length ? groups[0] : null;
+	box.scrollTop = 0; dockShow(); pinKeys = ''; sync();
+};
+let best = null;
+q.oninput = render;
+clear.onclick = () => { q.value = ''; render(); q.focus(); };
+/** Enter in the search field: opens the first hit where it is. */
+const goBest = () => {
+	if (!best) return;
+	const u = found.querySelector('.u.mod'), g = best;
+	if (g.hit || !g.sets.length && !g.items.length && !g.huds.length) { if (!u.fold) u.head.focus(); else { unfold(u); u.head.focus({ preventScroll: true }); } flash(u); return; }
+	const first = u.nextSibling.firstChild;
+	if (g.huds.length && !g.sets.length) return hud.enter(g.huds[0].hud.id);
+	if (first.fold) unfold(first); (first.head || first.firstChild).focus({ preventScroll: true }); flash(first);
+};
+/** Opens a module in the full list, at one of its settings or items, and marks it. */
+const reveal = (id, { setting: s, item: it, tab, now, mark = true } = {}) => {
+	if (q.value || view.filter) { q.value = ''; view.filter = null; render(); }
+	const u = all.querySelector(`.mod[data-id="${id}"]`); if (!u) return;
+	if (!u.fold) { box.scrollTop = topOf(u) - 80; sync(); if (mark) flash(u); return; }
+	if (tab) u.show(tab, true);
+	if (s) u.show(u.partOf(s), true);
+	const y = topOf(u) - box.scrollTop;
+	if (y < 0 || y > box.clientHeight - 80 || now) { const at = u.previousElementSibling, up = at.classList.contains('cat') ? at : at.previousElementSibling; box.scrollTop = up.classList.contains('cat') ? topOf(up) + up.offsetHeight : topOf(at); }
+	const spot = topOf(u) - box.scrollTop, want = box.scrollTop; unfold(u, { now });
+	if (now && spot > 0) { hold = null; let c = u; while (c && !c.classList.contains('cat')) c = c.previousElementSibling; view.lock = c?.cat ?? null; const p = u.previousElementSibling, up = p.classList.contains('cat') ? p : p.previousElementSibling; box.scrollTop = Math.max(want, up.classList.contains('cat') ? topOf(up) + up.offsetHeight : topOf(p)); sync(); }
+	if (it) { const n = u.edit?.open(it, { now }); if (n && mark) flash(n); } else if (s) { const n = [...u.body.querySelectorAll('.set')].find((x) => x.setting === s); if (n) { keep(n, Math.min(120, topOf(n) - box.scrollTop), 0, now); if (mark) flash(n); } } else if (mark) flash(u);
+};
+
+// ---------------------------------------------------------------- the pinned line
+let pinKeys = '', pinNodes = [], pinOf = [];
+const pinDim = () => pinOf.forEach((k, i) => k?.pin && pinNodes[i].classList.toggle('dim', k.classList.contains('deep')));
+const ids = new WeakMap(); let nextPin = 1;
+const pinId = (k) => { if (!ids.has(k)) ids.set(k, nextPin++); return ids.get(k); };
+/** Works out what belongs in the pinned line at this scroll position and slides the next one in as it arrives. */
+const pins = () => {
+	const l = list(), H = rowH(), y = box.scrollTop, zones = [];
+	const cats = [...l.querySelectorAll(':scope > .cat')];
+	cats.forEach((c, i) => zones.push({ key: c, from: i ? topOf(c) + c.offsetHeight - H : -H, to: i + 1 < cats.length ? topOf(cats[i + 1]) + cats[i + 1].offsetHeight - H : 1e9 }));
+	const place = [...zones];
+	for (const u of l.querySelectorAll('.u.open')) if (u.pinned) { const t = topOf(u); zones.push({ key: u, from: t, to: t + u.offsetHeight }); }
+	const at = (p) => { let k = null; for (const z of zones) if (z.from <= p && p < z.to) k = z.key; return k; };
+	const marks = [...new Set(zones.flatMap((z) => [z.from, z.to]))].filter((p) => p < 1e8).sort((a, b) => a - b).filter((p, i, a) => !(a[i + 1] - p < H));
+	let cur = null, next = null, off = 0, last = null;
+	for (const p of marks) { const k = at(p); if (k === last || !k) continue; if (p + H <= y || p < 0) { cur = k; last = k; } else if (p < y) { next = k; off = p - y + H; break; } else break; }
+	const keys = [cur, next].map((k) => (k ? pinId(k) : 0)).join();
+	if (keys !== pinKeys) {
+		pinKeys = keys;
+		pinNodes = [cur, next].map((k) => { if (!k) return null; if (k.pin) return k.pin(); const n = k.cloneNode(true); n.className = 'cat'; return n; });
+		pinOf = [cur, next]; slot.replaceChildren(...pinNodes.filter(Boolean));
+	}
+	[cur, next].forEach((k, i) => { if (k?.bar) pinNodes[i].classList.toggle('past', !k.bar.isConnected || topOf(k.bar) + 14 < y); });
+	pinDim();
+	if (pinNodes[0]) pinNodes[0].style.transform = next ? `translateY(${off - H}px)` : '';
+	if (pinNodes[1]) pinNodes[1].style.transform = `translateY(${off}px)`;
+	// where we are, for the jump points
+	let cat = view.lock;
+	if (!cat) for (const z of place) if (z.from <= y + 4 && z.key.cat) cat = z.key.cat;
+	if (!found.hidden && q.value.trim()) cat = view.narrow;
+	if (cat !== view.cat) { view.cat = cat; poke(view); }
+};
+
+// ---------------------------------------------------------------- the dock
+const jump = tabs(Core.categories, () => view.cat, (id) => {
+	if (!found.hidden && q.value.trim()) { view.narrow = view.narrow === id ? null : id; render(); return; }
+	const c = [...list().querySelectorAll(':scope > .cat')].find((x) => x.cat === id); if (!c) return;
+	view.lock = id; view.cat = id; poke(view);
+	glide(c.classList.contains('first') ? 0 : topOf(c) + c.offsetHeight);
+}, view);
+jump.classList.add('jump'); jump.querySelectorAll('button').forEach((b) => b.classList.toggle('here', Core.hereCats.includes(b.dataset.id)));
+const dockShow = () => { for (const b of jump.querySelectorAll('button')) { const nil = !found.hidden && !view.has?.has(b.dataset.id); b.classList.toggle('nil', nil); b.disabled = nil; } };
+
+// ---------------------------------------------------------------- HUD positions: the sheet steps aside, the dock becomes the tool bar
+const hud = {
+	on: false, sel: null, nodes: new Map(),
+	enter(id) {
+		hud.on = true; stage.classList.add('hud'); stagehud.replaceChildren(guideV, guideH); hud.nodes.clear();
+		for (const h of Core.hud) stagehud.append(hud.make(h));
+		requestAnimationFrame(() => { for (const h of Core.hud) hud.place(h); });
+		hud.select(Core.hud.find((h) => h.id === id) || hud.sel || Core.hud.find((h) => h.module === 'HIDEONLEAF_MACRO'));
+	},
+	leave() { hud.on = false; stage.classList.remove('hud'); hudBtn.focus({ preventScroll: true }); hudBtn.blur(); },
+	make(h) {
+		const dom = Core.hudDom(h), n = $('div', 'hel', dom, el('span', 'tag', h.title), el('i', 'grip')); hud.nodes.set(h, n); new ResizeObserver(() => hud.place(h)).observe(dom); n.tabIndex = 0; n.setAttribute('aria-label', h.title);
+		n.onfocus = () => hud.select(h);
+		n.onpointerdown = (ev) => {
+			ev.preventDefault(); hud.select(h); n.setPointerCapture(ev.pointerId); stage.classList.add('moving');
+			const K = Core.scale(), W = stage.offsetWidth, H = stage.offsetHeight, sx = ev.clientX, sy = ev.clientY, x0 = h.x * W, y0 = h.y * H, s0 = h.scale, w0 = n.offsetWidth, size = ev.target.classList.contains('grip');
+			n.onpointermove = (e) => {
+				const dx = (e.clientX - sx) / K, dy = (e.clientY - sy) / K;
+				if (size) { hud.scale(h, s0 * (w0 + dx) / w0); return; }
+				let x = x0 + dx, y = y0 + dy; const w = n.offsetWidth, k = n.offsetHeight;
+				const near = (v, spots) => spots.find(([p]) => Math.abs(v - p) < 4);
+				const vx = near(x, [[W / 2 - w / 2, W / 2]]), vy = near(y, [[H / 2 - k / 2, H / 2]]);
+				for (const o of Core.hud) if (o !== h && !vx && Math.abs(o.x * W - x) < 3) { x = o.x * W; guideV.style.left = x + 'px'; guideV.style.display = 'block'; break; } else guideV.style.display = 'none';
+				if (vx) { x = vx[0]; guideV.style.left = vx[1] - .5 + 'px'; guideV.style.display = 'block'; }
+				if (vy) { y = vy[0]; guideH.style.top = vy[1] - .5 + 'px'; }
+				guideH.style.display = vy ? 'block' : 'none';
+				h.x = Core.clamp(x, 0, W - w) / W; h.y = Core.clamp(y, 0, H - k) / H; hud.place(h);
+			};
+			n.onpointerup = n.onpointercancel = () => { n.onpointermove = null; stage.classList.remove('moving'); guideV.style.display = guideH.style.display = 'none'; };
+		};
+		n.onwheel = (ev) => { ev.preventDefault(); hud.select(h); hud.scale(h, h.scale + (ev.deltaY < 0 ? .1 : -.1)); };
+		return n;
+	},
+	place(h) {
+		const n = hud.nodes.get(h), dom = n.firstChild; dom.style.transform = `scale(${h.scale})`;
+		n.style.width = dom.offsetWidth * h.scale + 'px'; n.style.height = dom.offsetHeight * h.scale + 'px'; n.style.left = h.x * stage.offsetWidth + 'px'; n.style.top = h.y * stage.offsetHeight + 'px';
+		n.classList.toggle('low', h.y * stage.offsetHeight < 20);
+	},
+	scale(h, v) { Core.set(hud.size, v); },
+	select(h) {
+		hud.sel = h; for (const [x, n] of hud.nodes) n.classList.toggle('sel', x === h);
+		hud.size.v = h.scale; toolName.textContent = h.title; poke(hud.size);
+	},
+	size: { id: 'hudscale', t: 'slider', l: 'Scale', min: .5, max: 4, step: .1, v: 1, def: 1, dec: 1, suf: 'x', onSet: (v) => { if (hud.sel) { hud.sel.scale = v; hud.place(hud.sel); } } },
+};
+const guideV = el('div', 'guide v'), guideH = el('div', 'guide h');
+const toolName = el('span', 'name');
+const tools = $('div', 'tools', toolName, value(hud.size), track(hud.size), pressBtn('Reset', () => { const h = hud.sel; Object.assign(h, h.def); hud.place(h); hud.select(h); }), pressBtn('Done', () => hud.leave(), 'lit'));
+hudBtn.onclick = () => hud.enter();
+dock.append(jump, tools);
+
+// ---------------------------------------------------------------- keys
+let quiet = true;
+const rows = () => [...list().querySelectorAll('[data-nav]')].filter((n) => n.offsetParent && !n.closest('[inert]'));
+const walk = (d) => {
+	const l = rows(), here = document.activeElement?.closest?.('[data-nav]'); let i = l.indexOf(here);
+	if (i < 0) { if (d < 0) return; i = Math.max(0, l.findIndex((n) => topOf(n) >= box.scrollTop - 2)) - 1; }
+	const n = l[i + d]; if (!n) { if (d < 0) q.focus(); return; }
+	n.focus({ preventScroll: true });
+	const y = topOf(n) - box.scrollTop, h = n.offsetHeight, room = box.clientHeight;
+	if (y < 0) glide(box.scrollTop + y - rowH()); else if (y + h > room) glide(box.scrollTop + y + h - room + rowH());
+};
+addEventListener('keydown', (ev) => {
+	if (!Core.isOpen || keyWait || ev.defaultPrevented || ev.ctrlKey || ev.metaKey || ev.altKey) return;
+	const a = document.activeElement, field = a?.matches?.('input');
+	if (hud.on) {
+		const d = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[ev.key], h = hud.sel;
+		if (d && h) { ev.preventDefault(); const n = hud.nodes.get(h), k = ev.shiftKey ? 10 : 1, W = stage.offsetWidth, H = stage.offsetHeight; h.x = Core.clamp(h.x + d[0] * k / W, 0, 1 - n.offsetWidth / W); h.y = Core.clamp(h.y + d[1] * k / H, 0, 1 - n.offsetHeight / H); hud.place(h); }
+		return;
+	}
+	if (ev.key === 'ArrowDown' || ev.key === 'ArrowUp') { ev.preventDefault(); walk(ev.key === 'ArrowDown' ? 1 : -1); return; }
+	if (field) { if (ev.key === 'Enter') { ev.preventDefault(); if (a === q) goBest(); else a.blur(); } return; }
+	const row = a?.classList?.contains('row') ? a : null;
+	if (row && (ev.key === 'Enter' || ev.key === ' ')) { ev.preventDefault(); if (ev.key === ' ' && row.space) row.space(); else row.click2?.(); return; }
+	if (row && (ev.key === 'ArrowLeft' || ev.key === 'ArrowRight')) {
+		const d = ev.key === 'ArrowRight' ? 1 : -1; ev.preventDefault();
+		if (row.arrow) row.arrow(d); else if (row.u && d > 0) unfold(row.u); else if (row.u?.classList.contains('open')) foldUp(row.u); else if (d < 0) row.closest('.fold')?.previousSibling.focus();
+		return;
+	}
+	if (ev.key.length === 1 && ev.key !== ' ' || ev.key === 'Backspace' && q.value) q.focus();
+});
+/** One step back: HUD mode, the innermost opened row, the search, the filter. */
+const back = () => {
+	if (hud.on) { hud.leave(); return true; }
+	const open = [...list().querySelectorAll('.u.open')].filter((u) => !u.querySelector('.u.open')).pop();
+	if (open && (found.hidden || !q.value.trim() || document.activeElement !== q)) { foldUp(open); return true; }
+	if (q.value) { q.value = ''; render(); return true; }
+	if (view.filter) { view.filter = null; render(); return true; }
+	if (open) { foldUp(open); return true; }
+	return false;
+};
+
+// ---------------------------------------------------------------- a state as if the player had just used it
+for (const id of ['HIDEONLEAF_MACRO', 'HIDEONLEAF_HELPER', 'PEST_TIMER', 'DAILIES', 'COMMISSIONS', 'PICKAXE_COOLDOWN', 'SPOTIFY_LYRICS', 'PROFILES', 'CUSTOM_ESP', 'SLAYER', 'AUTO_SPRINT', 'PARTICLE_MANAGER']) { const m = Core.module(id); if (m) m.on = m.def = true; }
+const profileNames = Core.editors.profiles.items().map((p) => p.title);
+for (const m of Core.modules) for (const s of m.settings) if (s.l === 'Profile on Start') s.o = ['Keep current', ...profileNames];
+const sample = (id, label, v) => { const s = Core.module(id)?.settings.find((x) => x.l === label); if (s) s.v = v; };
+sample('HIDEONLEAF_MACRO', 'Profile on Start', 1); sample('HIDEONLEAF_MACRO', 'Look Speed', 85); sample('PEST_TIMER', 'Warn Before (s)', 20); sample('HIDEONLEAF_HELPER', 'Shulker Color', '#FF7AD9'); sample('AUTO_MINER', 'Mode', 1);
+
+fillAll();
+Core.init({ accent: '#4FE0A5', onOpen() {}, onEscape: back });
+const accent = Core.module('INTERFACE').settings.find((s) => s.t === 'color');
+accent.v = accent.def = Core.accent;
+Core.on(({ type, target }) => {
+	if (type === 'setting' && target === accent && target.v !== Core.accent) postMessage({ accent: target.v }, '*');
+	if (type === 'accent' && accent.v !== target) { accent.v = target; poke(accent); }
+	if (type === 'setting' && target.mod?.id === 'INTERFACE' && target.l === 'Animations') stage.classList.toggle('calm', !target.v);
+	if (type === 'size' && hud.on) for (const h of Core.hud) hud.place(h);
+});
+clear.hidden = true; render();
+{ const g = [...all.querySelectorAll('.cat')].find((c) => c.cat === 'GALATEA'); tabOf.set('HIDEONLEAF_MACRO', 'g1'); unfold(all.querySelector('.mod[data-id="HIDEONLEAF_MACRO"]'), { now: true }); box.scrollTop = topOf(g) + g.offsetHeight; sync(); }
+quiet = false;
+
+window.Draft = {
+	closeAll() { if (hud.on) hud.leave(); q.value = ''; view.filter = view.narrow = null; render(); for (const u of openIn(all)) foldUp(u, { now: true }); q.blur(); },
+	openModule(id) { const m = Core.module(id); reveal(id, { now: true, mark: false, tab: m.settings.length ? (m.settings.length > 10 && m.groups.length > 1 ? 'g0' : 'g') : undefined }); },
+	openEditor(id) { const m = Core.editors[id].module; if (m.settings.length) tabOf.set(m.id, 'e:' + (Core.editors[id].filters[0]?.id ?? null)); reveal(m.id, { now: true, mark: false }); },
+	search(text) { q.value = text; q.focus(); render(); },
+};
+</script>
+</body>
+</html>

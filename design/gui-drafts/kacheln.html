@@ -1,0 +1,865 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Xclipsen menu, tiles</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=SN+Pro:wght@400..900&display=swap">
+<link rel="stylesheet" href="base.css">
+<style>
+/*
+ * Tiles: everything is a tile, and a tile opens by growing.
+ * --c / --ink   category colour and the dark ink on it (set per tile)
+ * --fg --mut    text and quiet text of the surface you are on
+ * --sub         a control on that surface, off;  --onbg / --onfg  the same control, on
+ */
+#stage { --game-blur: 18px; --game-dim: .47; --game-sat: 1.2; --glass: rgb(134 131 146 / .44); --glass-2: rgb(160 157 172 / .5); --acc-ink: #fff; --well: #25232C; --bad: #FF6B6B; font: 500 9px/12px 'SN Pro', system-ui, sans-serif; color: #fff; }
+#stage.hudding { --game-blur: 0px; --game-dim: 1; --game-sat: 1; }
+#menu { --fg: #fff; --mut: rgb(255 255 255 / .76); --sub: rgb(255 255 255 / .15); --onbg: #fff; --onfg: #24222B; }
+button { border: 0; background: none; padding: 0; text-align: inherit; }
+input { border: 0; outline: 0; min-width: 0; }
+:focus-visible { outline: 2px solid #fff; outline-offset: 1.5px; } input:focus-visible { outline: none; } .ctl:has(> .row:focus-visible) { outline: 2px solid #fff; outline-offset: 1.5px; } .ctl > .row:focus-visible { outline: none; }
+.t, .l, .v { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+
+/* ---------- top row ---------- */
+#top { position: absolute; z-index: 3; top: 13px; left: 50%; width: var(--w); height: 26px; transform: translateX(-50%); display: flex; align-items: center; justify-content: space-between; transition: opacity .15s; }
+.pill { height: 26px; padding: 0 12px; border-radius: 13px; background: var(--glass); font-weight: 700; display: flex; align-items: center; gap: 6px; transition: background .12s, color .12s; }
+.pill:hover { background: var(--glass-2); }
+.pill.main { background: var(--accent); color: var(--acc-ink); }
+.side { width: 200px; display: flex; gap: 6px; } .side:last-child { justify-content: flex-end; }
+[data-gui="3"] .side { width: 164px; }
+.tabs { display: flex; height: 26px; padding: 3px; border-radius: 13px; background: var(--glass); }
+.tabs button { height: 20px; padding: 0 10px; border-radius: 10px; font-weight: 700; color: rgb(255 255 255 / .78); transition: background .12s, color .12s; }
+.tabs button:hover { color: #fff; }
+.tabs button[aria-pressed="true"] { background: #fff; color: #24222B; }
+#find { position: relative; width: 264px; height: 26px; border-radius: 13px; background: var(--glass); display: flex; align-items: center; padding: 0 10px 0 12px; gap: 8px; cursor: text; transition: background .12s, box-shadow .12s; }
+[data-gui="3"] #find { width: 212px; }
+#find:hover { background: var(--glass-2); }
+#find:focus-within { background: rgb(20 18 26 / .55); box-shadow: 0 0 0 2px var(--accent); }
+#find input { flex: 1; background: none; height: 26px; font-weight: 600; font-size: 10px; }
+#find input::placeholder { color: rgb(255 255 255 / .75); opacity: 1; }
+#find .clear { font-weight: 700; color: rgb(255 255 255 / .75); } #find .clear:hover { color: #fff; }
+
+/* ---------- the two pages ---------- */
+#scroll, #hits { position: absolute; inset: 0; overflow-y: auto; overflow-x: hidden; scrollbar-width: none; padding: 50px 0 16px; overscroll-behavior: contain; -webkit-mask: linear-gradient(transparent 40px, #000 49px); mask: linear-gradient(transparent 40px, #000 49px); transition: opacity .14s; }
+#scroll { scroll-snap-type: y proximity; scroll-padding-top: 50px; }
+#hits { display: none; }
+.searching #scroll, .hudding #scroll, .hudding #hits, .hudding #top { opacity: 0; visibility: hidden; }
+.searching:not(.hudding) #hits { display: block; }
+#board, #lib { position: relative; width: var(--w); margin: 0 auto; scroll-snap-align: start; }
+#lib { margin-top: 12px; }
+
+/* ---------- a tile ---------- */
+.tile { position: absolute; border-radius: 14px; background: var(--glass); color: var(--fg); cursor: pointer; overflow: hidden; transition: background-color .14s, transform .1s ease-out, opacity .14s; }
+.tile::after { content: ''; position: absolute; inset: 0; border-radius: inherit; box-shadow: inset 0 1px 0 rgb(255 255 255 / .16); pointer-events: none; }
+.tile:hover { background-color: var(--glass-2); }
+.tile.open:focus-visible { outline: none; }
+.tile.on { --fg: var(--ink); --mut: color-mix(in srgb, var(--ink) 80%, var(--c)); --sub: color-mix(in srgb, var(--ink) 14%, transparent); --onbg: var(--ink); --onfg: var(--c); background-color: var(--c); }
+.tile.on::after { box-shadow: inset 0 1px 0 rgb(255 255 255 / .5); }
+.tile.on:hover { background-color: color-mix(in srgb, var(--c) 86%, #fff); }
+.tile.press { transform: scale(.965); }
+.face { position: absolute; left: 0; top: 0; padding: 9px; display: flex; flex-direction: column; }
+.face .n { font-weight: 700; font-size: 9px; line-height: 10.5px; }
+.face .q { font-weight: 600; font-size: 8.5px; line-height: 11px; color: var(--mut); }
+.face .big-n { font-weight: 800; font-size: 23px; line-height: 23px; letter-spacing: -.02em; white-space: nowrap; }
+.face .big-n small { font-size: 11px; font-weight: 700; letter-spacing: 0; margin-left: 2px; }
+.fh { display: flex; align-items: center; gap: 7px; height: 18px; padding-right: 13px; }
+.fh .n { font-size: 10px; letter-spacing: -.01em; flex: 0 1 auto; } .fh .q { margin-left: auto; padding-right: 2px; }
+.two { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
+.grip { position: absolute; z-index: 2; right: 0; top: 0; width: 24px; height: 24px; display: grid; place-items: center; color: var(--mut); opacity: .75; border-radius: 0 14px 0 10px; }
+.grip:hover { opacity: 1; color: var(--fg); background: var(--sub); }
+.lib .grip, .item .grip { opacity: 0; } .lib.opens .grip, .lib:hover .grip, .item:hover .grip, .tile:focus-visible .grip { opacity: .9; }
+.slot { border-radius: 14px; position: absolute; background: rgb(0 0 0 / .16); }
+.lib.slot, .item.slot, .hit.slot { background: rgb(0 0 0 / .2); }
+
+/* library */
+.cat { position: absolute; height: 12px; font-weight: 800; font-size: 9.5px; display: flex; gap: 5px; align-items: center; color: color-mix(in srgb, var(--c) 78%, #fff); }
+.cat span { font-weight: 600; color: rgb(255 255 255 / .75); }
+.lib { border-radius: 12px; } .lib .face { padding: 6px 5px 6px 7px; } .lib .two { -webkit-line-clamp: 3; } .lib .n { font-size: 8.5px; line-height: 10px; letter-spacing: -.005em; }
+.lib .grip { border-radius: 0 12px 0 9px; width: 22px; height: 22px; }
+
+/* ---------- things on tiles ---------- */
+.btn { display: inline-flex; align-items: center; justify-content: center; gap: 5px; height: 24px; padding: 0 12px; border-radius: 9px; font-weight: 700; background: var(--sub); color: var(--fg); transition: background .12s, transform .1s; white-space: nowrap; }
+.btn:hover { background: color-mix(in srgb, var(--fg) 24%, transparent); }
+.btn:active { transform: scale(.96); }
+.btn.solid { background: var(--onbg); color: var(--onfg); }
+.btn.solid:hover { background: color-mix(in srgb, var(--onbg) 86%, var(--onfg)); }
+.btn.sm { height: 20px; padding: 0 9px; border-radius: 8px; }
+.btn.bad { background: var(--bad); color: #2A0505; }
+.ib { width: 22px; height: 22px; border-radius: 8px; display: grid; place-items: center; background: var(--sub); color: var(--fg); flex: none; transition: background .12s; }
+.ib:hover { background: color-mix(in srgb, var(--fg) 26%, transparent); }
+.stats { display: flex; gap: 14px; } .stats b { display: block; font-weight: 800; font-size: 12px; line-height: 13px; } .stats span { font-weight: 600; font-size: 8px; line-height: 10px; color: var(--mut); }
+.task { display: flex; align-items: center; gap: 7px; height: 23px; font-weight: 700; border-radius: 7px; margin: 0 -4px; padding: 0 4px; width: calc(100% + 8px); transition: background .12s, opacity .2s; }
+.task:hover { background: var(--sub); }
+.task .t { flex: 1; } .task .q { flex: none; }
+.tick { width: 14px; height: 14px; border-radius: 5px; flex: none; display: grid; place-items: center; box-shadow: inset 0 0 0 1.5px currentColor; color: var(--fg); }
+.tick i { opacity: 0; } .done > .tick { background: var(--onbg); box-shadow: none; color: var(--onfg); } .done > .tick i { opacity: 1; }
+.task.done { opacity: .55; }
+.prow .q b { color: var(--fg); }
+.prow { display: grid; grid-template-columns: 1fr auto; row-gap: 3px; font-weight: 700; line-height: 11px; }
+.bar { grid-column: 1 / -1; height: 7px; border-radius: 4px; background: var(--sub); overflow: hidden; } .bar i { display: block; height: 100%; border-radius: 4px; background: var(--onbg); }
+.rest { position: absolute; inset: 0; left: var(--p); background: rgb(0 0 0 / .13); }
+.segs { display: flex; gap: 4px; } .segs.col { flex-direction: column; }
+.segs button { flex: 1; min-width: 0; height: 25px; border-radius: 8px; font-weight: 700; text-align: center; background: var(--sub); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: 0 3px; transition: background .12s; }
+.segs button:hover { background: color-mix(in srgb, var(--fg) 24%, transparent); }
+.segs button.is { background: var(--onbg); color: var(--onfg); }
+.dots { display: flex; gap: 5px; background: rgb(20 14 36 / .88); border-radius: 9px; padding: 4px; width: max-content; }
+.dots button { width: 14px; height: 14px; border-radius: 5px; background: var(--k); transition: transform .1s; } .dots button:hover { transform: scale(1.15); }
+.dots button.off { background: none; box-shadow: inset 0 0 0 1.5px var(--k); opacity: .6; }
+.map { display: block; overflow: visible; }
+.mini { position: absolute; right: 9px; top: 12px; height: 40px; aspect-ratio: 16 / 9; border-radius: 6px; background: rgb(0 0 0 / .3); box-shadow: inset 0 0 0 1px rgb(255 255 255 / .28); } .mini i { position: absolute; height: 2.5px; border-radius: 1px; background: #fff; }
+
+/* sliders: the tile is the slider. Two layers, the upper one clipped at the level */
+.lv { position: absolute; inset: 0; padding: 9px; display: flex; flex-direction: column; justify-content: space-between; color: #fff; }
+.lv.f { background: var(--accent); color: var(--acc-ink); }
+.vert .lv.f { clip-path: inset(calc(100% - var(--p)) 0 0 0); } .flat .lv.f { clip-path: inset(0 calc(100% - var(--p)) 0 0); }
+.lv .num { font-weight: 800; font-size: 14px; line-height: 15px; letter-spacing: -.01em; } .lv .n { font-weight: 700; }
+.lv.f .grip, .lv.f .q { color: inherit; }
+.nub { position: absolute; border-radius: 2px; background: #fff; box-shadow: 0 0 3px rgb(0 0 0 / .35); pointer-events: none; }
+.vert .nub { width: 22px; height: 3px; left: 50%; margin-left: -11px; bottom: clamp(4px, calc(var(--p) - 6px), calc(100% - 7px)); }
+.flat .nub { width: 3px; height: 22px; top: 50%; margin-top: -11px; left: clamp(4px, calc(var(--p) - 6px), calc(100% - 7px)); }
+.vert, .flat { touch-action: none; } .vert .nub, .flat .nub { opacity: 0; transition: opacity .12s; } .vert:hover .nub, .flat:hover .nub { opacity: 1; } .vert .two { -webkit-line-clamp: 3; }
+
+/* ---------- controls: one per setting ---------- */
+.flow { display: grid; grid-template-columns: repeat(var(--cols, 1), minmax(0, 1fr)); grid-auto-flow: row dense; gap: 5px; }
+.ctl { position: relative; min-height: 24px; border-radius: 9px; background: var(--sub); color: var(--fg); font-weight: 600; min-width: 0; overflow: hidden; transition: background-color .12s, color .12s; }
+.ctl .row { display: flex; align-items: center; gap: 7px; height: 24px; padding: 0 8px; width: 100%; }
+.ctl .l { flex: 1 1 auto; } .ctl .v { flex: 0 1 auto; color: var(--mut); font-weight: 600; }
+.ctl.act { cursor: pointer; } .ctl.act:hover { background: color-mix(in srgb, var(--fg) 20%, transparent); }
+.ctl.on { background: var(--onbg); color: var(--onfg); } .ctl.on.act:hover { background: color-mix(in srgb, var(--onbg) 88%, var(--fg)); }
+.ctl.toggle:not(.on) .l { color: var(--mut); }
+.ctl .box { width: 11px; height: 11px; border-radius: 4px; flex: none; box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--fg) 45%, transparent); display: grid; place-items: center; } .ctl.on .box { box-shadow: none; } .ctl .box i { opacity: 0; } .ctl.on .box i { opacity: 1; }
+.ctl.button { background: color-mix(in srgb, var(--fg) 17%, transparent); } .ctl.button .l { font-weight: 700; }
+.ctl.dis { opacity: .4; pointer-events: none; }
+.ctl.slider { cursor: ew-resize; touch-action: none; }
+.ctl.slider .v { color: var(--fg); }
+.ctl.slider .f { position: absolute; inset: 0; clip-path: inset(0 calc(100% - var(--p)) 0 0); } .ctl.slider .paint { background: var(--accent); } .ctl.slider .ink { color: var(--acc-ink); } .ctl.slider > .row { position: relative; }
+.ctl.slider .ink .v, .ctl.slider .ink .s { color: inherit; }
+/* in the long lists only what differs from 100% gets colour */
+.ctl.slider.calm .paint { background: rgb(255 255 255 / .17); } .ctl.slider.calm .ink { color: var(--fg); } .ctl.slider.calm .ink .s { color: var(--mut); } .ctl.slider.calm .nub { opacity: .4; } .ctl.slider.calm .mid { display: none; }
+.ctl.slider .nub { width: 2px; height: 100%; top: 0; border-radius: 0; box-shadow: none; opacity: .9; left: clamp(0px, calc(var(--p) - 2px), calc(100% - 2px)); transition: width .1s; } .ctl.slider:hover .nub, .ctl.slider:focus .nub { width: 4px; left: clamp(0px, calc(var(--p) - 4px), calc(100% - 4px)); }
+.ctl.slider .mid { position: absolute; left: 50%; top: 0; width: 1px; height: 3px; background: currentColor; opacity: .55; }
+.ctl .s { flex: 0 10 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--mut); font-size: 8.5px; }
+.ctl.slider .l { flex: 0 1 auto; } .ctl.slider .v { margin-left: auto; flex: none; }
+.ctl input { height: 17px; border-radius: 6px; background: rgb(0 0 0 / .28); padding: 0 6px; font-weight: 600; color: inherit; }
+.ptf .ctl.color .v { display: none; } .ptf .sw { margin-left: auto; } .ptf .ctl:first-child, .ptf .ctl:last-child { grid-column: span 2; } .ptf .ctl.text input { flex: 1; } .ptf .ctl:first-child input { flex: 0 1 72%; }
+.ctl.text input { flex: 0 1 54%; width: 54%; text-align: left; } .ctl input:focus { box-shadow: 0 0 0 1.5px var(--accent); }
+.cap { min-width: 20px; height: 16px; padding: 0 6px; border-radius: 5px; background: rgb(255 255 255 / .92); color: #24222B; font-weight: 800; font-size: 8.5px; line-height: 15px; text-align: center; box-shadow: 0 1.5px 0 rgb(0 0 0 / .3); }
+.cap.unset { background: rgb(255 255 255 / .18); color: var(--fg); box-shadow: none; font-weight: 600; } .listen .cap { background: var(--accent); color: var(--acc-ink); }
+.sw { width: 26px; height: 13px; border-radius: 5px; background: var(--k); box-shadow: inset 0 0 0 1px rgb(255 255 255 / .35); flex: none; }
+.chev { opacity: .7; margin-left: -2px; transition: transform .14s; } .xp > .row .chev { transform: rotate(180deg); }
+.opts { display: flex; gap: 2px; margin-right: -4px; flex: none; } .opts button { height: 17px; padding: 0 7px; border-radius: 6px; font-weight: 700; color: var(--mut); } .opts button:hover { color: var(--fg); background: var(--sub); } .opts button.is { background: var(--accent); color: var(--acc-ink); }
+.ctl.xp { grid-column: 1 / -1; background: color-mix(in srgb, var(--fg) 12%, transparent); }
+.more { padding: 2px 8px 8px; animation: in .16s ease-out; }
+.chips { display: flex; flex-wrap: wrap; gap: 4px; max-height: 118px; overflow-y: auto; overscroll-behavior: contain; }
+.chips button { height: 20px; padding: 0 9px; border-radius: 7px; background: var(--sub); font-weight: 600; } .chips button:hover { background: color-mix(in srgb, var(--fg) 22%, transparent); } .chips button.is { background: var(--accent); color: var(--acc-ink); font-weight: 700; }
+.filter { width: 100%; height: 22px !important; border-radius: 8px !important; margin-bottom: 6px; }
+.pick { display: flex; flex-wrap: wrap; gap: 10px; } .cp { width: auto; flex: 1 1 190px; min-width: 0; max-width: 260px; } .cp-plane { border-radius: 8px; height: 74px; } .cp-hue { border-radius: 4px; height: 10px; } .cp-hex { margin-top: 6px; width: 72px; height: 20px !important; font-weight: 700 !important; }
+.sws { display: grid; grid-template-columns: repeat(auto-fill, 22px); gap: 5px; flex: 1 1 130px; align-content: start; } .sws button { width: 22px; height: 22px; border-radius: 8px; background: var(--k); box-shadow: inset 0 0 0 1px rgb(255 255 255 / .2); } .sws button:hover { transform: scale(1.08); } .sws button.is { outline: 2px solid #fff; outline-offset: 1px; }
+.snd { display: flex; flex-wrap: wrap; gap: 8px; } .snd > div:first-child { flex: 1.5 1 200px; min-width: 0; } .snd .list { height: 116px; border-radius: 8px; background: rgb(0 0 0 / .2); }
+.snd .side2 { flex: 1 1 130px; display: grid; grid-template-columns: repeat(auto-fit, minmax(100px, 1fr)); align-content: start; gap: 5px; } .snd .side2 > .btn { grid-column: 1 / -1; }
+.sr { display: flex; align-items: center; gap: 6px; padding: 0 8px; font-weight: 600; cursor: pointer; } .sr:hover { background: rgb(255 255 255 / .08); } .sr.is { background: var(--accent); color: var(--acc-ink); } .sr .s { margin-left: auto; } .sr.is .s { color: inherit; }
+.ctl.grid { grid-column: 1 / -1; } .ctl.grid .gr { display: flex; justify-content: space-between; gap: 16px; padding: 8px; } .ctl.grid .gl { display: flex; flex-direction: column; gap: 4px; max-width: 220px; } .ctl.grid .v { flex: none; } .ctl.grid p { margin: 2px 0 0; color: var(--mut); font-weight: 500; font-size: 8.5px; }
+.cells { display: grid; grid-template-columns: repeat(var(--n), var(--k)); gap: 2px; align-content: center; } .cells button { width: var(--k); height: var(--k); border-radius: 4px; background: rgb(255 255 255 / .13); text-align: center; font-size: 8px; font-weight: 700; line-height: 1; } .cells button:hover { background: rgb(255 255 255 / .28); } .cells button.is { background: var(--c); color: var(--ink); }
+.alt { position: absolute; inset: 0; display: flex; gap: 2px; background: #45424F; animation: in .12s; } .alt button { flex: 1; text-align: center; font-weight: 700; color: #fff; } .alt button:hover { background: rgb(255 255 255 / .14); } .alt button:disabled { opacity: .45; }
+@keyframes in { from { opacity: 0; } }
+.flash { animation: flash 1.3s ease-out; } @keyframes flash { 0%, 55% { box-shadow: 0 0 0 2px #fff; } 100% { box-shadow: 0 0 0 2px transparent; } }
+
+/* ---------- the open tile ---------- */
+#lifts { position: absolute; inset: 0; z-index: 5; pointer-events: none; }
+.scrim { position: absolute; inset: 0; background: rgb(12 9 18 / .52); opacity: 0; transition: opacity .18s; pointer-events: auto; } .scrim.in { opacity: 1; }
+.tile.open { border-radius: 16px; cursor: default; pointer-events: auto; background-color: #76737F; box-shadow: 0 16px 40px rgb(0 0 0 / .4); transform: none; }
+.tile.open.on { background-color: var(--c); }
+.big { position: absolute; inset: 0; display: flex; flex-direction: column; }
+.bh { flex: none; display: flex; align-items: center; gap: 8px; height: 36px; padding: 0 30px 0 9px; overflow: auto hidden; scrollbar-width: none; }
+.bh > * { min-width: 0; flex-shrink: 1; } .bh > .q { flex-shrink: 9; overflow: hidden; text-overflow: ellipsis; }
+.bh .title { font-weight: 800; font-size: 13px; line-height: 16px; letter-spacing: -.01em; white-space: nowrap; }
+.bh .q { font-weight: 600; color: var(--mut); white-space: nowrap; } .bh .sp { flex: 1; min-width: 4px; }
+.bh .opts { margin: 0; background: var(--sub); border-radius: 8px; padding: 2px; } .bh .opts button { height: 16px; color: var(--fg); } .bh .opts button.is { background: var(--onbg); color: var(--onfg); }
+.bh input { height: 20px; width: 118px; border-radius: 8px; background: var(--sub); color: var(--fg); padding: 0 8px; font-weight: 600; } .bh input::placeholder { color: var(--mut); opacity: 1; } .bh input:focus { box-shadow: 0 0 0 1.5px var(--fg); }
+.switch { width: 28px; height: 16px; border-radius: 8px; background: var(--sub); position: relative; flex: none; transition: background .14s; box-shadow: inset 0 0 0 1px var(--mut); } .switch::before { content: ''; position: absolute; left: 3px; top: 3px; width: 10px; height: 10px; border-radius: 5px; background: var(--fg); transition: left .14s; } .switch[aria-checked="true"] { background: var(--onbg); box-shadow: none; } .switch[aria-checked="true"]::before { left: 15px; background: var(--onfg); }
+.open > .big > .grip { opacity: 1; width: 30px; height: 36px; border-radius: 0 16px 0 12px; }
+.well { --fg: #F6F4FA; --mut: rgb(246 244 250 / .68); --sub: rgb(255 255 255 / .1); --onbg: var(--c); --onfg: var(--ink); position: relative; flex: 1; min-height: 0; margin: 0 6px 6px; border-radius: 10px; background: var(--well); color: var(--fg); overflow: hidden; }
+.wb { position: absolute; left: 0; top: 0; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; scrollbar-color: rgb(255 255 255 / .25) transparent; }
+.wc { padding: 8px 9px 9px; display: flex; flex-direction: column; gap: 8px; }
+.desc { display: flex; align-items: flex-end; gap: 10px; font-size: 8.5px; line-height: 12px; color: var(--mut); padding: 0 2px; max-width: 520px; } .desc button { flex: none; } .desc p { margin: 0; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; } .desc.all p { display: block; } .desc button { color: var(--fg); font-weight: 700; } .desc button:hover { text-decoration: underline; }
+.gh { font-weight: 800; font-size: 9.5px; line-height: 12px; margin: 0 2px 4px; color: color-mix(in srgb, var(--c) 72%, #fff); display: flex; justify-content: space-between; align-items: center; }
+.item { position: relative; border-radius: 10px; background: var(--sub); } .item.on { background-color: var(--c); } .item .grip { border-radius: 0 10px 0 9px; }
+.item:hover { background-color: rgb(255 255 255 / .16); }
+.item .face { padding: 8px 9px; right: 0; bottom: 0; width: auto !important; height: auto !important; }
+.k { width: 12px; height: 12px; border-radius: 4px; background: var(--k); flex: none; box-shadow: 0 0 0 1.5px rgb(0 0 0 / .25); }
+.lrow { display: flex; align-items: center; gap: 5px; padding: 0 9px 5px; } .lrow .ctl { flex: 1; } .lrow .ctl.grp { flex: 0 0 30%; } .lrow .ctl.kid { margin-left: 27px; }
+.lrow .ib { width: 24px; height: 24px; border-radius: 9px; }
+.none { padding: 18px 10px; text-align: center; color: var(--mut); font-weight: 600; }
+.wp { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 6fr); gap: 9px; } .field { position: relative; border-radius: 10px; background: #1B1921; overflow: hidden; height: 198px; } .field svg { position: absolute; inset: 0; } .field circle { cursor: grab; }
+.pts { display: flex; flex-direction: column; gap: 5px; } .ctl.pt .row { cursor: pointer; } .ctl.pt.off .l { opacity: .5; } .ctl.pt.hot { background: color-mix(in srgb, var(--fg) 22%, transparent); }
+.pts .more .flow { --cols: 3; }
+.act-row { display: flex; gap: 5px; }
+
+/* ---------- search ---------- */
+.sect { width: var(--w); margin: 0 auto 14px; } .sect h3 { margin: 0 2px 6px; font-weight: 800; font-size: 9.5px; line-height: 12px; } .sect h3 span { font-weight: 600; color: var(--mut); margin-left: 5px; }
+.hgrid { display: grid; grid-template-columns: repeat(var(--hc), minmax(0, 1fr)); grid-auto-rows: 48px; grid-auto-flow: row dense; gap: 8px; }
+.hit { position: relative; } .hit.top { grid-column: span 2; grid-row: span 2; } .hit .face { position: absolute; inset: 0; width: auto !important; height: auto !important; }
+.hit .q { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.hit.has { grid-row: span 1; } .hit.has .face { padding: 6px 6px 6px; justify-content: space-between; } .hit.has .q { padding: 0 18px 0 3px; line-height: 10px; }
+.hit.has:not(.open) { --onbg: var(--c); --onfg: var(--ink); } .hit.has .ctl { min-height: 24px; } .hit > .face .lrow { padding: 0; }
+.hit.wide { grid-column: 1 / -1; height: auto; } .hit.wide .face { position: relative; }
+mark { background: none; color: inherit; box-shadow: inset 0 -2px 0 var(--accent); } .on mark { box-shadow: inset 0 -2px 0 currentColor; }
+.f mark { box-shadow: inset 0 -2px 0 currentColor; }
+
+/* ---------- edit board ---------- */
+.editing #scroll { -webkit-mask: linear-gradient(transparent 38px, #000 43px); mask: linear-gradient(transparent 38px, #000 43px); }
+.cell { position: absolute; border-radius: 14px; box-shadow: inset 0 0 0 1.5px rgb(255 255 255 / .16); }
+.editing #board .tile { cursor: grab; transition: left .16s ease-out, top .16s ease-out, width .16s ease-out, height .16s ease-out, background-color .14s; overflow: visible; } .editing #board .tile .face, .editing #board .tile .lv { pointer-events: none; } .editing #board .tile > .grip { display: none; }
+.editing #board .tile.drag { z-index: 4; cursor: grabbing; transition: none; box-shadow: 0 12px 28px rgb(0 0 0 / .45); }
+.editing #board .tile .lv { border-radius: 14px; } .editing #board .tile .rest { border-radius: 0 14px 14px 0; }
+.away, .size { position: absolute; z-index: 3; } .away { left: -6px; top: -6px; width: 18px; height: 18px; border-radius: 9px; background: #fff; color: #24222B; display: grid; place-items: center; box-shadow: 0 2px 5px rgb(0 0 0 / .35); } .away:hover { background: var(--bad); }
+.size { right: -4px; bottom: -4px; width: 18px; height: 18px; border: solid #fff; border-width: 0 4px 4px 0; border-radius: 0 0 16px 0; cursor: nwse-resize; background: none; filter: drop-shadow(0 1px 2px rgb(0 0 0 / .4)); }
+.editing .lib .grip { display: none; } .editing .lib.used { opacity: .38; pointer-events: none; } .plus { position: absolute; right: 6px; top: 6px; width: 15px; height: 15px; border-radius: 6px; background: #fff; color: #24222B; display: grid; place-items: center; }
+
+/* ---------- HUD positions ---------- */
+#hud { position: absolute; inset: 0; z-index: 6; display: none; } .hudding #hud { display: block; animation: in .18s; }
+.hf { position: absolute; cursor: grab; border-radius: 3px; touch-action: none; outline-offset: 3px; } .hf .hud-el { position: absolute; left: 0; top: 0; }
+.hf.off .hud-el { opacity: .4; } .hf:hover { box-shadow: 0 0 0 3px rgb(0 0 0 / .25), 0 0 0 4px rgb(255 255 255 / .6); } .hf.sel { box-shadow: 0 0 0 3px rgb(0 0 0 / .3), 0 0 0 4.5px var(--accent); }
+.hf .hs { position: absolute; right: -9px; bottom: -9px; width: 11px; height: 11px; border-radius: 4px; background: var(--accent); border: 1.5px solid #fff; cursor: nwse-resize; display: none; } .hf.sel .hs { display: block; }
+.guide { position: absolute; background: var(--accent); display: none; } .guide.x { width: 1px; top: 0; bottom: 0; } .guide.y { height: 1px; left: 0; right: 0; }
+#hbar { position: absolute; left: 50%; bottom: 14px; transform: translateX(-50%); display: flex; align-items: center; gap: 6px; padding: 6px; border-radius: 15px; background: rgb(37 35 44 / .96); box-shadow: 0 10px 30px rgb(0 0 0 / .4); --sub: rgb(255 255 255 / .12); --onbg: var(--accent); --onfg: var(--acc-ink); }
+#hbar .title { font-weight: 800; font-size: 10px; padding: 0 2px 0 8px; width: 98px; } #hbar .switch { margin-right: 6px; } #hbar .ctl { width: 130px; }
+
+#tip { position: absolute; z-index: 9; max-width: 230px; padding: 6px 9px; border-radius: 9px; background: #14121A; color: #F1EEF6; font-size: 8.5px; line-height: 12px; font-weight: 500; pointer-events: none; opacity: 0; transition: opacity .12s; box-shadow: 0 6px 18px rgb(0 0 0 / .4); } #tip.in { opacity: 1; } #tip p { margin: 0; display: -webkit-box; -webkit-line-clamp: 5; -webkit-box-orient: vertical; overflow: hidden; }
+</style>
+</head>
+<body>
+<div id="stage"><div id="menu"></div></div>
+<script src="data.js"></script>
+<script src="core.js"></script>
+<script>
+'use strict';
+const { el, clamp } = Core, M = Core.module, $ = (id) => document.getElementById(id);
+const stage = $('stage'), menu = $('menu'), quiet = matchMedia('(prefers-reduced-motion: reduce)');
+const gui = () => stage.dataset.gui === '3' ? 3 : 2, SW = () => stage.offsetWidth, SH = () => stage.offsetHeight;
+const EASE = 'cubic-bezier(.2,.85,.25,1)', ms = (n) => quiet.matches ? 1 : n;
+const rect = (n) => { const r = n.getBoundingClientRect(), s = stage.getBoundingClientRect(), k = Core.scale(); return { x: (r.left - s.left) / k, y: (r.top - s.top) / k, w: r.width / k, h: r.height / k }; };
+const put = (n, r) => { for (const [k, v] of [['left', r.x], ['top', r.y], ['width', r.w], ['height', r.h]]) if (v != null) n.style[k] = v + 'px'; };
+const add = (host, ...kids) => { host.append(...kids.filter(Boolean)); return host; };
+const btn = (cls, text, run, label) => { const b = el('button', cls, text); b.type = 'button'; if (label) b.setAttribute('aria-label', label); b.addEventListener('click', (ev) => { ev.stopPropagation(); run(ev, b); }); return b; };
+
+/* ---------------------------------------------------------------- look: ten colours with their ink, 9x9 pixel icons */
+const COLORS = {
+	MINING: ['#FFCB47', '#3B2700'], GARDEN: ['#8EDD5E', '#13330A'], GALATEA: ['#36D8B6', '#02352C'], SAFARI: ['#FFA24A', '#431E00'], DUNGEON: ['#FF7F69', '#470E04'],
+	SKYBLOCK: ['#74B1FF', '#07244F'], VISUALS: ['#B99EFF', '#241254'], CONTROLS: ['#58D6F4', '#023341'], SOCIAL: ['#F297E6', '#461040'], SYSTEM: ['#DEDCE8', '#25232E'],
+};
+const dye = (n, cat) => { n.style.setProperty('--c', COLORS[cat][0]); n.style.setProperty('--ink', COLORS[cat][1]); return n; };
+const PX = {
+	COMMISSIONS: '..#####..|.#.###.#.|.#.....#.|.#.###.#.|.#.....#.|.#.###.#.|.#.....#.|.#.....#.|.#######.', MINING_SPREAD: '....#....|...###...|....#....|.#.###.#.|##.###.##|.#.###.#.|....#....|...###...|....#....',
+	CORPSE_ESP: '.........|..#####..|.#######.|.#######.|.#.....#.|.#.#.#.#.|.##...##.|.##...##.|..#...#..', CH_SCANNER: '.........|..#####..|.#.#.#.#.|#########|.#.#.#.#.|..#.#.#..|...#.#...|....#....|.........',
+	DIVAN_TREASURE_MACRO: '.........|.#######.|#.......#|#.......#|####.####|#..#.#..#|#..###..#|#.......#|#########', PICKAXE_COOLDOWN: '..#####..|.#.....#.|#...#...#|#...#...#|#...###.#|#.......#|#.......#|.#.....#.|..#####..',
+	MINESHAFT_AUTOWARP: '#########|#.......#|##.....##|#.......#|#.#...#.#|#.#####.#|#.#####.#|#..#.#..#|#.......#', COMMISSION_MACRO: '#####....|.........|####.#...|.....##..|####.###.|.....####|####.###.|.....##..|####.#...',
+	MOUSEMAT: '...###...|..#.#.#..|.#..#..#.|.#..#..#.|.#######.|.#.....#.|.#.....#.|.#.....#.|..#####..', PEST_TIMER: '..#...#..|...#.#...|#.#####.#|.#.###.#.|..#####..|###.#.###|..#####..|.#.###.#.|#.......#',
+	AUTO_SET_SPAWN: '.........|#........|#........|#.##.....|#.#######|#########|#########|#.......#|#.......#', VISITOR_HELPER: '...###...|..#####..|..#####..|...###...|.........|..#####..|.#######.|.#######.|.#######.',
+	HIDEONLEAF_HELPER: '.#######.|#########|###...###|.........|..#...#..|.........|#########|#########|.#######.', HIDEONLEAF_MACRO: '....#....|.#######.|.#.....#.|##.#.#.##|##.....##|.#.###.#.|.#.....#.|.#######.|..#...#..',
+	FORAGING_CLEANUP: '...###...|.#######.|#########|#########|.#######.|....#....|....#....|....#....|..#####..', SVEN_SOLVER: '#.......#|##.....##|#########|#########|##.###.##|#########|.##.#.##.|..#####..|...###...',
+	FLOOR_DROP_ESP: '....#....|....#....|..#.#.#..|...###...|....#....|.........|.#######.|#.......#|.........', DUPLICO_ESP: '######...|#....#...|#....#...|#..######|#..#.#..#|####.#..#|...#....#|...#....#|...######', HIDEYHO_ESP: '..#####..|.#######.|##.###.##|##.###.##|#########|#########|#########|##.###.##|#...#...#',
+	DUNGEON_AUTOKICK: '####.....|####.....|####.....|####.....|#####....|########.|#########|#########|##..###..', DOOR: '.#######.|.#.....#.|.#.....#.|.#.....#.|.#...#.#.|.#.....#.|.#.....#.|.#.....#.|#########', RED_VIGNETTE: '.........|.##...##.|####.####|#########|#########|.#######.|..#####..|...###...|....#....',
+	AUCTION_HOUSE: '..#####..|.#.....#.|#..###..#|#.#.....#|#.#.....#|#.#.....#|#..###..#|.#.....#.|..#####..', SLAYER: '......###|.....####|....####.|...####..|#.####...|####.....|.###.....|##.##....|#........', DAILIES: '.#.....#.|#########|#########|#.......#|#.....#.#|#.#..#..#|#..##...#|#.......#|#########',
+	ITEM_UPDATE_FIX: '..####.#.|.#....##.|#....###.|#........|.........|........#|.###....#|.##....#.|.#.####..', CHIMERA_DROP: '.........|.###.###.|#...#...#|#...#...#|#...#...#|#...#...#|#...#...#|####.####|.........', FIRE_FREEZE: '....#....|.#..#..#.|..#.#.#..|...###...|#########|...###...|..#.#.#..|.#..#..#.|....#....',
+	DEPLOYBLE: '...###...|....#....|..#####..|..#...#..|..#.#.#..|..#.#.#..|..#...#..|..#####..|.#######.', EXPERIMENTS: '..#####..|...#.#...|...#.#...|..#...#..|..#...#..|.#.....#.|.#######.|#########|.#######.', TIME_CHANGER: '....#....|.#.....#.|...###...|..#####..|#.#####.#|..#####..|...###...|.#.....#.|....#....',
+	CUSTOM_ESP: '###...###|#.......#|#.......#|...###...|...###...|...###...|#.......#|#.......#|###...###', MOB_MODEL: '#########|#.......#|#.##.##.#|#.##.##.#|#...#...#|#..###..#|#..###..#|#..#.#..#|#########', CROSSHAIR: '....#....|....#....|....#....|.........|###...###|.........|....#....|....#....|....#....',
+	INVENTORY_PREVIEW: '#########|#...#...#|#...#...#|#...#...#|#########|#...#...#|#...#...#|#...#...#|#########', SPOTIFY_LYRICS: '...######|...######|...#....#|...#....#|...#....#|.###..###|####.####|####.####|.##...##.', SOUND_MANAGER: '....#....|...##..#.|#####...#|#####.#.#|#####.#.#|#####.#.#|#####...#|...##..#.|....#....',
+	PARTICLE_MANAGER: '...#.....|...#.....|.#####.#.|...#..###|...#...#.|.#.......|###...#..|.#...###.|......#..', AUTO_SPRINT: '.........|#...#....|##..##...|###.###..|####.####|###.###..|##..##...|#...#....|.........', PROFILES: '..#######|..#.....#|#.#.....#|#.#.....#|#.#.....#|#.#######|#........|#######..|.........',
+	MACRO_LAUNCHER: '#########|#.......#|#..#....#|#..###..#|#..####.#|#..###..#|#..#....#|#.......#|#########', IRC_BRIDGE: '..#...#..|..#...#..|#########|..#...#..|..#...#..|..#...#..|#########|..#...#..|..#...#..', MINIGAMES: '.........|.#######.|##.######|#...#.#.#|##.######|#########|###...###|##.....##|.........',
+	SILENT_DISCONNECT: '....#....|..#.#.#..|.#..#..#.|#...#...#|#.......#|#.......#|.#.....#.|..#...#..|...###...', INTERFACE: '....#....|...###...|...###...|..#####..|.#######.|.#.#####.|.#.#####.|..#.###..|...###...', GUI_SCANNER: '..###....|.#...#...|#.....#..|#.....#..|#.....#..|.#...#...|..###.#..|.......#.|........#',
+	SHIZO_PACK_COMPATIBILITY: '#########|#.......#|#.##....#|#.##..#.#|#....####|#.#.#####|#########|#########|.........', STATUS: '.......##|.......##|....##.##|....##.##|....##.##|.##.##.##|.##.##.##|.##.##.##|.........',
+	PLAY: '..#......|..##.....|..###....|..####...|..#####..|..####...|..###....|..##.....|..#......', STOP: '.........|.#######.|.#######.|.#######.|.#######.|.#######.|.#######.|.#######.|.........', MINUS: '.........|.........|.........|.........|.#######.|.........|.........|.........|.........',
+	GROW: '.........|...#####.|.......#.|.....#.#.|....#..#.|...#...#.|..#......|.#.......|.........', SHRINK: '........#|.......#.|..#...#..|..#..#...|..#.#....|..#......|..#####..|.........|.........', PENCIL: '......#..|.....###.|....#.###|...#...#.|..#...#..|.#...#...|#...#....|#..#.....|###......',
+};
+const SAME = { AUTO_MINER: 'MINING', M5: 'DUNGEON', WAYPOINTS: 'PIN', CHAT: 'SOCIAL' };
+const names = Object.keys(PX), sheet = (() => { const c = el('canvas'), g = c.getContext('2d'); c.width = names.length * 9; c.height = 9; names.forEach((n, i) => PX[n].split('|').forEach((row, y) => [...row].forEach((p, x) => p === '#' && g.fillRect(i * 9 + x, y, 1, 1)))); return c.toDataURL(); })();
+const ico = (name, size = 9, cls) => {
+	name = SAME[name] || name; let i;
+	if (PX[name]) { i = el('i'); const at = `url(${sheet}) -${names.indexOf(name) * size}px 0/${names.length * size}px ${size}px no-repeat`; i.setAttribute('aria-hidden', 'true'); i.style.cssText = `display:inline-block;flex:none;width:${size}px;height:${size}px;background:currentColor;-webkit-mask:${at};mask:${at};image-rendering:pixelated`; } else i = Core.icon(name, size);
+	if (cls) i.classList.add(cls);
+	return i;
+};
+
+/* ---------------------------------------------------------------- redraw what is on screen when a value changes */
+const watch = new Map();
+const bind = (id, node, fn, now = true) => { if (!watch.has(id)) watch.set(id, new Set()); watch.get(id).add({ node, fn }); if (now) fn(); };
+const fire = (id) => watch.get(id)?.forEach((w) => { if (w.node.isConnected) { w.seen = true; w.fn(); } else if (w.seen || ++w.miss > 2) watch.get(id).delete(w); else w.miss ||= 1; });
+
+/* ---------------------------------------------------------------- one control per setting */
+const PRESETS = [...Object.values(COLORS).slice(0, 9).map((c) => c[0]), '#FFFFFF', '#FF6F91', '#FF4D4D', '#FFFF55', '#55FF55', '#55FFFF', '#3D7BFF', '#9A5CFF', '#24222B'];
+const markText = (n, text, hit) => { n.textContent = ''; if (hit && hit.at >= 0) add(n, text.slice(0, hit.at), el('mark', '', text.slice(hit.at, hit.at + hit.len)), text.slice(hit.at + hit.len)); else n.textContent = text; return n; };
+const flowOf = (n) => n.closest('.flow, .pts, .hgrid');
+/** Runs [change] and lets everything in [host] glide from its old to its new place. */
+const glide = (host, change) => {
+	const kids = () => [...host.children].filter((n) => n.offsetParent), before = new Map(kids().map((n) => [n, n.getBoundingClientRect()]));
+	change();
+	const k = Core.scale();
+	for (const n of kids()) { const a = before.get(n), b = n.getBoundingClientRect(); if (a && (Math.abs(a.left - b.left) > 1 || Math.abs(a.top - b.top) > 1)) n.animate([{ transform: `translate(${(a.left - b.left) / k}px,${(a.top - b.top) / k}px)` }, { transform: 'none' }], { duration: ms(170), easing: EASE }); else if (!a) n.animate([{ opacity: 0 }, { opacity: 1 }], { duration: ms(140) }); }
+};
+const fold = (c) => { if (!c?.classList.contains('xp')) return false; glide(flowOf(c), () => { c.classList.remove('xp'); c.querySelector(':scope > .more')?.remove(); c.closest('.hit')?.classList.remove('wide'); }); c.querySelector('.row')?.setAttribute('aria-expanded', 'false'); panelOf(c)?.fit(); return true; };
+const unfold = (c, build) => {
+	if (fold(c)) return;
+	const host = flowOf(c), other = (panelOf(c)?.t || host).querySelector('.ctl.xp');
+	if (other) fold(other);
+	glide(host, () => { c.classList.add('xp'); c.closest('.hit')?.classList.add('wide'); const more = el('div', 'more'); c.append(more); build(more); });
+	c.querySelector('.row')?.setAttribute('aria-expanded', 'true');
+	panelOf(c)?.fit(c);
+};
+const tapped = (n, run) => { n.tabIndex = 0; n.addEventListener('click', (ev) => { ev.stopPropagation(); run(ev); }); n.addEventListener('keydown', (ev) => { if ((ev.key === 'Enter' || ev.key === ' ') && ev.target === n) { ev.preventDefault(); ev.stopPropagation(); run(ev); } }); };
+const soundBefore = (s) => { const list = s.mod?.settings || [], i = list.indexOf(s); return list.slice(0, i).reverse().find((x) => x.t === 'sound') || list.find((x) => x.t === 'sound'); };
+const plain = (id) => String(id || '').replace(/^minecraft:/, '');
+const playSetting = (s) => s && Core.play(s.v, s.vol * 100, s.pit);
+
+function slider(s, { label = s.l, sub, hit, cls = '', calm } = {}) {
+	const c = el('div', 'ctl slider ' + cls), rows = [el('div', 'row'), el('div', 'row')], f = el('div', 'f ink'), vals = [];
+	for (const r of rows) { const v = el('span', 'v'); vals.push(v); add(r, markText(el('span', 'l'), label, hit), sub && el('span', 's', sub), v); }
+	add(f, rows[1]); f.setAttribute('aria-hidden', 'true'); add(c, el('div', 'f paint'), el('b', 'nub'), rows[0], s.max === 200 && s.min === 0 && el('b', 'mid'), f);
+	Core.bindSlider(c, s); if (label !== s.l) c.setAttribute('aria-label', label);
+	bind('s:' + s.id, c, () => { c.style.setProperty('--p', Core.pct(s) * 100 + '%'); vals.forEach((v) => { v.textContent = Core.text(s); }); if (calm) c.classList.toggle('calm', s.v === s.def); });
+	return c;
+}
+const chipList = (host, s, big) => {
+	const box = el('div', 'chips'), draw = (q = '') => { box.replaceChildren(); (s.o || []).forEach((o, i) => { if (!o.toLowerCase().includes(q.toLowerCase())) return; const b = btn(i === s.v ? 'is' : '', o, () => { Core.set(s, i); box.querySelectorAll('.is').forEach((x) => x.classList.remove('is')); b.classList.add('is'); }); box.append(b); }); if (!box.children.length) box.append(el('div', 'none', s.o?.length ? 'No match' : 'Nothing to choose here')); };
+	if (big) { const i = el('input', 'filter'); i.placeholder = `Search ${s.o.length} names`; i.addEventListener('input', () => draw(i.value)); host.append(i); }
+	draw(); host.append(box);
+};
+const colorMore = (host, s) => {
+	const box = el('div', 'pick'), sws = el('div', 'sws'); let cp;
+	const fresh = () => { const n = Core.colorPicker(s); cp ? cp.replaceWith(n) : box.append(n); cp = n; };
+	fresh();
+	for (const hex of PRESETS) { const b = btn('', '', () => { Core.set(s, hex); fresh(); }, hex); b.style.setProperty('--k', hex); sws.append(b); }
+	bind('s:' + s.id, sws, () => { [...sws.children].forEach((b, i) => b.classList.toggle('is', PRESETS[i] === s.v)); });
+	add(host, add(box, sws));
+};
+const soundMore = (host, s) => {
+	const box = el('div', 'snd'), left = el('div'), side = el('div', 'side2'), q = el('input', 'filter'), list = el('div', 'list');
+	let ids = Core.sounds;
+	q.placeholder = `Search ${Core.sounds.length.toLocaleString('en-US')} sounds`;
+	add(left, q, list); add(box, left, side); host.append(box);
+	const v = Core.vlist(list, 18, ids.length, (i) => { const r = el('div', 'sr' + (ids[i] === plain(s.v) ? ' is' : '')); add(r, el('span', 't', Core.soundTitle(ids[i])), el('span', 's', Core.soundGroup(ids[i]))); r.addEventListener('click', () => { Core.set(s, ids[i]); playSetting(s); v.refresh(ids.length, true); }); return r; });
+	q.addEventListener('input', () => { const w = q.value.toLowerCase().split(/\s+/).filter(Boolean); ids = Core.sounds.filter((id) => w.every((x) => (id + ' ' + Core.soundTitle(id)).toLowerCase().includes(x))); v.refresh(ids.length); });
+	requestAnimationFrame(() => v.scrollTo(Math.max(0, ids.indexOf(plain(s.v)))));
+	const play = btn('btn', '', () => playSetting(s)); add(play, ico('PLAY'), 'Play');
+	add(side, ...Core.soundSliders(s).map((x) => slider(x)), play);
+};
+/**
+ * The control of setting [s]. o.hit marks a search match; o.face: it sits on a small tile, so pickers open the tile (o.grow).
+ */
+function ctl(s, o = {}) {
+	const id = 's:' + s.id;
+	if (s.t === 'slider') { const c = slider(s, o); extras(c, s, o); return c; }
+	const c = el('div', 'ctl ' + s.t), row = el('div', 'row'), l = markText(el('span', 'l'), s.l || '', o.hit), v = el('span', 'v');
+	const more = (build) => { c.classList.add('act'); row.setAttribute('role', 'button'); tapped(row, () => o.face ? o.grow(s) : unfold(c, build)); };
+	add(c, row); add(row, l);
+	if (s.t === 'toggle') {
+		const box = el('span', 'box'); add(box, ico('CHECK')); add(row, box); c.classList.add('act'); row.setAttribute('role', 'switch'); tapped(row, () => Core.set(s, !s.v));
+		bind(id, c, () => { c.classList.toggle('on', s.v); row.setAttribute('aria-checked', s.v); });
+	} else if (s.t === 'color') {
+		const sw = el('span', 'sw'); add(row, v, sw); more((m) => colorMore(m, s)); bind(id, c, () => { v.textContent = s.v; sw.style.setProperty('--k', s.v); });
+	} else if (s.t === 'sound') {
+		const p = btn('ib', '', () => playSetting(s), 'Play'); p.style.cssText = 'width:17px;height:17px;border-radius:6px;margin-right:-3px'; add(p, ico('PLAY')); add(row, v, p); more((m) => soundMore(m, s)); if (o.face && !fits(s, 136)) l.remove(); bind(id, c, () => { v.textContent = Core.text(s); });
+	} else if ((s.t === 'select' || s.t === 'search') && s.o?.length > 1 && s.o.length <= 3 && s.o.join('').length + (s.l || '').length <= (o.face ? 0 : 30)) {
+		const g = el('div', 'opts'); s.o.forEach((name, i) => g.append(btn('', name, () => Core.set(s, i)))); add(row, g); bind(id, c, () => [...g.children].forEach((b, i) => { b.classList.toggle('is', i === s.v); b.setAttribute('aria-pressed', i === s.v); }));
+	} else if (s.t === 'select' || s.t === 'search') {
+		add(row, v, ico('CHEVRON_DOWN', 9, 'chev')); more((m) => chipList(m, s, s.o?.length > 20)); bind(id, c, () => { v.textContent = Core.text(s) || 'None'; });
+	} else if (s.t === 'text') {
+		const i = el('input'); i.placeholder = s.ph || ''; i.spellcheck = false; i.setAttribute('aria-label', s.l); if (s.masked) { i.type = 'password'; i.autocomplete = 'off'; i.addEventListener('focus', () => { i.type = 'text'; }); i.addEventListener('blur', () => { i.type = 'password'; }); }
+		i.addEventListener('input', () => Core.set(s, i.value)); add(row, i); row.addEventListener('click', (ev) => { ev.stopPropagation(); i.focus(); }); bind(id, c, () => { if (document.activeElement !== i) i.value = s.v; });
+	} else if (s.t === 'key') {
+		const cap = el('span', 'cap'); add(row, cap); c.classList.add('act'); row.setAttribute('role', 'button');
+		const draw = () => { cap.textContent = c.classList.contains('listen') ? 'Press a key' : Core.text(s); cap.classList.toggle('unset', !s.v || s.v === 'None'); };
+		tapped(row, () => { c.classList.add('listen'); draw(); Core.captureKey((k) => { c.classList.remove('listen'); if (k !== null) Core.set(s, k); draw(); }); }); bind(id, c, draw);
+	} else if (s.t === 'grid') {
+		row.remove(); const g = el('div', 'gr'), gl = el('div', 'gl'), cells = el('div', 'cells'); cells.style.setProperty('--n', s.n); cells.style.setProperty('--k', (s.n > 5 ? 14 : 20) + 'px'); add(gl, l, v, s.d && el('p', '', s.d)); add(c, add(g, gl, cells));
+		l.style.whiteSpace = 'normal'; l.style.flex = 'none';
+		s.cells.forEach((name, i) => cells.append(btn('', name || '', () => Core.set(s, s.v.includes(i) ? s.v.filter((x) => x !== i) : [...s.v, i]), name || `Cell ${i + 1}`)));
+		bind(id, c, () => { v.textContent = s.v.length ? s.v.length + ' picked' : /=/.test(s.text || '') ? 'None picked, so all count' : 'None picked'; [...cells.children].forEach((b, i) => { b.classList.toggle('is', s.v.includes(i)); b.setAttribute('aria-pressed', s.v.includes(i)); }); });
+	} else if (s.t === 'action') {
+		const to = (s.def.match(/click: (.+)\)/) || [])[1] || 'Y 72', b = btn('btn', '', () => Core.set(s, /^Off/.test(s.v) ? to : s.def)); b.style.cssText = 'height:17px;padding:0 8px;border-radius:6px;margin-right:-4px'; add(row, v, b);
+		bind(id, c, () => { const off = /^Off/.test(s.v); v.textContent = off ? 'Off' : s.v; b.textContent = off ? 'Set to ' + to : 'Clear'; });
+	} else {
+		c.classList.add('act'); row.setAttribute('role', 'button'); add(row, v, s.t === 'button' && /play|test|preview/i.test(s.l) && ico('PLAY')); let armed = false, back;
+		const say = (t, bad) => { l.textContent = t; c.style.background = bad ? 'var(--bad)' : ''; c.style.color = bad ? '#2A0505' : ''; clearTimeout(back); back = setTimeout(() => { armed = false; say2(); }, bad ? 2500 : 900); }, say2 = () => { l.textContent = s.l; c.style.background = c.style.color = ''; };
+		tapped(row, () => {
+			if (s.confirm && !armed) { armed = true; return say(typeof s.confirm === 'string' ? s.confirm : 'Sure?', true); }
+			if (/HUD Editor/.test(s.l)) return hudMode(true);
+			if (/play|test sound|alert|announcer/i.test(s.l)) playSetting(soundBefore(s)); else if (/reset grid/i.test(s.l)) Core.reset(s.mod.settings.find((x) => x.t === 'grid'));
+			armed = false; say(s.confirm ? 'Done' : /play/i.test(s.l) ? 'Playing' : /preview|effect/i.test(s.l) ? 'Showing' : /server|check/i.test(s.l) ? 'Checking' : 'Done');
+		});
+		bind(id, c, () => { v.textContent = ''; });
+	}
+	extras(c, s, o);
+	return c;
+}
+/** Tooltip, disabled state, and the right click of a control: back to default, or put it on the board. */
+function extras(c, s, o) {
+	c._s = s; if (s.d && s.t !== 'grid') c.dataset.tip = s.d;
+	const dis = () => { const on = Core.enabled(s); c.classList.toggle('dis', !on); c.inert = !on; }; c._dis = dis; dis();
+	if (o.face || o.hit !== undefined) return;
+	c.addEventListener('contextmenu', (ev) => {
+		ev.preventDefault(); ev.stopPropagation(); if (c.querySelector('.alt') || c.classList.contains('xp')) return;
+		const a = el('div', 'alt'), done = () => a.remove(), key = s.isLevel ? s.isLevel : s.mod ? 'set:' + s.id : null;
+		const r = btn('', 'Reset', () => { Core.reset(s); done(); }); r.disabled = !Core.isChanged(s) || s.t === 'button'; a.append(r);
+		if (key) { const has = boards[gui()].some((e) => e.k === key), p = btn('', has ? 'On the board' : 'Put on board', () => { addTile(key); p.textContent = 'On the board'; p.disabled = true; setTimeout(done, 700); }); p.disabled = has; a.append(p); }
+		a.addEventListener('pointerdown', (e) => e.stopPropagation()); c.addEventListener('pointerleave', done, { once: true }); c.append(a);
+	});
+}
+const flow = (list, cols, o) => { const f = el('div', 'flow'); f.style.setProperty('--cols', cols); list.forEach((s) => { const c = ctl(s, o); c.hidden = !Core.visible(s); f.append(c); }); return f; };
+/** Shows and hides controls after a value changed that others depend on. */
+const sync = (root) => {
+	let moved = false;
+	root.querySelectorAll('.ctl').forEach((c) => { if (!c._s) return; const hide = !Core.visible(c._s); if (c.hidden !== hide) { moved = true; c.hidden = hide; } c._dis?.(); });
+	root.querySelectorAll('.group').forEach((g) => { g.hidden = ![...g.querySelectorAll('.ctl')].some((c) => !c.hidden); });
+	return moved;
+};
+
+/* ---------------------------------------------------------------- things a tile can stand for */
+const LIVE = {
+	PEST_TIMER: { big: '2:41', small: 'until pests spawn', p: 46 }, PICKAXE_COOLDOWN: { big: '34', unit: 's', small: 'Mining Speed Boost', p: 72 }, SLAYER: { big: '351', small: 'bosses to the dice' }, SOUND_MANAGER: { big: '6', small: 'sounds changed' }, PARTICLE_MANAGER: { big: '4', small: 'particles changed' },
+	SPOTIFY_LYRICS: { title: 'Song title', small: 'Artist' }, MINIGAMES: { big: '2', small: 'friends online' },
+};
+const openTasks = () => Core.editors.dailies.items('open').filter((x) => !x.wait);
+const macroOf = (m) => Core.editors.macros.items().find((x) => x.module === m.id);
+const head = (icon, title, q) => add(el('div', 'fh'), ico(icon, 18), el('span', 'n t', title), q && el('span', 'q t', q));
+/** Points of a group from above, as a route; [r] is the radius of the dots. */
+const route = (g, w, h, pad, r, dress) => {
+	const ns = 'http://www.w3.org/2000/svg', svg = document.createElementNS(ns, 'svg'), pts = g.children.map((p) => [+p.fields[1].v || 0, +p.fields[3].v || 0]), xs = pts.map((p) => p[0]), zs = pts.map((p) => p[1]);
+	const x0 = Math.min(...xs), z0 = Math.min(...zs), dx = Math.max(...xs) - x0 || 1, dz = Math.max(...zs) - z0 || 1, k = Math.min((w - 2 * pad) / dx, (h - 2 * pad) / dz), ox = (w - dx * k) / 2, oz = (h - dz * k) / 2, at = pts.map(([x, z]) => pts.length < 2 ? [w / 2, h / 2] : [ox + (x - x0) * k, oz + (z - z0) * k]);
+	const make = (tag, a) => { const n = document.createElementNS(ns, tag); for (const [key, val] of Object.entries(a)) n.setAttribute(key, val); svg.append(n); return n; };
+	svg.setAttribute('width', w); svg.setAttribute('height', h); svg.setAttribute('viewBox', `0 0 ${w} ${h}`); svg.classList.add('map'); svg.setAttribute('aria-hidden', 'true');
+	if (g.fields[2].v && at.length > 1) make('polyline', { points: at.map((p) => p.join()).join(' '), fill: 'none', stroke: 'currentColor', 'stroke-width': r * 0.55, 'stroke-linejoin': 'round', opacity: 0.5 });
+	at.forEach((p, i) => dress ? dress(make, p, i, k) : make('circle', { cx: p[0], cy: p[1], r: i ? r : r * 1.5, fill: 'currentColor' }));
+	return svg;
+};
+const FACES = {
+	macro(f, t, w, h) {
+		const m = t._thing.mod, x = macroOf(m); if (w < 2) return false;
+		const time = x.on ? (x.sub.match(/\d+/) || ['0'])[0] : null, go = btn('btn solid', '', () => { if (!m.on) Core.toggleModule(m, true); Core.editors.macros.start(x); }); add(go, ico(x.on ? 'STOP' : 'PLAY'), x.on ? 'Stop' : 'Start');
+		const hd = head(m.id, w < 3 ? m.label.replace(/ Treasure| Macro$/g, '') : m.label); add(f, hd);
+		if (h < 2) { go.classList.add('sm'); const n = el('div', 'big-n', time || 'Ready'); if (time) n.append(el('small', '', 'min')); n.style.cssText = time ? '' : 'font-size:15px;line-height:20px'; const row = el('div', 'act-row'); row.style.cssText = 'margin-top:auto;align-items:flex-end;justify-content:space-between'; return void add(f, add(row, n, go)); }
+		const n = el('div', 'big-n'); n.style.cssText = 'font-size:34px;line-height:32px;margin-top:8px'; if (time) add(n, time, el('small', '', 'min')); else n.textContent = 'Ready';
+		const row = el('div', 'act-row'); row.style.cssText = 'margin-top:auto;align-items:flex-end;justify-content:space-between';
+		const st = el('div', 'stats'); if (time) (m.id === 'HIDEONLEAF_MACRO' ? [['212', 'shards/h'], ['14.2M', 'coins/h'], ['96k', 'XP/h']] : [['0', 'found']]).forEach(([b, s]) => w > 2 && add(st, add(el('div'), el('b', '', b), el('span', '', s)))); else st.append(el('span', '', x.sub === 'Stopped' ? 'Not running' : x.sub));
+		add(f, n, add(row, st, go));
+	},
+	dailies(f, t, w, h) {
+		if (w < 2) return false; if (h < 2) { const n = el('div', 'big-n', String(openTasks().length)), row = el('div'); row.style.cssText = 'margin-top:auto;display:flex;align-items:flex-end;gap:6px'; add(row, n, el('span', 'q', 'still open today')); return void add(f, head('DAILIES', 'Dailies'), row); } const ed = Core.editors.dailies, open = ed.items('open').sort((a, b) => a.wait - b.wait);
+		add(f, head('DAILIES', 'Dailies', w > 2 ? openTasks().length + ' open' : '')); const box = el('div'); box.style.marginTop = '4px';
+		if (!open.length) box.append(el('div', 'q', 'Everything done for today'));
+		open.slice(0, 4).forEach((x) => { const b = btn('task', '', () => { b.classList.add('done'); hold(() => ed.complete(x, true)); }, `${x.title}, mark as done`); add(b, add(el('span', 'tick'), ico('CHECK')), el('span', 't', x.title), x.status !== 'Open' && w > 2 && el('span', 'q', x.status.replace(/^(Refill|Ready) in /, 'in '))); box.append(b); }); f.append(box);
+	},
+	profiles(f, t, w, h) {
+		if (w < 2 || (w === 2 && h < 2)) { const p = Core.editors.profiles.items().find((x) => x.on); if (w === 1) return false; add(f, head('PROFILES', 'Profile')); const n = el('div', 'big-n', p?.title || 'None'); n.style.cssText = 'font-size:17px;line-height:20px;margin-top:auto'; f.append(n); return; }
+		const list = Core.editors.profiles.items(), g = el('div', 'segs' + (w < 4 ? ' col' : '')); g.style.marginTop = 'auto'; if (w < 4) g.style.gap = '3px';
+		list.slice(0, w < 4 ? 4 : 5).forEach((p) => { const b = btn(p.on ? 'is' : '', p.title, () => Core.editors.profiles.activate(p)); b.setAttribute('aria-pressed', !!p.on); if (w < 4) b.style.height = '21px'; g.append(b); });
+		add(f, head('PROFILES', 'Profile', w > 3 ? list.find((p) => p.on)?.sub : ''), g);
+	},
+	waypoints(f, t, w, h) {
+		const ed = Core.editors.waypoints, g = ed.items('here')[0]; if (w < 2 || h < 2 || !g) return false;
+		const W = t.offsetWidth || w * 72 - 8, map = route(g, W, 78, 14, 3.4); map.style.cssText = 'position:absolute;left:0;top:26px';
+		const row = el('div', 'act-row'), txt = el('div'); row.style.cssText = 'margin-top:auto;align-items:flex-end;justify-content:space-between'; txt.style.minWidth = 0; add(txt, el('div', 'n t', g.title), el('div', 'q', g.children.length + ' points'));
+		const b = btn('btn sm solid', '', () => ed.addChild(g)); add(b, ico('PLUS'), w > 2 ? 'Add here' : 'Add'); add(f, map, head('WAYPOINTS', 'Waypoints'), add(row, txt, b));
+	},
+	commissions(f, t, w, h) {
+		if (w < 2 || h < 2) return false; const box = el('div'); box.style.cssText = 'margin-top:auto;display:grid;gap:8px';
+		[['Titanium Miner', 100], ['Mithril Miner', 71, '142 left'], ['Goblin Slayer', 40]].forEach(([n, p, left]) => { const r = el('div', 'prow'), bar = el('div', 'bar'), i = el('i'); i.style.width = p + '%'; add(r, el('span', 't', n), el('span', 'q', p === 100 ? 'Done' : left && w > 2 ? left : p + '%'), add(bar, i)); box.append(r); });
+		add(f, head('COMMISSIONS', 'Commissions', w > 2 ? '1 of 3 done' : ''), box);
+	},
+	esp(f, t, w, h) {
+		if (w < 2) return false; const d = el('div', 'dots'); d.style.marginTop = 'auto';
+		Core.editors.esp.items().slice(0, h > 1 ? 12 : 6).forEach((r) => { const b = btn(r.on ? '' : 'off', '', () => { r.on = !r.on; Core.emit('editor', r); }, `${r.title}, ${r.on ? 'on' : 'off'}`); b.style.setProperty('--k', r.color); b.dataset.tip = r.title; d.append(b); }); add(f, head('CUSTOM_ESP', 'Custom ESP'), d);
+	},
+	accent(f, t, w) {
+		if (w < 2) { add(f, ico('INTERFACE', 18), bottom(el('div', 'n', 'Accent color'))); return; }
+		const s = M('INTERFACE').settings[0], d = el('div', 'dots'); d.style.cssText = 'margin-top:auto;background:rgb(0 0 0 / .3)'; ['#FF6F91', '#FFA24A', '#58E0A8', '#58C6F4', '#9A7BFF', '#F297E6'].forEach((c) => { const b = btn('', '', () => Core.set(s, c), c); b.style.setProperty('--k', c); d.append(b); }); add(f, head('INTERFACE', 'Accent color'), d);
+	},
+	crosshair(f, t, w, h) {
+		const s = M('CROSSHAIR').settings.find((x) => x.t === 'grid'), k = h > 1 ? 9 : 3, g = el('div'); g.style.cssText = `display:grid;grid-template-columns:repeat(7,${k}px);gap:${h > 1 ? 1 : 0}px;width:max-content;${h > 1 ? 'margin:14px auto 0' : ''}`;
+		for (let i = 0; i < 49; i++) { const c = el('b'); c.style.cssText = `width:${k}px;height:${k}px;${s.v.includes(i) ? 'background:currentColor' : h > 1 ? 'background:var(--sub)' : ''}`; g.append(c); } bind('s:' + s.id, g, () => [...g.children].forEach((c, i) => { c.style.background = s.v.includes(i) ? 'currentColor' : h > 1 ? 'var(--sub)' : ''; }), false);
+		if (h > 1) add(f, head('CROSSHAIR', 'Crosshair'), g); else add(f, g, bottom(el('div', 'n', 'Crosshair')));
+	},
+	live(f, t, w, h) {
+		const x = LIVE[t._thing.mod.id]; if (!x || w < 2 || h > 1) return false; const m = t._thing.mod;
+		if (x.p && m.on) { const r = el('div', 'rest'); r.style.setProperty('--p', x.p + '%'); f.append(r); }
+		const n = el('div', 'big-n'), row = el('div'); row.style.cssText = 'margin-top:auto;display:flex;align-items:flex-end;gap:6px;position:relative;min-width:0'; const hd = head(m.id, m.label); hd.style.position = 'relative'; if (m.label.length > 14) hd.children[1].style.cssText = 'font-size:9px;letter-spacing:-.02em;margin-left:-2px';
+		if (!m.on) add(row, el('span', 'q t', 'Off')); else if (x.title) add(row, add(el('div'), el('div', 'n', x.title), el('div', 'q', x.small))); else { add(n, x.big, x.unit && el('small', '', x.unit)); const q = el('span', 'q t', x.small); q.style.cssText = 'white-space:normal;line-height:9.5px;font-size:8px;padding-bottom:1.5px'; add(row, n, q); }
+		add(f, hd, row);
+	},
+};
+const SPECIAL = { HIDEONLEAF_MACRO: 'macro', AUTO_MINER: 'macro', COMMISSION_MACRO: 'macro', DIVAN_TREASURE_MACRO: 'macro', DAILIES: 'dailies', PROFILES: 'profiles', WAYPOINTS: 'waypoints', COMMISSIONS: 'commissions', CUSTOM_ESP: 'esp', INTERFACE: 'accent', CROSSHAIR: 'crosshair' };
+const bottom = (n) => { n.style.marginTop = 'auto'; n.classList.add('two'); return n; };
+const pen = el('canvas').getContext('2d'), long = (text, size) => { pen.font = `700 ${size}px "SN Pro"`; return Math.max(...text.split(' ').map((w) => pen.measureText(w).width)); };
+const fits = (s, room) => { if (!Core.enabled(s)) return false; pen.font = '700 9px "SN Pro"'; const v = s.t === 'toggle' ? '' : s.t === 'key' ? 'Mouse 4' : String(Core.text(s) || ''); return pen.measureText(s.l + v).width + (v ? 8 : 0) + 24 < room - 34; };
+/** Icon on top, name below; a long word gets a smaller size instead of a break. */
+const small = (f, icon, title, lib) => { const n = bottom(el('div', 'n', title)), size = lib ? 8.5 : 9, room = lib ? shelfW() - 14 : CW() - 19, w = long(title, size); if (w > room) { const tight = w * 7 / size > room, fit = tight ? size * (room + 5) / w : size * room / w; n.style.fontSize = Math.min(size, Math.max(6.4, fit)) + 'px'; if (tight) { n.style.marginRight = '-5px'; n.style.letterSpacing = '-.02em'; } } if (lib && title.split(' ').length > 2 && title.length > 18) n.style.lineHeight = '9px'; add(f, ico(icon, 18), n); };
+let held = 0; const hold = (run) => { held++; setTimeout(() => { held--; run(); }, ms(380)); };
+
+const moduleThing = (m, more) => ({
+	key: 'm:' + m.id, mod: m, cat: m.cat, icon: m.id, title: m.label, tip: m.desc, sizes: m.id === 'PROFILES' ? ['1x1', '2x1', '4x1', '2x2'] : ['1x1', '2x1', '2x2', '3x2'], openable: true,
+	on: () => m.on, lit: () => m.id === 'INTERFACE' ? 'accent' : m.on,
+	tap(t) { if (!m.toggle) return grow(t); const x = macroOf(m); if (m.on && x?.on) Core.editors.macros.start(x); Core.toggleModule(m); },
+	face(f, t, w, h) {
+		const name = SPECIAL[m.id]; if (name && FACES[name](f, t, w, h) !== false) return;
+		f.replaceChildren(); if (FACES.live(f, t, w, h) !== false) return;
+		if (w < 2) return small(f, m.id, m.label);
+		const lv = m.editor === 'sounds' || m.editor === 'particles', top = t.classList.contains('top');
+		if (lv && h > 1) { const b = el('div', 'flow'); b.style.marginTop = 'auto'; if (top) b.style.setProperty('--cols', 2); Core.editors[m.editor].items('recent').slice(0, top ? 4 : 3).forEach((i) => b.append(slider(i.quick, { label: i.title, calm: true }))); add(f, head(m.id, m.label, w > 2 ? LIVE[m.id].big + ' changed' : ''), b); return; }
+		if (h < 2) { add(f, head(m.id, m.label), bottom(el('div', 'q', m.toggle ? m.on ? 'On' : 'Off' : Core.catLabel(m.cat)))); return; }
+		const box = el('div', 'flow'), wide = top, list = m.settings.filter((s) => Core.visible(s) && !['grid', 'button', 'text', 'action'].includes(s.t)).map((s, i) => [s, i, fits(s, (t.offsetWidth || w * (CW() + GAP) - GAP) / (wide ? 2 : 1))]).sort((a, b) => b[2] - a[2] || a[1] - b[1]).slice(0, wide ? 4 : 3).map((x) => x[0]); box.style.marginTop = 'auto'; if (wide) box.style.setProperty('--cols', 2);
+		list.forEach((s) => box.append(ctl(s, { face: true, grow: (x) => grow(t, { mark: x, unfold: true }) }))); add(f, head(m.id, m.label), list.length ? box : bottom(el('div', 'q', m.desc)));
+	},
+	watch: ['m:' + m.id, ...(m.editor || macroOf(m) ? ['editor'] : [])], ...more,
+});
+const levelThing = (it, editor) => ({
+	key: (editor === 'sounds' ? 's:' : 'p:') + it.id, item: it, cat: 'VISUALS', icon: editor === 'sounds' ? 'SOUND_MANAGER' : 'PARTICLE_MANAGER', title: it.title, tip: null, sizes: ['1x2', '2x1'], openable: true, mod: Core.editors[editor].module, slider: it.quick,
+	on: () => Core.editors[editor].module.on, lit: () => false, tap() { if (editor === 'sounds') Core.play(it.id, it.quick.v); }, watch: [], open: { item: it }, face: (f, t, w, h) => bars(f, t, it.quick, it.title, h > 1 ? 'vert' : 'flat', editor === 'sounds' ? 'SOUND_MANAGER' : 'PARTICLE_MANAGER'),
+});
+const settingThing = (s) => s.t === 'slider' ? {
+	key: 'set:' + s.id, mod: s.mod, cat: s.mod.cat, icon: s.mod.id, title: s.l, tip: s.d, sizes: ['2x1', '1x2'], openable: true, slider: s, on: () => s.mod.on, lit: () => false, tap() {}, watch: [], open: { mark: s }, face: (f, t, w, h) => bars(f, t, s, s.l, h > 1 ? 'vert' : 'flat', s.mod.id, s.mod.label),
+} : {
+	key: 'set:' + s.id, mod: s.mod, cat: s.mod.cat, icon: s.mod.id, title: s.l, tip: s.d, sizes: s.t === 'toggle' ? ['1x1', '2x1'] : ['2x1'], openable: true, on: () => s.mod.on, lit: () => s.t === 'toggle' && s.v, tap(t) { s.t === 'toggle' ? Core.set(s, !s.v) : grow(t, { mark: s, unfold: true }); }, watch: s.t === 'toggle' ? ['s:' + s.id] : [], open: { mark: s },
+	face(f, t, w) { if (w < 2) return small(f, s.mod.id, s.l); add(f, head(s.mod.id, s.t === 'toggle' ? s.l : s.mod.label)); if (s.t === 'toggle') f.append(bottom(el('div', 'q', s.mod.label))); else { const c = ctl(s, { face: true, grow: (x) => grow(t, { mark: x, unfold: true }) }); c.style.marginTop = 'auto'; f.append(c); } },
+};
+const hudThing = { key: 'hud', cat: 'SYSTEM', icon: 'HUD_EDITOR', title: 'HUD positions', tip: 'Move and scale the HUD elements over the game.', sizes: ['1x1', '2x1'], on: () => false, lit: () => false, tap: () => hudMode(true), watch: [],
+	face(f, t, w) { small(f, 'HUD_EDITOR', 'HUD positions'); if (w > 1) { f.lastChild.style.width = '42px'; const s = el('div', 'mini'); for (const h of Core.hud) { const i = el('i'); i.style.cssText = `left:${6 + h.x * 82}%;top:${8 + h.y * 82}%;width:${h.lines.length > 3 ? 24 : 16}%;height:${h.lines.length > 2 ? 14 : 6}%`; s.append(i); } f.append(s); } } };
+/** A tile that is a slider: the level fills it, dragging anywhere moves it. */
+function bars(f, t, s, title, dir, icon, from) {
+	t.classList.add(dir); t.classList.remove(dir === 'vert' ? 'flat' : 'vert'); const nums = [];
+	for (const cls of ['lv', 'lv f']) { const n = el('div', cls), num = el('div', 'num'); nums.push(num); const foot = el('div'); if (dir === 'vert') add(foot, ico(icon, 18), Object.assign(el('div', 'n two', title), { style: 'margin-top:5px' }), from && el('div', 'q t', from)); else add(foot, el('div', 'n t', title), from && el('div', 'q', from)); if (dir === 'flat') { const top = el('div', 'fh'); add(top, ico(icon, 18), num); num.style.lineHeight = '18px'; add(n, top, foot); } else add(n, num, foot); if (cls !== 'lv') n.setAttribute('aria-hidden', 'true'); f.append(n); }
+	f.append(el('b', 'nub')); bind('s:' + s.id, f, () => { f.style.setProperty('--p', Core.pct(s) * 100 + '%'); nums.forEach((n) => { n.textContent = Core.text(s); }); t.setAttribute('aria-valuenow', s.v); t.setAttribute('aria-valuetext', Core.text(s)); });
+}
+const thingOf = (k) => { const [kind, ...r] = k.split(':'), id = r.join(':'); if (k === 'hud') return hudThing; if (kind === 'm') return moduleThing(M(id)); if (kind === 'set') return settingThing(M(id.split('/')[0]).settings.find((s) => s.id === id)); const ed = kind === 's' ? 'sounds' : 'particles'; return levelThing(Core.editors[ed].items('all').find((i) => i.id === id), ed); };
+
+/* ---------------------------------------------------------------- the tile itself */
+function tile(thing, cls, w = 1, h = 1) {
+	const t = el('div', 'tile ' + cls), f = el('div', 'face'); t._thing = thing; t._w = w; t._h = h; t._f = f; t.tabIndex = 0; dye(t, thing.cat); t.append(f);
+	t.setAttribute('role', thing.slider ? 'slider' : 'button'); t.setAttribute('aria-label', thing.title); if (thing.slider) { t.setAttribute('aria-valuemin', thing.slider.min); t.setAttribute('aria-valuemax', thing.slider.max); } if (thing.tip) t.dataset.tip = thing.tip;
+	if (thing.openable) { const g = btn('grip', '', () => t.classList.contains('open') ? shrink() : grow(t), 'Open ' + thing.title); g.tabIndex = -1; add(g, ico('GROW')); t.append(g); }
+	const paint = () => { if (held && thing.mod?.id === 'DAILIES') return void setTimeout(paint, 400); const lit = thing.lit(); if (!t.classList.contains('open')) t.classList.toggle('on', !!lit); if (lit === 'accent') { t.style.setProperty('--c', 'var(--accent)'); t.style.setProperty('--ink', 'var(--acc-ink)'); } else dye(t, thing.cat); if (typeof lit === 'boolean' && !thing.slider) t.setAttribute('aria-pressed', lit); f.replaceChildren(); thing.face(f, t, t._w, t._h); };
+	t._paint = paint; paint(); thing.watch.forEach((id) => bind(id, t, paint, false));
+	const inner = (n) => n !== t && !!n.closest('button, input, .ctl') && t.contains(n.closest('button, input, .ctl'));
+	const closed = () => !t.classList.contains('open') && !(editing && t.parentNode === $('board'));
+	let slid = false;
+	t.addEventListener('pointerdown', (ev) => { if (ev.button || inner(ev.target) || !closed()) return; if (thing.slider) { slid = false; const dir = t.classList.contains('vert'), k = Core.scale(), s = thing.slider, v0 = s.v, at = dir ? ev.clientY : ev.clientX, len = (dir ? t.offsetHeight : t.offsetWidth) * k; t.setPointerCapture(ev.pointerId); const go = (e) => { const d = dir ? at - e.clientY : e.clientX - at; if (!slid && Math.abs(d) < 3) return; slid = true; Core.set(s, v0 + d / len * (s.max - s.min)); }; t.addEventListener('pointermove', go); t.addEventListener('pointerup', () => t.removeEventListener('pointermove', go), { once: true }); return; } t.classList.add('press'); });
+	for (const e of ['pointerup', 'pointerleave', 'pointercancel']) t.addEventListener(e, () => t.classList.remove('press'));
+	t.addEventListener('click', (ev) => { if (inner(ev.target) || !closed()) return; ev.stopPropagation(); if (slid) { slid = false; return; } thing.tap(t); });
+	t.addEventListener('contextmenu', (ev) => { ev.preventDefault(); if (!closed()) return; ev.stopPropagation(); if (thing.openable) grow(t); else thing.tap(t); });
+	t.addEventListener('keydown', (ev) => { if (ev.target !== t || !closed()) return; const d = thing.slider && { ArrowLeft: -1, ArrowRight: 1 }[ev.key]; if (d) { ev.preventDefault(); ev.stopPropagation(); Core.set(thing.slider, thing.slider.v + d * thing.slider.step); } else if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); ev.stopPropagation(); if (ev.shiftKey && thing.openable) grow(t); else thing.tap(t); } });
+	return t;
+}
+
+/* ---------------------------------------------------------------- opening: the tile grows out of its slot and back into it */
+const stack = [];
+const panelOf = (n) => stack.find((p) => p.t.contains(n));
+const box = (p) => {
+	const m = (SW() - width()) / 2, top = 46, maxH = SH() - top - (gui() === 3 ? 10 : 16), w = Math.min(p.width, width()), h = p.tall ? maxH : Math.min(maxH, 36 + 6 + p.wc.offsetHeight), c = p.from;
+	return { x: clamp(p.at ? p.at.x : c.x + c.w / 2 - w / 2, m, SW() - m - w), y: clamp(p.at ? p.at.y : c.y + c.h / 2 - h / 2, top, top + maxH - h), w, h };
+};
+const move = (p, to, time) => { const n = p.t, r = p.run ? rect(n) : null; const a = r || p.now; p.run?.cancel(); put(n, to); p.now = to; const px = (q) => ({ left: q.x + 'px', top: q.y + 'px', width: q.w + 'px', height: q.h + 'px' }); const run = p.run = n.animate([px(a), px(to)], { duration: ms(time), easing: EASE }); run.finished.then(() => { if (p.run === run) p.run = null; }, () => {}); return run; };
+function grow(t, opt = {}) {
+	if (t.classList.contains('open')) return;
+	hush(); const thing = t._thing, from = rect(t), slot = el('div', t.className + ' slot'), scrim = el('div', 'scrim'), big = el('div', 'big'); opt = { ...thing.open, ...opt };
+	slot.classList.remove('on', 'press'); slot.style.cssText = t.style.cssText; if (!t.style.height) slot.style.minHeight = from.h + 'px';
+	const p = { t, slot, scrim, from, css: t.style.cssText, now: from, thing, last: document.activeElement, big }; stack.push(p);
+	t.replaceWith(slot); scrim.addEventListener('pointerdown', (ev) => { ev.preventDefault(); shrink(); }); $('lifts').append(scrim, t); requestAnimationFrame(() => scrim.classList.add('in'));
+	t.classList.remove('press'); t.classList.add('open'); t.classList.toggle('on', !!thing.on()); dye(t, thing.cat); put(t, from); t._f.style.width = from.w + 'px'; t._f.style.height = from.h + 'px'; t._f.inert = true; delete t.dataset.tip;
+	t.querySelector(':scope > .grip')?.remove();
+	p.bh = el('div', 'bh'); p.well = el('div', 'well'); p.wb = el('div', 'wb'); p.wc = el('div', 'wc'); add(p.well, add(p.wb, p.wc)); add(big, p.bh, p.well); const g = btn('grip', '', () => shrink(p), 'Close'); add(g, ico('SHRINK')); big.append(g); t.append(big);
+	p.fit = (see) => { const to = box(p); p.wb.style.height = to.h - 42 + 'px'; if (Math.abs(to.h - p.now.h) > 0.5 || Math.abs(to.y - p.now.y) > 0.5) move(p, to, 170); if (see) { const a = see.offsetTop - p.wb.scrollTop, b = a + see.offsetHeight; if (b > p.wb.clientHeight - 6 || a < 0) p.wb.scrollTo({ top: Math.max(0, Math.min(see.offsetTop - 24, see.offsetTop + see.offsetHeight + 10 - p.wb.clientHeight)), behavior: 'smooth' }); } };
+	(thing.big || bigModule)(p, opt);
+	p.wb.style.width = Math.min(p.width, width()) - 12 + 'px'; p.trim?.(); sync(big);
+	const to = box(p); p.at = p.keep ? null : { x: to.x, y: to.y }; p.at = null; p.wb.style.height = to.h - 42 + 'px'; move(p, to, 220);
+	t._f.animate([{ opacity: 1 }, { opacity: 0 }], { duration: ms(90), fill: 'forwards' }); big.animate([{ opacity: 0 }, { opacity: 1 }], { duration: ms(150), delay: quiet.matches ? 0 : 40, fill: 'backwards' });
+	$('scroll').inert = $('hits').inert = $('top').inert = true; stack.slice(0, -1).forEach((q) => { q.t.inert = true; });
+	t.focus({ preventScroll: true }); p.ready?.();
+	if (opt.mark) { const c = [...big.querySelectorAll('.ctl')].find((x) => x._s === opt.mark); if (c) { p.wb.scrollTop = Math.max(0, c.offsetTop - p.wb.clientHeight / 2 + 12); c.classList.add('flash'); if (opt.unfold) c.querySelector('[aria-expanded], [role=button]')?.click(); } }
+	return p;
+}
+function shrink(p = stack.at(-1), now = false) {
+	if (!p) return false;
+	while (stack.length && stack.at(-1) !== p) shrink(stack.at(-1), true);
+	stack.pop(); hush(); const t = p.t, end = () => { p.run?.cancel(); p.scrim.remove(); if (p.gone || !p.slot.isConnected) { t.remove(); p.slot.remove(); return; } t.getAnimations().forEach((a) => a.cancel()); t._f.getAnimations().forEach((a) => a.cancel()); p.big.remove(); t.classList.remove('open'); t.style.cssText = p.css; t._f.style.width = t._f.style.height = ''; t._f.inert = false; if (p.thing.tip) t.dataset.tip = p.thing.tip; if (p.thing.openable) { const g = btn('grip', '', () => grow(t), 'Open ' + p.thing.title); g.tabIndex = -1; add(g, ico('GROW')); t.append(g); } p.slot.replaceWith(t); t._paint(); if (p.last === t) t.focus({ preventScroll: true }); };
+	const under = stack.at(-1); if (under) { under.t.inert = false; under.refresh?.(); } else $('scroll').inert = $('hits').inert = $('top').inert = false;
+	if (now) { end(); return true; }
+	p.scrim.classList.remove('in'); p.scrim.style.pointerEvents = 'none'; t.style.pointerEvents = 'none'; if (p.gone) { t.animate([{ opacity: 1, transform: 'none' }, { opacity: 0, transform: 'scale(.92)' }], { duration: ms(140), fill: 'forwards' }).finished.then(end, end); return true; }
+	t.classList.toggle('on', !!p.thing.lit()); if (p.thing.lit() === 'accent') { t.style.setProperty('--c', 'var(--accent)'); t.style.setProperty('--ink', 'var(--acc-ink)'); }
+	p.big.animate([{ opacity: 1 }, { opacity: 0 }], { duration: ms(110), fill: 'forwards' }); t._paint(); t._f.getAnimations().forEach((a) => a.cancel()); t._f.animate([{ opacity: 0 }, { opacity: 1 }], { duration: ms(130), delay: quiet.matches ? 0 : 60, fill: 'backwards' });
+	move(p, rect(p.slot), 200).finished.then(end, end);
+	return true;
+}
+
+/* ---------------------------------------------------------------- what is inside an open tile */
+const switchOf = (label, get, flip, id) => { const b = btn('switch', '', flip, label); b.setAttribute('role', 'switch'); bind(id, b, () => b.setAttribute('aria-checked', !!get())); return b; };
+const sure = (cls, icon, ask, run) => { const b = btn(cls, '', () => { if (b.classList.contains('bad')) { run(); reset(); } else { b.className = 'btn sm bad'; b.textContent = ask; setTimeout(reset, 2500); } }, ask), reset = () => { b.className = cls; b.replaceChildren(...(typeof icon === 'string' ? [icon] : [icon.cloneNode()])); }; reset(); return b; };
+const COLS = (n) => n <= 3 ? 1 : n <= 8 ? 2 : 3, WIDE = [0, 270, 430, 640];
+function describe(p, text) {
+	const d = el('div', 'desc'), q = el('p', '', text); d.append(q); p.wc.append(d);
+	p.trim = () => { if (q.scrollHeight > q.clientHeight + 1) d.append(btn('', 'Show more', (e, b) => { d.classList.toggle('all'); b.textContent = d.classList.contains('all') ? 'Show less' : 'Show more'; p.fit(); })); };
+}
+function groups(p, list, cols, o) { for (const g of list) { const b = el('div', 'group'); if (g.label) b.append(el('div', 'gh', g.label)); b.append(flow(g.settings, cols, o)); p.wc.append(b); } }
+function bigModule(p, opt) {
+	const m = p.thing.mod, ed = m.editor && Core.editors[m.editor], cols = p.cols = ed ? 3 : Math.max(COLS(m.settings.length), m.settings.some((s) => s.t === 'grid') ? 2 : 1); p.width = WIDE[cols];
+	const live = el('span', 'q t'); bind('editor', live, () => { const x = macroOf(m); live.textContent = x ? x.sub : m.id === 'DAILIES' ? openTasks().length + ' open' : Core.live(m.id) || Core.catLabel(m.cat); });
+	add(p.bh, ico(m.id, 18), el('span', 'title', m.label), live, el('span', 'sp')); p.t.classList.toggle('on', m.on); bind('m:' + m.id, p.big, () => p.t.classList.contains('open') && p.t.classList.toggle('on', m.on), false);
+	const x = macroOf(m); if (x) { const b = btn('btn sm solid', '', () => { if (!m.on) Core.toggleModule(m, true); Core.editors.macros.start(x); }); bind('editor', b, () => { b.replaceChildren(ico(x.on ? 'STOP' : 'PLAY'), x.on ? 'Stop' : 'Start'); }); p.bh.append(b); }
+	if (ed) (ed.filters[0]?.id === 'recent' ? levels : board)(p, ed, opt);
+	if (m.toggle) p.bh.append(switchOf(m.label, () => m.on, () => Core.toggleModule(m), 'm:' + m.id));
+	if (p.tall) return;
+	if (!ed) describe(p, m.desc);
+	groups(p, ed ? m.groups.map((g) => ({ label: g.label || 'Settings', settings: g.settings.filter((s) => !/^Manage /.test(s.l)) })).filter((g) => g.settings.length) : m.groups, cols);
+}
+/** Sound Manager and Particle Manager: one long list, the level is the row. */
+function levels(p, ed, opt) {
+	p.tall = true; p.width = WIDE[3]; let f = 'recent', q = '', list = [], open = new Set(); const seg = el('div', 'opts'), find = el('input'), box = p.wb, sounds = ed.id === 'sounds';
+	const load = () => { const w = q.toLowerCase().split(/\s+/).filter(Boolean); list = []; ed.items(q && f === 'recent' ? 'all' : f).forEach((it) => { if (w.length && !w.every((x) => (it.title + ' ' + it.group).toLowerCase().includes(x))) return; list.push({ it }); if (open.has(it)) it.fields.slice(1).forEach((s) => list.push({ it, s })); }); [...seg.children].forEach((b, i) => b.classList.toggle('is', ed.filters[i].id === (q && f === 'recent' ? 'all' : f))); };
+	const row = (i) => {
+		const { it, s } = list[i], r = el('div', 'lrow'); if (s) { add(r, slider(s, { cls: 'kid', calm: true })); r.firstChild._s = s; extras(r.firstChild, s, {}); return r; }
+		if (sounds) { const b = btn('ib', '', () => Core.play(it.id, it.quick.v), 'Play ' + it.title); add(b, ico('PLAY')); r.append(b); }
+		it.quick.isLevel = (sounds ? 's:' : 'p:') + it.id; const c = slider(it.quick, { calm: true, label: it.title, sub: it.sub && f === 'recent' && !q ? it.sub.replace(' · ', ', ') : f !== 'recent' || q ? it.group : '' }); extras(c, it.quick, {}); if (it === opt.item) c.classList.add('flash');
+		const g = slider(it.groupLevel, { cls: 'grp', calm: true }); r.append(c); if (it.fields.length > 1) { const b = btn('btn sm', open.has(it) ? 'Hide pitches' : it.fields.length - 1 + ' pitches', () => { open.has(it) ? open.delete(it) : open.add(it); load(); v.refresh(list.length, true); }); b.style.height = '24px'; r.append(b); } r.append(g); return r;
+	};
+	ed.filters.forEach((x) => seg.append(btn('', x.label, () => { f = x.id; q = find.value = ''; load(); show(); }))); find.placeholder = `Search ${ed.noun}`; find.addEventListener('input', () => { q = find.value; load(); show(); });
+	p.wc.remove(); const inner = p.wc; inner.style.cssText = 'padding:0'; box.style.paddingTop = '9px'; let v; const no = el('div', 'none', 'No match'); const show = () => { v.refresh(list.length); no.hidden = !!list.length; no.textContent = q ? 'Nothing found' : 'Nothing changed yet'; };
+	if (opt.item && !ed.items('recent').includes(opt.item)) f = 'all'; load(); v = Core.vlist(box, 29, list.length, row); box.append(no); no.hidden = true; p.find = find;
+	p.ready = () => { v.refresh(list.length); if (opt.item) v.scrollTo(list.findIndex((x) => x.it === opt.item)); };
+	add(p.bh, find, seg, sure('btn sm', 'Reset all', 'Reset all?', () => { ed.actions[0].run(); v.refresh(list.length, true); }));
+}
+/** Every other editor is a small board of its own: one tile per item, and those grow too. */
+const ITEM = {
+	waypoints: { h: 84, cols: 3 }, esp: { h: 46, cols: 3 }, profiles: { h: 46, cols: 3 }, macros: { h: 58, cols: 3 }, minigames: { h: 40, cols: 4 }, dailies: { h: 32, cols: 3 },
+};
+function board(p, ed, opt) {
+	p.width = WIDE[3]; let f = ed.id === 'waypoints' ? 'all' : ed.filters[0]?.id, shown = []; const host = el('div'), seg = el('div', 'opts'), k = ITEM[ed.id], grouped = ed.id === 'dailies' || ed.id === 'minigames'; if (opt.item && !ed.items(f).includes(opt.parent || opt.item)) f = 'all';
+	const draw = () => {
+		const list = ed.items(f); [...seg.children].forEach((b, i) => b.classList.toggle('is', ed.filters[i].id === f)); if (list.length === shown.length && list.every((x, i) => x === shown[i]) && host.childElementCount) return; shown = list.slice(); host.replaceChildren(); p.tiles = new Map();
+		const by = new Map(); if (ed.id === 'dailies' && f === 'open') list.sort((a, b) => a.wait - b.wait); list.forEach((i) => { const g = grouped && f !== 'open' ? i.group : ''; by.has(g) ? by.get(g).push(i) : by.set(g, [i]); });
+		if (!list.length) host.append(el('div', 'none', ed.id === 'dailies' ? 'Everything done for today' : `No ${ed.noun} yet`));
+		by.forEach((items, name) => { const b = el('div'); b.style.marginBottom = grouped ? '9px' : 0; if (name) b.append(el('div', 'gh', name)); const g = el('div', 'flow'); g.style.setProperty('--cols', k.cols); items.forEach((it) => { const t = tile(itemThing(ed, it), 'item'); t.style.height = k.h + 'px'; p.tiles.set(it, t); g.append(t); }); add(b, g); host.append(b); });
+		if (grouped && host.lastChild) host.lastChild.style.marginBottom = 0;
+	};
+	ed.filters.forEach((x) => seg.append(btn('', x.label, () => { f = x.id; draw(); p.wb.scrollTop = 0; p.fit(); })));
+	ed.actions.forEach((a) => { const b = btn('btn sm', '', () => { if (f && a.icon === 'PLUS') f = 'all'; const it = a.run(); draw(); p.fit(); if (it && p.tiles.get(it)) grow(p.tiles.get(it)); else if (!it) { b.lastChild.textContent = 'Paste a list in chat'; setTimeout(() => { b.lastChild.textContent = a.label; }, 1600); } }); add(b, a.icon && ico(a.icon), el('span', '', a.label)); p.bh.append(b); });
+	if (ed.filters.length) p.bh.append(seg); p.wc.append(host); draw(); p.refresh = () => { draw(); p.fit(); }; bind('editor', host, () => { if (stack.at(-1) === p) p.refresh(); }, false);
+	p.ready = () => { const it = opt.parent || opt.item, t = it && p.tiles.get(it); if (!t) return; p.wb.scrollTop = Math.max(0, t.offsetTop - 60); t.classList.add('flash'); if (opt.parent) grow(t, { point: opt.item }); };
+}
+const itemThing = (ed, it) => ({
+	key: 'i:' + it.id, item: it, mod: ed.id === 'dailies' ? ed.module : null, cat: ed.module.cat, icon: ed.module.id, title: it.title, tip: ed.id === 'dailies' ? it.sub : null, openable: true, watch: ['editor'],
+	on: () => ed.id === 'dailies' ? it.done : it.on !== false && it.on !== undefined, lit: () => ed.id === 'dailies' ? it.done : !!it.on,
+	tap(t) { if (ed.id === 'profiles') ed.activate(it); else if (ed.id === 'macros') /^Needs/.test(it.sub) ? grow(t) : ed.start(it); else if (ed.id === 'dailies') { it.done ? ed.complete(it, false) : (t._f.firstChild.classList.add('done'), hold(() => ed.complete(it, true))); } else if (it.on === undefined) grow(t); else { it.on = !it.on; Core.emit('editor', it); } },
+	face(f, t) {
+		if (ed.id === 'waypoints') { const map = route(it, 104, 76, 14, 2.6); map.style.cssText = 'position:absolute;right:14px;top:4px;opacity:.85'; const n = el('div', 'n two', it.title); n.style.cssText = 'font-size:10px;line-height:12px;max-width:96px'; add(f, map, n, bottom(el('div', 'q', `${it.group}, ${it.children.length} points`))); }
+		else if (ed.id === 'dailies') { const r = el('div', 'task' + (it.done ? ' done' : '')); r.style.cssText = `height:16px;opacity:${it.wait ? 0.7 : 1};`; r.style.cssText += ';margin:0;padding:0 14px 0 0;width:100%;background:none'; add(r, add(el('span', 'tick'), ico('CHECK')), el('span', 't', it.title), it.status !== 'Open' && it.status !== 'Done' && el('span', 'q', it.status.replace(/^(Refill|Ready) in /, 'in '))); f.append(r); }
+		else if (ed.id === 'macros') { const r = el('div', 'fh'); r.style.paddingRight = '14px'; add(r, ico(it.module, 18), el('span', 'n t', it.title)); const b = el('div', 'q'); b.style.cssText = 'display:flex;gap:5px;align-items:center;margin-top:auto'; add(b, !/^Needs/.test(it.sub) && ico(it.on ? 'STOP' : 'PLAY'), it.on ? it.sub : it.sub === 'Stopped' ? 'Start' : it.sub); add(f, r, b); }
+		else { const n = el('div', 'n t', it.title); n.style.cssText = 'font-size:10px;line-height:12px;padding-right:12px;display:flex;gap:6px;align-items:center'; if (it.color) { const k = el('span', 'k'); k.style.setProperty('--k', it.color); n.prepend(k); } const q = el('div', 'q t', it.sub); q.style.marginTop = 'auto'; if (ed.id === 'minigames') q.textContent = it.group === 'Alone' ? 'Play alone' : 'Friend or computer'; add(f, n, q); }
+	},
+	big(p, opt) {
+		const title = el('span', 'title'), n = it.fields.length, cols = p.cols = ed.id === 'waypoints' ? 3 : n <= 3 ? 1 : 2; p.width = WIDE[cols]; bind('editor', title, () => { title.textContent = it.title; }); title.classList.add('t'); title.style.flex = '0 1 auto';
+		add(p.bh, ico(ed.id === 'macros' ? it.module : ed.module.id, 18), title, el('span', 'q', cols > 1 ? ed.title : ''), el('span', 'sp'));
+		const state = () => p.t.classList.contains('open') && p.t.classList.toggle('on', !!this.on()); bind('editor', p.big, state, false);
+		if (ed.id === 'profiles') { const b = btn('btn sm solid', '', () => ed.activate(it)); bind('editor', b, () => { b.textContent = it.on ? 'In use' : 'Use now'; b.disabled = it.on; b.style.opacity = it.on ? 0.55 : 1; }); p.bh.append(b); }
+		if (ed.id === 'macros') { const b = btn('btn sm solid', '', () => ed.start(it)); bind('editor', b, () => b.replaceChildren(ico(it.on ? 'STOP' : 'PLAY'), it.on ? 'Stop' : 'Start')); p.bh.append(b); }
+		if (ed.id === 'dailies') { const b = btn('btn sm solid', '', () => ed.complete(it)); bind('editor', b, () => { b.textContent = it.done ? 'Not done' : 'Done'; }); p.bh.append(b); p.wc.append(add(el('div', 'desc'), el('div', '', it.sub))); }
+		if (ed.canRemove) p.bh.append(sure('ib', ico('TRASH'), 'Remove?', () => { p.gone = true; ed.remove(it); shrink(p); }));
+		if (['waypoints', 'esp'].includes(ed.id)) p.bh.append(switchOf(it.title, () => it.on, () => { it.on = !it.on; Core.emit('editor', it); }, 'editor'));
+		if (ed.id === 'waypoints') pointsOf(p, ed, it, opt);
+		if (ed.id === 'profiles') groups(p, [{ label: '', settings: it.fields.filter((s) => s.t !== 'key') }, { label: 'Keys', settings: it.fields.filter((s) => s.t === 'key') }].filter((g) => g.settings.length), cols, {});
+		else groups(p, [{ label: ed.id === 'waypoints' ? 'Whole group' : '', settings: it.fields }], cols, {});
+		if (ed.id === 'macros') { const b = btn('btn', '', () => { const to = M(it.module); while (stack.length) shrink(stack.at(-1), true); Draft.openModule(to.id); }); b.textContent = 'All settings of ' + M(it.module).label; b.style.alignSelf = 'flex-start'; p.wc.append(b); }
+	},
+});
+/** One waypoint group: the route from above, its points beside it. Points can be dragged on the map. */
+function pointsOf(p, ed, g, opt) {
+	const wrap = el('div', 'wp'), field = el('div', 'field'), list = el('div', 'pts'); let hot = null, stretch = null; add(wrap, field, list); p.wc.append(wrap);
+	const W = () => field.clientWidth || 280, H = 198, rows = new Map();
+	const paint = () => { if (stretch) return; field.replaceChildren(route(g, W(), H, 30, 5, (make, at, i, k) => { const pt = g.children[i], c = make('circle', { cx: at[0], cy: at[1], r: pt === hot ? 8 : 6, fill: pt.color, opacity: pt.on === false ? 0.35 : 1, stroke: pt === hot ? '#fff' : 'rgba(0,0,0,.35)', 'stroke-width': 2 }); const name = make('text', { x: at[0], y: at[1] - 11, fill: '#F6F4FA', stroke: '#1B1921', 'stroke-width': 3, 'paint-order': 'stroke', 'stroke-linejoin': 'round', 'font-size': 8.5, 'font-weight': 600, 'text-anchor': 'middle' }); name.textContent = pt.title;
+		c.addEventListener('pointerdown', (ev) => { ev.preventDefault(); ev.stopPropagation(); const X = pt.fields[1], Z = pt.fields[3], x0 = +X.v, z0 = +Z.v, sx = ev.clientX, sy = ev.clientY, q = Core.scale() * k; let moved = false; stretch = pt; c.setPointerCapture(ev.pointerId); const go = (e) => { if (!moved && Math.hypot(e.clientX - sx, e.clientY - sy) < 4) return; moved = true; const dx = (e.clientX - sx) / Core.scale(), dy = (e.clientY - sy) / Core.scale(); c.setAttribute('cx', at[0] + dx); c.setAttribute('cy', at[1] + dy); name.setAttribute('x', at[0] + dx); name.setAttribute('y', at[1] + dy - 11); Core.set(X, String(Math.round(x0 + (e.clientX - sx) / q))); Core.set(Z, String(Math.round(z0 + (e.clientY - sy) / q))); }; c.addEventListener('pointermove', go); c.addEventListener('pointerup', () => { c.removeEventListener('pointermove', go); stretch = null; if (!moved) rows.get(pt)?.querySelector('.row').click(); paint(); }, { once: true }); });
+		c.addEventListener('pointerenter', () => heat(pt)); })); };
+	const heat = (pt) => { if (hot === pt || stretch) return; hot = pt; rows.forEach((r, x) => r.classList.toggle('hot', x === pt)); field.querySelectorAll('circle').forEach((c, i) => { const on = g.children[i] === pt; c.setAttribute('r', on ? 8 : 6); c.setAttribute('stroke', on ? '#fff' : 'rgba(0,0,0,.35)'); }); };
+	const draw = () => { list.replaceChildren(); rows.clear(); g.children.forEach((pt) => { const c = el('div', 'ctl pt'), row = el('div', 'row'), k = el('span', 'k'), l = el('span', 'l'), v = el('span', 'v'); add(row, k, l, v, ico('CHEVRON_DOWN', 9, 'chev')); c.append(row); row.setAttribute('role', 'button'); rows.set(pt, c); c.addEventListener('pointerenter', () => heat(pt));
+		tapped(row, () => unfold(c, (m) => { const [n, X, Y, Z, C, ...rest] = pt.fields, f = flow([n, C, X, Y, Z, ...rest], 3, {}), a = el('div', 'act-row'); f.classList.add('ptf'); a.style.marginTop = '5px'; add(a, btn('btn sm', pt.on === false ? 'Turn on' : 'Turn off', (e, b) => { pt.on = pt.on === false; b.textContent = pt.on === false ? 'Turn on' : 'Turn off'; Core.emit('editor', g); }), sure('btn sm', 'Remove', 'Remove?', () => { ed.remove(pt, g); draw(); paint(); p.fit(); })); add(m, f, a); }));
+		bind('editor', c, () => { k.style.setProperty('--k', pt.color); l.textContent = pt.title; v.textContent = pt.sub; c.classList.toggle('off', pt.on === false); }); list.append(c); });
+		const b = btn('btn', '', () => { ed.addChild(g); draw(); paint(); p.fit(); }); add(b, ico('PLUS'), 'Add the block you stand on'); list.append(b); };
+	draw(); bind('editor', field, paint, false); p.ready = () => { paint(); const c = opt.point && rows.get(opt.point); if (c) { c.querySelector('.row').click(); c.classList.add('flash'); } };
+}
+
+/* ---------------------------------------------------------------- the board: your tiles where you want them */
+const T = (k, x, y, w = 1, h = 1) => ({ k, x, y, w, h });
+const START = {
+	2: [T('m:HIDEONLEAF_MACRO', 0, 0, 3, 2), T('m:DAILIES', 3, 0, 3, 2), T('s:entity.shulker.hurt_closed', 6, 0, 1, 2), T('s:block.note_block.pling', 7, 0, 1, 2), T('s:entity.generic.explode', 8, 0, 1, 2), T('m:WAYPOINTS', 9, 0, 3, 2),
+		T('m:PROFILES', 0, 2, 4), T('m:PEST_TIMER', 4, 2, 2), T('m:COMMISSIONS', 6, 2, 3, 2), T('m:CUSTOM_ESP', 9, 2, 2), T('m:INTERFACE', 11, 2),
+		T('m:PICKAXE_COOLDOWN', 0, 3, 2), T('m:AUTO_SPRINT', 2, 3), T('m:CROSSHAIR', 3, 3), T('m:SPOTIFY_LYRICS', 4, 3, 2), T('hud', 9, 3, 2), T('m:AUTO_MINER', 11, 3)],
+	3: [T('m:HIDEONLEAF_MACRO', 0, 0, 3, 2), T('m:DAILIES', 3, 0, 3, 2), T('s:entity.shulker.hurt_closed', 6, 0, 1, 2), T('s:block.note_block.pling', 7, 0, 1, 2),
+		T('m:PROFILES', 0, 2, 4), T('m:PEST_TIMER', 4, 2, 2), T('hud', 6, 2, 2), T('m:PICKAXE_COOLDOWN', 0, 3, 2), T('m:AUTO_SPRINT', 2, 3), T('m:INTERFACE', 3, 3), T('m:CUSTOM_ESP', 4, 3, 2), T('m:SPOTIFY_LYRICS', 6, 3, 2),
+		T('m:WAYPOINTS', 0, 4, 3, 2), T('m:COMMISSIONS', 3, 4, 3, 2), T('s:entity.generic.explode', 6, 4, 1, 2), T('m:CROSSHAIR', 7, 4), T('m:AUTO_MINER', 7, 5)],
+};
+const copy = (b) => b.map((e) => ({ ...e })), boards = { 2: copy(START[2]), 3: copy(START[3]) }, live = new Map();
+const COL = () => gui() === 3 ? 8 : 12, GAP = 8, CH = 64, width = () => gui() === 3 ? 592 : 856, CW = () => (width() - GAP * (COL() - 1)) / COL();
+const spot = (e) => ({ x: e.x * (CW() + GAP), y: e.y * (CH + GAP), w: e.w * (CW() + GAP) - GAP, h: e.h * (CH + GAP) - GAP });
+const hits = (a, b) => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
+let editing = false;
+/** Keeps every tile where it is, except those [pin] pushes away: they go to the nearest free place. */
+function settle(list, pin) {
+	const done = pin ? [pin] : [], out = [], free = (e) => e.x >= 0 && e.y >= 0 && e.x + e.w <= COL() && !done.some((d) => hits(d, e));
+	for (const e of list.filter((x) => x !== pin).sort((a, b) => a.y - b.y || a.x - b.x)) free(e) ? done.push(e) : out.push(e);
+	for (const e of out) { let best = null, cost = 1e9; for (let y = 0; y < 14; y++) for (let x = 0; x <= COL() - e.w; x++) { const c = Math.abs(y - e.y) * 2.5 + Math.abs(x - e.x), n = { ...e, x, y }; if (c < cost && free(n)) { best = n; cost = c; } } Object.assign(e, best); done.push(e); }
+	return list;
+}
+const squeeze = (list) => { for (let y = Math.max(...list.map((e) => e.y + e.h), 0) - 1; y >= 0; y--) if (!list.some((e) => e.y <= y && y < e.y + e.h)) list.forEach((e) => { if (e.y > y) e.y--; }); };
+function drawBoard() {
+	const host = $('board'), list = boards[gui()], keys = new Set(list.map((e) => e.k)), rows = Math.max(1, ...list.map((e) => e.y + e.h)) + (editing ? 1 : 0);
+	live.forEach((t, k) => { if (!keys.has(k)) { t.remove(); live.delete(k); } });
+	for (const e of list) { let t = live.get(e.k); if (!t || (!t.isConnected && !t.classList.contains('open'))) { t = tile(thingOf(e.k), 'on-board', e.w, e.h); live.set(e.k, t); host.append(t); } if (t.classList.contains('open')) continue; const s = spot(e); if (!t.classList.contains('drag')) put(t, s); t._f.style.width = s.w + 'px'; t._f.style.height = s.h + 'px'; if (t._w !== e.w || t._h !== e.h || t._gui !== gui()) { t._w = e.w; t._h = e.h; t._gui = gui(); t._paint(); } dressTile(t, e); }
+	host.style.height = rows * (CH + GAP) - GAP + 'px'; host.querySelectorAll('.cell').forEach((c) => c.remove());
+	if (editing) for (let y = 0; y < rows; y++) for (let x = 0; x < COL(); x++) if (!list.some((e) => hits(e, { x, y, w: 1, h: 1 }))) { const c = el('div', 'cell'); put(c, spot({ x, y, w: 1, h: 1 })); host.prepend(c); }
+}
+function dressTile(t, e) {
+	const has = t.querySelector(':scope > .away'); if (!editing) t.querySelectorAll(':scope > .away, :scope > .size').forEach((n) => n.remove()); if (!editing || has) return;
+	const x = btn('away', '', () => { const l = boards[gui()]; l.splice(l.indexOf(e), 1); drawBoard(); drawLib(); }, 'Remove ' + t._thing.title); add(x, ico('MINUS')); t.append(x);
+	if (t._thing.sizes.length > 1) { const s = el('div', 'size'); s.addEventListener('pointerdown', (ev) => resize(ev, t, e)); t.append(s); }
+}
+function carry(ev, t) {
+	const list = boards[gui()], e = list.find((x) => x.k === t._thing.key); if (!e || ev.button || ev.target.closest('.away, .size')) return; ev.preventDefault();
+	const start = copy(list), k = Core.scale(), at = spot(e), sx = ev.clientX, sy = ev.clientY + $('scroll').scrollTop * k; t.setPointerCapture(ev.pointerId); let on = false;
+	const go = (m) => { const dx = (m.clientX - sx) / k, dy = (m.clientY + $('scroll').scrollTop * k - sy) / k; if (!on && Math.hypot(dx, dy) < 3) return; if (!on) { on = true; t.classList.add('drag'); } t.style.left = at.x + dx + 'px'; t.style.top = at.y + dy + 'px'; const x = clamp(Math.round((at.x + dx) / (CW() + GAP)), 0, COL() - e.w), y = Math.max(0, Math.round((at.y + dy) / (CH + GAP))); if (x === e.x && y === e.y) return; list.forEach((n) => { if (n !== e) Object.assign(n, start.find((s) => s.k === n.k)); }); e.x = x; e.y = y; settle(list, e); drawBoard(); };
+	const up = () => { t.removeEventListener('pointermove', go); if (on) { const r = { left: t.style.left, top: t.style.top }; t.classList.remove('drag'); squeeze(list); drawBoard(); t.animate([{ ...r, transform: 'scale(1.03)' }, { left: t.style.left, top: t.style.top, transform: 'none' }], { duration: ms(160), easing: EASE }); } }; t.addEventListener('pointermove', go); t.addEventListener('pointerup', up, { once: true });
+}
+function resize(ev, t, e) {
+	ev.preventDefault(); ev.stopPropagation(); const list = boards[gui()], start = copy(list), h = ev.target, k = Core.scale(), r = rect(t), sizes = t._thing.sizes.map((s) => s.split('x').map(Number)); h.setPointerCapture(ev.pointerId); const left = r.x, top = r.y;
+	const go = (m) => { const s = stage.getBoundingClientRect(), w = ((m.clientX - s.left) / k - left + GAP) / (CW() + GAP), hh = ((m.clientY - s.top) / k - top + GAP) / (CH + GAP), [a, b] = sizes.reduce((x, y) => Math.hypot(y[0] - w, y[1] - hh) < Math.hypot(x[0] - w, x[1] - hh) ? y : x); if (a === e.w && b === e.h) return; list.forEach((n) => Object.assign(n, start.find((s2) => s2.k === n.k))); e.w = a; e.h = b; e.x = Math.min(e.x, COL() - a); settle(list, e); drawBoard(); };
+	h.addEventListener('pointermove', go); h.addEventListener('pointerup', () => { h.removeEventListener('pointermove', go); squeeze(list); drawBoard(); }, { once: true });
+}
+/** Puts [k] on the first free place of the board; [from] is where it flies in from. */
+function addTile(k, from) {
+	const list = boards[gui()]; if (list.some((e) => e.k === k)) return; const [w, h] = (thingOf(k).slider ? '1x2' : thingOf(k).sizes.includes('2x1') && k.startsWith('set:') ? '2x1' : k === 'hud' ? '2x1' : '1x1').split('x').map(Number), e = { k, x: 0, y: 99, w, h };
+	for (let y = 0; y < 30 && e.y === 99; y++) for (let x = 0; x <= COL() - w; x++) if (!list.some((o) => hits(o, { x, y, w, h }))) { e.x = x; e.y = y; break; }
+	list.push(e); drawBoard(); drawLib(); if (from) { const t = live.get(k), to = rect(t); t.animate([{ transform: `translate(${from.x - to.x}px,${from.y - to.y}px)`, zIndex: 5 }, { transform: 'none', zIndex: 5 }], { duration: ms(220), easing: EASE }); }
+}
+
+/* ---------------------------------------------------------------- all modules */
+const ORDER = { 2: ['MINING', 'SAFARI', 'GARDEN', 'GALATEA', 'DUNGEON', 'SKYBLOCK', 'SOCIAL', 'VISUALS', 'CONTROLS', 'SYSTEM'], 3: ['MINING', 'GARDEN', 'GALATEA', 'SAFARI', 'DUNGEON', 'SKYBLOCK', 'VISUALS', 'CONTROLS', 'SOCIAL', 'SYSTEM'] };
+const shelf = new Map(), shelfN = () => gui() === 3 ? 9 : 12, shelfW = () => (width() - GAP * (shelfN() - 1)) / shelfN();
+function drawLib() {
+	const host = $('lib'), n = shelfN(), w = shelfW(), step = w + GAP, th = 60; let x = 0, y = 0; host.querySelectorAll('.cat, .extra').forEach((c) => c.remove()); const used = new Set(boards[gui()].map((e) => e.k));
+	const block = (label, cat, list, note) => { if (x && x + list.length > n) { x = 0; y += th + 25; } const c = dye(el('div', 'cat', label), cat); if (note) c.append(el('span', '', note)); put(c, { x: x * step + 2, y }); host.append(c); list.forEach((t, i) => { put(t, { x: ((x + i) % n) * step, y: y + 17 + Math.floor((x + i) / n) * (th + GAP), w, h: th }); t._f.style.width = w + 'px'; t._f.style.height = th + 'px'; if (t._gui !== gui()) { t._gui = gui(); t._paint(); } if (!t.isConnected) host.append(t); }); y += Math.floor((x + list.length - 1) / n) * (th + GAP); x = (x + list.length - 1) % n + 1; };
+	const badge = (t, k) => { t.classList.toggle('used', editing && used.has(k)); t.querySelector('.plus')?.remove(); if (editing && !used.has(k)) { const b = el('span', 'plus'); add(b, ico('PLUS')); t.append(b); } return t; };
+	for (const id of ORDER[gui()]) block(Core.catLabel(id), id, Core.modules.filter((m) => m.cat === id).map((m) => { if (!shelf.has(m.id)) { const th2 = moduleThing(m, { face: (f) => small(f, m.id, m.label, true), watch: ['m:' + m.id], lit: () => m.on && m.toggle }); shelf.set(m.id, tile({ ...th2, tap: (t) => editing ? addTile(th2.key, rect(t)) : th2.tap(t) }, m.toggle ? 'lib' : 'lib opens')); } return badge(shelf.get(m.id), 'm:' + m.id); }), Core.hereCats.includes(id) ? 'You are here' : '');
+	if (editing) { const more = ['hud', ...Core.editors.sounds.items('recent').slice(0, 5).map((i) => 's:' + i.id)].map((k) => { const th3 = thingOf(k), t = tile({ ...th3, slider: null, openable: false, tap: (z) => addTile(k, rect(z)), face: (f) => small(f, th3.icon, th3.title, true), watch: [] }, 'lib extra'); return badge(t, k); }); block('More tiles', 'SYSTEM', more); }
+	host.style.height = Math.max(y + th + 17, SH() - 66) + 'px';
+}
+function edit(on) { if (editing === on) return; editing = on; stage.classList.toggle('editing', on); if (on) $('scroll').scrollTop = 0; drawBoard(); drawLib(); drawTop(); }
+
+/* ---------------------------------------------------------------- top row and search */
+function drawTop() {
+	const l = $('left'), r = $('right'); l.replaceChildren(); r.replaceChildren();
+	if (editing) { l.append(btn('pill', 'Reset board', () => { boards[gui()] = copy(START[gui()]); live.forEach((t) => t.remove()); live.clear(); drawBoard(); drawLib(); })); r.append(btn('pill main', 'Done', () => edit(false))); return; }
+	const tabs = el('div', 'tabs'); tabs.append(btn('', 'Board', () => page(0)), btn('', 'All modules', () => page(1))); l.append(tabs); const b = btn('pill', '', () => { clearSearch(); edit(true); }); add(b, ico('PENCIL'), 'Edit board'); r.append(b); where();
+}
+const page = (n, now) => { clearSearch(); $('scroll').scrollTo({ top: n ? $('lib').offsetTop - 50 : 0, behavior: now || quiet.matches ? 'instant' : 'smooth' }); };
+const where = () => { const t = $('left').querySelector('.tabs'); if (!t) return; const n = stage.classList.contains('searching') ? -1 : $('scroll').scrollTop > ($('lib').offsetTop - 50) * 0.6 ? 1 : 0; [...t.children].forEach((b, i) => b.setAttribute('aria-pressed', i === n)); };
+const clearSearch = () => { if ($('q').value || stage.classList.contains('searching')) { $('q').value = ''; find(''); } };
+function hitTile(r) {
+	const m = r.module, path = (t) => el('div', 'q', t);
+	if (r.kind === 'module') return tile(moduleThing(m, { face(f, t) { if (t.classList.contains('top')) { moduleThing(m).face(f, t, 3, 2); return; } const b = el('div', 'fh'), x = el('div'); b.style.cssText = 'height:100%'; x.style.minWidth = 0; add(x, markText(el('div', 'n t'), r.title, r), path(m.on || !m.toggle ? r.path : r.path + ', off')); f.append(add(b, ico(m.id, 18), x)); } }), 'hit');
+	if (r.kind === 'setting') return tile({ ...moduleThing(m), lit: () => false, watch: [], open: { mark: r.setting }, tip: null, tap: (t) => grow(t), face(f) { add(f, path(m.label + (r.setting.group && !m.label.includes(r.setting.group) ? ', ' + r.setting.group : '')), ctl(r.setting, { hit: r })); } }, 'hit has');
+	if (r.kind === 'hud') return tile({ ...hudThing, tap: () => hudMode(true, r.hud), face(f) { const b = el('div', 'fh'); b.style.height = '100%'; add(f, add(b, ico('HUD_EDITOR', 18), add(el('div'), markText(el('div', 'n t'), r.title, r), path('Move on screen')))); } }, 'hit');
+	const ed = r.editor, base = { ...moduleThing(ed.module), title: r.title, lit: () => false, watch: ['editor'], tip: null, open: { item: r.item, parent: r.parent }, tap: (t) => grow(t) };
+	if (r.item.quick) { r.item.quick.isLevel = (ed.id === 'sounds' ? 's:' : 'p:') + r.item.id; return tile({ ...base, watch: [], face(f) { const row = el('div', 'lrow'); if (ed.play) { const b = btn('ib', '', () => Core.play(r.item.id, r.item.quick.v), 'Play ' + r.title); add(b, ico('PLAY')); row.append(b); } row.append(slider(r.item.quick, { label: r.title, hit: r, calm: true })); add(f, path(`${ed.play ? 'Sound' : 'Particle'}, ${r.item.group}`), row); } }, 'hit has'); }
+	return tile({ ...base, face(f) { const b = el('div', 'fh'), x = el('div'); b.style.height = '100%'; x.style.minWidth = 0; add(x, markText(el('div', 'n t'), r.title, r), path(r.path.replace(' › ', ', '))); let k = ico(ed.module.id, 18); if (r.item.color) { k = el('span', 'k'); k.style.cssText = `--k:${r.item.color};width:16px;height:16px;border-radius:6px`; } f.append(add(b, k, x)); } }, 'hit');
+}
+let results = [];
+function find(q) {
+	q = q.trim(); const on = !!q; stage.classList.toggle('searching', on); $('clear').hidden = !on; where(); const host = $('hits'); host.replaceChildren(); host.scrollTop = 0; if (!on) return;
+	if (editing) edit(false); results = Core.search(q, { limit: 72 }); results = [...results.filter((r) => r.at >= 0), ...results.filter((r) => r.at < 0)]; /* names before descriptions */ const by = new Map(); host.style.setProperty('--hc', gui() === 3 ? 3 : 4);
+	results.forEach((r) => { const g = r.kind === 'setting' ? 'Settings' : r.item?.quick ? { sounds: 'Sounds', particles: 'Particles' }[r.editor.id] : ''; by.has(g) ? by.get(g).push(r) : by.set(g, [r]); });
+	if (!results.length) { const s = el('div', 'sect'); s.append(el('div', 'none', `Nothing called “${q}”`)); host.append(s); }
+	let first = true; by.forEach((list, name) => { const s = el('section', 'sect'), h = el('h3', '', name || 'More'), g = el('div', 'hgrid'); h.append(el('span', '', list.length)); list.forEach((r) => { const t = hitTile(r); if (first && r.kind === 'module' && r.at >= 0) { t.classList.add('top'); t._paint(); } first = false; t._hit = r; g.append(t); }); add(s, (name || host.childElementCount) && h, g); host.append(s); });
+}
+
+/* ---------------------------------------------------------------- HUD positions over the clear game */
+let chosen = null;
+function hudMode(on, h) {
+	if (on === stage.classList.contains('hudding')) { if (on && h) pickHud(h); return; }
+	while (stack.length) shrink(stack.at(-1), true); if (editing) edit(false); stage.classList.toggle('hudding', on); hush(); const host = $('hud'); host.replaceChildren(); if (!on) return void live.get('hud')?._paint();
+	add(host, el('div', 'guide x'), el('div', 'guide y')); for (const x of Core.hud) host.append(hudItem(x)); host.append(Object.assign(el('div'), { id: 'hbar' })); host.onpointerdown = (ev) => { if (ev.target === host) pickHud(null); }; pickHud(h || Core.hud.find((x) => M(x.module)?.on) || Core.hud[0]);
+}
+const placeHud = (n, h) => { const d = n.firstChild, w = d.offsetWidth * h.scale, e = d.offsetHeight * h.scale; h.x = clamp(h.x, 0, Math.max(0, 1 - w / SW())); h.y = clamp(h.y, 0, Math.max(0, 1 - e / SH())); d.style.transform = `scale(${h.scale})`; put(n, { x: h.x * SW(), y: h.y * SH(), w, h: e }); };
+function hudItem(h) {
+	const n = el('div', 'hf'), s = el('div', 'hs'); n._h = h; add(n, Core.hudDom(h), s); n.tabIndex = 0; n.setAttribute('role', 'button'); n.setAttribute('aria-label', h.title); bind('m:' + h.module, n, () => n.classList.toggle('off', !M(h.module).on)); requestAnimationFrame(() => placeHud(n, h));
+	n.addEventListener('focus', () => chosen !== h && pickHud(h)); n.addEventListener('wheel', (ev) => { ev.preventDefault(); pickHud(h); Core.set(sizer, h.scale + (ev.deltaY < 0 ? 0.1 : -0.1)); }, { passive: false });
+	const drag = (ev, fn) => { ev.preventDefault(); ev.stopPropagation(); pickHud(h); const c = ev.currentTarget; c.setPointerCapture(ev.pointerId); c.addEventListener('pointermove', fn); c.addEventListener('pointerup', () => { c.removeEventListener('pointermove', fn); guides(); }, { once: true }); };
+	n.addEventListener('pointerdown', (ev) => { const k = Core.scale(), x0 = h.x, y0 = h.y, sx = ev.clientX, sy = ev.clientY; drag(ev, (e) => { let x = x0 * SW() + (e.clientX - sx) / k, y = y0 * SH() + (e.clientY - sy) / k; const w = n.offsetWidth, t = n.offsetHeight; let gx, gy; const near = (a, b) => Math.abs(a - b) < 4; if (near(x + w / 2, SW() / 2)) { gx = SW() / 2; x = gx - w / 2; } if (near(y + t / 2, SH() / 2)) { gy = SH() / 2; y = gy - t / 2; } for (const o of Core.hud) if (o !== h) { if (gx == null && near(x, o.x * SW())) x = gx = o.x * SW(); if (gy == null && near(y, o.y * SH())) y = gy = o.y * SH(); } h.x = x / SW(); h.y = y / SH(); placeHud(n, h); guides(gx, gy); }); });
+	s.addEventListener('pointerdown', (ev) => { const w = n.firstChild.offsetWidth, r = rect(n); drag(ev, (e) => { const st = stage.getBoundingClientRect(); Core.set(sizer, ((e.clientX - st.left) / Core.scale() - r.x) / w); }); });
+	return n;
+}
+const guides = (x, y) => { const [a, b] = $('hud').querySelectorAll('.guide'); a.style.display = x == null ? 'none' : 'block'; b.style.display = y == null ? 'none' : 'block'; if (x != null) a.style.left = x + 'px'; if (y != null) b.style.top = y + 'px'; };
+const hudNode = (h) => [...$('hud').querySelectorAll('.hf')].find((n) => n._h === h);
+const sizer = { id: 'hud-size', t: 'slider', l: 'Size', v: 1, def: 1, min: 0.5, max: 4, step: 0.1, dec: 1, suf: 'x', onSet: (v) => { if (chosen) { chosen.scale = v; placeHud(hudNode(chosen), chosen); } } };
+function pickHud(h) {
+	chosen = h; $('hud').querySelectorAll('.hf').forEach((n) => n.classList.toggle('sel', n._h === h)); const bar = $('hbar'); bar.replaceChildren();
+	const all = btn('btn', 'Reset all', () => { Core.hud.forEach((x) => { Object.assign(x, x.def); placeHud(hudNode(x), x); }); if (chosen) Core.set(sizer, 1); }), done = btn('btn', 'Done', () => hudMode(false)); done.style.cssText = 'background:var(--accent);color:var(--acc-ink)';
+	if (!h) { const t = el('span', 'title', 'Pick an element'); return void add(bar, t, all, done); }
+	Core.set(sizer, h.scale); const m = M(h.module), tog = switchOf(`${h.title} shown`, () => m.on, () => Core.toggleModule(m), 'm:' + m.id); add(bar, el('span', 'title t', h.title), tog, slider(sizer), btn('btn', 'Reset', () => { Object.assign(h, h.def); Core.set(sizer, h.scale); placeHud(hudNode(h), h); }), all, done);
+}
+
+/* ---------------------------------------------------------------- tooltip, keyboard, start */
+let tipTimer; const hush = () => { clearTimeout(tipTimer); $('tip').classList.remove('in'); };
+menu.addEventListener('pointerover', (ev) => {
+	const n = ev.target.closest('[data-tip]'); if (n && n === hush.at) return; hush(); hush.at = n; if (!n || editing || ev.buttons) return;
+	tipTimer = setTimeout(() => { if (!n.isConnected || n.classList.contains('open') || n.classList.contains('xp')) return; const t = $('tip'), r = rect(n); t.replaceChildren(el('p', '', n.dataset.tip)); const w = t.offsetWidth, h = t.offsetHeight; put(t, { x: clamp(r.x, 6, SW() - w - 6), y: r.y + r.h + h + 10 > SH() ? r.y - h - 5 : r.y + r.h + 5 }); t.classList.add('in'); }, 550);
+});
+menu.addEventListener('pointerdown', () => { hush(); }, true); menu.addEventListener('scroll', () => hush(), true);
+/** Arrow keys go to the nearest thing in that direction within the top layer. */
+function step(dir) {
+	const root = stack.at(-1)?.t || (stage.classList.contains('searching') ? $('hits') : $('scroll')), now = document.activeElement, a = root.contains(now) && now !== root ? now.getBoundingClientRect() : null;
+	const all = [...root.querySelectorAll('[tabindex="0"], button:not([tabindex="-1"]), input')].filter((n) => n !== now && n.offsetParent && !n.closest('[inert], [hidden]') && (!n.closest('.face') || n.closest('.hit'))); if (!all.length) return; if (!a) { all[0].focus(); return; }
+	const cx = a.left + a.width / 2, cy = a.top + a.height / 2, V = dir === 'ArrowUp' || dir === 'ArrowDown', sign = dir === 'ArrowDown' || dir === 'ArrowRight' ? 1 : -1; let best, cost = 1e9;
+	for (const n of all) { const b = n.getBoundingClientRect(), dx = b.left + b.width / 2 - cx, dy = b.top + b.height / 2 - cy, main = (V ? dy : dx) * sign, off = V ? Math.max(0, a.left - b.right, b.left - a.right) + Math.abs(dx) * 0.15 : Math.max(0, a.top - b.bottom, b.top - a.bottom) * 4 + Math.abs(dy) * 0.3; if (main < 4 || (!V && (a.top >= b.bottom || b.top >= a.bottom))) continue; const c = main + off * 2; if (c < cost) { cost = c; best = n; } }
+	if (best) { best.focus({ preventScroll: true }); best.scrollIntoView({ block: 'nearest' }); } else if (dir === 'ArrowUp' && !stack.length) $('q').focus();
+}
+addEventListener('keydown', (ev) => {
+	if (!Core.isOpen || ev.ctrlKey || ev.altKey || ev.metaKey || menu.querySelector('.listen')) return; const typing = ev.target.tagName === 'INPUT', inQ = ev.target === $('q');
+	if (stage.classList.contains('hudding')) { const d = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[ev.key]; if (d && chosen && !ev.target.closest('.ctl')) { ev.preventDefault(); const k = ev.shiftKey ? 8 : 1; chosen.x += d[0] * k / SW(); chosen.y += d[1] * k / SH(); placeHud(hudNode(chosen), chosen); } return; }
+	if (inQ && ev.key === 'Enter') { const t = $('hits').querySelector('.tile'); if (t) { ev.preventDefault(); t._thing.openable ? grow(t) : t._thing.tap(t); } return; }
+	if (ev.key === 'ArrowDown' || ev.key === 'ArrowUp' || (!typing && (ev.key === 'ArrowLeft' || ev.key === 'ArrowRight') && ev.target.getAttribute('role') !== 'slider')) { ev.preventDefault(); ev.stopPropagation(); return step(ev.key); }
+	if (!typing && ev.key.length === 1 && ev.key !== ' ') { const p = stack.at(-1); if (p?.find) return p.find.focus(); while (stack.length) shrink(stack.at(-1), true); $('q').focus(); }
+}, true);
+
+(() => {
+	const top = el('div'); top.id = 'top'; const l = el('div', 'side'), r = el('div', 'side'), f = el('label'), q = el('input'); l.id = 'left'; r.id = 'right'; f.id = 'find'; q.id = 'q'; q.placeholder = 'Search'; q.spellcheck = false; q.setAttribute('aria-label', 'Search modules, settings, sounds and more'); q.addEventListener('input', () => find(q.value));
+	const c = btn('clear', 'Clear', () => { q.value = ''; find(''); q.focus(); }); c.id = 'clear'; c.hidden = true; add(top, l, add(f, ico('GUI_SCANNER'), q, c), r);
+	const made = Object.fromEntries(['scroll', 'board', 'lib', 'hits', 'lifts', 'hud', 'tip'].map((id) => { const n = el('div'); n.id = id; return [id, n]; })); add(made.scroll, made.board, made.lib); add(menu, made.scroll, made.hits, top, made.lifts, made.hud, made.tip);
+	made.scroll.addEventListener('scroll', where, { passive: true }); made.board.addEventListener('pointerdown', (ev) => { const t = ev.target.closest('.tile'); if (editing && t) carry(ev, t); });
+})();
+const accentOf = M('INTERFACE').settings[0];
+const ink = () => { const [r, g, b] = Core.rgb(Core.accent).map((v) => { v /= 255; return v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; }), lum = 0.2126 * r + 0.7152 * g + 0.0722 * b; stage.style.setProperty('--acc-ink', lum > 0.2 ? '#1C1420' : '#FFFFFF'); };
+const everything = () => { stage.style.setProperty('--w', width() + 'px'); drawBoard(); drawLib(); drawTop(); };
+Core.on(({ type, target }) => {
+	if (type === 'setting') {
+		fire('s:' + target.id); if (target === accentOf && target.v !== Core.accent) dispatchEvent(new MessageEvent('message', { data: { accent: target.v } }));
+		if (target.id[0] === 'x' && ['text', 'color', 'select', 'toggle'].includes(target.t)) fire('editor'); if (target.t !== 'slider') stack.forEach((p) => { if (sync(p.big)) p.fit(); });
+	} else if (type === 'module') fire('m:' + target.id); else if (type === 'editor') fire('editor');
+	else if (type === 'accent') { ink(); if (accentOf.v !== target) { accentOf.v = target; fire('s:' + accentOf.id); } }
+	else if (type === 'size') { while (stack.length) shrink(stack.at(-1), true); if (stage.classList.contains('hudding')) { hudMode(false); } everything(); if ($('q').value) find($('q').value); }
+});
+// The state a player would find: Galatea evening, the macro is running, a few trackers are on.
+for (const id of ['HIDEONLEAF_MACRO', 'HIDEONLEAF_HELPER', 'DAILIES', 'PICKAXE_COOLDOWN', 'PROFILES', 'PEST_TIMER', 'CUSTOM_ESP', 'COMMISSIONS', 'AUTO_SPRINT', 'VISITOR_HELPER', 'SLAYER', 'CORPSE_ESP', 'M5']) Core.toggleModule(M(id), true);
+Core.init({
+	accent: '#FF6F91', onOpen() {},
+	onEscape() {
+		const p = stack.at(-1), x = p?.t.querySelector('.ctl.xp') || (stage.classList.contains('searching') && $('hits').querySelector('.ctl.xp'));
+		if (x) return fold(x); if (p) return shrink(); if (stage.classList.contains('hudding')) { hudMode(false); return true; } if (editing) { edit(false); return true; } if (stage.classList.contains('searching')) { clearSearch(); $('q').blur(); return true; } $('q').blur(); return false;
+	},
+});
+everything();
+document.fonts?.load('700 9px "SN Pro"').then(() => { shelf.forEach((t) => t._paint()); live.forEach((t) => t._paint()); });
+const seat = (id) => { const t = live.get('m:' + id) || shelf.get(id), s = $('scroll'), r = rect(t); if (r.y < 50 || r.y + r.h > SH() - 8) { s.scrollTop += r.y - SH() / 2; } return t; };
+window.Draft = {
+	openModule: (id) => { grow(seat(id)); }, openEditor: (id) => { grow(seat(Core.editors[id].module.id)); }, search: (q) => { $('q').value = q; find(q); },
+	closeAll: () => { while (stack.length) shrink(stack.at(-1), true); if (stage.classList.contains('hudding')) hudMode(false); if (editing) edit(false); clearSearch(); $('q').blur(); }, edit, hudMode, page,
+};
+</script>
+</body>
+</html>
