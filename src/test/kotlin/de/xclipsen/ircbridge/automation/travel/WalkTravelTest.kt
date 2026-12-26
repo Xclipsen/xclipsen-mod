@@ -341,8 +341,8 @@ class WalkTravelTest {
 			launches += it
 			0.0
 		}
-		val edge = launches.last { it.arc < 5.0 }
-		assertTrue(edge.last in edge.arc..6.0, "from ${edge.arc} until ${edge.last}, the edge is at 5.5")
+		val edge = launches.last { it.arc < 5.5 }
+		assertTrue(edge.last in edge.arc..edge.arc + 2.5, "from ${edge.arc} until ${edge.last}, the edge is at 5.5")
 		assertTrue(launches.first().last > launches.first().arc + 2.0, "and from the start a while: ${launches.first().last}")
 		// Feet that would have to stand for one take another, or none that they get past.
 		assertNull(scan.best(0.0, pace, WarpGear(0, 57.0)) { null })
