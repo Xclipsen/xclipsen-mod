@@ -73,7 +73,8 @@ abstract class EffectLevelsScreen internal constructor(
 	private val items = HashMap<Any, XclipsenNebulaList.Item>()
 	private var view = View.ALL
 
-	// Derived texts, refreshed on every change (never per frame).
+	// Derived values, refreshed on every change (never per frame).
+	private var otherChanged: Set<String> = emptySet()
 	private var caption = ""
 	private var levelNote: String? = null
 	private var groupNote: String? = null
@@ -132,19 +133,19 @@ abstract class EffectLevelsScreen internal constructor(
 
 	// region Levels
 
-	private fun maps(): List<LevelMap> = listOf(map())
+	private val maps: List<LevelMap> by lazy { listOf(map()) }
 
-	internal fun entryPercent(id: String): Int = LevelRules.entry(maps(), id, index.groupOf(id))
+	internal fun entryPercent(id: String, group: String = index.groupOf(id)): Int = LevelRules.entry(maps, id, group)
 
-	private fun groupPercent(group: String): Int = LevelRules.group(maps(), group)
+	private fun groupPercent(group: String): Int = LevelRules.group(maps, group)
 
-	private fun setEntry(id: String, percent: Int) = LevelRules.setEntry(maps(), id, index.groupOf(id), percent)
+	private fun setEntry(id: String, percent: Int) = LevelRules.setEntry(maps, id, index.groupOf(id), percent)
 
-	private fun setGroup(group: String, percent: Int) = LevelRules.setGroup(maps(), group, percent)
+	private fun setGroup(group: String, percent: Int) = LevelRules.setGroup(maps, group, percent)
 
 	private fun hasOwn(id: String): Boolean = id in map().entries
 
-	private fun isChanged(id: String): Boolean = hasOwn(id) || id in otherChangedIds()
+	private fun isChanged(id: String): Boolean = hasOwn(id) || id in otherChanged
 
 	// endregion
 
@@ -157,7 +158,7 @@ abstract class EffectLevelsScreen internal constructor(
 			tooltip = "Set all ${index.noun} back to 100%.",
 			confirmLabel = "Confirm",
 			confirmPrompt = { "Press Confirm to set all ${index.noun} back to 100%." },
-			enabled = { !map().isEmpty() || otherChangedIds().isNotEmpty() },
+			enabled = { !map().isEmpty() || otherChanged.isNotEmpty() },
 			action = {
 				clearLevels()
 				rebuildForm()
@@ -235,7 +236,11 @@ abstract class EffectLevelsScreen internal constructor(
 		openContextMenu(mouseX, mouseY, entries)
 	}
 
-	override fun onListSearchChanged() = refreshList()
+	override fun onListSearchChanged() {
+		// What the search found stays selected in the full list.
+		if (view == View.ALL && list.query().isEmpty()) (list.selected?.key as? EntryKey)?.let { expanded += index.groupOf(it.id) }
+		refreshList()
+	}
 
 	override fun onFormValueChanged() = changed()
 
@@ -263,10 +268,11 @@ abstract class EffectLevelsScreen internal constructor(
 			}
 		}
 		is EntryKey -> settingsForm {
+			val group = index.groupOf(key.id)
 			group {
 				intSlider(
 					index.levelLabel, 0, EffectLevels.MAX, EffectLevels.STEP,
-					{ entryPercent(key.id) }, { _, value -> setEntry(key.id, value) },
+					{ entryPercent(key.id, group) }, { _, value -> setEntry(key.id, value) },
 					::percentText,
 				)
 				note({ levelNote })
@@ -275,7 +281,7 @@ abstract class EffectLevelsScreen internal constructor(
 					edit { resetEntry(key.id) }
 				}
 				caption("Group")
-				groupSlider(index.groupOf(key.id))
+				groupSlider(group)
 				entryDetails(key.id)
 			}
 		}
@@ -312,13 +318,13 @@ abstract class EffectLevelsScreen internal constructor(
 
 	private fun showView(next: View) {
 		view = next
-		val previous = list.selected
 		refreshList()
-		if (list.selected == null || list.selected !== previous) selectItem(list.firstVisible(), open = false)
-		if (list.selected == null) panel.setForm(null)
+		if (list.selected == null) selectItem(list.firstVisible(), open = false)
 	}
 
 	private fun refreshList() {
+		val previous = list.selected
+		otherChanged = otherChangedIds().toSet()
 		val rows = ArrayList<XclipsenNebulaList.Item>()
 		when (view) {
 			View.ALL -> {
@@ -336,11 +342,16 @@ abstract class EffectLevelsScreen internal constructor(
 			}
 			View.CHANGED -> {
 				map().groups.keys.sortedBy(index::groupTitle).mapTo(rows) { group -> itemFor(GroupKey(group)).also { it.expanded = null } }
-				(map().entries.keys + otherChangedIds()).sortedBy(index::fullTitle).mapTo(rows) { id -> itemFor(EntryKey(id)).also { it.depth = 0 } }
+				(map().entries.keys + otherChanged).sortedBy(index::fullTitle).mapTo(rows) { id -> itemFor(EntryKey(id)).also { it.depth = 0 } }
 			}
 		}
 		rows.forEach(::describe)
 		list.setItems(rows)
+		if (previous != null && list.selected == null) {
+			// Its group was collapsed, or the view does not have it: the detail pane must not keep its form.
+			val group = (previous.key as? EntryKey)?.let { items[GroupKey(index.groupOf(it.id))] }?.takeIf { it in rows }
+			(group ?: list.firstVisible())?.let { selectItem(it, open = false) } ?: onListSelect(null)
+		}
 		caption = when (view) {
 			View.ALL -> "ALL ${index.noun.uppercase()}  ${groups.values.sumOf { it.size }}"
 			View.RECENT -> "RECENT  ${rows.size}"
@@ -377,6 +388,7 @@ abstract class EffectLevelsScreen internal constructor(
 	}
 
 	private fun changed() {
+		otherChanged = otherChangedIds().toSet()
 		list.items.forEach(::describe)
 		list.invalidateText()
 		refreshNotes()

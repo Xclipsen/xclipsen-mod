@@ -100,6 +100,11 @@ class SoundManagerScreen(
 
 	override fun activateEntry(id: String) = play(id)
 
+	override fun removed() {
+		SoundManagerFeature.stopPreview()
+		super.removed()
+	}
+
 	override fun entryMenu(id: String): List<XclipsenContextMenu.Entry> = listOf(XclipsenContextMenu.Action("Play") { play(id) })
 
 	private fun heardPitches(id: String): List<Float> = heard[id]?.pitches().orEmpty()

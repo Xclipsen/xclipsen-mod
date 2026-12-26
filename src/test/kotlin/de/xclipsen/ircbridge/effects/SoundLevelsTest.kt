@@ -44,6 +44,16 @@ class SoundLevelsTest {
 	}
 
 	@Test
+	fun `pitches Minecraft would cap still tell sounds apart, and the top of the scale is open`() {
+		val sounds = SoundLevels(listOf(levels { soundPitches += SoundPitchLevel.around(pling, 4.0476f, 0) }))
+		assertEquals(0, sounds.percent(pling, 4.0476f))
+		assertEquals(100, sounds.percent(pling, 2f))
+		val open = SoundPitchLevel.around(pling, 9f, 0)
+		assertTrue(9f in open)
+		assertTrue(2f !in open)
+	}
+
+	@Test
 	fun `compiled levels do not follow later edits`() {
 		val source = levels { sounds.entries[pling] = 50 }
 		val sounds = SoundLevels(listOf(source))

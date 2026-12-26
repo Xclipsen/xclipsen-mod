@@ -26,10 +26,11 @@ object SoundManagerFeature {
 	@Volatile
 	private var enabled = false
 	private var started = false
+	private var playing: Preview? = null
 
 	private val listener = SoundEventListener { instance, _, _ ->
 		if (enabled && instance !is Preview) {
-			recent.heard(instance.identifier.toString(), System.currentTimeMillis(), instance.volume, pitchOf(instance), instance.source)
+			recent.heard(instance.identifier.toString(), System.currentTimeMillis(), volumeOf(instance), pitchOf(instance), instance.source)
 		}
 	}
 
@@ -60,13 +61,24 @@ object SoundManagerFeature {
 	/** The level that applies right now to a sound of the mod or the server, e.g. to warn about a muted alert. */
 	fun percent(id: String, pitch: Float): Int = levels.percent(id, pitch)
 
-	/** Plays [id] at [percent], as loud and on the channel it was last [heard] with. */
+	/** Plays [id] at [percent], as loud and on the channel it was last [heard] with; the previous preview stops. */
 	internal fun preview(id: String, percent: Int, pitch: Float, heard: RecentSound?) {
 		val location = Identifier.tryParse(id) ?: return
-		Minecraft.getInstance().soundManager.play(Preview(location, percent, pitch, heard?.volume ?: 1.0f, heard?.source ?: SoundSource.MASTER))
+		stopPreview()
+		val preview = Preview(location, percent, pitch, heard?.volume ?: 1.0f, heard?.source ?: SoundSource.MASTER)
+		playing = preview
+		Minecraft.getInstance().soundManager.play(preview)
+	}
+
+	internal fun stopPreview() {
+		playing?.let(Minecraft.getInstance().soundManager::stop)
+		playing = null
 	}
 
 	internal fun recentSounds(): List<RecentSound> = recent.latestFirst()
+
+	/** The volume the sound was asked for: its file's own share is added again when it is played. */
+	private fun volumeOf(instance: SoundInstance): Float = (instance as? AbstractSoundInstanceAccessor)?.xclipsenRequestedVolume() ?: instance.volume
 
 	/** The pitch the sound was asked for, without the random share of its sound file. */
 	private fun pitchOf(instance: SoundInstance): Float = (instance as? AbstractSoundInstanceAccessor)?.xclipsenRequestedPitch() ?: instance.pitch

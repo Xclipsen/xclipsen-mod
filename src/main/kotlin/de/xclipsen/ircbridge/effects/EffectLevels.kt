@@ -72,7 +72,7 @@ class LevelMap {
 	}
 }
 
-/** The level of [sound] while its pitch lies in [from]..[to]. */
+/** The level of [sound] while its pitch lies in [from]..[to]; a range up to [MAX_PITCH] also has every pitch above. */
 class SoundPitchLevel {
 	@JvmField var sound: String = ""
 	@JvmField var from: Float = MIN_PITCH
@@ -87,7 +87,7 @@ class SoundPitchLevel {
 	}
 
 	/** Whether [pitch] is in the range, whose ends count to the two decimals they are shown with. */
-	operator fun contains(pitch: Float): Boolean = pitch >= from - ROUNDING && pitch <= to + ROUNDING
+	operator fun contains(pitch: Float): Boolean = pitch.coerceAtMost(MAX_PITCH).let { it >= from - ROUNDING && it <= to + ROUNDING }
 
 	fun normalize() {
 		val a = from.takeIf(Float::isFinite)?.coerceIn(MIN_PITCH, MAX_PITCH) ?: MIN_PITCH
@@ -99,7 +99,8 @@ class SoundPitchLevel {
 
 	companion object {
 		const val MIN_PITCH = 0.0f
-		const val MAX_PITCH = 2.0f
+		/** Minecraft plays nothing higher than 2.0, but Hypixel sends pitches up to 4.05 to tell sounds apart. */
+		const val MAX_PITCH = 4.1f
 		const val PITCH_STEP = 0.01
 		private const val ROUNDING = 0.005f
 		/** How far a range around a heard pitch reaches; the server sends pitches in steps of 1/63. */
