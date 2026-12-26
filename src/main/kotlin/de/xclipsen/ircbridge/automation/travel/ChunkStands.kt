@@ -7,8 +7,7 @@ import net.minecraft.core.BlockPos
 
 /**
  * Every place in one chunk where a body can be ([LiquidCells.kind]) and how far each column is open around it, in arrays of
- * small numbers: what [GoalField] needs of the blocks. Read once from the chunk (about a millisecond), with the climbs that
- * begin in it and what [WalkCells.penalty] says about each place.
+ * small numbers: what [GoalField] needs of the blocks, whatever the body can do. Read once from the chunk (about a millisecond).
  */
 internal class ChunkStands private constructor(
 	val chunkX: Int,
@@ -20,12 +19,12 @@ internal class ChunkStands private constructor(
 	private val feet16: ShortArray,
 	private val gap: ShortArray,
 	private val traits: ByteArray,
-	private val penalties: ByteArray,
+	private val penalties: ShortArray,
 	private val firstGap: IntArray,
 	private val lows: ShortArray,
 	private val highs: ShortArray,
-	/** Climbs that begin here: three numbers each, from, to (`BlockPos.asLong`) and the ticks. */
-	val climbs: LongArray,
+	/** The lowest block of each gap, or its floor, that does harm to a body coming down there: water too. */
+	private val harms: ShortArray,
 ) {
 	val size: Int get() = cellY.size
 
@@ -44,8 +43,13 @@ internal class ChunkStands private constructor(
 
 	fun has(stand: Int, trait: Int): Boolean = traits[stand].toInt() and trait != 0
 
-	/** What it costs to stand there beyond the way, in sixteenths of a block. */
-	fun penalty(stand: Int): Int = penalties[stand].toInt() and 0xFF
+	/** What it costs to stand there beyond the way ([GoalField.units]). */
+	fun penalty(stand: Int): Int = penalties[stand].toInt()
+
+	/** The cells of all places with [trait]. */
+	inline fun forEach(trait: Int, visit: (x: Int, y: Int, z: Int, stand: Int) -> Unit) {
+		for (stand in 0 until size) if (has(stand, trait)) visit((chunkX shl 4) + (column(stand) and 15), y(stand), (chunkZ shl 4) + (column(stand) shr 4), stand)
+	}
 
 	/** The place in feet cell [y] of [column], or -1. */
 	fun find(column: Int, y: Int): Int {
@@ -59,14 +63,27 @@ internal class ChunkStands private constructor(
 		return false
 	}
 
+	/** A body that comes down in [column] from height [y] ends on a floor no lower than [lowest], and nothing does it harm. */
+	fun isFloored(column: Int, y: Int, lowest: Int): Boolean {
+		for (gap in firstGap[column] until firstGap[column + 1]) if (lows[gap] <= y) return highs[gap] < y || lows[gap] >= lowest && harms[gap] > y
+		// Under the lowest one is only rock.
+		return true
+	}
+
+	/** Somewhere from height [y] on, no higher than [high], [column] is open for a body. */
+	fun hasRoom(column: Int, y: Int, high: Int): Boolean {
+		for (gap in firstGap[column] until firstGap[column + 1]) if (lows[gap] <= high + 1 && highs[gap] > maxOf(lows[gap].toInt(), y)) return true
+		return false
+	}
+
 	companion object {
 		const val WET = 1
 		const val STAIR = 2
-		/** The place is at the border of a chunk nobody knows. */
-		const val BORDER = 4
+		/** A ladder, a vine or a trapdoor is near enough that a climb may begin there ([WalkClimb.from]). */
+		const val CLIMB = 4
 
 		/** Reads chunk ([chunkX], [chunkZ]) of [cells] between heights [low] and [high]: over it is only air, under it nothing. */
-		fun read(cells: WarpCells, chunkX: Int, chunkZ: Int, low: Int, high: Int, climbs: WalkClimb?): ChunkStands {
+		fun read(cells: WarpCells, chunkX: Int, chunkZ: Int, low: Int, high: Int): ChunkStands {
 			val first = IntArray(257)
 			val firstGap = IntArray(257)
 			val columns = IntArrayList()
@@ -77,7 +94,7 @@ internal class ChunkStands private constructor(
 			val penalties = IntArrayList()
 			val lows = IntArrayList()
 			val highs = IntArrayList()
-			val ways = it.unimi.dsi.fastutil.longs.LongArrayList()
+			val harms = IntArrayList()
 			val lava = LavaEdges(cells)
 			val flags = IntArray(high - low + 1)
 			for (column in 0 until 256) {
@@ -98,6 +115,9 @@ internal class ChunkStands private constructor(
 					val top = if (y > high) OPEN else y - 1
 					lows.add(bottom)
 					highs.add(top)
+					var harm = bottom - 1
+					while (harm <= minOf(top, high) && (if (harm < low) WarpBlocks.UNKNOWN else flags[harm - low]) and BAD == 0) harm++
+					harms.add(if (harm > minOf(top, high)) OPEN else harm)
 					if (top == bottom) continue
 					for (at in bottom until minOf(top, high)) {
 						val here = flags[at - low]
@@ -111,15 +131,10 @@ internal class ChunkStands private constructor(
 						feet.add(Math.round(LiquidCells.feetY(cells, cell) * 16.0).toInt())
 						gaps.add(lows.size - 1)
 						var trait = if (wet) WET else if (WalkCells.stair(cells, cell)) STAIR else 0
-						if ((x and 15 == 0 || x and 15 == 15 || z and 15 == 0 || z and 15 == 15) && atBorder(cells, x, at, z)) trait = trait or BORDER
+						if (!wet && mayClimb(cells, x, at, z)) trait = trait or CLIMB
 						traits.add(trait)
 						val harm = if (wet) 0.0 else LAVA[lava.ring(x, at, z)]
-						penalties.add(((WalkCells.penalty(cells, x, at, z, wet) + harm) * 16.0).toInt().coerceAtMost(255))
-						if (!wet) climbs?.from(x, at, z) { climb, _ ->
-							ways.add(climb.from)
-							ways.add(climb.to)
-							ways.add(climb.ticks.toLong())
-						}
+						penalties.add(GoalField.units(WalkCells.penalty(cells, x, at, z, wet) + harm).coerceAtMost(Short.MAX_VALUE.toInt()))
 					}
 				}
 				// The highest gap first: most looks are from above.
@@ -127,6 +142,7 @@ internal class ChunkStands private constructor(
 				while (columnGaps < last) {
 					lows.set(columnGaps, lows.set(last, lows.getInt(columnGaps)))
 					highs.set(columnGaps, highs.set(last, highs.getInt(columnGaps)))
+					harms.set(columnGaps, harms.set(last, harms.getInt(columnGaps)))
 					columnGaps++
 					last--
 				}
@@ -136,15 +152,19 @@ internal class ChunkStands private constructor(
 			firstGap[256] = lows.size
 			return ChunkStands(
 				chunkX, chunkZ, first, ByteArray(ys.size) { columns.getInt(it).toByte() }, shorts(ys), shorts(feet), shorts(gaps), ByteArray(ys.size) { traits.getInt(it).toByte() },
-				ByteArray(ys.size) { penalties.getInt(it).toByte() }, firstGap, shorts(lows), shorts(highs), ways.toLongArray(),
+				shorts(penalties), firstGap, shorts(lows), shorts(highs), shorts(harms),
 			)
 		}
 
 		private fun shorts(list: IntArrayList) = ShortArray(list.size) { list.getInt(it).toShort() }
 
-		private fun atBorder(cells: WarpCells, x: Int, y: Int, z: Int): Boolean =
-			(0 until 8).any { WalkSearch.isUnknown(cells, x + WalkCells.DIRECTIONS_X[it], y, z + WalkCells.DIRECTIONS_Z[it]) }
+		private fun mayClimb(cells: WarpCells, x: Int, y: Int, z: Int): Boolean {
+			var flags = cells.flags(x, y, z) or cells.flags(x, y + 1, z)
+			for (direction in 0 until 4) for (dy in -1..1) flags = flags or cells.flags(x + WalkCells.DIRECTIONS_X[direction], y + dy, z + WalkCells.DIRECTIONS_Z[direction])
+			return flags and (WarpBlocks.CLIMB or WarpBlocks.HATCH) != 0
+		}
 
+		private const val BAD = WarpBlocks.UNKNOWN or WarpBlocks.HARMFUL or WarpBlocks.WATER
 		/** Open up to the sky. */
 		private const val OPEN = 32_000
 		private val LAVA = doubleArrayOf(0.0, 1.0, 0.4)

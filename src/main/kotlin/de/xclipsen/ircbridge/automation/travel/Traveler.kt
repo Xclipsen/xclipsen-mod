@@ -754,7 +754,7 @@ internal class Traveler(
 		val make = { water: WaterWay ->
 			WalkSearch(
 				cells, start, maxNodes = maxNodes, maxBlocks = maxBlocks, bannedEdges = banned, floorCost = floorCost, physics = physics,
-				goals = goals, instead = goal?.let { it::detour }, seen = seen, water = water,
+				goals = goals, instead = goal?.let { it::detour }, insteadWithin = goal?.reach ?: 0, seen = seen, water = water, stands = { StandCache.map(world, physics) },
 				climbs = if (options.climbs) WalkClimb(cells, physics) else null, leaps = if (options.leaps) WalkLeap(cells, physics, missed) else null,
 				moveCost = if (water.warping) WARPED_MOVES else 1.0,
 			)

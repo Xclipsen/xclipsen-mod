@@ -1,0 +1,262 @@
+package de.xclipsen.ircbridge.automation.travel
+
+import de.xclipsen.ircbridge.automation.WarpCells
+import it.unimi.dsi.fastutil.ints.IntArrayList
+import it.unimi.dsi.fastutil.longs.LongArrayList
+import net.minecraft.core.BlockPos
+import net.minecraft.world.level.ChunkPos
+import kotlin.math.abs
+import kotlin.math.ceil
+import kotlin.math.floor
+import kotlin.math.max
+
+/**
+ * The [ChunkStands] of a part of the world [cells], by chunk, with the climbs and leaps of a body between them: all a [GoalField] is
+ * made of. A place is a number of its chunk and its own in there ([place]). [keep] hands out the climbs and leaps of a chunk that
+ * an earlier map found. One thread.
+ */
+internal class StandMap(
+	private val cells: WarpCells,
+	private val physics: WalkPhysics,
+	private val fromX: Int,
+	private val fromZ: Int,
+	private val width: Int,
+	private val chunks: Array<ChunkStands?>,
+	private val keep: (index: Int, make: () -> ChunkMoves) -> ChunkMoves = { _, make -> make() },
+) {
+	/** The climbs and leaps that begin in one chunk, those by the edge they leave from; each a number ([pack]). */
+	class ChunkMoves(val climbs: LongArray, val leaps: LongArray)
+
+	/** Moves that are no step, by where they end: from which place, at what price ([GoalField.units]). */
+	class Links(chunks: Int) {
+		private val heads = arrayOfNulls<IntArray>(chunks)
+		private val next = IntArrayList()
+		private val from = IntArrayList()
+		private val prices = IntArrayList()
+
+		val size: Int get() = from.size
+
+		fun add(from: Int, to: Int, places: Int, price: Int) {
+			val heads = heads[chunkOf(to)] ?: IntArray(places) { -1 }.also { heads[chunkOf(to)] = it }
+			next.add(heads[standOf(to)])
+			heads[standOf(to)] = this.from.size
+			this.from.add(from)
+			prices.add(price)
+		}
+
+		inline fun into(chunk: Int, stand: Int, visit: (from: Int, price: Int) -> Unit) {
+			var at = first(chunk, stand)
+			while (at >= 0) {
+				visit(fromOf(at), priceOf(at))
+				at = nextOf(at)
+			}
+		}
+
+		fun first(chunk: Int, stand: Int): Int = heads[chunk]?.get(stand) ?: -1
+
+		fun nextOf(link: Int): Int = next.getInt(link)
+
+		fun fromOf(link: Int): Int = from.getInt(link)
+
+		fun priceOf(link: Int): Int = prices.getInt(link)
+	}
+
+	/** The climbs of the body ([WalkClimb]). */
+	val climbs: Links by lazy(LazyThreadSafetyMode.NONE) { links(ChunkMoves::climbs) }
+
+	/**
+	 * The leaps of the body, as [WalkLeap.over] finds them and where [WalkLeap] takes a miss for safe, by the floors and the open air
+	 * alone: some of them it does not fly.
+	 */
+	val leaps: Links by lazy(LazyThreadSafetyMode.NONE) { links(ChunkMoves::leaps) }
+
+	private val moves: Array<ChunkMoves?> by lazy(LazyThreadSafetyMode.NONE) { Array(size) { index -> chunks[index]?.let { keep(index) { movesFrom(index, it) } } } }
+	private val climbing by lazy(LazyThreadSafetyMode.NONE) { WalkClimb(cells, physics) }
+	private val straight by lazy(LazyThreadSafetyMode.NONE) { LeapTable(physics, 1.0) }
+	private val diagonal by lazy(LazyThreadSafetyMode.NONE) { LeapTable(physics, SQRT2) }
+
+	val size: Int get() = chunks.size
+
+	fun chunk(index: Int): ChunkStands? = chunks[index]
+
+	fun index(chunkX: Int, chunkZ: Int): Int {
+		val column = chunkX - fromX
+		val row = chunkZ - fromZ
+		return if (column in 0 until width && row >= 0 && row * width + column < chunks.size) row * width + column else -1
+	}
+
+	private fun indexAt(x: Int, z: Int): Int = index(x shr 4, z shr 4)
+
+	private fun chunkAt(x: Int, z: Int): ChunkStands? = indexAt(x, z).let { if (it < 0) null else chunks[it] }
+
+	/** The dry place in cell ([x], [y], [z]), or -1. */
+	private fun find(x: Int, y: Int, z: Int): Int {
+		val index = indexAt(x, z)
+		val chunk = (if (index < 0) null else chunks[index]) ?: return -1
+		val stand = chunk.find(column(x, z), y)
+		return if (stand < 0 || chunk.has(stand, ChunkStands.WET)) -1 else place(index, stand)
+	}
+
+	private fun feet(place: Int): Int = chunks[chunkOf(place)]!!.feet(standOf(place))
+
+	/** Every place within [reach] blocks of [cell] in each direction. */
+	inline fun forEachNear(cell: Long, reach: Int, visit: (cell: Long) -> Unit) {
+		for (x in BlockPos.getX(cell) - reach..BlockPos.getX(cell) + reach) for (z in BlockPos.getZ(cell) - reach..BlockPos.getZ(cell) + reach) {
+			val index = index(x shr 4, z shr 4)
+			val chunk = (if (index < 0) null else chunk(index)) ?: continue
+			for (stand in chunk.from(column(x, z)) until chunk.from(column(x, z) + 1)) {
+				if (abs(chunk.y(stand) - BlockPos.getY(cell)) <= reach) visit(BlockPos.asLong(x, chunk.y(stand), z))
+			}
+		}
+	}
+
+	/** Every place at the border of a chunk (`ChunkPos.pack`) that is not known ([WalkSearch.isUnknown]). */
+	inline fun forEachBorder(visit: (cell: Long, chunk: Long) -> Unit) {
+		for (index in 0 until size) {
+			val chunk = chunk(index) ?: continue
+			for (dx in -1..1) for (dz in -1..1) {
+				val beside = if (dx == 0 && dz == 0) index else index(chunk.chunkX + dx, chunk.chunkZ + dz)
+				if (beside >= 0 && chunk(beside) != null) continue
+				for (x in if (dx < 0) 0..0 else if (dx > 0) 15..15 else 0..15) for (z in if (dz < 0) 0..0 else if (dz > 0) 15..15 else 0..15) {
+					for (stand in chunk.from(column(x, z)) until chunk.from(column(x, z) + 1)) {
+						val cx = (chunk.chunkX shl 4) + x
+						val cz = (chunk.chunkZ shl 4) + z
+						if (isUnknown(cx + dx, chunk.y(stand), cz + dz)) visit(BlockPos.asLong(cx, chunk.y(stand), cz), ChunkPos.pack(chunk.chunkX + dx, chunk.chunkZ + dz))
+					}
+				}
+			}
+		}
+	}
+
+	fun isUnknown(x: Int, y: Int, z: Int): Boolean = WalkSearch.isUnknown(cells, x, y, z)
+
+	private inline fun links(which: (ChunkMoves) -> LongArray): Links {
+		val links = Links(size)
+		for (index in chunks.indices) for (move in which(moves[index] ?: continue)) {
+			val to = index + beside((move ushr 22).toInt() and 31)
+			links.add(place(index + beside((move ushr 43).toInt() and 31), (move ushr 48).toInt()), place(to, (move ushr 27).toInt() and 0xFFFF), chunks[to]!!.size, move.toInt() and MOST_PRICE)
+		}
+		return links
+	}
+
+	/** How much further the chunk is that [pack] calls [number]. */
+	private fun beside(number: Int): Int = number % 5 - 2 + (number / 5 - 2) * width
+
+	/** A move from place [from] to [to], both at most two chunks away from chunk [index], as one number. */
+	private fun pack(index: Int, from: Int, to: Int, price: Int): Long =
+		standOf(from).toLong() shl 48 or (number(index, chunkOf(from)) shl 43) or (standOf(to).toLong() shl 27) or (number(index, chunkOf(to)) shl 22) or minOf(price, MOST_PRICE).toLong()
+
+	private fun number(index: Int, other: Int): Long = (other % width - index % width + 2 + (other / width - index / width + 2) * 5).toLong()
+
+	private fun movesFrom(index: Int, chunk: ChunkStands): ChunkMoves {
+		val climbs = LongArrayList()
+		chunk.forEach(ChunkStands.CLIMB) { x, y, z, stand ->
+			climbing.from(x, y, z) { climb, price ->
+				val to = find(BlockPos.getX(climb.to), BlockPos.getY(climb.to), BlockPos.getZ(climb.to))
+				if (to >= 0) climbs.add(pack(index, place(index, stand), to, GoalField.units(price)))
+			}
+		}
+		val leaps = LongArrayList()
+		for (stand in 0 until chunk.size) if (!chunk.has(stand, ChunkStands.WET)) for (direction in 0 until 8) leapsFrom(leaps, index, chunk, stand, direction)
+		return ChunkMoves(climbs.toLongArray(), leaps.toLongArray())
+	}
+
+	/** Leaps off the edge [stand] towards [direction]. */
+	private fun leapsFrom(leaps: LongArrayList, index: Int, chunk: ChunkStands, stand: Int, direction: Int) {
+		val column = chunk.column(stand)
+		val x = (chunk.chunkX shl 4) + (column and 15)
+		val y = chunk.y(stand)
+		val z = (chunk.chunkZ shl 4) + (column shr 4)
+		val feet = chunk.feet(stand)
+		if (walksOn(x, y, z, feet, direction)) return
+		val table = if (direction < 4) straight else diagonal
+		val dx = WalkCells.DIRECTIONS_X[direction]
+		val dz = WalkCells.DIRECTIONS_Z[direction]
+		var last = table.furthest
+		var ahead = 0
+		while (++ahead <= last) {
+			val tx = x + dx * ahead
+			val tz = z + dz * ahead
+			val other = indexAt(tx, tz)
+			val landings = (if (other < 0) null else chunks[other]) ?: return
+			val col = column(tx, tz)
+			for (at in landings.from(col + 1) - 1 downTo landings.from(col)) {
+				val ty = landings.y(at)
+				if (ty > y + table.highest) continue
+				val rise = landings.feet(at) - feet
+				if (ty < y - WalkLeap.LANDING_DEPTH || rise < table.lowest) break
+				if (rise > table.highest * 16 || ahead == 1 && rise < LEAST_RISE || landings.has(at, ChunkStands.WET)) continue
+				val leap = table.at(ahead, rise)
+				if (leap < 0) continue
+				// Beyond a floor as high as the edge the way goes on from there.
+				if (rise > -16) last = minOf(last, ahead + 1)
+				var start = place(index, stand)
+				for (back in 1..(leap and 3)) if (start >= 0) start = find(x - dx * back, y, z - dz * back)
+				if (start < 0 || !isSafe(x, y, z, dx, dz, ahead, ty, table.depth)) continue
+				leaps.add(pack(index, start, place(other, at), leap shr 2))
+			}
+			if (!landings.hasRoom(col, y, y + table.highest) || ahead == 1 && !landings.isFloored(col, y, y - WalkLeap.MISS_DEPTH)) return
+		}
+	}
+
+	/** The feet at height [edge] in ([x], [y], [z]) walk on in [direction], across a corner in two steps: no leap begins there but one that does so as well a block on. */
+	private fun walksOn(x: Int, y: Int, z: Int, edge: Int, direction: Int): Boolean {
+		val dx = WalkCells.DIRECTIONS_X[direction]
+		val dz = WalkCells.DIRECTIONS_Z[direction]
+		if (direction < 4) return isLevel(x + dx, y, z + dz, edge) || isLevel(x + dx, y - 1, z + dz, edge)
+		return isNear(x + dx, y, z + dz) && (isNear(x + dx, y, z) || isNear(x, y, z + dz))
+	}
+
+	/** A dry place in cell ([x], [y], [z]) or a block over or under it. */
+	private fun isNear(x: Int, y: Int, z: Int): Boolean = find(x, y, z) >= 0 || find(x, y - 1, z) >= 0 || find(x, y + 1, z) >= 0
+
+	/** A dry place in cell ([x], [y], [z]) with its floor within half a block of [edge]. */
+	private fun isLevel(x: Int, y: Int, z: Int, edge: Int): Boolean = find(x, y, z).let { it >= 0 && feet(it) - edge in -8..8 }
+
+	/** Under a leap over [length] cells from the edge ([x], [y], [z]) to height [to], and beside it, is a floor everywhere, at most [depth] deep, that does no harm. */
+	private fun isSafe(x: Int, y: Int, z: Int, dx: Int, dz: Int, length: Int, to: Int, depth: Int): Boolean {
+		val high = max(y, to)
+		for (ahead in 1..length + if (length > 1) 1 else 0) for (side in -1..1) {
+			val cx = x + dx * ahead + if (dx == 0 || dz != 0) side else 0
+			val cz = z + dz * ahead + if (dx != 0 && dz == 0) side else 0
+			if (chunkAt(cx, cz)?.isFloored(column(cx, cz), high, y - depth) != true) return false
+		}
+		return true
+	}
+
+	/** [LeapRules] in numbers, for leaps over cells of [stride] blocks: rises in sixteenths of a block. */
+	private class LeapTable(physics: WalkPhysics, stride: Double, rules: LeapRules = LeapRules(physics)) {
+		val depth = rules.missDepth
+		/** Blocks. */
+		val highest = ceil(physics.jumpReach).toInt()
+		val lowest = max(ceil(rules.lowestRise * 16.0).toInt(), -16 * (WalkLeap.LANDING_DEPTH + 1))
+		val furthest = minOf(rules.furthest(stride), MOST_AHEAD)
+		private val rises = highest * 16 - lowest + 1
+		private val leaps = IntArray((furthest + 1) * rises) {
+			val ahead = it / rises
+			val rise = (lowest + it % rises) / 16.0
+			val run = if (ahead == 0 || rise > physics.jumpReach) -1 else rules.runUp(ahead * stride, rise)
+			if (run < 0) -1 else GoalField.units(rules.price(rules.ticks(run, ahead, rise), (run + ahead) * stride)) shl 2 or run
+		}
+
+		/** Run-up in the lowest two bits, the price over it; -1 for no leap. */
+		fun at(ahead: Int, rise: Int): Int = leaps[ahead * rises + rise - lowest]
+	}
+
+	companion object {
+		private const val PLACE_BITS = 16
+		private const val MOST_PRICE = (1 shl 22) - 1
+		/** No leap goes further than two chunks: [pack] knows no others. */
+		private const val MOST_AHEAD = 32
+		private const val SQRT2 = 1.4142135623730951
+		private val LEAST_RISE = floor(WalkLeap.MIN_RISE * 16.0).toInt()
+
+		fun column(x: Int, z: Int): Int = (z and 15 shl 4) or (x and 15)
+
+		fun place(chunk: Int, stand: Int): Int = chunk shl PLACE_BITS or stand
+
+		fun chunkOf(place: Int): Int = place ushr PLACE_BITS
+
+		fun standOf(place: Int): Int = place and (1 shl PLACE_BITS) - 1
+	}
+}

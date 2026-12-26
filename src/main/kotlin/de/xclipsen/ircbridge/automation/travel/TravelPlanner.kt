@@ -99,6 +99,7 @@ internal object TravelPlanner {
 
 	fun shutdown() {
 		executor.shutdownNow()
+		StandCache.clear()
 	}
 
 	private const val SLICE = 2_000
@@ -149,6 +150,25 @@ internal class ChunkCells private constructor(
 		for (index in chunks.indices) {
 			if (chunks[index] != null || missing(index % SIZE, index / SIZE)) seen.add(ChunkPos.pack(fromX + index % SIZE, fromZ + index / SIZE))
 		}
+	}
+
+	/** The chunks by row, for [StandCache]. */
+	val size: Int get() = chunks.size
+	val width: Int get() = SIZE
+
+	fun chunkX(index: Int): Int = fromX + index % SIZE
+
+	fun chunkZ(index: Int): Int = fromZ + index / SIZE
+
+	/** The loaded chunk at [index], or null. */
+	fun chunk(index: Int): LevelChunk? = chunks[index]
+
+	/** The places of the loaded chunk at [index], read between its lowest and its highest block. */
+	fun stands(index: Int): ChunkStands {
+		val sections = checkNotNull(chunks[index]).sections
+		val lowest = sections.indexOfFirst { !it.hasOnlyAir() }.coerceAtLeast(0)
+		val highest = sections.indexOfLast { !it.hasOnlyAir() }
+		return ChunkStands.read(this, chunkX(index), chunkZ(index), minY + lowest * 16, minY + highest * 16 + 17)
 	}
 
 	/** The chunk is not loaded, but so close that it would be if there were one. */

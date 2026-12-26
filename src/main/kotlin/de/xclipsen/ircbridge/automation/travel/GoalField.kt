@@ -1,79 +1,79 @@
 package de.xclipsen.ircbridge.automation.travel
 
 import it.unimi.dsi.fastutil.ints.IntArrayList
-import it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap
 import net.minecraft.core.BlockPos
 import kotlin.math.ceil
 import kotlin.math.max
 import kotlin.math.min
 
-/** The [ChunkStands] of a part of the world, by chunk. */
-internal class StandMap(private val fromX: Int, private val fromZ: Int, private val width: Int, private val chunks: Array<ChunkStands?>) {
-	val size: Int get() = chunks.size
+/**
+ * What the rest of a way costs at least, for one [WalkSearch] after the other to the same goal: [field] of the goal with climbs and leaps at
+ * so many times their price, and with leaps or without. Each one is worked out when it is first asked for.
+ */
+internal class GoalGuide(moveCost: Double, private val hasLeaps: Boolean, private val field: (moveCost: Double, leaps: Boolean) -> GoalField) {
+	private val walking by lazy(LazyThreadSafetyMode.NONE) { field(moveCost, false) }
+	private val leaping by lazy(LazyThreadSafetyMode.NONE) { if (hasLeaps) field(moveCost, true) else walking }
+	private val plain by lazy(LazyThreadSafetyMode.NONE) { if (moveCost == 1.0) leaping else field(1.0, hasLeaps) }
 
-	fun chunk(index: Int): ChunkStands? = chunks[index]
+	/** From [cell] without a leap; 0 where nothing is known of it, infinite where no way leads on. */
+	fun onFoot(cell: Long): Double = walking.least(cell)
 
-	fun index(chunkX: Int, chunkZ: Int): Int {
-		val column = chunkX - fromX
-		val row = chunkZ - fromZ
-		return if (column in 0 until width && row >= 0 && row * width + column < chunks.size) row * width + column else -1
-	}
+	/** The same with leaps. */
+	fun leaping(cell: Long): Double = leaping.least(cell)
+
+	/** With climbs and leaps for the time they take. */
+	fun plain(cell: Long): Double = plain.least(cell)
 }
 
 /**
  * What the way to the goal costs at least, from every place on the map ([StandMap]) that leads there: a guide for [WalkSearch], which
  * then looks at little more than the way itself, and knows at once when no way leads there at all.
  *
- * Searched backwards from the goal over all moves of [LiquidCells.move], [WalkClimb] and [WalkLeap], each one judged only by
- * the heights of the floors and the open air over them, never by what it does not know: it may take a move for possible that is
- * none, but not the other way round, and it never takes one for dearer than the search does. So the search with it finds what
- * it finds without it. What it has not reached is infinitely far away.
+ * Searched backwards from the goal over all moves of [LiquidCells.move], [WalkCells.corner], [WalkClimb] and, with [leaps],
+ * [WalkLeap], each one judged only by the heights of the floors and the open air over them, never by what it does not know: it
+ * may take a move for possible that is none, but not the other way round, and it never takes one for dearer than the search
+ * does. So the search with it finds what it finds without it. What it has not reached is infinitely far away.
  */
-internal class GoalField(private val map: StandMap, private val physics: WalkPhysics, water: Water?, moveCost: Double) {
+internal class GoalField(private val map: StandMap, private val physics: WalkPhysics, water: Water?, moveCost: Double, climbs: Boolean, leaps: Boolean) {
 	/** What water costs at least, in blocks of running: a block through it, going in, and coming out. */
 	class Water(val block: Double, val into: Double, val out: Double)
 
 	private val run = physics.runSpeed
 	private val dry = water == null
-	private val wetBlock = sixteenths(max(1.0, water?.block ?: 1.0))
-	private val wetDiagonal = sixteenths(max(1.0, water?.block ?: 1.0) * SQRT2)
-	private val into = sixteenths(water?.into ?: 0.0)
-	private val out = sixteenths(water?.out ?: 0.0)
-	private val climbCost = run * moveCost
+	private val wetBlock = units(max(1.0, water?.block ?: 1.0))
+	private val wetDiagonal = units(max(1.0, water?.block ?: 1.0) * SQRT2)
+	private val into = units(water?.into ?: 0.0)
+	private val out = units(water?.out ?: 0.0)
 
 	private val step = ceil(physics.stepHeight * 16.0).toInt()
 	private val reach = max(step, ceil(physics.jumpReach * 16.0).toInt())
 	private val stairReach = max(reach, step + 8)
 	private val deepest = physics.maxDrop + 1
-	private val jump = sixteenths(WalkSearch.JUMP_TICKS * run)
-	private val stepUp = max(16, sixteenths(WalkSearch.STEP_TICKS * run))
-	private val stairUp = max(16, sixteenths(WalkSearch.STAIR_TICKS * run))
+	private val corner = DIAGONAL + units(WalkSearch.CORNER_COST)
+	private val jump = units(WalkSearch.JUMP_TICKS * run)
+	private val stepUp = max(BLOCK, units(WalkSearch.STEP_TICKS * run))
+	private val stairUp = max(BLOCK, units(WalkSearch.STAIR_TICKS * run))
 	/** By half blocks: what a drop costs besides its length. */
-	private val drops = IntArray(2 * deepest + 4) { sixteenths(physics.dropTicks(it / 2.0) * run) }
+	private val drops = IntArray(2 * deepest + 4) { units(physics.dropTicks(it / 2.0) * run) }
 
 	private val costs = arrayOfNulls<IntArray>(map.size)
 	/** Places by what they cost, a block apart: no move is shorter, so what lies in one row is final once it is its turn. */
 	private val rows = ArrayList<IntArrayList?>()
 	private var row = 0
-	private val climbs = Long2ObjectOpenHashMap<LongArray>()
+	/** What a climb or a leap costs, in parts of its price: how often it is counted. */
+	private val moveCost = units(moveCost)
+	private val links = listOfNotNull(if (climbs) map.climbs else null, if (leaps) map.leaps else null)
 
 	/** Places looked at. */
 	var settled = 0
 		private set
 
-	init {
-		for (index in 0 until map.size) {
-			val ways = map.chunk(index)?.climbs ?: continue
-			for (at in ways.indices step 3) climbs.merge(ways[at + 1], longArrayOf(ways[at], ways[at + 2])) { a, b -> a + b }
-		}
-	}
-
 	/** The way goes on from [cell] at [cost] (blocks): the goal itself, one that will do instead, or one that leads on into the unknown. */
 	fun begin(cell: Long, cost: Double) {
-		val index = map.index(BlockPos.getX(cell) shr 4, BlockPos.getZ(cell) shr 4)
+		val index = index(BlockPos.getX(cell), BlockPos.getZ(cell))
 		val chunk = if (index < 0) null else map.chunk(index)
 		val stand = chunk?.find(column(BlockPos.getX(cell), BlockPos.getZ(cell)), BlockPos.getY(cell)) ?: return
-		if (stand >= 0) offer(index, chunk, stand, sixteenths(cost))
+		if (stand >= 0) offer(index, chunk, stand, units(cost))
 	}
 
 	/** Runs until everything is reached that costs less than [most] blocks. */
@@ -84,11 +84,11 @@ internal class GoalField(private val map: StandMap, private val physics: WalkPhy
 				var at = 0
 				while (at < places.size) {
 					val place = places.getInt(at++)
-					val index = place ushr PLACE_BITS
-					val stand = place and PLACE_MASK
+					val index = StandMap.chunkOf(place)
+					val stand = StandMap.standOf(place)
 					val cost = costs[index]!![stand]
 					// It was cheaper by another way and had its turn.
-					if (cost shr 4 != row) continue
+					if (cost shr UNIT_BITS != row) continue
 					settled++
 					expand(index, stand, cost)
 				}
@@ -98,17 +98,33 @@ internal class GoalField(private val map: StandMap, private val physics: WalkPhy
 		}
 	}
 
-	/** What the way from [cell] costs at least, infinite where none is known; NaN for a cell that is no place on the map. */
+	/** Runs until the way from [cell] is known, and a little further: a real one winds more than this knows. */
+	fun runTo(cell: Long) {
+		val index = index(BlockPos.getX(cell), BlockPos.getZ(cell))
+		val stand = (if (index < 0) null else map.chunk(index))?.find(column(BlockPos.getX(cell), BlockPos.getZ(cell)), BlockPos.getY(cell)) ?: -1
+		// Nobody knows this place: everything is looked at.
+		if (stand < 0) return run()
+		while (row < rows.size && (costs[index]?.get(stand) ?: NONE) shr UNIT_BITS >= row) run(row.toDouble())
+		run(row * BEYOND_START + 32.0)
+	}
+
+	/** What the way from [cell] costs at least, infinite where none is known; 0 for a cell that is no place on the map. */
 	fun least(cell: Long): Double {
-		val index = map.index(BlockPos.getX(cell) shr 4, BlockPos.getZ(cell) shr 4)
-		val chunk = (if (index < 0) null else map.chunk(index)) ?: return Double.NaN
+		val index = index(BlockPos.getX(cell), BlockPos.getZ(cell))
+		val chunk = (if (index < 0) null else map.chunk(index)) ?: return 0.0
 		val stand = chunk.find(column(BlockPos.getX(cell), BlockPos.getZ(cell)), BlockPos.getY(cell))
-		if (stand < 0) return Double.NaN
+		if (stand < 0) return 0.0
 		val cost = costs[index]?.get(stand) ?: NONE
-		return if (cost == NONE) if (row < rows.size) row.toDouble() else Double.POSITIVE_INFINITY else if (cost shr 4 > row) row.toDouble() else cost / 16.0
+		return if (cost shr UNIT_BITS < row) cost / BLOCK.toDouble() else if (row < rows.size) row.toDouble() else Double.POSITIVE_INFINITY
 	}
 
 	private fun expand(index: Int, stand: Int, cost: Int) {
+		val here = cost + map.chunk(index)!!.penalty(stand)
+		into(index, stand) { from, chunk, at, price -> offer(from, chunk, at, here + price) }
+	}
+
+	/** Every move that ends at place [stand] of chunk [index]: from which place it comes, and its price without what the place itself costs. */
+	private inline fun into(index: Int, stand: Int, visit: (index: Int, chunk: ChunkStands, stand: Int, price: Int) -> Unit) {
 		val chunk = map.chunk(index)!!
 		val column = chunk.column(stand)
 		val x = (chunk.chunkX shl 4) + (column and 15)
@@ -118,53 +134,78 @@ internal class GoalField(private val map: StandMap, private val physics: WalkPhy
 		val top = chunk.top(stand)
 		val wet = chunk.has(stand, ChunkStands.WET)
 		val stair = chunk.has(stand, ChunkStands.STAIR)
-		val here = cost + chunk.penalty(stand)
 		for (direction in 0 until 8) {
-			val dx = WalkCells.DIRECTIONS_X[direction]
-			val dz = WalkCells.DIRECTIONS_Z[direction]
-			val fx = x - dx
-			val fz = z - dz
-			val from = if (fx shr 4 == chunk.chunkX && fz shr 4 == chunk.chunkZ) index else map.index(fx shr 4, fz shr 4)
+			val fx = x - WalkCells.DIRECTIONS_X[direction]
+			val fz = z - WalkCells.DIRECTIONS_Z[direction]
+			val from = if (fx shr 4 == chunk.chunkX && fz shr 4 == chunk.chunkZ) index else index(fx, fz)
 			val other = (if (from < 0) null else map.chunk(from)) ?: continue
 			val col = column(fx, fz)
 			for (at in other.from(col) until other.from(col + 1)) {
 				val fy = other.y(at)
 				if (fy < y - 2) continue
 				if (fy > y + deepest) break
-				if (direction >= 4 && fy != y && (fy > y + 1 || fy < y - 1)) continue
 				val high = max(y, fy)
 				if (top <= high || other.top(at) <= high) continue
-				if (direction >= 4 && !isOpen(x - dx, high, z) && !isOpen(x, high, z - dz)) continue
 				val leaves = other.has(at, ChunkStands.WET)
+				val stairs = stair || other.has(at, ChunkStands.STAIR)
 				val rise = feet - other.feet(at)
-				if (rise > if (leaves) max(reach, LIFT) else if (stair || other.has(at, ChunkStands.STAIR)) stairReach else reach) continue
-				val length = if (direction >= 4) DIAGONAL else 16
-				val price = when {
-					wet || leaves -> if (dry) continue else max(length, (if (!wet) length + out else (if (direction >= 4) wetDiagonal else wetBlock) + if (leaves) 0 else into))
-					rise > step && !stair && !other.has(at, ChunkStands.STAIR) -> length + jump
-					rise > LEVEL -> max(length, if (stair) stairUp else stepUp)
-					rise < -SLOPE -> length + drops[min(drops.size - 1, -rise / 8)]
-					rise < -LEVEL -> length + (-rise * WalkPhysics.STEP_DOWN_TICKS * run).toInt()
-					else -> length
+				if (rise > if (leaves) max(reach, LIFT) else if (stairs) stairReach else reach) continue
+				if ((wet || leaves) && dry) continue
+				if (direction >= 4) {
+					if (fy > y + 1 || fy < y - 1) continue
+					if (wet != leaves) continue
+					// On level ground, or else over the corner between two gaps.
+					if (fy == y && isPlace(fx, y, z, wet) && isPlace(x, y, fz, wet)) visit(from, other, at, if (wet) max(DIAGONAL, wetDiagonal) else DIAGONAL)
+					else if (!wet && rise >= -SLOPE && isOpen(fx, high, z) && isOpen(x, high, fz)) visit(from, other, at, corner + if (rise > step) jump else down(rise))
+					continue
 				}
-				offer(from, other, at, here + price)
+				val price = when {
+					wet || leaves -> max(BLOCK, (if (wet) wetBlock else BLOCK) + if (leaves == wet) 0 else if (wet) into else out)
+					rise > step && !stairs -> BLOCK + jump
+					rise > LEVEL -> if (stair) stairUp else stepUp
+					rise < -SLOPE -> BLOCK + drops[min(drops.size - 1, -rise / 8)]
+					else -> BLOCK + down(rise)
+				}
+				visit(from, other, at, price)
 			}
 		}
-		if (climbs.isEmpty()) return
-		val ways = climbs.get(BlockPos.asLong(x, y, z)) ?: return
-		for (at in ways.indices step 2) {
-			val from = ways[at]
-			val other = map.index(BlockPos.getX(from) shr 4, BlockPos.getZ(from) shr 4)
-			val chunk = (if (other < 0) null else map.chunk(other)) ?: continue
-			val place = chunk.find(column(BlockPos.getX(from), BlockPos.getZ(from)), BlockPos.getY(from))
-			if (place >= 0) offer(other, chunk, place, here + (ways[at + 1] * climbCost * 16.0).toInt())
+		for (links in links) links.into(index, stand) { from, price ->
+			visit(StandMap.chunkOf(from), map.chunk(StandMap.chunkOf(from))!!, StandMap.standOf(from), price * moveCost shr UNIT_BITS)
 		}
 	}
 
+	/** What the field takes the move from cell [from] to cell [to] to cost at least, what [to] itself costs included; infinite where it knows of none (tests). */
+	fun price(from: Long, to: Long): Double {
+		val index = index(BlockPos.getX(to), BlockPos.getZ(to))
+		val stand = (if (index < 0) null else map.chunk(index))?.find(column(BlockPos.getX(to), BlockPos.getZ(to)), BlockPos.getY(to)) ?: -1
+		if (stand < 0) return Double.POSITIVE_INFINITY
+		var least = NONE
+		into(index, stand) { _, chunk, at, price ->
+			val column = chunk.column(at)
+			if (BlockPos.asLong((chunk.chunkX shl 4) + (column and 15), chunk.y(at), (chunk.chunkZ shl 4) + (column shr 4)) == from) least = min(least, price)
+		}
+		return if (least == NONE) Double.POSITIVE_INFINITY else (least + map.chunk(index)!!.penalty(stand)) / BLOCK.toDouble()
+	}
+
+	/** What a step of a slope down costs more than its length. */
+	private fun down(rise: Int): Int = if (rise < -LEVEL) units(-rise / 16.0 * WalkPhysics.STEP_DOWN_TICKS * run) else 0
+
+	/** There is a place in cell ([x], [y], [z]), in water or not. */
+	private fun isPlace(x: Int, y: Int, z: Int, wet: Boolean): Boolean {
+		val index = index(x, z)
+		val chunk = (if (index < 0) null else map.chunk(index)) ?: return false
+		val stand = chunk.find(column(x, z), y)
+		return stand >= 0 && chunk.has(stand, ChunkStands.WET) == wet
+	}
+
 	private fun isOpen(x: Int, y: Int, z: Int): Boolean {
-		val index = map.index(x shr 4, z shr 4)
+		val index = index(x, z)
 		return (if (index < 0) null else map.chunk(index))?.isOpen(column(x, z), y) == true
 	}
+
+	private fun index(x: Int, z: Int): Int = map.index(x shr 4, z shr 4)
+
+	private fun column(x: Int, z: Int): Int = StandMap.column(x, z)
 
 	private fun offer(index: Int, chunk: ChunkStands, stand: Int, cost: Int) {
 		val costs = costs[index] ?: IntArray(chunk.size).also {
@@ -174,26 +215,28 @@ internal class GoalField(private val map: StandMap, private val physics: WalkPhy
 		val before = costs[stand]
 		if (cost >= before) return
 		costs[stand] = cost
-		val row = cost shr 4
+		val row = cost shr UNIT_BITS
 		// Cheaper by less than a row: it is in there already.
-		if (before != NONE && before shr 4 == row) return
+		if (before != NONE && before shr UNIT_BITS == row) return
 		while (rows.size <= row) rows.add(null)
-		(rows[row] ?: IntArrayList().also { rows[row] = it }).add(index shl PLACE_BITS or stand)
+		(rows[row] ?: IntArrayList().also { rows[row] = it }).add(StandMap.place(index, stand))
 	}
 
-	private companion object {
-		const val PLACE_BITS = 16
-		const val PLACE_MASK = 0xFFFF
-		const val NONE = Int.MAX_VALUE
-		const val SQRT2 = 1.4142135623730951
-		const val DIAGONAL = 22
+	companion object {
+		private const val NONE = Int.MAX_VALUE
+		private const val SQRT2 = 1.4142135623730951
+		/** Costs are counted in these parts of a block. */
+		private const val UNIT_BITS = 8
+		private const val BLOCK = 1 shl UNIT_BITS
+		private const val DIAGONAL = 362
+		/** So many times as far as to the start: beyond it the search seldom looks. */
+		private const val BEYOND_START = 1.1
 		/** Floors this close are level, and deeper than this lies no slope (sixteenths). */
-		const val LEVEL = 3
-		const val SLOPE = 16
+		private const val LEVEL = 3
+		private const val SLOPE = 16
 		/** The highest bank over feet in the water. */
-		const val LIFT = 22
-
-		fun column(x: Int, z: Int): Int = (z and 15 shl 4) or (x and 15)
-		fun sixteenths(blocks: Double): Int = (blocks * 16.0).toInt()
+		private const val LIFT = 22
+		/** [blocks] of way as costs are counted here. */
+		fun units(blocks: Double): Int = (blocks * BLOCK).toInt()
 	}
 }
