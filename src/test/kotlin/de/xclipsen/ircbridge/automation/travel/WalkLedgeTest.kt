@@ -92,6 +92,29 @@ class WalkLedgeTest {
 	}
 
 	@Test
+	fun `feet that hang on by a hair are held until they stand still`() {
+		// A one wide ledge, the slide out of a warp's landing: sneak stops the body right at the edge.
+		val grid = WalkGrid(60).box(-12, 92, -12, 12, 92, 12).box(-3, 99, 0, 3, 99, 0)
+		val random = Random(3)
+		repeat(2_000) { index ->
+			val body = WalkBody(grid, 0.5, 100.0, 1.1 + random.nextDouble() * 0.1, 0.4)
+			body.vx = (random.nextDouble() - 0.5) * 0.3
+			body.vz = 0.1 + random.nextDouble() * 0.2
+			// Walking the feet press onto the ground, a warp sets them down at rest: that tick they are not on it for the game.
+			body.vy = if (index % 2 == 0) -0.0784 else 0.0
+			val steering = WalkSteering(grid)
+			val input = WalkSteering.Body()
+			val stand = WalkFollower.Steer().also { steer -> steer.targetX = 0.5 }
+			repeat(40) {
+				body.read(input, Float.NaN, WalkPhysics.VANILLA)
+				steering.update(stand, input, release = true)
+				body.tick(0, 0, jump = false, sprint = false, sneak = steering.sneak)
+			}
+			assertTrue(body.y > 99.9, "off the ledge at ${body.x},${body.z}")
+		}
+	}
+
+	@Test
 	fun `a drop onto a one wide landing never carries on into the hole behind it`() {
 		for (speed in listOf(0.1, 0.2, 0.25, 0.35)) for (runUp in listOf(1, 3, 8)) {
 			val grid = WalkGrid(60).box(-12, 92, -12, 20, 92, 20).box(-10, 99, -1, 0, 99, 1).box(1, 98, -1, 1, 98, 9)

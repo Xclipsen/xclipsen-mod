@@ -11,7 +11,7 @@ import kotlin.math.hypot
  */
 internal object WalkEdges {
 	/** The body at feet ([x], [y], [z]) stands: some column under it has a floor within a step below the feet, or a block it would step on or run into. */
-	fun supported(cells: WarpCells, x: Double, y: Double, z: Double): Boolean = overColumns(x, z, WalkCells.BODY_HALF_WIDTH - EPSILON) { cx, cz ->
+	fun supported(cells: WarpCells, x: Double, y: Double, z: Double): Boolean = overColumns(x, z, WalkCells.BODY_HALF_WIDTH - TOUCH) { cx, cz ->
 		floorUnder(cells, cx, y, cz)
 	}
 
@@ -89,6 +89,8 @@ internal object WalkEdges {
 	/** Deepest fall of a hop down a slope: short of where a fall stops the run. */
 	private const val MAX_HOP = WalkFalls.STOP_BLOCKS - 0.5
 	private const val EPSILON = 1.0E-3
+	/** A sneaking body hangs on to its edge by a hair (vanilla). */
+	private const val TOUCH = 1.0E-7
 	private const val SAMPLE = 0.25
 	private const val MAX_TICKS = 60
 	/** A slide this short is over: vanilla drops the motion. On an edge the last hundredth of a block decides. */

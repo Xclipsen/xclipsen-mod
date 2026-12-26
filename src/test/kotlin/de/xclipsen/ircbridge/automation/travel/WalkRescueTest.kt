@@ -66,6 +66,8 @@ class WalkRescueTest {
 		rescue.stands(5.0, 100.0)
 		assertEquals(60, ticksUntilStall(rescue, held = true))
 		assertTrue(WalkRescue.held(BlockWorld().with(Blocks.COBWEB, 0, 101, 0).cells, 0.5, 100.0, 0.5))
+		assertTrue(WalkRescue.held(BlockWorld().with(Blocks.COBWEB, 0, 101, 1).cells, 0.5, 100.0, 0.75), "a shoulder in the one beside")
+		assertFalse(WalkRescue.held(BlockWorld().with(Blocks.COBWEB, 0, 101, 1).cells, 0.5, 100.0, 0.65))
 		assertFalse(WalkRescue.held(BlockWorld().with(Blocks.SWEET_BERRY_BUSH, 0, 100, 0).cells, 0.5, 100.0, 0.5))
 	}
 
@@ -193,6 +195,29 @@ class WalkRescueTest {
 			}
 			assertEquals(0, sides.sum(), "sides $sides")
 		}
+	}
+
+	@Test
+	fun `aside past a wall the feet press against at a slant`() {
+		// The wall in front stops them, and the way goes on a little to one side: straight aside they would brush it.
+		val world = BlockWorld().box(-12, 99, -12, 12, 99, 12, Blocks.STONE.defaultBlockState()).box(1, 100, -12, 1, 103, 12, Blocks.STONE.defaultBlockState())
+		for (slant in listOf(-0.3, -0.1, 0.1, 0.3)) {
+			val rescue = WalkRescue()
+			assertEquals(Step.BACK_OFF, rescue.stall(world, x = 0.7, dz = slant))
+			assertEquals(Step.STEP_ASIDE, rescue.stall(world, x = 0.7, dz = slant, tick = 40), "slant $slant")
+		}
+	}
+
+	@Test
+	fun `out of a cobweb over a hole the feet may fall`() {
+		// Hung up in a web over a floor three blocks down, nothing under the feet: every key ends down there.
+		val world = BlockWorld().box(-12, 96, -12, 12, 96, 12, Blocks.STONE.defaultBlockState()).with(Blocks.COBWEB, 0, 101, 0)
+		val body = BlockBody(world, 0.5, 99.9, 0.5, 0.4, 1.2).also { it.yaw = EAST }
+		val rescue = WalkRescue()
+		assertEquals(Step.BACK_OFF, rescue.stall(world, y = body.y))
+		var pressed = 0
+		drive(rescue, world, body) { if (rescue.forward != 0 || rescue.left != 0) pressed++ }
+		assertTrue(pressed >= 5, "$pressed ticks of keys")
 	}
 
 	@Test
